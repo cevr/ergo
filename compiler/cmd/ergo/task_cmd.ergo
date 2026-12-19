@@ -165,10 +165,11 @@ func parseTaskArgs(args []string) taskParse {
 // step as ergo.work writes them (the driver's TaskDecl holds one step's
 // words; the default gate holds five).
 type taskDeclFull {
-	Name  string,
-	Steps []string,
-	After []string,
-	Env   []string,
+	Name   string,
+	Steps  []string,
+	After  []string,
+	Env    []string,
+	Memory string,
 }
 
 // taskPlanOut is one task of --list: its steps in the order they run,
@@ -187,10 +188,10 @@ func taskDeclsOf(wf driver.WorkFile) []taskDeclFull {
 		if t.Name == "gate" {
 			hasGate = true
 		}
-		out = out.Append(taskDeclFull{Name: t.Name, Steps: []string{strings.Join(t.Steps, " ")}, After: t.After, Env: t.Env})
+		out = out.Append(taskDeclFull{Name: t.Name, Steps: []string{strings.Join(t.Steps, " ")}, After: t.After, Env: t.Env, Memory: t.Memory})
 	}
 	if !hasGate {
-		let gate = taskDeclFull{Name: "gate", Steps: []string{"check", "fmt --check", "lint", "test", "gen --check"}, After: []string{}, Env: []string{}}
+		let gate = taskDeclFull{Name: "gate", Steps: []string{"check", "fmt --check", "lint", "test", "gen --check"}, After: []string{}, Env: []string{}, Memory: ""}
 		let mut withGate = []taskDeclFull{gate}
 		for d in out {
 			withGate = withGate.Append(d)
@@ -224,14 +225,15 @@ func taskExpandDecl(d taskDeclFull, decls []taskDeclFull, seen mut Map[string, b
 		}
 	}
 	for step in d.Steps {
-		taskExpandStep(step, d.Name, decls, seen, out)
+		taskExpandStep(step, d.Name, d.Memory, decls, seen, out)
 	}
 }
 
 // taskExpandStep appends one step of owner: a step naming a task stands
 // for that task's plan, gen for the generators; any other step stands
-// at the workspace ("."), as stage 0 prints it before members exist here.
-func taskExpandStep(step string, owner string, decls []taskDeclFull, seen mut Map[string, bool], out mut []string) {
+// at the workspace ("."), as stage 0 prints it before members exist here;
+// a command step of a task with a memory line says its size.
+func taskExpandStep(step string, owner string, memory string, decls []taskDeclFull, seen mut Map[string, bool], out mut []string) {
 	if !strings.Contains(step, " ") {
 		if step == "gen" {
 			*out = (*out).Append(owner + ": gen @ .")
@@ -244,7 +246,8 @@ func taskExpandStep(step string, owner string, decls []taskDeclFull, seen mut Ma
 		case option.None:
 		}
 	}
-	*out = (*out).Append(owner + ": " + step + " @ .")
+	let sized = if memory != "" { " (memory " + memory + ")" } else { "" }
+	*out = (*out).Append(owner + ": " + step + sized + " @ .")
 }
 
 func taskPlansOf(wf driver.WorkFile) []taskPlanOut {
@@ -812,6 +815,9 @@ func taskRunExpand(wf driver.WorkFile, reads Map[string, []string], name string,
 	let mut shown = verb
 	if decl.Env.Len() > 0 {
 		shown = shown + " (env " + strings.Join(decl.Env, " ") + ")"
+	}
+	if decl.Memory != "" {
+		shown = shown + " (memory " + decl.Memory + ")"
 	}
 	let mut paths = []string{}
 	match reads.Get(name) {

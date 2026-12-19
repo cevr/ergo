@@ -221,6 +221,22 @@ func TestTaskGateReplaysWhatHolds(t *testing.T) {
 // built-in step at each member in the workspace's order. A failed
 // prerequisite keeps both nested-task and local steps from running.
 // It kills task-after-ignored, task-step-task-ignored and task-after-runs-on-failure.
+// TestTaskPlanRefusesACommandStep: stage 0 reads a command step and plans
+// none (it would fall to the generator branch and run every generator,
+// writing); bin/ergo-self task runs it.
+func TestTaskPlanRefusesACommandStep(t *testing.T) {
+	root := t.TempDir()
+	smokeWrite(t, root, stage0front.WorkFile, "version 3\ngen g go run ./g\ntask vet go vet ./...\ntask gate vet\n")
+	work, err := stage0front.ReadWork(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := taskPlan(work, "gate", []int{0})
+	if err == nil || !strings.Contains(err.Error(), `step "go vet ./..." (ergo.work:3) is a command step`) || !strings.Contains(err.Error(), "bin/ergo-self task") || plan != nil {
+		t.Errorf("a command step planned as %+v, %v", plan, err)
+	}
+}
+
 func TestTaskPlanOrder(t *testing.T) {
 	root := t.TempDir()
 	smokeWrite(t, root, stage0front.WorkFile, "version 3\ntask lints lint\ntask ci gate\ntask ci check\nafter ci lints\ntask gate test\n")
