@@ -1,0 +1,16 @@
+{
+  "about": "Mutants of std mcp/memory, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "ap2-messages-ignore-stop",
+      "origin": "wf10/domain AP2 (std mcp since wf10 MCP0)",
+      "file": "std/mcp/memory/memory.ergo",
+      "from": "\t\t\tif !yield(m) {\n\t\t\t\treturn\n\t\t\t}\n",
+      "to": "\t\t\tlet _ = yield(m)\n",
+      "rule": "The memory transport's Messages stops when its consumer breaks: Transport.MessagesStops, under withMessages.",
+      "killers": [
+        "std/mcp/memory:law:mcp.Transport.MessagesStops under withMessages"
+      ]
+    }
+  ]
+}

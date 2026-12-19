@@ -76,6 +76,31 @@ law ParseInvertsFormat(major int, minor int, patch int, n int, word bool) {
 	Compare(back, v) == 0 && Format(back) == Format(v)
 }
 
+// ParseVersionShape: Parse allows one leading v, takes a version part
+// with no leading zero, refuses a part past maxSafe, and reads maxSafe.
+law ParseVersionShape(n int) {
+	let d = (n%9+9)%9 + 1
+	let v = Version{Major: d, Minor: d%5 + 1, Patch: d%7 + 1, Pre: []string{}, Build: []string{}}
+	let bad = Version{Major: -1, Minor: 0, Patch: 0, Pre: []string{}, Build: []string{}}
+	let withV = Parse("v" + Format(v)) catch {
+	case Malformed:
+		bad
+	}
+	let top = Parse("\(maxSafe).0.0") catch {
+	case Malformed:
+		bad
+	}
+	let zero = Parse("0\(d).1.2") catch {
+	case Malformed:
+		bad
+	}
+	let past = Parse("\(maxSafe + d).0.0") catch {
+	case Malformed:
+		bad
+	}
+	Compare(withV, v) == 0 && top.Major == maxSafe && zero.Major < 0 && past.Major < 0
+}
+
 // Compare is -1, 0 or 1 as a comes before, with, or after b: by MAJOR,
 // MINOR and PATCH, then a version with a pre-release before one without,
 // then pre-release identifiers in turn (numbers by value and before
@@ -122,6 +147,22 @@ func nearby(v Version) Version { Version{Major: v.Major & 1, Minor: v.Minor & 1,
 
 // Build metadata never changes the order.
 law CompareIgnoresBuild(v Version, build []string) { Compare(v, Version{Major: v.Major, Minor: v.Minor, Patch: v.Patch, Pre: v.Pre, Build: build}) == 0 }
+
+// A version with a pre-release precedes the same version without one.
+law ReleaseSucceedsPrerelease(n int) {
+	let pre = Version{Major: (n%10 + 10) % 10, Minor: 0, Patch: 0, Pre: []string{"\((n%100 + 100) % 100)", "rc"}, Build: []string{}}
+	let rel = Version{Major: pre.Major, Minor: pre.Minor, Patch: pre.Patch, Pre: []string{}, Build: []string{}}
+	Compare(pre, rel) < 0 && Compare(rel, pre) > 0
+}
+
+// Numeric pre-release identifiers compare by value, not by their bytes.
+law NumericIdentifiersCompareByValue(n int) {
+	let x = 2 + (n%8+8)%8
+	let y = 10 + x
+	let a = Version{Major: 0, Minor: 0, Patch: 0, Pre: []string{"\(x)"}, Build: []string{}}
+	let b = Version{Major: 0, Minor: 0, Patch: 0, Pre: []string{"\(y)"}, Build: []string{}}
+	Compare(a, b) < 0 && Compare(b, a) > 0
+}
 
 // ParseRange reads an npm range as node-semver's new Range does: sets
 // joined by "||", each a hyphen range "A - B" or comparators separated by
@@ -179,6 +220,70 @@ func FormatRange(r Range) string {
 	if out == "" { "*" } else { out }
 }
 
+// ParseRange desugars ~ to the same minor and ^0.0.x to the same patch.
+law RangeDesugarsTildeAndCaret(n int) {
+	let m = 1 + (n%8+8)%8
+	let mi = (n%10 + 10) % 10
+	let pa = (n%7 + 7) % 7
+	let d = 1 + (n%9+9)%9
+	let tr = ParseRange("~\(m).\(mi).\(pa)") catch {
+	case Malformed:
+		return false
+	}
+	let cr = ParseRange("^0.0.\(d)") catch {
+	case Malformed:
+		return false
+	}
+	FormatRange(tr) == ">=\(m).\(mi).\(pa) <\(m).\(mi + 1).0-0" && FormatRange(cr) == ">=0.0.\(d) <0.0.\(d + 1)-0"
+}
+
+// A partial > moves up inclusively, and a hyphen range includes its
+// full upper version.
+law RangeIncludesItsBounds(n int) {
+	let m = (n%8 + 8) % 8
+	let d = (n%10 + 10) % 10
+	let gt = ParseRange(">\(m)") catch {
+	case Malformed:
+		return false
+	}
+	let hy = ParseRange("1.2.3 - 2.3.\(d)") catch {
+	case Malformed:
+		return false
+	}
+	let floor = Version{Major: m + 1, Minor: 0, Patch: 0, Pre: []string{}, Build: []string{}}
+	let top = Version{Major: 2, Minor: 3, Patch: d, Pre: []string{}, Build: []string{}}
+	Satisfies(gt, floor) && Satisfies(hy, top)
+}
+
+// ParseRange drops white space after an operator and a * after one, so
+// ">= 1.2.3" and ">=*" read as >=1.2.3 and every version.
+law RangeIgnoresOperatorSpaceAndStars(n int) {
+	let d = 1 + (n%9+9)%9
+	let spaced = ParseRange(">= \(d).1.2") catch {
+	case Malformed:
+		return false
+	}
+	let star = ParseRange(">=*") catch {
+	case Malformed:
+		return false
+	}
+	FormatRange(spaced) == ">=\(d).1.2" && FormatRange(star) == "*"
+}
+
+// ParseRange drops build metadata and a null set when another set remains.
+law RangeDropsBuildAndNullSets(n int) {
+	let d = (n%10 + 10) % 10
+	let built = ParseRange("1.2.\(d)+build") catch {
+	case Malformed:
+		return false
+	}
+	let paired = ParseRange("<* || 1.2.\(d)") catch {
+	case Malformed:
+		return false
+	}
+	built.Sets.Len() == 1 && built.Sets[0].Len() == 1 && built.Sets[0][0].Version.Build.Len() == 0 && FormatRange(paired) == "1.2.\(d)"
+}
+
 // Satisfies reports whether v keeps every comparator of some set of r. A
 // version with a pre-release keeps a set only when one of the set's
 // comparators names a pre-release of the same MAJOR.MINOR.PATCH, so
@@ -190,6 +295,19 @@ func Satisfies(r Range, v Version) bool {
 		}
 	}
 	false
+}
+
+// A pre-release version keeps a set only when a comparator names a
+// pre-release of the same MAJOR.MINOR.PATCH, so ^1.2.3 holds for no
+// 1.3.0-beta.
+law PreReleaseNeedsComparator(n int) {
+	let d = (n%9+9)%9 + 1
+	let r = ParseRange("^1.2.3") catch {
+	case Malformed:
+		return false
+	}
+	let v = Version{Major: 1, Minor: 2 + d, Patch: 0, Pre: []string{"beta"}, Build: []string{}}
+	!Satisfies(r, v)
 }
 
 // Holds reports whether v keeps c.

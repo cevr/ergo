@@ -254,6 +254,16 @@
    "killers": [
     "std/text:law:TruncateFits"
    ]
-  }
+  },
+   {
+     "name": "span-binds-the-runtime",
+     "origin": "wf10 SPAN1a",
+     "file": "std/text/span.ergo",
+     "from": "func Cut(s string, sp Span) string { strings.Slice(s, sp.Start, sp.End) }",
+     "to": "extern go github.com/cevr/ergo/runtime/v1.StringsSlice func slice(s string, i int, j int) string\n\nfunc Cut(s string, sp Span) string { slice(s, sp.Start, sp.End) }",
+     "rule": "stdlib.md Text spans 5 (STD-NOPRIV): text binds no runtime body, so a module can copy it; the laws stay green under this edit, only the copy check sees it.",
+     "killers": [],
+     "gap": "go-tree: internal/stage0/stdlib:TestStdCopyAgrees; goes with the Go"
+   }
 ]
 }

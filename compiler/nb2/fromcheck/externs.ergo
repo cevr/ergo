@@ -15,6 +15,7 @@ import fstest
 import math
 import option
 import os
+import slices
 import strings
 
 // Rows is the native.externs text's rows (nativert.ParseRows), refused by
@@ -83,9 +84,30 @@ func irType(pb mut Pb, t string) int fails Refused {
 		mir.SliceOf(&pb.tab, mir.TString)
 	case "[]int":
 		mir.SliceOf(&pb.tab, mir.TInt)
+	case "[]int64":
+		mir.SliceOf(&pb.tab, mir.Int(&pb.tab, 8, true))
 	case _:
 		refuse("extern: a c row's type \(t)")
 	}
+}
+
+// CRowSlicesAreSlicesOfTheirElement: a c row's slice spelling []E is
+// the mir slice of E's type, for each element a row spells (rawGetfsstat's
+// packed kernel words are []int64: refused, std os/host's getfsstat body
+// did not lower).
+law CRowSlicesAreSlicesOfTheirElement(pick uint8) {
+	let elems = []string{"uint8", "string", "int", "int64"}
+	let e = elems[int(pick)%elems.Len()]
+	let mut pb = Pb{prog: load.EmptyProgram(), paths: []string{"p"}, index: Map[string, int]{}, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
+	let s = irType(&pb, "[]"+e) catch {
+	case Refused:
+		return false
+	}
+	let x = irType(&pb, e) catch {
+	case Refused:
+		return false
+	}
+	s == mir.SliceOf(&pb.tab, x)
 }
 
 // cResult is the mir result type of a c row: unit, its one result, or a
@@ -110,6 +132,442 @@ func fnNamed(pb mut Pb, at int, name string) int fails Refused {
 		}
 	}
 	refuse("extern: no func \(name) in \(pb.paths[at])")
+}
+
+// externCIsC is whether f declares an extern c function (its target
+// carries the link library and the C symbol, not a native.externs row).
+func externCIsC(d load.Typed, f expr.Fn) bool {
+	let p = d.K.Parsed[f.File]
+	match syntax.ViewOf(p.Tree, f.Decl) {
+	case syntax.FuncDecl as fd:
+		match dense.Unpack(fd.Extern) {
+		case option.Some as ex:
+			syntax.ExternIsC(p.Tree, ex.Value)
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// externCOpaqueTypeName is whether name is an opaque `extern c LIB type`
+// declaration of package at.
+func externCOpaqueTypeName(pb mut Pb, at int, name string) bool fails Refused {
+	let d = try typedAt(pb, at)
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.TypeDecl as td:
+					if syntax.NameText(p, td.Name) == name {
+						match dense.Unpack(td.Extern) {
+						case option.Some as ex:
+							if syntax.ExternIsC(p.Tree, ex.Value) {
+								return true
+							}
+						case option.None:
+						}
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// externCStatusType is the mir record c.Status{Code int64} a C function's
+// `fails c.Status` reports: its integer status is Code.
+func externCStatusType(pb mut Pb) int {
+	match mir.Find(pb.tab, "c.Status") {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let code = mir.Int(&pb.tab, 8, true)
+	mir.Intern(&pb.tab, mir.Type{Kind: mir.KRecord, Name: "Status", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Code", T: code, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "c.Status"})
+}
+
+// externCInteriorNulType is the mir record c.InteriorNul{Param string} a
+// c.CString argument with an interior NUL fails with.
+func externCInteriorNulType(pb mut Pb) int {
+	match mir.Find(pb.tab, "c.InteriorNul") {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	mir.Intern(&pb.tab, mir.Type{Kind: mir.KRecord, Name: "InteriorNul", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Param", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "c.InteriorNul"})
+}
+
+// externCForeignType is the mir type of the predeclared c qualifier's type
+// name: c.CString is the string it copies to NUL, c.Chars and the opaque
+// extern c types are one pointer word, and c.Status and c.InteriorNul are
+// their failure records.
+func externCForeignType(pb mut Pb, name string) option.Option[int] {
+	match name {
+	case "CString":
+		option.Some{Value: mir.TString}
+	case "Chars":
+		option.Some{Value: mir.Int(&pb.tab, 8, false)}
+	case "Status":
+		option.Some{Value: externCStatusType(pb)}
+	case "InteriorNul":
+		option.Some{Value: externCInteriorNulType(pb)}
+	case _:
+		option.None
+	}
+}
+
+// externCTypeWord is whether t, a checker type of package pkg, is an
+// opaque extern c type or Option of one: both are one C pointer word.
+func externCTypeWord(pb mut Pb, pkg int, t dense.ID[store.TKey]) bool fails Refused {
+	let d = try typedAt(pb, pkg)
+	let s = d.S
+	let k = store.KindOfType(s, t)
+	if k == store.KNamed {
+		return try externCOpaqueTypeName(pb, pkg, store.TypeNameText(s, store.ArgOf(s, t)))
+	}
+	if k == store.KForeign || k == store.KInstance {
+		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
+		if (path == "prelude" || path == "core" || path == "-") && name == "Option" && targs.Len() == 1 {
+			let a = targs[0]
+			if store.KindOfType(s, a) == store.KNamed {
+				return try externCOpaqueTypeName(pb, pkg, store.TypeNameText(s, store.ArgOf(s, a)))
+			}
+		}
+	}
+	false
+}
+
+// externCByteSlice is whether t is []byte (a slice of uint8).
+func externCByteSlice(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) != store.KSlice {
+		return false
+	}
+	let mut sm = s
+	let e = store.OperandsOf(s, t)[0]
+	store.KindOfType(s, e) == store.KBasic && store.BasicOrdinal(&sm, e) == 9
+}
+
+// externCScalarClass is the C argument class of a basic scalar ordinal.
+func externCScalarClass(o int) mir.CArgClass {
+	if o == 1 {
+		return mir.CWord{Width: 1, Signed: false}
+	}
+	if o == 3 {
+		return mir.CWord{Width: 8, Signed: true}
+	}
+	if o == 4 {
+		return mir.CWord{Width: 1, Signed: true}
+	}
+	if o == 5 {
+		return mir.CWord{Width: 2, Signed: true}
+	}
+	if o == 6 {
+		return mir.CWord{Width: 4, Signed: true}
+	}
+	if o == 7 {
+		return mir.CWord{Width: 8, Signed: true}
+	}
+	if o == 8 {
+		return mir.CWord{Width: 8, Signed: false}
+	}
+	if o == 9 {
+		return mir.CWord{Width: 1, Signed: false}
+	}
+	if o == 10 {
+		return mir.CWord{Width: 2, Signed: false}
+	}
+	if o == 11 {
+		return mir.CWord{Width: 4, Signed: false}
+	}
+	if o == 12 {
+		return mir.CWord{Width: 8, Signed: false}
+	}
+	if o == 14 {
+		return mir.CFloat{Width: 4}
+	}
+	if o == 15 {
+		return mir.CFloat{Width: 8}
+	}
+	mir.CWord{Width: 0, Signed: false}
+}
+
+// externCArgClass is one extern c parameter's C ABI class (the spec's
+// Types table): a signed or unsigned integer word by width, a float, a
+// (ptr, len) pair for a string or byte slice, an out slot for any other
+// mut T, a NUL copy for c.CString, or a pointer word for an extern c type
+// or Option of one.
+func externCArgClass(pb mut Pb, pkg int, t dense.ID[store.TKey]) mir.CArgClass fails Refused {
+	let d = try typedAt(pb, pkg)
+	let mut s = d.S
+	let k = store.KindOfType(s, t)
+	if k == store.KPointer || k == store.KOwn || k == store.KEntry {
+		let inner = store.OperandsOf(s, t)[0]
+		if store.KindOfType(s, inner) == store.KSlice {
+			if externCByteSlice(s, inner) {
+				return mir.CPtrLen
+			}
+			return refuse("extern c: a mut slice argument is not []byte")
+		}
+		return mir.COut
+	}
+	if k == store.KBasic {
+		let o = store.BasicOrdinal(&s, t)
+		if o == 2 {
+			return mir.CPtrLen
+		}
+		let c = externCScalarClass(o)
+		match c {
+		case mir.CWord as w:
+			if w.Width == 0 {
+				return refuse("extern c: basic type \(o) has no C class")
+			}
+		case _:
+		}
+		return c
+	}
+	if k == store.KSlice {
+		if externCByteSlice(s, t) {
+			return mir.CPtrLen
+		}
+		return refuse("extern c: a slice argument is not []byte")
+	}
+	if k == store.KForeign || k == store.KInstance {
+		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
+		if path == "c" {
+			if name == "CString" && targs.Len() == 0 {
+				return mir.CCString
+			}
+			return refuse("extern c: c.\(name) is no C parameter type")
+		}
+		if try externCTypeWord(pb, pkg, t) {
+			return mir.CWord{Width: 8, Signed: false}
+		}
+	}
+	if k == store.KNamed {
+		if try externCTypeWord(pb, pkg, t) {
+			return mir.CWord{Width: 8, Signed: false}
+		}
+	}
+	refuse("extern c: a parameter of type kind \(k) has no C class")
+}
+
+// externCResultClass is one extern c result's C ABI class: a scalar
+// word or float, a pointer word for an extern c type, Option of one or
+// c.Chars, or none.
+func externCResultClass(pb mut Pb, pkg int, t dense.ID[store.TKey], rt int) mir.CArgClass fails Refused {
+	if rt == mir.TUnit {
+		return mir.CNone
+	}
+	let d = try typedAt(pb, pkg)
+	let mut s = d.S
+	let k = store.KindOfType(s, t)
+	if k == store.KBasic {
+		let o = store.BasicOrdinal(&s, t)
+		if o == 2 {
+			return refuse("extern c: a string is no C result")
+		}
+		let c = externCScalarClass(o)
+		match c {
+		case mir.CWord as w:
+			if w.Width == 0 {
+				return refuse("extern c: basic type \(o) has no C result class")
+			}
+		case _:
+		}
+		return c
+	}
+	if k == store.KForeign || k == store.KInstance {
+		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
+		if path == "c" {
+			if name == "Chars" && targs.Len() == 0 {
+				return mir.CWord{Width: 8, Signed: false}
+			}
+			return refuse("extern c: c.\(name) is no C result type")
+		}
+		if try externCTypeWord(pb, pkg, t) {
+			return mir.CWord{Width: 8, Signed: false}
+		}
+	}
+	if k == store.KNamed {
+		if try externCTypeWord(pb, pkg, t) {
+			return mir.CWord{Width: 8, Signed: false}
+		}
+	}
+	refuse("extern c: a result of type kind \(k) has no C class")
+}
+
+// externCCallName is the predeclared c qualifier conversion or copy the
+// call n names (CString or Text), "" for any other call.
+func externCCallName(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails Refused {
+	match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		let d = try typedOf(pb, fb)
+		let s = d.S
+		let k = store.KindOfType(s, t.Value)
+		if k == store.KForeign || k == store.KInstance {
+			let (path, name, _) = expr.ImportedRec(s, d.K, t.Value)
+			if path == "c" {
+				return name
+			}
+		}
+		""
+	case option.None:
+		""
+	}
+}
+
+// externCParamIsCString is whether the extern c parameter t is c.CString.
+func externCParamIsCString(pb mut Pb, pkg int, t dense.ID[store.TKey]) bool fails Refused {
+	let d = try typedAt(pb, pkg)
+	let s = d.S
+	let k = store.KindOfType(s, t)
+	if k != store.KForeign && k != store.KInstance {
+		return false
+	}
+	let (path, name, targs) = expr.ImportedRec(s, d.K, t)
+	path == "c" && name == "CString" && targs.Len() == 0
+}
+
+// externCFailIndex is the index of failure type ft in fb's failset.
+func externCFailIndex(fb mut Fb, ft int) int {
+	for i, f in fb.failset {
+		if f == ft {
+			return i
+		}
+	}
+	-1
+}
+
+// externCStringCheck emits the scan of a c.CString argument's string for
+// an interior NUL: at the first byte 0 it fails c.InteriorNul{Param: l},
+// the declaration's failure edge.
+func externCStringCheck(pb mut Pb, fb mut Fb, l int) fails Refused {
+	let ft = externCInteriorNulType(pb)
+	let fi = externCFailIndex(fb, ft)
+	if fi < 0 {
+		return refuse("extern c: a c.CString parameter without c.InteriorNul in its fails row")
+	}
+	let bt = mir.Int(&pb.tab, 1, false)
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, l, -1, -1))
+	let i = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OMove, i, constInt(fb, mir.TInt, 0), -1, -1))
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let next = newLabel(fb)
+	let hit = newLabel(fb)
+	let done = newLabel(fb)
+	label(fb, top)
+	let more = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, more, i, n, mir.BLt))
+	emit(fb, ins(mir.OBranch, -1, more, body, done))
+	label(fb, body)
+	let b = newLocal(fb, bt)
+	emit(fb, ins(mir.OIndex, b, l, i, -1))
+	let nul = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, nul, b, constInt(fb, bt, 0), mir.BEq))
+	emit(fb, ins(mir.OBranch, -1, nul, hit, next))
+	label(fb, hit)
+	let failv = newLocal(fb, ft)
+	emit(fb, mir.Ins{..ins(mir.ORec, failv, -1, -1, -1), Xs: []int{l}})
+	emit(fb, ins(mir.OFail, -1, failv, fi, -1))
+	label(fb, next)
+	emit(fb, ins(mir.OBin, i, i, constInt(fb, mir.TInt, 1), mir.BAdd))
+	jump(fb, top)
+	label(fb, done)
+}
+
+// externCFunc lowers an extern c function declaration: a direct CCall of
+// its symbol with each parameter's C ABI class, copied to a NUL when it is
+// c.CString (failing c.InteriorNul on an interior NUL), and a status word
+// compared with zero when the declaration fails c.Status.
+func externCFunc(pb mut Pb, pkg int, fn int, targs []int, target string) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let p = d.K.Parsed[f.File]
+	let s = d.S
+	let ops = store.OperandsOf(s, f.Sig)
+	if store.KindOfType(s, f.Sig) != store.KSig || ops.Len() < 3 {
+		return refuse("extern c: \(target) has no signature")
+	}
+	let n = ops.Len() - 3
+	let pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(p, f.Name))
+	let name0 = pb.paths[pkg] + "." + syntax.NameText(p, f.Name)
+	let mut fb = try newFb(pb, pkg, f.File, targs, n)
+	fb.pos = pos
+	let result = try typeIn(pb, pkg, ops[n], targs)
+	let failset = try failsOf(pb, pkg, ops[n+1], targs)
+	fb.result = result
+	fb.failset = failset
+	let mut classes = []mir.CArgClass{}
+	let mut argLocals = []int{}
+	let mut cstringArgs = []int{}
+	for i in 0..n {
+		let t = try typeIn(pb, pkg, ops[i], targs)
+		let l = newLocal(&fb, t)
+		let cls = try externCArgClass(pb, pkg, ops[i])
+		classes = classes.Append(cls)
+		argLocals = argLocals.Append(l)
+		if try externCParamIsCString(pb, pkg, ops[i]) {
+			cstringArgs = cstringArgs.Append(l)
+		}
+	}
+	try capParams(pb, &fb, ops[n+2])
+	let statusTy = externCStatusType(pb)
+	let statusFail = slices.Contains(failset, statusTy)
+	let resClass = if statusFail {
+		mir.CWord{Width: 4, Signed: true}
+	} else {
+		try externCResultClass(pb, pkg, ops[n], result)
+	}
+	let sym = target[strings.LastIndex(target, ".")+1 : target.Len()]
+	for l in cstringArgs {
+		try externCStringCheck(pb, &fb, l)
+	}
+	let resultLocal = if result == mir.TUnit && !statusFail {
+		-1
+	} else if statusFail {
+		newLocal(&fb, mir.Int(&pb.tab, 4, true))
+	} else {
+		let d0 = newLocal(&fb, result)
+		d0
+	}
+	emit(&fb, mir.CCallIns(resultLocal, sym, classes, argLocals, resClass))
+	if statusFail {
+		let st32 = mir.Int(&pb.tab, 4, true)
+		let nonzero = newLocal(&fb, mir.TBool)
+		emit(&fb, ins(mir.OBin, nonzero, resultLocal, constInt(&fb, st32, 0), mir.BNe))
+		let failed = newLabel(&fb)
+		let ok = newLabel(&fb)
+		emit(&fb, ins(mir.OBranch, -1, nonzero, failed, ok))
+		label(&fb, failed)
+		let fi = externCFailIndex(&fb, statusTy)
+		if fi < 0 {
+			return refuse("extern c: fails c.Status without its failure type")
+		}
+		let code = newLocal(&fb, mir.TInt)
+		emit(&fb, ins(mir.OConv, code, resultLocal, -1, -1))
+		let failv = newLocal(&fb, statusTy)
+		emit(&fb, mir.Ins{..ins(mir.ORec, failv, -1, -1, -1), Xs: []int{code}})
+		emit(&fb, ins(mir.OFail, -1, failv, fi, -1))
+		label(&fb, ok)
+		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+	} else {
+		emit(&fb, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { resultLocal }, -1, -1))
+	}
+	let mut muts = []bool{}
+	for i in 0..fb.params {
+		muts = muts.Append(i < n && store.KindOfType(s, ops[i]) == store.KPointer)
+	}
+	mir.Func{..mir.NewFunc(name0, fb.params, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts, Pos: pos}
 }
 
 // externTarget is the Go function an extern declaration binds (PATH.NAME
@@ -144,6 +602,9 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	let target = externTarget(d, f)
 	if target == "" {
 		return refuse("extern: no body")
+	}
+	if externCIsC(d, f) {
+		return try externCFunc(pb, pkg, fn, targs, target)
 	}
 	let ops = store.OperandsOf(d.S, f.Sig)
 	if target == "len" || target == "cap" {
@@ -203,7 +664,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		// The capabilities its row needs follow its parameters (the
 		// symbol takes none of them).
 		hps = hps.Concat(try externCaps(pb, pkg, f.File, targs, ops[n0+2]))
-		let hcode = try handleFunc(pb, hrow, hps, hres)
+		let hcode = try handleFunc(pb, hrow, hps, hres, targs)
 		let mut hlocals = hps
 		if handleFuncDesc(hrow) {
 			hlocals = hlocals.Append(mir.TInt)

@@ -2,6 +2,7 @@ import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/turn
+import json
 import machines
 import option
 
@@ -77,6 +78,8 @@ type Thread {
 	UnauthorizedLinkObserved bool,
 	ModeSwitchCount          int,
 	SessionSeq               int,
+	Environment              json.Optional[Environment],
+	WorkingDirectory         json.Optional[string],
 }
 
 // ThreadArchivedRefusal refuses mutating or starting turns on an archived thread.
@@ -172,6 +175,8 @@ func NewThread(spec ThreadSpec) Thread fails ThreadRefusal {
 		UnauthorizedLinkObserved: false,
 		ModeSwitchCount:          0,
 		SessionSeq:               0,
+		Environment:              json.Present[Environment]{Value: Local{Root: spec.ConfigDir}},
+		WorkingDirectory:         json.Present[string]{Value: spec.ConfigDir},
 	}
 }
 
@@ -606,6 +611,8 @@ func firstThreadWorld() ThreadWorld {
 			UnauthorizedLinkObserved: false,
 			ModeSwitchCount:          0,
 			SessionSeq:               0,
+			Environment:              json.Present[Environment]{Value: Local{Root: "/cfg-codex"}},
+			WorkingDirectory:         json.Present[string]{Value: "/cfg-codex"},
 		}
 	}
 	ThreadWorld{

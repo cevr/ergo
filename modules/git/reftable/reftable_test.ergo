@@ -14,7 +14,7 @@ type hostBox {
 	// HostReadable: test host can read current directory.
 	law HostReadable() {
 		let h = Host()
-		let _ = fs.ReadDir(h, ".") catch {
+		let _ = h.ReadDir(".") catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return false
 		}
@@ -73,7 +73,7 @@ func exerciseFormatAgainstCGit(rootDir string, fmtName string, fmt oid.Format, p
 	let _ = try runGit(repoDir, []string{"add", "b.txt"}, pathEnv, oracle.StepEpoch(5))
 	let _ = try runGit(repoDir, []string{"commit", "-q", "-m", "feat commit"}, pathEnv, oracle.StepEpoch(5))
 	let c2Hex = strings.TrimSpace(try runGit(repoDir, []string{"rev-parse", "HEAD"}, pathEnv, oracle.StepEpoch(5)))
-	let c2 = oid.ParseHex(fmt, c2Hex) catch {
+	let c2 = fmt.ParseHex(c2Hex) catch {
 	case oid.BadHex, oid.WrongLength:
 		return CorruptRecord{Detail: "bad c2 hex"}
 	}
@@ -92,7 +92,7 @@ func exerciseFormatAgainstCGit(rootDir string, fmtName string, fmt oid.Format, p
 	try oracle.Check(tables[0].Header.Version == wantVer, "header version mismatch")
 
 	let headRes = try ResolveRef(tables, "HEAD")
-	try oracle.Check(oid.Hex(headRes.OID) == c1Hex, "HEAD OID mismatch")
+	try oracle.Check(headRes.OID.Hex() == c1Hex, "HEAD OID mismatch")
 	try oracle.Check(headRes.Name == "refs/heads/main", "HEAD resolved ref mismatch")
 	let symOut = strings.TrimSpace(try runGit(repoDir, []string{"symbolic-ref", "HEAD"}, pathEnv, oracle.StepEpoch(8)))
 	try oracle.Check(symOut == headRes.Name, "symbolic-ref HEAD mismatch")
@@ -105,10 +105,10 @@ func exerciseFormatAgainstCGit(rootDir string, fmtName string, fmt oid.Format, p
 	}
 
 	let tagRes = try ResolveRef(tables, "refs/tags/v1.0")
-	try oracle.Check(oid.Hex(tagRes.OID) == tagHex, "tag OID mismatch")
+	try oracle.Check(tagRes.OID.Hex() == tagHex, "tag OID mismatch")
 	match tagRes.Peeled {
 	case option.Some[oid.OID] as p:
-		try oracle.Check(oid.Hex(p.Value) == c1Hex, "peeled tag OID mismatch")
+		try oracle.Check(p.Value.Hex() == c1Hex, "peeled tag OID mismatch")
 	case option.None:
 		return oracle.Mismatch{Reason: "missing peeled OID on annotated tag"}
 	}
@@ -145,16 +145,16 @@ func exerciseFormatAgainstCGit(rootDir string, fmtName string, fmt oid.Format, p
 		}
 		match r.Value {
 		case RefDirect as d:
-			try oracle.Check(oid.Hex(d.OID) == wantHex, "direct ref OID mismatch for "+r.Name)
+			try oracle.Check(d.OID.Hex() == wantHex, "direct ref OID mismatch for "+r.Name)
 		case RefPeeled as p:
-			try oracle.Check(oid.Hex(p.OID) == wantHex, "peeled ref OID mismatch for "+r.Name)
+			try oracle.Check(p.OID.Hex() == wantHex, "peeled ref OID mismatch for "+r.Name)
 			let wantPeeled = match gitPeeled.Get(r.Name) {
 			case option.Some[string] as v:
 				v.Value
 			case option.None:
 				""
 			}
-			try oracle.Check(oid.Hex(p.Peeled) == wantPeeled, "peeled target mismatch for "+r.Name)
+			try oracle.Check(p.Peeled.Hex() == wantPeeled, "peeled target mismatch for "+r.Name)
 		case RefDelete, RefSymref:
 			return oracle.Mismatch{Reason: "unexpected ref value kind for " + r.Name}
 		}
@@ -168,14 +168,14 @@ func exerciseFormatAgainstCGit(rootDir string, fmtName string, fmt oid.Format, p
 	for i in 0..headLogs.Len() {
 		match headLogs[i].Value {
 		case LogUpdate as u:
-			try oracle.Check(oid.Hex(u.NewOID) == strings.TrimSpace(gitLogLines[i]), "HEAD reflog OID mismatch")
+			try oracle.Check(u.NewOID.Hex() == strings.TrimSpace(gitLogLines[i]), "HEAD reflog OID mismatch")
 		case LogDelete:
 			return oracle.Mismatch{Reason: "unexpected LogDelete in live HEAD logs"}
 		}
 	}
 
 	let compacted = try CompactStack(tables, true)
-	let compactedRaw = try WriteTable(compacted.Header, compacted.Refs, compacted.Logs)
+	let compactedRaw = try compacted.Header.WriteTable(compacted.Refs, compacted.Logs)
 	let reparsed = try ReadTable(compactedRaw)
 	let reparsedLive = ListRefs([]Table{reparsed})
 	try oracle.Check(reparsedLive.Len() == liveRefs.Len(), "compacted ref count mismatch")
@@ -196,7 +196,7 @@ func exerciseFormatAgainstCGit(rootDir string, fmtName string, fmt oid.Format, p
 			RefName:     "refs/heads/ergo",
 			UpdateIndex: uint64(0),
 			Value:       LogUpdate{
-				OldOID:   oid.Zero(fmt),
+				OldOID:   fmt.Zero(),
 				NewOID:   c2,
 				Name:     "Ergo Test",
 				Email:    "ergo@example.com",
@@ -278,11 +278,11 @@ test ReftableValidationVarintStackAndCompaction {
 	let id2 = try oid.HashObject(oid.Sha1, oid.Blob, "two".Bytes())
 	let h1 = Header{Version: 1, BlockSize: 4096, MinUpdateIndex: uint64(1), MaxUpdateIndex: uint64(1), Format: oid.Sha1}
 	let h2 = Header{Version: 1, BlockSize: 4096, MinUpdateIndex: uint64(2), MaxUpdateIndex: uint64(2), Format: oid.Sha1}
-	let raw1 = try WriteTable(h1, []RefRecord{
+	let raw1 = try h1.WriteTable([]RefRecord{
 		RefRecord{Name: "refs/heads/a", UpdateIndex: uint64(1), Value: RefDirect{OID: id1}},
 		RefRecord{Name: "refs/heads/b", UpdateIndex: uint64(1), Value: RefDirect{OID: id1}},
 	}, []LogRecord{})
-	let raw2 = try WriteTable(h2, []RefRecord{
+	let raw2 = try h2.WriteTable([]RefRecord{
 		RefRecord{Name: "refs/heads/a", UpdateIndex: uint64(2), Value: RefDelete},
 		RefRecord{Name: "refs/heads/b", UpdateIndex: uint64(2), Value: RefDirect{OID: id2}},
 	}, []LogRecord{})
@@ -298,7 +298,7 @@ test ReftableValidationVarintStackAndCompaction {
 	case option.Some[RefRecord] as rec:
 		match rec.Value.Value {
 		case RefDirect as d:
-			assert oid.Equal(d.OID, id2)
+			assert d.OID.Equal(id2)
 		case RefDelete, RefPeeled, RefSymref:
 			assert false
 		}
@@ -320,9 +320,9 @@ test ReftableValidationVarintStackAndCompaction {
 	let _ = ReadTable(badCRC) catch {
 	case CorruptChecksum:
 		gotCRC = true
-		emptyTable(h1)
+		h1.emptyTable()
 	case BadMagic, UnsupportedVersion, HashFormatMismatch, TruncatedTable, HeaderFooterMismatch, CorruptBlock, CorruptRecord, ZlibFailed, InvalidUpdateIndex:
-		emptyTable(h1)
+		h1.emptyTable()
 	}
 	assert gotCRC
 
@@ -335,9 +335,9 @@ test ReftableValidationVarintStackAndCompaction {
 	let _ = ReadTable(badMagic) catch {
 	case BadMagic:
 		gotMagic = true
-		emptyTable(h1)
+		h1.emptyTable()
 	case UnsupportedVersion, HashFormatMismatch, TruncatedTable, HeaderFooterMismatch, CorruptChecksum, CorruptBlock, CorruptRecord, ZlibFailed, InvalidUpdateIndex:
-		emptyTable(h1)
+		h1.emptyTable()
 	}
 	assert gotMagic
 
@@ -345,13 +345,13 @@ test ReftableValidationVarintStackAndCompaction {
 	let _ = ReadTable(raw1[:10]) catch {
 	case TruncatedTable:
 		gotTrunc = true
-		emptyTable(h1)
+		h1.emptyTable()
 	case BadMagic, UnsupportedVersion, HashFormatMismatch, HeaderFooterMismatch, CorruptChecksum, CorruptBlock, CorruptRecord, ZlibFailed, InvalidUpdateIndex:
-		emptyTable(h1)
+		h1.emptyTable()
 	}
 	assert gotTrunc
 
-	let cycRaw = try WriteTable(h1, []RefRecord{
+	let cycRaw = try h1.WriteTable([]RefRecord{
 		RefRecord{Name: "refs/heads/x", UpdateIndex: uint64(1), Value: RefSymref{Target: "refs/heads/y"}},
 		RefRecord{Name: "refs/heads/y", UpdateIndex: uint64(1), Value: RefSymref{Target: "refs/heads/x"}},
 	}, []LogRecord{})

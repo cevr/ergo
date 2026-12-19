@@ -16,9 +16,11 @@ type Head { Branch string, Commit string, Paths []string }
 // into (from Remote; "" never fetches), the ref an empty diff is judged
 // against (Main), the commit every head must hold (Floor; "" none), the
 // base of ruling 23's judgement (OracleBase), the trial workspace, the
-// branches the root holds, the red lines the trial check subtracts, and
-// whether the trial check runs on a candidate before it is published.
-type Config { Repo string, Remote string, Main string, Floor string, OracleBase string, Trial string, Hold []string, BaselineReds []string, CheckTrial bool }
+// branches the root holds, the red lines the trial check subtracts,
+// whether the trial check runs on a candidate before it is published,
+// the path patterns of derived files (Derived), and the commands that
+// rewrite them after a trial merge (Commands).
+type Config { Repo string, Remote string, Main string, Floor string, OracleBase string, Trial string, Hold []string, BaselineReds []string, Derived []string, Commands []string, CheckTrial bool }
 
 // Classified is a head intake settled: its class, why, and the trial's
 // tip when it merged (IntakeIn).
@@ -122,28 +124,28 @@ func Classify(c Config, h Head) Outcome needs queue.Git | queue.Ancestry | queue
 		return Later{Head: h, Why: "the trial cannot answer whether it holds \(h.Commit)"}
 	case queue.IntakeMerge:
 	}
-	if !c.CheckTrial {
-		let tip = queue.Git.MergeHead(c.Trial, h.Commit) catch {
-		case queue.GitFailed as f:
-			return held(h, queue.IntakeConflict, f.Reason)
-		case queue.DirtyWorkspace:
-			return Later{Head: h, Why: "the trial is dirty"}
-		case queue.WrongBase as w:
-			return Later{Head: h, Why: "the trial is at \(w.Got), not \(w.Want)"}
-		}
-		return Classified{Head: h, Class: queue.IntakeIn, Why: "", Tip: tip}
-	}
 	let before = queue.Git.Head(c.Trial) catch {
 	case queue.GitFailed as f:
 		return Later{Head: h, Why: "the trial cannot be read: \(f.Reason)"}
 	}
-	let candidate = queue.Git.MergeCandidate(c.Trial, h.Commit) catch {
+	let candidate = queue.Git.MergeCandidate(c.Trial, h.Commit, c.Derived, c.Commands) catch {
 	case queue.GitFailed as f:
 		return held(h, queue.IntakeConflict, f.Reason)
 	case queue.DirtyWorkspace:
 		return Later{Head: h, Why: "the trial is dirty"}
 	case queue.WrongBase as w:
 		return Later{Head: h, Why: "the trial is at \(w.Got), not \(w.Want)"}
+	}
+	if !c.CheckTrial {
+		queue.Git.UpdateRef(c.Trial, "HEAD", before, candidate) catch {
+		case queue.GitFailed as f:
+			queue.Git.DropCandidate(c.Trial) catch {
+			case queue.GitFailed as d:
+				return Later{Head: h, Why: "cannot drop the unpublishable trial merge: \(d.Reason)"}
+			}
+			return Later{Head: h, Why: "cannot publish the trial merge: \(f.Reason)"}
+		}
+		return Classified{Head: h, Class: queue.IntakeIn, Why: "", Tip: candidate}
 	}
 	let checked = queue.MergeCheck.Check(c.Trial, candidate)
 	let mut newReds = []string{}
@@ -216,7 +218,7 @@ law IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip(baseRed bool, addedRed bo
 	case queue.GitFailed:
 		return false
 	}
-	let c = Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: ws.Dir, Hold: []string{}, BaselineReds: baseline, CheckTrial: true}
+	let c = Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: ws.Dir, Hold: []string{}, BaselineReds: baseline, Derived: []string{}, Commands: []string{}, CheckTrial: true}
 	let heads = []Head{Head{Branch: "h", Commit: "h", Paths: []string{}}}
 	let outs = with context { queue.Git: g, queue.Ancestry: intakeAncestry{base: "b"}, queue.Lock: lock, queue.MergeCheck: check } {
 		Admit(c, heads, 0s)

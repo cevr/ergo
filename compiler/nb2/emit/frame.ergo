@@ -267,7 +267,7 @@ func stackGuard[E objfmt.Emitter](c mut Ctx, e mut E, use int) {
 	let t0 = scratch(*c, 0)
 	let t1 = scratch(*c, 1)
 	e.AddrOf(t0, stackOf(*e), -use)
-	limitInto(e, t1)
+	limitInto(c, e, t1)
 	e.Compare(t0, t1)
 	e.JumpIf(objfmt.CondHs, ok)
 	if c.steps {
@@ -286,7 +286,11 @@ func stackGuard[E objfmt.Emitter](c mut Ctx, e mut E, use int) {
 // amd64), in one thread-pointer load. ergo_stack_start sets Main's, the
 // scheduler a fiber's at each switch (sched.c run_fiber), so a routine
 // compares against the limit of the stack it runs on.
-func limitInto[E objfmt.Emitter](e mut E, dst uint8) {
+func limitInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8) {
+	if c.target == DarwinArm64 {
+		e.LoadThreadTSD(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff), rtSym(c, nativeabi.DarwinThreadBlockSymbol))
+		return
+	}
 	e.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff))
 }
 
@@ -304,6 +308,10 @@ func backEdge(c Ctx, l int) bool { c.placed[l] }
 // run. A program that spawns nothing emits no count and names no trap.
 func countStep[E objfmt.Emitter](c mut Ctx, e mut E) {
 	if !c.steps {
+		return
+	}
+	if c.target == DarwinArm64 {
+		e.CountStepTSD(int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStepsOff), rtSym(c, nativeabi.DarwinThreadBlockSymbol), rtSym(c, nativeabi.StepsTrapSymbol))
 		return
 	}
 	e.CountStep(int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStepsOff), rtSym(c, nativeabi.StepsTrapSymbol))

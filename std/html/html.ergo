@@ -918,13 +918,17 @@ law StaticIsItsTree(a string, c string, k string) {
 // TemplateIsItsTree (CF2): a template's markup is its element's: the
 // attributes in its start tag in order, its nodes and the nodes of a
 // template among them in order, a boolean attribute and a void element's;
-// a template with data is no markup, and a document of one is the
-// document of its element.
+// an attribute part in a template's parts is written in place and
+// spliced into an enclosing template; a template with data is no markup,
+// and a document of one is the document of its element.
 law TemplateIsItsTree(a string, c string, k string) {
 	let kids = []Child{Text(a), Class(k), P([]Child{Text(c), Int(c.Len())}), Flag(c), Br([]Attr{Id(k), Flag(a)}), Raw(Trust(c)), When(a == c, Text(k))}
 	let inner = Template(Trust("<p"), []Child{Text(c), Id(a)}, Trust(">"), Trust("</p>"))
 	let t = Template(Trust("<div"), kids.Append(inner), Trust(">"), Trust("</div>"))
 	let tree = Div(kids.Append(P([]Child{Text(c), Id(a)})))
 	let br = Template(Trust("<br"), []Child{Id(k), Flag(a)}, Trust("/>"), Trust(""))
-	!Static(t) && Render(t) == Render(tree) && Render(br) == Render(Br([]Attr{Id(k), Flag(a)})) && Render(Doc(t)) == Render(Doc(tree)) && Render(Template(Trust("<!DOCTYPE html>"), []Child{tree}, Trust(""), Trust(""))) == Render(Doc(tree))
+	let holeInner = Node{text: "", esc: false, late: option.None, parts: []Child{markup("<p"), Id(a), Flag(k), markup(">"), Text(c), markup("</p>")}}
+	let holeOuter = Template(Trust("<div"), []Child{holeInner}, Trust(">"), Trust("</div>"))
+	let holeWant = P([]Child{Id(a), Flag(k), Text(c)})
+	!Static(t) && Render(t) == Render(tree) && Render(br) == Render(Br([]Attr{Id(k), Flag(a)})) && Render(Doc(t)) == Render(Doc(tree)) && Render(Template(Trust("<!DOCTYPE html>"), []Child{tree}, Trust(""), Trust(""))) == Render(Doc(tree)) && !Static(holeInner) && !Static(holeOuter) && Render(holeInner) == Render(holeWant) && Render(holeOuter) == Render(Div([]Child{holeWant}))
 }

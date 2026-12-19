@@ -1,5 +1,12 @@
 {
   "about": "Mutants of std task, each killed by a law beside the code it changes.",
+  "commands": {
+    "freestanding-c": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh --run FreestandingCTests ./nativert"
+    ]
+  },
   "mutants": [
     {
       "name": "task-outcomeof-failure-as-stopped",
@@ -23,6 +30,29 @@
       "rule": "OutcomeOf gives a defect as Defected whose Reason is the first defect's text, the Defect view's Text (runtime.md Tasks 13).",
       "killers": [
         "std/task:law:DefectUnwindsClosersAndExitsLIFO"
+      ]
+    },
+    {
+      "name": "task-limit-steps-outcome-ignores-oversteps",
+      "origin": "STD-TASK-LIMIT-STEPS-HAS-A-C-ROW-P3",
+      "file": "std/task/task.ergo",
+      "decl": "OutcomeOf",
+      "from": "\t\treturn OverSteps\n",
+      "to": "\t\treturn Stopped\n",
+      "rule": "OutcomeOf gives a task that ran out its own step budget as OverSteps, not Stopped (runtime.md Tasks 15).",
+      "killers": [
+        "std/task:law:LimitStepsStopsALoopAtItsBudget"
+      ]
+    },
+    {
+      "name": "task-host-sleep-parks-half-the-duration",
+      "origin": "wf10 STD-PRELUDE-SLEEP-HAS-A-C-ROW r1",
+      "file": "compiler/nativert/ergo_std.c",
+      "from": "        ErgoIoResult r = ergo_sleep((uint64_t)d);\n",
+      "to": "        ErgoIoResult r = ergo_sleep((uint64_t)d / 2);\n",
+      "rule": "A prelude Sleep (runtime/rt.Sleep, ergo_std_sleep) of d on a fiber parks it on the scheduler's timer for d, as Go's time.Sleep(d): on the deterministic scheduler the clock moves by exactly d (ergo_task_fiber_test.c's SleepOneMsAdvancesSchedulerClock). The stop's interrupt is compiler/nativert's task-host-sleep-stop-does-not-interrupt.",
+      "killers": [
+        "command:freestanding-c"
       ]
     }
   ]

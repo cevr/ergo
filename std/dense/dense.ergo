@@ -28,6 +28,8 @@ import core
 import option
 import slices
 import maps
+import strings
+import task
 
 // ID is the id of a row of a store of K: four bytes, no pointer. IDs
 // compare with ==, in the order the rows were put.
@@ -229,8 +231,37 @@ law FlatRowsKeepIDs(k int, c int) {
 	ok && Rows(a).Len() == n && Rows(b).Len() == n
 }
 
+// FlatRowsTakeRoomOnce: a table of rows of no size holding three rows or
+// more has room for every id, taken at once, so no later Put grows its
+// slice (Dense stores 4, SL2b).
+law FlatRowsTakeRoomOnce(k int) {
+	let n = 3 + (k%300+300)%300
+	let mut t = New[flat]()
+	for _ in 0..n {
+		let _ = t.Put(flat)
+	}
+	room(Rows(t)) == int(limit) && Len(t) == n
+}
+
 // At is the row id names. An id past the end is a defect.
 func At[T](t Table[T], id ID[T]) T { t.rows[int(id.n)] }
+
+// AtPastTheEndIsAnIndexFault: At of an id one past the end is the defect
+// of an index past the end of a slice, never a defect of its own.
+test AtPastTheEndIsAnIndexFault {
+	let t = task.Go() {
+		let mut s = New[int]()
+		let _ = s.Put(7)
+		At(s, ID[int]{n: uint32(1)})
+	}
+	let ok = match task.ExitOf(t) {
+	case task.Defected as d:
+		strings.Contains(d.Reason, "index out of range")
+	case _:
+		false
+	}
+	assert ok
+}
 
 // Get is the row id names, or None for an id past the end: for an id
 // that came from outside, such as a decoded one.
@@ -437,6 +468,27 @@ func Of[K, V](c Col[K, V], id ID[K]) V { c.xs[int(id.n)] }
 // SetOf replaces the value of id. An id past the end is a defect.
 func SetOf[K, V](c mut Col[K, V], id ID[K], v V) { c.xs[int(id.n)] = v }
 
+// SetOfThenOf: SetOf writes the value its id names, and changes no other.
+law SetOfThenOf(xs []int, k int, v int) {
+	let mut c = NewCount[int]()
+	let mut col = NewCol[int, int]()
+	let mut ids = []ID[int]{}
+	for x in xs {
+		ids = ids.Append(c.Next())
+		col.Push(x)
+	}
+	if xs.Len() == 0 {
+		return true
+	}
+	let i = pick(k, xs.Len())
+	col.SetOf(ids[i], v)
+	let mut ok = Of(col, ids[i]) == v
+	for j, id in ids {
+		ok = ok && (j == i || Of(col, id) == xs[j])
+	}
+	ok
+}
+
 // Side holds data that few rows of K have, with a default for the rest:
 // where Go keeps a map keyed by a pointer. It is as long as the largest
 // id set, so it suits ids that come early, or data most rows have.
@@ -477,6 +529,24 @@ func SideSet[K, V](s mut Side[K, V], id ID[K], v V) {
 		s.xs = s.xs.Append(s.zero)
 	}
 	s.xs[i] = v
+}
+
+// SideSetHoldsIDs: SideSet grows the column to hold its id, so SideOf reads
+// the value set at any id.
+law SideSetHoldsIDs(k int, v int) {
+	let n = (k%32 + 32) % 32
+	let id = ID[int]{n: uint32(n)}
+	let t = task.Go() {
+		let mut s = NewSide[int, int](0)
+		s.SideSet(id, v)
+		SideOf(s, id)
+	}
+	match task.ExitOf(t) {
+	case task.Done[int] as done:
+		done.Value == v
+	case _:
+		false
+	}
 }
 
 // Run is one list of a Pool: where it starts and how long it is.

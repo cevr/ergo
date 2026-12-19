@@ -214,3 +214,116 @@ func known(k Consts, name string) option.Option[ast.Expr] {
 		}
 	}
 }
+
+// FoldsConstants: operators on literals fold to their value, an if on a
+// literal folds to its branch, a let of a literal substitutes it, and
+// double negation folds away.
+law FoldsConstants(e ast.Expr, seed int, a int, b int) {
+	let x = ast.Num{V: a}
+	let y = ast.Num{V: b}
+	if Fold(ast.Bin{Op: ast.Add, L: x, R: y}) != (ast.Num{V: a + b}) {
+		return false
+	}
+	if Fold(ast.Bin{Op: ast.Sub, L: x, R: y}) != (ast.Num{V: a - b}) {
+		return false
+	}
+	if Fold(ast.Bin{Op: ast.Mul, L: x, R: y}) != (ast.Num{V: a * b}) {
+		return false
+	}
+	if Fold(ast.Bin{Op: ast.Lt, L: x, R: y}) != (ast.BoolLit{V: a < b}) {
+		return false
+	}
+	if Fold(ast.Bin{Op: ast.Eq, L: x, R: y}) != (ast.BoolLit{V: a == b}) {
+		return false
+	}
+	if b != 0 {
+		if Fold(ast.Bin{Op: ast.Div, L: x, R: y}) != (ast.Num{V: a / b}) {
+			return false
+		}
+		if Fold(ast.Bin{Op: ast.Mod, L: x, R: y}) != (ast.Num{V: a % b}) {
+			return false
+		}
+	}
+	let chosen = ast.Num{V: if a < b { a } else { b }}
+	if Fold(ast.If{Cond: ast.Bin{Op: ast.Lt, L: x, R: y}, Then: x, Else: y}) != chosen {
+		return false
+	}
+	if Fold(ast.Let{Name: "k", Val: x, Body: ast.Var{Name: "k"}}) != (ast.Num{V: a}) {
+		return false
+	}
+	for s in ast.Samples(e, seed) {
+		if Fold(ast.Neg{X: ast.Neg{X: s}}) != Fold(s) {
+			return false
+		}
+		if Fold(ast.Not{X: ast.Not{X: s}}) != Fold(s) {
+			return false
+		}
+		if Fold(ast.If{Cond: ast.BoolLit{V: true}, Then: s, Else: ast.Num{V: 0}}) != Fold(s) {
+			return false
+		}
+		if Fold(ast.If{Cond: ast.BoolLit{V: false}, Then: ast.Num{V: 0}, Else: s}) != Fold(s) {
+			return false
+		}
+	}
+	true
+}
+
+// FoldsIdentities: the identities of +, -, * and &&, || fold to the
+// operand they leave, and the absorbing literals fold to themselves.
+law FoldsIdentities(e ast.Expr, seed int) {
+	for x in ast.Samples(e, seed) {
+		let fx = Fold(x)
+		if Fold(ast.Bin{Op: ast.Add, L: x, R: ast.Num{V: 0}}) != fx {
+			return false
+		}
+		if Fold(ast.Bin{Op: ast.Add, L: ast.Num{V: 0}, R: x}) != fx {
+			return false
+		}
+		if Fold(ast.Bin{Op: ast.Sub, L: x, R: ast.Num{V: 0}}) != fx {
+			return false
+		}
+		if Fold(ast.Bin{Op: ast.Mul, L: x, R: ast.Num{V: 1}}) != fx {
+			return false
+		}
+		if Fold(ast.Bin{Op: ast.Mul, L: ast.Num{V: 1}, R: x}) != fx {
+			return false
+		}
+		if Fold(ast.Bin{Op: ast.And, L: ast.BoolLit{V: true}, R: x}) != fx {
+			return false
+		}
+		if Fold(ast.Bin{Op: ast.And, L: x, R: ast.BoolLit{V: true}}) != fx {
+			return false
+		}
+		if Fold(ast.Bin{Op: ast.Or, L: ast.BoolLit{V: false}, R: x}) != fx {
+			return false
+		}
+		if Fold(ast.Bin{Op: ast.Or, L: x, R: ast.BoolLit{V: false}}) != fx {
+			return false
+		}
+		if Fold(ast.Bin{Op: ast.And, L: ast.BoolLit{V: false}, R: x}) != (ast.BoolLit{V: false}) {
+			return false
+		}
+		if Fold(ast.Bin{Op: ast.Or, L: ast.BoolLit{V: true}, R: x}) != (ast.BoolLit{V: true}) {
+			return false
+		}
+	}
+	true
+}
+
+// ShadowingHidesAConstant: a let of an expression does not see the outer
+// constant of the name it binds, in its body or after it.
+law ShadowingHidesAConstant(e ast.Expr, seed int) {
+	for x in ast.Samples(e, seed) {
+		let inner = ast.Let{Name: "k", Val: x, Body: ast.Var{Name: "k"}}
+		let outer = ast.Let{Name: "k", Val: ast.Num{V: 1}, Body: inner}
+		if Fold(outer) != Fold(inner) {
+			return false
+		}
+		let sibling = ast.Bin{Op: ast.Add, L: inner, R: ast.Var{Name: "k"}}
+		let apart = ast.Bin{Op: ast.Add, L: inner, R: ast.Num{V: 1}}
+		if Fold(ast.Let{Name: "k", Val: ast.Num{V: 1}, Body: sibling}) != Fold(apart) {
+			return false
+		}
+	}
+	true
+}

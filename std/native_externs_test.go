@@ -123,7 +123,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		switch {
 		case len(f) == 2 && f[0] == "t":
 			kinds[ext] = f[1]
-			if !map[string]bool{"cell": true, "secret": true, "queue": true, "openqueue": true, "exit": true, "taskset": true, "timeline": true, "mapped": true, "alarms": true, "testdir": true, "root": true, "deadline": true, "running": true}[f[1]] {
+			if !map[string]bool{"cell": true, "secret": true, "queue": true, "openqueue": true, "exit": true, "taskset": true, "timeline": true, "mapped": true, "alarms": true, "testdir": true, "root": true, "deadline": true, "running": true, "actor": true, "slots": true, "scriptop": true}[f[1]] {
 				t.Errorf("native.externs:%d: t row kind %q is no runtime kind", r.line, f[1])
 			}
 		case len(f) == 4 && f[0] == "c":
@@ -225,7 +225,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 
 // nativeCFiles are compiler/nativert's files whose symbols a c row names:
 // std's primitives and the host's.
-var nativeCFiles = []string{"ergo_std.c", "ergo_fs.c", "ergo_os.c", "ergo_io.c", "ergo_exec.c", "ergo_net.c", "ergo_ref.c", "ergo_atomic.c", "ergo_queue.c", "ergo_timeline.c", "ergo_mapped.c", "ergo_tokens.c"}
+var nativeCFiles = []string{"ergo_std.c", "ergo_fs.c", "ergo_os.c", "ergo_io.c", "ergo_exec.c", "ergo_exec_pipe.c", "ergo_exec_detach.c", "ergo_exec_waitfor.c", "ergo_exec_ptyproc.c", "ergo_net.c", "ergo_ref.c", "ergo_atomic.c", "ergo_queue.c", "ergo_timeline.c", "ergo_mapped.c", "ergo_tokens.c", "ergo_task.c", "ergo_alloc.c", "actor.c", "ergo_slots.c", "ergo_script.c", "ergo_profile.c"}
 
 // goTestExists reports whether a _test.go file of dir declares the Go test
 // name.

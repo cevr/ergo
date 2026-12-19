@@ -604,7 +604,8 @@ func runTest(args []string, workDir string, home Home) int needs fs.Files | io.S
 		reported(c)
 		return 1
 	}
-	let run = backend.Backend.Test(testProgram(c, targets, workDir), c.Root, readExterns(c.StdDir), filter, laws.NativeRunner) catch {
+	let (prog, root) = testProgram(c, targets, workDir)
+	let run = backend.Backend.Test(prog, root, readExterns(c.StdDir), filter, laws.NativeRunner) catch {
 	case backend.Refused as r:
 		io.Stderr.Eprintln("ergo-nb2 test: " + r.Why)
 		return 1
@@ -621,12 +622,20 @@ func runTest(args []string, workDir string, home Home) int needs fs.Files | io.S
 // fails after the check passed (std's native.externs does not parse, an
 // embed call names no file) leaves c's program, so the runner reports the
 // refusal as it always did (Judge: "native.externs: ...").
-func testProgram(c checked, targets []string, workDir string) load.Program needs fs.Files | modcheck.Expander {
-	let loaded = laws.LoadPackages(workDir, c.StdDir, if targets.Len() == 0 { []string{"."} } else { targets }) catch {
+//
+// The root it answers is the first target's name in that program
+// (laws.TargetOf), so a std package the check names by its module path
+// selects its cases; a load that failed keeps the check's root.
+func testProgram(c checked, targets []string, workDir string) (load.Program, string) needs fs.Files | modcheck.Expander {
+	let paths = if targets.Len() == 0 { []string{"."} } else { targets }
+	let loaded = laws.LoadPackages(workDir, c.StdDir, paths) catch {
 	case laws.LoadError:
-		return c.Program
+		return (c.Program, c.Root)
 	}
-	loaded.Program
+	if strings.HasSuffix(paths[0], ".ergo") || strings.HasSuffix(paths[0], "...") {
+		return (loaded.Program, c.Root)
+	}
+	(loaded.Program, laws.TargetOf(loaded, workDir, paths[0]))
 }
 
 func runSelf(args []string, workDir string, home Home) int needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {

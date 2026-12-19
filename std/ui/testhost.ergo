@@ -1,6 +1,7 @@
 import actor
 import option
 import queue
+import sync
 import testing
 import time
 import machines
@@ -2046,5 +2047,101 @@ law TypeIntoNamesTheField(seed int, count int) {
 			}
 		}
 		true
+	}
+}
+
+// SettleLeavesSleepingFetch (FK4-g2): with one fetch asleep on the manual
+// clock, Settle returns at once, never blocking on a sleeper the script
+// could wake. A settle that waits here reaches the "ui.settle.waits" point
+// and pops a posted event that never comes; the hook posts an Arrived for
+// the fetch, so the mutant's Settle returns with the fetch cleared, not
+// hanging, and the law sees the fetch gone.
+test SettleLeavesSleepingFetch {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		assert testhostSettleLeavesSleepingFetch(m)
+	}
+}
+
+func testhostSettleLeavesSleepingFetch(m time.Manual) bool needs time.Scheduler {
+	let started = queue.New[int](4)
+	let fired = sync.NewRef(false)
+	let view = func(f mut Frame[int], s int) {
+		Text(f, "at \(s)")
+		if s == 0 {
+			Load(f, ByInt(0), func() int {
+				started.Push(0) catch {
+				case queue.Closed:
+				}
+				time.Sleep(m, 1h)
+				0
+			})
+		}
+	}
+	let a = actor.StartMachine(dialMachine(), 1, func(o int) {})
+	let mut h = NewTestHost(a, view, m, 4) catch {
+	case BadPatch:
+		return false
+	}
+	let _ = started.Pop() catch {
+	case queue.Closed:
+		return false
+	}
+	let posted = h.posted
+	testing.At("ui.settle.waits", func() {
+		if !fired.Get() {
+			fired.Set(true)
+			posted.Push(Arrived[int]{Epoch: 1, Signal: 0}) catch {
+			case queue.Closed:
+			}
+		}
+	})
+	Settle(&h) catch {
+	case _:
+		return false
+	}
+	let ok = !fired.Get() && StateOf(&h) == 0 && Fetching(&h) == 1
+	a.Stop()
+	ok
+}
+
+// ClickNowhereClearsTheFocus (UG3): with the keyboard's focus on a
+// Pressable, a click where no node is leaves the focus on no node: the
+// window's background click takes the focus off every node, as its
+// pointer off every node.
+law ClickNowhereClearsTheFocus() {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let view = func(f mut Frame[int], s int) {
+			Column(f, Plain()) {
+				Text(f, "at \(s)")
+				Pressable(f, "a", 1) {
+					Text(f, "a")
+				}
+			}
+		}
+		let a = actor.StartMachine(machines.Machine[int, int, int]{Initial: 0, Step: semStep, After: semTimer, Work: semWork, Exit: func(s int) option.Option[func()] { option.None }}, 1, func(o int) {})
+		let mut h = NewTestHost(a, view, m, 4) catch {
+		case BadPatch:
+			return false
+		}
+		let id = match Find(&h, "a") {
+		case option.Some[Id[int]] as x:
+			x.Value
+		case option.None:
+			return false
+		}
+		Tap(&h, id) catch {
+		case _:
+			return false
+		}
+		if FocusOf(&h) != (option.Some{Value: id}) {
+			return false
+		}
+		ClickNowhere(&h) catch {
+		case _:
+			return false
+		}
+		FocusOf(&h) == option.None
 	}
 }

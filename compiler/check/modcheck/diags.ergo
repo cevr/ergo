@@ -7,6 +7,7 @@
 // route a user's check takes.
 
 import compiler/check/diag
+import compiler/check/expr
 import compiler/check/facts
 import compiler/check/footprint
 import compiler/check/load
@@ -53,7 +54,7 @@ func refinedTypesOf(refs []facts.Refined, parsed []syntax.Parsed) []diag.Refined
 	let mut out = []diag.RefinedType{}
 	for r in refs {
 		let ref = match r.R {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			continue
@@ -72,12 +73,12 @@ func refinedTypesOf(refs []facts.Refined, parsed []syntax.Parsed) []diag.Refined
 			if td.Name == r.Name {
 				let src = syntax.SourceOf(p)
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					baseText = src[syntax.NodePos(p, sp):syntax.NodeEnd(p, sp)]
 				case option.None:
 				}
 				match dense.Unpack(td.Where) {
-				case option.Some{Value: wh}:
+				case option.Some{wh}:
 					whereText = src[syntax.NodePos(p, wh):syntax.NodeEnd(p, wh)]
 				case option.None:
 				}
@@ -174,13 +175,13 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 	for g in diag.Lenders(d.K, d.T) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Captures(d.K.Files, d.K.U, d.K.Ps) {
+	for g in diag.Captures(d.K.Files, d.K.U, d.K.Ps, d.S, d.T.Calls) {
 		ds = ds.Append(g)
 	}
 	for g in diag.TestOnly(d.K.Files, d.K.U, d.K.Ps, d.T.Calls) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Lends(d.S, d.K) {
+	for g in diag.Lends(d.S, d.K, d.T, deps) {
 		ds = ds.Append(g)
 	}
 	for g in diag.ExternValues(d.K) {
@@ -189,7 +190,8 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 	for g in diag.NeverReassigned(d.K.Files, d.K.U, d.K.Ps) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Overloaded(d.K.Files, d.K.U, d.K.Ps) {
+	let mut opS = d.S
+	for g in diag.Overloaded(d.K.Files, d.K.U, d.K.Ps, expr.MemberLawOperations(&opS, d.K, d.T)) {
 		ds = ds.Append(g)
 	}
 	for g in diag.ContextUses(d.K.Files, d.K.U, d.K.Ps) {
@@ -199,6 +201,9 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 		ds = ds.Append(g)
 	}
 	for g in diag.UnionVariants(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.TypeTerms(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Shadowed(d.K.Files, d.K.U, d.K.Ps) {
@@ -248,7 +253,7 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 	for g in diag.UnusedWithDiags(d.K.Files, d.S, d.K.U, d.K.Ps, miss, providing.Quiet(d.S, d.K, held), d.T.UsedImports, ds) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Flow(d.S, d.K, d.T, srcs) {
+	for g in diag.Flow(d.S, d.K, d.T, srcs, deps) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Dropped(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), deps) {

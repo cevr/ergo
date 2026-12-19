@@ -5,9 +5,13 @@
 //
 //	landqueue status [-store DIR]
 //	landqueue pass -hub DIR -remote R -store DIR -lanes DIR -lanework SCRIPT -units DIR -heads FILE [-trial DIR] [-build LINE] [-check LINE]... [-unscoped]
+//	landqueue intake -hub DIR -store DIR (-trial DIR | -lanes DIR) [-check LINE]... [--check-trial] [--baseline-reds FILE] [--list FILE] [-unscoped] [ID=HASH ...]
 //
 // status prints the store's snapshot: its heads per state, land.hold and
 // the next group. pass runs one pass (daemon.Pass) and prints its lines.
+// intake runs only the intake over the heads it is given, records what a
+// pass would record for them, and prints one line per head (IN ID HASH or
+// REFUSED ID HASH: CAUSE), exiting 0 only when every head is in.
 //
 // This binary is the only place that chooses the providers: the store's
 // journal and its flock locks in the store's folder, git on the host,
@@ -54,6 +58,8 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 		try status(s)
 	case passCmd as p:
 		try pass(p)
+	case intakeCmd as i:
+		try intakeCommand(i)
 	}
 }
 
@@ -118,7 +124,7 @@ func pass(p passCmd) fails os.Exit needs io.Console | os.Ambient {
 	let check = runner.NewLineCheck(bounded, p.checks, queue.Bounds{..bounds, LogPath: filepath.Join([]string{logs, "check"})})
 	let trial = if p.trial == "" { filepath.Join([]string{p.lanes, "trial"}) } else { p.trial }
 	let c = daemon.Config{
-		Intake: intake.Config{Repo: hub, Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: trial, Hold: []string{}, BaselineReds: []string{}, CheckTrial: false},
+		Intake: intakeConfigOf(hub, trial, false, []string{}),
 		Batch:  batch.Plan{Name: "", Repo: hub, Base: "", Heads: []batch.Head{}, Units: units, Build: []string{"sh", "-c", p.build}, Shared: []batch.Step{}, Fixpoint: []string{}, Module: "github.com/cevr/ergo", Bounds: bounds, Logs: logs},
 		Land:   land.Config{Hub: hub, Remote: p.remote, Lanes: "lq-land", LockWait: 0s},
 		Wait:   10s,

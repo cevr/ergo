@@ -301,6 +301,39 @@ func Start[I, S, E, O, F, R, W](m InputMachine[I, S, E, O, F, R, W], input I) Ma
 	Machine[S, E, O, F, R, W]{Initial: m.Start(input), Step: m.Step, After: m.After, Work: m.Work, Exit: m.Exit}
 }
 
+// StartKeepsTheMachine: Start(m, input) begins at m.Start(input) and
+// keeps m's exit actions: a state has an exit after Start exactly when it
+// has one in m.
+law StartKeepsTheMachine(input int, s int) {
+	let m = Start(machinesStarted(), input)
+	m.Initial == input*2 && machinesHasExit(m.Exit(s)) == (s%2 == 0)
+}
+
+// machinesStarted starts at twice its input and gives every even state an
+// exit action.
+func machinesStarted() InputMachine[int, int, int, int] {
+	InputMachine[int, int, int, int]{Start: machinesDoubled, Step: tallyStep, After: untimed, Work: unworked, Exit: machinesEvenExit}
+}
+
+func machinesDoubled(input int) int { input * 2 }
+
+func machinesEvenExit(s int) option.Option[func()] {
+	if s%2 == 0 {
+		return option.Some[func()]{Value: func() {}}
+	}
+	option.None
+}
+
+// machinesHasExit is whether x holds an exit action.
+func machinesHasExit(x option.Option[func()]) bool {
+	match x {
+	case option.Some[func()]:
+		true
+	case option.None:
+		false
+	}
+}
+
 // Initial is m's initial state.
 func Initial[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) S { m.Initial }
 

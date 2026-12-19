@@ -357,6 +357,31 @@ type Writes {
 		}
 		true
 	},
+
+	// LostTransportIsFailed: a call whose answer did not come back fails
+	// Failed at its path (docs/specs/atlas/environments.md, section 8). A
+	// file WriteFile made, twice, is at path, so Remove(path) removes it,
+	// or fails Failed at path when its answer was lost (a remote
+	// provider's transport cut); never NotFound or Denied, which state a
+	// fact about path that nobody observed. A provider with no transport
+	// loses no answer, so on it the law is Remove's plain contract.
+	law LostTransportIsFailed(path string, text string) {
+		WriteFile(path, text) catch {
+		case NotFound, Denied, Failed:
+			return true
+		}
+		WriteFile(path, text) catch {
+		case NotFound, Denied, Failed:
+			return true
+		}
+		Remove(path) catch {
+		case Failed as e:
+			return e.Path == path
+		case NotFound, Denied:
+			return false
+		}
+		true
+	},
 }
 
 // Escapes is the failure of a Root path that leaves the root: an absolute
@@ -836,7 +861,7 @@ func sameChildren(a []DirChild, b []DirChild) bool {
 // package writes fs.Host{}, its zero value or a record update of it. root
 // is "" for the host's own (NewHost), and the case's folder for a test's
 // (NewTestHost, confined.ergo).
-type Host { root string } implements Files, Writes, Entries, Scans, Owns, Pages
+type Host { root string } implements Files, Writes, Entries, Scans, Owns, Pages, Durable
 
 // NewHost is the host's Files and Writes provider. It needs Ambient: only
 // code whose row holds the authority to choose the host makes one.
@@ -1146,6 +1171,90 @@ func ReadEntry(h Host, path string) Entry fails NotFound | Denied | Failed {
 	}
 }
 
+type fsEntryKindCheck {
+	fsCheckEntryKinds(k int) string,
+
+	// ReadEntryDistinguishesSymlinkFromFile: ReadEntry reports FileEntry for
+	// a regular file, DirEntry for a directory, and SymlinkEntry with the
+	// target's byte length for a symbolic link without following it.
+	law ReadEntryDistinguishesSymlinkFromFile(k int) {
+		fsEntryKindCheck.fsCheckEntryKinds(k) == ""
+	},
+}
+
+let fsOnEntryKind = context needs TestAmbient { fsEntryKindCheck: fsNewEntryKindProbe() }
+
+type fsEntryKindProbe { check func(int) string } implements fsEntryKindCheck
+
+func fsCheckEntryKinds(p fsEntryKindProbe, k int) string { p.check(k) }
+
+func fsNewEntryKindProbe() fsEntryKindProbe needs TestAmbient {
+	let h = NewTestHost()
+	fsEntryKindProbe{check: func(k int) string { fsEntryKindsOn(h, k) }}
+}
+
+func fsEntryKindsOn(h Host, k int) string {
+	let targets = []string{"f", "ff", "fff", "ffff", "f_a", "f_ab", "f_abc", "f_abcd"}
+	let target = targets[((k%targets.Len())+targets.Len())%targets.Len()]
+	h.MkdirAll("d") catch {
+	case Denied as e:
+		return "MkdirAll d denied: \(e.Path)"
+	case Failed as e:
+		return "MkdirAll d failed: \(e.Reason)"
+	}
+	h.WriteFile("f", target) catch {
+	case NotFound, Denied, Failed:
+		return "WriteFile f failed"
+	}
+	h.Remove("sym") catch {
+	case NotFound, Denied, Failed:
+	}
+	Symlink(h, target, "sym") catch {
+	case NotFound, Denied, Failed:
+		return "Symlink sym failed"
+	}
+	let fe = h.ReadEntry("f") catch {
+	case NotFound, Denied, Failed:
+		return "ReadEntry f failed"
+	}
+	let de = h.ReadEntry("d") catch {
+	case NotFound, Denied, Failed:
+		return "ReadEntry d failed"
+	}
+	let se = h.ReadEntry("sym") catch {
+	case NotFound, Denied, Failed:
+		return "ReadEntry sym failed"
+	}
+	let fOK = match fe.Kind {
+	case FileEntry:
+		fe.Size == target.Len()
+	case DirEntry, SymlinkEntry, OtherEntry:
+		false
+	}
+	if !fOK {
+		return "f not FileEntry"
+	}
+	let dOK = match de.Kind {
+	case DirEntry:
+		true
+	case FileEntry, SymlinkEntry, OtherEntry:
+		false
+	}
+	if !dOK {
+		return "d not DirEntry"
+	}
+	let sOK = match se.Kind {
+	case SymlinkEntry:
+		se.Size == target.Len()
+	case FileEntry, DirEntry, OtherEntry:
+		false
+	}
+	if !sOK {
+		return "sym not SymlinkEntry"
+	}
+	""
+}
+
 // ReadOwnership measures path's allocated and shared bytes without
 // following a link: on Linux from the file's extent map (FIEMAP), counting
 // the extents the file system flags shared; elsewhere, and on a file
@@ -1316,7 +1425,7 @@ func clausesOn(h Host, text string) string {
 	case Failed as e:
 		return "AppendFile dst failed: \(e.Reason)"
 	}
-	let read = ReadFile(h, "src") catch {
+	let read = h.ReadFile("src") catch {
 	case NotFound as e:
 		return "ReadFile src is NotFound \(e.Path)"
 	case Denied as e:

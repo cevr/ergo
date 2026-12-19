@@ -1,9 +1,7 @@
-// The native bodies of crc32's Go-bound ChecksumIEEE and Update
+// The native bodies of crc32's Checksum and Update
 // (docs/specs/native-backend/std-externs.md): the IEEE CRC-32 by a
-// 256-entry table, built once. Go's route keeps Go's CLMUL kernel for
-// Checksum; the law holds both bodies equal to Go's.
-
-import go hash/crc32
+// 256-entry table, built once. The law holds them equal to the bit-by-bit
+// IEEE 802.3 reference and its test vectors.
 
 // ieeeTableRef stands for Go's crc32.Table on the native route: updateBody
 // never reads the table, and nb2's type table has no form for Go's own
@@ -45,22 +43,47 @@ func checksumBody(data []byte) uint32 { updateIEEE(uint32(0), data) }
 // Go's crc32.Table (native.externs's hash/crc32.Table row).
 func updateBody(crc uint32, tab ieeeTableRef, p []byte) uint32 { updateIEEE(crc, p) }
 
-// ChecksumAgreesWithGo: the table CRC equals Go's ChecksumIEEE on drawn
-// bytes and the empty text.
+// refChecksumIEEE is the IEEE 802.3 CRC-32 by its definition: a bit-by-bit
+// shift of the 0xEDB88320 polynomial over each byte, with no table.
+func refChecksumIEEE(p []byte) uint32 {
+	let mut c = ^uint32(0)
+	for b in p {
+		c = c ^ uint32(b)
+		for _ in 0..8 {
+			if (c & uint32(1)) == uint32(1) {
+				c = (c >> uint32(1)) ^ uint32(0xEDB88320)
+			} else {
+				c = c >> uint32(1)
+			}
+		}
+	}
+	^c
+}
+
+// ChecksumAgreesWithGo: the table CRC equals the bit-by-bit IEEE 802.3
+// reference on drawn bytes, and both give the standard vectors: the empty
+// text is 0x00000000, "123456789" is 0xCBF43926 and the quick brown fox is
+// 0x414FA339.
 law ChecksumAgreesWithGo(s string) {
-	assert "\(checksumBody(s.Bytes())) \(checksumBody([]byte{}))" == "\(crc32.ChecksumIEEE(s.Bytes())) \(crc32.ChecksumIEEE([]byte{}))"
+	let ref = refChecksumIEEE(s.Bytes())
+	assert "\(checksumBody(s.Bytes())) \(checksumBody([]byte{}))" == "\(ref) \(refChecksumIEEE([]byte{}))"
+	assert refChecksumIEEE([]byte{}) == uint32(0)
+	assert checksumBody("123456789".Bytes()) == uint32(0xCBF43926)
+	assert refChecksumIEEE("123456789".Bytes()) == uint32(0xCBF43926)
+	assert checksumBody("The quick brown fox jumps over the lazy dog".Bytes()) == uint32(0x414FA339)
+	assert refChecksumIEEE("The quick brown fox jumps over the lazy dog".Bytes()) == uint32(0x414FA339)
 	true
 }
 
 // UpdateAgreesWithGoOverParts: Go's crc32.Update over the IEEE table is the
 // recurrence updateBody runs without reading the table: carried from the
-// zero checksum over a then b it is checksumBody of a + b and Go's
-// ChecksumIEEE of it, and "123456789" in two parts is 0xCBF43926.
+// zero checksum over a then b it is checksumBody of a + b and the bit-by-bit
+// IEEE reference of it, and "123456789" in two parts is 0xCBF43926.
 law UpdateAgreesWithGoOverParts(a string, b string) {
 	let part = "1234"
 	let rest = "56789"
 	let n = updateBody(updateBody(uint32(0), ieeeTableRef, a.Bytes()), ieeeTableRef, b.Bytes())
 	let anchor = updateBody(updateBody(uint32(0), ieeeTableRef, part.Bytes()), ieeeTableRef, rest.Bytes())
-	assert n == checksumBody((a+b).Bytes()) && n == crc32.ChecksumIEEE((a+b).Bytes()) && anchor == uint32(0xCBF43926)
+	assert n == checksumBody((a+b).Bytes()) && n == refChecksumIEEE((a+b).Bytes()) && anchor == uint32(0xCBF43926)
 	true
 }

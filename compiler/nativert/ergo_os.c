@@ -1032,6 +1032,16 @@ typedef struct ErgoHostStatfs {
     int64_t err;
 } ErgoHostStatfs;
 
+/* getfsstat's packed answer for std os/host's rawGetfsstat (runtime/v1's
+   OSHostGetfsstat): three strings and seven kernel words per mounted
+   filesystem, flat, and the errno. The Darwin body is
+   ergo_os_darwin.c's; this file's is the stub below. */
+typedef struct ErgoHostMounts {
+    ErgoSlice texts;
+    ErgoSlice counts;
+    int64_t err;
+} ErgoHostMounts;
+
 int64_t ergo_host_cpath(const uint8_t *p, int64_t n, char out[4096]);
 
 /* runtime/v1's OSHostStatfs, std os/host's rawStatfs: the statfs system
@@ -1056,6 +1066,20 @@ ErgoHostStatfs ergo_os_statfs(const uint8_t *p, int64_t n) {
         }
     }
     r.err = -e;
+    return r;
+}
+
+/* runtime/v1's OSHostGetfsstat, std os/host's rawGetfsstat, off Darwin:
+   there is no getfsstat call to make, so the packed answer is empty
+   and the errno is ENOSYS, as hostfs.Getfsstat fails on this OS (Linux
+   reads /proc/self/mountinfo instead). */
+ErgoHostMounts ergo_os_getfsstat(void) {
+    ErgoHostMounts r;
+    r.texts = fresh_slice(NULL, 0);
+    r.counts.ptr = ergo_host_block(0);
+    r.counts.len = 0;
+    r.counts.cap = 0;
+    r.err = ENOSYS;
     return r;
 }
 
@@ -1188,9 +1212,10 @@ uint64_t ergo_rand_u64(void) {
    makeslice panic on a negative count. */
 ErgoStr ergo_rand_bytes(int64_t n) {
     if (n < 0) {
+        /* A defect, as Go's makeslice panic: it unwinds the running
+           fiber to its boundary, Main's top ending the run. */
         static const char msg[] = "panic: runtime error: makeslice: len out of range\n";
-        (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
-        ergo_sys_exit(2);
+        ergo_exit_defect((const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
     }
     if (n == 0) {
         return ergo_host_text((const uint8_t *)"", 0);

@@ -15,7 +15,7 @@
       "from": "\t\t\treturn appendString(out, \"$-1\\r\\n\")\n",
       "to": "\t\t\treturn appendString(out, \"_\\r\\n\")\n",
       "rule": "RESP2 has no null type; it writes null as the null bulk string. The reader reads both as Null, so only Resp2WritesOnlyItsOwnTypes (resp/tests.ergo) sees it.",
-      "anchor": {"tests": ["examples:respd"]}, "killers": ["examples:respd"]
+      "anchor": {"tests": ["examples:respd"]}, "killers": ["examples/respd/resp:Resp2WritesOnlyItsOwnTypes"]
     },
     {
       "name": "memory-incr-reads-then-writes", "origin": "RS1 memory engine (IncrIsAtomic, explored)",
@@ -23,7 +23,7 @@
       "from": "\tlet r = sync.Modify(shard(e, key)) func(m Map[string, Entry]) (Counted, Map[string, Entry]) {\n\t\tlet old = find(m, key, now)\n",
       "to": "\tlet seen = shard(e, key).Get()\n\tlet r = sync.Modify(shard(e, key)) func(m Map[string, Entry]) (Counted, Map[string, Entry]) {\n\t\tlet old = find(seen, key, now)\n",
       "rule": "Incr reads and writes its key in one Modify; a read before it lets two tasks write the same sum. The laws run one task and pass it; the explore leg of IncrIsAtomic finds the schedule.",
-      "anchor": {"tests": ["examples:respd"]}, "killers": ["examples:respd"]
+      "anchor": {"tests": ["examples:respd"]}, "killers": ["examples:respd", "examples/respd/memory:IncrIsAtomic"]
     },
     {
       "name": "lease-release-ignores-token", "origin": "wf10 plan §8 (verifier must see it killed by a law)",

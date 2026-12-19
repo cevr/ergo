@@ -1,0 +1,24 @@
+// The provider fs.Entries.EntryAgreesWithLstat must refute: ReadEntry
+// says a directory where Lstat says a file. A ledger row whose mutant
+// weakens the law names this program as its killer
+// (refute:conformance/laws/refute/std/fs-entry:fs.Entries.EntryAgreesWithLstat).
+import fs
+import time
+
+type badDirProvider {} implements fs.Entries
+
+func ReadFile(_ badDirProvider, _ string) string fails fs.NotFound | fs.Denied | fs.Failed { "" }
+
+func ReadDir(_ badDirProvider, _ string) []string fails fs.NotFound | fs.Denied | fs.Failed { []string{} }
+
+func Stat(_ badDirProvider, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func Lstat(_ badDirProvider, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func ReadEntry(_ badDirProvider, _ string) fs.Entry fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Entry{Kind: fs.DirEntry, Size: 0, AllocatedBytes: 0, ModTime: time.Unix(0, 0), AccessTime: time.Unix(0, 0), Nlink: 1, ID: fs.NewFileID(1, 1)}
+}

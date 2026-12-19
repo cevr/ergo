@@ -24,6 +24,18 @@
       "killers": [
         "std/nettest:law:PipeNetAgreesWithGo"
       ]
+    },
+    {
+      "name": "net1-pipe-dial-fresh-network",
+      "origin": "wf10 NET1 (NG)",
+      "file": "std/nettest/pipe.ergo",
+      "decl": "Dial",
+      "from": "{ try p.mem.Dial(addr) }",
+      "to": "{ try newPipeNet().Dial(addr) }",
+      "rule": "A Pipe's Dial reaches the listeners of the same Pipe: copies share one network.",
+      "killers": [
+        "std/nettest:law:PipeTransfersTCPListenerFD"
+      ]
     }
   ]
 }

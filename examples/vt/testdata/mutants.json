@@ -9,7 +9,7 @@
       "to": "\t\t\tif false && p.fast && b == 0x1b {\n",
       "rule": "A whole CSI in the ground state is taken in one loop, with no step of the machine (the events are the same: FastPathMatchesStep). Killed by test vt.FastPathsTakeNoSteps, the work counter.",
       "killers": [
-        "examples:vt"
+        "examples/vt/vt:FastPathsTakeNoSteps"
       ]
     },
     {
@@ -471,7 +471,7 @@
       "to": "\t\t\tfor e < k && e == j {\n",
       "rule": "Print recounts a run of cells of one old style once, not once per cell (the counts are the same: ScreenMatchesPlain). Killed by test screen.StyleRunsRecountOnce, the work counter.",
       "killers": [
-        "examples:vt"
+        "examples/vt/screen:StyleRunsRecountOnce"
       ]
     },
     {
@@ -482,7 +482,7 @@
       "to": "\t\t\tfor j < end && j == i {\n",
       "rule": "clearRow releases a run of cells of one style once, not once per cell (the counts are the same: ScreenMatchesPlain). Killed by test screen.StyleRunsRecountOnce, the work counter.",
       "killers": [
-        "examples:vt"
+        "examples/vt/screen:StyleRunsRecountOnce"
       ]
     },
     {

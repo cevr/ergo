@@ -34,6 +34,30 @@ func Serve(text string) int needs deploys.Store | io.Stdout {
 	served
 }
 
+// AConnectionOfThreeRequests: a request that asks to close is answered,
+// with Connection: close, and ends the connection: the requests before
+// it are answered and none after it is read.
+law AConnectionOfThreeRequests(store deploys.Store, before []string, after []string) {
+	let mut text = ""
+	for p in before {
+		text = text + serveGet(p, false)
+	}
+	text = text + serveGet("closing", true)
+	for p in after {
+		text = text + serveGet(p, false)
+	}
+	let out = io.NewRecorder()
+	let n = with context { deploys.Store: store, io.Stdout: out } { Serve(text) }
+	n == before.Len()+1 && strings.Count(out.Text(), "HTTP/1.1 ") == before.Len()+1 && strings.Count(out.Text(), "Connection: close") == 1
+}
+
+// serveGet is the text of a GET of a path made of p, which asks to close
+// when closing.
+func serveGet(p string, closing bool) string {
+	let headers = if closing { []api.Header{api.Header{Name: "Connection", Value: "close"}} } else { []api.Header{} }
+	WriteRequest(api.Request{Method: "GET", Path: "/" + token(p), Headers: headers, Body: ""})
+}
+
 // WantsClose reports whether r asks the server to close after it: a
 // Connection: close header.
 func WantsClose(r api.Request) bool {

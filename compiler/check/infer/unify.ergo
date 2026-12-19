@@ -231,6 +231,30 @@ law TupleResultFuncArgBindsSingleTypeParam(picks []int) {
 	bound && isNone(concrete) && Depth(f) == 0
 }
 
+// SelfArgumentsUnifyByPart: a member of a generic operation type that
+// takes a function returning Self[U] (Chainable's Then) infers U from an
+// argument of type func(T) Self[t], as an instance's arguments do; a Self
+// matched against a type that is no Self, or a Self of another argument
+// count, does not match (std/collections' ThenAssociates, untyped while
+// Self compared by identity).
+law SelfArgumentsUnifyByPart(picks []int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	let a = store.TBasic(&s, 2+at(picks, 0)%5)
+	let t = store.TBasic(&s, 8+at(picks, 1)%5)
+	let base = 1 + at(picks, 2)%3
+	let c = Begin(&f, []bool{false}, base)
+	let u = Param(&s, c, 0)
+	End(&f, c)
+	let none = store.TRow(&s, []dense.ID[store.TKey]{})
+	let param = store.TSig(&s, []dense.ID[store.TKey]{a}, store.TSelf(&s, []dense.ID[store.TKey]{u}), none, none)
+	let callee = Callee{Params: []dense.ID[store.TKey]{param}, Rows: []bool{false}, Base: base}
+	let ok = Infer(&s, &f, NoUnions(), callee, []dense.ID[store.TKey]{}, []Arg{Typed{T: store.TSig(&s, []dense.ID[store.TKey]{a}, store.TSelf(&s, []dense.ID[store.TKey]{t}), none, none)}})
+	let plain = Infer(&s, &f, NoUnions(), callee, []dense.ID[store.TKey]{}, []Arg{Typed{T: store.TSig(&s, []dense.ID[store.TKey]{a}, store.TSlice(&s, t), none, none)}})
+	let wide = Infer(&s, &f, NoUnions(), callee, []dense.ID[store.TKey]{}, []Arg{Typed{T: store.TSig(&s, []dense.ID[store.TKey]{a}, store.TSelf(&s, []dense.ID[store.TKey]{t, a}), none, none)}})
+	binds(ok, []dense.ID[store.TKey]{t}) && isNone(plain) && isNone(wide) && Depth(f) == 0
+}
+
 // Unmarked is t without an own or entry mark: the Go checker's signature
 // unification reads a parameter's type with its marks ignored.
 func Unmarked(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
@@ -426,6 +450,22 @@ func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TK
 				}
 			}
 			if !nify(s, f, u, c, xs[i], yi, mode, d) {
+				return false
+			}
+		}
+		return true
+	}
+	if kx == store.KSelf {
+		if ky != store.KSelf {
+			return false
+		}
+		let xs = store.OperandsOf(*s, x)
+		let ys = store.OperandsOf(*s, y)
+		if xs.Len() != ys.Len() {
+			return false
+		}
+		for i in 0..xs.Len() {
+			if !nify(s, f, u, c, xs[i], ys[i], mode, d) {
 				return false
 			}
 		}

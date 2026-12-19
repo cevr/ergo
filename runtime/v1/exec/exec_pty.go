@@ -4,8 +4,10 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/cevr/ergo/runtime/rt"
@@ -902,4 +904,653 @@ func hostOutcome(kind, status, sig int, notChild bool, reason string, err error)
 		panic("exec: a detached outcome failed: " + err.Error())
 	}
 	return kind, status, sig, notChild, reason
+}
+
+// hostErrno maps a host failure to the errno its raw Ergo primitive
+// carries: an underlying syscall's errno, ENOSYS for unsupported, and
+// EBADF for a failure the Go twin names only by text.
+func hostErrno(err error) int {
+	if err == nil {
+		return 0
+	}
+	var unsupported ExecUnsupported
+	if errors.As(err, &unsupported) {
+		return int(syscall.ENOSYS)
+	}
+	var nr syscall.Errno
+	if errors.As(err, &nr) {
+		return int(nr)
+	}
+	var failed ExecFailed
+	if errors.As(err, &failed) {
+		return int(syscall.EBADF)
+	}
+	return int(syscall.EIO)
+}
+
+func closeRawFD(fd int) {
+	if fd >= 0 {
+		_ = os.NewFile(uintptr(fd), "exec-raw-fd").Close()
+	}
+}
+
+// ExecHostPTYOpen allocates a host PTY and gives its master descriptor,
+// optional parent-held slave descriptor (-1 if none), slave device path
+// and errno.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostPTYOpen() (int, int, string, int) {
+	p, err := execOpenPTYOS()
+	if err != nil {
+		return -1, -1, "", hostErrno(err)
+	}
+	mfd, err := osDupFileRaw(p.master, "pty")
+	if err != nil {
+		p.Close()
+		return -1, -1, "", hostErrno(err)
+	}
+	sfd := -1
+	if p.slave != nil {
+		sfd, err = osDupFileRaw(p.slave, "pty-slave")
+		if err != nil {
+			closeRawFD(mfd)
+			p.Close()
+			return -1, -1, "", hostErrno(err)
+		}
+	}
+	path := p.slavePath
+	p.Close()
+	return mfd, sfd, path, 0
+}
+
+// ExecHostPTYReattach duplicates raw terminal descriptor fd with
+// close-on-exec set, validating that it is a terminal: the duplicate
+// and errno.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostPTYReattach(fd int) (int, int) {
+	p, err := execReattachPTYOS(fd)
+	if err != nil {
+		return -1, hostErrno(err)
+	}
+	nfd, err := osDupFileRaw(p.master, "pty")
+	p.Close()
+	if err != nil {
+		return -1, hostErrno(err)
+	}
+	return nfd, 0
+}
+
+// ExecHostPTYSize reads terminal descriptor fd's window size.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostPTYSize(fd int) (int, int, int, int, int) {
+	p, err := execReattachPTYOS(fd)
+	if err != nil {
+		return 0, 0, 0, 0, hostErrno(err)
+	}
+	defer p.Close()
+	ws, err := ptyGetSizeOS(p.master)
+	if err != nil {
+		return 0, 0, 0, 0, hostErrno(err)
+	}
+	return ws.Rows, ws.Cols, ws.XPixels, ws.YPixels, 0
+}
+
+// ExecHostPTYResize sets terminal descriptor fd's window size.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostPTYResize(fd, rows, cols, xpixels, ypixels int) int {
+	p, err := execReattachPTYOS(fd)
+	if err != nil {
+		return hostErrno(err)
+	}
+	defer p.Close()
+	if err := ptySetSizeOS(p.master, ExecWinsize{Rows: rows, Cols: cols, XPixels: xpixels, YPixels: ypixels}); err != nil {
+		return hostErrno(err)
+	}
+	return 0
+}
+
+// ExecHostPTYRead reads available bytes from terminal descriptor fd,
+// returning "" at EOF; a stop of t interrupts the wait.
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostPTYRead(t *rt.Task, fd, max int) (string, int) {
+	t.Check()
+	p, err := execReattachPTYOS(fd)
+	if err != nil {
+		return "", hostErrno(err)
+	}
+	defer p.Close()
+	text, err := readFileInterruptible(t, p.master, nil, "pty", true)
+	if err != nil {
+		return "", hostErrno(err)
+	}
+	return text, 0
+}
+
+// ExecHostPTYWrite writes data to terminal descriptor fd.
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostPTYWrite(t *rt.Task, fd int, data string) int {
+	t.Check()
+	p, err := execReattachPTYOS(fd)
+	if err != nil {
+		return hostErrno(err)
+	}
+	defer p.Close()
+	if err := writeAllFile(p.master, "pty", data); err != nil {
+		return hostErrno(err)
+	}
+	return 0
+}
+
+// ExecHostPipeOpen allocates a host pipe pair: the read and write
+// descriptors and errno.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostPipeOpen() (int, int, int) {
+	r, w, err := execOpenPipeOS()
+	if err != nil {
+		return -1, -1, hostErrno(err)
+	}
+	rfd, err := osDupFileRaw(r.file, "pipe")
+	if err != nil {
+		r.Close()
+		w.Close()
+		return -1, -1, hostErrno(err)
+	}
+	wfd, err := osDupFileRaw(w.file, "pipe")
+	if err != nil {
+		closeRawFD(rfd)
+		r.Close()
+		w.Close()
+		return -1, -1, hostErrno(err)
+	}
+	r.Close()
+	w.Close()
+	return rfd, wfd, 0
+}
+
+// ExecHostPipeReattach duplicates raw stream descriptor fd with
+// close-on-exec set, validating that it is open: the duplicate and
+// errno.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostPipeReattach(fd int) (int, int) {
+	p, err := execReattachPipeOS(fd)
+	if err != nil {
+		return -1, hostErrno(err)
+	}
+	nfd, err := osDupFileRaw(p.file, "pipe")
+	p.Close()
+	if err != nil {
+		return -1, hostErrno(err)
+	}
+	return nfd, 0
+}
+
+// ExecHostPipeRead reads available bytes from stream descriptor fd,
+// returning "" at EOF; a stop of t interrupts the wait.
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostPipeRead(t *rt.Task, fd, max int) (string, int) {
+	t.Check()
+	p, err := execReattachPipeOS(fd)
+	if err != nil {
+		return "", hostErrno(err)
+	}
+	defer p.Close()
+	text, err := readFileInterruptible(t, p.file, nil, "pipe", false)
+	if err != nil {
+		return "", hostErrno(err)
+	}
+	return text, 0
+}
+
+// ExecHostPipeWrite writes data to stream descriptor fd.
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostPipeWrite(t *rt.Task, fd int, data string) (int, int) {
+	t.Check()
+	p, err := execReattachPipeOS(fd)
+	if err != nil {
+		return 0, hostErrno(err)
+	}
+	defer p.Close()
+	if err := writeAllFile(p.file, "pipe", data); err != nil {
+		return 0, hostErrno(err)
+	}
+	return len(data), 0
+}
+
+// ExecHostCloseFD closes raw descriptor fd.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostCloseFD(fd int) int {
+	if fd < 0 {
+		return int(syscall.EBADF)
+	}
+	f := os.NewFile(uintptr(fd), "exec-raw-fd")
+	if f == nil {
+		return int(syscall.EBADF)
+	}
+	if err := f.Close(); err != nil {
+		return hostErrno(err)
+	}
+	return 0
+}
+
+// hostPTYRequest decodes a host request into the command exec's PTY
+// start and spawn take, validating the command through hostCommand.
+func hostPTYRequest(req string) (name string, args []string, env map[string]string, dir, stdin string, kind, e int) {
+	fs := hostFields(req)
+	name, dir, stdin = fs[0], fs[1], fs[2]
+	argc, _ := strconv.Atoi(fs[4])
+	args = append([]string{}, fs[5:5+argc]...)
+	env = map[string]string{}
+	for _, kv := range fs[5+argc:] {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	if _, k, er := hostCommand(fs); k != 0 {
+		return name, args, env, dir, stdin, k, er
+	}
+	return name, args, env, dir, stdin, 0, 0
+}
+
+// ExecHostPTYStart starts the request's command attached to the PTY
+// whose slave path is path, as ExecStartWithPTY does: the Running and a
+// failure kind and errno.
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostPTYStart(t *rt.Task, ptyFD int, path string, grace time.Duration, req string) (*Running, int, int) {
+	t.Check()
+	name, args, env, dir, stdin, kind, e := hostPTYRequest(req)
+	if kind != 0 {
+		return ExecReplay(nil, 0, false), kind, e
+	}
+	if ptyFD < 0 {
+		return ExecReplay(nil, 0, false), 4, int(syscall.EBADF)
+	}
+	p := &PTY{slavePath: path, closeCh: make(chan struct{}), memFD: -1}
+	r, err := execStartWithPTYOS(t, name, args, env, dir, stdin, grace, p)
+	if err != nil {
+		switch err.(type) {
+		case ExecNotFound:
+			return ExecReplay(nil, 0, false), 1, 0
+		case ExecDenied:
+			return ExecReplay(nil, 0, false), 2, 0
+		default:
+			return ExecReplay(nil, 0, false), 4, hostErrno(err)
+		}
+	}
+	return r, 0, 0
+}
+
+// ExecHostPTYSpawn starts the request's detached command attached to the
+// PTY whose slave path is path, as ExecSpawnWithPTY does: the Detached
+// outcome and a failure kind and errno.
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostPTYSpawn(t *rt.Task, ptyFD int, path string, req string) (ExecDetached, int, int) {
+	t.Check()
+	name, args, env, dir, stdin, kind, e := hostPTYRequest(req)
+	if kind != 0 {
+		return ExecDetached{}, kind, e
+	}
+	if ptyFD < 0 {
+		return ExecDetached{}, 4, int(syscall.EBADF)
+	}
+	p := &PTY{slavePath: path, closeCh: make(chan struct{}), memFD: -1}
+	d, err := execSpawnWithPTYOS(t, name, args, env, dir, stdin, p)
+	if err != nil {
+		switch err.(type) {
+		case ExecNotFound:
+			return ExecDetached{}, 1, 0
+		case ExecDenied:
+			return ExecDetached{}, 2, 0
+		default:
+			return ExecDetached{}, 4, hostErrno(err)
+		}
+	}
+	return d, 0, 0
+}
+
+// ExecHostRunningDetach is Running.Detach for a host Running: the
+// durable identity, buffered bytes and raw duplicated pipe descriptors
+// (-1 when absent).
+//
+//ergo:host
+//ergo:wait none
+func ExecHostRunningDetach(r *Running) (int, int64, string, string, string, int, int, int, error) {
+	if r == nil {
+		return 0, 0, "", "", "", -1, -1, -1, ExecFailed{Reason: "cannot detach nil Running"}
+	}
+	d, err := r.Detach()
+	if err != nil {
+		return 0, 0, "", "", "", -1, -1, -1, err
+	}
+	info := d.Info()
+	out := d.BufferedStdout()
+	errText := d.BufferedStderr()
+	inFD, outFD, errFD := -1, -1, -1
+	if p, ok := d.TakeStdin(); ok && p != nil {
+		fd, e := osDupFileRaw(p.file, "pipe")
+		if e != nil {
+			return 0, 0, "", "", "", -1, -1, -1, e
+		}
+		inFD = fd
+		p.Close()
+	}
+	if p, ok := d.TakeStdout(); ok && p != nil {
+		fd, e := osDupFileRaw(p.file, "pipe")
+		if e != nil {
+			closeRawFD(inFD)
+			return 0, 0, "", "", "", -1, -1, -1, e
+		}
+		outFD = fd
+		p.Close()
+	}
+	if p, ok := d.TakeStderr(); ok && p != nil {
+		fd, e := osDupFileRaw(p.file, "pipe")
+		if e != nil {
+			closeRawFD(inFD)
+			closeRawFD(outFD)
+			return 0, 0, "", "", "", -1, -1, -1, e
+		}
+		errFD = fd
+		p.Close()
+	}
+	return info.Pid, info.Start, info.Name, out, errText, inFD, outFD, errFD, nil
+}
+
+type execCarrierKey struct {
+	mem   int
+	pid   int
+	start int64
+}
+
+// execCarrierProc is the process of a pure memory-session Running: it
+// stays live until the Ergo memory table completes it or Running.Stop
+// signals it, and carries the status Wait and Stop return.
+type execCarrierProc struct {
+	mu      sync.Mutex
+	done    chan struct{}
+	status  int
+	sig     int
+	exitedF bool
+	stream  *execCarrierStream
+}
+
+// execCarrierStream is the output stream of a memory interactive run
+// whose stdout or stderr goes to the caller: what its stdin is written
+// reaches r.chunks (Go's memRunning.forwardInput), and the run's end
+// ends it as memRunning.finishStreams does.
+type execCarrierStream struct {
+	mu    sync.Mutex
+	r     *Running
+	out   bool
+	err   bool
+	ended bool
+}
+
+// execCarrierMarks is the room emit keeps in the stream's buffer for
+// finish's two end markers, so finish never waits to put them.
+const execCarrierMarks = 2
+
+// emit sends text to the stream unless it ended, the run detached or
+// the buffer is full (less the room for the end markers), and says
+// whether it did; it never waits.
+func (s *execCarrierStream) emit(text string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ended || s.r.detached.Load() || len(s.r.chunks) >= cap(s.r.chunks)-execCarrierMarks {
+		return false
+	}
+	select {
+	case <-s.r.drop:
+		return false
+	default:
+	}
+	select {
+	case s.r.chunks <- ExecChunk{Text: text, Stderr: false}:
+		return true
+	default:
+		return false
+	}
+}
+
+// finish ends the stream once, without waiting: a detached run's at once,
+// else after an end marker for each stream that goes to the caller (the
+// room emit kept holds them), as Go's finishStreams does.
+func (s *execCarrierStream) finish() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ended {
+		return
+	}
+	s.ended = true
+	r := s.r
+	if !r.detached.Load() {
+		if s.out {
+			s.mark(false)
+		}
+		if s.err {
+			s.mark(true)
+		}
+	}
+	close(r.chunks)
+	close(r.ended)
+}
+
+// mark puts an end marker on the stream, in the room emit kept for it.
+func (s *execCarrierStream) mark(stderr bool) {
+	select {
+	case s.r.chunks <- ExecChunk{Stderr: stderr}:
+	default:
+	}
+}
+
+func (p *execCarrierProc) finishStream() {
+	if p.stream != nil {
+		p.stream.finish()
+	}
+}
+
+func (p *execCarrierProc) exited() <-chan struct{} { return p.done }
+
+func (p *execCarrierProc) complete(status, sig int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.exitedF {
+		return
+	}
+	p.exitedF = true
+	p.status = status
+	p.sig = sig
+	close(p.done)
+	p.finishStream()
+}
+
+func (p *execCarrierProc) signal(sig syscall.Signal) {
+	s := int(sig)
+	if s <= 0 {
+		s = 9
+	}
+	p.complete(128+s, s)
+}
+
+func (p *execCarrierProc) reap() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.exitedF {
+		p.exitedF = true
+		p.status = 137
+		p.sig = 9
+		close(p.done)
+		p.finishStream()
+	}
+	return p.status
+}
+
+func (p *execCarrierProc) state() (bool, int, int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.exitedF, p.status, p.sig
+}
+
+var (
+	execCarrierMu     sync.Mutex
+	execCarrierTokens = map[*Running]int{}
+	execCarriers      = map[execCarrierKey]*execCarrierProc{}
+	execCarrierNext   int
+)
+
+// ExecHostMemCarrier makes an opaque Running carrier for a pure memory
+// session run, giving it the pid, start and name and a token that ties
+// it to the Ergo session state. A run whose stdout (out) or stderr (err)
+// goes to the caller gets an output stream, which ExecHostMemCarrierEmit
+// feeds and the run's end ends, as Go's MemSessions gave its Running.
+//
+//ergo:wait none
+func ExecHostMemCarrier(memID int, pid int, start int64, name string, out bool, err bool) (*Running, int) {
+	cp := &execCarrierProc{done: make(chan struct{})}
+	r := &Running{proc: cp, name: name, pid: pid, start: start, drop: make(chan struct{}), ended: make(chan struct{})}
+	if out || err {
+		r.chunks = make(chan ExecChunk, execChunkBuffer)
+		cp.stream = &execCarrierStream{r: r, out: out, err: err}
+	} else {
+		close(r.ended)
+	}
+	execCarrierMu.Lock()
+	execCarrierNext++
+	token := execCarrierNext
+	execCarrierTokens[r] = token
+	execCarriers[execCarrierKey{mem: memID, pid: pid, start: start}] = cp
+	execCarrierMu.Unlock()
+	return r, token
+}
+
+// ExecHostMemCarrierEmit puts text on the output stream of the memory
+// carrier at (memID, pid, start), as Go's forwardInput does with a stdin
+// write, and says whether it did: not for a run with no stream, an ended
+// or detached one, or a full buffer.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostMemCarrierEmit(memID int, pid int, start int64, text string) bool {
+	execCarrierMu.Lock()
+	cp := execCarriers[execCarrierKey{mem: memID, pid: pid, start: start}]
+	execCarrierMu.Unlock()
+	if cp == nil || cp.stream == nil {
+		return false
+	}
+	return cp.stream.emit(text)
+}
+
+// ExecHostMemCarrierComplete ends the memory carrier at (memID, pid,
+// start) with status and signal, as m.Complete does for Go's Running.
+//
+//ergo:wait none
+func ExecHostMemCarrierComplete(memID int, pid int, start int64, status int, sig int) {
+	execCarrierMu.Lock()
+	cp := execCarriers[execCarrierKey{mem: memID, pid: pid, start: start}]
+	execCarrierMu.Unlock()
+	if cp != nil {
+		cp.complete(status, sig)
+	}
+}
+
+// ExecHostMemCarrierState reports whether the memory carrier at (memID,
+// pid, start) has ended and with what status and signal.
+//
+//ergo:wait none
+func ExecHostMemCarrierState(memID int, pid int, start int64) (bool, int, int) {
+	execCarrierMu.Lock()
+	cp := execCarriers[execCarrierKey{mem: memID, pid: pid, start: start}]
+	execCarrierMu.Unlock()
+	if cp == nil {
+		return false, 0, 0
+	}
+	return cp.state()
+}
+
+// ExecHostMemCarrierToken gives the token ExecHostMemCarrier tied to r,
+// or 0 for a host Running.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostMemCarrierToken(r *Running) int {
+	if r == nil {
+		return 0
+	}
+	execCarrierMu.Lock()
+	defer execCarrierMu.Unlock()
+	return execCarrierTokens[r]
+}
+
+// ExecHostMemCarrierDetach marks r detached as a memory Detach does
+// and gives the stdout r held unread: for a run with an output stream,
+// as Go's detachRunning does, it ends the stream and gives what Lines put
+// back, then what is still queued, which the detached run's buffered
+// stdout starts with; for one without, "".
+//
+//ergo:host
+//ergo:wait none
+func ExecHostMemCarrierDetach(r *Running) string {
+	if r == nil {
+		return ""
+	}
+	r.detachMu.Lock()
+	defer r.detachMu.Unlock()
+	r.detached.Store(true)
+	cp, _ := r.proc.(*execCarrierProc)
+	if cp == nil || cp.stream == nil {
+		return ""
+	}
+	r.finished = true
+	select {
+	case <-r.drop:
+	default:
+		close(r.drop)
+	}
+	cp.stream.finish()
+	var pre string
+	r.mu.Lock()
+	for _, c := range r.back {
+		if !c.Stderr {
+			pre += c.Text
+		}
+	}
+	r.back = nil
+	r.mu.Unlock()
+	for c := range r.chunks {
+		if !c.Stderr {
+			pre += c.Text
+		}
+	}
+	return pre
+}
+
+// ExecHostMemCarrierIsDetached reports whether r is marked detached.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostMemCarrierIsDetached(r *Running) bool {
+	return r != nil && r.detached.Load()
 }

@@ -92,6 +92,12 @@
           "std/url:law:QueryRoundTrips"
         ]
       }
-    }
+    },
+    {"name":"sm2-dot-segment-kept","origin":"wf10 STD-SURVEY SM2","file":"std/url/url.ergo","from":"\t\tif elem == \".\" {\n\t\t\tfirst = false\n\t\t} else if","to":"\t\tif elem == \"\\x00\" {\n\t\t\tfirst = false\n\t\t} else if","rule":"Resolve removes each '.' segment (RFC 3986 5.2.4).","killers":["std/url:law:ResolveRemovesDotSegments"],"anchor":{"tests":["std/url:law:ResolveRemovesDotSegments"]}},
+    {"name":"sm2-ipv4-literal-kept","origin":"wf10 STD-SURVEY SM2","file":"std/url/url.ergo","from":"if try addrKind(literal) == 4 {","to":"if try addrKind(literal) == 5 {","rule":"A bracketed IPv4 address is not an IP literal: Go refuses it.","killers":["std/url:law:HostPortAndLiteralRules"],"anchor":{"tests":["std/url:law:HostPortAndLiteralRules"]}},
+    {"name":"sm2-path-space-plus","origin":"wf10 STD-SURVEY SM2","file":"std/url/url.ergo","from":"\t\tif c == ' ' && mode == queryMode {\n\t\t\tb.WriteByte('+')","to":"\t\tif c == ' ' {\n\t\t\tb.WriteByte('+')","rule":"Only a query writes a space as '+'; a path segment writes %20, as Go's PathEscape.","killers":["std/url:law:PathEscapeWritesSegmentBytes"],"anchor":{"tests":["std/url:law:PathEscapeWritesSegmentBytes"]}},
+    {"name":"sm2-rawpath-dropped","origin":"wf10 STD-SURVEY SM2","file":"std/url/url.ergo","from":"Path: path, RawPath: if escape(path, pathMode) == rest { \"\" } else { rest },","to":"Path: path, RawPath: \"\",","rule":"A path written other than its default escaping keeps its text in RawPath, so Text writes it as written.","killers":["std/url:law:ParseKeepsRawPath"],"anchor":{"tests":["std/url:law:ParseKeepsRawPath"]}},
+    {"name":"sm2-semicolon-pair-kept","origin":"wf10 STD-SURVEY SM2","file":"std/url/url.ergo","from":"if key == \"\" || strings.IndexByte(key, ';') >= 0 {","to":"if key == \"\" {","rule":"A query pair that holds a ';' is dropped, as Go drops it.","killers":["std/url:law:ParseQueryDropsSemicolonPairs"],"anchor":{"tests":["std/url:law:ParseQueryDropsSemicolonPairs"]}},
+    {"name":"sm2-strict-colons-off","origin":"wf10 STD-SURVEY SM2","file":"std/url/url.ergo","from":"let i = if last != first && scheme != \"http\" && scheme != \"https\" { last } else { first }","to":"let i = if last != first { last } else { first }","rule":"An http or https host keeps its first colon as the port's (Go's urlstrictcolons default), so http://a:1:2/ is refused.","killers":["std/url:law:HostPortAndLiteralRules"],"anchor":{"tests":["std/url:law:HostPortAndLiteralRules"]}}
   ]
 }

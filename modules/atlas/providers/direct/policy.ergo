@@ -174,21 +174,13 @@ func OfficialOriginForGate(d adapter.DriverKind, gate OfficialSupportGate) strin
 	}
 }
 
-// OfficialPath returns the canonical API request path for driver when enabled by gate.
+// OfficialPath returns the canonical API request path for driver when enabled by gate: the path adapter.WirePath holds for it, the one table the home endpoint's provider-wire surface routes by too.
 func OfficialPath(d adapter.DriverKind, gate OfficialSupportGate) string fails DirectProviderError {
 	try requireOfficialGate(d, gate)
-	match d {
-	case adapter.CodexDirect:
-		"/backend-api/codex/responses"
-	case adapter.OpenCodeConsoleDirect:
-		"/inference/openai/v1/chat/completions"
-	case adapter.OpenCodeGoDirect:
-		"/inference/go/openai/v1/chat/completions"
-	case adapter.AnthropicDirect:
-		"/v1/messages"
-	case adapter.AntigravityDirect:
-		"/v1beta/models"
-	case adapter.ClaudeMeta | adapter.CodexMeta | adapter.AntigravityMeta | adapter.GenericAcpMeta | adapter.PaneFallbackMeta:
+	match adapter.WirePath(d) {
+	case option.Some as p:
+		p.Value
+	case option.None:
 		NotDirectDriverError{Driver: d}
 	}
 }

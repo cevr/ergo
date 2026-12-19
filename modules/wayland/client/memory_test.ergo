@@ -1,0 +1,19 @@
+import sync
+
+// Named contexts bind the memory transport to the Transport contract's
+// laws.
+let onMemoryTransport = context { Transport: freshEnd() }
+
+// onMemoryShm binds ShmBuffer's law to a fresh memory buffer per case.
+let onMemoryShm = context fails ShmFailed { ShmBuffer: try NewMemoryShmBuffer(16) }
+
+// onMappedShm binds ShmBuffer's law to a compositor's mapped view.
+let onMappedShm = context { ShmBuffer: MappedShm{mem: sync.NewRef([]byte{0}.Repeat(16)), closed: sync.NewRef(false), fd: -1} }
+
+// freshEnd is one open end of a fresh in-memory pair: the Transport
+// provider the contract's laws run under, one per case.
+func freshEnd() FakeTransport {
+	let (a, b) = NewPair()
+	b.Close()
+	a
+}

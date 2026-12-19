@@ -26,6 +26,23 @@ func ParseQuery(raw string) []Field {
 	slices.SortStableFunc(fields, func(a Field, b Field) int { strings.Compare(a.Name, b.Name) })
 }
 
+// ParseQuerySortsKeysAndKeepsValues: ParseQuery returns fields ordered
+// by key (strings.Compare) while keeping each key's values in the order
+// they appeared in the raw query.
+law ParseQuerySortsKeysAndKeepsValues(values []string, reverse bool) {
+	let v0 = if values.Len() > 0 { values[0] } else { "x" }
+	let v1 = if values.Len() > 1 { values[1] } else { "y" }
+	let first = "9" + v0
+	let second = "1" + v1
+	let mut raw = queryEscape("b", true, false) + "=" + queryEscape(first, true, false) + "&" + queryEscape("a", true, false) + "=" + queryEscape(v1, true, false) + "&" + queryEscape("b", true, false) + "=" + queryEscape(second, true, false)
+	let mut want = []Field{Field{Name: "a", Value: v1}, Field{Name: "b", Value: first}, Field{Name: "b", Value: second}}
+	if reverse {
+		raw = "z=0&" + raw + "&bad=%zz"
+		want = want.Append(Field{Name: "z", Value: "0"})
+	}
+	ParseQuery(raw) == want
+}
+
 // EncodeQuery is the raw query of fields ("a=1&b=+x"), in their order,
 // each name and value escaped as Go's url.QueryEscape does (std url's
 // QueryEscape): the query a Client sends for a Request's Query, for a
@@ -427,6 +444,19 @@ law QueryDecodesByTheRule(counts []int, numbers []int, texts []string) {
 		return false
 	}
 	want == "ok" && got == record
+}
+
+// QueryListTakesQueryOrder: a list field reads its key's values in the
+// order they came in the query, not in reverse.
+law QueryListTakesQueryOrder(n int) {
+	let first = "first" + strconv.Itoa(((n%100)+100)%100)
+	let second = "second" + first
+	let fields = ParseQuery("tags=" + first + "&name=probe&page=1&tags=" + second)
+	let got = DecodeQuery[queryProbe](fields) catch {
+	case QueryRepeated, codec.WireWrongKind, codec.WireMissingField, codec.WireUnknownTag:
+		return false
+	}
+	got.Tags == []string{first, second}
 }
 
 // queryVerdict is DecodeQuery over queryProbe as a value: "ok" and the

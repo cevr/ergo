@@ -42,7 +42,7 @@ type Parsed {
 // EmptyParsed is a failed empty parse holding no syntax tables.
 func EmptyParsed() Parsed {
 	Parsed{
-		Tree:      Tree{ids: dense.NewCount[Node](), n: 0, kind: []uint8{}, tok: []uint32{}, a: []uint32{}, b: []uint32{}, extra: []uint32{}, ne: 0, stack: []uint32{}, top: 0},
+		Tree:      Tree{ids: dense.NewCount[Node](), n: 0, kind: []uint8{}, tok: []uint32{}, a: []uint32{}, b: []uint32{}, flags: []uint8{}, extra: []uint32{}, ne: 0, stack: []uint32{}, top: 0},
 		Failed:    true,
 		Code:      "",
 		Message:   "",
@@ -854,6 +854,34 @@ func errorCode(p mut parser, code string, at int, length int, message string) {
 }
 
 func errorAt(p mut parser, at int, length int, message string) { errorCode(p, CodeSyntax, at, length, message) }
+
+// LookaheadStopsAtTheLexicalError: a source that ends in a lexical error
+// right after a header whose parse looks ahead (a match, with or context
+// body's elements, a member's brackets, a for header and its patterns, an
+// index's type reading) keeps the token stream's invariant (lexStream), and
+// its parse fails with S001 at the scanner's offset, the end of the header,
+// with the scanner's message: the lookahead stops at the error token and
+// reports no earlier error of its own (#226; before it, each panicked on a
+// slice of the source or scanned without end). n puts that many
+// declarations before the header, so the offsets are the source's.
+law LookaheadStopsAtTheLexicalError(n int) {
+	let mut lead = ""
+	for _ in 0..((n%3)+3)%3 {
+		lead = lead + "func B() {}\n"
+	}
+	let heads = []string{"func A(){match A{", "func A(){with A{", "func A(){with context{A, ", "type A{F[", "type A{Items [", "func A(){for ", "func A(){for x in ", "func A(){for i, x", "func A(){for i, x ", "func A(){let y = f[func("}
+	let tails = []string{"\"", "\"0", "`0", "'", "\xff", "\"\\(b", "\"\\(b\n", "\"\\(b)c", "\u00a0in xs {\n}}", "@ in xs {\n}}"}
+	let mut ok = true
+	for h in 0..heads.Len() {
+		for t in 0..tails.Len() {
+			let src = lead + heads[h] + tails[t]
+			let s = Scan(src)
+			let p = Parse(src)
+			ok = ok && lexStream(src) == "" && s.Failed && s.Offset == lead.Len()+heads[h].Len() && p.Failed && p.Code == CodeSyntax && p.Offset == s.Offset && p.Message == s.Message
+		}
+	}
+	ok
+}
 
 // loud reports whether an error now would keep its message: no error yet
 // and no attempt under way. A message that loud does not keep is never

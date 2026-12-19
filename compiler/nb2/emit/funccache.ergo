@@ -103,12 +103,25 @@ type cachedLine {
 	Stmt    bool,
 }
 
+type cachedUnwindSlot {
+	FpOff       int,
+	DropKind    uint32,
+	DescTypeKey string,
+}
+
+type cachedUnwindSite {
+	RetOff   uint32,
+	SlotBits []int,
+}
+
 type cachedFunc {
-	Code    []byte,
-	Actions []cacheAction,
-	Rels    []cachedReloc,
-	Files   []string,
-	Lines   []cachedLine,
+	Code        []byte,
+	Actions     []cacheAction,
+	Rels        []cachedReloc,
+	Files       []string,
+	Lines       []cachedLine,
+	UnwindSlots []cachedUnwindSlot,
+	UnwindSites []cachedUnwindSite,
 }
 
 func emptyCacheAction() cacheAction {
@@ -830,6 +843,22 @@ func hashFuncGlobalsAndTypeDescs(b mut []byte, p mir.Program, fi int, memo mut [
 	}
 }
 
+func hashFuncUnwind(b mut []byte, f mir.Func) {
+	bufPutVarU(b, uint64(f.UnwindSlots.Len()))
+	for l in f.UnwindSlots {
+		bufPutVarI(b, l)
+	}
+	bufPutVarU(b, uint64(f.UnwindSites.Len()))
+	for s in f.UnwindSites {
+		bufPutVarI(b, s.Block)
+		bufPutVarI(b, s.Ins)
+		bufPutVarU(b, uint64(s.LiveLocals.Len()))
+		for l in s.LiveLocals {
+			bufPutVarI(b, l)
+		}
+	}
+}
+
 func hashCompilerID(b mut []byte, compilerID string) {
 	bufPutStr(b, compilerID)
 }
@@ -845,11 +874,12 @@ func hashTargetAndFlags(b mut []byte, flags FuncKeyFlags) {
 
 func funcCacheKeyWith(p mir.Program, fi int, caps []int, flags FuncKeyFlags, memo mut []string) string {
 	let mut buf = MakeSlice[byte](256)
-	bufPutStr(&buf, "nb2-func-cache-v1")
+	bufPutStr(&buf, "nb2-func-cache-v2")
 	hashFuncKey(&buf, p, fi, caps, memo)
 	hashFuncBorrows(&buf, p, fi)
 	hashFuncPos(&buf, p.Funcs[fi])
 	hashFuncGlobalsAndTypeDescs(&buf, p, fi, memo)
+	hashFuncUnwind(&buf, p.Funcs[fi])
 	hashCompilerID(&buf, flags.CompilerID)
 	hashTargetAndFlags(&buf, flags)
 	hex.Encode(sha256Raw(buf.Text()))
@@ -863,7 +893,7 @@ func FuncCacheKey(p mir.Program, fi int, flags FuncKeyFlags) string {
 
 // --- CachedFunc encode / decode ---
 
-let nb2fMagic = "NB2F0001"
+let nb2fMagic = "NB2F0002"
 
 func encodeCachedFunc(cf cachedFunc) string {
 	let mut b = MakeSlice[byte](cf.Code.Len() + 128)
@@ -907,6 +937,20 @@ func encodeCachedFunc(cf cachedFunc) string {
 		bufPutU32(&b, ln.Line)
 		bufPutU32(&b, ln.Col)
 		bufPutBool(&b, ln.Stmt)
+	}
+	bufPutU32(&b, uint32(cf.UnwindSlots.Len()))
+	for sl in cf.UnwindSlots {
+		bufPutInt(&b, sl.FpOff)
+		bufPutU32(&b, sl.DropKind)
+		bufPutStr(&b, sl.DescTypeKey)
+	}
+	bufPutU32(&b, uint32(cf.UnwindSites.Len()))
+	for s in cf.UnwindSites {
+		bufPutU32(&b, s.RetOff)
+		bufPutU32(&b, uint32(s.SlotBits.Len()))
+		for bit in s.SlotBits {
+			bufPutInt(&b, bit)
+		}
 	}
 	b.Text()
 }
@@ -992,10 +1036,44 @@ func decodeCachedFunc(raw string) option.Option[cachedFunc] {
 		}
 		lines = lines.Append(cachedLine{Pc: pc, FileIdx: fidx, Line: line, Col: col, Stmt: stmt})
 	}
+	let nUwSlots = int(rdU32(&r))
+	if !r.ok || nUwSlots < 0 || nUwSlots > 100000 {
+		return option.None
+	}
+	let mut uwSlots = []cachedUnwindSlot{}
+	for _ in 0..nUwSlots {
+		let fpOff = rdInt(&r)
+		let dk = rdU32(&r)
+		let tk = rdStr(&r)
+		if !r.ok {
+			return option.None
+		}
+		uwSlots = uwSlots.Append(cachedUnwindSlot{FpOff: fpOff, DropKind: dk, DescTypeKey: tk})
+	}
+	let nUwSites = int(rdU32(&r))
+	if !r.ok || nUwSites < 0 || nUwSites > 1000000 {
+		return option.None
+	}
+	let mut uwSites = []cachedUnwindSite{}
+	for _ in 0..nUwSites {
+		let retOff = rdU32(&r)
+		let nBits = int(rdU32(&r))
+		if !r.ok || nBits < 0 || nBits > 100000 {
+			return option.None
+		}
+		let mut slotBits = []int{}
+		for _ in 0..nBits {
+			slotBits = slotBits.Append(rdInt(&r))
+		}
+		if !r.ok {
+			return option.None
+		}
+		uwSites = uwSites.Append(cachedUnwindSite{RetOff: retOff, SlotBits: slotBits})
+	}
 	if !r.ok || r.pos != r.data.Len() {
 		return option.None
 	}
-	option.Some{cachedFunc{Code: code, Actions: actions, Rels: rels, Files: files, Lines: lines}}
+	option.Some{cachedFunc{Code: code, Actions: actions, Rels: rels, Files: files, Lines: lines, UnwindSlots: uwSlots, UnwindSites: uwSites}}
 }
 
 // --- Build / Replay ---
@@ -1011,9 +1089,39 @@ func findRecSym(syms []uint32, target uint32) int {
 	-1
 }
 
-func buildCachedFunc(c Ctx, code []byte, rels []objfmt.AsmReloc, dbg objfmt.AsmDebug, fnByName Map[string, int], symToFn Map[uint32, int], symToClo Map[uint32, int], symToBoxed Map[uint32, int], symToGlobal Map[uint32, int]) option.Option[cachedFunc] {
+func unwindCachedSlotMeta(t mir.Table, ty int) (uint32, string) {
+	let lt = t.Types[ty]
+	let k = lt.Kind
+	if k == mir.KHandle {
+		return (unwindDropHandle, "")
+	}
+	if k == mir.KFunc {
+		return (unwindDropClosure, "")
+	}
+	if k == mir.KMap {
+		return (unwindDropMap, "")
+	}
+	if k == mir.KString {
+		return (unwindDropRc, "")
+	}
+	if k == mir.KSlice {
+		let et = t.Types[lt.Elem]
+		if !et.Desc.Drop {
+			return (unwindDropRc, "")
+		}
+		return (unwindDropDesc, typeKeyAt(t, ty))
+	}
+	(unwindDropDesc, typeKeyAt(t, ty))
+}
+
+func buildCachedFunc(c Ctx, code []byte, rels []objfmt.AsmReloc, dbg objfmt.AsmDebug, uwSlots []cachedUnwindSlot, uwSites []cachedUnwindSite, fnByName Map[string, int], symToFn Map[uint32, int], symToClo Map[uint32, int], symToBoxed Map[uint32, int], symToGlobal Map[uint32, int]) option.Option[cachedFunc] {
 	if c.recPoison {
 		return option.None
+	}
+	for sl in uwSlots {
+		if sl.DropKind == unwindDropDesc && (sl.DescTypeKey == "" || mir.Find(c.P.Types, sl.DescTypeKey) == option.None) {
+			return option.None
+		}
 	}
 	// Verify every recorded type key and callee name resolves unambiguously.
 	for act in c.recActions {
@@ -1091,7 +1199,7 @@ func buildCachedFunc(c Ctx, code []byte, rels []objfmt.AsmReloc, dbg objfmt.AsmD
 		}
 		lines = lines.Append(cachedLine{Pc: dbg.PosPc[i], FileIdx: fidx, Line: dbg.PosLine[i], Col: dbg.PosCol[i], Stmt: dbg.PosStmt[i]})
 	}
-	option.Some{cachedFunc{Code: code, Actions: c.recActions, Rels: cRels, Files: files, Lines: lines}}
+	option.Some{cachedFunc{Code: code, Actions: c.recActions, Rels: cRels, Files: files, Lines: lines, UnwindSlots: uwSlots, UnwindSites: uwSites}}
 }
 
 func findTypeOrNeg(t mir.Table, key string) int {
@@ -1198,10 +1306,22 @@ func canReplayCachedFunc(c Ctx, cf cachedFunc, fnByName Map[string, int], strRef
 			return false
 		}
 	}
+	for sl in cf.UnwindSlots {
+		if sl.DropKind == unwindDropDesc && findTypeOrNeg(c.P.Types, sl.DescTypeKey) < 0 {
+			return false
+		}
+	}
+	for s in cf.UnwindSites {
+		for bit in s.SlotBits {
+			if bit < 0 || bit >= cf.UnwindSlots.Len() {
+				return false
+			}
+		}
+	}
 	true
 }
 
-func replayCachedFunc(c mut Ctx, fi int, cf cachedFunc, fnByName Map[string, int]) bool fails NotEmitted {
+func replayCachedFunc(c mut Ctx, fi int, cf cachedFunc, fnByName Map[string, int], uwFuncs mut []unwindFuncRec) bool fails NotEmitted {
 	let strRefs = funcStrRefs(c.P, fi)
 	if !canReplayCachedFunc(*c, cf, fnByName, strRefs) {
 		return false
@@ -1298,6 +1418,26 @@ func replayCachedFunc(c mut Ctx, fi int, cf cachedFunc, fnByName Map[string, int
 	for ln in cf.Lines {
 		c.Obj.AddLine(off+ln.Pc, cf.Files[ln.FileIdx], ln.Line, ln.Col, ln.Stmt)
 	}
+	if c.rcMode && !c.probing && cf.UnwindSlots.Len() > 0 {
+		let mut slots = []unwindDropSlotRec{}
+		for sl in cf.UnwindSlots {
+			let dSym = if sl.DropKind == unwindDropDesc {
+				try TypeDescSym(c, findTypeOrNeg(c.P.Types, sl.DescTypeKey))
+			} else {
+				uint32(0)
+			}
+			slots = slots.Append(unwindDropSlotRec{fpOff: sl.FpOff, dropKind: sl.DropKind, descSym: dSym})
+		}
+		if cf.UnwindSites.Len() > 0 {
+			let fnOff = uint32(c.Obj.SymValue[int(fnSym)])
+			let fnSize = uint32(c.Obj.SymSize[int(fnSym)])
+			let mut sites = []unwindSiteRec{}
+			for s in cf.UnwindSites {
+				sites = sites.Append(unwindSiteRec{fnSym: fnSym, textOff: fnOff, retOff: s.RetOff, slotBits: s.SlotBits})
+			}
+			*uwFuncs = (*uwFuncs).Append(unwindFuncRec{fnSym: fnSym, textOff: fnOff, codeLen: fnSize, slots: slots, sites: sites})
+		}
+	}
 	true
 }
 
@@ -1388,6 +1528,7 @@ func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 		}
 	}
 	let mut typeMemo = []string{""}.Repeat(c.P.Types.Types.Len())
+	let mut uwFuncs = []unwindFuncRec{}
 	let mut reused = 0
 	let mut emitted = 0
 	let mut skipped = 0
@@ -1399,7 +1540,7 @@ func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 		let mut didReplay = false
 		match hit {
 		case option.Some as cf:
-			didReplay = try replayCachedFunc(&c, fi, cf.Value, fnByName)
+			didReplay = try replayCachedFunc(&c, fi, cf.Value, fnByName, &uwFuncs)
 		case option.None:
 		}
 		if didReplay {
@@ -1426,9 +1567,27 @@ func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 		}
 		let dbg = a.Debug()
 		placeFinished(&c, code, rels, dbg, c.fnSyms[fi])
+		let mut uwSlots = []cachedUnwindSlot{}
+		let mut uwSites = []cachedUnwindSite{}
+		if c.rcMode && !c.probing && c.P.Funcs[fi].UnwindSlots.Len() > 0 && c.P.Funcs[fi].UnwindSites.Len() > 0 {
+			let f = c.P.Funcs[fi]
+			for l in f.UnwindSlots {
+				let fpOff = slotOff(c.homes[l])
+				let (dk, tk) = unwindCachedSlotMeta(c.P.Types, f.Locals[l])
+				uwSlots = uwSlots.Append(cachedUnwindSlot{FpOff: fpOff, DropKind: dk, DescTypeKey: tk})
+			}
+			match try unwindFinishFunc(&c, fi, c.fnSyms[fi]) {
+			case option.Some as rec:
+				uwFuncs = uwFuncs.Append(rec.Value)
+				for s in rec.Value.sites {
+					uwSites = uwSites.Append(cachedUnwindSite{RetOff: s.retOff, SlotBits: s.slotBits})
+				}
+			case option.None:
+			}
+		}
 		emitted = emitted + 1
 		if cacheOn {
-			match buildCachedFunc(c, code, rels, dbg, fnByName, symToFn, symToClo, symToBoxed, symToGlobal) {
+			match buildCachedFunc(c, code, rels, dbg, uwSlots, uwSites, fnByName, symToFn, symToClo, symToBoxed, symToGlobal) {
 			case option.Some as cf:
 				let encoded = encodeCachedFunc(cf.Value)
 				if writeFuncCacheRaw(cache.Root, key, encoded, writeSeq) {
@@ -1467,6 +1626,10 @@ func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 		let mut a = objfmt.NewAmd64Asm()
 		hostConsolePrintln(&c, &a)
 		try place(&c, &a, th)
+	}
+	if withRt {
+		let tableSym = try unwindEmitTable(&c, if rcMode { uwFuncs } else { []unwindFuncRec{} })
+		tdRemember(&c, ".uw.table", tableSym)
 	}
 	let mut a = objfmt.NewAmd64Asm()
 	try entryMainWith(&c, &a, withRt, checkLeak)
@@ -1719,6 +1882,117 @@ law FuncCacheStaysUnderByteCap(seed int) {
 		}
 		if totalSizes > capBytes && !oldestGone {
 			return false
+		}
+		true
+	}
+}
+
+func unwindCacheTestProg(useSlice bool, bump int) mir.Program {
+	let mut t = mir.NewTable()
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let callee = mir.Func{
+		..mir.NewFunc("callee", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: bump, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 2, A: 0, B: 1, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let mainF = if useSlice {
+		mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, slStr, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.OSlice, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+				mir.Ins{Op: mir.OCall, D: 3, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+				mir.Ins{Op: mir.OLen, D: 4, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.OBin, D: 5, A: 3, B: 4, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			}, 0),
+			MutArgs: []bool{false},
+		}
+	} else {
+		mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.OCall, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+				mir.Ins{Op: mir.OLen, D: 3, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.OBin, D: 4, A: 2, B: 3, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			}, 0),
+			MutArgs: []bool{false},
+		}
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{callee, mainF}, Strs: []string{"unwind-live"}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// FuncCacheKeyCoversUnwind: FuncCacheKey distinguishes changes to UnwindSlots
+// and UnwindSites, and ObjectCached replays the function's unwind slots and
+// sites into ErgoUnwindTable byte-for-byte identically to ObjectRC on both
+// cold and warm hits (including when a sibling function edit shifts offsets).
+law FuncCacheKeyCoversUnwind(useSlice bool, editCallee bool) {
+	let bump = if editCallee { 7 } else { 3 }
+	let p = unwindCacheTestProg(useSlice, bump)
+	let pRC = rc.Insert(p)
+	if pRC.Funcs[1].UnwindSlots.Len() == 0 || pRC.Funcs[1].UnwindSites.Len() == 0 {
+		return false
+	}
+	let flags = FuncKeyFlags{CompilerID: "comp-uw", Target: "linux/amd64", WithRt: true, RCMode: true, CheckUnique: false, Guard: true, Steps: false}
+	let kFull = FuncCacheKey(pRC, 1, flags)
+	let mut noUwFuncs = pRC.Funcs
+	noUwFuncs[1] = mir.Func{..noUwFuncs[1], UnwindSlots: []int{}, UnwindSites: []mir.UnwindSite{}}
+	let kNoUw = FuncCacheKey(mir.Program{..pRC, Funcs: noUwFuncs}, 1, flags)
+	if kFull == kNoUw {
+		return false
+	}
+	let mut trimSites = pRC.Funcs[1].UnwindSites
+	trimSites[0] = mir.UnwindSite{..trimSites[0], LiveLocals: []int{}}
+	let mut trimFuncs = pRC.Funcs
+	trimFuncs[1] = mir.Func{..trimFuncs[1], UnwindSites: trimSites}
+	let kTrim = FuncCacheKey(mir.Program{..pRC, Funcs: trimFuncs}, 1, flags)
+	if kFull == kTrim {
+		return false
+	}
+	let fresh = ObjectRC(pRC, true) catch {
+	case NotEmitted:
+		return false
+	}
+	let m = fstest.NewMemory()
+	let opts = FuncCacheOpts{Root: "/cache", CompilerID: "comp-uw", Target: "linux/amd64", MaxBytes: DefaultFuncCacheMaxBytes}
+	with context { fs.Files: m, fs.Writes: m, fs.Entries: m, fs.Scans: m } {
+		let (cold, stCold) = ObjectCached(p, true, true, false, false, opts) catch {
+		case NotEmitted:
+			return false
+		}
+		if cold != fresh || stCold.Emitted != 2 || stCold.Reused != 0 {
+			return false
+		}
+		let (warm, stWarm) = ObjectCached(p, true, true, false, false, opts) catch {
+		case NotEmitted:
+			return false
+		}
+		if warm != fresh || stWarm.Emitted != 0 || stWarm.Reused != 2 {
+			return false
+		}
+		let dec = objfmt.DecodeELF64(warm) catch {
+		case objfmt.DecodeError:
+			return false
+		}
+		if !slices.Contains(dec.SymNames, ".L.nb2.unwind.funcs") || !slices.Contains(dec.SymNames, ".L.nb2.unwind.sites") {
+			return false
+		}
+		if editCallee {
+			let p2 = unwindCacheTestProg(useSlice, bump+1000)
+			let fresh2 = ObjectRC(rc.Insert(p2), true) catch {
+			case NotEmitted:
+				return false
+			}
+			let (edit2, stEdit) = ObjectCached(p2, true, true, false, false, opts) catch {
+			case NotEmitted:
+				return false
+			}
+			if edit2 != fresh2 || stEdit.Emitted != 1 || stEdit.Reused != 1 {
+				return false
+			}
 		}
 		true
 	}

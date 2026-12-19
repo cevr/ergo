@@ -179,6 +179,17 @@
       "killers": [
         "examples/tomlparse/files:law:ReadAnswersAWrittenFileAndNamesAMissingOne"
       ]
+    },
+    {
+      "name": "tomlparse-define-step-enters-unchanged-shape",
+      "origin": "TESTS-SMALL-TREES-4-EACH-KILL-A-ROW-OR-GO r1",
+      "file": "examples/tomlparse/toml/define.ergo",
+      "from": "return machines.Stay[Shape]{Next: next}",
+      "to": "return machines.Enter[Shape]{Next: next}",
+      "rule": "DefineSeparatesTransitionAndRefusal: a use that leaves a key's shape as it was ([a.b] after [a.c] passes a) is a Stay of the Definition machine, never an Enter of the shape it is already in.",
+      "killers": [
+        "examples/tomlparse/toml:law:DefineSeparatesTransitionAndRefusal"
+      ]
     }
   ]
 }

@@ -69,6 +69,9 @@ func (b *irBuilder) template(x *syntax.CallExpr) (pre []*irStmt, out *irExpr) {
 	for round := 0; round < templateRounds; round++ {
 		v, culprits, why, _ := eval.FoldTemplate(b.pkg, b.decl, x, holes, constFoldBudget)
 		if why == "" {
+			if !constWithinLimit(v, constFoldMaxNodes) {
+				break
+			}
 			pre, out = b.emitTemplate(v, t, x, holes)
 			if out == nil {
 				counts.TemplateRefused++

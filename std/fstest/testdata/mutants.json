@@ -101,8 +101,8 @@
       "name": "fstest-stat-reads-no-parts",
       "origin": "wf10 FU-FSTEST-APPEND",
       "file": "std/fstest/memory.ergo",
-      "from": "func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tmatch read(m, path) {",
-      "to": "func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tmatch look(m, path) {",
+      "from": "func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tmatch m.read(path) {",
+      "to": "func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tmatch m.look(path) {",
       "rule": "Stat's Size of an fstest.Memory file counts the parts appended since its last read, as the host's size does.",
       "killers": [
         "std/fstest:law:StatSizeCountsAppends"
@@ -154,7 +154,7 @@
       "origin": "wf10 STD-FSTEST-MEMORY-MODELS-CRASH-AND-DURABLE r1",
       "file": "std/fstest/memory.ergo",
       "decl": "writeDurableTo",
-      "from": "\t\tlet withDir = syncParentDurable(withFile, c)\n",
+      "from": "\t\tlet withDir = withFile.syncParentDurable(c)\n",
       "to": "\t\tlet withDir = withFile\n",
       "rule": "WriteDurable syncs the parent directory after replacing the file, so its directory entry survives Crash(m, 0).",
       "killers": [
@@ -166,7 +166,7 @@
       "origin": "wf10 STD-FSTEST-MEMORY-MODELS-CRASH-AND-DURABLE r1",
       "file": "std/fstest/memory.ergo",
       "decl": "writeDurableTo",
-      "from": "\t\tlet withFile = syncFileAt(st, c)\n",
+      "from": "\t\tlet withFile = st.syncFileAt(c)\n",
       "to": "\t\tlet withFile = st\n",
       "rule": "WriteDurable syncs the new file inode before publishing it, so its text survives Crash(m, 0) and is never empty.",
       "killers": [
@@ -178,7 +178,7 @@
       "origin": "wf10 STD-FSTEST-MEMORY-MODELS-CRASH-AND-DURABLE r1",
       "file": "std/fstest/memory.ergo",
       "decl": "SyncData",
-      "from": "func SyncData(f memFile) fails fs.Denied | fs.Failed { try syncOpenFile(f) }",
+      "from": "func SyncData(f memFile) fails fs.Denied | fs.Failed { try f.syncOpenFile() }",
       "to": "func SyncData(_ memFile) fails fs.Denied | fs.Failed {}",
       "rule": "File.SyncData syncs the open file's inode data, so an OpenAppend + Write + SyncData keeps its appended text across Crash(m, 0).",
       "killers": [
@@ -195,6 +195,88 @@
       "rule": "CreateNew admits only one winner for an existing path: a second CreateNew of the same path is Exists, not an overwrite.",
       "killers": [
         "std/fstest:law:ConcurrentCreateNewAdmitsExactlyOne"
+      ]
+    },
+    {
+      "name": "fs-entry-memory-zero-alloc",
+      "origin": "wf10 FS-ENTRY",
+      "file": "std/fstest/memory.ergo",
+      "decl": "ReadEntry",
+      "from": "\t\tlet alloc = if p.At.Dir { 0 } else { allocated(size) }",
+      "to": "\t\tlet alloc = 0",
+      "rule": "fstest.Memory.ReadEntry accounts allocated bytes in 512-byte blocks for non-empty files.",
+      "killers": [
+        "std/fstest:law:ReflinkFreesExclusive"
+      ]
+    },
+    {
+      "name": "fs-entry-memory-shared-fileid",
+      "origin": "wf10 FS-ENTRY",
+      "file": "std/fstest/memory.ergo",
+      "decl": "write",
+      "from": "\t\tu[c] = entry{Dir: false, Text: text, More: NoParts, Perm: if perm < 0 { fs.Shared().Perm() } else { perm }, Ino: s.nextIno, ModSec: s.tick, AccessSec: s.tick}",
+      "to": "\t\tu[c] = entry{Dir: false, Text: text, More: NoParts, Perm: if perm < 0 { fs.Shared().Perm() } else { perm }, Ino: uint64(3), ModSec: s.tick, AccessSec: s.tick}",
+      "rule": "Each created fstest.Memory file receives a distinct FileID.",
+      "killers": [
+        "std/fstest:law:ReadEntryReportsLinkAndDistinctID"
+      ]
+    },
+    {
+      "name": "fs-entry-memory-nlink-zero",
+      "origin": "wf10 FS-ENTRY",
+      "file": "std/fstest/memory.ergo",
+      "decl": "ReadEntry",
+      "from": "\t\t\tNlink:          1,",
+      "to": "\t\t\tNlink:          0,",
+      "rule": "fstest.Memory.ReadEntry reports Nlink == 1 for stored entries.",
+      "killers": [
+        "std/fstest:law:ReadEntryReportsLinkAndDistinctID"
+      ]
+    },
+    {
+      "name": "fs-scan-memory-readdir-empty",
+      "origin": "wf10 FS-SCAN",
+      "file": "std/fstest/memory.ergo",
+      "decl": "ReadDirEntries",
+      "from": "\t\tout = out.Append(fs.DirChild{Name: name, Entry: entry})",
+      "to": "\t\tif false {\n\t\t\tout = out.Append(fs.DirChild{Name: name, Entry: entry})\n\t\t}",
+      "rule": "fstest.Memory.ReadDirEntries returns one DirChild per name from ReadDir.",
+      "killers": [
+        "std/fstest:law:ScanAgreesWithWalk"
+      ]
+    },
+    {
+      "name": "root-tree-absolute-target",
+      "origin": "wf10 G1f",
+      "file": "std/fstest/tree.ergo",
+      "from": "if strings.HasPrefix(l.Target, \"/\") {",
+      "to": "if false {",
+      "rule": "A Tree link with an absolute target escapes, as os.Root's does.",
+      "killers": [
+        "std/fstest:law:TreeAbsoluteLinkEscapes"
+      ]
+    },
+    {
+      "name": "root-tree-dotdot-past-root",
+      "origin": "wf10 G1f",
+      "file": "std/fstest/tree.ergo",
+      "from": "if count > i {\n\t\t\t\treturn fs.Escapes{Path: path}",
+      "to": "if count > i {\n\t\t\t\treturn fs.NotFound{Path: path}",
+      "rule": "A .. with no element before it is Escapes in the Tree, as on the host.",
+      "killers": [
+        "std/fstest:law:fs.Root.LeavingEscapes"
+      ]
+    },
+    {
+      "name": "fstest-lost-transport-answers-notfound",
+      "origin": "wf10 ATLAS-ENV-LAWS-RUN-ON-A-SECOND-PROVIDER r1",
+      "file": "std/fstest/transport.ergo",
+      "decl": "transportCall",
+      "from": "\treturn transportLost(path)\n}",
+      "to": "\treturn fs.NotFound{Path: path}\n}",
+      "rule": "A call over a cut transport whose answer did not come back fails fs.Failed at its path, never NotFound, which states a fact about the path nobody observed (docs/specs/atlas/environments.md section 8; law fs.Writes.LostTransportIsFailed under transportCutAtThirdCall).",
+      "killers": [
+        "std/fstest:law:fs.Writes.LostTransportIsFailed"
       ]
     }
   ]

@@ -1,10 +1,9 @@
 // One file per rule (see allow.ergo): this file is the DoD static floor
 // rule, the Ergo twin of internal/residue/dodfloor.go's DodFloorStatic
-// (scripts/dodfloor/static/static.go). The Go rule stays the reference
-// and keeps judging the tree at `ergo verify hygiene` until
-// compiler/cmd/ergo/hygiene_cmd.ergo and scripts/land/land.sh cut over,
-// so nothing calls DodFloorFindings yet and the Go twin cannot be
-// deleted in this unit.
+// (scripts/dodfloor/static/static.go). CheckRepoHygiene
+// (compiler/cmd/ergo/hygiene_cmd.ergo) calls DodFloorFindings; the Go
+// twin stays until scripts/land/land.sh and scripts/gate/steps.go run
+// `ergo verify hygiene` instead of go run ./scripts/residue.
 //
 // The rules over compiler/ .ergo files:
 //   - no-pointer-keyed-maps: no Map keyed by a borrow, a record/union/op

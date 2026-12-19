@@ -49,11 +49,22 @@ func polyStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V) step {
 	stop(defect("nb2 interp: unknown op \(ins.Op)"))
 }
 
-// refStep runs OLocalRef, ORefLoad or ORefStore in a frame of f whose
-// pinned slots pins gives by local. A ref is its slot's index in N and its
-// generation in Cap; a slot whose frame has returned is a defect, never a
-// read of another frame's slot.
+// refStep runs OLocalRef, ORefField, ORefLoad or ORefStore in a frame of f
+// whose pinned slots pins gives by local. A ref is its slot's index in N,
+// its generation in Cap and its field path in Xs (one IntV per field hop,
+// empty for OLocalRef's): ORefField names the same slot one hop deeper,
+// never a copy of the field, so a write through it lands in the slot (Go's
+// &p.l). A slot whose frame has returned is a defect, never a read of
+// another frame's slot.
 func refStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, pins mut Map[int, int]) fails Defect {
+	if ins.Op == mir.ORefField {
+		if mir.Boxed(m.P.Types, m.P.Types.Types[f.Locals[ins.A]].Elem, ins.B) {
+			fail Defect{Msg: refIntoBoxed}
+		}
+		let r = (*ls)[ins.A]
+		(*ls)[ins.D] = V{..unit(), N: r.N, Cap: r.Cap, Xs: r.Xs.Append(IntV(ins.B))}
+		return
+	}
 	if ins.Op == mir.OLocalRef {
 		let at = match (*pins).Get(ins.A) {
 		case option.Some as s:
@@ -74,15 +85,214 @@ func refStep(m mut Machine, f mir.Func, ins mir.Ins, ls mut []V, pins mut Map[in
 		fail Defect{Msg: refOutlived}
 	}
 	if ins.Op == mir.ORefLoad {
-		(*ls)[ins.D] = m.slots[r.N]
+		(*ls)[ins.D] = refPartAt(m.slots[r.N], r.Xs, 0)
 	} else {
-		m.slots[r.N] = (*ls)[ins.B]
+		m.slots[r.N] = refPartPut(m.slots[r.N], r.Xs, 0, (*ls)[ins.B])
 	}
+}
+
+// refPartAt is the part of v the field path names from hop at on.
+func refPartAt(v V, path []V, at int) V {
+	if at == path.Len() {
+		return v
+	}
+	refPartAt(xsOf(v)[path[at].N], path, at+1)
+}
+
+// refPartPut is v with the part the field path names from hop at on
+// replaced by x, every other part kept.
+func refPartPut(v V, path []V, at int, x V) V {
+	if at == path.Len() {
+		return x
+	}
+	let mut w = v
+	w.Xs[path[at].N] = refPartPut(xsOf(v)[path[at].N], path, at+1, x)
+	w
 }
 
 // refOutlived is the defect of a ref read or written after its frame
 // returned.
 let refOutlived = "nb2: a frame ref outlived its frame"
+
+// refIntoBoxed is the defect of an ORefField whose field is boxed
+// (mir.Boxed): its value lives in a heap box, not in the slot, so no
+// tier makes a place of it (the by-place convention copies such a field).
+let refIntoBoxed = "nb2: a ref into a boxed field"
+
+// RefFieldWritesThePlace: a callee writes through a ref to one int field
+// of a record of n (2 to 4) int fields before and after it calls a
+// closure that writes the same field through the root's ref, as Go's
+// plain(&c, func() { c.v += 10 }) does (PLAN.md shapes a, b and c of
+// NB2-MUT-ARGUMENT-BY-PLACE-HAS-A-MEASURED-PLAN): (a) Main lends its
+// record and plain(b) adds 1 to field k, calls the closure (+10 on k) and
+// doubles k; (b) the same through viaLit's ref parameter, relent to plain
+// with a closure over it; (c) two(&c.k, &c.j, body) adds 1 to k, calls
+// the closure (+10 on k, +100 on j), doubles j and adds j to k. Each
+// program passes mir.Verify, and on the machine tier and the counted tier
+// it gives refFieldModel's record (every write lands on one place), the
+// counted run with no error and no live cell. Mutant
+// interp-reffield-refs-a-copy-of-the-field.
+law RefFieldWritesThePlace(n0 uint8, k0 uint8, s0 int, s1 int, s2 int, s3 int) {
+	let n = 2 + int(n0)%3
+	let k = int(k0) % n
+	let j = (k + 1) % n
+	let drawn = []int{s0, s1, s2, s3}
+	let start = refFieldSmall(drawn[0:n])
+	let mut ok = true
+	for shape in []int{0, 1, 2} {
+		let p = mir.ProgramToSSA(refFieldProgram(shape, start, k, j))
+		let mut errs = []string{}
+		for fi, _ in p.Funcs {
+			errs = errs.Concat(mir.Verify(p, fi))
+		}
+		let want = refFieldCode(refFieldModel(shape, start, k, j))
+		let mut m = New(p, 1000000)
+		let plain = Call(&m, p.Entry, []V{})
+		let (rc, _, st) = CallChecked(p, p.Entry, []V{}, 1000000)
+		ok = ok && errs.Len() == 0 && plain.Kind == RValue && plain.V.N == want && rc.Kind == RValue && rc.V.N == want && st.Errors.Len() == 0 && st.LiveCells == 0
+	}
+	ok
+}
+
+// refFieldSmall is each value of xs in [0, 50).
+func refFieldSmall(xs []int) []int {
+	let mut out = []int{}
+	for x in xs {
+		out = out.Append(if x < 0 { 0 - (x % 50) } else { x % 50 })
+	}
+	out
+}
+
+// refFieldModel is the record Go leaves after shape runs on start: one
+// record value, every write on it.
+func refFieldModel(shape int, start []int, k int, j int) []int {
+	let mut c = start
+	if shape < 2 {
+		c[k] = c[k] + 1
+		c[k] = c[k] + 10
+		c[k] = c[k] * 2
+		return c
+	}
+	c[k] = c[k] + 1
+	c[k] = c[k] + 10
+	c[j] = c[j] + 100
+	c[j] = c[j] * 2
+	c[k] = c[k] + c[j]
+	c
+}
+
+// refFieldCode is the record's fields as one int, 1000 per field (every
+// field stays below 1000).
+func refFieldCode(c []int) int {
+	let mut code = 0
+	let mut w = 1
+	for x in c {
+		code = code + x*w
+		w = w * 1000
+	}
+	code
+}
+
+func rfIns(op uint8, d int, a int, b int, k int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: if op == mir.OBin { k } else { -1 }, K: if op == mir.OBin { 0 } else { k }, F: 0.0, Xs: xs, S: ""}
+}
+
+// refFieldBump is the code that reads the int the ref local ref names,
+// applies by (an mir.B op) with the constant k, and writes it back,
+// in the locals from at on (three ints).
+func refFieldBump(ref int, at int, by int, k int) []mir.Ins {
+	[]mir.Ins{
+		rfIns(mir.ORefLoad, at, ref, -1, 0, []int{}),
+		rfIns(mir.OConst, at+1, -1, -1, k, []int{}),
+		rfIns(mir.OBin, at+2, at, at+1, by, []int{}),
+		rfIns(mir.ORefStore, -1, ref, at+2, 0, []int{}),
+	}
+}
+
+// refFieldProgram is shape (0 a, 1 b, 2 c) built by hand on a record of
+// start's length holding start, its field k (and j for c) written.
+func refFieldProgram(shape int, start []int, k int, j int) mir.Program {
+	let i = mir.TInt
+	let u = mir.TUnit
+	let mut tab = mir.NewTable()
+	let mut fs = []mir.Field{}
+	for x, _ in start {
+		fs = fs.Append(mir.Field{Name: "f\(x)", T: i, Off: 0})
+	}
+	let rec = mir.Intern(&tab, mir.Type{Kind: mir.KRecord, Name: "Rec", Size: 0, Align: 1, Width: 0, Fields: fs, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "rec:law.Rec\(start.Len())"})
+	let rr = mir.RefOf(&tab, rec)
+	let ri = mir.RefOf(&tab, i)
+	let fn = mir.FuncOf(&tab, []int{}, u, false)
+	// 0 body(r *Rec): a: r.k += 10; c: r.k += 10; r.j += 100
+	let mut body = []mir.Ins{rfIns(mir.ORefField, 1, 0, k, 0, []int{})}.Concat(refFieldBump(1, 2, mir.BAdd, 10))
+	let mut bodyLs = []int{rr, ri, i, i, i}
+	if shape == 2 {
+		body = body.Append(rfIns(mir.ORefField, 5, 0, j, 0, []int{})).Concat(refFieldBump(5, 6, mir.BAdd, 100))
+		bodyLs = bodyLs.Concat([]int{ri, i, i, i})
+	}
+	let fBody = mir.NewFunc("body", 1, bodyLs, u, []int{}, body.Append(rfIns(mir.ORet, -1, -1, -1, 0, []int{})), 0)
+	// 1 plain(b *Rec, f func()): b.k += 1; f(); b.k *= 2
+	let plainCode = []mir.Ins{rfIns(mir.ORefField, 2, 0, k, 0, []int{})}.Concat(refFieldBump(2, 3, mir.BAdd, 1)).Append(rfIns(mir.OCallClo, 6, 1, -1, 0, []int{})).Concat(refFieldBump(2, 7, mir.BMul, 2)).Concat([]mir.Ins{rfIns(mir.ODrop, -1, 1, -1, 0, []int{}), rfIns(mir.ORet, -1, -1, -1, 0, []int{})})
+	let fPlain = mir.NewFunc("plain", 2, []int{rr, fn, ri, i, i, i, u, i, i, i}, u, []int{}, plainCode, 0)
+	// 2 viaLit(b *Rec): plain(b, func() { body(b) })
+	let fVia = mir.NewFunc("viaLit", 1, []int{rr, fn, u}, u, []int{}, []mir.Ins{
+		rfIns(mir.OClosure, 1, 0, -1, 0, []int{0}),
+		rfIns(mir.OCall, 2, 1, -1, 0, []int{0, 1}),
+		rfIns(mir.ORet, -1, -1, -1, 0, []int{}),
+	}, 0)
+	// 3 two(x *int, y *int, f func()): x += 1; f(); y *= 2; x += y
+	let twoCode = refFieldBump(0, 3, mir.BAdd, 1).Append(rfIns(mir.OCallClo, 6, 2, -1, 0, []int{})).Concat(refFieldBump(1, 7, mir.BMul, 2)).Concat([]mir.Ins{
+		rfIns(mir.ORefLoad, 10, 0, -1, 0, []int{}),
+		rfIns(mir.ORefLoad, 11, 1, -1, 0, []int{}),
+		rfIns(mir.OBin, 12, 10, 11, mir.BAdd, []int{}),
+		rfIns(mir.ORefStore, -1, 0, 12, 0, []int{}),
+		rfIns(mir.ODrop, -1, 2, -1, 0, []int{}),
+		rfIns(mir.ORet, -1, -1, -1, 0, []int{}),
+	})
+	let fTwo = mir.NewFunc("two", 3, []int{ri, ri, fn, i, i, i, u, i, i, i, i, i, i}, u, []int{}, twoCode, 0)
+	// 4 Main(): c := start; the shape's call; the record's code
+	let mut ls = []int{rec, rr}
+	let mut code = []mir.Ins{rfIns(mir.OLocalRef, 1, 0, -1, 0, []int{})}
+	let mut parts = []int{}
+	for v in start {
+		code = code.Append(rfIns(mir.OConst, ls.Len(), -1, -1, v, []int{}))
+		parts = parts.Append(ls.Len())
+		ls = ls.Append(i)
+	}
+	let built = ls.Len()
+	ls = ls.Concat([]int{rec, fn, u, ri, ri})
+	code = code.Concat([]mir.Ins{rfIns(mir.ORec, built, -1, -1, 0, parts), rfIns(mir.ORefStore, -1, 1, built, 0, []int{}), rfIns(mir.OClosure, built+1, 0, -1, 0, []int{1})})
+	if shape == 0 {
+		code = code.Append(rfIns(mir.OCall, built+2, 1, -1, 0, []int{1, built + 1}))
+	} else if shape == 1 {
+		code = code.Concat([]mir.Ins{rfIns(mir.OCall, built+2, 2, -1, 0, []int{1}), rfIns(mir.ODrop, -1, built+1, -1, 0, []int{})})
+	} else {
+		code = code.Concat([]mir.Ins{rfIns(mir.ORefField, built+3, 1, k, 0, []int{}), rfIns(mir.ORefField, built+4, 1, j, 0, []int{}), rfIns(mir.OCall, built+2, 3, -1, 0, []int{built + 3, built + 4, built + 1})})
+	}
+	// the code: sum of field x times 1000^x, read back through the ref
+	let got = ls.Len()
+	ls = ls.Append(rec)
+	code = code.Append(rfIns(mir.ORefLoad, got, 1, -1, 0, []int{}))
+	let mut acc = ls.Len()
+	ls = ls.Append(i)
+	code = code.Append(rfIns(mir.OConst, acc, -1, -1, 0, []int{}))
+	let mut w = 1
+	for x, _ in start {
+		let at = ls.Len()
+		ls = ls.Concat([]int{i, i, i, i})
+		code = code.Concat([]mir.Ins{
+			rfIns(mir.OField, at, got, x, 0, []int{}),
+			rfIns(mir.OConst, at+1, -1, -1, w, []int{}),
+			rfIns(mir.OBin, at+2, at, at+1, mir.BMul, []int{}),
+			rfIns(mir.OBin, at+3, acc, at+2, mir.BAdd, []int{}),
+		})
+		acc = at + 3
+		w = w * 1000
+	}
+	code = code.Append(rfIns(mir.ORet, -1, acc, -1, 0, []int{}))
+	let fMain = mir.NewFunc("Main", 0, ls, i, []int{}, code, 0)
+	mir.Program{Types: tab, Funcs: []mir.Func{fBody, fPlain, fVia, fTwo, fMain}, Strs: []string{}, Entry: 4, Globals: []int{}, Inits: []int{}}
+}
 
 // callee is the function an OCallClo or OIfaceCall ins calls in f and
 // the values it passes before ins's Xs: a closure's captures, an
@@ -169,6 +379,10 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 	case "ergo_assert_failed":
 		// A failed assert's report (fromcheck assertStmt) stops the run.
 		return Defect{Msg: "panic: " + args[0].S}
+	case "ergo_die_raise":
+		// A typed die (fromcheck dieStmt): ergo_assert_failed's defect,
+		// its payload kept for the Task cell that contains it.
+		return try tasksDieRaise(m, args)
 	case "ergo_law_sometimes":
 		// Witness counter for sometimes e in a law body (routed.md; touched for MIR):
 		// args = [site int, cond bool].
@@ -362,6 +576,11 @@ func pureExtern(name string, ns []int, fs []float64) option.Option[(int, float64
 		option.Some[(int, float64)]{Value: (bits.TrailingZeros64(bits.Unsigned64(int64(ns[0]))), 0.0)}
 	case "ergo_signal_number":
 		option.Some[(int, float64)]{Value: (signalNumberOf(ns[0]), 0.0)}
+	case "ergo_alloc_reading" | "ergo_alloc_give_back":
+		// std pace's reading and give-back (ergo_alloc.c): the interpreter
+		// holds no thread's free pages, so its reading is 0 and a give-back
+		// returns nothing.
+		option.Some[(int, float64)]{Value: (0, 0.0)}
 	case _:
 		option.None
 	}

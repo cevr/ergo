@@ -1,0 +1,834 @@
+// Fake compositor wire laws: a client speaks real Wayland bytes over a
+// client.FakeTransport pair, the fake compositor steps them, and the
+// replies are read back and parsed with modules/wayland/proto, exactly
+// as a live compositor's would be. Every test builds a fresh pair, so
+// the runs are deterministic and wait on nothing.
+
+import github.com/cevr/ergo/modules/wayland/client
+import github.com/cevr/ergo/modules/wayland/proto
+import github.com/cevr/ergo/modules/wayland/wire
+import net
+import option
+import ui/raster
+import ui/scene
+
+// Client object ids the tests bind, in handshake order.
+let regId = uint32(2)
+let compId = uint32(3)
+let shmId = uint32(4)
+let wmId = uint32(5)
+let seatId = uint32(6)
+let surfId = uint32(7)
+let xdgId = uint32(8)
+let topId = uint32(9)
+let ptrId = uint32(10)
+let kbdId = uint32(11)
+let poolId = uint32(12)
+let buf1Id = uint32(13)
+let buf2Id = uint32(14)
+let cbId = uint32(30)
+
+// rig is one client end and the compositor at the peer end.
+type rig { c client.FakeTransport, f FakeCompositor }
+
+// newRig is a fresh pair with a compositor at its far end.
+func newRig() rig {
+	let (a, b) = client.NewPair()
+	rig{c: a, f: NewFakeCompositor(b)}
+}
+
+// sendMsg encodes m and sends it; false when either refuses.
+func sendMsg(c client.FakeTransport, m wire.Message) bool {
+	let bytes = codec.Encode(m) catch {
+	case wire.BadSize:
+		return false
+	}
+	sendRaw(c, bytes)
+}
+
+// sendFDs encodes m and sends it with fds beside it.
+func sendFDs(c client.FakeTransport, m wire.Message, fds []net.FD) bool {
+	let bytes = codec.Encode(m) catch {
+	case wire.BadSize:
+		return false
+	}
+	c.Send(bytes, fds) catch {
+	case client.TransportClosed, client.TransportFailed:
+		return false
+	}
+	true
+}
+
+// sendRaw sends already-encoded bytes.
+func sendRaw(c client.FakeTransport, bytes []byte) bool {
+	c.Send(bytes, []net.FD{}) catch {
+	case client.TransportClosed, client.TransportFailed:
+		return false
+	}
+	true
+}
+
+// drain reads every message now waiting for the client, whole ones
+// only, in order.
+func drain(c client.FakeTransport) []wire.Message {
+	let mut out = []wire.Message{}
+	let mut buf = []byte{}
+	for {
+		let got = client.TryRecv(c, 65536, 64) catch {
+		case client.TransportClosed:
+			return out
+		}
+		match got {
+		case option.Some[client.Packet] as p:
+			buf = buf.AppendBytes(p.Value.Bytes)
+			let stream = codec.Split(buf) catch {
+			case wire.BadSize:
+				return out
+			}
+			for m in stream.Messages {
+				out = out.Append(m)
+			}
+			buf = stream.Rest
+		case option.None:
+			return out
+		}
+	}
+}
+
+// noViolation is whether the compositor recorded no protocol fault.
+func noViolation(f FakeCompositor) bool {
+	match Violation(f) {
+	case option.Some[ProtocolViolation]:
+		return false
+	case option.None:
+		return true
+	}
+}
+
+// violationIs is whether the recorded fault is exactly this object and
+// code.
+func violationIs(f FakeCompositor, object uint32, code uint32) bool {
+	match Violation(f) {
+	case option.Some[ProtocolViolation] as v:
+		return v.Value.Object == object && v.Value.Code == code
+	case option.None:
+		return false
+	}
+}
+
+// bindOK binds one advertised global and steps the compositor.
+func bindOK(r rig, name uint32, iface string, version uint32, id uint32) bool {
+	let m = proto.Bind(regId, name, iface, version, id) catch {
+	case wire.BadString, wire.ArgMismatch:
+		return false
+	}
+	if !sendMsg(r.c, m) {
+		return false
+	}
+	Step(r.f)
+	noViolation(r.f)
+}
+
+// ackOK acks a configure serial and steps.
+func ackOK(r rig, serial uint32) bool {
+	if !sendMsg(r.c, proto.AckConfigure(xdgId, serial)) {
+		return false
+	}
+	Step(r.f)
+	noViolation(r.f)
+}
+
+// globalOf parses a wl_registry.global, or None for anything else.
+func globalOf(m wire.Message) option.Option[proto.RegistryEvent] {
+	let e = proto.ParseRegistryEvent(m) catch {
+	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+		return option.None
+	}
+	option.Some[proto.RegistryEvent]{Value: e}
+}
+
+// formatOf parses a wl_shm.format.
+func formatOf(m wire.Message) option.Option[proto.ShmFormat] {
+	let e = proto.ParseShmEvent(m) catch {
+	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+		return option.None
+	}
+	option.Some[proto.ShmFormat]{Value: e}
+}
+
+// seatOf parses a wl_seat event.
+func seatOf(m wire.Message) option.Option[proto.SeatEvent] {
+	let e = proto.ParseSeatEvent(m) catch {
+	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+		return option.None
+	}
+	option.Some[proto.SeatEvent]{Value: e}
+}
+
+// displayOf parses a wl_display event.
+func displayOf(m wire.Message) option.Option[proto.DisplayEvent] {
+	let e = proto.ParseDisplayEvent(m) catch {
+	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+		return option.None
+	}
+	option.Some[proto.DisplayEvent]{Value: e}
+}
+
+// callbackOf parses a wl_callback.done.
+func callbackOf(m wire.Message) option.Option[proto.CallbackDone] {
+	let e = proto.ParseCallbackEvent(m) catch {
+	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+		return option.None
+	}
+	option.Some[proto.CallbackDone]{Value: e}
+}
+
+// pingOf parses an xdg_wm_base.ping.
+func pingOf(m wire.Message) option.Option[proto.WmPing] {
+	let e = proto.ParseWmBaseEvent(m) catch {
+	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+		return option.None
+	}
+	option.Some[proto.WmPing]{Value: e}
+}
+
+// xdgOf parses an xdg_surface.configure.
+func xdgOf(m wire.Message) option.Option[proto.XdgConfigure] {
+	let e = proto.ParseXdgSurfaceEvent(m) catch {
+	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+		return option.None
+	}
+	option.Some[proto.XdgConfigure]{Value: e}
+}
+
+// topOf parses an xdg_toplevel event.
+func topOf(m wire.Message) option.Option[proto.ToplevelEvent] {
+	let e = proto.ParseToplevelEvent(m) catch {
+	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+		return option.None
+	}
+	option.Some[proto.ToplevelEvent]{Value: e}
+}
+
+// pointerOf parses a wl_pointer event.
+func pointerOf(m wire.Message) option.Option[proto.PointerEvent] {
+	let e = proto.ParsePointerEvent(m) catch {
+	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+		return option.None
+	}
+	option.Some[proto.PointerEvent]{Value: e}
+}
+
+// keyboardOf parses a wl_keyboard event.
+func keyboardOf(m wire.Message) option.Option[proto.KeyboardEvent] {
+	let e = proto.ParseKeyboardEvent(m, 0) catch {
+	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
+		return option.None
+	}
+	option.Some[proto.KeyboardEvent]{Value: e}
+}
+
+// handshakeRes is a handshake's outcome: whether every reply was the
+// expected one, and the first configure's serial when it was.
+type handshakeRes { Serial uint32, Ok bool }
+
+// handshake runs sync, registry, binds, surface and toplevel creation,
+// checking each reply, and reports the first configure's serial.
+func handshake(r rig) handshakeRes {
+	let fail = handshakeRes{Serial: uint32(0), Ok: false}
+	if !sendMsg(r.c, proto.Sync(cbId)) {
+		return fail
+	}
+	Step(r.f)
+	let syncReplies = drain(r.c)
+	if syncReplies.Len() != 2 {
+		return fail
+	}
+	if callbackOf(syncReplies[0]) != (option.Some[proto.CallbackDone]{Value: proto.CallbackDone{Data: uint32(0)}}) {
+		return fail
+	}
+	match displayOf(syncReplies[1]) {
+	case option.Some[proto.DisplayEvent] as d:
+		match d.Value {
+		case proto.DeleteId as v:
+			if v.Id != cbId {
+				return fail
+			}
+		case _:
+			return fail
+		}
+	case option.None:
+		return fail
+	}
+	if !sendMsg(r.c, proto.GetRegistry(regId)) {
+		return fail
+	}
+	Step(r.f)
+	let globals = drain(r.c)
+	if globals.Len() != 4 {
+		return fail
+	}
+	let wantNames = []uint32{uint32(1), uint32(2), uint32(3), uint32(4)}
+	let wantIfaces = []string{"wl_compositor", "wl_shm", "xdg_wm_base", "wl_seat"}
+	let wantVers = []uint32{uint32(5), uint32(1), uint32(2), uint32(5)}
+	for i, gmsg in globals {
+		match globalOf(gmsg) {
+		case option.Some[proto.RegistryEvent] as e:
+			match e.Value {
+			case proto.Global as g:
+				if g.Name != wantNames[i] || g.Interface != wantIfaces[i] || g.Version != wantVers[i] {
+					return fail
+				}
+			case _:
+				return fail
+			}
+		case option.None:
+			return fail
+		}
+	}
+	if !bindOK(r, uint32(1), "wl_compositor", uint32(5), compId) {
+		return fail
+	}
+	if !bindOK(r, uint32(2), "wl_shm", uint32(1), shmId) {
+		return fail
+	}
+	let formats = drain(r.c)
+	if formats.Len() != 2 {
+		return fail
+	}
+	if formatOf(formats[0]) != (option.Some[proto.ShmFormat]{Value: proto.ShmFormat{Format: uint32(0)}}) {
+		return fail
+	}
+	if formatOf(formats[1]) != (option.Some[proto.ShmFormat]{Value: proto.ShmFormat{Format: uint32(1)}}) {
+		return fail
+	}
+	if !bindOK(r, uint32(3), "xdg_wm_base", uint32(2), wmId) {
+		return fail
+	}
+	if !bindOK(r, uint32(4), "wl_seat", uint32(5), seatId) {
+		return fail
+	}
+	let seatEvents = drain(r.c)
+	if seatEvents.Len() != 2 {
+		return fail
+	}
+	match seatOf(seatEvents[0]) {
+	case option.Some[proto.SeatEvent] as e:
+		match e.Value {
+		case proto.SeatCapabilities as v:
+			if v.Capabilities != uint32(3) {
+				return fail
+			}
+		case _:
+			return fail
+		}
+	case option.None:
+		return fail
+	}
+	match seatOf(seatEvents[1]) {
+	case option.Some[proto.SeatEvent] as e:
+		match e.Value {
+		case proto.SeatName as v:
+			if v.Name != "fake-seat" {
+				return fail
+			}
+		case _:
+			return fail
+		}
+	case option.None:
+		return fail
+	}
+	if !sendMsg(r.c, proto.CreateSurface(compId, surfId)) {
+		return fail
+	}
+	Step(r.f)
+	if drain(r.c).Len() != 0 {
+		return fail
+	}
+	if !sendMsg(r.c, proto.GetXdgSurface(wmId, xdgId, surfId)) {
+		return fail
+	}
+	if !sendMsg(r.c, proto.GetToplevel(xdgId, topId)) {
+		return fail
+	}
+	Step(r.f)
+	let conf = drain(r.c)
+	if conf.Len() != 2 {
+		return fail
+	}
+	let mut serial = uint32(0)
+	match topOf(conf[0]) {
+	case option.Some[proto.ToplevelEvent] as e:
+		match e.Value {
+		case proto.ToplevelConfigure as v:
+			if v.Width != int32(800) || v.Height != int32(600) || v.States.Len() != 0 {
+				return fail
+			}
+		case _:
+			return fail
+		}
+	case option.None:
+		return fail
+	}
+	match xdgOf(conf[1]) {
+	case option.Some[proto.XdgConfigure] as e:
+		serial = e.Value.Serial
+	case option.None:
+		return fail
+	}
+	if serial != uint32(1) || !noViolation(r.f) {
+		return fail
+	}
+	handshakeRes{Serial: serial, Ok: true}
+}
+
+// HandshakeAdvertisesGlobalsAndConfigures: sync is answered with its
+// callback and delete, get_registry advertises the four globals, binds
+// draw wl_shm formats and seat capabilities, and get_toplevel is
+// followed by its configure pair at the fake's size.
+test HandshakeAdvertisesGlobalsAndConfigures {
+	let r = newRig()
+	let hs = handshake(r)
+	assert hs.Ok
+	assert hs.Serial == uint32(1)
+	assert drain(r.c).Len() == 0
+	assert LastCommit(r.f) == option.None
+	assert Released(r.f).Len() == 0
+}
+
+// PingPongAlwaysReplies kills mutant wayland-xdg-pong-wrong-serial: for
+// every serial tried, the scripted ping arrives with that serial and a
+// pong of it, built by the client surface machine, is accepted with no
+// protocol fault.
+test PingPongAlwaysReplies {
+	let r = newRig()
+	let hs = handshake(r)
+	assert hs.Ok
+	let surf = proto.NewSurfaceMachine()
+	for serial in []uint32{uint32(0), uint32(1), uint32(7), uint32(123456), uint32(4294967295)} {
+		Script(r.f, []Scripted{Ping{Serial: serial}})
+		let msgs = drain(r.c)
+		assert msgs.Len() == 1
+		if msgs.Len() == 1 {
+			assert pingOf(msgs[0]) == option.Some[proto.WmPing]{Value: proto.WmPing{Serial: serial}}
+		}
+		let pong = proto.Ping(surf, serial)
+		assert sendMsg(r.c, proto.PongRequest(wmId, pong))
+		Step(r.f)
+		assert noViolation(r.f)
+		assert drain(r.c).Len() == 0
+	}
+}
+
+// frameOf is a w by h frame whose bytes count up from seed.
+func frameOf(w int, h int, seed byte) raster.Frame {
+	let mut f = raster.NewFrame(w, h)
+	for i in 0..f.Pix.Len() {
+		f.Pix[i] = seed + byte(i)
+	}
+	f
+}
+
+// bgraOf is premultiplied RGBA bytes as ARGB8888's little-endian bytes.
+func bgraOf(rgba []byte) []byte {
+	let mut out = []byte{}
+	let mut i = 0
+	for i+3 < rgba.Len() {
+		out = out.Append(rgba[i+2]).Append(rgba[i+1]).Append(rgba[i]).Append(rgba[i+3])
+		i = i + 4
+	}
+	out
+}
+
+// withShm makes shared memory like a window's transport would, or
+// reports false when the system refuses it.
+func withShm(c client.FakeTransport, size int, f func(mem client.ShmBuffer) bool) bool {
+	let mem = c.CreateShm(size) catch {
+	case client.ShmFailed:
+		return false
+	}
+	f(mem)
+}
+
+// poolOK sends create_pool over mem's descriptor.
+func poolOK(r rig, mem client.ShmBuffer) bool {
+	let fd = mem.DupFD() catch {
+	case client.ShmFailed:
+		return false
+	}
+	sendFDs(r.c, proto.CreatePool(shmId, poolId, int32(64)), []net.FD{fd})
+}
+
+// drawCommit paints f into mem at offset, attaches buffer buf (creating
+// it when create is set), damages dmg, and commits; stepped, with no
+// fault recorded.
+func drawCommit(r rig, mem client.ShmBuffer, buf uint32, offset int, f raster.Frame, dmg scene.Rect, create bool) bool {
+	mem.WriteBGRA(offset, 16, f, scene.Rect{X0: 0, Y0: 0, X1: 4, Y1: 2}) catch {
+	case client.ShmFailed:
+		return false
+	}
+	if create {
+		if !sendMsg(r.c, proto.CreateBuffer(poolId, buf, int32(offset), int32(4), int32(2), int32(16), proto.FormatArgb8888)) {
+			return false
+		}
+	}
+	if !sendMsg(r.c, proto.Attach(surfId, buf, int32(0), int32(0))) {
+		return false
+	}
+	if !sendMsg(r.c, proto.DamageBuffer(surfId, int32(dmg.X0), int32(dmg.Y0), int32(dmg.X1-dmg.X0), int32(dmg.Y1-dmg.Y0))) {
+		return false
+	}
+	if !sendMsg(r.c, proto.SurfaceCommit(surfId)) {
+		return false
+	}
+	Step(r.f)
+	noViolation(r.f)
+}
+
+// CommitWritesPixelsAndReleasesOldBuffer: a committed buffer snapshots
+// as its ARGB8888 pixels with the commit's damage, and committing a
+// second buffer releases the first to the client.
+test CommitWritesPixelsAndReleasesOldBuffer {
+	let r = newRig()
+	let hs = handshake(r)
+	assert hs.Ok
+	assert ackOK(r, hs.Serial)
+	let first = frameOf(4, 2, byte(10))
+	let second = frameOf(4, 2, byte(90))
+	let ok = withShm(r.c, 64, func(mem client.ShmBuffer) bool {
+		if !poolOK(r, mem) {
+			return false
+		}
+		Step(r.f)
+		if !drawCommit(r, mem, buf1Id, 0, first, scene.Rect{X0: 0, Y0: 0, X1: 4, Y1: 2}, true) {
+			return false
+		}
+		if drain(r.c).Len() != 0 {
+			return false
+		}
+		match LastCommit(r.f) {
+		case option.Some[Committed] as c:
+			if c.Value.Width != 4 || c.Value.Height != 2 || c.Value.Pixels != bgraOf(first.Pix) || c.Value.Damage != []scene.Rect{scene.Rect{X0: 0, Y0: 0, X1: 4, Y1: 2}} {
+				return false
+			}
+		case option.None:
+			return false
+		}
+		if !drawCommit(r, mem, buf2Id, 32, second, scene.Rect{X0: 1, Y0: 0, X1: 3, Y1: 1}, true) {
+			return false
+		}
+		let rel = drain(r.c)
+		if rel.Len() != 1 || rel[0].Object != buf1Id {
+			return false
+		}
+		match LastCommit(r.f) {
+		case option.Some[Committed] as c:
+			if c.Value.Width != 4 || c.Value.Height != 2 || c.Value.Pixels != bgraOf(second.Pix) || c.Value.Damage != []scene.Rect{scene.Rect{X0: 1, Y0: 0, X1: 3, Y1: 1}} {
+				return false
+			}
+		case option.None:
+			return false
+		}
+		Released(r.f) == []uint32{buf1Id}
+	})
+	assert ok
+}
+
+// PointerAndKeyEventsMapToInput: scripted pointer and keyboard events
+// arrive as the wire events proto parses them, in order, grouped by
+// frame, with the positions, button, axis, modifiers and key a client
+// maps to input.
+test PointerAndKeyEventsMapToInput {
+	let r = newRig()
+	let hs = handshake(r)
+	assert hs.Ok
+	assert sendMsg(r.c, proto.GetPointer(seatId, ptrId))
+	assert sendMsg(r.c, proto.GetKeyboard(seatId, kbdId))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert drain(r.c).Len() == 0
+	Script(r.f, []Scripted{
+		PointerEnter{X: 3, Y: 4},
+		PointerMotion{X: 5, Y: 6},
+		PointerButton{Button: proto.BtnLeft, Pressed: true},
+		PointerButton{Button: proto.BtnLeft, Pressed: false},
+		PointerAxis{Axis: proto.AxisVertical, Value: 1.5},
+		KeyModifiers{Depressed: uint32(1), Latched: uint32(0), Locked: uint32(0), Group: uint32(0)},
+		KeyPress{Evdev: uint32(30), Pressed: true},
+		KeyPress{Evdev: uint32(30), Pressed: false},
+	})
+	let msgs = drain(r.c)
+	assert msgs.Len() == 13
+	let mut events = []proto.PointerEvent{}
+	for i in 0..10 {
+		match pointerOf(msgs[i]) {
+		case option.Some[proto.PointerEvent] as e:
+			events = events.Append(e.Value)
+		case option.None:
+		}
+	}
+	if events.Len() == 10 {
+		match events[0] {
+		case proto.PointerEnter as v:
+			assert v.Serial == uint32(1) && v.Surface == surfId && v.X.Raw == int32(768) && v.Y.Raw == int32(1024)
+		case _:
+		}
+		match events[1] {
+		case proto.PointerFrame:
+		case _:
+		}
+		match events[2] {
+		case proto.PointerMotion as v:
+			assert v.Time == uint32(1) && v.X.Raw == int32(1280) && v.Y.Raw == int32(1536)
+		case _:
+		}
+		match events[4] {
+		case proto.PointerButton as v:
+			assert v.Serial == uint32(2) && v.Button == proto.BtnLeft && v.Pressed
+		case _:
+		}
+		match events[6] {
+		case proto.PointerButton as v:
+			assert v.Serial == uint32(3) && v.Button == proto.BtnLeft && !v.Pressed
+		case _:
+		}
+		match events[8] {
+		case proto.PointerAxis as v:
+			assert v.Axis == proto.AxisVertical && v.Value.Raw == int32(384)
+		case _:
+		}
+		let coalescer = proto.NewFrameCoalescer()
+		let mut inputs = []proto.PointerInput{}
+		for e in events {
+			for got in proto.Feed(coalescer, e) {
+				inputs = inputs.Append(got)
+			}
+		}
+		assert inputs.Len() == 5
+		if inputs.Len() == 5 {
+			assert inputs[2].Buttons.Len() == 1 && inputs[2].Buttons[0].Button == proto.BtnLeft && inputs[2].Buttons[0].Pressed
+			assert inputs[4].X.Raw == int32(1280) && inputs[4].Y.Raw == int32(1536)
+		}
+	}
+	if msgs.Len() == 13 {
+		match keyboardOf(msgs[10]) {
+		case option.Some[proto.KeyboardEvent] as e:
+			match e.Value {
+			case proto.KeyboardModifiers as v:
+				assert v.Serial == uint32(4) && v.Depressed == uint32(1) && v.Latched == uint32(0) && v.Locked == uint32(0) && v.Group == uint32(0)
+			case _:
+			}
+		case option.None:
+		}
+		match keyboardOf(msgs[11]) {
+		case option.Some[proto.KeyboardEvent] as e:
+			match e.Value {
+			case proto.KeyboardKey as v:
+				assert v.Serial == uint32(5) && v.Key == uint32(30) && v.Pressed
+			case _:
+			}
+		case option.None:
+		}
+		match keyboardOf(msgs[12]) {
+		case option.Some[proto.KeyboardEvent] as e:
+			match e.Value {
+			case proto.KeyboardKey as v:
+				assert v.Serial == uint32(6) && v.Key == uint32(30) && !v.Pressed
+			case _:
+			}
+		case option.None:
+		}
+	}
+	assert noViolation(r.f)
+}
+
+// ProtocolViolationFailsTyped: a bad message size, an attach before
+// ack_configure, and an ack of a serial never sent each end the
+// connection with a typed wl_display.error the client parses, and the
+// compositor records the same fault.
+test ProtocolViolationFailsTyped {
+	let bad = newRig()
+	let junk = le32(uint32(7)).Concat(le32(uint32(7) << uint32(16))).Concat([]byte{0, 0, 0, 0})
+	assert sendRaw(bad.c, junk)
+	Step(bad.f)
+	assert violationIs(bad.f, uint32(7), uint32(0))
+	let badReplies = drain(bad.c)
+	assert badReplies.Len() == 1
+	if badReplies.Len() == 1 {
+		match displayOf(badReplies[0]) {
+		case option.Some[proto.DisplayEvent] as e:
+			match e.Value {
+			case proto.DisplayError as v:
+				assert v.Object == uint32(7) && v.Code == uint32(0)
+			case _:
+			}
+		case option.None:
+		}
+	}
+	let early = newRig()
+	let earlyHs = handshake(early)
+	assert earlyHs.Ok
+	let ok = withShm(early.c, 64, func(mem client.ShmBuffer) bool {
+		if !poolOK(early, mem) {
+			return false
+		}
+		Step(early.f)
+		if !sendMsg(early.c, proto.CreateBuffer(poolId, buf1Id, int32(0), int32(4), int32(2), int32(16), proto.FormatArgb8888)) {
+			return false
+		}
+		if !sendMsg(early.c, proto.Attach(surfId, buf1Id, int32(0), int32(0))) {
+			return false
+		}
+		if !sendMsg(early.c, proto.SurfaceCommit(surfId)) {
+			return false
+		}
+		Step(early.f)
+		true
+	})
+	assert ok
+	assert violationIs(early.f, surfId, uint32(1))
+	let earlyReplies = drain(early.c)
+	assert earlyReplies.Len() == 1
+	if earlyReplies.Len() == 1 {
+		match displayOf(earlyReplies[0]) {
+		case option.Some[proto.DisplayEvent] as e:
+			match e.Value {
+			case proto.DisplayError as v:
+				assert v.Object == surfId && v.Code == uint32(1)
+			case _:
+			}
+		case option.None:
+		}
+	}
+	let stale = newRig()
+	let staleHs = handshake(stale)
+	assert staleHs.Ok
+	let sent = staleHs.Serial
+	assert sendMsg(stale.c, proto.AckConfigure(xdgId, sent+uint32(1)))
+	Step(stale.f)
+	assert violationIs(stale.f, xdgId, uint32(1))
+}
+
+// limitsOf is the toplevel's recorded size limits as [minW, minH,
+// maxW, maxH], the same package's view of the compositor state.
+func limitsOf(f FakeCompositor) []int {
+	for o in f.st.Get().objs {
+		if o.kind == kToplevel {
+			return []int{o.minW, o.minH, o.maxW, o.maxH}
+		}
+	}
+	[]int{0, 0, 0, 0}
+}
+
+// ToplevelLimitsKept kills mutant wayland-xdg-size-opcodes-swapped:
+// a client that sends set_min_size(w,h) then set_max_size(W,H) —
+// proto opcodes 8 then 7, same arity — leaves the toplevel with
+// exactly that minimum and maximum.
+test ToplevelLimitsKept {
+	let r = newRig()
+	let hs = handshake(r)
+	assert hs.Ok
+	assert sendMsg(r.c, proto.SetMinSize(topId, int32(320), int32(240)))
+	assert sendMsg(r.c, proto.SetMaxSize(topId, int32(1920), int32(1080)))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert limitsOf(r.f) == []int{320, 240, 1920, 1080}
+}
+
+// flagsOf is the first toplevel's recorded state flags as
+// [maximized, fullscreen, minimized].
+func flagsOf(f FakeCompositor) []bool {
+	for o in f.st.Get().objs {
+		if o.kind == kToplevel {
+			return []bool{o.maximized, o.fullscreen, o.minimized}
+		}
+	}
+	[]bool{false, false, false}
+}
+
+// rawWords is a message of plain words, for requests proto has no
+// builder for.
+func rawWords(object uint32, opcode uint16, ws []uint32) wire.Message {
+	let mut p = []byte{}
+	for w in ws {
+		p = p.Concat(le32(w))
+	}
+	wire.Message{Object: object, Opcode: opcode, Payload: p}
+}
+
+// titleOK sends set_title, false when proto refuses the string.
+func titleOK(c client.FakeTransport, top uint32, text string) bool {
+	let m = proto.SetTitle(top, text) catch {
+	case wire.BadString, wire.ArgMismatch:
+		return false
+	}
+	sendMsg(c, m)
+}
+
+// appIdOK sends set_app_id, false when proto refuses the string.
+func appIdOK(c client.FakeTransport, top uint32, text string) bool {
+	let m = proto.SetAppId(top, text) catch {
+	case wire.BadString, wire.ArgMismatch:
+		return false
+	}
+	sendMsg(c, m)
+}
+
+// AllDeclaredRequestsAccepted kills mutant
+// wayland-xdg-set-fullscreen-unhandled: every request proto declares
+// on xdg_toplevel (0..13), xdg_wm_base (0..3) and xdg_surface (0..4)
+// is accepted with its XML shape, the toplevel keeps its limits and
+// state flags, and opcode 14 on the toplevel is the typed violation.
+test AllDeclaredRequestsAccepted {
+	let r = newRig()
+	let hs = handshake(r)
+	assert hs.Ok
+	assert sendMsg(r.c, rawWords(topId, uint16(1), []uint32{seatId}))
+	assert titleOK(r.c, topId, "a title")
+	assert appIdOK(r.c, topId, "an.app.id")
+	assert sendMsg(r.c, rawWords(topId, uint16(4), []uint32{seatId, uint32(7), uint32(10), uint32(20)}))
+	assert sendMsg(r.c, proto.Move(topId, seatId, uint32(7)))
+	assert sendMsg(r.c, rawWords(topId, uint16(6), []uint32{seatId, uint32(7), uint32(1)}))
+	assert sendMsg(r.c, proto.SetMinSize(topId, int32(320), int32(240)))
+	assert sendMsg(r.c, proto.SetMaxSize(topId, int32(1920), int32(1080)))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert limitsOf(r.f) == []int{320, 240, 1920, 1080}
+	assert sendMsg(r.c, rawWords(topId, uint16(9), []uint32{}))
+	Step(r.f)
+	assert flagsOf(r.f) == []bool{true, false, false}
+	assert sendMsg(r.c, rawWords(topId, uint16(11), []uint32{seatId}))
+	Step(r.f)
+	assert flagsOf(r.f) == []bool{true, true, false}
+	assert sendMsg(r.c, rawWords(topId, uint16(13), []uint32{}))
+	Step(r.f)
+	assert flagsOf(r.f) == []bool{true, true, true}
+	assert sendMsg(r.c, rawWords(topId, uint16(10), []uint32{}))
+	assert sendMsg(r.c, rawWords(topId, uint16(12), []uint32{}))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert flagsOf(r.f) == []bool{false, false, true}
+	assert sendMsg(r.c, rawWords(wmId, uint16(1), []uint32{uint32(40)}))
+	assert sendMsg(r.c, proto.GetXdgSurface(wmId, uint32(41), surfId))
+	Script(r.f, []Scripted{Ping{Serial: uint32(42)}})
+	assert sendMsg(r.c, proto.PongRequest(wmId, proto.Pong{Serial: uint32(42)}))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert sendMsg(r.c, rawWords(wmId, uint16(0), []uint32{}))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert sendMsg(r.c, proto.SetWindowGeometry(xdgId, int32(0), int32(0), int32(800), int32(600)))
+	assert ackOK(r, hs.Serial)
+	assert sendMsg(r.c, proto.GetToplevel(xdgId, uint32(42)))
+	assert sendMsg(r.c, rawWords(xdgId, uint16(2), []uint32{uint32(43), uint32(42), uint32(40)}))
+	Step(r.f)
+	assert noViolation(r.f)
+	let _ = drain(r.c)
+	assert sendMsg(r.c, proto.XdgSurfaceDestroy(xdgId))
+	assert sendMsg(r.c, proto.ToplevelDestroy(uint32(42)))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert sendMsg(r.c, rawWords(topId, uint16(14), []uint32{}))
+	Step(r.f)
+	assert violationIs(r.f, topId, uint32(1))
+}

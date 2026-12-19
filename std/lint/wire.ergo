@@ -343,3 +343,26 @@ func toWire(s Snapshot) wireSnapshot {
 		Imports:     someList(s.Imports),
 	}
 }
+
+// CallCalleeRoundTrips: a call that holds a callee keeps it through the
+// wire form: toWire writes the callee present and fromWire reads it back,
+// with the call's caller, kind, span and fails.
+law CallCalleeRoundTrips(callee string) {
+	let c = Call{Caller: "caller", Callee: option.Some[string]{Value: callee}, Kind: FunctionCall, Span: Span{File: "a.ergo", Offset: 0, Length: 0, Line: 1, Column: 1}, Fails: []string{}}
+	let s = Snapshot{
+		Schema:      Schema{Name: SchemaName, Version: SchemaVersion},
+		Semantic:    Semantic{Revision: "r", Target: "go", Producer: "", ReuseScope: ""},
+		Sources:     []Source{},
+		Checked:     true,
+		Families:    []Family{},
+		Unavailable: []UnavailableFamily{},
+		Types:       []TypeDecl{},
+		Contexts:    []Context{},
+		Callables:   []Callable{},
+		Calls:       []Call{c},
+		Withs:       []With{},
+		Bindings:    []Binding{},
+		Imports:     []Import{},
+	}
+	fromWire(toWire(s)) == s
+}

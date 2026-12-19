@@ -133,13 +133,19 @@ func ergoDeclsAST(p syntax.Parsed, src string) []DeclSpan {
 		} else if kd == syntax.KTestDecl {
 			let td = syntax.TestDeclOf(tr, d)
 			kind = DeclKindTest
-			name = nodeIdent(p, td.Name)
+			let base = nodeIdent(p, td.Name)
+			if base != "" {
+				name = base + "#test"
+			}
 		} else if kd == syntax.KLawDecl {
 			let ld = syntax.LawDeclOf(tr, d)
 			kind = DeclKindLaw
-			name = "law:" + nodeIdent(p, ld.Name)
+			let base = nodeIdent(p, ld.Name)
+			if base != "" {
+				name = base + "#law"
+			}
 		}
-		if name == "" || name == "law:" {
+		if name == "" {
 			continue
 		}
 		let rawStart = syntax.NodePos(p, d)
@@ -363,12 +369,15 @@ func ergoTopDeclLine(line string) declLineHit {
 		return declLineHit{Name: firstIdent(after), Kind: DeclKindLet}
 	}
 	if strings.HasPrefix(rest, "test ") {
-		return declLineHit{Name: firstIdent(strings.TrimSpace(rest[5:rest.Len()])), Kind: DeclKindTest}
+		let nm = firstIdent(strings.TrimSpace(rest[5:rest.Len()]))
+		if nm != "" {
+			return declLineHit{Name: nm + "#test", Kind: DeclKindTest}
+		}
 	}
 	if strings.HasPrefix(rest, "law ") {
 		let nm = firstIdent(strings.TrimSpace(rest[4:rest.Len()]))
 		if nm != "" {
-			return declLineHit{Name: "law:" + nm, Kind: DeclKindLaw}
+			return declLineHit{Name: nm + "#law", Kind: DeclKindLaw}
 		}
 	}
 	declLineHit{Name: "", Kind: 0}
@@ -848,13 +857,51 @@ law EnclosingAgreesWithLocate(fnName string) {
 	decl == fnName && s0 == s1 && e0 == e1
 }
 
+// LawAndTestDeclNamesAgreeWithLocate checks that law and test declarations
+// are named Name#law and Name#test in Locate and Enclosing alike.
+law LawAndTestDeclNamesAgreeWithLocate(fnName string) {
+	if !isSafeIdent(fnName) || fnName == "anchorSentinel" {
+		return true
+	}
+	let lawName = fnName + "Law"
+	let testName = fnName + "Test"
+	let src = "func \(fnName)(x int) int {\n\tx + 42\n}\n\nlaw \(lawName)(x int) {\n\t\(fnName)(x, 0) == x\n}\n\ntest \(testName) {\n\tassert \(fnName)(1, 1) == 2\n}\n"
+	let lawFrom = "\(fnName)(x, 0) == x"
+	let testFrom = "assert \(fnName)(1, 1) == 2"
+	let lawDecl = lawName + "#law"
+	let testDecl = testName + "#test"
+	let (ls, le) = Locate("a.ergo", src, lawDecl, lawFrom) catch {
+	case AnchorError:
+		return false
+	}
+	let (ts, te) = Locate("a.ergo", src, testDecl, testFrom) catch {
+	case AnchorError:
+		return false
+	}
+	let enclosingLaw = match Enclosing("a.ergo", src, lawFrom) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	let enclosingTest = match Enclosing("a.ergo", src, testFrom) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	let lawAt = strings.Index(src, lawFrom)
+	let testAt = strings.Index(src, testFrom)
+	lawAt >= 0 && testAt > lawAt && ls == lawAt && le == lawAt+lawFrom.Len() && ts == testAt && te == testAt+testFrom.Len() && enclosingLaw == lawDecl && enclosingTest == testDecl
+}
+
 test TestGoAndErgoDeclExtractionAnd3Way {
 	let ergoSrc = "// Helper computes sum.\nfunc Helper(a int, b int) int {\n\ta + b\n}\n\n// HelperZero checks zero.\nlaw HelperZero(x int) {\n\tHelper(x, 0) == x\n}\n"
 	let ed = ErgoDecls(ergoSrc)
 	assert ed.Len() == 2
 	assert ed[0].Name == "Helper"
 	assert ed[0].Kind == DeclKindFunc
-	assert ed[1].Name == "law:HelperZero"
+	assert ed[1].Name == "HelperZero#law"
 	assert ed[1].Kind == DeclKindLaw
 	let goSrc = "package demo\n\n// Serve handles one item.\nfunc (s *Server[K, V]) Serve(n int) int {\n\treturn n + 1\n}\n\nconst maxItems = 10\n"
 	let gd = GoDecls(goSrc)

@@ -1,5 +1,5 @@
 {
-  "about": "compiler/nb2/judgecmd: Ergo port of scripts/agreejudge's run (main.go:521-582): flag parsing (-laws, -outcomes, -wrong, -known, -interp-bound, -oracle), reading the files through fs.Files, and printing judge.Judge's verdict, with the Go command's exit codes (2 usage or unreadable or malformed input, 1 a failed run, 0 a passing one) and usage and agreejudge: error lines.",
+  "about": "compiler/nb2/judgecmd: Ergo port of the deleted Go agreement judge's run (main.go:521-582): flag parsing (-laws, -outcomes, -wrong, -known, -interp-bound, -oracle), reading the files through fs.Files, and printing judge.Judge's verdict, with the Go command's exit codes (2 usage or unreadable or malformed input, 1 a failed run, 0 a passing one) and usage and agreejudge: error lines.",
   "mutants": [
     {
       "name": "judgecmd-wrong-flag-polarity",
@@ -58,7 +58,7 @@
       "decl": "usageLine",
       "from": "let usageLine = \"usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]\\n\"",
       "to": "let usageLine = \"usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-interp-bound FILE] [-oracle TEXT]\\n\"",
-      "rule": "The usage line is scripts/agreejudge's exact text: the built command prints what the Go command prints, byte for byte, as scripts/agreejudge/ergo_parity_test.go compares them. The Ergo law compares the printed line to usageLine itself, so only the built binary against the Go command kills a text change.",
+      "rule": "The usage line is the deleted Go judge's exact text: the built command prints what the Go command prints, byte for byte, as its parity test compared them. The Ergo law compares the printed line to usageLine itself, so it kills a text change in the constant.",
       "killers": [
         "compiler/nb2/judgecmd:JudgeCommandUsageLineText"
       ]

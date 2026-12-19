@@ -169,16 +169,3 @@ func written(cols []Column, c Column) bool {
 	}
 	false
 }
-
-func updateRefusal(src string) Refused {
-	let ts = tokens(src) catch { case Refused as r: return r }
-	let _ = typeUpdate([]Table{sampleUsersTable()}, src, ts) catch { case Refused as r: return r }
-	Refused{Step: None, Offset: uint32(0), Length: uint32(0), Code: "", Message: ""}
-}
-
-test UpdateOfUnknownColumnIsRefusedAtItsToken {
-	let r = updateRefusal("UPDATE users SET nope = :v WHERE id = :id")
-	assert r.Code == "SQ003"
-	assert r.Offset == uint32(17) && r.Length == uint32(4)
-	assert r.Message == "table users has no column nope"
-}

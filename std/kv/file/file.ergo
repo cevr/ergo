@@ -243,3 +243,15 @@ law OpenRefusesABrokenLine(key string, value string, line string) {
 	}
 	false
 }
+
+// MemoryDiskStartsEmpty: the context kv.Store's laws run under gives
+// each use a store on a fresh disk, so a put in one does not reach the
+// next: a law case never reads an entry an earlier case wrote.
+law MemoryDiskStartsEmpty(key string, value string) {
+	with onMemoryDisk {
+		try kv.Store.Put(key, value)
+	}
+	with onMemoryDisk {
+		try kv.Store.Get(key) == option.None
+	}
+}

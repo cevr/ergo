@@ -348,7 +348,15 @@ func loadUnitScopeTx(s memory.State, run string) memory.State fails memory.Store
 	if run == "" {
 		return s1
 	}
-	memory.State{..s1, UnitRuns: s1.UnitRuns.Put(run, try queryUnitStepsTx(run))}
+	let steps = try queryUnitStepsTx(run)
+	let s2 = memory.State{..s1, UnitRuns: s1.UnitRuns.Put(run, steps)}
+	// A step after a blocked hand-back is decided by its ruling question (memory.RulingQuestionOf), so the scope holds it too.
+	match memory.RulingQuestionOf(run, steps) {
+	case option.Some[turn.RequestID] as id:
+		try loadQuestionCmdScopeTx(s2, id.Value)
+	case option.None:
+		s2
+	}
 }
 
 func queryRunLivesTx() []memory.RunLife fails memory.StoreFailed needs sql.Tx {
@@ -698,8 +706,12 @@ func queryBootSnapshotTx(query memory.BootQuery) reconcile.BootSnapshot fails me
 	let sBase = try loadRegistryAndWakesTx(memory.InitialState())
 	let tRows = try queryTx("SELECT thread_json FROM threads ORDER BY seq_order ASC", []sql.Value{})
 	let mut openTurns = []turn.TurnState{}
+	let mut liveEnvs = []reconcile.BootEnvironment{}
 	for _, row in tRows {
 		let t = try decodeThread(try textAt(row, 0))
+		if !t.Archived {
+			liveEnvs = liveEnvs.Append(reconcile.BootEnvironment{Thread: t.ID, Data: thread.EnvironmentOf(t)})
+		}
 		match t.ActiveTurn {
 		case option.Some[turn.TurnState] as at:
 			openTurns = openTurns.Append(at.Value)
@@ -743,6 +755,7 @@ func queryBootSnapshotTx(query memory.BootQuery) reconcile.BootSnapshot fails me
 		OpenRequests:               openReqs,
 		PendingRequestsSurviveBoot: query.PendingRequestsSurviveBoot,
 		AgentTree:                  tree,
+		LiveEnvironments:           liveEnvs,
 	}
 }
 

@@ -1,0 +1,30 @@
+// A generic body may drop a value narrowed to a variant that holds no T
+// (types.md, Generics 9): Lost[E] and Neither hold no T.
+type Won[T own] { Value T }
+type Lost[E] { Error E }
+type Neither {}
+type End[T own, E] = Won[T] | Lost[E] | Neither
+
+func pick[T own, E](e own End[T, E]) T fails E defects {
+	match e {
+	case Won[T]{Value: v}:
+		return v
+	case Lost[E] as l:
+		fail l.Error
+	case Neither:
+		die "none"
+	}
+}
+
+func make[T own, E](v own T) End[T, E] { Won[T]{Value: v} }
+
+func pickMade[T own, E](v own T) T fails E defects {
+	match make[T, E](v) {
+	case Won[T]{Value: x}:
+		return x
+	case Lost[E] as l:
+		fail l.Error
+	case Neither:
+		die "none"
+	}
+}

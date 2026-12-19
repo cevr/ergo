@@ -15,6 +15,7 @@
    (ergo_main_on_fiber), so its tasks start after their starter goes on. */
 
 #include "ergo_rt.h"
+#include "ergo_unwind.h"
 #include "fiber.h"
 
 /* The task and Set member fibers that have not ended, and the fiber
@@ -41,6 +42,18 @@ void ergo_task_drain(void) {
     }
 }
 
+/* A child spawned by a fiber whose stop is pending is born stopped (Go's
+   child of a cancelled task); one an exit action spawns is not, as the
+   action runs masked (I2), which ergo_fiber_stopping reads. */
+static void task_fiber_born(ErgoFiber *f) {
+    if (ergo_fiber_stopping()) {
+        ergo_fiber_stop(f);
+    }
+}
+
+/* ergo_tokens.c's, linked when the program arms a StopAfter alarm. */
+__attribute__((weak)) void ergo_task_alarm_settle_ended(void);
+
 typedef struct TaskRun {
     ErgoExits exits;
     void *cell;
@@ -52,11 +65,35 @@ typedef struct TaskRun {
 void ergo_task_fiber_main(void *arg) {
     TaskRun *r = (TaskRun *)arg;
     ergo_task_run(r->cell, r->body, r->tags, r->poff);
+    /* A task's end sees the host's time pass: StopAfter alarms on the
+       host's timers due by now fire (ergo_task_alarm_settle). */
+    if (ergo_task_alarm_settle_ended != NULL) {
+        ergo_task_alarm_settle_ended();
+    }
     ergo_exit_unwind();
     ergo_closure_drop(r->body);
     ergo_handle_drop(r->cell);
     ergo_free(r);
     task_fiber_ended();
+}
+
+/* The parent fiber's remaining step budget for a child task: 0 when it
+   has none. Native budgets live on one fiber, so an unshielded child
+   starts with what the parent has left; a scheduler limit of 0 means
+   unlimited, so an exhausted parent gives 1 (the tightest limit it can). */
+static uint64_t task_fiber_parent_limit(void) {
+    ErgoFiber *pf = ergo_fiber_self();
+    if (pf == NULL || pf->steps_limit == 0u) {
+        return 0u;
+    }
+    ErgoSchedTLS *tls = ERGO_SCHED_TLS_PTR();
+    int64_t left = tls->steps_remaining < 0 ? 0 : tls->steps_remaining;
+    uint64_t granted = (uint64_t)pf->granted;
+    uint64_t spent = pf->steps_used + (granted >= (uint64_t)left ? granted - (uint64_t)left : 0u);
+    if (pf->steps_limit <= spent) {
+        return 1u;
+    }
+    return pf->steps_limit - spent;
 }
 
 void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff) {
@@ -66,16 +103,18 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
         return k;
     }
     TaskRun *r = (TaskRun *)ergo_alloc(sizeof(TaskRun));
-    r->exits = (ErgoExits){ NULL, 0u, 0u, 0, NULL };
+    r->exits = (ErgoExits){ .stack = NULL, .len = 0u, .cap = 0u, .in_action = 0, .ctx_head = NULL, .boundary = NULL, .unwinding = 0 };
     r->cell = ergo_rc_dup(k);
     r->body = ergo_rc_dup(body);
     r->tags = tags;
     r->poff = poff;
-    ErgoFiber *f = ergo_spawn(ergo_task_fiber_main, r);
+    uint64_t limit = task_fiber_parent_limit();
+    ErgoFiber *f = ergo_spawn_limited(ergo_task_fiber_main, r, limit);
     if (f == NULL) {
         static const uint8_t text[] = "fatal error: nb2: cannot map a task's stack\n";
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
+    task_fiber_born(f);
     live_tasks += 1;
     *ergo_task_fiber_word(k) = f;
     return k;
@@ -246,6 +285,23 @@ typedef struct MainRun {
     int64_t status;
 } MainRun;
 
+/* Runs root as the root fiber of a one-worker scheduler (its region low
+   and size, or a pooled slot for NULL) until every fiber has ended. */
+static void task_sched_run(void (*root)(void *), void *arg, uint8_t *low, size_t size) {
+    ErgoSchedConfig cfg = { 0 };
+    cfg.workers = 1u;
+    cfg.root_stack = low;
+    cfg.root_stack_size = size;
+    cfg.stack_margin = (size_t)ERGO_STACK_MARGIN;
+    cfg.stack_reserve = task_stack_reserve();
+    cfg.stack_commit = task_stack_commit(cfg.stack_reserve);
+    cfg.all_asleep = all_asleep;
+    if (ergo_sched_run(&cfg, root, arg, NULL) != 0) {
+        static const uint8_t text[] = "fatal error: nb2: cannot start the scheduler\n";
+        ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
+    }
+}
+
 static void main_fiber(void *arg) {
     MainRun *m = (MainRun *)arg;
     m->status = m->body(m->argc);
@@ -269,18 +325,7 @@ int64_t ergo_main_on_fiber(int64_t (*body)(int64_t), int64_t argc) {
     if (top != NULL) {
         low = (uint8_t *)(ERGO_TB_FIELD(sched).stack_limit - (uintptr_t)ERGO_STACK_MARGIN);
     }
-    ErgoSchedConfig cfg = { 0 };
-    cfg.workers = 1u;
-    cfg.root_stack = low;
-    cfg.root_stack_size = low != NULL ? (size_t)(top - low) : 0u;
-    cfg.stack_margin = (size_t)ERGO_STACK_MARGIN;
-    cfg.stack_reserve = task_stack_reserve();
-    cfg.stack_commit = task_stack_commit(cfg.stack_reserve);
-    cfg.all_asleep = all_asleep;
-    if (ergo_sched_run(&cfg, main_fiber, &m, NULL) != 0) {
-        static const uint8_t text[] = "fatal error: nb2: cannot start the scheduler\n";
-        ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
-    }
+    task_sched_run(main_fiber, &m, low, low != NULL ? (size_t)(top - low) : 0u);
     return m.status;
 }
 
@@ -294,7 +339,37 @@ typedef struct SetRun {
     void *set;
     void *body;
     uint64_t tags;
+    int64_t id;
+    /* The member's fiber and the next running member of its Set (the
+       Set's members word heads the list). */
+    ErgoFiber *fiber;
+    struct SetRun *next;
 } SetRun;
+
+/* In ergo_task.c: the Set assigns each Go a member id and runs the member's
+   policy loop (restart after a decided defect, ending the Set otherwise). */
+int64_t ergo_set_take_id(void *h);
+int64_t ergo_set_member_run(void *h, void *body, uint64_t tags, int64_t id);
+
+/* Takes r off its Set's list of running members. */
+static void set_unlist(SetRun *r) {
+    SetRun **at = (SetRun **)ergo_set_members_word(r->set);
+    while (*at != NULL && *at != r) {
+        at = &(*at)->next;
+    }
+    if (*at == r) {
+        *at = r->next;
+    }
+    r->next = NULL;
+}
+
+/* Stops every member of the Set still running (runtime/v1/set.go's end:
+   the member whose end closed the Set interrupts the others). */
+static void set_stop_members(void *h) {
+    for (SetRun *o = (SetRun *)*ergo_set_members_word(h); o != NULL; o = o->next) {
+        ergo_fiber_stop(o->fiber);
+    }
+}
 
 /* A fiber parked in ergo_set_join, on its own stack, listed in the Set's
    waiters word until the last member's end wakes it. */
@@ -306,13 +381,15 @@ typedef struct SetWaiter {
 
 void ergo_set_fiber_main(void *arg) {
     SetRun *r = (SetRun *)arg;
-    uint8_t *buf = ergo_set_member_buf(r->set);
-    int64_t tag = ergo_call_closure(r->body, NULL, buf);
+    int64_t closes = ergo_set_member_run(r->set, r->body, r->tags, r->id);
+    set_unlist(r);
+    if (closes != 0) {
+        set_stop_members(r->set);
+    }
     if (r->exits.ctx_head != NULL) {
         ergo_handle_drop(r->exits.ctx_head);
         r->exits.ctx_head = NULL;
     }
-    ergo_set_member_end(r->set, buf, tag, r->tags);
     ergo_exit_unwind();
     int64_t *running = ergo_set_running_word(r->set);
     *running -= 1;
@@ -341,16 +418,21 @@ int64_t ergo_set_spawn(void *h, void *body, uint64_t tags) {
         return ergo_set_go(h, body, tags);
     }
     SetRun *r = (SetRun *)ergo_alloc(sizeof(SetRun));
-    r->exits = (ErgoExits){ NULL, 0u, 0u, 0, ergo_rc_dup(ergo_task_ctx_get()) };
+    r->exits = (ErgoExits){ .stack = NULL, .len = 0u, .cap = 0u, .in_action = 0, .ctx_head = ergo_rc_dup(ergo_task_ctx_get()), .boundary = NULL, .unwinding = 0 };
     r->set = ergo_rc_dup(h);
     r->body = ergo_rc_dup(body);
     r->tags = tags;
+    r->id = ergo_set_take_id(h);
     *ergo_set_running_word(h) += 1;
     ErgoFiber *f = ergo_spawn(ergo_set_fiber_main, r);
     if (f == NULL) {
         static const uint8_t text[] = "fatal error: nb2: cannot map a task's stack\n";
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
+    r->fiber = f;
+    r->next = (SetRun *)*ergo_set_members_word(h);
+    *ergo_set_members_word(h) = r;
+    task_fiber_born(f);
     live_tasks += 1;
     ergo_detach(f);
     return 0;
@@ -381,8 +463,274 @@ void ergo_task_join(void *h) {
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
     *w = NULL;
+    TaskRun *r = (TaskRun *)f->arg;
     ErgoFiberResult res = ergo_join(f);
     if (res.status == ERGO_FIBER_STACK_OVERFLOW) {
         ergo_stack_overflow();
     }
+    if (res.status == ERGO_FIBER_OVER_STEPS) {
+        ergo_task_set_status(h, 4);
+        if (r != NULL) {
+            ergo_task_set_defect(h, ergo_exit_unwind_of(&r->exits));
+            if (r->exits.ctx_head != NULL) {
+                ergo_handle_drop(r->exits.ctx_head);
+                r->exits.ctx_head = NULL;
+            }
+            ergo_closure_drop(r->body);
+            ergo_handle_drop(r->cell);
+            ergo_free(r);
+            task_fiber_ended();
+        }
+    } else if (res.status == ERGO_FIBER_STOPPED) {
+        ergo_task_set_status(h, 3);
+    }
+}
+
+/* ---- tasks.Transform at its limit (runtime/v1's TasksTransform over
+   rt.MapSpan): f of each element, each call on a fiber of its own, at
+   most limit at once, a new one started as one ends, in the order of xs;
+   the first failure or defect stops the calls still running, no call
+   starts after it, and once every call has ended the result is the
+   values in the order of xs, that failure, or the defect (every later
+   defect joined to it, a defect winning over a failure, as Go's cause
+   does). A value a call returned is dropped when Transform fails, and so
+   is a failure after the first (E's descriptor e). Outside a scheduler
+   the calls run on one started for the Transform; a limit of 1, or one
+   element, has the one schedule ergo_task.c's inline loop gives. */
+
+void ergo_tasks_transform_limit(int64_t limit);
+int64_t ergo_transform_call(void *f, const ErgoTypeDesc *a, const uint8_t *x, uint8_t *buf, void **defect, int64_t *stopped);
+void ergo_transform_fail_as(uint8_t *dst, const uint8_t *raw, int64_t tag, uint64_t tags, int64_t poff, uint64_t size);
+uint8_t *ergo_task_zeroed(uint64_t n);
+
+typedef struct TransformCall TransformCall;
+
+typedef struct TransformRun {
+    const ErgoTypeDesc *a;
+    const ErgoTypeDesc *b;
+    const ErgoTypeDesc *e;
+    const uint8_t *xs;
+    int64_t n;
+    int64_t limit;
+    void *f;
+    uint64_t need;
+    uint64_t fail_size;
+    uint64_t tags;
+    int64_t poff;
+    /* The values by element, and whether call i returned its value. */
+    uint8_t *vals;
+    uint8_t *have;
+    int64_t running;
+    /* The first failure's tag (0: none) and that failure as E. */
+    int64_t tag;
+    uint8_t *fail;
+    /* The defect that ended the Transform, later ones joined to it. */
+    void *defect;
+    /* The calls still running, and the starter while it is parked. */
+    TransformCall *calls;
+    ErgoFiber *waiter;
+    int stopped_calls;
+} TransformRun;
+
+/* One call on its fiber; its first word is its exit stack (ergo_task.c's
+   exits_now). */
+struct TransformCall {
+    ErgoExits exits;
+    TransformRun *run;
+    int64_t i;
+    ErgoFiber *fiber;
+    TransformCall *next;
+};
+
+static void transform_unlist(TransformRun *r, TransformCall *c) {
+    TransformCall **at = &r->calls;
+    while (*at != NULL && *at != c) {
+        at = &(*at)->next;
+    }
+    if (*at == c) {
+        *at = c->next;
+    }
+    c->next = NULL;
+}
+
+/* Stops every call still running (MapSpan's Interrupt of each child). */
+static void transform_stop_calls(TransformRun *r) {
+    r->stopped_calls = 1;
+    for (TransformCall *c = r->calls; c != NULL; c = c->next) {
+        ergo_fiber_stop(c->fiber);
+    }
+}
+
+static int transform_ended(const TransformRun *r) { return r->tag != 0 || r->defect != NULL; }
+
+void ergo_transform_fiber_main(void *arg) {
+    TransformCall *c = (TransformCall *)arg;
+    TransformRun *r = c->run;
+    uint8_t *buf = ergo_task_zeroed(r->need);
+    void *d = NULL;
+    int64_t stopped = 0;
+    int64_t tag = ergo_transform_call(r->f, r->a, r->xs + (uint64_t)c->i * r->a->size, buf, &d, &stopped);
+    transform_unlist(r, c);
+    if (d != NULL) {
+        int first = !transform_ended(r);
+        ergo_defect_cell_record((ErgoDefectCell **)&r->defect, (ErgoDefectCell *)d);
+        if (first) {
+            transform_stop_calls(r);
+        }
+    } else if (stopped == 0 && tag != 0) {
+        uint8_t *e = ergo_task_zeroed(r->fail_size);
+        ergo_transform_fail_as(e, buf, tag, r->tags, r->poff, r->fail_size);
+        if (!transform_ended(r)) {
+            r->tag = tag;
+            r->fail = e;
+            transform_stop_calls(r);
+        } else {
+            ergo_desc_drop(r->e, e);
+            ergo_free(e);
+        }
+    } else if (stopped == 0) {
+        uint8_t *v = r->vals + (uint64_t)c->i * r->b->size;
+        for (uint64_t k = 0; k < r->b->size; k++) {
+            v[k] = buf[k];
+        }
+        r->have[c->i] = 1u;
+    }
+    ergo_free(buf);
+    if (c->exits.ctx_head != NULL) {
+        ergo_handle_drop(c->exits.ctx_head);
+        c->exits.ctx_head = NULL;
+    }
+    ergo_exit_unwind();
+    r->running -= 1;
+    if (r->waiter != NULL) {
+        ErgoFiber *w = r->waiter;
+        r->waiter = NULL;
+        ergo_wake(w);
+    }
+    ergo_free(c);
+    task_fiber_ended();
+}
+
+/* Parks the starter until at most below calls run; a stop of the starter
+   stops the calls (MapSpan's deferred drain). */
+static void transform_wait(TransformRun *r, int64_t below) {
+    while (r->running > below) {
+        if (ergo_fiber_stopping() && r->stopped_calls == 0) {
+            transform_stop_calls(r);
+        }
+        r->waiter = ergo_fiber_self();
+        ergo_park();
+        r->waiter = NULL;
+    }
+}
+
+/* The calls of r on fibers, the running fiber the starter. */
+static void transform_on_fiber(TransformRun *r) {
+    void *ctx = ergo_task_ctx_get();
+    for (int64_t i = 0; i < r->n; i++) {
+        transform_wait(r, r->limit - 1);
+        if (transform_ended(r) || ergo_fiber_stopping()) {
+            break;
+        }
+        TransformCall *c = (TransformCall *)ergo_alloc(sizeof(TransformCall));
+        c->exits = (ErgoExits){ .stack = NULL, .len = 0u, .cap = 0u, .in_action = 0, .ctx_head = ergo_rc_dup(ctx), .boundary = NULL, .unwinding = 0 };
+        c->run = r;
+        c->i = i;
+        ErgoFiber *f = ergo_spawn(ergo_transform_fiber_main, c);
+        if (f == NULL) {
+            static const uint8_t text[] = "fatal error: nb2: cannot map a task's stack\n";
+            ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
+        }
+        c->fiber = f;
+        c->next = r->calls;
+        r->calls = c;
+        r->running += 1;
+        task_fiber_born(f);
+        live_tasks += 1;
+        ergo_detach(f);
+    }
+    if (ergo_fiber_stopping() && r->stopped_calls == 0) {
+        transform_stop_calls(r);
+    }
+    transform_wait(r, 0);
+}
+
+static void transform_root(void *arg) { transform_on_fiber((TransformRun *)arg); }
+
+void ergo_tasks_transform_spawn(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xsp, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff, const ErgoTypeDesc *e) {
+    ergo_tasks_transform_limit(limit);
+    ErgoSlice xs = *xsp;
+    if (limit == 1 || xs.len <= 1) {
+        ergo_tasks_transform(out, a, b, xsp, limit, f, s_off, e_off, fail_size, tags, poff);
+        return;
+    }
+    TransformRun r;
+    r.a = a;
+    r.b = b;
+    r.e = e;
+    r.xs = (const uint8_t *)xs.ptr;
+    r.n = xs.len;
+    r.limit = limit;
+    r.f = f;
+    r.need = b->size > fail_size ? b->size : fail_size;
+    r.fail_size = fail_size;
+    r.tags = tags;
+    r.poff = poff;
+    r.vals = ergo_task_zeroed(b->size * (uint64_t)xs.len);
+    r.have = ergo_task_zeroed((uint64_t)xs.len);
+    r.running = 0;
+    r.tag = 0;
+    r.fail = NULL;
+    r.defect = NULL;
+    r.calls = NULL;
+    r.waiter = NULL;
+    r.stopped_calls = 0;
+    int on_fiber = ergo_fiber_self() != NULL;
+    if (on_fiber) {
+        transform_on_fiber(&r);
+    } else {
+        task_sched_run(transform_root, &r, NULL, 0u);
+    }
+    uint8_t *o = (uint8_t *)out;
+    int ok = !transform_ended(&r) && !(on_fiber && ergo_fiber_stopping());
+    ErgoSlice acc = { NULL, 0, 0 };
+    if (ok) {
+        acc = ergo_slice_append(acc, b, r.vals, xs.len);
+    } else {
+        for (int64_t i = 0; i < xs.len; i++) {
+            if (r.have[i] != 0u) {
+                ergo_desc_drop(b, r.vals + (uint64_t)i * b->size);
+            }
+        }
+    }
+    ergo_free(r.vals);
+    ergo_free(r.have);
+    for (uint64_t k = 0; k < fail_size; k++) {
+        o[e_off + k] = 0u;
+    }
+    for (uint64_t k = 0; k < (uint64_t)sizeof(ErgoSlice); k++) {
+        o[s_off + k] = 0u;
+    }
+    *(int64_t *)o = 0;
+    if (r.defect != NULL) {
+        if (r.fail != NULL) {
+            ergo_desc_drop(e, r.fail);
+            ergo_free(r.fail);
+        }
+        ergo_raise_recorded_defect(r.defect);
+    }
+    if (r.fail != NULL) {
+        for (uint64_t k = 0; k < fail_size; k++) {
+            o[e_off + k] = r.fail[k];
+        }
+        ergo_free(r.fail);
+        *(int64_t *)o = r.tag;
+        return;
+    }
+    if (!ok) {
+        /* A stop of the starter: MapSpan's Interrupted, at its next point. */
+        ergo_unwind_stop();
+        return;
+    }
+    *(ErgoSlice *)(o + s_off) = acc;
 }

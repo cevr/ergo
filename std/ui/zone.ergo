@@ -199,7 +199,7 @@ type ZoneBox[E] { Id Id[E], Box Rect }
 // zoneHit is the ZoneHit of over for a pointer at p in the Area area:
 // None when over names no zone f holds, or one that is not under area.
 func zoneHit[E](f mut Frame[E], area Id[E], over ZoneBox[E], p PointerEvent) option.Option[ZoneHit] {
-	if !arena.Has(f.nodes, area.ref) || !arena.Has(f.nodes, over.Id.ref) {
+	if !arena.Has(f.nodes, area.ref) {
 		return option.None
 	}
 	match zoneKey(f, over.Id.ref) {

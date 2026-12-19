@@ -209,6 +209,11 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "41"
+    ],
+    "dry-43": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "43"
     ]
   },
   "mutants": [
@@ -339,8 +344,8 @@
       "name": "land-prebuilt-check-silent",
       "origin": "wf10 HOST-SCRIPTS r2 (the old box cannot generate)",
       "file": "scripts/land/land.sh",
-      "from": "    failed 1\n  fi\n  tool go run ./scripts/nativert-prebuilt\n",
-      "to": "    return 0\n  fi\n  tool go run ./scripts/nativert-prebuilt\n",
+      "from": "    failed 1\n  fi\n  tool sh compiler/nativert/prebuilt.sh\n",
+      "to": "    return 0\n  fi\n  tool sh compiler/nativert/prebuilt.sh\n",
       "rule": "A host that cannot generate (LAND_PREBUILT=check) fails a landing whose prebuilt inputs changed, with a line saying so; it never skips silently.",
       "killers": [
         "command:dry-7"
@@ -460,8 +465,8 @@
       "name": "land-prebuilt-in-hub",
       "origin": "wf10 HOST-SCRIPTS r2 (orchestrator: the generator run in the hub's checkout instead of the candidate)",
       "file": "scripts/land/land.sh",
-      "from": "  tool go run ./scripts/nativert-prebuilt\n  tool go run ./scripts/nativert-prebuilt -check\n",
-      "to": "  tool sh -c \"cd '$HUB' && go run ./scripts/nativert-prebuilt\"\n  tool go run ./scripts/nativert-prebuilt -check\n",
+      "from": "  tool sh compiler/nativert/prebuilt.sh\n  tool sh compiler/nativert/prebuilt.sh --check\n",
+      "to": "  tool sh -c \"cd '$HUB' && sh compiler/nativert/prebuilt.sh\"\n  tool sh compiler/nativert/prebuilt.sh --check\n",
       "rule": "The prebuilt runtime is made in the candidate from the candidate's inputs, and the made file is in the regenerate commit.",
       "killers": [
         "command:dry-13"
@@ -581,8 +586,8 @@
       "name": "land-input-gate-dodfloor-never",
       "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
       "file": "scripts/land/land.sh",
-      "from": "  dodfloor_make\n  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
-      "to": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
+      "from": "  dodfloor_make\n  [ \"$MODE\" = bump ] || tool sh scripts/build-ergo.sh\n",
+      "to": "  [ \"$MODE\" = bump ] || tool sh scripts/build-ergo.sh\n",
       "rule": "When dodfloor's closure changed, do_landing runs dodfloor_make.",
       "killers": [
         "command:dry-18"
@@ -979,8 +984,8 @@
       "name": "land-surfaces-never-made",
       "origin": "wf10 LAND-DERIVED-GENERATED-SURFACES r1 (Landing 500 start 2: a generator head beside a surface head landed a stale generated folder)",
       "file": "scripts/land/land.sh",
-      "from": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n  surfaces_make\n",
-      "to": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
+      "from": "  [ \"$MODE\" = bump ] || tool sh scripts/build-ergo.sh\n  surfaces_make\n",
+      "to": "  [ \"$MODE\" = bump ] || tool sh scripts/build-ergo.sh\n",
       "rule": "A landing writes every generated folder the group's diff affects again from the merged contract after bin/ergo is built, or a head touching a contract lands a sibling head's stale generated file.",
       "killers": [
         "command:dry-34"
@@ -1105,6 +1110,61 @@
       "rule": "The lander runs TestSealingIsTheVisibilityRule in the check package on its own line: a head that changes what std seals lands only after the sealing enumeration passes.",
       "killers": [
         "command:dry-9"
+      ]
+    },
+    {
+      "name": "land-box-failed-box-counted-green",
+      "origin": "wf10 LANDING-CHECK-RUNS-IN-BOXES r1 (landing 579's Light verify took 41 of its 78 minutes on hel at load 40 to 99)",
+      "file": "scripts/land/land.sh",
+      "from": "  echo \"$2\" >>\"$LBX/tries/$1\"\n",
+      "to": "  echo 0 >\"$LBX/rc/$1\"; : >\"$LBX/log/$1\"; echo here >\"$LBX/where/$1\"; echo \"$2\" >>\"$LBX/tries/$1\"\n",
+      "rule": "A box's failure is never a line's verdict: a line whose box failed is not counted green; it runs again in another box, then here.",
+      "killers": [
+        "command:dry-43"
+      ]
+    },
+    {
+      "name": "land-box-failed-box-counted-red",
+      "origin": "wf10 LANDING-CHECK-RUNS-IN-BOXES r1 (landing 579's Light verify took 41 of its 78 minutes on hel at load 40 to 99)",
+      "file": "scripts/land/land.sh",
+      "from": "  echo \"$2\" >>\"$LBX/tries/$1\"\n",
+      "to": "  echo 1 >\"$LBX/rc/$1\"; : >\"$LBX/log/$1\"; echo here >\"$LBX/where/$1\"; echo \"$2\" >>\"$LBX/tries/$1\"\n",
+      "rule": "A box's failure is never a line's verdict: a line whose box failed is not counted red; it runs again in another box, then here.",
+      "killers": [
+        "command:dry-43"
+      ]
+    },
+    {
+      "name": "land-box-rerun-line-counted-twice",
+      "origin": "wf10 LANDING-CHECK-RUNS-IN-BOXES r1 (landing 579's Light verify took 41 of its 78 minutes on hel at load 40 to 99)",
+      "file": "scripts/land/land.sh",
+      "from": "while IFS= read -r ll_w; do echo \"BOX-RETRY $(cat \"$ll.name\"): $ll_w\"; done <\"$LBX/tries/$1\"",
+      "to": "while IFS= read -r ll_w; do echo \"BOX-RETRY $(cat \"$ll.name\"): $ll_w\"; NRUN=$((NRUN + 1)); done <\"$LBX/tries/$1\"",
+      "rule": "A line run again after its box failed is one line of the Light verify: VERIFY FAILED: n of m counts it once, as the sequential run does.",
+      "killers": [
+        "command:dry-43"
+      ]
+    },
+    {
+      "name": "land-box-scratch-ref-left",
+      "origin": "wf10 LANDING-CHECK-RUNS-IN-BOXES r1 (landing 579's Light verify took 41 of its 78 minutes on hel at load 40 to 99)",
+      "file": "scripts/land/land.sh",
+      "from": "    git push -q \"$LBX_URL\" \":refs/heads/$LBX_REF\" || echo",
+      "to": "    true || echo",
+      "rule": "The scratch ref refs/heads/hel/land-gG the boxes fetch is deleted from the origin on every path.",
+      "killers": [
+        "command:dry-43"
+      ]
+    },
+    {
+      "name": "land-box-unset-still-dispatches",
+      "origin": "wf10 LANDING-CHECK-RUNS-IN-BOXES r1 (landing 579's Light verify took 41 of its 78 minutes on hel at load 40 to 99)",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$BOXES\" -gt 0 ]; then",
+      "to": "  if [ \"$BOXES\" -ge 0 ]; then",
+      "rule": "With LAND_VERIFY_BOXES unset or 0 the Light verify runs here as before and calls no instabox.",
+      "killers": [
+        "command:dry-43"
       ]
     }
   ]

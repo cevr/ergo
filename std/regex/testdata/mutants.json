@@ -24,6 +24,54 @@
       "killers": [
         "std/regex:law:RuntimeCompileAgreesWithCompileTimeFullMatch"
       ]
+    },
+    {
+      "name": "std-regex-emit-direct-skips-eof-tags",
+      "origin": "RSI-REGEX-ENGINE",
+      "file": "std/regex/emit.ergo",
+      "decl": "emitDirectDFAParseBody",
+      "from": "\t\tlet eofNeeded = filterNeededTags(dfa.eofTags[q], needOpen, needClose, hasMany)\n\t\tout = emitInlineTagAssign(out, \"\\t\\t\", eofNeeded, \"n\", hasMany)",
+      "to": "\t\tlet eofNeeded = filterNeededTags(dfa.eofTags[q], needOpen, needClose, hasMany)\n\t\tlet _ = eofNeeded",
+      "rule": "emitDirectDFAParseBody applies eofNeeded tag assignments at EOF position n before constructing the result.",
+      "killers": [
+        "std/regex:law:EmittedCodeAppliesCaptureTagsAndStartAnchor"
+      ]
+    },
+    {
+      "name": "std-regex-emit-start-anchor-ignores-zero",
+      "origin": "RSI-REGEX-ENGINE",
+      "file": "std/regex/emit.ergo",
+      "decl": "emitExecFunc",
+      "from": "\tb.WriteString(\"\\t\\t\\t\\tif op == 4 {\\n\")\n\tb.WriteString(\"\\t\\t\\t\\t\\tif pos == 0 {\\n\")",
+      "to": "\tb.WriteString(\"\\t\\t\\t\\tif op == 4 {\\n\")\n\tb.WriteString(\"\\t\\t\\t\\t\\tif pos >= 0 {\\n\")",
+      "rule": "emitExecFunc evaluates opStart (^) only at string offset 0 so unanchored Find cannot match ^ branches after offset 0.",
+      "killers": [
+        "std/regex:law:EmittedCodeAppliesCaptureTagsAndStartAnchor"
+      ]
+    },
+    {
+      "name": "std-regex-emit-table-drops-edge-tags",
+      "origin": "RSI-REGEX-ENGINE",
+      "file": "std/regex/emit.ergo",
+      "decl": "emitTableDFAParseBody",
+      "from": "\t\tout.WriteString(\"\\t\\tif off >= 0 {\\n\")",
+      "to": "\t\tout.WriteString(\"\\t\\tif false && off >= 0 {\\n\")",
+      "rule": "emitTableDFAParseBody emits edge tag assignments during transitions so multi-field Table DFA captures match.",
+      "killers": [
+        "std/regex:law:EmittedCodeAppliesCaptureTagsAndStartAnchor"
+      ]
+    },
+    {
+      "name": "std-regex-shape-many-dropped",
+      "origin": "RSI-REGEX-ENGINE",
+      "file": "std/regex/shape.ergo",
+      "decl": "shapeHasMany",
+      "from": "func shapeHasMany(shape patternShape) bool {\n\tif shape.isUnion {",
+      "to": "func shapeHasMany(shape patternShape) bool {\n\tif true {\n\t\tlet _ = shape\n\t\treturn false\n\t}\n\tif shape.isUnion {",
+      "rule": "shapeHasMany detects repeated captures so emitters collect dynamic event logs instead of single scalars.",
+      "killers": [
+        "std/regex:law:EmittedCodeAppliesCaptureTagsAndStartAnchor"
+      ]
     }
   ]
 }

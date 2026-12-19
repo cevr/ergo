@@ -38,3 +38,26 @@ func ParseTable(text string) []Job fails BadLine {
 	}
 	jobs
 }
+
+// ABadLineNamesItsNumber: a line ParseTable refuses is named by its number,
+// from 1, whatever comment, blank and job lines come before it, with its
+// own text and the reason of its failure.
+law ABadLineNamesItsNumber(pad uint8, pick uint8) {
+	let lines = []string{"0 3 * *", "61 3 * * * a", "@weekly", "@often job", "* 5-1 * * * a"}
+	let reasons = []string{"no job name after the expression", "minute: 61 is not in 0-59", "no job name after the expression", "1 fields, not 5", "hour: range 5-1 ends before it starts"}
+	let fillers = []string{"# a comment", "", "0 3 * * * a good job"}
+	let k = int(pick % 5)
+	let n = int(pad % 8)
+	let mut text = ""
+	let mut i = 0
+	for i < n {
+		text = text + fillers[i%3] + "\n"
+		i = i + 1
+	}
+	text = text + lines[k] + "\n0 4 * * * after\n"
+	let _ = ParseTable(text) catch {
+	case BadLine as b:
+		return b.Line == n+1 && b.Text == lines[k] && b.Reason == reasons[k]
+	}
+	false
+}

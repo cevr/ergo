@@ -1,6 +1,6 @@
 // fsbench holds std fs's tree functions' counted probe (CAP-FS2), with a
 // hand Go twin in ../../testdata/control; the workload is ../../walk
-// (go run ./scripts/opcount -control -rounds 5 benchmarks/fstree/walk).
+// (ergo record of the native-route binary on benchmarks/fstree/walk).
 //
 //	fsbench bench N
 //

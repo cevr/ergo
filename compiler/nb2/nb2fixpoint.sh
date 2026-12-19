@@ -12,9 +12,16 @@
 # timeout and no retry: the caller bounds the run. NB2FIXPOINT_DIR and
 # NB2FIXPOINT_PKG name the directory the stages build in and the package
 # (compiler, ./cmd/ergo-nb2), the same for all three stages, so no path in an
-# image can differ between them. "nb2fixpoint.sh --self-test" proves the four
-# outcomes on stub compilers and builds nothing real. Run from the repository
-# root.
+# image can differ between them. Each stage builds with its own empty cache
+# directory under OUT (OUT/sK.cache) through the variables the CLI's stores
+# read: ERGO_CACHE, XDG_CACHE_HOME and HOME (the store root of
+# compiler/cmd/ergo's checkstore.ergo, build_cmd.ergo and warm store),
+# ERGO_IRC (the shared IR compiler root), and ERGO_BUILD=full (the warm
+# store's reference path); ERGO_CACHE_MAX only caps the store and names no
+# location. It also passes --fresh when the tool's own `build --help` names
+# it, so a stage answers from no store an earlier stage left.
+# "nb2fixpoint.sh --self-test" proves the five outcomes on stub compilers
+# and builds nothing real. Run from the repository root.
 set -e
 root=$(pwd)
 self=$0
@@ -28,10 +35,28 @@ self_test() {
 	printf '#!/bin/sh\n{ cat "$0"; echo "# one more generation"; } >"$3"\nchmod +x "$3"\n' >"$t/grow"
 	printf '#!/bin/sh\necho "stub: refused"\nexit 3\n' >"$t/fail"
 	printf '#!/bin/sh\n: >"$3"\n' >"$t/empty"
-	chmod +x "$t/same" "$t/grow" "$t/fail" "$t/empty"
+	cat >"$t/stub-reads-a-kept-store" <<'STUB'
+#!/bin/sh
+# Probes (`build --help`) and malformed calls write nothing.
+[ "$1" = build ] && [ "$2" = -o ] && [ -n "$3" ] || exit 2
+kept="${ERGO_CACHE:-}/kept"
+if [ -n "${ERGO_CACHE:-}" ] && [ -f "$kept" ]; then
+	cp "$kept" "$3"
+	chmod +x "$3"
+	exit 0
+fi
+{ cat "$0"; echo "# one more generation"; } >"$3"
+chmod +x "$3"
+if [ -n "${ERGO_CACHE:-}" ]; then
+	mkdir -p "$ERGO_CACHE"
+	cp "$3" "$kept"
+fi
+STUB
+	chmod +x "$t/same" "$t/grow" "$t/fail" "$t/empty" "$t/stub-reads-a-kept-store"
 	bad=0
 	for c in "same 0 ^fixpoint: ok (stage2 == stage3, [1-9][0-9]* bytes)$" \
 		"grow 1 ^fixpoint: stage 2 differs from stage 3: " \
+		"stub-reads-a-kept-store 1 ^fixpoint: stage 2 differs from stage 3: " \
 		"fail 1 ^fixpoint: stage 1 build exit 3$" \
 		"empty 1 ^fixpoint: stage 1 wrote no image$"; do
 		stub=${c%% *}
@@ -62,14 +87,35 @@ dir=${NB2FIXPOINT_DIR:-$root/compiler}
 pkg=${NB2FIXPOINT_PKG:-./cmd/ergo-nb2}
 mkdir -p "$out"
 
+# The stage caches are scratch: remove them on every exit, making the IR
+# compiler's read-only entries writable first, so they leave no files the
+# caller's cleanup cannot remove.
+cleanup() {
+	for k in 1 2 3; do
+		c=$out/s$k.cache
+		[ -d "$c" ] || continue
+		chmod -R u+w "$c" 2>/dev/null || true
+		rm -rf "$c" 2>/dev/null || true
+	done
+}
+trap cleanup 0
+
 # stage K TOOL: TOOL builds pkg into OUT/sK; any failure ends the run.
 stage() {
 	k=$1
 	tool=$2
 	img=$out/s$k
+	cache=$out/s$k.cache
 	rm -f "$img"
+	rm -rf "$cache"
+	mkdir -p "$cache/xdg" "$cache/home" "$cache/irc"
 	set +e
-	(cd "$dir" && ERGO_STD="$root/std" "$tool" build -o "$img" "$pkg") >"$out/s$k.log" 2>&1
+	fresh=$(ERGO_CACHE= "$tool" build --help 2>&1)
+	case $fresh in
+	*--fresh*) fresh=--fresh ;;
+	*) fresh= ;;
+	esac
+	(cd "$dir" && ERGO_STD="$root/std" ERGO_CACHE="$cache" XDG_CACHE_HOME="$cache/xdg" HOME="$cache/home" ERGO_IRC="$cache/irc" ERGO_BUILD=full "$tool" build -o "$img" "$pkg" $fresh) >"$out/s$k.log" 2>&1
 	r=$?
 	set -e
 	if [ "$r" != 0 ]; then

@@ -592,6 +592,58 @@
       "killers": ["compiler/nb2/backend:StartObjectIsTheTargets"]
     },
     {
+      "name": "backend-member-law-claims-transitive-role",
+      "origin": "wf10 NB2-SCORE-INSTANTIATES-GENERIC-AND-EXTERN-MEMBER-LAW-CLAIMS-P2 r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreExpandClaimRoles",
+      "from": "\t\t\tfor i in 0..incs.Len() {\n",
+      "to": "\t\t\tfor i in 0..0 {\n",
+      "rule": "A claim provides every role its claimed role embeds, through each embedded role's own embeddings: a member law of a role two embeddings away is instantiated at the claimant, not left uninstantiated.",
+      "killers": ["compiler/nb2/backend:law:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
+    },
+    {
+      "name": "backend-member-law-claims-generic-role-owner",
+      "origin": "wf10 NB2-SCORE-INSTANTIATES-GENERIC-AND-EXTERN-MEMBER-LAW-CLAIMS-P2 r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreUnownGenericRoleLaws",
+      "from": "\t\t\tif ok && d.K.Roles[idx].Params.Len() > 0 {\n",
+      "to": "\t\t\tif false && ok && d.K.Roles[idx].Params.Len() > 0 {\n",
+      "rule": "A member law of a parameterized operation type (Functor[T]) lowers at a generic provider (Box[int]) without binding its owner role as a capability, so it is not refused \"capability: a type of kind 10\".",
+      "killers": ["compiler/nb2/backend:law:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
+    },
+    {
+      "name": "backend-lib-drops-runtime-objects",
+      "origin": "wf10 NB2-BUILD-LIB-WRITES-A-NATIVE-ARCHIVE-AND-HEADER-P2",
+      "file": "compiler/nb2/backend/lib.ergo",
+      "decl": "Lib",
+      "from": "\tfor i, o in rt {\n",
+      "to": "\tfor i, o in rt[0:0] {\n",
+      "rule": "The static library packs the prebuilt runtime's objects: an archive without them leaves ergo_rt_init and every runtime call undefined in the C program that links it.",
+      "killers": ["compiler/nb2/backend:law:DirectLibArchiveAndHeaderDeclareEveryExport"]
+    },
+    {"name":"backend-score-clears-generic-role-before-typing","origin":"wf10 CHECK-TYPES-THE-USES-OF-A-PATTERN-BOUND-LOCAL","file":"compiler/nb2/backend/score.ergo","decl":"score","from":"\tlet mut pb = fromcheck.NewPb(p, true)\n\tscoreUnownGenericRoleLaws(&pb, p)\n","to":"\tlet mut cleared = p\n\tfor at, d in p.Loaded {\n\t\tlet mut k = d.K\n\t\tlet mut fns = []expr.Fn{}\n\t\tfor f0 in d.K.Fns {\n\t\t\tlet (idx, _, ok) = scoreMemberLawOwner(d, f0)\n\t\t\tlet mut f = f0\n\t\t\tif ok && d.Path != \"prelude\" && d.K.Roles[idx].Params.Len() > 0 {\n\t\t\t\tf.SelfRole = dense.NoID[store.TKey]()\n\t\t\t}\n\t\t\tfns = fns.Append(f)\n\t\t}\n\t\tk.Fns = fns\n\t\tcleared.Loaded[at] = expr.Dep{..d, K: k}\n\t}\n\tlet mut pb = fromcheck.NewPb(cleared, true)\n\tscoreUnownGenericRoleLaws(&pb, p)\n","rule":"The scorer clears a generic operation type's member law's role after typing (fromcheck.ClearSelfRole), never in the program it types: the checker types the law's Self operation calls through that role, so a Pb built over the cleared program leaves x.Grow(k) untyped and the chained .Size() is refused (GAP 572: seven core member laws refused untyped).","killers":["compiler/nb2/backend:law:GenericRoleLawLowersItsChainedSelfCalls"],"anchor":{"tests":["compiler/nb2/backend:law:GenericRoleLawLowersItsChainedSelfCalls"]}},
+    {
+      "name": "backend-member-law-row-operation-refused",
+      "origin": "wf10 NB2-GAP-MEMBER-LAWS-LOWER-BUILTIN-AT-AND-ROW-PARAMETER-OPERATIONS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreTypeClaimOps",
+      "from": "\t\tspecs = specs.Append(memberOpSpec{name: m.Name, pkg: pkgIdx, fn: fi})\n",
+      "to": "\t\tif slices.Contains(d.K.Fns[fi].Rows, true) {\n\t\t\treturn ([]memberOpSpec{}, \"law: provider operation \\(m.Name) has row parameters\")\n\t\t}\n\t\tspecs = specs.Append(memberOpSpec{name: m.Name, pkg: pkgIdx, fn: fi})\n",
+      "rule": "A member law whose provider operation has row parameters (Functor.Apply[U, E, R], collections' Map) is instantiated with the rows at the empty row (fromcheck.OpTargs), not refused \"law: provider operation … has row parameters\".",
+      "killers": ["compiler/nb2/backend:law:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
+    },
+    {
+      "name": "nb2-backend-darwin-links-linux-arm64-runtime",
+      "origin": "wf10 NB2-BACKEND-BUILD-FOR-LINKS-DARWIN-ARM64 r1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "prebuiltFor",
+      "from": "\t\tnativert.PrebuiltDarwinArm64()\n",
+      "to": "\t\tnativert.PrebuiltLinuxArm64()\n",
+      "rule": "BuildFor darwin/arm64 links the Mach-O runtime, not the linux/arm64 ELF runtime: the linux runtime gives a link refusal or an image that is not a well-formed signed Mach-O64 executable.",
+      "killers": ["compiler/nb2/backend:law:BuildForDarwinArm64WritesSignedMachO"]
+    },
+    {"name":"nb2-backend-judge-ignores-filter","origin":"wf10 NB2-TEST-RUNNER-JUDGES-ONLY-WHAT-THE-FILTER-SELECTS r1","file":"compiler/nb2/backend/backend.ergo","decl":"Judge","from":"\t\tif filter != \"\" && !testplan.MatchRegex(keep, name) && !testplan.MatchRegex(keep, label) {\n\t\t\tcontinue\n\t\t}\n","to":"\t\tif false && filter != \"\" && !testplan.MatchRegex(keep, name) && !testplan.MatchRegex(keep, label) {\n\t\t\tcontinue\n\t\t}\n","rule":"TestRunner.Judge returns only the cases whose names or labels the filter matches, so nameRunner.Judge skips unselected cases rather than returning every case.","killers":["compiler/nb2/backend:law:TestRunner.JudgeReturnsOnlyTheCasesTheFilterSelects"]},
+    {
       "name": "nb2-cache-key-drops-funckey",
       "origin": "wf10 NB2-BUILD-CACHES-CHECKED-PACKAGES-AND-EMITTED-FUNCTIONS r1",
       "file": "compiler/nb2/emit/funccache.ergo",
@@ -656,8 +708,8 @@
       "origin": "wf10 NB2-BUILD-CACHES-CHECKED-PACKAGES-AND-EMITTED-FUNCTIONS r1",
       "file": "compiler/nb2/emit/funccache.ergo",
       "decl": "objectWithCached",
-      "from": "\t\t\tdidReplay = try replayCachedFunc(&c, fi, cf.Value, fnByName)\n",
-      "to": "\t\t\tif false {\n\t\t\t\tdidReplay = try replayCachedFunc(&c, fi, cf.Value, fnByName)\n\t\t\t}\n",
+      "from": "\t\t\tdidReplay = try replayCachedFunc(&c, fi, cf.Value, fnByName, &uwFuncs)\n",
+      "to": "\t\t\tif false {\n\t\t\t\tdidReplay = try replayCachedFunc(&c, fi, cf.Value, fnByName, &uwFuncs)\n\t\t\t}\n",
       "rule": "On a function-cache hit, objectWithCached replays the cached entry instead of re-running RC insertion and emitFunc.",
       "killers": ["compiler/nb2/backend:law:CachedBuildMatchesFreshBytes"]
     }

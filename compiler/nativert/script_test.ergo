@@ -29,6 +29,7 @@ func scriptHostedSources() []Source {
 		Source{Name: "ergo_map.c", Bytes: mapC},
 		Source{Name: "ergo_ref.c", Bytes: refC},
 		Source{Name: "ergo_queue.c", Bytes: queueC},
+		Source{Name: "ergo_unwind.c", Bytes: nativertUnwindC},
 		Source{Name: "ergo_task.c", Bytes: taskC},
 		Source{Name: "fiber.c", Bytes: fiberC},
 		Source{Name: "sched.c", Bytes: schedC},
@@ -103,11 +104,6 @@ func scriptRunFreestanding() string needs fs.Writes | exec.Runner | os.Self {
 		}
 		objs = objs.Append(s.Name + ".o")
 	}
-	let serr = compileFreestandingUnit("ergo_script.c", scriptC, dir, []string{})
-	if serr != "" {
-		return serr
-	}
-	objs = objs.Append("ergo_script.c.o")
 	let ferr = compileFreestandingUnit("free_start.c", freeStartC, dir, []string{})
 	if ferr != "" {
 		return ferr

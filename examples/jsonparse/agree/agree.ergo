@@ -190,9 +190,9 @@ law MissingPointersAgreeAcrossBothTrees(seed int) {
 // GeneratedDocumentsReadAsBuilt: the documents of every drawn seed read,
 // into both trees, as the generator built them, and fail where the first
 // byte that is not JSON stands.
-test GeneratedDocumentsReadAsBuilt(seed int) {
+law GeneratedDocumentsReadAsBuilt(seed int) {
 	let bad = with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		broken(seed)
 	}
-	assert bad == ""
+	bad == ""
 }

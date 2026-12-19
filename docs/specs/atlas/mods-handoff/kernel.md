@@ -42,9 +42,9 @@ Sources: `mods: README.md` §The code kernel, the mods git log (Dec 1 to 15), th
 
 ## 5. Still open
 
-- Fold `webfetch`, `sessions_read`, `sessions_search` and `opencode_read_mcp_resource` (0 calls in 36k turns; proposed Dec 15).
-- The header for untimed cells (proposed Dec 15).
-- A code reader (AST ranges) instead of hand-rolled `grep`/`sed`. Atlas has it as `ATLAS-CONTEXT-ECONOMY`; the mods have none.
+- **Resolved on Dec 15–16:** `b2d70650` folded the four zero-call tools (`sessions_read`, `sessions_search`, `webfetch`, `opencode_read_mcp_resource`) into one set line, and `c017ce0e` put derived titles into `metadata.title` on untimed cells too, cutting blank undescribed tool-cell headers from 38.3% to 0.5% after install (3,560 of 3,572 titled across 39,692 kernel calls / 1.87% errors on Dec 16).
+- Three direct outer tools (`memory_search`, `memory_forget`, `sessions_retention`) had 0 direct outer calls across 41,069 turns on Dec 16 because sessions invoke them inside `kernel` (only `memory_save` had direct outer calls: 10).
+- A code reader (AST ranges) instead of hand-rolled `grep`/`sed` (3,461 `grep`/`rg`/`find` and 338 `cat`/`head`/`tail`/`sed -n` shell calls on Dec 16). Atlas has it as `ATLAS-CONTEXT-ECONOMY`; the mods have none.
 
 ## 6. For Atlas
 
@@ -59,3 +59,20 @@ Atlas documents: `docs/specs/atlas/kernel/spec.md` (r3), `docs/specs/atlas/kerne
   4. *Derived headers*: draw a cell from its recorded calls; never require the model to name it.
   5. *Tolerant inputs*: ignore unused fields and truncate long headers instead of refusing.
 - **Do not copy:** the Bun worker built on the OpenCode binary (`BUN_BE_BUN=1`), the `execute.before`/`execute.after` routing that made `codeOnly: false` lose hooked tools, and the plugin-storage key per session. All three exist because the kernel is a plugin.
+
+## 7. Added Dec 16
+
+### 7.1 Bindings were saved on the server loop at every cell's end
+- **What happened.** At every cell's end, the kernel saved all of the session's bindings into the server's key-value store, whether or not any had changed. The host parsed the whole frame, encoded it and wrote it to SQLite on the server's event loop. A worker's start read and parsed it all again on the loop.
+- **Evidence** (measured; verifier `pair-1216c` round 2, real scratch servers, 100 bindings per session, 5 small cells):
+
+  | Build | Server CPU, 1 MiB | Server CPU, 100 MiB | Server memory at 100 MiB |
+  | --- | --- | --- | --- |
+  | old | 0.48 s | 2.42 s | 2.2 → 2.7 GB |
+  | new | 0.53 s | 0.43 s | about 620 MB |
+
+  On the old build each small cell at 100 MiB wrote 139,816,944 bytes (about 140 MB), with 358 to 411 ms of snapshot time. On the new build a small cell writes 0 bytes, and a one-binding change writes 53. The bytes that cross between the server and the worker are 47,047 to 47,051 at 1 MiB and 47,055 to 47,059 at 100 MiB.
+- **Cause** (measured): the save ran on the server loop and grew with the bindings' size, not with what changed. The Dec 15 crash's 14.6 s snapshot save (sessions-server-health.md §3) is the same path.
+- **The fix** (unit `kernel-snapshot-writes-are-bounded`, mods `ee862b70` and `d355f39d`; TLA+ `mods/kernel/KeptBindings.tla`, 4 of 4 configurations green): each kernel worker keeps its session's bindings in its own SQLite file, writes only the rows that changed, and restores them itself. The server sends only the file's path and never opens the file.
+- **A trap in the law** (measured, round 2): round 1 judged the loop's widest gap. Under host load (load 46 to 96) the gap was 5 to 250 ms at the head, while the host's own CPU stayed at 12 to 18 ms and the frames stayed at 2,765 and 2,775 bytes. The gap came from the busy machine, not from the server. The law now judges bytes crossed and host CPU only, and passed 10 of 10 under load.
+- **Rule for Atlas:** a kernel's state lives with the kernel's worker, written by delta. The server never handles data that grows with a session's bindings. Judge such a law by bytes crossed and host CPU time, never by wall-clock gaps on a loaded host. (measured, then adopted)

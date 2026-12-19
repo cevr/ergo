@@ -510,6 +510,647 @@
       "killers": [
         "std/http:law:FetchPolicyAgreesWithGoOnTheLocalNetwork"
       ]
-    }
+    },
+{
+      "name": "http-serve-has-stream-end-omits-the-last-chunk",
+      "origin": "wf10 STD-HTTP-SERVE-HAS-AN-ERGO-ROW",
+      "file": "std/http/servenative.ergo",
+      "decl": "End",
+      "from": "\tif x.state.Get() == 1 {\n",
+      "to": "\tif false && x.state.Get() == 1 {\n",
+      "rule": "End writes the last chunk of a stream once: omitting it leaves the chunked body unterminated, so a raw client cannot read the body whole.",
+      "killers": [
+        "std/http:law:ServeAnswersAsGoOverThePipeNetwork"
+      ]
+    },
+{
+      "name": "http-wire-chunk-size-decimal",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO",
+      "file": "std/http/wire_body.ergo",
+      "decl": "chunkSize",
+      "from": "n = n*16 + int(hexByte(c))",
+      "to": "n = n*10 + int(hexByte(c))",
+      "rule": "A chunk size is hexadecimal (RFC 9112 7.1): a size read as decimal takes too few bytes of a chunk of sixteen or more, and the message reads back wrong.",
+      "killers": [
+        "std/http:law:WireReadsWhatItWrites"
+      ]
+    },
+{
+      "name": "http-wire-limit-off-by-one",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO",
+      "file": "std/http/wire.ergo",
+      "decl": "wireReadRequest",
+      "from": "limits.MaxHeaderBytes-used+1)",
+      "to": "limits.MaxHeaderBytes-used+2)",
+      "rule": "A head past MaxHeaderBytes fails having read at most one byte past the limit: the request reader reads no further.",
+      "killers": [
+        "std/http:law:WireRefusesOverLimits"
+      ]
+    },
+{
+      "name": "http-wire-head-line-split",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO",
+      "file": "std/http/wire.ergo",
+      "decl": "wireHeadLine",
+      "from": "if nl >= 0 && n == want {",
+      "to": "if n == want {",
+      "rule": "A head line cut across the connection's reads is one line: the reader gives it only once its line feed has come.",
+      "killers": [
+        "std/http:law:WireChunkingDoesNotMatter"
+      ]
+    },
+    {
+      "name": "cu6b-inmemory-ignores-accept",
+      "origin": "wf10 CU6b",
+      "file": "std/http/client.ergo",
+      "from": "if !Accepts(accept, response.Status) {",
+      "to": "if false {",
+      "rule": "The in-memory Net gives put only an accepted body.",
+      "killers": [
+        "std/http:law:InMemorySendIntoIsSend"
+      ]
+    },
+    {
+      "name": "cu6b-inmemory-prefix",
+      "origin": "wf10 CU6b",
+      "file": "std/http/client.ergo",
+      "from": "if body.Len() > 1024 { body[0:1024] } else { body }",
+      "to": "if body.Len() > 10 { body[0:10] } else { body }",
+      "rule": "The in-memory Net's StatusRefused Prefix is the body's first 1024 bytes.",
+      "killers": [
+        "std/http:law:InMemorySendIntoIsSend"
+      ]
+    },
+    {
+      "name": "cu6b-statuses-ignored",
+      "origin": "wf10 CU6b",
+      "file": "std/http/client.ergo",
+      "from": "if v == status { return true }",
+      "to": "if v == status { return false }",
+      "rule": "Statuses takes exactly its values.",
+      "killers": [
+        "std/http:law:InMemorySendIntoIsSend"
+      ]
+    },
+    {
+      "name": "e3b-lookup-high",
+      "origin": "E3b",
+      "file": "std/http/failure.ergo",
+      "from": "entry.Status > 599",
+      "to": "entry.Status > 999",
+      "rule": "StatusOf refuses invalid statuses above 599.",
+      "killers": [
+        "std/http:law:FailureUsesTable"
+      ]
+    },
+    {
+      "name": "e3b-lookup-low",
+      "origin": "E3b",
+      "file": "std/http/failure.ergo",
+      "from": "entry.Status < 400",
+      "to": "entry.Status < 100",
+      "rule": "StatusOf refuses success statuses.",
+      "killers": [
+        "std/http:law:FailureUsesTable"
+      ]
+    },
+    {
+      "name": "e3b-lookup-repeat",
+      "origin": "E3b",
+      "file": "std/http/failure.ergo",
+      "from": "result != option.None || entry.Status < 400",
+      "to": "entry.Status < 400",
+      "rule": "StatusOf refuses repeated entries instead of last-wins.",
+      "killers": [
+        "std/http:law:FailureUsesTable"
+      ]
+    },
+    {
+      "name": "e3b-lookup-tag",
+      "origin": "E3b",
+      "file": "std/http/failure.ergo",
+      "from": "if entry.Tag == tag {",
+      "to": "if true {",
+      "rule": "StatusOf selects the matching tag, ignoring unrelated entries.",
+      "killers": [
+        "std/http:law:FailureUsesTable"
+      ]
+    },
+    {
+      "name": "e3b-response-body",
+      "origin": "E3b",
+      "file": "std/http/failure.ergo",
+      "from": "\tJSON(status, body)\n}",
+      "to": "\tJSON(status, \"\")\n}",
+      "rule": "Failure preserves the tagged JSON body.",
+      "killers": [
+        "std/http:law:FailureUsesTable"
+      ]
+    },
+    {
+      "name": "e3b-response-status",
+      "origin": "E3b",
+      "file": "std/http/failure.ergo",
+      "from": "\tJSON(status, body)\n}",
+      "to": "\tJSON(if status > 0 { 500 } else { status }, body)\n}",
+      "rule": "Failure reads the shared table's status, never a default.",
+      "killers": [
+        "std/http:law:FailureUsesTable"
+      ]
+    },
+    {
+      "name": "nou-http-failure-default-status",
+      "origin": "wf10 NOU-TRANSPORT",
+      "file": "std/http/failure.ergo",
+      "from": "return Malformed{Reason: \"HTTP failure needs exactly one valid status: \" + tag}",
+      "to": "500",
+      "rule": "http.Failure fails Malformed when the failure tag has no unique valid status in the table, never inventing a 500 response.",
+      "killers": [
+        "std/http:law:FailureUsesTable"
+      ]
+    },
+    {
+      "name": "files-dotdot-read",
+      "origin": "wf10 G1f",
+      "file": "std/http/files.ergo",
+      "from": "\t\t\treturn refused",
+      "to": "\t\t\tcontinue",
+      "rule": "Files refuses a .. element before any read.",
+      "killers": [
+        "std/http:law:FilesAsksBeneath"
+      ]
+    },
+    {
+      "name": "files-prefix-ignored",
+      "origin": "wf10 G1f",
+      "file": "std/http/files.ergo",
+      "from": "if !strings.HasPrefix(path, prefix) {",
+      "to": "if false {",
+      "rule": "A path without the prefix is not served and reaches no read.",
+      "killers": [
+        "std/http:law:FilesAsksBeneath"
+      ]
+    },
+    {
+      "name": "e3b-response-header",
+      "origin": "E3b",
+      "file": "std/http/http.ergo",
+      "from": "Value: \"application/json\"}}, Body: body}",
+      "to": "Value: \"text/plain\"}}, Body: body}",
+      "rule": "A failure is a JSON response.",
+      "killers": [
+        "std/http:law:JSONSaysItsType"
+      ]
+    },
+    {
+      "name": "gx9-recorder-empty",
+      "origin": "wf10 GX9",
+      "file": "std/http/http.ergo",
+      "from": "\tr.state.Set(2)\n\tutf8.String(body)\n",
+      "to": "\tr.state.Set(2)\n\tutf8.String(body[0:0])\n",
+      "rule": "stdlib.md, std http 10 (GX9): under a Recorder SendBytes's Body is the text.",
+      "killers": [
+        "std/http:law:SecondAnswerFailsStarted"
+      ]
+    },
+    {
+      "name": "http-header-case",
+      "origin": "wf10 G1",
+      "file": "std/http/http.ergo",
+      "from": "strings.EqualFold(f.Name, name)",
+      "to": "strings.Compare(f.Name, name) == 0",
+      "rule": "Header lookup ignores case and preserves absence.",
+      "killers": [
+        "std/http:law:JSONSaysItsType"
+      ]
+    },
+    {
+      "name": "stream-recorder-late",
+      "origin": "wf10 Rm",
+      "file": "std/http/http.ergo",
+      "from": "\t\tif r.state.Get() != 1 {",
+      "to": "\t\tif false {",
+      "rule": "A BodyWriter kept past its Stream fails WriteFailed (one rule with Serve's provider).",
+      "killers": [
+        "std/http:law:WriteAfterStreamFails"
+      ]
+    },
+    {
+      "name": "stream-recorder-order",
+      "origin": "wf10 Rm",
+      "file": "std/http/http.ergo",
+      "from": "r.text.Update(func(s string) string { s + text })",
+      "to": "r.text.Update(func(s string) string { text + s })",
+      "rule": "A streamed body is its parts in the order they were written.",
+      "killers": [
+        "std/http:law:StreamIsItsWrites"
+      ]
+    },
+    {
+      "name": "np4furl-origin-zone-lowered",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "\t\t\thost = host + \"%\" + parts.After\n",
+      "to": "\t\t\thost = host + \"%\" + strings.ToLower(parts.After)\n",
+      "rule": "stdlib.md http: an IPv6 zone keeps its case in the canonical origin.",
+      "killers": [
+        "std/http:law:CanonicalOriginNormalizesIPv6"
+      ]
+    },
+    {
+      "name": "gx12b-query-bytes-lost",
+      "origin": "wf10 GX12b",
+      "file": "std/http/query.ergo",
+      "from": "{ appendText(into, try String(r)) }",
+      "to": "{ appendText(into, \"\") }",
+      "rule": "stdlib.md http (GX12b): the query reader's StringBytes adds the bytes String reads (law QueryStringBytesReadsString).",
+      "killers": [
+        "std/http:law:QueryStringBytesReadsString"
+      ]
+    },
+    {
+      "name": "sm2-form-plus-literal",
+      "origin": "wf10 STD-SURVEY SM2",
+      "file": "std/http/query.ergo",
+      "from": "\tfor p in url.ParseQuery(body) {",
+      "to": "\tfor p in url.ParseQuery(strings.ReplaceAll(body, \"+\", \"%2B\")) {",
+      "rule": "A form body is read as a query is: '+' is a space (law FormIsQuery only).",
+      "killers": [
+        "std/http:law:FormIsQuery"
+      ]
+    },
+    {
+      "name": "sq-bool",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "if v == \"true\" {",
+      "to": "if v == \"false\" {",
+      "rule": "A boolean field reads true and false.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ]
+    },
+    {
+      "name": "sq-float",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "let v = try value(r, \"a number\")\n\tstrconv.ParseFloat(v) catch",
+      "to": "let v = try value(r, \"a number\")\n\tstrconv.ParseFloat(v + \"1\") catch",
+      "rule": "A float field reads its value.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ]
+    },
+    {
+      "name": "files-empty-content-type",
+      "origin": "wf10 G1f",
+      "file": "std/http/files.ergo",
+      "from": "if text == \"\" {",
+      "to": "if false {",
+      "rule": "An empty file has no Content-Type.",
+      "killers": [
+        "std/http:law:FilesAnswersByTheRule"
+      ]
+    },
+    {
+      "name": "files-escape-404",
+      "origin": "wf10 G1f",
+      "file": "std/http/files.ergo",
+      "from": "case fs.Denied, fs.Escapes:\n\t\t\treturn refusal(403)",
+      "to": "case fs.Denied, fs.Escapes:\n\t\t\treturn refusal(404)",
+      "rule": "A name the root refuses is 403, by the one 403/404 rule.",
+      "killers": [
+        "std/http:law:FilesAnswersByTheRule"
+      ]
+    },
+    {
+      "name": "files-extension-case",
+      "origin": "wf10 G1f",
+      "file": "std/http/files.ergo",
+      "from": "let ext = strings.ToLower(filepath.Ext(name))",
+      "to": "let ext = filepath.Ext(name)",
+      "rule": "ContentType ignores the case of the extension.",
+      "killers": [
+        "std/http:law:FilesAnswersByTheRule"
+      ]
+    },
+    {
+      "name": "http-serve-row",
+      "origin": "wf10 G1",
+      "file": "std/http/http.ergo",
+      "from": "func Serve[R](l net.Listener, limits Limits, handle own func(Request) Response fails Started needs R | Streaming) fails InvalidLimits needs R | time.Scheduler",
+      "to": "func Serve[R](l net.Listener, limits Limits, handle own func(Request) Response fails Started needs R | Streaming) fails InvalidLimits needs time.Scheduler",
+      "rule": "The function handler's capability row reaches the serving caller.",
+      "killers": [
+        "std/http:law:serveCheck.RequestPartsReachTheirDeclaredPositions"
+      ],
+      "refused": "S102 is the point: Serve calls handle, so the checker refuses a Serve row without R."
+    },
+    {
+      "name": "np4f15-parse-unsorted",
+      "origin": "wf10 NP4f-15 (NS lane)",
+      "file": "std/http/query.ergo",
+      "from": "func(a Field, b Field) int { strings.Compare(a.Name, b.Name) })\n}",
+      "to": "func(a Field, b Field) int { 0 })\n}",
+      "rule": "std http.ParseQuery gives the fields in key order, each key's values in the order they came.",
+      "killers": [
+        "std/http:law:ParseQuerySortsKeysAndKeepsValues"
+      ]
+    },
+    {
+      "name": "np4f15-parse-unstable",
+      "origin": "wf10 NP4f-15 (NS lane)",
+      "file": "std/http/query.ergo",
+      "from": "\tslices.SortStableFunc(fields, func(a Field, b Field) int { strings.Compare(a.Name, b.Name) })\n}",
+      "to": "\tslices.SortStableFunc(fields, func(a Field, b Field) int { strings.Compare(a.Name+a.Value, b.Name+b.Value) })\n}",
+      "rule": "std http.ParseQuery keeps each key's values in the order they came.",
+      "killers": [
+        "std/http:law:ParseQuerySortsKeysAndKeepsValues"
+      ]
+    },
+    {
+      "name": "sm2-query-unsorted",
+      "origin": "wf10 STD-SURVEY SM2",
+      "file": "std/http/query.ergo",
+      "from": "\tslices.SortStableFunc(fields, func(a Field, b Field) int { strings.Compare(a.Name, b.Name) })\n",
+      "to": "\tslices.SortStableFunc(fields, func(a Field, b Field) int { strings.Compare(a.Name, a.Name) })\n",
+      "rule": "http.ParseQuery gives the fields in key order, each key's values in the order they came, as Serve gives Request.Query.",
+      "killers": [
+        "std/http:law:ParseQuerySortsKeysAndKeepsValues"
+      ]
+    },
+    {
+      "name": "sq-group",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "if g.name == f.Name {",
+      "to": "if false {",
+      "rule": "The values of one key are one group: a repeated scalar key is not last-wins and a list keeps every value.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryDecodesByTheRule"
+        ]
+      }
+    },
+    {
+      "name": "sq-int",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "strconv.ParseInt(v, 10, 64)",
+      "to": "strconv.ParseInt(v, 8, 64)",
+      "rule": "An integer field reads a decimal value.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryDecodesByTheRule"
+        ]
+      }
+    },
+    {
+      "name": "sq-list-order",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "return r.groups[r.at.Get()].values[i]",
+      "to": "return r.groups[r.at.Get()].values[len(r.groups[r.at.Get()].values)-1-i]",
+      "rule": "A list field takes its key's values in query order.",
+      "killers": [
+        "std/http:law:QueryListTakesQueryOrder"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryListTakesQueryOrder"
+        ]
+      }
+    },
+    {
+      "name": "sq-path",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "return r.groups[r.at.Get()].name\n",
+      "to": "return \"\"\n",
+      "rule": "A value that does not parse fails WireWrongKind with its key as Path.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryDecodesByTheRule"
+        ]
+      }
+    },
+    {
+      "name": "sq-repeat-first-wins",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "if g.values.Len() != 1 {",
+      "to": "if g.values.Len() == 0 {",
+      "rule": "A scalar field refuses a key given twice; it never takes the first value.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryDecodesByTheRule"
+        ]
+      }
+    },
+    {
+      "name": "sq-repeat-untyped",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "case option.Some as key:\n\t\t\treturn QueryRepeated{Key: key.Value}",
+      "to": "case option.Some:\n\t\t\treturn w",
+      "rule": "A repeated scalar key is the typed QueryRepeated naming the key, not a WireWrongKind.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryDecodesByTheRule"
+        ]
+      }
+    },
+    {
+      "name": "sq-uint",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "n = n*10 + d",
+      "to": "n = n*10 + d + 1",
+      "rule": "An unsigned field reads a decimal value.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryDecodesByTheRule"
+        ]
+      }
+    },
+    {
+      "name": "e3-success-empty",
+      "origin": "E3",
+      "file": "std/http/router.ergo",
+      "from": "if route.Status == 204 || route.Status == 205",
+      "to": "if route.Status == 204",
+      "rule": "A 205 success is empty, like a 204.",
+      "killers": [
+        "std/http:law:SuccessUsesRoute"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:SuccessUsesRoute"
+        ]
+      }
+    },
+    {
+      "name": "e3-success-status",
+      "origin": "E3",
+      "file": "std/http/router.ergo",
+      "from": "\tJSON(route.Status, body)",
+      "to": "\tJSON(200, body)",
+      "rule": "Success takes the matched route's explicit status.",
+      "killers": [
+        "std/http:law:SuccessUsesRoute"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:SuccessUsesRoute"
+        ]
+      }
+    },
+    {
+      "name": "gx8-segments-name-literal",
+      "origin": "wf10 GX8",
+      "file": "std/http/router.ergo",
+      "from": "\t\tif strings.HasPrefix(w, \":\") && w.Len() > 1 {",
+      "to": "\t\tif strings.HasPrefix(w, \":\") && w.Len() > 2 {",
+      "rule": "stdlib.md std http Match (GX8): the segment check before the split takes a :name segment as a capture, as the split does.",
+      "killers": [
+        "std/http:law:OneCharParamIsACapture"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:OneCharParamIsACapture"
+        ]
+      }
+    },
+    {
+      "name": "gx8-segments-skip",
+      "origin": "wf10 GX8",
+      "file": "std/http/router.ergo",
+      "from": "\t\twant = strings.Slice(want, wi+1, want.Len())",
+      "to": "\t\twant = strings.Slice(want, if wi+2 < want.Len() { wi + 2 } else { want.Len() }, want.Len())",
+      "rule": "stdlib.md std http Match (GX8): the segment check walks each segment of the route's path once.",
+      "killers": [
+        "std/http:law:OneCharParamIsACapture"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:OneCharParamIsACapture"
+        ]
+      }
+    },
+    {
+      "name": "gx9-json-204-body",
+      "origin": "wf10 GX9",
+      "file": "std/http/router.ergo",
+      "from": "\tif route.Status == 205 || route.Status == 204 { return Success(route, \"\") }\n\ttry json.EncodeWith(",
+      "to": "\ttry json.EncodeWith(",
+      "rule": "stdlib.md, std http 10 (GX9): SuccessJSON of a 204 or a 205 has no body, as Success has none.",
+      "killers": [
+        "std/http:law:SuccessJSONIsSuccess"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:SuccessJSONIsSuccess"
+        ]
+      }
+    },
+    {
+      "name": "gx9-json-type-dropped",
+      "origin": "wf10 GX9",
+      "file": "std/http/router.ergo",
+      "from": "\t\ttry SendBytes(route.Status, []Field{Field{Name: \"Content-Type\", Value: \"application/json\"}}, text)",
+      "to": "\t\ttry SendBytes(route.Status, []Field{}, text)",
+      "rule": "stdlib.md, std http 10 (GX9): SuccessJSON's body is application/json, as Success's is.",
+      "killers": [
+        "std/http:law:SuccessJSONIsSuccess"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:SuccessJSONIsSuccess"
+        ]
+      }
+    },
+    {
+      "name": "http-allow-head",
+      "origin": "wf10 H2",
+      "file": "std/http/router.ergo",
+      "from": "if m == \"GET\" { withHead = withHead.Append(\"HEAD\") }",
+      "to": "if m == \"NEVER\" { withHead = withHead.Append(\"HEAD\") }",
+      "rule": "A 405's Allow names HEAD when a GET route serves it.",
+      "killers": [
+        "std/http:law:AllowIsWhatMatches"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:AllowIsWhatMatches"
+        ]
+      }
+    },
+    {
+      "name": "http-allow-once",
+      "origin": "wf10 H2",
+      "file": "std/http/router.ergo",
+      "from": "if !slices.Contains(allow, route.Method) { allow = allow.Append(route.Method) }",
+      "to": "allow = allow.Append(route.Method)",
+      "rule": "A 405's Allow names each method once.",
+      "killers": [
+        "std/http:law:AllowIsWhatMatches"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:AllowIsWhatMatches"
+        ]
+      }
+    },
+    {
+      "name": "http-head-fallback",
+      "origin": "wf10 G1",
+      "file": "std/http/router.ergo",
+      "from": "if method == \"HEAD\"",
+      "to": "if method == \"NEVER\"",
+      "rule": "HEAD uses a GET route only when no explicit HEAD route matches.",
+      "killers": [
+        "std/http:law:AllowIsWhatMatches"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:AllowIsWhatMatches"
+        ]
+      }
+    },
+    {
+      "name": "http-route-parameters",
+      "origin": "wf10 G1",
+      "file": "std/http/router.ergo",
+      "from": "params[strings.TrimPrefix(part, \":\")] = got[i]",
+      "to": "params[strings.TrimPrefix(part, \":\")] = \"wrong\"",
+      "rule": "A path built from a route and parameter values recovers those values.",
+      "killers": [
+        "std/http:law:BuiltPathMatches"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:BuiltPathMatches"
+        ]
+      }
+    },
+    {"name":"http-imports-fstest","origin":"wf10 G1f r2","file":"std/http/client.ergo","from":"import time\n","to":"import time\nimport fstest\n\nfunc unexpectedTestDependency() fstest.Tree {\n\treturn fstest.NewTree([]fstest.Node{})\n}\n","rule":"A production http import does not depend on fstest, even through law helpers.","killers":["command:hygiene"]}
 ]
 }

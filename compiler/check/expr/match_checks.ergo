@@ -1794,6 +1794,30 @@ func lookupVariantIndex(s mut store.Store, k Pkg, col mcColInfo, file int, x den
 			return (i, []int{}, v, true)
 		}
 	}
+	// An error alias is its row (rows.md, Error rows 1): Failed[Fault]
+	// with type Fault = Late | Lost is the variant Failed[Late | Lost].
+	if store.KindOfType(*s, ptU) == store.KInstance {
+		let pops = store.OperandsOf(*s, ptU)
+		let pname = mcDeclTypeName(*s, k, ptU)
+		for i, v in col.variants {
+			let vu = infer.Unmarked(*s, v)
+			if store.KindOfType(*s, vu) == store.KInstance && mcDeclTypeName(*s, k, vu) == pname {
+				let vops = store.OperandsOf(*s, vu)
+				if pops.Len() == vops.Len() {
+					let mut same = true
+					for m in 0..pops.Len() {
+						if !variantArgSame(s, k, pops[m], vops[m]) {
+							same = false
+							break
+						}
+					}
+					if same {
+						return (i, []int{}, v, true)
+					}
+				}
+			}
+		}
+	}
 	if store.KindOfType(*s, ptU) == store.KNamed {
 		let pname = mcDeclTypeName(*s, k, ptU)
 		for i, v in col.variants {
@@ -1827,6 +1851,42 @@ func lookupVariantIndex(s mut store.Store, k Pkg, col mcColInfo, file int, x den
 		}
 	}
 	(-2, []int{}, pt, false)
+}
+
+// variantArgSame: a case's instance argument a is the subject variant's
+// argument b when they are identical or name one row, an alias read as
+// the set of its members (rows.md, Error rows 1; types.md, Error types 4).
+func variantArgSame(s mut store.Store, k Pkg, a dense.ID[store.TKey], b dense.ID[store.TKey]) bool {
+	if identicalType(*s, k, a, b) {
+		return true
+	}
+	let am = rowMembersOf(s, k, a)
+	let bm = rowMembersOf(s, k, b)
+	if am.Len() == 0 || bm.Len() == 0 {
+		return false
+	}
+	rowMembersCover(*s, k, am, bm) && rowMembersCover(*s, k, bm, am)
+}
+
+// rowMembersOf is the members of t read as a row: a row's operands, an
+// alias's or a union's variants, else none.
+func rowMembersOf(s mut store.Store, k Pkg, t dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let u = unwrapAlias(s, k, t)
+	let kind = store.KindOfType(*s, u)
+	if kind == store.KRow || kind == store.KRowValue {
+		return store.OperandsOf(*s, u)
+	}
+	unionVariantsOf(s, k, k.facts, u)
+}
+
+// rowMembersCover: every member of a is identical to one of b.
+func rowMembersCover(s store.Store, k Pkg, a []dense.ID[store.TKey], b []dense.ID[store.TKey]) bool {
+	for m in a {
+		if !catchRowContains(s, k, b, m) {
+			return false
+		}
+	}
+	true
 }
 
 // patternQualifier is the qualifier identifier's text and node of a
@@ -1885,7 +1945,7 @@ func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x den
 		// sibling file imports it or its variant is elided from
 		// the subject's union. go is predeclared, no import.
 		let (qual, qualAt, qualified) = patternQualifier(k.Parsed[t.file], x)
-		if qualified && qual != "go" && !types.FileImports(k.Parsed[t.file], qual) {
+		if qualified && !types.IsPredeclaredQualifier(qual) && !types.FileImports(k.Parsed[t.file], qual) {
 			// A composite head's type walk already refused the
 			// qualifier ("unknown package"): do not refuse it twice.
 			let mut dup = false
@@ -2853,6 +2913,11 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 		}
 	}
 	let ce = syntax.CallExprOf(tr, x)
+	if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && types.NameText(k.Parsed[file], ce.Fun) == "with" {
+		// A with is fallible when its block's last expression is: its row
+		// is that call's (rows.md, With 6; Catch 4).
+		return matchChecksWithTailRow(s, k, idx, file, ce, t)
+	}
 	match substCallSig(s, k, idx, file, x, ce, t) {
 	case option.Some{Value: sig}:
 		match sigErrors(*s, sig) {
@@ -2868,6 +2933,52 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 			}
 			(errs, true)
 		case option.None:
+			([]dense.ID[store.TKey]{}, false)
+		}
+	case option.None:
+		([]dense.ID[store.TKey]{}, false)
+	}
+}
+
+// CatchOverWithChecksItsTailRow: a catch over a with handles the error
+// row of the with block's last call, so a catch naming one of its two
+// errors is S103 (exprErrorRow; rows.md, With 6; Catch 4). The smallest
+// repro of conformance/check/reject/catch-not-total.ergo.
+test CatchOverWithChecksItsTailRow {
+	let src = "type NotFound {}\ntype Down {}\ntype Store {\n\tGet() int,\n}\ntype Mem {} implements Store\nfunc Get(_ Mem) int { 1 }\nfunc fetch(n int) int fails NotFound | Down needs Store {\n\tif n > 0 {\n\t\treturn Down\n\t}\n\tStore.Get()\n}\nfunc Run() int {\n\twith context { Store: Mem } { fetch(1) } catch {\n\tcase NotFound:\n\t\t0\n\t}\n}\n"
+	assert typerDiags(src) == "\(strings.Index(src, "catch {")) S103 this catch does not handle {Down}; a catch without try handles every error of the row (rows.md, Catch 4)"
+}
+
+// FailedOfAnErrorAliasIsAVariant: an error alias is its row, so a case
+// Failed[Fault] with type Fault = Lost | Late is the subject's variant
+// Failed[Late | Lost] and checks clean, while Failed[Other] is still not
+// a variant (S108; rows.md, Error rows 1; lookupVariantIndex).
+test FailedOfAnErrorAliasIsAVariant {
+	let head = "type Lost {}\ntype Late {}\ntype Other {}\ntype Fault = Lost | Late\ntype Done[T] { Value T }\ntype Failed[E] { Error E }\ntype Exit[T, E] = Done[T] | Failed[E]\nfunc outcome(x Exit[int, Late | Lost]) string {\n\tmatch x {\n\tcase Done[int]:\n\t\t\"done\"\n\tcase "
+	let tail = ":\n\t\t\"failed\"\n\t}\n}\n"
+	assert typerDiags(head+"Failed[Fault]"+tail) == ""
+	let bad = head + "Failed[Other]" + tail
+	assert strings.Contains(typerDiags(bad), "\(strings.Index(bad, "Failed[Other]")) S108 Failed[Other] is not a variant of Exit[int, Late | Lost] (rows.md, Totality 1)")
+}
+
+// matchChecksWithTailRow is the error row of the with call ce: its
+// block's last expression's when that is a call, else no row.
+func matchChecksWithTailRow(s mut store.Store, k Pkg, idx mcIndex, file int, ce syntax.CallExpr, t Typer) ([]dense.ID[store.TKey], bool) {
+	let tr = tree(k, file)
+	match dense.Unpack(ce.Trailing) {
+	case option.Some{Value: b}:
+		if syntax.KindOf(tr, b) != syntax.KBlockStmt {
+			return ([]dense.ID[store.TKey]{}, false)
+		}
+		let l = syntax.BlockStmtOf(tr, b).List
+		let n = syntax.Len(l)
+		if n == 0 {
+			return ([]dense.ID[store.TKey]{}, false)
+		}
+		match syntax.ViewOf(tr, syntax.Item(tr, l, n-1)) {
+		case syntax.ExprStmt as es:
+			exprErrorRow(s, k, idx, file, es.X, t)
+		case _:
 			([]dense.ID[store.TKey]{}, false)
 		}
 	case option.None:

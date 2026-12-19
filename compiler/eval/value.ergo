@@ -63,6 +63,9 @@ let TagNativeObj = uint8(14)
 // TagOperation identifies a capability operation handle backed by VM.OpCells.
 let TagOperation = uint8(15)
 
+// TagSyncRef identifies a sync.Ref cell handle in VM.SyncRefs at index Aux.
+let TagSyncRef = uint8(16)
+
 // Val is a flat, pointer-free runtime value cell stored across registers, locals, and the VM stack.
 type Val {
 	Tag  uint8,

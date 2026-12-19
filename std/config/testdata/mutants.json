@@ -50,6 +50,38 @@
       "killers": [
         "std/config:law:DefaultsRoundTrip"
       ]
+    },
+    {
+      "name": "s-config-redacted-has-text",
+      "origin": "wf10 S-config",
+      "file": "std/config/redacted.ergo",
+      "from": "extern go github.com/cevr/ergo/runtime/v1/redacted.Redacted type Redacted[T] {\n\truntimeOnly(),\n\t// Reveal is the value the secret holds.\n\tReveal() T,\n}\n\n// NewRedacted is a secret that holds v.\nextern go github.com/cevr/ergo/runtime/v1/redacted.NewRedacted func NewRedacted[T](v T) Redacted[T]\n\n// RevealIsTheValue: a secret gives back the value it was made with.\nlaw RevealIsTheValue(v string, n int) {\n\tNewRedacted(v).Reveal() == v && NewRedacted(n).Reveal() == n\n}",
+      "to": "type Redacted[T] { value T }\n\n// Reveal is the value the secret holds.\nfunc Reveal[T](r Redacted[T]) T { r.value }\n\n// NewRedacted is a secret that holds v.\nfunc NewRedacted[T](v T) Redacted[T] { Redacted[T]{value: v} }\n\n// RevealIsTheValue: a secret gives back the value it was made with.\nlaw RevealIsTheValue(v string, n int) {\n\tReveal(NewRedacted(v)) == v && Reveal(NewRedacted(n)) == n\n}",
+      "rule": "A secret never appears in a failure report: config.Redacted is an operation type, whose text is its type name.",
+      "anchor": {
+        "tests": [
+          "fixture:conformance/check/reject/std/config-redacted-is-sealed.ergo"
+        ]
+      },
+      "killers": [
+        "fixture:conformance/check/reject/std/config-redacted-is-sealed.ergo"
+      ]
+    },
+    {
+      "name": "s-config-redacted-has-wire",
+      "origin": "wf10 S-config",
+      "file": "std/config/redacted.ergo",
+      "from": "extern go github.com/cevr/ergo/runtime/v1/redacted.Redacted type Redacted[T] {\n\truntimeOnly(),\n\t// Reveal is the value the secret holds.\n\tReveal() T,\n}\n\n// NewRedacted is a secret that holds v.\nextern go github.com/cevr/ergo/runtime/v1/redacted.NewRedacted func NewRedacted[T](v T) Redacted[T]\n\n// RevealIsTheValue: a secret gives back the value it was made with.\nlaw RevealIsTheValue(v string, n int) {\n\tNewRedacted(v).Reveal() == v && NewRedacted(n).Reveal() == n\n}",
+      "to": "type Redacted[T] { Value T }\n\n// Reveal is the value the secret holds.\nfunc Reveal[T](r Redacted[T]) T { r.Value }\n\n// NewRedacted is a secret that holds v.\nfunc NewRedacted[T](v T) Redacted[T] { Redacted[T]{Value: v} }\n\n// RevealIsTheValue: a secret gives back the value it was made with.\nlaw RevealIsTheValue(v string, n int) {\n\tReveal(NewRedacted(v)) == v && Reveal(NewRedacted(n)) == n\n}",
+      "rule": "A secret has no encoded form: config.Redacted is an operation type, so encoding a value that reaches it is refused at check time.",
+      "anchor": {
+        "tests": [
+          "fixture:conformance/check/reject/std/config-redacted-is-sealed.ergo"
+        ]
+      },
+      "killers": [
+        "fixture:conformance/check/reject/std/config-redacted-is-sealed.ergo"
+      ]
     }
   ]
 }

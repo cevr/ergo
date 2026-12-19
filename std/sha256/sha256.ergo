@@ -2,18 +2,17 @@
 // stdlib.md, encodings and digests; G3 std-digest). It is Go's
 // crypto/sha256 over Ergo's strings, which hold bytes (types.md, Strings
 // 1). Effect has no hash module; Gleam's gleam/crypto and Elixir's
-// :crypto.hash/2 give the digest as bytes, as this one does. Sum calls
-// Go's sha256.Sum256 through import go, as a user binds it (NP4f), on a
-// view of s's bytes (interop.md, Foreign facts 8).
+// :crypto.hash/2 give the digest as bytes, as this one does. Sum runs
+// FIPS 180-4's SHA-256 body in native.ergo on a view of s's bytes
+// (interop.md, Foreign facts 8).
 
-import go crypto/sha256
 import core
 import strings
 
 // Sum is the SHA-256 digest of the bytes of s: 32 raw bytes, as Go's
 // Sum256. hex.Encode(Sum(s)) is its usual text.
 func Sum(s string) string {
-	let d = sha256.Sum256(strings.Bytes(s))
+	let d = sum256(strings.Bytes(s))
 	strings.FromBytes(d[:])
 }
 

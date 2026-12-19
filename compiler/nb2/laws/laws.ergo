@@ -12,6 +12,7 @@ import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
+import compiler/testplan
 import dense
 import exec
 import fs
@@ -46,6 +47,7 @@ type Options {
 	RunNative   bool,
 	Store       option.Option[lawcache.Store],
 	Fresh       bool,
+	Filter      string,
 }
 
 // DefaultOptions returns the standard deterministic law oracle options.
@@ -59,6 +61,7 @@ func DefaultOptions(nativeDir string) Options {
 		RunNative:   true,
 		Store:       option.None,
 		Fresh:       false,
+		Filter:      "",
 	}
 }
 
@@ -113,7 +116,9 @@ type Summary {
 	NativeCauses      []CauseCount,
 	// CachedHits counts the laws whose verdict was reused from the store.
 	CachedHits int,
-	Results    []LawResult,
+	// Judged counts the laws lowered and judged (excluding any skipped by Filter).
+	Judged  int,
+	Results []LawResult,
 }
 
 type candidate {
@@ -889,7 +894,8 @@ func evidenceWhyOf(tab mir.Table, resTy int, v interp.V) string {
 	if status.Xs.Len() == 0 {
 		return ""
 	}
-	let reason = status.Xs[0].S
+	let payload = status.Xs[0]
+	let reason = if payload.Xs.Len() > 0 { payload.Xs[0].S } else { "" }
 	let vname = evidenceVariantName(tab, resTy, status.N)
 	if strings.Contains(vname, "Refuted") || (vname == "" && status.N == 1) {
 		let why = if reason != "" { reason } else { "bounded campaign refuted" }
@@ -1390,6 +1396,7 @@ func summarize(results []LawResult) Summary {
 		NativeOnlyCauses:  sortedTally(nOnlyCauses),
 		NativeCauses:      sortedTally(nCauses),
 		CachedHits:        cachedHits,
+		Judged:            0,
 		Results:           results,
 	}
 }
@@ -1658,60 +1665,115 @@ func judgeNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, t
 	r
 }
 
-// RunLoaded judges every eligible top-level law in loaded.Targets through
-// fromcheck, mir-interp (pre-SSA and verified SSA), and the native route. With
-// opts.Store set, a pure law whose whole native run holds in the store is
-// reported from it instead of executed.
-func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runner {
-	let (cands, refs0, left) = collectCandidates(loaded)
-	let mut loadedMut = loaded
-	let mut refs = refs0
-	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
-	fromcheck.SetRows(&pbCache, loadedMut.Rows)
-	let mut lastTrimPkg = ""
-	let mut trimmed = load.EmptyProgram()
-	let mut results = []LawResult{}
-	for i, c in cands {
-		let (r1, jpOpt) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, opts.RunNative)
-		let mut r = r1
-		if opts.RunNative && !r.Cached {
-			match jpOpt {
-			case option.Some as jp:
-				r = judgeNative(r, jp.Value, c, opts, "law_\(i)", "law_rc_\(i)")
-				recordLawVerdict(opts, jp.Value.prog, jp.Value.plan, c, "native", r)
-				recordLawVerdict(opts, jp.Value.prog, jp.Value.plan, c, "rc", r)
-			case option.None:
-			}
-		}
-		results = results.Append(r)
+// lawsCompileFilter compiles a -k filter pattern for RunAsserts, RunLoaded,
+// and RunLoadedInterp; "" or an invalid pattern returns None (unfiltered).
+func lawsCompileFilter(filter string) option.Option[testplan.RegexProg] {
+	if filter == "" {
+		return option.None
 	}
-	for lo in left {
-		results = results.Append(refusedResult(lo))
+	let rx = testplan.CompileRegex("-k", filter) catch {
+	case testplan.PatternError:
+		return option.None
 	}
-	summarize(results)
+	option.Some[testplan.RegexProg]{Value: rx}
 }
 
-// RunLoadedInterp judges every eligible top-level law on mir-interp only
-// (native counts as refused "no link"), requiring no filesystem write or exec
-// capability for in-memory law tests. With opts.Store set, a pure law's held
-// interp verdict is reused instead of executed.
-func RunLoadedInterp(loaded Loaded, opts Options) Summary {
+// lawsMatchesFilter reports whether an obligation's name or label matches rx
+// (every obligation matches None).
+func lawsMatchesFilter(rx option.Option[testplan.RegexProg], name string, label string) bool {
+	match rx {
+	case option.None:
+		true
+	case option.Some as prog:
+		testplan.MatchRegex(prog.Value, name) || testplan.MatchRegex(prog.Value, label)
+	}
+}
+
+// RunLoaded judges every eligible top-level law in loaded.Targets matching
+// opts.Filter ("" for all) through fromcheck, mir-interp (pre-SSA and verified
+// SSA), and the native route. With opts.Store set, a pure law whose whole
+// native run holds in the store is reported from it instead of executed.
+func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runner {
 	let (cands, refs0, left) = collectCandidates(loaded)
-	let mut loadedMut = loaded
-	let mut refs = refs0
-	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
-	fromcheck.SetRows(&pbCache, loadedMut.Rows)
-	let mut lastTrimPkg = ""
-	let mut trimmed = load.EmptyProgram()
-	let mut results = []LawResult{}
+	let rx = lawsCompileFilter(opts.Filter)
+	let mut selected = []candidate{}
 	for c in cands {
-		let (r, _) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, false)
-		results = results.Append(r)
+		if !lawsMatchesFilter(rx, c.name, c.label) {
+			continue
+		}
+		selected = selected.Append(c)
+	}
+	let mut results = []LawResult{}
+	let mut judged = 0
+	if selected.Len() > 0 {
+		let mut loadedMut = loaded
+		let mut refs = refs0
+		let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
+		fromcheck.SetRows(&pbCache, loadedMut.Rows)
+		let mut lastTrimPkg = ""
+		let mut trimmed = load.EmptyProgram()
+		for i, c in selected {
+			judged = judged + 1
+			let (r1, jpOpt) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, opts.RunNative)
+			let mut r = r1
+			if opts.RunNative && !r.Cached {
+				match jpOpt {
+				case option.Some as jp:
+					r = judgeNative(r, jp.Value, c, opts, "law_\(i)", "law_rc_\(i)")
+					recordLawVerdict(opts, jp.Value.prog, jp.Value.plan, c, "native", r)
+					recordLawVerdict(opts, jp.Value.prog, jp.Value.plan, c, "rc", r)
+				case option.None:
+				}
+			}
+			results = results.Append(r)
+		}
 	}
 	for lo in left {
+		if !lawsMatchesFilter(rx, lo.name, "law "+lo.name) {
+			continue
+		}
 		results = results.Append(refusedResult(lo))
 	}
-	summarize(results)
+	Summary{..summarize(results), Judged: judged}
+}
+
+// RunLoadedInterp judges every eligible top-level law matching opts.Filter (""
+// for all) on mir-interp only (native counts as refused "no link"), requiring
+// no filesystem write or exec capability for in-memory law tests. With
+// opts.Store set, a pure law's held interp verdict is reused instead of
+// executed.
+func RunLoadedInterp(loaded Loaded, opts Options) Summary {
+	let (cands, refs0, left) = collectCandidates(loaded)
+	let rx = lawsCompileFilter(opts.Filter)
+	let mut selected = []candidate{}
+	for c in cands {
+		if !lawsMatchesFilter(rx, c.name, c.label) {
+			continue
+		}
+		selected = selected.Append(c)
+	}
+	let mut results = []LawResult{}
+	let mut judged = 0
+	if selected.Len() > 0 {
+		let mut loadedMut = loaded
+		let mut refs = refs0
+		let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
+		fromcheck.SetRows(&pbCache, loadedMut.Rows)
+		let mut lastTrimPkg = ""
+		let mut trimmed = load.EmptyProgram()
+		for c in selected {
+			judged = judged + 1
+			let (r, _) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, false)
+			results = results.Append(r)
+		}
+	}
+	for lo in left {
+		if !lawsMatchesFilter(rx, lo.name, "law "+lo.name) {
+			continue
+		}
+		results = results.Append(refusedResult(lo))
+	}
+	Summary{..summarize(results), Judged: judged}
 }
 
 // warmLawSrc is the synthetic program of WarmLawVerdictsAgreeWithFresh: a pure

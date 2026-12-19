@@ -92,6 +92,11 @@ int64_t ergo_sys_munmap(void *p, size_t len) {
     return ergo_sys_call6(ERGO_NR_MUNMAP, (int64_t)(uintptr_t)p, (int64_t)len, 0, 0, 0, 0);
 }
 
+int64_t ergo_sys_give_pages(void *p, size_t len) {
+    /* MADV_DONTNEED (4): the pages read zero on their next touch. */
+    return ergo_sys_call6(ERGO_NR_MADVISE, (int64_t)(uintptr_t)p, (int64_t)len, 4, 0, 0, 0);
+}
+
 bool ergo_sys_is_terminal(int32_t fd) {
     uint8_t termios[64];
     return ergo_sys_call6(ERGO_NR_IOCTL, fd, TCGETS, (int64_t)(uintptr_t)termios, 0, 0, 0) == 0;

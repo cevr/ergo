@@ -23,8 +23,8 @@
       "name": "t1-frame-writes-through",
       "origin": "wf10/dod/NS6",
       "file": "modules/cells/grid/frame.ergo",
-      "from": "\t\t\tif cell == At(was, c, r) {\n",
-      "to": "\t\t\tif cell == At(was, c, r) && at != c {\n",
+      "from": "\t\t\tif cell == wasCells[rowOff+c] {\n",
+      "to": "\t\t\tif cell == wasCells[rowOff+c] && at != c {\n",
       "rule": "FrameWritesTheChanges and PatchWritesItsChange (the counted guard): a frame writes only the cells that changed, not the unchanged cells after a run.",
       "anchor": {
         "tests": [
@@ -313,8 +313,8 @@
       "name": "cells-grid-wide-overwrite-leaves-tail",
       "origin": "cells-grid-display-width-and-truecolor",
       "file": "modules/cells/grid/grid.ergo",
-      "from": "\tif text.Cells(old.Text) == 2 && placed.Text != old.Text && c+1 < g.Cols {\n\t\tg.Cells[r*g.Cols+c+1] = Blank()\n\t}\n",
-      "to": "\tif text.Cells(old.Text) == 2 && placed.Text != old.Text && c+1 < g.Cols {\n\t\tg.Cells[r*g.Cols+c+1] = g.Cells[r*g.Cols+c+1]\n\t}\n",
+      "from": "\t\tif c+1 < cols && g.Cells[idx+1].Text == \"\" {\n\t\t\tg.Cells[idx+1] = Blank()\n\t\t}\n",
+      "to": "\t\tif c+1 < cols && g.Cells[idx+1].Text == \"\" {\n\t\t\tg.Cells[idx+1] = g.Cells[idx+1]\n\t\t}\n",
       "rule": "WideClusterClearsOrphanedHalf: writing a narrow cell over a wide cluster's lead blanks its tail continuation instead of leaving the orphan.",
       "killers": [
         "modules/cells/grid:law:WideClusterClearsOrphanedHalf"
@@ -362,6 +362,204 @@
       "rule": "QuadrantBlocksMatch2x2Subpixels: a PopPaint restores the clip before its push, so a fill after it paints outside the popped clip (the per-pixel model's clip stack).",
       "killers": [
         "modules/cells/canvas:law:QuadrantBlocksMatch2x2Subpixels"
+      ]
+    },
+    {
+      "name": "cells-host-live-speaks-initial-pass",
+      "origin": "wf10 CELLS-HOST-LAYOUT-SCROLL-FIELD-AND-MOUSE",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tlet initial = h.patches == 0\n",
+      "to": "\tlet initial = h.patches < 0\n",
+      "rule": "LiveRegionSpeaksOnce: the first pass that shows a view says nothing for its live regions; only post-initial Insert or Set of a non-empty LiveNode speaks OSC 9.",
+      "killers": [
+        "modules/cells/host:law:LiveRegionSpeaksOnce"
+      ]
+    },
+    {
+      "name": "cells-host-resize-keeps-old-layout-width",
+      "origin": "wf10 CELLS-HOST-LAYOUT-SCROLL-FIELD-AND-MOUSE",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\th.cols = cols\n",
+      "to": "\th.cols = h.cols\n",
+      "rule": "ResizedReflowsTheTree: a Resized key takes the new window's width for the kept tree and grid, so text that wrapped at the old width lays out again on one line instead of keeping the old width.",
+      "killers": [
+        "modules/cells/host:law:ResizedReflowsTheTree"
+      ]
+    },
+    {
+      "name": "cells-host-edit-caret-clamped-wrong",
+      "origin": "wf10 CELLS-HOST-LAYOUT-SCROLL-FIELD-AND-MOUSE",
+      "file": "modules/cells/host/input.ergo",
+      "from": "\tif width <= col {\n\t\treturn s.Len()\n\t}\n",
+      "to": "\tif width <= col {\n\t\treturn s.Len() - 1\n\t}\n",
+      "rule": "InputCaretEditsAtCaret: a click past the end of a field clamps the caret to the text's end, not one rune short, so the next typed rune goes at the end.",
+      "killers": [
+        "modules/cells/host:law:InputCaretEditsAtCaret"
+      ]
+    },
+    {
+      "name": "cells-host-reallocates-back-grid",
+      "origin": "wf10 CELLS-HOST-STEADY-FRAME-ALLOCATES-ONLY-ITS-OUTPUT",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tif h.back.Cols != h.cols || h.back.Rows != h.rows {\n\t\th.back = grid.New(h.cols, h.rows)\n\t}\n",
+      "to": "\th.back = grid.New(h.cols, h.rows)\n",
+      "rule": "SteadyFrameAllocatesOnlyItsOutput: draw reuses the kept back grid when the size is unchanged instead of reallocating grid.New on every frame.",
+      "killers": [
+        "modules/cells/host:law:hostAllocs.SteadyFrameAllocatesOnlyItsOutput"
+      ]
+    },
+    {
+      "name": "cells-host-scroll-draws-twice",
+      "origin": "wf10 CELLS-HOST-STEADY-FRAME-ALLOCATES-ONLY-ITS-OUTPUT",
+      "file": "modules/cells/host/play.ergo",
+      "from": "\t\t\tlet before = h.patches\n\t\t\ttry report(h)\n\t\t\tif h.patches == before {\n\t\t\t\tredraw(h)\n\t\t\t}\n",
+      "to": "\t\t\tredraw(h)\n\t\t\ttry report(h)\n",
+      "rule": "SteadyFrameAllocatesOnlyItsOutput: ScrollOn reports the new viewport first and redraws only when report emitted no patch, avoiding two draws per scroll.",
+      "killers": [
+        "modules/cells/host:law:hostAllocs.SteadyFrameAllocatesOnlyItsOutput"
+      ]
+    },
+    {
+      "name": "cells-faketerm-commits-before-2026l",
+      "origin": "wf10 CELLS-FAKETERM-AND-OWNED-SCREEN-SESSION",
+      "file": "modules/cells/faketerm/vt.ergo",
+      "from": "\tif st.inSync {\n\t\tst.stage = v\n\t} else {\n\t\tst.vis = v\n\t}\n",
+      "to": "\tst.stage = v\n\tst.vis = v\n",
+      "rule": "SyncFrameUpdatesAtomically: while between CSI ? 2026 h and CSI ? 2026 l, a frame's writes stay in the staged screen and never change the visible cells or cursor before the end mark.",
+      "killers": [
+        "modules/cells/faketerm:law:TerminalPeer.SyncFrameUpdatesAtomically"
+      ]
+    },
+    {
+      "name": "cells-session-close-skips-kitty-pop",
+      "origin": "wf10 CELLS-FAKETERM-AND-OWNED-SCREEN-SESSION",
+      "file": "modules/cells/session/session.ergo",
+      "from": "\t\tcase KittyKeys:\n\t\t\tstrings.WriteString(&out, \"\\x1b[<u\")\n",
+      "to": "\t\tcase KittyKeys:\n\t\t\tstrings.WriteString(&out, \"\")\n",
+      "rule": "CloseRestoresModesInReverseOrder: Close writes the pop of each active mode, last-pushed first, Kitty keyboard disambiguation included.",
+      "killers": [
+        "modules/cells/session:law:ScreenSession.CloseRestoresModesInReverseOrder"
+      ]
+    },
+    {
+      "name": "cells-host-steady-step-redraws-every-node",
+      "origin": "wf10 CELLS-HOST-STEADY-STEP-DRAWS-ONLY-WHAT-CHANGED",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tif needFull {\n\t\thostDrawFull(h)\n\t} else {\n\t\thostDrawIncremental(h, layoutWork)\n\t}\n",
+      "to": "\tif !needFull || needFull {\n\t\thostDrawFull(h)\n\t} else {\n\t\thostDrawIncremental(h, layoutWork)\n\t}\n",
+      "rule": "SteadyStepDrawsOnlyWhatChanged: a steady step draws only the dirty nodes instead of calling hostDrawFull on every frame.",
+      "killers": [
+        "modules/cells/host:law:SteadyStepDrawsOnlyWhatChanged"
+      ]
+    },
+    {
+      "name": "cells-host-shrunk-box-leaves-old-cells",
+      "origin": "wf10 CELLS-HOST-STEADY-STEP-DRAWS-ONLY-WHAT-CHANGED",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\t\tfor i in 0..h.ndirty {\n\t\t\tlet id = h.dirty[i]\n\t\t\tlet idx = hostSlotIf(h, id)\n\t\t\tif idx >= 0 && h.slots[idx].pass == h.drawPass {\n\t\t\t\thostBlankRect(h, &g, h.slots[idx].paint)\n\t\t\t}\n\t\t}\n",
+      "to": "\t\tfor i in 0..h.ndirty {\n\t\t\tlet id = h.dirty[i]\n\t\t\tlet idx = hostSlotIf(h, id)\n\t\t\tif idx < 0 && h.slots[idx].pass == h.drawPass {\n\t\t\t\thostBlankRect(h, &g, h.slots[idx].paint)\n\t\t\t}\n\t\t}\n",
+      "rule": "SteadyStepDrawsOnlyWhatChanged: when a dirty node shrinks or moves, its previously painted cells are blanked so no stale cells remain.",
+      "killers": [
+        "modules/cells/host:law:SteadyStepDrawsOnlyWhatChanged"
+      ]
+    },
+    {
+      "name": "cells-host-changed-look-not-redrawn",
+      "origin": "wf10 CELLS-HOST-STEADY-STEP-DRAWS-ONLY-WHAT-CHANGED",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\t\t\th.nodes[x.Id] = x.Node\n\t\t\thostMarkDirty(h, x.Id)\n",
+      "to": "\t\t\tlet sameText = match (old.Value, x.Node) {\n\t\t\tcase (ui.TextNode as a, ui.TextNode as b):\n\t\t\t\ta.Value == b.Value\n\t\t\tcase (_, _):\n\t\t\t\tfalse\n\t\t\t}\n\t\t\th.nodes[x.Id] = x.Node\n\t\t\tif !sameText {\n\t\t\t\thostMarkDirty(h, x.Id)\n\t\t\t}\n",
+      "rule": "SteadyStepDrawsOnlyWhatChanged: a ui.Set that changes a node's look while keeping its text unchanged still marks the node dirty and redraws it.",
+      "killers": [
+        "modules/cells/host:law:SteadyStepDrawsOnlyWhatChanged"
+      ]
+    },
+    {
+      "name": "cells-grid-attach-widening-leaves-mark-unset",
+      "origin": "wf10 CELLS-GRID-CONTINUATION-IS-A-STORED-MARK",
+      "file": "modules/cells/grid/grid.ergo",
+      "from": "\t\tg.Cells[idx+1] = Cell{Text: \"\", Pen: lead.Pen}\n",
+      "to": "\t\tg.Cells[idx+1] = Blank()\n",
+      "rule": "ContinuationMarkIsTheMeasuredOne: attaching a zero-width mark that widens a cluster to two columns sets the continuation mark on its tail cell.",
+      "killers": [
+        "modules/cells/grid:law:ContinuationMarkIsTheMeasuredOne"
+      ]
+    },
+    {
+      "name": "cells-grid-wide-nonascii-overwrite-leaves-mark-set",
+      "origin": "wf10 CELLS-GRID-CONTINUATION-IS-A-STORED-MARK",
+      "file": "modules/cells/grid/grid.ergo",
+      "from": "\tif c+1 < cols && g.Cells[idx+1].Text == \"\" && placed.Text != g.Cells[idx].Text {\n\t\tg.Cells[idx+1] = Blank()\n\t}\n",
+      "to": "\tif c+1 < cols && g.Cells[idx+1].Text == \"\" && placed.Text != g.Cells[idx].Text {\n\t\tg.Cells[idx+1] = g.Cells[idx+1]\n\t}\n",
+      "rule": "ContinuationMarkIsTheMeasuredOne: overwriting a wide cluster's lead with a non-ASCII narrow or empty cell clears the tail cell's continuation mark.",
+      "killers": [
+        "modules/cells/grid:law:ContinuationMarkIsTheMeasuredOne"
+      ]
+    },
+    {
+      "name": "cells-grid-wide-overlap-leaves-orphan-mark",
+      "origin": "wf10 CELLS-GRID-CONTINUATION-IS-A-STORED-MARK",
+      "file": "modules/cells/grid/grid.ergo",
+      "from": "\t\tif c+2 < cols && g.Cells[idx+2].Text == \"\" {\n\t\t\tg.Cells[idx+2] = Blank()\n\t\t}\n",
+      "to": "\t\tif c+2 < cols && g.Cells[idx+2].Text == \"\" {\n\t\t\tg.Cells[idx+2] = g.Cells[idx+2]\n\t\t}\n",
+      "rule": "ContinuationMarkIsTheMeasuredOne: putting a wide cluster whose tail overwrites an existing wide lead clears the orphaned continuation mark at c+2.",
+      "killers": [
+        "modules/cells/grid:law:ContinuationMarkIsTheMeasuredOne"
+      ]
+    },
+    {
+      "name": "cells-grid-empty-put-sets-false-mark",
+      "origin": "wf10 CELLS-GRID-CONTINUATION-IS-A-STORED-MARK",
+      "file": "modules/cells/grid/grid.ergo",
+      "from": "\tlet placed = if t == \"\" && !isCont { Cell{Text: \" \", Pen: cell.Pen} } else { cell }\n",
+      "to": "\tlet placed = cell\n",
+      "rule": "ContinuationMarkIsTheMeasuredOne: putting empty text on a non-continuation cell stores a space rather than a spurious continuation mark.",
+      "killers": [
+        "modules/cells/grid:law:ContinuationMarkIsTheMeasuredOne"
+      ]
+    },
+    {
+      "name": "cells-grid-damaged-skips-last-col",
+      "origin": "wf10 CELLS-GRID-FRAME-SCANS-ONLY-THE-DAMAGE",
+      "file": "modules/cells/grid/frame.ergo",
+      "from": "\t\t\t\tfor col in sc0..sc1 {\n",
+      "to": "\t\t\t\tfor col in sc0..sc1-1 {\n",
+      "rule": "DamagedFrameIsTheWholeFrame: FrameDamagedBytes visits every column up to sc1 (including the damaged row's last column), not stopping one column short.",
+      "killers": [
+        "modules/cells/grid:law:DamagedFrameIsTheWholeFrame"
+      ]
+    },
+    {
+      "name": "cells-grid-damaged-visits-rect-order",
+      "origin": "wf10 CELLS-GRID-FRAME-SCANS-ONLY-THE-DAMAGE",
+      "file": "modules/cells/grid/frame.ergo",
+      "from": "\tif m > 1 {\n\t\tframeSortRects(&d.clipped, m)\n\t}\n",
+      "to": "\tif false {\n\t\tframeSortRects(&d.clipped, m)\n\t}\n",
+      "rule": "DamagedFrameIsTheWholeFrame: FrameDamagedBytes sorts clipped rectangles so cells are visited in row order, matching FrameBytes byte-for-byte, rather than in rectangle input order.",
+      "killers": [
+        "modules/cells/grid:law:DamagedFrameIsTheWholeFrame"
+      ]
+    },
+    {
+      "name": "cells-host-damage-omits-uncovered-cells",
+      "origin": "wf10 CELLS-GRID-FRAME-SCANS-ONLY-THE-DAMAGE",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tif any {\n\t\thostPushDamage(h, Rect{C: c0, R: r0, W: c1 - c0, H: r1 - r0})\n\t}\n",
+      "to": "\tif any && false {\n\t\thostPushDamage(h, Rect{C: c0, R: r0, W: c1 - c0, H: r1 - r0})\n\t}\n",
+      "rule": "HostFrameIsTheWholeDiff: hostBlankRect records the uncovered rectangle of a moved, shrunk, or removed box in this frame's damage so FrameDamagedBytes emits the blanks.",
+      "killers": [
+        "modules/cells/host:law:HostFrameIsTheWholeDiff"
+      ]
+    },
+    {
+      "name": "cells-host-passes-damage-after-resize",
+      "origin": "wf10 CELLS-GRID-FRAME-SCANS-ONLY-THE-DAMAGE",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tlet (cells, n) = grid.FrameBytes(&h.frameBuf, was, g, h.depth)\n",
+      "to": "\tlet (cells, n) = if was.Cols > 0 && (was.Cols != g.Cols || was.Rows != g.Rows) { grid.FrameDamagedBytes(&h.frameBuf, was, g, h.depth, &h.frameDamage) } else { grid.FrameBytes(&h.frameBuf, was, g, h.depth) }\n",
+      "rule": "HostFrameIsTheWholeDiff: after a resize, hostDrawFull compares the whole grid with grid.FrameBytes instead of passing stale damage to FrameDamagedBytes.",
+      "killers": [
+        "modules/cells/host:law:HostFrameIsTheWholeDiff"
       ]
     }
   ]

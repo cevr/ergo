@@ -1,0 +1,254 @@
+// Package proxied is the model route Proxied(endpoint) of
+// docs/specs/atlas/environments.md, section 7: an llm.Model whose
+// transport is the home pool's endpoint. It holds no account: the request
+// it forwards is admitted, and counted, by the pool behind the endpoint,
+// and a Proxied hop forwards and counts nothing (the pool's law
+// EachRequestCountedByOnePool). Its one Secret is a placeholder: Route
+// names it, the value is a config.Redacted the Net carries
+// (http.ForOrigin), and a Redacted has no text form and no wire form, so
+// no record, log line or forwarded body can hold it (std config). The real
+// key never leaves home; instabox puts it in at the HTTPS host.
+
+import github.com/cevr/ergo/modules/atlas/adapter
+import http
+import json
+import jsonschema
+import llm
+import option
+
+// Route is a Proxied route as environment data: the origin of the home
+// pool's endpoint and the name of the instabox Secret whose placeholder
+// signs a request to it. It holds the Secret's name, never its value.
+type Route { Endpoint string, Secret string }
+
+// ForwardPath is the endpoint's path a Proxied model sends to.
+func ForwardPath() string { "/atlas/v1/forward" }
+
+// Forwarded is the body of one forwarded request: the model it names and
+// the parts of the request, each tool's input schema as its text.
+type Forwarded {
+	Model     string,
+	System    string,
+	Messages  []llm.Message,
+	Tools     []ForwardedTool,
+	Choice    llm.Choice,
+	Format    llm.ResponseFormat,
+	MaxTokens int,
+}
+
+// ForwardedTool is a tool of a forwarded request, its input schema as text.
+type ForwardedTool { Name string, Description string, Input string }
+
+// Forward is the forwarded form of r, asking for model.
+func Forward(model string, r llm.Request) Forwarded {
+	let mut tools = []ForwardedTool{}
+	for t in r.Tools {
+		tools = tools.Append(ForwardedTool{Name: t.Name, Description: t.Description, Input: jsonschema.TextOf(t.Input)})
+	}
+	Forwarded{Model: model, System: r.System, Messages: r.Messages, Tools: tools, Choice: r.Choice, Format: r.Format, MaxTokens: r.MaxTokens}
+}
+
+// RequestOf is the request f forwards, or the reason it is not one.
+func RequestOf(f Forwarded) llm.Request fails llm.InvalidRequest {
+	let mut tools = []llm.ToolSpec{}
+	for t in f.Tools {
+		let s = jsonschema.Parse(t.Input) catch {
+		case jsonschema.Invalid:
+			return llm.InvalidRequest{Reason: "the input schema of tool \(t.Name) is not a schema"}
+		}
+		tools = tools.Append(llm.ToolSpec{Name: t.Name, Description: t.Description, Input: jsonschema.Encode(s)})
+	}
+	llm.Request{System: f.System, Messages: f.Messages, Tools: tools, Choice: f.Choice, Format: f.Format, MaxTokens: f.MaxTokens}
+}
+
+// Reply is the body the endpoint answers: the turn, or the failure the
+// model behind it failed with.
+type Reply = Answered{Turn llm.Turn} | Failed{Failure llm.Failure}
+
+// Proxied is the llm.Model of a Route over net, a Net to its endpoint
+// that carries the placeholder Secret.
+type Proxied { net http.Net, route Route, model string } implements llm.Model
+
+// NewProxied is the Proxied model of route that asks for model through
+// net.
+func NewProxied(route Route, model string, net http.Net) Proxied { Proxied{net: net, route: route, model: model} }
+
+// RouteOf is the route p forwards on.
+func RouteOf(p Proxied) Route { p.route }
+
+// Generate forwards r to the endpoint and gives back what it answered.
+func Generate(p Proxied, r llm.Request) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
+	let body = json.Encode(json.Codec[Forwarded]{MaxBytes: 0, MaxDepth: 0}, Forward(p.model, r))
+	let req = http.Request{
+		Method:  "POST",
+		Path:    ForwardPath(),
+		RawPath: ForwardPath(),
+		Query:   []http.Field{},
+		Header:  []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}},
+		Body:    http.Buffered{Text: body},
+	}
+	let resp = p.net.Send(req) catch {
+	case http.RequestFailed:
+		return llm.Transport{Reason: "the endpoint \(p.route.Endpoint) was not reached"}
+	}
+	if resp.Status != 200 {
+		return llm.Transport{Reason: "the endpoint \(p.route.Endpoint) answered \(resp.Status)"}
+	}
+	let reply = json.Decode(json.Codec[Reply]{MaxBytes: 0, MaxDepth: 0}, resp.Body) catch {
+	case _:
+		return llm.InvalidResponse{Reason: "the endpoint's answer is not a reply"}
+	}
+	match reply {
+	case Answered as a:
+		a.Turn
+	case Failed as f:
+		try proxiedRaise(f.Failure)
+	}
+}
+
+// proxiedRaise fails with f.
+func proxiedRaise(f llm.Failure) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
+	match f {
+	case llm.RateLimited as x:
+		return x
+	case llm.Overloaded as x:
+		return x
+	case llm.Unauthorized as x:
+		return x
+	case llm.Refused as x:
+		return x
+	case llm.Truncated as x:
+		return x
+	case llm.Transport as x:
+		return x
+	case llm.InvalidRequest as x:
+		return x
+	case llm.InvalidResponse as x:
+		return x
+	case llm.UnsupportedSchema as x:
+		return x
+	}
+}
+
+// Stream is Generate, its turn given to put as one text delta and one
+// whole call each; a Truncated reply gives its text before it fails.
+func Stream(p Proxied, r llm.Request, put func(d llm.Delta) fails llm.SinkFailed) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema | llm.SinkFailed {
+	let t = p.Generate(r) catch {
+	case llm.Truncated as cut:
+		if cut.Text != "" {
+			try put(llm.Text{Text: cut.Text})
+		}
+		return cut
+	case f:
+		return f
+	}
+	if t.Text != "" {
+		try put(llm.Text{Text: t.Text})
+	}
+	for i, c in t.Calls {
+		try put(llm.CallStart{Index: i, Id: c.Id, Name: c.Name})
+		if c.Arguments != "" {
+			try put(llm.CallArgs{Index: i, Text: c.Arguments})
+		}
+		try put(llm.CallEnd{Index: i})
+	}
+	t
+}
+
+// StreamEach is Stream with a put that cannot fail.
+func StreamEach(p Proxied, r llm.Request, put func(d llm.Delta)) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
+	try p.Stream(r, func(d llm.Delta) fails llm.SinkFailed { put(d) }) catch {
+	case llm.SinkFailed:
+		return llm.Transport{Reason: "a put that cannot fail failed"}
+	}
+}
+
+// ForwardedOf is the forwarded request of an endpoint's request, or the
+// reason it is not one.
+func ForwardedOf(r http.Request) Forwarded fails llm.InvalidRequest {
+	let text = match r.Body {
+	case http.Buffered as b:
+		b.Text
+	case http.BodyTooLarge, http.BodyReadFailed:
+		return llm.InvalidRequest{Reason: "the forwarded body was not read"}
+	}
+	json.Decode(json.Codec[Forwarded]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case _:
+		return llm.InvalidRequest{Reason: "the body is not a forwarded request"}
+	}
+}
+
+// Respond is the endpoint's response that carries reply.
+func Respond(reply Reply) http.Response {
+	http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: json.Encode(json.Codec[Reply]{MaxBytes: 0, MaxDepth: 0}, reply)}
+}
+
+// Answer is the endpoint's answer to r by m: the forwarded request asked
+// of m, its turn or failure as the reply. A relay answers by a Proxied m
+// and so counts nothing.
+func Answer(m llm.Model, r http.Request) http.Response {
+	let f = ForwardedOf(r) catch {
+	case llm.InvalidRequest as bad:
+		let failure llm.Failure = bad
+		return Respond(Failed{Failure: failure})
+	}
+	let req = RequestOf(f) catch {
+	case llm.InvalidRequest as bad:
+		let failure llm.Failure = bad
+		return Respond(Failed{Failure: failure})
+	}
+	let t = m.Generate(req) catch {
+	case e:
+		let failure llm.Failure = e
+		return Respond(Failed{Failure: failure})
+	}
+	Respond(Answered{Turn: t})
+}
+
+// BoxLaunch is what a Meta adapter's CLI started in a Box is given: the
+// environment variable its model base URL is read from, set to the
+// route's endpoint, and the Secret the box is created with.
+type BoxLaunch { Env Map[string, string], Secrets []string }
+
+// BaseURLVariable is the environment variable a Meta driver's CLI reads
+// its model base URL from, or None for a driver whose CLI has none.
+func BaseURLVariable(driver adapter.DriverKind) option.Option[string] {
+	match driver {
+	case adapter.ClaudeMeta:
+		option.Some{"ANTHROPIC_BASE_URL"}
+	case adapter.CodexMeta:
+		option.Some{"OPENAI_BASE_URL"}
+	case adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta, adapter.CodexDirect, adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect, adapter.AnthropicDirect, adapter.AntigravityDirect:
+		option.None
+	}
+}
+
+// MetaInBox is the launch of driver's CLI in a Box on route: its base URL
+// is the endpoint and its one Secret the route's, or None for a driver
+// whose CLI takes no base URL (a Direct driver keeps the actor's Pool
+// route).
+func MetaInBox(driver adapter.DriverKind, route Route) option.Option[BoxLaunch] {
+	match BaseURLVariable(driver) {
+	case option.Some as v:
+		option.Some{BoxLaunch{Env: Map[string, string]{}.Put(v.Value, route.Endpoint), Secrets: []string{route.Secret}}}
+	case option.None:
+		option.None
+	}
+}
+
+// MetaInBoxIsGivenTheEndpoint: a Claude or Codex CLI started in a Box reads
+// its base URL as the route's endpoint and is given the route's Secret by
+// name and no other; a Direct driver gets no launch.
+law MetaInBoxIsGivenTheEndpoint(endpoint string, secret string) {
+	let route = Route{Endpoint: endpoint, Secret: secret}
+	let mut ok = true
+	for driver in []adapter.DriverKind{adapter.ClaudeMeta, adapter.CodexMeta} {
+		ok = ok && match (MetaInBox(driver, route), BaseURLVariable(driver)) {
+		case (option.Some as l, option.Some as v):
+			l.Value.Env.Get(v.Value) == option.Some{endpoint} && l.Value.Env.Len() == 1 && l.Value.Secrets == []string{secret}
+		case (_, _):
+			false
+		}
+	}
+	ok && MetaInBox(adapter.AnthropicDirect, route) == option.None
+}

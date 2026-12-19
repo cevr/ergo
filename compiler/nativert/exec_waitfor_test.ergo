@@ -23,11 +23,6 @@ func runWaitForSuite() string needs fs.Writes | exec.Runner | os.Self {
 		}
 		objs = objs.Append(s.Name + ".o")
 	}
-	let werr = compileFreestandingUnit("ergo_exec_waitfor.c", waitForC, dir, []string{})
-	if werr != "" {
-		return werr
-	}
-	objs = objs.Append("ergo_exec_waitfor.c.o")
 	let serr = compileFreestandingUnit("free_start.c", freeStartC, dir, []string{})
 	if serr != "" {
 		return serr

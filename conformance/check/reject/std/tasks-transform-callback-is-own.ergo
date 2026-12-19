@@ -1,0 +1,14 @@
+// A Transform callback runs on other tasks at once, so it escapes its
+// caller: a literal that writes the caller's let mut is refused. Ledger
+// row esc1-transform-nonescaping names this fixture as its killer.
+
+import tasks
+
+func main() {
+	let mut n = 0
+	let got = tasks.Transform([]int{1, 2}, 1, func(x int) int {
+		n = n + x // want S108 "let mut of an enclosing frame"
+		x
+	})
+	_ = got
+}

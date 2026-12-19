@@ -32,6 +32,8 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Provider**: A value bound to a capability by a `context`, whose type implements the capability's operation type: its `implements` clause names it, directly or through an include (EXC1). A provider may fail less than its capability, never more.
 
+**Call derive**: The derive `type Calls[S] derive Calls(Of[S]())`, which gives, for a capability `X`, its calls as data: the union `Calls[X]` with one variant per operation (its parameters as fields), the union `Returns[X]` of their answers, `ApplyCall`, which plays a call on a provider, and `DrawCall`, which draws a call with `gen`. A model-based test plays drawn calls on two providers and compares the answers. It is the dual of a derived provider, which answers calls. See [patterns](docs/spec/patterns.md#call-derives).
+
 **Value provider**: A named record whose own value is its state, with operation functions on `P` or `*P`. A law run owns a fresh record and lends it to pointer operations; a conversion of `P` to an operation-type value moves it into a provider cell. A rewrite proof compares the entire keyed state after both sides, not a separately written model or only the provider's public reads. See [types, Laws 14](docs/spec/types.md#laws).
 
 **Provider cell**: The place a value provider's value moves to when it converts to its operation type: the operations on `*P` write it, and nothing else sees it. Only an operation type sealed in the provider's package (an unexported operation) takes a cell, and only in that package. A cell is confined to the task that made it: an escaping frame never captures it, and no type argument, package `let` or other operation type holds it. See [types, Interface assignability 6](docs/spec/types.md#interface-assignability).
@@ -215,6 +217,8 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 **Codec**: The pair a type's wire form is found by: `ParseX` decodes and `x.Wire()` encodes. A derived codec's rows are the union of its fields' rows. In the earlier language, a codec is a checked witness relating a wire type and a domain type through separately contracted decoding and encoding operations.
 
 **Go import**: `import go path`, which imports a Go package through its binding (an Ergo file of `extern go` declarations that `ergo bind go` generates; Go's standard library is embedded). The name it binds is the Go package name (`import go math/rand/v2` binds `rand`). A call into a package of the reviewed pure list charges nothing; any other Go call charges the predeclared `go.Foreign` capability, which only the entry provides. A Go pointer that is stored or returned is a `go.Ref[T]`; Ergo's `*T` stays a borrow.
+
+**C extern**: An `extern c LIB.SYMBOL func Name(sig) needs c.Foreign` declaration: a C function that a native program calls directly, in the target's C calling convention, with no Go between. Its written signature is the whole contract, its types are the C-mappable ones, and every call charges the predeclared `c.Foreign` authority, which only the entry provides. See [interop](docs/spec/interop.md#c-interop-extern-c).
 
 **Foreign fact**: A statement about what a Go function does with an operand that may change the code at its calls, such as `reads p`: the function only reads `p`. A fact is checked when the pinned Go toolchain derives it (escape analysis, read by `ergo bind go` into the binding's `// ergo:reads` line) and vouched when a reviewed row asserts it. A law can guard a fact; it never licenses one. See [interop](docs/spec/interop.md#foreign-facts).
 
@@ -515,6 +519,10 @@ The building blocks of domain-driven design, as Ergo writes them. [docs/domain.m
 **Overlap**: A wall time a zone shows twice, as 01:30 on the day clocks go back: `tz.Overlap`, with the earlier and the later instant.
 
 **Cron expression**: When a job fires, as five fields of wall time (minute, hour, day of the month, month, day of the week), `cron.Expr`, read by `cron.Parse`. It fires at wall minutes; in a zone, `cron.Next` gives each the instant `tz.Compatible` chooses, so a minute in a gap fires once, a gap late, and a minute in an overlap fires once, at its first showing. See [stdlib](docs/spec/stdlib.md#cron).
+
+**environment** (Atlas): the provided layer where a session actor's fs.Files, fs.Writes and exec.Runner act: Local, Workspace, Box, MacBox or Memory, stored as data in its thread record. The actor itself (journal, pool, approvals, kernel) stays home. Not a peer.
+
+**model route** (Atlas): the provider of a session actor's llm.Model: Direct(account), Pool(this host) or Proxied(endpoint). Every request is counted by exactly one pool.
 
 ## Earlier `.ef` language
 

@@ -1,0 +1,148 @@
+{
+  "about": "Mutants of std session, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "au2-expiry-ignored",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": "if !now.Before(expires) {",
+      "to": "if now.After(expires) {",
+      "rule": "stdlib.md session 7: a signed token is Expired at or after its expiry.",
+      "killers": [
+        "std/session:law:SignedTamperFails"
+      ]
+    },
+    {
+      "name": "au2-idle-ignored",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": " || !now.Before(r.Renewed.Add(p.idle)) {",
+      "to": " {",
+      "rule": "stdlib.md session 3: a session is Invalid at or after idle since its last renewal.",
+      "killers": [
+        "std/session:law:RenewalStaysUnderMaxAge"
+      ]
+    },
+    {
+      "name": "au2-mac-unchecked",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": "if secret == \"\" || !hmac.Equal(mac, hmac.Sum(hmac.SHA256, secret, body)) {",
+      "to": "if secret == \"\" || len(mac) < 0 || len(hmac.Sum(hmac.SHA256, secret, body)) == 0 {",
+      "rule": "stdlib.md session 7: a token with any byte changed is Tampered.",
+      "killers": [
+        "std/session:law:SignedTamperFails"
+      ]
+    },
+    {
+      "name": "au2-never-due",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": "if !now.Before(r.Renewed.Add(p.renewAfter)) {",
+      "to": "if false && !now.Before(r.Renewed.Add(p.renewAfter)) {",
+      "rule": "stdlib.md session 3: a session is Renew at or after renewAfter since its last renewal.",
+      "killers": [
+        "std/session:law:RenewalStaysUnderMaxAge"
+      ]
+    },
+    {
+      "name": "au2-old-generation-accepted",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": "if gen < k.generation {",
+      "to": "if gen < k.generation-1 {",
+      "rule": "stdlib.md session 7: a token below the keyring's generation is Retired.",
+      "killers": [
+        "std/session:law:GenerationBumpEndsTokens"
+      ]
+    },
+    {
+      "name": "au2-old-key-dropped",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": "for key in []Key{k.current}.Concat(k.older) {",
+      "to": "for key in []Key{k.current} {",
+      "rule": "stdlib.md session 7: a keyring opens tokens of its older keys.",
+      "killers": [
+        "std/session:law:OldKeyStillVerifies"
+      ]
+    },
+    {
+      "name": "au2-renewal-past-maxage",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": "if r.Revision < floor || !now.Before(r.Created.Add(p.maxAge)) || ",
+      "to": "if r.Revision < floor || ",
+      "rule": "stdlib.md session 3: a session is Invalid at or after maxAge since it began, renewed or not.",
+      "killers": [
+        "std/session:law:RenewalStaysUnderMaxAge"
+      ]
+    },
+    {
+      "name": "au2-revision-ignored",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": "if r.Revision < floor || ",
+      "to": "if ",
+      "rule": "stdlib.md session 5: a session below the subject's revision floor is Invalid.",
+      "killers": [
+        "std/session/memory:law:session.Store.RevisionEndsEverySession"
+      ]
+    },
+    {
+      "name": "au2-revoke-says-held",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": "return (Ended{Held: false}, st, false)",
+      "to": "return (Ended{Held: true}, st, false)",
+      "rule": "stdlib.md session 5: Revoke is whether there was a session.",
+      "killers": [
+        "std/session/memory:law:session.Store.RevokedNeverVerifies"
+      ]
+    },
+    {
+      "name": "au2-rotation-keeps-renewed",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": "Created: live.Value.Created, Renewed: r.Now}",
+      "to": "Created: live.Value.Created, Renewed: live.Value.Renewed}",
+      "rule": "stdlib.md session 3: a rotation sets Renewed to its time.",
+      "killers": [
+        "std/session:law:RenewalStaysUnderMaxAge"
+      ]
+    },
+    {
+      "name": "au2-token-stored",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": "try s.Establish(DigestOf(t), subject, revision, time.Clock.Now())",
+      "to": "try s.Establish(Digest{sum: t.text}, subject, revision, time.Clock.Now())",
+      "rule": "stdlib.md session 1: the store keeps the token's digest, and Check finds the session by it.",
+      "killers": [
+        "std/session/memory:law:StartChecksValid"
+      ]
+    },
+    {
+      "name": "au2-two-rotation-winners",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": "\t\t\tst.sessions = st.sessions.Delete(r.Old.sum)\n",
+      "to": "\n",
+      "rule": "stdlib.md session 4: after a rotation the old digest verifies Invalid and a second rotation of it is a Conflict.",
+      "killers": [
+        "std/session/memory:law:session.Store.RotateMovesTheSession"
+      ]
+    },
+    {
+      "name": "au2-verify-after-revoke",
+      "origin": "wf10 MCP-AUTH-AGENT AU2",
+      "file": "std/session/session.ergo",
+      "from": "\t\tst.sessions = st.sessions.Delete(v.Digest.sum)\n",
+      "to": "\n",
+      "rule": "stdlib.md session 5: after Revoke the digest verifies Invalid.",
+      "killers": [
+        "std/session/memory:law:session.Store.RevokedNeverVerifies"
+      ]
+    }
+  ]
+}

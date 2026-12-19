@@ -1,0 +1,28 @@
+// Providers cmp.Order's laws must refute: Cycle is not transitive and
+// Twisted puts a value after itself. A ledger row whose mutant weakens
+// one of the laws names this program and the law as its killer
+// (refute:conformance/laws/refute/std/cmp-order:cmp.Order.Transitive).
+import cmp
+
+type Cycle {} implements cmp.Order[int]
+
+func Compare(_ Cycle, a int, b int) int {
+	let x = ((a % 3) + 3) % 3
+	let y = ((b % 3) + 3) % 3
+	if x == y {
+		return 0
+	}
+	if (x+1)%3 == y {
+		return -1
+	}
+	1
+}
+
+type Twisted {} implements cmp.Order[int]
+
+func Compare(_ Twisted, a int, b int) int {
+	if a == b {
+		return 1
+	}
+	cmp.Compare(a, b)
+}

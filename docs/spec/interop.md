@@ -352,3 +352,84 @@ Status: **implemented** (STD-NOPRIV NP4e; GAP17). A provider of an Ergo operatio
 5. **Limits.** An adapter's method runs on the converting task; a Go interface value that Go keeps and calls after that task ended runs on the ended task (as an escaping callback would; IG6). An exported function over an Ergo record, union, Map or function is not exported in v1. Two Ergo libraries in one Go program each carry the runtime under the one module path `github.com/cevr/ergo`, so they must be built by the same compiler.
 
 *Prior art:* Gleam and ReScript export every public function in the host's module format (an Erlang function, a JS export) with no wrapper; cgo's `//export` and Kotlin/Native's framework export write a C-callable wrapper per function, as `ergo lib` writes a Go one; Effect's `runtime.runPromise` takes an `AbortSignal` that interrupts the fiber, as the `ctx` does here; Kotlin's `runBlocking` runs a coroutine on the calling thread. Elixir has no inbound case: Erlang calls Elixir as any module.
+
+## C interop: `extern c`
+
+This section is the design of a direct C call on the native route: a program declares a C function and calls it, and the call is a SysV AMD64 or AAPCS64 call to the C symbol, with no Go between the two. It is the outbound half of the C ABI of the [native backend units](../specs/native-backend/units.md) (NB-3). Nothing here is built yet: at the parser `extern c` is S001 "expected \"go\", found \"c\"". The program that holds the design to its word is `compiler/nb2/testdata/cabs.ergo` (it calls `abs` and prints 42); the implementing rows are in the run's EXTERN-C roadmap. Go is the floor the design is measured against: cgo pays a stack switch and a scheduler hand-off on every call, purego a reflective trampoline; a direct call pays neither.
+
+### The declaration
+
+```
+extern c LIB.SYMBOL func Name(params) Result needs c.Foreign
+extern c LIB.SYMBOL func Name(params) fails c.Status needs c.Foreign
+extern c LIB type Name
+```
+
+- `LIB` is a link name and `SYMBOL` the C symbol, as written in C (no leading underscore: the darwin link adds Mach-O's). `extern c libc.abs func cAbs(x int32) int32 needs c.Foreign` binds C's `int abs(int)`.
+- `Name` is the Ergo name; `pub` exports it as any function. The written signature is the whole contract: the checker reads no C header. A header is read only by `ergo bind c` (`compiler/bindc`), which writes these declarations (below, Generated bindings).
+- `extern c LIB type Name` declares an opaque C type: its values are pointers C made, which Ergo only stores, compares to each other and passes back. It has no fields, no zero value and no arithmetic; a result that C may return as NULL is declared `Option[Name]` (NULL is `None`, the pointer niche).
+- A generic `extern c`, a method form (`func (r R) M`), `let`, a variadic C function and `defects` are S108 at the declaration, each naming the form.
+
+### Types
+
+The Ergo type of a parameter or result decides its C type and its class in the C calling convention. Only these types appear in an `extern c` signature:
+
+| Ergo | C | passed as |
+| --- | --- | --- |
+| `int8` `int16` `int32` `int64` `int` | `int8_t` `int16_t` `int32_t` (`int`) `int64_t` `int64_t` (`long`, `ptrdiff_t`) | an integer word, extended by sign to 64 bits by the caller |
+| `uint8` `uint16` `uint32` `uint64` | `uint8_t` `uint16_t` `uint32_t` `uint64_t` (`size_t`) | an integer word, extended by zero |
+| `bool` | `bool` (`_Bool`) | an integer word, 0 or 1 |
+| `float32` `float64` | `float` `double` | a float register |
+| an `extern c` type `H`, `Option[H]` | `H *` | an integer word (NULL is `None`) |
+| `string`, `[]byte` (parameter only) | `const uint8_t *p, size_t n` | two integer words, zero copy |
+| `mut []byte` (parameter only) | `uint8_t *p, size_t n` | two integer words, zero copy; C may write the n bytes |
+| `c.CString` (parameter only) | `const char *` | one integer word: a NUL-terminated copy |
+| `mut T`, T a type of the rows above but the slices (parameter only) | `T *` | an integer word: the address of a slot the call writes (an out parameter) |
+| `c.Chars` (result only) | `const char *` | an opaque pointer; `c.Text(p)` copies it to the NUL |
+
+A result is a type of the scalar and handle rows, or none. Every other Ergo type in an `extern c` signature is S108 at the type, naming it and the way out: a record or tuple ("C sees no Ergo layout: pass its fields, or declare an opaque type"), a sum type, `Map`, a function or closure ("a callback is a function C calls: `ergo bind c` writes its trampoline"), an interface, an operation type, `Option` of a non-handle, a generic parameter, `string` or a slice as a result. A C aggregate passed by value is S109 (the classifier, `compiler/nb2/emit`'s `CArg` MEMORY class, exists; the declaration form for it does not). The narrow-integer rule is the caller's on both ABIs: the caller extends every argument word and re-extends a narrow result from its declared width, so neither side trusts the other's upper bits (Apple arm64 requires the caller's extension; SysV and Linux AAPCS64 leave it unspecified).
+
+### Pointers and ownership
+
+- **Borrowed for the call.** A `string` or slice argument passes its data pointer and length, with no copy (the (ptr, len) rule). The pointer is valid for the call only: C must not keep it, and an `extern c` declaration promises that it does not. Ergo cannot check C, so the promise is the declaration's, as a `trust go` line is a module's: a module that declares `extern c` needs its `link c` line in the root `ergo.mod` (Linking), which is that trust. A `string` and an immutable slice are `const` to C; a `mut []byte` is written in place, in its length only, and its owner sees the bytes after the call.
+- **The empty case.** An empty string or slice passes a non-NULL pointer (to a static zero byte) and length 0, since C functions that take (ptr, len) may still read `*p`.
+- **`c.CString`.** A NUL-terminated copy made for the call, on the stack when it fits the frame's scratch, else in the call's arena, freed when the call returns. A string with an interior NUL cannot be one: the call fails `c.InteriorNul{Param string}`, which the declaration's row carries and the caller must catch or list. Nothing is silently cut at a NUL.
+- **Out parameters.** A `mut T` argument is the address of the caller's slot; the call writes it, and the checker treats the slot as written by the call (definite initialisation holds for a `let mut x int32` declared before it).
+- **Handles and results.** A handle C returns is owned by C's library; its release is a declared C function (`sqlite3_close`). Ergo does not free it. A `c.Chars` result is C's: `c.Text(p) string` copies to the NUL; freeing the C buffer, when C says the caller must, is a declared call of its free function. Generated bindings wrap each handle in a resource whose `Close` calls the release, so a program that uses `ergo bind c` output never sees a raw handle ([resources.md](resources.md)).
+
+### Rows
+
+- Every `extern c` function needs `c.Foreign`, the predeclared authority to run C code no one reviewed, and its declaration writes it: `extern c libc.abs func cAbs(x int32) int32 needs c.Foreign` is the full form, and one without it is S108 "an extern c function needs c.Foreign: C is not checked". There is no reviewed pure tier for C: `abs` is charged as `sqlite3_exec` is.
+- `c.Foreign` follows `go.Foreign`'s rules ([rows.md](rows.md), Entry 4 and Capability safety 4): only the entry provides it, `main` lists it, no context binds it, a `test` never holds it and a law case's harness does. A caller that does not hold it is S102 at the call, by the rule that charges every extern's written row to its caller (`compiler/check/rows`'s `StdExternCallerMustHoldItsAuthority`).
+- **Failure.** A C function reports failure by its result. A declaration that writes `fails c.Status` returns an integer status: 0 is success and the call returns no value; any other value makes the call fail `c.Status{Code int64}`, a typed failure that the caller catches or lists. A C function whose success is not only 0 (`sqlite3_step` returns `SQLITE_ROW` and `SQLITE_DONE`) returns its integer plainly, and the Ergo wrapper over it (written, or generated by `ergo bind c` from the contract's status codes) maps each code to a closed union. `errno` is not read: a binding that needs it declares the library's own accessor.
+
+### Blocking, tasks and actors
+
+A C call runs on the calling runtime thread and holds it until C returns. The scheduler cannot preempt C, so a call that waits (I/O, a lock, a sleep) stalls every fiber of that thread. Until the runtime hands a thread in C to another worker (a later row: `ergo_c_enter` and `ergo_c_leave` around the call, as Go's `entersyscall` does), an `extern c` call inside a task body (`task.Go`) or an actor's handler is S108 "a C call may block this thread's scheduler: only main and functions it calls directly may call extern c" unless the declaration's doc comment carries `// ergo:wait none (vouched: REASON)`, the vouched form `ergo bind go` writes for a memory-only Go function ([Purity and authority](#purity-and-authority)). `abs`, `strlen` and `memcmp` are `wait none`; `sqlite3_exec` is not.
+
+### Calls on each ABI
+
+The call is the emitter's C call (`compiler/nb2/emit/extern.ergo`, `callC`), the one the runtime's own C entries use, with the symbol left undefined for the link. Caller-saved registers live across it are spilled; the stack is 16-byte aligned at the call.
+
+- **SysV AMD64** (linux/amd64): integer words in rdi, rsi, rdx, rcx, r8, r9, then the stack in 8-byte slots; floats in xmm0 to xmm7; the result in rax (and rdx) or xmm0; rbx, rbp and r12 to r15 survive. No variadic call, so al is not set.
+- **AAPCS64** (linux/arm64): integer words in x0 to x7, floats in v0 to v7, then the stack in 8-byte slots; the result in x0 or v0; x19 to x28 survive; x18 is not used by emitted code.
+- **Apple arm64** (darwin/arm64): AAPCS64 with Apple's changes: stack arguments packed at their natural size and alignment, not 8-byte slots, and the caller's extension of narrow arguments to 32 bits (the caller extends to 64, which covers it). The symbol is `_SYMBOL`.
+
+### Linking
+
+`LIB` names where the symbol comes from:
+
+- `libc` is the C library: `libc.so.6` on Linux, `libSystem` on darwin. It needs no `ergo.mod` line.
+- Any other `LIB` needs a line of the root module's `ergo.mod`: `link c LIB static PATH` (an `ar` archive or object, relative to the module, read by `compiler/objfmt`'s archive reader and linked in) or `link c LIB shared SONAME` (a shared library by name: `libsqlite3.so.0`; on darwin an install name, `/usr/lib/libsqlite3.dylib`). A missing line is S108 at the declaration, "LIB names no link c line of the root ergo.mod". Only the root's lines count, as for `trust go`.
+- **On darwin** the executable already binds libSystem through dyld (`compiler/objfmt/machoexec.ergo`); an `extern c libc` symbol joins the list it binds, and a shared library adds an `LC_LOAD_DYLIB`.
+- **On Linux** the native executable is static and owns the thread pointer (`compiler/nativeabi/thread.ergo`): the runtime's thread block is at `%fs` (`TPIDR_EL0` on arm64), which C's thread-local storage (`errno`, `malloc`'s arenas) also needs. A program whose closure holds an `extern c` of a shared library or of `libc` is linked **hosted**: a dynamic executable (`PT_INTERP`, `DT_NEEDED`, a GOT the loader fills at start, `DT_FLAGS BIND_NOW`) whose thread pointer is libc's, with the runtime's block reached through one initial-exec thread-local slot, as the darwin build reaches it through its TSD slot today, and whose runtime threads are started by `pthread_create`, so C sees a C thread on every thread. A program with only `static` lines and no `libc` symbol stays static and freestanding. Hosted and static are chosen by the closure, never by a flag.
+
+### Generated bindings
+
+`ergo bind c` reads a C11 header and its contract JSON (`compiler/bindc`: handles, out parameters, `in_buffer` and `out_buffer`, status codes, callbacks) and writes, beside today's Go file of trampolines, an Ergo file of `extern c` declarations and the wrappers over them: each status function as `fails c.Status` or a closed union, each `in_buffer` as a `string` or `[]byte` parameter (the (ptr, len) rule), each handle as an `extern c` type wrapped in a resource. When the native route builds every user of a binding, the Go file and its `extern go` declarations are deleted. The first header is `sqlite3.h`'s `sqlite3_open`, `sqlite3_exec` and `sqlite3_close`.
+
+### The Go route
+
+The Go route lowers no `extern c`: a program that declares one is native only, and `ergo build` on the Go route refuses it with S109 "extern c is native only". The agreement run holds such a program to its recorded observation (`compiler/nb2/testdata/want/NAME.obs`), not to Go.
+
+*Prior art:* Zig's `extern fn` (optionally `extern "c"`) declares a C function with a written signature and links it by name (`-lc`, `linkSystemLibrary`), lowering to a direct call in the target's C convention, with no wrapper and no check of the C side; Ergo takes the direct call and the link by name and adds the row. Roc keeps C out of applications altogether: only a platform (host) declares foreign functions, and the application reaches them through the platform's effects, so an application's type says which host powers it. Gleam's `@external(erlang, "m", "f")` and ReScript's `external f: t = "f"` bind one host function with a trusted written type; neither checks the host, and a C function reaches Gleam only as an Erlang NIF, whose scheduler rule (a NIF must return within a millisecond or be a dirty NIF) is the rule of Blocking above. Elixir reaches C through a NIF (loaded with `:erlang.load_nif`, run on the scheduler thread, able to crash the VM) or a Port (a separate OS process, isolated and slower). Rust's `extern "C"` blocks are `unsafe` to call and link through `#[link(name = ...)]`; Swift's Clang importer reads headers directly. Ergo writes the signature (as Zig, Gleam and ReScript), charges the authority to call it in the caller's row (as no other here does), and generates declarations from a header and contract (as `ergo bind go` does for Go).

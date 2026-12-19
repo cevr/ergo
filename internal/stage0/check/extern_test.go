@@ -1217,6 +1217,21 @@ func main() {
 	use(Mine)
 }
 `,
+	"term.Poller": `import io
+import option
+import term
+
+type Mine {} implements term.Poller
+
+func PollKey(_ Mine, timeout duration) option.Option[term.Key] fails io.ReadFailed { option.None }
+func Wake(_ Mine) {}
+
+func use(_ term.Poller) {}
+
+func main() {
+	use(Mine)
+}
+`,
 	// std term: open; a program may decide colour its own way, as Always,
 	// Never and Detect's provider do.
 	"term.Colors": `import term
@@ -1348,62 +1363,6 @@ func Detach(m own Mine) exec.DetachedRun fails exec.Failed { Close(m); exec.Fail
 func Close(_ Mine) {}
 
 func use(r exec.Running) { _ = r.Wait() }
-
-func main() {
-	use(Mine)
-}
-`,
-	"exec.PTY": `import exec
-
-type Mine {} implements Closer
-
-func Fd(_ Mine) int { -1 }
-func DupFD(_ Mine) int fails exec.Failed | exec.Unsupported { -1 }
-func SlavePath(_ Mine) string { "" }
-func CloseSlave(_ Mine) {}
-func Size(_ Mine) exec.Winsize fails exec.Failed | exec.Unsupported { exec.Winsize{Rows: 0, Cols: 0, XPixels: 0, YPixels: 0} }
-func Resize(_ Mine, _ exec.Winsize) fails exec.Failed | exec.Unsupported {}
-func Read(_ Mine) string fails exec.Failed | exec.Unsupported { "" }
-func Write(_ Mine, _ string) fails exec.Failed | exec.Unsupported {}
-func Close(_ Mine) {}
-
-func use(p exec.PTY) { _ = p.Fd() }
-
-func main() {
-	use(Mine)
-}
-`,
-	"exec.Pipe": `import exec
-
-type Mine {} implements Closer
-
-func Fd(_ Mine) int { -1 }
-func DupFD(_ Mine) int fails exec.Failed | exec.Unsupported { -1 }
-func Read(_ Mine) string fails exec.Failed | exec.Unsupported { "" }
-func Write(_ Mine, _ string) fails exec.Failed | exec.Unsupported {}
-func Close(_ Mine) {}
-
-func use(p exec.Pipe) { _ = p.Fd() }
-
-func main() {
-	use(Mine)
-}
-`,
-	"exec.DetachedRun": `import exec
-import option
-
-type Mine {} implements Closer
-
-func Info(_ Mine) exec.Detached { exec.Detached{Pid: 0, Start: 0, Name: ""} }
-func BufferedStdout(_ Mine) string { "" }
-func BufferedStderr(_ Mine) string { "" }
-func TakeStdin(_ Mine) option.Option[exec.Pipe] { option.None }
-func TakeStdout(_ Mine) option.Option[exec.Pipe] { option.None }
-func TakeStderr(_ Mine) option.Option[exec.Pipe] { option.None }
-func IntoDetached(m own Mine) exec.Detached { Close(m); exec.Detached{Pid: 0, Start: 0, Name: ""} }
-func Close(_ Mine) {}
-
-func use(d exec.DetachedRun) { _ = d.Info() }
 
 func main() {
 	use(Mine)
@@ -1817,6 +1776,25 @@ func main() {
 	use(Mine)
 }
 `,
+	// std fs Shm: shmCreate's extern makes the Shm, and runtimeOnly seals it.
+	"fs.Shm": `import fs
+
+type Mine {}
+
+func Close(_ Mine) {}
+func Size(_ Mine) int fails fs.ShmFailed { 0 }
+func Resize(_ Mine, size int) fails fs.ShmFailed {}
+func DupFD(_ Mine) int fails fs.ShmFailed { 0 }
+func Write(_ Mine, off int, src string) fails fs.ShmFailed {}
+func WriteBGRA(_ Mine, dstOff int, dstStride int, rgba string, srcW int, x0 int, y0 int, x1 int, y1 int) fails fs.ShmFailed {}
+func Read(_ Mine, off int, n int) string fails fs.ShmFailed { "" }
+
+func use(s fs.Shm) { _ = s.Size() catch { case fs.ShmFailed: 0 } }
+
+func main() {
+	use(Mine)
+}
+`,
 	"ui/layout.Measure": `import ui/layout
 
 type Mine {} implements layout.Measure
@@ -2099,6 +2077,17 @@ func Edge(_ Mine) {}
 func Hold(_ Mine) {}
 func Release(_ Mine) {}
 func use(p pace.Pacing) { p.Edge() }
+func main() {
+	use(Mine)
+}
+`,
+	// std pace Heap: open; AtEdges reads the host through it (pace.HostHeap)
+	// and a law binds a scripted model of it.
+	"pace.Heap": `import pace
+type Mine {} implements pace.Heap
+func Reading(_ Mine) int64 { 0 }
+func GiveBack(_ Mine) {}
+func use(h pace.Heap) { h.GiveBack() }
 func main() {
 	use(Mine)
 }
@@ -2711,8 +2700,10 @@ var openStd = map[string]bool{
 	"io.Source":             true,
 	"bench.Meter":           true,
 	"pace.Pacing":           true,
+	"pace.Heap":             true, // open: std provides it (pace.HostHeap), and a law or a program binds its own
 	"term.Colors":           true,
 	"term.Depth":            true,
+	"term.Poller":           true, // open: std provides it twice (term.Host, term.Script), and a program's terminal may poll its own way
 	"code.Reader":           true,
 	"code.Files":            true,
 	"code.Checker":          true,

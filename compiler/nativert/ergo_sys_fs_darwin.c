@@ -41,6 +41,7 @@ int64_t ergo_sys_renameat2(int32_t olddirfd, const char *oldpath, int32_t newdir
 int64_t ergo_sys_fchmodat(int32_t dirfd, const char *path, uint32_t mode);
 int64_t ergo_sys_fchmod(int32_t fd, uint32_t mode);
 int64_t ergo_sys_fsync(int32_t fd);
+int64_t ergo_sys_fdatasync(int32_t fd);
 int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
 int64_t ergo_sys_lseek(int32_t fd, int64_t off, int32_t whence);
 int64_t ergo_sys_symlinkat(const char *target, int32_t dirfd, const char *path);
@@ -482,8 +483,8 @@ int64_t ergo_sys_fchmod(int32_t fd, uint32_t mode) {
     return neg_errno((int64_t)fchmod(fd, (mode_t)mode));
 }
 
-/* Go's File.Sync on darwin (internal/poll): F_FULLFSYNC, which flushes
-   the drive's cache as fsync(2) here does not; fsync where the file
+/* Go's File.Sync and SyncData on darwin (internal/poll): F_FULLFSYNC, which
+   flushes the drive's cache as fsync(2) here does not; fsync where the file
    system has no full sync (ENOTSUP, an SMB mount). */
 int64_t ergo_sys_fsync(int32_t fd) {
     if (fcntl(fd, F_FULLFSYNC, 0) == 0) {
@@ -493,6 +494,10 @@ int64_t ergo_sys_fsync(int32_t fd) {
         return -(int64_t)errno;
     }
     return neg_errno((int64_t)fsync(fd));
+}
+
+int64_t ergo_sys_fdatasync(int32_t fd) {
+    return ergo_sys_fsync(fd);
 }
 
 /* arc4random_buf never fails and never blocks. */

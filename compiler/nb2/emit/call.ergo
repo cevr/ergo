@@ -195,6 +195,8 @@ func emitCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		try refLoad(c, e, ins)
 	} else if op == mir.ORefStore {
 		try refStore(c, e, ins)
+	} else if op == mir.ORefField {
+		try refField(c, e, ins)
 	} else if op == mir.OClosure || op == mir.OFuncRef {
 		try makeClosure(c, e, ins)
 	} else if op == mir.OCallClo {
@@ -250,6 +252,9 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 		loadTo(*c, e, reg, env, 0, 8, false)
 		e.Load(t, c.regs.args[0], 0, 8, false)
 		e.CallReg(t)
+		if c.rcMode && !c.probing {
+			unwindRecordClo(c, e.Pc())
+		}
 	} else {
 		e.Call(c.fnSyms[ins.A])
 	}
@@ -1258,4 +1263,37 @@ func refStore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		e.Store(t, p, off, w)
 		off = off + w
 	}
+}
+
+// refField is ORefField: ins.D is the ref ins.A plus the offset of field
+// ins.B in the record or tuple A addresses (the layout OField and
+// OSetField read, Fields[B].Off), the place Go's &p.l names. refLoad and
+// refStore take it as they take a slot's ref: they size by the ref's
+// element type, the field's. A boxed field's value lives in a heap box,
+// not in the record, so no ref reaches it: refused by name (the
+// interpreter's defect "nb2: a ref into a boxed field").
+func refField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let rt = typeOf(*c, ins.A)
+	if rt.Kind != mir.KRef {
+		return refuse(*c, "reffield", "source is \(rt.Name), not a ref")
+	}
+	let at = c.P.Types.Types[rt.Elem]
+	if at.Kind != mir.KRecord && at.Kind != mir.KTuple {
+		return refuse(*c, "reffield", "source addresses \(at.Name), not a record or tuple")
+	}
+	if ins.B < 0 || ins.B >= at.Fields.Len() {
+		return refuse(*c, "reffield", "field index \(ins.B) out of range for \(at.Name)")
+	}
+	if mir.Boxed(c.P.Types, rt.Elem, ins.B) {
+		return refuse(*c, "reffield", "a ref into a boxed field")
+	}
+	let f = at.Fields[ins.B]
+	let dt = typeOf(*c, ins.D)
+	if dt.Kind != mir.KRef || dt.Elem != f.T {
+		return refuse(*c, "reffield", "destination is \(dt.Name), not a ref of field \(f.Name)'s type")
+	}
+	let p = scratch(*c, 0)
+	loadTo(*c, e, p, ins.A, 0, 8, false)
+	e.AddrOf(p, p, f.Off)
+	storeFrom(*c, e, ins.D, 0, p, 8)
 }

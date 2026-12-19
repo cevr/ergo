@@ -66,6 +66,18 @@ law MaxMinSplit(a int, b int) { Max(a, b) == Max(b, a) && Min(a, b) == Min(b, a)
 // LessIsCompareBelowZero: Less is Compare's -1.
 law LessIsCompareBelowZero(a string, b string) { Less(a, b) == (Compare(a, b) < 0) }
 
+// NaNIsFirst: at floats a NaN is before every other value and ties a
+// NaN, in Compare, Less and Natural alike, as Go's cmp.Compare and
+// cmp.Less order it. A generated float is seldom a NaN, so the law makes
+// one.
+law NaNIsFirst(f float64) {
+	let zero = 0.0
+	let nan = zero / zero
+	let x = if f != f { 0.0 } else { f }
+	let nat = Natural[float64]
+	Compare(nan, x) == -1 && Compare(x, nan) == 1 && Compare(nan, nan) == 0 && Less(nan, x) && !Less(x, nan) && !Less(nan, nan) && nat.Compare(nan, nan) == 0 && nat.Compare(nan, x) == -1
+}
+
 // Order is an order on T as a provider (#211; CONSTRAINTS C3; Effect's
 // Order<A>, the compare of Go's slices.SortFunc). Compare is negative
 // when a is before b, positive when a is after b, and 0 when neither is.
@@ -143,6 +155,10 @@ law NaturalFloatIsAnOrder(a float64, b float64, c float64) { isOrder(Natural[flo
 
 // ReverseOfNaturalIsAnOrder: Reverse of an order meets Order's laws.
 law ReverseOfNaturalIsAnOrder(a int, b int, c int) { isOrder(Reverse[int, Natural[int]]{Of: Natural[int]}, a, b, c) }
+
+// ReverseIsBackwards: Reverse of an order puts b before a where the
+// order puts a before b.
+law ReverseIsBackwards(a int, b int) { Reverse[int, Natural[int]]{Of: Natural[int]}.Compare(a, b) == Compare(b, a) }
 
 // ReverseTwiceIsTheOrder: Reverse of Reverse of an order is the order.
 law ReverseTwiceIsTheOrder(a int, b int) { Reverse[int, Reverse[int, Natural[int]]]{Of: Reverse[int, Natural[int]]{Of: Natural[int]}}.Compare(a, b) == Compare(a, b) }

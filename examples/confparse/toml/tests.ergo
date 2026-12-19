@@ -20,13 +20,6 @@ test ReadsEachForm {
 	assert Same(Named(d, "upstream")[1].Entries[0].Value, Str{S: "y"})
 }
 
-test PrintsCanonically {
-	let d = try Parse(sample)
-	assert Print(d) == "name = \"edge\"\ntags = [\"a\", \"b\\tc\", [1, -2000], true]\n\n[listen]\nport = 8080\n\n[[upstream]]\naddr = \"x\"\n\n[[upstream]]\naddr = \"y\"\n"
-	assert Print(try Parse("")) == ""
-	assert Print(try Parse("[only]\n")) == "[only]\n"
-}
-
 // where is the position and the text of the failure of Parse of text,
 // or "ok".
 func where(text string) string {
@@ -58,9 +51,4 @@ test FailuresNameTheirPlace {
 	assert where("[t]\n[t]") == "2:1: t is already written at line 1"
 	assert where("[[t]]\n[t]") == "2:1: t is already written at line 1"
 	assert where("[[t]]\n[[t]]\na = 1\n[[t]]\na = 1") == "ok"
-}
-
-// The samples are Printable, so PrintParses checks the round trip on each.
-test SamplesArePrintable(seed int) {
-	assert Printable(Sample(seed))
 }

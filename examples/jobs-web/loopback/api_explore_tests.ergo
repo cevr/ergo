@@ -4,6 +4,7 @@ import jobsweb/jobs
 import jobsweb/jobs/jobsapi
 import jobsweb/jobs/jobsrpc
 import jobsweb/memory
+import json
 import machines
 import maps
 import option
@@ -114,60 +115,68 @@ func drawJWRequest() jobsapi.Request needs gen.Draws {
 	}
 }
 
+func apiExploreTestsWithin(run func(e testing.ApiExploration[string, jobsapi.Request, jobsapi.Outcome]) bool needs gen.Draws) bool fails testing.Refused needs gen.Draws {
+	let refMem = memory.New()
+	let hubMem = memory.New()
+	let rpcMem = memory.New()
+	let model = testing.ApiModel[string, jobsapi.Request, jobsapi.Outcome]{
+		Start: "",
+		Offer: func(cur string) jobsapi.Request needs gen.Draws {
+			let _ = cur
+			drawJWRequest()
+		},
+		Fold: func(cur string, req jobsapi.Request) (string, jobsapi.Outcome) {
+			let _ = cur
+			let out = with context { jobs.Jobs: refMem } { jobsapi.Call(req) }
+			(jobs.Summary(refMem.List()), out)
+		},
+	}
+	let runners = []testing.TransportRunner[jobsapi.Request, jobsapi.Outcome, string]{
+		testing.TransportRunner[jobsapi.Request, jobsapi.Outcome, string]{
+			Name:  "hub",
+			Carry: func(c jobsapi.Request) jobsapi.Outcome fails testing.Refused {
+				with context { jobs.Jobs: hubMem } { jobsapi.Call(c) }
+			},
+			Snap: func() string { jobs.Summary(hubMem.List()) },
+		},
+		testing.TransportRunner[jobsapi.Request, jobsapi.Outcome, string]{
+			Name:  "rpc",
+			Carry: func(c jobsapi.Request) jobsapi.Outcome fails testing.Refused {
+				try testing.CarryTransport(jobsrpc.Wire, c, func(r jobsapi.Request) jobsapi.Outcome {
+					with context { jobs.Jobs: rpcMem } { jobsapi.Call(r) }
+				})
+			},
+			Snap: func() string { jobs.Summary(rpcMem.List()) },
+		},
+	}
+	run(testing.ApiExploration[string, jobsapi.Request, jobsapi.Outcome]{Model: model, Runners: runners})
+}
+
+func apiExploreTestsWireOut(o jobsapi.Outcome) string { json.Encode(json.Codec[jobsapi.Outcome]{MaxBytes: 0, MaxDepth: 0}, o) }
+
+func apiExploreTestsWireReq(c jobsapi.Request) string { json.Encode(json.Codec[jobsapi.Request]{MaxBytes: 0, MaxDepth: 0}, c) }
+
+func apiExploreTestsShowState(s string) string { json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s) }
+
+// ExploreJobsWebTransports: drawn call sequences through the hub and the
+// generated RPC Wire agree step for step with the reference fold; a
+// divergence is printed as its shrunk calls replayed on the transport.
 law ExploreJobsWebTransports(seed int) {
 	let s = ((seed % 50) + 50) % 50
-	let cfg = gen.Config{Seed: uint64(s + 1), Cases: 5, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
-	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		let refMem = memory.New()
-		let hubMem = memory.New()
-		let rpcMem = memory.New()
-		let model = testing.ApiModel[string, jobsapi.Request, jobsapi.Outcome]{
-			Start: "",
-			Offer: func(cur string) jobsapi.Request needs gen.Draws {
-				let _ = cur
-				drawJWRequest()
-			},
-			Fold: func(cur string, req jobsapi.Request) (string, jobsapi.Outcome) {
-				let _ = cur
-				let out = with context { jobs.Jobs: refMem } { jobsapi.Call(req) }
-				(jobs.Summary(refMem.List()), out)
-			},
-		}
-		let runners = []testing.TransportRunner[jobsapi.Request, jobsapi.Outcome, string]{
-			testing.TransportRunner[jobsapi.Request, jobsapi.Outcome, string]{
-				Name:  "hub",
-				Carry: func(c jobsapi.Request) jobsapi.Outcome fails testing.Refused {
-					with context { jobs.Jobs: hubMem } { jobsapi.Call(c) }
-				},
-				Snap: func() string { jobs.Summary(hubMem.List()) },
-			},
-			testing.TransportRunner[jobsapi.Request, jobsapi.Outcome, string]{
-				Name:  "rpc",
-				Carry: func(c jobsapi.Request) jobsapi.Outcome fails testing.Refused {
-					try testing.CarryTransport(jobsrpc.Wire, c, func(r jobsapi.Request) jobsapi.Outcome {
-						with context { jobs.Jobs: rpcMem } { jobsapi.Call(r) }
-					})
-				},
-				Snap: func() string { jobs.Summary(rpcMem.List()) },
-			},
-		}
-		testing.ExploreTransports(model, runners, 6) catch {
-		case testing.TransportDiverged[jobsapi.Request, string], testing.Refused:
-			return false
-		}
-		true
-	})
-	match outcome {
-	case gen.Held:
-		true
-	case gen.Refuted, gen.GaveUp:
-		false
+	let cfg = gen.Config{..gen.Defaults(), Seed: uint64(s + 1), Cases: 5, MaxDraws: 512, MaxRejected: 10}
+	let d = testing.FirstTransportDivergence(apiExploreTestsWithin, 6, cfg, apiExploreTestsWireOut, "jobsapi.Request", apiExploreTestsWireReq, apiExploreTestsShowState)
+	match d {
+	case option.Some[string] as t:
+		assert t.Value == ""
+	case option.None:
 	}
+	assert d == option.None
+	true
 }
 
 law JobsWebWireLaws(seed int) {
 	let s = ((seed % 50) + 50) % 50
-	let cfg = gen.Config{Seed: uint64(s + 1), Cases: 8, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
+	let cfg = gen.Config{..gen.Defaults(), Seed: uint64(s + 1), Cases: 8, MaxDraws: 512, MaxRejected: 10}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		let mut st = jwApiState{runs: Map[int, job.Run]{}, last: 0}
 		for _ in 0..4 {

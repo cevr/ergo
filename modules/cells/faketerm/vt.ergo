@@ -1,0 +1,868 @@
+// FakeTerminal is the terminal at the other end of the host, in memory
+// (NATIVE-HOSTS; stdlib.md, UI cell host 8): a VT peer that reads the
+// bytes a program writes (cells, cursor, modes, the Kitty keyboard stack,
+// synchronized updates, OSC 9 announcements) and sends the bytes a
+// person's keys, mouse and resizes make. It implements term.Terminal,
+// term.Poller, io.Stdout and TerminalPeer.
+
+import github.com/cevr/ergo/modules/cells/grid
+import github.com/cevr/ergo/modules/cells/session
+import io
+import option
+import strings
+import sync
+import term
+import text
+import utf8
+
+// vtVisual is what the screen shows: the primary and alternate buffers,
+// which one is shown, the cursor and whether the cursor is visible.
+type vtVisual {
+	primary   grid.Grid,
+	alternate grid.Grid,
+	alt       bool,
+	col       int,
+	row       int,
+	visible   bool,
+}
+
+// vtState is the terminal's whole mutable state, shared by every copy of
+// a FakeTerminal.
+type vtState {
+	size      term.Window,
+	vis       vtVisual,
+	stage     vtVisual,
+	inSync    bool,
+	mouse1000 bool,
+	mouse1002 bool,
+	mouse1003 bool,
+	focus     bool,
+	paste     bool,
+	kitty     []int,
+	osc       []string,
+	rawDepth  int,
+	input     string,
+	hasWinch  bool,
+	winch     term.Window,
+	pending   string,
+}
+
+// FakeTerminal is the in-memory VT terminal peer.
+type FakeTerminal { state sync.Ref[vtState] } implements term.Terminal, term.Poller, io.Stdout, TerminalPeer
+
+// vtClone copies a grid's cells so a staged frame and the visible screen
+// never share one backing slice.
+func vtClone(g grid.Grid) grid.Grid {
+	let mut cells = []grid.Cell{}
+	for c in g.Cells {
+		cells = cells.Append(c)
+	}
+	grid.Grid{Cols: g.Cols, Rows: g.Rows, Cells: cells}
+}
+
+func vtCloneVisual(v vtVisual) vtVisual {
+	vtVisual{primary: vtClone(v.primary), alternate: vtClone(v.alternate), alt: v.alt, col: v.col, row: v.row, visible: v.visible}
+}
+
+func vtNewVisual(cols int, rows int) vtVisual {
+	let g = grid.New(cols, rows)
+	vtVisual{primary: g, alternate: vtClone(g), alt: false, col: 0, row: 0, visible: true}
+}
+
+// New is a blank fake terminal of cols columns and rows rows.
+func New(cols int, rows int) FakeTerminal {
+	let c = if cols < 1 { 1 } else { cols }
+	let r = if rows < 1 { 1 } else { rows }
+	let v = vtNewVisual(c, r)
+	FakeTerminal{state: sync.NewRef[vtState](vtState{
+		size:      term.Window{Cols: c, Rows: r},
+		vis:       v,
+		stage:     v.vtCloneVisual(),
+		inSync:    false,
+		mouse1000: false,
+		mouse1002: false,
+		mouse1003: false,
+		focus:     false,
+		paste:     false,
+		kitty:     []int{},
+		osc:       []string{},
+		rawDepth:  0,
+		input:     "",
+		hasWinch:  false,
+		winch:     term.Window{Cols: c, Rows: r},
+		pending:   "",
+	})}
+}
+
+func vtGetVisual(st vtState) vtVisual {
+	if st.inSync {
+		return st.stage
+	}
+	st.vis
+}
+
+func vtSetVisual(st mut vtState, v vtVisual) {
+	if st.inSync {
+		st.stage = v
+	} else {
+		st.vis = v
+	}
+}
+
+func vtSetCol(st mut vtState, col int) {
+	let mut v = st.vtGetVisual()
+	let cols = if v.alt { v.alternate.Cols } else { v.primary.Cols }
+	v.col = if col < 0 { 0 } else if col >= cols { cols - 1 } else { col }
+	st.vtSetVisual(v)
+}
+
+func vtSetRow(st mut vtState, row int) {
+	let mut v = st.vtGetVisual()
+	let rows = if v.alt { v.alternate.Rows } else { v.primary.Rows }
+	v.row = if row < 0 { 0 } else if row >= rows { rows - 1 } else { row }
+	st.vtSetVisual(v)
+}
+
+func vtMoveTo(st mut vtState, col int, row int) {
+	let mut v = st.vtGetVisual()
+	let cols = if v.alt { v.alternate.Cols } else { v.primary.Cols }
+	let rows = if v.alt { v.alternate.Rows } else { v.primary.Rows }
+	v.col = if col < 0 { 0 } else if col >= cols { cols - 1 } else { col }
+	v.row = if row < 0 { 0 } else if row >= rows { rows - 1 } else { row }
+	st.vtSetVisual(v)
+}
+
+func vtMoveRelative(st mut vtState, dcol int, drow int) {
+	let mut v = st.vtGetVisual()
+	let cols = if v.alt { v.alternate.Cols } else { v.primary.Cols }
+	let rows = if v.alt { v.alternate.Rows } else { v.primary.Rows }
+	let col = v.col + dcol
+	let row = v.row + drow
+	v.col = if col < 0 { 0 } else if col >= cols { cols - 1 } else { col }
+	v.row = if row < 0 { 0 } else if row >= rows { rows - 1 } else { row }
+	st.vtSetVisual(v)
+}
+
+func vtPrintGlyph(st mut vtState, glyph string) {
+	let mut v = st.vtGetVisual()
+	let cols = if v.alt { v.alternate.Cols } else { v.primary.Cols }
+	let rows = if v.alt { v.alternate.Rows } else { v.primary.Rows }
+	if v.col >= cols {
+		v.col = 0
+		v.row = if v.row+1 >= rows { rows - 1 } else { v.row + 1 }
+	}
+	if v.alt {
+		let mut g = v.alternate
+		grid.Put(&g, v.col, v.row, grid.Cell{Text: glyph, Pen: grid.Normal})
+		v.alternate = g
+	} else {
+		let mut g = v.primary
+		grid.Put(&g, v.col, v.row, grid.Cell{Text: glyph, Pen: grid.Normal})
+		v.primary = g
+	}
+	v.col = v.col + text.Cells(glyph)
+	st.vtSetVisual(v)
+}
+
+func vtCarriageReturn(st mut vtState) { st.vtSetCol(0) }
+
+func vtBackspace(st mut vtState) {
+	let v = st.vtGetVisual()
+	st.vtSetCol(v.col - 1)
+}
+
+func vtTab(st mut vtState) {
+	let v = st.vtGetVisual()
+	let next = (v.col/8 + 1) * 8
+	st.vtSetCol(next)
+}
+
+func vtLineFeed(st mut vtState) {
+	let v = st.vtGetVisual()
+	st.vtSetRow(v.row + 1)
+}
+
+func vtClearScreen(st mut vtState) {
+	let mut v = st.vtGetVisual()
+	if v.alt {
+		v.alternate = grid.New(v.alternate.Cols, v.alternate.Rows)
+	} else {
+		v.primary = grid.New(v.primary.Cols, v.primary.Rows)
+	}
+	st.vtSetVisual(v)
+}
+
+func vtSetCursorVisible(st mut vtState, on bool) {
+	let mut v = st.vtGetVisual()
+	v.visible = on
+	st.vtSetVisual(v)
+}
+
+func vtSetAlt(st mut vtState, on bool) {
+	let mut v = st.vtGetVisual()
+	if on {
+		if !v.alt {
+			v.alternate = grid.New(v.primary.Cols, v.primary.Rows)
+			v.alt = true
+		}
+	} else {
+		v.alt = false
+	}
+	st.vtSetVisual(v)
+}
+
+func vtNumbers(s string) []int {
+	let mut out = []int{}
+	if s.Len() == 0 {
+		return out
+	}
+	let mut n = 0
+	let mut have = false
+	for i in 0..s.Len()+1 {
+		let c = if i < s.Len() { s[i] } else { ';' }
+		if c == ';' || c == ':' {
+			out = out.Append(if have { n } else { 0 })
+			n = 0
+			have = false
+		} else if c >= '0' && c <= '9' {
+			n = n*10 + int(c-'0')
+			have = true
+		}
+	}
+	out
+}
+
+func vtArg(ps []int, i int, def int) int {
+	if i < ps.Len() && ps[i] > 0 { ps[i] } else { def }
+}
+
+func vtSetMode(st mut vtState, mode int, on bool) {
+	if mode == 2026 {
+		if on {
+			if !st.inSync {
+				st.stage = st.vis.vtCloneVisual()
+				st.inSync = true
+			}
+		} else {
+			if st.inSync {
+				st.vis = st.stage
+				st.inSync = false
+			}
+		}
+		return
+	}
+	if mode == 25 {
+		st.vtSetCursorVisible(on)
+		return
+	}
+	if mode == 1049 {
+		st.vtSetAlt(on)
+		return
+	}
+	if mode == 1000 {
+		st.mouse1000 = on
+	} else if mode == 1002 {
+		st.mouse1002 = on
+	} else if mode == 1003 {
+		st.mouse1003 = on
+	} else if mode == 1004 {
+		st.focus = on
+	} else if mode == 2004 {
+		st.paste = on
+	}
+}
+
+func vtHandleCsi(st mut vtState, body string, final byte) {
+	let mut prefix = byte(0)
+	let mut rest = body
+	if body.Len() > 0 {
+		let first = body[0]
+		if first == '?' || first == '>' || first == '<' {
+			prefix = first
+			rest = body[1:body.Len()]
+		}
+	}
+	let ps = vtNumbers(rest)
+	if final == 'm' {
+		return
+	}
+	if final == 'h' || final == 'l' {
+		if prefix == '?' {
+			for m in ps {
+				st.vtSetMode(m, final == 'h')
+			}
+		}
+		return
+	}
+	if final == 'u' {
+		if prefix == '>' {
+			let n = if ps.Len() > 0 { ps[0] } else { 1 }
+			st.kitty = st.kitty.Append(n)
+		} else if prefix == '<' {
+			if st.kitty.Len() > 0 {
+				st.kitty = st.kitty[0 : st.kitty.Len()-1]
+			}
+		}
+		return
+	}
+	if prefix != byte(0) {
+		return
+	}
+	if final == 'A' {
+		st.vtMoveRelative(0, -vtArg(ps, 0, 1))
+	} else if final == 'B' {
+		st.vtMoveRelative(0, vtArg(ps, 0, 1))
+	} else if final == 'C' {
+		st.vtMoveRelative(vtArg(ps, 0, 1), 0)
+	} else if final == 'D' {
+		st.vtMoveRelative(-vtArg(ps, 0, 1), 0)
+	} else if final == 'H' || final == 'f' {
+		st.vtMoveTo(vtArg(ps, 1, 1)-1, vtArg(ps, 0, 1)-1)
+	} else if final == 'G' {
+		st.vtSetCol(vtArg(ps, 0, 1) - 1)
+	} else if final == 'd' {
+		st.vtSetRow(vtArg(ps, 0, 1) - 1)
+	} else if final == 'J' {
+		let m = vtArg(ps, 0, 0)
+		if m == 2 || m == 3 {
+			st.vtClearScreen()
+		}
+	}
+}
+
+func vtHandleOsc(st mut vtState, data string) {
+	if strings.HasPrefix(data, "9;") {
+		st.osc = st.osc.Append(data[2:data.Len()])
+	}
+}
+
+func vtConsume(st mut vtState, data string) {
+	let mut i = 0
+	for i < data.Len() {
+		let c = data[i]
+		if c == 0x1b {
+			if i+1 >= data.Len() {
+				st.pending = data[i:data.Len()]
+				return
+			}
+			let d = data[i+1]
+			if d == '[' {
+				let mut j = i + 2
+				for j < data.Len() && !(data[j] >= 0x40 && data[j] <= 0x7e) {
+					j = j + 1
+				}
+				if j >= data.Len() {
+					st.pending = data[i:data.Len()]
+					return
+				}
+				st.vtHandleCsi(data[i+2:j], data[j])
+				i = j + 1
+				continue
+			}
+			if d == ']' {
+				let mut j = i + 2
+				let mut end = -1
+				let mut skip = 0
+				for j < data.Len() {
+					if data[j] == 0x07 {
+						end = j
+						skip = 1
+						break
+					}
+					if data[j] == 0x1b && j+1 < data.Len() && data[j+1] == '\\' {
+						end = j
+						skip = 2
+						break
+					}
+					j = j + 1
+				}
+				if end < 0 {
+					st.pending = data[i:data.Len()]
+					return
+				}
+				st.vtHandleOsc(data[i+2 : end])
+				i = end + skip
+				continue
+			}
+			if d == 'O' {
+				if i+2 >= data.Len() {
+					st.pending = data[i:data.Len()]
+					return
+				}
+				i = i + 3
+				continue
+			}
+			i = i + 2
+			continue
+		}
+		if c == '\r' {
+			st.vtCarriageReturn()
+			i = i + 1
+			continue
+		}
+		if c == '\n' || c == 0x0b || c == 0x0c {
+			st.vtLineFeed()
+			i = i + 1
+			continue
+		}
+		if c == 0x08 {
+			st.vtBackspace()
+			i = i + 1
+			continue
+		}
+		if c == '\t' {
+			st.vtTab()
+			i = i + 1
+			continue
+		}
+		if c < 0x20 || c == 0x7f {
+			i = i + 1
+			continue
+		}
+		if c < 0x80 {
+			st.vtPrintGlyph(data[i : i+1])
+			i = i + 1
+			continue
+		}
+		let d = utf8.DecodeRuneInString(data[i:data.Len()])
+		let size = if d.Size <= 0 { 1 } else { d.Size }
+		if i+size > data.Len() {
+			st.pending = data[i:data.Len()]
+			return
+		}
+		st.vtPrintGlyph(data[i : i+size])
+		i = i + size
+	}
+}
+
+// Feed reads bytes the program wrote.
+func Feed(f FakeTerminal, bytes string) {
+	f.state.Update(func(current vtState) vtState {
+		let mut st = current
+		let data = st.pending + bytes
+		st.pending = ""
+		st.vtConsume(data)
+		st
+	})
+}
+
+func vtLinesOf(g grid.Grid) []string {
+	let text = grid.Text(g)
+	let parts = strings.Split(text, "\n")
+	if parts.Len() > 0 && parts[parts.Len()-1] == "" {
+		return parts[0 : parts.Len()-1]
+	}
+	parts
+}
+
+// Snapshot is what the terminal shows now.
+func Snapshot(f FakeTerminal) Snapshot {
+	let st = f.state.Get()
+	let g = if st.vis.alt { st.vis.alternate } else { st.vis.primary }
+	let mouse session.MouseLevel = if st.mouse1003 {
+		session.MouseMotion
+	} else if st.mouse1002 {
+		session.MouseDrag
+	} else if st.mouse1000 {
+		session.MousePress
+	} else {
+		session.MouseOff
+	}
+	Snapshot{
+		Size:          st.size,
+		Lines:         vtLinesOf(g),
+		CursorCol:     st.vis.col,
+		CursorRow:     st.vis.row,
+		CursorVisible: st.vis.visible,
+		AltScreen:     st.vis.alt,
+		Mouse:         mouse,
+		Focus:         st.focus,
+		Paste:         st.paste,
+		KittyDepth:    st.kitty.Len(),
+		RawDepth:      st.rawDepth,
+		InSync:        st.inSync,
+		Announced:     st.osc,
+	}
+}
+
+func vtPushInput(f FakeTerminal, bytes string) {
+	f.state.Update(func(st vtState) vtState {
+		vtState{..st, input: st.input + bytes}
+	})
+}
+
+func vtModsBits(m term.Mods) int {
+	(if m.Shift { 1 } else { 0 }) + (if m.Alt { 2 } else { 0 }) + (if m.Ctrl { 4 } else { 0 }) + (if m.Meta { 8 } else { 0 })
+}
+
+func vtKittyBase(k term.Key) (int, term.Mods) {
+	match k {
+	case term.Char as c:
+		let d = utf8.DecodeRuneInString(c.Text)
+		return (int(d.Rune), term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Return:
+		(13, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Tab:
+		(9, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Escape:
+		(27, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Backspace:
+		(127, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Insert:
+		(57348, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Delete:
+		(57349, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Left:
+		(57350, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Right:
+		(57351, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Up:
+		(57352, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Down:
+		(57353, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.PageUp:
+		(57354, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.PageDown:
+		(57355, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Home:
+		(57356, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.End:
+		(57357, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.F as f:
+		(57363 + f.N, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Chord as c:
+		(vtKittyNameCode(c.Name), c.Mods)
+	case term.Interrupt:
+		(99, term.Mods{Shift: false, Ctrl: true, Alt: false, Meta: false})
+	case term.EndOfInput:
+		(100, term.Mods{Shift: false, Ctrl: true, Alt: false, Meta: false})
+	case term.Paste:
+		(0, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Wheel:
+		(0, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Resized:
+		(0, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	case term.Other:
+		(0, term.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false})
+	}
+}
+
+func vtKittyNameCode(name string) int {
+	if name.Len() == 1 {
+		return int(name[0])
+	}
+	if name == "Enter" {
+		return 13
+	}
+	if name == "Tab" {
+		return 9
+	}
+	if name == "Escape" {
+		return 27
+	}
+	if name == "Backspace" {
+		return 127
+	}
+	if name == "ArrowLeft" {
+		return 57350
+	}
+	if name == "ArrowRight" {
+		return 57351
+	}
+	if name == "ArrowUp" {
+		return 57352
+	}
+	if name == "ArrowDown" {
+		return 57353
+	}
+	if name == "PageUp" {
+		return 57354
+	}
+	if name == "PageDown" {
+		return 57355
+	}
+	if name == "Home" {
+		return 57356
+	}
+	if name == "End" {
+		return 57357
+	}
+	if name == "Insert" {
+		return 57348
+	}
+	if name == "Delete" {
+		return 57349
+	}
+	if strings.HasPrefix(name, "F") {
+		let f = vtNumbers(name[1:name.Len()])
+		if f.Len() == 1 {
+			return 57363 + f[0]
+		}
+	}
+	0
+}
+
+func vtKittyKey(k term.Key) string {
+	let code, mods = vtKittyBase(k)
+	let b = vtModsBits(mods)
+	if b == 0 {
+		return "\x1b[\(code)u"
+	}
+	"\x1b[\(code);\(b + 1)u"
+}
+
+let vtAltMods = term.Mods{Shift: false, Ctrl: false, Alt: true, Meta: false}
+
+func vtLegacyKey(k term.Key) string {
+	match k {
+	case term.Char as c:
+		c.Text
+	case term.Return:
+		"\r"
+	case term.Backspace:
+		"\x7f"
+	case term.Tab:
+		"\t"
+	case term.Escape:
+		"\x1b"
+	case term.Interrupt:
+		"\x03"
+	case term.Up:
+		"\x1b[A"
+	case term.Down:
+		"\x1b[B"
+	case term.Right:
+		"\x1b[C"
+	case term.Left:
+		"\x1b[D"
+	case term.Home:
+		"\x1b[H"
+	case term.End:
+		"\x1b[F"
+	case term.Insert:
+		"\x1b[2~"
+	case term.Delete:
+		"\x1b[3~"
+	case term.PageUp:
+		"\x1b[5~"
+	case term.PageDown:
+		"\x1b[6~"
+	case term.F as f:
+		let n = f.N
+		if n == 1 { "\x1bOP" } else if n == 2 { "\x1bOQ" } else if n == 3 { "\x1bOR" } else if n == 4 { "\x1bOS" } else if n == 5 { "\x1b[15~" } else if n == 6 { "\x1b[17~" } else if n == 7 { "\x1b[18~" } else if n == 8 { "\x1b[19~" } else if n == 9 { "\x1b[20~" } else if n == 10 { "\x1b[21~" } else if n == 11 { "\x1b[23~" } else if n == 12 { "\x1b[24~" } else { "" }
+	case term.Chord as c:
+		if c.Mods == vtAltMods {
+			"\x1b" + c.Name
+		} else {
+			vtLegacyChord(c)
+		}
+	case term.Paste as p:
+		"\x1b[200~" + p.Text + "\x1b[201~"
+	case term.EndOfInput:
+		"\x04"
+	case term.Other as o:
+		o.Bytes
+	case term.Wheel:
+		""
+	case term.Resized:
+		""
+	}
+}
+
+func vtLegacyChord(c term.Chord) string {
+	let mod = vtModsBits(c.Mods) + 1
+	let code = vtKittyNameCode(c.Name)
+	if code >= 57348 && code <= 57398 {
+		let n = code - 57363
+		if n >= 1 && n <= 4 {
+			let letter = "PQRS"[n-1 : n]
+			return "\x1b[1;\(mod)\(letter)"
+		}
+	}
+	if code >= 1 && code <= 26 && c.Mods.Ctrl && !c.Mods.Shift && !c.Mods.Alt && !c.Mods.Meta {
+		return "abcdefghijklmnopqrstuvwxyz"[code-1 : code]
+	}
+	if code >= 1 && code <= 126 {
+		return "\x1b[\(code);\(mod)u"
+	}
+	""
+}
+
+// PressKey sends k as the terminal encodes it: a Kitty CSI u sequence
+// while the Kitty stack is pushed, else xterm's legacy bytes.
+func PressKey(f FakeTerminal, k term.Key) {
+	let kitty = f.state.Get().kitty.Len() > 0
+	let bytes = if kitty { vtKittyKey(k) } else { vtLegacyKey(k) }
+	f.vtPushInput(bytes)
+}
+
+// NewMouseReport is an SGR mouse report of action, button, cell and
+// modifiers, with the fields SGR does not carry normalised as parseSgr
+// reads them: a move and a wheel turn report no button, and SGR carries
+// no Meta.
+func NewMouseReport(a MouseAction, button int, col int, row int, mods term.Mods) MouseReport {
+	let b = match a {
+	case Move:
+		0
+	case WheelUp:
+		0
+	case WheelDown:
+		0
+	case _:
+		button
+	}
+	MouseReport{Action: a, Button: b, Col: col, Row: row, Mods: term.Mods{Shift: mods.Shift, Ctrl: mods.Ctrl, Alt: mods.Alt, Meta: false}}
+}
+
+func vtEncodeMouse(m MouseReport) string {
+	let bits = (if m.Mods.Shift { 4 } else { 0 }) + (if m.Mods.Alt { 8 } else { 0 }) + (if m.Mods.Ctrl { 16 } else { 0 })
+	let btn = if m.Button >= 0 && m.Button <= 2 { m.Button } else { 0 }
+	let mut tail = "M"
+	let mut b = bits + btn
+	match m.Action {
+	case Press:
+		b = bits + btn
+	case Release:
+		b = bits + btn
+		tail = "m"
+	case Move:
+		b = bits + 32 + 3
+	case Drag:
+		b = bits + 32 + btn
+	case WheelUp:
+		b = bits + 64
+	case WheelDown:
+		b = bits + 65
+	}
+	"\x1b[<\(b);\(m.Col);\(m.Row)\(tail)"
+}
+
+// Mouse sends m as an SGR report.
+func Mouse(f FakeTerminal, m MouseReport) {
+	f.vtPushInput(vtEncodeMouse(m))
+}
+
+// Input takes the bytes sent and not yet taken, oldest first.
+func Input(f FakeTerminal) string {
+	sync.Modify(f.state, func(st vtState) (string, vtState) {
+		if st.input == "" {
+			return ("", st)
+		}
+		(st.input, vtState{..st, input: ""})
+	})
+}
+
+// Resize changes the window's size and raises SIGWINCH.
+func Resize(f FakeTerminal, w term.Window) {
+	let cols = if w.Cols < 1 { 1 } else { w.Cols }
+	let rows = if w.Rows < 1 { 1 } else { w.Rows }
+	let size = term.Window{Cols: cols, Rows: rows}
+	f.state.Update(func(st vtState) vtState {
+		let mut next = st
+		next.size = size
+		let mut v = next.vis
+		v.primary = grid.Resized(v.primary, cols, rows)
+		v.alternate = grid.Resized(v.alternate, cols, rows)
+		if v.col >= cols { v.col = cols - 1 }
+		if v.row >= rows { v.row = rows - 1 }
+		next.vis = v
+		if next.inSync {
+			let mut sv = next.stage
+			sv.primary = grid.Resized(sv.primary, cols, rows)
+			sv.alternate = grid.Resized(sv.alternate, cols, rows)
+			if sv.col >= cols { sv.col = cols - 1 }
+			if sv.row >= rows { sv.row = rows - 1 }
+			next.stage = sv
+		}
+		next.hasWinch = true
+		next.winch = size
+		next
+	})
+}
+
+// TakeWinch is the size of a pending SIGWINCH, and clears it; None when
+// none is pending. Resizes the program has not taken coalesce.
+func TakeWinch(f FakeTerminal) option.Option[term.Window] {
+	sync.Modify(f.state, func(st vtState) (option.Option[term.Window], vtState) {
+		if st.hasWinch {
+			let mut next = st
+			next.hasWinch = false
+			return (option.Some[term.Window]{Value: st.winch}, next)
+		}
+		(option.None, st)
+	})
+}
+
+// InjectKey is PressKey, named as an injection helper.
+func InjectKey(f FakeTerminal, k term.Key) { f.PressKey(k) }
+
+// InjectMouse is Mouse, named as an injection helper.
+func InjectMouse(f FakeTerminal, m MouseReport) { f.Mouse(m) }
+
+// InjectPaste sends text, bracketed when bracketed paste is enabled.
+func InjectPaste(f FakeTerminal, text string) {
+	if f.state.Get().paste {
+		f.vtPushInput("\x1b[200~" + text + "\x1b[201~")
+	} else {
+		f.vtPushInput(text)
+	}
+}
+
+// InjectResize is Resize, named as an injection helper.
+func InjectResize(f FakeTerminal, w term.Window) { f.Resize(w) }
+
+// SetMode sets a terminal mode on the fake, keeping its depth for
+// Snapshot's RawDepth.
+func SetMode(f FakeTerminal, _ term.Mode) fails term.NotTerminal {
+	f.state.Update(func(st vtState) vtState { vtState{..st, rawDepth: st.rawDepth + 1} })
+}
+
+// Restore drops the latest mode kept.
+func Restore(f FakeTerminal) {
+	f.state.Update(func(st vtState) vtState {
+		let d = if st.rawDepth > 0 { st.rawDepth - 1 } else { 0 }
+		vtState{..st, rawDepth: d}
+	})
+}
+
+// ReadKey is the next key of the fake's input, or EndOfInput.
+func ReadKey(f FakeTerminal) term.Key fails io.ReadFailed {
+	sync.Modify(f.state, func(st vtState) (term.Key, vtState) {
+		if st.input.Len() == 0 {
+			return (term.EndOfInput, st)
+		}
+		let n = term.Cut(st.input, true)
+		if n <= 0 {
+			return (term.EndOfInput, st)
+		}
+		let k = term.Decode(st.input[0:n])
+		return (k, vtState{..st, input: if st.input.Len() <= n { "" } else { st.input[n:st.input.Len()] }})
+	})
+}
+
+// Size is the fake terminal's size.
+func Size(f FakeTerminal) term.Window fails term.NotTerminal { f.state.Get().size }
+
+// PollKey is the next queued key, or None when none is queued.
+func PollKey(f FakeTerminal, _ duration) option.Option[term.Key] fails io.ReadFailed {
+	if f.state.Get().input.Len() == 0 {
+		return option.None
+	}
+	let k = f.ReadKey() catch {
+	case io.ReadFailed:
+		return option.None
+	}
+	option.Some[term.Key]{Value: k}
+}
+
+// Wake does nothing on the fake terminal: no poll waits.
+func Wake(_ FakeTerminal) {}
+
+// Print feeds text the program wrote to the terminal.
+func Print(f FakeTerminal, text string) { f.Feed(text) }
+
+// Println feeds line and a line feed.
+func Println(f FakeTerminal, line string) { f.Feed(line + "\n") }
+
+// IsTerminal is true: the fake terminal is a terminal.
+func IsTerminal(_ FakeTerminal) bool { true }

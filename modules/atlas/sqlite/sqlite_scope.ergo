@@ -107,6 +107,14 @@ func loadThreadCmdScopeTx(s memory.State, cmd memory.Command) memory.State fails
 		case option.None:
 			s1
 		}
+	case memory.CmdCreateThreadWithEnvironment as c:
+		let s1 = try loadOneThreadScopeTx(s, c.Spec.ID)
+		match c.Spec.ParentThreadID {
+		case option.Some[handle.ThreadID] as pid:
+			try loadOneThreadScopeTx(s1, pid.Value)
+		case option.None:
+			s1
+		}
 	case memory.CmdAddBranchEdge as c:
 		let s1 = try loadOneThreadScopeTx(s, c.Branch.ParentThreadID)
 		let s2 = try loadOneThreadScopeTx(s1, c.Branch.ChildThreadID)

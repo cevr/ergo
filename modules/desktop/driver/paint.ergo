@@ -1730,10 +1730,10 @@ func trackFrame[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) {
 // ---- Metrics over a font ----
 
 // Metrics is the layout's Measure over one parsed font.
-type Metrics { f font.Font } implements layout.Measure
+type Metrics { f font.Face } implements layout.Measure
 
 // NewMetrics is m over f.
-func NewMetrics(f font.Font) Metrics { Metrics{f: f} }
+func NewMetrics(f font.Face) Metrics { Metrics{f: f} }
 
 func fmax(a float32, b float32) float32 { if a > b { a } else { b } }
 

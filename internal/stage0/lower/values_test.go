@@ -264,6 +264,25 @@ func shelveArms(r sync.Ref[Map[int, Box]], k int, deny bool) int {
 	})
 }
 
+func keepWhole(all Map[int, Box]) Map[int, Box] {
+	all
+}
+
+func shelveWhole(r sync.Ref[Map[int, Box]], k int) int {
+	sync.Modify(r, func(all Map[int, Box]) (int, Map[int, Box]) {
+		let whole = keepWhole(all)
+		let mut next = all
+		next[k] = Box{M: Map[int, int]{}, S: []int{}}
+		let s = match whole.Get(k) {
+		case Some[Box] as b:
+			b.Value
+		case None:
+			Box{M: Map[int, int]{}, S: []int{}}
+		}
+		(len(s.S), next)
+	})
+}
+
 func bottoms(bottom int, k int) int {
 	let mut a = slices.Repeat([]int{bottom}, 12)
 	a[k % 12] = k
@@ -411,7 +430,7 @@ func regrow(n int) int {
 func main() needs Console {
 	let mut m = build(3)
 	m[9] = 9
-	Console.Println("\(len(m)) \(len(drop(3))) \(len(boxed(2).S)) \(moved(2)[0]) \(kept([]int{4, 4})) \(len(count(9))) \(len(puts(4))) \(len(roomy(3))) \(tally(3)) \(len(runes(3).B)) \(len(bytesTwice(3))) \(joined(3)) \(keptText(1)) \(sortedDown(3)[0]) \(reversedDown(3)[0]) \(sortedSeq(3)[0]) \(len(tagged(3).S)) \(shelve(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2)) \(shelveArms(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2, true)) \(bottoms(-1, 5)) \(len(joinedPut(build(2), 5))) \(regrow(3)) \(regrowT(3)) \(audits(3)) \(tallies(3))")
+	Console.Println("\(len(m)) \(len(drop(3))) \(len(boxed(2).S)) \(moved(2)[0]) \(kept([]int{4, 4})) \(len(count(9))) \(len(puts(4))) \(len(roomy(3))) \(tally(3)) \(len(runes(3).B)) \(len(bytesTwice(3))) \(joined(3)) \(keptText(1)) \(sortedDown(3)[0]) \(reversedDown(3)[0]) \(sortedSeq(3)[0]) \(len(tagged(3).S)) \(shelve(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2)) \(shelveArms(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2, true)) \(shelveWhole(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2)) \(bottoms(-1, 5)) \(len(joinedPut(build(2), 5))) \(regrow(3)) \(regrowT(3)) \(audits(3)) \(tallies(3))")
 }
 `
 
@@ -435,7 +454,9 @@ func main() needs Console {
 // is TestValueRuleAgrees', which passes with every copy in place, so only
 // the Go text tells this rule from the one that copies everywhere and from
 // the copying lowering "copy" (the mutant "never elide"); the
-// zero-allocation claims of BenchmarkValueRule rest on it.
+// zero-allocation claims of BenchmarkValueRule rest on it. A kept result
+// that reaches the whole Map's type stops moveOver: the Map is copied at
+// the bind and the result is not (the mutant "move-over-whole").
 func TestValueRuleElides(t *testing.T) {
 	p := lowerValueMode(t, "velide", valueElideSource, true)
 	code := p.mainGo()
@@ -510,6 +531,16 @@ func TestValueRuleElides(t *testing.T) {
 	// in the other arm never follows, so each arm moves it (exclusive).
 	if body := goFunc(t, code, "shelveArms"); mapCopies(body) != 1 {
 		t.Errorf("shelveArms copies the whole Map in an arm, as if the other arm's use followed:\n%s", body)
+	}
+	// shelveWhole's earlier call keepWhole keeps the whole Map, not a
+	// part: moveOver stops when the result reaches the Map's own type
+	// (the mutant "move-over-whole" drops set[own]), so the bind copies
+	// the Map and keepWhole's result is not cloned.
+	wholeBody := goFunc(t, code, "shelveWhole")
+	bindAt := strings.Index(wholeBody, "var next map[int]Box")
+	callAt := strings.Index(wholeBody, "keepWhole(all)")
+	if bindAt < 0 || callAt < 0 || callAt > bindAt || !strings.HasPrefix(wholeBody[bindAt:], "var next map[int]Box = maps.Clone(all)") || strings.Contains(wholeBody[callAt:bindAt], "Clone") {
+		t.Errorf("shelveWhole does not copy the Map at the bind without cloning keepWhole's whole result:\n%s", wholeBody)
 	}
 	// bottoms is mdhtml's openersBottom (PA3): a Repeat of a literal and a
 	// constant count makes its result in the caller with a make of

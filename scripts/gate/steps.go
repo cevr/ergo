@@ -235,7 +235,14 @@ var buildErgoScript = &reviewedScript{
 	text: "sh scripts/build-ergo.sh",
 }
 
-func init() { reviewedScripts = append(reviewedScripts, buildErgoScript) }
+// hygieneScript runs the repository hygiene rules with the self-hosted
+// CLI that buildSelfStep wrote (ergo verify hygiene).
+var hygieneScript = &reviewedScript{
+	name: "hygiene rules",
+	text: "./bin/ergo-self verify hygiene",
+}
+
+func init() { reviewedScripts = append(reviewedScripts, buildErgoScript, hygieneScript) }
 
 // buildSelf is the step buildSelfStep. It needs buildCLIStep so the two
 // builders of bin/ergo never write it at once; build-ergo.sh stages each
@@ -345,7 +352,7 @@ func declareSteps(root string, packages []string) ([]*Step, error) {
 	add(effectMappingStep())
 
 	add(&Step{Name: "gofmt", Argv: gofmtScript.command(append([]string{"gofmt"}, gofmtDirectories...)...), Class: classFast})
-	// The rules of the tracked tree (internal/residue): one check that keeps
+	// The rules of the Go sources (internal/residue): one check that keeps
 	// its answers in Ergo's store, so it reruns only the rules an edit
 	// reaches; it writes no file (its -fix does).
 	add(&Step{Name: "residue rules", Argv: []string{"go", "run", "./scripts/residue"}, Class: classFast})
@@ -493,11 +500,11 @@ func declareSteps(root string, packages []string) ([]*Step, error) {
 	// Declared after examples (default), whose order test pins it right after
 	// build bin/ergo.
 	add(buildSelf())
-	downstream, err := downstreamStep(root)
-	if err != nil {
-		return nil, err
-	}
-	add(downstream)
+	// The rules of the tracked tree whose subject is no Go source
+	// (compiler/hygiene): the self-hosted CLI judges them, beside residue
+	// rules, which keeps the rules of the Go sources.
+	add(&Step{Name: "hygiene rules", Needs: []string{buildSelfStep}, Argv: hygieneScript.command(), Class: classFast})
+	add(downstreamStep())
 	add(&Step{Name: "model baton", Needs: []string{buildCLIStep}, Argv: []string{"./bin/ergo", "test", "models/baton"}, Class: classHeavy})
 
 	examples, err := authoredExamples(root)
@@ -787,41 +794,38 @@ func examplesFullTierStep(examples *Step) *Step {
 	}
 }
 
-// downstreamRunner is the package the downstream step runs.
-const downstreamRunner = "./scripts/downstream"
+// downstreamRunner is the Ergo package the downstream step runs
+// (compiler/cmd/downstream over compiler/downstream's Run).
+const downstreamRunner = "./compiler/cmd/downstream"
 
 // downstreamStep is the downstream check (docs/tooling.md, Downstream
 // check): each commit downstream/pins names, from the cache the
-// integrator's `go run ./scripts/downstream fetch` fills, checked, tested,
-// built and its cases run with bin/ergo. Full tier only: the fast tier
-// cannot promise the cache and stays offline. Its key holds the pins and
-// the moved paths (zero pins pass only while none moved), the runner's
-// closure and bin/ergo's bytes; the cache is not keyed, as each entry is
-// the pinned commit's tree.
-func downstreamStep(root string) (*Step, error) {
-	paths, exclude, err := runnerInputs(root, downstreamRunner)
-	if err != nil {
-		return nil, err
-	}
+// integrator's `bin/ergo run ./compiler/cmd/downstream fetch` fills,
+// checked, tested, built and its cases run with bin/ergo. Full tier only:
+// the fast tier cannot promise the cache and stays offline. Its key holds
+// the pins and the moved paths (zero pins pass only while none moved), the
+// runner's Ergo packages and bin/ergo's bytes (which embed std and pin the
+// Go release bin/ergo builds with); the cache is not keyed, as each entry
+// is the pinned commit's tree.
+func downstreamStep() *Step {
 	return &Step{
 		Name:  "downstream",
 		Class: classHeavy,
 		Needs: []string{buildCLIStep},
-		Argv:  []string{"go", "run", downstreamRunner},
+		Argv:  []string{"./bin/ergo", "run", downstreamRunner},
 		Inputs: &Inputs{
-			Paths:   append([]string{"scripts/downstream/", "downstream/", "go.mod"}, paths...),
-			Exclude: append([]string{"scripts/downstream/*_test.go", "scripts/downstream/testdata/"}, exclude...),
-			Tools:   []string{"go", "sh"},
+			Paths:   []string{"compiler/cmd/downstream/", "compiler/downstream/", "compiler/ergo.mod", "downstream/"},
+			Exclude: []string{"compiler/downstream/testdata/"},
 			Built:   []string{"bin/ergo"},
 		},
-	}, nil
+	}
 }
 
 // examplesRunner is the package the examples step runs.
 const examplesRunner = "./scripts/examples"
 
 // runnerInputs are the Go files of the module that a runner (the
-// examples runner, the downstream check) links besides its own directory:
+// examples runner) links besides its own directory:
 // for each package of the module in `go list -deps` of the runner, its
 // non-test Go files and the files it embeds, as Inputs patterns. A
 // checkout with no runner directory (a test fixture module) has nothing to

@@ -224,11 +224,13 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 
 // intText sets ins.D to the decimal text of the integer ins.Xs[0],
 // signed or not: its digits built backwards in 48 bytes of stack, then
-// copied into a fresh cell (ergo_rc_alloc).
+// copied into a fresh cell (ergo_rc_alloc). The value and the cell are in
+// RetReg(0), which on arm64 is also the first argument register, so the
+// digit pointer and the copy's cursor are registers apart from it.
 func intText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, signed bool) {
 	let a = c.regs.args
 	let x = c.regs.rets[0]
-	let p = a[0]
+	let p = c.regs.tmps[1]
 	let ten = a[1]
 	let digit = a[3]
 	let neg = a[4]
@@ -277,14 +279,15 @@ func intText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, signed bool) {
 	e.MoveImm(a[1], uint64(0))
 	e.MoveImm(a[2], uint64(0))
 	e.Call(rtSym(c, "ergo_rc_alloc"))
-	e.Move(a[0], x)
+	let dst = a[3]
+	e.Move(dst, x)
 	e.Load(a[1], sp, 0, 8, false)
 	e.Load(a[2], sp, 8, 8, false)
 	let copy = e.Label()
 	e.Place(copy)
 	e.Load(t, a[1], 0, 1, false)
-	e.Store(t, a[0], 0, 1)
-	e.ArithImm(objfmt.ArithAdd, a[0], 1)
+	e.Store(t, dst, 0, 1)
+	e.ArithImm(objfmt.ArithAdd, dst, 1)
 	e.ArithImm(objfmt.ArithAdd, a[1], 1)
 	e.ArithImm(objfmt.ArithSub, a[2], 1)
 	e.CompareImm(a[2], 0)
@@ -561,6 +564,9 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		try handleCall(c, e, ins)
 		return
 	}
+	if strings.HasPrefix(ins.S, "ergo_defect_") && ins.Xs.Len() != defectArity(ins.S) {
+		return refuse(*c, "ext", "\(ins.S) with \(ins.Xs.Len()) arguments")
+	}
 	if c.rcMode && (ins.S == "ergo_std_append_str" || ins.S == "ergo_std_append_bytes" || ins.S == "ergo_std_append_from" || ins.S == "ergo_std_grow_bytes") {
 		try extBytesOpRC(c, e, ins)
 		return
@@ -692,9 +698,89 @@ func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, s string) fails 
 		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgK{K: c.P.Types.Types[rt].Size}, ArgK{K: pair.Fields[1].Off}, ArgK{K: pair.Size}}, NoResult)
 	}
 }
+// slotsCall calls the ui slot-table rows (ergo_slots.c): the handle and
+// the descriptor go as words, an index as a signed word, and a value
+// crosses by the address of its local (const void*) or, for same/set/at's
+// out slot, by the address it is written at (void*).
+func slotsCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let x = ins.Xs
+	let s = ins.S
+	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
+	let iw = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: true} }
+	let sym = rtSym(c, s)
+	if s == "ergo_slots_new" && x.Len() == 0 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_put" && x.Len() == 3 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), ArgAddr{V: x[2]}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_same" && x.Len() == 4 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), iw(x[2]), ArgAddr{V: x[3]}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_set" && x.Len() == 4 {
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), iw(x[2]), ArgAddr{V: x[3]}}, NoResult)
+		return
+	}
+	if s == "ergo_slots_has" && x.Len() == 3 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), iw(x[2])}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_at" && x.Len() == 3 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), iw(x[2])}, NoResult)
+		return
+	}
+	if s == "ergo_slots_free" && x.Len() == 2 {
+		try callC(c, e, sym, []CArg{w(x[0]), iw(x[1])}, NoResult)
+		return
+	}
+	if s == "ergo_slots_held" && x.Len() == 1 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0])}, InRegs{D: ins.D})
+		return
+	}
+	return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+}
+// defectArity is how many operands std/task's Defect row s takes, -1
+// for a name that is no row (ergo_task.c: d is the Defect handle; has and
+// as take the payload's descriptor and nominal key string after it, as
+// after the out slot's address). The rows take the generic path: their
+// words are the handle, a descriptor, a string's two words and an
+// address, and a string or int result comes back in registers.
+func defectArity(s string) int {
+	if s == "ergo_defect_drop" || s == "ergo_defect_count" || s == "ergo_defect_text" || s == "ergo_defect_position" || s == "ergo_defect_occurrence" || s == "ergo_defect_cause_count" {
+		1
+	} else if s == "ergo_defect_has" {
+		3
+	} else if s == "ergo_defect_as" {
+		4
+	} else {
+		-1
+	}
+}
+
 // byAddress is whether extern row s is a handle's (a cell, a queue,
 // a secret), whose T values cross by address (handleCall).
-func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" || strings.HasPrefix(s, "ergo_timeline_") }
+func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" || strings.HasPrefix(s, "ergo_timeline_") || strings.HasPrefix(s, "ergo_slots_") }
 
 // handleCall calls a handle's row. Redacted is a Ref nothing writes: new
 // and reveal are the Ref's new and get.
@@ -708,6 +794,8 @@ func handleCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmit
 		try refCall(c, e, ins, s)
 	} else if strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" {
 		try taskCall(c, e, ins)
+	} else if strings.HasPrefix(s, "ergo_slots_") {
+		try slotsCall(c, e, ins)
 	} else if strings.HasPrefix(s, "ergo_timeline_") {
 		try timelineCall(c, e, ins)
 	} else {
@@ -814,7 +902,11 @@ func queueCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 // slice by its local's address; a status comes back in a register, and
 // Wait's and exit's pair (int, E), Transform's triple (int, []B, E) and a
 // Task's value are written at their local's address, with the offsets of
-// the fields and E's size.
+// the fields and E's size. Transform's sixth operand is E's descriptor
+// (ergo_tasks_transform_spawn drops a failure after the first with it).
+// std/task's ExitOf and OutcomeOf read a joined task with
+// ergo_task_exit_contained (exit's pair, a defect given as status 2, not
+// raised) and ergo_task_defect (the Defect handle, in a register).
 func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let x = ins.Xs
 	let s = ins.S
@@ -824,7 +916,17 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		try taskCtxCall(c, e, ins)
 		return
 	}
-	let want = if s == "ergo_set_new" || s == "ergo_set_go" || s == "ergo_set_spawn" { 2 } else if s == "ergo_set_wait" || s == "ergo_set_stop" || s == "ergo_set_len" || s == "ergo_task_exit" || s == "ergo_task_value" || s == "ergo_task_join" || s == "ergo_set_join" { 1 } else if s == "ergo_task_go" || s == "ergo_task_spawn" { 3 } else if s == "ergo_tasks_transform" { 5 } else { -1 }
+	if s == "ergo_task_alarm_arm" && x.Len() == 3 && ins.D >= 0 {
+		// std/task's StopAfter (ergo_tokens.c): the token and the task as
+		// words, d signed; the Alarm's handle comes back in a register.
+		try callC(c, e, rtSym(c, s), []CArg{w(x[0]), w(x[1]), iw(x[2])}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_task_alarm_cancel" && x.Len() == 1 && ins.D >= 0 {
+		try callC(c, e, rtSym(c, s), []CArg{w(x[0])}, InRegs{D: ins.D})
+		return
+	}
+	let want = if s == "ergo_set_new" || s == "ergo_set_go" || s == "ergo_set_spawn" { 2 } else if s == "ergo_set_wait" || s == "ergo_set_stop" || s == "ergo_set_len" || s == "ergo_task_exit" || s == "ergo_task_exit_contained" || s == "ergo_task_defect" || s == "ergo_task_value" || s == "ergo_task_join" || s == "ergo_set_join" { 1 } else if s == "ergo_task_go" || s == "ergo_task_spawn" { 3 } else if s == "ergo_tasks_transform" { 6 } else { -1 }
 	if want < 0 || x.Len() != want {
 		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
 	}
@@ -854,9 +956,9 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), w(x[2]), ArgK{K: tags}, ArgK{K: poff}}, InRegs{D: ins.D})
 	} else if s == "ergo_task_value" {
 		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0])}, NoResult)
-	} else if s == "ergo_set_len" {
+	} else if s == "ergo_set_len" || s == "ergo_task_defect" {
 		try callC(c, e, sym, []CArg{w(x[0])}, InRegs{D: ins.D})
-	} else if s == "ergo_set_wait" || s == "ergo_task_exit" {
+	} else if s == "ergo_set_wait" || s == "ergo_task_exit" || s == "ergo_task_exit_contained" {
 		if dt.Fields.Len() != 2 {
 			return refuse(*c, "ext", "\(s) gives no (int, E) pair")
 		}
@@ -867,8 +969,64 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		}
 		let es = c.P.Types.Types[dt.Fields[2].T].Size
 		let (tags, poff) = try taskTags(*c, tyOf(x[4]).Variants, dt.Fields[2].T)
-		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgAddr{V: x[2]}, iw(x[3]), w(x[4]), ArgK{K: dt.Fields[1].Off}, ArgK{K: dt.Fields[2].Off}, ArgK{K: es}, ArgK{K: tags}, ArgK{K: poff}}, NoResult)
+		// The runtime's form that runs the calls on fibers up to the
+		// limit (ergo_task_fiber.c); E's descriptor, the last operand,
+		// drops a failure after the first.
+		try callC(c, e, rtSym(c, "ergo_tasks_transform_spawn"), []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgAddr{V: x[2]}, iw(x[3]), w(x[4]), ArgK{K: dt.Fields[1].Off}, ArgK{K: dt.Fields[2].Off}, ArgK{K: es}, ArgK{K: tags}, ArgK{K: poff}, w(x[5])}, NoResult)
 	}
+}
+
+// TaskCallTakesTheContainedExitAndDefectRows: each row std/task's
+// contained exit and Defect handle lower to (taskCall's
+// ergo_task_exit_contained and ergo_task_defect, emitExt's ergo_defect_*
+// by defectArity) is emitted as a call with its operands, and refused by
+// name with one operand more; a name that is no row is refused by name.
+law TaskCallTakesTheContainedExitAndDefectRows() {
+	let mut t = mir.NewTable()
+	let task = mir.Handle(&t, "task:task.Task", mir.TInt)
+	let defect = mir.Handle(&t, "defect:task.Defect", mir.TUnit)
+	let pair = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let out = mir.RefOf(&t, mir.TInt)
+	// Locals: argc, a task, a Defect, a descriptor, a key, the out slot's
+	// address, then the results: exit's pair, an int, a string, a Defect.
+	let locals = []int{mir.TInt, task, defect, mir.TInt, mir.TString, out, pair, mir.TInt, mir.TString, defect}
+	let rows = []taskRowCase{
+		taskRowCase{S: "ergo_task_exit_contained", Xs: []int{1}, D: 6},
+		taskRowCase{S: "ergo_task_defect", Xs: []int{1}, D: 9},
+		taskRowCase{S: "ergo_defect_drop", Xs: []int{2}, D: -1},
+		taskRowCase{S: "ergo_defect_has", Xs: []int{2, 3, 4}, D: 7},
+		taskRowCase{S: "ergo_defect_as", Xs: []int{5, 2, 3, 4}, D: 7},
+		taskRowCase{S: "ergo_defect_count", Xs: []int{2}, D: 7},
+		taskRowCase{S: "ergo_defect_text", Xs: []int{2}, D: 8},
+		taskRowCase{S: "ergo_defect_position", Xs: []int{2}, D: 8},
+		taskRowCase{S: "ergo_defect_occurrence", Xs: []int{2}, D: 7},
+		taskRowCase{S: "ergo_defect_cause_count", Xs: []int{2}, D: 7},
+	}
+	let mut ok = true
+	for r in rows {
+		let more = r.Xs.Append(r.Xs[0])
+		ok = ok && taskRowWhy(t, locals, r.S, r.Xs, r.D) == "" && taskRowWhy(t, locals, r.S, more, r.D) == "\(r.S) with \(more.Len()) arguments"
+	}
+	ok && taskRowWhy(t, locals, "ergo_defect_none", []int{2}, 7) == "ergo_defect_none with 1 arguments" && taskRowWhy(t, locals, "ergo_task_none", []int{1}, 7) == "ergo_task_none with 1 arguments"
+}
+
+// taskRowCase is one row of TaskCallTakesTheContainedExitAndDefectRows: the
+// name, its operands and its result local (-1 for none).
+type taskRowCase { S string, Xs []int, D int }
+
+// taskRowWhy is why Main, the one row s over xs into d, is not emitted,
+// "" when it is.
+func taskRowWhy(t mir.Table, locals []int, s string, xs []int, d int) string {
+	let code = []mir.Ins{
+		mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s},
+		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let main = mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, 0)
+	let _ = Object(mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}, false) catch {
+	case NotEmitted as n:
+		return n.Why
+	}
+	""
 }
 
 // taskCtxCall calls the running task's context word (ergo_task.c):

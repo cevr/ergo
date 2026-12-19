@@ -1,0 +1,23 @@
+import option
+
+// WirePath is the path driver's provider answers a model request at, in
+// the provider's own wire: the one table Direct pins its requests to
+// (providers/direct OfficialPath reads it) and the home pool endpoint routes
+// its provider-wire surface by. A Meta driver has none: its CLI speaks the wire
+// of the provider it drives.
+func WirePath(driver DriverKind) option.Option[string] {
+	match driver {
+	case CodexDirect:
+		option.Some{"/backend-api/codex/responses"}
+	case OpenCodeConsoleDirect:
+		option.Some{"/inference/openai/v1/chat/completions"}
+	case OpenCodeGoDirect:
+		option.Some{"/inference/go/openai/v1/chat/completions"}
+	case AnthropicDirect:
+		option.Some{"/v1/messages"}
+	case AntigravityDirect:
+		option.Some{"/v1beta/models"}
+	case ClaudeMeta, CodexMeta, AntigravityMeta, GenericAcpMeta, PaneFallbackMeta:
+		option.None
+	}
+}

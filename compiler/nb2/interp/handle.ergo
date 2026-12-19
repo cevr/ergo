@@ -26,13 +26,21 @@ func newCell(m mut Machine, ty int, v V) V {
 	IntV(m.cells.Len())
 }
 
-func refCell(m Machine, h V, op string) int fails Defect {
+// refPoisoned is the defect every operation of a Ref poisoned by a defect
+// in its Update or Modify raises: the runtime's text
+// (compiler/nativert/ergo_ref.c's ref_poisoned_text, runtime/v1's
+// refPoisoned with the Go route's "panic: " head).
+let refPoisoned = "panic: sync.Ref is poisoned: a defect in an earlier Update or Modify may have left its value half written"
+
+// handleRefCell is the index of Ref cell h for operation op, or its defect;
+// it borrows the Machine, so an operation never copies the interpreter.
+func handleRefCell(m mut Machine, h V, op string) int fails Defect {
 	let c = h.N - 1
 	if c < 0 || c >= m.cells.Len() {
 		return Defect{Msg: "nb2 interp: \(op) of no Ref cell \(c)"}
 	}
 	if m.poisoned[c] {
-		return Defect{Msg: "panic: sync: Ref poisoned by a defect in Update"}
+		return Defect{Msg: refPoisoned}
 	}
 	c
 }
@@ -41,7 +49,7 @@ func refExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_ref_new" {
 		return newCell(m, args[0].N, args[1])
 	}
-	let c = try refCell(*m, args[0], name)
+	let c = try handleRefCell(m, args[0], name)
 	if name == "ergo_ref_get" {
 		return m.cells[c]
 	}
@@ -79,7 +87,7 @@ func refExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) 
 	}
 	let c = h.cells[id]
 	if c.kind == rcKindRefPoisoned {
-		return Defect{Msg: "panic: sync: Ref poisoned by a defect in Update"}
+		return Defect{Msg: refPoisoned}
 	}
 	if name == "ergo_ref_get" {
 		return dupVal(h, c.elemTy, c.elems[0], "ref:get")
@@ -152,7 +160,7 @@ func atomicExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_atomic_new_int64" || name == "ergo_atomic_new_bool" {
 		return newCell(m, mir.TInt, args[0])
 	}
-	let c = try refCell(*m, args[0], name)
+	let c = try handleRefCell(m, args[0], name)
 	match name {
 	case "ergo_atomic_int64_load" | "ergo_atomic_bool_load":
 		m.cells[c]
@@ -203,12 +211,12 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 		}
 		return newCell(m, args[0].N, V{..unit(), N: args[1].N})
 	}
-	let c = try refCell(*m, args[0], name)
+	let c = try handleRefCell(m, args[0], name)
 	let q = m.cells[c]
 	let qs = xsOf(q)
 	let n = qs.Len()
 	let ended = q.F != 0.0
-	let line = sendersOf(*m, c)
+	let line = sendersOf(m, c)
 	let full = n >= q.N || line.Len() > 0
 	let pair = func(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
 	let none = zeroVal(m.P.Types, m.cellTys[c])
@@ -288,7 +296,7 @@ func takeSender(m mut Machine, c int) V {
 
 // refuseSenders ends the waiting Pushes of queue cell c: each gives Closed.
 func refuseSenders(m mut Machine, c int) {
-	for s in sendersOf(*m, c) {
+	for s in sendersOf(m, c) {
 		m.sent[s.N] = sentRefused
 	}
 	if c < m.senders.Len() {
@@ -551,8 +559,8 @@ func newScriptCellV(script string, op string) V {
 	V{N: 0, F: 0.0, S: "", Xs: []V{empty, unit(), empty, empty}, Cap: 0, Box: Map[int, V]{}.Put(scriptMetaKey, meta)}
 }
 
-func scriptCell(m Machine, h V, op string) int fails Defect {
-	let c = try refCell(m, h, op)
+func scriptCell(m mut Machine, h V, op string) int fails Defect {
+	let c = try handleRefCell(m, h, op)
 	if m.cells[c].Box.Get(scriptMetaKey) == option.None {
 		return Defect{Msg: "nb2 interp: \(op) of no scriptop cell"}
 	}
@@ -573,7 +581,7 @@ func withScriptParts(v V, read int, calls []V, answer V, held []V, early []V, me
 	V{..v, N: read, Xs: xs, Box: v.Box.Put(scriptMetaKey, meta)}
 }
 
-func nextScriptTouch(m Machine) int {
+func nextScriptTouch(m mut Machine) int {
 	let mut top = 0
 	for v in m.cells {
 		match v.Box.Get(scriptMetaKey) {
@@ -615,7 +623,7 @@ func scriptHeldArgs(held []V) []V {
 func scriptWaitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
 	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
 	if name == "ergo_script_wait_call" {
-		let c = try scriptCell(*m, args[0], name)
+		let c = try scriptCell(m, args[0], name)
 		let v = m.cells[c]
 		return if v.Xs[0].Xs.Len() <= v.N { parked(-1) } else { noResult() }
 	}
@@ -623,7 +631,7 @@ func scriptWaitOn(m mut Machine, name string, args []V, ticket int) Result fails
 		let st = m.cells[ticket-1]
 		return if st.N == 0 { parked(ticket) } else { valueOf(V{..unit(), Xs: []V{IntV(1), st.Xs[0]}}) }
 	}
-	let c = try scriptCell(*m, args[0], name)
+	let c = try scriptCell(m, args[0], name)
 	let v = m.cells[c]
 	let meta = scriptMeta(v)
 	let calls = v.Xs[0].Xs
@@ -677,7 +685,7 @@ func scriptExtern(m mut Machine, name string, args []V) V fails Defect {
 		}
 		return V{..unit(), S: strings.Join(parts, "; ")}
 	}
-	let c = try scriptCell(*m, args[0], name)
+	let c = try scriptCell(m, args[0], name)
 	let v = m.cells[c]
 	let meta = scriptMeta(v)
 	let calls = v.Xs[0].Xs
@@ -698,13 +706,13 @@ func scriptExtern(m mut Machine, name string, args []V) V fails Defect {
 	case "ergo_script_unread":
 		sharedV(slices.Clone(calls[v.N:calls.Len()]), 0)
 	case "ergo_script_hold":
-		let ntouch = if touch == 0 { nextScriptTouch(*m) } else { touch }
+		let ntouch = if touch == 0 { nextScriptTouch(m) } else { touch }
 		let nmeta = V{..meta, N: ntouch, Cap: flags | 2}
 		m.cells[c] = withScriptParts(v, v.N, calls, answer, held, early, nmeta)
 		unit()
 	case "ergo_script_release":
 		if held.Len() == 0 {
-			let ntouch = if touch == 0 { nextScriptTouch(*m) } else { touch }
+			let ntouch = if touch == 0 { nextScriptTouch(m) } else { touch }
 			let nmeta = V{..meta, N: ntouch}
 			m.cells[c] = withScriptParts(v, v.N, calls, answer, held, early.Append(args[1]), nmeta)
 		} else {

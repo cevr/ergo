@@ -259,10 +259,11 @@ func taskPlansOf(wf driver.WorkFile) []taskPlanOut {
 	plans
 }
 
-// taskNodesOf are the nodes of wf's gen lines, only those named when
-// names is not empty; its declaration is vouched (its reads are the
-// reads lines), as stage 0's GoNode is. An unmatched name is its error.
-func taskNodesOf(wf driver.WorkFile, names []string) ([]task.Node, string) {
+// taskNodesOf are the nodes of wf's gen lines, then the members' derived
+// MEMBER:gen nodes, only those named when names is not empty; a gen
+// line's declaration is vouched (its reads are the reads lines), as stage
+// 0's GoNode is. An unmatched name is its error.
+func taskNodesOf(wf driver.WorkFile, members []task.Node, names []string) ([]task.Node, string) {
 	let mut want = Map[string, bool]{}
 	for n in names {
 		want = want.Put(n, true)
@@ -275,12 +276,26 @@ func taskNodesOf(wf driver.WorkFile, names []string) ([]task.Node, string) {
 		want = want.Put(g.Name, false)
 		nodes = nodes.Append(task.Node{Name: g.Name, Argv: g.Command, Reads: g.Reads, Writes: []string{}, Vouched: true})
 	}
+	for m in members {
+		if names.Len() > 0 && want.Get(m.Name) != (option.Some[bool]{Value: true}) {
+			continue
+		}
+		want = want.Put(m.Name, false)
+		nodes = nodes.Append(m)
+	}
 	for n in names {
 		if want.Get(n) == (option.Some[bool]{Value: true}) {
 			return (nodes, "no gen line names " + n)
 		}
 	}
 	(nodes, "")
+}
+
+// taskMembersOf are the derived MEMBER:gen nodes of the workspace at root
+// (task.DiscoverMemberGens), each run by the running ergo.
+func taskMembersOf(root string, wf driver.WorkFile, tooling Tooling) (task.MemberGens, string) needs fs.Files {
+	let exe = if tooling.Self.Exe == "" { "ergo" } else { tooling.Self.Exe }
+	task.DiscoverMemberGens(root, wf.Skips, exe)
 }
 
 // taskClassOf is a node's class as stage 0 prints it.
@@ -638,18 +653,6 @@ func taskGraphText(g task.Graph, plans []taskPlanOut) string {
 	b
 }
 
-// taskPending is the backend-cutover refusal for running a task and
-// for task gen, whose runs land in their own units.
-func taskPending(opts taskOpts, dir string, gen bool) int needs io.Stdout | io.Stderr {
-	let cmd = if gen { "task gen" } else { "task" }
-	if opts.Json {
-		io.Stdout.Println("{\"status\":\"pending\",\"command\":" + jsonQuote(cmd) + ",\"target\":" + jsonQuote(dir) + "}")
-	} else {
-		io.Stderr.Eprintln("ergo " + cmd + ": pending backend cutover (target=" + dir + ")")
-	}
-	2
-}
-
 // taskDirOf is rest's folder when it names one (a folder, no ":"), else
 // workDir and rest as gen names, as stage 0's taskMain tells them.
 func taskDirOf(rest []string, workDir string) (string, []string) needs fs.Files {
@@ -678,7 +681,59 @@ type taskRunSpec {
 	Argv     []string,
 	Verb     string,
 	EnvNames []string,
+	Reads    []string,
 	After    []int,
+}
+
+// taskReadWords are a work-file line's words before its // comment.
+func taskReadWords(line string) []string {
+	let idx = strings.Index(line, "//")
+	let body = if idx >= 0 { line[0:idx] } else { line }
+	strings.Fields(body)
+}
+
+// taskParseReads takes the "reads TASK PATH..." lines that declare a task
+// step's reads out of text (blanking them so the shared work parser, which
+// knows reads for gen lines only, keeps their line numbers) and answers
+// the cleaned text and each task's read paths.
+func taskParseReads(text string) (string, Map[string, []string]) {
+	let lines = strings.Split(text, "\n")
+	let mut taskNames = Map[string, bool]{}
+	let mut genNames = Map[string, bool]{}
+	for line in lines {
+		let words = taskReadWords(line)
+		if words.Len() >= 2 && words[0] == "task" {
+			taskNames = taskNames.Put(words[1], true)
+		} else if words.Len() >= 2 && words[0] == "gen" {
+			genNames = genNames.Put(words[1], true)
+		}
+	}
+	let mut reads = Map[string, []string]{}
+	let mut cleaned = []string{}
+	for line in lines {
+		let words = taskReadWords(line)
+		if words.Len() >= 3 && words[0] == "reads" {
+			let name = words[1]
+			let isTask = taskNames.Get(name) == (option.Some[bool]{Value: true})
+			let isGen = genNames.Get(name) == (option.Some[bool]{Value: true})
+			if isTask && !isGen {
+				let mut paths = []string{}
+				match reads.Get(name) {
+				case option.Some[[]string] as prev:
+					paths = prev.Value
+				case option.None:
+				}
+				for p in words[2:words.Len()] {
+					paths = paths.Append(filepath.Clean(p))
+				}
+				reads = reads.Put(name, paths)
+				cleaned = cleaned.Append("")
+				continue
+			}
+		}
+		cleaned = cleaned.Append(line)
+	}
+	(strings.Join(cleaned, "\n"), reads)
 }
 
 func taskRunFind(wf driver.WorkFile, name string) option.Option[driver.TaskDecl] {
@@ -694,7 +749,7 @@ func taskRunFind(wf driver.WorkFile, name string) option.Option[driver.TaskDecl]
 // as stage 0's taskPlan does; a task runs once per plan. It answers the
 // plan indexes of name's steps, or "go" when the tree holds a gen line's
 // Go node.
-func taskRunExpand(wf driver.WorkFile, name string, inherited []int, done mut Map[string, []int], out mut []taskRunSpec) ([]int, string) {
+func taskRunExpand(wf driver.WorkFile, reads Map[string, []string], name string, inherited []int, done mut Map[string, []int], out mut []taskRunSpec) ([]int, string) {
 	match (*done).Get(name) {
 	case option.Some[[]int] as hit:
 		return (hit.Value, "")
@@ -712,7 +767,7 @@ func taskRunExpand(wf driver.WorkFile, name string, inherited []int, done mut Ma
 	}
 	let mut after = inherited
 	for dep in decl.After {
-		let (idxs, depErr) = taskRunExpand(wf, dep, inherited, done, out)
+		let (idxs, depErr) = taskRunExpand(wf, reads, dep, inherited, done, out)
 		if depErr != "" {
 			return ([]int{}, depErr)
 		}
@@ -742,7 +797,7 @@ func taskRunExpand(wf driver.WorkFile, name string, inherited []int, done mut Ma
 			single == "gate"
 		}
 		if isTask {
-			let (idxs, subErr) = taskRunExpand(wf, single, after, done, out)
+			let (idxs, subErr) = taskRunExpand(wf, reads, single, after, done, out)
 			if subErr != "" {
 				return ([]int{}, subErr)
 			}
@@ -758,8 +813,14 @@ func taskRunExpand(wf driver.WorkFile, name string, inherited []int, done mut Ma
 	if decl.Env.Len() > 0 {
 		shown = shown + " (env " + strings.Join(decl.Env, " ") + ")"
 	}
+	let mut paths = []string{}
+	match reads.Get(name) {
+	case option.Some[[]string] as hit:
+		paths = hit.Value
+	case option.None:
+	}
 	let idx = (*out).Len()
-	*out = (*out).Append(taskRunSpec{Task: name, Argv: decl.Steps, Verb: shown, EnvNames: decl.Env, After: after})
+	*out = (*out).Append(taskRunSpec{Task: name, Argv: decl.Steps, Verb: shown, EnvNames: decl.Env, Reads: paths, After: after})
 	results = results.Append(idx)
 	*done = (*done).Put(name, results)
 	(results, "")
@@ -767,10 +828,10 @@ func taskRunExpand(wf driver.WorkFile, name string, inherited []int, done mut Ma
 
 // taskRunPlanOf is the run plan of task name in wf, or a refusal: "go"
 // when the tree holds a Go node.
-func taskRunPlanOf(wf driver.WorkFile, name string) ([]taskRunSpec, string) {
+func taskRunPlanOf(wf driver.WorkFile, name string, reads Map[string, []string]) ([]taskRunSpec, string) {
 	let mut done = Map[string, []int]{}
 	let mut out = []taskRunSpec{}
-	let (_, err) = taskRunExpand(wf, name, []int{}, &done, &out)
+	let (_, err) = taskRunExpand(wf, reads, name, []int{}, &done, &out)
 	(out, err)
 }
 
@@ -875,8 +936,11 @@ func taskRunReport(name string, rep task.VerdictReport, fresh bool, asJSON bool,
 		} else if s.Verdict == "flaky" {
 			let seed = if s.Seed != "" { s.Seed } else { "none" }
 			io.Stdout.Println("flaky " + s.Step + " " + s.Member + ": seed " + seed + ", log " + s.Log)
-		} else if why && s.Replay == "miss" {
+		} else if why && s.Replay == "miss" && s.AffectedWhy == "" {
 			io.Stdout.Println("ran " + s.Step + " " + s.Member + ": " + s.Why)
+		}
+		if why && s.AffectedWhy != "" {
+			io.Stdout.Println(s.Step + " " + s.Member + ": " + s.AffectedWhy)
 		}
 	}
 	let failed = failedList.Len() > 0 || (fresh && flakyList.Len() > 0)
@@ -955,8 +1019,9 @@ func taskRunArm(rest []string, opts taskOpts, workDir string, environ []string, 
 		io.Stderr.Eprintln("ergo task: " + ff.Path + ": " + ff.Reason)
 		return 2
 	}
+	let (wfClean, taskReads) = taskParseReads(wfText)
 	if wfText != "" {
-		wf = driver.ParseWorkFile(wfText, wfPath) catch {
+		wf = driver.ParseWorkFile(wfClean, wfPath) catch {
 		case driver.ParseError as pe:
 			io.Stderr.Eprintln("ergo task: " + driver.FormatParseError(pe))
 			return 2
@@ -978,7 +1043,7 @@ func taskRunArm(rest []string, opts taskOpts, workDir string, environ []string, 
 		io.Stderr.Eprintln("ergo task: no task " + taskName + "; ergo.work at " + shownDir + " has " + strings.Join(names, ", "))
 		return 2
 	}
-	let (plan, planErr) = taskRunPlanOf(wf, taskName)
+	let (plan, planErr) = taskRunPlanOf(wf, taskName, taskReads)
 	if planErr == "go" {
 		io.Stderr.Eprintln("ergo task: task " + taskName + " needs the Go toolchain")
 		return 2
@@ -998,10 +1063,105 @@ func taskRunArm(rest []string, opts taskOpts, workDir string, environ []string, 
 	}
 	let mut steps = []task.VerdictStep{}
 	for p in plan {
-		steps = steps.Append(task.VerdictStep{Task: p.Task, Verb: p.Verb, Member: ".", Class: "derived", Argv: p.Argv, EnvNames: p.EnvNames, Paths: []string{"."}, Retry: false, After: p.After})
+		steps = steps.Append(task.VerdictStep{Task: p.Task, Verb: p.Verb, Member: ".", Class: "derived", Argv: p.Argv, EnvNames: p.EnvNames, Paths: p.Reads, Retry: false, After: p.After})
 	}
 	let rep = task.RunVerdicts(root, tooling.Cache, environ, opts.Jobs, steps, mode)
 	if taskRunReport(taskName, rep, opts.Fresh, opts.Json, opts.Why) {
+		return 1
+	}
+	0
+}
+
+// taskGenIsDir reports whether name is the generator command's DIR: an
+// existing folder at workDir/name, with no ":" (a member or task name).
+func taskGenIsDir(workDir string, name string) bool needs fs.Files {
+	if strings.Contains(name, ":") {
+		return false
+	}
+	let abs = filepath.Clean(filepath.AbsFrom(workDir, name))
+	let st = fs.Files.Stat(abs) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	st.Dir
+}
+
+// taskGenCacheOf is the cache folder the generator store reads and writes:
+// none when ERGO_LAWCACHE is off.
+func taskGenCacheOf(environ []string, cache string) string {
+	for kv in environ {
+		if kv == "ERGO_LAWCACHE=off" {
+			return ""
+		}
+	}
+	cache
+}
+
+// taskGenArm runs ergo task gen [--check] [--fresh] [NAME...] [DIR]: it
+// reads DIR's ergo.work, builds its gen line nodes, runs them through
+// task.Gen and prints its lines and stage 0's stale, contradicted or
+// refusal message with its exit status.
+func taskGenArm(rest []string, opts taskOpts, workDir string, environ []string, tooling Tooling) int needs fs.Files | fs.Writes | exec.Runner | io.Stdout | io.Stderr {
+	let mut shownDir = "."
+	let mut root = filepath.Clean(workDir)
+	let mut names = []string{}
+	for a in rest {
+		if taskGenIsDir(workDir, a) {
+			shownDir = a
+			root = filepath.Clean(filepath.AbsFrom(workDir, a))
+		} else {
+			names = names.Append(a)
+		}
+	}
+	let wfPath = filepath.Join([]string{root, "ergo.work"})
+	let mut wf = driver.WorkFile{Version: 3, Skips: []string{}, Gens: []driver.GenDecl{}, Tasks: []driver.TaskDecl{}}
+	let wfText = fs.Files.ReadFile(wfPath) catch {
+	case fs.NotFound:
+		""
+	case fs.Denied as dn:
+		io.Stderr.Eprintln("ergo task: " + dn.Path + ": permission denied")
+		return 2
+	case fs.Failed as ff:
+		io.Stderr.Eprintln("ergo task: " + ff.Path + ": " + ff.Reason)
+		return 2
+	}
+	if wfText != "" {
+		wf = driver.ParseWorkFile(wfText, wfPath) catch {
+		case driver.ParseError as pe:
+			io.Stderr.Eprintln("ergo task: " + driver.FormatParseError(pe))
+			return 2
+		}
+	}
+	let (members, membersErr) = taskMembersOf(root, wf, tooling)
+	if membersErr != "" {
+		io.Stderr.Eprintln("ergo task: " + membersErr)
+		return 1
+	}
+	if wf.Gens.Len() == 0 && members.Nodes.Len() == 0 {
+		io.Stderr.Eprintln("ergo task: " + shownDir + " holds no generator: no ergo.work gen line and no package ergo gen wrote")
+		return 1
+	}
+	let (nodes, nodesErr) = taskNodesOf(wf, members.Nodes, names)
+	if nodesErr != "" {
+		io.Stderr.Eprintln("ergo task: " + nodesErr)
+		return 1
+	}
+	let env = task.StatedEnv(environ, []string{}, []string{"GOMAXPROCS=" + strconv.Itoa(opts.Jobs)})
+	let cache = taskGenCacheOf(environ, tooling.Cache)
+	let (rep, genErr) = task.Gen(root, cache, nodes, env, opts.Check, opts.Fresh)
+	for line in rep.Lines {
+		io.Stdout.Println(line)
+	}
+	if genErr != "" {
+		io.Stderr.Eprintln("ergo task: " + genErr)
+		return 1
+	}
+	if rep.Stale.Len() > 0 {
+		io.Stderr.Eprintln("ergo task gen --check: stale: " + strings.Join(rep.Stale, ", ") + "; run ergo task gen")
+		return 1
+	}
+	if rep.Contradicted.Len() > 0 {
+		io.Stderr.Eprintln("ergo task gen --fresh: a stored result differs from a fresh run of " + strings.Join(rep.Contradicted, ", ") + ": add the files it reads to its reads lines in ergo.work")
 		return 1
 	}
 	0
@@ -1013,8 +1173,7 @@ func taskRunArm(rest []string, opts taskOpts, workDir string, environ []string, 
 // text or JSON; with --affected, Git (read through exec.Runner) gives the
 // base task.Affected moves against. TASK runs the task's plan through
 // task.RunVerdicts and prints stage 0's report, refusing a tree that holds
-// a Go node. task gen keeps the pending backend cutover stub until its
-// unit lands.
+// a Go node. gen runs the module's declared generators through task.Gen.
 func RunTask(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | fs.Writes | exec.Runner | io.Stdout | io.Stderr {
 	let _ = tooling.Identity
 	let parsed = parseTaskArgs(args)
@@ -1047,6 +1206,11 @@ func RunTask(args []string, workDir string, environ []string, tooling Tooling) i
 			io.Stderr.Eprintln("task gen: --affected and --why are a task's")
 			return 2
 		}
+		if opts.Jobs < 1 {
+			io.Stderr.Eprintln("task: --jobs is at least 1")
+			return 2
+		}
+		return taskGenArm(rest[1:rest.Len()], opts, workDir, environ, tooling)
 	}
 	if opts.Jobs < 1 {
 		io.Stderr.Eprintln("task: --jobs is at least 1")
@@ -1072,7 +1236,12 @@ func RunTask(args []string, workDir string, environ []string, tooling Tooling) i
 			return 2
 		}
 	}
-	let (nodes, nodesErr) = taskNodesOf(wf, names)
+	let (members, membersErr) = taskMembersOf(root, wf, tooling)
+	if membersErr != "" {
+		io.Stderr.Eprintln("ergo task: " + membersErr)
+		return 1
+	}
+	let (nodes, nodesErr) = taskNodesOf(wf, members.Nodes, names)
 	if nodesErr != "" {
 		io.Stderr.Eprintln("ergo task: " + nodesErr)
 		return 1
@@ -1329,4 +1498,405 @@ law ATaskRunsOnceForUnchangedInputs(edits []bool) {
 	ok = ok && codeF == 0 && runs.Get() == expected && strings.Contains(outF, "\"replay\":\"miss\"") && strings.Contains(outF, "\"why\":\"--fresh\"")
 	let (codeH, outH) = taskLawDispatch(mem, runner, tooling, []string{"task", "t", "--json"})
 	ok && codeH == 0 && runs.Get() == expected && strings.Contains(outH, "\"replay\":\"hit\"")
+}
+
+// taskGenLawRunner is the law's exec.Runner: the generator command writes
+// its scripted output into the memory tree at the command's folder.
+type taskGenLawRunner {
+	Mem    fstest.Memory,
+	Output string,
+} implements exec.Runner
+
+func taskGenLawIsGen(c exec.Command) bool {
+	c.Name == "tool" && c.Args.Len() == 1 && c.Args[0] == "in.txt"
+}
+
+func Run(r taskGenLawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if !taskGenLawIsGen(c) {
+		return exec.NotFound{Name: c.Name}
+	}
+	let path = filepath.Join([]string{c.Dir, "out.txt"})
+	r.Mem.WriteFile(path, r.Output) catch {
+	case fs.NotFound as nf:
+		return exec.Failed{Name: c.Name, Reason: nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return exec.Failed{Name: c.Name, Reason: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return exec.Failed{Name: c.Name, Reason: ff.Path + ": " + ff.Reason}
+	}
+	exec.Result{Status: 0, Stdout: "", Stderr: ""}
+}
+
+func Start(r taskGenLawRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	let res = r.Run(c) catch {
+	case exec.NotFound as nf:
+		return exec.NotFound{Name: nf.Name}
+	case exec.Denied as dn:
+		return exec.Denied{Name: dn.Name}
+	case exec.Failed as ff:
+		return exec.Failed{Name: ff.Name, Reason: ff.Reason}
+	}
+	exec.Ended(res, s)
+}
+
+func Env(_ taskGenLawRunner) Map[string, string] { Map[string, string]{} }
+
+func taskGenLawDispatch(mem fstest.Memory, runner taskGenLawRunner, args []string) (int, string) {
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: runner,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+		io.Stdin:    io.NewInput(""),
+	} {
+		DispatchExec(args, "/ws", []string{}, MemoryTooling("task:gen-law"))
+	}
+	(code, rec.Text())
+}
+
+// TaskGenCheckSeesAStaleOutput: ergo task gen --check exits 1 naming the
+// output file exactly when the generator's output differs from the file
+// on disk; without --check the file is written, and a second --check
+// then exits 0.
+law TaskGenCheckSeesAStaleOutput(stale bool) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.work", "version 3\ngen g tool in.txt\nreads g in.txt\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/in.txt", "in\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let initial = if stale { "old\n" } else { "fresh\n" }
+	mem.WriteFile("/ws/out.txt", initial) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let runner = taskGenLawRunner{Mem: mem, Output: "fresh\n"}
+	let (code1, out1) = taskGenLawDispatch(mem, runner, []string{"task", "gen", "--check"})
+	let wantCode = if stale { 1 } else { 0 }
+	let disk1 = mem.ReadFile("/ws/out.txt") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let ok1 = code1 == wantCode && strings.Contains(out1, "out.txt") == stale && disk1 == initial
+	let (code2, _) = taskGenLawDispatch(mem, runner, []string{"task", "gen"})
+	let disk2 = mem.ReadFile("/ws/out.txt") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let (code3, _) = taskGenLawDispatch(mem, runner, []string{"task", "gen", "--check"})
+	ok1 && code2 == 0 && disk2 == "fresh\n" && code3 == 0
+}
+
+// taskGenNamesRunner is TaskGenCheckNamesAGeneratedFileThatDiffers's
+// exec.Runner: "tool a" writes a.out and "tool b" writes b.out in the
+// command's folder.
+type taskGenNamesRunner {
+	Mem  fstest.Memory,
+	OutA string,
+	OutB string,
+} implements exec.Runner
+
+func taskGenNamesTarget(c exec.Command) string {
+	if c.Name != "tool" || c.Args.Len() != 1 {
+		return ""
+	}
+	if c.Args[0] == "a" {
+		return "a.out"
+	}
+	if c.Args[0] == "b" {
+		return "b.out"
+	}
+	""
+}
+
+func Run(r taskGenNamesRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	let target = taskGenNamesTarget(c)
+	if target == "" {
+		return exec.NotFound{Name: c.Name}
+	}
+	let text = if target == "a.out" { r.OutA } else { r.OutB }
+	let path = filepath.Join([]string{c.Dir, target})
+	r.Mem.WriteFile(path, text) catch {
+	case fs.NotFound as nf:
+		return exec.Failed{Name: c.Name, Reason: nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return exec.Failed{Name: c.Name, Reason: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return exec.Failed{Name: c.Name, Reason: ff.Path + ": " + ff.Reason}
+	}
+	exec.Result{Status: 0, Stdout: "", Stderr: ""}
+}
+
+func Start(r taskGenNamesRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	let res = r.Run(c) catch {
+	case exec.NotFound as nf:
+		return exec.NotFound{Name: nf.Name}
+	case exec.Denied as dn:
+		return exec.Denied{Name: dn.Name}
+	case exec.Failed as ff:
+		return exec.Failed{Name: ff.Name, Reason: ff.Reason}
+	}
+	exec.Ended(res, s)
+}
+
+func Env(_ taskGenNamesRunner) Map[string, string] { Map[string, string]{} }
+
+func taskGenNamesDispatch(mem fstest.Memory, runner taskGenNamesRunner, args []string) (int, string) {
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: runner,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+		io.Stdin:    io.NewInput(""),
+	} {
+		DispatchExec(args, "/ws", []string{}, MemoryTooling("task:gen-names"))
+	}
+	(code, rec.Text())
+}
+
+// TaskGenCheckNamesAGeneratedFileThatDiffers: ergo task gen --check names
+// each generated file whose scripted generator writes other bytes than
+// the tree holds, names none that agree, and exits 1 exactly when it
+// names one; --check never rewrites the tree's file; and NAME runs and
+// reports only the generators named, not a stale file of an unasked one.
+law TaskGenCheckNamesAGeneratedFileThatDiffers(staleA bool, staleB bool) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	let work = "version 3\n" +
+		"gen ga tool a\nreads ga a.in\n" +
+		"gen gb tool b\nreads gb b.in\n"
+	mem.WriteFile("/ws/ergo.work", work) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/a.in", "a in\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/b.in", "b in\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let initialA = if staleA { "old-a\n" } else { "new-a\n" }
+	let initialB = if staleB { "old-b\n" } else { "new-b\n" }
+	mem.WriteFile("/ws/a.out", initialA) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/b.out", initialB) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let runner = taskGenNamesRunner{Mem: mem, OutA: "new-a\n", OutB: "new-b\n"}
+	let (codeAll, outAll) = taskGenNamesDispatch(mem, runner, []string{"task", "gen", "--check"})
+	let namedA = strings.Contains(outAll, "a.out")
+	let namedB = strings.Contains(outAll, "b.out")
+	let diskA = mem.ReadFile("/ws/a.out") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let diskB = mem.ReadFile("/ws/b.out") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let okAll = namedA == staleA && namedB == staleB && (codeAll == 1) == (namedA || namedB) && diskA == initialA && diskB == initialB
+	let (codeA, outA) = taskGenNamesDispatch(mem, runner, []string{"task", "gen", "--check", "ga"})
+	let onlyA = strings.Contains(outA, "a.out")
+	let otherB = strings.Contains(outA, "b.out")
+	let diskA2 = mem.ReadFile("/ws/a.out") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let diskB2 = mem.ReadFile("/ws/b.out") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let okA = onlyA == staleA && !otherB && (codeA == 1) == onlyA && diskA2 == initialA && diskB2 == initialB
+	okAll && okA
+}
+
+// taskRunsLawRunner is TaskRunsStepsInOrderAndNamesEachFailure's
+// exec.Runner: it answers the scripted result of each step command
+// (tool tN) and records the step names in the order they ran.
+type taskRunsLawRunner {
+	Failed Map[string, bool],
+	Ran    sync.Ref[[]string],
+} implements exec.Runner
+
+func taskRunsLawIsStep(c exec.Command) bool {
+	c.Name == "tool" && c.Args.Len() == 1
+}
+
+func taskRunsLawFails(r taskRunsLawRunner, name string) bool {
+	r.Failed.Get(name) == (option.Some[bool]{Value: true})
+}
+
+func Run(r taskRunsLawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if !taskRunsLawIsStep(c) {
+		return exec.NotFound{Name: c.Name}
+	}
+	let name = c.Args[0]
+	r.Ran.Update(func(xs []string) []string { xs.Append(name) })
+	if taskRunsLawFails(r, name) {
+		return exec.Result{Status: 1, Stdout: "", Stderr: "step " + name + " failed\n"}
+	}
+	exec.Result{Status: 0, Stdout: "step " + name + " ok\n", Stderr: ""}
+}
+
+func Start(r taskRunsLawRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	let res = r.Run(c) catch {
+	case exec.NotFound as nf:
+		return exec.NotFound{Name: nf.Name}
+	case exec.Denied as dn:
+		return exec.Denied{Name: dn.Name}
+	case exec.Failed as ff:
+		return exec.Failed{Name: ff.Name, Reason: ff.Reason}
+	}
+	exec.Ended(res, s)
+}
+
+func Env(_ taskRunsLawRunner) Map[string, string] { Map[string, string]{} }
+
+// taskRunsLawDispatch runs one ergo task command over mem under the
+// scripted runner and answers its exit code and printed output.
+func taskRunsLawDispatch(mem fstest.Memory, runner taskRunsLawRunner, args []string) (int, string) {
+	let rec = io.NewRecorder()
+	let tooling = Tooling{..MemoryTooling("task:runs-law"), Cache: "/cache"}
+	let code = with context {
+		exec.Runner: runner,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+		io.Stdin:    io.NewInput(""),
+	} {
+		DispatchExec(args, "/ws", []string{}, tooling)
+	}
+	(code, rec.Text())
+}
+
+func taskRunsLawSame(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+func taskRunsLawCountPrefix(text string, prefix string) int {
+	let mut n = 0
+	for line in strings.Split(text, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+func taskRunsLawPow2(i int) int {
+	let mut p = 1
+	for _ in 0..i {
+		p = p * 2
+	}
+	p
+}
+
+// TaskRunsStepsInOrderAndNamesEachFailure: ergo task TASK runs the drawn
+// fork-join task graph's steps in a valid order, runs only the steps whose
+// prerequisites passed, exits 1 exactly when a scripted step failed, and
+// names each failed or blocked step once.
+law TaskRunsStepsInOrderAndNamesEachFailure(n uint8, failedMask uint8) {
+	let m = 2 + int(n)%4
+	let target = "t\(m - 1)"
+	let mut work = "version 3\n"
+	for i in 0..m {
+		work = work + "task t\(i) tool t\(i)\n"
+	}
+	let mut deps = Map[string, []string]{}
+	if m == 2 {
+		work = work + "after t1 t0\n"
+		deps = deps.Put("t1", []string{"t0"})
+	} else {
+		let mut branches = []string{}
+		for i in 1..m-1 {
+			work = work + "after t\(i) t0\n"
+			deps = deps.Put("t\(i)", []string{"t0"})
+			branches = branches.Append("t\(i)")
+		}
+		deps = deps.Put(target, branches)
+		work = work + "after " + target
+		for b in branches {
+			work = work + " " + b
+		}
+		work = work + "\n"
+	}
+	let mut scripted = Map[string, bool]{}
+	for i in 0..m {
+		if (int(failedMask)/taskRunsLawPow2(i))%2 == 1 {
+			scripted = scripted.Put("t\(i)", true)
+		}
+	}
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.work", work) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let ran = sync.NewRef[[]string]([]string{})
+	let runner = taskRunsLawRunner{Failed: scripted, Ran: ran}
+	let (code, out) = taskRunsLawDispatch(mem, runner, []string{"task", target})
+	let mut expected = []string{}
+	let mut blocked = Map[string, bool]{}
+	let mut anyFailed = false
+	for i in 0..m {
+		let name = "t\(i)"
+		let mut wait = false
+		match deps.Get(name) {
+		case option.Some[[]string] as ds:
+			for d in ds.Value {
+				if blocked.Get(d) == (option.Some[bool]{Value: true}) || scripted.Get(d) == (option.Some[bool]{Value: true}) {
+					wait = true
+				}
+			}
+		case option.None:
+		}
+		if wait {
+			blocked = blocked.Put(name, true)
+		} else {
+			expected = expected.Append(name)
+			if scripted.Get(name) == (option.Some[bool]{Value: true}) {
+				anyFailed = true
+			}
+		}
+	}
+	let mut ok = taskRunsLawSame(ran.Get(), expected)
+	ok = ok && (code == 1) == anyFailed
+	for i in 0..m {
+		let name = "t\(i)"
+		let named = blocked.Get(name) == (option.Some[bool]{Value: true}) || scripted.Get(name) == (option.Some[bool]{Value: true})
+		let count = taskRunsLawCountPrefix(out, "FAIL tool "+name+" .")
+		ok = ok && (if named { count == 1 } else { count == 0 })
+	}
+	ok
 }
