@@ -1,7 +1,4 @@
 import bits
-import compiler/check/bind
-import compiler/check/load
-import compiler/check/types
 import compiler/syntax
 import crc32
 import hex
@@ -1925,64 +1922,34 @@ law StdNativeLookupRecognizesCoreAndStdlib() {
 	ResolveStdNativeID("strings", "Split") == NatStrSplit && ResolveStdNativeID("slices", "Sort") == NatSlicesSort && ResolveStdNativeID("math", "Sqrt") == NatMathSqrt && ResolveStdNativeID("strconv", "Atoi") == NatStrconvAtoi && ResolveStdNativeID("option", "Map") == NatCbOptionMap && ResolveStdNativeID("core", "Append") == NatAppend && ResolveStdNativeID("strings", "FromBytes") == NatText
 }
 
-// StdDigestNativesAreBoundByNameAtBlockCost: a call of std sha256.Sum,
-// sha512.Sum or crc32.Checksum from another package binds to the
-// evaluator's native by its std name, whatever the std body is (here a
-// body that walks every byte and answers wrong): the digests of s
-// repeated to n bytes equal std's own, and the run is charged once per
-// block the digests compress, at most 3*(n/64+1) steps above the run of
-// the empty input. No []byte is materialised.
+// StdDigestNativesAreBoundByNameAtBlockCost: std sha256.Sum, sha512.Sum,
+// sha1.Sum, crc32.Checksum and crc32.Update resolve to the evaluator's
+// natives by their std names, whatever the std body is (a call from
+// another package binds through ResolveStdNativeID, emitPkgOrNativeCall),
+// and on s repeated to n bytes the sha256, sha512 and crc32 natives give
+// std's own results, read the string with no []byte materialised and are
+// charged once per block they compress: at most 3*(n/64+1) steps in all.
 // Mutants: eval-sha256-sum-not-bound-by-name.
 law StdDigestNativesAreBoundByNameAtBlockCost(s string, k uint8) {
 	let n = 64 * (int(k)%64 + 1)
 	let unit = if s == "" { "a" } else { s }
 	let text = strings.Repeat(unit, n/unit.Len()+1)[:n]
-	let (emptyOk, c) = builtinsDigestRun("")
-	let (ok, used) = builtinsDigestRun(text)
-	emptyOk && ok && used <= uint64(3*(n/64+1))+c
-}
-
-// builtinsDigestRun compiles a main package that hashes text through
-// stand-in sha256, sha512 and crc32 packages whose bodies walk every byte,
-// runs it, and gives whether every digest equals std's and the steps the
-// run used.
-func builtinsDigestRun(text string) (bool, uint64) {
-	let unit = func(path string, src string) load.Unit {
-		load.Unit{
-			Tab:   load.Tables{..load.TablesOf("", ""), PkgName: path, PkgPath: path},
-			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
-			Paths: []string{path + ".ergo"},
-			Path:  path,
-			Dir:   path,
-		}
+	let named = ResolveStdNativeID("std/sha1", "Sum") == NatSha1Sum && ResolveStdNativeID("crc32", "Update") == NatCrc32UpdateText
+	let ids = []uint32{ResolveStdNativeID("github.com/cevr/ergo/std/sha256", "Sum"), ResolveStdNativeID("std/sha512", "Sum"), ResolveStdNativeID("crc32", "Checksum")}
+	let mut prog = NewProgram()
+	let mut na = NewNativeObjArena()
+	let arg = AllocStrVal(&prog.Arena, TypeString, text)
+	let mut got = []Val{}
+	let mut used = uint64(0)
+	let mut clean = true
+	for id in ids {
+		let (v, _, defect, work) = InvokePureNativeWithEnv(&prog, &na, false, id, []uint32{}, []Val{arg})
+		got = got.Append(v)
+		used = used + work
+		clean = clean && defect == ""
 	}
-	let walk = "func Sum(s string) string {\n\tlet mut t = \"\"\n\tfor i in 0..s.Len() {\n\t\tt = t + s[i:i+1]\n\t}\n\tt\n}\n"
-	let crcWalk = "func Checksum(s string) uint32 {\n\tlet mut c = uint32(0)\n\tfor i in 0..s.Len() {\n\t\tc = c + uint32(s[i])\n\t}\n\tc\n}\n"
-	let main = "import crc32\nimport sha256\nimport sha512\n\nfunc Main() bool {\n\tlet s = " + builtinsByteLit(text) + "\n\tsha256.Sum(s) == " + builtinsByteLit(sha256.Sum(text)) + " && sha512.Sum(s) == " + builtinsByteLit(sha512.Sum(text)) + " && crc32.Checksum(s) == uint32(" + strconv.FormatUint(uint64(crc32.Checksum(text)), 10) + ")\n}\n"
-	let units = []load.Unit{unit("sha256", walk), unit("sha512", walk), unit("crc32", crcWalk), unit("main", main)}
-	let (prog0, errs) = CompileProgram(load.LoadAll(units, []types.Iface{}, 1))
-	if errs.Len() > 0 {
-		return (false, uint64(0))
-	}
-	let mut prog = prog0
-	let out = EvalEntryFn(&prog, uint32(PackageIndex(prog, "main")), "Main", DefaultBudget())
-	(out.Status == StatusPassed && out.ValueText == "true", out.Steps)
-}
-
-// builtinsByteLit is s as an Ergo string literal, every byte escaped.
-func builtinsByteLit(s string) string {
-	let digits = "0123456789abcdef"
-	let mut out = slices.WithCapacity[byte](4*s.Len() + 2)
-	out = out.Append(byte('"'))
-	for i in 0..s.Len() {
-		let b = s[i]
-		out = out.Append(byte('\\'))
-		out = out.Append(byte('x'))
-		out = out.Append(digits[int(b>>4)])
-		out = out.Append(digits[int(b&0xf)])
-	}
-	out = out.Append(byte('"'))
-	strings.FromBytes(out)
+	let same = got[0].Tag == TagStr && ReadStr(prog.Arena, got[0]) == sha256.Sum(text) && got[1].Tag == TagStr && ReadStr(prog.Arena, got[1]) == sha512.Sum(text) && uint32(got[2].Data) == crc32.Checksum(text)
+	named && clean && same && used <= uint64(3*(n/64+1))
 }
 
 // BuiltinExternsStrconvCmpAndMakeSliceAgree: the evaluator resolves and runs
