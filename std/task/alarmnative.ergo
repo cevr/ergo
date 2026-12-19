@@ -1,8 +1,10 @@
 // The native route's side of std/task's Alarm and StopAfter
 // (docs/specs/native-backend/std-externs.md): the runtime's task-alarm
 // handle (compiler/nativert/ergo_tokens.c, lowered by
-// compiler/nb2/fromcheck/timeout.ergo) carries arm and cancel, and the rows
-// in std/native.externs bind the type and its operations here.
+// compiler/nb2/fromcheck/timeout.ergo) carries arm and cancel, and the
+// timeline fires a due alarm eagerly at Advance, after the sleepers of its
+// instant (ergo_task_alarm_settle), so Cancel reads a settled alarm. The
+// rows in std/native.externs bind the type and its operations here.
 
 import time
 
