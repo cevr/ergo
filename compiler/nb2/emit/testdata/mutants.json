@@ -2427,6 +2427,7 @@
       "killers": [
         "compiler/nb2/emit:law:taskalarmSuite.TaskAlarmStopsAParkedTaskAtAdvanceNatively"
       ]
-    }
+    },
+    {"name":"emit-reffield-drops-the-field-offset","origin":"wf10 NB2-EMIT-REF-FIELD r1","file":"compiler/nb2/emit/call.ergo","decl":"refField","from":"\te.AddrOf(p, p, f.Off)\n","to":"\te.AddrOf(p, p, 0)\n","rule":"ORefField's ref is the record ref plus the field's offset (Fields[B].Off, the layout OField and OSetField read), Go's &p.l: a ref to a field past the first addresses that field, never the record's first one, so writes through it land on the field the program names.","killers":["compiler/nb2/emit:law:RefFieldNativeAgrees"]}
   ]
 }
