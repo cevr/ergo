@@ -1,0 +1,39 @@
+import option
+import sync
+import task
+import testing
+import time
+
+law U8Probe() {
+	let f = 1
+	let lim = 0
+	let p = 0
+	let c = testing.NewVirtualClock(0)
+	let runs = sync.NewRef[int](0)
+	let exits = sync.NewRef[int](0)
+	let slept = sync.NewRef[int](0)
+	let closes = sync.NewRef[int](0)
+	with context { time.Scheduler: c, time.Clock: c } {
+		let t = task.Go() {
+			policyRun(p, lim, f, setCapture{closes: closes}, runs, exits, slept)
+			0
+		}
+		let reason = match task.ExitOf(t) {
+		case task.Defected as x:
+			match task.ReasonAs[setDefect](x) {
+			case option.Some[setDefect] as s:
+				s.Value.Run
+			case option.None:
+				-1
+			}
+		case _:
+			-2
+		}
+		assert reason == 1
+		assert runs.Get() == 1
+		assert exits.Get() == 1
+		assert slept.Get() == 0
+		assert closes.Get() == 1
+		true
+	}
+}

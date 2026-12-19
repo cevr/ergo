@@ -1188,7 +1188,7 @@ func tasksPolicyLawProgram(kind int, limit int, d int, f int) mir.Program {
 		tasksIns(mir.ODefect, -1, 1, -1, -1, 0, []int{}),
 		tasksIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
 		tasksIns(mir.ORet, -1, -1, -1, -1, 0, []int{}),
-	}, 0)
+	}, 2)
 	let good = mir.NewFunc("good", 0, []int{mir.TString}, mir.TUnit, []int{}, []mir.Ins{
 		tasksIns(mir.OStr, 0, 2, -1, -1, 0, []int{}),
 		tasksExt("println", -1, []int{0}),
