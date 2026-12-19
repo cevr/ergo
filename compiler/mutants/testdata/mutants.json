@@ -136,8 +136,8 @@
       "origin": "selfhost-mutants",
       "file": "compiler/mutants/report.ergo",
       "decl": "JudgeEvaluation",
-      "from": "\t\tif a.TimedOut {\n\t\t\tanyTimeout = true\n\t\t\tcontinue\n\t\t}\n",
-      "to": "\t\tif a.TimedOut {\n\t\t\tanyTimeout = true\n\t\t}\n",
+      "from": "\t\t\t\tunjudgedWhy = if a.TimedOut { \"timeout\" } else { a.Why }\n\t\t\t}\n\t\t\tcontinue\n",
+      "to": "\t\t\t\tunjudgedWhy = if a.TimedOut { \"timeout\" } else { a.Why }\n\t\t\t}\n",
       "rule": "Timed-out obligation attempts must never count as mutant kills",
       "killers": ["compiler/mutants:law:TimeoutNeverCountsAsKill"],
       "anchor": {

@@ -956,9 +956,9 @@
       "name": "cmd-ergo-mutants-refused-nonzero-kills",
       "origin": "wf10 GOFREE-MUTANTS-REFUSED-KILLER-IS-NOT-A-KILL",
       "file": "compiler/cmd/ergo/mutants_cmd.ergo",
-      "decl": "evaluateOneMutation",
-      "from": "\t\tlet killed = runRes.Status == 1\n",
-      "to": "\t\tlet killed = runRes.Status != 0\n",
+      "decl": "mutantKillerAttempt",
+      "from": "\tlet killed = res.Status == 1 || (res.Status == 2 && mutantKillerFailedIn(name, res.Stdout))\n",
+      "to": "\tlet killed = res.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
     },
