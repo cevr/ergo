@@ -89,6 +89,16 @@ func StdBootstrapImportFindings(pkgs []string, edges []StdImportEdge) []string {
 // its files' import declarations its edges (a testdata folder is no part of
 // it, as stdlib.Package reads a package's own files only).
 func StdBootstrapHygieneFindings(root string) []string needs fs.Files {
+	let (pkgs, edges) = stdImportGraph(root)
+	StdBootstrapImportFindings(pkgs, edges)
+}
+
+// stdImportGraph reads the std sources under root: each folder of
+// root/std with a .ergo file is a package, its files' import declarations
+// its edges (a testdata folder is no part of it, as stdlib.Package reads a
+// package's own files only). The other std import rules read the same
+// graph.
+func stdImportGraph(root string) ([]string, []StdImportEdge) needs fs.Files {
 	let mut pkgs = []string{}
 	let mut edges = []StdImportEdge{}
 	for name in stdFolders(filepath.Join([]string{root, "std"})) {
@@ -113,7 +123,7 @@ func StdBootstrapHygieneFindings(root string) []string needs fs.Files {
 			}
 		}
 	}
-	StdBootstrapImportFindings(pkgs, edges)
+	(pkgs, edges)
 }
 
 // stdFolders is the sorted names of the folders directly under dir, none

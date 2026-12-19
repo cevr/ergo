@@ -1,0 +1,182 @@
+// The Workspace provider's law suite: the fs.Files, fs.Writes and
+// exec.Runner operation laws run under testsOnWorkspace, and the lane
+// refuses every path that leaves it with Denied, changing nothing outside.
+
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/unitrun
+import os
+
+// testsOnWorkspace is a fresh lane in the case's folder, attached as a
+// Workspace provider, with the confinement check beside it.
+let testsOnWorkspace = context fails fs.NotFound | fs.Denied | fs.Failed | unitrun.WorkspaceFailed needs os.TestAmbient {
+	fs.Files, fs.Writes, exec.Runner: try testsWorkspace(),
+	testsConfineCheck:                try testsConfine(),
+}
+
+// testsWorkspace makes a small origin, copies it into a lane with
+// unitrun.TempWorkspacesIn, and attaches the lane rooted at its test root.
+func testsWorkspace() Workspace fails fs.NotFound | fs.Denied | fs.Failed | unitrun.WorkspaceFailed needs os.TestAmbient {
+	let host = fs.NewTestHost()
+	with context { fs.Writes: host } {
+		try fs.Writes.MkdirAll("origin/src")
+		try fs.Writes.WriteFile("origin/src/greet.txt", "hello\n")
+	}
+	let spaces = unitrun.TempWorkspacesIn(host, "origin", "work")
+	let lane = spaces.Make("u-env") catch {
+	case unitrun.WorkspaceFailed as e:
+		return e
+	}
+	let root = fs.OpenTestRoot(fs.TestRootFolder(), lane) catch {
+	case fs.NotFound as e:
+		return e
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+	let runner = exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ()))
+	Attach(spaces, "origin", "u-env", fs.DurableRoot(root), host, runner) catch {
+	case unitrun.WorkspaceFailed as e:
+		return e
+	}
+}
+
+// testsConfineCheck is the law's subject: a drawn check of the lane's
+// confinement, run under testsOnWorkspace.
+type testsConfineCheck {
+	testsConfined() bool,
+	// WorkspaceRefusesAPathOutsideTheLane: a drawn path that leaves the
+	// lane (by "..", by an absolute path, or through a symbolic link that
+	// points out) fails Denied, naming the path as written, and the folder
+	// outside is unchanged (docs/specs/atlas/environments.md, section 3).
+	law WorkspaceRefusesAPathOutsideTheLane() {
+		testsConfineCheck.testsConfined()
+	},
+}
+
+// testsConfineVerdict carries the law's answer.
+type testsConfineVerdict { testsConfinedValue bool } implements testsConfineCheck
+
+func testsConfined(v testsConfineVerdict) bool { v.testsConfinedValue }
+
+// testsDeniedText reports whether outcome is Denied at path.
+func testsDeniedText(outcome string, path string) bool { outcome == "Denied \(path)" }
+
+// testsReadOutcome is a ReadFile's answer as text: its value, or its failure.
+func testsReadOutcome(path string) string needs fs.Files {
+	fs.Files.ReadFile(path) catch {
+	case fs.Denied as e:
+		return "Denied \(e.Path)"
+	case fs.NotFound as e:
+		return "NotFound \(e.Path)"
+	case fs.Failed as e:
+		return "Failed \(e.Path) \(e.Reason)"
+	}
+}
+
+// testsWriteOutcome is a WriteFile's answer as text: "ok" or its failure.
+func testsWriteOutcome(path string, text string) string needs fs.Writes {
+	fs.Writes.WriteFile(path, text) catch {
+	case fs.Denied as e:
+		return "Denied \(e.Path)"
+	case fs.NotFound as e:
+		return "NotFound \(e.Path)"
+	case fs.Failed as e:
+		return "Failed \(e.Path) \(e.Reason)"
+	}
+	"ok"
+}
+
+// testsRemoveOutcome is a Remove's answer as text: "ok" or its failure.
+func testsRemoveOutcome(path string) string needs fs.Writes {
+	fs.Writes.Remove(path) catch {
+	case fs.Denied as e:
+		return "Denied \(e.Path)"
+	case fs.NotFound as e:
+		return "NotFound \(e.Path)"
+	case fs.Failed as e:
+		return "Failed \(e.Path) \(e.Reason)"
+	}
+	"ok"
+}
+
+// testsMkdirAllOutcome is a MkdirAll's answer as text: "ok" or its failure.
+func testsMkdirAllOutcome(path string) string needs fs.Writes {
+	fs.Writes.MkdirAll(path) catch {
+	case fs.Denied as e:
+		return "Denied \(e.Path)"
+	case fs.Failed as e:
+		return "Failed \(e.Path) \(e.Reason)"
+	}
+	"ok"
+}
+
+// testsIsMissing reports whether nothing is at path in host.
+func testsIsMissing(host fs.Host, path string) bool {
+	let info = host.Lstat(path) catch {
+	case fs.NotFound:
+		return true
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	let _ = info
+	false
+}
+
+// testsConfine runs the lane refusal checks in the case's own folder: a
+// file outside the lane, a link pointing out by "..", and an absolute
+// link; reads, writes, a removal and a mkdir that leave the lane are
+// Denied and the outside folder is unchanged.
+func testsConfine() testsConfineVerdict fails fs.NotFound | fs.Denied | fs.Failed | unitrun.WorkspaceFailed needs os.TestAmbient {
+	let host = fs.NewTestHost()
+	with context { fs.Writes: host } {
+		try fs.Writes.MkdirAll("law-origin/src")
+		try fs.Writes.WriteFile("law-origin/src/greet.txt", "hello\n")
+		try fs.Writes.MkdirAll("law-work")
+		try fs.Writes.WriteFile("law-work/outside.txt", "secret")
+	}
+	let spaces = unitrun.TempWorkspacesIn(host, "law-origin", "law-work")
+	let lane = spaces.Make("u-law") catch {
+	case unitrun.WorkspaceFailed as e:
+		return e
+	}
+	try fs.Symlink(host, "../outside.txt", lane+"/escape")
+	let abs = os.TestFolder() + "/law-work/outside.txt"
+	try fs.Symlink(host, abs, lane+"/abs")
+	let root = fs.OpenTestRoot(fs.TestRootFolder(), lane) catch {
+	case fs.NotFound as e:
+		return e
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+	let runner = exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ()))
+	let ws = Attach(spaces, "law-origin", "u-law", fs.DurableRoot(root), host, runner) catch {
+	case unitrun.WorkspaceFailed as e:
+		return e
+	}
+	let mut ok = true
+	with context { fs.Files: ws, fs.Writes: ws } {
+		let relRead = testsReadOutcome("../outside.txt")
+		let absRead = testsReadOutcome(abs)
+		let linkRead = testsReadOutcome("escape")
+		let absLinkRead = testsReadOutcome("abs")
+		let relWrite = testsWriteOutcome("../outside.txt", "changed")
+		let absWrite = testsWriteOutcome(abs, "changed")
+		let linkWrite = testsWriteOutcome("escape", "changed")
+		let outsideRemove = testsRemoveOutcome("../outside.txt")
+		let outsideMkdir = testsMkdirAllOutcome("../made")
+		let insideWrite = testsWriteOutcome("inside.txt", "ok")
+		let insideRead = testsReadOutcome("inside.txt")
+		ok = testsDeniedText(relRead, "../outside.txt") && testsDeniedText(absRead, abs) && testsDeniedText(linkRead, "escape") && testsDeniedText(absLinkRead, "abs") && testsDeniedText(relWrite, "../outside.txt") && testsDeniedText(absWrite, abs) && testsDeniedText(linkWrite, "escape") && testsDeniedText(outsideRemove, "../outside.txt") && testsDeniedText(outsideMkdir, "../made") && insideWrite == "ok" && insideRead == "ok"
+	}
+	let outside = host.ReadFile("law-work/outside.txt") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return testsConfineVerdict{testsConfinedValue: false}
+	}
+	let originUntouched = testsIsMissing(host, "law-origin/inside.txt")
+	let noMade = testsIsMissing(host, "law-work/made")
+	testsConfineVerdict{testsConfinedValue: ok && outside == "secret" && originUntouched && noMade}
+}

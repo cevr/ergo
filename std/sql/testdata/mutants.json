@@ -198,6 +198,34 @@
       "killers": [
         "std/sqltest:law:RowsReadEachRow"
       ]
+    },
+    {
+      "name": "sql-host-has-rollback-keeps-the-transaction-id",
+      "origin": "wf10 STD-SQL-HOST-HAS-NATIVE-ROWS",
+      "file": "std/sql/hostnative.ergo",
+      "from": "\tlet s = p.held(id, true) catch {",
+      "to": "\tlet s = p.held(id, false) catch {",
+      "rule": "sql-native.md, Transactions 2: Rollback removes the id, so a statement on it after is Closed, as SQLRollback's p.tx(id, true) (law HostRowsAgreeWithGoOnAScriptedEngine).",
+      "anchor": {
+        "tests": [
+          "std/sql:law:HostRowsAgreeWithGoOnAScriptedEngine"
+        ]
+      },
+      "killers": [
+        "std/sql:law:HostRowsAgreeWithGoOnAScriptedEngine"
+      ]
+    },
+    {
+      "name": "seal-sql-tx",
+      "origin": "wf10 SEALING-ROWS",
+      "file": "std/sql/sql.ergo",
+      "decl": "Tx",
+      "from": "type Tx {\n\tbound(),",
+      "to": "type Tx {",
+      "rule": "std sql's Tx, which only Transaction binds, declares a private operation, so no program value stands in for it and fakes a transaction boundary.",
+      "killers": [
+        "fixture:conformance/check/reject/std/sql-tx-is-sealed.ergo"
+      ]
     }
   ]
 }

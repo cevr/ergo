@@ -1,5 +1,5 @@
 CC ?= gcc
-CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2
+CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2 -fno-omit-frame-pointer
 ASAN_FLAGS = -fsanitize=address,undefined -g -DERGO_RC_CHECK
 # Freestanding: no libc headers' wrappers, no stack-protector canary (it reads
 # libc's thread pointer), no libc or crt at link time.
@@ -20,8 +20,9 @@ STD_SRCS = ergo_std.c
 # growth rule; their laws are ergo_map_test.c (make test-map).
 MAP_SRCS = ergo_desc.c ergo_map.c
 # sync.Ref's and std/queue's cells and the closure call they need (NB2-EXTERN), over the
-# descriptors; its laws are ergo_ref_test.c (make test-ref).
-REF_SRCS = ergo_ref.c ergo_queue.c ergo_task.c
+# descriptors; its laws are ergo_ref_test.c (make test-ref). ergo_task.c's
+# exit stack raises a defect through ergo_unwind.c's boundaries and cells.
+REF_SRCS = ergo_ref.c ergo_queue.c ergo_unwind.c ergo_task.c
 OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a
@@ -32,7 +33,7 @@ SCHED_HDRS = sched.h fiber.h ergo_rt.h ergo_os.h
 SCOPE_SRCS = $(SCHED_SRCS) scope.c
 SCOPE_HDRS = $(SCHED_HDRS) scope.h
 # Actors over the scheduler (NB-5A r4).
-ACTOR_SRCS = $(SCHED_SRCS) actor.c sup.c
+ACTOR_SRCS = $(SCHED_SRCS) ergo_sys.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c actor.c sup.c
 ACTOR_HDRS = $(SCHED_HDRS) actor.h
 # The freestanding scheduler (NB-5A r7): the same sources over ergo_os.h's
 # freestanding half (ergo_thread.c, in FREE_SRCS), linked with no libc.
@@ -43,7 +44,7 @@ FREE_SCHED_SRCS = $(FREE_SRCS) fiber.c sched.c io_linux_uring.c io_fake.c
 FREE_TEST = $(CC) $(CFLAGS) $(FREE_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c
 BOUND ?= sh $(CURDIR)/../../scripts/bound/bound.sh run 2G --
 
-.PHONY: all test test-hosted test-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan clean
+.PHONY: all test test-free test-hosted test-freestanding test-unwind-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free clean
 
 all: libergort.a
 
@@ -53,22 +54,26 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-exec-running
+test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
+
+# The freestanding-only runtime tests: every target above that links with no
+# libc (plus ergo_slots_test), named as one run.
+test-free: test-freestanding test-unwind-freestanding test-map-freestanding test-ref-freestanding test-sched-free test-io-free test-scope-free test-actor-free test-heap-free ergo_slots_test test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
 
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
 	./ergo_rt_test_bin --layout
-	rm -f ergo_rt_test_bin ergo_profile_test.*
+	rm -f ergo_rt_test_bin ergo_profile_test.mux ergo_profile_test.ins ergo_profile_test.miss ergo_profile_test.regions
 
 test-freestanding: $(FREE_SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) free_start.c ergo_rt_test.c -o ergo_rt_test_free_bin
 	./ergo_rt_test_free_bin --layout
-	rm -f ergo_rt_test_free_bin ergo_profile_test.*
+	rm -f ergo_rt_test_free_bin ergo_profile_test.mux ergo_profile_test.ins ergo_profile_test.miss ergo_profile_test.regions
 
 test-asan: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_asan_bin
 	./ergo_rt_test_asan_bin --layout
-	rm -f ergo_rt_test_asan_bin ergo_profile_test.*
+	rm -f ergo_rt_test_asan_bin ergo_profile_test.mux ergo_profile_test.ins ergo_profile_test.miss ergo_profile_test.regions
 
 test-sched: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	$(CC) $(CFLAGS) -pthread $(SCHED_SRCS) sched_test.c -o sched_test_bin
@@ -113,6 +118,10 @@ test-ref-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_ref
 	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_ref_test.c -o ergo_ref_test_free_bin
 	./ergo_ref_test_free_bin
 	rm -f ergo_ref_test_free_bin
+
+test-unwind-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_unwind_test.c ergo_unwind.h ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_unwind_test.c -o ergo_unwind_test_free_bin
+	$(BOUND) ./ergo_unwind_test_free_bin; s=$$?; rm -f ergo_unwind_test_free_bin; exit $$s
 
 test-map: test-map-asan test-map-freestanding
 
@@ -283,7 +292,7 @@ test-free-arm64: $(FREE_SCHED_SRCS) scope.c actor.c sup.c $(ACTOR_HDRS) free_sta
 	$(BOUND) $(QEMU_ARM64) ./rt_test_a64_bin --layout
 	$(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_std_test.c -o std_test_a64_bin
 	$(BOUND) $(QEMU_ARM64) ./std_test_a64_bin
-	rm -f std_test_a64_bin ergo_profile_test.*
+	rm -f std_test_a64_bin ergo_profile_test.mux ergo_profile_test.ins ergo_profile_test.miss ergo_profile_test.regions
 	for t in $(ARM64_TESTS); do \
 		case $$t in scope) x="scope.c scope_test.c";; actor) x="actor.c sup.c actor_test.c actor_surface_test.c";; *) x="$${t}_test.c";; esac; \
 		$(ARM64_TEST) $$x -o $${t}_test_a64_bin && $(BOUND) $(QEMU_ARM64) ./$${t}_test_a64_bin || exit 1; \
@@ -309,7 +318,7 @@ DARWIN_FREE_SRCS = $(filter-out ergo_mem.c,$(FREE_SRCS))
 DARWIN_SCHED_SRCS = $(DARWIN_FREE_SRCS) fiber.c sched.c io_darwin_kqueue.c io_fake.c
 DARWIN_TEST = $(CC) $(CFLAGS) $(DARWIN_FREE_FLAGS) -pthread
 
-test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test.c heap_test.c ergo_sys_darwin_test.c ergo_sys_darwin.c $(SCHED_HDRS) $(SCOPE_HDRS)
+test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test.c heap_test.c ergo_sys_darwin_test.c ergo_sys_darwin.c $(SCHED_HDRS) $(SCOPE_HDRS) test-darwin-os test-darwin-fs test-darwin-exec test-darwin-net
 	$(DARWIN_TEST) -DERGO_FUTEX_TEST_HOOK ergo_sys_darwin_test.c ergo_sys_darwin.c -o ergo_sys_darwin_test_bin
 	./ergo_sys_darwin_test_bin
 	rm -f ergo_sys_darwin_test_bin
@@ -325,6 +334,37 @@ test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test
 	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) scope.c heap_test.c -o heap_test_darwin_bin
 	./heap_test_darwin_bin
 	rm -f heap_test_darwin_bin
+
+# The host units' Darwin arms over libSystem (each in the darwin/arm64
+# prebuilt table in its Linux file's place), one target each so a mutant
+# row's killer runs only its own: ergo_os_darwin.c, ergo_fs.c over
+# ergo_sys_fs_darwin.c, ergo_exec_darwin.c and ergo_net_darwin.c. Every
+# link holds sched.c and its reactor, as a darwin product link does (the
+# table always holds them): Mach-O's ld refuses an undefined weak
+# reference, which ELF resolves to 0, so ergo_queue.c, ergo_std.c,
+# ergo_task.c and ergo_os_darwin.c's weak scheduler calls must find
+# sched.c's (-Wl,-U,_sym would hide a missing symbol until a call).
+.PHONY: test-darwin-os test-darwin-fs test-darwin-exec test-darwin-net
+
+test-darwin-os: $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c $(SCHED_HDRS)
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c -o ergo_os_darwin_test_bin
+	./ergo_os_darwin_test_bin
+	rm -f ergo_os_darwin_test_bin
+
+test-darwin-fs: $(DARWIN_SCHED_SRCS) ergo_sys_fs_darwin.c ergo_fs.c ergo_fs_darwin_test.c $(SCHED_HDRS)
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_sys_fs_darwin.c ergo_fs.c ergo_fs_darwin_test.c -o ergo_fs_darwin_test_bin
+	./ergo_fs_darwin_test_bin
+	rm -f ergo_fs_darwin_test_bin
+
+test-darwin-exec: $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c $(SCHED_HDRS)
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c -o ergo_exec_darwin_test_bin
+	./ergo_exec_darwin_test_bin
+	rm -f ergo_exec_darwin_test_bin
+
+test-darwin-net: $(DARWIN_SCHED_SRCS) ergo_net_darwin.c ergo_net_darwin_test.c $(SCHED_HDRS)
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_net_darwin.c ergo_net_darwin_test.c -o ergo_net_darwin_test_bin
+	./ergo_net_darwin_test_bin
+	rm -f ergo_net_darwin_test_bin
 
 # The host primitives (HOST-EXTERNS-NATIVE): std os's, io's, fs's and net's host
 # bodies' C half, over direct system calls; host_test.c gives the
@@ -345,6 +385,21 @@ test-host: $(HOST_SRCS) host_test.c ergo_rt.h
 	$(BOUND) ./host_sched_test_bin
 	rm -f host_sched_test_bin
 
+# ergo_fs.c's open flags (O_DIRECTORY, O_NOFOLLOW) on the build's own
+# target, and cross-compiled for linux/arm64, whose bits differ from
+# x86-64's, under qemu-user.
+.PHONY: test-fs-flags test-fs-flags-arm64
+
+test-fs-flags: $(HOST_SRCS) ergo_fs_flags_test.c ergo_rt.h
+	$(CC) $(CFLAGS) -pthread $(HOST_SRCS) ergo_fs_flags_test.c -o ergo_fs_flags_test_bin
+	$(BOUND) ./ergo_fs_flags_test_bin
+	rm -f ergo_fs_flags_test_bin
+
+test-fs-flags-arm64: $(HOST_SRCS) ergo_fs_flags_test.c ergo_rt.h
+	$(ARM64_CC) $(CFLAGS) -pthread -static -mno-outline-atomics $(HOST_SRCS) ergo_fs_flags_test.c -o ergo_fs_flags_test_a64_bin
+	$(BOUND) $(QEMU_ARM64) ./ergo_fs_flags_test_a64_bin
+	rm -f ergo_fs_flags_test_a64_bin
+
 .PHONY: test-exec-running
 
 # The Running primitives' driver (runtime/v1/exec
@@ -352,6 +407,44 @@ test-host: $(HOST_SRCS) host_test.c ergo_rt.h
 # under ASan and UBSan on a start read to its end and waited, an
 # interactive cat written, closed, read with a chunk put back and stopped,
 # and a replay; every handle dropped at the end.
+.PHONY: ergo_slots_test
+
+# The columnar typed-slot handle's and step trace's freestanding laws
+# (ergo_slots_test.c): linked with no libc over the freestanding runtime.
+ergo_slots_test: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_slots.c ergo_slots_test.c free_start.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_slots.c free_start.c ergo_slots_test.c -o ergo_slots_test_bin
+	$(BOUND) ./ergo_slots_test_bin
+	rm -f ergo_slots_test_bin
+
+# std testing's Script operations and std exec's Pipe, DetachedRun,
+# WaitFor and PTY child primitives (ergo_script.c, ergo_exec_pipe.c,
+# ergo_exec_detach.c, ergo_exec_waitfor.c, ergo_exec_ptyproc.c), each
+# linked with no libc against the runtime sources its driver needs.
+test-script-free: $(FREE_SCHED_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_script.c ergo_script_test.c free_start.c ergo_rt.h $(SCHED_HDRS)
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SCHED_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_script.c free_start.c ergo_script_test.c -o script_test_free_bin
+	$(BOUND) ./script_test_free_bin
+	rm -f script_test_free_bin
+
+test-exec-pipe-free: $(FREE_SRCS) ergo_exec_pipe.c ergo_exec_pipe_test.c free_start.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) ergo_exec_pipe.c free_start.c ergo_exec_pipe_test.c -o exec_pipe_test_free_bin
+	$(BOUND) ./exec_pipe_test_free_bin
+	rm -f exec_pipe_test_free_bin
+
+test-exec-detach-free: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_fs.c ergo_sys_fs.c ergo_exec_detach.c ergo_exec_detach_test.c free_start.c ergo_rt.h ergo_os.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_fs.c ergo_sys_fs.c ergo_exec_detach.c free_start.c ergo_exec_detach_test.c -o exec_detach_test_free_bin
+	$(BOUND) ./exec_detach_test_free_bin
+	rm -f exec_detach_test_free_bin
+
+test-exec-waitfor-free: $(FREE_SRCS) ergo_exec_waitfor.c ergo_exec_waitfor_test.c free_start.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) ergo_exec_waitfor.c free_start.c ergo_exec_waitfor_test.c -o exec_waitfor_test_free_bin
+	$(BOUND) ./exec_waitfor_test_free_bin
+	rm -f exec_waitfor_test_free_bin
+
+test-exec-ptyproc-free: $(FREE_SRCS) ergo_exec_ptyproc.c ergo_exec_ptyproc_test.c ergo_rt.h ergo_os.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) ergo_exec_ptyproc.c ergo_exec_ptyproc_test.c -o exec_ptyproc_test_free_bin
+	$(BOUND) ./exec_ptyproc_test_free_bin
+	rm -f exec_ptyproc_test_free_bin
+
 test-exec-running: $(HOST_SRCS) ergo_exec_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) ergo_exec_test.c -o ergo_exec_test_bin
 	printf 'start  30 30 313a33303a303a313a33303a303a323a7368303a303a31333a2f7573722f62696e3a2f62696e313a32323a2d6333303a6563686f206f75743b206563686f20657272203e26323b2065786974203331383a504154483d2f7573722f62696e3a2f62696e\npid\ndrain\nwait\nstart  31 30 313a33303a303a313a33303a303a333a636174303a303a31333a2f7573722f62696e3a2f62696e313a3031383a504154483d2f7573722f62696e3a2f62696e\nwrite 696e0a\nclosein\nreader\nnext\nunread 78 31\ndrain\nstop\nreplay 37 31 61 30 62 31\ndrain\nstop\n' | $(BOUND) ./ergo_exec_test_bin

@@ -1,4 +1,4 @@
-# scripts/opcount: the timed probe against its floor (testdata/floor: a
+# ergo record of the native-route binary: the timed probe against its floor (testdata/floor: a
 # bare goroutine and a channel of one, no timer) (PROCESS-RUN).
 unit run
 sizes 100000 1100000

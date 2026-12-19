@@ -1,6 +1,6 @@
 // hashbench holds std sha256's streaming Hasher's counted probe (CAP-HASH),
 // with a hand Go twin in ../../testdata/control; the workload is
-// ../../stream (go run ./scripts/opcount -control -rounds 5
+// ../../stream (ergo record of the native-route binary on
 // benchmarks/hashstream/stream).
 //
 //	hashbench bench N

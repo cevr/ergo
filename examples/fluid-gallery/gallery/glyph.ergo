@@ -33,7 +33,7 @@ func stroked(g Glyph) bool {
 	match g {
 	case Eight:
 		false
-	case _:
+	case Plus, ArrowRight, Search, Copy, ChevronLeft, ChevronRight:
 		true
 	}
 }

@@ -1,0 +1,29 @@
+{
+  "about": "Mutants of std ratelimit, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "st1-check-admits-zero-time",
+      "origin": "wf10 STD-SURVEY ST1",
+      "file": "std/ratelimit/ratelimit.ergo",
+      "decl": "Check",
+      "from": "\tif d <= 0ns {",
+      "to": "\tif d < 0ns {",
+      "rule": "stdlib.md ratelimit 3: Check refuses a time of zero or less.",
+      "killers": [
+        "std/ratelimit:law:CheckRefusesZeroTime"
+      ]
+    },
+    {
+      "name": "st1-wait-grants-unslept",
+      "origin": "wf10 STD-SURVEY ST1",
+      "file": "std/ratelimit/ratelimit.ergo",
+      "decl": "Wait",
+      "from": "\t\t\ttime.Scheduler.Sleep(w.RetryAfter)\n\t\t\tcontinue\n",
+      "to": "\t\t\ttime.Scheduler.Sleep(w.RetryAfter)\n\t\t\treturn Grant{Remaining: 7}\n",
+      "rule": "stdlib.md ratelimit 5: Wait sleeps each RetryAfter and takes again.",
+      "killers": [
+        "std/ratelimit:law:WaitSleepsThenTakesAgain"
+      ]
+    }
+  ]
+}

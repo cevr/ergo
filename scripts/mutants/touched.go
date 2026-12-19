@@ -63,8 +63,12 @@ func touchedJobs(root string, ledgers []string, changed map[string]bool, sel fun
 		if err != nil {
 			return nil, err
 		}
+		rows, _, err := goRows(p, l, stderr)
+		if err != nil {
+			return nil, err
+		}
 		var ms []*Mutant
-		for _, m := range l.Mutants {
+		for _, m := range rows {
 			if m.Gap != "" || !changed[m.File] || (sel != nil && !sel(m.Name)) {
 				continue
 			}

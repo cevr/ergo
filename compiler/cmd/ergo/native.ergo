@@ -1,16 +1,22 @@
 import compiler/check/bind
 import compiler/check/load
+import compiler/check/modcheck
+import compiler/contentmap
 import compiler/driver
 import compiler/nb2/backend
+import compiler/nb2/emit
+import compiler/nb2/laws
 import compiler/syntax
 import compiler/testexec
 import filepath
 import fs
+import fstest
 import option
 import strings
 
-// nativePlatform is the one platform the native route links for.
-let nativePlatform = "linux/amd64"
+// nativePlatforms are the platforms the native route links for, each one
+// emit.TargetOf names; a refusal of another platform lists them.
+let nativePlatforms = []string{"linux/amd64", "linux/arm64", "darwin/arm64"}
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
 
@@ -136,6 +142,65 @@ func programTargets(store driver.PkgStore, workDir string, stdDir string) []stri
 	out
 }
 
+// nativeTestProgram is the program and root the nb2 runner judges the
+// package at pkgDir (import path pkgPath in checked, the check's program)
+// in: a package of std itself is loaded as the law tier loads it
+// (laws.LoadPackages, laws.TargetOf), every std package named by its
+// std-relative path, because the check names the package under test by its
+// module path while the types it lowers name it as std imports it, and the
+// runner then refuses "package <name> is not loaded". Any other package,
+// or a std package the law tier cannot load, keeps the check's program.
+func nativeTestProgram(checked load.Program, pkgPath string, pkgDir string, stdDir string) (load.Program, string) needs fs.Files {
+	if stdDir == "" {
+		return (checked, pkgPath)
+	}
+	let cleanStd = filepath.Clean(stdDir)
+	let cleanDir = filepath.Clean(pkgDir)
+	if cleanDir != cleanStd && !strings.HasPrefix(cleanDir, cleanStd+"/") {
+		return (checked, pkgPath)
+	}
+	let l = with context { modcheck.Expander: contentmap.Expanding } {
+		laws.LoadPackages(cleanStd, cleanStd, []string{cleanDir}) catch {
+		case laws.LoadError:
+			return (checked, pkgPath)
+		}
+	}
+	(l.Program, laws.TargetOf(l, cleanStd, cleanDir))
+}
+
+// NativeTestProgramNamesAStdPackageAsLoaded: for a package of std, the
+// root nativeTestProgram hands the nb2 runner is its std-relative name and
+// a package of the program it hands with it; a package outside std keeps
+// the check's program and path as they are.
+law NativeTestProgramNamesAStdPackageAsLoaded(inStd bool) {
+	let mem = fstest.NewMemory()
+	if !laws.MountFixtureStd(mem) {
+		return false
+	}
+	let dir = if inStd { "/std/tasks/set" } else { "/ws/pkg" }
+	mem.MkdirAll(dir) catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile(dir+"/p.ergo", "func One() int { 1 }\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let (prog, root) = with context { fs.Files: mem } {
+		nativeTestProgram(load.EmptyProgram(), "github.com/cevr/ergo/std/tasks/set", dir, "/std")
+	}
+	if !inStd {
+		return root == "github.com/cevr/ergo/std/tasks/set" && prog.Loaded.Len() == 0
+	}
+	let mut held = false
+	for d in prog.Loaded {
+		if d.Path == root {
+			held = true
+		}
+	}
+	root == "tasks/set" && held
+}
+
 // nativeExterns is std's native.externs text, the extern table the direct
 // backend lowers std's host calls with; empty when no std is found.
 func nativeExterns(stdDir string) string needs fs.Files {
@@ -153,10 +218,13 @@ func nativeExterns(stdDir string) string needs fs.Files {
 // import path root), linked with the prebuilt runtime: the check's program
 // goes in as it is, so nothing is checked twice.
 func nativeImage(loaded load.Program, root string, stdDir string, platform string) string fails NotBuilt needs fs.Files {
-	if platform != nativePlatform {
-		return NotBuilt{Why: "link platform: the native route links \(nativePlatform) only, not \(platform)"}
+	let target = match emit.TargetOf(platform) {
+	case option.Some[emit.Target] as t:
+		t.Value
+	case option.None:
+		return NotBuilt{Why: "link platform: the native route links \(strings.Join(nativePlatforms, ", ")) only, not \(platform)"}
 	}
-	backend.Direct.Build(loaded, root, nativeExterns(stdDir)) catch {
+	backend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {
 	case backend.Refused as r:
 		return NotBuilt{Why: r.Why}
 	}

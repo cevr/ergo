@@ -461,7 +461,7 @@ func ltLoMatches(lo float64, hi float64, xMag []uint32, xNeg bool) bool {
 }
 
 // ltInvcPQ is the reduction's invc for subinterval idx and its exact
-// rational p/q (Go's logBuckets in std/elementary_tables_test.go).
+// rational p/q (the bucket rule of the Go table test this file replaced).
 func ltInvcPQ(idx int) (float64, int, int) {
 	let zl = Float64frombits(ltLogOff + (uint64(idx) << uint64(45)))
 	let zh = Float64frombits(ltLogOff + (uint64(idx+1) << uint64(45)))

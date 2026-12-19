@@ -197,6 +197,18 @@
       }
     },
     {
+      "name": "math-exp-table-scale-off-by-one-ulp",
+      "origin": "wf10 STD-MATH-ELEMENTARY-TABLES-ARE-HELD-WITHOUT-GO-P1",
+      "file": "std/math/elementary_tables.ergo",
+      "decl": "expScale",
+      "from": "0x3FEFF63DA9FB3335",
+      "to": "0x3FEFF63DA9FB3334",
+      "rule": "expScale[1] holds 2^(1/128) rounded to float64, not one ulp below it.",
+      "killers": [
+        "std/math:law:ExpTableScaleAndTailMatchTwoToTheI128"
+      ]
+    },
+    {
       "name": "math-log-table-lnlo-off-by-one-ulp",
       "origin": "wf10 STD-MATH-ELEMENTARY-TABLES-ARE-HELD-WITHOUT-GO-P2",
       "file": "std/math/elementary_tables.ergo",
@@ -206,6 +218,282 @@
       "killers": [
         "std/math:law:LogTableInvcAndLogsMatchMultiwordSeries"
       ]
+    },
+    {
+      "name": "math-fma-sign",
+      "origin": "wf10 corpus wave HP4 (NP4f-3: on the import go body)",
+      "file": "std/math/math.ergo",
+      "from": "{ math.FMA(x, y, z) }",
+      "to": "{ math.FMA(x, y, -z) }",
+      "rule": "math.FMA is Go's FMA of x, y and z.",
+      "killers": [
+        "std/math:law:FMARoundsOnce"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:FMARoundsOnce"
+        ]
+      }
+    },
+    {
+      "name": "math-fma-unfused",
+      "origin": "wf10 corpus wave HP4 (NP4f-3: on the import go body)",
+      "file": "std/math/math.ergo",
+      "from": "{ math.FMA(x, y, z) }",
+      "to": "{ x*y + z }",
+      "rule": "math.FMA rounds x*y + z once.",
+      "killers": [
+        "std/math:law:FMARoundsOnce"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:FMARoundsOnce"
+        ]
+      }
+    },
+    {
+      "name": "np4f1-isinf-sign",
+      "origin": "wf10 NP4f-1",
+      "file": "std/math/math.ergo",
+      "from": "{ math.IsInf(f, sign) }",
+      "to": "{ math.IsInf(f, -sign) }",
+      "rule": "math.IsInf keeps the sign's meaning.",
+      "killers": [
+        "std/math:law:IsInfReadsItsSign"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:IsInfReadsItsSign"
+        ]
+      }
+    },
+    {
+      "name": "np4f1-round-even",
+      "origin": "wf10 NP4f-1",
+      "file": "std/math/math.ergo",
+      "from": "{ math.Round(f) }",
+      "to": "{ math.RoundToEven(f) }",
+      "rule": "math.Round rounds half away from zero, as Go's does.",
+      "killers": [],
+      "anchor": {
+        "tests": []
+      },
+      "gap": "go-tree: internal/stage0/lower:TestStdMatchesGo; goes with the Go"
+    },
+    {
+      "name": "np4f16-toint-lower",
+      "origin": "wf10 NP4f-16 (NS lane)",
+      "file": "std/math/math.ergo",
+      "from": "func ToInt(f float64) int fails OutOfRange {\n\tif f < 9223372036854775808.0 && f >= -9223372036854775808.0 {",
+      "to": "func ToInt(f float64) int fails OutOfRange {\n\tif f < 9223372036854775808.0 && f > -9223372036854775808.0 {",
+      "rule": "std math.ToInt fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
+      "killers": [
+        "std/math:law:CheckedConversionsHoldTheirEdges"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:CheckedConversionsHoldTheirEdges"
+        ]
+      }
+    },
+    {
+      "name": "np4f16-toint-upper",
+      "origin": "wf10 NP4f-16 (NS lane)",
+      "file": "std/math/math.ergo",
+      "from": "func ToInt(f float64) int fails OutOfRange {\n\tif f < 9223372036854775808.0 && f >= -9223372036854775808.0 {",
+      "to": "func ToInt(f float64) int fails OutOfRange {\n\tif f <= 9223372036854775808.0 && f >= -9223372036854775808.0 {",
+      "rule": "std math.ToInt fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
+      "killers": [
+        "std/math:law:CheckedConversionsHoldTheirEdges"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:CheckedConversionsHoldTheirEdges"
+        ]
+      }
+    },
+    {
+      "name": "np4f16-toint64-lower",
+      "origin": "wf10 NP4f-16 (NS lane)",
+      "file": "std/math/math.ergo",
+      "from": "func ToInt64(f float64) int64 fails OutOfRange {\n\tif f < 9223372036854775808.0 && f >= -9223372036854775808.0 {",
+      "to": "func ToInt64(f float64) int64 fails OutOfRange {\n\tif f < 9223372036854775808.0 && f > -9223372036854775808.0 {",
+      "rule": "std math.ToInt64 fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
+      "killers": [
+        "std/math:law:CheckedConversionsHoldTheirEdges"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:CheckedConversionsHoldTheirEdges"
+        ]
+      }
+    },
+    {
+      "name": "np4f16-toint64-upper",
+      "origin": "wf10 NP4f-16 (NS lane)",
+      "file": "std/math/math.ergo",
+      "from": "func ToInt64(f float64) int64 fails OutOfRange {\n\tif f < 9223372036854775808.0 && f >= -9223372036854775808.0 {",
+      "to": "func ToInt64(f float64) int64 fails OutOfRange {\n\tif f <= 9223372036854775808.0 && f >= -9223372036854775808.0 {",
+      "rule": "std math.ToInt64 fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
+      "killers": [
+        "std/math:law:CheckedConversionsHoldTheirEdges"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:CheckedConversionsHoldTheirEdges"
+        ]
+      }
+    },
+    {
+      "name": "np4f16-touint-lower",
+      "origin": "wf10 NP4f-16 (NS lane)",
+      "file": "std/math/math.ergo",
+      "from": "func ToUint(f float64) uint fails OutOfRange {\n\tif f > -1.0 && f < 18446744073709551616.0 {",
+      "to": "func ToUint(f float64) uint fails OutOfRange {\n\tif f > -2.0 && f < 18446744073709551616.0 {",
+      "rule": "std math.ToUint fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
+      "killers": [
+        "std/math:law:ToUintFailsOnlyOutside"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:ToUintFailsOnlyOutside"
+        ]
+      }
+    },
+    {
+      "name": "np4f16-touint-upper",
+      "origin": "wf10 NP4f-16 (NS lane)",
+      "file": "std/math/math.ergo",
+      "from": "func ToUint(f float64) uint fails OutOfRange {\n\tif f > -1.0 && f < 18446744073709551616.0 {",
+      "to": "func ToUint(f float64) uint fails OutOfRange {\n\tif f > -1.0 && f <= 18446744073709551616.0 {",
+      "rule": "std math.ToUint fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
+      "killers": [
+        "std/math:law:CheckedConversionsHoldTheirEdges"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:CheckedConversionsHoldTheirEdges"
+        ]
+      }
+    },
+    {
+      "name": "np4f16-touint64-lower",
+      "origin": "wf10 NP4f-16 (NS lane)",
+      "file": "std/math/math.ergo",
+      "from": "func ToUint64(f float64) uint64 fails OutOfRange {\n\tif f > -1.0 && f < 18446744073709551616.0 {",
+      "to": "func ToUint64(f float64) uint64 fails OutOfRange {\n\tif f > -2.0 && f < 18446744073709551616.0 {",
+      "rule": "std math.ToUint64 fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
+      "killers": [
+        "std/math:law:ToUint64FailsOnlyOutside"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:ToUint64FailsOnlyOutside"
+        ]
+      }
+    },
+    {
+      "name": "np4f16-touint64-upper",
+      "origin": "wf10 NP4f-16 (NS lane)",
+      "file": "std/math/math.ergo",
+      "from": "func ToUint64(f float64) uint64 fails OutOfRange {\n\tif f > -1.0 && f < 18446744073709551616.0 {",
+      "to": "func ToUint64(f float64) uint64 fails OutOfRange {\n\tif f > -1.0 && f <= 18446744073709551616.0 {",
+      "rule": "std math.ToUint64 fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
+      "killers": [
+        "std/math:law:CheckedConversionsHoldTheirEdges"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:CheckedConversionsHoldTheirEdges"
+        ]
+      }
+    },
+    {
+      "name": "np4f16-touintptr-lower",
+      "origin": "wf10 NP4f-16 (NS lane)",
+      "file": "std/math/math.ergo",
+      "from": "func ToUintptr(f float64) uintptr fails OutOfRange {\n\tif f > -1.0 && f < 18446744073709551616.0 {",
+      "to": "func ToUintptr(f float64) uintptr fails OutOfRange {\n\tif f > -2.0 && f < 18446744073709551616.0 {",
+      "rule": "std math.ToUintptr fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
+      "killers": [
+        "std/math:law:ToUintptrFailsOnlyOutside"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:ToUintptrFailsOnlyOutside"
+        ]
+      }
+    },
+    {
+      "name": "np4f16-touintptr-upper",
+      "origin": "wf10 NP4f-16 (NS lane)",
+      "file": "std/math/math.ergo",
+      "from": "func ToUintptr(f float64) uintptr fails OutOfRange {\n\tif f > -1.0 && f < 18446744073709551616.0 {",
+      "to": "func ToUintptr(f float64) uintptr fails OutOfRange {\n\tif f > -1.0 && f <= 18446744073709551616.0 {",
+      "rule": "std math.ToUintptr fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
+      "killers": [
+        "std/math:law:CheckedConversionsHoldTheirEdges"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:CheckedConversionsHoldTheirEdges"
+        ]
+      }
+    },
+    {
+      "name": "sq1-log10-is-log2",
+      "origin": "wf10 SQ1 (NS lane)",
+      "file": "std/math/math.ergo",
+      "from": "func Log10(x float64) float64 { math.Log10(x) }",
+      "to": "func Log10(x float64) float64 { math.Log2(x) }",
+      "rule": "stdlib.md math 6: Log10 is Go's math.Log10, the decimal logarithm.",
+      "killers": [
+        "std/math:law:Log10OfPowersOfTen"
+      ],
+      "anchor": {
+        "tests": [
+          "std/math:law:Log10OfPowersOfTen"
+        ]
+      }
+    },
+    {
+      "name": "std-snapshot-std-source-moved",
+      "origin": "wf10 CI-SELECT CS-STD-SNAP",
+      "file": "std/math/math.ergo",
+      "from": "func Abs(f float64) float64 { math.Abs(f) }",
+      "to": "// An edit that changes no behaviour still moves the std sources.\nfunc Abs(f float64) float64 { math.Abs(f) }",
+      "rule": "Any edit of a std source leaves the embedded std snapshot stale; the compiler refuses it silently, so only the snapshot's own check sees it.",
+      "killers": [],
+      "anchor": {
+        "tests": []
+      },
+      "gap": "go-tree: internal/stage0front:TestStdSnapshotIsCurrent; goes with the Go"
+    },
+    {
+      "name": "stdsh-exp",
+      "origin": "wf10/STD-sh (NP4f-3: on the import go body)",
+      "file": "std/math/math.ergo",
+      "from": "{ math.Exp(f) }",
+      "to": "{ math.Exp2(f) }",
+      "rule": "stdlib.md math: Exp is Go's math.Exp.",
+      "killers": [],
+      "anchor": {
+        "tests": []
+      },
+      "gap": "go-tree: internal/stage0/lower:TestStdMatchesGo; goes with the Go"
+    },
+    {
+      "name": "stdsh-log",
+      "origin": "wf10/STD-sh (NP4f-3: on the import go body)",
+      "file": "std/math/math.ergo",
+      "from": "{ math.Log(f) }",
+      "to": "{ math.Log1p(f) }",
+      "rule": "stdlib.md math: Log is Go's math.Log.",
+      "killers": [],
+      "anchor": {
+        "tests": []
+      },
+      "gap": "go-tree: internal/stage0/lower:TestStdMatchesGo; goes with the Go"
     }
   ]
 }

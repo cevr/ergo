@@ -55,6 +55,13 @@ func WaitFor(p Policy, s Session) duration {
 // Seconds is d in whole seconds, rounded up.
 func Seconds(d duration) int { int((int64(d) + 999999999) / 1000000000) }
 
+// SecondsRoundsAStartedSecondUp: a started second counts whole: 0 ms is
+// 0 seconds, 1 ms to 1000 ms is 1 second, and 1001 ms is 2 seconds.
+law SecondsRoundsAStartedSecondUp(ms uint16) {
+	let d = duration(int64(ms) * 1000000)
+	Seconds(d) == (int(ms)+999)/1000
+}
+
 // Timer is each state's timer, which the runner arms when the state's
 // entry opens and drops when the entry ends. Its wait is computed from
 // the state: a session on the home screen waits less than one on another

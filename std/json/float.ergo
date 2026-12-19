@@ -1,7 +1,7 @@
 // A float's JSON text, as Go's encoding/json writes it, over std
 // strconv's float text.
 
-import go math
+import math
 import strconv
 
 let maxFinite = 1.7976931348623157e308

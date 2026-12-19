@@ -1,0 +1,104 @@
+// Package client is the Wayland client's link to its compositor
+// (NATIVE-HOSTS; stdlib.md, UI window host 4): the unframed byte stream
+// with descriptors beside it (net.UnixConn.SendMsg and RecvMsg over
+// SCM_RIGHTS on Linux, the fake compositor's queues in memory), and the
+// shared memory a window's pixels go through (fs.Shm, memfd_create and
+// MAP_SHARED, ARGB8888). The peer's end of the stream is the typed
+// failure TransportClosed, never a flag beside a packet; a transport and
+// a buffer are owned resources, closed once on every exit.
+//
+// This file is the contract alone; the transports live in sibling files
+// and in the fake compositor's package, and each binds Transport's law.
+
+import core
+import net
+import ui/raster
+import ui/scene
+
+// TransportClosed is a transport whose peer has hung up, or that was
+// closed.
+type TransportClosed {}
+
+// TransportFailed is any other failure of the stream.
+type TransportFailed { Reason string }
+
+// ShmFailed is a shared-memory operation that failed: a closed buffer, a
+// span past its end, or the system refusing the memory.
+type ShmFailed { Reason string }
+
+// Packet is one read: the bytes and the descriptors that came with them.
+// The bytes end anywhere; wire.Codec.Split finds the messages.
+type Packet { Bytes []byte, FDs []net.FD }
+
+// ShmBuffer is shared memory a window draws into and passes to the
+// compositor by descriptor.
+type ShmBuffer {
+	..core.Closer,
+	// Size is the bytes of the memory.
+	Size() int,
+	// DupFD is a descriptor of the memory to send with wl_shm.create_pool.
+	DupFD() net.FD fails ShmFailed,
+	// Resize grows or shrinks the memory to size bytes.
+	Resize(size int) fails ShmFailed,
+	// WriteBGRA copies area of frame into the memory at offset, rows
+	// stride bytes apart, each premultiplied RGBA pixel written as
+	// ARGB8888's little-endian B, G, R, A.
+	WriteBGRA(offset int, stride int, frame raster.Frame, area scene.Rect) fails ShmFailed,
+	// Read is n bytes of the memory from offset.
+	Read(offset int, n int) []byte fails ShmFailed,
+
+	// ResizedSizeKeptAndClosedGivesNoDescriptor: a Resize(n) that
+	// succeeds leaves the memory n bytes; after Close no descriptor of it
+	// is handed out.
+	law ResizedSizeKeptAndClosedGivesNoDescriptor(n uint8) {
+		let mut resized = true
+		Resize(int(n)) catch {
+		case ShmFailed:
+			resized = false
+		}
+		if resized && Size() != int(n) {
+			return false
+		}
+		Close()
+		let fd = DupFD() catch {
+		case ShmFailed:
+			return true
+		}
+		net.CloseAll([]net.FD{fd})
+		false
+	},
+}
+
+// Transport is the client's end of its compositor connection.
+type Transport {
+	..core.Closer,
+	// Send writes bytes, unframed, with fds beside them.
+	Send(bytes []byte, fds []net.FD) fails TransportClosed | TransportFailed,
+	// Recv reads at most maxBytes and maxFDs; TransportClosed at the
+	// peer's end.
+	Recv(maxBytes int, maxFDs int) Packet fails TransportClosed | TransportFailed,
+	// CreateShm is new shared memory of size bytes.
+	CreateShm(size int) ShmBuffer fails ShmFailed,
+
+	// ClosedTransportFailsClosed: after Close, a send and a read are each
+	// refused with TransportClosed, and nothing is read.
+	law ClosedTransportFailsClosed(bytes []byte) {
+		Close()
+		Send(bytes, []net.FD{}) catch {
+		case TransportClosed:
+		case TransportFailed:
+			return false
+		}
+		let p = Recv(64, 0) catch {
+		case TransportClosed:
+			return true
+		case TransportFailed:
+			return false
+		}
+		match p {
+		case Packet{FDs: fds}:
+			net.CloseAll(fds)
+		}
+		false
+	},
+}

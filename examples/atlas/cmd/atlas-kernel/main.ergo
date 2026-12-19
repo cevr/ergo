@@ -4,7 +4,8 @@
 // frames and every decision); standard error is for a person. A host call
 // never blocks the worker: the cell waits in the VM while the worker reads
 // the next frame. This binary is the one place that chooses the VM: Luau,
-// package kernel/luauvm; and its pace: Go's GOGC=100 (pace.NewPercent),
+// package kernel/luauvm; and its pace: pace.NewAtEdges (a collection at
+// a frame's edge once the heap has grown by a quarter of the limit),
 // which drops both of the runtime's heap floors, since a worker per
 // session is one of many processes and mostly idle. It reads the working
 // directory and the home directory once, at start, for the paths a cell
@@ -29,7 +30,13 @@ func main() needs io.Console | os.Ambient | go.Foreign {
 	case os.NoDir:
 		""
 	}
-	with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.NewPercent(100) } {
+	// The limit is 16 MiB. Measured: one run of the full-tier
+	// TestWorkerCollectsBelowTheHeapFloors at 64 MiB held 30,464 kB more
+	// after 200 cells than at ready, about half the limit (the quarter an
+	// edge lets the heap grow, and as much again not yet given back). The
+	// rule: the largest power of two whose half is at most half of the
+	// test's 16 MiB bound, so about 8 MB, as Go's GOGC=100 held (7 MB).
+	with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.NewAtEdges(int64(16 << 20)) } {
 		worker.Serve(dir, home)
 	}
 }

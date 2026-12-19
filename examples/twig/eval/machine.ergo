@@ -167,13 +167,13 @@ func model(e syntax.Expr) Model {
 				if b.N == 0 { ByZero } else { Folded{N: a.N / b.N} }
 			case syntax.Mod:
 				if b.N == 0 { ByZero } else { Folded{N: a.N % b.N} }
-			case _:
+			case syntax.Lt, syntax.Le, syntax.Gt, syntax.Ge, syntax.Eq, syntax.Ne, syntax.And, syntax.Or:
 				ByZero
 			}
 		case (_, _):
 			ByZero
 		}
-	case _:
+	case syntax.FloatLit, syntax.StrLit, syntax.BoolLit, syntax.NilLit, syntax.Name, syntax.Call, syntax.Index, syntax.Field, syntax.ListLit, syntax.RecLit, syntax.FnLit:
 		ByZero
 	}
 }

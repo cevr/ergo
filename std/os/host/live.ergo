@@ -3,49 +3,74 @@ import fs
 import option
 import hostos os
 import go os
-import go runtime
-import go github.com/cevr/ergo/runtime/v1/hostfs
 import slices
 import strings
 
 type hostOnly {}
 
+// hostReads are the host calls and constants the live computations read.
+// Host holds one built by NewHost under Ambient; the package's law builds
+// its own over fixed answers.
+type hostReads {
+	cores     int,
+	pageSize  int64,
+	readFile  func(path string) string fails fs.NotFound | fs.Denied | fs.Failed,
+	readDir   func(path string) []string fails fs.NotFound | fs.Denied | fs.Failed,
+	statfs    func(path string) statfsInfo fails Unavailable,
+	getwd     func() string fails Unavailable,
+	getfsstat func() []mountStat fails Unavailable,
+}
+
 // Host is the live operating-system provider of System and Volumes backed by
-// /proc, runtime.NumCPU, Darwin getfsstat, and filesystem Statfs calls.
+// /proc, std os's NumCPU, Darwin getfsstat, and filesystem Statfs calls.
 type Host {
-	live     hostOnly,
-	cores    int,
-	pageSize int64,
-	readFile func(path string) string fails fs.NotFound | fs.Denied | fs.Failed,
-	readDir  func(path string) []string fails fs.NotFound | fs.Denied | fs.Failed,
+	live  hostOnly,
+	reads hostReads,
 } implements System, Volumes
 
 // NewHost constructs a Host provider authorized to inspect operating-system
 // telemetry under Ambient.
 func NewHost() Host needs Ambient {
 	let f = fs.NewHost()
+	let oh = hostos.NewHost()
 	let p = os.Getpagesize()
 	let ps = if p > 0 { int64(p) } else { int64(4096) }
-	let c = runtime.NumCPU()
-	Host{
-		live:     hostOnly,
-		cores:    if c > 0 { c } else { 1 },
+	let c = hostos.NumCPU()
+	let base = Host{live: hostOnly, reads: liveFixtureReads()}
+	base.liveReadsOf(f, c, ps, oh)
+}
+
+func liveReadsOf(h Host, f fs.Host, cores int, ps int64, oh hostos.Host) Host {
+	Host{live: h.live, reads: hostReads{
+		cores:    if cores > 0 { cores } else { 1 },
 		pageSize: ps,
-		readFile: func(path string) string fails fs.NotFound | fs.Denied | fs.Failed { try fs.ReadFile(f, path) },
-		readDir:  func(path string) []string fails fs.NotFound | fs.Denied | fs.Failed { try fs.ReadDir(f, path) },
-	}
+		readFile: func(path string) string fails fs.NotFound | fs.Denied | fs.Failed { try f.ReadFile(path) },
+		readDir:  func(path string) []string fails fs.NotFound | fs.Denied | fs.Failed { try f.ReadDir(path) },
+		statfs:   func(path string) statfsInfo fails Unavailable { try statfsBody(oh, path) },
+		getwd:    func() string fails Unavailable {
+			hostos.Getwd(oh) catch {
+			case hostos.NoWorkdir as err:
+				return Unavailable{Target: "getwd", Reason: err.Message}
+			}
+		},
+		getfsstat: func() []mountStat fails Unavailable { try getfsstatBody(oh) },
+	}}
 }
 
 // Status collects CPU core count, /proc/loadavg averages, /proc/meminfo
 // physical memory metrics, and capacity statistics for every path in volumes.
-func Status(h Host, volumes []string) Status fails Unavailable | Malformed needs Ambient {
-	let loadRaw = try readHostFile(h, "/proc/loadavg")
+func Status(h Host, volumes []string) Status fails Unavailable | Malformed {
+	h.reads.statusOf(volumes)
+}
+
+func statusOf(r hostReads, volumes []string) Status fails Unavailable | Malformed {
+	let loadRaw = try r.readHostFile("/proc/loadavg")
 	let load = try ParseLoadAvg(loadRaw)
-	let memRaw = try readHostFile(h, "/proc/meminfo")
+	let memRaw = try r.readHostFile("/proc/meminfo")
 	let mem = try ParseMeminfo(memRaw)
 	let mut vols = slices.WithCapacity[Volume](volumes.Len())
 	for path in volumes {
-		let info = try statfsBody(path)
+		let info = try r.statfs(path)
 		if info.Total < int64(0) || info.Free < int64(0) || info.Available < int64(0) || info.Free > info.Total || info.Available > info.Total {
 			return Malformed{Source: "statfs:" + path, Reason: "filesystem free or available bytes exceed total"}
 		}
@@ -58,7 +83,7 @@ func Status(h Host, volumes []string) Status fails Unavailable | Malformed needs
 		})
 	}
 	Status{
-		Cores:   h.cores,
+		Cores:   r.cores,
 		Load:    load,
 		Memory:  mem,
 		Volumes: vols,
@@ -68,7 +93,11 @@ func Status(h Host, volumes []string) Status fails Unavailable | Malformed needs
 // Processes scans numeric /proc/<pid> directories, parsing stat, statm, and
 // cmdline entries while skipping processes that vanish during enumeration.
 func Processes(h Host) []Process fails Unavailable | Malformed {
-	let entries = h.readDir("/proc") catch {
+	h.reads.processesOf()
+}
+
+func processesOf(r hostReads) []Process fails Unavailable | Malformed {
+	let entries = r.readDir("/proc") catch {
 	case fs.NotFound:
 		return Unavailable{Target: "/proc", Reason: "not found"}
 	case fs.Denied:
@@ -82,7 +111,7 @@ func Processes(h Host) []Process fails Unavailable | Malformed {
 			continue
 		}
 		let dir = "/proc/" + name
-		match try readOneProcess(h, dir) {
+		match try r.readOneProcess(dir) {
 		case option.Some[Process] as p:
 			out = out.Append(p.Value)
 		case option.None:
@@ -91,8 +120,8 @@ func Processes(h Host) []Process fails Unavailable | Malformed {
 	slices.SortFunc(out, compareProcessPID)
 }
 
-func readHostFile(h Host, path string) string fails Unavailable {
-	h.readFile(path) catch {
+func readHostFile(r hostReads, path string) string fails Unavailable {
+	r.readFile(path) catch {
 	case fs.NotFound:
 		return Unavailable{Target: path, Reason: "not found"}
 	case fs.Denied:
@@ -102,9 +131,9 @@ func readHostFile(h Host, path string) string fails Unavailable {
 	}
 }
 
-func readOneProcess(h Host, dir string) option.Option[Process] fails Unavailable | Malformed {
+func readOneProcess(r hostReads, dir string) option.Option[Process] fails Unavailable | Malformed {
 	let statPath = dir + "/stat"
-	let statRaw = h.readFile(statPath) catch {
+	let statRaw = r.readFile(statPath) catch {
 	case fs.NotFound, fs.Denied:
 		return option.None
 	case fs.Failed as err:
@@ -119,7 +148,7 @@ func readOneProcess(h Host, dir string) option.Option[Process] fails Unavailable
 	let st = try ParseProcStat(statRaw)
 
 	let statmPath = dir + "/statm"
-	let statmRaw = h.readFile(statmPath) catch {
+	let statmRaw = r.readFile(statmPath) catch {
 	case fs.NotFound, fs.Denied:
 		return option.None
 	case fs.Failed as err:
@@ -131,10 +160,10 @@ func readOneProcess(h Host, dir string) option.Option[Process] fails Unavailable
 	if statmRaw == "" {
 		return option.None
 	}
-	let stm = try ParseProcStatm(statmRaw, h.pageSize)
+	let stm = try ParseProcStatm(statmRaw, r.pageSize)
 
 	let cmdPath = dir + "/cmdline"
-	let cmdRaw = h.readFile(cmdPath) catch {
+	let cmdRaw = r.readFile(cmdPath) catch {
 	case fs.NotFound:
 		return option.None
 	case fs.Denied:
@@ -182,8 +211,8 @@ func noVolume() option.Option[Volume] {
 	option.None
 }
 
-func probeMountVolume(mountPoint string) option.Option[Volume] fails Malformed needs Ambient {
-	let info = statfsBody(mountPoint) catch {
+func probeMountVolume(r hostReads, mountPoint string) option.Option[Volume] fails Malformed {
+	let info = r.statfs(mountPoint) catch {
 	case Unavailable:
 		return noVolume()
 	}
@@ -202,16 +231,13 @@ func probeMountVolume(mountPoint string) option.Option[Volume] fails Malformed n
 	}}
 }
 
-func readMountinfos(h Host) []MountInfo fails Unavailable | Malformed needs Ambient {
-	let raw = try readHostFile(h, "/proc/self/mountinfo")
+func readMountinfos(r hostReads) []MountInfo fails Unavailable | Malformed {
+	let raw = try r.readHostFile("/proc/self/mountinfo")
 	try ParseMountinfo(raw)
 }
 
-func readDarwinMounts() []Mount fails Unavailable | Malformed needs Ambient {
-	let raw = hostfs.Getfsstat() catch {
-	case go.Error as err:
-		return Unavailable{Target: "getfsstat", Reason: err.Text}
-	}
+func readDarwinMounts(r hostReads) []Mount fails Unavailable | Malformed {
+	let raw = try r.getfsstat()
 	let mut out = slices.WithCapacity[Mount](raw.Len())
 	for entry in raw {
 		if entry.MountPoint == "" {
@@ -260,14 +286,18 @@ func readDarwinMounts() []Mount fails Unavailable | Malformed needs Ambient {
 // Mounts returns every mounted filesystem reported by /proc/self/mountinfo
 // on Linux or getfsstat(2) on Darwin, paired with byte-capacity telemetry when
 // readable and non-zero.
-func Mounts(h Host) []Mount fails Unavailable | Malformed needs Ambient {
+func Mounts(h Host) []Mount fails Unavailable | Malformed {
+	h.reads.mountsOf()
+}
+
+func mountsOf(r hostReads) []Mount fails Unavailable | Malformed {
 	if hostos.Current().OS == "darwin" {
-		return try readDarwinMounts()
+		return try r.readDarwinMounts()
 	}
-	let infos = try readMountinfos(h)
+	let infos = try r.readMountinfos()
 	let mut out = slices.WithCapacity[Mount](infos.Len())
 	for info in infos {
-		let vol = try probeMountVolume(info.MountPoint)
+		let vol = try r.probeMountVolume(info.MountPoint)
 		out = out.Append(Mount{
 			Info:   info,
 			Volume: vol,
@@ -278,32 +308,176 @@ func Mounts(h Host) []Mount fails Unavailable | Malformed needs Ambient {
 
 // MountForPath resolves path against the live host mount table by
 // longest-prefix matching, resolving relative paths against os.Getwd first.
-func MountForPath(h Host, path string) Mount fails Unavailable | NotFound | Malformed needs Ambient {
+func MountForPath(h Host, path string) Mount fails Unavailable | NotFound | Malformed {
+	h.reads.mountForPathOf(path)
+}
+
+func mountForPathOf(r hostReads, path string) Mount fails Unavailable | NotFound | Malformed {
 	if path == "" {
 		return Malformed{Source: "mount path", Reason: "empty path"}
 	}
 	let target = if filepath.IsAbs(path) {
 		filepath.Clean(path)
 	} else {
-		let wd = os.Getwd() catch {
-		case go.Error as err:
-			return Unavailable{Target: path, Reason: err.Text}
+		let wd = r.getwd() catch {
+		case Unavailable as err:
+			return Unavailable{Target: path, Reason: err.Reason}
 		}
 		filepath.Join([]string{wd, path})
 	}
 	if hostos.Current().OS == "darwin" {
-		let mounts = try readDarwinMounts()
+		let mounts = try r.readDarwinMounts()
 		return try ResolveMount(mounts, target)
 	}
-	let infos = try readMountinfos(h)
+	let infos = try r.readMountinfos()
 	let mut stubs = slices.WithCapacity[Mount](infos.Len())
 	for info in infos {
 		stubs = stubs.Append(Mount{Info: info, Volume: noVolume()})
 	}
 	let hit = try ResolveMount(stubs, target)
-	let vol = try probeMountVolume(hit.Info.MountPoint)
+	let vol = try r.probeMountVolume(hit.Info.MountPoint)
 	Mount{
 		Info:   hit.Info,
 		Volume: vol,
 	}
+}
+
+// onFixtureHost is the context the laws of System and Volumes run Host
+// under: a Host over liveFixtureReads' fixed answers. TestAmbient grants
+// the case's folder, not /proc, statfs or the machine's mount table
+// (rows.md, Test's ambient 5), so the host a law case binds answers from
+// the fixed reads; needing TestAmbient keeps the context a test's alone
+// (Test's ambient 3), so no program holds a Host that reads no machine.
+let onFixtureHost = context needs TestAmbient {
+	System, Volumes: fixtureHost(),
+}
+
+// fixtureHost is the Host onFixtureHost binds, over liveFixtureReads.
+func fixtureHost() Host needs TestAmbient {
+	Host{live: hostOnly, reads: liveFixtureReads()}
+}
+
+// liveFixtureReads is fixed /proc, statfs, getwd and getfsstat answers,
+// so the package's law runs over live.ergo's computations without the host.
+func liveFixtureReads() hostReads {
+	hostReads{
+		cores:     2,
+		pageSize:  int64(4096),
+		readFile:  liveFixtureReadFile,
+		readDir:   liveFixtureReadDir,
+		statfs:    liveFixtureStatfs,
+		getwd:     liveFixtureGetwd,
+		getfsstat: liveFixtureGetfsstat,
+	}
+}
+
+func liveFixtureReadFile(path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	if path == "/proc/loadavg" {
+		return "0.10 0.20 0.30 1/100 1\n"
+	}
+	if path == "/proc/meminfo" {
+		return "MemTotal:       1024 kB\nMemFree:         512 kB\nMemAvailable:    768 kB\n"
+	}
+	let statLine = "1 (init) S 0 0 0 0 0 0 0 0 0 0 10 5 0 0 20 0 1 0 100 8192 4 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+	if path == "/proc/1/stat" || path == "/proc/self/stat" {
+		return statLine
+	}
+	if path == "/proc/1/statm" || path == "/proc/self/statm" {
+		return "4 2 0 0 0 0 0\n"
+	}
+	if path == "/proc/1/cmdline" || path == "/proc/self/cmdline" {
+		return "init\x00"
+	}
+	if path == "/proc/self/mountinfo" {
+		return "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+	}
+	return fs.NotFound{Path: path}
+}
+
+func liveFixtureReadDir(path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	if path == "/proc" {
+		return []string{"1", "self"}
+	}
+	return fs.NotFound{Path: path}
+}
+
+func liveFixtureStatfs(_ string) statfsInfo fails Unavailable {
+	statfsInfo{Total: int64(1000), Free: int64(400), Available: int64(300)}
+}
+
+func liveFixtureGetwd() string fails Unavailable {
+	"/work"
+}
+
+func liveFixtureGetfsstat() []mountStat fails Unavailable {
+	[]mountStat{mountStat{
+		MountPoint: "/",
+		Source:     "dev",
+		FSType:     "ext4",
+		DeviceID:   "8:1",
+		Options:    []string{"rw"},
+		Total:      int64(1000),
+		Free:       int64(400),
+		Available:  int64(300),
+	}}
+}
+
+// LiveHostFixture: live.ergo's Status, Processes, Mounts and MountForPath over
+// the fixture answers compute used bytes as total minus free, skip non-PID
+// /proc entries, and resolve relative paths against the working directory.
+law LiveHostFixture() {
+	let r = liveFixtureReads()
+	let st = r.statusOf([]string{"/vol"}) catch {
+	case Unavailable, Malformed:
+		return false
+	}
+	if !validStatus(st) || st.Volumes.Len() != 1 || st.Volumes[0].UsedBytes != st.Volumes[0].TotalBytes-st.Volumes[0].FreeBytes {
+		return false
+	}
+	let ps = r.processesOf() catch {
+	case Unavailable, Malformed:
+		return false
+	}
+	if ps.Len() != 1 || !validProcessList(ps) || ps[0].PID != 1 {
+		return false
+	}
+	let ms = r.mountsOf() catch {
+	case Unavailable, Malformed:
+		return false
+	}
+	if ms.Len() != 1 {
+		return false
+	}
+	match ms[0].Volume {
+	case option.None:
+		return false
+	case option.Some[Volume] as v:
+		if !validVolume(v.Value) || v.Value.UsedBytes != v.Value.TotalBytes-v.Value.FreeBytes || v.Value.Path != "/" {
+			return false
+		}
+	}
+	let dm = r.readDarwinMounts() catch {
+	case Unavailable, Malformed:
+		return false
+	}
+	if dm.Len() != 1 || dm[0].Info.MountPoint != "/" {
+		return false
+	}
+	match dm[0].Volume {
+	case option.None:
+		return false
+	case option.Some[Volume] as v:
+		if !validVolume(v.Value) || v.Value.UsedBytes != v.Value.TotalBytes-v.Value.FreeBytes {
+			return false
+		}
+	}
+	let rel = r.mountForPathOf("sub/file") catch {
+	case Unavailable, NotFound, Malformed:
+		return false
+	}
+	let abs = r.mountForPathOf("/work/sub/file") catch {
+	case Unavailable, NotFound, Malformed:
+		return false
+	}
+	rel.Info.MountPoint == "/" && abs.Info.MountPoint == "/"
 }

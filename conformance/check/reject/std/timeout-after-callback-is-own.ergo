@@ -1,0 +1,19 @@
+// timeout.After runs its callback on another task, so the callback escapes
+// its caller: a literal that holds the caller's tasks.Set, a resource type
+// of another package, is refused. Ledger row esc1-timeout-nonescaping
+// names this fixture as its killer.
+
+import tasks
+import timeout
+
+type NoFail {}
+
+func use() needs Scheduler {
+	let set = tasks.NewSet[NoFail](tasks.FailFast)
+	let _ = timeout.After(1s) { set.Len() } catch { // want S108
+	case timeout.Expired:
+		0
+	}
+}
+
+func main() {}

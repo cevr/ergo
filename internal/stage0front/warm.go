@@ -85,6 +85,14 @@ var warmEnv = map[string]bool{
 	"ERGO_BUDGET": false, "ERGO_BUDGET_SCRATCH": false, "ERGO_BUDGET_CLASS": false, "ERGO_BUDGET_LANE": false,
 	"ERGO_BUDGET_GRANT": false, "ERGO_BUDGET_BIN": false, "ERGO_BUDGET_CRIT": false, "ERGO_BUDGET_QUIET": false, "ERGO_BUDGET_CEILING": false,
 	"ERGO_GATE_CPUS": false, "ERGO_GATE_CACHE": false,
+	// The gate's omit list (scripts/gate/omit.go; scripts/verify-runner/
+	// coverage.sh reads it): the packages a full-tier run leaves out. It
+	// says which steps a gate run schedules, not what a check answers.
+	"ERGO_GATE_OMIT": false,
+	// The route a lane builds on (scripts/lanework/lanework.sh, route-go.sh:
+	// go or native). It chooses which tool a lane warms and builds with; a
+	// check run by this CLI answers the same under either value.
+	"ERGO_ROUTE": false,
 	// The verify runners' own paths: the land runner's box and checkout
 	// names, and the prebuilt CLIs a step runs (internal/selfhostcheck).
 	"ERGO_VERIFY_BOX": false, "ERGO_TEST_CLI": false, "ERGO_TEST_SELF_CLI": false,
@@ -93,6 +101,16 @@ var warmEnv = map[string]bool{
 	// cleans its Go cache. Both say where a runner keeps and bounds its
 	// files; neither changes what a check answers.
 	"ERGO_VERIFY_HOME": false, "ERGO_VERIFY_GOCACHE_MAX_KB": false,
+	// The verify runner's backlog and step scopes (scripts/verify-runner/
+	// backlog.sh and run.sh; self_test_backlog.sh sets them): the systemd
+	// scope name and memory bound of a backlog item, and the name prefix of
+	// a step's scope. They name and bound where a runner works; none
+	// changes what a check answers.
+	"ERGO_BACKLOG_UNIT": false, "ERGO_BACKLOG_MEMORY_MAX": false, "ERGO_VERIFY_STEP_PREFIX": false,
+	// The lander's default build line (scripts/land/land.sh): a shell
+	// variable of the script that holds the command building the CLI, not
+	// an environment input of a check.
+	"ERGO_BUILD_DEFAULT": false,
 	// The Go-free rows runner's own paths (scripts/gofree/rows.sh): the
 	// prefix it installs into, a folder it adds to its PATH and the
 	// checkout it runs in. No check reads them.

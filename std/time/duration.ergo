@@ -82,6 +82,29 @@ law TimesKeepsTheSign(d duration, n int) {
 	(p > 0ns) == ((d > 0ns) == (n > 0))
 }
 
+// TimesSaturatesAtTheRangeEnds: a product past a duration's range is the
+// largest duration of its sign, at both ends; the boundary checks cover
+// the smallest duration by -1 (whose product wraps to itself and passes
+// the quotient check) and 2^62 by 4 (whose product wraps to zero, the
+// right sign but not the quotient).
+law TimesSaturatesAtTheRangeEnds() {
+	let top = duration(maxDuration)
+	let bottom = duration(minDuration)
+	let half = duration(int64(4611686018427387904))
+	let negHalf = 0ns - half
+		Times(top, 1) == top &&
+		Times(bottom, 1) == bottom &&
+		Times(top, 2) == top &&
+		Times(bottom, 2) == bottom &&
+		Times(top, -2) == bottom &&
+		Times(bottom, -2) == top &&
+		Times(bottom, -1) == top &&
+		Times(half, 4) == top &&
+		Times(half, -3) == bottom &&
+		Times(negHalf, 3) == bottom &&
+		Times(negHalf, -2) == top
+}
+
 // CountIsWholeUnits: for d and a unit above zero, Count units fit in d and
 // one more does not.
 law CountIsWholeUnits(d duration, unit duration) {

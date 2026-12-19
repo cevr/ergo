@@ -1,4 +1,9 @@
 {
+  "hygiene": [
+    "sh",
+    "-c",
+    "cd {root} && sh scripts/build-ergo.sh && bin/ergo-self verify hygiene"
+  ],
   "nb2agree": [
     "sh",
     "-c",
@@ -7,7 +12,7 @@
   "nb2agree-prebuilt": [
     "sh",
     "-c",
-    "cd {root} && go run ./scripts/nativert-prebuilt && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
+    "cd {root} && sh compiler/nativert/prebuilt.sh && go build -o bin/ergo ./cmd/ergo && sh compiler/nb2/nb2agree.sh /tmp/nb2agree-mutant"
   ],
   "nb2asserts": [
     "sh",

@@ -2,11 +2,18 @@
 // runtime/v1/profile.ProfileRegionsPath (Go's os.Getenv of
 // ERGO_STAGE_REGIONS) and runtime/v1/profile.ProfileWriteRegions (Go's
 // os.WriteFile with 0o600, its failure named Off), held to the Go
-// bindings by RegionsPathAndWriteAgreeWithGo.
+// bindings by RegionsPathAndWriteAgreeWithGo; and the decoders of
+// compiler/nativert/ergo_profile.c's two host structs, readVia
+// (ErgoProfileHostRead into a Reading or its failure) and sampleVia (the
+// packed request out, ErgoProfileSample into a Run or its failure), held
+// by HostReadAndSampleViaDecodeReadingSamplesAndFailures.
 
 import fs
+import maps
 import option
 import os
+import slices
+import strconv
 import strings
 
 // regionsPathBody is ProfileRegionsPath's body over std os: the regions
@@ -17,7 +24,7 @@ func regionsPathBody() string needs os.Ambient {
 
 // regionsPathVia is regionsPathBody over h.
 func regionsPathVia(h os.Host) string {
-	match os.Getenv(h, "ERGO_STAGE_REGIONS") {
+	match h.Getenv("ERGO_STAGE_REGIONS") {
 	case option.Some[string] as v:
 		return v.Value
 	case option.None:
@@ -34,7 +41,7 @@ func writeRegionsBody(path string, text string) fails Off needs os.Ambient {
 
 // writeRegionsVia is writeRegionsBody over h.
 func writeRegionsVia(h fs.Host, path string, text string) fails Off {
-	fs.WriteFileMode(h, path, text, fs.Private()) catch {
+	h.WriteFileMode(path, text, fs.Private()) catch {
 	case fs.NotFound:
 		fail Off{Reason: "write " + path + ": open " + path + ": " + os.ErrnoText(2)}
 	case fs.Denied:
@@ -91,23 +98,23 @@ func agreesOnRegions(process os.Host, files fs.Host, folder string, text string)
 	case Off:
 		return false
 	}
-	let goText = fs.ReadFile(files, goPath) catch {
+	let goText = files.ReadFile(goPath) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
-	let ergoText = fs.ReadFile(files, ergoPath) catch {
+	let ergoText = files.ReadFile(ergoPath) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
-	let goStat = fs.Stat(files, goPath) catch {
+	let goStat = files.Stat(goPath) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
-	let ergoStat = fs.Stat(files, ergoPath) catch {
+	let ergoStat = files.Stat(ergoPath) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
-	if goText != text || ergoText != text || goStat.Perm != fs.Perm(fs.Private()) || ergoStat.Perm != fs.Perm(fs.Private()) {
+	if goText != text || ergoText != text || goStat.Perm != fs.Private().Perm() || ergoStat.Perm != fs.Private().Perm() {
 		return false
 	}
 	let missing = folder + "/missing/regions"
@@ -141,4 +148,218 @@ func ergoWriteOffReason(h fs.Host, path string, text string) string {
 // a law's body cannot make.
 let onRegionsCheck = context needs os.TestAmbient {
 	regionsCheck: newRegionsVerdict(),
+}
+
+// readVia is ProfileRead's answer from raw, ergo_profile_host_read's
+// ErgoProfileHostRead as a tuple (status, instructions, cache misses,
+// event, reason): status 0 is the Reading, 1 (ERGO_PROFILE_HOST_OFF) Off
+// and 2 (ERGO_PROFILE_HOST_NO_COUNTER) NoCounter; any other status is Off,
+// named by its number.
+func readVia(raw func() (int, uint64, uint64, string, string)) Reading fails Off | NoCounter {
+	let (status, instructions, cacheMisses, event, reason) = raw()
+	if status == 1 {
+		fail Off{Reason: reason}
+	}
+	if status == 2 {
+		fail NoCounter{Event: event, Reason: reason}
+	}
+	if status != 0 {
+		fail Off{Reason: "host read status " + strconv.Itoa(status)}
+	}
+	Reading{Instructions: instructions, CacheMisses: cacheMisses}
+}
+
+// sampleVia is ProfileSample's answer from raw, ergo_profile_sample over
+// the request nativeRequest packs, its ErgoProfileSample as a tuple (kind,
+// status, instructions, cache misses, lost, throttled, stdout, stderr,
+// regions, samples, event, reason). Kind 0 is the Run, its samples decoded
+// by nativeSamples; 1 NoCounter; 2 NotOnThisOs, its Os the host's reason
+// (the C half names no os); 3, or any other kind, Failed named path.
+func sampleVia(raw func(string) (int, int, uint64, uint64, uint64, uint64, string, string, string, string, string, string), path string, args []string, env Map[string, string], dir string) Run fails NoCounter | NotOnThisOs | Failed {
+	let (kind, status, instructions, cacheMisses, lost, throttled, stdout, stderr, regions, samples, event, reason) = raw(nativeRequest(path, args, env, dir))
+	if kind == 1 {
+		fail NoCounter{Event: event, Reason: reason}
+	}
+	if kind == 2 {
+		fail NotOnThisOs{Os: reason}
+	}
+	if kind != 0 {
+		fail Failed{Name: path, Reason: reason}
+	}
+	let r = Run{Status: status, Stdout: stdout, Stderr: stderr, Instructions: instructions, CacheMisses: cacheMisses, Ips: []uint64{}, Weights: []uint64{}, ChainLens: []uint64{}, Chains: []uint64{}, Lost: lost, Throttled: throttled, Regions: regions}
+	nativeSamples(r, samples) catch {
+	case Failed as f:
+		fail Failed{Name: path, Reason: f.Reason}
+	}
+}
+
+// nativeRequest is ergo_profile_sample's request: fields of length,
+// colon and bytes (req_field), in order path, dir, the count of args, each
+// arg, then each env entry as key=value in key order (Go's binding's
+// order).
+func nativeRequest(path string, args []string, env Map[string, string], dir string) string {
+	let mut out = strings.NewBuilder()
+	out.WriteString(nativeField(path) + nativeField(dir) + nativeField(strconv.Itoa(args.Len())))
+	for a in args {
+		out.WriteString(nativeField(a))
+	}
+	for k in slices.Sorted(maps.Keys(env)) {
+		match env.Get(k) {
+		case option.Some[string] as v:
+			out.WriteString(nativeField(k + "=" + v.Value))
+		case option.None:
+		}
+	}
+	out.String()
+}
+
+// nativeField is s as one request field.
+func nativeField(s string) string { strconv.Itoa(s.Len()) + ":" + s }
+
+// nativeSamples is r with the samples of words, the C half's encoding: per
+// sample, its weight and its chain's length as little-endian words, then
+// the chain's words, leaf first. A sample with no chain, or words cut
+// short, fails.
+func nativeSamples(r Run, words string) Run fails Failed {
+	let mut ips = []uint64{}
+	let mut weights = []uint64{}
+	let mut lens = []uint64{}
+	let mut chains = []uint64{}
+	let mut at = 0
+	for at < words.Len() {
+		if words.Len()-at < 16 {
+			fail Failed{Name: "", Reason: "samples cut short"}
+		}
+		let weight = nativeWordAt(words, at)
+		let n = nativeWordAt(words, at+8)
+		at = at + 16
+		if n == uint64(0) || n > uint64((words.Len()-at)/8) {
+			fail Failed{Name: "", Reason: "samples cut short"}
+		}
+		ips = ips.Append(nativeWordAt(words, at))
+		weights = weights.Append(weight)
+		lens = lens.Append(n)
+		for _ in 0..int(n) {
+			chains = chains.Append(nativeWordAt(words, at))
+			at = at + 8
+		}
+	}
+	Run{..r, Ips: ips, Weights: weights, ChainLens: lens, Chains: chains}
+}
+
+// nativeWordAt is the little-endian word of s at i.
+func nativeWordAt(s string, i int) uint64 {
+	let b = s.Slice(i, i+8)
+	uint64(b[0]) | uint64(b[1])<<uint64(8) | uint64(b[2])<<uint64(16) | uint64(b[3])<<uint64(24) | uint64(b[4])<<uint64(32) | uint64(b[5])<<uint64(40) | uint64(b[6])<<uint64(48) | uint64(b[7])<<uint64(56)
+}
+
+// HostReadAndSampleViaDecodeReadingSamplesAndFailures: readVia gives the
+// counts of status 0, Off of 1 and NoCounter of 2 with the host's event
+// and reason; sampleVia packs the request as req_field reads it, gives the
+// counts, output and every sample of kind 0 whole (each weight, chain
+// length and chain word as encoded), fails samples cut short, and fails
+// NoCounter, NotOnThisOs and Failed (named by path) of kinds 1, 2 and 3.
+law HostReadAndSampleViaDecodeReadingSamplesAndFailures(instructions uint64, misses uint64, event string, reason string, chains [][]uint64, cut uint8) {
+	nativeReadDecodes(instructions, misses, event, reason) && nativeSampleDecodes(instructions, misses, chains, cut) && nativeSampleFails(event, reason)
+}
+
+// nativeReadDecodes is the read half of the law.
+func nativeReadDecodes(instructions uint64, misses uint64, event string, reason string) bool {
+	let r = readVia(func() (int, uint64, uint64, string, string) { (0, instructions, misses, "", "") }) catch {
+	case Off, NoCounter:
+		return false
+	}
+	if r != (Reading{Instructions: instructions, CacheMisses: misses}) {
+		return false
+	}
+	let off = nativeReadFailure(1, event, reason)
+	let none = nativeReadFailure(2, event, reason)
+	off == "off "+reason && none == "no-counter "+event+" "+reason
+}
+
+// nativeReadFailure is the failure readVia gives of status, as text.
+func nativeReadFailure(status int, event string, reason string) string {
+	let _ = readVia(func() (int, uint64, uint64, string, string) { (status, uint64(1), uint64(2), event, reason) }) catch {
+	case Off as o:
+		return "off " + o.Reason
+	case NoCounter as n:
+		return "no-counter " + n.Event + " " + n.Reason
+	}
+	"read"
+}
+
+// nativeWords is ws as the C half's little-endian words.
+func nativeWords(ws []uint64) string {
+	let mut out = strings.NewBuilder()
+	for w in ws {
+		for k in 0..8 {
+			out.WriteByte(byte((w >> uint64(8*k)) & uint64(255)))
+		}
+	}
+	out.String()
+}
+
+// nativeSampleDecodes is the kind-0 half of the law: a raw sample that
+// checks the packed request answers chains' samples, decoded whole; the
+// same words cut short by 1 to 8 bytes fail.
+func nativeSampleDecodes(instructions uint64, misses uint64, chains [][]uint64, cut uint8) bool {
+	let mut ips = []uint64{}
+	let mut weights = []uint64{}
+	let mut lens = []uint64{}
+	let mut flat = []uint64{}
+	let mut encoded = []uint64{}
+	for i, c in chains {
+		let chain = if c.Len() == 0 { []uint64{instructions} } else { c }
+		ips = ips.Append(chain[0])
+		weights = weights.Append(uint64(i) + misses)
+		lens = lens.Append(uint64(chain.Len()))
+		flat = flat.Concat(chain)
+		encoded = encoded.Append(uint64(i) + misses).Append(uint64(chain.Len())).Concat(chain)
+	}
+	let words = nativeWords(encoded)
+	let want = "4:/bin2:/t1:21:a2:bc5:A=one3:K=v"
+	let raw = func(req string) (int, int, uint64, uint64, uint64, uint64, string, string, string, string, string, string) {
+		if req != want {
+			return (3, 0, uint64(0), uint64(0), uint64(0), uint64(0), "", "", "", "", "", "request " + req)
+		}
+		(0, 7, instructions, misses, uint64(5), uint64(6), "out", "err", "regions", words, "", "")
+	}
+	let r = sampleVia(raw, "/bin", []string{"a", "bc"}, Map[string, string]{"K": "v", "A": "one"}, "/t") catch {
+	case NoCounter, NotOnThisOs, Failed:
+		return false
+	}
+	let same = r == Run{Status: 7, Stdout: "out", Stderr: "err", Instructions: instructions, CacheMisses: misses, Ips: ips, Weights: weights, ChainLens: lens, Chains: flat, Lost: uint64(5), Throttled: uint64(6), Regions: "regions"}
+	if !same || !Whole(r) {
+		return false
+	}
+	if words.Len() == 0 {
+		return true
+	}
+	let short = words.Slice(0, words.Len()-1-int(cut%uint8(8)))
+	let _ = sampleVia(func(req string) (int, int, uint64, uint64, uint64, uint64, string, string, string, string, string, string) { (0, 0, uint64(0), uint64(0), uint64(0), uint64(0), "", "", "", short, "", "") }, "/bin", []string{}, Map[string, string]{}, "") catch {
+	case Failed as f:
+		return f.Name == "/bin"
+	case NoCounter, NotOnThisOs:
+		return false
+	}
+	false
+}
+
+// nativeSampleFails is the failure half of the law: kinds 1, 2 and 3 fail
+// NoCounter, NotOnThisOs and Failed named by path.
+func nativeSampleFails(event string, reason string) bool {
+	nativeSampleFailure(1, event, reason) == "no-counter "+event+" "+reason && nativeSampleFailure(2, event, reason) == "not-on-this-os "+reason && nativeSampleFailure(3, event, reason) == "failed /p "+reason
+}
+
+// nativeSampleFailure is the failure sampleVia gives of kind, as text.
+func nativeSampleFailure(kind int, event string, reason string) string {
+	let _ = sampleVia(func(req string) (int, int, uint64, uint64, uint64, uint64, string, string, string, string, string, string) { (kind, 0, uint64(0), uint64(0), uint64(0), uint64(0), "", "", "", "", event, reason) }, "/p", []string{}, Map[string, string]{}, "") catch {
+	case NoCounter as n:
+		return "no-counter " + n.Event + " " + n.Reason
+	case NotOnThisOs as o:
+		return "not-on-this-os " + o.Os
+	case Failed as f:
+		return "failed " + f.Name + " " + f.Reason
+	}
+	"run"
 }

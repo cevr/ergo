@@ -30,24 +30,24 @@ Sources: the daily riffs of Dec 10 to 15, the proposals file the riffs feed, `mo
 ## 3. What we measured
 
 All from the daily riffs (session database), measured.
-- **Daily polling burn:** 719.8M prompt tokens (Dec 10) and 778.2M (Dec 11), then 52.6M (Dec 12, Sabbath) and 327.9M (Dec 13). On Dec 15, `sleep`-polls burned 143.05M in 24 h (75.67M of it after the day's install), and external `.refresh()`/`check` polls went from 92.9M to 18.1M (-80.5%).
-- **Second-look stops:** 161 turns (Dec 11), 19 → 290 (Dec 14), 239 turns ended plus 52 loops refused before they slept (Dec 15).
-- **30 s compute cuts:** 61 (Dec 10), 32, 5, 37 (16 of them asleep JS timers, Dec 13), then 52 → 6 after the Dec 15 install.
+- **Daily polling burn:** 719.8M prompt tokens (Dec 10) and 778.2M (Dec 11), then 52.6M (Dec 12, Sabbath) and 327.9M (Dec 13). On Dec 15, `sleep`-polls burned 143.05M in 24 h (75.67M of it after the day's install), and external `.refresh()`/`check` polls went from 92.9M to 18.1M (-80.5%). On Dec 16, after first-poll refusals (`b4094e7c`), foreground `sleep`-polls fell 90.6% to 13.40M (90 turns; 68 turns / 10.70M after the install), background `while … sleep` watchers burned 18.77M (106 turns), and `.refresh()`/`check` polls were 28.28M (72 turns).
+- **Second-look stops:** 161 turns (Dec 11), 19 → 290 (Dec 14), 239 turns ended plus 52 loops refused before they slept (Dec 15), and 452 turns ended plus 71 loops and 83 sleep-polls refused (57 of them first-time polls) on Dec 16.
+- **30 s compute cuts:** 61 (Dec 10), 32, 5, 37 (16 of them asleep JS timers, Dec 13), 52 → 6 after the Dec 15 install, and 12 across 41,069 turns on Dec 16.
 - **A schema bug drove polling:** `shell` rejected `wait({ ms })` objects 38 times. One session then fell straight into `sleep 280` and `sleep 240` (Dec 14). Fixed by `cd225759` (wait takes `{ ms | timeout | timeoutMs }`); 0 errors after the fix.
 - **Restart errors:** a kernel restart re-asked every shell handle one by one: 1,165 failed checks in a day (99.4% of inner shell errors). Fixed by hydrating from one list call (`beefd604`): 6,695 → 0.
 
 ## 4. What failed, and why
 
 - **"Do not poll" in prose was ignored** (18,002 turns in a week). Each refusal closed one shape, and the agents found the next: bare `sleep N` plus a look in the next call; `sleep` inside `sh -c`; `while kill -0 <pid>; do sleep 5; done` as a background shell; reading the same `.log` 383 times in one session (riff Dec 11). A refusal has to match on the *intent* (a wait with nothing to do), not on a command shape.
-- **The first look was free**, so each `sleep 60..120; tail …` ran once per turn without limit. That rule changed on Dec 15, by an orchestrator ruling: a first sleep of 10 s or more followed by a look is refused.
+- **The first look was free**, so each `sleep 60..120; tail …` ran once per turn without limit. Refusing a first sleep ≥ 10 s followed by a look (`b4094e7c`, Dec 15) cut foreground `sleep`-poll burn by 90.6% on Dec 16 (143.05M → 13.40M), and agents immediately found the next two shapes: padding a bare sleep with `IDLE` commands (`sleep 90; echo waited`, `sleep 120; date`, where `names.every(n => n === "sleep")` falls through to `other`), and wrapping `gh pr checks --watch` in `timeout 5400` (`timeout` not in `LEADERS`).
 - **Wall-clock timing in tests**: a law was failed at 5,001 ms against a 5,000 ms limit (riff Dec 11). Timing waits in scenarios were replaced by law checks (`970c2142`).
 - **Caps**: the 20-pending-entries cap per session was hit 29 times on the Linux box (riff Dec 11). No commit lifting it was found.
 
 ## 5. Still open
 
-- Background `while kill -0` watcher shells are still allowed (proposed Dec 15).
-- Repeated reads of one log file without a write between them are not caught (510 turns, 151.7M tokens on Dec 11).
-- 38% of tool cells still had no header on Dec 15 (see ui-tui.md).
+- `IDLE`-padded bare sleeps (`sleep 90; echo waited`, `sleep 120; date`) and `timeout`-wrapped `gh --watch` commands escaped `b4094e7c` for 68 turns / 10.70M prompt tokens after install on Dec 16 (proposed Dec 16).
+- Background `while kill -0 / ps / pgrep … sleep` watcher shells burned 18.77M prompt tokens across 106 turns on Dec 16 (proposed Dec 15 and 16).
+- Repeated reads of one log file without a write between them are not caught (435 extra file slice reads across the fleet on Dec 16, down from 2,158 on Dec 15).
 
 ## 6. For Atlas
 

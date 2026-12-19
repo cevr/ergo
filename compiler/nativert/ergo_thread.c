@@ -299,13 +299,19 @@ __asm__(
 #if defined(__APPLE__)
 static void *thread_entry(void *p) {
     ErgoThread *t = (ErgoThread *)p;
+    /* Take the block eagerly, before the thread's function runs: a
+       lowered prologue reads the block through the published TSD slot
+       (ergo_darwin_tb_offset) with no C call of its own, so the slot
+       must already hold the block when emitted code is entered first
+       on this thread, never only after a C helper took it. */
+    (void)ergo_tb();
     t->fn(t->arg);
     return NULL;
 }
 
 int ergo_thread_start(ErgoThread *t, void (*fn)(void *), void *arg) {
-    /* Its block is taken lazily at its first ergo_tb (ergo_tb_slow) and
-       given back by the key destructor, as in the hosted arm. */
+    /* Its block is taken at thread_entry, before fn runs, and given
+       back by the key destructor, as in the hosted arm. */
     t->block = NULL;
     t->fn = fn;
     t->arg = arg;

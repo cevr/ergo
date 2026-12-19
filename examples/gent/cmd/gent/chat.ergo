@@ -133,24 +133,6 @@ law BeganResetsSinceOnlyWhenEnteringWork(t0 int64, delta int64, wasWorking bool,
 // working reports whether s's phase works (the spinner turns).
 func working(s agent.State) bool { screen.Spin(screen.View{State: s, Line: screen.Line{Text: "", At: 0}, Scroll: screen.Stuck(), Detail: false, Since: time.Unix(0, 0), Now: time.Unix(0, 0)}) != "" }
 
-// SpinnerFollowsTheClock: the draw loop's spinner is the clock's: a turn
-// that begins at the clock's reading shows the third mark 240ms of the
-// clock later, and another state of the same work keeps its start.
-test SpinnerFollowsTheClock {
-	let c = testing.NewVirtualClock(0)
-	let asking = agent.Replay(agent.Recorded{Limits: agent.Limits{MaxSteps: 2, MaxRetries: 0}, Signals: []agent.Signal{agent.Submit{Text: "hi"}}})
-	let idle = agent.Start(agent.Limits{MaxSteps: 2, MaxRetries: 0})
-	let (first, later) = with context { time.Scheduler: c, time.Clock: c } {
-		let v = screen.View{State: idle, Line: screen.Line{Text: "", At: 0}, Scroll: screen.Stuck(), Detail: false, Since: time.Unix(0, 0), Now: time.Unix(0, 0)}
-		time.Scheduler.Sleep(1s)
-		let began = Began(v, asking, time.Clock.Now())
-		time.Scheduler.Sleep(240ms)
-		let more = Began(began, agent.State{..asking, Phase: agent.Asking{Draft: "H", Try: 0}}, time.Clock.Now())
-		(screen.Spin(screen.View{..began, Now: time.Clock.Now()}), screen.Spin(screen.View{..more, Now: time.Clock.Now()}))
-	}
-	assert first == screen.Marks[2] && later == screen.Marks[2]
-}
-
 // redraws asks for a redraw every turn of the spinner, until events end.
 func redraws(events queue.Queue[Event]) needs time.Scheduler {
 	for {

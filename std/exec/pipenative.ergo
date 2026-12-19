@@ -200,7 +200,7 @@ func pipenativeGoReason(reason string) string {
 }
 
 func pipenativeBodyReadCode(p pipeBody) string {
-	let text = Read(p) catch {
+	let text = p.Read() catch {
 	case Failed as f:
 		return "fail|" + f.Name + "|" + f.Reason
 	case Unsupported:
@@ -220,7 +220,7 @@ func pipenativeGoReadCode(p Pipe) string {
 }
 
 func pipenativeBodyWriteCode(p pipeBody, data string) string {
-	Write(p, data) catch {
+	p.Write(data) catch {
 	case Failed as f:
 		return "fail|" + f.Name + "|" + f.Reason
 	case Unsupported:
@@ -240,7 +240,7 @@ func pipenativeGoWriteCode(p Pipe, data string) string {
 }
 
 func pipenativeBodyDupCode(p pipeBody) string {
-	let nfd = DupFD(p) catch {
+	let nfd = p.DupFD() catch {
 	case Failed as f:
 		return "fail|" + f.Name + "|" + f.Reason
 	case Unsupported:
@@ -319,9 +319,9 @@ func pipenativeGoDupStep(cur own option.Option[Pipe]) (option.Option[Pipe], stri
 func pipenativeBodyCloseStep(cur option.Option[pipeBody]) (option.Option[pipeBody], int, int) {
 	match cur {
 	case option.Some[pipeBody]{Value: p}:
-		let before = Fd(p)
-		Close(p)
-		(option.None, before, Fd(p))
+		let before = p.Fd()
+		p.Close()
+		(option.None, before, p.Fd())
 	case option.None:
 		(option.None, -1, -1)
 	}
@@ -345,8 +345,8 @@ func pipenativeBodyReattachCode(ops pipeOps, fd int) string {
 	case Unsupported:
 		return "unsupported"
 	}
-	let code = "ok|\(Fd(p))"
-	Close(p)
+	let code = "ok|\(p.Fd())"
+	p.Close()
 	code
 }
 
@@ -387,8 +387,8 @@ law PipeViaAgreesWithGo(ops []uint8) {
 	case Failed, Denied, Unsupported:
 		return false
 	}
-	let pRfd = Fd(pr)
-	let pWfd = Fd(pw)
+	let pRfd = pr.Fd()
+	let pWfd = pw.Fd()
 	let gRfd = gr.Fd()
 	let gWfd = gw.Fd()
 	if pRfd != gRfd || pWfd != gWfd {
@@ -409,7 +409,7 @@ law PipeViaAgreesWithGo(ops []uint8) {
 		return false
 	}
 	// DupFD allocates the same descriptor and keeps the read end alive.
-	let pdup = DupFD(pr) catch {
+	let pdup = pr.DupFD() catch {
 	case Failed, Unsupported:
 		return false
 	}
@@ -422,13 +422,13 @@ law PipeViaAgreesWithGo(ops []uint8) {
 	}
 	// Close makes Fd -1, a second Close is a no-op, and DupFD, Read and
 	// Write report "pipe is closed".
-	Close(pr)
+	pr.Close()
 	gr.Close()
-	if Fd(pr) != -1 {
+	if pr.Fd() != -1 {
 		return false
 	}
-	Close(pr)
-	if Fd(pr) != -1 {
+	pr.Close()
+	if pr.Fd() != -1 {
 		return false
 	}
 	if pipenativeBodyDupCode(pr) != "fail|pipe|pipe is closed" {
@@ -449,7 +449,7 @@ law PipeViaAgreesWithGo(ops []uint8) {
 	case Failed, Denied, Unsupported:
 		return false
 	}
-	let preFd = Fd(pre)
+	let preFd = pre.Fd()
 	let greFd = gre.Fd()
 	if preFd != greFd {
 		return false
@@ -460,7 +460,7 @@ law PipeViaAgreesWithGo(ops []uint8) {
 	if pipenativeBodyReadCode(pre) != pipenativeGoReadCode(gre) {
 		return false
 	}
-	Close(pre)
+	pre.Close()
 	gre.Close()
 	// ReattachPipe negative, closed and non-pipe (a PTY) descriptors fail
 	// with one outcome.
@@ -485,7 +485,7 @@ law PipeViaAgreesWithGo(ops []uint8) {
 	gpty.Close()
 	memCloseFD(pure, ptyFd)
 	// Broken pipe: writing once the last read end is closed fails alike.
-	Close(pw)
+	pw.Close()
 	gw.Close()
 	let (br, bw) = openPipeVia(po) catch {
 	case Failed, Unsupported:
@@ -495,19 +495,19 @@ law PipeViaAgreesWithGo(ops []uint8) {
 	case Failed, Denied, Unsupported:
 		return false
 	}
-	let brFd = Fd(br)
-	let bwFd = Fd(bw)
+	let brFd = br.Fd()
+	let bwFd = bw.Fd()
 	let bgrFd = bgr.Fd()
 	let bgwFd = bgw.Fd()
 	if brFd != bgrFd || bwFd != bgwFd {
 		return false
 	}
-	Close(br)
+	br.Close()
 	bgr.Close()
 	if pipenativeBodyWriteCode(bw, "y") != pipenativeGoWriteCode(bgw, "y") {
 		return false
 	}
-	Close(bw)
+	bw.Close()
 	bgw.Close()
 	// EOF: reading after the last write end is closed gives "".
 	let (er, ew) = openPipeVia(po) catch {
@@ -518,19 +518,19 @@ law PipeViaAgreesWithGo(ops []uint8) {
 	case Failed, Denied, Unsupported:
 		return false
 	}
-	let erFd = Fd(er)
-	let ewFd = Fd(ew)
+	let erFd = er.Fd()
+	let ewFd = ew.Fd()
 	let egrFd = egr.Fd()
 	let egwFd = egw.Fd()
 	if erFd != egrFd || ewFd != egwFd {
 		return false
 	}
-	Close(ew)
+	ew.Close()
 	egw.Close()
 	if pipenativeBodyReadCode(er) != pipenativeGoReadCode(egr) {
 		return false
 	}
-	Close(er)
+	er.Close()
 	egr.Close()
 
 	// Drawn steps on the current pair.
@@ -549,8 +549,8 @@ law PipeViaAgreesWithGo(ops []uint8) {
 	case Failed, Denied, Unsupported:
 		return false
 	}
-	let irFd = Fd(ir)
-	let iwFd = Fd(iw)
+	let irFd = ir.Fd()
+	let iwFd = iw.Fd()
 	let igrFd = igr.Fd()
 	let igwFd = igw.Fd()
 	if irFd != igrFd || iwFd != igwFd {
@@ -595,8 +595,8 @@ law PipeViaAgreesWithGo(ops []uint8) {
 			case Failed, Denied, Unsupported:
 				return false
 			}
-			let frFd = Fd(fr)
-			let fwFd = Fd(fw)
+			let frFd = fr.Fd()
+			let fwFd = fw.Fd()
 			let fgrFd = fgr.Fd()
 			let fgwFd = fgw.Fd()
 			if frFd != fgrFd || fwFd != fgwFd {

@@ -116,6 +116,14 @@ func scopeThreadCmd(dst State, src State, cmd Command) State {
 		case option.None:
 			d1
 		}
+	case CmdCreateThreadWithEnvironment as c:
+		let d1 = scopeWithThread(dst, src, c.Spec.ID)
+		match c.Spec.ParentThreadID {
+		case option.Some[handle.ThreadID] as pid:
+			scopeWithThread(d1, src, pid.Value)
+		case option.None:
+			d1
+		}
 	case CmdAddBranchEdge as c:
 		let d1 = scopeWithThread(dst, src, c.Branch.ParentThreadID)
 		let d2 = scopeWithThread(d1, src, c.Branch.ChildThreadID)

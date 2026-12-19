@@ -1,0 +1,104 @@
+{
+  "about": "Particles example mutants; each is judged by the example's laws (ergo test), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "particles-record-call-drops-unanswered-arg",
+      "origin": "wf10 EXAMPLES-PARTICLES-RECORD-OP-DRAWN-CALLS-AND-ANSWER-LAW",
+      "file": "examples/particles/record/op.ergo",
+      "from": "\to.calls.Update(func(v []A) []A { v.Append(a) })\n\to.answer.Get()",
+      "to": "\tmatch o.answer.Get() {\n\tcase option.None:\n\tcase option.Some[G]:\n\t\to.calls.Update(func(v []A) []A { v.Append(a) })\n\t}\n\to.answer.Get()",
+      "rule": "Call records its argument even when the operation has no answer yet (law CallsRecordOldestFirstAndCopiesShareLatestAnswer checks the unanswered call is recorded).",
+      "killers": [
+        "examples/particles/record:law:CallsRecordOldestFirstAndCopiesShareLatestAnswer"
+      ]
+    },
+    {
+      "name": "particles-world-east-bounce-told-west",
+      "origin": "wf10 TESTS-EXAMPLES-PARTICLES-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/particles/world/step.ergo",
+      "from": "\t\t\tevents = events.Append(Bounced{ID: p.ID, Side: East})",
+      "to": "\t\t\tevents = events.Append(Bounced{ID: p.ID, Side: West})",
+      "rule": "A particle that leaves at the high x side is told as a bounce off the east wall; telling it as west breaks law MoveByVelocity (the wall named matches the side passed). No other law reads an event's side.",
+      "killers": [
+        "examples/particles/world:law:MoveByVelocity"
+      ]
+    },
+    {
+      "name": "particles-world-meeting-starts-from-first",
+      "origin": "wf10 TESTS-EXAMPLES-PARTICLES-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/particles/world/step.ergo",
+      "from": "\t\tlet last = moved[g[g.Len()-1]]",
+      "to": "\t\tlet last = moved[g[0]]",
+      "rule": "In a meeting the first particle takes the last one's velocity; starting the round from the first's own velocity breaks law MeetingPassesVelocities.",
+      "killers": [
+        "examples/particles/world:law:MeetingPassesVelocities"
+      ]
+    },
+    {
+      "name": "particles-world-spawn-refuses-a-full-box",
+      "origin": "wf10 TESTS-EXAMPLES-PARTICLES-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/particles/world/world.ergo",
+      "from": "\tif n < 0 || n > width*height {",
+      "to": "\tif n < 0 || n >= width*height {",
+      "rule": "Spawn makes a box with exactly one particle per cell; refusing n == cells as TooMany breaks law SpawnRefusesBadBoxes.",
+      "killers": [
+        "examples/particles/world:law:SpawnRefusesBadBoxes"
+      ]
+    },
+    {
+      "name": "particles-memory-tape-show-replaces",
+      "origin": "wf10 TESTS-EXAMPLES-PARTICLES-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/particles/memory/tape.ergo",
+      "from": "\tt.frames.Update(func(fs []sim.Frame) []sim.Frame { fs.Append(f) })",
+      "to": "\tt.frames.Update(func(fs []sim.Frame) []sim.Frame { []sim.Frame{f} })",
+      "rule": "A Tape keeps every frame shown; keeping only the latest still passes sim.Screen's ShowCountsOne on a new Tape (0 to 1) but breaks law TapeKeepsFramesInOrder.",
+      "killers": [
+        "examples/particles/memory:law:TapeKeepsFramesInOrder"
+      ]
+    },
+    {
+      "name": "particles-memory-clock-late-on-second-sleep",
+      "origin": "wf10 TESTS-EXAMPLES-PARTICLES-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/particles/memory/clock.ergo",
+      "from": "time.Count(c.m.Now().Sub(c.start), d)%3 == 2 {",
+      "to": "time.Count(c.m.Now().Sub(c.start), d)%3 == 1 {",
+      "rule": "The memory Clock is late on the third sleep of each three; late on the second breaks law ClockIsLateEveryThirdSleep (two sleeps of d are exactly 2d).",
+      "killers": [
+        "examples/particles/memory:law:ClockIsLateEveryThirdSleep"
+      ]
+    },
+    {
+      "name": "particles-render-nine-drawn-as-hash",
+      "origin": "wf10 TESTS-EXAMPLES-PARTICLES-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/particles/render/render.ergo",
+      "from": "\t\tif n <= 9 { \"\\(n)\" } else { \"#\" }",
+      "to": "\t\tif n < 9 { \"\\(n)\" } else { \"#\" }",
+      "rule": "A cell of nine particles shows 9; showing # breaks law CellsCount.",
+      "killers": [
+        "examples/particles/render:law:CellsCount"
+      ]
+    },
+    {
+      "name": "particles-render-box-counts-one-per-cell",
+      "origin": "wf10 TESTS-EXAMPLES-PARTICLES-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/particles/render/render.ergo",
+      "from": "\t\tcounts[cell] = n + 1",
+      "to": "\t\tcounts[cell] = n*0 + 1",
+      "rule": "Box counts every particle of a shared cell; counting a cell once breaks law EveryParticleIsDrawn.",
+      "killers": [
+        "examples/particles/render:law:EveryParticleIsDrawn"
+      ]
+    },
+    {
+      "name": "particles-term-terminal-not-cleared",
+      "origin": "wf10 TESTS-EXAMPLES-PARTICLES-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/particles/term/screen.ergo",
+      "from": "\t\ts.out.Print(term.CursorHome + term.ClearScreen)",
+      "to": "\t\ts.out.Print(term.CursorHome)",
+      "rule": "A Screen on a terminal clears it before each frame; moving the cursor home without clearing breaks law ClearsATerminal (the cases write to a pipe and never see it).",
+      "killers": [
+        "examples/particles/term:law:ClearsATerminal"
+      ]
+    }
+  ]
+}

@@ -2,22 +2,24 @@
 # lanework.sh: Ergo lanes in copy-on-write workspaces of `work` (ergo work).
 #
 #   lanework.sh create <branch> <base>   make a lane workspace for <branch>; prints its path
-#   lanework.sh env [lane]               print the lane's env (the shared GOCACHE, go.mod's Go first on PATH)
+#   lanework.sh env [lane]               print the lane's env (native: the shared ERGO_CACHE;
+#                                        go route: the shared GOCACHE, go.mod's Go first on PATH)
 #   lanework.sh push [lane]              hand the branch back to the main checkout
 #   lanework.sh remove <lane> [--force]  move the lane to the work trash (at READY)
-#   lanework.sh warm                     rebuild the shared Go cache from the source
+#   lanework.sh warm                     build bin/ergo in the source (go route: and its Go cache)
 #   (a lane made before the shared cache: lanework.sh env LANE > LANE/.git/lane.env)
 #   lanework.sh trial <a> <b> [repo]     merge a and b in memory with work's
 #                                        merge drivers; lists the conflicts
 #   lanework.sh drivers [dir]            write the merge drivers dir's
 #                                        .gitattributes names into its clone
+#   lanework.sh --self-test              run self_test_*.sh in scratch repositories
 #
 # The same verbs as the Rift-era lane-rift.sh, over `work`. The source is
 # a base `work init` made; a lane is its workspace named <branch>. <base>
 # is a branch name or a commit of the main checkout. When <branch> already
 # exists in the main checkout, the lane continues it and <base> is only
 # checked to be its ancestor. This script never pushes to origin and
-# deletes no file but the shared Go cache's oldest entries (trim_gocache):
+# deletes no file but the shared Go cache's oldest entries (route-go.sh):
 # removal is `work rm` (the trash; `work gc` empties it, and
 # `work gc -idle 48h` collects lanes left idle whose work is held).
 set -eu
@@ -26,14 +28,12 @@ SRC=${ERGO_WORK_SOURCE:-/workspaces/ergo}
 MAIN=${ERGO_MAIN_CHECKOUT:-/home/exedev/Developer/personal/ergo}
 WORK=${WORK:-work}
 MIN_FREE_GIB=${LANE_MIN_FREE_GIB:-10}
-# The Go build cache every lane shares: one folder on the source's file
-# system, outside the source and every workspace, so no clone or snapshot
-# copies it. Go's cache is safe for concurrent go commands and trims
-# itself by age (a day's trim of entries unused for five days), never by
-# size: lanes kept 319 GB of distinct entries, all used within five days
-# (2026-11-22), so trim_gocache bounds it by size too.
-SHARED_CACHE=${LANE_GOCACHE:-/workspaces/.cache/ergo-gocache}
-SHARED_CACHE_MAX_GIB=${LANE_GOCACHE_MAX_GIB:-40}
+# The Ergo cache every lane of the native route shares (ERGO_CACHE): one
+# folder on the source's file system, outside the source and every
+# workspace, so no clone or snapshot copies it. The Go route's own cache
+# is route-go.sh's.
+SHARED_ERGO_CACHE=${LANE_ERGO_CACHE:-/workspaces/.cache/ergo-cache}
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 fail() {
   printf 'lanework: %s\n' "$*" >&2
@@ -44,6 +44,7 @@ fail() {
 # checkout, work and jq. trial and drivers need only git and the
 # checkout's own .gitattributes, on any host.
 need_base() {
+  load_route
   [ -n "$SRC" ] && [ -n "$MAIN" ] || fail 'empty source or main checkout path'
   case "$SRC" in /*) ;; *) fail "source is not an absolute path: $SRC" ;; esac
   [ -d "$SRC/.git" ] && [ -f "$SRC/work.toml" ] || fail "not a work base (run work init there): $SRC"
@@ -78,90 +79,66 @@ lane_of() {
   printf '%s\n' "$found"
 }
 
-# lane_gocache prints the shared GOCACHE and makes its folder. It refuses
-# a cache that is not absolute, or that lies inside the source, the
-# source's workspace storage or the lane at $1 (when given), where a
-# clone or a snapshot would copy it.
-lane_gocache() {
-  case "$SHARED_CACHE" in
+# lane_shared_dir WHAT DIR [LANE] prints DIR, a cache every lane shares,
+# and makes its folder. It refuses a DIR that is not absolute, or that
+# lies inside the source, the source's workspace storage or LANE (when
+# given), where a clone or a snapshot would copy it.
+lane_shared_dir() {
+  case "$2" in
     /*) ;;
-    *) fail "the shared Go cache is not an absolute path: '$SHARED_CACHE'" ;;
+    *) fail "the shared $1 is not an absolute path: '$2'" ;;
   esac
-  case "$SHARED_CACHE/" in
-    */./* | */../* | *//*) fail "the shared Go cache has a . or .. or empty part: $SHARED_CACHE" ;;
+  case "$2/" in
+    */./* | */../* | *//*) fail "the shared $1 has a . or .. or empty part: $2" ;;
   esac
-  for inside in "$SRC" "${SRC%/*}/.work" "${SRC%/*}/.rifts" ${1:+"$1"}; do
-    case "$SHARED_CACHE/" in
-      "$inside"/*) fail "the shared Go cache $SHARED_CACHE is inside $inside, which a clone or a snapshot copies" ;;
+  for inside in "$SRC" "${SRC%/*}/.work" "${SRC%/*}/.rifts" ${3:+"$3"}; do
+    case "$2/" in
+      "$inside"/*) fail "the shared $1 $2 is inside $inside, which a clone or a snapshot copies" ;;
     esac
   done
-  mkdir -p "$SHARED_CACHE"
-  printf '%s\n' "$SHARED_CACHE"
+  mkdir -p "$2"
+  printf '%s\n' "$2"
 }
 
-# trim_gocache bounds the shared cache at $1 by size, on the terms Go's
-# own trim deletes on. Over SHARED_CACHE_MAX_GIB, it deletes the entries
-# unused the longest, in steps of last use from four days down to two
-# hours, until the cache is under the bound. Go marks an entry used at
-# most once an hour, so an entry that a running build looked up is never
-# deleted. Only the cache's entries (the files in its 00 to ff folders)
-# are deleted, and one trim runs at a time; a second one skips.
-trim_gocache() {
-  case "$1" in /?*) ;; *) fail "trim of a cache that is not an absolute path: '$1'" ;; esac
-  limit_kib=$((SHARED_CACHE_MAX_GIB * 1024 * 1024))
-  (
-    flock -n 8 || exit 0
-    for minutes in 5760 2880 1440 720 360 120; do
-      [ "$(du -sk "$1" | cut -f1)" -gt "$limit_kib" ] || break
-      nice -n 19 find "$1" -mindepth 2 -maxdepth 2 -type f -mmin +"$minutes" -delete
-    done
-  ) 8>"$1/trim.lock"
+# lane_route prints the route a lane builds on: ERGO_ROUTE when set (go,
+# or anything else for native), else go when go is on PATH, else native.
+# The go route reads route-go.sh, which holds every Go line of lanes.
+lane_route() {
+  case ${ERGO_ROUTE:-} in
+    go) echo go ;;
+    ?*) echo native ;;
+    *) if command -v go >/dev/null 2>&1; then echo go; else echo native; fi ;;
+  esac
 }
 
+# load_route sets ROUTE and, on the go route, reads route-go.sh.
+load_route() {
+  ROUTE=$(lane_route)
+  if [ "$ROUTE" = go ]; then
+    . "$here/route-go.sh"
+  fi
+}
+
+# check_cache refuses, before any lane is made, a shared cache a clone
+# would copy: the Go cache (and its trim) on the go route, the Ergo cache
+# on the native route.
+check_cache() {
+  if [ "$ROUTE" = go ]; then
+    go_check_cache
+  else
+    lane_shared_dir 'Ergo cache' "$SHARED_ERGO_CACHE" >/dev/null
+  fi
+}
+
+# lane_env prints a lane's env: on the go route its Go lines
+# (route-go.sh), on the native route only the shared Ergo cache; umask.
 lane_env() {
-  cache=$(lane_gocache "$1")
-  printf 'export GOCACHE=%s\n' "$cache"
-  bin=$(lane_go_bin)
-  if [ -n "$bin" ]; then
-    printf 'export PATH=%s:$PATH GOTOOLCHAIN=local\n' "$bin"
+  if [ "$ROUTE" = go ]; then
+    lane_go_env "$1"
+  else
+    printf 'export ERGO_CACHE=%s\n' "$(lane_shared_dir 'Ergo cache' "$SHARED_ERGO_CACHE" "$1")"
   fi
-  # GOROOT stated: a Go built with -trimpath (a test binary, ergo
-  # itself) has no GOROOT of its own, and go/build's default then finds
-  # no standard library (TRIMPATH-SHARE measure 1).
-  printf 'export GOROOT=%s\n' "$(lane_goroot "$bin")"
   printf 'umask 022\n'
-}
-
-# lane_goroot prints the GOROOT of the lane's Go: the folder above the
-# toolchain's bin, or the go on PATH's when the lane has none.
-lane_goroot() {
-  if [ -n "$1" ]; then
-    printf '%s\n' "${1%/bin}"
-    return
-  fi
-  root=$(go env GOROOT)
-  [ -n "$root" ] || fail 'go env GOROOT is empty'
-  printf '%s\n' "$root"
-}
-
-# lane_go_bin prints the folder of the Go the source's go.mod names on
-# its toolchain line, so a lane builds with it first on its PATH: by
-# default the module cache's golang.org/toolchain of that version, for
-# this host's GOOS and GOARCH; LANE_GO_BIN names another, which must
-# hold go. With no toolchain line, or no such toolchain downloaded, it
-# prints nothing and the lane uses the go on its PATH.
-lane_go_bin() {
-  if [ -n "${LANE_GO_BIN:-}" ]; then
-    [ -x "$LANE_GO_BIN/go" ] || fail "LANE_GO_BIN has no go: $LANE_GO_BIN"
-    printf '%s\n' "$LANE_GO_BIN"
-    return
-  fi
-  version=$(awk '$1 == "toolchain" { print $2 }' "$SRC/go.mod" 2>/dev/null || true)
-  [ -n "$version" ] || return 0
-  dir="$(go env GOMODCACHE)/golang.org/toolchain@v0.0.1-$version.$(go env GOOS)-$(go env GOARCH)/bin"
-  if [ -x "$dir/go" ]; then
-    printf '%s\n' "$dir"
-  fi
 }
 
 lock_source() {
@@ -171,17 +148,17 @@ lock_source() {
 
 cmd_warm() {
   check_disk
-  cache=$(lane_gocache)
-  trim_gocache "$cache"
+  if [ "$ROUTE" = go ]; then
+    go_warm
+    return
+  fi
+  cache=$(lane_shared_dir 'Ergo cache' "$SHARED_ERGO_CACHE")
   (
     cd "$SRC"
     umask 022
-    export GOCACHE="$cache" GOMEMLIMIT=6GiB GOMAXPROCS=${GOMAXPROCS:-2} GOFLAGS=-p=2
-    bounded go build ./...
-    # The ergo tool builds without cgo (internal/ergobuild), and a package
-    # above net is a separate cache entry per cgo setting.
-    CGO_ENABLED=0 bounded go build -trimpath -buildvcs=false -o /dev/null ./cmd/ergo
-    bounded go vet ./...
+    export ERGO_CACHE="$cache"
+    # scripts/build-ergo.sh builds bin/ergo and the Ergo-built tools.
+    bounded sh scripts/build-ergo.sh
   ) 9>&-
 }
 
@@ -192,9 +169,7 @@ cmd_create() {
   [ "$branch" != main ] || fail 'a lane never works on main'
   git check-ref-format --branch "$branch" >/dev/null || fail "bad branch name: $branch"
   check_disk
-  # A cache a clone would copy is refused before any lane is made.
-  cache=$(lane_gocache)
-  trim_gocache "$cache"
+  check_cache
 
   base_sha=$(git -C "$MAIN" rev-parse --verify --quiet "$base^{commit}") || fail "base not in the main checkout: $base"
   branch_sha=$(git -C "$MAIN" rev-parse --verify --quiet "refs/heads/$branch^{commit}" || true)
@@ -378,6 +353,20 @@ cmd_drivers() {
   done
 }
 
+# self_test runs every self_test_*.sh beside this script (lanes:
+# create, env, push and warm against a fake work tool; drivers: trial and
+# drivers) in scratch repositories; each prints its ok line.
+self_test() {
+  found=
+  for t in "$here"/self_test_*.sh; do
+    [ -f "$t" ] || continue
+    found=1
+    sh "$t" || fail "self-test: $(basename "$t") failed"
+  done
+  [ -n "$found" ] || fail "self-test: no self_test_*.sh in $here"
+  printf 'lanework: self-test ok\n'
+}
+
 command=${1:-}
 [ "$#" -gt 0 ] && shift
 case "$command" in
@@ -388,6 +377,7 @@ case "$command" in
   warm) need_base; cmd_warm ;;
   trial) cmd_trial "$@" ;;
   drivers) cmd_drivers "$@" ;;
-  *) sed -n '2,14p' "$0" >&2; exit 2 ;;
+  --self-test) self_test ;;
+  *) sed -n '2,16p' "$0" >&2; exit 2 ;;
 
 esac

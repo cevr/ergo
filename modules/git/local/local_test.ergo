@@ -19,7 +19,7 @@ type hostBox {
 	// HostReadable: test host can list its root directory.
 	law HostReadable() {
 		let h = Get()
-		let _ = fs.ReadDir(h, ".") catch {
+		let _ = h.ReadDir(".") catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return false
 		}
@@ -41,7 +41,7 @@ let onOracleWithHost = context needs os.TestAmbient {
 }
 
 func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails oracle.Mismatch | InvalidRefspec | HashFormatMismatch | NonFastForward | LeaseMismatch | ReceiveCurrentBranch | MissingRef | MissingObject | DanglingObject | TransferFailed | WireFailed | RefUpdateFailed | IOFailed | oid.BadHex | oid.WrongLength | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | locks.LockOps {
-	let label = oracle.FormatName(oFmt)
+	let label = oFmt.FormatName()
 	let srcDir = try oracle.InitRepo(filepath.Join([]string{cwd, "src-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 	let dstBareDir = try oracle.InitRepo(filepath.Join([]string{cwd, "dst-bare-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Bare, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 	let dstWorkDir = try oracle.InitRepo(filepath.Join([]string{cwd, "dst-work-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
@@ -50,7 +50,7 @@ func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid
 	let _ = try oracle.RunGitOk(srcDir, []string{"add", "."}, pathEnv, 1)
 	let _ = try oracle.RunGitOk(srcDir, []string{"commit", "-q", "-m", "c1"}, pathEnv, 2)
 	let c1Hex = strings.TrimSpace(try oracle.RunGitOk(srcDir, []string{"rev-parse", "HEAD"}, pathEnv, 2))
-	let c1Id = try oid.ParseHex(fmt, c1Hex)
+	let c1Id = try fmt.ParseHex(c1Hex)
 
 	let _ = try oracle.RunGitOk(srcDir, []string{"tag", "-a", "v1", "-m", "tag v1"}, pathEnv, 3)
 	let v1Hex = strings.TrimSpace(try oracle.RunGitOk(srcDir, []string{"rev-parse", "refs/tags/v1"}, pathEnv, 3))
@@ -70,7 +70,7 @@ func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid
 	let _ = try oracle.RunGitOk(srcDir, []string{"add", "."}, pathEnv, 6)
 	let _ = try oracle.RunGitOk(srcDir, []string{"commit", "-q", "-m", "c2"}, pathEnv, 7)
 	let c2Hex = strings.TrimSpace(try oracle.RunGitOk(srcDir, []string{"rev-parse", "HEAD"}, pathEnv, 7))
-	let c2Id = try oid.ParseHex(fmt, c2Hex)
+	let c2Id = try fmt.ParseHex(c2Hex)
 
 	let fetch2 = try Fetch(srcLayout, dstWorkLayout, []string{"refs/heads/*:refs/remotes/origin/*"}, DefaultFetchOptions(), host)
 	try oracle.Check(fetch2.ObjectsTransferred == 3, "incremental fetch should send only new commit, tree, and blob")

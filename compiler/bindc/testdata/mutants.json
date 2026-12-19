@@ -218,6 +218,57 @@
       "to": "\tint64(raw)\n",
       "rule": "ConstantInt64 reads a raw 64-bit two's-complement C constant pattern with bits.Signed64 so values >= 2^63 do not fault.",
       "killers": ["compiler/bindc:law:ConstantInt64Signed64RoundTrip"]
+    },
+    {
+      "name": "externc-bindc-emitc-status-no-fails",
+      "origin": "EXTERNC-BINDC-WRITES-EXTERN-C r1",
+      "file": "compiler/bindc/emitc.ergo",
+      "decl": "emitcWriteRaw",
+      "from": "\tif isStatus {\n\t\tline = line + \" fails c.Status\"\n\t}\n",
+      "to": "\tif false {\n\t\tline = line + \" fails c.Status\"\n\t}\n",
+      "rule": "A status function's extern c declaration must write fails c.Status instead of returning the status integer",
+      "killers": [
+        "compiler/bindc:law:BindCWritesExternCForSqliteOpenExecClose"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/bindc:law:BindCWritesExternCForSqliteOpenExecClose"
+        ]
+      }
+    },
+    {
+      "name": "externc-bindc-emitc-inbuffer-one-word",
+      "origin": "EXTERNC-BINDC-WRITES-EXTERN-C r1",
+      "file": "compiler/bindc/emitc.ergo",
+      "decl": "emitcParamType",
+      "from": "\t\tif q.Bytes {\n\t\t\treturn \"string\"\n\t\t}\n\t\treturn \"[]byte\"\n\t}\n",
+      "to": "\t\tif q.Bytes {\n\t\t\treturn \"uintptr\"\n\t\t}\n\t\treturn \"uintptr\"\n\t}\n",
+      "rule": "An in_buffer parameter passes its pointer and length (string or []byte), not one word",
+      "killers": [
+        "compiler/bindc:law:BindCWritesExternCForSqliteOpenExecClose"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/bindc:law:BindCWritesExternCForSqliteOpenExecClose"
+        ]
+      }
+    },
+    {
+      "name": "bindc-emitc-cli-falls-back-to-extern-go",
+      "origin": "ERGO-BINDC-EMITS-EXTERN-C-WITHOUT-GO-MOD r1",
+      "file": "compiler/bindc/emitc.ergo",
+      "decl": "EmitCText",
+      "from": "\temitcText(b)\n",
+      "to": "\tErgoText(b)\n",
+      "rule": "ergo bind c writes EmitCText, which emits extern c declarations; routing EmitCText back to the retired ErgoText writes extern go trampolines instead",
+      "killers": [
+        "compiler/bindc:law:ErgoBindCEmitsExternCAndReadsErgoModModulePath"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/bindc:law:ErgoBindCEmitsExternCAndReadsErgoModModulePath"
+        ]
+      }
     }
   ]
 }

@@ -1,4 +1,7 @@
+import compiler/nb2/mir
 import option
+import strconv
+import strings
 
 // Fibers (touched for U-SCHED-INTERP-FIBERS): every call the plain
 // interpreter makes is a frame on its fiber's heap stack, run by one
@@ -30,7 +33,7 @@ type frame { fi int, ls []V, pins Map[int, int], pc int, mark int, em int, k the
 // the extern before pc (args its arguments, name its name): c a Ref's or
 // a Set's cell, acc a transform's results so far (its next element is
 // the acc.Len()th), msg the first defect of a leave's actions.
-type then { k int, fn int, c int, acc []V, args []V, name string, msg string }
+type then { k int, fn int, c int, acc []V, args []V, name string, msg string, baseSec int, baseFirst bool, baseSiteSet bool, baseSite string, taskSite string, setMember int, setPhase int }
 
 let kFresh = 0
 let kIns = 1
@@ -52,6 +55,9 @@ let kHost = 10
 // with its value (args[0]) once the started fiber has had its turn.
 let kRetry = 11
 let kGiven = 12
+// kSnap is the counted interpreter's spill point before an operation
+// that can defect (rcfiber.ergo).
+let kSnap = 13
 
 // HostDepth is how many calls run inline, nested on the host's stack
 // (invoke), before a call becomes a heap frame: a call in reach of it
@@ -124,9 +130,9 @@ func settle[F](s mut stack[F], base int) {
 // Set's cell its end goes to (set: a Set's member), -1 for none. ctx is
 // its context word, the machine's while it runs (swapIn): a fiber starts
 // with its starter's chain (newFiber), as the native route's task does.
-type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V }
+type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V, secondaries int, firstAction bool, defectSite string, siteSet bool, body V, memberID int, tf int, tfAt int }
 
-func thenOf(k int) then { then{k: k, fn: -1, c: -1, acc: []V{}, args: []V{}, name: "", msg: ""} }
+func thenOf(k int) then { then{k: k, fn: -1, c: -1, acc: []V{}, args: []V{}, name: "", msg: "", baseSec: 0, baseFirst: false, baseSiteSet: false, baseSite: "", taskSite: "", setMember: 0, setPhase: 0} }
 
 func noResult() Result { Result{Kind: rNone, V: unit(), Fail: -1, Msg: "", Muts: []V{}} }
 
@@ -176,7 +182,7 @@ func pastBound(m mut Machine, fn int) bool {
 // newFiber is a fiber that calls fi on args.
 func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
 	m.fibers = m.fibers + 1
-	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx}
+	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, body: unit(), memberID: 0, tf: -1, tfAt: 0}
 	if pastBound(m, fi) {
 		return fiber{..fb, r: defect(depthRefused()), done: true}
 	}
@@ -223,7 +229,7 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 		let c = fb.st.at[n]
 		fb.st.top = n
 		if c.k.k == kUnwind {
-			r = unwindStep(m, fb, c)
+			r = unwindStep(m, fb, c, r)
 		} else if n < fb.stopAt {
 			fb.stopAt = n
 			r = endFrame(m, fb, c.fi, c.mark, c.em, defect(stopped))
@@ -275,8 +281,12 @@ func invoke(m mut Machine, fb mut fiber, fn int, args []V) Result {
 // then its pinned slots end.
 func endFrame(m mut Machine, fb mut fiber, fi int, mark int, em int, r Result) Result {
 	m.stackSlots = m.stackSlots - m.P.Funcs[fi].Locals.Len()
+	if r.Kind == RDefect && !fb.siteSet {
+		fb.defectSite = tasksPosText(m.P.Funcs[fi].Pos)
+		fb.siteSet = true
+	}
 	if r.Kind == RDefect && m.exitFrames.Len() > em {
-		return unwindStep(m, fb, frame{fi: fi, ls: []V{}, pins: Map[int, int]{}, pc: 0, mark: mark, em: em, k: then{..thenOf(kUnwind), msg: r.Msg}})
+		return unwindStep(m, fb, frame{fi: fi, ls: []V{}, pins: Map[int, int]{}, pc: 0, mark: mark, em: em, k: then{..thenOf(kUnwind), msg: r.Msg}}, r)
 	}
 	m.slots = m.slots[0:mark]
 	m.slotGens = m.slotGens[0:mark]
@@ -284,17 +294,26 @@ func endFrame(m mut Machine, fb mut fiber, fi int, mark int, em int, r Result) R
 }
 
 // unwindStep runs the next open exit action of frame c, which ended by
-// the defect c.k.msg, innermost first, as at a leave; once none is left its
+// the defect c.k.msg, innermost first, as at a leave; a defect an action
+// raises is counted so the remaining actions run; once none is left its
 // pinned slots end and its defect goes on.
-func unwindStep(m mut Machine, fb mut fiber, c frame) Result {
+func unwindStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
+	if c.k.acc.Len() > 0 {
+		if got.Kind == RDefect {
+			fb.secondaries = fb.secondaries + 1
+		}
+	}
 	for m.exitFrames.Len() > c.em {
 		let n = m.exitFrames.Len()
 		if m.exits.Len() > m.exitFrames[n-1] {
 			let a = m.exits[m.exits.Len()-1]
 			m.exits = m.exits[0 : m.exits.Len()-1]
-			let p = pushCall(m, fb, c, a.N, xsOf(a))
+			let p = pushCall(m, fb, frame{..c, k: then{..c.k, acc: []V{a}}}, a.N, xsOf(a))
 			if p.Kind == rPushed {
 				return p
+			}
+			if p.Kind == RDefect {
+				fb.secondaries = fb.secondaries + 1
 			}
 		} else {
 			m.exitFrames = m.exitFrames[0 : n-1]
@@ -319,6 +338,8 @@ func extKind(name string) int {
 		kTransform
 	} else if name == "ergo_exit_leave" {
 		kLeave
+	} else if name == "ergo_rc_snapshot" {
+		kSnap
 	} else {
 		kIns
 	}
@@ -332,7 +353,7 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 	let a = t.args
 	if t.k == kRef {
 		if got.Kind == rNone {
-			let cell = refCell(*m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
+			let cell = handleRefCell(m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
 			return feed(m, fb, frame{..c, k: then{..t, c: cell}}, a[1], []V{m.cells[cell]})
 		}
 		if got.Kind == RDefect {
@@ -351,27 +372,91 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 	}
 	if t.k == kTaskGo {
 		if got.Kind == rNone {
-			return feed(m, fb, c, a[0], []V{})
+			let t1 = then{..t, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite, taskSite: tasksPosText(m.P.Funcs[c.fi].Pos)}
+			return feed(m, fb, frame{..c, k: t1}, a[0], []V{})
 		}
+		let baseSec = t.baseSec
+		let baseFirst = t.baseFirst
+		let baseSiteSet = t.baseSiteSet
+		let baseSite = t.baseSite
+		let inAction = if baseFirst { false } else { fb.firstAction }
+		let mut rec = tasksNoDefectRecord()
 		if got.Kind == RDefect {
-			return defect(got.Msg)
+			rec = tasksPlainRecordFrom(m, got.Msg, fb.defectSite, t.taskSite, inAction, fb.secondaries, baseSec)
 		}
-		return valueOf(newCell(m, a[1].N, V{..unit(), N: if got.Kind == RFail { 1 } else { 0 }, Xs: []V{got.V}}))
+		fb.secondaries = baseSec
+		fb.firstAction = baseFirst
+		fb.siteSet = baseSiteSet
+		fb.defectSite = baseSite
+		if got.Kind == RDefect {
+			let h = tasksNewTaskCellPlain(m, a[1].N, tasksStatusDefect, unit(), rec)
+			return valueOf(h)
+		}
+		let tag = if got.Kind == RFail { tasksStatusFailed } else { tasksStatusValue }
+		let h = tasksNewTaskCellPlain(m, a[1].N, tag, got.V, tasksNoDefectRecord())
+		return valueOf(h)
 	}
 	if t.k == kSetGo {
 		if got.Kind == rNone {
-			let cell = refCell(*m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
+			let cell = handleRefCell(m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
 			if m.cells[cell].N != 0 {
 				return valueOf(IntV(1))
 			}
-			return feed(m, fb, frame{..c, k: then{..t, c: cell}}, a[1], []V{})
+			let mid = tasksPlainSetNextMember(m, cell)
+			let t1 = then{..t, c: cell, setMember: mid, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite, taskSite: tasksPosText(m.P.Funcs[c.fi].Pos)}
+			return feed(m, fb, frame{..c, k: t1}, a[1], []V{})
 		}
+		let baseSec = t.baseSec
+		let baseFirst = t.baseFirst
+		let baseSiteSet = t.baseSiteSet
+		let baseSite = t.baseSite
+		let inAction = if baseFirst { false } else { fb.firstAction }
+		let mut rec = tasksNoDefectRecord()
 		if got.Kind == RDefect {
-			return defect(got.Msg)
+			rec = tasksPlainRecordFrom(m, got.Msg, fb.defectSite, t.taskSite, inAction, fb.secondaries, baseSec)
+		}
+		fb.secondaries = baseSec
+		fb.firstAction = baseFirst
+		fb.siteSet = baseSiteSet
+		fb.defectSite = baseSite
+		let cell = t.c
+		let policy = tasksPlainSetPolicy(m, cell)
+		if got.Kind == RDefect {
+			if policy == tasksPolicyLogFailures {
+				m.Err.WriteString("tasks.Set: panic: " + got.Msg + "\n")
+				return valueOf(IntV(0))
+			}
+			if policy == tasksPolicyRestart && !tasksPlainSetClosed(m, cell) {
+				let mut restart = false
+				if tasksPlainSetHasDecide(m, cell) {
+					let dec = tasksPlainSetDecide(m, cell)
+					let dr = call(m, dec.N, xsOf(dec).Concat([]V{IntV(t.setMember)}))
+					restart = dr.Kind == RValue && dr.V.N >= 0
+				} else {
+					restart = tasksPlainSetRestarts(m, cell) < tasksPlainSetLimit(m, cell)
+				}
+				if restart {
+					tasksPlainSetIncrementRestarts(m, cell)
+					let t2 = then{..t, baseSec: fb.secondaries, baseFirst: fb.firstAction, baseSiteSet: fb.siteSet, baseSite: fb.defectSite}
+					return feed(m, fb, frame{..c, k: t2}, a[1], []V{})
+				}
+			}
+			tasksPlainSetRecordDefect(m, cell, rec)
+			tasksPlainSetClose(m, cell)
+			fiberStopSet(m, cell)
+			return valueOf(IntV(0))
 		}
 		if got.Kind == RFail {
-			let k = m.cells[t.c]
-			m.cells[t.c] = withXs(V{..k, N: 1}, if xsOf(k).Len() == 0 { []V{got.V} } else { xsOf(k) })
+			if policy == tasksPolicyLogFailures {
+				let ty = m.cellTys[cell]
+				let text = if ty >= 0 && ty < m.P.Types.Types.Len() { TextOf(m.P.Types, ty, got.V, "tasks.Set fail") } else { "" }
+				m.Err.WriteString("tasks.Set: " + text + "\n")
+				return valueOf(IntV(0))
+			}
+			tasksPlainSetRecordFailure(m, cell, got.V)
+			tasksPlainSetClose(m, cell)
+			fiberStopSet(m, cell)
+			return valueOf(IntV(0))
 		}
 		return valueOf(IntV(0))
 	}
@@ -399,6 +484,9 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 	let mut msg = t.msg
 	if got.Kind == RDefect && msg == "" {
 		msg = got.Msg + inAction
+		fb.firstAction = true
+	} else if got.Kind == RDefect {
+		fb.secondaries = fb.secondaries + 1
 	}
 	let n = m.exitFrames.Len()
 	if n == 0 {
@@ -539,19 +627,31 @@ func schedule(m mut Machine) option.Option[(string, []V)] {
 		m.waited = false
 		m.moved = false
 		if runSwapped(m, &fb) {
-			m.ended = m.ended.Append(fb)
 			m.idle = 0
 			if fb.id == m.main {
+				m.ended = m.ended.Append(fb)
 				m.end = fb.r
 				stopAll(m)
 				return option.None
 			}
-			if fb.r.Kind == RDefect {
-				m.end = fb.r
-				m.queue = []fiber{}
-				return option.None
+			if fb.tf >= 0 {
+				m.ended = m.ended.Append(fb)
+				tasksTransformEnd(m, fb)
+			} else if fb.cell >= 0 {
+				let restarted = fiberFinishEnd(m, &fb)
+				if restarted {
+					m.queue = []fiber{fb}.Concat(m.queue)
+				} else {
+					m.ended = m.ended.Append(fb)
+				}
+			} else {
+				m.ended = m.ended.Append(fb)
+				if fb.r.Kind == RDefect {
+					m.end = fb.r
+					m.queue = []fiber{}
+					return option.None
+				}
 			}
-			finish(m, fb)
 		} else {
 			let top = fb.st.at[fb.st.top-1].k
 			if top.k == kHost {
@@ -566,7 +666,9 @@ func schedule(m mut Machine) option.Option[(string, []V)] {
 				m.queue = m.queue.Append(fb)
 				m.Waited = m.Waited + 1
 				m.idle = if m.waited && !m.moved && m.Steps == s0 { m.idle + 1 } else { 0 }
-				if m.idle >= m.queue.Len() {
+				if m.idle >= m.queue.Len() && timelineWake(m) {
+					m.idle = 0
+				} else if m.idle >= m.queue.Len() {
 					m.end = defect(asleep)
 					m.queue = []fiber{}
 					return option.None
@@ -592,16 +694,17 @@ func resumeQueued(m mut Machine, entry HostOp) {
 func startTask(m mut Machine, name string, a []V) Result {
 	if name == "ergo_task_spawn" {
 		let h = newCell(m, a[1].N, V{..unit(), N: taskRunning, Xs: []V{unit()}})
-		return queueTask(m, a[0], h.N-1, false, h)
+		return queueTask(m, a[0], h.N-1, false, h, 0)
 	}
-	let cell = refCell(*m, a[0], name) catch { case Defect as d: return defect(d.Msg) }
+	let cell = handleRefCell(m, a[0], name) catch { case Defect as d: return defect(d.Msg) }
 	if m.cells[cell].N != 0 {
 		return valueOf(IntV(1))
 	}
-	queueTask(m, a[1], cell, true, IntV(0))
+	let mid = tasksPlainSetNextMember(m, cell)
+	queueTask(m, a[1], cell, true, IntV(0), mid)
 }
 
-func queueTask(m mut Machine, body V, cell int, set bool, give V) Result {
+func queueTask(m mut Machine, body V, cell int, set bool, give V, memberID int) Result {
 	let n = m.queue.Len()
 	let _ = spawn(m, body.N, xsOf(body))
 	if m.queue.Len() == n {
@@ -616,42 +719,121 @@ func queueTask(m mut Machine, body V, cell int, set bool, give V) Result {
 		}
 		m.running[cell] = m.running[cell] + 1
 	}
-	m.queue = []fiber{fiber{..fb, cell: cell, set: set}}.Concat(m.queue)
+	m.queue = []fiber{fiber{..fb, cell: cell, set: set, body: body, memberID: memberID}}.Concat(m.queue)
 	Result{..kindOnly(rParked), V: give}
 }
 
-// finish writes the end of a task's fiber fb to its cell: a Task's
-// outcome, as the inline run wrote it; a Set member's failure closes the
-// Set, the first one kept.
-func finish(m mut Machine, fb fiber) {
-	if fb.cell < 0 {
-		return
+// fiberStopSet marks every queued member of set cell for a stop stop
+// unwind when its next turn runs; each member's exit actions still run and
+// its running count falls when it ends.
+func fiberStopSet(m mut Machine, cell int) {
+	for i in 0..m.queue.Len() {
+		let f = m.queue[i]
+		if f.set && f.cell == cell && f.stopAt == 0 {
+			m.queue[i] = fiber{..f, stopAt: f.st.top}
+		}
 	}
+}
+
+// fiberFinishEnd writes the end of a scheduled task's or Set member's
+// fiber fb to its cell: a Task's outcome or contained defect; a Set
+// member's failure or defect under its policy. It returns true when a
+// Restart member is to run its body again on the same fiber.
+func fiberFinishEnd(m mut Machine, fb mut fiber) bool {
 	if !fb.set {
-		m.cells[fb.cell] = V{..unit(), N: if fb.r.Kind == RFail { 1 } else { 0 }, Xs: []V{fb.r.V}}
-		return
+		if fb.r.Kind == RDefect {
+			let rec = tasksPlainRecordFrom(m, fb.r.Msg, fb.defectSite, "", fb.firstAction, fb.secondaries, 0)
+			let status = if fb.r.Msg == stopped { tasksStatusStopped } else { tasksStatusDefect }
+			tasksStoreTaskCellPlain(m, fb.cell, status, unit(), rec)
+		} else if fb.r.Kind == RFail {
+			tasksStoreTaskCellPlain(m, fb.cell, tasksStatusFailed, fb.r.V, tasksNoDefectRecord())
+		} else {
+			tasksStoreTaskCellPlain(m, fb.cell, tasksStatusValue, fb.r.V, tasksNoDefectRecord())
+		}
+		return false
 	}
 	m.running[fb.cell] = m.running[fb.cell] - 1
-	if fb.r.Kind == RFail {
-		let k = m.cells[fb.cell]
-		m.cells[fb.cell] = withXs(V{..k, N: 1}, if xsOf(k).Len() == 0 { []V{fb.r.V} } else { xsOf(k) })
+	if fb.r.Kind == RDefect && fb.r.Msg == stopped {
+		return false
 	}
+	let policy = tasksPlainSetPolicy(m, fb.cell)
+	if policy == tasksPolicyLogFailures {
+		if fb.r.Kind == RDefect {
+			m.Err.WriteString("tasks.Set: panic: " + fb.r.Msg + "\n")
+		} else if fb.r.Kind == RFail {
+			let ty = m.cellTys[fb.cell]
+			let text = if ty >= 0 && ty < m.P.Types.Types.Len() { TextOf(m.P.Types, ty, fb.r.V, "tasks.Set fail") } else { "" }
+			m.Err.WriteString("tasks.Set: " + text + "\n")
+		}
+		return false
+	}
+	if policy == tasksPolicyRestart && fb.r.Kind == RDefect && !tasksPlainSetClosed(m, fb.cell) {
+		let mut restart = false
+		if tasksPlainSetHasDecide(m, fb.cell) {
+			let dec = tasksPlainSetDecide(m, fb.cell)
+			let dr = call(m, dec.N, xsOf(dec).Concat([]V{IntV(fb.memberID)}))
+			restart = dr.Kind == RValue && dr.V.N >= 0
+		} else {
+			restart = tasksPlainSetRestarts(m, fb.cell) < tasksPlainSetLimit(m, fb.cell)
+		}
+		if restart {
+			tasksPlainSetIncrementRestarts(m, fb.cell)
+			m.running[fb.cell] = m.running[fb.cell] + 1
+			let nf = newFrame(m, fb.body.N, xsOf(fb.body))
+			fb.st = stack[frame]{at: []frame{nf}, top: 1, spill: []frame{}}
+			fb.r = noResult()
+			fb.done = false
+			fb.stopAt = 0
+			fb.slots = []V{}
+			fb.slotGens = []int{}
+			fb.exits = []V{}
+			fb.exitFrames = []int{}
+			fb.secondaries = 0
+			fb.firstAction = false
+			fb.defectSite = ""
+			fb.siteSet = false
+			return true
+		}
+	}
+	if fb.r.Kind == RFail {
+		tasksPlainSetRecordFailure(m, fb.cell, fb.r.V)
+		tasksPlainSetClose(m, fb.cell)
+		fiberStopSet(m, fb.cell)
+	} else if fb.r.Kind == RDefect {
+		let rec = tasksPlainRecordFrom(m, fb.r.Msg, fb.defectSite, "", fb.firstAction, fb.secondaries, 0)
+		tasksPlainSetRecordDefect(m, fb.cell, rec)
+		tasksPlainSetClose(m, fb.cell)
+		fiberStopSet(m, fb.cell)
+	}
+	false
 }
 
 // waits is whether the extern name can wait on a scheduled fiber.
 func waits(name string) bool {
-	name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_queue_push" || name == "ergo_queue_pop" || name == "ergo_script_call" || name == "ergo_script_wait_call"
+	name == fiberExploreGet || name == fiberExploreSet || name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_timeline_wait" || name == "ergo_queue_push" || name == "ergo_queue_pop" || name == "ergo_script_call" || name == "ergo_script_wait_call"
 }
 
 // waitOn is whether the extern name on args waits: rParked (Fail the
 // waiting Push's ticket, else -1) when it does, rNone when it runs now,
 // or the value a waiting Push ends with (ticket its ticket).
 func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
+	if name == fiberExploreGet || name == fiberExploreSet {
+		// An explored run's Ref operation: the fiber parks before it, a
+		// scheduling point, and runs it on its next turn.
+		if ticket != fiberExploreAt {
+			m.moved = true
+			return Result{..kindOnly(rParked), Fail: fiberExploreAt}
+		}
+		return valueOf(try refExtern(m, if name == fiberExploreGet { "ergo_ref_get" } else { "ergo_ref_set" }, args))
+	}
 	if name == "ergo_script_call" || name == "ergo_script_wait_call" {
 		return try scriptWaitOn(m, name, args, ticket)
 	}
+	if name == "ergo_timeline_wait" {
+		return timelineWaitOn(m, args, ticket)
+	}
 	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
-	let c = try refCell(*m, args[0], name)
+	let c = try handleRefCell(m, args[0], name)
 	if name == "ergo_task_join" {
 		return if m.cells[c].N == taskRunning { parked(-1) } else { noResult() }
 	}
@@ -659,7 +841,7 @@ func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defec
 		return if c < m.running.Len() && m.running[c] > 0 { parked(-1) } else { noResult() }
 	}
 	let q = m.cells[c]
-	let line = sendersOf(*m, c)
+	let line = sendersOf(m, c)
 	if name == "ergo_queue_pop" {
 		return if q.F == 0.0 && xsOf(q).Len() == 0 && line.Len() == 0 { parked(-1) } else { noResult() }
 	}
@@ -683,7 +865,7 @@ func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defec
 }
 
 // sendersOf is queue cell c's waiting Pushes, oldest first.
-func sendersOf(m Machine, c int) []V { if c < m.senders.Len() { m.senders[c] } else { []V{} } }
+func sendersOf(m mut Machine, c int) []V { if c < m.senders.Len() { m.senders[c] } else { []V{} } }
 
 // givesWay is whether scheduled fiber fb, at a back-edge, gives way:
 // its quantum is spent and another fiber can run. With none, its quantum
@@ -709,4 +891,616 @@ func stopAll(m mut Machine) {
 		m.ended = m.ended.Append(fb)
 	}
 	m.queue = []fiber{}
+}
+
+// Explored runs (touched for NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1;
+// runtime.md, Explored schedules): RunExplored is Run with a pick at each
+// scheduling point. A point is every return to the run queue (a task's
+// start and end, a join or a queue operation that waits, a quantum spent)
+// and every sync.Ref Get and Set, which the explored run's program marks
+// (fiberExploreMarked) so that a fiber parks before it (waitOn). A pick
+// chooses the next fiber among the queue's enabled ones: the forced spawn
+// paths first, then a seeded random one, or the head when the seed is 0.
+// A task is named by its spawn path, as stage 0's explorer names it
+// (runtime/explore/sched): the entry is "0", the k-th task a task started
+// is its path and ".k". A turn that did nothing (a wait that still waits)
+// is no pick: its fiber is set aside until a turn moves, and once every
+// queued fiber is aside the virtual clock moves or the run ends with Go's
+// deadlock line, as schedule does. Run, Call and RunHost mark nothing and
+// take the head: with no explored run the interpreter is unchanged.
+
+// fiberExploreGet and fiberExploreSet are an explored program's Ref Get and
+// Set: a scheduling point, then the operation.
+let fiberExploreGet = "ergo_ref_get_point"
+let fiberExploreSet = "ergo_ref_set_point"
+
+// fiberExploreAt is the ticket of a fiber parked at a Ref point: its retry
+// runs the operation.
+let fiberExploreAt = -2
+
+// Explored is the end of an explored run: Run's result, the spawn path of
+// the task picked at each scheduling point, in order, and why a forced
+// pick left the run ("" when none did: then the run's end is that defect),
+// and each pick's point (touched for NATIVE-VERIFY-EXPLORE-DFS-P2: the
+// dfs search reads it).
+type Explored { R Result, Picks []string, Diverged string, Points []ExplorePoint }
+
+// ExploreStep is a task that can move at an explored point and the
+// operation its turn does when picked, in stage 0's words
+// (runtime/explore/sched, Step): its spawn path; "read" or "write" of a
+// Ref, "start" for a task's first turn, "resume" for any other turn; and
+// the handle it touches (a Ref's handle, a task's own negative fiber
+// number for a start). A word other than resume promises that the turn
+// does nothing else shared before its next point (fiberExplorePure); a
+// resume is dependent with every step.
+type ExploreStep { Task string, Kind string, Handle int }
+
+// ExplorePoint is one pick's scheduling point: the tasks that can move
+// there, in the picker's order (the queue's), with their steps; the task
+// that reached the point and goes on unless another is picked ("" for
+// none); and whether the picked turn ended its task.
+type ExplorePoint { Enabled []ExploreStep, Current string, Ended bool }
+
+// fiberExplorer is an explored run's picker and what it has named: the
+// paths to force, the random state (random false: the head), the picks so
+// far, each started fiber's spawn path and its count of started tasks, the
+// highest fiber id named, and the fibers set aside.
+type fiberExplorer {
+	force    []string,
+	rng      uint64,
+	random   bool,
+	picks    []string,
+	paths    Map[int, string],
+	children Map[int, int],
+	known    int,
+	aside    Map[int, bool],
+	diverged string,
+	plain    mir.Program,
+	current  int,
+	points   []ExplorePoint,
+	pending  ExplorePoint,
+	ran      Map[int, bool],
+	pure     Map[string, bool],
+	shared   bool,
+}
+
+// RunExplored runs the program as Run does, its entry on args, with a
+// pick at each scheduling point: force's spawn paths first, then a random
+// pick seeded with seed, or the queue's head when seed is 0. The same
+// force and seed give the same run.
+func RunExplored(m mut Machine, args []V, force []string, seed uint64) Explored {
+	let mut gs = []V{}
+	for t in m.P.Globals {
+		gs = gs.Append(zeroVal(m.P.Types, t))
+	}
+	m.globals = gs
+	for fi in m.P.Inits {
+		let r = call(m, fi, []V{})
+		if r.Kind != RValue {
+			return Explored{R: flatResult(r), Picks: []string{}, Diverged: "", Points: []ExplorePoint{}}
+		}
+	}
+	let plain = m.P
+	m.P = fiberExploreMarked(plain)
+	startMain(m, m.P.Entry, args)
+	let mut x = fiberExplorer{
+		force:    force,
+		rng:      seed,
+		random:   seed != uint64(0),
+		picks:    []string{},
+		paths:    Map[int, string]{}.Put(m.main, "0"),
+		children: Map[int, int]{},
+		known:    m.fibers,
+		aside:    Map[int, bool]{},
+		diverged: "",
+		plain:    plain,
+		current:  -1,
+		points:   []ExplorePoint{},
+		pending:  ExplorePoint{Enabled: []ExploreStep{}, Current: "", Ended: false},
+		ran:      Map[int, bool]{},
+		pure:     Map[string, bool]{},
+		shared:   fiberExploreSetsGlobals(plain),
+	}
+	fiberExploreSchedule(m, &x)
+	m.P = plain
+	Explored{R: flatResult(m.end), Picks: x.picks, Diverged: x.diverged, Points: x.points}
+}
+
+// fiberExploreMarked is p with every Ref Get and Set an explored point.
+func fiberExploreMarked(p mir.Program) mir.Program {
+	let mut fs = []mir.Func{}
+	for f in p.Funcs {
+		let mut code = []mir.Ins{}
+		for ins in f.Code {
+			code = code.Append(if ins.Op == mir.OExt && ins.S == "ergo_ref_get" {
+				mir.Ins{..ins, S: fiberExploreGet}
+			} else if ins.Op == mir.OExt && ins.S == "ergo_ref_set" {
+				mir.Ins{..ins, S: fiberExploreSet}
+			} else {
+				ins
+			})
+		}
+		fs = fs.Append(mir.Func{..f, Code: code})
+	}
+	mir.Program{..p, Funcs: fs}
+}
+
+// fiberExploreSchedule is schedule with x's pick in place of the head.
+func fiberExploreSchedule(m mut Machine, x mut fiberExplorer) {
+	for m.queue.Len() > 0 {
+		let mut enabled = []int{}
+		for i, f in m.queue {
+			if x.aside.Get(f.id) == option.None {
+				enabled = enabled.Append(i)
+			}
+		}
+		if enabled.Len() == 0 {
+			if timelineWake(m) {
+				x.aside = Map[int, bool]{}
+				continue
+			}
+			m.end = defect(asleep)
+			m.queue = []fiber{}
+			return
+		}
+		x.pending = fiberExploreChoice(x, m, enabled)
+		let at = fiberExplorePick(x, m, enabled)
+		if at < 0 {
+			m.end = defect("explore: " + x.diverged)
+			m.P = x.plain
+			stopAll(m)
+			return
+		}
+		let mut fb = m.queue[at]
+		m.queue = m.queue[0:at].Concat(m.queue[at+1 : m.queue.Len()])
+		m.Ran = m.Ran.Append(fb.id)
+		let s0 = m.Steps
+		m.turn = m.Steps
+		m.waited = false
+		m.moved = false
+		let ended = runSwapped(m, &fb)
+		fiberExploreName(x, m, fb.id)
+		if !ended && m.waited && !m.moved && m.Steps == s0 {
+			x.aside = x.aside.Put(fb.id, true)
+			m.Waited = m.Waited + 1
+			m.queue = m.queue.Append(fb)
+			continue
+		}
+		x.picks = x.picks.Append(fiberExplorePath(*x, fb.id))
+		x.points = x.points.Append(ExplorePoint{..x.pending, Ended: ended})
+		x.ran = x.ran.Put(fb.id, true)
+		x.aside = Map[int, bool]{}
+		x.current = -1
+		if !ended {
+			let top = fb.st.at[fb.st.top-1].k
+			if top.k == kRetry && top.c == fiberExploreAt {
+				x.current = fb.id
+			}
+			if fb.st.at[fb.st.top-1].k.k == kHost {
+				m.queue = []fiber{fb}.Concat(m.queue)
+				m.resumed = true
+				return
+			}
+			if m.waited {
+				m.Waited = m.Waited + 1
+			}
+			m.queue = m.queue.Append(fb)
+			continue
+		}
+		if fb.id == m.main {
+			m.ended = m.ended.Append(fb)
+			m.end = fb.r
+			m.P = x.plain
+			stopAll(m)
+			return
+		}
+		if fb.tf >= 0 {
+			m.ended = m.ended.Append(fb)
+			tasksTransformEnd(m, fb)
+		} else if fb.cell >= 0 {
+			if fiberFinishEnd(m, &fb) {
+				m.queue = m.queue.Append(fb)
+			} else {
+				m.ended = m.ended.Append(fb)
+			}
+		} else {
+			m.ended = m.ended.Append(fb)
+			if fb.r.Kind == RDefect {
+				m.end = fb.r
+				m.queue = []fiber{}
+				return
+			}
+		}
+	}
+}
+
+// fiberExplorePick is the queue index of the next fiber among enabled:
+// the next forced path's, else a random one; with no seed the fiber that
+// stopped at a Ref point goes on, as stage 0's cooperative run, else the
+// first; -1 when the
+// forced path names no enabled fiber (x.diverged says which).
+func fiberExplorePick(x mut fiberExplorer, m mut Machine, enabled []int) int {
+	let n = x.picks.Len()
+	if n < x.force.Len() {
+		let want = x.force[n]
+		let mut names = []string{}
+		for i in enabled {
+			let p = fiberExplorePath(*x, m.queue[i].id)
+			if p == want {
+				return i
+			}
+			names = names.Append(p)
+		}
+		x.diverged = "step \(n): task \(want) is not enabled (enabled: \(strings.Join(names, ", ")))"
+		return -1
+	}
+	if !x.random {
+		for i in enabled {
+			if m.queue[i].id == x.current {
+				return i
+			}
+		}
+		return enabled[0]
+	}
+	enabled[int(fiberExploreNext(&x.rng)%uint64(enabled.Len()))]
+}
+
+// fiberExploreNext is splitmix64's next draw of state s.
+func fiberExploreNext(s mut uint64) uint64 {
+	let inc uint64 = 0x9e3779b97f4a7c15
+	let m1 uint64 = 0xbf58476d1ce4e5b9
+	let m2 uint64 = 0x94d049bb133111eb
+	let v = *s + inc
+	*s = v
+	let z1 = (v ^ (v >> uint64(30))) * m1
+	let z2 = (z1 ^ (z1 >> uint64(27))) * m2
+	z2 ^ (z2 >> uint64(31))
+}
+
+// fiberExplorePath is fiber id's spawn path ("?" for one x never named).
+func fiberExplorePath(x fiberExplorer, id int) string {
+	match x.paths.Get(id) {
+	case option.Some[string] as p:
+		p.Value
+	case option.None:
+		"?"
+	}
+}
+
+// fiberExploreName names the fibers the turn of fiber parent started, in
+// the order they started: the queued or ended ones above x.known (a
+// function call's own fiber is neither, and is no task).
+func fiberExploreName(x mut fiberExplorer, m mut Machine, parent int) {
+	let base = fiberExplorePath(*x, parent)
+	for id in x.known+1..m.fibers+1 {
+		let mut started = false
+		for f in m.queue {
+			started = started || f.id == id
+		}
+		for f in m.ended {
+			started = started || f.id == id
+		}
+		if started {
+			let k = match x.children.Get(parent) {
+			case option.Some[int] as c:
+				c.Value
+			case option.None:
+				0
+			}
+			x.paths = x.paths.Put(id, base+"."+strconv.Itoa(k))
+			x.children = x.children.Put(parent, k+1)
+		}
+	}
+	x.known = m.fibers
+}
+
+// fiberExploreChoice is the point x's next pick is made at (touched for
+// NATIVE-VERIFY-EXPLORE-DFS-P2): each fiber of enabled that can move
+// (fiberExploreStill), in queue order, with its step, and the fiber that
+// parked at a Ref point on its last turn when it is among them.
+func fiberExploreChoice(x mut fiberExplorer, m mut Machine, enabled []int) ExplorePoint {
+	let mut steps = []ExploreStep{}
+	let mut current = ""
+	for i in enabled {
+		let fb = m.queue[i]
+		if !fiberExploreStill(m, fb) {
+			let path = fiberExplorePath(*x, fb.id)
+			steps = steps.Append(fiberExploreStep(x, m, fb, path))
+			if fb.id == x.current {
+				current = path
+			}
+		}
+	}
+	ExplorePoint{Enabled: steps, Current: current, Ended: false}
+}
+
+// fiberExploreStill is whether fiber fb, parked at a wait, would wait
+// again on its next turn (a turn that does nothing is no pick), as waitOn
+// decides it: a join of a running task or set, a Pop of an empty queue
+// with no waiting Push, a Push or a Sleep whose ticket still waits.
+// Other waits count as able to move.
+func fiberExploreStill(m mut Machine, fb fiber) bool {
+	if fb.st.top == 0 {
+		return false
+	}
+	let top = fb.st.at[fb.st.top-1]
+	if top.k.k != kRetry || top.k.c == fiberExploreAt {
+		return false
+	}
+	let ins = m.P.Funcs[top.fi].Code[top.pc]
+	if ins.Op != mir.OExt {
+		return false
+	}
+	let t = top.k.c
+	if (ins.S == "ergo_queue_push" || ins.S == "ergo_timeline_wait") && t >= 0 {
+		return t < m.sent.Len() && m.sent[t] == sentWaiting
+	}
+	if ins.Xs.Len() == 0 {
+		return false
+	}
+	let c = top.ls[ins.Xs[0]].N - 1
+	if c < 0 || c >= m.cells.Len() {
+		return false
+	}
+	if ins.S == "ergo_task_join" {
+		return m.cells[c].N == taskRunning
+	}
+	if ins.S == "ergo_set_join" {
+		return c < m.running.Len() && m.running[c] > 0
+	}
+	if ins.S == "ergo_queue_pop" {
+		let q = m.cells[c]
+		return q.F == 0.0 && xsOf(q).Len() == 0 && sendersOf(m, c).Len() == 0
+	}
+	false
+}
+
+// fiberExploreStep is fiber fb's step at a point: a read or write of the
+// Ref it parked at, or its first turn's start, when the turn is pure from
+// there to its next point (fiberExplorePure); else a resume.
+func fiberExploreStep(x mut fiberExplorer, m mut Machine, fb fiber, path string) ExploreStep {
+	let resume = ExploreStep{Task: path, Kind: "resume", Handle: 0}
+	if fb.st.top == 0 || fb.exits.Len() > 0 {
+		return resume
+	}
+	let top = fb.st.at[fb.st.top-1]
+	let atRef = top.k.k == kRetry && top.k.c == fiberExploreAt
+	let fresh = fb.st.top == 1 && top.k.k == kFresh && x.ran.Get(fb.id) == option.None
+	if !atRef && !fresh {
+		return resume
+	}
+	if !fiberExplorePure(x, m, fb, if atRef { top.pc + 1 } else { top.pc }) {
+		return resume
+	}
+	if !atRef {
+		return ExploreStep{Task: path, Kind: "start", Handle: -fb.id}
+	}
+	let ins = m.P.Funcs[top.fi].Code[top.pc]
+	ExploreStep{Task: path, Kind: if ins.S == fiberExploreGet { "read" } else { "write" }, Handle: top.ls[ins.Xs[0]].N}
+}
+
+// fiberExploreAfter is where function fi goes on after the call at pc
+// returns: the next instruction, or its failure's or its SSA value's
+// label.
+func fiberExploreAfter(m mut Machine, fi int, pc int) []int {
+	let f = m.P.Funcs[fi]
+	let ins = f.Code[pc]
+	let mut out = []int{pc + 1}
+	if ins.Op == mir.OCall && ins.B >= 0 {
+		out = out.Append(m.labels[fi][ins.B])
+		if f.SSA {
+			out = out.Append(m.labels[fi][ins.K])
+		}
+	}
+	out
+}
+
+// fiberExploreCont is a place a return goes on at: a function and the
+// instructions it may go on at.
+type fiberExploreCont { fi int, pcs []int }
+
+// fiberExploreWalk is one place of fiberExplorePure's walk: an instruction
+// and the returns above it, innermost last.
+type fiberExploreWalk { fi int, pc int, rets []fiberExploreCont }
+
+// fiberExploreDepth and fiberExploreWidth bound fiberExplorePure's walk:
+// past them a turn counts as not pure.
+let fiberExploreDepth = 24
+let fiberExploreWidth = 4096
+
+// fiberExplorePure is whether fiber fb's turn, going on at pc of its top
+// frame, touches nothing another task can see before it reaches its next
+// Ref point, on every path of its code: no extern but a Ref point, no
+// call through a value, closure or interface, no global set (nor read,
+// when the program sets one past its inits), no local reference, no
+// defect and no end of the task. Calls are walked into, returns go on in
+// the frames below. Each frame below must wait on a call (kIns). Cached
+// by the frames' places.
+func fiberExplorePure(x mut fiberExplorer, m mut Machine, fb fiber, pc int) bool {
+	let top = fb.st.at[fb.st.top-1]
+	let mut rets = []fiberExploreCont{}
+	let mut key = ""
+	for j in 0..fb.st.top-1 {
+		let f = fb.st.at[j]
+		if f.k.k != kIns || f.pc < 1 {
+			return false
+		}
+		rets = rets.Append(fiberExploreCont{fi: f.fi, pcs: fiberExploreAfter(m, f.fi, f.pc-1)})
+		key = key + strconv.Itoa(f.fi) + ":" + strconv.Itoa(f.pc) + ";"
+	}
+	key = key + strconv.Itoa(top.fi) + ":" + strconv.Itoa(pc)
+	match x.pure.Get(key) {
+	case option.Some[bool] as known:
+		return known.Value
+	case option.None:
+	}
+	let ok = fiberExploreWalkPure(x, m, fiberExploreWalk{fi: top.fi, pc: pc, rets: rets})
+	x.pure = x.pure.Put(key, ok)
+	ok
+}
+
+// fiberExploreWalkPure walks every path from start (fiberExplorePure).
+func fiberExploreWalkPure(x mut fiberExplorer, m mut Machine, start fiberExploreWalk) bool {
+	let mut work = []fiberExploreWalk{start}
+	let mut seen = Map[string, bool]{}
+	let mut n = 0
+	for work.Len() > 0 {
+		let w = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		let mut sig = strconv.Itoa(w.fi) + ":" + strconv.Itoa(w.pc)
+		for r in w.rets {
+			sig = sig + "<" + strconv.Itoa(r.fi) + "@" + strconv.Itoa(r.pcs[0])
+		}
+		if seen.Get(sig) != option.None {
+			continue
+		}
+		seen = seen.Put(sig, true)
+		n = n + 1
+		if n > fiberExploreWidth {
+			return false
+		}
+		let f = m.P.Funcs[w.fi]
+		if w.pc < 0 || w.pc >= f.Code.Len() {
+			return false
+		}
+		let ins = f.Code[w.pc]
+		let op = ins.Op
+		let next = fiberExploreWalk{..w, pc: w.pc + 1}
+		if op == mir.OExt {
+			if ins.S != fiberExploreGet && ins.S != fiberExploreSet {
+				return false
+			}
+		} else if op == mir.OCall {
+			if w.rets.Len() >= fiberExploreDepth {
+				return false
+			}
+			work = work.Append(fiberExploreWalk{fi: ins.A, pc: 0, rets: w.rets.Append(fiberExploreCont{fi: w.fi, pcs: fiberExploreAfter(m, w.fi, w.pc)})})
+		} else if op == mir.OJump {
+			work = work.Append(fiberExploreWalk{..w, pc: m.labels[w.fi][ins.A]})
+		} else if op == mir.OBranch {
+			work = work.Append(fiberExploreWalk{..w, pc: m.labels[w.fi][ins.B]})
+			work = work.Append(fiberExploreWalk{..w, pc: m.labels[w.fi][ins.C]})
+		} else if op == mir.ORet || op == mir.OFail {
+			if w.rets.Len() == 0 {
+				return false
+			}
+			let r = w.rets[w.rets.Len()-1]
+			for p in r.pcs {
+				work = work.Append(fiberExploreWalk{fi: r.fi, pc: p, rets: w.rets[0 : w.rets.Len()-1]})
+			}
+		} else if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall || op == mir.ODefect || op == mir.OSetGlobal || op == mir.OLocalRef || op == mir.ORefField || op == mir.ORefLoad || op == mir.ORefStore {
+			return false
+		} else if op == mir.OGlobal && x.shared {
+			return false
+		} else {
+			work = work.Append(next)
+		}
+	}
+	true
+}
+
+// fiberExploreSetsGlobals is whether a function of p other than its inits
+// sets a global: then a global's read is shared too.
+func fiberExploreSetsGlobals(p mir.Program) bool {
+	for fi, f in p.Funcs {
+		let mut init = false
+		for i in p.Inits {
+			init = init || i == fi
+		}
+		if !init {
+			for ins in f.Code {
+				if ins.Op == mir.OSetGlobal {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// fiberExploreLostUpdate builds Main: two tasks each add one to a Ref by a
+// Get then a Set (inc); Main joins both and gives the Ref's value.
+func fiberExploreLostUpdate() mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 0, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_ref_new", 1, []int{0, 0}),
+		tasksIns(mir.OClosure, 2, 1, -1, -1, 0, []int{1}),
+		tasksExt("ergo_task_spawn", 3, []int{2, 0, 0}),
+		tasksExt("ergo_task_spawn", 4, []int{2, 0, 0}),
+		tasksExt("ergo_task_join", -1, []int{3}),
+		tasksExt("ergo_task_join", -1, []int{4}),
+		tasksExt("ergo_ref_get", 5, []int{1}),
+		tasksIns(mir.ORet, -1, 5, -1, -1, 0, []int{}),
+	}, 0)
+	let inc = mir.NewFunc("inc", 1, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksExt("ergo_ref_get", 1, []int{0}),
+		tasksIns(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		tasksIns(mir.OBin, 3, 1, 2, mir.BAdd, 0, []int{}),
+		tasksExt("ergo_ref_set", -1, []int{0, 3}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, inc}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// fiberExploreValue is the Ref's value an explored run of
+// fiberExploreLostUpdate ends with (-1 for no value), and its picks.
+func fiberExploreValue(force []string, seed uint64) (int, []string) {
+	let mut m = New(fiberExploreLostUpdate(), 100000)
+	let x = RunExplored(&m, []V{}, force, seed)
+	(if x.R.Kind == RValue && x.Diverged == "" { x.R.V.N } else { -1 }, x.Picks)
+}
+
+// RunExploredFindsTheLostUpdate: with no seed the tasks run in their start
+// order and the Ref holds 2; a seeded schedule among the first 64 runs
+// both Gets before a Set and the Ref holds 1 (so the pick is taken and a
+// Ref operation is a point); forcing that run's picks gives 1 again; and
+// Run, which takes no point, gives 2.
+law RunExploredFindsTheLostUpdate() {
+	let (head, _) = fiberExploreValue([]string{}, uint64(0))
+	let mut lost = []string{}
+	let mut found = false
+	for s in 1..65 {
+		let (v, picks) = fiberExploreValue([]string{}, uint64(s))
+		if !found && v == 1 {
+			found = true
+			lost = picks
+		}
+	}
+	let (again, _) = fiberExploreValue(lost, uint64(0))
+	let mut m = New(fiberExploreLostUpdate(), 100000)
+	let plain = Run(&m, []V{})
+	head == 2 && found && again == 1 && plain.Kind == RValue && plain.V.N == 2
+}
+
+// RunExploredNamesEachPoint (touched for NATIVE-VERIFY-EXPLORE-DFS-P2): in
+// every explored run of the lost update, each pick has its point, the
+// picked task among the point's enabled ones; and some seeded run has a
+// point where both tasks wait at a Get of the same Ref, each step a read
+// of its handle (the race the dfs search reverses).
+law RunExploredNamesEachPoint() {
+	let mut race = false
+	for s in 0..65 {
+		let mut m = New(fiberExploreLostUpdate(), 100000)
+		let x = RunExplored(&m, []V{}, []string{}, uint64(s))
+		if x.Points.Len() != x.Picks.Len() {
+			return false
+		}
+		for i, p in x.Points {
+			let mut picked = false
+			let mut reads = []int{}
+			for e in p.Enabled {
+				picked = picked || e.Task == x.Picks[i]
+				if e.Kind == "read" && e.Handle > 0 {
+					reads = reads.Append(e.Handle)
+				}
+			}
+			if !picked {
+				return false
+			}
+			race = race || reads.Len() == 2 && reads[0] == reads[1]
+		}
+	}
+	race
 }

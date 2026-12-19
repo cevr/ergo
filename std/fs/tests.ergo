@@ -5,4 +5,5 @@ let onTestDisk = context needs TestAmbient {
 	Scans:   NewTestHost(),
 	Owns:    NewTestHost(),
 	Pages:   NewTestHost(),
+	Durable: NewTestHost(),
 }

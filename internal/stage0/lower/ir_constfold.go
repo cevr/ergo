@@ -131,6 +131,35 @@ func (b *irBuilder) foldGoPinned() bool {
 // The fluid gallery's button page, a 28 KB tree, takes 0.5M to 1M.
 var constFoldBudget = eval.Budget{Steps: 2_000_000, Depth: 64}
 
+// constFoldMaxNodes bounds the number of constant nodes constOf expands
+// into the IR at one call site, so folding a call that returns embedded or
+// decoded byte slices (Headers, Freestanding, decodePrebuiltHex) never
+// inflates a byte slice into millions of uint8 IR/AST nodes across callers.
+const constFoldMaxNodes = 256
+
+// constWithinLimit reports whether v holds at most limit eval.Const nodes,
+// stopping as soon as limit is exceeded.
+func constWithinLimit(v eval.Const, limit int) bool {
+	rem := limit
+	var walk func(eval.Const) bool
+	walk = func(c eval.Const) bool {
+		rem--
+		if rem < 0 {
+			return false
+		}
+		switch c.Kind {
+		case eval.ConstSlice, eval.ConstRecord:
+			for _, e := range c.Elems {
+				if !walk(e) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return walk(v)
+}
+
 // SetConstFoldBudgetForTest sets the steps of one fold and returns the
 // previous steps.
 func SetConstFoldBudgetForTest(steps int64) int64 {
@@ -200,6 +229,10 @@ func (b *irBuilder) fold(x *syntax.CallExpr) (out *irExpr) {
 				counts.NoNative++
 			}
 		}
+		return nil
+	}
+	if !constWithinLimit(v, constFoldMaxNodes) {
+		counts.OverBudget++
 		return nil
 	}
 	defer func() {

@@ -5,7 +5,16 @@ import sync
 type View {
 	..core.Closer,
 	Reads() int,
+
+	law StaysOpenBeforeClose() {
+		let before = Reads()
+		assert Reads() == before
+		Close()
+		Reads() == before+1
+	},
 }
+
+let onView = context { View: direct(sync.NewRef(0)) }
 
 type ticket { releases sync.Ref[int] } implements core.Closer
 
@@ -26,6 +35,15 @@ func named(releases sync.Ref[int]) View {
 	let t = ticket{releases: releases}
 	let w View = wrapped{item: t}
 	return w
+}
+
+law ReturnedViewsStayOpenUntilCallerCloses(useNamed bool) {
+	let releases = sync.NewRef(0)
+	let v = if useNamed { named(releases) } else { direct(releases) }
+	assert v.Reads() == 0 && releases.Get() == 0
+	v.Close()
+	assert releases.Get() == 1
+	true
 }
 
 func main() needs io.Console {

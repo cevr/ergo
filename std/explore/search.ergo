@@ -15,7 +15,7 @@
 // visited states.
 
 import bits
-import go math
+import math
 import codec
 import dense
 import gen
@@ -186,7 +186,9 @@ law KeyIsEquality(a Probe, which uint8, n int) {
 // a Map, a float and a text, so each event kind is taken in.
 type Probe { N int, On bool, F float64, Text string, Xs []uint8, M Map[string, int], Pick Pick }
 
-type Pick = Left{} | Right{V int} | Both{A int8, B string}
+// Mirror has Right's fields: a key that takes in a variant's fields and not
+// its tag merges the two (mc-key-variant-untagged).
+type Pick = Left{} | Right{V int} | Mirror{V int} | Both{A int8, B string}
 
 // nearby is a with the part which picks changed by n.
 func nearby(a Probe, which uint8, n int) Probe {
@@ -204,13 +206,28 @@ func nearby(a Probe, which uint8, n int) Probe {
 	} else if w == uint8(4) {
 		b.M = a.M.Put("k", n%3)
 	} else if w == uint8(5) {
-		b.Pick = if flip { Left } else { Right{V: n % 2} }
+		b.Pick = searchTwin(a.Pick, n)
 	} else if w == uint8(6) {
 		b.F = 0.0 - a.F
 	} else {
 		b.F = if flip { a.F } else { 0.0 }
 	}
 	b
+}
+
+// searchTwin is p in the variant with the same fields (Right and Mirror
+// swap, their V kept), else Right or Left by n.
+func searchTwin(p Pick, n int) Pick {
+	match p {
+	case Right as r:
+		return Mirror{V: r.V}
+	case Mirror as m:
+		return Right{V: m.V}
+	case Left:
+		return Right{V: n % 2}
+	case Both:
+		return Left
+	}
 }
 
 // sameBits is a == b with the floats compared by their bits.

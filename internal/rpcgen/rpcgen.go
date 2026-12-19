@@ -913,10 +913,9 @@ func (g *gen) serverFile(apiPath string, ops []Op) fileText {
 				if w := g.requests[op.Name]; w != "" {
 					fmt.Fprintf(&b, "case %s as r:\n", requestName(op.Name))
 					g.check(&b, w, "r", "string")
+				} else {
+					fmt.Fprintf(&b, "case %s:\n", requestName(op.Name))
 				}
-			}
-			if checked < len(ops) {
-				b.WriteString("case _:\n")
 			}
 			b.WriteString("}\n")
 		}

@@ -2,6 +2,7 @@ package mygo
 
 import (
 	"bufio"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"math"
@@ -15,10 +16,13 @@ import (
 	"sync"
 	"testing"
 
+	mygoraster "github.com/egoist/mygo/drawing/raster"
+	mygoscene "github.com/egoist/mygo/drawing/scene"
 	"github.com/egoist/mygo/ui"
 )
 
 var layoutSeed = flag.Uint64("layout.seed", 0, "run TestLayoutMatchesMyGo on this seed only")
+var rasterSeed = flag.Uint64("raster.seed", 0, "run TestErgoRasterAgreesWithMyGo on this seed only")
 
 // length is a size: automatic (unit 0), DIPs (1) or a percentage (2).
 type length struct {
@@ -465,4 +469,376 @@ func TestLayoutRelaysOutAlongThePath(t *testing.T) {
 			t.Errorf("depth %d: a layout with no change computed %d boxes", depth, got[2].work)
 		}
 	}
+}
+
+var buildRasterOracle = sync.OnceValues(func() (string, error) {
+	ergo, err := builtErgo()
+	if err != nil {
+		return "", err
+	}
+	oracle := filepath.Join(filepath.Dir(ergo), "rasteroracle")
+	if out, err := bounded(ergo, "build", "testdata/rasteroracle/main.ergo", "-o", oracle).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("ergo build rasteroracle: %v\n%s", err, out)
+	}
+	return oracle, nil
+})
+
+type rasterOp struct {
+	kind      string // "fill", "border", "box", "clip", "unclip"
+	x, y      float32
+	w, h      float32
+	radii     [4]float32
+	color     uint32
+	line      float32
+	lineColor uint32
+}
+
+type rasterCase struct {
+	seed  uint64
+	w, h  int
+	clear uint32
+	ops   []rasterOp
+}
+
+func genRasterCoord(r *rand.Rand, limit int) float32 {
+	return float32(r.IntN(limit*4)-8) / 4
+}
+
+func genRasterSize(r *rand.Rand, limit int) float32 {
+	return float32(1+r.IntN(limit*4)) / 4
+}
+
+func genRasterColor(r *rand.Rand) uint32 {
+	alpha := uint32(255)
+	if r.IntN(3) != 0 {
+		alpha = uint32(32 + r.IntN(224))
+	}
+	return (uint32(r.IntN(256)) << 24) | (uint32(r.IntN(256)) << 16) | (uint32(r.IntN(256)) << 8) | alpha
+}
+
+func toMyGoColor(c uint32) mygoscene.Color {
+	return mygoscene.Color{
+		R: uint8(c >> 24),
+		G: uint8(c >> 16),
+		B: uint8(c >> 8),
+		A: uint8(c),
+	}
+}
+
+func genRasterScene(r *rand.Rand, seed uint64) rasterCase {
+	w := 32 + r.IntN(65)
+	h := 32 + r.IntN(65)
+	clr := genRasterColor(r)
+	if r.IntN(2) == 0 {
+		clr = clr | 0xff
+	}
+	rc := rasterCase{seed: seed, w: w, h: h, clear: clr}
+	openClips := 0
+	nOps := 5 + r.IntN(8)
+	for range nOps {
+		if openClips > 0 && r.IntN(4) == 0 {
+			rc.ops = append(rc.ops, rasterOp{kind: "unclip"})
+			openClips--
+			continue
+		}
+		switch r.IntN(5) {
+		case 0: // plain rect fill
+			rc.ops = append(rc.ops, rasterOp{
+				kind:  "fill",
+				x:     genRasterCoord(r, w),
+				y:     genRasterCoord(r, h),
+				w:     genRasterSize(r, w),
+				h:     genRasterSize(r, h),
+				color: genRasterColor(r),
+			})
+		case 1: // rounded rect fill
+			rad := float32(1+r.IntN(40)) / 2
+			rc.ops = append(rc.ops, rasterOp{
+				kind:  "fill",
+				x:     genRasterCoord(r, w),
+				y:     genRasterCoord(r, h),
+				w:     genRasterSize(r, w),
+				h:     genRasterSize(r, h),
+				radii: [4]float32{rad, rad, rad, rad},
+				color: genRasterColor(r),
+			})
+		case 2: // border (square or rounded)
+			rad := float32(0)
+			if r.IntN(2) == 0 {
+				rad = float32(1+r.IntN(32)) / 2
+			}
+			rc.ops = append(rc.ops, rasterOp{
+				kind:  "border",
+				x:     genRasterCoord(r, w),
+				y:     genRasterCoord(r, h),
+				w:     genRasterSize(r, w),
+				h:     genRasterSize(r, h),
+				radii: [4]float32{rad, rad, rad, rad},
+				line:  float32(1+r.IntN(16)) / 2,
+				color: genRasterColor(r),
+			})
+		case 3: // box with per-corner radii + fill + border
+			rc.ops = append(rc.ops, rasterOp{
+				kind: "box",
+				x:    genRasterCoord(r, w),
+				y:    genRasterCoord(r, h),
+				w:    genRasterSize(r, w),
+				h:    genRasterSize(r, h),
+				radii: [4]float32{
+					float32(r.IntN(24)) / 2,
+					float32(r.IntN(24)) / 2,
+					float32(r.IntN(24)) / 2,
+					float32(r.IntN(24)) / 2,
+				},
+				color:     genRasterColor(r),
+				line:      float32(1+r.IntN(12)) / 2,
+				lineColor: genRasterColor(r),
+			})
+		case 4: // clip
+			if openClips < 3 {
+				rc.ops = append(rc.ops, rasterOp{
+					kind: "clip",
+					x:    genRasterCoord(r, w),
+					y:    genRasterCoord(r, h),
+					w:    genRasterSize(r, w),
+					h:    genRasterSize(r, h),
+				})
+				openClips++
+			} else {
+				rc.ops = append(rc.ops, rasterOp{
+					kind:  "fill",
+					x:     genRasterCoord(r, w),
+					y:     genRasterCoord(r, h),
+					w:     genRasterSize(r, w),
+					h:     genRasterSize(r, h),
+					color: genRasterColor(r),
+				})
+			}
+		}
+	}
+	for openClips > 0 {
+		rc.ops = append(rc.ops, rasterOp{kind: "unclip"})
+		openClips--
+	}
+	return rc
+}
+
+func (rc rasterCase) commands() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "scene %d %d %08x\n", rc.w, rc.h, rc.clear)
+	for _, op := range rc.ops {
+		switch op.kind {
+		case "fill":
+			fmt.Fprintf(&b, "fill %s %s %s %s %s %08x\n", num(op.x), num(op.y), num(op.w), num(op.h), num(op.radii[0]), op.color)
+		case "border":
+			fmt.Fprintf(&b, "border %s %s %s %s %s %s %08x\n", num(op.x), num(op.y), num(op.w), num(op.h), num(op.radii[0]), num(op.line), op.color)
+		case "box":
+			fmt.Fprintf(&b, "box %s %s %s %s %s %s %s %s %08x %s %08x\n", num(op.x), num(op.y), num(op.w), num(op.h), num(op.radii[0]), num(op.radii[1]), num(op.radii[2]), num(op.radii[3]), op.color, num(op.line), op.lineColor)
+		case "clip":
+			fmt.Fprintf(&b, "clip %s %s %s %s\n", num(op.x), num(op.y), num(op.w), num(op.h))
+		case "unclip":
+			b.WriteString("unclip\n")
+		}
+	}
+	b.WriteString("paint\n")
+	return b.String()
+}
+
+func myGoRenderCase(rc rasterCase) []byte {
+	var ops []mygoscene.Op
+	for _, op := range rc.ops {
+		rect := mygoscene.Rect{X: op.x, Y: op.y, W: op.w, H: op.h}
+		switch op.kind {
+		case "fill":
+			ops = append(ops, mygoscene.Op{
+				Kind:  mygoscene.OpFill,
+				Rect:  rect,
+				Radii: op.radii,
+				Color: toMyGoColor(op.color),
+			})
+		case "border":
+			ops = append(ops, mygoscene.Op{
+				Kind:        mygoscene.OpFill,
+				Rect:        rect,
+				Radii:       op.radii,
+				Border:      [4]float32{op.line, op.line, op.line, op.line},
+				BorderColor: toMyGoColor(op.color),
+			})
+		case "box":
+			ops = append(ops, mygoscene.Op{
+				Kind:  mygoscene.OpFill,
+				Rect:  rect,
+				Radii: op.radii,
+				Color: toMyGoColor(op.color),
+			})
+			if op.line > 0 {
+				ops = append(ops, mygoscene.Op{
+					Kind:        mygoscene.OpFill,
+					Rect:        rect,
+					Radii:       op.radii,
+					Border:      [4]float32{op.line, op.line, op.line, op.line},
+					BorderColor: toMyGoColor(op.lineColor),
+				})
+			}
+		case "clip":
+			ops = append(ops, mygoscene.Op{
+				Kind: mygoscene.OpPushClip,
+				Rect: rect,
+			})
+		case "unclip":
+			ops = append(ops, mygoscene.Op{
+				Kind: mygoscene.OpPopClip,
+			})
+		}
+	}
+	sc := &mygoscene.Scene{
+		Width:  rc.w,
+		Height: rc.h,
+		Scale:  1,
+		Zoom:   1,
+		Clear:  toMyGoColor(rc.clear),
+		Ops:    ops,
+	}
+	img := mygoraster.NewImage(rc.w, rc.h)
+	mygoraster.Render(img, sc)
+	return img.RGBA()
+}
+
+func runRasterOracle(t *testing.T, commands string) [][]byte {
+	t.Helper()
+	oracle, err := buildRasterOracle()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := bounded(oracle)
+	cmd.Stdin = strings.NewReader(commands)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("rasteroracle: %v", err)
+	}
+	var frames [][]byte
+	sc := bufio.NewScanner(strings.NewReader(string(out)))
+	var cur []byte
+	var w, h, rows int
+	inFrame := false
+	for sc.Scan() {
+		line := sc.Text()
+		if !inFrame {
+			f := strings.Fields(line)
+			if len(f) == 3 && f[0] == "frame" {
+				w, _ = strconv.Atoi(f[1])
+				h, _ = strconv.Atoi(f[2])
+				cur = make([]byte, 0, w*h*4)
+				rows = 0
+				inFrame = true
+				continue
+			}
+			t.Fatalf("rasteroracle printed %q", line)
+		}
+		if line == "end" {
+			if rows != h || len(cur) != w*h*4 {
+				t.Fatalf("rasteroracle frame size mismatch: got %d rows, %d bytes; want %d rows, %d bytes", rows, len(cur), h, w*h*4)
+			}
+			frames = append(frames, cur)
+			inFrame = false
+			continue
+		}
+		row, err := hex.DecodeString(line)
+		if err != nil || len(row) != w*4 {
+			t.Fatalf("rasteroracle row %d invalid (%d bytes, err=%v)", rows, len(row), err)
+		}
+		cur = append(cur, row...)
+		rows++
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatalf("rasteroracle scan: %v", err)
+	}
+	return frames
+}
+
+// TestErgoRasterAgreesWithMyGo verifies that std ui/raster renders seeded
+// scenes (rects, rounded rects, borders, boxes with per-corner radii, and
+// nested clips) in agreement with MyGo's CPU raster.Render. It builds and runs
+// a Go binary because std ui/raster is Ergo source and hosts/mygo cannot
+// import it directly, keeping the Ergo stdlib free of MyGo.
+//
+// Tolerance: per-channel tolerance is +/- 1 (out of 255) on premultiplied RGBA
+// bytes for floating-point rounding differences, and at most 0.0000 (0%) of
+// edge-AA pixels may exceed that tolerance (every channel of every pixel must
+// agree within +/- 1). A failing seed prints the scene commands and replay
+// command.
+func TestErgoRasterAgreesWithMyGo(t *testing.T) {
+	var seeds []uint64
+	if *rasterSeed != 0 {
+		seeds = append(seeds, *rasterSeed)
+	} else {
+		for s := uint64(1); s <= 80; s++ {
+			seeds = append(seeds, s)
+		}
+	}
+	var cases []rasterCase
+	var all strings.Builder
+	for _, seed := range seeds {
+		r := rand.New(rand.NewPCG(seed, 0x726173746572))
+		rc := genRasterScene(r, seed)
+		cases = append(cases, rc)
+		all.WriteString(rc.commands())
+	}
+	got := runRasterOracle(t, all.String())
+	if len(got) != len(cases) {
+		t.Fatalf("rasteroracle rendered %d frames, want %d", len(got), len(cases))
+	}
+	const chanTol = 1
+	const maxDiffFrac = 0.0
+	maxDelta := 0
+	totalPixels := 0
+	totalDiffPixels := 0
+	failed := 0
+	for i, rc := range cases {
+		want := myGoRenderCase(rc)
+		ergoPix := got[i]
+		if len(ergoPix) != len(want) {
+			t.Fatalf("seed %d: got %d bytes, want %d", rc.seed, len(ergoPix), len(want))
+		}
+		npix := rc.w * rc.h
+		totalPixels += npix
+		diffPixels := 0
+		firstDiff := ""
+		for p := 0; p < npix; p++ {
+			off := 4 * p
+			exceed := false
+			for c := range 4 {
+				d := int(ergoPix[off+c]) - int(want[off+c])
+				if d < 0 {
+					d = -d
+				}
+				if d > maxDelta {
+					maxDelta = d
+				}
+				if d > chanTol {
+					exceed = true
+				}
+			}
+			if exceed {
+				diffPixels++
+				if firstDiff == "" {
+					x, y := p%rc.w, p/rc.w
+					firstDiff = fmt.Sprintf("pixel (%d,%d): ergo RGBA %v vs MyGo %v", x, y, ergoPix[off:off+4], want[off:off+4])
+				}
+			}
+		}
+		totalDiffPixels += diffPixels
+		frac := float64(diffPixels) / float64(npix)
+		if frac > maxDiffFrac {
+			failed++
+			if failed <= 3 {
+				t.Errorf("seed %d (%dx%d): %d/%d pixels (%.4f%%) exceed +/-%d per-channel tolerance; first %s\nscene:\n%sreplay: go test -run TestErgoRasterAgreesWithMyGo -raster.seed=%d",
+					rc.seed, rc.w, rc.h, diffPixels, npix, frac*100, chanTol, firstDiff, rc.commands(), rc.seed)
+			}
+		}
+	}
+	if failed > 3 {
+		t.Errorf("%d more scenes exceeded tolerance", failed-3)
+	}
+	t.Logf("%d scenes, %d pixels compared, max channel delta=%d, differing pixels=%d", len(cases), totalPixels, maxDelta, totalDiffPixels)
 }

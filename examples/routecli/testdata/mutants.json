@@ -10,6 +10,8 @@
       "rule": "A command cannot fabricate a route when Values contains no required name.",
       "killers": ["examples/routecli/cli:law:AddRequiresName"],
       "gap": "not-run-crunch"
-    }
+    },
+    {"name":"routecli-cli-parse-drops-note-flag","origin":"wf10 EXAMPLES-ROUTECLI-PARSE-AND-DESCRIBE-DRAWN-LAW","file":"examples/routecli/cli/command.ergo","from":"routing.Add{Name: route, Note: note.Get(v), Priority: priority.Get(v), Targets: targets.Get(v)}","to":"routing.Add{Name: route, Note: option.None, Priority: priority.Get(v), Targets: targets.Get(v)}","rule":"Parsing keeps an optional note's value and keeps an absent note as None.","killers":["examples/routecli/cli:law:ParseAndDescribePreserveOptionalAndRepeatedFlags"]},
+    {"name":"routecli-cli-targets-drops-alias-or-order","origin":"wf10 EXAMPLES-ROUTECLI-PARSE-AND-DESCRIBE-DRAWN-LAW","file":"examples/routecli/cli/command.ergo","from":"let targets = flag.String(\"target\", \"\", \"a target\").Repeated().WithAlias(\"t\")","to":"let targets = flag.String(\"target\", \"\", \"a target\").Repeated()","rule":"Every repeated target accepts the short alias and keeps input order in Add and Describe.","killers":["examples/routecli/cli:law:ParseAndDescribePreserveOptionalAndRepeatedFlags"]}
   ]
 }

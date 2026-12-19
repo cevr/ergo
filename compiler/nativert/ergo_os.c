@@ -747,6 +747,55 @@ void ergo_term_drop(int64_t n) {
    child exec starts unblocks every signal before its execve. -1 when the
    host gives none: the peek then waits on the input alone. */
 static int64_t winch = -2;
+static int64_t wake_efd = -2;
+
+__attribute__((weak)) bool ergo_fiber_stopping(void);
+
+static bool term_stopping(void) {
+    return ergo_fiber_stopping != NULL && ergo_fiber_stopping();
+}
+
+static int64_t term_winch_fd(void) {
+    if (winch == -2) {
+        uint64_t set = 1ull << (H_SIGWINCH - 1);
+        winch = ergo_sys_call6(ERGO_NR_RT_SIGPROCMASK, 0 /* SIG_BLOCK */, (int64_t)(uintptr_t)&set, 0, 8, 0, 0);
+        if (winch == 0) {
+            winch = ergo_sys_call6(ERGO_NR_SIGNALFD4, -1, (int64_t)(uintptr_t)&set, 8, H_SFD_NONBLOCK | H_SFD_CLOEXEC, 0, 0);
+        }
+        winch = winch < 0 ? -1 : winch;
+    }
+    return winch;
+}
+
+/* The descriptor an async ergo_term_wake makes readable, made at its
+   first wake or poll: -1 when the host gives none. */
+static int64_t term_wake_fd(void) {
+    if (wake_efd == -2) {
+        wake_efd = ergo_sys_call6(ERGO_NR_EVENTFD2, 0, H_SFD_NONBLOCK | H_SFD_CLOEXEC, 0, 0, 0, 0);
+        wake_efd = wake_efd < 0 ? -1 : wake_efd;
+    }
+    return wake_efd;
+}
+
+/* std term's Wake (runtime/v1 TermWake): marks the poller woken; the
+   waiting or next poll drains the eventfd and answers woke=true. */
+void ergo_term_wake(void) {
+    int64_t fd = term_wake_fd();
+    if (fd >= 0) {
+        uint64_t one = 1;
+        (void)ergo_sys_write((int32_t)fd, &one, sizeof one);
+    }
+}
+
+static void term_clock(int64_t *sec, int64_t *nsec) {
+    struct { int64_t sec, nsec; } t = {0, 0};
+    if (ergo_sys_call6(ERGO_NR_CLOCK_GETTIME, 1 /* CLOCK_MONOTONIC */, (int64_t)(uintptr_t)&t, 0, 0, 0, 0) != 0) {
+        t.sec = 0;
+        t.nsec = 0;
+    }
+    *sec = t.sec;
+    *nsec = t.nsec;
+}
 
 static ErgoTermPeek peeked(bool end, bool resized) {
     ErgoTermPeek r;
@@ -763,14 +812,7 @@ static ErgoTermPeek peeked(bool end, bool resized) {
    input stays, so every later peek sees it; a read failure is given once,
    as its errno. One task: the wait has no stop. */
 ErgoTermPeek ergo_term_peek(int64_t have) {
-    if (winch == -2) {
-        uint64_t set = 1ull << (H_SIGWINCH - 1);
-        winch = ergo_sys_call6(ERGO_NR_RT_SIGPROCMASK, 0 /* SIG_BLOCK */, (int64_t)(uintptr_t)&set, 0, 8, 0, 0);
-        if (winch == 0) {
-            winch = ergo_sys_call6(ERGO_NR_SIGNALFD4, -1, (int64_t)(uintptr_t)&set, 8, H_SFD_NONBLOCK | H_SFD_CLOEXEC, 0, 0);
-        }
-        winch = winch < 0 ? -1 : winch;
-    }
+    int64_t winch_fd = term_winch_fd();
     for (;;) {
         if (in.end - in.start > have || in.ended) {
             if (in.ended && in.err != 0) {
@@ -785,18 +827,132 @@ ErgoTermPeek ergo_term_peek(int64_t have) {
             }
             return peeked(in.ended, false);
         }
-        struct { int32_t fd; int16_t events, revents; } fds[2] = {{0, H_POLLIN, 0}, {(int32_t)winch, H_POLLIN, 0}};
-        int64_t r = ergo_sys_call6(ERGO_NR_PPOLL, (int64_t)(uintptr_t)fds, winch >= 0 ? 2 : 1, 0, 0, 8, 0);
+        struct { int32_t fd; int16_t events, revents; } fds[2] = {{0, H_POLLIN, 0}, {(int32_t)winch_fd, H_POLLIN, 0}};
+        int64_t r = ergo_sys_call6(ERGO_NR_PPOLL, (int64_t)(uintptr_t)fds, winch_fd >= 0 ? 2 : 1, 0, 0, 8, 0);
         if (r == -H_EINTR) {
             continue;
         }
-        if (r > 0 && winch >= 0 && fds[1].revents != 0) {
+        if (r > 0 && winch_fd >= 0 && fds[1].revents != 0) {
             uint8_t info[128 * 4]; /* struct signalfd_siginfo is 128 bytes */
-            while (ergo_sys_read((int32_t)winch, info, sizeof info) > 0) {
+            while (ergo_sys_read((int32_t)winch_fd, info, sizeof info) > 0) {
             }
             return peeked(false, true);
         }
         in_read();
+    }
+}
+
+/* std term's PollKey's wait (runtime/v1 TermPoll): until standard input's
+   buffer holds more than have bytes or ended (ready), a window change
+   (resized), an async wake (woke), or timeout_ns nanoseconds pass (all
+   false), then the flags; a stopping fiber reports stopped at once or
+   after its wait. timeout_ns 0 polls the descriptors without waiting and
+   a negative one waits with no deadline. */
+ErgoTermPoll ergo_term_poll(int64_t have, int64_t timeout_ns) {
+    ErgoTermPoll r = {false, false, false, false};
+    if (term_stopping()) {
+        r.stopped = true;
+        return r;
+    }
+    int64_t winch_fd = term_winch_fd();
+    int64_t wake_fd = term_wake_fd();
+    bool timed = timeout_ns >= 0;
+    int64_t deadline_s = 0, deadline_ns = 0;
+    if (timed && timeout_ns > 0) {
+        int64_t now_s, now_ns;
+        term_clock(&now_s, &now_ns);
+        deadline_s = now_s + timeout_ns / 1000000000;
+        deadline_ns = now_ns + timeout_ns % 1000000000;
+        if (deadline_ns >= 1000000000) {
+            deadline_ns -= 1000000000;
+            deadline_s += 1;
+        }
+    }
+    for (;;) {
+        if (term_stopping()) {
+            r.stopped = true;
+            return r;
+        }
+        if (in.end - in.start > have || in.ended) {
+            r.ready = true;
+            return r;
+        }
+        int64_t winch_at = -1, wake_at = -1;
+        struct { int32_t fd; int16_t events, revents; } fds[3] = {{0, H_POLLIN, 0}, {0, 0, 0}, {0, 0, 0}};
+        int64_t nfds = 1;
+        if (winch_fd >= 0) {
+            fds[nfds].fd = (int32_t)winch_fd;
+            fds[nfds].events = H_POLLIN;
+            winch_at = nfds;
+            nfds++;
+        }
+        if (wake_fd >= 0) {
+            fds[nfds].fd = (int32_t)wake_fd;
+            fds[nfds].events = H_POLLIN;
+            wake_at = nfds;
+            nfds++;
+        }
+        struct { int64_t sec, nsec; } ts = {0, 0};
+        if (timed && timeout_ns > 0) {
+            int64_t now_s, now_ns;
+            term_clock(&now_s, &now_ns);
+            ts.sec = deadline_s - now_s;
+            ts.nsec = deadline_ns - now_ns;
+            if (ts.nsec < 0) {
+                ts.nsec += 1000000000;
+                ts.sec -= 1;
+            }
+            if (ts.sec < 0) {
+                r.stopped = term_stopping();
+                return r;
+            }
+        }
+        int64_t pr = ergo_sys_call6(ERGO_NR_PPOLL, (int64_t)(uintptr_t)fds, nfds, timed ? (int64_t)(uintptr_t)&ts : 0, 0, 8, 0);
+        if (pr == -H_EINTR) {
+            continue;
+        }
+        if (pr == 0) {
+            r.stopped = term_stopping();
+            return r;
+        }
+        if (pr < 0) {
+            r.stopped = term_stopping();
+            return r;
+        }
+        if (winch_at >= 0 && fds[winch_at].revents != 0) {
+            uint8_t info[128 * 4]; /* struct signalfd_siginfo is 128 bytes */
+            while (ergo_sys_read((int32_t)winch_fd, info, sizeof info) > 0) {
+            }
+            r.resized = true;
+        }
+        if (wake_at >= 0 && fds[wake_at].revents != 0) {
+            uint64_t n = 0;
+            while (ergo_sys_read((int32_t)wake_fd, &n, sizeof n) > 0) {
+            }
+            r.woke = true;
+        }
+        if (fds[0].revents != 0) {
+            if (term_stopping()) {
+                r.stopped = true;
+                return r;
+            }
+            in_read();
+            if (term_stopping() && in.ended && in.err == H_ECANCELED) {
+                in.ended = false;
+                in.err = 0;
+                r.stopped = true;
+                return r;
+            }
+        }
+        if (r.resized || r.woke || term_stopping()) {
+            if (in.end - in.start > have || in.ended) {
+                r.ready = true;
+            }
+            if (term_stopping()) {
+                r.stopped = true;
+            }
+            return r;
+        }
     }
 }
 
@@ -876,6 +1032,16 @@ typedef struct ErgoHostStatfs {
     int64_t err;
 } ErgoHostStatfs;
 
+/* getfsstat's packed answer for std os/host's rawGetfsstat (runtime/v1's
+   OSHostGetfsstat): three strings and seven kernel words per mounted
+   filesystem, flat, and the errno. The Darwin body is
+   ergo_os_darwin.c's; this file's is the stub below. */
+typedef struct ErgoHostMounts {
+    ErgoSlice texts;
+    ErgoSlice counts;
+    int64_t err;
+} ErgoHostMounts;
+
 int64_t ergo_host_cpath(const uint8_t *p, int64_t n, char out[4096]);
 
 /* runtime/v1's OSHostStatfs, std os/host's rawStatfs: the statfs system
@@ -900,6 +1066,20 @@ ErgoHostStatfs ergo_os_statfs(const uint8_t *p, int64_t n) {
         }
     }
     r.err = -e;
+    return r;
+}
+
+/* runtime/v1's OSHostGetfsstat, std os/host's rawGetfsstat, off Darwin:
+   there is no getfsstat call to make, so the packed answer is empty
+   and the errno is ENOSYS, as hostfs.Getfsstat fails on this OS (Linux
+   reads /proc/self/mountinfo instead). */
+ErgoHostMounts ergo_os_getfsstat(void) {
+    ErgoHostMounts r;
+    r.texts = fresh_slice(NULL, 0);
+    r.counts.ptr = ergo_host_block(0);
+    r.counts.len = 0;
+    r.counts.cap = 0;
+    r.err = ENOSYS;
     return r;
 }
 
@@ -1032,9 +1212,10 @@ uint64_t ergo_rand_u64(void) {
    makeslice panic on a negative count. */
 ErgoStr ergo_rand_bytes(int64_t n) {
     if (n < 0) {
+        /* A defect, as Go's makeslice panic: it unwinds the running
+           fiber to its boundary, Main's top ending the run. */
         static const char msg[] = "panic: runtime error: makeslice: len out of range\n";
-        (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
-        ergo_sys_exit(2);
+        ergo_exit_defect((const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
     }
     if (n == 0) {
         return ergo_host_text((const uint8_t *)"", 0);

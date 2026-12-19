@@ -177,6 +177,18 @@ func CountStep(a mut Amd64Asm, off int, trap uint32) {
 	a.CallSym(trap)
 }
 
+// LoadThreadTSD refuses by name on amd64: the TSD slot form is the
+// darwin/arm64 thread-pointer read, and %fs:off (LoadThread) is how
+// amd64 reads its block, so no byte is ever emitted for this op here.
+func LoadThreadTSD(a mut Amd64Asm, dst uint8, off int, sym uint32) {
+	a.x64Refuse("LoadThreadTSD", "target", off)
+}
+
+// CountStepTSD refuses by name on amd64, as LoadThreadTSD does.
+func CountStepTSD(a mut Amd64Asm, off int, sym uint32, trap uint32) {
+	a.x64Refuse("CountStepTSD", "target", off)
+}
+
 func Store(a mut Amd64Asm, src uint8, base uint8, disp int, width int) {
 	if !a.x64Ok("Store", "src", src) || !a.x64Ok("Store", "base", base) {
 		return

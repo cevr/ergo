@@ -204,7 +204,7 @@ func main() needs Console {
 	}
 	for _, rule := range []string{"Esub4-extern-call-only.pos", "Esub4-extern-call-only.neg"} {
 		t.Run(rule, func(t *testing.T) {
-			data, err := os.ReadFile(filepath.Join("testdata", "v1", rule+".ergo"))
+			data, err := os.ReadFile(filepath.Join("../../../conformance/check/accept/check", "v1", rule+".ergo"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1047,6 +1047,90 @@ func main() {
 	use(Mine)
 }
 `,
+	// std fs File (FS-EXCL-SYNC): open, as core.Closer is; Durable's
+	// operations return it.
+	"fs.File": `import fs
+
+type Mine {} implements fs.File
+
+func Close(_ Mine) {}
+func Write(_ Mine, text string) fails fs.Denied | fs.Failed {}
+func Sync(_ Mine) fails fs.Denied | fs.Failed {}
+func SyncData(_ Mine) fails fs.Denied | fs.Failed {}
+
+func use(_ fs.File) {}
+
+func main() {
+	use(Mine)
+}
+`,
+	// std fs Durable (FS-EXCL-SYNC): open, as fs.Files and fs.Writes are.
+	"fs.Durable": `import fs
+
+type Mine {} implements fs.Durable
+
+func ReadFile(_ Mine, path string) string fails fs.NotFound | fs.Denied | fs.Failed { "" }
+func ReadDir(_ Mine, path string) []string fails fs.NotFound | fs.Denied | fs.Failed { []string{} }
+func Stat(_ Mine, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func Lstat(_ Mine, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func WriteFile(_ Mine, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func MkdirAll(_ Mine, path string) fails fs.Denied | fs.Failed {}
+func WriteFileMode(_ Mine, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {}
+func MkdirAllMode(_ Mine, path string, mode fs.Mode) fails fs.Denied | fs.Failed {}
+func AppendFile(_ Mine, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func Chmod(_ Mine, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {}
+func Rename(_ Mine, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func Remove(_ Mine, path string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func Mkdir(_ Mine, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {}
+func CreateNew(_ Mine, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists { return fs.Denied{Path: path} }
+func OpenExisting(_ Mine, path string) fs.File fails fs.NotFound | fs.Denied | fs.Failed { return fs.Denied{Path: path} }
+func OpenAppend(_ Mine, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed { return fs.Denied{Path: path} }
+func WriteNewFile(_ Mine, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {}
+func WriteDurable(_ Mine, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func WriteDurableMode(_ Mine, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {}
+func SyncFile(_ Mine, path string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func SyncDir(_ Mine, path string) fails fs.NotFound | fs.Denied | fs.Failed {}
+
+func use(_ fs.Durable) {}
+
+func main() {
+	use(Mine)
+}
+`,
+	// std fs RootDurable (FS-EXCL-SYNC): open, as fs.Root and fs.RootWrites are.
+	"fs.RootDurable": `import fs
+
+type Mine {} implements fs.RootDurable
+
+func ReadFile(_ Mine, path string) string fails fs.Escapes { fs.Escapes{Path: path} }
+func ReadDir(_ Mine, path string) []string fails fs.Escapes { fs.Escapes{Path: path} }
+func Stat(_ Mine, path string) fs.Info fails fs.Escapes { fs.Escapes{Path: path} }
+func Lstat(_ Mine, path string) fs.Info fails fs.Escapes { fs.Escapes{Path: path} }
+func Name(_ Mine) string { "mine" }
+func Remove(_ Mine, path string) fails fs.Escapes { fs.Escapes{Path: path} }
+func RemoveAll(_ Mine, path string) fails fs.Escapes { fs.Escapes{Path: path} }
+func Rename(_ Mine, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice | fs.Escapes {}
+func CreateNew(_ Mine, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.Escapes { return fs.Escapes{Path: path} }
+func OpenExisting(_ Mine, path string) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { return fs.Escapes{Path: path} }
+func OpenAppend(_ Mine, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { return fs.Escapes{Path: path} }
+func WriteNewFile(_ Mine, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.Escapes {}
+func WriteDurable(_ Mine, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {}
+func WriteDurableMode(_ Mine, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {}
+func SyncFile(_ Mine, path string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {}
+func SyncDir(_ Mine, path string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {}
+
+func use(_ fs.RootDurable) {}
+
+func main() {
+	use(Mine)
+}
+`,
 	// std io (std-align S1b): open, as no std extern's result names them
 	// (stdlib.md, io 6).
 	"io.Stdout": `import io
@@ -1128,6 +1212,21 @@ func ReadKey(_ Mine) term.Key fails io.ReadFailed { term.EndOfInput }
 func Size(_ Mine) term.Window fails term.NotTerminal { term.Window{Cols: 80, Rows: 24} }
 
 func use(_ term.Terminal) {}
+
+func main() {
+	use(Mine)
+}
+`,
+	"term.Poller": `import io
+import option
+import term
+
+type Mine {} implements term.Poller
+
+func PollKey(_ Mine, timeout duration) option.Option[term.Key] fails io.ReadFailed { option.None }
+func Wake(_ Mine) {}
+
+func use(_ term.Poller) {}
 
 func main() {
 	use(Mine)
@@ -1264,62 +1363,6 @@ func Detach(m own Mine) exec.DetachedRun fails exec.Failed { Close(m); exec.Fail
 func Close(_ Mine) {}
 
 func use(r exec.Running) { _ = r.Wait() }
-
-func main() {
-	use(Mine)
-}
-`,
-	"exec.PTY": `import exec
-
-type Mine {} implements Closer
-
-func Fd(_ Mine) int { -1 }
-func DupFD(_ Mine) int fails exec.Failed | exec.Unsupported { -1 }
-func SlavePath(_ Mine) string { "" }
-func CloseSlave(_ Mine) {}
-func Size(_ Mine) exec.Winsize fails exec.Failed | exec.Unsupported { exec.Winsize{Rows: 0, Cols: 0, XPixels: 0, YPixels: 0} }
-func Resize(_ Mine, _ exec.Winsize) fails exec.Failed | exec.Unsupported {}
-func Read(_ Mine) string fails exec.Failed | exec.Unsupported { "" }
-func Write(_ Mine, _ string) fails exec.Failed | exec.Unsupported {}
-func Close(_ Mine) {}
-
-func use(p exec.PTY) { _ = p.Fd() }
-
-func main() {
-	use(Mine)
-}
-`,
-	"exec.Pipe": `import exec
-
-type Mine {} implements Closer
-
-func Fd(_ Mine) int { -1 }
-func DupFD(_ Mine) int fails exec.Failed | exec.Unsupported { -1 }
-func Read(_ Mine) string fails exec.Failed | exec.Unsupported { "" }
-func Write(_ Mine, _ string) fails exec.Failed | exec.Unsupported {}
-func Close(_ Mine) {}
-
-func use(p exec.Pipe) { _ = p.Fd() }
-
-func main() {
-	use(Mine)
-}
-`,
-	"exec.DetachedRun": `import exec
-import option
-
-type Mine {} implements Closer
-
-func Info(_ Mine) exec.Detached { exec.Detached{Pid: 0, Start: 0, Name: ""} }
-func BufferedStdout(_ Mine) string { "" }
-func BufferedStderr(_ Mine) string { "" }
-func TakeStdin(_ Mine) option.Option[exec.Pipe] { option.None }
-func TakeStdout(_ Mine) option.Option[exec.Pipe] { option.None }
-func TakeStderr(_ Mine) option.Option[exec.Pipe] { option.None }
-func IntoDetached(m own Mine) exec.Detached { Close(m); exec.Detached{Pid: 0, Start: 0, Name: ""} }
-func Close(_ Mine) {}
-
-func use(d exec.DetachedRun) { _ = d.Info() }
 
 func main() {
 	use(Mine)
@@ -1733,6 +1776,25 @@ func main() {
 	use(Mine)
 }
 `,
+	// std fs Shm: shmCreate's extern makes the Shm, and runtimeOnly seals it.
+	"fs.Shm": `import fs
+
+type Mine {}
+
+func Close(_ Mine) {}
+func Size(_ Mine) int fails fs.ShmFailed { 0 }
+func Resize(_ Mine, size int) fails fs.ShmFailed {}
+func DupFD(_ Mine) int fails fs.ShmFailed { 0 }
+func Write(_ Mine, off int, src string) fails fs.ShmFailed {}
+func WriteBGRA(_ Mine, dstOff int, dstStride int, rgba string, srcW int, x0 int, y0 int, x1 int, y1 int) fails fs.ShmFailed {}
+func Read(_ Mine, off int, n int) string fails fs.ShmFailed { "" }
+
+func use(s fs.Shm) { _ = s.Size() catch { case fs.ShmFailed: 0 } }
+
+func main() {
+	use(Mine)
+}
+`,
 	"ui/layout.Measure": `import ui/layout
 
 type Mine {} implements layout.Measure
@@ -2019,6 +2081,17 @@ func main() {
 	use(Mine)
 }
 `,
+	// std pace Heap: open; AtEdges reads the host through it (pace.HostHeap)
+	// and a law binds a scripted model of it.
+	"pace.Heap": `import pace
+type Mine {} implements pace.Heap
+func Reading(_ Mine) int64 { 0 }
+func GiveBack(_ Mine) {}
+func use(h pace.Heap) { h.GiveBack() }
+func main() {
+	use(Mine)
+}
+`,
 	// std timeout: NewDeadline's extern makes the Deadline, and runtimeOnly seals it.
 	"timeout.Deadline": `import timeout
 
@@ -2083,6 +2156,36 @@ func main() {
 }
 `,
 	// std sql: a database's provider is a module's (sqltest.Script is std's, for tests).
+	"sql.Engine": `import sql
+
+type Mine {} implements sql.Engine
+
+func Connect(_ Mine, dsn string) sql.Session fails sql.Fault { return sql.Fault{Error: sql.HostError{Code: "x", Constraint: "", Message: "x"}, Closed: true, Broken: true} }
+
+func use(_ sql.Engine) {}
+
+func main() {
+	use(Mine)
+}
+`,
+	"sql.Session": `import sql
+
+type Mine {} implements sql.Session
+
+func Exec(_ Mine, stmt string, args []sql.Value) sql.Result fails sql.Fault { sql.Result{Affected: 0} }
+func Query(_ Mine, stmt string, args []sql.Value) []sql.Row fails sql.Fault { []sql.Row{} }
+func Begin(_ Mine) fails sql.Fault {}
+func Commit(_ Mine) fails sql.Fault {}
+func Rollback(_ Mine) {}
+func Alive(_ Mine) bool { true }
+func Close(_ Mine) {}
+
+func use(_ sql.Session) {}
+
+func main() {
+	use(Mine)
+}
+`,
 	"sql.DB": `import sql
 
 type Mine {} implements sql.DB
@@ -2563,8 +2666,11 @@ var openStd = map[string]bool{
 	"fs.Pages":              true,
 	"fs.Files":              true,
 	"fs.Writes":             true,
+	"fs.File":               true,
+	"fs.Durable":            true,
 	"fs.RootWrites":         true,
 	"fs.Root":               true,
+	"fs.RootDurable":        true,
 	"net.Network":           true,
 	"net.UnixNetwork":       true,
 	"fstest.Confined":       true,
@@ -2594,8 +2700,10 @@ var openStd = map[string]bool{
 	"io.Source":             true,
 	"bench.Meter":           true,
 	"pace.Pacing":           true,
+	"pace.Heap":             true, // open: std provides it (pace.HostHeap), and a law or a program binds its own
 	"term.Colors":           true,
 	"term.Depth":            true,
+	"term.Poller":           true, // open: std provides it twice (term.Host, term.Script), and a program's terminal may poll its own way
 	"code.Reader":           true,
 	"code.Files":            true,
 	"code.Checker":          true,
@@ -2613,6 +2721,8 @@ var openStd = map[string]bool{
 	"testing/allocs.Allocs": true,
 	"llm.Model":             true,
 	"mcp.Transport":         true, // open: std's own providers are other packages (mcp/memory, mcp/stdio), and a socket's is a module's
+	"sql.Engine":            true, // open: an engine is a database a module or a test provides; Pooled takes it as a value
+	"sql.Session":           true, // open: as sql.Engine's
 	"sql.DB":                true, // open: a database's provider is a module's; std has sqltest.Script for tests
 	"sql.Conn":              true, // open: as sql.DB's
 	"sql.Dialect":           true, // open: a database's failure codes are its module's (std has sql.Standard)

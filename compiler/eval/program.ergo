@@ -210,6 +210,12 @@ let OpDie = uint8(84)
 // OpCheckEq pops two values and pushes their runtime equality boolean.
 let OpCheckEq = uint8(85)
 
+// OpIntoCell pops a provider value moved into a cell (operation) type and
+// pushes a borrow of a new cell that holds it, so every copy of the
+// operation value is that one cell (types.md, Interface assignability 6);
+// a borrow or an operation value it pushes back as it is.
+let OpIntoCell = uint8(86)
+
 // FnKindFunc marks an ordinary function or method.
 let FnKindFunc = uint8(1)
 
@@ -399,6 +405,10 @@ type Program {
 	DeclStart          Map[uint32, Site],
 	ResultSite         Map[uint32, Site],
 	RootPkg            uint32,
+	// WireFns is the codec walk's functions by the type they are about
+	// (wire.ergo wireIndex); WireKeys each field's explicit wire key.
+	WireFns  Map[string, uint32],
+	WireKeys Map[string, string],
 }
 
 // NewProgram constructs an empty compiled bytecode program container.
@@ -447,6 +457,8 @@ func NewProgram() Program {
 		DeclStart:          Map[uint32, Site]{},
 		ResultSite:         Map[uint32, Site]{},
 		RootPkg:            uint32(0),
+		WireFns:            Map[string, uint32]{},
+		WireKeys:           Map[string, string]{},
 	}
 }
 
@@ -716,6 +728,14 @@ func ImportStoreType(prog mut Program, ctx mut TypeImportCtx, t dense.ID[store.T
 			if baseIdx != TypeVoid && args.Len() == 0 {
 				return baseIdx
 			}
+			if baseIdx == TypeVoid && args.Len() == 0 {
+				// A type of a package not registered yet: a placeholder
+				// under its name, never under its declaration's key, which
+				// the package's own registration fills (registerDepTypes
+				// skips a key it finds taken, and a placeholder there hid
+				// json.Value's union behind a record of no fields).
+				return AllocNamedType(&prog.Types, KindRecord, targetPkg, targetName, uint32(0))
+			}
 			let instantiated = instantiateNamedType(prog, targetPkg, targetName, args, baseIdx)
 			prog.Types.DeclToType[key] = instantiated
 			return instantiated
@@ -907,17 +927,21 @@ func registerPreludeOptionTypes(prog mut Program, ctx TypeImportCtx) {
 
 // RegisterPackageTypes imports all named records, unions, variants, and defined types of pkg into prog.
 func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed, pkgMap Map[string, uint32]) {
+	registerDepTypes(prog, pkgIdx, pkgPath, d.S, d.K, pkgMap)
+}
+
+func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.Store, k expr.Pkg, pkgMap Map[string, uint32]) {
 	let mut ctx = TypeImportCtx{
 		PkgIdx:  pkgIdx,
 		PkgPath: pkgPath,
-		S:       d.S,
-		K:       d.K,
+		S:       s,
+		K:       k,
 		Visited: Map[string, uint32]{},
 		PkgMap:  pkgMap,
 	}
 	registerPreludeOptionTypes(prog, ctx)
-	for f in 0..d.K.Parsed.Len() {
-		let p = d.K.Parsed[f]
+	for f in 0..k.Parsed.Len() {
+		let p = k.Parsed[f]
 		if p.Failed {
 			continue
 		}
@@ -975,7 +999,7 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 			}
 		}
 	}
-	for r in d.K.Recs {
+	for r in k.Recs {
 		let key = LookupDeclKey(pkgIdx, r.Name, []uint32{})
 		let mut rt = LookupTypeByKey(prog.Types, key)
 		if rt == TypeVoid {
@@ -992,8 +1016,8 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 			SetRecordFields(&prog.Types, rt, fnames, ftypes)
 		}
 	}
-	for f in 0..d.K.Parsed.Len() {
-		let p = d.K.Parsed[f]
+	for f in 0..k.Parsed.Len() {
+		let p = k.Parsed[f]
 		if p.Failed {
 			continue
 		}
@@ -1032,7 +1056,7 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 				}
 				if syntax.KindOf(p.Tree, sp) == syntax.KInterfaceType && prog.Types.Kind[int(tid)] == KindUnion {
 					let it = syntax.InterfaceTypeOf(p.Tree, sp)
-					let env = types.NewEnv(d.S, d.K.Parsed, p, tparamNames, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
+					let env = types.NewEnv(s, k.Parsed, p, tparamNames, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
 					let mut vts = []uint32{}
 					for j in 0..syntax.Len(it.Members) {
 						let m = syntax.Item(p.Tree, it.Members, j)
@@ -1054,7 +1078,7 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 					}
 					SetUnionVariants(&prog.Types, tid, vts)
 				} else if prog.Types.Kind[int(tid)] == KindDefined {
-					let env = types.NewEnv(d.S, d.K.Parsed, p, tparamNames, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
+					let env = types.NewEnv(s, k.Parsed, p, tparamNames, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
 					let resolved = types.Resolve(&ctx.S, env, sp)
 					let under = ImportStoreType(prog, &ctx, resolved, tparamIDs)
 					prog.Types.Elem[int(tid)] = under
@@ -1063,8 +1087,8 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 			}
 		}
 	}
-	for f in 0..d.K.Parsed.Len() {
-		let p = d.K.Parsed[f]
+	for f in 0..k.Parsed.Len() {
+		let p = k.Parsed[f]
 		if p.Failed {
 			continue
 		}

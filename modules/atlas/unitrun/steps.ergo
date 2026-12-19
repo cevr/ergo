@@ -1,4 +1,5 @@
 import github.com/cevr/ergo/modules/atlas/memory
+import json
 import machines
 import strings
 
@@ -111,15 +112,19 @@ func madeWorkspace(steps []memory.UnitStep) bool {
 	false
 }
 
+// handedBack is the outcome of the run's last hand-back while no turn follows it (a verifier round a ruling opened: NextStepWith), else none.
 func handedBack(steps []memory.UnitStep) []memory.UnitOutcome {
+	let mut out = []memory.UnitOutcome{}
 	for _, s in steps {
 		match s {
 		case memory.UnitHandedBack as h:
-			return []memory.UnitOutcome{h.Outcome}
-		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitTurnDone, memory.UnitCheckExited:
+			out = []memory.UnitOutcome{h.Outcome}
+		case memory.UnitTurnDone:
+			out = []memory.UnitOutcome{}
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited:
 		}
 	}
-	[]memory.UnitOutcome{}
+	out
 }
 
 // FixPrompt is the implementor's prompt for the round after check c failed.
@@ -318,7 +323,7 @@ type WorkspaceMadeTwice machine[StepWorld, StepAct] {
 
 // AReadyVerdictSaysWhatItChecked: a verifier's "ready" with a line of what it checked is ready, a bare "ready" (with or without punctuation) is blocked, and a "blocked: why" is blocked with its words.
 law AReadyVerdictSaysWhatItChecked(seed int) {
-	let b = Brief{Unit: "u", Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: ""}, Checks: []CheckBrief{}, Verifier: []ThreadBrief{}, MaxRounds: 0, Spend: SpendBound{Input: 0, Output: 0}}
+	let b = Brief{Unit: "u", Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: ""}, Checks: []CheckBrief{}, Verifier: []ThreadBrief{}, MaxRounds: 0, Spend: SpendBound{Input: 0, Output: 0}, Rules: json.Absent}
 	let bare = if seed%2 == 0 { "ready" } else { " Ready. " }
 	let ready = match Verdict(b, "h", "ready: read README.md's diff and ran the checks \(seed)") {
 	case memory.UnitReady:

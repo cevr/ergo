@@ -40,16 +40,16 @@ Sources: `mods: README.md` (§Orchestrate, §Commitments, §Queue, §Background 
 
 - **Scratch in the temp folder.** Unit folders, land scripts and swarm bases under `$TMPDIR` were lost on the reboot. Durable state belongs under a state directory with pruning (proposed Dec 15; the unit folders now live under a state directory).
 - **A message before a worker's first prompt replaces that prompt.** It happened to this hand-off's own worker on Dec 15: a follow-up sent right after the start arrived as the only message, and the brief never reached the worker (measured, this worker's own session). Rule: deliver a start's prompt before any steer, or queue steers behind it.
-- **An install restart cuts what runs.** The restart cuts running turns and subagents (resumed by the server's note, up to ten times a turn) and does not keep running shell commands (`mods: README.md` §The update). Workers started from the command line (`opencode run`) were lost (per the brief; no incident record found in the sources).
+- **An install restart cuts what runs.** The restart cuts running turns and subagents (resumed by the server's note, up to ten times a turn) and does not keep running shell commands (`mods: README.md` §The update). Workers started from the command line (`opencode run`) died with `ECONNRESET` (see update-install.md §7.1).
 - **Strict schemas without defaults** turned harmless omissions (a missing `reason_class`, an extra field, a 31-character header) into retry turns. The fixes default what is unambiguous and name the exact fix otherwise (`dd3ebf9e`, `c08f68c5`).
 - **Lanes off their branch**: a lane reused for another unit's branch landed the wrong work until lanes were marked on the branch (`branch.<b>.orchestrate-lane`).
 - **A worktree instead of a copy-on-write workspace** was made 3 times on the Linux box (riff Dec 11). 0 times on Dec 15. No mods guard commit was found; the rule stands in AGENTS.md.
 
 ## 5. Still open
 
-- `commitments` errors stay near 36% (receipt envelope paths, `decide` versus `defer` classes).
+- **Resolved on Dec 15–16:** `commitments` field derivation and paste-ready refusal hints (`6b002ef4`, `1870663c`, `6d5f9bce`, `1db7cf1a`) plus owner-question matching (`f37073de`, `50e86767`, `b34fbae7`) cut `commitments` errors from 36.5% (73 of 200 on Dec 15) to 1.25% (1 of 80 on Dec 16, and 0 of 16 after install).
 - A green gate receipt is not yet enforced by the runtime before an implementor hands back `ready` (proposed Dec 10). The request checker covers the stat block, not the receipt's freshness.
-- Bounded retention while sessions are busy (proposed Dec 15).
+- Bounded retention with a rolling cursor while sessions are busy, and moving remote Ember lanes on the workbox out of the temp folder (proposed Dec 15 and 16).
 
 ## 6. For Atlas
 
@@ -66,3 +66,18 @@ Atlas documents: `docs/specs/atlas/units.md` §15 `ATLAS-ONE-MACHINE` and §16, 
   7. *Load limits as admission*: swarm size bounded by host memory and swap, not by a count alone. Durable scratch, never the temp folder. Retention that still runs while sessions are busy.
   8. *A decision trail* per run (append-only TSV with evidence pointers).
 - **Do not copy:** the run tables read through a status script, the rift and workrift naming rules for Mac versus workbox folders, and the `(lane: <path>)` note parsed out of a subagent's description. These exist because OpenCode has no unit object. In Atlas a unit and its lane are records.
+
+## 7. Added Dec 16
+
+### 7.1 Held starts and the force
+The opener for held starts was rebuilt to stay on time under stalls: one queue entry per latch, a cause on every hold, one wait per silent peer. The `force` option lets an orchestrator pass the spend-evenly lines for one run, and only on the owner's word. Both are in pool.md §7.1 and §7.2.
+
+### 7.2 Every way out a refusal names must run
+- **What happened** (measured; verifier `pair-1215c`, five rounds, Dec 15 to 16): the `commitments` tool's refusals offered "a call that passes". In round 1, two such calls were refused again with the same text when pasted back. In round 2, three refusals led away from the caller's intent: a first step that looped back to the same refusal, "No call passes yet" when one did, and a suggested `assign` that was itself refused. In round 3 the new help made up an invariant anchored at a heading that did not exist, and let an owner's commitment close on his answer to a question about a different one. In round 4 a title matched as a substring. Round 5 was safe to install.
+- **The fix** (unit `refusal-first-step-reaches-the-intent`, law `cmd/orchestrate/refusal-examples.test.ts`, 8 fail at the base, 9 pass at the head; a model law runs the old tool beside the new one on 240 generated calls): every refusal ends in one of three ways: a call that passes when pasted back; a first step that passes and then the full call that passes after it; or "Nothing makes this call pass:" with the reason and the call that lists what the record holds. Where the caller must fill something in, the help gives a shape with `<...>` fields, never a made-up value. An owner's commitment closes only on his approving answer to a question that names its id as a whole word (`owner-no-is-not-approval`: the old build closed on his "no").
+- **Rule for Atlas:** a refusal's way out is tested by following it. A test pastes each offered call and runs each offered first step, and each must succeed or lead to the stated intent. Help never invents a referent the caller did not name. (measured)
+
+### 7.3 Workers that end a turn to wait on nothing
+- **What happened** (the orchestrator's record, Dec 16; no log of each case was found): three times on Dec 16 a worker ended its turn "to wait" with no hand-back and nothing of its own running. Nothing would wake it, so the unit stalled until the orchestrator noticed.
+- **Rule:** a turn ends to wait only on work the worker itself started (a background command, a subagent, a wake). Unit briefs now say "never end a turn to wait unless a command of yours is running".
+- **For Atlas** (proposed): the harness checks it. A worker's turn that ends with no hand-back, no question and nothing of its own in flight is refused (the worker is told to hand back or start the work) or flagged to the orchestrator at once.

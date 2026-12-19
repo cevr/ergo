@@ -132,6 +132,17 @@
       "killers": [
         "examples/twig/syntax:law:ReturnValueStaysOnItsLine"
       ]
+    },
+    {
+      "name": "twig-files-a-missing-source-reads-as-empty",
+      "origin": "wf10 W1215S",
+      "file": "examples/twig/files/files.ergo",
+      "from": "return script.Unreadable{Path: path, Reason: \"no such file\"}",
+      "to": "return \"\"",
+      "rule": "A source that is not there fails Unreadable with its path and reason, never reads as empty (law files.ReadAnswersAWrittenSourceAndNamesAMissingOne).",
+      "killers": [
+        "examples/twig/files:law:ReadAnswersAWrittenSourceAndNamesAMissingOne"
+      ]
     }
   ]
 }

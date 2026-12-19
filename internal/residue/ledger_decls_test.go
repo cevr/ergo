@@ -49,7 +49,7 @@ func TestErgoDeclSpansMatchTheParser(t *testing.T) {
 			Mutants []struct{ File, Decl string } `json:"mutants"`
 		}
 		if err := json.Unmarshal(data, &l); err != nil {
-			return nil // LedgerEditsApplyOnce reports it
+			return nil // compiler/hygiene's LedgerFindings reports it
 		}
 		for _, m := range l.Mutants {
 			if m.Decl != "" && strings.HasSuffix(m.File, ".ergo") {

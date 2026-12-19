@@ -7,6 +7,7 @@
 //	nb2 gap [-v] [-std STD] [-closure NAME=FILE.md]... DIR PATH...
 //	nb2 runtime -o DIR
 //	nb2 externs STD
+//	nb2 judge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]
 //
 // corpus writes, for each program of the oracle's corpus
 // (compiler/agreegen, the 337 of TestNativeAgreesWithGoRoute),
@@ -32,6 +33,9 @@
 // runtime compiles compiler/nativert's freestanding runtime with cc into
 // DIR/*.o when explicitly requested, each object compiled again only when
 // its source or a header changed.
+// judge is the judge command (compiler/nb2/judgecmd): it
+// prints the verdict on an oracle run's outcomes and exits 0 when the run
+// passes, 1 when it fails and 2 on a malformed input.
 // Exit status: 0 done, 1 a read, write or check failed, 2 usage.
 
 import bits
@@ -67,7 +71,7 @@ import strings
 import time
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>... | nb2 externs STD"}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>... | nb2 externs STD | nb2 judge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]"}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -146,7 +150,7 @@ func lowered(root string, std string, pkgs []Source, result string, file string)
 // string result, func main otherwise), in both forms: the SSA form must
 // verify and observe the same. cores is the host's processor count for the
 // interpreter's ergo_os_num_cpu.
-func observe(prog mir.Program, result string, cores int) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
+func observe(prog mir.Program, result string, cores int) string needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | interpDisk | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
 	let bad = mir.ProgramLayoutErrs(prog)
 	if bad.Len() > 0 {
 		return "refused layout: " + bad[0]
@@ -205,10 +209,64 @@ func consoleMain() mir.Program {
 	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
 
+// interpDisk is what the interpreter's host entry needs of the disk past
+// fs's capabilities (interp.RunHost's h and open): the Host its links and
+// locks go through, and the opening of a root, which calls use with the
+// root while it holds it (an acquired HostRoot closes when the frame that
+// opened it returns).
+type interpDisk {
+	LinkHost() option.Option[fs.Host],
+	OpenDiskRoot(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed,
+}
+
+// ambientDisk is the host's disk, for an entry that holds Ambient.
+type ambientDisk { amb Context[os.Ambient] } implements interpDisk
+
+func LinkHost(d ambientDisk) option.Option[fs.Host] {
+	with d.amb {
+		option.Some[fs.Host]{Value: fs.NewHost()}
+	}
+}
+
+func OpenDiskRoot(d ambientDisk, dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+	with d.amb {
+		let r = try fs.OpenRoot(dir)
+		use(r)
+	}
+}
+
+// noDisk is no disk: no Host for links and locks, and no root opens
+// (ENOSYS, as a host without them answers).
+type noDisk {} implements interpDisk
+
+func LinkHost(_ noDisk) option.Option[fs.Host] { option.None }
+
+func OpenDiskRoot(_ noDisk, dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+	return fs.Failed{Path: dir, Reason: "function not implemented"}
+}
+
+// testDisk is a test's disk: its folder's Host for links and locks, and
+// no root opens (as noDisk). A root below the folder (fs.OpenTestRoot)
+// would need the test's TestAmbient held for later, which the checker's
+// InForce of TestAmbient does not compile today (S109, the naming pass).
+type testDisk { h fs.Host } implements interpDisk
+
+func LinkHost(d testDisk) option.Option[fs.Host] { option.Some[fs.Host]{Value: d.h} }
+
+func OpenDiskRoot(_ testDisk, dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+	return fs.Failed{Path: dir, Reason: "function not implemented"}
+}
+
 // onNb2Test is run's row for a test: the runner's TestAmbient provides the
 // hosts, so entryRefused's early refusal is observed as main() observes it.
 let onNb2Test = context needs os.TestAmbient {
-	fs.Files:    fstest.NewMemory(),
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	fs.Scans:    fs.NewTestHost(),
+	fs.Entries:  fs.NewTestHost(),
+	fs.Owns:     fs.NewTestHost(),
+	fs.Pages:    fs.NewTestHost(),
+	interpDisk:  testDisk{h: fs.NewTestHost()},
 	io.Stderr:   io.NewRecorder(),
 	os.Process:  os.NewTestHost(),
 	os.Self:     os.NewTestHost(),
@@ -227,16 +285,79 @@ test StageRefusesAMainWhoseCapabilitiesItCalls {
 	assert why == "refused func main takes Console, which the interpreter does not provide"
 }
 
+// mainFsProbeProgram is Main writing Strs[1] to the file Strs[0]
+// (ergo_fs_write_file, how 0), stating it (ergo_fs_stat), reading it back
+// bounded (ergo_fs_open_bounded, limit 1 << 20) and removing it
+// (ergo_fs_remove), printing the bounded text then the write's, stat's,
+// bounded read's and remove's errnos and the stat's size, and returning
+// the size: a direct mir program, so the test needs no std lowering and
+// exercises the host's fs.Writes, fs.Files and fs.Entries on the tape.
+func mainFsProbeProgram(path string, body string) mir.Program {
+	let mut t = mir.NewTable()
+	let statT = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt})
+	let boundT = mir.TupleOf(&t, []int{mir.TString, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString, mir.TInt})
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	let field = func(d int, a int, b int) mir.Ins { mir.Ins{Op: mir.OField, D: d, A: a, B: b, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let str = func(d int, a int) mir.Ins { mir.Ins{Op: mir.OStr, D: d, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let num = func(d int, k int) mir.Ins { mir.Ins{Op: mir.OConst, D: d, A: -1, B: -1, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	let mut code = []mir.Ins{
+		str(0, 0),
+		str(1, 1),
+		num(2, 0),
+		ext(3, []int{0, 1, 2, 2}, "ergo_fs_write_file"),
+		ext(4, []int{0}, "ergo_fs_stat"),
+		field(5, 4, 0),
+		field(6, 4, 4),
+		num(7, 1<<20),
+		ext(8, []int{0, 7}, "ergo_fs_open_bounded"),
+		field(9, 8, 0),
+		field(10, 8, 6),
+		ext(-1, []int{9}, "ergo_io_print"),
+		ext(11, []int{0}, "ergo_fs_remove"),
+	}
+	let mut locals = []int{mir.TString, mir.TString, mir.TInt, mir.TInt, statT, mir.TInt, mir.TInt, mir.TInt, boundT, mir.TString, mir.TInt, mir.TInt}
+	let mut next = locals.Len()
+	for x in []int{3, 5, 6, 10, 11} {
+		code = code.Append(ext(next, []int{x}, "itoa"))
+		code = code.Append(ext(-1, []int{next}, "ergo_io_print"))
+		locals = locals.Append(mir.TString)
+		next = next + 1
+	}
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let f = mir.NewFunc("main", 0, locals, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{path, body}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// FsWritesStatAndBoundedMapObservedOnTestHost: observe of the FS write,
+// stat and bounded map snippet on the test host (onNb2Test's
+// fs.NewTestHost capabilities, on the case folder) observes it without
+// refusal in plain, SSA and counted forms, and the file is written, sized,
+// read and removed: on a host without the write (fstest Memory in
+// fs.Writes alone) the stat and the bounded map would be NotFound.
+test FsWritesStatAndBoundedMapObservedOnTestHost {
+	let p = mainFsProbeProgram("nb2-fs-probe", "hello")
+	let got = with onNb2Test { observe(p, "main", 1) }
+	assert got == "exit 0 |hello05000"
+}
+
 // run is the interpreter's observation of prog; cores answers its
 // ergo_os_num_cpu.
-func run(prog mir.Program, result string, cores int) string needs fs.Files | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
+func run(prog mir.Program, result string, cores int) string needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | interpDisk | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
 	let why = entryRefused(prog, result)
 	if why != "" {
 		return why
 	}
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
 	// touched for POLY: the host entry answers the program's host reads.
-	let (m, r) = interp.RunHost(prog, args, 100000000, cores)
+	// The full host entry (interp.RunHostFull( before the host-tape
+	// entries unit renamed it) performs fs.Writes, fs.Scans and fs.Entries
+	// from the context on the host tape.
+	let disk = InForce[interpDisk]()
+	let (m, r) = interp.RunHost(prog, args, 100000000, cores, interpDisk.LinkHost(), func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+		with disk {
+			try interpDisk.OpenDiskRoot(dir, use)
+		}
+	})
 	let out = m.Out.String()
 	// A run whose fibers waited for each other or gave way has no counted
 	// twin: the counted interpreter runs a task where it starts and has no
@@ -605,6 +726,15 @@ func pkgDirEntry(name string, dir string) entry fails os.Exit needs fs.Files {
 }
 
 func corpus(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
+	let none = fstest.NewMemory()
+	with context { fs.Scans: none, fs.Entries: none, fs.Owns: none, fs.Pages: none, interpDisk: noDisk } {
+		try corpusOn(args, cores)
+	}
+}
+
+// corpusOn is nb2 corpus with the disk the interpreter's runs read: the
+// entry's (main) or an empty one (corpus, for a caller with no disk).
+func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | interpDisk | modcheck.Expander | io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
 	let mut dir = ""
 	let mut extra = []entry{}
 	let mut std = ""
@@ -1205,13 +1335,13 @@ func runAsserts(args []string) fails os.Exit needs os.Process | fs.Files | fs.Wr
 }
 
 func main() fails os.Exit needs os.Ambient {
-	with context { os.Process: os.NewHost(), os.Self: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), time.Clock: time.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())), rand.Random: rand.NewHost(), rand.Secure: rand.NewSecureHost(), modcheck.Expander: contentmap.Expanding } {
+	with context { os.Process: os.NewHost(), os.Self: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), fs.Scans: fs.NewHost(), fs.Entries: fs.NewHost(), fs.Owns: fs.NewHost(), fs.Pages: fs.NewHost(), interpDisk: ambientDisk{amb: InForce[os.Ambient]()}, io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), time.Clock: time.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())), rand.Random: rand.NewHost(), rand.Secure: rand.NewSecureHost(), modcheck.Expander: contentmap.Expanding } {
 		let args = os.Process.Args()
 		if args.Len() == 0 {
 			return usage()
 		}
 		if args[0] == "corpus" {
-			try corpus(args[1:args.Len()], os.NumCPU())
+			try corpusOn(args[1:args.Len()], os.NumCPU())
 		} else if args[0] == "build" {
 			try build(args[1:args.Len()])
 		} else if args[0] == "gap" {
@@ -1231,6 +1361,8 @@ func main() fails os.Exit needs os.Ambient {
 			io.Stdout.Println(observe(prog, "main", os.NumCPU()))
 		} else if args[0] == "laws" {
 			try runLaws(args[1:args.Len()])
+		} else if args[0] == "judge" {
+			try os.ExitStatus(judgeCommand(args))
 		} else if args[0] == "asserts" {
 			try runAsserts(args[1:args.Len()])
 		} else {

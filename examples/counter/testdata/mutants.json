@@ -55,6 +55,17 @@
           "command:add-moves-total"
         ]
       }
+    },
+    {
+      "name": "counter-wheel-reset-keeps-prior-digit",
+      "origin": "wf10/EXAMPLES-COUNTER-WHEEL-MACHINE-AND-RESET-LAW",
+      "file": "examples/counter/wheel/wheel.ergo",
+      "from": "\tcase Reset:\n\t\tmachines.Enter[Wheel]{Next: NewWheel()}",
+      "to": "\tcase Reset:\n\t\tmachines.Enter[Wheel]{Next: w}",
+      "rule": "DialAdvancesModuloTenAndResetsToZero pins Reset to zero, refuting a Reset that keeps the prior digit.",
+      "killers": [
+        "examples/counter/wheel:law:DialAdvancesModuloTenAndResetsToZero"
+      ]
     }
   ]
 }

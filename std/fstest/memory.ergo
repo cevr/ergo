@@ -3,7 +3,7 @@
 // fs.Writes in memory: a test binds `context { fs.Files: m, fs.Writes: m }`
 // with `let m = fstest.NewMemory()` and reads and writes no disk. Memory is
 // in its own package, not in fs, so fs's direct calls such as
-// `fs.ReadFile(h, p)` of a Host keep one function each. For a path of names
+// `h.ReadFile(p)` of a Host keep one function each. For a path of names
 // joined by "/", each operation gives the result and the failure that
 // fs.Host gives on Linux in a fresh directory under umask 022; the
 // fstest laws hold that over drawn inputs.
@@ -48,19 +48,20 @@ import option
 import slices
 import strings
 import sync
+import task
 import time
 
 // Memory is an fs.Files and fs.Writes provider over a tree in memory. Its
 // fields are unexported, so NewMemory and NewVolumes are its constructors.
 // mounts are the cleaned paths of the directories that are file systems of
 // their own (NewVolumes): a Rename between two is CrossDevice.
-type Memory { state sync.Ref[memState], mounts []string } implements fs.Files, fs.Writes, fs.Entries, fs.Scans, fs.Owns, fs.Pages
+type Memory { state sync.Ref[memState], mounts []string } implements fs.Files, fs.Writes, fs.Entries, fs.Scans, fs.Owns, fs.Pages, fs.Durable
 
 // ReadOwnership is path's allocated bytes and the part of them it shares
 // with its reflink clones (Reflink), measured as Extents. A directory
 // shares nothing and is Unmeasured, as on the host.
 func ReadOwnership(m Memory, path string) fs.Ownership fails fs.NotFound | fs.Denied | fs.Failed {
-	match read(m, path) {
+	match m.read(path) {
 	case NoParent, Free:
 		return fs.NotFound{Path: path}
 	case UnderFile:
@@ -71,7 +72,7 @@ func ReadOwnership(m Memory, path string) fs.Ownership fails fs.NotFound | fs.De
 		}
 		let alloc = allocated(p.At.Text.Len())
 		let ino = p.At.Ino
-		let shared = sync.Modify(m.state, func(s memState) (int, memState) { (sharedBytes(s, ino, alloc), s) })
+		let shared = m.state.Modify(func(s memState) (int, memState) { (s.sharedBytes(ino, alloc), s) })
 		fs.Ownership{Allocated: alloc, Shared: shared, Method: fs.Extents}
 	}
 }
@@ -79,7 +80,7 @@ func ReadOwnership(m Memory, path string) fs.Ownership fails fs.NotFound | fs.De
 // sharedBytes is the bytes of the file of inode ino, alloc bytes in all,
 // that its live clone family shares.
 func sharedBytes(s memState, ino uint64, alloc int) int {
-	match familyOf(s, ino) {
+	match s.familyOf(ino) {
 	case option.Some[family] as f:
 		if f.Value.Bytes < alloc { f.Value.Bytes } else { alloc }
 	case option.None:
@@ -98,7 +99,7 @@ func Reflink(m Memory, from string, to string) fails fs.NotFound | fs.Denied | f
 	if volumeOf(m.mounts, filepath.Clean(from)) != volumeOf(m.mounts, filepath.Clean(to)) {
 		return fs.CrossDevice{From: from, To: to}
 	}
-	try raise(sync.Modify(m.state, func(s memState) (outcome, memState) { reflinking(s, from, to) }))
+	try m.state.Modify(func(s memState) (outcome, memState) { s.reflinking(from, to) }).raise()
 }
 
 func reflinking(s memState, from string, to string) (outcome, memState) {
@@ -127,7 +128,7 @@ func reflinking(s memState, from string, to string) (outcome, memState) {
 		if d.At.Dir {
 			return (Broken{Path: to, Reason: "is a directory"}, s)
 		}
-		st = leave(st, d.At.Ino)
+		st = st.leave(d.At.Ino)
 	case Free:
 	}
 	let text = joined(source.Text, source.More)
@@ -135,7 +136,7 @@ func reflinking(s memState, from string, to string) (outcome, memState) {
 	let mut next = st.nextIno + uint64(1)
 	let mut fams = st.families
 	let mut shares = st.shares
-	let fam = match familyOf(st, source.Ino) {
+	let fam = match st.familyOf(source.Ino) {
 	case option.Some[family] as live:
 		let id = maps.GetOr(shares, source.Ino, uint64(0))
 		fams[id] = family{Count: live.Value.Count + 1, Bytes: live.Value.Bytes}
@@ -149,20 +150,22 @@ func reflinking(s memState, from string, to string) (outcome, memState) {
 	}
 	shares[ino] = fam
 	let mut u = st.tree
-	u[g] = entry{Dir: false, Text: text, More: NoParts, Perm: fs.Perm(fs.Shared()), Ino: ino, ModSec: st.tick, AccessSec: st.tick}
-	(Changed, memState{tree: u, nextIno: next, tick: st.tick + int64(1), shares: shares, families: fams})
+	u[g] = entry{Dir: false, Text: text, More: NoParts, Perm: fs.Shared().Perm(), Ino: ino, ModSec: st.tick, AccessSec: st.tick}
+	let mut dinodes = st.durableInodes
+	dinodes[ino] = durableInode{Dir: false, Text: "", Perm: fs.Shared().Perm()}
+	(Changed, memState{..st, tree: u, nextIno: next, tick: st.tick + int64(1), shares: shares, families: fams, durableInodes: dinodes})
 }
 
 // UsedBytes is the space m's files take on their volume, as a host's
 // statfs reports it used by them: each file's bytes no clone shares, and
 // each live clone family's shared bytes once.
 func UsedBytes(m Memory) int {
-	sync.Modify(m.state, func(s memState) (int, memState) {
+	m.state.Modify(func(s memState) (int, memState) {
 		let mut used = 0
 		for _, e in s.tree {
 			if !e.Dir {
 				let alloc = allocated(joined(e.Text, e.More).Len())
-				used = used + alloc - sharedBytes(s, e.Ino, alloc)
+				used = used + alloc - s.sharedBytes(e.Ino, alloc)
 			}
 		}
 		for _, f in s.families {
@@ -178,7 +181,7 @@ func UsedBytes(m Memory) int {
 // shares nothing.
 law ReflinkFreesExclusive(text string, more string) {
 	let m = NewMemory()
-	let ok = reflinkFrees(m, text, more) catch {
+	let ok = m.reflinkFrees(text, more) catch {
 	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
 		return false
 	}
@@ -197,18 +200,18 @@ func reflinkFrees(m Memory, text string, more string) bool fails fs.NotFound | f
 	if oa.Shared != shared || ob.Shared != shared || oa.Allocated != ea.AllocatedBytes || ob.Allocated != eb.AllocatedBytes {
 		return false
 	}
-	let before = UsedBytes(m)
+	let before = m.UsedBytes()
 	try m.Remove("b")
-	let after = UsedBytes(m)
+	let after = m.UsedBytes()
 	let alone = try m.ReadOwnership("a")
-	before-after == fs.Exclusive(ob) && alone.Shared == 0 && after == ea.AllocatedBytes
+	before-after == ob.Exclusive() && alone.Shared == 0 && after == ea.AllocatedBytes
 }
 
 // ReflinkBreaksOnWrite: writing over a clone, or renaming a file over it,
 // ends its sharing, and a family of three keeps sharing after one leaves.
 law ReflinkBreaksOnWrite(text string) {
 	let m = NewMemory()
-	let ok = reflinkBreaks(m, if text == "" { "x" } else { text }) catch {
+	let ok = m.reflinkBreaks(if text == "" { "x" } else { text }) catch {
 	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
 		return false
 	}
@@ -247,7 +250,7 @@ func ReadDirEntries(m Memory, path string) []fs.DirChild fails fs.NotFound | fs.
 func ReadDirPage(m Memory, path string, from fs.DirCursor, limit int) fs.DirPage fails fs.NotFound | fs.Denied | fs.Failed {
 	let names = try m.ReadDir(path)
 	let l = if limit < 1 { 1 } else { limit }
-	let start = int(fs.CursorAt(from))
+	let start = int(from.CursorAt())
 	let begin = if start < 0 || start > names.Len() { names.Len() } else { start }
 	let end = if begin+l < names.Len() { begin + l } else { names.Len() }
 	let mut out = []fs.DirChild{}
@@ -261,7 +264,28 @@ func ReadDirPage(m Memory, path string, from fs.DirCursor, limit int) fs.DirPage
 // memState is the tree and its counters. shares maps the inode of each
 // file made by Reflink, or reflinked from, to its clone family, and
 // families holds each family's members and the bytes its members share.
-type memState { tree Map[string, entry], nextIno uint64, tick int64, shares Map[uint64, uint64], families Map[uint64, family] }
+type memState {
+	tree          Map[string, entry],
+	nextIno       uint64,
+	tick          int64,
+	shares        Map[uint64, uint64],
+	families      Map[uint64, family],
+	durableInodes Map[uint64, durableInode],
+	durableDirs   Map[uint64, Map[string, uint64]],
+	openFiles     Map[uint64, openEntry],
+	nextFD        uint64,
+}
+
+// durableInode is one inode on the disk: a directory or a file's durable
+// text and permission bits.
+type durableInode { Dir bool, Text string, Perm int }
+
+// openEntry is one open handle of a Memory file: the inode it writes and
+// the path it was opened at.
+type openEntry { Ino uint64, Path string }
+
+// memFile is an open writable file of a Memory.
+type memFile { state sync.Ref[memState], id uint64 } implements fs.File
 
 // family is one set of reflink clones: Count live members share their
 // first Bytes allocated bytes, the source's allocation when it was cloned.
@@ -325,9 +349,10 @@ type outcome = Changed{} | Missing{Path string} | Broken{Path string, Reason str
 // NewMemory is an empty Memory: its two roots and nothing in them.
 func NewMemory() Memory {
 	let mut t = Map[string, entry]{}
-	t["."] = entry{Dir: true, Text: "", More: NoParts, Perm: fs.Perm(fs.SharedDir()), Ino: uint64(1), ModSec: int64(1), AccessSec: int64(1)}
-	t["/"] = entry{Dir: true, Text: "", More: NoParts, Perm: fs.Perm(fs.SharedDir()), Ino: uint64(2), ModSec: int64(1), AccessSec: int64(1)}
-	Memory{state: sync.NewRef[memState](memState{tree: t, nextIno: uint64(3), tick: int64(2), shares: Map[uint64, uint64]{}, families: Map[uint64, family]{}}), mounts: []string{}}
+	t["."] = entry{Dir: true, Text: "", More: NoParts, Perm: fs.SharedDir().Perm(), Ino: uint64(1), ModSec: int64(1), AccessSec: int64(1)}
+	t["/"] = entry{Dir: true, Text: "", More: NoParts, Perm: fs.SharedDir().Perm(), Ino: uint64(2), ModSec: int64(1), AccessSec: int64(1)}
+	let (inodes, dirs) = durableOf(t)
+	Memory{state: sync.NewRef[memState](memState{tree: t, nextIno: uint64(3), tick: int64(2), shares: Map[uint64, uint64]{}, families: Map[uint64, family]{}, durableInodes: inodes, durableDirs: dirs, openFiles: Map[uint64, openEntry]{}, nextFD: uint64(1)}), mounts: []string{}}
 }
 
 type BadFixture { Path string, Reason string }
@@ -353,8 +378,8 @@ func checkFixturePath(p string) fails BadFixture {
 }
 
 func NewFixture(dirs []string, files Map[string, string]) Fixture fails BadFixture {
-	let dirPerm = fs.Perm(fs.SharedDir())
-	let filePerm = fs.Perm(fs.Shared())
+	let dirPerm = fs.SharedDir().Perm()
+	let filePerm = fs.Shared().Perm()
 	let mut t = Map[string, entry]{}
 	t["."] = entry{Dir: true, Text: "", More: NoParts, Perm: dirPerm, Ino: uint64(1), ModSec: int64(1), AccessSec: int64(1)}
 	t["/"] = entry{Dir: true, Text: "", More: NoParts, Perm: dirPerm, Ino: uint64(2), ModSec: int64(1), AccessSec: int64(1)}
@@ -405,10 +430,11 @@ func NewFixture(dirs []string, files Map[string, string]) Fixture fails BadFixtu
 // MemoryWith is a Memory that holds files: each path, its folders made,
 // holds its text. It is MemoryOf(NewFixture([]string{}, files)), for a
 // test that names only files.
-func MemoryWith(files Map[string, string]) Memory fails BadFixture { MemoryOf(try NewFixture([]string{}, files)) }
+func MemoryWith(files Map[string, string]) Memory fails BadFixture { (try NewFixture([]string{}, files)).MemoryOf() }
 
 func MemoryOf(f Fixture) Memory {
-	Memory{state: sync.NewRef[memState](memState{tree: f.entries, nextIno: f.nextIno, tick: f.tick, shares: Map[uint64, uint64]{}, families: Map[uint64, family]{}}), mounts: []string{}}
+	let (inodes, dirs) = durableOf(f.entries)
+	Memory{state: sync.NewRef[memState](memState{tree: f.entries, nextIno: f.nextIno, tick: f.tick, shares: Map[uint64, uint64]{}, families: Map[uint64, family]{}, durableInodes: inodes, durableDirs: dirs, openFiles: Map[uint64, openEntry]{}, nextFD: uint64(1)}), mounts: []string{}}
 }
 
 func fixtureRejected(dirs []string, files Map[string, string]) bool {
@@ -424,7 +450,7 @@ law FixtureBuildsMemory(text string) {
 	case BadFixture:
 		return false
 	}
-	let m = MemoryOf(f)
+	let m = f.MemoryOf()
 	let r1 = m.ReadFile("/a/c.txt") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
@@ -461,8 +487,13 @@ func NewVolumes(mounts []string) Memory {
 			kept = kept.Append(c)
 		}
 	}
+	m.markAllDurable()
 	Memory{state: m.state, mounts: kept}
 }
+
+// inMemoryDurable binds fs.Durable and the capabilities it includes to a
+// fresh Memory, so their laws run on it.
+let inMemoryDurable = context { fs.Files, fs.Writes, fs.Durable: NewMemory() }
 
 // volumeOf is the mount the cleaned path c is on: the longest of mounts at
 // or above c, or "" for the volume of the roots.
@@ -478,7 +509,7 @@ func volumeOf(mounts []string, c string) string {
 
 // ReadFile is the text of the file at path.
 func ReadFile(m Memory, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
-	match read(m, path) {
+	match m.read(path) {
 	case NoParent, Free:
 		return fs.NotFound{Path: path}
 	case UnderFile:
@@ -494,7 +525,7 @@ func ReadFile(m Memory, path string) string fails fs.NotFound | fs.Denied | fs.F
 // ReadDir is the names of the entries of the directory at path, sorted by
 // name.
 func ReadDir(m Memory, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
-	let names = sync.Modify(m.state, func(s memState) (option.Option[[]string], memState) {
+	let names = m.state.Modify(func(s memState) (option.Option[[]string], memState) {
 		match find(s.tree, path) {
 		case Taken as p:
 			if p.At.Dir {
@@ -510,7 +541,7 @@ func ReadDir(m Memory, path string) []string fails fs.NotFound | fs.Denied | fs.
 		return n.Value
 	case option.None:
 	}
-	match look(m, path) {
+	match m.look(path) {
 	case NoParent, Free:
 		fs.NotFound{Path: path}
 	case UnderFile, Taken:
@@ -522,7 +553,7 @@ func ReadDir(m Memory, path string) []string fails fs.NotFound | fs.Denied | fs.
 // directory), whether it is a directory, and its permission bits. It
 // reads the file as ReadFile does, so a Stat after appends joins them.
 func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
-	match read(m, path) {
+	match m.read(path) {
 	case NoParent, Free:
 		return fs.NotFound{Path: path}
 	case UnderFile:
@@ -551,7 +582,7 @@ func Lstat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Fai
 
 // ReadEntry returns non-following entry metadata for path.
 func ReadEntry(m Memory, path string) fs.Entry fails fs.NotFound | fs.Denied | fs.Failed {
-	match read(m, path) {
+	match m.read(path) {
 	case NoParent, Free:
 		return fs.NotFound{Path: path}
 	case UnderFile:
@@ -573,6 +604,18 @@ func ReadEntry(m Memory, path string) fs.Entry fails fs.NotFound | fs.Denied | f
 	}
 }
 
+// ReadEntryReportsLinkAndDistinctID: every stored entry of Memory reports
+// Nlink == 1, and distinct created files receive distinct FileIDs.
+law ReadEntryReportsLinkAndDistinctID(textA string, textB string) {
+	let m = NewMemory()
+	try m.WriteFile("a", textA)
+	try m.WriteFile("b", textB)
+	let ea = try m.ReadEntry("a")
+	let eb = try m.ReadEntry("b")
+	let ed = try m.ReadEntry(".")
+	ea.Nlink == 1 && eb.Nlink == 1 && ed.Nlink == 1 && ea.ID != eb.ID && ea.ID != ed.ID
+}
+
 func volumeDev(mounts []string, c string) uint64 {
 	let v = volumeOf(mounts, c)
 	if v == "" {
@@ -589,26 +632,434 @@ func volumeDev(mounts []string, c string) uint64 {
 // WriteFile makes the file at path hold text. A new file has mode
 // fs.Shared(); a file that was there keeps its mode.
 func WriteFile(m Memory, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
-	try raise(sync.Modify(m.state, func(s memState) (outcome, memState) { write(s, path, text, -1, false) }))
+	try m.state.Modify(func(s memState) (outcome, memState) { s.writeAndSync(path, text, -1) }).raise()
 }
 
 // WriteFileMode is WriteFile, but the file at path gets exactly mode.
 func WriteFileMode(m Memory, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {
-	let perm = fs.Perm(mode)
-	try raise(sync.Modify(m.state, func(s memState) (outcome, memState) { write(s, path, text, perm, false) }))
+	let perm = mode.Perm()
+	try m.state.Modify(func(s memState) (outcome, memState) { s.writeAndSync(path, text, perm) }).raise()
 }
 
 // AppendFile adds text at the end of the file at path, and makes the file,
 // with mode fs.Shared(), when there is none.
 func AppendFile(m Memory, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
-	try raise(sync.Modify(m.state, func(s memState) (outcome, memState) { write(s, path, text, -1, true) }))
+	try m.state.Modify(func(s memState) (outcome, memState) { s.writeAppend(path, text) }).raise()
+}
+
+// writeAppend is AppendFile's write and records a new inode's durable
+// metadata with empty text.
+func writeAppend(s memState, path string, text string) (outcome, memState) {
+	let (o, st) = s.write(path, text, -1, true)
+	match o {
+	case Changed:
+		return (o, st.ensureDurableInode(filepath.Clean(path)))
+	case Missing, Broken:
+		return (o, st)
+	}
+}
+
+// ensureDurableInode gives the file at cleaned path c a durable inode
+// record with empty text when it has none.
+func ensureDurableInode(s memState, c string) memState {
+	match s.tree.Get(c) {
+	case option.Some[entry] as e:
+		if s.durableInodes.Get(e.Value.Ino) != option.None {
+			return s
+		}
+		let mut di = s.durableInodes
+		di[e.Value.Ino] = durableInode{Dir: e.Value.Dir, Text: "", Perm: e.Value.Perm}
+		memState{..s, durableInodes: di}
+	case option.None:
+		s
+	}
+}
+
+// durableOf is the durable inode table and durable directory table of t.
+func durableOf(t Map[string, entry]) (Map[uint64, durableInode], Map[uint64, Map[string, uint64]]) {
+	let mut inodes = Map[uint64, durableInode]{}
+	for _, e in t {
+		let text = if e.Dir { "" } else { joined(e.Text, e.More) }
+		inodes[e.Ino] = durableInode{Dir: e.Dir, Text: text, Perm: e.Perm}
+	}
+	let mut dirs = Map[uint64, Map[string, uint64]]{}
+	for k, e in t {
+		if e.Dir {
+			dirs[e.Ino] = childrenInos(t, k)
+		}
+	}
+	(inodes, dirs)
+}
+
+// childPath is the path of name in directory dir.
+func childPath(dir string, name string) string {
+	if dir == "." {
+		name
+	} else if dir == "/" {
+		"/" + name
+	} else {
+		dir + "/" + name
+	}
+}
+
+// childrenInos maps each direct child's base name of directory c in t to
+// its inode.
+func childrenInos(t Map[string, entry], c string) Map[string, uint64] {
+	let mut kids = Map[string, uint64]{}
+	for name in children(t, c) {
+		match t.Get(childPath(c, name)) {
+		case option.Some[entry] as e:
+			kids[name] = e.Value.Ino
+		case option.None:
+		}
+	}
+	kids
+}
+
+// markAllDurable makes all of m's current tree durable, for NewVolumes.
+func markAllDurable(m Memory) {
+	let _ = m.state.Modify(func(s memState) (bool, memState) {
+		let (inodes, dirs) = durableOf(s.tree)
+		(true, memState{..s, durableInodes: inodes, durableDirs: dirs})
+	})
+}
+
+// syncParentDurable syncs the parent directory entry of cleaned path c.
+func syncParentDurable(s memState, c string) memState {
+	if isRoot(c) {
+		return s
+	}
+	let p = filepath.Dir(c)
+	match s.tree.Get(p) {
+	case option.Some[entry] as e:
+		if !e.Value.Dir {
+			return s
+		}
+		let mut di = s.durableInodes
+		di[e.Value.Ino] = durableInode{Dir: true, Text: "", Perm: e.Value.Perm}
+		let mut dd = s.durableDirs
+		dd[e.Value.Ino] = childrenInos(s.tree, p)
+		memState{..s, durableInodes: di, durableDirs: dd}
+	case option.None:
+		s
+	}
+}
+
+// openResult is the outcome of CreateNew, OpenExisting and OpenAppend.
+type openResult = Opened{FD uint64} | OpenMissing{Path string} | OpenBroken{Path string, Reason string} | OpenExists{Path string}
+
+// openingNewHandle adds an open handle for ino at path to s.
+func openingNewHandle(s memState, ino uint64, path string) (uint64, memState) {
+	let fd = s.nextFD
+	let mut opens = s.openFiles
+	opens[fd] = openEntry{Ino: ino, Path: path}
+	(fd, memState{..s, openFiles: opens, nextFD: fd + uint64(1)})
+}
+
+// creatingNew is CreateNew over s.
+func creatingNew(s memState, path string, perm int) (openResult, memState) {
+	let c = filepath.Clean(path)
+	match find(s.tree, path) {
+	case NoParent:
+		return (OpenMissing{Path: path}, s)
+	case UnderFile:
+		return (OpenBroken{Path: path, Reason: "not a directory"}, s)
+	case Taken:
+		return (OpenExists{Path: path}, s)
+	case Free:
+		let ino = s.nextIno
+		let mut u = s.tree
+		u[c] = entry{Dir: false, Text: "", More: NoParts, Perm: perm, Ino: ino, ModSec: s.tick, AccessSec: s.tick}
+		let mut di = s.durableInodes
+		di[ino] = durableInode{Dir: false, Text: "", Perm: perm}
+		let st = memState{..s, tree: u, nextIno: ino + uint64(1), tick: s.tick + int64(1), durableInodes: di}
+		let (fd, out) = st.openingNewHandle(ino, path)
+		return (Opened{FD: fd}, out)
+	}
+}
+
+// openingExisting is OpenExisting over s.
+func openingExisting(s memState, path string) (openResult, memState) {
+	let c = filepath.Clean(path)
+	match find(s.tree, path) {
+	case NoParent, Free:
+		return (OpenMissing{Path: path}, s)
+	case UnderFile:
+		return (OpenBroken{Path: path, Reason: "not a directory"}, s)
+	case Taken as p:
+		if p.At.Dir {
+			return (OpenBroken{Path: path, Reason: "is a directory"}, s)
+		}
+		let mut u = s.tree
+		u[c] = entry{Dir: false, Text: "", More: NoParts, Perm: p.At.Perm, Ino: p.At.Ino, ModSec: s.tick, AccessSec: p.At.AccessSec}
+		let st = memState{..s, tree: u, tick: s.tick + int64(1)}
+		let (fd, out) = st.openingNewHandle(p.At.Ino, path)
+		return (Opened{FD: fd}, out)
+	}
+}
+
+// openingAppend is OpenAppend over s.
+func openingAppend(s memState, path string, perm int) (openResult, memState) {
+	let c = filepath.Clean(path)
+	match find(s.tree, path) {
+	case NoParent:
+		return (OpenMissing{Path: path}, s)
+	case UnderFile:
+		return (OpenBroken{Path: path, Reason: "not a directory"}, s)
+	case Taken as p:
+		if p.At.Dir {
+			return (OpenBroken{Path: path, Reason: "is a directory"}, s)
+		}
+		let (fd, out) = s.openingNewHandle(p.At.Ino, path)
+		return (Opened{FD: fd}, out)
+	case Free:
+		let ino = s.nextIno
+		let mut u = s.tree
+		u[c] = entry{Dir: false, Text: "", More: NoParts, Perm: perm, Ino: ino, ModSec: s.tick, AccessSec: s.tick}
+		let mut di = s.durableInodes
+		di[ino] = durableInode{Dir: false, Text: "", Perm: perm}
+		let st = memState{..s, tree: u, nextIno: ino + uint64(1), tick: s.tick + int64(1), durableInodes: di}
+		let (fd, out) = st.openingNewHandle(ino, path)
+		return (Opened{FD: fd}, out)
+	}
+}
+
+// CreateNew opens a new file at path, made with exactly mode.
+func CreateNew(m Memory, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
+	let perm = mode.Perm()
+	let r = m.state.Modify(func(s memState) (openResult, memState) { s.creatingNew(path, perm) })
+	match r {
+	case Opened as o:
+		return memFile{state: m.state, id: o.FD}
+	case OpenMissing as x:
+		return fs.NotFound{Path: x.Path}
+	case OpenBroken as b:
+		return fs.Failed{Path: b.Path, Reason: b.Reason}
+	case OpenExists as e:
+		return fs.Exists{Path: e.Path}
+	}
+}
+
+// OpenExisting opens the file at path for writing and empties it.
+func OpenExisting(m Memory, path string) fs.File fails fs.NotFound | fs.Denied | fs.Failed {
+	let r = m.state.Modify(func(s memState) (openResult, memState) { s.openingExisting(path) })
+	match r {
+	case Opened as o:
+		return memFile{state: m.state, id: o.FD}
+	case OpenMissing as x:
+		return fs.NotFound{Path: x.Path}
+	case OpenBroken as b:
+		return fs.Failed{Path: b.Path, Reason: b.Reason}
+	case OpenExists as e:
+		return fs.Failed{Path: e.Path, Reason: "file exists"}
+	}
+}
+
+// OpenAppend opens the file at path for appending.
+func OpenAppend(m Memory, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed {
+	let perm = mode.Perm()
+	let r = m.state.Modify(func(s memState) (openResult, memState) { s.openingAppend(path, perm) })
+	match r {
+	case Opened as o:
+		return memFile{state: m.state, id: o.FD}
+	case OpenMissing as x:
+		return fs.NotFound{Path: x.Path}
+	case OpenBroken as b:
+		return fs.Failed{Path: b.Path, Reason: b.Reason}
+	case OpenExists as e:
+		return fs.Failed{Path: e.Path, Reason: "file exists"}
+	}
+}
+
+// newFileResult is the outcome of WriteNewFile.
+type newFileResult = NewFileMade{} | NewFileMissing{Path string} | NewFileBroken{Path string, Reason string} | NewFileExists{Path string}
+
+// writingNewFile is WriteNewFile over s.
+func writingNewFile(s memState, path string, text string, perm int) (newFileResult, memState) {
+	let c = filepath.Clean(path)
+	match find(s.tree, path) {
+	case NoParent:
+		return (NewFileMissing{Path: path}, s)
+	case UnderFile:
+		return (NewFileBroken{Path: path, Reason: "not a directory"}, s)
+	case Taken:
+		return (NewFileExists{Path: path}, s)
+	case Free:
+		let ino = s.nextIno
+		let mut u = s.tree
+		u[c] = entry{Dir: false, Text: text, More: NoParts, Perm: perm, Ino: ino, ModSec: s.tick, AccessSec: s.tick}
+		let mut di = s.durableInodes
+		di[ino] = durableInode{Dir: false, Text: text, Perm: perm}
+		let st = memState{..s, tree: u, nextIno: ino + uint64(1), tick: s.tick + int64(1), durableInodes: di}
+		return (NewFileMade, st.syncParentDurable(c))
+	}
+}
+
+// WriteNewFile creates path exclusively, writes text, and syncs the file
+// and its parent directory.
+func WriteNewFile(m Memory, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
+	let perm = mode.Perm()
+	let r = m.state.Modify(func(s memState) (newFileResult, memState) { s.writingNewFile(path, text, perm) })
+	match r {
+	case NewFileMade:
+		return
+	case NewFileMissing as x:
+		return fs.NotFound{Path: x.Path}
+	case NewFileBroken as b:
+		return fs.Failed{Path: b.Path, Reason: b.Reason}
+	case NewFileExists as e:
+		return fs.Exists{Path: e.Path}
+	}
+}
+
+// writeDurableTo is WriteDurable over s: write, sync the new file inode,
+// then sync its parent directory.
+func writeDurableTo(s memState, path string, text string, perm int) (outcome, memState) {
+	let (o, st) = s.write(path, text, perm, false)
+	match o {
+	case Changed:
+		let c = filepath.Clean(path)
+		let withFile = st.syncFileAt(c)
+		let withDir = withFile.syncParentDurable(c)
+		(Changed, withDir)
+	case Missing, Broken:
+		(o, st)
+	}
+}
+
+// WriteDurable replaces path with text and syncs the file and its parent
+// directory.
+func WriteDurable(m Memory, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
+	try m.state.Modify(func(s memState) (outcome, memState) { s.writeDurableTo(path, text, -1) }).raise()
+}
+
+// WriteDurableMode is WriteDurable with exactly mode.
+func WriteDurableMode(m Memory, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {
+	let perm = mode.Perm()
+	try m.state.Modify(func(s memState) (outcome, memState) { s.writeDurableTo(path, text, perm) }).raise()
+}
+
+// SyncFile syncs the file inode at path.
+func SyncFile(m Memory, path string) fails fs.NotFound | fs.Denied | fs.Failed {
+	try m.state.Modify(func(s memState) (outcome, memState) {
+		let c = filepath.Clean(path)
+		match find(s.tree, path) {
+		case NoParent, Free:
+			(Missing{Path: path}, s)
+		case UnderFile:
+			(Broken{Path: path, Reason: "not a directory"}, s)
+		case Taken as p:
+			if p.At.Dir {
+				(Broken{Path: path, Reason: "is a directory"}, s)
+			} else {
+				(Changed, s.syncFileAt(c))
+			}
+		}
+	}).raise()
+}
+
+// SyncDir syncs the directory inode and entries at path.
+func SyncDir(m Memory, path string) fails fs.NotFound | fs.Denied | fs.Failed {
+	try m.state.Modify(func(s memState) (outcome, memState) {
+		let c = filepath.Clean(path)
+		match find(s.tree, path) {
+		case NoParent, Free:
+			(Missing{Path: path}, s)
+		case UnderFile:
+			(Broken{Path: path, Reason: "not a directory"}, s)
+		case Taken as p:
+			if !p.At.Dir {
+				(Broken{Path: path, Reason: "not a directory"}, s)
+			} else {
+				let mut di = s.durableInodes
+				di[p.At.Ino] = durableInode{Dir: true, Text: "", Perm: p.At.Perm}
+				let mut dd = s.durableDirs
+				dd[p.At.Ino] = childrenInos(s.tree, c)
+				(Changed, memState{..s, durableInodes: di, durableDirs: dd})
+			}
+		}
+	}).raise()
+}
+
+// badFileDescriptor is an invalid or crashed open file handle.
+func badFileDescriptor(path string) option.Option[fs.Failed] {
+	option.Some[fs.Failed]{Value: fs.Failed{Path: path, Reason: "bad file descriptor"}}
+}
+
+// Write writes text at the end of f's file.
+func Write(f memFile, text string) fails fs.Denied | fs.Failed {
+	let bad = f.state.Modify(func(s memState) (option.Option[fs.Failed], memState) {
+		match s.openFiles.Get(f.id) {
+		case option.None:
+			(badFileDescriptor(""), s)
+		case option.Some[openEntry] as oe:
+			let mut found = false
+			let mut u = s.tree
+			for k, e in s.tree {
+				if !found && !e.Dir && e.Ino == oe.Value.Ino {
+					u[k] = entry{Dir: false, Text: e.Text, More: Part{Text: text, Before: e.More}, Perm: e.Perm, Ino: e.Ino, ModSec: s.tick, AccessSec: e.AccessSec}
+					found = true
+				}
+			}
+			if !found {
+				(badFileDescriptor(oe.Value.Path), s)
+			} else {
+				(option.None, memState{..s, tree: u, tick: s.tick + int64(1)})
+			}
+		}
+	})
+	match bad {
+	case option.Some[fs.Failed] as x:
+		return x.Value
+	case option.None:
+	}
+}
+
+// syncOpenFile syncs the open file handle's inode.
+func syncOpenFile(f memFile) fails fs.Denied | fs.Failed {
+	let bad = f.state.Modify(func(s memState) (option.Option[fs.Failed], memState) {
+		match s.openFiles.Get(f.id) {
+		case option.None:
+			(badFileDescriptor(""), s)
+		case option.Some[openEntry] as oe:
+			let mut found = false
+			let mut di = s.durableInodes
+			for _, e in s.tree {
+				if !found && !e.Dir && e.Ino == oe.Value.Ino {
+					di[e.Ino] = durableInode{Dir: false, Text: joined(e.Text, e.More), Perm: e.Perm}
+					found = true
+				}
+			}
+			if !found {
+				(badFileDescriptor(oe.Value.Path), s)
+			} else {
+				(option.None, memState{..s, durableInodes: di})
+			}
+		}
+	})
+	match bad {
+	case option.Some[fs.Failed] as x:
+		return x.Value
+	case option.None:
+	}
+}
+
+// Sync syncs the file's data and metadata.
+func Sync(f memFile) fails fs.Denied | fs.Failed { try f.syncOpenFile() }
+
+// SyncData syncs the file's data and the metadata needed to read it.
+func SyncData(f memFile) fails fs.Denied | fs.Failed { try f.syncOpenFile() }
+
+// Close closes the open file handle, once.
+func Close(f own memFile) {
+	f.state.Update(func(s memState) memState { memState{..s, openFiles: s.openFiles.Delete(f.id)} })
 }
 
 // Mkdir makes the one directory path with exactly mode when nothing is
 // there, and fails fs.Exists when something is.
 func Mkdir(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
-	let perm = fs.Perm(mode)
-	let made = sync.Modify(m.state, func(s memState) (outcome, memState) {
+	let perm = mode.Perm()
+	let made = m.state.Modify(func(s memState) (outcome, memState) {
 		let mut u = s.tree
 		match find(s.tree, path) {
 		case NoParent:
@@ -618,8 +1069,11 @@ func Mkdir(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | 
 		case Taken:
 			(Broken{Path: path, Reason: "file exists"}, s)
 		case Free:
-			u[filepath.Clean(path)] = entry{Dir: true, Text: "", More: NoParts, Perm: perm, Ino: s.nextIno, ModSec: s.tick, AccessSec: s.tick}
-			(Changed, memState{..s, tree: u, nextIno: s.nextIno + uint64(1), tick: s.tick + int64(1)})
+			let ino = s.nextIno
+			u[filepath.Clean(path)] = entry{Dir: true, Text: "", More: NoParts, Perm: perm, Ino: ino, ModSec: s.tick, AccessSec: s.tick}
+			let mut di = s.durableInodes
+			di[ino] = durableInode{Dir: true, Text: "", Perm: perm}
+			(Changed, memState{..s, tree: u, nextIno: s.nextIno + uint64(1), tick: s.tick + int64(1), durableInodes: di})
 		}
 	})
 	match made {
@@ -629,27 +1083,27 @@ func Mkdir(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | 
 		}
 	case Changed, Missing:
 	}
-	try raise(made)
+	try made.raise()
 }
 
 // MkdirAll makes the directory path and each missing parent, with mode
 // fs.SharedDir(). A directory that is there already is no failure.
 func MkdirAll(m Memory, path string) fails fs.Denied | fs.Failed {
-	let perm = fs.Perm(fs.SharedDir())
-	try raiseFailed(sync.Modify(m.state, func(s memState) (outcome, memState) { mkdirAll(s, path, perm) }))
+	let perm = fs.SharedDir().Perm()
+	try m.state.Modify(func(s memState) (outcome, memState) { s.mkdirAll(path, perm) }).raiseFailed()
 }
 
 // MkdirAllMode is MkdirAll, but each directory it makes gets exactly mode.
 // A directory that is there keeps its mode.
 func MkdirAllMode(m Memory, path string, mode fs.Mode) fails fs.Denied | fs.Failed {
-	let perm = fs.Perm(mode)
-	try raiseFailed(sync.Modify(m.state, func(s memState) (outcome, memState) { mkdirAll(s, path, perm) }))
+	let perm = mode.Perm()
+	try m.state.Modify(func(s memState) (outcome, memState) { s.mkdirAll(path, perm) }).raiseFailed()
 }
 
 // Chmod gives the file or directory at path exactly mode.
 func Chmod(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {
-	let perm = fs.Perm(mode)
-	try raise(sync.Modify(m.state, func(s memState) (outcome, memState) {
+	let perm = mode.Perm()
+	try m.state.Modify(func(s memState) (outcome, memState) {
 		let at = find(s.tree, path)
 		let mut u = s.tree
 		match at {
@@ -661,12 +1115,12 @@ func Chmod(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | 
 			u[filepath.Clean(path)] = entry{Dir: p.At.Dir, Text: p.At.Text, More: p.At.More, Perm: perm, Ino: p.At.Ino, ModSec: p.At.ModSec, AccessSec: p.At.AccessSec}
 			(Changed, memState{..s, tree: u, nextIno: s.nextIno, tick: s.tick})
 		}
-	}))
+	}).raise()
 }
 
 // Remove removes the file, or the empty directory, at path.
 func Remove(m Memory, path string) fails fs.NotFound | fs.Denied | fs.Failed {
-	try raise(sync.Modify(m.state, func(s memState) (outcome, memState) {
+	try m.state.Modify(func(s memState) (outcome, memState) {
 		let c = filepath.Clean(path)
 		let at = find(s.tree, path)
 		let mut u = s.tree
@@ -683,9 +1137,9 @@ func Remove(m Memory, path string) fails fs.NotFound | fs.Denied | fs.Failed {
 				return (Broken{Path: path, Reason: "directory not empty"}, s)
 			}
 			u = u.Delete(c)
-			(Changed, leave(memState{..s, tree: u, nextIno: s.nextIno, tick: s.tick}, p.At.Ino))
+			(Changed, (memState{..s, tree: u, nextIno: s.nextIno, tick: s.tick}).leave(p.At.Ino))
 		}
-	}))
+	}).raise()
 }
 
 // Rename moves the file or directory at from to to, and replaces a file at
@@ -698,7 +1152,7 @@ func Remove(m Memory, path string) fails fs.NotFound | fs.Denied | fs.Failed {
 // nothing.
 func Rename(m Memory, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice {
 	let apart = volumeOf(m.mounts, filepath.Clean(from)) != volumeOf(m.mounts, filepath.Clean(to))
-	try raise(sync.Modify(m.state, func(s memState) (outcome, memState) {
+	try m.state.Modify(func(s memState) (outcome, memState) {
 		let o = renaming(s.tree, from, to)
 		match o {
 		case Missing, Broken:
@@ -713,10 +1167,10 @@ func Rename(m Memory, from string, to string) fails fs.NotFound | fs.Denied | fs
 				case NoParent, UnderFile, Free:
 					uint64(0)
 				}
-				(o, leave(memState{..s, tree: move(s.tree, filepath.Clean(from), filepath.Clean(to)), nextIno: s.nextIno, tick: s.tick}, replaced))
+				(o, (memState{..s, tree: move(s.tree, filepath.Clean(from), filepath.Clean(to)), nextIno: s.nextIno, tick: s.tick}).leave(replaced))
 			}
 		}
-	}))
+	}).raise()
 	if apart {
 		return fs.CrossDevice{From: from, To: to}
 	}
@@ -813,14 +1267,14 @@ law AppendAddsOnePart(written string, more string) {
 	let m = NewMemory()
 	try m.WriteFile("log", written)
 	try m.AppendFile("log", more)
-	let (kept, parts) = appended(m, "log")
-	kept == written && onePart(parts, more)
+	let (kept, parts) = m.appended("log")
+	kept == written && parts.onePart(more)
 }
 
 // appended is the text and the parts of the file at path as the tree
 // holds them, before a read joins them.
 func appended(m Memory, path string) (string, parts) {
-	match look(m, path) {
+	match m.look(path) {
 	case Taken as p:
 		return (p.At.Text, p.At.More)
 	case NoParent, UnderFile, Free:
@@ -832,7 +1286,7 @@ func appended(m Memory, path string) (string, parts) {
 func onePart(parts parts, text string) bool {
 	match parts {
 	case Part as p:
-		p.Text == text && noParts(p.Before)
+		p.Text == text && p.Before.noParts()
 	case NoParts:
 		false
 	}
@@ -863,13 +1317,363 @@ law ModeIsKept(path string, text string, more string) {
 	try m.WriteFile(path, more)
 	try m.AppendFile(path, more)
 	let info = try m.Stat(path)
-	info.Perm == fs.Perm(fs.Private())
+	info.Perm == fs.Private().Perm()
+}
+
+// crashMix combines two integer seeds into a nonnegative hash.
+func crashMix(a int, b int) int {
+	let p = 1000003
+	let x = ((a % p) + p) % p
+	let y = ((b % p) + p) % p
+	(x*7919 + y) % p
+}
+
+// crashNameHash mixes name's characters into seed, deterministically.
+func crashNameHash(name string, seed int) int {
+	let alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+	let mut h = seed
+	let mut i = 0
+	for i < name.Len() {
+		let ch = strings.Slice(name, i, i+1)
+		h = (h*31 + strings.Index(alphabet, ch) + 2) % 1000003
+		i = i + 1
+	}
+	h
+}
+
+// crashHash is the deterministic hash of cut, ino and name.
+func crashHash(cut int, ino uint64, name string) int {
+	let seed = crashMix(cut, int(ino%uint64(1000003)))
+	crashNameHash(name, seed)
+}
+
+// crashBit reports whether the unsynced change of name in directory ino
+// reached the disk at crash cut.
+func crashBit(cut int, ino uint64, name string) bool {
+	crashHash(cut, ino, name)%2 == 0
+}
+
+// crashMeta is the kind (Dir) and permission bits of inode ino on disk:
+// durableInodes when it has them, else the live entry's, else a file
+// Shared.
+func crashMeta(s memState, liveByIno Map[uint64, entry], ino uint64) (bool, int) {
+	match s.durableInodes.Get(ino) {
+	case option.Some[durableInode] as di:
+		return (di.Value.Dir, di.Value.Perm)
+	case option.None:
+	}
+	match liveByIno.Get(ino) {
+	case option.Some[entry] as e:
+		return (e.Value.Dir, e.Value.Perm)
+	case option.None:
+		(false, fs.Shared().Perm())
+	}
+}
+
+// crashTimes are the modification and access seconds of ino.
+func crashTimes(liveByIno Map[uint64, entry], ino uint64, tick int64) (int64, int64) {
+	match liveByIno.Get(ino) {
+	case option.Some[entry] as e:
+		(e.Value.ModSec, e.Value.AccessSec)
+	case option.None:
+		(tick, tick)
+	}
+}
+
+// crashText is the text of file inode ino after a crash at cut.
+func crashText(s memState, liveByIno Map[uint64, entry], ino uint64, cut int) string {
+	let d = match s.durableInodes.Get(ino) {
+	case option.Some[durableInode] as di:
+		if di.Value.Dir { "" } else { di.Value.Text }
+	case option.None:
+		""
+	}
+	match liveByIno.Get(ino) {
+	case option.None:
+		return d
+	case option.Some[entry] as le:
+		let l = joined(le.Value.Text, le.Value.More)
+		if cut == 0 || l == d {
+			return d
+		}
+		if strings.HasPrefix(l, d) {
+			let rest = strings.Slice(l, d.Len(), l.Len())
+			let k = crashHash(cut, ino, "") % (rest.Len() + 1)
+			return d + strings.Slice(rest, 0, k)
+		}
+		let k = crashHash(cut, ino, "") % (l.Len() + 1)
+		return strings.Slice(l, 0, k)
+	}
+}
+
+// crashChildren is the child map of directory ino after a crash at cut:
+// strictly durableDirs when cut is 0; otherwise each unsynced change
+// between durableDirs and live chooses persistence by crashBit.
+func crashChildren(durable Map[string, uint64], live Map[string, uint64], cut int, ino uint64) Map[string, uint64] {
+	let mut out = Map[string, uint64]{}
+	if cut == 0 {
+		for name, child in durable {
+			out[name] = child
+		}
+		return out
+	}
+	for name, child in durable {
+		match live.Get(name) {
+		case option.None:
+			if !crashBit(cut, ino, name) {
+				out[name] = child
+			}
+		case option.Some[uint64] as l:
+			if l.Value == child {
+				out[name] = child
+			} else if crashBit(cut, ino, name) {
+				out[name] = l.Value
+			} else {
+				out[name] = child
+			}
+		}
+	}
+	for name, child in live {
+		if durable.Get(name) == option.None && crashBit(cut, ino, name) {
+			out[name] = child
+		}
+	}
+	out
+}
+
+// crashState rebuilds s's tree, durable tables and handles as after power
+// loss at cut.
+func crashState(s memState, cut int) memState {
+	let mut liveByIno = Map[uint64, entry]{}
+	for _, e in s.tree {
+		liveByIno[e.Ino] = e
+	}
+	let mut liveDirs = Map[uint64, Map[string, uint64]]{}
+	for k, e in s.tree {
+		if !isRoot(k) {
+			let parent = filepath.Dir(k)
+			match s.tree.Get(parent) {
+			case option.Some[entry] as pe:
+				if pe.Value.Dir {
+					let mut kids = match liveDirs.Get(pe.Value.Ino) {
+					case option.Some[Map[string, uint64]] as m:
+						m.Value
+					case option.None:
+						Map[string, uint64]{}
+					}
+					kids[filepath.Base(k)] = e.Ino
+					liveDirs[pe.Value.Ino] = kids
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut tree = Map[string, entry]{}
+	let mut dinodes = Map[uint64, durableInode]{}
+	let mut ddirs = Map[uint64, Map[string, uint64]]{}
+	let (_, rootDotPerm) = s.crashMeta(liveByIno, uint64(1))
+	let (_, rootSlashPerm) = s.crashMeta(liveByIno, uint64(2))
+	let (rootDotMod, rootDotAcc) = crashTimes(liveByIno, uint64(1), s.tick)
+	let (rootSlashMod, rootSlashAcc) = crashTimes(liveByIno, uint64(2), s.tick)
+	tree["."] = entry{Dir: true, Text: "", More: NoParts, Perm: rootDotPerm, Ino: uint64(1), ModSec: rootDotMod, AccessSec: rootDotAcc}
+	tree["/"] = entry{Dir: true, Text: "", More: NoParts, Perm: rootSlashPerm, Ino: uint64(2), ModSec: rootSlashMod, AccessSec: rootSlashAcc}
+	let mut workIno = []uint64{uint64(1), uint64(2)}
+	let mut workPath = []string{".", "/"}
+	let mut i = 0
+	for i < workIno.Len() {
+		let dirIno = workIno[i]
+		let dirPath = workPath[i]
+		let durable = match s.durableDirs.Get(dirIno) {
+		case option.Some[Map[string, uint64]] as m:
+			m.Value
+		case option.None:
+			Map[string, uint64]{}
+		}
+		let live = match liveDirs.Get(dirIno) {
+		case option.Some[Map[string, uint64]] as m:
+			m.Value
+		case option.None:
+			Map[string, uint64]{}
+		}
+		let chosen = crashChildren(durable, live, cut, dirIno)
+		ddirs[dirIno] = chosen
+		let (_, dirPerm) = s.crashMeta(liveByIno, dirIno)
+		dinodes[dirIno] = durableInode{Dir: true, Text: "", Perm: dirPerm}
+		for name, childIno in chosen {
+			let cp = childPath(dirPath, name)
+			let (childDir, childPerm) = s.crashMeta(liveByIno, childIno)
+			let (mod, acc) = crashTimes(liveByIno, childIno, s.tick)
+			if childDir {
+				tree[cp] = entry{Dir: true, Text: "", More: NoParts, Perm: childPerm, Ino: childIno, ModSec: mod, AccessSec: acc}
+				workIno = workIno.Append(childIno)
+				workPath = workPath.Append(cp)
+			} else {
+				let text = s.crashText(liveByIno, childIno, cut)
+				tree[cp] = entry{Dir: false, Text: text, More: NoParts, Perm: childPerm, Ino: childIno, ModSec: mod, AccessSec: acc}
+				dinodes[childIno] = durableInode{Dir: false, Text: text, Perm: childPerm}
+			}
+		}
+		i = i + 1
+	}
+	memState{tree: tree, nextIno: s.nextIno, tick: s.tick, shares: s.shares, families: s.families, durableInodes: dinodes, durableDirs: ddirs, openFiles: Map[uint64, openEntry]{}, nextFD: s.nextFD}
+}
+
+// Crash rebuilds m as after a power loss at cut: cut 0 rolls all
+// unsynced file bytes and directory entries back, any other cut keeps
+// synced state and deterministically draws unsynced persistence.
+func Crash(m Memory, cut int) {
+	m.state.Update(func(s memState) memState { s.crashState(cut) })
+}
+
+// seededCrashMemory is a fresh Memory with a durable directory "d" holding
+// the durable file "d/a" of oldText.
+func seededCrashMemory(oldText string) Memory fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
+	let m = NewMemory()
+	try m.Mkdir("d", fs.PrivateDir())
+	try m.SyncDir(".")
+	try m.WriteDurable("d/a", oldText)
+	m
+}
+
+// crashKeepsChecks runs CrashKeepsSyncedAndDropsUnsynced's cases.
+func crashKeepsChecks(old string, fresh string, added string, cut int) bool fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice | fs.Exists {
+	let m1 = try seededCrashMemory(old)
+	m1.Crash(0)
+	if try m1.ReadFile("d/a") != old {
+		return false
+	}
+	let m1b = try seededCrashMemory(old)
+	m1b.Crash(cut)
+	if try m1b.ReadFile("d/a") != old {
+		return false
+	}
+	let m2 = try seededCrashMemory(old)
+	try m2.WriteFile("d/a", fresh)
+	m2.Crash(0)
+	if try m2.ReadFile("d/a") != old {
+		return false
+	}
+	let m2b = try seededCrashMemory(old)
+	try m2b.WriteFile("d/a", fresh)
+	m2b.Crash(cut)
+	let got2 = try m2b.ReadFile("d/a")
+	if cut == 0 {
+		if got2 != old {
+			return false
+		}
+	} else if got2 != old && got2 != fresh {
+		return false
+	}
+	let m3 = try seededCrashMemory(old)
+	let f = try m3.CreateNew("d/u", fs.Private())
+	try f.Write(fresh)
+	f.Close()
+	try m3.Rename("d/u", "d/a")
+	try m3.SyncDir("d")
+	m3.Crash(0)
+	if try m3.ReadFile("d/a") != "" {
+		return false
+	}
+	let m4 = try seededCrashMemory(old)
+	try m4.AppendFile("d/a", added)
+	m4.Crash(0)
+	if try m4.ReadFile("d/a") != old {
+		return false
+	}
+	let m4b = try seededCrashMemory(old)
+	try m4b.AppendFile("d/a", added)
+	try m4b.SyncFile("d/a")
+	m4b.Crash(cut)
+	if try m4b.ReadFile("d/a") != old+added {
+		return false
+	}
+	let m4c = try seededCrashMemory(old)
+	let g = try m4c.OpenAppend("d/a", fs.Private())
+	try g.Write(added)
+	try g.SyncData()
+	g.Close()
+	m4c.Crash(0)
+	if try m4c.ReadFile("d/a") != old+added {
+		return false
+	}
+	let m4d = try seededCrashMemory(old)
+	let h = try m4d.OpenAppend("d/a", fs.Private())
+	try h.Write(added)
+	try h.SyncData()
+	h.Close()
+	m4d.Crash(cut)
+	try m4d.ReadFile("d/a") == old+added
+}
+
+// CrashKeepsSyncedAndDropsUnsynced: durable writes and synced appends
+// survive a crash; unsynced file data and directory entries roll back
+// strictly at cut 0 and never mix at any other cut.
+law CrashKeepsSyncedAndDropsUnsynced(oldText string, newText string, app string, cut int) {
+	crashKeepsChecks(oldText+"old", newText+"new", app+"app", cut) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice, fs.Exists:
+		return false
+	}
+}
+
+// contender creates lock exclusively, writes payload, syncs and closes;
+// 1 is a winner, 0 a loser (Exists naming lock), -1 another failure.
+func contender(m Memory, payload string) int {
+	let f = m.CreateNew("lock", fs.Private()) catch {
+	case fs.Exists as x:
+		if x.Path != "lock" {
+			return -1
+		}
+		return 0
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return -1
+	}
+	f.Write(payload) catch {
+	case fs.Denied, fs.Failed:
+		f.Close()
+		return -1
+	}
+	f.Sync() catch {
+	case fs.Denied, fs.Failed:
+		f.Close()
+		return -1
+	}
+	f.Close()
+	1
+}
+
+// concurrentCreateNew runs two contenders racing CreateNew("lock").
+func concurrentCreateNew(payloadA string, payloadB string) bool fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
+	let m = NewMemory()
+	let ta = task.Go() { m.contender(payloadA) }
+	let tb = task.Go() { m.contender(payloadB) }
+	let a = ta.Wait()
+	let b = tb.Wait()
+	if !((a == 1 && b == 0) || (a == 0 && b == 1)) {
+		return false
+	}
+	let winner = if a == 1 { payloadA } else { payloadB }
+	if try m.ReadFile("lock") != winner {
+		return false
+	}
+	try m.SyncDir(".")
+	m.Crash(0)
+	try m.ReadFile("lock") == winner
+}
+
+// ConcurrentCreateNewAdmitsExactlyOne: two tasks racing CreateNew of one
+// path on a shared Memory admit exactly one winner and one Exists, and
+// the winner's synced payload survives Crash(m, 0).
+law ConcurrentCreateNewAdmitsExactlyOne(payloadA string, payloadB string) {
+	concurrentCreateNew(payloadA+"A", payloadB+"B") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.Exists:
+		return false
+	}
 }
 
 // read is look, but a file's appended parts are joined into its Text
 // first, and the join is kept: the next read of the file copies nothing.
 func read(m Memory, path string) place {
-	sync.Modify(m.state, func(s memState) (place, memState) {
+	m.state.Modify(func(s memState) (place, memState) {
 		let at = find(s.tree, path)
 		let mut u = s.tree
 		match at {
@@ -909,7 +1713,7 @@ func joined(text string, more parts) string {
 
 // look is the place of path in m's tree.
 func look(m Memory, path string) place {
-	sync.Modify(m.state, func(s memState) (place, memState) { (find(s.tree, path), s) })
+	m.state.Modify(func(s memState) (place, memState) { (find(s.tree, path), s) })
 }
 
 // raise fails with the failure o names, if any.
@@ -998,7 +1802,7 @@ func write(s memState, path string, text string, perm int, add bool) (outcome, m
 	case UnderFile:
 		(Broken{Path: path, Reason: "not a directory"}, s)
 	case Free:
-		u[c] = entry{Dir: false, Text: text, More: NoParts, Perm: if perm < 0 { fs.Perm(fs.Shared()) } else { perm }, Ino: s.nextIno, ModSec: s.tick, AccessSec: s.tick}
+		u[c] = entry{Dir: false, Text: text, More: NoParts, Perm: if perm < 0 { fs.Shared().Perm() } else { perm }, Ino: s.nextIno, ModSec: s.tick, AccessSec: s.tick}
 		(Changed, memState{..s, tree: u, nextIno: s.nextIno + uint64(1), tick: s.tick + int64(1)})
 	case Taken as p:
 		if p.At.Dir {
@@ -1010,7 +1814,33 @@ func write(s memState, path string, text string, perm int, add bool) (outcome, m
 			return (Changed, memState{..s, tree: u, nextIno: s.nextIno, tick: s.tick + int64(1)})
 		}
 		u[c] = entry{Dir: false, Text: text, More: NoParts, Perm: mode, Ino: s.nextIno, ModSec: s.tick, AccessSec: s.tick}
-		(Changed, leave(memState{..s, tree: u, nextIno: s.nextIno + uint64(1), tick: s.tick + int64(1)}, p.At.Ino))
+		(Changed, (memState{..s, tree: u, nextIno: s.nextIno + uint64(1), tick: s.tick + int64(1)}).leave(p.At.Ino))
+	}
+}
+
+// writeAndSync is write without add, then a sync of the new file inode.
+func writeAndSync(s memState, path string, text string, perm int) (outcome, memState) {
+	let (o, st) = s.write(path, text, perm, false)
+	match o {
+	case Changed:
+		return (o, st.syncFileAt(filepath.Clean(path)))
+	case Missing, Broken:
+		return (o, st)
+	}
+}
+
+// syncFileAt syncs the file inode at cleaned path c.
+func syncFileAt(s memState, c string) memState {
+	match s.tree.Get(c) {
+	case option.Some[entry] as e:
+		if e.Value.Dir {
+			return s
+		}
+		let mut di = s.durableInodes
+		di[e.Value.Ino] = durableInode{Dir: false, Text: joined(e.Value.Text, e.Value.More), Perm: e.Value.Perm}
+		memState{..s, durableInodes: di}
+	case option.None:
+		s
 	}
 }
 
@@ -1033,17 +1863,20 @@ func mkdirAll(s memState, path string, perm int) (outcome, memState) {
 	case NoParent, Free:
 		let mut nextIno = s.nextIno
 		let mut tick = s.tick
+		let mut di = s.durableInodes
 		for a in ancestors(c) {
 			match u.Get(a) {
 			case option.Some[entry]:
 			case option.None:
 				u[a] = entry{Dir: true, Text: "", More: NoParts, Perm: perm, Ino: nextIno, ModSec: tick, AccessSec: tick}
+				di[nextIno] = durableInode{Dir: true, Text: "", Perm: perm}
 				nextIno = nextIno + uint64(1)
 				tick = tick + int64(1)
 			}
 		}
 		u[c] = entry{Dir: true, Text: "", More: NoParts, Perm: perm, Ino: nextIno, ModSec: tick, AccessSec: tick}
-		(Changed, memState{..s, tree: u, nextIno: nextIno + uint64(1), tick: tick + int64(1)})
+		di[nextIno] = durableInode{Dir: true, Text: "", Perm: perm}
+		(Changed, memState{..s, tree: u, nextIno: nextIno + uint64(1), tick: tick + int64(1), durableInodes: di})
 	}
 }
 

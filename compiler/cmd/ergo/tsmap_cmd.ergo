@@ -1,0 +1,968 @@
+// ergo tsmap: the TypeScript projection of one checked Ergo file, the
+// self-hosted twin of stage 0's cmd/ergo/tsmap.go over internal/tsproj.
+// --emit-js checks the file's folder with the self-hosted checker, builds
+// compiler/tsproj's Package from the checked package (tsmapBuild below,
+// the facts Go's check.Package hands internal/tsproj), projects it through
+// tsproj.Project and prints the JavaScript. A construct whose fact has no
+// carrier in this builder yet is refused with its name (exit 1), never
+// projected differently from stage 0. With no arguments it serves the
+// content mapper's JSON-RPC 2.0 frames on stdio through tsproj.Serve.
+
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/check/types
+import compiler/contentmap
+import compiler/driver
+import compiler/report
+import compiler/syntax
+import compiler/tsproj
+import dense
+import filepath
+import fs
+import fstest
+import io
+import option
+import os
+import slices
+import strconv
+import strings
+
+// tsmapUsage is stage 0's invalid-invocation line (exit 2).
+let tsmapUsage = "usage: ergo tsmap [--emit-js FILE.ergo]"
+
+// tsmapHelp is stage 0's help page (tsmapHelp in cmd/ergo/tsmap.go).
+let tsmapHelp = "usage: ergo tsmap [--emit-js FILE.ergo]\n\n" +
+	"Without arguments, serve the TypeScript 7.1 beta content mapper on stdio.\n" +
+	"--emit-js writes the same checked wire schemas as JavaScript for a loader.\n" +
+	"It does not compile Ergo functions or start TypeScript. See tools/ts/README.md.\n\n" +
+	"Exit codes: 0 success; 1 source, projection or protocol failure; 2 invalid invocation.\n"
+
+// RunTsmap is `ergo tsmap`: --emit-js FILE prints FILE's projection as
+// JavaScript (exit 0), or its first diagnostic or refusal (exit 1); any
+// other arguments are an invalid invocation (exit 2). With no arguments
+// it serves Content-Length JSON-RPC 2.0 frames on standard input and
+// output through tsproj.Serve, exiting 0 at end of input.
+func RunTsmap(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | io.Stdout | io.Stderr | io.Stdin {
+	if args.Len() == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "--help-all") {
+		io.Stdout.Print(tsmapHelp)
+		return 0
+	}
+	if args.Len() == 0 {
+		let code = with context { os.Process: tsmapWorkdir{dir: workDir} } {
+			tsproj.Serve(func(fileName string, content string) tsproj.TransformSource fails tsproj.TransformFailure needs fs.Files {
+				tsmapServeSource(fileName, content, workDir, environ, tooling.Self.Exe)
+			})
+		} catch {
+		case tsproj.ServeFailure as f:
+			io.Stderr.Eprintln(f.Message)
+			return 1
+		}
+		return code
+	}
+	if args.Len() != 2 || args[0] != "--emit-js" {
+		io.Stderr.Eprintln(tsmapUsage)
+		return 2
+	}
+	let (out, msg) = tsmapOutput(args[1], workDir, environ, tooling.Self.Exe)
+	if msg != "" {
+		io.Stderr.Eprintln(msg)
+		return 1
+	}
+	io.Stdout.Print(out.Text)
+	0
+}
+
+// tsmapOutput is the JavaScript projection of file (relative to workDir
+// unless absolute) as stage 0's Transform makes it, or the message stage 0
+// prints instead: the file's read failure, its package's first
+// diagnostic, a construct the builder does not carry, or Project's refusal.
+func tsmapOutput(file string, workDir string, environ []string, exe string) (tsproj.Output, string) needs fs.Files {
+	let none = tsproj.Output{Text: "", Extension: ".js", Mappings: [][]int{}, Diagnostics: []tsproj.Diagnostic{}}
+	let abs = filepath.Clean(if filepath.IsAbs(file) { file } else { workDir + "/" + file })
+	let info = fs.Files.Stat(abs) catch {
+	case fs.NotFound:
+		return (none, "stat " + file + ": no such file or directory")
+	case fs.Denied:
+		return (none, "stat " + file + ": permission denied")
+	case fs.Failed as f:
+		return (none, "stat " + file + ": " + f.Reason)
+	}
+	if info.Dir {
+		return (none, "source must be a regular file")
+	}
+	let content = fs.Files.ReadFile(abs) catch {
+	case fs.NotFound:
+		return (none, "open " + file + ": no such file or directory")
+	case fs.Denied:
+		return (none, "open " + file + ": permission denied")
+	case fs.Failed as f:
+		return (none, "open " + file + ": " + f.Reason)
+	}
+	let (rep, prog, pkgs, _) = inspectChecked([]string{filepath.Dir(file)}, workDir, environ, exe) catch {
+	case driver.DiscoverError as de:
+		return (none, de.Path + ": " + de.Reason)
+	case driver.ParseError as pe:
+		return (none, driver.FormatParseError(pe))
+	case driver.CycleError as ce:
+		return (none, driver.FormatCycle(ce))
+	case fs.NotFound as nf:
+		return (none, nf.Path + ": not found")
+	case fs.Denied as dn:
+		return (none, dn.Path + ": permission denied")
+	case fs.Failed as ff:
+		return (none, ff.Path + ": " + ff.Reason)
+	}
+	if rep.Diagnostics.Len() > 0 {
+		// Transform's first diagnostic: its code and text when it is the
+		// file's own, else prefixed by the source it belongs to.
+		let d = rep.Diagnostics[0]
+		let mut message = d.Code + ": " + d.Message
+		if !strings.HasSuffix(abs, "/"+d.File) {
+			message = d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + message
+		}
+		return (none, file + ": " + message)
+	}
+	if !rep.Checked || driver.PackageCount(pkgs) == 0 {
+		return (none, file + " is not a package source file")
+	}
+	let dep = match inspectDepByPath(prog, driver.PackagePath(pkgs, uint32(0))) {
+	case option.Some[expr.Dep] as d:
+		d.Value
+	case option.None:
+		return (none, file + " is not a package source file")
+	}
+	let mut at = -1
+	for i in 0..dep.K.Files.Len() {
+		if at < 0 && strings.HasSuffix(abs, "/"+dep.K.Files[i].Name) {
+			at = i
+		}
+	}
+	if at < 0 {
+		return (none, file + " is not a package source file")
+	}
+	let pkg = tsmapPackage(dep, at) catch {
+	case tsmapRefusal as r:
+		return (none, file + ": ergo tsmap: " + r.Message + " has no self-hosted projection yet")
+	}
+	let out = tsproj.Project(pkg, content, tsproj.Options{JavaScript: true, Encoding: ""}) catch {
+	case tsproj.ProjectionFailure as f:
+		return (none, file + ": " + f.Message)
+	}
+	(out, "")
+}
+
+// tsmapServeSource is the loader Serve's transform calls: it checks the
+// folder of file with content as the editor's read-only overlay and gives
+// Transform the root package's checked facts or the check's diagnostics.
+func tsmapServeSource(file string, content string, workDir string, environ []string, exe string) tsproj.TransformSource fails tsproj.TransformFailure needs fs.Files {
+	let abs = filepath.Clean(if filepath.IsAbs(file) { file } else { workDir + "/" + file })
+	let opts = CheckOptions{Paths: []string{}, Strict: false, Json: false, Fresh: false, Jobs: 0, JobsSet: false, Seed: 0, StdDir: "", SelfExe: exe, EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}
+	let (findings, prog, store) = with context { modcheck.Expander: contentmap.Expanding } {
+		tsmapServeChecked(abs, content, workDir, environ, opts)
+	} catch {
+	case driver.DiscoverError as de:
+		return tsproj.TransformFailure{Message: de.Path + ": " + de.Reason}
+	case driver.ParseError as pe:
+		return tsproj.TransformFailure{Message: driver.FormatParseError(pe)}
+	case driver.CycleError as ce:
+		return tsproj.TransformFailure{Message: driver.FormatCycle(ce)}
+	case fs.NotFound as nf:
+		return tsproj.TransformFailure{Message: nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return tsproj.TransformFailure{Message: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return tsproj.TransformFailure{Message: ff.Path + ": " + ff.Reason}
+	}
+	if findings.Len() > 0 {
+		let mut ds = []report.Diagnostic{}
+		let lines = syntax.LinesOf(content)
+		for f in findings {
+			let local = strings.HasSuffix(abs, "/"+f.File)
+			let mut off = 0
+			if local && f.Line >= 1 && f.Line <= syntax.NumLines(lines) && f.Column >= 1 {
+				off = syntax.LineStart(lines, f.Line-1) + f.Column - 1
+			}
+			ds = ds.Append(report.Diagnostic{Code: f.Code, File: f.File, Message: f.Message, Span: report.Span{Offset: off, Length: f.Length, Line: f.Line, Column: f.Column}})
+		}
+		return tsproj.TransformSource{Files: []string{}, Package: tsproj.Package{Types: []tsproj.Type{}, Path: ""}, Diagnostics: ds}
+	}
+	if driver.PackageCount(store) == 0 {
+		return tsproj.TransformFailure{Message: file + " is not a package source file"}
+	}
+	let dep = match inspectDepByPath(prog, driver.PackagePath(store, uint32(0))) {
+	case option.Some[expr.Dep] as d:
+		d.Value
+	case option.None:
+		return tsproj.TransformFailure{Message: file + " is not a package source file"}
+	}
+	let mut at = -1
+	for i in 0..dep.K.Files.Len() {
+		if at < 0 && strings.HasSuffix(abs, "/"+dep.K.Files[i].Name) {
+			at = i
+		}
+	}
+	if at < 0 {
+		return tsproj.TransformFailure{Message: file + " is not a package source file"}
+	}
+	let pkg = tsmapPackage(dep, at) catch {
+	case tsmapRefusal as ref:
+		return tsproj.TransformFailure{Message: file + ": ergo tsmap: " + ref.Message + " has no self-hosted projection yet"}
+	}
+	let mut rels = []string{}
+	for p in driver.PackageFiles(store, uint32(0)) {
+		rels = rels.Append(tsmapRelPath(store.Root, p))
+	}
+	tsproj.TransformSource{Files: rels, Package: pkg, Diagnostics: []report.Diagnostic{}}
+}
+
+// tsmapServeChecked is the check of the folder of abs with content in
+// place of abs, as modcheck.Diagnose reads the package: its findings (the
+// parse findings first, as CheckLoaded reports them), the loaded program
+// and the discovered store.
+func tsmapServeChecked(abs string, content string, workDir string, environ []string, opts CheckOptions) ([]modcheck.Finding, load.Program, driver.PkgStore) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | modcheck.Expander {
+	let store = try driver.Discover(workDir, []string{filepath.Dir(abs)})
+	let stdDir = stdDirOf(opts, environ, store.Root, workDir)
+	let mut pkgs = []modcheck.Pkg{}
+	for u in 0..int(store.PkgCount) {
+		let uid = uint32(u)
+		let mut files = []modcheck.Source{}
+		for fp in driver.PackageFiles(store, uid) {
+			let src = if filepath.Clean(fp) == abs {
+				content
+			} else {
+				try fs.Files.ReadFile(fp)
+			}
+			files = files.Append(modcheck.Source{Path: fp, Text: src, Parsed: syntax.Parse(src)})
+		}
+		pkgs = pkgs.Append(modcheck.Pkg{Path: driver.PackagePath(store, uid), Dir: driver.PackageDir(store, uid), Files: files})
+	}
+	let failed = modcheck.ParseFindings(pkgs, workDir)
+	if failed.Len() > 0 {
+		return (failed, load.EmptyProgram(), store)
+	}
+	let d = modcheck.Diagnose(pkgs, slices.Repeat([]bool{true}, pkgs.Len()), workDir, stdDir, 1, false)
+	let mut findings = []modcheck.Finding{}
+	for found in d.Findings {
+		findings = findings.Concat(found)
+	}
+	(findings, d.Prog, store)
+}
+
+// tsmapRelPath is path relative to root when it lies below it, else path:
+// the slash-separated name TransformSource.Files holds.
+func tsmapRelPath(root string, path string) string {
+	let rel = filepath.Rel(root, path) catch {
+	case filepath.NotRelative:
+		return path
+	}
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		return path
+	}
+	rel
+}
+
+// tsmapWorkdir is Serve's Process: the CLI's workDir as the working
+// directory, with no arguments or environment of its own.
+type tsmapWorkdir { dir string } implements os.Process
+
+func Args(_ tsmapWorkdir) []string { []string{} }
+
+func Getenv(_ tsmapWorkdir, _ string) option.Option[string] { option.None }
+
+func Environ(_ tsmapWorkdir) Map[string, string] { Map[string, string]{} }
+
+func Getwd(w tsmapWorkdir) string fails os.NoWorkdir { w.dir }
+
+// tsmapRefusal names a construct of the checked package whose fact this
+// builder does not carry yet (each is a Left row of the unit).
+type tsmapRefusal { Message string }
+
+// tsmapBuild is the builder's state: the checked package's store and
+// typing input, the file to map (its index in files), the pool being
+// built, and the pool index of each own named type (by name) and of each
+// checked type already entered (by its id).
+type tsmapBuild {
+	s      store.Store,
+	k      expr.Pkg,
+	files  []bind.File,
+	local  int,
+	path   string,
+	names  types.Names,
+	pool   []tsproj.Type,
+	byName Map[string, int],
+	byKey  Map[int, int],
+}
+
+// tsmapPackage builds the tsproj.Package of dep, the checked root package,
+// for its file at index local: one named entry per type declaration (an
+// inline union variant after its union), in file and source order, as
+// Go's check.Package.Types lists them.
+func tsmapPackage(dep expr.Dep, local int) tsproj.Package fails tsmapRefusal {
+	let mut b = tsmapBuild{
+		s:      dep.S,
+		k:      dep.K,
+		files:  dep.K.Files,
+		local:  local,
+		path:   dep.Path,
+		names:  types.Names{Params: []string{}, Foreign: dep.K.Foreign, Pkg: "main", Deps: dep.K.Ifaces},
+		pool:   []tsproj.Type{},
+		byName: Map[string, int]{},
+		byKey:  Map[int, int]{},
+	}
+	try b.tsmapRefuseUncarried()
+	// First every own name, so a field may name a type declared below it.
+	for fi in 0..b.files.Len() {
+		let p = b.files[fi].Parsed
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				if bind.Aliased(p, d) {
+					fail tsmapRefusal{Message: "the type alias " + syntax.NodeText(p, td.Name)}
+				}
+				b.tsmapDeclare(fi, td.Name)
+				for v in tsmapInlineVariants(p, td.Spec) {
+					b.tsmapDeclare(fi, v)
+				}
+			case _:
+			}
+		}
+	}
+	for fi in 0..b.files.Len() {
+		let p = b.files[fi].Parsed
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				try b.tsmapFill(fi, td)
+			case _:
+			}
+		}
+	}
+	b.tsmapFlattenDefined()
+	tsproj.Package{Types: b.pool, Path: b.path}
+}
+
+// tsmapRefuseUncarried refuses the package facts Go's projection reads
+// that this builder has no carrier for: an HTTP table (an exported let of
+// a package importing http, which Project's httpTables reads), a WireForm
+// declaration (check.WireFormOf), and a by-name Wire pair (Project's
+// by-name codec refusal and check.WireType's pair walk).
+func tsmapRefuseUncarried(b mut tsmapBuild) fails tsmapRefusal {
+	for f in b.files {
+		let p = f.Parsed
+		let http = types.HasImport(p, "http")
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.FuncDecl as fd:
+				let name = syntax.NodeText(p, fd.Name)
+				if name == "WireForm" {
+					fail tsmapRefusal{Message: "the WireForm declaration"}
+				}
+				if name == "Wire" {
+					fail tsmapRefusal{Message: "the by-name Wire pair"}
+				}
+			case syntax.VarDecl as vd:
+				if http && tsmapExportsALet(p, vd.Spec) {
+					fail tsmapRefusal{Message: "an HTTP table (an exported let of a package importing http)"}
+				}
+			case _:
+			}
+		}
+	}
+}
+
+// tsmapExportsALet reports whether the let spec names an exported name.
+func tsmapExportsALet(p syntax.Parsed, spec dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, spec) {
+	case syntax.VarSpec as vs:
+		for i in 0..syntax.Len(vs.Names) {
+			let n = syntax.NodeText(p, syntax.Item(p.Tree, vs.Names, i))
+			if n.Len() > 0 && n[0] >= byte('A') && n[0] <= byte('Z') {
+				return true
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// tsmapInlineVariants is the name rows of the variants a union type spec
+// declares in place (A{…} in `type U = A{…} | B`), in order.
+func tsmapInlineVariants(p syntax.Parsed, spec dense.Opt[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	match dense.Unpack(spec) {
+	case option.Some{Value: sp}:
+		match syntax.ViewOf(p.Tree, sp) {
+		case syntax.InterfaceType as it:
+			for j in 0..syntax.Len(it.Members) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
+				case syntax.VariantSpec as vs:
+					out = out.Append(vs.Name)
+				case _:
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+	out
+}
+
+// tsmapPosOf is the byte offset of name row n in its file: the position
+// Project maps a projected name back to.
+func tsmapPosOf(p syntax.Parsed, n dense.ID[syntax.Node]) int { syntax.NodePos(p, n) }
+
+// tsmapDeclare enters the named type whose name row is n, in file fi.
+func tsmapDeclare(b mut tsmapBuild, fi int, n dense.ID[syntax.Node]) {
+	let p = b.files[fi].Parsed
+	let name = syntax.NodeText(p, n)
+	let mut e = tsmapBlank()
+	e.Kind = tsproj.KindNamed
+	e.Name = name
+	e.PkgPath = b.path
+	e.Pos = tsmapPosOf(p, n)
+	e.Local = fi == b.local
+	b.byName = b.byName.Put(name, b.pool.Len())
+	b.pool = b.pool.Append(e)
+}
+
+// tsmapAdd appends entry e to the pool and returns its index.
+func tsmapAdd(b mut tsmapBuild, e tsproj.Type) int {
+	b.pool = b.pool.Append(e)
+	b.pool.Len() - 1
+}
+
+// tsmapNamedAt is the pool index of the own named type name.
+func tsmapNamedAt(b tsmapBuild, name string) int {
+	match b.byName.Get(name) {
+	case option.Some{v}:
+		v
+	case option.None:
+		-1
+	}
+}
+
+// tsmapEnvOf is the resolver's environment of file p, the one the checker
+// typed the package's declarations in.
+func tsmapEnvOf(b tsmapBuild, p syntax.Parsed) types.Env {
+	types.NewEnv(b.s, b.k.Parsed, p, []string{}, b.k.Kinds, b.k.Ext, b.k.Foreign, b.k.Ifaces)
+}
+
+// tsmapResolve is the pool index of the type expression x of file p.
+func tsmapResolve(b mut tsmapBuild, p syntax.Parsed, x dense.ID[syntax.Node]) int fails tsmapRefusal {
+	let env = types.WithOwnParams(b.tsmapEnvOf(p))
+	let t = types.Resolve(&b.s, env, x)
+	try b.tsmapEntry(t)
+}
+
+// tsmapFill fills the named entry of type declaration td of file fi: its
+// underlying record, union, operation type or base type, its doc lines
+// and refinement, and its inline variants' records.
+func tsmapFill(b mut tsmapBuild, fi int, td syntax.TypeDecl) fails tsmapRefusal {
+	let p = b.files[fi].Parsed
+	let idx = b.tsmapNamedAt(syntax.NodeText(p, td.Name))
+	b.pool[idx].Doc = tsmapDocOf(p, td.Doc)
+	b.pool[idx].Refined = option.IsSome(dense.Unpack(td.Where))
+	match dense.Unpack(td.TypeParams) {
+	case option.Some{Value: tp}:
+		// A generic declaration is reached only through its instances,
+		// which the builder refuses; Project refuses a generic contract.
+		b.pool[idx].TParams = tsmapParamCount(p, tp)
+		if tsmapIsOperationType(p, td.Spec) {
+			let mut iface = tsmapBlank()
+			iface.Kind = tsproj.KindInterface
+			let u = b.tsmapAdd(iface)
+			b.pool[idx].Under = u
+			b.pool[idx].HasUnder = true
+		}
+		return
+	case option.None:
+	}
+	match dense.Unpack(td.Spec) {
+	case option.Some{Value: sp}:
+		match syntax.ViewOf(p.Tree, sp) {
+		case syntax.StructType as st:
+			let u = try b.tsmapRecord(fi, st.Fields)
+			b.pool[idx].Under = u
+			b.pool[idx].HasUnder = true
+		case syntax.InterfaceType as it:
+			if tsmapIsOperationType(p, td.Spec) {
+				let u = try b.tsmapOperations(p, it)
+				b.pool[idx].Under = u
+				b.pool[idx].HasUnder = true
+			} else {
+				let u = try b.tsmapUnion(fi, it)
+				b.pool[idx].Under = u
+				b.pool[idx].HasUnder = true
+			}
+		case syntax.MachineType:
+			let mut other = tsmapBlank()
+			other.Name = syntax.NodeText(p, td.Name)
+			let u = b.tsmapAdd(other)
+			b.pool[idx].Under = u
+			b.pool[idx].HasUnder = true
+		case _:
+			let u = try b.tsmapResolve(p, sp)
+			b.pool[idx].Under = u
+			b.pool[idx].HasUnder = true
+		}
+	case option.None:
+		let u = b.tsmapAdd(tsmapRecordEntry([]tsproj.Field{}))
+		b.pool[idx].Under = u
+		b.pool[idx].HasUnder = true
+	}
+}
+
+// tsmapParamCount is the number of bracket parameters of list tp.
+func tsmapParamCount(p syntax.Parsed, tp dense.ID[syntax.Node]) int {
+	match syntax.ViewOf(p.Tree, tp) {
+	case syntax.FieldList as fl:
+		let mut n = 0
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+			case syntax.Field as f:
+				n = n + if syntax.Len(f.Names) > 0 { syntax.Len(f.Names) } else { 1 }
+			case _:
+				n = n + 1
+			}
+		}
+		n
+	case _:
+		1
+	}
+}
+
+// tsmapIsOperationType reports whether spec is an operation type: an
+// interface body with a member that is a function signature.
+func tsmapIsOperationType(p syntax.Parsed, spec dense.Opt[syntax.Node]) bool {
+	match dense.Unpack(spec) {
+	case option.Some{Value: sp}:
+		match syntax.ViewOf(p.Tree, sp) {
+		case syntax.InterfaceType as it:
+			for j in 0..syntax.Len(it.Members) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
+				case syntax.Field as f:
+					match dense.Unpack(f.Type) {
+					case option.Some{Value: ft}:
+						if syntax.KindOf(p.Tree, ft) == syntax.KFuncType {
+							return true
+						}
+					case option.None:
+					}
+				case _:
+				}
+			}
+			false
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// tsmapDocOf is the lines of doc group g of p, each as written ("//"
+// kept), as Go's Decl.Doc.List texts; none for g < 0.
+func tsmapDocOf(p syntax.Parsed, g int) []string {
+	let mut out = []string{}
+	if g < 0 {
+		return out
+	}
+	let lo = syntax.GroupPos(p, g)
+	let hi = syntax.GroupEnd(p, g)
+	let src = syntax.SourceOf(p)
+	for i in 0..syntax.NumCommentsOf(p) {
+		let s = syntax.CommentStartAt(p, i)
+		let e = syntax.CommentEndAt(p, i)
+		if s >= lo && e <= hi {
+			out = out.Append(strings.TrimSuffix(src[s:e], "\r"))
+		}
+	}
+	out
+}
+
+// tsmapRecord is the struct entry of field list l of file fi: each
+// written name a field at its name's position, with its explicit wire key.
+func tsmapRecord(b mut tsmapBuild, fi int, l dense.ID[syntax.Node]) int fails tsmapRefusal {
+	let p = b.files[fi].Parsed
+	let mut fields = []tsproj.Field{}
+	match syntax.ViewOf(p.Tree, l) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+			case syntax.Field as f:
+				if syntax.Len(f.Names) == 0 {
+					fail tsmapRefusal{Message: "an included field"}
+				}
+				let ty = match dense.Unpack(f.Type) {
+				case option.Some{Value: x}:
+					try b.tsmapResolve(p, x)
+				case option.None:
+					fail tsmapRefusal{Message: "a field without a type"}
+				}
+				let key = match dense.Unpack(f.Key) {
+				case option.Some{Value: k}:
+					strconv.Unquote(syntax.NodeText(p, k)) catch {
+					case strconv.Malformed:
+						fail tsmapRefusal{Message: "the wire key " + syntax.NodeText(p, k)}
+					}
+				case option.None:
+					""
+				}
+				for j in 0..syntax.Len(f.Names) {
+					let n = syntax.Item(p.Tree, f.Names, j)
+					fields = fields.Append(tsproj.Field{Name: syntax.NodeText(p, n), Type: ty, Pos: tsmapPosOf(p, n), Key: key})
+				}
+			case _:
+			}
+		}
+	case _:
+	}
+	b.tsmapAdd(tsmapRecordEntry(fields))
+}
+
+// tsmapUnion is the union entry of interface body it of file fi: each
+// variant in order, an in-place one filled as a record.
+func tsmapUnion(b mut tsmapBuild, fi int, it syntax.InterfaceType) int fails tsmapRefusal {
+	let p = b.files[fi].Parsed
+	let mut variants = []int{}
+	for j in 0..syntax.Len(it.Members) {
+		let m = syntax.Item(p.Tree, it.Members, j)
+		match syntax.ViewOf(p.Tree, m) {
+		case syntax.VariantSpec as vs:
+			let v = b.tsmapNamedAt(syntax.NodeText(p, vs.Name))
+			let u = try b.tsmapRecord(fi, vs.Fields)
+			b.pool[v].Under = u
+			b.pool[v].HasUnder = true
+			variants = variants.Append(v)
+		case syntax.Field:
+			fail tsmapRefusal{Message: "a union member that is not a variant"}
+		case _:
+			variants = variants.Append(try b.tsmapResolve(p, m))
+		}
+	}
+	let mut e = tsmapBlank()
+	e.Kind = tsproj.KindUnion
+	e.Variants = variants
+	b.tsmapAdd(e)
+}
+
+// tsmapOperations is the interface entry of operation type body it: each
+// operation's parameters (named as written, "" for none), its result
+// (none for an empty one) and its failures in the order written.
+func tsmapOperations(b mut tsmapBuild, p syntax.Parsed, it syntax.InterfaceType) int fails tsmapRefusal {
+	let mut methods = []tsproj.Method{}
+	for j in 0..syntax.Len(it.Members) {
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
+		case syntax.Field as f:
+			match dense.Unpack(f.Type) {
+			case option.Some{Value: ftNode}:
+				match syntax.ViewOf(p.Tree, ftNode) {
+				case syntax.FuncType as ft:
+					if syntax.Len(f.Names) != 1 {
+						continue
+					}
+					let name = syntax.NodeText(p, syntax.Item(p.Tree, f.Names, 0))
+					methods = methods.Append(try b.tsmapMethod(p, name, ft))
+				case _:
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	let mut e = tsmapBlank()
+	e.Kind = tsproj.KindInterface
+	e.Methods = methods
+	b.tsmapAdd(e)
+}
+
+// tsmapMethod is operation name of signature ft.
+func tsmapMethod(b mut tsmapBuild, p syntax.Parsed, name string, ft syntax.FuncType) tsproj.Method fails tsmapRefusal {
+	let mut params = []tsproj.Param{}
+	match syntax.ViewOf(p.Tree, ft.Params) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+			case syntax.Field as f:
+				let ty = match dense.Unpack(f.Type) {
+				case option.Some{Value: x}:
+					try b.tsmapResolve(p, x)
+				case option.None:
+					fail tsmapRefusal{Message: "a parameter without a type"}
+				}
+				if syntax.Len(f.Names) == 0 {
+					params = params.Append(tsproj.Param{Name: "", Type: ty})
+				}
+				for j in 0..syntax.Len(f.Names) {
+					params = params.Append(tsproj.Param{Name: syntax.NodeText(p, syntax.Item(p.Tree, f.Names, j)), Type: ty})
+				}
+			case _:
+			}
+		}
+	case _:
+	}
+	let mut result = -1
+	let mut failures = []int{}
+	match dense.Unpack(ft.Results) {
+	case option.Some{Value: rs}:
+		match syntax.ViewOf(p.Tree, rs) {
+		case syntax.FieldList as fl:
+			for i in 0..syntax.Len(fl.List) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+				case syntax.Field as f:
+					match dense.Unpack(f.Type) {
+					case option.Some{Value: x}:
+						match syntax.ViewOf(p.Tree, x) {
+						case syntax.ErrorRow as er:
+							for k in 0..syntax.Len(er.Types) {
+								failures = failures.Append(try b.tsmapResolve(p, syntax.Item(p.Tree, er.Types, k)))
+							}
+						case _:
+							result = try b.tsmapResolve(p, x)
+						}
+					case option.None:
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+	if result >= 0 && b.pool[result].Kind == tsproj.KindTuple && b.pool[result].Elems.Len() == 0 {
+		result = -1
+	}
+	tsproj.Method{Name: name, Params: params, Result: result, HasResult: result >= 0, Fails: failures}
+}
+
+// tsmapEntry is the pool index of checked type t: an own named type's
+// entry, a basic, slice, map or tuple entry over its operands, an Option
+// as Go's prelude declares it, and a signature or foreign type as an
+// entry with no wire form. Every other type is refused by name.
+func tsmapEntry(b mut tsmapBuild, t dense.ID[store.TKey]) int fails tsmapRefusal {
+	let id = dense.Index(t)
+	match b.byKey.Get(id) {
+	case option.Some{v}:
+		return v
+	case option.None:
+	}
+	let k = store.KindOfType(b.s, t)
+	let ops = store.OperandsOf(b.s, t)
+	let text = types.Text(b.s, b.names, t)
+	let mut e = tsmapBlank()
+	if k == store.KNamed {
+		let at = b.tsmapNamedAt(store.TypeNameText(b.s, store.ArgOf(b.s, t)))
+		if at < 0 {
+			fail tsmapRefusal{Message: "the type " + text + ", declared outside the package,"}
+		}
+		b.byKey = b.byKey.Put(id, at)
+		return at
+	}
+	if k == store.KBasic {
+		e.Kind = tsproj.KindBasic
+		e.Name = types.BasicName(store.ArgOf(b.s, t))
+	} else if k == store.KSlice {
+		e.Kind = tsproj.KindSlice
+		e.Elem = try b.tsmapEntry(ops[0])
+	} else if k == store.KMap && ops.Len() == 2 {
+		e.Kind = tsproj.KindMap
+		e.Key = try b.tsmapEntry(ops[0])
+		e.Elem = try b.tsmapEntry(ops[1])
+	} else if k == store.KTuple {
+		e.Kind = tsproj.KindTuple
+		let mut elems = []int{}
+		for o in ops {
+			elems = elems.Append(try b.tsmapEntry(o))
+		}
+		e.Elems = elems
+	} else if k == store.KInstance && ops.Len() == 1 && (strings.HasPrefix(text, "Option[") || strings.HasPrefix(text, "option.Option[")) {
+		let arg = try b.tsmapEntry(ops[0])
+		e = b.tsmapOption(arg)
+	} else if k == store.KSig || k == store.KForeign || k == store.KPointer {
+		// No wire form: check.WireType refuses it, and a reached one is
+		// Project's unsupported wire shape, named as Go names the type.
+		e.Name = text
+	} else {
+		fail tsmapRefusal{Message: "the type " + text}
+	}
+	let at = b.tsmapAdd(e)
+	b.byKey = b.byKey.Put(id, at)
+	at
+}
+
+// tsmapOption is the named entry of Option[arg] as the prelude declares
+// it: None{} | Some{Value arg}, outside the package (not projected
+// itself; Project writes it as $Schema.Option).
+func tsmapOption(b mut tsmapBuild, arg int) tsproj.Type {
+	let noneRec = b.tsmapAdd(tsmapRecordEntry([]tsproj.Field{}))
+	let none = b.tsmapAdd(tsmapOuterNamed("None", noneRec))
+	let someRec = b.tsmapAdd(tsmapRecordEntry([]tsproj.Field{tsproj.Field{Name: "Value", Type: arg, Pos: -1, Key: ""}}))
+	let some = b.tsmapAdd(tsmapOuterNamed("Some", someRec))
+	let mut u = tsmapBlank()
+	u.Kind = tsproj.KindUnion
+	u.Variants = []int{none, some}
+	let under = b.tsmapAdd(u)
+	let mut e = tsmapOuterNamed("Option", under)
+	e.TArgs = []int{arg}
+	e
+}
+
+// tsmapOuterNamed is a prelude named entry over under.
+func tsmapOuterNamed(name string, under int) tsproj.Type {
+	let mut e = tsmapBlank()
+	e.Kind = tsproj.KindNamed
+	e.Name = name
+	e.PkgPath = "prelude"
+	e.Under = under
+	e.HasUnder = true
+	e
+}
+
+// tsmapFlattenDefined gives a defined type over a named type that type's
+// underlying entry (`type B A` has A's record), as Go's Named.Underlying.
+func tsmapFlattenDefined(b mut tsmapBuild) {
+	for _ in 0..b.pool.Len() {
+		let mut changed = false
+		for i in 0..b.pool.Len() {
+			let e = b.pool[i]
+			if e.Kind == tsproj.KindNamed && e.HasUnder && e.Under >= 0 && e.Under < b.pool.Len() {
+				let u = b.pool[e.Under]
+				if u.Kind == tsproj.KindNamed && u.HasUnder {
+					b.pool[i].Under = u.Under
+					changed = true
+				}
+			}
+		}
+		if !changed {
+			return
+		}
+	}
+}
+
+// tsmapRecordEntry is a struct entry of fields.
+func tsmapRecordEntry(fields []tsproj.Field) tsproj.Type {
+	let mut e = tsmapBlank()
+	e.Kind = tsproj.KindStruct
+	e.Fields = fields
+	e
+}
+
+// tsmapBlank is an entry of no kind, every index absent.
+func tsmapBlank() tsproj.Type {
+	tsproj.Type{
+		Kind:        tsproj.KindInvalid,
+		Name:        "",
+		PkgPath:     "",
+		Elem:        -1,
+		Key:         -1,
+		Elems:       []int{},
+		Fields:      []tsproj.Field{},
+		Variants:    []int{},
+		Under:       -1,
+		HasUnder:    false,
+		Alias:       -1,
+		HasAlias:    false,
+		TArgs:       []int{},
+		TParams:     0,
+		Methods:     []tsproj.Method{},
+		WireForm:    tsproj.WireDefault,
+		Refined:     false,
+		ByName:      false,
+		Base:        -1,
+		HasBase:     false,
+		ProviderMap: false,
+		Pos:         -1,
+		Doc:         []string{},
+		Local:       false,
+	}
+}
+
+// tsmapLawSource is the law's projected file: a documented record, a
+// union of in-place variants, a failure record and an operation type.
+let tsmapLawSource = `/// A user of the service.
+type User { Name string, Age int, Tags []string }
+
+type Shape = Circle{ R float64 } | Square{ Side int }
+
+type Repo {
+	Find(id string) User fails Missing,
+	Draw(s Shape) int,
+}
+
+type Missing { ID string }
+`
+
+// tsmapLawNames is each name the projection maps, as a needle of the
+// source and the name's offset within it.
+let tsmapLawNames = []string{"type User", "Name string", "Age int", "Tags []", "type Shape", "Circle{", " R float64", "Square{", "Side int", "type Repo", "type Missing", "ID string"}
+
+// tsmapLawSpan is the source span [at, at+len) of law needle i's name.
+func tsmapLawSpan(i int) (int, int) {
+	let needle = tsmapLawNames[i]
+	let at = strings.Index(tsmapLawSource, needle)
+	let word = strings.Fields(strings.TrimPrefix(needle, "type "))[0]
+	let name = strings.TrimSuffix(word, "{")
+	let start = at + strings.Index(needle, name)
+	(start, name.Len())
+}
+
+// tsmapLawCover is the mapping of maps whose span (generated when
+// generated holds, else source) holds offset at, or -1.
+func tsmapLawCover(maps [][]int, at int, generated bool) int {
+	for i in 0..maps.Len() {
+		let m = maps[i]
+		let start = if generated { m[0] } else { m[2] }
+		let n = if generated { m[1] } else { m[3] }
+		if start <= at && at < start+n {
+			return i
+		}
+	}
+	-1
+}
+
+// TsmapMapsAPositionBothWays: `ergo tsmap --emit-js` prints, through
+// Dispatch, the projection the mapper was built from, and for a position
+// drawn inside a projected name (the name by line, the column within it)
+// the mappings carry it to the TypeScript text and back to the same
+// position, the generated text there being the name's own text (or its
+// wire alias's, for a field).
+law TsmapMapsAPositionBothWays(line uint8, col uint8) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: assert false }
+	mem.MkdirAll("/ws/std") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/std/ergo.mod", "module github.com/cevr/ergo/std\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/app/a.ergo", tsmapLawSource) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	let rec = io.NewRecorder()
+	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec, io.Stdin: io.NewInput("") } {
+		Dispatch([]string{"tsmap", "--emit-js", "a.ergo"}, "/ws/app", []string{})
+	}
+	assert code == 0
+	let (out, msg) = with context { fs.Files: mem } {
+		tsmapOutput("a.ergo", "/ws/app", []string{}, "")
+	}
+	assert msg == "" && rec.Text() == out.Text
+	let (start, n) = tsmapLawSpan(int(line) % tsmapLawNames.Len())
+	let at = start + int(col)%n
+	let src = tsmapLawCover(out.Mappings, at, false)
+	assert src >= 0
+	let m = out.Mappings[src]
+	let gen = m[0] + (at - m[2])
+	assert gen < m[0]+m[1]
+	let back = tsmapLawCover(out.Mappings, gen, true)
+	assert back >= 0
+	let mb = out.Mappings[back]
+	assert mb[2]+(gen-mb[0]) == at
+	let name = tsmapLawSource[m[2] : m[2]+m[3]]
+	let shown = out.Text[m[0] : m[0]+m[1]]
+	if m[4] == 0 {
+		assert shown == name
+	} else {
+		assert m[4] == 2 && strings.ToLower(shown) == strings.ToLower(name)
+	}
+	true
+}

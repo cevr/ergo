@@ -215,6 +215,49 @@ law SubAddInverse(sec int64, nsec int64, n int64) {
 	t.Add(d).Sub(t) == d
 }
 
+// SubSignFollowsInternalOrder: for times with no monotonic reading, Sub's
+// sign is the order of Go's internal seconds (Unix seconds plus
+// unixToInternal, which wrap at the ends of int64), and a pair of years
+// far apart saturates to the ends. The regions map the draws to arbitrary
+// seconds, far apart years, and the seconds where the internal offset
+// wraps, where the seconds of Add saturate too.
+law SubSignFollowsInternalOrder(sec int64, nsec int64, usec int64, unsec int64, pick uint8) {
+	let k = int(pick) % 4
+	let an = within(nsec, 0, 999999999)
+	let bn = within(unsec, 0, 999999999)
+	let edge = maxInt64 - unixToInternal
+	let (a, b) = if k == 0 {
+		(sec, usec)
+	} else if k == 1 {
+		let lo = within(sec, -62135596800, 253402300799-20000000000)
+		(lo, lo + 20000000000)
+	} else if k == 2 {
+		(within(sec, edge-1000000000, edge), within(usec, edge+1, edge+1000000000))
+	} else {
+		(within(sec, 0, 1000000000), within(usec, edge+1, maxInt64))
+	}
+	let t = Unix(a, an)
+	let u = Unix(b, bn)
+	let d = t.Sub(u)
+	let ta = t.sec + unixToInternal
+	let ub = u.sec + unixToInternal
+	let same = ta == ub && t.nsec == u.nsec
+	let before = ta < ub || (ta == ub && t.nsec < u.nsec)
+	let ordered = if same {
+		d == 0ns
+	} else if before {
+		d < 0ns
+	} else {
+		d > 0ns
+	}
+	let far = if k == 1 {
+		d == duration(minDuration) && u.Sub(t) == duration(maxDuration)
+	} else {
+		true
+	}
+	ordered && far
+}
+
 // Before reports whether t is before u.
 func Before(t Time, u Time) bool {
 	if t.hasMono && u.hasMono {

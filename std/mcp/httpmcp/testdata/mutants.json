@@ -1,0 +1,125 @@
+{
+  "about": "Mutants of std mcp/httpmcp, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "mcp-client-ignores-last-event-id",
+      "origin": "std mcp resources+events",
+      "file": "std/mcp/httpmcp/client.ergo",
+      "decl": "ReadEventsSince",
+      "from": "\tif lastEventID != \"\" {\n\t\thdr = hdr.Append(http.Field{Name: LastEventIDHeader, Value: lastEventID})\n\t}",
+      "to": "\tif false && lastEventID != \"\" {\n\t\thdr = hdr.Append(http.Field{Name: LastEventIDHeader, Value: lastEventID})\n\t}",
+      "rule": "httpmcp.Client sends Last-Event-ID on GET /mcp stream resumption requests: SubscriptionAndLastEventIDReplay, TransportsParityForResourcesAndEvents.",
+      "killers": [
+        "std/mcp/httpmcp:law:SubscriptionAndLastEventIDReplay"
+      ]
+    },
+    {
+      "name": "mcp-http-accepts-wrong-content-type",
+      "origin": "wf10 MCP3 (std mcp/httpmcp)",
+      "file": "std/mcp/httpmcp/httpmcp.ergo",
+      "decl": "Dispatch",
+      "from": "\t\tif !isJSONContentType(req.Header) {\n\t\t\treturn textResponse(415, \"Content-Type must be application/json\", option.None, []http.Field{})\n\t\t}",
+      "to": "\t\tif false && !isJSONContentType(req.Header) {\n\t\t\treturn textResponse(415, \"Content-Type must be application/json\", option.None, []http.Field{})\n\t\t}",
+      "rule": "POST requests with a non-application/json Content-Type are refused with 415 Unsupported Media Type: ProtocolHeadersAndSecurity.",
+      "killers": [
+        "std/mcp/httpmcp:law:ProtocolHeadersAndSecurity"
+      ]
+    },
+    {
+      "name": "mcp-http-delete-keeps-streams",
+      "origin": "std mcp resources+events",
+      "file": "std/mcp/httpmcp/httpmcp.ergo",
+      "decl": "Delete",
+      "from": "\tcase option.Some[sessionEntry] as entry:\n\t\tmcp.End(entry.Value.notifier)\n\t\ttrue",
+      "to": "\tcase option.Some[sessionEntry] as entry:\n\t\tlet _ = entry\n\t\ttrue",
+      "rule": "DELETE closes open GET SSE notification streams cleanly when terminating a session: DeleteEndsOpenStreams.",
+      "killers": [
+        "std/mcp/httpmcp:law:DeleteEndsOpenStreams"
+      ]
+    },
+    {
+      "name": "mcp-http-drops-protocol-version-header",
+      "origin": "wf10 MCP3 (std mcp/httpmcp)",
+      "file": "std/mcp/httpmcp/httpmcp.ergo",
+      "decl": "baseHeaders",
+      "from": "\tlet mut out = []http.Field{http.Field{Name: ProtocolVersionHeader, Value: mcp.Version}}",
+      "to": "\tlet mut out = []http.Field{}",
+      "rule": "MCP 2025-06-18 Streamable HTTP responses include MCP-Protocol-Version: ProtocolHeadersAndSecurity.",
+      "killers": [
+        "std/mcp/httpmcp:law:ProtocolHeadersAndSecurity"
+      ]
+    },
+    {
+      "name": "mcp-http-get-ignores-accept",
+      "origin": "std mcp resources+events",
+      "file": "std/mcp/httpmcp/httpmcp.ergo",
+      "decl": "Dispatch",
+      "from": "\t\t\tlet (_, wantsSSE) = parseAccept(req.Header)\n\t\t\tif !wantsSSE {\n\t\t\t\treturn textResponse(406, \"Accept must allow text/event-stream\", option.None, []http.Field{})",
+      "to": "\t\t\tlet (_, wantsSSE) = parseAccept(req.Header)\n\t\t\tif false && !wantsSSE {\n\t\t\t\treturn textResponse(406, \"Accept must allow text/event-stream\", option.None, []http.Field{})",
+      "rule": "MCP 2025-06-18 GET /mcp requires Accept allowing text/event-stream or returns 406: GetStreamSecurityAndLifecycle.",
+      "killers": [
+        "std/mcp/httpmcp:law:GetStreamSecurityAndLifecycle"
+      ]
+    },
+    {
+      "name": "mcp-http-get-skips-session-check",
+      "origin": "std mcp resources+events",
+      "file": "std/mcp/httpmcp/httpmcp.ergo",
+      "decl": "Dispatch",
+      "from": "\t\t\tlet id = headerValue(req.Header, SessionHeader)\n\t\t\tif id == \"\" {\n\t\t\t\treturn textResponse(400, \"missing Mcp-Session-Id header\", option.None, []http.Field{})\n\t\t\t}\n\t\t\tlet entry = match sessionEntryOf(st.Store, id) {",
+      "to": "\t\t\tlet id = headerValue(req.Header, SessionHeader)\n\t\t\tif false && id == \"\" {\n\t\t\t\treturn textResponse(400, \"missing Mcp-Session-Id header\", option.None, []http.Field{})\n\t\t\t}\n\t\t\tlet entry = match sessionEntryOf(st.Store, id) {",
+      "rule": "MCP 2025-06-18 stateful GET /mcp requires Mcp-Session-Id or returns 400: GetStreamSecurityAndLifecycle.",
+      "killers": [
+        "std/mcp/httpmcp:law:GetStreamSecurityAndLifecycle"
+      ]
+    },
+    {
+      "name": "mcp-http-ignores-deleted-session",
+      "origin": "wf10 MCP3 (std mcp/httpmcp)",
+      "file": "std/mcp/httpmcp/httpmcp.ergo",
+      "decl": "Delete",
+      "from": "\t\tcase option.Some[sessionEntry] as entry:\n\t\t\t(option.Some[sessionEntry]{Value: entry.Value}, m.Delete(id))",
+      "to": "\t\tcase option.Some[sessionEntry] as entry:\n\t\t\t(option.Some[sessionEntry]{Value: entry.Value}, m)",
+      "rule": "DELETE removes the active Mcp-Session-Id so subsequent requests using it return 404 Not Found: SessionLifecycleAndIsolation, GetStreamSecurityAndLifecycle.",
+      "killers": [
+        "std/mcp/httpmcp:law:SessionLifecycleAndIsolation"
+      ]
+    },
+    {
+      "name": "mcp-http-last-event-id-replays-all",
+      "origin": "std mcp resources+events",
+      "file": "std/mcp/httpmcp/httpmcp.ergo",
+      "decl": "Dispatch",
+      "from": "\t\t\tlet afterSeq = parseLastEventID(headerValue(req.Header, LastEventIDHeader), entry.notifier)",
+      "to": "\t\t\tlet _ = parseLastEventID(headerValue(req.Header, LastEventIDHeader), entry.notifier)\n\t\t\tlet afterSeq = option.Some[int]{Value: 0}",
+      "rule": "MCP 2025-06-18 Last-Event-ID replays strictly events with sequence ID greater than cursor: SubscriptionAndLastEventIDReplay, TransportsParityForResourcesAndEvents.",
+      "killers": [
+        "std/mcp/httpmcp:law:SubscriptionAndLastEventIDReplay"
+      ]
+    },
+    {
+      "name": "mcp-http-notification-returns-200",
+      "origin": "wf10 MCP3 (std mcp/httpmcp)",
+      "file": "std/mcp/httpmcp/httpmcp.ergo",
+      "decl": "acceptedResponse",
+      "from": "func acceptedResponse(sid option.Option[string]) http.Response {\n\thttp.Response{Status: 202, Header: baseHeaders(sid, []http.Field{}), Body: \"\"}\n}",
+      "to": "func acceptedResponse(sid option.Option[string]) http.Response {\n\thttp.Response{Status: 200, Header: baseHeaders(sid, []http.Field{}), Body: \"\"}\n}",
+      "rule": "MCP 2025-06-18 Streamable HTTP answers JSON-RPC notifications with 202 Accepted and an empty body, never 200: ProtocolHeadersAndSecurity, HttpMatchesMemory.",
+      "killers": [
+        "std/mcp/httpmcp:law:ProtocolHeadersAndSecurity"
+      ]
+    },
+    {
+      "name": "mcp-http-skips-origin-check",
+      "origin": "wf10 MCP3 (std mcp/httpmcp)",
+      "file": "std/mcp/httpmcp/httpmcp.ergo",
+      "decl": "Dispatch",
+      "from": "\tif !checkOrigin(opts.AllowedOrigins, req.Header) {\n\t\treturn textResponse(403, \"origin not allowed\", option.None, []http.Field{})\n\t}",
+      "to": "\tif false && !checkOrigin(opts.AllowedOrigins, req.Header) {\n\t\treturn textResponse(403, \"origin not allowed\", option.None, []http.Field{})\n\t}",
+      "rule": "MCP 2025-06-18 DNS-rebinding defense rejects disallowed Origin headers with 403 Forbidden: ProtocolHeadersAndSecurity, GetStreamSecurityAndLifecycle.",
+      "killers": [
+        "std/mcp/httpmcp:law:ProtocolHeadersAndSecurity"
+      ]
+    }
+  ]
+}

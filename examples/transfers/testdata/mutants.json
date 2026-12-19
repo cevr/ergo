@@ -58,11 +58,12 @@
       "rule": "Cancel all cancels every sending transfer (law CancelAllLeavesNoneRunning).",
       "anchor": {
         "tests": [
-          "examples:transfers"
+          "examples/transfers/script:law:CancelAllLeavesNoneRunning"
         ]
       },
       "killers": [
-        "examples:transfers"
+        "examples/transfers/script:law:CancelAllLeavesNoneRunning",
+        "examples/transfers/script:law:ShapesAgree"
       ]
     },
     {
@@ -74,11 +75,11 @@
       "rule": "Each start gets a new id (law IdsNeverReused).",
       "anchor": {
         "tests": [
-          "examples:transfers"
+          "examples/transfers/script:law:IdsNeverReused"
         ]
       },
       "killers": [
-        "examples:transfers"
+        "examples/transfers/script:law:IdsNeverReused"
       ]
     },
     {
@@ -90,11 +91,11 @@
       "rule": "Shape B restarts a stopped entry only, as shape A does (law ShapesAgree).",
       "anchor": {
         "tests": [
-          "examples:transfers"
+          "examples/transfers/script:law:ShapesAgree"
         ]
       },
       "killers": [
-        "examples:transfers"
+        "examples/transfers/script:law:ShapesAgree"
       ]
     },
     {
@@ -106,11 +107,11 @@
       "rule": "A NotFound answer changes nothing: a cancel after completion keeps the transfer sent (law ShapesAgree).",
       "anchor": {
         "tests": [
-          "examples:transfers"
+          "examples/transfers/script:law:ShapesAgree"
         ]
       },
       "killers": [
-        "examples:transfers"
+        "examples/transfers/script:law:ShapesAgree"
       ]
     },
     {
@@ -138,11 +139,11 @@
       "rule": "A restart sends the whole file again from the restart (law ShapesAgree, cases).",
       "anchor": {
         "tests": [
-          "examples:transfers"
+          "examples/transfers/script:law:ShapesAgree"
         ]
       },
       "killers": [
-        "examples:transfers"
+        "examples/transfers/script:law:ShapesAgree"
       ]
     },
     {
@@ -231,7 +232,22 @@
       "file": "examples/transfers/screen/screen.ergo",
       "from": "\t\t\tui.Same(f, SameKey(r)) {\n\t\t\t\trow(f, r)\n\t\t\t}\n",
       "to": "\t\t\trow(f, r)\n",
-      "rule": "A press runs only the rows it changed, so its work is flat in the rows (UI HOT PATHS; test PressWorkIsFlat, the only killer: no output changes).",
+      "rule": "A press runs only the rows it changed (UI HOT PATHS). Removing the row's ui.Same changes no frame or row, and it changes the -stats work line (ran and groups ran drop by 1 to 6 per press). That line is not a stable output, though: the same script prints a different stats line in 2 to 3 of 60 runs (an extra pass), so no case or law can pin it. Measured 2026-12-16. The test PressWorkIsFlat passed on this mutant, so it was deleted.",
+      "anchor": {
+        "tests": [
+          "examples:transfers"
+        ]
+      },
+      "killers": [],
+      "gap": "host-nondeterminism: the only output this mutant changes is the -stats work counter, and std ui's test host counts a step's passes by task interleaving (std/ui/session.ergo:326 versioned, 'a Version too low costs one more pass'; the watcher's Committed at session.ergo:304-306), so the counter differs run to run for one script"
+    },
+    {
+      "name": "transfers-registry-wait-completes-strictly-before-now",
+      "origin": "wf10/examples-transfers-registry-wait-law",
+      "file": "examples/transfers/emitted/registry.ergo",
+      "from": "if j.Due <= now && (k < 0 || j.Due < jobs[k].Due) {",
+      "to": "if j.Due < now && (k < 0 || j.Due < jobs[k].Due) {",
+      "rule": "A job due at the time of a wait completes by then, not only strictly before it (law WaitCompletesDueJobsInDeadlineThenStartOrder).",
       "anchor": {
         "tests": [
           "examples:transfers"

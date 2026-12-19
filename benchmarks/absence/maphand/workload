@@ -1,4 +1,4 @@
-# scripts/opcount: `absencebench bench maphand N` makes N reads, the same read through the hand match
+# ergo record of the native-route binary: `absencebench bench maphand N` makes N reads, the same read through the hand match
 # (ABSENCE, PRELUDE-ORFAIL); half the keys miss. The control is hand Go
 # comma-ok with the error built on the miss only: the floor.
 unit read

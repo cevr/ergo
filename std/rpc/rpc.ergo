@@ -132,6 +132,53 @@ law FramedAnswerStreamsExitLines(payload string) {
 	response.Status == 200 && contentType == "application/x-ndjson" && strings.Contains(response.Body, heldLine) && strings.Contains(response.Body, echoLine)
 }
 
+// AnswerRefusesWhatIsNotACall: another method at the mount is a 404
+// with no body; a body that is not Effect RPC's is a 200 whose one
+// message is a Defect, in the body's framing: an array for json, a line
+// for ndjson (FD1-g2).
+law AnswerRefusesWhatIsNotACall(text string) {
+	let get = http.Request{Method: "GET", Path: "/rpc", RawPath: "/rpc", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}
+	let refused = with context { http.Streaming: http.NewRecorder() } {
+		Answer(get, "/rpc", func(tag string, p string) string fails Failed { p }) catch {
+		case http.Started:
+			http.Response{Status: 0, Header: []http.Field{}, Body: "started"}
+		}
+	}
+	let bad = "{\"_tag\":\"Request\"," + Encode(text) + ","
+	let jsonReq = http.Request{Method: "POST", Path: "/rpc", RawPath: "/rpc", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: http.Buffered{Text: bad}}
+	let jsonResp = with context { http.Streaming: http.NewRecorder() } {
+		Answer(jsonReq, "/rpc", func(tag string, p string) string fails Failed { p }) catch {
+		case http.Started:
+			http.Response{Status: 0, Header: []http.Field{}, Body: "started"}
+		}
+	}
+	let ndjsonReq = http.Request{Method: "POST", Path: "/rpc/", RawPath: "/rpc/", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/x-ndjson"}}, Body: http.Buffered{Text: bad}}
+	let ndjsonResp = with context { http.Streaming: http.NewRecorder() } {
+		Answer(ndjsonReq, "/rpc", func(tag string, p string) string fails Failed { p }) catch {
+		case http.Started:
+			http.Response{Status: 0, Header: []http.Field{}, Body: "started"}
+		}
+	}
+	let jsonType = match http.Header(jsonResp.Header, "Content-Type") {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		""
+	}
+	let ndjsonType = match http.Header(ndjsonResp.Header, "Content-Type") {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		""
+	}
+		refused.Status == 404 && refused.Body == "" && refused.Header == []http.Field{} &&
+		jsonResp.Status == 200 && jsonType == "application/json" &&
+		strings.HasPrefix(jsonResp.Body, "[") && strings.HasSuffix(jsonResp.Body, "]") &&
+		strings.Contains(jsonResp.Body, "\"_tag\":\"Defect\"") &&
+		ndjsonResp.Status == 200 && ndjsonType == "application/x-ndjson" &&
+		strings.HasPrefix(ndjsonResp.Body, "{\"_tag\":\"Defect\"") && strings.HasSuffix(ndjsonResp.Body, "\n")
+}
+
 func textType() http.Field { http.Field{Name: "Content-Type", Value: "text/plain; charset=utf-8"} }
 
 // defect is the answer to a body that is not Effect RPC's: a 200 whose one

@@ -1,4 +1,5 @@
 import compiler/nb2/mir
+import slices
 
 // A timeline (the t row kind timeline: time.Manual's Timeline) is a cell
 // holding its start and the time now, Unix nanoseconds, as ergo_timeline.c
@@ -51,13 +52,12 @@ func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	if name == "ergo_timeline_advance" {
 		let now = try timelineAdvance(xsOf(m.cells[c])[1].N, args[1].N)
-		let xs = xsOf(m.cells[c])
-		m.cells[c] = withXs(m.cells[c], []V{xs[0], IntV(now), xs[2]})
+		m.cells[c] = timelineAt(m.cells[c], now)
+		try taskAlarmSettle(m, c)
 		return unit()
 	}
 	if name == "ergo_timeline_wait" && xsOf(m.cells[c])[2].N != 0 && args[1].N > 0 {
-		let xs = xsOf(m.cells[c])
-		m.cells[c] = withXs(m.cells[c], []V{xs[0], IntV(xs[1].N + args[1].N), xs[2]})
+		m.cells[c] = timelineAt(m.cells[c], xsOf(m.cells[c])[1].N+args[1].N)
 		return unit()
 	}
 	IntV(try timelineIdle(name, args))
@@ -183,6 +183,13 @@ func deadlineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		return rvInt(0)
 	}
 	Defect{Msg: "nb2 interp: no deadline operation " + name}
+}
+
+// timelineAt is timeline cell v at the time now, its start, kind and
+// task alarms (tokens.ergo) kept.
+func timelineAt(v V, now int) V {
+	let xs = xsOf(v)
+	withXs(v, []V{xs[0], IntV(now)}.Concat(xs[2:xs.Len()]))
 }
 
 // timelineAdvance is the time now+d after Advance(d), wrapping as Go's
@@ -335,4 +342,133 @@ law TimelineReadsItsStart(sec int32, nsec int32) {
 	let s = timelineStart(int(sec), if n < 0 { -n } else { n })
 	let r = timelineReading(s, s)
 	r[0] == int(sec) && r[1] == (if n < 0 { -n } else { n }) && r[2] == 0
+}
+
+// timelineSleep is a scheduled fiber's Sleep on a virtual timeline (a
+// VirtualClock's): the ticket its waiting instruction holds (kRetry, a
+// state in sent), the timeline's cell and its deadline, Unix nanoseconds.
+type timelineSleep { ticket int, cell int, deadline int }
+
+// timelineWaitOn is waitOn of ergo_timeline_wait(h, d) on a scheduled
+// fiber: on a virtual timeline a d past 0 parks the fiber until the time
+// reaches its deadline (timelineWake moves it there once every fiber
+// waits), as a VirtualClock's domain does; rNone runs the wait now
+// (timelineExtern: a Manual's, or a d of zero or less).
+func timelineWaitOn(m mut Machine, args []V, ticket int) Result {
+	if ticket >= 0 {
+		return if m.sent[ticket] == sentWaiting { Result{..kindOnly(rParked), Fail: ticket} } else { valueOf(unit()) }
+	}
+	let c = args[0].N - 1
+	if c < 0 || c >= m.cells.Len() || xsOf(m.cells[c]).Len() < 3 || xsOf(m.cells[c])[2].N == 0 || args[1].N <= 0 {
+		return noResult()
+	}
+	let t = m.sent.Len()
+	m.sent = m.sent.Append(sentWaiting)
+	m.sleeps = m.sleeps.Append(timelineSleep{ticket: t, cell: c, deadline: xsOf(m.cells[c])[1].N + args[1].N})
+	m.moved = true
+	Result{..kindOnly(rParked), Fail: t}
+}
+
+// timelineWake is the virtual time's move when every fiber on the queue
+// waits: the sleep with the least time left among the fibers parked on
+// one moves its timeline to its deadline and wakes every sleep on that
+// timeline due by then (false when no fiber sleeps: the run's deadlock).
+// A sleep whose fiber left the queue or was stopped is dropped.
+func timelineWake(m mut Machine) bool {
+	let mut live = []int{}
+	for fb in m.queue {
+		if fb.st.top > 0 && fb.stopAt == 0 {
+			let k = fb.st.at[fb.st.top-1].k
+			if k.k == kRetry && k.c >= 0 {
+				live = live.Append(k.c)
+			}
+		}
+	}
+	let mut kept = []timelineSleep{}
+	for s in m.sleeps {
+		if m.sent[s.ticket] == sentWaiting && slices.Contains(live, s.ticket) {
+			kept = kept.Append(s)
+		}
+	}
+	let mut best = -1
+	for i, s in kept {
+		let left = s.deadline - xsOf(m.cells[s.cell])[1].N
+		if best < 0 || left < kept[best].deadline-xsOf(m.cells[kept[best].cell])[1].N {
+			best = i
+		}
+	}
+	if best < 0 {
+		m.sleeps = kept
+		return false
+	}
+	let c = kept[best].cell
+	let at = kept[best].deadline
+	if at > xsOf(m.cells[c])[1].N {
+		m.cells[c] = timelineAt(m.cells[c], at)
+	}
+	let mut still = []timelineSleep{}
+	for s in kept {
+		if s.cell == c && s.deadline <= at {
+			m.sent[s.ticket] = sentTaken
+		} else {
+			still = still.Append(s)
+		}
+	}
+	m.sleeps = still
+	true
+}
+
+// timelineLawProgram builds Main(d0, d1, d2): on a virtual timeline, two
+// tasks sleep d1 and d2 while Main sleeps d0, then Main joins both and
+// gives the time passed (the Reading's Mono).
+func timelineLawProgram() mir.Program {
+	let mut t = mir.NewTable()
+	let lineTy = mir.Handle(&t, "timeline", mir.TUnit)
+	let bodyTy = mir.FuncOf(&t, []int{}, mir.TUnit, false)
+	let taskTy = mir.Handle(&t, "task", mir.TUnit)
+	let readTy = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt})
+	let ins = func(op uint8, d int, a int, b int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: -1, K: 0, F: 0.0, Xs: xs, S: ""} }
+	let ext = func(name string, d int, xs []int) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name} }
+	let sleeper = mir.NewFunc("sleeper", 2, []int{lineTy, mir.TInt}, mir.TUnit, []int{}, []mir.Ins{
+		ext("ergo_timeline_wait", -1, []int{0, 1}),
+		ins(mir.ORet, -1, -1, -1, []int{}),
+	}, 0)
+	let main = mir.NewFunc("Main", 3, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, lineTy, bodyTy, taskTy, bodyTy, taskTy, mir.TInt, readTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{..ins(mir.OConst, 3, -1, -1, []int{}), K: 0},
+		ext("ergo_vtimeline_new", 4, []int{3, 3}),
+		mir.Ins{..ins(mir.OTypeDesc, 9, -1, -1, []int{}), K: mir.TUnit},
+		ins(mir.OClosure, 5, 0, -1, []int{4, 1}),
+		ext("ergo_task_spawn", 6, []int{5, 9, 9}),
+		ins(mir.OClosure, 7, 0, -1, []int{4, 2}),
+		ext("ergo_task_spawn", 8, []int{7, 9, 9}),
+		ext("ergo_timeline_wait", -1, []int{4, 0}),
+		ext("ergo_task_join", -1, []int{6}),
+		ext("ergo_task_join", -1, []int{8}),
+		ext("ergo_timeline_read", 10, []int{4}),
+		ins(mir.OField, 11, 10, 2, []int{}),
+		ins(mir.ORet, -1, 11, -1, []int{}),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{sleeper, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// VirtualSleepsOverlap: on a virtual timeline, tasks that sleep at once
+// wait together, as a VirtualClock's domain does: the time passed once
+// every sleeper has woken is the longest sleep, not the sum, when Call
+// runs Main on the run queue. Mutants interp-timeline-wait-never-parks and
+// interp-call-runs-off-the-run-queue.
+law VirtualSleepsOverlap(a uint8, b uint8, c uint8) {
+	let d0 = 1 + int(a%8)
+	let d1 = 1 + int(b%8)
+	let d2 = 1 + int(c%8)
+	let mut most = d0
+	if d1 > most {
+		most = d1
+	}
+	if d2 > most {
+		most = d2
+	}
+	let prog = timelineLawProgram()
+	let mut m = New(prog, 100000)
+	let r = Call(&m, prog.Entry, []V{IntV(d0), IntV(d1), IntV(d2)})
+	r.Kind == RValue && r.V.N == most
 }

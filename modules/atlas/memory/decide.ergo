@@ -66,38 +66,62 @@ func inferBranchKind(origin thread.LinkOrigin) BranchKind {
 	}
 }
 
+func decideEffectiveEnvironment(spec thread.ThreadSpec, parent option.Option[thread.Thread], named option.Option[thread.Environment]) thread.Environment {
+	match named {
+	case option.Some[thread.Environment] as e:
+		return e.Value
+	case option.None:
+	}
+	match parent {
+	case option.Some[thread.Thread] as p:
+		return thread.EnvironmentOf(p.Value)
+	case option.None:
+		thread.Local{Root: spec.ConfigDir}
+	}
+}
+
+func decideCreateThread(s State, env Envelope, spec thread.ThreadSpec, named option.Option[thread.Environment], edgeLabel string) []Event fails Refusal {
+	if spec.ID == handle.ThreadID("") {
+		return InvalidInput{Field: "spec.id", Reason: "empty thread_id"}
+	}
+	match s.Threads.Get(spec.ID) {
+	case option.Some[thread.Thread]:
+		return AlreadyExists{Scope: "thread", Key: string(spec.ID)}
+	case option.None:
+	}
+	let mut parent option.Option[thread.Thread] = option.None
+	let edge = match spec.ParentThreadID {
+	case option.None:
+		option.None
+	case option.Some[handle.ThreadID] as pid:
+		if pid.Value == spec.ID {
+			return InvalidInput{Field: "spec.parent_thread_id", Reason: "self_parent"}
+		}
+		let p = try requireThread(s, pid.Value)
+		parent = option.Some[thread.Thread]{Value: p}
+		option.Some[BranchEdge]{Value: BranchEdge{
+			ParentThreadID: pid.Value,
+			ChildThreadID:  spec.ID,
+			Kind:           inferBranchKind(spec.LinkOrigin),
+			Label:          edgeLabel,
+			CreatedAtMs:    env.AtMs,
+		}}
+	}
+	let seeded = thread.NewThread(spec) catch {
+	case e:
+		return ThreadDomainErr{ThreadErr: e}
+	}
+	let created = thread.WithEnvironment(seeded, decideEffectiveEnvironment(spec, parent, named))
+	[]Event{EvThreadUpserted{Thread: created, NewEdge: edge}}
+}
+
 func decideThreadCmd(s State, env Envelope) []Event fails Refusal {
 	match env.Command {
 	case CmdCreateThread as cmd:
-		if cmd.Spec.ID == handle.ThreadID("") {
-			return InvalidInput{Field: "spec.id", Reason: "empty thread_id"}
-		}
-		match s.Threads.Get(cmd.Spec.ID) {
-		case option.Some[thread.Thread]:
-			return AlreadyExists{Scope: "thread", Key: string(cmd.Spec.ID)}
-		case option.None:
-		}
-		let edge = match cmd.Spec.ParentThreadID {
-		case option.None:
-			option.None
-		case option.Some[handle.ThreadID] as pid:
-			if pid.Value == cmd.Spec.ID {
-				return InvalidInput{Field: "spec.parent_thread_id", Reason: "self_parent"}
-			}
-			let _ = try requireThread(s, pid.Value)
-			option.Some[BranchEdge]{Value: BranchEdge{
-				ParentThreadID: pid.Value,
-				ChildThreadID:  cmd.Spec.ID,
-				Kind:           inferBranchKind(cmd.Spec.LinkOrigin),
-				Label:          cmd.EdgeLabel,
-				CreatedAtMs:    env.AtMs,
-			}}
-		}
-		let created = thread.NewThread(cmd.Spec) catch {
-		case e:
-			return ThreadDomainErr{ThreadErr: e}
-		}
-		[]Event{EvThreadUpserted{Thread: created, NewEdge: edge}}
+		try decideCreateThread(s, env, cmd.Spec, option.None, cmd.EdgeLabel)
+
+	case CmdCreateThreadWithEnvironment as cmd:
+		try decideCreateThread(s, env, cmd.Spec, cmd.Environment, cmd.EdgeLabel)
 
 	case CmdAddBranchEdge as cmd:
 		let e = cmd.Branch
@@ -910,7 +934,7 @@ func decideBootReconcileCmd(s State, cmd CmdApplyBootReconcile) []Event fails Re
 
 func dispatchCommand(s State, env Envelope) []Event fails Refusal {
 	match env.Command {
-	case CmdCreateThread, CmdAddBranchEdge, CmdSwitchDriver, CmdEnqueuePrompt, CmdDequeuePrompt, CmdStartTurn, CmdStepTurn, CmdArchiveThread:
+	case CmdCreateThread, CmdCreateThreadWithEnvironment, CmdAddBranchEdge, CmdSwitchDriver, CmdEnqueuePrompt, CmdDequeuePrompt, CmdStartTurn, CmdStepTurn, CmdArchiveThread:
 		try decideThreadCmd(s, env)
 	case CmdInitSubagentTree, CmdSpawnSubagent, CmdSubagentControlHandle, CmdSubagentSettleHandle, CmdSubagentHandBack:
 		try decideSubagentCmd(s, env)

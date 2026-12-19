@@ -45,6 +45,7 @@ docs/receipts/native-io.md	-	the native reactor (io_uring per worker) against Go
 docs/receipts/native-actors.md	-	the native actors against the Go route: instructions per hop, message and spawn+exit, bytes per idle actor against Go and BEAM, the seeded script agreement (NB-5A)
 docs/receipts/native-scopes.md	-	the native frame scopes against the Go route: instructions per fork+join of 1, 8 and 64 children, a million tasks' memory, the seeded script agreement (NB-5A)
 docs/receipts/native-start.md	-	what the native runtime's start (ergo_rt_init) costs every program: instructions and bytes before and after, where they go, what a program could skip (NB-5A)
+docs/receipts/pace-go-route.md	-	the Go route's receipts for std pace: the heap reading's cost, per-frame instructions and holds, against the controls
 docs/receipts/rc-cost.md	-	the RC cost receipt of NB-4E: its static half
 docs/receipts/retire-ef.md	-	delete: DEL-DEAD
 docs/receipts/runtime-199.md	-	delete: DEL-DEAD
@@ -123,6 +124,7 @@ docs/spec/runtime.md	-	tasks, cancellation, machines, actors, tests at run time
 docs/spec/stdlib.md	-	std-wide rules and each package's guarantees that its source does not state
 docs/spec/support.md	-	generated support table
 docs/spec/types.md	-	types, unions, generics, refinements, laws
+docs/specs/atlas/environments.md	-	atlas environments and model routes as provided layers of a session actor: kinds, stored data, inheritance, the lost-transport failure rule, the Box provider's build, and the rows that build them
 docs/specs/atlas/eval-from-sessions.md	-	empirical evaluation of workbox OpenCode sessions driving atlas slim-down and probe benchmark
 docs/specs/atlas/kernel-probe.md	-	Unit 0 KERNEL-ENGINE-PROBE measurements, psychoscript audit, ergoscript note, and engine selection
 docs/specs/atlas/kernel/owner-ask.md	-	owner verbatim requirements behind the atlas persistent wake-driven cell kernel
@@ -152,6 +154,7 @@ docs/specs/native-backend/std-externs.md	-	the rule that gives each Go-bound std
 docs/specs/native-backend/units.md	-	ordered native backend build units NB-1 through NB-7 with owned paths, dependencies, and verification gates
 docs/specs/packages.md	-	package model without go.mod: ergo.mod, ergo.lock, fetch without Go, the mods store class and its implementation units
 docs/specs/native-window-host.md	-	native window host: Wayland wire client and platform-independent desktop driver contracts and laws
+docs/specs/release-and-governance.md	-	Go-free seed chain, release artifacts and signing, ergo upgrade, hosted CI without Go, 1.0 compatibility promise
 docs/specs/repo-layout.md	-	the repository's target layout and the paths the layout move retired
 docs/specs/sql-native.md	-	std/sql native driver seam, PostgreSQL wire engine, SQLSTATE failures, transactions and implementation units
 docs/specs/stage0-bump.md	-	Stage0 bump

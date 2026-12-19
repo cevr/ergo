@@ -274,6 +274,9 @@ law CountMatchesSplit(s string, sep string) {
 	if sep == "" {
 		return true
 	}
+	if Split("a,b,c", ",").Len() != 3 {
+		return false
+	}
 	Count(s, sep) == Split(s, sep).Len()-1
 }
 
@@ -435,3 +438,9 @@ law LinesStops(s string) {
 // text and its case maps are not always equal under folding: ToLower of
 // "İ" is "i", which does not fold to "İ".)
 law EqualFoldIsSymmetric(s string, t string) { EqualFold(s, s) && EqualFold(s, t) == EqualFold(t, s) }
+
+// EqualFoldFoldsCase: simple Unicode case folding makes case pairs equal,
+// including the Kelvin sign and long s, and unequal texts stay unequal.
+law EqualFoldFoldsCase(s string) {
+	EqualFold("a", "A") && EqualFold("Go", "go") && EqualFold("K", "\u212A") && EqualFold("s", "\u017F") && !EqualFold("a", "b") && EqualFold(s, s)
+}

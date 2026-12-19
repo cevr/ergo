@@ -148,8 +148,8 @@
       "origin": "wf10 STD-STRCONV-EXPORTS-FORMAT-UINT-AND-QUOTE-RUNE",
       "file": "std/strconv/strconv.ergo",
       "decl": "FormatUint",
-      "from": "func FormatUint(n uint64, base Base) string { strconv.FormatUint(n, int(base)) }",
-      "to": "func FormatUint(n uint64, base Base) string { strconv.FormatInt(int64(n), int(base)) }",
+      "from": "func FormatUint(n uint64, base Base) string { formatUint(n, base) }",
+      "to": "func FormatUint(n uint64, base Base) string { if n >= uint64(9223372036854775808) { \"-\" + formatUint(uint64(0)-n, base) } else { formatUint(n, base) } }",
       "rule": "FormatUint writes n as an unsigned value, so the top bit carries no minus sign.",
       "killers": [
         "std/strconv:law:FormatUintAndQuoteRuneAreGos"
@@ -160,7 +160,7 @@
       "origin": "wf10 STD-STRCONV-EXPORTS-FORMAT-UINT-AND-QUOTE-RUNE",
       "file": "std/strconv/strconv.ergo",
       "decl": "QuoteRune",
-      "from": "func QuoteRune(r rune) string { strconv.QuoteRune(r) }",
+      "from": "func QuoteRune(r rune) string { quoteRune(r) }",
       "to": "func QuoteRune(r rune) string { Quote(r.RuneText()) }",
       "rule": "QuoteRune writes a single-quoted character literal, not a double-quoted string.",
       "killers": [
@@ -201,6 +201,65 @@
       "rule": "Row 0's low word is the negated low word of 10^-348's rounded mantissa; one more moves the mantissa by one ulp, so Pow10RowsAreTheExactPowersRounded fails at that row (twin of the deleted sft-pow10-lo-ones-complement, now held by the law).",
       "killers": [
         "std/strconv:law:Pow10RowsAreTheExactPowersRounded"
+      ]
+    },
+    {
+      "name": "np4f2-quote-ascii",
+      "origin": "wf10 NP4f-2",
+      "file": "std/strconv/native.ergo",
+      "decl": "quote",
+      "from": "\t\t\t\tb = appendEscapedRune(b, d.Rune, '\"')",
+      "to": "\t\t\t\tb = appendHex(b.AppendString(\"\\\\u\"), uint64(d.Rune), 4)",
+      "rule": "strconv.Quote keeps printable non-ASCII runes as they are.",
+      "killers": [
+        "std/strconv:law:QuoteKeepsPrintableUnicode"
+      ]
+    },
+    {
+      "name": "np4f5-parsebool-takes-tRUE",
+      "origin": "wf10 NP4f-5",
+      "file": "std/strconv/strconv.ergo",
+      "decl": "ParseBool",
+      "from": "\tcase \"1\", \"t\", \"T\", \"TRUE\", \"true\", \"True\":",
+      "to": "\tcase \"1\", \"t\", \"T\", \"TRUE\", \"tRUE\", \"true\", \"True\":",
+      "rule": "strconv.ParseBool takes Go's twelve spellings only: tRUE is Malformed.",
+      "killers": [
+        "std/strconv:law:ParseBoolIsGosSpellings"
+      ]
+    },
+    {
+      "name": "np4f5-parsebool-drops-False",
+      "origin": "wf10 NP4f-5",
+      "file": "std/strconv/strconv.ergo",
+      "decl": "ParseBool",
+      "from": "\tcase \"0\", \"f\", \"F\", \"FALSE\", \"false\", \"False\":",
+      "to": "\tcase \"0\", \"f\", \"F\", \"FALSE\", \"false\":",
+      "rule": "strconv.ParseBool reads False as false, as Go's.",
+      "killers": [
+        "std/strconv:law:ParseBoolIsGosSpellings"
+      ]
+    },
+    {
+      "name": "np4f5-parsebool-malformed-text",
+      "origin": "wf10 NP4f-5",
+      "file": "std/strconv/strconv.ergo",
+      "from": "\tcase _:\n\t\treturn Malformed{Text: s}\n\t}\n}\n\n// FormatBool",
+      "to": "\tcase _:\n\t\treturn Malformed{Text: \"\"}\n\t}\n}\n\n// FormatBool",
+      "rule": "strconv.ParseBool's Malformed names the text it could not read.",
+      "killers": [
+        "std/strconv:law:ParseBoolIsGosSpellings"
+      ]
+    },
+    {
+      "name": "strconv-quoterune-single-quote-unescaped",
+      "origin": "STD-STRCONV-INTEGERS-AND-QUOTES-RUN-IN-ERGO-WITHOUT-IMPORT-GO",
+      "file": "std/strconv/native.ergo",
+      "decl": "quoteRune",
+      "from": "\tappendEscapedRune(MakeSlice[byte](8).Append('\\''), r, '\\'').Append('\\'').Text()",
+      "to": "\tappendEscapedRune(MakeSlice[byte](8).Append('\\''), r, '\"').Append('\\'').Text()",
+      "rule": "QuoteRune backslash-escapes a single quote inside a single-quoted rune literal, as Go's QuoteRune.",
+      "killers": [
+        "std/strconv:law:QuoteAgreesWithGo"
       ]
     }
   ]

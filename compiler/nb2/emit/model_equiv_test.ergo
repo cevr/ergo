@@ -448,6 +448,10 @@ func LoadThread(m mut mutModelEmitter, dst uint8, off int) { m.inner.LoadThread(
 
 func CountStep(m mut mutModelEmitter, off int, trap uint32) { m.inner.CountStep(off, trap) }
 
+func LoadThreadTSD(m mut mutModelEmitter, dst uint8, off int, sym uint32) { m.inner.LoadThreadTSD(dst, off, sym) }
+
+func CountStepTSD(m mut mutModelEmitter, off int, sym uint32, trap uint32) { m.inner.CountStepTSD(off, sym, trap) }
+
 func AddrOf(m mut mutModelEmitter, dst uint8, base uint8, disp int) { m.inner.AddrOf(dst, base, disp) }
 
 func AddrSym(m mut mutModelEmitter, dst uint8, sym uint32, addend uint64) { m.inner.AddrSym(dst, sym, addend) }

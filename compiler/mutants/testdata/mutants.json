@@ -310,6 +310,58 @@
       "anchor": {
         "tests": ["compiler/mutants:law:ResolveKillerInModuleMapsSameSiblingAndOutsidePackages"]
       }
+    },
+    {
+      "name": "mutants-check-touched-filter-keeps-all",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-TOUCHED-JUDGES-ROWS-OF-CHANGED-FILES",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "FilterTouchedPlan",
+      "from": "\t\t\tif changed.Get(it.File) != (option.Some[bool]{Value: true}) {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "\t\t\tif false {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "rule": "--check-touched keeps only the rows whose file changed since BASE, so an untouched row's killer is never run and a kept row without a killer fails the run.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"],
+      "anchor": {
+        "tests": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+      }
+    },
+    {
+      "name": "mutants-report-unjudged-killer-skipped",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-EXAMPLES-KILLERS-BY-RECORDED-CASES",
+      "file": "compiler/mutants/report.ergo",
+      "decl": "JudgeEvaluation",
+      "from": "\tif strings.HasPrefix(ev.SkippedReason, \"unjudged:\") {\n",
+      "to": "\tif false {\n",
+      "rule": "a row whose killer says unjudged: is unjudged and fails the run (exit 1), never a skipped row that passes.",
+      "killers": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"],
+      "anchor": {
+        "tests": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"]
+      }
+    },
+    {
+      "name": "mutants-anchor-law-test-decl-names",
+      "origin": "mutants-ergo-anchor-names-a-law-and-a-test-as-the-go-anchor-does",
+      "file": "compiler/mutants/anchor.ergo",
+      "decl": "ergoDeclsAST",
+      "from": "\t\t\t\tname = base + \"#law\"\n",
+      "to": "\t\t\t\tname = \"law:\" + base\n",
+      "rule": "Law declarations are named Name#law and test declarations Name#test, as the Go anchor names them.",
+      "killers": ["compiler/mutants:law:LawAndTestDeclNamesAgreeWithLocate"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:LawAndTestDeclNamesAgreeWithLocate"]
+      }
+    },
+    {
+      "name": "mutants-explored-drops-flags",
+      "origin": "mutant-judge-runs-a-row-under-its-schedule-search",
+      "file": "compiler/mutants/explored.ergo",
+      "decl": "ExploredArgs",
+      "from": "\tfor f in l.Flags {\n",
+      "to": "\tfor f in l.Flags[0:0] {\n",
+      "rule": "A planned search passes its explored line's flags (dfs --preempt 1, pct --seed 1): without them the search is not the one the explored file names.",
+      "killers": ["compiler/mutants:law:ExploredKillerRunsUnderItsSearch"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:ExploredKillerRunsUnderItsSearch"]
+      }
     }
   ]
 }

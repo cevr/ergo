@@ -60,6 +60,26 @@ func Handle(r Request) Response needs deploys.Store {
 // invalid one is 422.
 law CreateThenShow(store deploys.Store, d deploys.Draft) { createThenShowHolds(store, d) }
 
+// CreateThenShowHoldsForValidDrafts: CreateThenShow for valid drafts,
+// which a generated draft seldom is (an empty service, replicas out of
+// range): each of two posts of one draft is shown at its own Location,
+// and the Store holds two deploys more.
+law CreateThenShowHoldsForValidDrafts(store deploys.Store, d deploys.Draft) {
+	let valid = handleValid(d)
+	let before = with context { deploys.Store: store } { deploys.Store.Count() }
+	createThenShowHolds(store, valid) && createThenShowHolds(store, valid) && with context { deploys.Store: store } { deploys.Store.Count() } == before+2
+}
+
+// handleValid is d made valid: a service and images named, replicas from
+// 1 to MaxReplicas and memory from 0 to MaxMem, and one unit at least.
+func handleValid(d deploys.Draft) deploys.Draft {
+	let mut units = []deploys.Unit{deploys.Unit{Image: "image", Replicas: 1, Mem: 0}}
+	for l in d.Units {
+		units = units.Append(deploys.Unit{Image: "s" + l.Image, Replicas: 1 + (if l.Replicas < 0 { -(l.Replicas + 1) } else { l.Replicas })%deploys.MaxReplicas, Mem: (if l.Mem < 0 { -(l.Mem + 1) } else { l.Mem }) % (deploys.MaxMem + 1)})
+	}
+	deploys.Draft{Service: "c" + d.Service, Units: units}
+}
+
 // createThenShowHolds checks CreateThenShow.
 func createThenShowHolds(store deploys.Store, d deploys.Draft) bool {
 	with context { deploys.Store: store } {

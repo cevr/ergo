@@ -56,6 +56,15 @@ typedef struct ErgoHostStatfs {
     int64_t err;
 } ErgoHostStatfs;
 
+/* getfsstat's packed answer for std os/host's rawGetfsstat (runtime/v1's
+   OSHostGetfsstat): three strings and seven kernel words per mounted
+   filesystem, flat, and the errno. */
+typedef struct ErgoHostMounts {
+    ErgoSlice texts;
+    ErgoSlice counts;
+    int64_t err;
+} ErgoHostMounts;
+
 typedef struct ErgoReading {
     int64_t sec;
     int64_t nsec;
@@ -714,6 +723,115 @@ ErgoHostStatfs ergo_os_statfs(const uint8_t *p, int64_t n) {
     return r;
 }
 
+/* The length of a getfsstat name s in an array of cap bytes, at most
+   cap: the kernel NUL-terminates each name inside its array, as Go's
+   cString reads it to the first NUL. */
+static int64_t mount_name_len(const char *s, int64_t cap) {
+    int64_t n = 0;
+    while (n < cap && s[n] != 0) {
+        n++;
+    }
+    return n;
+}
+
+/* A fresh counted slice of the int64s v[0..n). */
+static ErgoSlice fresh_counts(const int64_t *v, int64_t n) {
+    int64_t *q = (int64_t *)(void *)ergo_host_block(n * (int64_t)sizeof(int64_t));
+    if (n > 0) {
+        __builtin_memcpy(q, v, (size_t)n * sizeof(int64_t));
+    }
+    ErgoSlice s;
+    s.ptr = q;
+    s.len = n;
+    s.cap = n;
+    return s;
+}
+
+/* runtime/v1's OSHostGetfsstat, std os/host's rawGetfsstat: getfsstat(2)
+   without waiting (MNT_NOWAIT), its kernel words packed unshaped — per
+   mounted filesystem three strings (mount point, source device, fs
+   type) and seven int64 words (flags, block size, blocks, free blocks,
+   available blocks, file system id words as unsigned values) — and the
+   errno, 0 on success. The count is asked first, the buffer holds four
+   more than it, and the copy is retried whole up to three times while
+   it fills the buffer, as Go's GetfsstatRaw does. Scaling, clamping,
+   options and device id text are the caller's shaping. */
+ErgoHostMounts ergo_os_getfsstat(void) {
+    ErgoHostMounts r;
+    r.texts.ptr = NULL;
+    r.texts.len = 0;
+    r.texts.cap = 0;
+    r.counts.ptr = NULL;
+    r.counts.len = 0;
+    r.counts.cap = 0;
+    r.err = 0;
+    struct statfs *buf = NULL;
+    int64_t count = 0;
+    int64_t room = 0;
+    for (int64_t attempt = 0; attempt < 3; attempt++) {
+        int n = getfsstat(NULL, 0, MNT_NOWAIT);
+        if (n < 0) {
+            r.err = (int64_t)errno;
+            free(buf);
+            return r;
+        }
+        if (n <= 0) {
+            count = 0;
+            room = 0;
+            break;
+        }
+        free(buf);
+        room = (int64_t)n + 4;
+        buf = (struct statfs *)malloc((size_t)room * sizeof(struct statfs));
+        if (buf == NULL) {
+            r.err = ENOMEM;
+            return r;
+        }
+        int copied = getfsstat(buf, (int)room, MNT_NOWAIT);
+        if (copied < 0) {
+            r.err = (int64_t)errno;
+            free(buf);
+            return r;
+        }
+        count = (int64_t)copied;
+        if (count < room) {
+            break;
+        }
+    }
+    if (count > room) {
+        count = room;
+    }
+    if (count <= 0) {
+        free(buf);
+        r.texts = fresh_slice(NULL, 0);
+        r.counts = fresh_counts(NULL, 0);
+        return r;
+    }
+    ErgoStr *texts = (ErgoStr *)(void *)ergo_host_block(count * 3 * (int64_t)sizeof(ErgoStr));
+    int64_t *counts = (int64_t *)(void *)ergo_host_block(count * 7 * (int64_t)sizeof(int64_t));
+    for (int64_t i = 0; i < count; i++) {
+        struct statfs *st = &buf[i];
+        counts[7 * i] = (int64_t)(uint64_t)st->f_flags;
+        counts[7 * i + 1] = (int64_t)(uint64_t)st->f_bsize;
+        counts[7 * i + 2] = (int64_t)(uint64_t)st->f_blocks;
+        counts[7 * i + 3] = (int64_t)(uint64_t)st->f_bfree;
+        counts[7 * i + 4] = (int64_t)(uint64_t)st->f_bavail;
+        counts[7 * i + 5] = (int64_t)(uint32_t)st->f_fsid.val[0];
+        counts[7 * i + 6] = (int64_t)(uint32_t)st->f_fsid.val[1];
+        texts[3 * i] = ergo_host_text((const uint8_t *)st->f_mntonname, mount_name_len(st->f_mntonname, (int64_t)sizeof(st->f_mntonname)));
+        texts[3 * i + 1] = ergo_host_text((const uint8_t *)st->f_mntfromname, mount_name_len(st->f_mntfromname, (int64_t)sizeof(st->f_mntfromname)));
+        texts[3 * i + 2] = ergo_host_text((const uint8_t *)st->f_fstypename, mount_name_len(st->f_fstypename, (int64_t)sizeof(st->f_fstypename)));
+    }
+    free(buf);
+    r.texts.ptr = texts;
+    r.texts.len = count * 3;
+    r.texts.cap = count * 3;
+    r.counts.ptr = counts;
+    r.counts.len = count * 7;
+    r.counts.cap = count * 7;
+    return r;
+}
+
 /* Go's os.Getpid. */
 int64_t ergo_os_getpid(void) { return (int64_t)getpid(); }
 
@@ -1009,6 +1127,149 @@ void ergo_signal_unwatch(int64_t id) {
         ergo_handle_drop(w->q);
         ergo_free(w);
     }
+}
+
+/* ergo_darwin_tb_offset is the byte offset of the slot ergo_tb_slow
+   sets with pthread_setspecific (its key is static in ergo_thread.c,
+   so the slot is found by scanning this thread's TSD array for the
+   block pointer, as Go's tlsinit finds tls_g; every later thread
+   gets the same slot from ergo_tb_slow). Published once, before any
+   emitted code runs: the start object calls this right after
+   ergo_rt_init (which took the main thread's block and set its slot).
+   A block found nowhere, or in two slots, is a fatal startup error
+   naming the cause, never a silent zero offset. */
+uint64_t ergo_darwin_tb_offset;
+
+void ergo_darwin_tb_init(void) {
+    ErgoThreadBlock *tb = ergo_tb();
+    uintptr_t tp;
+    __asm__ volatile("mrs %0, TPIDRRO_EL0" : "=r"(tp));
+    uintptr_t *slots = (uintptr_t *)(tp & ~(uintptr_t)7);
+    int found = -1;
+    for (int i = 0; i < 512; i++) {
+        if (slots[i] == (uintptr_t)tb) {
+            if (found >= 0) {
+                static const char msg[] = "fatal error: nb2: darwin thread block found in more than one pthread TSD slot\n";
+                (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1));
+                ergo_sys_exit(2);
+            }
+            found = i;
+        }
+    }
+    if (found < 0) {
+        static const char msg[] = "fatal error: nb2: darwin thread block not found in any pthread TSD slot (ergo_tb_slow's key is past slot 512)\n";
+        (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1));
+        ergo_sys_exit(2);
+    }
+    ergo_darwin_tb_offset = (uint64_t)found * 8u;
+}
+
+#if defined(__aarch64__)
+/* ergo_stack_grow_trap: the steps prologue's slow path on darwin/arm64
+   (nb2 emit/frame.ergo stackGuard, in a program that spawns). A Darwin
+   stack does not grow (ergo_os_reserve returns NULL, ergo_os_protect
+   fails), so below the limit is Go's stack overflow, as on the
+   non-spawning path: the trap keeps every caller-saved register around
+   the C slow path, mirroring ergo_steps_trap (fiber.c), and never
+   returns. */
+_Noreturn void ergo_stack_overflow(void);
+
+_Noreturn void ergo_stack_grow_slow(void) {
+    ergo_stack_overflow();
+}
+
+__asm__(
+    ".text\n"
+    ".globl _ergo_stack_grow_trap\n"
+    "_ergo_stack_grow_trap:\n"
+    "\tsub sp, sp, #560\n"
+    "\tstp x0, x1, [sp, #0]\n"
+    "\tstp x2, x3, [sp, #16]\n"
+    "\tstp x4, x5, [sp, #32]\n"
+    "\tstp x6, x7, [sp, #48]\n"
+    "\tstp x8, x9, [sp, #64]\n"
+    "\tstp x10, x11, [sp, #80]\n"
+    "\tstp x12, x13, [sp, #96]\n"
+    "\tstp x14, x15, [sp, #112]\n"
+    "\tstp x16, x17, [sp, #128]\n"
+    "\tstp x18, x30, [sp, #144]\n"
+    "\tstp q0, q1, [sp, #160]\n"
+    "\tstp q2, q3, [sp, #192]\n"
+    "\tstp q4, q5, [sp, #224]\n"
+    "\tstp q6, q7, [sp, #256]\n"
+    "\tstp q16, q17, [sp, #288]\n"
+    "\tstp q18, q19, [sp, #320]\n"
+    "\tstp q20, q21, [sp, #352]\n"
+    "\tstp q22, q23, [sp, #384]\n"
+    "\tstp q24, q25, [sp, #416]\n"
+    "\tstp q26, q27, [sp, #448]\n"
+    "\tstp q28, q29, [sp, #480]\n"
+    "\tstp q30, q31, [sp, #512]\n"
+    "\tbl _ergo_stack_grow_slow\n"
+    "\tldp q0, q1, [sp, #160]\n"
+    "\tldp q2, q3, [sp, #192]\n"
+    "\tldp q4, q5, [sp, #224]\n"
+    "\tldp q6, q7, [sp, #256]\n"
+    "\tldp q16, q17, [sp, #288]\n"
+    "\tldp q18, q19, [sp, #320]\n"
+    "\tldp q20, q21, [sp, #352]\n"
+    "\tldp q22, q23, [sp, #384]\n"
+    "\tldp q24, q25, [sp, #416]\n"
+    "\tldp q26, q27, [sp, #448]\n"
+    "\tldp q28, q29, [sp, #480]\n"
+    "\tldp q30, q31, [sp, #512]\n"
+    "\tldp x0, x1, [sp, #0]\n"
+    "\tldp x2, x3, [sp, #16]\n"
+    "\tldp x4, x5, [sp, #32]\n"
+    "\tldp x6, x7, [sp, #48]\n"
+    "\tldp x8, x9, [sp, #64]\n"
+    "\tldp x10, x11, [sp, #80]\n"
+    "\tldp x12, x13, [sp, #96]\n"
+    "\tldp x14, x15, [sp, #112]\n"
+    "\tldp x16, x17, [sp, #128]\n"
+    "\tldp x18, x30, [sp, #144]\n"
+    "\tadd sp, sp, #560\n"
+    "\tret\n"
+    ".text\n");
+#endif /* __aarch64__ */
+
+/* ergo_darwin_call_on_thread runs a lowered closure body on a fresh
+   ErgoThread and joins it before returning. The thread's entry
+   (ergo_thread.c thread_entry) takes the thread block eagerly, before
+   this entry runs, so the body's first lowered prologue reads its
+   block through the published TSD slot on a thread that has never run
+   lowered code: the shape the thread-block tests exercise. The result
+   buffer is task_buf's shape (zeroed, fail-sized): this helper's
+   bodies fail with the two-word Busy record the tests spawn, so 256
+   zeroed bytes cover it. */
+int64_t ergo_call_closure(void *clo, const void *arg, void *out);
+void *ergo_alloc(size_t size);
+
+static void darwin_closure_entry(void *p) {
+    uint8_t *buf = (uint8_t *)ergo_alloc(256);
+    for (int i = 0; i < 256; i++) {
+        buf[i] = 0;
+    }
+    (void)ergo_call_closure(p, NULL, buf);
+}
+
+void ergo_darwin_call_on_thread(void *body) {
+    ErgoThread t;
+    if (ergo_thread_start(&t, darwin_closure_entry, body) != 0) {
+        static const char msg[] = "fatal error: nb2: darwin: cannot start a thread\n";
+        (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1));
+        ergo_sys_exit(2);
+    }
+    ergo_thread_join(&t);
+}
+
+/* ergo_darwin_limit_steps gives emitted darwin code std/task's LimitSteps
+   (ergo_task_limit_steps, ergo_task.c): nb2's extern.ergo treats every
+   ergo_task_ symbol as a handle operation (byAddress), so the native.externs
+   row names this generic wrapper instead. */
+void ergo_task_limit_steps(int64_t n);
+void ergo_darwin_limit_steps(int64_t n) {
+    ergo_task_limit_steps(n);
 }
 
 #endif /* __APPLE__ */

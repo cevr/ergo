@@ -305,10 +305,10 @@ frames of the window (`Window.Render`, one Frame input each), and the
 notes each frame makes are printed after it; `tap LABEL` clicks a
 panel's button; `show` prints the window's texts.
 
-`controls/dash-gui` is its MyGo-direct control: the hand-Go model of
-`cmd/ergo/testdata/dash-gui/control`, copied, with the window on MyGo's
-widgets and each panel's plot painted with MyGo's `Painter` and its chart
-package (`chart.MinMax`, `chart.LineInto`). `TestDashGuiOnTheDesktop`
+`controls/dash-gui` is its MyGo-direct control: the hand-Go dashboard
+model, with the window on MyGo's widgets and each panel's plot painted
+with MyGo's `Painter` and its chart package (`chart.MinMax`,
+`chart.LineInto`). `TestDashGuiOnTheDesktop`
 holds both to the example's `dash-gui scene` on 24 seeded sensors, frame
 counts and scene scripts (`-dash.seed=N` replays one).
 

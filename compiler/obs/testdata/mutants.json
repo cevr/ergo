@@ -50,8 +50,8 @@
       "origin": "wf10 OBS-API",
       "file": "compiler/obs/file/file.ergo",
       "decl": "Append",
-      "from": "\tfs.AppendFile(s.files, s.dir+\"/\"+string(id)+\"/segments\", obs.Encode(seg)) catch {\n",
-      "to": "\tfs.WriteFile(s.files, s.dir+\"/\"+string(id)+\"/segments\", obs.Encode(seg)) catch {\n",
+      "from": "\ts.files.AppendFile(s.dir+\"/\"+string(id)+\"/segments\", seg.Encode()) catch {\n",
+      "to": "\ts.files.WriteFile(s.dir+\"/\"+string(id)+\"/segments\", seg.Encode()) catch {\n",
       "rule": "A writer appends segments and never rewrites one: every appended segment reads back from the disk.",
       "anchor": {"tests": ["compiler/obs/file:law:obs.Store.SegmentsReadBack"]},
       "killers": ["compiler/obs/file:law:obs.Store.SegmentsReadBack"]
@@ -229,6 +229,17 @@
       "rule": "A string cell's k-th byte is its eight bits at 8k, never a fault.",
       "anchor": {"tests": ["compiler/obs:law:ProfileSegmentsRoundTrip"]},
       "killers": ["compiler/obs:law:ProfileSegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-record-split-args",
+      "origin": "BENCH-EVIDENCE-TOOLS-RUN-WITHOUT-GO",
+      "file": "compiler/obs/recordview.ergo",
+      "decl": "recordviewSplit",
+      "from": "\t\t\targs = args.Append(w)\n",
+      "to": "\t\t\targs = args.Append(\"\")\n",
+      "rule": "record keeps each word after the program as one of its arguments, with or without --.",
+      "anchor": {"tests": ["compiler/obs:law:RecordviewSplitKeepsTheProgramAndArguments"]},
+      "killers": ["compiler/obs:law:RecordviewSplitKeepsTheProgramAndArguments"]
     }
   ]
 }

@@ -158,7 +158,7 @@ func playCrash(lines []Line, clock time.Manual) []string fails BadLine needs tim
 			out = out.Append("  \(crash.State(ui.CrashOf(&h)))")
 		case Warnings:
 			return BadLine{Line: l.N, Why: "the crash app has no warnings"}
-		case _:
+		case Tap, Frame, Settle, Show, Find, Stats:
 			out = slices.Concat(out, try common(&h, l))
 		}
 	}

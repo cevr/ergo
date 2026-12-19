@@ -1,8 +1,8 @@
 // The native body of rpc's Call: runtime/v1/rpc.RPCCall, posting one
 // Effect RPC JSON Request over TCP HTTP/1.1 and reading its answer as
 // readExitBody reads it (docs/specs/native-backend/std-externs.md). The
-// law CallAgreesWithGoOverLoopback holds it equal to the Go binding over a
-// loopback http.Serve + rpc.Answer server.
+// laws CallAgreesWithGoOverLoopback and CallAgreesWithGoOnAScriptedAnswer
+// hold it equal to the Go binding over loopback servers.
 
 import http
 import net
@@ -10,6 +10,7 @@ import option
 import os
 import strconv
 import strings
+import sync
 import task
 import time
 
@@ -19,7 +20,7 @@ import time
 // or refused connection are Transport. A stop of the caller ends the call
 // with the stop.
 func callBody(url string, header []http.Field, tag string, payload string) string fails Failed | Unrepresentable | Transport needs os.Ambient defects {
-	let id = nextID()
+	let id = nextIDBody()
 	try callVia(net.NewHost(), id, url, header, tag, payload)
 }
 
@@ -96,6 +97,9 @@ func callVia(h net.Host, id string, url string, header []http.Field, tag string,
 	}
 	let mut r = callWire{buf: "", done: false}
 	let response = try readCallResponse(&r, read)
+	if response.status != 200 {
+		fail Transport{Reason: "status " + response.statusText + ": " + strings.TrimSpace(response.body)}
+	}
 	try readExitBody(id, response.status, response.contentType, response.body)
 }
 
@@ -175,9 +179,10 @@ func callLine(r mut callWire, read func() string fails Transport) (string, bool)
 	}
 }
 
-// callResponse is one HTTP response: status, its Content-Type header's
-// value ("" when absent) and the body.
-type callResponse { status int, contentType string, body string }
+// callResponse is one HTTP response: status, its status line's "code
+// reason" text (as Go's Response.Status), its Content-Type header's value
+// ("" when absent) and the body.
+type callResponse { status int, statusText string, contentType string, body string }
 
 // readCallResponse reads one HTTP/1.1 response head and its body through
 // r.
@@ -194,6 +199,7 @@ func readCallResponse(r mut callWire, read func() string fails Transport) callRe
 	case strconv.Malformed, strconv.OutOfRange:
 		fail Transport{Reason: "malformed response: status code"}
 	}
+	let statusText = if parts.Len() >= 3 && parts[2] != "" { parts[1] + " " + parts[2] } else { parts[1] }
 	let mut fields = []http.Field{}
 	for {
 		let (line, lineOk) = try callLine(r, read)
@@ -224,7 +230,7 @@ func readCallResponse(r mut callWire, read func() string fails Transport) callRe
 		false
 	}
 	let body = try readCallBody(r, read, fields, chunked)
-	callResponse{status: status, contentType: contentType, body: body}
+	callResponse{status: status, statusText: statusText, contentType: contentType, body: body}
 }
 
 // isCallHTTPVersion is whether v is an HTTP/1.0 or HTTP/1.1 version.
@@ -339,6 +345,11 @@ type callCheck {
 	// requires, or a refused connection, with json or ndjson answers.
 	Agrees(tagPick uint8, val int, mode uint8) bool,
 
+	// Scripted is whether callVia and the Go binding give the same
+	// outcome on a scripted loopback answer of kind: 0 Success, 1 Fail,
+	// 2 a Die named Unrepresentable, 3 status 500, 4 a hang-up.
+	Scripted(kind uint8, payload string) bool,
+
 	// CallAgreesWithGoOverLoopback: callVia posts the Request the Go
 	// binding posts, carries the caller's header, reads the HTTP/1.1
 	// status, Content-Type and body, and readExitBody decides its outcome
@@ -346,22 +357,38 @@ type callCheck {
 	law CallAgreesWithGoOverLoopback(tagPick uint8, val int, mode uint8) {
 		callCheck.Agrees(tagPick, val, mode)
 	},
+
+	// CallAgreesWithGoOnAScriptedAnswer: on each scripted answer callVia
+	// and the Go binding return the same value text or the same failure
+	// fields (a hang-up is a Transport on both), and ids taken by
+	// nextIDBody in sequence are consecutive decimal numbers.
+	law CallAgreesWithGoOnAScriptedAnswer(kind uint8, payload string) {
+		let first = nextIDBody()
+		let second = nextIDBody()
+		callScriptConsecutive(first, second) && callCheck.Scripted(kind, payload)
+	},
 }
 
 // callLimits are the loopback server's budgets, as http's loopback limits.
 let callLimits = http.Limits{MaxBodyBytes: 65536, MaxHeaderBytes: 8192, IdleTimeout: 5s, ReadHeaderTimeout: 5s, ReadBodyTimeout: 5s}
 
-// callVerdict is the loopback checks behind callCheck: a function field,
+// callVerdict is the loopback checks behind callCheck: function fields,
 // so the operation itself reaches no host and the law holds no Host.
-type callVerdict { agreesOf func(uint8, int, uint8) bool } implements callCheck
+type callVerdict { agreesOf func(uint8, int, uint8) bool, scriptedOf func(uint8, string) bool } implements callCheck
 
 // Agrees is callCheck.Agrees.
 func Agrees(v callVerdict, tagPick uint8, val int, mode uint8) bool { v.agreesOf(tagPick, val, mode) }
 
+// Scripted is callCheck.Scripted.
+func Scripted(v callVerdict, kind uint8, payload string) bool { v.scriptedOf(kind, payload) }
+
 // newCallVerdict is the checks on the test host.
 func newCallVerdict() callVerdict needs os.TestAmbient | os.TestLoopback {
 	let h = net.NewTestHost()
-	callVerdict{agreesOf: func(tagPick uint8, val int, mode uint8) bool { callAgrees(h, tagPick, val, mode) }}
+	callVerdict{
+		agreesOf:   func(tagPick uint8, val int, mode uint8) bool { callAgrees(h, tagPick, val, mode) },
+		scriptedOf: func(kind uint8, payload string) bool { callScriptAgrees(h, kind, payload) },
+	}
 }
 
 // onCallCheck is the law's context: the loopback server and calls run
@@ -476,6 +503,157 @@ func callText(f own func() string fails Failed | Unrepresentable | Transport def
 		return "unrepresentable:" + u.Path + ":" + u.Value
 	case Transport:
 		return "transport"
+	}
+	"value:" + v
+}
+
+// callScriptConsecutive is whether a and b are canonical decimal numbers
+// with b one after a.
+func callScriptConsecutive(a string, b string) bool {
+	let x = strconv.ParseInt(a, 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return false
+	}
+	let y = strconv.ParseInt(b, 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return false
+	}
+	y == x+1 && strconv.FormatInt(x, 10) == a && strconv.FormatInt(y, 10) == b
+}
+
+// callScriptAgrees is Scripted: callVia under a fresh nextIDBody id and
+// the Go binding agree on a scripted loopback answer of kind.
+func callScriptAgrees(h net.Host, kind uint8, payload string) bool {
+	let k = int(kind) % 5
+	if k == 4 {
+		return callScriptHangup(h, payload)
+	}
+	let l = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return false
+	}
+	let url = "http://" + l.Addr() + "/rpc"
+	let seen = sync.NewRef[string]("")
+	let server = with context { time.Scheduler: time.NewManual(0) } {
+		task.Go() {
+			http.Serve(l, callLimits, func(r http.Request) http.Response fails http.Started needs http.Streaming {
+				callScriptAnswer(r, k, payload, seen)
+			}) catch {
+			case http.InvalidLimits:
+			}
+		}
+	}
+	let goOutcome = callScriptOutcome(func() string fails Failed | Unrepresentable | Transport defects {
+		try call(url, []http.Field{}, "Echo", Encode(payload))
+	})
+	let id = if k == 3 { seen.Get() } else { nextIDBody() }
+	let ergoOutcome = callScriptOutcome(func() string fails Failed | Unrepresentable | Transport defects {
+		try callVia(h, id, url, []http.Field{}, "Echo", Encode(payload))
+	})
+	server.Stop()
+	l.Close()
+	if k == 0 {
+		strings.HasPrefix(goOutcome, "value:") && goOutcome == ergoOutcome
+	} else if k == 1 {
+		strings.HasPrefix(goOutcome, "failed:") && goOutcome == ergoOutcome
+	} else if k == 2 {
+		strings.HasPrefix(goOutcome, "unrepresentable:") && goOutcome == ergoOutcome
+	} else {
+		strings.HasPrefix(goOutcome, "transport:") && goOutcome == ergoOutcome
+	}
+}
+
+// callScriptHangup is Scripted's hang-up case: a loopback listener accepts
+// and closes, so both routes fail Transport.
+func callScriptHangup(h net.Host, payload string) bool {
+	let l = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return false
+	}
+	let url = "http://" + l.Addr() + "/rpc"
+	let server = with context { time.Scheduler: time.NewManual(0) } {
+		task.Go() {
+			callScriptHangupServe(l)
+		}
+	}
+	let goOutcome = callScriptOutcome(func() string fails Failed | Unrepresentable | Transport defects {
+		try call(url, []http.Field{}, "Echo", Encode(payload))
+	})
+	let ergoOutcome = callScriptOutcome(func() string fails Failed | Unrepresentable | Transport defects {
+		try callVia(h, nextIDBody(), url, []http.Field{}, "Echo", Encode(payload))
+	})
+	server.Stop()
+	l.Close()
+	strings.HasPrefix(goOutcome, "transport:") && strings.HasPrefix(ergoOutcome, "transport:")
+}
+
+// callScriptHangupServe accepts and closes connections on l until a stop.
+func callScriptHangupServe(l net.Listener) {
+	for true {
+		let conn = l.Accept() catch {
+		case net.Failed:
+			return
+		}
+		conn.Close()
+	}
+}
+
+// callScriptAnswer is the scripted loopback handler's answer of kind for
+// the request's id: a Success, a Fail, a Die named Unrepresentable, or a
+// status 500 whose body is still a Success Exit (a body-only reader would
+// read it as success). seen holds the id read, so the 500 case can be
+// compared with the same id on both routes.
+func callScriptAnswer(r http.Request, kind int, payload string, seen sync.Ref[string]) http.Response {
+	let text = match r.Body {
+	case http.Buffered as b:
+		b.Text
+	case http.BodyTooLarge, http.BodyReadFailed:
+		""
+	}
+	let envelopes = parse(text, false) catch {
+	case Malformed as m:
+		return http.Response{Status: 400, Header: []http.Field{http.Field{Name: "Content-Type", Value: "text/plain; charset=utf-8"}}, Body: "bad request: " + m.Reason}
+	}
+	let id = if envelopes.Len() > 0 { envelopes[0].ID } else { "0" }
+	seen.Update(func(v string) string { id })
+	let encoded = Encode(payload)
+	let contentType = []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}
+	let success = "{\"_tag\":\"Exit\",\"requestId\":" + id + ",\"exit\":{\"_tag\":\"Success\",\"value\":" + encoded + "}}"
+	if kind == 0 || kind == 3 {
+		return http.Response{Status: if kind == 3 { 500 } else { 200 }, Header: contentType, Body: success}
+	}
+	if kind == 1 {
+		let failure = "{\"_tag\":\"Exit\",\"requestId\":" + id + ",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"_tag\":\"Nope\",\"payload\":" + encoded + "}}]}}"
+		return http.Response{Status: 200, Header: contentType, Body: failure}
+	}
+	let defect = "{\"name\":\"Unrepresentable\",\"message\":\"wide\",\"path\":\"call.value\",\"value\":" + encoded + "}"
+	let die = "{\"_tag\":\"Exit\",\"requestId\":" + id + ",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":" + defect + "}]}}"
+	http.Response{Status: 200, Header: contentType, Body: die}
+}
+
+// callScriptOutcome is f's outcome as one text: value, failure fields,
+// transport with its reason, or defect.
+func callScriptOutcome(f own func() string fails Failed | Unrepresentable | Transport defects) string {
+	let t = task.Go(func() string fails cannotFail defects { callScriptText(f) })
+	match task.ExitOf(t) {
+	case task.Done as d:
+		d.Value
+	case task.Defected:
+		"defect"
+	case _:
+		"stopped"
+	}
+}
+
+// callScriptText is f's value or failure with its fields as one text.
+func callScriptText(f own func() string fails Failed | Unrepresentable | Transport defects) string fails cannotFail defects {
+	let v = f() catch {
+	case Failed as e:
+		return "failed:" + e.Text
+	case Unrepresentable as u:
+		return "unrepresentable:" + u.Path + ":" + u.Value
+	case Transport as t:
+		return "transport:" + t.Reason
 	}
 	"value:" + v
 }

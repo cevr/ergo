@@ -116,16 +116,21 @@ func tokenExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 
 // std/task's Alarm (the t row kind taskalarm, ergo_tokens.c holds it) is
 // what StopAfter armed: one alarm on an AlarmClock that stops a task once
-// d has passed, after every other event of its instant. Nothing moves the
-// time where an alarm could fire on its own, so it fires where it is
-// first read: it came due once the token's now reached its fire reading
-// (on a time.Manual exactly Go's, as Advance fires every alarm due by its
-// end). A fire on an ended task stops nothing; one on a task still
-// running is taskAlarmRunning (no task can be stopped yet). The plain
+// d has passed, after every other event of its instant. An alarm on a
+// timeline is on the timeline cell's list (its Xs[3], in arming order),
+// and Advance fires the ones due by its end (taskAlarmSettle), earliest
+// fire first and in arming order within one, as ergo_timeline.c does;
+// Cancel fires one that came due and no settle saw (the host's timers).
+// A fire on an ended task stops nothing; one on a task parked in a wait
+// stops its fiber (stopAt), so ExitOf gives Stopped. A due alarm whose
+// task could run on (its wait is over) stays armed: Go runs that task to
+// its next wait before the alarm acts, which the run queue cannot do
+// inside Advance; it fires at the next settle or at Cancel. The plain
 // cell's N is its state and its Xs are [alarms, task, fire, unit]; the
 // counted cell's elems are its dup'd AlarmClock and task references and
 // its capTys [state, fire]. Under reference counting a task's body runs
-// to its end where it is started, so its task has always ended.
+// to its end where it is started, so its task has always ended, and a
+// fire at Cancel gives what an eager one gives.
 //   ergo_task_alarm_arm(alarms, task, d) handle
 //   ergo_task_alarm_cancel(h) bool: true iff it was still armed
 
@@ -139,10 +144,6 @@ let taskAlarmFired = 2
 
 let taskAlarmCanceled = 3
 
-// taskAlarmRunning is the defect of an alarm that came due while its task
-// had not ended (ergo_tokens.c's text).
-let taskAlarmRunning = "fatal error: nb2: a StopAfter alarm fired on a running task; interim limit until tasks can be stopped"
-
 // rcKindTaskAlarm is an Alarm's cell, its number its own among the cell
 // kinds (timeline.ergo's deadline 17).
 let rcKindTaskAlarm = uint8(18)
@@ -153,7 +154,14 @@ func taskAlarmExtern(m mut Machine, name string, args []V) V fails Defect {
 			return newCell(m, mir.TUnit, V{..unit(), N: taskAlarmUnarmed, Xs: []V{unit(), unit(), IntV(0), unit()}})
 		}
 		let now = try alarmsNow(m, args[0])
-		return newCell(m, mir.TUnit, V{..unit(), N: taskAlarmArmed, Xs: []V{args[0], args[1], IntV(now + args[2].N), unit()}})
+		let h = newCell(m, mir.TUnit, V{..unit(), N: taskAlarmArmed, Xs: []V{args[0], args[1], IntV(now + args[2].N), unit()}})
+		let tl = m.cells[args[0].N-1].N - 1
+		if tl >= 0 && tl < m.cells.Len() {
+			let xs = xsOf(m.cells[tl])
+			let listed = if xs.Len() > 3 { xs[3].Xs } else { []V{} }
+			m.cells[tl] = withXs(m.cells[tl], xs[0:3].Concat([]V{V{..unit(), Xs: listed.Append(h)}}))
+		}
+		return h
 	}
 	let c = args[0].N - 1
 	if c < 0 || c >= m.cells.Len() || xsOf(m.cells[c]).Len() != 4 {
@@ -168,12 +176,90 @@ func taskAlarmExtern(m mut Machine, name string, args []V) V fails Defect {
 		m.cells[c] = withXs(V{..m.cells[c], N: taskAlarmCanceled}, a)
 		return boolV(true)
 	}
+	taskAlarmFire(m, c)
+	boolV(false)
+}
+
+// taskAlarmFire fires the armed alarm cell c: its task, when parked in a
+// wait, is stopped (its fiber unwinds on its next turn, its exit
+// Stopped); an ended task stops nothing, nor does one that could run on
+// (Go runs it to its next wait first, here taken to be its end).
+func taskAlarmFire(m mut Machine, c int) {
+	let a = xsOf(m.cells[c])
 	m.cells[c] = withXs(V{..m.cells[c], N: taskAlarmFired}, a)
 	let t = a[1].N - 1
-	if t >= 0 && t < m.cells.Len() && m.cells[t].N == taskRunning {
-		return Defect{Msg: taskAlarmRunning}
+	if t < 0 || t >= m.cells.Len() || m.cells[t].N != taskRunning || taskAlarmReady(m, c) {
+		return
 	}
-	boolV(false)
+	for i in 0..m.queue.Len() {
+		let f = m.queue[i]
+		if !f.set && f.cell == t && f.stopAt == 0 {
+			m.queue[i] = fiber{..f, stopAt: f.st.top}
+		}
+	}
+}
+
+// taskAlarmReady is whether the task of alarm cell c could run on: its
+// fiber is queued and its top frame is not a wait that still waits.
+func taskAlarmReady(m mut Machine, c int) bool {
+	let t = xsOf(m.cells[c])[1].N - 1
+	for f in m.queue {
+		if !f.set && f.cell == t && f.st.top > 0 {
+			let top = f.st.at[f.st.top-1]
+			if top.k.k != kRetry {
+				return true
+			}
+			let ins = m.P.Funcs[top.fi].Code[top.pc]
+			if !waits(ins.S) {
+				return true
+			}
+			let mut vs = []V{}
+			for x in ins.Xs {
+				vs = vs.Append(top.ls[x])
+			}
+			let w = waitOn(m, ins.S, vs, top.k.c) catch { case Defect: return true }
+			return w.Kind != rParked
+		}
+	}
+	false
+}
+
+// taskAlarmSettle fires the alarms on timeline cell tl due by its now
+// (Advance's end): earliest fire first, in arming order within one, each
+// after the parked tasks of its instant (taskAlarmReady keeps the alarm
+// of a task that could still run armed). The fired and canceled leave
+// the list.
+func taskAlarmSettle(m mut Machine, tl int) fails Defect {
+	let xs = xsOf(m.cells[tl])
+	if xs.Len() < 4 {
+		return
+	}
+	let mut due = []int{}
+	for h in xs[3].Xs {
+		let c = h.N - 1
+		if m.cells[c].N == taskAlarmArmed && (try alarmsNow(m, xsOf(m.cells[c])[0]))-xsOf(m.cells[c])[2].N >= 0 {
+			let mut i = due.Len()
+			due = due.Append(c)
+			for i > 0 && xsOf(m.cells[due[i-1]])[2].N > xsOf(m.cells[c])[2].N {
+				due[i] = due[i-1]
+				i = i - 1
+			}
+			due[i] = c
+		}
+	}
+	for c in due {
+		if !taskAlarmReady(m, c) {
+			taskAlarmFire(m, c)
+		}
+	}
+	let mut kept = []V{}
+	for h in xs[3].Xs {
+		if m.cells[h.N-1].N == taskAlarmArmed {
+			kept = kept.Append(h)
+		}
+	}
+	let now = xsOf(m.cells[tl])
+	m.cells[tl] = withXs(m.cells[tl], now[0:3].Concat([]V{V{..unit(), Xs: kept}}))
 }
 
 func taskAlarmExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {

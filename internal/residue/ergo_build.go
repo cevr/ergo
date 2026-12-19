@@ -26,7 +26,14 @@ import (
 // CGO_ENABLED=0. A `go build` it refuses also without -trimpath
 // (ergobuild.Flags: every checkout builds the same bytes). Mutant: a build
 // site that names the go command itself (start-ergo-build-bypasses-setting).
+// The install command ergo prints (ergoversion.InstallCommand, S108's
+// "install it: …") starts with ergobuild.Cgo too (ERGO-STARTUP-2; mutant
+// start-install-command-with-cgo); the docs' build lines are judged by
+// ergo verify hygiene (compiler/hygiene/doc_build.ergo).
 func ErgoBuildsReadOneSetting(t TB) {
+	if install, prefix := ergoversion.InstallCommand("v1.2.3"), ergobuild.Cgo+" "; !strings.HasPrefix(install, prefix) {
+		t.Errorf("ergo prints %q to install itself; it should start with %q (internal/ergobuild)", install, prefix)
+	}
 	root, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output()
 	if err != nil {
 		t.Fatalf("git rev-parse: %v", err)
@@ -160,61 +167,4 @@ func buildsErgo(words []string, inCLI bool) bool {
 		}
 	}
 	return verb && target
-}
-
-// ErgoDocsBuildAsTheToolSays: what the docs tell a reader to run builds
-// the ergo tool as the tool tells them to (ERGO-STARTUP-2). The install
-// command ergo prints (ergoversion.InstallCommand, S108's "install it: …")
-// starts with ergobuild.Cgo, and so does every command line of a README
-// that builds, installs or runs cmd/ergo, and every mention of the install
-// command in a Markdown file. A dated record that quotes an old command in
-// prose (a receipt, a research note) is not a command line and is left as
-// it was. Mutants: a README's build line without the setting
-// (start-readme-builds-with-cgo), the printed command without it
-// (start-install-command-with-cgo).
-func ErgoDocsBuildAsTheToolSays(t TB) {
-	prefix := ergobuild.Cgo + " "
-	if install := ergoversion.InstallCommand("v1.2.3"); !strings.HasPrefix(install, prefix) {
-		t.Errorf("ergo prints %q to install itself; it should start with %q (internal/ergobuild)", install, prefix)
-	}
-	root, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output()
-	if err != nil {
-		t.Fatalf("git rev-parse: %v", err)
-	}
-	repo := strings.TrimSpace(string(root))
-	const install = "go install github.com/cevr/ergo/cmd/ergo@"
-	lines := 0
-	for _, name := range worktreeFiles(t, repo, "*.md") {
-		if name == "" {
-			continue
-		}
-		src, err := readFile(filepath.Join(repo, name))
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue // deleted in the checkout, not yet committed
-			}
-			t.Fatal(err)
-		}
-		readme := filepath.Base(name) == "README.md"
-		for i, line := range strings.Split(string(src), "\n") {
-			if at := strings.Index(line, install); at >= 0 && !strings.HasSuffix(line[:at], prefix) {
-				t.Errorf("%s:%d: the install command without %q, unlike the one ergo prints", name, i+1, prefix)
-			}
-			if !readme {
-				continue
-			}
-			command := strings.TrimPrefix(strings.TrimLeft(line, " \t"), "$ ")
-			bare := strings.TrimPrefix(command, prefix)
-			if !buildsErgo(strings.Fields(bare), false) || !strings.HasPrefix(bare, "go ") {
-				continue
-			}
-			lines++
-			if bare == command {
-				t.Errorf("%s:%d: %q builds the ergo tool with cgo; write %q", name, i+1, command, prefix+command)
-			}
-		}
-	}
-	if lines == 0 {
-		t.Error("no README builds cmd/ergo; the rule checks nothing (update or drop it)")
-	}
 }

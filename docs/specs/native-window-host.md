@@ -34,10 +34,11 @@ modules/wayland/            module github.com/cevr/ergo/modules/wayland (no go.m
   client/contracts.ergo     Packet; ShmBuffer (..Closer); Transport (..Closer)
   screen/contracts.ergo     Input, WindowFailure, Scripted, Committed; WindowScreen (..Closer)
   fake/                     FakeCompositor and the memory transport (later unit)
-  cmd/wayland-box/          the static native slice: a clickable box (later unit)
 modules/desktop/            module github.com/cevr/ergo/modules/desktop
   driver/contracts.ergo     Input, Screen (..Closer); Edit, Repaint, DesktopLayout
   memory/                   MemoryScreen over ui/raster (later unit)
+examples/wayland-box/       the static native slice: a clickable box; a module is a library and has
+  cmd/wayland-box/          no cmd/, so the binary that chooses the providers is an example
 ```
 
 ## 4. Contracts and laws

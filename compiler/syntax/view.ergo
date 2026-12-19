@@ -70,7 +70,7 @@ type View =
 		Quant      int,
 	}
 	| LawReach{Never int, Word int, Path bool, Lbrack int, Targets List, Rbrack int, Invariant bool, Pred dense.Opt[Node]}
-	| ExternSpec{Extern int, Go int, Target dense.ID[Node]}
+	| ExternSpec{Extern int, Go int, C bool, Target dense.ID[Node]}
 	| ContextBody{Lbrace int, Entries List, Rbrace int}
 	| ContextEntry{Doc int, Replace int, Key dense.ID[Node], Keys List, Assign int, Value dense.Opt[Node]}
 	| Field{
@@ -441,7 +441,7 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 		pushList(t, x.Targets)
 		mkLawReach(t, m, wtok(x.Never), x.Word, x.Path, wtok(x.Lbrack), wtok(x.Rbrack), x.Invariant, wopt(x.Pred))
 	case ExternSpec as x:
-		row(t, KExternSpec, uint32(x.Extern), uint32(x.Go), wid(x.Target))
+		mkExternSpec(t, uint32(x.Extern), uint32(x.Go), x.C, wid(x.Target))
 	case ContextBody as x:
 		pushList(t, x.Entries)
 		mkContextBody(t, m, x.Lbrace, x.Rbrace)

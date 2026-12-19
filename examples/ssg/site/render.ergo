@@ -207,3 +207,93 @@ func truthy(v Value) bool {
 		true
 	}
 }
+
+// IfShowsItsBodyForText: an if shows its body for text that is not empty,
+// a list that is not empty and a record, and hides it for empty text, an
+// empty list and a name or field that the scope does not hold.
+law IfShowsItsBodyForText(s string, items []string) {
+	let text = spice(s)
+	let a = if text != "" { "A" } else { "" }
+	let b = if items.Len() > 0 { "B" } else { "" }
+	outcome("{{ if v }}A{{ end }}{{ if xs }}B{{ end }}{{ if r }}C{{ end }}{{ if nope.x }}D{{ end }}{{ if r.zz }}E{{ end }}", scopeOf(text, items)) == a+b+"C"
+}
+
+// LoopVariableHidesAndEnds: a for's variable hides an outer one of its
+// name inside the body, and the outer one is back after the end.
+law LoopVariableHidesAndEnds(s string, items []string) {
+	let text = spice(s)
+	let mut inner = ""
+	for it in items {
+		inner = inner + html.Escape(it)
+	}
+	outcome("{{ v }}{{ for v in xs }}{{ v }}{{ end }}{{ v }}", scopeOf(text, items)) == html.Escape(text)+inner+html.Escape(text)
+}
+
+// FailuresNameTheirLine: each failure of Parse and Render names its
+// template and the line of its tag, however many lines come before it.
+law FailuresNameTheirLine(items []string) {
+	let k = items.Len()
+	let pre = strings.Repeat("\n", k)
+	let none = Map[string, string]{}
+		renderFailure(none, pre+"a\n{{ for x in xs }}\nb") == "Unclosed main:\(k + 2) for" &&
+		renderFailure(none, pre+"a\n\nb {{ t") == "Unclosed main:\(k + 3) {{" &&
+		renderFailure(none, pre+"{{ t }}\n{{ end }}") == "Stray main:\(k + 2)" &&
+		renderFailure(none, pre+"{{ for x xs }}{{ end }}") == "BadTag main:\(k + 1) for x xs" &&
+		renderFailure(none, pre+"{{ }}") == "BadTag main:\(k + 1) " &&
+		renderFailure(none, pre+"\n{{ nope }}") == "Unbound main:\(k + 2) nope" &&
+		renderFailure(none, pre+"{{ for x in t }}{{ end }}") == "NotAList main:\(k + 1) t" &&
+		renderFailure(none, pre+"{{ xs }}") == "NotText main:\(k + 1) xs" &&
+		renderFailure(none, pre+"{{ t.title }}") == "Unbound main:\(k + 1) t.title" &&
+		renderFailure(none, pre+"{{ include nav }}") == "MissingTemplate main:\(k + 1) nav" &&
+		renderFailure(Map[string, string]{"nav": pre + "{{ nope }}"}, "{{ include nav }}") == "Unbound nav:\(k + 1) nope"
+}
+
+// IncludeCycleNamesTheChain: an include that reaches a template being
+// rendered fails with the chain of includes from main to the template
+// included again, for a cycle of any length.
+law IncludeCycleNamesTheChain(items []string) {
+	let n = items.Len() + 1
+	let mut lib = Map[string, string]{}
+	let mut chain = []string{"main"}
+	for i in 0..n {
+		lib["t\(i)"] = "x{{ include t\((i + 1) % n) }}"
+		chain = chain.Append("t\(i)")
+	}
+	renderFailure(lib, "{{ include t0 }}") == "IncludeCycle "+strings.Join(chain.Append("t0"), " > ")
+}
+
+// renderFailure is the failure of rendering source as main over a scope
+// where t is text and xs an empty list, with the templates lib, as its
+// name and the line it names, or "ok".
+func renderFailure(lib Map[string, string], source string) string {
+	let vars = Map[string, Value]{"t": Text{S: "T"}, "xs": List{Items: []Value{}}}
+	let _ = renderLib(lib, source, vars) catch {
+	case Unclosed as u:
+		return "Unclosed \(u.Template):\(u.Line) \(u.Tag)"
+	case Stray as s:
+		return "Stray \(s.Template):\(s.Line)"
+	case BadTag as b:
+		return "BadTag \(b.Template):\(b.Line) \(b.Text)"
+	case Unbound as u:
+		return "Unbound \(u.Template):\(u.Line) \(u.Name)"
+	case NotAList as n:
+		return "NotAList \(n.Template):\(n.Line) \(n.Name)"
+	case NotText as n:
+		return "NotText \(n.Template):\(n.Line) \(n.Name)"
+	case MissingTemplate as m:
+		return "MissingTemplate \(m.Template):\(m.Line) \(m.Name)"
+	case IncludeCycle as c:
+		return "IncludeCycle " + strings.Join(c.Chain, " > ")
+	}
+	"ok"
+}
+
+// renderLib is source parsed as main and rendered over vars, with each
+// template of lib parsed for its includes.
+func renderLib(lib Map[string, string], source string, vars Map[string, Value]) string fails Unclosed | Stray | BadTag | Unbound | NotAList | NotText | MissingTemplate | IncludeCycle {
+	let mut ts = Map[string, Template]{}
+	for name, text in lib {
+		ts[name] = try Parse(name, text)
+	}
+	try Render(Library{Templates: ts}, try Parse("main", source), Top{Vars: vars})
+}

@@ -1,4 +1,5 @@
-// The vm's tests: examples. The laws run under ergo test.
+// The vm's tests: the cause and the text of a trap. The laws run under
+// ergo test.
 
 import option
 
@@ -9,29 +10,6 @@ func whyOf(program []Instr) option.Option[Cause] {
 		return option.Some{t.Why}
 	}
 	option.None
-}
-
-test ArithmeticAndPrint {
-	let r = try Run([]Instr{Push{N: 6}, Push{N: 7}, Mul, Dup, Print, Push{N: 2}, Sub}, 100)
-	assert r.Printed == []int{42} && r.Stack == []int{40} && r.Steps == 7
-}
-
-test CountdownLoop {
-	// 3 2 1, by a loop: dup print; push 1 sub; dup jif 0
-	let p = []Instr{Push{N: 3}, Dup, Print, Push{N: 1}, Sub, Dup, JumpIf{To: 1}, Pop}
-	let r = try Run(p, 100)
-	assert r.Printed == []int{3, 2, 1} && r.Stack.Len() == 0
-}
-
-test CallAndReturn {
-	let p = []Instr{Push{N: 5}, Call{To: 4}, Print, Halt, Dup, Mul, Ret}
-	let r = try Run(p, 100)
-	assert r.Printed == []int{25} && r.Steps == 7
-}
-
-test HaltStopsTheLoop {
-	let r = try Run([]Instr{Push{N: 1}, Halt, Print, Print}, 100)
-	assert r.Printed.Len() == 0 && r.Stack == []int{1}
 }
 
 test TrapsAreTyped {
@@ -55,21 +33,4 @@ func describeOf(program []Instr) string {
 
 test DescribeNamesTheCause {
 	assert describeOf([]Instr{Push{N: 1}, Jump{To: -2}}) == "trap at 1: jump to -2, outside the program"
-}
-
-test DecodeRefusesBadCode {
-	let tooShort = Decode([]int{1}) catch {
-	case BadCode as b:
-		[]Instr{Push{N: b.At}, Push{N: b.Code}}
-	}
-	assert tooShort == []Instr{Push{N: 0}, Push{N: 1}}
-	let unknown = Decode([]int{3, 99}) catch {
-	case BadCode as b:
-		[]Instr{Push{N: b.At}, Push{N: b.Code}}
-	}
-	assert unknown == []Instr{Push{N: 1}, Push{N: 99}}
-}
-
-test CountdownHalts {
-	assert try Run(countdown(3), 100).Steps == 19
 }

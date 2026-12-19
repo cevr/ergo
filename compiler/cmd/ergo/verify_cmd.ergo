@@ -77,16 +77,10 @@ func RunVerifyExec(args []string, workDir string, environ []string, exe string) 
 			return runVerifyHygiene(args[1:args.Len()], workDir)
 		}
 		if first == "cases" {
-			return runVerifyCases(args[1:args.Len()], workDir, environ, exe)
+			return runVerifyCases(args[1:args.Len()], workDir, environ, exe, "", MutantBound{Memory: uint64(0), DeadlineSecs: 0})
 		}
 		if first == "conform" {
-			let rest = args[1:args.Len()]
-			if isSingleHelpArg(rest) {
-				io.Stdout.Print(VerifyHelp())
-				return 0
-			}
-			io.Stderr.Eprintln("ergo verify " + first + ": subcommand requires the host verification harness")
-			return 2
+			return RunConform(args[1:args.Len()], workDir, environ, Tooling{..MemoryTooling("process:conform"), Self: HostSelf{..NoHostSelf(), Exe: exe}})
 		}
 	}
 	let opts = ParseVerifyOptions(args) catch {
@@ -107,7 +101,7 @@ func isSingleHelpArg(args []string) bool {
 
 func runVerifyMutants(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if isSingleHelpArg(args) {
-		io.Stdout.Print(WorkspaceSubHelp("verify mutants", "verify mutants [PATH...] [--derived] [--strict] [--list] [--json] [-k PATTERN]", "Verify hand and derived mutants against tests and laws."))
+		io.Stdout.Print(WorkspaceSubHelp("verify mutants", "verify mutants [PATH...] [--derived] [--strict] [--list] [--json] [-k PATTERN] [--check-touched REV]", "Verify hand and derived mutants against tests and laws."))
 		return 0
 	}
 	for a in args {
@@ -120,24 +114,7 @@ func runVerifyMutants(args []string, workDir string, environ []string, exe strin
 }
 
 func runVerifyExplore(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
-	if isSingleHelpArg(args) {
-		io.Stdout.Print(WorkspaceSubHelp("verify explore", "verify explore [dfs|bfs|random] [PATH...] [-k PATTERN] [--seed N] [--states N] [--json]", "Explore concurrent task schedules via ergo test."))
-		return 0
-	}
-	let mut rest = []string{}
-	let mut skippedMode = false
-	for a in args {
-		if a == "--explore" || a == "--mutants" || a == "--affected" {
-			io.Stderr.Eprintln("ergo verify explore: unsupported option " + a)
-			return 2
-		}
-		if !skippedMode && (a == "dfs" || a == "bfs" || a == "random" || a == "replay") {
-			skippedMode = true
-			continue
-		}
-		rest = rest.Append(a)
-	}
-	RunTestExec(rest, workDir, environ, exe)
+	exploreCmdVerify(args, workDir, environ, exe)
 }
 
 func runVerifyPipeline(opts VerifyOptions, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {

@@ -1,0 +1,19 @@
+// Named contexts bind Session to ScreenSession's laws.
+
+import io
+import term
+
+func sessionTestOptions() ScreenOptions {
+	ScreenOptions{AltScreen: true, HideCursor: true, Mouse: MouseDrag, Focus: true, Paste: true, KittyKeys: true}
+}
+
+func sessionTestOpen() Session fails term.NotTerminal {
+	let s = term.NewScript([]term.Key{}, term.Window{Cols: 80, Rows: 24})
+	with context { term.Terminal: s, io.Stdout: s } {
+		try Open(sessionTestOptions())
+	}
+}
+
+// onSession binds ScreenSession's laws to a fresh session with every
+// mode enabled, over a term.Script.
+let onSession = context fails term.NotTerminal { ScreenSession: try sessionTestOpen() }

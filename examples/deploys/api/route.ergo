@@ -90,6 +90,17 @@ func RouteOf(method string, path string) Route {
 	}
 }
 
+// RoutesOfEachPath: each path of RouteOf's table is its route for any
+// id: a deploy's path is Show, an event's path is Act by POST and Wrong
+// by another method; a trailing slash or an unknown event is no route.
+law RoutesOfEachPath(id string, e deploys.Event) {
+	if id == "" || strings.Contains(id, "/") {
+		return true
+	}
+	let act = "/deploys/" + id + "/" + deploys.EventName(e)
+	RouteOf("GET", "/deploys") == List && RouteOf("POST", "/deploys") == Create && RouteOf("GET", "/deploys/"+id) == Show{ID: id} && RouteOf("POST", act) == Act{ID: id, Event: e} && RouteOf("GET", act) == Wrong{Allow: "POST"} && RouteOf("POST", act+"x") == Nowhere && RouteOf("GET", "/deploys/") == Nowhere && RouteOf("GET", "/deploys/"+id+"/") == Nowhere && RouteOf("GET", "deploys") == Nowhere
+}
+
 // UnknownPathIs404: a path outside /deploys is 404, whatever the method.
 law UnknownPathIs404(method string, path string) {
 	if strings.HasPrefix(path, "/deploys") {

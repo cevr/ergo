@@ -32,7 +32,7 @@ func run() needs Console | fs.Files | os.Process {
 }
 
 func readWith(h fs.Host) string {
-	let t = fs.ReadFile(h, "/nonexistent/loop-probe-x") catch {
+	let t = h.ReadFile("/nonexistent/loop-probe-x") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return "fail"
 	}
@@ -73,7 +73,7 @@ func TestHostAuthority(t *testing.T) {
 	}{
 		{"N1 direct call on fs.Host", `
 func Sneak(p string) string {
-	let t = fs.ReadFile(fs.Host, p) catch { // want S114
+	let t = fs.Host.ReadFile(p) catch { // want S114
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return "fail"
 	}
@@ -82,7 +82,7 @@ func Sneak(p string) string {
 `, []string{fsAuthority}},
 		{"N2 direct call on NewHost with an empty row", `
 func Sneak(p string) string {
-	let t = fs.ReadFile(fs.NewHost(), p) catch { // want S102
+	let t = fs.NewHost().ReadFile(p) catch { // want S102
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return "fail"
 	}
@@ -382,7 +382,7 @@ type hostProvider struct {
 var hostProviders = []hostProvider{
 	{"os", "Process", []string{"_ = os.Args(V)"}},
 	{"fs", "Files", []string{
-		`_ = fs.Stat(V, ".") catch {`,
+		`_ = V.Stat(".") catch {`,
 		"case fs.NotFound, fs.Denied, fs.Failed:",
 		"\treturn",
 		"}",

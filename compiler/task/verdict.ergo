@@ -1,0 +1,371 @@
+// Package task: verdict.ergo is a step's verdict and the key it is kept
+// under: what the step reads as named parts, the stored pass a key holds,
+// the first part that moved since the last run (--why), --affected
+// selection and the prerequisite rule (internal/task/verdict.go).
+
+import compiler/lawcache
+import filepath
+import option
+import strings
+
+// VerdictStoreIdentity names task verdicts in the shared law store, as
+// internal/task's StoreIdentity does.
+let VerdictStoreIdentity = "ergo-task/1"
+
+// VerdictKeyPart is one named input of a step's key and its digest.
+type VerdictKeyPart {
+	Name   string,
+	Digest string,
+}
+
+// VerdictStep is one step of a task: its command, the host variables its
+// env lines name, the paths --affected selects it by, whether a failure
+// retries once (a flaky test), and the earlier step indexes it waits for.
+type VerdictStep {
+	Task     string,
+	Verb     string,
+	Member   string,
+	Class    string,
+	Argv     []string,
+	EnvNames []string,
+	Paths    []string,
+	Retry    bool,
+	After    []int,
+}
+
+// VerdictResult is one step's result of a run (--json's object per step).
+type VerdictResult {
+	Task         string,
+	Step         string,
+	Member       string,
+	Verdict      string,
+	Replay       string,
+	Why          string,
+	AffectedWhy  string,
+	Class        string,
+	Ms           uint32,
+	Log          string,
+	Seed         string,
+	Contradicted bool,
+	BlockedBy    string,
+	First        string,
+}
+
+// VerdictSelection is whether a step runs in an --affected run and the
+// --why line it prints: "run: PATH changed" for a changed read, "run: no
+// declared reads" for a step with no reads, "run: after STEP" for a
+// dependent, or "skipped: no read changed since BASE".
+type VerdictSelection {
+	Run bool,
+	Why string,
+}
+
+// VerdictMode is how a run of steps works: --fresh ignores kept verdicts,
+// and --affected selects steps whose paths hold a changed path.
+type VerdictMode {
+	Fresh    bool,
+	Affected bool,
+	Changed  []string,
+}
+
+// VerdictReport is what a run of steps did.
+type VerdictReport {
+	Steps []VerdictResult,
+}
+
+// VerdictStepID names a step in the store apart from the task it was
+// planned for: two tasks that run one step share its verdict.
+func VerdictStepID(verb string, member string) string {
+	verb + " @ " + member
+}
+
+// verdictUnder reports whether path c is dir or lies below it.
+func verdictUnder(c string, dir string) bool {
+	if dir == "." {
+		return true
+	}
+	c == dir || strings.HasPrefix(c, dir+"/")
+}
+
+// verdictChangedPath is the first changed path a step's reads hold: a
+// read equal to it or a folder above it, or, holding a '*', a pattern it
+// matches; "." reads every path.
+func verdictChangedPath(paths []string, changed []string) option.Option[string] {
+	for p in paths {
+		for c in changed {
+			if p == "." || p == c || verdictUnder(c, p) {
+				return option.Some[string]{Value: c}
+			}
+			if strings.Contains(p, "*") {
+				let hit = filepath.Match(p, c) catch {
+				case filepath.BadPattern:
+					false
+				}
+				if hit {
+					return option.Some[string]{Value: c}
+				}
+			}
+		}
+	}
+	option.None
+}
+
+// VerdictSelected reports whether a step with paths is affected by
+// changed: a path of the step is a changed path or a folder above one,
+// or, holding a '*', a pattern a changed path matches.
+func VerdictSelected(paths []string, changed []string) bool {
+	match verdictChangedPath(paths, changed) {
+	case option.Some[string]:
+		true
+	case option.None:
+		false
+	}
+}
+
+// VerdictAffected selects the steps an --affected run keeps: a step with
+// no declared reads always runs, one whose read holds a changed path runs,
+// and every dependent of a step that runs (its After entries, transitively)
+// runs. A skipped step's Why is its --why evidence.
+func VerdictAffected(steps []VerdictStep, changed []string) []VerdictSelection {
+	let n = steps.Len()
+	let mut out = []VerdictSelection{}
+	for s in steps {
+		if s.Paths.Len() == 0 {
+			out = out.Append(VerdictSelection{Run: true, Why: "run: no declared reads"})
+			continue
+		}
+		match verdictChangedPath(s.Paths, changed) {
+		case option.Some[string] as hit:
+			out = out.Append(VerdictSelection{Run: true, Why: "run: " + hit.Value + " changed"})
+		case option.None:
+			out = out.Append(VerdictSelection{Run: false, Why: "skipped: no read changed since BASE"})
+		}
+	}
+	let mut grown = true
+	for grown {
+		grown = false
+		for i in 0..n {
+			if !out[i].Run {
+				for dep in steps[i].After {
+					if dep >= 0 && dep < n && out[dep].Run {
+						out[i] = VerdictSelection{Run: true, Why: "run: after " + steps[dep].Verb}
+						grown = true
+					}
+				}
+			}
+		}
+	}
+	out
+}
+
+// VerdictKey is the store key of a step's pass: the step's ID and each
+// named part with its digest.
+func VerdictKey(stepID string, parts []VerdictKeyPart) string {
+	let mut items = []string{"task verdict/1", stepID}
+	for p in parts {
+		items = items.Append(p.Name)
+		items = items.Append(p.Digest)
+	}
+	lawcache.Key(items)
+}
+
+// VerdictLastKey is the key under which the parts of a step's last run
+// are kept, so a miss names the part that moved.
+func VerdictLastKey(root string, stepID string) string {
+	lawcache.Key([]string{"task verdict last", root, stepID})
+}
+
+// VerdictEncodeParts encodes the parts of a step's last run: one line per
+// part, its digest then its name.
+func VerdictEncodeParts(parts []VerdictKeyPart) string {
+	let mut b = "ergo-verdict-last/1\n"
+	for p in parts {
+		b = b + p.Digest + " " + p.Name + "\n"
+	}
+	b
+}
+
+// verdictCut splits a "digest name" line at its first space.
+func verdictCut(line string) (string, string) {
+	let mut i = 0
+	for i < line.Len() && line[i] != 32 {
+		i = i + 1
+	}
+	let digest = line[0:i]
+	let name = if i < line.Len() { line[i+1 : line.Len()] } else { "" }
+	(digest, name)
+}
+
+// VerdictWhy is a miss's reason: the first part whose digest moved since
+// the last run, a part the last run did not have, one it had and now does
+// not, or that the last run did not pass.
+func VerdictWhy(text string, ok bool, parts []VerdictKeyPart) string {
+	let header = "ergo-verdict-last/1\n"
+	if !ok || !strings.HasPrefix(text, header) {
+		return "no stored last run"
+	}
+	let body = strings.TrimSuffix(strings.TrimPrefix(text, header), "\n")
+	let mut last = Map[string, string]{}
+	let mut order = []string{}
+	if body != "" {
+		for line in strings.Split(body, "\n") {
+			let (digest, name) = verdictCut(line)
+			last = last.Put(name, digest)
+			order = order.Append(name)
+		}
+	}
+	let mut now = Map[string, bool]{}
+	for p in parts {
+		now = now.Put(p.Name, true)
+		match last.Get(p.Name) {
+		case option.Some{Value: digest}:
+			if digest != p.Digest {
+				return "input " + p.Name + " changed"
+			}
+		case option.None:
+			return "new input " + p.Name
+		}
+	}
+	for name in order {
+		if now.Get(name) != (option.Some[bool]{Value: true}) {
+			return "input " + name + " is gone"
+		}
+	}
+	"the last run did not pass"
+}
+
+// VerdictBlocked is why a step does not run because a prerequisite in
+// after did not pass, or "" when every prerequisite passed.
+func VerdictBlocked(after []int, results []VerdictResult, fresh bool) string {
+	for i in after {
+		if i >= 0 && i < results.Len() {
+			let r = results[i]
+			if r.Verdict == "fail" || r.Contradicted || (fresh && r.Verdict == "flaky") {
+				return "after " + r.Task + ": " + r.Step + " at " + r.Member + " did not pass"
+			}
+		}
+	}
+	""
+}
+
+// lawVerdictReadHit is the reference: read p holds changed c when p is
+// ".", equals c, or is a folder whose child path is c.
+func lawVerdictReadHit(p string, c string) bool {
+	if p == "." || p == c {
+		return true
+	}
+	p.Len() < c.Len() && strings.HasPrefix(c, p) && c[p.Len()] == 47
+}
+
+// lawVerdictStep is one drawn step of the law below.
+func lawVerdictStep(verb string, paths []string, after []int) VerdictStep {
+	VerdictStep{
+		Task:  "gate", Verb: verb, Member: ".", Class: "derived",
+		Argv:  []string{"tool", verb}, EnvNames: []string{}, Paths: paths,
+		Retry: false, After: after,
+	}
+}
+
+// lawVerdictWant is the reference closure: the steps with a changed read
+// or no reads, and every step that runs after one (transitively).
+func lawVerdictWant(steps []VerdictStep, changed []string) []bool {
+	let n = steps.Len()
+	let mut want = []bool{}
+	for s in steps {
+		let mut run = s.Paths.Len() == 0
+		for p in s.Paths {
+			for c in changed {
+				if lawVerdictReadHit(p, c) {
+					run = true
+				}
+			}
+		}
+		want = want.Append(run)
+	}
+	let mut grown = true
+	for grown {
+		grown = false
+		for i in 0..n {
+			if !want[i] {
+				for dep in steps[i].After {
+					if dep >= 0 && dep < n && want[dep] {
+						want[i] = true
+						grown = true
+					}
+				}
+			}
+		}
+	}
+	want
+}
+
+// TaskAffectedRunsExactlyTheStepsADiffReaches: on drawn graphs whose steps
+// carry read sets and changed-path lists, the steps VerdictAffected keeps
+// equal the model closure (steps with a changed read, steps with no reads,
+// and all dependents), and every skipped step says why. The fixed cases
+// spell out the folder boundary ("a" reads "a/x", never "ab/x"), a step
+// with no reads, and a dependent. It catches
+// verdict-affected-prefix-without-boundary (folder "a" matching "ab/x"),
+// verdict-affected-skips-no-reads (a step with no reads skipped), and
+// verdict-affected-drops-dependents (a step after a selected step left
+// out though its own reads did not move).
+law TaskAffectedRunsExactlyTheStepsADiffReaches(n uint8, changed uint8) {
+	let mut ok = true
+	let boundary = []VerdictStep{lawVerdictStep("v0", []string{"a"}, []int{})}
+	let ab = VerdictAffected(boundary, []string{"ab/x"})
+	ok = ok && !ab[0].Run && ab[0].Why == "skipped: no read changed since BASE"
+	let a = VerdictAffected(boundary, []string{"a"})
+	ok = ok && a[0].Run
+	let ax = VerdictAffected(boundary, []string{"a/x"})
+	ok = ok && ax[0].Run && ax[0].Why == "run: a/x changed"
+	let noReads = []VerdictStep{lawVerdictStep("v0", []string{}, []int{})}
+	let nr = VerdictAffected(noReads, []string{})
+	ok = ok && nr[0].Run && strings.HasPrefix(nr[0].Why, "run: ")
+	let chain = []VerdictStep{
+		lawVerdictStep("v0", []string{"a"}, []int{}),
+		lawVerdictStep("v1", []string{"b"}, []int{0}),
+		lawVerdictStep("v2", []string{"b"}, []int{}),
+	}
+	let ch = VerdictAffected(chain, []string{"a"})
+	ok = ok && ch[0].Run && ch[1].Run && !ch[2].Run
+	ok = ok && ch[1].Why == "run: after v0"
+	ok = ok && ch[2].Why == "skipped: no read changed since BASE"
+	let none = VerdictAffected(chain, []string{"z"})
+	ok = ok && !none[0].Run && !none[1].Run && !none[2].Run
+
+	let m = 1 + int(n)%6
+	let alphabet = []string{"a", "ab/x", "a/x", "b", "b/c", "d"}
+	let mut steps = []VerdictStep{}
+	for i in 0..m {
+		let mut paths = []string{}
+		if (int(n)+i)%4 != 0 {
+			let k = (int(n) + int(changed) + i*3) % 6
+			paths = paths.Append(alphabet[k])
+		}
+		let mut after = []int{}
+		if i > 0 {
+			if (int(changed)+i)%2 == 0 {
+				after = after.Append(i - 1)
+			} else {
+				after = after.Append(0)
+			}
+		}
+		steps = steps.Append(lawVerdictStep("v\(i)", paths, after))
+	}
+	let mut changedPaths = []string{}
+	if (int(n)+int(changed))%3 != 0 {
+		changedPaths = changedPaths.Append(alphabet[(int(n)+int(changed)*2)%6])
+	}
+	let got = VerdictAffected(steps, changedPaths)
+	let want = lawVerdictWant(steps, changedPaths)
+	ok = ok && got.Len() == m && want.Len() == m
+	for i in 0..m {
+		ok = ok && got[i].Run == want[i]
+		if want[i] {
+			ok = ok && strings.HasPrefix(got[i].Why, "run: ")
+		} else {
+			ok = ok && got[i].Why == "skipped: no read changed since BASE"
+		}
+	}
+	ok
+}

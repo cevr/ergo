@@ -1,5 +1,8 @@
 import option
+import queue
+import slices
 import sync
+import task
 
 // The pure-Ergo virtual terminal and pipe store behind sync.Ref: the
 // in-memory twin of runtime/v1/exec's MemSessions (NewMemorySessions)
@@ -40,14 +43,16 @@ type memFDEntry { Kind int, Closed bool, Pty int, Pipe int }
 // table, and the PTY and pipe states descriptors share.
 type memBodyState { NextFD int, Fds Map[int, memFDEntry], Ptys []memPTYState, Pipes []memPipeState }
 
-// memBody is the store; copies share the one Ref, as handles of one
-// MemSessions share its maps.
-type memBody { state sync.Ref[memBodyState] }
+// memBody is the store and the table of detached processes; copies
+// share their Refs, as handles of one MemSessions share its maps. It is
+// the native body of the extern type memSessions (std/native.externs):
+// its methods are the lowercased operations below.
+type memBody { state sync.Ref[memBodyState], procs memDetachedTable }
 
 // newMemBody is an empty store, numbering descriptors from 100 as
-// ExecNewMemSessions does.
+// ExecNewMemSessions does, whose process table knows no program.
 func newMemBody() memBody {
-	memBody{state: sync.NewRef[memBodyState](memBodyState{NextFD: 100, Fds: Map[int, memFDEntry]{}, Ptys: []memPTYState{}, Pipes: []memPipeState{}})}
+	memBody{state: sync.NewRef[memBodyState](memBodyState{NextFD: 100, Fds: Map[int, memFDEntry]{}, Ptys: []memPTYState{}, Pipes: []memPipeState{}}), procs: newMemDetachedTable([]string{})}
 }
 
 // memOpenPTY allocates a virtual PTY and gives its descriptor number.
@@ -896,6 +901,218 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 				curW = option.None
 				curWFd = -1
 			}
+		}
+	}
+	true
+}
+
+// The detached processes of memBody, the native body of memSessions'
+// process operations and of ExecMemPollDetached and ExecMemWaitDetached
+// (exec_pty_mem.go), case by case:
+//   - Spawn fails NotFound for a program the sessions were not built with
+//     (an empty name is none), then Failed when either sink is ToCaller,
+//     then Failed (toItself) when Stdout is ToStdout; else it gives the
+//     next pid from 1000, Start = pid, alive.
+//   - Alive is whether pid > 0 names an entry that is alive with Start
+//     start.
+//   - Kill ends a live entry whose Start is start with status 137 and
+//     signal 9; Complete ends an entry whose Start is start with status
+//     and signal unless it has ended already; MarkNotChild ends one whose
+//     Start is start with no collectible status. pid <= 0 does nothing.
+//   - Poll answers (kind, status, signal, notChild, reason): 2 "invalid
+//     pid" for pid <= 0, 2 "unknown detached process", 2 "start time
+//     mismatch", 0 while it runs, 2 "detached process exited outside
+//     this process" once marked not-child, else 1 with its status and
+//     signal. Wait answers the same, parked on the entry's end while it
+//     runs (memDetachedTable's done queue, as Go parks on its notify).
+// Go's nil-sessions answer ("memory sessions unavailable") has no case
+// here: a memBody always exists.
+
+// memNativeNewSessions is the native body of ExecNewMemSessions: an
+// empty store whose process table knows programs.
+func memNativeNewSessions(programs []string) memBody {
+	memBody{..newMemBody(), procs: newMemDetachedTable(programs)}
+}
+
+// spawn is memSessions.Spawn on b: a detached process named name whose
+// sinks are the runtime's kinds outKind and errKind (sinkKind).
+func spawn(b memBody, name string, outKind int, errKind int) Detached fails NotFound | Failed {
+	let st = b.procs.state.Get()
+	if name == "" || !slices.Contains(st.Programs, name) {
+		return NotFound{Name: name}
+	}
+	if outKind == 3 || errKind == 3 {
+		return Failed{Name: name, Reason: "a detached program has no caller to read it (ToCaller)"}
+	}
+	if outKind == 4 {
+		return Failed{Name: name, Reason: toItself}
+	}
+	let pid = st.NextPid
+	let mut procs = st.Procs
+	procs[pid] = memDetachedEntry{Start: int64(pid), Name: name, Alive: true, Exited: false, NotChild: false, Status: 0, Signal: 0, Done: queue.New[bool](1)}
+	b.procs.state.Set(memDetachedState{Programs: st.Programs, NextPid: pid + 1, Procs: procs})
+	Detached{Pid: pid, Start: int64(pid), Name: name}
+}
+
+// alive is memSessions.Alive on b.
+func alive(b memBody, pid int, start int64) bool {
+	pid > 0 && memDetachedAlive(b.procs, pid, start)
+}
+
+// kill is memSessions.Kill on b.
+func kill(b memBody, pid int, start int64) {
+	if pid > 0 {
+		memDetachedKill(b.procs, pid, start)
+	}
+}
+
+// complete is memSessions.Complete on b.
+func complete(b memBody, pid int, start int64, status int, signal int) {
+	if pid > 0 {
+		memDetachedComplete(b.procs, pid, start, status, signal)
+	}
+}
+
+// markNotChild is memSessions.MarkNotChild on b.
+func markNotChild(b memBody, pid int, start int64) {
+	if pid > 0 {
+		memDetachedMarkNotChild(b.procs, pid, start)
+	}
+}
+
+// memNativePollDetached is the native body of ExecMemPollDetached.
+func memNativePollDetached(m memBody, pid int, start int64) (int, int, int, bool, string) {
+	memPollDetachedOn(m.procs, pid, start)
+}
+
+// memNativeWaitDetached is the native body of ExecMemWaitDetached.
+func memNativeWaitDetached(m memBody, pid int, start int64) (int, int, int, bool, string) {
+	memWaitDetachedOn(m.procs, pid, start)
+}
+
+// memNativeOutcome encodes one (kind, status, signal, notChild, reason)
+// answer whole, so the law compares every field.
+func memNativeOutcome(kind int, status int, sig int, notChild bool, reason string) string {
+	"\(kind)|\(status)|\(sig)|\(notChild)|\(reason)"
+}
+
+// memNativeSpawnCode is b.spawn encoded, and the pid and Start it gave.
+func memNativeSpawnCode(b memBody, name string, outKind int, errKind int) (string, int, int64) {
+	let d = b.spawn(name, outKind, errKind) catch {
+	case NotFound as f:
+		return ("NotFound|" + f.Name, 0, int64(0))
+	case Failed as f:
+		return ("Failed|" + f.Name + "|" + f.Reason, 0, int64(0))
+	}
+	("ok|\(d.Pid)|\(d.Start)|\(d.Name)", d.Pid, d.Start)
+}
+
+// memNativeGoSpawnCode is Go's memSessions.Spawn on m encoded alike.
+func memNativeGoSpawnCode(m memSessions, name string, outKind int, errKind int) string {
+	let d = m.Spawn(name, outKind, errKind) catch {
+	case NotFound as f:
+		return "NotFound|" + f.Name
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	}
+	"ok|\(d.Pid)|\(d.Start)|\(d.Name)"
+}
+
+// MemNativeSessionsAgreeWithGo: the native bodies of memSessions'
+// process operations (memBody's spawn, alive, kill, complete and
+// markNotChild, built by memNativeNewSessions) and of ExecMemPollDetached
+// and ExecMemWaitDetached, driven at the extern's own signatures, agree
+// with the Go binding on every drawn step: a spawn of a known, unknown
+// or empty program with drawn sink kinds; complete with a drawn status
+// and signal, kill and mark-not-child of a drawn process, each followed
+// by a poll and alive; a poll and alive of a drawn process with its
+// Start, a wrong Start, an unknown and an invalid pid; and a wait,
+// concurrent with a completion while the process runs. Every answer is
+// compared whole: the five outcome fields, the Detached and the failure
+// name and reason. A preamble spawns one process and waits on it across
+// a completion, so the parked wait is always drawn.
+law MemNativeSessionsAgreeWithGo(ops []uint8) {
+	let programs = []string{"cat", "worker"}
+	let pure = memNativeNewSessions(programs)
+	let goS = memNewSessions(programs)
+	let names = []string{"cat", "worker", "nope", ""}
+	let mut pids = []int{}
+	let mut starts = []int64{}
+	let steps = []uint8{uint8(0), uint8(6)}.Concat(ops)
+	for n in steps {
+		let k = int(n) % 7
+		let pick = int(n) / 7
+		if k == 0 || pids.Len() == 0 {
+			let name = names[pick%4]
+			let outKind = if k == 0 { (pick / 4) % 5 } else { 1 }
+			let errKind = if k == 0 { (pick / 20) % 5 } else { 1 }
+			let (pc, pid, start) = memNativeSpawnCode(pure, if k == 0 { name } else { "cat" }, outKind, errKind)
+			if pc != memNativeGoSpawnCode(goS, if k == 0 { name } else { "cat" }, outKind, errKind) {
+				return false
+			}
+			if pid > 0 {
+				pids = pids.Append(pid)
+				starts = starts.Append(start)
+			}
+			continue
+		}
+		let i = pick % pids.Len()
+		let pid = pids[i]
+		let start = starts[i]
+		if k == 1 {
+			let status = (pick % 300) - 60
+			let signal = (pick / 3) % 16
+			pure.complete(pid, start, status, signal)
+			goS.Complete(pid, start, status, signal)
+		} else if k == 2 {
+			pure.kill(pid, start)
+			goS.Kill(pid, start)
+		} else if k == 3 {
+			pure.markNotChild(pid, start)
+			goS.MarkNotChild(pid, start)
+		} else if k == 4 {
+			let (qp, qs) = if pick%4 == 0 {
+				(pid, start)
+			} else if pick%4 == 1 {
+				(pid, start + 1)
+			} else if pick%4 == 2 {
+				(1000000 + pick%500, start)
+			} else {
+				(0 - pick%3, start)
+			}
+			let (a0, a1, a2, a3, a4) = memNativePollDetached(pure, qp, qs)
+			let (b0, b1, b2, b3, b4) = memPollDetached(goS, qp, qs)
+			if memNativeOutcome(a0, a1, a2, a3, a4) != memNativeOutcome(b0, b1, b2, b3, b4) || pure.alive(qp, qs) != goS.Alive(qp, qs) {
+				return false
+			}
+		} else if k == 5 {
+			let qs = if pick%2 == 0 { start } else { start + 1 }
+			if pure.alive(pid, qs) != goS.Alive(pid, qs) {
+				return false
+			}
+		} else {
+			let (r0, _, _, _, _) = memNativePollDetached(pure, pid, start)
+			let wp = task.Go() {
+				let (a0, a1, a2, a3, a4) = memNativeWaitDetached(pure, pid, start)
+				memNativeOutcome(a0, a1, a2, a3, a4)
+			}
+			let wg = task.Go() {
+				let (b0, b1, b2, b3, b4) = memWaitDetached(goS, pid, start)
+				memNativeOutcome(b0, b1, b2, b3, b4)
+			}
+			if r0 == 0 {
+				let status = (pick % 120) + 1
+				pure.complete(pid, start, status, 0)
+				goS.Complete(pid, start, status, 0)
+			}
+			if wp.Wait() != wg.Wait() {
+				return false
+			}
+		}
+		let (a0, a1, a2, a3, a4) = memNativePollDetached(pure, pid, start)
+		let (b0, b1, b2, b3, b4) = memPollDetached(goS, pid, start)
+		if memNativeOutcome(a0, a1, a2, a3, a4) != memNativeOutcome(b0, b1, b2, b3, b4) || pure.alive(pid, start) != goS.Alive(pid, start) {
+			return false
 		}
 	}
 	true

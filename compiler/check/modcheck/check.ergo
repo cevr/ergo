@@ -235,6 +235,19 @@ func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, th
 		expanded = expanded.Append(Unexpanded(u, []string{mapped.sources[a]}))
 		units = units.Append(u)
 	}
+	// A package with a call derive checks twice (patterns.md, Call
+	// derives 8): its first pass, with the derive's stub companions,
+	// gives the instances it writes; the second, with their synthesized
+	// declarations and the site table, is the check.
+	let mut callsAt = []int{}
+	for i in 0..pkgs.Len() {
+		match CallsFirst(units[bootstrapCount+i], []string{}) {
+		case option.Some{Value: fu}:
+			callsAt = callsAt.Append(i)
+			units[bootstrapCount+i] = fu
+		case option.None:
+		}
+	}
 	let checkedEnd = units.Len()
 	let mut per = slices.Repeat([][]Finding{[]Finding{}}, pkgs.Len())
 	for i, found in mapped.findings {
@@ -250,6 +263,39 @@ func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, th
 	for u in load.OutsideUnits(units, stdDir) {
 		units = units.Append(u)
 		known[u.Path] = true
+	}
+	// A package that imports a call derive is read by the first pass too:
+	// an instance it writes of the import's derive is refused.
+	let mut derives = []string{}
+	for u in units {
+		if expr.CallsDeclared(u.Files) {
+			derives = derives.Append(u.Path)
+		}
+	}
+	for i in 0..pkgs.Len() {
+		let ui = bootstrapCount + i
+		if !slices.Contains(callsAt, i) {
+			match CallsFirst(units[ui], derives) {
+			case option.Some{Value: fu}:
+				callsAt = callsAt.Append(i)
+				units[ui] = fu
+			case option.None:
+			}
+		}
+	}
+	if callsAt.Len() > 0 {
+		let first = load.LoadAll(units, []types.Iface{}, threads)
+		for i in callsAt {
+			let ui = bootstrapCount + i
+			let mut x = CallsSecond(expanded[i], units[ui], option.None)
+			for li, lu in first.Units {
+				if lu == ui {
+					x = CallsSecond(expanded[i], units[ui], option.Some[load.Typed]{Value: load.TypeAt(first, li)})
+				}
+			}
+			units[ui] = x.Unit
+			expanded[i] = x
+		}
 	}
 	let prog = load.LoadAll(units, []types.Iface{}, threads)
 	let mut deps = Map[string, Map[string, bool]]{}
@@ -375,6 +421,65 @@ law ImportedPackagesEmbedIntoTheProgram(top string, sub string) {
 		}
 	}
 	held == 2
+}
+
+// CallsFirst is u for the first pass of a call derive (patterns.md, Call
+// derives 8), its stub file last: the derive's companions (expr.CallsStub)
+// when u declares one, nothing of its own (expr.CallsImporterStub) when u
+// imports a package of derives (the paths of the packages that declare
+// one); None when neither, and u checks once. Every check of a package
+// (Check, and checkdump's corpus) takes this route.
+func CallsFirst(u load.Unit, derives []string) option.Option[load.Unit] {
+	let stub = expr.CallsStub(u.Files)
+	if stub != "" {
+		return option.Some[load.Unit]{Value: withCallsFile(u, stub)}
+	}
+	if slices.Any(bind.Imports(u.Files), func(imp string) bool { slices.Contains(derives, imp) }) {
+		return option.Some[load.Unit]{Value: withCallsFile(u, expr.CallsImporterStub)}
+	}
+	option.None
+}
+
+// CallsSecond is x for the second pass: first is x's unit as CallsFirst
+// gives it and typed is first as the first pass typed it. The result's
+// unit holds the synthesized file (expr.CallsPlanOf) in the stub's place,
+// or no file there when the plan writes none or first was not typed, and
+// the plan's refusals are S108s.
+func CallsSecond(x Expanded, first load.Unit, typed option.Option[load.Typed]) Expanded {
+	let n = first.Files.Len() - 1
+	let base = load.Unit{..first, Files: first.Files[0:n], Paths: first.Paths[0:n]}
+	let plan = match typed {
+	case option.Some{Value: t}:
+		let mut s = t.S
+		expr.CallsPlanOf(&s, t.K, t.T, n)
+	case option.None:
+		expr.CallsPlan{Source: "", Refusals: []expr.CallsRefusal{}, File: 0, Offset: 0, Length: 0}
+	}
+	withCallsPlan(x, if plan.Source == "" { base } else { withCallsFile(base, plan.Source) }, plan)
+}
+
+// withCallsFile is u with a file of the text src after its own: a call
+// derive's stub or its synthesized instances.
+func withCallsFile(u load.Unit, src string) load.Unit {
+	let path = u.Dir + "/calls_derived.ergo"
+	load.Unit{..u, Files: u.Files.Append(bind.File{Name: path, Parsed: syntax.Parse(src)}), Paths: u.Paths.Append(path)}
+}
+
+// withCallsPlan is x, whose unit is now u, with the call derive's plan:
+// its synthesized file a generated one (a finding of it stands at the
+// derive) and each refusal an S108.
+func withCallsPlan(x Expanded, u load.Unit, plan expr.CallsPlan) Expanded {
+	let mut out = Expanded{..x, Unit: u}
+	if plan.Source != "" {
+		out.Srcs = out.Srcs.Append(plan.Source)
+		out.Gen = out.Gen.Append(Generated{Target: "Calls", Source: plan.Source, At: func(_ int, _ int, code string, message string) diag.Diag {
+			diag.Diag{File: plan.File, Offset: plan.Offset, Length: plan.Length, Code: code, Message: message}
+		}})
+	}
+	for r in plan.Refusals {
+		out.Diags = out.Diags.Append(diag.Diag{File: r.File, Offset: r.Offset, Length: r.Length, Code: "S108", Message: r.Message})
+	}
+	out
 }
 
 // typedPkg is one checked package typed: its facts' lines, its findings,
@@ -1861,7 +1966,8 @@ func declaredRowReport(mem fstest.Memory) option.Option[Report] needs fs.Files |
 // at threads 1, 2 and 4: each package's own findings are in diag.Before
 // order (diag.Sorted), the packages answer in their file and position
 // order rather than the scheduler's, and the resource map (diag.Resources)
-// is complete before any package types. Wide is lib and eight sibling
+// is complete before any package types: util's Hold stores lib's resource,
+// an import's, so it takes it (own; resources.md R17). Wide is lib and eight sibling
 // packages w0..w7, each reading lib and none of the others, so all eight
 // are ready together, and app reads all eight: at threads 1, 2, 4 and 8
 // the findings are identical, two per sibling, in file then line order,
@@ -1932,7 +2038,7 @@ func chainFixture(mem fstest.Memory) bool needs fs.Files | Expander {
 		modcheckLawPrelude(),
 		modcheckLawOption(),
 		modcheckLawLib(),
-		"import sample/lib\n\ntype Holder { r lib.Res }\n\nfunc Hold(r lib.Res) Holder {\n\tHolder{r: r}\n}\n\nfunc Make(n int) lib.Res {\n\tlib.NewRes(n)\n}\n\nfunc Use(h Holder) int {\n\tlib.Id[int](h.r.N)\n}\n\nfunc Keep(n int) int {\n\tlet h = Holder{r: lib.NewRes(n)}\n\t0\n}\n",
+		"import sample/lib\n\ntype Holder { r lib.Res }\n\nfunc Hold(r own lib.Res) Holder {\n\tHolder{r: r}\n}\n\nfunc Make(n int) lib.Res {\n\tlib.NewRes(n)\n}\n\nfunc Use(h Holder) int {\n\tlib.Id[int](h.r.N)\n}\n\nfunc Keep(n int) int {\n\tlet h = Holder{r: lib.NewRes(n)}\n\t0\n}\n",
 		"import sample/lib\nimport sample/util\n\ntype M machine[(int, int), int] {\n\tinitial: Zero,\n\tstep: Step,\n}\n\ntype D derive mark(3)\n\nfunc Zero() (int, int) {\n\t(0, 0)\n}\n\nfunc Step(s (int, int), sig int) (int, int) {\n\ts\n}\n\nfunc Needs() int {\n\twith context needs Closer {} {\n\t\t1\n\t}\n}\n\nfunc Use(n int) int {\n\tlet v = lib.Id[int](n + 1)\n\tutil.Use(util.Hold(lib.NewRes(n))) + v + util.Make(n).N + lib.Overlap(n) + util.Keep(n)\n}\n\nfunc More(x int) int {\n\tunknownThing(x) + 1\n}\n",
 	}
 	for i, path in paths {
@@ -2024,7 +2130,7 @@ func wideFixture(mem fstest.Memory) bool needs fs.Files | Expander {
 // wideSibling is w<i>'s source: a holder of lib's resource (its unused
 // let is held), an overlapping borrow (S108) and an unknown name (S104).
 func wideSibling(i int) string {
-	"import sample/lib\n\ntype Holder { r lib.Res }\n\nfunc Hold(r lib.Res) Holder {\n\tHolder{r: r}\n}\n\nfunc Use(h Holder) int {\n\tlib.Id[int](h.r.N)\n}\n\nfunc Keep(n int) int {\n\tlet h = Holder{r: lib.NewRes(n)}\n\t0\n}\n\nfunc Borrow(n int) int {\n\tlet mut c = lib.NewCell(n)\n\tlib.Touch(&c, &c)\n}\n\nfunc Bad(x int) int {\n\tunknownThing\(i)(x) + 1\n}\n"
+	"import sample/lib\n\ntype Holder { r lib.Res }\n\nfunc Hold(r own lib.Res) Holder {\n\tHolder{r: r}\n}\n\nfunc Use(h Holder) int {\n\tlib.Id[int](h.r.N)\n}\n\nfunc Keep(n int) int {\n\tlet h = Holder{r: lib.NewRes(n)}\n\t0\n}\n\nfunc Borrow(n int) int {\n\tlet mut c = lib.NewCell(n)\n\tlib.Touch(&c, &c)\n}\n\nfunc Bad(x int) int {\n\tunknownThing\(i)(x) + 1\n}\n"
 }
 
 // wideApp is app's source: it reads every sibling's holder and has the

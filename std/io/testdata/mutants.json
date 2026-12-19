@@ -40,6 +40,87 @@
           "std/io:law:InputLinesMatchModel"
         ]
       }
-    }
+    },
+    {
+      "name": "sj0-chunk-size-short",
+      "origin": "wf10 SJ0",
+      "file": "std/io/source.ergo",
+      "from": "\t\t\tend = p.at + size\n",
+      "to": "\t\t\tend = p.at + size - 1\n",
+      "rule": "stdlib.md io 10: Chunked's chunks are size bytes, the last one shorter (ChunksJoinToInput).",
+      "killers": [
+        "std/io:law:ChunksJoinToInput"
+      ],
+      "anchor": {
+        "tests": [
+          "std/io:law:ChunksJoinToInput"
+        ]
+      }
+    },
+    {
+      "name": "sj0-cut-not-passed",
+      "origin": "wf10 SJ0",
+      "file": "std/io/source.ergo",
+      "from": "\t\t\tnext = next + 1\n",
+      "to": "\t\t\tnext = next\n",
+      "rule": "stdlib.md io 10: a chunk is not empty; each kept cut ends one chunk (ChunksJoinToInput).",
+      "killers": [
+        "std/io:law:ChunksJoinToInput"
+      ],
+      "anchor": {
+        "tests": [
+          "std/io:law:ChunksJoinToInput"
+        ]
+      }
+    },
+    {
+      "name": "sj0-empty-last-chunk",
+      "origin": "wf10 SJ0",
+      "file": "std/io/source.ergo",
+      "from": "\t\tif p.at >= text.Len() {\n",
+      "to": "\t\tif p.at > text.Len() {\n",
+      "rule": "stdlib.md io 10: Read gives None at the end, never an empty chunk, and None again after it (ChunksJoinToInput).",
+      "killers": [
+        "std/io:law:ChunksJoinToInput"
+      ],
+      "anchor": {
+        "tests": [
+          "std/io:law:ChunksJoinToInput"
+        ]
+      }
+    },
+    {
+      "name": "sj0-cut-kept-twice",
+      "origin": "wf10 SJ0",
+      "file": "std/io/source.ergo",
+      "from": "func CutAt(text string, cuts []int) Memory {\n\tlet mut kept = []int{}\n\tfor c in cuts {\n\t\tif c > 0 && c < text.Len() && (kept.Len() == 0 || c > kept[kept.Len()-1]) {",
+      "to": "func CutAt(text string, cuts []int) Memory {\n\tlet mut kept = []int{}\n\tfor c in cuts {\n\t\tif c > 0 && c < text.Len() && (kept.Len() == 0 || c >= kept[kept.Len()-1]) {",
+      "rule": "stdlib.md io 10: CutAt keeps a cut only when it is after the one before (ChunksJoinToInput: no empty chunk).",
+      "killers": [
+        "std/io:law:ChunksJoinToInput"
+      ],
+      "anchor": {
+        "tests": [
+          "std/io:law:ChunksJoinToInput"
+        ]
+      }
+    },
+    {
+      "name": "sj0-stdin-ends-early",
+      "origin": "wf10 SJ0",
+      "file": "std/io/source.ergo",
+      "from": "\tif chunk == \"\" { option.None } else { option.Some[string]{Value: chunk} }",
+      "to": "\tif len(chunk) < 4096 { option.None } else { option.Some[string]{Value: chunk} }",
+      "rule": "stdlib.md io 10: In's Read gives None only at the end of standard input.",
+      "killers": [
+        "std/io:law:HostReadsFollowTheirRaw"
+      ],
+      "anchor": {
+        "tests": [
+          "std/io:law:HostReadsFollowTheirRaw"
+        ]
+      }
+    },
+    {"name":"auth-io-host-unsealed","origin":"wf10/std/STD-AUTHORITY","file":"std/io/io.ergo","decl":"NewHost","from":"func NewHost() Host needs os.Ambient { Host{live: hostOnly} }","to":"func NewHost() Host needs os.Ambient { Host{live: hostOnly} }\n\n// HostAnywhere is a Host with no row.\nfunc HostAnywhere() Host { Host{live: hostOnly} }","rule":"A host provider (io.Host) is built only by code whose row holds Ambient: no exported io function makes one without it.","killers":["command:hygiene"]}
   ]
 }

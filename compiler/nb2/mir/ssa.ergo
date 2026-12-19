@@ -22,7 +22,7 @@ func twoExit(i Ins) bool { (i.Op == OCall || i.Op == OCallClo || i.Op == OIfaceC
 
 // readsA is whether op's A is a local it reads.
 func readsA(op uint8) bool {
-	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OCap || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OCallClo || op == OIfaceMake || op == OIfaceIs || op == OIfaceData || op == OIfaceCall || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit || Family(op) == FRc || op == ORefLoad || op == ORefStore
+	op == OMove || op == OUn || op == OConv || op == OField || op == OVariant || op == OTag || op == OPayload || op == OLen || op == OCap || op == OIsFail || op == OBin || op == OIndex || op == OAppend || op == OSetField || op == OSetIndex || op == OSub || op == OCallValue || op == OCallClo || op == OIfaceMake || op == OIfaceIs || op == OIfaceData || op == OIfaceCall || op == OBranch || op == OFail || op == ORet || Family(op) == FSeq && op >= 120 && op != OMapLit || Family(op) == FRc || op == ORefLoad || op == ORefStore || op == ORefField
 }
 
 // readsB is whether op's B is a local it reads (OSub's B when present).
@@ -55,7 +55,9 @@ func Uses(i Ins) []int {
 	if updates(i.Op) {
 		u = u.Append(if i.C >= 0 { i.C } else { i.D })
 	}
-	if readsXs(i.Op) {
+	if i.Op == OCCall {
+		u = u.Concat(CCallArgLocals(i))
+	} else if readsXs(i.Op) {
 		u = u.Concat(i.Xs)
 	}
 	u
@@ -249,7 +251,15 @@ func renameUses(i Ins, cur []int) Ins {
 	if updates(i.Op) {
 		r.C = cur[if i.C >= 0 { i.C } else { i.D }]
 	}
-	if readsXs(i.Op) {
+	if i.Op == OCCall {
+		let mut xs = i.Xs
+		let mut k = 0
+		for k < i.Xs.Len() {
+			xs[k] = cur[i.Xs[k]]
+			k = k + 2
+		}
+		r.Xs = xs
+	} else if readsXs(i.Op) {
 		let mut xs = []int{}
 		for x in i.Xs {
 			xs = xs.Append(cur[x])

@@ -209,6 +209,11 @@
       "sh",
       "{root}/scripts/land/dry.sh",
       "41"
+    ],
+    "dry-43": [
+      "sh",
+      "{root}/scripts/land/dry.sh",
+      "43"
     ]
   },
   "mutants": [
@@ -339,8 +344,8 @@
       "name": "land-prebuilt-check-silent",
       "origin": "wf10 HOST-SCRIPTS r2 (the old box cannot generate)",
       "file": "scripts/land/land.sh",
-      "from": "    failed 1\n  fi\n  tool go run ./scripts/nativert-prebuilt\n",
-      "to": "    return 0\n  fi\n  tool go run ./scripts/nativert-prebuilt\n",
+      "from": "    failed 1\n  fi\n  tool sh compiler/nativert/prebuilt.sh\n",
+      "to": "    return 0\n  fi\n  tool sh compiler/nativert/prebuilt.sh\n",
       "rule": "A host that cannot generate (LAND_PREBUILT=check) fails a landing whose prebuilt inputs changed, with a line saying so; it never skips silently.",
       "killers": [
         "command:dry-7"
@@ -460,8 +465,8 @@
       "name": "land-prebuilt-in-hub",
       "origin": "wf10 HOST-SCRIPTS r2 (orchestrator: the generator run in the hub's checkout instead of the candidate)",
       "file": "scripts/land/land.sh",
-      "from": "  tool go run ./scripts/nativert-prebuilt\n  tool go run ./scripts/nativert-prebuilt -check\n",
-      "to": "  tool sh -c \"cd '$HUB' && go run ./scripts/nativert-prebuilt\"\n  tool go run ./scripts/nativert-prebuilt -check\n",
+      "from": "  tool sh compiler/nativert/prebuilt.sh\n  tool sh compiler/nativert/prebuilt.sh --check\n",
+      "to": "  tool sh -c \"cd '$HUB' && sh compiler/nativert/prebuilt.sh\"\n  tool sh compiler/nativert/prebuilt.sh --check\n",
       "rule": "The prebuilt runtime is made in the candidate from the candidate's inputs, and the made file is in the regenerate commit.",
       "killers": [
         "command:dry-13"
@@ -581,8 +586,8 @@
       "name": "land-input-gate-dodfloor-never",
       "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
       "file": "scripts/land/land.sh",
-      "from": "  dodfloor_make\n  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
-      "to": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
+      "from": "  dodfloor_make\n  [ \"$MODE\" = bump ] || tool sh scripts/build-ergo.sh\n",
+      "to": "  [ \"$MODE\" = bump ] || tool sh scripts/build-ergo.sh\n",
       "rule": "When dodfloor's closure changed, do_landing runs dodfloor_make.",
       "killers": [
         "command:dry-18"
@@ -701,61 +706,6 @@
       ]
     },
     {
-      "name": "land-reach-drops-importers",
-      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\tclosure := g.closure(touchedDirs(paths))",
-      "to": "\tclosure := g.touchedPkgs(paths)",
-      "rule": "A touched Ergo package is checked together with every package that imports it, directly or transitively, so a deleted name in an exporter is caught in its importers on the trial tree.",
-      "killers": [
-        "scripts/land/reach:TestReachTableAndImporterClosure"
-      ]
-    },
-    {
-      "name": "land-reach-no-capture",
-      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "func (g guard) command(capture string) string { return strings.ReplaceAll(g.cmd, \"{1}\", capture) }",
-      "to": "func (g guard) command(capture string) string { return g.cmd }",
-      "rule": "A guard row whose command names {1} runs with its glob's captured module name, not the literal {1}.",
-      "killers": [
-        "scripts/land/reach:TestReachTableAndImporterClosure"
-      ]
-    },
-    {
-      "name": "land-reach-guard-rows-ignored",
-      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\tout = append(out, guard{glob: fields[0], cmd: fields[1], re: re})",
-      "to": "\t\t_ = re",
-      "rule": "The checked guard table is read: a changed path that matches a row emits and runs that row's cross-tree check.",
-      "killers": [
-        "scripts/land/reach:TestReachTableAndImporterClosure"
-      ]
-    },
-    {
-      "name": "land-reach-recheck-always-clean",
-      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\tif len(lines) == 0 {\n\t\t\tfmt.Fprintln(stdout, \"CLEAN\")\n\t\t\treturn 0\n\t\t}",
-      "to": "\t\t_ = lines\n\t\tfmt.Fprintln(stdout, \"CLEAN\")\n\t\treturn 0",
-      "rule": "-recheck prints CLEAN only when the landed diff is disjoint; an intersection emits its checks.",
-      "killers": [
-        "scripts/land/reach:TestRecheckSkipsDisjointLanding"
-      ]
-    },
-    {
-      "name": "land-reach-recheck-never-clean",
-      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\tif len(lines) == 0 {\n\t\t\tfmt.Fprintln(stdout, \"CLEAN\")",
-      "to": "\t\tif false {\n\t\t\tfmt.Fprintln(stdout, \"CLEAN\")",
-      "rule": "A landed diff disjoint from the head's read closure and guard rows prints CLEAN.",
-      "killers": [
-        "scripts/land/reach:TestRecheckSkipsDisjointLanding"
-      ]
-    },
-    {
       "name": "land-seq-trial-merges-main",
       "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
       "file": "scripts/land/land.sh",
@@ -763,7 +713,6 @@
       "to": "pm_out=$(git -C \"$HUB\" merge-tree --write-tree --name-only --no-messages \"$main\" \"$h\")",
       "rule": "Each head is merged onto the running trial of the heads before it, so the trial holds every passing head; merging each onto main alone loses the head before it.",
       "killers": [
-        "scripts/land/reach:TestSequentialPrecheckAndTrialRef",
         "command:dry-22"
       ]
     },
@@ -775,7 +724,6 @@
       "to": "    :",
       "rule": "precheck --write-trial leaves refs/land/trial at the passing heads' trial commit, so a merge round targets one ref.",
       "killers": [
-        "scripts/land/reach:TestSequentialPrecheckAndTrialRef",
         "command:dry-22"
       ]
     },
@@ -802,17 +750,6 @@
       ]
     },
     {
-      "name": "land-reach-checks-testdata",
-      "origin": "wf10 FIX-LAND-TRIAL-CHECKOUT-AND-MODE-CAPTURE r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\tif d == \".\" || inTestdata(d) || !underSourceRoot(d) {",
-      "to": "\t\tif d == \".\" || !underSourceRoot(d) {",
-      "rule": "testdata holds fixture programs, not a package: a fixture folder is never checked as one, so a landing that edits a fixture is not refused by ergo check's diagnostics.",
-      "killers": [
-        "scripts/land/reach:TestReachTableAndImporterClosure"
-      ]
-    },
-    {
       "name": "land-reach-hub-checker",
       "origin": "wf10 LAND-REACH-THREE-DEFECTS r1",
       "file": "scripts/land/land.sh",
@@ -821,40 +758,6 @@
       "rule": "The importer checks run the trial's own checker, bin/ergo built in the trial's scratch checkout; the hub's bin/ergo may come from another commit and must never judge the trial.",
       "killers": [
         "command:dry-25"
-      ]
-    },
-    {
-      "name": "land-reach-deleted-package",
-      "origin": "wf10 LAND-REACH-THREE-DEFECTS r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\tfor d := range closure {\n\t\tif g.dirs[d] {",
-      "to": "\tfor d := range closure {\n\t\tif true {",
-      "rule": "A folder a trial diff deletes, or leaves without .ergo files, is no package there: reach names no check for it, only for the packages that still exist and import it.",
-      "killers": [
-        "scripts/land/reach:TestDeletedPackageKeepsImporters",
-        "command:dry-26"
-      ]
-    },
-    {
-      "name": "land-reach-check-names-testdata",
-      "origin": "wf10 LAND-REACH-LINE-NAMES-NO-TESTDATA-FOLDER-AND-FITS-ITS-BOUND r1 (Landings 503 and 504: the compiler check line named 29 compiler/nb2 testdata folders, reached as importers)",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\t\tif !seen[importer] && !inTestdata(importer) {",
-      "to": "\t\t\tif !seen[importer] {",
-      "rule": "A fixture folder under testdata that imports a touched package is no importer: the closure never adds it, so no reach check line names a testdata folder.",
-      "killers": [
-        "scripts/land/reach:TestReachBigCheckNoFixtureImporter"
-      ]
-    },
-    {
-      "name": "land-reach-big-check-in-check-memory",
-      "origin": "wf10 LAND-REACH-LINE-NAMES-NO-TESTDATA-FOLDER-AND-FITS-ITS-BOUND r1 (Landing 503: the compiler check line killed at 8G, exit 137; its 123 packages peak at 13.06 GB cold)",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\tif len(pkgs) > bigCheck {\n\t\t\tmem = heavyMemory",
-      "to": "\t\tif false {\n\t\t\tmem = heavyMemory",
-      "rule": "A package check of more than bigCheck packages runs in the 24G scope: one ergo check holds every package it checks, and the compiler's 123 peak at 13.06 GB cold.",
-      "killers": [
-        "scripts/land/reach:TestReachBigCheckNoFixtureImporter"
       ]
     },
     {
@@ -1067,50 +970,6 @@
       ]
     },
     {
-      "name": "land-reach-unbatched-checks",
-      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\tkey := g.modRoot[d]",
-      "to": "\t\tkey := d",
-      "rule": "The importer checks are batched by enclosing module root: a landing runs one 'ergo check' per affected module, not one cold compiler per folder.",
-      "killers": [
-        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
-      ]
-    },
-    {
-      "name": "land-reach-unscoped-lines",
-      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\treturn \"systemd-run --user --scope -q -p MemoryMax=\" + mem +",
-      "to": "\treturn mem +",
-      "rule": "Every emitted reach line runs inside a systemd-run memory scope, so no check, guard row or example runs without a kernel cap.",
-      "killers": [
-        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
-      ]
-    },
-    {
-      "name": "land-reach-flat-memory",
-      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\tif strings.Contains(line, \"selfhostcheck\") || strings.Contains(line, \"nb2agree\") {",
-      "to": "\tif false {",
-      "rule": "The selfhostcheck and nb2agree lines, which build the compiler end to end, get the 24G memory cap; the other lines keep 8G.",
-      "killers": [
-        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
-      ]
-    },
-    {
-      "name": "land-reach-double-scoped",
-      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r2",
-      "file": "scripts/land/reach/main.go",
-      "from": "\tif strings.Contains(line, \"MemoryMax=\") {",
-      "to": "\tif false {",
-      "rule": "A guard row that already names its own MemoryMax keeps its scope: reach emits it verbatim rather than wrapping it in a second systemd-run scope.",
-      "killers": [
-        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
-      ]
-    },
-    {
       "name": "land-derived-generated-unknown",
       "origin": "wf10 LAND-DERIVED-GENERATED-SURFACES r1 (Landing 500 start 2: a stale generated folder held a head)",
       "file": "scripts/land/land.sh",
@@ -1125,8 +984,8 @@
       "name": "land-surfaces-never-made",
       "origin": "wf10 LAND-DERIVED-GENERATED-SURFACES r1 (Landing 500 start 2: a generator head beside a surface head landed a stale generated folder)",
       "file": "scripts/land/land.sh",
-      "from": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n  surfaces_make\n",
-      "to": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
+      "from": "  [ \"$MODE\" = bump ] || tool sh scripts/build-ergo.sh\n  surfaces_make\n",
+      "to": "  [ \"$MODE\" = bump ] || tool sh scripts/build-ergo.sh\n",
       "rule": "A landing writes every generated folder the group's diff affects again from the merged contract after bin/ergo is built, or a head touching a contract lands a sibling head's stale generated file.",
       "killers": [
         "command:dry-34"
@@ -1251,6 +1110,61 @@
       "rule": "The lander runs TestSealingIsTheVisibilityRule in the check package on its own line: a head that changes what std seals lands only after the sealing enumeration passes.",
       "killers": [
         "command:dry-9"
+      ]
+    },
+    {
+      "name": "land-box-failed-box-counted-green",
+      "origin": "wf10 LANDING-CHECK-RUNS-IN-BOXES r1 (landing 579's Light verify took 41 of its 78 minutes on hel at load 40 to 99)",
+      "file": "scripts/land/land.sh",
+      "from": "  echo \"$2\" >>\"$LBX/tries/$1\"\n",
+      "to": "  echo 0 >\"$LBX/rc/$1\"; : >\"$LBX/log/$1\"; echo here >\"$LBX/where/$1\"; echo \"$2\" >>\"$LBX/tries/$1\"\n",
+      "rule": "A box's failure is never a line's verdict: a line whose box failed is not counted green; it runs again in another box, then here.",
+      "killers": [
+        "command:dry-43"
+      ]
+    },
+    {
+      "name": "land-box-failed-box-counted-red",
+      "origin": "wf10 LANDING-CHECK-RUNS-IN-BOXES r1 (landing 579's Light verify took 41 of its 78 minutes on hel at load 40 to 99)",
+      "file": "scripts/land/land.sh",
+      "from": "  echo \"$2\" >>\"$LBX/tries/$1\"\n",
+      "to": "  echo 1 >\"$LBX/rc/$1\"; : >\"$LBX/log/$1\"; echo here >\"$LBX/where/$1\"; echo \"$2\" >>\"$LBX/tries/$1\"\n",
+      "rule": "A box's failure is never a line's verdict: a line whose box failed is not counted red; it runs again in another box, then here.",
+      "killers": [
+        "command:dry-43"
+      ]
+    },
+    {
+      "name": "land-box-rerun-line-counted-twice",
+      "origin": "wf10 LANDING-CHECK-RUNS-IN-BOXES r1 (landing 579's Light verify took 41 of its 78 minutes on hel at load 40 to 99)",
+      "file": "scripts/land/land.sh",
+      "from": "while IFS= read -r ll_w; do echo \"BOX-RETRY $(cat \"$ll.name\"): $ll_w\"; done <\"$LBX/tries/$1\"",
+      "to": "while IFS= read -r ll_w; do echo \"BOX-RETRY $(cat \"$ll.name\"): $ll_w\"; NRUN=$((NRUN + 1)); done <\"$LBX/tries/$1\"",
+      "rule": "A line run again after its box failed is one line of the Light verify: VERIFY FAILED: n of m counts it once, as the sequential run does.",
+      "killers": [
+        "command:dry-43"
+      ]
+    },
+    {
+      "name": "land-box-scratch-ref-left",
+      "origin": "wf10 LANDING-CHECK-RUNS-IN-BOXES r1 (landing 579's Light verify took 41 of its 78 minutes on hel at load 40 to 99)",
+      "file": "scripts/land/land.sh",
+      "from": "    git push -q \"$LBX_URL\" \":refs/heads/$LBX_REF\" || echo",
+      "to": "    true || echo",
+      "rule": "The scratch ref refs/heads/hel/land-gG the boxes fetch is deleted from the origin on every path.",
+      "killers": [
+        "command:dry-43"
+      ]
+    },
+    {
+      "name": "land-box-unset-still-dispatches",
+      "origin": "wf10 LANDING-CHECK-RUNS-IN-BOXES r1 (landing 579's Light verify took 41 of its 78 minutes on hel at load 40 to 99)",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$BOXES\" -gt 0 ]; then",
+      "to": "  if [ \"$BOXES\" -ge 0 ]; then",
+      "rule": "With LAND_VERIFY_BOXES unset or 0 the Light verify runs here as before and calls no instabox.",
+      "killers": [
+        "command:dry-43"
       ]
     }
   ]

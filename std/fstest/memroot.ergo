@@ -16,7 +16,7 @@ import strings
 
 // MemoryRoot is the directory dir of m as a root. OpenRoot is its one
 // constructor.
-type MemoryRoot { m Memory, dir string } implements fs.Root, fs.RootWrites
+type MemoryRoot { m Memory, dir string } implements fs.Root, fs.RootWrites, fs.RootDurable
 
 // OpenRoot is the root of the directory dir of m. It fails as
 // fs.OpenRoot does: NotFound for nothing at dir, Failed "not a
@@ -228,11 +228,146 @@ func removeTree(r MemoryRoot, path string, p string) fails fs.Failed {
 	}
 }
 
+// renameRoot moves from to to below r, failures named as given.
+func renameRoot(r MemoryRoot, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice | fs.Escapes {
+	let fl = try locate(r, from)
+	let tl = try locate(r, to)
+	let f = full(r, fl.Key)
+	let t = full(r, tl.Key)
+	r.m.Rename(f, t) catch {
+	case fs.NotFound as x:
+		if x.Path == f {
+			return fs.NotFound{Path: from}
+		}
+		return fs.NotFound{Path: to}
+	case fs.Denied:
+		return fs.Denied{Path: from}
+	case fs.Failed as x:
+		return fs.Failed{Path: from, Reason: x.Reason}
+	case fs.CrossDevice:
+		return fs.CrossDevice{From: from, To: to}
+	}
+}
+
+// Rename moves from to to below the root.
+func Rename(r MemoryRoot, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice | fs.Escapes {
+	try renameRoot(r, from, to)
+}
+
+// CreateNew opens a new file at path below the root.
+func CreateNew(r MemoryRoot, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.CreateNew(full(r, l.Key), mode) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	case fs.Exists:
+		return fs.Exists{Path: path}
+	}
+}
+
+// OpenExisting opens the file at path below the root and empties it.
+func OpenExisting(r MemoryRoot, path string) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.OpenExisting(full(r, l.Key)) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	}
+}
+
+// OpenAppend opens the file at path below the root for appending.
+func OpenAppend(r MemoryRoot, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.OpenAppend(full(r, l.Key), mode) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	}
+}
+
+// WriteNewFile creates path exclusively below the root.
+func WriteNewFile(r MemoryRoot, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.WriteNewFile(full(r, l.Key), text, mode) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	case fs.Exists:
+		return fs.Exists{Path: path}
+	}
+}
+
+// WriteDurable replaces path below the root and syncs file and parent.
+func WriteDurable(r MemoryRoot, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.WriteDurable(full(r, l.Key), text) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	}
+}
+
+// WriteDurableMode is WriteDurable with exactly mode.
+func WriteDurableMode(r MemoryRoot, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.WriteDurableMode(full(r, l.Key), text, mode) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	}
+}
+
+// SyncFile syncs the file at path below the root.
+func SyncFile(r MemoryRoot, path string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.SyncFile(full(r, l.Key)) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	}
+}
+
+// SyncDir syncs the directory at path below the root; "." syncs the root.
+func SyncDir(r MemoryRoot, path string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.SyncDir(full(r, l.Key)) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	}
+}
+
 // inMemoryRoot binds fs.Root and fs.RootWrites to a MemoryRoot "r" of a
 // Memory with a file beside it, so their laws run on it.
 let inMemoryRoot = context fails fs.NotFound | fs.Denied | fs.Failed | BadFixture {
-	fs.Root:       try memoryRoot(),
-	fs.RootWrites: try memoryRoot(),
+	fs.Root:        try memoryRoot(),
+	fs.RootWrites:  try memoryRoot(),
+	fs.RootDurable: try memoryRoot(),
 }
 
 // memoryRoot is the root "r" of a Memory holding r/f, r/d/g and, outside

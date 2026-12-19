@@ -1,10 +1,8 @@
-// The checker's tests. The law Sound runs under ergo test, over
-// ast.Samples, whose Gen half these tests hold to its type.
+// The checker's tests: each failure by name. The laws Sound and
+// GenIsWellTyped run under ergo test.
 
-import bits
 import calc/ast
 import calc/syntax
-import rand
 
 // typeOf is the type of src as a line: its name, or the failure.
 func typeOf(src string) string {
@@ -21,14 +19,6 @@ func typeOf(src string) string {
 	ast.TypeName(t)
 }
 
-test TypesOfExamples {
-	assert typeOf("1 + 2 * 3") == "int"
-	assert typeOf("1 < 2 && true") == "bool"
-	assert typeOf("let x = 1 in let x = x < 2 in !x") == "bool"
-	assert typeOf("if true then 1 else 2") == "int"
-	assert typeOf("true == false") == "bool"
-}
-
 test MismatchesNameTheOperand {
 	assert typeOf("1 + true") == "true is bool, not int"
 	assert typeOf("if 1 then 2 else 3") == "1 is int, not bool"
@@ -37,15 +27,4 @@ test MismatchesNameTheOperand {
 	assert typeOf("!(1 + 2)") == "1 + 2 is int, not bool"
 	assert typeOf("x + 1") == "unbound x"
 	assert typeOf("(let x = 1 in x) + x") == "unbound x"
-}
-
-// Gen is well-typed at the type it is asked for, so half of the samples
-// the law Sound sees reach the evaluator.
-test GenIsWellTyped(seed int) {
-	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
-		for _ in 0..5 {
-			let t = ast.AnyType()
-			assert try Check(ast.Gen(5, t, ast.Top)) == t
-		}
-	}
 }

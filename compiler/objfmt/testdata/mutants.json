@@ -358,8 +358,8 @@
       "decl": "A64Encode",
       "from": "\t\tif i.Imm%8 != 0 {\n",
       "to": "\t\tif false {\n",
-      "rule": "A pair offset that is not a multiple of 8 is refused, never truncated. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
+      "rule": "A pair offset that is not a multiple of 8 is refused, never truncated. Written unjudged in the backend crunch (2026-11-29); A64RefusesOutOfRange spoils pair offsets only out of range, so A64PairRefusesAnUnscaledOffset (2026-12-16) is its killer.",
+      "killers": ["compiler/objfmt:A64PairRefusesAnUnscaledOffset"]
     },
     {
       "name": "objfmt-a64-branch-disp-unaligned",
@@ -721,7 +721,7 @@
       "from": "\t\t\twriteMachoRelocEntry(w, off, uint32(addend&0x00ffffff), uint32(0), uint32(2), uint32(0), Arm64RelocAddend)\n",
       "to": "\t\t\twriteMachoRelocEntry(w, off, uint32(addend)&uint32(0x00ffffff), uint32(0), uint32(2), uint32(0), Arm64RelocAddend)\n",
       "rule": "writeMachoSecRelocs masks a 64-bit ARM64 relocation addend with & 0x00ffffff before narrowing to uint32 so addends >= 2^32 do not fault.",
-      "killers": ["compiler/objfmt:law:WriteMachO64EncodesWideArm64Addend"]
+      "killers": ["compiler/objfmt:law:MachOArm64AddendRoundTripsOrIsRefused"]
     },
     {
       "name": "elfarm64-adrp-page-mask-dropped",
@@ -908,8 +908,8 @@
       "origin": "objfmt",
       "file": "compiler/objfmt/machoexec.ergo",
       "decl": "linkMachOExecutable",
-      "from": "\tw.Put32(20, uint32(sizeofcmds))\n\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n",
-      "to": "\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n\tw.Put32(20, uint32(sizeofcmds))\n",
+      "from": "\tw.Put32(20, uint32(sizeofcmds))\n\tw.Put32(24, if okTV { uint32(0xA00005) } else { uint32(0x200005) })\n\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n",
+      "to": "\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n\tw.Put32(20, uint32(sizeofcmds))\n\tw.Put32(24, if okTV { uint32(0xA00005) } else { uint32(0x200005) })\n",
       "rule": "The ad-hoc signature is computed only after the header sizeofcmds field is final, so no hashed page is stale.",
       "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
     },
@@ -1175,6 +1175,88 @@
       "to": "\t\t\tif false {\n",
       "rule": "The Mach-O linker binds from libSystem only the names libSystemSymbols lists, so a misspelt import fails at the link on Linux, not at dyld on the Mac.",
       "killers": ["compiler/objfmt:MachOLinkRefusesAnImportLibSystemDoesNotList"]
+    },
+    {
+      "name": "objfmt-shared-exports-locals",
+      "origin": "NB2-BUILD-LIB-WRITES-A-SHARED-OBJECT r1",
+      "file": "compiler/objfmt/elf_dyn.ergo",
+      "decl": "elfDynCollectExports",
+      "from": "\t\t\tif d.SymBinds[s] == BindLocal {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "\t\t\tif false && d.SymBinds[s] == BindLocal {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "rule": "A shared object exports only global and weak symbols; a local symbol stays out of the dynamic symbol table.",
+      "killers": ["compiler/objfmt:law:ASharedObjectExportsItsFunctions"]
+    },
+    {
+      "name": "objfmt-macho-rejects-unaligned-section-offset",
+      "origin": "ember ERGO-BUILD-ON-A-MAC-RUNS-HELLO r1",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "decodeMachoSegmentCmd",
+      "from": "\t\t\tif alignBytes > uint64(1) && (addr%alignBytes) != uint64(0) {\n\t\t\t\treturn machoFail(\"Mach-O section address violates section alignment\", uint32(addr))\n\t\t\t}\n",
+      "to": "\t\t\tif alignBytes > uint64(1) && (uint64(offset)%alignBytes) != uint64(0) {\n\t\t\t\treturn machoFail(\"Mach-O section offset violates section alignment\", offset)\n\t\t\t}\n",
+      "rule": "DecodeMachO64 accepts a relocatable whose section file offset is not a multiple of its alignment (Mach-O constrains the section address, not the offset: clang lays __literal16 at offsets 8 mod 16), and still refuses a misaligned address.",
+      "killers": ["compiler/objfmt:MachOSectionAlignmentReadsAddressNotOffset"]
+    },
+    {
+      "name": "objfmt-decode-macho-rejects-tlvp-reloc",
+      "origin": "wf10 OBJFMT-DECODE-MACHO64-ACCEPTS-PREBUILT-DARWIN-ARM64-OBJECTS r1",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "machoRelocTypeValid",
+      "from": "\t\t\trType == Arm64RelocTlvpLoadPageOff12 ||\n",
+      "to": "",
+      "rule": "DecodeMachO64 accepts ARM64_RELOC_TLVP_LOAD_PAGEOFF12 relocations on arm64 objects, as Apple clang emits for thread-local accesses.",
+      "killers": ["compiler/objfmt:PrebuiltDarwinArm64ObjectsDecodeAsMachO64"]
+    },
+    {
+      "name": "objfmt-macho-runtime-link-skips-reach-gc",
+      "origin": "wf10 OBJFMT-MACHO-LINKS-NATIVERT-LIBSYSTEM-AND-TLV-IMPORTS r1",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tlet kept = machoExecReached(ins, entry)\n",
+      "to": "\tlet kept = ins\n",
+      "rule": "The Mach-O linker keeps only the archive inputs reachable from the entry, so unreached darwin runtime units (whose duplicate _ergo_host_* definitions would be refused) add no byte to the image and cannot fail the link.",
+      "killers": ["compiler/objfmt:law:MachOPrebuiltRuntimeLinksWellFormedImage"]
+    },
+    {
+      "name": "emit-darwin-tsd-head-drops-block-load",
+      "origin": "BRIEF-66 NATIVERT-DARWIN-SCHEDULER-RUNS-A-SPAWNED-FIBER r1",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "a64TsdHead",
+      "from": "\ta.a64Put(a64Imm(A64LdrOff, A64X16, A64X16, 0, 3))\n",
+      "to": "",
+      "rule": "a64TsdHead loads the ErgoThreadBlock pointer from the pthread TSD slot (ldr x16, [x16]) after adding ergo_darwin_tb_offset; without it the count step decrements a neighbouring slot word instead of ErgoThreadBlock.sched.steps_remaining and calls ergo_steps_trap on the first prologue.",
+      "killers": [
+        "compiler/nb2/emit:DarwinArm64CountStepLoadsThreadBlockFromSlot"
+      ]
+    },
+    {
+      "name": "objfmt-elf-executable-phnum-constant",
+      "origin": "OBJFMT-ELF-EXECUTABLE-IS-WELL-FORMED r1",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkWriteHeader",
+      "from": "\tw.Put16(56, phnum)\n",
+      "to": "\tw.Put16(56, uint32(linkPhdrs))\n",
+      "rule": "e_phnum counts the program headers written (2 with no writable memory, 3 with an RW segment), not the constant 3 slots reserved for them.",
+      "killers": ["compiler/objfmt:law:ELFExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-elf-executable-stack-exec",
+      "origin": "OBJFMT-ELF-EXECUTABLE-IS-WELL-FORMED r1",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkWritePhdrs",
+      "from": "\tlinkPhdr(w, stackAt, uint32(0x6474e551), uint32(6), uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))\n",
+      "to": "\tlinkPhdr(w, stackAt, uint32(0x6474e551), uint32(7), uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))\n",
+      "rule": "The PT_GNU_STACK header asks for R and W (6), never X: an executable stack is refused.",
+      "killers": ["compiler/objfmt:law:ELFExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-macho64-arm64-addend-out-of-range-masked",
+      "origin": "OBJFMT-MACHO-ARM64-ADDEND-OUT-OF-24-BITS-IS-REFUSED r1",
+      "file": "compiler/objfmt/macho64.ergo",
+      "decl": "writeMachoSecRelocs",
+      "from": "\t\t\tif addend > uint64(0x7fffff) && addend < minAddend {\n",
+      "to": "\t\t\tif false && addend > uint64(0x7fffff) && addend < minAddend {\n",
+      "rule": "ARM64 relocations whose addend is outside ARM64_RELOC_ADDEND's signed 24 bits are refused with ObjError naming the section, offset and addend; masking the addend silently links to another address.",
+      "killers": ["compiler/objfmt:law:MachOArm64AddendRoundTripsOrIsRefused"]
     }
   ]
 }

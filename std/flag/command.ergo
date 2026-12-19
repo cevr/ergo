@@ -158,6 +158,27 @@ law ParseRootAndUsageAgree(arg string) {
 	commandName(got) == arg
 }
 
+// ParseRootVersion: when a root declares Version, --version yields Version
+// with that text and RootUsage lists --version; when Version is None,
+// --version fails UnknownCommand and RootUsage omits it.
+law ParseRootVersion(ver string, hasVersion bool) {
+	let vOpt = if hasVersion { option.Some[string]{Value: ver} } else { option.None }
+	let root = Root[lawCommand]{Name: "law", Usage: "law", Commands: lawCommands(), Version: vOpt}
+	let usage = RootUsage(root)
+	if hasVersion != strings.Contains(usage, "--version") {
+		return false
+	}
+	ParseRoot(root, []string{"--version"}) catch {
+	case Version as v:
+		return hasVersion && v.Text == ver
+	case UnknownCommand as u:
+		return !hasVersion && u.Name == "--version"
+	case _:
+		return false
+	}
+	false
+}
+
 // ParseCommand reads args as a command name and that command's own
 // arguments, and returns what its Build makes; Parse of the command's Set
 // reads its help. A failure of Build reaches the caller as it is, in E.
@@ -264,6 +285,42 @@ func parseLevel[C, E](name string, usage string, groups []string, commands []Com
 		}
 	}
 	UnknownCommand{Name: first, Known: commandNames(commands), Group: groups}
+}
+
+func commandBareSet() Set {
+	Set{Name: "leaf", Usage: "a bare leaf", Flags: []Flag{treeText}, Args: []ArgSpec{}}
+}
+
+func commandBareTree(depth int) []Command[Values] {
+	let leaf = Command[Values]{Name: "read", Usage: "read", Set: commandBareSet(), Build: treeBuild, Commands: []Command[Values]{}}
+	let own = Command[Values]{Name: "", Usage: "the level's own", Set: commandBareSet(), Build: treeBuild, Commands: []Command[Values]{}}
+	if depth == 0 {
+		return []Command[Values]{leaf, own}
+	}
+	[]Command[Values]{leaf, own, Group("group", "a group", commandBareTree(depth-1))}
+}
+
+// OwnLeafDispatchesFlagsAndRejectsWords: at a level whose own leaf takes
+// no positional arguments, a leading flag reaches the own leaf, while a
+// word that names no child fails UnknownCommand whose Known omits the
+// unnamed own leaf.
+law OwnLeafDispatchesFlagsAndRejectsWords(n int, word string, text string) {
+	let depth = treeDepth(n)
+	let commands = commandBareTree(depth + 1)
+	let groups = treeGroupPath(depth)
+	let v = try ParseCommand("tree", "", commands, groups.Append("-t="+text))
+	if !(treeText.Get(v) == option.Some[string]{Value: text}) {
+		return false
+	}
+	let bad = if word == "" || word == "read" || word == "group" || strings.HasPrefix(word, "-") { "bogus" } else { word }
+	let wantKnown = []string{"read", "group"}
+	let _ = ParseCommand("tree", "", commands, groups.Append(bad)) catch {
+	case UnknownCommand as u:
+		return u.Name == bad && sameStrings(u.Group, groups) && sameStrings(u.Known, wantKnown)
+	case _:
+		return false
+	}
+	false
 }
 
 // ownLeaf is the child named "" of a level that has no children: its own

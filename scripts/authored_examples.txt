@@ -1,10 +1,10 @@
 examples/editions/sketch/main.ergo
 models/baton/baton.ergo
-internal/stage0/fixtures/testdata/migrated/checkout.ergo
-internal/stage0/fixtures/testdata/migrated/data.ergo
-internal/stage0/fixtures/testdata/migrated/lifecycle.ergo
-internal/stage0/fixtures/testdata/migrated/machine-breaker.ergo
-internal/stage0/fixtures/testdata/migrated/main.ergo
+conformance/check/accept/fixtures/migrated/checkout.ergo
+conformance/check/accept/fixtures/migrated/data.ergo
+conformance/check/accept/fixtures/migrated/lifecycle.ergo
+conformance/check/accept/fixtures/migrated/machine-breaker.ergo
+conformance/check/accept/fixtures/migrated/main.ergo
 models/children/children.ergo
 models/durable/durable.ergo
 models/workflow/workflow.ergo

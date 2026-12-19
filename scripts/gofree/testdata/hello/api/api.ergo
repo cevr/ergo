@@ -1,0 +1,2 @@
+type Item { Count int }
+type Hello { Greet(name string) Item }

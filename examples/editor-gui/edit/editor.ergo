@@ -380,7 +380,7 @@ func Move(d Doc, sig Signal) int {
 		piece.Len(d.Buf)
 	case Goto as g:
 		Boundary(d, g.At)
-	case _:
+	case Type, Back, Del, Select, Find, Next, Replace, UndoIt, RedoIt, Escape, Save, Saved, Copy, Cut:
 		d.Caret
 	}
 }

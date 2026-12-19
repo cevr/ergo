@@ -1,0 +1,576 @@
+// The home side: a Client is fs.Files, fs.Writes and exec.Runner over a
+// Wire to atlas-env. Each call is a request with an id and waits for the
+// answer with that id; callers on other tasks share the stream, and their
+// calls are in flight together. A call whose answer did not come back
+// (the stream was lost) fails its operation's Failed, never NotFound or
+// Denied and never a success nobody saw (LostTransportIsFailed,
+// docs/specs/atlas/environments.md section 8); a lost stream settles every
+// call in flight, and every later call fails at once.
+import exec
+import fs
+import fstest
+import option
+import os
+import rand
+import strconv
+import strings
+import sync
+
+// Refused is a far side a Client does not run against: its stream was lost
+// before it said hello, or it speaks another Version.
+type Refused { Reason string }
+
+// Client is the environment over w: env is the far side's Runner.Env, read
+// once at Attach; next is the next call id; answers are the answers read
+// and not yet taken; reading lets one caller at a time read the stream.
+type Client {
+	wire    Wire,
+	env     Map[string, string],
+	next    sync.Ref[int],
+	answers sync.Ref[Map[int, Answer]],
+	reading sync.Semaphore,
+	lost    sync.Ref[bool],
+} implements fs.Files, fs.Writes, exec.Runner
+
+// Attach is the Client over w: it says hello and reads the far side's
+// Version and environment. A far side of another version, or a stream lost
+// before its answer, is Refused.
+func Attach(w Wire) Client fails Refused {
+	let c = Client{wire: w, env: Map[string, string]{}, next: sync.NewRef(0), answers: sync.NewRef(Map[int, Answer]{}), reading: sync.NewSemaphore(1), lost: sync.NewRef(false)}
+	let hello = c.clientCall(NewRequest(0, "Hello"))
+	if hello.Kind != "ok" {
+		return Refused{Reason: "atlas-env did not answer hello: " + hello.Kind + " " + hello.Reason}
+	}
+	if hello.Text != Version {
+		return Refused{Reason: "atlas-env version " + hello.Text + ", not " + Version}
+	}
+	Client{..c, env: EnvOf(hello.Env)}
+}
+
+// Batch sends every request of rs, then waits for each answer: the batch
+// travels as one burst on the stream. An answer that did not come back is
+// of kind "Lost". The far side does them in order.
+func Batch(c Client, rs []Request) []Answer {
+	let mut ids = []int{}
+	for r in rs {
+		ids = ids.Append(c.clientSend(r))
+	}
+	let mut out = []Answer{}
+	for id in ids {
+		out = out.Append(c.clientAwait(id))
+	}
+	out
+}
+
+// clientCall is the answer to r.
+func clientCall(c Client, r Request) Answer { c.clientAwait(c.clientSend(r)) }
+
+// clientSend sends r under a fresh id, and gives the id; -1 when the
+// stream is lost already.
+func clientSend(c Client, r Request) int {
+	if c.lost.Get() {
+		return -1
+	}
+	let id = c.next.Modify(func(v int) (int, int) { (v, v + 1) })
+	c.wire.Send(RequestLine(Request{..r, Id: id})) catch {
+	case Lost:
+		c.lost.Set(true)
+	}
+	id
+}
+
+// clientAwait is the answer with id: read by whichever caller reads the
+// stream, or of kind "Lost" when the stream ends first.
+func clientAwait(c Client, id int) Answer {
+	if id < 0 {
+		return NewAnswer(id, "Lost")
+	}
+	for {
+		match c.clientTake(id) {
+		case option.Some[Answer] as a:
+			return a.Value
+		case option.None:
+		}
+		if c.lost.Get() {
+			return NewAnswer(id, "Lost")
+		}
+		c.reading.With(func() {
+			if c.clientHas(id) || c.lost.Get() {
+				return
+			}
+			let line = c.wire.Receive() catch {
+			case Lost:
+				c.lost.Set(true)
+				return
+			}
+			let a = ReadAnswer(line)
+			c.answers.Update(func(m Map[int, Answer]) Map[int, Answer] {
+				let mut n = m
+				n[a.Id] = a
+				n
+			})
+		})
+	}
+}
+
+// clientHas tells whether the answer with id has been read.
+func clientHas(c Client, id int) bool {
+	match c.answers.Get().Get(id) {
+	case option.Some[Answer]:
+		true
+	case option.None:
+		false
+	}
+}
+
+// clientTake takes the answer with id, if it has been read.
+func clientTake(c Client, id int) option.Option[Answer] {
+	c.answers.Modify(func(m Map[int, Answer]) (option.Option[Answer], Map[int, Answer]) {
+		(m.Get(id), m.Delete(id))
+	})
+}
+
+// clientLostReason is a lost call's Failed reason.
+let clientLostReason = "the transport was lost before the answer came back"
+
+// clientFs is a's failure at path, as fs declares it; none when a is ok.
+func clientFs(a Answer, path string) fails fs.NotFound | fs.Denied | fs.Failed {
+	if a.Kind == "ok" {
+		return
+	}
+	if a.Kind == "NotFound" {
+		return fs.NotFound{Path: a.Path}
+	}
+	if a.Kind == "Denied" {
+		return fs.Denied{Path: a.Path}
+	}
+	if a.Kind == "Failed" {
+		return fs.Failed{Path: a.Path, Reason: a.Reason}
+	}
+	if a.Kind == "Lost" {
+		return fs.Failed{Path: path, Reason: clientLostReason}
+	}
+	fs.Failed{Path: path, Reason: "atlas-env answered " + a.Kind + " " + a.Reason}
+}
+
+// clientPathCall is the answer to op at path, its failure raised.
+func clientPathCall(c Client, op string, path string) Answer fails fs.NotFound | fs.Denied | fs.Failed {
+	let a = c.clientCall(Request{..NewRequest(0, op), Path: path})
+	try clientFs(a, path)
+	a
+}
+
+// clientInfo is the fs.Info a carries.
+func clientInfo(a Answer) fs.Info { fs.Info{Name: a.Text, Size: a.Size, Dir: a.IsDir, Perm: a.Perm} }
+
+// ReadFile is the far side's ReadFile.
+func ReadFile(c Client, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	(try c.clientPathCall("ReadFile", path)).Text
+}
+
+// ReadDir is the far side's ReadDir.
+func ReadDir(c Client, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	(try c.clientPathCall("ReadDir", path)).Names
+}
+
+// Stat is the far side's Stat.
+func Stat(c Client, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	clientInfo(try c.clientPathCall("Stat", path))
+}
+
+// Lstat is the far side's Lstat.
+func Lstat(c Client, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	clientInfo(try c.clientPathCall("Lstat", path))
+}
+
+// WriteFile is the far side's WriteFile.
+func WriteFile(c Client, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
+	try clientFs(c.clientCall(Request{..NewRequest(0, "WriteFile"), Path: path, Text: text}), path)
+}
+
+// MkdirAll is the far side's MkdirAll.
+func MkdirAll(c Client, path string) fails fs.Denied | fs.Failed {
+	clientFs(c.clientCall(Request{..NewRequest(0, "MkdirAll"), Path: path}), path) catch {
+	case fs.NotFound as e:
+		return fs.Failed{Path: e.Path, Reason: "not found"}
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+}
+
+// WriteFileMode is the far side's WriteFileMode.
+func WriteFileMode(c Client, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {
+	try clientFs(c.clientCall(Request{..NewRequest(0, "WriteFileMode"), Path: path, Text: text, Perm: mode.Perm()}), path)
+}
+
+// MkdirAllMode is the far side's MkdirAllMode.
+func MkdirAllMode(c Client, path string, mode fs.Mode) fails fs.Denied | fs.Failed {
+	clientFs(c.clientCall(Request{..NewRequest(0, "MkdirAllMode"), Path: path, Perm: mode.Perm()}), path) catch {
+	case fs.NotFound as e:
+		return fs.Failed{Path: e.Path, Reason: "not found"}
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+}
+
+// AppendFile is the far side's AppendFile.
+func AppendFile(c Client, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
+	try clientFs(c.clientCall(Request{..NewRequest(0, "AppendFile"), Path: path, Text: text}), path)
+}
+
+// Chmod is the far side's Chmod.
+func Chmod(c Client, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {
+	try clientFs(c.clientCall(Request{..NewRequest(0, "Chmod"), Path: path, Perm: mode.Perm()}), path)
+}
+
+// Rename is the far side's Rename.
+func Rename(c Client, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice {
+	let a = c.clientCall(Request{..NewRequest(0, "Rename"), Path: from, To: to})
+	if a.Kind == "CrossDevice" {
+		return fs.CrossDevice{From: from, To: to}
+	}
+	try clientFs(a, from)
+}
+
+// Remove is the far side's Remove.
+func Remove(c Client, path string) fails fs.NotFound | fs.Denied | fs.Failed {
+	try clientFs(c.clientCall(Request{..NewRequest(0, "Remove"), Path: path}), path)
+}
+
+// Mkdir is the far side's Mkdir.
+func Mkdir(c Client, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
+	let a = c.clientCall(Request{..NewRequest(0, "Mkdir"), Path: path, Perm: mode.Perm()})
+	if a.Kind == "Exists" {
+		return fs.Exists{Path: path}
+	}
+	try clientFs(a, path)
+}
+
+// Run is the far side's Run of cmd. A Run whose Result did not come back
+// fails Failed naming its program: the program may have run.
+func Run(c Client, cmd exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	let a = c.clientCall(CommandRequest(0, cmd))
+	if a.Kind == "ok" {
+		return exec.Result{Status: a.Status, Stdout: a.Stdout, Stderr: a.Stderr}
+	}
+	if a.Kind == "NotFound" {
+		return exec.NotFound{Name: a.Name}
+	}
+	if a.Kind == "Denied" {
+		return exec.Denied{Name: a.Name}
+	}
+	if a.Kind == "Failed" {
+		return exec.Failed{Name: a.Name, Reason: a.Reason}
+	}
+	if a.Kind == "Lost" {
+		return exec.Failed{Name: cmd.Name, Reason: clientLostReason}
+	}
+	exec.Failed{Name: cmd.Name, Reason: "atlas-env answered " + a.Kind + " " + a.Reason}
+}
+
+// Start runs cmd to its end on the far side and gives it as an ended
+// program (exec.Ended): an Ergo provider cannot build a live exec.Running
+// over a stream yet (exec.Running is runtimeOnly; environments.md section
+// 8, Row 6), so a Box streams nothing before the program ends.
+func Start(c Client, cmd exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.Ended(try c.Run(cmd), s)
+}
+
+// Env is the far side's Runner.Env, read at Attach: a box's, never home's.
+func Env(c Client) Map[string, string] { c.env }
+
+// clientOver is the Client over w; a far side that refused it gives the
+// client as it stands, its stream lost, so every call fails Failed.
+func clientOver(w Wire) Client {
+	Attach(w) catch {
+	case Refused:
+		return Client{wire: w, env: Map[string, string]{}, next: sync.NewRef(0), answers: sync.NewRef(Map[int, Answer]{}), reading: sync.NewSemaphore(1), lost: sync.NewRef(true)}
+	}
+}
+
+// clientSystemPath is a PATH of the system's program directories alone,
+// as std's tests give a host that runs programs by name.
+func clientSystemPath() Map[string, string] {
+	let mut env = Map[string, string]{}
+	env["PATH"] = "/usr/bin:/bin"
+	env
+}
+
+// clientOnTestHost is a Client over a pipe cut at cutAt to atlas-env's
+// Serve on the case's folder (fs.NewTestHost, exec.NewTestHost given a
+// PATH), rooted at its working directory, the folder.
+func clientOnTestHost(cutAt int) Client needs os.TestAmbient {
+	let files = fs.NewTestHost()
+	let runner = exec.NewTestHost().InheritEnv(clientSystemPath())
+	clientOver(CutPipe(func(line string) string {
+		with context { fs.Files: files, fs.Writes: files, exec.Runner: runner } {
+			Serve(".", line)
+		}
+	}, cutAt))
+}
+
+// overPipe runs the laws of fs.Files, fs.Writes and exec.Runner, the
+// LostTransportIsFailed of each included, on a Client over a pipe to
+// atlas-env serving the case's folder: Row 1's suite on the Box provider.
+let overPipe = context needs os.TestAmbient { fs.Files, fs.Writes, exec.Runner: clientOnTestHost(-1) }
+
+// cutAtThirdRequest runs them over a pipe that loses the third call's
+// request (frames 0 and 1 are the hello, 2 to 5 the first two calls).
+let cutAtThirdRequest = context needs os.TestAmbient { fs.Files, fs.Writes, exec.Runner: clientOnTestHost(6) }
+
+// cutAtThirdAnswer runs them over a pipe that loses the third call's
+// answer: the far side did the call, and the caller cannot know.
+let cutAtThirdAnswer = context needs os.TestAmbient { fs.Files, fs.Writes, exec.Runner: clientOnTestHost(7) }
+
+// clientScript is the Runner the laws' far side and reference run: "ok"
+// and "bad" are recorded, "missing" is not.
+func clientScript() exec.Script {
+	let mut results = Map[string, exec.Result]{}
+	results[exec.Key(exec.New("ok", []string{}))] = exec.Result{Status: 0, Stdout: "out", Stderr: ""}
+	results[exec.Key(exec.New("bad", []string{}))] = exec.Result{Status: 3, Stdout: "", Stderr: "err"}
+	exec.Script{Results: results}
+}
+
+// clientOnMemory is a Client over a pipe cut at cutAt to Serve on a fresh
+// Memory and clientScript, rooted at the Memory's working directory.
+func clientOnMemory(cutAt int) Client {
+	let files = fstest.NewMemory()
+	let runner = clientScript()
+	let p = CutPipe(func(line string) string {
+		with context { fs.Files: files, fs.Writes: files, exec.Runner: runner } {
+			Serve(".", line)
+		}
+	}, cutAt)
+	clientOver(p)
+}
+
+// clientDraw is a batch of calls drawn from seed: every operation, on a
+// few paths inside the root, so writes, reads and failures meet.
+func clientDraw(seed int) []Request {
+	let g = rand.Seeded(uint64(if seed < 0 { 0 - seed%1000000007 } else { seed }))
+	let paths = []string{"a", "b", "d", "d/a", "d/b"}
+	let texts = []string{"", "x", "yz"}
+	let ops = []string{"ReadFile", "ReadDir", "Stat", "Lstat", "WriteFile", "WriteFileMode", "MkdirAll", "MkdirAllMode", "AppendFile", "Chmod", "Rename", "Remove", "Mkdir", "Run"}
+	let programs = []string{"ok", "bad", "missing"}
+	let n = 1 + g.IntN(8)
+	let mut out = []Request{}
+	for _ in 0..n {
+		let op = ops[g.IntN(ops.Len())]
+		let perm = if g.IntN(2) == 0 { 420 } else { 493 }
+		let r = Request{..NewRequest(0, op), Path: paths[g.IntN(paths.Len())], To: paths[g.IntN(paths.Len())], Text: texts[g.IntN(texts.Len())], Perm: perm, Name: programs[g.IntN(programs.Len())]}
+		out = out.Append(r)
+	}
+	out
+}
+
+// clientShow is a file call's outcome as text: "ok" and its value, or the
+// failure and its path.
+func clientShow[R](call func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice | fs.Exists needs R) string needs R {
+	let v = call() catch {
+	case fs.NotFound as e:
+		return "NotFound " + e.Path
+	case fs.Denied as e:
+		return "Denied " + e.Path
+	case fs.Failed as e:
+		return "Failed " + e.Path
+	case fs.CrossDevice as e:
+		return "CrossDevice " + e.From
+	case fs.Exists as e:
+		return "Exists " + e.Path
+	}
+	"ok " + v
+}
+
+// clientInfoText is info as text.
+func clientInfoText(info fs.Info) string {
+	info.Name + " " + strconv.Itoa(info.Size) + " " + (if info.Dir { "dir" } else { "file" }) + " " + strconv.Itoa(info.Perm)
+}
+
+// clientDo does r through the context's providers, called as an actor
+// calls them, and gives its outcome as text (clientShow).
+func clientDo(r Request) string needs fs.Files | fs.Writes | exec.Runner {
+	let mode = ModeOf(r.Perm)
+	if r.Op == "Run" {
+		let res = exec.Runner.Run(exec.New(r.Name, []string{})) catch {
+		case exec.NotFound as e:
+			return "NotFound " + e.Name
+		case exec.Denied as e:
+			return "Denied " + e.Name
+		case exec.Failed as e:
+			return "Failed " + e.Name
+		}
+		return "ok " + strconv.Itoa(res.Status) + " " + res.Stdout + " " + res.Stderr
+	}
+	clientShow(func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice | fs.Exists needs fs.Files | fs.Writes {
+		if r.Op == "ReadFile" {
+			return try fs.Files.ReadFile(r.Path)
+		}
+		if r.Op == "ReadDir" {
+			return strings.Join(try fs.Files.ReadDir(r.Path), ",")
+		}
+		if r.Op == "Stat" {
+			return clientInfoText(try fs.Files.Stat(r.Path))
+		}
+		if r.Op == "Lstat" {
+			return clientInfoText(try fs.Files.Lstat(r.Path))
+		}
+		if r.Op == "WriteFile" {
+			try fs.Writes.WriteFile(r.Path, r.Text)
+		}
+		if r.Op == "WriteFileMode" {
+			try fs.Writes.WriteFileMode(r.Path, r.Text, mode)
+		}
+		if r.Op == "MkdirAll" {
+			try fs.Writes.MkdirAll(r.Path)
+		}
+		if r.Op == "MkdirAllMode" {
+			try fs.Writes.MkdirAllMode(r.Path, mode)
+		}
+		if r.Op == "AppendFile" {
+			try fs.Writes.AppendFile(r.Path, r.Text)
+		}
+		if r.Op == "Chmod" {
+			try fs.Writes.Chmod(r.Path, mode)
+		}
+		if r.Op == "Rename" {
+			try fs.Writes.Rename(r.Path, r.To)
+		}
+		if r.Op == "Remove" {
+			try fs.Writes.Remove(r.Path)
+		}
+		if r.Op == "Mkdir" {
+			try fs.Writes.Mkdir(r.Path, mode)
+		}
+		""
+	})
+}
+
+// clientLostText is the outcome of r when its answer did not come back:
+// Failed at its path, or naming its program.
+func clientLostText(r Request) string {
+	if r.Op == "Run" {
+		return "Failed " + r.Name
+	}
+	"Failed " + r.Path
+}
+
+// clientDoAll is the outcomes of rs done one after another on c.
+func clientDoAll(c Client, rs []Request) []string {
+	let mut out = []string{}
+	with context { fs.Files: c, fs.Writes: c, exec.Runner: c } {
+		for r in rs {
+			out = out.Append(clientDo(r))
+		}
+	}
+	out
+}
+
+// clientReference is the outcomes of rs done directly on a fresh Memory
+// and clientScript: the provider atlas-env serves, with no wire between.
+func clientReference(rs []Request) []string {
+	let files = fstest.NewMemory()
+	let runner = clientScript()
+	let mut out = []string{}
+	with context { fs.Files: files, fs.Writes: files, exec.Runner: runner } {
+		for r in rs {
+			out = out.Append(clientDo(r))
+		}
+	}
+	out
+}
+
+// EnvwireCutAtEveryFrameIsFailed: a seeded property against the reference
+// model, the provider atlas-env serves called directly (clientReference).
+// With the pipe cut after each frame in turn (the last cut past every
+// frame, so the whole batch is answered), every call whose answer came back
+// has the outcome it has directly on the provider, and every other call
+// fails Failed at its path or naming its program, and none waits for ever. One after another, call i's
+// request is frame 2+2i and its answer 2+2i+1 (0 and 1 are the hello); in
+// a Batch the requests go first, so answer i is frame 2+n+i, and a lost
+// answer is of kind "Lost".
+law EnvwireCutAtEveryFrameIsFailed(seed int) {
+	let rs = clientDraw(seed)
+	let n = rs.Len()
+	let want = clientReference(rs)
+	let whole = clientOnMemory(-1)
+	let full = whole.Batch(rs)
+	for k in 0..(2 + 2*n + 1) {
+		let c = clientOnMemory(k)
+		let got = clientDoAll(c, rs)
+		for i in 0..n {
+			let expect = if 2+2*i+1 < k { want[i] } else { clientLostText(rs[i]) }
+			if got[i] != expect {
+				return false
+			}
+		}
+		let b = clientOnMemory(k)
+		let answers = b.Batch(rs)
+		for i in 0..n {
+			if 2+n+i < k {
+				if answers[i] != full[i] {
+					return false
+				}
+			} else {
+				if answers[i].Kind != "Lost" {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
+
+// EnvwireOutsideRootIsDenied: a path that leaves the root, by ".." or as
+// an absolute path elsewhere, is Denied at the path as written, and
+// nothing is written outside the root.
+law EnvwireOutsideRootIsDenied(name string) {
+	if name == "" || strings.Contains(name, "/") || name == "." || name == ".." {
+		return true
+	}
+	let files = fstest.NewMemory()
+	let runner = clientScript()
+	files.MkdirAll("root") catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	let c = clientOver(NewPipe(func(line string) string {
+		with context { fs.Files: files, fs.Writes: files, exec.Runner: runner } {
+			Serve("root", line)
+		}
+	}))
+	for path in []string{"../" + name, "/" + name, "root/../../" + name} {
+		c.WriteFile(path, "x") catch {
+		case fs.Denied as e:
+			if e.Path != path {
+				return false
+			}
+		case fs.NotFound, fs.Failed:
+			return false
+		}
+	}
+	let _ = files.ReadFile(name) catch {
+	case fs.NotFound:
+		return true
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	false
+}
+
+// EnvwireOtherVersionIsRefused: a far side that answers hello with another
+// version is Refused; no call runs against it.
+law EnvwireOtherVersionIsRefused(other string) {
+	if other == Version {
+		return true
+	}
+	let p = NewPipe(func(line string) string { AnswerLine(Answer{..NewAnswer(0, "ok"), Text: other}) })
+	let _ = Attach(p) catch {
+	case Refused:
+		return true
+	}
+	false
+}

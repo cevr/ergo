@@ -8,6 +8,14 @@
 // instance; a function's failures are a closed set its signature lists,
 // returned beside its result; and facts the checker proves (a parameter's
 // mut, a local's updates) ride on the function.
+//
+// A mut parameter is passed by place: a mut parameter of type T is a
+// parameter of type RefOf(T), the address of the caller's place. The
+// caller passes its root slot's address (OLocalRef) extended by one
+// ORefField per inline field hop, as Go passes &p.l; the callee reads
+// and writes the place through ORefLoad, ORefStore and OSetField on what
+// it loaded, so a write the callee makes is the caller's at once. A ref
+// never outlives the frame that made it (docs/spec/types.md, Borrows 1).
 
 import option
 import slices
@@ -38,7 +46,8 @@ let KCap = uint8(13)
 let KHandle = uint8(14)
 
 // touched for MIR (POLY, captured frame slots): KRef is the address of a
-// local's storage in a live frame (OLocalRef); Elem is the local's type.
+// local's storage in a live frame (OLocalRef), or of one field inside it
+// (ORefField); Elem is the type it addresses.
 // One word, never counted: a borrow of the slot, not an owner.
 let KRef = uint8(15)
 
@@ -192,6 +201,12 @@ let OCallValue = uint8(163)
 // runtime operation of a generic handle (sync.NewRef[T]) is given so it can
 // copy and drop a T it does not know. Reads no local.
 let OTypeDesc = uint8(164)
+
+// OCCall D Xs C: a direct C call of C.Sym with the argument locals Xs in
+// C.Args' classes, its result (C.Res) in D. A string or slice travels as
+// two words, its data pointer and length (an empty one a static zero byte);
+// a c.CString argument is a NUL-terminated copy; an out slot its address.
+let OCCall = uint8(165)
 // ops: CORE in Call (175..181, append only)
 // ops: POLY (Call family, 182..193, append only)
 
@@ -219,6 +234,12 @@ let ORefLoad = uint8(185)
 // ORefStore A B: the slot the ref A addresses takes B (consumed), its old
 // value dropped, as OSetGlobal stores a global.
 let ORefStore = uint8(186)
+
+// ORefField D A B: D (a KRef of the field's type) is the address of field
+// B of the record the ref A addresses: a ref one inline field hop deeper
+// into the same slot, as Go's &p.l. A is a value operand (a ref); B is a
+// field index, not a local. D lives no longer than A's frame.
+let ORefField = uint8(187)
 // ops: SEQ in Call (194..199, append only)
 
 // Rc: counts (inserted by rc/ on the SSA form). Numbers reserved for
@@ -301,17 +322,125 @@ let UNeg = 1
 let UNot = 2
 let UCompl = 3
 
+// CArgClass is one argument's or result's C ABI class (docs/spec/
+// interop.md, C interop: extern c, Types): an integer word of Width bytes
+// extended by sign when Signed; a float of Width bytes; a (ptr, len) pair
+// of integer words (string, []byte, mut []byte; an empty one points at a
+// static zero byte); an out slot's size-byte address; a NUL-terminated
+// copy of a string; or no result.
+type CArgClass = CWord{Width int, Signed bool} | CFloat{Width int} | CPtrLen{} | COut{} | CCString{} | CNone{}
+
+// CCall is a direct C call's payload: the C symbol, each argument's class
+// in argument order and the result's class.
+type CCall { Sym string, Args []CArgClass, Res CArgClass }
+
 // Ins is one instruction: D its destination local (-1 none), A, B and C
 // its operands (locals, labels, a function, a field or an operator by
 // Op), K an integer constant, F a float constant, Xs a list of locals
 // (call arguments, a literal's parts) and S a text (an extern's name).
+// An OCCall carries its CCall in Xs (argument local, class code pairs),
+// K (result class code) and S (symbol), read by CCallOf.
 type Ins { Op uint8, D int, A int, B int, C int, K int, F float64, Xs []int, S string }
+
+// ccallCode and ccallDecode encode a CArgClass as an int in an OCCall's
+// operand list: 1 (PTR,LEN), 2 out, 3 CString, 4 none, 10+w signed
+// word w bytes, 20+w unsigned word w bytes, 30+w float w bytes.
+func ccallCode(c CArgClass) int {
+	match c {
+	case CWord as w:
+		if w.Signed {
+			return 10 + w.Width
+		}
+		return 20 + w.Width
+	case CFloat as f:
+		return 30 + f.Width
+	case CPtrLen:
+		1
+	case COut:
+		2
+	case CCString:
+		3
+	case CNone:
+		4
+	}
+}
+
+func ccallDecode(code int) CArgClass {
+	if code == 1 {
+		return CPtrLen
+	}
+	if code == 2 {
+		return COut
+	}
+	if code == 3 {
+		return CCString
+	}
+	if code == 4 {
+		return CNone
+	}
+	if code >= 10 && code < 20 {
+		return CWord{Width: code - 10, Signed: true}
+	}
+	if code >= 20 && code < 30 {
+		return CWord{Width: code - 20, Signed: false}
+	}
+	if code >= 30 && code < 40 {
+		return CFloat{Width: code - 30}
+	}
+	CNone
+}
+
+// CCallIns is the OCCall instruction for a C call of sym with the
+// arguments argLocals in args' classes, its result in d (C.Res res).
+func CCallIns(d int, sym string, args []CArgClass, argLocals []int, res CArgClass) Ins {
+	let mut xs = []int{}
+	for i, c in args {
+		xs = xs.Append(argLocals[i])
+		xs = xs.Append(ccallCode(c))
+	}
+	Ins{Op: OCCall, D: d, A: -1, B: -1, C: -1, K: ccallCode(res), F: 0.0, Xs: xs, S: sym}
+}
+
+// CCallOf is the C call an OCCall instruction carries.
+func CCallOf(i Ins) CCall {
+	let mut args = []CArgClass{}
+	let mut k = 0
+	for k < i.Xs.Len() {
+		if k+1 < i.Xs.Len() {
+			args = args.Append(ccallDecode(i.Xs[k+1]))
+		}
+		k = k + 2
+	}
+	CCall{Sym: i.S, Args: args, Res: ccallDecode(i.K)}
+}
+
+// CCallArgLocals are the argument locals of an OCCall instruction, in
+// argument order.
+func CCallArgLocals(i Ins) []int {
+	let mut out = []int{}
+	let mut k = 0
+	for k < i.Xs.Len() {
+		out = out.Append(i.Xs[k])
+		k = k + 2
+	}
+	out
+}
 
 // Pos is the declaration a function was lowered from: its Ergo
 // definition id, its file, and its 1-based line and byte column. A zero
 // File (and line) is a function the lowering made with no declaration in
 // hand at the seam (fromcheck says which).
 type Pos { Def string, File string, Line int, Col int }
+
+// UnwindSite is one call or defect-capable instruction of a counted
+// function and the caller-owned counted locals live across it, which a
+// native unwinder drops when a defect or stop unwinds the frame before
+// the instruction finishes. Block is the reachable CFG block ordinal it
+// came from; Ins is its index in the post-RC Func.Code; LiveLocals is the
+// ascending list of counted local indices owned by the frame during the
+// instruction (its result local, moved call arguments and uninitialized
+// mut outputs excluded).
+type UnwindSite { Block int, Ins int, LiveLocals []int }
 
 // Func is one function (or one instance of a generic one): its name, its
 // parameters (the first locals), each local's type, its result type, its
@@ -357,13 +486,19 @@ type Func {
 	// instruction a pass inserts carries the position of the one it came
 	// from; a hand-built Func leaves it empty.
 	CodePos []Pos,
+	// UnwindSlots is the ascending list of f's counted local indices (the
+	// stack slots a native frame drops when it unwinds), set by rc.Insert.
+	UnwindSlots []int,
+	// UnwindSites is the call/defect-site liveness bitsets a native
+	// unwinder reads, set by rc.Insert (empty before it).
+	UnwindSites []UnwindSite,
 }
 
 // NewFunc is a function in the plain form, its facts and SSA columns
 // empty: write mir.Func{..NewFunc(…), MutArgs: …} rather than a literal
 // of every field, so a new column does not break the lanes' code.
 func NewFunc(name string, params int, locals []int, result int, failset []int, code []Ins, labels int) Func {
-	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false, BorrowedArgs: []bool{}, Pos: Pos{Def: name, File: "", Line: 0, Col: 0}, CodePos: []Pos{}}
+	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false, BorrowedArgs: []bool{}, Pos: Pos{Def: name, File: "", Line: 0, Col: 0}, CodePos: []Pos{}, UnwindSlots: []int{}, UnwindSites: []UnwindSite{}}
 }
 
 // InsPos is instruction at's source position in f: CodePos[at] when it

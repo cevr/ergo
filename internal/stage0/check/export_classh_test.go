@@ -604,9 +604,11 @@ func orderKeys(diags []Diagnostic, src string, key func(int) (int, int)) []strin
 }
 
 // usePosition is the value use a class G S108 names (rows.go reportGroup),
-// or the declaration R22's repair names (resource.go,
-// resourceIntoCrossingText: "add ..Closer to T (L:C)" in a one-file package).
-var usePosition = regexp.MustCompile(`(?: at (\d+):(\d+) inside its own recursive group; |; add \.\.Closer to \w+ \((\d+):(\d+)\)$)`)
+// the declaration R22's repair names (resource.go,
+// resourceIntoCrossingText: "add ..Closer to T (L:C)" in a one-file package),
+// or the hand-off an S108 use after it names (ownership.go useRoot,
+// mappedtext.go: "handed off at L:C (how)"), which moves with its declaration.
+var usePosition = regexp.MustCompile(`(?: at (\d+):(\d+) inside its own recursive group; |; add \.\.Closer to \w+ \((\d+):(\d+)\)$| handed off at (\d+):(\d+) \()`)
 
 // mapUsePosition maps the line:column of a class G value use in msg to its
 // declaration and offset, as the diagnostic's own position.
@@ -615,8 +617,8 @@ func mapUsePosition(msg, src string, key func(int) (int, int)) string {
 	if m == nil {
 		return msg
 	}
-	if m[2] < 0 {
-		// The R22 form: its groups are the second pair.
+	// The R22 form's groups are the second pair, the hand-off's the third.
+	for m[2] < 0 {
 		m = append(m[:2:2], m[6:]...)
 	}
 	line, _ := strconv.Atoi(msg[m[2]:m[3]])
