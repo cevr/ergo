@@ -12,6 +12,7 @@ property compiler/cmd/ergo.MutantKillerRunIsBoundedAndAKilledRunIsUnjudged tape 
 property compiler/cmd/ergo.exec.Runner.EnvIsExact/for/taskRunCountingRunner tape h1:8gRLZ7SLgXtNrtc/3Ank7XvPJRNpLW9T8OGxQkaH91w= -
 property compiler/cmd/ergo.exec.Runner.LookupUsesChildPath/for/taskRunCountingRunner tape h1:8gRLZ7SLgXtNrtc/3Ank7XvPJRNpLW9T8OGxQkaH91w= -
 property compiler/cmd/ergo.exec.Runner.ShellRunsAsWritten/for/taskRunCountingRunner tape h1:8gRLZ7SLgXtNrtc/3Ank7XvPJRNpLW9T8OGxQkaH91w= -
+property compiler/cmd/ergo.os.Process.GetwdIsAbsolute/for/tsmapWorkdir tape h1:uGV3r3RqULV18jHRj3ecPpsQrFSm9pcbBBir8zR3N9E= -
 property compiler/conformance.ConformancePyJsonLaw tape h1:6G/HqBi5j7kcTVZokkzfh52wgIVEkhcMrJloE0JSg30= -
 property compiler/eval.BareVariantPatternMatchesANestedInstance tape h1:h740pt+WLHdtpaq/RLGGBddh5dP9+hqNq/MuYHmUkLg= -
 property compiler/eval.FieldReadThroughAMutParameterIsTheField tape h1:jHeQ0PVsN5oSCEB5NBdqW6OyFtKSzSMMdGceY3L9jTk= -
