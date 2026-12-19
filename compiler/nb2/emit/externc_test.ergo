@@ -47,7 +47,7 @@ func externcDraw(seed int, k int) externcSig {
 		}
 		return externcSig{args: args, empties: empties, res: mir.CWord{Width: 4, Signed: true}, resSize: 8}
 	}
-	let mut s = externcNext(((seed%2147483648)+2147483648+k*7919)%2147483648)
+	let mut s = externcNext(((seed % 2147483648) + 2147483648 + k*7919) % 2147483648)
 	s = externcNext(s)
 	let n = 1 + s%11
 	let mut args = []mir.CArgClass{}
@@ -365,7 +365,7 @@ func externcRun(sig externcSig, seed int) bool {
 	let end = start + int(d.SymSizes[int(fnSym)])
 	let mut r = []uint64{}
 	let mut x = []uint64{}
-	let mut s = externcNext(((seed%2147483648)+2147483648)%2147483648)
+	let mut s = externcNext(((seed % 2147483648) + 2147483648) % 2147483648)
 	for k in 0..16 {
 		s = externcNext(s)
 		r = r.Append(uint64(0xdead000000000000) | uint64(s) | (uint64(k) << uint64(40)))
@@ -446,13 +446,13 @@ func externcRun(sig externcSig, seed int) bool {
 		if got != externcExt(externcExt(ret0, w.Width, w.Signed), sig.resSize, false) {
 			return false
 		}
-		(externcSlot(dv), externcSlot(dv)+uint64(sig.resSize))
+		(externcSlot(dv), externcSlot(dv) + uint64(sig.resSize))
 	case mir.CFloat as f:
 		let got = m.externcRead(externcSlot(dv), f.Width)
 		if got != externcExt(ret0^uint64(0x5555555555555555), f.Width, false) {
 			return false
 		}
-		(externcSlot(dv), externcSlot(dv)+uint64(f.Width))
+		(externcSlot(dv), externcSlot(dv) + uint64(f.Width))
 	case _:
 		(uint64(0), uint64(0))
 	}
