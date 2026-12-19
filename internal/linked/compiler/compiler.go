@@ -1696,7 +1696,7 @@ func sha256__sum256(b []uint8) [32]uint8 {
 		/*line std/sha256/native.ergo:34:2*/ m = append(m, uint8(bitLen>>ergo.Narrow[uint64, int](56-8*i, "uint64", "std/sha256/native.ergo:34:32")&uint64(255)))
 	}
 	/*line std/sha256/native.ergo:36:1*/ h := []uint32{uint32(1779033703), uint32(3144134277), uint32(1013904242), uint32(2773480762), uint32(1359893119), uint32(2600822924), uint32(528734635), uint32(1541459225)}
-	/*line std/sha256/native.ergo:37:1*/ w := [64]uint32{uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0)}
+	/*line std/sha256/native.ergo:37:1*/ w := [64]uint32{}
 	/*line std/sha256/native.ergo:38:1*/ at := 0
 	/*line std/sha256/native.ergo:39:1*/ for at < len(m) {
 		/*line std/sha256/native.ergo:40:2*/ r_1 := ergo__Range[int]{Start: 0, End: 16}
@@ -1741,7 +1741,7 @@ func sha256__sum256(b []uint8) [32]uint8 {
 		/*line std/sha256/native.ergo:76:2*/ h[7] = h[7] + hh
 		/*line std/sha256/native.ergo:77:2*/ at = at + 64
 	}
-	/*line std/sha256/native.ergo:79:1*/ out := [32]uint8{uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0)}
+	/*line std/sha256/native.ergo:79:1*/ out := [32]uint8{}
 	/*line std/sha256/native.ergo:80:1*/ r_4 := ergo__Range[int]{Start: 0, End: 8}
 	/*line std/sha256/native.ergo:80:1*/ for i_1 := r_4.Start; i_1 < r_4.End; i_1++ {
 		/*line std/sha256/native.ergo:81:2*/ out[4*i_1] = uint8(h[i_1] >> uint32(24))
