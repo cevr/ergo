@@ -388,8 +388,12 @@ func tasksTaskDefectRecordRC(h rcHeap, c rcCell) RCDefectRecord {
 func tasksNewSetCellRC(h mut rcHeap, descE int, policy int, limit int, decide rv, hasDecide bool) rv {
 	let mut dv = rvZero()
 	let ft = if hasDecide { tasksRCFuncType(*h) } else { mir.TUnit }
-	if hasDecide && decide.cell != 0 {
-		dupCell(h, decide.cell, "set:decide")
+	if hasDecide {
+		// A decide with no captures is a closure with no cell: kept all
+		// the same, its function index is what a defect calls.
+		if decide.cell != 0 {
+			dupCell(h, decide.cell, "set:decide")
+		}
 		dv = decide
 	}
 	let mut c = rcCell{kind: rcKindSet, str: "", elems: []rv{rvZero(), dv, rvZero(), rvZero(), rvZero()}, capTys: []int{descE, ft, mir.TString, mir.TString, mir.TString}, entries: []rcMapEntry{}, elemTy: descE, keyTy: 0, valTy: policy, rc: 1, shared: true, freed: false}
@@ -1188,7 +1192,7 @@ func tasksPolicyLawProgram(kind int, limit int, d int, f int) mir.Program {
 		tasksIns(mir.ODefect, -1, 1, -1, -1, 0, []int{}),
 		tasksIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
 		tasksIns(mir.ORet, -1, -1, -1, -1, 0, []int{}),
-	}, 0)
+	}, 2)
 	let good = mir.NewFunc("good", 0, []int{mir.TString}, mir.TUnit, []int{}, []mir.Ins{
 		tasksIns(mir.OStr, 0, 2, -1, -1, 0, []int{}),
 		tasksExt("println", -1, []int{0}),

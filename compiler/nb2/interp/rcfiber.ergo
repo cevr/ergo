@@ -482,7 +482,7 @@ func extStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame, got rcResult) rcResult {
 			}
 			if policy == tasksPolicyRestart && h.cells[id].keyTy == 0 {
 				let dec = h.cells[id].elems[1]
-				if dec.cell != 0 {
+				if h.cells[id].capTys[1] != mir.TUnit {
 					let t1 = rcThen{..t, setPhase: 1, pendingReason: rec.reason, pendingSite: rec.site, pendingTaskSite: rec.taskSite, pendingInAction: rec.inExitAction, pendingDefects: rec.defectCount, pendingCauses: rec.causeCount, pendingOcc: rec.occurrence}
 					let vs = capsRC(h, dec, "set:decide").Append(rvInt(t.setMember))
 					return feedRC(h, fb, rcFrame{..c, k: t1}, dec.n, vs)
