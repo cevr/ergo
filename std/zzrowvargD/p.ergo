@@ -1,0 +1,37 @@
+import tasks
+import time
+import testing
+
+type noFail {}
+
+type bad { Code int }
+
+func runB[R, E](block own func() fails E needs R) int fails E needs R {
+	try block()
+	0
+}
+
+func go2[R, E](set tasks.Set[E], body own func() fails E needs R) fails tasks.Closed needs R {
+	body() catch {
+	case _:
+	}
+}
+
+func f[R, E](set tasks.Set[noFail], block own func() fails E needs R) fails tasks.Closed needs R {
+	try go2(set) {
+		let _ = runB(block) catch {
+		case _:
+			0
+		}
+	}
+}
+
+test Shape {
+	let c = testing.NewVirtualClock(0)
+	with context { time.Scheduler: c } {
+		let set = tasks.NewSet[noFail](tasks.FailFast)
+		f(set, func() fails bad needs time.Scheduler { time.Scheduler.Sleep(1s) }) catch {
+		case tasks.Closed:
+		}
+	}
+}

@@ -1,0 +1,43 @@
+import schedule
+import supervise
+import time
+import testing
+
+type bad { Code int }
+
+test One {
+	let c = testing.NewVirtualClock(0)
+	let policy = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 1, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: c, time.Clock: c } {
+		supervise.Supervise(policy, []func() fails bad needs time.Scheduler{
+			func() fails bad needs time.Scheduler {},
+		}) catch {
+		case _:
+			assert false
+		}
+	}
+}
+
+test Sleep {
+	let c = testing.NewVirtualClock(0)
+	let policy = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 1, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: c, time.Clock: c } {
+		supervise.Supervise(policy, []func() fails bad needs time.Scheduler{
+			func() fails bad needs time.Scheduler { time.Scheduler.Sleep(1s) },
+		}) catch {
+		case _:
+			assert false
+		}
+	}
+}
+
+test Empty {
+	let c = testing.NewVirtualClock(0)
+	let policy = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 1, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: c, time.Clock: c } {
+		supervise.Supervise(policy, []func() fails bad needs time.Scheduler{}) catch {
+		case _:
+			assert false
+		}
+	}
+}

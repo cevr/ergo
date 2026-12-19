@@ -1,0 +1,28 @@
+type Outer {
+	Name() string,
+}
+
+type O { n string } implements Outer
+
+func Name(o O) string { o.n }
+
+type Bad { Code int }
+
+func sup[E, R](fs func() string fails E needs R) string fails E needs R | Outer {
+	try supWith(fs)
+}
+
+func supWith[E, R](fs func() string fails E needs R) string fails E needs R | Outer {
+	let x = try fs()
+	x + "!"
+}
+
+test Shape {
+	with context { Outer: O{n: "x"} } {
+		let s = sup(func() string fails Bad needs Outer { Outer.Name() }) catch {
+		case _:
+			return false
+		}
+		s == "x!"
+	}
+}

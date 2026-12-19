@@ -1,0 +1,29 @@
+import sync
+import task
+import tasks
+
+type noFail {}
+
+test AwaitInSetBlock {
+	let set = tasks.NewSet[noFail](tasks.FailFast)
+	let started = sync.NewLatch()
+	tasks.Go(set) {
+		let _ = sync.Open(started)
+	} catch {
+	case tasks.Closed:
+	}
+	sync.Await(started)
+}
+
+test NestedTaskGo {
+	let set = tasks.NewSet[noFail](tasks.FailFast)
+	let done = sync.NewLatch()
+	tasks.Go(set) {
+		let inner = task.Go() { 1 }
+		let _ = task.ExitOf(inner)
+		let _ = sync.Open(done)
+	} catch {
+	case tasks.Closed:
+	}
+	sync.Await(done)
+}
