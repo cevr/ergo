@@ -700,13 +700,13 @@ func PressKey(f FakeTerminal, k term.Key) {
 // modifiers, with the fields SGR does not carry normalised as parseSgr
 // reads them: a move and a wheel turn report no button, and SGR carries
 // no Meta.
-func NewMouseReport(a MouseAction, button int, col int, row int, mods term.Mods) MouseReport {
+func NewMouseReport(a term.MouseAction, button int, col int, row int, mods term.Mods) MouseReport {
 	let b = match a {
-	case Move:
+	case term.MouseMove:
 		0
-	case WheelUp:
+	case term.MouseWheelUp:
 		0
-	case WheelDown:
+	case term.MouseWheelDown:
 		0
 	case _:
 		button
@@ -720,18 +720,18 @@ func vtEncodeMouse(m MouseReport) string {
 	let mut tail = "M"
 	let mut b = bits + btn
 	match m.Action {
-	case Press:
+	case term.MouseDown:
 		b = bits + btn
-	case Release:
+	case term.MouseUp:
 		b = bits + btn
 		tail = "m"
-	case Move:
+	case term.MouseMove:
 		b = bits + 32 + 3
-	case Drag:
+	case term.MouseDrag:
 		b = bits + 32 + btn
-	case WheelUp:
+	case term.MouseWheelUp:
 		b = bits + 64
-	case WheelDown:
+	case term.MouseWheelDown:
 		b = bits + 65
 	}
 	"\x1b[<\(b);\(m.Col);\(m.Row)\(tail)"
@@ -793,12 +793,6 @@ func TakeWinch(f FakeTerminal) option.Option[term.Window] {
 	})
 }
 
-// InjectKey is PressKey, named as an injection helper.
-func InjectKey(f FakeTerminal, k term.Key) { f.PressKey(k) }
-
-// InjectMouse is Mouse, named as an injection helper.
-func InjectMouse(f FakeTerminal, m MouseReport) { f.Mouse(m) }
-
 // InjectPaste sends text, bracketed when bracketed paste is enabled.
 func InjectPaste(f FakeTerminal, text string) {
 	if f.state.Get().paste {
@@ -807,9 +801,6 @@ func InjectPaste(f FakeTerminal, text string) {
 		f.vtPushInput(text)
 	}
 }
-
-// InjectResize is Resize, named as an injection helper.
-func InjectResize(f FakeTerminal, w term.Window) { f.Resize(w) }
 
 // SetMode sets a terminal mode on the fake, keeping its depth for
 // Snapshot's RawDepth.
