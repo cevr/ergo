@@ -2125,8 +2125,9 @@ func resolveMethodCompileTime(prog Program, ctx CompileUnitCtx, fb FnBuilder, re
 
 func findMethodOrUFCSFn(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT uint32, methodName string) int {
 	if recvT != TypeVoid && int(recvT) < prog.Types.Name.Len() {
-		let baseName, _ = strings.CutOrAll(prog.Types.Name[int(recvT)], "[")
-		let rPkg = prog.Types.Pkg[int(recvT)]
+		let named = nativesRandReceiverNamed(prog, recvT)
+		let baseName, _ = strings.CutOrAll(prog.Types.Name[int(named)], "[")
+		let rPkg = prog.Types.Pkg[int(named)]
 		match prog.FnByKey.Get("\(rPkg):\(baseName).\(methodName)") {
 		case option.Some{Value: fnIdx}:
 			return int(fnIdx)
