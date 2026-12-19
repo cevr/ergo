@@ -391,6 +391,25 @@ func FormatConcurrentTest[A, R](
 	showAct func(a A) string,
 	showRes func(r R) string,
 ) string {
+	FormatConcurrentTestWith(name, actType, setupExpr, storyExpr, runExpr, f, "", scheduleToken, showAct, showRes)
+}
+
+// FormatConcurrentTestWith is FormatConcurrentTest with replayArgs, the
+// arguments that name the case the plans were drawn from (`--seed N`, or
+// a tape), written on the one replay line before the schedule token, so a
+// shrunk case and its shrunk schedule replay together.
+func FormatConcurrentTestWith[A, R](
+	name string,
+	actType string,
+	setupExpr string,
+	storyExpr string,
+	runExpr string,
+	f NotLinearizable[A, R],
+	replayArgs string,
+	scheduleToken string,
+	showAct func(a A) string,
+	showRes func(r R) string,
+) string {
 	let mut lines = []string{}
 	for op in f.History {
 		let span = if op.Completed {
@@ -416,8 +435,10 @@ func FormatConcurrentTest[A, R](
 	lines = lines.Append("\tlet plans = [][]\(actType){\(strings.Join(planRows, ", "))}")
 	lines = lines.Append("\ttry testing.AgreesConcurrent(\(storyExpr), plans, \(runExpr))")
 	lines = lines.Append("}")
-	if scheduleToken != "" {
-		lines = lines.Append("// replay: ergo test --run \(name) --schedule '\(scheduleToken)'")
+	if scheduleToken != "" || replayArgs != "" {
+		let args = if replayArgs != "" { " " + replayArgs } else { "" }
+		let sched = if scheduleToken != "" { " --schedule '\(scheduleToken)'" } else { "" }
+		lines = lines.Append("// replay: ergo test --run \(name)\(args)\(sched)")
 	}
 	strings.Join(lines, "\n")
 }

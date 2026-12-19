@@ -61,6 +61,11 @@ func capOf(pb mut Pb, at int, t dense.ID[store.TKey]) capRef fails Refused {
 		if name == "" {
 			return refuse("capability: a type of kind \(k)")
 		}
+		// The predeclared authorities go.Foreign and c.Foreign are token
+		// capabilities of no package: they hold no operations.
+		if (path == "go" || path == "c") && name == "Foreign" && targs.Len() == 0 {
+			return capRef{key: path + ".Foreign", at: -1, name: "Foreign", args: []int{}}
+		}
 		if targs.Len() > 0 {
 			return refuse("capability: generic \(path).\(name)")
 		}
@@ -80,7 +85,7 @@ type capOp { Name string, T dense.ID[store.TKey], at int, sub []int }
 // signature with its package; none for an authority (a type of no
 // fields).
 func capOps(pb mut Pb, c capRef) []capOp fails Refused {
-	if c.name == "" {
+	if c.name == "" || c.at < 0 {
 		return []capOp{}
 	}
 	match pb.opsOf.Get(c.key) {

@@ -379,6 +379,8 @@ type rcHeap {
 	ctx rv,
 	// firing is std/machines' firing mark (firingExternRC).
 	firing bool,
+	// dies is the dies no Task cell has taken yet (tasksDieRC).
+	dies []tasksDieRC,
 }
 
 type rcResult {
@@ -414,7 +416,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeAt: 0, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0, ctx: rvZero(), firing: false}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeAt: 0, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0, ctx: rvZero(), firing: false, dies: []tasksDieRC{}}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -1267,6 +1269,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" {
 		return try taskExternRC(h, name, args, resTy)
 	}
+	if strings.HasPrefix(name, "ergo_defect_") {
+		return try tasksDefectExternRC(h, name, args)
+	}
 	if strings.HasPrefix(name, "ergo_exit_") || name == "ergo_on_exit" {
 		return try exitExternRC(h, name, args, argTys) // touched for MIR (CALL)
 	}
@@ -1334,6 +1339,11 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	}
 	if name == "ergo_assert_failed" {
 		return Defect{Msg: "panic: " + strOfRC(h, args[0], "ext:ergo_assert_failed")}
+	}
+	if name == "ergo_die_raise" {
+		// A typed die (fromcheck dieStmt): ergo_assert_failed's defect,
+		// its payload kept for the Task cell that contains it.
+		return try tasksDieRaiseRC(h, args)
 	}
 	if name == "ergo_law_sometimes" {
 		// Witness counter for sometimes e in a law body (routed.md; touched for MIR).
@@ -2051,6 +2061,9 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 		if op == mir.OTypeDesc {
 			ls[ins.D] = rvInt(ins.K)
 			continue
+		}
+		if op == mir.OCCall {
+			return rcDefect("interp: a C call is native only")
 		}
 		if op == mir.OExt {
 			let mut vs = []rv{}
@@ -3266,6 +3279,7 @@ func callCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []HostOp
 			dropVal(&h, t, h.globals[k], "exit:global")
 		}
 	}
+	tasksDropDiesRC(&h)
 	let stats = RCStats{
 		LiveCells:   h.live,
 		PeakCells:   h.peak,

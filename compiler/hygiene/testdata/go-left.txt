@@ -90,7 +90,6 @@ runtime/typegraph_test.go runtime GO-DELETE-GO-RUNTIME -- compiler/nativert (the
 runtime/tzdata/ runtime GO-DELETE-GO-RUNTIME -- compiler/nativert (the C runtime) and std native rows
 runtime/v1/ runtime GO-DELETE-GO-RUNTIME -- frozen folder (no new .go file, rule of 2026-12-11): compiler/nativert (the C runtime) and std native rows
 scripts/actoragree/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
-scripts/agreejudge/ tool AGREEJUDGE-GO-DELETED -- compiler/cmd/agreejudge
 scripts/atlascmds/ generated ATLASCMDS-GENERATOR-RUNS-WITHOUT-GO -- scripts/atlascmds.sh
 scripts/bootstrap/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 scripts/bound/ test-runner MUTANTS-GO-RUNNER-AND-COVERAGE-STORE-DELETED -- scripts/bound/bound.sh called by path; the Go package only embeds its text for the Go mutants runner

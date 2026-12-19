@@ -112,7 +112,7 @@ func runBindC(args []string, workDir string) int needs fs.Files | fs.Writes | io
 		io.Stderr.Eprintln("ergo bind c: " + bf.Msg)
 		return 1
 	}
-	let ergoText = bindc.ErgoText(binding) catch {
+	let ergoText = bindc.EmitCText(binding) catch {
 	case bindc.BindingFailure as bf:
 		io.Stderr.Eprintln("ergo bind c: " + bf.Msg)
 		return 1
@@ -127,24 +127,34 @@ func runBindC(args []string, workDir string) int needs fs.Files | fs.Writes | io
 	if dest.Stamp != "" {
 		ergoSrc = insertBindModuleStamp(ergoSrc, dest.Stamp)
 	}
-	fs.Writes.MkdirAll(filepath.Dir(dest.Path)) catch {
-	case fs.Denied as e:
-		io.Stderr.Eprintln("ergo bind c: mkdir " + e.Path + ": permission denied")
-		return 1
-	case fs.Failed as e:
-		io.Stderr.Eprintln("ergo bind c: mkdir " + e.Path + ": " + e.Reason)
-		return 1
+	let mut paths = []string{dest.Path}
+	if opts.Out != "" {
+		let shortName = filepath.Base(importPath)
+		let shortPath = filepath.Join([]string{opts.Out, bindFolder, shortName, shortName + ".ergo"})
+		if shortPath != dest.Path {
+			paths = paths.Append(shortPath)
+		}
 	}
-	fs.Writes.WriteFile(dest.Path, ergoSrc) catch {
-	case fs.NotFound as e:
-		io.Stderr.Eprintln("ergo bind c: open " + e.Path + ": no such file or directory")
-		return 1
-	case fs.Denied as e:
-		io.Stderr.Eprintln("ergo bind c: open " + e.Path + ": permission denied")
-		return 1
-	case fs.Failed as e:
-		io.Stderr.Eprintln("ergo bind c: open " + e.Path + ": " + e.Reason)
-		return 1
+	for path in paths {
+		fs.Writes.MkdirAll(filepath.Dir(path)) catch {
+		case fs.Denied as e:
+			io.Stderr.Eprintln("ergo bind c: mkdir " + e.Path + ": permission denied")
+			return 1
+		case fs.Failed as e:
+			io.Stderr.Eprintln("ergo bind c: mkdir " + e.Path + ": " + e.Reason)
+			return 1
+		}
+		fs.Writes.WriteFile(path, ergoSrc) catch {
+		case fs.NotFound as e:
+			io.Stderr.Eprintln("ergo bind c: open " + e.Path + ": no such file or directory")
+			return 1
+		case fs.Denied as e:
+			io.Stderr.Eprintln("ergo bind c: open " + e.Path + ": permission denied")
+			return 1
+		case fs.Failed as e:
+			io.Stderr.Eprintln("ergo bind c: open " + e.Path + ": " + e.Reason)
+			return 1
+		}
 	}
 	0
 }
@@ -210,8 +220,8 @@ func readBindFile(path string) string fails bindPathError needs fs.Files {
 
 // bindErgoDest is where the checked binding of importPath goes: under -o it
 // is DIR/ergo.bind/<import path>/<base>.ergo; without it, the module root's
-// (or the work directory's), stamped with the module path a module's go.mod
-// declares.
+// (or the work directory's), stamped with the module path its ergo.mod
+// declares, falling back to go.mod only when ergo.mod has no module line.
 func bindErgoDest(out string, workDir string, importPath string) bindDest fails bindPathError needs fs.Files {
 	let rel = filepath.Join([]string{bindFolder, importPath, filepath.Base(importPath) + ".ergo"})
 	if out != "" {
@@ -221,18 +231,30 @@ func bindErgoDest(out string, workDir string, importPath string) bindDest fails 
 	if !root.Module {
 		return bindDest{Path: filepath.Join([]string{workDir, rel}), Stamp: ""}
 	}
+	let ergoModPath = filepath.Join([]string{root.Dir, "ergo.mod"})
 	let goModPath = filepath.Join([]string{root.Dir, "go.mod"})
-	let modText = fs.Files.ReadFile(goModPath) catch {
+	let ergoModText = fs.Files.ReadFile(ergoModPath) catch {
 	case fs.NotFound:
-		return bindPathError{Msg: "the module at " + root.Dir + " has no go.mod beside ergo.mod; run go mod init there, then go get each Go module it binds (docs/spec/interop.md, Go modules)"}
+		""
 	case fs.Denied | fs.Failed:
-		return bindPathError{Msg: "cannot read " + goModPath}
+		return bindPathError{Msg: "cannot read " + ergoModPath}
 	}
-	let modPath = match goModModulePath(modText) {
+	let modPath = match bindc.ModModulePath(ergoModText) {
 	case option.Some[string] as s:
 		s.Value
 	case option.None:
-		return bindPathError{Msg: goModPath + " has no module directive"}
+		let goModText = fs.Files.ReadFile(goModPath) catch {
+		case fs.NotFound:
+			return bindPathError{Msg: "the module at " + root.Dir + " has no module directive in ergo.mod or go.mod"}
+		case fs.Denied | fs.Failed:
+			return bindPathError{Msg: "cannot read " + goModPath}
+		}
+		match bindc.ModModulePath(goModText) {
+		case option.Some[string] as s:
+			s.Value
+		case option.None:
+			return bindPathError{Msg: goModPath + " has no module directive"}
+		}
 	}
 	bindDest{Path: filepath.Join([]string{root.Dir, rel}), Stamp: modPath}
 }
@@ -257,20 +279,6 @@ func fileExists(path string) bool needs fs.Files {
 		return false
 	}
 	true
-}
-
-// goModModulePath is the `module <path>` directive of a go.mod.
-func goModModulePath(text string) option.Option[string] {
-	for line in strings.Split(text, "\n") {
-		let trimmed = strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "module ") {
-			let fields = strings.Fields(strings.TrimPrefix(trimmed, "module "))
-			if fields.Len() > 0 {
-				return option.Some[string]{Value: strings.TrimSuffix(strings.TrimPrefix(fields[0], "\""), "\"")}
-			}
-		}
-	}
-	option.None
 }
 
 // insertBindModuleStamp puts the module stamp right after the first
@@ -336,7 +344,7 @@ test BindCWritesTheBinding {
 		assert false
 		return
 	}
-	let want = bindc.ErgoText(binding) catch {
+	let want = bindc.EmitCText(binding) catch {
 	case bindc.BindingFailure:
 		assert false
 		return
@@ -366,11 +374,6 @@ test BindCWritesTheBinding {
 		assert false
 		return
 	}
-	mem.WriteFile("/ws/go.mod", "module example.com/app\n\ngo 1.25.0\n") catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		assert false
-		return
-	}
 	let recDefault = io.NewRecorder()
 	let codeDefault = with context {
 		fs.Files:  mem,
@@ -392,7 +395,7 @@ test BindCWritesTheBinding {
 	assert stamped.Len() > 2
 	assert stamped[0] == "// Code generated by ergo bind c (internal/bindc); DO NOT EDIT."
 	assert strings.HasPrefix(stamped[1], "// ergo:bind c example.com/tlib ")
-	assert stamped[2] == "// ergo:module example.com/app"
+	assert stamped[2] == "// ergo:module sample"
 	let mut unstamped = []string{}
 	let mut li = 0
 	for line in stamped {
@@ -402,6 +405,35 @@ test BindCWritesTheBinding {
 		li = li + 1
 	}
 	assert strings.Join(unstamped, "\n") == want
+
+	mem.WriteFile("/ws/ergo.mod", "link c sqlite3 shared libsqlite3.so.0\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/ws/go.mod", "module example.com/app\n\ngo 1.25.0\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let recFallback = io.NewRecorder()
+	let codeFallback = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recFallback,
+		io.Stderr: recFallback,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"bind", "c", "/ws/t.h", "/ws/t.contract"}, "/ws", []string{})
+	}
+	assert codeFallback == 0
+	assert recFallback.Text() == ""
+	let gotFallback = mem.ReadFile("/ws/ergo.bind/example.com/tlib/tlib.ergo") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	assert strings.Contains(gotFallback, "\n// ergo:module example.com/app\n")
 
 	mem.WriteFile("/ws/bad.contract", bindFixtureContract(headerSHA, "[{\"name\":\"t_missing\",\"why\":\"the header lacks it\"}]")) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:

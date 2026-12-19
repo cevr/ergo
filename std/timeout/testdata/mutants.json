@@ -18,6 +18,17 @@
       "killers": [
         "command:stopdisarms"
       ]
+    },
+    {
+      "name": "esc1-timeout-nonescaping",
+      "origin": "wf10 ESC1 r2",
+      "file": "std/timeout/timeout.ergo",
+      "from": "f own func() A fails E needs R",
+      "to": "f func() A fails E needs R",
+      "rule": "A joined child task is not the caller's task: a timeout callback cannot borrow a caller-owned Set.",
+      "killers": [
+        "fixture:conformance/check/reject/std/timeout-after-callback-is-own.ergo"
+      ]
     }
   ]
 }

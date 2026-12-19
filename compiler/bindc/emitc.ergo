@@ -6,6 +6,7 @@ import compiler/syntax
 import compiler/format
 import dense
 import embed
+import option
 import strconv
 import strings
 
@@ -450,6 +451,11 @@ func emitcText(b Binding) string fails BindingFailure {
 	out
 }
 
+// EmitCText emits formatted checked Ergo extern c bindings for b.
+func EmitCText(b Binding) string fails BindingFailure {
+	emitcText(b)
+}
+
 func emitcCheckDiags(src string) []string {
 	let p = syntax.Parse(src)
 	let mut out = []string{}
@@ -539,4 +545,55 @@ law BindCExternCOutputChecks() {
 		return false
 	}
 	emitcCheckDiags(src).Len() == 0
+}
+
+// ModModulePath is the `module <path>` directive of an ergo.mod or go.mod text.
+func ModModulePath(text string) option.Option[string] {
+	for line in strings.Split(text, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "module ") {
+			let fields = strings.Fields(strings.TrimPrefix(trimmed, "module "))
+			if fields.Len() > 0 {
+				return option.Some[string]{Value: strings.TrimSuffix(strings.TrimPrefix(fields[0], "\""), "\"")}
+			}
+		}
+	}
+	option.None
+}
+
+// ErgoBindCEmitsExternCAndReadsErgoModModulePath checks that the binding `ergo bind c` writes through EmitCText declares extern c functions and a handled resource with no extern go declarations, and that ModModulePath reads the module path from an ergo.mod text and refuses text without a module line.
+law ErgoBindCEmitsExternCAndReadsErgoModModulePath() {
+	let hdr = emitcSqlite3Header
+	let contract = emitcSqlite3Contract
+	let m = Parse("sqlite3.h", hdr) catch {
+	case ParseFailure:
+		return false
+	}
+	let b = Bind(m, hdr, contract) catch {
+	case ContractFailure:
+		return false
+	case BindingFailure:
+		return false
+	}
+	let src = EmitCText(b) catch {
+	case BindingFailure:
+		return false
+	}
+	let got = match ModModulePath("module ex/sq\nlink c sqlite3 shared libsqlite3.so.0\n") {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		""
+	}
+	let none = match ModModulePath("link c sqlite3 shared libsqlite3.so.0\n") {
+	case option.Some[string]:
+		false
+	case option.None:
+		true
+	}
+	let okRaw = strings.Contains(src, "extern c sqlite3.sqlite3_open func cOpen")
+	let okHandle = strings.Contains(src, "extern c sqlite3 type cSqlite3")
+	let okClose = strings.Contains(src, "func Close(h own Sqlite3) needs c.Foreign")
+	let okNoGo = !strings.Contains(src, "extern go ")
+	okRaw && okHandle && okClose && okNoGo && got == "ex/sq" && none
 }

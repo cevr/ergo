@@ -725,6 +725,15 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				prog.FnByDefNode[DefNodeKey(ctx.PkgIdx, defPNode)] = fnIdx
 				let lookupKey = if isMethod { "\(ctx.PkgIdx):\(recvName).\(fnName)" } else { "\(ctx.PkgIdx):\(fnName)" }
 				prog.FnByKey[lookupKey] = fnIdx
+				// A function whose first parameter is a type of this package
+				// is also its receiver's: r.IntN(n) on a rand.PCG calls
+				// IntN(p PCG, n), never another IntN of the package.
+				if !isMethod && allPTypes.Len() > 0 {
+					let recvKey = nativesRandReceiverKey(*prog, ctx.PkgIdx, allPTypes[0], fnName)
+					if recvKey != "" && !isSomeU32Map(prog.FnByKey, recvKey) {
+						prog.FnByKey[recvKey] = fnIdx
+					}
+				}
 				fnDeclNodes = fnDeclNodes.Append(uint32(f))
 				fnDeclNodes = fnDeclNodes.Append(uint32(dense.Index(dc)))
 				fnDeclNodes = fnDeclNodes.Append(fnIdx)

@@ -1630,7 +1630,7 @@
       "rule": "The core reads a language only through the seam: no code import in modules/work/work (internal/residue TestWorkCoreReadsNoLanguage counts 0).",
       "anchor": {
         "tests": [
-          "command:residue"
+          "command:hygiene"
         ]
       },
       "killers": [
@@ -2459,7 +2459,7 @@
       "rule": "A script that runs work init, new or adopt keeps work's data in its scratch (internal/residue TestWorkScriptsKeepTheirRegistry).",
       "anchor": {
         "tests": [
-          "command:residue"
+          "command:hygiene"
         ]
       },
       "killers": [

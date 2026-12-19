@@ -1,4 +1,9 @@
 {
+  "hygiene": [
+    "sh",
+    "-c",
+    "cd {root} && sh scripts/build-ergo.sh && bin/ergo-self verify hygiene"
+  ],
   "nb2agree": [
     "sh",
     "-c",

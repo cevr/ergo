@@ -91,7 +91,8 @@ var testScratch string
 // right after the probe had been run and waited for; with a single-threaded
 // C probe, 0 of 30. The likely cause is a Go program's other threads still
 // exiting when wait returns, so the executable is still mapped.
-const probeCSource = `#define _POSIX_C_SOURCE 200809L
+const probeCSource = `#define _DEFAULT_SOURCE
+#define _POSIX_C_SOURCE 200809L
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>

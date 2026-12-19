@@ -1,11 +1,9 @@
-// Package judge, continued: Judge is the pure text half of
-// scripts/agreejudge judge (main.go:309-519): it takes one parsed run
+// Package judge, continued: Judge is the pure text half of the nb2
+// judge (compiler/nb2/judgecmd): it takes one parsed run
 // (ParseOutcomes), the excuse rows (ParseRows, oracle-wrong first, then
-// known-found, as the Go program builds its list) and the
+// known-found, as the judge builds its list) and the
 // interpreter-bound names (ParseBound), and returns the verdict text the
-// Go judge writes plus whether the run passes. The Go program keeps
-// judging until the last JUDGE unit switches nb2agree.sh and
-// nb2laws.sh to this package.
+// judge writes plus whether the run passes.
 //
 // The output order is Go's: programs in first-seen order
 // (Outcomes.Names), tiers interp, native, rcnative, then the
@@ -503,11 +501,10 @@ func judgeByText(outcomesData string, wrongData string, knownData string, boundD
 	Judge(v, allRows, boundList, "o")
 }
 
-// JudgeMatchesTheGoCases: the concrete cases of scripts/agreejudge
-// main_test.go, on the same input texts and with the same expected
-// substrings and pass/fail the Go tests assert (the taskheap crash, the
-// rc cost line, the stale row on an agreeing tier, and the six
-// interpreter-bound cases).
+// JudgeMatchesTheGoCases: the concrete cases of the judge's text, on
+// fixed input texts with the expected substrings and pass/fail the
+// assertions check (the taskheap crash, the rc cost line, the stale row
+// on an agreeing tier, and the six interpreter-bound cases).
 test JudgeMatchesTheGoCases {
 	let out1V = judgeByText(
 		"taskheap go oracle value p4\ntaskheap interp disagree overwrite live local\ntaskheap native agree \ntaskheap rcnative crash exit 139\n",
@@ -827,8 +824,7 @@ func judgeLawPkg(name string) string {
 // verdict's pass flag and its count lines are the model's: a failure
 // counts unless a row names its program, tier, kind and a text its
 // detail contains; a row is stale on each tier it names that does not
-// fail. (The Go test it ports, TestJudgeExcusesOnlyWhatARowNames in
-// scripts/agreejudge/main_test.go, draws the same shapes from its seed.)
+// fail. (The property draws the same shapes from its seed.)
 law JudgeExcusesOnlyWhatARowNames(seed uint64) {
 	let r = rand.Seeded(seed)
 	let details = []string{"exit 139", "value a", "value b\\nexit 2 x|y"}

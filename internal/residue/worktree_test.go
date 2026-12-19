@@ -9,9 +9,9 @@ import (
 )
 
 // TestResidueReadsUncommittedWorkingTree: a rule reads the working tree a
-// commit would take, not the index's last recorded state. A violation in
-// an untracked file fails before `git add`, and a tracked file deleted in
-// the working tree is gone from the listing, so no rule reads the deleted
+// commit would take, not the index's last recorded state. An untracked
+// file is listed before `git add`, and a tracked file deleted in the
+// working tree is gone from the listing, so no rule reads the deleted
 // file. Mutants: residue-worktree-untracked (the listing leaves out the
 // untracked files), residue-worktree-deleted (a path deleted in the
 // working tree is still listed).
@@ -46,19 +46,13 @@ func TestResidueReadsUncommittedWorkingTree(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "scripts", "gone.sh")); err != nil {
 		t.Fatal(err)
 	}
-	t.Chdir(root)
-	rec := &T{name: "WorkScriptsKeepTheirRegistry"}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		WorkScriptsKeepTheirRegistry(rec)
-	}()
-	<-done
-	want := []string{
-		"scripts/added.sh runs work init, new or adopt but sets no HOME: its scratch base lands in the user's list of bases",
-		"scripts/added.sh runs work init, new or adopt but sets no XDG_DATA_HOME: its scratch base lands in the user's list of bases",
+	got, err := worktreeFileList(root, "scripts/")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !rec.Failed || !slices.Equal(rec.Lines, want) {
-		t.Errorf("an untracked violation beside an unstaged deletion: failed=%v, lines=%q, want %q", rec.Failed, rec.Lines, want)
+	want := []string{"scripts/added.sh", "scripts/ok.sh"}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("the listing beside an untracked file and an unstaged deletion: %q, want %q", got, want)
 	}
 }

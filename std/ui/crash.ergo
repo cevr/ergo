@@ -402,3 +402,53 @@ func RunApp[E comparable, S, O, F, R, W, Q](h Host[E], m machines.Machine[S, E, 
 		}
 	}
 }
+
+// crashReloadStep is the reload app's step: 0 adds one, 2 fails with Boom,
+// anything else keeps the count. (a law's helper)
+func crashReloadStep(s int, e int) machines.Decision[int, int] fails Boom {
+	if e == 2 {
+		return Boom{N: s}
+	}
+	if e == 0 {
+		return machines.Enter[int]{Next: s + 1}
+	}
+	machines.Enter[int]{Next: s}
+}
+
+func crashReloadTimer(s int) option.Option[machines.Timeout[int]] { option.None }
+
+func crashReloadWork(s int) option.Option[func(send func(e int))] { option.None }
+
+func crashReloadExit(s int) option.Option[func()] { option.None }
+
+// crashReloadMachine is the reload app's machine. (a law's helper)
+func crashReloadMachine() machines.Machine[int, int, int, Boom] {
+	machines.Machine[int, int, int, Boom]{Initial: 0, Step: crashReloadStep, After: crashReloadTimer, Work: crashReloadWork, Exit: crashReloadExit}
+}
+
+// AppReloadStartsFresh (H6a): an app started by StartApp starts a fresh
+// actor from the machine's initial state on a reload signal of its crash
+// view: after two adds and a typed failure the crash view shows, and a
+// press of reload shows the app's view at count zero with no crash.
+law AppReloadStartsFresh() {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let crashes = Crashes[int, int, Boom]{View: crashOwnView, Report: func(c Crash[int, int, Boom]) {}}
+		let mut h = NewAppTestHost(crashReloadMachine(), 1, crashAppView, crashes, m, 4) catch {
+		case BadPatch:
+			return false
+		}
+		Play(&h, []Act{TapOn{Label: "add"}, TapOn{Label: "add"}, TapOn{Label: "fail"}}) catch {
+		case _:
+			return false
+		}
+		if CrashOf(&h) == option.None {
+			return false
+		}
+		Play(&h, []Act{TapOn{Label: "reload"}}) catch {
+		case _:
+			return false
+		}
+		StateOf(&h) == 0 && CrashOf(&h) == option.None && SameShapes(Screen(&h), crashAppShapes(0, false))
+	}
+}

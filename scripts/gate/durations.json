@@ -2880,10 +2880,6 @@
     "TestCheckoutKeepsStdALeaf": 0.49,
     "TestMoveAppliesToTheOldLayout": 0.4
   },
-  "github.com/cevr/ergo/scripts/lanework": {
-    "TestCreateLeavesOnlyOriginGuarded": 0.22,
-    "TestPushReachesTheMainCheckoutOfAGuardedLane": 0.27
-  },
   "github.com/cevr/ergo/scripts/langmigrate": {
     "TestTryParensIsIdempotent": 9.42
   },
@@ -2899,14 +2895,7 @@
     "TestEnclosing": 0,
     "TestLocate": 0
   },
-  "github.com/cevr/ergo/scripts/opcount": {
-    "TestIRBodiesPerPackage": 0,
-    "TestModuleBuildReadsEachPackagesIR": 0.01
-  },
   "github.com/cevr/ergo/scripts/specrefs": {
     "TestWrappedReferencesMove": 0
-  },
-  "github.com/cevr/ergo/scripts/tzdata": {
-    "TestZonesBinIsEncoded": 0
   }
 }

@@ -1176,11 +1176,11 @@
       "name": "cmd-ergo-code-still-a-stub",
       "origin": "wf10 SELFHOST-GRAPH-EXPORT-CYCLES-WAVES-P2",
       "file": "compiler/cmd/ergo/dispatch.ergo",
-      "decl": "commandRoutes",
-      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"code\", Help: \"code [--in DIR] [--json] COMMAND [ARGS...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunCode(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
+      "decl": "commandHostRoutes",
+      "from": "\t\tCommandHostRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"code\", Help: \"code [--in DIR] [--json] COMMAND [ARGS...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {\n\t\t\t\tRunCodeHost(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
       "to": "",
-      "rule": "ergo code routes to RunCode: `ergo code` with no command prints the code command usage and exits 2, instead of reporting the backend cutover.",
-      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+      "rule": "ergo code routes on the host route (commandHostRoutes) to RunCodeHost: the route table holds code beside dev, so with the route removed the route law finds one host route, and ergo code reaches the backend cutover stub.",
+      "killers": ["compiler/cmd/ergo:law:DispatchRouteTableCoversEveryActiveCommand"]
     },
     {
       "name": "cmd-ergo-inspect-facts-still-a-stub",
@@ -1456,16 +1456,6 @@
       "killers": ["compiler/cmd/ergo:law:TsmapMapsAPositionBothWays"]
     },
     {
-      "name": "cmd-ergo-code-queries-still-a-stub",
-      "origin": "wf10 SELFHOST-CODE-QUERIES-CHECKED-SOURCE",
-      "file": "compiler/cmd/ergo/dispatch.ergo",
-      "decl": "commandRoutes",
-      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"code\", Help: \"code [--in DIR] [--json] COMMAND [ARGS...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunCode(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
-      "to": "",
-      "rule": "ergo code queries route through Dispatch to RunCode: over a memory module with a function, a call and a type, code answers describe, symbols, symbol, references, calls, api, reach and machine-of with the declaration's file and line, --json parses, and an unknown name exits 1 with stage 0's NoSymbol message instead of reporting pending backend cutover.",
-      "killers": ["compiler/cmd/ergo:CodeAnswersItsQueries"]
-    },
-    {
       "name": "cmd-ergo-test-emitted-reads-the-interpreter",
       "origin": "wf10 ERGO-TEST-EMITTED-RUNS-ONE-NATIVE-TEST-IMAGE",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
@@ -1559,9 +1549,9 @@
       "name": "hygiene-cmd-spec-status-call-dropped",
       "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS",
       "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
-      "decl": "CheckRepoHygiene",
-      "from": "\thygieneAppendAll(&findings, hygiene.SpecStatusFindings(statusJSON, specByFile, statusAllow, func(dir string, name string) bool {\n\t\twitnesses.Get(dir+\":\"+name) != option.None\n\t}))\n",
-      "to": "\tlet _ = statusJSON\n\tlet _ = specByFile\n\tlet _ = statusAllow\n\tlet _ = witnesses\n",
+      "decl": "hygieneSpecStatusRule",
+      "from": "\t\thygieneAppendAll(out, hygiene.SpecStatusFindings(statusJSON, files, allow, exists))\n",
+      "to": "\t\tlet _ = files\n\t\tlet _ = exists\n",
       "rule": "the spec-status rule is called over docs/spec/status.json and docs/spec/*.md, so a missing witness test fails the hygiene run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     },
@@ -1569,9 +1559,9 @@
       "name": "hygiene-cmd-spec-citations-call-dropped",
       "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS",
       "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
-      "decl": "CheckRepoHygiene",
-      "from": "\thygieneAppendAll(&findings, hygiene.SpecCitationFindings(citationFiles, citationTexts, specByBase, citAllow, citAllowPath))\n",
-      "to": "\tlet _ = citAllow\n\tlet _ = citAllowPath\n",
+      "decl": "hygieneSpecCiteRules",
+      "from": "\t\thygieneAppendAll(out, hygiene.SpecCitationFindings(srcNames, srcTexts, specs, allow, citesRel))\n",
+      "to": "\t\tlet _ = allow\n",
       "rule": "the spec-citations rule is called over tracked .go and .ergo sources, so a dangling spec citation fails the hygiene run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     },
@@ -1579,9 +1569,9 @@
       "name": "hygiene-cmd-spec-items-cited-call-dropped",
       "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS",
       "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
-      "decl": "CheckRepoHygiene",
-      "from": "\thygieneAppendAll(&findings, hygiene.SpecItemsCitedFindings(citationFiles, citationTexts, specByBase, hygieneRead(hygieneAt(root, \"internal/residue/testdata/spec-uncited.txt\"))))\n",
-      "to": "",
+      "decl": "hygieneSpecCiteRules",
+      "from": "\t\thygieneAppendAll(out, hygiene.SpecItemsCitedFindings(srcNames, srcTexts, specs, uncitedText))\n",
+      "to": "\t\tlet _ = uncitedText\n",
       "rule": "the spec-items-cited rule is called over docs/spec/*.md and tracked sources, so an uncited numbered spec item fails the hygiene run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     },
@@ -1589,8 +1579,8 @@
       "name": "hygiene-cmd-issue-refs-call-dropped",
       "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS r2",
       "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
-      "decl": "CheckRepoHygiene",
-      "from": "\thygieneAppendAll(&findings, hygiene.IssueRefFindings(issueFiles, hygieneRead(hygieneAt(root, \"internal/residue/testdata/issue-links-allow.txt\")), hygieneRead(hygieneAt(root, \"internal/residue/testdata/issue-tags-allow.txt\")), hygieneIssueMirrored(root)))\n",
+      "decl": "hygieneTextScans",
+      "from": "\t\thygieneAppendAll(out, hygiene.IssueRefFindings(issueFiles, linksText, tagsNow, hygieneMirrored(tagsNow)))\n",
       "to": "",
       "rule": "the issue-reference rule is called over tracked text files, so an unallowed issue link fails the hygiene run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
@@ -1599,9 +1589,9 @@
       "name": "hygiene-cmd-row-residue-call-dropped",
       "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS r2",
       "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
-      "decl": "CheckRepoHygiene",
-      "from": "\thygieneAppendAll(&findings, hygiene.RowResidueFindings(rowFiles, hygieneRead(hygieneAt(root, \"internal/residue/testdata/row-residue.txt\")), \"testdata/row-residue.txt\"))\n",
-      "to": "",
+      "decl": "hygieneTextScans",
+      "from": "\t\tlet found = hygiene.RowResidueFindings(rowFiles, allowText, rowRel)\n\t\tif !fix {\n\t\t\thygieneAppendAll(out, found)\n",
+      "to": "\t\tlet found = hygiene.RowResidueFindings(rowFiles, allowText, rowRel)\n\t\tif !fix {\n\t\t\tlet _ = found\n",
       "rule": "the row-residue rule is called over tracked text files, so an uncovered comma capability row fails the hygiene run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     },
@@ -1625,14 +1615,14 @@
       "rule": "ergo task gen --check runs a miss in a scratch copy of the tree and never rewrites the tree's own file; skipping the copy lets --check overwrite the tree.",
       "killers": ["compiler/cmd/ergo:law:TaskGenCheckNamesAGeneratedFileThatDiffers", "compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
     },
-    {"name": "hygiene-cmd-moved-paths-call-dropped", "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS r2", "file": "compiler/cmd/ergo/hygiene_cmd.ergo", "decl": "CheckRepoHygiene", "from": "\thygieneAppendAll(&findings, hygiene.MovedPathFindings(movedText, movedAt, movedHeads))\n", "to": "", "rule": "the moved-path rule is called over downstream/moved and the head trees, so a downstream/moved row while movedAt is unset fails the hygiene run.", "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
+    {"name": "hygiene-cmd-moved-paths-call-dropped", "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS r2", "file": "compiler/cmd/ergo/hygiene_cmd.ergo", "decl": "hygieneMovedRule", "from": "\t\thygieneAppendAll(out, hygiene.MovedPathFindings(text, hygieneMovedAt, trees))\n", "to": "\t\tlet _ = trees\n", "rule": "the moved-path rule is called over downstream/moved and the head trees, so a downstream/moved row while movedAt is unset fails the hygiene run.", "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
     {
       "name": "hygiene-cmd-dodfloor-call-dropped",
       "origin": "wf10 HYGIENE-COMPILER-SOURCE-RULES-HAVE-ERGO-TWINS",
       "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
-      "decl": "CheckRepoHygiene",
-      "from": "\thygieneAppendAll(&findings, hygiene.DodFloorFindings(\"compiler\", compilerFiles))\n",
-      "to": "",
+      "decl": "hygieneDodFloor",
+      "from": "\t\thygieneAppendAll(out, hygiene.DodFloorFindings(module, compilerFiles))\n",
+      "to": "\t\tlet _ = module\n",
       "rule": "the DoD static floor rule is called over the compiler's non-testdata .ergo files, so a fat field, a pointer-keyed map or a per-node scratch allocation in compiler/ fails the hygiene run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     },
@@ -1702,7 +1692,7 @@
       "origin": "wf10 DISPATCH-IS-A-ROUTE-TABLE",
       "file": "compiler/cmd/ergo/dispatch.ergo",
       "decl": "commandHostRoutes",
-      "from": "\t[]CommandHostRoute{\n\t\tCommandHostRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"dev\", Help: \"dev [DIR] [--idle DURATION]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {\n\t\t\t\tRunDev(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n\t}\n",
+      "from": "\t[]CommandHostRoute{\n\t\tCommandHostRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"dev\", Help: \"dev [DIR] [--idle DURATION]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {\n\t\t\t\tRunDev(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n\t\tCommandHostRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"code\", Help: \"code [--in DIR] [--json] COMMAND [ARGS...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {\n\t\t\t\tRunCodeHost(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n\t}\n",
       "to": "\t[]CommandHostRoute{}\n",
       "rule": "commandHostRoutes() holds dev (while commandRoutes() holds task and all non-Ambient active commands) so DispatchRouteTableCoversEveryActiveCommand fails if dev or task is omitted from its route table.",
       "killers": ["compiler/cmd/ergo:law:DispatchRouteTableCoversEveryActiveCommand"]
@@ -1716,6 +1706,26 @@
       "to": "\tlet parsed = mutants.NamedKillerTarget{Raw: killer, Pkg: named.Pkg, Kind: named.Kind, Name: named.Name}\n",
       "rule": "a killer names its package by repository path; whether it is an Ergo package is answered in the module root the killer runs from (std/tasks is tasks below the std module), never by joining the repository path onto the directory the tool started in.",
       "killers": ["compiler/cmd/ergo:law:MutantKillerPackageIsFoundFromTheModuleRoot"]
+    },
+    {
+      "name": "externc-check-link-c-findings-dropped",
+      "origin": "wf10 EXTERNC-CHECK-REPORTS-A-LIB-WITH-NO-ROOT-LINK-LINE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "typeCheck",
+      "from": "\t\t\tlet found = d.Findings[k].Concat(checkallCLinkFindings(store, sched.Order[oi], pkgs[k].Files, workDir))\n",
+      "to": "\t\t\tlet found = d.Findings[k]\n",
+      "rule": "ergo check reports S108 at an extern c whose library has no link c line of the root ergo.mod.",
+      "killers": ["compiler/cmd/ergo:ExternCWithNoRootLinkLineIsS108ThroughCheck"]
+    },
+    {
+      "name": "externc-check-key-misses-root-link-lines",
+      "origin": "wf10 EXTERNC-CHECK-REPORTS-A-LIB-WITH-NO-ROOT-LINK-LINE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "typeCheck",
+      "from": "\t\tlet mut depKeys = []string{\"std:\" + std, \"workdir:\" + workDir, checkallCLinkKey(store, uid)}\n",
+      "to": "\t\tlet mut depKeys = []string{\"std:\" + std, \"workdir:\" + workDir}\n",
+      "rule": "a link c line added to the root ergo.mod checks the package again: the stored findings are keyed by the root lines.",
+      "killers": ["compiler/cmd/ergo:ExternCWithNoRootLinkLineIsS108ThroughCheck"]
     },
     {
       "name": "cmd-ergo-explore-random-ignores-token",
@@ -1766,6 +1776,68 @@
       "to": "\tif true {\n",
       "rule": "A killer of a std package runs with --std naming the staged scratch std, so the mutated package is the std every package imports and the nb2 runner finds std's names and native.externs there, not in the unmutated std above the scratch.",
       "killers": ["compiler/cmd/ergo:law:MutantExecCommandReadsAStagedStdAsStd"]
+    },
+    {
+      "name": "cmd-ergo-explore-min-keeps-passing-candidate",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-PCT-AND-MINIMIZE-P3 r1",
+      "file": "compiler/cmd/ergo/explore_pct.ergo",
+      "decl": "explorePctTry",
+      "from": "\tif !explorePctSame(cand, m.failing) {\n",
+      "to": "\tif false {\n",
+      "rule": "The minimizer keeps a candidate only when it fails as the failing schedule does (stage 0's sameFailure), so the printed replay is a failing schedule with fewer preemptions, not the failing one handed back after a passing candidate won.",
+      "killers": ["compiler/cmd/ergo:law:MinimizedScheduleStillFailsWithFewerPreemptions"]
+    },
+    {
+      "name": "cmd-ergo-explore-pct-fixed-priorities",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-PCT-AND-MINIMIZE-P3 r1",
+      "file": "compiler/cmd/ergo/explore_pct.ergo",
+      "decl": "explorePctPick",
+      "from": "\t\tif step < p.changes.Len() && p.changes[step] > 0 && c.Current >= 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "PCT drops the priority of the task at each of its d-1 change points (Burckhardt et al.); with fixed priorities a task runs from its Get to its Set and the lost update is never found.",
+      "killers": ["compiler/cmd/ergo:law:exploreCmdLab.ExplorePctFindsAndReplaysTheLostUpdate"]
+    },
+    {
+      "name": "cmd-ergo-mutants-enclosing-ledger-climbs-above-module",
+      "origin": "ERGO-RUNNER-FINDS-THE-ENCLOSING-MODULE-LEDGER r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantFindEnclosingLedger",
+      "from": "\t\tif hasMod && d == mod {\n\t\t\tbreak\n\t\t}\n",
+      "to": "\t\tif false && hasMod && d == mod {\n\t\t\tbreak\n\t\t}\n",
+      "rule": "The enclosing-ledger walk stops at the module root: a package with no ledger in its module reads no testdata/mutants.json above the module, as cmd/ergo findEnclosingLedger's moduleRoot stop does.",
+      "killers": ["compiler/cmd/ergo:law:MutantsPackageLedgerFindsEnclosingModuleLedger"]
+    },
+    {
+      "name": "cmd-ergo-mutants-fixture-survivor-counts-killed",
+      "origin": "MUTANTS-ERGO-JUDGES-A-STD-ROW-BY-A-REJECT-FIXTURE r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\t\t\tFailed:     v.Kind == mutantFixtureKilled,\n",
+      "to": "\t\t\t\tFailed:     v.Kind != mutantFixtureInvalid,\n",
+      "rule": "A reject-fixture killer kills a mutant only when the fixture's // want markers no longer hold on the mutated tree; a mutant the fixture cannot see survives.",
+      "killers": ["compiler/cmd/ergo:law:MutantsJudgeARowByARejectFixture"]
+    },
+    {
+      "name": "cmd-ergo-explore-joint-one-pass",
+      "origin": "wf10 CONCURRENT-PLANS-AND-SCHEDULE-SHRINK-AS-ONE r1",
+      "file": "compiler/cmd/ergo/explore_joint.ergo",
+      "decl": "exploreJointShrink",
+      "from": "\t\tgoing = t.Draws != c.Tape.Draws || !slices.Equal(m.Schedule, prev.Schedule)\n",
+      "to": "\t\tgoing = false\n",
+      "rule": "The tape shrink and the schedule minimizer alternate to a fixpoint: one shrink then one minimize leaves a case whose shorter schedule lets the tape shrink further (or whose shorter plans let the schedule shrink), so the printed test is not the smallest pair.",
+      "killers": ["compiler/cmd/ergo:law:PlansAndScheduleShrinkTogether"]
+    },
+    {
+      "name": "mutants-refute-verdict-inverted",
+      "origin": "MUTANTS-ERGO-JUDGES-A-LAW-MUTANT-BY-A-PROVIDER-THE-LAW-MUST-REFUTE r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantRefuteVerdict",
+      "from": "\tif stillRefutes {\n\t\treturn mutantFixtureVerdict{Kind: mutantFixtureSurvived, Why: \"\"}",
+      "to": "\tif stillRefutes {\n\t\treturn mutantFixtureVerdict{Kind: mutantFixtureKilled, Why: \"\"}",
+      "rule": "A refute fixture kills a mutant only when its law stops refuting the fixture's provider: a law that still refutes it leaves the mutant survived.",
+      "killers": [
+        "compiler/cmd/ergo:law:MutantRefuteVerdictKillsWhenTheLawStopsRefuting"
+      ]
     }
   ]
 }

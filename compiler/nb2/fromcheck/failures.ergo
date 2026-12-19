@@ -646,6 +646,9 @@ func catchKey(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) string fails Refuse
 		base + args
 	case syntax.SelectorExpr as se:
 		let name = try text(pb, fb, se.Sel)
+		if (try text(pb, fb, se.X)) == "c" && (name == "Status" || name == "InteriorNul") {
+			return "c." + name
+		}
 		let path = try importKey(pb, fb, se.Sel)
 		if path == "" {
 			// A name an ergo:alias directive re-exports (core.Unsatisfied,

@@ -517,27 +517,85 @@ void ergo_task_exit_contained(void *out, void *h, uint64_t e_off) {
     task_exit_pair(out, h, e_off);
 }
 
+/* std/task's Defect handle (a mir KHandle, dropped by ergo_handle_drop):
+   a shared counted cell whose word 0 drops the one reference word 1
+   holds to the task's ErgoDefectCell. */
+typedef struct DefectView {
+    ErgoDropFn drop;
+    ErgoDefectCell *cell;
+} DefectView;
+
+static void defect_view_drop(void *p) { ergo_defect_cell_drop(((DefectView *)p)->cell); }
+
+static const ErgoDefectCell *defect_of(void *d) { return d != NULL ? ((const DefectView *)d)->cell : NULL; }
+
 void *ergo_task_defect(void *h) {
     ErgoTask *k = (ErgoTask *)h;
     if (k->defect == NULL) {
         return NULL;
     }
     k->observed = 1u;
-    return ergo_defect_cell_dup(k->defect);
+    DefectView *v = (DefectView *)ergo_rc_alloc(sizeof(DefectView), 0u, ERGO_RC_FLAG_SHARED);
+    if (v == NULL) {
+        static const char oom[] = "fatal error: runtime: out of memory\n";
+        ergo_stdout_flush();
+        (void)ergo_write(2, (const uint8_t *)oom, (int64_t)(sizeof(oom) - 1u));
+        ergo_sys_exit(2);
+    }
+    v->drop = defect_view_drop;
+    v->cell = ergo_defect_cell_dup(k->defect);
+    return v;
 }
 
-void ergo_defect_drop(void *cell) { ergo_defect_cell_drop((ErgoDefectCell *)cell); }
+void ergo_defect_drop(void *d) { ergo_handle_drop(d); }
 
-int64_t ergo_defect_has(void *cell, const ErgoTypeDesc *desc, const uint8_t *key, int64_t key_len) {
-    return ergo_defect_cell_has_type((const ErgoDefectCell *)cell, desc, key, key_len) != 0;
+int64_t ergo_defect_has(void *d, const ErgoTypeDesc *desc, const uint8_t *key, int64_t key_len) {
+    return ergo_defect_cell_has_type(defect_of(d), desc, key, key_len) != 0;
 }
 
-int64_t ergo_defect_as(void *out, void *cell, const ErgoTypeDesc *desc, const uint8_t *key, int64_t key_len) {
-    return ergo_defect_cell_as_type((const ErgoDefectCell *)cell, desc, key, key_len, out) != 0;
+int64_t ergo_defect_as(void *out, void *d, const ErgoTypeDesc *desc, const uint8_t *key, int64_t key_len) {
+    return ergo_defect_cell_as_type(defect_of(d), desc, key, key_len, out) != 0;
 }
 
-int64_t ergo_defect_count(void *cell) {
-    return cell != NULL ? ((const ErgoDefectCell *)cell)->defect_count : 0;
+int64_t ergo_defect_count(void *d) {
+    const ErgoDefectCell *c = defect_of(d);
+    return c != NULL ? c->defect_count : 0;
+}
+
+ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
+
+/* Defect.Text: the first defect's report without its "panic: " head and
+   its last newline, the text Go's Defected.Reason holds (runtime/v1
+   defectReason: rt.Text of the first defect's value). */
+ErgoStr ergo_defect_text(void *d) {
+    static const char head[] = "panic: ";
+    const ErgoDefectCell *c = defect_of(d);
+    const uint8_t *p = c != NULL ? c->msg : NULL;
+    int64_t n = p != NULL ? c->msg_len : 0;
+    int64_t h = (int64_t)(sizeof(head) - 1u);
+    if (n >= h && __builtin_memcmp(p, head, (size_t)h) == 0) {
+        p += h;
+        n -= h;
+    }
+    if (n > 0 && p[n - 1] == '\n') {
+        n--;
+    }
+    return ergo_host_text(p, n);
+}
+
+ErgoStr ergo_defect_position(void *d) {
+    const ErgoDefectCell *c = defect_of(d);
+    return ergo_host_text(c != NULL ? c->site : NULL, c != NULL && c->site != NULL ? c->site_len : 0);
+}
+
+int64_t ergo_defect_occurrence(void *d) {
+    const ErgoDefectCell *c = defect_of(d);
+    return c != NULL ? (int64_t)c->occurrence : 0;
+}
+
+int64_t ergo_defect_cause_count(void *d) {
+    const ErgoDefectCell *c = defect_of(d);
+    return c != NULL ? c->cause_count : 0;
 }
 
 void ergo_task_value(void *out, void *h) {
@@ -1030,8 +1088,8 @@ _Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n) {
     exit_raise(c);
 }
 
-_Noreturn void ergo_die_raise(const uint8_t *text, int64_t n, const ErgoTypeDesc *desc, const void *payload, const uint8_t *type_key, int64_t type_key_len) {
-    ErgoDefectCell *c = ergo_defect_cell_create(text, n, NULL, 0, NULL, 0, exits_now()->in_action > 0);
+_Noreturn void ergo_die_raise(const uint8_t *text, int64_t n, const ErgoTypeDesc *desc, const void *payload, const uint8_t *type_key, int64_t type_key_len, const uint8_t *at, int64_t at_len) {
+    ErgoDefectCell *c = ergo_defect_cell_create(text, n, at, at_len, NULL, 0, exits_now()->in_action > 0);
     if (c == NULL) {
         ergo_exit_defect(text, n);
     }

@@ -250,6 +250,9 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 		loadTo(*c, e, reg, env, 0, 8, false)
 		e.Load(t, c.regs.args[0], 0, 8, false)
 		e.CallReg(t)
+		if c.rcMode && !c.probing {
+			unwindRecordClo(c, e.Pc())
+		}
 	} else {
 		e.Call(c.fnSyms[ins.A])
 	}

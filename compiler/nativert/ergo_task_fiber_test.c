@@ -533,22 +533,24 @@ static int64_t defecting_body(void *clo, const void *arg, void *out) {
     ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
 }
 
-static bool defect_msg_is(void *d, const char *want) {
-    const ErgoDefectCell *c = (const ErgoDefectCell *)d;
+/* Whether s holds want; s (a fresh string of the caller's) is dropped. */
+static bool str_is(ErgoStr s, const char *want) {
     int64_t n = 0;
     while (want[n] != '\0') {
         n++;
     }
-    if (c == NULL || c->msg_len != n) {
-        return false;
+    bool same = s.len == n;
+    for (int64_t i = 0; same && i < n; i++) {
+        same = s.ptr[i] == (uint8_t)want[i];
     }
-    for (int64_t i = 0; i < n; i++) {
-        if (c->msg[i] != (uint8_t)want[i]) {
-            return false;
-        }
+    if (s.ptr != NULL) {
+        ergo_rc_drop((void *)s.ptr, NULL);
     }
-    return true;
+    return same;
 }
+
+/* Whether the Defect handle d's Text is want. */
+static bool defect_msg_is(void *d, const char *want) { return d != NULL && str_is(ergo_defect_text(d), want); }
 
 /* A handle an exit action drops: a body a defect cuts leaves it to the
    unwinding. */
@@ -594,8 +596,8 @@ static int64_t die_body(void *clo, const void *arg, void *out) {
     (void)arg;
     (void)out;
     int64_t code = 42;
-    static const uint8_t text[] = "panic: main.Code\n";
-    ergo_die_raise(text, (int64_t)(sizeof(text) - 1u), &ergo_desc_int64, &code, (const uint8_t *)"main.Code", 9);
+    static const uint8_t text[] = "panic: die at t.ergo:3:5: 42\n";
+    ergo_die_raise(text, (int64_t)(sizeof(text) - 1u), &ergo_desc_int64, &code, (const uint8_t *)"main.Code", 9, (const uint8_t *)"t.ergo:3:5", 10);
 }
 
 static void defect_main(void *arg) {
@@ -610,8 +612,7 @@ static void defect_main(void *arg) {
     LAW("ContainedDefectEndsTheTaskDefected", ex.st == 2 && ex.e == 0);
     LAW("SecondaryDefectRunsTheRemainingActions", dlen == 3 && dlog[0] == 3 && dlog[1] == 2 && dlog[2] == 1);
     void *d = ergo_task_defect(k);
-    LAW("FirstDefectIsKeptAndTheSecondCounts", defect_msg_is(d, "panic: first\n") && ergo_defect_count(d) == 2);
-    ergo_defect_drop(d);
+    LAW("FirstDefectIsKeptAndTheSecondCounts", defect_msg_is(d, "first") && ergo_defect_count(d) == 2);
     ergo_handle_drop(k);
 
     dlen = 0;
@@ -621,7 +622,7 @@ static void defect_main(void *arg) {
     ergo_task_join(wk);
     ergo_task_exit_contained(&ex, wk, 8u);
     void *wd = ergo_task_defect(wk);
-    LAW("WaitRaisesTheChildsDefect", ex.st == 2 && defect_msg_is(wd, "panic: first\n") && held_handle == NULL);
+    LAW("WaitRaisesTheChildsDefect", ex.st == 2 && defect_msg_is(wd, "first") && held_handle == NULL);
     ergo_defect_drop(wd);
     ergo_handle_drop(wk);
 
@@ -635,6 +636,18 @@ static void defect_main(void *arg) {
     int64_t other = ergo_defect_has(dd, &ergo_desc_int64, (const uint8_t *)"main.Other", 10);
     int64_t as = ergo_defect_as(&got, dd, &ergo_desc_int64, (const uint8_t *)"main.Code", 9);
     LAW("DefectAsReadsTheDiePayload", has == 1 && other == 0 && as == 1 && got == 42);
+    /* Defect's reads as runtime/v1's Defect gives them: the die's text
+       and site, a foreign defect's text and "" for its position, the
+       occurrences in the order the defects arose, and every reason the
+       foreign task's exit recorded (its body's and its action's). */
+    int64_t occ_first = ergo_defect_occurrence(d);
+    int64_t occ_die = ergo_defect_occurrence(dd);
+    LAW("DefectCellAnswersTextPositionOccurrenceAndCauses",
+        defect_msg_is(dd, "die at t.ergo:3:5: 42") && str_is(ergo_defect_position(dd), "t.ergo:3:5") &&
+        defect_msg_is(d, "first") && str_is(ergo_defect_position(d), "") &&
+        occ_first > 0 && occ_die > occ_first &&
+        ergo_defect_cause_count(d) == 2 && ergo_defect_cause_count(dd) == 1);
+    ergo_defect_drop(d);
     ergo_defect_drop(dd);
     ergo_handle_drop(dk);
 }
@@ -721,7 +734,7 @@ static void set_restart_main(void *arg) {
     ergo_task_exit_contained(&ex, k, 8u);
     void *d = ergo_task_defect(k);
     LAW("RestartRunsAgainUntilDecideGivesUp", restart_runs == 2 && decide_calls == 2);
-    LAW("SetWaitRaisesItsMembersDefect", ex.st == 2 && defect_msg_is(d, "panic: member\n") && held_handle == NULL);
+    LAW("SetWaitRaisesItsMembersDefect", ex.st == 2 && defect_msg_is(d, "member") && held_handle == NULL);
     LAW("GiveUpStopsTheSiblings", sibling_saw_stopping == 1 && sibling_slept < 3600ull * 1000000000ull);
     LAW("StoppedMemberUnwindsToItsBoundary", sibling_went_on == 0 && dlen == 1 && dlog[0] == 9);
     ergo_defect_drop(d);

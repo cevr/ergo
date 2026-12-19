@@ -17,7 +17,7 @@
 # A (NAME, tier) pair has at most one row across oracle-wrong.txt and
 # known-found.txt. Any other failure of a listed program counts, and a tier a
 # row names that does not fail (agrees, is refused, or the program is gone)
-# makes the row stale: both fail the run (scripts/agreejudge judges them).
+# makes the row stale: both fail the run (the judge judges them).
 mapinsorder interp,native,rcnative disagree value a2 c3 b9 d4 -- the Go route folds a for over a Map at build time in ascending key order (internal/stage0/eval FoldValue runs one order, mapAscending, and never checks mapRanged as Run and RunMain do), and Go's own order at run time is random; the language's order is insertion (types.md, Loops and len 1; q419), which nb2 keeps
 evalorder interp,native,rcnative disagree value 21 166 44131 15 -- the Go route reads a variable late in call arguments and composite-literal elements: f(n, bump(), n) and []int{m, bumpm(), m} see the values the later calls left (it prints 666 and 44433 where the language gives 166 and 44131); the language evaluates left to right (docs/decisions.md 2026-12-03)
 interporder interp,native,rcnative disagree value 8 80 80 86 87 84 168 -- the Go route reads a variable late in an interpolation's parts: the \(n) part sees the add(-3) and scale(2) calls that follow it (it prints 168 there where the language gives 87); the language evaluates left to right (docs/decisions.md 2026-12-03)

@@ -1131,3 +1131,99 @@ func write[E](f mut Frame[E], b bound[E], c Cell) bool {
 		false
 	}
 }
+
+// TextTouchesOnlyTheField (OpenTUI gap 2): over drawn passes of a field
+// with its draft, a toggle flag and a Submit over the same draft, and
+// drawn texts into the field, the toggle and the Submit and presses of
+// the toggle and Submit, a text into the field becomes its draft, a text
+// into the toggle or the Submit changes nothing and sends nothing (a
+// Field is only an Input: a Toggle's flag and a Submit's draft take no
+// text), a press of the toggle flips its flag and sends nothing, and a
+// press of the Submit sends its signal and empties the draft.
+law TextTouchesOnlyTheField(seed int, steps int) {
+	let mut r = seeded(seed)
+	let mut fr = NewFrame[int]()
+	let view = func(f mut Frame[int], s int) {
+		Column(f, Plain()) {
+			let a = NewDraft(f, "")
+			Field(f, a, "f")
+			Text(f, a.Value)
+			let on = NewFlag(f, false)
+			Toggle(f, on, "t")
+			Submit(f, a, "send", 7) {
+				Text(f, "s")
+			}
+		}
+	}
+	let _ = Render(&fr, view, 0)
+	let mut draft = ""
+	let mut flag = false
+	let words = []string{"", "x", "yz"}
+	for _ in 0..(steps%16+16)%16+4 {
+		let col = Kids(&fr, Root(&fr))[0]
+		let field = Kids(&fr, col)[0]
+		let toggle = Kids(&fr, col)[2]
+		let send = Kids(&fr, col)[3]
+		let what = draw(&r, 5)
+		if what == 0 {
+			let t = words[draw(&r, words.Len())]
+			let h = Handle(&fr, Type[int]{Id: field, Text: t})
+			if h.Changed != (t != draft) || sent(h.Signal) != -1 {
+				return false
+			}
+			draft = t
+		} else if what == 1 {
+			let t = words[draw(&r, words.Len())]
+			let h = Handle(&fr, Type[int]{Id: toggle, Text: t})
+			if h.Changed || sent(h.Signal) != -1 {
+				return false
+			}
+		} else if what == 2 {
+			let t = if draft == "x" { "yz" } else { "x" }
+			let h = Handle(&fr, Type[int]{Id: send, Text: t})
+			if h.Changed || sent(h.Signal) != -1 {
+				return false
+			}
+		} else if what == 3 {
+			let h = Handle(&fr, Press[int]{Id: toggle})
+			if !h.Changed || sent(h.Signal) != -1 {
+				return false
+			}
+			flag = !flag
+		} else {
+			let h = Handle(&fr, Press[int]{Id: send})
+			if h.Changed != (draft != "") || sent(h.Signal) != 7 {
+				return false
+			}
+			draft = ""
+		}
+		let _ = Render(&fr, view, 0)
+		let mut ok = true
+		match NodeOf(&fr, field) {
+		case option.Some[Node[int]] as n:
+			match n.Value {
+			case InputNode as x:
+				ok = ok && x.Value == draft
+			case _:
+				ok = false
+			}
+		case option.None:
+			ok = false
+		}
+		match NodeOf(&fr, toggle) {
+		case option.Some[Node[int]] as n:
+			match n.Value {
+			case ToggleNode as x:
+				ok = ok && x.On == flag
+			case _:
+				ok = false
+			}
+		case option.None:
+			ok = false
+		}
+		if !ok {
+			return false
+		}
+	}
+	true
+}

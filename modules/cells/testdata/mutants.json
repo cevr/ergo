@@ -442,6 +442,39 @@
       ]
     },
     {
+      "name": "cells-host-steady-step-redraws-every-node",
+      "origin": "wf10 CELLS-HOST-STEADY-STEP-DRAWS-ONLY-WHAT-CHANGED",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tif needFull {\n\t\thostDrawFull(h)\n\t} else {\n\t\thostDrawIncremental(h, layoutWork)\n\t}\n",
+      "to": "\tif !needFull || needFull {\n\t\thostDrawFull(h)\n\t} else {\n\t\thostDrawIncremental(h, layoutWork)\n\t}\n",
+      "rule": "SteadyStepDrawsOnlyWhatChanged: a steady step draws only the dirty nodes instead of calling hostDrawFull on every frame.",
+      "killers": [
+        "modules/cells/host:law:SteadyStepDrawsOnlyWhatChanged"
+      ]
+    },
+    {
+      "name": "cells-host-shrunk-box-leaves-old-cells",
+      "origin": "wf10 CELLS-HOST-STEADY-STEP-DRAWS-ONLY-WHAT-CHANGED",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\t\tfor i in 0..h.ndirty {\n\t\t\tlet id = h.dirty[i]\n\t\t\tlet idx = hostSlotIf(h, id)\n\t\t\tif idx >= 0 && h.slots[idx].pass == h.drawPass {\n\t\t\t\thostBlankRect(h, &g, h.slots[idx].paint)\n\t\t\t}\n\t\t}\n",
+      "to": "\t\tfor i in 0..h.ndirty {\n\t\t\tlet id = h.dirty[i]\n\t\t\tlet idx = hostSlotIf(h, id)\n\t\t\tif idx < 0 && h.slots[idx].pass == h.drawPass {\n\t\t\t\thostBlankRect(h, &g, h.slots[idx].paint)\n\t\t\t}\n\t\t}\n",
+      "rule": "SteadyStepDrawsOnlyWhatChanged: when a dirty node shrinks or moves, its previously painted cells are blanked so no stale cells remain.",
+      "killers": [
+        "modules/cells/host:law:SteadyStepDrawsOnlyWhatChanged"
+      ]
+    },
+    {
+      "name": "cells-host-changed-look-not-redrawn",
+      "origin": "wf10 CELLS-HOST-STEADY-STEP-DRAWS-ONLY-WHAT-CHANGED",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\t\t\th.nodes[x.Id] = x.Node\n\t\t\thostMarkDirty(h, x.Id)\n",
+      "to": "\t\t\tlet sameText = match (old.Value, x.Node) {\n\t\t\tcase (ui.TextNode as a, ui.TextNode as b):\n\t\t\t\ta.Value == b.Value\n\t\t\tcase (_, _):\n\t\t\t\tfalse\n\t\t\t}\n\t\t\th.nodes[x.Id] = x.Node\n\t\t\tif !sameText {\n\t\t\t\thostMarkDirty(h, x.Id)\n\t\t\t}\n",
+      "rule": "SteadyStepDrawsOnlyWhatChanged: a ui.Set that changes a node's look while keeping its text unchanged still marks the node dirty and redraws it.",
+      "killers": [
+        "modules/cells/host:law:SteadyStepDrawsOnlyWhatChanged"
+      ]
+    },
+    {
       "name": "cells-grid-attach-widening-leaves-mark-unset",
       "origin": "wf10 CELLS-GRID-CONTINUATION-IS-A-STORED-MARK",
       "file": "modules/cells/grid/grid.ergo",
@@ -483,6 +516,50 @@
       "rule": "ContinuationMarkIsTheMeasuredOne: putting empty text on a non-continuation cell stores a space rather than a spurious continuation mark.",
       "killers": [
         "modules/cells/grid:law:ContinuationMarkIsTheMeasuredOne"
+      ]
+    },
+    {
+      "name": "cells-grid-damaged-skips-last-col",
+      "origin": "wf10 CELLS-GRID-FRAME-SCANS-ONLY-THE-DAMAGE",
+      "file": "modules/cells/grid/frame.ergo",
+      "from": "\t\t\t\tfor col in sc0..sc1 {\n",
+      "to": "\t\t\t\tfor col in sc0..sc1-1 {\n",
+      "rule": "DamagedFrameIsTheWholeFrame: FrameDamagedBytes visits every column up to sc1 (including the damaged row's last column), not stopping one column short.",
+      "killers": [
+        "modules/cells/grid:law:DamagedFrameIsTheWholeFrame"
+      ]
+    },
+    {
+      "name": "cells-grid-damaged-visits-rect-order",
+      "origin": "wf10 CELLS-GRID-FRAME-SCANS-ONLY-THE-DAMAGE",
+      "file": "modules/cells/grid/frame.ergo",
+      "from": "\tif m > 1 {\n\t\tframeSortRects(&d.clipped, m)\n\t}\n",
+      "to": "\tif false {\n\t\tframeSortRects(&d.clipped, m)\n\t}\n",
+      "rule": "DamagedFrameIsTheWholeFrame: FrameDamagedBytes sorts clipped rectangles so cells are visited in row order, matching FrameBytes byte-for-byte, rather than in rectangle input order.",
+      "killers": [
+        "modules/cells/grid:law:DamagedFrameIsTheWholeFrame"
+      ]
+    },
+    {
+      "name": "cells-host-damage-omits-uncovered-cells",
+      "origin": "wf10 CELLS-GRID-FRAME-SCANS-ONLY-THE-DAMAGE",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tif any {\n\t\thostPushDamage(h, Rect{C: c0, R: r0, W: c1 - c0, H: r1 - r0})\n\t}\n",
+      "to": "\tif any && false {\n\t\thostPushDamage(h, Rect{C: c0, R: r0, W: c1 - c0, H: r1 - r0})\n\t}\n",
+      "rule": "HostFrameIsTheWholeDiff: hostBlankRect records the uncovered rectangle of a moved, shrunk, or removed box in this frame's damage so FrameDamagedBytes emits the blanks.",
+      "killers": [
+        "modules/cells/host:law:HostFrameIsTheWholeDiff"
+      ]
+    },
+    {
+      "name": "cells-host-passes-damage-after-resize",
+      "origin": "wf10 CELLS-GRID-FRAME-SCANS-ONLY-THE-DAMAGE",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tlet (cells, n) = grid.FrameBytes(&h.frameBuf, was, g, h.depth)\n",
+      "to": "\tlet (cells, n) = if was.Cols > 0 && (was.Cols != g.Cols || was.Rows != g.Rows) { grid.FrameDamagedBytes(&h.frameBuf, was, g, h.depth, &h.frameDamage) } else { grid.FrameBytes(&h.frameBuf, was, g, h.depth) }\n",
+      "rule": "HostFrameIsTheWholeDiff: after a resize, hostDrawFull compares the whole grid with grid.FrameBytes instead of passing stale damage to FrameDamagedBytes.",
+      "killers": [
+        "modules/cells/host:law:HostFrameIsTheWholeDiff"
       ]
     }
   ]

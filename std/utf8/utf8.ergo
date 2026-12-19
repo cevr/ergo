@@ -1,16 +1,12 @@
 // Package utf8 reads and writes the UTF-8 sequences of text (docs/spec/
-// stdlib.md, strings and strconv). It is Go's unicode/utf8, bound through
-// import go as a user binds it (NP4f), but for three runtime/v1 bodies:
-// RuneText is Go's string(r) until PRIM, and DecodeRuneInString and
-// AppendRune until their import go form counts within 1.02 of the body
-// (std-go-share.txt names why).
-
-import go unicode
-import go unicode/utf8
+// stdlib.md, strings and strconv). Its validation, counting, encoding
+// and Unicode character classes are the Ergo bodies in native.ergo; decod-
+// ing, appending and the text of a rune are the three runtime/v1 bodies
+// it binds.
 
 // RuneCount is the number of runes in s. Each byte of an invalid sequence
 // counts as one rune (U+FFFD), as in Go.
-func RuneCount(s string) int { utf8.RuneCountInString(s) }
+func RuneCount(s string) int { runeCount(s) }
 
 // Decoded is the first rune of a text and its size in bytes: Go's two
 // results of DecodeRuneInString as one record.
@@ -34,15 +30,15 @@ extern go github.com/cevr/ergo/runtime/v1.UTF8AppendRune func AppendRune(p []byt
 extern go github.com/cevr/ergo/runtime/v1.UTF8String func String(b []byte) string
 
 // ValidString reports whether s is all valid UTF-8.
-func ValidString(s string) bool { utf8.ValidString(s) }
+func ValidString(s string) bool { validString(s) }
 
 // ValidRune reports whether r can be written as UTF-8: not a surrogate,
 // not negative and at most U+10FFFF.
-func ValidRune(r rune) bool { utf8.ValidRune(r) }
+func ValidRune(r rune) bool { validRune(r) }
 
 // RuneLen is the number of bytes of the UTF-8 text of r, or -1 when r is
 // not valid.
-func RuneLen(r rune) int { utf8.RuneLen(r) }
+func RuneLen(r rune) int { runeLen(r) }
 
 // RuneLenIsTextLenOrMinusOne: a valid rune's length is its text's length
 // and an invalid rune's is -1.
@@ -57,26 +53,26 @@ law RuneLenIsTextLenOrMinusOne(r rune, k int) {
 
 // IsDigit reports whether r is a decimal digit (Unicode class Nd), as
 // Go's unicode.IsDigit: "٣" is a digit too.
-func IsDigit(r rune) bool { unicode.IsDigit(r) }
+func IsDigit(r rune) bool { isDigit(r) }
 
 // IsLetter reports whether r is a letter (Unicode category L), as Go's
 // unicode.IsLetter.
-func IsLetter(r rune) bool { unicode.IsLetter(r) }
+func IsLetter(r rune) bool { isLetter(r) }
 
-func IsUpper(r rune) bool { unicode.IsUpper(r) }
+func IsUpper(r rune) bool { isUpper(r) }
 
 // IsSpace reports whether r is white space as Go's unicode.IsSpace
 // defines it: '\t', '\n', '\v', '\f', '\r', ' ', U+0085, U+00A0, and
 // the Unicode class Z beyond Latin-1.
-func IsSpace(r rune) bool { unicode.IsSpace(r) }
+func IsSpace(r rune) bool { isSpace(r) }
 
 // IsPunct reports whether r is a punctuation character (Unicode
 // category P), as Go's unicode.IsPunct defines it.
-func IsPunct(r rune) bool { unicode.IsPunct(r) }
+func IsPunct(r rune) bool { isPunct(r) }
 
 // IsSymbol reports whether r is a symbol character (Unicode category
 // S), as Go's unicode.IsSymbol defines it.
-func IsSymbol(r rune) bool { unicode.IsSymbol(r) }
+func IsSymbol(r rune) bool { isSymbol(r) }
 
 // IsDigitLetterUpperSpaceAreGos: the exported digit, letter, upper and
 // space tests equal the native tables on runes of every drawn class, and

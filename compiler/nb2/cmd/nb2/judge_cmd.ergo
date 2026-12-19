@@ -1,4 +1,4 @@
-// The judge subcommand: scripts/agreejudge's command in the nb2 driver, so
+// The judge subcommand: the judge command in the nb2 driver, so
 // compiler/nb2/nb2laws.sh and nb2agree.sh judge a run without building a
 // Go program. compiler/nb2/judgecmd.Run holds the flags, the files and the
 // exit codes; this file passes it the arguments after "judge" and returns
@@ -11,7 +11,7 @@ import io
 import rand
 
 // judgeCommand runs "nb2 judge ARGS": args is the driver's argument list
-// from the word "judge" on. It exits as scripts/agreejudge does: 0 when
+// from the word "judge" on. It exits as the judge command does: 0 when
 // the judge passes the run, 1 when it fails it, 2 on a bad flag, an
 // unreadable file or a malformed input (judgecmd.Run printed the reason).
 func judgeCommand(args []string) int needs fs.Files | io.Stdout | io.Stderr {
