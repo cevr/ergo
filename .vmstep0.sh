@@ -1,0 +1,1 @@
+git grep -q 'law RefFieldNativeAgrees' -- compiler/nb2/emit || { echo 'missing law RefFieldNativeAgrees in compiler/nb2/emit'; exit 1; }; timeout 3600s sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd compiler && ../bin/ergo test --fresh -j 2 -k "(^|[.])RefFieldNativeAgrees\$" ./nb2/emit'
