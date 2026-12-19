@@ -265,7 +265,9 @@ func tsmapRelPath(root string, path string) string {
 }
 
 // tsmapWorkdir is Serve's Process: the CLI's workDir as the working
-// directory, with no arguments or environment of its own.
+// directory, with no arguments or environment of its own. Getwd fails
+// NoWorkdir for a dir that is not absolute, so every value of the type
+// holds os.Process's GetwdIsAbsolute.
 type tsmapWorkdir { dir string } implements os.Process
 
 func Args(_ tsmapWorkdir) []string { []string{} }
@@ -274,7 +276,12 @@ func Getenv(_ tsmapWorkdir, _ string) option.Option[string] { option.None }
 
 func Environ(_ tsmapWorkdir) Map[string, string] { Map[string, string]{} }
 
-func Getwd(w tsmapWorkdir) string fails os.NoWorkdir { w.dir }
+func Getwd(w tsmapWorkdir) string fails os.NoWorkdir {
+	if !filepath.IsAbs(w.dir) {
+		return os.NoWorkdir{Message: "tsmap: the working directory \"" + w.dir + "\" is not absolute"}
+	}
+	w.dir
+}
 
 // tsmapRefusal names a construct of the checked package whose fact this
 // builder does not carry yet (each is a Left row of the unit).
