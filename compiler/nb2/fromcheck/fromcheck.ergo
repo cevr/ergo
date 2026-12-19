@@ -170,9 +170,9 @@ type Fb {
 	refs  Map[int, int],
 	pins  Map[int, bool],
 	stays Map[int, bool],
-	// muts is the function's mut parameters (their locals), and mutSlots
-	// those a staying frame shares: each parameter's local to the ref of
-	// its slot, read back into the parameter at each exit (shareParam).
+	// muts and mutSlots are empty: a mut parameter is a ref to its
+	// caller's place in refs (Func), so no lowering fills them; rangefunc
+	// and closures still name them, and genericlaws calls mutsBack.
 	muts     Map[int, bool],
 	mutSlots Map[int, int],
 	selfLoc  int,
@@ -481,9 +481,7 @@ func Package(pb mut Pb, at int) Counts fails Refused {
 // layout share an instance) except where sigExact keeps a type
 // argument's identity, queued to lower when new.
 func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
-	let exact = try sigExact(pb, pkg, fn, targs.Len())
-	let sig = try callsInstanceSigKey(pb, pkg, fn, targs)
-	let key = instanceKey(pb.tab, pb.paths[pkg], fn, targs, exact, sig)
+	let key = try refKey(pb, pkg, fn, targs)
 	match pb.byKey.Get(key) {
 	case option.Some as i:
 		return i.Value
@@ -611,6 +609,63 @@ func constraintHasMethods(d load.Typed, p syntax.Parsed, c dense.ID[syntax.Node]
 	true
 }
 
+// refKey is the key funcRef gives function fn of package pkg
+// instantiated at targs.
+func refKey(pb mut Pb, pkg int, fn int, targs []int) string fails Refused {
+	let exact = try sigExact(pb, pkg, fn, targs.Len())
+	let sig = try callsInstanceSigKey(pb, pkg, fn, targs)
+	instanceKey(pb.tab, pb.paths[pkg], fn, targs, exact, sig)
+}
+
+// placeKey is the key (and the name) of the by-place twin of the function
+// whose key is key: the function whose mut parameters are refs to the
+// caller's places (mir.RefOf, MutArgs all false), as Go's pointers are.
+// The twin holds the function's one lowered body; the function's own key
+// is then a copy-out entry over it (copyOutEntry) for the routes that
+// still call it with values and copy back (interface providers, extern
+// forwarders, handles). The twin is a stage: once no caller of the
+// copy-out key is left, the entry goes and the twin takes the key.
+func placeKey(key string) string { key + "#place" }
+
+// placeAt is the index of the by-place twin of the function whose key is
+// key, its slot made (unlowered) when new; Func fills it when it lowers
+// the function.
+func placeAt(pb mut Pb, key string, byLayout bool) int {
+	let tk = placeKey(key)
+	match pb.byKey.Get(tk) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let at = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(tk, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), ByLayout: byLayout})
+	pb.keys = pb.keys.Append(tk)
+	pb.byKey = pb.byKey.Put(tk, at)
+	at
+}
+
+// callRef is the function a direct call of function fn of package pkg
+// at targs names: funcRef's, or, when fn takes a mut parameter, its
+// by-place twin (placeKey), to which the call passes each mut argument's
+// place (mutPlace).
+func callRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
+	let k = try funcRef(pb, pkg, fn, targs)
+	if !anyMut(try sigMuts(pb, pkg, fn)) {
+		return k
+	}
+	placeAt(pb, pb.keys[k], targs.Len() > 0)
+}
+
+// anyMut is whether the mut mask muts lends any argument.
+func anyMut(muts []bool) bool {
+	for m in muts {
+		if m {
+			return true
+		}
+	}
+	false
+}
+
 // sigMuts is the mut mask of function fn of package pkg read from its
 // signature alone, as Func gives it to the lowered body (a bare law's
 // Self first): a placeholder no body has filled yet (a callee in a
@@ -677,7 +732,13 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	case option.Some as b:
 		b.Value
 	case option.None:
-		return try externFunc(pb, pkg, fn, targs)
+		let ef = try externFunc(pb, pkg, fn, targs)
+		let em = try sigMuts(pb, pkg, fn)
+		if anyMut(em) {
+			let k = try funcRef(pb, pkg, fn, targs)
+			pb.funcs[placeAt(pb, pb.keys[k], targs.Len() > 0)] = try placeOverCopy(pb, pkg, f.File, f.Decl, targs, ef, em, k)
+		}
+		return ef
 	}
 	// A test body that withs a context whose header row lists the runner's
 	// TestAmbient keeps it as one more parameter, bound to the case's folder
@@ -691,14 +752,18 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	let extra = bindBareSelf(pb.self, p, f, s, ops[0:n], &fb)
 	for i in 0..n {
 		let t = try typeIn(pb, pkg, ops[i], targs)
-		let l = newLocal(&fb, t)
-		if store.KindOfType(s, ops[i]) == store.KPointer {
-			fb.muts = fb.muts.Put(l, true)
-		}
+		// A mut parameter is its caller's place: a ref to it, read and
+		// written through (mir.RefOf; the by-place twin, placeKey).
+		let byRef = store.KindOfType(s, ops[i]) == store.KPointer
+		let l = newLocal(&fb, if byRef { mir.RefOf(&pb.tab, t) } else { t })
 		if i < f.Names.Len() {
 			match dense.Unpack(f.Names[i]) {
 			case option.Some as nm:
-				fb.vars = fb.vars.Put(try pnodeIx(pb, &fb, nm.Value), l)
+				let k = try pnodeIx(pb, &fb, nm.Value)
+				fb.vars = fb.vars.Put(k, l)
+				if byRef {
+					fb.refs = fb.refs.Put(k, t)
+				}
 			case option.None:
 			}
 		}
@@ -729,12 +794,94 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		fb.open = false
 	}
 	try lowerBody(pb, &fb, body)
-	mutsBack(&fb)
 	let mut muts = []bool{}
+	let mut lent = []bool{}
 	for i in 0..fb.params {
 		muts = muts.Append(i >= extra && i-extra < n && store.KindOfType(s, ops[i-extra]) == store.KPointer)
+		lent = lent.Append(false)
 	}
-	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(p, f.Name), fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos, CodePos: fb.codePos}
+	let name = pb.paths[pkg] + "." + syntax.NameText(p, f.Name)
+	let lowered = mir.Func{..mir.NewFunc(name, fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: lent, Pos: fb.pos, CodePos: fb.codePos}
+	if !anyMut(muts) {
+		return lowered
+	}
+	// The body is the by-place twin's; the function's own key is the
+	// copy-out entry over it.
+	let at = placeAt(pb, try refKey(pb, pkg, fn, targs), targs.Len() > 0)
+	pb.funcs[at] = mir.Func{..lowered, Name: placeKey(name), ByLayout: targs.Len() > 0}
+	try copyOutEntry(pb, pkg, f.File, f.Decl, targs, lowered, muts, at)
+}
+
+// copyOutEntry is the copy-out entry of the function whose by-place twin
+// (index twin) is body, its mut mask muts: each mut parameter, a value
+// the caller writes back (MutArgs), is stored in a pinned slot, the twin
+// is called with the slot's ref, and the slot is read back into the
+// parameter at both exits of the call (a lendBack, lendSlot). A stage:
+// see placeKey.
+func copyOutEntry(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], targs []int, body mir.Func, muts []bool, twin int) mir.Func fails Refused {
+	let mut fb = try newFb(pb, pkg, file, targs, body.Params)
+	fb.pos = body.Pos
+	fb.result = body.Result
+	fb.failset = body.Fails
+	for i in 0..body.Params {
+		let t = body.Locals[i]
+		let _ = newLocal(&fb, if muts[i] { pb.tab.Types[t].Elem } else { t })
+	}
+	let mark = fb.backs.Len()
+	let mut args = []int{}
+	for i in 0..body.Params {
+		if !muts[i] {
+			args = args.Append(i)
+			continue
+		}
+		args = args.Append(lendSlot(pb, &fb, i))
+	}
+	let d = newLocal(&fb, body.Result)
+	try fallibleCall(pb, &fb, decl, mir.Ins{..ins(mir.OCall, d, twin, -1, -1), Xs: args}, body.Fails, mark)
+	emit(&fb, ins(mir.ORet, -1, if body.Result == mir.TUnit { -1 } else { d }, -1, -1))
+	mir.Func{..mir.NewFunc(body.Name, body.Params, fb.locals, body.Result, body.Fails, fb.code, fb.labels), MutArgs: muts, Pos: body.Pos, CodePos: fb.codePos}
+}
+
+// placeOverCopy is the by-place twin of the extern ef (index k), whose
+// mut mask is muts: each mut parameter is a ref to the caller's place,
+// read into a local the extern is called with (copy-out, its MutArgs)
+// and stored back through the ref at both exits of the call. The extern
+// keeps the convention its runtime side has.
+func placeOverCopy(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], targs []int, ef mir.Func, muts []bool, k int) mir.Func fails Refused {
+	let mut fb = try newFb(pb, pkg, file, targs, ef.Params)
+	fb.pos = ef.Pos
+	fb.result = ef.Result
+	fb.failset = ef.Fails
+	for i in 0..ef.Params {
+		let t = ef.Locals[i]
+		let _ = newLocal(&fb, if i < muts.Len() && muts[i] { mir.RefOf(&pb.tab, t) } else { t })
+	}
+	let mark = fb.backs.Len()
+	let mut args = []int{}
+	for i in 0..ef.Params {
+		if i >= muts.Len() || !muts[i] {
+			args = args.Append(i)
+			continue
+		}
+		// The place's value is moved out for the call (the place
+		// emptied) and stored back at both exits, so the extern writes a
+		// value with one holder.
+		let v = newLocal(&fb, ef.Locals[i])
+		emit(&fb, ins(mir.ORefLoad, v, i, -1, -1))
+		let z = newLocal(&fb, ef.Locals[i])
+		emit(&fb, ins(mir.OZero, z, -1, -1, -1))
+		emit(&fb, ins(mir.ORefStore, -1, i, z, -1))
+		fb.backs = fb.backs.Append(back{into: i, from: v, field: -1, index: refBack})
+		args = args.Append(v)
+	}
+	let d = newLocal(&fb, ef.Result)
+	try fallibleCall(pb, &fb, decl, mir.Ins{..ins(mir.OCall, d, k, -1, -1), Xs: args}, ef.Fails, mark)
+	emit(&fb, ins(mir.ORet, -1, if ef.Result == mir.TUnit { -1 } else { d }, -1, -1))
+	let mut lent = []bool{}
+	for _ in 0..ef.Params {
+		lent = lent.Append(false)
+	}
+	mir.Func{..mir.NewFunc(placeKey(ef.Name), ef.Params, fb.locals, ef.Result, ef.Fails, fb.code, fb.labels), MutArgs: lent, Pos: ef.Pos, CodePos: fb.codePos, ByLayout: targs.Len() > 0}
 }
 
 // sides is a package's typing by node: each expression's type, and the

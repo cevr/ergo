@@ -220,7 +220,7 @@ func bareOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	}
 	let rt = try typeIn(pb, op.Pkg, ops[np], fullTargs)
 	let failset = try failsOf(pb, op.Pkg, ops[np+1], fullTargs)
-	let r = try funcRef(pb, op.Pkg, op.Fn, fullTargs)
+	let r = try callRef(pb, op.Pkg, op.Fn, fullTargs)
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
 	option.Some{Value: d}
