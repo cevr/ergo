@@ -103,6 +103,18 @@ let NatBase64EncodeToString = uint32(284)
 let NatCrc32Update = uint32(285)
 // NatCrc32ChecksumIEEE computes IEEE CRC-32 over []byte.
 let NatCrc32ChecksumIEEE = uint32(286)
+// NatSha256Sum is std sha256.Sum: the SHA-256 digest of a string, as a
+// string, charged once per 64-byte block.
+let NatSha256Sum = uint32(361)
+// NatCrc32Checksum is std crc32.Checksum: the IEEE CRC-32 of a string,
+// charged once per 64 bytes.
+let NatCrc32Checksum = uint32(362)
+// NatCrc32UpdateText is std crc32.Update: an IEEE CRC-32 carried over a
+// string, charged once per 64 bytes.
+let NatCrc32UpdateText = uint32(363)
+
+// NatRpcTagged implements std/rpc's Tagged: object text with _tag first.
+let NatRpcTagged = uint32(364)
 
 // NatFilepathJoin joins path segments.
 let NatFilepathJoin = uint32(287)
@@ -1111,6 +1123,11 @@ func crc32ChecksumBytes(bs []byte) uint32 {
 	crc32.ChecksumBytes(bs)
 }
 
+// nativesPureBlockCost is the steps a digest native charges for n bytes:
+// one, and one per block of the given size it compresses, as a native
+// cannot loop.
+func nativesPureBlockCost(n int, block int) uint64 { uint64(1 + n/block) }
+
 // EvalDigestNativesAgreeWithStd: the evaluator's digest helpers agree with
 // the std digests they wrap, on generated text and starting checksums.
 law EvalDigestNativesAgreeWithStd(s string, crc uint32) {
@@ -1398,6 +1415,7 @@ func ResolveRound2PureNativeID(fullName string) uint32 {
 	if fullName == "json.open" { return NatJsonOpen }
 	if fullName == "json.openChecked" { return NatJsonOpenChecked }
 	if fullName == "json.settleText" { return NatJsonSettleText }
+	if fullName == "rpc.Tagged" { return NatRpcTagged }
 	if fullName == "toml.parse" { return NatTomlParse }
 	if fullName == "csv.ReadAll" { return NatCsvReadAll }
 	if fullName == "csv.Format" { return NatCsvFormat }
@@ -1606,12 +1624,37 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 	if id == NatSha1Sum {
 		let s = ReadStr(prog.Arena, args[0])
 		let sum = sha1SumBytes(strings.Bytes(s))
-		return (AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(sum)), UnitVal(), "", uint64(1 + s.Len()))
+		return (AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(sum)), UnitVal(), "", nativesPureBlockCost(s.Len(), 64))
 	}
 	if id == NatSha512Sum {
 		let s = ReadStr(prog.Arena, args[0])
 		let sum = sha512SumBytes(strings.Bytes(s))
-		return (AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(sum)), UnitVal(), "", uint64(1 + s.Len()))
+		return (AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(sum)), UnitVal(), "", nativesPureBlockCost(s.Len(), 128))
+	}
+	if id == NatSha256Sum {
+		let s = ReadStr(prog.Arena, args[0])
+		return (AllocStrVal(&prog.Arena, TypeString, sha256.Sum(s)), UnitVal(), "", nativesPureBlockCost(s.Len(), 64))
+	}
+	if id == NatCrc32Checksum {
+		let s = ReadStr(prog.Arena, args[0])
+		return (MakeIntVal(prog.Types, TypeUint32, uint64(crc32.Checksum(s))), UnitVal(), "", nativesPureBlockCost(s.Len(), 64))
+	}
+	if id == NatCrc32UpdateText {
+		let s = ReadStr(prog.Arena, args[1])
+		let next = crc32.Update(uint32(args[0].Data), s)
+		return (MakeIntVal(prog.Types, TypeUint32, uint64(next)), UnitVal(), "", nativesPureBlockCost(s.Len(), 64))
+	}
+	if id == NatRpcTagged {
+		let tag = ReadStr(prog.Arena, args[0])
+		let object = ReadStr(prog.Arena, args[1])
+		let rest = strings.TrimSpace(object)
+		if rest.Len() < 2 || rest[0] != byte('{') {
+			return (UnitVal(), UnitVal(), "RpcError: rpc.Tagged: not an object: " + object, uint64(1 + tag.Len() + object.Len()))
+		}
+		let inner = strings.TrimSpace(rest[1:rest.Len()])
+		let tail = if inner == "}" { "}" } else { "," + inner }
+		let text = "{\"_tag\":" + JsonQuote(tag, false) + tail
+		return (AllocStrVal(&prog.Arena, TypeString, text), UnitVal(), "", uint64(1 + tag.Len() + object.Len()))
 	}
 	if id == NatSha256Sum256 {
 		let (bs, _, ok) = readBytesFromSlice(prog.Arena, args[0])
@@ -1623,7 +1666,7 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		for i in 0..32 {
 			elems = elems.Append(MakeIntVal(prog.Types, TypeUint8, uint64(arr[i])))
 		}
-		return (MakeArrayVal(&prog.Arena, TypeBytes, elems), UnitVal(), "", uint64(1 + bs.Len()))
+		return (MakeArrayVal(&prog.Arena, TypeBytes, elems), UnitVal(), "", nativesPureBlockCost(bs.Len(), 64))
 	}
 	if id == NatHmacSum1 || id == NatHmacSum256 || id == NatHmacSum512 {
 		let alg = if id == NatHmacSum256 { int64(256) } else if id == NatHmacSum512 { int64(512) } else { int64(1) }
@@ -1711,14 +1754,14 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 			return (UnitVal(), UnitVal(), "hash/crc32.Update of unsupported table or bytes", uint64(1))
 		}
 		let next = crc32UpdateBytes(crc, bs)
-		return (MakeIntVal(prog.Types, TypeUint32, uint64(next)), UnitVal(), "", uint64(1 + bs.Len()))
+		return (MakeIntVal(prog.Types, TypeUint32, uint64(next)), UnitVal(), "", nativesPureBlockCost(bs.Len(), 64))
 	}
 	if id == NatCrc32ChecksumIEEE {
 		let (bs, _, ok) = readBytesFromSlice(prog.Arena, args[0])
 		if !ok {
 			return (UnitVal(), UnitVal(), "hash/crc32.ChecksumIEEE of unsupported bytes", uint64(1))
 		}
-		return (MakeIntVal(prog.Types, TypeUint32, uint64(crc32ChecksumBytes(bs))), UnitVal(), "", uint64(1 + bs.Len()))
+		return (MakeIntVal(prog.Types, TypeUint32, uint64(crc32ChecksumBytes(bs))), UnitVal(), "", nativesPureBlockCost(bs.Len(), 64))
 	}
 	if id == NatFilepathJoin {
 		let n = int(ReadSliceLen(prog.Arena, args[0]))
@@ -2104,5 +2147,56 @@ law PureNativesJsonFloatBase64AndDurationDivideAgree(a int, b int) {
 		let (cq, cdef) = pureNativeDivide(&prog, &na, cid, int64(a), int64(b))
 		assert cdef == "" && cq == expected
 	}
+	true
+}
+
+func rpcTaggedOutcome(prog mut Program, na mut NativeObjArena, id uint32, tag string, object string) string {
+	let tagV = AllocStrVal(&prog.Arena, TypeString, tag)
+	let objV = AllocStrVal(&prog.Arena, TypeString, object)
+	let (res, fl, defect, _) = InvokePureNativeWithEnv(prog, na, false, id, []uint32{}, []Val{tagV, objV})
+	if defect != "" {
+		return "defect:" + defect
+	}
+	if fl.Tag != TagUnit {
+		return "fail"
+	}
+	"ok:" + ReadStr(prog.Arena, res)
+}
+
+func rpcTaggedSpec(tag string, object string) string {
+	let rest = strings.TrimSpace(object)
+	if rest.Len() < 2 || rest[0] != byte('{') {
+		return "defect:RpcError: rpc.Tagged: not an object: " + object
+	}
+	let inner = strings.TrimSpace(rest[1:rest.Len()])
+	let tail = if inner == "}" { "}" } else { "," + inner }
+	"ok:{\"_tag\":" + JsonQuote(tag, false) + tail
+}
+
+// EvalRpcTaggedNativeAgreesWithGo: the evaluator resolves std/rpc's
+// extern Tagged by its std name and runs the native with runtime/v1's
+// RPCTagged semantics std/rpc's own laws state: "_tag" is the first
+// member with tag quoted as a JSON string, object's outer space is
+// trimmed, its members follow the tag separated by a comma, an empty
+// object has no comma, and a text that is not an object is the RpcError
+// defect naming the object.
+law EvalRpcTaggedNativeAgreesWithGo(tag string, object string, k int) {
+	let mut prog = NewProgram()
+	let mut na = NewNativeObjArena()
+	let id = ResolveStdNativeID("rpc", "Tagged")
+	assert id == NatRpcTagged
+	assert ResolveStdNativeID("std/rpc", "Tagged") == NatRpcTagged
+	assert ResolveStdNativeID("github.com/cevr/ergo/std/rpc", "Tagged") == NatRpcTagged
+	let objects = []string{"{}", " { } ", "{\"a\":1}", "\t{\"a\":1,\"b\":[2]}\n", "{ \"x\" : null }"}
+	let o = objects[((k%objects.Len())+objects.Len())%objects.Len()]
+	let odd = tag + "\"\\\n\u0001é"
+	assert rpcTaggedOutcome(&prog, &na, id, tag, o) == rpcTaggedSpec(tag, o)
+	assert rpcTaggedOutcome(&prog, &na, id, odd, o) == rpcTaggedSpec(odd, o)
+	assert rpcTaggedOutcome(&prog, &na, id, tag, object) == rpcTaggedSpec(tag, object)
+	assert rpcTaggedOutcome(&prog, &na, id, tag, "{}") == "ok:{\"_tag\":"+JsonQuote(tag, false)+"}"
+	assert rpcTaggedOutcome(&prog, &na, id, tag, "[]") == "defect:RpcError: rpc.Tagged: not an object: []"
+	assert rpcTaggedOutcome(&prog, &na, id, tag, "null") == "defect:RpcError: rpc.Tagged: not an object: null"
+	assert rpcTaggedOutcome(&prog, &na, id, tag, "{") == "defect:RpcError: rpc.Tagged: not an object: {"
+	assert rpcTaggedOutcome(&prog, &na, id, tag, "") == "defect:RpcError: rpc.Tagged: not an object: "
 	true
 }

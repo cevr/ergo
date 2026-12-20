@@ -17,6 +17,8 @@ type TaskDecl {
 	Steps []string,
 	After []string,
 	Env   []string,
+	// Memory is the size word of the task's memory line ("16G"); "" with none.
+	Memory string,
 }
 
 // WorkFile describes a parsed ergo.work workspace manifest.
@@ -113,7 +115,7 @@ func ParseWorkFile(text string, file string) WorkFile fails ParseError {
 				return ParseError{File: file, Line: lineNo, Message: "duplicate task: " + name}
 			}
 			taskIdx = taskIdx.Put(name, uint32(tasks.Len()))
-			tasks = tasks.Append(TaskDecl{Name: name, Steps: words[2:words.Len()], After: []string{}, Env: []string{}})
+			tasks = tasks.Append(TaskDecl{Name: name, Steps: words[2:words.Len()], After: []string{}, Env: []string{}, Memory: ""})
 			taskLines = taskLines.Append(lineNo)
 		} else if head == "after" {
 			if words.Len() < 3 {
@@ -146,6 +148,26 @@ func ParseWorkFile(text string, file string) WorkFile fails ParseError {
 			for ev in words[2:words.Len()] {
 				t.Env = t.Env.Append(ev)
 			}
+			tasks[ti] = t
+		} else if head == "memory" {
+			if words.Len() != 3 {
+				return ParseError{File: file, Line: lineNo, Message: "memory expects task name and one size"}
+			}
+			let name = words[1]
+			let ti = match taskIdx.Get(name) {
+			case option.Some[uint32] as s:
+				int(s.Value)
+			case option.None:
+				return ParseError{File: file, Line: lineNo, Message: "memory names unknown task: " + name}
+			}
+			if !workSizeWord(words[2]) {
+				return ParseError{File: file, Line: lineNo, Message: "memory size is not digits and K, M, G or T: " + words[2]}
+			}
+			let mut t = tasks[ti]
+			if t.Memory != "" {
+				return ParseError{File: file, Line: lineNo, Message: "duplicate memory for task: " + name}
+			}
+			t.Memory = words[2]
 			tasks[ti] = t
 		} else {
 			return ParseError{File: file, Line: lineNo, Message: "unknown directive: " + head}
@@ -291,8 +313,30 @@ func FormatWorkFile(wf WorkFile) string {
 			}
 			out = out + "\n"
 		}
+		if t.Memory != "" {
+			out = out + "memory " + t.Name + " " + t.Memory + "\n"
+		}
 	}
 	out
+}
+
+// workSizeWord reports whether s is a memory line's size: a number with
+// no leading zero and one unit letter, K, M, G or T ("512M", "16G").
+func workSizeWord(s string) bool {
+	let n = s.Len()
+	if n < 2 || s[0] < 49 || s[0] > 57 {
+		return false
+	}
+	let unit = s.Slice(n-1, n)
+	if unit != "K" && unit != "M" && unit != "G" && unit != "T" {
+		return false
+	}
+	for i in 1..(n - 1) {
+		if s[i] < 48 || s[i] > 57 {
+			return false
+		}
+	}
+	true
 }
 
 // WorkSkipsPath reports whether relDir falls inside any directory listed in wf.Skips.
@@ -332,7 +376,7 @@ law WorkFileRoundtrip(version int) {
 			GenDecl{Name: "linked", Command: []string{"go", "run", "./scripts/linked"}, Reads: []string{"compiler"}},
 		},
 		Tasks: []TaskDecl{
-			TaskDecl{Name: "unit", Steps: []string{"ergo", "test", "./..."}, After: []string{}, Env: []string{"ERGO_FALLBACK"}},
+			TaskDecl{Name: "unit", Steps: []string{"ergo", "test", "./..."}, After: []string{}, Env: []string{"ERGO_FALLBACK"}, Memory: "16G"},
 		},
 	}
 	let formatted = FormatWorkFile(wf)
@@ -340,7 +384,26 @@ law WorkFileRoundtrip(version int) {
 	case ParseError:
 		return false
 	}
-	parsed.Version == v && parsed.Skips.Len() == 1 && parsed.Gens.Len() == 1 && parsed.Gens[0].Reads.Len() == 1 && parsed.Tasks.Len() == 1
+	parsed.Version == v && parsed.Skips.Len() == 1 && parsed.Gens.Len() == 1 && parsed.Gens[0].Reads.Len() == 1 && parsed.Tasks.Len() == 1 && parsed.Tasks[0].Memory == "16G"
+}
+
+// ParseWorkFileMemoryLine: a memory line gives a declared task one size;
+// a line naming no task above it, a size that is none, or a second line is
+// the parser's error, as stage 0's parseWorkFile refuses them.
+test ParseWorkFileMemoryLine {
+	let ok = ParseWorkFile("version 3\ntask vet go vet ./...\nmemory vet 16G\n", "ergo.work") catch {
+	case ParseError:
+		assert false
+		return
+	}
+	assert ok.Tasks[0].Memory == "16G" && ok.Tasks[0].Steps == []string{"go", "vet", "./..."}
+	for text in []string{"version 3\nmemory ghost 8G\n", "version 3\ntask vet go vet\nmemory vet 08G\n", "version 3\ntask vet go vet\nmemory vet 16\n", "version 3\ntask vet go vet\nmemory vet 8G\nmemory vet 8G\n"} {
+		let refused = ParseWorkFile(text, "ergo.work") catch {
+		case ParseError:
+			WorkFile{Version: 99, Skips: []string{}, Gens: []GenDecl{}, Tasks: []TaskDecl{}}
+		}
+		assert refused.Version == 99
+	}
 }
 
 test ParseWorkFileRepoAndCycleRejections {

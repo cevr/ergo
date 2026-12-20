@@ -201,6 +201,8 @@ func emitCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		try makeClosure(c, e, ins)
 	} else if op == mir.OCallClo {
 		try callClosure(c, e, ins)
+	} else if op == mir.OCCall && c.arch == objfmt.ArchX86_64 {
+		try externCCall(c, e, ins)
 	} else {
 		return refuse(*c, opName(op), "not emitted yet (E3: calls)")
 	}

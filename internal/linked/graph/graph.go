@@ -11655,17 +11655,8 @@ func (a *ergo__opstextAsText) Uint(_ *rt.Task, p uint64) {
 	(&a.v).Uint(p)
 }
 
-func (a *ergo__opstextAsText) Float(t *rt.Task, p float64) {
-	e := a.env
-	if e == nil || e.task != t {
-		c := ergo__Env{task: t}
-		if e != nil {
-			c = *e
-			c.task = t
-		}
-		e = &c
-	}
-	(&a.v).Float(e, p)
+func (a *ergo__opstextAsText) Float(_ *rt.Task, p float64) {
+	(&a.v).Float(p)
 }
 
 func (a *ergo__opstextAsText) String(_ *rt.Task, p string) {
@@ -11748,17 +11739,8 @@ func (a *ergo__opstextAsText) boolBody(_ *rt.Task, p bool) {
 	(&a.v).boolBody(p)
 }
 
-func (a *ergo__opstextAsText) floatBody(t *rt.Task, p float64) {
-	e := a.env
-	if e == nil || e.task != t {
-		c := ergo__Env{task: t}
-		if e != nil {
-			c = *e
-			c.task = t
-		}
-		e = &c
-	}
-	(&a.v).floatBody(e, p)
+func (a *ergo__opstextAsText) floatBody(_ *rt.Task, p float64) {
+	(&a.v).floatBody(p)
 }
 
 func (a *ergo__opstextAsText) finish(t *rt.Task, p int) string {
@@ -14781,7 +14763,7 @@ func strconv__Itoa(n int) string {
 
 func strconv__formatDecimal(u uint64, neg bool) string {
 	if (!neg) && (u < uint64(100)) {
-		v := strconv__smallText(ergo.Narrow[int, uint64](u, "int", "std/strconv/native.ergo:1071:20"))
+		v := strconv__smallText(ergo.Narrow[int, uint64](u, "int", "std/strconv/native.ergo:1073:20"))
 		return v
 	}
 	var a [32]uint8 = [32]uint8{}
@@ -14806,7 +14788,7 @@ func strconv__formatDecimal(u uint64, neg bool) string {
 		a[((i - int(8)) & int(31))] = ergo.Let(strconv__smalls)[x3]
 		i = (i - int(8))
 	}
-	var x uint32 = ergo.Narrow[uint32, uint64](v_1, "uint32", "std/strconv/native.ergo:1095:14")
+	var x uint32 = ergo.Narrow[uint32, uint64](v_1, "uint32", "std/strconv/native.ergo:1097:14")
 	if x >= uint32(10000) {
 		var x10_1 uint32 = (x % uint32(10000))
 		x = (x / uint32(10000))
@@ -14830,7 +14812,7 @@ func strconv__formatDecimal(u uint64, neg bool) string {
 		a[((i - int(2)) & int(31))] = ergo.Let(strconv__smalls)[(int(x) * int(2))]
 		i = (i - int(2))
 	} else {
-		a[((i - int(1)) & int(31))] = ergo.Narrow[uint8, uint32]((uint32(48) + x), "byte", "std/strconv/native.ergo:1119:17")
+		a[((i - int(1)) & int(31))] = ergo.Narrow[uint8, uint32]((uint32(48) + x), "byte", "std/strconv/native.ergo:1121:17")
 		i = (i - int(1))
 	}
 	if neg {
@@ -15388,8 +15370,7 @@ inl:
 	return
 }
 
-func (t *json__text) Float(env *ergo__Env, f float64) {
-	env.task.Check()
+func (t *json__text) Float(f float64) {
 	{
 		if t.comma {
 			(t).raw(",")
@@ -15398,7 +15379,9 @@ func (t *json__text) Float(env *ergo__Env, f float64) {
 	}
 inl:
 	_ = 0
-	(t).floatBody(env, f)
+	{
+		t.out = ergo__json__appendFloatOwned(t.out, f)
+	}
 	(t).setComma(true)
 	return
 }
@@ -15551,9 +15534,8 @@ func (t *json__text) uintBody(n uint64) {
 	t.out = ergo.JSONAppendUint(t.out, n)
 }
 
-func (t *json__text) floatBody(env *ergo__Env, f float64) {
-	env.task.Check()
-	t.out = ergo__json__appendFloatOwned(env, t.out, f)
+func (t *json__text) floatBody(f float64) {
+	t.out = ergo__json__appendFloatOwned(t.out, f)
 }
 
 func (t *json__text) finish(env *ergo__Env, hint int) string {
@@ -17573,21 +17555,7 @@ func (g graph__Graph) closedPath(c []int) []int {
 	return best
 }
 
-func json__plain(s string) bool {
-	v := len(s)
-	t := (ergo__Range[int]{Start: int(0), End: v})
-	for i := t.Start; i < t.End; i++ {
-		var i_1 int = i
-		var b uint8 = s[i_1]
-		if (b >= uint8(128)) || ("00000000000000000000000000000000110111011111111111111111111101011111111111111111111111111111011111111111111111111111111111111110"[int(b)] != uint8(49)) {
-			return false
-		}
-	}
-	return true
-}
-
-func ergo__json__appendFloatOwned(env *ergo__Env, out []uint8, f float64) []uint8 {
-	env.task.Check()
+func ergo__json__appendFloatOwned(out []uint8, f float64) []uint8 {
 	var b []uint8 = out
 	var v float64
 	if f < float64((0.0)) {
@@ -17606,13 +17574,29 @@ func ergo__json__appendFloatOwned(env *ergo__Env, out []uint8, f float64) []uint
 				b = ergo.StringsBuilderAppend(b, "\"-Infinity\"")
 			} else {
 				if (a == float64((0.0))) || ((a >= float64((4722366482869645.0 / 4722366482869645213696))) && (a < float64((1000000000000000000000.0)))) {
-					b = ergo__strconv__AppendFloatOwned(env, b, f, uint8(102), int(-1))
+					var v_4 []uint8
+					{
+						var out_1 []uint8 = b
+						var fmt uint8 = uint8(102)
+						var prec int = int(-1)
+						v_4 = ergo__strconv__ftoaOwned(out_1, f, fmt, prec)
+
+					}
+					b = v_4
 				} else {
-					b = ergo__strconv__AppendFloatOwned(env, b, f, uint8(101), int(-1))
-					v_6 := len(b)
-					if (((v_6 >= int(4)) && (b[(v_6-int(4))] == uint8(101))) && (b[(v_6-int(3))] == uint8(45))) && (b[(v_6-int(2))] == uint8(48)) {
-						b[(v_6 - int(2))] = b[(v_6 - int(1))]
-						b = rt.SliceCut(b, int(0), (v_6 - int(1)))
+					var v_6 []uint8
+					{
+						var out_2 []uint8 = b
+						var fmt_1 uint8 = uint8(101)
+						var prec_1 int = int(-1)
+						v_6 = ergo__strconv__ftoaOwned(out_2, f, fmt_1, prec_1)
+
+					}
+					b = v_6
+					v_8 := len(b)
+					if (((v_8 >= int(4)) && (b[(v_8-int(4))] == uint8(101))) && (b[(v_8-int(3))] == uint8(45))) && (b[(v_8-int(2))] == uint8(48)) {
+						b[(v_8 - int(2))] = b[(v_8 - int(1))]
+						b = rt.SliceCut(b, int(0), (v_8 - int(1)))
 					}
 				}
 			}
@@ -17621,8 +17605,21 @@ func ergo__json__appendFloatOwned(env *ergo__Env, out []uint8, f float64) []uint
 	return b
 }
 
-func json__appendFloat(env *ergo__Env, out []uint8, f float64) []uint8 {
-	return ergo__json__appendFloatOwned(env, slices.Clone(out), f)
+func json__appendFloat(out []uint8, f float64) []uint8 {
+	return ergo__json__appendFloatOwned(slices.Clone(out), f)
+}
+
+func json__plain(s string) bool {
+	v := len(s)
+	t := (ergo__Range[int]{Start: int(0), End: v})
+	for i := t.Start; i < t.End; i++ {
+		var i_1 int = i
+		var b uint8 = s[i_1]
+		if (b >= uint8(128)) || ("00000000000000000000000000000000110111011111111111111111111101011111111111111111111111111111011111111111111111111111111111111110"[int(b)] != uint8(49)) {
+			return false
+		}
+	}
+	return true
 }
 
 func ergo__strings__FromBytesOwned(bs []uint8) string {
@@ -18281,14 +18278,132 @@ func (r codegraph__Rows) topOf(id int) int {
 
 var json__maxFinite float64 = float64((1.7976931348623157e+308))
 
-func ergo__strconv__AppendFloatOwned(env *ergo__Env, out []uint8, f float64, fmt uint8, prec int) []uint8 {
-	env.task.Check()
-	v := ergo__strconv__ftoaOwned(env, out, f, fmt, prec)
+func ergo__strconv__AppendFloatOwned(out []uint8, f float64, fmt uint8, prec int) []uint8 {
+	v := ergo__strconv__ftoaOwned(out, f, fmt, prec)
 	return v
 }
 
-func strconv__AppendFloat(env *ergo__Env, out []uint8, f float64, fmt uint8, prec int) []uint8 {
-	return ergo__strconv__AppendFloatOwned(env, slices.Clone(out), f, fmt, prec)
+func strconv__AppendFloat(out []uint8, f float64, fmt uint8, prec int) []uint8 {
+	return ergo__strconv__AppendFloatOwned(slices.Clone(out), f, fmt, prec)
+}
+
+func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uint8 {
+	v := math__Float64bits(f)
+	var neg bool = ((v >> uint64(63)) != uint64(0))
+	var biased int = (int((v >> uint64(52))) & int(2047))
+	var frac uint64 = (v & uint64(4503599627370495))
+	var v_1 int
+	if biased == int(0) {
+		v_1 = int(-1022)
+	} else {
+		v_1 = (biased - int(1023))
+	}
+	var exp int = v_1
+	var v_2 uint64
+	if biased == int(0) {
+		v_2 = frac
+	} else {
+		v_2 = (frac | uint64(4503599627370496))
+	}
+	var mant uint64 = v_2
+	if biased == int(2047) {
+		t := dst
+		var v_3 string
+		if frac != uint64(0) {
+			v_3 = "NaN"
+		} else {
+			if neg {
+				v_3 = "-Inf"
+			} else {
+				v_3 = "+Inf"
+			}
+		}
+		v_4 := ergo__strconv__appendTextOwned(t, v_3)
+		return v_4
+	} else {
+		if fmt == uint8(98) {
+			v_5 := ergo__strconv__fmtBOwned(dst, neg, mant, (exp - int(52)))
+			return v_5
+		} else {
+			if (fmt == uint8(120)) || (fmt == uint8(88)) {
+				v_6 := ergo__strconv__fmtXOwned(dst, prec, fmt, neg, mant, exp)
+				return v_6
+			} else {
+				if prec < int(0) {
+					v_7 := ergo__strconv__shortestOwned(dst, neg, mant, exp, int(52), int(-1085), fmt)
+					return v_7
+				} else {
+					var fprec int = prec
+					var digits_1 int = prec
+					if fmt == uint8(102) {
+						if exp >= int(0) {
+							v_8 := strconv__log10Pow2((int(1) + exp))
+							digits_1 = ((int(1) + v_8) + prec)
+						} else {
+							t_1 := (int(1) + prec)
+							v_9 := strconv__log10Pow2((-exp))
+							digits_1 = (t_1 - v_9)
+						}
+					} else {
+						if (fmt == uint8(101)) || (fmt == uint8(69)) {
+							digits_1 = (digits_1 + int(1))
+						} else {
+							if (fmt == uint8(103)) || (fmt == uint8(71)) {
+								if fprec == int(0) {
+									fprec = int(1)
+								}
+								digits_1 = fprec
+							} else {
+								digits_1 = int(1)
+							}
+						}
+					}
+					if (mant != uint64(0)) && (digits_1 > int(18)) {
+						v_10 := ergo__strconv__fmtExactOwned(dst, neg, mant, (exp - int(52)), fprec, fmt)
+						return v_10
+					} else {
+						var buf [32]uint8 = [32]uint8{}
+						var dp int = int(0)
+						var nd int = int(0)
+						if (mant != uint64(0)) && (digits_1 > int(0)) {
+							var v_11 int
+							{
+								v_11 = bits__len64(mant)
+
+							}
+							var s int = (int(64) - v_11)
+							var d uint64
+							var p int
+							v_13 := strconv__fixedWidthFloat((mant << ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:156:40")), ((exp - s) - int(52)), digits_1, fprec, fmt)
+							d, p = v_13.F0, v_13.F1
+							if d != uint64(0) {
+								v_14 := strconv__numDigits(d)
+								nd = strconv__putDigits((&buf), d, v_14)
+								dp = (v_14 + p)
+							}
+						}
+						t_2 := dst
+						t_3 := neg
+						t_4 := buf[int(0):int(32)]
+						t_5 := dp
+						t_6 := nd
+						var v_16 int
+						if mant == uint64(0) {
+							v_16 = prec
+						} else {
+							v_16 = fprec
+						}
+						v_17 := ergo__strconv__fmtEFGOwned(t_2, t_3, t_4, t_5, t_6, v_16, fmt, false)
+						return v_17
+					}
+				}
+			}
+		}
+	}
+}
+
+func strconv__ftoa(dst []uint8, f float64, fmt uint8, prec int) []uint8 {
+	return ergo__strconv__ftoaOwned(slices.Clone(dst), f, fmt, prec)
 }
 
 const json__kNull int = int(0)
@@ -18489,229 +18604,6 @@ func utf8__RuneText_1(r int32) string {
 	return v
 }
 
-func ergo__strconv__ftoaOwned(env *ergo__Env, dst []uint8, f float64, fmt uint8, prec int) []uint8 {
-	env.task.Check()
-	v := math__Float64bits(f)
-	var neg bool = ((v >> uint64(63)) != uint64(0))
-	var biased int = (int((v >> uint64(52))) & int(2047))
-	var frac uint64 = (v & uint64(4503599627370495))
-	var v_1 int
-	if biased == int(0) {
-		v_1 = int(-1022)
-	} else {
-		v_1 = (biased - int(1023))
-	}
-	var exp int = v_1
-	var v_2 uint64
-	if biased == int(0) {
-		v_2 = frac
-	} else {
-		v_2 = (frac | uint64(4503599627370496))
-	}
-	var mant uint64 = v_2
-	if biased == int(2047) {
-		t := dst
-		var v_3 string
-		if frac != uint64(0) {
-			v_3 = "NaN"
-		} else {
-			if neg {
-				v_3 = "-Inf"
-			} else {
-				v_3 = "+Inf"
-			}
-		}
-		v_4 := ergo__strconv__appendTextOwned(t, v_3)
-		return v_4
-	} else {
-		if fmt == uint8(98) {
-			v_5 := ergo__strconv__fmtBOwned(dst, neg, mant, (exp - int(52)))
-			return v_5
-		} else {
-			if (fmt == uint8(120)) || (fmt == uint8(88)) {
-				v_6 := ergo__strconv__fmtXOwned(dst, prec, fmt, neg, mant, exp)
-				return v_6
-			} else {
-				if prec < int(0) {
-					v_7 := ergo__strconv__shortestOwned(env, dst, neg, mant, exp, int(52), int(-1085), fmt)
-					return v_7
-				} else {
-					var fprec int = prec
-					var digits_1 int = prec
-					if fmt == uint8(102) {
-						if exp >= int(0) {
-							v_8 := strconv__log10Pow2((int(1) + exp))
-							digits_1 = ((int(1) + v_8) + prec)
-						} else {
-							t_1 := (int(1) + prec)
-							v_9 := strconv__log10Pow2((-exp))
-							digits_1 = (t_1 - v_9)
-						}
-					} else {
-						if (fmt == uint8(101)) || (fmt == uint8(69)) {
-							digits_1 = (digits_1 + int(1))
-						} else {
-							if (fmt == uint8(103)) || (fmt == uint8(71)) {
-								if fprec == int(0) {
-									fprec = int(1)
-								}
-								digits_1 = fprec
-							} else {
-								digits_1 = int(1)
-							}
-						}
-					}
-					if (mant != uint64(0)) && (digits_1 > int(18)) {
-						v_10 := ergo__strconv__fmtExactOwned(dst, neg, mant, (exp - int(52)), fprec, fmt)
-						return v_10
-					} else {
-						var buf [32]uint8 = [32]uint8{}
-						var dp int = int(0)
-						var nd int = int(0)
-						if (mant != uint64(0)) && (digits_1 > int(0)) {
-							var v_11 int
-							{
-								v_11 = bits__len64(mant)
-
-							}
-							var s int = (int(64) - v_11)
-							var d uint64
-							var p int
-							v_13 := strconv__fixedWidthFloat(env, (mant << ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:156:40")), ((exp - s) - int(52)), digits_1, fprec, fmt)
-							d, p = v_13.F0, v_13.F1
-							if d != uint64(0) {
-								v_14 := strconv__numDigits(d)
-								nd = strconv__putDigits((&buf), d, v_14)
-								dp = (v_14 + p)
-							}
-						}
-						t_2 := dst
-						t_3 := neg
-						t_4 := buf[int(0):int(32)]
-						t_5 := dp
-						t_6 := nd
-						var v_16 int
-						if mant == uint64(0) {
-							v_16 = prec
-						} else {
-							v_16 = fprec
-						}
-						v_17 := ergo__strconv__fmtEFGOwned(t_2, t_3, t_4, t_5, t_6, v_16, fmt, false)
-						return v_17
-					}
-				}
-			}
-		}
-	}
-}
-
-func strconv__ftoa(env *ergo__Env, dst []uint8, f float64, fmt uint8, prec int) []uint8 {
-	return ergo__strconv__ftoaOwned(env, slices.Clone(dst), f, fmt, prec)
-}
-
-func (s *json__scan) digitRun() int {
-	var n int = int(0)
-	for {
-		var b string = s.buf
-		var j int = s.i
-		for {
-			t := j
-			v := len(b)
-			if !(((t < v) && (b[j] >= uint8(48))) && (b[j] <= uint8(57))) {
-				break
-			}
-			j = (j + int(1))
-		}
-		n = (n + (j - s.i))
-		s.i = j
-		t_1 := j
-		v_1 := len(b)
-		b_1 := (t_1 < v_1)
-		if !b_1 {
-			v_2 := (s).fill()
-			b_1 = (!v_2)
-		}
-		if b_1 {
-			return n
-		}
-	}
-}
-
-func strconv__appendEscapedRune(out []uint8, r int32, quote_1 uint8) []uint8 {
-	if (r == int32(quote_1)) || (r == int32(92)) {
-		v := ergo__Append[uint8](slices.Clip(out), uint8(92))
-		v_1 := ergo__Append[uint8](v, ergo.Narrow[uint8, int32](r, "byte", "std/strconv/native.ergo:653:34"))
-		return v_1
-	}
-	v_2 := strconv__isPrint(r)
-	if v_2 {
-		v_3 := ergo.UTF8AppendRune(slices.Clip(out), r)
-		return v_3
-	}
-	switch r {
-	case int32(7):
-		v_4 := ergo.StringsBuilderAppend(slices.Clip(out), "\\a")
-		return v_4
-	case int32(8):
-		v_5 := ergo.StringsBuilderAppend(slices.Clip(out), "\\b")
-		return v_5
-	case int32(12):
-		v_6 := ergo.StringsBuilderAppend(slices.Clip(out), "\\f")
-		return v_6
-	case int32(10):
-		v_7 := ergo.StringsBuilderAppend(slices.Clip(out), "\\n")
-		return v_7
-	case int32(13):
-		v_8 := ergo.StringsBuilderAppend(slices.Clip(out), "\\r")
-		return v_8
-	case int32(9):
-		v_9 := ergo.StringsBuilderAppend(slices.Clip(out), "\\t")
-		return v_9
-	case int32(11):
-		v_10 := ergo.StringsBuilderAppend(slices.Clip(out), "\\v")
-		return v_10
-	}
-	if (r < int32(32)) || (r == int32(127)) {
-		v_11 := ergo.StringsBuilderAppend(slices.Clip(out), "\\x")
-		v_12 := ergo__strconv__appendHexOwned(v_11, ergo.Narrow[uint64, int32](r, "uint64", "std/strconv/native.ergo:680:45"), int(2))
-		return v_12
-	}
-	var v_13 int32
-	var v_14 bool
-	{
-		v_14 = utf8__validRune(r)
-
-	}
-	if v_14 {
-		v_13 = r
-	} else {
-		v_13 = int32(65533)
-	}
-	var v_16 int32 = v_13
-	if v_16 < int32(65536) {
-		v_17 := ergo.StringsBuilderAppend(slices.Clip(out), "\\u")
-		v_18 := ergo__strconv__appendHexOwned(v_17, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:684:45"), int(4))
-		return v_18
-	}
-	v_19 := ergo.StringsBuilderAppend(slices.Clip(out), "\\U")
-	v_20 := ergo__strconv__appendHexOwned(v_19, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:686:37"), int(8))
-	return v_20
-}
-
-func ergo__strconv__appendHexOwned(out []uint8, v uint64, n int) []uint8 {
-	var o []uint8 = out
-	var k int = (n - int(1))
-	for k >= int(0) {
-		o = ergo__Append[uint8](o, strconv__lowerhex[int(((v>>ergo.Narrow[uint64, int]((int(4)*k), "uint64", "std/strconv/native.ergo:643:33"))&uint64(15)))])
-		k = (k - int(1))
-	}
-	return o
-}
-
-func strconv__appendHex(out []uint8, v uint64, n int) []uint8 {
-	return ergo__strconv__appendHexOwned(slices.Clone(out), v, n)
-}
-
 func math__Float64bits(f float64) uint64 {
 	r := go__math.Float64bits(f)
 	return r
@@ -18841,8 +18733,7 @@ func strconv__fmtX(dst0 []uint8, prec int, fmt uint8, neg bool, mant0 uint64, ex
 	return ergo__strconv__fmtXOwned(slices.Clone(dst0), prec, fmt, neg, mant0, exp0)
 }
 
-func ergo__strconv__shortestOwned(env *ergo__Env, dst []uint8, neg bool, mant uint64, exp int, mantBits int, minExp int, fmt uint8) []uint8 {
-	env.task.Check()
+func ergo__strconv__shortestOwned(dst []uint8, neg bool, mant uint64, exp int, mantBits int, minExp int, fmt uint8) []uint8 {
 	var buf [32]uint8 = [32]uint8{}
 	var dp int = int(0)
 	var nd int = int(0)
@@ -18856,7 +18747,7 @@ func ergo__strconv__shortestOwned(env *ergo__Env, dst []uint8, neg bool, mant ui
 		var s int = (int(64) - v)
 		var d uint64
 		var p int
-		v_2 := strconv__shortFloat(env, (mant << ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:41:33")), ((exp - s) - mantBits), mantBits, minExp)
+		v_2 := strconv__shortFloat((mant << ergo.Narrow[uint64, int](s, "uint64", "std/strconv/ftoa.ergo:41:33")), ((exp - s) - mantBits), mantBits, minExp)
 		d, p = v_2.F0, v_2.F1
 		v_3 := strconv__numDigits(d)
 		nd = strconv__putDigits((&buf), d, v_3)
@@ -18889,8 +18780,8 @@ func ergo__strconv__shortestOwned(env *ergo__Env, dst []uint8, neg bool, mant ui
 	return v_7
 }
 
-func strconv__shortest(env *ergo__Env, dst []uint8, neg bool, mant uint64, exp int, mantBits int, minExp int, fmt uint8) []uint8 {
-	return ergo__strconv__shortestOwned(env, slices.Clone(dst), neg, mant, exp, mantBits, minExp, fmt)
+func strconv__shortest(dst []uint8, neg bool, mant uint64, exp int, mantBits int, minExp int, fmt uint8) []uint8 {
+	return ergo__strconv__shortestOwned(slices.Clone(dst), neg, mant, exp, mantBits, minExp, fmt)
 }
 
 func strconv__log10Pow2(x int) int {
@@ -18951,11 +18842,10 @@ func bits__len64(x0 uint64) int {
 	return n
 }
 
-func strconv__fixedWidthFloat(env *ergo__Env, m uint64, e int, n int, prec int, fmt uint8) struct {
+func strconv__fixedWidthFloat(m uint64, e int, n int, prec int, fmt uint8) struct {
 	F0 uint64
 	F1 int
 } {
-	env.task.Check()
 	t := (n - int(1))
 	v := strconv__log10Pow2((e + int(63)))
 	var p int = (t - v)
@@ -18965,7 +18855,7 @@ func strconv__fixedWidthFloat(env *ergo__Env, m uint64, e int, n int, prec int, 
 	t_3 := strconv__pow10Lo[i]
 	t_4 := e
 	v_1 := strconv__log2Pow10(p)
-	v_2 := strconv__uscale(env, t_1, t_2, t_3, (-((t_4 + v_1) + int(3))))
+	v_2 := strconv__uscale(t_1, t_2, t_3, (-((t_4 + v_1) + int(3))))
 	t_5 := v_2
 	v_3 := strconv__unmin(strconv__uint64pow10[n])
 	if t_5 >= v_3 {
@@ -18976,7 +18866,6 @@ func strconv__fixedWidthFloat(env *ergo__Env, m uint64, e int, n int, prec int, 
 		for p > prec {
 			v_2 = strconv__unDiv(v_2, uint64(10))
 			p = (p - int(1))
-			env.task.Check()
 		}
 	}
 	v_6 := strconv__unRound(v_2)
@@ -19024,7 +18913,7 @@ func strconv__putDigits(a *[32]uint8, d uint64, nd int) int {
 		(*a)[(i - int(8))] = strconv__floatPairs[x3]
 		i = (i - int(8))
 	}
-	var x uint32 = ergo.Narrow[uint32, uint64](u, "uint32", "std/strconv/uscale.ergo:204:14")
+	var x uint32 = ergo.Narrow[uint32, uint64](u, "uint32", "std/strconv/uscale.ergo:197:14")
 	if i >= int(4) {
 		var x10_1 uint32 = (x % uint32(10000))
 		x = (x / uint32(10000))
@@ -19044,7 +18933,7 @@ func strconv__putDigits(a *[32]uint8, d uint64, nd int) int {
 		i = (i - int(2))
 	}
 	if i > int(0) {
-		(*a)[int(0)] = ergo.Narrow[uint8, uint32]((uint32(48) + x), "byte", "std/strconv/uscale.ergo:224:13")
+		(*a)[int(0)] = ergo.Narrow[uint8, uint32]((uint32(48) + x), "byte", "std/strconv/uscale.ergo:217:13")
 	}
 	var n int = nd
 	for (n > int(0)) && ((*a)[(n-int(1))] == uint8(48)) {
@@ -19225,44 +19114,108 @@ func strconv__fmtEFG(dst0 []uint8, neg bool, s []uint8, dp int, nd int, prec0 in
 	return ergo__strconv__fmtEFGOwned(slices.Clone(dst0), neg, s, dp, nd, prec0, fmt0, shortest_1)
 }
 
-func strconv__isPrint(r int32) bool {
-	if r <= int32(255) {
-		if (r >= int32(32)) && (r <= int32(126)) {
-			return true
-		}
-		if (r >= int32(161)) && (r <= int32(255)) {
-			return (r != int32(173))
-		}
-		return false
-	}
-	var lo int = int(0)
-	v := len(strconv__printRanges)
-	var hi int = (v / int(2))
-	for lo < hi {
-		var m int = ((lo + hi) / int(2))
-		if r < strconv__printRanges[(int(2)*m)] {
-			hi = m
-		} else {
-			if r > strconv__printRanges[((int(2)*m)+int(1))] {
-				lo = (m + int(1))
-			} else {
-				return true
+func (s *json__scan) digitRun() int {
+	var n int = int(0)
+	for {
+		var b string = s.buf
+		var j int = s.i
+		for {
+			t := j
+			v := len(b)
+			if !(((t < v) && (b[j] >= uint8(48))) && (b[j] <= uint8(57))) {
+				break
 			}
+			j = (j + int(1))
+		}
+		n = (n + (j - s.i))
+		s.i = j
+		t_1 := j
+		v_1 := len(b)
+		b_1 := (t_1 < v_1)
+		if !b_1 {
+			v_2 := (s).fill()
+			b_1 = (!v_2)
+		}
+		if b_1 {
+			return n
 		}
 	}
-	return false
 }
 
-func utf8__ValidRune(r int32) bool {
-	v := utf8__validRune(r)
-	return v
+func strconv__appendEscapedRune(out []uint8, r int32, quote_1 uint8) []uint8 {
+	if (r == int32(quote_1)) || (r == int32(92)) {
+		v := ergo__Append[uint8](slices.Clip(out), uint8(92))
+		v_1 := ergo__Append[uint8](v, ergo.Narrow[uint8, int32](r, "byte", "std/strconv/native.ergo:653:34"))
+		return v_1
+	}
+	v_2 := strconv__isPrint(r)
+	if v_2 {
+		v_3 := ergo.UTF8AppendRune(slices.Clip(out), r)
+		return v_3
+	}
+	switch r {
+	case int32(7):
+		v_4 := ergo.StringsBuilderAppend(slices.Clip(out), "\\a")
+		return v_4
+	case int32(8):
+		v_5 := ergo.StringsBuilderAppend(slices.Clip(out), "\\b")
+		return v_5
+	case int32(12):
+		v_6 := ergo.StringsBuilderAppend(slices.Clip(out), "\\f")
+		return v_6
+	case int32(10):
+		v_7 := ergo.StringsBuilderAppend(slices.Clip(out), "\\n")
+		return v_7
+	case int32(13):
+		v_8 := ergo.StringsBuilderAppend(slices.Clip(out), "\\r")
+		return v_8
+	case int32(9):
+		v_9 := ergo.StringsBuilderAppend(slices.Clip(out), "\\t")
+		return v_9
+	case int32(11):
+		v_10 := ergo.StringsBuilderAppend(slices.Clip(out), "\\v")
+		return v_10
+	}
+	if (r < int32(32)) || (r == int32(127)) {
+		v_11 := ergo.StringsBuilderAppend(slices.Clip(out), "\\x")
+		v_12 := ergo__strconv__appendHexOwned(v_11, ergo.Narrow[uint64, int32](r, "uint64", "std/strconv/native.ergo:680:45"), int(2))
+		return v_12
+	}
+	var v_13 int32
+	var v_14 bool
+	{
+		v_14 = utf8__validRune(r)
+
+	}
+	if v_14 {
+		v_13 = r
+	} else {
+		v_13 = int32(65533)
+	}
+	var v_16 int32 = v_13
+	if v_16 < int32(65536) {
+		v_17 := ergo.StringsBuilderAppend(slices.Clip(out), "\\u")
+		v_18 := ergo__strconv__appendHexOwned(v_17, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:684:45"), int(4))
+		return v_18
+	}
+	v_19 := ergo.StringsBuilderAppend(slices.Clip(out), "\\U")
+	v_20 := ergo__strconv__appendHexOwned(v_19, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:686:37"), int(8))
+	return v_20
 }
 
-func utf8__validRune(r int32) bool {
-	return (((r >= int32(0)) && (r < int32(55296))) || ((r > int32(57343)) && (r <= int32(1114111))))
+func ergo__strconv__appendHexOwned(out []uint8, v uint64, n int) []uint8 {
+	var o []uint8 = out
+	var k int = (n - int(1))
+	for k >= int(0) {
+		o = ergo__Append[uint8](o, strconv__lowerhex[int(((v>>ergo.Narrow[uint64, int]((int(4)*k), "uint64", "std/strconv/native.ergo:643:33"))&uint64(15)))])
+		k = (k - int(1))
+	}
+	return o
 }
 
-const strconv__lowerhex string = "0123456789abcdef"
+func strconv__appendHex(out []uint8, v uint64, n int) []uint8 {
+	return ergo__strconv__appendHexOwned(slices.Clone(out), v, n)
+}
 
 func ergo__strconv__AppendUintOwned(out0 []uint8, n uint64, base strconv__Base) []uint8 {
 	var out []uint8 = out0
@@ -19290,11 +19243,10 @@ const strconv__upperHexDigits string = "0123456789ABCDEF"
 
 const strconv__lowerHexDigits string = "0123456789abcdef"
 
-func strconv__shortFloat(env *ergo__Env, m uint64, e int, mantBits int, minExp int) struct {
+func strconv__shortFloat(m uint64, e int, mantBits int, minExp int) struct {
 	F0 uint64
 	F1 int
 } {
-	env.task.Check()
 	var p int = int(0)
 	var lo uint64 = uint64(0)
 	var hi uint64 = uint64(0)
@@ -19303,16 +19255,16 @@ func strconv__shortFloat(env *ergo__Env, m uint64, e int, mantBits int, minExp i
 	if (m == uint64(9223372036854775808)) && (e > minExp) {
 		v := strconv__skewed((e + z0))
 		p = (-v)
-		lo = (m - (uint64(1) << ergo.Narrow[uint64, int]((z0-int(2)), "uint64", "std/strconv/uscale.ergo:75:26")))
-		hi = (m + (uint64(1) << ergo.Narrow[uint64, int]((z0-int(1)), "uint64", "std/strconv/uscale.ergo:76:26")))
-		odd = ((m >> ergo.Narrow[uint64, int](z0, "uint64", "std/strconv/uscale.ergo:77:15")) & uint64(1))
+		lo = (m - (uint64(1) << ergo.Narrow[uint64, int]((z0-int(2)), "uint64", "std/strconv/uscale.ergo:68:26")))
+		hi = (m + (uint64(1) << ergo.Narrow[uint64, int]((z0-int(1)), "uint64", "std/strconv/uscale.ergo:69:26")))
+		odd = ((m >> ergo.Narrow[uint64, int](z0, "uint64", "std/strconv/uscale.ergo:70:15")) & uint64(1))
 	} else {
 		if e >= minExp {
 			v_1 := strconv__log10Pow2((e + z0))
 			p = (-v_1)
-			lo = (m - (uint64(1) << ergo.Narrow[uint64, int]((z0-int(1)), "uint64", "std/strconv/uscale.ergo:80:26")))
-			hi = (m + (uint64(1) << ergo.Narrow[uint64, int]((z0-int(1)), "uint64", "std/strconv/uscale.ergo:81:26")))
-			odd = ((m >> ergo.Narrow[uint64, int](z0, "uint64", "std/strconv/uscale.ergo:82:15")) & uint64(1))
+			lo = (m - (uint64(1) << ergo.Narrow[uint64, int]((z0-int(1)), "uint64", "std/strconv/uscale.ergo:73:26")))
+			hi = (m + (uint64(1) << ergo.Narrow[uint64, int]((z0-int(1)), "uint64", "std/strconv/uscale.ergo:74:26")))
+			odd = ((m >> ergo.Narrow[uint64, int](z0, "uint64", "std/strconv/uscale.ergo:75:15")) & uint64(1))
 		} else {
 			var z int = (z0 + (minExp - e))
 			v_2 := strconv__log10Pow2((e + z))
@@ -19328,9 +19280,9 @@ func strconv__shortFloat(env *ergo__Env, m uint64, e int, mantBits int, minExp i
 	t := e
 	v_3 := strconv__log2Pow10(p)
 	var s int = (-((t + v_3) + int(3)))
-	v_4 := strconv__uscale(env, lo, pmHi, pmLo, s)
+	v_4 := strconv__uscale(lo, pmHi, pmLo, s)
 	v_5 := strconv__unCeil((v_4 + odd))
-	v_6 := strconv__uscale(env, hi, pmHi, pmLo, s)
+	v_6 := strconv__uscale(hi, pmHi, pmLo, s)
 	v_7 := strconv__unFloor((v_6 - odd))
 	var d uint64 = (v_7 / uint64(10))
 	if (d * uint64(10)) >= v_5 {
@@ -19340,7 +19292,7 @@ func strconv__shortFloat(env *ergo__Env, m uint64, e int, mantBits int, minExp i
 		}{F0: d, F1: (-(p - int(1)))}
 	}
 	if v_5 < v_7 {
-		v_8 := strconv__uscale(env, m, pmHi, pmLo, s)
+		v_8 := strconv__uscale(m, pmHi, pmLo, s)
 		v_9 := strconv__unRound(v_8)
 		return struct {
 			F0 uint64
@@ -19433,8 +19385,7 @@ func (a *strconv__decimal) roundDecimal(nd int) {
 
 const strconv__pow10Min int = int(-348)
 
-func strconv__uscale(env *ergo__Env, x uint64, pmHi uint64, pmLo uint64, s0 int) uint64 {
-	env.task.Check()
+func strconv__uscale(x uint64, pmHi uint64, pmLo uint64, s0 int) uint64 {
 	var hi uint64
 	var mid uint64
 	v := func() struct {
@@ -19477,26 +19428,18 @@ func strconv__uscale(env *ergo__Env, x uint64, pmHi uint64, pmLo uint64, s0 int)
 		}{part_4, part_5}
 	}()
 	diff, below = v_2.F0, v_2.F1
-	var gobits strconv__uscaleBitOps = strconv__uscaleBitOps{Sub64: func(env_1 *ergo__Env, a uint64, b uint64, c uint64) (struct {
+	var sticky uint64
+	v_3 := func() struct {
 		F0 uint64
 		F1 uint64
-	}, error) {
-		v_3 := func() struct {
+	} {
+		part_6, part_7 := ergo.BitsSub64(uint64(1), diff, uint64(0))
+		return struct {
 			F0 uint64
 			F1 uint64
-		} {
-			part_6, part_7 := ergo.BitsSub64(a, b, c)
-			return struct {
-				F0 uint64
-				F1 uint64
-			}{part_6, part_7}
-		}()
-		return v_3, nil
-	}}
-	var sticky uint64
-	v_4, err := gobits.Sub64(env, uint64(1), diff, uint64(0))
-	_ = err
-	_, sticky = v_4.F0, v_4.F1
+		}{part_6, part_7}
+	}()
+	_, sticky = v_3.F0, v_3.F1
 	return (((hi - below) >> s) | sticky)
 }
 
@@ -19536,7 +19479,44 @@ func strconv__unRound(u uint64) uint64 {
 
 const strconv__floatPairs string = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
 
-var strconv__printRanges []int32 = []int32{int32(32), int32(126), int32(161), int32(172), int32(174), int32(887), int32(890), int32(895), int32(900), int32(906), int32(908), int32(908), int32(910), int32(929), int32(931), int32(1327), int32(1329), int32(1366), int32(1369), int32(1418), int32(1421), int32(1423), int32(1425), int32(1479), int32(1488), int32(1514), int32(1519), int32(1524), int32(1542), int32(1563), int32(1565), int32(1756), int32(1758), int32(1805), int32(1808), int32(1866), int32(1869), int32(1969), int32(1984), int32(2042), int32(2045), int32(2093), int32(2096), int32(2110), int32(2112), int32(2139), int32(2142), int32(2142), int32(2144), int32(2154), int32(2160), int32(2191), int32(2199), int32(2273), int32(2275), int32(2435), int32(2437), int32(2444), int32(2447), int32(2448), int32(2451), int32(2472), int32(2474), int32(2480), int32(2482), int32(2482), int32(2486), int32(2489), int32(2492), int32(2500), int32(2503), int32(2504), int32(2507), int32(2510), int32(2519), int32(2519), int32(2524), int32(2525), int32(2527), int32(2531), int32(2534), int32(2558), int32(2561), int32(2563), int32(2565), int32(2570), int32(2575), int32(2576), int32(2579), int32(2600), int32(2602), int32(2608), int32(2610), int32(2611), int32(2613), int32(2614), int32(2616), int32(2617), int32(2620), int32(2620), int32(2622), int32(2626), int32(2631), int32(2632), int32(2635), int32(2637), int32(2641), int32(2641), int32(2649), int32(2652), int32(2654), int32(2654), int32(2662), int32(2678), int32(2689), int32(2691), int32(2693), int32(2701), int32(2703), int32(2705), int32(2707), int32(2728), int32(2730), int32(2736), int32(2738), int32(2739), int32(2741), int32(2745), int32(2748), int32(2757), int32(2759), int32(2761), int32(2763), int32(2765), int32(2768), int32(2768), int32(2784), int32(2787), int32(2790), int32(2801), int32(2809), int32(2815), int32(2817), int32(2819), int32(2821), int32(2828), int32(2831), int32(2832), int32(2835), int32(2856), int32(2858), int32(2864), int32(2866), int32(2867), int32(2869), int32(2873), int32(2876), int32(2884), int32(2887), int32(2888), int32(2891), int32(2893), int32(2901), int32(2903), int32(2908), int32(2909), int32(2911), int32(2915), int32(2918), int32(2935), int32(2946), int32(2947), int32(2949), int32(2954), int32(2958), int32(2960), int32(2962), int32(2965), int32(2969), int32(2970), int32(2972), int32(2972), int32(2974), int32(2975), int32(2979), int32(2980), int32(2984), int32(2986), int32(2990), int32(3001), int32(3006), int32(3010), int32(3014), int32(3016), int32(3018), int32(3021), int32(3024), int32(3024), int32(3031), int32(3031), int32(3046), int32(3066), int32(3072), int32(3084), int32(3086), int32(3088), int32(3090), int32(3112), int32(3114), int32(3129), int32(3132), int32(3140), int32(3142), int32(3144), int32(3146), int32(3149), int32(3157), int32(3158), int32(3160), int32(3162), int32(3164), int32(3165), int32(3168), int32(3171), int32(3174), int32(3183), int32(3191), int32(3212), int32(3214), int32(3216), int32(3218), int32(3240), int32(3242), int32(3251), int32(3253), int32(3257), int32(3260), int32(3268), int32(3270), int32(3272), int32(3274), int32(3277), int32(3285), int32(3286), int32(3292), int32(3294), int32(3296), int32(3299), int32(3302), int32(3311), int32(3313), int32(3315), int32(3328), int32(3340), int32(3342), int32(3344), int32(3346), int32(3396), int32(3398), int32(3400), int32(3402), int32(3407), int32(3412), int32(3427), int32(3430), int32(3455), int32(3457), int32(3459), int32(3461), int32(3478), int32(3482), int32(3505), int32(3507), int32(3515), int32(3517), int32(3517), int32(3520), int32(3526), int32(3530), int32(3530), int32(3535), int32(3540), int32(3542), int32(3542), int32(3544), int32(3551), int32(3558), int32(3567), int32(3570), int32(3572), int32(3585), int32(3642), int32(3647), int32(3675), int32(3713), int32(3714), int32(3716), int32(3716), int32(3718), int32(3722), int32(3724), int32(3747), int32(3749), int32(3749), int32(3751), int32(3773), int32(3776), int32(3780), int32(3782), int32(3782), int32(3784), int32(3790), int32(3792), int32(3801), int32(3804), int32(3807), int32(3840), int32(3911), int32(3913), int32(3948), int32(3953), int32(3991), int32(3993), int32(4028), int32(4030), int32(4044), int32(4046), int32(4058), int32(4096), int32(4293), int32(4295), int32(4295), int32(4301), int32(4301), int32(4304), int32(4680), int32(4682), int32(4685), int32(4688), int32(4694), int32(4696), int32(4696), int32(4698), int32(4701), int32(4704), int32(4744), int32(4746), int32(4749), int32(4752), int32(4784), int32(4786), int32(4789), int32(4792), int32(4798), int32(4800), int32(4800), int32(4802), int32(4805), int32(4808), int32(4822), int32(4824), int32(4880), int32(4882), int32(4885), int32(4888), int32(4954), int32(4957), int32(4988), int32(4992), int32(5017), int32(5024), int32(5109), int32(5112), int32(5117), int32(5120), int32(5759), int32(5761), int32(5788), int32(5792), int32(5880), int32(5888), int32(5909), int32(5919), int32(5942), int32(5952), int32(5971), int32(5984), int32(5996), int32(5998), int32(6000), int32(6002), int32(6003), int32(6016), int32(6109), int32(6112), int32(6121), int32(6128), int32(6137), int32(6144), int32(6157), int32(6159), int32(6169), int32(6176), int32(6264), int32(6272), int32(6314), int32(6320), int32(6389), int32(6400), int32(6430), int32(6432), int32(6443), int32(6448), int32(6459), int32(6464), int32(6464), int32(6468), int32(6509), int32(6512), int32(6516), int32(6528), int32(6571), int32(6576), int32(6601), int32(6608), int32(6618), int32(6622), int32(6683), int32(6686), int32(6750), int32(6752), int32(6780), int32(6783), int32(6793), int32(6800), int32(6809), int32(6816), int32(6829), int32(6832), int32(6877), int32(6880), int32(6891), int32(6912), int32(6988), int32(6990), int32(7155), int32(7164), int32(7223), int32(7227), int32(7241), int32(7245), int32(7306), int32(7312), int32(7354), int32(7357), int32(7367), int32(7376), int32(7418), int32(7424), int32(7957), int32(7960), int32(7965), int32(7968), int32(8005), int32(8008), int32(8013), int32(8016), int32(8023), int32(8025), int32(8025), int32(8027), int32(8027), int32(8029), int32(8029), int32(8031), int32(8061), int32(8064), int32(8116), int32(8118), int32(8132), int32(8134), int32(8147), int32(8150), int32(8155), int32(8157), int32(8175), int32(8178), int32(8180), int32(8182), int32(8190), int32(8208), int32(8231), int32(8240), int32(8286), int32(8304), int32(8305), int32(8308), int32(8334), int32(8336), int32(8348), int32(8352), int32(8385), int32(8400), int32(8432), int32(8448), int32(8587), int32(8592), int32(9257), int32(9280), int32(9290), int32(9312), int32(11123), int32(11126), int32(11507), int32(11513), int32(11557), int32(11559), int32(11559), int32(11565), int32(11565), int32(11568), int32(11623), int32(11631), int32(11632), int32(11647), int32(11670), int32(11680), int32(11686), int32(11688), int32(11694), int32(11696), int32(11702), int32(11704), int32(11710), int32(11712), int32(11718), int32(11720), int32(11726), int32(11728), int32(11734), int32(11736), int32(11742), int32(11744), int32(11869), int32(11904), int32(11929), int32(11931), int32(12019), int32(12032), int32(12245), int32(12272), int32(12287), int32(12289), int32(12351), int32(12353), int32(12438), int32(12441), int32(12543), int32(12549), int32(12591), int32(12593), int32(12686), int32(12688), int32(12773), int32(12783), int32(12830), int32(12832), int32(42124), int32(42128), int32(42182), int32(42192), int32(42539), int32(42560), int32(42743), int32(42752), int32(42972), int32(42993), int32(43052), int32(43056), int32(43065), int32(43072), int32(43127), int32(43136), int32(43205), int32(43214), int32(43225), int32(43232), int32(43347), int32(43359), int32(43388), int32(43392), int32(43469), int32(43471), int32(43481), int32(43486), int32(43518), int32(43520), int32(43574), int32(43584), int32(43597), int32(43600), int32(43609), int32(43612), int32(43714), int32(43739), int32(43766), int32(43777), int32(43782), int32(43785), int32(43790), int32(43793), int32(43798), int32(43808), int32(43814), int32(43816), int32(43822), int32(43824), int32(43883), int32(43888), int32(44013), int32(44016), int32(44025), int32(44032), int32(55203), int32(55216), int32(55238), int32(55243), int32(55291), int32(63744), int32(64109), int32(64112), int32(64217), int32(64256), int32(64262), int32(64275), int32(64279), int32(64285), int32(64310), int32(64312), int32(64316), int32(64318), int32(64318), int32(64320), int32(64321), int32(64323), int32(64324), int32(64326), int32(64975), int32(65008), int32(65049), int32(65056), int32(65106), int32(65108), int32(65126), int32(65128), int32(65131), int32(65136), int32(65140), int32(65142), int32(65276), int32(65281), int32(65470), int32(65474), int32(65479), int32(65482), int32(65487), int32(65490), int32(65495), int32(65498), int32(65500), int32(65504), int32(65510), int32(65512), int32(65518), int32(65532), int32(65533), int32(65536), int32(65547), int32(65549), int32(65574), int32(65576), int32(65594), int32(65596), int32(65597), int32(65599), int32(65613), int32(65616), int32(65629), int32(65664), int32(65786), int32(65792), int32(65794), int32(65799), int32(65843), int32(65847), int32(65934), int32(65936), int32(65948), int32(65952), int32(65952), int32(66000), int32(66045), int32(66176), int32(66204), int32(66208), int32(66256), int32(66272), int32(66299), int32(66304), int32(66339), int32(66349), int32(66378), int32(66384), int32(66426), int32(66432), int32(66461), int32(66463), int32(66499), int32(66504), int32(66517), int32(66560), int32(66717), int32(66720), int32(66729), int32(66736), int32(66771), int32(66776), int32(66811), int32(66816), int32(66855), int32(66864), int32(66915), int32(66927), int32(66938), int32(66940), int32(66954), int32(66956), int32(66962), int32(66964), int32(66965), int32(66967), int32(66977), int32(66979), int32(66993), int32(66995), int32(67001), int32(67003), int32(67004), int32(67008), int32(67059), int32(67072), int32(67382), int32(67392), int32(67413), int32(67424), int32(67431), int32(67456), int32(67461), int32(67463), int32(67504), int32(67506), int32(67514), int32(67584), int32(67589), int32(67592), int32(67592), int32(67594), int32(67637), int32(67639), int32(67640), int32(67644), int32(67644), int32(67647), int32(67669), int32(67671), int32(67742), int32(67751), int32(67759), int32(67808), int32(67826), int32(67828), int32(67829), int32(67835), int32(67867), int32(67871), int32(67897), int32(67903), int32(67929), int32(67968), int32(68023), int32(68028), int32(68047), int32(68050), int32(68099), int32(68101), int32(68102), int32(68108), int32(68115), int32(68117), int32(68119), int32(68121), int32(68149), int32(68152), int32(68154), int32(68159), int32(68168), int32(68176), int32(68184), int32(68192), int32(68255), int32(68288), int32(68326), int32(68331), int32(68342), int32(68352), int32(68405), int32(68409), int32(68437), int32(68440), int32(68466), int32(68472), int32(68497), int32(68505), int32(68508), int32(68521), int32(68527), int32(68608), int32(68680), int32(68736), int32(68786), int32(68800), int32(68850), int32(68858), int32(68903), int32(68912), int32(68921), int32(68928), int32(68965), int32(68969), int32(68997), int32(69006), int32(69007), int32(69216), int32(69246), int32(69248), int32(69289), int32(69291), int32(69293), int32(69296), int32(69297), int32(69314), int32(69319), int32(69328), int32(69336), int32(69370), int32(69415), int32(69424), int32(69465), int32(69488), int32(69513), int32(69552), int32(69579), int32(69600), int32(69622), int32(69632), int32(69709), int32(69714), int32(69749), int32(69759), int32(69820), int32(69822), int32(69826), int32(69840), int32(69864), int32(69872), int32(69881), int32(69888), int32(69940), int32(69942), int32(69959), int32(69968), int32(70006), int32(70016), int32(70111), int32(70113), int32(70132), int32(70144), int32(70161), int32(70163), int32(70209), int32(70272), int32(70278), int32(70280), int32(70280), int32(70282), int32(70285), int32(70287), int32(70301), int32(70303), int32(70313), int32(70320), int32(70378), int32(70384), int32(70393), int32(70400), int32(70403), int32(70405), int32(70412), int32(70415), int32(70416), int32(70419), int32(70440), int32(70442), int32(70448), int32(70450), int32(70451), int32(70453), int32(70457), int32(70459), int32(70468), int32(70471), int32(70472), int32(70475), int32(70477), int32(70480), int32(70480), int32(70487), int32(70487), int32(70493), int32(70499), int32(70502), int32(70508), int32(70512), int32(70516), int32(70528), int32(70537), int32(70539), int32(70539), int32(70542), int32(70542), int32(70544), int32(70581), int32(70583), int32(70592), int32(70594), int32(70594), int32(70597), int32(70597), int32(70599), int32(70602), int32(70604), int32(70613), int32(70615), int32(70616), int32(70625), int32(70626), int32(70656), int32(70747), int32(70749), int32(70753), int32(70784), int32(70855), int32(70864), int32(70873), int32(71040), int32(71093), int32(71096), int32(71133), int32(71168), int32(71236), int32(71248), int32(71257), int32(71264), int32(71276), int32(71296), int32(71353), int32(71360), int32(71369), int32(71376), int32(71395), int32(71424), int32(71450), int32(71453), int32(71467), int32(71472), int32(71494), int32(71680), int32(71739), int32(71840), int32(71922), int32(71935), int32(71942), int32(71945), int32(71945), int32(71948), int32(71955), int32(71957), int32(71958), int32(71960), int32(71989), int32(71991), int32(71992), int32(71995), int32(72006), int32(72016), int32(72025), int32(72096), int32(72103), int32(72106), int32(72151), int32(72154), int32(72164), int32(72192), int32(72263), int32(72272), int32(72354), int32(72368), int32(72440), int32(72448), int32(72457), int32(72544), int32(72551), int32(72640), int32(72673), int32(72688), int32(72697), int32(72704), int32(72712), int32(72714), int32(72758), int32(72760), int32(72773), int32(72784), int32(72812), int32(72816), int32(72847), int32(72850), int32(72871), int32(72873), int32(72886), int32(72960), int32(72966), int32(72968), int32(72969), int32(72971), int32(73014), int32(73018), int32(73018), int32(73020), int32(73021), int32(73023), int32(73031), int32(73040), int32(73049), int32(73056), int32(73061), int32(73063), int32(73064), int32(73066), int32(73102), int32(73104), int32(73105), int32(73107), int32(73112), int32(73120), int32(73129), int32(73136), int32(73179), int32(73184), int32(73193), int32(73440), int32(73464), int32(73472), int32(73488), int32(73490), int32(73530), int32(73534), int32(73562), int32(73648), int32(73648), int32(73664), int32(73713), int32(73727), int32(74649), int32(74752), int32(74862), int32(74864), int32(74868), int32(74880), int32(75075), int32(77712), int32(77810), int32(77824), int32(78895), int32(78912), int32(78933), int32(78944), int32(82938), int32(82944), int32(83526), int32(90368), int32(90425), int32(92160), int32(92728), int32(92736), int32(92766), int32(92768), int32(92777), int32(92782), int32(92862), int32(92864), int32(92873), int32(92880), int32(92909), int32(92912), int32(92917), int32(92928), int32(92997), int32(93008), int32(93017), int32(93019), int32(93025), int32(93027), int32(93047), int32(93053), int32(93071), int32(93504), int32(93561), int32(93760), int32(93850), int32(93856), int32(93880), int32(93883), int32(93907), int32(93952), int32(94026), int32(94031), int32(94087), int32(94095), int32(94111), int32(94176), int32(94180), int32(94192), int32(94198), int32(94208), int32(101589), int32(101631), int32(101662), int32(101760), int32(101874), int32(110576), int32(110579), int32(110581), int32(110587), int32(110589), int32(110590), int32(110592), int32(110882), int32(110898), int32(110898), int32(110928), int32(110930), int32(110933), int32(110933), int32(110948), int32(110951), int32(110960), int32(111355), int32(113664), int32(113770), int32(113776), int32(113788), int32(113792), int32(113800), int32(113808), int32(113817), int32(113820), int32(113823), int32(117760), int32(118012), int32(118016), int32(118451), int32(118458), int32(118480), int32(118496), int32(118512), int32(118528), int32(118573), int32(118576), int32(118598), int32(118608), int32(118723), int32(118784), int32(119029), int32(119040), int32(119078), int32(119081), int32(119154), int32(119163), int32(119274), int32(119296), int32(119365), int32(119488), int32(119507), int32(119520), int32(119539), int32(119552), int32(119638), int32(119648), int32(119672), int32(119808), int32(119892), int32(119894), int32(119964), int32(119966), int32(119967), int32(119970), int32(119970), int32(119973), int32(119974), int32(119977), int32(119980), int32(119982), int32(119993), int32(119995), int32(119995), int32(119997), int32(120003), int32(120005), int32(120069), int32(120071), int32(120074), int32(120077), int32(120084), int32(120086), int32(120092), int32(120094), int32(120121), int32(120123), int32(120126), int32(120128), int32(120132), int32(120134), int32(120134), int32(120138), int32(120144), int32(120146), int32(120485), int32(120488), int32(120779), int32(120782), int32(121483), int32(121499), int32(121503), int32(121505), int32(121519), int32(122624), int32(122654), int32(122661), int32(122666), int32(122880), int32(122886), int32(122888), int32(122904), int32(122907), int32(122913), int32(122915), int32(122916), int32(122918), int32(122922), int32(122928), int32(122989), int32(123023), int32(123023), int32(123136), int32(123180), int32(123184), int32(123197), int32(123200), int32(123209), int32(123214), int32(123215), int32(123536), int32(123566), int32(123584), int32(123641), int32(123647), int32(123647), int32(124112), int32(124153), int32(124368), int32(124410), int32(124415), int32(124415), int32(124608), int32(124638), int32(124640), int32(124661), int32(124670), int32(124671), int32(124896), int32(124902), int32(124904), int32(124907), int32(124909), int32(124910), int32(124912), int32(124926), int32(124928), int32(125124), int32(125127), int32(125142), int32(125184), int32(125259), int32(125264), int32(125273), int32(125278), int32(125279), int32(126065), int32(126132), int32(126209), int32(126269), int32(126464), int32(126467), int32(126469), int32(126495), int32(126497), int32(126498), int32(126500), int32(126500), int32(126503), int32(126503), int32(126505), int32(126514), int32(126516), int32(126519), int32(126521), int32(126521), int32(126523), int32(126523), int32(126530), int32(126530), int32(126535), int32(126535), int32(126537), int32(126537), int32(126539), int32(126539), int32(126541), int32(126543), int32(126545), int32(126546), int32(126548), int32(126548), int32(126551), int32(126551), int32(126553), int32(126553), int32(126555), int32(126555), int32(126557), int32(126557), int32(126559), int32(126559), int32(126561), int32(126562), int32(126564), int32(126564), int32(126567), int32(126570), int32(126572), int32(126578), int32(126580), int32(126583), int32(126585), int32(126588), int32(126590), int32(126590), int32(126592), int32(126601), int32(126603), int32(126619), int32(126625), int32(126627), int32(126629), int32(126633), int32(126635), int32(126651), int32(126704), int32(126705), int32(126976), int32(127019), int32(127024), int32(127123), int32(127136), int32(127150), int32(127153), int32(127167), int32(127169), int32(127183), int32(127185), int32(127221), int32(127232), int32(127405), int32(127462), int32(127490), int32(127504), int32(127547), int32(127552), int32(127560), int32(127568), int32(127569), int32(127584), int32(127589), int32(127744), int32(128728), int32(128732), int32(128748), int32(128752), int32(128764), int32(128768), int32(128985), int32(128992), int32(129003), int32(129008), int32(129008), int32(129024), int32(129035), int32(129040), int32(129095), int32(129104), int32(129113), int32(129120), int32(129159), int32(129168), int32(129197), int32(129200), int32(129211), int32(129216), int32(129217), int32(129232), int32(129240), int32(129280), int32(129623), int32(129632), int32(129645), int32(129648), int32(129660), int32(129664), int32(129674), int32(129678), int32(129734), int32(129736), int32(129736), int32(129741), int32(129756), int32(129759), int32(129770), int32(129775), int32(129784), int32(129792), int32(129938), int32(129940), int32(130042), int32(131072), int32(173791), int32(173824), int32(178205), int32(178208), int32(183981), int32(183984), int32(191456), int32(191472), int32(192093), int32(194560), int32(195101), int32(196608), int32(201546), int32(201552), int32(210041), int32(917760), int32(917999)}
+func strconv__isPrint(r int32) bool {
+	if r <= int32(255) {
+		if (r >= int32(32)) && (r <= int32(126)) {
+			return true
+		}
+		if (r >= int32(161)) && (r <= int32(255)) {
+			return (r != int32(173))
+		}
+		return false
+	}
+	var lo int = int(0)
+	v := len(strconv__printRanges)
+	var hi int = (v / int(2))
+	for lo < hi {
+		var m int = ((lo + hi) / int(2))
+		if r < strconv__printRanges[(int(2)*m)] {
+			hi = m
+		} else {
+			if r > strconv__printRanges[((int(2)*m)+int(1))] {
+				lo = (m + int(1))
+			} else {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func utf8__ValidRune(r int32) bool {
+	v := utf8__validRune(r)
+	return v
+}
+
+func utf8__validRune(r int32) bool {
+	return (((r >= int32(0)) && (r < int32(55296))) || ((r > int32(57343)) && (r <= int32(1114111))))
+}
+
+const strconv__lowerhex string = "0123456789abcdef"
 
 func strconv__skewed(e int) int {
 	return (((e * int(631305)) - int(261663)) >> int(21))
@@ -19676,12 +19656,7 @@ func (a *strconv__decimal) roundsUp(nd int) bool {
 	return (a.d[nd] >= uint8(53))
 }
 
-type strconv__uscaleBitOps struct {
-	Sub64 func(*ergo__Env, uint64, uint64, uint64) (struct {
-		F0 uint64
-		F1 uint64
-	}, error)
-}
+var strconv__printRanges []int32 = []int32{int32(32), int32(126), int32(161), int32(172), int32(174), int32(887), int32(890), int32(895), int32(900), int32(906), int32(908), int32(908), int32(910), int32(929), int32(931), int32(1327), int32(1329), int32(1366), int32(1369), int32(1418), int32(1421), int32(1423), int32(1425), int32(1479), int32(1488), int32(1514), int32(1519), int32(1524), int32(1542), int32(1563), int32(1565), int32(1756), int32(1758), int32(1805), int32(1808), int32(1866), int32(1869), int32(1969), int32(1984), int32(2042), int32(2045), int32(2093), int32(2096), int32(2110), int32(2112), int32(2139), int32(2142), int32(2142), int32(2144), int32(2154), int32(2160), int32(2191), int32(2199), int32(2273), int32(2275), int32(2435), int32(2437), int32(2444), int32(2447), int32(2448), int32(2451), int32(2472), int32(2474), int32(2480), int32(2482), int32(2482), int32(2486), int32(2489), int32(2492), int32(2500), int32(2503), int32(2504), int32(2507), int32(2510), int32(2519), int32(2519), int32(2524), int32(2525), int32(2527), int32(2531), int32(2534), int32(2558), int32(2561), int32(2563), int32(2565), int32(2570), int32(2575), int32(2576), int32(2579), int32(2600), int32(2602), int32(2608), int32(2610), int32(2611), int32(2613), int32(2614), int32(2616), int32(2617), int32(2620), int32(2620), int32(2622), int32(2626), int32(2631), int32(2632), int32(2635), int32(2637), int32(2641), int32(2641), int32(2649), int32(2652), int32(2654), int32(2654), int32(2662), int32(2678), int32(2689), int32(2691), int32(2693), int32(2701), int32(2703), int32(2705), int32(2707), int32(2728), int32(2730), int32(2736), int32(2738), int32(2739), int32(2741), int32(2745), int32(2748), int32(2757), int32(2759), int32(2761), int32(2763), int32(2765), int32(2768), int32(2768), int32(2784), int32(2787), int32(2790), int32(2801), int32(2809), int32(2815), int32(2817), int32(2819), int32(2821), int32(2828), int32(2831), int32(2832), int32(2835), int32(2856), int32(2858), int32(2864), int32(2866), int32(2867), int32(2869), int32(2873), int32(2876), int32(2884), int32(2887), int32(2888), int32(2891), int32(2893), int32(2901), int32(2903), int32(2908), int32(2909), int32(2911), int32(2915), int32(2918), int32(2935), int32(2946), int32(2947), int32(2949), int32(2954), int32(2958), int32(2960), int32(2962), int32(2965), int32(2969), int32(2970), int32(2972), int32(2972), int32(2974), int32(2975), int32(2979), int32(2980), int32(2984), int32(2986), int32(2990), int32(3001), int32(3006), int32(3010), int32(3014), int32(3016), int32(3018), int32(3021), int32(3024), int32(3024), int32(3031), int32(3031), int32(3046), int32(3066), int32(3072), int32(3084), int32(3086), int32(3088), int32(3090), int32(3112), int32(3114), int32(3129), int32(3132), int32(3140), int32(3142), int32(3144), int32(3146), int32(3149), int32(3157), int32(3158), int32(3160), int32(3162), int32(3164), int32(3165), int32(3168), int32(3171), int32(3174), int32(3183), int32(3191), int32(3212), int32(3214), int32(3216), int32(3218), int32(3240), int32(3242), int32(3251), int32(3253), int32(3257), int32(3260), int32(3268), int32(3270), int32(3272), int32(3274), int32(3277), int32(3285), int32(3286), int32(3292), int32(3294), int32(3296), int32(3299), int32(3302), int32(3311), int32(3313), int32(3315), int32(3328), int32(3340), int32(3342), int32(3344), int32(3346), int32(3396), int32(3398), int32(3400), int32(3402), int32(3407), int32(3412), int32(3427), int32(3430), int32(3455), int32(3457), int32(3459), int32(3461), int32(3478), int32(3482), int32(3505), int32(3507), int32(3515), int32(3517), int32(3517), int32(3520), int32(3526), int32(3530), int32(3530), int32(3535), int32(3540), int32(3542), int32(3542), int32(3544), int32(3551), int32(3558), int32(3567), int32(3570), int32(3572), int32(3585), int32(3642), int32(3647), int32(3675), int32(3713), int32(3714), int32(3716), int32(3716), int32(3718), int32(3722), int32(3724), int32(3747), int32(3749), int32(3749), int32(3751), int32(3773), int32(3776), int32(3780), int32(3782), int32(3782), int32(3784), int32(3790), int32(3792), int32(3801), int32(3804), int32(3807), int32(3840), int32(3911), int32(3913), int32(3948), int32(3953), int32(3991), int32(3993), int32(4028), int32(4030), int32(4044), int32(4046), int32(4058), int32(4096), int32(4293), int32(4295), int32(4295), int32(4301), int32(4301), int32(4304), int32(4680), int32(4682), int32(4685), int32(4688), int32(4694), int32(4696), int32(4696), int32(4698), int32(4701), int32(4704), int32(4744), int32(4746), int32(4749), int32(4752), int32(4784), int32(4786), int32(4789), int32(4792), int32(4798), int32(4800), int32(4800), int32(4802), int32(4805), int32(4808), int32(4822), int32(4824), int32(4880), int32(4882), int32(4885), int32(4888), int32(4954), int32(4957), int32(4988), int32(4992), int32(5017), int32(5024), int32(5109), int32(5112), int32(5117), int32(5120), int32(5759), int32(5761), int32(5788), int32(5792), int32(5880), int32(5888), int32(5909), int32(5919), int32(5942), int32(5952), int32(5971), int32(5984), int32(5996), int32(5998), int32(6000), int32(6002), int32(6003), int32(6016), int32(6109), int32(6112), int32(6121), int32(6128), int32(6137), int32(6144), int32(6157), int32(6159), int32(6169), int32(6176), int32(6264), int32(6272), int32(6314), int32(6320), int32(6389), int32(6400), int32(6430), int32(6432), int32(6443), int32(6448), int32(6459), int32(6464), int32(6464), int32(6468), int32(6509), int32(6512), int32(6516), int32(6528), int32(6571), int32(6576), int32(6601), int32(6608), int32(6618), int32(6622), int32(6683), int32(6686), int32(6750), int32(6752), int32(6780), int32(6783), int32(6793), int32(6800), int32(6809), int32(6816), int32(6829), int32(6832), int32(6877), int32(6880), int32(6891), int32(6912), int32(6988), int32(6990), int32(7155), int32(7164), int32(7223), int32(7227), int32(7241), int32(7245), int32(7306), int32(7312), int32(7354), int32(7357), int32(7367), int32(7376), int32(7418), int32(7424), int32(7957), int32(7960), int32(7965), int32(7968), int32(8005), int32(8008), int32(8013), int32(8016), int32(8023), int32(8025), int32(8025), int32(8027), int32(8027), int32(8029), int32(8029), int32(8031), int32(8061), int32(8064), int32(8116), int32(8118), int32(8132), int32(8134), int32(8147), int32(8150), int32(8155), int32(8157), int32(8175), int32(8178), int32(8180), int32(8182), int32(8190), int32(8208), int32(8231), int32(8240), int32(8286), int32(8304), int32(8305), int32(8308), int32(8334), int32(8336), int32(8348), int32(8352), int32(8385), int32(8400), int32(8432), int32(8448), int32(8587), int32(8592), int32(9257), int32(9280), int32(9290), int32(9312), int32(11123), int32(11126), int32(11507), int32(11513), int32(11557), int32(11559), int32(11559), int32(11565), int32(11565), int32(11568), int32(11623), int32(11631), int32(11632), int32(11647), int32(11670), int32(11680), int32(11686), int32(11688), int32(11694), int32(11696), int32(11702), int32(11704), int32(11710), int32(11712), int32(11718), int32(11720), int32(11726), int32(11728), int32(11734), int32(11736), int32(11742), int32(11744), int32(11869), int32(11904), int32(11929), int32(11931), int32(12019), int32(12032), int32(12245), int32(12272), int32(12287), int32(12289), int32(12351), int32(12353), int32(12438), int32(12441), int32(12543), int32(12549), int32(12591), int32(12593), int32(12686), int32(12688), int32(12773), int32(12783), int32(12830), int32(12832), int32(42124), int32(42128), int32(42182), int32(42192), int32(42539), int32(42560), int32(42743), int32(42752), int32(42972), int32(42993), int32(43052), int32(43056), int32(43065), int32(43072), int32(43127), int32(43136), int32(43205), int32(43214), int32(43225), int32(43232), int32(43347), int32(43359), int32(43388), int32(43392), int32(43469), int32(43471), int32(43481), int32(43486), int32(43518), int32(43520), int32(43574), int32(43584), int32(43597), int32(43600), int32(43609), int32(43612), int32(43714), int32(43739), int32(43766), int32(43777), int32(43782), int32(43785), int32(43790), int32(43793), int32(43798), int32(43808), int32(43814), int32(43816), int32(43822), int32(43824), int32(43883), int32(43888), int32(44013), int32(44016), int32(44025), int32(44032), int32(55203), int32(55216), int32(55238), int32(55243), int32(55291), int32(63744), int32(64109), int32(64112), int32(64217), int32(64256), int32(64262), int32(64275), int32(64279), int32(64285), int32(64310), int32(64312), int32(64316), int32(64318), int32(64318), int32(64320), int32(64321), int32(64323), int32(64324), int32(64326), int32(64975), int32(65008), int32(65049), int32(65056), int32(65106), int32(65108), int32(65126), int32(65128), int32(65131), int32(65136), int32(65140), int32(65142), int32(65276), int32(65281), int32(65470), int32(65474), int32(65479), int32(65482), int32(65487), int32(65490), int32(65495), int32(65498), int32(65500), int32(65504), int32(65510), int32(65512), int32(65518), int32(65532), int32(65533), int32(65536), int32(65547), int32(65549), int32(65574), int32(65576), int32(65594), int32(65596), int32(65597), int32(65599), int32(65613), int32(65616), int32(65629), int32(65664), int32(65786), int32(65792), int32(65794), int32(65799), int32(65843), int32(65847), int32(65934), int32(65936), int32(65948), int32(65952), int32(65952), int32(66000), int32(66045), int32(66176), int32(66204), int32(66208), int32(66256), int32(66272), int32(66299), int32(66304), int32(66339), int32(66349), int32(66378), int32(66384), int32(66426), int32(66432), int32(66461), int32(66463), int32(66499), int32(66504), int32(66517), int32(66560), int32(66717), int32(66720), int32(66729), int32(66736), int32(66771), int32(66776), int32(66811), int32(66816), int32(66855), int32(66864), int32(66915), int32(66927), int32(66938), int32(66940), int32(66954), int32(66956), int32(66962), int32(66964), int32(66965), int32(66967), int32(66977), int32(66979), int32(66993), int32(66995), int32(67001), int32(67003), int32(67004), int32(67008), int32(67059), int32(67072), int32(67382), int32(67392), int32(67413), int32(67424), int32(67431), int32(67456), int32(67461), int32(67463), int32(67504), int32(67506), int32(67514), int32(67584), int32(67589), int32(67592), int32(67592), int32(67594), int32(67637), int32(67639), int32(67640), int32(67644), int32(67644), int32(67647), int32(67669), int32(67671), int32(67742), int32(67751), int32(67759), int32(67808), int32(67826), int32(67828), int32(67829), int32(67835), int32(67867), int32(67871), int32(67897), int32(67903), int32(67929), int32(67968), int32(68023), int32(68028), int32(68047), int32(68050), int32(68099), int32(68101), int32(68102), int32(68108), int32(68115), int32(68117), int32(68119), int32(68121), int32(68149), int32(68152), int32(68154), int32(68159), int32(68168), int32(68176), int32(68184), int32(68192), int32(68255), int32(68288), int32(68326), int32(68331), int32(68342), int32(68352), int32(68405), int32(68409), int32(68437), int32(68440), int32(68466), int32(68472), int32(68497), int32(68505), int32(68508), int32(68521), int32(68527), int32(68608), int32(68680), int32(68736), int32(68786), int32(68800), int32(68850), int32(68858), int32(68903), int32(68912), int32(68921), int32(68928), int32(68965), int32(68969), int32(68997), int32(69006), int32(69007), int32(69216), int32(69246), int32(69248), int32(69289), int32(69291), int32(69293), int32(69296), int32(69297), int32(69314), int32(69319), int32(69328), int32(69336), int32(69370), int32(69415), int32(69424), int32(69465), int32(69488), int32(69513), int32(69552), int32(69579), int32(69600), int32(69622), int32(69632), int32(69709), int32(69714), int32(69749), int32(69759), int32(69820), int32(69822), int32(69826), int32(69840), int32(69864), int32(69872), int32(69881), int32(69888), int32(69940), int32(69942), int32(69959), int32(69968), int32(70006), int32(70016), int32(70111), int32(70113), int32(70132), int32(70144), int32(70161), int32(70163), int32(70209), int32(70272), int32(70278), int32(70280), int32(70280), int32(70282), int32(70285), int32(70287), int32(70301), int32(70303), int32(70313), int32(70320), int32(70378), int32(70384), int32(70393), int32(70400), int32(70403), int32(70405), int32(70412), int32(70415), int32(70416), int32(70419), int32(70440), int32(70442), int32(70448), int32(70450), int32(70451), int32(70453), int32(70457), int32(70459), int32(70468), int32(70471), int32(70472), int32(70475), int32(70477), int32(70480), int32(70480), int32(70487), int32(70487), int32(70493), int32(70499), int32(70502), int32(70508), int32(70512), int32(70516), int32(70528), int32(70537), int32(70539), int32(70539), int32(70542), int32(70542), int32(70544), int32(70581), int32(70583), int32(70592), int32(70594), int32(70594), int32(70597), int32(70597), int32(70599), int32(70602), int32(70604), int32(70613), int32(70615), int32(70616), int32(70625), int32(70626), int32(70656), int32(70747), int32(70749), int32(70753), int32(70784), int32(70855), int32(70864), int32(70873), int32(71040), int32(71093), int32(71096), int32(71133), int32(71168), int32(71236), int32(71248), int32(71257), int32(71264), int32(71276), int32(71296), int32(71353), int32(71360), int32(71369), int32(71376), int32(71395), int32(71424), int32(71450), int32(71453), int32(71467), int32(71472), int32(71494), int32(71680), int32(71739), int32(71840), int32(71922), int32(71935), int32(71942), int32(71945), int32(71945), int32(71948), int32(71955), int32(71957), int32(71958), int32(71960), int32(71989), int32(71991), int32(71992), int32(71995), int32(72006), int32(72016), int32(72025), int32(72096), int32(72103), int32(72106), int32(72151), int32(72154), int32(72164), int32(72192), int32(72263), int32(72272), int32(72354), int32(72368), int32(72440), int32(72448), int32(72457), int32(72544), int32(72551), int32(72640), int32(72673), int32(72688), int32(72697), int32(72704), int32(72712), int32(72714), int32(72758), int32(72760), int32(72773), int32(72784), int32(72812), int32(72816), int32(72847), int32(72850), int32(72871), int32(72873), int32(72886), int32(72960), int32(72966), int32(72968), int32(72969), int32(72971), int32(73014), int32(73018), int32(73018), int32(73020), int32(73021), int32(73023), int32(73031), int32(73040), int32(73049), int32(73056), int32(73061), int32(73063), int32(73064), int32(73066), int32(73102), int32(73104), int32(73105), int32(73107), int32(73112), int32(73120), int32(73129), int32(73136), int32(73179), int32(73184), int32(73193), int32(73440), int32(73464), int32(73472), int32(73488), int32(73490), int32(73530), int32(73534), int32(73562), int32(73648), int32(73648), int32(73664), int32(73713), int32(73727), int32(74649), int32(74752), int32(74862), int32(74864), int32(74868), int32(74880), int32(75075), int32(77712), int32(77810), int32(77824), int32(78895), int32(78912), int32(78933), int32(78944), int32(82938), int32(82944), int32(83526), int32(90368), int32(90425), int32(92160), int32(92728), int32(92736), int32(92766), int32(92768), int32(92777), int32(92782), int32(92862), int32(92864), int32(92873), int32(92880), int32(92909), int32(92912), int32(92917), int32(92928), int32(92997), int32(93008), int32(93017), int32(93019), int32(93025), int32(93027), int32(93047), int32(93053), int32(93071), int32(93504), int32(93561), int32(93760), int32(93850), int32(93856), int32(93880), int32(93883), int32(93907), int32(93952), int32(94026), int32(94031), int32(94087), int32(94095), int32(94111), int32(94176), int32(94180), int32(94192), int32(94198), int32(94208), int32(101589), int32(101631), int32(101662), int32(101760), int32(101874), int32(110576), int32(110579), int32(110581), int32(110587), int32(110589), int32(110590), int32(110592), int32(110882), int32(110898), int32(110898), int32(110928), int32(110930), int32(110933), int32(110933), int32(110948), int32(110951), int32(110960), int32(111355), int32(113664), int32(113770), int32(113776), int32(113788), int32(113792), int32(113800), int32(113808), int32(113817), int32(113820), int32(113823), int32(117760), int32(118012), int32(118016), int32(118451), int32(118458), int32(118480), int32(118496), int32(118512), int32(118528), int32(118573), int32(118576), int32(118598), int32(118608), int32(118723), int32(118784), int32(119029), int32(119040), int32(119078), int32(119081), int32(119154), int32(119163), int32(119274), int32(119296), int32(119365), int32(119488), int32(119507), int32(119520), int32(119539), int32(119552), int32(119638), int32(119648), int32(119672), int32(119808), int32(119892), int32(119894), int32(119964), int32(119966), int32(119967), int32(119970), int32(119970), int32(119973), int32(119974), int32(119977), int32(119980), int32(119982), int32(119993), int32(119995), int32(119995), int32(119997), int32(120003), int32(120005), int32(120069), int32(120071), int32(120074), int32(120077), int32(120084), int32(120086), int32(120092), int32(120094), int32(120121), int32(120123), int32(120126), int32(120128), int32(120132), int32(120134), int32(120134), int32(120138), int32(120144), int32(120146), int32(120485), int32(120488), int32(120779), int32(120782), int32(121483), int32(121499), int32(121503), int32(121505), int32(121519), int32(122624), int32(122654), int32(122661), int32(122666), int32(122880), int32(122886), int32(122888), int32(122904), int32(122907), int32(122913), int32(122915), int32(122916), int32(122918), int32(122922), int32(122928), int32(122989), int32(123023), int32(123023), int32(123136), int32(123180), int32(123184), int32(123197), int32(123200), int32(123209), int32(123214), int32(123215), int32(123536), int32(123566), int32(123584), int32(123641), int32(123647), int32(123647), int32(124112), int32(124153), int32(124368), int32(124410), int32(124415), int32(124415), int32(124608), int32(124638), int32(124640), int32(124661), int32(124670), int32(124671), int32(124896), int32(124902), int32(124904), int32(124907), int32(124909), int32(124910), int32(124912), int32(124926), int32(124928), int32(125124), int32(125127), int32(125142), int32(125184), int32(125259), int32(125264), int32(125273), int32(125278), int32(125279), int32(126065), int32(126132), int32(126209), int32(126269), int32(126464), int32(126467), int32(126469), int32(126495), int32(126497), int32(126498), int32(126500), int32(126500), int32(126503), int32(126503), int32(126505), int32(126514), int32(126516), int32(126519), int32(126521), int32(126521), int32(126523), int32(126523), int32(126530), int32(126530), int32(126535), int32(126535), int32(126537), int32(126537), int32(126539), int32(126539), int32(126541), int32(126543), int32(126545), int32(126546), int32(126548), int32(126548), int32(126551), int32(126551), int32(126553), int32(126553), int32(126555), int32(126555), int32(126557), int32(126557), int32(126559), int32(126559), int32(126561), int32(126562), int32(126564), int32(126564), int32(126567), int32(126570), int32(126572), int32(126578), int32(126580), int32(126583), int32(126585), int32(126588), int32(126590), int32(126590), int32(126592), int32(126601), int32(126603), int32(126619), int32(126625), int32(126627), int32(126629), int32(126633), int32(126635), int32(126651), int32(126704), int32(126705), int32(126976), int32(127019), int32(127024), int32(127123), int32(127136), int32(127150), int32(127153), int32(127167), int32(127169), int32(127183), int32(127185), int32(127221), int32(127232), int32(127405), int32(127462), int32(127490), int32(127504), int32(127547), int32(127552), int32(127560), int32(127568), int32(127569), int32(127584), int32(127589), int32(127744), int32(128728), int32(128732), int32(128748), int32(128752), int32(128764), int32(128768), int32(128985), int32(128992), int32(129003), int32(129008), int32(129008), int32(129024), int32(129035), int32(129040), int32(129095), int32(129104), int32(129113), int32(129120), int32(129159), int32(129168), int32(129197), int32(129200), int32(129211), int32(129216), int32(129217), int32(129232), int32(129240), int32(129280), int32(129623), int32(129632), int32(129645), int32(129648), int32(129660), int32(129664), int32(129674), int32(129678), int32(129734), int32(129736), int32(129736), int32(129741), int32(129756), int32(129759), int32(129770), int32(129775), int32(129784), int32(129792), int32(129938), int32(129940), int32(130042), int32(131072), int32(173791), int32(173824), int32(178205), int32(178208), int32(183981), int32(183984), int32(191456), int32(191472), int32(192093), int32(194560), int32(195101), int32(196608), int32(201546), int32(201552), int32(210041), int32(917760), int32(917999)}
 
 var strconv__leftDelta []int = []int{int(0), int(1), int(1), int(1), int(2), int(2), int(2), int(3), int(3), int(3), int(4), int(4), int(4), int(4), int(5), int(5), int(5), int(6), int(6), int(6), int(7), int(7), int(7), int(7), int(8), int(8), int(8), int(9), int(9), int(9), int(10), int(10), int(10), int(10), int(11), int(11), int(11), int(12), int(12), int(12), int(13), int(13), int(13), int(13), int(14), int(14), int(14), int(15), int(15), int(15), int(16), int(16), int(16), int(16), int(17), int(17), int(17), int(18), int(18), int(18), int(19)}
 

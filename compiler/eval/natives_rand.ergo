@@ -136,12 +136,23 @@ law RandStreamExternDrawsTheSeededStream(seed uint64, n int) {
 	ok && zero == "invalid argument to IntN"
 }
 
+// nativesRandReceiverNamed is the named type a receiver of type t is keyed
+// by, whatever its mode: a mut receiver's type is the pointer *T (KindPointer,
+// named "*T"), seen through to T; a value or own receiver's type is T
+// already. The function's registration (nativesRandReceiverKey) and the
+// call's lookup (findMethodOrUFCSFn) both key by it, so the two agree.
+func nativesRandReceiverNamed(prog Program, t uint32) uint32 {
+	borrowedRecord(prog.Types, t)
+}
+
 // nativesRandReceiverKey is the FnByKey key of fnName as a method of t,
 // "PKG:T.fnName", when t is a record, defined, union or operation type
-// of package pkg ("" otherwise): rand's Uint64, IntN and Float64 are
+// of package pkg ("" otherwise), t the parameter's named type
+// (nativesRandReceiverNamed): rand's Uint64, IntN and Float64 are
 // declared once for each of PCG, Host, SplitMix64 and its stream, and a
 // call r.IntN(n) binds by r's type.
-func nativesRandReceiverKey(prog Program, pkg uint32, t uint32, fnName string) string {
+func nativesRandReceiverKey(prog Program, pkg uint32, param uint32, fnName string) string {
+	let t = nativesRandReceiverNamed(prog, param)
 	if t == TypeVoid || int(t) >= prog.Types.Name.Len() || prog.Types.Pkg[int(t)] != pkg {
 		return ""
 	}
@@ -159,15 +170,32 @@ func nativesRandReceiverKey(prog Program, pkg uint32, t uint32, fnName string) s
 // ReceiverCallPicksTheFunctionOfItsType: of two functions of one name
 // whose first parameters are different types, x.Draw() calls the one of
 // x's type, whichever is declared last, directly and through a function
-// that takes x as a parameter. The smallest repro of rand.Seeded(seed).IntN
-// in the evaluator (wf10 EVAL-HAS-A-NATIVE-FOR-RAND-NEWSTREAM r2): the call
-// bound by name alone to std/rand's IntN(st mut stream), the PCG stood
-// where the stream's record was expected, and the draw was a defect
-// ("unsupported binary operator 15 on Stream and uint64 at stream.ergo:29:16").
-law ReceiverCallPicksTheFunctionOfItsType(flip bool) {
-	let drawA = "func Draw(a A) int { a.n }\n\n"
-	let drawB = "func Draw(b B) int { b.n + 100 }\n\n"
+// that takes x as a parameter, in every receiver mode: a value, mut
+// (whose parameter type is the pointer *A) and own. The smallest repro of
+// rand.Seeded(seed).IntN in the evaluator (wf10
+// EVAL-HAS-A-NATIVE-FOR-RAND-NEWSTREAM r2): the call bound by name alone
+// to std/rand's IntN(st mut stream), the PCG stood where the stream's
+// record was expected, and the draw was a defect ("unsupported binary
+// operator 15 on Stream and uint64 at stream.ergo:29:16"); through mut,
+// rand.SplitMix(7).Uint64() ran stream.Uint64 on the one-field SplitMix64
+// and the host panicked (wf10 EVAL-RANGE-NEXT-NEVER-INDEXES-BELOW-ZERO r4).
+// Mutants: eval-receiver-call-binds-by-name-alone,
+// eval-receiver-call-mut-receiver-binds-by-name-alone.
+law ReceiverCallPicksTheFunctionOfItsType(flip bool, mode uint8) {
+	let m = int(mode) % 3
+	let word = if m == 1 { "mut " } else if m == 2 { "own " } else { "" }
+	let drawA = "func Draw(a " + word + "A) int { a.n }\n\n"
+	let drawB = "func Draw(b " + word + "B) int { b.n + 100 }\n\n"
 	let decls = if flip { drawA + drawB } else { drawB + drawA }
-	let src = "type A { n int }\n\ntype B { n int }\n\n" + decls + "func viaA(a A) int { a.Draw() }\n\nfunc viaB(b B) int { b.Draw() }\n\ntest Draws {\n\tlet a = A{n: 1}\n\tlet b = B{n: 1}\n\tassert a.Draw() == 1 && b.Draw() == 101 && viaA(a) == 1 && viaB(b) == 101\n}\n"
+	let types = if m == 2 { "type A { n int, h Res }\n\ntype B { n int, h Res }\n\ntype Res {}\n\nfunc Close(r own Res) {}\n\n" } else { "type A { n int }\n\ntype B { n int }\n\n" }
+	let vias = "func viaA(a " + word + "A) int { a.Draw() }\n\nfunc viaB(b " + word + "B) int { b.Draw() }\n\n"
+	let body = if m == 1 {
+		"\tlet mut a = A{n: 1}\n\tlet mut b = B{n: 1}\n\tassert a.Draw() == 1 && b.Draw() == 101 && viaA(&a) == 1 && viaB(&b) == 101\n"
+	} else if m == 2 {
+		"\tassert A{n: 1, h: Res{}}.Draw() == 1 && B{n: 1, h: Res{}}.Draw() == 101 && viaA(A{n: 1, h: Res{}}) == 1 && viaB(B{n: 1, h: Res{}}) == 101\n"
+	} else {
+		"\tlet a = A{n: 1}\n\tlet b = B{n: 1}\n\tassert a.Draw() == 1 && b.Draw() == 101 && viaA(a) == 1 && viaB(b) == 101\n"
+	}
+	let src = types + decls + vias + "test Draws {\n" + body + "}\n"
 	verdictLinesOf(src) == []string{"ok Draws"}
 }

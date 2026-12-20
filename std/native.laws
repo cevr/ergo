@@ -32,7 +32,6 @@ github.com/cevr/ergo/runtime/v1.StrconvUnquote	strconv.QuoteAgreesWithGo
 strconv.Quote	strconv.QuoteAgreesWithGo
 strconv.QuoteRune	strconv.QuoteAgreesWithGo
 strconv.FormatFloat	strconv.FormatFloat32AgreesWithGo
-github.com/cevr/ergo/runtime/v1.StrconvParseFloat	strconv.ParseFloatAgreesWithGo
 github.com/cevr/ergo/runtime/v1.UTF8DecodeRuneInString	utf8.DecodeAgreesWithGo
 unicode/utf8.DecodeRuneInString	utf8.DecodePairAgreesWithGo
 unicode/utf8.RuneCountInString	utf8.DecodeAgreesWithGo
@@ -40,12 +39,12 @@ unicode/utf8.ValidString	utf8.DecodeAgreesWithGo
 unicode/utf8.ValidRune	utf8.EncodeAgreesWithGo
 unicode/utf8.RuneLen	utf8.EncodeAgreesWithGo
 github.com/cevr/ergo/runtime/v1.UTF8AppendRune	utf8.EncodeAgreesWithGo
-unicode.IsLetter	utf8.ClassesAgreeWithGo
-unicode.IsDigit	utf8.ClassesAgreeWithGo
-unicode.IsUpper	utf8.ClassesAgreeWithGo
-unicode.IsPunct	utf8.ClassesAgreeWithGo
-unicode.IsSymbol	utf8.ClassesAgreeWithGo
-unicode.IsSpace	utf8.ClassesAgreeWithGo
+unicode.IsLetter	utf8.ClassesAgreeWithRecordedGo
+unicode.IsDigit	utf8.ClassesAgreeWithRecordedGo
+unicode.IsUpper	utf8.ClassesAgreeWithRecordedGo
+unicode.IsPunct	utf8.ClassesAgreeWithRecordedGo
+unicode.IsSymbol	utf8.ClassesAgreeWithRecordedGo
+unicode.IsSpace	utf8.ClassesAgreeWithRecordedGo
 strings.HasPrefix	strings.SearchAgreesWithGo
 strings.HasSuffix	strings.SearchAgreesWithGo
 strings.TrimPrefix	strings.SearchAgreesWithGo
@@ -596,3 +595,6 @@ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	exec.MemInteractiv
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_take_stdin
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_close
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierState	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_info
+github.com/cevr/ergo/runtime/v1.TaskAlarm.Cancel	task.CancelBeforeFireNeverStops	ergo_task_alarm_cancel
+github.com/cevr/ergo/runtime/v1.TaskAlarm.Close	task.CancelBeforeFireNeverStops
+github.com/cevr/ergo/runtime/v1.TaskStopAfter	task.CancelBeforeFireNeverStops

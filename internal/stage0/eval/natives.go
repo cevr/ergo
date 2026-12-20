@@ -202,8 +202,10 @@ func registerNatives(t nativeTables) {
 
 	t.reads["unicode/utf8.RuneCountInString"] = "string"
 	goPure("unicode/utf8.RuneCountInString", func(a []Value) Value { return int64(utf8.RuneCountInString(str(a[0]))) })
+	t.reads["utf8.RuneCount"] = t.reads["unicode/utf8.RuneCountInString"]
+	natives["utf8.RuneCount"] = goNatives["unicode/utf8.RuneCountInString"]
 	// The Go oracles std's native bodies are held to by law, each beside
-	// its twin: utf8.DecodePairAgreesWithGo and ClassesAgreeWithGo,
+	// its twin: utf8.DecodePairAgreesWithGo and ClassesAgreeWithRecordedGo,
 	// slices.SortsAgreeWithGo.
 	t.reads["unicode/utf8.DecodeRuneInString"] = "string"
 	goPure("unicode/utf8.DecodeRuneInString", func(a []Value) Value {
@@ -212,8 +214,12 @@ func registerNatives(t nativeTables) {
 	})
 	t.reads["unicode.IsPunct"] = "int32"
 	goPure("unicode.IsPunct", func(a []Value) Value { return unicode.IsPunct(rune(a[0].(int32))) })
+	t.reads["utf8.IsPunct"] = t.reads["unicode.IsPunct"]
+	natives["utf8.IsPunct"] = goNatives["unicode.IsPunct"]
 	t.reads["unicode.IsSymbol"] = "int32"
 	goPure("unicode.IsSymbol", func(a []Value) Value { return unicode.IsSymbol(rune(a[0].(int32))) })
+	t.reads["utf8.IsSymbol"] = t.reads["unicode.IsSymbol"]
+	natives["utf8.IsSymbol"] = goNatives["unicode.IsSymbol"]
 	t.reads["sort.SearchInts"] = "sliceV int64"
 	goPure("sort.SearchInts", func(a []Value) Value {
 		xs := a[0].(sliceV).elems()
@@ -238,10 +244,16 @@ func registerNatives(t nativeTables) {
 	})
 	t.reads["unicode/utf8.ValidString"] = "string"
 	goPure("unicode/utf8.ValidString", func(a []Value) Value { return utf8.ValidString(str(a[0])) })
+	t.reads["utf8.ValidString"] = t.reads["unicode/utf8.ValidString"]
+	natives["utf8.ValidString"] = goNatives["unicode/utf8.ValidString"]
 	t.reads["unicode/utf8.ValidRune"] = "int32"
 	goPure("unicode/utf8.ValidRune", func(a []Value) Value { return utf8.ValidRune(rune(a[0].(int32))) })
+	t.reads["utf8.ValidRune"] = t.reads["unicode/utf8.ValidRune"]
+	natives["utf8.ValidRune"] = goNatives["unicode/utf8.ValidRune"]
 	t.reads["unicode/utf8.RuneLen"] = "int32"
 	goPure("unicode/utf8.RuneLen", func(a []Value) Value { return int64(utf8.RuneLen(rune(a[0].(int32)))) })
+	t.reads["utf8.RuneLen"] = t.reads["unicode/utf8.RuneLen"]
+	natives["utf8.RuneLen"] = goNatives["unicode/utf8.RuneLen"]
 	t.reads["utf8.DecodeRuneInString"] = "string"
 	natives["utf8.DecodeRuneInString"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		if ab := in.charge(fr, at, 2); ab != nil {
@@ -253,16 +265,20 @@ func registerNatives(t nativeTables) {
 
 	t.reads["strconv.Itoa"] = "int64"
 	goPure("strconv.Itoa", func(a []Value) Value { return strconv.Itoa(i64(a[0])) })
+	natives["strconv.Itoa"] = goNatives["strconv.Itoa"]
 	t.reads["strconv.FormatInt"] = "int64 int64"
 	goPure("strconv.FormatInt", func(a []Value) Value { return strconv.FormatInt(a[0].(int64), i64(a[1])) })
+	natives["strconv.FormatInt"] = goNatives["strconv.FormatInt"]
 	t.reads["strconv.FormatBool"] = "bool"
 	goPure("strconv.FormatBool", func(a []Value) Value { return strconv.FormatBool(a[0].(bool)) })
+	natives["strconv.FormatBool"] = goNatives["strconv.FormatBool"]
 	t.reads["strconv.FormatFloat"] = "float64 uint8 int64 int64"
 	goPure("strconv.FormatFloat", func(a []Value) Value {
 		return strconv.FormatFloat(a[0].(float64), a[1].(uint8), i64(a[2]), i64(a[3]))
 	})
 	t.reads["strconv.Quote"] = "string"
 	goPure("strconv.Quote", func(a []Value) Value { return strconv.Quote(str(a[0])) })
+	natives["strconv.Quote"] = goNatives["strconv.Quote"]
 	// The parses fail as their rows say: Go's ErrRange is OutOfRange, any
 	// other error Malformed: its ErrSyntax, and ParseInt's invalid base or
 	// bit size, in which no text reads (std strconv's ParseInt).
@@ -318,14 +334,22 @@ func registerNatives(t nativeTables) {
 	pure("filepath.Join", func(a []Value) Value { return filepath.Join(strs(a[0])...) })
 	t.reads["path/filepath.Base"] = "string"
 	goPure("path/filepath.Base", func(a []Value) Value { return filepath.Base(str(a[0])) })
+	t.reads["filepath.Base"] = t.reads["path/filepath.Base"]
+	natives["filepath.Base"] = goNatives["path/filepath.Base"]
 	t.reads["path/filepath.Dir"] = "string"
 	goPure("path/filepath.Dir", func(a []Value) Value { return filepath.Dir(str(a[0])) })
+	t.reads["filepath.Dir"] = t.reads["path/filepath.Dir"]
+	natives["filepath.Dir"] = goNatives["path/filepath.Dir"]
 	t.reads["filepath.Ext"] = "string"
 	pure("filepath.Ext", func(a []Value) Value { return filepath.Ext(str(a[0])) })
 	t.reads["path/filepath.Clean"] = "string"
 	goPure("path/filepath.Clean", func(a []Value) Value { return filepath.Clean(str(a[0])) })
+	t.reads["filepath.Clean"] = t.reads["path/filepath.Clean"]
+	natives["filepath.Clean"] = goNatives["path/filepath.Clean"]
 	t.reads["path/filepath.IsAbs"] = "string"
 	goPure("path/filepath.IsAbs", func(a []Value) Value { return filepath.IsAbs(str(a[0])) })
+	t.reads["filepath.IsAbs"] = t.reads["path/filepath.IsAbs"]
+	natives["filepath.IsAbs"] = goNatives["path/filepath.IsAbs"]
 	t.reads["hex.Encode"] = "string"
 	pure("hex.Encode", func(a []Value) Value { return hex.EncodeToString([]byte(str(a[0]))) })
 	t.reads["time.DurationText"] = "int64"

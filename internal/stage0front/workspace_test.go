@@ -299,8 +299,12 @@ func TestWorkFileRefusesWhatItCannotRead(t *testing.T) {
 		{"version 3\ntask gate\n", "ergo.work:2: task takes a task name"},
 		{"version 3\ntask gen check\n", "ergo.work:2: task gen is the generators' task"},
 		{"version 3\ngen a go run ./x\ntask a check\n", "ergo.work:3: task a: a gen line has that name"},
-		{"version 3\ntask ci build\n", "ergo.work:2: task ci: step \"build\" is no built-in verb"},
-		{"version 3\ntask ci fmt\n", "ergo.work:2: task ci: step \"fmt\" is no built-in verb"},
+		{"version 3\ntask ci go vet ./...\nmemory ci 16\n", "ergo.work:3: memory ci: 16 is not one size"},
+		{"version 3\ntask ci go vet ./...\nmemory ci 08G\n", "ergo.work:3: memory ci: 08G is not one size"},
+		{"version 3\ntask ci go vet ./...\nmemory ci 8G 16G\n", "ergo.work:3: memory ci: 8G 16G is not one size"},
+		{"version 3\ntask ci go vet ./...\nmemory ci 8G\nmemory ci 16G\n", "ergo.work:4: memory ci is named twice"},
+		{"version 3\nmemory ci 8G\n", "ergo.work:2: memory ci names no task"},
+		{"version 2\nmemory ci 8G\n", "ergo.work:2: unknown key memory"},
 		{"version 3\nafter ci gate\n", "ergo.work:2: after ci names no task"},
 		{"version 3\ntask ci check\nafter ci nope\n", "ergo.work:3: after ci: nope names no task"},
 		{"version 3\nenv gate go_flags\n", "ergo.work:2: env gate: go_flags is not a variable name"},
@@ -348,6 +352,22 @@ func TestWorkFileRefusesWhatItCannotRead(t *testing.T) {
 	want := "ci:3[//gate/gate,/linked//linked] after [gen] env [HOME LANG]; gate:5[test///test,fmt///fmt --check] after [] env []"
 	if strings.Join(got, "; ") != want {
 		t.Errorf("a version 3 file read as\n%s\nwant\n%s", strings.Join(got, "; "), want)
+	}
+	// The memory fixtures compiler/driver (ParseWorkFileMemoryLine) and
+	// compiler/front (WorkFileMemoryLine) refuse as well.
+	for _, text := range []string{"version 3\nmemory ghost 8G\n", "version 3\ntask vet go vet\nmemory vet 08G\n", "version 3\ntask vet go vet\nmemory vet 16\n", "version 3\ntask vet go vet\nmemory vet 8G\nmemory vet 8G\n"} {
+		if _, err := parseWorkFile(text); err == nil {
+			t.Errorf("parseWorkFile(%q) admits a bad memory line", text)
+		}
+	}
+	if wf, err := parseWorkFile("version 3\ntask vet go vet ./...\nmemory vet 16G\n"); err != nil || wf.tasks[1].Memory != "16G" {
+		t.Errorf("a memory line read as %+v, %v", wf.tasks, err)
+	}
+	// A step that is no verb, gen or task is a command step, its words its
+	// argv; a memory line gives its task a size.
+	wf, err = parseWorkFile("version 3\ntask gate lint\ntask vet go vet ./...\nafter gate vet\nmemory vet 16G\n")
+	if err != nil || len(wf.tasks) != 2 || strings.Join(wf.tasks[1].Steps[0].Command, " ") != "go vet ./..." || wf.tasks[1].Steps[0].Verb != "" || wf.tasks[1].Memory != "16G" || wf.tasks[0].Memory != "" {
+		t.Errorf("a command step and a memory line read as %+v, %v", wf.tasks, err)
 	}
 	wf, err = parseWorkFile("version 3\ntask ci gate\n")
 	if err != nil || len(wf.tasks) != 2 || wf.tasks[0].Name != GateTask || len(wf.tasks[0].Steps) != 5 || wf.tasks[0].Steps[4].Verb != "gen" {

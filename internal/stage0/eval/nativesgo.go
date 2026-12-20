@@ -98,6 +98,25 @@ func registerNativesgo(t nativeTables) {
 	})
 	t.reads["hash/crc32.ChecksumIEEE"] = "sliceV"
 	goNatives["hash/crc32.ChecksumIEEE"] = goBytes(func(b []byte) Value { return crc32.ChecksumIEEE(b) })
+	t.reads["crc32.ChecksumBytes"] = t.reads["hash/crc32.ChecksumIEEE"]
+	natives["crc32.ChecksumBytes"] = goNatives["hash/crc32.ChecksumIEEE"]
+	t.reads["crc32.Checksum"] = "string"
+	natives["crc32.Checksum"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+		s := args[0].(string)
+		if ab := in.charge(fr, at, 1+int64(len(s))); ab != nil {
+			return nil, ab
+		}
+		return crc32.ChecksumIEEE([]byte(s)), nil
+	}
+	t.reads["utf8.IsLetter"] = t.reads["unicode.IsLetter"]
+	natives["utf8.IsLetter"] = goNatives["unicode.IsLetter"]
+	t.reads["utf8.IsDigit"] = t.reads["unicode.IsDigit"]
+	natives["utf8.IsDigit"] = goNatives["unicode.IsDigit"]
+	t.reads["utf8.IsSpace"] = t.reads["unicode.IsSpace"]
+	natives["utf8.IsSpace"] = goNatives["unicode.IsSpace"]
+	t.reads["utf8.IsUpper"] = t.reads["unicode.IsUpper"]
+	natives["utf8.IsUpper"] = goNatives["unicode.IsUpper"]
+	natives["strconv.QuoteRune"] = goNatives["strconv.QuoteRune"]
 	t.reads["strings.stringsBytes"] = "string"
 	natives["strings.stringsBytes"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		s := args[0].(string)

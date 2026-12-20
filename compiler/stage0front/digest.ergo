@@ -1,0 +1,1020 @@
+// The declaration-closure digest of a law's ledger line (runtime.md,
+// Tests 10): the digest std/ergo.laws keys a top-level rewrite law's
+// entry by, computed over the Ergo checker's binding of std's sources.
+// A line's h1 is this digest when the line names no foreign key (no
+// with field); unit STAGE0FRONT-DIGESTS-RUNTIME-V1-AND-FOREIGN-KEYS adds
+// the keys of the Go packages the walk reaches.
+//
+// The bytes (ergo-laws/2): sha256 of the law-run version and then each
+// reached declaration, sorted, each written "<len>:<text>" (lawledger's
+// LawDigest), base64 with "h1:" before it. A declaration is its kind,
+// its package's path and its name, a newline, and its tokens
+// (declTokenText): "func strconv.ParseBool\nfunc \"func\"\n…". A type
+// with no declaration (a universe type, a type parameter) is "type
+// <name>" alone. A claim law adds "claim law type <T>" for its provider
+// at the law-run sample, its claim and its slot, written as the checker
+// writes a named type.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/lawledger
+import compiler/syntax
+import dense
+import fs
+import option
+import os
+import slices
+import strconv
+import strings
+
+// LawSource is one source file of a std package: its name and its text.
+type LawSource { Name string, Text string }
+
+// LawDigestOutcome is a law line's digest and the declaration keys it
+// covers; or the std packages the walk reached and was not given; or why
+// the line cannot be digested.
+type LawDigestOutcome =
+	| LawDigested{Digest string, Decls []string}
+	| LawNeedsPackages{Paths []string}
+	| LawUndigestable{Why string}
+
+// digestPkg is one package as the walk reads it: its files bound by the
+// checker's binder, and each file's imports by name.
+type digestPkg {
+	path  string,
+	files []bind.File,
+	ps    bind.Parents,
+	u     bind.Uses,
+	imps  []Map[string, string],
+}
+
+// digestWalk is the walk of one law: the packages given and those loaded,
+// the declarations met, the keys added (in order of adding), and the
+// packages the walk reached and was not given.
+type digestWalk {
+	srcs    Map[string, []LawSource],
+	pkgs    Map[string, digestPkg],
+	seen    Map[string, bool],
+	added   Map[string, bool],
+	decls   []string,
+	missing []string,
+}
+
+// The universe's types: a use of one is "type <name>", as it has no
+// declaration.
+let universeTypes = []string{"bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64", "complex64", "complex128", "duration", "byte", "rune", "wire", "comparable", "error"}
+
+// preludePaths are the packages whose exported types the prelude scope
+// re-exports (option's, collections' Seq) and the prelude itself.
+let preludePaths = []string{"prelude", "option", "collections"}
+
+// LawDeclDigest is the declaration-closure digest of the ledger line of
+// law for provider at instance (ergo-laws/2, no foreign key): law is
+// "pkg.Name" for a top-level law and "pkg.Owner.Name" for a law of an
+// operation type that provider ("pkg.Type") claims. pkgs are std's
+// sources by package path; a walk that reaches a package not in pkgs
+// asks for it (LawNeedsPackages), so a caller gives what it names and
+// asks again. instance is empty for every law of these forms (the
+// licence run's entry has none).
+func LawDeclDigest(pkgs Map[string, []LawSource], lawName string, provider string, instance string) LawDigestOutcome {
+	if instance != "" {
+		return LawUndigestable{Why: "a site instance belongs to a provider's law run, not a top-level law's entry"}
+	}
+	let mut w = digestWalk{srcs: pkgs, pkgs: Map[string, digestPkg]{}, seen: Map[string, bool]{}, added: Map[string, bool]{}, decls: []string{}, missing: []string{}}
+	let why = if provider == "" { plainLaw(&w, lawName) } else { claimLaw(&w, lawName, provider) }
+	if w.missing.Len() > 0 {
+		return LawNeedsPackages{Paths: slices.Sort(w.missing)}
+	}
+	if why != "" {
+		return LawUndigestable{Why: why}
+	}
+	let sorted = slices.Sort(w.decls)
+	let mut sc = lawledger.NewScratch()
+	LawDigested{Digest: lawledger.LawDigest(sorted, []string{}, []string{}, []string{}, &sc), Decls: sorted}
+}
+
+// splitLast is s cut at its last ".": a qualified name's package path and
+// its name.
+func splitLast(s string) (string, string) {
+	let i = strings.LastIndex(s, ".")
+	if i < 0 {
+		return ("", s)
+	}
+	(s[0:i], s[i+1 : s.Len()])
+}
+
+// plainLaw adds the top-level law pkg.Name and what it reaches.
+func plainLaw(w mut digestWalk, lawName string) string {
+	let (path, name) = splitLast(lawName)
+	match pkgOf(w, path) {
+	case option.Some{Value: pk}:
+		for r in topNamed(pk, name) {
+			if r.kind == "law" {
+				addDecl(w, pk, r.file, r.node, "law "+path+"."+name)
+				return ""
+			}
+		}
+		"no top-level law " + lawName
+	case option.None:
+		""
+	}
+}
+
+// topDecl is a top-level declaration of a package: its file, its node,
+// its kind (func, type, let or law) and its name.
+type topDecl { file int, node dense.ID[syntax.Node], kind string, name string }
+
+// topDecls are the package's top-level declarations, a let once per name
+// it declares.
+func topDecls(pk digestPkg) []topDecl {
+	let mut out = []topDecl{}
+	for f, file in pk.files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.FuncDecl as fd:
+				if !option.IsSome(dense.Unpack(fd.Recv)) {
+					out = out.Append(topDecl{file: f, node: d, kind: "func", name: syntax.NameText(p, fd.Name)})
+				}
+			case syntax.TypeDecl as td:
+				out = out.Append(topDecl{file: f, node: d, kind: "type", name: syntax.NameText(p, td.Name)})
+			case syntax.LawDecl as ld:
+				out = out.Append(topDecl{file: f, node: d, kind: "law", name: syntax.NameText(p, ld.Name)})
+			case syntax.VarDecl as vd:
+				match syntax.ViewOf(p.Tree, vd.Spec) {
+				case syntax.VarSpec as vs:
+					for i in 0..syntax.Len(vs.Names) {
+						out = out.Append(topDecl{file: f, node: d, kind: "let", name: syntax.NameText(p, syntax.Item(p.Tree, vs.Names, i))})
+					}
+				case _:
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// topNamed are the package's top-level declarations named name.
+func topNamed(pk digestPkg, name string) []topDecl {
+	let mut out = []topDecl{}
+	for d in topDecls(pk) {
+		if d.name == name {
+			out = out.Append(d)
+		}
+	}
+	out
+}
+
+// pkgOf is the package at path, bound on first use; none, and path named
+// missing, when the walk was not given it.
+func pkgOf(w mut digestWalk, path string) option.Option[digestPkg] {
+	match w.pkgs.Get(path) {
+	case option.Some{Value: pk}:
+		return option.Some{Value: pk}
+	case option.None:
+	}
+	match w.srcs.Get(path) {
+	case option.Some{Value: srcs}:
+		let pk = bindPkg(path, srcs)
+		w.pkgs = w.pkgs.Put(path, pk)
+		option.Some{Value: pk}
+	case option.None:
+		if !slices.Contains(w.missing, path) {
+			w.missing = w.missing.Append(path)
+		}
+		option.None
+	}
+}
+
+// bindPkg parses and binds the package's sources (bind.BindUses: each
+// identifier to the declaration or local it names).
+func bindPkg(path string, srcs []LawSource) digestPkg {
+	let mut files = []bind.File{}
+	for s in srcs {
+		files = files.Append(bind.File{Name: s.Name, Parsed: syntax.Parse(s.Text)})
+	}
+	let s = bind.Collect(path, files)
+	let ps = bind.BuildParents(files)
+	let u = bind.BindUses(s, ps, files)
+	let mut imps = []Map[string, string]{}
+	for file in files {
+		imps = imps.Append(importNames(file.Parsed))
+	}
+	digestPkg{path: path, files: files, ps: ps, u: u, imps: imps}
+}
+
+// importNames are a file's Ergo imports, by the name its code reads.
+func importNames(p syntax.Parsed) Map[string, string] {
+	let mut out = Map[string, string]{}
+	if p.Failed {
+		return out
+	}
+	for d in syntax.TopDecls(p) {
+		match syntax.ViewOf(p.Tree, d) {
+		case syntax.ImportDecl as id:
+			if strings.HasPrefix(syntax.NodeText(p, d), "import go ") {
+				continue
+			}
+			match syntax.ViewOf(p.Tree, id.Spec) {
+			case syntax.ImportSpec as sp:
+				let path = strings.TrimSuffix(strings.TrimPrefix(syntax.NodeText(p, sp.Path), "\""), "\"")
+				let name = match dense.Unpack(sp.Name) {
+				case option.Some{Value: n}:
+					syntax.NameText(p, n)
+				case option.None:
+					let (_, last) = splitLastSlash(path)
+					last
+				}
+				out = out.Put(name, path)
+			case _:
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// splitLastSlash is path cut at its last "/".
+func splitLastSlash(path string) (string, string) {
+	let i = strings.LastIndex(path, "/")
+	if i < 0 {
+		return ("", path)
+	}
+	(path[0:i], path[i+1 : path.Len()])
+}
+
+// addKey adds key to the walk's declarations once.
+func addKey(w mut digestWalk, key string) {
+	if option.IsSome(w.added.Get(key)) {
+		return
+	}
+	w.added = w.added.Put(key, true)
+	w.decls = w.decls.Append(key)
+}
+
+// addDecl adds the declaration node of file f of pk under key, its
+// tokens after it, and walks it.
+func addDecl(w mut digestWalk, pk digestPkg, f int, node dense.ID[syntax.Node], key string) {
+	if option.IsSome(w.seen.Get(key)) {
+		return
+	}
+	w.seen = w.seen.Put(key, true)
+	let p = pk.files[f].Parsed
+	let src = syntax.SourceOf(p)
+	addKey(w, key+"\n"+declTokenText(src[syntax.NodePos(p, node):syntax.NodeEnd(p, node)]))
+	walkDecl(w, pk, f, node)
+}
+
+// addTop adds the top-level declaration d of pk by its kind.
+func addTop(w mut digestWalk, pk digestPkg, d topDecl) {
+	if d.kind == "law" {
+		return
+	}
+	addDecl(w, pk, d.file, d.node, d.kind+" "+pk.path+"."+d.name)
+}
+
+// member adds the lets, types and functions named name of the package at
+// path, which a qualified name reads.
+func member(w mut digestWalk, path string, name string) {
+	match pkgOf(w, path) {
+	case option.Some{Value: pk}:
+		for d in topNamed(pk, name) {
+			addTop(w, pk, d)
+		}
+	case option.None:
+	}
+}
+
+// walkDecl follows every function, type and package let the declaration
+// node names: each identifier by what the binder resolved it to, and a
+// qualified name by the import it reads.
+func walkDecl(w mut digestWalk, pk digestPkg, f int, node dense.ID[syntax.Node]) {
+	let p = pk.files[f].Parsed
+	let from = syntax.NodePos(p, node)
+	let to = syntax.NodeEnd(p, node)
+	let mut sels = Map[int, bool]{}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) != syntax.KSelectorExpr {
+			continue
+		}
+		let at = syntax.NodePos(p, x)
+		if at < from || at >= to {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, x) {
+		case syntax.SelectorExpr as se:
+			sels = sels.Put(dense.Index(se.Sel), true)
+			if syntax.KindOf(p.Tree, se.X) == syntax.KIdent && !declaredUse(pk, f, se.X) {
+				match pk.imps[f].Get(syntax.NameText(p, se.X)) {
+				case option.Some{Value: path}:
+					member(w, path, syntax.NameText(p, se.Sel))
+				case option.None:
+				}
+			}
+		case _:
+		}
+	}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) != syntax.KIdent || option.IsSome(sels.Get(i)) {
+			continue
+		}
+		let at = syntax.NodePos(p, x)
+		if at < from || at >= to {
+			continue
+		}
+		useOf(w, pk, f, x)
+	}
+}
+
+// declaredUse is whether the identifier x names a declaration or a
+// local of the package: a local that shadows an import is no qualifier.
+func declaredUse(pk digestPkg, f int, x dense.ID[syntax.Node]) bool {
+	match bind.ResolutionOf(pk.u, pk.ps, bind.PNodeOf(pk.ps, f, x)) {
+	case bind.Declared:
+		true
+	case _:
+		false
+	}
+}
+
+// useOf adds what the identifier x names: a package's function, type or
+// let; a type parameter or a universe type by name; a prelude type.
+func useOf(w mut digestWalk, pk digestPkg, f int, x dense.ID[syntax.Node]) {
+	let p = pk.files[f].Parsed
+	let name = syntax.NameText(p, x)
+	match bind.ResolutionOf(pk.u, pk.ps, bind.PNodeOf(pk.ps, f, x)) {
+	case bind.Declared as d:
+		match bind.DefOf(pk.u, d.At) {
+		case bind.Local:
+			if isTypeParam(pk, d.At) {
+				addKey(w, "type "+name)
+			}
+		case bind.Law:
+		case bind.NoDef:
+			let (df, top) = topOf(pk, d.At)
+			let dp = pk.files[df].Parsed
+			let kind = topKind(syntax.KindOf(dp.Tree, top))
+			if kind != "" && kind != "law" {
+				addDecl(w, pk, df, top, kind+" "+pk.path+"."+name)
+			}
+		}
+	case bind.Outside:
+		outside(w, name)
+	case _:
+	}
+}
+
+// topKind is the digest's kind of a top-level declaration's row kind.
+func topKind(k uint8) string {
+	if k == syntax.KFuncDecl {
+		return "func"
+	}
+	if k == syntax.KTypeDecl {
+		return "type"
+	}
+	if k == syntax.KVarDecl {
+		return "let"
+	}
+	if k == syntax.KLawDecl {
+		return "law"
+	}
+	""
+}
+
+// rowNode is the file and syntax node of the package row n.
+func rowNode(pk digestPkg, n dense.ID[store.PNode]) (int, dense.ID[syntax.Node]) {
+	let (f, row) = bind.RowOf(pk.ps, n)
+	(f, syntax.NodeAt(pk.files[f].Parsed.Tree, row))
+}
+
+// topOf is the top-level declaration whose row n is or is inside.
+func topOf(pk digestPkg, n dense.ID[store.PNode]) (int, dense.ID[syntax.Node]) {
+	let mut cur = n
+	for {
+		match dense.Unpack(bind.ParentOf(pk.ps, cur)) {
+		case option.Some{Value: up}:
+			match dense.Unpack(bind.ParentOf(pk.ps, up)) {
+			case option.Some:
+				cur = up
+			case option.None:
+				return rowNode(pk, cur)
+			}
+		case option.None:
+			return rowNode(pk, cur)
+		}
+	}
+}
+
+// parentOf is the row above the package row n, if any.
+func parentOf(pk digestPkg, n dense.ID[store.PNode]) option.Option[dense.ID[store.PNode]] { dense.Unpack(bind.ParentOf(pk.ps, n)) }
+
+// isTypeParam is whether the Name row n declares a type parameter: its
+// field is in the type parameter list of a type, function, function type
+// or law.
+func isTypeParam(pk digestPkg, n dense.ID[store.PNode]) bool {
+	match parentOf(pk, n) {
+	case option.Some{Value: field}:
+		match parentOf(pk, field) {
+		case option.Some{Value: list}:
+			match parentOf(pk, list) {
+			case option.Some{Value: owner}:
+				let (f, ln) = rowNode(pk, list)
+				let (_, on) = rowNode(pk, owner)
+				match typeParamsOf(pk.files[f].Parsed.Tree, on) {
+				case option.Some{Value: tp}:
+					tp == ln
+				case option.None:
+					false
+				}
+			case option.None:
+				false
+			}
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// typeParamsOf is the type parameter list of node n, if it has one.
+func typeParamsOf(t syntax.Tree, n dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	match syntax.ViewOf(t, n) {
+	case syntax.TypeDecl as d:
+		dense.Unpack(d.TypeParams)
+	case syntax.FuncDecl as d:
+		dense.Unpack(d.TypeParams)
+	case syntax.FuncType as d:
+		dense.Unpack(d.TypeParams)
+	case syntax.LawDecl as d:
+		dense.Unpack(d.TypeParams)
+	case _:
+		option.None
+	}
+}
+
+// outside adds what a name no declaration or local of the package holds
+// names: a universe type by its name, or the prelude's type or function
+// (option's exported types, collections' Seq, the prelude's exported
+// declarations) by its declaration.
+func outside(w mut digestWalk, name string) {
+	if slices.Contains(universeTypes, name) {
+		addKey(w, "type "+name)
+		return
+	}
+	match preludeHolder(w, name) {
+	case option.Some{Value: path}:
+		member(w, path, name)
+	case option.None:
+	}
+}
+
+// preludeHolder is the package whose declaration the prelude scope holds
+// under name.
+func preludeHolder(w mut digestWalk, name string) option.Option[string] {
+	if name.Len() == 0 || name[0:1] == strings.ToLower(name[0:1]) {
+		return option.None
+	}
+	for path in preludePaths {
+		match pkgOf(w, path) {
+		case option.Some{Value: pk}:
+			for d in topNamed(pk, name) {
+				if path == "prelude" || d.kind == "type" && (path == "option" || name == "Seq") {
+					return option.Some{Value: path}
+				}
+			}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// declTokenText is the declaration's tokens as the digest keys them: one
+// line per token, its spelling (syntax.TokenName) and its source text
+// quoted (a raw string's without carriage returns), with ";" and a
+// newline for a semicolon before anything but a closing bracket, and no
+// comment or layout. It stops where the scan stops.
+func declTokenText(src string) string {
+	let sc = syntax.Scan(src)
+	let t = sc.Toks
+	let n = syntax.NumToks(t)
+	let mut b = strings.NewBuilder()
+	let mut semi = false
+	for i in 0..n {
+		let id = syntax.TokAt(t, i)
+		let k = syntax.Kind(t, id)
+		if k == syntax.EOF || k == syntax.Illegal {
+			break
+		}
+		if k == syntax.Semicolon {
+			semi = b.Len() > 0
+			continue
+		}
+		if k == syntax.RParen || k == syntax.RBrack || k == syntax.RBrace {
+			semi = false
+		}
+		if semi {
+			b.WriteString(";\n")
+			semi = false
+		}
+		let start = syntax.Start(t, id)
+		let end = syntax.End(src, k, start)
+		let lit = if k == syntax.String && src[start:start+1] == "`" { strings.ReplaceAll(src[start:end], "\r", "") } else { src[start:end] }
+		b.WriteString(syntax.TokenName(k))
+		b.WriteString(" ")
+		b.WriteString(strconv.Quote(lit))
+		b.WriteString("\n")
+	}
+	b.String()
+}
+
+// roleRef is a named type as a claim reads it: its package's path, its
+// name and its type arguments, each written as the checker writes a type.
+type roleRef { path string, name string, args []string }
+
+// claimLaw adds the law Name of the operation type pkg.Owner, as the
+// provider claims it (law runs of a claim, check's claimBindings): the
+// owner's and the provider's declarations; the provider at the law-run
+// sample (int for each type parameter), the claim it declares, and the
+// slot the owner fills in that claim, at the claim's parameters and at
+// the sample; the claim's declaration; and the provider's function each
+// operation the law calls is, with what each reaches.
+func claimLaw(w mut digestWalk, lawName string, provider string) string {
+	let (ownerQ, short) = splitLast(lawName)
+	let (opath, owner) = splitLast(ownerQ)
+	let (ppath, prov) = splitLast(provider)
+	let opk = match pkgOf(w, opath) {
+	case option.Some{Value: pk}:
+		pk
+	case option.None:
+		return ""
+	}
+	let ppk = match pkgOf(w, ppath) {
+	case option.Some{Value: pk}:
+		pk
+	case option.None:
+		return ""
+	}
+	let ownerDecl = match typeNamed(opk, owner) {
+	case option.Some{Value: d}:
+		d
+	case option.None:
+		return "no operation type " + ownerQ
+	}
+	let provDecl = match typeNamed(ppk, prov) {
+	case option.Some{Value: d}:
+		d
+	case option.None:
+		return "no provider type " + provider
+	}
+	let lawNode = match lawIn(opk, ownerDecl, short) {
+	case option.Some{Value: n}:
+		n
+	case option.None:
+		return "no law " + lawName
+	}
+	addTop(w, opk, ownerDecl)
+	addTop(w, ppk, provDecl)
+	let params = typeParamNames(ppk, provDecl)
+	let mut sample = Map[string, string]{}
+	let mut ints = []string{}
+	for p in params {
+		sample = sample.Put(p, "int")
+		ints = ints.Append("int")
+	}
+	let (root, slot) = match claimSlot(w, ppk, provDecl, opath, owner) {
+	case option.Some{Value: rs}:
+		rs
+	case option.None:
+		return provider + " claims no " + ownerQ
+	}
+	let at = roleRef{path: ppath, name: prov, args: ints}
+	let slotAt = roleRef{..slot, args: substArgs(slot.args, sample)}
+	for r in []roleRef{at, root, slotAt, slot} {
+		addKey(w, "claim law type "+showRef(r))
+		member(w, r.path, r.name)
+	}
+	let ops = opNames(w, opk, ownerDecl)
+	let p = opk.files[ownerDecl.file].Parsed
+	let from = syntax.NodePos(p, lawNode)
+	let to = syntax.NodeEnd(p, lawNode)
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		let pos = syntax.NodePos(p, x)
+		if syntax.KindOf(p.Tree, x) != syntax.KCallExpr || pos < from || pos >= to {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, x) {
+		case syntax.CallExpr as c:
+			match syntax.ViewOf(p.Tree, c.Fun) {
+			case syntax.SelectorExpr as se:
+				let op = syntax.NameText(p, se.Sel)
+				if slices.Contains(ops, op) {
+					for d in topNamed(ppk, op) {
+						if d.kind == "func" {
+							addTop(w, ppk, d)
+							break
+						}
+					}
+				}
+			case _:
+			}
+		case _:
+		}
+	}
+	""
+}
+
+// substArgs is args with each type parameter m names replaced by its
+// argument.
+func substArgs(args []string, m Map[string, string]) []string {
+	let mut out = []string{}
+	for a in args {
+		out = out.Append(match m.Get(a) {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			a
+		})
+	}
+	out
+}
+
+// typeNamed is the package's type declaration named name.
+func typeNamed(pk digestPkg, name string) option.Option[topDecl] {
+	for d in topNamed(pk, name) {
+		if d.kind == "type" {
+			return option.Some{Value: d}
+		}
+	}
+	option.None
+}
+
+// lawIn is the law named name inside the declaration d.
+func lawIn(pk digestPkg, d topDecl, name string) option.Option[dense.ID[syntax.Node]] {
+	let p = pk.files[d.file].Parsed
+	let from = syntax.NodePos(p, d.node)
+	let to = syntax.NodeEnd(p, d.node)
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		let pos = syntax.NodePos(p, x)
+		if syntax.KindOf(p.Tree, x) != syntax.KLawDecl || pos < from || pos >= to {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, x) {
+		case syntax.LawDecl as ld:
+			if syntax.NameText(p, ld.Name) == name {
+				return option.Some{Value: x}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+// typeParamNames are the names of the type declaration d's parameters,
+// in order.
+func typeParamNames(pk digestPkg, d topDecl) []string {
+	let p = pk.files[d.file].Parsed
+	let mut out = []string{}
+	match typeParamsOf(p.Tree, d.node) {
+	case option.Some{Value: list}:
+		match syntax.ViewOf(p.Tree, list) {
+		case syntax.FieldList as fl:
+			for i in 0..syntax.Len(fl.List) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+				case syntax.Field as f:
+					for j in 0..syntax.Len(f.Names) {
+						out = out.Append(syntax.NameText(p, syntax.Item(p.Tree, f.Names, j)))
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+	out
+}
+
+// interfaceMembers are the members of the operation type d, with its
+// file's parse.
+func interfaceMembers(pk digestPkg, d topDecl) option.Option[syntax.List] {
+	let p = pk.files[d.file].Parsed
+	match syntax.ViewOf(p.Tree, d.node) {
+	case syntax.TypeDecl as td:
+		match dense.Unpack(td.Spec) {
+		case option.Some{Value: s}:
+			match syntax.ViewOf(p.Tree, s) {
+			case syntax.InterfaceType as it:
+				option.Some{Value: it.Members}
+			case _:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case _:
+		option.None
+	}
+}
+
+// included are the operation types the operation set members ..R[A] of
+// d include, their arguments read through m.
+func included(pk digestPkg, d topDecl, m Map[string, string]) []roleRef {
+	let mut out = []roleRef{}
+	let p = pk.files[d.file].Parsed
+	match interfaceMembers(pk, d) {
+	case option.Some{Value: members}:
+		for i in 0..syntax.Len(members) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, members, i)) {
+			case syntax.Field as fl:
+				if syntax.Len(fl.Names) == 0 {
+					match dense.Unpack(fl.Type) {
+					case option.Some{Value: t}:
+						match refOf(pk, d.file, t, m) {
+						case option.Some{Value: r}:
+							out = out.Append(r)
+						case option.None:
+						}
+					case option.None:
+					}
+				}
+			case _:
+			}
+		}
+	case option.None:
+	}
+	out
+}
+
+// declaredOps are the operation types the claim r includes, at any
+// depth, each before those it includes, at r's arguments.
+func declaredOps(w mut digestWalk, r roleRef, depth int) []roleRef {
+	let mut out = []roleRef{}
+	if depth > 16 {
+		return out
+	}
+	match pkgOf(w, r.path) {
+	case option.Some{Value: pk}:
+		match typeNamed(pk, r.name) {
+		case option.Some{Value: d}:
+			let params = typeParamNames(pk, d)
+			let mut m = Map[string, string]{}
+			for i, name in params {
+				if i < r.args.Len() {
+					m = m.Put(name, r.args[i])
+				}
+			}
+			for inc in included(pk, d, m) {
+				out = out.Append(inc)
+				out = out.Concat(declaredOps(w, inc, depth+1))
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	out
+}
+
+// claimSlot is the first claim of the provider d whose own type or an
+// operation type it includes is pkg.owner: that claim and the slot.
+func claimSlot(w mut digestWalk, pk digestPkg, d topDecl, path string, owner string) option.Option[(roleRef, roleRef)] {
+	let p = pk.files[d.file].Parsed
+	match syntax.ViewOf(p.Tree, d.node) {
+	case syntax.TypeDecl as td:
+		for i in 0..syntax.Len(td.Implements) {
+			match refOf(pk, d.file, syntax.Item(p.Tree, td.Implements, i), Map[string, string]{}) {
+			case option.Some{Value: root}:
+				for slot in []roleRef{root}.Concat(declaredOps(w, root, 0)) {
+					if slot.path == path && slot.name == owner {
+						return option.Some{Value: (root, slot)}
+					}
+				}
+			case option.None:
+			}
+		}
+		option.None
+	case _:
+		option.None
+	}
+}
+
+// opNames are the operations of the operation type d and of those it
+// includes.
+func opNames(w mut digestWalk, pk digestPkg, d topDecl) []string {
+	let mut out = []string{}
+	let p = pk.files[d.file].Parsed
+	match interfaceMembers(pk, d) {
+	case option.Some{Value: members}:
+		for i in 0..syntax.Len(members) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, members, i)) {
+			case syntax.Field as fl:
+				for j in 0..syntax.Len(fl.Names) {
+					out = out.Append(syntax.NameText(p, syntax.Item(p.Tree, fl.Names, j)))
+				}
+			case _:
+			}
+		}
+	case option.None:
+	}
+	for inc in included(pk, d, Map[string, string]{}) {
+		match pkgOf(w, inc.path) {
+		case option.Some{Value: ipk}:
+			match typeNamed(ipk, inc.name) {
+			case option.Some{Value: id}:
+				out = out.Concat(opNames(w, ipk, id))
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// refOf is the named type the expression x of file f of pk writes (Name,
+// imp.Name, either with [args]), its arguments read through m; none for
+// any other expression.
+func refOf(pk digestPkg, f int, x dense.ID[syntax.Node], m Map[string, string]) option.Option[roleRef] {
+	let p = pk.files[f].Parsed
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.IndexExpr as ix:
+		match refOf(pk, f, ix.X, m) {
+		case option.Some{Value: r}:
+			let mut args = []string{}
+			for i in 0..syntax.Len(ix.Indices) {
+				args = args.Append(argText(pk, f, syntax.Item(p.Tree, ix.Indices, i), m))
+			}
+			option.Some{Value: roleRef{..r, args: args}}
+		case option.None:
+			option.None
+		}
+	case syntax.SelectorExpr as se:
+		match pk.imps[f].Get(syntax.NameText(p, se.X)) {
+		case option.Some{Value: path}:
+			option.Some{Value: roleRef{path: path, name: syntax.NameText(p, se.Sel), args: []string{}}}
+		case option.None:
+			option.None
+		}
+	case syntax.Name:
+		option.Some{Value: roleRef{path: pk.path, name: syntax.NameText(p, x), args: []string{}}}
+	case _:
+		option.None
+	}
+}
+
+// argText is a type argument as the checker writes it: a type parameter
+// read through m, a universe type by its name, a named type by refOf.
+func argText(pk digestPkg, f int, x dense.ID[syntax.Node], m Map[string, string]) string {
+	let p = pk.files[f].Parsed
+	if syntax.KindOf(p.Tree, x) == syntax.KIdent {
+		let name = syntax.NameText(p, x)
+		match m.Get(name) {
+		case option.Some{Value: v}:
+			return v
+		case option.None:
+		}
+		if slices.Contains(universeTypes, name) || !option.IsSome(typeNamed(pk, name)) {
+			return name
+		}
+	}
+	match refOf(pk, f, x, m) {
+	case option.Some{Value: r}:
+		showRefIn(r, false)
+	case option.None:
+		syntax.NodeText(p, x)
+	}
+}
+
+// showRef is r as the checker writes a named type: its package's name
+// before it, but for a type the prelude re-exports, and its arguments.
+func showRef(r roleRef) string {
+	let prelude = r.path == "prelude" || r.path == "collections" && r.name == "Seq" || r.path == "option" && r.name.Len() > 0 && r.name[0:1] != strings.ToLower(r.name[0:1])
+	showRefIn(r, prelude)
+}
+
+// showRefIn is r written with its package's name before it, unless
+// prelude: a type the prelude re-exports is written bare.
+func showRefIn(r roleRef, prelude bool) string {
+	let (_, pkgName) = splitLastSlash(r.path)
+	let head = if prelude { r.name } else { pkgName + "." + r.name }
+	if r.args.Len() == 0 {
+		return head
+	}
+	head + "[" + strings.Join(r.args, ", ") + "]"
+}
+
+// lawDigestStd is std's folder as the digest's law reads it.
+type lawDigestStd {
+	// Read is the text of the file at path in std's folder, "" when it
+	// cannot be read.
+	Read(path string) string,
+
+	// Sources are the source files of the std package at path (the
+	// prelude's are std's builtin.ergo and prelude.ergo), test files
+	// aside: none when it has none.
+	Sources(path string) []LawSource,
+
+	// LawDeclDigestEqualsTheLedgersOnLinesWithNoForeignKey: in a folder
+	// that is std (its ergo.mod names std's module), on every law line of
+	// ergo.laws that names no foreign key (no with field) the line's h1
+	// is LawDeclDigest of its law, provider and instance over std's
+	// sources; a line it does not match, or a ledger with no such line,
+	// fails, naming the line. A folder that is no std (a generated
+	// provider's empty one) states nothing.
+	law LawDeclDigestEqualsTheLedgersOnLinesWithNoForeignKey() {
+		if !strings.HasPrefix(Read("ergo.mod"), "module github.com/cevr/ergo/std\n") {
+			return true
+		}
+		let report = lawDigestReport(Read("ergo.laws"), func(path string) []LawSource { Sources(path) })
+		assert report == ""
+		true
+	},
+}
+
+// lawDigestReport is each law line of the ledger text that names no
+// foreign key and whose h1 is not LawDeclDigest's, one per line with
+// why; "" when every such line matches and there is at least one.
+func lawDigestReport(text string, sources func(path string) []LawSource) string {
+	let (tbl, errs) = ParseLawLedger(text)
+	let mut out = []string{}
+	for e in errs {
+		out = out.Append("ledger: " + e)
+	}
+	let mut srcs = Map[string, []LawSource]{}
+	for path in preludePaths {
+		srcs = srcs.Put(path, sources(path))
+	}
+	let mut compared = 0
+	for i in 0..tbl.Law.Len() {
+		if tbl.IsFact[i] || tbl.With[i] != "" {
+			continue
+		}
+		compared = compared + 1
+		let line = tbl.RawLine[i]
+		let mut got = ""
+		for _ in 0..64 {
+			match LawDeclDigest(srcs, tbl.Law[i], tbl.Provider[i], tbl.Instance[i]) {
+			case LawDigested as d:
+				got = d.Digest
+				break
+			case LawNeedsPackages as n:
+				for path in n.Paths {
+					srcs = srcs.Put(path, sources(path))
+				}
+			case LawUndigestable as u:
+				got = "undigestable: " + u.Why
+				break
+			}
+		}
+		if got != tbl.Hash[i] {
+			out = out.Append(line + ": digest " + got)
+		}
+	}
+	if compared == 0 {
+		out = out.Append("no law line without a with field")
+	}
+	strings.Join(out, "\n")
+}
+
+// stdOnDisk is std's folder read only (fs.NewTestStd).
+type stdOnDisk { std fs.Files } implements lawDigestStd
+
+func Read(s stdOnDisk, path string) string {
+	s.std.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+}
+
+func Sources(s stdOnDisk, path string) []LawSource {
+	let mut out = []LawSource{}
+	if path == "prelude" {
+		for name in []string{"builtin.ergo", "prelude.ergo"} {
+			out = out.Append(LawSource{Name: name, Text: Read(s, name)})
+		}
+		return out
+	}
+	let names = s.std.ReadDir(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return out
+	}
+	for name in slices.Sort(names) {
+		if !strings.HasSuffix(name, ".ergo") || strings.HasSuffix(name, "_test.ergo") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			continue
+		}
+		out = out.Append(LawSource{Name: name, Text: Read(s, path+"/"+name)})
+	}
+	out
+}
+
+// onStdOnDisk runs lawDigestStd's law on the real std, read only.
+let onStdOnDisk = context needs os.TestAmbient {
+	lawDigestStd: stdOnDisk{std: fs.NewTestStd()},
+}

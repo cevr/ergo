@@ -256,6 +256,8 @@ The formatter does not refuse invalid UTF-8. It formats such a source and writes
 
 The gate needs Go and Git. Its steps build Ergo programs with that Go (`ERGO_GO=system`, [Go toolchain](#go-toolchain)). It needs no Node, Bun, TypeScript or Effect installation: since 2026-10-26 Go is the only target.
 
+The gate's steps that are not `go test` are also declared in the root `ergo.work` as `task gate` (the fast tier) and `task gate-full` (the full tier), one command step each with the gate's argv; `bin/ergo-self task gate` and `bin/ergo-self task gate-full` run them, and `bin/ergo-self task --list` prints each with its memory line ([workspace spec](specs/workspace.md#the-repository-as-its-own-monorepo)). Build `bin/ergo` and `bin/ergo-self` first (`sh scripts/build-ergo.sh`). `scripts/gate`'s `TestTaskGateParity` fails when a gate step changes and its task step does not.
+
 ## Emission cache bound
 
 `ergo build`, `ergo run` and `ergo test` emit each program's Go module into the emission cache ([runtime](spec/runtime.md), Emission cache). Its root is `$ERGO_CACHE` when that is set; a relative `ERGO_CACHE` is an error, as a relative `GOCACHE` is to the go command. Else the root is `$XDG_CACHE_HOME/ergo` when `XDG_CACHE_HOME` is absolute, else the user's cache directory with `ergo` (`~/.cache/ergo` on Linux). `ERGO_CACHE` moves only ergo's cache. `XDG_CACHE_HOME` also moves Go's default `GOCACHE`, so a test that set it would build Go from a cold cache.
