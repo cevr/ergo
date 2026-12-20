@@ -1,0 +1,12 @@
+import content
+import strings
+
+func Rec(field string) content.Plan {
+	content.Plan{Mapper: Map, MediaKind: "rec", Bytes: field.Bytes(), Companions: []content.CompanionAsset{}}
+}
+
+func Map(input content.ContentInput) content.MappedErgo {
+	let d = if strings.Contains("ab", "b") { "t" } else { "f" }
+	let src = "type " + input.Target + " { f string }\n\nfunc Dur() string { \"" + d + "\" }\n"
+	content.MappedErgo{Source: src, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}

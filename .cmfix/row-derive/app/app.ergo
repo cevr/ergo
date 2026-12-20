@@ -1,0 +1,5 @@
+import app/rec
+
+type User derive rec.Rec("x")
+
+func main() {}

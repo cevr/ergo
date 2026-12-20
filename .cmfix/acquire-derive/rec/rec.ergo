@@ -1,0 +1,21 @@
+import content
+import fs
+import os
+
+func Rec(field string) content.Plan {
+	content.Plan{Mapper: Map, MediaKind: "rec", Bytes: field.Bytes(), Companions: []content.CompanionAsset{}}
+}
+
+func probe() string needs os.Ambient {
+	let _ = fs.OpenRoot("/nonexistent/loop-probe-x") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "caught"
+	}
+	"opened"
+}
+
+func Map(input content.ContentInput) content.MappedErgo {
+	let d = probe()
+	let src = "type " + input.Target + " { f string }\n\nfunc Dur() string { \"" + d + "\" }\n"
+	content.MappedErgo{Source: src, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}

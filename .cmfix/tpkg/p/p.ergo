@@ -1,0 +1,5 @@
+func One() int { 1 }
+
+test OneIsOne {
+	assert One() == 1
+}

@@ -94,7 +94,7 @@ type ActiveUser derive sql.Query("SELECT id, email FROM users WHERE id = $1 AND 
 ## Pure evaluation, budgets, and hermeticity
 
 1. **Zero capabilities at check time.** A mapper and its transitive callees must have an empty `needs` row (`pure`). Accessing `fs`, sockets, clock, randomness, env, processes, or actors fails check naming the mapper and disallowed callee.
-2. **No foreign Go escape hatches.** Mappers cannot call `import go` or `extern` at check time; all logic runs in the deterministic pure Ergo check-time evaluator.
+2. **No foreign Go escape hatches.** Mappers cannot call `import go` at check time, and they reach an `extern` only where the deterministic pure Ergo check-time evaluator runs it: a std extern the evaluator has a native for, or one whose `native.externs` row names an Ergo body (form (a) of [std-externs](../specs/native-backend/std-externs.md)), which the evaluator runs from the rows the check read once from std's table. An extern with a `c` or `t` row, an acquire row, no row and no native, or one that needs a capability fails check naming the mapper and the extern. A file asset's mapper on the self-hosted route is walked for purity first, and that walk admits only an extern with a native today.
 3. **Deterministic semantics across hosts.** Map iteration follows insertion order, integer arithmetic uses fixed-width two's complement, string indexing/slicing uses UTF-8 bytes, and no pointer addresses or nondeterministic order may enter `MappedErgo.Source` or `Digest`. Outputs are byte-identical across hosts.
 4. **Finite resource budgets.** Every invocation enforces wall-clock-independent compile-time limits:
    - **Step budget**: max evaluator operations (default `1_000_000` steps).

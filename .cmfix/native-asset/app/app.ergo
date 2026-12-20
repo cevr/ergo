@@ -1,0 +1,5 @@
+import ./vals/f.txt
+
+func main() {
+	let _ = f.Dur()
+}
