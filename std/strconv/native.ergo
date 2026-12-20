@@ -187,7 +187,7 @@ func parseDecimal(s string, bits int) int64 fails Malformed | OutOfRange {
 		i = 1
 	}
 	if i == s.Len() {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	let cutoff = maxUint64/uint64(10) + uint64(1)
 	let maxVal = ((uint64(1) << uint64(bits-1)) << uint64(1)) - uint64(1)
@@ -196,7 +196,7 @@ func parseDecimal(s string, bits int) int64 fails Malformed | OutOfRange {
 	for i < s.Len() && !over {
 		let c = s[i]
 		if c < '0' || c > '9' {
-			return Malformed{Text: s}
+			return Malformed{s}
 		}
 		if n >= cutoff {
 			n = maxVal
@@ -214,7 +214,7 @@ func parseDecimal(s string, bits int) int64 fails Malformed | OutOfRange {
 	}
 	let limit = uint64(1) << uint64(bits-1)
 	if (!neg && n >= limit) || (neg && n > limit) {
-		return OutOfRange{Text: s}
+		return OutOfRange{s}
 	}
 	if neg {
 		return signedOf(uint64(0) - n)
@@ -275,14 +275,14 @@ func parseDecimalReference(s string) int64 fails Malformed | OutOfRange {
 		i = 1
 	}
 	if i == s.Len() {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	let mut prefix = ""
 	let mut over = false
 	for i < s.Len() && !over {
 		let c = s[i]
 		if c < '0' || c > '9' {
-			return Malformed{Text: s}
+			return Malformed{s}
 		}
 		prefix = prefix + s.Slice(i, i+1)
 		if decimalCompare(prefix, maxUint64Text) > 0 {
@@ -292,11 +292,11 @@ func parseDecimalReference(s string) int64 fails Malformed | OutOfRange {
 		}
 	}
 	if over {
-		return OutOfRange{Text: s}
+		return OutOfRange{s}
 	}
 	let cmp = decimalCompare(prefix, int64LimitText)
 	if (!neg && cmp >= 0) || (neg && cmp > 0) {
-		return OutOfRange{Text: s}
+		return OutOfRange{s}
 	}
 	let mut u = uint64(0)
 	for j in 0..prefix.Len() {
@@ -366,14 +366,14 @@ func atoi(s string) int fails Malformed | OutOfRange {
 	if neg || s[0] == '+' {
 		i = 1
 		if n == 1 {
-			return Malformed{Text: s}
+			return Malformed{s}
 		}
 	}
 	let mut v = 0
 	for i < n {
 		let d = s[i] - '0'
 		if d > byte(9) {
-			return Malformed{Text: s}
+			return Malformed{s}
 		}
 		v = v*10 + int(d)
 		i = i + 1
@@ -440,7 +440,7 @@ func underscoreOK(s0 string) bool {
 // and on OutOfRange the largest value, which parseSigned reads.
 func parseUnsigned(s0 string, base0 int, bits int) uint64 fails Malformed | OutOfRange {
 	if s0 == "" {
-		return Malformed{Text: s0}
+		return Malformed{s0}
 	}
 	let base0Given = base0 == 0
 	let mut base = base0
@@ -476,20 +476,20 @@ func parseUnsigned(s0 string, base0 int, bits int) uint64 fails Malformed | OutO
 		}
 		let d = digitValue(c)
 		if d >= b {
-			return Malformed{Text: s0}
+			return Malformed{s0}
 		}
 		if n >= cutoff {
-			return OutOfRange{Text: s0}
+			return OutOfRange{s0}
 		}
 		n = n * b
 		let n1 = n + d
 		if n1 < n || n1 > maxVal {
-			return OutOfRange{Text: s0}
+			return OutOfRange{s0}
 		}
 		n = n1
 	}
 	if underscores && !underscoreOK(s0) {
-		return Malformed{Text: s0}
+		return Malformed{s0}
 	}
 	n
 }
@@ -500,14 +500,14 @@ func parseUnsigned(s0 string, base0 int, bits int) uint64 fails Malformed | OutO
 // its own "invalid base" or "invalid bit size" error.
 func parseInt(s string, base int, bits0 int) int64 fails Malformed | OutOfRange {
 	if (base != 0 && (base < 2 || base > 36)) || bits0 < 0 || bits0 > 64 {
-		fail Malformed{Text: s}
+		fail Malformed{s}
 	}
 	let bits = if bits0 == 0 { 64 } else { bits0 }
 	if base == 10 {
 		return try parseDecimal(s, bits)
 	}
 	if s == "" {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	let neg = s[0] == '-'
 	let body = if s[0] == '+' || s[0] == '-' { s.Slice(1, s.Len()) } else { s }
@@ -516,13 +516,13 @@ func parseInt(s string, base int, bits0 int) int64 fails Malformed | OutOfRange 
 	// at 1 bit is -1, as in Go).
 	let mut u = parseUnsigned(body, base, bits) catch {
 	case Malformed:
-		return Malformed{Text: s}
+		return Malformed{s}
 	case OutOfRange:
 		((uint64(1) << uint64(bits-1)) << uint64(1)) - uint64(1)
 	}
 	let cutoff = uint64(1) << uint64(bits-1)
 	if (!neg && u >= cutoff) || (neg && u > cutoff) {
-		return OutOfRange{Text: s}
+		return OutOfRange{s}
 	}
 	if neg {
 		u = uint64(0) - u
@@ -913,17 +913,17 @@ func indexOfByte(s string, c byte) int {
 // as runtime/v1's StrconvUnquote maps Go's ErrSyntax.
 func unquote(s string) string fails Malformed {
 	if s.Len() < 2 {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	let q = s[0]
 	let e = indexOfByte(s.Slice(1, s.Len()), q)
 	if e < 0 {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	let end = e + 2
 	if q == '`' {
 		if end != s.Len() {
-			return Malformed{Text: s}
+			return Malformed{s}
 		}
 		let mut b = MakeSlice[byte](end)
 		for i in 1..end-1 {
@@ -934,7 +934,7 @@ func unquote(s string) string fails Malformed {
 		return b.Text()
 	}
 	if q != '"' && q != '\'' {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	let head = s.Slice(0, end)
 	if indexOfByte(head, '\\') < 0 && indexOfByte(head, '\n') < 0 {
@@ -948,7 +948,7 @@ func unquote(s string) string fails Malformed {
 		}
 		if valid {
 			if end != s.Len() {
-				return Malformed{Text: s}
+				return Malformed{s}
 			}
 			return inner
 		}
@@ -959,7 +959,7 @@ func unquote(s string) string fails Malformed {
 	for more && rest.Len() > 0 && rest[0] != q {
 		let u = unquoteChar(rest, q)
 		if rest[0] == '\n' || !u.ok {
-			return Malformed{Text: s}
+			return Malformed{s}
 		}
 		rest = u.rest
 		if u.value < rune(0x80) || !u.multibyte {
@@ -972,7 +972,7 @@ func unquote(s string) string fails Malformed {
 		}
 	}
 	if !(rest.Len() > 0 && rest[0] == q) || rest.Len() != 1 {
-		return Malformed{Text: s}
+		return Malformed{s}
 	}
 	b.Text()
 }

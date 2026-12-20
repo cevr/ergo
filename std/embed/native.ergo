@@ -85,7 +85,7 @@ func baseName(name string) string {
 func readFile(t tree, name string) string fails fs.NotFound | fs.Denied | fs.Failed {
 	let i = if validName(name) { fileAt(t, name) } else { -1 }
 	if i < 0 {
-		return fs.NotFound{Path: name}
+		return fs.NotFound{name}
 	}
 	t.data[i]
 }
@@ -95,7 +95,7 @@ func readFile(t tree, name string) string fails fs.NotFound | fs.Denied | fs.Fai
 // The paths are sorted, so each new name lands at or near the end.
 func readDir(t tree, name string) []string fails fs.NotFound | fs.Denied | fs.Failed {
 	if !validName(name) || !isDir(t, name) {
-		return fs.NotFound{Path: name}
+		return fs.NotFound{name}
 	}
 	let prefix = if name == "." { "" } else { name + "/" }
 	let mut out = []string{}
@@ -130,14 +130,14 @@ func readDir(t tree, name string) []string fails fs.NotFound | fs.Denied | fs.Fa
 // private asset folder its tree is cut from.
 func stat(t tree, name string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
 	if !validName(name) {
-		return fs.NotFound{Path: name}
+		return fs.NotFound{name}
 	}
 	let i = fileAt(t, name)
 	if i >= 0 {
 		return fs.Info{Name: baseName(name), Size: t.data[i].Len(), Dir: false, Perm: 292}
 	}
 	if !isDir(t, name) {
-		return fs.NotFound{Path: name}
+		return fs.NotFound{name}
 	}
 	fs.Info{Name: baseName(name), Size: 0, Dir: true, Perm: 365}
 }
