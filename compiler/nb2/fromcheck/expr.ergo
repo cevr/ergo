@@ -1938,8 +1938,8 @@ func importedMachineInitialReport(k int) string {
 // function is taken as the field's function as it is).
 law AMachinesWorkFunctionIsTakenAsItsFieldsFunction(n int, m uint8) {
 	let k = ((n % 1000) + 1000) % 1000
-	let mul = int(m % 7) + 1
-	let want = if k % 2 == 1 { 1000000 + mul*k } else { 0 }
+	let mul = int(m%7) + 1
+	let want = if k%2 == 1 { 1000000 + mul*k } else { 0 }
 	assert exprMachineWorkReport(k, mul, want) == ""
 	true
 }
