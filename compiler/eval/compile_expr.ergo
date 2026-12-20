@@ -1360,8 +1360,9 @@ func methodNameRegistered(prog Program, ctx CompileUnitCtx, recvT uint32, method
 	if recvT == TypeVoid || int(recvT) >= prog.Types.Name.Len() {
 		return false
 	}
-	let baseName, _ = strings.CutOrAll(prog.Types.Name[int(recvT)], "[")
-	let rPkg = prog.Types.Pkg[int(recvT)]
+	let named = nativesRandReceiverNamed(prog, recvT)
+	let baseName, _ = strings.CutOrAll(prog.Types.Name[int(named)], "[")
+	let rPkg = prog.Types.Pkg[int(named)]
 	isSomeU32Map(prog.FnByKey, "\(rPkg):\(baseName).\(methodName)") || isSomeU32Map(prog.FnByKey, "\(rPkg):\(methodName)") || isSomeU32Map(prog.FnByKey, "\(ctx.PkgIdx):\(methodName)")
 }
 
@@ -1823,8 +1824,15 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, recvT, selName)
 		if resolvedCallee >= 0 {
 			let fnMeta = prog.Fns[resolvedCallee]
-			if fnMeta.ParamCount > uint32(0) && prog.ParamMut[int(fnMeta.ParamStart)] {
+			let p0 = if fnMeta.ParamCount > uint32(0) { prog.ParamTypes[int(fnMeta.ParamStart)] } else { TypeVoid }
+			// A mut first parameter is the pointer *T (nativesRandReceiverNamed):
+			// the call borrows its receiver, as f(&x) does, unless the receiver
+			// is a borrow already (a mut parameter passed on).
+			let borrows = fnMeta.ParamCount > uint32(0) && (prog.ParamMut[int(fnMeta.ParamStart)] || nativesRandReceiverNamed(*prog, p0) != p0)
+			if borrows && nativesRandReceiverNamed(*prog, recvT) == recvT {
 				compileAddrExpr(prog, ctx, fb, se.X, fun)
+			} else if borrows {
+				CompileExprNode(prog, ctx, fb, se.X, recvT, false)
 			} else {
 				let rWant = prog.ParamTypes[int(fnMeta.ParamStart)]
 				CompileExprNode(prog, ctx, fb, se.X, rWant, false)
@@ -2119,15 +2127,86 @@ func compileNativeArgsAndCall(prog mut Program, ctx mut CompileUnitCtx, fb mut F
 func resolveMethodCompileTime(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT uint32, methodName string) uint32 {
 	if recvT != TypeVoid && int(recvT) < prog.Types.Kind.Len() {
 		let k = UnderlyingKind(prog.Types, recvT)
-		let tag = if k == KindSlice { TagSlice } else if k == KindArray { TagArray } else if k == KindMap { TagMap } else if k == KindString { TagStr } else if k == KindInt { TagInt } else if prog.Types.Name[int(nativesRandReceiverNamed(prog, recvT))] == "Builder" { TagBuilder } else { TagUnit }
+		let tag = if k == KindSlice { TagSlice } else if k == KindArray { TagArray } else if k == KindMap { TagMap } else if k == KindString { TagStr } else if k == KindInt { TagInt } else if compileExprNativeBuilder(prog, ctx, recvT) { TagBuilder } else { TagUnit }
 		if tag != TagUnit {
 			let nat = ResolveMethodNativeID(tag, methodName)
 			if nat != NatNone { return nat }
 		}
 	}
-	let _ = ctx
 	let _ = fb
 	NatNone
+}
+
+// compileExprNativeBuilder is whether a value of type t (or a borrow of
+// one) is the VM's native strings.Builder: t is std strings' Builder, by
+// its declaring package and name (a name is not an identity: another
+// package's Builder runs its own functions), and the package compiled is
+// not std strings, whose own laws step through its bodies, the
+// constructor and the methods alike (a cut std function is its native
+// for callers outside its package only).
+func compileExprNativeBuilder(prog Program, ctx CompileUnitCtx, t uint32) bool {
+	let named = nativesRandReceiverNamed(prog, t)
+	if named == TypeVoid || int(named) >= prog.Types.Name.Len() || prog.Types.Name[int(named)] != "Builder" {
+		return false
+	}
+	let pkg = prog.Types.Pkg[int(named)]
+	if pkg == ctx.PkgIdx || int(pkg) >= prog.PkgPaths.Len() {
+		return false
+	}
+	let path = prog.PkgPaths[int(pkg)]
+	path == "strings" || path == "std/strings" || path == "github.com/cevr/ergo/std/strings"
+}
+
+// BuilderIsTheNativeOnlyForStdStringsOutsideIt: a package's own record
+// Builder runs its own WriteByte, in its package and from another; std
+// strings' Builder runs its bodies inside std strings (its law
+// BuilderConcatenates), and a caller outside it gets the native, with the
+// same text. Before the fix any type named Builder took the native
+// methods, so b.WriteByte inside std/strings indexed the native builders
+// with a record's handle and the host panicked (wf10
+// ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE).
+// Mutants: eval-builder-native-by-name-alone,
+// eval-builder-native-in-its-own-package.
+law BuilderIsTheNativeOnlyForStdStringsOutsideIt(c uint8, twice bool) {
+	let cs = strconv.Itoa(int(c%uint8(26)) + 97)
+	let n = if twice { 2 } else { 1 }
+	let want = strconv.Itoa(n)
+	let decl = "type Builder { buf []byte }\n\nfunc NewBuilder() Builder { Builder{buf: []byte{}} }\n\nfunc WriteByte(b mut Builder, c byte) { b.buf = b.buf.Append(c) }\n\nfunc String(b Builder) string { b.buf.Text() }\n\nfunc Len(b Builder) int { b.buf.Len() }\n\n"
+	let body = "\tlet mut b = NewBuilder()\n\tfor _ in 0.." + want + " {\n\t\tb.WriteByte(byte(" + cs + "))\n\t}\n\tassert b.Len() == " + want + " && b.String().Len() == " + want + "\n"
+	let own = decl + "test Own {\n" + body + "}\n"
+	assert verdictLinesOf(own) == []string{"ok Own"}
+	let std = "github.com/cevr/ergo/std/strings"
+	assert compileExprVerdictsAt(std, own, "") == []string{"ok Own"}
+	let outside = "import lib\n\ntest Own {\n" + strings.ReplaceAll(body, "NewBuilder()", "lib.NewBuilder()") + "}\n"
+	assert compileExprVerdictsAt("lib", decl, outside) == []string{"ok Own"}
+	let native = "import strings\n\ntest Own {\n" + strings.ReplaceAll(body, "NewBuilder()", "strings.NewBuilder()") + "}\n"
+	compileExprVerdictsAt(std, decl, native) == []string{"ok Own"}
+}
+
+// compileExprVerdictsAt is the verdict lines of the package at libPath
+// holding libSrc when mainSrc is "", else of a main package holding
+// mainSrc that imports it.
+func compileExprVerdictsAt(libPath string, libSrc string, mainSrc string) []string {
+	let lib = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(libSrc)}},
+		Paths: []string{"lib.ergo"},
+		Path:  libPath,
+		Dir:   libPath,
+	}
+	let units = if mainSrc == "" {
+		[]load.Unit{lib}
+	} else {
+		[]load.Unit{lib, load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(mainSrc)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}}
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll(units, []types.Iface{}, 1))
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	let mut out = []string{}
+	for v in vs {
+		out = out.Append(v.VerdictLine)
+	}
+	out
 }
 
 func findMethodOrUFCSFn(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT uint32, methodName string) int {
@@ -2167,9 +2246,10 @@ func fnFirstParamMatches(prog Program, fnIdx uint32, recvT uint32) bool {
 	if recvT == TypeVoid {
 		return true
 	}
-	let recvName, _ = strings.CutOrAll(prog.Types.Name[int(recvT)], "[")
-	let p0 = prog.ParamTypes[int(fm.ParamStart)]
-	p0 == recvT || UnderlyingKind(prog.Types, p0) == KindParam || MatchesType(prog.Types, recvT, p0) || prog.Types.Name[int(p0)] == recvName
+	let named = nativesRandReceiverNamed(prog, recvT)
+	let recvName, _ = strings.CutOrAll(prog.Types.Name[int(named)], "[")
+	let p0 = nativesRandReceiverNamed(prog, prog.ParamTypes[int(fm.ParamStart)])
+	p0 == named || UnderlyingKind(prog.Types, p0) == KindParam || MatchesType(prog.Types, named, p0) || prog.Types.Name[int(p0)] == recvName
 }
 
 func compileFuncLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
