@@ -105,7 +105,7 @@ law ALawsOnlyTypeIsATopLevelLaw(n int) {
 	let member = []string{"", "\tGet() int,\n", "\t..Closer,\n"}[m]
 	let src = "type W {\n" + member + "\tlaw " + lawName + "() { true },\n}\n"
 	let p = syntax.Parse(src)
-	let want = if m == 0 { []Diag{diag9Span(src, "W", CodeType, "W has laws and no operations; write it as a top-level law: law " + lawName + "(…) { … }")} } else { []Diag{} }
+	let want = if m == 0 { []Diag{diag9Span(src, "W", CodeType, "W has laws and no operations; write it as a top-level law: law "+lawName+"(…) { … }")} } else { []Diag{} }
 	!p.Failed && Members([]syntax.Parsed{p}) == want
 }
 
