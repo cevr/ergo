@@ -1,4 +1,6 @@
 import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
 import compiler/check/store
 import compiler/syntax
 import dense
@@ -1332,6 +1334,20 @@ func resolvePatternTypeNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 // other head keeps pkg.
 func aliasedPatternPkg(prog Program, ctx CompileUnitCtx, file uint32, head dense.ID[syntax.Node], ty uint32, pkg uint32) uint32 {
 	if ty == TypeVoid || int(ty) >= prog.Types.Pkg.Len() {
+		let p = ctx.K.Parsed[int(file)]
+		let nm = textOfNameNode(p, head)
+		if nm != "" {
+			for fr in ctx.K.Foreign {
+				if fr.Qual == "-" && fr.Name == nm {
+					match ctx.PkgMap.Get(fr.Path) {
+					case option.Some{Value: pi}:
+						return pi
+					case option.None:
+						return uint32(0)
+					}
+				}
+			}
+		}
 		return pkg
 	}
 	match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(file), head)) {
@@ -1515,4 +1531,252 @@ law SeqRangeRecognizesASeqFunction() {
 	let seqT = InternFunc(&tp, []uint32{yieldT}, TypeVoid, TypeVoid)
 	let sliceT = InternSlice(&tp, TypeInt)
 	seqRangeOver(seqT, tp) && seqRangeOver(yieldT, tp) && !seqRangeOver(sliceT, tp) && !seqRangeOver(TypeInt, tp)
+}
+
+// compileStmtWithContext compiles `with context { K: p, … } { body }`
+// (parsed as the call `with(…) { body }`, syntax.parseWith) when fun is the
+// `with` keyword, and reports whether it did. As stage 0's withExpr: each
+// operand's providers are built in order, seeing the bindings outside it
+// (an inline context's entries are lexical), then bound, innermost first,
+// for the operands after it and the block; the block's value is the
+// with's. Each provider moves into a cell (OpIntoCell) the binding and
+// every operation call share. The block's end unbinds them (OpCtxPop); a
+// return, a failure and a defect unbind them in the VM (vm.ergo, vmCtx).
+// A form this does not lower (a named context, a Context value, an entry
+// without a provider or with replace, a break out of the block) is a
+// refusal naming it, never a guess.
+func compileStmtWithContext(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], fun dense.ID[syntax.Node], wantType uint32) bool {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	if syntax.KindOf(tr, fun) != syntax.KIdent || textOfNameNode(p, fun) != "with" {
+		return false
+	}
+	let ce = syntax.CallExprOf(tr, id)
+	let body = match dense.Unpack(ce.Trailing) {
+	case option.Some{Value: b}:
+		b
+	case option.None:
+		return false
+	}
+	let why = compileStmtWithRefusal(p, ce)
+	if why != "" {
+		let s = AllocStrVal(&prog.Arena, TypeString, why).Aux
+		EmitOp(prog, OpCtxPush, uint8(1), uint32(0), s, uint32(0), fb.File, id)
+		EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		return true
+	}
+	let mut bound = 0
+	for ai in 0..syntax.Len(ce.Args) {
+		let arg = unparenNode(tr, syntax.Item(tr, ce.Args, ai))
+		let cb = syntax.ContextBodyOf(tr, syntax.ContextLitOf(tr, arg).Body)
+		let mut keys = []uint32{}
+		for ei in 0..syntax.Len(cb.Entries) {
+			let ent = syntax.ContextEntryOf(tr, syntax.Item(tr, cb.Entries, ei))
+			let mut names = []dense.ID[syntax.Node]{ent.Key}
+			for ki in 0..syntax.Len(ent.Keys) {
+				names = names.Append(syntax.Item(tr, ent.Keys, ki))
+			}
+			match dense.Unpack(ent.Value) {
+			case option.Some{Value: v}:
+				CompileExprNode(prog, ctx, fb, v, TypeVoid, false)
+			case option.None:
+			}
+			EmitOp(prog, OpIntoCell, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			for ni, nm in names {
+				if ni+1 < names.Len() {
+					EmitOp(prog, OpDup, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nm)
+				}
+				keys = keys.Append(ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, nm))
+			}
+		}
+		let mut k = keys.Len()
+		for k > 0 {
+			k = k - 1
+			EmitOp(prog, OpCtxPush, uint8(0), keys[k], uint32(0), uint32(0), fb.File, arg)
+		}
+		bound = bound + keys.Len()
+	}
+	CompileBlockStmtNode(prog, ctx, fb, body, true, wantType, false)
+	EmitOp(prog, OpCtxPop, uint8(0), uint32(bound), uint32(0), uint32(0), fb.File, id)
+	true
+}
+
+// compileStmtWithRefusal is why the evaluator does not lower the with ce,
+// or "" when it does: every operand an inline context literal whose
+// entries each bind names to a provider, and no break or continue leaving
+// the block.
+func compileStmtWithRefusal(p syntax.Parsed, ce syntax.CallExpr) string {
+	let tr = p.Tree
+	if syntax.Len(ce.Args) == 0 {
+		return "a with without a context"
+	}
+	for ai in 0..syntax.Len(ce.Args) {
+		let arg = unparenNode(tr, syntax.Item(tr, ce.Args, ai))
+		if syntax.KindOf(tr, arg) != syntax.KContextLit {
+			return "a named context or a Context value"
+		}
+		let cb = syntax.ContextBodyOf(tr, syntax.ContextLitOf(tr, arg).Body)
+		for ei in 0..syntax.Len(cb.Entries) {
+			let ent = syntax.ContextEntryOf(tr, syntax.Item(tr, cb.Entries, ei))
+			if ent.Replace >= 0 || dense.Unpack(ent.Value) == option.None {
+				return "a context entry without a provider or with replace"
+			}
+		}
+	}
+	match dense.Unpack(ce.Trailing) {
+	case option.Some{Value: b}:
+		if compileStmtBranchLeaves(tr, b) {
+			return "a break or continue out of a with block"
+		}
+	case option.None:
+	}
+	""
+}
+
+// compileStmtBranchLeaves reports whether a break or continue under n
+// leaves it: one not inside a loop or a function literal under n.
+func compileStmtBranchLeaves(tr syntax.Tree, n dense.ID[syntax.Node]) bool {
+	let k = syntax.KindOf(tr, n)
+	if k == syntax.KBranchStmt {
+		return true
+	}
+	if k == syntax.KForStmt || k == syntax.KRangeStmt || k == syntax.KFuncLit {
+		return false
+	}
+	for c in syntax.Children(tr, n, []uint32{}) {
+		if c != uint32(0) && compileStmtBranchLeaves(tr, syntax.NodeAt(tr, int(c))) {
+			return true
+		}
+	}
+	false
+}
+
+// compileStmtOpCall compiles `Op.Name(args)`, an operation called by its
+// operation type's name (gen's Draws.Begin(label)), when fun is that
+// selector, and reports whether it did: the arguments, then OpCtxCall on
+// the provider the innermost with binds for Op.
+func compileStmtOpCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], fun dense.ID[syntax.Node], targRun uint32) bool {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	if syntax.KindOf(tr, fun) != syntax.KSelectorExpr {
+		return false
+	}
+	let se = syntax.SelectorExprOf(tr, fun)
+	let x = unparenNode(tr, se.X)
+	if !isTypeConversionTarget(*prog, *ctx, *fb, x) {
+		return false
+	}
+	let opT = ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, x)
+	if int(opT) >= prog.Types.Kind.Len() || prog.Types.Kind[int(opT)] != KindOp {
+		return false
+	}
+	let ce = syntax.CallExprOf(tr, id)
+	let argN = syntax.Len(ce.Args)
+	for i in 0..argN {
+		CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
+	}
+	let m = AllocStrVal(&prog.Arena, TypeString, textOfNameNode(p, se.Sel)).Aux
+	EmitOp(prog, OpCtxCall, uint8(argN), opT, m, targRun, fb.File, id)
+	true
+}
+
+// compileStmtWithSrc is the operation types and providers the with laws
+// share: Num with the provider fixed, Tag with named, both provides both.
+let compileStmtWithSrc = "type Num {\n\tGet() int,\n}\n\ntype Tag {\n\tName() string,\n}\n\ntype fixed { n int } implements Num\n\nfunc Get(f fixed) int { f.n }\n\ntype named { s string } implements Tag\n\nfunc Name(t named) string { t.s }\n\ntype both { n int, s string } implements Num, Tag\n\nfunc Get(b both) int { b.n }\n\nfunc Name(b both) string { b.s }\n\ntype Bad {}\n\nfunc read() int needs Num { Num.Get() }\n\n"
+
+// WithInnermostBindingWins: an operation called by its type's name in a
+// with block calls the provider the innermost with binds, and once an
+// inner block ends, the outer one's again (stage 0's withExpr restores
+// fr.caps; its run of this program gives the same line).
+// Mutant: eval-with-block-end-keeps-its-bindings.
+law WithInnermostBindingWins(a uint8, b uint8) {
+	let x = int(a)%50 + 1
+	let y = int(b)%50 + 60
+	let src = compileStmtWithSrc + "test T {\n\tlet r = with context { Num: fixed{n: \(x)} } {\n\t\tlet p = Num.Get()\n\t\tlet q = with context { Num: fixed{n: \(y)} } { Num.Get() }\n\t\tp * 10000 + q * 100 + Num.Get()\n\t}\n\tassert r == \(x*10000 + y*100 + x)\n}\n"
+	verdictLinesOf(src) == []string{"ok T"}
+}
+
+// WithBindsForEveryCallInTheBlock: a function the block calls, and a
+// function literal it calls, made under another binding, run with the
+// caller's bindings (stage 0: callee.caps = fr.caps, and callerCaps for a
+// literal, whose type names each capability its body uses).
+// Mutant: eval-with-callee-starts-unbound.
+law WithBindsForEveryCallInTheBlock(a uint8, b uint8) {
+	let x = int(a)%9 + 1
+	let y = int(b)%9 + 1
+	let src = compileStmtWithSrc + "test T {\n\tlet r = with context { Num: fixed{n: \(x)} } {\n\t\tlet f = func() int { Num.Get() }\n\t\twith context { Num: fixed{n: \(y)} } { read() * 10 + f() }\n\t}\n\tassert r == \(y * 11)\n}\n"
+	verdictLinesOf(src) == []string{"ok T"}
+}
+
+// WithEndsAtAReturnOrAFailureLeavingItsFunction: a return and a failure
+// out of a with block in a called function leave the caller's binding in
+// force (stage 0 restores fr.caps on every exit of withExpr).
+// Mutant: eval-with-frame-exit-keeps-its-bindings.
+law WithEndsAtAReturnOrAFailureLeavingItsFunction(a uint8, fail bool) {
+	let x = int(a)%50 + 1
+	let leave = if fail { "return Bad" } else { "return 0" }
+	let src = compileStmtWithSrc + "func out() int fails Bad needs Num {\n\twith context { Num: fixed{n: 99} } {\n\t\tif Num.Get() > 0 {\n\t\t\t" + leave + "\n\t\t}\n\t}\n\tNum.Get()\n}\n\ntest T {\n\tlet r = with context { Num: fixed{n: \(x)} } {\n\t\tlet _ = out() catch {\n\t\tcase Bad:\n\t\t\t0\n\t\t}\n\t\tNum.Get()\n\t}\n\tassert r == \(x)\n}\n"
+	verdictLinesOf(src) == []string{"ok T"}
+}
+
+// WithEndsAtAFailureItsFunctionCatches: a failure out of a with block
+// that a catch of the same function takes leaves the binding outside the
+// block in force in the catch's arm and after it.
+// Mutant: eval-with-catch-keeps-the-blocks-bindings.
+law WithEndsAtAFailureItsFunctionCatches(a uint8) {
+	let x = int(a)%50 + 1
+	let src = compileStmtWithSrc + "func bad(k int) int fails Bad {\n\tif k > 0 {\n\t\treturn Bad\n\t}\n\t0\n}\n\ntest T {\n\tlet r = with context { Num: fixed{n: \(x)} } {\n\t\tlet c = with context { Num: fixed{n: 99} } { bad(1) } catch {\n\t\tcase Bad:\n\t\t\tNum.Get()\n\t\t}\n\t\tc * 100 + Num.Get()\n\t}\n\tassert r == \(x * 101)\n}\n"
+	verdictLinesOf(src) == []string{"ok T"}
+}
+
+// WithBindsEachOperationTypeOfAnEntry: one block binds several operation
+// types, by one entry each or by one entry of several names whose
+// provider claims them all.
+// Mutant: eval-with-entry-binds-only-its-first-name.
+law WithBindsEachOperationTypeOfAnEntry(a uint8, joint bool) {
+	let x = int(a)%50 + 1
+	let ents = if joint { "Num, Tag: both{n: \(x), s: \"t\"}" } else { "Num: fixed{n: \(x)}, Tag: named{s: \"t\"}" }
+	let src = compileStmtWithSrc + "test T {\n\tlet r = with context { " + ents + " } { Tag.Name() + \"\\(Num.Get())\" }\n\tassert r == \"t\(x)\"\n}\n"
+	verdictLinesOf(src) == []string{"ok T"}
+}
+
+// MachineStepBareVariantPatternFindsItsCase: a match over a machine
+// step's Decision[S, O] whose case names a generic prelude variant bare
+// (Emit, Tell, Enter) finds its case, as stage 0 does. Before the fix a
+// bare generic prelude pattern resolved no type (types.Resolve needs its
+// arguments) and kept the matching package's index, so neither the
+// pattern type nor the bare-variant fallback matched the value's prelude
+// variant (std/lsp LifecycleGraphComplete and NothingBeforeInitialize:
+// "match failed: no matching case" at lifecycle.ergo:148).
+// Mutant: eval-bare-generic-prelude-variant-pattern-pkg.
+law MachineStepBareVariantPatternFindsItsCase(variant uint8, v int) {
+	let k = if v < 0 { 0 - (v % 1000) } else { v % 1000 }
+	let w = int(variant) % 3
+	let srcS = if k%2 == 0 { "A" } else { "B" }
+	let dec = if w == 0 {
+		"Emit[S, O]{Next: A, Output: Y}"
+	} else if w == 1 {
+		"Tell[S, O]{Next: B, Output: X}"
+	} else {
+		"Enter[S]{Next: A}"
+	}
+	let preludeSrc = "type Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n"
+	let mainSrc = "type A {}\ntype B {}\ntype X {}\ntype Y {}\ntype S = A | B\ntype O = X | Y\n\nfunc step(s S, o O) Decision[S, O] {\n\t" + dec + "\n}\n\nfunc out(s S, o O) int {\n\tmatch step(s, o) {\n\tcase Emit as d:\n\t\tmatch d.Output {\n\t\tcase Y:\n\t\t\t1\n\t\tcase _:\n\t\t\t0\n\t\t}\n\tcase Tell as d:\n\t\tmatch d.Output {\n\t\tcase X:\n\t\t\t2\n\t\tcase _:\n\t\t\t0\n\t\t}\n\tcase Enter as d:\n\t\tmatch d.Next {\n\t\tcase A:\n\t\t\t3\n\t\tcase _:\n\t\t\t0\n\t\t}\n\tcase _:\n\t\t0\n\t}\n}\n\ntest T {\n\tassert out(\(srcS), X) == \(w + 1)\n}\n"
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preludeSrc)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let main = load.Unit{
+		Tab:   load.Tables{..load.TablesOf("", "@pkg main main 1\n"), Ext: ext, Foreign: foreign},
+		Files: []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}},
+		Paths: []string{"main.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{prelude, main}, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
 }

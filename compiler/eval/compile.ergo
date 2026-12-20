@@ -1182,8 +1182,16 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 				prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
 				prog.Fns[int(fnIdx)].SlotCount = fb.SlotCount
 			case option.None:
-				// An extern the evaluator has no native for: a call is a
-				// defect naming it, never a zero result.
+				// An extern the evaluator has no native for runs the Ergo
+				// function its native.externs row names (externrows.ergo);
+				// with none, a call is a defect naming it, never a zero
+				// result.
+				let (_, tpIDs) = extractTypeParamNames(prog, p, fd.TypeParams)
+				if externrowsCompileCall(prog, p, fd.Extern, tpIDs, fnIdx, uint32(f), dc) {
+					prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
+					prog.Fns[int(fnIdx)].SlotCount = fnMeta.ParamCount
+					continue
+				}
 				let msg = NoNativeExternDefectPrefix() + ctx.PkgPath + "." + fnMeta.Name
 				let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, msg))
 				EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), uint32(f), dc)
@@ -1344,7 +1352,6 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 		let f = int(pc.File)
 		let p = ctx.K.Parsed[f]
 		let flNode = syntax.NodeAt(p.Tree, int(pc.NodeIdx))
-		let fl = syntax.FuncLitOf(p.Tree, flNode)
 		let startPC = CurrentPC(*prog)
 		prog.Fns[int(pc.FnIdx)].CodeStart = startPC
 		let mut fb = newBuilder(ctx.PkgIdx, pc.File, pc.FnIdx, fnMeta.FailsType, fnMeta.ReturnType, pc.TypeParams, pc.TypeParamID, false)
@@ -1353,7 +1360,11 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 			fb.CapTypes = fb.CapTypes.Append(pc.CapTypes[ci])
 			fb.CapIsRef = fb.CapIsRef.Append(pc.CapIsRef[ci])
 		}
-		let (pNodes, _) = extractParamNames(p, fl.Type)
+		// A trailing block (compileExprBlockClosure) is a body of no
+		// parameters; a func literal binds its parameters first.
+		let isBlock = syntax.KindOf(p.Tree, flNode) == syntax.KBlockStmt
+		let body = if isBlock { flNode } else { syntax.FuncLitOf(p.Tree, flNode).Body }
+		let (pNodes, _) = if isBlock { ([]dense.Opt[syntax.Node]{}, []string{}) } else { extractParamNames(p, syntax.FuncLitOf(p.Tree, flNode).Type) }
 		let mut pIdx = int(fnMeta.ParamStart)
 		for _, optNode in pNodes {
 			let pt = if pIdx < prog.ParamTypes.Len() { prog.ParamTypes[pIdx] } else { TypeVoid }
@@ -1367,7 +1378,7 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 			pIdx = pIdx + 1
 		}
 		fb.ParamCount = fnMeta.ParamCount
-		compileFunctionBlock(prog, ctx, &fb, fl.Body, fnMeta.ReturnType != TypeVoid || fnMeta.FailsType != TypeVoid)
+		compileFunctionBlock(prog, ctx, &fb, body, fnMeta.ReturnType != TypeVoid || fnMeta.FailsType != TypeVoid)
 		prog.Fns[int(pc.FnIdx)].CodeLen = CurrentPC(*prog) - startPC
 		prog.Fns[int(pc.FnIdx)].SlotCount = fb.SlotCount
 		prog.Fns[int(pc.FnIdx)].CapCount = uint32(pc.CapDefs.Len())
@@ -1376,13 +1387,15 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 
 // CompileProgram compiles all packages in loadProg into a self-contained executable Program.
 func CompileProgram(loadProg load.Program) (Program, []EvalError) {
-	let (prog, errs, _) = compileProgramTracked(loadProg)
-	(prog, errs)
+	CompileProgramRows(loadProg, Map[string, ExternBody]{})
 }
 
-func compileProgramTracked(loadProg0 load.Program) (Program, []EvalError, int) {
+func compileProgramTracked(loadProg0 load.Program, rows Map[string, ExternBody]) (Program, []EvalError, int) {
 	let (loadProg, memberBound) = memberlawProgram(loadProg0)
 	let mut prog = NewProgram()
+	prog.ExternRows = rows
+	prog.Embeds = loadProg.Assets
+	prog.EmbedAt = embeddedIndex(loadProg.Assets)
 	let errs = []EvalError{}
 	let nPkgs = loadProg.Loaded.Len()
 	for i in 0..nPkgs {
@@ -1625,7 +1638,7 @@ law CompileProgramLiveUnitContextsDoNotGrowWithPackages(size uint8) {
 	let n = 2 + int(size%uint8(7))
 	let lp2 = load.LoadAll(compileCtxChainUnits(2), []types.Iface{}, 1)
 	let lpn = load.LoadAll(compileCtxChainUnits(n), []types.Iface{}, 1)
-	let (_, errs2, peak2) = compileProgramTracked(lp2)
-	let (pn, errsn, peakN) = compileProgramTracked(lpn)
+	let (_, errs2, peak2) = compileProgramTracked(lp2, Map[string, ExternBody]{})
+	let (pn, errsn, peakN) = compileProgramTracked(lpn, Map[string, ExternBody]{})
 	errs2.Len() == 0 && errsn.Len() == 0 && peak2 == 1 && peakN == peak2 && compileCtxProgramsEqual(pn, compileCtxRetainingRef(lpn))
 }

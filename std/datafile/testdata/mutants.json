@@ -48,6 +48,186 @@
       "killers": [
         "std/datafile:law:FieldNamesAreDistinctIdentifiers"
       ]
+    },
+    {
+      "name": "datafile-yaml-single-doc-wrapped-in-list",
+      "origin": "wf10 DATAFILE-MAPS-A-YAML-FILE-AND-ITS-DOCUMENTS",
+      "file": "std/datafile/yaml.ergo",
+      "decl": "YAML",
+      "from": "\tlet t = if trees.Len() == 1 {\n\t\ttrees[0]\n\t} else if trees.Len() > 1 {\n",
+      "to": "\tlet t = if trees.Len() == 1 {\n\t\tList{trees}\n\t} else if trees.Len() > 1 {\n",
+      "rule": "A file of one document maps as that document, not as a one-element list; the YAML mapper and the JSON mapper of the same value differ.",
+      "killers": [
+        "std/datafile:law:YAMLMapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
+      "name": "datafile-yaml-multi-doc-keeps-first",
+      "origin": "wf10 DATAFILE-MAPS-A-YAML-FILE-AND-ITS-DOCUMENTS",
+      "file": "std/datafile/yaml.ergo",
+      "decl": "YAML",
+      "from": "\t} else if trees.Len() > 1 {\n\t\tList{trees}\n\t} else {\n",
+      "to": "\t} else if trees.Len() > 1 {\n\t\ttrees[0]\n\t} else {\n",
+      "rule": "A file of several documents maps as the list of them, not as its first document; the YAML mapper and the JSON mapper of the same values differ.",
+      "killers": [
+        "std/datafile:law:YAMLDocumentsMapAsTheListOfThem"
+      ]
+    },
+    {
+      "name": "datafile-json5-jsonc-skips-parse",
+      "origin": "wf10 DATAFILE-MAPS-JSONC-AND-JSON5-FILES",
+      "file": "std/datafile/json5.ergo",
+      "decl": "json5StrictC",
+      "from": "\ttry json.ParseJSONC(text, 0, 0)\n",
+      "to": "\ttext\n",
+      "rule": "JSONC maps through ParseJSONC; passing the text through leaves comments and trailing commas for json.Open, which refuses them.",
+      "killers": [
+        "std/datafile:law:JSONCMapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
+      "name": "datafile-json5-json5-uses-jsonc",
+      "origin": "wf10 DATAFILE-MAPS-JSONC-AND-JSON5-FILES",
+      "file": "std/datafile/json5.ergo",
+      "decl": "json5Strict5",
+      "from": "\ttry json.ParseJSON5(text, 0, 0)\n",
+      "to": "\ttry json.ParseJSONC(text, 0, 0)\n",
+      "rule": "JSON5 maps through ParseJSON5; ParseJSONC refuses JSON5's single-quoted strings and its other extensions.",
+      "killers": [
+        "std/datafile:law:JSON5MapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
+      "name": "datafile-env-reports-field-collisions",
+      "origin": "wf10 DATAFILE-MAPS-AN-ENV-FILE-WITHOUT-ITS-VALUES",
+      "file": "std/datafile/env.ergo",
+      "decl": "Env",
+      "from": "\t\tmembers = members.Append(Member{Key: e.Name, Value: Text{Value: \"\"}})\n",
+      "to": "\t\tmembers = members.Append(Member{Key: e.Name + strconv.Itoa(members.Len()), Value: Text{Value: \"\"}})\n",
+      "rule": "Env builds the record from the names as they are, so two names that give one field are an Error naming both (law EnvFieldNamesAreDistinctOrReported).",
+      "killers": [
+        "std/datafile:law:EnvFieldNamesAreDistinctOrReported"
+      ]
+    },
+    {
+      "name": "datafile-env-value-written-as-default",
+      "origin": "wf10 DATAFILE-MAPS-AN-ENV-FILE-WITHOUT-ITS-VALUES",
+      "file": "std/datafile/env.ergo",
+      "decl": "Env",
+      "from": "\t\tmembers = members.Append(Member{Key: e.Name, Value: Text{Value: \"\"}})\n",
+      "to": "\t\tmembers = members.Append(Member{Key: e.Name, Value: Text{Value: e.Value}})\n",
+      "rule": "Env gives every field the empty default in Emit's tree, never the file's value, so no value of the .env file is in the source (law EnvSourceHoldsNoValue).",
+      "killers": [
+        "std/datafile:law:EnvSourceHoldsNoValue"
+      ]
+    },
+    {
+      "name": "datafile-env-malformed-ignores-column",
+      "origin": "wf10 DATAFILE-MAPS-AN-ENV-FILE-WITHOUT-ITS-VALUES",
+      "file": "std/datafile/env.ergo",
+      "decl": "envFailed",
+      "from": "\tlet mut at = lineStart + m.Column - 1\n",
+      "to": "\tlet mut at = lineStart\n",
+      "rule": "An EnvMalformed diagnostic starts at its line and byte column, not at the line's start (law EnvMalformedStandsAtItsLineAndColumn).",
+      "killers": [
+        "std/datafile:law:EnvMalformedStandsAtItsLineAndColumn"
+      ]
+    },
+    {
+      "name": "datafile-toml-reads-at-depth-one",
+      "origin": "wf10 DATAFILE-MAPS-A-TOML-FILE r1",
+      "file": "std/datafile/toml.ergo",
+      "decl": "TOML",
+      "from": "\tlet r = toml.Open(text, 0, 0) catch {\n",
+      "to": "\tlet r = toml.Open(text, 0, 1) catch {\n",
+      "rule": "The TOML mapper reads with std/toml's default limits; a depth of one refuses the nested table of every drawn record, so TOML and JSON disagree.",
+      "killers": [
+        "std/datafile:law:TOMLMapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
+      "name": "datafile-toml-reads-empty-text",
+      "origin": "wf10 DATAFILE-MAPS-A-TOML-FILE r1",
+      "file": "std/datafile/toml.ergo",
+      "decl": "TOML",
+      "from": "\tlet text = whole[skip:]\n",
+      "to": "\tlet text = whole[0:0]\n",
+      "rule": "The TOML mapper reads the file's bytes after the byte order mark; an empty document would map the empty table, not the file's value.",
+      "killers": [
+        "std/datafile:law:TOMLMapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
+      "name": "datafile-csv-maps-cell-as-key",
+      "origin": "wf10 DATAFILE-MAPS-CSV-AND-TSV-FILES",
+      "file": "std/datafile/csv.ergo",
+      "decl": "csvMap",
+      "from": "\t\t\tmembers = members.Append(Member{Key: key, Value: Text{Value: cell}})\n",
+      "to": "\t\t\tmembers = members.Append(Member{Key: key, Value: Text{Value: cell + \"!\"}})\n",
+      "rule": "Every cell is a Text of its own string; changing it makes CSV's Source differ from the JSON list of the same records.",
+      "killers": [
+        "std/datafile:law:CSVMapsAsTheJSONListOfItsRecords"
+      ]
+    },
+    {
+      "name": "datafile-csv-tsv-reads-comma",
+      "origin": "wf10 DATAFILE-MAPS-CSV-AND-TSV-FILES",
+      "file": "std/datafile/csv.ergo",
+      "decl": "TSV",
+      "from": "\tcsvMap(input, byte('\\t'), \"TSV\")\n",
+      "to": "\tcsvMap(input, byte(','), \"TSV\")\n",
+      "rule": "TSV reads its rows with a tab as the delimiter, not a comma.",
+      "killers": [
+        "std/datafile:law:TSVMapsAsCSVWithTabs"
+      ]
+    },
+    {
+      "name": "datafile-csv-row-count-at-file-start",
+      "origin": "wf10 DATAFILE-MAPS-CSV-AND-TSV-FILES",
+      "file": "std/datafile/csv.ergo",
+      "decl": "csvWidthFailed",
+      "from": "\tcsvFailed(bs, skip+rowAt, message)\n",
+      "to": "\tcsvFailed(bs, skip, message)\n",
+      "rule": "A row's field-count Error stands at the row's first byte, not the file's start.",
+      "killers": [
+        "std/datafile:law:CSVReportsRowFieldCountAtItsFirstByte"
+      ]
+    },
+    {
+      "name": "datafile-text-maps-empty-instead-of-text",
+      "origin": "wf10 DATAFILE-MAPS-TEXT-AND-MARKDOWN-FILES r1",
+      "file": "std/datafile/text.ergo",
+      "decl": "TXT",
+      "from": "\tlet mapped = emitTree(input.Target, Text{Value: input.Bytes.Text()}, emitNowhere)\n",
+      "to": "\tlet mapped = emitTree(input.Target, Text{Value: \"\"}, emitNowhere)\n",
+      "rule": "The text mapper declares the file's own text; declaring the empty string makes the literal read back differ from a drawn non-empty text.",
+      "killers": [
+        "std/datafile:law:TextMapsEveryTextToItself"
+      ]
+    },
+    {
+      "name": "datafile-text-markdown-frontmatter-binding-named-value",
+      "origin": "wf10 DATAFILE-MAPS-TEXT-AND-MARKDOWN-FILES r1",
+      "file": "std/datafile/markdown.ergo",
+      "decl": "Markdown",
+      "from": "\tlet front = markdownRename(yamlMapped.Source, \"Frontmatter\", \"the Markdown frontmatter\")\n",
+      "to": "\tlet front = markdownRename(yamlMapped.Source, \"Value\", \"the Markdown frontmatter\")\n",
+      "rule": "The frontmatter binding is named Frontmatter, as the YAML declarations at the same Target name it; leaving Value makes the two declarations differ.",
+      "killers": [
+        "std/datafile:law:MarkdownFrontmatterMapsAsItsYAML"
+      ]
+    },
+    {
+      "name": "datafile-text-markdown-frontmatter-error-at-frontmatter-start",
+      "origin": "wf10 DATAFILE-MAPS-TEXT-AND-MARKDOWN-FILES r1",
+      "file": "std/datafile/markdown.ergo",
+      "decl": "markdownYamlFailed",
+      "from": "\t\tlet start = offset + int(d.Span.Start)\n",
+      "to": "\t\tlet start = int(d.Span.Start)\n",
+      "rule": "A YAML error in the frontmatter stands at the .md file's byte, the frontmatter's start plus the error's place, not at the error's place alone.",
+      "killers": [
+        "std/datafile:law:MarkdownFrontmatterDiagnosticsStandAtTheFileByte"
+      ]
     }
   ]
 }

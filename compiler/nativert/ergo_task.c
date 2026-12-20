@@ -1095,11 +1095,36 @@ _Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n) {
     exit_raise(c);
 }
 
+/* die's text is bare ("die at FILE:L:C: " and the payload's text); the
+   report is built here, as ergo_assert_failed builds its own: "panic: ",
+   the text and a newline, so the defect that ends the process reads as
+   the Go route's panic and Defect.Text gives the text back. */
 _Noreturn void ergo_die_raise(const uint8_t *text, int64_t n, const ErgoTypeDesc *desc, const void *payload, const uint8_t *type_key, int64_t type_key_len, const uint8_t *at, int64_t at_len) {
-    ErgoDefectCell *c = ergo_defect_cell_create(text, n, at, at_len, NULL, 0, exits_now()->in_action > 0);
-    if (c == NULL) {
-        ergo_exit_defect(text, n);
+    static const char head[] = "panic: ";
+    const int64_t h = (int64_t)(sizeof(head) - 1u);
+    const int64_t m = n < 0 ? 0 : n;
+    uint8_t *b = (uint8_t *)ergo_alloc((size_t)(h + m + 1));
+    if (b == NULL) {
+        /* No memory for the report: its three parts as they are, no
+           action run (ergo_exit_defect's own out-of-memory path). */
+        ergo_stdout_flush();
+        (void)ergo_write(2, (const uint8_t *)head, h);
+        (void)ergo_write(2, text, m);
+        (void)ergo_write(2, (const uint8_t *)"\n", 1);
+        ergo_sys_exit(2);
     }
+    for (int64_t k = 0; k < h; k++) {
+        b[k] = (uint8_t)head[k];
+    }
+    for (int64_t k = 0; k < m; k++) {
+        b[h + k] = text[k];
+    }
+    b[h + m] = (uint8_t)'\n';
+    ErgoDefectCell *c = ergo_defect_cell_create(b, h + m + 1, at, at_len, NULL, 0, exits_now()->in_action > 0);
+    if (c == NULL) {
+        ergo_exit_defect(b, h + m + 1);
+    }
+    ergo_free(b);
     if (desc != NULL && payload != NULL) {
         (void)ergo_defect_cell_set_payload(c, desc, payload, type_key, type_key_len);
     }

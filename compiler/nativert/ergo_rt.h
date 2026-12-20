@@ -472,6 +472,7 @@ void ergo_deadline_arm(void *h, int64_t d);
 int64_t ergo_deadline_armed(void *h);
 void ergo_deadline_stop(void *h);
 int64_t ergo_deadline_take_fired(void *h);
+void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off);
 void ergo_machine_firing_on(void);
 void ergo_machine_firing_off(void);
 int64_t ergo_machine_firing_now(void);
