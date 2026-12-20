@@ -1,4 +1,5 @@
 property github.com/cevr/ergo/std/actor.HoldPinAndDepthAgreeWithGo tape h1:OSZxD27duA1sDXj2wJ9oyZmAKTMZABVIAhtqTxijGuQ= -
+property github.com/cevr/ergo/std/csv.CommaDelimiterIsReadAll tape h1:QI2JZ+33zE/ADfNKkqOZRIAscJW+SGzAkVWUf2S5yF0= 4,0,0,0,0,0,0,2,0,4
 property github.com/cevr/ergo/std/exec.MemPTYProcsAgreeWithGo tape h1:JPnbhtCQE7SltdMSvRHE2dshAdXUQ3ZdfUHWLamG6dw= -
 property github.com/cevr/ergo/std/exec.MemTerminalsAndPipesAgreeWithGo tape h1:ky6E3LMiimgi8Gv7REA4gQDgjiUEBS4P/Rr3z009Kmw= -
 property github.com/cevr/ergo/std/exec.WaitForViaAgreesWithGoUnderVirtualClock tape h1:Zm5XQl7/cgCimoU0oYRAHcxkZTZ++6zCEUwoZ3ocsNg= -

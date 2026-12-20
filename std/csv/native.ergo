@@ -69,10 +69,10 @@ func parseError(start int, line int, col int, reason string) ParseError {
 	ParseError{Line: line, Column: col, Reason: reason, Message: message}
 }
 
-// readRecord is encoding/csv's Reader.readRecord: the next record of text
-// from at (Line is the reader's line count, Per its fields per record, -1
-// before the first), or None at the end of the text.
-func readRecord(text string, at int, line int, per int) option.Option[csvRecord] fails ParseError {
+// readRecord is encoding/csv's Reader.readRecord with delim as Comma: the
+// next record of text from at (Line is the reader's line count, Per its
+// fields per record, -1 before the first), or None at the end of the text.
+func readRecord(text string, at int, line int, per int, delim byte) option.Option[csvRecord] fails ParseError {
 	// Read a line, skipping the blank ones.
 	let mut pos = at
 	let mut numLine = line
@@ -84,7 +84,7 @@ func readRecord(text string, at int, line int, per int) option.Option[csvRecord]
 		if l.Eof {
 			return option.None
 		}
-		if l.Text == "\n" {
+		if l.Text == "\n" || l.Text == "" {
 			continue
 		}
 		first = l.Text
@@ -100,8 +100,8 @@ func readRecord(text string, at int, line int, per int) option.Option[csvRecord]
 	let mut done = false
 	for !done {
 		if rest.Len() == 0 || rest[0] != byte('"') {
-			// A field with no quotes, ended by a comma or the line's end.
-			let comma = strings.IndexByte(rest, byte(','))
+			// A field with no quotes, ended by the delimiter or the line's end.
+			let comma = strings.IndexByte(rest, delim)
 			let field = if comma >= 0 { rest.Slice(0, comma) } else { rest.Slice(0, rest.Len()-nlLen(rest)) }
 			let bare = strings.IndexByte(field, byte('"'))
 			if bare >= 0 {
@@ -133,7 +133,7 @@ func readRecord(text string, at int, line int, per int) option.Option[csvRecord]
 						buf = buf.Append(byte('"'))
 						rest = rest.Slice(1, rest.Len())
 						col = col + 1
-					} else if rest.Len() > 0 && rest[0] == byte(',') {
+					} else if rest.Len() > 0 && rest[0] == delim {
 						rest = rest.Slice(1, rest.Len())
 						col = col + 1
 						fieldDone = true
@@ -179,25 +179,9 @@ func readRecord(text string, at int, line int, per int) option.Option[csvRecord]
 }
 
 // readAllBody is CSVReadAll's body: every record of text, or its first
-// error.
+// error, with a comma as the delimiter.
 func readAllBody(text string) [][]string fails ParseError {
-	let mut rows = [][]string{}
-	let mut at = 0
-	let mut line = 0
-	let mut per = -1
-	for {
-		let rec = try readRecord(text, at, line, per)
-		match rec {
-		case option.None:
-			break
-		case option.Some as s:
-			rows = rows.Append(s.Value.Fields)
-			at = s.Value.Next
-			line = s.Value.Line
-			per = s.Value.Per
-		}
-	}
-	rows
+	try delimReadAll(text, byte(','))
 }
 
 // scanBody is CSVScan's body: each record of text with where each of its
@@ -210,7 +194,7 @@ func scanBody(text string, each func(fields []string, at []Position) bool) Parse
 	let mut line = 0
 	let mut per = -1
 	for {
-		let rec = readRecord(text, at, line, per) catch {
+		let rec = readRecord(text, at, line, per, byte(',')) catch {
 		case ParseError as e:
 			return e
 		}
@@ -272,58 +256,28 @@ law ScanAgreesWithGo(rows [][]string, stop int, k int) {
 	true
 }
 
-// fieldNeedsQuotes reports whether Go's csv.Writer quotes field: a field is
-// written bare when it is empty or holds nothing to quote, and quoted when
-// it is Go's \. guard (the field a Postgres COPY would read as the end of
-// data), holds the delimiter, a quote, a CR or a LF, or starts with a white
-// space rune.
-func fieldNeedsQuotes(field string) bool {
+// fieldNeedsQuotes reports whether Go's csv.Writer with delim as Comma
+// quotes field: a field is written bare when it is empty or holds nothing
+// to quote, and quoted when it is Go's \. guard (the field a Postgres COPY
+// would read as the end of data), holds delim, a quote, a CR or a LF, or
+// starts with a white space rune.
+func fieldNeedsQuotes(field string, delim byte) bool {
 	if field.Len() == 0 {
 		return false
 	}
 	if field == "\\." {
 		return true
 	}
-	if strings.IndexByte(field, byte(',')) >= 0 || strings.IndexByte(field, byte('"')) >= 0 || strings.IndexByte(field, byte('\r')) >= 0 || strings.IndexByte(field, byte('\n')) >= 0 {
+	if strings.IndexByte(field, delim) >= 0 || strings.IndexByte(field, byte('"')) >= 0 || strings.IndexByte(field, byte('\r')) >= 0 || strings.IndexByte(field, byte('\n')) >= 0 {
 		return true
 	}
 	utf8.IsSpace(utf8.DecodeRuneInString(field).Rune)
 }
 
-// formatBody is CSVFormat's body: rows as Go's csv.Writer writes them, each
-// record ended by a LF, a field that needs quotes between quotes with each
-// quote written twice, but a row of one empty field as "" (Go writes an
-// empty line, which a reader skips), so every row with a field reads back
-// (law RoundTrip).
+// formatBody is CSVFormat's body: rows as Go's csv.Writer writes them with
+// a comma, in delimFormat's body.
 func formatBody(rows [][]string) string {
-	let mut b = []byte{}
-	for rec in rows {
-		if rec.Len() == 1 && rec[0] == "" {
-			b = b.AppendString("\"\"\n")
-			continue
-		}
-		for i, field in rec {
-			if i > 0 {
-				b = b.Append(byte(','))
-			}
-			if !fieldNeedsQuotes(field) {
-				b = b.AppendString(field)
-				continue
-			}
-			b = b.Append(byte('"'))
-			for j in 0..field.Len() {
-				let c = field[j]
-				if c == byte('"') {
-					b = b.AppendString("\"\"")
-				} else {
-					b = b.Append(c)
-				}
-			}
-			b = b.Append(byte('"'))
-		}
-		b = b.Append(byte('\n'))
-	}
-	b.Text()
+	delimFormat(rows, byte(','))
 }
 
 // FormatAgreesWithGo: formatBody writes the text Format writes for rows as
