@@ -334,9 +334,6 @@ func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs st
 // verdict, a difference between the tiers is reported as that difference,
 // and both native tiers holding is the law's held verdict.
 func runnerLawNativeOutcome(r LawResult) backend.CaseOutcome {
-	if r.InterpStatus == VRefused && StepBudgetSpent(r.InterpWhy) {
-		return runnerBudgetOutcome(r)
-	}
 	if r.NativeStatus == VRefused || r.RCStatus == VRefused {
 		return runnerLawOutcome(r)
 	}
@@ -353,59 +350,6 @@ func runnerLawNativeOutcome(r LawResult) backend.CaseOutcome {
 		return backend.CaseFail{Why: r.RCWhy, At: r.RCInput}
 	}
 	runnerLawOutcome(r)
-}
-
-// runnerBudgetOutcome is the verdict of a law whose case spent the
-// interpreter's step budget: its native run's, which is the only answer
-// (held, or false at its input), or a refusal naming both tiers' reasons.
-func runnerBudgetOutcome(r LawResult) backend.CaseOutcome {
-	if r.NativeStatus == VHolds {
-		return runnerLawOutcome(LawResult{..r, InterpStatus: VHolds})
-	}
-	if r.NativeStatus == VDisagree {
-		return backend.CaseFail{Why: r.NativeWhy, At: r.NativeInput}
-	}
-	backend.CaseRefused{r.InterpWhy + "; native: " + r.NativeWhy}
-}
-
-// runnerBudgetHost runs a law natively in a test's folder.
-let runnerBudgetHost = context needs os.TestAmbient {
-	fs.Writes:   fs.NewTestHost(),
-	exec.Runner: exec.NewTestHost(),
-	os.Self:     os.NewTestHost(),
-}
-
-// ALawPastTheStepBudgetIsJudgedByItsNativeRun: two laws whose case spends a
-// 50-step budget on the interpreter are judged by their native run: the one
-// that holds passes, the false one fails as false, neither is refused.
-test ALawPastTheStepBudgetIsJudgedByItsNativeRun {
-	let src = "law Sum() {\n\tlet mut s = 0\n\tfor i in 0..40 {\n\t\ts = s + i\n\t}\n\ts == 780\n}\n\nlaw Wrong() {\n\tlet mut s = 0\n\tfor i in 0..40 {\n\t\ts = s + i\n\t}\n\ts == 781\n}\n"
-	let loaded = match demoModule(src) {
-	case option.Some as l:
-		l.Value
-	case option.None:
-		assert false
-		return
-	}
-	let sum = with runnerBudgetHost {
-		let dir = os.Self.HomeDir() catch {
-		case os.NoDir:
-			""
-		}
-		RunLoaded(loaded, Options{..DefaultOptions(dir), StepBudget: 50})
-	}
-	let mut held = false
-	let mut fell = false
-	for r in sum.Results {
-		match runnerLawNativeOutcome(r) {
-		case backend.CasePass:
-			held = held || r.Name == "Sum"
-		case backend.CaseFail as f:
-			fell = fell || (r.Name == "Wrong" && f.Why == "the law is false (native)")
-		case backend.CaseRefused | backend.CaseDisagree:
-		}
-	}
-	assert held && fell
 }
 
 // runnerFilteredProgram builds a checked package p with n top-level tests
