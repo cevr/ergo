@@ -432,12 +432,12 @@ func handleVMControl(prog mut Program, vm mut VM, stopFrames int) bool {
 	if vm.Ctl == CtlEscape {
 		let fr = vm.Frames[vm.Frames.Len()-1]
 		popTopFrame(prog, vm)
-		if vm.Ctl != CtlEscape {
-			return false
-		}
 		if vm.Frames.Len() == 0 {
 			let fm = prog.Fns[int(fr.FnIdx)]
 			setVMFault(vm, CtlFail, "a failure escaped: "+DescribeVal(prog.Types, prog.Arena, vm.ErrVal), fm.File, fm.Node)
+			return false
+		}
+		if vm.Ctl != CtlEscape {
 			return false
 		}
 		vm.Ctl = CtlFail
