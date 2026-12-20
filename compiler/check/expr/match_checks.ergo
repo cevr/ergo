@@ -245,7 +245,7 @@ func checkMatchTotalityAndControl(s mut store.Store, k Pkg, t mut Typer) {
 							} else {
 								"function \(types.NameText(p, f.Name))"
 							}
-							checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, tailBody{Rbrace: bs.Rbrace, Label: fnLabel})
+							checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, tailBody{Rbrace: bs.Rbrace, Label: fnLabel, Law: kd == syntax.KLawDecl})
 						}
 					case option.None:
 					}
@@ -468,7 +468,7 @@ func walkExprControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 			match sigResult(*s, sig) {
 			case option.Some{Value: rt}:
 				if !hasInvalidT(*s, rt, 0) {
-					checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, tailBody{Rbrace: bs.Rbrace, Label: "this function literal"})
+					checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, tailBody{Rbrace: bs.Rbrace, Label: "this function literal", Law: false})
 				}
 			case option.None:
 			}
@@ -655,12 +655,32 @@ func checkRangeHeader(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, rs syn
 // tailWhy is what a tail checked by checkYieldList yields to: the body
 // of a function or literal with a result, ending at Rbrace (Totality 3);
 // a value if or match (D-C1); or an arm of a catch whose value, of the
-// type ValueType, is used (Catch 7).
-type tailWhy = tailBody{Rbrace int, Label string} | tailBranch{} | tailArm{ValueType string}
+// type ValueType, is used (Catch 7). A law's body (Law) ends in a bool
+// (types.md, Laws 5): a path without a value is S108, as stage 0's lawBody.
+type tailWhy = tailBody{Rbrace int, Label string, Law bool} | tailBranch{} | tailArm{ValueType string}
+
+// LawTailWithoutValueIsS108: a law whose body ends in a statement is S108
+// at its closing brace with stage 0's lawBody text, and only that; a
+// function whose body ends so keeps its S107 (rows.md, Totality 3).
+law LawTailWithoutValueIsS108(n int) {
+	let lw = "law L(k int) {\n\tlet mut x = k\n\tx = x + \(n % 7)\n}\n"
+	let fn = "func f(k int) bool {\n\tlet mut x = k\n\tx = x + \(n % 7)\n}\n"
+	assert typerDiags(lw) == "\(strings.LastIndex(lw, "}")) S108 a law's body ends in a bool, not nothing"
+	assert strings.Contains(typerDiags(fn), "\(strings.LastIndex(fn, "}")) S107 function f can reach the end of its body")
+	true
+}
 
 func emitMissingRet(p syntax.Parsed, t mut Typer, file int, endTok int, why tailWhy) {
 	if endTok < 0 {
 		return
+	}
+	match why {
+	case tailBody as b:
+		if b.Law {
+			t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: file, Offset: syntax.TokPos(p, endTok), Length: 1, Code: "S108", Message: "a law's body ends in a bool, not nothing"})
+			return
+		}
+	case _:
 	}
 	let msg = match why {
 	case tailBody as b:
