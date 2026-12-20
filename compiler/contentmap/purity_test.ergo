@@ -1,0 +1,161 @@
+// The walk's law over std's externs: every extern std declares, read from
+// std's folder, gets the walk's verdict the evaluator's own table gives.
+// It lives in this test file so the provider over std on disk is not in
+// the compiler binary.
+import compiler/eval
+import compiler/syntax
+import dense
+import fs
+import option
+import os
+import slices
+import strings
+
+// purityStd is std's folder as the walk's law reads it.
+type purityStd {
+	// Packages are the import paths of std's packages that hold source
+	// files (the root's is prelude), the Go standard library's bindings
+	// (gostd, reached only through import go, which a mapper cannot use)
+	// and testdata aside: none when no std is found.
+	Packages() []string,
+
+	// Files are the source files of the std package at path, test files
+	// aside.
+	Files(path string) []SourceFile,
+
+	// WalkAdmitsTheStdExternsTheEvaluatorRuns: of every extern go function
+	// std declares, the walk admits exactly those the evaluator has a
+	// native for (eval.ResolveStdNativeID) and that need nothing and
+	// declare no defects, which the Go route's walk admits too
+	// (internal/stage0/eval/mapper.go walkFunc: a std extern is admitted
+	// unless it needs a capability). One with a native and a needs row is
+	// a purity refusal; one with no native (a row-only extern, whose row
+	// the mapper's compile does not carry yet) is the ffi refusal naming
+	// it. An extern with a native in a capability package (time.Divide) is
+	// refused by the package rule before its extern is asked about.
+	law WalkAdmitsTheStdExternsTheEvaluatorRuns() {
+		let paths = Packages()
+		if paths.Len() == 0 {
+			return true
+		}
+		let mut admitted = 0
+		for path in paths {
+			let pkg = BuildParsedPackage(path, Files(path))
+			for i in 0..dense.Total(pkg.DeclCount) {
+				let id = dense.IDAt(pkg.DeclCount, i)
+				let p = pkg.Files[int(dense.Of(pkg.DeclFile, id))].Parsed
+				let declID = syntax.NodeAt(p.Tree, int(dense.Of(pkg.DeclNode, id)))
+				match syntax.ViewOf(p.Tree, declID) {
+				case syntax.FuncDecl as fd:
+					if dense.Unpack(fd.Extern) == option.None || dense.Unpack(fd.Recv) != option.None {
+						continue
+					}
+					let name = syntax.NodeText(p, fd.Name)
+					let pure = match syntax.ViewOf(p.Tree, fd.Type) {
+					case syntax.FuncType as ft:
+						dense.Unpack(ft.Needs) == option.None && ft.Defects < 0
+					case _:
+						true
+					}
+					let native = eval.ResolveStdNativeID(path, name) != eval.NatNone
+					let want = if !native { "ffi" } else if pure { "" } else { "purity" }
+					if want == "" {
+						admitted = admitted + 1
+					}
+					assert path+"."+name+" "+purityExternVerdict(pkg, uint32(i)) == path+"."+name+" "+want
+				case _:
+				}
+			}
+		}
+		assert admitted > 0
+		let timePkg = BuildParsedPackage("time", Files("time"))
+		let mapper = BuildParsedPackage("app/clock", []SourceFile{SourceFile{Name: "m.ergo", Src: "import content\nimport time\nfunc Map(input content.ContentInput) content.MappedErgo {\n\tlet _ = time.Divide\n\tcontent.MappedErgo{Source: \"\", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"}})
+		let mut refused = ""
+		ValidateMapperPurity(BuildPackageGraph([]ParsedPackage{timePkg, mapper}), "app/clock", "Map") catch {
+		case EvalError as e:
+			refused = e.Message
+		}
+		assert refused == "content mapper Map references capability package time; check-time mappers must be pure"
+		true
+	},
+}
+
+// purityExternVerdict is the kind the walk refuses the declaration at row
+// of pkg with (EvalErrorKindName), "" when it admits it: the walk of a
+// mapper that reaches it, with pkg's initializers taken as walked.
+func purityExternVerdict(pkg ParsedPackage, row uint32) string {
+	let mut w = purityWalker{
+		Graph:       BuildPackageGraph([]ParsedPackage{pkg}),
+		Label:       "Map",
+		Visited:     dense.NewStrings(),
+		SeenPkgs:    []bool{true},
+		ChildrenBuf: slices.WithCapacity[uint32](32),
+	}
+	validatePurityDecl(&w, uint32(0), row) catch {
+	case EvalError as e:
+		return EvalErrorKindName(e.Kind)
+	}
+	""
+}
+
+// purityStdOnDisk is std's folder read only (fs.NewTestStd).
+type purityStdOnDisk { std fs.Files } implements purityStd
+
+func Packages(s purityStdOnDisk) []string {
+	let mut out = []string{}
+	if s.Files("prelude").Len() > 0 {
+		out = out.Append("prelude")
+	}
+	s.purityDirs(".", "", &out)
+	out
+}
+
+func Files(s purityStdOnDisk, path string) []SourceFile {
+	let dir = if path == "prelude" { "." } else { path }
+	let names = s.std.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return []SourceFile{}
+	}
+	let mut out = []SourceFile{}
+	for name in slices.Sort(names) {
+		if !strings.HasSuffix(name, ".ergo") || strings.HasSuffix(name, "_test.ergo") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			continue
+		}
+		let text = s.std.ReadFile(dir + "/" + name) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		out = out.Append(SourceFile{Name: name, Src: text})
+	}
+	out
+}
+
+// purityDirs appends to out the import path of each folder below dir (at
+// the import path prefix) that holds source files, gostd and testdata
+// aside.
+func purityDirs(s purityStdOnDisk, dir string, prefix string, out mut []string) {
+	let names = s.std.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return
+	}
+	for name in slices.Sort(names) {
+		if strings.HasSuffix(name, ".ergo") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "gostd" {
+			continue
+		}
+		let child = if dir == "." { name } else { dir + "/" + name }
+		let path = if prefix == "" { name } else { prefix + "/" + name }
+		let _ = s.std.ReadDir(child) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if s.Files(path).Len() > 0 {
+			*out = (*out).Append(path)
+		}
+		s.purityDirs(child, path, out)
+	}
+}
+
+// onPurityStdOnDisk runs purityStd's law on the real std, read only.
+let onPurityStdOnDisk = context needs os.TestAmbient {
+	purityStd: purityStdOnDisk{std: fs.NewTestStd()},
+}

@@ -44,7 +44,7 @@ FREE_SCHED_SRCS = $(FREE_SRCS) fiber.c sched.c io_linux_uring.c io_fake.c
 FREE_TEST = $(CC) $(CFLAGS) $(FREE_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c
 BOUND ?= sh $(CURDIR)/../../scripts/bound/bound.sh run 2G --
 
-.PHONY: all test test-free test-hosted test-freestanding test-unwind-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-deadline-pop test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free clean
+.PHONY: all test test-free test-hosted test-freestanding test-unwind-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-deadline-pop test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free clean
 
 all: libergort.a
 
@@ -54,7 +54,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-deadline-pop test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
+test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-deadline-pop test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
 
 # The freestanding-only runtime tests: every target above that links with no
 # libc (plus ergo_slots_test), named as one run.
@@ -210,6 +210,15 @@ test-task-alarms-tsan: $(TASK_SRCS) ergo_task_alarms_test.c $(ACTOR_HDRS)
 	$(CC) $(CFLAGS) -std=gnu11 -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(TASK_SRCS) ergo_task_alarms_test.c -o task_alarms_tsan_bin
 	TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./task_alarms_tsan_bin
 	rm -f task_alarms_tsan_bin
+
+# The same binary's join shape (-j): alarms name tasks their owners join
+# while the alarms fire on the other worker, so a fire reads a task's
+# fiber word while a join clears it (ergo_task_fiber.c, task_joins_mu),
+# under TSan.
+test-task-alarms-join-tsan: $(TASK_SRCS) ergo_task_alarms_test.c $(ACTOR_HDRS)
+	$(CC) $(CFLAGS) -std=gnu11 -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(TASK_SRCS) ergo_task_alarms_test.c -o task_alarms_join_tsan_bin
+	TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./task_alarms_join_tsan_bin -j
+	rm -f task_alarms_join_tsan_bin
 
 # std/timeout's PopBefore on two workers (ergo_deadline_pop_test.c): a
 # parked taker woken by a Push, an End, its deadline's fire or a stop, in

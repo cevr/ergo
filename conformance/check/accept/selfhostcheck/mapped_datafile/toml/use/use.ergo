@@ -1,0 +1,4 @@
+import ../data/service.toml
+
+// Port is the port the service names.
+func Port() int { service.Value.Port }

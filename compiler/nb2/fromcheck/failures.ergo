@@ -319,6 +319,14 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 			// err are the failure they are.
 			let at = try pnodeIx(pb, fb, syntax.Item(tr, arm.Types, 0))
 			for i, ft in h.failset {
+				// A failure an earlier arm took (failTest, catchUnionArm)
+				// never reaches the rest: f is bound only at what the
+				// checker leaves it, the row less each type and in-row
+				// union variant the arms before it cover
+				// (compiler/check/expr/match_checks.ergo, coveredTypes).
+				if caught[i] {
+					continue
+				}
 				caught[i] = true
 				let miss = newLabel(fb)
 				try tagIs(fb, tag, i, miss)
@@ -401,6 +409,150 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: catch: no arm matched"), -1, -1))
 	label(fb, end)
 	d
+}
+
+// CatchAllBindsWhatNoArmCaught: a catch whose last arm is case f: binds f
+// only at the failures no arm before it caught, as the checker types it
+// (match_checks.ergo, coveredTypes) and the Go route's type switch runs
+// it; f was bound once per failure of the call, also those an earlier arm
+// took, so let failure Failure = f over a caught SinkFailed was refused
+// "coerce: SinkFailed to Failure" (std/llm Model.Stream's laws). The seed
+// is that llm shape (case SinkFailed: then case f: let failure Failure =
+// f); then per seed a call failing two to four types and arms before the
+// rest, each naming a type bound (case F as x), bare (case F), two by an
+// or-pattern (case F | G) or a union alias bound (case U as u), with at
+// least one type left to the rest, which binds f at a union of what is
+// left (or the one type left). Each failure is raised in turn and the
+// lowered program, run on the interpreter, gives the model's value: the
+// arm that names it, else the rest. Kills 'fromcheck-catch-rest-binds-caught'.
+law CatchAllBindsWhatNoArmCaught(seed int) {
+	let llm = "type RateLimited { N int }\n\ntype Overloaded { N int }\n\ntype SinkFailed {}\n\ntype Failure = RateLimited | Overloaded\n\nfunc stream(i int) int fails RateLimited | Overloaded | SinkFailed {\n\tif i == 0 {\n\t\tfail RateLimited{N: 7}\n\t}\n\tif i == 1 {\n\t\tfail Overloaded{N: 9}\n\t}\n\tif i == 2 {\n\t\tfail SinkFailed\n\t}\n\t-1\n}\n\nfunc weigh(f Failure) int {\n\tmatch f {\n\tcase RateLimited as r:\n\t\tr.N\n\tcase Overloaded as o:\n\t\to.N + 100\n\t}\n}\n\nfunc score(i int) int {\n\tlet t = stream(i) catch {\n\tcase SinkFailed:\n\t\treturn 1000\n\tcase f:\n\t\tlet failure Failure = f\n\t\treturn weigh(failure)\n\t}\n\tt\n}\n"
+	assert failuresRunsEach(llm, []int{7, 109, 1000, -1}) == ""
+	let mut g = failuresGen{s: seed, b: strings.NewBuilder(), want: []int{}, left: []int{}}
+	let src = g.failuresWrite()
+	assert failuresRunsEach(src, g.want) == ""
+	true
+}
+
+// failuresGen writes one program of CatchAllBindsWhatNoArmCaught: its
+// source and, for each failure raised (then none), the model's value.
+type failuresGen { s int, b strings.Builder, want []int, left []int }
+
+func failuresNext(g mut failuresGen, n int) int {
+	g.s = (g.s*1103515245 + 12345) & 0x7fffffff
+	if n <= 0 { 0 } else { g.s % n }
+}
+
+// failuresTake removes a drawn type from g.left and returns it.
+func failuresTake(g mut failuresGen) int {
+	let t = g.left[g.failuresNext(g.left.Len())]
+	let mut rest = []int{}
+	for x in g.left {
+		if x != t {
+			rest = rest.Append(x)
+		}
+	}
+	g.left = rest
+	t
+}
+
+func failuresWrite(g mut failuresGen) string {
+	let k = 2 + g.failuresNext(3)
+	let mut row = []string{}
+	for i in 0..k {
+		g.b.WriteString("type F\(i) { N int }\n\n")
+		row = row.Append("F\(i)")
+	}
+	g.b.WriteString("func raise(i int) int fails \(strings.Join(row, " | ")) {\n")
+	for i in 0..k {
+		g.b.WriteString("\tif i == \(i) {\n\t\tfail F\(i){N: \(10 + i)}\n\t}\n")
+	}
+	g.b.WriteString("\t-1\n}\n\n")
+	// by[i] is the value the arm taking failure i gives; -1: the rest's.
+	let mut by = []int{}
+	for _ in 0..k {
+		by = by.Append(-1)
+	}
+	for i in 0..k {
+		g.left = g.left.Append(i)
+	}
+	let mut arms = strings.NewBuilder()
+	let mut a = 0
+	for g.left.Len() > 1 && g.failuresNext(4) != 0 {
+		let base = 100 * (a + 1)
+		let form = if g.left.Len() > 2 { g.failuresNext(4) } else { g.failuresNext(2) }
+		let x = g.failuresTake()
+		if form == 0 {
+			arms.WriteString("\tcase F\(x) as x:\n\t\t\(base) + x.N\n")
+			by[x] = base + 10 + x
+		} else if form == 1 {
+			arms.WriteString("\tcase F\(x):\n\t\t\(base)\n")
+			by[x] = base
+		} else {
+			let y = g.failuresTake()
+			if form == 2 {
+				arms.WriteString("\tcase F\(x) | F\(y):\n\t\t\(base)\n")
+				by[x] = base
+				by[y] = base
+			} else {
+				g.b.WriteString("type U\(a) = F\(x) | F\(y)\n\nfunc un\(a)(u U\(a)) int {\n\tmatch u {\n\tcase F\(x) as v:\n\t\tv.N\n\tcase F\(y) as v:\n\t\tv.N\n\t}\n}\n\n")
+				arms.WriteString("\tcase U\(a) as u:\n\t\t\(base) + un\(a)(u)\n")
+				by[x] = base + 10 + x
+				by[y] = base + 10 + y
+			}
+		}
+		a = a + 1
+	}
+	if g.left.Len() == 1 {
+		arms.WriteString("\tcase f:\n\t\tlet r F\(g.left[0]) = f\n\t\t1000 + r.N\n")
+	} else {
+		let mut names = []string{}
+		let mut cases = strings.NewBuilder()
+		for x in g.left {
+			names = names.Append("F\(x)")
+			cases.WriteString("\tcase F\(x) as v:\n\t\tv.N\n")
+		}
+		g.b.WriteString("type Rest = \(strings.Join(names, " | "))\n\nfunc left(r Rest) int {\n\tmatch r {\n\(cases.String())\t}\n}\n\n")
+		arms.WriteString("\tcase f:\n\t\tlet r Rest = f\n\t\t1000 + left(r)\n")
+	}
+	g.b.WriteString("func score(i int) int {\n\traise(i) catch {\n\(arms.String())\t}\n}\n")
+	for i in 0..k {
+		g.want = g.want.Append(if by[i] < 0 { 1010 + i } else { by[i] })
+	}
+	g.want = g.want.Append(-1)
+	g.b.String()
+}
+
+// failuresRunsEach is "" when src, checked and lowered with entry score,
+// gives want[i] for score(i), each i; else what went wrong.
+func failuresRunsEach(src string, want []int) string {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			let mut why = ""
+			for dg in r.Diagnostics {
+				why = why + "\(dg.Line):\(dg.Column) \(dg.Message); "
+			}
+			return "not checked: " + why + src
+		}
+		let prog = Program(p, "m", "score", []nativert.Row{}) catch { case Refused as rf: return "refused: " + rf.Why }
+		for i, w in want {
+			let mut m = interp.New(prog, 100000)
+			let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(i)})
+			if res.Kind != interp.RValue || res.V.N != w {
+				return "score(\(i)) is not \(w): \(res.V.N): " + src
+			}
+		}
+		""
+	}
 }
 
 // catchRest is whether arm is case err: one name that binds the
