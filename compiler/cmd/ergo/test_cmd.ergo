@@ -630,7 +630,7 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 				continue
 			}
 			let (nativeProg, nativeRoot) = nativeTestProgram(loaded, pkgPath, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]), stdDir)
-			let ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names)) catch {
+			let ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names), testCmdCacheRoot(environ), effSeed) catch {
 			case backend.Refused as r:
 				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, r.Why))
 				continue
@@ -701,17 +701,66 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 type testCmdEmitError { Message string }
 
 // testCmdSecondTier is the second tier's run of the obligations the
-// evaluator left: the direct backend with laws.NativeRunner, or, on the
-// host route, the same judge whose laws ask host for the host operations
-// their cases reach (laws.JudgeOnHost), printed as the backend prints.
-func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root string, externs string, filter string) backend.Tested fails backend.Refused {
-	match host {
+// evaluator left: the direct backend's judge with laws.NativeRunner, or, on
+// the host route, the same judge whose laws ask host for the host
+// operations their cases reach (laws.JudgeOnHost), printed as the backend
+// prints. A law the interpreter refuses for its step budget is judged next
+// by its native run (testCmdPastTheBudget).
+func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root string, externs string, filter string, cacheRoot string, seed uint64) backend.Tested fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
+	let cases = match host {
 	case option.Some as h:
-		let cases = try laws.JudgeOnHost(h.Value, prog, root, externs, filter)
-		try testCmdCasesOutput(cases, filter)
+		try laws.JudgeOnHost(h.Value, prog, root, externs, filter)
 	case option.None:
-		try backend.Direct.Test(prog, root, externs, filter, laws.NativeRunner)
+		try laws.Judge(laws.NativeRunner, prog, root, externs, filter)
 	}
+	try testCmdCasesOutput(testCmdPastTheBudget(cases, host, prog, root, externs, cacheRoot, seed), filter)
+}
+
+// testCmdPastTheBudget is cases whose laws the interpreter refused for its
+// step budget judged again on the native route (laws.JudgeNative, in a work
+// folder under cacheRoot): the budget is a tier boundary, not a verdict. With
+// no such law, no cache root, or a native route that refuses the package,
+// cases stay as they are.
+func testCmdPastTheBudget(cases []backend.TestCase, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
+	let mut spent = []string{}
+	for c in cases {
+		match c.Outcome {
+		case backend.CaseRefused as r:
+			if laws.StepBudgetSpent(r.Why) {
+				spent = spent.Append(c.Name)
+			}
+		case backend.CasePass | backend.CaseFail | backend.CaseDisagree:
+		}
+	}
+	if spent.Len() == 0 || cacheRoot == "" {
+		return cases
+	}
+	fs.Writes.MkdirAll(cacheRoot) catch {
+	case fs.Denied | fs.Failed:
+		return cases
+	}
+	let dir = fs.MkdirTemp(cacheRoot, "ergo-test-") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return cases
+	}
+	let runner = laws.NativeImageRunner{NativeDir: dir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host}
+	let native = laws.JudgeNative(runner, prog, root, externs, secondTierFilter(spent)) catch {
+	case backend.Refused:
+		testCmdRemoveWork(dir, false)
+		return cases
+	}
+	testCmdRemoveWork(dir, false)
+	let mut out = []backend.TestCase{}
+	for c in cases {
+		let mut next = c
+		for n in native {
+			if n.Name == c.Name && slices.Contains(spent, c.Name) {
+				next = n
+			}
+		}
+		out = out.Append(next)
+	}
+	out
 }
 
 // testCmdCasesOutput prints a package's judged cases as backend.Direct.Test
