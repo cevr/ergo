@@ -135,7 +135,7 @@ func externrowsAllOk(vs []LawVerdict, n int) bool {
 // body's, at the arguments a, b and first.
 func externrowsModule(a int, b int, first bool) string {
 	let decls = "type Bad { N int }\n\ntype Base {\n\tGet() int,\n}\n\ntype fixed { n int } implements Base\n\nfunc Get(f fixed) int { f.n }\n\nextern go example.com/x.Up func up(a int, b int) int\n\nextern go example.com/x.Pick func pick[T](a T, b T, first bool) T\n\nextern go example.com/x.Check func check(a int) int fails Bad\n\nextern go example.com/x.Plus func plus(a int) int needs Base\n\nfunc upBody(a int, b int) int { a*3 - b }\n\nfunc pickBody[T](a T, b T, first bool) T {\n\tif first { a } else { b }\n}\n\nfunc checkBody(a int) int fails Bad {\n\tif a < 0 {\n\t\treturn Bad{N: a}\n\t}\n\ta + 1\n}\n\nfunc plusBody(a int) int needs Base { a + Base.Get() }\n\n"
-	let tests = "test Up {\n\tassert up(\(a), \(b)) == upBody(\(a), \(b))\n}\n\ntest Pick {\n\tassert pick(\"x\", \"y\", \(first)) == pickBody(\"x\", \"y\", \(first)) && pick(\(a), \(b), \(first)) == pickBody(\(a), \(b), \(first))\n}\n\ntest Check {\n\tlet got = check(\(a)) catch {\n\tcase Bad as e:\n\t\te.N - 7\n\t}\n\tlet want = checkBody(\(a)) catch {\n\tcase Bad as e:\n\t\te.N - 7\n\t}\n\tlet caught = check(-1 - \(a*a)) catch {\n\tcase Bad as e:\n\t\te.N - 7\n\t}\n\tassert got == want && caught == -8 - \(a*a)\n}\n\ntest Plus {\n\twith context { Base: fixed{n: \(b)} } {\n\t\tassert plus(\(a)) == plusBody(\(a))\n\t}\n}\n"
+	let tests = "test Up {\n\tassert up(\(a), \(b)) == upBody(\(a), \(b))\n}\n\ntest Pick {\n\tassert pick(\"x\", \"y\", \(first)) == pickBody(\"x\", \"y\", \(first)) && pick(\(a), \(b), \(first)) == pickBody(\(a), \(b), \(first))\n}\n\ntest Check {\n\tlet got = check(\(a)) catch {\n\tcase Bad as e:\n\t\te.N - 7\n\t}\n\tlet want = checkBody(\(a)) catch {\n\tcase Bad as e:\n\t\te.N - 7\n\t}\n\tlet caught = check(-1 - \(a * a)) catch {\n\tcase Bad as e:\n\t\te.N - 7\n\t}\n\tassert got == want && caught == -8 - \(a * a)\n}\n\ntest Plus {\n\twith context { Base: fixed{n: \(b)} } {\n\t\tassert plus(\(a)) == plusBody(\(a))\n\t}\n}\n"
 	decls + tests
 }
 
@@ -156,11 +156,12 @@ law ExternRunsItsRowsBody(a int16, b int16, first bool) {
 }
 
 // A row may name a function of another package than the extern's: its
-// unexported body runs.
+// unexported body runs. (The in-memory loader names both units "main", so
+// the row's package is the first of them, lib, not the extern's.)
 // Mutant: eval-externrows-row-package-is-the-externs.
 law ExternRunsARowsBodyInAnotherPackage(a int16) {
-	let src = "extern go example.com/x.Dbl func dbl(a int) int\n\ntest Dbl {\n\tassert dbl(\(a)) == \(int(a)*2+1)\n}\n"
-	let rows = Map[string, ExternBody]{"example.com/x.Dbl": ExternBody{Package: "lib", Function: "twice"}}
+	let src = "extern go example.com/x.Dbl func dbl(a int) int\n\ntest Dbl {\n\tassert dbl(\(a)) == \(int(a)*2 + 1)\n}\n"
+	let rows = Map[string, ExternBody]{"example.com/x.Dbl": ExternBody{Package: "main", Function: "twice"}}
 	externrowsAllOk(externrowsVerdicts("func twice(a int) int { a*2 + 1 }\n", src, rows), 1)
 }
 
@@ -179,17 +180,8 @@ test ExternWithNoServingRowIsTheRefusal {
 	let names = []string{"none", "gone", "far", "arity"}
 	assert vs.Len() == 4
 	for i, v in vs {
-		assert v.Status == StatusDefect && strings.Contains(v.Reason+v.Message, "the evaluator has no native for extern main." + names[i])
+		assert v.Status == StatusDefect && strings.Contains(v.Reason+v.Message, "the evaluator has no native for extern main."+names[i])
 	}
-}
-
-test ZZDebug {
-	let vs = externrowsVerdicts("", externrowsModule(3, 4, true), externrowsModuleRows)
-	let mut s = ""
-	for v in vs { s = s + v.VerdictLine + " / " + v.Reason + " / " + v.Message + " || " }
-	let vs2 = externrowsVerdicts("func twice(a int) int { a*2 + 1 }\n", "extern go example.com/x.Dbl func dbl(a int) int\n\ntest Dbl {\n\tassert dbl(3) == 7\n}\n", Map[string, ExternBody]{"example.com/x.Dbl": ExternBody{Package: "lib", Function: "twice"}})
-	for v in vs2 { s = s + v.VerdictLine + " / " + v.Reason + " / " + v.Message + " || " }
-	assert s == ""
 }
 
 // An extern the evaluator has a native for runs the native, row or none.
