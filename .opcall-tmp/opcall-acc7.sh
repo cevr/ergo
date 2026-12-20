@@ -1,0 +1,1 @@
+systemd-run --user --scope -q -p MemoryMax=14G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'go test -count=1 -timeout 0 -run "^TestStdSnapshotIsCurrent\$" ./internal/stage0front -update-std-snapshot; e=$?; git checkout -q -- internal/stage0front/stdsnap internal/stage0front/stdsnap_gen.go; exit $e'
