@@ -1,5 +1,12 @@
 {
   "about": "Mutants of std datafile, each killed by a law beside the code it changes.",
+  "commands": {
+    "check-mapped-jsonc": [
+      "sh",
+      "-c",
+      "cd {root} && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd conformance/check/accept/selfhostcheck/mapped_datafile/jsonc && {root}/bin/ergo check ./..."
+    ]
+  },
   "mutants": [
     {
       "name": "datafile-join-keeps-left-elements",
@@ -227,6 +234,30 @@
       "rule": "A YAML error in the frontmatter stands at the .md file's byte, the frontmatter's start plus the error's place, not at the error's place alone.",
       "killers": [
         "std/datafile:law:MarkdownFrontmatterDiagnosticsStandAtTheFileByte"
+      ]
+    },
+    {
+      "name": "datafile-json5-key-span-through-json-encode",
+      "origin": "wf10 CONTENTMAP-A-JSONC-OR-JSON5-FILE-IMPORTS-THROUGH-ITS-MAP-LINE r1",
+      "file": "std/datafile/json5.ergo",
+      "decl": "json5LocateKey",
+      "from": "\tlet want = json.AppendQuoted([]byte{}, key, false).Text()\n",
+      "to": "\tlet want = json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, key)\n",
+      "rule": "A content mapper's callees have an empty needs row (content-mappers.md, Pure evaluation 1): the JSONC and JSON5 mappers quote a key with json.AppendQuoted, not json.Encode, whose needs wired[T] makes a package that imports a .jsonc or .json5 file through its map line S108.",
+      "killers": [
+        "command:check-mapped-jsonc"
+      ]
+    },
+    {
+      "name": "datafile-json5-key-quoted-html",
+      "origin": "wf10 CONTENTMAP-A-JSONC-OR-JSON5-FILE-IMPORTS-THROUGH-ITS-MAP-LINE r1",
+      "file": "std/datafile/json5.ergo",
+      "decl": "json5LocateKey",
+      "from": "\tlet want = json.AppendQuoted([]byte{}, key, false).Text()\n",
+      "to": "\tlet want = json.AppendQuoted([]byte{}, key, true).Text()\n",
+      "rule": "A key's quoting is Encode's (no HTML escapes), the strict text ParseJSON5 gives a single-quoted key token; an HTML-escaped quoting finds no key holding <, > or &.",
+      "killers": [
+        "std/datafile:law:JSON5FindsASingleQuotedKey"
       ]
     }
   ]

@@ -1,0 +1,8 @@
+# ergo record / opcount workload for benchmarks/datafile: `datafile bench json N`
+# generates the deterministic ~1 MB JSON fixture once and runs std json.Open
+# plus a full recursive walk N times. The cost of one parse is the slope
+# between the two sizes. The control is Go's encoding/json on the same bytes.
+unit parse
+sizes 5 25
+args bench json {n}
+control benchmarks/datafile/testdata/control

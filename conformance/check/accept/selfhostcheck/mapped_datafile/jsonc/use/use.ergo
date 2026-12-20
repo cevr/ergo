@@ -1,0 +1,4 @@
+import ../data/settings.jsonc
+
+// Port is the port the settings name.
+func Port() int { settings.Value.Port }
