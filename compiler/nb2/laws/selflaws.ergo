@@ -1308,7 +1308,7 @@ func selflawsSealedWhy(trimmed load.Program, trimByPath Map[string, int], tab mi
 // to the runner is asked nothing (no file written).
 law ProviderIsGeneratedOnlyWhereItsPackageCouldBuildIt() {
 	for code in 0..64 {
-		if !domainShapeAgrees(code & 1 != 0, code & 2 != 0, (code >> 2) & 3, code & 16 != 0, code & 32 != 0) {
+		if !domainShapeAgrees(code&1 != 0, code&2 != 0, (code>>2)&3, code&16 != 0, code&32 != 0) {
 			return false
 		}
 	}

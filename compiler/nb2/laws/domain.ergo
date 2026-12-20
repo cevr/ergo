@@ -414,7 +414,7 @@ func domainRecordPkg(t mir.Type) string {
 	if at >= 0 {
 		key = key[0:at]
 	}
-	if !strings.HasSuffix(key, "." + t.Name) {
+	if !strings.HasSuffix(key, "."+t.Name) {
 		return ""
 	}
 	key[0 : key.Len()-t.Name.Len()-1]
