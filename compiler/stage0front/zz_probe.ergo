@@ -1,0 +1,58 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/syntax
+import strconv
+import fs
+import os
+import strings
+
+type zzProbe {
+	Srcs(path string) []LawSource,
+
+	law ZZProbe() {
+		let mut srcs = Map[string, []LawSource]{}
+		for _ in 0..20 {
+			let (_, _, missing) = digestClosure(srcs, []string{"strconv"})
+			if missing.Len() == 0 {
+				break
+			}
+			for m in missing {
+				srcs = srcs.Put(m, Srcs(m))
+			}
+		}
+		let (paths, files, _) = digestClosure(srcs, []string{"strconv"})
+		let prog = digestProgram(paths, files)
+		let mut out = []string{}
+		for i, d in prog.Loaded {
+			if d.Path != "strconv" {
+				continue
+			}
+			let tk = load.TypeAt(prog, i)
+			out = out.Append("calls " + strconv.Itoa(tk.T.Calls.Len()) + " files " + strconv.Itoa(tk.K.Files.Len()))
+			for c in tk.T.Calls {
+				let (f, row) = bind.RowOf(tk.K.Ps, c.Call)
+				let p = tk.K.Files[f].Parsed
+				let x = syntax.NodeAt(p.Tree, row)
+				let txt = syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
+				if strings.Contains(txt, "printRanges") || strings.Contains(txt, "rev.Len()") {
+					let f0 = c.Callee
+					let cf = if expr.IsOwn(f0) { tk.K.Files } else { tk.K.Deps[expr.DepOf(f0)].K.Files }
+					let dp = if expr.IsOwn(f0) { "own" } else { tk.K.Deps[expr.DepOf(f0)].Path }
+					let ct = if f0.File >= 0 && f0.File < cf.Len() { cf[f0.File].Name + " " + syntax.SourceOf(cf[f0.File].Parsed)[syntax.NodePos(cf[f0.File].Parsed, f0.Decl):syntax.NodeEnd(cf[f0.File].Parsed, f0.Decl)] } else { "nofile " + strconv.Itoa(f0.File) }
+					out = out.Append(tk.K.Files[f].Name + ":" + strconv.Itoa(syntax.NodePos(p, x)) + " " + txt + " => " + dp + " " + ct)
+				}
+			}
+		}
+		assert strings.Join(out, "\n") == ""
+		true
+	},
+}
+
+type zzStd { s stdOnDisk } implements zzProbe
+
+func Srcs(z zzStd, path string) []LawSource { Sources(z.s, path) }
+
+let onZZ = context needs os.TestAmbient {
+	zzProbe: zzStd{s: stdOnDisk{std: fs.NewTestStd()}},
+}

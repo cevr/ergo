@@ -1,0 +1,48 @@
+5ebfe8fb
+func core.Len
+extern "extern"
+go "go"
+PATH "len"
+func "func"
+IDENT "Len"
+[ "["
+IDENT "T"
+IDENT "own"
+] "]"
+( "("
+IDENT "xs"
+[ "["
+] "]"
+IDENT "T"
+) ")"
+IDENT "int"
+IDENT "implements"
+IDENT "Lengthed"
+
+=====
+155d37ee
+func strings.TrimSpace
+extern "extern"
+go "go"
+PATH "strings.TrimSpace"
+func "func"
+IDENT "TrimSpace"
+( "("
+IDENT "s"
+IDENT "string"
+) ")"
+IDENT "string"
+
+=====
+829b3820
+func strings.ToLower
+extern "extern"
+go "go"
+PATH "strings.ToLower"
+func "func"
+IDENT "ToLower"
+( "("
+IDENT "s"
+IDENT "string"
+) ")"
+IDENT "string"
