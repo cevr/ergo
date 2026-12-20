@@ -17,9 +17,11 @@ import io
 import json
 import option
 import os
+import rand
 import slices
 import strconv
 import strings
+import time
 
 // TestOptions captures parsed command-line options and targets for ergo test.
 type TestOptions {
@@ -259,6 +261,43 @@ func envListToMap(environ []string) Map[string, string] {
 
 // RunTestExec executes `ergo test`: driver discovery, selection, LPT sharding, the check, and each selected package's tests and laws run by the evaluator (bin/ergo's evaluated tier); the obligations the evaluator leaves undecided are asked of the nb2 runner, and the package is refused (exit 2) only when the runner refuses them too.
 func RunTestExec(args []string, workDir string, environ []string, exe string) int needs fs.Files | fs.Writes | exec.Runner | io.Stdout | io.Stderr {
+	testCmdRun(args, workDir, environ, exe, option.None)
+}
+
+// RunTestExecHost is ergo test on the host route: RunTestExec whose laws
+// ask the host for the host operations their cases reach on the
+// interpreter (the providers std's host packages make, which only Ambient
+// may choose), as the Go route's test binary acts at the process's host.
+// The native image ergo test runs already holds the process's authority
+// (exec.Runner); Ambient on this route names it for the interpreter too.
+func RunTestExecHost(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | fs.Writes | exec.Runner | io.Stdout | io.Stderr | os.Ambient {
+	let files = fs.NewHost()
+	let proc = os.NewHost()
+	let amb = InForce[os.Ambient]()
+	let host = with context {
+		fs.Scans:    files,
+		fs.Entries:  files,
+		fs.Owns:     files,
+		fs.Pages:    files,
+		os.Process:  proc,
+		os.Self:     proc,
+		time.Clock:  time.NewHost(),
+		rand.Random: rand.NewHost(),
+		rand.Secure: rand.NewSecureHost(),
+	} {
+		laws.NewLawHost(tooling.Workers, option.Some[fs.Host]{Value: files}, func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+			with amb {
+				let r = try fs.OpenRoot(dir)
+				use(r)
+			}
+		})
+	}
+	testCmdRun(args, workDir, environ, tooling.Self.Exe, option.Some[laws.LawHost]{Value: host})
+}
+
+// testCmdRun is RunTestExec's body; host, when there is one, answers the
+// host operations the laws' cases reach on the interpreter.
+func testCmdRun(args []string, workDir string, environ []string, exe string, host option.Option[laws.LawHost]) int needs fs.Files | fs.Writes | exec.Runner | io.Stdout | io.Stderr {
 	let opts = ParseTestOptions(args) catch {
 	case FlagError as fe:
 		emitTestError(hasJSONFlag(args), fe.Code, fe.Message)
@@ -562,7 +601,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 			return exploreCmdSearch(opts, source, pkgPath, loaded, stdDir, want)
 		}
 		if opts.Emitted {
-			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath) catch {
+			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath, host) catch {
 			case testCmdEmitError as e:
 				emitTestError(opts.Json, 2, e.Message)
 				return 2
@@ -593,7 +632,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 				continue
 			}
 			let (nativeProg, nativeRoot) = nativeTestProgram(loaded, pkgPath, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]), stdDir)
-			let ran = backend.Direct.Test(nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {
+			let ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names)) catch {
 			case backend.Refused as r:
 				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, r.Why))
 				continue
@@ -662,6 +701,20 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 // before a package's verdict is available: no work folder, or a receipt
 // that cannot be written.
 type testCmdEmitError { Message string }
+
+// testCmdSecondTier is the second tier's run of the obligations the
+// evaluator left: the direct backend with laws.NativeRunner, or, on the
+// host route, the same judge whose laws ask host for the host operations
+// their cases reach (laws.JudgeOnHost), printed as the backend prints.
+func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root string, externs string, filter string) backend.Tested fails backend.Refused {
+	match host {
+	case option.Some as h:
+		let cases = try laws.JudgeOnHost(h.Value, prog, root, externs, filter)
+		try testCmdCasesOutput(cases, filter)
+	case option.None:
+		try backend.Direct.Test(prog, root, externs, filter, laws.NativeRunner)
+	}
+}
 
 // testCmdCasesOutput prints a package's judged cases as backend.Direct.Test
 // does: filter keeps names matching the -k pattern, each case prints its ok,
@@ -765,7 +818,7 @@ func testCmdImageRefused(label string, timingKey string, why string) testexec.Pa
 // RunAssertsNative for tests and RunLoaded's native law path for laws, the
 // verdict lines backend.Direct.Test prints, -work printing and keeping
 // the folder.
-func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkgPath string, source string, cacheRoot string, loaded load.Program, stdDir string, want []string, seed uint64, revision string, receiptPath string) testexec.PackageOutcome fails testCmdEmitError needs fs.Files | fs.Writes | exec.Runner | io.Stderr {
+func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkgPath string, source string, cacheRoot string, loaded load.Program, stdDir string, want []string, seed uint64, revision string, receiptPath string, host option.Option[laws.LawHost]) testexec.PackageOutcome fails testCmdEmitError needs fs.Files | fs.Writes | exec.Runner | io.Stderr {
 	fs.Writes.MkdirAll(cacheRoot) catch {
 	case fs.Denied | fs.Failed:
 		fail testCmdEmitError{Message: "--emitted: cannot make cache directory " + cacheRoot}
@@ -778,7 +831,7 @@ func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkg
 		io.Stderr.Eprintln("WORK=" + imageDir)
 	}
 	let externs = nativeExterns(stdDir)
-	let runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed}
+	let runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host}
 	let filter = if want.Len() == 0 { "" } else { secondTierFilter(want) }
 	let cases = laws.JudgeNative(runner, loaded, pkgPath, externs, filter) catch {
 	case backend.Refused as r:
