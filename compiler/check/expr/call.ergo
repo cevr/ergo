@@ -279,11 +279,39 @@ func args(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, params []den
 	}
 }
 
-// namesValue is whether the name x is a local or a package let: fs in
-// fs[0](1) is a slice of functions indexed, not a generic function
-// instantiated.
-func namesValue(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
-	if syntax.KindOf(tree(k, t.file), x) != syntax.KIdent {
+// namesValue is whether the base x of a callee x[a](…) is a value, so
+// the call indexes it and calls the element, as stage 0's index does for
+// a base that is no generic function (expr.go, index): a local or a
+// package let (fs in fs[0](1)), an import's let (lib.Fs), or a field of
+// a value (f.anims in f.anims[i](at), at any depth). A function of the
+// package or of an import (id[int], queue.New[int]) and a function on a
+// value's type (v.Map[string], calledSelector) are instantiated.
+func namesValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	if syntax.KindOf(tr, x) == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(tr, x)
+		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, se.Sel)) {
+		case bind.Imported as im:
+			let i = int(im.Ref.Import) - 1
+			let paths = store.ImportPaths(*s)
+			if i < 0 || i >= paths.Len() || depOf(k, paths[i]) < 0 {
+				return false
+			}
+			let d = k.Deps[depOf(k, paths[i])]
+			return store.KindName(int(store.DeclOf(d.S, store.DeclAt(d.S, int(im.Ref.Decl))).Kind)) == "var"
+		case _:
+		}
+		// The receiver is typed on a copy of the typer, so what it
+		// records and reports is the call's own typing's, once.
+		let mut probe = *t
+		return match expr(s, k, &probe, se.X, Free) {
+		case option.Some as xt:
+			isSome(fieldType(s, k, xt.Value, types.NameText(k.Parsed[t.file], se.Sel), -1))
+		case option.None:
+			false
+		}
+	}
+	if syntax.KindOf(tr, x) != syntax.KIdent {
 		return false
 	}
 	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, x)) {
@@ -293,6 +321,89 @@ func namesValue(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 		false
 	}
 }
+
+// NamesValueDecidesAsStageZero: a callee BASE[a](…) indexes BASE and
+// calls its element when BASE is a value (a local slice, a field at any
+// depth, a field behind mut, an import's let, a map: stage 0 refuses the
+// map read), and instantiates BASE when it is a function (of the
+// package, of an import, on a value's type) with one or two type
+// arguments; a base that is neither is stage 0's S104. Each records at
+// the callee and at the call the types stage 0's index and explicit give
+// (expr.go), or stage 0's diagnostic.
+law NamesValueDecidesAsStageZero(n int) {
+	let cases = [][]string{
+		[]string{"fs[0](1)", "func(int) int|int|"},
+		[]string{"r.fs[0](1)", "func(int) int|int|"},
+		[]string{"q.r.fs[0](1)", "func(int) int|int|"},
+		[]string{"f.fs[0](1)", "func(int) E|E|"},
+		[]string{"lib.Fs[0](1)", "func(int) int|int|"},
+		[]string{"r.m[\"a\"](1)", "||S108"},
+		[]string{"id[int](1)", "func(int) int|int|"},
+		[]string{"pair[int, string](1, \"s\")", "func(int, string) int|int|"},
+		[]string{"lib.Id[int](1)", "func(int) int|int|"},
+		[]string{"lib.Pair[int, string](1, \"s\")", "func(int, string) int|int|"},
+		[]string{"v.Show[string](", "func(func(int) string) string|string|"},
+		[]string{"r.gone[0](1)", "||S104"},
+	}
+	let c = cases[(n%cases.Len() + cases.Len()) % cases.Len()]
+	namesValueProbe(c[0]) == c[1]
+}
+
+// namesValueProbe is "CALLEE|CALL|CODES" for the call starting at marker
+// in namesValueMain: the types recorded at its callee and at the call,
+// and the codes of the diagnostics inside the marker.
+func namesValueProbe(marker string) string {
+	let libParsed = syntax.Parse("let Fs = []func(x int) int{func(x int) int { x + 1 }}\n\nfunc Id[T](x T) T { x }\n\nfunc Pair[A, B](a A, b B) A { a }\n")
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut ls = libBound
+	let libK = Load(&ls, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let libIface = types.Interface(ls, []syntax.Parsed{libParsed}, libK.Kinds, libK.Ext, libK.Foreign, []types.Iface{})
+	let src = namesValueMain()
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("main", files), []store.Frozen{store.Freeze(ls)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{libIface}), []types.Foreign{}, []types.Iface{libIface}, false)
+	let k = WithDeps(k0, []Dep{Dep{Path: "lib", S: ls, K: libK}})
+	let t = Check(&s, k)
+	let at = strings.Index(src, marker)
+	let p = files[0].Parsed
+	let names = types.Names{Params: []string{"E"}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut callee = ""
+	let mut call = ""
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.NodePos(p, x) != at || syntax.KindOf(p.Tree, x) != syntax.KCallExpr {
+			continue
+		}
+		let f = syntax.CallExprOf(p.Tree, x).Fun
+		for e in t.Entries {
+			if e.At == bind.PNodeOf(ps, 0, x) {
+				call = types.Text(s, names, e.T)
+			}
+			if e.At == bind.PNodeOf(ps, 0, f) {
+				callee = types.Text(s, names, e.T)
+			}
+		}
+	}
+	let mut codes = ""
+	for d in t.LookupDiags {
+		let pos = syntax.NodePos(p, d.At)
+		if pos >= at && pos < at + marker.Len() {
+			codes = codes + d.Code
+		}
+	}
+	"\(callee)|\(call)|\(codes)"
+}
+
+// namesValueMain is the program namesValueProbe types: a callee of each
+// form, beside the package lib.
+func namesValueMain() string {
+	"import lib\n\ntype R {\n\tfs []func(x int) int,\n\tm  Map[string, func(x int) int],\n}\n\ntype Q { r R }\n\ntype F[E] { fs []func(x int) E }\n\ntype V { n int }\n\nfunc Show[T](v V, f func(n int) T) T { f(v.n) }\n\nfunc id[T](x T) T { x }\n\nfunc pair[A, B](a A, b B) A { a }\n\nfunc local() int {\n\tlet fs = []func(x int) int{func(x int) int { x }}\n\tfs[0](1)\n}\n\nfunc field(r R) int { r.fs[0](1) }\n\nfunc nested(q Q) int { q.r.fs[0](1) }\n\nfunc mutField[E](f mut F[E]) E { f.fs[0](1) }\n\nfunc pkgLet() int { lib.Fs[0](1) }\n\nfunc mapped(r R) int { r.m[\"a\"](1) }\n\nfunc gen1() int { id[int](1) }\n\nfunc gen2() int { pair[int, string](1, \"s\") }\n\nfunc pkgGen() int { lib.Id[int](1) }\n\nfunc pkgGen2() int { lib.Pair[int, string](1, \"s\") }\n\nfunc onType(v V) string { v.Show[string](func(n int) string { \"x\" }) }\n\nfunc neither(r R) int { r.gone[0](1) }\n"
+}
+
 
 // SitelessSignatureDropsItsSite: a signature whose final parameter is
 // the prelude's CallSite is left out by a call passing one fewer
@@ -415,7 +526,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 	if syntax.KindOf(tr, fun) == syntax.KIndexExpr {
 		let ix = syntax.IndexExprOf(tr, fun)
 		let base = unparen(tr, ix.X)
-		if (syntax.KindOf(tr, base) == syntax.KIdent || syntax.KindOf(tr, base) == syntax.KSelectorExpr) && !namesValue(k, *t, base) {
+		if (syntax.KindOf(tr, base) == syntax.KIdent || syntax.KindOf(tr, base) == syntax.KSelectorExpr) && !namesValue(s, k, t, base) {
 			fun = unparen(tr, ix.X)
 			indexed = true
 			for j in 0..syntax.Len(ix.Indices) {
