@@ -280,54 +280,18 @@ func memberLawCapIsOwner(d load.Typed, ownerDecl int, t dense.ID[store.TKey]) bo
 			break
 		}
 	}
-	// The capability is its declaration's: a generic owner's capability,
-	// an instance, is its origin's (types.Nominal reads the origin the
-	// checker resolved), so Codec[T] in Codec's own law is Codec.
+	// A generic owner's capability is an instance, which fromcheck's
+	// capOf refuses (a capability of a generic type): keep the law unrun,
+	// as before, rather than refuse it at lowering.
+	if store.KindOfType(d.S, u) == store.KInstance {
+		return false
+	}
 	match types.Nominal(d.S, u) {
 	case option.Some as o:
 		o.Value.Import == uint32(0) && int(o.Value.Decl) == ownerDecl
 	case option.None:
 		false
 	}
-}
-
-// AGenericOwnersLawHasACandidate: a member law that calls its owner's
-// operation has a candidate for a provider with no type parameters, its
-// owner generic or not, declared in the provider's package or imported,
-// as the Go route runs it ("ok law dep.Codec.RoundTrips for Text"): the
-// owner's capability, an instance of a generic owner, is the owner's.
-// Mutant: nb2-laws-generic-owners-capability-is-never-its-owner.
-law AGenericOwnersLawHasACandidate(genericOwner bool, imported bool) {
-	let owner = if genericOwner { "type Codec[T] {\n\tEncode(v T) string,\n\n\tlaw RoundTrips(v T) { Encode(v) == Encode(v) },\n}\n" } else { "type Codec {\n\tEncode(v string) string,\n\n\tlaw RoundTrips(v string) { Encode(v) == Encode(v) },\n}\n" }
-	let claim = if genericOwner { "Codec[string]" } else { "Codec" }
-	let provider = "type Text {} implements " + (if imported { "dep." } else { "" }) + claim + "\n\nfunc Encode(_ Text, v string) string { v }\n"
-	let mem = fstest.NewMemory()
-	for dir in []string{"/ws/dep", "/ws/app"} {
-		mem.MkdirAll(dir) catch {
-		case fs.Denied | fs.Failed:
-			return false
-		}
-	}
-	let files = if imported { [][]string{[]string{"/ws/dep/dep.ergo", owner}, []string{"/ws/app/app.ergo", "import demo/dep\n\n" + provider}} } else { [][]string{[]string{"/ws/dep/dep.ergo", "let Unused = 1\n"}, []string{"/ws/app/app.ergo", owner + "\n" + provider}} }
-	for f in [][]string{[]string{"/ws/ergo.mod", "module demo\n"}}.Concat(files) {
-		mem.WriteFile(f[0], f[1]) catch {
-		case fs.NotFound | fs.Denied | fs.Failed:
-			return false
-		}
-	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./app", "./dep"}) catch {
-		case LoadError:
-			return false
-		}
-	}
-	let (cands, _, _) = collectCandidates(loaded)
-	let want = if imported { "law dep.Codec.RoundTrips for Text" } else { "law Codec.RoundTrips for Text" }
-	let mut found = false
-	for c in cands {
-		found = found || c.label == want
-	}
-	found
 }
 
 func isEligibleMemberLaw(d load.Typed, fp footprint.Facts, fnIdx int) option.Option[eligibleMemberLaw] {
