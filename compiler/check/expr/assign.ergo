@@ -5338,7 +5338,7 @@ func isCapabilityType(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 		case option.Some{Value: d}:
 			let di = dense.Index(d)
 			if di >= 0 && di < k.facts.decls.Len() {
-				return k.facts.decls[di].isOp
+				return k.facts.decls[di].isOp || assignIncludesOps(s, k, di, 0)
 			}
 		case option.None:
 		}
@@ -5349,7 +5349,7 @@ func isCapabilityType(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 		if int(o.Import) == 0 {
 			let di = int(o.Decl)
 			if di >= 0 && di < k.facts.decls.Len() {
-				return k.facts.decls[di].isOp
+				return k.facts.decls[di].isOp || assignIncludesOps(s, k, di, 0)
 			}
 			return true
 		}
@@ -5404,6 +5404,65 @@ func isCapabilityType(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 		}
 	}
 	true
+}
+
+// assignIncludesOps reports whether the package's type declaration di has
+// operations through its includes: an include-only body (type R { ..Closer })
+// is an operation type once an included type is a capability, as stage 0's
+// flattened interface has the included operations (types.md, Operation
+// types). depth stops an include cycle, which the checker refuses elsewhere.
+func assignIncludesOps(s mut store.Store, k Pkg, di int, depth int) bool {
+	if di < 0 || di >= k.Roles.Len() || depth > k.Roles.Len() {
+		return false
+	}
+	for inc in k.Roles[di].Includes {
+		let kind = store.KindOfType(*s, inc)
+		let mut dj = -1
+		if kind == store.KNamed {
+			match store.Lookup(*s, store.TypeNameText(*s, store.ArgOf(*s, inc))) {
+			case option.Some{Value: d}:
+				dj = dense.Index(d)
+			case option.None:
+			}
+		} else if kind == store.KInstance && int(store.OriginOfType(*s, inc).Import) == 0 {
+			dj = int(store.OriginOfType(*s, inc).Decl)
+		}
+		if dj >= 0 && dj < k.facts.decls.Len() {
+			if k.facts.decls[dj].isOp || assignIncludesOps(s, k, dj, depth+1) {
+				return true
+			}
+			continue
+		}
+		if isCapabilityType(s, k, inc) {
+			return true
+		}
+	}
+	false
+}
+
+// IncludedOperationsMakeACapability: a type whose body only includes
+// another (type T1 { ..B }, nested to any depth) is a capability exactly
+// when the chain ends in a type with operations of its own; an include of
+// a record, or an include cycle, is not one (S104 at the needs clause).
+law IncludedOperationsMakeACapability(depth uint8, base uint8) {
+	let d = int(depth) % 4
+	let b = int(base) % 3
+	let last = if d == 0 { "B" } else { "T\(d)" }
+	let mut src = match b {
+	case 0:
+		"type B { Op() int }\n"
+	case 1:
+		"type B { v int }\n"
+	case _:
+		"type B { ..\(last) }\n"
+	}
+	let end = d + 1
+	for i in 1..end {
+		let prev = if i == 1 { "B" } else { "T\(i - 1)" }
+		src = src + "type T\(i) { ..\(prev) }\n"
+	}
+	src = src + "func g() int needs \(last) { 0 }\n"
+	strings.Contains(typerDiags(src), "S104 \(last) is not a capability") == (b != 0)
 }
 
 func checkCapTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, at dense.ID[syntax.Node], rt dense.ID[store.TKey]) bool {
