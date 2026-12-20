@@ -784,6 +784,10 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "MakeSlice" { return NatMakeSlice }
 		return NatNone
 	}
+	if normPkg == "testing" {
+		if name == "newLine" { return NatTestingNewLine }
+		return NatNone
+	}
 	if normPkg == "rand" && name == "newStream" {
 		return NatRandNewStream
 	}
@@ -1127,6 +1131,9 @@ func InvokePureNativeWithEnv(prog mut Program, na mut NativeObjArena, inFold boo
 	}
 	if id == NatTzIanaNames || id == NatTzIanaZone {
 		return nativesTzInvoke(prog, id, args)
+	}
+	if id == NatTestingNewLine {
+		return nativesTestingNewLine(prog, na, args)
 	}
 	if id >= uint32(240) {
 		return InvokeRound2PureNative(prog, na, inFold, id, targs, args)

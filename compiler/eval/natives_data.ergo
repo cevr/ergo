@@ -41,6 +41,8 @@ type NativeObjArena {
 	RedactedVals []Val,
 	// Timelines holds the time.Timeline handles (natives_time.ergo).
 	Timelines []nativesTimeCell,
+	// TestLines holds the testing.VirtualClock line handles (natives_testing.ergo).
+	TestLines []nativesTestingLine,
 }
 
 // NewNativeObjArena constructs an initialized flat arena for native operation objects.
@@ -69,6 +71,7 @@ func NewNativeObjArena() NativeObjArena {
 		RandStreams:        []rand.PCG{},
 		RedactedVals:       []Val{},
 		Timelines:          []nativesTimeCell{},
+		TestLines:          []nativesTestingLine{},
 	}
 }
 
