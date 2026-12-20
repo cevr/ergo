@@ -33,7 +33,7 @@ law OwnerFindsTheZone(zone string, team string, other string) {
 // at least 0.
 func Weight(text string) int {
 	let n = strconv.Atoi(text) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return 0
 	}
 	if n < 0 { 0 } else { n }

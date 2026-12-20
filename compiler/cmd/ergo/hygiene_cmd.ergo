@@ -409,6 +409,19 @@ func CheckRepoHygiene(root string, fix bool) ([]string, string) needs exec.Runne
 		}
 	}
 	hygieneAppendAll(&findings, hygiene.PointerKeyedMapFindings("compiler", compilerFiles))
+	if whole {
+		// The modules scripts/linked links are linked.Packages' rows,
+		// read from internal/linked/linked.go itself: the compiler's
+		// files above, the other rows' under internal/linked/, and each
+		// module's ergo.mod.
+		let mut linkedFiles = compilerFiles
+		for name in tracked {
+			if name == "compiler/ergo.mod" || (strings.HasPrefix(name, "internal/linked/") && (strings.HasSuffix(name, ".ergo") || strings.HasSuffix(name, "/ergo.mod")) && !strings.Contains("/"+name, "/testdata/")) {
+				linkedFiles = linkedFiles.Append((name, hygieneRead(hygieneAt(root, name))))
+			}
+		}
+		hygieneAppendAll(&findings, hygiene.LinkedEmbedFindings(hygieneRead(hygieneAt(root, "internal/linked/linked.go")), linkedFiles))
+	}
 	hygieneDodFloor(root, compilerFiles, whole, &findings)
 	for name in hygiene.DocLinkCheckedFiles(tracked) {
 		hygieneAppendAll(&findings, hygiene.DocLinkFindings(name, hygieneRead(hygieneAt(root, name)), present))

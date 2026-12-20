@@ -1047,7 +1047,7 @@ func native(out string, prog mir.Program, rt [][]byte, plan backend.HostedPlan) 
 			return false
 		}
 	} else {
-		image = emit.LinkedFor(nativeTarget, backend.EmitReady(prog), rt) catch {
+		image = emit.LinkedFor(nativeTarget, prog, rt) catch {
 		case emit.NotEmitted as n:
 			try drop(out)
 			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
@@ -1141,7 +1141,7 @@ func nativeRC(out string, prog mir.Program, rt [][]byte, checkUnique bool, plan 
 			return false
 		}
 	} else {
-		image = emit.LinkedRCCheckedFor(nativeTarget, rc.Insert(backend.EmitReady(prog)), rt, true, checkUnique) catch {
+		image = emit.LinkedRCCheckedFor(nativeTarget, rc.Insert(prog), rt, true, checkUnique) catch {
 		case emit.NotEmitted as n:
 			try drop(out)
 			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
@@ -1209,7 +1209,7 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 			return os.Exit{Code: 1, Message: "nb2: hosted link produced no image"}
 		}
 	}
-	if !try nativeDefault(out, backend.EmitReady(prog), nativert.PrebuiltLinuxAmd64(), checkUniqueEnv()) {
+	if !try nativeDefault(out, prog, nativert.PrebuiltLinuxAmd64(), checkUniqueEnv()) {
 		return os.Exit{Code: 1, Message: "nb2: counted native: emit refused it: see \(out).why"}
 	}
 }

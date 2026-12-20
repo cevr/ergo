@@ -349,6 +349,86 @@ func infers(o option.Option[[]dense.ID[store.TKey]], t dense.ID[store.TKey]) boo
 	}
 }
 
+// unifyRowAsType unifies the row parameter k of c, met in a type position as
+// x (sameErr func(E, E) bool; Async[T, F]'s F read as a type), with the
+// argument y by the row rule (unify.go: a Union whose Row holds a row
+// parameter): free, it binds the argument's row, a row value's elements
+// (A | B as a type) or one named type (call.ergo asks that it is an error type); bound,
+// it unifies with the row of y. Any other type does not match: stage 0
+// binds a bound one to that type's row and its assignment afterwards
+// refuses it; here the call fails (call.ergo reports a free one).
+func unifyRowAsType(s mut store.Store, f mut Frame, c Call, k int, x dense.ID[store.TKey], y dense.ID[store.TKey]) bool {
+	let ky = store.KindOfType(*s, y)
+	if ky != store.KRow && ky != store.KRowValue && ky != store.KNamed && ky != store.KInstance {
+		return false
+	}
+	let yrow = if ky == store.KRow { y } else if ky == store.KRowValue { store.TRow(s, store.OperandsOf(*s, y)) } else { store.TRow(s, []dense.ID[store.TKey]{y}) }
+	unifyRow(s, f, c, store.TRow(s, []dense.ID[store.TKey]{x}), yrow)
+	true
+}
+
+// RowParametersMetAsTypesBindTheirRow: a row parameter E met in a type
+// position, as a parameter's type or as a function parameter's
+// parameter type, binds by the row rule as stage 0 does (unify.go: the
+// row of the argument): a named type or a row value joins the row a
+// fails row bound, any other type matches nothing; absent, E is the
+// fails row's. Either order of the two arguments infers the same.
+law RowParametersMetAsTypesBindTheirRow(picks []int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	// Stand-ins: e1 and e2 error types (instances), plain a basic type.
+	let e1 = store.TInstance(&s, store.XRef{Import: uint32(0), Decl: uint32(9)}, []dense.ID[store.TKey]{})
+	let e2 = store.TInstance(&s, store.XRef{Import: uint32(0), Decl: uint32(10)}, []dense.ID[store.TKey]{})
+	let plain = store.TBasic(&s, 2+at(picks, 0)%5)
+	let boolT = store.TBasic(&s, 1)
+	let shape = at(picks, 1) % 3
+	let pick = at(picks, 2) % 3
+	let first = at(picks, 3)%2 == 0
+	let failed = if at(picks, 4)%2 == 0 { e1 } else { e2 }
+	let base = 1 + at(picks, 5)%3
+	let rows = []bool{false, true}
+	let c = Begin(&f, rows, base)
+	let tp = Param(&s, c, 0)
+	let ep = Param(&s, c, 1)
+	End(&f, c)
+	let none = store.TRow(&s, []dense.ID[store.TKey]{})
+	let callP = store.TSig(&s, []dense.ID[store.TKey]{}, tp, store.TRow(&s, []dense.ID[store.TKey]{ep}), none)
+	let callA = store.TSig(&s, []dense.ID[store.TKey]{}, boolT, store.TRow(&s, []dense.ID[store.TKey]{failed}), none)
+	let both = union(s, []dense.ID[store.TKey]{e1}, []dense.ID[store.TKey]{e2})
+	let y = if pick == 0 { e1 } else if pick == 1 { store.TRow(&s, both) } else { plain }
+	let p = if shape == 0 { ep } else { store.TSig(&s, []dense.ID[store.TKey]{ep, ep}, boolT, none, none) }
+	let a = if shape == 0 { y } else { store.TSig(&s, []dense.ID[store.TKey]{y, y}, boolT, none, none) }
+	let (params, args) = if shape == 2 {
+		([]dense.ID[store.TKey]{callP}, []Arg{Typed{callA}})
+	} else if first {
+		([]dense.ID[store.TKey]{p, callP}, []Arg{Typed{a}, Typed{callA}})
+	} else {
+		([]dense.ID[store.TKey]{callP, p}, []Arg{Typed{callA}, Typed{a}})
+	}
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: params, Rows: rows, Base: base}, []dense.ID[store.TKey]{}, args)
+	let want = if shape == 2 {
+		option.Some{store.TRow(&s, []dense.ID[store.TKey]{failed})}
+	} else if pick == 0 {
+		option.Some{store.TRow(&s, union(s, []dense.ID[store.TKey]{e1}, []dense.ID[store.TKey]{failed}))}
+	} else if pick == 1 {
+		option.Some{store.TRow(&s, both)}
+	} else {
+		option.None
+	}
+	let agrees = match want {
+	case option.Some{w}:
+		match got {
+		case option.Some{ts}:
+			ts.Len() == 2 && ts[0] == boolT && ts[1] == w
+		case option.None:
+			false
+		}
+	case option.None:
+		isNone(got)
+	}
+	agrees && Depth(f) == 0
+}
+
 func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TKey], y0 dense.ID[store.TKey], mode int, depth int) bool {
 	f.steps = f.steps + 1
 	let x = Unmarked(*s, x0)
@@ -372,13 +452,7 @@ func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TK
 	}
 	if k >= 0 {
 		if f.slots[c.at+k].row {
-			// A row parameter in a type position. The Go checker accepts
-			// it (rows bind in unifyRow), but it arises only where the
-			// kinds of a generic type's parameters disagree with its uses
-			// (S3t's kinds read Async[T, F]'s F as a type where the Go
-			// checker reads a row), so the binding would be the empty row
-			// where Go's is the argument: the call is left uninferred.
-			return false
+			return unifyRowAsType(s, f, c, k, x, y)
 		}
 		match Binding(*f, c, k) {
 		case option.None:

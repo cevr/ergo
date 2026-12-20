@@ -5,7 +5,6 @@ import compiler/check/infer
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
-import compiler/check/types
 import compiler/lawcache
 import compiler/nb2/backend
 import compiler/nb2/fromcheck
@@ -457,18 +456,14 @@ func refusedResult(lo leftOut) LawResult {
 }
 
 // lawRefusal is the cause selectLaws refuses the top-level law fnIdx of d
-// with, or "" when the runner runs it. A capability the law's body binds
-// in a with around its use is not one it needs (footprint.Needs).
-// capabilityDefect is the refusal of the law named name that needs the
-// capability c, one no with around its use binds (footprint.Needs): a
-// compiler defect, since the checker refuses a law that reads a capability
-// nobody binds (S102). Needs is exact, so no checked program reaches it.
-func capabilityDefect(d load.Typed, name string, c dense.ID[store.TKey]) string {
-	let cap = types.RowText(d.S, types.Names{Params: []string{}, Foreign: d.K.Foreign, Pkg: "", Deps: d.K.Ifaces}, []dense.ID[store.TKey]{c})
-	"law: \(name) needs capability \(cap), which the checker should have refused: S102"
-}
-
-func lawRefusal(d load.Typed, fp footprint.Facts, fnIdx int, p syntax.Parsed, ld syntax.LawDecl) string {
+// with, or "" when the runner runs it. What the law needs is its checked
+// needs row and nothing else, as on the Go route (stage 0's check/laws.go,
+// rule 2: a top-level law's row is empty, any other charge is S102): the footprint's
+// needs are coarser (a function literal's capabilities count for the frame
+// that writes it, so a law handing a returned needs-C literal to a callee
+// that binds C would need C there), and a capability a checked program
+// still leaves unbound is refused by name where the law's call lowers.
+func lawRefusal(d load.Typed, fnIdx int, p syntax.Parsed, ld syntax.LawDecl) string {
 	let f = d.K.Fns[fnIdx]
 	if dense.Unpack(ld.TypeParams) != option.None || f.Params.Len() > 0 {
 		return causeTypeParams
@@ -502,10 +497,6 @@ func lawRefusal(d load.Typed, fp footprint.Facts, fnIdx int, p syntax.Parsed, ld
 	if !emptyRow(d.S, ops[n+2]) {
 		return causeNeedsRow
 	}
-	let free = footprint.Needs(fp, fnIdx)
-	if free.Len() > 0 {
-		return capabilityDefect(d, syntax.NameText(p, f.Name), free[0])
-	}
 	for pi in 0..n {
 		if isOpParam(d, ops[pi]) {
 			return causeOpParam
@@ -528,7 +519,7 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 		}
 		let ld = syntax.LawDeclOf(p.Tree, f.Decl)
 		let nm = syntax.NameText(p, f.Name)
-		let cause = lawRefusal(d, fp, i, p, ld)
+		let cause = lawRefusal(d, i, p, ld)
 		if cause != "" {
 			left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})
 			continue
@@ -552,15 +543,58 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 	(out, left)
 }
 
+// leftOutLiterals declares, after leftOutSrc's Meter and Good, a second
+// capability and the functions that make, hold and run a needs-Meter (or
+// needs Meter | Clock) function literal under a with of their own.
+let leftOutLiterals = "\ntype Clock {\n\tNow() int,\n}\n\ntype Tick {} implements Clock\n\nfunc Now(_ Tick) int { 2 }\n\ntype Box { f func() bool needs Meter }\n\nfunc maker() func() bool needs Meter { func() bool needs Meter { Meter.Get() == 1 } }\n\nfunc maker2() func() bool needs Meter | Clock { func() bool needs Meter | Clock { Meter.Get() + Clock.Now() == 3 } }\n\nfunc holds(f func() bool needs Meter) bool { with context { Meter: Good } { f() } }\n\nfunc holds2(f func() bool needs Meter | Clock) bool { with context { Meter: Good, Clock: Tick } { f() } }\n\nfunc boxed() Box { Box{f: func() bool needs Meter { Meter.Get() == 1 }} }\n"
+
+// leftOutUnbound are the laws that leave Meter unbound, which the Go
+// route's checker refuses (S102): a call of its operation outside any
+// with, and a needs-Meter literal handed to a callee that runs it without
+// binding Meter.
+let leftOutUnbound = []string{"law N() { Meter.Get() == 1 }\n", "func call(f func() bool needs Meter) bool needs Meter { f() }\n\nlaw N() { call(func() bool needs Meter { Meter.Get() == 1 }) }\n"}
+
+// leftOutStaysRefused is whether the law N of leftOutSrc's declarations
+// and unbound, which leaves Meter unbound, is refused by a checker or by the
+// runner naming Meter: never run.
+func leftOutStaysRefused(unbound string) bool {
+	let s = match warmLawSummary(leftOutSrc([]uint8{})+"\n"+unbound, Options{..DefaultOptions(""), RunNative: false}) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		return true
+	}
+	match lawResultNamed(s, "N") {
+	case option.Some as r:
+		r.Value.InterpStatus == VRefused && strings.Contains(r.Value.InterpWhy, "Meter")
+	case option.None:
+		false
+	}
+}
+
 // leftOutSrc is a package with one top-level law per form in forms (0
 // plain, 1 binds its context, 2 runs a capability bound in a function it
-// calls, 3 an equation, 4 a generic equation), law i named "L\(i)".
+// calls, 3 an equation, 4 a generic equation; then a needs-Meter function
+// literal run under a binder callee: 5 returned by a function, 6 held in a
+// record field, 7 written as the argument, 8 needing Meter and Clock, and
+// 9 a returned one the law runs inside its own with), law i named "L\(i)".
 func leftOutSrc(forms []uint8) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString("type Meter {\n\tGet() int,\n}\n\ntype Good {} implements Meter\n\nfunc Get(_ Good) int { 1 }\n\nfunc same[T comparable](x T) T { x }\n\nfunc bound() bool { with context { Meter: Good } { Meter.Get() == 1 } }\n")
+	b.WriteString(leftOutLiterals)
 	for i, f in forms {
-		let k = int(f) % 5
-		let decl = if k == 1 {
+		let k = int(f) % 10
+		let decl = if k == 5 {
+			"() { holds(maker()) }"
+		} else if k == 6 {
+			"() { holds(boxed().f) }"
+		} else if k == 7 {
+			"() { holds(func() bool needs Meter { Meter.Get() == 1 }) }"
+		} else if k == 8 {
+			"() { holds2(maker2()) }"
+		} else if k == 9 {
+			"() {\n\tlet f = maker()\n\twith context { Meter: Good } { f() }\n}"
+		} else if k == 1 {
 			"() { with context { Meter: Good } { Meter.Get() == 1 } }"
 		} else if k == 2 {
 			"() { bound() }"
@@ -590,9 +624,16 @@ func leftOutCause(k int) string {
 // EveryDeclaredLawIsRunOrRefusedByName: over a package with one top-level
 // law per drawn form, the runner reports every declared top-level law by
 // name once: a law it runs (plain, binding its context in its body or in a
-// function it calls, or a generic equation run at int) holds, and each other form is refused with its
-// form's cause, never left out without a line.
+// function it calls, a generic equation run at int, or one running a
+// needs-C function literal under a binder of C: what the Go route runs)
+// holds, and each other form is refused with its form's cause, never left
+// out without a line; a law that leaves a capability unbound is never run.
 law EveryDeclaredLawIsRunOrRefusedByName(forms []uint8) {
+	for unbound in leftOutUnbound {
+		if !leftOutStaysRefused(unbound) {
+			return false
+		}
+	}
 	let s = match warmLawSummary(leftOutSrc(forms), Options{..DefaultOptions(""), RunNative: false}) {
 	case option.Some as v:
 		v.Value
@@ -609,7 +650,7 @@ law EveryDeclaredLawIsRunOrRefusedByName(forms []uint8) {
 		case option.None:
 			return false
 		}
-		let cause = leftOutCause(int(f) % 5)
+		let cause = leftOutCause(int(f) % 10)
 		let ok = if cause == "" { r.InterpStatus == VHolds } else { r.InterpStatus == VRefused && r.InterpWhy == cause }
 		if !ok {
 			return false
@@ -692,15 +733,14 @@ func collectPkgRefinements(refs mut Map[string, RefinedType], pkgPath string, d 
 // of its own, so no function index; fromcheck.WhereLawProgramOn lowers it.
 let whereLawFn = -1
 
-// The causes a refined type's law the runner does not run is refused with.
+// The cause a refined type's law the runner does not run is refused with.
 let causeWhereUndecided = "law: an undecided where"
-let causeWherePattern = "law: a pattern where"
 
 // selectWhereLaws is the law each refined type of d derives (one per
 // derived parse function, d.K.Parses), named <Type>Where as stage 0 names
-// it: run over the base type's values drawn inside the refinement, or
-// refused when the checker left the where undecided or it matches a
-// pattern.
+// it: run over the base type's values drawn inside the refinement (a
+// pattern's along its automaton, lawsPatternPlan), or refused when the
+// checker left the where undecided.
 func selectWhereLaws(refs Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) ([]candidate, []leftOut) {
 	let mut out = []candidate{}
 	let mut left = []leftOut{}
@@ -711,19 +751,365 @@ func selectWhereLaws(refs Map[string, RefinedType], d load.Typed, pkgPath string
 		}
 		let nm = tn + "Where"
 		let key = pkgPath + "." + tn
-		match refs.Get(key) {
-		case option.Some as rt:
-			if rt.Value.HasPattern {
-				left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: causeWherePattern})
-				continue
-			}
-		case option.None:
+		if refs.Get(key) == option.None {
 			left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: causeWhereUndecided})
 			continue
 		}
 		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: whereLawFn, name: nm, label: "law " + nm, pnames: []string{"v"}, paramRefs: []ParamRef{ParamRef{Key: key, Children: []ParamRef{}}}, hasParamWhere: false, member: option.None, sometimesSites: []SometimesSite{}, pure: true, generic: false})
 	}
 	(out, left)
+}
+
+// lawsPatternRef is the refinement of a pattern refined type and the
+// automaton the checker compiled for its where (facts.Refined.Pattern).
+type lawsPatternRef { Ref facts.Refinement, Pat facts.Pattern }
+
+// lawsPatternWhere is the refinement and automaton of the type whose
+// derived law cand is, or None when cand is no where-law of a refinement
+// with a pattern (or the checker compiled none for it: then PlanInputs
+// refuses its input by name).
+func lawsPatternWhere(prog load.Program, refs Map[string, RefinedType], cand candidate) option.Option[lawsPatternRef] {
+	if cand.fnIdx != whereLawFn || cand.paramRefs.Len() != 1 {
+		return option.None
+	}
+	let rt = match refs.Get(cand.paramRefs[0].Key) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	if !rt.HasPattern {
+		return option.None
+	}
+	let tn = strings.TrimSuffix(cand.name, "Where")
+	let d = load.TypeAt(prog, cand.pkgIdx)
+	let mut s = d.S
+	for r in facts.Refinements(&s, d.K) {
+		if syntax.NameText(d.K.Parsed[r.File], r.Name) != tn {
+			continue
+		}
+		match r.Pattern {
+		case option.Some as pat:
+			return option.Some{Value: lawsPatternRef{Ref: rt.Ref, Pat: pat.Value}}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// lawsPatternLenCap and lawsPatternAhead are the Go route's lenCap
+// (internal/stage0/lower/tests.go) and GenLengths's ahead
+// (internal/stage0/check/refine_pattern.go).
+let lawsPatternLenCap = 32
+
+let lawsPatternAhead = 1024
+
+// lawsPatternNoLength refuses the where-law of a pattern refinement no
+// length of whose span the pattern reaches: the Go checker refuses such a
+// type (check/refine_pattern.go, patternFeasible), the self-hosted one
+// does not yet.
+let lawsPatternNoLength = "input: a pattern refinement no drawn length reaches"
+
+// lawsWidthSpans is the runes of lo..hi whose UTF-8 encoding takes w
+// bytes, as closed spans (check.WidthSpans): no surrogate.
+func lawsWidthSpans(lo int, hi int, w int) [][]int {
+	let bands = if w == 1 {
+		[][]int{[]int{0, 0x7F}}
+	} else if w == 2 {
+		[][]int{[]int{0x80, 0x7FF}}
+	} else if w == 3 {
+		[][]int{[]int{0x800, 0xD7FF}, []int{0xE000, 0xFFFF}}
+	} else {
+		[][]int{[]int{0x10000, 0x10FFFF}}
+	}
+	let mut out = [][]int{}
+	for b in bands {
+		let l = if lo > b[0] { lo } else { b[0] }
+		let h = if hi < b[1] { hi } else { b[1] }
+		if l <= h {
+			out = out.Append([]int{l, h})
+		}
+	}
+	out
+}
+
+// lawsPatternReach is, for each byte length k up to top, the states from
+// which p accepts after exactly k more bytes of valid UTF-8 (the Go
+// route's Matcher.Reach).
+func lawsPatternReach(p facts.Pattern, top int) [][]bool {
+	let mut out = [][]bool{}
+	let mut zero = []bool{}
+	for st in p.States {
+		zero = zero.Append(st.Accept)
+	}
+	out = out.Append(zero)
+	for k in 1..top+1 {
+		let mut row = []bool{}
+		for st in p.States {
+			let mut ok = false
+			for e in st.Edges {
+				for w in 1..5 {
+					if ok || w > k {
+						break
+					}
+					ok = out[k-w][e.To] && lawsWidthSpans(e.Lo, e.Hi, w).Len() > 0
+				}
+			}
+			row = row.Append(ok)
+		}
+		out = out.Append(row)
+	}
+	out
+}
+
+// lawsPatternLengths is the Go route's GenLengths(lenCap): in each span of
+// pr's lengths that starts at most 4096, from the first length the pattern
+// reaches (at most ahead past the span's start) to lenCap past it, the
+// lengths it reaches, as closed spans; and the reach table up to the
+// largest of them.
+func lawsPatternLengths(pr lawsPatternRef) ([][]int, [][]bool) {
+	let mut spans = [][]int{}
+	for sp in pr.Ref.Spans {
+		let (lo, okLo) = spanIntVal(sp.Lo)
+		let (hi, okHi) = spanIntVal(sp.Hi)
+		if okLo && lo <= 4096 {
+			spans = spans.Append([]int{if lo < 0 { 0 } else { lo }, if okHi { hi } else { -1 }})
+		}
+	}
+	if !pr.Ref.Len {
+		spans = [][]int{[]int{0, -1}}
+	}
+	let mut top = 0
+	for sp in spans {
+		if sp[0]+lawsPatternAhead+lawsPatternLenCap > top {
+			top = sp[0] + lawsPatternAhead + lawsPatternLenCap
+		}
+	}
+	let reach = lawsPatternReach(pr.Pat, top)
+	let mut out = [][]int{}
+	for sp in spans {
+		let hi = if sp[1] < 0 || sp[1] > top { top } else { sp[1] }
+		let mut first = -1
+		for k in sp[0]..hi+1 {
+			if k > sp[0]+lawsPatternAhead {
+				break
+			}
+			if reach[k][0] {
+				first = k
+				break
+			}
+		}
+		if first < 0 {
+			continue
+		}
+		for k in first..hi+1 {
+			if k > first+lawsPatternLenCap {
+				break
+			}
+			if !reach[k][0] {
+				continue
+			}
+			let n = out.Len()
+			if n > 0 && out[n-1][1] == k-1 {
+				out[n-1] = []int{out[n-1][0], k}
+				continue
+			}
+			out = out.Append([]int{k, k})
+		}
+	}
+	(out, reach)
+}
+
+// lawsPatternWalk is a string of n bytes that p matches, the Go route's
+// $GenMatch: each step takes an edge and a UTF-8 width that still reach an
+// accepting state in the bytes left, each pair as likely, then a rune of
+// that width on the edge, half the time printable ASCII when the edge has
+// some.
+func lawsPatternWalk(r mut rng, p facts.Pattern, reach [][]bool, n int) string {
+	let mut out = strings.NewBuilder()
+	let mut q = 0
+	let mut left = n
+	for left > 0 {
+		let mut edges = []facts.PatternEdge{}
+		let mut widths = []int{}
+		for e in p.States[q].Edges {
+			for w in 1..5 {
+				if w <= left && reach[left-w][e.To] && lawsWidthSpans(e.Lo, e.Hi, w).Len() > 0 {
+					edges = edges.Append(e)
+					widths = widths.Append(w)
+				}
+			}
+		}
+		if edges.Len() == 0 {
+			break
+		}
+		let pick = nextIntn(r, edges.Len())
+		let e = edges[pick]
+		let w = widths[pick]
+		let spans = lawsWidthSpans(e.Lo, e.Hi, w)
+		let alo = if spans[0][0] > 0x20 { spans[0][0] } else { 0x20 }
+		let ahi = if spans[0][1] < 0x7E { spans[0][1] } else { 0x7E }
+		let mut c = 0
+		if spans.Len() == 1 && alo <= ahi && nextIntn(r, 2) == 0 {
+			c = alo + nextIntn(r, ahi-alo+1)
+		} else {
+			let mut total = 0
+			for s in spans {
+				total = total + s[1] - s[0] + 1
+			}
+			let mut k = nextIntn(r, total)
+			for s in spans {
+				let size = s[1] - s[0] + 1
+				if k >= size {
+					k = k - size
+					continue
+				}
+				c = s[0] + k
+				break
+			}
+		}
+		out.WriteString(rune(c).RuneText())
+		q = e.To
+		left = left - w
+	}
+	out.String()
+}
+
+// lawsPlanPattern is planLaw of the where-law cand of the pattern
+// refinement pr: its cases drawn by lawsPatternPlan.
+func lawsPlanPattern(pr lawsPatternRef, cand candidate, opts Options) (option.Option[InputPlan], LawResult) {
+	let base = lawBase(cand)
+	let (plan, why) = lawsPatternPlan(pr, cand.pkg+"."+cand.name, opts.Seed, opts.SeededCases)
+	if why != "" {
+		let ln = LaneOfCause(why)
+		return (option.None, LawResult{..base, InterpWhy: why, InterpLane: ln, NativeWhy: why, NativeLane: ln, RCWhy: why, RCLane: ln})
+	}
+	(option.Some[InputPlan]{Value: plan}, base)
+}
+
+// lawsPatternPlan is the seeded cases of the where-law of the pattern
+// refinement pr, drawn as the Go route draws a value of the type
+// (internal/stage0/lower/tests.go, genRefined: "A pattern (Refinements
+// 11): a length it reaches, then a walk"): a length of
+// lawsPatternLengths, a span each as likely, then its low end, its high
+// end or any length in it, half the time an end; then lawsPatternWalk.
+// Every value drawn is one the automaton admits, as the law's v is a
+// value of the type.
+func lawsPatternPlan(pr lawsPatternRef, label string, seed uint64, seededCount int) (InputPlan, string) {
+	let (lens, reach) = lawsPatternLengths(pr)
+	if lens.Len() == 0 {
+		return (InputPlan{Exhaustive: false, Cases: [][]interp.V{}}, lawsPatternNoLength)
+	}
+	let count = if seededCount <= 0 { DefaultSeededCases } else { seededCount }
+	let mut r = newRng(seed, label)
+	let mut cases = [][]interp.V{}
+	for _ in 0..count {
+		let sp = lens[nextIntn(&r, lens.Len())]
+		let mode = nextIntn(&r, 4)
+		let n = if mode == 0 { sp[0] } else if mode == 1 { sp[1] } else { sp[0] + nextIntn(&r, sp[1]-sp[0]+1) }
+		cases = cases.Append([]interp.V{strVal(lawsPatternWalk(&r, pr.Pat, reach, n))})
+	}
+	(InputPlan{Exhaustive: false, Cases: cases}, "")
+}
+
+// APatternRefinementsLawRunsAsTheGoRoute: the where-law of a refinement
+// whose where matches a pattern (drawn as fromcheck's
+// ParsePatternAdmitsAsTheCheckersAutomaton draws it, half the time beside a
+// drawn length span) is run, not refused, and holds as the Go route's
+// does: every value its plan draws is one the checker's automaton admits
+// (facts.Admits) with a length the refinement holds, and the law PWhere
+// holds over them. A where the checker refuses derives no law to judge.
+// Kills mutant nb2-laws-pattern-where-law-refused.
+law APatternRefinementsLawRunsAsTheGoRoute(n int) {
+	let mut d = lawsPatDraw{s: (n%2147483648 + 2147483648) % 2147483648}
+	let pat = d.lawsPatAlt(1)
+	let lo = d.lawsPatNext(4)
+	let span = if d.lawsPatNext(2) == 0 { "" } else { "len(it) >= \(lo) && len(it) <= \(lo + d.lawsPatNext(6)) && " }
+	let src = "type P string where " + span + "matches(it, `" + pat + "`)\n"
+	let loaded = match demoModule(src) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		return true
+	}
+	let (cands, refs, _) = collectCandidates(loaded)
+	let rt = match refs.Get("demo/demo.P") {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return true
+	}
+	let mut drawn = false
+	for c in cands {
+		if c.name != "PWhere" {
+			continue
+		}
+		let pr = match lawsPatternWhere(loaded.Program, refs, c) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return false
+		}
+		let (plan, why) = lawsPatternPlan(pr, "demo.PWhere", uint64(1), 24)
+		if why == lawsPatternNoLength {
+			return true
+		}
+		if why != "" || plan.Cases.Len() != 24 {
+			return false
+		}
+		for cs in plan.Cases {
+			let s = cs[0].S
+			if !facts.Admits(pr.Pat, s) || !inLenRefinement(refs, "demo/demo.P", s.Len()) {
+				return false
+			}
+		}
+		drawn = true
+	}
+	if !drawn || !rt.HasPattern {
+		return false
+	}
+	match lawResultNamed(RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false}), "PWhere") {
+	case option.Some as r:
+		r.Value.InterpStatus == VHolds
+	case option.None:
+		false
+	}
+}
+
+// lawsPatDraw is the seeded draw of APatternRefinementsLawRunsAsTheGoRoute,
+// fromcheck's parseDraw: a linear congruential stream.
+type lawsPatDraw { s int }
+
+func lawsPatNext(d mut lawsPatDraw, k int) int {
+	d.s = (d.s*1103515245 + 12345) % 2147483648
+	(d.s / 65536) % k
+}
+
+// lawsPatAtoms and lawsPatRepeats are fromcheck's parseAtoms and
+// parseRepeats: the pattern grammar's atoms and the repeats after them.
+let lawsPatAtoms = []string{"a", "b", "-", "[a-c]", "[^a]", "\\d", ".", "[0-9A-Za-z]", "é", "\\w"}
+
+let lawsPatRepeats = []string{"", "", "", "*", "+", "?", "{2}", "{1,3}", "{0,}", "*?"}
+
+func lawsPatAlt(d mut lawsPatDraw, depth int) string {
+	let first = d.lawsPatSeq(depth)
+	if d.lawsPatNext(4) == 0 { first + "|" + d.lawsPatSeq(depth) } else { first }
+}
+
+func lawsPatSeq(d mut lawsPatDraw, depth int) string {
+	let mut out = ""
+	for _ in 0..1+d.lawsPatNext(3) {
+		let k = d.lawsPatNext(if depth > 0 { lawsPatAtoms.Len() + 2 } else { lawsPatAtoms.Len() })
+		let atom = if k < lawsPatAtoms.Len() {
+			lawsPatAtoms[k]
+		} else if k == lawsPatAtoms.Len() {
+			"(" + d.lawsPatAlt(depth-1) + ")"
+		} else {
+			"(?:" + d.lawsPatAlt(depth-1) + ")"
+		}
+		out = out + atom + lawsPatRepeats[d.lawsPatNext(lawsPatRepeats.Len())]
+	}
+	out
 }
 
 // ARefinementsLawIsListedAndJudged: a package whose one declaration is
@@ -1742,7 +2128,12 @@ func judgeCached(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.P
 	case option.None:
 		return (r0, option.None)
 	}
-	let (planOpt, pr0) = planLaw(lp, *refs, cand, opts)
+	let (planOpt, pr0) = match lawsPatternWhere(loaded.Program, *refs, cand) {
+	case option.Some as pw:
+		lawsPlanPattern(pw.Value, cand, opts)
+	case option.None:
+		planLaw(lp, *refs, cand, opts)
+	}
 	let plan = match planOpt {
 	case option.Some as pv:
 		pv.Value
