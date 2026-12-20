@@ -7,6 +7,11 @@ import strconv
 import strings
 import utf8
 
+// synthSeqYield marks a PendingClosure whose body is the yield closure of a
+// for over a Seq function: its NodeIdx names the range statement, Callee is
+// the enclosing function's return type, and NoneT its fails type.
+let synthSeqYield = uint8(5)
+
 func buildAssertMeta(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, stmtNode dense.ID[syntax.Node], exprNode dense.ID[syntax.Node]) uint32 {
 	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
@@ -128,6 +133,24 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 	}
 	if kd == syntax.KReturnStmt {
 		let rs = syntax.ReturnStmtOf(tr, id)
+		if fb.IsSeqYield {
+			match dense.Unpack(rs.Result) {
+			case option.Some{Value: res}:
+				if rs.Fail {
+					CompileExprNode(prog, ctx, fb, res, fb.SeqFailsType, true)
+					EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+					return
+				}
+				CompileExprNode(prog, ctx, fb, res, fb.SeqRetType, false)
+				emitSeqRetStore(prog, fb, fb.File, id)
+			case option.None:
+			}
+			EmitOp(prog, OpBool, uint8(0), uint32(1), uint32(0), uint32(0), fb.File, id)
+			emitSeqStateStore(prog, fb, fb.File, id)
+			EmitOp(prog, OpBool, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			return
+		}
 		match dense.Unpack(rs.Result) {
 		case option.Some{Value: res}:
 			if rs.Fail {
@@ -639,7 +662,7 @@ func CompileIfStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilde
 func compileForStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node]) {
 	let tr = parsedAt(ctx, fb.File).Tree
 	let fs = syntax.ForStmtOf(tr, id)
-	fb.Loops = fb.Loops.Append(LoopPatch{Breaks: []uint32{}, Continues: []uint32{}, IterDepth: fb.IterDepth, ScopeLocalLen: fb.SlotCount})
+	fb.Loops = fb.Loops.Append(LoopPatch{Breaks: []uint32{}, Continues: []uint32{}, IterDepth: fb.IterDepth, ScopeLocalLen: fb.SlotCount, IsSeq: false})
 	let startPC = CurrentPC(*prog)
 	let mut condExit = uint32(0)
 	let mut hasCond = false
@@ -668,6 +691,190 @@ func compileForStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 	fb.Loops = fb.Loops[0 : fb.Loops.Len()-1]
 }
 
+func emitSeqStateLoad(prog mut Program, fb mut FnBuilder, file uint32, node dense.ID[syntax.Node]) {
+	if fb.IsSeqYield {
+		EmitOp(prog, OpLoadCap, uint8(0), fb.SeqStateCap, uint32(0), uint32(0), file, node)
+	} else {
+		EmitOp(prog, OpLoadLocal, uint8(0), fb.SeqStateSlot, uint32(0), uint32(0), file, node)
+	}
+}
+
+func emitSeqStateStore(prog mut Program, fb mut FnBuilder, file uint32, node dense.ID[syntax.Node]) {
+	if fb.IsSeqYield {
+		EmitOp(prog, OpStoreCap, uint8(0), fb.SeqStateCap, uint32(0), uint32(0), file, node)
+	} else {
+		EmitOp(prog, OpStoreLocal, uint8(0), fb.SeqStateSlot, uint32(0), uint32(0), file, node)
+	}
+}
+
+func emitSeqRetLoad(prog mut Program, fb mut FnBuilder, file uint32, node dense.ID[syntax.Node]) {
+	if fb.IsSeqYield {
+		EmitOp(prog, OpLoadCap, uint8(0), fb.SeqRetCap, uint32(0), uint32(0), file, node)
+	} else {
+		EmitOp(prog, OpLoadLocal, uint8(0), fb.SeqRetSlot, uint32(0), uint32(0), file, node)
+	}
+}
+
+func emitSeqRetStore(prog mut Program, fb mut FnBuilder, file uint32, node dense.ID[syntax.Node]) {
+	if fb.IsSeqYield {
+		EmitOp(prog, OpStoreCap, uint8(0), fb.SeqRetCap, uint32(0), uint32(0), file, node)
+	} else {
+		EmitOp(prog, OpStoreLocal, uint8(0), fb.SeqRetSlot, uint32(0), uint32(0), file, node)
+	}
+}
+
+// seqRangeOver reports whether a for-in operand type colT is a function
+// (a Seq), whose loop calls it with a yield closure, rather than a slice,
+// Map or string read by the VM's range iterator.
+func seqRangeOver(colT uint32, tp TypePool) bool {
+	UnderlyingKind(tp, colT) == KindFunc
+}
+
+func compileSeqRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], rs syntax.RangeStmt, colT uint32) {
+	let p = parsedAt(ctx, fb.File)
+	let uCol = UnwrapType(prog.Types, colT)
+	let yT = if int(uCol) < prog.Types.Kind.Len() && prog.Types.Count[int(uCol)] == uint32(1) {
+		prog.Types.FieldType[int(prog.Types.Aux[int(uCol)])]
+	} else {
+		TypeVoid
+	}
+	let uYield = UnwrapType(prog.Types, yT)
+	let valueT = if int(uYield) < prog.Types.Kind.Len() && prog.Types.Kind[int(uYield)] == KindFunc && prog.Types.Count[int(uYield)] == uint32(1) {
+		prog.Types.FieldType[int(prog.Types.Aux[int(uYield)])]
+	} else {
+		TypeVoid
+	}
+	let baseRet = if fb.IsSeqYield { fb.SeqRetType } else { fb.ReturnType }
+	let baseFails = if fb.IsSeqYield { fb.SeqFailsType } else { fb.FailsType }
+	CompileExprNode(prog, ctx, fb, rs.X, colT, false)
+	let capStart = uint32(prog.CapRefs.Len())
+	let mut col = capCollector{
+		Seen:     Map[string, bool]{},
+		CapDefs:  []dense.ID[store.PNode]{},
+		CapTypes: []uint32{},
+		CapIsRef: []bool{},
+	}
+	collectFreeVarsInNode(ctx, fb, rs.Body, &col, prog)
+	if fb.IsSeqYield {
+		prog.CapRefs = prog.CapRefs.Append(ClosureCapRef{FromUpval: true, Idx: fb.SeqStateCap})
+		prog.CapRefs = prog.CapRefs.Append(ClosureCapRef{FromUpval: true, Idx: fb.SeqRetCap})
+	} else {
+		if !fb.HasSeqState {
+			fb.HasSeqState = true
+			fb.SeqStateSlot = AllocLocalSlot(fb, dense.NoID[store.PNode](), TypeBool, false)
+			fb.SeqRetSlot = AllocLocalSlot(fb, dense.NoID[store.PNode](), fb.ReturnType, false)
+		}
+		prog.CapRefs = prog.CapRefs.Append(ClosureCapRef{FromUpval: false, Idx: fb.SeqStateSlot})
+		prog.CapRefs = prog.CapRefs.Append(ClosureCapRef{FromUpval: false, Idx: fb.SeqRetSlot})
+	}
+	col.CapTypes = col.CapTypes.Append(TypeBool)
+	col.CapTypes = col.CapTypes.Append(baseRet)
+	col.CapIsRef = col.CapIsRef.Append(false)
+	col.CapIsRef = col.CapIsRef.Append(false)
+	let totalCaps = uint32(prog.CapRefs.Len()) - capStart
+	let tplIdx = uint32(prog.ClosureTpls.Len())
+	prog.ClosureTpls = prog.ClosureTpls.Append(RunSpan{Start: capStart, Len: totalCaps})
+	let pStart = uint32(prog.ParamTypes.Len())
+	prog.ParamTypes = prog.ParamTypes.Append(valueT)
+	prog.ParamMut = prog.ParamMut.Append(false)
+	prog.ParamNames = prog.ParamNames.Append("v")
+	let fnIdx = uint32(prog.Fns.Len())
+	let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, fb.File, p, id)
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "seqYield@\(ln):\(cl)",
+		Pkg:        ctx.PkgIdx,
+		Kind:       FnKindClosure,
+		TypeIdx:    InternFunc(&prog.Types, []uint32{valueT}, TypeBool, TypeVoid),
+		ParamCount: uint32(1),
+		ParamStart: pStart,
+		CapCount:   totalCaps,
+		SlotCount:  uint32(1),
+		CodeStart:  uint32(0),
+		CodeLen:    uint32(0),
+		FailsType:  TypeVoid,
+		ReturnType: TypeBool,
+		File:       fb.File,
+		Node:       uint32(dense.Index(id)),
+		Line:       ln,
+		Col:        cl,
+		FileName:   fname,
+		IsNative:   false,
+		NativeID:   NatNone,
+		IsMethod:   false,
+		RecvName:   "",
+		IsEqLaw:    false,
+		GuardNode:  uint32(0),
+		HasGuard:   false,
+		HasParams:  false,
+	})
+	ctx.PendingClosures = ctx.PendingClosures.Append(PendingClosure{
+		FnIdx:       fnIdx,
+		File:        fb.File,
+		NodeIdx:     uint32(dense.Index(id)),
+		CapDefs:     col.CapDefs,
+		CapTypes:    col.CapTypes,
+		CapIsRef:    col.CapIsRef,
+		TypeParams:  fb.TypeParams,
+		TypeParamID: fb.TypeParamID,
+		Synth:       synthSeqYield,
+		Callee:      baseRet,
+		NoneT:       baseFails,
+		SomeT:       TypeVoid,
+		Why:         uint32(0),
+	})
+	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, uint32(0), fb.File, id)
+	EmitOp(prog, OpBool, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	emitSeqStateStore(prog, fb, fb.File, id)
+	EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(1), uint32(0), fb.File, id)
+	EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	emitSeqStateLoad(prog, fb, fb.File, id)
+	let skip = EmitJumpOp(prog, OpJumpIfFalse, fb.File, id)
+	if fb.IsSeqYield {
+		EmitOp(prog, OpBool, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	} else if fb.ReturnType == TypeVoid {
+		EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	} else {
+		emitSeqRetLoad(prog, fb, fb.File, id)
+		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	}
+	PatchJumpTarget(prog, skip, CurrentPC(*prog))
+}
+
+func compileSeqYieldBody(prog mut Program, ctx mut CompileUnitCtx, pc PendingClosure) {
+	let fnMeta = prog.Fns[int(pc.FnIdx)]
+	let p = parsedAt(ctx, pc.File)
+	let tr = p.Tree
+	let node = syntax.NodeAt(tr, int(pc.NodeIdx))
+	let rs = syntax.RangeStmtOf(tr, node)
+	let mut fb = newBuilder(ctx.PkgIdx, pc.File, pc.FnIdx, fnMeta.FailsType, fnMeta.ReturnType, pc.TypeParams, pc.TypeParamID, false)
+	for ci, defP in pc.CapDefs {
+		fb.CapByDef[LocalDefKey(defP)] = uint32(ci)
+	}
+	for ci in 0..int(pc.CapTypes.Len()) {
+		fb.CapTypes = fb.CapTypes.Append(pc.CapTypes[ci])
+		fb.CapIsRef = fb.CapIsRef.Append(pc.CapIsRef[ci])
+	}
+	let userCaps = uint32(pc.CapDefs.Len())
+	fb.IsSeqYield = true
+	fb.SeqStateCap = userCaps
+	fb.SeqRetCap = userCaps + uint32(1)
+	fb.SeqRetType = pc.Callee
+	fb.SeqFailsType = pc.NoneT
+	let valT = if int(fnMeta.ParamStart) < prog.ParamTypes.Len() { prog.ParamTypes[int(fnMeta.ParamStart)] } else { TypeVoid }
+	let mut defOpt = dense.NoID[store.PNode]()
+	if syntax.KindOf(tr, rs.Value) == syntax.KIdent && textOfNameNode(p, rs.Value) != "_" {
+		defOpt = dense.OptOf(bind.PNodeOf(ctx.K.Ps, int(pc.File), rs.Value))
+	}
+	let _ = AllocLocalSlot(&fb, defOpt, valT, false)
+	fb.ParamCount = uint32(1)
+	fb.Loops = fb.Loops.Append(LoopPatch{Breaks: []uint32{}, Continues: []uint32{}, IterDepth: fb.IterDepth, ScopeLocalLen: fb.SlotCount, IsSeq: true})
+	CompileBlockStmtNode(prog, ctx, &fb, rs.Body, false, TypeVoid, false)
+	EmitOp(prog, OpBool, uint8(0), uint32(1), uint32(0), uint32(0), pc.File, rs.Body)
+	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), pc.File, rs.Body)
+	prog.Fns[int(pc.FnIdx)].SlotCount = fb.SlotCount
+}
+
 func compileRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node]) {
 	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
@@ -690,6 +897,10 @@ func compileRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 	}
 	if !isIntRange {
 		let colT = ResolveExprType(prog, ctx, fb, rs.X, TypeVoid)
+		if seqRangeOver(colT, prog.Types) {
+			compileSeqRangeStmtNode(prog, ctx, fb, id, rs, colT)
+			return
+		}
 		CompileExprNode(prog, ctx, fb, rs.X, colT, false)
 		EmitOp(prog, OpRangeInit, uint8(1), colT, uint32(0), uint32(0), fb.File, rs.X)
 	}
@@ -723,7 +934,7 @@ func compileRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 		}
 	}
 	fb.IterDepth = fb.IterDepth + uint32(1)
-	fb.Loops = fb.Loops.Append(LoopPatch{Breaks: []uint32{}, Continues: []uint32{}, IterDepth: fb.IterDepth, ScopeLocalLen: fb.SlotCount})
+	fb.Loops = fb.Loops.Append(LoopPatch{Breaks: []uint32{}, Continues: []uint32{}, IterDepth: fb.IterDepth, ScopeLocalLen: fb.SlotCount, IsSeq: false})
 	let loopPC = CurrentPC(*prog)
 	let nextJmp = EmitOp(prog, OpRangeNext, bindKind, uint32(0), uint32(0), uint32(0), fb.File, id)
 	if hasKeySlot {
@@ -775,6 +986,12 @@ func compileBranchStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 	}
 	let lpIdx = fb.Loops.Len() - 1
 	let lp = fb.Loops[lpIdx]
+	if lp.IsSeq {
+		let keep = if tk == syntax.Break { uint32(0) } else { uint32(1) }
+		EmitOp(prog, OpBool, uint8(0), keep, uint32(0), uint32(0), fb.File, id)
+		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		return
+	}
 	if tk == syntax.Break {
 		if fb.IterDepth > uint32(0) && fb.IterDepth >= lp.IterDepth {
 			let extra = if lp.IterDepth > uint32(0) { uint32(1) } else { uint32(0) }
@@ -1282,4 +1499,16 @@ func compilePatternNodeBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 		return appendPatNode(prog, PatNode{Kind: PatBind, TypeIdx: bt, ConstIdx: uint32(0), Slot: slot, ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: textOfNameNode(p, id)})
 	}
 	appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
+}
+// SeqRangeRecognizesASeqFunction: a for-in over a function type (a Seq
+// function taking a yield func) compiles as a call with a yield closure,
+// not as the VM's slice iterator, which read length 0 and ran no body for
+// std/collections' SeqThenStops (law refuted at collections.ergo:245).
+// Mutant: eval-seq-range-reads-no-values.
+law SeqRangeRecognizesASeqFunction() {
+	let mut tp = NewTypePool()
+	let yieldT = InternFunc(&tp, []uint32{TypeInt}, TypeBool, TypeVoid)
+	let seqT = InternFunc(&tp, []uint32{yieldT}, TypeVoid, TypeVoid)
+	let sliceT = InternSlice(&tp, TypeInt)
+	seqRangeOver(seqT, tp) && seqRangeOver(yieldT, tp) && !seqRangeOver(sliceT, tp) && !seqRangeOver(TypeInt, tp)
 }
