@@ -93,6 +93,7 @@ type VM {
 	FaultNode      uint32,
 	StepsUsed      uint64,
 	BytesUsed      uint64,
+	ArenaMark      uint64,
 	BuiltinsHit    uint64,
 	Budget         Budget,
 	SometimesHit   bool,
@@ -169,6 +170,7 @@ func NewVM(prog Program, budget Budget) VM {
 		FaultNode:      uint32(0),
 		StepsUsed:      uint64(0),
 		BytesUsed:      uint64(0),
+		ArenaMark:      ArenaBytes(prog.Arena),
 		BuiltinsHit:    uint64(0),
 		Budget:         budget,
 		SometimesHit:   false,
@@ -210,6 +212,11 @@ func chargeSteps(vm mut VM, cost uint64, file uint32, node uint32) bool {
 	true
 }
 
+// chargeAllocBytes spends bytes of the byte budget; past it the run ends
+// incomplete, as stage 0's allocate ends it (internal/stage0/eval
+// interp.go), never by the kernel. runVMLoop charges the arena's growth
+// after each instruction (ArenaBytes, past VM.ArenaMark), so every allocation pays, a native's
+// and an extern's too.
 func chargeAllocBytes(vm mut VM, bytes uint64, file uint32, node uint32) bool {
 	if vm.Budget.Bytes > uint64(0) && vm.BytesUsed+bytes > vm.Budget.Bytes {
 		vm.Ctl = CtlIncomplete
@@ -220,6 +227,25 @@ func chargeAllocBytes(vm mut VM, bytes uint64, file uint32, node uint32) bool {
 	}
 	vm.BytesUsed = vm.BytesUsed + bytes
 	true
+}
+
+// ARunPastItsByteBudgetEndsIncomplete: a law that doubles a slice ends
+// incomplete on the byte budget at a small budget, well before its step
+// budget, and what the VM charged is what the arena grew by, within the one
+// allocation that crossed the budget. Mutant: eval-arena-growth-is-not-charged.
+law ARunPastItsByteBudgetEndsIncomplete(k uint8) {
+	let src = "law Doubles() {\n\tlet mut xs = []int{1, 2, 3, 4}\n\tfor _ in 0..40 {\n\t\tlet n = xs.Len()\n\t\tfor i in 0..n {\n\t\t\txs = xs.Append(i)\n\t\t}\n\t}\n\txs.Len() > 0\n}\n"
+	let budget = Budget{..DefaultBudget(), Bytes: uint64(4096) * (uint64(1) + uint64(k%uint8(8)))}
+	let (prog0, fnIdx) = law_runnerLawProgram(src, "Doubles")
+	let mut prog = prog0
+	let cfg = LawRunConfig{..DefaultLawRunConfig(budget, uint64(1)), Budget: budget}
+	let v = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
+	assert v.Status == StatusIncomplete && v.Reason == "memory budget exceeded"
+	let before = ArenaBytes(prog.Arena)
+	let mut vm = NewVM(prog, budget)
+	let _ = ExecuteFunction(&prog, &vm, fnIdx, []Val{})
+	let grown = ArenaBytes(prog.Arena) - before
+	vm.Ctl == CtlIncomplete && vm.BytesUsed <= budget.Bytes && grown >= vm.BytesUsed && grown <= uint64(4)*budget.Bytes
 }
 
 // derefForRead is v, or for a borrow the value it refers to (retained), so a
@@ -414,6 +440,14 @@ func runVMLoop(prog mut Program, vm mut VM, stopFrames int) {
 			return
 		}
 		execOneInsn(prog, vm, fIdx, insn)
+		let now = ArenaBytes(prog.Arena)
+		if now > vm.ArenaMark {
+			let grown = now - vm.ArenaMark
+			vm.ArenaMark = now
+			if vm.Ctl != CtlIncomplete && !chargeAllocBytes(vm, grown, insn.File, insn.Node) {
+				return
+			}
+		}
 	}
 }
 
@@ -698,7 +732,6 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		}
 		vm.Stack = vm.Stack[0:base]
 		let out = b.String()
-		let _ = chargeAllocBytes(vm, uint64(out.Len()), insn.File, insn.Node)
 		pushVMVal(vm, AllocStrVal(&prog.Arena, TypeString, out))
 		return
 	}
