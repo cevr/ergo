@@ -143,10 +143,10 @@ func homeSafe(p mir.Program, f mir.Func, ins mir.Ins, cross bool) bool {
 	op == mir.OConv && isInt(a) && isInt(d)
 }
 
-// mentions is every local ins may name: the operands of the ops homeSafe
-// admits, none for a label or a jump, and for any other op each of its
-// D, A, B, C and Xs (a number there that is no local only keeps a
-// register from a local of that index).
+// mentions is every local ins names: none for a label or a jump, and
+// otherwise the locals ins defines or reads (plus OLocalRef's pinned local),
+// never non-local indices (string, function, global, field or label numbers)
+// so register allocation stays invariant to unrelated index shifts.
 func mentions(ins mir.Ins) []int {
 	let op = ins.Op
 	if op == mir.OLabel || op == mir.OJump {
@@ -167,7 +167,10 @@ func mentions(ins mir.Ins) []int {
 	if op == mir.ORet {
 		return ins.Xs.Append(ins.A)
 	}
-	ins.Xs.Concat([]int{ins.D, ins.A, ins.B, ins.C})
+	if op == mir.OLocalRef {
+		return []int{ins.D, ins.A}
+	}
+	mir.Defs(ins).Concat(mir.Uses(ins))
 }
 
 // reads is whether ins, an op homeSafe admits, reads local x.
@@ -181,6 +184,12 @@ func reads(ins mir.Ins, x int) bool {
 	}
 	if op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OBranch {
 		return ins.A == x
+	}
+	if op == mir.OCall {
+		return slices.Index(ins.Xs, x) >= 0
+	}
+	if op == mir.OCallClo || op == mir.OIfaceCall {
+		return ins.A == x || slices.Index(ins.Xs, x) >= 0
 	}
 	ins.A == x || ins.B == x || ins.C == x || slices.Index(ins.Xs, x) >= 0
 }

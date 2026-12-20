@@ -582,6 +582,14 @@ void **ergo_task_fiber_word(void *h);
    goroutine does (ergo_stack_overflow). */
 void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff);
 void ergo_task_join(void *h);
+/* Task.Stop and Close: stops the task's fiber unless it has ended (it
+   sees the stop at its next interruption point; a parked one is woken
+   with it), then joins it, so it returns after the task's exit actions;
+   a task that stops itself is stopped, not joined. The Set's: after
+   ergo_set_stop, ergo_set_stop_members stops every member still on its
+   fiber, and ergo_set_join waits for them (ergo_task_fiber.c). */
+void ergo_task_stop_join(void *h);
+void ergo_set_stop_members(void *h);
 /* A task fiber's entry; its argument's first word is its exit stack. */
 void ergo_task_fiber_main(void *arg);
 /* A frame-exit stack (ergo_task.c): Main's, or a task fiber's own. It

@@ -179,8 +179,12 @@ func nativesRandReceiverKey(prog Program, pkg uint32, param uint32, fnName strin
 // operator 15 on Stream and uint64 at stream.ergo:29:16"); through mut,
 // rand.SplitMix(7).Uint64() ran stream.Uint64 on the one-field SplitMix64
 // and the host panicked (wf10 EVAL-RANGE-NEXT-NEVER-INDEXES-BELOW-ZERO r4).
+// A call through mut writes its receiver, as f(&x) does, directly and from
+// a mut parameter passed on: a.Bump() ran on a copy, so SplitMix's state
+// never moved (wf10 ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE).
 // Mutants: eval-receiver-call-binds-by-name-alone,
-// eval-receiver-call-mut-receiver-binds-by-name-alone.
+// eval-receiver-call-mut-receiver-binds-by-name-alone,
+// eval-receiver-call-mut-receiver-passes-a-copy.
 law ReceiverCallPicksTheFunctionOfItsType(flip bool, mode uint8) {
 	let m = int(mode) % 3
 	let word = if m == 1 { "mut " } else if m == 2 { "own " } else { "" }
@@ -188,9 +192,10 @@ law ReceiverCallPicksTheFunctionOfItsType(flip bool, mode uint8) {
 	let drawB = "func Draw(b " + word + "B) int { b.n + 100 }\n\n"
 	let decls = if flip { drawA + drawB } else { drawB + drawA }
 	let types = if m == 2 { "type A { n int, h Res }\n\ntype B { n int, h Res }\n\ntype Res {}\n\nfunc Close(r own Res) {}\n\n" } else { "type A { n int }\n\ntype B { n int }\n\n" }
-	let vias = "func viaA(a " + word + "A) int { a.Draw() }\n\nfunc viaB(b " + word + "B) int { b.Draw() }\n\n"
+	let bumps = if m == 1 { "func Bump(a mut A) { a.n = a.n + 1 }\n\nfunc bumpVia(a mut A) { a.Bump() }\n\n" } else { "" }
+	let vias = bumps + "func viaA(a " + word + "A) int { a.Draw() }\n\nfunc viaB(b " + word + "B) int { b.Draw() }\n\n"
 	let body = if m == 1 {
-		"\tlet mut a = A{n: 1}\n\tlet mut b = B{n: 1}\n\tassert a.Draw() == 1 && b.Draw() == 101 && viaA(&a) == 1 && viaB(&b) == 101\n"
+		"\tlet mut a = A{n: 1}\n\tlet mut b = B{n: 1}\n\tassert a.Draw() == 1 && b.Draw() == 101 && viaA(&a) == 1 && viaB(&b) == 101\n\ta.Bump()\n\tbumpVia(&a)\n\tassert a.n == 3 && a.Draw() == 3 && viaA(&a) == 3\n"
 	} else if m == 2 {
 		"\tassert A{n: 1, h: Res{}}.Draw() == 1 && B{n: 1, h: Res{}}.Draw() == 101 && viaA(A{n: 1, h: Res{}}) == 1 && viaB(B{n: 1, h: Res{}}) == 101\n"
 	} else {

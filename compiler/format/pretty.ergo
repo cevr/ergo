@@ -558,6 +558,7 @@ func rsDecl(p mut Printer, d dense.ID[syntax.Node]) {
 			p.rsFieldList(the(x.TypeParams), "[", "]")
 		}
 		p.rsFieldList(the(x.Params), "(", ")")
+		p.prettyLawClauses(x)
 		p.dspace()
 		if x.Rewrite {
 			let list = syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List
@@ -570,7 +571,50 @@ func rsDecl(p mut Printer, d dense.ID[syntax.Node]) {
 			return
 		}
 		p.rsBlock(the(x.Body), true)
+		p.prettyLawPins(x)
 	}
+}
+
+// prettyLawClauses prints a law's needs and over clauses after its
+// parameters: ` needs D`, ` over TABLE source "…"`.
+func prettyLawClauses(p mut Printer, x syntax.LawDecl) {
+	if some(x.Needs) {
+		p.dspace()
+		p.rsNeeds(the(x.Needs))
+	}
+	if x.Over >= 0 {
+		p.dspace()
+		p.dtok(p.tp(x.Over), "over")
+		p.dspace()
+		p.rsIdent(the(x.Table))
+		p.dspace()
+		p.dsynth("source")
+		p.dspace()
+		p.rsBasicLit(the(x.Source))
+	}
+}
+
+// prettyLawPins prints a law's pin clause after its block, a case a line
+// and a comma after each: ` pin {\n\t(a, b),\n}`.
+func prettyLawPins(p mut Printer, x syntax.LawDecl) {
+	if x.Pin < 0 {
+		return
+	}
+	let rbrace = p.tp(x.PinRbrace)
+	p.dspace()
+	p.dtok(p.tp(x.Pin), "pin")
+	p.dspace()
+	p.dtok(p.tp(x.Pin+1), "{")
+	p.dind()
+	for i in 0..syntax.Len(x.Pins) {
+		p.dhard(i == 0)
+		p.rsExpr(p.nth(x.Pins, i))
+		p.dsynth(",")
+	}
+	p.dflush(rbrace)
+	p.dded()
+	p.dhard(true)
+	p.dtok(rbrace, "}")
 }
 
 func rsTypeDecl(p mut Printer, d dense.ID[syntax.Node]) {
@@ -1114,6 +1158,7 @@ func rsMemberLaw(p mut Printer, l dense.ID[syntax.Node]) {
 		p.rsFieldList(the(x.TypeParams), "[", "]")
 	}
 	p.rsFieldList(the(x.Params), "(", ")")
+	p.prettyLawClauses(x)
 	p.dspace()
 	if x.Rewrite {
 		let stmts = syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List
@@ -1132,6 +1177,7 @@ func rsMemberLaw(p mut Printer, l dense.ID[syntax.Node]) {
 		return
 	}
 	p.rsBlock(the(x.Body), true)
+	p.prettyLawPins(x)
 }
 
 func rsContext(p mut Printer, contextPos int, failRow dense.Opt[syntax.Node], need dense.Opt[syntax.Node], body dense.ID[syntax.Node]) {
