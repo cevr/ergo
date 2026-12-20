@@ -201,6 +201,11 @@ func kwAgrees(w string) bool { keyword(w, 0, w.Len()) == keywordRule(w, 0, w.Len
 // tokenName is the spelling of kind k.
 func tokenName(k uint8) string { tokenNames[int(k)] }
 
+// TokenName is the spelling of kind k: an operator, keyword or reserved
+// word is its text, any other kind its class name (IDENT, STRING). A law's
+// ledger digest keys each declaration it reaches by its tokens' spellings.
+func TokenName(k uint8) string { tokenName(k) }
+
 // isReserved reports one of the 15 Go keywords Ergo does not use.
 func isReserved(k uint8) bool { k >= Chan && k <= Var }
 

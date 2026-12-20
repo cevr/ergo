@@ -90,7 +90,10 @@ func resolveTypeArg(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node]) int fails Re
 }
 
 func bareOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
-	if pb.self < 0 || fb.selfLoc < 0 {
+	if pb.self < 0 {
+		return try bareOwnerOpCall(pb, fb, n, ce)
+	}
+	if fb.selfLoc < 0 {
 		return option.None
 	}
 	let tr = (try parsedOf(pb, fb)).Tree
@@ -336,4 +339,134 @@ func bareTrailingProg() (option.Option[mir.Program], string) {
 		}
 		(option.Some{Value: prog}, "")
 	}
+}
+
+// bareOwnerOpCall is a member law's bare operation call when no Self is
+// bound (a run under a named context, ContextLawFunc): the operation of
+// the provider the law runs for, which under a context is the one the
+// context binds for the law's owner (types.md, Laws 10, Under a context).
+// It lowers as the capability call Owner.Op(args) does, on the capability
+// the checker charged the call to, the owner's, and on no other
+// capability in force that has an operation of that name. With the owner
+// bound neither as Self nor by the context, the call is refused by name.
+func bareOwnerOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.Name:
+	case _:
+		return option.None
+	}
+	match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, ce.Fun)) {
+	case bind.Declared as dc:
+		if fb.vars.Get(dense.Index(dc.At)) != option.None {
+			return option.None
+		}
+	case _:
+	}
+	let owner = match try barelawsOwnerOf(pb, fb) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		return option.None
+	}
+	let name = try text(pb, fb, ce.Fun)
+	let c = try capOf(pb, fb.pkg, owner)
+	if fb.caps.Get(c.key) == option.None {
+		return refuse("call: unresolved \(name): the law's owner \(c.name) is bound neither as Self nor by its context")
+	}
+	option.Some{Value: try capCall(pb, fb, n, ce, owner, name)}
+}
+
+// barelawsOwnerOf is the owner (SelfRole) of the member law fb lowers,
+// the declaration fb.pos names; none outside a member law.
+func barelawsOwnerOf(pb mut Pb, fb mut Fb) option.Option[dense.ID[store.TKey]] fails Refused {
+	let d = try typedOf(pb, fb)
+	for f in d.K.Fns {
+		match dense.Unpack(f.SelfRole) {
+		case option.Some as sr:
+			let def = pb.paths[fb.pkg] + "." + syntax.NameText(d.K.Parsed[f.File], f.Name)
+			if def != fb.pos.Def {
+				continue
+			}
+			let at = try declPos(pb, fb.pkg, f.File, f.Decl, def)
+			if at.File == fb.pos.File && at.Line == fb.pos.Line && at.Col == fb.pos.Col {
+				return option.Some{Value: sr.Value}
+			}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// BareOperationUnderAContextIsTheOwners: a member law's bare Next() under
+// a named context that binds two providers whose operation types both
+// declare Next and a law IsOne (the owner Counter's Next answers 1,
+// Other's 2) reads the owner's, in either binding order; under a context that does not bind
+// the owner the case is refused by name.
+//
+// Kills mutant 'fromcheck-bare-op-under-a-context-takes-any-capability-with-the-name'.
+law BareOperationUnderAContextIsTheOwners() {
+	let src = "type Other {\n\tNext() int,\n\n\tlaw IsOne() { Next() == 2 },\n}\n\ntype Counter {\n\tNext() int,\n\n\tlaw IsOne() { Next() == 1 },\n}\n\ntype One { n int } implements Counter\n\nfunc Next(o One) int { o.n + 1 }\n\ntype Two { n int } implements Other\n\nfunc Next(t Two) int { t.n + 2 }\n\nlet onOwnerFirst = context { Counter: One{n: 0}, Other: Two{n: 0} }\n\nlet onOtherFirst = context { Other: Two{n: 0}, Counter: One{n: 0} }\n\nlet onOtherOnly = context { Other: Two{n: 0} }\n\nfunc Main(argc int) int { argc }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let parsed = syntax.Parse(src)
+	if parsed.Failed {
+		return false
+	}
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: parsed}}}}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let res = modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false)
+		let first = barelawsUnder(res.Prog, "onOwnerFirst") catch { case Refused: return false }
+		let second = barelawsUnder(res.Prog, "onOtherFirst") catch { case Refused: return false }
+		let refused = barelawsUnder(res.Prog, "onOtherOnly") catch {
+		case Refused as r:
+			return first.Kind == interp.RValue && first.V.N != 0 && second.Kind == interp.RValue && second.V.N != 0 && strings.Contains(r.Why, "binds no m.Counter")
+		}
+		let _ = refused
+		false
+	}
+}
+
+// barelawsUnder runs Counter's law IsOne (the last IsOne of package m;
+// Other's is first) under its context name.
+func barelawsUnder(p load.Program, name string) interp.Result fails Refused {
+	let mut pb = NewPb(p, true)
+	let at = try pkgIndex(&pb, "m")
+	let d = try typedAt(&pb, at)
+	let mut lawFn = -1
+	for i, f in d.K.Fns {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == "IsOne" {
+			lawFn = i
+		}
+	}
+	if lawFn < 0 {
+		return refuse("no law IsOne")
+	}
+	let lf = try Func(&pb, at, lawFn, []int{})
+	let cf = try ContextLawFunc(&pb, at, name, at, lawFn, lf.Fails)
+	let mut lowered = Map[int, mir.Func]{}
+	for true {
+		let pend = DrainPending(&pb)
+		if pend.Len() == 0 {
+			break
+		}
+		for w in pend {
+			lowered = lowered.Put(w.At, try Func(&pb, w.Pkg, w.Fn, w.Targs))
+		}
+	}
+	let snap = try SnapshotWithInits(&pb)
+	let mut funcs = snap.Funcs
+	for fi in 0..funcs.Len() {
+		match lowered.Get(fi) {
+		case option.Some as lw:
+			funcs[fi] = lw.Value
+		case option.None:
+		}
+	}
+	let entry = funcs.Len()
+	funcs = funcs.Append(cf)
+	let mut m = interp.New(mir.Program{..snap, Funcs: funcs, Entry: entry}, 100000)
+	interp.Call(&m, entry, []interp.V{})
 }

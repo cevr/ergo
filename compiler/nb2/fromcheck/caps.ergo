@@ -574,6 +574,34 @@ law LiteralArgumentInAnInstanceReadsItsOwnRow(n int, prefix string) {
 	true
 }
 
+// blockRowSrc passes, inside generic callers over a member function f
+// (its row variable R first or second), the same body as a trailing block
+// and as a literal argument to callees whose row variable is their first,
+// second or third type parameter (hold3: sync.With's shape, a parameter
+// before the block):
+// a trailing block's call records no instance, so its row is the one the
+// block's calls need, the caller's R among them.
+let blockRowSrc = "type Outer {\n\tName() string,\n}\n\ntype Second {\n\tNum() int,\n}\n\ntype O { n string } implements Outer\n\nfunc Name(o O) string { o.n }\n\ntype S2 { k int } implements Second\n\nfunc Num(s S2) int { s.k }\n\nfunc use1[R, T](f func() T needs R) T needs R { f() }\n\nfunc use2[T, R](f func() T needs R) T needs R { f() }\n\nfunc hold3[A, T, R](a A, block func() T needs R) T needs R { block() }\n\nfunc each1[R, T](block func() T needs R) T needs R { block() }\n\nfunc each2[T, R](block func() T needs R) T needs R { block() }\n\nfunc viaBlock1[R](f func() string needs R) string needs R | Second {\n\tlet a = hold3(1) {\n\t\tlet x = use2(f)\n\t\tx + \"/\\(Second.Num())\"\n\t}\n\tlet b = each1() { use1(f) + \",\" }\n\tlet c = each2() { use2(f) + \".\" }\n\ta + \"|\" + b + \"<|\" + c + \">\"\n}\n\nfunc viaBlock2[S, R](s S, f func() string needs R) string needs R | Second {\n\tlet a = hold3(s) {\n\t\tlet x = use2(f)\n\t\tx + \"/\\(Second.Num())\"\n\t}\n\tlet b = each1() { use1(f) + \",\" }\n\tlet c = each2() { use2(f) + \".\" }\n\ta + \"|\" + b + \"<|\" + c + \">\"\n}\n\nfunc viaLit[S, R](s S, f func() string needs R) string needs R | Second {\n\tlet a = hold3(s, func() string needs R | Second {\n\t\tlet x = use2(f)\n\t\tx + \"/\\(Second.Num())\"\n\t})\n\tlet b = each1(func() string needs R { use1(f) + \",\" })\n\tlet c = each2(func() string needs R { use2(f) + \".\" })\n\ta + \"|\" + b + \"<|\" + c + \">\"\n}\n\nfunc Main(n int, p string) string {\n\twith context { Outer: O{n: p}, Second: S2{k: n * 3} } {\n\t\tlet g = func() string needs Outer { Outer.Name() }\n\t\tviaBlock1(g) + \"#\" + viaBlock2(n, g) + \"#\" + viaLit(true, g)\n\t}\n}\n"
+
+// GenericCallOverMemberFunctionsBindsItsRowVariable: a trailing block
+// passed to a generic callee, whose calls need the caller's row variable
+// (a generic call over its member function), binds that row variable as
+// a literal argument does: both forms, the row variable first or second
+// and the callee's first, second or third, run to Go's text for any
+// argument.
+//
+// Kills mutant 'fromcheck-generic-call-row-variable-dropped' (blockNeeds
+// drops a callee's row variable again: the trailing block's row is bound
+// to none and its call refuses "row:P… is not in scope").
+law GenericCallOverMemberFunctionsBindsItsRowVariable(n int, prefix string) {
+	let k = n % 1000
+	let (out, err) = mixedRowRun(blockRowSrc, k, prefix)
+	assert err == ""
+	let part = prefix + "/\(k * 3)|" + prefix + ",<|" + prefix + ".>"
+	assert out == part+"#"+part+"#"+part
+	true
+}
+
 // capMembers is the members of the row, a nested row's (an alias of a
 // row) in place, each once.
 func capMembers(s store.Store, row dense.ID[store.TKey]) []dense.ID[store.TKey] {
@@ -1094,8 +1122,8 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let pkgs = try providerPkgs(pb, fb, c, pt)
 	let mut fs = []int{}
 	for k, op in ops {
-		let (at, fi) = try methodOf(pb, pkgs, op.Name, pt)
-		let r = try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi)
+		let (at, fi, targs) = try methodOf(pb, pkgs, op.Name, pt)
+		let r = if targs.Len() > 0 { try funcRef(pb, at, fi, targs) } else { try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi) }
 		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
 		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
 		fs = fs.Append(f)
@@ -1311,14 +1339,16 @@ func footprintNeedsCap(pb mut Pb, at int, fn int, c capRef) bool fails Refused {
 }
 
 // bindOwnerCap binds a member law's owner capability (the operation type
-// whose body declares the law) when the law exercises it (footprint.Caps):
+// whose body declares the law) when the law takes it (lawTakesItsOwner):
 // the provider's capability value when the law runner bound one (pb.self,
 // a bare-operation law's fb.selfLoc), else a hidden parameter local after
 // the declared ones, as a bare law's provider is (bindBareSelf). Without it
 // a call in the law that needs the owner capability (Layouter.X, a helper
-// that needs Observe) refuses "capability: X is not in scope". A law that
-// does not exercise it is left as it was, so a provider that implements
-// only part of the operation type still lowers it.
+// that needs Observe) refuses "capability: X is not in scope". With a Self
+// bound, a law that does not exercise its owner is left as it was, so a
+// provider that implements only part of the operation type still lowers
+// it; with none, every member law takes its owner (a run under a named
+// context, whose bare operations are the owner's calls).
 func bindOwnerCap(pb mut Pb, pkg int, fn int, f expr.Fn, fb mut Fb) fails Refused {
 	let role = match dense.Unpack(f.SelfRole) {
 	case option.Some as sr:
@@ -1330,7 +1360,7 @@ func bindOwnerCap(pb mut Pb, pkg int, fn int, f expr.Fn, fb mut Fb) fails Refuse
 	if fb.caps.Get(c.key) != option.None {
 		return
 	}
-	if !(try footprintNeedsCap(pb, pkg, fn, c)) {
+	if !(try lawTakesItsOwner(pb, pkg, fn, f, c)) {
 		return
 	}
 	if pb.self >= 0 {
@@ -1347,6 +1377,22 @@ func bindOwnerCap(pb mut Pb, pkg int, fn int, f expr.Fn, fb mut Fb) fails Refuse
 	let l = newLocal(fb, try capType(pb, c))
 	fb.caps = fb.caps.Put(c.key, l)
 	fb.params = fb.params + 1
+}
+
+// lawTakesItsOwner is whether the member law fn (f) of package pkg takes
+// its owner capability c: bindOwnerCap's hidden parameter and
+// ContextLawFunc's argument decide by it alone, so the declaration and the
+// call agree on the arity. It does when the law exercises c
+// (footprint.Caps), and, with no Self bound, whenever fn is a member law
+// declaration: under a named context (types.md, Laws 10) its bare
+// operations are its owner's calls (bareOwnerOpCall), which footprint.Caps
+// counts as Self's operations rather than as a need.
+func lawTakesItsOwner(pb mut Pb, pkg int, fn int, f expr.Fn, c capRef) bool fails Refused {
+	if try footprintNeedsCap(pb, pkg, fn, c) {
+		return true
+	}
+	let p = (try typedAt(pb, pkg)).K.Parsed[f.File]
+	pb.self < 0 && syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl && dense.Unpack(f.SelfRole) != option.None
 }
 
 // provideOps is the capability value c of the provider in local prov whose
@@ -1376,8 +1422,20 @@ func provideOps(pb mut Pb, fb mut Fb, c capRef, prov int, ops Map[string, OpImpl
 }
 
 // methodOf is the function name of the first of pkgs whose first
-// parameter is of type pt.
-func methodOf(pb mut Pb, pkgs []int, name string, pt int) (int, int) fails Refused {
+// parameter is of type pt, and its type arguments. A generic function is
+// taken at an instance pt of a generic provider (Append[S, E](j
+// Journal[S, E], …) at Journal[int, int]) when its first parameter binds
+// every one of its type parameters to pt's arguments (receiverArgs, by
+// position, so Get[E, S](p Pair[S, E]) binds S and E by name) and,
+// instantiated, is pt; one its first parameter leaves unbound is not an
+// operation of pt.
+func methodOf(pb mut Pb, pkgs []int, name string, pt int) (int, int, []int) fails Refused {
+	let ptArgs = match pb.instArgs.Get(pt) {
+	case option.Some as a:
+		a.Value
+	case option.None:
+		[]int{}
+	}
 	for at in pkgs {
 		let d = try typedAt(pb, at)
 		for i, f in d.K.Fns {
@@ -1385,19 +1443,62 @@ func methodOf(pb mut Pb, pkgs []int, name string, pt int) (int, int) fails Refus
 				continue
 			}
 			let ops = store.OperandsOf(d.S, f.Sig)
-			if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 4 || typeParamCount(d, f) > 0 {
+			if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 4 {
 				continue
 			}
-			let first = typeIn(pb, at, ops[0], []int{}) catch {
+			let n = typeParamCount(d, f)
+			let mut node = ops[0]
+			let mut targs = []int{}
+			if n > 0 {
+				match receiverArgs(d.S, ops[0], ptArgs, n) {
+				case option.Some as fa:
+					node = fa.Value.Node
+					targs = fa.Value.Args
+				case option.None:
+					continue
+				}
+			}
+			let first = typeIn(pb, at, node, targs) catch {
 			case Refused:
 				continue
 			}
 			if first == pt {
-				return (at, i)
+				return (at, i, targs)
 			}
 		}
 	}
 	refuse("capability: no function \(name) of \(pb.tab.Types[pt].Name)")
+}
+
+// GenericProviderBindsItsOperationsAtItsInstance: a generic provider bound
+// as a capability (std/journal/memory's Journal[S, E], whose operations are
+// Append[S, E](j Journal[S, E], …)) lowers and runs its operations at the
+// instance it was given: Box[A] and Box[B] in one program each call their
+// own T's Tag, and Get[E, S](p Pair[S, E]) binds S and E by position in
+// Pair, not in its own declaration order. A function whose first parameter
+// leaves a type parameter unbound is no operation of the provider: the
+// program is refused, never run with a guessed type argument.
+// Mutant: fromcheck-methodof-skips-generic-provider.
+law GenericProviderBindsItsOperationsAtItsInstance(k uint8) {
+	let tagger = "type Tagger {\n\tTag() int,\n}\n\ntype A {\n\tn int,\n} implements Tagger\n\ntype B {\n\tn int,\n} implements Tagger\n\nfunc Tag(_ A) int { 1 }\n\nfunc Tag(_ B) int { 2 }\n\ntype Cap {\n\tGet() int,\n}\n\n"
+	let box = "type Box[T Tagger] {\n\tv T,\n} implements Cap\n\nfunc Get[T Tagger](b Box[T]) int { b.v.Tag() }\n\ntype Pair[S Tagger, E Tagger] {\n\ts S,\n\te E,\n} implements Cap\n\nfunc Get[E Tagger, S Tagger](p Pair[S, E]) int { p.s.Tag()*10 + p.e.Tag() }\n\n"
+	let first = if k%2 == 0 { "Box[A]{v: A{n: 0}}" } else { "Box[B]{v: B{n: 0}}" }
+	let second = if k%2 == 0 { "Box[B]{v: B{n: 0}}" } else { "Box[A]{v: A{n: 0}}" }
+	let want = if k%2 == 0 { 1212 } else { 2112 }
+	let main = "func Main() int {\n\tlet a = with context { Cap: " + first + " } {\n\t\tCap.Get()\n\t}\n\tlet b = with context { Cap: " + second + " } {\n\t\tCap.Get()\n\t}\n\tlet p = with context { Cap: Pair[A, B]{s: A{n: 0}, e: B{n: 0}} } {\n\t\tCap.Get()\n\t}\n\ta*1000 + b*100 + p\n}\n"
+	let (mp, err) = contextIncludeProg(tagger + box + main)
+	assert err == ""
+	let ran = match mp {
+	case option.Some as p:
+		let mut m = interp.New(p.Value, 100000)
+		let r = interp.Call(&m, p.Value.Entry, []interp.V{})
+		r.Kind == interp.RValue && r.V.N == want
+	case option.None:
+		false
+	}
+	let unbound = "type Bag[T] {\n\tn int,\n} implements Cap\n\nfunc Get[T, U](b Bag[T]) int { b.n }\n\nfunc Main() int {\n\twith context { Cap: Bag[int]{n: 3} } {\n\t\tCap.Get()\n\t}\n}\n"
+	let (_, uerr) = contextIncludeProg(tagger + unbound)
+	ran && uerr != ""
 }
 
 // capRefOf is the capability (operation type) of the interface type t.

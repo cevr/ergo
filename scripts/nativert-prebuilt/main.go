@@ -20,7 +20,10 @@
 // (ruling 44: the guarantee is at the place of use). -check is strict about
 // the live file everywhere; off a Mac it prints a stale darwin table
 // ("stale darwin/arm64: recorded <a>, live <b>") and does not fail for it,
-// and on a Mac -check -target darwin/arm64 stays strict.
+// and on a Mac -check -target darwin/arm64 stays strict. A Linux table
+// records the compiler that built it, pinned in nativert.ergo
+// (nativertPinnedCompilers): under another compiler (or none) the table is
+// not written (exit 1) and -check prints "not checked here" for it.
 // Run from the repository root:
 //
 //	go run ./scripts/nativert-prebuilt                      # write every table this host can build
@@ -55,22 +58,23 @@ var toolPATH = "/usr/bin:/bin"
 // builds its objects, the file they are written to, and the Ergo names the
 // file declares.
 type prebuiltTarget struct {
-	Name       string   // "linux/amd64": the platform the table is built for
-	CC         string   // the C compiler that builds it, on toolPATH
-	OutPath    string   // the generated file, from the repository root
-	Machine    uint16   // the ELF e_machine every object in the table carries (ELF targets)
-	MachO      bool     // objects are Mach-O 64 MH_OBJECT, not ELF64
-	CPUType    uint32   // the Mach-O cputype every object in the table carries (Mach-O targets)
-	MacOnly    bool     // built only on a darwin/arm64 host; off it, -check prints a stale table and does not fail
-	DigestName string   // the let recording this table's declared-sources SHA-256, when it is not the shared one
-	LivePath   string   // the generated file every host writes with the live declared-sources SHA-256 (Mac-only tables)
-	LiveName   string   // the let in LivePath holding that live digest
-	FreshFunc  string   // the exported function in LivePath: the recorded digest equals the live one
-	ObjsFunc   string   // the table's objects, in link order
-	NamesFunc  string   // the freestanding C unit names, in link order
-	ObjPrefix  string   // the hex function each unit's object is stored in
-	Flags      []string // the compiler flags only this target needs
-	Shared     bool     // the table that also declares the shared decode helpers and pinned flags
+	Name        string   // "linux/amd64": the platform the table is built for
+	CC          string   // the C compiler that builds it, on toolPATH
+	OutPath     string   // the generated file, from the repository root
+	Machine     uint16   // the ELF e_machine every object in the table carries (ELF targets)
+	MachO       bool     // objects are Mach-O 64 MH_OBJECT, not ELF64
+	CPUType     uint32   // the Mach-O cputype every object in the table carries (Mach-O targets)
+	MacOnly     bool     // built only on a darwin/arm64 host; off it, -check prints a stale table and does not fail
+	DigestName  string   // the let recording this table's declared-sources SHA-256, when it is not the shared one
+	LivePath    string   // the generated file every host writes with the live declared-sources SHA-256 (Mac-only tables)
+	LiveName    string   // the let in LivePath holding that live digest
+	CompilerLet string   // the let recording the compiler that built the table (Linux tables)
+	FreshFunc   string   // the exported function in LivePath: the recorded digest equals the live one
+	ObjsFunc    string   // the table's objects, in link order
+	NamesFunc   string   // the freestanding C unit names, in link order
+	ObjPrefix   string   // the hex function each unit's object is stored in
+	Flags       []string // the compiler flags only this target needs
+	Shared      bool     // the table that also declares the shared decode helpers and pinned flags
 }
 
 // format is the object format a target's table holds, for its comments and
@@ -155,23 +159,25 @@ func targetUnits(t prebuiltTarget, spec freestandingSpec) []string {
 // declares decodePrebuiltHex and the pinned flags the other tables read.
 var targets = []prebuiltTarget{
 	{
-		Name:      "linux/amd64",
-		CC:        "cc",
-		OutPath:   "compiler/nativert/prebuilt_linux_amd64.ergo",
-		Machine:   62, // EM_X86_64
-		ObjsFunc:  "PrebuiltLinuxAmd64",
-		NamesFunc: "PrebuiltLinuxAmd64Names",
-		ObjPrefix: "prebuiltObj",
-		Shared:    true,
+		Name:        "linux/amd64",
+		CC:          "cc",
+		OutPath:     "compiler/nativert/prebuilt_linux_amd64.ergo",
+		Machine:     62, // EM_X86_64
+		ObjsFunc:    "PrebuiltLinuxAmd64",
+		NamesFunc:   "PrebuiltLinuxAmd64Names",
+		ObjPrefix:   "prebuiltObj",
+		Shared:      true,
+		CompilerLet: "prebuiltLinuxAmd64Compiler",
 	},
 	{
-		Name:      "linux/arm64",
-		CC:        "aarch64-linux-gnu-gcc",
-		OutPath:   "compiler/nativert/prebuilt_linux_arm64.ergo",
-		Machine:   183, // EM_AARCH64
-		ObjsFunc:  "PrebuiltLinuxArm64",
-		NamesFunc: "prebuiltLinuxArm64Names", // unexported: no reader outside compiler/nativert yet
-		ObjPrefix: "prebuiltArm64Obj",
+		Name:        "linux/arm64",
+		CC:          "aarch64-linux-gnu-gcc",
+		OutPath:     "compiler/nativert/prebuilt_linux_arm64.ergo",
+		Machine:     183, // EM_AARCH64
+		ObjsFunc:    "PrebuiltLinuxArm64",
+		NamesFunc:   "prebuiltLinuxArm64Names", // unexported: no reader outside compiler/nativert yet
+		ObjPrefix:   "prebuiltArm64Obj",
+		CompilerLet: "prebuiltLinuxArm64Compiler",
 		// The Makefile's ARM64_FLAGS adds it: outlined atomics call libgcc's
 		// __aarch64_* helpers, which a freestanding link has no libgcc to
 		// resolve, so the unit's atomics inline.
@@ -239,6 +245,47 @@ type freestandingSpec struct {
 	Headers []string
 	Units   []string
 	Flags   []string
+	// Compilers maps a Linux target to the first line of "--version" of
+	// the compiler that builds its table (nativertPinnedCompilers).
+	Compilers map[string]string
+}
+
+// pinnedCompilersSig is the declaration in nativert.ergo of each Linux
+// table's compiler, as Target, Version string pairs.
+const pinnedCompilersSig = "func nativertPinnedCompilers() []nativertPinnedCompiler"
+
+// hostCompiler is the first line of "--version" of t's compiler on this
+// host, or what stands in its place ("no <cc> on <PATH>"): an object's
+// bytes depend on the compiler, so a table is written and checked only
+// where this equals its pinned compiler. A variable so a test can name the
+// pinned compiler on a host that has another.
+var hostCompiler = func(t prebuiltTarget) string {
+	cc, err := lookTool(t.CC)
+	if err != nil {
+		return "no " + t.CC + " on " + toolPATH
+	}
+	cmd := exec.Command(cc, "--version")
+	cmd.Env = []string{"PATH=" + toolPATH, "LC_ALL=C"}
+	out, err := cmd.Output()
+	if err != nil {
+		return "a " + t.CC + " whose --version fails"
+	}
+	first, _, _ := strings.Cut(string(out), "\n")
+	return first
+}
+
+// compilerHere returns t's pinned compiler and this host's, and whether
+// they are the same; a Mac-only table has no pin here (ruling 44 covers it).
+func compilerHere(t prebuiltTarget, spec freestandingSpec) (pinned, found string, same bool, err error) {
+	if t.MacOnly {
+		return "", "", true, nil
+	}
+	pinned = spec.Compilers[t.Name]
+	if pinned == "" {
+		return "", "", false, fmt.Errorf("nativert.ergo pins no compiler for %s in nativertPinnedCompilers()", t.Name)
+	}
+	found = hostCompiler(t)
+	return pinned, found, found == pinned, nil
 }
 
 var sourceNameRe = regexp.MustCompile(`Name:\s*"([^"]+)"`)
@@ -361,10 +408,22 @@ func loadSpec(nativertDir string) (freestandingSpec, error) {
 	if err != nil {
 		return freestandingSpec{}, fmt.Errorf("%s: %w", path, err)
 	}
+	pins, err := extractStringSlice(src, pinnedCompilersSig)
+	if err != nil {
+		return freestandingSpec{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if len(pins)%2 != 0 {
+		return freestandingSpec{}, fmt.Errorf("%s: %q holds no Target, Version pairs", path, pinnedCompilersSig)
+	}
+	compilers := make(map[string]string, len(pins)/2)
+	for i := 0; i < len(pins); i += 2 {
+		compilers[pins[i]] = pins[i+1]
+	}
 	return freestandingSpec{
-		Headers: headers,
-		Units:   units,
-		Flags:   flags,
+		Headers:   headers,
+		Units:     units,
+		Flags:     flags,
+		Compilers: compilers,
 	}, nil
 }
 
@@ -489,15 +548,6 @@ func unitFuncName(prefix, cFile string) string {
 	return b.String()
 }
 
-// renderTarget reads nativert.ergo's spec and renders target t's table.
-func renderTarget(nativertDir string, t prebuiltTarget) ([]byte, error) {
-	spec, err := loadSpec(nativertDir)
-	if err != nil {
-		return nil, err
-	}
-	return renderWithSpec(nativertDir, spec, t)
-}
-
 func renderWithSpec(nativertDir string, spec freestandingSpec, t prebuiltTarget) ([]byte, error) {
 	units := targetUnits(t, spec)
 	srcHash, err := sourcesSHA256(nativertDir, spec.Headers, units)
@@ -528,6 +578,10 @@ func renderWithSpec(nativertDir string, spec freestandingSpec, t prebuiltTarget)
 	} else if t.DigestName != "" {
 		fmt.Fprintf(&b, "// %s is the SHA-256 of the headers and the declared %s C sources this table was built from; -check on a host that cannot build it compares only this digest.\n", t.DigestName, t.Name)
 		fmt.Fprintf(&b, "let %s = %q\n\n", t.DigestName, srcHash)
+	}
+	if t.CompilerLet != "" {
+		fmt.Fprintf(&b, "// %s is the first line of --version of the compiler that built this table (nativertPinnedCompilers in nativert.ergo); no other compiler writes or checks it.\n", t.CompilerLet)
+		fmt.Fprintf(&b, "let %s = %q\n\n", t.CompilerLet, spec.Compilers[t.Name])
 	}
 	fmt.Fprintf(&b, "// %s are the freestanding C unit names in link order.\n", t.NamesFunc)
 	fmt.Fprintf(&b, "func %s() []string {\n", t.NamesFunc)
@@ -619,7 +673,11 @@ func recordedDigest(table []byte, t prebuiltTarget) (string, bool) {
 }
 
 // checkPrebuilt is nil when the table at prebuiltPath is what this host
-// would write; for a Mac-only table it also checks the live file beside it
+// would write. A Linux table is checked only under its pinned compiler:
+// under another the result is a note naming both ("not checked here"),
+// since another compiler writes other bytes (ruling 44's rule: a table only
+// one host can rebuild is never a red on another). For a Mac-only table it
+// also checks the live file beside it
 // (strict on every host) and, off a Mac, returns a stale table as a note
 // rather than an error: only a Mac can rebuild it, and a darwin build
 // refuses it (ruling 44).
@@ -627,6 +685,13 @@ func checkPrebuilt(nativertDir, prebuiltPath string, t prebuiltTarget) (string, 
 	spec, err := loadSpec(nativertDir)
 	if err != nil {
 		return "", err
+	}
+	pinned, found, same, err := compilerHere(t, spec)
+	if err != nil {
+		return "", err
+	}
+	if !same {
+		return fmt.Sprintf("%s: built by %s; this host has %s: not checked here", t.Name, pinned, found), nil
 	}
 	have, err := os.ReadFile(filepath.FromSlash(prebuiltPath))
 	if err != nil {
@@ -734,7 +799,18 @@ func main() {
 			fmt.Fprintf(os.Stderr, "nativert-prebuilt: skipping %s: built only on a darwin/arm64 Mac\n", t.Name)
 			continue
 		}
-		want, err := renderTarget(nativertDir, t)
+		spec, err := loadSpec(nativertDir)
+		if err != nil {
+			fail(err)
+		}
+		pinned, found, same, err := compilerHere(t, spec)
+		if err != nil {
+			fail(err)
+		}
+		if !same {
+			fail(fmt.Errorf("%s tables are built by %s; this host has %s: not written", t.Name, pinned, found))
+		}
+		want, err := renderWithSpec(nativertDir, spec, t)
 		if err != nil {
 			fail(err)
 		}

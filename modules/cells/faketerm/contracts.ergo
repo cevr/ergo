@@ -32,12 +32,9 @@ type Snapshot {
 	Announced     []string,
 }
 
-// MouseAction is what a mouse report says the pointer did.
-type MouseAction = Press{} | Release{} | Move{} | Drag{} | WheelUp{} | WheelDown{}
-
 // MouseReport is one SGR mouse report: the action, its button (0 left,
 // 1 middle, 2 right), the 1-based cell, and the modifiers held.
-type MouseReport { Action MouseAction, Button int, Col int, Row int, Mods term.Mods }
+type MouseReport { Action term.MouseAction, Button int, Col int, Row int, Mods term.Mods }
 
 // TerminalPeer is a terminal a program talks to.
 type TerminalPeer {
@@ -159,14 +156,14 @@ func parseSgr(bytes string) option.Option[MouseReport] {
 	}
 	let mods = term.Mods{Shift: b&4 != 0, Alt: b&8 != 0, Ctrl: b&16 != 0, Meta: false}
 	let button = b & 3
-	let action MouseAction = if b&64 != 0 {
-		if button == 0 { WheelUp } else { WheelDown }
+	let action term.MouseAction = if b&64 != 0 {
+		if button == 0 { term.MouseWheelUp } else { term.MouseWheelDown }
 	} else if last == "m" {
-		Release
+		term.MouseUp
 	} else if b&32 != 0 {
-		if button == 3 { Move } else { Drag }
+		if button == 3 { term.MouseMove } else { term.MouseDrag }
 	} else {
-		Press
+		term.MouseDown
 	}
 	let reported = if b&64 != 0 || button == 3 { 0 } else { button }
 	option.Some[MouseReport]{Value: MouseReport{Action: action, Button: reported, Col: col, Row: row, Mods: mods}}

@@ -1360,8 +1360,9 @@ func methodNameRegistered(prog Program, ctx CompileUnitCtx, recvT uint32, method
 	if recvT == TypeVoid || int(recvT) >= prog.Types.Name.Len() {
 		return false
 	}
-	let baseName, _ = strings.CutOrAll(prog.Types.Name[int(recvT)], "[")
-	let rPkg = prog.Types.Pkg[int(recvT)]
+	let named = nativesRandReceiverNamed(prog, recvT)
+	let baseName, _ = strings.CutOrAll(prog.Types.Name[int(named)], "[")
+	let rPkg = prog.Types.Pkg[int(named)]
 	isSomeU32Map(prog.FnByKey, "\(rPkg):\(baseName).\(methodName)") || isSomeU32Map(prog.FnByKey, "\(rPkg):\(methodName)") || isSomeU32Map(prog.FnByKey, "\(ctx.PkgIdx):\(methodName)")
 }
 
@@ -1811,6 +1812,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		let natMethod = resolveMethodCompileTime(*prog, *ctx, *fb, recvT, selName)
 		if natMethod != NatNone {
 			CompileExprNode(prog, ctx, fb, se.X, recvT, false)
+			if nativesRandReceiverNamed(*prog, recvT) != recvT {
+				EmitOp(prog, OpDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			}
 			for i in 0..argN {
 				CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 			}
@@ -1820,11 +1824,23 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, recvT, selName)
 		if resolvedCallee >= 0 {
 			let fnMeta = prog.Fns[resolvedCallee]
-			if fnMeta.ParamCount > uint32(0) && prog.ParamMut[int(fnMeta.ParamStart)] {
+			// A mut first parameter (ParamMut, set for "mut T" by
+			// extractParamTypesAndFlags): the call borrows its receiver, as
+			// f(&x) does, unless the receiver is a borrow already (a mut
+			// parameter passed on).
+			let borrows = fnMeta.ParamCount > uint32(0) && prog.ParamMut[int(fnMeta.ParamStart)]
+			if borrows && nativesRandReceiverNamed(*prog, recvT) == recvT {
 				compileAddrExpr(prog, ctx, fb, se.X, fun)
+			} else if borrows {
+				CompileExprNode(prog, ctx, fb, se.X, recvT, false)
 			} else {
 				let rWant = prog.ParamTypes[int(fnMeta.ParamStart)]
 				CompileExprNode(prog, ctx, fb, se.X, rWant, false)
+				if nativesRandReceiverNamed(*prog, recvT) != recvT && nativesRandReceiverNamed(*prog, rWant) == rWant {
+					// A mut receiver (*T) of a function that takes T by value: the
+					// function, a native above all, gets the value, never the pointer.
+					EmitOp(prog, OpDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+				}
 			}
 			for i in 0..argN {
 				let arg = syntax.Item(tr, ce.Args, i)
@@ -1837,7 +1853,7 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 					CompileExprNode(prog, ctx, fb, arg, wantA, false)
 				}
 			}
-			EmitOp(prog, OpCall, uint8(0), uint32(resolvedCallee), uint32(argN+1), targRun, fb.File, id)
+			compileExprEmitFnCall(prog, *fb, uint32(resolvedCallee), uint32(argN+1), targRun, id)
 			return
 		}
 		CompileExprNode(prog, ctx, fb, se.X, recvT, false)
@@ -2062,11 +2078,54 @@ func emitDirectFnCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 			CompileExprNode(prog, ctx, fb, arg, wantA, false)
 		}
 	}
+	compileExprEmitFnCall(prog, *fb, fnIdx, uint32(n), targRun, callNode)
+}
+
+// compileExprEmitFnCall emits the call of the function at fnIdx on the n
+// values on the stack: a native (an extern, which has no body) is a native
+// call, any other function a call of its body. The free form f(x, …) and
+// the method form x.f(…) both emit through it, so neither enters a
+// body-less native as a frame.
+func compileExprEmitFnCall(prog mut Program, fb FnBuilder, fnIdx uint32, n uint32, targRun uint32, callNode dense.ID[syntax.Node]) {
+	let fnMeta = prog.Fns[int(fnIdx)]
 	if fnMeta.IsNative {
-		EmitOp(prog, OpCallNative, uint8(0), fnMeta.NativeID, uint32(n), targRun, fb.File, callNode)
+		EmitOp(prog, OpCallNative, uint8(0), fnMeta.NativeID, n, targRun, fb.File, callNode)
 		return
 	}
-	EmitOp(prog, OpCall, uint8(0), fnIdx, uint32(n), targRun, fb.File, callNode)
+	EmitOp(prog, OpCall, uint8(0), fnIdx, n, targRun, fb.File, callNode)
+}
+
+// MethodFormOfANativeIsItsFreeForm: for a native with no body (sync's
+// Modify on a Ref held in a record field), the method form r.Modify(f) and
+// the free form sync.Modify(r, f) give equal results and leave equal
+// contents, at two element types and with a result type R unlike T (a
+// union, the shape of std/fstest's read), on a value receiver and on a
+// mut one (a box or a Ref reached through a mut parameter). Before the fix the method form
+// bound to the native's function index and ran its empty body as a frame:
+// the junk value printed 0 and equalled no int, and a match on it failed
+// "no matching case" (wf10 EVAL-CALLS-MODIFY-ON-A-REF-HELD-IN-A-RECORD-FIELD:
+// memory.ergo:512 in std/journal/file and std/kv/file).
+// Mutant: eval-method-form-of-a-native-emits-a-plain-call.
+law MethodFormOfANativeIsItsFreeForm(a int, k uint8) {
+	let tab = load.TablesOf("", "")
+	let unit = func(path string, src string) load.Unit {
+		load.Unit{
+			Tab:   load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: path, PkgPath: path},
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let syncSrc = "type Ref[T] { held T }\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n\nextern go github.com/cevr/ergo/runtime/v1.RefModify func Modify[T, R](r Ref[T], f func(v T) (R, T)) R\n"
+	let av = strconv.Itoa(a)
+	let s = "s" + strconv.Itoa(int(k))
+	let mainSrc = "import sync\n\ntype place = Free{} | Taken{n int}\n\ntype box { i sync.Ref[int], s sync.Ref[string] }\n\nfunc fresh() box { box{i: sync.NewRef[int](" + av + "), s: sync.NewRef[string](\"" + s + "\")} }\n\nfunc held(p place) int {\n\tmatch p {\n\tcase Free:\n\t\t-1\n\tcase Taken as t:\n\t\tt.n\n\t}\n}\n\nfunc bumpBox(b mut box) place { b.i.Modify(func(v int) (place, int) { (Taken{n: v}, v + 1) }) }\n\nfunc bumpRef(r mut sync.Ref[int]) place { r.Modify(func(v int) (place, int) { (Taken{n: v}, v + 1) }) }\n\ntest Agree {\n\tlet m = fresh()\n\tlet f = fresh()\n\tlet pm = m.i.Modify(func(v int) (place, int) { (Taken{n: v}, v + 1) })\n\tlet pf = sync.Modify(f.i, func(v int) (place, int) { (Taken{n: v}, v + 1) })\n\tlet lm = m.s.Modify(func(v string) (int, string) { (v.Len(), v + \"!\") })\n\tlet lf = sync.Modify(f.s, func(v string) (int, string) { (v.Len(), v + \"!\") })\n\tlet im = sync.Modify(m.i, func(v int) (int, int) { (v, v) })\n\tlet ifr = sync.Modify(f.i, func(v int) (int, int) { (v, v) })\n\tlet sm = sync.Modify(m.s, func(v string) (string, string) { (v, v) })\n\tlet sf = sync.Modify(f.s, func(v string) (string, string) { (v, v) })\n\tassert held(pm) == " + av + " && held(pm) == held(pf) && lm == lf && im == ifr && sm == sf && sm == \"" + s + "!\"\n\tlet mut mb = fresh()\n\tlet mut mr = mb.i\n\tlet g = fresh()\n\tlet pb = bumpBox(&mb)\n\tlet pr = bumpRef(&mr)\n\tlet pg = sync.Modify(g.i, func(v int) (place, int) { (Taken{n: v}, v + 1) })\n\tlet ph = sync.Modify(g.i, func(v int) (place, int) { (Taken{n: v}, v + 1) })\n\tassert held(pb) == held(pg) && held(pr) == held(ph) && sync.Modify(mb.i, func(v int) (int, int) { (v, v) }) == sync.Modify(g.i, func(v int) (int, int) { (v, v) })\n}\n"
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{unit("sync", syncSrc), unit("main", mainSrc)}, []types.Iface{}, 1), DefaultBudget())
+	if errs.Len() > 0 {
+		return false
+	}
+	rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
 }
 
 func emitPkgOrNativeCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, pkgNum uint32, pkgPath string, symName string, argsList syntax.List, targRun uint32, callNode dense.ID[syntax.Node]) bool {
@@ -2116,21 +2175,110 @@ func compileNativeArgsAndCall(prog mut Program, ctx mut CompileUnitCtx, fb mut F
 func resolveMethodCompileTime(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT uint32, methodName string) uint32 {
 	if recvT != TypeVoid && int(recvT) < prog.Types.Kind.Len() {
 		let k = UnderlyingKind(prog.Types, recvT)
-		let tag = if k == KindSlice { TagSlice } else if k == KindArray { TagArray } else if k == KindMap { TagMap } else if k == KindString { TagStr } else if k == KindInt { TagInt } else if prog.Types.Name[int(recvT)] == "Builder" { TagBuilder } else { TagUnit }
+		let tag = if k == KindSlice { TagSlice } else if k == KindArray { TagArray } else if k == KindMap { TagMap } else if k == KindString { TagStr } else if k == KindInt { TagInt } else if compileExprNativeBuilder(prog, ctx, recvT) { TagBuilder } else { TagUnit }
 		if tag != TagUnit {
 			let nat = ResolveMethodNativeID(tag, methodName)
 			if nat != NatNone { return nat }
 		}
 	}
-	let _ = ctx
 	let _ = fb
 	NatNone
 }
 
+// compileExprNativeBuilder is whether a value of type t (or a borrow of
+// one) is the VM's native strings.Builder: t is std strings' Builder, by
+// its declaring package and name (a name is not an identity: another
+// package's Builder runs its own functions), and the package compiled is
+// not std strings, whose own laws step through its bodies, the
+// constructor and the methods alike (a cut std function is its native
+// for callers outside its package only).
+func compileExprNativeBuilder(prog Program, ctx CompileUnitCtx, t uint32) bool {
+	let named = nativesRandReceiverNamed(prog, t)
+	if named == TypeVoid || int(named) >= prog.Types.Name.Len() || prog.Types.Name[int(named)] != "Builder" {
+		return false
+	}
+	let pkg = prog.Types.Pkg[int(named)]
+	int(pkg) < prog.PkgPaths.Len() && pkg != ctx.PkgIdx && compileExprStdStrings(prog.PkgPaths[int(pkg)])
+}
+
+// compileExprStdStrings is whether path names std strings, in any of the
+// forms a package path takes (std's own, the module's, the full import).
+func compileExprStdStrings(path string) bool {
+	path == "strings" || path == "std/strings" || path == "github.com/cevr/ergo/std/strings"
+}
+
+// compileExprBuilderDecl is a package's own record Builder, declared as
+// std strings declares its Builder, and compileExprBuilderBody writes n
+// bytes to one and checks its text.
+let compileExprBuilderDecl = "type Builder { buf []byte }\n\nfunc NewBuilder() Builder { Builder{buf: []byte{}} }\n\nfunc WriteByte(b mut Builder, c byte) { b.buf = b.buf.Append(c) }\n\nfunc String(b Builder) string { b.buf.Text() }\n\nfunc Len(b Builder) int { b.buf.Len() }\n\n"
+
+func compileExprBuilderBody(twice bool, ctor string) string {
+	let want = if twice { "2" } else { "1" }
+	"test Own {\n\tlet mut b = " + ctor + "()\n\tfor _ in 0.." + want + " {\n\t\tb.WriteByte(byte(97))\n\t}\n\tassert b.Len() == " + want + " && b.String().Len() == " + want + "\n}\n"
+}
+
+// BuilderOfAnotherPackageRunsItsOwn: a type named Builder outside std
+// strings is not the VM's native builder: its WriteByte, Len and String
+// run, from another package and in its own. Before the fix any type named
+// Builder took the native methods and indexed the native builders with a
+// record's handle (wf10
+// ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE).
+// Mutant: eval-builder-native-by-name-alone.
+law BuilderOfAnotherPackageRunsItsOwn(twice bool) {
+	let outside = "import lib\n\n" + compileExprBuilderBody(twice, "lib.NewBuilder")
+	assert compileExprVerdictsAt("lib", compileExprBuilderDecl, outside) == []string{"ok Own"}
+	verdictLinesOf(compileExprBuilderDecl+compileExprBuilderBody(twice, "NewBuilder")) == []string{"ok Own"}
+}
+
+// StdStringsBuilderIsNativeOnlyOutsideIt: inside std strings its Builder's
+// constructor and methods both run from source (std/strings' own law
+// BuilderConcatenates), and a caller outside gets the native for both,
+// with the same text. Before the fix b.WriteByte inside std/strings took
+// the native on NewBuilder's record and the host panicked: index out of
+// range [0] with length 0 (wf10
+// ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE).
+// Mutant: eval-builder-native-in-its-own-package.
+law StdStringsBuilderIsNativeOnlyOutsideIt(twice bool) {
+	let own = compileExprBuilderDecl + compileExprBuilderBody(twice, "NewBuilder")
+	assert compileExprVerdictsAt("strings", own, "") == []string{"ok Own"}
+	let native = "import strings\n\n" + compileExprBuilderBody(twice, "strings.NewBuilder")
+	compileExprVerdictsAt("strings", compileExprBuilderDecl, native) == []string{"ok Own"}
+}
+
+// compileExprVerdictsAt is the verdict lines of the package at libPath
+// holding libSrc when mainSrc is "", else of a main package holding
+// mainSrc that imports it.
+func compileExprVerdictsAt(libPath string, libSrc string, mainSrc string) []string {
+	let mut tab = load.TablesOf("", "")
+	tab.PkgPath = libPath
+	tab.PkgName = libPath
+	let lib = load.Unit{
+		Tab:   tab,
+		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(libSrc)}},
+		Paths: []string{"lib.ergo"},
+		Path:  libPath,
+		Dir:   libPath,
+	}
+	let units = if mainSrc == "" {
+		[]load.Unit{lib}
+	} else {
+		[]load.Unit{lib, load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(mainSrc)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}}
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll(units, []types.Iface{}, 1))
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	let mut out = []string{}
+	for v in vs {
+		out = out.Append(v.VerdictLine)
+	}
+	out
+}
+
 func findMethodOrUFCSFn(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT uint32, methodName string) int {
 	if recvT != TypeVoid && int(recvT) < prog.Types.Name.Len() {
-		let baseName, _ = strings.CutOrAll(prog.Types.Name[int(recvT)], "[")
-		let rPkg = prog.Types.Pkg[int(recvT)]
+		let named = nativesRandReceiverNamed(prog, recvT)
+		let baseName, _ = strings.CutOrAll(prog.Types.Name[int(named)], "[")
+		let rPkg = prog.Types.Pkg[int(named)]
 		match prog.FnByKey.Get("\(rPkg):\(baseName).\(methodName)") {
 		case option.Some{Value: fnIdx}:
 			return int(fnIdx)
@@ -2163,9 +2311,27 @@ func fnFirstParamMatches(prog Program, fnIdx uint32, recvT uint32) bool {
 	if recvT == TypeVoid {
 		return true
 	}
-	let recvName, _ = strings.CutOrAll(prog.Types.Name[int(recvT)], "[")
-	let p0 = prog.ParamTypes[int(fm.ParamStart)]
-	p0 == recvT || UnderlyingKind(prog.Types, p0) == KindParam || MatchesType(prog.Types, recvT, p0) || prog.Types.Name[int(p0)] == recvName
+	let named = nativesRandReceiverNamed(prog, recvT)
+	let recvName, _ = strings.CutOrAll(prog.Types.Name[int(named)], "[")
+	let p0 = nativesRandReceiverNamed(prog, prog.ParamTypes[int(fm.ParamStart)])
+	p0 == named || UnderlyingKind(prog.Types, p0) == KindParam || MatchesType(prog.Types, named, p0) || prog.Types.Name[int(p0)] == recvName
+}
+
+// MutMethodCallBorrowsItsReceiver: a method call whose first parameter is
+// a mut borrow passes the receiver's cell and reaches the caller's value,
+// generic or not, as stage 0's lowering gives; before the fix a mut
+// parameter's *T type did not match the T receiver and ParamMut was not
+// set for `mut T`, so the receiver was passed by value and the write was
+// lost.
+// Mutants: eval-mut-parameter-not-marked,
+// eval-receiver-call-mut-receiver-passes-a-copy.
+law MutMethodCallBorrowsItsReceiver(generic bool, v int) {
+	let k = if v < 0 { 0 - (v % 1000) } else { v % 1000 }
+	let tp = if generic { "[T]" } else { "" }
+	let ta = if generic { "[int]" } else { "" }
+	let ft = if generic { "T" } else { "int" }
+	let src = "type Box" + tp + " { xs []" + ft + " }\n\nfunc NewBox" + tp + "() Box" + tp + " { Box" + tp + "{xs: []" + ft + "{} } }\n\nfunc Add" + tp + "(b mut Box" + tp + ", v " + ft + ") {\n\tb.xs = b.xs.Append(v)\n}\n\ntest Adds {\n\tlet mut b = NewBox" + ta + "()\n\tb.Add(\(k))\n\tassert b.xs.Len() == 1 && b.xs[0] == \(k)\n}\n"
+	verdictLinesOf(src) == []string{"ok Adds"}
 }
 
 func compileFuncLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
@@ -2253,7 +2419,11 @@ func compileFuncLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 		SomeT:       TypeVoid,
 		Why:         uint32(0),
 	})
-	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, uint32(0), fb.File, id)
+	// The literal is closed with the enclosing call's type arguments: its
+	// body was compiled under the same type parameters, so the run names
+	// them in order and OpMakeClosure resolves each against the frame
+	// (run 0, none, outside a generic function).
+	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, AddTypeArgRun(prog, fb.TypeParamID), fb.File, id)
 }
 
 type capCollector {

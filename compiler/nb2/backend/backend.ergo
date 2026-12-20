@@ -6,6 +6,7 @@ import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/types
+import compiler/driver
 import compiler/nativert
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
@@ -120,9 +121,47 @@ func buildDirect(t emit.Target, prog load.Program, root string, externs string) 
 		fail Refused{why.Value}
 	case option.None:
 	}
-	let image = emit.NativeFor(t, mp, try prebuiltFor(t)) catch {
+	let ready = EmitReady(mp)
+	let plan = HostedPlanFor(prog, root, []driver.CLink{})
+	if plan.Hosted {
+		let hostedObj = EmitHosted(t, ready, plan) catch {
+		case emit.NotEmitted as n:
+			let refs = collectEmitRefusals(ready, n)
+			let mut lines = []string{}
+			for rf in refs {
+				lines = lines.Append(FormatRefusal(rf))
+			}
+			lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
+			return Refused{strings.Join(lines, "\n")}
+		}
+		match t {
+		case emit.LinuxArm64:
+			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "hosted", Lane: "MIR", Why: "hosted linux/arm64 waits on EXTERNC-EMIT-AAPCS64-LINUX: no hosted runtime table"})}
+		case emit.DarwinArm64:
+			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "hosted", Lane: "MIR", Why: "hosted is Linux's form: a darwin image binds libSystem through dyld already"})}
+		case emit.LinuxAmd64:
+		}
+		let obj = match hostedObj {
+		case option.Some as o:
+			o.Value
+		case option.None:
+			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "emit", Node: "hosted", Lane: "MIR", Why: "hosted emit produced no object"})}
+		}
+		let rtObjs = nativert.PrebuiltLinuxAmd64Hosted()
+		let imageOpt = HostedImage([][]byte{obj}.Concat(rtObjs), "main", plan, [][]byte{}) catch {
+		case objfmt.NotLinked as n:
+			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "link", Lane: "MIR", Why: "link: " + n.Op + ": " + n.Reason})}
+		}
+		match imageOpt {
+		case option.Some as img:
+			return img.Value.Text()
+		case option.None:
+			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "hosted", Lane: "MIR", Why: "hosted link produced no image"})}
+		}
+	}
+	let image = emit.NativeFor(t, ready, try prebuiltFor(t)) catch {
 	case emit.NotEmitted as n:
-		let refs = collectEmitRefusals(mp, n)
+		let refs = collectEmitRefusals(ready, n)
 		let mut lines = []string{}
 		for rf in refs {
 			lines = lines.Append(FormatRefusal(rf))

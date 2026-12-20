@@ -507,8 +507,9 @@ static const ErgoActorSpec sup_spec = {
     .drop = sup_drop,
     /* Unbounded: every sender but a child's exit record asks and waits for
        its answer, so the queue holds at most an ask for each fiber and an
-       exit for each child, and an exit never waits for a slot. */
-    .capacity = 0u,
+       exit for each child, and an exit never waits for a slot (nor for a
+       rendezvous, which capacity 0 is). */
+    .flags = ERGO_ACTOR_UNBOUNDED,
     .after = sup_after,
 };
 

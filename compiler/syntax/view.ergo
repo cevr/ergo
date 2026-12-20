@@ -68,6 +68,19 @@ type View =
 		When       int,
 		Eq         int,
 		Quant      int,
+		// Needs is a top-level law's needs clause, `law L() needs D { … }`.
+		Needs dense.Opt[Node],
+		// Over, Table and Source are the outside-vector clause, `over TABLE
+		// source "…"`: the over word, the table's name and the source text.
+		Over   int,
+		Table  dense.Opt[Node],
+		Source dense.Opt[Node],
+		// Pin, Pins and PinRbrace are the pin clause after a property law's
+		// block, `pin { (a, b), … }`: the pin word, its cases (a TupleExpr
+		// each, one element allowed) and its closing brace.
+		Pin       int,
+		Pins      List,
+		PinRbrace int,
 	}
 	| LawReach{Never int, Word int, Path bool, Lbrack int, Targets List, Rbrack int, Invariant bool, Pred dense.Opt[Node]}
 	| ExternSpec{Extern int, Go int, C bool, Target dense.ID[Node]}
@@ -436,7 +449,8 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 	case TestDecl as x:
 		mkTestDecl(t, m, wtok(x.Doc), x.Test, wid(x.Name), wopt(x.Params), wopt(x.Body))
 	case LawDecl as x:
-		mkLawDecl(t, m, wtok(x.Doc), x.Law, wid(x.Name), wopt(x.TypeParams), wopt(x.Params), wopt(x.Body), wopt(x.Reach), if x.Equation { uint32(2) } else { wflag(x.Rewrite) }, wtok(x.When), wtok(x.Eq), wtok(x.Quant))
+		pushList(t, x.Pins)
+		mkLawDecl(t, m, wtok(x.Doc), x.Law, wid(x.Name), wopt(x.TypeParams), wopt(x.Params), wopt(x.Body), wopt(x.Reach), if x.Equation { uint32(2) } else { wflag(x.Rewrite) }, wtok(x.When), wtok(x.Eq), wtok(x.Quant), wopt(x.Needs), wtok(x.Over), wopt(x.Table), wopt(x.Source), wtok(x.Pin), wtok(x.PinRbrace))
 	case LawReach as x:
 		pushList(t, x.Targets)
 		mkLawReach(t, m, wtok(x.Never), x.Word, x.Path, wtok(x.Lbrack), wtok(x.Rbrack), x.Invariant, wopt(x.Pred))
@@ -651,7 +665,7 @@ func mkTestDecl(t mut Tree, m int, doc uint32, testW int, name uint32, params ui
 	rec(t, KTestDecl, uint32(testW), m)
 }
 
-func mkLawDecl(t mut Tree, m int, doc uint32, lawW int, name uint32, tparams uint32, params uint32, body uint32, reach uint32, rewrite uint32, when uint32, eq uint32, quant uint32) uint32 {
+func mkLawDecl(t mut Tree, m int, doc uint32, lawW int, name uint32, tparams uint32, params uint32, body uint32, reach uint32, rewrite uint32, when uint32, eq uint32, quant uint32, needsW uint32, over uint32, table uint32, source uint32, pin uint32, pinRbrace uint32) uint32 {
 	pushW(t, doc)
 	pushW(t, name)
 	pushW(t, tparams)
@@ -662,6 +676,12 @@ func mkLawDecl(t mut Tree, m int, doc uint32, lawW int, name uint32, tparams uin
 	pushW(t, when)
 	pushW(t, eq)
 	pushW(t, quant)
+	pushW(t, needsW)
+	pushW(t, over)
+	pushW(t, table)
+	pushW(t, source)
+	pushW(t, pin)
+	pushW(t, pinRbrace)
 	rec(t, KLawDecl, uint32(lawW), m)
 }
 

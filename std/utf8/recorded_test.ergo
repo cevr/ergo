@@ -1,0 +1,148 @@
+// The Unicode classes Go's unicode package answered, recorded once while
+// Go lived (testdata/go-unicode-classes.txt; its first line names the Go
+// and Unicode versions) by the scratch program of unit
+// STD-UTF8-CLASSES-AND-STRCONV-HOLD-RECORDED-GO-ANSWERS, whose text is in
+// that unit's round request.
+
+// goClassesText is the recorded file: a line "Class lo hi" (hex) for each
+// closed range on which Go's predicate is true.
+let goClassesText = embedded[string]("testdata/go-unicode-classes.txt")
+
+// recordedClass is one class of the file: its name and its closed ranges
+// as lo, hi pairs.
+type recordedClass { Name string, Ranges []rune }
+
+let recordedClasses = readRecordedClasses(goClassesText)
+
+// classNames is every class predicate the package exports.
+let classNames = []string{"Digit", "Letter", "Upper", "Space", "Punct", "Symbol"}
+
+// textLines is text cut at each newline; the text after the last one is
+// dropped (the file ends with one).
+func textLines(text string) []string {
+	let mut out = []string{}
+	let mut start = 0
+	for i in 0..text.Len() {
+		if text[i] == '\n' {
+			out = out.Append(text[start:i])
+			start = i + 1
+		}
+	}
+	out
+}
+
+// spaceFields is line cut at each space.
+func spaceFields(line string) []string {
+	let mut out = []string{}
+	let mut start = 0
+	for i in 0..line.Len()+1 {
+		if i == line.Len() || line[i] == ' ' {
+			out = out.Append(line[start:i])
+			start = i + 1
+		}
+	}
+	out
+}
+
+// hexRune is the rune whose lower-case hex digits are s.
+func hexRune(s string) rune {
+	let mut v = rune(0)
+	for i in 0..s.Len() {
+		let c = s[i]
+		let d = if c >= '0' && c <= '9' { rune(c) - rune('0') } else { rune(c) - rune('a') + rune(10) }
+		v = v*rune(16) + d
+	}
+	v
+}
+
+func readRecordedClasses(text string) []recordedClass {
+	let mut out = []recordedClass{}
+	for name in classNames {
+		let mut rs = []rune{}
+		for line in textLines(text) {
+			if line.Len() == 0 || line[0] == '#' {
+				continue
+			}
+			let f = spaceFields(line)
+			if f.Len() == 3 && f[0] == name {
+				rs = rs.Append(hexRune(f[1])).Append(hexRune(f[2]))
+			}
+		}
+		out = out.Append(recordedClass{Name: name, Ranges: rs})
+	}
+	out
+}
+
+// classAnswer is the exported predicate of the class named name.
+func classAnswer(name string, r rune) bool {
+	if name == "Digit" {
+		return IsDigit(r)
+	}
+	if name == "Letter" {
+		return IsLetter(r)
+	}
+	if name == "Upper" {
+		return IsUpper(r)
+	}
+	if name == "Space" {
+		return IsSpace(r)
+	}
+	if name == "Punct" {
+		return IsPunct(r)
+	}
+	IsSymbol(r)
+}
+
+// classTable is the package's own range table of the class named name;
+// Space has none.
+func classTable(name string) []rune {
+	if name == "Digit" {
+		return digitRanges
+	}
+	if name == "Letter" {
+		return letterRanges
+	}
+	if name == "Upper" {
+		return upperRanges
+	}
+	if name == "Punct" {
+		return punctRanges
+	}
+	if name == "Symbol" {
+		return symbolRanges
+	}
+	[]rune{}
+}
+
+// agreesOnEdges: the predicate equals membership in the recorded ranges
+// at each end of each range of t and at the rune just outside it.
+func agreesOnEdges(c recordedClass, t []rune) bool {
+	for i in 0..t.Len() {
+		let e = t[i]
+		for x in []rune{e - rune(1), e, e + rune(1)} {
+			if classAnswer(c.Name, x) != inRanges(c.Ranges, x) {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// ClassesAgreeWithRecordedGo: each exported class predicate answers as Go's
+// unicode package answered, on runes of every drawn kind, on every rune
+// below U+0100, and at the edges of both the recorded ranges and the
+// package's own tables: two sets of ranges that agree at the edges of
+// both agree everywhere, so the tables are Go's.
+law ClassesAgreeWithRecordedGo(r rune, k int) {
+	let c = classRune(r, k)
+	for rc in recordedClasses {
+		assert rc.Ranges.Len() > 0
+		assert classAnswer(rc.Name, c) == inRanges(rc.Ranges, c)
+		assert agreesOnEdges(rc, rc.Ranges)
+		assert agreesOnEdges(rc, classTable(rc.Name))
+		for i in 0..256 {
+			assert classAnswer(rc.Name, rune(i)) == inRanges(rc.Ranges, rune(i))
+		}
+	}
+	true
+}

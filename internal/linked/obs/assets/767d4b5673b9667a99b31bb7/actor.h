@@ -25,7 +25,9 @@ typedef struct ErgoActorWork ErgoActorWork;
 
 enum {
     /* What a step returns. CONTINUE: the state is committed and the entry
-       stays (Stay, Tell, Ignore, Reject). ENTERED: a new entry opens
+       stays (Stay, Tell). KEPT: as CONTINUE, but the state is unchanged
+       and nothing is committed (Ignore, Reject: the version stays, as
+       Go's publish does not run for them). ENTERED: a new entry opens
        (Enter, Emit): the old entry's work is stopped, and its timer
        goes stale; then the new entry arms its timer and starts its work.
        The others end the actor, with *out the exit's value (Finished's
@@ -36,6 +38,7 @@ enum {
     ERGO_STEP_FAILED = 3,
     ERGO_STEP_DEFECTED = 4,
     ERGO_STEP_ENTERED = 5,
+    ERGO_STEP_KEPT = 6,
 
     /* An actor's exit (actor.Exit, numbered as std actor's exitCode):
        none while it runs. */
@@ -63,6 +66,13 @@ enum {
 
     /* An After that arms no timer. */
     ERGO_NO_TIMER = -1,
+    /* An After whose delay is not positive (MachineTimerNotPositive):
+       *signal is the defect, which ends the actor Defected. */
+    ERGO_TIMER_DEFECT = -2,
+
+    /* ErgoActorSpec.flags: an unbounded mailbox, whatever the capacity.
+       Nothing in std sets it; the runtime's own supervisor (sup.c) does. */
+    ERGO_ACTOR_UNBOUNDED = 1,
 
     /* The bytes of an actor record, its mailbox and heap headers in it. */
     ERGO_ACTOR_RECORD_BYTES = 192,
@@ -73,17 +83,26 @@ enum {
 };
 
 /* A step: one message, the actor's two state words, run to completion.
-   *out is NULL on entry. On CONTINUE or ENTERED it may hold the decision's
-   value: an Ask's answer, which the asker takes, or else spec->drop_out
-   drops it. */
+   *out is NULL on entry. On CONTINUE, KEPT or ENTERED it may hold the
+   decision's value: an Ask's answer, which the asker takes, or else
+   spec->drop_out drops it. A step that replaces state[0] leaves the S it
+   replaced to the runtime, which releases it (spec->drop_state). */
 typedef uint32_t (*ErgoActorStep)(ErgoActor *self, uint64_t *state, void *msg, void **out);
 /* Drops a message the actor never stepped (queued at its end). */
 typedef void (*ErgoActorDrop)(void *msg);
+/* Retains (dup) or releases (drop) the S of state[0]. */
+typedef void (*ErgoActorStateRef)(uint64_t s);
+/* Retains a decision's value (one more reference to *out). */
+typedef void (*ErgoActorDup)(void *out);
 /* A monitor's report: once, when the actor has ended, on the fiber that
    ended it (or at once on the monitoring fiber when it had ended). */
 typedef void (*ErgoActorNotify)(void *ctx, ErgoActor *ended, uint32_t kind, void *value);
 /* The entry's timer (a machine's After): the delay in nanoseconds and,
-   in *signal, the message the timer delivers. ERGO_NO_TIMER: none. */
+   in *signal, the message the timer delivers. ERGO_NO_TIMER: none.
+   ERGO_TIMER_DEFECT: a delay that is not positive, with the defect in
+   *signal: the entry does not open (no timer, no work) and the actor
+   ends Defected with that defect as its exit value, as a step's defect
+   does (a supervised actor crashes; runtime/v1 actor.go, arm). */
 typedef int64_t (*ErgoActorAfter)(const uint64_t state[2], void **signal);
 /* The entry's work (a machine's Work): its environment, or NULL for none.
    It runs on the runner, so it must not park. */
@@ -112,10 +131,14 @@ typedef void *(*ErgoActorToParent)(const void *out);
 typedef struct ErgoActorSpec {
     ErgoActorStep step;
     ErgoActorDrop drop;
-    /* 0: unbounded; else a send waits while this many are queued, and
-       the waiting senders are served first come, first served. */
+    /* 0: a rendezvous (Go's capacity 0): a send waits until the runner
+       takes its message, and admission's close turns the waiting sends
+       away Stopped. Else a send waits while this many are queued, and the
+       waiting senders are served first come, first served. A timer's
+       signal, a source's start and a child's output never wait at 0. */
     uint32_t capacity;
-    uint32_t _pad;
+    /* ERGO_ACTOR_UNBOUNDED: no send waits, and capacity is not read. */
+    uint32_t flags;
     /* 0: no limit on the actor's heap. */
     uint64_t limit_bytes;
     ErgoActorDrop drop_out;
@@ -124,6 +147,15 @@ typedef struct ErgoActorSpec {
     ErgoActorWorkRun work_run;
     ErgoActorFresh fresh;
     ErgoActorDecide decide;
+    /* state[0]'s S when it is an RC box (NULL for an inline scalar S). The
+       spawn's s0 is the actor's. A State read gives the reader an S it
+       owns (dup_state; the reader drops it); the commit of a step or of a
+       restart releases the S it replaced, and the record's free the last. */
+    ErgoActorStateRef dup_state;
+    ErgoActorStateRef drop_state;
+    /* The actor keeps the last decision's value (latest, rule 12) with one
+       reference of its own, besides the asker's; NULL: it keeps none. */
+    ErgoActorDup dup_out;
 } ErgoActorSpec;
 
 /* Counted by the runtime, never read from RSS. */
@@ -138,7 +170,8 @@ typedef struct ErgoActorStats {
     /* Runner fibers alive: each holds a stack. */
     uint64_t stacks_held;
     uint64_t activations;
-    /* Armed timers, a work's or a source's state, a supervisor's. */
+    /* Armed timers, and the record a stepped actor takes for its last
+       decision, its version and its stale count. */
     uint64_t extra_bytes;
 } ErgoActorStats;
 
@@ -160,8 +193,21 @@ uint32_t ergo_actor_send(ErgoActor *a, void *msg);
    the actor keeps. */
 uint32_t ergo_actor_ask(ErgoActor *a, void *msg, void **answer);
 /* a.State(): the state after every message admitted before it, in out.
-   STOPPED once the actor ended, with its last state. Words, borrowed. */
+   STOPPED once the actor ended, with its last state. The S is the
+   caller's (spec->dup_state ran for it): it releases it. */
 uint32_t ergo_actor_live_state(ErgoActor *a, uint64_t out[2]);
+/* hasLatest(a): a has stepped a signal (any decision, a Reject and an
+   Ignore included; a failed step, a defect or a dropped signal not). Once
+   true it stays true. */
+bool ergo_actor_has_latest(ErgoActor *a);
+/* latest(a): the last stepped signal's decision value, retained for the
+   caller (it drops it with spec->drop_out); NULL before the first, or for
+   a spec with no dup_out. */
+void *ergo_actor_latest(ErgoActor *a);
+/* The states a showed: 1 for its first, one more for each commit (a Stay,
+   a Tell, an Enter, an Emit, a restart's fresh state; not an Ignore, a
+   Reject or a Done). */
+uint64_t ergo_actor_version(ErgoActor *a);
 /* Feed(a, source): admits the source as a send is admitted; the runner
    starts it on a fiber of its own when it reaches it. STOPPED: env stays
    the caller's. drop_env frees env if the actor ends before the start. */
@@ -198,6 +244,9 @@ void ergo_actor_state(ErgoActor *a, uint64_t out[2]);
 uint32_t ergo_actor_restarts(ErgoActor *a);
 /* The senders parked on a's full mailbox, now (for observers). */
 uint32_t ergo_actor_senders_waiting(const ErgoActor *a);
+/* a.Dropped(): the signals of ended entries a dropped (a stale timer's
+   or work's signal); 0 for an actor that never held them. */
+uint64_t ergo_actor_dropped(const ErgoActor *a);
 /* Notify runs exactly once, unless a demonitor that returns true comes
    first; m is the runtime's until then. */
 ErgoActorMonitor *ergo_actor_monitor(ErgoActor *a, ErgoActorNotify notify, void *ctx);

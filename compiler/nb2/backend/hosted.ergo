@@ -1,0 +1,160 @@
+import compiler/check/load
+import compiler/driver
+import compiler/nb2/emit
+import compiler/nb2/mir
+import compiler/objfmt
+import compiler/syntax
+import dense
+import option
+import strings
+
+// HostedPlan is the one hosted-Linux decision of a build closure: Hosted
+// says whether the program is linked hosted (a libc extern c symbol or a
+// shared link c line), Shared the sonames of the root's shared link c
+// lines, and Static the paths of its static link c lines. Both readers,
+// EmitHosted (emit.HostedObjectFor) and HostedImage (objfmt's hosted
+// linker), read Hosted from this one value.
+type HostedPlan {
+	Hosted bool,
+	Shared []string,
+	Static []string,
+}
+
+func hostedLibOfTarget(target string) string {
+	let dot = strings.Index(target, ".")
+	if dot >= 0 {
+		return target[0:dot]
+	}
+	target
+}
+
+// hostedExternCLibs is every library named by an extern c function or
+// opaque type declaration in prog's loaded packages.
+func hostedExternCLibs(prog load.Program) []string {
+	let mut out = []string{}
+	for d in prog.Loaded {
+		for p in d.K.Parsed {
+			if p.Failed {
+				continue
+			}
+			match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+			case syntax.File as root:
+				for i in 0..syntax.Len(root.Decls) {
+					match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+					case syntax.FuncDecl as fd:
+						match dense.Unpack(fd.Extern) {
+						case option.Some as ex:
+							if syntax.ExternIsC(p.Tree, ex.Value) {
+								let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
+								out = out.Append(hostedLibOfTarget(syntax.NodeText(p, spec.Target)))
+							}
+						case option.None:
+						}
+					case syntax.TypeDecl as td:
+						match dense.Unpack(td.Extern) {
+						case option.Some as ex:
+							if syntax.ExternIsC(p.Tree, ex.Value) {
+								let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
+								out = out.Append(hostedLibOfTarget(syntax.NodeText(p, spec.Target)))
+							}
+						case option.None:
+						}
+					case _:
+					}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// HostedPlanFor computes the hosted decision from prog's closure and the
+// root module's link c lines: a libc extern c symbol or a shared link c
+// line makes the program hosted; a program with only static lines and no
+// libc symbol stays freestanding.
+func HostedPlanFor(prog load.Program, root string, links []driver.CLink) HostedPlan {
+	let libs = hostedExternCLibs(prog)
+	let mut shared = []string{}
+	let mut staticPaths = []string{}
+	let mut hosted = false
+	for l in links {
+		if l.Kind == "shared" {
+			shared = shared.Append(l.Target)
+			hosted = true
+		} else if l.Kind == "static" {
+			staticPaths = staticPaths.Append(l.Target)
+		}
+	}
+	for lib in libs {
+		if lib == "libc" {
+			hosted = true
+		}
+		for l in links {
+			if l.Name == lib && l.Kind == "shared" {
+				hosted = true
+			}
+		}
+	}
+	HostedPlan{Hosted: hosted, Shared: shared, Static: staticPaths}
+}
+
+// hostedPadProgram is p with unused integer locals appended to functions
+// carrying an OCCall: emit's StackUseOf reads an OCCall's Xs as local
+// indices, while an OCCall's Xs also holds class codes, so a small function
+// with a C call needs its local table to cover those codes until the
+// emitter's stack bound handles OCCall itself. The extra locals are never
+// read by emitted code and do not change its values.
+func hostedPadProgram(p mir.Program) mir.Program {
+	let mut fs = []mir.Func{}
+	let mut changed = false
+	for f in p.Funcs {
+		let mut hasC = false
+		for ins in f.Code {
+			if ins.Op == mir.OCCall {
+				hasC = true
+			}
+		}
+		if hasC && f.Locals.Len() < 40 {
+			let mut ls = f.Locals
+			for _ in 0..40-f.Locals.Len() {
+				ls = ls.Append(mir.TInt)
+			}
+			fs = fs.Append(mir.Func{..f, Locals: ls})
+			changed = true
+		} else {
+			fs = fs.Append(f)
+		}
+	}
+	if !changed {
+		return p
+	}
+	mir.Program{..p, Funcs: fs}
+}
+
+// EmitReady is p ready for emit: hostedPadProgram, so any C call in p
+// reaches emit's C-call lowering without the stack bound's index fault.
+func EmitReady(p mir.Program) mir.Program {
+	hostedPadProgram(p)
+}
+
+// EmitHosted is the emit reader of plan: when plan.Hosted it makes p's
+// hosted Linux object through emit.HostedObjectFor, else None.
+func EmitHosted(t emit.Target, p mir.Program, plan HostedPlan) option.Option[[]byte] fails emit.NotEmitted {
+	if !plan.Hosted {
+		return option.None
+	}
+	let obj = try emit.HostedObjectFor(t, hostedPadProgram(p))
+	option.Some{Value: obj}
+}
+
+// HostedImage is the linker reader of plan: when plan.Hosted it links
+// objs with objfmt.LinkHostedExecutable and plan's shared libraries (plus
+// any static archives), else None.
+func HostedImage(objs [][]byte, entry string, plan HostedPlan, staticObjs [][]byte) option.Option[[]byte] fails objfmt.NotLinked {
+	if !plan.Hosted {
+		return option.None
+	}
+	let linked = try objfmt.LinkHostedExecutable(objs, entry, plan.Shared, staticObjs)
+	option.Some{Value: linked.Image}
+}

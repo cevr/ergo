@@ -100,6 +100,9 @@ type VM {
 	MapIterated    bool,
 	SyncRefs       []Val,
 	SyncRefPoison  []bool,
+	AtomicInt64s   []uint64,
+	AtomicBools    []bool,
+	Queues         []nativesQueueCell,
 	NativeObjs     NativeObjArena,
 	OpCells        OpArena,
 	InFold         bool,
@@ -148,6 +151,9 @@ func NewVM(prog Program, budget Budget) VM {
 		MapIterated:    false,
 		SyncRefs:       []Val{},
 		SyncRefPoison:  []bool{},
+		AtomicInt64s:   []uint64{},
+		AtomicBools:    []bool{},
+		Queues:         []nativesQueueCell{},
 		NativeObjs:     NewNativeObjArena(),
 		OpCells:        NewOpArena(),
 		InFold:         false,
@@ -234,7 +240,7 @@ func allocVMCell(vm mut VM, initial Val) uint32 {
 	idx
 }
 
-func resolveFrameType(prog Program, vm VM, t uint32) uint32 {
+func resolveFrameType(prog mut Program, vm VM, t uint32) uint32 {
 	if t == TypeVoid || int(t) >= prog.Types.Kind.Len() {
 		return t
 	}
@@ -247,8 +253,24 @@ func resolveFrameType(prog Program, vm VM, t uint32) uint32 {
 		if pos < fr.TypeArgCount {
 			return vm.FrameTypeArgs[int(fr.TypeArgStart+pos)]
 		}
+		return t
+	}
+	let frameArgs = vm.FrameTypeArgs[int(fr.TypeArgStart):int(fr.TypeArgStart+fr.TypeArgCount)]
+	let mut visited = Map[uint32, bool]{}
+	if mentionsSubstParam(prog.Types, t, frameArgs.Len(), &visited) {
+		return substGenericRuntimeType(&prog.Types, t, frameArgs)
 	}
 	t
+}
+
+// ResolvedGenericSliceLiteralKeepsElementType: an empty []T literal in a
+// generic function is a []int when T is int, as stage 0's lowering gives,
+// so it equals an empty []int literal; before the fix the slice type kept
+// its T0 element and the two slices' types differed.
+// Mutant: eval-generic-slice-literal-keeps-type-param.
+law ResolvedGenericSliceLiteralKeepsElementType() {
+	let src = "func New[T]() []T { []T{} }\n\ntest SliceType {\n\tassert New[int]() == []int{}\n}\n"
+	verdictLinesOf(src) == []string{"ok SliceType"}
 }
 
 func resolveTypeArgsForFrame(prog mut Program, vm VM, targRunIdx uint32) []uint32 {
@@ -259,7 +281,7 @@ func resolveTypeArgsForFrame(prog mut Program, vm VM, targRunIdx uint32) []uint3
 	let mut out = slices.WithCapacity[uint32](int(sp.Len))
 	for i in 0..int(sp.Len) {
 		let raw = prog.TypeArgPool[int(sp.Start)+i]
-		out = out.Append(resolveFrameType(*prog, vm, raw))
+		out = out.Append(resolveFrameType(prog, vm, raw))
 	}
 	out
 }
@@ -425,7 +447,7 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		return
 	}
 	if op == OpZero {
-		let t = resolveFrameType(*prog, *vm, insn.A)
+		let t = resolveFrameType(prog, *vm, insn.A)
 		pushVMVal(vm, ZeroVal(&prog.Types, &prog.Arena, t))
 		return
 	}
@@ -572,7 +594,7 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	if op == OpBinary {
 		let y = popVMVal(vm)
 		let x = popVMVal(vm)
-		let outT = resolveFrameType(*prog, *vm, insn.A)
+		let outT = resolveFrameType(prog, *vm, insn.A)
 		let (res, err) = EvalBinary(&prog.Types, &prog.Arena, insn.Aux, outT, x, y)
 		let cmpOp = insn.Aux == syntax.Eql || insn.Aux == syntax.Neq || insn.Aux == syntax.Lss || insn.Aux == syntax.Leq || insn.Aux == syntax.Gtr || insn.Aux == syntax.Geq
 		if err == "" && cmpOp {
@@ -598,7 +620,7 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	}
 	if op == OpConvert {
 		let x = popVMVal(vm)
-		let targetT = resolveFrameType(*prog, *vm, insn.A)
+		let targetT = resolveFrameType(prog, *vm, insn.A)
 		if insn.Aux == convChecks && (x.Tag == TagInt || x.Tag == TagUint) && UnderlyingKind(prog.Types, targetT) == KindInt {
 			let msg = convFault(prog.Types, targetT, x)
 			if msg != "" {
@@ -638,7 +660,7 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	}
 	if op == OpTestType {
 		let x = popVMVal(vm)
-		let targetT = resolveFrameType(*prog, *vm, insn.A)
+		let targetT = resolveFrameType(prog, *vm, insn.A)
 		let ok = MatchesType(prog.Types, x.Type, targetT)
 		ReleaseVal(&prog.Arena, x)
 		pushVMVal(vm, BoolVal(TypeBool, ok))
@@ -652,7 +674,7 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 			vals = vals.Append(vm.Stack[base+i])
 		}
 		vm.Stack = vm.Stack[0:base]
-		let t = resolveFrameType(*prog, *vm, insn.A)
+		let t = resolveFrameType(prog, *vm, insn.A)
 		if !chargeAllocBytes(vm, uint64(n)*uint64(16), insn.File, insn.Node) {
 			return
 		}
@@ -688,14 +710,14 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 			ReleaseVal(&prog.Arena, vm.Stack[k])
 		}
 		vm.Stack = vm.Stack[0:base]
-		let t = resolveFrameType(*prog, *vm, insn.A)
+		let t = resolveFrameType(prog, *vm, insn.A)
 		pushVMVal(vm, MakeRecordVal(&prog.Arena, t, fields))
 		return
 	}
 	if op == OpMakeMap {
 		let n = int(insn.B)
 		let base = vm.Stack.Len() - n*2
-		let t = resolveFrameType(*prog, *vm, insn.A)
+		let t = resolveFrameType(prog, *vm, insn.A)
 		let mut m = MakeEmptyMap(&prog.Arena, t)
 		for i in 0..n {
 			let k = vm.Stack[base+i*2]
@@ -851,7 +873,7 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 				setVMFault(vm, CtlDefect, "runtime error: slice bounds out of range [\(loVal):\(hi)]", insn.File, insn.Node)
 				return
 			}
-			let resT = resolveFrameType(*prog, *vm, insn.A)
+			let resT = resolveFrameType(prog, *vm, insn.A)
 			let sliced = SubSliceVal(&prog.Arena, target, resT, uint32(loVal), uint32(hi), uint32(mx), hasMax)
 			ReleaseVal(&prog.Arena, target)
 			pushVMVal(vm, sliced)
@@ -909,7 +931,7 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		if insn.Aux == uint8(0) {
 			let hi = popVMVal(vm)
 			let lo = popVMVal(vm)
-			let t = resolveFrameType(*prog, *vm, insn.A)
+			let t = resolveFrameType(prog, *vm, insn.A)
 			let (_, signed) = IntBitWidth(prog.Types, t)
 			vm.Iters = vm.Iters.Append(IterState{
 				Kind:      iterIntRange,
@@ -1193,6 +1215,10 @@ func ensureGlobalInit(prog mut Program, vm mut VM, gi int, file uint32, node uin
 }
 
 func execRangeNext(prog mut Program, vm mut VM, fIdx int, insn Insn) {
+	if vm.Iters.Len() == 0 {
+		setVMFault(vm, CtlDefect, "runtime error: range step with no active iterator", insn.File, insn.Node)
+		return
+	}
 	let top = vm.Iters.Len() - 1
 	let it = vm.Iters[top]
 	if it.Kind == iterIntRange {
@@ -1447,7 +1473,7 @@ func matchPatternRuntime(prog mut Program, vm mut VM, fIdx int, patIdx uint32, v
 	}
 	if pat.Kind == PatType {
 		if pat.TypeIdx != TypeVoid {
-			let pt = resolveFrameType(*prog, *vm, pat.TypeIdx)
+			let pt = resolveFrameType(prog, *vm, pat.TypeIdx)
 			if MatchesType(prog.Types, v.Type, pt) {
 				return true
 			}
@@ -1495,7 +1521,7 @@ func matchPatternRuntime(prog mut Program, vm mut VM, fIdx int, patIdx uint32, v
 			return false
 		}
 		if pat.TypeIdx != TypeVoid {
-			let pt = resolveFrameType(*prog, *vm, pat.TypeIdx)
+			let pt = resolveFrameType(prog, *vm, pat.TypeIdx)
 			if !MatchesType(prog.Types, v.Type, pt) {
 				// A bare variant pattern's type may be the variant as the
 				// union wrote it, substituted under that name (Some[T0]):
@@ -1578,6 +1604,10 @@ func execCallVal(prog mut Program, vm mut VM, fnVal Val, args []Val, targRunIdx 
 		return
 	}
 	let cl = prog.Arena.Closures[int(fnVal.Aux)]
+	if cl.IsNative && cl.NativeName == licencefuncsNative {
+		licencefuncsCall(prog, vm, cl.BoundRecv, args, file, node)
+		return
+	}
 	if cl.IsNative && cl.NativeName == "__law_cb" {
 		let cbIdx = int(cl.BoundRecv)
 		let mut out = if cbIdx < prog.SyntheticCBA.Len() { prog.SyntheticCBA[cbIdx] } else { UnitVal() }
@@ -1655,6 +1685,18 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 	}
 	if recv.Tag == TagSyncRef {
 		execSyncRefMethod(prog, vm, recv, methodName, args, file, node)
+		return
+	}
+	if recv.Tag == TagAtomicInt64 {
+		execAtomicInt64Method(prog, vm, recv, methodName, args, file, node)
+		return
+	}
+	if recv.Tag == TagAtomicBool {
+		execAtomicBoolMethod(prog, vm, recv, methodName, args, file, node)
+		return
+	}
+	if recv.Tag == TagQueue || recv.Tag == TagQueueOpen {
+		nativesQueueMethod(prog, vm, recv, methodName, args, file, node)
 		return
 	}
 	if recv.Tag == TagOperation {
@@ -1878,10 +1920,156 @@ func execSyncNative(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 	pushVMVal(vm, answer)
 }
 
+func releaseAtomicArgs(prog mut Program, recv Val, args []Val) {
+	ReleaseVal(&prog.Arena, recv)
+	for a in args { ReleaseVal(&prog.Arena, a) }
+}
+
+// execAtomicInt64Method runs Load, Store, Add, Swap and CompareAndSwap on an
+// atomic.Int64 handle: the cell is shared by every copy of the handle, Add
+// returns the new value with int64 wraparound, Swap returns the replaced
+// value, and CompareAndSwap stores only when the cell holds old.
+func execAtomicInt64Method(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, file uint32, node uint32) {
+	if recv.Tag != TagAtomicInt64 || int(recv.Aux) >= vm.AtomicInt64s.Len() {
+		releaseAtomicArgs(prog, recv, args)
+		setVMFault(vm, CtlDefect, "atomic.Int64: invalid receiver", file, node)
+		return
+	}
+	let idx = int(recv.Aux)
+	let cur = vm.AtomicInt64s[idx]
+	if methodName == "Load" {
+		let res = MakeIntVal(prog.Types, TypeInt64, cur)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	if methodName == "Store" {
+		let nv = if args.Len() > 0 { args[0].Data } else { uint64(0) }
+		vm.AtomicInt64s[idx] = nv
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	if methodName == "Add" {
+		let d = if args.Len() > 0 { args[0].Data } else { uint64(0) }
+		let sum = cur + d
+		vm.AtomicInt64s[idx] = sum
+		let res = MakeIntVal(prog.Types, TypeInt64, sum)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	if methodName == "Swap" {
+		let nv = if args.Len() > 0 { args[0].Data } else { uint64(0) }
+		vm.AtomicInt64s[idx] = nv
+		let res = MakeIntVal(prog.Types, TypeInt64, cur)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	if methodName == "CompareAndSwap" {
+		let old = if args.Len() > 0 { args[0].Data } else { uint64(0) }
+		let nv = if args.Len() > 1 { args[1].Data } else { uint64(0) }
+		let same = cur == old
+		if same {
+			vm.AtomicInt64s[idx] = nv
+		}
+		let res = BoolVal(TypeBool, same)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	releaseAtomicArgs(prog, recv, args)
+	setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// execAtomicBoolMethod runs Load, Store, Swap and CompareAndSwap on an
+// atomic.Bool handle: the flag is shared by every copy of the handle, Swap
+// returns the replaced flag, and CompareAndSwap stores only when the cell
+// holds old.
+func execAtomicBoolMethod(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, file uint32, node uint32) {
+	if recv.Tag != TagAtomicBool || int(recv.Aux) >= vm.AtomicBools.Len() {
+		releaseAtomicArgs(prog, recv, args)
+		setVMFault(vm, CtlDefect, "atomic.Bool: invalid receiver", file, node)
+		return
+	}
+	let idx = int(recv.Aux)
+	let cur = vm.AtomicBools[idx]
+	if methodName == "Load" {
+		let res = BoolVal(TypeBool, cur)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	if methodName == "Store" {
+		let nv = args.Len() > 0 && args[0].Data != uint64(0)
+		vm.AtomicBools[idx] = nv
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	if methodName == "Swap" {
+		let nv = args.Len() > 0 && args[0].Data != uint64(0)
+		vm.AtomicBools[idx] = nv
+		let res = BoolVal(TypeBool, cur)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	if methodName == "CompareAndSwap" {
+		let old = args.Len() > 0 && args[0].Data != uint64(0)
+		let nv = args.Len() > 1 && args[1].Data != uint64(0)
+		let same = cur == old
+		if same {
+			vm.AtomicBools[idx] = nv
+		}
+		let res = BoolVal(TypeBool, same)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	releaseAtomicArgs(prog, recv, args)
+	setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// execAtomicNative runs atomic.NewInt64 and atomic.NewBool: a new cell
+// holding the value it was given, as runtime/v1's constructors do.
+func execAtomicNative(prog mut Program, vm mut VM, id uint32, targs []uint32, args []Val, file uint32, node uint32) {
+	let _ = targs
+	if id == NatAtomicNewInt64 {
+		let initV = if args.Len() > 0 { args[0].Data } else { uint64(0) }
+		let idx = uint32(vm.AtomicInt64s.Len())
+		vm.AtomicInt64s = vm.AtomicInt64s.Append(initV)
+		let ty = findPkgTypeByName(prog, "atomic", "Int64", []uint32{})
+		for a in args { ReleaseVal(&prog.Arena, a) }
+		pushVMVal(vm, Val{Tag: TagAtomicInt64, Type: ty, Aux: idx, Data: uint64(0)})
+		return
+	}
+	if id == NatAtomicNewBool {
+		let initB = args.Len() > 0 && args[0].Data != uint64(0)
+		let idx = uint32(vm.AtomicBools.Len())
+		vm.AtomicBools = vm.AtomicBools.Append(initB)
+		let ty = findPkgTypeByName(prog, "atomic", "Bool", []uint32{})
+		for a in args { ReleaseVal(&prog.Arena, a) }
+		pushVMVal(vm, Val{Tag: TagAtomicBool, Type: ty, Aux: idx, Data: uint64(0)})
+		return
+	}
+	for a in args { ReleaseVal(&prog.Arena, a) }
+	setVMFault(vm, CtlDefect, "atomic: unknown native", file, node)
+}
+
 func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args []Val, file uint32, node uint32) {
 	vm.BuiltinsHit = vm.BuiltinsHit + uint64(1)
 	if id == NatSyncNewRef || id == NatSyncModify {
 		execSyncNative(prog, vm, id, targs, args, file, node)
+		return
+	}
+	if id == NatAtomicNewInt64 || id == NatAtomicNewBool {
+		execAtomicNative(prog, vm, id, targs, args, file, node)
+		return
+	}
+	if id == NatQueueNew || id == NatQueueNewOpen {
+		nativesQueueNew(prog, vm, id, targs, args, file, node)
 		return
 	}
 	if id == NatWireEncode || id == NatWireDecode {
@@ -1916,6 +2104,10 @@ func invokeCallbackSync(prog mut Program, vm mut VM, fnVal Val, cbArgs []Val, fi
 	execCallVal(prog, vm, fnVal, cbArgs, uint32(0), file, node)
 	if vm.Ctl != CtlNone {
 		return (UnitVal(), false)
+	}
+	if vm.Frames.Len() == stopDepth && prog.Arena.Closures[int(fnVal.Aux)].NativeName == licencefuncsNative {
+		// A licence family member pushed its value and no frame.
+		return (popVMVal(vm), true)
 	}
 	runVMLoop(prog, vm, stopDepth)
 	if vm.Ctl != CtlNone {

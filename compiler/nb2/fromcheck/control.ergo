@@ -1126,26 +1126,46 @@ func sometimesStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syn
 // pre-order walk laws/sometimes.ergo's collectSometimesSites numbers with
 // (the law runner registers that table's sites for its witness counters;
 // the Go route numbers the same walk, lawSometimesSites in
-// internal/stage0/lower/tests.go), and whether a law body holds it.
+// internal/stage0/lower/tests.go), and whether a law body holds it. A
+// law body is a top-level law's, or that of a law a type declaration
+// holds: an operation type's member law (run for each provider) or a
+// machine's body law, each numbered in its own body as the runner's
+// selectLaws and makeMemberCandidate collect it.
 func SometimesSiteIndex(p syntax.Parsed, n dense.ID[syntax.Node]) (int, bool) {
 	let tr = p.Tree
 	for d in syntax.TopDecls(p) {
-		if syntax.KindOf(tr, d) != syntax.KLawDecl {
+		let k = syntax.KindOf(tr, d)
+		if k != syntax.KLawDecl && k != syntax.KTypeDecl {
 			continue
 		}
-		let body = match dense.Unpack(syntax.LawDeclOf(tr, d).Body) {
-		case option.Some as b:
-			b.Value
-		case option.None:
-			continue
-		}
-		let mut count = 0
-		let i = sometimesIndexIn(tr, body, n, &count)
+		let i = controlLawSiteIn(tr, d, n)
 		if i >= 0 {
 			return (i, true)
 		}
 	}
 	(0, false)
+}
+
+// controlLawSiteIn is the index of the sometimes statement n in the body
+// of the law declaration root is, or of a law declaration nested in root,
+// counted from that law's own body; -1 when no law under root holds n.
+func controlLawSiteIn(tr syntax.Tree, root dense.ID[syntax.Node], n dense.ID[syntax.Node]) int {
+	if syntax.KindOf(tr, root) == syntax.KLawDecl {
+		match dense.Unpack(syntax.LawDeclOf(tr, root).Body) {
+		case option.Some as b:
+			let mut count = 0
+			return sometimesIndexIn(tr, b.Value, n, &count)
+		case option.None:
+			return -1
+		}
+	}
+	for kid in syntax.Children(tr, root, []uint32{}) {
+		let i = controlLawSiteIn(tr, syntax.NodeAt(tr, int(kid)), n)
+		if i >= 0 {
+			return i
+		}
+	}
+	-1
 }
 
 // sometimesIndexIn is the index of the sometimes statement target among

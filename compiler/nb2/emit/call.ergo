@@ -201,6 +201,8 @@ func emitCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		try makeClosure(c, e, ins)
 	} else if op == mir.OCallClo {
 		try callClosure(c, e, ins)
+	} else if op == mir.OCCall && c.arch == objfmt.ArchX86_64 {
+		try externCCall(c, e, ins)
 	} else {
 		return refuse(*c, opName(op), "not emitted yet (E3: calls)")
 	}
@@ -451,18 +453,21 @@ func capDesc(c mut Ctx, cs []int) uint32 {
 	if cs.Len() == 0 {
 		return uint32(0)
 	}
+	let rec = recEnter(c)
+	let act = if rec { makeActCapDesc(c.P.Types, cs) } else { emptyCacheAction() }
 	let tup = mir.TupleOf(&c.P.Types, cs)
 	let refs = TypeDescRefs(c, tup) catch {
 	case NotEmitted:
-		return uint32(0)
+		return recFinish(c, rec, act, uint32(0))
 	}
 	if refs.Len() == 0 {
-		return uint32(0)
+		return recFinish(c, rec, act, uint32(0))
 	}
-	TypeDescSym(c, tup) catch {
+	let sym = TypeDescSym(c, tup) catch {
 	case NotEmitted:
 		uint32(0)
 	}
+	recFinish(c, rec, act, sym)
 }
 
 // closureDropSym is the symbol of the local routine that drops a closure
@@ -470,13 +475,14 @@ func capDesc(c mut Ctx, cs []int) uint32 {
 // descriptor in word 2, at byte 24, when word 2 is not 0. Emitted once per
 // object, the first time a drop asks for it.
 func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let name = c.Obj.Names.Intern("nb2.closure.drop")
 	for i in 0..c.Obj.SymNameID.Len() {
 		if c.Obj.SymNameID[i] == name && c.Obj.SymSec[i] == objfmt.SecText {
-			return uint32(i)
+			return recFinishOnce(c, rec, makeActSimple(actClosureDrop), uint32(i))
 		}
 	}
-	match c.arch {
+	let sym = match c.arch {
 	case objfmt.ArchX86_64:
 		let mut a = objfmt.NewAmd64Asm()
 		try closureDropSymIn(c, &a)
@@ -484,6 +490,7 @@ func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
 		let mut a = objfmt.NewArm64Asm()
 		try closureDropSymIn(c, &a)
 	}
+	recFinishOnce(c, rec, makeActSimple(actClosureDrop), sym)
 }
 
 // closureDropSymIn is closureDropSym's code, emitted through a (the assembler of c.arch).
@@ -954,14 +961,15 @@ func coerceClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotE
 // the closure first), the closure argument becomes the captured one, and
 // the captured one's thunk is called.
 func coerceThunk(c mut Ctx, from int, to int) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let nm = "nb2.coerce.\(from).\(to)"
 	let name = c.Obj.Names.Intern(nm)
 	for i in 0..c.Obj.SymNameID.Len() {
 		if c.Obj.SymNameID[i] == name && c.Obj.SymSec[i] == objfmt.SecText {
-			return uint32(i)
+			return recFinishOnce(c, rec, makeActCoerceThunk(c.P.Types, from, to), uint32(i))
 		}
 	}
-	match c.arch {
+	let sym = match c.arch {
 	case objfmt.ArchX86_64:
 		let mut a = objfmt.NewAmd64Asm()
 		try coerceThunkIn(c, &a, from, to, nm)
@@ -969,6 +977,7 @@ func coerceThunk(c mut Ctx, from int, to int) uint32 fails NotEmitted {
 		let mut a = objfmt.NewArm64Asm()
 		try coerceThunkIn(c, &a, from, to, nm)
 	}
+	recFinishOnce(c, rec, makeActCoerceThunk(c.P.Types, from, to), sym)
 }
 
 // coerceThunkIn is coerceThunk's code, emitted through a (the assembler of c.arch).

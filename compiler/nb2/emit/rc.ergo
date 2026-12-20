@@ -558,12 +558,13 @@ func emitDropAtFramePtr[E objfmt.Emitter](c mut Ctx, a mut E, ptrSlotOff int, ty
 // .L.nb2.valdrop.t<ty>(void *v) that drops the held value at v without
 // freeing v, used by OSetField unique box reuse.
 func ensureValDropFn(c mut Ctx, ty int) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let name = ".L.nb2.valdrop.t\(ty)"
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActTypeKey(actValDrop, c.P.Types, ty), uint32(prev))
 	}
-	match c.arch {
+	let sym = match c.arch {
 	case objfmt.ArchX86_64:
 		let mut a = objfmt.NewAmd64Asm()
 		try ensureValDropFnIn(c, &a, ty, name)
@@ -571,6 +572,7 @@ func ensureValDropFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 		let mut a = objfmt.NewArm64Asm()
 		try ensureValDropFnIn(c, &a, ty, name)
 	}
+	recFinishOnce(c, rec, makeActTypeKey(actValDrop, c.P.Types, ty), sym)
 }
 
 // ensureValDropFnIn is ensureValDropFn's code, emitted through a (the assembler of c.arch).
@@ -592,12 +594,13 @@ func ensureValDropFnIn[E objfmt.Emitter](c mut Ctx, a mut E, ty int, name string
 // drops its held value and frees p on the last release, iterating in constant
 // stack along any last boxed edge that reaches heldTy again (tail drop).
 func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let name = ".L.nb2.boxdrop.t\(heldTy)"
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActTypeKey(actBoxDrop, c.P.Types, heldTy), uint32(prev))
 	}
-	match c.arch {
+	let sym = match c.arch {
 	case objfmt.ArchX86_64:
 		let mut a = objfmt.NewAmd64Asm()
 		try ensureBoxDropFnIn(c, &a, heldTy, name)
@@ -605,6 +608,7 @@ func ensureBoxDropFn(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 		let mut a = objfmt.NewArm64Asm()
 		try ensureBoxDropFnIn(c, &a, heldTy, name)
 	}
+	recFinishOnce(c, rec, makeActTypeKey(actBoxDrop, c.P.Types, heldTy), sym)
 }
 
 // ensureBoxDropFnIn is ensureBoxDropFn's code, emitted through a (the assembler of c.arch).

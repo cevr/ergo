@@ -1038,7 +1038,40 @@ func blockNeeds(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []dense.ID[st
 				let sg = (try typedOf(pb, fb)).T.Calls[ix-1].Callee.Sig
 				if store.KindOfType(s, sg) == store.KSig {
 					let ops = store.OperandsOf(s, sg)
-					found = found.Concat(capMembers(s, ops[ops.Len()-1]))
+					for m in capMembers(s, ops[ops.Len()-1]) {
+						if store.KindOfType(s, m) != store.KParam {
+							found = found.Append(m)
+							continue
+						}
+						// The callee's row variable Param(i) is the callee's index:
+						// the call's recorded instance names what it stands for in
+						// the block's frame (the caller's own row variable, or
+						// capabilities). A call of a trailing block of its own records
+						// none (inferInst): its row is its block's, which this walk
+						// reads too. Any other is refused, never dropped.
+						let ii = dense.SideOf((try sidesFb(pb, fb)).instAt, try pnode(pb, fb, x))
+						if ii == 0 {
+							match syntax.ViewOf(tr, x) {
+							case syntax.CallExpr as ce:
+								if dense.Unpack(ce.Trailing) != option.None {
+									continue
+								}
+							case _:
+							}
+							return refuse("capability: a call in a trailing block needs row variable \(store.ArgOf(s, m)) of a callee with no recorded instance")
+						}
+						let args = (try typedOf(pb, fb)).T.Insts[ii-1].Args
+						if store.ArgOf(s, m) >= args.Len() {
+							return refuse("capability: a call in a trailing block binds no row variable \(store.ArgOf(s, m))")
+						}
+						let a = args[store.ArgOf(s, m)]
+						let parts = if store.KindOfType(s, a) == store.KRow { capMembers(s, a) } else { []dense.ID[store.TKey]{a} }
+						for p in parts {
+							if store.KindOfType(s, p) != store.KWiredNeeds && !slices.Contains(out, p) {
+								out = out.Append(p)
+							}
+						}
+					}
 				}
 			}
 			for t in found {

@@ -507,19 +507,30 @@ A **task** is a list of steps that `ergo task NAME [DIR]` runs over the
 workspace at `DIR` (default `.`; `cmd/ergo/task.go`, `taskgate.go`,
 `gate.go`; the runner is `internal/task`, `verdict.go`). There is no
 `ergo gate` command: `ergo task gate` is one task. Version 3 of
-`ergo.work` declares tasks in three keys:
+`ergo.work` declares tasks in four keys:
 
 - `task NAME STEP` is one step of task `NAME`; a task has one line per
   step, in order. A step is a built-in verb (`check`, `fmt --check`,
   `lint`, `test`, `gen --check`), the name of a `gen` line (that
   generator runs, writing), `gen` (every generator runs, writing), or
-  another task's name (that task's steps). No task is named `gen`, nor
-  after a `gen` line.
+  another task's name (that task's steps); any other words are a
+  command step, its words its argv, which `bin/ergo-self task` runs in a
+  copy of the tree. In a copy of a tree with a `.git`, the child's git
+  reads the tree's history through `GIT_DIR` (the tree's `.git`) and
+  `GIT_WORK_TREE` (the copy), with its index a private copy inside the
+  copy (`GIT_INDEX_FILE`) when the tree has one and `GIT_OPTIONAL_LOCKS=0`,
+  so it writes neither the tree's index nor its lock; a ref update (a
+  commit) still reaches the tree's `.git`, as git has no setting that
+  refuses one without another repository. `bin/ergo task` reads a
+  command step and refuses to run it (`a command step runs under
+  bin/ergo-self task`). No task is named `gen`, nor after a `gen` line.
 - `after NAME TASK...` starts `NAME` once each `TASK` has passed: for an
   order no file shows.
 - `env NAME VAR...` names host variables `NAME`'s steps read; their
   values are in each of its steps' keys, and its generators' children get
   them.
+- `memory NAME SIZE` is the most memory `NAME`'s steps take: one size,
+  digits and `K`, `M`, `G` or `T` (`16G`); a task has at most one.
 
 A name, a step or a variable the version does not define, a task that
 waits for itself through steps or `after` lines, and an `after` or
@@ -564,7 +575,11 @@ it reaches.
   selected steps the keys decide, as in a plain run.
 - **`--fresh`** ignores kept verdicts: every selected step runs; a kept
   pass that the fresh run fails is a contradiction (the step's key misses
-  an input) and fails the run. Landings run `ergo task gate --fresh`.
+  an input) and fails the run. The repository's root `ergo.work` writes
+  its own `task gate` of command steps (the gate's steps that are not `go
+  test`; [workspace spec](../specs/workspace.md#the-repository-as-its-own-monorepo)),
+  which `bin/ergo-self task gate --fresh` runs after a landing;
+  `bin/ergo task gate` refuses it at the root.
 - **Flaky.** A `test` step that fails runs once more; a pass then is
   `flaky`: never kept, appended to `task/flaky.txt` under the cache root
   with its failing seed (when its output names one) and its log. A plain

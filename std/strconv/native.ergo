@@ -731,7 +731,9 @@ func refHex(out []byte, v uint64, n int) []byte {
 // refEscapeRune is out with r escaped as Go's appendEscapedRune writes it
 // with the given quote: a quote byte or backslash is backslashed, a
 // printable rune is its UTF-8 text, a named escape is its two bytes and
-// the rest is \x, \u or \U hex. It shares no step with appendEscapedRune.
+// the rest is \x, \u or \U hex. It shares no step with appendEscapedRune
+// but isPrint, which QuotesAndFloatsAgreeWithRecordedGo holds to Go's
+// recorded strconv.IsPrint (a program file cannot read that test data).
 func refEscapeRune(out0 []byte, r rune, quote byte) []byte {
 	let out = out0
 	if r == rune(quote) || r == '\\' {
