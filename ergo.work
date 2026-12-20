@@ -66,13 +66,12 @@ after gate gate-wayfinder-snapshot-check
 after gate gate-foldkit-corpus-self-check
 after gate gate-effect-conformance-mapping
 after gate gate-residue-rules
-after gate gate-examples-default
+after gate gate-examples
 after gate gate-ergo-fmt-check
 after gate gate-gen-check
 after gate gate-site-snippets
 
 task gate-full gate
-after gate-full gate-examples-full-tier
 after gate-full gate-downstream
 after gate-full gate-gen-check-fresh
 after gate-full gate-model-apply
@@ -117,10 +116,6 @@ task gate-effect-conformance-mapping go run ./scripts/conformance check
 // Go until RESIDUE-TWINNED-RULES-LEAVE-THE-GO-RUNNER: the twinned rules run as
 // verify hygiene (gate-hygiene-rules).
 task gate-residue-rules go run ./scripts/residue
-// Go until EXAMPLES-TIERS-RUN-BY-THE-TASK-RUNNER swaps it.
-task gate-examples-default go run ./scripts/examples
-// Go until EXAMPLES-TIERS-RUN-BY-THE-TASK-RUNNER swaps it.
-task gate-examples-full-tier go run ./scripts/examples -full-tier -timeout 10m
 task gate-hygiene-rules sh -c `./bin/ergo-self verify hygiene`
 // Stage 0 until DOWNSTREAM-CHECK-RUNS-WITHOUT-GO swaps it.
 task gate-downstream ./bin/ergo run ./compiler/cmd/downstream
@@ -191,3 +186,15 @@ memory gate-model-uiloop 16G
 memory gate-model-waiters 16G
 memory gate-model-warmstamp 16G
 memory gate-model-workflow 16G
+
+// The fast tier's example programs (scripts/examples/fast-tier.txt, the one
+// list of them), each a step of its own, so each has its own verdict key:
+// bin/ergo-self checks and tests its packages and runs its binary against
+// its recorded cases, in its folder. A listed program with no step here has
+// a red Ergo leg and stays with the Go runner (scripts/gate's
+// taskGateExampleGoRun names it and why; TestTaskGateExamplesAreTheFastTier
+// holds this block to the list).
+task gate-example-starter sh -c `cd examples/starter && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/starter --cases cases`
+task gate-example-wire-config sh -c `cd examples/wire-config && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/wire-config --cases cases`
+task gate-examples gate-example-starter
+after gate-examples gate-example-wire-config
