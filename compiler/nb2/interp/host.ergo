@@ -285,10 +285,11 @@ func hostPanics(entry HostOp) bool {
 
 // hostState is what RunHost holds across host operations: the clock's
 // start, the HostRoots the run opened (a root's cell keeps its index), and
-// the locks it holds by the number the tape gives each (from 1).
-type hostState { clock0 option.Option[time.Time], roots []fs.HostRoot, locks Map[int, fs.FileLock], nextLock int }
+// the locks it holds by the number the tape gives each (from 1), and the
+// test folder the run is confined to ("" for none: CallHostIn).
+type hostState { clock0 option.Option[time.Time], roots []fs.HostRoot, locks Map[int, fs.FileLock], nextLock int, folder string }
 
-func newHostState() hostState { hostState{clock0: option.None, roots: []fs.HostRoot{}, locks: Map[int, fs.FileLock]{}, nextLock: 1} }
+func newHostState() hostState { hostState{clock0: option.None, roots: []fs.HostRoot{}, locks: Map[int, fs.FileLock]{}, nextLock: 1, folder: ""} }
 
 func stepUntilHost(m mut Machine, fb mut fiber) option.Option[(string, []V)] {
 	let ended = runFiber(m, fb)
@@ -383,8 +384,14 @@ func RunHost(p mir.Program, args []V, steps int, cores int, h option.Option[fs.H
 // next case on the same machine). Its row is RunHost's: it performs what
 // RunHost performs.
 func CallHost(m mut Machine, fi int, args []V, inits bool, cores int, h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
+	callHostIn(m, fi, args, inits, cores, "", h, open)
+}
+
+// callHostIn is CallHost confined to the test folder folder ("" for none:
+// CallHost itself), as CallHostIn documents.
+func callHostIn(m mut Machine, fi int, args []V, inits bool, cores int, folder string, h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	m.hostWait = true
-	let mut st = newHostState()
+	let mut st = hostState{..newHostState(), folder: folder}
 	let cwd = os.Process.Getwd() catch { case os.NoWorkdir: "" }
 	if inits {
 		initHostGlobals(m)
@@ -394,7 +401,11 @@ func CallHost(m mut Machine, fi int, args []V, inits bool, cores int, h option.O
 				match stepUntilHost(m, &fb) {
 				case option.Some as req:
 					let (op, raw) = req.Value
-					resumeHost(m, &fb, performHostFullOp(&st, op, rootArgs(*m, op, raw), cores, cwd, h))
+					let answer = performHostFullOp(&st, op, rootArgs(*m, op, raw), cores, cwd, h)
+					if answer.Op == testfolderRefusedOp {
+						return defect(answer.Str)
+					}
+					resumeHost(m, &fb, answer)
 				case option.None:
 				}
 			}
@@ -424,6 +435,10 @@ func driveHost(m mut Machine, st mut hostState, cores int, cwd string, h option.
 					resumeQueued(m, rootOpenAnswer(op, at, -1, "", r.Errno, r.Reason))
 					continue
 				}
+				if !testfolderHolds((*st).folder, dir, false, cwd) {
+					resumeQueued(m, rootOpenAnswer(op, at, -1, "", 13, ""))
+					continue
+				}
 				let mut held = false
 				let caps = InForce[fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner]()
 				open(dir, func(r fs.HostRoot) {
@@ -448,7 +463,15 @@ func driveHost(m mut Machine, st mut hostState, cores int, cwd string, h option.
 					return
 				}
 			} else {
-				resumeQueued(m, performHostFullOp(st, op, opArgs, cores, cwd, h))
+				let answer = performHostFullOp(st, op, opArgs, cores, cwd, h)
+				if answer.Op == testfolderRefusedOp {
+					// The folder refused the operation: the run ends with
+					// the refusal there, and nothing of it is performed.
+					m.end = defect(answer.Str)
+					m.queue = []fiber{}
+					return
+				}
+				resumeQueued(m, answer)
 			}
 		case option.None:
 			more = false
@@ -535,8 +558,17 @@ func performHostOp(st mut hostState, op string, args []V, cores int) HostOp need
 	}
 }
 
-func performHostFullOp(st mut hostState, op string, args []V, cores int, cwd string, h option.Option[fs.Host]) HostOp needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
-	let at = hostArgsText(op, args)
+func performHostFullOp(st mut hostState, op string, raw []V, cores int, cwd string, h option.Option[fs.Host]) HostOp needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
+	// The tape names the operation as the program asked it; a run in a
+	// test folder performs it on the paths the folder confines them to,
+	// or answers it Denied or refused there (testfolderGate).
+	let at = hostArgsText(op, raw)
+	let args = match testfolderGate((*st).folder, op, raw, at, cwd) {
+	case testfolderAnswered as a:
+		return a.Answer
+	case testfolderPaths as p:
+		p.Args
+	}
 	if op == "ergo_fs_stat" {
 		match h {
 		case option.Some as host:
@@ -553,7 +585,7 @@ func performHostFullOp(st mut hostState, op string, args []V, cores int, cwd str
 	if isRootHostOp(op) {
 		return performRootOp(*st, op, args, at)
 	}
-	performHostOp(st, op, args, cores)
+	HostOp{..performHostOp(st, op, args, cores), Args: at}
 }
 
 // runHostFs is RunHostFull of p on args with the file system alone: each
@@ -598,30 +630,35 @@ let enosys = 38
 // operation's own layout, so std fs fails Failed "function not
 // implemented" and never sees a made-up file; confine answers not ok, so
 // std fs fails Denied.
-func fsUnheldHost(op string, at string) HostOp {
+func fsUnheldHost(op string, at string) HostOp { fsFailedHost(op, at, enosys) }
+
+// fsFailedHost is the answer of the file system operation op that failed
+// with errno e before it reached the host, in the operation's own layout;
+// confine answers not ok.
+func fsFailedHost(op string, at string, e int) HostOp {
 	match op {
 	case "ergo_fs_stat" | "ergo_fs_lstat":
-		HostOp{Op: op, Args: at, Ints: []int{0, 0, 0, 0, enosys}, Str: "", Strs: []string{}}
+		HostOp{Op: op, Args: at, Ints: []int{0, 0, 0, 0, e}, Str: "", Strs: []string{}}
 	case "ergo_fs_confine" | "ergo_fs_confine_last":
 		HostOp{Op: op, Args: at, Ints: []int{0}, Str: "", Strs: []string{}}
 	case "ergo_fs_clone":
-		HostOp{Op: op, Args: at, Ints: []int{enosys, 0}, Str: "", Strs: []string{}}
+		HostOp{Op: op, Args: at, Ints: []int{e, 0}, Str: "", Strs: []string{}}
 	case "ergo_fs_open_bounded":
-		HostOp{Op: op, Args: at, Ints: []int{0, 0, 0, 0, enosys}, Str: "", Strs: []string{""}}
+		HostOp{Op: op, Args: at, Ints: []int{0, 0, 0, 0, e}, Str: "", Strs: []string{""}}
 	case "ergo_fs_lstat_entry":
-		HostOp{Op: op, Args: at, Ints: zeroEntry().Append(enosys), Str: "", Strs: []string{}}
+		HostOp{Op: op, Args: at, Ints: zeroEntry().Append(e), Str: "", Strs: []string{}}
 	case "ergo_fs_dir_page":
-		HostOp{Op: op, Args: at, Ints: []int{0, 0, enosys}, Str: "", Strs: []string{"", ""}}
+		HostOp{Op: op, Args: at, Ints: []int{0, 0, e}, Str: "", Strs: []string{"", ""}}
 	case "ergo_fs_resolve" | "ergo_fs_readlink" | "ergo_root_read_file" | "ergo_root_read_dir" | "ergo_root_stat" | "ergo_root_open" | "ergo_root_open_root":
-		rootFailed(op, at, enosys, "")
+		rootFailed(op, at, e, "")
 	case "ergo_fs_ownership":
-		HostOp{Op: op, Args: at, Ints: []int{0, 0, 0, enosys}, Str: "", Strs: []string{}}
+		HostOp{Op: op, Args: at, Ints: []int{0, 0, 0, e}, Str: "", Strs: []string{}}
 	case "ergo_fs_lock":
-		HostOp{Op: op, Args: at, Ints: []int{-1, enosys, 0}, Str: "", Strs: []string{}}
+		HostOp{Op: op, Args: at, Ints: []int{-1, e, 0}, Str: "", Strs: []string{}}
 	case "ergo_fs_unlock":
 		HostOp{Op: op, Args: at, Ints: []int{}, Str: "", Strs: []string{}}
 	case _:
-		HostOp{Op: op, Args: at, Ints: []int{enosys}, Str: "", Strs: []string{}}
+		HostOp{Op: op, Args: at, Ints: []int{e}, Str: "", Strs: []string{}}
 	}
 }
 

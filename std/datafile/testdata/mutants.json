@@ -50,6 +50,114 @@
       ]
     },
     {
+      "name": "datafile-yaml-single-doc-wrapped-in-list",
+      "origin": "wf10 DATAFILE-MAPS-A-YAML-FILE-AND-ITS-DOCUMENTS",
+      "file": "std/datafile/yaml.ergo",
+      "decl": "YAML",
+      "from": "\tlet t = if trees.Len() == 1 {\n\t\ttrees[0]\n\t} else if trees.Len() > 1 {\n",
+      "to": "\tlet t = if trees.Len() == 1 {\n\t\tList{trees}\n\t} else if trees.Len() > 1 {\n",
+      "rule": "A file of one document maps as that document, not as a one-element list; the YAML mapper and the JSON mapper of the same value differ.",
+      "killers": [
+        "std/datafile:law:YAMLMapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
+      "name": "datafile-yaml-multi-doc-keeps-first",
+      "origin": "wf10 DATAFILE-MAPS-A-YAML-FILE-AND-ITS-DOCUMENTS",
+      "file": "std/datafile/yaml.ergo",
+      "decl": "YAML",
+      "from": "\t} else if trees.Len() > 1 {\n\t\tList{trees}\n\t} else {\n",
+      "to": "\t} else if trees.Len() > 1 {\n\t\ttrees[0]\n\t} else {\n",
+      "rule": "A file of several documents maps as the list of them, not as its first document; the YAML mapper and the JSON mapper of the same values differ.",
+      "killers": [
+        "std/datafile:law:YAMLDocumentsMapAsTheListOfThem"
+      ]
+    },
+    {
+      "name": "datafile-json5-jsonc-skips-parse",
+      "origin": "wf10 DATAFILE-MAPS-JSONC-AND-JSON5-FILES",
+      "file": "std/datafile/json5.ergo",
+      "decl": "json5StrictC",
+      "from": "\ttry json.ParseJSONC(text, 0, 0)\n",
+      "to": "\ttext\n",
+      "rule": "JSONC maps through ParseJSONC; passing the text through leaves comments and trailing commas for json.Open, which refuses them.",
+      "killers": [
+        "std/datafile:law:JSONCMapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
+      "name": "datafile-json5-json5-uses-jsonc",
+      "origin": "wf10 DATAFILE-MAPS-JSONC-AND-JSON5-FILES",
+      "file": "std/datafile/json5.ergo",
+      "decl": "json5Strict5",
+      "from": "\ttry json.ParseJSON5(text, 0, 0)\n",
+      "to": "\ttry json.ParseJSONC(text, 0, 0)\n",
+      "rule": "JSON5 maps through ParseJSON5; ParseJSONC refuses JSON5's single-quoted strings and its other extensions.",
+      "killers": [
+        "std/datafile:law:JSON5MapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
+      "name": "datafile-env-reports-field-collisions",
+      "origin": "wf10 DATAFILE-MAPS-AN-ENV-FILE-WITHOUT-ITS-VALUES",
+      "file": "std/datafile/env.ergo",
+      "decl": "Env",
+      "from": "\t\tmembers = members.Append(Member{Key: e.Name, Value: Text{Value: \"\"}})\n",
+      "to": "\t\tmembers = members.Append(Member{Key: e.Name + strconv.Itoa(members.Len()), Value: Text{Value: \"\"}})\n",
+      "rule": "Env builds the record from the names as they are, so two names that give one field are an Error naming both (law EnvFieldNamesAreDistinctOrReported).",
+      "killers": [
+        "std/datafile:law:EnvFieldNamesAreDistinctOrReported"
+      ]
+    },
+    {
+      "name": "datafile-env-value-written-as-default",
+      "origin": "wf10 DATAFILE-MAPS-AN-ENV-FILE-WITHOUT-ITS-VALUES",
+      "file": "std/datafile/env.ergo",
+      "decl": "Env",
+      "from": "\t\tmembers = members.Append(Member{Key: e.Name, Value: Text{Value: \"\"}})\n",
+      "to": "\t\tmembers = members.Append(Member{Key: e.Name, Value: Text{Value: e.Value}})\n",
+      "rule": "Env gives every field the empty default in Emit's tree, never the file's value, so no value of the .env file is in the source (law EnvSourceHoldsNoValue).",
+      "killers": [
+        "std/datafile:law:EnvSourceHoldsNoValue"
+      ]
+    },
+    {
+      "name": "datafile-env-malformed-ignores-column",
+      "origin": "wf10 DATAFILE-MAPS-AN-ENV-FILE-WITHOUT-ITS-VALUES",
+      "file": "std/datafile/env.ergo",
+      "decl": "envFailed",
+      "from": "\tlet mut at = lineStart + m.Column - 1\n",
+      "to": "\tlet mut at = lineStart\n",
+      "rule": "An EnvMalformed diagnostic starts at its line and byte column, not at the line's start (law EnvMalformedStandsAtItsLineAndColumn).",
+      "killers": [
+        "std/datafile:law:EnvMalformedStandsAtItsLineAndColumn"
+      ]
+    },
+    {
+      "name": "datafile-toml-reads-at-depth-one",
+      "origin": "wf10 DATAFILE-MAPS-A-TOML-FILE r1",
+      "file": "std/datafile/toml.ergo",
+      "decl": "TOML",
+      "from": "\tlet r = toml.Open(text, 0, 0) catch {\n",
+      "to": "\tlet r = toml.Open(text, 0, 1) catch {\n",
+      "rule": "The TOML mapper reads with std/toml's default limits; a depth of one refuses the nested table of every drawn record, so TOML and JSON disagree.",
+      "killers": [
+        "std/datafile:law:TOMLMapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
+      "name": "datafile-toml-reads-empty-text",
+      "origin": "wf10 DATAFILE-MAPS-A-TOML-FILE r1",
+      "file": "std/datafile/toml.ergo",
+      "decl": "TOML",
+      "from": "\tlet text = whole[skip:]\n",
+      "to": "\tlet text = whole[0:0]\n",
+      "rule": "The TOML mapper reads the file's bytes after the byte order mark; an empty document would map the empty table, not the file's value.",
+      "killers": [
+        "std/datafile:law:TOMLMapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
       "name": "datafile-csv-maps-cell-as-key",
       "origin": "wf10 DATAFILE-MAPS-CSV-AND-TSV-FILES",
       "file": "std/datafile/csv.ergo",
