@@ -547,7 +547,16 @@ static uint32_t ad_step(ErgoActor *self, uint64_t *state, void *msg, void **out)
     return ERGO_STEP_ENTERED;
 }
 
+/* A State read queued behind the defect is answered Stopped; an actor
+   that went on (the defect ignored) is stopped, so the case never hangs. */
 static bool ad_holds(ErgoActor *a) {
+    uint64_t st[2] = {0u, 0u};
+    if (ergo_actor_live_state(a, st) != ERGO_SEND_STOPPED) {
+        CHECK(false);
+        ergo_actor_stop(a);
+        (void)ergo_actor_wait(a, NULL);
+        return false;
+    }
     void *v = NULL;
     uint32_t reason = 99u;
     bool ok = ergo_actor_wait(a, NULL) == ERGO_EXIT_DEFECTED && ergo_actor_exit_of(a, &v, &reason) == ERGO_EXIT_DEFECTED &&
