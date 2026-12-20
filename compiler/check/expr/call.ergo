@@ -2146,7 +2146,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			t.deferBranchHint = deferHere
 			litRes
 		} else {
-			expr(s, k, t, a, want)
+			expr(s, k, t, a, if fixedLit { callRowValueParams(s, want) } else { want })
 		}
 		t.inferring = option.None
 		t.deferLitDiag = prevDefer
@@ -2168,7 +2168,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 				} else {
 					at.Value
 				}
-				match callNotError(*s, k, *t, f, frame, params[i+m], argForInfer, 0) {
+				match callNotError(s, k, *t, f, frame, params[i+m], argForInfer, 0) {
 				case option.Some{Value: ne}:
 					callNotErrorDiag(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value, ne)
 					ok = false
@@ -2231,7 +2231,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			// (the litArg path above).
 			let deferHere = t.deferBranchHint
 			t.deferBranchHint = false
-			let got = typed(s, k, t, a, Exactly{T: expected})
+			let got = typed(s, k, t, a, callRowValueParams(s, Exactly{T: expected}))
 			t.deferBranchHint = deferHere
 			t.inferring = option.None
 			t.what = prevWhat
@@ -2695,31 +2695,67 @@ func argMismatch(s mut store.Store, k Pkg, t mut Typer, f Fn, frame infer.Call, 
 	}
 }
 
+// callRowValueParams is w with each parameter of its function type that
+// is a row (an error row parameter's binding, met as a parameter's type:
+// sameErr func(E, E) bool) written as the value type of that row, its one
+// type when it has one (unify.go: the Union of the row): the literal it
+// types declares its parameters with them.
+func callRowValueParams(s mut store.Store, w Want) Want {
+	let sig = match w {
+	case Exactly as e:
+		e.T
+	case _:
+		return w
+	}
+	if store.KindOfType(*s, sig) != store.KSig {
+		return w
+	}
+	let ops = store.OperandsOf(*s, sig)
+	let n = ops.Len()
+	let mut params = []dense.ID[store.TKey]{}
+	let mut changed = false
+	for p in ops[0 : n-3] {
+		let pops = store.OperandsOf(*s, p)
+		if store.KindOfType(*s, p) != store.KRow || pops.Len() == 0 {
+			params = params.Append(p)
+			continue
+		}
+		changed = true
+		params = params.Append(if pops.Len() == 1 { pops[0] } else { store.TRowValue(s, pops) })
+	}
+	if !changed {
+		return w
+	}
+	Exactly{T: store.TSigWith(s, params, ops[n-3], ops[n-2], ops[n-1], store.SigDefects(*s, sig))}
+}
+
 // callNotError is the type that meets a free error row parameter of f
 // in a type position of the parameter type p (walked beside the
 // argument's type a) when it binds none: a named type that is no error
 // type of k (call.go notError), or a type that is neither a row nor named
 // (unify.go: a free row parameter's value type matches only those).
-func callNotError(s store.Store, k Pkg, t Typer, f Fn, frame infer.Call, p0 dense.ID[store.TKey], a0 dense.ID[store.TKey], depth int) option.Option[dense.ID[store.TKey]] {
-	let p = infer.Unmarked(s, p0)
-	let a = infer.Unmarked(s, a0)
-	let pk = store.KindOfType(s, p)
-	let ak = store.KindOfType(s, a)
-	if depth > 32 || pk == store.KRow {
+func callNotError(s mut store.Store, k Pkg, t Typer, f Fn, frame infer.Call, p0 dense.ID[store.TKey], a0 dense.ID[store.TKey], depth int) option.Option[dense.ID[store.TKey]] {
+	let p = infer.Unmarked(*s, p0)
+	let a = infer.Unmarked(*s, a0)
+	let pk = store.KindOfType(*s, p)
+	let ak = store.KindOfType(*s, a)
+	// A generic type's arguments bind by the row rule (unify.go: an
+	// instance's row arguments), never as a value type.
+	if depth > 32 || pk == store.KRow || pk == store.KInstance {
 		return option.None
 	}
 	if pk == store.KParam {
-		let pi = store.ArgOf(s, p)
-		if pi < 0 || pi >= f.Rows.Len() || !f.Rows[pi] || isSome(infer.Binding(t.frame, frame, pi)) || ak == store.KRow || ak == store.KBasic && store.ArgOf(s, a) == 0 {
+		let pi = store.ArgOf(*s, p)
+		if pi < 0 || pi >= f.Rows.Len() || !f.Rows[pi] || isSome(infer.Binding(t.frame, frame, pi)) || ak == store.KRow || ak == store.KRowValue || ak == store.KBasic && store.ArgOf(*s, a) == 0 {
 			return option.None
 		}
-		if (ak == store.KNamed || ak == store.KInstance) && IsErrorType(s, k, a) {
+		if (ak == store.KNamed || ak == store.KInstance) && (IsErrorType(*s, k, a) || callCaught(s, k, a)) {
 			return option.None
 		}
 		return some(a)
 	}
-	let pops = store.OperandsOf(s, p)
-	let aops = store.OperandsOf(s, a)
+	let pops = store.OperandsOf(*s, p)
+	let aops = store.OperandsOf(*s, a)
 	if ak != pk || pops.Len() != aops.Len() {
 		return option.None
 	}
@@ -2731,6 +2767,48 @@ func callNotError(s store.Store, k Pkg, t Typer, f Fn, frame infer.Call, p0 dens
 		}
 	}
 	option.None
+}
+
+// callCaught is whether a catch arm of package k tests the type ty: the
+// arm names an error type, as a fails row does (decl.go
+// collectBodyErrorRows; types.md, Error types 1, Catch 2).
+func callCaught(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	let want = match lookupTypeDeclRef(*s, k, ty) {
+	case option.Some{Value: r}:
+		r
+	case option.None:
+		return false
+	}
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+		for ni in 0..syntax.NumNodes(p.Tree) {
+			let node = syntax.NodeAt(p.Tree, ni)
+			if syntax.KindOf(p.Tree, node) != syntax.KCatchArm {
+				continue
+			}
+			let arm = syntax.CatchArmOf(p.Tree, node)
+			for j in 0..syntax.Len(arm.Types) {
+				let item = syntax.Item(p.Tree, arm.Types, j)
+				let x = if syntax.KindOf(p.Tree, item) == syntax.KAsPattern { syntax.AsPatternOf(p.Tree, item).X } else { item }
+				let kx = syntax.KindOf(p.Tree, x)
+				if kx != syntax.KIdent && kx != syntax.KSelectorExpr && kx != syntax.KIndexExpr {
+					continue
+				}
+				let et = types.Resolve(s, env, x)
+				match lookupTypeDeclRef(*s, k, infer.Unmarked(*s, et)) {
+				case option.Some{Value: r}:
+					if r.Import == want.Import && r.Decl == want.Decl {
+						return true
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	false
 }
 
 // callNotErrorDiag reports the argument a, of type gt, whose type ne meets
@@ -2834,17 +2912,20 @@ law UntypedLiteralsTakeFixedParameterTypes(n int) {
 
 // NonErrorTypesBindNoErrorRow: an error row parameter F met in a type
 // position (f F, or f func(F) bool) by a named type binds its row when
-// the type is an error type here, and is refused, S108 at the argument,
-// when it is not (call.go mismatch, notError).
+// the type is an error type here (a fails row or a catch arm names it),
+// and is refused, S108 at the argument, when it is not (call.go mismatch,
+// notError).
 law NonErrorTypesBindNoErrorRow(n int) {
 	let asFunc = n%2 == 1
 	let isError = (n/2)%2 == 1
+	let caught = (n/4)%2 == 1
 	let name = if isError { "Bad" } else { "Plain" }
 	let value = if isError { "Bad{m: \"\(n)\"}" } else { "Plain{p: \(n)}" }
 	let (param, arg) = if asFunc { ("f func(F) bool", "func(x \(name)) bool { true }") } else { ("f F", value) }
-	let src = callLawDecls + "func one[F](\(param)) bool fails F { true }\nfunc g() bool {\n\tone(\(arg)) catch { case _: false }\n}\n"
+	let arm = if caught { name } else { "_" }
+	let src = callLawDecls + "func one[F](\(param)) bool fails F { true }\nfunc g() bool {\n\tone(\(arg)) catch { case \(arm): false }\n}\n"
 	let (msgs, untyped) = callCheckOf(src)
-	if isError {
+	if isError || caught {
 		return msgs == "" && untyped == 0
 	}
 	strings.HasPrefix(msgs, "S108 the argument has type ") && strings.Contains(msgs, "Plain binds an error row parameter, and no error row or catch arm of this package names Plain") && strings.Count(msgs, "\n") == 1
