@@ -1,0 +1,84 @@
+// raster: the CPU pixel reference (ui/raster) painted through every public
+// entry: an empty frame, an opaque rectangle on whole pixels, a
+// fractional fill with a rounded corner and a border, a clip, a glyph run
+// from an atlas and an image, PaintArea over one tile, and PaintDamage
+// from Diff onto a kept frame, equal to that scene painted whole, while a
+// changed Clear damages the whole frame.
+
+import strconv
+import ui/raster
+import ui/scene
+
+func assets() scene.Assets {
+	let atlas = scene.Mask{W: 2, H: 1, Pix: []byte{byte(64), byte(255)}}
+	let img = scene.Image{W: 1, H: 1, Pix: []byte{byte(128), byte(64), byte(32), byte(255)}}
+	scene.Assets{Atlas: atlas, Images: []scene.Image{img}}
+}
+
+func checksum(pix []byte) int {
+	let mut h = 17
+	for i, b in pix {
+		h = (h*33 + int(b) + i) % 1000003
+	}
+	h
+}
+
+func frame(f raster.Frame) string {
+	"\(f.W)x\(f.H):\(f.Pix.Len()):\(checksum(f.Pix)):\(f.Pix[0]),\(f.Pix[f.Pix.Len()-1])"
+}
+
+func Main(argc int) string {
+	let empty = raster.NewFrame(3, 2)
+	let mut out = "new:" + frame(empty) + ":" + strconv.Itoa(argc)
+	let mut whole = scene.New(0x00000000)
+	scene.Fill(&whole, 1, 1, 4, 2, 0, 0x336699ff)
+	let mut a = raster.NewFrame(6, 4)
+	raster.Paint(&a, whole, assets())
+	out = out + "\nopaque:" + frame(a)
+	let mut edge = scene.New(0x00000000)
+	scene.Fill(&edge, 0.5, 0.25, 3.5, 2.75, 1, 0x11ff2288)
+	scene.Border(&edge, 1, 1, 5, 3, 0, 1, 0xff0000ff)
+	let mut b = raster.NewFrame(6, 4)
+	raster.Paint(&b, edge, assets())
+	out = out + "\nedge:" + frame(b)
+	let mut clipped = scene.New(0xff000000)
+	scene.Fill(&clipped, 0, 0, 6, 4, 0, 0xffffffff)
+	scene.Clip(&clipped, 2, 1, 2, 2)
+	scene.Fill(&clipped, 0, 0, 6, 4, 0, 0x00ff00ff)
+	scene.Unclip(&clipped)
+	let mut c = raster.NewFrame(6, 4)
+	raster.Paint(&c, clipped, assets())
+	out = out + "\nclip:" + frame(c)
+	let mut art = scene.New(0x00000000)
+	scene.Run(&art, 0xffffffff)
+	scene.Glyph(&art, 1, 1, 0, 0, 2, 1)
+	scene.Glyph(&art, 4, 1, 0, 0, 2, 1)
+	scene.DrawImage(&art, 0, 0, 0, 1, 1, 1, 2, 2, 1)
+	let mut d = raster.NewFrame(6, 4)
+	raster.Paint(&d, art, assets())
+	out = out + "\nglyph:" + frame(d)
+	let area = scene.Rect{X0: 2, Y0: 1, X1: 5, Y1: 3}
+	let mut tile = raster.NewFrame(6, 4)
+	raster.PaintArea(&tile, edge, assets(), area)
+	out = out + "\narea:" + frame(tile)
+	let mut last = scene.New(0x10203040)
+	scene.Fill(&last, 0, 0, 4, 4, 0, 0x11223344)
+	scene.Border(&last, 1, 1, 3, 2, 0, 1, 0xffffffff)
+	let mut next = scene.New(0x10203040)
+	scene.Fill(&next, 0, 0, 4, 4, 0, 0x11223344)
+	scene.Fill(&next, 2.5, 2.5, 3, 1, 0, 0x99887766)
+	let mut kept = raster.NewFrame(6, 4)
+	raster.Paint(&kept, last, assets())
+	let mut dmg = scene.NoDamage()
+	scene.Diff(&dmg, last, next)
+	raster.PaintDamage(&kept, next, assets(), dmg)
+	let mut fresh = raster.NewFrame(6, 4)
+	raster.Paint(&fresh, next, assets())
+	out = out + "\ndamage:\(dmg.Whole):\(dmg.Rects.Len()):\(kept.Pix == fresh.Pix):" + frame(kept)
+	let mut clearNext = scene.New(0x000000ff)
+	scene.Fill(&clearNext, 0, 0, 4, 4, 0, 0x11223344)
+	let mut dmg2 = scene.NoDamage()
+	scene.Diff(&dmg2, last, clearNext)
+	out = out + "\nclear:\(dmg2.Whole):\(dmg2.Rects.Len()):" + frame(fresh)
+	out
+}

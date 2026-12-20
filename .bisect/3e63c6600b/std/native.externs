@@ -1,0 +1,635 @@
+# native.externs: the native bodies of this module's Go-bound externs, in
+# compiler/nativert's ParseRows shape (docs/specs/native-backend/std-externs.md).
+# Any module that declares Go-bound externs may ship this file at its root;
+# std's is this one.
+#
+# An Ergo row is three tab-separated fields: the extern (the IR pcall's Go
+# package path, ".", the function), the std package, and the function of it
+# that replaces the call on the native route, with the extern's parameters and
+# results. A c row is the extern, c, the runtime symbol (compiler/nativert,
+# ergo_std.c), and its parameters and results in the IR's spelling,
+# comma-separated. An extern whose Ergo body serves both routes has no row: its
+# function is ordinary Ergo. The law that holds each row's function equal to
+# the Go binding is in native.laws; a runtime primitive's extern is there too,
+# with the primitive named; one with no c row here waits on the native
+# lowering (the spec names why).
+strconv.FormatInt	strconv	formatInt
+strconv.FormatUint	strconv	formatUint
+strconv.Itoa	strconv	itoa
+strconv.FormatBool	strconv	formatBool
+github.com/cevr/ergo/runtime/v1.StrconvAppendInt	strconv	appendInt
+github.com/cevr/ergo/runtime/v1.StrconvAppendUint	strconv	appendUint
+github.com/cevr/ergo/runtime/v1.StrconvAtoi	strconv	atoi
+github.com/cevr/ergo/runtime/v1.StrconvParseInt	strconv	parseInt
+github.com/cevr/ergo/runtime/v1.StrconvUnquote	strconv	unquote
+strconv.Quote	strconv	quote
+strconv.QuoteRune	strconv	quoteRune
+strconv.FormatFloat	strconv	formatFloatGo
+github.com/cevr/ergo/runtime/v1.FSMapFile	fs	mapFileHost
+github.com/cevr/ergo/runtime/v1.FSMapBounded	fs	mapBoundedHost
+github.com/cevr/ergo/runtime/v1.FSSameAs	fs	sameAsHost
+github.com/cevr/ergo/runtime/v1.FSLstatEntry	fs	lstatEntryHost
+github.com/cevr/ergo/runtime/v1.FSScanDir	fs	scanDirHost
+github.com/cevr/ergo/runtime/v1.FSReadDirPage	fs	readDirPageHost
+github.com/cevr/ergo/runtime/v1.FSIsLink	fs	isLinkHost
+github.com/cevr/ergo/runtime/v1.FSReadlink	fs	readlinkHost
+github.com/cevr/ergo/runtime/v1.FSSymlink	fs	symlinkHost
+github.com/cevr/ergo/runtime/v1.FSResolve	fs	resolveHost
+github.com/cevr/ergo/runtime/v1.FSLockFile	fs	lockFileHost
+github.com/cevr/ergo/runtime/v1.FSSameFile	fs	sameFileHost
+github.com/cevr/ergo/runtime/v1.UTF8DecodeRuneInString	utf8	decodeRune
+unicode/utf8.DecodeRuneInString	utf8	decodeRunePair
+unicode/utf8.RuneCountInString	utf8	runeCount
+unicode/utf8.ValidString	utf8	validString
+unicode/utf8.ValidRune	utf8	validRune
+unicode/utf8.RuneLen	utf8	runeLen
+github.com/cevr/ergo/runtime/v1.UTF8AppendRune	utf8	appendRune
+unicode.IsLetter	utf8	isLetter
+unicode.IsDigit	utf8	isDigit
+unicode.IsUpper	utf8	isUpper
+unicode.IsPunct	utf8	isPunct
+unicode.IsSymbol	utf8	isSymbol
+unicode.IsSpace	utf8	isSpace
+strings.HasPrefix	strings	hasPrefix
+strings.HasSuffix	strings	hasSuffix
+strings.TrimPrefix	strings	trimPrefix
+strings.TrimSuffix	strings	trimSuffix
+strings.IndexByte	strings	indexByte
+strings.LastIndex	strings	lastIndex
+strings.Contains	strings	contains
+strings.ContainsRune	strings	containsRune
+strings.IndexAny	strings	indexAny
+strings.LastIndexAny	strings	lastIndexAny
+strings.Compare	strings	compare
+strings.Split	strings	split
+github.com/cevr/ergo/runtime/v1.StringsJoin	strings	join
+path/filepath.Clean	filepath	clean
+path/filepath.Split	filepath	split
+path/filepath.Base	filepath	base
+path/filepath.Dir	filepath	dir
+path/filepath.IsAbs	filepath	isAbs
+github.com/cevr/ergo/runtime/v1.FilepathJoin	filepath	join
+github.com/cevr/ergo/runtime/v1.FilepathExt	filepath	ext
+github.com/cevr/ergo/runtime/v1.FilepathRel	filepath	rel
+path/filepath.Match	filepath	matchName
+crypto/sha256.Sum256	sha256	sum256
+crypto/sha512.Sum512	sha512	sum512Of
+strings.SplitN	strings	splitN
+strings.Fields	strings	fields
+strings.TrimSpace	strings	trimSpace
+strings.TrimLeft	strings	trimLeft
+strings.TrimRight	strings	trimRight
+strings.ReplaceAll	strings	replaceAll
+strings.Repeat	strings	repeat
+strings.ToValidUTF8	strings	toValidUTF8
+strings.ToLower	strings	toLower
+strings.ToUpper	strings	toUpper
+strings.EqualFold	strings	equalFold
+math/bits.Len64	bits	len64
+math/bits.OnesCount	bits	onesCount
+math/bits.TrailingZeros	bits	trailingZeros
+math/bits.LeadingZeros	bits	leadingZeros
+math/bits.Len	bits	lenUint
+math/bits.RotateLeft64	bits	rotateLeft64
+math/bits.RotateLeft32	bits	rotateLeft32
+github.com/cevr/ergo/runtime/v1.BitsAdd64	bits	add64
+github.com/cevr/ergo/runtime/v1.BitsSub64	bits	sub64
+math/bits.Sub64	bits	sub64
+math.Abs	math	abs
+math.IsNaN	math	isNaN
+math.IsInf	math	isInf
+math.Inf	math	inf
+math.NaN	math	nan
+math.Trunc	math	trunc
+math.Floor	math	floor
+math.Ceil	math	ceil
+math.Round	math	round
+math.Sin	math	sinBody
+math.Cos	math	cosBody
+math.Tan	math	tanBody
+math.Atan	math	atanBody
+math.Asin	math	asinBody
+math.Acos	math	acosBody
+math.Atan2	math	atan2Body
+math.Cbrt	math	cbrtBody
+math.Mod	math	modBody
+# Differs from Go on purpose: Exp, Log, Log2, Log10 and Pow are ARM's table-driven
+# routines and Hypot Borges's fused sqrt, under 1 ulp of the exact result and the same
+# bits on every target (ElementaryIsWithinAnUlpOfTheReference, ElementaryIsMonotonic).
+# Go's results depend on the machine (amd64 assembly for Exp, Log and Hypot, its Exp
+# switching on the CPU's FMA, arm64's fused multiply-adds) and are off by more than an
+# ulp in places; the routes agree within an ulp wherever Go is (ElementaryIsNearGo).
+math.Exp	math	expBody
+math.Log	math	logBody
+math.Log2	math	log2Body
+math.Log10	math	log10Body
+math.Pow	math	powBody
+math.Hypot	math	hypotBody
+hash/crc32.ChecksumIEEE	crc32	checksumBody
+sort.SearchInts	slices	searchInts
+github.com/cevr/ergo/runtime/v1.SlicesSort	slices	sortBody
+github.com/cevr/ergo/runtime/v1.SlicesSortFunc	slices	sortFuncBody
+github.com/cevr/ergo/runtime/v1.SlicesSortStableFunc	slices	sortStableFuncBody
+github.com/cevr/ergo/runtime/v1.SlicesDelete	slices	deleteBody
+slices.Clip	slices	clipBody
+slices.Grow	slices	growBody
+github.com/cevr/ergo/runtime/v1.JSONAppendQuoted	json	appendQuotedBody
+github.com/cevr/ergo/runtime/v1.JSONAppendQuotedBytes	json	appendQuotedBytesBody
+github.com/cevr/ergo/runtime/v1.JSONAppendInt	json	appendIntBody
+github.com/cevr/ergo/runtime/v1.JSONAppendUint	json	appendUintBody
+github.com/cevr/ergo/runtime/v1.JSONAppendBool	json	appendBoolBody
+github.com/cevr/ergo/runtime/v1.JSONIsNumber	json	isNumberBody
+github.com/cevr/ergo/runtime/v1.JSONAppendFloat	json	appendFloat
+github.com/cevr/ergo/runtime/v1.Cursor	json	nativeCursor
+github.com/cevr/ergo/runtime/v1.JSONOpen	json	openBody
+github.com/cevr/ergo/runtime/v1.JSONOpenChecked	json	openCheckedBody
+github.com/cevr/ergo/runtime/v1.JSONSettle	json	settleTextBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCTagged	rpc	taggedBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCTagOf	rpc	tagOfBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCExact	rpc	exactBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCExactUint	rpc	exactUintBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCRequest	rpc	requestBody
+github.com/cevr/ergo/runtime/v1.ConfigFlagKey	config	flagKeyBody
+github.com/cevr/ergo/runtime/v1.BuildInFold	build	inFoldBody
+github.com/cevr/ergo/runtime/v1.BuildKnown	build	knownBody
+github.com/cevr/ergo/runtime/v1.BuildHole	build	holeBody
+github.com/cevr/ergo/runtime/v1.SlicesClone	slices	cloneBody
+github.com/cevr/ergo/runtime/v1.SlicesConcat	slices	concatBody
+github.com/cevr/ergo/runtime/v1.SlicesRepeat	slices	repeatBody
+github.com/cevr/ergo/runtime/v1.SlicesTake	slices	takeAtBody
+slices.Clone	slices	cloneBody
+github.com/cevr/ergo/runtime/v1.MapsClone	slices	mapCloneBody
+maps.Clone	slices	mapCloneBody
+github.com/cevr/ergo/runtime/v1.SlicesReverse	slices	reverseBody
+github.com/cevr/ergo/runtime/v1.StringsHint	strings	hintBody
+github.com/cevr/ergo/runtime/v1.StringsBorrow	strings	borrowBody
+github.com/cevr/ergo/runtime/v1.StringsGive	strings	giveBody
+github.com/cevr/ergo/runtime/v1/digest.HexEncode	hex	encode
+github.com/cevr/ergo/runtime/v1/digest.HexDecode	hex	decode
+github.com/cevr/ergo/runtime/v1.OSHomeDir	os	homeDirBody
+github.com/cevr/ergo/runtime/v1.OSCacheDir	os	cacheDirBody
+github.com/cevr/ergo/runtime/v1.OSConfigDir	os	configDirBody
+github.com/cevr/ergo/runtime/v1.OSExecutable	os	executableBody
+os.Getwd	os	getwdHost
+github.com/cevr/ergo/runtime/v1.TimeTruncate	time	truncateBody
+github.com/cevr/ergo/runtime/v1.TimeRound	time	roundBody
+github.com/cevr/ergo/runtime/v1.TimeFormat	time	formatBody
+github.com/cevr/ergo/runtime/v1.TimeParse	time	parseBody
+github.com/cevr/ergo/runtime/v1.TimeAppendUTC	time	appendUTCBody
+github.com/cevr/ergo/runtime/v1.TimeCount	time	count
+github.com/cevr/ergo/runtime/v1.TimeDurationText	time	durationText
+github.com/cevr/ergo/runtime/v1.TimeParseDuration	time	parseDuration
+github.com/cevr/ergo/runtime/v1.IORead	io	readBody
+github.com/cevr/ergo/runtime/v1.IOLines	io	linesBody
+strings.Index	c	ergo_std_find_substring	string,string	int
+strings.Count	c	ergo_std_count_substring	string,string	int
+math/bits.OnesCount64	c	ergo_std_ones_count64	uint64	int
+math/bits.TrailingZeros64	c	ergo_std_trailing_zeros64	uint64	int
+math/bits.LeadingZeros64	c	ergo_std_leading_zeros64	uint64	int
+github.com/cevr/ergo/runtime/v1.BitsMul64	c	ergo_std_mul64	uint64,uint64	uint64,uint64
+math/bits.Mul64	c	ergo_std_mul64	uint64,uint64	uint64,uint64
+github.com/cevr/ergo/runtime/v1.BitsDiv64	c	ergo_std_div64	uint64,uint64,uint64	uint64,uint64
+math.Float64bits	c	ergo_std_float64_bits	float64	uint64
+math.Float64frombits	c	ergo_std_float64_frombits	uint64	float64
+math.Float32bits	c	ergo_std_float32_bits	float32	uint32
+math.Float32frombits	c	ergo_std_float32_frombits	uint32	float32
+math.Sqrt	c	ergo_std_sqrt	float64	float64
+math.FMA	c	ergo_std_fma	float64,float64,float64	float64
+github.com/cevr/ergo/runtime/v1.StringsSlice	c	ergo_std_str_slice	string,int,int	string
+github.com/cevr/ergo/runtime/v1.StringsBytes	c	ergo_std_str_bytes	string	[]uint8
+github.com/cevr/ergo/runtime/v1.StringsBuilderAppend	c	ergo_std_append_str	[]uint8,string	[]uint8
+github.com/cevr/ergo/runtime/v1.StringsBuilderAppendBytes	c	ergo_std_append_bytes	[]uint8,[]uint8	[]uint8
+github.com/cevr/ergo/runtime/v1.StringsBuilderAppendFrom	c	ergo_std_append_from	[]uint8,int,int	[]uint8
+github.com/cevr/ergo/runtime/v1.StringsBuilderGrow	c	ergo_std_grow_bytes	[]uint8,int	[]uint8
+github.com/cevr/ergo/runtime/v1.StringsBuilderText	c	ergo_std_bytes_text	[]uint8	string
+github.com/cevr/ergo/runtime/v1.UTF8String	c	ergo_std_bytes_text	[]uint8	string
+github.com/cevr/ergo/runtime/v1.UTF8RuneText	c	ergo_std_rune_text	int32	string
+github.com/cevr/ergo/runtime/v1.CivilText	c	ergo_std_bytes_text	[]uint8	string
+github.com/cevr/ergo/runtime/v1.CivilBuffer	civil	civilBuffer
+github.com/cevr/ergo/runtime/v1.FSHostReadFile	c	ergo_fs_read_file	string	string,int
+github.com/cevr/ergo/runtime/v1.FSHostReadDir	c	ergo_fs_read_dir	string	[]string,int
+github.com/cevr/ergo/runtime/v1.FSHostStat	c	ergo_fs_stat	string	int,int,int,int,int
+github.com/cevr/ergo/runtime/v1.FSHostLstat	c	ergo_fs_lstat	string	int,int,int,int,int
+github.com/cevr/ergo/runtime/v1.FSHostConfine	c	ergo_fs_confine	string,string	string,bool
+github.com/cevr/ergo/runtime/v1.FSHostConfineLast	c	ergo_fs_confine_last	string,string	string,bool
+github.com/cevr/ergo/runtime/v1.OSArgs	c	ergo_os_args		[]string
+github.com/cevr/ergo/runtime/v1.OSHasEnv	c	ergo_os_has_env	string	bool
+github.com/cevr/ergo/runtime/v1.OSGetenv	c	ergo_os_getenv	string	string
+github.com/cevr/ergo/runtime/v1.OSEnvEntries	c	ergo_os_env_entries		[]string
+github.com/cevr/ergo/runtime/v1.OSHostGetwd	c	ergo_os_getcwd		string,int
+github.com/cevr/ergo/runtime/v1.OSPid	c	ergo_os_getpid		int
+github.com/cevr/ergo/runtime/v1.OSNumCPU	c	ergo_os_num_cpu		int
+github.com/cevr/ergo/runtime/v1.OSHostExecutable	c	ergo_os_executable		string,int
+os.Getpagesize	c	ergo_os_pagesize		int
+github.com/cevr/ergo/runtime/v1.OSHostStatfs	c	ergo_os_statfs	string	int64,int64,int64,int64,int
+github.com/cevr/ergo/runtime/v1.OSHostGetfsstat	c	ergo_os_getfsstat		[]string,[]int64,int
+github.com/cevr/ergo/runtime/v1.TimeHostNow	c	ergo_time_host_now		int64,int64,int64
+github.com/cevr/ergo/runtime/v1.TimeHostMono	c	ergo_time_host_mono		int64
+github.com/cevr/ergo/runtime/v1.IOHostReadAll	c	ergo_io_read_all		string,int
+github.com/cevr/ergo/runtime/v1.IOHostRead	c	ergo_io_read_chunk	int	string,int
+github.com/cevr/ergo/runtime/v1.IOHostLine	c	ergo_io_line		string,int,int
+github.com/cevr/ergo/runtime/v1.IOStdinIsTerminal	c	ergo_io_stdin_is_terminal		bool
+github.com/cevr/ergo/runtime/v1.IOIsTerminal	c	ergo_io_is_terminal		bool
+github.com/cevr/ergo/runtime/v1.FSHostWriteFile	c	ergo_fs_write_file	string,string,int,int	int
+github.com/cevr/ergo/runtime/v1.FSHostFileOp	c	ergo_fs_file_op	int,string,int,int	int,int
+github.com/cevr/ergo/runtime/v1.FSHostMkdir	c	ergo_fs_mkdir	string,int	int
+github.com/cevr/ergo/runtime/v1.FSHostChmod	c	ergo_fs_chmod	string,int	int
+github.com/cevr/ergo/runtime/v1.FSHostRename	c	ergo_fs_rename	string,string	int
+github.com/cevr/ergo/runtime/v1.FSHostLink	c	ergo_fs_link	string,string	int
+github.com/cevr/ergo/runtime/v1.FSHostExchange	c	ergo_fs_exchange	string,string	int
+github.com/cevr/ergo/runtime/v1.FSHostCloneFile	c	ergo_fs_clone	string,string	int,int
+github.com/cevr/ergo/runtime/v1.FSHostRemove	c	ergo_fs_remove	string	int
+github.com/cevr/ergo/runtime/v1.IOEprint	c	ergo_io_eprint	string	
+github.com/cevr/ergo/runtime/v1.IOLinesFailed	c	ergo_io_lines_failed	string	
+github.com/cevr/ergo/runtime/v1.IOStderrIsTerminal	c	ergo_io_stderr_is_terminal		bool
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRun	c	ergo_exec_run	string	int,string,string,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecAlive	c	ergo_exec_alive	int,int64	bool
+github.com/cevr/ergo/runtime/v1/exec.ExecKill	c	ergo_exec_kill	int,int64,int64	
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunIn	c	ergo_exec_run_in	string,string	int,string,string,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostSpawn	c	ergo_exec_spawn	string	int,int64,int,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPollDetached	c	ergo_exec_poll_detached	int,int64	int,int,int,bool,string
+github.com/cevr/ergo/runtime/v1/exec.ExecHostWaitDetached	c	ergo_exec_wait_detached	int,int64	int,int,int,bool,string
+github.com/cevr/ergo/runtime/v1/exec.ExecHostReplace	c	ergo_exec_replace	string	int,int
+github.com/cevr/ergo/runtime/v1.TermHostEnter	c	ergo_term_enter	int	bool
+github.com/cevr/ergo/runtime/v1.TermLeave	c	ergo_term_leave		
+github.com/cevr/ergo/runtime/v1.TermHostSize	c	ergo_term_size	int	int,int,bool
+github.com/cevr/ergo/runtime/v1.TermDrop	c	ergo_term_drop	int	
+github.com/cevr/ergo/runtime/v1/signal.TermHostPeek	c	ergo_term_peek	int	string,bool,bool,int
+github.com/cevr/ergo/runtime/v1/signal.TermHostPoll	c	ergo_term_poll	int,int64	bool,bool,bool,bool
+github.com/cevr/ergo/runtime/v1/signal.TermHostWake	c	ergo_term_wake		
+github.com/cevr/ergo/runtime/v1/exec.ExecRun	exec	runBody
+github.com/cevr/ergo/runtime/v1/exec.ExecRunIn	exec	runInBody
+github.com/cevr/ergo/runtime/v1/exec.ExecSpawn	exec	spawnBody
+github.com/cevr/ergo/runtime/v1/exec.ExecPollDetached	exec	pollBody
+github.com/cevr/ergo/runtime/v1/exec.ExecWaitDetached	exec	waitBody
+github.com/cevr/ergo/runtime/v1/exec.ExecReplace	exec	replaceBody
+github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec	confineBody
+github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec	confineSinkBody
+github.com/cevr/ergo/runtime/v1/exec.Running	t	running
+github.com/cevr/ergo/runtime/v1/exec.RunningReader	t	running
+github.com/cevr/ergo/runtime/v1/exec.Running.Pid	c	ergo_exec_running_pid	h	int
+github.com/cevr/ergo/runtime/v1/exec.Running.Wait	c	ergo_exec_running_wait	h	int
+github.com/cevr/ergo/runtime/v1/exec.Running.Stop	c	ergo_exec_running_stop	h	int
+github.com/cevr/ergo/runtime/v1/exec.Running.Close	c	ergo_exec_running_close	h	
+github.com/cevr/ergo/runtime/v1/exec.Running.Lines	exec	linesBody
+github.com/cevr/ergo/runtime/v1/exec.Running.Chunks	exec	chunksBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStart	exec	startBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartIn	exec	startInBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive	exec	startInteractiveBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractiveIn	exec	startInteractiveInBody
+github.com/cevr/ergo/runtime/v1/exec.ExecReplay	exec	replayBody
+github.com/cevr/ergo/runtime/v1/exec.ExecHostStart	c	ergo_exec_start	string,bool,int64,string	h,int,int,int,string
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningNext	c	ergo_exec_running_next	h	string,bool,bool
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningReader	c	ergo_exec_running_reader	h	h
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningUnread	c	ergo_exec_running_unread	h,string,bool	
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningWriteStdin	c	ergo_exec_running_write_stdin	h,string	int,int,string,string
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningCloseStdin	c	ergo_exec_running_close_stdin	h	int,int,string,string
+github.com/cevr/ergo/runtime/v1/exec.ExecHostReplay	c	ergo_exec_replay	[]string,[]int,int,bool	h
+github.com/cevr/ergo/runtime/v1.TermEnterRaw	term	enterRawBody
+github.com/cevr/ergo/runtime/v1.TermEnterNoEcho	term	enterNoEchoBody
+github.com/cevr/ergo/runtime/v1.TermGetSize	term	sizeBody
+github.com/cevr/ergo/runtime/v1/signal.TermPeek	term	peekBody
+github.com/cevr/ergo/runtime/v1.ContextBound	log	contextBoundBody
+github.com/cevr/ergo/runtime/v1.ContextValue	log	contextValueBody
+github.com/cevr/ergo/runtime/v1.ContextPairs	log	contextPairsBody
+# Runtime types (t rows: PATH.NAME, t, the runtime kind) and the handle
+# operations nb2 lowers by its handle contract (compiler/nb2/fromcheck
+# handles.ergo): a c row keyed by a handle type's Go target and an
+# operation, its parameters spelled h (the handle), desc (the held type's
+# descriptor) or the next argument, and its result a value or
+# status:S0/S1/… (status k means Sk: ok, Some, None or a failure's name), or
+# a record the handle type's package declares (Reading).
+github.com/cevr/ergo/runtime/v1.Ref	t	cell
+github.com/cevr/ergo/runtime/v1/redacted.Redacted	t	secret
+github.com/cevr/ergo/runtime/v1.Queue	t	queue
+github.com/cevr/ergo/runtime/v1.OpenQueue	t	openqueue
+github.com/cevr/ergo/runtime/v1.Exit	t	exit
+github.com/cevr/ergo/runtime/v1.Set	t	taskset
+github.com/cevr/ergo/runtime/v1.Timeline	t	timeline
+github.com/cevr/ergo/runtime/v1.Mapped	t	mapped
+github.com/cevr/ergo/runtime/v1.AlarmClock	t	alarms
+github.com/cevr/ergo/runtime/v1.Deadline	t	deadline
+github.com/cevr/ergo/runtime/v1.TestDirectory	t	testdir
+github.com/cevr/ergo/runtime/v1.NewRef	c	ergo_ref_new	desc,T	h
+github.com/cevr/ergo/runtime/v1.RefModify	c	ergo_ref_modify	h,func	R
+github.com/cevr/ergo/runtime/v1.Ref.Get	c	ergo_ref_get	h	T
+github.com/cevr/ergo/runtime/v1.Ref.Set	c	ergo_ref_set	h,T	
+github.com/cevr/ergo/runtime/v1.Ref.Update	c	ergo_ref_update	h,func(T)T	
+github.com/cevr/ergo/runtime/v1.Int64	t	cell
+github.com/cevr/ergo/runtime/v1.Bool	t	cell
+github.com/cevr/ergo/runtime/v1.NewInt64	c	ergo_atomic_new_int64	int64	h
+github.com/cevr/ergo/runtime/v1.Int64.Load	c	ergo_atomic_int64_load	h	int64
+github.com/cevr/ergo/runtime/v1.Int64.Store	c	ergo_atomic_int64_store	h,int64	
+github.com/cevr/ergo/runtime/v1.Int64.Add	c	ergo_atomic_int64_add	h,int64	int64
+github.com/cevr/ergo/runtime/v1.Int64.Swap	c	ergo_atomic_int64_swap	h,int64	int64
+github.com/cevr/ergo/runtime/v1.Int64.CompareAndSwap	c	ergo_atomic_int64_compare_and_swap	h,int64,int64	bool
+github.com/cevr/ergo/runtime/v1.NewBool	c	ergo_atomic_new_bool	bool	h
+github.com/cevr/ergo/runtime/v1.Bool.Load	c	ergo_atomic_bool_load	h	bool
+github.com/cevr/ergo/runtime/v1.Bool.Store	c	ergo_atomic_bool_store	h,bool	
+github.com/cevr/ergo/runtime/v1.Bool.Swap	c	ergo_atomic_bool_swap	h,bool	bool
+github.com/cevr/ergo/runtime/v1.Bool.CompareAndSwap	c	ergo_atomic_bool_compare_and_swap	h,bool,bool	bool
+github.com/cevr/ergo/runtime/v1/redacted.NewRedacted	c	ergo_redacted_new	desc,T	h
+github.com/cevr/ergo/runtime/v1/redacted.Redacted.Reveal	c	ergo_redacted_reveal	h	T
+github.com/cevr/ergo/runtime/v1.New	c	ergo_queue_new	desc,int	h
+github.com/cevr/ergo/runtime/v1.NewOpen	c	ergo_queue_new	desc,int	h
+github.com/cevr/ergo/runtime/v1.Queue.Push	c	ergo_queue_push	h,T	status:ok/Closed
+github.com/cevr/ergo/runtime/v1.Queue.Offer	c	ergo_queue_offer	h,T	status:ok/Closed/Full
+github.com/cevr/ergo/runtime/v1.Queue.Pop	c	ergo_queue_pop	h	status:ok/Closed,T
+github.com/cevr/ergo/runtime/v1.Queue.Poll	c	ergo_queue_poll	h	status:Some/None,T
+github.com/cevr/ergo/runtime/v1.Queue.Len	c	ergo_queue_len	h	int
+github.com/cevr/ergo/runtime/v1.Queue.Cap	c	ergo_queue_cap	h	int
+github.com/cevr/ergo/runtime/v1.Queue.Slide	c	ergo_queue_slide	h,T	status:None/Some/Closed,T
+github.com/cevr/ergo/runtime/v1.Queue.End	c	ergo_queue_end	h	
+github.com/cevr/ergo/runtime/v1.OpenQueue.Push	c	ergo_queue_push	h,T	status:ok
+github.com/cevr/ergo/runtime/v1.OpenQueue.Offer	c	ergo_queue_offer	h,T	status:ok/-/Full
+github.com/cevr/ergo/runtime/v1.OpenQueue.Pop	c	ergo_queue_pop	h	status:ok,T
+github.com/cevr/ergo/runtime/v1.OpenQueue.Poll	c	ergo_queue_poll	h	status:Some/None,T
+github.com/cevr/ergo/runtime/v1.OpenQueue.Len	c	ergo_queue_len	h	int
+github.com/cevr/ergo/runtime/v1.OpenQueue.Cap	c	ergo_queue_cap	h	int
+github.com/cevr/ergo/runtime/v1.NewTimeline	c	ergo_timeline_new	int64,int64	h
+github.com/cevr/ergo/runtime/v1.Timeline.Read	c	ergo_timeline_read	h	Reading
+github.com/cevr/ergo/runtime/v1.Timeline.Alarms	c	ergo_timeline_alarms	h	h
+github.com/cevr/ergo/runtime/v1.HostAlarms	c	ergo_alarms_host		h
+github.com/cevr/ergo/runtime/rt.Sleep	c	ergo_std_sleep	LiveScheduler,int64	
+github.com/cevr/ergo/runtime/v1.TestDirectory.Name	c	ergo_testdir_name	h	string
+github.com/cevr/ergo/runtime/v1.Timeline.Wait	c	ergo_timeline_wait	h,int64	
+github.com/cevr/ergo/runtime/v1.Timeline.Advance	c	ergo_timeline_advance	h,int64	
+github.com/cevr/ergo/runtime/v1.Timeline.Sleepers	c	ergo_timeline_sleepers	h	int
+github.com/cevr/ergo/runtime/v1.Deadline.Arm	c	ergo_deadline_arm	h,int64	
+github.com/cevr/ergo/runtime/v1.Deadline.Armed	c	ergo_deadline_armed	h	bool
+github.com/cevr/ergo/runtime/v1.Deadline.Stop	c	ergo_deadline_stop	h	
+github.com/cevr/ergo/runtime/v1.MachineFiringOn	c	ergo_machine_firing_on		
+github.com/cevr/ergo/runtime/v1.MachineFiringOff	c	ergo_machine_firing_off		
+github.com/cevr/ergo/runtime/v1.MachineTimerNotPositiveAt	machines	notPositiveBody
+github.com/cevr/ergo/runtime/v1.FSMapText	c	ergo_mapped_new	string	h
+github.com/cevr/ergo/runtime/v1.Mapped.Text	c	ergo_mapped_text	h	string
+github.com/cevr/ergo/runtime/v1.Mapped.Size	c	ergo_mapped_size	h	int
+github.com/cevr/ergo/runtime/v1.Mapped.PhysicalPath	c	ergo_mapped_physical_path	h	string
+github.com/cevr/ergo/runtime/v1.Mapped.Close	c	ergo_mapped_close	h	
+github.com/cevr/ergo/runtime/v1.FSClone	c	ergo_mapped_clone	string	string
+github.com/cevr/ergo/runtime/v1.FSHostOpenBounded	c	ergo_fs_open_bounded	string,int	string,int,int,int,int,string,int
+github.com/cevr/ergo/runtime/v1.FSHostMappedOf	c	ergo_mapped_of	string,int,int,string	h
+github.com/cevr/ergo/runtime/v1.FSHostMappedID	c	ergo_mapped_id	h	bool,int,int
+github.com/cevr/ergo/runtime/v1.FSHostLstatEntry	c	ergo_fs_lstat_entry	string	[]int,int,string
+github.com/cevr/ergo/runtime/v1.FSHostOwnership	c	ergo_fs_ownership	string	int,int,bool,int
+github.com/cevr/ergo/runtime/v1.FSHostDirPage	c	ergo_fs_dir_page	string,int64,int	[]string,[]int,int64,bool,int,string,string
+github.com/cevr/ergo/runtime/v1.FSHostResolve	c	ergo_fs_resolve	string	string,int,string
+github.com/cevr/ergo/runtime/v1.FSHostReadlink	c	ergo_fs_readlink	string	string,int,string
+github.com/cevr/ergo/runtime/v1.FSHostSymlink	c	ergo_fs_symlink	string,string	int,string
+github.com/cevr/ergo/runtime/v1.FSHostLockFile	c	ergo_fs_lock	string,int64	int,int,bool,string
+github.com/cevr/ergo/runtime/v1.FSUnlockFile	c	ergo_fs_unlock	int	
+github.com/cevr/ergo/runtime/v1.HostRoot	t	root
+github.com/cevr/ergo/runtime/v1.HostRoot.Name	c	ergo_root_name	h	string
+github.com/cevr/ergo/runtime/v1.HostRoot.ReadFile	fs	rootReadFile
+github.com/cevr/ergo/runtime/v1.HostRoot.ReadDir	fs	rootReadDir
+github.com/cevr/ergo/runtime/v1.HostRoot.Stat	fs	rootStat
+github.com/cevr/ergo/runtime/v1.HostRoot.Lstat	fs	rootLstat
+github.com/cevr/ergo/runtime/v1.HostRoot.Remove	fs	rootRemove
+github.com/cevr/ergo/runtime/v1.HostRoot.RemoveAll	fs	rootRemoveAll
+github.com/cevr/ergo/runtime/v1.FSOpenRoot	fs	openRootHost	acquire ergo_root_close
+github.com/cevr/ergo/runtime/v1.FSHostOpenRoot	c	ergo_root_open	string	h,int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootReadFile	c	ergo_root_read_file	h,string	string,int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootReadDir	c	ergo_root_read_dir	h,string	[]string,int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootStat	c	ergo_root_stat	h,string,bool	int,int,int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootRemove	c	ergo_root_remove	h,string	int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootRemoveAll	c	ergo_root_remove_all	h,string	int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	c	ergo_root_open_root	h,string	h,int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootWrite	c	ergo_root_write	h,string,string,int,int	int,int,string
+github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc	dieBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc	refuseBody
+github.com/cevr/ergo/runtime/v1.Queue.Values	queue	valuesBody
+github.com/cevr/ergo/runtime/v1/digest.Sha512Sum	sha512	sum512
+github.com/cevr/ergo/runtime/v1/digest.HmacSHA256	hmac	hmac256Body
+github.com/cevr/ergo/runtime/v1/digest.HmacSHA512	hmac	hmac512Body
+github.com/cevr/ergo/runtime/v1/digest.HmacEqual	hmac	equalBody
+github.com/cevr/ergo/runtime/v1/digest.HmacSHA1	hmac	hmac1Body
+github.com/cevr/ergo/runtime/v1/digest.HmacKeyState	hmac	keyStateBody
+github.com/cevr/ergo/runtime/v1/digest.HmacKeyedSum	hmac	keyedSumBody
+github.com/cevr/ergo/runtime/v1/digest.Sha1Sum	sha1	nativeSum
+github.com/cevr/ergo/runtime/v1.MathToInt8	math	toInt8Body
+github.com/cevr/ergo/runtime/v1.MathToInt16	math	toInt16Body
+github.com/cevr/ergo/runtime/v1.MathToInt32	math	toInt32Body
+github.com/cevr/ergo/runtime/v1.MathToUint8	math	toUint8Body
+github.com/cevr/ergo/runtime/v1.MathToUint16	math	toUint16Body
+github.com/cevr/ergo/runtime/v1.MathToUint32	math	toUint32Body
+github.com/cevr/ergo/runtime/v1.TzdataRelease	tz/iana	release
+github.com/cevr/ergo/runtime/v1.TzdataNames	tz/iana	names
+github.com/cevr/ergo/runtime/v1.TzdataZone	tz/iana	tzif
+github.com/cevr/ergo/runtime/v1.TzLawNames	tz/iana	names
+github.com/cevr/ergo/runtime/v1.TzLawZone	tz/iana	tzif
+github.com/cevr/ergo/runtime/v1.TzHostZone	tz/host	hostZoneBody
+github.com/cevr/ergo/runtime/v1.TzEnv	tz/host	hostEnvBody
+github.com/cevr/ergo/runtime/v1.TzHostLocal	tz/host	hostLocalBody
+github.com/cevr/ergo/runtime/v1/csv.CSVReadAll	csv	readAllBody
+github.com/cevr/ergo/runtime/v1/csv.CSVScan	csv	scanBody
+github.com/cevr/ergo/runtime/v1/csv.CSVFormat	csv	formatBody
+github.com/cevr/ergo/runtime/v1.TOMLParse	toml	parseBody
+github.com/cevr/ergo/runtime/v1/digest.Hasher	sha256	hasher
+github.com/cevr/ergo/runtime/v1/digest.Sha256New	sha256	newHasher
+github.com/cevr/ergo/runtime/v1/rand.Stream	rand	stream
+github.com/cevr/ergo/runtime/v1/rand.NewStream	rand	newStreamBody
+github.com/cevr/ergo/runtime/v1/rand.RandHostUint64	c	ergo_rand_u64		uint64
+github.com/cevr/ergo/runtime/v1/rand.RandHostIntN	rand	hostIntNBody
+github.com/cevr/ergo/runtime/v1/rand.RandHostFloat64	rand	hostFloat64Body
+github.com/cevr/ergo/runtime/v1/rand.RandSecureBytes	c	ergo_rand_bytes	int	string
+hash/crc32.Update	crc32	updateBody
+hash/crc32.Table	crc32	ieeeTableRef
+github.com/cevr/ergo/runtime/v1/digest.Base64StdEncode	base64	base64StdEncode
+github.com/cevr/ergo/runtime/v1/digest.Base64URLEncode	base64	base64URLEncode
+github.com/cevr/ergo/runtime/v1/digest.Base64StdDecode	base64	base64StdDecode
+github.com/cevr/ergo/runtime/v1/digest.Base64URLDecode	base64	base64URLDecode
+github.com/cevr/ergo/runtime/v1.SlicesInsert	slices	insertBody
+github.com/cevr/ergo/runtime/v1.TimeDivide	time	divideBody
+github.com/cevr/ergo/runtime/v1.TimeDurationISO	time	durationISO
+github.com/cevr/ergo/runtime/v1.TimeParseDurationISO	time	parseDurationISO
+github.com/cevr/ergo/runtime/v1.ConfigFlagName	config	flagNameBody
+github.com/cevr/ergo/runtime/v1.ConfigEnvName	config	envNameBody
+github.com/cevr/ergo/runtime/v1.ConfigEnvKey	config	envKeyBody
+github.com/cevr/ergo/runtime/v1.TOMLFromJSON	toml	fromJSONBody
+github.com/cevr/ergo/runtime/v1.OSErrnoGoText	os	ErrnoText
+github.com/cevr/ergo/runtime/v1.OSEnviron	os	environHost
+github.com/cevr/ergo/runtime/v1.OSGetwd	os	getwdHost
+github.com/cevr/ergo/runtime/v1.FSConfine	fs	confineHost
+github.com/cevr/ergo/runtime/v1.FSConfineLast	fs	confineLastHost
+github.com/cevr/ergo/runtime/v1.FSOpenTestRoot	fs	openTestRootHost
+github.com/cevr/ergo/runtime/v1.FSReadFile	fs	readFileHost
+github.com/cevr/ergo/runtime/v1.FSReadDir	fs	readDirHost
+github.com/cevr/ergo/runtime/v1.FSStat	fs	statHost
+github.com/cevr/ergo/runtime/v1.FSLstat	fs	lstatHost
+github.com/cevr/ergo/runtime/v1.FSMkdir	fs	mkdirHost
+github.com/cevr/ergo/runtime/v1.FSWriteFile	fs	writeFileHost
+github.com/cevr/ergo/runtime/v1.FSMkdirAll	fs	mkdirAllHost
+github.com/cevr/ergo/runtime/v1.FSWriteFileMode	fs	writeFileModeHost
+github.com/cevr/ergo/runtime/v1.FSMkdirAllMode	fs	mkdirAllModeHost
+github.com/cevr/ergo/runtime/v1.FSAppendFile	fs	appendFileHost
+github.com/cevr/ergo/runtime/v1.FSChmod	fs	chmodHost
+github.com/cevr/ergo/runtime/v1.FSRename	fs	renameHost
+github.com/cevr/ergo/runtime/v1.FSLink	fs	linkHost
+github.com/cevr/ergo/runtime/v1.FSExchange	fs	exchangeHost
+github.com/cevr/ergo/runtime/v1.FSRemove	fs	removeHost
+github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	c	ergo_vtimeline_new	int64,int64	h
+github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs	ownershipHost
+github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net	loopbackAddressBody
+github.com/cevr/ergo/runtime/v1/net.Listener	net	ListenerBody
+github.com/cevr/ergo/runtime/v1/net.Conn	net	ConnBody
+github.com/cevr/ergo/runtime/v1/net.NetListen	net	listenBody
+github.com/cevr/ergo/runtime/v1/net.NetDial	net	dialBody
+github.com/cevr/ergo/runtime/v1/net.NetHostSocket	c	ergo_net_socket	int,int	int,int
+github.com/cevr/ergo/runtime/v1/net.NetHostSetsockopt	c	ergo_net_setsockopt	int,int,int,int	int
+github.com/cevr/ergo/runtime/v1/net.NetHostBind	c	ergo_net_bind	int,string	int
+github.com/cevr/ergo/runtime/v1/net.NetHostListen	c	ergo_net_listen	int,int	int
+github.com/cevr/ergo/runtime/v1/net.NetHostAccept	c	ergo_net_accept	int	int,int
+github.com/cevr/ergo/runtime/v1/net.NetHostConnect	c	ergo_net_connect	int,string	int
+github.com/cevr/ergo/runtime/v1/net.NetHostRead	c	ergo_net_read	int,int	string,int
+github.com/cevr/ergo/runtime/v1/net.NetHostWrite	c	ergo_net_write	int,string	int,int
+github.com/cevr/ergo/runtime/v1/net.NetHostClose	c	ergo_net_close	int	int
+github.com/cevr/ergo/runtime/v1/net.NetHostSockname	c	ergo_net_sockname	int	string,int
+github.com/cevr/ergo/runtime/v1/net.NetHostPeername	c	ergo_net_peername	int	string,int
+github.com/cevr/ergo/runtime/v1/net.UnixListener	net	UnixListenerBody
+github.com/cevr/ergo/runtime/v1/net.UnixConn	net	UnixConnBody
+github.com/cevr/ergo/runtime/v1/net.NetListenUnix	net	listenUnixBody
+github.com/cevr/ergo/runtime/v1/net.NetDialUnix	net	dialUnixBody
+github.com/cevr/ergo/runtime/v1/net.NetHostSendFDs	c	ergo_net_send_fds	int,string,string	int,int
+github.com/cevr/ergo/runtime/v1/net.NetHostRecvFDs	c	ergo_net_recv_fds	int,int,int	string,string,int,int
+github.com/cevr/ergo/runtime/v1/net.FD	net	fdBody
+github.com/cevr/ergo/runtime/v1/net.NetAdoptFD	net	adoptFDBody
+github.com/cevr/ergo/runtime/v1/net.NetOpenFileFD	net	openFileFDBody
+github.com/cevr/ergo/runtime/v1/net.NetHostDup	c	ergo_net_dup	int	int,int
+github.com/cevr/ergo/runtime/v1/net.NetHostKind	c	ergo_net_kind	int	int,int
+github.com/cevr/ergo/runtime/v1/net.NetHostOpenFile	c	ergo_net_open_file	string	int,int,int
+github.com/cevr/ergo/runtime/v1/net.PipeNet	nettest	nativePipeBody
+github.com/cevr/ergo/runtime/v1/net.NetNewPipe	nettest	nativeNewPipe
+github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http	decodePathBody
+github.com/cevr/ergo/runtime/v1/http.HTTPListen	http	listenBody
+github.com/cevr/ergo/runtime/v1/http.HTTPDo	http	sendBody
+github.com/cevr/ergo/runtime/v1/http.HTTPDoInto	http	sendIntoBody
+github.com/cevr/ergo/runtime/v1/http.HTTPIntoFile	http	nativeIntoFile
+github.com/cevr/ergo/runtime/v1/http.BodyFile	http	bodyFileBody
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocal	http	fetchnativeLocal
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocalInto	http	fetchnativeLocalInto
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemote	http	fetchRemoteBody
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto	http	fetchRemoteIntoBody
+github.com/cevr/ergo/runtime/v1/http.HTTPServe	http	serveBody
+github.com/cevr/ergo/runtime/v1/http.Exchange	http	exchangeBody
+github.com/cevr/ergo/runtime/v1/signal.SignalNumber	c	ergo_signal_number	int	int
+github.com/cevr/ergo/runtime/v1/signal.SignalWatch	c	ergo_signal_watch	h,[]int	int
+github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	c	ergo_signal_unwatch	int	
+github.com/cevr/ergo/runtime/v1/rpc.RPCExits	rpc	exitsBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCExitLines	rpc	exitLinesBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCReadExit	rpc	readExitBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCParse	rpc	parseBody
+github.com/cevr/ergo/runtime/v1.ExploreReplay	explore	replayBody
+github.com/cevr/ergo/runtime/v1.FS	embed	tree
+github.com/cevr/ergo/runtime/v1.NewEmptyFS	embed	newEmpty
+github.com/cevr/ergo/runtime/v1.AllocsPerRun	c	ergo_std_allocs_per_run	int,func()	int
+github.com/cevr/ergo/runtime/v1.ActorNoTimer	actor	noTimerBody
+github.com/cevr/ergo/runtime/v1.ActorHoldPin	actor	pinBody
+github.com/cevr/ergo/runtime/v1.ActorHoldDepth	actor	holdDepthBody
+github.com/cevr/ergo/runtime/v1.HookAt	testing	atBody
+github.com/cevr/ergo/runtime/v1.HookPoint	testing	pointBody
+github.com/cevr/ergo/runtime/v1.RecordCaseEvidence	testing	recordBody
+github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp	keyStateBody
+github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp	hotpNumberBody
+github.com/cevr/ergo/runtime/v1/sql.SQLPool	sql	hostnativePool
+github.com/cevr/ergo/runtime/v1/sql.SQLOpen	sql	hostnativeOpen
+github.com/cevr/ergo/runtime/v1/sql.SQLExec	sql	execBody
+github.com/cevr/ergo/runtime/v1/sql.SQLQuery	sql	queryBody
+github.com/cevr/ergo/runtime/v1/sql.SQLBegin	sql	beginBody
+github.com/cevr/ergo/runtime/v1/sql.SQLTxExec	sql	txExecBody
+github.com/cevr/ergo/runtime/v1/sql.SQLTxQuery	sql	txQueryBody
+github.com/cevr/ergo/runtime/v1/sql.SQLCommit	sql	commitBody
+github.com/cevr/ergo/runtime/v1/sql.SQLRollback	sql	rollbackBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc	nextIDBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc	callBody
+github.com/cevr/ergo/runtime/v1/exec.Pipe	exec	ptynativePipeBody
+github.com/cevr/ergo/runtime/v1/exec.ExecOpenPipe	exec	ptynativeOpenPipe
+github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe	exec	ptynativeReattachPipe
+github.com/cevr/ergo/runtime/v1.TasksRace	tasks	raceBody
+syscall.Open	c	ergo_exec_pipe_sys_open	string,int,uint32	int
+syscall.Read	c	ergo_exec_pipe_sys_read	int,[]uint8	int
+syscall.Write	c	ergo_exec_pipe_sys_write	int,[]uint8	int
+github.com/cevr/ergo/runtime/v1.TaskLimitSteps	c	ergo_task_limit_steps	int	
+github.com/cevr/ergo/runtime/v1.PaceReading	c	ergo_alloc_reading		int64
+github.com/cevr/ergo/runtime/v1.PaceGiveBack	c	ergo_alloc_give_back		
+github.com/cevr/ergo/runtime/v1.PaceAtEdgesStart	pace	atedgesSetupNothing
+github.com/cevr/ergo/runtime/v1.TasksNewSupervisedSet	supervise	supervisedBody
+# std/actor's Actor is a native handle over compiler/nativert/actor.c
+# (docs/specs/native-backend/actor-rows.md rows 2, 2a, 2d and 3): its
+# cell's last drop releases the actor. start's row takes the machine
+# site's ErgoActorSpec, the first state's two words and decide's
+# environment (none when the site does not restart), which nb2's actor
+# lowering (AR-4) gives it; until then nb2 refuses each by name.
+github.com/cevr/ergo/runtime/v1.Actor	t	actor
+github.com/cevr/ergo/runtime/v1.MachineSupervise	c	ergo_actor_h_start	int,int,int,int	h
+github.com/cevr/ergo/runtime/v1.Actor.Send	c	ergo_actor_h_send	h,T	status:ok/Stopped
+github.com/cevr/ergo/runtime/v1.Actor.Stop	c	ergo_actor_h_stop	h	status:ok/F
+github.com/cevr/ergo/runtime/v1.ActorHalt	c	ergo_actor_h_halt	h	
+github.com/cevr/ergo/runtime/v1/exec.PTY	exec	ptyBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY	exec	ptynativeStartWithPTYBody
+github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY	exec	ptynativeSpawnWithPTYBody
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYStart	c	ergo_exec_spawn_pty	int,string,int64,string	h,int,int
+github.com/cevr/ergo/runtime/v1/process.ProcessStart	process	nativeStartProc
+github.com/cevr/ergo/runtime/v1/process.ChildProc	process	nativeChildProcBody
+github.com/cevr/ergo/runtime/v1.FSHostShmRawCreate	c	ergo_shm_create	int	h
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw	t	mapped
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Resize	c	ergo_shm_resize	h,int	int
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.DupFD	c	ergo_shm_fd	h	int
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Write	c	ergo_shm_write	h,int,string	int
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Close	c	ergo_shm_close	h	
+github.com/cevr/ergo/runtime/v1.FSHostShmCloseFD	c	ergo_net_close	int	int
+github.com/cevr/ergo/runtime/v1.FSHostShm	fs	shmBody
+github.com/cevr/ergo/runtime/v1.FSHostShmCreate	fs	shmCreateHost
+github.com/cevr/ergo/runtime/v1.GroupArgs	t	slots
+github.com/cevr/ergo/runtime/v1.NewUIArgs	c	ergo_slots_new		h
+github.com/cevr/ergo/runtime/v1.UIArgsPut	c	ergo_slots_put	h,desc,A	int
+github.com/cevr/ergo/runtime/v1.UIArgsSame	c	ergo_slots_same	h,desc,int,A	bool
+github.com/cevr/ergo/runtime/v1.UIArgsSet	c	ergo_slots_set	h,desc,int,A	
+github.com/cevr/ergo/runtime/v1.UIArgsPutAny	c	ergo_slots_put	h,desc,A	int
+github.com/cevr/ergo/runtime/v1.UIArgsSetAny	c	ergo_slots_set	h,desc,int,A	
+github.com/cevr/ergo/runtime/v1.UIArgsHas	c	ergo_slots_has	h,desc,int	bool
+github.com/cevr/ergo/runtime/v1.UIArgsAt	c	ergo_slots_at	h,desc,int	A
+github.com/cevr/ergo/runtime/v1.UIArgsFree	c	ergo_slots_free	h,int	
+github.com/cevr/ergo/runtime/v1.UIArgsHeld	c	ergo_slots_held	h	int
+github.com/cevr/ergo/runtime/v1.UITraced	c	ergo_ui_traced		bool
+github.com/cevr/ergo/runtime/v1.UITraceStep	c	ergo_ui_trace_step	string	
+github.com/cevr/ergo/runtime/v1/net.NetConfineUnix	net	confineUnixBody
+github.com/cevr/ergo/runtime/v1/profile.ProfileRegionsPath	profile	regionsPathBody
+github.com/cevr/ergo/runtime/v1/profile.ProfileWriteRegions	profile	writeRegionsBody
+github.com/cevr/ergo/runtime/v1/profile.ProfileRead	c	ergo_profile_host_read		status:ok/Off/NoCounter
+github.com/cevr/ergo/runtime/v1/profile.ProfileSample	c	ergo_profile_sample	string,[]string,string,string	status:ok/NoCounter/NotOnThisOs/Failed
+github.com/cevr/ergo/runtime/v1.Op	t	scriptop
+github.com/cevr/ergo/runtime/v1.NewOp	c	ergo_script_new_op	desc,string,string	h
+github.com/cevr/ergo/runtime/v1.Op.Answer	c	ergo_script_answer	h,F	
+github.com/cevr/ergo/runtime/v1.Op.Calls	c	ergo_script_calls	h	[]A
+github.com/cevr/ergo/runtime/v1.Op.Hold	c	ergo_script_hold	h	
+github.com/cevr/ergo/runtime/v1.Op.Release	c	ergo_script_release	h,F	
+github.com/cevr/ergo/runtime/v1.Op.Held	c	ergo_script_held	h	[]A
+github.com/cevr/ergo/runtime/v1.Op.Unread	c	ergo_script_unread	h	[]A
+github.com/cevr/ergo/runtime/v1.Op.WaitCall	c	ergo_script_wait_call	h	
+github.com/cevr/ergo/runtime/v1.ScriptUnanswered	c	ergo_script_unanswered		string
+github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	c	ergo_exec_running_wait	h,int64	int
+github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY	c	ergo_exec_pty_open		status:ok/Failed/Unsupported
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYOpen	c	ergo_exec_pty_open		int,int,string,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYReattach	c	ergo_exec_fd_dup	int	int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSize	c	ergo_exec_pty_size	int	int,int,int,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYResize	c	ergo_exec_pty_resize	int,int,int,int,int	int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYRead	c	ergo_exec_fd_read	int,int	string,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYWrite	c	ergo_exec_fd_write	int,string	int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeOpen	c	ergo_exec_pipe_open		int,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeReattach	c	ergo_exec_pipe_dup	int	int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeRead	c	ergo_exec_pipe_read	int,int	string,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeWrite	c	ergo_exec_pipe_write	int,string	int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostCloseFD	c	ergo_exec_fd_close	int	int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	c	ergo_exec_pty_spawn	int,string,string	status:ok
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	c	ergo_exec_detached_into_detached	h	int,int64,string,string,string,int,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	c	ergo_exec_detached_new	int,int,int64,string,bool,bool	h,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	c	ergo_exec_alive	int,int,int64,string	bool
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	c	ergo_exec_running_pid	h	int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	c	ergo_exec_detached_buffered_stdout	h	string
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	c	ergo_exec_detached_take_stdin	h	bool
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	c	ergo_exec_detached_close	int,int,int64,int,int	
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierState	c	ergo_exec_detached_info	int,int,int64	bool,int,int
+github.com/cevr/ergo/runtime/v1.TaskAlarm	t	taskalarm
+github.com/cevr/ergo/runtime/v1.TaskAlarm.Cancel	c	ergo_task_alarm_cancel	h	bool
+github.com/cevr/ergo/runtime/v1.TaskAlarm.Close	task	closeAlarm
+github.com/cevr/ergo/runtime/v1.TaskStopAfter	task	stopAfterBody

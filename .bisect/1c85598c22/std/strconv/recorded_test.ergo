@@ -1,0 +1,170 @@
+// Go's strconv answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go and Unicode
+// versions) by the scratch program of unit
+// STD-UTF8-CLASSES-AND-STRCONV-HOLD-RECORDED-GO-ANSWERS, whose text is in
+// that unit's round request. The texts asked about are authored lists;
+// the answers are Go's.
+
+import math
+import strings
+import utf8
+
+// goAnswersText is the recorded file; its comment lines name each kind
+// of line.
+let goAnswersText = embedded[string]("testdata/go-answers.txt")
+
+// recordedLines is the file's answer lines, each cut at its tabs.
+let recordedLines = answerLines(goAnswersText)
+
+// recordedPrint is the closed ranges, lo, hi pairs, on which Go's
+// strconv.IsPrint is true.
+let recordedPrint = printOf(recordedLines)
+
+func answerLines(text string) [][]string {
+	let mut out = [][]string{}
+	for line in strings.Split(text, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		out = out.Append(strings.Split(line, "\t"))
+	}
+	out
+}
+
+func printOf(lines [][]string) []rune {
+	let mut out = []rune{}
+	for f in lines {
+		if f[0] == "p" {
+			out = out.Append(rune(hexBits(f[1]))).Append(rune(hexBits(f[2])))
+		}
+	}
+	out
+}
+
+// hexBits is the number whose lower-case hex digits are s.
+func hexBits(s string) uint64 {
+	let mut v = uint64(0)
+	for i in 0..s.Len() {
+		let c = s[i]
+		let d = if c >= '0' && c <= '9' { uint64(c - '0') } else { uint64(c-'a') + uint64(10) }
+		v = v*uint64(16) + d
+	}
+	v
+}
+
+// hexText is the text whose bytes are the hex pairs of s; "-" is "".
+func hexText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	let mut b = MakeSlice[byte](0)
+	for i in 0..s.Len()/2 {
+		b = b.Append(byte(hexBits(s[2*i : 2*i+2])))
+	}
+	utf8.String(b)
+}
+
+// inRecorded reports whether r is in one of t's closed ranges lo, hi.
+func inRecorded(t []rune, r rune) bool {
+	let mut lo = 0
+	let mut hi = t.Len() / 2
+	for lo < hi {
+		let m = (lo + hi) / 2
+		if r < t[2*m] {
+			hi = m
+		} else if r > t[2*m+1] {
+			lo = m + 1
+		} else {
+			return true
+		}
+	}
+	false
+}
+
+// printAgreesOnEdges: isPrint equals the recorded ranges at each end of
+// each range of t and at the rune just outside it.
+func printAgreesOnEdges(t []rune) bool {
+	for i in 0..t.Len() {
+		let e = t[i]
+		for x in []rune{e - rune(1), e, e + rune(1)} {
+			if isPrint(x) != inRecorded(recordedPrint, x) {
+				return false
+			}
+		}
+	}
+	true
+}
+
+func unquoteAnswer(f func() string fails Malformed) string {
+	let v = f() catch {
+	case Malformed:
+		return "err"
+	}
+	"ok " + v
+}
+
+func parseAnswer(t string) string {
+	let x = ParseFloat(t) catch {
+	case Malformed as m:
+		return if m.Text == t { "malformed" } else { "malformed text " + m.Text }
+	case OutOfRange as o:
+		return if o.Text == t { "range" } else { "range text " + o.Text }
+	}
+	"ok " + FormatUint(math.Float64bits(x), 16)
+}
+
+// recordedLineHolds: the package answers the recorded line f as Go did.
+func recordedLineHolds(f []string) bool {
+	let k = f[0]
+	if k == "q" {
+		return quote(hexText(f[1])) == f[2] && Quote(hexText(f[1])) == f[2]
+	}
+	if k == "r" {
+		let r = if f[1] == "-1" { rune(-1) } else { rune(hexBits(f[1])) }
+		return quoteRune(r) == f[2] && QuoteRune(r) == f[2]
+	}
+	if k == "u" {
+		let lit = hexText(f[1])
+		let want = if f[2] == "ok" { "ok " + hexText(f[3]) } else { "err" }
+		return unquoteAnswer(func() string fails Malformed { try unquote(lit) }) == want && unquoteAnswer(func() string fails Malformed { try Unquote(lit) }) == want
+	}
+	if k == "f" {
+		let prec = Atoi(f[3]) catch {
+		case Malformed, OutOfRange:
+			return false
+		}
+		return FormatFloat(math.Float64frombits(hexBits(f[1])), f[2][0], prec) == f[4]
+	}
+	if k == "h" {
+		let prec = Atoi(f[3]) catch {
+		case Malformed, OutOfRange:
+			return false
+		}
+		return FormatFloat32(math.Float32frombits(uint32(hexBits(f[1]))), f[2][0], prec) == f[4]
+	}
+	if k == "a" {
+		let want = if f[2] == "ok" { "ok " + FormatUint(hexBits(f[3]), 16) } else { f[2] }
+		return parseAnswer(hexText(f[1])) == want
+	}
+	k == "p"
+}
+
+// QuotesAndFloatsAgreeWithRecordedGo: isPrint answers as Go's
+// strconv.IsPrint on the drawn rune, on every rune below U+0100 and at the
+// edges of both the recorded ranges and printRanges (two sets of ranges
+// that agree at the edges of both agree everywhere); and Quote, QuoteRune,
+// Unquote, FormatFloat, FormatFloat32 and ParseFloat give Go's recorded
+// answer on every recorded line.
+law QuotesAndFloatsAgreeWithRecordedGo(r rune) {
+	assert recordedPrint.Len() > 0
+	assert isPrint(r) == inRecorded(recordedPrint, r)
+	assert printAgreesOnEdges(recordedPrint)
+	assert printAgreesOnEdges(printRanges)
+	for i in 0..256 {
+		assert isPrint(rune(i)) == inRecorded(recordedPrint, rune(i))
+	}
+	for f in recordedLines {
+		assert recordedLineHolds(f)
+	}
+	true
+}

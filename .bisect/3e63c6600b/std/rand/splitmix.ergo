@@ -1,0 +1,41 @@
+// SplitMix64: a pure seeded stream for code that needs replayable numbers
+// and takes no Random, such as a law's or a benchmark's generator.
+
+// SplitMix64 is Steele, Lea and Flood's SplitMix64 stream (Java's
+// SplittableRandom, Vigna's splitmix64.c): a 64-bit state advanced by a
+// constant per draw and mixed. It is a value: a copy draws the same
+// numbers as the original from where it was copied. Not for secrets.
+type SplitMix64 { state uint64 }
+
+// SplitMix is the stream that starts at seed.
+func SplitMix(seed uint64) SplitMix64 { SplitMix64{state: seed} }
+
+// Uint64 is the stream's next 64 bits.
+func Uint64(m mut SplitMix64) uint64 {
+	m.state += 0x9E3779B97F4A7C15
+	let mut z = m.state
+	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+	z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+	z ^ (z >> 31)
+}
+
+// IntN is the next Uint64 modulo n, in 0..n-1: one draw, with the modulo's
+// small bias toward low numbers, unlike PCG's IntN. An n of zero or less
+// is a defect.
+func IntN(m mut SplitMix64, n int) int { int(m.Uint64() % uint64(n)) }
+
+// Float64 is the next Uint64's top 53 bits as a number in [0, 1).
+func Float64(m mut SplitMix64) float64 { float64(m.Uint64()>>11) * (1.0 / 9007199254740992.0) }
+
+// SplitMixMatchesTheReference: from seed 1234567 the stream gives
+// splitmix64.c's first numbers, and IntN and Float64 stay in range.
+law SplitMixMatchesTheReference(n int, seed uint64) {
+	let mut m = SplitMix(1234567)
+	let a = m.Uint64()
+	let b = m.Uint64()
+	let mut r = SplitMix(seed)
+	let k = if n <= 0 { 1 } else { n }
+	let i = r.IntN(k)
+	let f = r.Float64()
+	a == 6457827717110365317 && b == 3203168211198807973 && i >= 0 && i < k && f >= 0.0 && f < 1.0
+}

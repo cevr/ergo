@@ -1,0 +1,55 @@
+// Rule: docs/spec/runtime.md, Observability and supervision G4 2 and docs/spec/stdlib.md, Tasks (supervise) : under OneForOne a defect restarts only the crashed member, within the Intensity budget.
+//
+// supervise_one_for_one runs three members on a virtual clock: the middle
+// one crashes twice, then its third incarnation ends, and the first and
+// third members sleep 10s and end once. The clock moves only when every
+// member waits, so the restarts and the end happen at the same instants on
+// every schedule; the line counts each start and the elapsed time.
+import queue
+import schedule
+import supervise
+import sync
+import testing
+import time
+
+type supFailed { Code int }
+
+func triggerDefect() { let _ = queue.New[int](-1) }
+
+func inc(r sync.Ref[int]) int { sync.Modify(r, func(v int) (int, int) { (v + 1, v + 1) }) }
+
+func Main(argc int) string {
+	let crashes = 2
+	let c = testing.NewVirtualClock(0)
+	let r0 = sync.NewRef[int](0)
+	let r1 = sync.NewRef[int](0)
+	let r2 = sync.NewRef[int](0)
+	let policy = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 3, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: c, time.Clock: c } {
+		let start = time.Clock.Now()
+		supervise.Supervise(policy, []func() fails supFailed needs time.Scheduler{
+			func() fails supFailed needs time.Scheduler {
+				let _ = inc(r0)
+				time.Scheduler.Sleep(10s)
+			},
+			func() fails supFailed needs time.Scheduler {
+				let run = inc(r1)
+				time.Scheduler.Sleep(1s)
+				if run <= crashes {
+					triggerDefect()
+				}
+			},
+			func() fails supFailed needs time.Scheduler {
+				let _ = inc(r2)
+				time.Scheduler.Sleep(10s)
+			},
+		}) catch {
+		case supFailed as f:
+			return "failed \(f.Code)\n"
+		case supervise.GaveUp as g:
+			return "gaveup \(g.Member)\n"
+		}
+		let elapsed = int(int64(time.Clock.Now().Sub(start)) / int64(1s))
+		"starts \(r0.Get()) \(r1.Get()) \(r2.Get()) at \(elapsed)s\n"
+	}
+}

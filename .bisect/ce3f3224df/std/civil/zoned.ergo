@@ -1,0 +1,220 @@
+// The zoned format: a format whose fields may name the zone a wall time is
+// read in (its offset, name and abbreviation). civil holds no zone, so it
+// writes the zone fields from text tz gives it (ZoneParts) and reads them
+// back as text (ZonedText); tz.FormatZoned and tz.ParseZoned are the
+// functions a program calls.
+
+import option
+import time
+
+// ZonedFormat is a checked format of a wall time and its zone.
+type ZonedFormat { fields []Field, names Names }
+
+// RFC3339Seconds is a date, time and offset with no fraction. It writes
+// Z at zero and preserves an offset's seconds when they are nonzero.
+let RFC3339Seconds = ZonedFormat{fields: ISODateTime().fields.Append(OffsetField{Colon: true, Z: true}), names: English()}
+
+// RFC3339SecondsAgreesWithPattern: the preset writes and reads the same
+// wall time and offset as the LDML pattern, including Z at zero and the
+// optional offset seconds civil preserves.
+law RFC3339SecondsAgreesWithPattern(n int64, ns int64, k int) {
+	let p = try ZonedPattern("yyyy-MM-dd'T'HH:mm:ssXXX")
+	let dt = DateTimeOf(time.Unix(n%253402300800, ns%1000000000))
+	for offset in []int{0, k % 64801} {
+		let z = ZoneParts{Offset: offset, Abbreviation: "", Zone: ""}
+		let text = FormatWithZone(dt, z, p)
+		if FormatWithZone(dt, z, RFC3339Seconds) != text {
+			return false
+		}
+		if try ParseWithZone(RFC3339Seconds, text) != try ParseWithZone(p, text) {
+			return false
+		}
+	}
+	true
+}
+
+// RFC9557 is a date, time, optional fraction, numeric offset and zone
+// name in brackets. The offset retains seconds when it has them.
+let RFC9557 = ZonedFormat{
+	fields: ISODateTime().fields.Append(Fraction{Digits: 9, Trim: true}).Append(OffsetField{Colon: true, Z: false}).Append(Literal{Text: "["}).Append(ZoneID).Append(Literal{Text: "]"}),
+	names:  English(),
+}
+
+// CommonLogTimestamp is the timestamp inside an HTTP Common Log Format
+// record: 02/Jan/2006:15:04:05 -0700.
+let CommonLogTimestamp = ZonedFormat{fields: commonLogFields(), names: English()}
+
+func commonLogFields() []Field {
+	let date = []Field{DayOfMonth{Pad: ZeroPad}, Literal{Text: "/"}, MonthName{Width: Short}, Literal{Text: "/"}, YearNumber{Digits: FourDigits}, Literal{Text: ":"}}
+	date.Concat(ClockSeconds.fields).Append(Literal{Text: " "}).Append(OffsetField{Colon: false, Z: false})
+}
+
+// ZonedFields is the zoned format of fields with names.
+func ZonedFields(fields []Field, names Names) ZonedFormat fails BadPattern {
+	let _ = try checkFields(fields, indexes(fields.Len()), names, true, true, "")
+	ZonedFormat{fields: fields, names: names}
+}
+
+// ZonedPattern is the zoned format of the LDML pattern text: Pattern's
+// letters and the zone's: XX (-0700, Z for zero), XXX (-07:00, Z for
+// zero), xx (-0700), xxx (-07:00), Z to ZZZ (-0700), ZZZZZ (-07:00, Z
+// for zero), z to zzz (the abbreviation), VV (the zone's name). Refused
+// with a hint: X and x alone (they drop the minutes), XXXX, XXXXX, xxxx,
+// xxxxx, ZZZZ, zzzz, O and v (localized forms civil does not hold).
+func ZonedPattern(text string) ZonedFormat fails BadPattern {
+	let (fields, at) = try patternFields(text, true)
+	let _ = try checkFields(fields, at, English(), true, true, text)
+	ZonedFormat{fields: fields, names: English()}
+}
+
+// ZonedLayout is the zoned format of Go's reference layout text:
+// FromLayout's elements and the zone's: -0700, -07:00, Z0700, Z07:00 and
+// MST. Refused with a hint: -07 and Z07 (they drop the minutes) and the
+// forms with seconds (-07:00:00, -070000, Z07:00:00, Z070000), whose
+// seconds the offset writes when it has them.
+func ZonedLayout(text string) ZonedFormat fails BadPattern {
+	let (fields, at) = try layoutFields(text, true)
+	let _ = try checkFields(fields, at, English(), true, true, text)
+	ZonedFormat{fields: fields, names: English()}
+}
+
+// ZonedFormatFields is the fields of f, in order.
+func ZonedFormatFields(f ZonedFormat) []Field { f.fields }
+
+// ZoneParts is the text of a zone's fields: the offset in seconds east of
+// UTC, less than a day either way; the abbreviation; the zone's name.
+type ZoneParts { Offset int, Abbreviation string, Zone string }
+
+// noZone is the ZoneParts of a format with no zone field.
+func noZone() ZoneParts { ZoneParts{Offset: 0, Abbreviation: "", Zone: ""} }
+
+// FormatWithZone is the text of dt in f, with z for its zone fields.
+func FormatWithZone(dt DateTime, z ZoneParts, f ZonedFormat) string { bytesText(render(buffer(32), dt.Date, dt.Time, z, f.fields, f.names)) }
+
+// AppendWithZone appends the text of dt in f, with z for its zone fields,
+// to into.
+func AppendWithZone(dt DateTime, z ZoneParts, f ZonedFormat, into []byte) []byte {
+	let mut out = into
+	out = render(out, dt.Date, dt.Time, z, f.fields, f.names)
+	out
+}
+
+// ZonedText is what a zoned text says: its wall time, and the offset,
+// abbreviation and zone name it holds, each None when f has no such
+// field.
+type ZonedText { Wall DateTime, Offset option.Option[int], Abbreviation option.Option[string], Zone option.Option[string] }
+
+// ParseWithZone reads the text s in f, as strict as ParseDateTime: an
+// offset is ±hh:mm or ±hhmm with :ss or ss only when not zero, +00:00 and
+// never -00:00 for zero, Z when f writes Z for zero; a name or
+// abbreviation is a run of letters, digits and /_+-:. Whether they agree
+// with a zone is tz's question.
+func ParseWithZone(f ZonedFormat, s string) ZonedText fails ParseError {
+	let r = try read(f.fields, f.names, s)
+	let d = try dateOf(r, s)
+	let t = try timeOf(r, s)
+	ZonedText{
+		Wall:         DateTime{Date: d, Time: t},
+		Offset:       if r.hasOffset { option.Some[int]{Value: r.offset} } else { option.None },
+		Abbreviation: if r.abbreviation != "" { option.Some[string]{Value: r.abbreviation} } else { option.None },
+		Zone:         if r.zone != "" { option.Some[string]{Value: r.zone} } else { option.None },
+	}
+}
+
+// appendOffset appends s seconds as an offset: sign, hours and minutes,
+// with a colon between them when colon, then seconds when s is not whole
+// minutes; Z for zero when z. s is taken less than a day either way.
+func appendOffset(into []byte, s int, colon bool, z bool) []byte {
+	let mut out = into
+	if z && s == 0 {
+		out = appendString(out, "Z")
+		return out
+	}
+	let a = (if s < 0 { -s } else { s }) % 86400
+	let sep = if colon { ":" } else { "" }
+	out = appendString(out, if s < 0 { "-" } else { "+" })
+	out = appendString(out, pair(int64(a/3600)))
+	out = appendString(out, sep)
+	out = appendString(out, pair(int64(a%3600/60)))
+	if a%60 != 0 {
+		out = appendString(out, sep)
+		out = appendString(out, pair(int64(a%60)))
+	}
+	out
+}
+
+// OffsetTextReadsAsSeconds: the sign, hours, minutes and seconds
+// appendOffset writes read back, digit by digit, as the offset: + east of
+// UTC, - west.
+law OffsetTextReadsAsSeconds(k int64) {
+	let s = int(within(k, -86399, 86399))
+	let text = appendOffset([]byte{}, s, true, false)
+	let hours = int(text[1]-'0')*10 + int(text[2]-'0')
+	let minutes = int(text[4]-'0')*10 + int(text[5]-'0')
+	let seconds = if text.Len() > 6 { int(text[7]-'0')*10 + int(text[8]-'0') } else { 0 }
+	let size = hours*3600 + minutes*60 + seconds
+	text[0] == '+' && size == s || text[0] == '-' && -size == s
+}
+
+// readOffset reads an offset at s[i] as appendOffset writes it, and is its
+// seconds and the index after it.
+func readOffset(s string, i int, colon bool, z bool) (int, int) fails ParseError {
+	if z && i < s.Len() && s[i] == 'Z' {
+		return (0, i + 1)
+	}
+	if i >= s.Len() || s[i] != '+' && s[i] != '-' {
+		return wantField(s, i, "offset")
+	}
+	let (h, j) = try readNumber(s, i+1, 2, ZeroPad, "offset")
+	let mut k = j
+	if colon {
+		if !startsAt(s, k, ":") {
+			return wantField(s, i, "offset")
+		}
+		k = k + 1
+	}
+	let (m, e) = try readNumber(s, k, 2, ZeroPad, "offset")
+	let mut sec = 0
+	let mut end = e
+	if colon && startsAt(s, end, ":") && isDigit(s, end+1) {
+		let (x, after) = try readNumber(s, end+1, 2, ZeroPad, "offset")
+		sec = x
+		end = after
+		if sec == 0 {
+			return ParseError{Text: s, At: i, Reason: "an offset of whole minutes has no seconds"}
+		}
+	} else if !colon && isDigit(s, end) {
+		let (x, after) = try readNumber(s, end, 2, ZeroPad, "offset")
+		sec = x
+		end = after
+		if sec == 0 {
+			return ParseError{Text: s, At: i, Reason: "an offset of whole minutes has no seconds"}
+		}
+	}
+	if h > 23 || m > 59 || sec > 59 {
+		return ParseError{Text: s, At: i, Reason: "the offset is out of range"}
+	}
+	let v = h*3600 + m*60 + sec
+	if v == 0 && (z || s[i] == '-') {
+		return ParseError{Text: s, At: i, Reason: if z { "a zero offset is Z" } else { "a zero offset is +00:00" }}
+	}
+	(if s[i] == '-' { -v } else { v }, end)
+}
+
+// nameEnd is the index after the run of name bytes at s[i].
+func nameEnd(s string, i int) int {
+	let mut j = i
+	for j < s.Len() && nameByte(s[j]) {
+		j = j + 1
+	}
+	j
+}
+
+// agreeText is v, or a ParseError when an earlier field read old, another
+// text of the same thing.
+func agreeText(old string, v string, s string, at int, what string) string fails ParseError {
+	if old != "" && old != v {
+		return ParseError{Text: s, At: at, Reason: "the \(what) disagrees with an earlier field"}
+	}
+	v
+}

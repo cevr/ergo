@@ -1,0 +1,407 @@
+import bits
+import compiler/nb2/mir
+import compiler/perceus
+import slices
+
+func isCounted(t mir.Table, f mir.Func, loc int) bool {
+	if loc < 0 || loc >= f.Locals.Len() {
+		return false
+	}
+	let ty = f.Locals[loc]
+	ty >= 0 && ty < t.Types.Len() && t.Types[ty].Desc.Drop
+}
+
+func addLoc(xs []int, x int) []int {
+	if x < 0 {
+		return xs
+	}
+	xs.Append(x)
+}
+
+func isMutParam(f mir.Func, loc int) bool {
+	loc >= 0 && loc < f.Params && loc < f.MutArgs.Len() && f.MutArgs[loc]
+}
+
+func calleeMuts(funcs []mir.Func, ins mir.Ins) []bool {
+	if ins.Op == mir.OCall && ins.A >= 0 && ins.A < funcs.Len() {
+		return funcs[ins.A].MutArgs
+	}
+	[]bool{}
+}
+
+func insUsesIn(f mir.Func, ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.ORet || op == mir.OFail {
+		let mut out = addLoc([]int{}, ins.A)
+		if ins.Xs.Len() > 0 {
+			return out.Concat(ins.Xs)
+		}
+		for p in 0..f.Params {
+			if isMutParam(f, p) {
+				out = out.Append(p)
+			}
+		}
+		return out
+	}
+	insUses(ins)
+}
+
+func insConsumesIn(f mir.Func, funcs []mir.Func, ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.ORet || op == mir.OFail {
+		let mut out = addLoc([]int{}, ins.A)
+		if ins.Xs.Len() > 0 {
+			return out.Concat(ins.Xs)
+		}
+		for p in 0..f.Params {
+			if isMutParam(f, p) {
+				out = out.Append(p)
+			}
+		}
+		return out
+	}
+	if op == mir.OCall {
+		let muts = calleeMuts(funcs, ins)
+		let mut out = []int{}
+		for i, x in ins.Xs {
+			if !(i < muts.Len() && muts[i]) && !mir.LentAt(funcs, ins, i) {
+				out = addLoc(out, x)
+			}
+		}
+		return out
+	}
+	insConsumes(ins)
+}
+
+func insBorrowsIn(f mir.Func, funcs []mir.Func, ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.ORet || op == mir.OFail {
+		return []int{}
+	}
+	if op == mir.OCall {
+		let muts = calleeMuts(funcs, ins)
+		let mut out = []int{}
+		for i, x in ins.Xs {
+			if i < muts.Len() && muts[i] || mir.LentAt(funcs, ins, i) {
+				out = addLoc(out, x)
+			}
+		}
+		return out
+	}
+	insBorrows(ins)
+}
+
+func insUses(ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OConst || op == mir.OStr || op == mir.OFuncRef || op == mir.OZero {
+		return []int{}
+	}
+	if op == mir.ORet {
+		return addLoc([]int{}, ins.A)
+	}
+	if op == mir.OSetGlobal {
+		return addLoc([]int{}, ins.B)
+	}
+	// touched for MIR (POLY, captured frame slots): OLocalRef reads no
+	// value; a ref load reads its ref, a store its ref and its value.
+	if op == mir.OLocalRef {
+		return []int{}
+	}
+	if op == mir.ORefLoad {
+		return addLoc([]int{}, ins.A)
+	}
+	if op == mir.ORefStore {
+		return addLoc(addLoc([]int{}, ins.A), ins.B)
+	}
+	if op == mir.OFail || op == mir.OBranch || op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OCap || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.OIsFail || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique || op == mir.OIfaceIs || op == mir.OIfaceData {
+		return addLoc([]int{}, ins.A)
+	}
+	if op == mir.OBin || op == mir.OIndex || op == mir.OAppend || op == mir.OMapHas || op == mir.OMapGet || op == mir.OMapDelete || op == mir.OMapNext || op == mir.OMapKeyAt || op == mir.OMapValAt || op == mir.OSliceRepeat || op == mir.OSliceTakeAt || op == mir.OBytesAppendStr || op == mir.OSliceGrow {
+		return addLoc(addLoc([]int{}, ins.A), ins.B)
+	}
+	if op == mir.OSub || op == mir.OMapPut || op == mir.OBytesAppendFrom {
+		return addLoc(addLoc(addLoc([]int{}, ins.A), ins.B), ins.C)
+	}
+	if op == mir.OSetField {
+		return addLoc(addLoc([]int{}, if ins.C >= 0 { ins.C } else { ins.D }), ins.A)
+	}
+	if op == mir.OSetIndex {
+		return addLoc(addLoc(addLoc([]int{}, if ins.C >= 0 { ins.C } else { ins.D }), ins.A), ins.B)
+	}
+	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OClosure {
+		return ins.Xs
+	}
+	if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceMake || op == mir.OIfaceCall {
+		let mut out = addLoc([]int{}, ins.A)
+		for x in ins.Xs {
+			out = addLoc(out, x)
+		}
+		return out
+	}
+	// An OCCall's Xs pairs each argument local with its class code.
+	if op == mir.OCCall {
+		return mir.CCallArgLocals(ins)
+	}
+	[]int{}
+}
+
+func insConsumes(ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.OSetField || op == mir.OSetIndex {
+		if ins.C >= 0 {
+			return addLoc(addLoc([]int{}, ins.C), ins.A)
+		}
+		return addLoc([]int{}, ins.A)
+	}
+	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OSliceTakeAt || op == mir.OMapDelete || op == mir.OBytesAppendStr || op == mir.OBytesAppendFrom || op == mir.OSliceGrow {
+		return addLoc([]int{}, ins.A)
+	}
+	if op == mir.OAppend {
+		return addLoc(addLoc([]int{}, ins.A), ins.B)
+	}
+	if op == mir.OSetGlobal || op == mir.ORefStore {
+		return addLoc([]int{}, ins.B)
+	}
+	if op == mir.OMapPut {
+		return addLoc(addLoc(addLoc([]int{}, ins.A), ins.B), ins.C)
+	}
+	if op == mir.OIfaceMake {
+		let mut out = addLoc([]int{}, ins.A)
+		for x in ins.Xs {
+			out = addLoc(out, x)
+		}
+		return out
+	}
+	if op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OCall || op == mir.OCallValue || op == mir.OClosure || op == mir.OCallClo || op == mir.OIfaceCall {
+		return ins.Xs
+	}
+	[]int{}
+}
+
+func insBorrows(ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.OSetField {
+		if ins.C >= 0 {
+			return []int{}
+		}
+		return addLoc([]int{}, ins.D)
+	}
+	if op == mir.OSetIndex {
+		if ins.C >= 0 {
+			return addLoc([]int{}, ins.B)
+		}
+		return addLoc(addLoc([]int{}, ins.D), ins.B)
+	}
+	if op == mir.OSliceTakeAt || op == mir.OMapDelete || op == mir.OBytesAppendStr || op == mir.OSliceGrow {
+		return addLoc([]int{}, ins.B)
+	}
+	if op == mir.OBytesAppendFrom {
+		return addLoc(addLoc([]int{}, ins.B), ins.C)
+	}
+	if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall {
+		return addLoc([]int{}, ins.A)
+	}
+	if op == mir.OMove || op == mir.OVariant || op == mir.ORet || op == mir.OFail || op == mir.OAppend || op == mir.OMapPut || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OCall || op == mir.OClosure || op == mir.OIfaceMake || op == mir.OSetGlobal || op == mir.ORefStore {
+		return []int{}
+	}
+	insUses(ins)
+}
+
+func insDef(ins mir.Ins) int {
+	if (ins.Op == mir.OSetField || ins.Op == mir.OSetIndex) && ins.C < 0 {
+		return -1
+	}
+	ins.D
+}
+
+// liveness is a function's live sets, word-packed (compiler/perceus's
+// bit words): block bi's set sits at bi*words in liveIn and liveOut.
+type liveness {
+	words   int,
+	liveIn  []uint64,
+	liveOut []uint64,
+}
+
+func newBoolVec(n int) []bool {
+	let mut v = []bool{}
+	for _ in 0..n {
+		v = v.Append(false)
+	}
+	v
+}
+
+func countedLocals(t mir.Table, f mir.Func) []bool {
+	let nl = f.Locals.Len()
+	let mut counted = newBoolVec(nl)
+	for i in 0..nl {
+		counted[i] = isCounted(t, f, i) && !mir.LentParam(f, i)
+	}
+	counted
+}
+
+// The live sets below count every word they write into work: a new set
+// its words, a copy its words, a flipped bit one.
+
+func zeroWords(n int, work mut int) []uint64 {
+	let mut xs = slices.WithCapacity[uint64](n)
+	for _ in 0..n {
+		xs = xs.Append(uint64(0))
+	}
+	*work = *work + n
+	xs
+}
+
+func liveAt(s []uint64, off int, l int) bool {
+	l >= 0 && perceus.BitTest(s, off, uint32(l))
+}
+
+// setLive and clearLive report whether the bit flipped.
+func setLive(s mut []uint64, l int, work mut int) bool {
+	if l < 0 || perceus.BitTest(*s, 0, uint32(l)) {
+		return false
+	}
+	perceus.BitSet(s, 0, uint32(l))
+	*work = *work + 1
+	true
+}
+
+func clearLive(s mut []uint64, l int, work mut int) bool {
+	if l < 0 || !perceus.BitTest(*s, 0, uint32(l)) {
+		return false
+	}
+	perceus.BitClear(s, 0, uint32(l))
+	*work = *work + 1
+	true
+}
+
+func flipLive(s mut []uint64, l int, work mut int) {
+	if perceus.BitTest(*s, 0, uint32(l)) {
+		perceus.BitClear(s, 0, uint32(l))
+	} else {
+		perceus.BitSet(s, 0, uint32(l))
+	}
+	*work = *work + 1
+}
+
+func copyWords(dst mut []uint64, dstOff int, src []uint64, srcOff int, n int, work mut int) {
+	perceus.BitCopyRange(dst, dstOff, src, srcOff, n)
+	*work = *work + n
+}
+
+func sameWords(a []uint64, aOff int, b []uint64, bOff int, n int) bool {
+	for i in 0..n {
+		if a[aOff+i] != b[bOff+i] {
+			return false
+		}
+	}
+	true
+}
+
+// orWordsExcept unions src's set at srcOff, less the bits kill names, into
+// dst's set at 0.
+func orWordsExcept(dst mut []uint64, src []uint64, srcOff int, n int, kill []int, work mut int) {
+	for i in 0..n {
+		let mut x = src[srcOff+i]
+		for k in kill {
+			if k >= 0 && k/64 == i {
+				x = x &^ (uint64(1) << uint64(k%64))
+			}
+		}
+		let prev = (*dst)[i]
+		if prev|x != prev {
+			(*dst)[i] = prev | x
+			*work = *work + 1
+		}
+	}
+}
+
+// liveBits is the locals, ascending, in a's set at aOff and (when useB)
+// not in b's set at bOff, with force added when it is not negative.
+func liveBits(a []uint64, aOff int, b []uint64, bOff int, useB bool, force int, n int) []int {
+	let mut out = []int{}
+	for i in 0..n {
+		let mut x = a[aOff+i]
+		if useB {
+			x = x &^ b[bOff+i]
+		}
+		if force >= 0 && force/64 == i {
+			x = x | (uint64(1) << uint64(force%64))
+		}
+		for x != uint64(0) {
+			out = out.Append(i*64 + bits.TrailingZeros64(x))
+			x = x & (x - uint64(1))
+		}
+	}
+	out
+}
+
+// walkBack moves the set cur from after the instruction at k to before it:
+// its def dies (not a two-exit call's, which defines on its edges only),
+// its counted uses come alive. When log is true each flipped bit is
+// appended to flips.
+func walkBack(f mir.Func, ins mir.Ins, skipDef bool, counted []bool, cur mut []uint64, log bool, flips mut []int, work mut int) {
+	let nl = counted.Len()
+	if !skipDef {
+		let d = insDef(ins)
+		if d >= 0 && d < nl && clearLive(cur, d, work) && log {
+			*flips = (*flips).Append(d)
+		}
+	}
+	for u in insUsesIn(f, ins) {
+		if u >= 0 && u < nl && counted[u] && setLive(cur, u, work) && log {
+			*flips = (*flips).Append(u)
+		}
+	}
+}
+
+func computeLiveness(t mir.Table, f mir.Func, g cfg, work mut int) liveness {
+	let nb = g.blocks.Len()
+	let nl = f.Locals.Len()
+	let w = perceus.BitWords(nl)
+	let counted = countedLocals(t, f)
+	let mut liveIn = zeroWords(nb*w, work)
+	let mut liveOut = zeroWords(nb*w, work)
+	let mut outV = zeroWords(w, work)
+	let mut cur = zeroWords(w, work)
+	let mut flips = []int{}
+	let mut changed = true
+	for changed {
+		changed = false
+		let mut bi = nb - 1
+		for bi >= 0 {
+			if !g.reach[bi] {
+				bi = bi - 1
+				continue
+			}
+			let b = g.blocks[bi]
+			perceus.BitClearRange(&outV, 0, w)
+			*work = *work + w
+			if b.failCall {
+				let callIns = f.Code[b.end-1]
+				if b.normSucc >= 0 {
+					orWordsExcept(&outV, liveIn, b.normSucc*w, w, []int{callIns.D}, work)
+				}
+				if b.failSucc >= 0 {
+					orWordsExcept(&outV, liveIn, b.failSucc*w, w, []int{callIns.C}, work)
+				}
+			} else {
+				for s in b.succs {
+					orWordsExcept(&outV, liveIn, s*w, w, []int{}, work)
+				}
+			}
+			copyWords(&cur, 0, outV, 0, w, work)
+			let mut k = b.end - 1
+			for k >= b.start {
+				walkBack(f, f.Code[k], b.failCall && k == b.end-1, counted, &cur, false, &flips, work)
+				k = k - 1
+			}
+			if !sameWords(outV, 0, liveOut, bi*w, w) || !sameWords(cur, 0, liveIn, bi*w, w) {
+				changed = true
+				copyWords(&liveOut, bi*w, outV, 0, w, work)
+				copyWords(&liveIn, bi*w, cur, 0, w, work)
+			}
+			bi = bi - 1
+		}
+	}
+	liveness{words: w, liveIn: liveIn, liveOut: liveOut}
+}

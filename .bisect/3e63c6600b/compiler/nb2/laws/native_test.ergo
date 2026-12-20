@@ -1,0 +1,331 @@
+import compiler/check/modcheck
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import exec
+import fs
+import fstest
+import option
+import os
+import strings
+
+let onNativeHost = context needs os.TestAmbient {
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+let onUnlinkHost = context needs os.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+// NativeRouteExecutesAndCatchesFalse: RunNative compiles a wrapped law with
+// compiler/nb2/emit.Linked into an ELF64 binary, runs it under prlimit, and
+// returns NativeHolds when every case is true and NativeDisagree with the
+// exact failing case index when a case returns false.
+test NativeRouteExecutesAndCatchesFalse {
+	let tab = mir.NewTable()
+	let idBool = mir.Func{
+		..mir.NewFunc("test.IdBool", 1, []int{mir.TBool}, mir.TBool, []int{}, []mir.Ins{wbIns(mir.ORet, -1, 0, -1, -1)}, 0),
+		MutArgs: []bool{false},
+	}
+	let prog = mir.Program{Types: tab, Funcs: []mir.Func{idBool}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (rPass, rFail) = with onNativeHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		let p1 = RunNative(prog, 0, [][]interp.V{[]interp.V{interp.IntV(1)}, []interp.V{interp.IntV(1)}}, [][]byte{}, dir, "nb2_laws_pass")
+		let p2 = RunNative(prog, 0, [][]interp.V{[]interp.V{interp.IntV(1)}, []interp.V{interp.IntV(0)}}, [][]byte{}, dir, "nb2_laws_fail")
+		(p1, p2)
+	}
+	assert rPass.Status == NativeHolds && rFail.Status == NativeDisagree && rFail.FailCase == 1
+}
+
+// NativeCaseUnlinksBinary: RunNative removes the case's compiled ELF binary
+// once prlimit has run it, so a law run leaves no executable behind.
+test NativeCaseUnlinksBinary {
+	let tab = mir.NewTable()
+	let idBool = mir.Func{
+		..mir.NewFunc("test.IdBool", 1, []int{mir.TBool}, mir.TBool, []int{}, []mir.Ins{wbIns(mir.ORet, -1, 0, -1, -1)}, 0),
+		MutArgs: []bool{false},
+	}
+	let prog = mir.Program{Types: tab, Funcs: []mir.Func{idBool}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (r, gone) = with onUnlinkHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		let tag = "nb2_laws_unlinks"
+		let res = RunNative(prog, 0, [][]interp.V{[]interp.V{interp.IntV(1)}}, [][]byte{}, dir, tag)
+		let st = fs.Files.Stat(dir + "/" + tag) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+		}
+		(res, st.Name == "")
+	}
+	assert r.Status == NativeHolds && gone
+}
+
+// NativeRouteRunsMemberLawOverSelf: a member law over Self bound with
+// fromcheck.BindSelf runs through both mir-interp and the native ELF64 route.
+test NativeRouteRunsMemberLawOverSelf {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let src = "type Sized {\n\tSize() int,\n\n\tlaw SizeIsNotNegative(x Self) { x.Size() >= 0 },\n}\n\ntype Box { N int } implements Sized\n\nfunc Size(b Box) int { if b.N < 0 { -b.N } else { b.N } }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			assert false
+			return
+		}
+	}
+	let sum = with onNativeHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		RunLoaded(loaded, Options{..DefaultOptions(dir), SeededCases: 16})
+	}
+	assert sum.Total == 1 && sum.Holds == 1 && sum.NativeHolds == 1 && sum.Disagree == 0 && sum.NativeDisagree == 0
+	assert sum.Results[0].Label == "law Sized.SizeIsNotNegative for Box"
+}
+
+// NativeRouteChecksSometimesSites: RunNativeWithSometimes compiles and executes
+// a law with OExt ergo_law_sometimes sites natively, holding when every site
+// fires and refuting with the Go-route $SometimesCheck message when a site
+// never holds.
+test NativeRouteChecksSometimesSites {
+	let sites = []SometimesSite{
+		SometimesSite{Site: "demo.ergo:4:2", Expr: "x > 0"},
+		SometimesSite{Site: "demo.ergo:5:2", Expr: "x > 100"},
+	}
+	let cases = [][]interp.V{[]interp.V{interp.IntV(-1)}, []interp.V{interp.IntV(1)}, []interp.V{interp.IntV(5)}}
+	let (rPass, rFail) = with onNativeHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		let p1 = RunNativeWithSometimes(makeSometimesTestProg(2), 0, cases, sites, [][]byte{}, dir, "nb2_laws_sometimes_pass")
+		let p2 = RunNativeWithSometimes(makeSometimesTestProg(100), 0, cases, sites, [][]byte{}, dir, "nb2_laws_sometimes_fail")
+		(p1, p2)
+	}
+	assert rPass.Status == NativeHolds
+	assert rFail.Status == NativeDisagree && rFail.Why == "demo.ergo:5:2: sometimes x > 100 was never true across 3 cases"
+}
+
+// NativeRCRunsAndCatchesLeak: RunNativeRC runs a law through rc.Insert and
+// emit.LinkedRC(..., rt, true), reporting NativeHolds when live_blocks == 0,
+// NativeLeak when a block leaks at exit, and NativeCrash when a case returns
+// false.
+test NativeRCRunsAndCatchesLeak {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rt = nativert.PrebuiltLinuxAmd64()
+	let tab = mir.NewTable()
+	// Clean law: allocates a heap string by concatenation and checks its length.
+	let cleanFn = mir.Func{
+		..mir.NewFunc("test.CleanRC", 1, []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TBool}, mir.TBool, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
+			wbIns(mir.OStr, 1, 0, -1, -1),
+			wbIns(mir.OStr, 2, 1, -1, -1),
+			wbIns(mir.OBin, 3, 1, 2, mir.BAdd),
+			wbIns(mir.OLen, 4, 3, -1, -1),
+			mir.Ins{..wbIns(mir.OConst, 5, -1, -1, -1), K: 5},
+			wbIns(mir.OBin, 6, 4, 5, mir.BEq),
+			wbIns(mir.ORet, -1, 6, -1, -1),
+		},
+		MutArgs: []bool{false},
+	}
+	let cleanProg = mir.Program{Types: tab, Funcs: []mir.Func{cleanFn}, Strs: []string{"rc", "law"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	// Leaking law: allocates a raw 16-byte block via ergo_alloc and discards it.
+	let leakFn = mir.Func{
+		..mir.NewFunc("test.LeakRC", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool}, mir.TBool, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
+			mir.Ins{..wbIns(mir.OConst, 1, -1, -1, -1), K: 16},
+			mir.Ins{..wbIns(mir.OExt, 2, -1, -1, -1), Xs: []int{1}, S: "ergo_alloc"},
+			mir.Ins{..wbIns(mir.OConst, 3, -1, -1, -1), K: 1},
+			wbIns(mir.ORet, -1, 3, -1, -1),
+		},
+		MutArgs: []bool{false},
+	}
+	let leakProg = mir.Program{Types: tab, Funcs: []mir.Func{leakFn}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	// False law: returns its bool argument directly.
+	let idBool = mir.Func{
+		..mir.NewFunc("test.FalseRC", 1, []int{mir.TBool}, mir.TBool, []int{}, []mir.Ins{wbIns(mir.ORet, -1, 0, -1, -1)}, 0),
+		MutArgs: []bool{false},
+	}
+	let falseProg = mir.Program{Types: tab, Funcs: []mir.Func{idBool}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (rClean, rLeak, rFalse) = with onNativeHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		let p1 = RunNativeRC(cleanProg, 0, [][]interp.V{[]interp.V{interp.IntV(1)}, []interp.V{interp.IntV(2)}}, rt, dir, "nb2_laws_rc_clean")
+		let p2 = RunNativeRC(leakProg, 0, [][]interp.V{[]interp.V{interp.IntV(1)}}, rt, dir, "nb2_laws_rc_leak")
+		let p3 = RunNativeRC(falseProg, 0, [][]interp.V{[]interp.V{interp.IntV(1)}, []interp.V{interp.IntV(0)}}, rt, dir, "nb2_laws_rc_false")
+		(p1, p2, p3)
+	}
+	assert rClean.Status == NativeHolds
+	assert rLeak.Status == NativeLeak
+	assert rFalse.Status == NativeCrash && rFalse.FailCase == 1
+}
+
+// SlotProviderCloserRunsEveryCase: a provider the harness builds for a member
+// law's operation-type slot is released at the end of every case when its type
+// declares Close (core.Closer): the wrapper calls Close once after the law
+// returns and, for a law whose failure escapes, once more on that path, over
+// the same 20 cases, and the counted native run leaves no live block. Kills
+// nb2-laws-slot-closer-skipped and nb2-laws-slot-closer-fail-path-skipped.
+test SlotProviderCloserRunsEveryCase {
+	let loaded = match demoModule(releaseModule) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		assert false
+		return
+	}
+	let returns = match memberProgramFor(loaded, "Meter.StepBelow") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		assert false
+		return
+	}
+	let ctor = programFuncIndex(returns, "demo/demo.NewCounter")
+	let closer = programFuncIndex(returns, "demo/demo.Close")
+	let lawFn = programFuncIndex(returns, "demo/demo.StepBelow")
+	if ctor < 0 || closer < 0 || lawFn < 0 {
+		assert false
+		return
+	}
+	let mut acquires = 0
+	let mut releases = 0
+	let mut prov = -1
+	let mut lawAt = -1
+	let mut releaseAt = -1
+	for i, ins in returns.Funcs[returns.Entry].Code {
+		if ins.Op == mir.OCall && ins.A == ctor {
+			acquires = acquires + 1
+			prov = ins.D
+		}
+		if ins.Op == mir.OCall && ins.A == lawFn {
+			lawAt = i
+		}
+		if ins.Op == mir.OCall && ins.A == closer {
+			releases = releases + 1
+			releaseAt = i
+			if ins.Xs.Len() != 1 || ins.Xs[0] != prov {
+				assert false
+				return
+			}
+		}
+	}
+	assert acquires == 1 && releases == 1 && releaseAt > lawAt
+	let escaping = match memberProgramFor(loaded, "Meter.ReadFails") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		assert false
+		return
+	}
+	let ctorEsc = programFuncIndex(escaping, "demo/demo.NewCounter")
+	let closerEsc = programFuncIndex(escaping, "demo/demo.Close")
+	let lawEsc = programFuncIndex(escaping, "demo/demo.ReadFails")
+	if ctorEsc < 0 || closerEsc < 0 || lawEsc < 0 {
+		assert false
+		return
+	}
+	let mut acquiresEsc = 0
+	let mut releasesEsc = 0
+	let mut provEsc = -1
+	let mut lawAtEsc = -1
+	let mut failAt = -1
+	let mut returnReleaseAt = -1
+	let mut failReleaseAt = -1
+	for i, ins in escaping.Funcs[escaping.Entry].Code {
+		if ins.Op == mir.OCall && ins.A == ctorEsc {
+			acquiresEsc = acquiresEsc + 1
+			provEsc = ins.D
+		}
+		if ins.Op == mir.OCall && ins.A == lawEsc {
+			lawAtEsc = i
+		}
+		if ins.Op == mir.OLabel && ins.A == 0 {
+			failAt = i
+		}
+		if ins.Op == mir.OCall && ins.A == closerEsc {
+			releasesEsc = releasesEsc + 1
+			if ins.Xs.Len() != 1 || ins.Xs[0] != provEsc {
+				assert false
+				return
+			}
+		}
+	}
+	for i, ins in escaping.Funcs[escaping.Entry].Code {
+		if ins.Op != mir.OCall || ins.A != closerEsc {
+			continue
+		}
+		if i < failAt {
+			returnReleaseAt = i
+		} else if i > failAt {
+			failReleaseAt = i
+		}
+	}
+	assert acquiresEsc == 1 && releasesEsc == 2 && failAt > lawAtEsc
+	assert returnReleaseAt > lawAtEsc && returnReleaseAt < failAt
+	assert failReleaseAt == failAt+1
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	let mut stepRefuted = false
+	let mut readRefuted = false
+	for r in sum.Results {
+		if strings.HasPrefix(r.Name, "Meter.StepBelow") && r.CasesRun == 20 && r.InterpStatus == VDisagree && r.Input == "(n=19)" {
+			stepRefuted = true
+		}
+		if strings.HasPrefix(r.Name, "Meter.ReadFails") && r.CasesRun == 20 && r.InterpStatus == VDisagree && r.Input == "(n=19)" {
+			readRefuted = true
+		}
+	}
+	assert stepRefuted && readRefuted
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let holding = match demoModule(releaseModuleHolds) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		assert false
+		return
+	}
+	let nativeSum = with onNativeHost {
+		let dir = os.Self.HomeDir() catch { case os.NoDir: "" }
+		RunLoaded(holding, Options{..DefaultOptions(dir), RuntimeObjs: nativert.PrebuiltLinuxAmd64()})
+	}
+	let mut stepHolds = false
+	for r in nativeSum.Results {
+		if strings.HasPrefix(r.Name, "Meter.StepBelow") && r.InterpStatus == VHolds && r.NativeStatus == VHolds && r.RCStatus == VHolds {
+			stepHolds = true
+		}
+	}
+	assert stepHolds && nativeSum.RCLeak == 0 && nativeSum.RCCrash == 0
+}

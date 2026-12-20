@@ -1,0 +1,35 @@
+// package prog
+import strings
+
+// mutplace: a mut parameter record, a let-bound place of a field
+// (`let b = &sc.Buf`), writes through it in a loop, a fallible write
+// through it caught by the caller, and reads of the record after.
+
+type Scratch { Buf strings.Builder, Count int }
+
+type Stop { At int }
+
+func writeAndFail(b mut strings.Builder, s string) fails Stop {
+	(*b).WriteString(s)
+	return Stop{s.Len()}
+}
+
+func emitLines(sc mut Scratch, n int) {
+	let b = &sc.Buf
+	for i in 0..n {
+		(*b).WriteString("a\(i):")
+		strings.WriteString(b, "ok;")
+		sc.Count = sc.Count + 1
+	}
+	writeAndFail(b, "tail!") catch { case Stop as s: sc.Count = sc.Count + s.At }
+	let mid = (*b).String().Len()
+	sc.Count = sc.Count + mid
+}
+
+func Main(argc int) string {
+	let mut sc = Scratch{Buf: strings.NewBuilder(), Count: 0}
+	emitLines(&sc, argc+2)
+	let p = &sc.Buf
+	(*p).WriteString("done")
+	"\(sc.Buf.String())|\(sc.Count)"
+}

@@ -1,0 +1,96 @@
+// b64malformed: std/base64 (written in Ergo) against Go's
+// encoding/base64 on malformed text in both alphabets: sixteen bytes
+// (CR, LF, CR LF, =, ==, the other alphabet's two, NUL, 0xff, tab, ...)
+// inserted at and written over every position of the encodings of 0 to 5
+// and 7 bytes (each position of a quantum, before, inside and after the
+// padding), every prefix and suffix (truncated quanta, padding dropped),
+// and every text of up to four of A B = LF CR / -. Each section's outcome hash folds the decoded bytes or
+// the Malformed offset; the expected hash is Go's own (go1.27).
+import base64
+
+type Acc { H int, Ok int, Bad int }
+
+func fnv(h int, s string) int {
+	let mut x = h
+	for i in 0..s.Len() {
+		x = ((x ^ int(s[i])) * 16777619) & 0xffffffff
+	}
+	x
+}
+
+func gen(seed int, n int) string {
+	let mut out = MakeSlice[byte](n)
+	let mut x = seed
+	for i in 0..n {
+		x = (x*1103515245 + 12345 + i) & 0x7fffffff
+		out = out.Append(byte((x >> 8) & 0xff))
+	}
+	out.Text()
+}
+
+func outcome(e base64.Encoding, s string) string {
+	let d = base64.Decode(e, s) catch {
+	case base64.Malformed as m:
+		return "m\(m.Offset)"
+	}
+	"o" + d
+}
+
+func add(a Acc, e base64.Encoding, s string) Acc {
+	let o = outcome(e, s)
+	if o[0] == 'o' {
+		return Acc{H: fnv(a.H, o), Ok: a.Ok + 1, Bad: a.Bad}
+	}
+	Acc{H: fnv(a.H, o), Ok: a.Ok, Bad: a.Bad + 1}
+}
+
+func both(a Acc, s string) Acc {
+	add(add(a, base64.StdEncoding, s), base64.URLEncoding, s)
+}
+
+func line(name string, a Acc) string {
+	"\(name) ok \(a.Ok) bad \(a.Bad) hash \(a.H)\n"
+}
+
+func Main(argc int) string {
+	let inserts = []string{"\n", "\r", "\r\n", "=", "==", "!", " ", "+", "/", "-", "_", "\x00", "\xff", "A", "\t", "."}
+	let mut ins = Acc{H: 2166136261, Ok: 0, Bad: 0}
+	let mut trunc = Acc{H: 2166136261, Ok: 0, Bad: 0}
+	let mut repl = Acc{H: 2166136261, Ok: 0, Bad: 0}
+	let mut pad = Acc{H: 2166136261, Ok: 0, Bad: 0}
+	for n in []int{0, 1, 2, 3, 4, 5, 7} {
+		let s = gen(argc+n, n)
+		for t in []string{base64.Encode(base64.StdEncoding, s), base64.Encode(base64.URLEncoding, s)} {
+			for p in 0..t.Len()+1 {
+				for c in inserts {
+					ins = both(ins, t.Slice(0, p)+c+t.Slice(p, t.Len()))
+				}
+			}
+			for k in 0..t.Len()+1 {
+				trunc = both(trunc, t.Slice(0, k))
+				trunc = both(trunc, t.Slice(k, t.Len()))
+			}
+			for p in 0..t.Len() {
+				for c in inserts {
+					repl = both(repl, t.Slice(0, p)+c+t.Slice(p+1, t.Len()))
+				}
+			}
+		}
+	}
+	let alpha = []string{"A", "B", "=", "\n", "\r", "/", "-"}
+	let mut cur = []string{""}
+	pad = both(pad, "")
+	for _ in 1..5 {
+		let mut next = MakeSlice[string](cur.Len() * 7)
+		for p in cur {
+			for c in alpha {
+				let x = p + c
+				pad = both(pad, x)
+				next = next.Append(x)
+			}
+		}
+		cur = next
+	}
+	let text = line("insert", ins) + line("truncate", trunc) + line("replace", repl) + line("pad", pad)
+	text + "go \(fnv(2166136261, text) == 2732329573)\n"
+}

@@ -1,0 +1,251 @@
+// One file per rule (see prose.ergo): this file is the document
+// ledger rule, the Ergo twin of internal/residue's DocsAreListed
+// core, parseDocLedger and docsListedProblems (docs.go): the closed
+// set of tracked Markdown documents is held to testdata/docs.txt and
+// no exact row of the ledger outlives its document. The Go core stays
+// the reference until the hygiene command wires this function (a
+// later unit). std/regex has no string matcher, so a ledger glob is
+// matched by hand exactly as Go's docGlob regexp matches it: "$**/$"
+// is any run of whole folders, "$*$" a run inside one path segment,
+// and every other byte is itself.
+
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// DocListRow is one row of testdata/docs.txt that parses: its path or
+// glob, and whether it is a glob (its path carries a "*").
+type DocListRow {
+	Path   string,
+	IsGlob bool,
+}
+
+// docListExempt reports whether a tracked path is outside the document
+// set: the vendored and shared checker corpora and every package's
+// testdata, which are inputs.
+func docListExempt(path string) bool {
+	strings.HasPrefix(path, "conformance/upstream/") || strings.HasPrefix(path, "conformance/check/") || strings.Contains(path, "/testdata/")
+}
+
+// docListMatch says whether a ledger glob names path, as Go's docGlob
+// regexp does: "$**/$" matches zero or more whole folder prefixes (any
+// run ending in "/"), "$*$" any run inside one path segment, and every
+// other byte only itself, with the whole of path consumed.
+func docListMatch(glob string, path string) bool {
+	docListMatchAt(glob, 0, path, 0)
+}
+
+// docListMatchAt is whether path from pi matches glob from gi.
+func docListMatchAt(g string, gi int, p string, pi int) bool {
+	let gn = g.Len()
+	let pn = p.Len()
+	if gi >= gn {
+		return pi >= pn
+	}
+	if gi+2 < gn && g[gi] == '*' && g[gi+1] == '*' && g[gi+2] == '/' {
+		if docListMatchAt(g, gi+3, p, pi) {
+			return true
+		}
+		let mut k = pi
+		for k < pn {
+			if p[k] == '/' {
+				if docListMatchAt(g, gi+3, p, k+1) {
+					return true
+				}
+			}
+			k = k + 1
+		}
+		return false
+	}
+	if g[gi] == '*' {
+		if docListMatchAt(g, gi+1, p, pi) {
+			return true
+		}
+		let mut k = pi
+		for k < pn && p[k] != '/' {
+			k = k + 1
+			if docListMatchAt(g, gi+1, p, k) {
+				return true
+			}
+		}
+		return false
+	}
+	if pi >= pn || g[gi] != p[pi] {
+		return false
+	}
+	docListMatchAt(g, gi+1, p, pi+1)
+}
+
+// docListParse reads a docs.txt text as Go's parseDocLedger does: an
+// empty row and a comment row (starting with #) are skipped; a row
+// that is not "path-or-glob<TAB>budget<TAB>job" with a non-blank job,
+// a budget that is "-" or a positive decimal, or a path already read
+// is malformed and named.
+func docListParse(ledgerText string) ([]DocListRow, []string) {
+	let mut rows = []DocListRow{}
+	let mut problems = []string{}
+	let mut seen = Map[string, bool]{}
+	for i, line in strings.Split(ledgerText, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		if f.Len() != 3 || f[0] == "" || strings.TrimSpace(f[2]) == "" {
+			problems = problems.Append("docs.txt:\(i + 1): want `path-or-glob<TAB>budget<TAB>job`, got \(strconv.Quote(line))")
+			continue
+		}
+		if f[1] != "-" {
+			let n = strconv.Atoi(f[1]) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				problems = problems.Append("docs.txt:\(i + 1): budget \(strconv.Quote(f[1])) is neither bytes nor -")
+				continue
+			}
+			if n <= 0 {
+				problems = problems.Append("docs.txt:\(i + 1): budget \(strconv.Quote(f[1])) is neither bytes nor -")
+				continue
+			}
+		}
+		if seen.Get(f[0]) != option.None {
+			problems = problems.Append("docs.txt:\(i + 1): \(f[0]) has a second row")
+			continue
+		}
+		seen[f[0]] = true
+		rows = rows.Append(DocListRow{Path: f[0], IsGlob: strings.Contains(f[0], "*")})
+	}
+	(rows, problems)
+}
+
+// docListUnlisted is Go's docsUnlisted: the tracked Markdown documents
+// outside the exempt classes that no row covers, sorted, and the exact
+// rows that name no tracked document, in ledger order.
+func docListUnlisted(tracked []string, rows []DocListRow) ([]string, []string) {
+	let mut exact = Map[string, bool]{}
+	for row in rows {
+		if !row.IsGlob {
+			exact[row.Path] = true
+		}
+	}
+	let mut docs = Map[string, bool]{}
+	let mut missing = []string{}
+	for f in tracked {
+		if !strings.HasSuffix(f, ".md") || docListExempt(f) {
+			continue
+		}
+		docs[f] = true
+		if exact.Get(f) != option.None {
+			continue
+		}
+		let mut listed = false
+		for row in rows {
+			if row.IsGlob && docListMatch(row.Path, f) {
+				listed = true
+				break
+			}
+		}
+		if !listed {
+			missing = missing.Append(f)
+		}
+	}
+	missing = slices.Sort(missing)
+	let mut stale = []string{}
+	for row in rows {
+		if !row.IsGlob && docs.Get(row.Path) == option.None {
+			stale = stale.Append(row.Path)
+		}
+	}
+	(missing, stale)
+}
+
+// DocListFindings judges the tracked paths against a docs.txt text: a
+// malformed row is named by docListParse; a tracked Markdown document
+// outside the exempt classes is named when no row covers it (an exact
+// row covers before a glob is consulted); and an exact row that names
+// no tracked document is stale and named. The findings are Go's
+// parseDocLedger problems in line order, then docsListedProblems'
+// missing in sorted order, then its stale in ledger order.
+func DocListFindings(tracked []string, ledgerText string) []string {
+	let (rows, problems) = docListParse(ledgerText)
+	let mut out = problems
+	let (missing, stale) = docListUnlisted(tracked, rows)
+	for f in missing {
+		out = out.Append("\(f): a document with no row in testdata/docs.txt: run go run ./scripts/residue -fix to add it, then write its job")
+	}
+	for path in stale {
+		out = out.Append("testdata/docs.txt: \(path) is not a tracked document: run go run ./scripts/residue -fix to drop its row")
+	}
+	out
+}
+
+// docListSeededCase draws documents docs/a.md, docs/b.md, docs/c.md and
+// docs/d.md, each with an exact row, a glob row covering it, or no row;
+// exempt documents and a non-Markdown path that no rule judges; and
+// sometimes an exact row for a document that is gone. Its findings are
+// the uncovered documents in sorted order, then the stale row.
+func docListSeededCase(seed uint64) ([]string, string, []string) {
+	let mut m = rand.SplitMix(seed)
+	let letters = []string{"a", "b", "c", "d"}
+	let n = m.IntN(5)
+	let mut tracked = []string{}
+	let mut rowsText = []string{}
+	let mut missing = []string{}
+	for k in 0..n {
+		let name = "docs/\(letters[k]).md"
+		tracked = tracked.Append(name)
+		let cover = m.IntN(3)
+		if cover == 0 {
+			missing = missing.Append(name)
+		} else if cover == 1 {
+			rowsText = rowsText.Append("\(name)\t-\tjob \(k)")
+		} else {
+			rowsText = rowsText.Append("docs/\(letters[k])*.md\t-\tjob \(k)")
+		}
+	}
+	tracked = tracked.Append("conformance/upstream/up.md")
+	tracked = tracked.Append("pkg/testdata/case.md")
+	tracked = tracked.Append("docs/notes.txt")
+	let mut stale = false
+	if m.IntN(2) == 0 {
+		rowsText = rowsText.Append("docs/gone.md\t-\told job")
+		stale = true
+	}
+	let mut want = []string{}
+	for name in slices.Sort(missing) {
+		want = want.Append("\(name): a document with no row in testdata/docs.txt: run go run ./scripts/residue -fix to add it, then write its job")
+	}
+	if stale {
+		want = want.Append("testdata/docs.txt: docs/gone.md is not a tracked document: run go run ./scripts/residue -fix to drop its row")
+	}
+	let text = if rowsText.Len() == 0 { "" } else { strings.Join(rowsText, "\n") + "\n" }
+	(tracked, text, want)
+}
+
+// DocsListNamesEveryDocOnce: every tracked Markdown document outside
+// the vendored and shared checker corpora and testdata has a row of
+// testdata/docs.txt (an exact row before any glob is consulted), no
+// exact row names a document that is gone, and a malformed or repeated
+// row is named in Go's words. Mutant: hygiene-doc-list-stale-exact-ignored (an exact
+// row that names no document goes unreported).
+law DocsListNamesEveryDocOnce(seed uint64) {
+	let missingOne = "docs/a.md: a document with no row in testdata/docs.txt: run go run ./scripts/residue -fix to add it, then write its job"
+	let staleGone = "testdata/docs.txt: docs/gone.md is not a tracked document: run go run ./scripts/residue -fix to drop its row"
+	let (seedTracked, seedText, seedWant) = docListSeededCase(seed)
+		slices.Equal(DocListFindings([]string{}, ""), []string{}) &&
+		slices.Equal(DocListFindings([]string{"conformance/upstream/x.md", "conformance/check/accept/check/fixtures/README.md", "pkg/testdata/case.md", "docs/notes.txt"}, ""), []string{}) &&
+		slices.Equal(DocListFindings([]string{"docs/a.md"}, ""), []string{missingOne}) &&
+		slices.Equal(DocListFindings([]string{"docs/a.md"}, "docs/a.md\t-\tjob\n"), []string{}) &&
+		slices.Equal(DocListFindings([]string{"docs/spec/deep/x.md"}, "docs/**/x.md\t-\tjob\n"), []string{}) &&
+		slices.Equal(DocListFindings([]string{"docs/spec/x.md"}, "docs/*.md\t-\tjob\n"), []string{"docs/spec/x.md: a document with no row in testdata/docs.txt: run go run ./scripts/residue -fix to add it, then write its job"}) &&
+		slices.Equal(DocListFindings([]string{"docs/a.md"}, "docs/a.md\t-\tjob\ndocs/*.md\t-\tother\n"), []string{}) &&
+		slices.Equal(DocListFindings([]string{}, "docs/*.md\t-\tjob\n"), []string{}) &&
+		slices.Equal(DocListFindings([]string{"docs/a.md"}, "docs/a.md\t-\tjob\ndocs/gone.md\t-\told\n"), []string{staleGone}) &&
+		slices.Equal(DocListFindings([]string{}, "conformance/upstream/x.md\t-\tjob\n"), []string{"testdata/docs.txt: conformance/upstream/x.md is not a tracked document: run go run ./scripts/residue -fix to drop its row"}) &&
+		slices.Equal(DocListFindings([]string{"docs/b.md", "docs/a.md"}, "docs/gone.md\t-\told\n"), []string{missingOne, "docs/b.md: a document with no row in testdata/docs.txt: run go run ./scripts/residue -fix to add it, then write its job", staleGone}) &&
+		slices.Equal(DocListFindings([]string{"docs/a.md"}, "docs/a.md\t-\tone\ndocs/a.md\t-\ttwo\n"), []string{"docs.txt:2: docs/a.md has a second row"}) &&
+		slices.Equal(DocListFindings([]string{}, "bad-row\n"), []string{"docs.txt:1: want `path-or-glob<TAB>budget<TAB>job`, got \"bad-row\""}) &&
+		slices.Equal(DocListFindings([]string{}, "# note\n\ndocs/a.md\t0\tjob\n"), []string{"docs.txt:3: budget \"0\" is neither bytes nor -"}) &&
+		slices.Equal(DocListFindings([]string{}, "docs/a.md\tabc\tjob\n"), []string{"docs.txt:1: budget \"abc\" is neither bytes nor -"}) &&
+		slices.Equal(DocListFindings([]string{}, "docs/a.md\t-\t   \n"), []string{"docs.txt:1: want `path-or-glob<TAB>budget<TAB>job`, got \"docs/a.md\\t-\\t   \""}) &&
+		slices.Equal(DocListFindings(seedTracked, seedText), seedWant)
+}

@@ -1,0 +1,490 @@
+{
+  "about": "compiler/nativeabi: pure-Ergo DoD ABI contract mirror covering Perceus RC capacity encoding, C11 struct alignment and padding, builtin runtime ABI layouts, and runtime symbol table contracts.",
+  "mutants": [
+    {
+      "name": "nativeabi-scope-ended-offset",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/scope.ergo",
+      "decl": "ScopeEndedOff",
+      "from": "uint32(60)",
+      "to": "uint32(56)",
+      "rule": "ScopeEndedOff is the C11 offset of ErgoScope.ended after the 32-byte exits cause and the n count; a lowering that reads another byte forks onto ended scopes.",
+      "killers": ["compiler/nativeabi:law:ScopeLayoutHolds"]
+    },
+    {
+      "name": "nativeabi-scope-raised-is-failed",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/scope.ergo",
+      "decl": "ScopeRaised",
+      "from": "uint32(2)",
+      "to": "uint32(1)",
+      "rule": "A raised cause and a lone typed failure are different status words: a catch matches only ScopeFailed.",
+      "killers": ["compiler/nativeabi:law:ScopeStatusesAreDistinct"]
+    },
+    {
+      "name": "nativeabi-scope-wait-not-interruption",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/scope.ergo",
+      "decl": "ScopeCalls",
+      "from": "Signature: \"uint32_t(ErgoTask *t, uint64_t *value, uint64_t *failure)\", Parks: true, Interrupts: true}",
+      "to": "Signature: \"uint32_t(ErgoTask *t, uint64_t *value, uint64_t *failure)\", Parks: true, Interrupts: false}",
+      "rule": "Wait is an interruption point of the waiter (Tasks 9, law R4); only a release (ergo_task_stop) parks uninterruptibly.",
+      "killers": ["compiler/nativeabi:law:ScopeCallsAreNamedOnce"]
+    },
+    {
+      "name": "nativeabi-rc-wide-boundary-off-by-one",
+      "origin": "wf10 NATIVE-RC-WIDE (not-run-crunch)",
+      "file": "compiler/nativeabi/abi.ergo",
+      "decl": "EncodeRCHeader",
+      "from": "\tif size <= uint64(RCWideSize) {\n",
+      "to": "\tif size < uint64(RCWideSize) {\n",
+      "rule": "A payload of 2^32-1 bytes is small and 2^32 wide: the flag is never set on a block a 32-bit size holds.",
+      "killers": ["compiler/nativeabi:law:RCWideFormHolds"]
+    },
+    {
+      "name": "nativeabi-rc-wide-size-from-header",
+      "origin": "wf10 NATIVE-RC-WIDE (not-run-crunch)",
+      "file": "compiler/nativeabi/abi.ergo",
+      "decl": "DecodeRCSize",
+      "from": "\t\treturn h.WideSize\n",
+      "to": "\t\treturn uint64(h.PayloadSize)\n",
+      "rule": "A wide block's size is the word before its header, never the 32-bit field cut short.",
+      "killers": ["compiler/nativeabi:law:RCWideFormHolds"]
+    },
+    {
+      "name": "nativeabi-rc-wide-flag-dropped",
+      "origin": "wf10 NATIVE-RC-WIDE (not-run-crunch)",
+      "file": "compiler/nativeabi/abi.ergo",
+      "decl": "EncodeRCHeader",
+      "from": "\tRCHeaderForm{Flags: (userFlags & RCUserFlagsMask) | RCFlagWide, ",
+      "to": "\tRCHeaderForm{Flags: (userFlags & RCUserFlagsMask), ",
+      "rule": "A wide block carries ERGO_RC_FLAG_WIDE: without it its size word is never read.",
+      "killers": ["compiler/nativeabi:law:RCWideFormHolds"]
+    },
+    {
+      "name": "nativeabi-rc-alloc-bytes-wraps",
+      "origin": "wf10 NATIVE-RC-WIDE (not-run-crunch)",
+      "file": "compiler/nativeabi/abi.ergo",
+      "decl": "RCAllocBytes",
+      "from": "\tif size > RCMaxPayload {\n\t\treturn option.None\n\t}\n",
+      "to": "",
+      "rule": "The allocator's byte count never wraps: past RCMaxPayload the allocation is the out-of-memory defect (Go's maxAlloc), never a small block.",
+      "killers": ["compiler/nativeabi:law:RCWideFormHolds"]
+    },
+    {
+      "name": "nativeabi-rc-alloc-size-u32",
+      "origin": "wf10 NATIVE-RC-WIDE (not-run-crunch)",
+      "file": "compiler/nativeabi/symbols.ergo",
+      "decl": "BuiltinRuntimeSymbols",
+      "from": "params: []uint8{ABITypeU64, ABITypeU32, ABITypeU32}})",
+      "to": "params: []uint8{ABITypeU32, ABITypeU32, ABITypeU32}})",
+      "rule": "ergo_rc_alloc's size is 64 bits (ergo_rt.h): a 32-bit slot would cut a 4 GiB size.",
+      "killers": ["compiler/nativeabi:BuiltinRuntimeSymbolsCoverEveryRuntimeEntry"]
+    },
+    {
+      "name": "nativeabi-symbols-rc-share-missing",
+      "origin": "wf10 NATIVE-RC-WIDE r2 (not-run-crunch)",
+      "file": "compiler/nativeabi/symbols.ergo",
+      "decl": "BuiltinRuntimeSymbols",
+      "from": "\tpushSymbol(&t, symbolSpec{name: \"ergo_rc_share\", group: SymGroupRC, ret: ABITypeU32, mayTrap: false, params: []uint8{ABITypePtr}})\n",
+      "to": "",
+      "rule": "The runtime symbol table names every RC entry of ergo_rt.h, ergo_rc_share (a task capture's hand-over) with them.",
+      "killers": ["compiler/nativeabi:BuiltinRuntimeSymbolsCoverEveryRuntimeEntry"]
+    },
+    {
+      "name": "nativeabi-rc-encode-mask-dropped",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/abi.ergo",
+      "decl": "EncodeRCFlags",
+      "from": "\tlet masked = userFlags & RCUserFlagsMask\n",
+      "to": "\tlet masked = userFlags\n",
+      "rule": "EncodeRCFlags must mask userFlags to RCUserFlagsMask so stray flag bits cannot corrupt capacity bits.",
+      "killers": ["compiler/nativeabi:law:RCCapacityRoundTrips"]
+    },
+    {
+      "name": "nativeabi-rc-encode-large-page-shift",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/abi.ergo",
+      "decl": "EncodeRCFlags",
+      "from": "\tmasked | RCFlagCapShifted | ((cap >> RCCapPageShift) << RCCapShift)\n",
+      "to": "\tmasked | (cap << RCCapShift)\n",
+      "rule": "EncodeRCFlags must page-shift capacities exceeding RCCapMaxExact and mark RCFlagCapShifted.",
+      "killers": ["compiler/nativeabi:law:RCCapacityRoundTrips"]
+    },
+    {
+      "name": "nativeabi-rc-decode-cap-unshifted",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/abi.ergo",
+      "decl": "DecodeRCCapacity",
+      "from": "\tif (flags & RCFlagCapShifted) != uint32(0) {\n\t\treturn raw << RCCapPageShift\n\t}\n",
+      "to": "\tif false && (flags&RCFlagCapShifted) != uint32(0) {\n\t\treturn raw << RCCapPageShift\n\t}\n",
+      "rule": "DecodeRCCapacity must scale page-shifted capacities back by RCCapPageShift.",
+      "killers": ["compiler/nativeabi:law:RCCapacityRoundTrips"]
+    },
+    {
+      "name": "nativeabi-rc-static-zero-cap",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/abi.ergo",
+      "decl": "DecodeRCCapacity",
+      "from": "\tif (flags&RCFlagStatic) != uint32(0) && (flags>>RCCapShift) == uint32(0) {\n\t\treturn payloadSize\n\t}\n",
+      "to": "\tif false && (flags&RCFlagStatic) != uint32(0) && (flags>>RCCapShift) == uint32(0) {\n\t\treturn payloadSize\n\t}\n",
+      "rule": "DecodeRCCapacity must recover payloadSize for static headers initialized without encoded upper capacity bits.",
+      "killers": ["compiler/nativeabi:law:RCCapacityRoundTrips"]
+    },
+    {
+      "name": "nativeabi-rc-header-size-misaligned",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/abi.ergo",
+      "decl": "PayloadOffsetFromHeader",
+      "from": "\tif (RCHeaderSize % MaxAlign) == uint32(0) {\n\t\treturn option.Some[uint32]{Value: RCHeaderSize}\n\t}\n",
+      "to": "\tif false {\n\t\treturn option.Some[uint32]{Value: RCHeaderSize}\n\t}\n",
+      "rule": "PayloadOffsetFromHeader must attest that RCHeaderSize preserves MaxAlign payload alignment.",
+      "killers": ["compiler/nativeabi:law:RCCapacityRoundTrips"]
+    },
+    {
+      "name": "nativeabi-alignup-no-pow2-check",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/layout.ergo",
+      "decl": "AlignUp",
+      "from": "\tif !IsPowerOfTwo(align) {\n\t\treturn InvalidLayout{Why: \"alignment must be a non-zero power of two\"}\n\t}\n",
+      "to": "",
+      "rule": "AlignUp must reject non-power-of-two alignments with InvalidLayout.",
+      "killers": ["compiler/nativeabi:law:InvalidLayoutRejected"]
+    },
+    {
+      "name": "nativeabi-alignup-no-round",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/layout.ergo",
+      "decl": "AlignUp",
+      "from": "\t(n + mask) & ^mask\n",
+      "to": "\tn\n",
+      "rule": "AlignUp must round n up to the next multiple of align.",
+      "killers": [
+        "compiler/nativeabi:law:AlignUpIsIdempotentAndAligned",
+        "compiler/nativeabi:law:StructLayoutPreservesAlignmentAndNonOverlap"
+      ]
+    },
+    {
+      "name": "nativeabi-layout-allow-empty",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/layout.ergo",
+      "decl": "ComputeStructLayout",
+      "from": "\tif fields.Len() == 0 {\n\t\treturn InvalidLayout{Why: \"C11 struct must contain at least one field\"}\n\t}\n",
+      "to": "",
+      "rule": "ComputeStructLayout must reject empty C11 struct field lists.",
+      "killers": ["compiler/nativeabi:law:InvalidLayoutRejected"]
+    },
+    {
+      "name": "nativeabi-layout-skip-field-align",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/layout.ergo",
+      "decl": "ComputeStructLayout",
+      "from": "\t\tlet off = try AlignUp(cursor, f.Align)\n",
+      "to": "\t\tlet off = cursor\n",
+      "rule": "ComputeStructLayout must align each field offset to its declared alignment.",
+      "killers": [
+        "compiler/nativeabi:law:StructLayoutPreservesAlignmentAndNonOverlap",
+        "compiler/nativeabi:BuiltinLayoutsMatchRuntimeCABI"
+      ]
+    },
+    {
+      "name": "nativeabi-layout-overlap-cursor",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/layout.ergo",
+      "decl": "ComputeStructLayout",
+      "from": "\t\tcursor = off + f.Size\n",
+      "to": "\t\tcursor = cursor + f.Size\n",
+      "rule": "ComputeStructLayout must advance cursor past off + f.Size so subsequent fields never overlap padding.",
+      "killers": [
+        "compiler/nativeabi:law:StructLayoutPreservesAlignmentAndNonOverlap",
+        "compiler/nativeabi:BuiltinLayoutsMatchRuntimeCABI"
+      ]
+    },
+    {
+      "name": "nativeabi-layout-wrong-max-align",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/layout.ergo",
+      "decl": "ComputeStructLayout",
+      "from": "\t\tif f.Align > maxAlign {\n\t\t\tmaxAlign = f.Align\n\t\t}\n",
+      "to": "\t\tif f.Align > maxAlign {\n\t\t\tmaxAlign = uint32(1)\n\t\t}\n",
+      "rule": "ComputeStructLayout must track the maximum field alignment for tail padding and struct alignment.",
+      "killers": [
+        "compiler/nativeabi:law:StructLayoutPreservesAlignmentAndNonOverlap",
+        "compiler/nativeabi:BuiltinLayoutsMatchRuntimeCABI"
+      ]
+    },
+    {
+      "name": "nativeabi-layout-skip-tail-pad",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/layout.ergo",
+      "decl": "ComputeStructLayout",
+      "from": "\tlet total = try AlignUp(cursor, maxAlign)\n",
+      "to": "\tlet total = cursor\n",
+      "rule": "ComputeStructLayout must pad total struct size to a multiple of maxAlign.",
+      "killers": ["compiler/nativeabi:law:StructLayoutPreservesAlignmentAndNonOverlap"]
+    },
+    {
+      "name": "nativeabi-layout-dup-struct-accepted",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/layout.ergo",
+      "decl": "AddStruct",
+      "from": "\tif FindStruct(*t, name) != NoLayout {\n\t\treturn InvalidLayout{Why: \"duplicate struct \\(name)\"}\n\t}\n",
+      "to": "",
+      "rule": "AddStruct must refuse duplicate struct registrations.",
+      "killers": ["compiler/nativeabi:law:InvalidLayoutRejected"]
+    },
+    {
+      "name": "nativeabi-layout-error-no-pad",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/layout.ergo",
+      "decl": "BuiltinLayoutTable",
+      "from": "\tlet _ = try AddStruct(&t, \"ErgoError\", []FieldSpec{\n\t\tFieldSpec{Name: \"tag\", Size: U32Size, Align: U32Align},\n\t\tFieldSpec{Name: \"_pad\", Size: U32Size, Align: U32Align},\n\t\tFieldSpec{Name: \"msg\", Size: StrSize, Align: StrAlign},\n\t})\n",
+      "to": "\tlet _ = try AddStruct(&t, \"ErgoError\", []FieldSpec{\n\t\tFieldSpec{Name: \"tag\", Size: U32Size, Align: U32Align},\n\t\tFieldSpec{Name: \"msg\", Size: StrSize, Align: StrAlign},\n\t})\n",
+      "rule": "BuiltinLayoutTable must preserve the explicit _pad field of ErgoError matching compiler/nativert/ergo_rt.h.",
+      "killers": ["compiler/nativeabi:BuiltinLayoutsMatchRuntimeCABI"]
+    },
+    {
+      "name": "nativeabi-symbols-die-wrong-ret",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/symbols.ergo",
+      "decl": "BuiltinRuntimeSymbols",
+      "from": "\tpushSymbol(&t, symbolSpec{name: \"ergo_die\", group: SymGroupDie, ret: ABITypeVoid, mayTrap: true, params: []uint8{ABITypeU32, ABITypeStr}})\n",
+      "to": "\tpushSymbol(&t, symbolSpec{name: \"ergo_die\", group: SymGroupDie, ret: ABITypeU32, mayTrap: true, params: []uint8{ABITypeU32, ABITypeStr}})\n",
+      "rule": "BuiltinRuntimeSymbols must record ABITypeVoid as the return type of _Noreturn ergo_die.",
+      "killers": ["compiler/nativeabi:BuiltinRuntimeSymbolsCoverEveryRuntimeEntry"]
+    },
+    {
+      "name": "nativeabi-symbols-reuse-wrong-arity",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/symbols.ergo",
+      "decl": "BuiltinRuntimeSymbols",
+      "from": "\tpushSymbol(&t, symbolSpec{name: \"ergo_rc_reuse_or_alloc\", group: SymGroupRC, ret: ABITypePtr, mayTrap: false, params: []uint8{ABITypePtr, ABITypeU64, ABITypeU32, ABITypePtr}})\n",
+      "to": "\tpushSymbol(&t, symbolSpec{name: \"ergo_rc_reuse_or_alloc\", group: SymGroupRC, ret: ABITypePtr, mayTrap: false, params: []uint8{ABITypePtr, ABITypeU64, ABITypeU32}})\n",
+      "rule": "BuiltinRuntimeSymbols must record all 4 parameters of ergo_rc_reuse_or_alloc.",
+      "killers": ["compiler/nativeabi:BuiltinRuntimeSymbolsCoverEveryRuntimeEntry"]
+    },
+    {
+      "name": "nativeabi-symbols-maytrap-wrong",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/symbols.ergo",
+      "decl": "BuiltinRuntimeSymbols",
+      "from": "\tpushSymbol(&t, symbolSpec{name: \"ergo_actor_step\", group: SymGroupActor, ret: ABITypeVoid, mayTrap: true, params: []uint8{ABITypeU32}})\n",
+      "to": "\tpushSymbol(&t, symbolSpec{name: \"ergo_actor_step\", group: SymGroupActor, ret: ABITypeVoid, mayTrap: false, params: []uint8{ABITypeU32}})\n",
+      "rule": "BuiltinRuntimeSymbols must mark trapping runtime entrypoints with mayTrap=true.",
+      "killers": ["compiler/nativeabi:law:RuntimeSymbolsMatchContract"]
+    },
+    {
+      "name": "nativeabi-symbols-slice-bounds",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/symbols.ergo",
+      "decl": "SymbolParams",
+      "from": "\ttbl.ParamTypes[start : start+cnt]\n",
+      "to": "\ttbl.ParamTypes[start : start+cnt%1]\n",
+      "rule": "SymbolParams must return the full parameter slice for the requested symbol.",
+      "killers": [
+        "compiler/nativeabi:law:RuntimeSymbolsMatchContract",
+        "compiler/nativeabi:BuiltinRuntimeSymbolsCoverEveryRuntimeEntry"
+      ]
+    },
+    {
+      "name": "nativeabi-symbols-type-size-zero",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/symbols.ergo",
+      "decl": "ABITypeSizeBytes",
+      "from": "\tif kind == ABITypeStr || kind == ABITypeActorLimits {\n\t\treturn StrSize\n\t}\n",
+      "to": "\tif kind == ABITypeStr || kind == ABITypeActorLimits {\n\t\treturn uint32(0)\n\t}\n",
+      "rule": "ABITypeSizeBytes must report non-zero byte width for by-value ABI structs.",
+      "killers": ["compiler/nativeabi:law:RuntimeSymbolsMatchContract"]
+    },
+    {
+      "name": "nativeabi-steps-pair-jns",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/sched.ergo",
+      "decl": "StepsPairAMD64",
+      "from": "\t\t[]uint8{uint8(1), uint8(15), uint8(136)},\n",
+      "to": "\t\t[]uint8{uint8(1), uint8(15), uint8(137)},\n",
+      "rule": "The counted check branches to the slow path on the sign (js, 0F 88): the reduction that takes steps_remaining below zero traps.",
+      "killers": ["compiler/nativeabi:law:CountedChecksEncode"]
+    },
+    {
+      "name": "nativeabi-stack-check-reads-steps",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/sched.ergo",
+      "decl": "StackCheckAMD64",
+      "from": "\t\tle32(tpoff + SchedTLSStackLimitOff),\n",
+      "to": "\t\tle32(tpoff),\n",
+      "rule": "The prologue's stack check compares rsp with ErgoSchedTLS.stack_limit (offset 8), not with steps_remaining.",
+      "killers": ["compiler/nativeabi:law:CountedChecksEncode"]
+    },
+    {
+      "name": "nativeabi-sched-tls-worker-off",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/sched.ergo",
+      "decl": "SchedTLSWorkerOff",
+      "from": "uint32(24)",
+      "to": "uint32(32)",
+      "rule": "The ABI constants of ErgoSchedTLS are its C11 layout: worker at 24, the block 32 bytes.",
+      "killers": ["compiler/nativeabi:law:SchedLayoutHolds"]
+    },
+    {
+      "name": "nativeabi-defect-div-text-drifts",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/defects.ergo",
+      "decl": "DivDefectText",
+      "from": "\"panic: runtime error: integer divide by zero\\n\"",
+      "to": "\"panic: runtime error: division by zero\\n\"",
+      "rule": "DivDefectText must be the report the Go route writes for a division by zero.",
+      "killers": ["compiler/nativeabi:law:DefectTextsAreTheGoRoutes"]
+    },
+    {
+      "name": "nativeabi-defect-index-length-drifts",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/defects.ergo",
+      "decl": "IndexDefectLength",
+      "from": "\"] with length \"",
+      "to": "\"] of length \"",
+      "rule": "IndexDefectHead, IndexDefectLength and IndexDefectTail must spell the Go route's index-out-of-range report.",
+      "killers": ["compiler/nativeabi:law:DefectTextsAreTheGoRoutes"]
+    },
+    {
+      "name": "nativeabi-actor-state-offset",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorStateOff",
+      "from": "uint32(72)",
+      "to": "uint32(80)",
+      "rule": "The ABI constants of ErgoActor are its C11 layout: a lowered step reads its state words at 72.",
+      "killers": ["compiler/nativeabi:law:ActorLayoutHolds"]
+    },
+    {
+      "name": "nativeabi-actor-stopped-is-ok",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorSendStopped",
+      "from": "uint32(1)",
+      "to": "uint32(0)",
+      "rule": "A send to an ended actor fails Stopped; read as OK, the lowered caller drops nothing and leaks the message it still owns.",
+      "killers": ["compiler/nativeabi:law:ActorWordsAreDistinct"]
+    },
+    {
+      "name": "nativeabi-actor-wait-does-not-park",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorCalls",
+      "from": "\"ergo_actor_wait\", Signature: \"uint32_t(ErgoActor *a, void **value)\", Parks: true}",
+      "to": "\"ergo_actor_wait\", Signature: \"uint32_t(ErgoActor *a, void **value)\", Parks: false}",
+      "rule": "ExitOf waits for the actor's end: the lowering must treat ergo_actor_wait as a call that parks (it keeps no TLS address across it).",
+      "killers": ["compiler/nativeabi:law:ActorCallsAreNamedOnce"]
+    },
+    {
+      "name": "nativeabi-actor-ask-does-not-park",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorCalls",
+      "from": "Signature: \"uint32_t(ErgoActor *a, void *msg, void **answer)\", Parks: true}",
+      "to": "Signature: \"uint32_t(ErgoActor *a, void *msg, void **answer)\", Parks: false}",
+      "rule": "An Ask waits for its step's answer: the lowering must treat ergo_actor_ask as a call that parks.",
+      "killers": ["compiler/nativeabi:law:ActorCallsAreNamedOnce"]
+    },
+    {
+      "name": "nativeabi-actor-timer-over-budget",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorTimerBytes",
+      "from": "uint32(160)",
+      "to": "uint32(400)",
+      "rule": "An idle actor with an armed After, a Work and supervision stays inside the 512-byte budget: record, extension and timer record.",
+      "killers": ["compiler/nativeabi:law:ActorLayoutHolds"]
+    },
+    {
+      "name": "nativeabi-actor-kid-over-budget",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorKidBytes",
+      "from": "uint32(48)",
+      "to": "uint32(120)",
+      "rule": "A parent whose returned work started a child stays inside the 512-byte budget: record, extension, timer, work record and one child's record (rule 13).",
+      "killers": ["compiler/nativeabi:law:ActorLayoutHolds"]
+    },
+    {
+      "name": "nativeabi-actor-reason-child-is-fresh",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorReasonChild",
+      "from": "uint32(4)",
+      "to": "uint32(3)",
+      "rule": "A child's defect and a restart's fresh-state defect are two reasons; one word for both hides which ended the parent.",
+      "killers": ["compiler/nativeabi:law:ActorWordsAreDistinct"]
+    },
+    {
+      "name": "nativeabi-actor-ask-failed-is-stopped",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorSendFailed",
+      "from": "uint32(3)",
+      "to": "uint32(1)",
+      "rule": "An Ask's failed step and an end before its step are two outcomes; one word for both loses the asker's failure.",
+      "killers": ["compiler/nativeabi:law:ActorWordsAreDistinct"]
+    },
+    {
+      "name": "nativeabi-thread-sched-offset",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/thread.ergo",
+      "decl": "ThreadBlockSchedOff",
+      "from": "uint32(8)",
+      "to": "uint32(16)",
+      "rule": "The scheduler's words follow the block's self pointer: a counted check at another offset decrements a word the runtime does not read.",
+      "killers": ["compiler/nativeabi:law:ThreadFormHolds"]
+    },
+    {
+      "name": "nativeabi-thread-clone-no-cleartid",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/thread.ergo",
+      "decl": "ThreadCloneFlags",
+      "from": "uint64(4001536)",
+      "to": "uint64(1904384)",
+      "rule": "Without CLONE_CHILD_CLEARTID the kernel never clears the tid word at a thread's end, so a join waits forever.",
+      "killers": ["compiler/nativeabi:law:ThreadFormHolds"]
+    },
+    {
+      "name": "nativeabi-hosted-slot-subtracts",
+      "origin": "wf10 EXTERNC-LINUX-HOSTED-THREAD-POINTER r1",
+      "file": "compiler/nativeabi/thread.ergo",
+      "decl": "HostedLinuxSlotOf",
+      "from": "tp + offset",
+      "to": "tp - offset",
+      "rule": "ergo_sched_tls is at the thread pointer plus the published offset (modulo 2^64): subtracting reads words mirrored across the thread pointer, not the scheduler's.",
+      "killers": ["compiler/nativeabi:law:HostedLinuxSchedWordsAreReachedThroughTheirTlsSlot"]
+    },
+    {
+      "name": "nativeabi-hosted-entry-is-main",
+      "origin": "wf10 EXTERNC-LINUX-HOSTED-THREAD-POINTER r1",
+      "file": "compiler/nativeabi/thread.ergo",
+      "decl": "HostedEntrySymbol",
+      "from": "\"ergo_main\"",
+      "to": "\"main\"",
+      "rule": "libc's start calls the hosted main, which runs ergo_rt_init before the program's entry: an entry named main collides with it and skips the runtime's setup.",
+      "killers": ["compiler/nativeabi:law:HostedLinuxSchedWordsAreReachedThroughTheirTlsSlot"]
+    },
+    {
+      "name": "nativeabi-hosted-steps-limit-swapped",
+      "origin": "wf10 EXTERNC-LINUX-HOSTED-THREAD-POINTER r1",
+      "file": "compiler/nativeabi/thread.ergo",
+      "decl": "HostedLinuxSchedStepsOff",
+      "from": "SchedTLSStepsOff",
+      "to": "SchedTLSStackLimitOff",
+      "rule": "A hosted count decrements steps_remaining, ErgoSchedTLS's first word: counting the stack limit down moves the guard and never yields.",
+      "killers": ["compiler/nativeabi:law:HostedLinuxSchedWordsAreReachedThroughTheirTlsSlot"]
+    },
+    {
+      "name": "nativeabi-hosted-steps-reads-block-offset",
+      "origin": "wf10 EXTERNC-LINUX-HOSTED-THREAD-POINTER r1",
+      "file": "compiler/nativeabi/thread.ergo",
+      "decl": "HostedLinuxSchedStepsOff",
+      "from": "SchedTLSStepsOff",
+      "to": "ThreadBlockSchedOff + SchedTLSStepsOff",
+      "rule": "The hosted words are ergo_sched_tls's own, with no block before them: the freestanding %fs:8 offset counts the stack limit down.",
+      "killers": ["compiler/nativeabi:law:HostedLinuxSchedWordsAreReachedThroughTheirTlsSlot"]
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+// `ergo run ./cmd/hygienecheck -- ROOT` judges the std bootstrap
+// import layering of the checkout at ROOT (compiler/hygiene, std_imports)
+// and exits 1 on a finding. It is the program the
+// core-imports-collections-directly row's command runs, so that row is
+// killed by this package's rule on a tree whose std breaks the layering;
+// `ergo verify hygiene` runs the same rule in the CLI (compiler/cmd/ergo,
+// CheckRepoHygiene). A test holds no file capability, so the rule's test
+// judges a graph given to it and this program is the rule's only reader of
+// a checkout.
+import compiler/hygiene
+import fs
+import io
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	let proc = os.NewHost()
+	let args = with context { os.Process: proc } { os.Process.Args() }
+	let root = if args.Len() > 0 { args[0] } else { "." }
+	let findings = with context { fs.Files: fs.NewHost() } {
+		hygiene.StdBootstrapHygieneFindings(root)
+	}
+	if findings.Len() == 0 {
+		return
+	}
+	with context { io.Stderr: io.NewErrors() } {
+		for finding in findings {
+			io.Stderr.Eprintln(finding)
+		}
+	}
+	try os.ExitStatus(1)
+}

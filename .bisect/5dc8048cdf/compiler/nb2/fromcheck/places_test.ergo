@@ -1,0 +1,133 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import fs
+import fstest
+import strings
+
+let placeTestTypes = "type Buf { s string, n int }\n\ntype Rec { F Buf, K int }\n\ntype Bad { At int }\n\nfunc WriteStr(b mut Buf, x string) {\n\tb.s = b.s + x\n\tb.n = b.n + len(x)\n}\n\nfunc Reset(b mut Buf) {\n\tb.s = \"\"\n\tb.n = 0\n}\n\nfunc Text(b Buf) string { b.s }\n\nfunc FailWrite(b mut Buf, x string) fails Bad {\n\tb.s = b.s + x\n\tb.n = b.n + len(x)\n\treturn Bad{len(x)}\n}\n\n"
+
+func seedNextPlace(s int) int { (s*1103515245 + 12345) & 0x7fffffff }
+
+func placePair(rawSeed int) (string, string) {
+	let mut s = seedNextPlace(rawSeed + 19)
+	let nOps = 4 + s%6
+	let mut aBody = "\tlet b = &r.F\n\tlet mut acc = 0\n"
+	let mut dBody = "\tlet mut acc = 0\n"
+	for i in 0..nOps {
+		s = seedNextPlace(s)
+		let op = s % 7
+		let tag = "x\(i)"
+		if op == 0 {
+			aBody = aBody + "\t(*b).WriteStr(\"" + tag + "\")\n"
+			dBody = dBody + "\tr.F.WriteStr(\"" + tag + "\")\n"
+		} else if op == 1 {
+			aBody = aBody + "\tWriteStr(b, \"" + tag + "\")\n"
+			dBody = dBody + "\tWriteStr(&r.F, \"" + tag + "\")\n"
+		} else if op == 2 {
+			aBody = aBody + "\tb.WriteStr(\"" + tag + "\")\n"
+			dBody = dBody + "\tr.F.WriteStr(\"" + tag + "\")\n"
+		} else if op == 3 {
+			aBody = aBody + "\tacc = acc + len((*b).Text())*3 + r.K\n"
+			dBody = dBody + "\tacc = acc + len(r.F.Text())*3 + r.K\n"
+		} else if op == 4 {
+			let inc = 1 + (s/7)%5
+			aBody = aBody + "\tr.K = r.K + \(inc)\n"
+			dBody = dBody + "\tr.K = r.K + \(inc)\n"
+		} else if op == 5 {
+			aBody = aBody + "\tFailWrite(b, \"" + tag + "\") catch { case Bad as e: acc = acc + e.At }\n"
+			dBody = dBody + "\tFailWrite(&r.F, \"" + tag + "\") catch { case Bad as e: acc = acc + e.At }\n"
+		} else {
+			aBody = aBody + "\t(*b).Reset()\n"
+			dBody = dBody + "\tr.F.Reset()\n"
+		}
+	}
+	aBody = aBody + "\tacc = acc + (*b).n\n\tacc + (*b).n*7 + len((*b).Text())*11 + r.K\n"
+	dBody = dBody + "\tacc = acc + r.F.n\n\tacc + r.F.n*7 + len(r.F.Text())*11 + r.K\n"
+	let mainAlias = "\nfunc Main(argc int) int {\n\tlet mut r = Rec{F: Buf{s: \"init\", n: 4}, K: argc}\n\tlet w = work(&r)\n\tlet p = &r.F\n\t(*p).WriteStr(\"z\")\n\tw*100 + r.F.n*10 + len(r.F.Text()) + r.K\n}\n"
+	let mainDirect = "\nfunc Main(argc int) int {\n\tlet mut r = Rec{F: Buf{s: \"init\", n: 4}, K: argc}\n\tlet w = work(&r)\n\tr.F.WriteStr(\"z\")\n\tw*100 + r.F.n*10 + len(r.F.Text()) + r.K\n}\n"
+	(placeTestTypes + "func work(r mut Rec) int {\n" + aBody + "}\n" + mainAlias, placeTestTypes + "func work(r mut Rec) int {\n" + dBody + "}\n" + mainDirect)
+}
+
+func runPlaceProgram(src string) (int, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		if !r.Checked {
+			return (-1, "diag: \(r.Diagnostics[0].Message)")
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return (-1, "refused: \(rf.Why)") }
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return (-1, "interp kind \(res.Kind): \(res.Msg)")
+		}
+		(res.V.N, "ok")
+	}
+}
+
+func lowerPlaceRefused(src string) string {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write mod" }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write src" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: \(r.Diagnostics[0].Message)"
+		}
+		let _ = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return rf.Why }
+		""
+	}
+}
+
+func placeSeedReport(seed int) string {
+	let (aliasSrc, directSrc) = placePair(seed)
+	let (av, aStat) = runPlaceProgram(aliasSrc)
+	let (dv, dStat) = runPlaceProgram(directSrc)
+	if aStat == "ok" && dStat == "ok" && av == dv {
+		return ""
+	}
+	"seed \(seed): alias=(\(aStat), \(av)) direct=(\(dStat), \(dv))\nreplay: bin/ergo test --fresh -k LetBoundPlaceAgreesWithDirectPlace ./nb2/fromcheck\n--- alias ---\n\(aliasSrc)--- direct ---\n\(directSrc)"
+}
+
+// LetBoundPlaceAgreesWithDirectPlace: generated straight-line functions over a
+// record with a strings.Builder-like field and an int field give the same
+// interpreter result when written with 'let b = &r.F' as when 'r.F' is
+// written directly at each use (kills mutant
+// 'fromcheck-nested-place-drops-store-back').
+law LetBoundPlaceAgreesWithDirectPlace(seed int) {
+	assert placeSeedReport(seed) == ""
+	true
+}
+
+// LetBoundPlaceWorksOnPinnedLocalAndChains: a let-bound place on a pinned
+// let mut local (fb.refs), a chained alias ('let c = b'), and a discarded
+// alias ('let _ = &r.K') all lower and preserve writes.
+test LetBoundPlaceWorksOnPinnedLocalAndChains {
+	let src = placeTestTypes + "func touch(r mut Rec) {\n\tlet b = &r.F\n\tlet c = b\n\tlet _ = &r.K\n\t(*c).WriteStr(\"ab\")\n}\n\nfunc Main(argc int) int {\n\tlet mut r = Rec{F: Buf{s: \"\", n: 0}, K: argc}\n\tlet f = func() int { r.K }\n\tlet b = &r.F\n\t(*b).WriteStr(\"z\")\n\ttouch(&r)\n\tr.K = 10\n\tf() + r.F.n*100 + len(r.F.Text())\n}\n"
+	assert mainRunsTo(src, 313)
+}
+
+// LetBoundPlaceRefusesUnsupportedForms: forms outside the name-and-field
+// let-bound place rule (an index in the path, or '&' of a nested place
+// outside a mut argument or single-name let) fail with a typed refusal
+// naming the form.
+test LetBoundPlaceRefusesUnsupportedForms {
+	let idxSrc = "type Box { xs []int }\n\nfunc Main(argc int) int {\n\tlet mut b = Box{[]int{1, 2}}\n\tlet p = &b.xs[0]\n\t*p = argc\n\tb.xs[0]\n}\n"
+	assert strings.Contains(lowerPlaceRefused(idxSrc), "index")
+	let mutLetSrc = "type Box { n int }\n\ntype Outer { a Box, b Box }\n\nfunc Main(argc int) int {\n\tlet mut o = Outer{a: Box{1}, b: Box{2}}\n\tlet mut p = &o.a\n\tp = &o.b\n\t(*p).n = argc\n\to.b.n\n}\n"
+	assert lowerPlaceRefused(mutLetSrc) == "mut: a mutable let-bound place (let mut)"
+	let ifSrc = "type Box { n int }\n\ntype Outer { a Box, b Box }\n\nfunc Main(argc int) int {\n\tlet mut o = Outer{a: Box{1}, b: Box{2}}\n\tlet p = if argc > 0 { &o.a } else { &o.b }\n\t(*p).n = 5\n\to.a.n\n}\n"
+	assert lowerPlaceRefused(ifSrc) == "mut: & of a field outside a mut argument or let"
+	let ifAliasSrc = "type Box { n int }\n\ntype Outer { a Box, b Box }\n\nfunc Main(argc int) int {\n\tlet mut o = Outer{a: Box{1}, b: Box{2}}\n\tlet pa = &o.a\n\tlet pb = &o.b\n\tlet p = if argc > 0 { pa } else { pb }\n\t(*p).n = 5\n\to.a.n\n}\n"
+	assert lowerPlaceRefused(ifAliasSrc) == "mut: a let-bound place outside a mut argument or let"
+	let capSrc = "type Box { n int }\n\ntype Outer { a Box }\n\nfunc Main(argc int) int {\n\tlet mut o = Outer{Box{argc}}\n\tlet pa = &o.a\n\tlet f = func() int { (*pa).n }\n\tf()\n}\n"
+	assert lowerPlaceRefused(capSrc) == "closure: captured let-bound place pa"
+}

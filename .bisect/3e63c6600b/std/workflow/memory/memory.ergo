@@ -1,0 +1,234 @@
+// Package memory is a workflow.Store that keeps its runs in the process's
+// memory (the DURABLE plan, unit W1). Each operation is one atomic
+// workflow.Apply on a sync.Ref, so two workers that claim at once each get
+// another wake, and a commit is one step or none. Its runs end with the
+// process; workflow/file keeps them in a log.
+//
+// Effect: effect/workflow's in-memory WorkflowEngine layer. Go control: a
+// map of runs under a mutex.
+
+import option
+import queue
+import scope
+import sync
+import task
+import tasks
+import time
+import workflow
+
+// Store is the memory store. NewStore makes one.
+type Store { state sync.Ref[workflow.State] } implements workflow.Store
+
+// NewStore is a store with no run.
+func NewStore() Store { Store{state: sync.NewRef(workflow.Empty())} }
+
+// apply runs op as one step of the Ref.
+func apply(s Store, op workflow.Op) workflow.Outcome {
+	sync.Modify(s.state, func(st workflow.State) (workflow.Outcome, workflow.State) {
+		let (o, next, _) = workflow.Apply(st, op)
+		(o, next)
+	})
+}
+
+// Create starts run.
+func Create(s Store, run workflow.RunID, first workflow.Event, now time.Time) bool fails workflow.Failed {
+	sync.Modify(s.state, func(st workflow.State) (bool, workflow.State) {
+		let (isNew, next, _) = workflow.ApplyCreate(st, run, first, now)
+		(isNew, next)
+	})
+}
+
+func Admit(s Store, run workflow.RunID, key string, signal string, value string, now time.Time) workflow.Admission fails workflow.Failed {
+	sync.Modify(s.state, func(st workflow.State) (workflow.Admission, workflow.State) {
+		let (adm, next, _) = workflow.ApplyAdmit(st, run, key, signal, value, now)
+		(adm, next)
+	})
+}
+
+func Load(s Store, run workflow.RunID, from workflow.Cursor) workflow.Loaded fails workflow.Failed {
+	sync.Modify(s.state, func(st workflow.State) (workflow.Loaded, workflow.State) { (workflow.LoadOf(st, run, from), st) })
+}
+
+func Claim(s Store, now time.Time, lease duration) option.Option[workflow.Grant] fails workflow.Failed {
+	sync.Modify(s.state, func(st workflow.State) (option.Option[workflow.Grant], workflow.State) {
+		let (g, next, _) = workflow.ApplyClaim(st, now, lease)
+		(g, next)
+	})
+}
+
+func Commit(s Store, c workflow.Claimed, expected workflow.Cursor, events []workflow.Event, next option.Option[time.Time]) workflow.Cursor fails workflow.Conflict | workflow.Fenced | workflow.Failed {
+	let res = sync.Modify(s.state, func(st workflow.State) (workflow.CommitResult, workflow.State) {
+		let (r, updated, _) = workflow.ApplyCommit(st, workflow.GrantOf(c), expected, events, next)
+		(r, updated)
+	})
+	match res {
+	case workflow.CommitOK as k:
+		k.Next
+	case workflow.CommitConflict as b:
+		workflow.Conflict{Expected: b.Expected, Actual: b.Actual}
+	case workflow.CommitFenced as u:
+		workflow.Fenced{Run: u.Run}
+	}
+}
+
+// Settle ends c.
+func Settle(s Store, c own workflow.Claimed) fails workflow.Fenced | workflow.Failed {
+	match apply(s, workflow.Settling{Grant: workflow.GrantOf(c)}) {
+	case workflow.Unfenced as u:
+		return workflow.Fenced{Run: u.Run}
+	case _:
+	}
+}
+
+// GiveBack gives back the lease of g.
+func GiveBack(s Store, g workflow.Grant) fails workflow.Failed {
+	let _ = apply(s, workflow.GivingBack{Grant: g})
+}
+
+// Close does nothing: the runs end with the process.
+func Close(_ Store) {}
+
+// Stuck is the failure of a block of UnsettledScopeGivesBackNow.
+type Stuck {}
+
+// exits is one exit of UnsettledScopeGivesBackNow's block, by how: a
+// return (0), a typed failure (1), a stop of its task (2), a defect (3), a
+// return after a settle (4).
+type exits {
+	s      workflow.Store,
+	now    time.Time,
+	how    int,
+	held   queue.Queue[workflow.Grant],
+	inside queue.Queue[bool],
+}
+
+type injectedClaimFault { How int }
+
+func block(e exits, c own workflow.Claimed) fails Stuck | workflow.Fenced | workflow.Failed needs time.Scheduler {
+	scope.OnExit() {
+		let free = e.s.Claim(e.now, 1h) catch {
+		case workflow.Failed:
+			option.None
+		}
+		e.inside.Push(free == option.None) catch {
+		case queue.Closed:
+		}
+	}
+	e.held.Push(workflow.GrantOf(c)) catch {
+	case queue.Closed:
+	}
+	match e.how {
+	case 1:
+		return Stuck
+	case 2:
+		time.Scheduler.Sleep(1h)
+	case 4:
+		try e.s.Settle(c)
+	case _:
+	}
+}
+
+func defectBlock(e exits, c own workflow.Claimed) fails Stuck | workflow.Fenced | workflow.Failed needs time.Scheduler defects {
+	scope.OnExit() {
+		let free = e.s.Claim(e.now, 1h) catch {
+		case workflow.Failed:
+			option.None
+		}
+		e.inside.Push(free == option.None) catch {
+		case queue.Closed:
+		}
+	}
+	e.held.Push(workflow.GrantOf(c)) catch {
+	case queue.Closed:
+	}
+	die injectedClaimFault{How: e.how}
+}
+
+func worked(e exits) bool fails workflow.Failed needs time.Scheduler {
+	match e.how {
+	case 2:
+		let t = task.Go() {
+			workflow.Work(e.s, e.now, 1h, func(c own workflow.Claimed) fails Stuck | workflow.Fenced | workflow.Failed { try block(e, c) }) catch {
+			case Stuck, workflow.Fenced, workflow.Failed:
+				false
+			}
+		}
+		let g = e.held.Pop() catch {
+		case queue.Closed:
+			return false
+		}
+		t.Stop()
+		e.held.Push(g) catch {
+		case queue.Closed:
+		}
+		true
+	case 3:
+		let runs = sync.NewRef(0)
+		let set = tasks.NewSet[workflow.Failed](tasks.Restart{Limit: 1})
+		tasks.Go(set, func() fails workflow.Failed needs time.Scheduler defects {
+			runs.Update(func(n int) int { n + 1 })
+			if runs.Get() == 1 {
+				let _ = try workflow.WorkDefects(e.s, e.now, 1h, func(c own workflow.Claimed) fails Stuck | workflow.Fenced | workflow.Failed defects { try defectBlock(e, c) }) catch {
+				case Stuck, workflow.Fenced:
+					false
+				}
+			}
+		}) catch {
+		case tasks.Closed:
+			return false
+		}
+		try set.Wait()
+		runs.Get() == 2
+	case _:
+		try workflow.Work(e.s, e.now, 1h, func(c own workflow.Claimed) fails Stuck | workflow.Fenced | workflow.Failed { try block(e, c) }) catch {
+		case Stuck:
+			true
+		case workflow.Fenced:
+			false
+		}
+	}
+}
+
+// UnsettledScopeGivesBackNow: when workflow.Work ends and its block did
+// not settle the claim, on a return (exit 0), a typed failure (1), a stop
+// of its task (2) or a defect (3), the store gives the claim back at
+// once: on a time.Manual that no one advances, the wake is claimed again
+// at the same time, before any of the lease passed, under a higher epoch.
+// A block that settled (4) leaves no wake to claim. The give-back runs
+// after the block's own exit actions: one the block registered finds the
+// claim still held.
+law UnsettledScopeGivesBackNow(exit int, sec int64) {
+	let how = ((exit % 5) + 5) % 5
+	let m = time.NewManual(((sec % 1000000) + 1000000) % 1000000)
+	let now = m.Now()
+	let s workflow.Store = NewStore()
+	let run = workflow.RunID("run")
+	let _ = try s.Create(run, workflow.Started{Payload: "p", Version: "1", At: now}, now)
+	let e = exits{s: s, now: now, how: how, held: queue.New[workflow.Grant](1), inside: queue.New[bool](1)}
+	let did = with context { time.Scheduler: m } {
+		worked(e) catch {
+		case workflow.Failed:
+			false
+		}
+	}
+	if !did {
+		return false
+	}
+	let first = e.held.Pop() catch {
+	case queue.Closed:
+		return false
+	}
+	let still = e.inside.Pop() catch {
+	case queue.Closed:
+		return false
+	}
+	if !still {
+		return false
+	}
+	match try e.s.Claim(now, 1h) {
+	case option.Some{Value: again}:
+		how != 4 && again.Epoch > first.Epoch && again.Rev == first.Rev
+	case option.None:
+		how == 4
+	}
+}

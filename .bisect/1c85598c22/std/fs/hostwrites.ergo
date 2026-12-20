@@ -1,0 +1,666 @@
+import os
+import filepath
+import strings
+
+// The host provider's writes (Host's WriteFile … Remove) are Ergo over the
+// write primitives: the raw externs below, compiler/nativert's ergo_fs.c
+// on the native route and runtime/v1's FSHost* twins on the Go route
+// (internal/selfhostcheck TestNativeHostPrimitivesAgreeWithGo holds the
+// two equal). Each host write takes the Host, the authority, and runs its
+// body (writeVia … mkdirAllVia) over the primitives (opsOf). The bodies
+// reach the host only through the ops they are given, so the law
+// WriteBodiesAgreeWithGo, which holds no Host, gives them the primitives
+// itself and holds each equal to its Go binding (goWriteFile … goRemove).
+
+// writeOps are the write primitives a body runs over: each answers the
+// host's errno (0 for none); stat and lstat as rawStat and rawLstat.
+type writeOps {
+	write  func(string, string, int, int) int,
+	mkdir  func(string, int) int,
+	chmod  func(string, int) int,
+	remove func(string) int,
+	rename func(string, string) int,
+	stat   func(string) (int, int, int, int, int),
+	lstat  func(string) (int, int, int, int, int),
+}
+
+// opsOf is the host's write primitives.
+func opsOf(_ Host) writeOps {
+	writeOps{
+		write:  func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
+		mkdir:  func(p string, perm int) int { rawMkdir(p, perm) },
+		chmod:  func(p string, perm int) int { rawChmod(p, perm) },
+		remove: func(p string) int { rawRemove(p) },
+		rename: func(a string, b string) int { rawRename(a, b) },
+		stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
+		lstat:  func(p string) (int, int, int, int, int) { rawLstat(p) },
+	}
+}
+
+func hostWriteFile(h Host, path string, text string) fails NotFound | Denied | Failed {
+	try writeVia(path, text, 0, 0, opsOf(h))
+}
+
+func hostWriteFileMode(h Host, path string, text string, perm int) fails NotFound | Denied | Failed {
+	try writeVia(path, text, perm, 1, opsOf(h))
+}
+
+func hostAppendFile(h Host, path string, text string) fails NotFound | Denied | Failed {
+	try writeVia(path, text, 0, 2, opsOf(h))
+}
+
+func hostMkdir(h Host, path string, perm int) fails NotFound | Denied | Failed | Exists {
+	try mkdirVia(path, perm, opsOf(h))
+}
+
+func hostMkdirAll(h Host, path string) fails Denied | Failed {
+	try allFails(path, mkdirAllVia(path, 511, false, opsOf(h)))
+}
+
+func hostMkdirAllMode(h Host, path string, perm int) fails Denied | Failed {
+	try allFails(path, mkdirAllVia(path, perm, true, opsOf(h)))
+}
+
+func hostChmod(h Host, path string, perm int) fails NotFound | Denied | Failed {
+	try errnoFails(path, opsOf(h).chmod(path, perm))
+}
+
+func hostRemove(h Host, path string) fails NotFound | Denied | Failed {
+	try errnoFails(path, opsOf(h).remove(path))
+}
+
+func hostRename(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {
+	try renameVia(from, to, opsOf(h))
+}
+
+func rawWriteOps() writeOps needs os.Ambient {
+	writeOps{
+		write:  func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
+		mkdir:  func(p string, perm int) int { rawMkdir(p, perm) },
+		chmod:  func(p string, perm int) int { rawChmod(p, perm) },
+		remove: func(p string) int { rawRemove(p) },
+		rename: func(a string, b string) int { rawRename(a, b) },
+		stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
+		lstat:  func(p string) (int, int, int, int, int) { rawLstat(p) },
+	}
+}
+
+func mkdirHost(path string, perm int) fails NotFound | Denied | Failed | Exists needs os.Ambient {
+	try mkdirVia(path, perm, rawWriteOps())
+}
+
+func writeFileHost(path string, text string) fails NotFound | Denied | Failed needs os.Ambient {
+	try writeVia(path, text, 0, 0, rawWriteOps())
+}
+
+func mkdirAllHost(path string) fails Denied | Failed needs os.Ambient {
+	try allFails(path, mkdirAllVia(path, 511, false, rawWriteOps()))
+}
+
+func writeFileModeHost(path string, text string, perm int) fails NotFound | Denied | Failed needs os.Ambient {
+	try writeVia(path, text, perm, 1, rawWriteOps())
+}
+
+func mkdirAllModeHost(path string, perm int) fails Denied | Failed needs os.Ambient {
+	try allFails(path, mkdirAllVia(path, perm, true, rawWriteOps()))
+}
+
+func appendFileHost(path string, text string) fails NotFound | Denied | Failed needs os.Ambient {
+	try writeVia(path, text, 0, 2, rawWriteOps())
+}
+
+func chmodHost(path string, perm int) fails NotFound | Denied | Failed needs os.Ambient {
+	try errnoFails(path, rawChmod(path, perm))
+}
+
+func renameHost(from string, to string) fails NotFound | Denied | Failed | CrossDevice needs os.Ambient {
+	try renameVia(from, to, rawWriteOps())
+}
+
+func removeHost(path string) fails NotFound | Denied | Failed needs os.Ambient {
+	try errnoFails(path, rawRemove(path))
+}
+
+// writeVia is runtime/v1's FSWriteFile (how 0), FSWriteFileMode (how 1,
+// exactly perm) or FSAppendFile (how 2): a directory at the path is
+// EISDIR, Failed "is a directory".
+func writeVia(path string, text string, perm int, how int, o writeOps) fails NotFound | Denied | Failed {
+	try errnoFails(path, o.write(path, text, perm, how))
+}
+
+// mkdirVia is runtime/v1's FSMkdir: os.Mkdir, EEXIST as Exists, then
+// exactly perm (os.Chmod).
+func mkdirVia(path string, perm int, o writeOps) fails NotFound | Denied | Failed | Exists {
+	let e = o.mkdir(path, perm)
+	if e == 17 {
+		fail Exists{Path: path}
+	}
+	try errnoFails(path, e)
+	try errnoFails(path, o.chmod(path, perm))
+}
+
+// renameVia is runtime/v1's FSRename: EXDEV is CrossDevice; a missing
+// name is to when something is at from, else from; any other failure
+// names from.
+func renameVia(from string, to string, o writeOps) fails NotFound | Denied | Failed | CrossDevice {
+	let e = o.rename(from, to)
+	if e == 18 {
+		fail CrossDevice{From: from, To: to}
+	}
+	if e == 2 {
+		let (_, _, _, _, le) = o.lstat(from)
+		if le == 0 {
+			fail NotFound{Path: to}
+		}
+		fail NotFound{Path: from}
+	}
+	try errnoFails(from, e)
+}
+
+// pairOps are the path-pair primitives linkVia and exchangeVia run
+// over: each answers the host's errno (0 for none); lstat as rawLstat.
+type pairOps {
+	link     func(string, string) int,
+	exchange func(string, string) int,
+	lstat    func(string) (int, int, int, int, int),
+}
+
+func rawPairOps() pairOps needs os.Ambient {
+	pairOps{
+		link:     func(p string, q string) int { rawLink(p, q) },
+		exchange: func(p string, q string) int { rawExchange(p, q) },
+		lstat:    func(p string) (int, int, int, int, int) { rawLstat(p) },
+	}
+}
+
+// linkHost is Link's body (native.externs: the row for FSLink), and
+// exchangeHost is Exchange's.
+func linkHost(from string, to string) fails NotFound | Denied | Failed | CrossDevice needs os.Ambient {
+	try linkVia(from, to, rawPairOps())
+}
+
+func exchangeHost(a string, b string) fails NotFound | Denied | Failed needs os.Ambient {
+	try exchangeVia(a, b, rawPairOps())
+}
+
+// linkVia is runtime/v1's FSLink: EXDEV is CrossDevice; a name missing is
+// from when something is at from, else to; any other failure names to.
+func linkVia(from string, to string, o pairOps) fails NotFound | Denied | Failed | CrossDevice {
+	let e = o.link(from, to)
+	if e == 18 {
+		fail CrossDevice{From: from, To: to}
+	}
+	if e == 2 {
+		let (_, _, _, _, le) = o.lstat(from)
+		if le == 0 {
+			fail NotFound{Path: to}
+		}
+		fail NotFound{Path: from}
+	}
+	try errnoFails(to, e)
+}
+
+// exchangeVia is runtime/v1's FSExchange: a host with no atomic exchange
+// is Failed "no atomic exchange on this host" (the raw call's ENOSYS); a
+// name missing is a when nothing is at a, else b; any other failure names
+// a.
+func exchangeVia(a string, b string, o pairOps) fails NotFound | Denied | Failed {
+	let e = o.exchange(a, b)
+	if e == 38 {
+		fail Failed{Path: a, Reason: "no atomic exchange on this host"}
+	}
+	if e == 2 {
+		let (_, _, _, _, le) = o.lstat(a)
+		if le == 0 {
+			fail NotFound{Path: b}
+		}
+		fail NotFound{Path: a}
+	}
+	try errnoFails(a, e)
+}
+
+// mkdirAllVia is the errno of Go's os.MkdirAll(path, perm) (exact
+// false: each parent found by the path's text, the umask left to narrow
+// perm) or of runtime/v1's mkdirAllExact (exact: each parent by
+// filepath.Dir, each directory made given exactly perm).
+func mkdirAllVia(path string, perm int, exact bool, o writeOps) int {
+	let (_, mode, _, _, se) = o.stat(path)
+	if se == 0 {
+		if isDirMode(mode) {
+			return 0
+		}
+		return 20
+	}
+	if exact {
+		let trimmed = strings.TrimRight(path, "/")
+		let parent = filepath.Dir(trimmed)
+		if trimmed != "" && parent != trimmed && parent != "." {
+			let pe = mkdirAllVia(parent, perm, exact, o)
+			if pe != 0 {
+				return pe
+			}
+		}
+	} else {
+		let k = strings.LastIndex(strings.TrimRight(path, "/"), "/")
+		if k > 0 {
+			let pe = mkdirAllVia(path.Slice(0, k), perm, exact, o)
+			if pe != 0 {
+				return pe
+			}
+		}
+	}
+	let me = o.mkdir(path, perm)
+	if me != 0 {
+		let (_, lmode, _, _, le) = o.lstat(path)
+		if le == 0 && isDirMode(lmode) {
+			return 0
+		}
+		return me
+	}
+	if exact {
+		return o.chmod(path, perm)
+	}
+	0
+}
+
+func isDirMode(mode int) bool { mode&61440 == 16384 }
+
+// allFails is FSMkdirAll's failure of errno e: a missing name is Failed
+// with the host's reason (its row has no NotFound).
+func allFails(path string, e int) fails Denied | Failed {
+	if e == 1 || e == 13 {
+		fail Denied{Path: path}
+	}
+	if e != 0 {
+		fail Failed{Path: path, Reason: os.ErrnoText(e)}
+	}
+}
+
+extern go github.com/cevr/ergo/runtime/v1.FSHostWriteFile func rawWriteFile(path string, text string, perm int, how int) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostMkdir func rawMkdir(path string, perm int) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostChmod func rawChmod(path string, perm int) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostRename func rawRename(from string, to string) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostRemove func rawRemove(path string) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostLink func rawLink(from string, to string) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostExchange func rawExchange(a string, b string) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostCloneFile func rawCloneFile(from string, to string) (int, int)
+
+// cloneOps are the primitives cloneVia runs over: stat as rawStat, clone
+// as rawCloneFile (its errno and stage), chmod and remove as rawChmod and
+// rawRemove.
+type cloneOps {
+	stat   func(string) (int, int, int, int, int),
+	clone  func(string, string) (int, int),
+	chmod  func(string, int) int,
+	remove func(string) int,
+}
+
+func hostCloneFile(_ Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+	try cloneVia(from, to, cloneOps{
+		stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
+		clone:  func(a string, b string) (int, int) { rawCloneFile(a, b) },
+		chmod:  func(p string, perm int) int { rawChmod(p, perm) },
+		remove: func(p string) int { rawRemove(p) },
+	})
+}
+
+// cloneVia is CloneFile's body: from must be a regular file (links
+// followed); the primitive makes to and clones from into it; a to it made
+// is removed when the clone fails (stage 2, or 3: no clone here), so no
+// empty file is left; a clone gets from's permission bits exactly, or is
+// removed. Stage 3 and 4 are Unsupported, EXDEV CrossDevice, EEXIST at
+// to Exists; any other errno names from at stage 0 and to after.
+func cloneVia(from string, to string, o cloneOps) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+	let (_, mode, _, _, se) = o.stat(from)
+	try errnoFails(from, se)
+	if mode&61440 != 32768 {
+		fail Failed{Path: from, Reason: "not a regular file"}
+	}
+	let (e, stage) = o.clone(from, to)
+	if e != 0 {
+		if stage == 2 || stage == 3 {
+			let _ = o.remove(to)
+		}
+		if stage >= 3 {
+			fail Unsupported{Path: to, Reason: os.ErrnoText(e)}
+		}
+		if e == 18 {
+			fail CrossDevice{From: from, To: to}
+		}
+		if stage == 1 && e == 17 {
+			fail Exists{Path: to}
+		}
+		try errnoFails(if stage == 0 { from } else { to }, e)
+	}
+	let ce = o.chmod(to, mode&511)
+	if ce != 0 {
+		let _ = o.remove(to)
+		try errnoFails(to, ce)
+	}
+}
+
+// WriteBodiesAgreeWithGo: each write body gives what its Go binding
+// gives, the failure and the tree it leaves included, over a script of
+// writes from an empty folder of a fresh name in /tmp (seed k picks the
+// modes and texts): each failure the bindings name (Exists, NotFound,
+// Denied, Failed with the host's reason; CrossDevice cannot occur in one
+// folder). A law holds no Host, so it gives the bodies the primitives
+// itself, and Go's bindings, each as a writer.
+law WriteBodiesAgreeWithGo(k int) {
+	let (id, e) = rawReadFile("/proc/sys/kernel/random/uuid")
+	if e == 0 {
+		let base = "/tmp/ergo-fs-writes-" + strings.TrimSpace(id)
+		let _ = rawMkdir(base, 448)
+		let o = writeOps{
+			write:  func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
+			mkdir:  func(p string, perm int) int { rawMkdir(p, perm) },
+			chmod:  func(p string, perm int) int { rawChmod(p, perm) },
+			remove: func(p string) int { rawRemove(p) },
+			rename: func(a string, b string) int { rawRename(a, b) },
+			stat:   func(p string) (int, int, int, int, int) { rawStat(p) },
+			lstat:  func(p string) (int, int, int, int, int) { rawLstat(p) },
+		}
+		let look = func(p string) string {
+			let (names, re) = rawReadDir(p)
+			let (_, mode, _, _, se) = rawStat(p)
+			let (t, te) = rawReadFile(p)
+			"\(re) \(strings.Join(names, ",")) \(se) \(mode & 4095) \(te) \(t)"
+		}
+		let viaGo = writesScript(base+"/go", k, writer{
+			writeFile:     func(p string, t string) fails NotFound | Denied | Failed { try goWriteFile(p, t) },
+			writeFileMode: func(p string, t string, m int) fails NotFound | Denied | Failed { try goWriteFileMode(p, t, m) },
+			appendFile:    func(p string, t string) fails NotFound | Denied | Failed { try goAppendFile(p, t) },
+			mkdir:         func(p string, m int) fails NotFound | Denied | Failed | Exists { try goMkdir(p, m) },
+			mkdirAll:      func(p string) fails Denied | Failed { try goMkdirAll(p) },
+			mkdirAllMode:  func(p string, m int) fails Denied | Failed { try goMkdirAllMode(p, m) },
+			chmod:         func(p string, m int) fails NotFound | Denied | Failed { try goChmod(p, m) },
+			rename:        func(a string, b string) fails NotFound | Denied | Failed | CrossDevice { try goRename(a, b) },
+			remove:        func(p string) fails NotFound | Denied | Failed { try goRemove(p) },
+			look:          look,
+		})
+		let viaBody = writesScript(base+"/body", k, writer{
+			writeFile:     func(p string, t string) fails NotFound | Denied | Failed { try writeVia(p, t, 0, 0, o) },
+			writeFileMode: func(p string, t string, m int) fails NotFound | Denied | Failed { try writeVia(p, t, m, 1, o) },
+			appendFile:    func(p string, t string) fails NotFound | Denied | Failed { try writeVia(p, t, 0, 2, o) },
+			mkdir:         func(p string, m int) fails NotFound | Denied | Failed | Exists { try mkdirVia(p, m, o) },
+			mkdirAll:      func(p string) fails Denied | Failed { try allFails(p, mkdirAllVia(p, 511, false, o)) },
+			mkdirAllMode:  func(p string, m int) fails Denied | Failed { try allFails(p, mkdirAllVia(p, m, true, o)) },
+			chmod:         func(p string, m int) fails NotFound | Denied | Failed { try errnoFails(p, rawChmod(p, m)) },
+			rename:        func(a string, b string) fails NotFound | Denied | Failed | CrossDevice { try renameVia(a, b, o) },
+			remove:        func(p string) fails NotFound | Denied | Failed { try errnoFails(p, rawRemove(p)) },
+			look:          look,
+		})
+		for r in []string{base + "/go", base + "/body"} {
+			for n in []string{"d/e", "d/h", "d/f", "d", "h", "f", "m", "g", "x/y/z", "x/y", "x//w/./v", "x//w", "x", "Mx/y/z", "Mx/y", "Mx//w/./v", "Mx//w", "Mx", "Mf/z", "Mf", "Mx/y/z/", ""} {
+				let p = if n == "" { r } else { r + "/" + n }
+				let _ = rawChmod(p, 448)
+				let _ = rawRemove(p)
+			}
+		}
+		let _ = rawRemove(base)
+		assert viaGo == viaBody
+	}
+	true
+}
+
+// LinkAndExchangeAgreeWithGo: each of Link's and Exchange's bodies gives
+// what its Go binding gives, failures and the tree they leave included,
+// from an empty folder of a fresh name in /tmp (seed k picks the texts
+// and which of a pair's names is missing). A law holds no Host, so it
+// gives the bodies the primitives itself, and Go's bindings, as a
+// linkExchange.
+law LinkAndExchangeAgreeWithGo(k int) {
+	let (id, e) = rawReadFile("/proc/sys/kernel/random/uuid")
+	if e == 0 {
+		let base = "/tmp/ergo-fs-link-" + strings.TrimSpace(id)
+		let _ = rawMkdir(base, 448)
+		let o = pairOps{
+			link:     func(p string, q string) int { rawLink(p, q) },
+			exchange: func(p string, q string) int { rawExchange(p, q) },
+			lstat:    func(p string) (int, int, int, int, int) { rawLstat(p) },
+		}
+		let look = func(p string) string {
+			let (names, re) = rawReadDir(p)
+			let (_, mode, _, _, se) = rawStat(p)
+			let (t, te) = rawReadFile(p)
+			"\(re) \(strings.Join(names, ",")) \(se) \(mode & 4095) \(te) \(t)"
+		}
+		let same = func(p string, q string) string {
+			let (_, _, pd, pi, pe) = rawStat(p)
+			let (_, _, qd, qi, qe) = rawStat(q)
+			if pe == 0 && qe == 0 && pd == qd && pi == qi {
+				return "same"
+			}
+			"differ"
+		}
+		let viaGo = linkExchangeScript(base+"/go", k, linkExchange{
+			mkdir:    func(p string, perm int) int { rawMkdir(p, perm) },
+			write:    func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
+			link:     func(p string, q string) fails NotFound | Denied | Failed | CrossDevice { try hostLink(p, q) },
+			exchange: func(p string, q string) fails NotFound | Denied | Failed { try hostExchange(p, q) },
+			look:     look,
+			same:     same,
+		})
+		let viaBody = linkExchangeScript(base+"/body", k, linkExchange{
+			mkdir:    func(p string, perm int) int { rawMkdir(p, perm) },
+			write:    func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
+			link:     func(p string, q string) fails NotFound | Denied | Failed | CrossDevice { try linkVia(p, q, o) },
+			exchange: func(p string, q string) fails NotFound | Denied | Failed { try exchangeVia(p, q, o) },
+			look:     look,
+			same:     same,
+		})
+		for r in []string{base + "/go", base + "/body"} {
+			for n in []string{"d", "f", "g", "h", "t", "u", "z"} {
+				let _ = rawRemove(r + "/" + n)
+			}
+			let _ = rawRemove(r)
+		}
+		let _ = rawRemove(base)
+		assert viaGo == viaBody
+	}
+	true
+}
+
+// linkExchange is Link and Exchange, the bodies' or Go's bindings', with
+// the primitives the law's script sets its folder up by (mkdir and write,
+// as rawMkdir and rawWriteFile) and look and same: the listing, mode and
+// text at a path, and whether two paths name one file. A law holds no
+// Host, so it gives the script the primitives itself.
+type linkExchange {
+	mkdir    func(string, int) int,
+	write    func(string, string, int, int) int,
+	link     func(string, string) fails NotFound | Denied | Failed | CrossDevice,
+	exchange func(string, string) fails NotFound | Denied | Failed,
+	look     func(string) string,
+	same     func(string, string) string,
+}
+
+// linkExchangeScript runs the law's link and exchange steps in root by l
+// and gives each step's outcome with the names, texts and modes the steps
+// leave, root cut from its paths.
+func linkExchangeScript(root string, k int, l linkExchange) string {
+	let text = "t\(k)"
+	let other = "u\(k % 7)"
+	let at = func(n string) string { root + "/" + n }
+	let mut out = []string{}
+	let _ = l.mkdir(root, 448)
+	let _ = l.mkdir(at("d"), 448)
+	let _ = l.write(at("f"), text, 420, 0)
+	let _ = l.write(at("g"), other, 420, 0)
+	let _ = l.write(at("h"), text+other, 420, 0)
+	let _ = l.write(at("u"), text, 420, 0)
+	out = out.Append(stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
+		try l.link(at("f"), at("t"))
+		"ok"
+	}))
+	out = out.Append("t: " + l.look(at("t")) + " same ft: " + l.same(at("f"), at("t")))
+	let _ = l.write(at("t"), "w\(k)", 0, 2)
+	out = out.Append("f after append t: " + l.look(at("f")) + " t: " + l.look(at("t")))
+	out = out.Append(stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
+		try l.link(at("f"), at("u"))
+		"ok"
+	}))
+	out = out.Append(stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
+		try l.link(at("m"+text), at("z"))
+		"ok"
+	}))
+	out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+		try l.exchange(at("g"), at("h"))
+		"ok"
+	}))
+	out = out.Append("g: " + l.look(at("g")) + " h: " + l.look(at("h")))
+	let ca = if k%2 == 0 { "g" } else { "mg" }
+	let cb = if k%2 == 0 { "mg" } else { "g" }
+	out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+		try l.exchange(at(ca), at(cb))
+		"ok"
+	}))
+	out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+		try l.exchange(at("g"), at("d"))
+		"ok"
+	}))
+	for n in []string{"", "d", "f", "g", "h", "t", "u", "z"} {
+		out = out.Append("\(n): " + l.look(at(n)))
+	}
+	strings.ReplaceAll(strings.Join(out, "\n"), root, "R")
+}
+
+// writer is the writes the law's script runs: the bodies' or Go's
+// bindings', and look, the folder listing, mode and text at a path.
+type writer {
+	writeFile     func(string, string) fails NotFound | Denied | Failed,
+	writeFileMode func(string, string, int) fails NotFound | Denied | Failed,
+	appendFile    func(string, string) fails NotFound | Denied | Failed,
+	mkdir         func(string, int) fails NotFound | Denied | Failed | Exists,
+	mkdirAll      func(string) fails Denied | Failed,
+	mkdirAllMode  func(string, int) fails Denied | Failed,
+	chmod         func(string, int) fails NotFound | Denied | Failed,
+	rename        func(string, string) fails NotFound | Denied | Failed | CrossDevice,
+	remove        func(string) fails NotFound | Denied | Failed,
+	look          func(string) string,
+}
+
+// writesScript runs the law's script in root by w (the host writes or Go's
+// bindings) and gives each step's outcome with root cut from its paths.
+func writesScript(root string, k int, w writer) string {
+	let perms = []int{448, 493, 384, 416, 420, 320}
+	let p = perms[((k%6)+6)%6]
+	let q = perms[((k/6%6)+6)%6]
+	let text = "t\(k)"
+	let at = func(n string) string { root + "/" + n }
+	let mut out = []string{}
+	out = out.Append(stepMk(func() string fails NotFound | Denied | Failed | Exists {
+		try w.mkdir(root, 448)
+		"ok"
+	}))
+	for n in []string{"f", "d/f", "", "a\x00b"} {
+		out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+			try w.writeFile(at(n), text)
+			"ok"
+		}))
+	}
+	for n in []string{"d", "d", "d/e/g", "f/x"} {
+		out = out.Append(stepMk(func() string fails NotFound | Denied | Failed | Exists {
+			try w.mkdir(at(n), p)
+			"ok"
+		}))
+	}
+	for n in []string{"m", "f"} {
+		out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+			try w.writeFileMode(at(n), text, q)
+			"ok"
+		}))
+	}
+	for n in []string{"d", "g", "g"} {
+		out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+			try w.appendFile(at(n), text)
+			"ok"
+		}))
+	}
+	for n in []string{"x/y/z", "x/y/z/", "f/z", "x//w/./v"} {
+		out = out.Append(stepAll(func() string fails Denied | Failed {
+			try w.mkdirAll(at(n))
+			"ok"
+		}))
+		out = out.Append(stepAll(func() string fails Denied | Failed {
+			try w.mkdirAllMode(at("M"+n), q)
+			"ok"
+		}))
+	}
+	for n in []string{"f", "missing"} {
+		out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+			try w.chmod(at(n), p)
+			"ok"
+		}))
+	}
+	for pr in [](string, string){("f", "d"), ("f", "h"), ("missing", "z"), ("h", "nope/z"), ("h", "d/h"), ("d", "d/e")} {
+		let (a, b) = pr
+		out = out.Append(stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
+			try w.rename(at(a), at(b))
+			"ok"
+		}))
+	}
+	for n in []string{"d", "d/h", "missing", "g", "m"} {
+		out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+			try w.remove(at(n))
+			"ok"
+		}))
+	}
+	for n in []string{"", "d", "h", "x/y", "Mx/y/z", "d/h"} {
+		out = out.Append("\(n): " + w.look(at(n)))
+	}
+	strings.ReplaceAll(strings.Join(out, "\n"), root, "R")
+}
+
+// stepOf, stepMk, stepAll and stepRn are f's outcome as text, one for
+// each failure row the writes have (each closure fails exactly its
+// writes' row).
+func stepOf(f func() string fails NotFound | Denied | Failed) string {
+	let t = f() catch {
+	case NotFound as n:
+		return "NotFound \(n.Path)"
+	case Denied as d:
+		return "Denied \(d.Path)"
+	case Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	}
+	t
+}
+
+func stepMk(f func() string fails NotFound | Denied | Failed | Exists) string {
+	let t = f() catch {
+	case NotFound as n:
+		return "NotFound \(n.Path)"
+	case Denied as d:
+		return "Denied \(d.Path)"
+	case Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	case Exists as x:
+		return "Exists \(x.Path)"
+	}
+	t
+}
+
+func stepAll(f func() string fails Denied | Failed) string {
+	let t = f() catch {
+	case Denied as d:
+		return "Denied \(d.Path)"
+	case Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	}
+	t
+}
+
+func stepRn(f func() string fails NotFound | Denied | Failed | CrossDevice) string {
+	let t = f() catch {
+	case NotFound as n:
+		return "NotFound \(n.Path)"
+	case Denied as d:
+		return "Denied \(d.Path)"
+	case Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	case CrossDevice as c:
+		return "CrossDevice \(c.From) \(c.To)"
+	}
+	t
+}

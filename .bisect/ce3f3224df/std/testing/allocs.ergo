@@ -1,0 +1,24 @@
+import os
+import testing/allocs
+
+// Counting allocations (MX-P3 F6). The counter's one home is std
+// testing/allocs, which std slices and std json count through too (std
+// testing imports them, so they cannot import it); this file re-exports it
+// under the names tests use:
+//
+//	let counted = context needs TestAmbient { testing.Allocs: testing.NewAllocCounter() }
+//
+// The count, its laws and its authority are allocs': the mean heap
+// allocations of one call after a warm-up call (runtime/v1 AllocsPerRun),
+// made only under the test's ambient (rows.md, Test's ambient).
+
+// Allocs counts the heap allocations of a call (allocs.Allocs).
+type Allocs = allocs.Allocs
+
+// AllocCounter is the Allocs of the test's ambient (allocs.Counter).
+type AllocCounter = allocs.Counter
+
+// NewAllocCounter is the counter of a test (allocs.New). It needs the
+// test's ambient, which only the test runner provides, to a context that
+// states it: `context needs TestAmbient { testing.Allocs: testing.NewAllocCounter() }`.
+func NewAllocCounter() AllocCounter needs os.TestAmbient { allocs.New() }

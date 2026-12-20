@@ -1,0 +1,149 @@
+{
+  "about": "Mutants of std filepath, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "clean-dotdot-keeps-element",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/filepath/native.ergo",
+      "decl": "clean",
+      "from": "\t\t\t\tout = out[0:w]\n",
+      "to": "\t\t\t\tout = out[0:out.Len()]\n",
+      "rule": "x/.. removes the element x, as Go's Clean.",
+      "killers": [
+        "std/filepath:law:AgreesWithGo"
+      ]
+    },
+    {
+      "name": "rel-misses-dotdot-base",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/filepath/native.ergo",
+      "decl": "rel",
+      "from": "\tif b[b0:bi] == \"..\" {\n",
+      "to": "\tif b[b0:bi] == \"...\" {\n",
+      "rule": "A base left with a .. element is NotRelative, as Go's Rel.",
+      "killers": [
+        "std/filepath:law:AgreesWithGo"
+      ]
+    },
+    {
+      "name": "ext-drops-dot",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/filepath/native.ergo",
+      "decl": "ext",
+      "from": "\t\t\treturn path[i:path.Len()]\n",
+      "to": "\t\t\treturn path[i+1 : path.Len()]\n",
+      "rule": "Ext starts at the last dot, as Go's Ext.",
+      "killers": [
+        "std/filepath:law:AgreesWithGo"
+      ]
+    },
+    {
+      "name": "match-class-negation",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/filepath/native.ergo",
+      "decl": "matchChunk",
+      "from": "\t\t\tfailed = failed || hit == negated\n",
+      "to": "\t\t\tfailed = failed || hit != negated\n",
+      "rule": "A class matches when its hit differs from its negation, as Go's matchChunk.",
+      "killers": [
+        "std/filepath:law:MatchAgreesWithGo"
+      ]
+    },
+    {
+      "name": "match-star-in-class",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/filepath/native.ergo",
+      "decl": "scanChunk",
+      "from": "\t\t} else if c == '*' && !inrange {\n",
+      "to": "\t\t} else if c == '*' && inrange {\n",
+      "rule": "A star inside a class does not end the chunk, as Go's scanChunk.",
+      "killers": [
+        "std/filepath:law:MatchAgreesWithGo"
+      ]
+    },
+    {
+      "name": "match-esc-last",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/filepath/native.ergo",
+      "decl": "getEsc",
+      "from": "\t(d.Rune, rest, (d.Rune == rune(65533) && d.Size == 1) || rest.Len() == 0)\n",
+      "to": "\t(d.Rune, rest, d.Rune == rune(65533) && d.Size == 1)\n",
+      "rule": "A class rune with nothing after it is malformed, as Go's getEsc.",
+      "killers": [
+        "std/filepath:law:MatchAgreesWithGo"
+      ]
+    },
+    {
+      "name": "np4f3-base-cleans",
+      "origin": "wf10 NP4f-3",
+      "file": "std/filepath/filepath.ergo",
+      "decl": "Base",
+      "from": "func Base(path string) string { base(path) }",
+      "to": "func Base(path string) string { base(clean(path)) }",
+      "rule": "filepath.Base is Go's filepath.Base: the last element as written, not of the cleaned path.",
+      "killers": [
+        "std/filepath:law:AgreesWithGo"
+      ]
+    },
+    {
+      "name": "np4f3-dir-cleans-first",
+      "origin": "wf10 NP4f-3",
+      "file": "std/filepath/filepath.ergo",
+      "decl": "Dir",
+      "from": "func Dir(path string) string { dir(path) }",
+      "to": "func Dir(path string) string { dir(clean(path)) }",
+      "rule": "filepath.Dir is Go's filepath.Dir: a trailing separator ends the directory.",
+      "killers": [
+        "std/filepath:law:AgreesWithGo"
+      ]
+    },
+    {
+      "name": "np4f3-clean-is-join",
+      "origin": "wf10 NP4f-3",
+      "file": "std/filepath/filepath.ergo",
+      "decl": "Clean",
+      "from": "func Clean(path string) string { clean(path) }",
+      "to": "func Clean(path string) string { Join([]string{path}) }",
+      "rule": "filepath.Clean of the empty path is \".\", as Go's filepath.Clean.",
+      "killers": [
+        "std/filepath:law:JoinOfDirAndBase"
+      ]
+    },
+    {
+      "name": "np4f3-split-swapped",
+      "origin": "wf10 NP4f-3",
+      "file": "std/filepath/filepath.ergo",
+      "decl": "Split",
+      "from": "Parts{Dir: dir, File: file}",
+      "to": "Parts{Dir: file, File: dir}",
+      "rule": "filepath.Split is Go's filepath.Split: Dir then File.",
+      "killers": [
+        "std/filepath:law:SplitRebuilds"
+      ]
+    },
+    {
+      "name": "filepath-match-question-matches-slash",
+      "origin": "STD-FILEPATH-LEXICAL-PATHS-AND-MATCH-RUN-IN-ERGO-WITHOUT-IMPORT-GO r1",
+      "file": "std/filepath/native.ergo",
+      "decl": "matchChunk",
+      "from": "\t\t\t\tfailed = s[0] == '/'\n",
+      "to": "\t\t\t\tfailed = false\n",
+      "rule": "A '?' matches one rune but never '/', as Go's filepath.Match.",
+      "killers": [
+        "std/filepath:law:MatchAgreesWithGo"
+      ]
+    },
+    {
+      "name": "filepath-recorded-base-root-dot",
+      "origin": "STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1",
+      "file": "std/filepath/native.ergo",
+      "decl": "base",
+      "from": "\tif b == \"\" {\n\t\treturn \"/\"\n\t}",
+      "to": "\tif b == \"\" {\n\t\treturn \".\"\n\t}",
+      "rule": "Base of a path whose last element is empty (a path of separators only) is '/', as Go's filepath.Base, not '.'",
+      "killers": [
+        "std/filepath:law:AgreesWithRecordedGo"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,165 @@
+// Frontmatter splits a Markdown document's YAML frontmatter from its body:
+// a "---" line at the start of the text opens it, and the next line that is
+// "---" or "..." closes it. The split does not read the YAML.
+
+// Frontmatter is a document's frontmatter and body, each with the byte
+// offset in the original text where it starts. MetaOffset is 4 for a
+// frontmatter that starts at the text's first line, and both offsets are 0
+// when there is no frontmatter.
+type Frontmatter {
+	Meta       string,
+	MetaOffset int,
+	Body       string,
+	BodyOffset int,
+}
+
+// FrontmatterUnclosed is a text whose first line opens frontmatter with no
+// closing "---" or "..." line. Line is always 1.
+type FrontmatterUnclosed { Line int }
+
+func frontmatterLineEnd(text string, from int, to int) int {
+	let mut end = to
+	if end > from && text[end-1] == '\r' {
+		end = end - 1
+	}
+	end
+}
+
+func frontmatterClosing(text string, from int, end int) bool {
+	if end-from != 3 {
+		return false
+	}
+	let a = text[from]
+	let b = text[from+1]
+	let c = text[from+2]
+	(a == '-' || a == '.') && b == a && c == a
+}
+
+// SplitFrontmatter separates text's frontmatter from its body. A document
+// has frontmatter when its first line is exactly "---" (a trailing CR
+// allowed); it runs to the next line that is exactly "---" or "..." (a
+// trailing CR allowed). Meta is the text between the opening fence's line
+// and the closing fence's line, and Body is the text after the closing
+// fence's line. With no opening fence, Meta is "" and Body is text, both
+// offsets 0. An opening fence with no closing line fails FrontmatterUnclosed
+// at line 1.
+func SplitFrontmatter(text string) Frontmatter fails FrontmatterUnclosed {
+	let n = text.Len()
+	let mut firstEnd = n
+	let mut i = 0
+	let mut foundNL = false
+	for i < n {
+		if text[i] == '\n' {
+			firstEnd = i
+			foundNL = true
+			break
+		}
+		i = i + 1
+	}
+	let contentEnd = frontmatterLineEnd(text, 0, firstEnd)
+	let opens = contentEnd == 3 && text[0] == '-' && text[1] == '-' && text[2] == '-'
+	if !opens {
+		return Frontmatter{Meta: "", MetaOffset: 0, Body: text, BodyOffset: 0}
+	}
+	if !foundNL {
+		fail FrontmatterUnclosed{Line: 1}
+	}
+	let metaStart = firstEnd + 1
+	let mut pos = metaStart
+	for pos < n {
+		let mut lineEnd = n
+		let mut next = n
+		let mut j = pos
+		let mut closedLine = false
+		for j < n {
+			if text[j] == '\n' {
+				lineEnd = j
+				next = j + 1
+				closedLine = true
+				break
+			}
+			j = j + 1
+		}
+		let end = frontmatterLineEnd(text, pos, lineEnd)
+		if frontmatterClosing(text, pos, end) {
+			return Frontmatter{
+				Meta:       text.Slice(metaStart, pos),
+				MetaOffset: metaStart,
+				Body:       text.Slice(next, n),
+				BodyOffset: next,
+			}
+		}
+		if !closedLine {
+			fail FrontmatterUnclosed{Line: 1}
+		}
+		pos = next
+	}
+	fail FrontmatterUnclosed{Line: 1}
+}
+
+// JoinFrontmatter is the canonical text for f: the "---" lines around Meta
+// and then Body, or just Body when f has no frontmatter (both offsets 0).
+func JoinFrontmatter(f Frontmatter) string {
+	if f.MetaOffset == 0 && f.BodyOffset == 0 {
+		return f.Body
+	}
+	"---\n" + f.Meta + "---\n" + f.Body
+}
+
+// FrontmatterJoinsBack: for drawn meta lines that are not a fence and a
+// drawn body, splitting "---\n" + meta + "---\n" + body gives meta and body
+// at the right offsets, and joining gives the text back. A "..." closing
+// fence and CR line endings also split at the right offsets.
+law FrontmatterJoinsBack(seed int) {
+	let metaPool = []string{"title: hello", "tags:", "  - alpha", "count: 2", "note: plain text", ""}
+	let bodyPool = []string{"body\n", "", "line one\nline two\n", "# Heading\n\npara\n", "---\nnot frontmatter\n"}
+	let b = if seed < 0 { -seed } else { seed }
+	let nMeta = (b / 3) % 3
+	let mut meta = ""
+	for k in 0..nMeta {
+		meta = meta + metaPool[(b+k*5)%metaPool.Len()] + "\n"
+	}
+	let body = bodyPool[(b/9)%bodyPool.Len()]
+	let text = "---\n" + meta + "---\n" + body
+	let f = SplitFrontmatter(text) catch {
+	case FrontmatterUnclosed:
+		return false
+	}
+	let d = SplitFrontmatter("---\r\ntitle: hi\r\n...\r\nbody") catch {
+	case FrontmatterUnclosed:
+		return false
+	}
+	let ok = f.Meta == meta && f.Body == body && f.MetaOffset == 4 && f.BodyOffset == 4+meta.Len()+4 && f.JoinFrontmatter() == text && d.Meta == "title: hi\r\n" && d.MetaOffset == 5 && d.Body == "body" && d.BodyOffset == 21
+	always ok
+	sometimes nMeta == 0 && ok
+	sometimes nMeta > 0 && ok
+	ok
+}
+
+// NoOpeningFenceMeansNoFrontmatter: a drawn text whose first line is not
+// exactly the "---" opening fence has no frontmatter: Meta is "", Body is
+// the text, both offsets are 0, and joining gives the text back.
+law NoOpeningFenceMeansNoFrontmatter(seed int) {
+	let firsts = []string{"", "title: x", "---x", " ----", "----", "text", "...", "  ---", "--- \n"}
+	let tails = []string{"", "\nbody", "\n---\nbody", " more", "\r\nbody"}
+	let text = firsts[(seed%firsts.Len()+firsts.Len())%firsts.Len()] + tails[((seed/7)%tails.Len()+tails.Len())%tails.Len()]
+	let f = SplitFrontmatter(text) catch {
+	case FrontmatterUnclosed:
+		return false
+	}
+	always f.Meta == "" && f.Body == text && f.MetaOffset == 0 && f.BodyOffset == 0 && f.JoinFrontmatter() == text
+	f.Meta == "" && f.Body == text && f.MetaOffset == 0 && f.BodyOffset == 0 && f.JoinFrontmatter() == text
+}
+
+// FrontmatterUnclosedRefused: an opening "---" line with no closing fence
+// fails FrontmatterUnclosed at line 1.
+law FrontmatterUnclosedRefused(pick int) {
+	let texts = []string{"---", "---\n", "---\r\n", "---\ntitle: x\n", "---\r\ntitle: x\r\n", "---\ntext ---\n"}
+	let i = (pick%texts.Len() + texts.Len()) % texts.Len()
+	let f = SplitFrontmatter(texts[i]) catch {
+	case FrontmatterUnclosed as e:
+		return e.Line == 1
+	}
+	let _ = f
+	false
+}

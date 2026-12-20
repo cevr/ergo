@@ -1,0 +1,539 @@
+import compiler/check/bind
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import option
+
+// listValue is the value of a statement list (a case's or an arm's body):
+// its last statement's, as want.
+func listValue(pb mut Pb, fb mut Fb, l syntax.List, want int) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let k = syntax.Len(l)
+	if k == 0 {
+		return unitLocal(fb)
+	}
+	for i in 0..k-1 {
+		try stmt(pb, fb, syntax.Item(tr, l, i))
+	}
+	try valueOf(pb, fb, syntax.Item(tr, l, k-1), want)
+}
+
+// armList lowers a case's body into the join local d (unit: for effect).
+func armList(pb mut Pb, fb mut Fb, d int, l syntax.List) fails Refused {
+	let want = fb.locals[d]
+	let v = try listValue(pb, fb, l, want)
+	if want < 0 && diverged(fb) {
+		return
+	}
+	if want < 0 {
+		fb.locals[d] = fb.locals[v]
+	}
+	if fb.locals[d] == mir.TUnit {
+		return
+	}
+	let c = try coerce(pb, fb, v, fb.locals[d])
+	emit(fb, ins(mir.OMove, d, c, -1, -1))
+}
+
+// patName is the type name a pattern names (Circle, option.None,
+// option.Some[int]): its last identifier.
+func patName(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) string fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
+	case syntax.Name:
+		try text(pb, fb, p)
+	case syntax.SelectorExpr as se:
+		try text(pb, fb, se.Sel)
+	case syntax.IndexExpr as ie:
+		try patName(pb, fb, ie.X)
+	case syntax.ParenExpr as pe:
+		try patName(pb, fb, pe.X)
+	case _:
+		""
+	}
+}
+
+// variantIndex is the index of the variant of union u named name.
+func variantIndex(pb mut Pb, u int, name string) int {
+	for i, v in pb.tab.Types[u].Variants {
+		if pb.tab.Types[v].Name == name {
+			return i
+		}
+	}
+	-1
+}
+
+// patTest emits the test of pattern p on the subject s: on a match it
+// falls through, else it jumps to no; it gives the local a binding (case
+// T as x) names: the variant's payload, else s.
+func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let st = fb.locals[s]
+	let tt = pb.tab.Types[st]
+	match syntax.ViewOf(tr, p) {
+	case syntax.ParenExpr as pe:
+		return try patTest(pb, fb, pe.X, s, no)
+	case syntax.AsPattern as ap:
+		let inner = try patTest(pb, fb, ap.X, s, no)
+		if try text(pb, fb, ap.Name) != "_" {
+			let b = newLocal(fb, fb.locals[inner])
+			emit(fb, ins(mir.OMove, b, inner, -1, -1))
+			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, ap.Name), b)
+		}
+		return inner
+	case syntax.CompositeLit as cl:
+		return try fieldsTest(pb, fb, cl, s, no)
+	case syntax.TupleExpr as te:
+		return try tupleTest(pb, fb, te, s, no)
+	case _:
+	}
+	let name = try patName(pb, fb, p)
+	if name == "_" {
+		return s
+	}
+	if tt.Kind == mir.KUnion {
+		let vi = variantIndex(pb, st, name)
+		if vi < 0 {
+			return refuse("match: \(name) is no variant of \(tt.Name)")
+		}
+		let tag = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OTag, tag, s, -1, -1))
+		let want = constInt(fb, mir.TInt, vi)
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, tag, want, mir.BEq))
+		let body = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, c, body, no))
+		label(fb, body)
+		let pl = newLocal(fb, tt.Variants[vi])
+		emit(fb, ins(mir.OPayload, pl, s, -1, -1))
+		return pl
+	}
+	match syntax.ViewOf(tr, p) {
+	case syntax.BasicLit:
+	case syntax.UnaryExpr:
+	case syntax.Name:
+		if try isBinder(pb, fb, p) {
+			let b = newLocal(fb, st)
+			emit(fb, ins(mir.OMove, b, s, -1, -1))
+			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, p), b)
+			return s
+		}
+		if name != "true" && name != "false" {
+			return refuse("match: pattern \(name) on a \(tt.Name)")
+		}
+	case _:
+		return refuse("match: pattern kind \(syntax.KindOf(tr, p)) on a \(tt.Name)")
+	}
+	let v = try exprTo(pb, fb, p, st)
+	let c = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, c, s, v, mir.BEq))
+	let hit = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, c, hit, no))
+	label(fb, hit)
+	s
+}
+
+// fieldsTest is the test of a type pattern with field patterns
+// (Some{Value: v}, Full{S: Plan, N: n}) on the subject s: the type's test,
+// then each field's pattern on the field; a name the checker made a binder
+// binds the field. It gives the matched record.
+func fieldsTest(pb mut Pb, fb mut Fb, cl syntax.CompositeLit, s int, no int) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ty = match dense.Unpack(cl.Type) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		return refuse("match: a field pattern with no type")
+	}
+	let r = if pb.tab.Types[fb.locals[s]].Kind == mir.KRecord { s } else { try patTest(pb, fb, ty, s, no) }
+	let rt = fb.locals[r]
+	if pb.tab.Types[rt].Kind != mir.KRecord {
+		return refuse("match: field patterns on a \(pb.tab.Types[rt].Name)")
+	}
+	for i in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(tr, cl.Elts, i)
+		let (fi, sub) = match syntax.ViewOf(tr, e) {
+		case syntax.KeyValueExpr as kv:
+			(try fieldIndex(pb, fb, rt, try text(pb, fb, kv.Key)), kv.Value)
+		case _:
+			(i, e)
+		}
+		if fi >= pb.tab.Types[rt].Fields.Len() {
+			return refuse("match: too many field patterns")
+		}
+		if try text(pb, fb, sub) == "_" {
+			continue
+		}
+		let fl = newLocal(fb, pb.tab.Types[rt].Fields[fi].T)
+		emit(fb, ins(mir.OField, fl, r, fi, -1))
+		let binder = match syntax.ViewOf(tr, sub) {
+		case syntax.Name:
+			match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, sub)) {
+			case bind.NotUse:
+				true
+			case _:
+				false
+			}
+		case _:
+			false
+		}
+		if binder {
+			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, sub), fl)
+		} else {
+			let _ = try patTest(pb, fb, sub, fl, no)
+		}
+	}
+	r
+}
+
+// tupleTest is the test of a tuple pattern ("Option", elem) on the tuple
+// s: each element's pattern on its field, in order; a name the checker
+// made a binder binds the field. It gives s.
+func tupleTest(pb mut Pb, fb mut Fb, te syntax.TupleExpr, s int, no int) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let tt = pb.tab.Types[fb.locals[s]]
+	if tt.Kind != mir.KTuple || tt.Fields.Len() != syntax.Len(te.Elts) {
+		return refuse("match: a tuple pattern of \(syntax.Len(te.Elts)) on a \(tt.Name)")
+	}
+	for i in 0..syntax.Len(te.Elts) {
+		let sub = syntax.Item(tr, te.Elts, i)
+		if try text(pb, fb, sub) == "_" {
+			continue
+		}
+		let fl = newLocal(fb, tt.Fields[i].T)
+		emit(fb, ins(mir.OField, fl, s, i, -1))
+		let binder = match syntax.ViewOf(tr, sub) {
+		case syntax.Name:
+			match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, sub)) {
+			case bind.NotUse:
+				true
+			case _:
+				false
+			}
+		case _:
+			false
+		}
+		if binder {
+			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, sub), fl)
+		} else {
+			let _ = try patTest(pb, fb, sub, fl, no)
+		}
+	}
+	s
+}
+
+// subject is a match's subject: its local, or for a tuple literal its
+// elements' subjects. The checker types no tuple literal subject (Go's
+// Info records none; checker-asks.md ask 11), so its elements are
+// evaluated once each, left to right, and tested one by one; a pattern
+// that binds the tuple materializes it (subjectLocal), and no tuple type
+// is asked for otherwise.
+type subject { local int, elems []subject }
+
+// subjectOf lowers the match subject n.
+func subjectOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) subject fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, try unparen(pb, fb, n)) {
+	case syntax.TupleExpr as te:
+		let mut es = []subject{}
+		for i in 0..syntax.Len(te.Elts) {
+			es = es.Append(try subjectOf(pb, fb, syntax.Item(tr, te.Elts, i)))
+		}
+		subject{local: -1, elems: es}
+	case _:
+		subject{local: try lowerExpr(pb, fb, n, -1), elems: []subject{}}
+	}
+}
+
+// subjectLocal is the local holding the subject s as a value: s's own
+// local, or a fresh tuple of its elements' locals (each materialized the
+// same way), built by ORec.
+func subjectLocal(pb mut Pb, fb mut Fb, s subject) int fails Refused {
+	if s.local >= 0 {
+		return s.local
+	}
+	let mut xs = []int{}
+	let mut tys = []int{}
+	for e in s.elems {
+		let el = try subjectLocal(pb, fb, e)
+		xs = xs.Append(el)
+		tys = tys.Append(fb.locals[el])
+	}
+	let d = newLocal(fb, mir.TupleOf(&pb.tab, tys))
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
+	d
+}
+
+// subjectTest is the test of pattern p on the subject s (patTest): on a
+// tuple literal, each element pattern on its element, in order; a name
+// the checker made a binder binds a copy of the element.
+func subjectTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s subject, no int) fails Refused {
+	if s.local >= 0 {
+		let _ = try patTest(pb, fb, p, s.local, no)
+		return
+	}
+	let tr = (try parsedOf(pb, fb)).Tree
+	let q = try unparen(pb, fb, p)
+	match syntax.ViewOf(tr, q) {
+	case syntax.TupleExpr as te:
+		if syntax.Len(te.Elts) != s.elems.Len() {
+			return refuse("match: a tuple pattern of \(syntax.Len(te.Elts)) on a tuple of \(s.elems.Len())")
+		}
+		for i, e in s.elems {
+			let sub = syntax.Item(tr, te.Elts, i)
+			if try text(pb, fb, sub) == "_" {
+				continue
+			}
+			if e.local >= 0 && try isBinder(pb, fb, sub) {
+				let b = newLocal(fb, fb.locals[e.local])
+				emit(fb, ins(mir.OMove, b, e.local, -1, -1))
+				fb.vars = fb.vars.Put(try pnodeIx(pb, fb, sub), b)
+			} else {
+				try subjectTest(pb, fb, sub, e, no)
+			}
+		}
+	case syntax.Name:
+		if try text(pb, fb, q) != "_" {
+			let d = try subjectLocal(pb, fb, s)
+			if try isBinder(pb, fb, q) {
+				let b = newLocal(fb, fb.locals[d])
+				emit(fb, ins(mir.OMove, b, d, -1, -1))
+				fb.vars = fb.vars.Put(try pnodeIx(pb, fb, q), b)
+			} else {
+				let _ = try patTest(pb, fb, q, d, no)
+			}
+		}
+	case _:
+		refuse("match: pattern kind \(syntax.KindOf(tr, q)) on a tuple literal subject")
+	}
+}
+
+// isBinder is whether the pattern p is a name the checker made a binder.
+func isBinder(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) bool fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
+	case syntax.Name:
+		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, p)) {
+		case bind.NotUse:
+			true
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// matchValue lowers a match: each case's patterns tested in order, the
+// first that matches runs its body; a match no case takes is a defect
+// (the checker proved it exhaustive, so it is unreachable).
+func matchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ts syntax.TypeSwitchStmt, want int) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let s = try subjectOf(pb, fb, ts.Subject)
+	let d = try joinLocal(pb, fb, n, want)
+	let open = fb.locals[d] < 0
+	let mut arms = []openJoinArm{}
+	let end = newLabel(fb)
+	for i in 0..syntax.Len(ts.Clauses) {
+		let cn = syntax.Item(tr, ts.Clauses, i)
+		let cc = match syntax.ViewOf(tr, cn) {
+		case syntax.CaseClause as c:
+			c
+		case _:
+			return refuse("match: clause kind \(syntax.KindOf(tr, cn))")
+		}
+		let k = syntax.Len(cc.List)
+		let body = newLabel(fb)
+		let next = newLabel(fb)
+		for j in 0..k {
+			let p = syntax.Item(tr, cc.List, j)
+			let miss = if j == k-1 { next } else { newLabel(fb) }
+			try subjectTest(pb, fb, p, s, miss)
+			jump(fb, body)
+			if j < k-1 {
+				label(fb, miss)
+			}
+		}
+		if k == 0 {
+			jump(fb, body)
+		}
+		label(fb, body)
+		if open {
+			let v = try listValue(pb, fb, cc.Body, -1)
+			if !diverged(fb) {
+				let w = newLabel(fb)
+				arms = arms.Append(openJoinArm{v: v, wrap: w})
+				jump(fb, w)
+			}
+		} else {
+			try armList(pb, fb, d, cc.Body)
+			jump(fb, end)
+		}
+		label(fb, next)
+	}
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: match: no case matched"), -1, -1))
+	if open {
+		let hint = if s.local >= 0 { fb.locals[s.local] } else { -1 }
+		try openJoinEmit(pb, fb, d, arms, hint, end)
+		return d
+	}
+	label(fb, end)
+	if fb.locals[d] < 0 {
+		fb.locals[d] = mir.TUnit
+	}
+	d
+}
+
+// switchValue lowers a switch on a value: each case's values compared
+// with the subject in order, the first equal one running its body; a case
+// of no values (or _) is the default, taken when none is equal. With no
+// default a value switch no case takes is a defect (the checker proved it
+// exhaustive), a statement switch does nothing.
+func switchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ss syntax.SwitchStmt, want int) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let s = try lowerExpr(pb, fb, ss.Tag, -1)
+	let d = try joinLocal(pb, fb, n, want)
+	let open = fb.locals[d] < 0
+	let mut arms = []openJoinArm{}
+	let end = newLabel(fb)
+	let mut dflt = -1
+	for i in 0..syntax.Len(ss.Clauses) {
+		let cn = syntax.Item(tr, ss.Clauses, i)
+		let cc = match syntax.ViewOf(tr, cn) {
+		case syntax.CaseClause as c:
+			c
+		case _:
+			return refuse("switch: clause kind \(syntax.KindOf(tr, cn))")
+		}
+		let k = syntax.Len(cc.List)
+		if k == 0 || k == 1 && try patName(pb, fb, syntax.Item(tr, cc.List, 0)) == "_" {
+			dflt = i
+			continue
+		}
+		let body = newLabel(fb)
+		let next = newLabel(fb)
+		for j in 0..k {
+			let miss = if j == k-1 { next } else { newLabel(fb) }
+			let v = try exprTo(pb, fb, syntax.Item(tr, cc.List, j), fb.locals[s])
+			let c = newLocal(fb, mir.TBool)
+			emit(fb, ins(mir.OBin, c, s, v, mir.BEq))
+			emit(fb, ins(mir.OBranch, -1, c, body, miss))
+			if j < k-1 {
+				label(fb, miss)
+			}
+		}
+		label(fb, body)
+		if open {
+			let v = try listValue(pb, fb, cc.Body, -1)
+			if !diverged(fb) {
+				let w = newLabel(fb)
+				arms = arms.Append(openJoinArm{v: v, wrap: w})
+				jump(fb, w)
+			}
+		} else {
+			try armList(pb, fb, d, cc.Body)
+			jump(fb, end)
+		}
+		label(fb, next)
+	}
+	if dflt >= 0 {
+		match syntax.ViewOf(tr, syntax.Item(tr, ss.Clauses, dflt)) {
+		case syntax.CaseClause as c:
+			if open {
+				let v = try listValue(pb, fb, c.Body, -1)
+				if !diverged(fb) {
+					let w = newLabel(fb)
+					arms = arms.Append(openJoinArm{v: v, wrap: w})
+					jump(fb, w)
+				}
+			} else {
+				try armList(pb, fb, d, c.Body)
+			}
+		case _:
+		}
+	} else if open {
+		let jt = openJoinType(pb, fb, arms, -1)
+		if jt != mir.TUnit {
+			emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: match: no case matched"), -1, -1))
+		} else {
+			jump(fb, end)
+		}
+	} else if fb.locals[d] >= 0 && fb.locals[d] != mir.TUnit {
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: match: no case matched"), -1, -1))
+	}
+	if open {
+		try openJoinEmit(pb, fb, d, arms, -1, end)
+		return d
+	}
+	label(fb, end)
+	if fb.locals[d] < 0 {
+		fb.locals[d] = mir.TUnit
+	}
+	d
+}
+
+let matchTupleBinderSrc = "func pick(a int, b int) int {\n\tmatch ((a, b), a > b) {\n\tcase (pair, true):\n\t\tlet (x, y) = pair\n\t\tx*10 - y\n\tcase all:\n\t\tlet (pair, _) = all\n\t\tlet (x, y) = pair\n\t\ty*10 - x\n\t}\n}\n\nfunc Main(a int, b int) int { pick(a, b) }\n"
+
+// MatchNameBinderOnTupleLiteralSubjectRuns: 2026-12-15, a match on a
+// tuple literal whose pattern binds a name to the tuple (or a nested
+// tuple, or the whole subject) was refused (match: a name bound to a
+// tuple literal subject): the subject is materialized into a tuple local
+// and the binder moves it, and both arms agree with the arithmetic on
+// the interpreter's plain and counted routes.
+law MatchNameBinderOnTupleLiteralSubjectRuns(a int, b int) {
+	let x = a % 50
+	let y = b % 50
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", matchTupleBinderSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let want = if x > y { x*10 - y } else { y*10 - x }
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(x), interp.IntV(y)})
+		if res.Kind != interp.RValue || res.V.N != want {
+			return false
+		}
+		let (rcRes, _, stats) = interp.CallChecked(prog, prog.Entry, []interp.V{interp.IntV(x), interp.IntV(y)}, 1000000)
+		rcRes.Kind == interp.RValue && rcRes.V.N == want && stats.Errors.Len() == 0 && stats.LiveCells == 0
+	}
+}
+
+let matchScalarBinderSrc = "func pickInt(a int) int {\n\tmatch a {\n\tcase 0:\n\t\t100\n\tcase 1:\n\t\t200\n\tcase x:\n\t\tx + 1000\n\t}\n}\n\nfunc pickString(s string) string {\n\tmatch s {\n\tcase \"a\":\n\t\t\"first\"\n\tcase \"b\":\n\t\t\"second\"\n\tcase x:\n\t\tx\n\t}\n}\n\nfunc Main(k int) string {\n\tlet a = pickInt(k)\n\tlet s = if k == 0 { \"a\" } else if k == 1 { \"b\" } else { \"z\\(k)\" }\n\tlet t = pickString(s)\n\t\"\\(a):\" + t\n}\n\n"
+
+// ScalarMatchNameBinderBindsSubject: 2026-12-15, a match on a scalar
+// subject (int, string) whose pattern binds a name (case x:) was refused
+// (match: pattern x on a int). The checker's binder local copies the
+// subject and the arm sees it: literal arms still select, and the binder
+// arm returns the subject's value on the interpreter.
+law ScalarMatchNameBinderBindsSubject(n int) {
+	let k = (if n < 0 { -n } else { n }) % 5
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", matchScalarBinderSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let ai = if k == 0 { 100 } else if k == 1 { 200 } else { k + 1000 }
+		let ts = if k == 0 { "first" } else if k == 1 { "second" } else { "z\(k)" }
+		let want = "\(ai):" + ts
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k)})
+		res.Kind == interp.RValue && res.V.S == want
+	}
+}

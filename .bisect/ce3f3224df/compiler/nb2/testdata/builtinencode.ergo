@@ -1,0 +1,18 @@
+// The codec's write of a record — a scalar, a string, a slice and an
+// option, one field with an explicit wire key — as JSON text, on the route
+// that lowers encode(v, w) inside codec.Encode (and its instance in json's
+// Codec[T]). Three values differ in every field, so a wrong event, key or
+// order shows in the text the Go route and nb2 both print.
+import json
+import option
+
+type Config { A int, NodeID int "node_id", B string, C []bool, D option.Option[int] }
+
+func text(v Config) string { json.Encode(json.Codec[Config]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+func Main(argc int) string {
+	let one = Config{A: 1, NodeID: 7, B: "x", C: []bool{true, false}, D: option.Some[int]{Value: 7}}
+	let two = Config{A: 2, NodeID: 0, B: "a\"b", C: []bool{}, D: option.None}
+	let three = Config{A: 0, NodeID: 9, B: "", C: []bool{false}, D: option.Some[int]{Value: 0}}
+	text(one) + "\n" + text(two) + "\n" + text(three) + "\n"
+}

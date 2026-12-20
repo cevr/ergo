@@ -1,0 +1,12 @@
+exit 0 |shm: Unsupported b operation not supported
+shm: nothing at b
+shm: Unsupported b operation not supported
+shm: Failed d not a regular file
+shm: nothing at c
+shm: NotFound none
+tmp: cloned same bytes true same mode true
+tmp: a file at b
+tmp: Exists b
+tmp: Failed d not a regular file
+tmp: nothing at c
+tmp: NotFound none

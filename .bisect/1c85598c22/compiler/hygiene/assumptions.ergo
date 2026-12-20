@@ -1,0 +1,180 @@
+import slices
+import strconv
+import strings
+
+// UndecidedAssumptions is the Ergo twin of the Go residue rule
+// SpecAssumptionsAreDecided (internal/residue/spec_text.go): one finding
+// per match of \b(q\d+) assumption\b in text whose qN does not occur in
+// decisions as a whole word, in match order, each finding exactly the
+// Go rule's text. std/regex exports no search, so the match is written
+// by hand over the bytes of text; \b is Go regexp's ASCII word boundary
+// ([0-9A-Za-z_]), so a byte at or above 0x80 is a non-word byte here as
+// it is for \b there. Lower-case q only, as the Go pattern.
+func UndecidedAssumptions(name string, text string, decisions string) []string {
+	let b = text.Bytes()
+	let mut out = []string{}
+	let mut i = 0
+	for i < b.Len() {
+		if b[i] == byte('q') && (i == 0 || !isWordByte(b[i-1])) {
+			let mut j = i + 1
+			for j < b.Len() && isDigitByte(b[j]) {
+				j += 1
+			}
+			if j > i+1 && hasAssumptionSuffix(b, j) {
+				let end = j + 11
+				if end == b.Len() || !isWordByte(b[end]) {
+					let token = text.Slice(i, j)
+					if !hasDecision(decisions, token) {
+						out = out.Append("docs/spec/" + name + ": " + strconv.Quote(text.Slice(i, end)) + " has no docs/decisions.md entry")
+					}
+					i = end
+					continue
+				}
+			}
+		}
+		i += 1
+	}
+	out
+}
+
+// hasDecision reports whether token occurs in decisions as a whole word:
+// \btoken\b as the Go rule compiles it, so q12 does not satisfy q1.
+func hasDecision(decisions string, token string) bool {
+	let b = decisions.Bytes()
+	let t = token.Bytes()
+	if t.Len() == 0 || t.Len() > b.Len() {
+		return false
+	}
+	for start in 0..(b.Len() - t.Len() + 1) {
+		if matchAt(b, t, start) && (start == 0 || !isWordByte(b[start-1])) && (start+t.Len() == b.Len() || !isWordByte(b[start+t.Len()])) {
+			return true
+		}
+	}
+	false
+}
+
+// matchAt reports whether t occurs in b at start.
+func matchAt(b []byte, t []byte, start int) bool {
+	for k in 0..t.Len() {
+		if b[start+k] != t[k] {
+			return false
+		}
+	}
+	true
+}
+
+// hasAssumptionSuffix reports whether " assumption" stands at j in b.
+func hasAssumptionSuffix(b []byte, j int) bool {
+	let suffix = " assumption".Bytes()
+	if j+suffix.Len() > b.Len() {
+		return false
+	}
+	matchAt(b, suffix, j)
+}
+
+// AssumptionNeedsItsDecision: a seeded spec text holds up to four
+// q<number> assumption mentions, some preceded by a letter (seq3
+// assumption, which is no match), and a decisions text holding a seeded
+// subset of the numbers, some only as a prefix of a longer number (q1
+// present only as q12). The findings are exactly the matches whose
+// number is not a whole word of the decisions text. The first mention
+// is always a real match present only as a prefix and the second always
+// a letter-preceded decoy with no decisions entry, so a substring
+// decisions test and a dropped left boundary each change the findings.
+law AssumptionNeedsItsDecision(seed uint64) {
+	let (spec, decisions, want) = assumptionLawCase(seed)
+	slices.Equal(UndecidedAssumptions("case.md", spec, decisions), want)
+}
+
+// assumptionLawCase draws one seeded spec text, decisions text and the
+// findings the Go rule would print for them, in match order.
+func assumptionLawCase(seed uint64) (string, string, []string) {
+	let mix uint64 = 11400714819323198485
+	let mut rng = seed ^ mix
+	if rng == uint64(0) {
+		rng = uint64(1)
+	}
+	let k = 2 + assumptionDraw(&rng, uint64(3))
+	let mut nums = []int{}
+	let mut isReal = []bool{}
+	let mut isWhole = []bool{}
+	let mut prefixes = []int{}
+	for i in 0..k {
+		let mut num = 1 + assumptionDraw(&rng, uint64(99))
+		for containsInt(nums, num) {
+			num = 1 + assumptionDraw(&rng, uint64(99))
+		}
+		nums = nums.Append(num)
+		if i == 0 {
+			isReal = isReal.Append(true)
+			isWhole = isWhole.Append(false)
+			prefixes = prefixes.Append(assumptionPrefix(&rng, nums, num))
+		} else if i == 1 {
+			isReal = isReal.Append(false)
+			isWhole = isWhole.Append(false)
+			prefixes = prefixes.Append(-1)
+		} else {
+			let mode = assumptionDraw(&rng, uint64(4))
+			isReal = isReal.Append(mode != 3)
+			isWhole = isWhole.Append(mode == 1)
+			if mode == 2 {
+				prefixes = prefixes.Append(assumptionPrefix(&rng, nums, num))
+			} else {
+				prefixes = prefixes.Append(-1)
+			}
+		}
+	}
+	let mut segments = []string{"a rule text"}
+	let mut want = []string{}
+	for i in 0..k {
+		if isReal[i] {
+			segments = segments.Append("the q\(nums[i]) assumption stands")
+			if !isWhole[i] {
+				want = want.Append("docs/spec/case.md: \"q\(nums[i]) assumption\" has no docs/decisions.md entry")
+			}
+		} else {
+			segments = segments.Append("seq\(nums[i]) assumption")
+		}
+	}
+	let mut entries = []string{"alpha"}
+	for i in 0..k {
+		if isWhole[i] {
+			entries = entries.Append("q\(nums[i])")
+		} else if prefixes[i] >= 0 {
+			entries = entries.Append("q\(prefixes[i])")
+		}
+	}
+	entries = entries.Append("q\(900 + assumptionDraw(&rng, uint64(90)))")
+	entries = entries.Append("omega")
+	(strings.Join(segments, " "), strings.Join(entries, " "), want)
+}
+
+// assumptionPrefix is a longer number with num as its prefix ("q1" only
+// as "q12"), never one of the drawn numbers, so it satisfies no other
+// mention as a whole word.
+func assumptionPrefix(rng mut uint64, nums []int, num int) int {
+	let mut extra = assumptionDraw(rng, uint64(10))
+	for containsInt(nums, num*10+extra) {
+		extra = (extra + 1) % 10
+	}
+	num*10 + extra
+}
+
+// containsInt reports whether xs holds v.
+func containsInt(xs []int, v int) bool {
+	for x in xs {
+		if x == v {
+			return true
+		}
+	}
+	false
+}
+
+// assumptionDraw steps the seeded generator (the LCG compiler/lint's
+// law cases use) and draws a number in 0..mod-1.
+func assumptionDraw(state mut uint64, mod uint64) int {
+	let mul uint64 = 6364136223846793005
+	let add uint64 = 1442695040888963407
+	*state = (*state * mul) + add
+	int((*state >> 16) % mod)
+}

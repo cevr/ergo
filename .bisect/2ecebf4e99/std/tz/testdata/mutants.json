@@ -1,0 +1,167 @@
+{
+  "about": "tz mutants and their Ergo killers (or gaps).",
+  "mutants": [
+    {
+      "name": "t3-resolve-lists-changes",
+      "origin": "wf10 std-spike T3",
+      "file": "std/tz/resolve.ergo",
+      "from": "\t\tmore = b > from\n",
+      "to": "\t\tmore = len(changes(z, from, hi, true)) > 0\n",
+      "rule": "stdlib.md tz 5: Resolve walks its window's changes one at a time and allocates nothing but its result.",
+      "killers": [],
+      "gap": "On the Ergo build the mutant measures 0 heap allocations, as the unmutated Resolve does, so an allocation test cannot see it; a work counter the code exposes would. It is not equivalent: it still does the listing's work."
+    },
+    {
+      "name": "t3-resolve-concats-changes",
+      "origin": "OFF-GO-STD-TZ-STD-TZ-ALLOCS round 2 (ruling 28)",
+      "file": "std/tz/resolve.ergo",
+      "from": "\t\tmore = b > from\n",
+      "to": "\t\tmore = len(core.Concat(changes(z, from, hi, true), changes(z, from, hi, true))) > 0\n",
+      "rule": "stdlib.md tz 5: Resolve walks its window's changes one at a time and allocates nothing but its result (counted by ResolveAllocatesOnlyItsResult).",
+      "killers": ["std/tz:ResolveAllocatesOnlyItsResult"]
+    },
+    {
+      "name": "cr1-shift-forgets-gap",
+      "origin": "wf10 std-spike CRON-1",
+      "file": "std/tz/resolve.ergo",
+      "from": "(time.Unix(u-before, ns), duration((after - before) * 1000000000))",
+      "to": "(time.Unix(u-before, ns), duration(after - after))",
+      "rule": "stdlib.md tz: CompatibleShift's shift is the gap's length for a wall time the zone skips.",
+      "killers": [
+        "std/tz:law:CompatibleShiftIsCompatible"
+      ]
+    },
+    {
+      "name": "cr1-shift-later-showing",
+      "origin": "wf10 std-spike CRON-1",
+      "file": "std/tz/resolve.ergo",
+      "from": "\tlet (found, first, _) = showings(z, u)\n\tif found > 0 {\n\t\treturn (time.Unix(first, ns), 0s)",
+      "to": "\tlet (found, _, first) = showings(z, u)\n\tif found > 0 {\n\t\treturn (time.Unix(first, ns), 0s)",
+      "rule": "stdlib.md tz: CompatibleShift takes a repeated wall time's earlier instant.",
+      "killers": [
+        "std/tz:law:CompatibleShiftIsCompatible"
+      ]
+    },
+    {
+      "name": "t2-compatible-later",
+      "origin": "wf10 std-spike T2",
+      "file": "std/tz/resolve.ergo",
+      "from": "\tcase Overlap as o:\n\t\to.Earlier\n\t}\n}\n\n// StartOfDay",
+      "to": "\tcase Overlap as o:\n\t\to.Later\n\t}\n}\n\n// StartOfDay",
+      "rule": "stdlib.md tz 1: Compatible takes an Overlap's Earlier, as ECMA-262 and Temporal do.",
+      "killers": [
+        "std/tz:law:OverlapIsOrdered"
+      ]
+    },
+    {
+      "name": "t2-gap-before-after-swapped",
+      "origin": "wf10 std-spike T2",
+      "file": "std/tz/resolve.ergo",
+      "from": "Gap{Before: time.Unix(u-after, ns), After: time.Unix(u-before, ns),",
+      "to": "Gap{Before: time.Unix(u-before, ns), After: time.Unix(u-after, ns),",
+      "rule": "stdlib.md tz 1: Gap.Before reads the wall time with the offset after the change, Gap.After with the one before.",
+      "killers": [
+        "std/tz:law:GapIsNeverShown"
+      ]
+    },
+    {
+      "name": "t2-gap-start-off-by-one",
+      "origin": "wf10 std-spike T2",
+      "file": "std/tz/resolve.ergo",
+      "from": "Start: time.Unix(b, 0)}",
+      "to": "Start: time.Unix(b+1, 0)}",
+      "rule": "stdlib.md tz 1: Gap.Start is the instant of the change.",
+      "killers": [
+        "std/tz:law:GapIsNeverShown"
+      ]
+    },
+    {
+      "name": "t2-resolve-drops-last-stretch",
+      "origin": "wf10 std-spike T2",
+      "file": "std/tz/resolve.ergo",
+      "from": "let to = if more { b } else { hi + 1 }",
+      "to": "let to = if more { b } else { lo }",
+      "rule": "stdlib.md tz 5: Resolve tests every stretch of the window, the one after its last change too.",
+      "killers": [
+        "std/tz:law:FixedOffsetIsFixed"
+      ]
+    },
+    {
+      "name": "t2-resolve-wrong-offset",
+      "origin": "wf10 std-spike T2",
+      "file": "std/tz/resolve.ergo",
+      "from": "let t = u - int64(lookup(z, from).Seconds)",
+      "to": "let t = u - int64(lookup(z, from-1).Seconds)",
+      "rule": "stdlib.md tz 5: a stretch is tested with its own offset, not the one before it.",
+      "killers": [
+        "std/tz:law:GapIsNeverShown"
+      ]
+    },
+    {
+      "name": "t2-startofday-gap-before",
+      "origin": "wf10 std-spike T2",
+      "file": "std/tz/resolve.ergo",
+      "from": "\tcase Gap as g:\n\t\tg.Start\n",
+      "to": "\tcase Gap as g:\n\t\tg.Before\n",
+      "rule": "stdlib.md tz 6: when a zone skips midnight, a day starts at the change.",
+      "killers": [
+        "std/tz:StartOfDaySkipsMidnight"
+      ]
+    },
+    {
+      "name": "t2-civil-wrong-instant",
+      "origin": "wf10 std-spike T2",
+      "file": "std/tz/zone.ergo",
+      "from": "\tlet o = lookup(z, time.UnixSeconds(t))\n\tcivil.DateTimeOf",
+      "to": "\tlet o = lookup(z, time.UnixSeconds(t)-1)\n\tcivil.DateTimeOf",
+      "rule": "stdlib.md tz: Civil reads the offset at t itself.",
+      "killers": [
+        "std/tz:law:OverlapIsOrdered"
+      ]
+    },
+    {
+      "name": "t3-add-reads-wall-as-utc",
+      "origin": "wf10 std-spike T3",
+      "file": "std/tz/zoned.ergo",
+      "from": "Zoned{At: Compatible(Resolve(z.Zone, to)), Zone: z.Zone}",
+      "to": "Zoned{At: civil.Instant(to), Zone: z.Zone}",
+      "rule": "stdlib.md tz 10: Add moves the wall date and keeps the wall time of day in the zone.",
+      "killers": [
+        "std/tz:law:ZonedAddKeepsWall"
+      ]
+    },
+    {
+      "name": "t3-rfc9557-offset-unchecked",
+      "origin": "wf10 std-spike T3",
+      "file": "std/tz/zoned.ergo",
+      "from": "if OffsetAt(z, t).Seconds != o.Value {",
+      "to": "if false {",
+      "rule": "stdlib.md tz 11: a text's offset must be its zone's at that time (Temporal's offset reject).",
+      "killers": [
+        "std/tz:law:ParseTextChecksOffset"
+      ]
+    },
+    {
+      "name": "t3-bad-tz-utc",
+      "origin": "wf10 std-spike T3",
+      "file": "std/tz/zones.ergo",
+      "from": "\ttry zones.Load(v)\n}",
+      "to": "\tzones.Load(v) catch {\n\tcase UnknownZone:\n\t\tUTC()\n\t}\n}",
+      "rule": "stdlib.md tz 9: a TZ the database does not hold is UnknownZone, never UTC (Go's time.Local gives UTC).",
+      "killers": [
+        "std/tz:law:FromTZReadsTheName"
+      ]
+    },
+    {
+      "name": "t3-tz-colon-kept",
+      "origin": "wf10 std-spike T3",
+      "file": "std/tz/zones.ergo",
+      "from": "let v = if value.Len() > 0 && value[0] == ':' { value[1:] } else { value }",
+      "to": "let v = value",
+      "rule": "stdlib.md tz 9: a leading : of TZ is dropped, as POSIX and Go read it.",
+      "killers": [
+        "std/tz:law:FromTZReadsTheName"
+      ]
+    }
+  ]
+}

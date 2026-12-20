@@ -1,0 +1,11 @@
+// A generic operation type as a value (Store[string, int]) refuses in
+// typeIn (fromcheck/types.ergo:373).
+type Store[K, V] { Get(k K) V }
+
+type Mem {} implements Store[string, int]
+
+func Get(_ Mem, k string) int { k.Len() }
+
+func read(s Store[string, int], k string) int { s.Get(k) }
+
+func Main(argc int) int { read(Mem, "abcd") }

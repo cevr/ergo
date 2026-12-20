@@ -1,0 +1,47 @@
+// localctx: a local context (let live = context { … }) is its literal
+// at each with, and a Context[Clock] value made from a literal, from a
+// local context, from a named context and by a function's return
+// installs the providers it holds (rows.md, Context 9 and 10).
+// 11 + 21 + 31 + 41 + 8 = 112.
+type Clock {
+	Now() int,
+}
+
+type Fixed { Base int } implements Clock
+
+func Now(f Fixed) int { f.Base + 1 }
+
+let Live = context { Clock: Fixed{Base: 7} }
+
+func viaLocal(base int) int {
+	let live = context { Clock: Fixed{Base: base} }
+	with live { Clock.Now() }
+}
+
+func viaValue(base int) int {
+	let v Context[Clock] = context { Clock: Fixed{Base: base} }
+	with v { Clock.Now() }
+}
+
+func fromLocal(base int) int {
+	let live = context { Clock: Fixed{Base: base} }
+	let v Context[Clock] = live
+	with v { Clock.Now() }
+}
+
+func makeContext(base int) Context[Clock] {
+	context { Clock: Fixed{Base: base} }
+}
+
+func viaCall(base int) int {
+	with makeContext(base) { Clock.Now() }
+}
+
+func viaNamed() int {
+	let v Context[Clock] = Live
+	with v { Clock.Now() }
+}
+
+func Main(argc int) int {
+	viaLocal(10) + viaValue(20) + fromLocal(30) + viaCall(40) + viaNamed()
+}

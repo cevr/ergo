@@ -1,0 +1,55 @@
+// rpc: std rpc's wire helpers that need no connection on the native route
+// (their Ergo bodies in std/rpc/native.ergo): TagOf reads a member "_tag"
+// (null, a folded key, duplicates, escapes, a bad text) and Exact, ExactUint
+// and Under name the ints a JavaScript number does not hold exactly at their
+// paths. Tagged is left out: its native body calls rpc.RPCDie, which has no
+// native.externs row, so nb2 refuses every program that calls it (see the
+// found file).
+import rpc
+import strings
+
+func exact(path string, n int64) string {
+	rpc.Exact(path, n) catch {
+	case rpc.Unrepresentable as u:
+		return "U " + u.Path + " " + u.Value
+	}
+	"ok"
+}
+
+func exactUnder(prefix string, path string, n int64) string {
+	rpc.Exact(path, n) catch {
+	case rpc.Unrepresentable as e:
+		let u = rpc.Under(prefix, e)
+		return "U " + u.Path + " " + u.Value
+	}
+	"ok"
+}
+
+func exactUint(path string, n uint64) string {
+	rpc.ExactUint(path, n) catch {
+	case rpc.Unrepresentable as u:
+		return "U " + u.Path + " " + u.Value
+	}
+	"ok"
+}
+
+func Main(argc int) string {
+	let mut rows = []string{}
+	let ints = []int64{0, 1, -1, 9007199254740990, 9007199254740991, 9007199254740992, -9007199254740991, -9007199254740992, 9223372036854775807, -9223372036854775807 - 1}
+	for n in ints {
+		rows = rows.Append("exact \(n) \(exact("p", n)) \(exactUnder("outer", "inner", n))")
+	}
+	for n in []uint64{0, 1, 9007199254740991, 9007199254740992, 18446744073709551615} {
+		rows = rows.Append("uint \(n) \(exactUint("q", n))")
+	}
+	let empty = rpc.Under("outer", rpc.Unrepresentable{Path: "", Value: "9"})
+	let deep = rpc.Under("a.b", rpc.Unrepresentable{Path: "c.d", Value: "-1"})
+	rows = rows.Append("under " + empty.Path + " " + empty.Value + " | " + deep.Path + " " + deep.Value)
+	let texts = []string{"", "null", " null ", "{}", " { \"_tag\" : \"A\" , \"b\":[1,2,{}]} ", "[]", "\"x\"", "1", "{\"_tag\":\"A\"}", "{\"_TAG\":\"B\"}", "{\"_Tag\":\"a\",\"_tag\":\"b\"}", "{\"_tag\":\"a\",\"_tag\":null}", "{\"_tag\":5}", "{\"_tag\":{}}", "{\"_tag\":true}", "{\"\\u005ftag\":\"esc\"}", "{\"_tag\":\"\\ud83d\\ude00 \\ud800 \\n\\u00e9\"}", "{\"_tag\":\"a\",}", "{\"_tag\":\"a\"} x", "{\"_tag\":\"K\"}", "{\"x\":{\"_tag\":\"inner\"}}"}
+	let mut ti = 0
+	for t in texts {
+		rows = rows.Append("tagof \(ti) [\(rpc.TagOf(t))]")
+		ti = ti + 1
+	}
+	strings.Join(rows, "\n") + "\nargc \(argc)\n"
+}

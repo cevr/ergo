@@ -1,0 +1,15 @@
+import github.com/cevr/ergo/std/ui
+
+// OwnMeasure is a program's own text measurement: ui.Measure takes a
+// provider from outside std/ui (the host's, which cmd/<name>/main.ergo
+// binds), so this package must compile.
+type OwnMeasure {} implements ui.Measure
+
+func Width(_ OwnMeasure, text string, font ui.Font) ui.Length { 0.0 }
+
+func LineHeight(_ OwnMeasure, font ui.Font) ui.Length { 0.0 }
+
+test MeasureIsOpenForAProgramProvider {
+	let m ui.Measure = OwnMeasure
+	assert m.LineHeight(ui.Font{Family: "x", Size: 1.0}) == 0.0
+}

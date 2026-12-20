@@ -1,0 +1,31 @@
+func fib(n int) int {
+	if n < 2 {
+		return n
+	}
+	fib(n-1) + fib(n-2)
+}
+
+func even(n int) bool {
+	if n == 0 {
+		return true
+	}
+	odd(n - 1)
+}
+
+func odd(n int) bool {
+	if n == 0 {
+		return false
+	}
+	even(n - 1)
+}
+
+func depth(n int, acc int8) int {
+	if n == 0 {
+		return int(acc)
+	}
+	depth(n-1, acc+int8(n%3))
+}
+
+func Main(argc int) int {
+	fib(20+argc) + (if even(1001 + argc) { 1 } else { 2 }) + depth(50000, int8(0))
+}

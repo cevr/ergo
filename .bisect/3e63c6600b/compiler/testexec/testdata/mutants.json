@@ -1,0 +1,301 @@
+{
+  "about": "compiler/testexec: data-oriented test/law discovery, regex selection, deterministic harness/lib emission, build/run planning, and verdict aggregation (SELFHOST-TEST-RUNNER).",
+  "mutants": [
+    {
+      "name": "testexec-default-platform-fixed",
+      "origin": "TESTEXEC-DEFAULT-PLATFORM-IS-THE-HOST r1",
+      "file": "compiler/testexec/plan.ergo",
+      "decl": "DefaultPlatform",
+      "from": "\t\t\treturn p\n",
+      "to": "\t\t\treturn \"linux/amd64\"\n",
+      "rule": "With no --platform a build targets the host ergo runs on (darwin/arm64 on a Mac), as Go's GOOS/GOARCH default: a default fixed to linux/amd64 builds a Linux image on every host.",
+      "killers": [
+        "compiler/testexec:DefaultPlatformIsTheHostsForEveryKnownHost"
+      ]
+    },
+    {
+      "name": "selfhost-testexec-defect-refused",
+      "origin": "wf10 V-SELFHOST-TESTEXEC-DEFECT-ISOLATE",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackageStates",
+      "from": " && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv) || eval.OwnGap(lv)) {",
+      "to": " {",
+      "rule": "EvaluatePackage reports a test's or law's body defect as a decided FAIL verdict with its site, never as an undecided obligation.",
+      "killers": ["compiler/testexec:BodyDefectIsolatesAndReportsSite"]
+    },
+    {
+      "name": "selfhost-test-runner-discover-drops-member-laws",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/testexec/discover.ergo",
+      "decl": "discoverOnePackage",
+      "from": "\t\t\t\t\t\t\t\t\tKind:       uint8(2),\n\t\t\t\t\t\t\t\t\tFlags:      flags,\n\t\t\t\t\t\t\t\t\tName:       mName,\n\t\t\t\t\t\t\t\t\tTitle:      tName + \".\" + mName,\n",
+      "to": "\t\t\t\t\t\t\t\t\tKind:       uint8(1),\n\t\t\t\t\t\t\t\t\tFlags:      flags,\n\t\t\t\t\t\t\t\t\tName:       mName,\n\t\t\t\t\t\t\t\t\tTitle:      mName,\n",
+      "rule": "DiscoverObligations extracts interface member law declarations as Kind 2 with qualified Type.Law titles.",
+      "killers": ["compiler/testexec:law:MemberAndContextObligationsExtracted", "compiler/testexec:DiscoverExtractsTestsLawsMembersHarnessesAndMachines"]
+    },
+    {
+      "name": "selfhost-test-runner-discover-unsorted-tests",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/testexec/discover.ergo",
+      "decl": "discoverOnePackage",
+      "from": "\ttests = slices.SortFunc(tests, compareTestItems)\n",
+      "to": "\tlet sortedTestsUnused = slices.SortFunc(tests, compareTestItems)\n\tlet _ = sortedTestsUnused\n",
+      "rule": "Package test obligations are sorted canonically so file traversal order never changes obligation ordering.",
+      "killers": ["compiler/testexec:law:DiscoveryOrderDeterministic"]
+    },
+    {
+      "name": "selfhost-test-runner-select-ignores-skip-filter",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/testexec/select.ergo",
+      "decl": "SelectObligations",
+      "from": "\t\tlet outMatch = hasSkip && matchesObligation(true, skipProg, spec.Skip, title, full)\n",
+      "to": "\t\tlet outMatch = false && hasSkip && matchesObligation(true, skipProg, spec.Skip, title, full)\n",
+      "rule": "SelectObligations excludes obligations matched by --skip into SkippedIDs.",
+      "killers": ["compiler/testexec:law:FilterSubsetPreservesOrder", "compiler/testexec:SelectMatchesExactRegexSkipRunAndLaw"]
+    },
+    {
+      "name": "selfhost-test-runner-harness-drops-seed-replay",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/testexec/harness.ergo",
+      "decl": "FormatReplayCommand",
+      "from": "\tlet seedPart = if seed > uint64(0) { \" --seed \" + u64Decimal(seed) } else { \"\" }\n",
+      "to": "\tlet seedPart = \"\"\n",
+      "rule": "Replay commands embed --seed N when non-zero seed is provided.",
+      "killers": ["compiler/testexec:law:ReplayCommandValid", "compiler/testexec:HarnessDispatchLibraryAndReplay"]
+    },
+    {
+      "name": "selfhost-test-runner-harness-allows-main-lib",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/testexec/harness.ergo",
+      "decl": "ValidateLibPackageName",
+      "from": "\tif name == \"\" || name == \"main\" || name == \"_\" || isGoKeyword(name) {\n",
+      "to": "\tif name == \"\" || name == \"_\" || isGoKeyword(name) {\n",
+      "rule": "ValidateLibPackageName rejects `main` as an invalid Go library package name.",
+      "killers": ["compiler/testexec:law:ValidateLibPackageNameRejectsInvalid"]
+    },
+    {
+      "name": "selfhost-test-runner-verdict-bad-json-escape",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/testexec/verdict.ergo",
+      "decl": "jsonQuoteString",
+      "from": "\tjson.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s)\n",
+      "to": "\tstrconv.Quote(s)\n",
+      "rule": "FormatVerdictJSON encodes strings using RFC 8259 JSON escaping so control bytes remain valid JSON.",
+      "killers": ["compiler/testexec:law:JsonSummaryWellFormed"]
+    },
+    {
+      "name": "selfhost-test-runner-verdict-priority-wrong",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/testexec/verdict.ergo",
+      "decl": "RollupVerdicts",
+      "from": "\t\tif o.ExitCode >= 2 {\n\t\t\tpkgFail = pkgFail + 1\n\t\t\tcode = 2\n",
+      "to": "\t\tif o.ExitCode >= 2 {\n\t\t\tpkgFail = pkgFail + 1\n\t\t\tcode = 1\n",
+      "rule": "Defect/usage exit status 2 takes precedence over test failure status 1 in RollupVerdicts.",
+      "killers": ["compiler/testexec:law:VerdictRollupAccurate"]
+    },
+    {
+      "name": "selfhost-test-runner-plan-allows-dir-output",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/testexec/plan.ergo",
+      "decl": "ResolveOutputPath",
+      "from": "\tif strings.HasSuffix(explicitOut, \"/\") {\n\t\treturn PlanError{Code: \"E_OUTPUT\", Message: \"output \" + explicitOut + \" names a directory; name the file to write\"}\n\t}\n",
+      "to": "\tif false && strings.HasSuffix(explicitOut, \"/\") {\n\t\treturn PlanError{Code: \"E_OUTPUT\", Message: \"output \" + explicitOut + \" names a directory; name the file to write\"}\n\t}\n",
+      "rule": "ResolveOutputPath rejects trailing-slash directory paths with PlanError E_OUTPUT.",
+      "killers": ["compiler/testexec:law:OutputNamingAndLibValidation"]
+    },
+    {
+      "name": "testexec-runs-bodies-verdict-ignores-body",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackageStates",
+      "from": "\t\tlet lv = eval.RunPropertyTarget(prog, (*prog).Witnesses, (*prog).RefSpecs, fnIdx, cfg)\n",
+      "to": "\t\tlet lv = eval.LawVerdict{..eval.RunPropertyTarget(prog, (*prog).Witnesses, (*prog).RefSpecs, fnIdx, cfg), Status: eval.StatusPassed, Evidence: \"evaluated\", Form: eval.CaseFormSingle, Steps: uint64(0)}\n",
+      "rule": "A reported verdict is the body's: no obligation is reported PASS whatever its body did (today's harness, 700243e3d, printed PASS for every selected obligation); bodies run == verdicts reported.",
+      "killers": ["compiler/testexec:law:ReportedVerdictsRan", "internal/selfhostcheck:TestSelfHostedTestAgreesWithErgo"]
+    },
+    {
+      "name": "testexec-runs-bodies-undeclared-obligation-dropped",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackageStates",
+      "from": "\t\tif seen.Get(w) == option.None && !undecidedNamed(undecided, w) {\n",
+      "to": "\t\tif false && seen.Get(w) == option.None && !undecidedNamed(undecided, w) {\n",
+      "rule": "A declared obligation the evaluator does not run makes the package Undecided, never a shorter PASS.",
+      "killers": ["compiler/testexec:UndeclaredOrUndecidedIsRefused"]
+    },
+    {
+      "name": "testexec-runs-bodies-single-refusal-prints-fail",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/testexec/verdict.ergo",
+      "decl": "FormatHumanSummary",
+      "from": "\t\t\t\tif multi {\n\t\t\t\t\tlines = lines.Append(\"FAIL \" + o.Label + \" (exit \" + strconv.Itoa(o.ExitCode) + \")\")\n",
+      "to": "\t\t\t\tif true {\n\t\t\t\t\tlines = lines.Append(\"FAIL \" + o.Label + \" (exit \" + strconv.Itoa(o.ExitCode) + \")\")\n",
+      "rule": "A one-package run that ends in a usage error or a refusal prints nothing on stdout, as bin/ergo does.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "testexec-runs-bodies-refusal-stops-at-first",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackageStates",
+      "from": "\t\t\tundecided = undecided.Append(lv.Name + \": \" + why)\n\t\t\tcontinue\n",
+      "to": "\t\t\tundecided = undecided.Append(lv.Name + \": \" + why)\n\t\t\tbreak\n",
+      "rule": "A refusal names every undecided obligation and keeps the verdicts of the ones the evaluator decided.",
+      "killers": ["compiler/testexec:law:RefusalStopsAtFirst"]
+    },
+    {
+      "name": "testexec-runs-bodies-select-ignores-run",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "SelectsLine",
+      "from": "\tsel.Run == \"\" || title == sel.Run\n",
+      "to": "\ttrue\n",
+      "rule": "--run reports and runs only the obligation it names.",
+      "killers": ["compiler/testexec:law:SelectedRunReportsOnlyTheSelection", "compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "testexec-defect-position-drifts",
+      "origin": "wf10 GO-DEFECT-TIERS-JOIN",
+      "file": "compiler/eval/law_runner.ergo",
+      "decl": "runSingleLawCase",
+      "from": "\"defect: \" + vm.Reason + \" at \" + NativeSiteText(faultSite)",
+      "to": "\"defect: \" + vm.Reason + \" at \" + NativeSiteText(Site{File: faultSite.File, Line: faultSite.Line, Col: uint32(0)})",
+      "rule": "A body defect's FAIL line names the faulting expression's column, as bin/ergo's evaluator prints it; the column drifting to 0 is caught by the package's own test BodyDefectIsolatesAndReportsSite, which holds the defect line's site, later obligations and exit status.",
+      "killers": ["compiler/testexec:BodyDefectIsolatesAndReportsSite"]
+    },
+    {
+      "name": "testexec-receipt-target-dropped",
+      "origin": "wf10 ERGO-TEST-WRITES-A-RECEIPT",
+      "file": "compiler/testexec/harness.ergo",
+      "decl": "FormatLawReceiptJSON",
+      "from": "\t\t\",\\n  \\\"target\\\": \" + receiptStringJSON(target) +\n",
+      "to": "",
+      "rule": "the schema-1 test receipt names its target, the route that judged its laws, as stage 0's writes it",
+      "killers": ["compiler/cmd/ergo:law:TestReceiptRecordsTheRunsVerdicts"]
+    },
+    {
+      "name": "testexec-own-gap-is-a-fail",
+      "origin": "wf10 EVAL-OWN-GAP-IS-UNDECIDED-NOT-A-FAILED-TEST",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackageStates",
+      "from": "eval.DefectStopsRun(lv) || eval.OwnGap(lv)",
+      "to": "eval.DefectStopsRun(lv)",
+      "rule": "Evaluator own-gaps (context-bound operation call, missing extern native) classify as Undecided, never user test FAIL.",
+      "killers": ["compiler/testexec:law:AnEvaluatorGapIsUndecided"]
+    },
+    {
+      "name": "testexec-machine-law-depth-off-by-one",
+      "origin": "wf10 NATIVE-TEST-DECIDES-MACHINE-REACH-AND-INVARIANT-LAWS",
+      "file": "compiler/testexec/machinelaws.ergo",
+      "decl": "machinelawsDecide",
+      "from": "\" edges, longest shortest run \" + strconv.Itoa(r.Stats.Depth))",
+      "to": "\" edges, longest shortest run \" + strconv.Itoa(r.Stats.Depth+1))",
+      "rule": "A machine law proved on the whole graph prints stage 0's counters: the longest shortest run is the search's depth, n on a ring of n+1 states.",
+      "killers": ["compiler/testexec:law:MachineLawVerdictsAgreeWithSearch"]
+    },
+    {
+      "name": "testexec-machine-law-always-ignores-start",
+      "origin": "wf10 NATIVE-TEST-DECIDES-MACHINE-REACH-AND-INVARIANT-LAWS",
+      "file": "compiler/testexec/machinelaws.ergo",
+      "decl": "machinelawsListGraph",
+      "from": "let mut b = false\n\t\tif hasPred {",
+      "to": "let mut b = s == 0\n\t\tif hasPred && s > 0 {",
+      "rule": "An always law reads its predicate at every state the graph lists, the start included: a law false at the start is refuted by the run of no signals.",
+      "killers": ["compiler/testexec:law:MachineLawVerdictsAgreeWithSearch"]
+    },
+    {
+      "name": "testexec-tree-pattern-empty-passes",
+      "origin": "wf10 ERGO-TEST-TREE-PATTERN-NEVER-PASSES-WITH-ZERO-TESTS",
+      "file": "compiler/testexec/treeplan.ergo",
+      "decl": "PlanTreePattern",
+      "from": "\tTreeTargetPlan{Pattern: pattern, Selected: selected, Pass: selected.Len() > 0}\n",
+      "to": "\tTreeTargetPlan{Pattern: pattern, Selected: selected, Pass: true}\n",
+      "rule": "A tree pattern that selects no package is not a PASS plan; the mutant always passes an empty selection.",
+      "killers": ["compiler/testexec:law:ATreePatternWithNoPackageIsNotAPass"]
+    },
+    {
+      "name": "testexec-machine-trace-claims-proved",
+      "origin": "wf10 NATIVE-TEST-MACHINE-LAWS-RUN-TRACES-PAST-THE-BUDGET",
+      "file": "compiler/testexec/machinelaws.ergo",
+      "decl": "machinelawsRunTraces",
+      "from": "return machinelawsHeld(tr.Note+\"; 100 runs; not proved\", c)",
+      "to": "return machinelawsHeld(tr.Note+\"; 100 runs; proved\", c)",
+      "rule": "A never law whose search stopped at its budget and that held in the 100 generated runs is not proved: its line says so after the search's counters (types.md, Laws 13).",
+      "killers": ["compiler/testexec:law:MachineLawsPastTheBudgetRunTraces"]
+    },
+    {
+      "name": "testexec-machine-trace-ignores-seed",
+      "origin": "wf10 NATIVE-TEST-MACHINE-LAWS-RUN-TRACES-PAST-THE-BUDGET r2",
+      "file": "compiler/testexec/machinelaws.ergo",
+      "decl": "machinelawsRunTraces",
+      "from": "let mut r = eval.NewGenStream(seed, c.Name, uint64(0))",
+      "to": "let mut r = eval.NewGenStream(uint64(1), c.Name, uint64(0))",
+      "rule": "A machine law's generated runs draw from the run's seed and the law's name, as stage 0's do, so --seed N draws what stage 0 draws at N.",
+      "killers": ["compiler/testexec:law:MachineLawsPastTheBudgetRunTraces"]
+    },
+    {
+      "name": "testexec-machine-trace-union-rank-flat",
+      "origin": "wf10 EVAL-GENERATE-VAL-DRAWS-A-TYPE-THROUGH-ITS-NEW-FUNCTION r2",
+      "file": "compiler/eval/cases.ergo",
+      "decl": "openRankOf",
+      "from": "func openRankOf(tp TypePool, tid uint32, cur Map[uint32, int], open Map[uint32, bool]) int {\n\tlet idx = int(tid)\n\tlet kd = tp.Kind[idx]\n\tif kd == KindDefined {\n\t\treturn rankOf(tp, tp.Elem[idx], cur, open)\n\t}\n\tif kd == KindUnion {\n\t\tlet start = int(tp.Aux[idx])\n\t\tlet cnt = int(tp.Count[idx])\n\t\tlet mut least = judgeRankInfinite\n\t\tfor i in 0..cnt {\n\t\t\tlet k = rankOf(tp, tp.FieldType[start+i], cur, open)\n\t\t\tif k < least {\n\t\t\t\tleast = k\n\t\t\t}\n\t\t}\n\t\tif least >= judgeRankInfinite {\n\t\t\treturn judgeRankInfinite\n\t\t}\n\t\treturn least + 1\n\t}\n",
+      "to": "func openRankOf(tp TypePool, tid uint32, cur Map[uint32, int], open Map[uint32, bool]) int {\n\tlet idx = int(tid)\n\tlet kd = tp.Kind[idx]\n\tif kd == KindDefined {\n\t\treturn rankOf(tp, tp.Elem[idx], cur, open)\n\t}\n\tif kd == KindUnion {\n\t\treturn 1\n\t}\n",
+      "rule": "A union variant's value rank is one past its least variant, nested unions included, as stage 0's check.ValueRanks.Rank; a flat rank of 1 for a union ties Usable and Unusable at depth 0 so machine-law traces draw a different variant stream than stage 0's $ExploreRuns.",
+      "killers": ["compiler/testexec:law:MachineTracesPickStage0SmallVariants"]
+    },
+    {
+      "name": "testexec-root-not-the-tested-package",
+      "origin": "wf10 EVAL-FORMAT-ARGUMENT-PRINTS-PRIVATE-FIELDS-AND-QUALIFIERS-AS-STAGE0 r1",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackageStates",
+      "from": "prog.RootPkg = pkgIdx",
+      "to": "let _ = pkgIdx",
+      "rule": "The package an evaluation tests is the root eval's printers qualify against: its own types print bare and another package's qualified, as stage 0's Package.Qualified does.",
+      "killers": ["compiler/testexec:law:TestedPackageTypesPrintBare"]
+    },
+    {
+      "name": "testexec-tree-check-unhealthy-fails-whole-selection",
+      "origin": "ERGO-SELF-TEST-RUNS-THE-PACKAGES-THAT-CHECK-PAST-ONE-THAT-DOES-NOT r1",
+      "file": "compiler/testexec/treeplan.ergo",
+      "decl": "PlanTreeCheck",
+      "from": "\tTreeCheckPlan{Run: run, Failed: bad, Pass: bad.Len() == 0}\n",
+      "to": "\tlet kept = if bad.Len() > 0 { []string{} } else { run }\n\tTreeCheckPlan{Run: kept, Failed: bad, Pass: bad.Len() == 0}\n",
+      "rule": "A package that does not check fails only itself and the packages importing it; an unhealthy package never stops the rest of the selection from running.",
+      "killers": ["compiler/testexec:law:APackageThatDoesNotCheckFailsAloneAndTheRestRun"]
+    },
+    {
+      "name": "testexec-machine-live-drops-fairness",
+      "origin": "wf10 NATIVE-TEST-DECIDES-LIVENESS-LAWS",
+      "file": "compiler/testexec/machinelaws.ergo",
+      "decl": "machinelawsDecide",
+      "from": "if strength == \"strong\" { explore.Strong } else { explore.Weak }",
+      "to": "if strength == \"\" { explore.Strong } else { explore.Unfair }",
+      "rule": "A machine's declared fair weak or fair strong signal is passed to Leadsto as weak or strong; a fairness it drops reads every fair signal as unfair, so a liveness law that holds only under fairness is refuted by an unfair stutter lasso.",
+      "killers": ["compiler/testexec:law:LivenessVerdictsAgreeWithLeadsto"]
+    },
+    {
+      "name": "testexec-member-laws-bind-only-own-operation-types",
+      "origin": "wf10 TESTEXEC-RUNS-AN-IMPORTED-OPERATION-TYPES-LAWS-OVER-A-LOCAL-PROVIDER r1",
+      "file": "compiler/testexec/discover.ergo",
+      "decl": "discoverOnePackage",
+      "from": "if im.Qual != \"\" && !slices.Contains(depPaths, im.Qual) {",
+      "to": "if im.Qual == \"\" && !slices.Contains(depPaths, im.Qual) {",
+      "rule": "A provider of an operation type another package declares (std's or a dependency's) binds that type's member laws, named law PKG.Type.Law for Provider; discovery that binds only the package's own operation types drops them, and ergo test passes a package whose provider such a law refutes.",
+      "killers": ["compiler/testexec:law:ImportedOperationTypeLawsRunOverALocalProvider"]
+    },
+    {
+      "name": "testexec-providerless-law-left-undecided",
+      "origin": "wf10 ERGO-TEST-NB2-TIER-GIVES-A-VERDICT-FOR-EVERY-LAW-IT-IS-HANDED r1",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackageStates",
+      "from": "if pless.Get(w) != option.None {",
+      "to": "if false {",
+      "rule": "A member law of an operation type no provider or context of the package binds is no obligation (types.md, Laws 10): the evaluator prints the Go route's line for it, counts it as nothing and never leaves it undecided; left undecided, the whole package is refused and the second tier is asked for a law no tier can run.",
+      "killers": ["compiler/testexec:law:ProviderlessMemberLawIsALineNotAnObligation"]
+    },
+    {"name":"cmd-ergo-test-states-ignored","origin":"ERGO-TEST-STATES-TRACE-AND-TAPES-ARE-ANSWERED r1","file":"compiler/testexec/evaluate.ergo","decl":"EvaluatePackageStates","from":"\t\t\tlet m = machinelawsDecide(prog, pkgIdx, w, source, budget, if states > 0 { states } else { machinelawsStates }, seed)\n","to":"\t\t\tlet m = machinelawsDecide(prog, pkgIdx, w, source, budget, machinelawsStates, seed)\n","rule":"ergo test --states N hands N to a machine law's search: on a ring of k+1 states the search stopped at k prints the budget's not-proved wording and at k+1 the proved wording; ignoring N searches at machinelawsStates and proves both.","killers":["compiler/cmd/ergo:law:StatesTraceAndTapesReachTheirRun"]},
+    {"name":"testexec-function-claims-bind-member-laws","origin":"ERGO-SELF-LICENCE-RUN-RUNS-A-REWRITE-LAW-OF-AN-OPERATION-TYPE r1","file":"compiler/testexec/discover.ergo","decl":"discoverOnePackage","from":"\t\t\t\t\tif !strings.Contains(full, \".\") && full != \"\" && recvs.Len() > 0 {\n","to":"\t\t\t\t\tif false {\n","rule":"A function's implements clause makes its receiver a provider of an operation type its package declares (stage 0's claimBindings over functionClaims): std/collections' []T binds MapFold.FoldOfMap and Mappable.MapFuses; without it they print as provider-less lines.","killers":["compiler/testexec:law:FunctionClaimsAndEmbeddingsBindMemberLaws"]},
+    {"name":"testexec-embedded-operation-types-bind-member-laws","origin":"ERGO-SELF-LICENCE-RUN-RUNS-A-REWRITE-LAW-OF-AN-OPERATION-TYPE r1","file":"compiler/testexec/discover.ergo","decl":"discoverRolesOf","from":"\t\t\t\tif !slices.Contains(out, e) {\n","to":"\t\t\t\tif false {\n","rule":"A provider of an operation type provides each one it embeds (stage 0's declaredOps): option.Option, a provider of collections.MapFold, binds collections.Mappable.MapFuses.","killers":["compiler/testexec:law:FunctionClaimsAndEmbeddingsBindMemberLaws"]},
+    {"name":"testexec-obligations-share-a-pool","origin":"EVAL-DRAWS-EVERY-LAW-INPUT-THE-GO-ROUTE-DRAWS r1","file":"compiler/testexec/evaluate.ergo","decl":"EvaluatePackageStates","from":"\t\tlet lv = eval.RunPropertyTarget(prog, (*prog).Witnesses, (*prog).RefSpecs, fnIdx, cfg)\n","to":"\t\tlet lv = eval.RunPropertyTarget(prog, (*prog).Witnesses, (*prog).RefSpecs, fnIdx, cfg)\n\t\tcfg.Budget = eval.Budget{..budget, Steps: if cfg.Budget.Steps > lv.Steps { cfg.Budget.Steps - lv.Steps } else { uint64(1) }}\n","rule":"Every obligation has its own budget, TestBudget whole (stage 0's OwnBudgets): a law's verdict does not depend on how many laws stand before it in its package; with one shared pool a spent pool left each later law one step.","killers":["compiler/testexec:law:AVerdictDoesNotDependOnTheLawsBeforeIt"]}
+  ]
+}

@@ -1,0 +1,42 @@
+// package prog
+import io
+import log
+import option
+import task
+
+// withcontexttasks: two tasks started under different annotations of one
+// key, each binding its own inner annotation and waiting on a child it
+// starts inside it: while one waits, the other runs, so each must read
+// its own binding (the running task's), never the other's or its
+// starter's after the starter left the block.
+
+func shown(key string) string {
+	match log.Annotation(key) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		"-"
+	}
+}
+
+func worker(inner string) string {
+	with log.Annotate("req", inner) {
+		let c = task.Go() { shown("req") }
+		let seen = c.Wait()
+		shown("req") + "," + seen
+	}
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let ta = with log.Annotate("req", "a") {
+			task.Go() { shown("req") + ":" + worker("a-in") + ":" + shown("req") }
+		}
+		let tb = with log.Annotate("req", "b") {
+			task.Go() { shown("req") + ":" + worker("b-in") + ":" + shown("req") }
+		}
+		io.Stdout.Print("a " + ta.Wait() + "\n")
+		io.Stdout.Print("b " + tb.Wait() + "\n")
+		io.Stdout.Print("end " + shown("req") + "\n")
+	}
+}

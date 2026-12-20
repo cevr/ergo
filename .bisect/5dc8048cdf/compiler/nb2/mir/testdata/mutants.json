@@ -1,0 +1,282 @@
+{
+  "about": "Mutants of compiler/nb2/mir, nb2's mid-level IR.",
+  "mutants": [
+    {
+      "name": "mir-layoutkey-no-cycle-guard",
+      "origin": "wf10 NB2-LINK r1",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "layoutKey",
+      "from": "\tfor j, s in seen {\n\t\tif s == i {\n\t\t\treturn \"@\\(seen.Len() - j)\"\n\t\t}\n\t}\n",
+      "to": "",
+      "rule": "LayoutKey breaks cycles on recursive records through slices instead of overflowing the stack.",
+      "killers": [
+        "compiler/nb2/mir:LayoutKeyRecursiveRecordThroughSlice"
+      ]
+    },
+    {
+      "name": "mir-handle-not-dropped",
+      "origin": "wf10 NB2-EXTERN r1",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "layout",
+      "from": "\tif k == KHandle {\n\t\treturn Type{..ty, Size: 8, Align: 8, Desc: Desc{Drop: true,",
+      "to": "\tif k == KHandle {\n\t\treturn Type{..ty, Size: 8, Align: 8, Desc: Desc{Drop: false,",
+      "rule": "A handle is a counted cell: its type's descriptor says it needs a drop, so rc.Insert counts it.",
+      "killers": [
+        "compiler/nb2/rc:law:RefCellsBalance"
+      ]
+    },
+    {
+      "name": "mir-failtag-first-variant",
+      "origin": "wf10 NB2-SPIKE r11 (found-iface)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "FailTag",
+      "from": "\t\tif v == ft {\n\t\t\treturn i\n\t\t}\n",
+      "to": "\t\tif v == ft {\n\t\t\treturn i - i\n\t\t}\n",
+      "rule": "FailTag is the variant holding the failure's type.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "mir-verify-accepts-method-failing-outside-op",
+      "origin": "wf10 NB2-SPIKE r11 (found-iface)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "typeErrs",
+      "from": "if !slices.Contains(tys[o.T].Variants, ft) {",
+      "to": "if false {",
+      "rule": "Verify refuses an OIfaceMake whose method fails with a type outside its operation's failset.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "mir-grown-doubles-past-256",
+      "origin": "wf10 NB2-SPIKE r11 (OCap)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "Grown",
+      "from": "\tif cap < 256 {\n\t\treturn dbl\n",
+      "to": "\tif cap < 512 {\n\t\treturn dbl\n",
+      "rule": "Grown doubles below 256 and then grows by a quarter plus 192, as nativert's ergo_std_grown.",
+      "killers": [
+        "compiler/nb2/rc:law:CapacityIsOnePolicy"
+      ]
+    },
+    {
+      "name": "mir-failswithin-ignores-failsets",
+      "origin": "wf10 NB2-SPIKE r11 (cloorder)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "FailsWithin",
+      "from": "\t\tif !slices.Contains(b.Variants, f) {\n",
+      "to": "\t\tif !slices.Contains(b.Variants, f) && false {\n",
+      "rule": "A function value moves to a function type only when its failures are within that type's failset.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "mir-verify-closure-type-unchecked",
+      "origin": "wf10 NB2-SPIKE r11 (cloorder)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "typeErrs",
+      "from": "if (op == OFuncRef || op == OClosure) && x.A >= 0",
+      "to": "if false && (op == OFuncRef || op == OClosure) && x.A >= 0",
+      "rule": "Verify refuses a function value whose type omits a failure of its function.",
+      "killers": [
+        "compiler/nb2/rc:law:MethodFailuresMapByType"
+      ]
+    },
+    {
+      "name": "mir-shownname-assumes-a-package",
+      "origin": "wf10 NB2-SPIKE r11 (Landing 371 defect)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "ShownName",
+      "from": "\tlet root = if dot < 0 { \"\" } else { entry[0:dot] }\n",
+      "to": "\tlet root = entry[0:dot]\n",
+      "rule": "ShownName takes an entry with no package (a hand-built main) as having none, instead of slicing at -1.",
+      "killers": [
+        "compiler/nb2/mir:law:ShownNameTakesAnyEntry"
+      ]
+    },
+    {
+      "name": "mir-layout-ignores-self-holding",
+      "origin": "wf10 NB2-SPIKE r12 (layout invariant)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "LayoutErrs",
+      "from": "if slices.Contains(holding, i) {",
+      "to": "if false && slices.Contains(holding, i) {",
+      "rule": "Verify refuses a type that holds itself by value, even when its placeholder size happens to fit (a record holding itself).",
+      "killers": [
+        "compiler/nb2/mir:law:LayoutRefusesSelfHoldingTypes"
+      ]
+    },
+    {
+      "name": "mir-layout-ignores-overflow",
+      "origin": "wf10 NB2-SPIKE r12 (layout invariant)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "LayoutErrs",
+      "from": "(fl.Off < 0 || fl.Off+PartSize(t, fl.T, Boxed(t, i, j)) > ty.Size)",
+      "to": "fl.Off < 0",
+      "rule": "Verify refuses a field laid past its record's end (laid against a reservation's placeholder).",
+      "killers": [
+        "compiler/nb2/mir:law:LayoutRefusesSelfHoldingTypes"
+      ]
+    },
+    {
+      "name": "mir-cursor-map-may-change",
+      "origin": "wf10 NB2-SPIKE r12 (map cursors)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "cursorErrs",
+      "from": "if x.Op == OMapNext && r(x.A) == x.A &&",
+      "to": "if false && x.Op == OMapNext && r(x.A) == x.A &&",
+      "rule": "Verify refuses an OMapNext whose map changes on the loop that moves its cursor.",
+      "killers": [
+        "compiler/nb2/mir:law:MapCursorsStayOnOneMap"
+      ]
+    },
+    {
+      "name": "mir-cursor-any-index",
+      "origin": "wf10 NB2-SPIKE r12 (map cursors)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "cursorErrs",
+      "from": "nextOf[r(x.B)] != r(x.A))",
+      "to": "false)",
+      "rule": "Verify refuses a KeyAt/ValAt read at an index no OMapNext gave on the same map.",
+      "killers": [
+        "compiler/nb2/mir:law:MapCursorsStayOnOneMap"
+      ]
+    },
+    {
+      "name": "mir-cursor-no-phi-look-through",
+      "origin": "wf10 NB2-SPIKE r12 (map cursors)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "cursorErrs",
+      "from": "if !many && one >= 0 {",
+      "to": "if false && !many && one >= 0 {",
+      "rule": "A loop-invariant map passed through block parameters is the same map: fromcheck's range lowering verifies.",
+      "killers": [
+        "compiler/nb2/mir:law:MapCursorsStayOnOneMap"
+      ]
+    },
+    {
+      "name": "mir-seal-no-field-boxes",
+      "origin": "wf10 NB2-SPIKE r12 (box)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "Seal",
+      "from": "\tsealEdges(t, from, n, true)\n",
+      "to": "",
+      "rule": "Seal boxes the field edges inside a component: a self-holding record or union lays out.",
+      "killers": [
+        "compiler/nb2/mir:law:SealedGroupsLayOut"
+      ]
+    },
+    {
+      "name": "mir-seal-no-variant-boxes",
+      "origin": "wf10 NB2-SPIKE r12 (box)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "Seal",
+      "from": "\tsealEdges(t, from, n, false)\n",
+      "to": "",
+      "rule": "Seal boxes the variant edges of a cycle through variants alone.",
+      "killers": [
+        "compiler/nb2/mir:law:SealedGroupsLayOut"
+      ]
+    },
+    {
+      "name": "mir-seal-no-relayout",
+      "origin": "wf10 NB2-SPIKE r12 (box)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "Seal",
+      "from": "relayAt(t, i, from, &done)",
+      "to": "relayAt(t, i, n, &done)",
+      "rule": "Seal lays the group out again: no part keeps a reservation's placeholder size (Tree/Node).",
+      "killers": [
+        "compiler/nb2/mir:law:SealedGroupsLayOut"
+      ]
+    },
+    {
+      "name": "mir-verify-call-compares-nothing",
+      "origin": "wf10 NB2-SPIKE r15 (layout-shared calls)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "passes",
+      "from": "a == q || g.ByLayout && SameLayout(t, a, q)",
+      "to": "true",
+      "rule": "Verify refuses a call whose argument, result or returned mut argument has another type than the callee's slot (another layout, when the callee is shared by layout).",
+      "killers": [
+        "compiler/nb2/mir:law:SharedBodiesBindByLayout"
+      ]
+    },
+    {
+      "name": "mir-verify-call-layout-everywhere",
+      "origin": "wf10 NB2-SPIKE r15 (layout-shared calls)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "passes",
+      "from": "a == q || g.ByLayout && SameLayout(t, a, q)",
+      "to": "a == q || SameLayout(t, a, q)",
+      "rule": "Only a body shared by layout (Func.ByLayout) reads its signature up to layout; any other call binds by type id.",
+      "killers": [
+        "compiler/nb2/mir:law:SharedBodiesBindByLayout"
+      ]
+    },
+    {
+      "name": "mir-layoutkey-ignores-int-size",
+      "origin": "wf10 NB2-SPIKE r15 (layout-shared calls)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "layoutKey",
+      "from": "return \"i\\(ty.Size)\"",
+      "to": "return \"i\"",
+      "rule": "A layout key names an integer's size, so a shared body is never called with a field of another width.",
+      "killers": [
+        "compiler/nb2/mir:law:SharedBodiesBindByLayout",
+        "compiler/nb2/mir:law:LayoutKeysShareNewtypes"
+      ]
+    },
+    {
+      "name": "mir-ssa-drops-bylayout",
+      "origin": "wf10 NB2-SPIKE r15 (layout-shared calls)",
+      "file": "compiler/nb2/mir/ssa.ergo",
+      "decl": "toSSA",
+      "from": "SSA: true, LabelParams: params, EdgeA: ea, EdgeB: eb, Outs: outs}",
+      "to": "SSA: true, LabelParams: params, EdgeA: ea, EdgeB: eb, Outs: outs, ByLayout: false}",
+      "rule": "ToSSA keeps Func.ByLayout.",
+      "killers": [
+        "compiler/nb2/mir:law:SharedBodiesBindByLayout"
+      ]
+    },
+    {
+      "name": "mir-layoutkey-sign-uint-as-int",
+      "origin": "wf10 N-MIR-LAYOUTKEY-SIGN r1 (SWARM-W2 n16p01)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "layoutKey",
+      "from": "return \"u\\(ty.Size)\"",
+      "to": "return \"i\\(ty.Size)\"",
+      "rule": "A layout key names an integer's signedness, so Less[uint32] never runs Less[int32]'s signed body.",
+      "killers": [
+        "compiler/nb2/mir:law:LayoutKeysSeparateSignAndBool"
+      ]
+    },
+    {
+      "name": "mir-layoutkey-sign-bool-as-uint",
+      "origin": "wf10 N-MIR-LAYOUTKEY-SIGN r1 (SWARM-W2 n16p01)",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "layoutKey",
+      "from": "return \"b\\(ty.Size)\"",
+      "to": "return \"u\\(ty.Size)\"",
+      "rule": "A bool's layout key is not a byte's, so a bool instance never shares a uint8 body (printing, comparing).",
+      "killers": [
+        "compiler/nb2/mir:law:LayoutKeysSeparateSignAndBool"
+      ]
+    },
+    {
+      "name": "mir-reffield-verify-drops-the-result-type",
+      "origin": "wf10 NB2-MIR-REF-FIELD r1 (NB2-MUT-ARGUMENT-BY-PLACE-HAS-A-MEASURED-PLAN)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "refFieldTyped",
+      "from": "\td >= 0 && tys[d].Kind == KRef && tys[d].Elem == want\n",
+      "to": "\twant >= 0\n",
+      "rule": "Verify admits ORefField only into a ref of the addressed field's type, so a ref of the whole record (or the field's value) is refused.",
+      "killers": [
+        "compiler/nb2/mir:law:RefFieldVerifies"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+// local_context: a context value declared inside a function.
+type Store { Get() int }
+type Holder { V int } implements Store
+type Count { n int }
+
+func Get(h Holder) int { h.V }
+
+func bump(c mut Count) int {
+	c.n = c.n + 1
+	c.n
+}
+
+func Main(argc int) string {
+	let mut builds = Count{0}
+	let w = context { Store: Holder{bump(&builds)} }
+	let a = with w { Store.Get() }
+	let b = with w { Store.Get() + argc }
+	"\(a) \(b) \(builds.n)"
+}

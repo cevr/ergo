@@ -1,0 +1,951 @@
+import bits
+import option
+
+// Amd64Asm's Emitter forms. Each form that names an existing encoder
+// (MovRR, MovImm64, AddRR, LoadMem, Jcc, CallSym, Prologue, …) is that
+// encoder, so its bytes are the ones the lowering already emits; the
+// others encode the fixed forms below, and a register above R15, a
+// displacement or immediate past 32 bits, or a register a form does not
+// take is a recorded Unencodable that Finish refuses with.
+
+func x64Ok(a mut Amd64Asm, op string, field string, r uint8) bool {
+	if r > uint8(15) {
+		a.Refused = a.Refused.Append(Unencodable{Op: op, Field: field, Value: int(r)})
+		return false
+	}
+	true
+}
+
+// x64Disp32 is v as a 32-bit displacement or immediate, or none when v
+// takes more bits (a recorded Unencodable). The fit test is the narrowing:
+// v's low 32 bits read signed, kept when they are v.
+func x64Disp32(a mut Amd64Asm, op string, field string, v int) option.Option[int32] {
+	let n = bits.Signed32(uint32(v & 0xffffffff))
+	if int(n) != v {
+		a.Refused = a.Refused.Append(Unencodable{Op: op, Field: field, Value: v})
+		return option.None
+	}
+	option.Some[int32]{Value: n}
+}
+
+func x64Refuse(a mut Amd64Asm, op string, field string, v int) {
+	a.Refused = a.Refused.Append(Unencodable{Op: op, Field: field, Value: v})
+}
+
+func x64Bytes(a mut Amd64Asm, bs []uint32) {
+	for b in bs {
+		a.Code.U8(b)
+	}
+}
+
+func x64Cond(c uint8) int {
+	let from = []uint8{CondEq, CondNe, CondHs, CondLo, CondHi, CondLs, CondGe, CondLt, CondGt, CondLe}
+	let to = []int{0x4, 0x5, 0x3, 0x2, 0x7, 0x6, 0xD, 0xC, 0xF, 0xE}
+	for i, f in from {
+		if f == c {
+			return to[i]
+		}
+	}
+	-1
+}
+
+let x64Args = []uint8{uint8(7), uint8(6), uint8(2), uint8(1), uint8(8), uint8(9)}
+
+func ArgCount(_ Amd64Asm) int { 6 }
+
+func ArgReg(_ Amd64Asm, i int) uint8 {
+	if i >= 0 && i < 6 { x64Args[i] } else { noReg }
+}
+
+func RetReg(_ Amd64Asm, i int) uint8 {
+	if i == 0 { X64Rax } else if i == 1 { X64Rdx } else { noReg }
+}
+
+func TmpCount(_ Amd64Asm) int { 2 }
+
+func TmpReg(_ Amd64Asm, i int) uint8 {
+	if i == 0 { X64R10 } else if i == 1 { X64R11 } else { noReg }
+}
+
+// x64Saved is SysV's callee-saved registers besides rbp, the set the
+// fiber switch saves.
+let x64Saved = []uint8{X64Rbx, X64R12, X64R13, X64R14, X64R15}
+
+func SavedCount(_ Amd64Asm) int { 5 }
+
+func SavedReg(_ Amd64Asm, i int) uint8 {
+	if i >= 0 && i < 5 { x64Saved[i] } else { noReg }
+}
+
+func TargetArch(_ Amd64Asm) Arch { ArchX86_64 }
+
+func FrameReg(_ Amd64Asm) uint8 { X64Rbp }
+
+func StackReg(_ Amd64Asm) uint8 { X64Rsp }
+
+func ShiftCountReg(_ Amd64Asm) uint8 { X64Rcx }
+
+func Label(a mut Amd64Asm) uint32 { a.NewLabel() }
+
+func Place(a mut Amd64Asm, l uint32) { a.BindLabel(l) }
+
+func Move(a mut Amd64Asm, dst uint8, src uint8) {
+	if a.x64Ok("Move", "dst", dst) && a.x64Ok("Move", "src", src) && dst != src {
+		a.MovRR(dst, src)
+	}
+}
+
+func MoveImm(a mut Amd64Asm, dst uint8, v uint64) {
+	if a.x64Ok("MoveImm", "dst", dst) {
+		a.MovImm64(dst, v)
+	}
+}
+
+func Load(a mut Amd64Asm, dst uint8, base uint8, disp int, width int, signed bool) {
+	if !a.x64Ok("Load", "dst", dst) || !a.x64Ok("Load", "base", base) {
+		return
+	}
+	let d = match a.x64Disp32("Load", "disp", disp) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return
+	}
+	if width == 8 {
+		emitRex(&a.Code, true, dst, uint8(0), base)
+		a.Code.U8(uint32(0x8B))
+		emitMemDisp32(&a.Code, dst, base, d)
+		return
+	}
+	if width == 4 {
+		emitRex(&a.Code, signed, dst, uint8(0), base)
+		a.Code.U8(if signed { uint32(0x63) } else { uint32(0x8B) })
+		emitMemDisp32(&a.Code, dst, base, d)
+		return
+	}
+	if width != 1 && width != 2 {
+		a.x64Refuse("Load", "width", width)
+		return
+	}
+	emitRex(&a.Code, true, dst, uint8(0), base)
+	a.Code.U8(uint32(0x0F))
+	a.Code.U8(if width == 1 { if signed { uint32(0xBE) } else { uint32(0xB6) } } else { if signed { uint32(0xBF) } else { uint32(0xB7) } })
+	emitMemDisp32(&a.Code, dst, base, d)
+}
+
+// LoadThread is mov dst, fs:[off]: the fs segment prefix (64), REX.W,
+// 8B /r with ModRM mod 00 rm 100 and SIB 25 (no base, no index), then off
+// as an absolute disp32.
+func LoadThread(a mut Amd64Asm, dst uint8, off int) {
+	if !a.x64Ok("LoadThread", "dst", dst) {
+		return
+	}
+	let d = match a.x64Disp32("LoadThread", "off", off) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return
+	}
+	a.Code.U8(uint32(0x64))
+	emitRex(&a.Code, true, dst, uint8(0), uint8(0))
+	a.Code.U8(uint32(0x8B))
+	emitModRM(&a.Code, uint32(0), dst, uint8(4))
+	a.Code.U8(uint32(0x25))
+	a.Code.U32(bits.Unsigned32(d))
+}
+
+// CountStep is subq $1, fs:[off] (the fs prefix 64, REX.W, 83 /5 with
+// ModRM mod 00 rm 100 and SIB 25, off as an absolute disp32, imm8 1),
+// jns over the call (79 05), then call trap: 16 bytes, the trap's call
+// skipped while the word stays at or above zero.
+func CountStep(a mut Amd64Asm, off int, trap uint32) {
+	let d = match a.x64Disp32("CountStep", "off", off) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return
+	}
+	a.Code.U8(uint32(0x64))
+	a.Code.U8(uint32(0x48))
+	a.Code.U8(uint32(0x83))
+	emitModRM(&a.Code, uint32(0), uint8(5), uint8(4))
+	a.Code.U8(uint32(0x25))
+	a.Code.U32(bits.Unsigned32(d))
+	a.Code.U8(uint32(0x01))
+	a.Code.U8(uint32(0x79))
+	a.Code.U8(uint32(0x05))
+	a.CallSym(trap)
+}
+
+// LoadThreadTSD refuses by name on amd64: the TSD slot form is the
+// darwin/arm64 thread-pointer read, and %fs:off (LoadThread) is how
+// amd64 reads its block, so no byte is ever emitted for this op here.
+func LoadThreadTSD(a mut Amd64Asm, dst uint8, off int, sym uint32) {
+	a.x64Refuse("LoadThreadTSD", "target", off)
+}
+
+// CountStepTSD refuses by name on amd64, as LoadThreadTSD does.
+func CountStepTSD(a mut Amd64Asm, off int, sym uint32, trap uint32) {
+	a.x64Refuse("CountStepTSD", "target", off)
+}
+
+func Store(a mut Amd64Asm, src uint8, base uint8, disp int, width int) {
+	if !a.x64Ok("Store", "src", src) || !a.x64Ok("Store", "base", base) {
+		return
+	}
+	let d = match a.x64Disp32("Store", "disp", disp) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return
+	}
+	if width == 8 {
+		emitRex(&a.Code, true, src, uint8(0), base)
+		a.Code.U8(uint32(0x89))
+		emitMemDisp32(&a.Code, src, base, d)
+		return
+	}
+	if width == 1 {
+		let rex = uint32(0x40) | (((uint32(src) >> uint32(3)) & uint32(1)) << uint32(2)) | ((uint32(base) >> uint32(3)) & uint32(1))
+		if rex != uint32(0x40) || src >= uint8(4) {
+			a.Code.U8(rex)
+		}
+		a.Code.U8(uint32(0x88))
+		emitMemDisp32(&a.Code, src, base, d)
+		return
+	}
+	if width != 2 && width != 4 {
+		a.x64Refuse("Store", "width", width)
+		return
+	}
+	if width == 2 {
+		a.Code.U8(uint32(0x66))
+	}
+	emitRex(&a.Code, false, src, uint8(0), base)
+	a.Code.U8(uint32(0x89))
+	emitMemDisp32(&a.Code, src, base, d)
+}
+
+func LoadIndex(a mut Amd64Asm, dst uint8, base uint8, idx uint8, width int) {
+	if !a.x64Ok("LoadIndex", "dst", dst) || !a.x64Ok("LoadIndex", "base", base) || !a.x64Ok("LoadIndex", "idx", idx) {
+		return
+	}
+	if idx == X64Rsp {
+		a.x64Refuse("LoadIndex", "idx", int(idx))
+		return
+	}
+	let scale = if width == 1 { uint32(0) } else if width == 2 { uint32(1) } else if width == 4 { uint32(2) } else if width == 8 { uint32(3) } else { uint32(9) }
+	if scale == uint32(9) {
+		a.x64Refuse("LoadIndex", "width", width)
+		return
+	}
+	emitRex(&a.Code, width == 8 || width < 4, dst, idx, base)
+	if width < 4 {
+		a.Code.U8(uint32(0x0F))
+		a.Code.U8(if width == 1 { uint32(0xB6) } else { uint32(0xB7) })
+	} else {
+		a.Code.U8(uint32(0x8B))
+	}
+	let disp8 = (uint32(base) & uint32(7)) == uint32(5)
+	emitModRM(&a.Code, if disp8 { uint32(1) } else { uint32(0) }, dst, uint8(4))
+	a.Code.U8((scale << uint32(6)) | ((uint32(idx) & uint32(7)) << uint32(3)) | (uint32(base) & uint32(7)))
+	if disp8 {
+		a.Code.U8(uint32(0))
+	}
+}
+
+// WordAtIndex moves the word at base + idx*8 + disp to reg (store false:
+// MOV reg, [...]) or reg to it (store: MOV [...], reg), disp a 32-bit
+// displacement.
+func WordAtIndex(a mut Amd64Asm, store bool, reg uint8, base uint8, idx uint8, disp int) {
+	if !a.x64Ok("WordAtIndex", "reg", reg) || !a.x64Ok("WordAtIndex", "base", base) || !a.x64Ok("WordAtIndex", "idx", idx) {
+		return
+	}
+	let d = match a.x64Disp32("WordAtIndex", "disp", disp) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return
+	}
+	if idx == X64Rsp {
+		a.x64Refuse("WordAtIndex", "idx", int(idx))
+		return
+	}
+	emitRex(&a.Code, true, reg, idx, base)
+	a.Code.U8(if store { uint32(0x89) } else { uint32(0x8B) })
+	emitModRM(&a.Code, uint32(2), reg, uint8(4))
+	a.Code.U8((uint32(3) << uint32(6)) | ((uint32(idx) & uint32(7)) << uint32(3)) | (uint32(base) & uint32(7)))
+	a.Code.U32(bits.Unsigned32(d))
+}
+
+func AddrOf(a mut Amd64Asm, dst uint8, base uint8, disp int) {
+	if !a.x64Ok("AddrOf", "dst", dst) || !a.x64Ok("AddrOf", "base", base) {
+		return
+	}
+	let d = match a.x64Disp32("AddrOf", "disp", disp) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return
+	}
+	emitRex(&a.Code, true, dst, uint8(0), base)
+	a.Code.U8(uint32(0x8D))
+	emitMemDisp32(&a.Code, dst, base, d)
+}
+
+func AddrSym(a mut Amd64Asm, dst uint8, sym uint32, addend uint64) {
+	if a.x64Ok("AddrSym", "dst", dst) {
+		a.LeaRipSym(dst, sym, addend)
+	}
+}
+
+func Arith(a mut Amd64Asm, op int, dst uint8, src uint8) {
+	if !a.x64Ok("Arith", "dst", dst) || !a.x64Ok("Arith", "src", src) {
+		return
+	}
+	if op == ArithAdd {
+		a.AddRR(dst, src)
+	} else if op == ArithSub {
+		a.SubRR(dst, src)
+	} else if op == ArithMul {
+		a.ImulRR(dst, src)
+	} else if op == ArithAnd {
+		emitAluRR(a, uint32(0x21), dst, src)
+	} else if op == ArithOr {
+		emitAluRR(a, uint32(0x09), dst, src)
+	} else if op == ArithXor {
+		emitAluRR(a, uint32(0x31), dst, src)
+	} else {
+		a.x64Refuse("Arith", "op", op)
+	}
+}
+
+func ArithImm(a mut Amd64Asm, op int, dst uint8, imm int) {
+	if !a.x64Ok("ArithImm", "dst", dst) {
+		return
+	}
+	let n = match a.x64Disp32("ArithImm", "imm", imm) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return
+	}
+	if op == ArithAdd {
+		emitAluImm32(a, uint8(0), dst, n)
+	} else if op == ArithSub {
+		emitAluImm32(a, uint8(5), dst, n)
+	} else {
+		a.x64Refuse("ArithImm", "op", op)
+	}
+}
+
+func x64Group(a mut Amd64Asm, opcode uint32, ext uint8, r uint8) {
+	emitRex(&a.Code, true, uint8(0), uint8(0), r)
+	a.Code.U8(opcode)
+	emitModRM(&a.Code, uint32(3), ext, r)
+}
+
+func Unary(a mut Amd64Asm, op int, dst uint8) {
+	if !a.x64Ok("Unary", "dst", dst) {
+		return
+	}
+	if op == UnaryNeg {
+		a.x64Group(uint32(0xF7), uint8(3), dst)
+	} else if op == UnaryNot {
+		a.x64Group(uint32(0xF7), uint8(2), dst)
+	} else {
+		a.x64Refuse("Unary", "op", op)
+	}
+}
+
+func Divide(a mut Amd64Asm, dst uint8, src uint8, signed bool, rem bool) {
+	if !a.x64Ok("Divide", "dst", dst) || !a.x64Ok("Divide", "src", src) {
+		return
+	}
+	if dst != X64Rax {
+		a.x64Refuse("Divide", "dst", int(dst))
+		return
+	}
+	if src == X64Rax || src == X64Rdx {
+		a.x64Refuse("Divide", "src", int(src))
+		return
+	}
+	if signed {
+		a.x64Bytes([]uint32{uint32(0x48), uint32(0x99)})
+	} else {
+		a.x64Bytes([]uint32{uint32(0x31), uint32(0xD2)})
+	}
+	a.x64Group(uint32(0xF7), if signed { uint8(7) } else { uint8(6) }, src)
+	if rem {
+		a.MovRR(X64Rax, X64Rdx)
+	}
+}
+
+func x64ShiftExt(op int) uint8 {
+	if op == ShiftLeft { uint8(4) } else if op == ShiftRight { uint8(5) } else if op == ShiftArith { uint8(7) } else { uint8(0) }
+}
+
+func Shift(a mut Amd64Asm, op int, dst uint8, src uint8) {
+	if !a.x64Ok("Shift", "dst", dst) || !a.x64Ok("Shift", "src", src) {
+		return
+	}
+	if src != X64Rcx {
+		a.x64Refuse("Shift", "src", int(src))
+		return
+	}
+	let ext = x64ShiftExt(op)
+	if ext == uint8(0) {
+		a.x64Refuse("Shift", "op", op)
+		return
+	}
+	a.x64Group(uint32(0xD3), ext, dst)
+}
+
+func ShiftImm(a mut Amd64Asm, op int, dst uint8, n int) {
+	if !a.x64Ok("ShiftImm", "dst", dst) {
+		return
+	}
+	if n < 0 || n > 63 {
+		a.x64Refuse("ShiftImm", "n", n)
+		return
+	}
+	let ext = x64ShiftExt(op)
+	if ext == uint8(0) {
+		a.x64Refuse("ShiftImm", "op", op)
+		return
+	}
+	a.x64Group(uint32(0xC1), ext, dst)
+	a.Code.U8(uint32(n))
+}
+
+func Extend(a mut Amd64Asm, dst uint8, width int, signed bool) {
+	if !a.x64Ok("Extend", "dst", dst) || width == 8 {
+		return
+	}
+	if width == 4 {
+		if signed {
+			emitRex(&a.Code, true, dst, uint8(0), dst)
+			a.Code.U8(uint32(0x63))
+		} else {
+			emitRex(&a.Code, false, dst, uint8(0), dst)
+			a.Code.U8(uint32(0x89))
+		}
+		emitModRM(&a.Code, uint32(3), dst, dst)
+		return
+	}
+	if width != 1 && width != 2 {
+		a.x64Refuse("Extend", "width", width)
+		return
+	}
+	emitRex(&a.Code, true, dst, uint8(0), dst)
+	a.Code.U8(uint32(0x0F))
+	a.Code.U8(if width == 1 { if signed { uint32(0xBE) } else { uint32(0xB6) } } else { if signed { uint32(0xBF) } else { uint32(0xB7) } })
+	emitModRM(&a.Code, uint32(3), dst, dst)
+}
+
+func Compare(a mut Amd64Asm, lhs uint8, rhs uint8) {
+	if a.x64Ok("Compare", "lhs", lhs) && a.x64Ok("Compare", "rhs", rhs) {
+		a.CmpRR(lhs, rhs)
+	}
+}
+
+func CompareImm(a mut Amd64Asm, lhs uint8, imm int) {
+	if a.x64Ok("CompareImm", "lhs", lhs) {
+		match a.x64Disp32("CompareImm", "imm", imm) {
+		case option.Some as n:
+			emitAluImm32(a, uint8(7), lhs, n.Value)
+		case option.None:
+		}
+	}
+}
+
+func SetIf(a mut Amd64Asm, cond uint8, dst uint8) {
+	if !a.x64Ok("SetIf", "dst", dst) {
+		return
+	}
+	let cc = x64Cond(cond)
+	if cc < 0 {
+		a.x64Refuse("SetIf", "cond", int(cond))
+		return
+	}
+	let rex = uint32(0x40) | ((uint32(dst) >> uint32(3)) & uint32(1))
+	if rex != uint32(0x40) || dst >= uint8(4) {
+		a.Code.U8(rex)
+	}
+	a.Code.U8(uint32(0x0F))
+	a.Code.U8(uint32(0x90 + cc))
+	emitModRM(&a.Code, uint32(3), uint8(0), dst)
+	emitRex(&a.Code, true, dst, uint8(0), dst)
+	a.Code.U8(uint32(0x0F))
+	a.Code.U8(uint32(0xB6))
+	emitModRM(&a.Code, uint32(3), dst, dst)
+}
+
+func Jump(a mut Amd64Asm, l uint32) { a.Jmp(l) }
+
+func JumpIf(a mut Amd64Asm, cond uint8, l uint32) {
+	let cc = x64Cond(cond)
+	if cc < 0 {
+		a.x64Refuse("JumpIf", "cond", int(cond))
+		return
+	}
+	a.Jcc(uint8(cc), l)
+}
+
+func Call(a mut Amd64Asm, sym uint32) { a.CallSym(sym) }
+
+func CallReg(a mut Amd64Asm, r uint8) {
+	if !a.x64Ok("CallReg", "r", r) {
+		return
+	}
+	emitRex(&a.Code, false, uint8(0), uint8(0), r)
+	a.Code.U8(uint32(0xFF))
+	emitModRM(&a.Code, uint32(3), uint8(2), r)
+}
+
+func Enter(a mut Amd64Asm, frameBytes uint32) {
+	if frameBytes > uint32(0x7ffffff0) {
+		a.x64Refuse("Enter", "frameBytes", int(frameBytes))
+		return
+	}
+	a.Prologue(frameBytes)
+}
+
+func Leave(a mut Amd64Asm, frameBytes uint32) { a.Epilogue(frameBytes) }
+
+func Return(a mut Amd64Asm) { a.Ret() }
+
+func Frame(a mut Amd64Asm, kind uint8) {
+	dbgFrame(&a.Dbg, a.Code.Size(), kind)
+}
+
+func Debug(a mut Amd64Asm) AsmDebug { a.Dbg }
+
+func Pc(a mut Amd64Asm) uint32 { uint32(a.Code.Size()) }
+
+// x64Sse emits an SSE form: its mandatory prefix (0: none), a REX when
+// wide or a register is above 7, the opcode bytes and a register-direct
+// ModRM of reg and rm.
+func x64Sse(a mut Amd64Asm, op string, pfx uint32, wide bool, code []uint32, reg uint8, rm uint8) {
+	if !a.x64Ok(op, "reg", reg) || !a.x64Ok(op, "rm", rm) {
+		return
+	}
+	if pfx != uint32(0) {
+		a.Code.U8(pfx)
+	}
+	let rex = uint32(0x40) | (if wide { uint32(8) } else { uint32(0) }) | (((uint32(reg) >> uint32(3)) & uint32(1)) << uint32(2)) | ((uint32(rm) >> uint32(3)) & uint32(1))
+	if rex != uint32(0x40) {
+		a.Code.U8(rex)
+	}
+	a.x64Bytes(code)
+	emitModRM(&a.Code, uint32(3), reg, rm)
+}
+
+func x64Scalar(double bool) uint32 { if double { uint32(0xF2) } else { uint32(0xF3) } }
+
+// x64SseMem is x64Sse with its rm operand the memory at base + disp
+// (disp32), or, when sym >= 0, the RIP-relative word of symbol sym.
+func x64SseMem(a mut Amd64Asm, op string, pfx uint32, code []uint32, reg uint8, base uint8, disp int, sym int) {
+	if !a.x64Ok(op, "reg", reg) || sym < 0 && !a.x64Ok(op, "base", base) {
+		return
+	}
+	let d = if sym >= 0 {
+		int32(0)
+	} else {
+		match a.x64Disp32(op, "disp", disp) {
+		case option.Some as s:
+			s.Value
+		case option.None:
+			return
+		}
+	}
+	a.Code.U8(pfx)
+	let rb = if sym >= 0 { uint32(0) } else { (uint32(base) >> uint32(3)) & uint32(1) }
+	let rex = uint32(0x40) | (((uint32(reg) >> uint32(3)) & uint32(1)) << uint32(2)) | rb
+	if rex != uint32(0x40) {
+		a.Code.U8(rex)
+	}
+	a.x64Bytes(code)
+	if sym >= 0 {
+		emitModRM(&a.Code, uint32(0), reg, uint8(5))
+		a.Relocs = a.Relocs.Append(AsmReloc{Off: uint32(a.Code.Size()), Kind: RelocPCRel32, Sym: uint32(sym), Addend: uint64(0)})
+		a.Code.U32(uint32(0))
+	} else {
+		emitMemDisp32(&a.Code, reg, base, d)
+	}
+}
+
+func floatArithCode(op int) int {
+	if op == ArithAdd { 0x58 } else if op == ArithSub { 0x5C } else if op == ArithMul { 0x59 } else if op == FloatDiv { 0x5E } else { -1 }
+}
+
+// FloatArithMem is fd = fd op [base + disp] (ADDSD/SUBSD/MULSD/DIVSD and
+// the singles' forms with a memory operand).
+func FloatArithMem(a mut Amd64Asm, op int, fd uint8, base uint8, disp int, double bool) {
+	let code = floatArithCode(op)
+	if code < 0 {
+		a.x64Refuse("FloatArithMem", "op", op)
+		return
+	}
+	a.x64SseMem("FloatArithMem", x64Scalar(double), []uint32{uint32(0x0F), uint32(code)}, fd, base, disp, -1)
+}
+
+// FloatArithSym is fd = fd op the .rodata word of symbol sym, read
+// RIP-relative.
+func FloatArithSym(a mut Amd64Asm, op int, fd uint8, sym uint32, double bool) {
+	let code = floatArithCode(op)
+	if code < 0 {
+		a.x64Refuse("FloatArithSym", "op", op)
+		return
+	}
+	a.x64SseMem("FloatArithSym", x64Scalar(double), []uint32{uint32(0x0F), uint32(code)}, fd, uint8(0), 0, int(sym))
+}
+
+// FloatLoadMem is MOVSD/MOVSS fd, [base + disp].
+func FloatLoadMem(a mut Amd64Asm, fd uint8, base uint8, disp int, double bool) {
+	a.x64SseMem("FloatLoadMem", x64Scalar(double), []uint32{uint32(0x0F), uint32(0x10)}, fd, base, disp, -1)
+}
+
+// FloatLoadSym is MOVSD/MOVSS fd from the .rodata word of symbol sym.
+func FloatLoadSym(a mut Amd64Asm, fd uint8, sym uint32, double bool) {
+	a.x64SseMem("FloatLoadSym", x64Scalar(double), []uint32{uint32(0x0F), uint32(0x10)}, fd, uint8(0), 0, int(sym))
+}
+
+// FloatStoreMem is MOVSD [base + disp], fs: a double's whole word.
+func FloatStoreMem(a mut Amd64Asm, fs uint8, base uint8, disp int) {
+	a.x64SseMem("FloatStoreMem", uint32(0xF2), []uint32{uint32(0x0F), uint32(0x11)}, fs, base, disp, -1)
+}
+
+// FloatJumpUnless branches to l when fa rel fb does not hold, a NaN
+// operand included: the complement of FloatJumpIf's condition. After
+// UCOMISD an unordered pair sets ZF, PF and CF, so JBE and JB (the
+// complements of JA and JAE) are taken on it, and an equality's
+// complement is JP or JNE.
+func FloatJumpUnless(a mut Amd64Asm, rel uint8, fa uint8, fb uint8, double bool, l uint32) {
+	let pfx = if double { uint32(0x66) } else { uint32(0) }
+	let ucomi = []uint32{uint32(0x0F), uint32(0x2E)}
+	if rel == CondLt || rel == CondLe {
+		a.x64Sse("FloatJumpUnless", pfx, false, ucomi, fb, fa)
+		a.Jcc(if rel == CondLt { uint8(0x6) } else { uint8(0x2) }, l)
+	} else if rel == CondGt || rel == CondGe {
+		a.x64Sse("FloatJumpUnless", pfx, false, ucomi, fa, fb)
+		a.Jcc(if rel == CondGt { uint8(0x6) } else { uint8(0x2) }, l)
+	} else if rel == CondEq {
+		a.x64Sse("FloatJumpUnless", pfx, false, ucomi, fa, fb)
+		a.Jcc(uint8(0xA), l)
+		a.Jcc(uint8(0x5), l)
+	} else if rel == CondNe {
+		a.x64Sse("FloatJumpUnless", pfx, false, ucomi, fa, fb)
+		let skip = a.NewLabel()
+		a.Jcc(uint8(0xA), skip)
+		a.Jcc(uint8(0x4), l)
+		a.BindLabel(skip)
+	} else {
+		a.x64Refuse("FloatJumpUnless", "rel", int(rel))
+	}
+}
+
+func FloatFromBits(a mut Amd64Asm, fd uint8, src uint8, double bool) {
+	a.x64Sse("FloatFromBits", uint32(0x66), double, []uint32{uint32(0x0F), uint32(0x6E)}, fd, src)
+}
+
+func FloatToBits(a mut Amd64Asm, dst uint8, fs uint8, double bool) {
+	a.x64Sse("FloatToBits", uint32(0x66), double, []uint32{uint32(0x0F), uint32(0x7E)}, fs, dst)
+}
+
+func FloatArith(a mut Amd64Asm, op int, fd uint8, fs uint8, double bool) {
+	let code = floatArithCode(op)
+	if code < 0 {
+		a.x64Refuse("FloatArith", "op", op)
+		return
+	}
+	a.x64Sse("FloatArith", x64Scalar(double), false, []uint32{uint32(0x0F), uint32(code)}, fd, fs)
+}
+
+func FloatSqrt(a mut Amd64Asm, fd uint8, fs uint8, double bool) {
+	a.x64Sse("FloatSqrt", x64Scalar(double), false, []uint32{uint32(0x0F), uint32(0x51)}, fd, fs)
+}
+
+// FloatFMA is VFMADD231SD/SS fd, fa, fb: VEX.LIG.66.0F38.W1 (W0 for a
+// single) B9 /r, fa in VEX.vvvv.
+func FloatFMA(a mut Amd64Asm, fd uint8, fa uint8, fb uint8, double bool) {
+	if !a.x64Ok("FloatFMA", "fd", fd) || !a.x64Ok("FloatFMA", "fa", fa) || !a.x64Ok("FloatFMA", "fb", fb) {
+		return
+	}
+	let r = (uint32(fd) >> uint32(3)) & uint32(1)
+	let b = (uint32(fb) >> uint32(3)) & uint32(1)
+	a.Code.U8(uint32(0xC4))
+	a.Code.U8(((r ^ uint32(1)) << uint32(7)) | (uint32(1) << uint32(6)) | ((b ^ uint32(1)) << uint32(5)) | uint32(0x02))
+	a.Code.U8((if double { uint32(0x80) } else { uint32(0) }) | (((uint32(fa) ^ uint32(15)) & uint32(15)) << uint32(3)) | uint32(0x01))
+	a.Code.U8(uint32(0xB9))
+	emitModRM(&a.Code, uint32(3), fd, fb)
+}
+
+// FloatJumpIf compares with UCOMISD/UCOMISS, which sets ZF, PF and CF
+// all three for an unordered pair: a less-than is fb above fa (JA), so a
+// NaN fails it, and an equality also needs no parity (JP).
+func FloatJumpIf(a mut Amd64Asm, rel uint8, fa uint8, fb uint8, double bool, l uint32) {
+	let pfx = if double { uint32(0x66) } else { uint32(0) }
+	let ucomi = []uint32{uint32(0x0F), uint32(0x2E)}
+	if rel == CondLt || rel == CondLe {
+		a.x64Sse("FloatJumpIf", pfx, false, ucomi, fb, fa)
+		a.Jcc(if rel == CondLt { uint8(0x7) } else { uint8(0x3) }, l)
+	} else if rel == CondGt || rel == CondGe {
+		a.x64Sse("FloatJumpIf", pfx, false, ucomi, fa, fb)
+		a.Jcc(if rel == CondGt { uint8(0x7) } else { uint8(0x3) }, l)
+	} else if rel == CondEq {
+		a.x64Sse("FloatJumpIf", pfx, false, ucomi, fa, fb)
+		let skip = a.NewLabel()
+		a.Jcc(uint8(0xA), skip)
+		a.Jcc(uint8(0x4), l)
+		a.BindLabel(skip)
+	} else if rel == CondNe {
+		a.x64Sse("FloatJumpIf", pfx, false, ucomi, fa, fb)
+		a.Jcc(uint8(0xA), l)
+		a.Jcc(uint8(0x5), l)
+	} else {
+		a.x64Refuse("FloatJumpIf", "rel", int(rel))
+	}
+}
+
+func IntToFloat(a mut Amd64Asm, fd uint8, src uint8, double bool) {
+	a.x64Sse("IntToFloat", x64Scalar(double), true, []uint32{uint32(0x0F), uint32(0x2A)}, fd, src)
+}
+
+func FloatToInt(a mut Amd64Asm, dst uint8, fs uint8, double bool) {
+	a.x64Sse("FloatToInt", x64Scalar(double), true, []uint32{uint32(0x0F), uint32(0x2C)}, dst, fs)
+}
+
+func FloatResize(a mut Amd64Asm, fd uint8, fs uint8, toDouble bool) {
+	a.x64Sse("FloatResize", x64Scalar(!toDouble), false, []uint32{uint32(0x0F), uint32(0x5A)}, fd, fs)
+}
+
+func Trap(a mut Amd64Asm) { a.x64Bytes([]uint32{uint32(0x0F), uint32(0x0B)}) }
+
+func Finish(a mut Amd64Asm) ([]byte, []AsmReloc) fails UndefinedLabel | Unencodable {
+	if a.Refused.Len() > 0 {
+		return a.Refused[0]
+	}
+	try a.FinishAmd64()
+}
+
+// Amd64EmitterIsTheEncoder: a seeded sequence of the forms the lowering
+// already emits (moves, immediates, add, sub, imul, compares, frame
+// loads and stores, labels, jumps, calls, PC-relative addresses, prologue
+// and epilogue), issued once through the Emitter forms and once through
+// Amd64Asm's own encoders, finishes to the same bytes and relocations:
+// keeping Emitter changed no byte the lowering emits.
+law Amd64EmitterIsTheEncoder(seed uint64, imm uint64, disp int) {
+	let mut r = a64Rng{s: seed | uint64(1)}
+	let mut e = NewAmd64Asm()
+	let mut d = NewAmd64Asm()
+	let frame = uint32(16 * int(r.a64Next()%uint64(5)))
+	e.Enter(frame)
+	d.Prologue(frame)
+	let le = e.Label()
+	let ld = d.NewLabel()
+	let off = disp % 100000
+	for _ in 0..12 {
+		let x = uint8(r.a64Next() % uint64(16))
+		let y = uint8(r.a64Next() % uint64(16))
+		let k = int(r.a64Next() % uint64(11))
+		if k == 0 {
+			if x != y {
+				e.Move(x, y)
+				d.MovRR(x, y)
+			}
+		} else if k == 1 {
+			e.MoveImm(x, imm)
+			d.MovImm64(x, imm)
+		} else if k == 2 {
+			e.Arith(ArithAdd, x, y)
+			d.AddRR(x, y)
+		} else if k == 3 {
+			e.Arith(ArithSub, x, y)
+			d.SubRR(x, y)
+		} else if k == 4 {
+			e.Arith(ArithMul, x, y)
+			d.ImulRR(x, y)
+		} else if k == 5 {
+			e.Compare(x, y)
+			d.CmpRR(x, y)
+			e.JumpIf(CondLt, le)
+			d.Jl(ld)
+		} else if k == 6 {
+			e.CompareImm(x, off)
+			d.CmpImm32(x, off)
+			e.JumpIf(CondNe, le)
+			d.Jne(ld)
+		} else if k == 7 {
+			e.Store(x, X64Rbp, -off, 8)
+			d.StoreMem(x, X64Rbp, -off)
+		} else if k == 8 {
+			e.Load(x, y, off, 8, false)
+			d.LoadMem(x, y, off)
+		} else if k == 9 {
+			e.ArithImm(ArithSub, x, off)
+			d.SubImm32(x, off)
+			e.Call(uint32(k))
+			d.CallSym(uint32(k))
+		} else {
+			e.AddrSym(x, uint32(k), imm)
+			d.LeaRipSym(x, uint32(k), imm)
+			e.Jump(le)
+			d.Jmp(ld)
+		}
+	}
+	e.Place(le)
+	d.BindLabel(ld)
+	e.Leave(frame)
+	d.Epilogue(frame)
+	let (ec, er) = e.Finish() catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let (dc, dr) = d.FinishAmd64() catch {
+	case UndefinedLabel:
+		return false
+	}
+	ec == dc && er == dr
+}
+
+// Amd64FloatFormsEncode: each float form's bytes, and those of the
+// element addressing float loops use (WordAtIndex, ImulImm), are GNU as's
+// for the same instruction (as --64, objdump -d), row k of the table,
+// with a register above 7 in each place a REX or VEX bit carries.
+law Amd64FloatFormsEncode(k int) {
+	let rows = []string{
+		"66480f6ec0", "664d0f6ec9", "66480f7ec0", "664d0f7ec9",
+		"f20f58c1", "f2450f58c1", "f20f5cc1", "f20f59c1", "f20f5ec1", "f30f58c1", "f3450f5ec1",
+		"f20f51c1", "f3450f51c1", "c4e2f1b9c2", "c442b1b9c2", "c4e271b9c2",
+		"f2480f2ac0", "f24d0f2ac9", "f3480f2ac0", "f2480f2cc0", "f24d0f2cc9", "f3480f2cc0", "f30f5ac1", "f20f5ac1",
+		"660f2ec1", "66450f2ec1", "0f2ec1",
+		"f20f5985f0ffffff", "f2450f588c2408000000", "f30f5e8de0ffffff",
+		"f20f108df8ffffff", "f3450f1095f8ffffff", "f2440f1185e8ffffff",
+		"f20f590500000000", "f3440f100d00000000",
+		"488b94c110000000", "4f898cdcf8ffffff", "488b84c500000000",
+		"660f2ec80f8600000000", "660f2ec10f8a060000000f8400000000", "660f2ec10f8a060000000f8500000000", "450f2ec10f8200000000",
+		"496bc607", "4c69cac8000000",
+	}
+	let i = ((k % rows.Len()) + rows.Len()) % rows.Len()
+	let mut a = NewAmd64Asm()
+	match i {
+	case 0:
+		a.FloatFromBits(uint8(0), X64Rax, true)
+	case 1:
+		a.FloatFromBits(uint8(9), uint8(9), true)
+	case 2:
+		a.FloatToBits(X64Rax, uint8(0), true)
+	case 3:
+		a.FloatToBits(uint8(9), uint8(9), true)
+	case 4:
+		a.FloatArith(ArithAdd, uint8(0), uint8(1), true)
+	case 5:
+		a.FloatArith(ArithAdd, uint8(8), uint8(9), true)
+	case 6:
+		a.FloatArith(ArithSub, uint8(0), uint8(1), true)
+	case 7:
+		a.FloatArith(ArithMul, uint8(0), uint8(1), true)
+	case 8:
+		a.FloatArith(FloatDiv, uint8(0), uint8(1), true)
+	case 9:
+		a.FloatArith(ArithAdd, uint8(0), uint8(1), false)
+	case 10:
+		a.FloatArith(FloatDiv, uint8(8), uint8(9), false)
+	case 11:
+		a.FloatSqrt(uint8(0), uint8(1), true)
+	case 12:
+		a.FloatSqrt(uint8(8), uint8(9), false)
+	case 13:
+		a.FloatFMA(uint8(0), uint8(1), uint8(2), true)
+	case 14:
+		a.FloatFMA(uint8(8), uint8(9), uint8(10), true)
+	case 15:
+		a.FloatFMA(uint8(0), uint8(1), uint8(2), false)
+	case 16:
+		a.IntToFloat(uint8(0), X64Rax, true)
+	case 17:
+		a.IntToFloat(uint8(9), uint8(9), true)
+	case 18:
+		a.IntToFloat(uint8(0), X64Rax, false)
+	case 19:
+		a.FloatToInt(X64Rax, uint8(0), true)
+	case 20:
+		a.FloatToInt(uint8(9), uint8(9), true)
+	case 21:
+		a.FloatToInt(X64Rax, uint8(0), false)
+	case 22:
+		a.FloatResize(uint8(0), uint8(1), true)
+	case 23:
+		a.FloatResize(uint8(0), uint8(1), false)
+	case 27:
+		a.FloatArithMem(ArithMul, uint8(0), X64Rbp, -16, true)
+	case 28:
+		a.FloatArithMem(ArithAdd, uint8(9), uint8(12), 8, true)
+	case 29:
+		a.FloatArithMem(FloatDiv, uint8(1), X64Rbp, -32, false)
+	case 30:
+		a.FloatLoadMem(uint8(1), X64Rbp, -8, true)
+	case 31:
+		a.FloatLoadMem(uint8(10), uint8(13), -8, false)
+	case 32:
+		a.FloatStoreMem(uint8(8), X64Rbp, -24)
+	case 33:
+		a.FloatArithSym(ArithMul, uint8(0), uint32(0), true)
+	case 34:
+		a.FloatLoadSym(uint8(9), uint32(0), false)
+	case 35:
+		a.WordAtIndex(false, X64Rdx, X64Rcx, X64Rax, 16)
+	case 36:
+		a.WordAtIndex(true, uint8(9), uint8(12), uint8(11), -8)
+	case 37:
+		a.WordAtIndex(false, X64Rax, X64Rbp, X64Rax, 0)
+	case 42:
+		a.ImulImm(X64Rax, X64R14, 7)
+	case 43:
+		a.ImulImm(X64R9, X64Rdx, 200)
+	case 38, 39, 40, 41:
+		// The complement's compare and its jumps, to the label after them.
+		let l = a.NewLabel()
+		if i == 38 {
+			a.FloatJumpUnless(CondLt, uint8(0), uint8(1), true, l)
+		} else if i == 39 {
+			a.FloatJumpUnless(CondNe, uint8(0), uint8(1), true, l)
+		} else if i == 40 {
+			a.FloatJumpUnless(CondEq, uint8(0), uint8(1), true, l)
+		} else {
+			a.FloatJumpUnless(CondGe, uint8(8), uint8(9), false, l)
+		}
+		a.BindLabel(l)
+	case _:
+		// The compare's own bytes: the jump follows them.
+		let l = a.NewLabel()
+		if i == 24 {
+			a.FloatJumpIf(CondGe, uint8(0), uint8(1), true, l)
+		} else if i == 25 {
+			a.FloatJumpIf(CondGt, uint8(8), uint8(9), true, l)
+		} else {
+			a.FloatJumpIf(CondNe, uint8(0), uint8(1), false, l)
+		}
+		a.BindLabel(l)
+	}
+	let (code, _) = a.Finish() catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let want = rows[i]
+	let mut got = ""
+	for b in code {
+		got = got + x64Hex(int(b))
+	}
+	got.Len() >= want.Len() && got.Slice(0, want.Len()) == want
+}
+
+func x64Hex(b int) string {
+	let d = "0123456789abcdef"
+	d.Slice(b/16, b/16+1) + d.Slice(b%16, b%16+1)
+}

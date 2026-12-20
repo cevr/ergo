@@ -1,0 +1,8 @@
+// The three self-updates of selfupdates.ergo, as std/builtin.ergo
+// declares them: a test std with no other file.
+
+extern go github.com/cevr/ergo/runtime/v1.Append func Append[T own](xs own []T, x own T) []T
+
+extern go github.com/cevr/ergo/runtime/v1.Put func Put[K comparable, V](m Map[K, V], k K, v V) Map[K, V]
+
+extern go github.com/cevr/ergo/runtime/v1.StringsBuilderAppend func AppendString(bs []byte, s string) []byte

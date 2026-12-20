@@ -1,0 +1,33 @@
+// Equality and Map keys over a self-holding union: lists built the same
+// way are equal and find each other's entry; one cell apart they do not.
+// The key is a tuple holding the list: residue CompilerHasNoPointerKeyedMaps
+// refuses a Map keyed by a union anywhere under compiler/.
+type List = Nil | Cons{head int, tail List}
+
+type Nil {}
+
+func upto(n int, k int) List {
+	if n == 0 { Nil } else { Cons{head: n * k, tail: upto(n-1, k)} }
+}
+
+func valOf(o Option[int]) int {
+	match o {
+	case Some as s:
+		s.Value
+	case None:
+		-1
+	}
+}
+
+func Main(argc int) string {
+	let a = upto(5, argc)
+	let b = upto(5, argc)
+	let c = upto(5, argc+1)
+	let mut m = Map[(List, int), int]{}
+	m = m.Put((a, 0), 1).Put((c, 0), 2).Put((Nil, 0), 3)
+	m = m.Put((b, 0), 10)
+	let got = valOf(m.Get((upto(5, argc), 0)))
+	let gotC = valOf(m.Get((c, 0)))
+	let miss = valOf(m.Get((upto(4, argc), 0)))
+	"\(a == b) \(a == c) \(m.Len()) \(got) \(gotC) \(miss)\n"
+}

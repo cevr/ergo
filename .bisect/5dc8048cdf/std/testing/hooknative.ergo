@@ -1,0 +1,119 @@
+// Native bodies of testing.At and testing.Point (RT-HOOK), the
+// process's table of armed points: by name, the functions the next task to
+// reach the point runs, in the order they were armed. runtime/v1/hook.go
+// holds the same table for the Go route.
+//
+// Go's stall watch (rt.WatchStalls, runtime/v1/hook.go) has no native twin
+// here: a point armed and never reached on the native route leaves its test
+// waiting for the test's own deadline. The native scheduler's stall watch is
+// its own unit, not these rows. Only a test build lowers a call of At or
+// Point (compiler/stage0/lower/hook.go), so in a run build these bodies are
+// linked and never reached.
+
+import option
+import sync
+
+// armedHooks is the armed points: by name, the functions the next reach
+// runs, in arming order.
+let armedHooks = sync.NewRef[Map[string, []func()]](Map[string, []func()]{})
+
+// armedPoints counts the names armedHooks holds a function for: it is what
+// pointBody reads before it takes the table, as hook.go's hooks.armed. It
+// changes in the same table operation as the name it counts, so a read of 0
+// means no point was armed when that operation ran. It is a Ref and not an
+// atomic.Int64 because std/atomic imports std/tasks, which imports
+// std/testing (a cycle).
+let armedPoints = sync.NewRef[int](0)
+
+// atBody is At's body on the native route: the next task that reaches
+// pointBody(name) runs f on its own task, once. Arming a point twice runs
+// both functions, in order, at the next reach.
+func atBody(name string, f own func()) {
+	let _ = sync.Modify(armedHooks, func(m Map[string, []func()]) (bool, Map[string, []func()]) {
+		match m.Get(name) {
+		case option.Some as armed:
+			(true, m.Put(name, armed.Value.Append(f)))
+		case option.None:
+			armedPoints.Update(func(n int) int { n + 1 })
+			(true, m.Put(name, []func(){f}))
+		}
+	})
+}
+
+// pointBody is Point's body on the native route: the calling task runs, in
+// order, the functions armed at name since the last reach and disarms them.
+// A point no test armed does nothing: while no point is armed it reads one
+// counter.
+func pointBody(name string) {
+	if armedPoints.Get() == 0 {
+		return
+	}
+	let armed = sync.Modify(armedHooks, func(m Map[string, []func()]) ([]func(), Map[string, []func()]) {
+		match m.Get(name) {
+		case option.Some as fs:
+			armedPoints.Update(func(n int) int { n - 1 })
+			(fs.Value, m.Delete(name))
+		case option.None:
+			([]func(){}, m)
+		}
+	})
+	for f in armed {
+		f()
+	}
+}
+
+// hookMark is a function that appends i to log, as a test's At hands the
+// point the event it lands.
+func hookMark(log sync.Ref[[]int], i int) func() {
+	func() {
+		log.Update(func(xs []int) []int { xs.Append(i) })
+	}
+}
+
+// externHookTrace arms k functions at name in order through At, reaches
+// the point later+1 times and a point nobody armed once, and returns what
+// the functions appended, in the order they ran.
+func externHookTrace(name string, k int, later int) []int {
+	let log = sync.NewRef[[]int]([]int{})
+	for i in 0..k {
+		At(name, hookMark(log, i))
+	}
+	for _ in 0..later {
+		Point(name)
+	}
+	Point(name)
+	Point(name + ".unarmed")
+	log.Get()
+}
+
+// bodyHookTrace is externHookTrace through atBody and pointBody.
+func bodyHookTrace(name string, k int, later int) []int {
+	let log = sync.NewRef[[]int]([]int{})
+	for i in 0..k {
+		atBody(name, hookMark(log, i))
+	}
+	for _ in 0..later {
+		pointBody(name)
+	}
+	pointBody(name)
+	pointBody(name + ".unarmed")
+	log.Get()
+}
+
+// PointRunsWhatWasArmedOnceInOrder holds atBody and pointBody to
+// runtime/v1/hook.go's HookAt and HookPoint: after k functions are armed at
+// a point, the first reach runs exactly those k in arming order, every
+// later reach runs none, and a point never armed runs none. The same
+// sequence through the externs gives the same trace on the Go route.
+law PointRunsWhatWasArmedOnceInOrder(n uint8, reaches uint8) {
+	let k = 1 + int(n)%5
+	let later = int(reaches) % 3
+	let name = "testing.law.point.\(k).\(later)"
+	let goRoute = externHookTrace(name, k, later)
+	let ownRoute = bodyHookTrace(name, k, later)
+	let mut want = []int{}
+	for i in 0..k {
+		want = want.Append(i)
+	}
+	goRoute == want && ownRoute == want
+}

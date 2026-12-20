@@ -1,0 +1,345 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nb2/interp
+import fs
+import fstest
+import strings
+
+// BlockEndRunsItsExits: a Closer bound by a let inside a block is owned by
+// that block (resources R5, R6), and the Go route's plan closes it at the
+// block's end and on every way out: the normal end, a break or continue
+// through it, a return, a fail, a try's failure leaving it, and a value
+// the block's tail hands out (which moves instead). The plan is the
+// checker's (internal/stage0/check/ownership.go:697 the scope, :760 a
+// return, :766 a die, :774 a branch; ownership.go:1691 a try's failure
+// edge) and its lowering (internal/stage0/lower/release.go:1100 runs a
+// block's release only when the block does not end early; :980 last
+// registered first; internal/stage0/lower/expr.go:1443 leaves a frame
+// through its deferred release).
+//
+// The law generates a program per seed: nested if-blocks each owning a
+// Probe, one block owning a value give hands out, a loop whose body and
+// inner block own one each and whose second iteration leaves by break or
+// continue, a block whose last owner moves to a second name, and a
+// terminal that is the normal end, a return, a fail, a try's failure or a
+// value-position block that returns. It lowers the program with fromcheck
+// and runs it on the interpreter; Close folds its id into a shared
+// Ref[int]. The model built with the source gives the same fold. The fold
+// is base 100, each close's digit 10+id with ids 1..9 and at most nine
+// closes, so it tells apart every two distinct sequences of ids, in order
+// and in length (the largest fold, 19*(100^9-1)/99, is below 2^63).
+//
+// Kills mutant 'block-exit-no-release' (a block runs no close), 'block-
+// exit-break-skips' (a branch runs none), 'block-exit-order-forward' (a
+// block closes first declared first) and 'block-exit-moved-released' (a
+// block closes an owner it moved out); the fifth row, a block whose tail
+// returns running its close twice, was runtime-inert and is gone with its
+// gate (see the request): a tail that returns, fails or branches never
+// reaches the block-end code.
+law BlockEndRunsItsExits(seed int) {
+	assert bxReport(seed) == ""
+	true
+}
+
+// bxGen writes one program of the law: its source, the ids its blocks
+// own, the open blocks' start marks, and the model's close order.
+type bxGen {
+	b     strings.Builder,
+	s     int,
+	ids   int,
+	owned []bxOwner,
+	marks []int,
+	trace []int,
+}
+
+// bxOwner is one value a block being written owns: its id and the name
+// the closing call reads it by.
+type bxOwner { id int, name string }
+
+func bxNext(g mut bxGen, n int) int {
+	g.s = (g.s*1103515245 + 12345) & 0x7fffffff
+	if n <= 0 { 0 } else { g.s % n }
+}
+
+func bxLine(g mut bxGen, depth int, text string) {
+	g.b.WriteString(strings.Repeat("\t", depth) + text + "\n")
+}
+
+func bxNew(g mut bxGen) int {
+	g.ids = g.ids + 1
+	g.ids
+}
+
+// bxProbe binds a Probe in the block being written: the block owns it, so
+// the model logs its id at that block's end.
+func bxProbe(g mut bxGen, depth int) int {
+	let id = bxNew(g)
+	bxLine(g, depth, "let p\(id) = Probe{Id: \(id), N: log}")
+	bxLine(g, depth, "let _ = p\(id).Id")
+	g.owned = g.owned.Append(bxOwner{id: id, name: "p\(id)"})
+	id
+}
+
+// bxMoved binds a Probe give's block hands out: that block's tail moves
+// it, so the binding block owns it.
+func bxMoved(g mut bxGen, depth int) int {
+	let id = bxNew(g)
+	bxLine(g, depth, "let g\(id) = give(log, \(id))")
+	bxLine(g, depth, "let _ = g\(id).Id")
+	g.owned = g.owned.Append(bxOwner{id: id, name: "g\(id)"})
+	id
+}
+
+// bxMove moves the block's last owner to a second name: the bare-name use
+// is no read, so the old name is not the owner any more; the new name is,
+// at the mover's place.
+func bxMove(g mut bxGen, depth int) {
+	if g.owned.Len() == 0 {
+		return
+	}
+	let o = g.owned[g.owned.Len()-1]
+	bxLine(g, depth, "let m\(o.id) = \(o.name)")
+	bxLine(g, depth, "let _ = m\(o.id).Id")
+	g.owned = g.owned[0 : g.owned.Len()-1]
+	g.owned = g.owned.Append(bxOwner{id: o.id, name: "m\(o.id)"})
+}
+
+func bxPush(g mut bxGen) { g.marks = g.marks.Append(g.owned.Len()) }
+
+// bxCloseFrame runs the model's close of the innermost open block: its
+// owners, last declared first.
+func bxCloseFrame(g mut bxGen) {
+	let at = g.marks[g.marks.Len()-1]
+	g.marks = g.marks[0 : g.marks.Len()-1]
+	let mut i = g.owned.Len()
+	for i > at {
+		i = i - 1
+		g.trace = g.trace.Append(g.owned[i].id)
+	}
+	g.owned = g.owned[0:at]
+}
+
+// bxCloseAll runs every open block's close, innermost block first: the
+// exits a return, a fail or a propagating failure runs.
+func bxCloseAll(g mut bxGen) {
+	for g.marks.Len() > 0 {
+		bxCloseFrame(g)
+	}
+}
+
+// bxLoop writes a two-iteration loop whose body block and inner if-block
+// each own a Probe. The first iteration leaves by break or continue, so
+// both blocks' exits run on the branch (R6); a continue then runs them
+// again at the second iteration's ends.
+func bxLoop(g mut bxGen, depth int) {
+	let brk = bxNext(g, 2) == 0
+	bxLine(g, depth, "let mut i = 0")
+	bxLine(g, depth, "for i < 2 {")
+	bxPush(g)
+	let q = bxProbe(g, depth+1)
+	bxLine(g, depth+1, "if true {")
+	bxPush(g)
+	let r = bxProbe(g, depth+2)
+	bxLine(g, depth+2, "i = i + 1")
+	if brk {
+		bxLine(g, depth+2, "if i == 1 { break }")
+		bxCloseFrame(g)
+		bxCloseFrame(g)
+		bxLine(g, depth+1, "}")
+		bxLine(g, depth+1, "let _ = p\(q).Id")
+		bxLine(g, depth, "}")
+	} else {
+		bxLine(g, depth+2, "if i == 1 { continue }")
+		bxCloseFrame(g)
+		bxCloseFrame(g)
+		bxPush(g)
+		g.owned = g.owned.Append(bxOwner{id: q, name: "p\(q)"})
+		bxPush(g)
+		g.owned = g.owned.Append(bxOwner{id: r, name: "p\(r)"})
+		bxLine(g, depth+2, "let _ = p\(r).Id")
+		bxCloseFrame(g)
+		bxLine(g, depth+1, "}")
+		bxLine(g, depth+1, "let _ = p\(q).Id")
+		bxCloseFrame(g)
+		bxLine(g, depth, "}")
+	}
+}
+
+// bxTerminal writes the innermost block's last construct and reports
+// whether it leaves the function, so the caller runs no block end after
+// it. The five kinds are the exits the rule names.
+func bxTerminal(g mut bxGen, depth int) bool {
+	let k = bxNext(g, 5)
+	if k == 0 {
+		return false
+	}
+	if k == 1 {
+		bxLine(g, depth, "return 4")
+		bxCloseAll(g)
+		return true
+	}
+	if k == 2 {
+		bxLine(g, depth, "fail Bad{N: 3}")
+		bxCloseAll(g)
+		return true
+	}
+	if k == 3 {
+		let id = bxNew(g)
+		bxLine(g, depth, "let x\(id) = try boom(log, \(id))")
+		bxLine(g, depth, "let _ = x\(id)")
+		g.trace = g.trace.Append(id)
+		bxCloseAll(g)
+		return true
+	}
+	// A value-position block that returns: the if's value is used, and its
+	// arm's block ends the function, so that block runs none of its exits.
+	let id = bxNew(g)
+	bxLine(g, depth, "let v\(id) = if true {")
+	bxPush(g)
+	bxLine(g, depth+1, "let p\(id) = Probe{Id: \(id), N: log}")
+	bxLine(g, depth+1, "let _ = p\(id).Id")
+	bxLine(g, depth+1, "return 7")
+	bxLine(g, depth, "} else {")
+	bxLine(g, depth+1, "0")
+	bxLine(g, depth, "}")
+	bxLine(g, depth, "let _ = v\(id)")
+	g.owned = g.owned.Append(bxOwner{id: id, name: "p\(id)"})
+	bxCloseAll(g)
+	true
+}
+
+// bxProgram is seed's program and the close order the model gives it.
+func bxProgram(seed int) (string, []int) {
+	let mut g = bxGen{b: strings.NewBuilder(), s: (seed*2654435761 + 12345) & 0x7fffffff, ids: 0, owned: []bxOwner{}, marks: []int{}, trace: []int{}}
+	bxLine(&g, 0, "func work(log sync.Ref[int]) int fails Bad {")
+	bxPush(&g)
+	let mut depth = 1
+	bxProbe(&g, depth)
+	if bxNext(&g, 2) == 0 {
+		bxMove(&g, depth)
+	}
+	// A second owner in the same block: its end closes it before the first
+	// (last declared first), which a first-declared-first close gets wrong.
+	bxProbe(&g, depth)
+	if bxNext(&g, 2) == 0 {
+		bxMove(&g, depth)
+	}
+	let blocks = 1 + bxNext(&g, 3)
+	for d in 0..blocks {
+		bxLine(&g, depth, "if true {")
+		depth = depth + 1
+		bxPush(&g)
+		if d == 0 {
+			bxMoved(&g, depth)
+		} else {
+			bxProbe(&g, depth)
+		}
+		if bxNext(&g, 2) == 0 {
+			bxMove(&g, depth)
+		}
+	}
+	bxLoop(&g, depth)
+	let left = bxTerminal(&g, depth)
+	for _ in 0..blocks {
+		depth = depth - 1
+		if !left {
+			bxCloseFrame(&g)
+		}
+		bxLine(&g, depth, "}")
+	}
+	if !left {
+		bxCloseFrame(&g)
+	}
+	bxLine(&g, 1, "0")
+	bxLine(&g, 0, "}")
+	let src = "import sync\n\n" + bxTypes + g.b.String() + bxHelpers + "func Main(argc int) int {\n\tlet log = sync.NewRef[int](0)\n\tlet _ = work(log) catch {\n\tcase Bad:\n\t\t0\n\t}\n\tlog.Get()\n}\n"
+	(src, g.trace)
+}
+
+func bxFold(ids []int) int {
+	let mut n = 0
+	for _, id in ids {
+		n = n*100 + 10 + id
+	}
+	n
+}
+
+// bxSeq is ids as "1 2 3 " for a failure's report.
+func bxSeq(ids []int) string {
+	let mut out = ""
+	for _, id in ids {
+		out = out + "\(id) "
+	}
+	out
+}
+
+// bxDecode is the id sequence a fold n holds, "" for 0: base 100, each
+// digit 10+id.
+func bxDecode(fold int) string {
+	let mut n = fold
+	let mut ids = []int{}
+	for n > 0 {
+		ids = ids.Append(n%100 - 10)
+		n = n / 100
+	}
+	let mut out = ""
+	let mut i = ids.Len()
+	for i > 0 {
+		i = i - 1
+		out = out + "\(ids[i]) "
+	}
+	out
+}
+
+func bxReport(seed int) string {
+	let (src, want) = bxProgram(seed)
+	let wantN = bxFold(want)
+	let (got, st) = bxRun(src)
+	if st == "ok" && got == wantN {
+		return ""
+	}
+	"seed \(seed): model [\(bxSeq(want))] = \(wantN), interp gave \(got) [\(bxDecode(got))] \(st)\nreplay: bin/ergo test --fresh -k BlockEndRunsItsExits --seed \(seed) ./nb2/fromcheck\n--- program ---\n\(src)"
+}
+
+// bxRun lowers src with fromcheck and runs its Main(1) on the interpreter.
+func bxRun(src string) (int, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write src") }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return (-1, "mkdir std") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write prelude") }
+	mem.MkdirAll("/std/sync") catch { case fs.Denied | fs.Failed: return (-1, "mkdir sync") }
+	mem.WriteFile("/std/sync/sync.ergo", bxSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write sync") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		if !r.Checked {
+			return (-1, "diag: \(r.Diagnostics[0].Message)")
+		}
+		let rows = Rows(bxRows) catch { case Refused as rf: return (-1, "rows: \(rf.Why)") }
+		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return (-1, "refused: \(rf.Why)") }
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return (-1, "interp kind \(res.Kind): \(res.Msg)")
+		}
+		(res.V.N, "ok")
+	}
+}
+
+// bxTypes is the generated program's types: Probe's Close folds its id
+// into the Ref, so the interp's result is the close order.
+let bxTypes = "type Bad { N int }\n\ntype Probe { Id int, N sync.Ref[int] } implements Closer\n\nfunc Close(p Probe) {\n\tp.N.Update(func(n int) int { n*100 + 10 + p.Id })\n}\n\n"
+
+// bxHelpers are the two callees the generator calls: give's block hands
+// its owner out (a tail value moved out), and boom's block fails.
+let bxHelpers = "func give(log sync.Ref[int], id int) Probe {\n\tlet p = Probe{Id: id, N: log}\n\tp\n}\n\nfunc boom(log sync.Ref[int], id int) int fails Bad {\n\tif true {\n\t\tlet p = Probe{Id: id, N: log}\n\t\tlet _ = p.Id\n\t\tfail Bad{N: id}\n\t}\n\t0\n}\n\n"
+
+// bxSync is the one std file the program needs: sync.Ref, as std/sync
+// declares it, cut to the operations the program calls.
+let bxSync = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tSet(v T),\n\tUpdate(f func(v T) T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n"
+
+// bxRows is sync.Ref's extern table, as std/native.externs has it.
+let bxRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\ngithub.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\ngithub.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\ngithub.com/cevr/ergo/runtime/v1.Ref.Update\tc\tergo_ref_update\th,func(T)T\t\n"

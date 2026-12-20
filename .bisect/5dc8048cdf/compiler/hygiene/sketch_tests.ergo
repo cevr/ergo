@@ -1,0 +1,517 @@
+// One file per rule (see allow.ergo): this file is the sketch-test rule,
+// the Ergo twin of internal/residue/sketchtests.go's SketchBuildsSayWhy
+// and SplitsPinNoDomain. The Go rule stays the reference and keeps judging
+// the tree until a later unit wires these twins into CheckRepoHygiene
+// (compiler/cmd/ergo/hygiene_cmd.ergo), so nothing calls SketchBuildFindings
+// or SplitPinFindings yet.
+//
+// The rule covers .ergo files outside testdata/. A test or law that runs
+// exec.New("go", ...) says in its preceding contiguous // doc comment why
+// an in-process check is not enough, by a line with "builds Go because"
+// (unless a path<TAB>name row of the allow list admits it). A Split record
+// literal setting a domain-pin field (WantCount, WantDigest or Total; and
+// the Go rule's Count/Digest spellings) is refused (unless a path<TAB>name
+// row admits it). Both allow lists also report a malformed row and a row
+// that admits nothing, so the lists only shrink.
+
+import compiler/syntax
+import dense
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// sketchBuildsBecause is the phrase a test or law that builds Go writes in
+// its doc comment.
+let sketchBuildsBecause = "builds Go because"
+
+// sketchAllowFile is a parsed allow list: the reason each path<TAB>name
+// row gives, the keys in file order (for stale reporting), and the
+// malformed rows in line order.
+type sketchAllowFile {
+	byKey    Map[string, string],
+	order    []string,
+	problems []string,
+}
+
+// sketchHit is one place a rule refuses: the byte offset of the refused
+// expression and the name an allow-list row keys it by.
+type sketchHit {
+	offset int,
+	name   string,
+}
+
+// sketchAllowKey is the allow-list key of the declaration name in path.
+func sketchAllowKey(path string, name string) string {
+	path + "\t" + name
+}
+
+// sketchStaleRow is the finding for an allow-list row that admits nothing,
+// in Go's words with the key's tabs shown as spaces.
+func sketchStaleRow(allowPath string, key string) string {
+	"\(allowPath): the row \(strconv.Quote(strings.ReplaceAll(key, "\t", " "))) admits nothing; remove it"
+}
+
+// sketchReadAllow reads an allow-list text: blank rows and rows starting
+// with # are skipped; a row is path<TAB>name<TAB>reason and a malformed one
+// is named with its line.
+func sketchReadAllow(allowPath string, text string) sketchAllowFile {
+	let mut byKey = Map[string, string]{}
+	let mut order = []string{}
+	let mut problems = []string{}
+	for i, row in strings.Split(text, "\n") {
+		if row == "" || strings.HasPrefix(row, "#") {
+			continue
+		}
+		let fields = strings.Split(row, "\t")
+		if fields.Len() != 3 || fields[0] == "" || fields[1] == "" || strings.TrimSpace(fields[2]) == "" {
+			problems = problems.Append("\(allowPath):\(i + 1): want `path<TAB>name<TAB>reason`, got \(strconv.Quote(row))")
+			continue
+		}
+		let key = sketchAllowKey(fields[0], fields[1])
+		if byKey.Get(key) == option.None {
+			order = order.Append(key)
+		}
+		byKey[key] = fields[2]
+	}
+	sketchAllowFile{byKey: byKey, order: order, problems: problems}
+}
+
+// sketchDocText is the source text of comment group doc, "" when the
+// declaration has no doc comment (-1).
+func sketchDocText(p syntax.Parsed, doc int) string {
+	if doc < 0 {
+		return ""
+	}
+	let src = syntax.SourceOf(p)
+	src[syntax.GroupPos(p, doc):syntax.GroupEnd(p, doc)]
+}
+
+// sketchUnexplainedBuild reports whether p's doc group doc lacks the
+// builds-Go reason.
+func sketchUnexplainedBuild(p syntax.Parsed, doc int) bool {
+	!strings.Contains(sketchDocText(p, doc), sketchBuildsBecause)
+}
+
+// sketchIsGoExecCall reports whether id is exec.New("go", ...).
+func sketchIsGoExecCall(p syntax.Parsed, id dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, id) {
+	case syntax.CallExpr as call:
+		let mut ok = false
+		match syntax.ViewOf(p.Tree, call.Fun) {
+		case syntax.SelectorExpr as sel:
+			if syntax.NodeText(p, sel.Sel) == "New" {
+				match syntax.ViewOf(p.Tree, sel.X) {
+				case syntax.Name:
+					ok = syntax.NodeText(p, sel.X) == "exec"
+				case _:
+				}
+			}
+		case _:
+		}
+		if !ok || syntax.Len(call.Args) == 0 {
+			return false
+		}
+		let first = syntax.Item(p.Tree, call.Args, 0)
+		syntax.NodeText(p, first) == "\"go\""
+	case _:
+		false
+	}
+}
+
+// sketchGoExecCallOffset is the byte offset of the first
+// exec.New("go", ...) call in id's subtree, -1 when there is none.
+func sketchGoExecCallOffset(p syntax.Parsed, id dense.ID[syntax.Node]) int {
+	if sketchIsGoExecCall(p, id) {
+		return syntax.NodePos(p, id)
+	}
+	for c in syntax.Children(p.Tree, id, []uint32{}) {
+		let at = sketchGoExecCallOffset(p, syntax.NodeAt(p.Tree, int(c)))
+		if at >= 0 {
+			return at
+		}
+	}
+	-1
+}
+
+// SketchBuildFindings judges files, (path, source) pairs, for tests and
+// laws outside .ergo testdata paths that run exec.New("go", ...) with no
+// "builds Go because" in their preceding contiguous // doc comment block.
+// A path<TAB>name row of allowText at allowPath admits one; malformed rows
+// and stale rows are reported too, in file order. A file that does not
+// parse is one finding.
+func SketchBuildFindings(files [](string, string), allowText string, allowPath string) []string {
+	let allow = sketchReadAllow(allowPath, allowText)
+	let mut out = allow.problems
+	let mut used = Map[string, bool]{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		if path == "" || !strings.HasSuffix(path, ".ergo") || strings.Contains("/"+path, "/testdata/") {
+			continue
+		}
+		let p = syntax.Parse(src)
+		if p.Failed {
+			out = out.Append("\(path):1:1: cannot parse: \(p.Message)")
+			continue
+		}
+		let lines = syntax.LinesOf(src)
+		for d in syntax.TopDecls(p) {
+			let mut name = ""
+			let mut doc = -1
+			let mut at = -1
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TestDecl as td:
+				name = syntax.NodeText(p, td.Name)
+				doc = td.Doc
+				match dense.Unpack(td.Body) {
+				case option.Some{Value: body}:
+					at = sketchGoExecCallOffset(p, body)
+				case option.None:
+				}
+			case syntax.LawDecl as ld:
+				name = syntax.NodeText(p, ld.Name)
+				doc = ld.Doc
+				match dense.Unpack(ld.Body) {
+				case option.Some{Value: body}:
+					at = sketchGoExecCallOffset(p, body)
+				case option.None:
+				}
+			case _:
+			}
+			if at < 0 || !sketchUnexplainedBuild(p, doc) {
+				continue
+			}
+			let key = sketchAllowKey(path, name)
+			if allow.byKey.Get(key) != option.None {
+				used[key] = true
+				continue
+			}
+			let pos = syntax.PositionOf(lines, at)
+			out = out.Append("\(path):\(pos.Line):\(pos.Column): \(name) builds Go with no `\(sketchBuildsBecause)` line in its doc comment (AGENTS.md, Tests), or add `\(path)<TAB>\(name)<TAB>reason` to \(allowPath)")
+		}
+	}
+	for key in allow.order {
+		if used.Get(key) == option.None {
+			out = out.Append(sketchStaleRow(allowPath, key))
+		}
+	}
+	out
+}
+
+// sketchStringLit is the value of a string literal node id, none for any
+// other node.
+func sketchStringLit(p syntax.Parsed, id dense.ID[syntax.Node]) option.Option[string] {
+	match syntax.ViewOf(p.Tree, id) {
+	case syntax.BasicLit:
+		let raw = syntax.NodeText(p, id)
+		if raw.Len() >= 2 && (strings.HasPrefix(raw, "\"") && strings.HasSuffix(raw, "\"") || strings.HasPrefix(raw, "`") && strings.HasSuffix(raw, "`")) {
+			option.Some{Value: raw[1 : raw.Len()-1]}
+		} else {
+			option.None
+		}
+	case _:
+		option.None
+	}
+}
+
+// sketchIsSplitType reports whether id names a Split record type: Split
+// or split, a package's Split, an instance Split[T], or a pointer to one.
+func sketchIsSplitType(p syntax.Parsed, id dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, id) {
+	case syntax.Name:
+		let n = syntax.NodeText(p, id)
+		n == "Split" || n == "split"
+	case syntax.SelectorExpr as sel:
+		let n = syntax.NodeText(p, sel.Sel)
+		n == "Split" || n == "split"
+	case syntax.IndexExpr as ix:
+		sketchIsSplitType(p, ix.X)
+	case syntax.StarExpr as sx:
+		sketchIsSplitType(p, sx.X)
+	case _:
+		false
+	}
+}
+
+// sketchFieldName is a record literal key's identifier, "" for any other
+// key.
+func sketchFieldName(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, id) {
+	case syntax.Name:
+		syntax.NodeText(p, id)
+	case _:
+		""
+	}
+}
+
+// sketchPinField reports whether name is a split's domain-pin field.
+func sketchPinField(name string) bool {
+	name == "WantCount" || name == "WantDigest" || name == "Total" || name == "Count" || name == "Digest" || name == "count" || name == "digest" || name == "wantCount" || name == "wantDigest" || name == "total"
+}
+
+// sketchIsZero reports whether id is the zero literal 0 or "".
+func sketchIsZero(p syntax.Parsed, id dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, id) {
+	case syntax.BasicLit:
+		let raw = syntax.NodeText(p, id)
+		raw == "0" || raw == "\"\"" || raw == "``"
+	case _:
+		false
+	}
+}
+
+// sketchSplitName is the split literal cl's name: its Name string field
+// when present, else the declaration owner.
+func sketchSplitName(p syntax.Parsed, cl syntax.CompositeLit, owner string) string {
+	let mut name = owner
+	for i in 0..syntax.Len(cl.Elts) {
+		let elt = syntax.Item(p.Tree, cl.Elts, i)
+		match syntax.ViewOf(p.Tree, elt) {
+		case syntax.KeyValueExpr as kv:
+			let key = sketchFieldName(p, kv.Key)
+			if key == "Name" || key == "name" {
+				match sketchStringLit(p, kv.Value) {
+				case option.Some{Value: v}:
+					name = v
+				case option.None:
+				}
+			}
+		case _:
+		}
+	}
+	name
+}
+
+// sketchSplitPinsInNode appends each Split record literal in id's subtree
+// that sets a nonzero domain-pin field, named by the literal's name or
+// owner.
+func sketchSplitPinsInNode(p syntax.Parsed, id dense.ID[syntax.Node], owner string, out mut []sketchHit) {
+	match syntax.ViewOf(p.Tree, id) {
+	case syntax.CompositeLit as cl:
+		match dense.Unpack(cl.Type) {
+		case option.Some{Value: ty}:
+			if sketchIsSplitType(p, ty) {
+				let split = sketchSplitName(p, cl, owner)
+				for i in 0..syntax.Len(cl.Elts) {
+					let elt = syntax.Item(p.Tree, cl.Elts, i)
+					match syntax.ViewOf(p.Tree, elt) {
+					case syntax.KeyValueExpr as kv:
+						let key = sketchFieldName(p, kv.Key)
+						if sketchPinField(key) && !sketchIsZero(p, kv.Value) {
+							*out = (*out).Append(sketchHit{offset: syntax.NodePos(p, elt), name: split})
+						}
+					case _:
+					}
+				}
+			}
+		case option.None:
+		}
+	case _:
+	}
+	for c in syntax.Children(p.Tree, id, []uint32{}) {
+		sketchSplitPinsInNode(p, syntax.NodeAt(p.Tree, int(c)), owner, out)
+	}
+}
+
+// sketchDeclOwner is the name a top-level declaration is known by: its
+// own name, or a let's first name.
+func sketchDeclOwner(p syntax.Parsed, d dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.TestDecl as td:
+		syntax.NodeText(p, td.Name)
+	case syntax.LawDecl as ld:
+		syntax.NodeText(p, ld.Name)
+	case syntax.FuncDecl as fd:
+		syntax.NodeText(p, fd.Name)
+	case syntax.VarDecl as vd:
+		match syntax.ViewOf(p.Tree, vd.Spec) {
+		case syntax.VarSpec as vs:
+			if syntax.Len(vs.Names) == 0 {
+				"?"
+			} else {
+				syntax.NodeText(p, syntax.Item(p.Tree, vs.Names, 0))
+			}
+		case _:
+			"?"
+		}
+	case syntax.TypeDecl as td:
+		syntax.NodeText(p, td.Name)
+	case syntax.ContextDecl as cd:
+		syntax.NodeText(p, cd.Name)
+	case _:
+		"?"
+	}
+}
+
+// SplitPinFindings judges files, (path, source) pairs, for Split record
+// literals outside .ergo testdata paths that set a nonzero domain-pin field
+// (WantCount, WantDigest or Total; or Count/Digest). A path<TAB>name row of
+// allowText at allowPath admits one, where name is the literal's Name field
+// or its declaration owner; malformed rows and stale rows are reported too,
+// in file order. A file that does not parse is one finding.
+func SplitPinFindings(files [](string, string), allowText string, allowPath string) []string {
+	let allow = sketchReadAllow(allowPath, allowText)
+	let mut out = allow.problems
+	let mut used = Map[string, bool]{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		if path == "" || !strings.HasSuffix(path, ".ergo") || strings.Contains("/"+path, "/testdata/") {
+			continue
+		}
+		let p = syntax.Parse(src)
+		if p.Failed {
+			out = out.Append("\(path):1:1: cannot parse: \(p.Message)")
+			continue
+		}
+		let lines = syntax.LinesOf(src)
+		let mut hits = []sketchHit{}
+		for d in syntax.TopDecls(p) {
+			let owner = sketchDeclOwner(p, d)
+			sketchSplitPinsInNode(p, d, owner, &hits)
+		}
+		for hit in hits {
+			let key = sketchAllowKey(path, hit.name)
+			if allow.byKey.Get(key) != option.None {
+				used[key] = true
+				continue
+			}
+			let pos = syntax.PositionOf(lines, hit.offset)
+			out = out.Append("\(path):\(pos.Line):\(pos.Column): the split \(hit.name) pins its domain's count or digest; the harness checks that the parts run each case once (AGENTS.md, Tests), or add `\(path)<TAB>\(hit.name)<TAB>reason` to \(allowPath)")
+		}
+	}
+	for key in allow.order {
+		if used.Get(key) == option.None {
+			out = out.Append(sketchStaleRow(allowPath, key))
+		}
+	}
+	out
+}
+
+// SketchTestsHygieneLaw: on seeded .ergo test and law declarations,
+// SketchBuildFindings flags every test or law that runs exec.New("go", ...)
+// without "builds Go because" in its preceding contiguous // doc comment
+// block (a reason in the doc admits it; a comment inside the body, a doc
+// separated by a blank line, another declaration's doc, and a non-go
+// command are no excuse), and SplitPinFindings flags every Split literal
+// with a nonzero WantCount, WantDigest or Total field (zero fields, a
+// Split with no pin, a non-Split record, testdata files and non-.ergo
+// files are no finding). Each allow list admits its listed finding and
+// names a stale row. Mutants: hygiene-sketch-unexplained-build-accepted
+// (an undocumented build goes unreported) and
+// hygiene-sketch-domain-pin-accepted (a Split domain pin goes unreported).
+law SketchTestsHygieneLaw(seed uint64) {
+	let r = rand.Seeded(seed)
+	let suffix = strconv.Itoa(r.IntN(1000))
+	let path = "compiler/sketch/case-" + suffix + ".ergo"
+	let testPath = "compiler/sketch/testdata/case-" + suffix + ".ergo"
+	let otherPath = "compiler/sketch/case-" + suffix + ".txt"
+	let undoc = "Undoc" + suffix
+	let allowed = "Allowed" + suffix
+	let noReason = "NoReason" + suffix
+	let lawUndoc = "LawUndoc" + suffix
+	let bodyComment = "BodyComment" + suffix
+	let blankDoc = "BlankDoc" + suffix
+	let nested = "Nested" + suffix
+	let nonGo = "NonGo" + suffix
+	let buildSrc =
+			"import exec\n" +
+			"\n" +
+			"test " + undoc + " {\n" +
+			"\tlet _ = exec.New(\"go\", []string{\"build\"})\n" +
+			"}\n" +
+			"\n" +
+			"// " + allowed + " builds Go because it must.\n" +
+			"test " + allowed + " {\n" +
+			"\tlet _ = exec.New(\"go\", []string{\"test\"})\n" +
+			"}\n" +
+			"\n" +
+			"// No reason here.\n" +
+			"test " + noReason + " {\n" +
+			"\tlet _ = exec.New(\"go\", []string{\"vet\"})\n" +
+			"}\n" +
+			"\n" +
+			"law " + lawUndoc + "(seed uint64) {\n" +
+			"\tlet _ = exec.New(\"go\", []string{\"run\"})\n" +
+			"\ttrue\n" +
+			"}\n" +
+			"\n" +
+			"test " + bodyComment + " {\n" +
+			"\t// builds Go because a body comment is no doc\n" +
+			"\tlet _ = exec.New(\"go\", []string{\"build\"})\n" +
+			"}\n" +
+			"\n" +
+			"// Doc line.\n" +
+			"\n" +
+			"test " + blankDoc + " {\n" +
+			"\tlet _ = exec.New(\"go\", []string{\"build\"})\n" +
+			"}\n" +
+			"\n" +
+			"test " + nested + " {\n" +
+			"\tif true {\n" +
+			"\t\tlet _ = exec.New(\"go\", []string{\"build\"})\n" +
+			"\t}\n" +
+			"}\n" +
+			"\n" +
+			"test " + nonGo + " {\n" +
+			"\tlet _ = exec.New(\"ls\", []string{\"-l\"})\n" +
+			"}\n"
+	let buildHidden = "test Hidden {\n\tlet _ = exec.New(\"go\", []string{\"build\"})\n}\n"
+	let buildFiles = [](string, string){(testPath, buildHidden), (otherPath, buildSrc), (path, buildSrc)}
+	let allowB = "testdata/builds-go-allow.txt"
+	let buildTail = " builds Go with no `builds Go because` line in its doc comment (AGENTS.md, Tests), or add `"
+	let buildEnd = "<TAB>reason` to " + allowB
+	let wantBuild = []string{
+		path + ":4:10: " + undoc + buildTail + path + "<TAB>" + undoc + buildEnd,
+		path + ":14:10: " + noReason + buildTail + path + "<TAB>" + noReason + buildEnd,
+		path + ":18:10: " + lawUndoc + buildTail + path + "<TAB>" + lawUndoc + buildEnd,
+		path + ":24:10: " + bodyComment + buildTail + path + "<TAB>" + bodyComment + buildEnd,
+		path + ":30:10: " + blankDoc + buildTail + path + "<TAB>" + blankDoc + buildEnd,
+		path + ":35:11: " + nested + buildTail + path + "<TAB>" + nested + buildEnd,
+	}
+	let buildAllowOK = path + "\t" + undoc + "\treason\n"
+	let buildAllowStale = path + "\t" + allowed + "\treason\n"
+	let buildStale = allowB + ": the row " + strconv.Quote(path+" "+allowed) + " admits nothing; remove it"
+	let splitSrc =
+			"let splitA = Split{WantCount: 3, Name: \"PinCount" + suffix + "\"}\n" +
+			"let splitB = Split{WantDigest: \"ab\", Name: \"PinDigest" + suffix + "\"}\n" +
+			"let splitC = Split{Total: 4}\n" +
+			"let splitZ = Split{WantCount: 0, WantDigest: \"\", Total: 0, Name: \"Zero" + suffix + "\"}\n" +
+			"let splitU = Split{Name: \"Unpinned" + suffix + "\", Parts: 2}\n" +
+			"let splitX = Split{X: 1, Y: 2}\n" +
+			"let other = Other{Total: 4}\n" +
+			"test PinTest" + suffix + " {\n" +
+			"\tlet s = Split{Total: 5}\n" +
+			"\tlet _ = s\n" +
+			"}\n" +
+			"func splitFunc() {\n" +
+			"\tlet g = pkg.Split[int]{WantCount: 2}\n" +
+			"\tlet _ = g\n" +
+			"}\n"
+	let splitHidden = "let hidden = Split{WantCount: 3}\n"
+	let splitFiles = [](string, string){(testPath, splitHidden), (otherPath, splitSrc), (path, splitSrc)}
+	let allowS = "testdata/split-pin-allow.txt"
+	let pinTail = " pins its domain's count or digest; the harness checks that the parts run each case once (AGENTS.md, Tests), or add `"
+	let pinEnd = "<TAB>reason` to " + allowS
+	let pinA = "PinCount" + suffix
+	let pinB = "PinDigest" + suffix
+	let pinT = "PinTest" + suffix
+	let wantSplit = []string{
+		path + ":1:20: the split " + pinA + pinTail + path + "<TAB>" + pinA + pinEnd,
+		path + ":2:20: the split " + pinB + pinTail + path + "<TAB>" + pinB + pinEnd,
+		path + ":3:20: the split splitC" + pinTail + path + "<TAB>splitC" + pinEnd,
+		path + ":9:16: the split " + pinT + pinTail + path + "<TAB>" + pinT + pinEnd,
+		path + ":13:25: the split splitFunc" + pinTail + path + "<TAB>splitFunc" + pinEnd,
+	}
+	let splitAllowOK = path + "\t" + pinA + "\treason\n"
+	let splitAllowStale = path + "\tsplitU\treason\n"
+	let splitStale = allowS + ": the row " + strconv.Quote(path+" splitU") + " admits nothing; remove it"
+		slices.Equal(SketchBuildFindings(buildFiles, "", allowB), wantBuild) &&
+		slices.Equal(SketchBuildFindings(buildFiles, buildAllowOK, allowB), slices.Slice(wantBuild, 1, wantBuild.Len())) &&
+		slices.Equal(SketchBuildFindings(buildFiles, buildAllowStale, allowB), slices.Concat(wantBuild, []string{buildStale})) &&
+		slices.Equal(SketchBuildFindings([](string, string){}, "", allowB), []string{}) &&
+		slices.Equal(SplitPinFindings(splitFiles, "", allowS), wantSplit) &&
+		slices.Equal(SplitPinFindings(splitFiles, splitAllowOK, allowS), slices.Slice(wantSplit, 1, wantSplit.Len())) &&
+		slices.Equal(SplitPinFindings(splitFiles, splitAllowStale, allowS), slices.Concat(wantSplit, []string{splitStale})) &&
+		slices.Equal(SplitPinFindings([](string, string){}, "", allowS), []string{})
+}

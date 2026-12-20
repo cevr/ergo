@@ -1,0 +1,59 @@
+// stdcore: std/core's containers on the native route: the slice operations
+// (Len, At, Slice, TakeAt, Append, Reserve, Concat, Repeat), the string
+// length, and the map operations (Get, Put, Delete, Take, Clone) at the
+// empty, one-element and growth edges; every result is folded into the one
+// returned text.
+import core
+import option
+
+// show is a slice with its length in front: "3:4,5,6".
+func show(xs []int) string {
+	let mut out = "\(xs.Len())"
+	for x in xs {
+		out = out + ":" + "\(x)"
+	}
+	out
+}
+
+// get is the value at k, or "none".
+func get(m Map[string, int], k string) string {
+	match core.Get(m, k) {
+	case option.Some as v:
+		"\(v.Value)"
+	case option.None:
+		"none"
+	}
+}
+
+func Main(argc int) string {
+	let mut xs = []int{}
+	for i in 0..argc+4 {
+		xs = xs.Append(i*i - 3)
+	}
+	let n = xs.Len()
+	let at = core.At(xs, 0)
+	let slice = core.Slice[int](xs, 1, n-1)
+	let (second, rest) = core.TakeAt(xs, 1)
+	let grown = core.Reserve(xs, 5).Append(100)
+	let pair = []int{9, 8, 7}
+	let joined = core.Concat(core.Concat(pair, pair), []int{0})
+	let tripled = core.Repeat([]int{2}, 3)
+	let window = "abcdef"[2:5]
+	let textLen = "hello".Len()
+	let mut m = Map[string, int]{}
+	m = core.Put(m, "x", 10)
+	m = core.Put(m, "y", 20)
+	let hadX = get(m, "x")
+	let gone = core.Delete(m, "y")
+	let hasY = get(gone, "y")
+	let keptX = get(gone, "x")
+	let taken, restM = core.Take(core.Clone(m), "x")
+	let mut t = "none"
+	match taken {
+	case option.Some as v:
+		t = "\(v.Value)"
+	case option.None:
+	}
+	let lens = "\(m.Len())/\(gone.Len())/\(restM.Len())/\(core.Clone(m).Len())"
+	"n \(n) at \(at) slice \(show(slice)) take \(second) rest \(show(rest)) grown \(show(grown)) joined \(show(joined)) tripled \(show(tripled)) window \(window) textlen \(textLen) x \(hadX) goneY \(hasY) goneX \(keptX) taken \(t) lens \(lens)"
+}

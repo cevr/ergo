@@ -1,0 +1,49 @@
+import option
+import strings
+import task
+import time
+
+// notPositiveBody is notPositive's native body: the same defect Go's
+// MachineTimerNotPositiveAt panics with, for a machine built from parts
+// (no name, no state text), at the run's time now.
+func notPositiveBody(now duration, wait duration) defects {
+	die "panic: a Machine built from parts: the timer armed at " + time.DurationText(now) + " has In " + time.DurationText(wait) + ", which is not positive; a timer waits a positive duration"
+}
+
+// unfailing is the failure row of a task that only ends or defects.
+type unfailing {}
+
+// defectText is the text of the defect f ends in, or None when f ends
+// without one.
+func defectText(f own func() defects) option.Option[string] {
+	let t = task.Go(func() int fails unfailing defects {
+		f()
+		0
+	})
+	match task.ExitOf(t) {
+	case task.Defected as d:
+		option.Some[string]{Value: d.Reason}
+	case _:
+		option.None
+	}
+}
+
+// NotPositiveAgreesWithGo: notPositiveBody raises the defect its binding
+// raises: both end their task in a defect, and the body's text ends with
+// the binding's (on the Go route the binding's is Go's panic value, which
+// the body's prints after "panic: ", as the native crash does).
+law NotPositiveAgreesWithGo(n int, w int) {
+	let now = time.Times(1ms, ((n%1000)+1000)%1000)
+	let wait = time.Times(1ms, -(((w % 1000) + 1000) % 1000))
+	match defectText(func() defects { notPositiveBody(now, wait) }) {
+	case option.Some[string] as body:
+		match defectText(func() defects { notPositive(now, wait) }) {
+		case option.Some[string] as bound:
+			strings.HasSuffix(body.Value, bound.Value)
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}

@@ -1,0 +1,9 @@
+let onTestDisk = context needs TestAmbient {
+	Files:   NewTestHost(),
+	Writes:  NewTestHost(),
+	Entries: NewTestHost(),
+	Scans:   NewTestHost(),
+	Owns:    NewTestHost(),
+	Pages:   NewTestHost(),
+	Durable: NewTestHost(),
+}

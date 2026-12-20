@@ -1,0 +1,37 @@
+// taskexit: how a task ended, read as a value through ExitOf (a union
+// whose variants take its parameters in another order): its value or its
+// typed failure, and Wait's failure for a value it raised.
+import task
+
+type Odd { N int }
+
+func pick(k int) int fails Odd {
+	if k%2 == 1 {
+		fail Odd{N: k}
+	}
+	k * 10
+}
+
+func describe(e task.Exit[int, Odd]) int {
+	match e {
+	case task.Done[int] as d:
+		d.Value
+	case task.Failed[Odd] as f:
+		-f.Error.N
+	case task.Defected:
+		-1000
+	case task.Stopped:
+		-2000
+	}
+}
+
+func Main(argc int) int {
+	let a = task.Go() { try pick(argc + 1) }
+	let b = task.Go() { try pick(argc) }
+	let w = task.Go() { try pick(argc + 3) }
+	let wv = w.Wait() catch {
+	case Odd as o:
+		-o.N
+	}
+	describe(task.ExitOf(a))*10000 + describe(task.ExitOf(b))*100 + wv
+}

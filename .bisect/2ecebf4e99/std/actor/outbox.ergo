@@ -1,0 +1,410 @@
+import machines
+import option
+import supervise
+import sync
+import task
+import tasks
+import time
+
+// StaleLease is the failure returned by a fenced durable actor store when a caller's lease epoch has been superseded by a newer incarnation.
+type StaleLease {
+	Expected int64,
+	Observed int64,
+}
+
+// TimerAnchor records a durable timer's target deadline using both monotonic (when Active and created in the current runtime clock) and wall-clock timestamps.
+type TimerAnchor {
+	Active       bool,
+	TargetMono   time.Time,
+	TargetWallNS int64,
+}
+
+// NoAnchor returns an inactive TimerAnchor representing no pending durable timer.
+func NoAnchor() TimerAnchor {
+	TimerAnchor{
+		Active:       false,
+		TargetMono:   time.Unix(0, 0),
+		TargetWallNS: 0,
+	}
+}
+
+// AnchorAt constructs an active TimerAnchor for target, preserving any monotonic clock reading held by target alongside its Unix nanosecond wall timestamp.
+func AnchorAt(target time.Time) TimerAnchor {
+	let wallNS = time.UnixSeconds(target)*1000000000 + time.Nanosecond(target)
+	TimerAnchor{
+		Active:       true,
+		TargetMono:   target,
+		TargetWallNS: wallNS,
+	}
+}
+
+// AnchorTimer anchors a relative delay against the current time.Clock reading, returning NoAnchor when delay is not positive.
+func AnchorTimer(delay duration) TimerAnchor needs time.Clock {
+	if delay <= 0s {
+		return NoAnchor()
+	}
+	AnchorAt(time.Add(time.Clock.Now(), delay))
+}
+
+// AnchorFromWallNS reconstructs a cross-process TimerAnchor from persisted Unix nanoseconds for server-upgrade recovery.
+func AnchorFromWallNS(wallNS int64) TimerAnchor {
+	TimerAnchor{
+		Active:       true,
+		TargetMono:   time.Unix(0, wallNS),
+		TargetWallNS: wallNS,
+	}
+}
+
+// DueNow returns the expired-timer sentinel delay recognized by runtime/v1 to fire immediately on recovery without MachineTimerNotPositive.
+func DueNow() duration {
+	duration(int64(noTimer()) + 1)
+}
+
+// RemainingDelay computes the remaining duration until anchor using monotonic readings when available (same-epoch recovery) or wall time across restarts, returning DueNow if expired or noTimer if inactive.
+func RemainingDelay(anchor TimerAnchor) duration needs time.Clock {
+	if !anchor.Active {
+		return noTimer()
+	}
+	let now = time.Clock.Now()
+	let rem = time.Sub(anchor.TargetMono, now)
+	if rem <= 0s {
+		return DueNow()
+	}
+	rem
+}
+
+// RemainingDelayCountsDownFromAnchor: the delay remaining until an
+// anchor shrinks as the clock advances to it and is DueNow once it
+// passed, never the anchor's full delay again.
+test RemainingDelayCountsDownFromAnchor {
+	let clk = time.NewManual(0)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		let anchor = AnchorTimer(10s)
+		clk.Advance(4s)
+		let rem1 = RemainingDelay(anchor)
+		clk.Advance(7s)
+		let rem2 = RemainingDelay(anchor)
+		assert rem1 == 6s && rem2 == DueNow()
+	}
+}
+
+// StartDurableOutbox starts a pure durable actor whose transition save hook receives (prev, next, sig, outbox) atomically before committing live state or delivering outputs.
+func StartDurableOutbox[S, E, O, F, R, W, G, H](m pure machines.Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, recover func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E, outbox []O) fails H needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler {
+	StartDurableOutboxLive(liveOf(m), capacity, sink, recover, save)
+}
+
+// StartDurableOutboxLive is StartDurableOutbox for a LiveMachine whose step or work may raise deliberate defects.
+func StartDurableOutboxLive[S, E, O, F, R, W, G, H](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, recover func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E, outbox []O) fails H needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler {
+	let first = m.Initial
+	try recovering(func() S fails G needs R { try recovered(recover, first) }, func(initial S) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {
+		StartLive(durableOutboxLive(m, initial, save), capacity, sink)
+	})
+}
+
+// SinkWaitsForSave: a durable outbox actor's sink gets an output only
+// after the save of the step that made it returned with that output in its
+// outbox, and never the output of a step whose save failed (workerd's
+// output gate, io/io-gate.h). StartDurableOutbox is StartDurableOutboxLive
+// over liveOf, so this holds for both.
+law SinkWaitsForSave(signals []int) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		sinkAfterSave(signals)
+	}
+}
+
+// saveRefused is the failure of a save that refuses its transition.
+type saveRefused {}
+
+// emitEach emits each signal as its output.
+func emitEach(s int, e int) machines.Decision[int, int] { machines.Emit[int, int]{Next: s + 1, Output: e} }
+
+// sinkAfterSave logs 2o for each output o a save got and 2o+1 for each
+// one the sink got; the save of the last signal, -1, fails, which ends the
+// actor with a defect.
+func sinkAfterSave(signals []int) bool needs time.Scheduler {
+	let log = sync.NewRef[[]int]([]int{})
+	let a = StartDurableOutbox(machines.Machine[int, int, int]{Initial: 0, Step: emitEach, After: untimed, Work: unworked, Exit: unexited}, 1, func(o int) {
+		log.Set(log.Get().Append(2*o + 1))
+	}, func() option.Option[int] { option.None }, func(prev int, next int, sig int, outbox []int) fails saveRefused {
+		if sig < 0 {
+			return saveRefused
+		}
+		for o in outbox {
+			log.Set(log.Get().Append(2 * o))
+		}
+	})
+	let mut want = []int{}
+	for x in signals {
+		let v = ((x % 50) + 50) % 50
+		want = want.Append(2 * v).Append(2*v + 1)
+		a.Send(v) catch {
+		case Stopped:
+			return false
+		}
+	}
+	a.Send(-1) catch {
+	case Stopped:
+		return false
+	}
+	match ExitOf(a) {
+	case Defected:
+		log.Get() == want
+	case _:
+		false
+	}
+}
+
+// SaveReceivesEmittedOutput: a durable outbox actor's save receives the
+// output its step emitted in the outbox argument, and the sink gets the
+// same outputs.
+test SaveReceivesEmittedOutput {
+	with context { time.Scheduler: time.NewManual(0) } {
+		assert saveReceivesEmitted()
+	}
+}
+
+func saveReceivesEmitted() bool needs time.Scheduler {
+	let saved = sync.NewRef[[]int]([]int{})
+	let sunk = sync.NewRef[[]int]([]int{})
+	let a = StartDurableOutbox(machines.Machine[int, int, int]{Initial: 0, Step: emitEach, After: untimed, Work: unworked, Exit: unexited}, 4, func(o int) {
+		sunk.Set(sunk.Get().Append(o))
+	}, func() option.Option[int] { option.None }, func(prev int, next int, sig int, outbox []int) fails saveRefused {
+		if sig < 0 {
+			return saveRefused
+		}
+		for o in outbox {
+			saved.Set(saved.Get().Append(o))
+		}
+	})
+	a.Send(3) catch {
+	case Stopped:
+		return false
+	}
+	a.Send(4) catch {
+	case Stopped:
+		return false
+	}
+	a.Send(-1) catch {
+	case Stopped:
+		return false
+	}
+	match ExitOf(a) {
+	case Defected:
+		saved.Get() == []int{3, 4} && sunk.Get() == []int{3, 4}
+	case _:
+		false
+	}
+}
+
+// RespondWaitsForSave: a caller whose Ask a durable live actor's step
+// answers with Respond gets that answer only once the step's save
+// returned: when the save fails, the caller sees Stopped or NoReply, never
+// the answer of a transition that was not kept (workerd's output gate
+// holds RPC replies, io/io-gate.h). supervised picks SuperviseDurableLive
+// (actor.ergo) over StartDurableOutboxLive: both gate the step.
+law RespondWaitsForSave(v int, supervised bool) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		answered(v, supervised, false) == option.None
+	}
+}
+
+// RespondAfterSave: when the save returns, the caller of a durable live
+// actor gets the answer its step gave.
+law RespondAfterSave(v int, supervised bool) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		answered(v, supervised, true) == option.Some[int]{Value: v}
+	}
+}
+
+// answered asks, through an Address as Start builds one, an actor whose
+// step responds v and whose save returns when keeps, else fails: the
+// answer the caller got, or None for Stopped and NoReply.
+func answered(v int, supervised bool, keeps bool) option.Option[int] needs time.Scheduler {
+	let m = LiveMachine[int, Reply[int, saveRefused], int]{
+		Initial: 0,
+		Step:    func(s int, r Reply[int, saveRefused]) machines.Decision[int, int] defects {
+			Respond(r, v)
+			machines.Stay[int]{Next: s + 1}
+		},
+		After: func(s int) option.Option[machines.Timeout[Reply[int, saveRefused]]] { option.None },
+		Work:  func(s int) option.Option[func(send entry func(e Reply[int, saveRefused])) defects] { option.None },
+		Exit:  func(s int) option.Option[func()] { option.None },
+	}
+	let a = if supervised {
+		SuperviseDurableLive(m, 1, func(o int) {}, tasks.Restart{Limit: 0}, func() option.Option[int] { option.None }, func(prev int, next int, sig Reply[int, saveRefused]) fails saveRefused {
+			if !keeps {
+				return saveRefused
+			}
+		}) catch {
+		case saveRefused:
+			return option.None
+		}
+	} else {
+		StartDurableOutboxLive(m, 1, func(o int) {}, func() option.Option[int] { option.None }, func(prev int, next int, sig Reply[int, saveRefused], outbox []int) fails saveRefused {
+			if !keeps {
+				return saveRefused
+			}
+		})
+	}
+	let got = Ask[Reply[int, saveRefused], int, saveRefused](addressOf(a), func(r Reply[int, saveRefused]) Reply[int, saveRefused] { r }) catch {
+	case _:
+		return option.None
+	}
+	if keeps {
+		a.Stop()
+	}
+	option.Some[int]{Value: got}
+}
+
+// addressOf is the Address of a, as Start builds one.
+func addressOf[S, M, O, F](a Actor[S, M, machines.Decision[S, O], F]) Address[M] {
+	Address[M]{
+		p:    makeActorPeer(a),
+		send: func(msg M) fails Stopped {
+			try a.Send(msg)
+		},
+		step: func(msg M) fails Stopped {
+			let _ = a.Ask(msg) catch {
+			case _:
+				return Stopped
+			}
+		},
+	}
+}
+
+// DeferWaitsForSave: a reply a durable step deferred and a later step of
+// the same actor answers leaves with that later step: once its save
+// returned (keeps), and never when it failed: the caller gets NoReply.
+// An answer given from another task leaves at once (the deferring step
+// was saved before it returned).
+law DeferWaitsForSave(v int, keeps bool) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		deferHeld(v, keeps)
+	}
+}
+
+// deferSig is the signal of deferHeld's actor: an Ask it defers, or the
+// answer to the deferred one.
+type deferSig = deferAsk{R Reply[int, saveRefused]} | deferAnswer{V int}
+
+func deferHeld(v int, keeps bool) bool needs time.Scheduler {
+	let parked = sync.NewRef[option.Option[Reply[int, saveRefused]]](option.None)
+	let m = LiveMachine[int, deferSig, int]{
+		Initial: 0,
+		Step:    func(s int, e deferSig) machines.Decision[int, int] defects {
+			match e {
+			case deferAsk as q:
+				Defer(q.R)
+				parked.Set(option.Some[Reply[int, saveRefused]]{Value: q.R})
+			case deferAnswer as an:
+				match parked.Get() {
+				case option.Some[Reply[int, saveRefused]] as p:
+					Respond(p.Value, an.V)
+				case option.None:
+				}
+			}
+			machines.Stay[int]{Next: s + 1}
+		},
+		After: func(s int) option.Option[machines.Timeout[deferSig]] { option.None },
+		Work:  func(s int) option.Option[func(send entry func(e deferSig)) defects] { option.None },
+		Exit:  func(s int) option.Option[func()] { option.None },
+	}
+	let a = StartDurableOutboxLive(m, 2, func(o int) {}, func() option.Option[int] { option.None }, func(prev int, next int, sig deferSig, outbox []int) fails saveRefused {
+		match sig {
+		case deferAnswer:
+			if !keeps {
+				return saveRefused
+			}
+		case deferAsk:
+		}
+	})
+	let addr = addressOf(a)
+	let asker = task.Go(func() option.Option[int] needs time.Scheduler {
+		let got = Ask[deferSig, int, saveRefused](addr, func(r Reply[int, saveRefused]) deferSig { deferAsk{R: r} }) catch {
+		case _:
+			return option.None
+		}
+		option.Some[int]{Value: got}
+	})
+	let _ = WaitFor(a, func(s int) bool { s >= 1 }) catch {
+	case Stopped:
+		return false
+	}
+	a.Send(deferAnswer{V: v}) catch {
+	case Stopped:
+		return false
+	}
+	let got = asker.Wait()
+	if keeps {
+		a.Stop()
+		return got == option.Some[int]{Value: v}
+	}
+	got == option.None
+}
+
+// SuperviseDurableOutbox runs m with restart recovery and atomic state-plus-outbox save hooks under policy.
+func SuperviseDurableOutbox[S, E, O, F, R, W, G](m pure machines.Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Restart, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E, outbox []O) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler {
+	SuperviseDurableOutboxLive(liveOf(m), capacity, sink, policy, recover, save)
+}
+
+// SuperviseDurableOutboxLive is SuperviseDurableOutbox for a LiveMachine.
+func SuperviseDurableOutboxLive[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy tasks.Restart, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E, outbox []O) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler {
+	let first = m.Initial
+	let sup = supervise.LimitPolicy(policy.Limit)
+	let past = sync.NewRef[[]duration]([]duration{})
+	try recovering(func() S fails G needs R { try recovered(recover, first) }, func(initial S) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {
+		launchLive(durableOutboxLive(m, initial, save), capacity, sink, func() S fails G needs R { try recovered(recover, first) }, policy.Limit, func() duration {
+			waitFromVerdict(supervise.NextRestart(sup, past, 0s))
+		})
+	})
+}
+
+// SuperviseDurableOutboxWith runs m with sliding-window supervision, backoff, recovery, and atomic (prev, next, sig, outbox) transition persistence.
+func SuperviseDurableOutboxWith[S, E, O, F, R, W, G](m pure machines.Machine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy supervise.Supervision, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E, outbox []O) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler | time.Clock {
+	SuperviseDurableOutboxLiveWith(liveOf(m), capacity, sink, policy, recover, save)
+}
+
+// SuperviseDurableOutboxLiveWith is SuperviseDurableOutboxWith for a LiveMachine.
+func SuperviseDurableOutboxLiveWith[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R, policy supervise.Supervision, recover own func() option.Option[S] fails G needs R, save own func(prev S, next S, sig E, outbox []O) fails G needs R) Actor[S, E, machines.Decision[S, O], F] fails G needs R | W | time.Scheduler | time.Clock {
+	let first = m.Initial
+	let active = if policy.Intensity.Max > 0 { 1 } else { 0 }
+	try recovering(func() S fails G needs R { try recovered(recover, first) }, func(initial S) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler | time.Clock {
+		let origin = time.Clock.Now()
+		let past = sync.NewRef[[]duration]([]duration{})
+		launchLive(durableOutboxLive(m, initial, save), capacity, sink, func() S fails G needs R { try recovered(recover, first) }, active, func() duration needs time.Clock {
+			let now = time.Clock.Now().Sub(origin)
+			waitFromVerdict(supervise.NextRestart(policy, past, now))
+		})
+	})
+}
+
+func durableOutboxLive[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, W], initial own S, save own func(prev S, next S, sig E, outbox []O) fails G needs R) LiveMachine[S, E, O, F, R, W] {
+	let step = m.Step
+	LiveMachine[S, E, O, F, R, W]{
+		Initial: initial,
+		Step:    func(s S, e E) machines.Decision[S, O] fails F needs R defects {
+			// The step's replies leave once its save returned (gated).
+			try gated(func() machines.Decision[S, O] fails F needs R defects {
+				let d = try step(s, e)
+				match d {
+				case machines.Enter[S] as en:
+					keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{}) }, s, en.Next, e)
+				case machines.Stay[S] as st:
+					keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{}) }, s, st.Next, e)
+				case machines.Emit[S, O] as em:
+					keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{em.Output}) }, s, em.Next, e)
+				case machines.Tell[S, O] as tl:
+					keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{tl.Output}) }, s, tl.Next, e)
+				case machines.Done[O] as dn:
+					keep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{dn.Output}) }, s, s, e)
+				case machines.Ignore:
+				case machines.Reject:
+				}
+				d
+			})
+		},
+		After: m.After,
+		Work:  m.Work,
+		Exit:  m.Exit,
+	}
+}

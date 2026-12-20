@@ -1,0 +1,4 @@
+{
+  "about": "Mutants of compiler/cmd/testplandump, the Ergo-written plan dump internal/selfhostcheck's testplan agreement test reads. A corpus unit types beside the std packages it names; the plan's deps order is compiler/testplan's (its ledger's testplan-deps-typing-order): store.Canon names a type's origin at the import index the store bound it with, while the typing deps put the prelude and bases first, so OutsideUnitsTypeBesideTheCorpus would read option.Option's origin as the prelude's.",
+  "mutants": []
+}

@@ -1,0 +1,253 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/contentmap
+import compiler/driver
+import compiler/nb2/backend
+import compiler/nb2/emit
+import compiler/nb2/laws
+import compiler/syntax
+import compiler/testexec
+import filepath
+import fs
+import fstest
+import option
+import strings
+
+// nativePlatforms are the platforms the native route links for, each one
+// emit.TargetOf names; a refusal of another platform lists them.
+let nativePlatforms = []string{"linux/amd64", "linux/arm64", "darwin/arm64"}
+
+let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
+
+// NotBuilt is a program build and run do not make an executable of, and
+// why: the direct backend's own refusal (compiler/nb2/backend), or the
+// command's (a platform it does not link, a file it cannot read or write).
+type NotBuilt { Why string }
+
+// refusalText is a native refusal as build and run print it.
+func refusalText(n NotBuilt) string {
+	"native route refused: " + n.Why
+}
+
+// nativeSource is a package as the build reads it to find the program's
+// packages: its import path, its files as the check displays them, and
+// their texts.
+type nativeSource { Path string, Files []string, Texts []string }
+
+// readSources is the package of import path path in dir as the native
+// route reads it: its admitted files, each named as the check displays it.
+func readSources(workDir string, path string, files []string) nativeSource fails NotBuilt needs fs.Files {
+	let mut names = []string{}
+	let mut texts = []string{}
+	for f in files {
+		let text = fs.Files.ReadFile(f) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return NotBuilt{Why: "read file: cannot read \(f)"}
+		}
+		names = names.Append(displayPath(workDir, f))
+		texts = texts.Append(text)
+	}
+	nativeSource{Path: path, Files: names, Texts: texts}
+}
+
+func displayPath(workDir string, full string) string {
+	let prefix = filepath.Clean(workDir) + "/"
+	if strings.HasPrefix(full, prefix) { full[prefix.Len():full.Len()] } else { full }
+}
+
+// importDir is the folder of the package imp that package id of store
+// imports: a discovered package's, its module's folder below the module
+// root, or std's; none when no folder holds it.
+func importDir(store driver.PkgStore, id uint32, imp string, stdDir string) option.Option[string] needs fs.Files {
+	match driver.ResolveImportToPackage(store, id, imp) {
+	case option.Some[uint32] as found:
+		return option.Some[string]{driver.PackageDir(store, found.Value)}
+	case option.None:
+	}
+	let modID = store.PkgModID[int(id)]
+	if modID != driver.NoIndex() {
+		let name = store.ModNames[int(modID)]
+		let dir = store.ModDirs[int(modID)]
+		if imp == name {
+			return option.Some[string]{dir}
+		}
+		if strings.HasPrefix(imp, name+"/") {
+			return option.Some[string]{filepath.Join([]string{dir, strings.TrimPrefix(imp, name+"/")})}
+		}
+	}
+	if stdDir != "" && imp != "prelude" {
+		let cand = filepath.Join([]string{stdDir, imp})
+		if driver.HasErgoFiles(cand) {
+			return option.Some[string]{cand}
+		}
+	}
+	option.None
+}
+
+func importsOf(src nativeSource) []string {
+	let mut files = []bind.File{}
+	for i, text in src.Texts {
+		files = files.Append(bind.File{Name: src.Files[i], Parsed: syntax.Parse(text)})
+	}
+	bind.Imports(files)
+}
+
+// programPackages is the program whose root is store's first package: the
+// root first, then every package its imports reach, from the module or
+// std, each with its folder. An import no folder holds is left out: the
+// check refuses it by name.
+func programPackages(store driver.PkgStore, workDir string, stdDir string) ([]nativeSource, []string) fails NotBuilt needs fs.Files {
+	if driver.PackageCount(store) == uint32(0) {
+		return NotBuilt{Why: "read package: no package to build"}
+	}
+	let root = try readSources(workDir, driver.PackagePath(store, uint32(0)), driver.PackageFiles(store, uint32(0)))
+	let mut out = []nativeSource{root}
+	let mut dirs = []string{driver.PackageDir(store, uint32(0))}
+	let mut seen = Map[string, bool]{}.Put(root.Path, true)
+	let mut at = 0
+	for at < out.Len() {
+		for imp in importsOf(out[at]) {
+			if imp == "prelude" || seen.Get(imp) != option.None {
+				continue
+			}
+			seen[imp] = true
+			match importDir(store, uint32(0), imp, stdDir) {
+			case option.Some[string] as dir:
+				let files = driver.SourcesOf(dir.Value)
+				if files.Len() > 0 {
+					out = out.Append(try readSources(workDir, imp, files))
+					dirs = dirs.Append(dir.Value)
+				}
+			case option.None:
+			}
+		}
+		at = at + 1
+	}
+	(out, dirs)
+}
+
+// programTargets are the check targets of a build of store's first
+// package, with std at stdDir: its folder and the folder of every package of its module its
+// imports reach (std's are the check's own), so the check sees the whole
+// program the build lowers.
+func programTargets(store driver.PkgStore, workDir string, stdDir string) []string fails NotBuilt needs fs.Files {
+	let (_, dirs) = try programPackages(store, workDir, stdDir)
+	let mut out = []string{}
+	for d in dirs {
+		if stdDir == "" || !strings.HasPrefix(d, filepath.Clean(stdDir)+"/") {
+			out = out.Append(d)
+		}
+	}
+	out
+}
+
+// nativeTestProgram is the program and root the nb2 runner judges the
+// package at pkgDir (import path pkgPath in checked, the check's program)
+// in: a package of std itself is loaded as the law tier loads it
+// (laws.LoadPackages, laws.TargetOf), every std package named by its
+// std-relative path, because the check names the package under test by its
+// module path while the types it lowers name it as std imports it, and the
+// runner then refuses "package <name> is not loaded". Any other package,
+// or a std package the law tier cannot load, keeps the check's program.
+func nativeTestProgram(checked load.Program, pkgPath string, pkgDir string, stdDir string) (load.Program, string) needs fs.Files {
+	if stdDir == "" {
+		return (checked, pkgPath)
+	}
+	let cleanStd = filepath.Clean(stdDir)
+	let cleanDir = filepath.Clean(pkgDir)
+	if cleanDir != cleanStd && !strings.HasPrefix(cleanDir, cleanStd+"/") {
+		return (checked, pkgPath)
+	}
+	let l = with context { modcheck.Expander: contentmap.Expanding } {
+		laws.LoadPackages(cleanStd, cleanStd, []string{cleanDir}) catch {
+		case laws.LoadError:
+			return (checked, pkgPath)
+		}
+	}
+	(l.Program, laws.TargetOf(l, cleanStd, cleanDir))
+}
+
+// NativeTestProgramNamesAStdPackageAsLoaded: for a package of std, the
+// root nativeTestProgram hands the nb2 runner is its std-relative name and
+// a package of the program it hands with it; a package outside std keeps
+// the check's program and path as they are.
+law NativeTestProgramNamesAStdPackageAsLoaded(inStd bool) {
+	let mem = fstest.NewMemory()
+	if !laws.MountFixtureStd(mem) {
+		return false
+	}
+	let dir = if inStd { "/std/tasks/set" } else { "/ws/pkg" }
+	mem.MkdirAll(dir) catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile(dir+"/p.ergo", "func One() int { 1 }\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let (prog, root) = with context { fs.Files: mem } {
+		nativeTestProgram(load.EmptyProgram(), "github.com/cevr/ergo/std/tasks/set", dir, "/std")
+	}
+	if !inStd {
+		return root == "github.com/cevr/ergo/std/tasks/set" && prog.Loaded.Len() == 0
+	}
+	let mut held = false
+	for d in prog.Loaded {
+		if d.Path == root {
+			held = true
+		}
+	}
+	root == "tasks/set" && held
+}
+
+// nativeExterns is std's native.externs text, the extern table the direct
+// backend lowers std's host calls with; empty when no std is found.
+func nativeExterns(stdDir string) string needs fs.Files {
+	if stdDir == "" {
+		return ""
+	}
+	fs.Files.ReadFile(filepath.Join([]string{stdDir, "native.externs"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+}
+
+// nativeImage is the executable the direct backend (compiler/nb2/backend)
+// makes of the program the build's check loaded (loaded, the root at
+// import path root), linked with the prebuilt runtime: the check's program
+// goes in as it is, so nothing is checked twice.
+func nativeImage(loaded load.Program, root string, stdDir string, platform string) string fails NotBuilt needs fs.Files {
+	let target = match emit.TargetOf(platform) {
+	case option.Some[emit.Target] as t:
+		t.Value
+	case option.None:
+		return NotBuilt{Why: "link platform: the native route links \(strings.Join(nativePlatforms, ", ")) only, not \(platform)"}
+	}
+	backend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {
+	case backend.Refused as r:
+		return NotBuilt{Why: r.Why}
+	}
+}
+
+// nativeEmitted is the digest of the executable the direct backend makes
+// of the program (nativeImage).
+func nativeEmitted(loaded load.Program, root string, stdDir string, platform string) string fails NotBuilt needs fs.Files {
+	let image = try nativeImage(loaded, root, stdDir, platform)
+	testexec.EmittedDigest([]testexec.EmittedFile{testexec.EmittedFile{Path: "image", Content: image}})
+}
+
+// nativeExecutable builds the program on the native route (nativeImage)
+// and writes it to out, only when the backend built it. A refusal writes
+// nothing.
+func nativeExecutable(loaded load.Program, root string, stdDir string, platform string, out string) fails NotBuilt needs fs.Files | fs.Writes {
+	let image = try nativeImage(loaded, root, stdDir, platform)
+	fs.Writes.MkdirAll(filepath.Dir(out)) catch {
+	case fs.Denied | fs.Failed:
+		return NotBuilt{Why: "write output: cannot create \(filepath.Dir(out))"}
+	}
+	fs.Writes.WriteFileMode(out, image, exeMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return NotBuilt{Why: "write output: cannot write \(out)"}
+	}
+}

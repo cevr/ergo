@@ -1,0 +1,199 @@
+// Package cachekey is the self-hosted driver's cache keys (capstone S5,
+// the pure part; CS4 action keys, the law-verdict and test-result
+// stores). Each key is a pure function of its parts. The host reads that
+// produce the parts (the go command's identity, file contents, the ledger,
+// the environment) belong to the caller. Ported from internal/stage0/build's
+// keyer and buildID and from internal/stage0/lawcache's Key, Framed,
+// Environ and TestResultKey, which stay the reference until the S5 swap.
+// models/warmstamp models the warm answer the action key serves.
+
+import base64
+import hex
+import sha256
+import slices
+import strings
+
+// Field is one named part of an action key.
+type Field { Name string, Value string }
+
+// Fields is the action key of fs, as a package's compile, link or plan
+// key is built: each field written "<len>:<name><len>:<value>", the whole
+// hashed with SHA-256, in hex.
+func Fields(fs []Field) string {
+	let mut b = []string{}
+	for f in fs {
+		b = b.Append("\(f.Name.Len()):" + f.Name + "\(f.Value.Len()):" + f.Value)
+	}
+	hex.Encode(sha256.Sum(strings.Join(b, "")))
+}
+
+// FieldsKeepTheirBounds: moving bytes from one field's value into its
+// name gives another key, because each part carries its length.
+law FieldsKeepTheirBounds(name string, value string) {
+	value.Len() == 0 || Fields([]Field{Field{Name: name, Value: value}}) != Fields([]Field{Field{Name: name + strings.Slice(value, 0, 1), Value: strings.Slice(value, 1, value.Len())}})
+}
+
+// BuildID spells an action key as a Go build ID of parts parts, each the
+// 20-character URL-safe base64 of the key's first 15 bytes, the form
+// cmd/go uses, so the ID has the length of Go's own. A key that is not
+// hex of at least 15 bytes has no build ID: "".
+func BuildID(key string, parts int) string {
+	let raw = hex.Decode(key) catch {
+	case hex.Malformed:
+		return ""
+	}
+	if raw.Len() < 15 {
+		return ""
+	}
+	let part = base64.Encode(base64.URLEncoding, strings.Slice(raw, 0, 15))
+	let mut ids = []string{}
+	for _ in 0..parts {
+		ids = ids.Append(part)
+	}
+	strings.Join(ids, "/")
+}
+
+// BuildIDRejectsShortAndUsesSlash: a key shorter than 15 bytes or
+// malformed hex has no build ID (""), and a valid key of at least 15
+// bytes gives parts equal 20-character segments joined by "/".
+law BuildIDRejectsShortAndUsesSlash(seed string, n uint8) {
+	let digest = sha256.Sum(seed)
+	let fullKey = hex.Encode(digest)
+	let shortLen = int(n % 15)
+	let shortKey = hex.Encode(strings.Slice(digest, 0, shortLen))
+	let parts = int(n%6) + 2
+	let id = BuildID(fullKey, parts)
+	let segs = strings.Split(id, "/")
+	let mut segsOK = segs.Len() == parts
+	for seg in segs {
+		if seg.Len() != 20 || seg != segs[0] {
+			segsOK = false
+		}
+	}
+	let malformedOK = BuildID("z"+fullKey, parts) == ""
+	let shortOK = BuildID(shortKey, parts) == ""
+	segsOK && malformedOK && shortOK
+}
+
+// LawVersion versions the law-verdict store's keys (lawcache.Version).
+let LawVersion = "ergo-lawcache/2"
+
+// LawKey is the key of a law verdict, or of a gate run, whose inputs are
+// parts: LawVersion, then each part, each written "<len>:<part>", hashed.
+func LawKey(parts []string) string {
+	let mut b = []string{}
+	b = b.Append("\(LawVersion.Len()):" + LawVersion)
+	for p in parts {
+		b = b.Append("\(p.Len()):" + p)
+	}
+	hex.Encode(sha256.Sum(strings.Join(b, "")))
+}
+
+// Framed is the hex SHA-256 of parts, each written "<len>:<part>\x00".
+func Framed(parts []string) string {
+	let mut b = []string{}
+	for p in parts {
+		b = b.Append("\(p.Len()):" + p + "\x00")
+	}
+	hex.Encode(sha256.Sum(strings.Join(b, "")))
+}
+
+// FramedMatchesFraming: Framed(parts) is the hex SHA-256 of each part
+// written "<len>:<part>\x00" in order, computed here by streaming the
+// same bytes through a digest instead of joining them first, so the
+// length prefix and the trailing NUL of every part are load-bearing.
+law FramedMatchesFraming(parts []string) {
+	let h = sha256.New()
+	for p in parts {
+		h.Write("\(p.Len()):" + p + "\x00")
+	}
+	Framed(parts) == hex.Encode(h.Digest())
+}
+
+// Environ is the part of an environment (KEY=value entries) that can
+// change a build or a verdict: the GO*, CGO_* and ERGO_* entries, sorted,
+// leaving out skip (the variable naming where a stage report goes, which
+// changes no verdict).
+func Environ(environ []string, skip string) []string {
+	let mut env = []string{}
+	for kv in environ {
+		if strings.HasPrefix(kv, skip+"=") {
+			continue
+		}
+		if strings.HasPrefix(kv, "GO") || strings.HasPrefix(kv, "CGO_") || strings.HasPrefix(kv, "ERGO_") {
+			env = env.Append(kv)
+		}
+	}
+	slices.Sort(env)
+}
+
+// EnvironKeepsBuildVariables: what Environ keeps is sorted, every entry
+// names a Go, cgo or Ergo variable, none is skip, every GO*, CGO_* and
+// ERGO_* entry not matching skip is kept in sorted order regardless of
+// input order, and unrelated variables are dropped.
+law EnvironKeepsBuildVariables(environ []string, skip string, k string, v string) {
+	let env = Environ(environ, skip)
+	let mut ok = true
+	for i, kv in env {
+		if i > 0 && env[i-1] > kv {
+			ok = false
+		}
+		if strings.HasPrefix(kv, skip+"=") {
+			ok = false
+		}
+		if !(strings.HasPrefix(kv, "GO") || strings.HasPrefix(kv, "CGO_") || strings.HasPrefix(kv, "ERGO_")) {
+			ok = false
+		}
+	}
+	let skipName = "ERGO_B_" + skip
+	let cgoKV = "CGO_" + k + "=" + v
+	let ergoKV = "ERGO_A_" + k + "=" + v
+	let goKV = "GO_" + k + "=" + v
+	let skipKV = skipName + "=" + v
+	let otherKV = "OTHER=" + v
+	let desc = Environ([]string{otherKV, goKV, skipKV, ergoKV, cgoKV}, skipName)
+	let asc = Environ([]string{cgoKV, ergoKV, skipKV, goKV, otherKV}, skipName)
+	let want = []string{cgoKV, ergoKV, goKV}
+	ok && desc == want && asc == want
+}
+
+// TestResult is the key of a stored `ergo test` result: the toolchain
+// identity id, the ledger part, the case limit, the arguments and the
+// environment (Environ of environ without skip), framed; "" when id is ""
+// (no go command, so no key).
+func TestResult(id string, ledger string, limit uint64, args []string, environ []string, skip string) string {
+	if id == "" {
+		return ""
+	}
+	let mut parts = []string{"ergo-test-result-1", id, ledger, "\(limit)", "\(args.Len())"}
+	for a in args {
+		parts = parts.Append(a)
+	}
+	let env = Environ(environ, skip)
+	parts = parts.Append("\(env.Len())")
+	for kv in env {
+		parts = parts.Append(kv)
+	}
+	Framed(parts)
+}
+
+// NoToolchainNoKey: without a toolchain identity there is no test-result
+// key, so no stored result is ever replayed for an unknown Go.
+law NoToolchainNoKey(ledger string, args []string) {
+	TestResult("", ledger, 0, args, []string{}, "") == ""
+}
+
+// TestResultCoversInputs: with a non-empty toolchain id, changing id,
+// ledger, limit, args, or an unskipped build variable gives another key,
+// while changing skip-matching or unrelated variables keeps the same key.
+law TestResultCoversInputs(id string, ledger string, limit uint64, args []string, k string, v string) {
+	let baseID = "go-" + id
+	let base = TestResult(baseID, ledger, limit, args, []string{"GO_" + k + "=" + v}, "ERGO_SKIP")
+	let diffID = base != TestResult(baseID+"x", ledger, limit, args, []string{"GO_" + k + "=" + v}, "ERGO_SKIP")
+	let diffLedger = base != TestResult(baseID, ledger+"x", limit, args, []string{"GO_" + k + "=" + v}, "ERGO_SKIP")
+	let diffLimit = base != TestResult(baseID, ledger, limit+1, args, []string{"GO_" + k + "=" + v}, "ERGO_SKIP")
+	let diffArgs = base != TestResult(baseID, ledger, limit, args.Append(v), []string{"GO_" + k + "=" + v}, "ERGO_SKIP")
+	let diffEnv = base != TestResult(baseID, ledger, limit, args, []string{"GO_" + k + "=" + v + "x"}, "ERGO_SKIP")
+	let sameSkip = base == TestResult(baseID, ledger, limit, args, []string{"GO_" + k + "=" + v, "ERGO_SKIP=" + v, "HOME=" + v}, "ERGO_SKIP")
+	base != "" && diffID && diffLedger && diffLimit && diffArgs && diffEnv && sameSkip
+}

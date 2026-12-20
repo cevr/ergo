@@ -1,0 +1,702 @@
+// The pure-Ergo body of runtime/v1/exec.DetachedRun
+// (runtime/v1/exec/exec_pty.go:436-585): one-shot ownership handoff of
+// a detached child's stdin, stdout and stderr pipes, the bytes buffered
+// before Detach, and Close that releases only the pipes not yet taken.
+// detachedRunBody is parameterised by the pipe handle P and the
+// closePipe function that releases one, so the law runs it with the Go
+// Pipe binding and the native route with pipeBody. Its closed flag,
+// identity and buffered bytes live behind a sync.Ref; each pipe slot is
+// a one-place queue.Queue[P], which holds a resource P and Poll hands it
+// out once.
+
+import option
+import queue
+import sync
+
+// detachednativeMeta is the plain-data half of one detached run's state:
+// whether Close ran, the durable identity and the buffered bytes.
+type detachednativeMeta {
+	Closed      bool,
+	Info        Detached,
+	BufferedOut string,
+	BufferedErr string,
+}
+
+// detachedRunBody is a detached run over pipe handle P. Copies share the
+// one metadata ref, and each pipe slot holds at most one untaken pipe.
+type detachedRunBody[P own] {
+	state     sync.Ref[detachednativeMeta],
+	stdin     queue.Queue[P],
+	stdout    queue.Queue[P],
+	stderr    queue.Queue[P],
+	closePipe func(p own P),
+}
+
+// detachednativeSlot is a one-place pipe slot holding v when present.
+func detachednativeSlot[P own](v own option.Option[P]) queue.Queue[P] {
+	let q = queue.New[P](1)
+	match v {
+	case option.Some[P]{Value: p}:
+		q.Push(p) catch {
+		case queue.Closed:
+		}
+	case option.None:
+	}
+	q
+}
+
+// newDetachedRunBody is a detached run with the given identity, buffered
+// stdout and stderr bytes, and any stdin, stdout and stderr pipes.
+func newDetachedRunBody[P own](info Detached, bufferedOut string, bufferedErr string, stdin own option.Option[P], stdout own option.Option[P], stderr own option.Option[P], closePipe own func(p own P)) detachedRunBody[P] {
+	detachedRunBody[P]{
+		state: sync.NewRef[detachednativeMeta](detachednativeMeta{
+			Closed:      false,
+			Info:        info,
+			BufferedOut: bufferedOut,
+			BufferedErr: bufferedErr,
+		}),
+		stdin:     detachednativeSlot[P](stdin),
+		stdout:    detachednativeSlot[P](stdout),
+		stderr:    detachednativeSlot[P](stderr),
+		closePipe: closePipe,
+	}
+}
+
+// detachedRunInfo is DetachedRun.Info: the durable Detached handle,
+// unchanged by Close.
+func detachedRunInfo[P own](d detachedRunBody[P]) Detached {
+	d.state.Get().Info
+}
+
+// detachedRunBufferedStdout is DetachedRun.BufferedStdout: stdout bytes
+// buffered before Detach.
+func detachedRunBufferedStdout[P own](d detachedRunBody[P]) string {
+	d.state.Get().BufferedOut
+}
+
+// detachedRunBufferedStderr is DetachedRun.BufferedStderr: stderr bytes
+// buffered before Detach.
+func detachedRunBufferedStderr[P own](d detachedRunBody[P]) string {
+	d.state.Get().BufferedErr
+}
+
+// detachedRunTakeStdin is DetachedRun.TakeStdin: the stdin pipe once,
+// then None, and None after Close.
+func detachedRunTakeStdin[P own](d detachedRunBody[P]) option.Option[P] {
+	if d.state.Get().Closed {
+		return option.None
+	}
+	d.stdin.Poll()
+}
+
+// detachedRunTakeStdout is DetachedRun.TakeStdout: the stdout pipe once,
+// then None, and None after Close.
+func detachedRunTakeStdout[P own](d detachedRunBody[P]) option.Option[P] {
+	if d.state.Get().Closed {
+		return option.None
+	}
+	d.stdout.Poll()
+}
+
+// detachedRunTakeStderr is DetachedRun.TakeStderr: the stderr pipe once,
+// then None, and None after Close.
+func detachedRunTakeStderr[P own](d detachedRunBody[P]) option.Option[P] {
+	if d.state.Get().Closed {
+		return option.None
+	}
+	d.stderr.Poll()
+}
+
+// detachedRunClose is DetachedRun.Close: the first close marks the run
+// closed and releases each pipe still untaken, in stdin, stdout, stderr
+// order, leaving taken pipes and the detached process alone; a later
+// close does nothing.
+func detachedRunClose[P own](d detachedRunBody[P]) {
+	let first = sync.Modify(d.state, func(st detachednativeMeta) (bool, detachednativeMeta) {
+		if st.Closed {
+			return (false, st)
+		}
+		(true, detachednativeMeta{Closed: true, Info: st.Info, BufferedOut: st.BufferedOut, BufferedErr: st.BufferedErr})
+	})
+	if !first {
+		return
+	}
+	match d.stdin.Poll() {
+	case option.Some[P]{Value: p}:
+		d.closePipe(p)
+	case option.None:
+	}
+	match d.stdout.Poll() {
+	case option.Some[P]{Value: p}:
+		d.closePipe(p)
+	case option.None:
+	}
+	match d.stderr.Poll() {
+	case option.Some[P]{Value: p}:
+		d.closePipe(p)
+	case option.None:
+	}
+}
+
+// detachedRunIntoDetached is DetachedRun.IntoDetached: Info first, then
+// the same close as Close, then the Info taken before it.
+func detachedRunIntoDetached[P own](d detachedRunBody[P]) Detached {
+	let info = detachedRunInfo(d)
+	detachedRunClose(d)
+	info
+}
+
+// detachednativeInfoCode encodes a Detached identity for comparison.
+func detachednativeInfoCode(d Detached) string {
+	"\(d.Pid)|\(d.Start)|\(d.Name)"
+}
+
+// detachednativeTextCode encodes a string with its length first, so
+// newlines and the separator cannot make two values read alike.
+func detachednativeTextCode(s string) string {
+	"\(s.Len()):" + s
+}
+
+// detachednativeOptionPipeCode is an Option[Pipe] as text without
+// consuming it: "none", or the pipe's descriptor (-1 once closed).
+func detachednativeOptionPipeCode(o option.Option[Pipe]) string {
+	match o {
+	case option.Some[Pipe]{Value: p}:
+		"some|\(p.Fd())"
+	case option.None:
+		"none"
+	}
+}
+
+// detachednativeOptionPipeFd is a held pipe's descriptor, or -1 when
+// absent.
+func detachednativeOptionPipeFd(o option.Option[Pipe]) int {
+	match o {
+	case option.Some[Pipe]{Value: p}:
+		p.Fd()
+	case option.None:
+		-1
+	}
+}
+
+// detachednativePipeWriteCode writes data to h and encodes the result.
+func detachednativePipeWriteCode(h Pipe, data string) string {
+	h.Write(data) catch {
+	case Failed as f:
+		return "wfail|\(f.Name)|\(f.Reason)"
+	case Unsupported:
+		return "wother"
+	}
+	"ok"
+}
+
+// detachednativePipeReadCode reads from h and encodes the result.
+func detachednativePipeReadCode(h Pipe) string {
+	let text = h.Read() catch {
+	case Failed as f:
+		return "rfail|\(f.Name)|\(f.Reason)"
+	case Unsupported:
+		return "rother"
+	}
+	"r|\(text.Len()):" + text
+}
+
+// detachednativePipeStep runs one Pipe operation on a held pipe and gives
+// the pipe back: kind 0 Fd, 1 Write data, 2 Read.
+func detachednativePipeStep(p own option.Option[Pipe], kind int, data string) (option.Option[Pipe], string) {
+	match p {
+	case option.Some[Pipe]{Value: h}:
+		let code = if kind == 0 {
+			"fd|\(h.Fd())"
+		} else if kind == 1 {
+			detachednativePipeWriteCode(h, data)
+		} else {
+			detachednativePipeReadCode(h)
+		}
+		(option.Some[Pipe]{Value: h}, code)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+// detachednativeHoldPipe combines a previously held pipe with one just
+// taken: a stream keeps one pipe, and two at once is a failure.
+func detachednativeHoldPipe(h own option.Option[Pipe], v own option.Option[Pipe]) (option.Option[Pipe], bool) {
+	match h {
+	case option.Some[Pipe]{Value: old}:
+		match v {
+		case option.Some[Pipe]{Value: fresh}:
+			old.Close()
+			(option.Some[Pipe]{Value: fresh}, false)
+		case option.None:
+			(option.Some[Pipe]{Value: old}, true)
+		}
+	case option.None:
+		(v, true)
+	}
+}
+
+// detachednativeCloseHeld closes a held pipe if present.
+func detachednativeCloseHeld(o own option.Option[Pipe]) {
+	match o {
+	case option.Some[Pipe]{Value: p}:
+		p.Close()
+	case option.None:
+	}
+}
+
+// detachednativeReattachCode observes whether descriptor fd is still open
+// in m: "open" when a duplicate can be taken and closed, or the failure
+// when it cannot.
+func detachednativeReattachCode(m MemorySessions, fd int) string {
+	if fd < 0 {
+		return "none"
+	}
+	let p = m.ReattachPipe(fd) catch {
+	case Failed as f:
+		return "failed|\(f.Name)|\(f.Reason)"
+	case Denied, Unsupported:
+		return "other"
+	}
+	p.Close()
+	"open"
+}
+
+// detachednativeGoMeta runs one Info/Buffered operation on a live Go
+// DetachedRun (or answers "none" once consumed).
+func detachednativeGoMeta(cur own option.Option[DetachedRun], kind int) (option.Option[DetachedRun], string) {
+	match cur {
+	case option.Some[DetachedRun]{Value: d}:
+		let code = if kind == 0 {
+			"info|" + detachednativeInfoCode(d.Info())
+		} else if kind == 1 {
+			"out|" + detachednativeTextCode(d.BufferedStdout())
+		} else {
+			"err|" + detachednativeTextCode(d.BufferedStderr())
+		}
+		(option.Some[DetachedRun]{Value: d}, code)
+	case option.None:
+		(option.None, "none")
+	}
+}
+
+// detachednativeGoTake runs TakeStdin (stream 0), TakeStdout (1) or
+// TakeStderr (2) on a live Go DetachedRun and returns the pipe taken.
+func detachednativeGoTake(cur own option.Option[DetachedRun], stream int) (option.Option[DetachedRun], option.Option[Pipe], bool) {
+	match cur {
+	case option.Some[DetachedRun]{Value: d}:
+		let taken = if stream == 0 {
+			d.TakeStdin()
+		} else if stream == 1 {
+			d.TakeStdout()
+		} else {
+			d.TakeStderr()
+		}
+		(option.Some[DetachedRun]{Value: d}, taken, true)
+	case option.None:
+		(option.None, option.None, false)
+	}
+}
+
+// detachednativeGoClose consumes a live Go DetachedRun with Close.
+func detachednativeGoClose(cur own option.Option[DetachedRun]) option.Option[DetachedRun] {
+	match cur {
+	case option.Some[DetachedRun]{Value: d}:
+		d.Close()
+		option.None
+	case option.None:
+		option.None
+	}
+}
+
+// detachednativeGoInto consumes a live Go DetachedRun with IntoDetached
+// and encodes the Detached it gives; false when already consumed.
+func detachednativeGoInto(cur own option.Option[DetachedRun]) (option.Option[DetachedRun], string, bool) {
+	match cur {
+	case option.Some[DetachedRun]{Value: d}:
+		let info = d.IntoDetached()
+		(option.None, detachednativeInfoCode(info), true)
+	case option.None:
+		(option.None, "none", false)
+	}
+}
+
+// detachednativeStreamAftermath checks one stream after Close or
+// IntoDetached: taken pipes stay open and untaken pipes close, on the
+// pure body and on Go's DetachedRun alike.
+func detachednativeStreamAftermath(pM MemorySessions, gM MemorySessions, pOpt option.Option[Pipe], gOpt option.Option[Pipe], fd int) bool {
+	if detachednativeOptionPipeCode(pOpt) != detachednativeOptionPipeCode(gOpt) {
+		return false
+	}
+	let takenOpen = detachednativeOptionPipeCode(pOpt) != "none" && detachednativeOptionPipeFd(pOpt) >= 0
+	let pAttach = detachednativeReattachCode(pM, fd)
+	let gAttach = detachednativeReattachCode(gM, fd)
+	if pAttach != gAttach {
+		return false
+	}
+	if takenOpen {
+		pAttach == "open"
+	} else {
+		pAttach != "open"
+	}
+}
+
+// detachednativeAftermath checks all three streams after close.
+func detachednativeAftermath(pM MemorySessions, gM MemorySessions, pIn option.Option[Pipe], pOut option.Option[Pipe], pErr option.Option[Pipe], gIn option.Option[Pipe], gOut option.Option[Pipe], gErr option.Option[Pipe], inFd int, outFd int, errFd int) bool {
+	detachednativeStreamAftermath(pM, gM, pIn, gIn, inFd) && detachednativeStreamAftermath(pM, gM, pOut, gOut, outFd) && detachednativeStreamAftermath(pM, gM, pErr, gErr, errFd)
+}
+
+// detachednativePreamble checks one full handoff: stdout taken before
+// Close stays open, and stdin and stderr left untaken close. It runs
+// every time the law is called, whatever ops draws.
+func detachednativePreamble() bool {
+	let pM = NewMemorySessions([]string{"cat"})
+	let gM = NewMemorySessions([]string{"cat"})
+	let pRun = pM.StartInteractive(New("cat", []string{}), Streams{Stdout: ToCaller, Stderr: ToCaller}) catch {
+	case NotFound, Denied, Failed:
+		return false
+	}
+	let gRun = gM.StartInteractive(New("cat", []string{}), Streams{Stdout: ToCaller, Stderr: ToCaller}) catch {
+	case NotFound, Denied, Failed:
+		return false
+	}
+	pRun.WriteStdin("pre\n") catch {
+	case Failed:
+		return false
+	}
+	gRun.WriteStdin("pre\n") catch {
+	case Failed:
+		return false
+	}
+	let pDr = pRun.Detach() catch {
+	case Failed:
+		return false
+	}
+	let gDr = gRun.Detach() catch {
+	case Failed:
+		return false
+	}
+	let pIn = pDr.TakeStdin()
+	let pOut = pDr.TakeStdout()
+	let pErr = pDr.TakeStderr()
+	let inFd = detachednativeOptionPipeFd(pIn)
+	let outFd = detachednativeOptionPipeFd(pOut)
+	let errFd = detachednativeOptionPipeFd(pErr)
+	if pDr.Info() != gDr.Info() || pDr.BufferedStdout() != gDr.BufferedStdout() || pDr.BufferedStderr() != gDr.BufferedStderr() {
+		return false
+	}
+	let pure = newDetachedRunBody[Pipe](pDr.Info(), pDr.BufferedStdout(), pDr.BufferedStderr(), pIn, pOut, pErr, func(p own Pipe) { p.Close() })
+	pDr.Close()
+	if detachedRunBufferedStdout(pure) != gDr.BufferedStdout() {
+		return false
+	}
+	let pureOut = detachedRunTakeStdout(pure)
+	let goOut = gDr.TakeStdout()
+	if detachednativeOptionPipeCode(pureOut) != detachednativeOptionPipeCode(goOut) {
+		return false
+	}
+	detachedRunClose(pure)
+	gDr.Close()
+	let ok = detachednativeStreamAftermath(pM, gM, option.None, option.None, inFd) &&
+		detachednativeStreamAftermath(pM, gM, pureOut, goOut, outFd) &&
+		detachednativeStreamAftermath(pM, gM, option.None, option.None, errFd)
+	detachednativeCloseHeld(pureOut)
+	detachednativeCloseHeld(goOut)
+	ok
+}
+
+// DetachedRunBodyAgreesWithGo: each drawn step (Info, BufferedStdout,
+// BufferedStderr, TakeStdin, TakeStdout, TakeStderr, Close, IntoDetached,
+// a held Pipe Fd/Write/Read, or closing the held stdin) run on
+// detachedRunBody[Pipe] and on Go's NewMemorySessions
+// StartInteractive(...).Detach() gives the same answer, and after Close
+// or IntoDetached the taken pipes stay open while untaken pipes close,
+// observed through ReattachPipe on both sessions. A fixed preamble runs
+// the same handoff for every case.
+law DetachedRunBodyAgreesWithGo(ops []uint8) {
+	if !detachednativePreamble() {
+		return false
+	}
+	let mode = if ops.Len() > 0 {
+		int(ops[0]) % 4
+	} else {
+		0
+	}
+	let outSink = if mode%2 == 0 {
+		ToCaller
+	} else {
+		Discard
+	}
+	let errSink = if mode/2 == 0 {
+		ToCaller
+	} else {
+		Discard
+	}
+	let hasOut = mode%2 == 0
+	let pM = NewMemorySessions([]string{"cat"})
+	let gM = NewMemorySessions([]string{"cat"})
+	let pRun = pM.StartInteractive(New("cat", []string{}), Streams{Stdout: outSink, Stderr: errSink}) catch {
+	case NotFound, Denied, Failed:
+		return false
+	}
+	let gRun = gM.StartInteractive(New("cat", []string{}), Streams{Stdout: outSink, Stderr: errSink}) catch {
+	case NotFound, Denied, Failed:
+		return false
+	}
+	if ops.Len() > 1 && ops[1]%2 == 0 {
+		pRun.WriteStdin("pre\n") catch {
+		case Failed:
+			return false
+		}
+		gRun.WriteStdin("pre\n") catch {
+		case Failed:
+			return false
+		}
+	}
+	let pDr = pRun.Detach() catch {
+	case Failed:
+		return false
+	}
+	let gDr = gRun.Detach() catch {
+	case Failed:
+		return false
+	}
+	let wantInfo = detachednativeInfoCode(pDr.Info())
+	let wantOut = detachednativeTextCode(pDr.BufferedStdout())
+	let wantErr = detachednativeTextCode(pDr.BufferedStderr())
+	if wantInfo != detachednativeInfoCode(gDr.Info()) || wantOut != detachednativeTextCode(gDr.BufferedStdout()) || wantErr != detachednativeTextCode(gDr.BufferedStderr()) {
+		return false
+	}
+	let pIn0 = pDr.TakeStdin()
+	let pOut0 = pDr.TakeStdout()
+	let pErr0 = pDr.TakeStderr()
+	let inFd = detachednativeOptionPipeFd(pIn0)
+	let outFd = detachednativeOptionPipeFd(pOut0)
+	let errFd = detachednativeOptionPipeFd(pErr0)
+	let pure = newDetachedRunBody[Pipe](pDr.Info(), pDr.BufferedStdout(), pDr.BufferedStderr(), pIn0, pOut0, pErr0, func(p own Pipe) { p.Close() })
+	pDr.Close()
+	if "info|"+detachednativeInfoCode(detachedRunInfo(pure)) != "info|"+wantInfo || "out|"+detachednativeTextCode(detachedRunBufferedStdout(pure)) != "out|"+wantOut || "err|"+detachednativeTextCode(detachedRunBufferedStderr(pure)) != "err|"+wantErr {
+		return false
+	}
+	let mut goDr option.Option[DetachedRun] = option.Some[DetachedRun]{Value: gDr}
+	let mut pureIn option.Option[Pipe] = option.None
+	let mut pureOut option.Option[Pipe] = option.None
+	let mut pureErr option.Option[Pipe] = option.None
+	let mut goIn option.Option[Pipe] = option.None
+	let mut goOut option.Option[Pipe] = option.None
+	let mut goErr option.Option[Pipe] = option.None
+	let mut closed = false
+	let mut inputClosed = false
+	let mut pendingOut = 0
+	for b in ops {
+		let n = int(b)
+		let kind = n % 12
+		let pick = n / 12
+		if kind == 0 || kind == 1 || kind == 2 {
+			let pc = if kind == 0 {
+				"info|" + detachednativeInfoCode(detachedRunInfo(pure))
+			} else if kind == 1 {
+				"out|" + detachednativeTextCode(detachedRunBufferedStdout(pure))
+			} else {
+				"err|" + detachednativeTextCode(detachedRunBufferedStderr(pure))
+			}
+			if closed {
+				let want = if kind == 0 {
+					"info|" + wantInfo
+				} else if kind == 1 {
+					"out|" + wantOut
+				} else {
+					"err|" + wantErr
+				}
+				if pc != want {
+					return false
+				}
+			} else {
+				let (nextGo, gc) = detachednativeGoMeta(goDr, kind)
+				goDr = nextGo
+				if pc != gc {
+					return false
+				}
+			}
+		}
+		if kind >= 3 && kind <= 5 {
+			let stream = kind - 3
+			let pureTaken = if stream == 0 {
+				detachedRunTakeStdin(pure)
+			} else if stream == 1 {
+				detachedRunTakeStdout(pure)
+			} else {
+				detachedRunTakeStderr(pure)
+			}
+			if closed {
+				if detachednativeOptionPipeCode(pureTaken) != "none" {
+					return false
+				}
+				detachednativeCloseHeld(pureTaken)
+			} else {
+				let (nextGo, goTaken, live) = detachednativeGoTake(goDr, stream)
+				goDr = nextGo
+				if !live {
+					return false
+				}
+				if detachednativeOptionPipeCode(pureTaken) != detachednativeOptionPipeCode(goTaken) {
+					return false
+				}
+				if stream == 0 {
+					let (np, okp) = detachednativeHoldPipe(pureIn, pureTaken)
+					let (ng, okg) = detachednativeHoldPipe(goIn, goTaken)
+					pureIn = np
+					goIn = ng
+					if !okp || !okg {
+						return false
+					}
+				} else if stream == 1 {
+					let (np, okp) = detachednativeHoldPipe(pureOut, pureTaken)
+					let (ng, okg) = detachednativeHoldPipe(goOut, goTaken)
+					pureOut = np
+					goOut = ng
+					if !okp || !okg {
+						return false
+					}
+				} else {
+					let (np, okp) = detachednativeHoldPipe(pureErr, pureTaken)
+					let (ng, okg) = detachednativeHoldPipe(goErr, goTaken)
+					pureErr = np
+					goErr = ng
+					if !okp || !okg {
+						return false
+					}
+				}
+			}
+		}
+		if kind == 6 {
+			let stdinTaken = detachednativeOptionPipeCode(pureIn) != "none"
+			goDr = detachednativeGoClose(goDr)
+			detachedRunClose(pure)
+			if !stdinTaken {
+				inputClosed = true
+			}
+			if !closed {
+				closed = true
+				if !detachednativeAftermath(pM, gM, pureIn, pureOut, pureErr, goIn, goOut, goErr, inFd, outFd, errFd) {
+					return false
+				}
+			} else {
+				if !detachednativeAftermath(pM, gM, pureIn, pureOut, pureErr, goIn, goOut, goErr, inFd, outFd, errFd) {
+					return false
+				}
+			}
+		}
+		if kind == 7 {
+			if !closed {
+				let (nextGo, gc, live) = detachednativeGoInto(goDr)
+				goDr = nextGo
+				let stdinTaken = detachednativeOptionPipeCode(pureIn) != "none"
+				let info = detachedRunIntoDetached(pure)
+				let pc = detachednativeInfoCode(info)
+				if !live || pc != gc || pc != wantInfo {
+					return false
+				}
+				if !stdinTaken {
+					inputClosed = true
+				}
+				closed = true
+				if !detachednativeAftermath(pM, gM, pureIn, pureOut, pureErr, goIn, goOut, goErr, inFd, outFd, errFd) {
+					return false
+				}
+			} else {
+				let info = detachedRunIntoDetached(pure)
+				if detachednativeInfoCode(info) != wantInfo {
+					return false
+				}
+			}
+		}
+		if kind >= 8 && kind <= 10 {
+			let stream = pick % 3
+			let op = kind - 8
+			let data = "d\(pick % 5)\n"
+			let canRead = stream == 0 || inputClosed || stream == 1 && pendingOut > 0
+			if op != 2 || canRead {
+				let pc0 = if stream == 0 {
+					detachednativeOptionPipeCode(pureIn)
+				} else if stream == 1 {
+					detachednativeOptionPipeCode(pureOut)
+				} else {
+					detachednativeOptionPipeCode(pureErr)
+				}
+				let gc0 = if stream == 0 {
+					detachednativeOptionPipeCode(goIn)
+				} else if stream == 1 {
+					detachednativeOptionPipeCode(goOut)
+				} else {
+					detachednativeOptionPipeCode(goErr)
+				}
+				if pc0 != gc0 {
+					return false
+				}
+				if stream == 0 {
+					let (np, codeP) = detachednativePipeStep(pureIn, op, data)
+					let (ng, codeG) = detachednativePipeStep(goIn, op, data)
+					pureIn = np
+					goIn = ng
+					if codeP != codeG {
+						return false
+					}
+					if op == 1 && codeP == "ok" && hasOut {
+						pendingOut = 1
+					}
+				} else if stream == 1 {
+					let (np, codeP) = detachednativePipeStep(pureOut, op, data)
+					let (ng, codeG) = detachednativePipeStep(goOut, op, data)
+					pureOut = np
+					goOut = ng
+					if codeP != codeG {
+						return false
+					}
+					if op == 2 {
+						pendingOut = 0
+					}
+				} else {
+					let (np, codeP) = detachednativePipeStep(pureErr, op, data)
+					let (ng, codeG) = detachednativePipeStep(goErr, op, data)
+					pureErr = np
+					goErr = ng
+					if codeP != codeG {
+						return false
+					}
+				}
+			}
+		}
+		if kind == 11 {
+			let hadStdin = detachednativeOptionPipeCode(pureIn) != "none"
+			detachednativeCloseHeld(pureIn)
+			pureIn = option.None
+			detachednativeCloseHeld(goIn)
+			goIn = option.None
+			if hadStdin {
+				inputClosed = true
+				pendingOut = 0
+			}
+		}
+	}
+	if !closed {
+		let stdinTaken = detachednativeOptionPipeCode(pureIn) != "none"
+		goDr = detachednativeGoClose(goDr)
+		detachedRunClose(pure)
+		if !stdinTaken {
+			inputClosed = true
+		}
+		closed = true
+		if !detachednativeAftermath(pM, gM, pureIn, pureOut, pureErr, goIn, goOut, goErr, inFd, outFd, errFd) {
+			return false
+		}
+	}
+	goDr = detachednativeGoClose(goDr)
+	detachednativeCloseHeld(pureIn)
+	detachednativeCloseHeld(pureOut)
+	detachednativeCloseHeld(pureErr)
+	detachednativeCloseHeld(goIn)
+	detachednativeCloseHeld(goOut)
+	detachednativeCloseHeld(goErr)
+	true
+}

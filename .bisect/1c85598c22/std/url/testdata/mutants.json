@@ -1,0 +1,103 @@
+{
+  "about": "Mutants of std url, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-escape-keeps-slash",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2 (fk8-escape-keeps-slash, moved from examples/address-routes)",
+      "file": "std/url/url.ergo",
+      "decl": "Escape",
+      "from": "strings.ReplaceAll(QueryEscape(s), \"+\", \"%20\")",
+      "to": "strings.ReplaceAll(strings.ReplaceAll(QueryEscape(s), \"+\", \"%20\"), \"%2F\", \"/\")",
+      "rule": "Escape writes only unreserved bytes and escapes, so a slash inside a segment stays escaped.",
+      "killers": [
+        "std/url:law:UnescapeInvertsEscape"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-escape-space-plus",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/url/url.ergo",
+      "decl": "Escape",
+      "from": "strings.ReplaceAll(QueryEscape(s), \"+\", \"%20\")",
+      "to": "QueryEscape(s)",
+      "rule": "Escape writes a space as %20, not the query form's '+'.",
+      "killers": [
+        "std/url:law:UnescapeInvertsEscape"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-unescape-drops-byte",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2 (fk8-unescape-drops-byte, moved from examples/address-routes)",
+      "file": "std/url/url.ergo",
+      "decl": "Unescape",
+      "from": "\t\t\tb.WriteByte(unhex(s[i+1])<<4 | unhex(s[i+2]))\n\t\t\ti = i + 3\n\t\t} else {\n\t\t\tb.WriteByte(c)\n\t\t\ti = i + 1",
+      "to": "\t\t\ti = i + 3\n\t\t} else {\n\t\t\tb.WriteByte(c)\n\t\t\ti = i + 1",
+      "rule": "Unescape reads back what Escape writes.",
+      "killers": [
+        "std/url:law:UnescapeInvertsEscape"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-unescape-strict",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/url/url.ergo",
+      "decl": "Unescape",
+      "from": "if c == '%' && i+2 < s.Len() && ishex(s[i+1]) && ishex(s[i+2]) {",
+      "to": "if c == '%' && i+2 < s.Len() {",
+      "rule": "A '%' with no two hex digits after it stays as written.",
+      "killers": [
+        "std/url:law:UnescapeKeepsBadEscapes"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "url-addr-text-compresses-first-short-run",
+      "origin": "wf10 W-STD-HTTP-ORIGIN-OFF-GOSTD",
+      "file": "std/url/url.ergo",
+      "decl": "AddrText",
+      "from": "\t\t\t\tif l >= 2 && l > zeroLen {\n",
+      "to": "\t\t\t\tif l >= 2 && zeroLen == 0 {\n",
+      "rule": "RFC 5952 section 4.2.3: :: compresses the longest run of two or more zero groups, not an earlier shorter run.",
+      "killers": [
+        "std/url:law:AddrTextIsCanonical"
+      ]
+    },
+    {
+      "name": "url-addr-text-keeps-leading-zero",
+      "origin": "wf10 W-STD-HTTP-ORIGIN-OFF-GOSTD",
+      "file": "std/url/url.ergo",
+      "decl": "writeHex16",
+      "from": "\tif x >= uint16(0x10) {\n\t\tb.WriteByte(hexLower[int((x>>uint16(4))&uint16(0xf))])\n\t}",
+      "to": "\tb.WriteByte(hexLower[int((x>>uint16(4))&uint16(0xf))])",
+      "rule": "RFC 5952 section 4.1: leading zeros in each 16-bit hex field must be suppressed.",
+      "killers": [
+        "std/url:law:AddrTextIsCanonical"
+      ]
+    },
+    {
+      "name": "sm2-encode-name-raw",
+      "origin": "wf10 STD-SURVEY SM2",
+      "file": "std/url/url.ergo",
+      "from": "\t\tb.WriteString(escape(p.Name, queryMode))",
+      "to": "\t\tb.WriteString(p.Name)",
+      "rule": "url.EncodeQuery escapes each name, so ParseQuery reads its pairs back (law QueryRoundTrips only).",
+      "killers": [
+        "std/url:law:QueryRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/url:law:QueryRoundTrips"
+        ]
+      }
+    },
+    {"name":"sm2-dot-segment-kept","origin":"wf10 STD-SURVEY SM2","file":"std/url/url.ergo","from":"\t\tif elem == \".\" {\n\t\t\tfirst = false\n\t\t} else if","to":"\t\tif elem == \"\\x00\" {\n\t\t\tfirst = false\n\t\t} else if","rule":"Resolve removes each '.' segment (RFC 3986 5.2.4).","killers":["std/url:law:ResolveRemovesDotSegments"],"anchor":{"tests":["std/url:law:ResolveRemovesDotSegments"]}},
+    {"name":"sm2-ipv4-literal-kept","origin":"wf10 STD-SURVEY SM2","file":"std/url/url.ergo","from":"if try addrKind(literal) == 4 {","to":"if try addrKind(literal) == 5 {","rule":"A bracketed IPv4 address is not an IP literal: Go refuses it.","killers":["std/url:law:HostPortAndLiteralRules"],"anchor":{"tests":["std/url:law:HostPortAndLiteralRules"]}},
+    {"name":"sm2-path-space-plus","origin":"wf10 STD-SURVEY SM2","file":"std/url/url.ergo","from":"\t\tif c == ' ' && mode == queryMode {\n\t\t\tb.WriteByte('+')","to":"\t\tif c == ' ' {\n\t\t\tb.WriteByte('+')","rule":"Only a query writes a space as '+'; a path segment writes %20, as Go's PathEscape.","killers":["std/url:law:PathEscapeWritesSegmentBytes"],"anchor":{"tests":["std/url:law:PathEscapeWritesSegmentBytes"]}},
+    {"name":"sm2-rawpath-dropped","origin":"wf10 STD-SURVEY SM2","file":"std/url/url.ergo","from":"Path: path, RawPath: if escape(path, pathMode) == rest { \"\" } else { rest },","to":"Path: path, RawPath: \"\",","rule":"A path written other than its default escaping keeps its text in RawPath, so Text writes it as written.","killers":["std/url:law:ParseKeepsRawPath"],"anchor":{"tests":["std/url:law:ParseKeepsRawPath"]}},
+    {"name":"sm2-semicolon-pair-kept","origin":"wf10 STD-SURVEY SM2","file":"std/url/url.ergo","from":"if key == \"\" || strings.IndexByte(key, ';') >= 0 {","to":"if key == \"\" {","rule":"A query pair that holds a ';' is dropped, as Go drops it.","killers":["std/url:law:ParseQueryDropsSemicolonPairs"],"anchor":{"tests":["std/url:law:ParseQueryDropsSemicolonPairs"]}},
+    {"name":"sm2-strict-colons-off","origin":"wf10 STD-SURVEY SM2","file":"std/url/url.ergo","from":"let i = if last != first && scheme != \"http\" && scheme != \"https\" { last } else { first }","to":"let i = if last != first { last } else { first }","rule":"An http or https host keeps its first colon as the port's (Go's urlstrictcolons default), so http://a:1:2/ is refused.","killers":["std/url:law:HostPortAndLiteralRules"],"anchor":{"tests":["std/url:law:HostPortAndLiteralRules"]}}
+  ]
+}

@@ -1,0 +1,31 @@
+// package prog
+
+// eqnone: an Option of a record that holds a Map compared with None
+// (std/workflow ApplyCreate's st.runs.Get(id) != option.None). Against a
+// variant with no fields, equality is a test of the tag: the payload, and
+// the Map inside it, is never compared; an operand with an effect is
+// still evaluated once, left to right (NB2-SYNC-REF-IN-STORE-LOSES-WRITES).
+import option
+
+type R { m Map[string, int], n int }
+
+type Log { s string }
+
+func pick(runs Map[string, R], log mut Log, k string) Option[R] {
+	log.s = log.s + k
+	runs.Get(k)
+}
+
+func Main(argc int) string {
+	let mut runs = Map[string, R]{}
+	let mut m0 = Map[string, int]{}
+	m0["x"] = 1
+	runs["a"] = R{m: m0, n: 1}
+	let some = runs.Get("a")
+	let none = runs.Get("b")
+	let mut log = Log{s: ""}
+	let e1 = pick(runs, &log, "a") != option.None
+	let e2 = option.None == pick(runs, &log, "b")
+	let e3 = (pick(runs, &log, "c") == option.None) == (pick(runs, &log, "a") == option.None)
+	"\(some != option.None) \(none != option.None) \(option.None == none) \(some == option.None) | \(e1) \(e2) \(e3) log \(log.s) argc \(argc)"
+}

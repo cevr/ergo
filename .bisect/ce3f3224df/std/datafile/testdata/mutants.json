@@ -1,0 +1,53 @@
+{
+  "about": "Mutants of std datafile, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "datafile-join-keeps-left-elements",
+      "origin": "wf10 DATAFILE-A-JSON-FILE-IMPORTS-AS-TYPED-DECLARATIONS",
+      "file": "std/datafile/datafile.ergo",
+      "decl": "Join",
+      "from": "\t\t[]Shape{a.Elem[0].Join(b.Elem[0])}\n",
+      "to": "\t\ta.Elem\n",
+      "rule": "Join joins two lists' element shapes; keeping the left one's makes Join(a, b) and Join(b, a) differ.",
+      "killers": [
+        "std/datafile:law:ShapeJoinIsIdempotentCommutativeAndAssociative"
+      ]
+    },
+    {
+      "name": "datafile-shapeof-float-is-int",
+      "origin": "wf10 DATAFILE-A-JSON-FILE-IMPORTS-AS-TYPED-DECLARATIONS",
+      "file": "std/datafile/datafile.ergo",
+      "decl": "ShapeOf",
+      "from": "\tcase Float:\n\t\tShape{..datafileBottom, Floats: true}\n",
+      "to": "\tcase Float:\n\t\tShape{..datafileBottom, Ints: true}\n",
+      "rule": "ShapeOf of a float is the float kind; an Ints shape does not admit the float it was taken from.",
+      "killers": [
+        "std/datafile:law:EveryValueFitsItsShape"
+      ]
+    },
+    {
+      "name": "datafile-join-absent-key-required",
+      "origin": "wf10 DATAFILE-A-JSON-FILE-IMPORTS-AS-TYPED-DECLARATIONS",
+      "file": "std/datafile/datafile.ergo",
+      "decl": "datafileJoinFields",
+      "from": "\t\t\tout = out.Append(Field{..f, Optional: true})\n",
+      "to": "\t\t\tout = out.Append(Field{..f, Optional: f.Optional})\n",
+      "rule": "A key one side of a join lacks is Optional, so the object without it still fits the joined shape.",
+      "killers": [
+        "std/datafile:law:FitsSurvivesAJoin"
+      ]
+    },
+    {
+      "name": "datafile-fieldname-leading-digit",
+      "origin": "wf10 DATAFILE-A-JSON-FILE-IMPORTS-AS-TYPED-DECLARATIONS",
+      "file": "std/datafile/datafile.ergo",
+      "decl": "FieldName",
+      "from": "\t\treturn \"F\" + out.Text()\n",
+      "to": "\t\treturn out.Text()\n",
+      "rule": "A key that starts with a digit gives a field name with F before it: an identifier cannot start with a digit.",
+      "killers": [
+        "std/datafile:law:FieldNamesAreDistinctIdentifiers"
+      ]
+    }
+  ]
+}

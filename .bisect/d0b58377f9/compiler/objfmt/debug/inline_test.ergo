@@ -1,0 +1,27 @@
+// FramesAtNamesInlinedCalls: at an address whose line-table file carries
+// one inline site, FramesAt is the inlined body's frame (named by the
+// definition whose span holds its position) then the caller's site,
+// innermost first. The flat frame alone would name no site. Kills
+// debug-inline-frames-flat alone.
+test FramesAtNamesInlinedCalls {
+	let mut obs = NewObs()
+	let _ = AddDef(&obs, Def{Sym: "q.body", Id: "q.body", Hash: "", Rev: "", File: "body.ergo", Line: uint32(3), Col: uint32(1), EndLine: uint32(9), EndCol: uint32(1)})
+	let sites = []InlineSite{InlineSite{File: "caller.ergo", Line: uint32(4), Col: uint32(5)}}
+	let name = InlineName("body.ergo", sites)
+	let img = Image{
+		FuncName:  []string{"q.outer"},
+		FuncAddr:  []uint64{uint64(0x1000)},
+		FuncSize:  []uint64{uint64(0x40)},
+		Lines:     Lines{Addr: []uint64{uint64(0x1000), uint64(0x1040)}, File: []string{name, ""}, Line: []uint32{uint32(5), uint32(0)}, Col: []uint32{uint32(7), uint32(0)}, Stmt: []bool{true, false}, End: []bool{false, true}},
+		Frames:    Frames{Start: []uint64{}, End: []uint64{}, CodeAlign: []uint64{}, DataAlign: []int{}, Init: [][]byte{}, Instr: [][]byte{}},
+		Obs:       obs,
+		BuildId:   []byte{},
+		BuildIdAt: -1,
+	}
+	let got = FramesAt(img, uint64(0x1004))
+	let want = []Frame{
+		Frame{Func: "q.body", Def: "q.body", File: "body.ergo", Line: uint32(5), Col: uint32(7), Ok: true},
+		Frame{Func: "q.outer", Def: "q.outer", File: "caller.ergo", Line: uint32(4), Col: uint32(5), Ok: true},
+	}
+	assert got == want
+}

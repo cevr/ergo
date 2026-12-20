@@ -1,0 +1,8 @@
+func Main(argc int) int {
+	let m = -9223372036854775807 - argc
+	let n = 0 - argc
+	let q = m / n
+	let r = m % n
+	let s = int8(-128) / int8(n)
+	q + r + int(s)
+}

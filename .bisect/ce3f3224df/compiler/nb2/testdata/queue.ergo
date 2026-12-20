@@ -1,0 +1,74 @@
+// queue is an oracle program for queue.Queue and queue.OpenQueue,
+// runtime handles (NB2-EXTERN): Push, Offer (Full, Closed), Pop, Poll,
+// Len, Cap and End (Slide is in std/queue's laws: the Go route
+// lowers a call of it by the text path, which nb2agree refuses). nb2 has one task, so it never pushes to a full
+// queue or pops an open empty one (those park). nb2agree runs it with
+// -pkg queue=….
+import queue
+
+func offerText(q queue.Queue[int], v int) string {
+	q.Offer(v) catch {
+	case queue.Full:
+		return "full"
+	case queue.Closed:
+		return "closed"
+	}
+	"in"
+}
+
+func pushText(q queue.Queue[int], v int) string {
+	q.Push(v) catch {
+	case queue.Closed:
+		return "closed"
+	}
+	"in"
+}
+
+func popText(q queue.Queue[int]) string {
+	let v = q.Pop() catch {
+	case queue.Closed:
+		return "closed"
+	}
+	"\(v)"
+}
+
+func pollText(q queue.Queue[int]) string {
+	match q.Poll() {
+	case Some as s:
+		"\(s.Value)"
+	case None:
+		"none"
+	}
+}
+
+func openOffer(o queue.OpenQueue[string], v string) string {
+	o.Offer(v) catch {
+	case queue.Full:
+		return "full"
+	}
+	"in"
+}
+
+func ints(n int) queue.Queue[int] { queue.New[int](n) }
+
+func words(n int) queue.OpenQueue[string] { queue.NewOpen[string](n) }
+
+// Main writes what the queues did.
+func Main(argc int) string {
+	let q = ints(2)
+	let a = pushText(q, argc)
+	let b = offerText(q, 2)
+	let c = offerText(q, 3)
+	let n = q.Len()
+	let d = popText(q)
+	let e = pollText(q)
+	let f = pollText(q)
+	q.End()
+	let i = pushText(q, 9)
+	let j = offerText(q, 9)
+	let k = popText(q)
+	let o = words(1)
+	o.Push("x")
+	let m = openOffer(o, "y")
+	"\(a) \(b) \(c) \(n) \(d) \(e) \(f) \(i) \(j) \(k) \(q.Cap()) \(o.Pop()) \(o.Len()) \(m)\n"
+}

@@ -1,0 +1,39 @@
+import compiler/check/bind
+import compiler/syntax
+import dense
+import option
+
+// assignedOnly is whether the name id is the whole target of a plain
+// assignment (x = v, or one name of (x, y) = v): it writes the local and
+// reads nothing of it, so it is no use of it (the Go checker's unused
+// rule; a let mut that is only written is declared and not used).
+func assignedOnly(p syntax.Parsed, ps bind.Parents, f int, id dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(p.Tree, id) != syntax.KIdent {
+		return false
+	}
+	let mut child = id
+	let mut tuple = false
+	for {
+		let up = match dense.Unpack(bind.ParentOf(ps, bind.PNodeOf(ps, f, child))) {
+		case option.Some{Value: n}:
+			let (_, row) = bind.RowOf(ps, n)
+			syntax.NodeAt(p.Tree, row)
+		case option.None:
+			return false
+		}
+		match syntax.ViewOf(p.Tree, up) {
+		case syntax.ParenExpr:
+			child = up
+		case syntax.TupleExpr:
+			if tuple {
+				return false
+			}
+			tuple = true
+			child = up
+		case syntax.AssignStmt as a:
+			return a.Lhs == child && syntax.TokText(p, a.Tok) == "="
+		case _:
+			return false
+		}
+	}
+}

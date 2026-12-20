@@ -1,0 +1,9 @@
+// stage0opt OPT4b: an extern go whose target has no package path names a
+// Go builtin, and the call lowers to the builtin itself (lower/calls.go,
+// check/builtin.go).
+extern go cap func room[T](xs []T) int
+
+func Main(argc int) string {
+	let xs = []int{1, 2, 3}
+	if room(xs) >= 3 { "ok\n" } else { "FAIL \(room(xs))\n" }
+}

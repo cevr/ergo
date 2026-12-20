@@ -1,0 +1,41 @@
+// stdbase64: std/base64 (Ergo source) on the native route: Encode and
+// Decode in both alphabets over the empty text, every padding length and
+// every byte value; decode round trips; CR and LF skipped; the Malformed
+// offset of each bad text, folded into one text.
+import base64
+
+func rt(e base64.Encoding, s string) string {
+	let enc = base64.Encode(e, s)
+	let dec = base64.Decode(e, enc) catch { case base64.Malformed as m: return "r\(m.Offset)" }
+	if dec == s { enc } else { "!" + enc }
+}
+
+func dec(e base64.Encoding, s string) string {
+	base64.Decode(e, s) catch { case base64.Malformed as m: return "m\(m.Offset)" }
+}
+
+func Main(argc int) string {
+	let mut all = MakeSlice[byte](0)
+	for i in 0..256 {
+		all = all.Append(byte((i*7 + argc) & 0xff))
+	}
+	let bytes = all.Text()
+	let samples = []string{"", "f", "fo", "foo", "foob", "fooba", "foobar", bytes, "\x00\x01\xfe\xff", "any carnal pleasure."}
+	let mut round = ""
+	for s in samples {
+		round = round + " " + rt(base64.StdEncoding, s) + "," + rt(base64.URLEncoding, s)
+	}
+	let bad = []string{"", "\r\n", "A", "AA", "AAA", "AA==", "AB==", "ABC=", "AAA===", "=AAA", "A=AA", "AA=x", "TW!u", "TW\r\nFu", "+/==", "-_==", "A\nB"}
+	let mut malformed = ""
+	for s in bad {
+		malformed = malformed + " " + dec(base64.StdEncoding, s) + "," + dec(base64.URLEncoding, s)
+	}
+	let mut quanta = ""
+	for n in 0..13 {
+		quanta = quanta + " " + dec(base64.StdEncoding, "AAAAAAAAAAAA"[0:n])
+	}
+	let stdSpecial = base64.Encode(base64.StdEncoding, "\xfb\xff\xfe")
+	let cross = dec(base64.URLEncoding, stdSpecial) + "|" + dec(base64.StdEncoding, base64.Encode(base64.URLEncoding, "\xfb\xff\xfe"))
+	let empty = base64.Encode(base64.StdEncoding, "") + ":" + base64.Encode(base64.URLEncoding, "")
+	"encode \(base64.Encode(base64.StdEncoding, "abc"))/\(base64.Encode(base64.URLEncoding, "\xfb\xff\xfe")) round\(round) bad\(malformed) lens \(base64.Encode(base64.StdEncoding, bytes).Len())/\(base64.Encode(base64.URLEncoding, bytes).Len()) quanta\(quanta) cross \(cross) empty \(empty)"
+}

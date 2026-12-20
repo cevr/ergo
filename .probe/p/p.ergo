@@ -1,0 +1,24 @@
+// Package p probes calls whose callee or receiver type is first interned by the call.
+
+type Pair[A, B] { L A, R B }
+
+func apply[T, U](x T, f func(v T) U) U { f(x) }
+
+func pick[T](x T, f func() T) T { f() }
+
+func Left[A, B](q Pair[A, B]) A { q.L }
+
+test Trailing {
+	let w = pick(Pair[uint16, string]{L: uint16(3), R: "a"}) { Pair[uint16, string]{L: uint16(4), R: "b"} }
+	assert w.L == uint16(4) && w.R == "b"
+}
+
+test Method {
+	let q = Pair[int8, bool]{L: int8(-2), R: true}
+	assert q.Left() == int8(-2)
+}
+
+test Apply {
+	let z = apply(uint32(7), func(v uint32) Pair[uint32, uint8] { Pair[uint32, uint8]{L: v, R: uint8(1)} })
+	assert z.L == uint32(7)
+}

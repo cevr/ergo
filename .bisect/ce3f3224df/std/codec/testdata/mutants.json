@@ -1,0 +1,37 @@
+{
+  "about": "Mutants of std codec, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "gx10-codec-bytes-lost",
+      "origin": "wf10 GX10",
+      "file": "std/codec/codec.ergo",
+      "from": "record(e, StringEvent{V: utf8.String(b)})",
+      "to": "record(e, StringEvent{V: \"\"})",
+      "rule": "std codec (GX10): StringBytes records the String event of the string its bytes spell (law StringBytesRecordsString).",
+      "killers": [
+        "std/codec:law:StringBytesRecordsString"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codec:law:StringBytesRecordsString"
+        ]
+      }
+    },
+    {
+      "name": "gx12-replay-bytes-lost",
+      "origin": "wf10 GX12",
+      "file": "std/codec/codec.ergo",
+      "from": "{ appendText(into, try r.String()) }",
+      "to": "{ appendText(into, \"\") }",
+      "rule": "stdlib.md codec (GX12): a Replay's StringBytes adds the string event's bytes (law StringBytesReplaysString).",
+      "killers": [
+        "std/codec:law:StringBytesReplaysString"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codec:law:StringBytesReplaysString"
+        ]
+      }
+    }
+  ]
+}

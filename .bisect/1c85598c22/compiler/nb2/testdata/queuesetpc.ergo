@@ -1,0 +1,48 @@
+// setpc: two members of a Set, one waits for the other.
+import queue
+import tasks
+
+type Odd { N int }
+
+func feed(q queue.Queue[int], base int) fails Odd {
+	for i in 0..4 {
+		q.Push(i + base) catch {
+		case queue.Closed:
+			return Odd{N: i}
+		}
+	}
+	q.End()
+}
+
+func double(q queue.Queue[int], out queue.Queue[int]) fails Odd {
+	for v in q.Values() {
+		out.Push(v * 2) catch {
+		case queue.Closed:
+			return Odd{N: v}
+		}
+	}
+}
+
+func Main(argc int) int {
+	let q = queue.New[int](1)
+	let out = queue.New[int](8)
+	let set = tasks.NewSet[Odd](tasks.FailFast)
+	tasks.Go(set) { try double(q, out) } catch {
+	case tasks.Closed:
+		return -1
+	}
+	tasks.Go(set) { try feed(q, argc) } catch {
+	case tasks.Closed:
+		return -2
+	}
+	set.Wait() catch {
+	case Odd as o:
+		return -10 - o.N
+	}
+	out.End()
+	let mut s = 0
+	for v in out.Values() {
+		s = s*10 + v
+	}
+	s
+}

@@ -1,0 +1,1051 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/perceus
+import slices
+
+func rcIns(op uint8, d int, a int, b int, c int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""}
+}
+
+func mkDup(loc int) mir.Ins       { rcIns(mir.ODup, -1, loc, -1, -1) }
+func mkDrop(loc int) mir.Ins      { rcIns(mir.ODrop, -1, loc, -1, -1) }
+func mkLabel(lbl int) mir.Ins     { rcIns(mir.OLabel, -1, lbl, -1, -1) }
+func mkJump(lbl int) mir.Ins      { rcIns(mir.OJump, -1, lbl, -1, -1) }
+func mkMove(d int, a int) mir.Ins { rcIns(mir.OMove, d, a, -1, -1) }
+
+// insertUnwindSiteOp reports whether ins is a call or a defect-capable
+// operation whose unscheduling site rc.Insert records in Func.UnwindSites.
+func insertUnwindSiteOp(ins mir.Ins) bool {
+	let op = ins.Op
+	if op == mir.ODefect || op == mir.OIndex || op == mir.OSub || op == mir.OConv {
+		return true
+	}
+	if op == mir.OBin {
+		return ins.C == mir.BDiv || ins.C == mir.BRem || ins.C == mir.BShl || ins.C == mir.BShr
+	}
+	op == mir.OCall || op == mir.OExt || op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall
+}
+
+// insertUnwindPinned is which counted locals f pins with OLocalRef (the
+// frame owns what the slot holds for its whole life).
+func insertUnwindPinned(f mir.Func, counted []bool) []bool {
+	let nl = counted.Len()
+	let mut pinned = newBoolVec(nl)
+	for ins in f.Code {
+		if ins.Op == mir.OLocalRef && ins.A >= 0 && ins.A < nl && counted[ins.A] {
+			pinned[ins.A] = true
+		}
+	}
+	pinned
+}
+
+// insertUnwindSlots is the ascending list of counted local indices.
+func insertUnwindSlots(counted []bool) []int {
+	let mut out = []int{}
+	for i in 0..counted.Len() {
+		if counted[i] {
+			out = out.Append(i)
+		}
+	}
+	out
+}
+
+// insertUnwindMutArgs is the counted locals ins passes at mut parameter
+// slots of an internal OCall: the callee owns them during the call until
+// it returns and writes back.
+func insertUnwindMutArgs(funcs []mir.Func, ins mir.Ins, counted []bool) []int {
+	let mut out = []int{}
+	if ins.Op != mir.OCall {
+		return out
+	}
+	let muts = calleeMuts(funcs, ins)
+	for i, x in ins.Xs {
+		if i < muts.Len() && muts[i] && x >= 0 && x < counted.Len() && counted[x] && !slices.Contains(out, x) {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+// insertUnwindLiveAt is LiveAcross(k): the counted locals the caller owns
+// across ins, from liveAfter (pre-RC liveness after ins), the dead-borrowed
+// operands that still have a caller drop after ins, and the pinned counted
+// locals. ins's own result locals (def, plus uninit: a two-exit call's C
+// and SSA mut outputs), a dead consumed call argument that moved into the
+// callee, and moved internal-call mut arguments are excluded.
+func insertUnwindLiveAt(ins mir.Ins, liveAfter []uint64, borrowed []int, consumed []int, pinned []bool, counted []bool, moved []int, uninit []int) []int {
+	let d = insDef(ins)
+	let mut out = []int{}
+	for l in 0..counted.Len() {
+		if !counted[l] || l == d || slices.Contains(uninit, l) || slices.Contains(moved, l) {
+			continue
+		}
+		let live = liveAt(liveAfter, 0, l)
+		let deadBorrow = slices.Contains(borrowed, l) && !live
+		let mut owned = live || deadBorrow || pinned[l]
+		if slices.Contains(consumed, l) && !live && !slices.Contains(borrowed, l) {
+			owned = false
+		}
+		if owned {
+			out = out.Append(l)
+		}
+	}
+	out
+}
+
+// insertSsaSite is one site found while walking an SSA function backward.
+type insertSsaSite { Block int, Locals []int }
+
+// insertSsaUnwindSites computes UnwindSites for SSA form f from its
+// pre-RC liveness (the same block sets insertFuncSSA uses), pairing the
+// sites found in block order with the one instruction each became in the
+// post-RC code out.
+func insertSsaUnwindSites(funcs []mir.Func, f mir.Func, out mir.Func, counted []bool, pinned []bool, work mut int) []mir.UnwindSite {
+	let (bs, at) = mir.Blocks(f)
+	let nb = bs.Len()
+	let nl = f.Locals.Len()
+	if nb == 0 || nl == 0 {
+		return []mir.UnwindSite{}
+	}
+	let w = perceus.BitWords(nl)
+	let mut reach = newBoolVec(nb)
+	reach[0] = true
+	let mut grew = true
+	for grew {
+		grew = false
+		for bi, blk in bs {
+			if !reach[bi] || blk.End <= blk.Start {
+				continue
+			}
+			for l in mir.Succs(f.Code[blk.End-1]) {
+				if l >= 0 && l < at.Len() && at[l] >= 0 && !reach[at[l]] {
+					reach[at[l]] = true
+					grew = true
+				}
+			}
+		}
+	}
+	let mut liveIn = zeroWords(nb*w, work)
+	let mut freeIn = zeroWords((nb+1)*w, work)
+	let mut liveOut = zeroWords(nb*w, work)
+	let mut outV = zeroWords(w, work)
+	let mut cur = zeroWords(w, work)
+	let mut freeV = zeroWords(w, work)
+	let mut flips = []int{}
+	let mut changed = true
+	for changed {
+		changed = false
+		let mut bi = nb - 1
+		for bi >= 0 {
+			if !reach[bi] {
+				bi = bi - 1
+				continue
+			}
+			let blk = bs[bi]
+			if blk.End <= blk.Start {
+				bi = bi - 1
+				continue
+			}
+			let termIdx = blk.End - 1
+			let term = f.Code[termIdx]
+			let two = isTwoExit(term)
+			let termOuts = if two { mir.OutsAt(f, termIdx) } else { []int{} }
+			perceus.BitClearRange(&outV, 0, w)
+			*work = *work + w
+			let ss = mir.Succs(term)
+			for k, l in ss {
+				let sb = if l >= 0 && l < at.Len() { at[l] } else { -1 }
+				let eargs = if k == 0 { f.EdgeA[termIdx] } else { f.EdgeB[termIdx] }
+				let edgeKill = if two && k == 0 { []int{term.D}.Concat(termOuts) } else if two && k == 1 { []int{term.C}.Concat(termOuts) } else { termOuts }
+				if sb >= 0 {
+					orWordsExcept(&outV, freeIn, sb*w, w, edgeKill, work)
+				}
+				for a in eargs {
+					if a >= 0 && a < nl && counted[a] && !slices.Contains(edgeKill, a) {
+						let _ = setLive(&outV, a, work)
+					}
+				}
+			}
+			copyWords(&cur, 0, outV, 0, w, work)
+			let mut i = termIdx
+			for i >= blk.Start {
+				walkBackSSA(f, i, two && i == termIdx, counted, &cur, false, &flips, work)
+				i = i - 1
+			}
+			copyWords(&freeV, 0, cur, 0, w, work)
+			if blk.Label >= 0 && blk.Label < f.LabelParams.Len() {
+				for p in f.LabelParams[blk.Label] {
+					if p >= 0 && p < nl {
+						let _ = clearLive(&freeV, p, work)
+					}
+				}
+			}
+			if !sameWords(cur, 0, liveIn, bi*w, w) || !sameWords(freeV, 0, freeIn, bi*w, w) || !sameWords(outV, 0, liveOut, bi*w, w) {
+				changed = true
+				copyWords(&liveIn, bi*w, cur, 0, w, work)
+				copyWords(&freeIn, bi*w, freeV, 0, w, work)
+				copyWords(&liveOut, bi*w, outV, 0, w, work)
+			}
+			bi = bi - 1
+		}
+	}
+	let mut found = []insertSsaSite{}
+	for bi, blk in bs {
+		if !reach[bi] || blk.End <= blk.Start {
+			continue
+		}
+		let termIdx = blk.End - 1
+		let two = isTwoExit(f.Code[termIdx])
+		copyWords(&cur, 0, liveOut, bi*w, w, work)
+		let mut rev = []insertSsaSite{}
+		let mut i = termIdx
+		for i >= blk.Start {
+			let ins = f.Code[i]
+			if insertUnwindSiteOp(ins) {
+				let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
+				let borrowed = movedOut(f, funcs, i, filterCounted(insBorrowsIn(f, funcs, ins), counted))
+				let callTwo = (ins.Op == mir.OCall || ins.Op == mir.OCallClo || ins.Op == mir.OIfaceCall) && ins.B >= 0
+				let mut uninit = slices.Clone(mir.OutsAt(f, i))
+				if ins.D >= 0 {
+					uninit = uninit.Append(ins.D)
+				}
+				if callTwo && ins.C >= 0 {
+					uninit = uninit.Append(ins.C)
+				}
+				let lv = insertUnwindLiveAt(ins, cur, borrowed, consumed, pinned, counted, insertUnwindMutArgs(funcs, ins, counted), uninit)
+				rev = rev.Append(insertSsaSite{Block: bi, Locals: lv})
+			}
+			walkBackSSA(f, i, two && i == termIdx, counted, &cur, false, &flips, work)
+			i = i - 1
+		}
+		let mut j = rev.Len() - 1
+		for j >= 0 {
+			found = found.Append(rev[j])
+			j = j - 1
+		}
+	}
+	let mut sites = []mir.UnwindSite{}
+	let mut si = 0
+	for atIns, ins in out.Code {
+		if insertUnwindSiteOp(ins) && si < found.Len() {
+			sites = sites.Append(mir.UnwindSite{Block: found[si].Block, Ins: atIns, LiveLocals: found[si].Locals})
+			si = si + 1
+		}
+	}
+	sites
+}
+
+func countInt(xs []int, v int) int {
+	let mut n = 0
+	for x in xs {
+		if x == v {
+			n = n + 1
+		}
+	}
+	n
+}
+
+func filterCounted(xs []int, counted []bool) []int {
+	let nl = counted.Len()
+	let mut out = []int{}
+	for x in xs {
+		if x >= 0 && x < nl && counted[x] {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+func uniqueInts(a []int, b []int) []int {
+	let mut out = []int{}
+	for x in a {
+		if !slices.Contains(out, x) {
+			out = out.Append(x)
+		}
+	}
+	for x in b {
+		if !slices.Contains(out, x) {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+// Insert inserts Perceus ODup and ODrop operations into every function of p.
+// Its read-only parameters are lent first (Borrows): a caller keeps
+// what it lends, the callee counts none of it.
+func Insert(p mir.Program) mir.Program {
+	let lent = Borrows(p)
+	let mut fs = []mir.Func{}
+	for f in lent {
+		fs = fs.Append(InsertFuncIn(p.Types, lent, f))
+	}
+	mir.Program{..p, Funcs: fs}
+}
+
+// InsertFunc inserts Perceus ODup and ODrop operations into f.
+func InsertFunc(t mir.Table, f mir.Func) mir.Func {
+	insertFunc(t, []mir.Func{}, f)
+}
+
+// InsertFuncIn inserts Perceus ODup and ODrop operations into f within a
+// program whose post-Borrows functions are lent.
+func InsertFuncIn(t mir.Table, lent []mir.Func, f mir.Func) mir.Func {
+	insertFunc(t, lent, f)
+}
+
+func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {
+	let mut work = 0
+	insertFuncWork(t, funcs, f, &work)
+}
+
+// InsertFuncWork is f with its counts inserted, as Insert gives it in a
+// program whose functions are funcs, and the words the pass wrote into
+// its live sets: linear in f's instructions (law LiveSetWordsGrowLinearly).
+func InsertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func) (mir.Func, int) {
+	let mut work = 0
+	let out = insertFuncWork(t, funcs, f, &work)
+	(out, work)
+}
+
+// liveSetWords is the live-set words InsertFuncWork writes for a function
+// of m strings, all live across a branch and read on each arm, in both
+// forms (pre-SSA and SSA): about 3m instructions and m locals.
+func liveSetWords(m int) int {
+	let mut locals = []int{mir.TInt}
+	let mut code = []mir.Ins{}
+	for i in 1..m+1 {
+		locals = locals.Append(mir.TString)
+		code = code.Append(rcIns(mir.OStr, i, 0, -1, -1))
+	}
+	let cond = m + 1
+	let acc = m + 2
+	locals = locals.Append(mir.TBool).Append(mir.TString)
+	code = code.Append(rcIns(mir.OBin, cond, 0, 0, mir.BNe)).Append(rcIns(mir.OBranch, -1, cond, 0, 1)).Append(mkLabel(0)).Append(mkMove(acc, 1))
+	for i in 2..m+1 {
+		code = code.Append(rcIns(mir.OBin, acc, acc, i, mir.BAdd))
+	}
+	code = code.Append(rcIns(mir.ORet, -1, acc, -1, -1)).Append(mkLabel(1)).Append(mkMove(acc, m))
+	for i in 1..m {
+		code = code.Append(rcIns(mir.OBin, acc, i, acc, mir.BAdd))
+	}
+	code = code.Append(rcIns(mir.ORet, -1, acc, -1, -1))
+	let f = mir.Func{..mir.NewFunc("wide", 1, locals, mir.TString, []int{}, code, 2), MutArgs: []bool{false}}
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{"s"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let ssa = mir.ProgramToSSA(p)
+	let (_, pre) = InsertFuncWork(p.Types, p.Funcs, f)
+	let (_, post) = InsertFuncWork(ssa.Types, ssa.Funcs, ssa.Funcs[0])
+	pre + post
+}
+
+// LiveSetWordsGrowLinearly: the words the counting pass writes into its
+// live sets grow with a function's size, not with its size times its
+// locals: doubling a function (instructions and locals alike) at most
+// doubles them, give or take a block's set.
+law LiveSetWordsGrowLinearly() {
+	let a = liveSetWords(64)
+	let b = liveSetWords(128)
+	let c = liveSetWords(256)
+	b <= 2*a+64 && c <= 2*b+64
+}
+
+// insertFuncWork walks each block's live set back once, logging the bits
+// each instruction flips, then forward, unflipping them: the set after
+// every instruction without a copy per instruction.
+func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.Func {
+	if f.Code.Len() == 0 {
+		return f
+	}
+	if f.SSA {
+		let out = insertFuncSSA(t, funcs, f, work)
+		let counted = countedLocals(t, f)
+		let pinned = insertUnwindPinned(f, counted)
+		let sites = insertSsaUnwindSites(funcs, f, out, counted, pinned, work)
+		let out2 = mir.Func{..out, UnwindSlots: insertUnwindSlots(counted), UnwindSites: sites}
+		return markUniqueSetIndex(funcs, out2)
+	}
+	let g = buildCFG(f)
+	let lv = computeLiveness(t, f, g, work)
+	let w = lv.words
+	let nl = f.Locals.Len()
+	let counted = countedLocals(t, f)
+	let pinned = insertUnwindPinned(f, counted)
+	let mut sites = []mir.UnwindSite{}
+	let mut cur = zeroWords(w, work)
+	let mut locals = slices.Clone(f.Locals)
+	let mut labels = f.Labels
+	let mut code = []mir.Ins{}
+	let mut trampolines = [][]mir.Ins{}
+
+	// Drop unused counted parameters at function entry (before any entry label).
+	if g.blocks.Len() > 0 {
+		for p in 0..f.Params {
+			if p < nl && counted[p] && !isMutParam(f, p) && !liveAt(lv.liveIn, 0, p) {
+				code = code.Append(mkDrop(p))
+			}
+		}
+	}
+
+	for bi in 0..g.blocks.Len() {
+		if !g.reach[bi] {
+			continue
+		}
+		let b = g.blocks[bi]
+		let blen = b.end - b.start
+		if blen <= 0 {
+			continue
+		}
+		copyWords(&cur, 0, lv.liveOut, bi*w, w, work)
+		let mut flips = []int{}
+		let mut from = []int{}
+		let mut upto = []int{}
+		for _ in 0..blen {
+			from = from.Append(0)
+			upto = upto.Append(0)
+		}
+		let mut k = b.end - 1
+		for k >= b.start {
+			from[k-b.start] = flips.Len()
+			walkBack(f, f.Code[k], b.failCall && k == b.end-1, counted, &cur, true, &flips, work)
+			upto[k-b.start] = flips.Len()
+			k = k - 1
+		}
+
+		for j in 0..blen {
+			let idx = b.start + j
+			let ins = f.Code[idx]
+			// cur becomes the set live after ins.
+			for x in from[j]..upto[j] {
+				flipLive(&cur, flips[x], work)
+			}
+			if ins.Op == mir.OLabel {
+				code = code.Append(ins)
+				continue
+			}
+
+			// Fallible call terminator: two exits (normSucc and failSucc).
+			if b.failCall && idx == b.end-1 {
+				let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
+				let borrowed = filterCounted(insBorrowsIn(f, funcs, ins), counted)
+				let distinct = uniqueInts(consumed, borrowed)
+				for u in distinct {
+					let c = countInt(consumed, u)
+					let isB = slices.Contains(borrowed, u)
+					if c > 0 && !isB {
+						let need = c + (if liveAt(cur, 0, u) { 1 } else { 0 })
+						for _ in 1..need {
+							code = code.Append(mkDup(u))
+						}
+					} else if c > 0 && isB {
+						for _ in 0..c {
+							code = code.Append(mkDup(u))
+						}
+					}
+				}
+				let deadBorrows = []int{}
+				let mut deadMut = deadBorrows
+				for u in uniqueInts(borrowed, []int{}) {
+					if !liveAt(cur, 0, u) {
+						deadMut = deadMut.Append(u)
+					}
+				}
+				let mut tmp = -1
+				if ins.D >= 0 && ins.D < nl && counted[ins.D] && (liveAt(cur, 0, ins.D) || slices.Contains(borrowed, ins.D)) {
+					tmp = locals.Len()
+					locals = locals.Append(locals[ins.D])
+				}
+				let mut tmpC = -1
+				if ins.C >= 0 && ins.C < nl && counted[ins.C] && (liveAt(cur, 0, ins.C) || slices.Contains(borrowed, ins.C)) {
+					tmpC = locals.Len()
+					locals = locals.Append(locals[ins.C])
+				}
+				let mut failDrops = []int{}
+				for dl in deadMut {
+					failDrops = failDrops.Append(dl)
+				}
+				if b.failSucc >= 0 {
+					for l in liveBits(cur, 0, lv.liveIn, b.failSucc*w, true, if tmpC >= 0 { ins.C } else { -1 }, w) {
+						if l == ins.C && tmpC >= 0 {
+							if !slices.Contains(failDrops, ins.C) {
+								failDrops = failDrops.Append(ins.C)
+							}
+						} else {
+							failDrops = failDrops.Append(l)
+						}
+					}
+					if tmpC < 0 && ins.C >= 0 && ins.C < nl && counted[ins.C] && !liveAt(lv.liveIn, b.failSucc*w, ins.C) {
+						failDrops = failDrops.Append(ins.C)
+					}
+				} else {
+					for l in liveBits(cur, 0, cur, 0, false, -1, w) {
+						failDrops = failDrops.Append(l)
+					}
+					if tmpC < 0 && ins.C >= 0 && ins.C < nl && counted[ins.C] {
+						failDrops = failDrops.Append(ins.C)
+					}
+				}
+				let mut callIns = ins
+				if tmp >= 0 {
+					callIns = mir.Ins{..callIns, D: tmp}
+				}
+				if tmpC >= 0 {
+					callIns = mir.Ins{..callIns, C: tmpC}
+				}
+				if insertUnwindSiteOp(ins) {
+					let mut uninit = []int{}
+					if ins.D >= 0 {
+						uninit = uninit.Append(ins.D)
+					}
+					if ins.C >= 0 {
+						uninit = uninit.Append(ins.C)
+					}
+					let lvSite = insertUnwindLiveAt(ins, cur, borrowed, consumed, pinned, counted, insertUnwindMutArgs(funcs, ins, counted), uninit)
+					sites = sites.Append(mir.UnwindSite{Block: bi, Ins: code.Len(), LiveLocals: lvSite})
+				}
+				if failDrops.Len() > 0 || tmpC >= 0 {
+					let edgeLbl = labels
+					labels = labels + 1
+					let mut tb = []mir.Ins{mkLabel(edgeLbl)}
+					for dl in failDrops {
+						tb = tb.Append(mkDrop(dl))
+					}
+					if tmpC >= 0 {
+						if b.failSucc >= 0 && liveAt(lv.liveIn, b.failSucc*w, ins.C) {
+							tb = tb.Append(mkMove(ins.C, tmpC))
+						} else {
+							tb = tb.Append(mkDrop(tmpC))
+						}
+					}
+					tb = tb.Append(mkJump(ins.B))
+					trampolines = trampolines.Append(tb)
+					callIns = mir.Ins{..callIns, B: edgeLbl}
+				}
+				code = code.Append(callIns)
+
+				// Success-edge drops (run before normSucc's label).
+				for dl in deadMut {
+					code = code.Append(mkDrop(dl))
+				}
+				if b.normSucc >= 0 {
+					for l in liveBits(cur, 0, lv.liveIn, b.normSucc*w, true, if tmp >= 0 { ins.D } else { -1 }, w) {
+						if l == ins.D && tmp >= 0 {
+							if !slices.Contains(deadMut, ins.D) {
+								code = code.Append(mkDrop(ins.D))
+							}
+						} else {
+							code = code.Append(mkDrop(l))
+						}
+					}
+					if tmp >= 0 {
+						if liveAt(lv.liveIn, b.normSucc*w, ins.D) {
+							code = code.Append(mkMove(ins.D, tmp))
+						} else {
+							code = code.Append(mkDrop(tmp))
+						}
+					} else if ins.D >= 0 && ins.D < nl && counted[ins.D] && !liveAt(lv.liveIn, b.normSucc*w, ins.D) {
+						code = code.Append(mkDrop(ins.D))
+					}
+				} else {
+					for l in liveBits(cur, 0, cur, 0, false, -1, w) {
+						code = code.Append(mkDrop(l))
+					}
+					if tmp >= 0 {
+						code = code.Append(mkDrop(tmp))
+					} else if ins.D >= 0 && ins.D < nl && counted[ins.D] {
+						code = code.Append(mkDrop(ins.D))
+					}
+				}
+				continue
+			}
+
+			// Conditional branch terminator: split edges when drops differ.
+			if ins.Op == mir.OBranch && idx == b.end-1 {
+				let mut thenLbl = ins.B
+				let mut elseLbl = ins.C
+				if ins.B >= 0 && ins.B < g.lblBlock.Len() && g.lblBlock[ins.B] >= 0 {
+					let td = liveBits(lv.liveOut, bi*w, lv.liveIn, g.lblBlock[ins.B]*w, true, -1, w)
+					if td.Len() > 0 {
+						let edgeLbl = labels
+						labels = labels + 1
+						let mut tb = []mir.Ins{mkLabel(edgeLbl)}
+						for dl in td {
+							tb = tb.Append(mkDrop(dl))
+						}
+						tb = tb.Append(mkJump(ins.B))
+						trampolines = trampolines.Append(tb)
+						thenLbl = edgeLbl
+					}
+				}
+				if ins.C >= 0 && ins.C < g.lblBlock.Len() && g.lblBlock[ins.C] >= 0 {
+					let ed = liveBits(lv.liveOut, bi*w, lv.liveIn, g.lblBlock[ins.C]*w, true, -1, w)
+					if ed.Len() > 0 {
+						let edgeLbl = labels
+						labels = labels + 1
+						let mut tb = []mir.Ins{mkLabel(edgeLbl)}
+						for dl in ed {
+							tb = tb.Append(mkDrop(dl))
+						}
+						tb = tb.Append(mkJump(ins.C))
+						trampolines = trampolines.Append(tb)
+						elseLbl = edgeLbl
+					}
+				}
+				code = code.Append(mir.Ins{..ins, B: thenLbl, C: elseLbl})
+				continue
+			}
+
+			// Unconditional jump terminator.
+			if ins.Op == mir.OJump && idx == b.end-1 {
+				if ins.A >= 0 && ins.A < g.lblBlock.Len() && g.lblBlock[ins.A] >= 0 {
+					let jd = liveBits(lv.liveOut, bi*w, lv.liveIn, g.lblBlock[ins.A]*w, true, -1, w)
+					for dl in jd {
+						code = code.Append(mkDrop(dl))
+					}
+				}
+				code = code.Append(ins)
+				continue
+			}
+
+			// Ordinary instruction (including ORet, OFail, ODefect, non-fallible OCall, OSetField, OSetIndex).
+			let d = insDef(ins)
+			let dCounted = d >= 0 && d < nl && counted[d]
+			let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
+			let borrowed = filterCounted(insBorrowsIn(f, funcs, ins), counted)
+			let needTmp = dCounted && slices.Contains(borrowed, d)
+			let mut tmp = -1
+			let mut emitIns = ins
+			if needTmp {
+				tmp = locals.Len()
+				locals = locals.Append(locals[d])
+				emitIns = mir.Ins{..ins, D: tmp}
+			}
+
+			let distinct = uniqueInts(consumed, borrowed)
+			for u in distinct {
+				let c = countInt(consumed, u)
+				let isB = slices.Contains(borrowed, u)
+				let keep = u != d && liveAt(cur, 0, u)
+				if c > 0 && !isB {
+					let need = c + (if keep { 1 } else { 0 })
+					for _ in 1..need {
+						code = code.Append(mkDup(u))
+					}
+				} else if c > 0 && isB {
+					for _ in 0..c {
+						code = code.Append(mkDup(u))
+					}
+				}
+			}
+
+			if insertUnwindSiteOp(ins) {
+				let mut uninit = []int{}
+				if ins.D >= 0 {
+					uninit = uninit.Append(ins.D)
+				}
+				let lvSite = insertUnwindLiveAt(ins, cur, borrowed, consumed, pinned, counted, insertUnwindMutArgs(funcs, ins, counted), uninit)
+				sites = sites.Append(mir.UnwindSite{Block: bi, Ins: code.Len(), LiveLocals: lvSite})
+			}
+
+			code = code.Append(emitIns)
+
+			let distinctBorrow = uniqueInts(borrowed, []int{})
+			for u in distinctBorrow {
+				if !(u != d && liveAt(cur, 0, u)) {
+					code = code.Append(mkDrop(u))
+				}
+			}
+
+			if needTmp {
+				if liveAt(cur, 0, d) {
+					code = code.Append(mkMove(d, tmp))
+				} else {
+					code = code.Append(mkDrop(tmp))
+				}
+			} else if dCounted && !liveAt(cur, 0, d) {
+				code = code.Append(mkDrop(d))
+			}
+		}
+	}
+
+	for tb in trampolines {
+		for ti in tb {
+			code = code.Append(ti)
+		}
+	}
+
+	let out0 = mir.Func{..f, Locals: locals, Code: code, Labels: labels}
+	let out = mir.Func{..out0, UnwindSlots: insertUnwindSlots(countedLocals(t, out0)), UnwindSites: sites}
+	markUniqueSetIndex(funcs, out)
+}
+
+// InsertKeepsByLayout: InsertFunc rebuilds a function from the one it is
+// given, in the plain form and in SSA, so a body shared by layout stays read up to layout
+// (mir.Func.ByLayout) for Verify after the counts go in.
+law InsertKeepsByLayout(by bool) {
+	let ret = mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}
+	let f = mir.Func{..mir.NewFunc("f", 1, []int{mir.TString}, mir.TString, []int{}, []mir.Ins{ret}, 0), MutArgs: []bool{false}, ByLayout: by}
+	InsertFunc(mir.NewTable(), f).ByLayout == by && InsertFunc(mir.NewTable(), mir.ToSSA(f)).ByLayout == by
+}
+
+// PerceusBalancesBranchLoopAndMap: rc.Insert balances ownership across a
+// conditional branch, a loop with self-concatenation (borrowing D), slice
+// COW and map put/delete/iteration, yielding 0 live cells and 0 RC errors.
+law PerceusBalancesBranchLoopAndMap() {
+	let mut t = mir.NewTable()
+	let mt = mir.MapOf(&t, mir.TString, mir.TInt)
+	let f = mir.Func{
+		..mir.NewFunc("perceus_branch_map", 1, []int{mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mt, mt, mt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 2),
+		Code: []mir.Ins{
+			mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OStr, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 4, A: 0, B: 3, C: mir.BGt, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBranch, D: -1, A: 4, B: 0, C: 1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 1, A: 1, B: 2, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OJump, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 5, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 6, A: -1, B: -1, C: -1, K: 2, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OMapLit, D: 7, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 5}, S: ""},
+			mir.Ins{Op: mir.OMapPut, D: 8, A: 7, B: 2, C: 6, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OMove, D: 9, A: 8, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OMapDelete, D: 9, A: 9, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLen, D: 10, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLen, D: 11, A: 8, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLen, D: 12, A: 9, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 10, A: 10, B: 11, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 10, A: 10, B: 12, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 10, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		MutArgs: []bool{false},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcp = Insert(p)
+	let ssa = mir.ProgramToSSA(p)
+	let rcSSA = Insert(ssa)
+	let mut m1 = interp.New(p, 1000)
+	let w1 = interp.Call(&m1, 0, []interp.V{interp.IntV(1)})
+	let mut m0 = interp.New(p, 1000)
+	let w0 = interp.Call(&m0, 0, []interp.V{interp.IntV(0)})
+	let e1 = interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, w1, "")
+	let e0 = interp.CheckRC(rcp, []interp.V{interp.IntV(0)}, w0, "")
+	let s1 = interp.CheckRC(rcSSA, []interp.V{interp.IntV(1)}, w1, "")
+	let s0 = interp.CheckRC(rcSSA, []interp.V{interp.IntV(0)}, w0, "")
+	let vErrs = mir.Verify(rcSSA, 0)
+	w1.V.N == 5 && w0.V.N == 4 && e1 == "" && e0 == "" && s1 == "" && s0 == "" && vErrs.Len() == 0
+}
+
+// PerceusBalancesFallibleCalls: rc.Insert drops live caller locals on the
+// failure edge of a fallible call and drops caught failure values after use,
+// leaving 0 live cells on both the success and failure paths.
+law PerceusBalancesFallibleCalls() {
+	let mut t = mir.NewTable()
+	let failU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "fails", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{mir.TString}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "fails{string}"})
+	let callee = mir.Func{
+		..mir.NewFunc("callee", 1, []int{mir.TInt, mir.TInt, mir.TBool, mir.TString, mir.TString}, mir.TString, []int{mir.TString}, []mir.Ins{}, 2),
+		Code: []mir.Ins{
+			mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 2, A: 0, B: 1, C: mir.BNe, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBranch, D: -1, A: 2, B: 0, C: 1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OStr, D: 3, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OFail, D: -1, A: 3, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OStr, D: 4, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		MutArgs: []bool{false},
+	}
+	let caller = mir.Func{
+		..mir.NewFunc("caller", 1, []int{mir.TInt, mir.TString, mir.TString, failU, mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{}, 1),
+		Code: []mir.Ins{
+			mir.Ins{Op: mir.OStr, D: 1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OCall, D: 2, A: 1, B: 0, C: 3, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 4, A: 1, B: 2, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OPayload, D: 5, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		MutArgs: []bool{false},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"boom", "ok", "keep:"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcp = Insert(p)
+	let rcSSA = Insert(mir.ProgramToSSA(p))
+	let mut mOk = interp.New(p, 1000)
+	let wOk = interp.Call(&mOk, 0, []interp.V{interp.IntV(0)})
+	let mut mFl = interp.New(p, 1000)
+	let wFl = interp.Call(&mFl, 0, []interp.V{interp.IntV(1)})
+	let eOk = interp.CheckRC(rcp, []interp.V{interp.IntV(0)}, wOk, "")
+	let eFl = interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wFl, "")
+	let sOk = interp.CheckRC(rcSSA, []interp.V{interp.IntV(0)}, wOk, "")
+	let sFl = interp.CheckRC(rcSSA, []interp.V{interp.IntV(1)}, wFl, "")
+	let v0 = mir.Verify(rcSSA, 0)
+	let v1 = mir.Verify(rcSSA, 1)
+	wOk.V.S == "keep:ok" && wFl.V.S == "boom" && eOk == "" && eFl == "" && sOk == "" && sFl == "" && v0.Len() == 0 && v1.Len() == 0
+}
+
+func seedNext(s int) int {
+	let mut x = s*1103515245 + 12345
+	if x < 0 {
+		x = 0 - x
+	}
+	x % 2147483647
+}
+
+func seededProgram(rawSeed int) mir.Program {
+	let mut s = rawSeed
+	if s < 0 {
+		s = 0 - s
+	}
+	s = seedNext(s + 17)
+	let nLoops = 1 + s%5
+	s = seedNext(s)
+	let takeBranch = s % 2
+	s = seedNext(s)
+	let doAlias = s%2 == 0
+	s = seedNext(s)
+	let doDelete = s%2 == 0
+	s = seedNext(s)
+	let retStr = s%3 == 0
+	// The mut-call family: 0, 1 or 2 fallible calls taking the counted
+	// record mut (two-exit calls whose Outs name it anew), each caught
+	// (a branch to a defect arm) or uncaught (the failure goes on).
+	s = seedNext(s)
+	let nMut = s % 3
+	s = seedNext(s)
+	let rethrow = s % 4
+
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let strs = mir.SliceOf(&t, mir.TString)
+	let mt = mir.MapOf(&t, mir.TString, mir.TInt)
+	let boxT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Box", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}, mir.Field{Name: "Xs", T: ints, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "rc.Box"})
+	let failU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "fails", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{mir.TString}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "fails{string}"})
+
+	// mutFail(b mut Box, k int) int fails string: b.S = b.S + "!", then
+	// fails with "alt" when k > 4, else returns k.
+	let mutFail = mir.Func{
+		..mir.NewFunc("mut_fail", 2, []int{boxT, mir.TInt, mir.TString, mir.TInt, mir.TBool, mir.TString}, mir.TInt, []int{mir.TString}, []mir.Ins{}, 2),
+		Code: []mir.Ins{
+			rcIns(mir.OField, 2, 0, 0, -1),
+			rcIns(mir.OStr, 5, 3, -1, -1),
+			rcIns(mir.OBin, 2, 2, 5, mir.BAdd),
+			rcIns(mir.OSetField, 0, 2, 0, -1),
+			mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 4, F: 0.0, Xs: []int{}, S: ""},
+			rcIns(mir.OBin, 4, 3, 1, mir.BLt),
+			rcIns(mir.OBranch, -1, 4, 0, 1),
+			mkLabel(0),
+			rcIns(mir.OStr, 5, 2, -1, -1),
+			rcIns(mir.OFail, -1, 5, 0, -1),
+			mkLabel(1),
+			rcIns(mir.ORet, -1, 1, -1, -1),
+		},
+		MutArgs: []bool{true, false},
+	}
+
+	// Helper takes (a string, b string, unused []int) -> string: exercises dup on
+	// same-arg calls and entry drop of an unused counted parameter.
+	let helper = mir.Func{
+		..mir.NewFunc("helper", 3, []int{mir.TString, mir.TString, ints, mir.TString}, mir.TString, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
+			mir.Ins{Op: mir.OBin, D: 3, A: 0, B: 1, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		MutArgs: []bool{false, false, false},
+	}
+
+	// Locals of main:
+	// 0: param int, 1: s string, 2: t string, 3: xs []int, 4: ys []int,
+	// 5: ss []string, 6: m Map[string,int], 7: m2 Map[string,int], 8: box Box,
+	// 9: i int, 10: lim int, 11: cond bool, 12: one int, 13: zero int,
+	// 14: acc int, 15: tmp int, 16: tmpStr string
+	let mut code = []mir.Ins{
+		mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OStr, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 13, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 12, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 12}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 5, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 2}, S: ""},
+		mir.Ins{Op: mir.OMapLit, D: 6, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 12}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 9, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 10, A: -1, B: -1, C: -1, K: nLoops, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 14, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		// Loop: label 0 = top, label 1 = body, label 2 = end
+		mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 11, A: 9, B: 10, C: mir.BLt, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBranch, D: -1, A: 11, B: 1, C: 2, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 1, A: 1, B: 2, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OAppend, D: 3, A: 3, B: 9, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OAppend, D: 5, A: 5, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OMapPut, D: 6, A: 6, B: 1, C: 9, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 9, A: 9, B: 12, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OJump, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		// Branch: label 3 = then, label 4 = else, label 5 = join
+		mir.Ins{Op: mir.OConst, D: 15, A: -1, B: -1, C: -1, K: takeBranch, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 11, A: 15, B: 13, C: mir.BNe, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBranch, D: -1, A: 11, B: 3, C: 4, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OCall, D: 1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 1, 3}, S: ""},
+		mir.Ins{Op: mir.OJump, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OStr, D: 1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	if doAlias {
+		code = code.Append(mir.Ins{Op: mir.OMove, D: 4, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.OSetIndex, D: 4, A: 10, B: 13, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.OIndex, D: 15, A: 4, B: 13, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.OBin, D: 14, A: 14, B: 15, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.OMove, D: 7, A: 6, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.OMapPut, D: 7, A: 7, B: 2, C: 10, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.OLen, D: 15, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.OBin, D: 14, A: 14, B: 15, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	}
+	if doDelete {
+		code = code.Append(mir.Ins{Op: mir.OMapDelete, D: 6, A: 6, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	}
+	// Build a counted record, update its string field in place, read its slice.
+	code = code.Append(mir.Ins{Op: mir.ORec, D: 8, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 3}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.OSetField, D: 8, A: 2, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	// Locals 17: the failure, 18: a call's result, 19: its payload.
+	let mut labels = 6
+	for i in 0..nMut {
+		let lf = labels
+		let lj = labels + 1
+		let ld = labels + 2
+		labels = labels + 3
+		let k = if i == 0 { 0 } else { 15 }
+		if i > 0 {
+			code = code.Append(mir.Ins{Op: mir.OConst, D: 15, A: -1, B: -1, C: -1, K: 5, F: 0.0, Xs: []int{}, S: ""})
+			code = code.Append(rcIns(mir.OBin, 15, 0, 15, mir.BAdd))
+		}
+		code = code.Append(mir.Ins{Op: mir.OCall, D: 18, A: 2, B: lf, C: 17, K: 0, F: 0.0, Xs: []int{8, k}, S: ""})
+		code = code.Append(mkJump(lj))
+		code = code.Append(mkLabel(lf))
+		code = code.Append(rcIns(mir.OPayload, 19, 17, -1, -1))
+		if (rethrow>>i)&1 == 1 {
+			code = code.Append(rcIns(mir.OFail, -1, 19, 0, -1))
+		} else {
+			code = code.Append(rcIns(mir.OLen, 15, 19, -1, -1))
+			code = code.Append(mir.Ins{Op: mir.OConst, D: 18, A: -1, B: -1, C: -1, K: -1, F: 0.0, Xs: []int{}, S: ""})
+			code = code.Append(rcIns(mir.OBin, 11, 15, 13, mir.BLt))
+			code = code.Append(rcIns(mir.OBranch, -1, 11, ld, lj))
+		}
+		code = code.Append(mkLabel(ld))
+		code = code.Append(rcIns(mir.ODefect, -1, 4, -1, -1))
+		code = code.Append(mkLabel(lj))
+		code = code.Append(rcIns(mir.OBin, 14, 14, 18, mir.BAdd))
+	}
+	code = code.Append(mir.Ins{Op: mir.OField, D: 16, A: 8, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.OLen, D: 15, A: 16, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.OBin, D: 14, A: 14, B: 15, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.OLen, D: 15, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.OBin, D: 14, A: 14, B: 15, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.OLen, D: 15, A: 6, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.OBin, D: 14, A: 14, B: 15, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	if retStr {
+		code = code.Append(mir.Ins{Op: mir.OBin, D: 16, A: 1, B: 2, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 16, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	} else {
+		code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 14, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	}
+	let entry = mir.Func{
+		..mir.NewFunc("seeded_main", 1, []int{mir.TInt, mir.TString, mir.TString, ints, ints, strs, mt, mt, boxT, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString, failU, mir.TInt, mir.TString}, if retStr { mir.TString } else { mir.TInt }, []int{mir.TString}, code, labels),
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{entry, helper, mutFail}, Strs: []string{"x", "y", "alt", "!", "boom"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// seededReport is "" when seed's program keeps its value and balance under
+// rc.Insert (pre-SSA and SSA) and every function of the counted SSA form
+// verifies; else what broke, the replay command and the program.
+func seededReport(seed int) string {
+	let p = seededProgram(seed)
+	let rcp = Insert(p)
+	let rcSSA = Insert(mir.ProgramToSSA(p))
+	let args = []interp.V{interp.IntV(seed % 11)}
+	let mut m = interp.New(p, 100000)
+	let plain = interp.Call(&m, 0, args)
+	let mut why = []string{}
+	if plain.Kind == interp.RDefect {
+		why = why.Append("plain run: defect " + plain.Msg)
+	}
+	for fi in 0..rcSSA.Funcs.Len() {
+		why = why.Concat(mir.Verify(rcSSA, fi))
+	}
+	if why.Len() == 0 {
+		let rcErr = interp.CheckRC(rcp, args, plain, m.Out.String())
+		if rcErr != "" {
+			why = why.Append("pre-SSA: " + rcErr)
+		}
+		let ssaErr = interp.CheckRC(rcSSA, args, plain, m.Out.String())
+		if ssaErr != "" {
+			why = why.Append("SSA: " + ssaErr)
+		}
+	}
+	if why.Len() == 0 {
+		return ""
+	}
+	"seed \(seed): \(why[0])\nreplay: bin/ergo test --fresh -k PerceusPreservesValueAndBalancesSeeded ./nb2/rc # rc.seededProgram(\(seed))\n--- mir ---\n\(mir.Text(p))--- counted SSA ---\n\(mir.Text(rcSSA))"
+}
+
+// PerceusPreservesValueAndBalancesSeeded: for seeded functions exercising
+// loops, branches, aliasing, maps, records, calls and fallible calls that
+// take a counted record mut (caught or not), RC'd mir (both pre-SSA and SSA)
+// and plain mir give the same outcome with 0 live cells, 0 RC errors, and
+// every function of the post-RC SSA form verifies.
+law PerceusPreservesValueAndBalancesSeeded(seed int) {
+	assert seededReport(seed) == ""
+	true
+}
+
+// PerceusBalancesMutParams: mut parameters (copy-in/copy-out across both
+// normal and failure exits) stay live to return/fail, propagate updates back
+// to the caller's local, and leave 0 live cells and 0 RC errors.
+law PerceusBalancesMutParams() {
+	let mut t = mir.NewTable()
+	let recT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Box", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "rc.MutBox"})
+	let failU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "fails", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{mir.TString}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "fails{string}"})
+	// callee(b mut Box, doFail int) fails string: updates b.S to "updated", then fails if doFail != 0.
+	let callee = mir.Func{
+		..mir.NewFunc("mut_callee", 2, []int{recT, mir.TInt, mir.TString, mir.TInt, mir.TBool, mir.TString}, mir.TUnit, []int{mir.TString}, []mir.Ins{}, 2),
+		Code: []mir.Ins{
+			mir.Ins{Op: mir.OStr, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OSetField, D: 0, A: 2, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 4, A: 1, B: 3, C: mir.BNe, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBranch, D: -1, A: 4, B: 0, C: 1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OStr, D: 5, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OFail, D: -1, A: 5, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		MutArgs: []bool{true, false},
+	}
+	let caller = mir.Func{
+		..mir.NewFunc("mut_caller", 1, []int{mir.TInt, mir.TString, recT, mir.TUnit, failU, mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{}, 1),
+		Code: []mir.Ins{
+			mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORec, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+			mir.Ins{Op: mir.OCall, D: 3, A: 1, B: 0, C: 4, K: 0, F: 0.0, Xs: []int{2, 0}, S: ""},
+			mir.Ins{Op: mir.OField, D: 5, A: 2, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OField, D: 5, A: 2, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OPayload, D: 6, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 7, A: 5, B: 6, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		MutArgs: []bool{false},
+	}
+	let p = mir.Program{Types: t, Funcs: []mir.Func{caller, callee}, Strs: []string{"init", "updated", ":err"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let rcp = Insert(p)
+	let (rOk, _, stOk) = interp.CallChecked(rcp, 0, []interp.V{interp.IntV(0)}, 1000)
+	let (rFl, _, stFl) = interp.CallChecked(rcp, 0, []interp.V{interp.IntV(1)}, 1000)
+	rOk.Kind == interp.RValue && rOk.V.S == "updated" && stOk.LiveCells == 0 && stOk.Errors.Len() == 0 && rFl.Kind == interp.RValue && rFl.V.S == "updated:err" && stFl.LiveCells == 0 && stFl.Errors.Len() == 0
+}

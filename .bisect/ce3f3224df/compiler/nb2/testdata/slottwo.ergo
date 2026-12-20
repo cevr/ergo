@@ -1,0 +1,17 @@
+// package prog
+// slottwo: two closures share one slot; a third reads it.
+func Main(argc int) string {
+	let mut total = "t"
+	let add = func(k int) { total = total + "\(k)" }
+	let cut = func() {
+		if total.Len() > 8 {
+			total = total.Slice(total.Len()-4, total.Len())
+		}
+	}
+	let get = func() string { total }
+	for i in 0..30 {
+		add(i * argc)
+		cut()
+	}
+	"\(get()) \(total)\n"
+}

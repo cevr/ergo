@@ -1,0 +1,452 @@
+import bits
+import compiler/nb2/mir
+import strings
+
+// Interval is a register candidate's whole live range over the points of
+// code: 2*i where instruction i reads its operands, 2*i+1 where it writes
+// its result. Start and End are the first and the last point at which
+// Local is live or written.
+type Interval { Local int, Start int, End int }
+
+// liveRanges is the interval of each local of f that may live in a
+// register across blocks, in order of Start, and the work spent: each
+// instruction, each read, each edge a walk crosses and each point it
+// clears is one unit. A candidate is a scalar (an integer or a bool of 1,
+// 2, 4 or 8 bytes), no parameter, on the stack in homes, named by no
+// block edge, mentioned only by ops homeSafe admits (a label and a jump
+// name none), live where f begins on no path, and live out of no op
+// homeSafe refuses (a call, or any code that may write a home register).
+// Its liveness is exact: from each read, a walk back over every edge (a
+// fall-through, a jump, a branch, a call's failure edge, a loop's back
+// edge) until a write of the local. Its interval is the hull of the
+// points where it is live or written, so a loop counter's interval spans
+// its whole loop. Code that skip drops is no point of any interval.
+func liveRanges(p mir.Program, f mir.Func, code []mir.Ins, skip []bool, homes []Home, plainRet bool) ([]Interval, int) {
+	let n = f.Locals.Len()
+	let m = code.Len()
+	let mut work = 0
+	let mut cand = []bool{false}.Repeat(n)
+	for v in 0..n {
+		if v >= f.Params {
+			let t = p.Types.Types[f.Locals[v]]
+			let scalar = t.Kind == mir.KInt || t.Kind == mir.KUint || t.Kind == mir.KBool
+			let sized = t.Size == 1 || t.Size == 2 || t.Size == 4 || t.Size == 8
+			match homes[v] {
+			case Stack:
+				cand[v] = scalar && sized
+			case Imm | Reg:
+			}
+		}
+	}
+	for edges in f.LabelParams.Concat(f.EdgeA).Concat(f.EdgeB) {
+		for x in edges {
+			if x >= 0 && x < n {
+				cand[x] = false
+			}
+		}
+	}
+	// The flow: each instruction's fall-through predecessor, the jumps
+	// into each label (a list through jumpNext), and each candidate's
+	// reads and writes (lists through useNext and defNext).
+	let labels = f.Labels
+	let mut safe = []bool{true}.Repeat(m)
+	let mut fall = []int{-1}.Repeat(m)
+	let mut jumpHead = []int{-1}.Repeat(labels)
+	let mut jumpFrom = []int{}
+	let mut jumpNext = []int{}
+	let mut useHead = []int{-1}.Repeat(n)
+	let mut useAt = []int{}
+	let mut useNext = []int{}
+	let mut defHead = []int{-1}.Repeat(n)
+	let mut defAt = []int{}
+	let mut defNext = []int{}
+	let mut entry = -1
+	let mut prev = -1
+	for at, ins in code {
+		work = work + 1
+		if skip[at] {
+			continue
+		}
+		if entry < 0 {
+			entry = at
+		}
+		fall[at] = prev
+		let op = ins.Op
+		let ctrl = op == mir.OLabel || op == mir.OJump
+		safe[at] = ctrl || homeSafe(p, f, ins, plainRet)
+		for l in jumpsOf(ins) {
+			if l < 0 || l >= labels {
+				return ([]Interval{}, work)
+			}
+			jumpFrom = jumpFrom.Append(at)
+			jumpNext = jumpNext.Append(jumpHead[l])
+			jumpHead[l] = jumpFrom.Len() - 1
+		}
+		if op == mir.OLabel && (ins.A < 0 || ins.A >= labels) {
+			return ([]Interval{}, work)
+		}
+		for x in mentions(ins) {
+			if x >= 0 && x < n {
+				if !safe[at] {
+					cand[x] = false
+				} else if reads(ins, x) {
+					useAt = useAt.Append(at)
+					useNext = useNext.Append(useHead[x])
+					useHead[x] = useAt.Len() - 1
+				}
+			}
+		}
+		if safe[at] && writesD(ins) && ins.D >= 0 && ins.D < n {
+			defAt = defAt.Append(at)
+			defNext = defNext.Append(defHead[ins.D])
+			defHead[ins.D] = defAt.Len() - 1
+		}
+		let ends = op == mir.OJump || op == mir.OBranch || op == mir.ORet || op == mir.OFail || op == mir.ODefect
+		prev = if ends { -1 } else { at }
+	}
+	// Each candidate's walk: live is where it is live in, seen marks it,
+	// and the marks are cleared over live alone, so the walks cost the
+	// sum of the live ranges.
+	let mut seen = []bool{false}.Repeat(m)
+	let mut startAt = []int{-1}.Repeat(2*m + 1)
+	let mut startNext = []int{}
+	let mut found = []Interval{}
+	for v in 0..n {
+		if !cand[v] {
+			continue
+		}
+		let mut lo = 2 * m
+		let mut hi = -1
+		let mut d = defHead[v]
+		for d >= 0 {
+			work = work + 1
+			let pt = 2*defAt[d] + 1
+			lo = if pt < lo { pt } else { lo }
+			hi = if pt > hi { pt } else { hi }
+			d = defNext[d]
+		}
+		let mut live = []int{}
+		let mut u = useHead[v]
+		for u >= 0 {
+			work = work + 1
+			if !seen[useAt[u]] {
+				seen[useAt[u]] = true
+				live = live.Append(useAt[u])
+			}
+			u = useNext[u]
+		}
+		let mut ok = true
+		let mut q = 0
+		for ok && q < live.Len() {
+			let i = live[q]
+			q = q + 1
+			work = work + 1
+			lo = if 2*i < lo { 2 * i } else { lo }
+			hi = if 2*i > hi { 2 * i } else { hi }
+			ok = i != entry
+			let jh = if code[i].Op == mir.OLabel { jumpHead[code[i].A] } else { -1 }
+			let mut k = -2
+			for ok && k != -1 {
+				let pr = if k == -2 { fall[i] } else { jumpFrom[k] }
+				k = if k == -2 { jh } else { jumpNext[k] }
+				if pr >= 0 {
+					work = work + 1
+					ok = safe[pr]
+					lo = if 2*pr+1 < lo { 2*pr + 1 } else { lo }
+					hi = if 2*pr+1 > hi { 2*pr + 1 } else { hi }
+					if !seen[pr] && !(writesD(code[pr]) && code[pr].D == v) {
+						seen[pr] = true
+						live = live.Append(pr)
+					}
+				}
+			}
+		}
+		for at in live {
+			work = work + 1
+			seen[at] = false
+		}
+		if ok && hi >= 0 {
+			found = found.Append(Interval{Local: v, Start: lo, End: hi})
+			startNext = startNext.Append(startAt[lo])
+			startAt[lo] = found.Len() - 1
+		}
+	}
+	// In order of Start: a bucket per point.
+	let mut out = []Interval{}
+	for pt in 0..2*m+1 {
+		work = work + 1
+		let mut x = startAt[pt]
+		for x >= 0 {
+			out = out.Append(found[x])
+			x = startNext[x]
+		}
+	}
+	(out, work)
+}
+
+// jumpsOf is the labels ins may jump to: a jump's, a branch's two, and
+// a fallible call's failure label.
+func jumpsOf(ins mir.Ins) []int {
+	let op = ins.Op
+	if op == mir.OJump {
+		return []int{ins.A}
+	}
+	if op == mir.OBranch {
+		return []int{ins.B, ins.C}
+	}
+	if (op == mir.OCall || op == mir.OCallClo || op == mir.OIfaceCall) && ins.B >= 0 {
+		return []int{ins.B}
+	}
+	[]int{}
+}
+
+// writesD is whether ins, when homeSafe admits it, writes its D whole.
+func writesD(ins mir.Ins) bool {
+	let op = ins.Op
+	op == mir.OConst || op == mir.OZero || op == mir.OMove || op == mir.OBin || op == mir.OUn || op == mir.OConv
+}
+
+// assignIntervals is homes with a register of regs for each interval of
+// ivs (in order of Start) a linear scan places, and the work spent. Two
+// intervals share a register only when the first ends before the second
+// starts; when every register is held, the interval of the furthest End
+// among the holders and the new one keeps its slot, whole: no splitting.
+func assignIntervals(homes []Home, ivs []Interval, regs []uint8) ([]Home, int) {
+	let mut out = homes
+	let mut work = 0
+	let mut held = []int{-1}.Repeat(regs.Len())
+	for k, iv in ivs {
+		let mut free = -1
+		let mut far = -1
+		for r, h in held {
+			work = work + 1
+			if h >= 0 && ivs[h].End < iv.Start {
+				held[r] = -1
+			}
+			if held[r] < 0 {
+				free = if free < 0 { r } else { free }
+			} else if far < 0 || ivs[held[r]].End > ivs[held[far]].End {
+				far = r
+			}
+		}
+		if free >= 0 {
+			held[free] = k
+			out[iv.Local] = Reg{R: regs[free], Off: slotOff(homes[iv.Local])}
+		} else if far >= 0 && ivs[held[far]].End > iv.End {
+			let h = held[far]
+			out[ivs[h].Local] = homes[ivs[h].Local]
+			held[far] = k
+			out[iv.Local] = Reg{R: regs[far], Off: slotOff(homes[iv.Local])}
+		}
+	}
+	(out, work)
+}
+
+// IntervalRegistersAgreeWithStackHomes: for a drawn function of loops,
+// diamonds and jumps (counters and invariants live across back edges,
+// values written in one block and read in later ones, some redefined in
+// a loop's body, scalars of every width and sign and bools, calls among
+// them), the code emitted with register homes and the code emitted with
+// stack homes only return the same value on amd64model.RunCalling for
+// drawn arguments, each call answered by the same function of its
+// arguments and clobbering the caller-saved registers.
+law IntervalRegistersAgreeWithStackHomes(seed int, x int, y int) {
+	let p = rlDraw(seed)
+	let args = []uint64{bits.Unsigned64(int64(x)), bits.Unsigned64(int64(y))}
+	let withRegs = rhRun(p, true, args)
+	strings.HasPrefix(withRegs, "ret ") && withRegs == rhRun(p, false, args)
+}
+
+// IntervalWorkIsLinear: the work liveRanges and assignIntervals spend on
+// a chain of 8, 64 and 512 loops grows with the chain, never with its
+// square: eight times the loops cost at most sixteen times the work.
+law IntervalWorkIsLinear() {
+	let w8 = rlWork(8)
+	let w64 = rlWork(64)
+	let w512 = rlWork(512)
+	w8 > 0 && w64 <= 16*w8 && w512 <= 16*w64
+}
+
+// rlWork is the work of placing the register homes of rlChain(blocks).
+func rlWork(blocks int) int {
+	let p = rlChain(blocks)
+	let (homes, _) = frameOf(p.Types, p.Funcs[0])
+	let skip = []bool{false}.Repeat(p.Funcs[0].Code.Len())
+	let (ivs, w) = liveRanges(p, p.Funcs[0], p.Funcs[0].Code, skip, homes, true)
+	let (_, wa) = assignIntervals(homes, ivs, []uint8{uint8(8), uint8(9)})
+	w + wa
+}
+
+// rlChain is a function of blocks counted loops in a row, each folding
+// its counter into an accumulator that lives across all of them.
+func rlChain(blocks int) mir.Program {
+	let tab = mir.NewTable()
+	let mut locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let mut code = []mir.Ins{rhIns(mir.OMove, 2, 0, -1, -1), mir.Ins{..rhIns(mir.OConst, 3, -1, -1, -1), K: 1}, mir.Ins{..rhIns(mir.OConst, 4, -1, -1, -1), K: 3}}
+	for k in 0..blocks {
+		let i = locals.Len()
+		locals = locals.Concat([]int{mir.TInt, mir.TInt, mir.TBool})
+		code = code.Concat([]mir.Ins{rhIns(mir.OConst, i, -1, -1, -1), rhIns(mir.OLabel, -1, 2*k, -1, -1), rhIns(mir.OBin, i+1, i, 4, mir.BMul), rhIns(mir.OBin, 2, 2, i+1, mir.BAdd), rhIns(mir.OBin, i, i, 3, mir.BAdd), rhIns(mir.OBin, i+2, i, 4, mir.BLt), rhIns(mir.OBranch, -1, i+2, 2*k, 2*k+1), rhIns(mir.OLabel, -1, 2*k+1, -1, -1)})
+	}
+	code = code.Append(rhIns(mir.ORet, -1, 2, -1, -1))
+	let f = mir.NewFunc("chain", 2, locals, mir.TInt, []int{}, code, 2*blocks)
+	mir.Program{Types: tab, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// rlGen is a drawing in progress: the drawing's state, the table and the
+// integer types it draws from, the function's locals, code and labels,
+// the locals written on every path to the end of code so far, and those
+// a later op may write again (no parameter, accumulator or counter).
+type rlGen { s int, tab mir.Table, tys []int, locals []int, code []mir.Ins, labels int, defined []int, mutable []int }
+
+// rlPick is a draw below k (k > 0).
+func rlPick(g mut rlGen, k int) int {
+	g.s = rhNext(g.s)
+	g.s / 65536 % k
+}
+
+// rlLocal is a new local of type t.
+func rlLocal(g mut rlGen, t int) int {
+	g.locals = g.locals.Append(t)
+	g.locals.Len() - 1
+}
+
+// rlLabel is a new label.
+func rlLabel(g mut rlGen) int {
+	g.labels = g.labels + 1
+	g.labels - 1
+}
+
+// rlOp draws one op that writes a new local or one already written
+// (calls when calls is set): a constant, an operator, a comparison, a
+// unary op, a conversion, a move or a call, each reading only locals
+// written on every path to it. No op it draws can fail.
+func rlOp(g mut rlGen, calls bool) {
+	let fresh = g.mutable.Len() == 0 || rlPick(g, 10) < 7
+	let d = if fresh { rlLocal(g, g.tys[rlPick(g, g.tys.Len())]) } else { g.mutable[rlPick(g, g.mutable.Len())] }
+	let dt = g.tab.Types[g.locals[d]]
+	let same = rhOfType(g.locals, g.defined, g.locals[d])
+	let pick = rlPick(g, 1<<24)
+	let choice = pick % 8
+	let mut ins = mir.Ins{..rhIns(mir.OConst, d, -1, -1, -1), K: pick*40503 - 1<<30}
+	let ints = rhInts(g.tab, g.locals, g.defined)
+	if dt.Kind == mir.KBool {
+		let cmps = []int{mir.BEq, mir.BNe, mir.BLt, mir.BLe, mir.BGt, mir.BGe}
+		if choice < 3 && ints.Len() > 0 {
+			let a = ints[pick/8%ints.Len()]
+			let bs = rhOfType(g.locals, g.defined, g.locals[a])
+			ins = rhIns(mir.OBin, d, a, bs[pick/64%bs.Len()], cmps[pick/512%cmps.Len()])
+		} else if choice < 5 && same.Len() > 0 {
+			let ops = []int{mir.BAnd, mir.BOr, mir.BXor}
+			ins = rhIns(mir.OBin, d, same[pick/8%same.Len()], same[pick/64%same.Len()], ops[pick/512%3])
+		} else if choice == 5 && same.Len() > 0 {
+			ins = rhIns(mir.OUn, d, same[pick/8%same.Len()], -1, mir.UNot)
+		} else if choice == 6 && same.Len() > 0 {
+			ins = rhIns(mir.OMove, d, same[pick/8%same.Len()], -1, -1)
+		} else {
+			ins = mir.Ins{..ins, K: pick % 2}
+		}
+	} else {
+		let arith = []int{mir.BAdd, mir.BSub, mir.BMul, mir.BAnd, mir.BOr, mir.BXor, mir.BAndNot, mir.BShl, mir.BShr}
+		let counts = rhUnsigned(g.tab, g.locals, g.defined)
+		if choice < 2 && same.Len() > 0 {
+			ins = rhIns(mir.OBin, d, same[pick/64%same.Len()], same[pick/1024%same.Len()], arith[pick/8%7])
+		} else if choice == 2 && same.Len() > 0 && counts.Len() > 0 {
+			ins = rhIns(mir.OBin, d, same[pick/8%same.Len()], counts[pick/64%counts.Len()], arith[7+pick/1024%2])
+		} else if choice == 3 && same.Len() > 0 {
+			ins = rhIns(mir.OUn, d, same[pick/8%same.Len()], -1, if pick/64%2 == 0 { mir.UNeg } else { mir.UCompl })
+		} else if choice == 4 && ints.Len() > 0 {
+			ins = rhIns(mir.OConv, d, ints[pick/8%ints.Len()], -1, -1)
+		} else if choice == 5 && same.Len() > 0 {
+			ins = rhIns(mir.OMove, d, same[pick/8%same.Len()], -1, -1)
+		} else if choice == 6 && calls && g.locals[d] == mir.TInt {
+			let xs = rhOfType(g.locals, g.defined, mir.TInt)
+			ins = mir.Ins{..rhIns(mir.OCall, d, 1, -1, -1), Xs: []int{xs[pick/8%xs.Len()], xs[pick/64%xs.Len()]}}
+		}
+	}
+	g.code = g.code.Append(ins)
+	if fresh {
+		g.defined = g.defined.Append(d)
+		g.mutable = g.mutable.Append(d)
+	}
+}
+
+// rlFold folds up to two drawn integers written so far into local 2:
+// each is widened to int and added to local 2 times the multiplier 4.
+func rlFold(g mut rlGen) {
+	let ints = rhInts(g.tab, g.locals, g.defined)
+	for _ in 0..1+rlPick(g, 2) {
+		let v = ints[rlPick(g, ints.Len())]
+		let w = rlLocal(g, mir.TInt)
+		g.code = g.code.Concat([]mir.Ins{rhIns(mir.OConv, w, v, -1, -1), rhIns(mir.OBin, 2, 2, 4, mir.BMul), rhIns(mir.OBin, 2, 2, w, mir.BAdd)})
+	}
+}
+
+// rlDraw is a drawn two-parameter function (function 0) and the callee
+// its calls name (function 1). Locals: 0 and 1 the parameters, 2 the
+// result it folds into, 3 a value every part reads, 4 a constant
+// multiplier. Its parts follow one another: a jump to the next block, a
+// diamond (a comparison branches to two arms that join), or a counted
+// loop (a counter, its bound and its step written before the loop head,
+// values written before it and read in its body, a body that may write
+// those again and call, folded into local 2 each turn); the last returns
+// local 2. A loop runs one to four times.
+func rlDraw(seed int) mir.Program {
+	let mut s = seed % 2147483648
+	if s < 0 {
+		s = s + 2147483648
+	}
+	let mut tab = mir.NewTable()
+	let tys = []int{mir.TInt, mir.TBool, mir.Int(&tab, 1, true), mir.Int(&tab, 2, false), mir.Int(&tab, 4, true), mir.Int(&tab, 8, false), mir.Int(&tab, 1, false), mir.Int(&tab, 4, false)}
+	let start = []mir.Ins{rhIns(mir.OMove, 2, 0, -1, -1), rhIns(mir.OBin, 3, 0, 1, mir.BXor), mir.Ins{..rhIns(mir.OConst, 4, -1, -1, -1), K: 1000003}}
+	let mut g = rlGen{s: rhNext(rhNext(s + 104729)), tab: tab, tys: tys, locals: []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, code: start, labels: 0, defined: []int{0, 1, 2, 3, 4}, mutable: []int{}}
+	let parts = 1 + rlPick(&g, 5)
+	for _ in 0..parts {
+		let kind = rlPick(&g, 3)
+		for _ in 0..1+rlPick(&g, 3) {
+			rlOp(&g, true)
+		}
+		if kind == 0 {
+			let next = rlLabel(&g)
+			rlFold(&g)
+			g.code = g.code.Concat([]mir.Ins{rhIns(mir.OJump, -1, next, -1, -1), rhIns(mir.OLabel, -1, next, -1, -1)})
+		} else if kind == 1 {
+			let (a, b, join) = (rlLabel(&g), rlLabel(&g), rlLabel(&g))
+			let c = rlLocal(&g, mir.TBool)
+			let ints = rhInts(g.tab, g.locals, g.defined)
+			let x = ints[rlPick(&g, ints.Len())]
+			let ys = rhOfType(g.locals, g.defined, g.locals[x])
+			g.code = g.code.Concat([]mir.Ins{rhIns(mir.OBin, c, x, ys[rlPick(&g, ys.Len())], mir.BLt), rhIns(mir.OBranch, -1, c, a, b), rhIns(mir.OLabel, -1, a, -1, -1)})
+			let (defined, mutable) = (g.defined, g.mutable)
+			for _ in 0..1+rlPick(&g, 3) {
+				rlOp(&g, true)
+			}
+			rlFold(&g)
+			g.code = g.code.Concat([]mir.Ins{rhIns(mir.OJump, -1, join, -1, -1), rhIns(mir.OLabel, -1, b, -1, -1)})
+			g.defined = defined
+			g.mutable = mutable
+			for _ in 0..1+rlPick(&g, 3) {
+				rlOp(&g, true)
+			}
+			rlFold(&g)
+			g.code = g.code.Concat([]mir.Ins{rhIns(mir.OJump, -1, join, -1, -1), rhIns(mir.OLabel, -1, join, -1, -1)})
+			g.defined = defined
+			g.mutable = mutable
+		} else {
+			let (head, exit) = (rlLabel(&g), rlLabel(&g))
+			let (i, bound, step, c) = (rlLocal(&g, mir.TInt), rlLocal(&g, mir.TInt), rlLocal(&g, mir.TInt), rlLocal(&g, mir.TBool))
+			g.code = g.code.Concat([]mir.Ins{rhIns(mir.OConst, i, -1, -1, -1), mir.Ins{..rhIns(mir.OConst, bound, -1, -1, -1), K: 1 + rlPick(&g, 4)}, mir.Ins{..rhIns(mir.OConst, step, -1, -1, -1), K: 1}, rhIns(mir.OLabel, -1, head, -1, -1)})
+			g.defined = g.defined.Concat([]int{i, bound, step})
+			rlFold(&g)
+			for _ in 0..1+rlPick(&g, 4) {
+				rlOp(&g, rlPick(&g, 2) == 0)
+			}
+			rlFold(&g)
+			g.code = g.code.Concat([]mir.Ins{rhIns(mir.OBin, i, i, step, mir.BAdd), rhIns(mir.OBin, c, i, bound, mir.BLt), rhIns(mir.OBranch, -1, c, head, exit), rhIns(mir.OLabel, -1, exit, -1, -1)})
+		}
+	}
+	g.code = g.code.Append(rhIns(mir.ORet, -1, 2, -1, -1))
+	let callee = mir.NewFunc("callee", 2, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{rhIns(mir.ORet, -1, 0, -1, -1)}, 0)
+	let f = mir.NewFunc("drawn", 2, g.locals, mir.TInt, []int{}, g.code, g.labels)
+	mir.Program{Types: g.tab, Funcs: []mir.Func{f, callee}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}

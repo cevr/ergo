@@ -1,0 +1,11 @@
+// deadlock: Main waits on a queue nothing else can fill.
+import queue
+
+func Main(argc int) int {
+	let q = queue.New[int](1)
+	let v = q.Pop() catch {
+	case queue.Closed:
+		return -1
+	}
+	v + argc
+}

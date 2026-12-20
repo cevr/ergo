@@ -1,0 +1,6 @@
+func Main(argc int) int {
+	let a = 1e30 * float64(argc)
+	let b = -1.0 * float64(argc)
+	let c = 1.5e19 * float64(argc)
+	int(uint64(a)>>1) + int(uint64(b)) + int(uint64(c)>>8)
+}

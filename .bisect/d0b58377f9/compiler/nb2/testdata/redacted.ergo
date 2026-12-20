@@ -1,0 +1,15 @@
+// redacted is an oracle program for config.Redacted, a runtime handle
+// (NB2-EXTERN): Reveal gives back the value NewRedacted was given.
+// nb2agree runs it with -pkg redacted=….
+import config
+
+// Login holds a secret.
+type Login { user string, token config.Redacted[string] }
+
+// Main writes what the secrets reveal.
+func Main(argc int) string {
+	let l = Login{user: "ann", token: config.NewRedacted("tok\(argc)")}
+	let n = config.NewRedacted(argc * 7)
+	let copy = l
+	"\(l.user) \(copy.token.Reveal()) \(n.Reveal())\n"
+}

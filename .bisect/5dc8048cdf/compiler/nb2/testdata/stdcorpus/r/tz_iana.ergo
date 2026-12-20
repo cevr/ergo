@@ -1,0 +1,42 @@
+// tz_iana: std/tz/iana over its embedded IANA copy: four fixed instants
+// in fixed zones (the winter and summer offsets and both sides of a
+// transition), a backward link, a name the copy has not, its names, its
+// release and the TZif bytes of a name and of a missing one.
+import time
+import tz
+import tz/iana
+
+func at(sec int64) time.Time { time.Unix(sec, 0) }
+
+func offset(z tz.Zone, sec int64) string {
+	let o = tz.OffsetAt(z, at(sec))
+	"\(o.Seconds)/\(o.DST)/\(o.Abbreviation)"
+}
+
+func row(name string, secs []int64) string {
+	let z = iana.Load(iana.New(), name) catch { case tz.UnknownZone as e: return name + "?:" + e.Name }
+	let mut out = tz.Name(z) + "=" + if tz.Name(z) == name { "1" } else { "0" }
+	for sec in secs {
+		out = out + ":" + offset(z, sec)
+	}
+	out
+}
+
+func Main(argc int) string {
+	let secs = []int64{1673784000, 1689422400, 1678604399, 1678604400}
+	let mut out = ""
+	for name in []string{"America/Toronto", "US/Eastern", "Etc/UTC", "Asia/Kolkata", "Europe/London", "Nowhere/Nothing"} {
+		out = out + row(name, secs) + "\n"
+	}
+	let names = iana.Names()
+	let mut found = 0
+	for n in names {
+		if n == "America/Toronto" || n == "US/Eastern" || n == "Pacific/Chatham" {
+			found = found + 1
+		}
+	}
+	let here = iana.TZif("Pacific/Chatham").Len()
+	let missing = iana.TZif("Nowhere/Nothing").Len()
+	out = out + "names=\(names.Len())/\(found):release=" + iana.Release() + ":tzif=\(here > 0)/\(missing == 0)\n"
+	out
+}

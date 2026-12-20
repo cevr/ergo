@@ -1,0 +1,16 @@
+// stage0opt STRBUF: a let mut string grown by concatenation in a loop and
+// read once per iteration is one runtime/v1 StrBuf; a read makes a string
+// only when the text changed (lower/strbuf.go, MAPCOPY RU12).
+func Main(argc int) string {
+	let mut out = ""
+	let mut line = "start"
+	for i in 0..5 {
+		line = line + "\(i % 10)"
+		if i%2 == 0 {
+			out = out + line + ","
+			line = "start"
+		}
+	}
+	let got = out + line
+	if got == "start0,start12,start34,start" { "ok\n" } else { "FAIL \(got)\n" }
+}

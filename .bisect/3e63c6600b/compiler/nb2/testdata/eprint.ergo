@@ -1,0 +1,20 @@
+// package prog
+import io
+
+// eprint: std io's Errors through the host provider: Eprint after
+// standard output, and whether standard error is a terminal (piped in
+// the oracle: false on both routes).
+
+type Stop { Code int }
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
+		io.Stdout.Print("before\n")
+		io.Stderr.Eprintln("to stderr \(io.Stderr.IsTerminal())")
+		io.Stdout.Print("after\n")
+		if io.Stderr.IsTerminal() {
+			fail Stop{Code: 3}
+		}
+		fail Stop{Code: 4}
+	}
+}

@@ -1,0 +1,267 @@
+// The native bodies of rpc's concurrent batch externs, exits and exitLines
+// (docs/specs/native-backend/std-externs.md): each Request on a task of its
+// own, each Exit in the order the calls end. ExitsAgreesWithGo holds them
+// equal to their runtime/v1 bindings on the Go route.
+
+import http
+import json
+import option
+import queue
+import strconv
+import strings
+import sync
+import task
+
+// exitsBody is exits: the json array of each Request's Exit, in the order
+// the calls end.
+func exitsBody[R](envelopes []Envelope, handle own func(tag string, payload string) string fails Failed needs R) string needs R {
+	let out = sync.NewRef[string]("")
+	runCalls(envelopes, handle, func(line string) fails cannotFail {
+		out.Set(if out.Get() == "" { "[" + line } else { out.Get() + "," + line })
+	}) catch {
+	case cannotFail:
+		return "[]"
+	}
+	if out.Get() == "" { "[]" } else { out.Get() + "]" }
+}
+
+// exitLinesBody is exitLines: each Request's Exit as an ndjson line, emitted
+// as soon as its call ends; emit's failure stops the calls left and is
+// exitLinesBody's failure.
+func exitLinesBody[R](envelopes []Envelope, handle own func(tag string, payload string) string fails Failed needs R, emit func(line string) fails http.WriteFailed) fails http.WriteFailed needs R {
+	try runCalls(envelopes, handle, func(line string) fails http.WriteFailed { try emit(line + "\n") })
+}
+
+// runCalls runs each Request of envelopes (Ack, Ping and Eof mean nothing
+// over HTTP) on a task of its own and gives each Exit line to each, on the
+// caller's task, as its call ends. The calls are the tasks of one starter,
+// which holds them until done ends: their releases (a stop of a call still
+// running) raise any defect in the starter, whose exit holds it, as
+// runtime/v1's Guarded holds a call's defect. each's failure ends runCalls
+// once the calls left have stopped; a stop of the caller stops them too.
+func runCalls[E, R](envelopes []Envelope, handle own func(tag string, payload string) string fails Failed needs R, each func(line string) fails E) fails E needs R {
+	let ended = queue.New[string](envelopes.Len())
+	let done = queue.New[bool](0)
+	let mut n = 0
+	for e in envelopes {
+		if e.Tag == "Request" {
+			n = n + 1
+		}
+	}
+	let starter = task.Go(func() bool fails cannotFail needs R defects {
+		let mut calls = []task.Task[bool, cannotFail]{}
+		for e in envelopes {
+			if e.Tag != "Request" {
+				continue
+			}
+			let id = if e.ID == "" { "null" } else { e.ID }
+			let tag = e.RPC
+			let payload = if e.Payload == "" { "{}" } else { e.Payload }
+			calls = calls.Append(task.Go(func() bool fails cannotFail needs R {
+				ended.Push(exitLine(id, callExit(handle, tag, payload))) catch {
+				case queue.Closed:
+					return false
+				}
+				true
+			}))
+		}
+		done.Pop() catch {
+		case queue.Closed:
+		}
+		true
+	})
+	for _ in 0..n {
+		let line = ended.Pop() catch {
+		case queue.Closed:
+			return
+		}
+		each(line) catch {
+		case err:
+			done.End()
+			let _ = task.ExitOf(starter)
+			fail err
+		}
+	}
+	done.End()
+	let _ = task.ExitOf(starter)
+}
+
+// callExit runs one call on a task of its own and is its Exit's "exit"
+// member.
+func callExit[R](handle own func(tag string, payload string) string fails Failed needs R, tag string, payload string) string needs R {
+	let t = task.Go(func() string fails Failed needs R defects { try handle(tag, payload) })
+	exitText(task.ExitOf(t))
+}
+
+// exitText is the Exit's "exit" member for how a call ended: a Success with
+// its value's text, a Fail with its error's text, a Die of its defect, or an
+// Interrupt.
+func exitText(x task.Exit[string, Failed]) string {
+	match x {
+	case task.Done[string] as d:
+		"{\"_tag\":\"Success\",\"value\":" + d.Value + "}"
+	case task.Failed[Failed] as f:
+		"{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":" + f.Error.Text + "}]}"
+	case task.Defected as d:
+		defectExit(d)
+	case task.Stopped:
+		"{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":null}]}"
+	}
+}
+
+// defectExit is the Die of a defect: a dieCause's {name, message}, with the
+// path and value of a refused int (refuseBody's), or any other defect's text
+// named Error.
+func defectExit(d task.Defected) string {
+	match task.ReasonAs[dieCause](d) {
+	case option.Some[dieCause] as s:
+		let c = s.Value
+		let wide = c.Name == "Unrepresentable" && c.Message == "the int "+c.Value+" at "+c.Path+" is beyond +-(2^53-1), which a JavaScript number holds exactly"
+		dieExit(c.Name, c.Message, wide, c.Path, c.Value)
+	case option.None:
+		dieExit("Error", d.Reason, false, "", "")
+	}
+}
+
+func dieExit(name string, message string, wide bool, path string, value string) string {
+	let mut b = MakeSlice[byte](name.Len() + message.Len() + 96)
+	b = b.AppendString("{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":{\"name\":")
+	b = json.AppendQuoted(b, name, false)
+	b = b.AppendString(",\"message\":")
+	b = json.AppendQuoted(b, message, false)
+	if wide {
+		b = b.AppendString(",\"path\":")
+		b = json.AppendQuoted(b, path, false)
+		b = b.AppendString(",\"value\":")
+		b = json.AppendQuoted(b, value, false)
+	}
+	b = b.AppendString("}}]}")
+	b.Text()
+}
+
+// exitLine is the Exit message of request id with exit.
+func exitLine(id string, exit string) string {
+	"{\"_tag\":\"Exit\",\"requestId\":" + id + ",\"exit\":" + exit + "}"
+}
+
+// exitsLawTags are the handler's outcomes ExitsAgreesWithGo draws: a
+// Success, a Fail and a defect that is no Die (an index out of range).
+let exitsLawTags = []string{"ok", "fail", "fault"}
+
+// exitsLawHandle answers a call by its tag: its payload, a Failed of it, or
+// a defect.
+func exitsLawHandle(tag string, payload string) string fails Failed {
+	if tag == "fail" {
+		fail Failed{Text: payload}
+	}
+	if tag == "fault" {
+		let none = []string{}
+		return none[payload.Len()]
+	}
+	payload
+}
+
+// exitsOf is the Exits of an answer exits gives, one string each.
+func exitsOf(answer string) []string {
+	if answer.Len() < 2 {
+		return []string{answer}
+	}
+	let sep = ",{\"_tag\":\"Exit\",\"requestId\":"
+	let mut out = []string{}
+	for i, p in strings.Split(answer.Slice(1, answer.Len()-1), sep) {
+		out = out.Append(if i == 0 { p } else { sep.Slice(1, sep.Len()) + p })
+	}
+	out
+}
+
+// sameItems is whether a and b hold the same strings as many times each,
+// in any order: calls end in no order a law can fix.
+func sameItems(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for x in a {
+		let mut na = 0
+		let mut nb = 0
+		for y in a {
+			if y == x {
+				na = na + 1
+			}
+		}
+		for y in b {
+			if y == x {
+				nb = nb + 1
+			}
+		}
+		if na != nb {
+			return false
+		}
+	}
+	true
+}
+
+// emitted is the lines exitLinesBody (native) or exitLines emits for envs
+// when emit fails at its call failAt (never, below 0), and whether it failed.
+func emitted(envs []Envelope, failAt int, native bool) ([]string, bool) {
+	let got = sync.NewRef[[]string]([]string{})
+	let emit = func(line string) fails http.WriteFailed {
+		if got.Get().Len() == failAt {
+			fail http.WriteFailed{Reason: "the client left"}
+		}
+		got.Set(got.Get().Append(line))
+	}
+	let mut failed = false
+	if native {
+		exitLinesBody(envs, exitsLawHandle, emit) catch {
+		case http.WriteFailed:
+			failed = true
+		}
+	} else {
+		exitLines(envs, exitsLawHandle, emit) catch {
+		case http.WriteFailed:
+			failed = true
+		}
+	}
+	(got.Get(), failed)
+}
+
+// diesAgree: the Exit of a call that Die or Refuse ended on the Go route is
+// the one exitText writes for dieBody's and refuseBody's defects, the
+// bodies that replace them on the native route.
+func diesAgree(name string, message string) bool {
+	let u = Unrepresentable{Path: "p." + name, Value: message}
+	let one = []Envelope{Envelope{Tag: "Request", ID: "7", RPC: "die", Payload: ""}}
+	let goDie = exits(one, func(tag string, payload string) string fails Failed { Die[string](name, message) })
+	let goRefuse = exits(one, func(tag string, payload string) string fails Failed { Refuse[string](u) })
+	let die = task.Go(func() string fails Failed defects { dieBody[string](name, message) })
+	let refuse = task.Go(func() string fails Failed defects { refuseBody[string](u) })
+	goDie == "["+exitLine("7", exitText(task.ExitOf(die)))+"]" && goRefuse == "["+exitLine("7", exitText(task.ExitOf(refuse)))+"]"
+}
+
+// ExitsAgreesWithGo: exitsBody and exitLinesBody give the Exits exits and
+// exitLines give, in any order, on batches of 0 to 5 Requests (Success,
+// Fail and defect outcomes, an empty id and payload, Acks between them);
+// a failing emit ends both after as many lines; and a Die's and a
+// Refuse's Exits are dieBody's and refuseBody's.
+law ExitsAgreesWithGo(k int, payload string) {
+	let n = ((k % 6) + 6) % 6
+	let mut envs = []Envelope{}
+	for i in 0..n {
+		let tag = exitsLawTags[(i+k%3+3)%3]
+		let id = if i == 0 { "" } else { "\(i)" }
+		let body = if i == 1 { "" } else { strconv.Quote(payload + "\(i)") }
+		envs = envs.Append(Envelope{Tag: "Request", ID: id, RPC: tag, Payload: body})
+		if i%2 == 1 {
+			envs = envs.Append(Envelope{Tag: "Ack", ID: id, RPC: tag, Payload: body})
+		}
+	}
+	assert sameItems(exitsOf(exitsBody(envs, exitsLawHandle)), exitsOf(exits(envs, exitsLawHandle)))
+	let lines, failed = emitted(envs, -1, true)
+	let goLines, goFailed = emitted(envs, -1, false)
+	assert sameItems(lines, goLines) && !failed && !goFailed
+	let at = ((k/6)%(n+1) + n + 1) % (n + 1)
+	let cut, cutFailed = emitted(envs, at, true)
+	let goCut, goCutFailed = emitted(envs, at, false)
+	assert cut.Len() == goCut.Len() && cutFailed == goCutFailed
+	diesAgree("Boom\(k)", payload)
+}

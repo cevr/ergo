@@ -1,0 +1,39 @@
+// The predeclared qualifiers: go and c name types no import declares.
+// go's are Go's (go.Any, go.Error, go.Foreign, go.Ref[T]; interop.md);
+// c's are C interop's (interop.md, C interop: extern c): c.Foreign, the
+// authority to run C code, the failures c.Status and c.InteriorNul, and
+// the pointer types c.CString and c.Chars.
+
+// QualifierForeign is the foreign entries of the predeclared qualifiers,
+// go's then c's, each with its arity; the prelude's tables end with them
+// (load.Prelude).
+func QualifierForeign() []Foreign {
+	let mut out = []Foreign{}
+	for name in []string{"Any", "Error", "Foreign", "Ref"} {
+		let arity = if name == "Ref" { 1 } else { 0 }
+		out = out.Append(Foreign{Qual: "go", Name: name, Arity: arity, Path: "go", Print: "go." + name, Key: "go." + name, Variants: []int{}, VarArgs: [][]int{}})
+	}
+	for name in []string{"Foreign", "Status", "InteriorNul", "CString", "Chars"} {
+		out = out.Append(Foreign{Qual: "c", Name: name, Arity: 0, Path: "c", Print: "c." + name, Key: "c." + name, Variants: []int{}, VarArgs: [][]int{}})
+	}
+	out
+}
+
+// IsPredeclaredQualifier is whether q qualifies a type with no import: go
+// or c. A file's import of the same name wins (Resolve reads imports
+// first).
+func IsPredeclaredQualifier(q string) bool { q == "go" || q == "c" }
+
+// IsPredeclaredForeign is whether the foreign entry f is a predeclared
+// qualifier's type (QualifierForeign), not an import's of the same name.
+func IsPredeclaredForeign(f Foreign) bool {
+	IsPredeclaredQualifier(f.Qual) && (f.Qual == "go" || f.Path == f.Qual)
+}
+
+// ForeignAuthority is whether f is go.Foreign or c.Foreign, the authority
+// to run code no one reviewed, which the entry alone provides and no
+// context binds (rows.md, Capability rows 4; interop.md, C interop:
+// extern c, Rows).
+func ForeignAuthority(f Foreign) bool {
+	f.Name == "Foreign" && IsPredeclaredForeign(f)
+}

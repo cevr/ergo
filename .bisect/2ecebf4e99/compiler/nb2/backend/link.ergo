@@ -1,0 +1,422 @@
+import compiler/check/load
+import compiler/nativert
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/objfmt
+import option
+import strings
+
+// UndefSymbol is one undefined link symbol discovered when linking a build
+// closure against compiler/nativert's prebuilt runtime, with its owning lane.
+type UndefSymbol { Symbol string, Lane string }
+
+// LinkSummary is the whole-program link result for a build closure against
+// compiler/nativert's prebuilt freestanding runtime.
+type LinkSummary {
+	Checked   bool,
+	Links     bool,
+	Undefined []UndefSymbol,
+	LinkError string,
+	// Missing names each callee of an emitted build-closure function that
+	// has no emitted body (refused, or lowered by nothing on this road):
+	// the partial walk cannot add it, and the whole-program link will find
+	// it undefined.
+	Missing []UndefSymbol,
+}
+
+func emptyLinkSummary() LinkSummary {
+	LinkSummary{Checked: false, Links: false, Undefined: []UndefSymbol{}, LinkError: "", Missing: []UndefSymbol{}}
+}
+
+// BuildLinkLine is the probe link's headline printed beside
+// BuildSummaryLine: the link walk over every declaration the closure
+// lists, a callee with no body standing as its undefined symbol; the
+// executable it links is the counted native one. It is not the headline's
+// U, which counts the whole counted program reached from its entry.
+func BuildLinkLine(s Scoreboard) string {
+	let yesno = if s.Link.Links { "yes" } else { "no" }
+	"self build: probe link of every declaration the closure lists: links \(yesno), undefined symbols \(s.Link.Undefined.Len()) (counted native)"
+}
+
+// FormatLinkUndefined renders undefined closure link symbols (one per line,
+// sorted by owning lane then symbol name) for plain self-score output.
+func FormatLinkUndefined(s Scoreboard) string {
+	if !s.Link.Checked {
+		return ""
+	}
+	let mut out = strings.NewBuilder()
+	for u in s.Link.Undefined {
+		out.WriteString("undef\t\(u.Lane)\t\(u.Symbol)\n")
+	}
+	if s.Link.Undefined.Len() == 0 && s.Link.LinkError != "" {
+		out.WriteString("link\tE3\t\(s.Link.LinkError)\n")
+	}
+	out.String()
+}
+
+func writeUndefinedTable(out mut strings.Builder, title string, link LinkSummary) {
+	if !link.Checked || (link.Undefined.Len() == 0 && link.LinkError == "") {
+		return
+	}
+	out.WriteString("\n## \(title) (\(link.Undefined.Len()) symbols)\n")
+	if link.LinkError != "" {
+		out.WriteString("\nlink error: \(link.LinkError)\n")
+	}
+	if link.Undefined.Len() == 0 {
+		return
+	}
+	out.WriteString("\n| owning lane | symbol |\n")
+	out.WriteString("|---|---|\n")
+	for u in link.Undefined {
+		let sym = strings.ReplaceAll(u.Symbol, "|", "\\|")
+		out.WriteString("| \(u.Lane) | \(sym) |\n")
+	}
+}
+
+// linkClosure checks whole-program linking of the build closure against
+// compiler/nativert's prebuilt freestanding runtime objects. When every
+// build-closure function emitted and root has main/Main, it lowers and
+// links the whole program directly through emit.Object + objfmt.LinkExecutable.
+// Otherwise it emits each emitted build-closure function's trimmed object,
+// collects every strong undefined ELF64 symbol across the closure + runtime
+// start + reached nativert units, and reports all undefined symbols by owner lane.
+func linkClosure(p load.Program, root string, externsText string, snap mut mir.Program, emittedBuild []mir.Func, emittedByName Map[string, mir.Func], entryEmitted bool, allEmitted bool, reach ReachSummary) LinkSummary {
+	let startObj = runtimeStartObject(linkArch) catch {
+	case objfmt.ObjError as o:
+		return LinkSummary{Checked: true, Links: false, Undefined: []UndefSymbol{}, LinkError: "start object: " + o.Reason, Missing: []UndefSymbol{}}
+	}
+	let rtObjs = nativert.PrebuiltLinuxAmd64()
+	let mut step1Err = ""
+	if allEmitted && root != "" {
+		let at = loadedIndex(p, root)
+		if at >= 0 {
+			let entry = entryFuncName(p.Loaded[at])
+			if entry != "" {
+				let mut rowsOk = true
+				let rows = if externsText != "" {
+					fromcheck.Rows(externsText) catch {
+					case fromcheck.Refused as r:
+						rowsOk = false
+						step1Err = r.Why
+						[]nativert.Row{}
+					}
+				} else {
+					[]nativert.Row{}
+				}
+				if rowsOk {
+					let mut loweredOk = true
+					let mp = fromcheck.Program(p, root, entry, rows) catch {
+					case fromcheck.Refused as r:
+						loweredOk = false
+						step1Err = r.Why
+						mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+					}
+					if loweredOk {
+						let mut objOk = true
+						let progObj = emit.ObjectRC(rc.Insert(mp), true) catch {
+						case emit.NotEmitted as n:
+							objOk = false
+							step1Err = n.Op + ": " + n.Why
+							[]byte{}
+						}
+						if objOk {
+							let refs = elfUndefSymbols(progObj)
+							let undefs = resolveClosureSymbols(startObj, refs, true, rtObjs)
+							let linkErr = checkLinkExecutable([][]byte{startObj, progObj}.Concat(rtObjs))
+							return LinkSummary{
+								Checked:   true,
+								Links:     undefs.Len() == 0 && linkErr == "",
+								Undefined: undefs,
+								LinkError: linkErr,
+								Missing:   []UndefSymbol{},
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	// Walk transitive callees through emittedByName so lowered extern-go c-row
+	// wrappers called by emitted build-closure functions are included.
+	let mut work = emittedBuild
+	let mut seenName = Map[string, bool]{}
+	for f in emittedBuild {
+		if f.Name != "" {
+			seenName = seenName.Put(f.Name, true)
+		}
+	}
+	let mut refs = Map[string, bool]{}
+	let mut probeErr = ""
+	let mut missing = []UndefSymbol{}
+	let mut missingLane = Map[string, string]{}
+	let mut wi = 0
+	for wi < work.Len() {
+		let f = work[wi]
+		wi = wi + 1
+		for ins in f.Code {
+			if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < snap.Funcs.Len() {
+				let cname = snap.Funcs[ins.A].Name
+				if cname != "" && seenName.Get(cname) == option.None {
+					seenName = seenName.Put(cname, true)
+					match emittedByName.Get(cname) {
+					case option.Some as cf:
+						work = work.Append(cf.Value)
+					case option.None:
+						if snap.Funcs[ins.A].Code.Len() > 0 {
+							work = work.Append(snap.Funcs[ins.A])
+						} else {
+							let sym = missingSymbol(reach, cname)
+							let lane = lookupOr(reach.Lanes, cname, "MIR")
+							missing = missing.Append(UndefSymbol{Symbol: sym, Lane: lane})
+							missingLane = missingLane.Put(sym, lane)
+						}
+					}
+				}
+			}
+		}
+		let trimmed = buildLinkProbe(snap, f, emittedByName, reach)
+		let mut objOk = true
+		let obj = emit.Object(trimmed, true) catch {
+		case emit.NotEmitted:
+			objOk = false
+			[]byte{}
+		}
+		if objOk {
+			for sym in elfUndefList(obj) {
+				refs = refs.Put(sym, true)
+			}
+			if probeErr == "" {
+				let e = probeLinkError([][]byte{startObj, obj}.Concat(rtObjs))
+				if e != "" {
+					probeErr = f.Name + ": " + e
+				}
+			}
+		} else {
+			let names = snapNames(*snap)
+			for ins in f.Code {
+				if ins.Op == mir.OExt && ins.S != "" {
+					refs = refs.Put(ins.S, true)
+				}
+				let ck = reachCallee(ins, names)
+				if ck != "" && emittedByName.Get(ck) == option.None && snap.Funcs[ins.A].Code.Len() == 0 {
+					refs = refs.Put(missingSymbol(reach, ck), true)
+				}
+			}
+		}
+	}
+	let mut undefs = []UndefSymbol{}
+	for u in resolveClosureSymbols(startObj, refs, entryEmitted, rtObjs) {
+		undefs = undefs.Append(UndefSymbol{..u, Lane: lookupOr(missingLane, u.Symbol, u.Lane)})
+	}
+	LinkSummary{
+		Checked:   true,
+		Links:     false,
+		Undefined: sortUndefs(undefs),
+		LinkError: if step1Err != "" { step1Err } else { probeErr },
+		Missing:   sortUndefs(missing),
+	}
+}
+
+// missingSymbol is the undefined symbol a link probe calls in place of the
+// callee key, which has no emitted body: "ergo_missing." and its name
+// (emit calls only "ergo_" symbols).
+func missingSymbol(reach ReachSummary, key string) string {
+	"ergo_missing." + lookupOr(reach.Names, key, key)
+}
+
+func snapNames(snap mir.Program) []string {
+	let mut out = []string{}
+	for f in snap.Funcs {
+		out = out.Append(f.Name)
+	}
+	out
+}
+
+func lookupOr(m Map[string, string], key string, otherwise string) string {
+	match m.Get(key) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		otherwise
+	}
+}
+
+// probeLinkError links one emitted function's probe object with the start
+// object and the runtime, and names the first refusal that is not an
+// undefined symbol (those are counted by resolveClosureSymbols): a
+// relocation, section or layout the in-process linker does not take yet.
+func probeLinkError(objs [][]byte) string {
+	let _ = objfmt.LinkExecutable(objfmt.LinkELF64, objs, objfmt.DevStartSym) catch {
+	case objfmt.NotLinked as n:
+		if n.Op == "symbol" && strings.Contains(n.Reason, "undefined symbol") {
+			return ""
+		}
+		return n.Op + ": " + n.Reason
+	}
+	""
+}
+
+func checkLinkExecutable(objs [][]byte) string {
+	let _ = objfmt.LinkExecutable(objfmt.LinkELF64, objs, objfmt.DevStartSym) catch {
+	case objfmt.NotLinked as n:
+		return n.Op + ": " + n.Reason
+	}
+	""
+}
+
+// buildLinkProbe constructs a trimmed mir.Program for f with a synthetic
+// zero-arg unit main entry so emit.Object always emits f and its runtime
+// symbol references without entryMain rejecting f's signature. A callee
+// with no emitted body is stubbed by a call of its missing symbol.
+func buildLinkProbe(snap mut mir.Program, f mir.Func, emittedByName Map[string, mir.Func], reach ReachSummary) mir.Program {
+	let mut missing = Map[string, string]{}
+	for ins in f.Code {
+		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < snap.Funcs.Len() {
+			let cname = snap.Funcs[ins.A].Name
+			if cname != "" && emittedByName.Get(cname) == option.None && snap.Funcs[ins.A].Code.Len() == 0 {
+				missing = missing.Put(cname, missingSymbol(reach, cname))
+			}
+		}
+	}
+	let base = buildTrimmedProbeWith(snap, f, missing)
+	let dummyMain = mir.NewFunc("nb2.probe.main", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let entryIdx = base.Funcs.Len()
+	mir.Program{..base, Funcs: base.Funcs.Append(dummyMain), Entry: entryIdx}
+}
+
+func elfUndefList(raw []byte) []string {
+	let d = objfmt.DecodeELF64(raw) catch {
+	case objfmt.DecodeError:
+		return []string{}
+	}
+	let mut out = []string{}
+	for s in int(d.FirstGlobal)..d.SymNames.Len() {
+		if d.SymShndx[s] == uint32(0) && d.SymBinds[s] != objfmt.BindWeak {
+			let name = d.SymNames[s]
+			if name != "" {
+				out = out.Append(name)
+			}
+		}
+	}
+	out
+}
+
+func elfUndefSymbols(raw []byte) Map[string, bool] {
+	let mut m = Map[string, bool]{}
+	for sym in elfUndefList(raw) {
+		m = m.Put(sym, true)
+	}
+	m
+}
+
+// resolveClosureSymbols mirrors objfmt's archive reachability from startObj
+// and the closure's undefined symbol set across rtObjs, returning every
+// strong undefined symbol not defined by any object, sorted by (Lane, Symbol).
+func resolveClosureSymbols(startObj []byte, closureRefs Map[string, bool], hasMain bool, rtObjs [][]byte) []UndefSymbol {
+	let mut defs = Map[string, int]{}
+	let mut rtDecoded = []option.Option[objfmt.DecodedELF]{}
+	for i, raw in rtObjs {
+		let dec = objfmt.DecodeELF64(raw) catch {
+		case objfmt.DecodeError:
+			rtDecoded = rtDecoded.Append(option.None)
+			continue
+		}
+		rtDecoded = rtDecoded.Append(option.Some{Value: dec})
+		for s in int(dec.FirstGlobal)..dec.SymNames.Len() {
+			if dec.SymShndx[s] != uint32(0) {
+				let name = dec.SymNames[s]
+				if name != "" && defs.Get(name) == option.None {
+					defs = defs.Put(name, i)
+				}
+			}
+		}
+	}
+	let startDec = objfmt.DecodeELF64(startObj) catch {
+	case objfmt.DecodeError:
+		return []UndefSymbol{}
+	}
+	for s in int(startDec.FirstGlobal)..startDec.SymNames.Len() {
+		if startDec.SymShndx[s] != uint32(0) {
+			let name = startDec.SymNames[s]
+			if name != "" {
+				defs = defs.Put(name, -1)
+			}
+		}
+	}
+	if hasMain {
+		defs = defs.Put("main", -2)
+	}
+	let mut queue = []string{}
+	let mut seenSym = Map[string, bool]{}
+	for s in int(startDec.FirstGlobal)..startDec.SymNames.Len() {
+		if startDec.SymShndx[s] == uint32(0) && startDec.SymBinds[s] != objfmt.BindWeak {
+			let name = startDec.SymNames[s]
+			if name != "" && seenSym.Get(name) == option.None {
+				seenSym = seenSym.Put(name, true)
+				queue = queue.Append(name)
+			}
+		}
+	}
+	for name, _ in closureRefs {
+		if name != "" && seenSym.Get(name) == option.None {
+			seenSym = seenSym.Put(name, true)
+			queue = queue.Append(name)
+		}
+	}
+	let mut keptRt = Map[int, bool]{}
+	let mut undefs = []UndefSymbol{}
+	let mut qi = 0
+	for qi < queue.Len() {
+		let sym = queue[qi]
+		qi = qi + 1
+		match defs.Get(sym) {
+		case option.None:
+			undefs = undefs.Append(UndefSymbol{Symbol: sym, Lane: LaneOfSymbol(sym)})
+		case option.Some as owner:
+			let ri = owner.Value
+			if ri >= 0 && keptRt.Get(ri) == option.None {
+				keptRt = keptRt.Put(ri, true)
+				match rtDecoded[ri] {
+				case option.Some as rd:
+					let dec = rd.Value
+					for s in int(dec.FirstGlobal)..dec.SymNames.Len() {
+						if dec.SymShndx[s] == uint32(0) && dec.SymBinds[s] != objfmt.BindWeak {
+							let req = dec.SymNames[s]
+							if req != "" && seenSym.Get(req) == option.None {
+								seenSym = seenSym.Put(req, true)
+								queue = queue.Append(req)
+							}
+						}
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	sortUndefs(undefs)
+}
+
+func undefBefore(a UndefSymbol, b UndefSymbol) bool {
+	if a.Lane != b.Lane {
+		return a.Lane < b.Lane
+	}
+	a.Symbol < b.Symbol
+}
+
+func sortUndefs(xs []UndefSymbol) []UndefSymbol {
+	let mut out = xs
+	for i in 1..out.Len() {
+		let key = out[i]
+		let mut j = i
+		for j > 0 && undefBefore(key, out[j-1]) {
+			out[j] = out[j-1]
+			j = j - 1
+		}
+		out[j] = key
+	}
+	out
+}

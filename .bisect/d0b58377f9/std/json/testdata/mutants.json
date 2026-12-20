@@ -1,0 +1,922 @@
+{
+  "about": "Mutants of std json, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-optionof-forgets",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/json/fields.ergo",
+      "decl": "OptionOf",
+      "from": "\tcase Present[T] as p:\n\t\toption.Some[T]{Value: p.Value}",
+      "to": "\tcase Present[T]:\n\t\toption.None",
+      "rule": "A present field is Some.",
+      "killers": [
+        "std/json:law:OptionOfUndoesOptional"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sft-json-float-exponent-zero-kept",
+      "origin": "wf10 STD-FLOAT-TEXT",
+      "file": "std/json/float.ergo",
+      "decl": "appendFloat",
+      "from": "\t\tif n >= 4 && b[n-4] == 'e' && b[n-3] == '-' && b[n-2] == '0' {",
+      "to": "\t\tif false {",
+      "rule": "A negative one-digit exponent has no leading zero (encoding/json's 1e-07 is 1e-7).",
+      "killers": [
+        "std/json:law:AppendFloatAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "json-cursor-depth-off-by-one",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "vValue",
+      "from": "\t\tif depth >= v.max {",
+      "to": "\t\tif depth > v.max {",
+      "rule": "MaxDepth rejects containers nested at depth >= MaxDepth.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-maxbytes-off-by-one",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "openBody",
+      "from": "\tif maxBytes > 0 && text.Len() > maxBytes {",
+      "to": "\tif maxBytes > 0 && text.Len() >= maxBytes {",
+      "rule": "MaxBytes accepts texts whose length equals MaxBytes.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-surrogate-pair-offset",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "unescape",
+      "from": "\t\t\t\t\t\tr = ((r - 0xD800) << 10) + (r2 - 0xDC00) + 0x10000",
+      "to": "\t\t\t\t\t\tr = ((r - 0xD800) << 10) + (r2 - 0xDC00)",
+      "rule": "A UTF-16 surrogate pair adds +0x10000 to enter the astral plane.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-surrogateescape-dropped",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "unescape",
+      "from": "\t\t\t\tif r >= 0xDC80 && r <= 0xDCFF {",
+      "to": "\t\t\t\tif false && r >= 0xDC80 && r <= 0xDCFF {",
+      "rule": "Lone surrogates \\udc80..\\udcff decode back to raw bytes 0x80..0xFF.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-takenull-false-probe-advances",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "TakeNull",
+      "from": "\tcWs(c)\n\tif c.i >= c.s.Len() || c.s[c.i] != 'n' {\n\t\treturn false\n\t}\n\tcAt(c)",
+      "to": "\tcAt(c)\n\tif c.i >= c.s.Len() || c.s[c.i] != 'n' {\n\t\treturn false\n\t}",
+      "rule": "A false TakeNull probe changes no path or list index.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-tag-forgets-rewind",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "readTag",
+      "from": "\t\tif k == \"_tag\" && c.i < c.s.Len() && c.s[c.i] == '\"' {\n\t\t\tlet v = cursorStr(c)\n\t\t\tc.i = save\n\t\t\treturn (v, true)\n\t\t}",
+      "to": "\t\tif k == \"_tag\" && c.i < c.s.Len() && c.s[c.i] == '\"' {\n\t\t\tlet v = cursorStr(c)\n\t\t\treturn (v, true)\n\t\t}",
+      "rule": "Tag peeks for _tag and rewinds the cursor to the start of the object members.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-more-checked-skips-comma",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "moreChecked",
+      "from": "\tif has {\n\t\tif ch != ',' {",
+      "to": "\tif has {\n\t\tif false && ch != ',' {",
+      "rule": "moreChecked requires a comma between elements or members.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-cursor-settle-accepts-blank",
+      "origin": "wf10 W-STD-JSON-CURSOR-ERGO",
+      "file": "std/json/native.ergo",
+      "decl": "settleTextBody",
+      "from": "\t\tif c.root && c.frames.Len() == 0 && i == c.s.Len() && !jsonBlank(c.s) {",
+      "to": "\t\tif c.root && c.frames.Len() == 0 && i == c.s.Len() {",
+      "rule": "settleText rejects whitespace-only inputs that had no root JSON value.",
+      "killers": [
+        "std/json:law:CursorAgreesWithGo"
+      ]
+    },
+    {
+      "name": "json-swar-misses-control-byte-0x1f",
+      "origin": "STD-JSON-SIMD-SKIP",
+      "file": "std/json/native.ergo",
+      "decl": "swarStrSpecialMask",
+      "from": "\tlet lo = ^((w & 0x7f7f7f7f7f7f7f7f) + 0x6060606060606060) & 0x8080808080808080",
+      "to": "\tlet lo = ^((w & 0x7f7f7f7f7f7f7f7f) + 0x6161616161616161) & 0x8080808080808080",
+      "rule": "A control byte 0x1f ends a clean string interior: the below-0x20 SWAR lanes flag it.",
+      "killers": [
+        "std/json:law:WordSkipAgreesWithByteSkip"
+      ]
+    },
+    {
+      "name": "json-swar-misses-backslash-lane7",
+      "origin": "STD-JSON-SIMD-SKIP",
+      "file": "std/json/native.ergo",
+      "decl": "swarStrSpecialMask",
+      "from": "\tlet slash = swarZeroMask(w ^ 0x5c5c5c5c5c5c5c5c)",
+      "to": "\tlet slash = swarZeroMask(w ^ 0x005c5c5c5c5c5c5c)",
+      "rule": "A backslash in lane 7 (the top byte) of a word ends a clean string interior.",
+      "killers": [
+        "std/json:law:WordSkipAgreesWithByteSkip"
+      ]
+    },
+    {
+      "name": "json-swar-off-by-one-tail",
+      "origin": "STD-JSON-SIMD-SKIP",
+      "file": "std/json/native.ergo",
+      "decl": "strInteriorWordEnd",
+      "from": "\tfor i < n {",
+      "to": "\tfor i < n-1 {",
+      "rule": "The scalar tail inspects the last byte: a special byte there is the word scan's end.",
+      "killers": [
+        "std/json:law:WordSkipAgreesWithByteSkip"
+      ]
+    },
+    {
+      "name": "json-swar-highbit-utf8-bypass",
+      "origin": "STD-JSON-SIMD-SKIP",
+      "file": "std/json/native.ergo",
+      "decl": "swarStrSpecialMask",
+      "from": "\tlet hi = w & 0x8080808080808080",
+      "to": "\tlet hi = uint64(0)",
+      "rule": "A byte at or above 0x80 (invalid UTF-8 or a multi-byte lead) ends a clean string interior and goes to the scalar loop.",
+      "killers": [
+        "std/json:law:WordSkipAgreesWithByteSkip"
+      ]
+    },
+    {
+      "name": "lr3-sepdue-no-comma",
+      "origin": "wf10 LR3",
+      "file": "std/json/json.ergo",
+      "from": "\tif t.comma {\n\t\tt.raw(\",\")\n\t}",
+      "to": "\tif t.comma {\n\t}",
+      "rule": "A value after another in a list or object is written after a comma; a law of Text that no longer holds is not proved, so the build keeps the reference.",
+      "killers": [
+        "std/json:law:Text.SepAfterSet"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:Text.SepAfterSet"
+        ]
+      }
+    },
+    {
+      "name": "lr3-at-appends",
+      "origin": "wf10 LR3",
+      "file": "std/json/json.ergo",
+      "from": "func setComma(t mut text, due bool) { t.comma = due }",
+      "to": "func setComma(t mut text, due bool) {\n\tt.comma = due\n\tt.out = appendString(t.out, \",\")\n}",
+      "rule": "Setting whether a comma is due writes no text.",
+      "killers": [
+        "std/json:law:Text.SetCommaSinks"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:Text.SetCommaSinks"
+        ]
+      }
+    },
+    {
+      "name": "lr3-intbody-sep",
+      "origin": "wf10 LR3",
+      "file": "std/json/json.ergo",
+      "from": "func intBody(t mut text, n int64) { t.out = appendInt(t.out, n) }",
+      "to": "func intBody(t mut text, n int64) {\n\tt.sep()\n\tt.out = appendInt(t.out, n)\n}",
+      "rule": "A value's body writes no separator: Int writes one comma before its number.",
+      "killers": [
+        "std/json:law:Text.SetCommaSinksInt"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:Text.SetCommaSinksInt"
+        ]
+      }
+    },
+    {
+      "name": "gx10-json-bytes-html",
+      "origin": "wf10 GX10",
+      "file": "std/json/json.ergo",
+      "from": "func bytesBody(t mut text, b []byte) { t.out = appendQuotedBytes(t.out, b, t.html) }",
+      "to": "func bytesBody(t mut text, b []byte) { t.out = appendQuotedBytes(t.out, b, false) }",
+      "rule": "stdlib.md, json 5 (GX10): StringBytes writes what String writes, HTML escaping included (law StringBytesIsString).",
+      "killers": [
+        "std/json:law:StringBytesIsString"
+      ]
+    },
+    {
+      "name": "gx10-json-bytes-comma",
+      "origin": "wf10 GX10",
+      "file": "std/json/json.ergo",
+      "from": "\tt.bytesBody(b)\n\tt.setComma(true)\n",
+      "to": "\tt.bytesBody(b)\n",
+      "rule": "stdlib.md, json 5 (GX10): a value after StringBytes's string is written after a comma, as after String's (law StringBytesIsString).",
+      "killers": [
+        "std/json:law:StringBytesFirstIsString"
+      ]
+    },
+    {
+      "name": "raw-escape-dropped",
+      "origin": "wf10 NG JSON-RAW",
+      "file": "std/json/raw.ergo",
+      "decl": "rawEscaped",
+      "from": "\tlet chars = if html { \"\\u2028\\u2029<>&\" } else { \"\\u2028\\u2029\" }\n",
+      "to": "\tlet chars = if html { \"<>&\" } else { \"\" }\n",
+      "rule": "A Raw written in a Text has U+2028 and U+2029 escaped, and in an HTML Text <, > and &.",
+      "killers": [
+        "std/json:law:RawWriteEscapes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:RawWriteEscapes"
+        ]
+      }
+    },
+    {
+      "name": "raw-own-write-dropped",
+      "origin": "wf10 NG JSON-RAW",
+      "file": "std/json/raw.ergo",
+      "decl": "WireWrite",
+      "from": "\tt.raw(rawEscaped(x.text, t.html))\n",
+      "to": "\tt.raw(\"null\")\n",
+      "rule": "A Raw written in a Text is its text.",
+      "killers": [
+        "std/json:law:RawWriteEscapes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:RawWriteEscapes"
+        ]
+      }
+    },
+    {
+      "name": "json-loose-comma-unreported",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\t\t\t\tf.fixes = f.fixes.Append(TrailingComma{Start: f.comma, End: f.comma + 1})\n\t\t\t\tlooseCutComma(f)\n\t\t\t\tf.comma = -1\n\t\t\t}\n\t\t\tf.stack = f.stack[:f.stack.Len()-1]\n",
+      "to": "\t\t\t\tlooseCutComma(f)\n\t\t\t\tf.comma = -1\n\t\t\t}\n\t\t\tf.stack = f.stack[:f.stack.Len()-1]\n",
+      "rule": "A trailing comma before a closing bracket is dropped with a TrailingComma fix (the spec's mutant: a trailing comma taken with no Fix).",
+      "killers": [
+        "std/json:LooseCaseFenceIsReported"
+      ]
+    },
+    {
+      "name": "json-loose-string-read-as-syntax",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\t\t\t} else if c == '\"' {\n\t\t\t\tlooseString(f)",
+      "to": "\t\t\t} else if false && c == '\"' {\n\t\t\t\tlooseString(f)",
+      "rule": "A string's bytes are copied as they are: a fence, comment, comma or brace inside a string value is not read as syntax (the spec's mutant: a fence inside a string value read as a fence).",
+      "killers": [
+        "std/json:LooseCaseCutStringSaysSo"
+      ]
+    },
+    {
+      "name": "json-loose-chose-unreported",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\t\t\tif n > 1 {\n\t\t\t\tfixes = fixes.Append(Chose",
+      "to": "\t\t\tif false && n > 1 {\n\t\t\t\tfixes = fixes.Append(Chose",
+      "rule": "A text with several values reports which one it read with Chose (the spec's mutant: the second of two objects chosen with no Chose).",
+      "killers": [
+        "std/json:LooseCaseChoseNamesTheFirstValue"
+      ]
+    },
+    {
+      "name": "json-loose-last-first",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\t\tlet cand = s.cands[k]\n",
+      "to": "\t\tlet cand = s.cands[n-1-k]\n",
+      "rule": "The first value in text order that decodes as T is read, not the last.",
+      "killers": [
+        "std/json:LooseCaseChoseNamesTheFirstValue"
+      ]
+    },
+    {
+      "name": "json-loose-depth-skipped",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\tlet r = Open(text, 0, c.MaxDepth) catch {\n\tcase _:\n\t\treturn option.None",
+      "to": "\tlet r = Open(text, 0, 0) catch {\n\tcase _:\n\t\treturn option.None",
+      "rule": "MaxDepth holds on the repaired text (the spec's mutant: the depth bound skipped on the repaired path).",
+      "killers": [
+        "std/json:law:BoundsHoldWhenRepaired"
+      ]
+    },
+    {
+      "name": "json-loose-maxbytes-skipped",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\tif c.MaxBytes > 0 && text.Len() > c.MaxBytes {",
+      "to": "\tif false && c.MaxBytes > 0 && text.Len() > c.MaxBytes {",
+      "rule": "A text longer than MaxBytes fails Malformed before any repair.",
+      "killers": [
+        "std/json:law:BoundsHoldWhenRepaired"
+      ]
+    },
+    {
+      "name": "json-loose-cut-string-unreported",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "Depth: depth, String: f.quote >= 0})",
+      "to": "Depth: depth, String: false && f.quote >= 0})",
+      "rule": "A string the text's end cuts is closed and Closed says so (the spec's mutant: an unterminated string closed and reported as complete).",
+      "killers": [
+        "std/json:law:CutStringsClose"
+      ]
+    },
+    {
+      "name": "json-loose-key-unreported",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\t\tf.fixes = f.fixes.Append(UnquotedKey{Start: start, End: j, Key: word})\n",
+      "to": "\t\tf.key = f.key\n",
+      "rule": "A bare key is quoted with an UnquotedKey fix.",
+      "killers": [
+        "std/json:law:NoiseIsReported"
+      ]
+    },
+    {
+      "name": "json-loose-single-quote-unescaped",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\t\t\tr = r.Append('\\\\').Append('\"')\n",
+      "to": "\t\t\tr = r.Append('\"')\n",
+      "rule": "A \" inside a single-quoted string is escaped when the string is written in double quotes.",
+      "killers": [
+        "std/json:law:NoiseIsReported"
+      ]
+    },
+    {
+      "name": "json-loose-comment-unreported",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\tf.fixes = f.fixes.Append(Comment{Start: start, End: j})\n",
+      "to": "\tf.key = f.key\n",
+      "rule": "A dropped comment is reported with a Comment fix.",
+      "killers": [
+        "std/json:law:NoiseIsReported"
+      ]
+    },
+    {
+      "name": "json-loose-surrounded-unreported",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\t\t\tif !looseAlone(s.marks, k, cand.fenced) {",
+      "to": "\t\t\tif false && !looseAlone(s.marks, k, cand.fenced) {",
+      "rule": "Prose or another value around the value read is reported with Surrounded.",
+      "killers": [
+        "std/json:LooseCaseChoseNamesTheFirstValue"
+      ]
+    },
+    {
+      "name": "json-loose-cut-comma-lost",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\tif f.comma >= 0 && f.commaCut {\n\t\tlooseSplice(f, f.i, f.i, \",\")",
+      "to": "\tif false && f.comma >= 0 && f.commaCut {\n\t\tlooseSplice(f, f.i, f.i, \",\")",
+      "rule": "A comma a following comment cut from the text is written again when a value follows it.",
+      "killers": [
+        "std/json:law:NoiseIsReported"
+      ]
+    },
+    {
+      "name": "json-loose-cut-escape-kept",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\tlet tail = if f.cutEscape { end - 1 } else { end }\n",
+      "to": "\tlet tail = if false && f.cutEscape { end - 1 } else { end }\n",
+      "rule": "A text cut inside a string's escape drops the lone backslash, which would escape the closing quote.",
+      "killers": [
+        "std/json:law:CutStringsClose"
+      ]
+    },
+    {
+      "name": "json-loose-rescan",
+      "origin": "wf10 JL",
+      "file": "std/json/loose.ergo",
+      "from": "\t\t\tsteps = steps + (f.i - i)\n\t\t\ti = f.i\n",
+      "to": "\t\t\tsteps = steps + (f.i - i)\n\t\t\ti = i + 1\n",
+      "rule": "The repair is one pass: after a value, the scan goes on after it, not inside it again (orchestrator: a second pass).",
+      "killers": [
+        "std/json:law:NoiseIsReported",
+        "std/json:LooseCaseBareValueNotGuessed"
+      ]
+    },
+    {
+      "name": "sj2s-read-marks-shared",
+      "origin": "wf10 SJ2s",
+      "file": "std/json/stream.ergo",
+      "from": "\tsync.Modify(r.st, func(v scan) (bool, scan) { (v.bad, v) })\n",
+      "to": "\tr.st.Get().bad\n",
+      "rule": "stdlib.md json 8: no Reader operation or Elements step reads the state with Get, which marks it shared, so the next operation copies it (law counted.StreamAllocatesAtMostPerEvent).",
+      "killers": [
+        "std/json:law:counted.StreamAllocatesAtMostPerEvent"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:counted.StreamAllocatesAtMostPerEvent"
+        ]
+      }
+    },
+    {
+      "name": "sj2s-queue-regrows",
+      "origin": "wf10 SJ2s",
+      "file": "std/json/stream.ergo",
+      "from": "\tif s.qi >= s.nq {\n\t\ts.nq = 0\n",
+      "to": "\tif s.qi >= s.nq {\n\t\ts.q = []tok{}\n\t\ts.nq = 0\n",
+      "rule": "stdlib.md json 8: the token queue keeps its room when emptied, so a token costs no allocation (law counted.StreamAllocatesAtMostPerEvent).",
+      "killers": [
+        "std/json:law:counted.StreamAllocatesAtMostPerEvent"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:counted.StreamAllocatesAtMostPerEvent"
+        ]
+      }
+    },
+    {
+      "name": "sj2s-number-built",
+      "origin": "wf10 SJ2s",
+      "file": "std/json/stream.ergo",
+      "from": "\tlet text = s.buf[s.mark:s.i]\n\ts.mark = -1\n\ttok{kind: kNumber, text: text, raw: true}\n",
+      "to": "\tlet text = own(s.buf[s.mark:s.i])\n\ts.mark = -1\n\ttok{kind: kNumber, text: text, raw: true}\n",
+      "rule": "stdlib.md json 8: a number's spelling is a slice of the window, not a copy (law counted.StreamAllocatesAtMostPerEvent).",
+      "killers": [
+        "std/json:law:counted.StreamAllocatesAtMostPerEvent"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:counted.StreamAllocatesAtMostPerEvent"
+        ]
+      }
+    },
+    {
+      "name": "sj2s-string-built",
+      "origin": "wf10 SJ2s",
+      "file": "std/json/stream.ergo",
+      "from": "\t\t// No escape: the text is a slice of the window.\n\t\tlet text = s.buf[s.mark:s.i]\n",
+      "to": "\t\t// No escape: the text is a slice of the window.\n\t\tlet text = own(s.buf[s.mark:s.i])\n",
+      "rule": "stdlib.md json 8: a string with no escape is a slice of the window, not a copy (law counted.StreamAllocatesAtMostPerEvent).",
+      "killers": [
+        "std/json:law:counted.StreamAllocatesAtMostPerEvent"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:counted.StreamAllocatesAtMostPerEvent"
+        ]
+      }
+    },
+    {
+      "name": "sj1-refill-drops-rest",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\t\ts.buf = s.buf[keep:] + c.Value\n",
+      "to": "\t\ts.buf = c.Value\n",
+      "rule": "stdlib.md json Stream: a token cut by a chunk edge reads whole (StreamRoundTrips).",
+      "killers": [
+        "std/json:law:StreamRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "sj1-depth-off-by-one",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\t\tif s.nc >= s.maxDepth {\n",
+      "to": "\t\tif s.nc > s.maxDepth {\n",
+      "rule": "stdlib.md json Stream: Open's nesting limit (StreamAgreesOnPieces).",
+      "killers": [
+        "std/json:law:StreamAgreesOnPieces"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesOnPieces"
+        ]
+      }
+    },
+    {
+      "name": "sj1-offset-in-chunk",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "func pos(s mut scan) int { s.rare.base + s.i }",
+      "to": "func pos(s mut scan) int { s.i }",
+      "rule": "stdlib.md json Stream: a break's offset is in the whole text, as Open's (StreamAgreesWithDecode).",
+      "killers": [
+        "std/json:law:StreamAgreesWithDecode"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesWithDecode"
+        ]
+      }
+    },
+    {
+      "name": "sj1-maxbytes-not-first",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\tif !k.failed && k.total > k.maxBytes {\n\t\tk.badAt = k.maxBytes",
+      "to": "\tif false {\n\t\tk.badAt = k.maxBytes",
+      "rule": "stdlib.md json Stream: MaxBytes is checked before every other rule, as Open checks it (StreamAgreesOnPieces).",
+      "killers": [
+        "std/json:law:StreamAgreesOnPieces"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesOnPieces"
+        ]
+      }
+    },
+    {
+      "name": "sj1-tag-first-only",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\t\tif t.text == \"_tag\" && v.kind == kString {\n",
+      "to": "\t\tif k == 0 && t.text == \"_tag\" && v.kind == kString {\n",
+      "rule": "stdlib.md json Stream: Tag finds \"_tag\" wherever it stands (StreamFindsTagAnywhere).",
+      "killers": [
+        "std/json:law:StreamFindsTagAnywhere"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamFindsTagAnywhere"
+        ]
+      }
+    },
+    {
+      "name": "sj1-failure-not-settled",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\t\ttry Settle(r)\n\t\treturn err\n",
+      "to": "\t\treturn err\n",
+      "rule": "stdlib.md json Stream: DecodeStream fails Malformed, not a shape failure, on a text that is not JSON (StreamAgreesOnPieces).",
+      "killers": [
+        "std/json:law:StreamAgreesOnPieces"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesOnPieces"
+        ]
+      }
+    },
+    {
+      "name": "sj1-pair-not-joined",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\t\t\t\t\tr = (r-0xD800)*1024 + (low - 0xDC00) + 0x10000\n",
+      "to": "\t\t\t\t\tr = low\n",
+      "rule": "stdlib.md json Stream: a surrogate pair reads as its rune, as Cursor reads it (StreamAgreesOnPieces).",
+      "killers": [
+        "std/json:law:StreamAgreesOnPieces"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesOnPieces"
+        ]
+      }
+    },
+    {
+      "name": "sj1-list-index",
+      "origin": "wf10 SJ1",
+      "file": "std/json/stream.ergo",
+      "from": "\t\t\tf.n = f.n + 1\n",
+      "to": "\t\t\tf.n = f.n + 2\n",
+      "rule": "stdlib.md json Stream: a shape failure's path names the list index, as Cursor's (StreamAgreesOnPieces).",
+      "killers": [
+        "std/json:law:StreamAgreesOnPieces"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesOnPieces"
+        ]
+      }
+    },
+    {
+      "name": "sj2-element-break-untold",
+      "origin": "wf10 SJ2",
+      "file": "std/json/elements.ergo",
+      "from": "\tif broke(r) {\n",
+      "to": "\tif false && broke(r) {\n",
+      "rule": "stdlib.md json 8: an element Next gives was read from text that keeps Open's rules up to its end (ValuesStopAtBreak).",
+      "killers": [
+        "std/json:law:ValuesStopAtBreak"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:ValuesStopAtBreak"
+        ]
+      }
+    },
+    {
+      "name": "sj2-element-failure-unsettled",
+      "origin": "wf10 SJ2",
+      "file": "std/json/elements.ergo",
+      "from": "\tcase err:\n\t\ttry Settle(r)\n\t\treturn err\n",
+      "to": "\tcase err:\n\t\treturn err\n",
+      "rule": "stdlib.md json 8: an element's shape failure settles the text first, so a break is told before it (ElementsAgreeOnPieces).",
+      "killers": [
+        "std/json:law:ElementsAgreeOnPieces"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:ElementsAgreeOnPieces"
+        ]
+      }
+    },
+    {
+      "name": "sj2-end-unsettled",
+      "origin": "wf10 SJ2",
+      "file": "std/json/elements.ergo",
+      "from": "\te.at.Set(eDone)\n\ttry Settle(r)\n",
+      "to": "\te.at.Set(eDone)\n",
+      "rule": "stdlib.md json 8: None comes only once the rest of the text is settled (ElementsEqualWholeDecode).",
+      "killers": [
+        "std/json:law:ElementsEqualWholeDecode"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:ElementsEqualWholeDecode"
+        ]
+      }
+    },
+    {
+      "name": "sj2-sequence-one-value",
+      "origin": "wf10 SJ2",
+      "file": "std/json/stream.ergo",
+      "from": "\tif s.seq && s.nc == 0 && (s.state == sRoot || s.state == sValue) {\n",
+      "to": "\tif false && s.seq && s.nc == 0 && (s.state == sRoot || s.state == sValue) {\n",
+      "rule": "stdlib.md json 8: a sequence stream reads value after value (ValuesRoundTrip).",
+      "killers": [
+        "std/json:law:ValuesRoundTrip"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:ValuesRoundTrip"
+        ]
+      }
+    },
+    {
+      "name": "sj2-window-keeps-text",
+      "origin": "wf10 SJ2",
+      "file": "std/json/stream.ergo",
+      "from": "\t\tlet keep = if s.mark >= 0 { s.mark } else { s.i }\n",
+      "to": "\t\tlet keep = 0\n",
+      "rule": "stdlib.md json 8: the Stream keeps one window, not the text (ElementsHoldOneWindow, the growth guard).",
+      "killers": [
+        "std/json:law:ElementsHoldOneWindow"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:ElementsHoldOneWindow"
+        ]
+      }
+    },
+    {
+      "name": "js-starve-keeps-token",
+      "origin": "wf10 JSON-STREAM-STATE",
+      "file": "std/json/stream.ergo",
+      "from": "\tlet i = s.i\n\tlet state = s.state\n\tlet nc = s.nc\n\tlet t = token(s)\n",
+      "to": "\tlet t = token(s)\n\tlet i = s.i\n\tlet state = s.state\n\tlet nc = s.nc\n",
+      "rule": "stdlib.md json 8: a token the window ends inside starts again at its first byte after the refill (StreamAgreesWithDecode).",
+      "killers": [
+        "std/json:law:StreamAgreesWithDecode"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamAgreesWithDecode"
+        ]
+      }
+    },
+    {
+      "name": "js-starve-keeps-frame",
+      "origin": "wf10 JSON-STREAM-STATE",
+      "file": "std/json/stream.ergo",
+      "from": "\t\tif p.nf > 0 {\n\t\t\ts.frames[p.nf-1] = p.top\n\t\t}\n",
+      "to": "",
+      "rule": "stdlib.md json 8: an operation that starves gives back the innermost frame it changed, so a Skip cut by a chunk edge counts its element once (StreamSkipKeepsPlace).",
+      "killers": [
+        "std/json:law:StreamSkipKeepsPlace"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamSkipKeepsPlace"
+        ]
+      }
+    },
+    {
+      "name": "jt-tagfirst-state",
+      "origin": "wf10 JSON-TAG",
+      "file": "std/json/stream.ergo",
+      "from": "\ts.i = end + 1\n\ts.state = sAfter\n",
+      "to": "\ts.i = end + 1\n\ts.state = sKey\n",
+      "rule": "stdlib.md json Stream: Tag's fast path leaves the tokenizer where produce would, after a member (StreamRoundTrips).",
+      "killers": [
+        "std/json:law:StreamRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "jt-tagfirst-text",
+      "origin": "wf10 JSON-TAG",
+      "file": "std/json/stream.ergo",
+      "from": "text: b[j+1 : end], raw: true}",
+      "to": "text: b[j:end], raw: true}",
+      "rule": "stdlib.md json Stream: Tag's fast path gives the tag's text as str gives it (StreamRoundTrips).",
+      "killers": [
+        "std/json:law:StreamRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "jt-tagfirst-key-dropped",
+      "origin": "wf10 JSON-TAG",
+      "file": "std/json/stream.ergo",
+      "from": "\tpush(s, tok{kind: kKey, text: \"_tag\", raw: true})\n",
+      "to": "",
+      "rule": "stdlib.md json Stream: Tag's fast path queues the key as well as its value, so the record's decode passes the member (StreamRoundTrips).",
+      "killers": [
+        "std/json:law:StreamRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "jt-smallint-sign",
+      "origin": "wf10 JSON-TAG",
+      "file": "std/json/stream.ergo",
+      "from": "(if start == 1 { -n } else { n }, true)",
+      "to": "(n, true)",
+      "rule": "stdlib.md json Stream: an integer reads as ParseInt reads it, sign included (StreamRoundTrips).",
+      "killers": [
+        "std/json:law:StreamRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:StreamRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "jvd-parsenum-fast-any",
+      "origin": "wf10 JVD-DIRECT",
+      "file": "std/json/value.ergo",
+      "from": "\tif isNumber(text) {\n",
+      "to": "\tif true {\n",
+      "rule": "stdlib.md json: ParseNum gives what reading the text by Open gives (ParseNumIsOpened).",
+      "killers": [
+        "std/json:law:ParseNumIsOpened"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:ParseNumIsOpened"
+        ]
+      }
+    },
+    {
+      "name": "jt-digitrun-edge-short",
+      "origin": "wf10 JSON-TAG",
+      "file": "std/json/stream.ergo",
+      "from": "\t\tfor j < b.Len() && b[j] >= '0' && b[j] <= '9' {\n",
+      "to": "\t\tfor j < b.Len()-1 && b[j] >= '0' && b[j] <= '9' {\n",
+      "rule": "stdlib.md json Stream: a number whose digit run reaches a chunk edge reads one digit short (NumberCutAtItsEnd).",
+      "killers": [
+        "std/json:law:NumberCutAtItsEnd"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:NumberCutAtItsEnd"
+        ]
+      }
+    },
+    {
+      "name": "sj2s-value-not-owned",
+      "origin": "wf10 SJ2s",
+      "file": "std/json/stream.ergo",
+      "from": "\tif s.wrong { \"\" } else if t.raw { own(t.text) } else { t.text }\n",
+      "to": "\tif s.wrong { \"\" } else if t.raw { t.text } else { t.text }\n",
+      "rule": "stdlib.md json 8: a string value the Stream gives the caller is copied, so a kept value does not keep its window (TestStreamValuesKeepNoWindow).",
+      "killers": [],
+      "gap": "go-tree: cmd/ergo:TestStreamValuesKeepNoWindow; goes with the Go. The mutant (stream.ergo readString, line 906) gives the caller an equal string (same bytes, same length) that shares the window's heap block; only the Go binary's resident memory (VmHWM) of kept values tells it, and no Ergo program reads its live heap (testing/allocs counts allocations, which the mutant lowers). Checked: std/json's laws all pass with it applied (ergo test --fresh ./json, exit 0)."
+    },
+    {
+      "name": "js-fill-reads",
+      "origin": "wf10 JSON-STREAM-STATE",
+      "file": "std/json/stream.ergo",
+      "from": "\tif !s.bad && !s.rare.eof {\n\t\ts.starved = true\n\t}\n\tfalse\n}",
+      "to": "\treadChunk(s)\n\t!s.bad && !s.rare.eof\n}",
+      "rule": "stdlib.md json 8: no Reader operation reads the source inside the state's Modify (fill starves, refill reads), so every token operation's site is told alone (TestStreamOperationsRunAlone; events 7344 -> 6945 instructions per event).",
+      "killers": [],
+      "gap": "go-tree: internal/stage0/lower:TestStreamOperationsRunAlone; goes with the Go. The mutant (stream.ergo fill, line 356) reads the chunk inside the token operation instead of starving: every read gives the same tokens, values and failures, and refill already reads inside a Modify, so a reentrant source behaves the same; only the Go lowering's REF-ALONE flag on the IR (an operation told alone runs unlocked) sees it, and no Ergo program can read that flag. Checked: std/json's laws all pass with it applied (ergo test --fresh ./json, exit 0)."
+    },
+    {
+      "name": "json-jsonc-trailing-space",
+      "origin": "MOTHERLOAD-1220",
+      "file": "std/json/jsonc.ergo",
+      "decl": "ParseJSONC",
+      "from": "\tp.out.Text()\n",
+      "to": "\tp.out.AppendString(\" \").Text()\n",
+      "rule": "JSONCReadsEveryJSONTextAsJSONDoes: ParseJSONC answers the canonical JSON text of the value, with no extra trailing white space.",
+      "killers": [
+        "std/json:law:JSONCReadsEveryJSONTextAsJSONDoes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:JSONCReadsEveryJSONTextAsJSONDoes"
+        ]
+      }
+    },
+    {
+      "name": "json-jsonc-skip-comments-dropped",
+      "origin": "MOTHERLOAD-1220",
+      "file": "std/json/jsonc.ergo",
+      "decl": "jsoncSkip",
+      "from": "\tfor p.i < p.src.Len() {\n",
+      "to": "\tfor false && p.i < p.src.Len() {\n",
+      "rule": "JSONCIgnoresCommentsAndTrailingCommas: a JSONC reader skips its comments and white space before the value.",
+      "killers": [
+        "std/json:law:JSONCIgnoresCommentsAndTrailingCommas"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:JSONCIgnoresCommentsAndTrailingCommas"
+        ]
+      }
+    },
+    {
+      "name": "json-json5-double-quote-refused",
+      "origin": "MOTHERLOAD-1220",
+      "file": "std/json/json5.ergo",
+      "decl": "json5String",
+      "from": "\tlet quote = p.src[p.i]\n",
+      "to": "\tlet quote = p.src[p.i]\n\tif quote == '\"' {\n\t\tfail Malformed{Offset: p.i, Reason: \"double quotes are JSON\"}\n\t}\n",
+      "rule": "JSON5ReadsEveryJSONTextAsJSONDoes: JSON5 is a superset of JSON, so its reader reads double-quoted JSON strings.",
+      "killers": [
+        "std/json:law:JSON5ReadsEveryJSONTextAsJSONDoes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:JSON5ReadsEveryJSONTextAsJSONDoes"
+        ]
+      }
+    },
+    {
+      "name": "json-json5-hex-not-read",
+      "origin": "MOTHERLOAD-1220",
+      "file": "std/json/json5.ergo",
+      "decl": "json5Number",
+      "from": "\tif p.src[p.i] == '0' && p.i+1 < p.src.Len() && (p.src[p.i+1] == 'x' || p.src[p.i+1] == 'X') {\n",
+      "to": "\tif false && p.src[p.i] == '0' && p.i+1 < p.src.Len() && (p.src[p.i+1] == 'x' || p.src[p.i+1] == 'X') {\n",
+      "rule": "JSON5PrintedFormsReadBack: the JSON5 reader reads hexadecimal integer numbers as their decimal value.",
+      "killers": [
+        "std/json:law:JSON5PrintedFormsReadBack"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:JSON5PrintedFormsReadBack"
+        ]
+      }
+    }
+  ]
+}

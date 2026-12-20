@@ -1,0 +1,71 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+
+// modelGrown is the reference growth policy: a full slice doubles below
+// 256 and then grows by a quarter plus 192 until it holds need; need
+// itself when that is more than double.
+func modelGrown(c int, need int) int {
+	if need > 2*c {
+		return need
+	}
+	if c < 256 {
+		return 2 * c
+	}
+	let mut x = c
+	for x < need {
+		x = x + (x+768)/4
+	}
+	x
+}
+
+// capProgram makes a slice of int with MakeSlice(start), fills it with
+// start appends, runs ops (an
+// append, or s[1:] when the slice is not empty, by op % 3) and folds each
+// cap into acc = acc*31 + cap; it gives the program and the model's acc.
+func capProgram(start int, ops []int) (mir.Program, int) {
+	let mut t = mir.NewTable()
+	let sl = mir.SliceOf(&t, mir.TInt)
+	let ins = func(op uint8, d int, a int, b int, c int, k int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	// 0 s, 1 n/value, 2 cap, 3 acc, 4 31, 5 lo
+	let mut code = []mir.Ins{ins(mir.OConst, 1, -1, -1, -1, start), ins(mir.OSliceMake, 0, 1, -1, -1, 0), ins(mir.OConst, 3, -1, -1, -1, 0), ins(mir.OConst, 4, -1, -1, -1, 31)}
+	// Fill the made slice first, so the next append grows a full one.
+	for i in 0..start {
+		code = code.Append(ins(mir.OConst, 1, -1, -1, -1, i)).Append(ins(mir.OAppend, 0, 0, 1, -1, 0))
+	}
+	let mut n = start
+	let mut c = start
+	let mut acc = 0
+	for i, o in ops {
+		if o%3 == 2 && n > 0 {
+			code = code.Append(ins(mir.OConst, 5, -1, -1, -1, 1)).Append(ins(mir.OSub, 0, 0, 5, -1, 0))
+			n = n - 1
+			c = c - 1
+		} else {
+			code = code.Append(ins(mir.OConst, 1, -1, -1, -1, i)).Append(ins(mir.OAppend, 0, 0, 1, -1, 0))
+			if n == c {
+				c = modelGrown(c, n+1)
+			}
+			n = n + 1
+		}
+		code = code.Append(ins(mir.OCap, 2, 0, -1, -1, 0)).Append(ins(mir.OBin, 3, 3, 4, mir.BMul, 0)).Append(ins(mir.OBin, 3, 3, 2, mir.BAdd, 0))
+		acc = acc*31 + c
+	}
+	code = code.Append(ins(mir.ORet, -1, 3, -1, -1, 0))
+	let f = mir.NewFunc("cap_policy", 0, []int{sl, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0)
+	(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}, acc)
+}
+
+// CapacityIsOnePolicy: after MakeSlice(start) and any series of appends
+// and s[1:], OCap gives the reference policy's capacity in the plain and
+// the RC interpreter, both forms (nb2's cap differs from Go's on purpose:
+// mir.md), and Verify accepts the program.
+law CapacityIsOnePolicy(start int, ops []int) {
+	let s = (start%300 + 300) % 300
+	let (p, want) = capProgram(s, ops)
+	let mut m = interp.New(p, 1000000)
+	let r = interp.Call(&m, 0, []interp.V{})
+	let rcErr = interp.CheckRC(Insert(p), []interp.V{}, r, "")
+	let ssa = mir.ProgramToSSA(p)
+	let ssaErr = interp.CheckRC(Insert(ssa), []interp.V{}, r, "")
+	r.Kind == interp.RValue && r.V.N == want && rcErr == "" && ssaErr == "" && mir.Verify(ssa, 0).Len() == 0
+}

@@ -1,0 +1,77 @@
+{
+  "about": "Mutants of std sha256, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sum256-sigma1-rotation",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/sha256/native.ergo",
+      "decl": "sum256",
+      "from": "rotr(e, 11) ^ rotr(e, 25)",
+      "to": "rotr(e, 11) ^ rotr(e, 24)",
+      "rule": "Σ1 rotates e by 6, 11 and 25, as FIPS 180-4 and Go's sha256.",
+      "killers": [
+        "std/sha256:law:SumAgreesWithGo"
+      ]
+    },
+    {
+      "name": "sha256-hasher-block-boundary",
+      "origin": "wf10 W-NB2-EXTERN-TYPE-ERGO-ROW r2",
+      "file": "std/sha256/native.ergo",
+      "decl": "writeCount",
+      "from": "\t\tif st.n == 64 {\n",
+      "to": "\t\tif st.n == 63 {\n",
+      "rule": "A buffered partial block flushes and compresses at exactly 64 bytes, not 63.",
+      "killers": [
+        "std/sha256:law:HasherAgreesWithGo"
+      ]
+    },
+    {
+      "name": "np4f5-sum-is-sha224",
+      "origin": "wf10 NP4f-5",
+      "file": "std/sha256/sha256.ergo",
+      "decl": "Sum",
+      "from": "\tlet d = sum256(strings.Bytes(s))",
+      "to": "\tlet d = sha256.Sum224(strings.Bytes(s))",
+      "rule": "sha256.Sum is Go's sha256.Sum256 of the string's bytes: 32 bytes of SHA-256, not another digest.",
+      "killers": [
+        "std/sha256:law:SumIs32Bytes"
+      ]
+    },
+    {
+      "name": "np4f5-sum-short",
+      "origin": "wf10 NP4f-5",
+      "file": "std/sha256/sha256.ergo",
+      "decl": "Sum",
+      "from": "\tstrings.FromBytes(d[:])",
+      "to": "\tstrings.FromBytes(d[1:])",
+      "rule": "sha256.Sum gives every byte of the digest, in Go's order.",
+      "killers": [
+        "std/sha256:law:SumIs32Bytes"
+      ]
+    },
+    {
+      "name": "sha256-padding-length-boundary-off-by-one",
+      "origin": "STD-SHA256-SUM-RUNS-IN-ERGO-WITHOUT-IMPORT-GO r1",
+      "file": "std/sha256/native.ergo",
+      "decl": "sum256",
+      "from": "\tfor m.Len()%64 != 56 {",
+      "to": "\tfor m.Len()%64 != 55 {",
+      "rule": "Message padding fills to 56 modulo 64 bytes after 0x80, so the 55-byte vector stays one block and the 56-byte one takes two; at 55 the vectors fail.",
+      "killers": [
+        "std/sha256:law:SumAgreesWithGo"
+      ]
+    },
+    {
+      "name": "sha256-recorded-bitlen-scale",
+      "origin": "STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1",
+      "file": "std/sha256/native.ergo",
+      "decl": "sum256",
+      "from": "\tlet bitLen = uint64(n) * uint64(8)",
+      "to": "\tlet bitLen = uint64(n) * uint64(16)",
+      "rule": "SHA-256 appends the message length in bits (8 per byte) before the final block, as Go's Sum256 on every recorded length",
+      "killers": [
+        "std/sha256:law:AgreesWithRecordedGo"
+      ]
+    }
+  ]
+}

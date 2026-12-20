@@ -1,0 +1,321 @@
+// calls.ergo compares two providers of one capability over drawn calls:
+// AgreesWith plays each drawn call on a model provider and a real
+// provider, compares their Returns, and shrinks the first sequence whose
+// Returns differ.
+
+import gen
+import option
+import slices
+import sync
+
+// Agreement describes one comparison of two providers of a capability: a
+// constructor for each provider (so every case and replay starts fresh), a
+// generator of drawn calls, how a call is applied, how two Returns are
+// compared, and how a call is shown in a failure report.
+type Agreement[S, C, R] {
+	Model func() S,
+	Real  func() S,
+	Draw  func() C needs gen.Draws,
+	Apply func(S, C) R,
+	Same  func(R, R) bool,
+	Show  func(C) string,
+}
+
+// callsDiverged is the first call sequence where two providers answered
+// differently: Calls is the prefix played up to and including At
+// (0-indexed), and Want and Got are the model's and real's Returns.
+type callsDiverged[C, R] {
+	Calls []C,
+	At    int,
+	Want  R,
+	Got   R,
+}
+
+// callsRun plays up to steps drawn calls on fresh model and real providers
+// and is the first Returns that Same judges different, None if all agree.
+func callsRun[S, C, R](a Agreement[S, C, R], steps int) option.Option[callsDiverged[C, R]] needs gen.Draws {
+	let model = a.Model()
+	let real = a.Real()
+	let mut calls = []C{}
+	for step in 0..steps {
+		gen.Draws.Begin("call")
+		let c = a.Draw()
+		gen.Draws.End()
+		let want = a.Apply(model, c)
+		let got = a.Apply(real, c)
+		calls = calls.Append(c)
+		gen.Draws.Show("call \(step)", a.Show(c))
+		if !a.Same(want, got) {
+			return option.Some[callsDiverged[C, R]]{Value: callsDiverged[C, R]{Calls: calls, At: step, Want: want, Got: got}}
+		}
+	}
+	option.None
+}
+
+// callsFirstRun is one AgreesWith run: the shrunk divergence when there
+// was one and the report text (None when the providers agreed).
+type callsFirstRun[C, R] {
+	diverged option.Option[callsDiverged[C, R]],
+	text     option.Option[string],
+}
+
+// callsFirstRunOf runs a under gen.Check(cfg), shrinks the first failing
+// tape, replays the shrunk tape to recover its divergence, and reports the
+// shrunk calls and gen's report.
+func callsFirstRunOf[S, C, R](a Agreement[S, C, R], steps int, cfg gen.Config) callsFirstRun[C, R] {
+	let failed = sync.NewRef[string]("")
+	let found = sync.NewRef[option.Option[callsDiverged[C, R]]](option.None)
+	let body = func() bool fails gen.Rejected needs gen.Draws {
+		failed.Set("")
+		found.Set(option.None)
+		match callsRun(a, steps) {
+		case option.Some[callsDiverged[C, R]] as d:
+			found.Set(option.Some[callsDiverged[C, R]]{Value: d.Value})
+			failed.Set("different return at call \(d.Value.At)")
+			return false
+		case option.None:
+		}
+		true
+	}
+	let outcome = gen.Check(cfg, body)
+	match outcome {
+	case gen.Held:
+		callsFirstRun[C, R]{diverged: option.None, text: option.None}
+	case gen.GaveUp:
+		callsFirstRun[C, R]{diverged: option.None, text: option.Some[string]{Value: gen.Report(outcome)}}
+	case gen.Refuted as r:
+		let _ = gen.Replay(r.Shrunk.Tape, body)
+		callsFirstRun[C, R]{
+			diverged: found.Get(),
+			text:     option.Some[string]{Value: failed.Get() + "\n" + gen.Report(outcome)},
+		}
+	}
+}
+
+// AgreesWith draws up to steps calls for a capability and applies each to
+// both providers, comparing their Returns. It is None when every drawn
+// case agrees, else Some of the shrunk call list and gen's report.
+func AgreesWith[S, C, R](a Agreement[S, C, R], steps int, cfg gen.Config) option.Option[string] {
+	callsFirstRunOf(a, steps, cfg).text
+}
+
+// law-exempt: the two-provider comparison's own capability, with no member
+// law of its own; AgreesWithFindsTheFirstDifferentReturn holds it over two
+// providers.
+type callsStore {
+	Put(key string, value int) fails callsMissing | callsBroken,
+	Get(key string) int fails callsMissing | callsBroken,
+}
+
+type callsMissing { Key string }
+
+type callsBroken { Reason string }
+
+// callsAct is one drawn call of callsStore, and callsAnswer its answer:
+// Put has only a failure, Get a value or a failure.
+type callsAct = callsPut{key string, value int} | callsGet{key string}
+
+type callsAnswer = callsPutA{failed option.Option[callsMissing | callsBroken]} | callsGetA{value option.Option[int], failed option.Option[callsMissing | callsBroken]}
+
+// callsMap is the normal map provider of callsStore.
+type callsMap { entries sync.Ref[Map[string, int]] } implements callsStore
+
+func callsNewMap() callsMap {
+	callsMap{entries: sync.NewRef[Map[string, int]](Map[string, int]{})}
+}
+
+func Put(p callsMap, key string, value int) fails callsMissing | callsBroken {
+	p.entries.Update() func(entries Map[string, int]) Map[string, int] { entries.Put(key, value) }
+}
+
+func Get(p callsMap, key string) int fails callsMissing | callsBroken {
+	match p.entries.Get().Get(key) {
+	case option.Some[int] as v:
+		v.Value
+	case option.None:
+		fail callsMissing{Key: key}
+	}
+}
+
+// callsDrop is the same map provider, except that a Put of a new key is
+// dropped after three distinct keys are held.
+type callsDrop { entries sync.Ref[Map[string, int]] } implements callsStore
+
+func callsNewDrop() callsDrop {
+	callsDrop{entries: sync.NewRef[Map[string, int]](Map[string, int]{})}
+}
+
+func Put(p callsDrop, key string, value int) fails callsMissing | callsBroken {
+	p.entries.Update() func(entries Map[string, int]) Map[string, int] {
+		if entries.Get(key) == option.None && entries.Len() >= 3 {
+			return entries
+		}
+		entries.Put(key, value)
+	}
+}
+
+func Get(p callsDrop, key string) int fails callsMissing | callsBroken {
+	match p.entries.Get().Get(key) {
+	case option.Some[int] as v:
+		v.Value
+	case option.None:
+		fail callsMissing{Key: key}
+	}
+}
+
+// callsFailA and callsFailB always fail, with different declared failures.
+type callsFailA {} implements callsStore
+
+func Put(_ callsFailA, key string, _ int) fails callsMissing | callsBroken { fail callsMissing{Key: key} }
+
+func Get(_ callsFailA, key string) int fails callsMissing | callsBroken { fail callsMissing{Key: key} }
+
+type callsFailB {} implements callsStore
+
+func Put(_ callsFailB, _ string, _ int) fails callsMissing | callsBroken { fail callsBroken{Reason: "different"} }
+
+func Get(_ callsFailB, _ string) int fails callsMissing | callsBroken { fail callsBroken{Reason: "different"} }
+
+// callsApply plays one drawn call on p and records its answer.
+func callsApply(p callsStore, a callsAct) callsAnswer {
+	match a {
+	case callsPut as x:
+		p.Put(x.key, x.value) catch {
+		case err:
+			return callsPutA{failed: option.Some[callsMissing | callsBroken]{Value: err}}
+		}
+		callsPutA{failed: option.None}
+	case callsGet as x:
+		let v = p.Get(x.key) catch {
+		case err:
+			return callsGetA{value: option.None, failed: option.Some[callsMissing | callsBroken]{Value: err}}
+		}
+		callsGetA{value: option.Some[int]{Value: v}, failed: option.None}
+	}
+}
+
+// callsDraw draws one call of callsStore from gen.Draws.
+func callsDraw() callsAct needs gen.Draws {
+	match gen.Below(uint64(2)) {
+	case 0:
+		callsPut{key: callsDrawKey(), value: gen.IntIn(0, 9)}
+	case _:
+		callsGet{key: callsDrawKey()}
+	}
+}
+
+func callsDrawKey() string needs gen.Draws {
+	let n = int(gen.Below(uint64(4)))
+	let mut out = ""
+	for _ in 0..n {
+		out = out + gen.OneOf([]string{"a", "b", "z", "0"})
+	}
+	out
+}
+
+// callsSameFail compares two failures of callsStore.
+func callsSameFail(a option.Option[callsMissing | callsBroken], b option.Option[callsMissing | callsBroken]) bool {
+	match (a, b) {
+	case (option.Some[callsMissing | callsBroken] as x, option.Some[callsMissing | callsBroken] as y):
+		match (x.Value, y.Value) {
+		case (callsMissing as m1, callsMissing as m2):
+			m1.Key == m2.Key
+		case (callsBroken as e1, callsBroken as e2):
+			e1.Reason == e2.Reason
+		case (_, _):
+			false
+		}
+	case (option.None, option.None):
+		true
+	case (_, _):
+		false
+	}
+}
+
+// callsSameReturn compares two answers of callsStore in full.
+func callsSameReturn(a callsAnswer, b callsAnswer) bool {
+	match (a, b) {
+	case (callsPutA as x, callsPutA as y):
+		callsSameFail(x.failed, y.failed)
+	case (callsGetA as x, callsGetA as y):
+		x.value == y.value && callsSameFail(x.failed, y.failed)
+	case (_, _):
+		false
+	}
+}
+
+// callsShow renders one drawn call for a failure report.
+func callsShow(c callsAct) string {
+	match c {
+	case callsPut as p:
+		"Put(" + p.key + ", \(p.value))"
+	case callsGet as g:
+		"Get(" + g.key + ")"
+	}
+}
+
+func callsAgreement(model own func() callsStore, real own func() callsStore) Agreement[callsStore, callsAct, callsAnswer] {
+	Agreement[callsStore, callsAct, callsAnswer]{
+		Model: model,
+		Real:  real,
+		Draw:  callsDraw,
+		Apply: callsApply,
+		Same:  callsSameReturn,
+		Show:  callsShow,
+	}
+}
+
+// callsFourPutsThenGet is whether calls is four Put calls of distinct keys
+// followed by a Get of the fourth key.
+func callsFourPutsThenGet(calls []callsAct) bool {
+	if calls.Len() != 5 {
+		return false
+	}
+	let mut keys = []string{}
+	for i in 0..4 {
+		match calls[i] {
+		case callsPut as p:
+			if slices.Contains(keys, p.key) {
+				return false
+			}
+			keys = keys.Append(p.key)
+		case callsGet:
+			return false
+		}
+	}
+	match calls[4] {
+	case callsGet as g:
+		g.key == keys[3]
+	case callsPut:
+		false
+	}
+}
+
+// AgreesWithFindsTheFirstDifferentReturn: two equal map providers agree;
+// two providers whose declared failures differ disagree (even though both
+// have no result); and a map provider against the same provider dropping a
+// Put after the third distinct key disagrees, with the divergence shrunk
+// to four Puts of distinct keys followed by the Get of the fourth key.
+law AgreesWithFindsTheFirstDifferentReturn(seed uint64) {
+	let cfg = gen.Config{Seed: seed%uint64(97) + uint64(1), Cases: 12, Shrinks: 0, MaxDraws: 512, MaxRejected: 20}
+	let equalRun = callsFirstRunOf(callsAgreement(func() callsStore { callsNewMap() }, func() callsStore { callsNewMap() }), 6, cfg)
+	if equalRun.text != option.None {
+		return false
+	}
+	let failRun = callsFirstRunOf(callsAgreement(func() callsStore { callsFailA }, func() callsStore { callsFailB }), 1, cfg)
+	if failRun.text == option.None {
+		return false
+	}
+	let buggyCfg = gen.Config{Seed: seed%uint64(97) + uint64(1), Cases: 30, Shrinks: 500, MaxDraws: 4096, MaxRejected: 40}
+	let run = callsFirstRunOf(callsAgreement(func() callsStore { callsNewMap() }, func() callsStore { callsNewDrop() }), 16, buggyCfg)
+	if run.text == option.None {
+		return false
+	}
+	let d = match run.diverged {
+	case option.Some[callsDiverged[callsAct, callsAnswer]] as x:
+		x.Value
+	case option.None:
+		return false
+	}
+	callsFourPutsThenGet(d.Calls) && d.At == 4
+}

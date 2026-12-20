@@ -1,0 +1,225 @@
+// The native bodies of actor's no-timer constant and reply hold
+// (docs/specs/native-backend/std-externs.md, std/native.externs): Go's
+// noTimer, and the per-task store ActorHeld, ActorHoldPin and
+// ActorHoldDepth keep in runtime/v1/actor.go. The store is one task slot
+// (runtime/v1/wide.go's WidePush and WideGet): a gated body binds a fresh
+// replyHoldState for its frame and every task it starts, and the frame's
+// exit ends the binding, as ActorHeld's rt.Task value ends with its scope.
+// gated itself waits on the Actor type (its row is a later unit); the law
+// here drives the store's open, pin and end the way gated does.
+
+import strconv
+import sync
+import task
+
+// noTimerBody is noTimer's body on the native route: Go's math.MinInt64 as
+// a duration, the delay of a state whose After is None.
+func noTimerBody() duration { duration(int64(-9223372036854775807) - int64(1)) }
+
+// holdSlot is the task slot of the reply holds in force: WidePush binds
+// one under it for a gated body's frame.
+let holdSlot = "actor_reply_hold"
+
+// widePush and wideGet are runtime/v1's task slot operations over the
+// running task and the calling frame (std/trace/wide.ergo binds the same
+// two); nb2 lowers both by its handle contract, so neither has a row.
+extern go github.com/cevr/ergo/runtime/v1.WidePush func widePush[T](slot string, val T)
+
+extern go github.com/cevr/ergo/runtime/v1.WideGet func wideGet[T](slot string) (T, bool)
+
+// heldReply is one reply a durable step pinned to its hold: release gives
+// it when the step and its save returned, refuse closes it when the step
+// failed, raised or its save failed.
+type heldReply {
+	release func(),
+	refuse  func(),
+}
+
+// replyHoldState is the output gate of one durable step: the replies its
+// step held so far, whether the hold has ended, and the depth the hold
+// binds the task at (1 inside one gated body, 2 inside a gated body that
+// body starts). It is the native route's replyHold.
+type replyHoldState {
+	depth  int,
+	closed bool,
+	pins   []heldReply,
+}
+
+// holdDepthBody is holdDepth's body on the native route: how many reply
+// holds bind this task now, 1 inside a durable step and 0 outside one.
+func holdDepthBody() int {
+	let h, ok = wideGet[sync.Ref[replyHoldState]](holdSlot)
+	if !ok {
+		return 0
+	}
+	h.Get().depth
+}
+
+// pinBody is pin's body on the native route: under an open reply hold it
+// runs mark under the hold's lock, keeps release and refuse for the hold's
+// end and is true; outside one it is false, running nothing.
+func pinBody(mark own func(), release own func(), refuse own func()) bool {
+	let h, ok = wideGet[sync.Ref[replyHoldState]](holdSlot)
+	if !ok {
+		return false
+	}
+	sync.Modify(h, func(s replyHoldState) (bool, replyHoldState) {
+		if s.closed {
+			return (false, s)
+		}
+		mark()
+		(true, replyHoldState{..s, pins: s.pins.Append(heldReply{release: release, refuse: refuse})})
+	})
+}
+
+// holdOpen is the hold a gated body binds: one deeper than the innermost
+// hold in force now.
+func holdOpen() sync.Ref[replyHoldState] {
+	sync.NewRef[replyHoldState](replyHoldState{depth: holdDepthBody() + 1, closed: false, pins: []heldReply{}})
+}
+
+// holdFrame binds h for its own frame and runs body: the binding ends when
+// this function returns, on every path, as ActorHeld's scope ends at the
+// step's return.
+func holdFrame[T, F](h sync.Ref[replyHoldState], body func() T fails F) T fails F {
+	widePush[sync.Ref[replyHoldState]](holdSlot, h)
+	body()
+}
+
+// holdEnd ends h after the frame that bound it: the replies pinned
+// meanwhile leave in pin order, released when the step was kept and
+// refused otherwise.
+func holdEnd(h sync.Ref[replyHoldState], kept bool) {
+	let pins = sync.Modify(h, func(s replyHoldState) ([]heldReply, replyHoldState) {
+		(s.pins, replyHoldState{..s, closed: true, pins: []heldReply{}})
+	})
+	for p in pins {
+		if kept {
+			p.release()
+		} else {
+			p.refuse()
+		}
+	}
+}
+
+// holdRefused is the failure a held body of holdsGo takes.
+type holdRefused {}
+
+// HoldPinAndDepthAgreeWithGo: over n nested holds, each holding one reply,
+// the native route's store gives the depth, the pin answer and the order
+// of mark, release and refuse that the Go binding gives: a like named
+// depth at each level, a pin that is true inside a hold, mark at once in
+// pin order, and one release or refuse per pin at its hold's end, in pin
+// order, when the level before refuseAt is kept; a release reads the depth
+// the hold's end restored, one less than the hold's own, and no hold binds
+// the task after the last one ended. Both runs share one task,
+// so both read its slots; holdsGo's gated reads the task's Go bindings,
+// holdsErgo's holdFrame its slots.
+law HoldPinAndDepthAgreeWithGo(depth uint8, refuseAt uint8) {
+	let n = int(depth%4) + 1
+	let refuse = int(refuseAt % uint8(n+1))
+	let goEvents = sync.NewRef[[]string]([]string{})
+	let ergoEvents = sync.NewRef[[]string]([]string{})
+	let t = task.Go(func() bool fails holdRefused defects {
+		let goOk = holdsGo(n, refuse, goEvents)
+		record(goEvents, "z", holdDepth())
+		let ergoOk = holdsErgo(n, refuse, ergoEvents)
+		record(ergoEvents, "z", holdDepthBody())
+		goOk && ergoOk
+	})
+	match task.ExitOf(t) {
+	case task.Done[bool] as done:
+		done.Value && noTimerBody() == noTimer() && sameEvents(goEvents.Get(), ergoEvents.Get())
+	case _:
+		false
+	}
+}
+
+// holdsGo runs the Go binding's store at levels 1..n: goHold opens one
+// hold a level through gated, and pin in a level's body pins one reply to
+// it.
+func holdsGo(n int, refuseAt int, ev sync.Ref[[]string]) bool defects {
+	let _ = goHold(1, n, refuseAt, ev) catch {
+	case holdRefused:
+		return true
+	}
+	true
+}
+
+// goHold is one level of holdsGo: a gated body that pins one reply, runs
+// the next level and fails after it when level is refuseAt.
+func goHold(level int, n int, refuseAt int, ev sync.Ref[[]string]) int fails holdRefused defects {
+	gated(func() int fails holdRefused defects {
+		let d = holdDepth()
+		record(ev, "d", d)
+		let pinned = pin(func() { record(ev, "m", d) }, func() { record(ev, "r", holdDepth()) }, func() { record(ev, "x", holdDepth()) })
+		record(ev, "p", if pinned { 1 } else { 0 })
+		if level < n {
+			let _ = goHold(level+1, n, refuseAt, ev) catch {
+			case holdRefused:
+				0
+			}
+		}
+		if level == refuseAt {
+			return holdRefused
+		}
+		level
+	})
+}
+
+// holdsErgo runs the native store at levels 1..n, as holdsGo runs the Go
+// one: ergoHold opens a held frame a level, and pinBody pins one reply.
+func holdsErgo(n int, refuseAt int, ev sync.Ref[[]string]) bool {
+	let _ = ergoHold(1, n, refuseAt, ev) catch {
+	case holdRefused:
+		return true
+	}
+	true
+}
+
+// ergoHold is one level of holdsErgo: h binds for the frame of holdFrame,
+// which ends before holdEnd runs the pinned reply.
+func ergoHold(level int, n int, refuseAt int, ev sync.Ref[[]string]) int fails holdRefused {
+	let h = holdOpen()
+	let mut kept = true
+	let v = holdFrame(h, func() int fails holdRefused {
+		let d = holdDepthBody()
+		record(ev, "d", d)
+		let pinned = pinBody(func() { record(ev, "m", d) }, func() { record(ev, "r", holdDepthBody()) }, func() { record(ev, "x", holdDepthBody()) })
+		record(ev, "p", if pinned { 1 } else { 0 })
+		if level < n {
+			let _ = ergoHold(level+1, n, refuseAt, ev) catch {
+			case holdRefused:
+				0
+			}
+		}
+		if level == refuseAt {
+			return holdRefused
+		}
+		level
+	}) catch {
+	case holdRefused:
+		kept = false
+		0
+	}
+	holdEnd(h, kept)
+	v
+}
+
+// record appends tag and n as one event of a law's trace.
+func record(ev sync.Ref[[]string], tag string, n int) {
+	ev.Set(ev.Get().Append(tag + strconv.Itoa(n)))
+}
+
+// sameEvents is whether a and b hold the same events in the same order.
+func sameEvents(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i, x in a {
+		if x != b[i] {
+			return false
+		}
+	}
+	true
+}

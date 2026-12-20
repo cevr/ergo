@@ -1,0 +1,13 @@
+// The smallest repro of "unsupported binary operator 43 on Field and int"
+// and "cannot convert Text to uint32" (wf10 SQL-MAP-E2E: the sqlmap
+// mapper on the self-hosted checker): a frame that ended from inside a
+// range loop (a return with a value or without, a failure returned, a
+// failure passed up by try from two frames down) left its iterator, and
+// the caller's own range loop stepped it, binding its loop variable to
+// the callee's element. Mutant: eval-frame-end-leaves-iterators.
+test AFrameThatEndsInALoopEndsItsIterators {
+	let src = "type Bad { N int }\n\ntype Count { N int }\n\nfunc find(xs []int, x int) int {\n\tfor k, y in xs {\n\t\tif y == x {\n\t\t\treturn k\n\t\t}\n\t}\n\t0 - 1\n}\n\nfunc touch(xs []int, x int, c mut Count) {\n\tfor y in xs {\n\t\tif y == x {\n\t\t\tc.N = c.N + 1\n\t\t\treturn\n\t\t}\n\t}\n}\n\nfunc failAt(xs []int, x int) int fails Bad {\n\tfor y in xs {\n\t\tif y == x {\n\t\t\treturn Bad{y}\n\t\t}\n\t}\n\t0\n}\n\nfunc passUp(xs []int, x int) int fails Bad {\n\tlet v = try failAt(xs, x)\n\tv\n}\n\nfunc twoDown(xs []int, x int) int fails Bad {\n\tlet v = try passUp(xs, x)\n\tv\n}\n\ntest Ends {\n\tlet xs = []int{10, 20, 30, 40}\n\tlet mut c = Count{0}\n\tlet mut found = 0\n\tlet mut failed = 0\n\tlet mut passed = 0\n\tlet mut steps = 0\n\tfor x in []int{20, 30} {\n\t\tfound = found*10 + find(xs, x)\n\t\ttouch(xs, x, &c)\n\t\tfailed = failed*100 + (failAt(xs, x) catch { case Bad as b: b.N })\n\t\tpassed = passed*100 + (twoDown(xs, x) catch { case Bad as b: b.N })\n\t\tsteps = steps + 1\n\t}\n\tassert found == 12 && c.N == 2 && failed == 2030 && passed == 2030 && steps == 2\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 1
+	assert lines[0] == "ok Ends"
+}

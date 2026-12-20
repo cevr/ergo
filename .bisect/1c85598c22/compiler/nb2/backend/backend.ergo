@@ -1,0 +1,549 @@
+// Package backend provides ergo-nb2's Backend contract backed by the
+// direct backend (compiler/nb2/fromcheck + compiler/nb2/emit), plus the
+// shared gap and self-build scoreboard counter.
+
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/types
+import compiler/nativert
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/objfmt
+import compiler/syntax
+import compiler/testplan
+import option
+import os
+import strings
+
+// Backend is what ergo-nb2 needs of the direct backend (compiler/nb2): the
+// checker's result in, an executable or a test run out.
+type Backend {
+	// Build is the executable image of the program prog checked, whose
+	// main package has import path root, lowered with externs (std's
+	// native.externs text; empty when no std externs are present) and
+	// linked with compiler/nativert's prebuilt freestanding runtime.
+	Build(prog load.Program, root string, externs string) string fails Refused,
+	// Test runs the tests and laws of the package root of prog, lowered
+	// with externs (as Build), keeping those whose name matches filter
+	// (a -k pattern; "" keeps every one), through runner (the binary's
+	// choice: the backend cannot import compiler/nb2/laws, which imports it).
+	Test(prog load.Program, root string, externs string, filter string, runner TestRunner) Tested fails Refused,
+
+	// RefusesWithAReason: a refusal always says why.
+	law RefusesWithAReason(root string) {
+		Build(load.EmptyProgram(), root, "") catch {
+		case Refused as r:
+			return r.Why != ""
+		}
+		true
+	},
+}
+
+// Refused is a program the backend does not compile, and why.
+type Refused { Why string }
+
+// Tested is a test run: what it printed and whether every test passed.
+type Tested { Output string, Passed bool }
+
+// Direct is the backend provider backed by compiler/nb2/fromcheck and
+// compiler/nb2/emit. Every construct nb2 does not compile yet becomes a
+// Refused diagnostic naming the construct and its owning lane; it never
+// crashes and never falls back to Go.
+type Direct {} implements Backend
+
+// Build lowers prog from root's main (or Main) through fromcheck with
+// externs (std/native.externs text) and emits + links the counted native
+// image (emit.NativeFor) for the host platform os.Current names when
+// emit.TargetOf knows it, linux/amd64 otherwise, with compiler/nativert's
+// prebuilt freestanding runtime.
+func Build(d Direct, prog load.Program, root string, externs string) string fails Refused {
+	let plat = os.Current()
+	let t = match emit.TargetOf(plat.OS + "/" + plat.Arch) {
+	case option.Some as named:
+		named.Value
+	case option.None:
+		emit.LinuxAmd64
+	}
+	buildDirect(t, prog, root, externs)
+}
+
+// BuildFor is Build for target t: emit.NativeFor t, linked with t's
+// prebuilt runtime.
+func BuildFor(t emit.Target, prog load.Program, root string, externs string) string fails Refused {
+	buildDirect(t, prog, root, externs)
+}
+
+// prebuiltFor is compiler/nativert's prebuilt runtime for t, refused by
+// name for a target that has none yet.
+func prebuiltFor(t emit.Target) [][]byte fails Refused {
+	match t {
+	case emit.LinuxAmd64:
+		nativert.PrebuiltLinuxAmd64()
+	case emit.LinuxArm64:
+		nativert.PrebuiltLinuxArm64()
+	case emit.DarwinArm64:
+		nativert.PrebuiltDarwinArm64()
+	}
+}
+
+func buildDirect(t emit.Target, prog load.Program, root string, externs string) string fails Refused {
+	let at = loadedIndex(prog, root)
+	if at < 0 {
+		return Refused{FormatRefusal(Refusal{Func: root, Stage: "lower", Node: "package", Lane: "CORE", Why: "package \(root) is not loaded"})}
+	}
+	let entry = entryFuncName(prog.Loaded[at])
+	if entry == "" {
+		let s = GapWithExterns(prog, externs)
+		let missing = Refusal{Func: root, Stage: "lower", Node: "entry", Lane: "CORE", Why: "no func main or Main in \(root)"}
+		return Refused{FormatRefusalList([]Refusal{missing}, s)}
+	}
+	let rows = if externs != "" {
+		fromcheck.Rows(externs) catch {
+		case fromcheck.Refused as r:
+			let s = Gap(prog)
+			let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}
+			return Refused{FormatRefusalList([]Refusal{top}, s)}
+		}
+	} else {
+		[]nativert.Row{}
+	}
+	let mp = fromcheck.Program(prog, root, entry, rows) catch {
+	case fromcheck.Refused as r:
+		let s = GapWithExterns(prog, externs)
+		let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}
+		return Refused{FormatRefusalList([]Refusal{top}, s)}
+	}
+	match layoutRefusal(mp, root+"."+entry) {
+	case option.Some as why:
+		fail Refused{why.Value}
+	case option.None:
+	}
+	let image = emit.NativeFor(t, mp, try prebuiltFor(t)) catch {
+	case emit.NotEmitted as n:
+		let refs = collectEmitRefusals(mp, n)
+		let mut lines = []string{}
+		for rf in refs {
+			lines = lines.Append(FormatRefusal(rf))
+		}
+		lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
+		return Refused{strings.Join(lines, "\n")}
+	}
+	image.Text()
+}
+
+// Test runs the tests and laws of the package root of prog through
+// runner, keeping those whose name matches filter (a -k
+// pattern; "" keeps every one), and prints each outcome as the Go route's
+// ergo test does: "ok NAME", "ok law NAME (N cases)", "FAIL NAME: WHY",
+// then "PASS (N tests)" or "FAIL (K of N tests)". A refused or
+// disagreeing case prints a REFUSED or DISAGREE line; when one is refused
+// and none failed, the run is Refused, so an unsupported construct never
+// passes silently.
+func Test(d Direct, prog load.Program, root string, externs string, filter string, runner TestRunner) Tested fails Refused {
+	testDirect(prog, root, externs, filter, runner)
+}
+
+func testDirect(prog load.Program, root string, externs string, filter string, runner TestRunner) Tested fails Refused {
+	let keep = testplan.CompileRegex("-k", filter) catch {
+	case testplan.PatternError as e:
+		return Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
+	}
+	let cases = try runner.Judge(prog, root, externs, filter)
+	let mut lines = []string{}
+	let mut total = 0
+	let mut passed = 0
+	let mut failed = 0
+	let mut refused = 0
+	for c in cases {
+		if filter != "" && !testplan.MatchRegex(keep, c.Name) && !testplan.MatchRegex(keep, c.Label) {
+			continue
+		}
+		total = total + 1
+		match c.Outcome {
+		case CasePass as p:
+			passed = passed + 1
+			lines = lines.Append(if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" })
+		case CaseFail as f:
+			failed = failed + 1
+			lines = lines.Append(if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" })
+		case CaseRefused as r:
+			refused = refused + 1
+			lines = lines.Append("REFUSED \(c.Label): \(r.Why)")
+		case CaseDisagree as g:
+			failed = failed + 1
+			lines = lines.Append("DISAGREE \(c.Label): \(g.Why)")
+		}
+	}
+	if refused > 0 && failed == 0 {
+		lines = lines.Append("nb2 refused \(refused) of \(total) tests")
+		return Refused{strings.Join(lines, "\n")}
+	}
+	let ok = failed == 0 && refused == 0
+	lines = lines.Append(if ok { "PASS (\(total) tests)" } else { "FAIL (\(total - passed) of \(total) tests)" })
+	Tested{Output: strings.Join(lines, "\n") + "\n", Passed: ok}
+}
+
+// TestRunner runs the top-level tests and the laws of one package on the
+// direct backend: compiler/cmd/ergo-nb2 binds the one that judges them
+// with compiler/nb2/laws (mir-interp), which imports this package.
+type TestRunner {
+	// Judge is every test and law of the package root of prog, lowered with
+	// externs (std's native.externs text, or ""), matching filter ("" for all),
+	// in declaration order.
+	Judge(prog load.Program, root string, externs string, filter string) []TestCase fails Refused,
+
+	// ReportsEachCaseOnceWithItsOutcome: a runner names each test and law
+	// of the package once, a passing test as passed and a refuted law as
+	// failed.
+	law ReportsEachCaseOnceWithItsOutcome() {
+		let cases = Judge(runnerProgram(), "p", "", "") catch {
+		case Refused:
+			return false
+		}
+		if cases.Len() != 2 {
+			return false
+		}
+		let testPassed = match cases[0].Outcome {
+		case CasePass:
+			true
+		case _:
+			false
+		}
+		let lawFailed = match cases[1].Outcome {
+		case CaseFail:
+			true
+		case _:
+			false
+		}
+		cases[0].Label == "Passes" && cases[1].Label == "law FailsAlways" && testPassed && lawFailed
+	},
+
+	// JudgeReturnsOnlyTheCasesTheFilterSelects: for a program of several
+	// tests and laws, Judge with a filter returns exactly the cases whose
+	// names or labels the filter matches, in declaration order, and with ""
+	// returns all of them.
+	law JudgeReturnsOnlyTheCasesTheFilterSelects() {
+		let prog = backendFilterProgram()
+		let all = Judge(prog, "p", "", "") catch {
+		case Refused:
+			return false
+		}
+		let oneTest = Judge(prog, "p", "", "^Beta$") catch {
+		case Refused:
+			return false
+		}
+		let oneLaw = Judge(prog, "p", "", "^Gamma$") catch {
+		case Refused:
+			return false
+		}
+		let both = Judge(prog, "p", "", "^(Alpha|Delta)$") catch {
+		case Refused:
+			return false
+		}
+		let byLabel = Judge(prog, "p", "", "^law Delta$") catch {
+		case Refused:
+			return false
+		}
+		let none = Judge(prog, "p", "", "^NoSuchCase$") catch {
+		case Refused:
+			return false
+		}
+		backendCaseNamesEqual(all, []string{"Alpha", "Beta", "Gamma", "Delta"}) && backendCaseLabelsEqual(all, []string{"Alpha", "Beta", "law Gamma", "law Delta"}) && backendCaseNamesEqual(oneTest, []string{"Beta"}) && backendCaseNamesEqual(oneLaw, []string{"Gamma"}) && backendCaseLabelsEqual(oneLaw, []string{"law Gamma"}) && backendCaseNamesEqual(both, []string{"Alpha", "Delta"}) && backendCaseNamesEqual(byLabel, []string{"Delta"}) && none.Len() == 0
+	},
+}
+
+// TestCase is one test or law a TestRunner ran: its name, the label the
+// report prints ("NAME" for a test, "law NAME" for a law), and its outcome.
+type TestCase { Name string, Label string, Outcome CaseOutcome }
+
+// CaseOutcome is how a test or law ended.
+type CaseOutcome = CasePass | CaseFail | CaseRefused | CaseDisagree
+
+// CasePass is a test that ended without a failing assert or a law that
+// held; Note is what the report prints after it ("100 cases"), or "".
+type CasePass { Note string }
+
+// CaseFail is a failing assert or a refuted law, and why; At is the input
+// a refuted law fails at ("(b=false)"), or "".
+type CaseFail { Why string, At string }
+
+// CaseRefused is a test or law the direct backend does not run yet, and why.
+type CaseRefused { Why string }
+
+// CaseDisagree is a run whose SSA and pre-SSA verdicts differ, and how.
+type CaseDisagree { Why string }
+
+// runnerProgram is the checked package p of ReportsEachCaseOnceWithItsOutcome:
+// a passing test, then a law false for every input.
+func runnerProgram() load.Program {
+	let src = "test Passes {\n\tassert 1 == 1\n}\n\nlaw FailsAlways(b bool) { b && !b }\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+// backendFilterProgram is the checked package p of
+// JudgeReturnsOnlyTheCasesTheFilterSelects: two passing tests followed by two
+// holding laws.
+func backendFilterProgram() load.Program {
+	let src = "test Alpha {\n\tassert 1 == 1\n}\n\ntest Beta {\n\tassert 1 == 1\n}\n\nlaw Gamma(b bool) { b || !b }\n\nlaw Delta(b bool) { b || !b }\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+func backendCaseNamesEqual(cases []TestCase, want []string) bool {
+	if cases.Len() != want.Len() {
+		return false
+	}
+	for i, c in cases {
+		if c.Name != want[i] {
+			return false
+		}
+	}
+	true
+}
+
+func backendCaseLabelsEqual(cases []TestCase, want []string) bool {
+	if cases.Len() != want.Len() {
+		return false
+	}
+	for i, c in cases {
+		if c.Label != want[i] {
+			return false
+		}
+	}
+	true
+}
+
+// nameRunner is the TestRunner of DirectBackendTestRunsPassingAndFailingPackages:
+// it runs nothing and reads each outcome from the name, so a test or law
+// named Fails... failed and one named Refused... was refused.
+type nameRunner {} implements TestRunner
+
+// Judge is every test and law of root matching filter ("" for all),
+// judged by its name.
+func Judge(n nameRunner, prog load.Program, root string, externs string, filter string) []TestCase fails Refused {
+	let keep = testplan.CompileRegex("-k", filter) catch {
+	case testplan.PatternError as e:
+		return Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
+	}
+	let at = loadedIndex(prog, root)
+	if at < 0 {
+		return Refused{"package \(root) is not loaded"}
+	}
+	let d = prog.Loaded[at]
+	let mut out = []TestCase{}
+	for f in d.K.Fns {
+		let p = d.K.Parsed[f.File]
+		let kind = syntax.KindOf(p.Tree, f.Decl)
+		if kind != syntax.KTestDecl && kind != syntax.KLawDecl {
+			continue
+		}
+		let name = syntax.NameText(p, f.Name)
+		let label = if kind == syntax.KLawDecl { "law " + name } else { name }
+		if filter != "" && !testplan.MatchRegex(keep, name) && !testplan.MatchRegex(keep, label) {
+			continue
+		}
+		let outcome = if strings.HasPrefix(name, "Fails") {
+			CaseFail{Why: "\(name) is false", At: ""}
+		} else if strings.HasPrefix(name, "Refused") {
+			CaseRefused{"\(name) is not lowered"}
+		} else {
+			CasePass{""}
+		}
+		out = out.Append(TestCase{Name: name, Label: label, Outcome: outcome})
+	}
+	out
+}
+
+// testedOf is Direct.Test of the package p of src with filter, through
+// nameRunner: the run, or None when it was refused.
+func testedOf(src string, filter string) option.Option[Tested] {
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let t = Direct.Test(prog, "p", "", filter, nameRunner) catch {
+	case Refused:
+		return option.None
+	}
+	option.Some{Value: t}
+}
+
+// DirectBackendTestRunsPassingAndFailingPackages: Direct.Test prints the Go
+// route's lines; it passes a package whose tests and laws all pass, fails
+// one with a failing assert or a refuted law, refuses one whose only
+// trouble is a refused case, and keeps only the cases -k names.
+law DirectBackendTestRunsPassingAndFailingPackages() {
+	let good = "test Passes {\n\tassert 1 == 1\n}\n\nlaw Holds(b bool) { b || !b }\n"
+	let pass = testedOf(good, "")
+	let failAssert = testedOf(good+"\ntest FailsAssert {\n\tassert 1 == 2\n}\n", "")
+	let failLaw = testedOf(good+"\nlaw FailsLaw(b bool) { b && !b }\n", "")
+	let refusedOnly = testedOf(good+"\ntest RefusedX {\n\tassert 1 == 1\n}\n", "")
+	let refusedAndFailed = testedOf(good+"\ntest RefusedX {\n\tassert 1 == 1\n}\n\ntest FailsAssert {\n\tassert 1 == 2\n}\n", "")
+	let only = testedOf(good+"\ntest FailsAssert {\n\tassert 1 == 2\n}\n", "Holds$")
+	pass == option.Some{Value: Tested{Output: "ok Passes\nok law Holds\nPASS (2 tests)\n", Passed: true}} && failAssert == option.Some{Value: Tested{Output: "ok Passes\nok law Holds\nFAIL FailsAssert: FailsAssert is false\nFAIL (1 of 3 tests)\n", Passed: false}} && failLaw == option.Some{Value: Tested{Output: "ok Passes\nok law Holds\nFAIL law FailsLaw: FailsLaw is false\nFAIL (1 of 3 tests)\n", Passed: false}} && refusedOnly == option.None && refusedAndFailed == option.Some{Value: Tested{Output: "ok Passes\nok law Holds\nREFUSED RefusedX: RefusedX is not lowered\nFAIL FailsAssert: FailsAssert is false\nFAIL (2 of 4 tests)\n", Passed: false}} && only == option.Some{Value: Tested{Output: "ok law Holds\nPASS (1 tests)\n", Passed: true}}
+}
+
+// Unlinked is the refusing backend provider kept for testing the seam
+// without lowering or emitting.
+type Unlinked {} implements Backend
+
+// Build refuses: nb2 is not linked.
+func Build(u Unlinked, prog load.Program, root string, externs string) string fails Refused {
+	Refused{notLinked}
+}
+
+// Test refuses: nb2 is not linked.
+func Test(u Unlinked, prog load.Program, root string, externs string, filter string, runner TestRunner) Tested fails Refused {
+	Refused{notLinked}
+}
+
+let notLinked = "nb2 not linked: this ergo-nb2 has no direct backend (compiler/nb2) yet"
+
+func loadedIndex(prog load.Program, root string) int {
+	for i, d in prog.Loaded {
+		if d.Path == root {
+			return i
+		}
+	}
+	-1
+}
+
+func entryFuncName(d expr.Dep) string {
+	let mut hasMain = false
+	for f in d.K.Fns {
+		let name = syntax.NameText(d.K.Parsed[f.File], f.Name)
+		if name == "main" {
+			return "main"
+		}
+		if name == "Main" {
+			hasMain = true
+		}
+	}
+	if hasMain { "Main" } else { "" }
+}
+
+func collectEmitRefusals(mp mir.Program, first emit.NotEmitted) []Refusal {
+	let mut out = []Refusal{}
+	let mut targets = []int{}
+	for i in 0..mp.Funcs.Len() {
+		targets = targets.Append(i)
+	}
+	for res in emit.ProbeFuncs(mp, targets) {
+		match res {
+		case option.Some as n:
+			out = out.Append(Refusal{Func: n.Value.Func, Stage: "emit", Node: n.Value.Op, Lane: LaneOfEmit(n.Value.Op, n.Value.Why), Why: n.Value.Why})
+		case option.None:
+		}
+	}
+	if out.Len() == 0 {
+		out = out.Append(Refusal{Func: first.Func, Stage: "emit", Node: first.Op, Lane: LaneOfEmit(first.Op, first.Why), Why: first.Why})
+	}
+	out
+}
+
+// layoutRefusal is the refusal Direct.Build gives a program whose types do
+// not fit (mir.ProgramLayoutErrs), checked before emit: each layout error
+// as a row of fn, then the count; none when every type fits.
+func layoutRefusal(mp mir.Program, fn string) option.Option[string] {
+	let layoutErrs = mir.ProgramLayoutErrs(mp)
+	if layoutErrs.Len() > 0 {
+		let mut lines = []string{}
+		for err in layoutErrs {
+			let rf = Refusal{Func: fn, Stage: "emit", Node: "layout", Lane: LaneOfEmit("layout", err), Why: err}
+			lines = lines.Append(FormatRefusal(rf))
+		}
+		lines = lines.Append("nb2 refused \(layoutErrs.Len()) construct(s)")
+		return option.Some{strings.Join(lines, "\n")}
+	}
+	option.None
+}
+
+// machoMapBase is where a Mach-O __TEXT segment with fileoff 0 maps.
+let machoImageMapBase = uint64(0x100000000)
+
+// machoEntryOffIn is the LC_MAIN entryoff of Mach-O image b, its file
+// offset in __TEXT, or -1 when b has no LC_MAIN or is truncated.
+func machoEntryOffIn(b []byte) int fails objfmt.Short {
+	let ncmds = try objfmt.ReadU32At(b, 16)
+	let mut at = 32
+	for _ in 0..int(ncmds) {
+		let cmd = try objfmt.ReadU32At(b, at)
+		let size = int(try objfmt.ReadU32At(b, at+4))
+		if cmd == uint32(0x80000028) {
+			return int(try objfmt.ReadU64At(b, at+8))
+		}
+		if size < 8 {
+			return -1
+		}
+		at = at + size
+	}
+	-1
+}
+
+// BuildForDarwinArm64WritesSignedMachO: one checked program built by
+// BuildFor for each target gives that platform's executable: ELF64
+// x86-64 and AArch64 images for linux/amd64 and linux/arm64, and for
+// darwin/arm64 a Mach-O64 MH_EXECUTE (magic 0xfeedfacf, CPU_TYPE_ARM64)
+// objfmt.MachOImageIsWellFormed accepts at its LC_MAIN entry.
+law BuildForDarwinArm64WritesSignedMachO(seed uint8) {
+	if seed != uint8(0) {
+		return true
+	}
+	let rt = prebuiltFor(emit.DarwinArm64) catch {
+	case Refused:
+		return false
+	}
+	if rt.Len() == 0 || rt[0].Len() < 4 {
+		return false
+	}
+	let rtMagic = objfmt.ReadU32At(rt[0], 0) catch {
+	case objfmt.Short:
+		return false
+	}
+	if rtMagic != objfmt.MachoMagic64 {
+		return false
+	}
+	let src = "func Main(argc int) int { argc + \(int(seed)) }\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let mut ok = true
+	for t in []emit.Target{emit.LinuxAmd64, emit.LinuxArm64, emit.DarwinArm64} {
+		let img = BuildFor(t, prog, "p", "") catch {
+		case Refused:
+			return false
+		}
+		let b = img.Bytes()
+		if b.Len() < 64 {
+			return false
+		}
+		match t {
+		case emit.LinuxAmd64:
+			ok = ok && b[0] == byte(127) && b[1] == byte(69) && b[2] == byte(76) && b[3] == byte(70) && b[4] == byte(2) && b[5] == byte(1) && b[16] == byte(2) && b[17] == byte(0) && b[18] == byte(62) && b[19] == byte(0)
+		case emit.LinuxArm64:
+			ok = ok && b[0] == byte(127) && b[1] == byte(69) && b[2] == byte(76) && b[3] == byte(70) && b[4] == byte(2) && b[5] == byte(1) && b[16] == byte(2) && b[17] == byte(0) && b[18] == byte(183) && b[19] == byte(0)
+		case emit.DarwinArm64:
+			let magic = objfmt.ReadU32At(b, 0) catch {
+			case objfmt.Short:
+				return false
+			}
+			let cpu = objfmt.ReadU32At(b, 4) catch {
+			case objfmt.Short:
+				return false
+			}
+			let kind = objfmt.ReadU32At(b, 12) catch {
+			case objfmt.Short:
+				return false
+			}
+			let off = machoEntryOffIn(b) catch {
+			case objfmt.Short:
+				return false
+			}
+			if magic != objfmt.MachoMagic64 || cpu != objfmt.MachoCpuTypeArm64 || kind != uint32(2) || off < 0 {
+				return false
+			}
+			ok = ok && objfmt.MachOImageIsWellFormed(b, machoImageMapBase+uint64(off))
+		}
+	}
+	ok
+}

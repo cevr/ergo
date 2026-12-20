@@ -1,0 +1,31 @@
+// A mut parameter written through a captured closure, then a failure: the
+// caller catches it and reads the place, which holds the writes made
+// before the failure.
+type St { n int, tag string }
+
+type Bad { at int }
+
+func work(s mut St, k int) int fails Bad {
+	let set = func(v int) { s.n = v }
+	set(k * 3)
+	s.tag = "t\(k)"
+	if s.n > 4 {
+		set(s.n + 100)
+		fail Bad{at: s.n}
+	}
+	s.n
+}
+
+func Main(argc int) string {
+	let mut s = St{n: 0, tag: "none"}
+	let a = work(&s, argc) catch {
+	case Bad as b:
+		-b.at
+	}
+	let after1 = "\(s.n) \(s.tag)"
+	let b = work(&s, argc+1) catch {
+	case Bad as b:
+		-b.at
+	}
+	"\(a) \(after1) \(b) \(s.n) \(s.tag)\n"
+}

@@ -1,0 +1,245 @@
+{
+  "about": "Mutants of compiler/obs (OBS-API): store ids and their unique prefixes, the segment codec and its torn tail, the providers in memory and on a disk, the views' no-empty-success rule, the host view, and package host's exit codes and global flags.",
+  "mutants": [
+    {
+      "name": "obs-resolve-first-match",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/id.ergo",
+      "decl": "Resolve",
+      "from": "\tif found.Len() == 1 {\n",
+      "to": "\tif found.Len() >= 1 {\n",
+      "rule": "A prefix that starts several ids answers Ambiguous with every candidate, never the first of them.",
+      "anchor": {"tests": ["compiler/obs/memory:law:obs.Store.StoreIdsAreUniquePrefixes"]},
+      "killers": ["compiler/obs/memory:law:obs.Store.StoreIdsAreUniquePrefixes"]
+    },
+    {
+      "name": "obs-decode-reads-past-length",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/segment.ergo",
+      "decl": "Decode",
+      "from": "\t\tif w < uint64(8) || w > uint64(size-at-16) {\n",
+      "to": "\t\tif w < uint64(8) {\n",
+      "rule": "A tail shorter than the length it gives is dropped and named, never read past the mapped end.",
+      "anchor": {"tests": ["compiler/obs:law:SegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:SegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-decode-skips-checksum",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/segment.ergo",
+      "decl": "Decode",
+      "from": "\t\tif uint64(crcText(t, bodyAt, bodyAt+n)) != wordAt(t, bodyAt+n) {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A segment whose body's checksum differs is dropped and named where it starts.",
+      "anchor": {"tests": ["compiler/obs:law:SegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:SegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-memory-append-drops",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "Append",
+      "from": "segments: o.Value.segments + text}",
+      "to": "segments: o.Value.segments + text[0:0]}",
+      "rule": "An appended segment reads back after the object's others.",
+      "anchor": {"tests": ["compiler/obs/memory:law:obs.Store.SegmentsReadBack"]},
+      "killers": ["compiler/obs/memory:law:obs.Store.SegmentsReadBack"]
+    },
+    {
+      "name": "obs-file-append-rewrites",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Append",
+      "from": "\ts.files.AppendFile(s.dir+\"/\"+string(id)+\"/segments\", seg.Encode()) catch {\n",
+      "to": "\ts.files.WriteFile(s.dir+\"/\"+string(id)+\"/segments\", seg.Encode()) catch {\n",
+      "rule": "A writer appends segments and never rewrites one: every appended segment reads back from the disk.",
+      "anchor": {"tests": ["compiler/obs/file:law:obs.Store.SegmentsReadBack"]},
+      "killers": ["compiler/obs/file:law:obs.Store.SegmentsReadBack"]
+    },
+    {
+      "name": "obs-view-empty-success",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/observe.ergo",
+      "decl": "query",
+      "from": "\t\tif x.unit != \"\" {\n\t\t\treturn try notRecorded(string(id), name, x.unit)\n\t\t}\n",
+      "to": "\t\tif x.unit != \"\" {\n\t\t\treturn Answer{Id: string(id), Kind: name, Rows: []Row{}, Warnings: []string{}, Next: []string{}}\n\t\t}\n",
+      "rule": "A view whose data a later unit produces answers NotRecorded naming the unit, never an empty success.",
+      "anchor": {"tests": ["compiler/obs/memory:law:obs.Observe.EveryViewAnswersOrRefuses"]},
+      "killers": ["compiler/obs/memory:law:obs.Observe.EveryViewAnswersOrRefuses"]
+    },
+    {
+      "name": "obs-host-no-store-rows",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/hostview.ergo",
+      "decl": "host",
+      "from": "\t\trows = rows.Append(StoreRow{..u, Cap: cap})\n",
+      "to": "\t\tlet _ = u\n",
+      "rule": "The view host names the store's bytes by kind.",
+      "anchor": {"tests": ["compiler/obs/memory:law:obs.Observe.HostAnswersAlone"]},
+      "killers": ["compiler/obs/memory:law:obs.Observe.HostAnswersAlone"]
+    },
+    {
+      "name": "obs-host-refusal-exits-one",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/host/host.ergo",
+      "decl": "Code",
+      "from": "\tcase obsapi.Refused:\n\t\t4\n",
+      "to": "\tcase obsapi.Refused:\n\t\t1\n",
+      "rule": "A refusal exits 4, so the code says whether it measured.",
+      "anchor": {"tests": ["compiler/obs/host:law:ExitCodesAreTheSpec"]},
+      "killers": ["compiler/obs/host:law:ExitCodesAreTheSpec"]
+    },
+    {
+      "name": "obs-host-globals-after-dashes",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/host/host.ergo",
+      "decl": "Globals",
+      "from": "\t\tif !words && (a == \"--json\" || a == \"--yes\") {\n",
+      "to": "\t\tif (!words || true) && (a == \"--json\" || a == \"--yes\") {\n",
+      "rule": "A --json after \"--\" is a word of the command, not the global flag.",
+      "anchor": {"tests": ["compiler/obs/host:law:GlobalsKeepTheWords"]},
+      "killers": ["compiler/obs/host:law:GlobalsKeepTheWords"]
+    },
+    {
+      "name": "obs-hotspots-self-at-root",
+      "origin": "wf10 NB-PROFILER",
+      "file": "compiler/obs/hotspots.ergo",
+      "decl": "Hotspots",
+      "from": "\t\tlet leaf = slot(s.Chain[0].Fn, n)\n",
+      "to": "\t\tlet leaf = slot(s.Chain[s.Chain.Len()-1].Fn, n)\n",
+      "rule": "A sample's instructions are its leaf's own (Self), so hotspots names the function that ran them, never the entry that called it.",
+      "killers": ["compiler/obs:law:HotspotsAttributesSelfToChainLeaf"]
+    },
+    {
+      "name": "obs-hotspots-least-first",
+      "origin": "wf10 NB-PROFILER",
+      "file": "compiler/obs/hotspots.ergo",
+      "decl": "Hotspots",
+      "from": "self[a] > self[b] || (self[a] == self[b] && total[a] > total[b])",
+      "to": "self[a] < self[b] || (self[a] == self[b] && total[a] > total[b])",
+      "rule": "Hotspots run from the most sampled function to the least.",
+      "killers": ["compiler/obs:law:HotspotsSumToTheSamples", "cmd/ergo:TestRecordExportsPprof"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "obs-pprof-function-off-by-one",
+      "origin": "wf10 NB-PROFILER",
+      "file": "compiler/obs/pprof.ergo",
+      "decl": "PprofProto",
+      "from": "field([]byte{}, 1, uint64(l.Fn+1))",
+      "to": "field([]byte{}, 1, uint64(l.Fn))",
+      "rule": "A location's line names its own function (pprof ids start at 1), so the export's names are the hotspots' names.",
+      "killers": ["compiler/obs:law:ProfileRoundTrips", "cmd/ergo:TestRecordExportsPprof"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "obs-pprof-second-type-is-samples",
+      "origin": "wf10 NB-PROFILER",
+      "file": "compiler/obs/pprof.ergo",
+      "decl": "PprofProto",
+      "from": "\tout = msg(out, 1, field(field([]byte{}, 1, instrId), 2, countId))\n",
+      "to": "\tout = msg(out, 1, field(field([]byte{}, 1, samplesId), 2, countId))\n",
+      "rule": "The export's second sample value is instructions, as pprof readers name it; compiler/obs's own reader skips the types, so the law reads the sample_type names from the string table.",
+      "killers": ["compiler/obs:law:PprofProtoDeclaresSamplesAndInstructionsValueTypes"]
+    },
+    {
+      "name": "obs-regions-count-backwards",
+      "origin": "wf10 NB-PROFILER",
+      "file": "compiler/obs/record.ergo",
+      "decl": "RegionsOf",
+      "from": "Instructions: diff(bi, ei)",
+      "to": "Instructions: diff(ei, bi)",
+      "rule": "A region's instructions are its end reading less its begin reading.",
+      "killers": ["compiler/obs:law:RegionsReadBack"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "obs-inlined-sample-to-caller",
+      "origin": "wf10 NB-INLINE",
+      "file": "compiler/obs/record.ergo",
+      "decl": "frameLocs",
+      "from": "\t\tif k == frames.Len()-1 {\n",
+      "to": "\t\tif true || k == frames.Len()-1 {\n",
+      "rule": "A sample in an inlined body counts for the inlined function, a location per inlined call. Killed by hand.",
+      "killers": ["compiler/obs:law:InlinedSamplesCountForTheCallee"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "obs-pprof-line-converts",
+      "origin": "wf10 OBS-CHECKED-CONVERSIONS",
+      "file": "compiler/obs/pprof.ergo",
+      "decl": "PprofProto",
+      "from": "fn = field(fn, 5, int64Wire(f.Line))",
+      "to": "fn = field(fn, 5, uint64(f.Line))",
+      "rule": "A line is a profile.proto int64: its two's-complement bits, so a negative line is written, never a fault.",
+      "anchor": {"tests": ["compiler/obs:law:ProfileRoundTrips"]},
+      "killers": ["compiler/obs:law:ProfileRoundTrips"]
+    },
+    {
+      "name": "obs-segment-word-converts",
+      "origin": "wf10 OBS-CHECKED-CONVERSIONS",
+      "file": "compiler/obs/segment.ergo",
+      "decl": "word",
+      "from": "byte(w & 0xff)",
+      "to": "byte(w)",
+      "rule": "A word's low byte is its low eight bits; a word past a byte is written, never a fault.",
+      "anchor": {"tests": ["compiler/obs:law:SegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:SegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-decode-converts-length",
+      "origin": "wf10 OBS-CHECKED-CONVERSIONS",
+      "file": "compiler/obs/segment.ergo",
+      "decl": "Decode",
+      "from": "\t\tlet w = wordAt(t, at)\n",
+      "to": "\t\tlet w = uint64(int(wordAt(t, at)))\n",
+      "rule": "A length word past the largest int is a torn tail, dropped and named; it is compared as a word, never converted first.",
+      "anchor": {"tests": ["compiler/obs:law:SegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:SegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-recording-int-converts",
+      "origin": "wf10 OBS-CHECKED-CONVERSIONS",
+      "file": "compiler/obs/recording.ergo",
+      "decl": "intCell",
+      "from": "bits.Unsigned64(int64(v))",
+      "to": "uint64(v)",
+      "rule": "A recording's int (status, line, function, parent) is its two's-complement bits in a cell, so a negative one reads back.",
+      "anchor": {"tests": ["compiler/obs:law:ProfileSegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:ProfileSegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-recording-cell-converts",
+      "origin": "wf10 OBS-CHECKED-CONVERSIONS",
+      "file": "compiler/obs/recording.ergo",
+      "decl": "cellInt",
+      "from": "int(bits.Signed64(c))",
+      "to": "int(c)",
+      "rule": "A cell reads back as the int whose bits it holds, a negative one too.",
+      "anchor": {"tests": ["compiler/obs:law:ProfileSegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:ProfileSegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-strings-byte-converts",
+      "origin": "wf10 OBS-CHECKED-CONVERSIONS",
+      "file": "compiler/obs/recording.ergo",
+      "decl": "stringsOf",
+      "from": "byte(w >> uint64(8*k) & 0xff)",
+      "to": "byte(w >> uint64(8*k))",
+      "rule": "A string cell's k-th byte is its eight bits at 8k, never a fault.",
+      "anchor": {"tests": ["compiler/obs:law:ProfileSegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:ProfileSegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-record-split-args",
+      "origin": "BENCH-EVIDENCE-TOOLS-RUN-WITHOUT-GO",
+      "file": "compiler/obs/recordview.ergo",
+      "decl": "recordviewSplit",
+      "from": "\t\t\targs = args.Append(w)\n",
+      "to": "\t\t\targs = args.Append(\"\")\n",
+      "rule": "record keeps each word after the program as one of its arguments, with or without --.",
+      "anchor": {"tests": ["compiler/obs:law:RecordviewSplitKeepsTheProgramAndArguments"]},
+      "killers": ["compiler/obs:law:RecordviewSplitKeepsTheProgramAndArguments"]
+    }
+  ]
+}

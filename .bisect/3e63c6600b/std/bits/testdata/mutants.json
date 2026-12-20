@@ -1,0 +1,106 @@
+{
+  "about": "Mutants of std bits, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-append32-little-endian",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/bits/bits.ergo",
+      "decl": "AppendUint32BE",
+      "from": "b.Append(byte((v >> uint32(24)) & uint32(0xff))).Append(byte((v >> uint32(16)) & uint32(0xff))).Append(byte((v >> uint32(8)) & uint32(0xff))).Append(byte(v & uint32(0xff)))",
+      "to": "b.Append(byte(v & uint32(0xff))).Append(byte((v >> uint32(8)) & uint32(0xff))).Append(byte((v >> uint32(16)) & uint32(0xff))).Append(byte((v >> uint32(24)) & uint32(0xff)))",
+      "rule": "Big-endian puts the most significant byte first.",
+      "killers": [
+        "std/bits:law:BigEndianPutsHighByteFirst"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-read32-wrong-shift",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/bits/bits.ergo",
+      "decl": "Uint32BE",
+      "from": "(uint32(b[off+1]) << uint32(16))",
+      "to": "(uint32(b[off+1]) << uint32(8))",
+      "rule": "Uint32BE reads back what AppendUint32BE wrote.",
+      "killers": [
+        "std/bits:law:BigEndianPutsHighByteFirst"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-append64-halves-swapped",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/bits/bits.ergo",
+      "decl": "AppendUint64BE",
+      "from": "AppendUint32BE(AppendUint32BE(b, uint32((v>>uint64(32))&uint64(0xffffffff))), uint32(v&uint64(0xffffffff)))",
+      "to": "AppendUint32BE(AppendUint32BE(b, uint32(v&uint64(0xffffffff))), uint32((v>>uint64(32))&uint64(0xffffffff)))",
+      "rule": "The 64-bit append writes the high half first.",
+      "killers": [
+        "std/bits:law:BigEndianWidthsAgree"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-append16-low-first",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/bits/bits.ergo",
+      "decl": "AppendUint16BE",
+      "from": "b.Append(byte((v >> uint16(8)) & uint16(0xff))).Append(byte(v & uint16(0xff)))",
+      "to": "b.Append(byte(v & uint16(0xff))).Append(byte((v >> uint16(8)) & uint16(0xff)))",
+      "rule": "The 16-bit append writes the high byte first.",
+      "killers": [
+        "std/bits:law:BigEndianWidthsAgree"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "np4f1-rotate-sign",
+      "origin": "wf10 NP4f-1",
+      "file": "std/bits/bits.ergo",
+      "decl": "RotateLeft32",
+      "from": "rotateLeft32(x, k)",
+      "to": "rotateLeft32(x, -k)",
+      "rule": "RotateLeft32 rotates left by k, right for a negative k, as Go's does.",
+      "killers": [
+        "std/bits:law:CountsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "np4f1-len-is-zeros",
+      "origin": "wf10 NP4f-1",
+      "file": "std/bits/bits.ergo",
+      "decl": "Len64",
+      "from": "{ len64(x) }",
+      "to": "{ 64 - leadingZeros64(x) - trailingZeros64(x) }",
+      "rule": "Len64 is the bit length of x.",
+      "killers": [
+        "std/bits:law:LenAndLeadingZeros",
+        "std/bits:law:CountsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "bits-onescount64-mask-corrupted",
+      "origin": "JOIN-SPLIT 2026-12-18 part A",
+      "file": "std/bits/native.ergo",
+      "decl": "onesCount64",
+      "from": "x = ((x >> uint64(4)) + x) & m2",
+      "to": "x = (x >> uint64(4)) + (x & m2)",
+      "rule": "SWAR population count masks the sum of the shifted nibbles to keep each nibble's 4-bit carry; unmasked, a nibble spills into its neighbour.",
+      "killers": [
+        "std/bits:law:CountsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "bits-recorded-onescount64-shift",
+      "origin": "STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1",
+      "file": "std/bits/native.ergo",
+      "decl": "onesCount64",
+      "from": "\tint((x * h01) >> uint64(56))",
+      "to": "\tint((x * h01) >> uint64(55))",
+      "rule": "OnesCount64 is the byte sum of the SWAR count in the top byte (shift 56), as Go's math/bits.OnesCount64 on every recorded edge word",
+      "killers": [
+        "std/bits:law:AgreesWithRecordedGo"
+      ]
+    }
+  ]
+}

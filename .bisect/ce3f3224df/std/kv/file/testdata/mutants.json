@@ -1,0 +1,113 @@
+{
+  "about": "Mutants of std kv/file, each killed by a law beside the code.",
+  "mutants": [
+    {
+      "name": "kv-file-compact-drops-entry",
+      "origin": "wf10 V-STD-KV-FILE-COMPACT-CLOSURE",
+      "file": "std/kv/file/file.ergo",
+      "decl": "Compact",
+      "from": "\tlet text = b.String()\n",
+      "to": "\tlet text = \"\"\n",
+      "rule": "Compact rewrites the log with every accumulated entry so a later reopen keeps them.",
+      "killers": [
+        "std/kv/file:law:FileIsMemory"
+      ]
+    },
+    {
+      "name": "kv-file-open-keeps-cut-line",
+      "origin": "wf10 V-STD-KV-FILE-COMPACT-CLOSURE",
+      "file": "std/kv/file/file.ergo",
+      "decl": "Open",
+      "from": "\tif whole < text.Len() {\n\t\ttry write(writes, path, strings.Slice(text, 0, whole))\n\t}\n",
+      "to": "\tif false {\n\t\ttry write(writes, path, strings.Slice(text, 0, whole))\n\t}\n",
+      "rule": "Open drops a cut last line and writes the log back without it so a later append starts on a fresh line.",
+      "killers": [
+        "std/kv/file:law:FileIsMemory"
+      ]
+    },
+    {
+      "name": "lu-std-store-context-dropped",
+      "origin": "wf10 LAW-UNFED zero round (STD-UNFED's \"drop a context\")",
+      "file": "std/kv/file/file.ergo",
+      "decl": "onMemoryDisk",
+      "from": "let onMemoryDisk = context { kv.Store: openOnMemory() }\n",
+      "to": "",
+      "rule": "std's kv.Store laws run at kv/file's Store under onMemoryDisk; without it they are skipped as unfed, and MemoryDiskStartsEmpty, which names the context, does not check.",
+      "killers": [
+        "std/kv/file:law:MemoryDiskStartsEmpty"
+      ]
+    },
+    {
+      "name": "st3-file-torn-kept",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/file/file.ergo",
+      "decl": "Open",
+      "from": "\tif whole < text.Len() {",
+      "to": "\tif false {",
+      "rule": "stdlib.md kv 4: Open drops a cut last line and writes the log back without it.",
+      "killers": [
+        "std/kv/file:law:FileIsMemory"
+      ]
+    },
+    {
+      "name": "st3-file-torn-read",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/file/file.ergo",
+      "decl": "Open",
+      "from": "\t\tif !strings.HasSuffix(raw, \"\\n\") {\n\t\t\tbreak\n\t\t}\n",
+      "to": "",
+      "rule": "stdlib.md kv 4: a cut last line is not a record of the log.",
+      "killers": [
+        "std/kv/file:law:FileIsMemory"
+      ]
+    },
+    {
+      "name": "st3-file-delete-not-logged",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/file/file.ergo",
+      "decl": "Delete",
+      "from": "\ttry add(s, \"del\\t\"+strconv.Quote(key)+\"\\n\")\n",
+      "to": "",
+      "rule": "stdlib.md kv 3: a delete is an append to the log, so a reopen keeps it.",
+      "killers": [
+        "std/kv/file:law:FileIsMemory"
+      ]
+    },
+    {
+      "name": "st3-file-compact-drops-all",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/file/file.ergo",
+      "decl": "Compact",
+      "from": "\tlet text = b.String()\n\ttry write(s.writes, s.path, text)",
+      "to": "\ttry write(s.writes, s.path, \"\")",
+      "rule": "stdlib.md kv 3: Compact keeps every entry.",
+      "killers": [
+        "std/kv/file:law:FileIsMemory"
+      ]
+    },
+    {
+      "name": "st3-file-value-unquoted",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/file/file.ergo",
+      "decl": "Put",
+      "from": "\"\\t\"+strconv.Quote(value)+\"\\n\")",
+      "to": "\"\\t\"+value+\"\\n\")",
+      "rule": "stdlib.md kv 3: each text of a line is quoted by strconv.Quote.",
+      "killers": [
+        "std/kv/file:law:FileIsMemory"
+      ]
+    },
+    {
+      "name": "st3-file-broken-line-skipped",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/file/file.ergo",
+      "decl": "recordOf",
+      "from": "\tcase (_, _):\n\t\tbad\n",
+      "to": "\tcase (_, _):\n\t\tunset{key: \"\"}\n",
+      "rule": "stdlib.md kv 4: a whole line that is not a record makes Open fail.",
+      "killers": [
+        "std/kv/file:law:OpenRefusesABrokenLine"
+      ]
+    }
+  ]
+}

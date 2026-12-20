@@ -1,0 +1,8 @@
+// Pair is the type the command's root imports: its body below does not
+// type (unknownName), so a build must diagnose this package and write no
+// binary. It is a testdata fixture, not a program.
+type Pair { A int, B int }
+
+func Make(a int, b int) Pair {
+	Pair{A: a + b, B: unknownName}
+}

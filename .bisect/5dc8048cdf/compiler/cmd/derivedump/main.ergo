@@ -1,0 +1,120 @@
+// derivedump derives mutants for one .ergo file with compiler/mutants.DeriveSource
+// and prints one sorted JSON line per mutant: operator, line, decl, edit span,
+// normalized hash, and formatted mutated source.
+//
+// This binary is the only place that chooses the providers: the host's
+// files and standard output.
+
+import compiler/format
+import compiler/mutants
+import fs
+import io
+import json
+import os
+import slices
+import strings
+
+type dumpRow {
+	op     string,
+	line   int,
+	decl   string,
+	from   string,
+	to     string,
+	hash   string,
+	source string,
+}
+
+func compareDumpRow(a dumpRow, b dumpRow) int {
+	if a.op != b.op {
+		return if a.op < b.op { -1 } else { 1 }
+	}
+	if a.line != b.line {
+		return a.line - b.line
+	}
+	if a.hash != b.hash {
+		return if a.hash < b.hash { -1 } else { 1 }
+	}
+	if a.source != b.source {
+		return if a.source < b.source { -1 } else { 1 }
+	}
+	0
+}
+
+func read(file string) string fails os.Exit needs fs.Files {
+	fs.Files.ReadFile(file) catch {
+	case fs.NotFound:
+		return os.Exit{Code: 1, Message: "derivedump: no file \(file)"}
+	case fs.Denied:
+		return os.Exit{Code: 1, Message: "derivedump: cannot read \(file): permission denied"}
+	case fs.Failed as e:
+		return os.Exit{Code: 1, Message: "derivedump: cannot read \(file): \(e.Reason)"}
+	}
+}
+
+func mutatedSource(src string, m mutants.DerivedMutant) string {
+	if m.Offset < 0 || m.End < m.Offset || m.End > src.Len() {
+		return ""
+	}
+	let rawMut = src[0:m.Offset] + m.To + src[m.End:src.Len()]
+	format.Source(rawMut, 0) catch {
+	case format.SyntaxFailure:
+		rawMut
+	case format.OutputLimit:
+		rawMut
+	}
+}
+
+func encodeRow(r dumpRow) string {
+	let t = json.NewText()
+	t.BeginObject(7)
+	t.Key("op")
+	t.String(r.op)
+	t.Key("line")
+	t.Int(int64(r.line))
+	t.Key("decl")
+	t.String(r.decl)
+	t.Key("from")
+	t.String(r.from)
+	t.Key("to")
+	t.String(r.to)
+	t.Key("hash")
+	t.String(r.hash)
+	t.Key("source")
+	t.String(r.source)
+	t.EndObject()
+	t.Written()
+}
+
+func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
+	if args.Len() != 1 {
+		return os.Exit{Code: 2, Message: "usage: derivedump FILE"}
+	}
+	let path = args[0]
+	let src = try read(path)
+	let muts = mutants.DeriveSource(path, src)
+	let mut rows = slices.WithCapacity[dumpRow](muts.Len())
+	for m in muts {
+		rows = rows.Append(dumpRow{
+			op:     m.Op,
+			line:   m.Line,
+			decl:   m.Decl,
+			from:   m.From,
+			to:     m.To,
+			hash:   m.NormalizedHash,
+			source: mutatedSource(src, m),
+		})
+	}
+	let sorted = slices.SortFunc(rows, compareDumpRow)
+	let mut b = strings.NewBuilder()
+	for r in sorted {
+		b.WriteString(encodeRow(r))
+		b.WriteByte('\n')
+	}
+	io.Stdout.Print(b.String())
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost() } {
+		try run(os.Process.Args())
+	}
+}

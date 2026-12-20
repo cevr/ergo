@@ -1,0 +1,21 @@
+// exslot: an exit action writing a captured slot of its caller's frame,
+// read after the function ends; the action reads its variables when it
+// runs, not when it was registered.
+import scope
+
+func Main(argc int) string {
+	let mut log = "start"
+	let mut hits = 0
+	let f = func(k int) int {
+		let mut seen = k
+		scope.OnExit() {
+			log = log + "|seen\(seen)"
+			hits = hits + 1
+		}
+		seen = seen * 10
+		seen + 1
+	}
+	let a = f(argc)
+	let b = f(argc + 1)
+	"\(a) \(b) \(hits) \(log)\n"
+}

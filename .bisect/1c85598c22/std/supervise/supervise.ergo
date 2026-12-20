@@ -1,0 +1,1040 @@
+// Package supervise restarts a group of tasks when a member crashes
+// (Erlang/OTP's supervisors; docs/spec/stdlib.md, Tasks and supervision):
+// Supervise runs a group under a Supervision, whose Strategy says which
+// members a crash restarts, whose Intensity caps the restarts in a time,
+// and whose Backoff (a schedule.Schedule) says how long to wait before
+// each; Decide is that answer as a pure function. NewSupervisedSet is a
+// tasks.Set whose members restart by the same answer.
+
+import option
+import queue
+import schedule
+import scope
+import sync
+import task
+import tasks
+import testing
+import time
+
+// LimitPolicy is a Supervision that allows at most limit restarts with no
+// delay, expressing tasks.Restart in terms of Decide.
+func LimitPolicy(limit int) Supervision {
+	Supervision{Strategy: OneForOne, Intensity: Intensity{Max: limit, Period: 1s}, Backoff: schedule.Forever()}
+}
+
+// NextRestart answers a crash at now under s, recording now in past and
+// pruning instants outside the window when Decide returns RestartAfter.
+func NextRestart(s Supervision, past sync.Ref[[]duration], now duration) Verdict {
+	sync.Modify(past, func(xs []duration) (Verdict, []duration) {
+		let v = Decide(s, xs, now)
+		match v {
+		case RestartAfter:
+			(v, Recent(s.Intensity, xs.Append(now), now))
+		case GiveUp:
+			(v, xs)
+		}
+	})
+}
+
+func waitOrGiveUp(v Verdict) duration {
+	match v {
+	case RestartAfter as r:
+		if r.Wait < 0ns {
+			return 0ns
+		}
+		r.Wait
+	case GiveUp:
+		-1ns
+	}
+}
+
+func nextRestartFor(s Supervision, hist sync.Ref[Map[int, []duration]], id int, now duration) Verdict {
+	sync.Modify(hist, func(m Map[int, []duration]) (Verdict, Map[int, []duration]) {
+		let past = match m.Get(id) {
+		case option.Some[[]duration] as xs:
+			xs.Value
+		case option.None:
+			[]duration{}
+		}
+		let v = Decide(s, past, now)
+		match v {
+		case RestartAfter:
+			(v, m.Put(id, Recent(s.Intensity, past.Append(now), now)))
+		case GiveUp:
+			(v, m)
+		}
+	})
+}
+
+// GaveUp is the failure of Supervise when the supervision policy refuses
+// another restart: Member is the crashed member's index in start order,
+// and Reason is the defect's text.
+type GaveUp {
+	Member int,
+	Reason string,
+}
+
+type superviseNoFail {}
+
+type stopRequested {}
+
+type memberEvent {
+	member  int,
+	inc     int,
+	kind    int,
+	reason  string,
+	failIdx int,
+}
+
+type exitBox {
+	items sync.Ref[[]memberEvent],
+	wake  queue.Queue[int],
+}
+
+type memberSlot {
+	running  bool,
+	finished bool,
+	inc      int,
+	stop     sync.Latch,
+	ended    sync.Latch,
+}
+
+func newExitBox() exitBox {
+	exitBox{items: sync.NewRef[[]memberEvent]([]memberEvent{}), wake: queue.New[int](1)}
+}
+
+func pushExit(box exitBox, e memberEvent) {
+	box.items.Update(func(xs []memberEvent) []memberEvent { xs.Append(e) })
+	box.wake.Offer(1) catch {
+	case queue.Full, queue.Closed:
+	}
+}
+
+func popExit(box exitBox) option.Option[memberEvent] {
+	for {
+		let got = sync.Modify(box.items, func(xs []memberEvent) (option.Option[memberEvent], []memberEvent) {
+			if xs.Len() == 0 {
+				return (option.None, xs)
+			}
+			(option.Some[memberEvent]{Value: xs[0]}, xs[1:])
+		})
+		match got {
+		case option.Some as e:
+			return option.Some[memberEvent]{Value: e.Value}
+		case option.None:
+			let _ = box.wake.Pop() catch {
+			case queue.Closed:
+				return option.None
+			}
+		}
+	}
+}
+
+func stopOrder(s Strategy, failed int, n int) []int {
+	let mut out = []int{}
+	for k in 0..n {
+		let j = n - 1 - k
+		if j != failed && Restarted(s, failed, j) {
+			out = out.Append(j)
+		}
+	}
+	out
+}
+
+func startOrder(s Strategy, failed int, slots []memberSlot) []int {
+	let mut out = []int{}
+	for j in 0..slots.Len() {
+		if Restarted(s, failed, j) && !slots[j].finished {
+			out = out.Append(j)
+		}
+	}
+	out
+}
+
+func stopMember(slots sync.Ref[[]memberSlot], j int) {
+	let slot = sync.Modify(slots, func(xs []memberSlot) (option.Option[memberSlot], []memberSlot) {
+		if !xs[j].running {
+			return (option.None, xs)
+		}
+		let cur = xs[j]
+		let mut out = xs
+		out[j] = memberSlot{..cur, running: false}
+		(option.Some[memberSlot]{Value: cur}, out)
+	})
+	match slot {
+	case option.Some as s:
+		let _ = sync.Open(s.Value.stop)
+		sync.Await(s.Value.ended)
+	case option.None:
+	}
+}
+
+func stopAllReverse(slots sync.Ref[[]memberSlot]) {
+	let n = slots.Get().Len()
+	for k in 0..n {
+		stopMember(slots, n-1-k)
+	}
+}
+
+// memberEnd is the end of one incarnation of member j: a resource moved
+// into the member's task (resources R12), so the runtime releases it when
+// that task ends, whether or not it began. The task registers its moved
+// captures before its first interruption point, so a task stopped before
+// it begins, which runs none of its body, still releases them, and a Set
+// that refuses admission releases them at once. Its Close opens started
+// and ended and delivers the incarnation's exit: the one the body
+// recorded in exit, else Stopped (kind 1). So no wait of Supervise depends
+// on a member's body having run.
+type memberEnd {
+	started sync.Latch,
+	ended   sync.Latch,
+	exit    sync.Ref[option.Option[memberEvent]],
+	box     exitBox,
+	member  int,
+	inc     int,
+} implements Closer
+
+func Close(e memberEnd) { endMember(e) }
+
+// endMember is memberEnd's Close: it opens started and ended, then
+// delivers the incarnation's exit.
+func endMember(e memberEnd) {
+	let _ = sync.Open(e.started)
+	let _ = sync.Open(e.ended)
+	let ev = match e.exit.Get() {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		memberEvent{member: e.member, inc: e.inc, kind: 1, reason: "", failIdx: -1}
+	}
+	pushExit(e.box, ev)
+}
+
+// record keeps ev as the exit end's Close delivers.
+func record(end memberEnd, ev memberEvent) {
+	end.exit.Set(option.Some[memberEvent]{Value: ev})
+}
+
+// runBlock runs one incarnation's block beside a watcher of stop, on a
+// pair that the first to end stops: 0 when block returned, 1 when stop
+// ended it, or block's failure.
+func runBlock[E, R](started sync.Latch, stop sync.Latch, block own func() fails E needs R) int fails E needs R {
+	let pair = tasks.NewSet[stopRequested](tasks.FailFast)
+	let blockErr = sync.NewRef[option.Option[func() fails E]](option.None)
+	let blockDone = sync.NewRef[bool](false)
+	tasks.Go(pair, func() fails stopRequested needs R {
+		let _ = sync.Open(started)
+		block() catch {
+		case err:
+			blockErr.Set(option.Some[func() fails E]{Value: func() fails E { return err }})
+			return stopRequested
+		}
+		blockDone.Set(true)
+		return stopRequested
+	}) catch {
+	case tasks.Closed:
+	}
+	tasks.Go(pair, func() fails stopRequested {
+		sync.Await(stop)
+		return stopRequested
+	}) catch {
+	case tasks.Closed:
+	}
+	pair.Wait() catch {
+	case stopRequested:
+	}
+	match blockErr.Get() {
+	case option.Some as f:
+		try f.Value()
+	case option.None:
+	}
+	if blockDone.Get() { 0 } else { 1 }
+}
+
+func spawnMember[E, R](set tasks.Set[superviseNoFail], slots sync.Ref[[]memberSlot], box exitBox, failures sync.Ref[[]func() fails E], j int, beforeBegin own func(j int), block own func() fails E needs R) fails tasks.Closed needs R {
+	let stop = sync.NewLatch()
+	let ended = sync.NewLatch()
+	let started = sync.NewLatch()
+	let inc = sync.Modify(slots, func(xs []memberSlot) (int, []memberSlot) {
+		let mut out = xs
+		let next = out[j].inc + 1
+		out[j] = memberSlot{running: true, finished: false, inc: next, stop: stop, ended: ended}
+		(next, out)
+	})
+	let end = memberEnd{started: started, ended: ended, exit: sync.NewRef[option.Option[memberEvent]](option.None), box: box, member: j, inc: inc}
+	try tasks.Go(set) {
+		beforeBegin(j)
+		let inner = task.Go() { try runBlock(started, stop, block) }
+		let ex = task.ExitOf(inner)
+		match ex {
+		case task.Done[int] as d:
+			let k = if d.Value == 0 { 0 } else { 1 }
+			record(end, memberEvent{member: j, inc: inc, kind: k, reason: "", failIdx: -1})
+		case task.Stopped:
+			record(end, memberEvent{member: j, inc: inc, kind: 1, reason: "", failIdx: -1})
+		case task.Defected as d:
+			record(end, memberEvent{member: j, inc: inc, kind: 2, reason: d.Reason, failIdx: -1})
+		case task.Failed[E] as f:
+			let err = f.Error
+			let idx = sync.Modify(failures, func(xs []func() fails E) (int, []func() fails E) {
+				(xs.Len(), xs.Append(func() fails E { return err }))
+			})
+			record(end, memberEvent{member: j, inc: inc, kind: 3, reason: "", failIdx: idx})
+		}
+	}
+	sync.Await(started)
+}
+
+// Supervise runs each member of members on a task of its own under s.
+// Members start in slice order; a member that returns is finished and
+// never restarted, and Supervise returns once every member has finished.
+// A member's typed failure stops every other running member, last started
+// first, and is Supervise's failure. A member's defect is answered by
+// Decide: RestartAfter{Wait} stops every still-running member the strategy
+// names other than the crashed one, last started first, sleeps Wait on
+// Scheduler when positive, and starts each named non-finished member in
+// start order as a new incarnation; GiveUp stops every running member,
+// last started first, and fails GaveUp. An exit of an incarnation that a
+// restart already replaced is dropped. A stop of the calling task stops
+// every running member, last started first, waits for its cleanup, and
+// ends Supervise. A member whose task ends before it begins (the stop
+// reached it first, or Supervise was called inside a mask after the
+// caller's stop, where each member's task is born stopped) runs none of
+// its block and ends stopped; Supervise then ends too, waiting on the
+// runtime's release of what that task owned, never on the member's body.
+func Supervise[E, R](s Supervision, members []func() fails E needs R) fails E | GaveUp needs R | time.Scheduler | time.Clock {
+	try superviseWith(s, func(_ int) {}, members)
+}
+
+// superviseWith is Supervise with beforeBegin, which each member's task
+// calls first, before the member's block begins: a test's seam into the
+// moment a member's task has been made but has not begun.
+func superviseWith[E, R](s Supervision, beforeBegin own func(j int), members []func() fails E needs R) fails E | GaveUp needs R | time.Scheduler | time.Clock {
+	let n = members.Len()
+	if n == 0 {
+		return
+	}
+	let origin = time.Clock.Now()
+	let set = tasks.NewSet[superviseNoFail](tasks.FailFast)
+	let box = newExitBox()
+	let failures = sync.NewRef[[]func() fails E]([]func() fails E{})
+	let mut initSlots = []memberSlot{}
+	for _ in 0..n {
+		initSlots = initSlots.Append(memberSlot{running: false, finished: false, inc: 0, stop: sync.NewLatch(), ended: sync.NewLatch()})
+	}
+	let slots = sync.NewRef[[]memberSlot](initSlots)
+	scope.OnExit() { stopAllReverse(slots) }
+	for j in 0..n {
+		spawnMember(set, slots, box, failures, j, beforeBegin, members[j]) catch {
+		case tasks.Closed:
+		}
+	}
+	let mut past = []duration{}
+	let mut remaining = n
+	for remaining > 0 {
+		let ev = match popExit(box) {
+		case option.Some as e:
+			e.Value
+		case option.None:
+			return
+		}
+		let cur = slots.Get()[ev.member]
+		if ev.inc != cur.inc {
+			continue
+		}
+		slots.Update(func(xs []memberSlot) []memberSlot {
+			let mut out = xs
+			out[ev.member] = memberSlot{..out[ev.member], running: false}
+			out
+		})
+		if ev.kind == 0 {
+			slots.Update(func(xs []memberSlot) []memberSlot {
+				let mut out = xs
+				out[ev.member] = memberSlot{..out[ev.member], finished: true}
+				out
+			})
+			remaining = remaining - 1
+		} else if ev.kind == 1 {
+			// Supervise stops a member only on a path that replaces or
+			// ends its incarnation, so a current one that ended stopped
+			// was stopped by the calling task's stop, or ended before it
+			// began: the group ends as that stop asks.
+			stopAllReverse(slots)
+			return
+		} else if ev.kind == 3 {
+			stopAllReverse(slots)
+			let f = failures.Get()[ev.failIdx]
+			try f()
+		} else if ev.kind == 2 {
+			let now = time.Clock.Now().Sub(origin)
+			match Decide(s, past, now) {
+			case GiveUp:
+				stopAllReverse(slots)
+				return GaveUp{Member: ev.member, Reason: ev.reason}
+			case RestartAfter as r:
+				past = Recent(s.Intensity, past.Append(now), now)
+				for j in stopOrder(s.Strategy, ev.member, n) {
+					stopMember(slots, j)
+				}
+				slots.Update(func(xs []memberSlot) []memberSlot {
+					let mut out = xs
+					for j in 0..n {
+						if Restarted(s.Strategy, ev.member, j) && !out[j].finished {
+							out[j] = memberSlot{..out[j], inc: out[j].inc + 1}
+						}
+					}
+					out
+				})
+				if r.Wait > 0ns {
+					time.Scheduler.Sleep(r.Wait)
+				}
+				let toStart = startOrder(s.Strategy, ev.member, slots.Get())
+				for j in toStart {
+					spawnMember(set, slots, box, failures, j, beforeBegin, members[j]) catch {
+					case tasks.Closed:
+					}
+				}
+			}
+		}
+	}
+}
+
+type supFailed { Code int }
+
+func triggerDefect() {
+	let _ = queue.New[int](-1)
+}
+
+func appendInt(r sync.Ref[[]int], v int) {
+	r.Update(func(xs []int) []int { xs.Append(v) })
+}
+
+func incRef(r sync.Ref[int]) int {
+	sync.Modify(r, func(v int) (int, int) { (v + 1, v + 1) })
+}
+
+law OneForOneRestartsOnlyCrashed(k int) {
+	let crashes = 1 + (k%3+3)%3
+	let c = testing.NewVirtualClock(0)
+	let r0 = sync.NewRef[int](0)
+	let r1 = sync.NewRef[int](0)
+	let r2 = sync.NewRef[int](0)
+	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: crashes, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: c, time.Clock: c } {
+		let start = time.Clock.Now()
+		Supervise(policy, []func() fails supFailed needs time.Scheduler{
+			func() fails supFailed needs time.Scheduler {
+				let _ = incRef(r0)
+				time.Scheduler.Sleep(10s)
+			},
+			func() fails supFailed needs time.Scheduler {
+				let run = incRef(r1)
+				time.Scheduler.Sleep(1s)
+				if run <= crashes {
+					triggerDefect()
+				}
+			},
+			func() fails supFailed needs time.Scheduler {
+				let _ = incRef(r2)
+				time.Scheduler.Sleep(10s)
+			},
+		}) catch {
+		case _:
+			return false
+		}
+		r0.Get() == 1 && r1.Get() == crashes+1 && r2.Get() == 1 && time.Clock.Now().Sub(start) == 10s
+	}
+}
+
+test AllForOneStopsReverseStartsForward {
+	let c = testing.NewVirtualClock(0)
+	let r0 = sync.NewRef[int](0)
+	let r1 = sync.NewRef[int](0)
+	let r2 = sync.NewRef[int](0)
+	let stops = sync.NewRef[[]int]([]int{})
+	let policy = Supervision{Strategy: AllForOne, Intensity: Intensity{Max: 2, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: c, time.Clock: c } {
+		Supervise(policy, []func() fails supFailed needs time.Scheduler{
+			func() fails supFailed needs time.Scheduler {
+				let run = incRef(r0)
+				scope.OnExit() { appendInt(stops, 0) }
+				if run == 1 {
+					time.Scheduler.Sleep(1s)
+					triggerDefect()
+				}
+				time.Scheduler.Sleep(2s)
+			},
+			func() fails supFailed needs time.Scheduler {
+				let run = incRef(r1)
+				scope.OnExit() { appendInt(stops, 1) }
+				if run == 1 {
+					time.Scheduler.Sleep(1h)
+				}
+				time.Scheduler.Sleep(2s)
+			},
+			func() fails supFailed needs time.Scheduler {
+				let run = incRef(r2)
+				scope.OnExit() { appendInt(stops, 2) }
+				if run == 1 {
+					time.Scheduler.Sleep(1h)
+				}
+				time.Scheduler.Sleep(2s)
+			},
+		}) catch {
+		case _:
+			assert false
+		}
+		let log = stops.Get()
+		let mut probe = []memberSlot{}
+		for _ in 0..3 {
+			probe = probe.Append(memberSlot{running: true, finished: false, inc: 0, stop: sync.NewLatch(), ended: sync.NewLatch()})
+		}
+		let starts = startOrder(AllForOne, 0, probe)
+		assert r0.Get() == 2 && r1.Get() == 2 && r2.Get() == 2 && log.Len() >= 3 && log[0] == 0 && log[1] == 2 && log[2] == 1 && starts == []int{0, 1, 2}
+	}
+}
+
+test RestForOneLeavesEarlierRunning {
+	let c = testing.NewVirtualClock(0)
+	let r0 = sync.NewRef[int](0)
+	let r1 = sync.NewRef[int](0)
+	let r2 = sync.NewRef[int](0)
+	let m0Ends = sync.NewRef[[]duration]([]duration{})
+	let m2Ends = sync.NewRef[[]duration]([]duration{})
+	let policy = Supervision{Strategy: RestForOne, Intensity: Intensity{Max: 2, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: c, time.Clock: c } {
+		let start = time.Clock.Now()
+		Supervise(policy, []func() fails supFailed needs time.Scheduler | time.Clock{
+			func() fails supFailed needs time.Scheduler | time.Clock {
+				let _ = incRef(r0)
+				scope.OnExit() {
+					let at = time.Clock.Now().Sub(start)
+					m0Ends.Update(func(xs []duration) []duration { xs.Append(at) })
+				}
+				time.Scheduler.Sleep(10s)
+			},
+			func() fails supFailed needs time.Scheduler | time.Clock {
+				let run = incRef(r1)
+				if run == 1 {
+					time.Scheduler.Sleep(1s)
+					triggerDefect()
+				}
+				time.Scheduler.Sleep(2s)
+			},
+			func() fails supFailed needs time.Scheduler | time.Clock {
+				let run = incRef(r2)
+				scope.OnExit() {
+					let at = time.Clock.Now().Sub(start)
+					m2Ends.Update(func(xs []duration) []duration { xs.Append(at) })
+				}
+				if run == 1 {
+					time.Scheduler.Sleep(1h)
+				}
+				time.Scheduler.Sleep(2s)
+			},
+		}) catch {
+		case _:
+			assert false
+		}
+		assert r0.Get() == 1 && r1.Get() == 2 && r2.Get() == 2 && m0Ends.Get() == []duration{10s} && m2Ends.Get() == []duration{1s, 3s}
+	}
+}
+
+law FinishedMemberNeverRestarted(k int) {
+	let strat Strategy = if k%2 == 0 { AllForOne } else { RestForOne }
+	let c = testing.NewVirtualClock(0)
+	let r0 = sync.NewRef[int](0)
+	let r1 = sync.NewRef[int](0)
+	let r2 = sync.NewRef[int](0)
+	let policy = Supervision{Strategy: strat, Intensity: Intensity{Max: 2, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: c, time.Clock: c } {
+		Supervise(policy, []func() fails supFailed needs time.Scheduler{
+			func() fails supFailed needs time.Scheduler {
+				let _ = incRef(r0)
+				time.Scheduler.Sleep(1s)
+			},
+			func() fails supFailed needs time.Scheduler {
+				let run = incRef(r1)
+				if run == 1 {
+					time.Scheduler.Sleep(2s)
+					triggerDefect()
+				}
+				time.Scheduler.Sleep(1s)
+			},
+			func() fails supFailed needs time.Scheduler {
+				let _ = incRef(r2)
+				time.Scheduler.Sleep(1s)
+			},
+		}) catch {
+		case _:
+			return false
+		}
+		r0.Get() == 1 && r1.Get() == 2 && r2.Get() == 1
+	}
+}
+
+test IntensityWindowSlidesAndGivesUp {
+	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: 2, Period: 10s}, Backoff: schedule.Forever()}
+	let c1 = testing.NewVirtualClock(0)
+	let rSlide = sync.NewRef[int](0)
+	let slid = with context { time.Scheduler: c1, time.Clock: c1 } {
+		Supervise(policy, []func() fails supFailed needs time.Scheduler{
+			func() fails supFailed needs time.Scheduler {
+				let run = incRef(rSlide)
+				if run == 1 || run == 2 {
+					time.Scheduler.Sleep(1s)
+					triggerDefect()
+				}
+				if run == 3 {
+					time.Scheduler.Sleep(11s)
+					triggerDefect()
+				}
+			},
+		}) catch {
+		case _:
+			assert false
+		}
+		rSlide.Get() == 4
+	}
+	let c2 = testing.NewVirtualClock(0)
+	let rBurst = sync.NewRef[int](0)
+	let siblingCleaned = sync.NewRef[int](0)
+	let gaveUp = with context { time.Scheduler: c2, time.Clock: c2 } {
+		let start = time.Clock.Now()
+		let mut ok = false
+		Supervise(policy, []func() fails supFailed needs time.Scheduler{
+			func() fails supFailed needs time.Scheduler {
+				let _ = incRef(rBurst)
+				time.Scheduler.Sleep(1s)
+				triggerDefect()
+			},
+			func() fails supFailed needs time.Scheduler {
+				scope.OnExit() { let _ = incRef(siblingCleaned) }
+				time.Scheduler.Sleep(1h)
+			},
+		}) catch {
+		case GaveUp as g:
+			ok = g.Member == 0 && g.Reason != "" && rBurst.Get() == 3 && siblingCleaned.Get() == 1 && time.Clock.Now().Sub(start) == 3s
+		case supFailed:
+			ok = false
+		}
+		ok
+	}
+	assert slid && gaveUp
+}
+
+test BackoffWaitsBetweenRestarts {
+	let c = testing.NewVirtualClock(0)
+	let times = sync.NewRef[[]duration]([]duration{})
+	let runs = sync.NewRef[int](0)
+	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: 3, Period: 1m}, Backoff: schedule.Exponential(1s, 2.0, 10s)}
+	with context { time.Scheduler: c, time.Clock: c } {
+		let start = time.Clock.Now()
+		Supervise(policy, []func() fails supFailed needs time.Scheduler | time.Clock{
+			func() fails supFailed needs time.Scheduler | time.Clock {
+				let run = incRef(runs)
+				let at = time.Clock.Now().Sub(start)
+				times.Update(func(xs []duration) []duration { xs.Append(at) })
+				if run <= 3 {
+					triggerDefect()
+				}
+			},
+		}) catch {
+		case _:
+			assert false
+		}
+		assert times.Get() == []duration{0s, 1s, 3s, 7s} && time.Clock.Now().Sub(start) == 7s
+	}
+}
+
+test StaleExitIgnoredAfterGroupRestart {
+	let c = testing.NewVirtualClock(0)
+	let r0 = sync.NewRef[int](0)
+	let r1 = sync.NewRef[int](0)
+	let policy = Supervision{Strategy: AllForOne, Intensity: Intensity{Max: 1, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: c, time.Clock: c } {
+		Supervise(policy, []func() fails supFailed needs time.Scheduler{
+			func() fails supFailed needs time.Scheduler {
+				let run = incRef(r0)
+				if run == 1 {
+					time.Scheduler.Sleep(1s)
+					triggerDefect()
+				}
+				time.Scheduler.Sleep(1s)
+			},
+			func() fails supFailed needs time.Scheduler {
+				let run = incRef(r1)
+				scope.OnExit() {
+					if run == 1 {
+						triggerDefect()
+					}
+				}
+				if run == 1 {
+					time.Scheduler.Sleep(1h)
+				}
+				time.Scheduler.Sleep(1s)
+			},
+		}) catch {
+		case _:
+			assert false
+		}
+		assert r0.Get() == 2 && r1.Get() == 2
+	}
+}
+
+law TypedFailureEndsGroup(k int) {
+	let c = testing.NewVirtualClock(0)
+	let stops = sync.NewRef[[]int]([]int{})
+	let r1 = sync.NewRef[int](0)
+	let policy = Supervision{Strategy: AllForOne, Intensity: Intensity{Max: 5, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: c, time.Clock: c } {
+		let start = time.Clock.Now()
+		Supervise(policy, []func() fails supFailed needs time.Scheduler{
+			func() fails supFailed needs time.Scheduler {
+				scope.OnExit() { appendInt(stops, 0) }
+				time.Scheduler.Sleep(1h)
+			},
+			func() fails supFailed needs time.Scheduler {
+				let _ = incRef(r1)
+				time.Scheduler.Sleep(1s)
+				return supFailed{Code: k}
+			},
+			func() fails supFailed needs time.Scheduler {
+				scope.OnExit() { appendInt(stops, 2) }
+				time.Scheduler.Sleep(1h)
+			},
+		}) catch {
+		case supFailed as f:
+			return f.Code == k && r1.Get() == 1 && stops.Get() == []int{2, 0} && time.Clock.Now().Sub(start) == 1s
+		case GaveUp:
+			return false
+		}
+		false
+	}
+}
+
+law CallerStopDrainsCleanup() {
+	let c = testing.NewVirtualClock(0)
+	let cleaned = sync.NewRef[int](0)
+	let ready = queue.New[int](3)
+	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: 2, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: c, time.Clock: c } {
+		let t = task.Go() {
+			Supervise(policy, []func() fails supFailed needs time.Scheduler{
+				func() fails supFailed needs time.Scheduler {
+					scope.OnExit() { let _ = incRef(cleaned) }
+					ready.Offer(0) catch {
+					case _:
+					}
+					time.Scheduler.Sleep(1h)
+				},
+				func() fails supFailed needs time.Scheduler {
+					scope.OnExit() { let _ = incRef(cleaned) }
+					ready.Offer(1) catch {
+					case _:
+					}
+					time.Scheduler.Sleep(1h)
+				},
+				func() fails supFailed needs time.Scheduler {
+					scope.OnExit() { let _ = incRef(cleaned) }
+					ready.Offer(2) catch {
+					case _:
+					}
+					time.Scheduler.Sleep(1h)
+				},
+			}) catch {
+			case _:
+			}
+		}
+		for _ in 0..3 {
+			let _ = ready.Pop() catch {
+			case queue.Closed:
+				0
+			}
+		}
+		t.Stop()
+		cleaned.Get() == 3
+	}
+}
+
+// StopWhileSpawningEnds: a stop of the task that runs Supervise, asked
+// while a member's task has been made but has not begun (so the stop
+// ends it before any of its body runs), still ends Supervise: the stop
+// returns, and no member block ran. The seam holds member 0's task before it begins until the stop
+// ends it: by construction, with no race to win.
+law StopWhileSpawningEnds() {
+	let m = time.NewManual(0)
+	let held = sync.NewLatch()
+	let ran = sync.NewRef[int](0)
+	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: 2, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: m, time.Clock: m } {
+		let t = task.Go() {
+			superviseWith(policy, func(j int) {
+				if j == 0 {
+					let _ = sync.Open(held)
+					sync.Await(sync.NewLatch())
+				}
+			}, []func() fails supFailed needs time.Scheduler{
+				func() fails supFailed needs time.Scheduler {
+					let _ = incRef(ran)
+					time.Scheduler.Sleep(1h)
+				},
+				func() fails supFailed needs time.Scheduler {
+					let _ = incRef(ran)
+					time.Scheduler.Sleep(1h)
+				},
+			}) catch {
+			case _:
+			}
+			0
+		}
+		sync.Await(held)
+		t.Stop()
+		ran.Get() == 0
+	}
+}
+
+// maskGate is the provider SuperviseInAMaskAfterAStopEnds acquires: a with
+// builds a provider that has a Close masked, in a region that does not
+// shield the tasks it starts (runtime.md, I2 item 4).
+//
+// law-exempt: a provider a law acquires so that a with has a Close to mask; it has no rule of its own, and SuperviseInAMaskAfterAStopEnds states what holds in the region it opens.
+type maskGate { Name() string }
+
+type maskHeld {} implements maskGate, Closer
+
+func Name(_ maskHeld) string { "held" }
+
+func Close(_ maskHeld) {}
+
+// superviseTwo runs Supervise on two members that count their runs in ran.
+func superviseTwo(ran sync.Ref[int]) needs time.Scheduler | time.Clock {
+	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: 2, Period: 1m}, Backoff: schedule.Forever()}
+	Supervise(policy, []func() fails supFailed needs time.Scheduler{
+		func() fails supFailed needs time.Scheduler {
+			let _ = incRef(ran)
+		},
+		func() fails supFailed needs time.Scheduler {
+			let _ = incRef(ran)
+		},
+	}) catch {
+	case _:
+	}
+}
+
+// superviseStopped runs Supervise after its task's stop, inside the mask
+// of a with's acquisition: probe, which held says has begun, ends only by
+// that stop, so once its exit is known the task is stopped, and each
+// member's task is born stopped. A member that ran counts in ran.
+func superviseStopped(held sync.Latch, ran sync.Ref[int]) maskHeld needs time.Scheduler | time.Clock {
+	let probe = task.Go() {
+		let _ = sync.Open(held)
+		sync.Await(sync.NewLatch())
+		0
+	}
+	let _ = task.ExitOf(probe)
+	superviseTwo(ran)
+	maskHeld
+}
+
+// SuperviseInAMaskAfterAStopEnds: Supervise called where it cannot be
+// stopped, after its task's stop, ends. In a with's acquisition, whose
+// mask does not shield the tasks it starts, each member's task is born
+// stopped and begins none of its body, so no member block runs, and the
+// release of what that task owns still delivers its end. In an exit
+// action, which shields them, the members run. The probe and the exit
+// action order the stop before each call by construction: no sleep, no
+// race.
+law SuperviseInAMaskAfterAStopEnds() {
+	let m = time.NewManual(0)
+	let ran = sync.NewRef[int](0)
+	let held = sync.NewLatch()
+	let exitRan = sync.NewRef[int](0)
+	let inExit = sync.NewLatch()
+	with context { time.Scheduler: m, time.Clock: m } {
+		let t = task.Go() {
+			with context { maskGate: superviseStopped(held, ran) } {
+				maskGate.Name().Len()
+			}
+		}
+		sync.Await(held)
+		t.Stop()
+		let u = task.Go() {
+			scope.OnExit() { superviseTwo(exitRan) }
+			let _ = sync.Open(inExit)
+			sync.Await(sync.NewLatch())
+			0
+		}
+		sync.Await(inExit)
+		u.Stop()
+		ran.Get() == 0
+	}
+}
+
+// crashUpTo counts a run in runs and has a defect while runs is at most times.
+func crashUpTo(runs sync.Ref[int], times int) {
+	if incRef(runs) <= times {
+		triggerDefect()
+	}
+}
+
+// SetRestartUsesDecide: under tasks.Restart{Limit}, a member's body runs
+// again after a defect, Limit times for each member apart, and the defect
+// after them ends the Set; a Set supervised by LimitPolicy(Limit) through
+// Decide does the same, run for run. In each, one member crashes Limit
+// times, one Limit-1 times, and a third, on a Set of its own, always.
+law SetRestartUsesDecide(k int) {
+	let limit = 1 + (k%3+3)%3
+	let c = testing.NewVirtualClock(0)
+	with context { time.Scheduler: c, time.Clock: c } {
+		let r0 = sync.NewRef[int](0)
+		let r1 = sync.NewRef[int](0)
+		let set = tasks.NewSet(tasks.Restart{Limit: limit})
+		tasks.Go(set, func() { crashUpTo(r0, limit) }) catch {
+		case tasks.Closed:
+		}
+		tasks.Go(set, func() { crashUpTo(r1, limit-1) }) catch {
+		case tasks.Closed:
+		}
+		set.Wait()
+		let over = sync.NewRef[int](0)
+		let ended = task.Go() {
+			let s = tasks.NewSet(tasks.Restart{Limit: limit})
+			tasks.Go(s, func() { crashUpTo(over, limit+1) }) catch {
+			case tasks.Closed:
+			}
+			s.Wait()
+			0
+		}
+		let defected = match task.ExitOf(ended) {
+		case task.Defected:
+			true
+		case _:
+			false
+		}
+		let r0D = sync.NewRef[int](0)
+		let r1D = sync.NewRef[int](0)
+		let setD = NewSupervisedSet(LimitPolicy(limit))
+		tasks.Go(setD, func() { crashUpTo(r0D, limit) }) catch {
+		case tasks.Closed:
+		}
+		tasks.Go(setD, func() { crashUpTo(r1D, limit-1) }) catch {
+		case tasks.Closed:
+		}
+		setD.Wait()
+		let overD = sync.NewRef[int](0)
+		let endedD = task.Go() {
+			let s = NewSupervisedSet(LimitPolicy(limit))
+			tasks.Go(s, func() { crashUpTo(overD, limit+1) }) catch {
+			case tasks.Closed:
+			}
+			s.Wait()
+			0
+		}
+		let defectedD = match task.ExitOf(endedD) {
+		case task.Defected:
+			true
+		case _:
+			false
+		}
+		r0.Get() == limit+1 && r1.Get() == limit && defected && over.Get() == limit+1 && r0D.Get() == r0.Get() && r1D.Get() == r1.Get() && defectedD && overD.Get() == over.Get()
+	}
+}
+
+// SetSupervisedFollowsDecide: a Set made by NewSupervisedSet restarts a
+// member's body after each defect for which the policy's Decide gives a
+// RestartAfter verdict, sleeping the decided wait on the Scheduler before
+// the next run, and ends as FailFast when Decide gives GiveUp; the member's
+// runs happen at the times the verdicts give.
+law SetSupervisedFollowsDecide(k int) {
+	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: 2, Period: 10s}, Backoff: schedule.Exponential(1s, 2.0, 10s)}
+	let c1 = testing.NewVirtualClock(int64(k))
+	let times = sync.NewRef[[]duration]([]duration{})
+	let runs = sync.NewRef[int](0)
+	let slid = with context { time.Scheduler: c1, time.Clock: c1 } {
+		let start = time.Clock.Now()
+		let set = NewSupervisedSet(policy)
+		tasks.Go(set, func() needs time.Scheduler | time.Clock {
+			let run = incRef(runs)
+			let at = time.Clock.Now().Sub(start)
+			times.Update(func(xs []duration) []duration { xs.Append(at) })
+			if run == 1 || run == 2 {
+				triggerDefect()
+			}
+			if run == 3 {
+				time.Scheduler.Sleep(10s)
+				triggerDefect()
+			}
+		}) catch {
+		case tasks.Closed:
+		}
+		set.Wait()
+		times.Get() == []duration{0s, 1s, 3s, 14s} && time.Clock.Now().Sub(start) == 14s
+	}
+	let c2 = testing.NewVirtualClock(int64(k))
+	let burstRuns = sync.NewRef[int](0)
+	let siblingCleaned = sync.NewRef[int](0)
+	let gaveUp = with context { time.Scheduler: c2, time.Clock: c2 } {
+		let start = time.Clock.Now()
+		let t = task.Go() {
+			let set = NewSupervisedSet(policy)
+			tasks.Go(set, func() needs time.Scheduler {
+				scope.OnExit() { let _ = incRef(siblingCleaned) }
+				time.Scheduler.Sleep(1h)
+			}) catch {
+			case tasks.Closed:
+			}
+			tasks.Go(set, func() {
+				let _ = incRef(burstRuns)
+				triggerDefect()
+			}) catch {
+			case tasks.Closed:
+			}
+			set.Wait()
+			0
+		}
+		match task.ExitOf(t) {
+		case task.Defected:
+			burstRuns.Get() == 3 && siblingCleaned.Get() == 1 && time.Clock.Now().Sub(start) == 3s
+		case _:
+			false
+		}
+	}
+	slid && gaveUp
+}
+
+// NewSupervisedSet is an empty Set whose members restart after a defect
+// according to s (Intensity and Backoff through Decide), sleeping any
+// positive backoff on Scheduler before running the member again. A typed
+// failure, or a defect that Decide answers GiveUp, ends the Set as under
+// tasks.FailFast.
+func NewSupervisedSet[E](s Supervision) tasks.Set[E] needs time.Scheduler | time.Clock {
+	let origin = time.Clock.Now()
+	let hist = sync.NewRef[Map[int, []duration]](Map[int, []duration]{})
+	newSupervisedSet(func(id int) duration needs time.Clock {
+		let now = time.Clock.Now().Sub(origin)
+		waitOrGiveUp(nextRestartFor(s, hist, id, now))
+	})
+}
+
+extern go github.com/cevr/ergo/runtime/v1.TasksNewSupervisedSet func newSupervisedSet[E, R](decide own func(id int) duration needs R) tasks.Set[E] needs R | time.Scheduler
+
+// supervisedSetPolicy is tasks.NewSet's policy constructor here for the
+// supervised body: the native row below names the restart policy kind with
+// the decide function, and the Go binding is runtime/v1.TasksNewSetPolicy
+// with the same parameters.
+extern go github.com/cevr/ergo/runtime/v1.TasksNewSetPolicy func supervisedSetPolicy[E, R](kind int, limit int, decide own func(id int) duration needs R) tasks.Set[E] needs R
+
+// supervisedBody is the native body of newSupervisedSet: a restart Set whose
+// decide is called on each defect, sleeping its positive wait on the
+// Scheduler before the member runs again and giving up on a negative one.
+func supervisedBody[E, R](decide own func(id int) duration needs R) tasks.Set[E] needs R | time.Scheduler {
+	supervisedSetPolicy(2, 1, func(id int) duration needs R | time.Scheduler {
+		let wait = decide(id)
+		if wait > 0ns {
+			time.Scheduler.Sleep(wait)
+			return 0ns
+		}
+		wait
+	})
+}

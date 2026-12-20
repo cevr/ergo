@@ -1,0 +1,165 @@
+// ui_layout: std/ui/layout on the native route. The kernel lays a small
+// flexbox tree out with the Monospace measure and keeps every box: an
+// exact-size row with padding, a gap, a percentage width, a growing child
+// and a text leaf, then a wider gap and a removed child, whose Id is stale.
+import arena
+import ui/layout
+
+func textStyle(text string, size float32) layout.Style {
+	let mut s = layout.Default()
+	s.Content = layout.Text{Value: text, Size: size}
+	s
+}
+
+func boxText(b layout.Box) string {
+	"\(int(b.X)),\(int(b.Y)),\(int(b.W)),\(int(b.H))"
+}
+
+func widthName(l layout.Length) string {
+	match l {
+	case layout.Auto:
+		"auto"
+	case layout.Px as p:
+		"px:\(int(p.Value))"
+	case layout.Percent as p:
+		"pct:\(int(p.Value))"
+	}
+}
+
+func attached(t mut layout.Tree, parent layout.Id, child layout.Id) bool {
+	layout.Append(t, parent, child) catch {
+	case arena.Stale:
+		return false
+	}
+	true
+}
+
+func styled(t mut layout.Tree, id layout.Id, s layout.Style) bool {
+	layout.SetStyle(t, id, s) catch {
+	case arena.Stale:
+		return false
+	}
+	true
+}
+
+func cut(t mut layout.Tree, id layout.Id) bool {
+	layout.Remove(t, id) catch {
+	case arena.Stale:
+		return false
+	}
+	true
+}
+
+func laidAt(t mut layout.Tree, root layout.Id, w float32, h float32) bool needs layout.Measure {
+	layout.Layout(t, root, w, h) catch {
+	case arena.Stale:
+		return false
+	}
+	true
+}
+
+func boxAfter(t mut layout.Tree, id layout.Id) string {
+	let b = layout.BoxOf(t, id) catch {
+	case arena.Stale:
+		return "stale"
+	}
+	boxText(b)
+}
+
+func laid() string {
+	let mut t = layout.New()
+	let mut rootStyle = layout.Default()
+	rootStyle.Direction = layout.Row
+	rootStyle.Width = layout.Px{400}
+	rootStyle.Height = layout.Px{300}
+	rootStyle.Padding = [4]float32{8, 8, 8, 8}
+	rootStyle.Gap = 4
+	rootStyle.Items = layout.Start
+	let root = layout.Add(&t, rootStyle)
+	let mut fixed = layout.Default()
+	fixed.Width = layout.Px{100}
+	fixed.Height = layout.Px{50}
+	let a = layout.Add(&t, fixed)
+	let mut half = layout.Default()
+	half.Width = layout.Percent{25}
+	half.Height = layout.Px{20}
+	let b = layout.Add(&t, half)
+	let c = layout.Add(&t, textStyle("abc", 16))
+	let mut grow = layout.Default()
+	grow.Basis = layout.Px{0}
+	grow.Grow = 1
+	let d = layout.Add(&t, grow)
+	let mut inner = layout.Default()
+	inner.Width = layout.Px{40}
+	inner.Height = layout.Px{10}
+	let e = layout.Add(&t, inner)
+	let mut ok = true
+	if !attached(&t, root, a) {
+		ok = false
+	}
+	if !attached(&t, root, b) {
+		ok = false
+	}
+	if !attached(&t, root, c) {
+		ok = false
+	}
+	if !attached(&t, root, d) {
+		ok = false
+	}
+	if !attached(&t, d, e) {
+		ok = false
+	}
+	let first = with context { layout.Measure: layout.Monospace } {
+		if !laidAt(&t, root, 400, 300) {
+			ok = false
+		}
+		"\(layout.Work(t))/\(layout.Measured(t))"
+	}
+	let mut boxes = []string{}
+	for id in []layout.Id{a, b, c, d, e} {
+		boxes = boxes.Append(boxAfter(&t, id))
+	}
+	let leaf = layout.StyleOf(&t, c) catch {
+	case arena.Stale:
+		return "stale"
+	}
+	let mut wide = rootStyle
+	wide.Gap = 10
+	if !styled(&t, root, wide) {
+		ok = false
+	}
+	let second = with context { layout.Measure: layout.Monospace } {
+		if !laidAt(&t, root, 400, 300) {
+			ok = false
+		}
+		"\(layout.Work(t))"
+	}
+	if !cut(&t, b) {
+		ok = false
+	}
+	let third = with context { layout.Measure: layout.Monospace } {
+		if !laidAt(&t, root, 400, 300) {
+			ok = false
+		}
+		"\(layout.Work(t))"
+	}
+	if !ok {
+		return "failed"
+	}
+	first + "/" + second + "/" + third + ":" + widthName(leaf.Width) + ":" + boxAfter(&t, b) + ":" + joinBoxes(boxes)
+}
+
+func joinBoxes(xs []string) string {
+	let mut s = ""
+	for i, x in xs {
+		if i > 0 {
+			s = s + ";"
+		}
+		s = s + x
+	}
+	s
+}
+
+func Main(argc int) string {
+	"\(laid())|\(argc)"
+}

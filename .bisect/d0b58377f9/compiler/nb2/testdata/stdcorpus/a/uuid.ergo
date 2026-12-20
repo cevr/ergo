@@ -1,0 +1,58 @@
+// uuid: std/uuid's pure half: Nil, Text, Parse (both hex cases, the
+// hyphens, and Malformed.At for every broken form) and Compare, Version
+// and UnixMilli over the bits a parsed id holds.
+import uuid
+
+func show(u uuid.UUID) string { "\(uuid.Text(u)):\(uuid.Version(u)):\(uuid.UnixMilli(u))" }
+
+func parseU(s string) string {
+	let u = uuid.Parse(s) catch { case uuid.Malformed as m: return "bad:\(m.At)" }
+	let back = uuid.Parse(uuid.Text(u)) catch { case uuid.Malformed as m: return "text-bad:\(m.At)" }
+	"ok:" + show(u) + ":" + if back == u { "rt" } else { "not" }
+}
+
+func Main(argc int) string {
+	let texts = []string{
+		"00000000-0000-0000-0000-000000000000",
+		"f47ac10b-58cc-4372-a567-0e02b2c3d479",
+		"F47AC10B-58CC-4372-A567-0E02B2C3D479",
+		"01890c9c-3a2b-7c4d-8e5f-0123456789ab",
+		"00000000-0000-0000-c000-000000000000",
+		"ffffffff-ffff-ffff-ffff-ffffffffffff",
+		"",
+		"f47ac10b58cc-4372-a567-0e02b2c3d479",
+		"f47ac10b58cc4372a5670e02b2c3d479",
+		"{f47ac10b-58cc-4372-a567-0e02b2c3d479}",
+		"urn:uuid:f47ac10b-58cc-4372-a567-0e02b2c3d479",
+		"f47ac10b-58cc4372-a567-0e02b2c3d479",
+		"f47ac10b-58cc-4372-a5670e02b2c3d479",
+		"g47ac10b-58cc-4372-a567-0e02b2c3d479",
+		"f47ac10b-58cc-4372-a567-0e02b2c3d479x",
+		"f47ac10b-58cc-4372-a567-0e02b2c3d47",
+		"-47ac10b-58cc-4372-a567-0e02b2c3d479",
+	}
+	let mut out = ""
+	for s in texts {
+		out = out + "p:" + parseU(s) + "\n"
+	}
+	let ids = []uuid.UUID{
+		uuid.Parse("00000000-0000-0000-0000-000000000000") catch { case uuid.Malformed: return "no nil" },
+		uuid.Parse("00000000-0000-4000-8000-000000000000") catch { case uuid.Malformed: return "no v4" },
+		uuid.Parse("01890c9c-3a2b-7c4d-8e5f-0123456789ab") catch { case uuid.Malformed: return "no v7" },
+		uuid.Parse("01890c9c-3a2b-7c4d-8e5f-0123456789ac") catch { case uuid.Malformed: return "no v7b" },
+		uuid.Parse("80000000-0000-0000-8000-000000000000") catch { case uuid.Malformed: return "no hi" },
+		uuid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff") catch { case uuid.Malformed: return "no max" },
+	}
+	let mut cmp = "c:"
+	for i, a in ids {
+		for k in 0..ids.Len() {
+			let c = uuid.Compare(a, ids[k])
+			let want = if i < k { -1 } else if i == k { 0 } else { 1 }
+			cmp = cmp + if c == want { "." } else { "!\(i),\(k)=\(c)" }
+		}
+	}
+	out = out + cmp + "\n"
+	out = out + "nil:" + show(uuid.Nil()) + ":" + if uuid.Nil() == ids[0] { "same" } else { "diff" } + "\n"
+	out = out + "v:" + show(ids[1]) + "|" + show(ids[2]) + "|" + show(ids[5]) + "\n"
+	"\(argc):" + out
+}

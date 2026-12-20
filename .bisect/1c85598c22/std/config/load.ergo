@@ -1,0 +1,295 @@
+import codec
+import flag
+import json
+import option
+import strings
+import toml
+import strconv
+import utf8
+
+// Source is where a value came from, or where Load looked for a key.
+type FromFlag { Name string }
+type FromEnv { Name string }
+type FromFile { Path string }
+type FromDefault {}
+type Source = FromFlag | FromEnv | FromFile | FromDefault
+
+// Describe is s as a person reads it: "flag --api-token", "env
+// NOTES_API_TOKEN", "file /home/a/.config/notes/config.toml", "default".
+func Describe(s Source) string {
+	match s {
+	case FromFlag as f:
+		"flag --" + f.Name
+	case FromEnv as e:
+		"env " + e.Name
+	case FromFile as f:
+		"file " + f.Path
+	case FromDefault:
+		"default"
+	}
+}
+
+// Format is a file's syntax.
+type TOML {}
+type JSON {}
+type Format = TOML | JSON
+
+// File is a configuration file. A file that is not there is skipped.
+type File { Path string, Format Format }
+
+// Flags are the flags a command line gave, the highest layer. Only
+// FromFlags and NoFlags make them, so a Spec's flags are flags.
+type Flags { given []flag.Given, declared []string }
+
+// FromFlags is the flags v's command line gave: a flag left at its default
+// is not given, so it does not hide a lower layer.
+func FromFlags(v flag.Values) Flags { Flags{given: flag.GivenFlags(v), declared: flag.Declared(v)} }
+
+// NoFlags is a layer of no flags.
+func NoFlags() Flags { Flags{given: []flag.Given{}, declared: []string{}} }
+
+type Defaults { root option.Option[node] }
+
+func DefaultsOf[D wire](d D) Defaults needs wired[D] {
+	let w = newTreeWriter(FromDefault)
+	codec.Encode(d, w)
+	Defaults{root: w.finish()}
+}
+
+func NoDefaults() Defaults { Defaults{root: option.None} }
+
+// DefaultsRoundTrip: a value's stated defaults are a layer like any
+// other: encoded as a tree and read back by Load, they are the value
+// itself, its unions and lists included.
+law DefaultsRoundTrip(v settings) {
+	let mut texts = utf8.ValidString(v.Name) && utf8.ValidString(v.Server.Host)
+	for t in v.Tags {
+		texts = texts && utf8.ValidString(t)
+	}
+	if !texts {
+		return true
+	}
+	let spec = Spec{Prefix: "", Flags: NoFlags(), Files: []File{}, Defaults: DefaultsOf(v)}
+	let got = with context { Config: NewMemory(Map[string, string]{}, Map[string, string]{}) } {
+		Load[settings](spec)
+	} catch {
+	case _:
+		return false
+	}
+	got == v
+}
+
+// HigherLayerWins: a key that several layers set has the value of the
+// highest: the flag, then the variable, then the file, then the default;
+// a key that no layer sets is missing. Flags and variables are text, the
+// file and the default are typed, and each reads as the field's int.
+law HigherLayerWins(f option.Option[int], e option.Option[int], file option.Option[int], d option.Option[int]) {
+	let set = flag.Set{Name: "t", Usage: "", Flags: []flag.Flag{flag.OptionalInt("n", "")}, Args: []flag.ArgSpec{}}
+	let mut args = []string{}
+	let mut env = Map[string, string]{}
+	let mut files = Map[string, string]{}
+	let mut defaults = NoDefaults()
+	let mut want option.Option[int] = option.None
+	match d {
+	case option.Some as x:
+		defaults = DefaultsOf(one{N: x.Value})
+		want = x
+	case option.None:
+	}
+	match file {
+	case option.Some as x:
+		files = Map[string, string]{"c.json": "{\"n\": " + strconv.Itoa(x.Value) + "}"}
+		want = x
+	case option.None:
+	}
+	match e {
+	case option.Some as x:
+		env = Map[string, string]{"T_N": strconv.Itoa(x.Value), "TN": "0", "T": "0"}
+		want = x
+	case option.None:
+	}
+	match f {
+	case option.Some as x:
+		args = []string{"--n=" + strconv.Itoa(x.Value)}
+		want = x
+	case option.None:
+	}
+	let v = flag.Parse(set, args) catch {
+	case _:
+		return false
+	}
+	let spec = Spec{Prefix: "T", Flags: FromFlags(v), Files: []File{File{Path: "c.json", Format: JSON}, File{Path: "none.toml", Format: TOML}}, Defaults: defaults}
+	let got = with context { Config: NewMemory(env, files) } {
+		loadOne(spec)
+	} catch {
+	case _:
+		return false
+	}
+	got == want
+}
+
+type one { N int }
+
+// loadOne is the N that Load reads from spec, or None when no layer has it.
+func loadOne(spec Spec) option.Option[int] fails Unreadable | Malformed | codec.WireWrongKind needs Config {
+	let v = Load[one](spec) catch {
+	case codec.WireMissingField:
+		return option.None
+	case Unreadable as u:
+		return u
+	case Malformed as m:
+		return m
+	case codec.WireWrongKind as w:
+		return w
+	}
+	option.Some{Value: v.N}
+}
+
+// Spec is where a configuration comes from. The layers are read highest
+// first: Flags, then the variables named Prefix and "_" and the key
+// (none when Prefix is empty), then each of Files in order, then Defaults.
+type Spec { Prefix string, Flags Flags, Files []File, Defaults Defaults }
+
+// Malformed is a file that is not TOML or JSON: Line is from 1, Key the
+// dotted key TOML was reading ("" for JSON and before the first key).
+type Malformed { Path string, Line int, Key string, Reason string }
+
+// Load reads a T from s's layers through the Config capability. A key no
+// layer has fails WireMissingField (MissingKey names its key and Looked
+// where Load looked), and a value of the wrong kind fails WireWrongKind,
+// whose Path is the key and its source, such as "port (env NOTES_PORT)".
+// A file's syntax fails Malformed and a file the host cannot read
+// Unreadable.
+func Load[T wire](s Spec) T fails Unreadable | Malformed | wired[T] needs Config | wired[T] {
+	let mut root = fromFlags(s.Flags.given)
+	if s.Prefix != "" {
+		root = merge(root, fromEnv(Config.Environ(s.Prefix+"_"), s.Prefix))
+	}
+	for f in s.Files {
+		match try Config.ReadFile(f.Path) {
+		case option.Some as text:
+			root = merge(root, try parseFile(f, text.Value))
+		case option.None:
+		}
+	}
+	match s.Defaults.root {
+	case option.Some as d:
+		root = merge(root, d.Value)
+	case option.None:
+	}
+	try codec.Decode[T](newReader(root))
+}
+
+func LoadSecret[T wire](s Spec) Redacted[T] fails Unreadable | Malformed | wired[T] needs Config | wired[T] {
+	NewRedacted(try Load[T](s))
+}
+
+// lawSecret is the record LoadSecretRedactsValue loads.
+type lawSecret { Token string }
+
+// LoadSecretRedactsValue: LoadSecret loads the value its defaults layer
+// holds, and Reveal, the one read of a secret, gives exactly it.
+law LoadSecretRedactsValue(raw string) {
+	let spec = Spec{Prefix: "T", Flags: NoFlags(), Files: []File{}, Defaults: DefaultsOf(lawSecret{Token: raw})}
+	let got = with context { Config: NewMemory(Map[string, string]{}, Map[string, string]{}) } {
+		LoadSecret[lawSecret](spec)
+	} catch {
+	case _:
+		return false
+	}
+	got.Reveal() == lawSecret{Token: raw}
+}
+
+func parseFile(f File, text string) node fails Malformed {
+	let c = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	match f.Format {
+	case TOML:
+		let v = toml.Decode(c, text) catch {
+		case toml.Malformed as m:
+			return Malformed{Path: f.Path, Line: m.Line, Key: m.Key, Reason: m.Reason}
+		case json.Malformed as m:
+			return Malformed{Path: f.Path, Line: 0, Key: "", Reason: m.Reason}
+		case codec.WireWrongKind as w:
+			return Malformed{Path: f.Path, Line: 0, Key: w.Path, Reason: "expected " + w.Want}
+		case codec.WireMissingField as w:
+			return Malformed{Path: f.Path, Line: 0, Key: MissingKey(w), Reason: "missing field"}
+		case codec.WireUnknownTag as w:
+			return Malformed{Path: f.Path, Line: 0, Key: w.Path, Reason: "unknown tag " + w.Tag}
+		}
+		fromValue(v, FromFile{Path: f.Path})
+	case JSON:
+		let v = json.Decode(c, text) catch {
+		case json.Malformed as m:
+			let line = strings.Count(strings.Slice(text, 0, m.Offset), "\n") + 1
+			return Malformed{Path: f.Path, Line: line, Key: "", Reason: m.Reason}
+		case codec.WireWrongKind as w:
+			return Malformed{Path: f.Path, Line: 0, Key: w.Path, Reason: "expected " + w.Want}
+		case codec.WireMissingField as w:
+			return Malformed{Path: f.Path, Line: 0, Key: MissingKey(w), Reason: "missing field"}
+		case codec.WireUnknownTag as w:
+			return Malformed{Path: f.Path, Line: 0, Key: w.Path, Reason: "unknown tag " + w.Tag}
+		}
+		fromValue(v, FromFile{Path: f.Path})
+	}
+}
+
+// MissingKey is the dotted key of a field no layer has.
+func MissingKey(m codec.WireMissingField) string {
+	if m.Path == "" { m.Field } else { m.Path + "." + m.Field }
+}
+
+// Looked is where Load looks for key, highest first: the flag, when s's
+// flags declare one of its name; the variable, when s has a prefix; each
+// file; the defaults, when s states any.
+func Looked(s Spec, key string) []Source {
+	let mut out = []Source{}
+	let name = flagName(key)
+	for d in s.Flags.declared {
+		if d == name {
+			out = out.Append(FromFlag{Name: name})
+		}
+	}
+	if s.Prefix != "" {
+		out = out.Append(FromEnv{Name: envName(s.Prefix, key)})
+	}
+	for f in s.Files {
+		out = out.Append(FromFile{Path: f.Path})
+	}
+	match s.Defaults.root {
+	case option.Some:
+		out = out.Append(FromDefault)
+	case option.None:
+	}
+	out
+}
+
+// FlagName is the flag that sets key: its words in lower case joined by
+// "-", "server.port" and "api-token" for "apiToken".
+func FlagName(key string) string { flagName(key) }
+
+// EnvName is the variable that sets key under prefix: "NOTES_API_TOKEN"
+// for "apiToken", "NOTES_SERVER__PORT" for "server.port".
+func EnvName(prefix string, key string) string { envName(prefix, key) }
+
+// FlagKey is the key that the flag name sets: FlagName's inverse (law
+// NamesInvert), "server.port" for "server.port", "apiToken" for
+// "api-token".
+func FlagKey(name string) string { flagKey(name) }
+
+// NamesInvert: the flag and the variable of a key name the key again.
+law NamesInvert(picks []int) {
+	let words = []string{"port", "apiToken", "httpStatus", "v2Path", "x", "userID", "logLevel"}
+	let mut parts = []string{}
+	for p in picks {
+		parts = parts.Append(words[if p < 0 { -(p % words.Len()) } else { p % words.Len() }])
+	}
+	if parts.Len() == 0 {
+		return true
+	}
+	let key = strings.Join(parts, ".")
+	FlagKey(FlagName(key)) == key && EnvKey("P", EnvName("P", key)) == key
+}
+
+// EnvKey is the key that the variable name sets under prefix: EnvName's
+// inverse (law NamesInvert), "server.port" for "NOTES_SERVER__PORT".
+func EnvKey(prefix string, name string) string { envKey(strings.TrimPrefix(name, prefix+"_")) }

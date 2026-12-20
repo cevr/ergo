@@ -1,0 +1,54 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import strings
+
+// casesTestProgram compiles src (one file, p.ergo) through this package's
+// compiler and returns the program and the index of the function named name.
+func casesTestProgram(src string, name string) (Program, uint32) {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut fnIdx = uint32(0)
+	for i, fm in prog.Fns {
+		if fm.Name == name {
+			fnIdx = uint32(i)
+		}
+	}
+	(prog, fnIdx)
+}
+
+// The smallest repro of EVAL-RANGE-NEXT-NEVER-INDEXES-BELOW-ZERO: a break
+// in an ordinary for loop nested inside a for..in range lowered OpRangePop
+// with the enclosing range's iterator counted as the ordinary loop's own, so
+// the range's iterator was popped; the next OpRangeNext read Iters[-1] and
+// panicked the host. Run by this package's VM, the range keeps its iterator
+// across the inner break and runs its remaining steps. Mutant:
+// eval-range-break-pops-enclosing-iterator.
+test EvalRangeNextNeverIndexesBelowZero {
+	let src = "test Nested {\n\tlet mut n = 0\n\tfor _ in 0..2 {\n\t\tfor n < 2 {\n\t\t\tbreak\n\t\t}\n\t\tn = n + 1\n\t}\n\tassert n == 2\n}\n"
+	let (prog0, fnIdx) = casesTestProgram(src, "Nested")
+	let mut prog = prog0
+	let lv = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	assert lv.Status == StatusPassed
+}
+
+// A range step with no active iterator is a reported evaluator defect at the
+// instruction's source position, not a host panic on Iters[-1]. Mutant:
+// eval-range-next-without-iterator-panics.
+test RangeStepWithNoIteratorIsADefectAtItsSite {
+	let (prog0, fnIdx) = casesTestProgram("test Bad {\n\tassert true\n}\n", "Bad")
+	let mut prog = prog0
+	let fm = prog.Fns[int(fnIdx)]
+	prog.Insns[int(fm.CodeStart)] = Insn{Op: OpRangeNext, Aux: uint8(0), A: fm.CodeStart + fm.CodeLen, B: uint32(0), C: uint32(0), Node: fm.Node, File: fm.File}
+	let lv = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	assert lv.Status == StatusDefect
+	assert strings.Contains(lv.Reason, "range step with no active iterator")
+	assert lv.Site.File == "p.ergo" && lv.Site.Line == uint32(1) && lv.Site.Col == uint32(1)
+}

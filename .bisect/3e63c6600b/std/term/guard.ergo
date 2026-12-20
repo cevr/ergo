@@ -1,0 +1,91 @@
+// Guard (UC1): an owned terminal mode. Enter sets a mode and keeps the
+// restore as an owned Closer (core.Closer): Close, once, restores the
+// state before it, and a second Close restores nothing. Raw and NoEcho
+// (term.ergo) keep the bracket form; Guard is the form a caller holds
+// across calls, as cells' ScreenSession holds its modes.
+//
+// The restore is captured where Enter runs, with scope.InForce, so
+// Close needs no Terminal of its own: it runs the provider Enter's
+// caller had in force. Closing out of LIFO order restores the latest
+// mode still set, as Terminal.Restore does; Enter's caller closes in
+// reverse order.
+
+import core
+import scope
+import sync
+
+// Guard is one entered mode: closed, shared by every copy, flips once.
+type Guard { closed sync.Ref[bool], restore func() } implements core.Closer
+
+// Enter sets m on the Terminal in force and gives the Guard that
+// restores the state before it. It fails NotTerminal with SetMode.
+func Enter(m Mode) Guard fails NotTerminal needs Terminal {
+	try Terminal.SetMode(m)
+	let ctx = scope.InForce[Terminal]()
+	Guard{closed: sync.NewRef[bool](false), restore: func() {
+		with ctx {
+			Terminal.Restore()
+		}
+	}}
+}
+
+// Close restores the state before this Guard's Enter, once; a Guard
+// closed again restores nothing and pops no outer mode.
+func Close(g own Guard) {
+	let first = sync.Modify(g.closed, func(v bool) (bool, bool) { (!v, true) })
+	if first {
+		g.restore()
+	}
+}
+
+// enterTwin enters m and gives three Guards over one closed Ref and
+// one restore: copies of one entered mode, as a caller holding the
+// same Guard in three places holds. (a law's helper)
+func enterTwin(m Mode) (Guard, Guard, Guard) fails NotTerminal needs Terminal {
+	try Terminal.SetMode(m)
+	let ctx = scope.InForce[Terminal]()
+	let closed = sync.NewRef[bool](false)
+	let restore = func() {
+		with ctx {
+			Terminal.Restore()
+		}
+	}
+	(Guard{closed: closed, restore: restore}, Guard{closed: closed, restore: restore}, Guard{closed: closed, restore: restore})
+}
+
+// guardCheck enters Raw, then a twin NoEcho: closing the first twin
+// drops NoEcho alone, closing its copies again, once or twice more
+// as drawn, drops no outer mode, and closing the outer leaves
+// none. It names the modes held after each stage; the law reads
+// the names. (a law's helper)
+func guardCheck(s Script, redundant int) string fails NotTerminal needs Terminal {
+	let outer = try Enter(RawMode)
+	let (inner, innerAgain, innerThrice) = try enterTwin(NoEchoMode)
+	let mut seen = names(s.Modes())
+	Close(inner)
+	seen = seen + "|" + names(s.Modes())
+	Close(innerAgain)
+	if (redundant%2+2)%2 == 1 {
+		Close(innerThrice)
+	}
+	seen = seen + "|" + names(s.Modes())
+	Close(outer)
+	seen + "|"
+}
+
+// GuardCloseIsIdempotentAndLIFO: a Raw Guard holds RawMode; twin
+// NoEcho Guards over one mode hold both, outer first; closing the
+// first twin drops NoEcho alone, closing its copies again, once or
+// twice as drawn, drops no outer mode, and closing the outer
+// leaves none.
+law GuardCloseIsIdempotentAndLIFO(redundant int) {
+	let s = NewScript([]Key{}, Window{Cols: 80, Rows: 24})
+	let mut seen = ""
+	with context { Terminal: s } {
+		seen = guardCheck(s, redundant) catch {
+		case NotTerminal:
+			"not a terminal"
+		}
+	}
+	seen == "raw,noecho|raw|raw|" && s.Modes().Len() == 0
+}

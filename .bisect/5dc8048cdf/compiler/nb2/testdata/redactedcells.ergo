@@ -1,0 +1,48 @@
+// config.Redacted values inside a record, a tuple, a union, a slice and a
+// Map, captured by a closure and passed through a generic function: each
+// reveals what it was given.
+import config
+
+type Cred = Anon | Token{t config.Redacted[string]}
+
+type Anon {}
+
+func reveal[T](r config.Redacted[T]) T { r.Reveal() }
+
+func show(c Cred) string {
+	match c {
+	case Anon:
+		"anon"
+	case Token as t:
+		t.t.Reveal()
+	}
+}
+
+func first(t (config.Redacted[string], config.Redacted[int])) config.Redacted[string] {
+	match t {
+	case (a, _):
+		a
+	}
+}
+
+func second(t (config.Redacted[string], config.Redacted[int])) config.Redacted[int] {
+	match t {
+	case (_, b):
+		b
+	}
+}
+
+func Main(argc int) string {
+	let s = config.NewRedacted("s\(argc)")
+	let n = config.NewRedacted(argc * 3)
+	let t (config.Redacted[string], config.Redacted[int]) = (s, n)
+	let cs = []Cred{Anon, Token{t: s}}
+	let mut m = Map[string, config.Redacted[int]]{}
+	m = m.Put("n", n)
+	let peek = func() string { s.Reveal() + "!" }
+	let mut fromMap = 0
+	for _, v in m {
+		fromMap = v.Reveal()
+	}
+	"\(show(cs[0])) \(show(cs[1])) \(first(t).Reveal()) \(second(t).Reveal()) \(reveal(n) + reveal(n)) \(fromMap) \(peek())\n"
+}

@@ -1,0 +1,634 @@
+// One file per rule (see allow.ergo): this file is the wall-clock rule,
+// the Ergo twin of internal/residue/wallclock.go's TestsCompareNoWallClock.
+// The Go rule stays the reference and keeps judging *_test.go at
+// scripts/residue until NB-7b, so nothing calls WallClockFindings yet and
+// the Go twin cannot be deleted in this unit.
+//
+// The rule: no test or law declaration outside a testdata/ directory
+// compares a measured duration (time.Since(x), Clock.Since(x), or a
+// one-argument Sub) with another measured duration, or with a constant
+// duration under 10s (wallClockFloor); under compiler/ every nonzero
+// constant is refused (AGENTS.md, Tests: a growth or complexity guard
+// counts work and never times it). A row of the allow list admits one
+// declaration of one file and says why; a row that admits nothing fails
+// too.
+
+import compiler/syntax
+import dense
+import option
+import rand
+import slices
+import strconv
+import strings
+
+type wallClockComparison {
+	line int,
+	col  int,
+	what string,
+}
+
+// WallClockFindings reports each comparison the rule refuses in the test
+// and law declarations of files, the module's .ergo files as (path,
+// source) pairs, outside testdata/. It returns findings in
+// path:line:col: format, the allow list's malformed rows, and the rows
+// that admit no comparison, sorted. allowText is the allow list's text
+// with rows path<TAB>declName<TAB>reason; allowPath names it in findings.
+func WallClockFindings(files [](string, string), allowText string, allowPath string) []string {
+	let mut out = []string{}
+	let (allow, allowProblems) = parseWallClockAllow(allowPath, allowText)
+	for problem in allowProblems {
+		out = out.Append(problem)
+	}
+	let mut used = Map[string, bool]{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		if path == "" || !strings.HasSuffix(path, ".ergo") || strings.Contains("/"+path, "/testdata/") {
+			continue
+		}
+		let p = syntax.Parse(src)
+		if p.Failed {
+			out = out.Append("\(path):1:1: cannot parse: \(p.Message)")
+			continue
+		}
+		let lines = syntax.LinesOf(syntax.SourceOf(p))
+		let floor = wallClockFloorOf(path)
+		let mut consts = Map[string, dense.ID[syntax.Node]]{}
+		for n in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, n)
+			if syntax.KindOf(p.Tree, id) != syntax.KVarSpec {
+				continue
+			}
+			let vs = syntax.VarSpecOf(p.Tree, id)
+			match dense.Unpack(vs.Value) {
+			case option.Some{Value: val}:
+				for j in 0..syntax.Len(vs.Names) {
+					consts[syntax.NodeText(p, syntax.Item(p.Tree, vs.Names, j))] = val
+				}
+			case option.None:
+			}
+		}
+		for n in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, n)
+			let kind = syntax.KindOf(p.Tree, id)
+			if kind != syntax.KTestDecl && kind != syntax.KLawDecl {
+				continue
+			}
+			let mut declName = ""
+			let mut bodyOpt = dense.NoID[syntax.Node]()
+			if kind == syntax.KTestDecl {
+				let td = syntax.TestDeclOf(p.Tree, id)
+				declName = syntax.NodeText(p, td.Name)
+				bodyOpt = td.Body
+			} else {
+				let ld = syntax.LawDeclOf(p.Tree, id)
+				declName = syntax.NodeText(p, ld.Name)
+				bodyOpt = ld.Body
+			}
+			match dense.Unpack(bodyOpt) {
+			case option.Some{Value: body}:
+				let comparisons = wallClockDeclComparisons(p, body, consts, lines, floor)
+				if comparisons.Len() > 0 {
+					let key = path + "\t" + declName
+					if allow.Get(key) != option.None {
+						used[key] = true
+					} else {
+						let fix = if floor == 0 {
+							"A compiler test counts work (a counter the code exposes) and never times it (AGENTS.md, Tests)"
+						} else {
+							"Bound the wait by an event, or by 10s or more"
+						}
+						for c in comparisons {
+							out = out.Append("\(path):\(c.line):\(c.col): \(declName) compares \(c.what); a loaded host decides it (fu-gate-flakes). \(fix), or add `\(path)<TAB>\(declName)<TAB>reason` to \(allowPath)")
+						}
+					}
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut allowKeys = []string{}
+	for k, _ in allow {
+		allowKeys = allowKeys.Append(k)
+	}
+	for k in slices.Sort(allowKeys) {
+		if used.Get(k) == option.None {
+			out = out.Append("\(allowPath): the row \(strconv.Quote(strings.ReplaceAll(k, "\t", " "))) admits no comparison; remove it")
+		}
+	}
+	slices.Sort(out)
+}
+
+// parseWallClockAllow reads path<TAB>declName<TAB>reason rows; a comment
+// or empty row is skipped and any other malformed row is a problem named
+// as Go's readWallClockAllow names it.
+func parseWallClockAllow(allowPath string, text string) (Map[string, string], []string) {
+	let mut allow = Map[string, string]{}
+	let mut problems = []string{}
+	for i, row in strings.Split(text, "\n") {
+		if row == "" || strings.HasPrefix(row, "#") {
+			continue
+		}
+		let fields = strings.Split(row, "\t")
+		if fields.Len() != 3 || fields[0] == "" || fields[1] == "" || strings.TrimSpace(fields[2]) == "" {
+			problems = problems.Append("\(allowPath):\(i + 1): want `path<TAB>declName<TAB>reason`, got \(strconv.Quote(row))")
+			continue
+		}
+		allow[fields[0]+"\t"+fields[1]] = fields[2]
+	}
+	(allow, problems)
+}
+
+// wallClockFloorOf is the shortest constant duration a declaration of
+// path may compare a measured duration with; 0 refuses every nonzero
+// constant under compiler/.
+func wallClockFloorOf(path string) int64 {
+	if strings.HasPrefix(path, "compiler/") {
+		int64(0)
+	} else {
+		int64(10000000000)
+	}
+}
+
+// wallClockDeclComparisons returns the comparisons the rule refuses in
+// one test or law body.
+func wallClockDeclComparisons(p syntax.Parsed, body dense.ID[syntax.Node], consts Map[string, dense.ID[syntax.Node]], lines syntax.Lines, floor int64) []wallClockComparison {
+	let nodes = wallClockSubtree(p, body)
+	let mut names = Map[string, bool]{}
+	let mut funcs = Map[string, bool]{}
+	let mut changed = true
+	for changed {
+		changed = false
+		for node in nodes {
+			let kind = syntax.KindOf(p.Tree, node)
+			if kind == syntax.KVarDecl {
+				let spec = syntax.VarDeclOf(p.Tree, node).Spec
+				if syntax.KindOf(p.Tree, spec) != syntax.KVarSpec {
+					continue
+				}
+				let vs = syntax.VarSpecOf(p.Tree, spec)
+				match dense.Unpack(vs.Value) {
+				case option.Some{Value: val}:
+					let mut targets = []string{}
+					if syntax.Len(vs.Names) > 0 {
+						for j in 0..syntax.Len(vs.Names) {
+							targets = targets.Append(syntax.NodeText(p, syntax.Item(p.Tree, vs.Names, j)))
+						}
+					} else {
+						match dense.Unpack(vs.Pattern) {
+						case option.Some{Value: pat}:
+							targets = wallClockPatternNames(p, pat, targets)
+						case option.None:
+						}
+					}
+					let values = wallClockExprParts(p, val, []dense.ID[syntax.Node]{})
+					for i, target in targets {
+						let mut chosen = val
+						let mut has = true
+						if values.Len() == 1 {
+							chosen = values[0]
+						} else if i < values.Len() {
+							chosen = values[i]
+						} else {
+							has = false
+						}
+						if has {
+							wallClockBind(p, target, chosen, &names, &funcs, &changed)
+						}
+					}
+				case option.None:
+				}
+			} else if kind == syntax.KAssignStmt {
+				let a = syntax.AssignStmtOf(p.Tree, node)
+				let targets = wallClockPatternNames(p, a.Lhs, []string{})
+				let values = wallClockExprParts(p, a.Rhs, []dense.ID[syntax.Node]{})
+				for i, target in targets {
+					let mut chosen = a.Rhs
+					let mut has = true
+					if values.Len() == 1 {
+						chosen = values[0]
+					} else if i < values.Len() {
+						chosen = values[i]
+					} else {
+						has = false
+					}
+					if has {
+						wallClockBind(p, target, chosen, &names, &funcs, &changed)
+					}
+				}
+			}
+		}
+	}
+	let mut out = []wallClockComparison{}
+	for node in nodes {
+		if syntax.KindOf(p.Tree, node) != syntax.KBinaryExpr {
+			continue
+		}
+		let be = syntax.BinaryExprOf(p.Tree, node)
+		let op = syntax.TokKind(p, be.Op)
+		if op != syntax.Lss && op != syntax.Leq && op != syntax.Gtr && op != syntax.Geq {
+			continue
+		}
+		let left = wallClockMeasured(p, be.X, names, funcs)
+		let right = wallClockMeasured(p, be.Y, names, funcs)
+		let mut what = ""
+		if left && right {
+			what = "two measured durations"
+		} else if left || right {
+			let other = if right { be.X } else { be.Y }
+			let (d, ok) = wallClockDuration(p, other, consts, 0)
+			if ok && d != 0 && (floor == 0 || d < floor) {
+				what = "a measured duration with " + wallClockText(p, other)
+			}
+		}
+		if what != "" {
+			let at = syntax.PositionOf(lines, syntax.NodePos(p, node))
+			out = out.Append(wallClockComparison{line: at.Line, col: at.Column, what: what})
+		}
+	}
+	out
+}
+
+// wallClockSubtree is root and its descendant nodes, by row id.
+func wallClockSubtree(p syntax.Parsed, root dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	let mut stack = []dense.ID[syntax.Node]{root}
+	let mut kids = []uint32{}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		out = out.Append(cur)
+		let start = kids.Len()
+		kids = syntax.Children(p.Tree, cur, kids)
+		let end = kids.Len()
+		for ci in start..end {
+			stack = stack.Append(syntax.NodeAt(p.Tree, int(kids[ci])))
+		}
+		kids = kids[:start]
+	}
+	out
+}
+
+// wallClockBind marks target as holding a measured duration, or as a
+// function literal that returns one.
+func wallClockBind(p syntax.Parsed, target string, val dense.ID[syntax.Node], names mut Map[string, bool], funcs mut Map[string, bool], changed mut bool) {
+	if target == "" || target == "_" {
+		return
+	}
+	let v = syntax.Unparen(p, val)
+	if syntax.KindOf(p.Tree, v) == syntax.KFuncLit && wallClockFuncReturnsMeasured(p, v, *names, *funcs) {
+		if (*funcs).Get(target) == option.None {
+			(*funcs)[target] = true
+			*changed = true
+		}
+		return
+	}
+	if wallClockMeasured(p, val, *names, *funcs) && (*names).Get(target) == option.None {
+		(*names)[target] = true
+		*changed = true
+	}
+}
+
+// wallClockPatternNames appends the names a pattern binds.
+func wallClockPatternNames(p syntax.Parsed, x dense.ID[syntax.Node], out0 []string) []string {
+	let mut out = out0
+	let u = syntax.Unparen(p, x)
+	match syntax.ViewOf(p.Tree, u) {
+	case syntax.Name:
+		let n = syntax.NodeText(p, u)
+		if n != "_" {
+			out = out.Append(n)
+		}
+	case syntax.TupleExpr as te:
+		for j in 0..syntax.Len(te.Elts) {
+			out = wallClockPatternNames(p, syntax.Item(p.Tree, te.Elts, j), out)
+		}
+	case syntax.AsPattern as ap:
+		out = wallClockPatternNames(p, ap.X, out)
+		out = wallClockPatternNames(p, ap.Name, out)
+	case _:
+	}
+	out
+}
+
+// wallClockExprParts appends a tuple expression's elements, or x itself.
+func wallClockExprParts(p syntax.Parsed, x dense.ID[syntax.Node], out0 []dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut out = out0
+	let u = syntax.Unparen(p, x)
+	if syntax.KindOf(p.Tree, u) == syntax.KTupleExpr {
+		let te = syntax.TupleExprOf(p.Tree, u)
+		for j in 0..syntax.Len(te.Elts) {
+			out = out.Append(syntax.Item(p.Tree, te.Elts, j))
+		}
+	} else {
+		out = out.Append(u)
+	}
+	out
+}
+
+// wallClockFuncReturnsMeasured reports whether lit returns a measured
+// duration, ignoring returns of nested function literals.
+func wallClockFuncReturnsMeasured(p syntax.Parsed, litId dense.ID[syntax.Node], names Map[string, bool], funcs Map[string, bool]) bool {
+	let lit = syntax.FuncLitOf(p.Tree, litId)
+	let mut stack = []dense.ID[syntax.Node]{lit.Body}
+	let mut kids = []uint32{}
+	let mut found = false
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let kind = syntax.KindOf(p.Tree, cur)
+		if kind == syntax.KFuncLit {
+			continue
+		}
+		if kind == syntax.KReturnStmt {
+			match dense.Unpack(syntax.ReturnStmtOf(p.Tree, cur).Result) {
+			case option.Some{Value: r}:
+				if wallClockMeasured(p, r, names, funcs) {
+					found = true
+				}
+			case option.None:
+			}
+		}
+		let start = kids.Len()
+		kids = syntax.Children(p.Tree, cur, kids)
+		let end = kids.Len()
+		for ci in start..end {
+			stack = stack.Append(syntax.NodeAt(p.Tree, int(kids[ci])))
+		}
+		kids = kids[:start]
+	}
+	found
+}
+
+// wallClockMeasured reports whether e is a measured duration: time.Since,
+// Clock.Since, a one-argument Sub, a name bound to one, a call of a
+// literal returning one, or arithmetic, conversion, Round, Truncate or
+// Abs of one.
+func wallClockMeasured(p syntax.Parsed, id dense.ID[syntax.Node], names Map[string, bool], funcs Map[string, bool]) bool {
+	let x = syntax.Unparen(p, id)
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.Name:
+		names.Get(syntax.NodeText(p, x)) != option.None
+	case syntax.BinaryExpr as be:
+		let op = syntax.TokKind(p, be.Op)
+		if op == syntax.Add || op == syntax.Sub || op == syntax.Mul || op == syntax.Quo {
+			wallClockMeasured(p, be.X, names, funcs) || wallClockMeasured(p, be.Y, names, funcs)
+		} else {
+			false
+		}
+	case syntax.CallExpr as ce:
+		wallClockMeasuredCall(p, ce, names, funcs)
+	case _:
+		false
+	}
+}
+
+func wallClockMeasuredCall(p syntax.Parsed, ce syntax.CallExpr, names Map[string, bool], funcs Map[string, bool]) bool {
+	let fun = syntax.Unparen(p, ce.Fun)
+	match syntax.ViewOf(p.Tree, fun) {
+	case syntax.Name:
+		let name = syntax.NodeText(p, fun)
+		if funcs.Get(name) != option.None {
+			true
+		} else if syntax.Len(ce.Args) == 1 && (name == "int64" || name == "float64" || name == "int" || name == "uint64" || name == "duration") {
+			wallClockMeasured(p, syntax.Item(p.Tree, ce.Args, 0), names, funcs)
+		} else {
+			false
+		}
+	case syntax.SelectorExpr as sel:
+		let field = syntax.NodeText(p, sel.Sel)
+		if field == "Since" && syntax.Len(ce.Args) == 1 && wallClockClockReceiver(p, sel.X) {
+			true
+		} else if field == "Sub" && syntax.Len(ce.Args) == 1 {
+			true
+		} else if (field == "Round" || field == "Truncate" || field == "Abs") && syntax.Len(ce.Args) == 1 && wallClockMeasured(p, sel.X, names, funcs) {
+			true
+		} else {
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// wallClockClockReceiver reports whether x names time or Clock, or ends in
+// Clock (time.Clock.Since).
+func wallClockClockReceiver(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	let u = syntax.Unparen(p, x)
+	match syntax.ViewOf(p.Tree, u) {
+	case syntax.Name:
+		let n = syntax.NodeText(p, u)
+		n == "time" || n == "Clock"
+	case syntax.SelectorExpr as s:
+		syntax.NodeText(p, s.Sel) == "Clock"
+	case _:
+		false
+	}
+}
+
+// wallClockDuration evaluates e as a constant duration in nanoseconds: a
+// duration or integer literal, time.Nanosecond..time.Hour, a let constant
+// of the file, a conversion, and sums, differences, products and
+// quotients of these.
+func wallClockDuration(p syntax.Parsed, id dense.ID[syntax.Node], consts Map[string, dense.ID[syntax.Node]], depth int) (int64, bool) {
+	if depth > 8 {
+		return (int64(0), false)
+	}
+	let x = syntax.Unparen(p, id)
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.BasicLit as bl:
+		let kind = syntax.TokKind(p, bl.Tok)
+		let text = syntax.NodeText(p, x)
+		if kind == syntax.Duration {
+			wallClockParseDuration(text)
+		} else if kind == syntax.Int {
+			wallClockParseDigits(text)
+		} else {
+			(int64(0), false)
+		}
+	case syntax.Name:
+		match consts.Get(syntax.NodeText(p, x)) {
+		case option.Some{Value: v}:
+			wallClockDuration(p, v, consts, depth+1)
+		case option.None:
+			(int64(0), false)
+		}
+	case syntax.SelectorExpr as s:
+		wallClockTimeUnit(p, s)
+	case syntax.UnaryExpr as u:
+		let (v, ok) = wallClockDuration(p, u.X, consts, depth+1)
+		if !ok {
+			(int64(0), false)
+		} else if syntax.TokKind(p, u.Op) == syntax.Sub {
+			(-v, true)
+		} else if syntax.TokKind(p, u.Op) == syntax.Add {
+			(v, true)
+		} else {
+			(int64(0), false)
+		}
+	case syntax.BinaryExpr as b:
+		let op = syntax.TokKind(p, b.Op)
+		if op != syntax.Add && op != syntax.Sub && op != syntax.Mul && op != syntax.Quo {
+			return (int64(0), false)
+		}
+		let (vx, okx) = wallClockDuration(p, b.X, consts, depth+1)
+		if !okx {
+			return (int64(0), false)
+		}
+		let (vy, oky) = wallClockDuration(p, b.Y, consts, depth+1)
+		if !oky {
+			return (int64(0), false)
+		}
+		if op == syntax.Add {
+			(vx + vy, true)
+		} else if op == syntax.Sub {
+			(vx - vy, true)
+		} else if op == syntax.Mul {
+			(vx * vy, true)
+		} else if vy == 0 {
+			(int64(0), false)
+		} else {
+			(vx / vy, true)
+		}
+	case syntax.CallExpr as c:
+		let fun = syntax.Unparen(p, c.Fun)
+		let mut conv = false
+		match syntax.ViewOf(p.Tree, fun) {
+		case syntax.Name:
+			let n = syntax.NodeText(p, fun)
+			conv = n == "duration" || n == "int64"
+		case syntax.SelectorExpr as s:
+			conv = syntax.NodeText(p, s.Sel) == "Duration"
+		case _:
+		}
+		if conv && syntax.Len(c.Args) == 1 {
+			wallClockDuration(p, syntax.Item(p.Tree, c.Args, 0), consts, depth+1)
+		} else {
+			(int64(0), false)
+		}
+	case _:
+		(int64(0), false)
+	}
+}
+
+// wallClockTimeUnit reads time.Nanosecond..time.Hour as nanoseconds.
+func wallClockTimeUnit(p syntax.Parsed, s syntax.SelectorExpr) (int64, bool) {
+	let x = syntax.Unparen(p, s.X)
+	if syntax.KindOf(p.Tree, x) != syntax.KIdent || syntax.NodeText(p, x) != "time" {
+		return (int64(0), false)
+	}
+	match syntax.NodeText(p, s.Sel) {
+	case "Nanosecond":
+		(int64(1), true)
+	case "Microsecond":
+		(int64(1000), true)
+	case "Millisecond":
+		(int64(1000000), true)
+	case "Second":
+		(int64(1000000000), true)
+	case "Minute":
+		(int64(60000000000), true)
+	case "Hour":
+		(int64(3600000000000), true)
+	case _:
+		(int64(0), false)
+	}
+}
+
+// wallClockParseDuration reads a duration literal such as 500ms or 2h.
+func wallClockParseDuration(text string) (int64, bool) {
+	let mut unitLen = 0
+	let mut mult = int64(0)
+	if strings.HasSuffix(text, "ns") {
+		unitLen = 2
+		mult = int64(1)
+	} else if strings.HasSuffix(text, "us") {
+		unitLen = 2
+		mult = int64(1000)
+	} else if strings.HasSuffix(text, "ms") {
+		unitLen = 2
+		mult = int64(1000000)
+	} else if strings.HasSuffix(text, "s") {
+		unitLen = 1
+		mult = int64(1000000000)
+	} else if strings.HasSuffix(text, "m") {
+		unitLen = 1
+		mult = int64(60000000000)
+	} else if strings.HasSuffix(text, "h") {
+		unitLen = 1
+		mult = int64(3600000000000)
+	} else {
+		return (int64(0), false)
+	}
+	let (n, ok) = wallClockParseDigits(text[0 : text.Len()-unitLen])
+	if !ok {
+		(int64(0), false)
+	} else {
+		(n * mult, true)
+	}
+}
+
+// wallClockParseDigits reads a decimal literal, ignoring '_' separators.
+func wallClockParseDigits(text string) (int64, bool) {
+	if text == "" {
+		return (int64(0), false)
+	}
+	let mut n = int64(0)
+	let mut digits = 0
+	for i in 0..text.Len() {
+		let c = text[i]
+		if c == '_' {
+			continue
+		}
+		if c < '0' || c > '9' {
+			return (int64(0), false)
+		}
+		n = n*10 + int64(int(c)-48)
+		digits = digits + 1
+	}
+	(n, digits > 0)
+}
+
+// wallClockText is node id's source text.
+func wallClockText(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	syntax.SourceOf(p)[syntax.NodePos(p, id):syntax.NodeEnd(p, id)]
+}
+
+// TestsCompareNoWallClockLaw: on drawn .ergo test and law snippets,
+// WallClockFindings refuses a sub-10s wall-clock bound outside compiler/,
+// admits a bound at or over 10s there, refuses a 15s bound inside
+// compiler/ and refuses two measured timings; it also admits an
+// allowlisted declaration and reports a stale row. Mutants:
+// hygiene-wallclock-sub10s-accepted and
+// hygiene-wallclock-compiler-bound-accepted.
+law TestsCompareNoWallClockLaw(seed uint64) {
+	let r = rand.Seeded(seed)
+	let slug = strconv.Itoa(r.IntN(1000))
+	let allowPath = "testdata/wallclock-allow.txt"
+	let sub10Path = "pkg" + slug + "/sub10_test.ergo"
+	let sub10Decl = "TSub10" + slug
+	let sub10Src = "test " + sub10Decl + " {\n\tlet start = time.Now()\n\tassert time.Since(start) < 500 * time.Millisecond\n}\n"
+	let sub10 = WallClockFindings([](string, string){(sub10Path, sub10Src)}, "", allowPath)
+	let okPath = "pkg" + slug + "/ok15_test.ergo"
+	let okSrc = "test TOk15 {\n\tlet start = time.Now()\n\tassert time.Since(start) < 15 * time.Second\n}\n"
+	let ok = WallClockFindings([](string, string){(okPath, okSrc)}, "", allowPath)
+	let compPath = "compiler/hygiene/gen" + slug + "/comp15_test.ergo"
+	let compSrc = "law Comp15Law() {\n\tlet start = time.Now()\n\tlet d = time.Since(start)\n\tassert d < 15 * time.Second\n}\n"
+	let comp = WallClockFindings([](string, string){(compPath, compSrc)}, "", allowPath)
+	let ratioPath = "pkg" + slug + "/ratio_test.ergo"
+	let ratioSrc = "test TRatio {\n\tlet start = time.Now()\n\tlet d1 = time.Since(start)\n\tlet d2 = time.Since(start)\n\tassert d1 < d2 * 2\n}\n"
+	let ratio = WallClockFindings([](string, string){(ratioPath, ratioSrc)}, "", allowPath)
+	let allowText = sub10Path + "\t" + sub10Decl + "\tload only lengthens it\n"
+	let allowed = WallClockFindings([](string, string){(sub10Path, sub10Src)}, allowText, allowPath)
+	let staleText = "pkg" + slug + "/empty_test.ergo\tTEmpty\tno comparison\n"
+	let stale = WallClockFindings([](string, string){("pkg" + slug + "/empty_test.ergo", "test TEmpty {\n\tassert true\n}\n")}, staleText, allowPath)
+		sub10.Len() == 1 &&
+		strings.Contains(sub10[0], "compares a measured duration with 500 * time.Millisecond") &&
+		ok.Len() == 0 &&
+		comp.Len() == 1 &&
+		strings.Contains(comp[0], "compares a measured duration with 15 * time.Second") &&
+		ratio.Len() == 1 &&
+		strings.Contains(ratio[0], "two measured durations") &&
+		allowed.Len() == 0 &&
+		stale.Len() == 1 &&
+		strings.Contains(stale[0], "admits no comparison")
+}

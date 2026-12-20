@@ -1,0 +1,464 @@
+// Package datafile types a data file at check time: a content mapper
+// (docs/spec/content-mappers.md, Data files) reads the file into a Tree,
+// finds its Shape and emits Ergo declarations, a record type per object
+// shape and Value, the whole file as a typed value. The core here knows no
+// format: a format's mapper (JSON) reads its bytes with its codec's Reader,
+// TreeOf walks any Reader the prelude declares, and Emit writes the source.
+// Ergo has no literal types, so a value's type is the nearest closed Ergo
+// type: Motherload's "as const" becomes a record of strings, ints, floats,
+// bools, slices, Options and generated unions.
+
+import codec
+import content
+import strconv
+import strings
+
+// Nothing is the type of a value with no kind: the element of a list that
+// is always empty and the value of a key that is only ever null (as
+// Option[Nothing], always None). A file that holds such a value still
+// maps (EveryValueFitsItsShape), as an empty list is common in a config
+// (content-mappers.md, Data files 5).
+type Nothing {}
+
+// Null is a null value.
+type Null {}
+
+// Bool is a boolean value.
+type Bool { Value bool }
+
+// Int is a number with no fraction and no exponent that fits int64.
+type Int { Value int }
+
+// Float is any other number.
+type Float { Value float64 }
+
+// Text is a string value.
+type Text { Value string }
+
+// List is a list of values, in file order.
+type List { Items []Tree }
+
+// Member is one key of an object and its value.
+type Member { Key string, Value Tree }
+
+// Object is an object's members, in file order; a repeated key is kept.
+type Object { Members []Member }
+
+// Tree is one value of a data file, whatever its format.
+type Tree = Null | Bool | Int | Float | Text | List | Object
+
+// Field is one key of an object shape: the join of the key's values, and
+// Optional when some object of the shape lacks the key.
+type Field { Key string, Shape Shape, Optional bool }
+
+// Shape is the kinds a value was seen with. Nullable: null was seen; Ints
+// and Floats: numbers (an int joined with a float is Floats alone); Lists
+// with Elem, the join of the elements (no entry while every list was
+// empty); Objects with Fields, the keys in the order first seen. The shape
+// with no kind is the bottom: the element shape of an empty list.
+type Shape {
+	Nullable bool,
+	Bools    bool,
+	Ints     bool,
+	Floats   bool,
+	Texts    bool,
+	Lists    bool,
+	Elem     []Shape,
+	Objects  bool,
+	Fields   []Field,
+}
+
+// datafileBottom is the shape with no kind, the identity of Join.
+let datafileBottom = Shape{Nullable: false, Bools: false, Ints: false, Floats: false, Texts: false, Lists: false, Elem: []Shape{}, Objects: false, Fields: []Field{}}
+
+// TreeOf reads the next value of r whole: the walk every format's mapper
+// shares, as each codec's Reader gives the prelude's events. A number
+// with no fraction or exponent that fits int64 is an Int, any other a
+// Float; a number past float64 fails WireWrongKind at its path
+// (content-mappers.md, Data files 2).
+func TreeOf(r codec.Reader) Tree fails codec.WireWrongKind {
+	match r.Peek() {
+	case codec.WireNull:
+		let _ = r.TakeNull()
+		Null
+	case codec.WireBool:
+		Bool{Value: try r.Bool()}
+	case codec.WireNumber:
+		let text = try r.Number()
+		if strings.IndexAny(text, ".eE") < 0 {
+			let n = strconv.Atoi(text) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				return try datafileFloat(r, text)
+			}
+			return Int{Value: n}
+		}
+		try datafileFloat(r, text)
+	case codec.WireString:
+		Text{Value: try r.String()}
+	case codec.WireList:
+		try r.BeginList()
+		let mut items = []Tree{}
+		for r.More() {
+			items = items.Append(try TreeOf(r))
+		}
+		r.End()
+		List{Items: items}
+	case codec.WireObject:
+		try r.BeginObject()
+		let mut members = []Member{}
+		for r.More() {
+			let key = r.Key()
+			members = members.Append(Member{Key: key, Value: try TreeOf(r)})
+		}
+		r.End()
+		Object{Members: members}
+	case codec.WireEnd:
+		return codec.WireWrongKind{Path: r.Path(), Want: "a value"}
+	}
+}
+
+// datafileFloat is text as a Float, or WireWrongKind when it is past
+// float64.
+func datafileFloat(r codec.Reader, text string) Tree fails codec.WireWrongKind {
+	let f = strconv.ParseFloat(text) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return codec.WireWrongKind{Path: r.Path(), Want: "a number that fits float64, not " + text}
+	}
+	Float{Value: f}
+}
+
+// ShapeOf is the shape of t: its kind, a list's elements joined, an
+// object's keys in file order (a repeated key's values joined).
+func ShapeOf(t Tree) Shape {
+	match t {
+	case Null:
+		Shape{..datafileBottom, Nullable: true}
+	case Bool:
+		Shape{..datafileBottom, Bools: true}
+	case Int:
+		Shape{..datafileBottom, Ints: true}
+	case Float:
+		Shape{..datafileBottom, Floats: true}
+	case Text:
+		Shape{..datafileBottom, Texts: true}
+	case List as l:
+		let mut elem = datafileBottom
+		for item in l.Items {
+			elem = elem.Join(item.ShapeOf())
+		}
+		Shape{..datafileBottom, Lists: true, Elem: []Shape{elem}}
+	case Object as o:
+		let mut fields = []Field{}
+		for m in o.Members {
+			let s = m.Value.ShapeOf()
+			let at = datafileFieldAt(fields, m.Key)
+			if at < 0 {
+				fields = fields.Append(Field{Key: m.Key, Shape: s, Optional: false})
+			} else {
+				fields[at] = Field{..fields[at], Shape: fields[at].Shape.Join(s)}
+			}
+		}
+		Shape{..datafileBottom, Objects: true, Fields: fields}
+	}
+}
+
+// datafileFieldAt is the index of the field of key in fields, or -1.
+func datafileFieldAt(fields []Field, key string) int {
+	for i, f in fields {
+		if f.Key == key {
+			return i
+		}
+	}
+	-1
+}
+
+// Join is the least shape both a and b fit: every kind of either, an int
+// with a float a float, lists' elements joined, objects joined key by key,
+// and a key that one side lacks Optional. The fields keep a's order, then
+// b's new keys: Join is a semilattice up to the order of the fields.
+func Join(a Shape, b Shape) Shape {
+	let floats = a.Floats || b.Floats
+	let elem = if a.Elem.Len() == 0 {
+		b.Elem
+	} else if b.Elem.Len() == 0 {
+		a.Elem
+	} else {
+		[]Shape{a.Elem[0].Join(b.Elem[0])}
+	}
+	Shape{
+		Nullable: a.Nullable || b.Nullable,
+		Bools:    a.Bools || b.Bools,
+		Ints:     (a.Ints || b.Ints) && !floats,
+		Floats:   floats,
+		Texts:    a.Texts || b.Texts,
+		Lists:    a.Lists || b.Lists,
+		Elem:     elem,
+		Objects:  a.Objects || b.Objects,
+		Fields:   a.datafileJoinFields(b),
+	}
+}
+
+// datafileJoinFields is the fields of a and b joined key by key.
+func datafileJoinFields(a Shape, b Shape) []Field {
+	if !a.Objects {
+		return b.Fields
+	}
+	if !b.Objects {
+		return a.Fields
+	}
+	let mut out = []Field{}
+	for f in a.Fields {
+		let at = datafileFieldAt(b.Fields, f.Key)
+		if at < 0 {
+			out = out.Append(Field{..f, Optional: true})
+		} else {
+			let g = b.Fields[at]
+			out = out.Append(Field{Key: f.Key, Shape: f.Shape.Join(g.Shape), Optional: f.Optional || g.Optional})
+		}
+	}
+	for g in b.Fields {
+		if datafileFieldAt(a.Fields, g.Key) < 0 {
+			out = out.Append(Field{..g, Optional: true})
+		}
+	}
+	out
+}
+
+// datafileSame is whether a and b are one shape, the order of their
+// fields aside.
+func datafileSame(a Shape, b Shape) bool {
+	if a.Nullable != b.Nullable || a.Bools != b.Bools || a.Ints != b.Ints || a.Floats != b.Floats || a.Texts != b.Texts || a.Lists != b.Lists || a.Objects != b.Objects {
+		return false
+	}
+	if a.Elem.Len() != b.Elem.Len() || a.Fields.Len() != b.Fields.Len() {
+		return false
+	}
+	if a.Elem.Len() > 0 && !a.Elem[0].datafileSame(b.Elem[0]) {
+		return false
+	}
+	for f in a.Fields {
+		let at = datafileFieldAt(b.Fields, f.Key)
+		if at < 0 || f.Optional != b.Fields[at].Optional || !f.Shape.datafileSame(b.Fields[at].Shape) {
+			return false
+		}
+	}
+	true
+}
+
+// The drawn values of the laws: small keys, some of which give one field
+// name ("server-name" and "server_name", "name" and "Name"), so joins meet
+// shared keys and the mapper meets collisions.
+type datafileGenNull {}
+
+type datafileGenBool { V bool }
+
+type datafileGenInt { V int }
+
+type datafileGenFloat { V int }
+
+type datafileGenText { V string }
+
+type datafileGenList { Items []datafileGen }
+
+type datafileGenObject { Keys []uint8, Vals []datafileGen }
+
+type datafileGen = datafileGenNull | datafileGenBool | datafileGenInt | datafileGenFloat | datafileGenText | datafileGenList | datafileGenObject
+
+let datafileKeys = []string{"name", "port", "server-name", "server_name", "Name", "2fa", "", "a b", "tags", "x"}
+
+// datafileTree is the value g draws.
+func datafileTree(g datafileGen) Tree {
+	match g {
+	case datafileGenNull:
+		Null
+	case datafileGenBool as b:
+		Bool{Value: b.V}
+	case datafileGenInt as n:
+		Int{Value: n.V}
+	case datafileGenFloat as f:
+		Float{Value: float64(f.V) + 0.5}
+	case datafileGenText as s:
+		Text{Value: s.V}
+	case datafileGenList as l:
+		let mut items = []Tree{}
+		for item in l.Items {
+			items = items.Append(datafileTree(item))
+		}
+		List{Items: items}
+	case datafileGenObject as o:
+		let mut members = []Member{}
+		for i, k in o.Keys {
+			let v = if i < o.Vals.Len() { datafileTree(o.Vals[i]) } else { Null }
+			members = members.Append(Member{Key: datafileKeys[int(k)%datafileKeys.Len()], Value: v})
+		}
+		Object{Members: members}
+	}
+}
+
+// ShapeJoinIsIdempotentCommutativeAndAssociative: Join is a semilattice
+// (the order of the fields aside) whose identity is the bottom.
+law ShapeJoinIsIdempotentCommutativeAndAssociative(x datafileGen, y datafileGen, z datafileGen) {
+	let a = datafileTree(x).ShapeOf()
+	let b = datafileTree(y).ShapeOf()
+	let c = datafileTree(z).ShapeOf()
+	a.Join(a).datafileSame(a) && a.Join(b).datafileSame(b.Join(a)) && a.Join(b).Join(c).datafileSame(a.Join(b.Join(c))) && a.Join(datafileBottom).datafileSame(a)
+}
+
+// Fits is whether t is a value of shape s: a kind s has (an int where a
+// float is), each element fitting the element shape, each member a field
+// of s it fits, and each field that is not Optional present.
+func Fits(t Tree, s Shape) bool {
+	match t {
+	case Null:
+		s.Nullable
+	case Bool:
+		s.Bools
+	case Int:
+		s.Ints || s.Floats
+	case Float:
+		s.Floats
+	case Text:
+		s.Texts
+	case List as l:
+		if !s.Lists {
+			return false
+		}
+		for item in l.Items {
+			if s.Elem.Len() == 0 || !item.Fits(s.Elem[0]) {
+				return false
+			}
+		}
+		true
+	case Object as o:
+		if !s.Objects {
+			return false
+		}
+		for m in o.Members {
+			let at = datafileFieldAt(s.Fields, m.Key)
+			if at < 0 || !m.Value.Fits(s.Fields[at].Shape) {
+				return false
+			}
+		}
+		for f in s.Fields {
+			if !f.Optional && !datafileHasKey(o.Members, f.Key) {
+				return false
+			}
+		}
+		true
+	}
+}
+
+// datafileHasKey is whether a member of members has key.
+func datafileHasKey(members []Member, key string) bool {
+	for m in members {
+		if m.Key == key {
+			return true
+		}
+	}
+	false
+}
+
+// EveryValueFitsItsShape: a value fits its own shape, and Emit maps every
+// value, null alone and the empty list included (as Nothing), with no
+// Error but a field-name collision.
+law EveryValueFitsItsShape(x datafileGen) {
+	let t = datafileTree(x)
+	t.Fits(t.ShapeOf()) && datafileOnlyCollisions(Emit("drawn", t).Diags)
+}
+
+// FitsSurvivesAJoin: a value fits its shape joined with any other, on
+// either side.
+law FitsSurvivesAJoin(x datafileGen, y datafileGen) {
+	let v = datafileTree(x)
+	let w = datafileTree(y)
+	let s = v.ShapeOf().Join(w.ShapeOf())
+	v.Fits(s) && w.Fits(s) && v.Fits(w.ShapeOf().Join(v.ShapeOf()))
+}
+
+// FieldName is the exported field name of key: its ASCII letters and
+// digits, each run after another byte begun in upper case (kebab, snake
+// and spaces become CamelCase), "F" before a leading digit, and "Field"
+// for a key with no letter or digit. Two keys may give one name: the
+// mapper reports them (FieldNamesAreDistinctIdentifiers).
+func FieldName(key string) string {
+	let mut out = []byte{}
+	let mut up = true
+	for c in key.Bytes() {
+		if datafileAlnum(c) {
+			if up && c >= byte('a') && c <= byte('z') {
+				out = out.Append(c - byte(32))
+			} else {
+				out = out.Append(c)
+			}
+			up = false
+		} else {
+			up = true
+		}
+	}
+	if out.Len() == 0 {
+		return "Field"
+	}
+	if out[0] >= byte('0') && out[0] <= byte('9') {
+		return "F" + out.Text()
+	}
+	out.Text()
+}
+
+// datafileAlnum is whether c is an ASCII letter or digit.
+func datafileAlnum(c byte) bool {
+	(c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z')) || (c >= byte('0') && c <= byte('9'))
+}
+
+// datafileExported is whether s is an exported identifier: an upper-case
+// ASCII letter, then letters, digits and underscores.
+func datafileExported(s string) bool {
+	let bs = s.Bytes()
+	if bs.Len() == 0 || bs[0] < byte('A') || bs[0] > byte('Z') {
+		return false
+	}
+	for c in bs {
+		if !datafileAlnum(c) && c != byte('_') {
+			return false
+		}
+	}
+	true
+}
+
+// datafileOnlyCollisions is whether every diagnostic of diags is a
+// field-name collision.
+func datafileOnlyCollisions(diags []content.MapperDiag) bool {
+	for d in diags {
+		if d.Code != CollisionCode {
+			return false
+		}
+	}
+	true
+}
+
+// FieldNamesAreDistinctIdentifiers: every key, drawn or of a drawn
+// object, gives an exported identifier, and Emit reports a collision
+// exactly when two keys of the object give one name.
+law FieldNamesAreDistinctIdentifiers(raw string, keys []uint8, n int) {
+	if !datafileExported(FieldName(raw)) {
+		return false
+	}
+	let mut members = []Member{}
+	let mut names = []string{}
+	let mut collide = false
+	for k in keys {
+		let key = datafileKeys[int(k)%datafileKeys.Len()]
+		let name = FieldName(key)
+		if !datafileExported(name) {
+			return false
+		}
+		for other in names {
+			if other == name {
+				collide = true
+			}
+		}
+		names = names.Append(name)
+		members = members.Append(Member{Key: key, Value: Int{Value: n}})
+	}
+	let diags = Emit("drawn", Object{Members: members}).Diags
+	collide == (diags.Len() > 0) && datafileOnlyCollisions(diags)
+}

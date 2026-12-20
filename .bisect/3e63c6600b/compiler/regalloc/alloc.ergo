@@ -1,0 +1,1027 @@
+// Register allocation for the native route's own code: each slot of a
+// function, heaviest first, takes registers no slot already placed holds
+// at any point where both are live (priority colouring, Chow and
+// Hennessy 1990, on the exact liveness rather than on intervals: a value
+// that is dead along a branch leaves its register to the values of that
+// branch, which a linear scan's hull would not).
+//
+// Why this and not a graph colouring: the dev tier's budget is a
+// one-function edit in a few million instructions, and the IR is slots,
+// not SSA values. A slot's occupancy is a bitset over the function's
+// points (two per op: where it reads and where it writes), so placing a
+// slot is an AND of bitsets per register, with no interference graph to
+// build. Each op has an in point (the slots live into it, and its results
+// unless it reads every operand before it writes) and an out point (the
+// slots live out of it, and its results). A slot occupied at an op that
+// calls or uses the pool as scratch holds a callee-saved register (Saved)
+// or stays in its frame word.
+
+import option
+import slices
+
+// Mem is the register of a slot word that lives in its frame word.
+let Mem = uint8(255)
+
+// Flow is the shape of a function the allocator reads: Slots values
+// (slots 0 to Params-1 its parameters), and for each op i the slots it
+// reads (Uses[i]) and writes (Defs[i]), the ops control may reach right
+// after it (Succs[i]), and whether it ends a straight run (Ends[i]: a
+// jump, a branch, a return or a trap). A register class is a slot's, not
+// the flow's: Request says it.
+type Flow {
+	Slots  int,
+	Params int,
+	Uses   [][]int,
+	Defs   [][]int,
+	Succs  [][]int,
+	Ends   []bool,
+}
+
+// Request is what Allocate needs of a function; all of it is the
+// lowering's knowledge. Words[s] is slot s's word count; Fixed[s] says s
+// must stay in memory (its address is taken, or the lowering reads its
+// frame offset); Clobber[i] says op i, with the reference-count calls the
+// lowering puts at it, calls something or uses a Pool register as
+// scratch; Entry[s] says the prologue writes s before op 0; Hints[First
+// word of s + w] is the register word w of s would rather have (a
+// parameter's arrival register), or Mem; Pool is the caller-saved
+// registers to allocate, in order of preference; Saved is the
+// callee-saved ones, which a slot live across a clobbering op may hold
+// (each costs the function a save and a restore); Reuse[i] says op i
+// reads its operands before it writes its results, and writes them after
+// all it clobbers (a call), so a result may take
+// the register of an operand that dies there; Extra[i] are the slots op i
+// reads besides its operands (the reference-count calls at it); Like[First[s] + w]
+// is a word (in the same layout) word w of s is copied from or to, or -1:
+// the words Like joins, directly or through others, would rather share a
+// register, so that their copies move nothing (a word takes the register
+// of one placed before it when that register is free wherever s is
+// occupied); Reserve[i] are the Pool registers op i's form writes besides
+// its own slots' registers (its scratch): no slot occupied at op i holds
+// one. An empty Pool and Saved is the allocator off.
+type Request {
+	F       Flow,
+	Words   []int,
+	Fixed   []bool,
+	Clobber []bool,
+	Entry   []bool,
+	Hints   []uint8,
+	Pool    []uint8,
+	Saved   []uint8,
+	Reuse   []bool,
+	Extra   [][]int,
+	Like    []int,
+	Reserve [][]uint8,
+}
+
+// Alloc is where each slot word of a function lives: Regs[First[s]+w] is
+// word w of slot s, a register of the Pool or Saved, or Mem. A split slot
+// (Split[s]) has its frame words too: it is in its register at every op
+// but the clobbering ones, where it is in its frame words; every write of
+// it goes to both, and Reload[i] are the split slots to load back into
+// their registers right after op i (a clobbering op they live out of).
+type Alloc {
+	Regs   []uint8,
+	First  []int,
+	Split  []bool,
+	Reload [][]int,
+}
+
+// IsSplit says slot s of a is split (see Alloc).
+func IsSplit(a Alloc, s int) bool {
+	s >= 0 && s < a.Split.Len() && a.Split[s]
+}
+
+// HasHome says slot s of a has frame words: it is in memory, or split.
+func HasHome(a Alloc, s int, words int) bool {
+	InMemory(a, s, words) || IsSplit(a, s)
+}
+
+// RegOf is the register of word w of slot s, or Mem.
+func RegOf(a Alloc, s int, w int) uint8 {
+	if s < 0 || s >= a.First.Len() {
+		return Mem
+	}
+	let i = a.First[s] + w
+	if i < 0 || i >= a.Regs.Len() { Mem } else { a.Regs[i] }
+}
+
+// InMemory says every word of slot s lives in its frame words.
+func InMemory(a Alloc, s int, words int) bool {
+	for w in 0..words {
+		if RegOf(a, s, w) != Mem {
+			return false
+		}
+	}
+	true
+}
+
+// UsedSaved are the registers of saved that a holds, in saved's order:
+// the ones the function saves at entry and restores at its returns.
+func UsedSaved(a Alloc, saved []uint8) []uint8 {
+	let mut out = []uint8{}
+	for r in saved {
+		if slices.Index(a.Regs, r) >= 0 {
+			out = out.Append(r)
+		}
+	}
+	out
+}
+
+// FirstWords is the index of each slot's first word in a slot-major list
+// of words, the layout of Alloc.Regs and Request.Hints.
+func FirstWords(words []int) []int {
+	let mut first = []int{0}.Repeat(words.Len())
+	let mut at = 0
+	for s, w in words {
+		first[s] = at
+		at = at + w
+	}
+	first
+}
+
+func setBit(b mut []uint64, row int, s int) {
+	(*b)[row+s/64] = (*b)[row+s/64] | (uint64(1) << (s % 64))
+}
+
+func hasBit(b []uint64, row int, s int) bool {
+	b[row+s/64]&(uint64(1)<<(s%64)) != uint64(0)
+}
+
+// occupancy is, for each point p (2i is op i's in point, 2i+1 its out
+// point), the slots occupied there (a row of ww words at p*ww), by
+// backward dataflow to a fixed point; the parameters and the entry slots
+// are occupied at op 0's in point.
+func occupancy(r Request, k int, ww int) []uint64 {
+	let f = r.F
+	let n = f.Uses.Len()
+	let zero = []uint64{uint64(0)}.Repeat(n * ww)
+	let mut use = zero.Clone()
+	let mut def = zero.Clone()
+	let mut ext = zero.Clone()
+	for i in 0..n {
+		let extra = if i < r.Extra.Len() { r.Extra[i] } else { []int{} }
+		for s in f.Uses[i] {
+			if s >= 0 && s < k {
+				setBit(&use, i*ww, s)
+			}
+		}
+		for s in extra {
+			if s >= 0 && s < k {
+				setBit(&use, i*ww, s)
+				setBit(&ext, i*ww, s)
+			}
+		}
+		for s in f.Defs[i] {
+			if s >= 0 && s < k {
+				setBit(&def, i*ww, s)
+			}
+		}
+	}
+	let mut liveIn = zero.Clone()
+	let mut liveOut = zero.Clone()
+	let mut changed = true
+	for changed {
+		changed = false
+		let mut i = n - 1
+		for i >= 0 {
+			for j in 0..ww {
+				let mut o = uint64(0)
+				for t in f.Succs[i] {
+					o = o | liveIn[t*ww+j]
+				}
+				let x = use[i*ww+j] | (o &^ def[i*ww+j])
+				if x != liveIn[i*ww+j] || o != liveOut[i*ww+j] {
+					changed = true
+					liveIn[i*ww+j] = x
+					liveOut[i*ww+j] = o
+				}
+			}
+			i = i - 1
+		}
+	}
+	let mut occ = []uint64{uint64(0)}.Repeat(2 * n * ww)
+	for i in 0..n {
+		let reuse = i < r.Reuse.Len() && r.Reuse[i]
+		for j in 0..ww {
+			occ[(2*i)*ww+j] = liveIn[i*ww+j] | (if reuse { uint64(0) } else { def[i*ww+j] })
+			occ[(2*i+1)*ww+j] = liveOut[i*ww+j] | def[i*ww+j] | ext[i*ww+j]
+		}
+	}
+	for s in 0..k {
+		if s < f.Params || (s < r.Entry.Len() && r.Entry[s]) {
+			setBit(&occ, 0, s)
+		}
+	}
+	occ
+}
+
+// placed is what Allocate knows of each slot: its occupied points (a row
+// of pw words at s*pw), its last point, whether it must stay in memory
+// (fixed, wider than three words, never occupied) and whether it is
+// occupied at a clobbering op.
+type placed {
+	pts     []uint64,
+	pw      int,
+	last    []int,
+	mem     []bool,
+	crosses []bool,
+}
+
+func slotPoints(r Request, occ []uint64, ww int) placed {
+	let f = r.F
+	let k = f.Slots
+	let np = 2 * f.Uses.Len()
+	let pw = (np + 63) / 64
+	let mut pts = []uint64{uint64(0)}.Repeat(k * pw)
+	let mut last = []int{-1}.Repeat(k)
+	let mut crosses = []bool{false}.Repeat(k)
+	for p in 0..np {
+		let reuse = p/2 < r.Reuse.Len() && r.Reuse[p/2]
+		// An op that writes its results after all it clobbers (Reuse) clobbers
+		// none of its out point's results.
+		let clob = p/2 < r.Clobber.Len() && r.Clobber[p/2] && (p%2 == 0 || !reuse)
+		for j in 0..ww {
+			let mut x = occ[p*ww+j]
+			let mut b = 0
+			for x != uint64(0) {
+				if x&uint64(1) != uint64(0) {
+					let s = 64*j + b
+					setBit(&pts, s*pw, p)
+					last[s] = p
+					if clob {
+						crosses[s] = true
+					}
+				}
+				x = x >> 1
+				b = b + 1
+			}
+		}
+	}
+	let mut mem = []bool{false}.Repeat(k)
+	for s in 0..k {
+		let w = r.Words[s]
+		mem[s] = last[s] < 0 || w < 1 || w > 3 || (s < r.Fixed.Len() && r.Fixed[s])
+	}
+	placed{pts: pts, pw: pw, last: last, mem: mem, crosses: crosses}
+}
+
+// loopDepth is, for each op, the number of loops it is in: a loop is a
+// back edge (a jump from op j to a label at or before it, at t), and op i
+// is in it when t reaches i and i reaches j. An op on a path that leaves
+// the loop (a return inside its body) is not in it, though it sits between
+// t and j.
+func loopDepth(f Flow) []int {
+	let n = f.Uses.Len()
+	let mut succs = [][]int{}
+	let mut preds = [][]int{[]int{}}.Repeat(n)
+	for i in 0..n {
+		let ss = f.Succs[i]
+		succs = succs.Append(ss)
+		for t in ss {
+			preds[t] = preds[t].Append(i)
+		}
+	}
+	let mut depth = []int{0}.Repeat(n)
+	for j in 0..n {
+		for t in succs[j] {
+			if t <= j {
+				let fwd = reach(succs, t, n)
+				let bwd = reach(preds, j, n)
+				for i in 0..n {
+					if fwd[i] && bwd[i] {
+						depth[i] = depth[i] + 1
+					}
+				}
+			}
+		}
+	}
+	depth
+}
+
+func reach(edges [][]int, from int, n int) []bool {
+	let mut seen = []bool{false}.Repeat(n)
+	let mut work = []int{from}
+	seen[from] = true
+	for work.Len() > 0 {
+		let i = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		for t in edges[i] {
+			if !seen[t] {
+				seen[t] = true
+				work = work.Append(t)
+			}
+		}
+	}
+	seen
+}
+
+// weights are each slot's spill cost: its reads and writes, each counted
+// 8^d for an op d loops deep (d at most 3), the estimate of how often
+// memory would be touched in its place.
+func weights(f Flow, k int, costs []int) []int {
+	let mut w = []int{0}.Repeat(k)
+	for i in 0..f.Uses.Len() {
+		for s in f.Uses[i].Concat(f.Defs[i]) {
+			if s >= 0 && s < k {
+				w[s] = w[s] + costs[i]
+			}
+		}
+	}
+	w
+}
+
+// opCosts are how often each op is estimated to run: 8^d for an op d
+// loops deep, d at most 3.
+func opCosts(f Flow) []int {
+	let mut out = []int{}
+	for d0 in loopDepth(f) {
+		let d = if d0 > 3 { 3 } else { d0 }
+		out = out.Append(if d == 0 { 1 } else if d == 1 { 8 } else if d == 2 { 64 } else { 512 })
+	}
+	out
+}
+
+// before says slot a is placed before b: a heavier weight, or the same
+// weight and an earlier last point (so that, of two equal values, the
+// one still live further on is the one left in memory), then the lower
+// slot.
+func before(weight []int, last []int, a int, b int) bool {
+	weight[a] > weight[b] || (weight[a] == weight[b] && (last[a] < last[b] || (last[a] == last[b] && a < b)))
+}
+
+// overlaps says slot s is occupied at a point where register row reg is.
+func overlaps(held []uint64, reg int, pl placed, s int) bool {
+	for j in 0..pl.pw {
+		if held[reg*pl.pw+j]&pl.pts[s*pl.pw+j] != uint64(0) {
+			return true
+		}
+	}
+	false
+}
+
+// worthSaving is the weight from which a slot may open a callee-saved
+// register the function holds no value in yet: the register's save and
+// restore cost two instructions a call, as much as one write and one
+// read of the slot's frame word.
+let worthSaving = 3
+
+// Allocate gives each slot word of r.F a register of r.Pool or r.Saved,
+// or Mem: heaviest slot first, each word the hinted register when it is
+// free at every point the slot is occupied, else the first such register
+// (caller-saved first; only callee-saved for a slot occupied at a
+// clobbering op), else the whole slot stays in memory.
+func Allocate(r Request) Alloc {
+	let f = r.F
+	let k = f.Slots
+	let n = f.Uses.Len()
+	let first = FirstWords(r.Words)
+	let total = if k == 0 { 0 } else { first[k-1] + r.Words[k-1] }
+	let mut regs = []uint8{Mem}.Repeat(total)
+	let mut split = []bool{false}.Repeat(k)
+	let mut reload = [][]int{[]int{}}.Repeat(n)
+	let all = r.Pool.Concat(r.Saved)
+	if all.Len() == 0 || k == 0 || n == 0 {
+		return Alloc{Regs: regs, First: first, Split: split, Reload: reload}
+	}
+	let ww = (k + 63) / 64
+	let pl = slotPoints(r, occupancy(r, k, ww), ww)
+	let costs = opCosts(f)
+	let weight = weights(f, k, costs)
+	let clob = clobberedPoints(r, pl.pw)
+	let mut held = []uint64{uint64(0)}.Repeat(all.Len() * pl.pw)
+	// An op's scratch registers are held at both its points.
+	for i in 0..n {
+		if i < r.Reserve.Len() {
+			for reg in r.Reserve[i] {
+				let c = slices.Index(all, reg)
+				if c >= 0 {
+					setBit(&held, c*pl.pw, 2*i)
+					setBit(&held, c*pl.pw, 2*i+1)
+				}
+			}
+		}
+	}
+	let class = likeClasses(r.Like, total)
+	// A parameter's hint (its arrival register) is its own: a word joined
+	// to it does not take it first.
+	let paramWords = if f.Params >= k { total } else { first[f.Params] }
+	let mut opened = []bool{false}.Repeat(all.Len())
+	let mut todo = []int{}
+	for t in 0..k {
+		if !pl.mem[t] {
+			todo = todo.Append(t)
+		}
+	}
+	for s in sortSlots(todo, weight, pl.last) {
+		let mut got = []int{}
+		for w in 0..r.Words[s] {
+			let h = if first[s]+w < r.Hints.Len() { slices.Index(all, r.Hints[first[s]+w]) } else { -1 }
+			let lw = first[s] + w
+			// The first register a word joined to this one holds that is
+			// free wherever s is occupied, else the first such register one
+			// of them that is no parameter is hinted.
+			let mut like = -1
+			for m in class[lw] {
+				let rc = if regs[m] == Mem { -1 } else { slices.Index(all, regs[m]) }
+				if like < 0 && rc >= 0 && !overlaps(held, rc, pl, s) {
+					like = rc
+				}
+			}
+			for m in class[lw] {
+				let hc = if m >= paramWords && m < r.Hints.Len() && r.Hints[m] != Mem { slices.Index(all, r.Hints[m]) } else { -1 }
+				if like < 0 && hc >= 0 && !overlaps(held, hc, pl, s) {
+					like = hc
+				}
+			}
+			let mut pick = -1
+			for i in -2..all.Len() {
+				let c = if i == -2 { h } else if i == -1 { like } else { i }
+				let saved = c >= r.Pool.Len()
+				if pick < 0 && c >= 0 && slices.Index(got, c) < 0 && (i == -1 || !overlaps(held, c, pl, s)) && (saved || !pl.crosses[s]) && (!saved || opened[c] || weight[s] >= worthSaving) {
+					pick = c
+				}
+			}
+			if pick >= 0 {
+				got = got.Append(pick)
+			}
+		}
+		if got.Len() == r.Words[s] {
+			for w, c in got {
+				regs[first[s]+w] = all[c]
+				opened[c] = true
+				for j in 0..pl.pw {
+					held[c*pl.pw+j] = held[c*pl.pw+j] | pl.pts[s*pl.pw+j]
+				}
+			}
+		} else if pl.crosses[s] {
+			// Split: a pool register at every point but the clobbered ones,
+			// when the reads it saves (those at ops that do not clobber)
+			// outweigh the reloads it costs (writes still go to memory).
+			let at = reloadsOf(r, pl, s)
+			let mut cost = 0
+			for i in at {
+				cost = cost + costs[i]
+			}
+			let mut gain = 0
+			for i in 0..f.Uses.Len() {
+				if !(i < r.Clobber.Len() && r.Clobber[i]) && slices.Contains(f.Uses[i], s) {
+					gain = gain + costs[i]
+				}
+			}
+			if gain > cost && splittable(r, pl, s) {
+				let mut pts = pl.pts[s*pl.pw : (s+1)*pl.pw].Clone()
+				for j in 0..pl.pw {
+					pts[j] = pts[j] &^ clob[j]
+				}
+				let mut sgot = []int{}
+				for w in 0..r.Words[s] {
+					let lw = first[s] + w
+					let like = if lw < r.Like.Len() && r.Like[lw] >= 0 { slices.Index(r.Pool, regs[r.Like[lw]]) } else { -1 }
+					let mut pick = -1
+					if like >= 0 && slices.Index(sgot, like) < 0 && !overlapsRow(held, like, pts) {
+						pick = like
+					}
+					for c in 0..r.Pool.Len() {
+						if pick < 0 && slices.Index(sgot, c) < 0 && !overlapsRow(held, c, pts) {
+							pick = c
+						}
+					}
+					if pick >= 0 {
+						sgot = sgot.Append(pick)
+					}
+				}
+				if sgot.Len() == r.Words[s] {
+					split[s] = true
+					for i in at {
+						reload[i] = reload[i].Append(s)
+					}
+					for w, c in sgot {
+						regs[first[s]+w] = all[c]
+						for j in 0..pl.pw {
+							held[c*pl.pw+j] = held[c*pl.pw+j] | pts[j]
+						}
+					}
+				}
+			}
+		}
+	}
+	Alloc{Regs: regs, First: first, Split: split, Reload: reload}
+}
+
+// likeClasses are, for each of total words, the words like joins it to,
+// directly or through others (itself among them), in word order.
+func likeClasses(like []int, total int) [][]int {
+	let mut parent = []int{}
+	for x in 0..total {
+		parent = parent.Append(x)
+	}
+	for x in 0..total {
+		if x < like.Len() && like[x] >= 0 && like[x] < total {
+			let a = rootOf(parent, x)
+			let b = rootOf(parent, like[x])
+			if a != b {
+				parent[a] = b
+			}
+		}
+	}
+	let mut members = [][]int{[]int{}}.Repeat(total)
+	let mut roots = []int{}
+	for x in 0..total {
+		let t = rootOf(parent, x)
+		roots = roots.Append(t)
+		members[t] = members[t].Append(x)
+	}
+	let mut out = [][]int{}
+	for x in 0..total {
+		out = out.Append(members[roots[x]])
+	}
+	out
+}
+
+func rootOf(parent []int, x int) int {
+	let mut t = x
+	for parent[t] != t {
+		t = parent[t]
+	}
+	t
+}
+
+// overlapsRow says register row reg is held at a point of pts.
+func overlapsRow(held []uint64, reg int, pts []uint64) bool {
+	let pw = pts.Len()
+	for j in 0..pw {
+		if held[reg*pw+j]&pts[j] != uint64(0) {
+			return true
+		}
+	}
+	false
+}
+
+// clobberedPoints are the points of the clobbering ops, both of each (a
+// row of pw words): where a split slot is in memory.
+func clobberedPoints(r Request, pw int) []uint64 {
+	let mut row = []uint64{uint64(0)}.Repeat(pw)
+	for i in 0..r.F.Uses.Len() {
+		if i < r.Clobber.Len() && r.Clobber[i] {
+			setBit(&row, 0, 2*i)
+			setBit(&row, 0, 2*i+1)
+		}
+	}
+	row
+}
+
+// reloadsOf are the clobbering ops slot s is occupied at the out point
+// of: after each, a split s is loaded back into its registers.
+func reloadsOf(r Request, pl placed, s int) []int {
+	let mut out = []int{}
+	for i in 0..r.F.Uses.Len() {
+		if i < r.Clobber.Len() && r.Clobber[i] && hasBit(pl.pts, s*pl.pw, 2*i+1) {
+			out = out.Append(i)
+		}
+	}
+	out
+}
+
+// splittable says slot s may be split: it is no parameter and not
+// written at entry (the prologue puts those in one place), and no
+// clobbering op it lives out of branches or returns, so a reload right
+// after each such op reaches every path on.
+func splittable(r Request, pl placed, s int) bool {
+	if s < r.F.Params || (s < r.Entry.Len() && r.Entry[s]) {
+		return false
+	}
+	for i in reloadsOf(r, pl, s) {
+		if r.F.Ends[i] {
+			return false
+		}
+	}
+	true
+}
+
+// sortSlots is xs in before's order (a merge sort).
+func sortSlots(xs []int, weight []int, last []int) []int {
+	if xs.Len() < 2 {
+		return xs
+	}
+	let mid = xs.Len() / 2
+	let l = sortSlots(xs[0:mid], weight, last)
+	let h = sortSlots(xs[mid:xs.Len()], weight, last)
+	let mut out = []int{}
+	let mut i = 0
+	let mut j = 0
+	for i < l.Len() || j < h.Len() {
+		if j >= h.Len() || (i < l.Len() && !before(weight, last, h[j], l[i])) {
+			out = out.Append(l[i])
+			i = i + 1
+		} else {
+			out = out.Append(h[j])
+			j = j + 1
+		}
+	}
+	out
+}
+
+let lawPool = []uint8{uint8(1), uint8(2), uint8(3)}
+
+// lawSaved are the drawn functions' callee-saved registers.
+let lawSaved = []uint8{uint8(4), uint8(5)}
+
+// lop is a drawn op of a law: the slots it reads and writes, the label
+// it binds or the label it jumps to (-1 for none), whether it falls
+// through, ends a straight run, calls, reads its operands before it
+// writes, and the slot whose address it takes (-1 for none).
+type lop { Uses []int, Defs []int, Label int, To int, Falls bool, End bool, Call bool, Reuse bool, Addr int }
+
+func lconst(d int) lop { lop{Uses: []int{}, Defs: []int{d}, Label: -1, To: -1, Falls: true, End: false, Call: false, Reuse: false, Addr: -1} }
+
+func lmove(d int, a int) lop { lop{..lconst(d), Uses: []int{a}} }
+
+func larith(d int, a int, b int) lop { lop{..lconst(d), Uses: []int{a, b}, Reuse: true} }
+
+func lcall(d int, a int) lop { lop{..lconst(d), Uses: []int{a}, Call: true, Reuse: true} }
+
+func laddr(d int, of int) lop { lop{..lconst(d), Addr: of} }
+
+func llabel(l int) lop { lop{..lconst(0), Defs: []int{}, Label: l} }
+
+func ljumpIf(a int, b int, l int) lop { lop{..lconst(0), Uses: []int{a, b}, Defs: []int{}, To: l, End: true} }
+
+func ljump(l int) lop { lop{..lconst(0), Defs: []int{}, To: l, Falls: false, End: true} }
+
+func lreturn(vals []int) lop { lop{..lconst(0), Uses: vals, Defs: []int{}, Falls: false, End: true} }
+
+// lawFlow is the flow of ops over k slots, two of them parameters.
+func lawFlow(ops []lop, k int) Flow {
+	let mut at = Map[int, int]{}
+	for i, op in ops {
+		if op.Label >= 0 {
+			at[op.Label] = i
+		}
+	}
+	let mut uses = [][]int{}
+	let mut defs = [][]int{}
+	let mut succs = [][]int{}
+	let mut ends = []bool{}
+	for i, op in ops {
+		let mut ss = if op.Falls && i+1 < ops.Len() { []int{i + 1} } else { []int{} }
+		if op.To >= 0 {
+			match at.Get(op.To) {
+			case option.Some as t:
+				ss = ss.Append(t.Value)
+			case option.None:
+			}
+		}
+		uses = uses.Append(op.Uses)
+		defs = defs.Append(op.Defs)
+		succs = succs.Append(ss)
+		ends = ends.Append(op.End)
+	}
+	Flow{Slots: k, Params: 2, Uses: uses, Defs: defs, Succs: succs, Ends: ends}
+}
+
+// lawAddressed are the slots ops take the address of.
+func lawAddressed(ops []lop) []int {
+	let mut out = []int{}
+	for op in ops {
+		if op.Addr >= 0 && !slices.Contains(out, op.Addr) {
+			out = out.Append(op.Addr)
+		}
+	}
+	out
+}
+
+// liveAfter is, for each op, the slots live right after it: the
+// dataflow respects checks an allocation by, written apart from
+// occupancy's bitsets.
+func liveAfter(f Flow) [][]bool {
+	let n = f.Uses.Len()
+	let mut liveIn = [][]bool{[]bool{false}.Repeat(f.Slots)}.Repeat(n)
+	let mut liveOut = liveIn.Clone()
+	let mut changed = true
+	for changed {
+		changed = false
+		let mut i = n - 1
+		for i >= 0 {
+			let mut out = []bool{false}.Repeat(f.Slots)
+			for t in f.Succs[i] {
+				for j in 0..f.Slots {
+					out[j] = out[j] || liveIn[t][j]
+				}
+			}
+			let mut inn = []bool{false}.Repeat(f.Slots)
+			for j in 0..f.Slots {
+				inn[j] = slices.Contains(f.Uses[i], j) || (out[j] && !slices.Contains(f.Defs[i], j))
+				if inn[j] != liveIn[i][j] || out[j] != liveOut[i][j] {
+					changed = true
+				}
+			}
+			liveIn[i] = inn
+			liveOut[i] = out
+			i = i - 1
+		}
+	}
+	liveOut
+}
+
+// drawnOp is one op over slots a, b and label l: constants, adds, calls,
+// labels, branches and jumps both ways, address-of and returns.
+func drawnOp(kind int, i int, a int, b int, l int) lop {
+	if kind == 0 {
+		return lconst(a)
+	}
+	if kind == 1 {
+		return larith(a, b, a)
+	}
+	if kind == 2 {
+		return lcall(a, b)
+	}
+	if kind == 3 {
+		return llabel(l)
+	}
+	if kind == 4 {
+		return ljumpIf(a, b, l)
+	}
+	if kind == 5 {
+		return ljump(l)
+	}
+	if kind == 6 {
+		return laddr(a, b)
+	}
+	if kind == 7 {
+		return lreturn([]int{a})
+	}
+	larith(a, a, b)
+}
+
+// drawnRequest is a function of nine slots (slots 1, 4 and 7 two words, slot 5
+// three, slot 8 four) drawn from codes, so that loops, branches, calls and more
+// live slots than the three pool registers come up; its calls clobber,
+// its AddrOf targets are fixed, slot 3 is written at entry, parameter 0
+// asks for register 2, and words have drawn copy partners (Like) and ops
+// drawn scratch registers (Reserve).
+func drawnRequest(codes []int) Request {
+	let k = 9
+	let mut ops = []lop{}
+	for i, c0 in codes {
+		let c = if c0 < 0 { -(c0 % 1000000) } else { c0 % 1000000 }
+		ops = ops.Append(drawnOp(c%9, i, c%k, (c/7)%k, (c/11)%4))
+	}
+	let f = lawFlow(ops, k)
+	let mut words = []int{}
+	for s in 0..k {
+		words = words.Append(if s == 8 { 4 } else if s == 5 { 3 } else if s%3 == 1 { 2 } else { 1 })
+	}
+	let mut clobber = []bool{}
+	let mut reuse = []bool{}
+	for op in ops {
+		clobber = clobber.Append(op.Call)
+		reuse = reuse.Append(op.Reuse)
+	}
+	let mut fixed = []bool{false}.Repeat(k)
+	for s in lawAddressed(ops) {
+		fixed[s] = true
+	}
+	let mut entry = []bool{false}.Repeat(k)
+	entry[3] = true
+	let total = FirstWords(words)[k-1] + 4
+	let mut hints = []uint8{Mem}.Repeat(total)
+	hints[0] = uint8(2)
+	// Copy partners and scratch registers drawn from the same codes: about
+	// one word in two has a partner, one op in three reserves a register.
+	let mut like = []int{-1}.Repeat(total)
+	let mut reserve = [][]uint8{}
+	for i, c0 in codes {
+		let c = if c0 < 0 { -(c0 % 1000000) } else { c0 % 1000000 }
+		let x = i % total
+		if (c/13)%2 == 0 {
+			like[x] = (c / 17) % total
+		}
+		reserve = reserve.Append(if (c/19)%3 == 0 { []uint8{lawPool[(c/23)%3]} } else { []uint8{} })
+	}
+	Request{F: f, Words: words, Fixed: fixed, Clobber: clobber, Entry: entry, Hints: hints, Pool: lawPool, Saved: lawSaved, Reuse: reuse, Extra: [][]int{}, Like: like, Reserve: reserve}
+}
+
+// respects says a keeps r by liveAfter, the independent
+// dataflow. At every op's in point (the slots live into it, its results
+// unless r.Reuse says it reads its operands first, and at op 0 the
+// parameters and the entry slots) and at its out point (the slots live
+// out of it and its results), the slots hold pairwise different
+// registers of r.Pool or r.Saved, none of the op's r.Reserve, and at a
+// clobbering op only r.Saved ones; a fixed slot, or one wider than three words, is in memory. A
+// split slot is no parameter nor entry slot, holds no register at a
+// clobbering op, and is reloaded right after each one it lives out of,
+// whose only successor is the next op.
+func respects(r Request, a Alloc) bool {
+	let f = r.F
+	let k = f.Slots
+	let after = liveAfter(f)
+	for i in 0..f.Uses.Len() {
+		let uses = f.Uses[i]
+		let defs = f.Defs[i]
+		let reuse = i < r.Reuse.Len() && r.Reuse[i]
+		for pt in 0..2 {
+			let mut held = []uint8{}
+			for s in 0..k {
+				let isDef = slices.Contains(defs, s)
+				let at = if pt == 0 {
+					slices.Contains(uses, s) || (after[i][s] && !isDef) || (isDef && !reuse) || (i == 0 && (s < f.Params || r.Entry[s]))
+				} else {
+					after[i][s] || isDef
+				}
+				// A split slot is in its frame words at a clobbering op, and
+				// is loaded back right after one it lives out of.
+				if IsSplit(a, s) && r.Clobber[i] {
+					if pt == 1 && after[i][s] && (!slices.Contains(a.Reload[i], s) || f.Succs[i] != []int{i + 1}) {
+						return false
+					}
+				} else if at {
+					for w in 0..r.Words[s] {
+						let reg = RegOf(a, s, w)
+						if reg != Mem {
+							let saved = slices.Index(r.Saved, reg) >= 0
+							if (r.Clobber[i] && (pt == 0 || !reuse) && !saved) || (slices.Index(r.Pool, reg) < 0 && !saved) || slices.Index(held, reg) >= 0 || (i < r.Reserve.Len() && slices.Contains(r.Reserve[i], reg)) {
+								return false
+							}
+							held = held.Append(reg)
+						}
+					}
+				}
+			}
+		}
+	}
+	for s in 0..k {
+		if (r.Fixed[s] || r.Words[s] > 3) && !InMemory(a, s, r.Words[s]) {
+			return false
+		}
+		if IsSplit(a, s) && (s < f.Params || r.Entry[s]) {
+			return false
+		}
+	}
+	true
+}
+
+// AllocationRespectsInterference: on drawn functions with loops, calls,
+// address-taken slots, more live slots than registers, copy partners and
+// scratch registers, no two slots live at the same op share a register
+// and no slot holds a scratch register of an op it is occupied at, by
+// the independent dataflow.
+law AllocationRespectsInterference(codes []int) {
+	let r = drawnRequest(codes)
+	respects(r, Allocate(r))
+}
+
+// copyChain is a constant copied m-1 times, each copy reading the one
+// before, its word joined to the next copy's, the constant hinted the
+// pool's last register; the return reads the last copy, and the constant
+// too when keep says so.
+func copyChain(m int, keep bool) Request {
+	let mut ops = []lop{lconst(0)}
+	for j in 1..m {
+		ops = ops.Append(lmove(j, j-1))
+	}
+	ops = ops.Append(lreturn(if keep { []int{0, m - 1} } else { []int{m - 1} }))
+	let mut like = []int{-1}.Repeat(m)
+	for j in 0..m-1 {
+		like[j] = j + 1
+	}
+	let mut hints = []uint8{Mem}.Repeat(m)
+	hints[0] = lawPool[2]
+	let f = Flow{..lawFlow(ops, m), Params: 0}
+	Request{F: f, Words: []int{1}.Repeat(m), Fixed: []bool{false}.Repeat(m), Clobber: []bool{false}.Repeat(ops.Len()), Entry: []bool{false}.Repeat(m), Hints: hints, Pool: lawPool, Saved: []uint8{}, Reuse: []bool{true}.Repeat(ops.Len()), Extra: [][]int{}, Like: like, Reserve: [][]uint8{}}
+}
+
+// CopiesShareFreeRegisters: a chain of m copies, each reading the one
+// before (which dies there), its words joined each to the next copy's,
+// keeps the register its first value is hinted, though each copy's own
+// partner is placed after it: the words are joined through the chain.
+// When the first value stays live to the end, no copy takes its register
+// (it is not free there), and the copies share another.
+law CopiesShareFreeRegisters(m0 int) {
+	let m = (m0%4+4)%4 + 3
+	let free = copyChain(m, false)
+	let kept = copyChain(m, true)
+	let a = Allocate(free)
+	let b = Allocate(kept)
+	let mut shared = true
+	for j in 0..m {
+		shared = shared && RegOf(a, j, 0) == lawPool[2]
+	}
+	let mut others = true
+	for j in 2..m {
+		others = others && RegOf(b, j, 0) == RegOf(b, 1, 0)
+	}
+	respects(free, a) && respects(kept, b) && shared && RegOf(b, 0, 0) == lawPool[2] && RegOf(b, m-1, 0) != lawPool[2] && others
+}
+
+// LoopValuesKeepRegisters: a loop reads its bound k and its counter i on
+// every turn, and its body has a path out (a return) that holds more
+// values than the three registers, each read three times: k and i keep
+// registers and the values of the path out are the ones spilled, though
+// counted flat (loops ignored) each is read more than k.
+law LoopValuesKeepRegisters(m0 int) {
+	let m = (m0%3+3)%3 + 4
+	let k = 0
+	let i = 1
+	let one = 2
+	let acc = 3
+	let mut ops = []lop{
+		lconst(k),
+		lconst(i),
+		llabel(1),
+		ljumpIf(i, k, 2),
+		lreturn([]int{i}),
+		llabel(2),
+		ljumpIf(i, k, 3),
+	}
+	for j in 0..m {
+		ops = ops.Append(lconst(4 + j))
+	}
+	ops = ops.Append(larith(acc, 4, 4))
+	for _ in 0..3 {
+		for j in 0..m {
+			ops = ops.Append(larith(acc, acc, 4+j))
+		}
+	}
+	ops = ops.Append(lreturn([]int{acc}))
+	ops = ops.Concat([]lop{
+		llabel(3),
+		lconst(one),
+		larith(i, i, one),
+		ljump(1),
+	})
+	let n = 4 + m
+	let f = Flow{..lawFlow(ops, n), Params: 0}
+	let r = Request{F: f, Words: []int{1}.Repeat(n), Fixed: []bool{false}.Repeat(n), Clobber: []bool{false}.Repeat(ops.Len()), Entry: []bool{false}.Repeat(n), Hints: []uint8{}, Pool: lawPool, Saved: []uint8{}, Reuse: []bool{}, Extra: [][]int{}, Like: []int{}, Reserve: [][]uint8{}}
+	let a = Allocate(r)
+	respects(r, a) && RegOf(a, k, 0) != Mem && RegOf(a, i, 0) != Mem
+}
+
+// SavedRegistersHoldAcrossCalls: a loop whose body calls reads its bound
+// and its counter across the call on every turn: with callee-saved
+// registers both hold one (and the call's result, read once, may not
+// take a caller-saved one); with none the counter, read by two ops a
+// turn besides the call, is split (a caller-saved register, in memory at
+// the call and loaded back after it) and the bound, read once a turn,
+// stays in memory.
+test SavedRegistersHoldAcrossCalls {
+	let k = 0
+	let i = 1
+	let got = 2
+	let one = 3
+	let ops = []lop{
+		lconst(k),
+		lconst(i),
+		lconst(one),
+		llabel(1),
+		ljumpIf(i, k, 2),
+		lreturn([]int{i}),
+		llabel(2),
+		lcall(got, i),
+		larith(i, i, one),
+		ljump(1),
+	}
+	let f = Flow{..lawFlow(ops, 4), Params: 0}
+	let mut clobber = []bool{}
+	for op in ops {
+		clobber = clobber.Append(op.Call)
+	}
+	let r = Request{F: f, Words: []int{1}.Repeat(4), Fixed: []bool{false}.Repeat(4), Clobber: clobber, Entry: []bool{false}.Repeat(4), Hints: []uint8{}, Pool: lawPool, Saved: lawSaved, Reuse: []bool{}, Extra: [][]int{}, Like: []int{}, Reserve: [][]uint8{}}
+	let a = Allocate(r)
+	let none = Allocate(Request{..r, Saved: []uint8{}})
+	assert respects(r, a) && respects(Request{..r, Saved: []uint8{}}, none) && slices.Index(lawSaved, RegOf(a, k, 0)) >= 0 && slices.Index(lawSaved, RegOf(a, i, 0)) >= 0 && RegOf(none, k, 0) == Mem && !IsSplit(none, k) && IsSplit(none, i) && slices.Index(lawPool, RegOf(none, i, 0)) >= 0 && slices.Contains(none.Reload[7], i) && slices.Index(lawPool, RegOf(a, got, 0)) < 0
+}
+
+// SpillsWhatThePoolCannotHold: m constants all live until a chain of adds
+// reads them, m past the pool's three registers: the last ones go to
+// memory, the chain's sum (read and written most) keeps a register, and
+// the allocation keeps the interference rule; with the pool empty every
+// slot is in memory.
+law SpillsWhatThePoolCannotHold(m0 int) {
+	let m = (m0%6+6)%6 + 4
+	let acc = m
+	let mut ops = []lop{}
+	for j in 0..m {
+		ops = ops.Append(lconst(j))
+	}
+	ops = ops.Append(larith(acc, 0, 1))
+	for j in 2..m {
+		ops = ops.Append(larith(acc, acc, j))
+	}
+	ops = ops.Append(lreturn([]int{acc}))
+	let f = Flow{..lawFlow(ops, m+1), Params: 0}
+	let r = Request{F: f, Words: []int{1}.Repeat(m + 1), Fixed: []bool{false}.Repeat(m + 1), Clobber: []bool{false}.Repeat(ops.Len()), Entry: []bool{false}.Repeat(m + 1), Hints: []uint8{}, Pool: lawPool, Saved: []uint8{}, Reuse: []bool{}, Extra: [][]int{}, Like: []int{}, Reserve: [][]uint8{}}
+	let a = Allocate(r)
+	let mut inRegs = 0
+	for j in 0..m {
+		if RegOf(a, j, 0) != Mem {
+			inRegs = inRegs + 1
+		}
+	}
+	let off = Allocate(Request{..r, Pool: []uint8{}})
+	let mut allMem = true
+	for s in 0..m+1 {
+		allMem = allMem && RegOf(off, s, 0) == Mem
+	}
+	respects(r, a) && inRegs >= 1 && inRegs < m && RegOf(a, acc, 0) != Mem && RegOf(a, m-1, 0) == Mem && allMem
+}

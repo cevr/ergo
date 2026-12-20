@@ -1,0 +1,43 @@
+// sha1: std sha1's Sum on the native route (RFC 3174): the published
+// vectors, the empty input, one byte either side of each 64-byte block
+// boundary, the million-byte message as whole blocks, and escaped and
+// non-ASCII bytes, each as hex text.
+import hex
+import sha1
+import strings
+
+func repeated(seed int, n int) string {
+	let mut b = MakeSlice[byte](n)
+	let mut x = seed
+	for i in 0..n {
+		x = (x*1103515245 + 12345 + i) & 0x7fffffff
+		b = b.Append(byte((x >> 8) & 0xff))
+	}
+	b.Text()
+}
+
+func Main(argc int) string {
+	let vectors = []string{
+		"",
+		"abc",
+		"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+		"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu",
+		"a",
+		"ab",
+		strings.Repeat("a", 55),
+		strings.Repeat("a", 56),
+		strings.Repeat("a", 63),
+		strings.Repeat("a", 64),
+		strings.Repeat("a", 65),
+		"h\u00e9llo, \u4e16\u754c",
+		"a\"b\\c\nd\te",
+	}
+	let mut out = []string{}
+	for v in vectors {
+		out = out.Append(hex.Encode(sha1.Sum(v)))
+	}
+	for n in []int{0, 1, 2, 3, 55, 56, 57, 63, 64, 65, 127, 128, 129, 1000, 1000000} {
+		out = out.Append(hex.Encode(sha1.Sum(repeated(argc, n))))
+	}
+	strings.Join(out, "\n") + "\n"
+}

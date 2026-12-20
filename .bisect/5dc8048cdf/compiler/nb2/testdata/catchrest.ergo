@@ -1,0 +1,48 @@
+// catchrest: a catch arm that binds every failure of the call (case
+// err:) runs for each, and fail err, return err pass it on as itself.
+type Low { N int }
+type High { N int }
+
+func pick(n int) int fails Low | High {
+	if n < 3 {
+		fail Low{N: n}
+	}
+	if n > 7 {
+		fail High{N: n}
+	}
+	n * 10
+}
+
+func again(n int) int fails Low | High {
+	let v = pick(n) catch {
+	case err:
+		fail err
+	}
+	v + 1
+}
+
+func back(n int) int fails Low | High {
+	let v = pick(n) catch {
+	case err:
+		return err
+	}
+	v + 2
+}
+
+func score(n int) int {
+	let a = again(n) catch {
+	case Low as l:
+		100 + l.N
+	case High as h:
+		200 + h.N
+	}
+	let b = back(n) catch {
+	case Low as l:
+		300 + l.N
+	case High as h:
+		400 + h.N
+	}
+	a*1000 + b
+}
+
+func Main(argc int) int { score(argc) + score(argc+4) + score(argc+8) }

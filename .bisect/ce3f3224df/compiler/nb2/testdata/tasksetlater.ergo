@@ -1,0 +1,45 @@
+// setlater: a Set's members take what their starter gives after Go.
+import queue
+import tasks
+
+type Odd { N int }
+
+func take(q queue.Queue[int], out queue.Queue[int]) fails Odd {
+	let v = q.Pop() catch {
+	case queue.Closed:
+		return Odd{N: 1}
+	}
+	out.Push(v * 2) catch {
+	case queue.Closed:
+	}
+}
+
+func Main(argc int) int {
+	let q = queue.New[int](4)
+	let out = queue.New[int](4)
+	let set = tasks.NewSet[Odd](tasks.FailFast)
+	tasks.Go(set) { try take(q, out) } catch {
+	case tasks.Closed:
+		return -1
+	}
+	tasks.Go(set) { try take(q, out) } catch {
+	case tasks.Closed:
+		return -2
+	}
+	q.Push(argc + 2) catch {
+	case queue.Closed:
+	}
+	q.Push(argc + 2) catch {
+	case queue.Closed:
+	}
+	set.Wait() catch {
+	case Odd as o:
+		return -10 - o.N
+	}
+	out.End()
+	let mut s = 0
+	for v in out.Values() {
+		s = s*10 + v
+	}
+	s
+}

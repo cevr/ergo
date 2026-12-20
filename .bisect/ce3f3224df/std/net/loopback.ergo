@@ -1,0 +1,82 @@
+// The native body of LoopbackAddress, runtime/v1's literal loopback check
+// (std/native.externs): it admits exactly 127.0.0.1:PORT and [::1]:PORT,
+// with a decimal port of one to five digits that fits 16 bits, and reads no
+// host state (runtime/v1/net/loopback.go). It mirrors Go's strings.Cut and
+// strconv.ParseUint(port, 10, 16), stopping as soon as the value passes
+// 65535 so a long port cannot overflow the accumulator.
+
+import strings
+
+// loopbackAddressBody is LoopbackAddress's body on the native route.
+func loopbackAddressBody(addr string) bool {
+	let mut host = ""
+	let mut port = ""
+	if strings.HasPrefix(addr, "[") {
+		let (h, p) = strings.CutOrAll(addr.Slice(1, addr.Len()), "]:")
+		host = h
+		port = p
+		if host != "::1" {
+			return false
+		}
+	} else {
+		let (h, p) = strings.CutOrAll(addr, ":")
+		host = h
+		port = p
+		if host != "127.0.0.1" {
+			return false
+		}
+	}
+	if port == "" {
+		return false
+	}
+	let mut v = 0
+	let mut i = 0
+	for i < port.Len() {
+		let b = port[i]
+		if b < byte('0') || b > byte('9') {
+			return false
+		}
+		v = v*10 + int(b-byte('0'))
+		if v > 65535 {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+// LoopbackAddressAgreesWithGo: the native body admits exactly the addresses
+// Go's LoopbackAddress binding admits, the fixed forms and the hosts and
+// ports drawn from s, n: a port at the 16-bit bound, one past it, leading
+// zeros, an empty port, a bracket address with no "]:" and a non-::1
+// bracket host included.
+law LoopbackAddressAgreesWithGo(s string, n int) {
+	for c in []string{
+		s,
+		"127.0.0.1:" + s,
+		"[::1]:" + s,
+		"127.0.0.1:\(n)",
+		"[::1]:\(n)",
+		"127.0.0.1:0\(n % 70000)",
+		"[::1]" + s,
+		"127.0.0.2:\(n % 70000)",
+		"localhost:80",
+		"",
+		"127.0.0.1:",
+		"[::1]:",
+		"127.0.0.1:0",
+		"127.0.0.1:65535",
+		"[::1]:65535",
+		"127.0.0.1:65536",
+		"[::1]:65536",
+		"127.0.0.1:70000",
+		"127.0.0.1:0000000000000000000000000000000000000001",
+		"[::1:80",
+		"[::2]:80",
+		"[127.0.0.1]:80",
+		"[::1]:80:90",
+	} {
+		assert loopbackAddressBody(c) == loopbackAddress(c)
+	}
+	true
+}

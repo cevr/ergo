@@ -1,0 +1,80 @@
+import compiler/syntax
+import strings
+
+func caseCommaSites(p syntax.Parsed, src string, fIdx int) []editSite {
+	let mut out = []editSite{}
+	let t = p.Tree
+	let lines = syntax.LinesOf(src)
+	for i in 0..syntax.NumNodes(t) {
+		let node = syntax.NodeAt(t, i)
+		let k = syntax.KindOf(t, node)
+		if k != syntax.KCaseClause && k != syntax.KCatchArm {
+			continue
+		}
+		let pats = if k == syntax.KCaseClause { syntax.CaseClauseOf(t, node).List } else { syntax.CatchArmOf(t, node).Types }
+		let n = syntax.Len(pats)
+		if n < 2 {
+			continue
+		}
+		let from = syntax.NodeEnd(p, syntax.Item(t, pats, 0))
+		let to = syntax.NodePos(p, syntax.Item(t, pats, n-1))
+		let mut text = strings.NewBuilder()
+		let mut at = from
+		let mut commas = 0
+		for j in 1..n {
+			let sep = syntax.TokAtOrAfter(p, syntax.NodeEnd(p, syntax.Item(t, pats, j-1)))
+			if int(syntax.TokKind(p, sep)) != int(syntax.Comma) {
+				continue
+			}
+			let c = syntax.TokPos(p, sep)
+			text.WriteString(src[at:c])
+			text.WriteString(" |")
+			at = c + 1
+			commas = commas + 1
+		}
+		if commas == 0 {
+			continue
+		}
+		text.WriteString(src[at:to])
+		out = out.Append(editSite{file: fIdx, at: spanOf(lines, from, to), text: text.String()})
+	}
+	out
+}
+
+// CheckCaseCommas emits case-commas (L181) findings over the workspace's
+// packages: a case of a match or a catch whose alternatives a comma
+// separates, `case A, B:`. A case's alternatives are written `case A |
+// B:`, the spelling a nested alternative already has (rows.md, Totality
+// 1); the comma is the old spelling and parses to the same pattern list
+// (law syntax:CaseBarIsTheCommaList). Until RSI-RETROACTIVE-ADOPT
+// rewrites the repository the formatter keeps the separator a case is
+// written with; at that landing it prints `|` only, so one spelling
+// remains. The fix writes ` |` for each comma between the alternatives
+// and moves nothing else. It reads a package's sites from its
+// PackageCopies when the run kept them, else from its trees. A generated
+// package is not read.
+func CheckCaseCommas(inp Input, w Workspace, sev uint8, out mut []Finding) {
+	editFindings(inp, w, "case-commas", sev, "a case's alternatives are separated by |: write case A | B", func(c PackageCopies) []editSite { c.Commas }, caseCommaSites, out)
+}
+
+let caseCommasSource = "type Bad {}\ntype Worse {}\ntype Shape = Circle { R int } | Square { S int } | Dot {}\nfunc f(n int) int fails Bad | Worse {\n\tif n < 0 {\n\t\treturn Bad\n\t}\n\tif n > 9 {\n\t\treturn Worse\n\t}\n\tn\n}\nfunc a(s Shape) int {\n\tlet v = f(1) catch {\n\tcase Bad, Worse:\n\t\t0\n\t}\n\tmatch s {\n\tcase Circle{r}, Square{r}:\n\t\tr + v\n\tcase Dot:\n\t\tv\n\t}\n}\nfunc b(x (int, int)) int {\n\tmatch x {\n\tcase (1 | 2, 3), (4, 5) | (6, 7):\n\t\t1\n\tcase _:\n\t\t2\n\t}\n}\nfunc c(s Shape) int {\n\tmatch s {\n\tcase Circle{r} | Square{r}:\n\t\tr\n\tcase Dot:\n\t\t0\n\t}\n}\n"
+
+test CaseCommasFixRechecksClean {
+	let (diags, inp, ws) = sourceRuleInput(caseCommasSource)
+	assert diags == 0
+	let mut fs = []Finding{}
+	CheckCaseCommas(inp, ws, SeverityWarning, &fs)
+	let mut lines = []int{}
+	for f in SortFindings(fs) {
+		lines = lines.Append(f.Line)
+		assert f.HasFix && f.Code == "L181"
+	}
+	assert lines == []int{15, 19, 27}
+	let fixed = fixedSource(caseCommasSource, fs)
+	assert strings.Contains(fixed, "\tcase Bad | Worse:\n") && strings.Contains(fixed, "\tcase Circle{r} | Square{r}:\n\t\tr + v\n") && strings.Contains(fixed, "\tcase (1 | 2, 3) | (4, 5) | (6, 7):\n")
+	assert syntax.Shape(syntax.Parse(fixed)) == syntax.Shape(syntax.Parse(caseCommasSource))
+	let (after, inp2, ws2) = sourceRuleInput(fixed)
+	let mut again = []Finding{}
+	CheckCaseCommas(inp2, ws2, SeverityWarning, &again)
+	assert after == 0 && again.Len() == 0
+}

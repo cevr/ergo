@@ -1,0 +1,77 @@
+{
+  "about": "Mutants of std utf8's unicodegen command, each killed by a law beside the builder it changes.",
+  "mutants": [
+    {
+      "name": "unicodegen-closed-ranges-end-drops-last",
+      "origin": "STD-UNICODE-TABLES-ARE-WRITTEN-FROM-UCD-WITHOUT-GO",
+      "file": "std/utf8/cmd/unicodegen/builders.ergo",
+      "decl": "closedRanges",
+      "from": "\t\t\tout = out.Append(rune(lo)).Append(rune(i - 1))\n",
+      "to": "\t\t\tout = out.Append(rune(lo)).Append(rune(i - 2))\n",
+      "rule": "A closed range ends at its last member, i-1, not one short.",
+      "killers": [
+        "std/utf8/cmd/unicodegen:law:ClosedRangesCoverExactly"
+      ]
+    },
+    {
+      "name": "unicodegen-case-runs-end-drops-last",
+      "origin": "STD-UNICODE-TABLES-ARE-WRITTEN-FROM-UCD-WITHOUT-GO",
+      "file": "std/utf8/cmd/unicodegen/builders.ergo",
+      "decl": "caseRuns",
+      "from": "\t\t\t\tout[n-3] = rune(r)\n\t\t\t\tout[n-2] = rune(1)\n",
+      "to": "\t\t\t\tout[n-3] = rune(r - 1)\n\t\t\t\tout[n-2] = rune(1)\n",
+      "rule": "Extending a stride-1 run ends it at the rune just mapped, not before it.",
+      "killers": [
+        "std/utf8/cmd/unicodegen:law:CaseRunsCoverExactly"
+      ]
+    },
+    {
+      "name": "unicodegen-fold-pairs-successor-skips",
+      "origin": "STD-UNICODE-TABLES-ARE-WRITTEN-FROM-UCD-WITHOUT-GO",
+      "file": "std/utf8/cmd/unicodegen/builders.ergo",
+      "decl": "foldPairs",
+      "from": "\t\t\tnext[int(last[t])] = rune(cp)\n",
+      "to": "\t\t\tnext[int(last[t])] = rune(cp + 1)\n",
+      "rule": "A fold orbit's successor is its next member, not the rune after it.",
+      "killers": [
+        "std/utf8/cmd/unicodegen:law:FoldPairsCoverExactly"
+      ]
+    },
+    {
+      "name": "unicodegen-hash-check-dropped",
+      "origin": "STD-UNICODE-GENERATOR-CHECKS-ITS-INPUTS-AND-COMMENTS-NAME-IT",
+      "file": "std/utf8/cmd/unicodegen/ucd.ergo",
+      "decl": "checkInput",
+      "from": "\tif found != input.Hash {\n",
+      "to": "\tif false {\n",
+      "rule": "A UCD file whose sha256 differs from Inputs is refused, naming the file and both hashes.",
+      "killers": [
+        "std/utf8/cmd/unicodegen:law:HashCheckRefusesChangedBytes"
+      ]
+    },
+    {
+      "name": "unicodegen-bad-line-number",
+      "origin": "STD-UNICODEGEN-FAILS-WITH-TYPED-FAILURES",
+      "file": "std/utf8/cmd/unicodegen/ucd.ergo",
+      "decl": "readUnicodeData",
+      "from": "\t\t\treturn badLine{File: \"UnicodeData.txt\", Line: i + 1, Reason: \"a line has fewer than 15 fields\", Text: line}\n",
+      "to": "\t\t\treturn badLine{File: \"UnicodeData.txt\", Line: i, Reason: \"a line has fewer than 15 fields\", Text: line}\n",
+      "rule": "A bad line's failure names its 1-based line number, comments and blanks counted, not its 0-based index.",
+      "killers": [
+        "std/utf8/cmd/unicodegen:law:BadLineNamesItsPlace"
+      ]
+    },
+    {
+      "name": "unicodegen-describe-joins-line",
+      "origin": "STD-UNICODEGEN-FAILS-WITH-TYPED-FAILURES",
+      "file": "std/utf8/cmd/unicodegen/ucd.ergo",
+      "decl": "describe",
+      "from": "\t\tb.File + \": \" + b.Reason + \": \" + b.Text\n",
+      "to": "\t\tb.File + \": \" + b.Reason + b.Text\n",
+      "rule": "A bad line's message joins the file, the reason and the line with \": \".",
+      "killers": [
+        "std/utf8/cmd/unicodegen:law:DescribeWritesTheMessageUsersRead"
+      ]
+    }
+  ]
+}

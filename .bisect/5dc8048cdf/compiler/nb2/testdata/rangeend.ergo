@@ -1,0 +1,129 @@
+// rangeend: a range's bounds are read once, before the first turn, as
+// Go's are: a body that writes the variable an end or a start was read
+// from, appends to the slice whose length is the end, writes the field of
+// a mut parameter the end was read from, or changes what an end's call
+// reads, changes no turn count; a for over a slice the body appends to
+// walks the slice's elements as they were when it started.
+
+type Box { N int }
+
+type Counter { K int }
+
+func end(k int, calls mut int) int {
+	*calls = *calls + 1
+	k
+}
+
+func shrink(p mut Box) int {
+	let mut c = 0
+	for i in 0..p.N {
+		p.N = p.N - 2
+		c = c + i + 1
+	}
+	c
+}
+
+func lim(c mut Counter) int {
+	c.K = c.K + 1
+	c.K * 3
+}
+
+func Main(argc int) string {
+	let mut calls = 0
+	let mut n = 0
+	for i in 0..end(argc+3, &calls) {
+		n = n + i
+	}
+	let mut m = argc + 4
+	let mut seen = 0
+	for _ in 0..m {
+		m = m - 1
+		seen = seen + 1
+	}
+	let mut xs = []int{1, 2}
+	let mut visited = 0
+	for i, x in xs {
+		visited = visited + x*10 + i
+		xs = xs.Append(9)
+	}
+	let mut out = "\(n) \(calls) \(seen) \(m) \(visited) \(xs.Len())\n"
+	let mut up = argc + 1
+	let mut grew = 0
+	for _ in 0..up {
+		up = up + 1
+		grew = grew + 1
+		if grew > 50 {
+			break
+		}
+	}
+	out = out + "end var up: \(up) \(grew)\n"
+	let mut st = argc
+	let mut acc = 0
+	for i in st..7 {
+		st = st + 3
+		acc = acc + i
+	}
+	out = out + "start var: \(st) \(acc)\n"
+	let mut lo = 0
+	let mut hi = argc + 3
+	let mut both = 0
+	for i in lo..hi {
+		lo = lo + 1
+		hi = hi - 1
+		both = both + i
+	}
+	out = out + "both: \(lo) \(hi) \(both)\n"
+	let mut ys = []int{1, 2, argc}
+	for i in 0..ys.Len() {
+		ys = ys.Append(i * 10)
+		if ys.Len() > 50 {
+			break
+		}
+	}
+	out = out + "len end: \(ys.Len()) \(ys[3]) \(ys[5])\n"
+	let mut box = Box{N: argc + 5}
+	let c = shrink(&box)
+	out = out + "mut field: \(box.N) \(c)\n"
+	let mut own = Box{N: argc + 3}
+	let mut turns = 0
+	for _ in 0..own.N {
+		own.N = own.N + 1
+		turns = turns + 1
+		if turns > 50 {
+			break
+		}
+	}
+	out = out + "local field: \(own.N) \(turns)\n"
+	let mut ctr = Counter{K: 0}
+	let mut ccalls = 0
+	for _ in 0..lim(&ctr) {
+		ccalls = ccalls + 1
+		ctr.K = ctr.K + 10
+		if ccalls > 50 {
+			break
+		}
+	}
+	out = out + "call end: \(ctr.K) \(ccalls)\n"
+	let mut zs = []int{4, 5, argc}
+	let mut sum = 0
+	for z in zs {
+		zs = []int{100}
+		sum = sum + z
+	}
+	out = out + "slice: \(zs.Len()) \(sum)\n"
+	let mut k = argc + 2
+	let mut inner = 0
+	for _ in 0..k {
+		for _ in 0..k {
+			k = k + 1
+			inner = inner + 1
+			if inner > 50 {
+				break
+			}
+		}
+		if inner > 50 {
+			break
+		}
+	}
+	out + "nested: \(k) \(inner)\n"
+}

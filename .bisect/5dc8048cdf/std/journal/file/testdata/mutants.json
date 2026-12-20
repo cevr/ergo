@@ -1,0 +1,29 @@
+{
+  "about": "Mutants of std journal/file, each killed by the FileIsMemory law beside the code it changes (V-STD-JOURNAL-FILE-OPENWITH).",
+  "mutants": [
+    {
+      "name": "journal-file-openwith-cut-line",
+      "origin": "wf10 V-STD-JOURNAL-FILE-OPENWITH",
+      "file": "std/journal/file/file.ergo",
+      "decl": "OpenWith",
+      "from": "whole < text.Len()",
+      "to": "false",
+      "rule": "OpenWith drops a cut last line from the file, so the next append starts a whole entry.",
+      "killers": [
+        "std/journal/file:law:FileIsMemory"
+      ]
+    },
+    {
+      "name": "journal-file-openwith-stale",
+      "origin": "wf10 V-STD-JOURNAL-FILE-OPENWITH",
+      "file": "std/journal/file/file.ergo",
+      "decl": "OpenWith",
+      "from": "actual != expected",
+      "to": "false",
+      "rule": "An append under a count other than the journal's is Stale, and keeps nothing.",
+      "killers": [
+        "std/journal/file:law:FileIsMemory"
+      ]
+    }
+  ]
+}

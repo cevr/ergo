@@ -1,0 +1,1909 @@
+{
+  "about": "compiler/cmd/ergo: zero-leakage help pages, unified flag dispatch, retired Go-tier rejection, and wired fmt/check commands (SELFHOST-DRIVER-CLI).",
+  "commands": {
+    "selfcli": [
+      "sh",
+      "-c",
+      "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\nmkdir -p \"$tmp/selfdir\"\nln -s {root}/std \"$tmp/selfdir/std\"\ncp -R {root}/compiler/nb2/testdata/rtrows/cmdimport \"$tmp/selfdir/cmdimport\"\ncp -R {root}/compiler/nb2/testdata/rtrows/cmdexit \"$tmp/selfdir/cmdexit\"\ncd \"$tmp/selfdir/cmdimport\"\nset +e\n\"$tmp/self\" build -o bad.bin ./cmd/app > \"$tmp/import.out\" 2>&1\nst=$?\nset -e\ntest \"$st\" -eq 1\ngrep -q 'S104: unknown name unknownName' \"$tmp/import.out\"\ntest ! -e bad.bin\ncd \"$tmp/selfdir/cmdexit\"\n\"$tmp/self\" build -o app.bin ./cmd/app\nset +e\n\"$tmp/self\" run ./cmd/app > \"$tmp/run.out\" 2>&1\nran=$?\nset -e\ntest \"$ran\" -ne 0\n"
+    ],
+    "obs-query-host": [
+      "sh",
+      "-c",
+      "set -eu\ntmp=$(mktemp -d /tmp/obs-query-mutant-XXXXXX)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}/examples/native-hello\nexport ERGO_STD={root}/std\nset +e\n\"$tmp/self\" query host >\"$tmp/out\" 2>\"$tmp/err\"\nrc=$?\nset -e\ntest \"$rc\" -eq 0\n! grep -q 'removed in v1' \"$tmp/err\"\n"
+    ],
+    "dev-route": [
+      "sh",
+      "-c",
+      "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}\nset +e\n\"$tmp/self\" dev --idle 0s >\"$tmp/out\" 2>&1\nst=$?\nset -e\ntest \"$st\" -eq 2\ngrep -q 'usage: ergo dev' \"$tmp/out\"\n! grep -q 'pending backend cutover' \"$tmp/out\"\n"
+    ]
+  },
+  "mutants": [
+    {
+      "name": "std-resolve-ignores-exe-sibling",
+      "origin": "wf10 LC-STD-INSTALLED-RESOLVE",
+      "file": "compiler/cmd/ergo/stdroot/stdroot.ergo",
+      "decl": "Find",
+      "from": "\tfor cand in Installed(exe) {\n",
+      "to": "\tfor cand in Installed(\"\") {\n",
+      "rule": "Find takes the std installed beside the running executable (<exe dir>/../share/ergo/std, then <exe dir>/std) before any folder above the work directory.",
+      "killers": [
+        "compiler/cmd/ergo:law:StdResolutionFindsInstalledAndEnvOutsideRepo"
+      ]
+    },
+    {
+      "name": "std-resolve-accepts-unmarked-std-dir",
+      "origin": "wf10 LC-STD-INSTALLED-RESOLVE",
+      "file": "compiler/cmd/ergo/stdroot/stdroot.ergo",
+      "decl": "Find",
+      "from": "\t\t\tif IsStd(cand) {\n\t\t\t\treturn cand\n\t\t\t}\n",
+      "to": "\t\t\tlet st = fs.Files.Stat(cand) catch {\n\t\t\tcase fs.NotFound | fs.Denied | fs.Failed:\n\t\t\t\tfs.Info{Name: \"\", Size: 0, Dir: false, Perm: 0}\n\t\t\t}\n\t\t\tif st.Dir {\n\t\t\t\treturn cand\n\t\t\t}\n",
+      "rule": "The walk above the work directory takes a folder named std only when its ergo.mod names github.com/cevr/ergo/std, never a user's own folder named std.",
+      "killers": [
+        "compiler/cmd/ergo:law:StdResolutionFindsInstalledAndEnvOutsideRepo"
+      ]
+    },
+    {
+      "name": "std-resolve-missing-keeps-unknown-packages",
+      "origin": "wf10 LC-STD-INSTALLED-RESOLVE",
+      "file": "compiler/cmd/ergo/check_cmd.ergo",
+      "decl": "stdMissing",
+      "from": "\tif stdDir != \"\" {\n\t\treturn rep\n\t}\n",
+      "to": "\tif true {\n\t\treturn rep\n\t}\n",
+      "rule": "A run that needed std and found none reports one E_STD finding naming the three ways to say where std is.",
+      "killers": [
+        "compiler/cmd/ergo:law:StdResolutionFindsInstalledAndEnvOutsideRepo"
+      ]
+    },
+    {
+      "name": "check-all-in-one-lint-checked-skips-the-check",
+      "origin": "wf10 CHECK-ALL-IN-ONE",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "lintChecked",
+      "from": "\tlet rep = try typeCheckOf(copts, workDir, environ, run) catch {\n",
+      "to": "\tlet rep = CheckReport{Checked: true, PolicyPassed: true, Packages: []string{}, WaveCount: uint32(0), Revision: \"\", Diagnostics: []CheckFinding{}}\n\tlet _ = try typeCheckOf(copts, workDir, environ, run) catch {\n",
+      "rule": "A lint whose rules read only copies says checked only with the type check of the same paths in its result.",
+      "killers": ["compiler/cmd/ergo:law:LintSaysCheckedOnlyWithTheCheck"]
+    },
+    {
+      "name": "lint-dup-warm-driver-drops-copies",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "readLintPackage",
+      "from": "Copies: option.Some{read.Copies}",
+      "to": "Copies: option.None",
+      "rule": "A copies-only run hands each package's PackageCopies to the rules, whose trees it dropped.",
+      "killers": ["compiler/cmd/ergo:law:WarmLintIsFreshLint"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "driver-cli-help-leaks-native-flag",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/help.ergo",
+      "decl": "CheckHelp",
+      "from": "Options:\\n  --strict",
+      "to": "Options:\\n  --native\\n  --strict",
+      "rule": "Primary CLI help must never expose retired Go/backend-tier flags like --native.",
+      "killers": ["compiler/cmd/ergo:law:PrimaryHelpIsClean", "compiler/cmd/ergo:HelpGroupedNoGoLeakage"]
+    },
+    {
+      "name": "driver-cli-help-drops-examples-group",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/help.ergo",
+      "decl": "GeneralHelp",
+      "from": "\tout = out + \"Examples:\\n\"\n",
+      "to": "\tout = out + \"Usage:\\n\"\n",
+      "rule": "General --help includes grouped Examples:, Core:, Verify & Inspect:, and Packages & Workspace: sections.",
+      "killers": ["compiler/cmd/ergo:HelpGroupedNoGoLeakage"]
+    },
+    {
+      "name": "driver-cli-dispatch-accepts-retired-native",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/check_cmd.ergo",
+      "decl": "ParseCheckOptions",
+      "from": "\t\t\treturn FlagError{Code: 2, Message: \"ergo check: unknown option \" + arg}\n",
+      "to": "\t\t\topts.Paths = opts.Paths.Append(arg)\n\t\t\ti = i + 1\n\t\t\tcontinue\n",
+      "rule": "Unknown and retired backend flags (--native, --compiled, --target, -go-text, --go-trace) fail with exit code 2 instead of being treated as positional paths.",
+      "killers": ["compiler/cmd/ergo:law:RetiredLeakageFlagsRejected"]
+    },
+    {
+      "name": "driver-cli-dispatch-omits-default-discovery",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "runStubHook",
+      "from": "\t\t[]string{driver.ResolveTargetDefault(workDir)}\n",
+      "to": "\t\t[]string{\".\"}\n",
+      "rule": "Omitted target paths resolve cleanly via driver.ResolveTargetDefault (. vs ./...).",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "driver-cli-fmt-check-exits-zero",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/fmt_cmd.ergo",
+      "decl": "runFmtFiles",
+      "from": "\tif opts.Check && changed.Len() > 0 {\n\t\treturn 1\n\t}\n",
+      "to": "\tif opts.Check && changed.Len() > 0 {\n\t\treturn 0\n\t}\n",
+      "rule": "ergo fmt --check exits 1 whenever any file differs from canonical format.",
+      "killers": ["compiler/cmd/ergo:FmtCmdCheckStdinAndWrite"]
+    },
+    {
+      "name": "driver-cli-check-cycle-silent",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/check_cmd.ergo",
+      "decl": "RunCheckWith",
+      "from": "\tcase driver.CycleError as ce:\n\t\temitCheckFailure(opts.Json, driver.FormatCycle(ce), \"E_CYCLE\", \"\")\n\t\treturn 1\n",
+      "to": "\tcase driver.CycleError as ce:\n\t\temitCheckFailure(opts.Json, driver.FormatCycle(ce), \"E_CYCLE\", \"\")\n\t\treturn 0\n",
+      "rule": "ergo check rejects import cycles with exit code 1.",
+      "killers": ["compiler/cmd/ergo:CheckCmdChecksValidAndInvalidAndCycle"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-test-accepts-retired-native",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "ParseTestOptions",
+      "from": "\t\t\treturn FlagError{Code: 2, Message: \"ergo test: unknown option \" + arg}\n",
+      "to": "\t\t\topts.Paths = opts.Paths.Append(arg)\n\t\t\ti = i + 1\n\t\t\tcontinue\n",
+      "rule": "ergo test rejects unknown and retired backend flags with exit code 2.",
+      "killers": ["compiler/cmd/ergo:law:RetiredLeakageFlagsRejected", "compiler/cmd/ergo:law:TestOptionsRejectInvalidFlags"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-test-unmatched-filter-passes",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "testCmdRun",
+      "from": "\t\treturn 1\n\t}\n\n\tlet compiledOnly = compiledTierFlag(opts)\n",
+      "to": "\t\treturn 0\n\t}\n\n\tlet compiledOnly = compiledTierFlag(opts)\n",
+      "rule": "When --filter matches zero tests/laws across selected targets, ergo test fails with exit code 1.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "testexec-runs-bodies-cmd-no-std-checks-as-is",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "testCmdRun",
+      "from": "\t\tif stdDir == \"\" {\n",
+      "to": "\t\tif false && stdDir == \"\" {\n",
+      "rule": "A check that fails with no standard library found refuses (exit 2), never reports diagnostics bin/ergo would not give.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-stored-tape-by-bare-name",
+      "origin": "V-RIFF-EVAL-REPLAYS-STORED-CASES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "storedCasesOf",
+      "from": "\t\tlet mut samples = lawledger.ForProperty(table, lawledger.PropertyKey(pkgPath, name))\n",
+      "to": "\t\tlet mut samples = lawledger.ForProperty(table, name)\n",
+      "rule": "storedCasesOf reads a tape for an obligation only under the exact key PropertyKey(pkgPath, name), else PropertyKey(\"main\", name); a bare <name> key hands the obligation another package's tape of that name.",
+      "killers": ["compiler/cmd/ergo:law:StoredTapesBelongToTheirObligation"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-stored-read-error-silent",
+      "origin": "CMD-STORED-CASES-UNREADABLE-FILE-REFUSES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "storedCasesOf",
+      "from": "\tcase fs.NotFound:\n\t\treturn (out, \"\")\n\tcase fs.Denied as dn:\n\t\treturn (out, \"ergo.cases: cannot read \" + dn.Path + \": permission denied\")\n\tcase fs.Failed as ff:\n\t\treturn (out, \"ergo.cases: cannot read \" + ff.Path + \": \" + ff.Reason)\n",
+      "to": "\tcase fs.NotFound | fs.Denied | fs.Failed:\n\t\treturn (out, \"\")\n",
+      "rule": "Only a missing ergo.cases is no store; a store that exists and cannot be read (Denied or Failed) refuses the package naming the path and the failure, never passing its stored counterexamples over as if it held none.",
+      "killers": ["compiler/cmd/ergo:law:UnreadableStoredCasesRefuse"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-stored-name-keeps-law-prefix",
+      "origin": "V-RIFF-EVAL-REPLAYS-STORED-CASES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "storedName",
+      "from": "\tstrings.ReplaceAll(strings.TrimPrefix(w, \"law \"), \" \", \"/\")\n",
+      "to": "\tw\n",
+      "rule": "storedName turns a verdict name into its ergo.cases key name: a law's \"law \" prefix dropped and each space of its label as \"/\", so \"law Store.Put for Mem\" finds the tape stored as \"Store.Put/for/Mem\".",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "testexec-runs-bodies-cmd-no-law-stderr-dropped",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "testCmdRun",
+      "from": "\t\t\tif sel.HasError && sel.ErrorCode == 1 && opts.Law != \"\" {\n",
+      "to": "\t\t\tif false && sel.HasError && sel.ErrorCode == 1 && opts.Law != \"\" {\n",
+      "rule": "--law naming no law prints bin/ergo's error line on stderr.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "testexec-runs-bodies-cmd-fake-harness",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "testCmdRun",
+      "from": "\t\toutcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, a.Stdout, a.Stderr, a.Exit, int64(0)))\n",
+      "to": "\t\toutcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, \"PASS (\"+strconv.Itoa(want.Len())+\" tests)\\n\", \"\", 0, int64(0)))\n",
+      "rule": "ergo test reports each package's verdicts from its bodies' runs, never PASS for every selected obligation (the harness of 700243e3d).",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier", "internal/selfhostcheck:TestSelfHostedTestAgreesWithErgo"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-build-accepts-retired-native",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "ParseBuildOptions",
+      "from": "\t\t\treturn FlagError{Code: 2, Message: \"ergo build: unknown option \" + arg}\n",
+      "to": "\t\t\topts.Path = arg\n\t\t\ti = i + 1\n\t\t\tcontinue\n",
+      "rule": "ergo build rejects unknown and retired backend flags with exit code 2.",
+      "killers": ["compiler/cmd/ergo:law:RetiredLeakageFlagsRejected", "compiler/cmd/ergo:law:BuildOptionsAndLibValidation"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-run-drops-forwarded-args",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "ParseRunOptions",
+      "from": "\t\t\tif args[restStart] == \"--\" {\n\t\t\t\topts.Args = args[restStart+1 : args.Len()]\n\t\t\t} else {\n\t\t\t\topts.Args = args[restStart:args.Len()]\n\t\t\t}\n",
+      "to": "\t\t\topts.Args = []string{}\n",
+      "rule": "ergo run forwards all trailing child flags after PATH or -- untouched.",
+      "killers": ["compiler/cmd/ergo:law:RunOptionsForwardArgsCleanly", "compiler/cmd/ergo:BuildLibAndRunCmd"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-run-masks-child-exit",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "RunRunExec",
+      "from": "\tchildRes.Status\n",
+      "to": "\t0\n",
+      "rule": "ergo run propagates the executed child program's exit status.",
+      "killers": ["command:selfcli"]
+    },
+    {
+      "name": "cmd-ergo-build-stub-banner",
+      "origin": "wf10 SELFHOST-BUILD-REAL",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "runBuildCore",
+      "from": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, absOut) catch {\n\tcase NotBuilt as n:\n\t\temitBuildError(cmdName, opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
+      "to": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, absOut) catch {\n\tcase NotBuilt:\n\t\tfs.Writes.WriteFile(absOut, \"ergo: banner\\n\") catch {\n\t\tcase fs.NotFound, fs.Denied, fs.Failed:\n\t\t}\n\t}\n",
+      "rule": "ergo build exits 0 only when the direct backend built this program; a refusal prints its text, exits 1 and writes no file (the stub of 700243e3d wrote a banner program and exited 0).",
+      "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cmd-ergo-run-refusal-masked",
+      "origin": "wf10 SELFHOST-BUILD-REAL",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "RunRunExec",
+      "from": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, runBin) catch {\n\tcase NotBuilt as n:\n\t\temitBuildError(\"run\", opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
+      "to": "\tnativeExecutable(loaded, pkgPath, stdDir, plan.Platform, runBin) catch {\n\tcase NotBuilt:\n\t\tio.Stdout.Println(\"ergo: banner\")\n\t\treturn 0\n\t}\n",
+      "rule": "ergo run runs only a program the direct backend built; a refusal prints its text and exits 1.",
+      "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cmd-ergo-emitted-any-platform",
+      "origin": "wf10 SELFHOST-BUILD-REAL",
+      "file": "compiler/cmd/ergo/native.ergo",
+      "decl": "nativeImage",
+      "from": "\tcase option.None:\n\t\treturn NotBuilt{Why: \"link platform: the native route links \\(strings.Join(nativePlatforms, \", \")) only, not \\(platform)\"}\n",
+      "to": "\tcase option.None:\n\t\temit.LinuxAmd64\n",
+      "rule": "The direct backend links only for the platforms emit.TargetOf names: a build or --emitted for another platform is refused by name, never an amd64 image or its digest.",
+      "killers": ["compiler/cmd/ergo:BuildLibAndRunCmd"]
+    },
+    {
+      "name": "cmd-ergo-import-left-out",
+      "origin": "wf10 SELFHOST-BUILD-REAL",
+      "file": "compiler/cmd/ergo/native.ergo",
+      "decl": "programPackages",
+      "from": "\t\t\t\tif files.Len() > 0 {\n\t\t\t\t\tout = out.Append(try readSources(workDir, imp, files))\n",
+      "to": "\t\t\t\tif false {\n\t\t\t\t\tout = out.Append(try readSources(workDir, imp, files))\n",
+      "rule": "A build reads every package the root's imports reach, so a program of several packages builds (the oracle's imports kind).",
+      "killers": ["command:selfcli"]
+    },
+    {
+      "name": "selfhost-cli-wire-dispatch-routes-lint-to-stub",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"lint\", Help: \"lint [PATH...] [--strict] [--json] [--fresh]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunLintExec(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo lint directly to RunLintExec (RunLint with exec for metrics --diff) instead of falling through to the stub hook.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "selfhost-cli-wire-dispatch-drops-lint-config-guard",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "ParseUnifiedOptions",
+      "from": "\t\t\t\t} else if name == \"--lint-config\" {\n\t\t\t\t\tif opts.LintConfigSet {\n\t\t\t\t\t\treturn FlagError{Code: 2, Message: \"ergo \" + cmd + \": --lint-config is given twice\"}\n\t\t\t\t\t}\n\t\t\t\t\tif val == \"\" {\n\t\t\t\t\t\treturn FlagError{Code: 2, Message: \"ergo \" + cmd + \": --lint-config needs a file\"}\n\t\t\t\t\t}\n\t\t\t\t\topts.LintConfig = val\n\t\t\t\t\topts.LintConfigSet = true\n",
+      "to": "\t\t\t\t} else if name == \"--lint-config\" {\n\t\t\t\t\topts.LintConfig = val\n",
+      "rule": "ParseUnifiedOptions sets LintConfigSet and rejects duplicate --lint-config flags.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "selfhost-cli-wire-lint-strict-ignored",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "RunLint",
+      "from": "\tlet policyOk = lint.PolicyPassed(res, opts.Strict) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk && ceilingOk\n",
+      "to": "\tlet policyOk = lint.PolicyPassed(res, false) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk && ceilingOk\n",
+      "rule": "ergo lint --strict treats warning findings as policy failures.",
+      "killers": ["compiler/cmd/ergo:LintCmdStrictAndGateAndRulesAndInvalidConfig"]
+    },
+    {
+      "name": "selfhost-cli-wire-lint-gate-comparison-flipped",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "LintGatePasses",
+      "from": "\t\t\tif prec >= threshold {\n\t\t\t\treturn false\n\t\t\t}\n",
+      "to": "\t\t\tif prec > threshold {\n\t\t\t\treturn false\n\t\t\t}\n",
+      "rule": "ergo lint --gate P fails whenever a finding precision equals or exceeds P.",
+      "killers": ["compiler/cmd/ergo:LintCmdStrictAndGateAndRulesAndInvalidConfig"]
+    },
+    {
+      "name": "selfhost-cli-wire-fix-check-exits-zero",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "RunFix",
+      "from": "\tif opts.Check && (summary.Changed.Len() > 0 || summary.Linted.Len() > 0) {\n\t\treturn 1\n\t}\n",
+      "to": "\tif opts.Check && (summary.Changed.Len() > 0 || summary.Linted.Len() > 0) {\n\t\treturn 0\n\t}\n",
+      "rule": "ergo fix --check exits 1 when formatting or lint fixes are pending.",
+      "killers": ["compiler/cmd/ergo:FixCmdCheckAndWriteAndComments"]
+    },
+    {
+      "name": "selfhost-cli-wire-fix-check-writes-files",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeFix",
+      "from": "\tlet write = !opts.Check && !opts.DryRun\n",
+      "to": "\tlet write = !opts.DryRun\n",
+      "rule": "ergo fix --check never writes modified source files to disk.",
+      "killers": ["compiler/cmd/ergo:FixCmdCheckAndWriteAndComments"]
+    },
+    {
+      "name": "selfhost-cli-wire-mutants-list-skips-early-return",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "RunMutantsExec",
+      "from": "\tif opts.List {\n\t\temitMutantsPlan(plan, opts.Json)\n\t\treturn 0\n\t}\n",
+      "to": "\tlet _ = opts.List\n",
+      "rule": "ergo mutants --list outputs the execution plan and returns 0 without running baseline/mutant commands.",
+      "killers": ["compiler/cmd/ergo:MutantsCmdListAndScriptedKillAndSurvive"]
+    },
+    {
+      "name": "selfhost-cli-wire-mutants-survival-exits-zero",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "RunMutantsExec",
+      "from": "\tif summary.OK {\n\t\treturn 0\n\t}\n\t1\n",
+      "to": "\tlet _ = summary.OK\n\t0\n",
+      "rule": "ergo mutants exits 1 whenever any hand mutant survives.",
+      "killers": ["compiler/cmd/ergo:MutantsCmdListAndScriptedKillAndSurvive"]
+    },
+    {
+      "name": "selfhost-cli-wire-verify-drops-lint-strict",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/verify_cmd.ergo",
+      "decl": "buildVerifyLintArgs",
+      "from": "\tlet mut args = []string{\"--strict\"}\n",
+      "to": "\tlet mut args = []string{}\n",
+      "rule": "ergo verify passes --strict to its lint pipeline stage.",
+      "killers": ["compiler/cmd/ergo:VerifyCmdPipelineJsonAndShortCircuitAndMutantsSubcommand"]
+    },
+    {
+      "name": "selfhost-cli-wire-verify-continues-past-failed-stage",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/verify_cmd.ergo",
+      "decl": "runVerifyPipeline",
+      "from": "\t\tif code != 0 {\n\t\t\tfinalCode = code\n\t\t\tbreak\n\t\t}\n",
+      "to": "\t\tif code != 0 {\n\t\t\tfinalCode = code\n\t\t}\n",
+      "rule": "ergo verify short-circuits remaining stages after a failed stage.",
+      "killers": ["compiler/cmd/ergo:VerifyCmdPipelineJsonAndShortCircuitAndMutantsSubcommand"]
+    },
+    {
+      "name": "lint-cmd-ratchet-ignored",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "RunLint",
+      "from": "\tlet ratchetOk = groups.refusals.Len() == 0\n",
+      "to": "\tlet ratchetOk = true\n",
+      "rule": "ergo lint with a workspace-reach rule on fails when a group rises above its ratchet.",
+      "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
+    },
+    {
+      "name": "rsi-fix-records-no-fall",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeFix",
+      "from": "\t\t\ttry writeFixFile(w.file, w.text)\n",
+      "to": "",
+      "rule": "ergo fix is the write mode of a group ratchet: it records the fall and the first record that ergo lint only reports.",
+      "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet", "compiler/cmd/ergo:LintAndFixCmdHoldTableRows"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fix-cmd-hoist-dropped",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeFix",
+      "from": "maps.GetOr(fixesByFile, fp, []lint.Fix{}).Concat(moved)",
+      "to": "maps.GetOr(fixesByFile, fp, []lint.Fix{}).Concat(moved[0:0])",
+      "rule": "ergo fix applies the duplicate-func moves with the other lint fixes.",
+      "killers": ["compiler/cmd/ergo:FixCmdHoistsTheExactDuplicate"]
+    },
+    {
+      "name": "cmd-ergo-fix-member-key-root-store-only",
+      "origin": "wf10 W-SELFHOST-FIX-MEMBER-MODULE-LINT",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeFix",
+      "from": "\t\tif loaded.Workspace.Packages.Len() > 0 {",
+      "to": "\t\tif false && loaded.Workspace.Packages.Len() > 0 {",
+      "rule": "The files ergo fix keys its lint fixes to are the workspace's packages, which cross module boundaries as the self-hosted check's lint does, not the root store's alone, which stops at a member module.",
+      "killers": ["compiler/cmd/ergo:law:FixReachesMemberModuleFindings"]
+    },
+    {
+      "name": "cmd-ergo-fix-member-key-module-dropped",
+      "origin": "wf10 W-SELFHOST-FIX-MEMBER-MODULE-LINT",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeFix",
+      "from": "\t\t\t\tlet key = if f.Module != \"\" {",
+      "to": "\t\t\t\tlet key = if false && f.Module != \"\" {",
+      "rule": "A source-rule finding names the module its File is relative to, so two member modules that hold the same module-relative path keep two files and a fix computed for one is never applied to the other.",
+      "killers": ["compiler/cmd/ergo:law:FixReachesMemberModuleFindings"]
+    },
+    {
+      "name": "fix-skips-table-rows",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "workspaceFixes",
+      "from": "\t\tedits = edits.Concat(cuts)\n",
+      "to": "\t\tedits = edits.Concat(cuts[0:0])\n",
+      "rule": "Plain ergo fix applies the table-rows deletions.",
+      "killers": ["compiler/cmd/ergo:LintAndFixCmdHoldTableRows"]
+    },
+    {
+      "name": "ratchet-only-duplicate-func",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "groupRatchets",
+      "from": "\t\tif lint.RuleSeverity(conf, rule) == lint.SeverityOff || slices.Contains(ceilingRules, rule) {\n",
+      "to": "\t\tif rule != \"duplicate-func\" {\n",
+      "rule": "Each enabled workspace-reach rule keeps its own ratchet file.",
+      "killers": ["compiler/cmd/ergo:LintAndFixCmdHoldTableRows"]
+    },
+    {
+      "name": "ldf-path-run-records",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "groupRatchets",
+      "from": "\t\tif paths.Len() > 0 && was.Groups.Get(key) == option.None {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A run over paths the ratchet has no line for records nothing, and lint says nothing of a record for them.",
+      "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
+    },
+    {
+      "name": "ldf-arrival-unnamed",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "groupRatchets",
+      "from": "\t\t\tfor g in arrived {\n\t\t\t\thold.refusals = hold.refusals.Append(\"  \" + (if g.Similar { \"similar\" } else { \"exact\" }) + \": \" + g.Sites + \"; \" + g.Dest)\n\t\t\t}\n",
+      "to": "\t\t\tfor _ in arrived {\n\t\t\t}\n",
+      "rule": "A refusal names each arriving group by both sites and its destination.",
+      "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
+    },
+    {
+      "name": "ldf-copies-only-under-file-rules",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "RunLint",
+      "from": "let copiesOnly = wantWorkspace && lint.ReadsOnlyCopies(conf)",
+      "to": "let copiesOnly = wantWorkspace",
+      "rule": "Only a run whose rules read no tree past the Copies drops the trees: a file rule still sees its file.",
+      "killers": ["compiler/cmd/ergo:LintCmdStrictAndGateAndRulesAndInvalidConfig"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-parses-counted",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "func(n int, r lintPackageRead) int { n + r.Parses }",
+      "to": "func(n int, r lintPackageRead) int { n }",
+      "rule": "The load counts every file it parsed, so a warm run's 0 is a measured 0.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-store-read",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "readLintPackage",
+      "from": "let read = copystore.Read(copies, memo, driver.PackageDir(store, u), sources, fresh)",
+      "to": "let read = copystore.Read(copystore.None(), memo, driver.PackageDir(store, u), sources, fresh)",
+      "rule": "A copies-only lint reads its packages through the store it is given.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-never-saves",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "\tcopystore.Finish(kept)\n",
+      "to": "\n",
+      "rule": "A copies-only lint ends the module's file it wrote as it read, so the next lint is warm.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged", "compiler/cmd/ergo:law:WarmLintIsFreshLint"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-file-per-pattern",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "copystore.Load(copies, store.Root)",
+      "to": "copystore.Load(copies, store.Root+strings.Join(opts.Paths, \",\"))",
+      "rule": "The module's one file serves every pattern: lint ./a after lint hits.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-store-never-read",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "storedOf",
+      "from": "\tif run.Fresh {\n\t\treturn option.None\n\t}\n\tstoreGet(run.Store, key)",
+      "to": "\tif true || run.Fresh {\n\t\treturn option.None\n\t}\n\tstoreGet(run.Store, key)",
+      "rule": "A run with no edit answers every request from the store: it parses, loads and diagnoses nothing.",
+      "killers": ["compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-check-key-without-imports",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "typeCheck",
+      "from": "\t\t\tdepKeys = depKeys.Append(keyOf[int(d)])\n",
+      "to": "\t\t\tdepKeys = depKeys.Append(driver.PackagePath(store, d))\n",
+      "rule": "A package's check key holds its imports' keys: an edit in a checks every package that imports it.",
+      "killers": ["compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches", "compiler/cmd/ergo:law:CheckAllAgreesWithParts"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-stale-file-rewritten",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "formatOne",
+      "from": "\tif report.Revision(now) != s.Digest {\n",
+      "to": "\tif false && report.Revision(now) != s.Digest {\n",
+      "rule": "A file changed after the run read it keeps the editor's bytes and is reported STALE.",
+      "killers": ["compiler/cmd/ergo:CheckAllLeavesAFileChangedWhileItRan"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-ci-ignored",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "CIWrites",
+      "from": "\t\t\treturn v == \"\" || v == \"0\" || v == \"false\"\n",
+      "to": "\t\t\treturn true || v == \"\"\n",
+      "rule": "With CI set, check writes nothing and reports each unformatted file.",
+      "killers": ["compiler/cmd/ergo:law:CheckInCIReportsInsteadOfWriting"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-format-not-applied",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "prepareGroup",
+      "from": "\t\tif unformatted(run, cur) {\n",
+      "to": "\t\tif false && unformatted(run, cur) {\n",
+      "rule": "Check writes what ergo fmt writes: an unformatted file is rewritten, not left.",
+      "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-type-checked-text-dropped",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "prepareGroup",
+      "from": "\t\tif keep.Get(d.S.Path) == option.None {\n",
+      "to": "\t\tif true || keep.Get(d.S.Path) == option.None {\n",
+      "rule": "A file of the type-checked packages keeps its text and tree for the type check.",
+      "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts", "compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-silent-lint-fix-not-applied",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "SilentFixes",
+      "from": "let SilentFixes = []string{\"one-field-key\", \"duplicate-func\"}",
+      "to": "let SilentFixes = []string{\"duplicate-func\"}",
+      "rule": "Check applies a lint fix whose law keeps the meaning (one-field-key) and leaves what lint reports over the fixed tree.",
+      "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-store-torn-hit",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/cmd/ergo/checkstore.ergo",
+      "decl": "decodeCheckStore",
+      "from": "if bodyLen < 0 || hex.Encode(sha256.Sum(text[0:bodyLen])) != sum {",
+      "to": "if bodyLen < 0 {",
+      "rule": "A store file with a byte changed loads as no entries: a torn store is all misses, never a wrong hit.",
+      "killers": ["compiler/cmd/ergo:law:CheckStoreTornIsAllMisses"]
+    },
+    {
+      "name": "cai-store-never-saved",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/cmd/ergo/checkstore.ergo",
+      "decl": "SaveCheckStore",
+      "from": "if s.Path == \"\" || kept.Len() == 0 {",
+      "to": "if true {",
+      "rule": "A run that kept an entry writes the store file once; the next run reads it whole.",
+      "killers": ["compiler/cmd/ergo:CheckStoreSaveIsWholeOrOld"]
+    },
+    {
+      "name": "cai-lint-copies-unread",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "copiesHeld",
+      "from": "slices.Any(memo.Entries, func(e copystore.Entry) bool { e.Pkg == pkg && e.Key == key })",
+      "to": "slices.Any(memo.Entries, func(e copystore.Entry) bool { e.Pkg == pkg && e.Key == key && false })",
+      "rule": "Check's lint phase reads an unchanged package's copies from lint's store and parses none of its files.",
+      "killers": ["compiler/cmd/ergo:law:CheckAllLintParsesOnlyWhatAnEditReaches"]
+    },
+    {
+      "name": "cai-lint-copies-unsaved",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "saveCopies",
+      "from": "\t\tcopystore.Save(saveTo, entries)\n",
+      "to": "\t\tcopystore.Save(saveTo, []copystore.Entry{})\n",
+      "rule": "Check keeps the packages' copies it read in lint's store, so the next run after an edit reads them back.",
+      "killers": ["compiler/cmd/ergo:law:CheckAllLintParsesOnlyWhatAnEditReaches"]
+    },
+    {
+      "name": "check-all-in-one-check-moves-outside-its-type-check",
+      "origin": "wf10 CHECK-ALL-IN-ONE r4",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "CheckAll",
+      "from": "let moved = hoistEdits(hoists, workDir, keep)",
+      "to": "let moved = hoistEdits(hoists, workDir, slices.Fold(paths, Map[string, bool]{}, func(m Map[string, bool], p string) Map[string, bool] { m.Put(p, true) }))",
+      "rule": "ergo check moves duplicate functions only within the files its type check reads, never in lint's wider reach (a nested module).",
+      "killers": ["compiler/cmd/ergo:CheckMovesOnlyWhatItChecks"]
+    },
+    {
+      "name": "check-all-in-one-check-reports-the-hoist",
+      "origin": "wf10 CHECK-ALL-IN-ONE r4",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "SilentFixes",
+      "from": "let SilentFixes = []string{\"one-field-key\", \"duplicate-func\"}",
+      "to": "let SilentFixes = []string{\"one-field-key\"}",
+      "rule": "ergo check moves a group of exact copies itself instead of reporting it (the owner: a fixable finding is fixed, not reported).",
+      "killers": ["compiler/cmd/ergo:law:FixHoistKeepsMeaning"]
+    },
+    {
+      "name": "lint-layout-ceiling-ratchet-always-present",
+      "origin": "wf10 V-LINT-LAYOUT-CEILINGS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "ceilingRatchetAt",
+      "from": "\tcase fs.NotFound:\n\t\treturn false\n",
+      "to": "\tcase fs.NotFound:\n\t\treturn true\n",
+      "rule": "A ceiling ratchet is what asks for a rule's count: with no file the rule stays off, and reading a missing file as present counts every ceiling rule on every tree.",
+      "killers": [
+        "compiler/cmd/ergo:LintCmdHoldsCeilingOfDefaultOffRule"
+      ]
+    },
+    {
+      "name": "lint-layout-ceiling-enabled-at-off",
+      "origin": "wf10 V-LINT-LAYOUT-CEILINGS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "enableCeilings",
+      "from": "\t\t\tseverities[idx] = if ok && meta.Default != lint.SeverityOff { meta.Default } else { lint.SeverityWarning }",
+      "to": "\t\t\tseverities[idx] = if ok && meta.Default != lint.SeverityOff { lint.SeverityOff } else { lint.SeverityWarning }",
+      "rule": "A ratcheted rule is turned on at its own default severity, so its sites are counted.",
+      "killers": [
+        "compiler/cmd/ergo:LintCmdHoldsCeilingOfDefaultOffRule"
+      ]
+    },
+    {
+      "name": "lint-layout-ceiling-at-the-ceiling-fails",
+      "origin": "wf10 V-LINT-LAYOUT-CEILINGS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "holdCeilingsOn",
+      "from": "\t\tif n > ceiling {",
+      "to": "\t\tif n >= ceiling {",
+      "rule": "A rule's sites at its ceiling are held; only one above the ceiling fails the run.",
+      "killers": [
+        "compiler/cmd/ergo:LintCmdHoldsCeilingOfDefaultOffRule"
+      ]
+    },
+    {
+      "name": "cmd-ergo-mutants-checkinputs",
+      "origin": "wf10 V-MUTANTS-EMPTYCHECKINPUTS-FIX",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "prepareMutantInputs",
+      "from": "mutants.DeriveFiles(srcFiles, inputsOf[pidx])",
+      "to": "mutants.DeriveFiles(srcFiles, mutants.EmptyCheckInputs())",
+      "rule": "Deriving mutants checks a package with its imports' real inputs (their frozen stores, interfaces and loaded packages), so an imported failure the body returns is typed and the fails row keeps it, where the empty standalone tables derive a drop-fails mutant that cannot type-check.",
+      "killers": ["compiler/cmd/ergo:DerivedMutantsLoadImportedPackageInputs"]
+    },
+    {
+      "name": "cmd-ergo-build-another-road",
+      "origin": "wf10 SELFHOST-BUILD-ON-NB2",
+      "file": "compiler/cmd/ergo/native.ergo",
+      "decl": "nativeImage",
+      "from": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
+      "to": "\t_ = target\n\tbackend.Unlinked.Build(loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
+      "rule": "ergo build and run write exactly the image the direct backend (compiler/nb2/backend Direct) makes of the program the check loaded, never another road's output (here the unlinked object).",
+      "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"]
+    },
+    {
+      "name": "cmd-ergo-build-refusal-dropped",
+      "origin": "wf10 SELFHOST-BUILD-ON-NB2",
+      "file": "compiler/cmd/ergo/native.ergo",
+      "decl": "nativeImage",
+      "from": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
+      "to": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused:\n\t\treturn \"\"\n\t}\n",
+      "rule": "A program the direct backend refuses is refused by build and run with its text and exit 1, and no file is written; the refusal is never dropped into an exit 0.",
+      "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"]
+    },
+    {
+      "name": "nopre-fix-stdpkg-prefix-dropped",
+      "origin": "wf10 NOPRE-FIX-STDPKG",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "runQualifiedModePass",
+      "from": "\t\tstrings.TrimPrefix(pkgPath, stdPrefix)",
+      "to": "\t\tpkgPath",
+      "rule": "Qualified fix passes inside github.com/cevr/ergo/std/<p> receive <p> with the std module prefix cut off.",
+      "killers": ["compiler/cmd/ergo:law:RunQualifiedModePassRespectsStdPkg"]
+    },
+    {
+      "name": "cli-fix-doc-comments-writes-under-check",
+      "origin": "wf10 V-DOC-FIX-CLI",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeDocCommentFix",
+      "from": "\t\t\t\tif write {\n",
+      "to": "\t\t\t\tif true {\n",
+      "rule": "ergo fix --doc-comments --check (and --dry-run) reports the doc strings it would write and leaves every file as it was.",
+      "killers": ["compiler/cmd/ergo:FixDocStringsFlag"]
+    },
+    {
+      "name": "cmd-ergo-lint-law-test-decl-skips-unchecked-program",
+      "origin": "wf10 W-LINT-PRODUCT-LAW-NAMES-TEST-DECL",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "\t\t\tChecked:    !anyParseErr,\n",
+      "to": "\t\t\tChecked:    !anyParseErr && checkDiags.Len() == 0,\n",
+      "rule": "A check diagnostic in one package does not untype the units whose check found nothing: a product-file law naming a test-file declaration is counted and fails its ceiling even beside another package's error.",
+      "killers": ["compiler/cmd/ergo:law:LintCountsALawNamingATestDecl"]
+    },
+    {
+      "name": "cli-mutants-shared-cmds-merge-dropped",
+      "origin": "wf10 MUTANTS-READS-AND-MERGES-SHARED-COMMANDS",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "prepareMutantInputs",
+      "from": "\t\t\t\tledger = try mergeSharedOrFail(ledgerPath, ledger, shared)\n",
+      "to": "\t\t\t\tledger = mutants.StripSharedCommands(ledger, shared)\n",
+      "rule": "prepareMutantInputs merges the shared command table into every package ledger, so a shared command resolves there and a ledger redeclaring one fails exit 2.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCmdLoadsAndMergesSharedCommands"]
+    },
+    {
+      "name": "cli-mutants-shared-cmds-load-dropped",
+      "origin": "wf10 MUTANTS-READS-AND-MERGES-SHARED-COMMANDS",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "prepareMutantInputs",
+      "from": "\tlet shared = try loadSharedMutantCommands(workDir, store.Root)\n",
+      "to": "\tlet shared = []mutants.NamedCommand{}\n",
+      "rule": "prepareMutantInputs loads scripts/mutants/commands.json once at the top, so a malformed shared table fails exit 2 naming that file.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCmdLoadsAndMergesSharedCommands"]
+    },
+    {
+      "name": "cli-mutants-shared-cmds-upward-walk-dropped",
+      "origin": "wf10 MUTANTS-READS-AND-MERGES-SHARED-COMMANDS",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "findSharedAbove",
+      "from": "\t\tif parent == dir {\n\t\t\tdir = \"\"\n\t\t} else {\n\t\t\tdir = parent\n\t\t}\n",
+      "to": "\t\tif parent == dir {\n\t\t\tdir = \"\"\n\t\t} else {\n\t\t\tdir = \"\"\n\t\t}\n",
+      "rule": "The shared table is found at or above the working directory, so running from a package subdirectory still merges the repo's shared commands.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCmdLoadsAndMergesSharedCommands"]
+    },
+    {
+      "name": "lint-site-ratchet-count-only",
+      "origin": "wf10 MERGE-HOTSPOTS-LINT-CODES-AND-NAMED-RATCHETS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "holdCeilingsOn",
+      "from": "\t\tif unratchetedList.Len() > 0 {\n",
+      "to": "\t\tif n > held {\n",
+      "rule": "A site-list ratchet fails whenever any finding's site key is absent from the ratchet, even if total sites do not exceed the held count.",
+      "killers": ["compiler/cmd/ergo:NamedSiteRatchetReportsAddedSiteAndAllowsShrink"]
+    },
+    {
+      "name": "lint-site-ratchet-decl-dropped",
+      "origin": "wf10 MERGE-HOTSPOTS-LINT-CODES-AND-NAMED-RATCHETS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "canonicalSiteKey",
+      "from": "\tif f.Rule == \"with-at-entry\" {\n",
+      "to": "\tif false && f.Rule == \"with-at-entry\" {\n",
+      "rule": "with-at-entry sites carry canonical <file>:<DeclName> keys without line numbers.",
+      "killers": ["compiler/cmd/ergo:NamedSiteRatchetReportsAddedSiteAndAllowsShrink"]
+    },
+    {
+      "name": "cli-verify-cases-missing-cases-dir-accepted",
+      "origin": "ERGO-VERIFY-CASES-RUNS-GOLDEN-CASES-IN-ERGO",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "\tif casesDir == \"\" {\n",
+      "to": "\tif false {\n",
+      "rule": "ergo verify cases with no --cases is a usage error (exit 2), never a run with an empty cases directory.",
+      "killers": ["compiler/cmd/ergo:law:VerifyCasesJudgesStdoutStderrAndStatus"]
+    },
+    {
+      "name": "cli-verify-cases-verdict-inverted",
+      "origin": "ERGO-VERIFY-CASES-RUNS-GOLDEN-CASES-IN-ERGO",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "\t\tif !cases.VerdictPassed(v) {\n",
+      "to": "\t\tif cases.VerdictPassed(v) {\n",
+      "rule": "ergo verify cases returns 0 only when every case passes; a failed verdict fails the run and a passing verdict does not.",
+      "killers": ["compiler/cmd/ergo:law:VerifyCasesJudgesStdoutStderrAndStatus"]
+    },
+    {
+      "name": "cli-verify-cases-status-always-zero",
+      "origin": "ERGO-VERIFY-CASES-RUNS-GOLDEN-CASES-IN-ERGO",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "Status: uint32(res.Status),",
+      "to": "Status: uint32(0),",
+      "rule": "ergo verify cases judges the built program's exit status against expected.status; a non-zero status is a status mismatch, not a pass.",
+      "killers": ["compiler/cmd/ergo:law:VerifyCasesJudgesStdoutStderrAndStatus"]
+    },
+    {
+      "name": "cli-std-flag-unified-ignores-std",
+      "origin": "wf10 CLI-SUBCOMMANDS-AND-NB2-ACCEPT-STD-FLAG-THROUGH-STDROOT",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "ParseUnifiedOptions",
+      "from": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = val\n",
+      "to": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = \"\"\n",
+      "rule": "Every unified subcommand takes --std DIR: with std only at that folder, a lint of a program that imports std passes.",
+      "killers": [
+        "compiler/cmd/ergo:law:UnifiedSubcommandsHonorStdFlagAndInstalledLayout"
+      ]
+    },
+    {
+      "name": "cli-std-flag-build-ignores-std",
+      "origin": "wf10 CLI-SUBCOMMANDS-AND-NB2-ACCEPT-STD-FLAG-THROUGH-STDROOT",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "ParseBuildOptions",
+      "from": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = val\n",
+      "to": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = \"\"\n",
+      "rule": "ergo build takes --std DIR: with std only at that folder, a build of a program that imports std passes.",
+      "killers": [
+        "compiler/cmd/ergo:law:UnifiedSubcommandsHonorStdFlagAndInstalledLayout"
+      ]
+    },
+    {
+      "name": "cli-std-flag-test-ignores-std",
+      "origin": "wf10 CLI-SUBCOMMANDS-AND-NB2-ACCEPT-STD-FLAG-THROUGH-STDROOT",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "ParseTestOptions",
+      "from": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = val\n",
+      "to": "} else if name == \"--std\" {\n\t\t\t\t\topts.StdDir = \"\"\n",
+      "rule": "ergo test takes --std DIR: with std only at that folder, a test of a program that imports std passes.",
+      "killers": [
+        "compiler/cmd/ergo:law:UnifiedSubcommandsHonorStdFlagAndInstalledLayout"
+      ]
+    },
+    {
+      "name": "cmd-ergo-orphan-site-key-uses-file",
+      "origin": "wf10 DAILY-RIFF 2026-12-10 ORPHAN-PACKAGE-SITE-KEY-IS-THE-PACKAGE",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "canonicalSiteKey",
+      "from": "\tif f.Rule == \"orphan-package\" && strings.HasSuffix(relFile, \".ergo\") {\n",
+      "to": "\tif false && f.Rule == \"orphan-package\" && strings.HasSuffix(relFile, \".ergo\") {\n",
+      "rule": "An orphan-package site is the package's directory: the rule anchors the finding at the package's first file, so a file key renames the site whenever an added file sorts before that anchor.",
+      "killers": ["compiler/cmd/ergo:law:OrphanPackageRatchetKeyIsThePackage"]
+    },
+    {
+      "name": "cli-verify-hygiene-exit-zero-on-finding",
+      "origin": "LANG-COMPLETE-1209 LC-PORT-RESIDUE-AND-AGREEJUDGE-TO-ERGO",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "runVerifyHygiene",
+      "from": "\t\treturn 1\n",
+      "to": "\t\treturn 0\n",
+      "rule": "a checkout with a hygiene finding prints it and exits 1; a clean one prints nothing and exits 0.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cli-verify-hygiene-skips-glossary-wire",
+      "origin": "LANG-COMPLETE-1209 LC-PORT-RESIDUE-AND-AGREEJUDGE-TO-ERGO",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.GlossaryWireTerms(glossary))\n",
+      "to": "\thygieneAppendAll(&findings, hygiene.GlossaryStatusLabels(glossary))\n",
+      "rule": "the glossary's old wire terms are reported, so a term naming the construct by its old word fails the run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cli-verify-hygiene-skips-work-scripts",
+      "origin": "LANG-COMPLETE-1209 LC-PORT-RESIDUE-AND-AGREEJUDGE-TO-ERGO",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\tfor name in hygieneFiles(root, \"scripts\", \".sh\", false) {\n",
+      "to": "\tfor name in hygieneFiles(root, \"scripts\", \".zzz\", false) {\n",
+      "rule": "every scripts/*.sh file is judged by the work-registry rule, so a script that registers a work base without HOME fails the run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-doc-list-call-dropped",
+      "origin": "wf10 HYGIENE-DOC-RULES-HAVE-ERGO-TWINS-P5",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.DocListFindings(tracked, hygieneRead(hygieneAt(root, \"internal/residue/testdata/docs.txt\"))))\n",
+      "to": "",
+      "rule": "the document ledger rule is called over the tracked files, so a tracked Markdown document with no row of internal/residue/testdata/docs.txt fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cmd-ergo-version-prints-s6",
+      "origin": "wf10 GOFREE-VERSION-NAMES-THE-BUILD-NOT-DRIVER-S6",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "runVersion",
+      "from": "\t\tio.Stdout.Println(\"ergo \" + v)\n",
+      "to": "\t\tio.Stdout.Println(\"ergo selfhost (driver s6)\")\n",
+      "rule": "ergo version names the build's version from compiler/ergoversion (devel for a native image with no stamp) and --json carries the same string, never the s6 driver placeholder a Go-free build has no toolchain line for.",
+      "killers": ["compiler/cmd/ergo:VersionPrintsTheBuildsVersion"]
+    },
+    {
+      "name": "cmd-ergo-obs-exit-zero-falls-through",
+      "origin": "wf10 GOFREE-OBS-COMMAND-EXIT-ZERO-ENDS-MAIN",
+      "file": "compiler/cmd/ergo/main.ergo",
+      "decl": "main",
+      "from": "\t\ttry os.ExitStatus(code)\n\t\treturn\n",
+      "to": "\t\ttry os.ExitStatus(code)\n",
+      "rule": "After record, query, replay, bench and ps print and leave their own status, main ends with it: a 0 status does not fall through to RunHost, whose dispatcher answers the same arguments a second time (removed in v1, exit 2).",
+      "killers": ["command:obs-query-host"]
+    },
+    {
+      "name": "cmd-ergo-mutants-refused-nonzero-kills",
+      "origin": "wf10 GOFREE-MUTANTS-REFUSED-KILLER-IS-NOT-A-KILL",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantKillerAttempt",
+      "from": "\tlet killed = (res.Status == 1 || res.Status == 2) && mutantKillerFailedIn(name, res.Stdout)\n",
+      "to": "\tlet killed = res.Status != 0\n",
+      "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
+      "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
+    },
+    {
+      "name": "cmd-ergo-test-receipt-says-passed",
+      "origin": "wf10 ERGO-TEST-WRITES-A-RECEIPT",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "failReceiptEntry",
+      "from": "testexec.LawReceiptEntry{Run: rest[0:open], Status: \"refuted\",",
+      "to": "testexec.LawReceiptEntry{Run: rest[0:open], Status: \"tested\",",
+      "rule": "a law the self-hosted run printed as FAIL is recorded in the --receipt file as refuted, never as held",
+      "killers": ["compiler/cmd/ergo:law:TestReceiptRecordsTheRunsVerdicts"]
+    },
+    {
+      "name": "cmd-ergo-test-receipt-entry-dropped",
+      "origin": "wf10 ERGO-TEST-WRITES-A-RECEIPT",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "receiptEntriesOf",
+      "from": "\t\t\tout = out.Append(okReceiptEntry(line[3:line.Len()]))\n",
+      "to": "",
+      "rule": "each law the self-hosted run judged has its entry in the --receipt file",
+      "killers": ["compiler/cmd/ergo:law:TestReceiptRecordsTheRunsVerdicts"]
+    },
+    {
+      "name": "cmd-ergo-check-want-ignores-unexpected",
+      "origin": "wf10 GOFREE-CHECK-WANT-JUDGES-DIAGNOSTIC-FIXTURES",
+      "file": "compiler/cmd/ergo/want.ergo",
+      "decl": "wantDiffers",
+      "from": "\tif strings.Join(wanted, \" \") != strings.Join(have, \" \") {\n",
+      "to": "\tif have.Len() <= wanted.Len() && strings.Join(wanted, \" \") != strings.Join(have, \" \") {\n",
+      "rule": "ergo check --want fails a fixture with a diagnostic no // want marker names, printing FILE: want [...], got [CODE@LINE], exit 1",
+      "killers": ["compiler/cmd/ergo:law:CheckWantJudgesAFixtureByItsComments"]
+    },
+    {
+      "name": "cli-mutants-check-apply-decl-scope-dropped",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-APPLY-NAMES-ROWS-THAT-DO-NOT-APPLY",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantCheckApplyWhyIn",
+      "from": "\tlet _ = mutants.Locate(file, src, row.Decl, row.From) catch {\n",
+      "to": "\tlet _ = mutants.Locate(file, src, \"\", row.From) catch {\n",
+      "rule": "check-apply anchors a row's from inside the declaration it names, so a from that occurs once there and again elsewhere in the file still applies.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckApplyNamesEachRowThatDoesNotApply"]
+    },
+    {
+      "name": "cli-mutants-check-apply-ambiguous-reads-as-applied",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-APPLY-NAMES-ROWS-THAT-DO-NOT-APPLY",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantCheckApplyWhyIn",
+      "from": "\t\tcase mutants.Ambiguous as a:\n\t\t\t\"from found \" + strconv.Itoa(a.Count) + \" times\"\n",
+      "to": "\t\tcase mutants.Ambiguous as a:\n\t\t\tif a.Count > 1 {\n\t\t\t\t\"\"\n\t\t\t} else {\n\t\t\t\t\"from found once\"\n\t\t\t}\n",
+      "rule": "A row whose from occurs twice in its declaration does not apply exactly once, so check-apply names it.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckApplyNamesEachRowThatDoesNotApply"]
+    },
+    {
+      "name": "cli-mutants-check-apply-judges-instead-of-naming",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-APPLY-NAMES-ROWS-THAT-DO-NOT-APPLY",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "RunMutantsExec",
+      "from": "\tif opts.CheckApply {\n",
+      "to": "\tif false {\n",
+      "rule": "--check-apply judges nothing: it names the rows that do not apply before any scratch is staged and runs no program.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckApplyNamesEachRowThatDoesNotApply"]
+    },
+    {
+      "name": "cmd-ergo-gen-runs-still-a-stub",
+      "origin": "wf10 SELFHOST-GEN-RUNS-COMPILER-GEN",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"gen\", Help: \"gen rpc|cli [--check] DIR.OPTYPE\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunGen(args, workDir, environ, tooling.Self.Exe)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo gen directly to RunGen instead of falling through to the stub hook.",
+      "killers": ["compiler/cmd/ergo:law:GenWritesWhatGenDirGenerates"]
+    },
+    {
+      "name": "cmd-ergo-gen-runs-check-always-passes",
+      "origin": "wf10 SELFHOST-GEN-RUNS-COMPILER-GEN",
+      "file": "compiler/cmd/ergo/gen_cmd.ergo",
+      "decl": "RunGen",
+      "from": "\t\tif stale.Len() > 0 {\n",
+      "to": "\t\tif stale.Len() < 0 {\n",
+      "rule": "ergo gen --check exits 1 and names each stale file when a generated file differs from what the contract generates now.",
+      "killers": ["compiler/cmd/ergo:law:GenWritesWhatGenDirGenerates"]
+    },
+    {
+      "name": "cmd-ergo-diagnostics-answers-still-a-stub",
+      "origin": "wf10 SELFHOST-DIAGNOSTICS-ANSWERS-AS-CHECK",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"diagnostics\", Help: \"diagnostics [PATH] [--strict] [--json]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunDiagnostics(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo diagnostics to RunDiagnostics, whose report answers the same diagnostics ergo check finds, instead of falling through to the stub hook that printed pending backend cutover and exited 2.",
+      "killers": ["compiler/cmd/ergo:law:DiagnosticsPrintsWhatCheckFinds"]
+    },
+    {
+      "name": "cmd-ergo-diagnostics-answers-rewrites-files",
+      "origin": "wf10 SELFHOST-DIAGNOSTICS-ANSWERS-AS-CHECK",
+      "file": "compiler/cmd/ergo/check_cmd.ergo",
+      "decl": "RunDiagnostics",
+      "from": "\tlet read = CheckRun{..run, Write: false, Select: Selection{Format: false, Lint: true, Types: true}}\n",
+      "to": "\tlet read = CheckRun{..run, Write: true, Select: Selection{Format: true, Lint: true, Types: true}}\n",
+      "rule": "ergo diagnostics never rewrites a file: it runs no formatter and applies no lint fix, so an unformatted source it reports is left byte for byte.",
+      "killers": ["compiler/cmd/ergo:law:DiagnosticsPrintsWhatCheckFinds"]
+    },
+    {
+      "name": "cmd-ergo-test-filter-ignores-skip",
+      "origin": "wf10 TEST-FILTER-FLAGS-RUN-ON-THE-EVALUATOR",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "testCmdRun",
+      "from": "\tlet evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: opts.Skip, SkipLaw: opts.SkipLaw}\n",
+      "to": "\tlet evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: \"\", SkipLaw: opts.SkipLaw}\n",
+      "rule": "ergo test --skip leaves out the tests and laws whose qualified title or selection string matches, so the evaluator runs exactly the others.",
+      "killers": ["compiler/cmd/ergo:law:FilterFlagsSelectWhatTheEvaluatorRuns"]
+    },
+    {
+      "name": "cmd-ergo-work-runs-still-a-stub",
+      "origin": "wf10 SELFHOST-WORK-RUNS-THE-WORK-PROGRAM",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\t\tMeta: CommandRouteMeta{Name: \"work\", Help: \"work COMMAND [ARGS...]\"},\n",
+      "to": "\t\t\tMeta: CommandRouteMeta{Name: \"workx\", Help: \"work COMMAND [ARGS...]\"},\n",
+      "rule": "ergo work runs the work program beside the executable or on PATH with the arguments and its status; with the route renamed it falls to the stub hook, which answers pending backend cutover (exit 2) instead.",
+      "killers": ["compiler/cmd/ergo:law:WorkRunsTheWorkProgramWithItsStatus"]
+    },
+    {
+      "name": "cmd-ergo-mutants-exe-ignores-exe",
+      "origin": "wf10 GOFREE-MUTANTS-RUN-THE-RUNNING-EXECUTABLE",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "MutantExecCommand",
+      "from": "\tlet program = if exe == \"\" { \"ergo\" } else { exe }",
+      "to": "\tlet program = \"ergo\"",
+      "rule": "ergo mutants judges a mutant with the executable that runs it (RunMutantsExec's exe), never a stale ergo on the PATH; only an in-process run with no executable falls back to ergo.",
+      "killers": ["compiler/cmd/ergo:MutantsRunTheRunningExecutable"]
+    },
+    {
+      "name": "cmd-ergo-bind-c-still-a-stub",
+      "origin": "wf10 SELFHOST-BIND-C-RUNS-COMPILER-BINDC",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"bind\", Help: \"bind [-o DIR] PACKAGE...\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunBind(args, workDir)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "DispatchExec routes bind to RunBind; without the route ergo bind c falls to runStubHook, exits 2 with pending backend cutover, and writes no binding.",
+      "killers": ["compiler/cmd/ergo:BindCWritesTheBinding"]
+    },
+    {
+      "name": "cmd-ergo-bind-c-ignores-o",
+      "origin": "wf10 SELFHOST-BIND-C-RUNS-COMPILER-BINDC",
+      "file": "compiler/cmd/ergo/bind_cmd.ergo",
+      "decl": "bindErgoDest",
+      "from": "\tif out != \"\" {\n",
+      "to": "\tif out == \"\" {\n",
+      "rule": "-o DIR writes the checked binding under DIR/ergo.bind; without it the binding goes to the module root's ergo.bind.",
+      "killers": ["compiler/cmd/ergo:BindCWritesTheBinding"]
+    },
+    {
+      "name": "cmd-ergo-test-where-law-not-discovered",
+      "origin": "wf10 ERGO-TEST-REFINEMENT-LAW-HAS-ITS-DECLARED-NAME",
+      "file": "compiler/testexec/discover.ergo",
+      "decl": "discoverOnePackage",
+      "from": "\t\t\t\tif dense.Unpack(td.Where) != option.None && dense.Unpack(td.TypeParams) == option.None {\n",
+      "to": "\t\t\t\tif dense.Unpack(td.Where) == option.None && dense.Unpack(td.TypeParams) == option.None {\n",
+      "rule": "Discovery lists a refinement type T's where clause as the law TWhere, the name the evaluator runs it under; without it ergo test refuses the package (the evaluator runs an obligation the package does not declare under that name).",
+      "killers": ["compiler/cmd/ergo:ARefinementsLawIsAnsweredByName"]
+    },
+    {
+      "name": "cmd-ergo-code-callers-empty",
+      "origin": "wf10 SELFHOST-CODE-QUERIES-CHECKED-SOURCE-P1",
+      "file": "compiler/cmd/ergo/code_cmd.ergo",
+      "decl": "codeTablesOfProgram",
+      "from": "\t\tif e.How == \"call\" {\n",
+      "to": "\t\tif e.How == \"call\" && false {\n",
+      "rule": "A call edge of the checked program becomes a code.Call row of its caller's package, so the caller's calls answer holds the hop; with no call rows the answer is empty however many calls the source draws.",
+      "killers": ["compiler/cmd/ergo:law:CodeAnswersQueriesOverCheckedSource"]
+    },
+    {
+      "name": "cmd-ergo-inspect-deps-drops-imports",
+      "origin": "wf10 SELFHOST-INSPECT-API-MACHINE-DEPS",
+      "file": "compiler/cmd/ergo/inspect_cmd.ergo",
+      "decl": "inspectDepsText",
+      "from": "\t\t\tb.WriteString(\"  \" + p.Path + \": \" + needsText + \"\\n\")\n",
+      "to": "\t\t\tb.WriteString(\"  \" + needsText + \"\\n\")\n",
+      "rule": "ergo inspect deps names each package the loaded program reads, so a package the program imports appears in the text as it does in the JSON.",
+      "killers": ["compiler/cmd/ergo:InspectPrintsApiMachineAndDeps"]
+    },
+    {
+      "name": "cmd-ergo-graph-waves-ignore-imports",
+      "origin": "wf10 SELFHOST-GRAPH-EXPORT-CYCLES-WAVES-P1",
+      "file": "compiler/cmd/ergo/graph_cmd.ergo",
+      "decl": "runGraphWaves",
+      "from": "\tlet rawDeps = slices.Transform(lintIndices(pkgPaths.Len()), func(i int) []uint32 { slices.Transform(graph.Succ(lg.Graph, i), func(v int) uint32 { uint32(v) }) })\n",
+      "to": "\tlet rawDeps = slices.Transform(lintIndices(pkgPaths.Len()), func(i int) []uint32 { slices.Transform(slices.Filter(graph.Succ(lg.Graph, i), func(v int) bool { v < 0 }), func(v int) uint32 { uint32(v) }) })\n",
+      "rule": "waves schedules every package after the packages it imports (driver.ScheduleWaves over std codegraph's package level graph); ignoring the imports prints the packages in sorted load order, the always-drawn import chain p0->p1->p2->p3 included.",
+      "killers": ["compiler/cmd/ergo:law:GraphExportsCyclesAndWaves"]
+    },
+    {
+      "name": "cmd-ergo-graph-still-a-stub",
+      "origin": "wf10 SELFHOST-GRAPH-EXPORT-CYCLES-WAVES-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"graph\", Help: \"graph [--in DIR|DIR/...] export|cycles|waves [--json]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunGraph(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "ergo graph routes to RunGraph: `ergo graph` with no command names the missing command (export, cycles, waves) and exits 2, instead of reporting the backend cutover.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "cmd-ergo-inspect-still-a-stub",
+      "origin": "wf10 SELFHOST-GRAPH-EXPORT-CYCLES-WAVES-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"inspect\", Help: \"inspect [api|machine|deps|facts|copies|forms|rewrites|graph] ...\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunInspect(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "ergo inspect routes to RunInspect: `ergo inspect api DIR` answers the checked program's contracts instead of reporting the backend cutover.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "cmd-ergo-code-still-a-stub",
+      "origin": "wf10 SELFHOST-GRAPH-EXPORT-CYCLES-WAVES-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandHostRoutes",
+      "from": "\t\tCommandHostRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"code\", Help: \"code [--in DIR] [--json] COMMAND [ARGS...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {\n\t\t\t\tRunCodeHost(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "ergo code routes on the host route (commandHostRoutes) to RunCodeHost: the route table holds code beside dev, so with the route removed the route law finds one host route, and ergo code reaches the backend cutover stub.",
+      "killers": ["compiler/cmd/ergo:law:DispatchRouteTableCoversEveryActiveCommand"]
+    },
+    {
+      "name": "cmd-ergo-inspect-facts-still-a-stub",
+      "origin": "wf10 SELFHOST-INSPECT-FACTS-COPIES-FORMS-REWRITES",
+      "file": "compiler/cmd/ergo/inspect_cmd.ergo",
+      "decl": "RunInspect",
+      "from": "first == \"deps\" || first == \"facts\" {",
+      "to": "first == \"deps\" {",
+      "rule": "ergo inspect facts answers from the Ergo front end: each entry fact line as stage 0 prints it, then the line naming what this route does not answer, instead of the backend-cutover refusal.",
+      "killers": ["compiler/cmd/ergo:InspectPrintsFactsCopiesFormsAndRewrites"]
+    },
+    {
+      "name": "cmd-ergo-dev-session-ignores-env-mismatch",
+      "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P1",
+      "file": "compiler/cmd/ergo/dev_cmd.ergo",
+      "decl": "devAnswerOf",
+      "from": "\tif !slices.Equal(devEnvironment(req.Env), s.Env) {\n",
+      "to": "\tif false {\n",
+      "rule": "a dev request is served only in the daemon own filtered environment: a mismatched env is answered another environment and not served, never run as a check.",
+      "killers": ["compiler/cmd/ergo:law:DevAnswersMatchingCheckAndIdlesAfterInactivity"]
+    },
+    {
+      "name": "cmd-ergo-dev-session-idle-ignores-activity",
+      "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P1",
+      "file": "compiler/cmd/ergo/dev_cmd.ergo",
+      "decl": "devAnswerOf",
+      "from": "\tlet updated = devSession{..s, Last: now}\n",
+      "to": "\tlet updated = s\n",
+      "rule": "every handled dev request resets the idle clock: activity inside the idle span keeps the daemon alive past the original span, and it expires one span after the last request.",
+      "killers": ["compiler/cmd/ergo:law:DevAnswersMatchingCheckAndIdlesAfterInactivity"]
+    },
+    {
+      "name": "cmd-ergo-budget-runs-still-a-stub",
+      "origin": "wf10 SELFHOST-BUDGET-RUNS-A-COMMAND-UNDER-ITS-BUDGET-P3",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"budget\", Help: \"budget -- COMMAND [ARGS...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunBudget(args, workDir, environ)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo budget to RunBudget over compiler/budget so budgeted commands run in their decided CPU/memory scope instead of falling into the backend cutover stub.",
+      "killers": [
+        "compiler/cmd/ergo:law:BudgetRunsTheCommandInTheDecidedScope",
+        "compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"
+      ]
+    },
+    {
+      "name": "selftest-skip-law-drops-skip-line",
+      "origin": "wf10 SELF-TEST-SKIP-LAW-REPORTS-ITS-SKIP-AS-THE-GO-ROUTE",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackageStates",
+      "from": "\t\t\t} else if kind == eval.FnKindLaw && pats.SkipLaw != \"\" && SelectsLine(sel, noSkip, vName) {\n\t\t\t\tskipAt = skipAt.Append(ordered.Len())\n\t\t\t\tskipLines = skipLines.Append(\"skip law \" + pats.SkipLaw + \": --skip-law\")\n\t\t\t}\n",
+      "to": "\t\t\t} else if false && kind == eval.FnKindLaw && pats.SkipLaw != \"\" && SelectsLine(sel, noSkip, vName) {\n\t\t\t\tskipAt = skipAt.Append(ordered.Len())\n\t\t\t\tskipLines = skipLines.Append(\"skip law \" + pats.SkipLaw + \": --skip-law\")\n\t\t\t}\n",
+      "rule": "ergo test --skip-law NAME reports \"skip law NAME: --skip-law\" in the law's place and counts the skip in the summary line on PASS and FAIL.",
+      "killers": ["compiler/cmd/ergo:law:SkipLawReportsItsSkip"]
+    },
+    {
+      "name": "cmd-ergo-task-list-affected-lists-all",
+      "origin": "wf10 SELFHOST-TASK-LIST-READS-THE-TASK-TREE-P2",
+      "file": "compiler/cmd/ergo/task_cmd.ergo",
+      "decl": "RunTask",
+      "from": "\t\tlet records = taskRecordsOf(nodes, root)\n",
+      "to": "\t\tlet records = Map[string, task.LastRun]{}\n",
+      "rule": "ergo task --list --affected lists only the generators whose declared reads moved since the base (and those after them): dropping the declaration records makes every generator read as having no stored last run, so all of them are listed.",
+      "killers": ["compiler/cmd/ergo:law:TaskListNamesEachTaskOnce"]
+    },
+    {
+      "name": "hygiene-cmd-run-dir-call-dropped",
+      "origin": "wf10 HYGIENE-CHECK-REPO-WIRES-PATH-AND-MAP-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.RunDirFindings(tracked))\n",
+      "to": "",
+      "rule": "the run-directory rule is called over the tracked files, so a tracked tmp/ path fails the hygiene run as a run artifact.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-ratchet-call-dropped",
+      "origin": "wf10 HYGIENE-CHECK-REPO-WIRES-PATH-AND-MAP-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.RatchetAndCountTestFindings(ratchetFiles))\n",
+      "to": "",
+      "rule": "the ratchet and count-named test rule is called over tracked .ratchet and non-testdata .ergo files, so a count-named test in a compiler file fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cmd-ergo-check-want-two-codes-read-as-one",
+      "origin": "wf10 CHECK-WANT-FIXTURES-RUN-IN-THE-ERGO-CLI",
+      "file": "compiler/cmd/ergo/want.ergo",
+      "decl": "markerTail",
+      "from": "\t\tif pos+1 < rest.Len() && rest[pos] == byte(32) && codeEnd(rest, pos+1) > 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "a // want CODE CODE marker wants both codes on its line, so a fixture with two diagnostics there passes and one with only the first fails",
+      "killers": ["compiler/cmd/ergo:law:CheckWantHoldsMarkersAndDiagnosticsEqual"]
+    },
+    {
+      "name": "cmd-ergo-check-want-quoted-text-unchecked",
+      "origin": "wf10 CHECK-WANT-FIXTURES-RUN-IN-THE-ERGO-CLI",
+      "file": "compiler/cmd/ergo/want.ergo",
+      "decl": "wantDiffers",
+      "from": "\t\tif held.Len() == 0 {\n",
+      "to": "\t\tif held.Len() < 0 {\n",
+      "rule": "a // want CODE \"text\" marker fails its fixture when no message on its line holds the text: line N: no message there holds \"text\"",
+      "killers": ["compiler/cmd/ergo:law:CheckWantHoldsMarkersAndDiagnosticsEqual"]
+    },
+    {
+      "name": "cmd-ergo-arm64-links-the-amd64-runtime",
+      "origin": "bite-1 ERGO-BUILD-PLATFORM-LINUX-ARM64-LINKS-AND-RUNS r1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "prebuiltFor",
+      "from": "\tcase emit.LinuxArm64:\n\t\tnativert.PrebuiltLinuxArm64()\n",
+      "to": "\tcase emit.LinuxArm64:\n\t\tnativert.PrebuiltLinuxAmd64()\n",
+      "rule": "ergo build --platform linux/arm64 links nativert's prebuilt linux/arm64 runtime, never the amd64 one.",
+      "killers": ["compiler/cmd/ergo:law:BuildPlatformPicksItsRuntimeAndMachine"]
+    },
+    {
+      "name": "cmd-ergo-get-resolves-still-a-stub",
+      "origin": "wf10 SELFHOST-GET-RESOLVES-WITHOUT-GO",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"get\", Help: \"get MODULE[@VERSION]...\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunGet(args, workDir, environ)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "ergo get is routed to the self-hosted RunGet before LookupCommand reaches runStubHook, so a get resolves, fetches and locks instead of printing pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:law:GetLocksWhatItFetched"]
+    },
+    {
+      "name": "cmd-ergo-get-resolves-lock-skips-digest",
+      "origin": "wf10 SELFHOST-GET-RESOLVES-WITHOUT-GO",
+      "file": "compiler/cmd/ergo/get_cmd.ergo",
+      "decl": "Load",
+      "from": "\tif lockedHere && held.Sum != sum {\n",
+      "to": "\tif lockedHere && held.Sum != held.Sum {\n",
+      "rule": "a module ergo.lock pins is refused when the bytes fetched hash to another h1: than the lock's line, so a flipped served byte never reaches the store or the lock.",
+      "killers": ["compiler/cmd/ergo:law:GetLocksWhatItFetched"]
+    },
+    {
+      "name": "cmd-ergo-test-stored-cases-skipped",
+      "origin": "wf10 ERGO-TEST-REPLAYS-STORED-CASES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "storedCasesOf",
+      "from": "\t\tif samples.Len() == 0 {\n\t\t\tcontinue\n",
+      "to": "\t\tif true {\n\t\t\tcontinue\n",
+      "rule": "ergo test hands each wanted law its ergo.cases tapes, so the evaluator replays a stored case before its draws and a stored counterexample fails the law at case 0, as stage 0 does.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "cmd-ergo-mutants-pkgrel-dot",
+      "origin": "wf10 MUTANTS-ERGO-RUNS-A-KILLER-IN-THE-KILLERS-PACKAGE-P2",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "MutantExecCommand",
+      "from": "\tlet program = if exe == \"\" { \"ergo\" } else { exe }\n\texec.New(program, []string{\"test\", \"--fresh\", \"-k\", filterPat, pkgArg}).WithDir(scratchModuleDir)\n",
+      "to": "\tlet program = if exe == \"\" { \"ergo\" } else { exe }\n\texec.New(program, []string{\"test\", \"--fresh\", \"-k\", filterPat, \".\"}).WithDir(scratchModuleDir)\n",
+      "rule": "ergo mutants runs a killer as test --fresh -k FILTER ./PKGREL in the scratch module root (\".\" only for the module package itself), so a same-package killer sees its package and a sibling-package killer runs in the sibling, never always \".\" in a flat folder",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerRunsInTheKillersPackage"]
+    },
+    {
+      "name": "cmd-ergo-mutants-skip-restore",
+      "origin": "wf10 MUTANTS-ERGO-RUNS-A-KILLER-IN-THE-KILLERS-PACKAGE-P2",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "restoreMutantScratchFile",
+      "from": "\tfs.Writes.WriteFile(scratchFile, origSrc)",
+      "to": "\tfs.Writes.WriteFile(scratchFile, \"\")",
+      "rule": "after a mutant row — a kill, a survivor, a refused killer run or an outside-module killer — the staged file holds the original FileSrcs source again before the next row writes its mutation or the run removes the scratch module root",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerRunsInTheKillersPackage"]
+    },
+    {
+      "name": "cmd-ergo-darwin-links-the-linux-runtime",
+      "origin": "bite-1 ERGO-BUILD-ON-A-MAC-RUNS-HELLO r1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "prebuiltFor",
+      "from": "\t\tnativert.PrebuiltDarwinArm64()\n",
+      "to": "\t\tnativert.PrebuiltLinuxArm64()\n",
+      "rule": "a darwin/arm64 build links the darwin/arm64 runtime table: the Mach-O linker refuses ELF runtime objects, so the written image is never a Mach-O the Mac can run",
+      "killers": ["compiler/cmd/ergo:law:BuildPlatformPicksItsRuntimeAndMachine"]
+    },
+    {
+      "name": "cmd-ergo-test-second-tier-never-asked",
+      "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "testCmdRun",
+      "from": "\t\t\tif names.Len() == 0 {\n",
+      "to": "\t\t\tif names.Len() >= 0 {\n",
+      "rule": "ergo test asks the nb2 runner for the obligations the evaluator leaves undecided and answers them instead of refusing every undecided package, so a member law and a law calling an effectful function hold with exit 0.",
+      "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
+    },
+    {
+      "name": "cmd-ergo-test-second-tier-reruns-decided",
+      "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "testCmdRun",
+      "from": "\t\t\tlet ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names), testCmdCacheRoot(environ), effSeed) catch {\n",
+      "to": "\t\t\tlet ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), \"\", testCmdCacheRoot(environ), effSeed) catch {\n",
+      "rule": "the nb2 runner is asked only for the obligations the evaluator left undecided, so an obligation the evaluator decided is printed once, not again by the runner.",
+      "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
+    },
+    {
+      "name": "cmd-ergo-task-runs-still-a-stub",
+      "origin": "wf10 SELFHOST-TASK-RUNS-A-TASK-AND-ITS-VERDICT",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"task\", Help: \"task --list [--json] [DIR] | task gen [--check] [--fresh] [NAME...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunTask(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo task TASK to RunTask before LookupCommand can fall to the stub hook, so a task runs its command and prints its verdict report instead of the pending backend cutover line with exit 2.",
+      "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
+    },
+    {
+      "name": "cmd-ergo-task-runs-verdict-key-ignores-inputs",
+      "origin": "wf10 SELFHOST-TASK-RUNS-A-TASK-AND-ITS-VERDICT",
+      "file": "compiler/task/run.ergo",
+      "decl": "SnapshotParts",
+      "from": "\t\t\tparts = parts.Append(VerdictKeyPart{Name: \"file \" + rel, Digest: hex.Encode(sha256.Sum(text))})\n",
+      "to": "\t\t\tparts = parts.Append(VerdictKeyPart{Name: \"file \" + rel, Digest: hex.Encode(sha256.Sum(text[0:0]))})\n",
+      "rule": "a step's verdict key carries every file's content digest in the tree, so editing a file under the task changes the key and the task runs again instead of replaying the stored pass.",
+      "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
+    },
+    {
+      "name": "cmd-ergo-task-list-still-a-stub",
+      "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"task\", Help: \"task --list [--json] [DIR] | task gen [--check] [--fresh] [NAME...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunTask(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "ergo task is routed to the self-hosted RunTask before LookupCommand reaches runStubHook, so task --list --json answers the graph instead of printing pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "cmd-ergo-dev-still-a-stub",
+      "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandHostRoutes",
+      "from": "\t\t\tMeta: CommandRouteMeta{Name: \"dev\", Help: \"dev [DIR] [--idle DURATION]\"},\n",
+      "to": "\t\t\tMeta: CommandRouteMeta{Name: \"devx\", Help: \"dev [DIR] [--idle DURATION]\"},\n",
+      "rule": "ergo dev is routed to the self-hosted RunDev in DispatchHost, the entry chain holding Ambient (a test never holds Ambient, so no test can call it), before DispatchExec's LookupCommand reaches runStubHook, so a built ergo dev --idle 0s is RunDev's usage refusal instead of printing pending backend cutover.",
+      "killers": ["command:dev-route"]
+    },
+    {
+      "name": "cmd-ergo-mutants-check-touched-no-killer-passes",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-TOUCHED-JUDGES-ROWS-OF-CHANGED-FILES",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\t\tInvalidReason: \"no killer\",\n\t\t\tSkippedReason: \"\",\n",
+      "to": "\t\t\tInvalidReason: \"\",\n\t\t\tSkippedReason: \"no killer\",\n",
+      "rule": "a kept row with no named killer fails --check-touched (prints no killer and exits 1), never a skipped row that passes.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+    },
+    {
+      "name": "cmd-ergo-mutants-check-touched-star-fallback",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-TOUCHED-JUDGES-ROWS-OF-CHANGED-FILES",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\tlet killersToRun = if namedOnly {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
+      "to": "\tlet killersToRun = if item.Killers.Len() > 0 {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
+      "rule": "--check-touched judges a kept row by its named killers only: it never falls back to the package's '*' killer for a row with no named killer.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+    },
+    {
+      "name": "cmd-ergo-tsmap-maps-still-a-stub",
+      "origin": "wf10 SELFHOST-TSMAP-MAPS-A-TS-PROJECT",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\t\tMeta: CommandRouteMeta{Name: \"tsmap\", Help: \"tsmap [--emit-js FILE.ergo]\"},\n",
+      "to": "\t\t\tMeta: CommandRouteMeta{Name: \"tsmap-retired\", Help: \"tsmap [--emit-js FILE.ergo]\"},\n",
+      "rule": "ergo tsmap is routed to RunTsmap before LookupCommand reaches runStubHook, so --emit-js FILE prints the file's projection instead of pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:law:TsmapMapsAPositionBothWays"]
+    },
+    {
+      "name": "cmd-ergo-tsmap-maps-off-by-one-column",
+      "origin": "wf10 SELFHOST-TSMAP-MAPS-A-TS-PROJECT",
+      "file": "compiler/tsproj/project.ergo",
+      "decl": "writeName",
+      "from": "\t\t\tunits(g.source[0:pos], g.options.Encoding),\n",
+      "to": "\t\t\tunits(g.source[0:pos+1], g.options.Encoding),\n",
+      "rule": "a projected name's mapping starts at the name's own byte in the Ergo file, so a position inside it maps to the TypeScript name and back to itself.",
+      "killers": ["compiler/cmd/ergo:law:TsmapMapsAPositionBothWays"]
+    },
+    {
+      "name": "cmd-ergo-test-emitted-reads-the-interpreter",
+      "origin": "wf10 ERGO-TEST-EMITTED-RUNS-ONE-NATIVE-TEST-IMAGE",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "testCmdEmittedPackage",
+      "from": "\tlet runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host}\n",
+      "to": "\tlet runner = laws.NativeImageRunner{NativeDir: \"\", RuntimeObjs: [][]byte{}, Seed: seed, Host: host}\n",
+      "rule": "--emitted hands the native judge a work folder and the prebuilt runtime so the package's tests and laws link and run native images, never reading the interpreter's verdict without running an image.",
+      "killers": ["compiler/cmd/ergo:EmittedRunsOneNativeTestImage"]
+    },
+    {
+      "name": "cmd-ergo-lib-ts-drops-last-symbol",
+      "origin": "wf10 TSFFI-BINDS-THE-NATIVE-SHARED-OBJECT",
+      "file": "compiler/tsffi/contract.ergo",
+      "decl": "EmitBunFFI",
+      "from": "\tfor fn in 0..int(FuncCount(c)) {\n",
+      "to": "\tfor fn in 0..(int(FuncCount(c)) - 1) {\n",
+      "rule": "the bun:ffi loader declares every exported function of the contract, so dropping the last symbol leaves an exported header function without its FFI binding and the law catches it.",
+      "killers": ["compiler/cmd/ergo:law:TheTsBindingNamesEachExportedSymbol"]
+    },
+    {
+      "name": "cmd-ergo-task-gen-still-a-stub",
+      "origin": "wf10 SELFHOST-TASK-GEN-RUNS-THE-GENERATORS",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"task\", Help: \"task --list [--json] [DIR] | task gen [--check] [--fresh] [NAME...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunTask(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo task to RunTask before LookupCommand reaches the stub hook, so task gen runs the module's generators instead of printing pending backend cutover with exit 2.",
+      "killers": ["compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
+    },
+    {
+      "name": "cmd-ergo-task-gen-check-never-stale",
+      "origin": "wf10 SELFHOST-TASK-GEN-RUNS-THE-GENERATORS",
+      "file": "compiler/task/gen.ergo",
+      "decl": "genExecute",
+      "from": "\t\t\tif freshDigest != have {\n",
+      "to": "\t\t\tif false && freshDigest != have {\n",
+      "rule": "task gen --check compares each freshly written output's digest with the tree's and names a differing file with exit 1, so disabling the comparison would let a stale output pass check.",
+      "killers": ["compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
+    },
+    {
+      "name": "cmd-ergo-lib-archive-writes-go-module",
+      "origin": "wf10 NB2-BUILD-LIB-WRITES-A-NATIVE-ARCHIVE-AND-HEADER-P3",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "runBuildCore",
+      "from": "\t\t\ttestexec.EmittedFile{Path: \"lib\" + plan.TargetName + \".a\", Content: lib.Archive.Text()},\n\t\t\ttestexec.EmittedFile{Path: \"include/\" + plan.TargetName + \".h\", Content: lib.Header},\n",
+      "to": "\t\t\ttestexec.EmittedFile{Path: \"go.mod\", Content: \"module \" + plan.TargetName + \"\\n\"},\n\t\t\ttestexec.EmittedFile{Path: plan.TargetName + \".go\", Content: \"package \" + plan.TargetName + \"\\n/*\\n\" + lib.Header + \"*/\\n\"},\n",
+      "rule": "ergo build --lib writes the direct backend's static archive lib<name>.a and its C header include/<name>.h, never a Go module (go.mod and <name>.go).",
+      "killers": ["compiler/cmd/ergo:law:BuildLibWritesANativeArchiveAndHeader"]
+    },
+    {
+      "name": "cmd-ergo-mutants-killer-run-unbounded",
+      "origin": "wf10 MUTANTS-ERGO-BOUNDS-EACH-KILLER-RUN",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\tlet cmd = bound.Wrap(mutantExecCommandFor(exe, scratchModuleDir, pkgArg, filterPat))\n",
+      "to": "\t\tlet cmd = mutantExecCommandFor(exe, scratchModuleDir, pkgArg, filterPat)\n",
+      "rule": "every killer run carries the run's bound (RLIMIT_DATA by ulimit -d and the deadline by timeout), never a bare ergo test that can exhaust the host or hang",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerRunIsBoundedAndAKilledRunIsUnjudged"]
+    },
+    {
+      "name": "cmd-ergo-mutants-unjudged-exits-one",
+      "origin": "wf10 MUTANTS-ERGO-BOUNDS-EACH-KILLER-RUN",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "RunMutantsExec",
+      "from": "\tif unjudged > 0 {\n\t\treturn 2\n\t}\n",
+      "to": "\tif false {\n\t\treturn 2\n\t}\n",
+      "rule": "a row a killer run left unjudged (refused, at its deadline, killed by a signal or the memory bound) fails ergo mutants with exit 2, the run itself failed, never exit 0 or 1 as a judged run",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerRunIsBoundedAndAKilledRunIsUnjudged"]
+    },
+    {
+      "name": "cmd-ergo-task-runs-failed-step-dependents-run",
+      "origin": "wf10 ERGO-CLI-TASK-RUNS-GEN-AND-NAMED-TASKS",
+      "file": "compiler/task/run.ergo",
+      "decl": "RunVerdicts",
+      "from": "\t\tlet blocked = VerdictBlocked(s.After, rep.Steps, mode.Fresh)\n",
+      "to": "\t\tlet blocked = \"\"\n",
+      "rule": "a step whose prerequisite failed or was blocked does not run: clearing VerdictBlocked lets every dependent step run after a failed one.",
+      "killers": ["compiler/cmd/ergo:law:TaskRunsStepsInOrderAndNamesEachFailure"]
+    },
+    {
+      "name": "cmd-ergo-task-runs-fresh-replays-stored-pass",
+      "origin": "wf10 ERGO-CLI-TASK-RUNS-GEN-AND-NAMED-TASKS",
+      "file": "compiler/task/run.ergo",
+      "decl": "RunVerdicts",
+      "from": "\t\tif kept && !mode.Fresh {\n",
+      "to": "\t\tif kept {\n",
+      "rule": "a stored pass is replayed only without --fresh: dropping the fresh check serves a kept pass under --fresh instead of running the step again.",
+      "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
+    },
+    {
+      "name": "hygiene-cmd-spec-status-call-dropped",
+      "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "hygieneSpecStatusRule",
+      "from": "\t\thygieneAppendAll(out, hygiene.SpecStatusFindings(statusJSON, files, allow, exists))\n",
+      "to": "\t\tlet _ = files\n\t\tlet _ = exists\n",
+      "rule": "the spec-status rule is called over docs/spec/status.json and docs/spec/*.md, so a missing witness test fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-spec-citations-call-dropped",
+      "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "hygieneSpecCiteRules",
+      "from": "\t\thygieneAppendAll(out, hygiene.SpecCitationFindings(srcNames, srcTexts, specs, allow, citesRel))\n",
+      "to": "\t\tlet _ = allow\n",
+      "rule": "the spec-citations rule is called over tracked .go and .ergo sources, so a dangling spec citation fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-spec-items-cited-call-dropped",
+      "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "hygieneSpecCiteRules",
+      "from": "\t\thygieneAppendAll(out, hygiene.SpecItemsCitedFindings(srcNames, srcTexts, specs, uncitedText))\n",
+      "to": "\t\tlet _ = uncitedText\n",
+      "rule": "the spec-items-cited rule is called over docs/spec/*.md and tracked sources, so an uncited numbered spec item fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-issue-refs-call-dropped",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS r2",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "hygieneTextScans",
+      "from": "\t\thygieneAppendAll(out, hygiene.IssueRefFindings(issueFiles, linksText, tagsNow, hygieneMirrored(tagsNow)))\n",
+      "to": "",
+      "rule": "the issue-reference rule is called over tracked text files, so an unallowed issue link fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-row-residue-call-dropped",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS r2",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "hygieneTextScans",
+      "from": "\t\tlet found = hygiene.RowResidueFindings(rowFiles, allowText, rowRel)\n\t\tif !fix {\n\t\t\thygieneAppendAll(out, found)\n",
+      "to": "\t\tlet found = hygiene.RowResidueFindings(rowFiles, allowText, rowRel)\n\t\tif !fix {\n\t\t\tlet _ = found\n",
+      "rule": "the row-residue rule is called over tracked text files, so an uncovered comma capability row fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cmd-ergo-task-gen-check-names-unasked-gen",
+      "origin": "wf10 ERGO-CLI-TASK-GEN-CHECK-NAMES-A-STALE-GENERATED-FILE",
+      "file": "compiler/cmd/ergo/task_cmd.ergo",
+      "decl": "taskNodesOf",
+      "from": "\t\tif names.Len() > 0 && want.Get(g.Name) != (option.Some[bool]{Value: true}) {\n",
+      "to": "\t\tif false && names.Len() > 0 && want.Get(g.Name) != (option.Some[bool]{Value: true}) {\n",
+      "rule": "ergo task gen --check NAME runs only the generators named, never reporting a stale file of an unasked generator; dropping the NAME filter includes every gen line node.",
+      "killers": ["compiler/cmd/ergo:law:TaskGenCheckNamesAGeneratedFileThatDiffers"]
+    },
+    {
+      "name": "cmd-ergo-task-gen-check-overwrites-tree",
+      "origin": "wf10 ERGO-CLI-TASK-GEN-CHECK-NAMES-A-STALE-GENERATED-FILE",
+      "file": "compiler/task/gen.ergo",
+      "decl": "genExecute",
+      "from": "\t\t\tif check && !inCopy {\n",
+      "to": "\t\t\tif false && check && !inCopy {\n",
+      "rule": "ergo task gen --check runs a miss in a scratch copy of the tree and never rewrites the tree's own file; skipping the copy lets --check overwrite the tree.",
+      "killers": ["compiler/cmd/ergo:law:TaskGenCheckNamesAGeneratedFileThatDiffers", "compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
+    },
+    {"name": "hygiene-cmd-moved-paths-call-dropped", "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS r2", "file": "compiler/cmd/ergo/hygiene_cmd.ergo", "decl": "hygieneMovedRule", "from": "\t\thygieneAppendAll(out, hygiene.MovedPathFindings(text, hygieneMovedAt, trees))\n", "to": "\t\tlet _ = trees\n", "rule": "the moved-path rule is called over downstream/moved and the head trees, so a downstream/moved row while movedAt is unset fails the hygiene run.", "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
+    {
+      "name": "hygiene-cmd-dodfloor-call-dropped",
+      "origin": "wf10 HYGIENE-COMPILER-SOURCE-RULES-HAVE-ERGO-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "hygieneDodFloor",
+      "from": "\t\thygieneAppendAll(out, hygiene.DodFloorFindings(module, compilerFiles))\n",
+      "to": "\t\tlet _ = module\n",
+      "rule": "the DoD static floor rule is called over the compiler's non-testdata .ergo files, so a fat field, a pointer-keyed map or a per-node scratch allocation in compiler/ fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-pointer-maps-call-dropped",
+      "origin": "wf10 HYGIENE-COMPILER-SOURCE-RULES-HAVE-ERGO-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.PointerKeyedMapFindings(\"compiler\", compilerFiles))\n",
+      "to": "",
+      "rule": "the compiler map-key rule is called over the compiler's non-testdata .ergo files, so a Map keyed by a record, union, borrow or dense id in compiler/ fails the hygiene run with its file:line:col finding.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {"name":"mutants-cmd-non-ergo-row-counted-as-invalid","origin":"wf10 MUTANTS-ROWS-OF-NON-ERGO-FILES-STAY-ON-THE-GO-RUNNER","file":"compiler/cmd/ergo/mutants_cmd.ergo","decl":"mutantRowIsErgo","from":"\tstrings.HasSuffix(row.File, \".ergo\")\n","to":"\ttrue\n","rule":"A ledger row whose file is not .ergo is the Go runner's: the Ergo runner skips it (counted skipped, reason naming the Go runner) and leaves it out of --list, --check-apply and --check-touched; treating every row as .ergo schedules the C/C++/shell/TypeScript row and reports it invalid.","killers":["compiler/cmd/ergo:law:MutantsNonErgoRowsAreSkippedForTheGoRunner"]},
+    {
+      "name": "cmd-ergo-mutants-examples-build-fail-not-killed",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-EXAMPLES-KILLERS-BY-RECORDED-CASES",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "\t\tremoveQuietly(scratchBin)\n\t\tif bound.Memory != uint64(0) || bound.DeadlineSecs != 0 {\n\t\t\tif buildRes.Status != 1 {\n\t\t\t\treturn buildRes.Status\n\t\t\t}\n\t\t}\n\t\treturn 1\n\t}\n\tlet mut allPassed = true\n",
+      "to": "\t\tremoveQuietly(scratchBin)\n\t\tif bound.Memory != uint64(0) || bound.DeadlineSecs != 0 {\n\t\t\tif buildRes.Status != 1 {\n\t\t\t\treturn buildRes.Status\n\t\t\t}\n\t\t}\n\t\treturn 0\n\t}\n\tlet mut allPassed = true\n",
+      "rule": "a failed build of an example program kills the mutant row: ergo verify cases returns 1 when the build fails, never a passing 0.",
+      "killers": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"]
+    },
+    {
+      "name": "cmd-ergo-mutants-examples-case-ignored",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-EXAMPLES-KILLERS-BY-RECORDED-CASES",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "\t\t\tif c.Name == onlyCase {\n\t\t\t\tmatching = matching.Append(c)\n",
+      "to": "\t\t\tif true {\n\t\t\t\tmatching = matching.Append(c)\n",
+      "rule": "an examples killer naming CASE runs only that recorded case; the other cases do not judge the mutant row.",
+      "killers": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"]
+    },
+    {
+      "name": "cmd-ergo-mutants-go-test-killer-runs-filter",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-EXAMPLES-KILLERS-BY-RECORDED-CASES",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantParseKiller",
+      "from": "\tif !mutantKillerPackageIsErgo(workDir, parsed.Pkg) {\n\t\treturn other\n\t}\n",
+      "to": "\tif false {\n\t\treturn other\n\t}\n",
+      "rule": "a Go-test killer names another runner's test and leaves the row unjudged (the run exits 1); it is never run as an Ergo test -k filter.",
+      "killers": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"]
+    },
+    {
+      "name": "cmd-ergo-conform-judges-stops-after-first-event",
+      "origin": "wf10 SELFHOST-CONFORM-JUDGES-A-TRACE-P1",
+      "file": "compiler/cmd/ergo/conform_cmd.ergo",
+      "decl": "RunConform",
+      "from": "\tlet (entry, refused) = conformCmdSource(parsed, opts.Machine, trace, opts.Hidden, opts.Stutter, opts.Limit)\n",
+      "to": "\tlet (entry, refused) = conformCmdSource(parsed, opts.Machine, strings.Split(trace, \"\\n\")[0]+\"\\n\", opts.Hidden, opts.Stutter, opts.Limit)\n",
+      "rule": "the judge reads the whole trace: handing it the first line alone conforms a trace whose first rejected step is a later line.",
+      "killers": ["compiler/cmd/ergo:law:conformCmdJudge.ConformFindsTheFirstRejectedStep"]
+    },
+    {
+      "name": "cmd-ergo-conform-judges-still-a-stub",
+      "origin": "wf10 SELFHOST-CONFORM-JUDGES-A-TRACE-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandRoutes",
+      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"conform\", Help: \"conform [DIR] --machine M --trace FILE\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunConform(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo conform and ergo verify conform to RunConform, whose judge reads the trace and reports the first rejected line, instead of falling through to the stub hook that exits 2 with pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesConformAndVerifyConform"]
+    },
+    {
+      "name": "dispatch-route-table-omits-dev-and-task",
+      "origin": "wf10 DISPATCH-IS-A-ROUTE-TABLE",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "commandHostRoutes",
+      "from": "\t[]CommandHostRoute{\n\t\tCommandHostRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"dev\", Help: \"dev [DIR] [--idle DURATION]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {\n\t\t\t\tRunDev(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n\t\tCommandHostRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"code\", Help: \"code [--in DIR] [--json] COMMAND [ARGS...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {\n\t\t\t\tRunCodeHost(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n\t\tCommandHostRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"test\", Help: \"test [PATH...] [-k PATTERN] [--skip PATTERN] [--fresh] [-j N] [--seed N] [--json]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {\n\t\t\t\tRunTestExecHost(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n\t}\n",
+      "to": "\t[]CommandHostRoute{}\n",
+      "rule": "commandHostRoutes() holds dev (while commandRoutes() holds task and all non-Ambient active commands) so DispatchRouteTableCoversEveryActiveCommand fails if dev or task is omitted from its route table.",
+      "killers": ["compiler/cmd/ergo:law:DispatchRouteTableCoversEveryActiveCommand"]
+    },
+    {
+      "name": "cmd-ergo-mutants-killer-package-looked-up-from-the-run-root",
+      "origin": "wf10 MUTANTS-ERGO-RESOLVES-A-KILLER-PACKAGE-FROM-INSIDE-A-MODULE",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantParseKiller",
+      "from": "\tlet parsed = mutants.NamedKillerTarget{Raw: killer, Pkg: pkgArg, Kind: named.Kind, Name: named.Name}\n",
+      "to": "\tlet parsed = mutants.NamedKillerTarget{Raw: killer, Pkg: named.Pkg, Kind: named.Kind, Name: named.Name}\n",
+      "rule": "a killer names its package by repository path; whether it is an Ergo package is answered in the module root the killer runs from (std/tasks is tasks below the std module), never by joining the repository path onto the directory the tool started in.",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerPackageIsFoundFromTheModuleRoot"]
+    },
+    {
+      "name": "externc-check-link-c-findings-dropped",
+      "origin": "wf10 EXTERNC-CHECK-REPORTS-A-LIB-WITH-NO-ROOT-LINK-LINE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "typeCheck",
+      "from": "\t\t\tlet found = d.Findings[k].Concat(checkallCLinkFindings(store, sched.Order[oi], pkgs[k].Files, workDir))\n",
+      "to": "\t\t\tlet found = d.Findings[k]\n",
+      "rule": "ergo check reports S108 at an extern c whose library has no link c line of the root ergo.mod.",
+      "killers": ["compiler/cmd/ergo:ExternCWithNoRootLinkLineIsS108ThroughCheck"]
+    },
+    {
+      "name": "externc-check-key-misses-root-link-lines",
+      "origin": "wf10 EXTERNC-CHECK-REPORTS-A-LIB-WITH-NO-ROOT-LINK-LINE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "typeCheck",
+      "from": "\t\tlet mut depKeys = []string{\"std:\" + std, \"workdir:\" + workDir, checkallCLinkKey(store, uid)}\n",
+      "to": "\t\tlet mut depKeys = []string{\"std:\" + std, \"workdir:\" + workDir}\n",
+      "rule": "a link c line added to the root ergo.mod checks the package again: the stored findings are keyed by the root lines.",
+      "killers": ["compiler/cmd/ergo:ExternCWithNoRootLinkLineIsS108ThroughCheck"]
+    },
+    {
+      "name": "cmd-ergo-explore-random-ignores-token",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1 r2",
+      "file": "compiler/cmd/ergo/explore_cmd.ergo",
+      "decl": "exploreCmdSearch",
+      "from": "\t\t\t\tc.Run(force, uint64(0))\n",
+      "to": "\t\t\t\tc.Run(force[0:0], uint64(0))\n",
+      "rule": "ergo test --schedule TOKEN forces the token's picks: the replay runs the schedule the search printed, not the tasks' start order.",
+      "killers": ["compiler/cmd/ergo:law:exploreCmdLab.ExploreRandomFindsAndReplaysTheLostUpdate"]
+    },
+    {
+      "name": "cmd-ergo-explore-random-token-written-wrong",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1 r2",
+      "file": "compiler/cmd/ergo/explore_cmd.ergo",
+      "decl": "exploreCmdToken",
+      "from": "\tstrings.Join(parts, \",\")\n",
+      "to": "\tstrings.Join(parts, \";\")\n",
+      "rule": "The printed token is stage 0's form (runtime/explore/sched token.go): spawn paths joined by commas, so the replay command's --schedule parses it.",
+      "killers": ["compiler/cmd/ergo:law:exploreCmdLab.ExploreRandomFindsAndReplaysTheLostUpdate"]
+    },
+    {
+      "name": "cmd-ergo-explore-dfs-no-sleep-set",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-DFS-P2 r1",
+      "file": "compiler/cmd/ergo/explore_dfs.ergo",
+      "decl": "exploreDfsWalk",
+      "from": "\t\tif i > 0 && d.preempt < 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "With no preemption bound the dfs search keeps stage 0's sleep sets: a task tried at a point stays asleep past independent steps, so each Mazurkiewicz class is visited once.",
+      "killers": ["compiler/cmd/ergo:law:ExploreDfsVisitsEachInterleavingOnce"]
+    },
+    {
+      "name": "cmd-ergo-native-test-program-keeps-the-checks-name-for-std",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-A-LAW-THE-NB2-RUNNER-MUST-LOAD r1",
+      "file": "compiler/cmd/ergo/native.ergo",
+      "decl": "nativeTestProgram",
+      "from": "\t(l.Program, laws.TargetOf(l, cleanStd, cleanDir))\n",
+      "to": "\t(checked, pkgPath)\n",
+      "rule": "ergo test hands the nb2 runner a package of std in the program the law tier loads, named by its std-relative path; the check's program names it by its module path and the runner refuses 'package tasks is not loaded'.",
+      "killers": ["compiler/cmd/ergo:law:NativeTestProgramNamesAStdPackageAsLoaded"]
+    },
+    {
+      "name": "cmd-ergo-mutant-exec-command-ignores-a-staged-std",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-A-LAW-THE-NB2-RUNNER-MUST-LOAD r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantExecCommandFor",
+      "from": "\tif !stdroot.IsStd(scratchModuleDir) {\n",
+      "to": "\tif true {\n",
+      "rule": "A killer of a std package runs with --std naming the staged scratch std, so the mutated package is the std every package imports and the nb2 runner finds std's names and native.externs there, not in the unmutated std above the scratch.",
+      "killers": ["compiler/cmd/ergo:law:MutantExecCommandReadsAStagedStdAsStd"]
+    },
+    {
+      "name": "cmd-ergo-explore-min-keeps-passing-candidate",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-PCT-AND-MINIMIZE-P3 r1",
+      "file": "compiler/cmd/ergo/explore_pct.ergo",
+      "decl": "explorePctTry",
+      "from": "\tif !explorePctSame(cand, m.failing) {\n",
+      "to": "\tif false {\n",
+      "rule": "The minimizer keeps a candidate only when it fails as the failing schedule does (stage 0's sameFailure), so the printed replay is a failing schedule with fewer preemptions, not the failing one handed back after a passing candidate won.",
+      "killers": ["compiler/cmd/ergo:law:MinimizedScheduleStillFailsWithFewerPreemptions"]
+    },
+    {
+      "name": "cmd-ergo-explore-pct-fixed-priorities",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-PCT-AND-MINIMIZE-P3 r1",
+      "file": "compiler/cmd/ergo/explore_pct.ergo",
+      "decl": "explorePctPick",
+      "from": "\t\tif step < p.changes.Len() && p.changes[step] > 0 && c.Current >= 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "PCT drops the priority of the task at each of its d-1 change points (Burckhardt et al.); with fixed priorities a task runs from its Get to its Set and the lost update is never found.",
+      "killers": ["compiler/cmd/ergo:law:exploreCmdLab.ExplorePctFindsAndReplaysTheLostUpdate"]
+    },
+    {
+      "name": "cmd-ergo-mutants-enclosing-ledger-climbs-above-module",
+      "origin": "ERGO-RUNNER-FINDS-THE-ENCLOSING-MODULE-LEDGER r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantFindEnclosingLedger",
+      "from": "\t\tif hasMod && d == mod {\n\t\t\tbreak\n\t\t}\n",
+      "to": "\t\tif false && hasMod && d == mod {\n\t\t\tbreak\n\t\t}\n",
+      "rule": "The enclosing-ledger walk stops at the module root: a package with no ledger in its module reads no testdata/mutants.json above the module, as cmd/ergo findEnclosingLedger's moduleRoot stop does.",
+      "killers": ["compiler/cmd/ergo:law:MutantsPackageLedgerFindsEnclosingModuleLedger"]
+    },
+    {
+      "name": "cmd-ergo-mutants-fixture-survivor-counts-killed",
+      "origin": "MUTANTS-ERGO-JUDGES-A-STD-ROW-BY-A-REJECT-FIXTURE r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\t\t\tFailed:     v.Kind == mutantFixtureKilled,\n",
+      "to": "\t\t\t\tFailed:     v.Kind != mutantFixtureInvalid,\n",
+      "rule": "A reject-fixture killer kills a mutant only when the fixture's // want markers no longer hold on the mutated tree; a mutant the fixture cannot see survives.",
+      "killers": ["compiler/cmd/ergo:law:MutantsJudgeARowByARejectFixture"]
+    },
+    {
+      "name": "cmd-ergo-explore-joint-one-pass",
+      "origin": "wf10 CONCURRENT-PLANS-AND-SCHEDULE-SHRINK-AS-ONE r1",
+      "file": "compiler/cmd/ergo/explore_joint.ergo",
+      "decl": "exploreJointShrink",
+      "from": "\t\tgoing = t.Draws != c.Tape.Draws || !slices.Equal(m.Schedule, prev.Schedule)\n",
+      "to": "\t\tgoing = false\n",
+      "rule": "The tape shrink and the schedule minimizer alternate to a fixpoint: one shrink then one minimize leaves a case whose shorter schedule lets the tape shrink further (or whose shorter plans let the schedule shrink), so the printed test is not the smallest pair.",
+      "killers": ["compiler/cmd/ergo:law:PlansAndScheduleShrinkTogether"]
+    },
+    {
+      "name": "mutants-refute-verdict-inverted",
+      "origin": "MUTANTS-ERGO-JUDGES-A-LAW-MUTANT-BY-A-PROVIDER-THE-LAW-MUST-REFUTE r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantRefuteVerdict",
+      "from": "\tif stillRefutes {\n\t\treturn mutantFixtureVerdict{Kind: mutantFixtureSurvived, Why: \"\"}",
+      "to": "\tif stillRefutes {\n\t\treturn mutantFixtureVerdict{Kind: mutantFixtureKilled, Why: \"\"}",
+      "rule": "A refute fixture kills a mutant only when its law stops refuting the fixture's provider: a law that still refutes it leaves the mutant survived.",
+      "killers": [
+        "compiler/cmd/ergo:law:MutantRefuteVerdictKillsWhenTheLawStopsRefuting"
+      ]
+    },
+    {
+      "name": "mutants-killer-failed-defect-is-refusal",
+      "origin": "MUTANTS-ERGO-JUDGES-A-KILLER-THAT-FAILS-UNDER-THE-MUTANT-AS-A-KILL r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantKillerAttempt",
+      "from": "\tlet killed = (res.Status == 1 || res.Status == 2) && mutantKillerFailedIn(name, res.Stdout)\n",
+      "to": "\tlet killed = res.Status == 1 && mutantKillerFailedIn(name, res.Stdout)\n",
+      "rule": "A killer whose own test or law defects under the mutant (ergo test exits 2 with its FAIL line and the FAIL summary, docs/spec/runtime.md Tests 3) kills the row; only a status-2 run that decided no verdict for the killer is ergo test's refusal.",
+      "killers": [
+        "compiler/cmd/ergo:law:KillerThatFailsUnderTheMutantIsAKill"
+      ]
+    },
+    {
+      "name": "code-diff-revision-read-as-folder",
+      "origin": "wf10 ERGO-CODE-DIFF-READS-GIT-REVISIONS r1",
+      "file": "compiler/cmd/ergo/code_cmd.ergo",
+      "decl": "codeTablesAtBase",
+      "from": "\tif isFolder {\n",
+      "to": "\tif true {\n",
+      "rule": "ergo code diff BASE reads a BASE that is no folder as a git revision (its tree, through git archive): read as a folder, a revision is not found and the diff fails with status 1, as before the revision was read.",
+      "killers": ["compiler/cmd/ergo:law:CodeDiffReadsARevisionAsItsTree"]
+    },
+    {"name":"hygiene-cmd-text-scans-call-dropped","origin":"wf10 RESIDUE-TWINNED-RULES-LEAVE-THE-GO-RUNNER","file":"compiler/cmd/ergo/hygiene_cmd.ergo","decl":"CheckRepoHygiene","from":"\thygieneTextScans(root, tracked, whole, fix, &findings)\n","to":"","rule":"The rules that read every tracked text file (RowResidue, NoIssueRefs) are called by the hygiene run: their Go judges are gone, so an uncalled scan lets a comma row or an issue link land.","killers":["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
+    {"name":"hygiene-cmd-ledger-call-dropped","origin":"wf10 RESIDUE-TWINNED-RULES-LEAVE-THE-GO-RUNNER","file":"compiler/cmd/ergo/hygiene_cmd.ergo","decl":"CheckRepoHygiene","from":"\thygieneLedgerRule(root, tracked, ledgers, whole, fix, &findings)\n","to":"","rule":"The ledger rule is called by the hygiene run: its Go judge is gone, so an uncalled rule lets a row whose edit no longer applies land.","killers":["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
+    {"name":"hygiene-cmd-ledger-drift-held-ignored","origin":"wf10 RESIDUE-TWINNED-RULES-LEAVE-THE-GO-RUNNER","file":"compiler/cmd/ergo/hygiene_cmd.ergo","decl":"hygieneLedgerRule","from":"\t\tif held.Get(faultKeys[i]) == option.None {\n","to":"\t\tif held.Get(faultKeys[i]) == option.None || f != \"\" {\n","rule":"A fault the drift ratchet holds passes; reporting it fails every landing on the rows a sweep left behind.","killers":["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
+    {
+      "name": "mutants-command-killer-judged-as-a-test",
+      "origin": "MUTANTS-ERGO-JUDGES-A-ROW-BY-ITS-COMMAND-KILLER r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantKillerAttempt",
+      "from": "\tlet failed = if isCommand { b.mutantCommandFailed(res) } else { killed }\n",
+      "to": "\tlet failed = if isCommand { killed } else { killed }\n",
+      "rule": "A command killer (command:NAME) is judged by its status alone, as scripts/mutants judges a command: any failing status but the deadline, a run that could not start, a signal or the memory bound kills the row; never ergo test's verdict, under which a status-2 run with no FAIL line is a refusal.",
+      "killers": ["compiler/cmd/ergo:law:CommandKillerVerdictIsItsStatus"]
+    },
+    {
+      "name": "mutants-judge-skips-the-unmutated-run-of-a-killer",
+      "origin": "MUTANTS-ERGO-JUDGE-KILLS-ONLY-WHEN-THE-KILLER-HOLDS-UNMUTATED-AND-FAILS-BY-ITS-OWN-LINE r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantsHoldingKillers",
+      "from": "\t\tif why == \"\" {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A killer runs once on the unmutated tree before any row that names it; a row none of whose killers holds there (an ergo killer that does not exit 0 with its own ok line, a command that does not exit 0) is invalid by name, never killed.",
+      "killers": ["compiler/cmd/ergo:law:KillerMustHoldUnmutatedAndFailByItsOwnLine"]
+    },
+    {
+      "name": "mutants-judge-exit-1-kills-without-the-killers-fail-line",
+      "origin": "MUTANTS-ERGO-JUDGE-KILLS-ONLY-WHEN-THE-KILLER-HOLDS-UNMUTATED-AND-FAILS-BY-ITS-OWN-LINE r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantKillerAttempt",
+      "from": "\tlet killed = (res.Status == 1 || res.Status == 2) && mutantKillerFailedIn(name, res.Stdout)\n",
+      "to": "\tlet killed = res.Status == 1 || (res.Status == 2 && mutantKillerFailedIn(name, res.Stdout))\n",
+      "rule": "An ergo test killer that exits 1 under the mutant kills only with its own FAIL line; a REFUSED or DISAGREE line, or another test's FAIL, is unjudged with that line as its reason.",
+      "killers": ["compiler/cmd/ergo:law:KillerMustHoldUnmutatedAndFailByItsOwnLine"]
+    },
+    {
+      "name": "mutants-scratch-skips-testdata",
+      "origin": "MUTANTS-ERGO-JUDGE-KILLS-ONLY-WHEN-THE-KILLER-HOLDS-UNMUTATED-AND-FAILS-BY-ITS-OWN-LINE r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "stageMutantModuleDir",
+      "from": "\t\t\ttry mutantsStageTestdata(scratchModuleDir, moduleRoot, full)\n",
+      "to": "",
+      "rule": "The scratch module a row's killers run in holds every file of each package's testdata folder as is (an embedded asset, a fixture's ergo.mod), so a package that reads a testdata file checks there; without it every killer of such a package fails unmutated with 'does not check'.",
+      "killers": ["compiler/cmd/ergo:law:MutantScratchStagesTheTestdataOfItsPackages"]
+    },
+    {"name":"cmd-ergo-test-tapes-refused","origin":"ERGO-TEST-STATES-TRACE-AND-TAPES-ARE-ANSWERED r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"compiledTierFlag","from":"\tif opts.Trace {\n\t\treturn \"--trace\"\n\t}\n\t\"\"\n","to":"\tif opts.Tapes {\n\t\treturn \"--tapes\"\n\t}\n\tif opts.Trace {\n\t\treturn \"--trace\"\n\t}\n\t\"\"\n","rule":"compiledTierFlag refuses only --trace: --tapes FILE is the compiled runner's internal flag and the self-hosted runner accepts and ignores it, so a run with and without --tapes has the same output and exit.","killers":["compiler/cmd/ergo:law:StatesTraceAndTapesReachTheirRun"]}
+  ]
+}

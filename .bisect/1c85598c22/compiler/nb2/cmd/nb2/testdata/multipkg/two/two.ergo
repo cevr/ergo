@@ -1,0 +1,12 @@
+// Package two is the root of the -pkg-dir corpus program: it calls
+// prog/calc and keeps the record and the failure that cross the package
+// line.
+import prog/calc
+
+func Main(argc int) int {
+	let p = calc.Make(argc)
+	calc.Check(p) catch {
+	case calc.TooBig as e:
+		e.N * 10
+	}
+}

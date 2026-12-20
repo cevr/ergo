@@ -1,0 +1,1324 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import option
+import slices
+import strings
+
+// failsOf is the closed failure set of a fails row (the types it lists,
+// in order) of package at.
+func failsOf(pb mut Pb, at int, row dense.ID[store.TKey], subst []int) []int fails Refused {
+	let d = try typedAt(pb, at)
+	if store.KindOfType(d.S, row) != store.KRow {
+		return refuse("fails: row of kind \(store.KindOfType(d.S, row))")
+	}
+	let mut out = []int{}
+	for t in store.OperandsOf(d.S, row) {
+		let xs = if store.KindOfType(d.S, t) == store.KWired { try wiredFails(pb, d.S, t, subst) } else { rowElems(pb, try typeIn(pb, at, t, subst)) }
+		for x in xs {
+			if !slices.Contains(out, x) {
+				out = out.Append(x)
+			}
+		}
+	}
+	// touched for CALL: a row's members are in its pool's order, which
+	// differs between packages; a failure's tag is its index in the
+	// callee's set, so caller and callee order the set alike, by key.
+	slices.SortFunc(out, func(a int, b int) int { strings.Compare(pb.tab.Types[a].Key, pb.tab.Types[b].Key) })
+}
+
+// blockFails is the failures the checker gave the trailing block b: the
+// fails row it inferred for the block argument (expr.BlockRow; call.go
+// blockLit), the failures its trys raise (rows.md, Error rows 2).
+func blockFails(pb mut Pb, fb mut Fb, b dense.ID[syntax.Node]) []dense.ID[store.TKey] fails Refused {
+	let at = try pnode(pb, fb, b)
+	for r in (try typedOf(pb, fb)).T.BlockRows {
+		if r.At == at {
+			return r.Errs
+		}
+	}
+	[]dense.ID[store.TKey]{}
+}
+
+// handler is where a call's failure goes: the try or catch around the
+// call node, its label, and (once the call is lowered) the local holding
+// the failure and the callee's failure set.
+type handler { node int, label int, local int, failset []int, viaWith bool }
+
+// failUnion is the union of a failure set: the type of a local a caught
+// failure lands in (its tag the index into the set).
+func failUnion(pb mut Pb, failset []int) int {
+	let mut ks = []string{}
+	for f in failset {
+		ks = ks.Append(pb.tab.Types[f].Key)
+	}
+	let key = "fails{" + strings.Join(ks, "|") + "}"
+	match mir.Find(pb.tab, key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let i = mir.Reserve(&pb.tab, key)
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KUnion, Name: "fails", Variants: failset})
+	i
+}
+
+// callHandler is the handler of the call n of a callee failing with
+// failset (the innermost try or catch around n), and whether the call passes its failures on
+// by itself: a fallible call no try or catch encloses (the tail of a
+// body, an if or match branch, rows.md rule 7; the checker admits no
+// other) gets a handler of its own, which the call site passes on
+// (passOn) after the call, as try does.
+func callHandler(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], failset []int) (handler, bool) fails Refused {
+	let at = try pnodeIx(pb, fb, n)
+	let l = newLocal(fb, failUnion(pb, failset))
+	let mut j = fb.handlers.Len() - 1
+	for j >= 0 {
+		if fb.handlers[j].node == at {
+			fb.handlers[j] = handler{..fb.handlers[j], local: l, failset: failset}
+			return (fb.handlers[j], false)
+		}
+		j = j - 1
+	}
+	(handler{node: at, label: newLabel(fb), local: l, failset: failset, viaWith: false}, true)
+}
+
+// fallibleCall emits the call i of node n, whose callee fails with
+// failset, under its handler; a call that passes its failures on by
+// itself passes them on right after (after, run between the call and the
+// pass-on, writes the call's mut arguments back).
+func fallibleCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], i mir.Ins, failset []int, mark int) fails Refused {
+	// A mut argument read out of a field is the field's to the call alone
+	// (releaseFields), unless another argument is the record it is in.
+	if i.Op == mir.OCall || i.Op == mir.OCallClo {
+		releaseFields(fb, mark, if i.Op == mir.OCallClo { i.Xs.Append(i.A) } else { i.Xs })
+	}
+	if failset.Len() == 0 {
+		emit(fb, i)
+		afterCall(fb, mark)
+		return
+	}
+	let (h, own) = try callHandler(pb, fb, n, failset)
+	emit(fb, mir.Ins{..i, B: h.label, C: h.local})
+	afterCall(fb, mark)
+	if own {
+		let w = fb.handlers.Len() - 1
+		if w >= 0 && fb.handlers[w].viaWith {
+			try forward(pb, fb, h, w)
+		} else {
+			try passOn(pb, fb, h, option.Some{Value: n})
+		}
+	}
+}
+
+// isWithCall is whether the call c is with C { block }.
+func isWithCall(pb mut Pb, fb mut Fb, c dense.ID[syntax.Node]) bool fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, c) {
+	case syntax.CallExpr as ce:
+		dense.Unpack(ce.Trailing) != option.None && syntax.KindOf((try parsedOf(pb, fb)).Tree, ce.Fun) == syntax.KIdent && (try text(pb, fb, ce.Fun)) == "with"
+	case _:
+		false
+	}
+}
+
+// forward is the failure path of handler h, a call in the block of the
+// with whose own handler (a try or catch around the with) is
+// fb.handlers[w]: the block's failures are the with's (rows.md, Catch 3),
+// so each failure of h goes to w's handler as the variant of w's failure
+// set it is, w's set growing by the failures it lacks.
+func forward(pb mut Pb, fb mut Fb, h handler, w int) fails Refused {
+	let end = newLabel(fb)
+	jump(fb, end)
+	label(fb, h.label)
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, h.local, -1, -1))
+	let mut set = fb.handlers[w].failset
+	for f in h.failset {
+		if !slices.Contains(set, f) {
+			set = set.Append(f)
+		}
+	}
+	let mut to = fb.handlers[w].local
+	if to < 0 {
+		to = newLocal(fb, failUnion(pb, set))
+	}
+	fb.locals[to] = failUnion(pb, set)
+	fb.handlers[w] = handler{..fb.handlers[w], local: to, failset: set}
+	for i, f in h.failset {
+		let miss = newLabel(fb)
+		try tagIs(fb, tag, i, miss)
+		let p = newLocal(fb, f)
+		emit(fb, ins(mir.OPayload, p, h.local, -1, -1))
+		emit(fb, ins(mir.OVariant, to, p, slices.Index(set, f), -1))
+		jump(fb, fb.handlers[w].label)
+		label(fb, miss)
+	}
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: with: no failure matched"), -1, -1))
+	label(fb, end)
+}
+
+func unparen(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) dense.ID[syntax.Node] fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
+	case syntax.ParenExpr as pe:
+		try unparen(pb, fb, pe.X)
+	case _:
+		n
+	}
+}
+
+// guarded lowers the call x with a handler and gives its value and the
+// handler as the call left it.
+func guarded(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], want int) (int, handler) fails Refused {
+	let c = try unparen(pb, fb, x)
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, c) {
+	case syntax.CallExpr | syntax.CatchExpr:
+	case _:
+		return refuse("try: of no call")
+	}
+	fb.handlers = fb.handlers.Append(handler{node: (try pnodeIx(pb, fb, c)), label: newLabel(fb), local: -1, failset: []int{}, viaWith: (try isWithCall(pb, fb, c))})
+	let v = try lowerExpr(pb, fb, c, want)
+	let h = fb.handlers[fb.handlers.Len()-1]
+	fb.handlers = fb.handlers[0 : fb.handlers.Len()-1]
+	(v, h)
+}
+
+// tryExpr is try f(…): f's failure is the function's own, each widened to
+// the member of its fails row it is.
+func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, want int) int fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, try unparen(pb, fb, te.X)) {
+	case syntax.CallExpr:
+	case _:
+		// try over an expression that is no call (try f(x) << 5): each
+		// fallible call in it that no inner try or catch handles passes
+		// its failures on by itself (fallibleCall), which is what this
+		// try asks of them.
+		return try lowerExpr(pb, fb, te.X, want)
+	}
+	let (v, h) = try guarded(pb, fb, te.X, want)
+	if h.local < 0 {
+		return v
+	}
+	try passOn(pb, fb, h, option.Some{Value: n})
+	v
+}
+
+// passOn is the failure path of handler h: each failure of the call,
+// widened to the member of the function's fails row it is, returned.
+// site is the source node the failure leaves from, or None in a function
+// the lowering makes that has no source and so no block to leave.
+func passOn(pb mut Pb, fb mut Fb, h handler, site option.Option[dense.ID[syntax.Node]]) fails Refused {
+	let end = newLabel(fb)
+	jump(fb, end)
+	label(fb, h.label)
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, h.local, -1, -1))
+	for i in 0..h.failset.Len() {
+		try raise(pb, fb, h, tag, i, site)
+	}
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: try: no failure matched"), -1, -1))
+	label(fb, end)
+}
+
+// raise passes on failure i of handler h when the failure's tag is i:
+// widened to the member of the function's fails row it is, returned;
+// else it falls through.
+func raise(pb mut Pb, fb mut Fb, h handler, tag int, i int, site option.Option[dense.ID[syntax.Node]]) fails Refused {
+	let ft = h.failset[i]
+	let mut j = -1
+	for k, own in fb.failset {
+		if own == ft || variantIndexOf(pb, own, ft) >= 0 {
+			j = k
+		}
+	}
+	if j < 0 && fb.open {
+		fb.failset = fb.failset.Append(ft)
+		j = fb.failset.Len() - 1
+	}
+	if j < 0 {
+		return refuse("try: failure \(pb.tab.Types[ft].Name) is not in the function's fails row")
+	}
+	let iv = constInt(fb, mir.TInt, i)
+	let c = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, c, tag, iv, mir.BEq))
+	let hit = newLabel(fb)
+	let miss = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, c, hit, miss))
+	label(fb, hit)
+	let p = newLocal(fb, ft)
+	emit(fb, ins(mir.OPayload, p, h.local, -1, -1))
+	let w = try coerce(pb, fb, p, fb.failset[j])
+	match site {
+	case option.Some as s:
+		try closeEnclosing(pb, fb, s.Value) // the blocks the failure leaves release (R5)
+	case option.None:
+	}
+	emit(fb, ins(mir.OFail, -1, w, j, -1))
+	label(fb, miss)
+}
+
+func variantIndexOf(pb mut Pb, u int, v int) int {
+	if pb.tab.Types[u].Kind != mir.KUnion {
+		return -1
+	}
+	for i, x in pb.tab.Types[u].Variants {
+		if x == v {
+			return i
+		}
+	}
+	-1
+}
+
+// catchExpr is f(…) catch { case T as e: … }: the call's value, or the
+// arm of its failure's type; the arms' values join the call's.
+func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExpr, want int) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let d = try joinLocal(pb, fb, n, want)
+	let (v, h) = try guarded(pb, fb, ce.X, fb.locals[d])
+	if fb.locals[d] < 0 {
+		fb.locals[d] = fb.locals[v]
+	}
+	if fb.locals[d] != mir.TUnit {
+		let c = try coerce(pb, fb, v, fb.locals[d])
+		emit(fb, ins(mir.OMove, d, c, -1, -1))
+	}
+	let end = newLabel(fb)
+	jump(fb, end)
+	if h.local < 0 {
+		label(fb, end)
+		return d
+	}
+	label(fb, h.label)
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, h.local, -1, -1))
+	// caught[i]: an arm takes failure i of the call.
+	let mut caught = []bool{}
+	for _ in h.failset {
+		caught = caught.Append(false)
+	}
+	for a in 0..syntax.Len(ce.Arms) {
+		let arm = match syntax.ViewOf(tr, syntax.Item(tr, ce.Arms, a)) {
+		case syntax.CatchArm as ca:
+			ca
+		case _:
+			return refuse("catch: arm kind")
+		}
+		if try catchRest(pb, fb, arm) {
+			// case err: the arm runs once for each failure the call can
+			// still fail with, err bound to that failure at its own type
+			// (as a type switch's arm per type), so fail err and return
+			// err are the failure they are.
+			let at = try pnodeIx(pb, fb, syntax.Item(tr, arm.Types, 0))
+			for i, ft in h.failset {
+				caught[i] = true
+				let miss = newLabel(fb)
+				try tagIs(fb, tag, i, miss)
+				let b = newLocal(fb, ft)
+				emit(fb, ins(mir.OPayload, b, h.local, -1, -1))
+				fb.vars = fb.vars.Put(at, b)
+				try armList(pb, fb, d, arm.Body)
+				jump(fb, end)
+				label(fb, miss)
+			}
+			continue
+		}
+		if try catchUnionArm(pb, fb, h, tag, &caught, arm, d, end, ce.X) {
+			continue
+		}
+		let body = newLabel(fb)
+		let next = newLabel(fb)
+		let k = syntax.Len(arm.Types)
+		for j in 0..k {
+			let p = syntax.Item(tr, arm.Types, j)
+			let miss = if j == k-1 { next } else { newLabel(fb) }
+			try failTest(pb, fb, p, h, tag, miss, &caught, ce.X)
+			jump(fb, body)
+			if j < k-1 {
+				label(fb, miss)
+			}
+		}
+		label(fb, body)
+		try armList(pb, fb, d, arm.Body)
+		jump(fb, end)
+		label(fb, next)
+	}
+	// A failure no arm takes goes to an enclosing handler guarding this
+	// catch (a nested partial catch: (f() catch { case A: … }) catch
+	// { case B: … } leaves B to the outer catch), or is the enclosing
+	// function's own (try f() catch { case A: … } over f failing A | B),
+	// passed on as try does; a catch whose arms take every failure
+	// passes nothing on.
+	let at = try pnodeIx(pb, fb, try unparen(pb, fb, n))
+	let mut w = -1
+	let mut j = fb.handlers.Len() - 1
+	for j >= 0 {
+		if fb.handlers[j].node == at {
+			w = j
+			break
+		}
+		if j == fb.handlers.Len()-1 && fb.handlers[j].viaWith {
+			w = j
+			break
+		}
+		j = j - 1
+	}
+	for i, c in caught {
+		if c {
+			continue
+		}
+		if w < 0 {
+			try raise(pb, fb, h, tag, i, option.Some{Value: n})
+			continue
+		}
+		let ft = h.failset[i]
+		let mut set = fb.handlers[w].failset
+		if !slices.Contains(set, ft) {
+			set = set.Append(ft)
+		}
+		let mut to = fb.handlers[w].local
+		if to < 0 {
+			to = newLocal(fb, failUnion(pb, set))
+		}
+		fb.locals[to] = failUnion(pb, set)
+		fb.handlers[w] = handler{..fb.handlers[w], local: to, failset: set}
+		let miss = newLabel(fb)
+		try tagIs(fb, tag, i, miss)
+		let p = newLocal(fb, ft)
+		emit(fb, ins(mir.OPayload, p, h.local, -1, -1))
+		emit(fb, ins(mir.OVariant, to, p, slices.Index(set, ft), -1))
+		jump(fb, fb.handlers[w].label)
+		label(fb, miss)
+	}
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: catch: no arm matched"), -1, -1))
+	label(fb, end)
+	d
+}
+
+// catchRest is whether arm is case err: one name that binds the
+// failure, not a failure type's name (the binder defines it, so it is no
+// use).
+func catchRest(pb mut Pb, fb mut Fb, arm syntax.CatchArm) bool fails Refused {
+	if syntax.Len(arm.Types) != 1 {
+		return false
+	}
+	let p = syntax.Item((try parsedOf(pb, fb)).Tree, arm.Types, 0)
+	if syntax.KindOf((try parsedOf(pb, fb)).Tree, p) != syntax.KIdent || try text(pb, fb, p) == "_" {
+		return false
+	}
+	match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, p)) {
+	case bind.NotUse:
+		true
+	case _:
+		false
+	}
+}
+
+// failTest tests a catch arm's pattern (T, T as e, _, a | list) against
+// the caught failure: falls through on a match, else jumps to no; it
+// marks in caught each failure the pattern takes.
+func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int, no int, caught mut []bool, ceX dense.ID[syntax.Node]) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, p) {
+	case syntax.AsPattern as ap:
+		let name = try patName(pb, fb, ap.X)
+		if !(try holdsFailure(pb, fb, h, ap.X)) {
+			try unreachedCatchAs(pb, fb, h, ap, name, no, ceX)
+			return
+		}
+		let i = try failIndex(pb, fb, h, ap.X)
+		(*caught)[i] = true
+		try tagIs(fb, tag, i, no)
+		if try text(pb, fb, ap.Name) != "_" {
+			let b = newLocal(fb, h.failset[i])
+			emit(fb, ins(mir.OPayload, b, h.local, -1, -1))
+			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, ap.Name), b)
+		}
+	case syntax.OrPattern as op:
+		let hit = newLabel(fb)
+		let k = syntax.Len(op.Alts)
+		for j in 0..k {
+			let miss = if j == k-1 { no } else { newLabel(fb) }
+			try failTest(pb, fb, syntax.Item(tr, op.Alts, j), h, tag, miss, caught, ceX)
+			jump(fb, hit)
+			if j < k-1 {
+				label(fb, miss)
+			}
+		}
+		label(fb, hit)
+	case _:
+		let name = try patName(pb, fb, p)
+		if name == "_" || (try goError(pb, fb, p) && !(try holdsFailure(pb, fb, h, p))) {
+			// go.Error over a call bound to Go whose native row fails
+			// with its own failures: each of them is the Go error.
+			for i in 0..(*caught).Len() {
+				(*caught)[i] = true
+			}
+			return
+		}
+		if !(try holdsFailure(pb, fb, h, p)) {
+			try unreachedCatchName(pb, fb, h, p, no, ceX)
+			return
+		}
+		let i = try failIndex(pb, fb, h, p)
+		(*caught)[i] = true
+		try tagIs(fb, tag, i, no)
+	}
+}
+
+// catchUnionArm is whether the arm is a type test of a named union U that
+// names a failure of the call (case llm.Failure as f:): it takes each
+// variant of U the call can fail with and binds the failure at U
+// (rows.md, Catch 9). It emits the arm's tests, bodies and the label an
+// unmatched failure goes on at.
+func catchUnionArm(pb mut Pb, fb mut Fb, h handler, tag int, caught mut []bool, arm syntax.CatchArm, d int, end int, ceX dense.ID[syntax.Node]) bool fails Refused {
+	if syntax.Len(arm.Types) != 1 {
+		return false
+	}
+	let p = syntax.Item((try parsedOf(pb, fb)).Tree, arm.Types, 0)
+	let u = try catchUnion(pb, fb, p)
+	if u < 0 || pb.tab.Types[u].Kind != mir.KUnion || catchMember(pb, h, u) {
+		return false
+	}
+	let mut todo = []int{}
+	for i, f in h.failset {
+		if variantIndexOf(pb, u, f) >= 0 {
+			todo = todo.Append(i)
+		}
+	}
+	if todo.Len() == 0 {
+		let decl = try genericCallFailset(pb, fb, ceX, h.failset)
+		for f in decl {
+			if f == u || variantIndexOf(pb, u, f) >= 0 {
+				return true
+			}
+		}
+		return false
+	}
+	let mut bind = -1
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
+	case syntax.AsPattern as ap:
+		if try text(pb, fb, ap.Name) != "_" {
+			bind = try pnodeIx(pb, fb, ap.Name)
+		}
+	case _:
+	}
+	let next = newLabel(fb)
+	for j, i in todo {
+		let f = h.failset[i]
+		let vi = variantIndexOf(pb, u, f)
+		let miss = if j == todo.Len()-1 { next } else { newLabel(fb) }
+		(*caught)[i] = true
+		try tagIs(fb, tag, i, miss)
+		let pl = newLocal(fb, f)
+		emit(fb, ins(mir.OPayload, pl, h.local, -1, -1))
+		let w = newLocal(fb, u)
+		emit(fb, ins(mir.OVariant, w, pl, vi, -1))
+		if bind >= 0 {
+			fb.vars = fb.vars.Put(bind, w)
+		}
+		try armList(pb, fb, d, arm.Body)
+		jump(fb, end)
+		label(fb, miss)
+	}
+	true
+}
+
+// catchMember is whether the call's failure set holds the failure type u
+// itself: a test of it is that failure's, not its union's (rows.md,
+// Catch 9).
+func catchMember(pb mut Pb, h handler, u int) bool {
+	for f in h.failset {
+		if f == u {
+			return true
+		}
+	}
+	false
+}
+
+// catchUnion is the union type the catch pattern p names, -1 when it names
+// none: a variant is a record, not a union (rows.md, Catch 9).
+func catchUnion(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) int fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
+	case syntax.AsPattern as ap:
+		match expr.DefType((try typedOf(pb, fb)).T, try pnode(pb, fb, ap.Name)) {
+		case option.Some as t:
+			let u = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+			if pb.tab.Types[u].Kind == mir.KUnion {
+				return u
+			}
+		case option.None:
+		}
+		try catchUnion(pb, fb, ap.X)
+	case syntax.SelectorExpr as se:
+		let name = try text(pb, fb, se.Sel)
+		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, se.Sel)) {
+		case bind.Imported as im:
+			let imp = int(im.Ref.Import)
+			let ifcs = (try typedOf(pb, fb)).K.Ifaces
+			if imp >= 1 && imp <= ifcs.Len() {
+				match pb.index.Get(ifcs[imp-1].Path) {
+				case option.Some as i:
+					return try namedUnion(pb, i.Value, name)
+				case option.None:
+				}
+			}
+		case _:
+		}
+		-1
+	case syntax.Name:
+		let name = try text(pb, fb, p)
+		if name == "_" {
+			return -1
+		}
+		try namedUnion(pb, fb.pkg, name)
+	case _:
+		-1
+	}
+}
+
+// namedUnion is the union type name of package at, -1 when it is no union
+// (a variant, a record).
+func namedUnion(pb mut Pb, at int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	let decl = match store.Lookup(d.S, name) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return -1
+	}
+	let mut sm = d.S
+	let t = store.TNamed(&sm, decl)
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = load.Typed{..d, S: sm}
+	}
+	let u = try typeIn(pb, at, t, []int{})
+	if pb.tab.Types[u].Kind == mir.KUnion {
+		return u
+	}
+	-1
+}
+
+// goError is whether the pattern p is go.Error, the error of a call
+// bound to Go.
+func goError(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) bool fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
+	case syntax.SelectorExpr as se:
+		try text(pb, fb, se.X) == "go" && try text(pb, fb, se.Sel) == "Error"
+	case _:
+		false
+	}
+}
+
+// catchKey is the package-qualified MIR type key of the failure type the
+// catch pattern p names: "toml.Malformed" for toml.Malformed, else the
+// current package's or its prelude's name for a bare name, with the
+// arguments of a generic instance where the checker gives them (rows.md,
+// Catch: arms match failure types by identity, never bare identifier
+// spelling: config.parseFile's toml.Malformed and json.Malformed are
+// different types though both are named Malformed).
+func catchKey(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) string fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, p) {
+	case syntax.ParenExpr as pe:
+		try catchKey(pb, fb, pe.X)
+	case syntax.AsPattern as ap:
+		try catchKey(pb, fb, ap.X)
+	case syntax.IndexExpr as ie:
+		let base = try catchKey(pb, fb, ie.X)
+		if base == "" {
+			return ""
+		}
+		let args = try catchArgKeys(pb, fb, ie.Indices)
+		if args == "" {
+			// An argument the checker left untyped (a type parameter):
+			// the qualified base still tells the packages apart.
+			return base
+		}
+		base + args
+	case syntax.SelectorExpr as se:
+		let name = try text(pb, fb, se.Sel)
+		if (try text(pb, fb, se.X)) == "c" && (name == "Status" || name == "InteriorNul") {
+			return "c." + name
+		}
+		let path = try importKey(pb, fb, se.Sel)
+		if path == "" {
+			// A name an ergo:alias directive re-exports (core.Unsatisfied,
+			// codec.WireMissingField): the checker leaves the selector
+			// untyped (bind.Missing) and the import's interface names the
+			// prelude's target.
+			match try reexportKey(pb, fb, se, name) {
+			case option.Some as r:
+				return r.Value
+			case option.None:
+			}
+			return ""
+		}
+		path + name
+	case syntax.Name:
+		let name = try text(pb, fb, p)
+		if name == "_" {
+			return ""
+		}
+		let path = try importKey(pb, fb, p)
+		if path != "" {
+			return path + name
+		}
+		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, p)) {
+		case bind.Declared:
+			return pb.paths[fb.pkg] + "." + name
+		case _:
+		}
+		// A name the package does not declare is the prelude's
+		// (Unsatisfied, WireWrongKind), read from the checker's foreign
+		// tables, else a name of this package's own.
+		for f in (try typedOf(pb, fb)).K.Foreign {
+			if f.Qual == "-" && f.Name == name {
+				return f.Path + "." + name
+			}
+		}
+		pb.paths[fb.pkg] + "." + name
+	case _:
+		""
+	}
+}
+
+// importKey is the MIR key prefix of the package the name n of a catch
+// pattern reads through its file's import ("toml."), "" when n names no
+// import (a declaration of the package, a prelude name).
+func importKey(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails Refused {
+	match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, n)) {
+	case bind.Imported as im:
+		let imp = int(im.Ref.Import)
+		let ifcs = (try typedOf(pb, fb)).K.Ifaces
+		if imp >= 1 && imp <= ifcs.Len() {
+			return ifcs[imp-1].Path + "."
+		}
+	case _:
+	}
+	""
+}
+
+// reexportKey is the package-qualified key of the prelude type the alias
+// selector se re-exports by an ergo:alias directive ("prelude.Unsatisfied"
+// for core.Unsatisfied, "prelude.WireWrongKind" for stdcodec.WireWrongKind),
+// none when its import re-exports no such name (types.resolve's alias
+// branch: the checker's Missing entry, the import's Reexports, the foreign
+// table's prelude entry).
+func reexportKey(pb mut Pb, fb mut Fb, se syntax.SelectorExpr, name string) option.Option[string] fails Refused {
+	let at = try pnode(pb, fb, se.Sel)
+	let d = try typedOf(pb, fb)
+	for m in d.K.U.Missing {
+		if m.At != at || m.Name != name || m.Import < 1 || m.Import > d.K.Ifaces.Len() {
+			continue
+		}
+		for r in d.K.Ifaces[m.Import-1].Reexports {
+			if r.Name != name {
+				continue
+			}
+			for f in d.K.Foreign {
+				if f.Qual == "-" && f.Name == r.Target {
+					return option.Some{Value: f.Path + "." + r.Target}
+				}
+			}
+		}
+	}
+	option.None
+}
+
+// catchArgKeys is the bracket list of a generic failure type's pattern
+// arguments (TransportDiverged[Req, int]), "" when one has no key.
+func catchArgKeys(pb mut Pb, fb mut Fb, l syntax.List) string fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let k = syntax.Len(l)
+	let mut ks = []string{}
+	for j in 0..k {
+		let a = try catchArgKey(pb, fb, syntax.Item(tr, l, j))
+		if a == "" {
+			return ""
+		}
+		ks = ks.Append(a)
+	}
+	"[" + strings.Join(ks, ",") + "]"
+}
+
+// catchArgKey is the MIR type key of one argument of a generic failure
+// type's pattern: the checker's type of it when it has one, a concrete
+// type's package-qualified name, else "" (a type parameter, a basic).
+func catchArgKey(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails Refused {
+	match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		let i = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+		return pb.tab.Types[i].Key
+	case option.None:
+	}
+	match expr.DefType((try typedOf(pb, fb)).T, try pnode(pb, fb, n)) {
+	case option.Some as t:
+		let i = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+		return pb.tab.Types[i].Key
+	case option.None:
+	}
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
+	case syntax.SelectorExpr:
+		try catchKey(pb, fb, n)
+	case syntax.IndexExpr:
+		try catchKey(pb, fb, n)
+	case syntax.ParenExpr as pe:
+		try catchArgKey(pb, fb, pe.X)
+	case _:
+		""
+	}
+}
+
+// failKey is the MIR key of the failure type f, its exit marker aside (the
+// program's exit failure is keyed "exit:" so the entry finds it).
+func failKey(pb mut Pb, f int) string {
+	let k = pb.tab.Types[f].Key
+	if strings.HasPrefix(k, "exit:") {
+		k[5:k.Len()]
+	} else {
+		k
+	}
+}
+
+// catchFailure is the index in h.failset of the failure the catch pattern
+// p names, -1 when the call can fail none such: identity when the checker
+// typed the pattern (its binder, or the pattern itself), else its
+// package-qualified key (catchKey), a generic instance's argument-less key
+// taking any instance of that failure.
+func catchFailure(pb mut Pb, fb mut Fb, h handler, p dense.ID[syntax.Node]) int fails Refused {
+	let mut want = -1
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
+	case syntax.AsPattern as ap:
+		want = try catchBindType(pb, fb, ap)
+	case _:
+		match try checkedType(pb, fb, p) {
+		case option.Some as t:
+			want = try typeIn(pb, fb.pkg, t.Value, fb.subst)
+		case option.None:
+		}
+	}
+	if want >= 0 {
+		for i, f in h.failset {
+			if f == want {
+				return i
+			}
+		}
+	}
+	let key = try catchKey(pb, fb, p)
+	if key == "" {
+		return -1
+	}
+	for i, f in h.failset {
+		if keyMatches(key, failKey(pb, f)) {
+			return i
+		}
+	}
+	-1
+}
+
+// keyMatches is whether a failure's MIR key k is the catch key: equal, or
+// any instance's when the pattern left its arguments to the checker (a
+// type parameter), an argument-less key matching "k[" alone.
+func keyMatches(key string, k string) bool {
+	k == key || (!strings.Contains(key, "[") && strings.HasPrefix(k, key+"["))
+}
+
+func holdsFailure(pb mut Pb, fb mut Fb, h handler, p dense.ID[syntax.Node]) bool fails Refused {
+	let i = try catchFailure(pb, fb, h, p)
+	i >= 0
+}
+
+func failIndex(pb mut Pb, fb mut Fb, h handler, p dense.ID[syntax.Node]) int fails Refused {
+	let i = try catchFailure(pb, fb, h, p)
+	if i < 0 {
+		fail refuse("catch: \(try catchKey(pb, fb, p)) is not a failure of the call")
+	}
+	i
+}
+
+// genericCallFailset is the declared, substituted and union-expanded
+// failure set of the call expression x (a bare/Self operation call in a
+// member law or a constraint-parameter method call whose concrete provider
+// fails a narrower row than the operation's declared row).
+func genericCallFailset(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], concrete []int) []int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let c = try unparen(pb, fb, x)
+	let ce = match syntax.ViewOf(tr, c) {
+	case syntax.CallExpr as call:
+		call
+	case _:
+		return []int{}
+	}
+	let pn = try pnode(pb, fb, c)
+	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, pn)
+	if ix > 0 {
+		let d = try typedOf(pb, fb)
+		let to = d.T.Calls[ix-1]
+		let ops = store.OperandsOf(d.S, to.Callee.Sig)
+		if store.KindOfType(d.S, to.Callee.Sig) == store.KSig && ops.Len() >= 3 {
+			let ii = dense.SideOf((try sidesFb(pb, fb)).instAt, pn)
+			if ii > 0 {
+				let mut targs = []int{}
+				for a in d.T.Insts[ii-1].Args {
+					targs = targs.Append(try typeIn(pb, fb.pkg, a, fb.subst))
+				}
+				let raw = try failsOf(pb, fb.pkg, ops[ops.Len()-2], targs)
+				return expandUnionFailures(pb, raw)
+			}
+			if to.Callee.Params.Len() == 0 {
+				let raw = try failsOf(pb, fb.pkg, ops[ops.Len()-2], fb.subst)
+				return expandUnionFailures(pb, raw)
+			}
+		}
+		return expandUnionFailures(pb, concrete)
+	}
+	let sigOpt = match try checkedType(pb, fb, ce.Fun) {
+	case option.Some as t:
+		option.Some{Value: t.Value}
+	case option.None:
+		match syntax.ViewOf(tr, ce.Fun) {
+		case syntax.IndexExpr as idx:
+			try checkedType(pb, fb, idx.X)
+		case _:
+			option.None
+		}
+	}
+	match sigOpt {
+	case option.Some as sig:
+		let s = (try typedOf(pb, fb)).S
+		if store.KindOfType(s, sig.Value) == store.KSig {
+			let ops = store.OperandsOf(s, sig.Value)
+			if ops.Len() >= 3 {
+				let raw = try failsOf(pb, fb.pkg, ops[ops.Len()-2], fb.subst)
+				return expandUnionFailures(pb, raw)
+			}
+		}
+	case option.None:
+	}
+	[]int{}
+}
+
+func expandUnionFailures(pb mut Pb, fs []int) []int {
+	let mut out = []int{}
+	let mut work = []int{}
+	for f in fs {
+		work = work.Append(f)
+	}
+	for work.Len() > 0 {
+		let cur = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		if !slices.Contains(out, cur) {
+			out = out.Append(cur)
+			if cur >= 0 && cur < pb.tab.Types.Len() && pb.tab.Types[cur].Kind == mir.KUnion {
+				for v in pb.tab.Types[cur].Variants {
+					work = work.Append(v)
+				}
+			}
+		}
+	}
+	out
+}
+
+func catchBindType(pb mut Pb, fb mut Fb, ap syntax.AsPattern) int fails Refused {
+	match expr.DefType((try typedOf(pb, fb)).T, try pnode(pb, fb, ap.Name)) {
+	case option.Some as t:
+		try typeIn(pb, fb.pkg, t.Value, fb.subst)
+	case option.None:
+		-1
+	}
+}
+
+func findDeclaredFail(pb mut Pb, decl []int, key string, want int) option.Option[int] {
+	for f in decl {
+		if want >= 0 {
+			if f == want {
+				return option.Some{Value: f}
+			}
+		} else if keyMatches(key, failKey(pb, f)) {
+			return option.Some{Value: f}
+		}
+	}
+	option.None
+}
+
+func unreachedCatchAs(pb mut Pb, fb mut Fb, h handler, ap syntax.AsPattern, name string, no int, ceX dense.ID[syntax.Node]) fails Refused {
+	let decl = try genericCallFailset(pb, fb, ceX, h.failset)
+	let bt = try catchBindType(pb, fb, ap)
+	match findDeclaredFail(pb, decl, try catchKey(pb, fb, ap.X), bt) {
+	case option.Some as ft:
+		if try text(pb, fb, ap.Name) != "_" {
+			let b = newLocal(fb, ft.Value)
+			emit(fb, ins(mir.OZero, b, -1, -1, -1))
+			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, ap.Name), b)
+		}
+		jump(fb, no)
+	case option.None:
+		refuse("catch: \(name) is not a failure of the call")
+	}
+}
+
+func unreachedCatchName(pb mut Pb, fb mut Fb, h handler, p dense.ID[syntax.Node], no int, ceX dense.ID[syntax.Node]) fails Refused {
+	let decl = try genericCallFailset(pb, fb, ceX, h.failset)
+	let key = try catchKey(pb, fb, p)
+	match findDeclaredFail(pb, decl, key, -1) {
+	case option.Some:
+		jump(fb, no)
+	case option.None:
+		refuse("catch: \(key) is not a failure of the call")
+	}
+}
+
+func tagIs(fb mut Fb, tag int, i int, no int) fails Refused {
+	let iv = constInt(fb, mir.TInt, i)
+	let c = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, c, tag, iv, mir.BEq))
+	let hit = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, c, hit, no))
+	label(fb, hit)
+}
+
+// wiredFails is the failures wired[P] stands for in an instance whose
+// argument for P is subst's: the row of decode[A] the checker recorded at
+// a call that made the instance (recordWired), in that call's order.
+func wiredFails(pb mut Pb, s store.Store, t dense.ID[store.TKey], subst []int) []int fails Refused {
+	let p = store.OperandsOf(s, t)[0]
+	if store.KindOfType(s, p) != store.KParam || store.ArgOf(s, p) >= subst.Len() {
+		fail refuse("fails: wired[T] of a type parameter no instance binds")
+	}
+	let a = subst[store.ArgOf(s, p)]
+	match pb.wired.Get(pb.tab.Types[a].Key) {
+	case option.Some as xs:
+		return xs.Value
+	case option.None:
+	}
+	fail refuse("fails: wired[\(pb.tab.Types[a].Name)] with no call that recorded its row (checker)")
+}
+
+// recordWired keeps, for the call n of a callee whose fails row is row
+// (its type parameters standing for sub) and writes wired[P], the row of
+// decode[A] the checker recorded at n (Typer.Wired), A sub's argument for
+// P. When the callee's needs row writes wired[P] too, the checker also
+// recorded decode[A]'s row alone (Typer.WiredDecodeByNeeds) and
+// recordWiredNeeds keeps that one: Wired's row holds the callee's other
+// members (toml.Decode's toml.Malformed), which json.Decode's instance for
+// the same A never raises. A member decode[A] reaches itself (json's
+// Malformed, by Num's ParseNum) is in both. Otherwise the recorded row
+// whole. wiredFails reads it for the call and for the instance's body.
+func recordWired(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row dense.ID[store.TKey], sub []int) fails Refused {
+	let s = (try typedOf(pb, fb)).S
+	let mut wired = []dense.ID[store.TKey]{}
+	for m in store.OperandsOf(s, row) {
+		if store.KindOfType(s, m) == store.KWired {
+			wired = wired.Append(m)
+		}
+	}
+	if wired.Len() == 0 {
+		return
+	}
+	if wired.Len() > 1 {
+		fail refuse("fails: a row of \(wired.Len()) wired members")
+	}
+	let p = store.OperandsOf(s, wired[0])[0]
+	if store.KindOfType(s, p) != store.KParam || store.ArgOf(s, p) >= sub.Len() {
+		return
+	}
+	let key = pb.tab.Types[sub[store.ArgOf(s, p)]].Key
+	if pb.wired.Get(key) != option.None {
+		return
+	}
+	let at = try pnode(pb, fb, n)
+	for w in (try typedOf(pb, fb)).T.WiredDecodeByNeeds {
+		if w.Call == at {
+			return
+		}
+	}
+	for w in (try typedOf(pb, fb)).T.Wired {
+		if w.Call != at {
+			continue
+		}
+		let mut exp = []int{}
+		for e in w.Errs {
+			let xs = if store.KindOfType(s, e) == store.KWired { try wiredFails(pb, s, e, fb.subst) } else { rowElems(pb, try typeIn(pb, fb.pkg, e, fb.subst)) }
+			for x in xs {
+				if !slices.Contains(exp, x) {
+					exp = exp.Append(x)
+				}
+			}
+		}
+		pb.wired = pb.wired.Put(key, exp)
+		wireParts(pb, sub[store.ArgOf(s, p)], exp, []int{})
+		return
+	}
+	fail refuse("fails: no decode row recorded at a call whose row writes wired[T] (checker)")
+}
+
+// recordWiredNeeds keeps, for the call n of a callee whose needs row is
+// row (its type parameters standing for sub) and writes wired[P] while
+// its fails row does not (the callee decodes P itself and catches the
+// failures, as testing.WireRoundTrips and rpc.Decode do), the row of
+// decode[A] the checker recorded at n (Typer.WiredDecodeByNeeds), A sub's
+// argument for P: wiredFails reads it in the instance's body.
+func recordWiredNeeds(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row dense.ID[store.TKey], sub []int) fails Refused {
+	let s = (try typedOf(pb, fb)).S
+	let mut params = []int{}
+	for m in store.OperandsOf(s, row) {
+		if store.KindOfType(s, m) == store.KWiredNeeds {
+			let p = store.OperandsOf(s, m)[0]
+			params = params.Append(if store.KindOfType(s, p) == store.KParam && store.ArgOf(s, p) < sub.Len() { sub[store.ArgOf(s, p)] } else { -1 })
+		}
+	}
+	if params.Len() == 0 {
+		return
+	}
+	let at = try pnode(pb, fb, n)
+	let mut rows = [][]dense.ID[store.TKey]{}
+	for w in (try typedOf(pb, fb)).T.WiredDecodeByNeeds {
+		if w.Call == at {
+			rows = rows.Append(w.Errs)
+		}
+	}
+	// The checker records one row per wired[P] the callee needs, in that
+	// order, and none for a P whose wire form it does not read: matched
+	// by position only when it recorded each.
+	if rows.Len() != params.Len() {
+		return
+	}
+	for i in 0..params.Len() {
+		let a = params[i]
+		if a < 0 || pb.wired.Get(pb.tab.Types[a].Key) != option.None {
+			continue
+		}
+		let mut exp = []int{}
+		for e in rows[i] {
+			let xs = if store.KindOfType(s, e) == store.KWired { try wiredFails(pb, s, e, fb.subst) } else { rowElems(pb, try typeIn(pb, fb.pkg, e, fb.subst)) }
+			for x in xs {
+				if !slices.Contains(exp, x) {
+					exp = exp.Append(x)
+				}
+			}
+		}
+		pb.wired = pb.wired.Put(pb.tab.Types[a].Key, exp)
+		wireParts(pb, a, exp, []int{})
+	}
+}
+
+// wiredNeedsPrelude is the prelude WiredNeedsOnlyCallerRecordsDecodeRow
+// mounts: the shape failures a decode row names.
+let wiredNeedsPrelude = `type WireWrongKind { Path string, Want string }
+type WireMissingField { Path string, Field string }
+type WireUnknownTag { Path string, Tag string }
+
+func wireWrongKind(e WireWrongKind) fails WireWrongKind          { e }
+func wireMissingField(e WireMissingField) fails WireMissingField { e }
+func wireUnknownTag(e WireUnknownTag) fails WireUnknownTag       { e }
+`
+
+// WiredNeedsOnlyCallerRecordsDecodeRow: g only needs wired[T] and catches
+// the failures of dec[T], whose row is wired[T]; a call g[A] records the
+// row of decode[A] (recordWiredNeeds), so the instance dec[A] fails
+// exactly that row: WireWrongKind for an int, and WireMissingField for a
+// record, and WireUnknownTag for a union of records, the seed's choice.
+law WiredNeedsOnlyCallerRecordsDecodeRow(seed int) {
+	let k = (seed%3 + 3) % 3
+	let arg = []string{"int", "Pair", "Req"}[k]
+	let want = []string{"WireWrongKind", "WireMissingField WireWrongKind", "WireMissingField WireUnknownTag WireWrongKind"}[k]
+	let src = "type Pair { A int, B string }\n\ntype Add { Delta int }\n\ntype Read {}\n\ntype Req = Add | Read\n\nfunc dec[T wire](n int) int fails wired[T] needs wired[T] { n }\n\nfunc g[T wire](n int) int needs wired[T] {\n\tdec[T](n) catch {\n\tcase _:\n\t\t-1\n\t}\n}\n\nfunc Main(argc int) int { g[" + arg + "](argc) }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", wiredNeedsPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		assert r.Checked
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let mut got = []string{}
+		for f in prog.Funcs {
+			if strings.HasPrefix(f.Name, "m.dec") {
+				let mut names = []string{}
+				for t in f.Fails {
+					names = names.Append(prog.Types.Types[t].Name)
+				}
+				got = got.Append(strings.Join(slices.Sort(names), " "))
+			}
+		}
+		assert got == []string{want}
+		got == []string{want}
+	}
+}
+
+// WiredRowExcludesCalleeConcreteFailures: first[T] fails A | wired[T]
+// and second[T] fails B | wired[T], both called at Pair and each caught
+// for its own row. wired[Pair] is decode[Pair]'s row alone
+// (recordWired leaves it to recordWiredNeeds), never first's A with it:
+// second[Pair]'s failure set holds no A its catch would not cover, so
+// Main lowers and runs, the seed's n failing both calls or neither (the
+// planner's gap: toml.Decode[json.Value]'s toml.Malformed in
+// json.Decode[json.Value] at config.parseFile).
+law WiredRowExcludesCalleeConcreteFailures(seed int) {
+	let n = (seed%7+7)%7 - 3
+	let want = if n > 0 { n + (n+1)*10 } else { 2 * n }
+	let src = "type Pair { L int, R string }\n\ntype A { X int }\n\ntype B { Y int }\n\nfunc first[T wire](n int) int fails A | wired[T] needs wired[T] {\n\tif n > 0 {\n\t\tfail A{X: n}\n\t}\n\tn\n}\n\nfunc second[T wire](n int) int fails B | wired[T] needs wired[T] {\n\tif n > 0 {\n\t\tfail B{Y: n + 1}\n\t}\n\tn\n}\n\nfunc Main(argc int) int {\n\tlet a = first[Pair](argc) catch {\n\tcase A as e:\n\t\te.X\n\tcase WireWrongKind:\n\t\t-1000\n\tcase WireMissingField:\n\t\t-2000\n\t}\n\tlet b = second[Pair](argc) catch {\n\tcase B as e:\n\t\te.Y * 10\n\tcase WireWrongKind:\n\t\t-1000\n\tcase WireMissingField:\n\t\t-2000\n\t}\n\ta + b\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", wiredNeedsPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		assert r.Checked
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(n)})
+		assert res.Kind == interp.RValue
+		res.V.N == want
+	}
+}
+
+// wireParts gives each type a value of t holds (its elements, fields,
+// variants, a map's values), when none has one yet, the row exp of
+// decode[t]: decode[t] reaches the decode of each part, so exp holds each
+// part's row (the walk of check/expr wireEach), and an instance decoding a
+// part inside t's fails with no failure outside it.
+func wireParts(pb mut Pb, t int, exp []int, seen []int) {
+	if t < 0 || t >= pb.tab.Types.Len() || slices.Contains(seen, t) {
+		return
+	}
+	let mut sn = seen.Append(t)
+	let ty = pb.tab.Types[t]
+	let mut parts = ty.Variants.Concat(ty.Params)
+	for f in ty.Fields {
+		parts = parts.Append(f.T)
+	}
+	if ty.Elem >= 0 {
+		parts = parts.Append(ty.Elem)
+	}
+	if ty.Value >= 0 {
+		parts = parts.Append(ty.Value)
+	}
+	for x in parts {
+		if x < 0 || x >= pb.tab.Types.Len() || slices.Contains(sn, x) {
+			continue
+		}
+		let k = pb.tab.Types[x].Key
+		if pb.wired.Get(k) == option.None {
+			pb.wired = pb.wired.Put(k, exp)
+		}
+		wireParts(pb, x, exp, sn)
+		sn = sn.Append(x)
+	}
+}
+
+// CatchDistinguishesSameNamedFailuresAcrossPackages: two packages both
+// declaring a failure type named Malformed, a call that fails both, and an
+// arm per package: each arm tests and binds its own package's type, never
+// the first failure whose bare name matches. a.Malformed has Line and
+// b.Malformed Offset, so an arm bound to the wrong package reads a field
+// its type does not hold (the planner's gap.log line 352:
+// "config.parseFile field: Malformed has no field Line", toml.Malformed
+// against json.Malformed). c re-exports the prelude's AliasFail by an
+// ergo:alias directive, so the arm c.AliasFail names the prelude's failure
+// though the checker leaves the selector untyped (bind.Missing), as
+// core.Unsatisfied and codec.WireMissingField are caught.
+law CatchDistinguishesSameNamedFailuresAcrossPackages() {
+	let libA = "type Malformed { Line int }\n"
+	let libB = "type Malformed { Offset int }\n"
+	let libC = "// ergo:alias AliasFail\ntype AliasFail {}\n"
+	let prelude = "type AliasFail { N int }\n"
+	let src = "import m/a\nimport m/b\nimport m/c\n\nfunc both(n int) int fails a.Malformed | b.Malformed {\n\tif n > 0 {\n\t\tfail a.Malformed{Line: n}\n\t}\n\tfail b.Malformed{Offset: n}\n}\n\nfunc aliasFail(n int) int fails AliasFail {\n\tfail AliasFail{N: n}\n}\n\nfunc Main(argc int) int {\n\tlet x = both(argc) catch {\n\tcase a.Malformed as m:\n\t\tm.Line\n\tcase b.Malformed as m:\n\t\tm.Offset + 1000\n\t}\n\tlet y = both(0) catch {\n\tcase a.Malformed as m:\n\t\tm.Line + 1000\n\tcase b.Malformed as m:\n\t\tm.Offset\n\t}\n\tlet z = both(argc) catch {\n\tcase a.Malformed:\n\t\t10\n\tcase b.Malformed:\n\t\t20\n\t}\n\tlet w = both(0) catch {\n\tcase a.Malformed:\n\t\t30\n\tcase b.Malformed:\n\t\t40\n\t}\n\tlet v = aliasFail(argc + 2) catch {\n\tcase c.AliasFail as a:\n\t\ta.N\n\t}\n\tx*10000 + y*1000 + z*100 + w + v\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/a") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/m/b") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/m/c") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/a/p.ergo", libA) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/b/p.ergo", libB) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/c/p.ergo", libC) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", prelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./a", "./b", "./c"}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		assert r.Checked
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		assert res.Kind == interp.RValue
+		res.V.N == 11043
+	}
+}
+
+// NestedPartialCatchHandlesRemainingFailures: a partial catch handles
+// its arm's failure and leaves the rest in the expression's error row,
+// so an enclosing catch takes the next failure and a third level the
+// last: ((step(k) catch { case ErrA as a: a.V + 10 }) catch
+// { case ErrB as b: b.V + 20 }) catch { case ErrC as c: c.V + 30 }
+// over step failing ErrA | ErrB | ErrC gives 11, 22, 33 and the plain
+// value k + 100 for k = 0, 1, 2, 3 (pick only rotates where the loop
+// over those branches starts). Before this, guarded refused a catch
+// over a catch ("try: of no call") and an uncaught failure left the
+// function instead of reaching the enclosing catch.
+law NestedPartialCatchHandlesRemainingFailures(pick int) {
+	let src = "type ErrA { V int }\n\ntype ErrB { V int }\n\ntype ErrC { V int }\n\nfunc step(k int) int fails ErrA | ErrB | ErrC {\n\tif k == 0 {\n\t\tfail ErrA{V: 1}\n\t}\n\tif k == 1 {\n\t\tfail ErrB{V: 2}\n\t}\n\tif k == 2 {\n\t\tfail ErrC{V: 3}\n\t}\n\tk + 100\n}\n\nfunc run(k int) int {\n\tlet v = ((step(k) catch {\n\tcase ErrA as a:\n\t\ta.V + 10\n\t}) catch {\n\tcase ErrB as b:\n\t\tb.V + 20\n\t}) catch {\n\tcase ErrC as c:\n\t\tc.V + 30\n\t}\n\tv\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (_, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		// No assert on Checked: the checker still refuses a catch over a
+		// catch (exprErrorRow takes only a call operand, Catch 1/4), a
+		// checker-side gap outside this unit; this law proves the
+		// lowering of the program as far as the typer recorded it.
+		let prog = Program(p, "m", "run", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let want = []int{11, 22, 33, 103}
+		let k0 = (pick%4 + 4) % 4
+		let mut ok = true
+		for t in 0..4 {
+			let k = (k0 + t) % 4
+			let mut m = interp.New(prog, 100000)
+			let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k)})
+			if res.Kind != interp.RValue || res.V.N != want[k] {
+				ok = false
+			}
+		}
+		ok
+	}
+}

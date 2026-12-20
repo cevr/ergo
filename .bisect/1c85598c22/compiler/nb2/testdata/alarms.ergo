@@ -1,0 +1,21 @@
+// alarms: a Scheduler's AlarmClock is a value Ergo code only passes on
+// (wf10 NB2-FRONT-CORE: the t row kind alarms; Timeline.Alarms). A
+// time.Manual's is taken directly and through the Scheduler a context
+// binds, copied, held in a slice and dropped. No Ergo operation reads
+// one, so the program prints only how many it holds.
+import time
+
+func viaScheduler() AlarmClock needs Scheduler { Scheduler.Alarms() }
+
+func count(xs []AlarmClock) int { xs.Len() }
+
+func Main(argc int) string {
+	let m = time.NewManual(int64(argc))
+	let mut xs = []AlarmClock{m.Alarms(), m.Alarms()}
+	with context { Scheduler: m } {
+		xs = xs.Append(viaScheduler())
+	}
+	let ys = xs
+	xs = xs[0:1]
+	"\(count(xs)) \(count(ys)) \(m.Now().UnixSeconds())\n"
+}

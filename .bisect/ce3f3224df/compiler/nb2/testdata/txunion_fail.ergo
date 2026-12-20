@@ -1,0 +1,80 @@
+// package prog
+// txunion_fail (wf10 V-NB2-FAILURES-TX-UNION): a generic callee's fails
+// row is a row parameter E next to a concrete failure (sql.Transaction[T,
+// E, R]'s shape), the block binding E with the failures its bare try
+// raises; and a catch arm names a union type (llm.Failure's shape), taking
+// each variant the call can fail with and binding the failure at the
+// union.
+
+type A { N int }
+
+type B { N int }
+
+type C { N int }
+
+type D { N int }
+
+// Failure is the named union a catch arm tests.
+type Failure = A | B
+
+// Wide is a union with a variant no call of this program fails.
+type Wide = A | B | D
+
+func inner(n int) int fails A | B {
+	if n > 1 {
+		fail B{N: n}
+	}
+	if n > 0 {
+		fail A{N: n}
+	}
+	n
+}
+
+// run takes a block whose failures are E and fails E | C: the row
+// parameter and the concrete failure together.
+func run[T, E](f func() T fails E) T fails E | C {
+	let v = try f()
+	v
+}
+
+func name(f Failure) int {
+	match f {
+	case A as a:
+		a.N
+	case B as b:
+		b.N
+	}
+}
+
+func describe(f Wide) int {
+	match f {
+	case A as a:
+		a.N
+	case B as b:
+		b.N
+	case D as d:
+		d.N
+	}
+}
+
+func Main(argc int) string {
+	let v = run() {
+		try inner(argc)
+	} catch {
+	case Failure as f:
+		name(f)
+	case C as c:
+		c.N
+	}
+	let e = run() {
+		5
+	} catch {
+	case C as c:
+		c.N
+	}
+	let w = inner(argc) catch {
+	case Wide as f:
+		describe(f)
+	}
+	"v=\(v) e=\(e) w=\(w)"
+}

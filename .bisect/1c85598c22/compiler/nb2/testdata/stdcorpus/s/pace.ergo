@@ -1,0 +1,52 @@
+// pace: std/pace's collector pacing on the native route. Counting is the
+// test provider: every edge adds to a count every copy sees, an edge
+// inside a hold is counted as held, and the last release counts one
+// deferred collection. Every and Quiet refine a provider; NextRead and
+// MaxSpan are the pure spacing policy.
+import pace
+
+func edges(n int) string {
+	let c = pace.NewCounting()
+	with context { pace.Pacing: c } {
+		for _ in 0..n {
+			pace.Pacing.Edge()
+		}
+	}
+	"\(c.Edges())"
+}
+
+func every(n int, k int) string {
+	let c = pace.NewCounting()
+	with context { pace.Pacing: pace.NewEvery(c, n) } {
+		for _ in 0..k {
+			pace.Pacing.Edge()
+		}
+	}
+	"\(c.Edges())"
+}
+
+func quiet(k int) string {
+	let c = pace.NewCounting()
+	with context { pace.Pacing: pace.NewQuiet(c) } {
+		for _ in 0..k {
+			pace.Pacing.Edge()
+		}
+	}
+	"\(c.Edges())"
+}
+
+func held(k int) string {
+	let c = pace.NewCounting()
+	with context { pace.Pacing: c } {
+		pace.Pacing.Hold()
+		for _ in 0..k {
+			pace.Pacing.Edge()
+		}
+		pace.Pacing.Release()
+	}
+	"\(c.Edges())/\(c.HeldEdges())/\(c.Deferred())"
+}
+
+func Main(argc int) string {
+	"\(edges(5))|\(every(3, 10))|\(quiet(6))|\(held(4))|\(pace.NextRead(1000, 4, 400))|\(pace.MaxSpan)|\(argc)"
+}

@@ -1,0 +1,96 @@
+// yaml: std/yaml's block-style codec: Encode and Decode of a record of
+// every wire scalar kind, EncodeAll/DecodeAll over a document stream, the
+// Malformed line, column and reason of texts that are not one document,
+// and Decode of the core schema's scalars, quoted and block styles,
+// anchors, aliases and flow collections as json.Value.
+import json
+import yaml
+
+type point { X int64, Y int64 }
+
+type sample { Name string, Active bool, Ratio float64, Steps []int64, Inner point, Labels []string, Day uint64, Small int8 }
+
+func c[T wire]() json.Codec[T] { json.Codec[T]{MaxBytes: 0, MaxDepth: 0} }
+
+func why(m yaml.Malformed) string { "\(m.Line):\(m.Column):\(m.Reason)" }
+
+func roundTrip(v sample) string {
+	let text = yaml.Encode(v) catch {
+	case yaml.Unrepresentable as u:
+		return "unrepresentable:" + u.Path + ":" + u.Reason
+	}
+	let back = yaml.Decode(c[sample](), text) catch {
+	case yaml.Malformed as m:
+		return "bad:" + why(m)
+	case WireWrongKind | WireMissingField:
+		return "shape"
+	}
+	"rt:\(back == v):" + text
+}
+
+func stream(vs []sample) string {
+	let text = yaml.EncodeAll(vs) catch {
+	case yaml.Unrepresentable as u:
+		return "stream-unrepresentable:" + u.Path
+	}
+	let back = yaml.DecodeAll(c[sample](), text) catch {
+	case yaml.Malformed as m:
+		return "stream-bad:" + why(m)
+	case WireWrongKind | WireMissingField:
+		return "stream-shape"
+	}
+	let mut ok = back.Len() == vs.Len()
+	for i in 0..back.Len() {
+		ok = ok && back[i] == vs[i]
+	}
+	"stream:\(ok):\(text)"
+}
+
+func untyped(text string) string {
+	let v = yaml.Decode(c[json.Value](), text) catch {
+	case yaml.Malformed as m:
+		return "malformed:" + why(m)
+	case json.Malformed as m:
+		return "json-malformed:" + m.Reason
+	case WireWrongKind | WireMissingField | WireUnknownTag:
+		return "shape"
+	}
+	"ok:" + json.Encode(c[json.Value](), v)
+}
+
+func decoded(text string) string {
+	let v = yaml.Decode(c[sample](), text) catch {
+	case yaml.Malformed as m:
+		return "malformed:" + why(m)
+	case WireWrongKind | WireMissingField:
+		return "shape"
+	}
+	"decoded:" + roundTrip(v)
+}
+
+func unrepresentable() string {
+	let _ = yaml.Encode("a\xffb") catch {
+	case yaml.Unrepresentable as u:
+		return u.Path + ":" + u.Reason
+	}
+	"ok"
+}
+
+func Main(argc int) string {
+	let one = sample{Name: "n1", Active: true, Ratio: 1.5, Steps: []int64{1, -2, 3}, Inner: point{X: 4, Y: -5}, Labels: []string{"a", "b c", ""}, Day: 18446744073709551615, Small: -7}
+	let zero = sample{Name: "", Active: false, Ratio: 0.0, Steps: []int64{}, Inner: point{X: 0, Y: 0}, Labels: []string{}, Day: 0, Small: 0}
+	let mut out = "E:" + roundTrip(one) + "\n"
+	out = out + "E2:" + roundTrip(zero) + "\n"
+	out = out + "S:" + stream([]sample{one, zero}) + "\n"
+	out = out + "U:" + unrepresentable() + "\n"
+	let texts = []string{"null\n", "~", "True", "FALSE", "0x1F", "0o17", "1.5", "\"quo\\tt ed\"", "'single''quote'", "a: 1\nb: [x, y]", "- 1\n- [a]", "a: &x 1\nb: *x", "|\n  line1\n  line2", ">\n  fold\n  ed", "{a: [1, 2], b: c}", "\"\\u00e9\"", "a: 1\na: 2"}
+	for text in texts {
+		out = out + "D:" + untyped(text) + "\n"
+	}
+	let bad = []string{"", "---\na: 1\n---\nb: 2", "a: [1, 2", "a:\n\tb: 1", "? q", "!custom x", "a: *nope", "a: 1\n  b: 2"}
+	for text in bad {
+		out = out + "M:" + untyped(text) + "\n"
+	}
+	out = out + "V:" + decoded("name: x\nactive: true\nsteps: [1, 2]\ninner: {x: 3, y: 4}\nlabels: [p, q]\nday: 5\nsmall: -1") + "\n"
+	out + "W:" + decoded("name: x\nsmall: 300") + ":" + decoded("name: x\nday: -1")
+}

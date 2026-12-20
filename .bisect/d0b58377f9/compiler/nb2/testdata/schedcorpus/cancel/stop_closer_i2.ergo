@@ -1,0 +1,39 @@
+// stop_closer_i2: docs/spec/runtime.md, I2 rule 1: every checked Close body goes through the release mask,
+// so a closer that a stopped task still owns runs to its end.
+// The worker owns a Trace; the stop ends its wait, and the block's release writes all three marks.
+import core
+import queue
+import sync
+import task
+
+// Trace is a resource: implements Closer makes it one, and Close is its release.
+type Trace { log sync.Ref[string] } implements core.Closer
+
+// Close is Trace's release. Its three steps are the proof that a stop cannot end it part way.
+func Close(t Trace) {
+	t.log.Update(func(s string) string { s + "x" })
+	t.log.Update(func(s string) string { s + "y" })
+	t.log.Update(func(s string) string { s + "z" })
+}
+
+// work takes a Trace, writes its one mark, and waits to be stopped, so the stop ends the block that
+// owns it and the block's release runs.
+func work(log sync.Ref[string], gate sync.Latch, ready queue.Queue[bool]) {
+	let trace = Trace{log}
+	trace.log.Update(func(s string) string { s + "m" })
+	ready.Push(true) catch { case queue.Closed: }
+	sync.Await(gate)
+}
+
+// stopped runs work once, stops it at its wait, and gives the log its release left.
+func stopped() string {
+	let log = sync.NewRef[string]("")
+	let gate = sync.NewLatch()
+	let ready = queue.New[bool](0)
+	let worker = task.Go() { work(log, gate, ready) }
+	let _ = ready.Pop() catch { case queue.Closed: false }
+	worker.Stop()
+	log.Get()
+}
+
+func Main(argc int) string { "\(stopped()) \(stopped())\n" }

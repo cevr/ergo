@@ -1,0 +1,190 @@
+{
+  "about": "Mutants of std csv, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "csv-rows-ignores-stop",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "\t\tlet e = scan(text, func(fields []string, at []Position) bool { yield(Parsed{Fields: fields, At: at}) })",
+      "to": "\t\tlet e = scan(text, func(fields []string, at []Position) bool {\n\t\t\tlet _ = yield(Parsed{Fields: fields, At: at})\n\t\t\ttrue\n\t\t})",
+      "rule": "Rows stops scanning when yield returns false.",
+      "killers": [
+        "std/csv:law:RowsStops"
+      ]
+    },
+    {
+      "name": "csv-rows-stops-after-first",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "\t\tlet e = scan(text, func(fields []string, at []Position) bool { yield(Parsed{Fields: fields, At: at}) })",
+      "to": "\t\tlet e = scan(text, func(fields []string, at []Position) bool {\n\t\t\tlet _ = yield(Parsed{Fields: fields, At: at})\n\t\t\tfalse\n\t\t})",
+      "rule": "Rows continues yielding records until scan finishes or yield stops.",
+      "killers": [
+        "std/csv:law:RowsStops",
+        "std/csv:law:RowsFollowReadAll"
+      ]
+    },
+    {
+      "name": "csv-rows-drops-malformed",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "\t\tif e.Reason != \"\" {\n\t\t\tyield(Malformed{Error: e})\n\t\t}",
+      "to": "\t\tif false {\n\t\t\tyield(Malformed{Error: e})\n\t\t}",
+      "rule": "Rows yields a trailing Malformed row when scan stops on a parse error.",
+      "killers": [
+        "std/csv:law:RowsKeepTheRecordsBefore",
+        "std/csv:law:RowsFollowReadAll"
+      ]
+    },
+    {
+      "name": "csv-rows-always-emits-malformed",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "\t\tif e.Reason != \"\" {\n\t\t\tyield(Malformed{Error: e})\n\t\t}",
+      "to": "\t\tif true {\n\t\t\tyield(Malformed{Error: e})\n\t\t}",
+      "rule": "Rows yields Malformed only when scan stops with a non-empty Reason.",
+      "killers": [
+        "std/csv:law:PositionsPointAtFields",
+        "std/csv:law:RowsFollowReadAll"
+      ]
+    },
+    {
+      "name": "csv-rows-drops-positions",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "yield(Parsed{Fields: fields, At: at})",
+      "to": "yield(Parsed{Fields: fields, At: []Position{}})",
+      "rule": "Rows preserves field start positions in Parsed.At.",
+      "killers": [
+        "std/csv:law:PositionsPointAtFields"
+      ]
+    },
+    {
+      "name": "csv-rows-drops-fields",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "yield(Parsed{Fields: fields, At: at})",
+      "to": "yield(Parsed{Fields: []string{}, At: at})",
+      "rule": "Rows preserves record fields in Parsed.Fields.",
+      "killers": [
+        "std/csv:law:PositionsPointAtFields",
+        "std/csv:law:RowsKeepTheRecordsBefore",
+        "std/csv:law:RowsFollowReadAll"
+      ]
+    },
+    {
+      "name": "csv-rows-zeroes-parse-error",
+      "origin": "wf10 V-STD-LEDGER-CSV-SQLTEST",
+      "file": "std/csv/csv.ergo",
+      "decl": "Rows",
+      "from": "yield(Malformed{Error: e})",
+      "to": "yield(Malformed{Error: ParseError{Line: 0, Column: 0, Reason: \"\", Message: \"\"}})",
+      "rule": "Rows preserves scan's ParseError in Malformed.Error.",
+      "killers": [
+        "std/csv:law:RowsFollowReadAll"
+      ]
+    },
+    {
+      "name": "csv-scan-body-ignores-stop",
+      "origin": "wf10 STD-CSV-SCAN-HAS-AN-ERGO-ROW",
+      "file": "std/csv/native.ergo",
+      "decl": "scanBody",
+      "from": "\t\t\tif !each(s.Value.Fields, s.Value.At) {",
+      "to": "\t\t\tif !each(s.Value.Fields, s.Value.At) && false {",
+      "rule": "scanBody ends the read when each returns false.",
+      "killers": [
+        "std/csv:law:ScanAgreesWithGo"
+      ]
+    },
+    {
+      "name": "csv-scan-body-empty-positions",
+      "origin": "wf10 STD-CSV-SCAN-HAS-AN-ERGO-ROW",
+      "file": "std/csv/native.ergo",
+      "decl": "scanBody",
+      "from": "\t\t\tif !each(s.Value.Fields, s.Value.At) {",
+      "to": "\t\t\tif !each(s.Value.Fields, []Position{}) {",
+      "rule": "scanBody gives each the position of every field of the record it passes.",
+      "killers": [
+        "std/csv:law:ScanAgreesWithGo"
+      ]
+    },
+    {
+      "name": "csv-scan-body-reports-error-after-stop",
+      "origin": "wf10 STD-CSV-SCAN-HAS-AN-ERGO-ROW",
+      "file": "std/csv/native.ergo",
+      "decl": "scanBody",
+      "from": "\t\t\tif !each(s.Value.Fields, s.Value.At) {\n\t\t\t\tbreak\n\t\t\t}",
+      "to": "\t\t\tif !each(s.Value.Fields, s.Value.At) {\n\t\t\t\tlet _ = readRecord(text, s.Value.Next, s.Value.Line, s.Value.Per) catch {\n\t\t\t\tcase ParseError as e:\n\t\t\t\t\treturn e\n\t\t\t\t}\n\t\t\t\tbreak\n\t\t\t}",
+      "rule": "A stop in scanBody reads no further record, so a malformed record after it is not reported.",
+      "killers": [
+        "std/csv:law:ScanAgreesWithGo"
+      ]
+    },
+    {
+      "name": "csv-format-has-leading-space-is-not-quoted",
+      "origin": "wf10 STD-CSV-FORMAT-HAS-AN-ERGO-ROW",
+      "file": "std/csv/native.ergo",
+      "decl": "fieldNeedsQuotes",
+      "from": "\tutf8.IsSpace(utf8.DecodeRuneInString(field).Rune)",
+      "to": "\tutf8.IsSpace('a')",
+      "rule": "A field that starts with a white space rune is quoted.",
+      "killers": [
+        "std/csv:law:FormatAgreesWithGo"
+      ]
+    },
+    {
+      "name": "csv-delim-read-uses-comma",
+      "origin": "CSV-READS-AND-FORMATS-WITH-A-DELIMITER r1",
+      "file": "std/csv/native.ergo",
+      "decl": "readRecord",
+      "from": "\t\t\tlet comma = strings.IndexByte(rest, delim)\n",
+      "to": "\t\t\tlet comma = strings.IndexByte(rest, byte(','))\n",
+      "rule": "ReadAllWith splits an unquoted field on the chosen delimiter, not always a comma.",
+      "killers": [
+        "std/csv:law:FormatWithReadsBackUnderItsDelimiter"
+      ]
+    },
+    {
+      "name": "csv-delim-format-uses-comma",
+      "origin": "CSV-READS-AND-FORMATS-WITH-A-DELIMITER r1",
+      "file": "std/csv/delim.ergo",
+      "decl": "delimFormat",
+      "from": "\t\t\t\tb = b.Append(delim)\n",
+      "to": "\t\t\t\tb = b.Append(byte(','))\n",
+      "rule": "FormatWith joins fields with the chosen delimiter, not always a comma.",
+      "killers": [
+        "std/csv:law:FormatWithReadsBackUnderItsDelimiter"
+      ]
+    },
+    {
+      "name": "csv-delim-readall-with-changes-text",
+      "origin": "CSV-READS-AND-FORMATS-WITH-A-DELIMITER r1",
+      "file": "std/csv/delim.ergo",
+      "decl": "ReadAllWith",
+      "from": "\ttry delimReadAll(text, delim)\n",
+      "to": "\ttry delimReadAll(\"x\" + text, delim)\n",
+      "rule": "ReadAllWith reads the text it is given, so with a comma it gives ReadAll's rows or its ParseError.",
+      "killers": [
+        "std/csv:law:CommaDelimiterIsReadAll"
+      ]
+    },
+    {
+      "name": "csv-delim-accepts-bad-delim",
+      "origin": "CSV-READS-AND-FORMATS-WITH-A-DELIMITER r1",
+      "file": "std/csv/delim.ergo",
+      "decl": "delimValid",
+      "from": "\td != byte(0) && d < byte(0x80) && d != byte('\"') && d != byte('\\r') && d != byte('\\n')\n",
+      "to": "\ttrue\n",
+      "rule": "A delimiter that is NUL, a quote, CR, LF or not ASCII fails BadDelimiter in both functions.",
+      "killers": [
+        "std/csv:law:BadDelimiterIsRefused"
+      ]
+    }
+  ]
+}

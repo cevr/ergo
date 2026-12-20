@@ -1,0 +1,852 @@
+// Float formatting: Go's internal/strconv/ftoa.go for float64, over the
+// unrounded scaling of uscale.ergo, with decimal.ergo's exact digits for a
+// precision past 18 digits.
+
+import bits
+import slices
+import utf8
+import math
+
+let lowerHexDigits = "0123456789abcdef"
+
+let upperHexDigits = "0123456789ABCDEF"
+
+// FormatFloat is f in the format fmt ('e', 'E', 'f', 'g', 'G', 'b', 'x'
+// or 'X') with prec digits; prec -1 is the fewest digits that read back
+// as f exactly. Its text is Go's strconv.FormatFloat(f, fmt, prec, 64),
+// byte for byte.
+func FormatFloat(f float64, fmt byte, prec int) string {
+	let room = if prec+4 > 24 { prec + 4 } else { 24 }
+	utf8.String(ftoa(MakeSlice[byte](room), f, fmt, prec))
+}
+
+// FormatFloat32 is f in the format fmt with prec digits, at 32 bits:
+// Go's strconv.FormatFloat(float64(f), fmt, prec, 32), byte for byte.
+// The shortest text is the fewest digits that read back as the float32,
+// not as its widening to float64.
+func FormatFloat32(f float32, fmt byte, prec int) string {
+	formatFloat32(float64(f), fmt, prec)
+}
+
+// shortest is dst with the fewest digits that read back as
+// mant * 2^(exp-mantBits) appended in format fmt, for a float of mantBits
+// mantissa bits whose least normal exponent is minExp (shortFloat).
+func shortest(dst []byte, neg bool, mant uint64, exp int, mantBits int, minExp int, fmt byte) []byte {
+	let mut buf = [32]byte{}
+	let mut dp = 0
+	let mut nd = 0
+	let mut digits = -1
+	if mant != uint64(0) {
+		let s = 64 - bits.Len64(mant)
+		let (d, p) = shortFloat(mant<<uint64(s), exp-s-mantBits, mantBits, minExp)
+		let n = numDigits(d)
+		nd = putDigits(&buf, d, n)
+		dp = n + p
+		if fmt == 'e' || fmt == 'E' {
+			digits = if nd > 1 { nd - 1 } else { 0 }
+		} else if fmt == 'f' {
+			digits = if nd > dp { nd - dp } else { 0 }
+		} else if fmt == 'g' || fmt == 'G' {
+			digits = nd
+		}
+	}
+	fmtEFG(dst, neg, buf[0:32], dp, nd, digits, fmt, true)
+}
+
+// formatFloatGo is Go's strconv.FormatFloat(f, fmt, prec, bitSize), the
+// native body of its import go form. bitSize 64 is FormatFloat. bitSize
+// 32 formats float32(f): a precision of digits rounds the same exact
+// value, 'b' writes the float32's own mantissa and exponent, and the
+// shortest text is the fewest digits that read back as the float32 (Go's
+// shortFloat[float32]). Another bitSize dies with Go's panic text.
+func formatFloatGo(f float64, fmt byte, prec int, bitSize int) string defects {
+	if bitSize == 64 {
+		return FormatFloat(f, fmt, prec)
+	}
+	if bitSize != 32 {
+		die "strconv: illegal FormatFloat bitSize"
+	}
+	formatFloat32(f, fmt, prec)
+}
+
+// formatFloat32 is Go's strconv.FormatFloat(f, fmt, prec, 32).
+func formatFloat32(f float64, fmt byte, prec int) string {
+	let x = float64(float32(f))
+	let b = math.Float32bits(float32(f))
+	let biased = int(b>>uint32(23)) & 0xFF
+	if fmt == 'b' && biased != 0xFF {
+		let frac = uint64(b & ((uint32(1) << uint32(23)) - uint32(1)))
+		let exp = if biased == 0 { 1 - 127 } else { biased - 127 }
+		let mant = if biased == 0 { frac } else { frac | (uint64(1) << uint64(23)) }
+		return utf8.String(fmtB(MakeSlice[byte](24), b>>uint32(31) != uint32(0), mant, exp-23))
+	}
+	if prec < 0 && biased != 0xFF && (fmt == 'e' || fmt == 'E' || fmt == 'f' || fmt == 'g' || fmt == 'G') {
+		let frac = uint64(b & ((uint32(1) << uint32(23)) - uint32(1)))
+		let exp = if biased == 0 { 1 - 127 } else { biased - 127 }
+		let mant = if biased == 0 { frac } else { frac | (uint64(1) << uint64(23)) }
+		return utf8.String(shortest(MakeSlice[byte](24), b>>uint32(31) != uint32(0), mant, exp, 23, -189, fmt))
+	}
+	FormatFloat(x, fmt, prec)
+}
+
+// FormatFloat32AgreesWithGo: formatFloat32 writes the reference
+// text, on floats drawn as any 32 bits and on float64s that round to a
+// float32, every format and precision.
+law FormatFloat32AgreesWithGo(b uint32, k int, p int, g uint64) {
+	let f = float64(math.Float32frombits(b))
+	let fmt = verbOf(k)
+	let prec = precOf(p)
+	let h = math.Float64frombits(g)
+	assert ftoaRefMatches32(h, fmt, prec, formatFloat32(h, fmt, prec))
+	assert ftoaRefMatches32(f, fmt, prec, formatFloat32(f, fmt, prec))
+	assert ftoaRefFloat32VectorsHold()
+	true
+}
+
+// AppendFloat is out with FormatFloat(f, fmt, prec) appended, as
+// AppendInt.
+func AppendFloat(out []byte, f float64, fmt byte, prec int) []byte { ftoa(out, f, fmt, prec) }
+
+// ftoa is dst with f's text appended. dst is used once on each path, so
+// a buffer the caller hands over is appended in place.
+func ftoa(dst []byte, f float64, fmt byte, prec int) []byte {
+	let b = math.Float64bits(f)
+	let neg = b>>uint64(63) != uint64(0)
+	let biased = int(b>>uint64(52)) & 0x7FF
+	let frac = b & ((uint64(1) << uint64(52)) - uint64(1))
+	let exp = if biased == 0 { 1 - 1023 } else { biased - 1023 }
+	let mant = if biased == 0 { frac } else { frac | (uint64(1) << uint64(52)) }
+	if biased == 0x7FF {
+		appendText(dst, if frac != uint64(0) { "NaN" } else if neg { "-Inf" } else { "+Inf" })
+	} else if fmt == 'b' {
+		fmtB(dst, neg, mant, exp-52)
+	} else if fmt == 'x' || fmt == 'X' {
+		fmtX(dst, prec, fmt, neg, mant, exp)
+	} else if prec < 0 {
+		shortest(dst, neg, mant, exp, 52, -1085, fmt)
+	} else {
+		// mant * 2^(exp-52) rounded to prec digits: by unrounded scaling
+		// up to 18 digits, past them from the exact decimal.
+		let mut fprec = prec
+		let mut digits = prec
+		if fmt == 'f' {
+			if exp >= 0 {
+				digits = 1 + log10Pow2(1+exp) + prec
+			} else {
+				digits = 1 + prec - log10Pow2(-exp)
+			}
+		} else if fmt == 'e' || fmt == 'E' {
+			digits = digits + 1
+		} else if fmt == 'g' || fmt == 'G' {
+			if fprec == 0 {
+				fprec = 1
+			}
+			digits = fprec
+		} else {
+			digits = 1
+		}
+		if mant != uint64(0) && digits > 18 {
+			fmtExact(dst, neg, mant, exp-52, fprec, fmt)
+		} else {
+			let mut buf = [32]byte{}
+			let mut dp = 0
+			let mut nd = 0
+			if mant != uint64(0) && digits > 0 {
+				let s = 64 - bits.Len64(mant)
+				let (d, p) = fixedWidthFloat(mant<<uint64(s), exp-s-52, digits, fprec, fmt)
+				if d != uint64(0) {
+					let n = numDigits(d)
+					nd = putDigits(&buf, d, n)
+					dp = n + p
+				}
+			}
+			fmtEFG(dst, neg, buf[0:32], dp, nd, if mant == uint64(0) { prec } else { fprec }, fmt, false)
+		}
+	}
+}
+
+// appendText is dst with s appended.
+func appendText(dst0 []byte, s string) []byte {
+	let mut dst = dst0
+	dst = dst.AppendString(s)
+	dst
+}
+
+// fmtEFG is dst with the digits s[:nd] (the point after dp of them)
+// written in the format fmt with prec digits; shortest is whether they
+// are the shortest digits of the value. A %g becomes %e when its
+// exponent is below -4 or at least its precision (6 for the shortest
+// digits), and %f otherwise. One function, as Go's fmtEFG: %e and %f
+// are written here, not called.
+func fmtEFG(dst0 []byte, neg bool, s []byte, dp int, nd int, prec0 int, fmt0 byte, shortest bool) []byte {
+	let mut dst = dst0
+	let mut prec = prec0
+	let mut fmt = fmt0
+	if fmt == 'g' || fmt == 'G' {
+		let mut eprec = prec
+		if eprec > nd && nd >= dp {
+			eprec = nd
+		}
+		if shortest {
+			eprec = 6
+		}
+		let exp = dp - 1
+		if exp < -4 || exp >= eprec {
+			if prec > nd {
+				prec = nd
+			}
+			prec = prec - 1
+			fmt = fmt + 'e' - 'g'
+		} else {
+			if prec > dp {
+				prec = nd
+			}
+			prec = if prec-dp > 0 { prec - dp } else { 0 }
+			fmt = 'f'
+		}
+	}
+	if fmt == 'e' || fmt == 'E' {
+		// %e: -d.ddddde±dd
+		if neg {
+			dst = dst.Append('-')
+		}
+		dst = dst.Append(if nd != 0 { s[0] } else { '0' })
+		if prec > 0 {
+			dst = dst.Append('.')
+			let m = if nd < prec+1 { nd } else { prec + 1 }
+			if m > 1 {
+				dst = slices.AppendAll(dst, s[1:m])
+			}
+			for _ in (if m > 1 { m } else { 1 })..prec+1 {
+				dst = dst.Append('0')
+			}
+		}
+		dst = dst.Append(fmt)
+		let mut exp = if nd == 0 { 0 } else { dp - 1 }
+		if exp < 0 {
+			dst = dst.Append('-')
+			exp = -exp
+		} else {
+			dst = dst.Append('+')
+		}
+		if exp < 10 {
+			dst = slices.AppendAll(dst, []byte{'0', byte(exp) + '0'})
+		} else if exp < 100 {
+			dst = slices.AppendAll(dst, []byte{byte(exp/10) + '0', byte(exp%10) + '0'})
+		} else {
+			dst = slices.AppendAll(dst, []byte{byte(exp/100) + '0', byte(exp/10)%byte(10) + '0', byte(exp%10) + '0'})
+		}
+	} else if fmt == 'f' {
+		// %f: -ddddddd.ddddd
+		if neg {
+			dst = dst.Append('-')
+		}
+		if dp > 0 {
+			let m = if nd < dp { nd } else { dp }
+			for c in s[0:m] {
+				dst = dst.Append(c)
+			}
+			for _ in m..dp {
+				dst = dst.Append('0')
+			}
+		} else {
+			dst = dst.Append('0')
+		}
+		if prec > 0 {
+			dst = dst.Append('.')
+			let lz = if -dp > 0 { if prec < -dp { prec } else { -dp } } else { 0 }
+			let off = dp + lz
+			let left = if nd-off > 0 { nd - off } else { 0 }
+			let m = if prec-lz < left { prec - lz } else { left }
+			for _ in 0..lz {
+				dst = dst.Append('0')
+			}
+			if m > 0 {
+				for c in s[off : off+m] {
+					dst = dst.Append(c)
+				}
+			}
+			for _ in lz+m..prec {
+				dst = dst.Append('0')
+			}
+		}
+	} else {
+		dst = dst.Append('%').Append(fmt)
+	}
+	dst
+}
+
+// fmtB is %b: -ddddp±ddd, the mantissa and binary exponent in decimal.
+func fmtB(dst0 []byte, neg bool, mant uint64, exp int) []byte {
+	let mut dst = dst0
+	if neg {
+		dst = dst.Append('-')
+	}
+	dst = AppendUint(dst, mant, 10).Append('p')
+	if exp >= 0 {
+		dst = dst.Append('+')
+	}
+	AppendInt(dst, int64(exp), 10)
+}
+
+// fmtX is %x: -0x1.yyyyyyyyp±ddd, the mantissa in hexadecimal rounded to
+// prec digits (all of them when prec is negative).
+func fmtX(dst0 []byte, prec int, fmt byte, neg bool, mant0 uint64, exp0 int) []byte {
+	let mut exp = if mant0 == uint64(0) { 0 } else { exp0 }
+	let mut mant = mant0 << uint64(8)
+	for mant != uint64(0) && mant&(uint64(1)<<uint64(60)) == uint64(0) {
+		mant = mant << uint64(1)
+		exp = exp - 1
+	}
+	if prec >= 0 && prec < 15 {
+		let shift = uint64(prec * 4)
+		let extra = (mant << shift) & ((uint64(1) << uint64(60)) - uint64(1))
+		mant = mant >> (uint64(60) - shift)
+		if extra|(mant&uint64(1)) > uint64(1)<<uint64(59) {
+			mant = mant + uint64(1)
+		}
+		mant = mant << (uint64(60) - shift)
+		if mant&(uint64(1)<<uint64(61)) != uint64(0) {
+			mant = mant >> uint64(1)
+			exp = exp + 1
+		}
+	}
+	let hex = if fmt == 'X' { upperHexDigits } else { lowerHexDigits }
+	let mut dst = dst0
+	if neg {
+		dst = dst.Append('-')
+	}
+	dst = dst.Append('0').Append(fmt).Append('0' + byte((mant>>uint64(60))&uint64(1)))
+	mant = mant << uint64(4)
+	if prec < 0 && mant != uint64(0) {
+		dst = dst.Append('.')
+		for mant != uint64(0) {
+			dst = dst.Append(hex[int((mant>>uint64(60))&uint64(15))])
+			mant = mant << uint64(4)
+		}
+	} else if prec > 0 {
+		dst = dst.Append('.')
+		for _ in 0..prec {
+			dst = dst.Append(hex[int((mant>>uint64(60))&uint64(15))])
+			mant = mant << uint64(4)
+		}
+	}
+	dst = dst.Append(if fmt == (fmt | byte(0x20)) { 'p' } else { 'P' })
+	if exp < 0 {
+		dst = dst.Append('-')
+		exp = -exp
+	} else {
+		dst = dst.Append('+')
+	}
+	if exp < 100 {
+		return dst.Append(byte(exp/10) + '0').Append(byte(exp%10) + '0')
+	}
+	if exp < 1000 {
+		return dst.Append(byte(exp/100) + '0').Append(byte((exp/10)%10) + '0').Append(byte(exp%10) + '0')
+	}
+	dst.Append(byte(exp/1000) + '0').Append(byte(exp/100)%byte(10) + '0').Append(byte((exp/10)%10) + '0').Append(byte(exp%10) + '0')
+}
+
+// floatVerbs is every format FormatFloat takes, and one it does not.
+let floatVerbs = "eEfgGbxXq"
+
+// verbOf is a drawn format.
+func verbOf(k int) byte { floatVerbs[((k%9)+9)%9] }
+
+// precOf is a drawn precision: -1 (shortest) to 33, and past it a
+// precision of up to 800 digits, which takes the exact decimal path.
+func precOf(p int) int {
+	let q = ((p % 40) + 40) % 40
+	if q < 35 {
+		return q - 1
+	}
+	17 + (((p/40)%800)+800)%800
+}
+
+// edgeFloats are the values a draw may miss: both zeros, the subnormals'
+// ends, the least normal, the largest float, the infinities, NaN, the
+// powers of ten where %e and %f switch, the halfway cases of %.0f and the
+// 17-digit shortest texts.
+let edgeFloats = []float64{0.0, -0.0, 5e-324, 2.225073858507201e-308, 2.2250738585072014e-308, 1.7976931348623157e308, -1.7976931348623157e308, 1e21, 1e-7, 1e-6, 1e-5, 1e-4, 1e23, 1e22, 0.5, 1.5, 2.5, -0.5, 0.1, 0.3, 123456789.0, 9007199254740993.0, 9007199254740992.0, 4503599627370496.5, 0.30000000000000004, 5e-310, 1.7976931348623157e300, 100.0, 999999.5, 9.5, 99.5, 0.05, 0.95}
+
+func edgeFloat(k int) float64 {
+	let n = edgeFloats.Len() + 3
+	let i = ((k % n) + n) % n
+	if i == edgeFloats.Len() {
+		return math.Inf(1)
+	}
+	if i == edgeFloats.Len()+1 {
+		return math.Inf(-1)
+	}
+	if i == edgeFloats.Len()+2 {
+		return math.NaN()
+	}
+	edgeFloats[i]
+}
+
+// ftoaRefExp appends a signed exponent with at least two digits.
+func ftoaRefExp(out0 []byte, exp0 int) []byte {
+	let mut out = out0
+	let mut exp = exp0
+	if exp < 0 {
+		out = out.Append('-')
+		exp = -exp
+	} else {
+		out = out.Append('+')
+	}
+	if exp < 10 {
+		return out.Append('0').Append(byte(exp) + '0')
+	}
+	if exp < 100 {
+		return out.Append(byte(exp/10) + '0').Append(byte(exp%10) + '0')
+	}
+	if exp < 1000 {
+		return out.Append(byte(exp/100) + '0').Append(byte((exp/10)%10) + '0').Append(byte(exp%10) + '0')
+	}
+	if exp < 10000 {
+		return out.Append(byte(exp/1000) + '0').Append(byte((exp/100)%10) + '0').Append(byte((exp/10)%10) + '0').Append(byte(exp%10) + '0')
+	}
+	out.AppendString(Itoa(exp))
+}
+
+// ftoaRefSci writes d in the scientific format with prec fractional
+// digits already rounded, letter e or E.
+func ftoaRefSci(d decimal, prec int, letter byte) string {
+	let mut out = MakeSlice[byte](prec + 32)
+	if d.neg {
+		out = out.Append('-')
+	}
+	out = out.Append(if d.nd > 0 { d.d[0] } else { '0' })
+	if prec > 0 {
+		out = out.Append('.')
+		for j in 0..prec {
+			let idx = 1 + j
+			out = out.Append(if idx < d.nd { d.d[idx] } else { '0' })
+		}
+	}
+	out = out.Append(letter)
+	let exp = if d.nd == 0 { 0 } else { d.dp - 1 }
+	ftoaRefExp(out, exp).Text()
+}
+
+// ftoaRefFixed writes d in the fixed format with prec fractional digits
+// already rounded.
+func ftoaRefFixed(d decimal, prec int) string {
+	let mut out = MakeSlice[byte](prec + 400)
+	if d.neg {
+		out = out.Append('-')
+	}
+	if d.dp > 0 {
+		for i in 0..d.dp {
+			out = out.Append(if i < d.nd { d.d[i] } else { '0' })
+		}
+	} else {
+		out = out.Append('0')
+	}
+	if prec > 0 {
+		out = out.Append('.')
+		for j in 0..prec {
+			let k = d.dp + j
+			out = out.Append(if k >= 0 && k < d.nd { d.d[k] } else { '0' })
+		}
+	}
+	out.Text()
+}
+
+// ftoaRefB is the %b text of mant * 2^exp with sign neg.
+func ftoaRefB(mant uint64, exp int, neg bool) string {
+	let mut out = MakeSlice[byte](48)
+	if neg {
+		out = out.Append('-')
+	}
+	out = out.AppendString(FormatUint(mant, 10))
+	out = out.Append('p')
+	if exp >= 0 {
+		out = out.Append('+')
+	}
+	out.AppendString(Itoa(exp)).Text()
+}
+
+// ftoaRefHex is the %x/%X text of the float with bits b and prec digits.
+func ftoaRefHex(b uint64, fmt byte, prec int) string {
+	let neg = b>>uint64(63) != uint64(0)
+	let biased = int(b>>uint64(52)) & 0x7FF
+	let frac0 = b & ((uint64(1) << uint64(52)) - uint64(1))
+	let mant0 = if biased == 0 { frac0 } else { frac0 | (uint64(1) << uint64(52)) }
+	let mut exp = if mant0 == uint64(0) { 0 } else if biased == 0 { 1 - 1023 } else { biased - 1023 }
+	let mut w = mant0 << uint64(8)
+	for w != uint64(0) && (w&(uint64(1)<<uint64(60))) == uint64(0) {
+		w = w << uint64(1)
+		exp = exp - 1
+	}
+	if w != uint64(0) && prec >= 0 && prec < 15 {
+		let drop = 60 - prec*4
+		if drop > 0 {
+			let top = w >> uint64(drop)
+			let low = w & ((uint64(1) << uint64(drop)) - uint64(1))
+			let half = uint64(1) << uint64(drop-1)
+			let mut t = top
+			if low > half || (low == half && (t&uint64(1)) != uint64(0)) {
+				t = t + uint64(1)
+			}
+			if t == (uint64(1) << uint64(prec*4+1)) {
+				t = t >> uint64(1)
+				exp = exp + 1
+			}
+			w = t << uint64(drop)
+		}
+	}
+	let hex = if fmt == 'X' { upperHexDigits } else { lowerHexDigits }
+	let cap = if prec > 0 { prec + 48 } else { 48 }
+	let mut out = MakeSlice[byte](cap)
+	if neg {
+		out = out.Append('-')
+	}
+	out = out.Append('0').Append(fmt).Append(if w != uint64(0) { '1' } else { '0' })
+	let fracBits = w & ((uint64(1) << uint64(60)) - uint64(1))
+	let mut acc = fracBits << uint64(4)
+	if prec < 0 {
+		if fracBits != uint64(0) {
+			out = out.Append('.')
+			for _ in 0..15 {
+				if acc == uint64(0) {
+					break
+				}
+				out = out.Append(hex[int((acc>>uint64(60))&uint64(15))])
+				acc = acc << uint64(4)
+			}
+		}
+	} else if prec > 0 {
+		out = out.Append('.')
+		for _ in 0..prec {
+			out = out.Append(hex[int((acc>>uint64(60))&uint64(15))])
+			acc = acc << uint64(4)
+		}
+	}
+	out = out.Append(if fmt == 'X' { 'P' } else { 'p' })
+	ftoaRefExp(out, exp).Text()
+}
+
+// ftoaRefDecimal is f's exact decimal value.
+func ftoaRefDecimal(f float64) decimal {
+	let b = math.Float64bits(f)
+	let neg = b>>uint64(63) != uint64(0)
+	let biased = int(b>>uint64(52)) & 0x7FF
+	let frac = b & ((uint64(1) << uint64(52)) - uint64(1))
+	let exp = if biased == 0 { 1 - 1023 - 52 } else { biased - 1023 - 52 }
+	let mant = if biased == 0 { frac } else { frac | (uint64(1) << uint64(52)) }
+	let mut d = decimal{d: [800]byte{}, nd: 0, dp: 0, neg: false, trunc: false}
+	assignDecimal(&d, mant)
+	if mant != uint64(0) {
+		shiftDecimal(&d, exp)
+	}
+	d.neg = neg
+	d
+}
+
+// ftoaRefFormat is the reference text of finite f for fmt and prec >= 0,
+// and for %b and %x/%X at any prec.
+func ftoaRefFormat(f float64, fmt byte, prec int) string {
+	let b = math.Float64bits(f)
+	let biased = int(b>>uint64(52)) & 0x7FF
+	let frac = b & ((uint64(1) << uint64(52)) - uint64(1))
+	if biased == 0x7FF {
+		if frac != uint64(0) {
+			return "NaN"
+		}
+		if b>>uint64(63) != uint64(0) {
+			return "-Inf"
+		}
+		return "+Inf"
+	}
+	if fmt == 'b' {
+		let neg = b>>uint64(63) != uint64(0)
+		let exp = if biased == 0 { 1 - 1023 } else { biased - 1023 }
+		let mant = if biased == 0 { frac } else { frac | (uint64(1) << uint64(52)) }
+		return ftoaRefB(mant, exp-52, neg)
+	}
+	if fmt == 'x' || fmt == 'X' {
+		return ftoaRefHex(b, fmt, prec)
+	}
+	if fmt != 'e' && fmt != 'E' && fmt != 'f' && fmt != 'g' && fmt != 'G' {
+		return MakeSlice[byte](2).Append('%').Append(fmt).Text()
+	}
+	if prec < 0 {
+		return ""
+	}
+	let mut d = ftoaRefDecimal(f)
+	if fmt == 'e' || fmt == 'E' {
+		roundDecimal(&d, prec+1)
+		return ftoaRefSci(d, prec, fmt)
+	}
+	if fmt == 'f' {
+		roundDecimal(&d, d.dp+prec)
+		return ftoaRefFixed(d, prec)
+	}
+	let p = if prec == 0 { 1 } else { prec }
+	roundDecimal(&d, p)
+	if d.nd == 0 {
+		return ftoaRefFixed(d, 0)
+	}
+	let mut eprec = p
+	if eprec > d.nd && d.nd >= d.dp {
+		eprec = d.nd
+	}
+	let exp = d.dp - 1
+	if exp < -4 || exp >= eprec {
+		let ep = if p > d.nd { d.nd } else { p }
+		let letter = if fmt == 'g' { byte(101) } else { byte(69) }
+		return ftoaRefSci(d, ep-1, letter)
+	}
+	let fp = if p > d.dp { d.nd } else { p }
+	let fracPrec = if fp-d.dp > 0 { fp - d.dp } else { 0 }
+	ftoaRefFixed(d, fracPrec)
+}
+
+// ftoaRefShorterParses: deleting the last significand digit of s still
+// reads as the same float.
+func ftoaRefShorterParses(s string, b uint64, mantBits int, bias int) bool {
+	let mut end = s.Len()
+	for i in 0..s.Len() {
+		if s[i] == 'e' || s[i] == 'E' {
+			end = i
+			break
+		}
+	}
+	let mut pos = -1
+	let mut i = end - 1
+	for i >= 0 {
+		if s[i] >= '0' && s[i] <= '9' {
+			pos = i
+			break
+		}
+		i = i - 1
+	}
+	if pos < 0 {
+		return false
+	}
+	let mut out = MakeSlice[byte](s.Len())
+	for k in 0..pos {
+		out = out.Append(s[k])
+	}
+	for k in pos+1..s.Len() {
+		out = out.Append(s[k])
+	}
+	let back = atofRefParseWidth(out.Text(), mantBits, bias) catch {
+	case Malformed, OutOfRange:
+		return false
+	}
+	if mantBits == 52 {
+		return back == b
+	}
+	uint32(back) == uint32(b)
+}
+
+// ftoaRefMatches: s is the reference text of f for fmt and prec.
+func ftoaRefMatches(f float64, fmt byte, prec int, s string) bool {
+	let b = math.Float64bits(f)
+	let biased = int(b>>uint64(52)) & 0x7FF
+	let frac = b & ((uint64(1) << uint64(52)) - uint64(1))
+	if biased == 0x7FF {
+		let want = if frac != uint64(0) { "NaN" } else if b>>uint64(63) != uint64(0) { "-Inf" } else { "+Inf" }
+		return s == want
+	}
+	if fmt == 'b' || fmt == 'x' || fmt == 'X' || prec >= 0 {
+		return s == ftoaRefFormat(f, fmt, prec)
+	}
+	if fmt != 'e' && fmt != 'E' && fmt != 'f' && fmt != 'g' && fmt != 'G' {
+		return s == ftoaRefFormat(f, fmt, prec)
+	}
+	let back = atofRefParse(s) catch {
+	case Malformed, OutOfRange:
+		return false
+	}
+	if math.Float64bits(back) != b {
+		return false
+	}
+	!ftoaRefShorterParses(s, b, 52, 1023)
+}
+
+// ftoaRefMatches32: s is the reference text of formatFloat32(f, fmt,
+// prec).
+func ftoaRefMatches32(f float64, fmt byte, prec int, s string) bool {
+	let bits32 = math.Float32bits(float32(f))
+	let biased = int(bits32>>uint32(23)) & 0xFF
+	let frac = bits32 & ((uint32(1) << uint32(23)) - uint32(1))
+	if biased == 0xFF {
+		if frac != uint32(0) {
+			return s == "NaN"
+		}
+		if bits32>>uint32(31) != uint32(0) {
+			return s == "-Inf"
+		}
+		return s == "+Inf"
+	}
+	if fmt == 'b' {
+		let exp = if biased == 0 { 1 - 127 } else { biased - 127 }
+		let mant = if biased == 0 { uint64(frac) } else { uint64(frac) | (uint64(1) << uint64(23)) }
+		return s == ftoaRefB(mant, exp-23, bits32>>uint32(31) != uint32(0))
+	}
+	let x = float64(float32(f))
+	if fmt == 'x' || fmt == 'X' || fmt != 'e' && fmt != 'E' && fmt != 'f' && fmt != 'g' && fmt != 'G' {
+		return s == ftoaRefFormat(x, fmt, prec)
+	}
+	if prec < 0 {
+		let back = atofRefParseWidth(s, 23, 127) catch {
+		case Malformed, OutOfRange:
+			return false
+		}
+		if uint32(back) != bits32 {
+			return false
+		}
+		return !ftoaRefShorterParses(s, uint64(bits32), 23, 127)
+	}
+	s == ftoaRefFormat(x, fmt, prec)
+}
+
+// ftoaRefCase is a fixed float format vector.
+type ftoaRefCase {
+	F    float64,
+	Fmt  byte,
+	Prec int,
+	Text string,
+}
+
+// ftoaRefVectorsHold: FormatFloat gives each fixed vector's text.
+func ftoaRefVectorsHold() bool {
+	let cases = []ftoaRefCase{
+		ftoaRefCase{F: 0.0, Fmt: 'e', Prec: -1, Text: "0e+00"},
+		ftoaRefCase{F: 0.0, Fmt: 'f', Prec: -1, Text: "0"},
+		ftoaRefCase{F: math.Float64frombits(uint64(1) << uint64(63)), Fmt: 'g', Prec: -1, Text: "-0"},
+		ftoaRefCase{F: 5e-324, Fmt: 'e', Prec: -1, Text: "5e-324"},
+		ftoaRefCase{F: 5e-324, Fmt: 'g', Prec: -1, Text: "5e-324"},
+		ftoaRefCase{F: 2.2250738585072014e-308, Fmt: 'g', Prec: -1, Text: "2.2250738585072014e-308"},
+		ftoaRefCase{F: 1.7976931348623157e308, Fmt: 'g', Prec: -1, Text: "1.7976931348623157e+308"},
+		ftoaRefCase{F: 0.1, Fmt: 'g', Prec: -1, Text: "0.1"},
+		ftoaRefCase{F: 0.1, Fmt: 'e', Prec: -1, Text: "1e-01"},
+		ftoaRefCase{F: 100.0, Fmt: 'g', Prec: -1, Text: "100"},
+		ftoaRefCase{F: math.Float64frombits(uint64(0x44b52d02c7e14af7)), Fmt: 'g', Prec: -1, Text: "1.0000000000000001e+23"},
+		ftoaRefCase{F: math.Float64frombits(uint64(0x5051350791cf9a66)), Fmt: 'g', Prec: -1, Text: "7.969805889155725e+78"},
+		ftoaRefCase{F: 1.0, Fmt: 'e', Prec: 5, Text: "1.00000e+00"},
+		ftoaRefCase{F: 2.5, Fmt: 'f', Prec: 0, Text: "2"},
+		ftoaRefCase{F: 0.5, Fmt: 'f', Prec: 0, Text: "0"},
+		ftoaRefCase{F: 1.5, Fmt: 'f', Prec: 0, Text: "2"},
+		ftoaRefCase{F: 9.5, Fmt: 'f', Prec: 0, Text: "10"},
+		ftoaRefCase{F: 99.5, Fmt: 'f', Prec: 0, Text: "100"},
+		ftoaRefCase{F: 0.95, Fmt: 'f', Prec: 1, Text: "0.9"},
+		ftoaRefCase{F: 1.0, Fmt: 'f', Prec: 30, Text: "1.000000000000000000000000000000"},
+		ftoaRefCase{F: 0.1, Fmt: 'f', Prec: 25, Text: "0.1000000000000000055511151"},
+		ftoaRefCase{F: 1e-310, Fmt: 'e', Prec: 20, Text: "9.99999999999996944933e-311"},
+		ftoaRefCase{F: 1e20, Fmt: 'f', Prec: 22, Text: "100000000000000000000.0000000000000000000000"},
+		ftoaRefCase{F: 123.456, Fmt: 'e', Prec: 25, Text: "1.2345600000000000306954462e+02"},
+		ftoaRefCase{F: 123.456, Fmt: 'g', Prec: 0, Text: "1e+02"},
+		ftoaRefCase{F: 123.456, Fmt: 'g', Prec: 2, Text: "1.2e+02"},
+		ftoaRefCase{F: 123.456, Fmt: 'g', Prec: 5, Text: "123.46"},
+		ftoaRefCase{F: 0.0, Fmt: 'g', Prec: 5, Text: "0"},
+		ftoaRefCase{F: 1.5, Fmt: 'b', Prec: -1, Text: "6755399441055744p-52"},
+		ftoaRefCase{F: 1.5, Fmt: 'x', Prec: -1, Text: "0x1.8p+00"},
+		ftoaRefCase{F: 5e-324, Fmt: 'x', Prec: -1, Text: "0x1p-1074"},
+		ftoaRefCase{F: 1.5, Fmt: 'X', Prec: 2, Text: "0X1.80P+00"},
+		ftoaRefCase{F: math.Inf(1), Fmt: 'g', Prec: -1, Text: "+Inf"},
+		ftoaRefCase{F: math.Inf(-1), Fmt: 'e', Prec: 3, Text: "-Inf"},
+		ftoaRefCase{F: math.NaN(), Fmt: 'f', Prec: 2, Text: "NaN"},
+	}
+	for c in cases {
+		if FormatFloat(c.F, c.Fmt, c.Prec) != c.Text {
+			return false
+		}
+	}
+	true
+}
+// ftoaRefCase32 is a fixed float32 format vector.
+type ftoaRefCase32 {
+	Bits uint32,
+	Fmt  byte,
+	Prec int,
+	Text string,
+}
+
+// ftoaRefFloat32VectorsHold: formatFloat32 gives each fixed vector's
+// text.
+func ftoaRefFloat32VectorsHold() bool {
+	let cases = []ftoaRefCase32{
+		ftoaRefCase32{Bits: 0x3fc00000, Fmt: 'b', Prec: -1, Text: "12582912p-23"},
+		ftoaRefCase32{Bits: 0x00000001, Fmt: 'e', Prec: -1, Text: "1e-45"},
+		ftoaRefCase32{Bits: 0x00000001, Fmt: 'g', Prec: -1, Text: "1e-45"},
+		ftoaRefCase32{Bits: 0x007fffff, Fmt: 'g', Prec: -1, Text: "1.1754942e-38"},
+		ftoaRefCase32{Bits: 0x3dcccccd, Fmt: 'g', Prec: -1, Text: "0.1"},
+		ftoaRefCase32{Bits: 0x3dcccccd, Fmt: 'e', Prec: -1, Text: "1e-01"},
+		ftoaRefCase32{Bits: 0x7f7fffff, Fmt: 'g', Prec: -1, Text: "3.4028235e+38"},
+	}
+	for c in cases {
+		let f = float64(math.Float32frombits(c.Bits))
+		if formatFloat32(f, c.Fmt, c.Prec) != c.Text {
+			return false
+		}
+	}
+	true
+}
+// FormatFloatAgreesWithGo: FormatFloat writes the reference text for
+// every format and precision, on floats drawn as any 64 bits
+// (subnormals, NaN payloads and the infinities among them), and
+// AppendFloat appends that text after what out holds.
+law FormatFloatAgreesWithGo(b uint64, k int, p int, prefix string) {
+	let f = math.Float64frombits(b)
+	let fmt = verbOf(k)
+	let prec = precOf(p)
+	let t = FormatFloat(f, fmt, prec)
+	assert ftoaRefMatches(f, fmt, prec, t)
+	assert AppendFloat(prefix.Bytes(), f, fmt, prec).Text() == prefix+t
+	assert ftoaRefVectorsHold()
+	true
+}
+
+// FormatFloatAgreesAtTheEdges: the same at the edge values, for every
+// format and precision.
+law FormatFloatAgreesAtTheEdges(j int, k int, p int) {
+	let f = edgeFloat(j)
+	let fmt = verbOf(k)
+	let prec = precOf(p)
+	assert ftoaRefMatches(f, fmt, prec, FormatFloat(f, fmt, prec))
+	assert ftoaRefVectorsHold()
+	true
+}
+
+// FormatFloatAgreesOnDrawnFloats: the same on the floats the law runner
+// draws, which lean to short decimal values.
+law FormatFloatAgreesOnDrawnFloats(f float64, k int, p int) {
+	let fmt = verbOf(k)
+	let prec = precOf(p)
+	assert ftoaRefMatches(f, fmt, prec, FormatFloat(f, fmt, prec))
+	assert ftoaRefVectorsHold()
+	true
+}
+
+// ShortestFormatsReadBack: the shortest %e, %f and %g texts of any float
+// but NaN read back as the float, the sign of zero included.
+law ShortestFormatsReadBack(b uint64, k int) {
+	let f = math.Float64frombits(b)
+	if f != f {
+		return true
+	}
+	let fmt = "efg"[((k%3)+3)%3]
+	let back = ParseFloat(FormatFloat(f, fmt, -1)) catch {
+	case Malformed, OutOfRange:
+		return false
+	}
+	math.Float64bits(back) == b
+}
+
+// OddMantissaShortestExcludesLowerEnd: the float just above 1e23 has an
+// odd mantissa, so its lower interval end is excluded and the shortest
+// text is 1.0000000000000001e+23, never the neighbour below (1e+23).
+test OddMantissaShortestExcludesLowerEnd {
+	assert FormatFloat(math.Float64frombits(uint64(0x44b52d02c7e14af7)), 'g', -1) == "1.0000000000000001e+23"
+}
+
+// UscaleStickyKeepsLastDigit: this float's shortest digits end in 5
+// only because uscale keeps the sticky bit of the inexact scaled
+// product; dropping it writes ...24 for the last digit.
+test UscaleStickyKeepsLastDigit {
+	assert FormatFloat(math.Float64frombits(uint64(0x5051350791cf9a66)), 'g', -1) == "7.969805889155725e+78"
+}

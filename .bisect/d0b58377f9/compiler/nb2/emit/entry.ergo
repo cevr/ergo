@@ -1,0 +1,1116 @@
+import compiler/nativeabi
+import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/objfmt
+import compiler/objfmt/debug
+import option
+import strings
+
+// Native is p's native executable as nb2 build and ergo-nb2 build write
+// it: the counted tier. rc.Insert writes p's reference counts and
+// LinkedRC(…, rt, false) links it, so the executable frees what it
+// allocates and writes in place a block it alone holds.
+func Native(p mir.Program, rt [][]byte) []byte fails NotEmitted {
+	try NativeFor(LinuxAmd64, p, rt)
+}
+
+// NativeFor is Native for target t: its functions in t's instruction set,
+// t's start object, linked by t's linker.
+func NativeFor(t Target, p mir.Program, rt [][]byte) []byte fails NotEmitted {
+	try LinkedRCFor(t, rc.Insert(p), rt, false)
+}
+
+// NativeForLinuxArm64IsAWellFormedImage: a seeded program (an int Main
+// over its argc, a call to a second function, a record and a branch)
+// linked with the Dev start for linux/arm64 is an AArch64 executable
+// whose entry lies inside its executable segment, and for linux/amd64
+// LinkedFor gives the image Linked gives.
+law NativeForLinuxArm64IsAWellFormedImage(seed uint64) {
+	let p = targetLawProgram(seed)
+	let arm = LinkedFor(LinuxArm64, p, [][]byte{}) catch {
+	case NotEmitted:
+		return false
+	}
+	let amd = LinkedFor(LinuxAmd64, p, [][]byte{}) catch {
+	case NotEmitted:
+		return false
+	}
+	let old = Linked(p, [][]byte{}) catch {
+	case NotEmitted:
+		return false
+	}
+	elfMachine(arm) == 183 && elfEntryInText(arm) && elfMachine(amd) == 62 && amd == old
+}
+
+// NativeForDarwinArm64IsASignedWellFormedImage: the seeded programs of
+// NativeForLinuxArm64IsAWellFormedImage linked with the dev start for
+// darwin/arm64 are Mach-O executables objfmt.MachOImageIsWellFormed holds
+// (page-aligned disjoint segments, __PAGEZERO, LC_MAIN inside __text at
+// _main, __LINKEDIT at the end, the ad hoc signature verifying over the
+// final bytes, every symbol left to dyld one of libSystem's), entered at
+// _main's frame push; one byte changed at the entry is refused.
+law NativeForDarwinArm64IsASignedWellFormedImage(seed uint64) {
+	let img = LinkedFor(DarwinArm64, targetLawProgram(seed), [][]byte{}) catch {
+	case NotEmitted:
+		return false
+	}
+	let off = machoEntryOff(img)
+	if off < 0 || off+4 > img.Len() {
+		return false
+	}
+	let entry = uint64(0x100000000) + uint64(off)
+	let mut changed = img.Clone()
+	changed[off] = changed[off] ^ byte(0xff)
+	// stp x29, x30, [sp, #-16]!: _main pushes its frame first.
+	objfmt.MachOImageIsWellFormed(img, entry) && !objfmt.MachOImageIsWellFormed(changed, entry) && elfLE(img, off, 4) == uint64(0xa9bf7bfd)
+}
+
+// machoEntryOff is a Mach-O image's LC_MAIN entryoff (its file offset in
+// __TEXT, which maps from file offset 0 at 0x100000000), or -1.
+func machoEntryOff(img []byte) int {
+	if img.Len() < 32 {
+		return -1
+	}
+	let ncmds = int(elfLE(img, 16, 4))
+	let mut at = 32
+	for _ in 0..ncmds {
+		if at+16 > img.Len() {
+			return -1
+		}
+		let size = int(elfLE(img, at+4, 4))
+		if elfLE(img, at, 4) == uint64(0x80000028) {
+			return int(elfLE(img, at+8, 8))
+		}
+		if size < 8 {
+			return -1
+		}
+		at = at + size
+	}
+	-1
+}
+
+// targetLawProgram is seed's program for NativeForLinuxArm64IsAWellFormedImage:
+// Main(argc) adds a seeded constant to argc, calls f with it and argc,
+// returns one of two record fields by a compare; f folds its two
+// arguments by a seeded operation.
+func targetLawProgram(seed uint64) mir.Program {
+	let ops = []int{mir.BAdd, mir.BSub, mir.BXor, mir.BOr, mir.BAnd, mir.BMul}
+	let op = ops[int(seed%uint64(ops.Len()))]
+	let k = int((seed / uint64(8)) % uint64(1000))
+	let mut t = mir.NewTable()
+	let recT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "P", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.P"})
+	let f = mir.Func{..mir.NewFunc("f", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{targetIns(mir.OBin, 2, 0, 1, op), targetIns(mir.ORet, -1, 2, -1, -1)}, 0), MutArgs: []bool{false, false}}
+	let mainF = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, recT, mir.TInt, mir.TBool}, mir.TInt, []int{}, []mir.Ins{}, 2),
+		Code: []mir.Ins{
+			mir.Ins{..targetIns(mir.OConst, 1, -1, -1, -1), K: k},
+			targetIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			mir.Ins{..targetIns(mir.OCall, 3, 1, -1, -1), Xs: []int{2, 0}},
+			mir.Ins{..targetIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3, 2}},
+			targetIns(mir.OBin, 6, 3, 2, mir.BLt),
+			targetIns(mir.OBranch, -1, 6, 0, 1),
+			targetIns(mir.OLabel, -1, 0, -1, -1),
+			targetIns(mir.OField, 5, 4, 0, -1),
+			targetIns(mir.ORet, -1, 5, -1, -1),
+			targetIns(mir.OLabel, -1, 1, -1, -1),
+			targetIns(mir.OField, 5, 4, 1, -1),
+			targetIns(mir.ORet, -1, 5, -1, -1),
+		},
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{mainF, f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func targetIns(op uint8, d int, a int, b int, c int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+
+// elfLE is the little-endian n-byte word of img at off.
+func elfLE(img []byte, off int, n int) uint64 {
+	let mut v = uint64(0)
+	for i in 0..n {
+		v = v | uint64(img[off+i])<<uint64(8*i)
+	}
+	v
+}
+
+// elfMachine is an ELF image's e_machine (62 x86-64, 183 AArch64).
+func elfMachine(img []byte) int {
+	if img.Len() < 64 {
+		return -1
+	}
+	int(elfLE(img, 18, 2))
+}
+
+// elfEntryInText is whether an ELF image's e_entry lies inside a PT_LOAD
+// segment that is executable.
+func elfEntryInText(img []byte) bool {
+	if img.Len() < 64 {
+		return false
+	}
+	let entry = elfLE(img, 24, 8)
+	let phoff = int(elfLE(img, 32, 8))
+	let phsize = int(elfLE(img, 54, 2))
+	let phnum = int(elfLE(img, 56, 2))
+	for i in 0..phnum {
+		let at = phoff + i*phsize
+		if at+56 > img.Len() {
+			return false
+		}
+		let exec = elfLE(img, at+4, 4)&uint64(1) == uint64(1)
+		let vaddr = elfLE(img, at+16, 8)
+		let filesz = elfLE(img, at+32, 8)
+		if elfLE(img, at, 4) == uint64(1) && exec && entry >= vaddr && entry < vaddr+filesz {
+			return true
+		}
+	}
+	false
+}
+
+// Executable is p as a linked x86-64 ELF executable. Its C-ABI main runs
+// p's entry: a func main() exits 0; a Main(argc int) int or string runs
+// on C's argc and writes its result and a newline to standard output, as
+// the oracle's Go route prints it, and exits 0. It links no runtime: a
+// program that calls compiler/nativert is refused at the link (Linked).
+func Executable(p mir.Program) []byte fails NotEmitted { try Linked(p, [][]byte{}) }
+
+// Linked is Executable linked with rt, compiler/nativert's freestanding
+// runtime (nativert.Freestanding()) compiled to objects: its start runs
+// ergo_rt_init before main, and main flushes held standard output before
+// it returns. An empty rt links p alone, with objfmt's start.
+func Linked(p mir.Program, rt [][]byte) []byte fails NotEmitted {
+	try LinkedFor(LinuxAmd64, p, rt)
+}
+
+// LinkedFor is Linked for target t.
+func LinkedFor(t Target, p mir.Program, rt [][]byte) []byte fails NotEmitted {
+	try linkedWithUnique(t, p, rt, false, false, false)
+}
+
+// LinkedRC is Linked for a program whose RC operations were inserted by
+// rc.Insert (rcMode = true). When checkLeak is true, a non-defect exit
+// drops Main's result and counted globals and asserts
+// ergo_alloc_stats().live_blocks == 0 (touched for NB2-RC-NATIVE).
+func LinkedRC(p mir.Program, rt [][]byte, checkLeak bool) []byte fails NotEmitted {
+	try LinkedRCFor(LinuxAmd64, p, rt, checkLeak)
+}
+
+// LinkedRCFor is LinkedRC for target t.
+func LinkedRCFor(t Target, p mir.Program, rt [][]byte, checkLeak bool) []byte fails NotEmitted {
+	let bad = mir.ProgramLayoutErrs(p)
+	if bad.Len() > 0 {
+		let fn = if p.Entry >= 0 && p.Entry < p.Funcs.Len() { p.Funcs[p.Entry].Name } else { "" }
+		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
+	}
+	try linkedWithUnique(t, p, rt, true, checkLeak, false)
+}
+
+// LinkedRCChecked is LinkedRC with an optional runtime check on statically
+// unique sites (checkUnique = true emits an ergo_rc_is_unique check that traps
+// with "static-unique" if a proved-unique site is shared at runtime; false
+// emits no check and has zero cost).
+func LinkedRCChecked(p mir.Program, rt [][]byte, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
+	try LinkedRCCheckedFor(LinuxAmd64, p, rt, checkLeak, checkUnique)
+}
+
+// LinkedRCCheckedFor is LinkedRCChecked for target t.
+func LinkedRCCheckedFor(t Target, p mir.Program, rt [][]byte, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
+	let bad = mir.ProgramLayoutErrs(p)
+	if bad.Len() > 0 {
+		let fn = if p.Entry >= 0 && p.Entry < p.Funcs.Len() { p.Funcs[p.Entry].Name } else { "" }
+		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
+	}
+	try linkedWithUnique(t, p, rt, true, checkLeak, checkUnique)
+}
+
+// linkedWithUnique dispatches once on t: its assembler emits p's object,
+// and its start object and linker make the image.
+func linkedWithUnique(t Target, p mir.Program, rt [][]byte, rcMode bool, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
+	let withRt = rt.Len() > 0
+	match t {
+	case LinuxAmd64:
+		let prog = try objectWithUnique(t, p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, checkUnique)
+		let start = objfmt.WriteELF64(if withRt { objfmt.RuntimeStartX64("main", "ergo_rt_init") } else { objfmt.DevStartX64("main") }) catch {
+		case objfmt.ObjError as o:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
+		}
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked as n:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "link", n.Op+": "+n.Reason)
+		}
+		l.Image
+	case LinuxArm64:
+		let prog = try objectWithUnique(t, p, objfmt.NewArm64Asm, withRt, rcMode, checkLeak, checkUnique)
+		let startObj = startArm64(withRt) catch {
+		case objfmt.UndefinedLabel:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", "the arm64 start object jumps to a label never placed")
+		case objfmt.Unencodable as u:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", "the arm64 start object cannot encode \(u.Op) \(u.Field) \(u.Value)")
+		}
+		let start = objfmt.WriteELF64(startObj) catch {
+		case objfmt.ObjError as o:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
+		}
+		let (image, _) = objfmt.LinkLinuxArm64([][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked as n:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "link", n.Op+": "+n.Reason)
+		}
+		image
+	case DarwinArm64:
+		let prog = try objectWithUnique(t, p, objfmt.NewArm64Asm, withRt, rcMode, checkLeak, checkUnique)
+		let startObj = objfmt.MachOStartArm64("main", if withRt { "ergo_rt_init" } else { "" }) catch {
+		case objfmt.UndefinedLabel:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", "the darwin/arm64 start object jumps to a label never placed")
+		case objfmt.Unencodable as u:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", "the darwin/arm64 start object cannot encode \(u.Op) \(u.Field) \(u.Value)")
+		}
+		let start = objfmt.WriteMachO64(startObj) catch {
+		case objfmt.ObjError as o:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
+		}
+		// dyld calls the start object's _main (C's main, as Mach-O names it).
+		let l = objfmt.LinkExecutable(objfmt.LinkMachO64, [][]byte{start, prog}.Concat(rt), "_main") catch {
+		case objfmt.NotLinked as n:
+			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "link", n.Op+": "+n.Reason)
+		}
+		l.Image
+	}
+}
+
+// startArm64 is the linux/arm64 start object: the runtime's when withRt,
+// else the Dev start.
+func startArm64(withRt bool) objfmt.Object fails objfmt.UndefinedLabel | objfmt.Unencodable {
+	if withRt {
+		return try objfmt.RuntimeStartArm64("main", "ergo_rt_init")
+	}
+	try objfmt.DevStartArm64("main")
+}
+
+// Object is p emitted as a relocatable x86-64 ELF object, unlinked: its
+// main and every function, the runtime's symbols left undefined; withRt
+// as Linked with a runtime emits it (main flushes held output, a defect
+// flushes first). Scoring how much of a program emits reads this, so a
+// runtime call is no link failure there.
+func Object(p mir.Program, withRt bool) []byte fails NotEmitted {
+	try objectWith(p, withRt, false, false)
+}
+
+// ObjectRC is Object for a program whose RC operations rc.Insert wrote: the
+// counted tier's object, unlinked, as Native emits it (touched for LINK).
+func ObjectRC(p mir.Program, withRt bool) []byte fails NotEmitted {
+	try objectWith(p, withRt, true, false)
+}
+
+// EmitFunc emits function fi of p through e (with rcMode matching Native
+// and ObjectRC when true, or Object and Executable when false). It sets p
+// up for one function; emitting many, NewFuncEmitter sets it up once.
+func EmitFunc[E objfmt.Emitter](p mir.Program, e mut E, fi int, rcMode bool) fails NotEmitted {
+	let mut fe = try NewFuncEmitter(p, rcMode)
+	try EmitFuncIn(&fe, e, fi)
+}
+
+// FuncEmitter is a program's emission set up once (initEmitCtx: every
+// function's symbol, its closures' captures) to emit its functions one at
+// a time through any Emitter (EmitFuncIn), in one Ctx as objectWith emits
+// them: one copy of the program for all of its functions.
+type FuncEmitter { c Ctx }
+
+// NewFuncEmitter is p's FuncEmitter, with rcMode as EmitFunc's.
+func NewFuncEmitter(p mir.Program, rcMode bool) FuncEmitter fails NotEmitted {
+	let (c, _) = try initEmitCtx(p, rcMode, rcMode)
+	FuncEmitter{c: c}
+}
+
+// EmitFuncIn emits function fi of fe's program through e.
+func EmitFuncIn[E objfmt.Emitter](fe mut FuncEmitter, e mut E, fi int) fails NotEmitted {
+	if fi < 0 || fi >= fe.c.P.Funcs.Len() {
+		return NotEmitted{Func: "", Op: "func", Why: "function index \(fi) out of range"}
+	}
+	fe.c.regs = regsOf(*e)
+	fe.c.arch = archOf(*e)
+	try emitFunc(&fe.c, e, fi)
+}
+
+func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails NotEmitted {
+	try initEmitCtxWith(LinuxAmd64, p, objfmt.NewAmd64Asm, withRt, rcMode, false)
+}
+
+// initEmitCtxWith is initEmitCtx for the assemblers fresh makes: the
+// object, the registers and the helpers are those of their architecture.
+// hosted is Ctx.hosted, which only linux/amd64 emits.
+func initEmitCtxWith[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool, hosted bool) (Ctx, []int) fails NotEmitted {
+	if hosted && t == LinuxArm64 {
+		return NotEmitted{Func: "", Op: "hosted", Why: "hosted linux/arm64: the emitter has no op for the thread pointer's value"}
+	}
+	if hosted && t == DarwinArm64 {
+		return NotEmitted{Func: "", Op: "hosted", Why: "hosted is Linux's form: a darwin image binds libSystem through dyld already"}
+	}
+	let mut c = newCtx(p)
+	c.target = t
+	c.hosted = hosted
+	c.arch = archOf(fresh())
+	c.regs = regsOf(fresh())
+	c.Obj.Arch = c.arch
+	c.rcMode = rcMode
+	c.guard = withRt
+	c.steps = withRt && spawns(p)
+	match t {
+	case LinuxAmd64, LinuxArm64:
+		let defect = defectCodeOf(c.arch)
+		let codeOff = c.Obj.AppendText(defect)
+		c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defect.Len())})
+	case DarwinArm64:
+		c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+		let mut d = fresh()
+		defectThroughLibSystem(&c, &d)
+		try place(&c, &d, c.defectAt)
+	}
+	if withRt {
+		c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.flush", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+		let mut a = fresh()
+		flushThenDefect(&c, &a)
+		try place(&c, &a, c.defectAt)
+	}
+	let mut syms = []uint32{}
+	for i, f in p.Funcs {
+		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name)", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
+	}
+	let caps = try capturesOf(c, p)
+	for i, n in caps {
+		syms = syms.Append(if n < 0 { uint32(0) } else { c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(p.Funcs[i].Name).clo", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}) })
+	}
+	for i, n in caps {
+		syms = syms.Append(if !boxable(p.Funcs[i], n) { uint32(0) } else { c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(p.Funcs[i].Name).boxed", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}) })
+	}
+	c.fnSyms = syms
+	(c, caps)
+}
+
+func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte fails NotEmitted {
+	try objectWithUnique(LinuxAmd64, p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, false)
+}
+
+func objectWithUnique[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
+	try entryObject(t, p, fresh, withRt, rcMode, checkLeak, checkUnique, false)
+}
+
+// HostedObjectFor is p's relocatable object for a hosted Linux link
+// (docs/spec/interop.md, C interop: extern c, Linking): its reference
+// counts inserted and the runtime called as NativeFor's, every routine
+// reaching the thread block through the slot offset ergo_rt_init
+// publishes (compiler/nativeabi/thread.ergo, the hosted Linux form), and
+// its C-ABI entry named nativeabi.HostedEntrySymbol, which nativert's
+// hosted main calls after ergo_rt_init. linux/arm64 and darwin/arm64 are
+// refused.
+func HostedObjectFor(t Target, p mir.Program) []byte fails NotEmitted {
+	let q = rc.Insert(p)
+	let bad = mir.ProgramLayoutErrs(q)
+	if bad.Len() > 0 {
+		let fn = if q.Entry >= 0 && q.Entry < q.Funcs.Len() { q.Funcs[q.Entry].Name } else { "" }
+		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
+	}
+	match t {
+	case LinuxAmd64:
+		try entryObject(t, q, objfmt.NewAmd64Asm, true, true, false, false, true)
+	case LinuxArm64, DarwinArm64:
+		try entryObject(t, q, objfmt.NewArm64Asm, true, true, false, false, true)
+	}
+}
+
+// entryObject is objectWithUnique with Ctx.hosted: a hosted object's
+// C-ABI entry is nativeabi.HostedEntrySymbol, not main.
+func entryObject[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool, checkLeak bool, checkUnique bool, hosted bool) []byte fails NotEmitted {
+	let (c0, caps) = try initEmitCtxWith(t, p, fresh, withRt, rcMode, hosted)
+	let mut c = c0
+	c.checkUnique = checkUnique
+	let mut uwFuncs = []unwindFuncRec{}
+	for fi in 0..p.Funcs.Len() {
+		let mut a = fresh()
+		try emitFunc(&c, &a, fi)
+		try place(&c, &a, c.fnSyms[fi])
+		if c.rcMode && !c.probing && p.Funcs[fi].UnwindSlots.Len() > 0 && p.Funcs[fi].UnwindSites.Len() > 0 {
+			match try unwindFinishFunc(&c, fi, c.fnSyms[fi]) {
+			case option.Some as rec:
+				uwFuncs = uwFuncs.Append(rec.Value)
+			case option.None:
+			}
+		}
+	}
+	for fi, n in caps {
+		if n >= 0 {
+			c.fn = fi
+			let mut a = fresh()
+			try thunkOf(&c, &a, fi, n)
+			try place(&c, &a, c.fnSyms[p.Funcs.Len()+fi])
+		}
+		if boxable(p.Funcs[fi], n) {
+			c.fn = fi
+			let mut b = fresh()
+			try boxedOf(&c, &b, fi, n) // touched for CALL
+			try place(&c, &b, c.fnSyms[2*p.Funcs.Len()+fi])
+		}
+	}
+	c.fn = p.Entry
+	if entryNeedsHostConsole(p) && withRt {
+		let th = c.Obj.AddSym(objfmt.SymSpec{Name: hostConsoleThunk, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+		let mut a = fresh()
+		hostConsolePrintln(&c, &a)
+		try place(&c, &a, th)
+	}
+	if withRt {
+		let tableSym = try unwindEmitTable(&c, if rcMode { uwFuncs } else { []unwindFuncRec{} })
+		tdRemember(&c, ".uw.table", tableSym)
+	}
+	let mut a = fresh()
+	try entryMainWith(&c, &a, withRt, checkLeak)
+	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: if c.hosted { nativeabi.HostedEntrySymbol } else { "main" }, Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let mut bodyAt = mainAt
+	if withRt {
+		bodyAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.main", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+		try place(&c, &a, bodyAt)
+		let mut m = fresh()
+		mainOnStack(&c, &m, bodyAt)
+		try place(&c, &m, mainAt)
+	} else {
+		try place(&c, &a, mainAt)
+	}
+	let obs = ObsTable(c.Obj, p.Funcs, p.Entry, c.fnSyms, caps, mainAt, bodyAt)
+	match t {
+	case LinuxAmd64, LinuxArm64:
+		objfmt.WriteELF64With(c.Obj, sectionsFor(c.Obj, obs)) catch {
+		case objfmt.ObjError as o:
+			return refuse(c, "object", o.Reason)
+		}
+	case DarwinArm64:
+		// No debug or observability sections yet: a Mach-O object's are
+		// written resolved (debug.Sections), not linked by machoexec.
+		objfmt.WriteMachO64(c.Obj) catch {
+		case objfmt.ObjError as o:
+			return refuse(c, "object", o.Reason)
+		}
+	}
+}
+
+// sectionsFor is the debug and observability sections of o's object:
+// debug.WriteELF64's on x86-64; on arm64 the same without .eh_frame, a
+// loaded section objfmt.LinkLinuxArm64 does not link yet (it skips the
+// others, which are not loaded).
+func sectionsFor(o objfmt.Object, obs debug.Obs) []objfmt.ExtraSection {
+	let all = debug.Sections(o, obs, false, uint64(0))
+	match o.Arch {
+	case objfmt.ArchX86_64:
+		all
+	case objfmt.ArchARM64:
+		let mut kept = []objfmt.ExtraSection{}
+		for s in all {
+			if s.Name != ".eh_frame" {
+				kept = kept.Append(s)
+			}
+		}
+		kept
+	}
+}
+
+// ProbeFuncs probes native emission for each function index in targets
+// against one shared Ctx (emitting each target once via emitFunc, never
+// emitting stubs, entryMain, or serializing ELF objects).
+func ProbeFuncs(p mir.Program, targets []int) []option.Option[NotEmitted] {
+	let mut c = initProbeCtx(p)
+	let mut out = []option.Option[NotEmitted]{}
+	for fi in targets {
+		out = out.Append(probeOneInCtx(&c, fi))
+	}
+	out
+}
+
+func initProbeCtx(p mir.Program) Ctx {
+	let mut c = newCtx(p)
+	c.probing = true
+	let codeOff = c.Obj.AppendText(defectCode)
+	let _ = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(codeOff), Size: uint64(defectCode.Len())})
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.flush", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let mut da = objfmt.NewAmd64Asm()
+	flushThenDefect(&c, &da)
+	place(&c, &da, c.defectAt) catch {
+	case NotEmitted:
+	}
+	let mut syms = []uint32{}
+	for i, f in p.Funcs {
+		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name)", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
+	}
+	for i, f in p.Funcs {
+		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(f.Name).clo", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
+	}
+	c.fnSyms = syms
+	c
+}
+
+func probeOneInCtx(c mut Ctx, fi int) option.Option[NotEmitted] {
+	let mut a = objfmt.NewAmd64Asm()
+	emitFunc(c, &a, fi) catch {
+	case NotEmitted as n:
+		return option.Some{n}
+	}
+	let _ = a.Finish() catch {
+	case objfmt.UndefinedLabel:
+		return option.Some{refuse(*c, "finish", "a jump to a label never placed")}
+	case objfmt.Unencodable as u:
+		return option.Some{refuse(*c, "finish", "\(u.Op) cannot encode \(u.Field) \(u.Value)")}
+	}
+	option.None
+}
+
+// capturesOf is, for each function of p, how many captures its closures
+// take (an OFuncRef's none), or -1 when no closure is made of it; fnSyms
+// holds the thunk of function i at p.Funcs.Len() + i.
+func capturesOf(c Ctx, p mir.Program) []int fails NotEmitted {
+	let mut caps = []int{}
+	for _ in p.Funcs {
+		caps = caps.Append(-1)
+	}
+	for f in p.Funcs {
+		for ins in f.Code {
+			if ins.Op == mir.OClosure || ins.Op == mir.OFuncRef {
+				let n = if ins.Op == mir.OClosure { ins.Xs.Len() } else { 0 }
+				if caps[ins.A] >= 0 && caps[ins.A] != n {
+					return refuse(c, "closure", "function \(p.Funcs[ins.A].Name) closed over \(caps[ins.A]) and \(n) captures")
+				}
+				caps[ins.A] = n
+			}
+		}
+	}
+	caps
+}
+
+// flushThenDefect writes the defect routine of a program linked with
+// the runtime, the runtime's ergo_exit_defect (touched for CALL): the
+// pending exit actions run (scope.OnExit), standard output it holds is
+// written, as Go's output reaches the host before a panic's report, then
+// the first defect's report.
+func flushThenDefect[E objfmt.Emitter](c mut Ctx, e mut E) {
+	e.Enter(uint32(16))
+	e.Call(rtSym(c, "ergo_exit_defect"))
+	e.Trap()
+}
+
+// place finishes e and defines the reserved symbol sym over its code.
+func place[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32) fails NotEmitted {
+	let (code, rels) = e.Finish() catch {
+	case objfmt.UndefinedLabel:
+		return refuse(*c, "finish", "a jump to a label never placed")
+	case objfmt.Unencodable as u:
+		return refuse(*c, "finish", "\(u.Op) cannot encode \(u.Field) \(u.Value)")
+	}
+	let off = c.Obj.AppendText(code)
+	c.Obj.SymValue[int(sym)] = uint64(off)
+	c.Obj.SymSize[int(sym)] = uint64(code.Len())
+	for r in rels {
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecText, Off: off + r.Off, Kind: r.Kind, Sym: r.Sym, Addend: r.Addend})
+	}
+	// The positions e recorded (linePos) become the object's line rows at
+	// their text offsets, which debug.WriteELF64 encodes as .debug_line.
+	let dbg = e.Debug()
+	for i in 0..dbg.PosPc.Len() {
+		c.Obj.AddLine(off+dbg.PosPc[i], dbg.PosFile[i], dbg.PosLine[i], dbg.PosCol[i], dbg.PosStmt[i])
+	}
+}
+
+// mainOnStack is the C-ABI main(argc, argv, envp) of a program linked
+// with the runtime: ergo_stack_start maps Main's stack and sets the
+// limit every comparing routine reads (ergo_stack.c), then body (the
+// entry: inits, Main, its result) runs on that stack's top with argc as
+// it arrived, or on the kernel's stack when the runtime answers NULL; sp
+// comes back from the emitter's first callee-saved register after it,
+// argc waits in the second (both are callee-saved in C, nb2's code gives
+// every callee-saved register back as it found it, and the frame keeps
+// the caller's values of the two).
+// NB2-MAIN-STACK. A program that spawns a task runs body as the
+// scheduler's root fiber instead (mainOnFiber).
+func mainOnStack[E objfmt.Emitter](c mut Ctx, e mut E, body uint32) {
+	linePos(e, c.P.Funcs[c.P.Entry].Pos)
+	if spawns(c.P) {
+		mainOnFiber(c, e, body)
+		return
+	}
+	let fp = c.regs.frame
+	let saved = c.regs.homes.saved
+	let kept = saved[0]
+	let argc = saved[1]
+	let here = e.Label()
+	e.Enter(uint32(16))
+	e.Store(kept, fp, -8, 8)
+	e.Store(argc, fp, -16, 8)
+	e.Move(argc, c.regs.args[0])
+	e.Move(kept, stackOf(*e))
+	e.Call(rtSym(c, "ergo_stack_start"))
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, here)
+	e.Move(stackOf(*e), c.regs.rets[0])
+	e.Place(here)
+	e.Move(c.regs.args[0], argc)
+	e.Call(body)
+	e.Move(stackOf(*e), kept)
+	e.Load(argc, fp, -16, 8, false)
+	e.Load(kept, fp, -8, 8, false)
+	e.Leave(uint32(16))
+}
+
+// mainOnFiber is mainOnStack for a program that spawns:
+// ergo_main_on_fiber(body, argc) maps Main's stack and runs body on it
+// as the root fiber of a one-worker scheduler, so a task starts after
+// its starter goes on (ergo_task_fiber.c); main stays on the kernel's
+// stack, where the worker's loop runs, and answers body's status.
+func mainOnFiber[E objfmt.Emitter](c mut Ctx, e mut E, body uint32) {
+	e.Enter(uint32(0))
+	e.Move(c.regs.args[1], c.regs.args[0])
+	e.AddrSym(c.regs.args[0], body, uint64(0))
+	e.Call(rtSym(c, "ergo_main_on_fiber"))
+	e.Leave(uint32(0))
+}
+
+// drainTasks waits, in a counted program that spawns, until every task
+// nothing joined has ended (ergo_task_drain), so the drop of Main's
+// globals and the count of live blocks come after the tasks' own drops.
+func drainTasks[E objfmt.Emitter](c mut Ctx, e mut E) {
+	if spawns(c.P) {
+		e.Call(rtSym(c, "ergo_task_drain"))
+	}
+}
+
+// spawns is whether some function of p starts a task or a Set's member
+// on its own fiber (ergo_task_spawn, ergo_set_spawn); a program that does not keeps the entry of
+// mainOnStack and names no scheduler symbol.
+func spawns(p mir.Program) bool {
+	for f in p.Funcs {
+		for x in f.Code {
+			if x.Op == mir.OExt && (x.S == "ergo_task_spawn" || x.S == "ergo_set_spawn") {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// defectCode is nb2.defect(msg, len) on x86-64 Linux: write(2, msg, len),
+// then exit_group(2).
+let defectCode = []byte{0x48, 0x89, 0xf2, 0x48, 0x89, 0xfe, 0xbf, 0x02, 0x00, 0x00, 0x00, 0xb8, 0x01, 0x00, 0x00, 0x00, 0x0f, 0x05, 0xbf, 0x02, 0x00, 0x00, 0x00, 0xb8, 0xe7, 0x00, 0x00, 0x00, 0x0f, 0x05, 0xf4}
+
+// defectCodeArm64 is defectCode on arm64 Linux: mov x2, x1; mov x1, x0;
+// mov x0, #2; mov x8, #64 (write); svc #0; mov x0, #2; mov x8, #94
+// (exit_group); svc #0; brk #0.
+let defectCodeArm64 = []byte{0xe2, 0x03, 0x01, 0xaa, 0xe1, 0x03, 0x00, 0xaa, 0x40, 0x00, 0x80, 0xd2, 0x08, 0x08, 0x80, 0xd2, 0x01, 0x00, 0x00, 0xd4, 0x40, 0x00, 0x80, 0xd2, 0xc8, 0x0b, 0x80, 0xd2, 0x01, 0x00, 0x00, 0xd4, 0x00, 0x00, 0x20, 0xd4}
+
+// defectThroughLibSystem is nb2.defect(msg, len) on darwin, where a
+// program makes system calls through libSystem only: _write(2, msg, len),
+// then _exit(2).
+func defectThroughLibSystem[E objfmt.Emitter](c mut Ctx, e mut E) {
+	e.Move(c.regs.args[2], c.regs.args[1])
+	e.Move(c.regs.args[1], c.regs.args[0])
+	e.MoveImm(c.regs.args[0], uint64(2))
+	e.Call(c.Obj.EnsureUndefSym("_write"))
+	e.MoveImm(c.regs.args[0], uint64(2))
+	e.Call(c.Obj.EnsureUndefSym("_exit"))
+	e.Trap()
+}
+
+// defectCodeOf is nb2.defect's code for arch.
+func defectCodeOf(arch objfmt.Arch) []byte {
+	match arch {
+	case objfmt.ArchX86_64:
+		defectCode
+	case objfmt.ArchARM64:
+		defectCodeArm64
+	}
+}
+
+// entryMain is the C-ABI main(argc, argv, envp): it calls the entry with
+// argc as it arrived, flushes the runtime's held standard output when
+// the runtime is linked, and writes an int or string result.
+func entryMain[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitted {
+	try entryMainWith(c, e, flush, false)
+}
+
+func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak bool) fails NotEmitted {
+	let f = c.P.Funcs[c.P.Entry]
+	let rt = c.P.Types.Types[f.Result]
+	let isMain = rt.Kind == mir.KUnit && authorities(c.P.Types, f)
+	let isInt = (f.Params == 0 || f.Params == 1) && rt.Kind == mir.KInt && rt.Size == 8
+	let isStr = (f.Params == 0 || f.Params == 1) && rt.Kind == mir.KString
+	if !isMain && !isInt && !isStr {
+		let mut ps = []string{}
+		for p in paramTypes(f) {
+			ps = ps.Append("\(c.P.Types.Types[p].Name) (kind \(c.P.Types.Types[p].Kind), \(c.P.Types.Types[p].Fields.Len()) operations)")
+		}
+		return refuse(*c, "entry", "no func main() or func Main(argc int) int or string: \(f.Name)(\(strings.Join(ps, ", "))) \(rt.Name)")
+	}
+	if f.Fails.Len() > 0 && !isMain {
+		return refuse(*c, "entry", "a Main(argc) that fails")
+	}
+	let s = shapeOf(c.P.Types, f.Result, f.Fails)
+	let frame = if checkLeak { uint32(96) } else { uint32(48) }
+	linePos(e, f.Pos)
+	stackGuard(c, e, 16+int(frame)+bufBytes(s)+helperArea)
+	e.Enter(frame)
+	try unwindEmitRegister(c, e, flush)
+	try callInits(c, e)
+	if bufBytes(s) > 0 {
+		e.ArithImm(objfmt.ArithSub, stackOf(*e), bufBytes(s))
+	}
+	if isMain && f.Params > 0 {
+		let (slots, _) = planOf(c.P.Types, paramTypes(f), 0, c.regs.args.Len())
+		for i, p in paramTypes(f) {
+			if slots[i].Stack >= 0 {
+				return refuse(*c, "entry", "main needs \(f.Params) authorities, more than its argument registers hold")
+			}
+			if hostConsoleKey(c.P.Types.Types[p]) {
+				if !flush {
+					return refuse(*c, "entry", "main takes io.Console, which requires the runtime")
+				}
+				let dSym = try hostConsoleDesc(c)
+				e.AddrSym(c.regs.args[slots[i].Reg], dSym, uint64(0))
+				e.MoveImm(c.regs.args[slots[i].Reg+1], uint64(0))
+			} else {
+				for w in 0..words(c.P.Types.Types[p].Size) {
+					e.MoveImm(c.regs.args[slots[i].Reg+w], uint64(0))
+				}
+			}
+		}
+	}
+	e.Call(c.fnSyms[c.P.Entry])
+	if flush || (isStr && c.rcMode) {
+		e.Store(c.regs.rets[0], c.regs.frame, -40, 8)
+		e.Store(c.regs.rets[1], c.regs.frame, -48, 8)
+	}
+	if flush {
+		e.Call(rtSym(c, "ergo_stdout_flush"))
+		e.Load(c.regs.rets[0], c.regs.frame, -40, 8, false)
+		e.Load(c.regs.rets[1], c.regs.frame, -48, 8, false)
+	}
+	let write = c.Obj.EnsureUndefSym("write")
+	if f.Fails.Len() > 0 {
+		try failReport(c, e, f, s, write, frame, checkLeak) // touched for DESC
+	}
+	if isStr {
+		e.Move(c.regs.args[2], c.regs.rets[1])
+		e.Move(c.regs.args[1], c.regs.rets[0])
+		e.MoveImm(c.regs.args[0], uint64(1))
+		e.Call(write)
+		let t = scratch(*c, 0)
+		e.MoveImm(t, uint64(10))
+		e.Store(t, c.regs.frame, -1, 1)
+		e.AddrOf(c.regs.args[1], c.regs.frame, -1)
+		e.MoveImm(c.regs.args[2], uint64(1))
+		e.MoveImm(c.regs.args[0], uint64(1))
+		e.Call(write)
+	} else if isInt {
+		writeInt(e, c.regs, write, 1, true, true)
+	}
+	if c.rcMode {
+		// touched for NB2-RC-NATIVE: drop Main's result and counted globals, then check live_blocks == 0.
+		drainTasks(c, e)
+		if isStr {
+			e.Load(c.regs.args[0], c.regs.frame, -40, 8, false)
+			e.MoveImm(c.regs.args[1], uint64(0))
+			e.Call(rtSym(c, "ergo_rc_drop"))
+		}
+		try rcEmitExitGlobalsAndLeakCheck(c, e, checkLeak)
+	}
+	e.MoveImm(c.regs.rets[0], uint64(0))
+	e.Leave(frame)
+}
+
+// authorities is whether every parameter of f is an authority: the
+// prelude's Ambient (needs Ambient; its one operation is unexported, so
+// no program calls it), the host Console (needs io.Console; the entry
+// binds the host provider, hostConsoleDesc), or a capability of no
+// operations, a token no operation reads, which the entry passes as a
+// zero interface value, as the interpreter runs main with no arguments.
+func authorities(t mir.Table, f mir.Func) bool {
+	for p in paramTypes(f) {
+		let pt = t.Types[p]
+		if pt.Kind != mir.KCap || (pt.Fields.Len() > 0 && pt.Key != "cap:prelude.Ambient" && !hostConsoleKey(pt)) {
+			return false
+		}
+	}
+	true
+}
+
+// hostConsoleThunk is the name of the entry's host Console Println
+// method (hostConsolePrintln), placed by objectWith when the entry
+// binds the host Console and the runtime is linked.
+let hostConsoleThunk = "nb2.host.console.println"
+
+// hostConsoleKey is whether pt is the host Console capability: the
+// prelude's Console, which std io re-exports as io.Console (const).
+func hostConsoleKey(pt mir.Type) bool {
+	pt.Kind == mir.KCap && (pt.Key == "cap:prelude.Console" || pt.Key == "cap:io.Console")
+}
+
+// entryNeedsHostConsole is whether p's entry takes the host Console.
+func entryNeedsHostConsole(p mir.Program) bool {
+	if p.Entry < 0 || p.Entry >= p.Funcs.Len() {
+		return false
+	}
+	for pt in paramTypes(p.Funcs[p.Entry]) {
+		if hostConsoleKey(p.Types.Types[pt]) {
+			return true
+		}
+	}
+	false
+}
+
+// hostConsolePrintln is the host Console's Println method thunk: its
+// receiver is the interface box in the first argument register and its
+// line the string in the next two, as EmitIfaceCall passes them. It
+// writes the line and a line feed through the runtime's held standard
+// output (ergo_io_print), as io.Host's Println does on the Go route.
+func hostConsolePrintln[E objfmt.Emitter](c mut Ctx, e mut E) {
+	linePos(e, c.P.Funcs[c.P.Entry].Pos)
+	let print = rtSym(c, "ergo_io_print")
+	let fp = c.regs.frame
+	let t = scratch(*c, 0)
+	e.Enter(uint32(16))
+	e.Move(c.regs.args[0], c.regs.args[1])
+	e.Move(c.regs.args[1], c.regs.args[2])
+	e.Call(print)
+	e.MoveImm(t, uint64(10))
+	e.Store(t, fp, -8, 1)
+	e.AddrOf(c.regs.args[0], fp, -8)
+	e.MoveImm(c.regs.args[1], uint64(1))
+	e.Call(print)
+	e.Leave(uint32(16))
+}
+
+// hostConsoleDesc is the ErgoTypeDesc of the entry's host Console
+// value: a zero-sized concrete kind whose one method is the Println
+// thunk above. Boxing is a NULL box, as EmitIfaceMake boxes a
+// zero-sized concrete value, so dup and drop of the value cost
+// nothing and leak nothing.
+func hostConsoleDesc(c mut Ctx) uint32 fails NotEmitted {
+	let th = tdFindSym(c.Obj, hostConsoleThunk)
+	if th < 0 {
+		return refuse(*c, "entry", "no host Console thunk placed for a main taking io.Console")
+	}
+	let mut t = c.P.Types
+	let ty = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "HostConsole", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "nb2host.Console"})
+	c.P.Types = t
+	try TypeDescSymWithMethods(c, ty, []uint32{uint32(th)})
+}
+
+// callInits calls the program's Inits in order, each a function of no
+// parameters, result or failure that fills global slots; C's argc stays
+// at frame register - 8 meanwhile. A defect in one ends the run there.
+func callInits[E objfmt.Emitter](c mut Ctx, e mut E) fails NotEmitted {
+	if c.P.Inits.Len() == 0 {
+		return
+	}
+	e.Store(c.regs.args[0], c.regs.frame, -8, 8)
+	for fi in c.P.Inits {
+		let f = c.P.Funcs[fi]
+		if f.Params != 0 || f.Fails.Len() > 0 || c.P.Types.Types[f.Result].Kind != mir.KUnit {
+			return refuse(*c, "entry", "init \(f.Name) takes parameters, fails or gives a value")
+		}
+		e.Call(c.fnSyms[fi])
+	}
+	e.Load(c.regs.args[0], c.regs.frame, -8, 8, false)
+}
+
+// writeInt writes the integer in RetReg(0), signed or not, in decimal
+// and, when newline, a newline to file fd, its digits built backwards in
+// the 32 bytes below the frame register.
+func writeInt[E objfmt.Emitter](e mut E, r Regs, write uint32, fd int, newline bool, signed bool) {
+	let x = r.rets[0]
+	let neg = r.tmps[0]
+	let p = r.tmps[1]
+	let ten = r.args[1]
+	let digit = r.args[3]
+	let q = r.args[4]
+	e.MoveImm(neg, uint64(0))
+	if signed {
+		e.CompareImm(x, 0)
+		let pos = e.Label()
+		e.JumpIf(objfmt.CondGe, pos)
+		e.MoveImm(neg, uint64(1))
+		e.Unary(objfmt.UnaryNeg, x)
+		e.Place(pos)
+	}
+	e.AddrOf(p, r.frame, 0)
+	if newline {
+		e.ArithImm(objfmt.ArithSub, p, 1)
+		e.MoveImm(digit, uint64(10))
+		e.Store(digit, p, 0, 1)
+	}
+	e.MoveImm(ten, uint64(10))
+	let loop = e.Label()
+	e.Place(loop)
+	e.ArithImm(objfmt.ArithSub, p, 1)
+	e.Move(digit, x)
+	e.Divide(x, ten, false, false)
+	e.Move(q, x)
+	e.Arith(objfmt.ArithMul, q, ten)
+	e.Arith(objfmt.ArithSub, digit, q)
+	e.ArithImm(objfmt.ArithAdd, digit, 48)
+	e.Store(digit, p, 0, 1)
+	e.CompareImm(x, 0)
+	e.JumpIf(objfmt.CondNe, loop)
+	e.CompareImm(neg, 0)
+	let done = e.Label()
+	e.JumpIf(objfmt.CondEq, done)
+	e.ArithImm(objfmt.ArithSub, p, 1)
+	e.MoveImm(digit, uint64(45))
+	e.Store(digit, p, 0, 1)
+	e.Place(done)
+	e.Move(r.args[2], r.frame)
+	e.Arith(objfmt.ArithSub, r.args[2], p)
+	e.Move(r.args[1], p)
+	e.MoveImm(r.args[0], uint64(fd))
+	e.Call(write)
+}
+
+// failReport ends a func main that failed as runtime/v1's report does:
+// an os.Exit's Message (when not empty) and its Code as the status; any
+// other failure "error: Name{Label:value ...}" on standard error and
+// status 1. It falls through when the tag in RetReg(0) is 0. The payload
+// is in RetReg(1) or, for a buffer shape, at the stack register.
+func failReport[E objfmt.Emitter](c mut Ctx, e mut E, f mir.Func, s RetShape, write uint32, frame uint32, checkLeak bool) fails NotEmitted { // touched for DESC
+	let r = c.regs
+	let ok = e.Label()
+	e.CompareImm(r.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, ok)
+	e.Store(r.rets[0], r.frame, -40, 8)
+	let mut base = stackOf(*e)
+	let mut at = 0
+	if s.Regs {
+		e.Store(r.rets[1], r.frame, -48, 8)
+		base = r.frame
+		at = -48
+	}
+	let t = scratch(*c, 0)
+	for i, ft in f.Fails {
+		let ty = c.P.Types.Types[ft]
+		if ty.Kind != mir.KRecord {
+			return refuse(*c, "entry", "main fails with \(ty.Name), no record")
+		}
+		let next = e.Label()
+		e.Load(t, r.frame, -40, 8, false)
+		e.CompareImm(t, i+1)
+		e.JumpIf(objfmt.CondNe, next)
+		if strings.HasPrefix(ty.Key, "exit:") {
+			try exitReport(c, e, ty, base, at, write)
+		} else {
+			// touched for POLY: named as the Go route names it.
+			writeText(c, e, 2, "error: "+mir.ShownName(ty, f.Name)+"{", write)
+			for j, fl in ty.Fields {
+				writeText(c, e, 2, (if j > 0 { " " } else { "" })+fl.Name+":", write)
+				try writeValue(c, e, fl.T, base, at+fl.Off, write)
+			}
+			writeText(c, e, 2, "}\n", write)
+			e.MoveImm(r.rets[0], uint64(1))
+		}
+		if c.rcMode {
+			// touched for DESC: drop main's failure payload and counted globals, then check live_blocks == 0.
+			e.Store(r.rets[0], r.frame, -40, 8)
+			drainTasks(c, e)
+			try rcEmitDropAtBase(c, e, ft, base, at)
+			try rcEmitExitGlobalsAndLeakCheck(c, e, checkLeak)
+			e.Load(r.rets[0], r.frame, -40, 8, false)
+		}
+		e.Leave(frame)
+		e.Place(next)
+	}
+	e.Trap()
+	e.Place(ok)
+}
+
+// handleShown is how runtime/v1's report shows a field holding a runtime
+// handle or a secret (a cell, a queue, a secret): its type's
+// name without package or type arguments, never what it holds.
+func handleShown(name string) string {
+	let br = strings.Index(name, "[")
+	let base = if br < 0 { name } else { name[0:br] }
+	base[strings.LastIndex(base, ".")+1 : base.Len()]
+}
+
+// exitReport writes os.Exit's Message and a newline when it is not empty
+// and sets the status to its Code, or, for a Code outside 1..125 and
+// 129..192, writes why and sets 1.
+func exitReport[E objfmt.Emitter](c mut Ctx, e mut E, ty mir.Type, base uint8, at int, write uint32) fails NotEmitted {
+	let r = c.regs
+	let mut code = -1
+	let mut msg = -1
+	for fl in ty.Fields {
+		if fl.Name == "Code" {
+			code = fl.Off
+		} else if fl.Name == "Message" {
+			msg = fl.Off
+		}
+	}
+	if code < 0 || msg < 0 {
+		return refuse(*c, "entry", "the exit failure without Code and Message")
+	}
+	let quiet = e.Label()
+	e.Load(r.args[2], base, at+msg+8, 8, false)
+	e.CompareImm(r.args[2], 0)
+	e.JumpIf(objfmt.CondEq, quiet)
+	e.Load(r.args[1], base, at+msg, 8, false)
+	e.MoveImm(r.args[0], uint64(2))
+	e.Call(write)
+	writeText(c, e, 2, "\n", write)
+	e.Place(quiet)
+	let bad = e.Label()
+	let good = e.Label()
+	let x = r.rets[0]
+	e.Load(x, base, at+code, 8, true)
+	e.CompareImm(x, 1)
+	e.JumpIf(objfmt.CondLt, bad)
+	e.CompareImm(x, 125)
+	e.JumpIf(objfmt.CondLe, good)
+	e.CompareImm(x, 129)
+	e.JumpIf(objfmt.CondLt, bad)
+	e.CompareImm(x, 192)
+	e.JumpIf(objfmt.CondLe, good)
+	e.Place(bad)
+	writeText(c, e, 2, "error: os.Exit code ", write)
+	e.Load(x, base, at+code, 8, true)
+	writeInt(e, r, write, 2, false, true)
+	writeText(c, e, 2, " is outside 1..125 and 129..192\n", write)
+	e.MoveImm(x, uint64(1))
+	e.Place(good)
+}
+
+// writeText writes text to file fd.
+func writeText[E objfmt.Emitter](c mut Ctx, e mut E, fd int, text string, write uint32) {
+	e.AddrSym(c.regs.args[1], rodataText(c, text), uint64(0))
+	e.MoveImm(c.regs.args[2], uint64(text.Len()))
+	e.MoveImm(c.regs.args[0], uint64(fd))
+	e.Call(write)
+}
+
+// writeValue writes the value of type ty at base+at to standard error as
+// Go's %v writes it: an integer in decimal, a bool, a string's bytes.
+func writeValue[E objfmt.Emitter](c mut Ctx, e mut E, ty int, base uint8, at int, write uint32) fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	let r = c.regs
+	if lt.Kind == mir.KInt || lt.Kind == mir.KUint {
+		e.Load(r.rets[0], base, at, lt.Size, lt.Kind == mir.KInt)
+		writeInt(e, r, write, 2, false, lt.Kind == mir.KInt)
+	} else if lt.Kind == mir.KString {
+		e.Load(r.args[1], base, at, 8, false)
+		e.Load(r.args[2], base, at+8, 8, false)
+		e.MoveImm(r.args[0], uint64(2))
+		e.Call(write)
+	} else if lt.Kind == mir.KBool {
+		let no = e.Label()
+		let done = e.Label()
+		e.Load(r.rets[0], base, at, 1, false)
+		e.CompareImm(r.rets[0], 0)
+		e.JumpIf(objfmt.CondEq, no)
+		writeText(c, e, 2, "true", write)
+		e.Jump(done)
+		e.Place(no)
+		writeText(c, e, 2, "false", write)
+		e.Place(done)
+	} else if lt.Kind == mir.KHandle || tdIsRedacted(lt) {
+		writeText(c, e, 2, "<"+handleShown(lt.Name)+">", write)
+	} else {
+		return refuse(*c, "entry", "a failure's field of \(lt.Name) in main's report")
+	}
+}

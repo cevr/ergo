@@ -1,0 +1,14 @@
+// package prog
+import io
+
+// backslash: standard output holds a backslash pair, a backslash and an n,
+// and ends in a backslash; the oracle compares it byte for byte
+// (nb2agree.sh reads and prints observations with printf, never echo).
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("a\\\\b\n")
+		io.Stdout.Print("c\\nd\n")
+		io.Stdout.Print("e\\")
+	}
+}

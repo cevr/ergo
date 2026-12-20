@@ -1,0 +1,56 @@
+// sync.Ref cells shared between holders: two bindings, a record, a tuple,
+// a union, a slice and a Map holding one cell, closures capturing it and a
+// generic function passing it on; every write is seen through every holder.
+import sync
+
+type Box { r sync.Ref[int], tag string }
+
+type Held = Plain{n int} | Cell{c sync.Ref[int]}
+
+func twice[T](r sync.Ref[T], f func(v T) T) {
+	r.Update(f)
+	r.Update(f)
+}
+
+func read(h Held) int {
+	match h {
+	case Plain as p:
+		p.n
+	case Cell as c:
+		c.c.Get()
+	}
+}
+
+func firstOf(t (sync.Ref[int], int)) sync.Ref[int] {
+	match t {
+	case (tr, _):
+		tr
+	}
+}
+
+func Main(argc int) string {
+	let r = sync.NewRef(argc)
+	let other = r
+	let b = Box{r: r, tag: "b"}
+	let t (sync.Ref[int], int) = (r, 3)
+	let h Held = Cell{c: r}
+	let xs = []sync.Ref[int]{r, sync.NewRef(100)}
+	let mut m = Map[string, sync.Ref[int]]{}
+	m = m.Put("k", r)
+	let inc = func(by int) { r.Update(func(v int) int { v + by }) }
+	let get = func() int { other.Get() }
+	other.Set(10)
+	inc(5)
+	b.r.Update(func(v int) int { v * 2 })
+	let tr = firstOf(t)
+	tr.Set(tr.Get() + 1)
+	twice(xs[0], func(v int) int { v + 100 })
+	let mut fromMap = 0
+	for _, c in m {
+		c.Set(c.Get() - 1)
+		fromMap = c.Get()
+	}
+	let copyBox = b
+	copyBox.r.Set(copyBox.r.Get() + 1000)
+	"\(r.Get()) \(other.Get()) \(b.r.Get()) \(read(h)) \(xs[0].Get()) \(xs[1].Get()) \(fromMap) \(get())\n"
+}

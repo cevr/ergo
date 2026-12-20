@@ -1,0 +1,437 @@
+// zonesgen writes runtime/tzdata/zones.bin and std/tz/iana/zones.ergo,
+// std's copies of the IANA time zone database: the bytes, and the same
+// bytes as the Ergo string literal the native route reads. ergo.work's
+// gen tzzones runs it from the repository root on the pinned source,
+// std/tz/iana/zic/zoneinfo.zip, and its release name:
+//
+//	ergo task gen tzzones          # write both files
+//	ergo task gen --check tzzones  # fail when either is not what it writes
+//
+// Its source is an IANA release compiled to TZif by zic. With no -from,
+// it is the zoneinfo.zip of the Go toolchain named by GOROOT, which Go's
+// lib/time/update.bash builds from the release named by its DATA= line.
+// -from takes another zip or a zic output directory, -version its
+// release name, -out the binary file and -ergo the Ergo source.
+// -check compares both outputs with what would be written instead of
+// writing them, and exits 1 when either differs.
+//
+// The source digest of a directory is SHA-256 over each file's
+// slash-separated relative name, a NUL byte and its bytes, in name
+// order; the digest of a zip is SHA-256 over the zip's raw bytes, as
+// scripts/tzdata did before this command replaced it.
+//
+// This binary is the only place that chooses the providers: the host's
+// files, stderr and arguments.
+
+import archive
+import fs
+import fstest
+import hex
+import io
+import option
+import os
+import sha256
+import strings
+
+// usage is the text of a usage failure.
+let usage = "usage: zonesgen [-from <zip-or-dir>] [-version <release>] [-out <zones.bin>] [-ergo <zones.ergo>] [-check]"
+
+// zipLimit bounds the content archive.Read of a source zip holds.
+let zipLimit = 268435456
+
+// sortZones is zones in ascending name order, as EncodeZonesBin sorts.
+func sortZones(zones []ZoneEntry) []ZoneEntry {
+	let mut sorted = []ZoneEntry{}
+	for z in zones {
+		sorted = sorted.Append(z)
+	}
+	for i in 1..sorted.Len() {
+		let z = sorted[i]
+		let mut j = i
+		for j > 0 && nameBefore(z.Name, sorted[j-1].Name) {
+			sorted[j] = sorted[j-1]
+			j = j - 1
+		}
+		sorted[j] = z
+	}
+	sorted
+}
+
+// walkDir is every regular file below dir, recursively, named by its
+// slash-separated path relative to the root dir.
+func walkDir(dir string, rel string) []ZoneEntry fails ZonesGenError needs fs.Files {
+	let names = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		fail ZonesGenError{Message: dir + ": cannot be read"}
+	}
+	let mut zones = []ZoneEntry{}
+	for name in names {
+		let childRel = if rel == "" { name } else { rel + "/" + name }
+		let child = dir + "/" + name
+		let info = fs.Files.Stat(child) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			fail ZonesGenError{Message: child + ": cannot be read"}
+		}
+		if info.Dir {
+			for z in try walkDir(child, childRel) {
+				zones = zones.Append(z)
+			}
+		} else {
+			let data = fs.Files.ReadFile(child) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				fail ZonesGenError{Message: child + ": cannot be read"}
+			}
+			zones = zones.Append(ZoneEntry{Name: childRel, Data: data})
+		}
+	}
+	zones
+}
+
+// ReadZicSource is the zones of from and its source digest: a zic
+// output directory read recursively in sorted slash-path order, hashed
+// name, NUL byte and bytes per file; or an uncompressed zip, hashed
+// over its raw bytes.
+func ReadZicSource(from string) ([]ZoneEntry, string) fails ZonesGenError needs fs.Files {
+	let info = fs.Files.Stat(from) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		fail ZonesGenError{Message: from + ": cannot be read"}
+	}
+	if info.Dir {
+		let zones = sortZones(try walkDir(from, ""))
+		let h = sha256.New()
+		for z in zones {
+			h.Write(z.Name + "\x00")
+			h.Write(z.Data)
+		}
+		return (zones, "sha256:" + hex.Encode(h.Digest()))
+	}
+	let raw = fs.Files.ReadFile(from) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		fail ZonesGenError{Message: from + ": cannot be read"}
+	}
+	let a = archive.Read(raw.Bytes(), zipLimit) catch {
+	case archive.Unsafe, archive.UnsafeLink, archive.ThroughLink, archive.Malformed, archive.Truncated, archive.Unsupported, archive.BadChecksum, archive.LimitExceeded:
+		fail ZonesGenError{Message: from + ": is not a readable zip"}
+	}
+	let mut zones = []ZoneEntry{}
+	for i, e in archive.Entries(a) {
+		match e.Kind {
+		case archive.File:
+			zones = zones.Append(ZoneEntry{Name: e.Path, Data: archive.Content(a, i).Text()})
+		case archive.Dir, archive.Symlink, archive.HardLink:
+		}
+	}
+	(zones, "sha256:" + hex.Encode(sha256.Sum(raw)))
+}
+
+// zonesOptions is what Run's arguments ask for.
+type zonesOptions {
+	from    string,
+	version string,
+	out     string,
+	ergo    string,
+	check   bool,
+}
+
+// flagParts splits a flag token into its name and inline value: what
+// follows "=" when there is one, and whether there was one.
+func flagParts(token string) (string, string, bool) {
+	let name = if strings.HasPrefix(token, "--") { token[2:] } else if strings.HasPrefix(token, "-") { token[1:] } else { token }
+	let eq = strings.Index(name, "=")
+	if eq >= 0 {
+		return (name[:eq], name[eq+1:], true)
+	}
+	(name, "", false)
+}
+
+// parseArgs is args as zonesOptions, or the usage text when an argument
+// is not one of the flags or takes no value.
+func parseArgs(args []string) (zonesOptions, string) {
+	let mut opts = zonesOptions{from: "", version: "", out: "runtime/tzdata/zones.bin", ergo: "std/tz/iana/zones.ergo", check: false}
+	let mut i = 0
+	for i < args.Len() {
+		let token = args[i]
+		if !strings.HasPrefix(token, "-") || token == "-" {
+			return (opts, usage)
+		}
+		let (name, inline, hasInline) = flagParts(token)
+		if name == "check" {
+			if hasInline && inline != "true" && inline != "false" {
+				return (opts, usage)
+			}
+			opts.check = !hasInline || inline == "true"
+			i = i + 1
+			continue
+		}
+		if name != "from" && name != "version" && name != "out" && name != "ergo" {
+			return (opts, usage)
+		}
+		let value = if hasInline {
+			inline
+		} else if i+1 < args.Len() {
+			args[i+1]
+		} else {
+			return (opts, usage)
+		}
+		if name == "from" {
+			opts.from = value
+		} else if name == "version" {
+			opts.version = value
+		} else if name == "out" {
+			opts.out = value
+		} else {
+			opts.ergo = value
+		}
+		i = i + if hasInline { 1 } else { 2 }
+	}
+	(opts, "")
+}
+
+// readOut is the file at path, or a ZonesGenError naming it.
+func readOut(path string) string fails ZonesGenError needs fs.Files {
+	fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		fail ZonesGenError{Message: path + ": cannot be read"}
+	}
+}
+
+// writeOut is text written at path, or a ZonesGenError naming it.
+func writeOut(path string, text string) fails ZonesGenError needs fs.Writes {
+	fs.Writes.WriteFile(path, text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		fail ZonesGenError{Message: path + ": cannot be written"}
+	}
+}
+
+// runJob is zonesgen on opts: both outputs are written, or, with check,
+// compared with what would be written and refused when either differs.
+func runJob(opts zonesOptions) fails ZonesGenError needs fs.Files | fs.Writes {
+	if opts.from == "" {
+		fail ZonesGenError{Message: "-from is required: pass a zic output directory or zip"}
+	}
+	if opts.version == "" {
+		fail ZonesGenError{Message: "-version is required: name the IANA release of -from"}
+	}
+	let (zones, digest) = try ReadZicSource(opts.from)
+	let bin = try EncodeZonesBin(opts.version, digest, zones)
+	let lit = ErgoZonesSource(bin)
+	if opts.check {
+		for want in []string{bin, lit} {
+			let path = if want == bin { opts.out } else { opts.ergo }
+			let old = try readOut(path)
+			if old != want {
+				fail ZonesGenError{Message: path + " is not what " + opts.from + " gives (" + ZonesHeader(old) + ")"}
+			}
+		}
+		return
+	}
+	try writeOut(opts.out, bin)
+	try writeOut(opts.ergo, lit)
+}
+
+// Run is zonesgen on args: 0 when both outputs are written or check
+// finds them exact, 1 with the reason on stderr when the source, an
+// output or a zone refuses, and 2 on a usage failure.
+func Run(args []string) int needs fs.Files | fs.Writes | io.Stderr {
+	let (opts, problem) = parseArgs(args)
+	if problem != "" {
+		io.Stderr.Eprintln(problem)
+		return 2
+	}
+	runJob(opts) catch {
+	case ZonesGenError as e:
+		io.Stderr.Eprintln("zonesgen: " + e.Message)
+		return 1
+	}
+	0
+}
+
+// hasFlag is whether args name flag, with or without an inline value.
+func hasFlag(args []string, flag string) bool {
+	for token in args {
+		let (name, _, _) = flagParts(token)
+		if strings.HasPrefix(token, "-") && name == flag {
+			return true
+		}
+	}
+	false
+}
+
+// releaseOf is the DATA= release update.bash names, or "" when it
+// names none or cannot be read.
+func releaseOf(path string) string needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return ""
+	}
+	for line in strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "DATA=") {
+			return strings.TrimSpace(line[5:])
+		}
+	}
+	""
+}
+
+// withGoDefaults is args with Go's defaults supplied from GOROOT for
+// the flags args does not name: -from its zoneinfo.zip and -version
+// the release its update.bash names.
+func withGoDefaults(args []string) []string needs fs.Files | os.Process {
+	let root = match os.Process.Getenv("GOROOT") {
+	case option.Some[string] as g:
+		g.Value
+	case option.None:
+		""
+	}
+	if root == "" {
+		return args
+	}
+	let mut out = args
+	if !hasFlag(out, "from") {
+		out = out.Append("-from").Append(root + "/lib/time/zoneinfo.zip")
+	}
+	if !hasFlag(out, "version") {
+		let release = releaseOf(root + "/lib/time/update.bash")
+		if release != "" {
+			out = out.Append("-version").Append(release)
+		}
+	}
+	out
+}
+
+// main does what the arguments ask, on the host's arguments and files.
+// A nonzero Run is the exit status, in this one place.
+func main() fails os.Exit needs io.Console | os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stderr: io.NewErrors() } {
+		try os.ExitStatus(Run(withGoDefaults(os.Process.Args())))
+	}
+}
+
+// ZonesGenDirectoryAndCheckLaw: a zic directory under fstest.Memory is
+// written to zones.bin and zones.ergo exactly as EncodeZonesBin and
+// ErgoZonesSource give them, -check passes on those outputs and exits
+// 1 on a drifted zones.ergo, a source zip hashes its raw bytes, and
+// the NUL between a directory file's name and its bytes keeps
+// ("a", "bc") and ("ab", "c") distinct digests.
+law ZonesGenDirectoryAndCheckLaw(seed uint64) {
+	let tags = []string{"a", "b", "c", "d", "e"}
+	let tag = tags[int(seed%uint64(5))]
+	let version = "2026" + tag
+	let europe = tzifZone("CET")
+	let pacific = tzifZone("NZST")
+	let mem = fstest.NewMemory()
+	let rec = io.NewRecorder()
+	with context { fs.Files: mem, fs.Writes: mem, io.Stderr: rec } {
+		fs.Writes.MkdirAll("/src/Europe") catch {
+		case fs.Denied, fs.Failed:
+			return false
+		}
+		fs.Writes.MkdirAll("/src/Pacific") catch {
+		case fs.Denied, fs.Failed:
+			return false
+		}
+		fs.Writes.MkdirAll("/out") catch {
+		case fs.Denied, fs.Failed:
+			return false
+		}
+		fs.Writes.MkdirAll("/left") catch {
+		case fs.Denied, fs.Failed:
+			return false
+		}
+		fs.Writes.MkdirAll("/right") catch {
+		case fs.Denied, fs.Failed:
+			return false
+		}
+		fs.Writes.WriteFile("/src/Europe/"+tag, europe) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		fs.Writes.WriteFile("/src/Pacific/"+tag, pacific) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let want = []ZoneEntry{
+			ZoneEntry{Name: "Europe/" + tag, Data: europe},
+			ZoneEntry{Name: "Pacific/" + tag, Data: pacific},
+		}
+		let (zones, digest) = ReadZicSource("/src") catch {
+		case ZonesGenError:
+			return false
+		}
+		if zones.Len() != want.Len() || zones[0] != want[0] || zones[1] != want[1] {
+			return false
+		}
+		let bin = EncodeZonesBin(version, digest, zones) catch {
+		case ZonesGenError:
+			return false
+		}
+		let args = []string{"-from", "/src", "-version", version, "-out", "/out/zones.bin", "-ergo", "/out/zones.ergo"}
+		if Run(args) != 0 {
+			return false
+		}
+		let gotBin = fs.Files.ReadFile("/out/zones.bin") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		if gotBin != bin {
+			return false
+		}
+		let gotLit = fs.Files.ReadFile("/out/zones.ergo") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		if gotLit != ErgoZonesSource(bin) {
+			return false
+		}
+		let checkArgs = args.Append("-check")
+		if Run(checkArgs) != 0 {
+			return false
+		}
+		fs.Writes.WriteFile("/out/zones.ergo", gotLit+"drift") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		if Run(checkArgs) == 0 {
+			return false
+		}
+		fs.Writes.WriteFile("/left/a", "bc") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		fs.Writes.WriteFile("/right/ab", "c") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let (_, leftDigest) = ReadZicSource("/left") catch {
+		case ZonesGenError:
+			return false
+		}
+		let (_, rightDigest) = ReadZicSource("/right") catch {
+		case ZonesGenError:
+			return false
+		}
+		if leftDigest == rightDigest {
+			return false
+		}
+		let mut a = archive.New()
+		archive.AddFile(&a, "Europe/"+tag, europe.Bytes()) catch {
+		case archive.Unsafe, archive.ThroughLink:
+			return false
+		}
+		let raw = archive.Write(a, archive.Zip{Level: 0}) catch {
+		case archive.TooLarge, archive.Unsupported:
+			return false
+		}
+		fs.Writes.WriteFile("/src.zip", raw.Text()) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let (zipZones, zipDigest) = ReadZicSource("/src.zip") catch {
+		case ZonesGenError:
+			return false
+		}
+		if zipDigest != "sha256:"+hex.Encode(sha256.Sum(raw.Text())) || zipZones.Len() != 1 || zipZones[0].Name != "Europe/"+tag || zipZones[0].Data != europe {
+			return false
+		}
+		true
+	}
+}

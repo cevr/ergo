@@ -1,0 +1,5 @@
+value insert ok 456 bad 2552 hash 2257964549
+truncate ok 124 bad 252 hash 876438409
+replace ok 402 bad 2158 hash 3970989503
+pad ok 296 bad 5306 hash 2697374472
+go true

@@ -1,0 +1,120 @@
+// sqltest: std/sqltest's Script is a database for tests: it logs every
+// statement and answers it from its rules; this drives Exec, Query and the log.
+import sqltest
+import sql
+
+func valueText(v sql.Value) string {
+	match v {
+	case sql.Null:
+		return "null"
+	case sql.Int as i:
+		return "i\(i.N)"
+	case sql.Float as f:
+		return if f.F == 1.5 { "f1.5" } else { "f?" }
+	case sql.Bool as b:
+		return if b.B { "t" } else { "f" }
+	case sql.Text as t:
+		return "s" + t.S
+	case sql.Bytes as b:
+		return "b\(b.B.Len())"
+	case sql.Stamp:
+		return "stamp"
+	}
+}
+
+func rowText(r sql.Row) string {
+	let mut out = ""
+	for i, c in r.Columns {
+		out = out + c + "=" + valueText(r.Values[i]) + ";"
+	}
+	out
+}
+
+func exec(s sqltest.Script, stmt string, args []sql.Value) string {
+	let r = sqltest.Exec(s, stmt, args) catch {
+	case sql.Unique as u:
+		return "u:" + u.Constraint
+	case sql.Serialization as x:
+		return "s:" + x.Message
+	case sql.Deadlock as x:
+		return "d:" + x.Message
+	case sql.Timeout as x:
+		return "t:" + x.Message
+	case sql.Closed as x:
+		return "c:" + x.Message
+	case sql.Other as x:
+		return "o:" + x.Code + ":" + x.Message
+	}
+	"ok:\(r.Affected)"
+}
+
+func query(s sqltest.Script, stmt string) string {
+	let rows = sqltest.Query(s, stmt, []sql.Value{}) catch {
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		return "e"
+	}
+	let mut out = "\(rows.Len())"
+	for r in rows {
+		out = out + "|" + rowText(r)
+	}
+	out
+}
+
+func controls(s sqltest.Script) string {
+	let mut out = ""
+	let _ = sqltest.Begin(s) catch {
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		return "begin:e"
+	}
+	out = out + "b"
+	sqltest.Savepoint(s, "sp") catch {
+	case sql.Timeout | sql.Closed | sql.Other:
+		return out + ":savepoint:e"
+	}
+	out = out + "s"
+	sqltest.Release(s, "sp") catch {
+	case sql.Timeout | sql.Closed | sql.Other:
+		return out + ":release:e"
+	}
+	out = out + "r"
+	sqltest.RollbackTo(s, "sp") catch {
+	case sql.Timeout | sql.Closed | sql.Other:
+		return out + ":rollbackto:e"
+	}
+	out = out + "t"
+	sqltest.Commit(s) catch {
+	case sql.Unique as u:
+		return out + ":commit:u:" + u.Constraint
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		return out + ":commit:e"
+	}
+	sqltest.Rollback(s)
+	out + "c"
+}
+
+func Main(argc int) string {
+	let nums = sql.Row{Columns: []string{"n", "s", "b"}, Values: []sql.Value{sql.Int{7}, sql.Text{"ab"}, sql.Bool{true}}}
+	let mixed = sql.Row{Columns: []string{"f", "z", "y"}, Values: []sql.Value{sql.Float{1.5}, sql.Null, sql.Bytes{[]byte{byte(1), byte(2), byte(3)}}}}
+	let rules = []sqltest.Rule{
+		sqltest.Answer{Statement: "select nums", Rows: []sql.Row{nums}, Affected: 0},
+		sqltest.Answer{Statement: "select mixed", Rows: []sql.Row{mixed, nums}, Affected: 0},
+		sqltest.Answer{Statement: "update t", Rows: []sql.Row{}, Affected: 3},
+		sqltest.Refuse{Statement: "insert t", With: sql.Unique{"k"}},
+		sqltest.Refuse{Statement: "closed t", With: sql.Closed{"gone"}},
+		sqltest.Refuse{Statement: "weird t", With: sql.Other{Code: "42", Message: "boom"}},
+		sqltest.Refuse{Statement: "norows t", With: sql.NoRows{"select one"}},
+	}
+	let s = sqltest.NewScript(rules)
+	let mut out = "u:" + exec(s, "update t", []sql.Value{sql.Int{1}}) + ":" + exec(s, "insert t", []sql.Value{}) + "\n"
+	out = out + "e:" + exec(s, "closed t", []sql.Value{}) + ":" + exec(s, "weird t", []sql.Value{}) + ":" + exec(s, "norows t", []sql.Value{}) + ":" + exec(s, "none", []sql.Value{}) + "\n"
+	out = out + "q:" + query(s, "select nums") + ":" + query(s, "select mixed") + ":" + query(s, "insert t") + ":" + query(s, "none") + "\n"
+	out = out + "c:" + controls(s) + "\n"
+	let mut log = ""
+	for line in sqltest.Log(s) {
+		log = log + line + "|"
+	}
+	out = out + "l:" + log + "\n"
+	let refused = sqltest.NewScript([]sqltest.Rule{sqltest.Refuse{Statement: "COMMIT", With: sql.Serialization{"conflict"}}})
+	out = out + "x:" + controls(refused) + ":" + query(refused, "select nums") + "\n"
+	"\(argc):" + out
+}

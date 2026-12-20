@@ -1,0 +1,5 @@
+func Main(argc int) int {
+	let xs = []string{"static", "", "literal"}
+	let ys = xs.Append("more")
+	ys.Len() + ys[0].Len() + ys[1].Len()
+}

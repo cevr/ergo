@@ -1,0 +1,38 @@
+// A 1,000,000-cell list built in a loop, walked, and dropped: the drop of
+// a long chain of boxed tails must not exhaust the stack.
+type List = Nil | Cons{head int, tail List}
+
+type Nil {}
+
+func build(n int) List {
+	let mut l List = Nil
+	for i in 0..n {
+		l = Cons{head: i, tail: l}
+	}
+	l
+}
+
+func walk(l0 List) int {
+	let mut l = l0
+	let mut s = 0
+	for {
+		match l {
+		case Nil:
+			return s
+		case Cons as c:
+			s = (s + c.head) % 1000003
+			l = c.tail
+		}
+	}
+}
+
+func once(n int) int {
+	let l = build(n)
+	walk(l)
+}
+
+func Main(argc int) string {
+	let a = once(1000000 * argc)
+	let b = once(1000000 * argc)
+	"\(a) \(b)\n"
+}

@@ -1,0 +1,670 @@
+// Package task starts tasks (docs/spec/runtime.md, Tasks; #207). A Task is
+// the prelude's Task[T, E]: Wait() T fails E and Stop(). The Go body is
+// runtime/v1's Go; its hidden arguments, the caller's frame scope and the
+// call's site, are docs/spec/stdlib.md's Hidden arguments.
+
+import core
+import option
+import queue
+import scope
+import strings
+import time
+
+// Task is a started child task whose result is T and failure row is E.
+//
+// ergo:alias Task
+type Task[T own, E] {}
+
+// Go starts body as a child task of the calling task and returns at once:
+// the block runs later (parse-v1 ruling 5). The calling function owns the
+// Task until a Wait, a Stop or a direct return; when it returns without
+// them, it stops the task and waits until it has ended. The block's value
+// and failures are the Task's T and E; the providers it needs are the
+// caller's. The block outlives the call, so its parameter is `escaping`
+// (196e): it captures no non-escaping function value.
+extern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R defects) Task[T, E] needs R
+
+// Done is a task whose block returned Value.
+type Done[T own] { Value T }
+
+// Failed is a task whose whole exit is one typed failure of its row.
+type Failed[E] { Error E }
+
+// Defect is an opaque read-only view of the defect cause that ended a task
+// or actor, preserving source position, monotonic occurrence id, full cause
+// count, and exact nominal payload lookup via ReasonOf/ReasonAs.
+// law-exempt: Defect is sealed by runtimeOnly and created only by ExitOf after a defect; task's defect laws verify it.
+extern go github.com/cevr/ergo/runtime/v1.Defect type Defect {
+	runtimeOnly(),
+	// Text is the rendered diagnostic text of the first defect.
+	Text() string,
+	// Position is the source position of the first deliberate defect, or "" for a foreign defect.
+	Position() string,
+	// Occurrence is the monotonic occurrence id of the first defect.
+	Occurrence() int,
+	// CauseCount is the total number of reasons recorded in the exit cause.
+	CauseCount() int,
+	// DefectCount is the number of defect reasons recorded in the exit cause.
+	DefectCount() int,
+}
+
+// Defected is a task that a defect ended: Reason is the defect's text, as
+// the runtime's report writes it after "panic: " (an Unreachable's
+// "unreachable at a.ergo:9:3: no route"), the text actor.Defected holds,
+// and Defect is the structured read-only cause view for ReasonAs.
+type Defected { Reason string, Defect Defect }
+
+// ReasonOf looks up the deliberate defect payload of d at the exact nominal
+// type T. Foreign faults and payloads of any other type return None.
+func ReasonOf[T](d Defect) option.Option[T] {
+	if defectHas[T](d) {
+		option.Some[T]{Value: defectAs[T](d)}
+	} else {
+		option.None
+	}
+}
+
+// ReasonAs looks up the deliberate defect payload of d at the exact nominal
+// type T. Foreign faults and payloads of any other type return None.
+func ReasonAs[T](d Defected) option.Option[T] { ReasonOf[T](d.Defect) }
+
+// Stopped is a task that a stop ended which was not its waiter's: any stop
+// that did not come from the task that called ExitOf, such as a StopAfter
+// alarm, or a stop of the task that started it while another task waits.
+// A block that returned before the stop reached it is Done, never Stopped.
+type Stopped {}
+
+// Exit is how a task ended: its value, its typed failure, a defect, or a
+// stop that was not its waiter's.
+type Exit[T own, E] = Done[T] | Failed[E] | Defected | Stopped
+
+// OverSteps is a task that stopped because its own step budget ran out.
+type OverSteps {}
+
+// Outcome is how a budgeted task ended: its value, its typed failure, a
+// defect, its own step budget running out, or another stop.
+type Outcome[T own, E] = Done[T] | Failed[E] | Defected | OverSteps | Stopped
+
+// ExitOf waits for t to end, as Wait does, and is how it ended
+// (docs/spec/runtime.md, Tasks 13). It consumes t. A defect it gives as
+// Defected is contained: neither this call nor t's owner raises it again.
+// The task's exit actions have run before it returns. A stop of the
+// waiting task is Wait's: t is stopped and drained, and the waiter's exit
+// is the interruption with t's defects; any other stop that ended t is
+// Stopped. A Go fatal error (out of memory, a stack overflow) is no
+// defect, and ends the program.
+func ExitOf[T own, E](t own Task[T, E]) Exit[T, E] {
+	let k = exitOf(t) catch {
+	case err:
+		let _ = exitReason(t)
+		return Failed[E]{Error: err}
+	}
+	if k == 2 {
+		let d = exitDefect(t)
+		return Defected{Reason: d.Text(), Defect: d}
+	}
+	if k == 3 || k == 4 {
+		let _ = exitReason(t)
+		return Stopped
+	}
+	Done[T]{Value: exitValue(t)}
+}
+
+// OutcomeOf waits for t as ExitOf does and distinguishes a stop caused by
+// t's own step budget (OverSteps) from another stop (Stopped).
+func OutcomeOf[T own, E](t own Task[T, E]) Outcome[T, E] {
+	let k = exitOf(t) catch {
+	case err:
+		let _ = exitReason(t)
+		return Failed[E]{Error: err}
+	}
+	if k == 2 {
+		let d = exitDefect(t)
+		return Defected{Reason: d.Text(), Defect: d}
+	}
+	if k == 4 {
+		let _ = exitReason(t)
+		return OverSteps
+	}
+	if k == 3 {
+		let _ = exitReason(t)
+		return Stopped
+	}
+	Done[T]{Value: exitValue(t)}
+}
+
+func outcomeOfBody(x int, fail bool) int fails odd {
+	if fail {
+		return odd{N: x}
+	}
+	x
+}
+
+// OutcomeOfCapturesValueAndFailure: OutcomeOf gives Done with the block's
+// value when it returns, and Failed with its typed failure when it fails.
+law OutcomeOfCapturesValueAndFailure(x int, fail bool) {
+	sometimes fail
+	sometimes !fail
+	let t = Go() { try outcomeOfBody(x, fail) }
+	match OutcomeOf(t) {
+	case Done[int] as v:
+		!fail && v.Value == x
+	case Failed[odd] as f:
+		fail && f.Error.N == x
+	case _:
+		false
+	}
+}
+
+// deepFault is the die payload of holdDeep's deepest frame.
+type deepFault { Depth int }
+
+// holdDeep recurses n frames below its caller, each frame holding a
+// slice, a string, a map and a closure live across the next call, and
+// the deepest raises the defect k picks: 0 a die, 1 an index past the
+// end, 2 a sub-slice past the end, 3 an integer division by zero.
+func holdDeep(n int, k int, xs []int, s string, m Map[string, int], f func() int) int defects {
+	let ys = xs.Append(n)
+	let t = s + "."
+	let mm = m.Put(t, n)
+	let g = func() int { f() + ys.Len() }
+	if n > 0 {
+		let r = holdDeep(n-1, k, ys, t, mm, g)
+		return r + ys.Len() + t.Len() + mm.Len() + g()
+	}
+	if k == 0 {
+		die deepFault{Depth: ys.Len()}
+	}
+	if k == 1 {
+		return ys[ys.Len()]
+	}
+	if k == 2 {
+		return ys[0 : ys.Len()+1].Len()
+	}
+	let zero = ys.Len() - ys.Len()
+	ys.Len() / zero
+}
+
+// deepReasonFits is whether x is the defect holdDeep raised with kind k
+// at depth d: the die's payload, or the text Go's runtime gives the fault.
+func deepReasonFits(k int, d int, x Defected) bool {
+	if k == 0 {
+		return ReasonAs[deepFault](x) == option.Some[deepFault]{Value: deepFault{Depth: 4 + d}}
+	}
+	if k == 1 {
+		return strings.Contains(x.Reason, "index out of range") && ReasonAs[deepFault](x) == option.None
+	}
+	if k == 2 {
+		return strings.Contains(x.Reason, "slice bounds out of range") && ReasonAs[deepFault](x) == option.None
+	}
+	strings.Contains(x.Reason, "integer divide by zero") && ReasonAs[deepFault](x) == option.None
+}
+
+// DefectContainedDropsEveryLiveCell: a defect of any containable kind (a
+// die, an index or sub-slice past the end, a division by zero) raised 1
+// to 6 frames below a task's block, each frame holding counted values
+// live across its call, ends that task alone: ExitOf gives Defected with
+// the defect's own reason and one defect, a sibling task finishes
+// unharmed, and the values the parent shares with the task (a captured
+// slice and map) are whole after the task's frames were unwound. On the
+// native route the unwinder drops each frame's live counted slots, and
+// the leak check after the join sees no live block; the native mutant it
+// is written for is rc-unwind-drops-caller-live-slots-omitted (design
+// FIBER-DEFECT 1.d.2), which a shared value dropped twice or never makes
+// fail here or in that check.
+law DefectContainedDropsEveryLiveCell(depth uint8, kind uint8) {
+	let d = 1 + int(depth%6)
+	let k = int(kind % 4)
+	sometimes k == 0
+	sometimes k == 3
+	let shared = []int{1, 2, 3}
+	let base = Map[string, int]{}.Put("root", d)
+	let sibling = Go() { shared[0] + shared[1] + shared[2] }
+	let t = Go() { holdDeep(d, k, shared, "r", base, func() int { shared.Len() + base.Len() }) }
+	let contained = match ExitOf(t) {
+	case Defected as x:
+		x.Defect.DefectCount() == 1 && deepReasonFits(k, d, x)
+	case _:
+		false
+	}
+	contained && sibling.Wait() == 6 && shared.Len() == 3 && shared[2] == 3 && base.Get("root") == option.Some[int]{Value: d}
+}
+
+// lifoMark is a resource whose release pushes its id to a queue.
+type lifoMark { marks queue.Queue[int], id int } implements core.Closer
+
+func Close(r lifoMark) {
+	r.marks.Push(r.id) catch {
+	case queue.Closed:
+	}
+}
+
+// lifoFault is the first defect of lifoBody.
+type lifoFault { N int }
+
+// lifoBody registers entries i to n-1 of a chain of frames, alternating a
+// resource (even ids) and an exit action (odd ids), each pushing its id
+// when released; when second, exit action 1 raises a second defect (an
+// index past the end) after its push. The deepest frame raises lifoFault.
+func lifoBody(i int, n int, second bool, marks queue.Queue[int]) int defects {
+	if i == n {
+		die lifoFault{N: n}
+	}
+	if i%2 == 0 {
+		let r = lifoMark{marks: marks, id: i}
+		let _ = r.id
+		return lifoBody(i+1, n, second, marks)
+	}
+	scope.OnExit() {
+		marks.Push(i) catch {
+		case queue.Closed:
+		}
+		if second && i == 1 {
+			let xs = []int{i}
+			let _ = xs[i+8]
+		}
+	}
+	lifoBody(i+1, n, second, marks)
+}
+
+// DefectUnwindsClosersAndExitsLIFO: a task that registered resources and
+// exit actions, interleaved, and then raised a defect releases every one
+// of them, last registered first, before OutcomeOf returns Defected, even
+// when one exit action raises a second defect while the first unwinds:
+// the reason stays the first defect's, its payload is the first die's,
+// and the cause counts one defect more. The native mutants it is written
+// for are nativert-unwind-secondary-defect-aborts-exits and
+// fromcheck-closer-not-registered-on-defect (design FIBER-DEFECT 1.d.2).
+law DefectUnwindsClosersAndExitsLIFO(n uint8, secondFault uint8) {
+	let k = 2 + int(n%4)
+	let second = secondFault%2 == 1
+	sometimes second
+	sometimes !second
+	let marks = queue.New[int](8)
+	let t = Go() { lifoBody(0, k, second, marks) }
+	match OutcomeOf(t) {
+	case Defected as x:
+		let mut ok = marks.Len() == k
+		for i in 0..k {
+			ok = ok && marks.Poll() == option.Some[int]{Value: k - 1 - i}
+		}
+		let defects = if second { 2 } else { 1 }
+		ok && ReasonAs[lifoFault](x) == option.Some[lifoFault]{Value: lifoFault{N: k}} && x.Defect.DefectCount() == defects && x.Reason == x.Defect.Text()
+	case _:
+		false
+	}
+}
+
+// faultPayload is the die payload DefectReasonAsPreservesDiePayload
+// raises; otherPayload has the same fields and another name.
+type faultPayload { Code int, Tag string }
+
+type otherPayload { Code int, Tag string }
+
+func raisePayload(code int, tag string) int defects {
+	let local = tag + "!"
+	die faultPayload{Code: code, Tag: local[0 : local.Len()-1]}
+}
+
+// DefectReasonAsPreservesDiePayload: the payload of a die in a task's
+// block, built from the dying frame's own values, comes back whole from
+// OutcomeOf's Defected at its exact nominal type and at no other, after
+// the frame that built it was unwound. The native mutant it is written
+// for is nativert-die-drops-typed-payload (design FIBER-DEFECT 1.d.2).
+law DefectReasonAsPreservesDiePayload(code int, tag string) {
+	let t = Go() { raisePayload(code, tag) }
+	match OutcomeOf(t) {
+	case Defected as x:
+		ReasonAs[faultPayload](x) == option.Some[faultPayload]{Value: faultPayload{Code: code, Tag: tag}} && ReasonAs[otherPayload](x) == option.None && ReasonOf[faultPayload](x.Defect) == option.Some[faultPayload]{Value: faultPayload{Code: code, Tag: tag}} && x.Defect.DefectCount() == 1
+	case _:
+		false
+	}
+}
+
+// LimitSteps sets a step budget of n unmasked interruption points on the
+// calling task and its unshielded child tasks. A nonpositive n does nothing.
+extern go github.com/cevr/ergo/runtime/v1.TaskLimitSteps func LimitSteps(n int)
+
+// LimitStepsStopsALoopAtItsBudget: a task whose step budget is positive
+// stops with OverSteps once its unmasked interruption points pass the
+// budget, and OutcomeOf gives OverSteps; a task given a zero or negative
+// budget does nothing and finishes Done.
+law LimitStepsStopsALoopAtItsBudget(b uint8) {
+	let over = Go() {
+		LimitSteps(int(b)%32 + 1)
+		let q = queue.New[int](0)
+		for _ in 0..500 {
+			let _ = q.Len()
+		}
+		7
+	}
+	let positive = match OutcomeOf(over) {
+	case OverSteps:
+		true
+	case _:
+		false
+	}
+	let zeroTask = Go() {
+		LimitSteps(0)
+		let q = queue.New[int](0)
+		for _ in 0..5 {
+			let _ = q.Len()
+		}
+		7
+	}
+	let zero = match OutcomeOf(zeroTask) {
+	case Done[int] as v:
+		v.Value == 7
+	case _:
+		false
+	}
+	let negTask = Go() {
+		LimitSteps(-int(b) - 1)
+		let q = queue.New[int](0)
+		for _ in 0..5 {
+			let _ = q.Len()
+		}
+		7
+	}
+	let negative = match OutcomeOf(negTask) {
+	case Done[int] as v:
+		v.Value == 7
+	case _:
+		false
+	}
+	positive && zero && negative
+}
+
+// exitOf waits for t and gives how it ended: 0 the block's value, 2 a
+// defect, whose text exitReason gives, 3 a stop that was not the
+// waiter's; a lone typed failure is its failure. It consumes t, and
+// leaves the value in it for exitValue.
+extern go github.com/cevr/ergo/runtime/v1.TaskExit func exitOf[T own, E](t Task[T, E]) int fails E
+
+// Alarm is what StopAfter armed: one alarm on the Scheduler's clock that
+// stops a task. It is a resource: its release disarms it.
+// law-exempt: a member law has no Scheduler to arm on and no clock to move; its laws bind a clock and run beside it (CancelBeforeFireNeverStops, AlarmOutlivesItsTask) or in testing, which may import both clocks (testing.StopAfterStopsAtD).
+extern go github.com/cevr/ergo/runtime/v1.TaskAlarm type Alarm {
+	runtimeOnly(),
+	..core.Closer,
+	// Cancel disarms the alarm and reports whether it was still armed:
+	// false once it fired, after a Cancel, and for an alarm that armed
+	// nothing (a d of zero or less).
+	Cancel() bool,
+}
+
+// StopAfter arms one alarm on the Scheduler's clock that stops t once d
+// has passed, as t.Stop would, without waiting for t or consuming it: the
+// task that waits for t sees ExitOf give Stopped. It starts no task: one
+// host timer, or one alarm on a time.Manual, which Advance fires. A d of
+// zero or less arms nothing. At the alarm's instant every other event of
+// that instant comes first: a block whose sleep ends then has woken, and
+// one that returns before its next wait is Done. A fire after t ended, or
+// after a Wait, Stop or ExitOf consumed it, stops nothing. The Alarm may
+// outlive t: process.Run's join consumes t and then releases the Alarm.
+// A Wait on t that the alarm stops raises the stop in the waiter, as
+// Wait raises any interruption of its task; ExitOf is the call that sees
+// it as a value.
+extern go github.com/cevr/ergo/runtime/v1.TaskStopAfter func StopAfter[T own, E](t Task[T, E], d duration) Alarm needs time.Scheduler
+
+// exitReason takes t after exitOf, on a path that gives no value (no
+// value is left in t), and is the text of the defect exitOf gave as 2,
+// else "". Every path of ExitOf takes t, so no generic release of T
+// follows it (GEN9-GAP42).
+extern go github.com/cevr/ergo/runtime/v1.TaskReason func exitReason[T own, E](t own Task[T, E]) string
+
+// exitDefect takes t after exitOf gave 2 and returns the opaque Defect view.
+extern go github.com/cevr/ergo/runtime/v1.TaskDefect func exitDefect[T own, E](t own Task[T, E]) Defect
+
+// defectHas reports whether d's first defect is a source die with payload T.
+extern go github.com/cevr/ergo/runtime/v1.DefectHas func defectHas[T](d Defect) bool
+
+// defectAs returns d's first source die payload as T.
+extern go github.com/cevr/ergo/runtime/v1.DefectAs func defectAs[T](d Defect) T
+
+// exitValue takes the value t's block returned, after exitOf gave 0.
+extern go github.com/cevr/ergo/runtime/v1.TaskValue func exitValue[T own, E](t own Task[T, E]) T
+
+// CancelBeforeFireNeverStops: an alarm of d ms cancelled c ms after it was
+// armed reports true when c < d, and then never stops its task, which
+// sleeps w ms and returns; when c >= d it fired and reports false, and the
+// task is Stopped when w > d.
+law CancelBeforeFireNeverStops(w int, d int, c int) {
+	let wait = 1 + ((w%6)+6)%6
+	let limit = 1 + ((d%6)+6)%6
+	let after = ((c % 7) + 7) % 7
+	let m = time.NewManual(0)
+	let marks = queue.New[int](1)
+	let gate = queue.New[int](1)
+	with context { time.Scheduler: m } {
+		let t = Go() { try slept(0, marks, gate, time.Times(1ms, wait)) }
+		let a = try armed(t, gate, m, false, time.Times(1ms, limit))
+		m.Advance(time.Times(1ms, after))
+		let armedStill = a.Cancel()
+		for _ in 0..7 {
+			m.Advance(1ms)
+		}
+		let stopped = after >= limit && wait > limit
+		let ended = match ExitOf(t) {
+		case Done[int]:
+			!stopped
+		case Stopped:
+			stopped
+		case _:
+			false
+		}
+		ended && armedStill == (after < limit)
+	}
+}
+
+// AlarmOutlivesItsTask: an alarm whose task ended before d (ended, then
+// consumed by ExitOf, Wait or Stop, by how) fires as a no-op: no defect,
+// and it stops no other task: a task that sleeps past it still sleeps.
+// The type cannot rule this out: an Alarm outliving its task is the
+// normal case (process.Run consumes the task, then releases the Alarm).
+law AlarmOutlivesItsTask(how int, d int) {
+	let limit = 1 + ((d%6)+6)%6
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let other = Go() {
+			time.Scheduler.Sleep(1h)
+			0
+		}
+		let t = Go() { 1 }
+		let a = StopAfter(t, time.Times(1ms, limit))
+		let h = ((how % 3) + 3) % 3
+		let gave = if h == 0 {
+			match ExitOf(t) {
+			case Done[int] as v:
+				v.Value == 1
+			case _:
+				false
+			}
+		} else if h == 1 {
+			t.Wait() == 1
+		} else {
+			t.Stop()
+			true
+		}
+		for m.Sleepers() < 2 {
+		}
+		m.Advance(time.Times(1ms, limit+1))
+		let asleep = m.Sleepers() == 1
+		other.Stop()
+		gave && asleep && !a.Cancel()
+	}
+}
+
+// slept is the block of the StopAfter laws: n exit actions, each pushing
+// its mark, then one value from gate, a sleep of wait, and 1.
+func slept(n int, marks queue.Queue[int], gate queue.Queue[int], wait duration) int fails queue.Closed needs time.Scheduler {
+	for i in 0..n {
+		scope.OnExit() {
+			marks.Push(i) catch {
+			case queue.Closed:
+			}
+		}
+	}
+	try gate.Pop()
+	time.Scheduler.Sleep(wait)
+	1
+}
+
+// armed arms StopAfter(t, d) before t sleeps (first) or once it sleeps:
+// the two arming orders of the alarm and t's sleep on m's timeline.
+func armed(t Task[int, queue.Closed], gate queue.Queue[int], m time.Manual, first bool, d duration) Alarm fails queue.Closed needs time.Scheduler {
+	if first {
+		let a = StopAfter(t, d)
+		try gate.Push(0)
+		return a
+	}
+	try gate.Push(0)
+	for m.Sleepers() == 0 {
+	}
+	StopAfter(t, d)
+}
+
+// DefectIsObservedOnce: a defect of a task's block reaches ExitOf as
+// Defected with the report's text, and nothing raises it again: not
+// ExitOf, not the owner's release when the law returns. A typed failure
+// is Failed, a value Done.
+law DefectIsObservedOnce(n int) {
+	let k = ((n % 3) + 3) % 3
+	let t = Go() { try ended(k, n) }
+	match ExitOf(t) {
+	case Defected as d:
+		k == 0 && ReasonAs[simulatedTaskCrash](d) == option.Some[simulatedTaskCrash]{Value: simulatedTaskCrash{N: n}} && strings.HasPrefix(d.Reason, "die at ")
+	case Failed[odd] as f:
+		k == 1 && f.Error.N == n
+	case Done[int] as v:
+		k == 2 && v.Value == n
+	case Stopped:
+		false
+	}
+}
+
+type odd { N int }
+
+type simulatedTaskCrash { N int }
+
+type cleanupStimulus { Actions int }
+
+func ended(k int, n int) int fails odd defects {
+	if k == 0 {
+		die simulatedTaskCrash{N: n}
+	}
+	if k == 1 {
+		return odd{N: n}
+	}
+	n
+}
+
+func crashed(k int, marks queue.Queue[int]) int defects {
+	for i in 0..k {
+		scope.OnExit() {
+			marks.Push(i) catch {
+			case queue.Closed:
+			}
+		}
+	}
+	die cleanupStimulus{Actions: k}
+}
+
+// ExitOfWaitsForCleanup: the exit actions of a task that a defect ended
+// have run when ExitOf returns: each pushed its mark before it.
+law ExitOfWaitsForCleanup(n int) {
+	let k = ((n % 4) + 4) % 4
+	let marks = queue.New[int](4)
+	let t = Go() { crashed(k, marks) }
+	match ExitOf(t) {
+	case Defected as d:
+		marks.Len() == k && ReasonAs[cleanupStimulus](d) == option.Some[cleanupStimulus]{Value: cleanupStimulus{Actions: k}}
+	case _:
+		false
+	}
+}
+
+// ExitOfAnywhere: ExitOf of a task that was returned out of the block of
+// the task that started it, and waited for elsewhere, gives the task's
+// end: the waiter is the task that calls ExitOf, not the starter.
+law ExitOfAnywhere(n int) {
+	let outer = Go() { Go() { n } }
+	let t = outer.Wait()
+	match ExitOf(t) {
+	case Done[int] as d:
+		d.Value == n
+	case _:
+		false
+	}
+}
+
+// StopOfWaiterStillInterrupts: a task that waits in ExitOf on a task that
+// sleeps forever ends when it is stopped, by the interruption, not with
+// an Exit: ExitOf never returns to it, and the sleeper is stopped and
+// drained.
+law StopOfWaiterStillInterrupts() {
+	let m = time.NewManual(0)
+	let returned = queue.NewOpen[bool](1)
+	with context { time.Scheduler: m } {
+		let waiter = Go() {
+			let sleeper = Go() {
+				time.Scheduler.Sleep(1h)
+				0
+			}
+			let _ = ExitOf(sleeper)
+			returned.Push(true)
+		}
+		for m.Sleepers() == 0 {
+		}
+		waiter.Stop()
+		returned.Poll() == option.None && m.Sleepers() == 0
+	}
+}
+
+// WaitReturnsTheBlock: Wait gives the value of the task's block.
+law WaitReturnsTheBlock(n int) {
+	let t = Go() { n }
+	t.Wait() == n
+}
+
+// StopIsIdempotent: Stop of a running task, then a second Stop, returns
+// and never fails (the prelude's Task states it for every task; here it
+// runs on a task that Go starts and that waits). The task sleeps on a
+// time.Manual that no one advances, so it waits until the Stop; a law
+// cannot hold Ambient, so it binds no host provider.
+law StopIsIdempotent() {
+	let t = with context { time.Scheduler: time.NewManual(0) } {
+		Go() {
+			time.Scheduler.Sleep(1h)
+			0
+		}
+	}
+	t.Stop()
+	t.Stop()
+	true
+}
+
+// SleepAdvancesNow: a task that sleeps d on a time.Manual wakes only after
+// the clock has moved by d, so the time it reads after the sleep is d or
+// more after the time it read before. The law advances the clock once the
+// task sleeps; the queue woke tells it when the task got past the sleep
+// with no Advance, so a sleep that returns at once makes the law false.
+// The law is in task, not time: task imports time, so time cannot import
+// task (TestStdImportsAreAcyclic).
+law SleepAdvancesNow(n int64) {
+	let m = time.NewManual(0)
+	let d = duration(1 + (n%1099511627775+1099511627775)%1099511627775)
+	let woke = queue.New[duration](1)
+	let t = with context { time.Scheduler: m, time.Clock: m } {
+		Go() {
+			let before = time.Clock.Now()
+			time.Scheduler.Sleep(d)
+			try woke.Push(time.Clock.Now().Sub(before))
+		}
+	}
+	for m.Sleepers() == 0 && woke.Len() == 0 {
+	}
+	m.Advance(d)
+	try t.Wait()
+	try woke.Pop() >= d
+}

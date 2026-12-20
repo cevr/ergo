@@ -1,0 +1,86 @@
+{
+  "about": "Mutants of std api, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-jsonfirst-past-dashdash",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/api/cli.ergo",
+      "decl": "JSONFirst",
+      "from": "\t\tif a == \"--\" {\n\t\t\treturn args",
+      "to": "\t\tif a == \"--\" {\n\t\t\tcontinue",
+      "rule": "A --json after -- is a word, not the flag.",
+      "killers": [
+        "std/api:law:JSONFirstMakesTheFlagGlobal"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-jsonfirst-drops-command",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/api/cli.ergo",
+      "decl": "JSONFirst",
+      "from": ".Concat(args[0:i]).Concat(args[i+1:])",
+      "to": ".Concat(args[i+1:])",
+      "rule": "The words before the flag stay, in order.",
+      "killers": [
+        "std/api:law:JSONFirstMakesTheFlagGlobal"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cli-failure-status-zero",
+      "origin": "wf10/domain AP1",
+      "file": "std/api/cli.ergo",
+      "from": "Output{Out: tagged + \"\\n\", Err: \"\", Code: status}",
+      "to": "Output{Out: tagged + \"\\n\", Err: \"\", Code: 0}",
+      "rule": "Run answers a typed failure with the policy's status (1 by default), also with --json: the probe's Run tests.",
+      "killers": [
+        "std/api:law:AnswerAndFailedKeepTheirStreams"
+      ]
+    },
+    {
+      "name": "af2-usage-error-takes-code",
+      "origin": "wf10/API-FIRST AF2",
+      "file": "std/api/cli.ergo",
+      "from": "Err: flag.Describe(f) + \"\\n\", Code: 2}",
+      "to": "Err: flag.Describe(f) + \"\\n\", Code: 1}",
+      "rule": "A usage error exits 2 whatever the policy's Code (AF2 mutant: Code consulted for a usage error): the probe's C0UsageIsTwo.",
+      "killers": [
+        "std/api:law:RefusedAsksOnlyHelpToSucceed"
+      ]
+    },
+    {
+      "name": "af3-blank-line-runs",
+      "origin": "wf10/API-FIRST AF3",
+      "file": "std/api/session.ergo",
+      "from": "\t\tif text == \"\" || strings.HasPrefix(text, \"#\") {\n",
+      "to": "\t\tif strings.HasPrefix(text, \"#\") {\n",
+      "rule": "A blank line runs nothing (AF3 mutant: a blank line runs a command, the empty one): SessionIsEachLine.",
+      "killers": [
+        "std/api:law:SessionIsEachLine"
+      ]
+    },
+    {
+      "name": "af3-failing-line-status-zero",
+      "origin": "wf10/API-FIRST AF3",
+      "file": "std/api/session.ergo",
+      "from": "\t\tout = out.Append(Step{Line: i + 1, Text: text, Output: o})\n",
+      "to": "\t\tout = out.Append(Step{Line: i + 1, Text: text, Output: Output{..o, Code: 0}})\n",
+      "rule": "The step of a failing line keeps its status (AF3 mutant: a failing line ends the session with exit 0): SessionIsEachLine.",
+      "killers": [
+        "std/api:law:SessionIsEachLine"
+      ]
+    },
+    {
+      "name": "af3-single-quote-split",
+      "origin": "wf10/API-FIRST AF3",
+      "file": "std/api/session.ergo",
+      "from": "\t\t\tword = word + line[i+1:i+1+end]\n",
+      "to": "\t\t\tlet parts = strings.Split(line[i+1:i+1+end], \" \")\n\t\t\tword = word + parts[0]\n\t\t\tfor k in 1..len(parts) {\n\t\t\t\tout = out.Append(word)\n\t\t\t\tword = parts[k]\n\t\t\t}\n",
+      "rule": "A quoted argument is one word (AF3 mutant: a quoted argument split at its space): WordsReadLine.",
+      "killers": [
+        "std/api:law:WordsReadLine"
+      ]
+    }
+  ]
+}

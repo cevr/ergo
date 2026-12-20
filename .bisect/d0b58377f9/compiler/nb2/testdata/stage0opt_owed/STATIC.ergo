@@ -1,0 +1,23 @@
+// stage0opt_owed STATIC: a declared function's plain frame whose owned
+// values all take their type's own Close keeps each in a Go local and its
+// presence in a bit of a uint64, with one deferred release (lower/static.go,
+// l.staticPlan; runtime/v1 static.go).
+type Res { id int } implements Closer
+
+func Close(r Res) { let _ = r.id }
+
+func use(r Res) int { r.id }
+
+func boxed(n int) int {
+	let r = Res{n}
+	use(r) + r.id
+}
+
+func Main(argc int) string {
+	let got = boxed(7)
+	if got == 14 {
+		"ok\n"
+	} else {
+		"FAIL \(got)\n"
+	}
+}

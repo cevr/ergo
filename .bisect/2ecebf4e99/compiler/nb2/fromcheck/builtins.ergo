@@ -1,0 +1,186 @@
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import strings
+
+// embedded lowers the call n of embed.File[T]("lit") (a call whose callee
+// is the wrapper the checker marks Builtin "embedded"): the bytes of the
+// asset the checker read for that call (load.Program's Assets) as one
+// constant, a string for T = string and that constant's bytes for
+// T = []byte; for T = embed.FS, the tree the checker read (embeddedTree). The wrapper's body is never lowered, and no file is read
+// here: a call the checker recorded no asset for (a tree, a pattern, a
+// non-literal argument) is refused.
+func embedded(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) int fails Refused {
+	let call = try pnode(pb, fb, n)
+	let mut at = -1
+	for i, a in pb.prog.Assets {
+		if a.Unit == fb.pkg && a.Call == call {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		let p = try parsedOf(pb, fb)
+		let pos = syntax.PositionOf(syntax.LinesOf(syntax.SourceOf(p)), syntax.NodePos(p, n))
+		let where = "\((try typedOf(pb, fb)).K.Files[fb.file].Name):\(pos.Line):\(pos.Column)"
+		// A tree is a T other than string and []byte (an embed.FS) or a
+		// literal pattern with a '*'; any other call is one file whose bytes
+		// the program does not carry.
+		let t = typeOf(pb, fb, n) catch { case Refused: -1 }
+		let oneFile = t >= 0 && (pb.tab.Types[t].Kind == mir.KString || pb.tab.Types[t].Kind == mir.KSlice && pb.tab.Types[t].Elem == mir.Int(&pb.tab, 1, false))
+		if !oneFile || syntax.Len(ce.Args) == 1 && strings.Contains(try text(pb, fb, syntax.Item(p.Tree, ce.Args, 0)), "*") {
+			return refuse("builtin: embed.File of a tree is not lowered (\(where))")
+		}
+		return refuse("builtin: the program holds no asset for this embed.File call (\(where)): the checker recorded no bytes for it")
+	}
+	if pb.prog.Assets[at].IsTree {
+		return try embeddedTree(pb, fb, n, pb.prog.Assets[at].Tree)
+	}
+	let t = try typeOf(pb, fb, n)
+	let k = pb.tab.Types[t].Kind
+	let bytes = k == mir.KSlice && pb.tab.Types[t].Elem == mir.Int(&pb.tab, 1, false)
+	if k != mir.KString && !bytes {
+		let fun = try text(pb, fb, ce.Fun)
+		return refuse("builtin: an embedded file of type \(fun[strings.Index(fun, "[")+1 : fun.Len()-1]) (neither string nor []byte) is not lowered")
+	}
+	let si = strIndex(pb, pb.prog.Assets[at].Bytes.Text())
+	let s = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OStr, s, si, -1, -1))
+	if !bytes {
+		return s
+	}
+	let d = newLocal(fb, t)
+	emit(fb, ins(mir.OStringBytes, d, s, -1, -1))
+	d
+}
+
+// embeddedTree lowers the embed.File[embed.FS] call n whose tree the
+// checker read (files, sorted by RelPath) as embed's Ergo-bodied FS (its
+// native.externs row): embed.newTree of the files' paths and texts, each
+// a constant, in a fresh counted cell, the handle every FS method reads.
+func embeddedTree(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], files []load.AssetFile) int fails Refused {
+	let t = try typeOf(pb, fb, n)
+	if !isErgoHandle(pb, t) {
+		return refuse("builtin: embed.FS has no Ergo type row, so an embed.File of a tree is not lowered")
+	}
+	let elem = pb.tab.Types[t].Elem
+	let at = try pkgIndex(pb, "embed")
+	let fi = try fnNamed(pb, at, "newTree")
+	let (ps, rt, failset) = try signatureOf(pb, at, fi, []int{})
+	if ps.Len() != 2 || failset.Len() != 0 || !sameLayout(pb, rt, elem) {
+		return refuse("builtin: embed.newTree does not build embed.FS's Ergo state")
+	}
+	let mut paths = []int{}
+	let mut texts = []int{}
+	for i in 0..files.Len() {
+		let f = files[i]
+		paths = paths.Append(constStr(pb, fb, f.RelPath))
+		texts = texts.Append(constStr(pb, fb, f.Bytes.Text()))
+	}
+	let pl = newLocal(fb, ps[0])
+	emit(fb, mir.Ins{..ins(mir.OSlice, pl, -1, -1, -1), Xs: paths})
+	let dl = newLocal(fb, ps[1])
+	emit(fb, mir.Ins{..ins(mir.OSlice, dl, -1, -1, -1), Xs: texts})
+	let st = newLocal(fb, rt)
+	emit(fb, mir.Ins{..ins(mir.OCall, st, try funcRef(pb, at, fi, []int{}), -1, -1), Xs: []int{pl, dl}})
+	let desc = newLocal(fb, mir.TInt)
+	emit(fb, mir.Ins{..ins(mir.OTypeDesc, desc, -1, -1, -1), K: elem})
+	let v = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.OExt, v, -1, -1, -1), Xs: []int{desc, st}, S: "ergo_ref_new"})
+	v
+}
+
+let embedStd = "// File embeds the asset matched by pattern as type T.\n//\n// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n"
+
+let embedMain = "import embed\n\nlet first = embed.File[string](\"a.txt\")\n\nlet b = embed.File[[]byte](\"b.txt\")\n\nlet second = embed.File[string](\"a.txt\")\n\nfunc Main(argc int) string {\n\tfirst + \"\\(len(b))\" + second\n}\n"
+
+// EmbeddedFileIsItsBytes: a program embedding a.txt twice (as string)
+// and b.txt (as []byte) returns a.txt's bytes, b.txt's length and a.txt's
+// bytes again on the interpreter, each call its own asset; the asset two
+// calls share is one constant.
+law EmbeddedFileIsItsBytes(text string) {
+	let a = "a:" + text
+	let b = "b:" + text + "!"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std/embed") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	let paths = []string{"/std/embed/embed.ergo", "/m/ergo.mod", "/m/p.ergo", "/m/a.txt", "/m/b.txt"}
+	let bodies = []string{embedStd, "module m\n", embedMain, a, b}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let mut shared = 0
+		for s in prog.Strs {
+			if s == a {
+				shared += 1
+			}
+		}
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		shared == 1 && res.Kind == interp.RValue && res.V.S == a+"\(b.Len())"+a
+	}
+}
+
+// embedTreeStd is a std of the fs and embed declarations a tree needs:
+// fs's Files with plain failures, embed's FS, File and NewEmpty, and the
+// tree body (std/embed/native.ergo's text after its imports).
+let embedTreeStd = []string{"type NotFound { Path string }\n\ntype Denied { Path string }\n\ntype Failed { Path string, Reason string }\n\ntype Info { Name string, Size int, Dir bool, Perm int }\n\ntype Files {\n\tReadFile(path string) string fails NotFound | Denied | Failed,\n\tReadDir(path string) []string fails NotFound | Denied | Failed,\n\tStat(path string) Info fails NotFound | Denied | Failed,\n\tLstat(path string) Info fails NotFound | Denied | Failed,\n}\n", "import fs\n\nextern go github.com/cevr/ergo/runtime/v1.FS type FS {\n\truntimeOnly(),\n\t..fs.Files,\n}\n\n// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\nextern go github.com/cevr/ergo/runtime/v1.NewEmptyFS func NewEmpty() FS\n", "import fs\n\n// tree is FS on the native route: paths sorted ascending, data[i] the\n// bytes of paths[i].\ntype tree { paths []string, data []string }\n\n// newEmpty is NewEmpty: no files, only the root directory.\nfunc newEmpty() tree { tree{paths: []string{}, data: []string{}} }\n\n// newTree is the tree of the files paths (sorted, slash-separated, rooted\n// at the declaring package) holding data.\nfunc newTree(paths []string, data []string) tree { tree{paths: paths, data: data} }\n\n// validName is io/fs.ValidPath: \".\" or slash-separated elements, none of\n// them empty, \".\" or \"..\".\nfunc validName(name string) bool {\n\tif name == \".\" {\n\t\treturn true\n\t}\n\tlet mut start = 0\n\tfor i in 0..name.Len()+1 {\n\t\tif i < name.Len() && name[i] != '/' {\n\t\t\tcontinue\n\t\t}\n\t\tlet e = name[start:i]\n\t\tif e == \"\" || e == \".\" || e == \"..\" {\n\t\t\treturn false\n\t\t}\n\t\tstart = i + 1\n\t}\n\ttrue\n}\n\n// fileAt is the index of the file name in t, -1 when it holds none.\nfunc fileAt(t tree, name string) int {\n\tlet mut lo = 0\n\tlet mut hi = t.paths.Len()\n\tfor lo < hi {\n\t\tlet mid = lo + (hi-lo)/2\n\t\tif t.paths[mid] < name {\n\t\t\tlo = mid + 1\n\t\t} else {\n\t\t\thi = mid\n\t\t}\n\t}\n\tif lo < t.paths.Len() && t.paths[lo] == name { lo } else { -1 }\n}\n\n// under is whether p lies below the folder prefix (\"\" the root, else a\n// name ending in a slash).\nfunc under(p string, prefix string) bool { p.Len() > prefix.Len() && p[0:prefix.Len()] == prefix }\n\n// isDir is whether name is the root or a folder of some file of t.\nfunc isDir(t tree, name string) bool {\n\tif name == \".\" {\n\t\treturn true\n\t}\n\tfor p in t.paths {\n\t\tif under(p, name+\"/\") {\n\t\t\treturn true\n\t\t}\n\t}\n\tfalse\n}\n\n// baseName is the last element of the valid name.\nfunc baseName(name string) string {\n\tlet mut i = name.Len()\n\tfor i > 0 && name[i-1] != '/' {\n\t\ti -= 1\n\t}\n\tname[i:name.Len()]\n}\n\n// readFile is FS.ReadFile: the bytes of the file name; a folder, a missing\n// or an invalid name is NotFound, as Go's embed.FS answers.\nfunc readFile(t tree, name string) string fails fs.NotFound | fs.Denied | fs.Failed {\n\tlet i = if validName(name) { fileAt(t, name) } else { -1 }\n\tif i < 0 {\n\t\treturn fs.NotFound{Path: name}\n\t}\n\tt.data[i]\n}\n\n// readDir is FS.ReadDir: the names of the entries of the folder name,\n// sorted and each once; a file, a missing or an invalid name is NotFound.\n// The paths are sorted, so each new name lands at or near the end.\nfunc readDir(t tree, name string) []string fails fs.NotFound | fs.Denied | fs.Failed {\n\tif !validName(name) || !isDir(t, name) {\n\t\treturn fs.NotFound{Path: name}\n\t}\n\tlet prefix = if name == \".\" { \"\" } else { name + \"/\" }\n\tlet mut out = []string{}\n\tfor p in t.paths {\n\t\tif !under(p, prefix) {\n\t\t\tcontinue\n\t\t}\n\t\tlet mut j = prefix.Len()\n\t\tfor j < p.Len() && p[j] != '/' {\n\t\t\tj += 1\n\t\t}\n\t\tlet e = p[prefix.Len():j]\n\t\tlet mut k = out.Len()\n\t\tfor k > 0 && out[k-1] > e {\n\t\t\tk -= 1\n\t\t}\n\t\tif k > 0 && out[k-1] == e {\n\t\t\tcontinue\n\t\t}\n\t\tout = out.Append(e)\n\t\tfor m in 0..out.Len()-1-k {\n\t\t\tout[out.Len()-1-m] = out[out.Len()-2-m]\n\t\t}\n\t\tout[k] = e\n\t}\n\tout\n}\n\n// stat is FS.Stat: a file is read-only (0444) with its byte size, a folder\n// read-only and searchable (0555) with size 0; a missing or an invalid\n// name is NotFound. The root is named \".\", where Go's is named after the\n// private asset folder its tree is cut from.\nfunc stat(t tree, name string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\tif !validName(name) {\n\t\treturn fs.NotFound{Path: name}\n\t}\n\tlet i = fileAt(t, name)\n\tif i >= 0 {\n\t\treturn fs.Info{Name: baseName(name), Size: t.data[i].Len(), Dir: false, Perm: 292}\n\t}\n\tif !isDir(t, name) {\n\t\treturn fs.NotFound{Path: name}\n\t}\n\tfs.Info{Name: baseName(name), Size: 0, Dir: true, Perm: 365}\n}\n\n// lstat is FS.Lstat, which is Stat: an embedded tree has no links.\nfunc lstat(t tree, name string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {\n\ttry stat(t, name)\n}\n"}
+
+let embedTreeMain = "import embed\nimport fs\n\nlet assets = embed.File[embed.FS](\"data\")\n\nfunc read(t embed.FS, p string) string {\n\tlet s = t.ReadFile(p) catch {\n\tcase fs.NotFound:\n\t\treturn \"!\"\n\tcase fs.Denied, fs.Failed:\n\t\treturn \"?\"\n\t}\n\ts\n}\n\nfunc list(t embed.FS, p string) string {\n\tlet names = t.ReadDir(p) catch {\n\tcase fs.NotFound:\n\t\treturn \"!\"\n\tcase fs.Denied, fs.Failed:\n\t\treturn \"?\"\n\t}\n\tlet mut out = \"\"\n\tfor n in names {\n\t\tout = out + n + \",\"\n\t}\n\tout\n}\n\nfunc info(t embed.FS, p string) string {\n\tlet i = t.Stat(p) catch {\n\tcase fs.NotFound:\n\t\treturn \"!\"\n\tcase fs.Denied, fs.Failed:\n\t\treturn \"?\"\n\t}\n\tlet d = if i.Dir { \"d\" } else { \"f\" }\n\ti.Name + \":\" + \"\\(i.Size)\" + \":\" + d + \":\" + \"\\(i.Perm)\"\n}\n\nfunc Main(argc int) string {\n\tlet e = embed.NewEmpty()\n\tlet files = read(assets, \"data/a.txt\") + \"|\" + read(assets, \"data/sub/b.txt\") + \"|\" + read(assets, \"data\") + \"|\" + read(assets, \"data/.h\") + \"|\" + read(assets, \"data/_u.txt\") + \"|\" + read(assets, \"./data/a.txt\")\n\tlet dirs = list(assets, \".\") + \"|\" + list(assets, \"data\") + \"|\" + list(assets, \"data/a.txt\") + \"|\" + list(assets, \"data/sub/\")\n\tlet infos = info(assets, \"data/a.txt\") + \"|\" + info(assets, \"data/sub\") + \"|\" + info(assets, \"data/zz\")\n\tfiles + \"#\" + dirs + \"#\" + infos + \"#\" + list(e, \".\") + \"|\" + read(e, \"data/a.txt\")\n}\n"
+
+// EmbeddedTreeImplementsFilesAndAgrees: a program embedding the folder
+// data as an embed.FS (a.txt, q-r.txt, q/x.txt, sub/b.txt, sub/c.txt and
+// the left-out .h and _u.txt) reads on the interpreter what Go's embed.FS
+// gives: each file's bytes; NotFound for a folder, a left-out name and an
+// invalid name; each folder's entries sorted once (q before q-r.txt,
+// though the path q-r.txt sorts first); 0444 files of their size and 0555
+// folders; and embed.NewEmpty() holds no file.
+law EmbeddedTreeImplementsFilesAndAgrees(a string, b string) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/fs", "/std/embed", "/m/data/q", "/m/data/sub"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/std/fs/fs.ergo", "/std/embed/embed.ergo", "/std/embed/native.ergo", "/m/ergo.mod", "/m/p.ergo", "/m/data/a.txt", "/m/data/q-r.txt", "/m/data/q/x.txt", "/m/data/sub/b.txt", "/m/data/sub/c.txt", "/m/data/.h", "/m/data/_u.txt"}
+	let bodies = embedTreeStd.Concat([]string{"module m\n", embedTreeMain, a, "r", "x", b, "c", "h", "u"})
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+			return false
+		}
+		let rows = Rows("github.com/cevr/ergo/runtime/v1.FS\tembed\ttree\ngithub.com/cevr/ergo/runtime/v1.NewEmptyFS\tembed\tnewEmpty\n") catch { case Refused: return false }
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		let want = a + "|" + b + "|!|!|!|!#data,|a.txt,q,q-r.txt,sub,|!|!#a.txt:\(a.Len()):f:292|sub:0:d:365|!#|!"
+		assert res.Kind == interp.RValue && res.V.S == want
+		res.Kind == interp.RValue && res.V.S == want
+	}
+}

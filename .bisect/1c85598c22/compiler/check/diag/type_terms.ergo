@@ -1,0 +1,217 @@
+import compiler/syntax
+import dense
+import option
+
+// TypeTerms is S108 for the type-set terms of an operation type that the
+// Go checker's typeTerms and interfaceType refuse
+// (internal/stage0/check/typeset.go, decl.go; types.md, Generics 2): a
+// written type set beside an included one, ~comparable, and ~N of a
+// defined type N of this package whose underlying type is basic. A term
+// whose type comes from another package is left to the type pass.
+func TypeTerms(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		let decls = typeTermsDecls(p)
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let terms = typeTermsOf(p, syntax.TypeDeclOf(p.Tree, d).Spec)
+			if terms.Len() == 0 {
+				continue
+			}
+			if typeTermsIncludesSet(p, decls, syntax.TypeDeclOf(p.Tree, d).Spec, 0) {
+				let at = syntax.NodePos(p, terms[0])
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, terms[0]) - at, Code: CodeType, Message: "an operation type has one type set, and an included type gives it one already (types.md, Generics 2)"})
+				continue
+			}
+			for t in terms {
+				let msg = typeTermsRefusal(p, decls, t)
+				if msg != "" {
+					let at = syntax.NodePos(p, t)
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, t) - at, Code: CodeType, Message: msg})
+				}
+			}
+		}
+	}
+	out
+}
+
+// typeTermsDecls maps each type declared in p to its declaration.
+func typeTermsDecls(p syntax.Parsed) Map[string, dense.ID[syntax.Node]] {
+	let mut decls = Map[string, dense.ID[syntax.Node]]{}
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
+			decls[syntax.NodeText(p, syntax.TypeDeclOf(p.Tree, d).Name)] = d
+		}
+	}
+	decls
+}
+
+// typeTermsMembers is the member list of a braced operation type, and
+// none for a record, a union, an alias or any other spec.
+func typeTermsMembers(p syntax.Parsed, spec dense.Opt[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut ms = []dense.ID[syntax.Node]{}
+	match dense.Unpack(spec) {
+	case option.Some{Value: sp}:
+		match syntax.ViewOf(p.Tree, sp) {
+		case syntax.InterfaceType as it:
+			if it.Lbrace < 0 {
+				return ms
+			}
+			for i in 0..syntax.Len(it.Members) {
+				ms = ms.Append(syntax.Item(p.Tree, it.Members, i))
+			}
+		case _:
+		}
+	case option.None:
+	}
+	ms
+}
+
+// typeTermsOf is the type-set terms of a braced operation type: its
+// members that are no field, include, law, test or variant.
+func typeTermsOf(p syntax.Parsed, spec dense.Opt[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut ts = []dense.ID[syntax.Node]{}
+	for m in typeTermsMembers(p, spec) {
+		match syntax.ViewOf(p.Tree, m) {
+		case syntax.Field:
+		case syntax.LawDecl:
+		case syntax.TestDecl:
+		case syntax.VariantSpec:
+		case _:
+			ts = ts.Append(m)
+		}
+	}
+	ts
+}
+
+// typeTermsIncludesSet reports an include (..A) of spec whose type, an
+// operation type of this package, has a type set of its own or through
+// its own includes.
+func typeTermsIncludesSet(p syntax.Parsed, decls Map[string, dense.ID[syntax.Node]], spec dense.Opt[syntax.Node], depth int) bool {
+	if depth > 32 {
+		return false
+	}
+	for m in typeTermsMembers(p, spec) {
+		match syntax.ViewOf(p.Tree, m) {
+		case syntax.Field as fd:
+			if fd.Dots < 0 {
+				continue
+			}
+			match dense.Unpack(fd.Type) {
+			case option.Some{Value: ty}:
+				if syntax.KindOf(p.Tree, ty) != syntax.KIdent {
+					continue
+				}
+				match decls.Get(syntax.NodeText(p, ty)) {
+				case option.Some{Value: d}:
+					let inc = syntax.TypeDeclOf(p.Tree, d).Spec
+					if typeTermsOf(p, inc).Len() > 0 || typeTermsIncludesSet(p, decls, inc, depth+1) {
+						return true
+					}
+				case option.None:
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// typeTermsRefusal is the S108 message for the term t, or "" when this
+// pass leaves it be.
+func typeTermsRefusal(p syntax.Parsed, decls Map[string, dense.ID[syntax.Node]], t dense.ID[syntax.Node]) string {
+	if syntax.KindOf(p.Tree, t) != syntax.KUnaryExpr {
+		return ""
+	}
+	let x = syntax.UnaryExprOf(p.Tree, t).X
+	if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+		return ""
+	}
+	let name = syntax.NodeText(p, x)
+	match decls.Get(name) {
+	case option.None:
+		if name == "comparable" {
+			return "comparable is a term of its own; write comparable without ~ (types.md, Generics 2)"
+		}
+	case _:
+		let under = typeTermsUnder(p, decls, name, 0)
+		if under != "" && under != name {
+			return "~\(name) needs \(name) to be its own underlying type; write ~\(under) (types.md, Generics 2)"
+		}
+	}
+	""
+}
+
+// typeTermsUnder is the basic type under the type name of this package
+// or the universe, or "" when it is none: a record, an operation type, a
+// union, a refined or generic type, or a type of another package.
+func typeTermsUnder(p syntax.Parsed, decls Map[string, dense.ID[syntax.Node]], name string, depth int) string {
+	if depth > 32 {
+		return ""
+	}
+	match decls.Get(name) {
+	case option.Some{Value: d}:
+		let td = syntax.TypeDeclOf(p.Tree, d)
+		if typeTermsHas(td.TypeParams) || typeTermsHas(td.Where) {
+			return ""
+		}
+		match dense.Unpack(td.Spec) {
+		case option.Some{Value: sp}:
+			if syntax.KindOf(p.Tree, sp) == syntax.KIdent {
+				return typeTermsUnder(p, decls, syntax.NodeText(p, sp), depth+1)
+			}
+		case option.None:
+		}
+		""
+	case option.None:
+		if isBasicName(name) { name } else { "" }
+	}
+}
+
+// typeTermsHas reports a written optional node.
+func typeTermsHas(o dense.Opt[syntax.Node]) bool {
+	match dense.Unpack(o) {
+	case option.None:
+		false
+	case _:
+		true
+	}
+}
+
+// TypeTermsAreRefused: each refusal of the pass, as the negative fixtures
+// conformance/check/reject/negative/type-set-included-twice.ergo,
+// type-term-tilde-comparable.ergo and type-term-tilde-defined.ergo write
+// it, gives its one S108 at the term, with stage 0's text; ~int, a term
+// of an operation type with no include, and a union give none.
+test TypeTermsAreRefused {
+	let rows = []string{
+		"type A { ~int }\n\ntype C { ..A, ~string }\n",
+		"type C { ~comparable }\n",
+		"type N int\n\ntype C { ~N }\n",
+		"type A { Get() int }\n\ntype C { ..A, ~int | ~string }\n\ntype U = int | string\n",
+	}
+	// The offset of each row's term, and its message.
+	let at = []int{31, 9, 21, -1}
+	let msgs = []string{
+		"an operation type has one type set, and an included type gives it one already (types.md, Generics 2)",
+		"comparable is a term of its own; write comparable without ~ (types.md, Generics 2)",
+		"~N needs N to be its own underlying type; write ~int (types.md, Generics 2)",
+		"",
+	}
+	for i, src in rows {
+		let p = syntax.Parse(src)
+		assert !p.Failed
+		let ds = TypeTerms([]syntax.Parsed{p})
+		if at[i] < 0 {
+			assert ds.Len() == 0
+		} else {
+			assert ds.Len() == 1 && ds[0].Offset == at[i] && ds[0].Code == "S108" && ds[0].Message == msgs[i]
+		}
+	}
+}

@@ -1,0 +1,672 @@
+// fetchLocalBody is HTTPFetchLocal's policy loop in Ergo: the native body
+// of std http's fetchLocal (network.ergo), held to Go's NewInMemoryNetwork
+// by FetchLocalRedirectsAndCredentialsAgreeWithGo. It normalizes target URLs
+// and origins as runtime/v1/http's webParse and networkOrigin do, enforces
+// the origin policy, attaches a credential only at its owner's origin on
+// every hop, bounds each response body by limits.MaxBodyBytes, strips the
+// body on HEAD, 204 and 304 as Go's server does, and follows up to hops
+// redirects as httpFetch does.
+
+import config
+import option
+import strconv
+import strings
+import url
+import utf8
+
+let fetchPathSet = " \"#<>?^`{}"
+let fetchQuerySet = " \"#<>'"
+let fetchTokenChars = "!#$%&'*+-.^_`|~"
+
+// fetchOrigin is the authority of a fetch URL as url.Parse read it: the
+// host as written, and its hostname and port apart.
+type fetchOrigin { scheme string, host string, hostname string, port string, user bool, opaque string }
+
+// fetchURL is webURL in Ergo: an origin, the encoded path segments, and
+// the encoded query when the URL holds a "?".
+type fetchURL { origin fetchOrigin, path []string, query option.Option[string] }
+
+// fetchOriginOf is u's authority as a fetchOrigin.
+func fetchOriginOf(u url.URL) fetchOrigin {
+	let user = match u.User {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	fetchOrigin{scheme: u.Scheme, host: u.Host, hostname: url.Hostname(u), port: url.Port(u), user: user, opaque: u.Opaque}
+}
+
+// fetchPortBad is whether port is not a port number networkOrigin takes:
+// digits, and at most 65535.
+func fetchPortBad(port string) bool {
+	if port == "" {
+		return false
+	}
+	let mut n = 0
+	for i in 0..port.Len() {
+		let c = port[i]
+		if c < byte('0') || c > byte('9') {
+			return true
+		}
+		n = n*10 + int(c-byte('0'))
+		if n > 65535 {
+			return true
+		}
+	}
+	false
+}
+
+// fetchOriginReason is networkOrigin's refusal of o, for the origin
+// canonicalOrigin refuses.
+func fetchOriginReason(o fetchOrigin) string {
+	if o.scheme != "http" && o.scheme != "https" || o.hostname == "" || o.user || o.opaque != "" {
+		return "the URL must have an http(s) origin without user information"
+	}
+	if strings.Contains(o.hostname, ":") {
+		let parts = match strings.Cut(o.hostname, "%") {
+		case option.Some as h:
+			h.Value
+		case option.None:
+			strings.Halves{Before: o.hostname, After: ""}
+		}
+		if url.AddrText(parts.Before) == option.None {
+			return "invalid IPv6 host"
+		}
+	}
+	if fetchPortBad(o.port) {
+		return "invalid URL port"
+	}
+	"invalid IPv6 host"
+}
+
+// fetchCanonicalOrigin is networkOrigin of o, or the SendFailed it fails
+// with.
+func fetchCanonicalOrigin(o fetchOrigin) string fails SendFailed {
+	match canonicalOrigin(o.scheme, o.hostname, o.port, o.user, o.opaque) {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		return SendFailed{Kind: 3, Reason: fetchOriginReason(o), Limit: 0}
+	}
+}
+
+// fetchAllowedOrigin is originAllowed: anyOrigin, or origin among origins.
+func fetchAllowedOrigin(origin string, origins []string, anyOrigin bool) bool {
+	if anyOrigin {
+		return true
+	}
+	for allowed in origins {
+		if allowed == origin {
+			return true
+		}
+	}
+	false
+}
+
+// fetchToken is httpToken: s is an RFC 9110 token.
+func fetchToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i in 0..s.Len() {
+		let c = s[i]
+		let ok = (c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z')) || (c >= byte('0') && c <= byte('9')) || strings.IndexByte(fetchTokenChars, c) >= 0
+		if !ok {
+			return false
+		}
+	}
+	true
+}
+
+// fetchBadFieldValue is whether a header value holds CR, LF or NUL.
+func fetchBadFieldValue(v string) bool {
+	strings.IndexByte(v, byte('\r')) >= 0 || strings.IndexByte(v, byte('\n')) >= 0 || strings.IndexByte(v, byte(0)) >= 0
+}
+
+// fetchSlash is whether s has a "/" or a "\" at i.
+func fetchSlash(s string, i int) bool {
+	i < s.Len() && (s[i] == byte('/') || s[i] == byte('\\'))
+}
+
+// fetchHexPair is c as two upper-case hex digits.
+func fetchHexPair(c byte) string {
+	let digits = "0123456789ABCDEF"
+	let hi = int(c >> 4)
+	let lo = int(c & byte(15))
+	digits[hi:hi+1] + digits[lo:lo+1]
+}
+
+// fetchWebEncode is webEncode: a C0 control, DEL, a non-ASCII byte and a
+// byte of set become %XX; every other byte stays as it is.
+func fetchWebEncode(s string, set string) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c < byte(0x20) || c >= byte(0x7f) || strings.IndexByte(set, c) >= 0 {
+			b.WriteString("%" + fetchHexPair(c))
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	b.String()
+}
+
+// fetchSingleDot is webSingleDot: "." in either spelling.
+func fetchSingleDot(seg string) bool {
+	seg == "." || strings.EqualFold(seg, "%2e")
+}
+
+// fetchDoubleDot is webDoubleDot: ".." in any %2e spelling.
+func fetchDoubleDot(seg string) bool {
+	let s = strings.ToLower(seg)
+	s == ".." || s == ".%2e" || s == "%2e." || s == "%2e%2e"
+}
+
+// fetchCloneSegs is a copy of xs.
+func fetchCloneSegs(xs []string) []string {
+	let mut out = []string{}
+	for x in xs {
+		out = out.Append(x)
+	}
+	out
+}
+
+// fetchPrefixSegs is the first n segments of xs.
+func fetchPrefixSegs(xs []string, n int) []string {
+	let mut out = []string{}
+	for i in 0..n {
+		out = out.Append(xs[i])
+	}
+	out
+}
+
+// fetchWebPath is webPath: path (after its first slash) split at "/" and
+// "\" onto base, each segment encoded, "." and ".." removed with the
+// segment before them, a dot segment at the end leaving an empty segment.
+func fetchWebPath(base []string, path string) []string {
+	let mut segs = fetchCloneSegs(base)
+	let mut start = 0
+	let mut i = 0
+	for i <= path.Len() {
+		if i < path.Len() && path[i] != byte('/') && path[i] != byte('\\') {
+			i = i + 1
+		} else {
+			let seg = path[start:i]
+			let slash = i < path.Len()
+			start = i + 1
+			i = i + 1
+			if fetchDoubleDot(seg) {
+				if segs.Len() > 0 {
+					segs = fetchPrefixSegs(segs, segs.Len()-1)
+				}
+				if !slash {
+					segs = segs.Append("")
+				}
+			} else if fetchSingleDot(seg) {
+				if !slash {
+					segs = segs.Append("")
+				}
+			} else {
+				segs = segs.Append(fetchWebEncode(seg, fetchPathSet))
+			}
+		}
+	}
+	segs
+}
+
+// fetchWebClean is webClean: invalid UTF-8 bytes read as U+FFFD each,
+// leading and trailing C0 controls and spaces removed, and every tab and
+// newline removed.
+func fetchWebClean(s string) string {
+	let mut t = s
+	if !utf8.ValidString(t) {
+		let mut b = strings.NewBuilder()
+		let mut i = 0
+		for i < t.Len() {
+			let d = utf8.DecodeRuneInString(t[i:t.Len()])
+			b.WriteBytes(utf8.AppendRune([]byte{}, d.Rune))
+			i = i + d.Size
+		}
+		t = b.String()
+	}
+	let mut lo = 0
+	for lo < t.Len() && t[lo] <= byte(' ') {
+		lo = lo + 1
+	}
+	let mut hi = t.Len()
+	for hi > lo && t[hi-1] <= byte(' ') {
+		hi = hi - 1
+	}
+	let trimmed = t[lo:hi]
+	strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(trimmed, "\t", ""), "\n", ""), "\r", "")
+}
+
+// fetchWebRest is webRest: the path and query of rest, the part of a URL
+// after its authority, onto base (None: an absolute path). A fragment is
+// dropped.
+func fetchWebRest(origin fetchOrigin, base option.Option[[]string], rest string) fetchURL {
+	let hash = strings.IndexByte(rest, byte('#'))
+	let nofrag = if hash < 0 { rest } else { rest[0:hash] }
+	let q = strings.IndexByte(nofrag, byte('?'))
+	let pathPart = if q < 0 { nofrag } else { nofrag[0:q] }
+	let query option.Option[string] = if q < 0 { option.None } else { option.Some{fetchWebEncode(nofrag[q+1:nofrag.Len()], fetchQuerySet)} }
+	let baseSegs = match base {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		[]string{}
+	}
+	if base != option.None && pathPart == "" {
+		return fetchURL{origin: origin, path: fetchCloneSegs(baseSegs), query: query}
+	}
+	let mut p = pathPart
+	if base == option.None && fetchSlash(p, 0) {
+		p = p[1:p.Len()]
+	}
+	fetchURL{origin: origin, path: fetchWebPath(baseSegs, p), query: query}
+}
+
+// fetchWebParse is webParse: an absolute http(s) URL whose scheme is
+// followed by two slashes ("/" or "\"). The authority is parsed by
+// url.Parse, as Go parses it; networkOrigin checks it on every hop.
+func fetchWebParse(raw string) fetchURL fails SendFailed {
+	let cleaned = fetchWebClean(raw)
+	let colon = strings.IndexByte(cleaned, byte(':'))
+	if colon < 0 {
+		return SendFailed{Kind: 3, Reason: "the URL must have an http(s) origin without user information", Limit: 0}
+	}
+	let scheme = strings.ToLower(cleaned[0:colon])
+	let after = cleaned[colon+1 : cleaned.Len()]
+	if scheme != "http" && scheme != "https" || after.Len() < 2 || !fetchSlash(after, 0) || !fetchSlash(after, 1) {
+		return SendFailed{Kind: 3, Reason: "the URL must have an http(s) origin without user information", Limit: 0}
+	}
+	let rest = after[2:after.Len()]
+	let end0 = strings.IndexAny(rest, "/\\?#")
+	let end = if end0 < 0 { rest.Len() } else { end0 }
+	let parsed = url.Parse(scheme + "://" + rest[0:end]) catch {
+	case url.Malformed:
+		return SendFailed{Kind: 3, Reason: "invalid request URL", Limit: 0}
+	}
+	fetchWebRest(fetchOriginOf(parsed), option.None, rest[end:rest.Len()])
+}
+
+// fetchWebScheme is webScheme: a letter, then letters, digits, "+", "-"
+// and ".".
+func fetchWebScheme(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i in 0..s.Len() {
+		let c = s[i]
+		let letter = (c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z'))
+		if !letter && (i == 0 || !((c >= byte('0') && c <= byte('9')) || c == byte('+') || c == byte('-') || c == byte('.'))) {
+			return false
+		}
+	}
+	true
+}
+
+// fetchURLTarget is w's request target without its query.
+func fetchURLTarget(w fetchURL) string {
+	"/" + strings.Join(w.path, "/")
+}
+
+// fetchURLText is w.String: its origin as written, and its target.
+func fetchURLText(w fetchURL) string {
+	let target = fetchURLTarget(w)
+	let withQuery = match w.query {
+	case option.Some as q:
+		target + "?" + q.Value
+	case option.None:
+		target
+	}
+	w.origin.scheme + "://" + w.origin.host + withQuery
+}
+
+// fetchResolve is resolve: location against w, for a special URL.
+func fetchResolve(w fetchURL, location string) fetchURL fails SendFailed {
+	let mut loc = fetchWebClean(location)
+	let i = strings.IndexAny(loc, ":/\\?#")
+	if i > 0 && loc[i] == byte(':') && fetchWebScheme(loc[0:i]) {
+		let rest = loc[i+1 : loc.Len()]
+		if !strings.EqualFold(loc[0:i], w.origin.scheme) || strings.HasPrefix(rest, "//") || strings.HasPrefix(rest, "\\\\") || strings.HasPrefix(rest, "/\\") || strings.HasPrefix(rest, "\\/") {
+			let absolute = try fetchWebParse(loc)
+			return absolute
+		}
+		loc = rest
+	}
+	if fetchSlash(loc, 0) && fetchSlash(loc, 1) {
+		let absolute = try fetchWebParse(w.origin.scheme + ":" + loc)
+		return absolute
+	}
+	if fetchSlash(loc, 0) {
+		return fetchWebRest(w.origin, option.None, loc)
+	}
+	if strings.HasPrefix(loc, "?") {
+		return fetchWebRest(w.origin, option.Some{w.path}, loc)
+	}
+	if loc == "" || strings.HasPrefix(loc, "#") {
+		return w
+	}
+	fetchWebRest(w.origin, option.Some{fetchPrefixSegs(w.path, w.path.Len()-1)}, loc)
+}
+
+// fetchLocationOf is httpLocation: the Location of a redirect response,
+// or "" when r is not one or has none.
+func fetchLocationOf(r Response) string {
+	if r.Status != 301 && r.Status != 302 && r.Status != 303 && r.Status != 307 && r.Status != 308 {
+		return ""
+	}
+	for f in r.Header {
+		if strings.EqualFold(f.Name, "Location") {
+			return f.Value
+		}
+	}
+	""
+}
+
+// fetchDecodedPath is rawPath decoded as Serve decodes a request's Path,
+// or rawPath when it holds a bad escape.
+func fetchDecodedPath(rawPath string) string {
+	let p = decodePathBody(rawPath) catch {
+	case BadEscape:
+		return rawPath
+	}
+	p
+}
+
+// fetchLocalBody is httpFetch with each exchange answered by handle in
+// memory, as HTTPFetchLocal does it through Go's client and server: the
+// same validation, the same origin policy on the initial URL and every
+// redirect, credentials selected anew from their owners on each hop, the
+// body budget on each response, no body on HEAD, 204 or 304, and the same
+// hop limit and method rewriting.
+func fetchLocalBody[R](origins []string, anyOrigin bool, limits Limits, hops int, method string, rawURL string, header []Field, owners []string, credentials []Field, body string, handle func(origin string, method string, path string, rawPath string, query []Field, header []Field, body string) Response needs R) Response fails SendFailed | OriginRefused | RedirectLimit needs R {
+	if !fetchToken(method) || owners.Len() != credentials.Len() || hops < -1 {
+		return SendFailed{Kind: 3, Reason: "invalid network request", Limit: 0}
+	}
+	for f in header {
+		if !fetchToken(f.Name) || fetchBadFieldValue(f.Value) {
+			return SendFailed{Kind: 3, Reason: "invalid network header: " + f.Name, Limit: 0}
+		}
+	}
+	for f in credentials {
+		if !fetchToken(f.Name) || fetchBadFieldValue(f.Value) {
+			return SendFailed{Kind: 3, Reason: "invalid network header: " + f.Name, Limit: 0}
+		}
+	}
+	let mut bound = []string{}
+	for owner in owners {
+		let parsed = url.Parse(owner) catch {
+		case url.Malformed:
+			return SendFailed{Kind: 3, Reason: "invalid credential origin", Limit: 0}
+		}
+		bound = bound.Append(try fetchCanonicalOrigin(fetchOriginOf(parsed)))
+	}
+	let parsedURL = try fetchWebParse(rawURL)
+	let mut current = parsedURL
+	let mut curMethod = method
+	let mut curBody = body
+	let mut followed = 0
+	for {
+		let origin = try fetchCanonicalOrigin(current.origin)
+		if !fetchAllowedOrigin(origin, origins, anyOrigin) {
+			return OriginRefused{Origin: origin}
+		}
+		let mut fields = []Field{}
+		for f in header {
+			fields = fields.Append(f)
+		}
+		for i, f in credentials {
+			if bound[i] == origin {
+				fields = fields.Append(f)
+			}
+		}
+		let rawPath = fetchURLTarget(current)
+		let queryFields = match current.query {
+		case option.Some as q:
+			ParseQuery(q.Value)
+		case option.None:
+			[]Field{}
+		}
+		let answered = handle(origin, curMethod, fetchDecodedPath(rawPath), rawPath, queryFields, fields, curBody)
+		let mut response = answered
+		if curMethod == "HEAD" || response.Status == 204 || response.Status == 304 {
+			response = Response{..response, Body: ""}
+		}
+		if response.Body.Len() > limits.MaxBodyBytes {
+			return SendFailed{Kind: 2, Reason: "the response is over its MaxBodyBytes budget", Limit: limits.MaxBodyBytes}
+		}
+		let location = fetchLocationOf(response)
+		if location == "" || hops == -1 {
+			return response
+		}
+		if followed >= hops {
+			return RedirectLimit{URL: fetchURLText(current), Limit: hops}
+		}
+		let next = try fetchResolve(current, location)
+		current = next
+		if (response.Status == 303 && curMethod != "HEAD") || ((response.Status == 301 || response.Status == 302) && curMethod != "GET" && curMethod != "HEAD") {
+			curMethod = "GET"
+			curBody = ""
+		}
+		followed = followed + 1
+	}
+}
+
+// fetchLawMark is the mark header's value, or "-" when it is absent.
+func fetchLawMark(fields []Field, name string) string {
+	match Header(fields, name) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		"-"
+	}
+}
+
+// fetchLawAnswer is the handler both sides of the law below answer with:
+// /start and /loop redirect with code to target (itself, for /loop), /big
+// answers over a small budget, /nocontent and /notmod answer past their
+// body, and every other path echoes the method, body, marks and path it
+// was reached with.
+func fetchLawAnswer(code int, target string, method string, path string, body string, header []Field) Response {
+	if path == "/start" {
+		Response{Status: code, Header: []Field{Field{Name: "Location", Value: target}}, Body: "redir"}
+	} else if path == "/loop" {
+		Response{Status: code, Header: []Field{Field{Name: "Location", Value: "/loop"}}, Body: "redir"}
+	} else if path == "/big" {
+		Response{Status: 200, Header: []Field{}, Body: "0123456789"}
+	} else if path == "/nocontent" {
+		Response{Status: 204, Header: []Field{}, Body: "gone"}
+	} else if path == "/notmod" {
+		Response{Status: 304, Header: []Field{}, Body: "gone"}
+	} else {
+		Response{Status: 200, Header: []Field{}, Body: method + "|" + body + "|" + fetchLawMark(header, "X-Mark-A") + "|" + fetchLawMark(header, "X-Mark-B") + "|" + path}
+	}
+}
+
+// fetchLawGoHandler is fetchLawAnswer as an InMemoryNetwork handle.
+func fetchLawGoHandler(code int, target string) func(string, Request) Response fails Started needs Streaming {
+	func(_ string, r Request) Response fails Started needs Streaming {
+		let text = match r.Body {
+		case Buffered as b:
+			b.Text
+		case BodyTooLarge, BodyReadFailed:
+			"(!)"
+		}
+		fetchLawAnswer(code, target, r.Method, r.Path, text, r.Header)
+	}
+}
+
+// fetchLawNativeHandler is fetchLawAnswer as fetchLocalBody's handle.
+func fetchLawNativeHandler(code int, target string) func(string, string, string, string, []Field, []Field, string) Response {
+	func(_ string, method string, path string, _ string, _ []Field, header []Field, body string) Response {
+		fetchLawAnswer(code, target, method, path, body, header)
+	}
+}
+
+// fetchLawLocation is r's Location, or "-" when it has none.
+func fetchLawLocation(fields []Field) string {
+	fetchLawMark(fields, "Location")
+}
+
+// fetchLawCause is a RequestFailed's cause as the outcome text both sides
+// share.
+func fetchLawCause(c Cause) string {
+	match c {
+	case Malformed as m:
+		"malformed:" + m.Reason
+	case TooLarge as t:
+		"large:" + strconv.Itoa(t.Limit)
+	case Refused as r:
+		"refusedcause:" + r.Reason
+	case Transport as t:
+		"transport:" + t.Reason
+	}
+}
+
+// fetchLawGoOutcome is n.SendURL(r) as text: its status, body and
+// Location, or its failure.
+func fetchLawGoOutcome(n Local, r URLRequest) string {
+	let response = n.SendURL(r) catch {
+	case RequestFailed as f:
+		return fetchLawCause(f.Cause)
+	case OriginRefused as o:
+		return "refused:" + o.Origin
+	case RedirectLimit as l:
+		return "limit:" + l.URL + ":" + strconv.Itoa(l.Limit)
+	}
+	"ok:" + strconv.Itoa(response.Status) + ":" + response.Body + ":" + fetchLawLocation(response.Header)
+}
+
+// fetchLawNativeOutcome is fetchLocalBody's answer as the same text.
+func fetchLawNativeOutcome(origins []string, anyOrigin bool, limits Limits, hops int, method string, raw string, header []Field, owners []string, credentials []Field, body string, handle func(string, string, string, string, []Field, []Field, string) Response) string {
+	let response = fetchLocalBody(origins, anyOrigin, limits, hops, method, raw, header, owners, credentials, body, handle) catch {
+	case SendFailed as f:
+		if f.Kind == 2 {
+			return "large:" + strconv.Itoa(f.Limit)
+		}
+		return "malformed:" + f.Reason
+	case OriginRefused as o:
+		return "refused:" + o.Origin
+	case RedirectLimit as l:
+		return "limit:" + l.URL + ":" + strconv.Itoa(l.Limit)
+	}
+	"ok:" + strconv.Itoa(response.Status) + ":" + response.Body + ":" + fetchLawLocation(response.Header)
+}
+
+// FetchLocalRedirectsAndCredentialsAgreeWithGo: fetchLocalBody and Go's
+// NewInMemoryNetwork answer the same exchange the same way: a redirect of
+// the drawn code, same-origin or cross-origin, rewrites the method and
+// body as Go's client does and carries a credential only to its owner; a
+// redirect to an origin the policy refuses fails OriginRefused, as does a
+// refused first origin; a loop past the drawn hops fails RedirectLimit
+// and with no redirects the redirect itself is the answer; HEAD, 204 and
+// 304 answers carry no body; a body over MaxBodyBytes fails TooLarge; a
+// URL with user information and a method that is not a token fail
+// Malformed. A credential leaked across an origin redirect, a redirect
+// followed past its hops, or a body kept on HEAD, 204 or 304 disagrees.
+law FetchLocalRedirectsAndCredentialsAgreeWithGo(codePick uint8, crossOrigin bool, maxHops uint8) {
+	let codes = []int{301, 302, 303, 307, 308}
+	let code = codes[int(codePick)%5]
+	let method = if int(codePick)%2 == 0 { "GET" } else { "POST" }
+	let reqBody = if method == "POST" { "payload" } else { "" }
+	let first = "http://a.test"
+	let second = "http://b.test"
+	let target = if crossOrigin { second + "/echo" } else { "/echo" }
+	let hopsCap = int(maxHops) % 4
+	let limits = Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	let smallLimits = Limits{MaxBodyBytes: 4, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	let credA = ForOrigin(first, "X-Mark-A", config.NewRedacted("mark-A")) catch {
+	case InvalidClient:
+		return false
+	}
+	let credB = ForOrigin(second, "X-Mark-B", config.NewRedacted("mark-B")) catch {
+	case InvalidClient:
+		return false
+	}
+	let plain = []Field{Field{Name: "X-Plain", Value: "p"}}
+	let owners = []string{first, second}
+	let creds = []Field{Field{Name: "X-Mark-A", Value: "mark-A"}, Field{Name: "X-Mark-B", Value: "mark-B"}}
+	let marked = []Credential{credA, credB}
+	let startReq = URLRequest{URL: first + "/start", Method: method, Header: plain, Credentials: marked, Body: reqBody}
+	let netFollow = InMemoryNetwork(AnyOrigin, limits, Follow{MaxHops: 3}, fetchLawGoHandler(code, target)) catch {
+	case InvalidClient:
+		return false
+	case InvalidLimits:
+		return false
+	}
+	if fetchLawGoOutcome(netFollow, startReq) != fetchLawNativeOutcome([]string{}, true, limits, 3, method, first+"/start", plain, owners, creds, reqBody, fetchLawNativeHandler(code, target)) {
+		return false
+	}
+	let netFirstOnly = InMemoryNetwork(Origins{Values: []string{first}}, limits, Follow{MaxHops: 3}, fetchLawGoHandler(code, target)) catch {
+	case InvalidClient:
+		return false
+	case InvalidLimits:
+		return false
+	}
+	if fetchLawGoOutcome(netFirstOnly, startReq) != fetchLawNativeOutcome([]string{first}, false, limits, 3, method, first+"/start", plain, owners, creds, reqBody, fetchLawNativeHandler(code, target)) {
+		return false
+	}
+	let netSecondOnly = InMemoryNetwork(Origins{Values: []string{second}}, limits, Follow{MaxHops: 3}, fetchLawGoHandler(code, target)) catch {
+	case InvalidClient:
+		return false
+	case InvalidLimits:
+		return false
+	}
+	let echoReq = URLRequest{URL: first + "/echo", Method: "GET", Header: plain, Credentials: marked, Body: ""}
+	if fetchLawGoOutcome(netSecondOnly, echoReq) != fetchLawNativeOutcome([]string{second}, false, limits, 3, "GET", first+"/echo", plain, owners, creds, "", fetchLawNativeHandler(code, target)) {
+		return false
+	}
+	let netLoop = InMemoryNetwork(AnyOrigin, limits, Follow{MaxHops: hopsCap}, fetchLawGoHandler(code, target)) catch {
+	case InvalidClient:
+		return false
+	case InvalidLimits:
+		return false
+	}
+	let loopReq = URLRequest{URL: first + "/loop", Method: "GET", Header: plain, Credentials: marked, Body: ""}
+	if fetchLawGoOutcome(netLoop, loopReq) != fetchLawNativeOutcome([]string{}, true, limits, hopsCap, "GET", first+"/loop", plain, owners, creds, "", fetchLawNativeHandler(code, target)) {
+		return false
+	}
+	let netNone = InMemoryNetwork(AnyOrigin, limits, NoRedirects, fetchLawGoHandler(code, target)) catch {
+	case InvalidClient:
+		return false
+	case InvalidLimits:
+		return false
+	}
+	if fetchLawGoOutcome(netNone, startReq) != fetchLawNativeOutcome([]string{}, true, limits, -1, method, first+"/start", plain, owners, creds, reqBody, fetchLawNativeHandler(code, target)) {
+		return false
+	}
+	let headReq = URLRequest{URL: first + "/echo", Method: "HEAD", Header: plain, Credentials: marked, Body: ""}
+	if fetchLawGoOutcome(netNone, headReq) != fetchLawNativeOutcome([]string{}, true, limits, -1, "HEAD", first+"/echo", plain, owners, creds, "", fetchLawNativeHandler(code, target)) {
+		return false
+	}
+	let noContentReq = URLRequest{URL: first + "/nocontent", Method: "GET", Header: plain, Credentials: marked, Body: ""}
+	if fetchLawGoOutcome(netNone, noContentReq) != fetchLawNativeOutcome([]string{}, true, limits, -1, "GET", first+"/nocontent", plain, owners, creds, "", fetchLawNativeHandler(code, target)) {
+		return false
+	}
+	let notModReq = URLRequest{URL: first + "/notmod", Method: "GET", Header: plain, Credentials: marked, Body: ""}
+	if fetchLawGoOutcome(netNone, notModReq) != fetchLawNativeOutcome([]string{}, true, limits, -1, "GET", first+"/notmod", plain, owners, creds, "", fetchLawNativeHandler(code, target)) {
+		return false
+	}
+	let netSmall = InMemoryNetwork(AnyOrigin, smallLimits, NoRedirects, fetchLawGoHandler(code, target)) catch {
+	case InvalidClient:
+		return false
+	case InvalidLimits:
+		return false
+	}
+	let bigReq = URLRequest{URL: first + "/big", Method: "GET", Header: plain, Credentials: marked, Body: ""}
+	if fetchLawGoOutcome(netSmall, bigReq) != fetchLawNativeOutcome([]string{}, true, smallLimits, -1, "GET", first+"/big", plain, owners, creds, "", fetchLawNativeHandler(code, target)) {
+		return false
+	}
+	let userReq = URLRequest{URL: "http://u@a.test/echo", Method: "GET", Header: plain, Credentials: marked, Body: ""}
+	if fetchLawGoOutcome(netNone, userReq) != fetchLawNativeOutcome([]string{}, true, limits, -1, "GET", "http://u@a.test/echo", plain, owners, creds, "", fetchLawNativeHandler(code, target)) {
+		return false
+	}
+	let badMethodReq = URLRequest{URL: first + "/echo", Method: "GE T", Header: plain, Credentials: marked, Body: ""}
+	if fetchLawGoOutcome(netNone, badMethodReq) != fetchLawNativeOutcome([]string{}, true, limits, -1, "GE T", first+"/echo", plain, owners, creds, "", fetchLawNativeHandler(code, target)) {
+		return false
+	}
+	true
+}

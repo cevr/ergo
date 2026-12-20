@@ -1,0 +1,101 @@
+// toml: std/toml's decoding of a record through the derived codec and
+// encoding back: TOML 1.0 strings, integers, floats, booleans, arrays,
+// inline tables, tables and an array of tables; then the malformed
+// document, the wrong kind, the missing field and the unknown field with
+// their typed failures, and a text that TOML cannot write. The Go route
+// is the oracle.
+
+import codec
+import json
+import strconv
+import strings
+import toml
+
+// vis is s with a newline, a tab and a control byte escaped, so one value
+// is one line.
+func vis(s string) string {
+	let mut out = ""
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c == '\n' {
+			out = out + "\\n"
+		} else if c == '\t' {
+			out = out + "\\t"
+		} else if c < ' ' || c == 0x7f {
+			out = out + "\\x" + "\(int(c))"
+		} else {
+			out = out + strings.FromByte(c)
+		}
+	}
+	out
+}
+
+type server { Host string, Port int }
+
+type config { Title string, Active bool, Retries int64, Ratio float64, Server server, Servers []server, Items []string }
+
+// show is v's fields in a fixed order.
+func show(v config) string {
+	let mut out = vis(v.Title) + ";" + "\(v.Active)" + ";" + "\(v.Retries)" + ";" + strconv.FormatFloat(v.Ratio, 'g', -1)
+	out = out + ";" + vis(v.Server.Host) + ":" + "\(v.Server.Port)"
+	out = out + ";" + "\(v.Servers.Len())"
+	for s in v.Servers {
+		out = out + "/" + vis(s.Host) + ":" + "\(s.Port)"
+	}
+	out = out + ";"
+	for item in v.Items {
+		out = out + "/" + vis(item)
+	}
+	out
+}
+
+// codecOf is the codec toml.Decode reads a config with.
+func codecOf() json.Codec[config] { json.Codec[config]{MaxBytes: 0, MaxDepth: 0} }
+
+// decoded is the record text decodes to, or the typed failure it fails.
+func decoded(text string) string {
+	let v = toml.Decode(codecOf(), text) catch {
+	case toml.Malformed as m:
+		return "t\(m.Line):" + vis(m.Key) + ":" + vis(m.Reason)
+	case codec.WireWrongKind as w:
+		return "k" + vis(w.Path) + ":" + vis(w.Want)
+	case codec.WireMissingField as w:
+		return "m" + vis(w.Path) + ":" + vis(w.Field)
+	}
+	show(v)
+}
+
+// encoded is v written as TOML and read back, or the value TOML cannot
+// write and why.
+func encoded(v config) string {
+	let text = toml.Encode(v) catch {
+	case toml.Unrepresentable as u:
+		return "!" + vis(u.Key) + ":" + vis(u.Reason)
+	}
+	"E:" + vis(text) + "=" + decoded(text)
+}
+
+func Main(argc int) string {
+	let base = config{Title: "T", Active: true, Retries: 7, Ratio: 0.25, Server: server{Host: "h", Port: 80}, Servers: []server{server{Host: "a", Port: 1}, server{Host: "b", Port: 2}}, Items: []string{"x", "y z", ""}}
+	let empty = config{Title: "", Active: false, Retries: 0, Ratio: 0, Server: server{Host: "", Port: 0}, Servers: []server{}, Items: []string{}}
+	let bad = config{Title: "\xff", Active: false, Retries: 0, Ratio: 0, Server: server{Host: "", Port: 0}, Servers: []server{}, Items: []string{}}
+	let mut out = "M\(argc)"
+	out = out + "\n" + encoded(base)
+	out = out + "\n" + encoded(empty)
+	out = out + "\n" + encoded(bad)
+	let docs = []string{
+		"",
+		"title = \"a\"\n",
+		"title = 1\nactive = true\nretries = 1\nratio = 1.5\nitems = [\"a\"]\n[server]\nhost = \"h\"\nport = 8\n[[servers]]\nhost = \"a\"\nport = 1\n",
+		"title = \"a\"\nactive = true\nretries = 1\nratio = 1.5\nitems = []\n[server]\nhost = \"h\"\nport = 8\n[unknown]\nx = 1\n",
+		"title = \"a\"\nactive = \"yes\"\nretries = 1\nratio = 1.5\nitems = []\n[server]\nhost = \"h\"\nport = 8\n",
+		"title = \"a\n",
+		"title = \n",
+		"title = \"a\"\ntitle = \"b\"\n",
+		"title = \"a\"\nactive = true\nretries = 1\nratio = 1.5\nitems = []\n[server]\nhost = \"h\"\nport = 8\n[[servers]]\nhost = \"a\"\nport = 1\n[[servers]]\nhost = \"b\"\n",
+	}
+	for d in docs {
+		out = out + "\nT:" + decoded(d)
+	}
+	out
+}

@@ -1,0 +1,10 @@
+// append's string form is lowered without checking that the slice is a
+// []byte: a Map over []string with a string result writes raw bytes into a
+// []string buffer (fromcheck/externs.ergo:516 lowers extern go append to
+// OBytesAppendStr for any string element).
+import slices
+
+func Main(argc int) string {
+	let xs = slices.Transform([]string{"a", "bb"}, func(s string) string { s })
+	xs[0] + ":" + xs[1]
+}

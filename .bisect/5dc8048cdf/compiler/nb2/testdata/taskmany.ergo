@@ -1,0 +1,38 @@
+// package prog
+// taskmany: 1,000 elements through Transform, results in order, then a
+// failing Transform stopping at its first failure. (A Set's form is
+// refused: checker ask 23.)
+import tasks
+
+type Neg { At int }
+
+func sq(x int) int fails Neg {
+	if x < 0 {
+		fail Neg{At: x}
+	}
+	x * x
+}
+
+func Main(argc int) string {
+	let mut xs = []int{}
+	for i in 0..1000 {
+		xs = xs.Append(i + argc)
+	}
+	let ys = tasks.Transform(xs, 8, func(x int) int fails Neg { try sq(x) }) catch {
+	case Neg as n:
+		return "neg \(n.At)"
+	}
+	let mut sum = 0
+	let mut ordered = true
+	for i in 0..ys.Len() {
+		sum = sum + ys[i]
+		if i > 0 && ys[i] < ys[i-1] {
+			ordered = false
+		}
+	}
+	let bad = tasks.Transform([]int{1, 2, -3, 4, -5}, 1, func(x int) int fails Neg { try sq(x) }) catch {
+	case Neg as n:
+		[]int{n.At}
+	}
+	"\(ys.Len()) \(sum) \(ordered) \(bad[0])\n"
+}

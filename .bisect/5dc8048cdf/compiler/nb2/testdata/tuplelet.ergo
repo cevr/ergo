@@ -1,0 +1,10 @@
+// A tuple bound by let with no type written, then matched by binders.
+// Refused today: the checker leaves the tuple literal untyped (kind 48,
+// CHECKER ask 11); with a type written (let t (int, int) = ...) it lowers.
+func Main(argc int) string {
+	let t = (argc, 3)
+	match t {
+	case (a, b):
+		"\(a + b)"
+	}
+}

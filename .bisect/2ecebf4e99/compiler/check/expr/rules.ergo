@@ -1,0 +1,480 @@
+// The binding rules the typer reports beside its type errors (S3d6), as
+// the Go checker does: a name nothing declares (expr.go ident, S104), an
+// assignment rooted at a binder no let mut declares (bindings.go D-D1),
+// and a call of another count of arguments than its callee's parameters.
+// Each is judged only where the typer is sure: a form it does not read is
+// no diagnostic.
+
+import compiler/check/bind
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// report records a diagnostic at x, in the function in hand.
+func report(k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
+	t.Diags = t.Diags.Append(Diag{At: pnode(k, t.file, x), Fn: t.fn})
+}
+
+// predeclared is whether text, a name bind resolved outside the package's
+// declarations and locals, names something: a universe name, a prelude
+// name, or an import of the package.
+func predeclared(s store.Store, k Pkg, text string) bool {
+	if universeName(text) || preludeName(text) {
+		return true
+	}
+	let mut i = 1
+	let mut b = types.BasicName(i)
+	for b != "invalid type" {
+		if b == text {
+			return true
+		}
+		i = i + 1
+		b = types.BasicName(i)
+	}
+	// An import's name is in the package's scope (bind resolves it outside).
+	if inScope(s, text) {
+		return true
+	}
+	let p = depOf(k, "prelude")
+	p >= 0 && inScope(k.Deps[p].S, text) && !receiverOp(k.Deps[p], text)
+}
+
+// UniverseNamesAreDeclared: a universe name a package does not declare
+// (len) is no unknown name.
+test UniverseNamesAreDeclared {
+	assert typerDiags("func f(xs []int) int { len(xs) }\n") == ""
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("func f() int { 1 }\n")}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	assert predeclared(s, k, "len") && predeclared(s, k, "hash") && predeclared(s, k, "error") && predeclared(s, k, "MakeSlice") && !predeclared(s, k, "nosuchname")
+}
+
+// ImportNamesAreDeclared: an import's name is in the package's scope,
+// so a bare import name is no unknown name.
+test ImportNamesAreDeclared {
+	assert typerDiags("import option\nfunc f() int { let x = option; 1 }\n") == ""
+}
+
+// receiverOp is whether text names an operation of the language, a
+// function of the prelude's builtin.ergo, reached from a receiver
+// (xs.Append(x)) and not a name in scope. MakeSlice, the one called by
+// name, is in the Go checker's scope, but its call MakeSlice[T](n) never
+// reaches this lookup (no test can tell), so the file alone decides.
+func receiverOp(d Dep, text string) bool {
+	let mut i = fnNamed(d.S, d.K, text)
+	for i >= 0 {
+		if operation(d.K.Files, d.K.Fns[i]) {
+			return true
+		}
+		i = d.K.sameName[i]
+	}
+	false
+}
+
+// ReceiverOperationIsNoNameInScope: a receiver operation of the
+// prelude's builtin.ergo (Append) is no name in scope: a bare Append
+// is S104 at the name, reached only by the dot form.
+test ReceiverOperationIsNoNameInScope {
+	let src = "import prelude\nfunc f(xs []int) []int { Append(xs, 1) }\n"
+	assert receiverOpDiags(src) == "\(strings.Index(src, "Append")) S104 unknown name Append; the prelude function Append is reached only by the dot form, xs.Append(x)"
+}
+
+// receiverOpDiags is typerDiags on src with a synthetic prelude dep
+// whose builtin.ergo declares Append, as the loaded prelude does.
+func receiverOpDiags(src string) string {
+	let depFiles = []bind.File{bind.File{Name: "builtin.ergo", Parsed: syntax.Parse("func Append(xs []int, x int) []int { xs }\n")}}
+	let depPs = bind.BuildParents(depFiles)
+	let (depBound, depU) = bind.Bind(bind.Collect("prelude", depFiles), []store.Frozen{}, depPs, depFiles, 1)
+	let mut ds = depBound
+	let dk = Load(&ds, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifc = types.Interface(ds, dk.Parsed, dk.Kinds, dk.Ext, dk.Foreign, []types.Iface{})
+	let dep = Dep{Path: "prelude", S: ds, K: dk}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(ds)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), []types.Foreign{}, []types.Iface{ifc}, false)
+	let k = WithDeps(k0, []Dep{dep})
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// inScope is whether s's package scope declares text.
+func inScope(s store.Store, text string) bool {
+	match store.FindName(s, text) {
+	case option.Some{Value: n}:
+		isSome(store.ScopeOf(s, n))
+	case option.None:
+		false
+	}
+}
+
+// universeName is whether text is a name of the universe that is no basic
+// type (check.go universe): the constants, the builtins, the constraints,
+// error, the go package, and Map, which the syntax spells.
+func universeName(text string) bool {
+	match text {
+	case "true", "false", "len", "hash", "with", "within", "encode", "decode", "embedded", "wired", "go", "Map", "byte", "rune", "error", "lent", "wire", "comparable", "ordered", "number", "MakeSlice":
+		true
+	case _:
+		false
+	}
+}
+
+// preludeName is whether text is declared by the prelude
+// (std/prelude.ergo), read when no prelude package is
+// loaded beside the package.
+func preludeName(text string) bool {
+	match text {
+	case "Absurd", "NewLiveScheduler", "noMatch", "unsatisfied", "wireMissingField", "wireUnknownTag", "wireWrongKind", "liveOnly":
+		true
+	case "Option", "Some", "None", "Ambient", "CallSite", "Closer", "Console", "Context", "Decision", "Done", "Emit", "Enter", "Ignore", "InputMachine", "Keeping", "LiveScheduler", "Machine", "Never", "NoMatch", "Random", "Range", "Reader", "Reject", "Scheduler", "Seq", "Stay", "Tell", "Timeout", "Unsatisfied", "Writer":
+		true
+	case "WireBare", "WireBool", "WireEnd", "WireKind", "WireList", "WireMembers", "WireMissingField", "WireNull", "WireNullable", "WireNumber", "WireNumberText", "WireObject", "WireOmittable", "WireString", "WireUnknownTag", "WireWrongKind":
+		true
+	case _:
+		false
+	}
+}
+
+// assignsImmutable is whether the assignment target x is rooted, through
+// parentheses, fields and indexes of values that are no pointer, at a
+// typed local that no let mut declares: a parameter, a let, a pattern's or
+// a loop's binding (D-D1; bindings.go assignRoot). A target through a
+// pointer, or a root that is no local, is not judged here.
+func assignsImmutable(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let y = unparen(tr, x)
+	let root = assignRootOf(tr, y)
+	if syntax.KindOf(tr, root) != syntax.KIdent {
+		return false
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, root)) {
+	case bind.Declared as d:
+		match bind.DefOf(k.U, d.At) {
+		case bind.Local:
+			match dense.Unpack(dense.Of(t.defs, d.At)) {
+			case option.Some{Value: ty}:
+				if root != y && store.KindOfType(s, infer.Unmarked(s, ty)) == store.KPointer {
+					return false
+				}
+				!letMut(k, d.At)
+			case option.None:
+				false
+			}
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// AssignmentToImmutableLetIsRefused: an assignment rooted at a binder
+// no let mut declares is S108 at the target.
+test AssignmentToImmutableLetIsRefused {
+	let src = "func f() int { let x = 1; x = 2; x }\n"
+	assert typerDiags(src) == "\(strings.Index(src, "x = 2")) S108 x cannot be reassigned; declare x with let mut"
+}
+
+// LetMutLocalMayBeAssigned: a let mut local may be assigned.
+test LetMutLocalMayBeAssigned {
+	assert typerDiags("func f() int { let mut x = 1; x = 2; x }\n") == ""
+}
+
+// WriteThroughPointerIsAllowed: a write through a pointer changes the
+// pointee, not the binder, so a field of an immutable pointer parameter
+// may be written.
+test WriteThroughPointerIsAllowed {
+	assert typerDiags("type Rec { V int }\nfunc f(p *Rec) int { p.V = 2; p.V }\n") == ""
+}
+
+// assignRootOf is the expression the target y starts from, through
+// parentheses, fields and indexes (bindings.go assignRoot).
+func assignRootOf(tr syntax.Tree, y dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let mut x = unparen(tr, y)
+	for {
+		let kd = syntax.KindOf(tr, x)
+		if kd == syntax.KSelectorExpr {
+			x = unparen(tr, syntax.SelectorExprOf(tr, x).X)
+		} else if kd == syntax.KIndexExpr {
+			x = unparen(tr, syntax.IndexExprOf(tr, x).X)
+		} else {
+			return x
+		}
+	}
+	x
+}
+
+// DeepTargetIsRootedAtItsLet: a target is rooted through every field
+// and index, so p.A.B = 1 of an immutable p is S108 (D-D1).
+test DeepTargetIsRootedAtItsLet {
+	let src = "type Rec { V int }\ntype Outer { R Rec }\nfunc f() int { let o = Outer{R: Rec{V: 1}}; o.R.V = 2; o.R.V }\n"
+	assert typerDiags(src) == "\(strings.Index(src, "o.R.V = 2")) S108 o is immutable, and so are its fields and elements; declare o with let mut"
+}
+
+// rootOtherText names the root of an assignment target that is neither a
+// name nor a pointer's target (a call's result, a literal), "" for one
+// that is (bindings.go rootText): its write is lost, since no let mut
+// names the value it changes (Q2).
+func rootOtherText(tr syntax.Tree, root dense.ID[syntax.Node]) string {
+	let kd = syntax.KindOf(tr, root)
+	if kd == syntax.KIdent || kd == syntax.KStarExpr {
+		""
+	} else if kd == syntax.KCallExpr {
+		"a call's result"
+	} else if kd == syntax.KCompositeLit {
+		"a literal"
+	} else {
+		"an expression that is not a local"
+	}
+}
+
+func immutableMessage(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
+	let tr = tree(k, t.file)
+	let y = unparen(tr, x)
+	let root = assignRootOf(tr, y)
+	let name = nameAt(k, t, root)
+	let how = if root == y { "cannot be reassigned" } else { "is immutable, and so are its fields and elements" }
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, root)) {
+	case bind.Declared as d:
+		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+		case option.Some{Value: up}:
+			let (f, row) = bind.RowOf(k.Ps, up)
+			let ptr = k.Parsed[f].Tree
+			let pk = syntax.KindOf(ptr, syntax.NodeAt(ptr, row))
+			if pk == syntax.KVarSpec {
+				return "\(name) \(how); declare \(name) with let mut"
+			}
+			if pk == syntax.KField {
+				return "the parameter \(name) \(how); copy it into a local: let mut \(name)2 = \(name)"
+			}
+			"the binding \(name) \(how); copy it into a local: let mut \(name)2 = \(name)"
+		case option.None:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+// WholeReassignmentIsNotAFieldWrite: reassigning the whole binder says
+// 'cannot be reassigned'; a field or element of an immutable root says
+// 'is immutable, and so are its fields and elements' (D9).
+test WholeReassignmentIsNotAFieldWrite {
+	let whole = "func f() int { let x = 1; x = 2; x }\n"
+	let field = "type Rec { V int }\nfunc f() int { let o = Rec{V: 1}; o.V = 2; o.V }\n"
+	assert typerDiags(whole) == "\(strings.Index(whole, "x = 2")) S108 x cannot be reassigned; declare x with let mut"
+	assert typerDiags(field) == "\(strings.Index(field, "o.V = 2")) S108 o is immutable, and so are its fields and elements; declare o with let mut"
+}
+
+func packageLetAssigned(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
+	let tr = tree(k, t.file)
+	let root = assignRootOf(tr, unparen(tr, x))
+	if syntax.KindOf(tr, root) != syntax.KIdent {
+		return ""
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, root)) {
+	case bind.Declared as d:
+		match bind.DefOf(k.U, d.At) {
+		case bind.Local:
+			return ""
+		case _:
+		}
+		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+		case option.Some{Value: spec}:
+			let (f, row) = bind.RowOf(k.Ps, spec)
+			let ptr = k.Parsed[f].Tree
+			if syntax.KindOf(ptr, syntax.NodeAt(ptr, row)) != syntax.KVarSpec {
+				return ""
+			}
+			match dense.Unpack(bind.ParentOf(k.Ps, spec)) {
+			case option.Some{Value: decl}:
+				let (g, drow) = bind.RowOf(k.Ps, decl)
+				let dtr = k.Parsed[g].Tree
+				let did = syntax.NodeAt(dtr, drow)
+				if syntax.KindOf(dtr, did) != syntax.KVarDecl || syntax.VarDeclOf(dtr, did).Mut >= 0 {
+					return ""
+				}
+				"the package-level let \(nameAt(k, t, root)) is immutable; Ergo has no mutable package state"
+			case option.None:
+				""
+			}
+		case option.None:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+// letMut is whether the name row at is a name of a let mut: its parent a
+// VarSpec whose VarDecl writes mut.
+func letMut(k Pkg, at dense.ID[store.PNode]) bool {
+	match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+	case option.Some{Value: spec}:
+		let (f, row) = bind.RowOf(k.Ps, spec)
+		let tr = k.Parsed[f].Tree
+		if syntax.KindOf(tr, syntax.NodeAt(tr, row)) != syntax.KVarSpec {
+			return false
+		}
+		match dense.Unpack(bind.ParentOf(k.Ps, spec)) {
+		case option.Some{Value: decl}:
+			let (g, drow) = bind.RowOf(k.Ps, decl)
+			let dtr = k.Parsed[g].Tree
+			let did = syntax.NodeAt(dtr, drow)
+			syntax.KindOf(dtr, did) == syntax.KVarDecl && syntax.VarDeclOf(dtr, did).Mut >= 0
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// LetWithoutMutIsImmutable: a let without mut is immutable, so its
+// reassignment is S108 and a let mut's is not.
+test LetWithoutMutIsImmutable {
+	let src = "func f() int { let x = 1; x = 2; x }\n"
+	assert typerDiags(src) == "\(strings.Index(src, "x = 2")) S108 x cannot be reassigned; declare x with let mut"
+	assert typerDiags("func f() int { let mut x = 1; x = 2; x }\n") == ""
+}
+
+// arity reports the call x when it passes n arguments to np parameters
+// (sigParts has already left out a CallSite the call does not pass).
+// arity reports a call x of n arguments to np parameters, recv of each
+// the receiver, with the Go checker's S108 at the call (call.go
+// "%s arguments: want %d, have %d"), counted without the receiver.
+func arity(k Pkg, t mut Typer, x dense.ID[syntax.Node], n int, np int, recv int) {
+	if n != np {
+		report(k, t, x)
+		let few = if n < np { "not enough" } else { "too many" }
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(few) arguments: want \(np - recv), have \(n - recv)"})
+	}
+}
+
+// TooManyArgumentsAreRefused: a call passes its callee's count of
+// arguments; too many is S108 at the call.
+test TooManyArgumentsAreRefused {
+	let src = "func g(a int) int { a }\nfunc f() int { g(1, 2) }\n"
+	assert typerDiags(src) == "\(strings.Index(src, "g(1")) S108 too many arguments: want 1, have 2"
+}
+
+// TooFewArgumentsAreRefused: a call of too few arguments is S108 at
+// the call.
+test TooFewArgumentsAreRefused {
+	let src = "func g(a int) int { a }\nfunc f() int { g() }\n"
+	assert typerDiags(src) == "\(strings.Index(src, "g()")) S108 not enough arguments: want 1, have 0"
+}
+
+func removedBuiltinForm(name string) string {
+	match name {
+	case "append":
+		"write xs.Append(x)"
+	case "delete":
+		"write m.Delete(k)"
+	case "make":
+		"write a literal: []T{} or Map[K, V]{}"
+	case "new":
+		"write a literal T{…}"
+	case "cap":
+		"a slice's capacity is not part of the language; use len"
+	case "copy":
+		"build the slice with a for loop and xs.Append(x)"
+	case "close":
+		"Ergo has no channels"
+	case "clear":
+		"assign an empty literal"
+	case "print":
+		"write Console.Println(\"…\")"
+	case "println":
+		"write Console.Println(\"…\")"
+	case "min":
+		"write if a < b { a } else { b }"
+	case "max":
+		"write if a > b { a } else { b }"
+	case "panic":
+		"a failure is a value: declare it with fails and return it; for a path that cannot run, write Unreachable(\"why\")"
+	case "recover":
+		"a failure is a value: handle it with catch"
+	case "complex", "real", "imag":
+		"Ergo has no complex built-ins"
+	case _:
+		""
+	}
+}
+
+func preludeOpForm(k Pkg, text string) string {
+	if text == "MakeSlice" {
+		return ""
+	}
+	let p = depOf(k, "prelude")
+	if p < 0 {
+		return ""
+	}
+	let mut i = fnNamed(k.Deps[p].S, k.Deps[p].K, text)
+	for i >= 0 {
+		let f = k.Deps[p].K.Fns[i]
+		if operation(k.Deps[p].K.Files, f) {
+			if f.Pnames.Len() == 0 {
+				return text + "(…)"
+			}
+			let p0 = if f.Pnames[0] == "" { "x" } else { f.Pnames[0] }
+			let mut rest = []string{}
+			for j in 1..f.Pnames.Len() {
+				rest = rest.Append(if f.Pnames[j] == "" { "_" } else { f.Pnames[j] })
+			}
+			return p0 + "." + text + "(" + strings.Join(rest, ", ") + ")"
+		}
+		i = k.Deps[p].K.sameName[i]
+	}
+	""
+}
+
+// unassignable is the Go checker's text for a target that is not
+// addressable (stmt.go assignable0: "cannot assign to %s"), "" for one that
+// is: a name, an index, a pointer's target, or a field of one of those.
+func unassignable(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let tr = p.Tree
+	let y = unparen(tr, x)
+	let kd = syntax.KindOf(tr, y)
+	if kd == syntax.KIdent || kd == syntax.KIndexExpr || kd == syntax.KStarExpr {
+		return ""
+	}
+	if kd == syntax.KSelectorExpr {
+		let sx = syntax.SelectorExprOf(tr, y).X
+		if unassignable(p, sx) == "" {
+			return ""
+		}
+	}
+	"cannot assign to \(goExprText(p, y))"
+}
+
+// goExprText is the Go checker's exprText: a name, a field path of names,
+// else "this expression".
+func goExprText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let tr = p.Tree
+	let y = unparen(tr, x)
+	let kd = syntax.KindOf(tr, y)
+	if kd == syntax.KIdent {
+		types.NameText(p, y)
+	} else if kd == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(tr, y)
+		"\(goExprText(p, se.X)).\(types.NameText(p, se.Sel))"
+	} else {
+		"this expression"
+	}
+}

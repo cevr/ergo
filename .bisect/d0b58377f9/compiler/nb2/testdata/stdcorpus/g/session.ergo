@@ -1,0 +1,68 @@
+// The pure rules of std/session on the native route: a token's text and
+// digest, the policy a store keeps (and the one it refuses), the policy
+// from refined milliseconds, Judge at the renew, idle and maxAge edges
+// and under a floor, Apply over establish, rotate, revoke and revoke-all
+// with the state-changed flag, and VerifyIn.
+import session
+import time
+
+func recordText(r session.Record) string {
+	"\(r.Subject):\(r.Revision):\(time.UnixSeconds(r.Created)):\(time.UnixSeconds(r.Renewed))"
+}
+
+func verdictText(v session.Verdict) string {
+	match v {
+	case session.Valid as x:
+		"valid:" + recordText(x.Record)
+	case session.Renew as x:
+		"renew:" + recordText(x.Record)
+	case session.Invalid:
+		"invalid"
+	}
+}
+
+func outcomeText(o session.Outcome) string {
+	match o {
+	case session.Kept:
+		"kept"
+	case session.Moved as m:
+		"moved:" + recordText(m.Record)
+	case session.Refused:
+		"refused"
+	case session.Ended as e:
+		"ended\(e.Held)"
+	}
+}
+
+func Main(argc int) string {
+	let t0 = time.Unix(int64(3000000+argc), 0)
+	let token = session.TokenOf("cookie-text-\(argc)")
+	let text = session.Text(token)
+	let d = session.DigestOf(token)
+	let d2 = session.DigestOf(session.TokenOf("second-token"))
+	let dOther = session.DigestOf(session.TokenOf("other-token"))
+	let p = session.NewPolicy(1s, 2s, 5s) catch { case session.BadPolicy: session.PolicyMillis(10, 20, 70) }
+	let badOk = session.NewPolicy(2s, 1s, 5s) catch { case session.BadPolicy: p }
+	let millis = session.PolicyMillis(10, 20, 70)
+	let rec = session.Record{Subject: "subj", Revision: 3, Created: t0, Renewed: t0}
+	let recLate = session.Record{Subject: "subj", Revision: 1, Created: t0, Renewed: t0.Add(1s)}
+	let (established, s1, establishedChanged) = session.Apply(p, session.Empty(), session.EstablishOp{Digest: d, Subject: "subj", Revision: 3, Now: t0})
+	let (dup, s2, dupChanged) = session.Apply(p, s1, session.EstablishOp{Digest: d, Subject: "other", Revision: 9, Now: t0})
+	let (rotated, s3, rotatedChanged) = session.Apply(p, s2, session.RotateOp{Old: d, New: d2, Now: t0.Add(500ms)})
+	let (lateRotate, s4, lateRotateChanged) = session.Apply(p, s3, session.RotateOp{Old: d, New: dOther, Now: t0.Add(500ms)})
+	let (revoked, s5, revokedChanged) = session.Apply(p, s4, session.RevokeOp{Digest: d2})
+	let (revokedAgain, s6, revokedAgainChanged) = session.Apply(p, s5, session.RevokeOp{Digest: d2})
+	let (all, s7, allChanged) = session.Apply(p, s6, session.RevokeAllOp{Subject: "subj", Revision: 9})
+	let (allAgain, _, allAgainChanged) = session.Apply(p, s7, session.RevokeAllOp{Subject: "subj", Revision: 9})
+	let mut beforeRotate = session.Empty()
+	let (early, s9, earlyChanged) = session.Apply(p, beforeRotate, session.EstablishOp{Digest: dOther, Subject: "subj", Revision: 1, Now: t0})
+	beforeRotate = s9
+	let floorBefore = session.VerifyIn(p, beforeRotate, dOther, t0)
+	let (floorOutcome, floorState, floorChanged) = session.Apply(p, beforeRotate, session.RevokeAllOp{Subject: "subj", Revision: 2})
+	let floorAfter = session.VerifyIn(p, floorState, dOther, t0)
+		"\(text) \(d == session.DigestOf(token)) \(d != d2)|\(outcomeText(established))\(establishedChanged) \(outcomeText(dup))\(dupChanged) \(outcomeText(rotated))\(rotatedChanged) \(outcomeText(lateRotate))\(lateRotateChanged)|" +
+		"\(outcomeText(revoked))\(revokedChanged) \(outcomeText(revokedAgain))\(revokedAgainChanged) \(outcomeText(all))\(allChanged) \(outcomeText(allAgain))\(allAgainChanged)|" +
+		"\(outcomeText(early))\(earlyChanged)|\(verdictText(floorBefore)) \(outcomeText(floorOutcome))\(floorChanged) \(verdictText(floorAfter))|\(badOk == p)|\(verdictText(session.Judge(p, rec, 3, t0)))|\(verdictText(session.Judge(p, rec, 3, t0.Add(1s))))|\(verdictText(session.Judge(p, rec, 3, t0.Add(2s))))|\(verdictText(session.Judge(p, rec, 4, t0)))|\(verdictText(session.Judge(p, recLate, 1, t0.Add(5s))))|" +
+		"\(verdictText(session.Judge(millis, rec, 1, t0.Add(10ms))))|\(verdictText(session.Judge(millis, rec, 1, t0.Add(30ms))))|" +
+		"\(verdictText(session.VerifyIn(p, s2, d, t0)))|\(verdictText(session.VerifyIn(p, s2, d, t0.Add(1s))))|\(verdictText(session.VerifyIn(p, s2, d2, t0)))"
+}

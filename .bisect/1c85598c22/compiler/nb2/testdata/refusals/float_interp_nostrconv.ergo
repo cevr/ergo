@@ -1,0 +1,5 @@
+// float_interp_nostrconv: a float interpolated without importing strconv.
+func Main(argc int) string {
+	let f = float64(argc) / 4.0
+	"\(f)"
+}

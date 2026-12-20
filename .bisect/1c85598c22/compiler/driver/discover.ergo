@@ -1,0 +1,1093 @@
+import compiler/check/load
+import content
+import dense
+import filepath
+import fs
+import fstest
+import option
+import slices
+import strings
+
+// NoIndex returns the unsigned uint32 sentinel for absent dense table entries.
+func NoIndex() uint32 {
+	uint32(4294967295)
+}
+
+// DiscoverError describes an error encountered while discovering packages or targets.
+type DiscoverError {
+	Path   string,
+	Reason string,
+}
+
+// PkgStore holds discovered modules, replacements, packages, and source files in flat SoA columns indexed by uint32 IDs.
+type PkgStore {
+	Root             string,
+	WorkDir          string,
+	Work             WorkFile,
+	HasWork          bool,
+	ModCount         uint32,
+	ModDirs          []string,
+	ModNames         []string,
+	ModHasGo         []bool,
+	ModCLinks        []CLinkModule,
+	ModTrustStart    []uint32,
+	ModTrustLen      []uint32,
+	TrustItems       []string,
+	Replaces         []LocalReplace,
+	ModRepStart      []uint32,
+	ModRepLen        []uint32,
+	ModIndex         Map[string, uint32],
+	PkgCount         uint32,
+	PkgPaths         []string,
+	PkgDirs          []string,
+	PkgModID         []uint32,
+	PkgFileStart     []uint32,
+	PkgFileLen       []uint32,
+	PkgExplicitFiles []bool,
+	PkgIndex         Map[string, uint32],
+	PkgDirIndex      Map[string, uint32],
+	FileCount        uint32,
+	FileNames        []string,
+	FileRel          []string,
+	FilePkgID        []uint32,
+}
+
+// NewPkgStore allocates an empty PkgStore rooted at root and workDir.
+func NewPkgStore(root string, workDir string) PkgStore {
+	PkgStore{
+		Root:             filepath.Clean(root),
+		WorkDir:          filepath.Clean(workDir),
+		Work:             WorkFile{Version: 2, Skips: []string{}, Gens: []GenDecl{}, Tasks: []TaskDecl{}},
+		HasWork:          false,
+		ModCount:         uint32(0),
+		ModDirs:          []string{},
+		ModNames:         []string{},
+		ModHasGo:         []bool{},
+		ModCLinks:        []CLinkModule{},
+		ModTrustStart:    []uint32{},
+		ModTrustLen:      []uint32{},
+		TrustItems:       []string{},
+		Replaces:         []LocalReplace{},
+		ModRepStart:      []uint32{},
+		ModRepLen:        []uint32{},
+		ModIndex:         Map[string, uint32]{},
+		PkgCount:         uint32(0),
+		PkgPaths:         []string{},
+		PkgDirs:          []string{},
+		PkgModID:         []uint32{},
+		PkgFileStart:     []uint32{},
+		PkgFileLen:       []uint32{},
+		PkgExplicitFiles: []bool{},
+		PkgIndex:         Map[string, uint32]{},
+		PkgDirIndex:      Map[string, uint32]{},
+		FileCount:        uint32(0),
+		FileNames:        []string{},
+		FileRel:          []string{},
+		FilePkgID:        []uint32{},
+	}
+}
+
+// IsRelativeAssetPath reports whether importPath begins with "./" or "../".
+func IsRelativeAssetPath(importPath string) bool {
+	strings.HasPrefix(importPath, "./") || strings.HasPrefix(importPath, "../")
+}
+
+// AssetStem returns the default binding identifier stem of an asset path.
+func AssetStem(assetPath string) string {
+	let base = filepath.Base(assetPath)
+	let dot = strings.LastIndex(base, ".")
+	if dot > 0 {
+		return base[0:dot]
+	}
+	base
+}
+
+// DiscoverRequest describes an asset import to resolve against ergo.mod map rules.
+type DiscoverRequest {
+	ModRoot     string,
+	ModName     string,
+	PackageDir  string,
+	PackagePath string,
+	ImportPath  string,
+	Rules       []MapRule,
+}
+
+// DiscoveryProblem describes why asset discovery or companion loading failed.
+type DiscoveryProblem =
+	| MissingModule{}
+	| OutsideModule{ImportPath string, Reason string}
+	| TargetIsErgo{ImportPath string}
+	| NoMatchingRule{RelPath string}
+	| UnreadableAsset{Path string, Reason string}
+	| CompanionError{Pattern string, Reason string}
+
+// FormatDiscoveryProblem returns a diagnostic string describing p.
+func FormatDiscoveryProblem(p DiscoveryProblem) string {
+	match p {
+	case MissingModule:
+		"no ergo.mod declares a module or map rules for asset imports"
+	case OutsideModule as o:
+		o.Reason
+	case TargetIsErgo as t:
+		"asset import " + t.ImportPath + " cannot target an .ergo source file directly"
+	case NoMatchingRule as n:
+		"no ergo.mod map rule matches asset " + n.RelPath
+	case UnreadableAsset as u:
+		"cannot read asset " + u.Path + ": " + u.Reason
+	case CompanionError as c:
+		c.Reason
+	}
+}
+
+// DiscoveredAsset contains the resolved asset payload and canonically ordered companions.
+type DiscoveredAsset {
+	Rule       MapRule,
+	RelPath    string,
+	AbsPath    string,
+	CanonPath  string,
+	Bytes      []byte,
+	Companions []content.CompanionAsset,
+}
+
+func resolveAssetAbsPath(req DiscoverRequest) load.AssetFile fails DiscoveryProblem needs fs.Files {
+	let (baseDir, relInput) = if IsRelativeAssetPath(req.ImportPath) {
+		(req.PackageDir, req.ImportPath)
+	} else {
+		if req.ModName == "" {
+			return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
+		}
+		let prefix = req.ModName + "/"
+		if !strings.HasPrefix(req.ImportPath, prefix) {
+			return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " is outside module " + req.ModName}
+		}
+		(req.ModRoot, req.ImportPath[prefix.Len():req.ImportPath.Len()])
+	}
+	load.ReadAsset(req.ModRoot, baseDir, relInput) catch {
+	case load.AssetEscapes:
+		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " escapes module root"}
+	case load.AssetIsDir:
+		return OutsideModule{ImportPath: req.ImportPath, Reason: "asset import " + req.ImportPath + " resolves to a directory"}
+	case load.AssetUnreadable as u:
+		return UnreadableAsset{Path: u.Path, Reason: u.Reason}
+	}
+}
+
+// DiscoverAsset resolves, confines, reads, and loads companions for an imported asset.
+func DiscoverAsset(req DiscoverRequest) DiscoveredAsset fails DiscoveryProblem needs fs.Files {
+	if req.ModRoot == "" {
+		return MissingModule
+	}
+	let asset = try resolveAssetAbsPath(req)
+	let rel = asset.RelPath
+	if strings.HasSuffix(rel, ".ergo") {
+		return TargetIsErgo{ImportPath: req.ImportPath}
+	}
+	let rule = match MatchAssetRule(req.Rules, rel) {
+	case option.Some{Value: r}:
+		r
+	case option.None:
+		return NoMatchingRule{RelPath: rel}
+	}
+	let comps = try loadCompanionAssets(req.ModRoot, rule.Companions)
+	let canon = if req.ModName == "" { rel } else { req.ModName + "/" + rel }
+	DiscoveredAsset{
+		Rule:       rule,
+		RelPath:    rel,
+		AbsPath:    asset.AbsPath,
+		CanonPath:  canon,
+		Bytes:      asset.Bytes,
+		Companions: comps,
+	}
+}
+
+func loadCompanionAssets(modRoot string, patterns []string) []content.CompanionAsset fails DiscoveryProblem needs fs.Files {
+	if patterns.Len() == 0 {
+		return []content.CompanionAsset{}
+	}
+	let mut seen = dense.NewStrings()
+	let mut out = []content.CompanionAsset{}
+	for pat in patterns {
+		let matches = try collectCompanionPaths(modRoot, pat)
+		for abs in matches {
+			let rel = filepath.Rel(modRoot, abs) catch {
+			case filepath.NotRelative:
+				return CompanionError{Pattern: pat, Reason: "companion path escapes module root"}
+			}
+			if strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+				return CompanionError{Pattern: pat, Reason: "companion path " + rel + " escapes module root"}
+			}
+			if dense.FindText(seen, rel) != option.None {
+				continue
+			}
+			let _ = dense.InternText(&seen, rel)
+			let text = fs.Files.ReadFile(abs) catch {
+			case fs.NotFound:
+				return CompanionError{Pattern: pat, Reason: "cannot read companion asset " + rel + ": not found"}
+			case fs.Denied:
+				return CompanionError{Pattern: pat, Reason: "cannot read companion asset " + rel + ": denied"}
+			case fs.Failed as f:
+				return CompanionError{Pattern: pat, Reason: "cannot read companion asset " + rel + ": " + f.Reason}
+			}
+			out = out.Append(content.CompanionAsset{Path: rel, Bytes: text.Bytes()})
+		}
+	}
+	let sorted = slices.SortFunc(out, func(a content.CompanionAsset, b content.CompanionAsset) int { strings.Compare(a.Path, b.Path) })
+	sorted
+}
+
+// DiscoverAssetSortsCompanionsCanonically: rule.Companions pattern order
+// never changes the companion list, and Companions arrives strictly sorted
+// by path (docs/spec/content-mappers.md, Core contract 2).
+law DiscoverAssetSortsCompanionsCanonically(a string, b string) {
+	let m = fstest.NewMemory()
+	let files = []string{"/mod/queries/users.sql", "/mod/alpha/a.sql", "/mod/zeta/z.sql"}
+	let bodies = []string{"select 1", b, a}
+	for i in 0..files.Len() {
+		m.MkdirAll(filepath.Dir(files[i])) catch { case fs.Denied | fs.Failed: return false }
+		m.WriteFile(files[i], bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let fwd = ParseMapRules("module demo\nmap queries/*.sql demo/sqlmap.Build alpha/*.sql zeta/*.sql\n") catch { case RuleParseError: return false }
+	let rev = ParseMapRules("module demo\nmap queries/*.sql demo/sqlmap.Build zeta/*.sql alpha/*.sql\n") catch { case RuleParseError: return false }
+	let req = func(rules []MapRule) DiscoverRequest {
+		DiscoverRequest{ModRoot: "/mod", ModName: "demo", PackageDir: "/mod/pkg", PackagePath: "demo/pkg", ImportPath: "../queries/users.sql", Rules: rules}
+	}
+	let forward = with context { fs.Files: m } {
+		DiscoverAsset(req(fwd)) catch { case MissingModule | OutsideModule | TargetIsErgo | NoMatchingRule | UnreadableAsset | CompanionError: return false }
+	}
+	let reverse = with context { fs.Files: m } {
+		DiscoverAsset(req(rev)) catch { case MissingModule | OutsideModule | TargetIsErgo | NoMatchingRule | UnreadableAsset | CompanionError: return false }
+	}
+	let fc = forward.Companions
+	let rc = reverse.Companions
+		fc.Len() == 2 && rc.Len() == 2 &&
+		fc[0].Path == "alpha/a.sql" && fc[1].Path == "zeta/z.sql" &&
+		rc[0].Path == "alpha/a.sql" && rc[1].Path == "zeta/z.sql" &&
+		strings.Compare(fc[0].Path, fc[1].Path) < 0 &&
+		strings.Compare(rc[0].Path, rc[1].Path) < 0 &&
+		fc[0].Bytes == b.Bytes() && fc[1].Bytes == a.Bytes() &&
+		rc[0].Bytes == b.Bytes() && rc[1].Bytes == a.Bytes()
+}
+
+func hasGlobMeta(pattern string) bool {
+	strings.Contains(pattern, "*") || strings.Contains(pattern, "?") || strings.Contains(pattern, "[")
+}
+
+func collectCompanionPaths(root string, pattern string) []string fails DiscoveryProblem needs fs.Files {
+	if !hasGlobMeta(pattern) {
+		let abs = filepath.Clean(filepath.Join([]string{root, pattern}))
+		let info = fs.Files.Stat(abs) catch {
+		case fs.NotFound:
+			return CompanionError{Pattern: pattern, Reason: "invalid companion pattern " + pattern + ": not found"}
+		case fs.Denied:
+			return CompanionError{Pattern: pattern, Reason: "invalid companion pattern " + pattern + ": denied"}
+		case fs.Failed as f:
+			return CompanionError{Pattern: pattern, Reason: "invalid companion pattern " + pattern + ": " + f.Reason}
+		}
+		if info.Dir {
+			return CompanionError{Pattern: pattern, Reason: pattern + " is not a regular file"}
+		}
+		return []string{abs}
+	}
+	let mut out = []string{}
+	try walkCompanionDir(root, root, pattern, &out)
+	out = slices.Sort(out)
+	out
+}
+
+func walkCompanionDir(root string, dir string, pattern string, out mut []string) fails DiscoveryProblem needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		if dir == root {
+			return CompanionError{Pattern: pattern, Reason: "invalid companion pattern " + pattern + ": unreadable root"}
+		}
+		return
+	}
+	for name in entries {
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		let full = filepath.Join([]string{dir, name})
+		let info = fs.Files.Stat(full) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if info.Dir {
+			try walkCompanionDir(root, full, pattern, out)
+			continue
+		}
+		let rel = filepath.Rel(root, full) catch {
+		case filepath.NotRelative:
+			continue
+		}
+		let matched = filepath.Match(pattern, rel) catch {
+		case filepath.BadPattern:
+			return CompanionError{Pattern: pattern, Reason: "invalid companion pattern " + pattern}
+		}
+		if matched {
+			*out = (*out).Append(full)
+		}
+	}
+}
+
+test DiscoverAssetSandboxAndCompanions {
+	let rules = ParseMapRules("module demo\nmap queries/*.sql demo/sqlmap.Build schema/*.sql\nmap *.json demo/jsonmap.Decode\n") catch {
+	case RuleParseError:
+		assert false
+		return
+	}
+	assert rules.Len() == 2 && rules[0].MapperPkg == "demo/sqlmap" && rules[0].MapperFunc == "Build" && rules[0].Companions == ([]string{"schema/*.sql"})
+	let m = fstest.NewMemory()
+	let paths = []string{"/mod/queries/users.sql", "/mod/schema/b.sql", "/mod/schema/a.sql", "/mod/pkg/main.ergo", "/secret.txt"}
+	for p in paths {
+		m.MkdirAll(filepath.Dir(p)) catch { case fs.Denied | fs.Failed: assert false }
+		m.WriteFile(p, "x") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	let at = func(imp string) DiscoverRequest { DiscoverRequest{ModRoot: "/mod", ModName: "demo", PackageDir: "/mod/pkg", PackagePath: "demo/pkg", ImportPath: imp, Rules: rules} }
+	let (found, outside, ergo) = with context { fs.Files: m } { (problemOf(at("../queries/users.sql")), problemOf(at("../../secret.txt")), problemOf(at("./main.ergo"))) }
+	assert found == "" && outside == "outside" && ergo == "ergo"
+	let asset = with context { fs.Files: m } {
+		DiscoverAsset(at("../queries/users.sql")) catch {
+		case MissingModule | OutsideModule | TargetIsErgo | NoMatchingRule | UnreadableAsset | CompanionError:
+			assert false
+			return
+		}
+	}
+	assert asset.RelPath == "queries/users.sql" && asset.CanonPath == "demo/queries/users.sql"
+	assert asset.Companions.Len() == 2 && asset.Companions[0].Path == "schema/a.sql" && asset.Companions[1].Path == "schema/b.sql"
+}
+
+// problemOf is the kind of problem DiscoverAsset meets for req: "" when
+// it finds the asset.
+func problemOf(req DiscoverRequest) string needs fs.Files {
+	let _ = DiscoverAsset(req) catch {
+	case OutsideModule:
+		return "outside"
+	case TargetIsErgo:
+		return "ergo"
+	case MissingModule | NoMatchingRule | UnreadableAsset | CompanionError:
+		return "other"
+	}
+	""
+}
+
+// AdmitFolder reports whether a directory basename should be entered during recursive discovery.
+func AdmitFolder(name string) bool {
+	if name == "" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+		return false
+	}
+	if name == "testdata" || name == "node_modules" || name == "vendor" || name == "ergo.bind" {
+		return false
+	}
+	true
+}
+
+// AdmitSourceFile reports whether a filename is an admitted .ergo source file.
+func AdmitSourceFile(name string) bool {
+	if !strings.HasSuffix(name, ".ergo") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+		return false
+	}
+	true
+}
+
+// Folders is dir and every folder under it that discovery enters
+// (AdmitFolder), each before the folders under it, by name.
+func Folders(dir string) []string needs fs.Files {
+	let mut out = []string{}
+	foldersInto(dir, &out)
+	out
+}
+
+func foldersInto(dir string, out mut []string) needs fs.Files {
+	*out = (*out).Append(dir)
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return
+	}
+	for name in slices.Sort(entries) {
+		if !AdmitFolder(name) {
+			continue
+		}
+		let child = filepath.Join([]string{dir, name})
+		let st = fs.Files.Stat(child) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if st.Dir {
+			foldersInto(child, out)
+		}
+	}
+}
+
+// SourcesOf is the admitted .ergo files directly in dir (AdmitSourceFile),
+// by name, as paths.
+func SourcesOf(dir string) []string needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return []string{}
+	}
+	let mut out = []string{}
+	for name in slices.Sort(entries) {
+		if AdmitSourceFile(name) {
+			out = out.Append(filepath.Join([]string{dir, name}))
+		}
+	}
+	out
+}
+
+// HasErgoFiles reports whether dir directly contains at least one admitted .ergo file.
+func HasErgoFiles(dir string) bool needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	for name in entries {
+		if !AdmitSourceFile(name) {
+			continue
+		}
+		let st = fs.Files.Stat(filepath.Join([]string{dir, name})) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if !st.Dir {
+			return true
+		}
+	}
+	false
+}
+
+// ResolveTargetDefault selects "." when workDir directly holds .ergo sources and "./..." otherwise.
+func ResolveTargetDefault(workDir string) string needs fs.Files {
+	if HasErgoFiles(workDir) {
+		return "."
+	}
+	"./..."
+}
+
+// FindWorkRoot walks ancestors from startDir to find an ergo.work directory.
+func FindWorkRoot(startDir string) option.Option[string] needs fs.Files {
+	let mut cur = filepath.Clean(startDir)
+	for true {
+		let candidate = filepath.Join([]string{cur, "ergo.work"})
+		let ok = existsRegularFile(candidate)
+		if ok {
+			return option.Some[string]{Value: cur}
+		}
+		let parent = filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	option.None
+}
+
+// FindModuleDir walks ancestors from startDir to find the nearest enclosing ergo.mod or go.mod directory.
+func FindModuleDir(startDir string) option.Option[string] needs fs.Files {
+	let mut cur = filepath.Clean(startDir)
+	for true {
+		if existsRegularFile(filepath.Join([]string{cur, "ergo.mod"})) || existsRegularFile(filepath.Join([]string{cur, "go.mod"})) {
+			return option.Some[string]{Value: cur}
+		}
+		let parent = filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	option.None
+}
+
+func existsRegularFile(path string) bool needs fs.Files {
+	let st = fs.Files.Stat(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	!st.Dir
+}
+
+// PackageCount returns the number of discovered packages in s.
+func PackageCount(s PkgStore) uint32 {
+	s.PkgCount
+}
+
+// PackagePath returns the canonical import path for package id.
+func PackagePath(s PkgStore, id uint32) string {
+	s.PkgPaths[int(id)]
+}
+
+// PackageDir returns the filesystem directory for package id.
+func PackageDir(s PkgStore, id uint32) string {
+	s.PkgDirs[int(id)]
+}
+
+// PackageFiles returns the full file paths belonging to package id.
+func PackageFiles(s PkgStore, id uint32) []string {
+	let start = int(s.PkgFileStart[int(id)])
+	let count = int(s.PkgFileLen[int(id)])
+	if count == 0 {
+		return []string{}
+	}
+	s.FileNames[start : start+count]
+}
+
+// AssetModule is the module of a package as its asset imports read it:
+// its folder, its name and its map rules (none in no module).
+type AssetModule { Dir string, Name string, Maps []MapRule }
+
+// AssetModuleOf is the module of the folder dir as its asset imports
+// read it: the nearest ergo.mod in dir or a folder above it
+// (FindModuleDir); none when there is none.
+func AssetModuleOf(dir string) AssetModule fails ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let none = AssetModule{Dir: "", Name: "", Maps: []MapRule{}}
+	let md = match FindModuleDir(dir) {
+	case option.Some{m}:
+		m
+	case option.None:
+		return none
+	}
+	let path = filepath.Join([]string{md, "ergo.mod"})
+	if !existsRegularFile(path) {
+		return AssetModule{..none, Dir: md}
+	}
+	let m = try ParseModFile(try fs.Files.ReadFile(path), path)
+	AssetModule{Dir: md, Name: m.Name, Maps: m.Maps}
+}
+
+// IsAssetImport is whether imp, an import of a package in pkgDir of the
+// module m, names a file asset: a relative path, or, when m maps
+// assets, m's path of a regular file.
+func IsAssetImport(m AssetModule, imp string) bool needs fs.Files {
+	if IsRelativeAssetPath(imp) {
+		return true
+	}
+	if m.Maps.Len() == 0 || m.Dir == "" || !strings.HasPrefix(imp, m.Name+"/") {
+		return false
+	}
+	existsRegularFile(filepath.Join([]string{m.Dir, imp[m.Name.Len()+1 : imp.Len()]}))
+}
+
+// FindPackageByPath looks up a uint32 package ID by canonical import path.
+func FindPackageByPath(s PkgStore, pkgPath string) option.Option[uint32] {
+	s.PkgIndex.Get(pkgPath)
+}
+
+// Discover resolves targets relative to workDir into a flat uint32-indexed PkgStore.
+// A DIR/... target stops at a folder holding its own module.
+func Discover(workDir string, targets []string) PkgStore fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	discover(workDir, targets, false)
+}
+
+// DiscoverAcross is Discover, but a DIR/... target enters the folders
+// holding their own modules, each package in its own module: the reach of
+// a workspace-reach lint rule.
+func DiscoverAcross(workDir string, targets []string) PkgStore fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	discover(workDir, targets, true)
+}
+
+func discover(workDir string, targets []string, across bool) PkgStore fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let cleanWD = filepath.Clean(workDir)
+	let workRoot = match FindWorkRoot(cleanWD) {
+	case option.Some[string] as wr:
+		wr.Value
+	case option.None:
+		cleanWD
+	}
+	let mut store = NewPkgStore(workRoot, cleanWD)
+	let workFilePath = filepath.Join([]string{workRoot, "ergo.work"})
+	if existsRegularFile(workFilePath) {
+		let text = try fs.Files.ReadFile(workFilePath)
+		store.Work = try ParseWorkFile(text, workFilePath)
+		store.HasWork = true
+	}
+
+	let effTargets = if targets.Len() == 0 {
+		[]string{ResolveTargetDefault(cleanWD)}
+	} else {
+		targets
+	}
+
+	let mut fileBuckets = []string{}
+	for raw in effTargets {
+		if raw == "..." || raw == "./..." || strings.HasSuffix(raw, "/...") {
+			let baseRel = if raw == "..." || raw == "./..." {
+				"."
+			} else {
+				strings.TrimSuffix(raw, "/...")
+			}
+			let startDir = filepath.Clean(filepath.AbsFrom(cleanWD, baseRel))
+			if !fs.IsDir(startDir) {
+				return DiscoverError{Path: raw, Reason: "target directory does not exist"}
+			}
+			let modID = try ensureEnclosingModule(&store, startDir)
+			try walkRecursive(&store, startDir, modID, across)
+		} else {
+			let abs = filepath.Clean(filepath.AbsFrom(cleanWD, raw))
+			let st = fs.Files.Stat(abs) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return DiscoverError{Path: raw, Reason: "target does not exist"}
+			}
+			if st.Dir {
+				let modID = try ensureEnclosingModule(&store, abs)
+				try addDirPackage(&store, abs, modID)
+			} else if strings.HasSuffix(abs, ".ergo") {
+				fileBuckets = fileBuckets.Append(abs)
+			} else {
+				return DiscoverError{Path: raw, Reason: "target is neither a directory nor an .ergo file"}
+			}
+		}
+	}
+	if fileBuckets.Len() > 0 {
+		try addExplicitFileGroups(&store, fileBuckets)
+	}
+	store
+}
+
+// DiscoverWorkspaceMembers walks root discovering every non-skipped module and its packages.
+func DiscoverWorkspaceMembers(root string) PkgStore fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let cleanRoot = filepath.Clean(root)
+	let mut store = NewPkgStore(cleanRoot, cleanRoot)
+	let workFilePath = filepath.Join([]string{cleanRoot, "ergo.work"})
+	if existsRegularFile(workFilePath) {
+		let text = try fs.Files.ReadFile(workFilePath)
+		store.Work = try ParseWorkFile(text, workFilePath)
+		store.HasWork = true
+	}
+	try walkWorkspaceDir(&store, cleanRoot, NoIndex())
+	store
+}
+
+func ensureEnclosingModule(store mut PkgStore, dir string) uint32 fails ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	match FindModuleDir(dir) {
+	case option.Some[string] as md:
+		loadModuleAt(store, md.Value)
+	case option.None:
+		NoIndex()
+	}
+}
+
+func loadModuleAt(store mut PkgStore, modDir string) uint32 fails ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let cleanMod = filepath.Clean(modDir)
+	match (*store).ModIndex.Get(cleanMod) {
+	case option.Some[uint32] as found:
+		return found.Value
+	case option.None:
+	}
+	let mut name = ""
+	let mut trust = []string{}
+	let mut clinks = []CLink{}
+	let ergoModPath = filepath.Join([]string{cleanMod, "ergo.mod"})
+	if existsRegularFile(ergoModPath) {
+		let txt = try fs.Files.ReadFile(ergoModPath)
+		let parsed = try ParseModFile(txt, ergoModPath)
+		name = parsed.Name
+		trust = parsed.Trust
+		clinks = parsed.CLinks
+	}
+	let mut hasGo = false
+	let mut reps = []LocalReplace{}
+	let goModPath = filepath.Join([]string{cleanMod, "go.mod"})
+	if existsRegularFile(goModPath) {
+		hasGo = true
+		let gtxt = try fs.Files.ReadFile(goModPath)
+		let gm = try ParseGoMod(gtxt, goModPath)
+		if name == "" {
+			name = gm.Module
+		}
+		reps = LocalReplaces(cleanMod, gm)
+	}
+	let id = (*store).ModCount
+	(*store).ModCount = id + uint32(1)
+	(*store).ModDirs = (*store).ModDirs.Append(cleanMod)
+	(*store).ModNames = (*store).ModNames.Append(name)
+	(*store).ModHasGo = (*store).ModHasGo.Append(hasGo)
+	(*store).ModCLinks = (*store).ModCLinks.Append(CLinkModule{Dir: cleanMod, Links: clinks})
+	let tStart = uint32((*store).TrustItems.Len())
+	for t in trust {
+		(*store).TrustItems = (*store).TrustItems.Append(t)
+	}
+	(*store).ModTrustStart = (*store).ModTrustStart.Append(tStart)
+	(*store).ModTrustLen = (*store).ModTrustLen.Append(uint32(trust.Len()))
+	let rStart = uint32((*store).Replaces.Len())
+	for r in reps {
+		(*store).Replaces = (*store).Replaces.Append(r)
+	}
+	(*store).ModRepStart = (*store).ModRepStart.Append(rStart)
+	(*store).ModRepLen = (*store).ModRepLen.Append(uint32(reps.Len()))
+	(*store).ModIndex = (*store).ModIndex.Put(cleanMod, id)
+	id
+}
+
+func isSkippedDir(store PkgStore, dir string) bool {
+	if !store.HasWork {
+		return false
+	}
+	let rel = filepath.Rel(store.Root, dir) catch {
+	case filepath.NotRelative:
+		return false
+	}
+	if rel == "." || strings.HasPrefix(rel, "..") {
+		return false
+	}
+	WorkSkipsPath(store.Work, rel)
+}
+
+func walkRecursive(store mut PkgStore, dir string, modID uint32, across bool) fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	if isSkippedDir(*store, dir) {
+		return
+	}
+	let entries = try fs.Files.ReadDir(dir)
+	let mut subdirs = []string{}
+	let mut files = []string{}
+	for name in entries {
+		let child = filepath.Join([]string{dir, name})
+		let st = fs.Files.Stat(child) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if st.Dir {
+			if AdmitFolder(name) {
+				subdirs = subdirs.Append(child)
+			}
+		} else if AdmitSourceFile(name) {
+			files = files.Append(name)
+		}
+	}
+	if files.Len() > 0 {
+		addPackageFiles(store, dir, modID, files, false)
+	}
+	for sub in subdirs {
+		if existsRegularFile(filepath.Join([]string{sub, "ergo.mod"})) || existsRegularFile(filepath.Join([]string{sub, "go.mod"})) {
+			if across {
+				let subMod = try loadModuleAt(store, sub)
+				try walkRecursive(store, sub, subMod, across)
+			}
+			continue
+		}
+		try walkRecursive(store, sub, modID, across)
+	}
+}
+
+func walkWorkspaceDir(store mut PkgStore, dir string, currentMod uint32) fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	if isSkippedDir(*store, dir) {
+		return
+	}
+	let mut modID = currentMod
+	if existsRegularFile(filepath.Join([]string{dir, "ergo.mod"})) || existsRegularFile(filepath.Join([]string{dir, "go.mod"})) {
+		modID = try loadModuleAt(store, dir)
+	}
+	let entries = try fs.Files.ReadDir(dir)
+	let mut subdirs = []string{}
+	let mut files = []string{}
+	for name in entries {
+		let child = filepath.Join([]string{dir, name})
+		let st = fs.Files.Stat(child) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if st.Dir {
+			if AdmitFolder(name) {
+				subdirs = subdirs.Append(child)
+			}
+		} else if AdmitSourceFile(name) {
+			files = files.Append(name)
+		}
+	}
+	if files.Len() > 0 && modID != NoIndex() {
+		addPackageFiles(store, dir, modID, files, false)
+	}
+	for sub in subdirs {
+		try walkWorkspaceDir(store, sub, modID)
+	}
+}
+
+func addDirPackage(store mut PkgStore, dir string, modID uint32) fails DiscoverError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let entries = try fs.Files.ReadDir(dir)
+	let mut files = []string{}
+	for name in entries {
+		if !AdmitSourceFile(name) {
+			continue
+		}
+		let st = fs.Files.Stat(filepath.Join([]string{dir, name})) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if !st.Dir {
+			files = files.Append(name)
+		}
+	}
+	if files.Len() == 0 {
+		return DiscoverError{Path: dir, Reason: "no .ergo files in directory"}
+	}
+	addPackageFiles(store, dir, modID, files, false)
+}
+
+func addExplicitFileGroups(store mut PkgStore, paths []string) fails ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let sorted = slices.Sort(paths)
+	let mut curDir = ""
+	let mut batch = []string{}
+	for p in sorted {
+		let d = filepath.Dir(p)
+		if curDir != "" && d != curDir {
+			let modID = try ensureEnclosingModule(store, curDir)
+			addPackageFiles(store, curDir, modID, batch, true)
+			batch = []string{}
+		}
+		curDir = d
+		batch = batch.Append(filepath.Base(p))
+	}
+	if curDir != "" && batch.Len() > 0 {
+		let modID = try ensureEnclosingModule(store, curDir)
+		addPackageFiles(store, curDir, modID, batch, true)
+	}
+}
+
+// stdModule is the module path std/ergo.mod names.
+let stdModule = "github.com/cevr/ergo/std"
+
+func canonicalPkgPath(store PkgStore, dir string, modID uint32) string {
+	let cleanDir = filepath.Clean(dir)
+	if modID != NoIndex() {
+		let modDir = store.ModDirs[int(modID)]
+		let modName = store.ModNames[int(modID)]
+		if modName != "" {
+			let rel = filepath.Rel(modDir, cleanDir) catch {
+			case filepath.NotRelative:
+				return cleanDir
+			}
+			if rel == "." {
+				return modName
+			}
+			// A folder of the std module is the std package of its import
+			// path ("maps", "ui/kit"), however it is reached: one identity.
+			if modName == stdModule {
+				return rel
+			}
+			return modName + "/" + rel
+		}
+	}
+	let wdRel = filepath.Rel(store.WorkDir, cleanDir) catch {
+	case filepath.NotRelative:
+		return cleanDir
+	}
+	wdRel
+}
+
+func addPackageFiles(store mut PkgStore, dir string, modID uint32, rawFiles []string, explicit bool) {
+	let cleanDir = filepath.Clean(dir)
+	if (*store).PkgDirIndex.Get(cleanDir) != option.None {
+		return
+	}
+	let pkgPath = canonicalPkgPath(*store, cleanDir, modID)
+	let files = slices.Sort(rawFiles)
+	let id = (*store).PkgCount
+	(*store).PkgCount = id + uint32(1)
+	let fStart = (*store).FileCount
+	for rel in files {
+		(*store).FileNames = (*store).FileNames.Append(filepath.Join([]string{cleanDir, rel}))
+		(*store).FileRel = (*store).FileRel.Append(rel)
+		(*store).FilePkgID = (*store).FilePkgID.Append(id)
+		(*store).FileCount = (*store).FileCount + uint32(1)
+	}
+	(*store).PkgPaths = (*store).PkgPaths.Append(pkgPath)
+	(*store).PkgDirs = (*store).PkgDirs.Append(cleanDir)
+	(*store).PkgModID = (*store).PkgModID.Append(modID)
+	(*store).PkgFileStart = (*store).PkgFileStart.Append(fStart)
+	(*store).PkgFileLen = (*store).PkgFileLen.Append(uint32(files.Len()))
+	(*store).PkgExplicitFiles = (*store).PkgExplicitFiles.Append(explicit)
+	(*store).PkgIndex = (*store).PkgIndex.Put(pkgPath, id)
+	(*store).PkgDirIndex = (*store).PkgDirIndex.Put(cleanDir, id)
+}
+
+// AdmitFolderExcludesReserved: hidden, underscore, and reserved decoy directories are never admitted.
+law AdmitFolderExcludesReserved(name string) {
+	let ok = AdmitFolder(name)
+	if name == "testdata" || name == "node_modules" || name == "vendor" || name == "ergo.bind" {
+		return !ok
+	}
+	if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+		return !ok
+	}
+	true
+}
+
+// A folder of the std module is the std package of its import path, one
+// identity however it is reached (checked as a folder or imported); a
+// user module's folder of the same name keeps its module's path.
+test StdModuleFoldersAreTheirStdPackages {
+	let mem = fstest.NewMemory()
+	let writes = []string{"/std/ergo.mod", "/std/maps/maps.ergo", "/std/ui/kit/kit.ergo", "/ws/ergo.mod", "/ws/maps/maps.ergo"}
+	let bodies = []string{"module github.com/cevr/ergo/std\n", "func M() int { 1 }\n", "func K() int { 2 }\n", "module example.com/ws\n", "func U() int { 3 }\n"}
+	for i in 0..writes.Len() {
+		mem.MkdirAll(filepath.Dir(writes[i])) catch {
+		case fs.Denied, fs.Failed:
+			assert false
+		}
+		mem.WriteFile(writes[i], bodies[i]) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+		}
+	}
+	let std = with context { fs.Files: mem } {
+		Discover("/std", []string{"./..."}) catch {
+		case DiscoverError, ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			NewPkgStore("/std", "/std")
+		}
+	}
+	assert FindPackageByPath(std, "maps") != option.None
+	assert FindPackageByPath(std, "ui/kit") != option.None
+	assert FindPackageByPath(std, "github.com/cevr/ergo/std/maps") == option.None
+	let user = with context { fs.Files: mem } {
+		Discover("/ws", []string{"./..."}) catch {
+		case DiscoverError, ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			NewPkgStore("/ws", "/ws")
+		}
+	}
+	assert FindPackageByPath(user, "example.com/ws/maps") != option.None
+	assert FindPackageByPath(user, "maps") == option.None
+}
+
+test DiscoverRecursiveAndSkips {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.MkdirAll("/ws/lib") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.MkdirAll("/ws/testdata/decoy") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.MkdirAll("/ws/.hidden") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.MkdirAll("/ws/_draft") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.MkdirAll("/ws/skipped/sub") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.MkdirAll("/ws/nested/pkg") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	let writes = []string{
+		"/ws/ergo.work",
+		"/ws/ergo.mod",
+		"/ws/app/main.ergo",
+		"/ws/app/helper.ergo",
+		"/ws/lib/lib.ergo",
+		"/ws/testdata/decoy/d.ergo",
+		"/ws/.hidden/h.ergo",
+		"/ws/_draft/x.ergo",
+		"/ws/skipped/sub/s.ergo",
+		"/ws/nested/ergo.mod",
+		"/ws/nested/pkg/n.ergo",
+	}
+	let bodies = []string{
+		"version 2\nskip skipped\n",
+		"module example.com/ws\n",
+		"func Main() int { 1 }\n",
+		"func Help() int { 2 }\n",
+		"func Lib() int { 3 }\n",
+		"func D() int { 0 }\n",
+		"func H() int { 0 }\n",
+		"func X() int { 0 }\n",
+		"func S() int { 0 }\n",
+		"module nested\n",
+		"func N() int { 0 }\n",
+	}
+	for i in 0..writes.Len() {
+		mem.WriteFile(writes[i], bodies[i]) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+		}
+	}
+	let store = with context { fs.Files: mem } {
+		Discover("/ws", []string{}) catch {
+		case DiscoverError, ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			NewPkgStore("/ws", "/ws")
+		}
+	}
+	assert PackageCount(store) == uint32(2)
+	let appID = match FindPackageByPath(store, "example.com/ws/app") {
+	case option.Some[uint32] as s:
+		s.Value
+	case option.None:
+		NoIndex()
+	}
+	assert appID != NoIndex()
+	let appFiles = PackageFiles(store, appID)
+	assert appFiles.Len() == 2 && appFiles[0] == "/ws/app/helper.ergo" && appFiles[1] == "/ws/app/main.ergo"
+	assert FindPackageByPath(store, "example.com/ws/lib") != option.None
+	assert FindPackageByPath(store, "example.com/ws/testdata/decoy") == option.None
+	assert FindPackageByPath(store, "example.com/ws/skipped/sub") == option.None
+	let across = with context { fs.Files: mem } {
+		DiscoverAcross("/ws", []string{"./..."}) catch {
+		case DiscoverError, ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			NewPkgStore("/ws", "/ws")
+		}
+	}
+	assert PackageCount(across) == uint32(3)
+	assert FindPackageByPath(across, "nested/pkg") != option.None
+	assert FindPackageByPath(across, "example.com/ws/skipped/sub") == option.None
+}
+
+test DiscoverWorkspaceMembersAndReplace {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/repo/app/cmd") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.MkdirAll("/repo/lib/core") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.MkdirAll("/repo/skipped/m") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	let paths = []string{
+		"/repo/ergo.work",
+		"/repo/app/ergo.mod",
+		"/repo/app/go.mod",
+		"/repo/app/cmd/main.ergo",
+		"/repo/lib/ergo.mod",
+		"/repo/lib/core/c.ergo",
+		"/repo/skipped/m/ergo.mod",
+		"/repo/skipped/m/s.ergo",
+	}
+	let texts = []string{
+		"version 2\nskip skipped\n",
+		"module app\n",
+		"module example.com/app\ngo 1.27\nreplace example.com/lib => ../lib\n",
+		"func Run() int { 1 }\n",
+		"module example.com/lib\n",
+		"func Core() int { 2 }\n",
+		"module skipme\n",
+		"func Skip() int { 3 }\n",
+	}
+	for i in 0..paths.Len() {
+		mem.WriteFile(paths[i], texts[i]) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+		}
+	}
+	let store = with context { fs.Files: mem } {
+		DiscoverWorkspaceMembers("/repo") catch {
+		case DiscoverError, ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			NewPkgStore("/repo", "/repo")
+		}
+	}
+	assert store.ModCount == uint32(2)
+	assert store.Replaces.Len() == 1
+	assert store.Replaces[0].Dir == "/repo/lib"
+	assert PackageCount(store) == uint32(2)
+	assert FindPackageByPath(store, "app/cmd") != option.None
+	assert FindPackageByPath(store, "example.com/lib/core") != option.None
+}

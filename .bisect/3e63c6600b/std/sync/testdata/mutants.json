@@ -1,0 +1,89 @@
+{
+  "about": "Mutants of std sync, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sb1-deferred-complete-overwrites",
+      "origin": "wf10 STORES SB1",
+      "file": "std/sync/deferred.ergo",
+      "decl": "Complete",
+      "from": "\t\tcase option.Some[T]:\n\t\t\t(false, o)",
+      "to": "\t\tcase option.Some[T]:\n\t\t\t(false, option.Some[T]{Value: v})",
+      "rule": "stdlib.md Sync and STM 1: a second Complete stores nothing (law DeferredSetsOnce).",
+      "killers": [
+        "std/sync:law:DeferredSetsOnce"
+      ]
+    },
+    {
+      "name": "sb1-deferred-wait-no-await",
+      "origin": "wf10 STORES SB1",
+      "file": "std/sync/deferred.ergo",
+      "decl": "Wait",
+      "from": "\tAwait(d.done)\n\tmatch d.value.Get()",
+      "to": "\tmatch d.value.Get()",
+      "rule": "stdlib.md Sync and STM 1: Wait waits for the value (law WaitBlocksUntilComplete).",
+      "killers": [
+        "std/sync:law:WaitBlocksUntilComplete"
+      ]
+    },
+    {
+      "name": "sb1-latch-await-no-wait",
+      "origin": "wf10 STORES SB1",
+      "file": "std/sync/latch.ergo",
+      "decl": "Await",
+      "from": "func Await(l Latch) {\n\tlet nothing = l.gate.Pop() catch {\n\tcase queue.Closed:\n\t\treturn\n\t}\n\tmatch nothing {\n\t}\n}",
+      "to": "func Await(l Latch) {\n\tlet _ = l.gate.Poll()\n}",
+      "rule": "stdlib.md Sync and STM 1: Await returns only once the latch is open (law AwaitBlocksUntilOpen).",
+      "killers": [
+        "std/sync:law:AwaitBlocksUntilOpen"
+      ]
+    },
+    {
+      "name": "sb1-latch-opens-every-time",
+      "origin": "wf10 STORES SB1",
+      "file": "std/sync/latch.ergo",
+      "decl": "Open",
+      "from": "(!v, true)",
+      "to": "(true, true)",
+      "rule": "stdlib.md Sync and STM 1: Open is true only for the call that opened the latch (law LatchOpensOnce).",
+      "killers": [
+        "std/sync:law:LatchOpensOnce"
+      ]
+    },
+    {
+      "name": "sb1-sem-capacity-plus-one",
+      "origin": "wf10 STORES SB1",
+      "file": "std/sync/semaphore.ergo",
+      "decl": "NewSemaphore",
+      "from": "queue.NewOpen[bool](int(permits))",
+      "to": "queue.NewOpen[bool](int(permits) + 1)",
+      "rule": "stdlib.md Sync and STM 1: no more than n blocks hold a permit of a semaphore of n at once (law HoldsOnlyItsPermits).",
+      "killers": [
+        "std/sync:law:HoldsOnlyItsPermits"
+      ]
+    },
+    {
+      "name": "sb1-sem-release-not-on-stop",
+      "origin": "wf10 STORES SB1",
+      "file": "std/sync/semaphore.ergo",
+      "decl": "With",
+      "from": "\theld = true\n\ttry block()\n}",
+      "to": "\theld = false\n\tlet v = block() catch {\n\tcase e:\n\t\tlet _ = s.permits.Poll()\n\t\treturn e\n\t}\n\tlet _ = s.permits.Poll()\n\tv\n}",
+      "rule": "stdlib.md Sync and STM 1: the permit is released by an exit action, so a stop of the task inside the block gives it back (law ReleaseOnInterrupt).",
+      "killers": [
+        "std/sync:law:ReleaseOnInterrupt"
+      ]
+    },
+    {
+      "name": "sb1-sem-release-skips-failure",
+      "origin": "wf10 STORES SB1",
+      "file": "std/sync/semaphore.ergo",
+      "decl": "With",
+      "from": "\theld = true\n\ttry block()\n}",
+      "to": "\theld = true\n\tlet v = block() catch {\n\tcase e:\n\t\theld = false\n\t\treturn e\n\t}\n\tv\n}",
+      "rule": "stdlib.md Sync and STM 1: the permit goes back when the block fails (law ReleaseOnFailure).",
+      "killers": [
+        "std/sync:law:ReleaseOnFailure"
+      ]
+    }
+  ]
+}

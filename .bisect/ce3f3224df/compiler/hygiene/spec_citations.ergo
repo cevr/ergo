@@ -1,0 +1,718 @@
+// One file per rule (see prose.ergo): this file is the spec-citation
+// rule, the Ergo twin of internal/residue's SpecCitationsResolve
+// (docs.go). A citation of a numbered spec item in a comment or a
+// diagnostic ("rows.md, Totality 1") names an item docs/spec holds, and
+// the file<TAB>citation<TAB>owner allowlist is exact, so a citation that
+// stops resolving is a finding and a row that resolves is one too.
+// std/regex exports no string matcher, so the citation pattern
+//
+//	\b([a-z][a-z0-9-]*)\.md, ([A-Z][A-Za-z' -]*?) (\d+(?:\s*(?:,|and|to|-)\s*\d+)*)\b
+//
+// is matched by hand over each line, exactly as Go's regexp matches it:
+// leftmost and non-overlapping, group 1 greedy, group 2 lazy, group 3
+// greedy with backtracking to its word boundary, and \b, \s and \d as
+// Go reads them. A Markdown link is no citation: its whole span is
+// blanked first, as docLinkPattern's ReplaceAllStringFunc blanks it.
+
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// SpecCitation is one citation of a numbered spec item, one per item a
+// number list names: Full is Go's matched text ("rows.md, Totality 1"),
+// Spec the file's name without ".md", Heading the section words and
+// Number the item ("1").
+type SpecCitation {
+	Full    string,
+	Spec    string,
+	Heading string,
+	Number  string,
+}
+
+// specCitationMatch is one citation before its number list is expanded:
+// the three groups and the end of the whole match in the line.
+type specCitationMatch {
+	Spec    string,
+	Heading string,
+	List    string,
+	End     int,
+}
+
+// ExtractSpecCitations is extractSpecCitations: every citation in line,
+// expanded to one SpecCitation per item it names. A comma or "and" lists
+// its numbers; "to" and "-" range between them, bounded (a range wider
+// than 64, or backwards, names only its two ends, never an invented
+// run). A Markdown link ([label](file.md)) is no citation.
+func ExtractSpecCitations(line string) []SpecCitation {
+	let visible = blankSpecCitationLinks(line)
+	let n = visible.Len()
+	let mut out = []SpecCitation{}
+	let mut i = 0
+	for i < n {
+		match matchSpecCitationAt(visible, i) {
+		case option.Some{Value: m}:
+			for num in expandSpecItemList(m.List) {
+				out = out.Append(SpecCitation{Full: m.Spec + ".md, " + m.Heading + " " + num, Spec: m.Spec, Heading: m.Heading, Number: num})
+			}
+			i = m.End
+		case option.None:
+			i += 1
+		}
+	}
+	out
+}
+
+// matchSpecCitationAt is one attempt of the citation pattern at i: the
+// groups it matches, or None. Group 1 is the whole [a-z0-9-] run, since
+// only its end can be followed by ".md, ". Group 2 starts uppercase and
+// grows one byte at a time until a space and group 3 follow.
+func matchSpecCitationAt(s string, i int) option.Option[specCitationMatch] {
+	let n = s.Len()
+	if !isLowerByte(s[i]) || (i > 0 && isWordByte(s[i-1])) {
+		return option.None
+	}
+	let mut g = i + 1
+	for g < n && isSpecNameByte(s[g]) {
+		g += 1
+	}
+	if !strings.HasPrefix(s[g:], ".md, ") {
+		return option.None
+	}
+	let p = g + 5
+	if p >= n || !isUpperByte(s[p]) {
+		return option.None
+	}
+	let mut e = p + 1
+	let mut found Option[specCitationMatch] = option.None
+	for found == option.None {
+		if e < n && s[e] == ' ' {
+			let end = matchSpecItemList(s, e+1)
+			if end >= 0 {
+				found = option.Some[specCitationMatch]{Value: specCitationMatch{Spec: s[i:g], Heading: s[p:e], List: s[e+1 : end], End: end}}
+			}
+		}
+		if found != option.None {
+			break
+		}
+		if e >= n || !isHeadingByte(s[e]) {
+			return option.None
+		}
+		e += 1
+	}
+	found
+}
+
+// matchSpecItemList is group 3 at start: d+(?:s*(?:,|and|to|-)s*d+)*
+// then . Greedy, so it ends after the last complete repetition whose
+// end is a word boundary, falling back to an earlier end when the next
+// byte there is a word byte (Go's backtracking), and -1 when no end is
+// a boundary.
+func matchSpecItemList(s string, start int) int {
+	let n = s.Len()
+	let mut p = start
+	for p < n && isDigitByte(s[p]) {
+		p += 1
+	}
+	if p == start {
+		return -1
+	}
+	let mut ends = []int{p}
+	let mut q = p
+	for {
+		let mut t = q
+		for t < n && isSpaceByte(s[t]) {
+			t += 1
+		}
+		let sepEnd = matchSpecSeparator(s, t)
+		if sepEnd < 0 {
+			break
+		}
+		let mut u = sepEnd
+		for u < n && isSpaceByte(s[u]) {
+			u += 1
+		}
+		let digits = u
+		for u < n && isDigitByte(s[u]) {
+			u += 1
+		}
+		if u == digits {
+			break
+		}
+		q = u
+		ends = ends.Append(q)
+	}
+	let mut k = ends.Len() - 1
+	for k >= 0 {
+		let e = ends[k]
+		if e == s.Len() || !isWordByte(s[e]) {
+			return e
+		}
+		k -= 1
+	}
+	-1
+}
+
+// matchSpecSeparator is the separator alternative at t (",", "and", "to"
+// or "-"), its end, or -1 when none matches.
+func matchSpecSeparator(s string, t int) int {
+	if t >= s.Len() {
+		return -1
+	}
+	if s[t] == ',' || s[t] == '-' {
+		return t + 1
+	}
+	if strings.HasPrefix(s[t:], "and") {
+		return t + 3
+	}
+	if strings.HasPrefix(s[t:], "to") {
+		return t + 2
+	}
+	-1
+}
+
+// expandSpecItemList is expandSpecItemList: the items one citation's
+// number list names, in order. A number the list ranges to is expanded
+// from the previous number when it is not backwards and no more than 64
+// away; otherwise the range names only its two ends.
+func expandSpecItemList(list string) []string {
+	let mut out = []string{}
+	let mut sep = ""
+	let mut prev = 0
+	for tok in specItemTokens(list) {
+		let n = strconv.Atoi(tok) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			-1
+		}
+		if n < 0 {
+			sep = tok
+			continue
+		}
+		if sep == "to" || sep == "-" {
+			if prev <= n && n-prev <= 64 {
+				for k in (prev + 1)..(n + 1) {
+					out = out.Append(strconv.Itoa(k))
+				}
+			} else {
+				out = out.Append(tok)
+			}
+		} else {
+			out = out.Append(tok)
+		}
+		sep = ""
+		prev = n
+	}
+	out
+}
+
+// specItemTokens is Go's specItemToken reads of list: a digit run, ",",
+// "and", "to" or "-", leftmost.
+func specItemTokens(list string) []string {
+	let mut out = []string{}
+	let mut i = 0
+	for i < list.Len() {
+		if isDigitByte(list[i]) {
+			let mut j = i + 1
+			for j < list.Len() && isDigitByte(list[j]) {
+				j += 1
+			}
+			out = out.Append(list[i:j])
+			i = j
+		} else if list[i] == ',' || list[i] == '-' {
+			out = out.Append(list[i : i+1])
+			i += 1
+		} else if strings.HasPrefix(list[i:], "and") {
+			out = out.Append("and")
+			i += 3
+		} else if strings.HasPrefix(list[i:], "to") {
+			out = out.Append("to")
+			i += 2
+		} else {
+			i += 1
+		}
+	}
+	out
+}
+
+// blankSpecCitationLinks is docLinkPattern's replacement: every
+// [label](target) span (label without "]", target without ")") becomes
+// spaces of its own length, so byte positions stay and a link is no
+// citation.
+func blankSpecCitationLinks(s string) string {
+	if !strings.Contains(s, "](") {
+		return s
+	}
+	let n = s.Len()
+	let mut out = ""
+	let mut from = 0
+	let mut i = 0
+	for i < n {
+		if s[i] != '[' {
+			i += 1
+			continue
+		}
+		let mut close = i + 1
+		for close < n && s[close] != ']' {
+			close += 1
+		}
+		if close >= n || close+1 >= n || s[close+1] != '(' {
+			i += 1
+			continue
+		}
+		let mut end = close + 2
+		for end < n && s[end] != ')' {
+			end += 1
+		}
+		if end >= n {
+			i += 1
+			continue
+		}
+		out = out + s[from:i] + strings.Repeat(" ", end+1-i)
+		from = end + 1
+		i = end + 1
+	}
+	out + s[from:]
+}
+
+// specSection is one heading of a spec text and the item numbers under
+// it, its subsections' included.
+type specSection {
+	Level   int,
+	Title   string,
+	Numbers []string,
+}
+
+// specSections is specItems: each heading of text, lower-cased and
+// without its rule id, with the numbers of the items under it, its
+// subsections' included. A fenced block's items and headings are no
+// part of it.
+func specSections(text string) []specSection {
+	let mut out = []specSection{}
+	let mut stack = []int{}
+	let mut fence = false
+	for line in strings.Split(text, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fence = !fence
+			continue
+		}
+		if fence {
+			continue
+		}
+		let level = specHeadingLevel(line)
+		if level > 0 {
+			for stack.Len() > 0 && out[stack[stack.Len()-1]].Level >= level {
+				stack = stack[0 : stack.Len()-1]
+			}
+			let mut title = strings.ToLower(stripSpecHeadingChars(strings.TrimSpace(line[level:])))
+			title = stripSpecRuleID(title)
+			out = out.Append(specSection{Level: level, Title: title, Numbers: []string{}})
+			stack = stack.Append(out.Len() - 1)
+			continue
+		}
+		match specItemNumber(line) {
+		case option.Some{Value: num}:
+			for idx in stack {
+				out[idx].Numbers = out[idx].Numbers.Append(num)
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// specHeadingLevel is Go's heading read: the leading run of "#", one to
+// six of them, followed by a space.
+func specHeadingLevel(line string) int {
+	let mut level = 0
+	for level < line.Len() && line[level] == '#' {
+		level += 1
+	}
+	if level == 0 || level > 6 {
+		return 0
+	}
+	if level < line.Len() && line[level] == ' ' {
+		return level
+	}
+	0
+}
+
+// stripSpecHeadingChars removes the backquotes and asterisks a heading
+// title may carry, as Go's NewReplacer does.
+func stripSpecHeadingChars(s string) string {
+	let mut out = ""
+	for i in 0..s.Len() {
+		if s[i] != '`' && s[i] != '*' {
+			out = out + s[i:i+1]
+		}
+	}
+	out
+}
+
+// stripSpecRuleID removes a heading's leading rule id ("g2. "), as
+// specRuleID does, so a citation names the section by its words.
+func stripSpecRuleID(title string) string {
+	let n = title.Len()
+	let mut i = 0
+	for i < n && isLowerByte(title[i]) {
+		i += 1
+	}
+	if i == 0 {
+		return title
+	}
+	let mut j = i
+	for j < n && isDigitByte(title[j]) {
+		j += 1
+	}
+	if j == i {
+		return title
+	}
+	let mut k = j
+	if k < n && isLowerByte(title[k]) {
+		k += 1
+	}
+	if k+1 < n && title[k] == '.' && title[k+1] == ' ' {
+		return title[k+2:]
+	}
+	title
+}
+
+// specItemNumber is Go's specItemLine read ("^(d+). "): the item's
+// number, or None.
+func specItemNumber(line string) option.Option[string] {
+	let n = line.Len()
+	let mut i = 0
+	for i < n && isDigitByte(line[i]) {
+		i += 1
+	}
+	if i == 0 || i+1 >= n || line[i] != '.' || line[i+1] != ' ' {
+		return option.None
+	}
+	option.Some[string]{Value: line[0:i]}
+}
+
+// isSpecNameByte is a spec name's class [a-z0-9-].
+func isSpecNameByte(c byte) bool {
+	isLowerByte(c) || isDigitByte(c) || c == '-'
+}
+
+// isHeadingByte is group 2's class [A-Za-z' -].
+func isHeadingByte(c byte) bool {
+	isUpperByte(c) || isLowerByte(c) || c == '\'' || c == ' ' || c == '-'
+}
+
+// specItemCited is danglingCites' resolution of one citation: a section
+// whose lower-cased title is the cited words or begins with them as
+// whole words (an optional trailing "rule" or "rules" removed) holds
+// the number.
+func specItemCited(sections []specSection, heading string, number string) bool {
+	let want = strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(heading), " rules"), " rule")
+	for s in sections {
+		if (s.Title == want || strings.HasPrefix(s.Title, want+" ") || strings.HasPrefix(s.Title, want+",")) && slices.Contains(s.Numbers, number) {
+			return true
+		}
+	}
+	false
+}
+
+// SpecCitationFindings is the pure core of SpecCitationsResolve, over
+// the sources' texts and the parsed spec texts: one finding per citation
+// whose spec does not hold the cited item and whose file<TAB>citation
+// row is not in allow, then one per allow row whose citation resolves or
+// is gone (the list is exact, so it only shrinks), sorted as Go sorts
+// them. A citation of a name no spec holds is no finding, and only lines
+// that hold ".md, " are read.
+func SpecCitationFindings(files []string, texts []string, specs Map[string, string], allow Map[string, string], allowPath string) []string {
+	let mut sections = Map[string, []specSection]{}
+	for name, text in specs {
+		sections[name] = specSections(text)
+	}
+	let mut dangling = Map[string, bool]{}
+	for idx, file in files {
+		let text = if idx < texts.Len() { texts[idx] } else { "" }
+		for line in strings.Split(text, "\n") {
+			if !strings.Contains(line, ".md, ") {
+				continue
+			}
+			for c in ExtractSpecCitations(line) {
+				if specs.Get(c.Spec) == option.None {
+					continue
+				}
+				let mut items = []specSection{}
+				match sections.Get(c.Spec) {
+				case option.Some{Value: v}:
+					items = v
+				case option.None:
+				}
+				if !specItemCited(items, c.Heading, c.Number) {
+					dangling[file+"\t"+c.Full] = true
+				}
+			}
+		}
+	}
+	let mut out = []string{}
+	for key, _ in dangling {
+		if allow.Get(key) == option.None {
+			match strings.Cut(key, "\t") {
+			case option.Some{Value: h}:
+				out = out.Append(h.Before + ": " + strconv.Quote(h.After) + " names no item of docs/spec: cite the item that states the rule")
+			case option.None:
+			}
+		}
+	}
+	let mut allowNames = []string{}
+	for key, _ in allow {
+		allowNames = allowNames.Append(key)
+	}
+	for key in slices.Sort(allowNames) {
+		if dangling.Get(key) != option.None {
+			continue
+		}
+		let mut owner = ""
+		match allow.Get(key) {
+		case option.Some{Value: o}:
+			owner = o
+		case option.None:
+		}
+		out = out.Append(allowPath + ": " + strconv.Quote(key) + " resolves or is gone: delete its row (owner " + owner + ")")
+	}
+	out = slices.Sort(out)
+	out
+}
+
+// ParseSpecCitationAllow reads a file<TAB>citation<TAB>owner allowlist
+// text: an empty row and a comment row (starting with #) are skipped,
+// and a row that is not exactly three tab-separated fields with a
+// non-blank owner is malformed, named as Go's read of the file names it.
+func ParseSpecCitationAllow(path string, text string) (Map[string, string], []string) {
+	let mut out = Map[string, string]{}
+	let mut problems = []string{}
+	for i, row in strings.Split(text, "\n") {
+		if row == "" || strings.HasPrefix(row, "#") {
+			continue
+		}
+		let fields = strings.Split(row, "\t")
+		if fields.Len() != 3 || strings.TrimSpace(fields[2]) == "" {
+			problems = problems.Append(path + ":" + strconv.Itoa(i+1) + ": want `file<TAB>citation<TAB>owner`, got " + strconv.Quote(row))
+			continue
+		}
+		out[fields[0]+"\t"+fields[1]] = fields[2]
+	}
+	(out, problems)
+}
+
+// sameSpecCitations reports whether a and b hold the same citations in
+// order.
+func sameSpecCitations(a []SpecCitation, b []SpecCitation) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].Full != b[i].Full || a[i].Spec != b[i].Spec || a[i].Heading != b[i].Heading || a[i].Number != b[i].Number {
+			return false
+		}
+	}
+	true
+}
+
+// fixedCitations is the citations a citation of spec, heading and nums
+// expands to, one per number.
+func fixedCitations(spec string, heading string, nums []string) []SpecCitation {
+	let mut out = []SpecCitation{}
+	for num in nums {
+		out = out.Append(SpecCitation{Full: spec + ".md, " + heading + " " + num, Spec: spec, Heading: heading, Number: num})
+	}
+	out
+}
+
+// oneSourceFindings is SpecCitationFindings on one .go source and no
+// allowlist rows.
+func oneSourceFindings(source string, specs Map[string, string]) []string {
+	SpecCitationFindings([]string{"a.go"}, []string{source}, specs, Map[string, string]{}, "allow.txt")
+}
+
+// specCitationFixedCases ports internal/residue's citation rows: the
+// reader's lists, ranges, bound and Markdown links; the resolve rule's
+// heading words, rule id, subsection, trailing rule and fenced item; the
+// exact allowlist; and the allowlist row reader.
+func specCitationFixedCases() bool {
+	let zrows = "# Rows\n\n## Capability rows\n\n1. One.\n2. Two.\n\n" +
+		"## Zero values and definite initialisation\n\n1. Zero.\n\n```\n7. not an item\n```\n\n" +
+		"## Totality\n\n### Tail results\n\n3. Tail.\n\n## G2. Fork-tree defects\n\n4. Report.\n"
+	let specs = Map[string, string]{"zrows": zrows}
+	let readOK =
+			sameSpecCitations(ExtractSpecCitations("// (rows.md, Totality 1)"), fixedCitations("rows", "Totality", []string{"1"})) &&
+			sameSpecCitations(ExtractSpecCitations("// (docs/spec/content-mappers.md, Core contract 2)"), fixedCitations("content-mappers", "Core contract", []string{"2"})) &&
+			sameSpecCitations(ExtractSpecCitations("// (runtime.md, Machines and actors 1 and 5)"), fixedCitations("runtime", "Machines and actors", []string{"1", "5"})) &&
+			sameSpecCitations(ExtractSpecCitations("// (types.md, Unions 1, 2 and 4)"), fixedCitations("types", "Unions", []string{"1", "2", "4"})) &&
+			sameSpecCitations(ExtractSpecCitations("// (types.md, Codecs 1, 6 and 7)"), fixedCitations("types", "Codecs", []string{"1", "6", "7"})) &&
+			sameSpecCitations(ExtractSpecCitations("// (runtime.md, Timeouts 10-11)"), fixedCitations("runtime", "Timeouts", []string{"10", "11"})) &&
+			sameSpecCitations(ExtractSpecCitations("// (zrows.md, Timeouts 10-13)"), fixedCitations("zrows", "Timeouts", []string{"10", "11", "12", "13"})) &&
+			sameSpecCitations(ExtractSpecCitations("// (stdlib.md, Testing 7 to 12)"), fixedCitations("stdlib", "Testing", []string{"7", "8", "9", "10", "11", "12"})) &&
+			sameSpecCitations(ExtractSpecCitations("// (runtime.md, Machines and actors 6, 7, 11 to 18)"), fixedCitations("runtime", "Machines and actors", []string{"6", "7", "11", "12", "13", "14", "15", "16", "17", "18"})) &&
+			sameSpecCitations(ExtractSpecCitations("// (zrows.md, Totality 1 to 100)"), fixedCitations("zrows", "Totality", []string{"1", "100"})) &&
+			sameSpecCitations(ExtractSpecCitations("// [zrows.md, Totality 1](zrows.md)"), []SpecCitation{}) &&
+			sameSpecCitations(ExtractSpecCitations("// [see](zrows.md, Totality 1)"), []SpecCitation{})
+	let ruleOK =
+			oneSourceFindings("// (zrows.md, Capability rows 2)", specs).Len() == 0 &&
+			slices.Equal(oneSourceFindings("// (zrows.md, Capability rows 3)", specs), []string{"a.go: " + strconv.Quote("zrows.md, Capability rows 3") + " names no item of docs/spec: cite the item that states the rule"}) &&
+			oneSourceFindings("// (zrows.md, Zero values 1)", specs).Len() == 0 &&
+			oneSourceFindings("// (zrows.md, Zero val 1)", specs).Len() == 1 &&
+			oneSourceFindings("// (zrows.md, Zero values and definite initialisation 7)", specs).Len() == 1 &&
+			oneSourceFindings("// (zrows.md, Totality 3)", specs).Len() == 0 &&
+			oneSourceFindings("// (zrows.md, Capability rows rule 1)", specs).Len() == 0 &&
+			oneSourceFindings("// (zrows.md, Entry 4)", specs).Len() == 1 &&
+			oneSourceFindings("// (zrows.md, Fork-tree defects 4)", specs).Len() == 0 &&
+			oneSourceFindings("// (notes.md, Entry 4)", specs).Len() == 0
+	let entry = "// (zrows.md, Entry 4)"
+	let both = Map[string, string]{"a.go\tzrows.md, Entry 4": "U", "b.go\tzrows.md, Entry 4": "U"}
+	let onlyA = Map[string, string]{"a.go\tzrows.md, Entry 4": "U"}
+	let withGhost = Map[string, string]{"a.go\tzrows.md, Entry 4": "U", "b.go\tzrows.md, Entry 4": "U", "c.go\tzrows.md, Entry 4": "U"}
+	let allowOK =
+			SpecCitationFindings([]string{"a.go", "b.go"}, []string{entry, entry}, specs, both, "allow.txt").Len() == 0 &&
+			slices.Equal(SpecCitationFindings([]string{"a.go", "b.go"}, []string{entry, entry}, specs, onlyA, "allow.txt"), []string{"b.go: " + strconv.Quote("zrows.md, Entry 4") + " names no item of docs/spec: cite the item that states the rule"}) &&
+			slices.Equal(SpecCitationFindings([]string{"a.go", "b.go"}, []string{entry, entry}, specs, withGhost, "allow.txt"), []string{"allow.txt: " + strconv.Quote("c.go\tzrows.md, Entry 4") + " resolves or is gone: delete its row (owner U)"})
+	let (pAllow, pProblems) = ParseSpecCitationAllow("allow.txt", "a.go\tzrows.md, Entry 4\tU\nbad-row\nb.go\tzrows.md, Entry 4\t   \n# note\n\nc.go\tzrows.md, Entry 4\t V \n")
+	let parseOK =
+			slices.Equal(pProblems, []string{"allow.txt:2: want `file<TAB>citation<TAB>owner`, got " + strconv.Quote("bad-row"), "allow.txt:3: want `file<TAB>citation<TAB>owner`, got " + strconv.Quote("b.go\tzrows.md, Entry 4\t   ")}) &&
+			pAllow.Len() == 2 &&
+			pAllow.Get("a.go\tzrows.md, Entry 4") == option.Some[string]{Value: "U"} &&
+			pAllow.Get("c.go\tzrows.md, Entry 4") == option.Some[string]{Value: " V "}
+	readOK && ruleOK && allowOK && parseOK
+}
+
+// specCitationSeededCase plants up to three specs with sections whose
+// items are known to the planting (an Alpha section, "Beta and more"
+// cited by its first words, a rule-id heading, a Totality section whose
+// fenced 9 is no item, and a spec name no spec text holds), cites each
+// with drawn unique kinds of valid and dangling citations in two
+// sources, and draws an exact allowlist over them plus sometimes a ghost
+// row. Its findings are the unlisted dangling citations and the rows
+// that resolve or are gone, in Go's sorted order.
+func specCitationSeededCase(seed uint64) ([]string, []string, Map[string, string], Map[string, string], []string) {
+	let mut r = rand.SplitMix(seed)
+	let names = []string{"alpha", "beta", "gamma"}
+	let nSpecs = 1 + r.IntN(3)
+	let mut specs = Map[string, string]{}
+	let mut aLines = []string{}
+	let mut bLines = []string{}
+	let mut allow = Map[string, string]{}
+	let mut want = []string{}
+	for s in 0..nSpecs {
+		let name = names[s]
+		let extra = r.IntN(3)
+		let mut items = []string{"# " + name + " rules", "", "## Alpha items", ""}
+		for k in 0..(1 + extra) {
+			items = items.Append("\(k + 1). Alpha item \(k + 1).")
+		}
+		items = items.Append("")
+		items = items.Append("## Beta and more")
+		items = items.Append("")
+		items = items.Append("1. Beta item.")
+		items = items.Append("")
+		items = items.Append("## G\(s + 1). Gamma section")
+		items = items.Append("")
+		items = items.Append("1. Gamma item.")
+		items = items.Append("")
+		items = items.Append("## Totality")
+		items = items.Append("")
+		items = items.Append("1. First.")
+		items = items.Append("2. Second.")
+		items = items.Append("")
+		items = items.Append("```")
+		items = items.Append("9. not an item")
+		items = items.Append("```")
+		specs[name] = strings.Join(items, "\n")
+		let mut order = []int{}
+		for k in 0..8 {
+			order = order.Append(k)
+		}
+		for k in 0..order.Len() {
+			let j = k + r.IntN(order.Len()-k)
+			let held = order[k]
+			order[k] = order[j]
+			order[j] = held
+		}
+		let nCites = 1 + r.IntN(5)
+		for t in 0..nCites {
+			let kind = order[t]
+			let mut spec = name
+			let mut heading = ""
+			let mut number = ""
+			let mut dangles = false
+			if kind == 0 {
+				heading = "Alpha items"
+				number = "1"
+			} else if kind == 1 {
+				heading = "Alpha items"
+				number = "7"
+				dangles = true
+			} else if kind == 2 {
+				heading = "Missing section"
+				number = "1"
+				dangles = true
+			} else if kind == 3 {
+				heading = "Beta"
+				number = "1"
+			} else if kind == 4 {
+				heading = "Gamma section"
+				number = "1"
+			} else if kind == 5 {
+				heading = "Totality"
+				number = "9"
+				dangles = true
+			} else if kind == 6 {
+				spec = "notes-" + name
+				heading = "Entry"
+				number = "1"
+			} else {
+				heading = "Totality"
+				number = "1"
+			}
+			let full = spec + ".md, " + heading + " " + number
+			let line = "// (" + full + ")"
+			let useA = r.IntN(2) == 0
+			let file = if useA { "a.go" } else { "b.ergo" }
+			if useA {
+				aLines = aLines.Append(line)
+			} else {
+				bLines = bLines.Append(line)
+			}
+			let key = file + "\t" + full
+			if dangles {
+				if r.IntN(2) == 0 {
+					allow[key] = "OWNER-" + name
+				} else {
+					want = want.Append(file + ": " + strconv.Quote(full) + " names no item of docs/spec: cite the item that states the rule")
+				}
+			} else if r.IntN(3) == 0 {
+				allow[key] = "OWNER-STALE-" + name
+				want = want.Append("allow.txt: " + strconv.Quote(key) + " resolves or is gone: delete its row (owner OWNER-STALE-" + name + ")")
+			}
+		}
+	}
+	if r.IntN(3) == 0 {
+		let key = "a.go\tzeta.md, Ghost 1"
+		allow[key] = "OWNER-GHOST"
+		want = want.Append("allow.txt: " + strconv.Quote(key) + " resolves or is gone: delete its row (owner OWNER-GHOST)")
+	}
+	want = slices.Sort(want)
+	([]string{"a.go", "b.ergo"}, []string{strings.Join(aLines, "\n"), strings.Join(bLines, "\n")}, specs, allow, want)
+}
+
+// SpecCitationsResolveLaw: a node that cites a spec item resolves
+// through a drawn spec's headings and numbered items, so a citation of
+// a missing section, of a number the section does not hold, of an item
+// in a fenced block or of a spec no file holds, and a Markdown link,
+// read as Go's reader reads them; an exact allowlist suppresses a
+// dangling citation and reports a row that resolves or is gone; and a
+// citation's heading names a section in whole words, with a trailing
+// rule, its rule id or its first words. Mutant:
+// hygiene-spec-citations-bad-item-number-ignored (a resolution that
+// ignores the number finds every section).
+law SpecCitationsResolveLaw(seed uint64) {
+	let fixed = specCitationFixedCases()
+	let (files, texts, specs, allow, want) = specCitationSeededCase(seed)
+	fixed && slices.Equal(SpecCitationFindings(files, texts, specs, allow, "allow.txt"), want)
+}

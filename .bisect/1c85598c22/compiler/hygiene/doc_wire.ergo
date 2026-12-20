@@ -1,0 +1,282 @@
+// One file per rule (see prose.ergo): this file is the retired-wire
+// document rule, the Ergo twin of internal/residue's DocsShowNoWireConstruct
+// (wire_sense.go): DocWireCheckedFiles, the pure core of the rule (a
+// document text to its findings), wireFencedBlocks and the wireConstruct
+// pattern. The word wire has one sense in Ergo now, a codec's wire form;
+// the construct that binds capabilities for a block was spelled wire
+// before the rename and is spelled context. So the rule looks for the
+// construct's syntax, not the word. std/regex has no string matcher, so
+// the pattern is matched by hand over the token text of each fenced
+// block, exactly as Go's regexp matches it at line starts.
+
+import compiler/syntax
+import rand
+import slices
+import strconv
+import strings
+
+// DocWireFindings lists the fenced code blocks of one checked document
+// that spell the context construct as wire, one finding per block in
+// block order, in Go's words: `<file>:<fence line>: the block spells the
+// context construct as wire (<match>); write context`. The match is the
+// block's token text, its newlines turned to spaces and Go-quoted, as
+// syntax.TokenText gives it. Only a fenced block is checked; prose and
+// inline code are not.
+func DocWireFindings(file string, text string) []string {
+	let mut out = []string{}
+	for block in wireFencedBlocks(text) {
+		let at = wireConstructMatch(wireTokenText(block.text))
+		if at != "" {
+			out = out.Append("\(file):\(block.line): the block spells the context construct as wire (" + strconv.Quote(strings.ReplaceAll(at, "\n", " ")) + "); write context")
+		}
+	}
+	out
+}
+
+// DocWireCheckedFiles is the tracked-file side of the rule: every tracked
+// Markdown file outside a historical record, in the order files gives
+// them. wireHistory keeps the dated records that keep the words of their
+// day (the rename decision).
+func DocWireCheckedFiles(files []string) []string {
+	let mut checked = []string{}
+	for f in files {
+		if f == "" || !strings.HasSuffix(f, ".md") || wireIsHistory(f) {
+			continue
+		}
+		checked = checked.Append(f)
+	}
+	checked
+}
+
+// wireIsHistory reports whether path is under a dated record that keeps
+// the words of its day: receipts, dated previews, upstream copies and
+// the research notes.
+func wireIsHistory(path string) bool {
+	for h in []string{"docs/receipts/", "docs/previews/2026-", "conformance/upstream/", "docs/research/"} {
+		if strings.HasPrefix(path, h) {
+			return true
+		}
+	}
+	false
+}
+
+// wireFence is one fenced code block: the one-based line of its opening
+// fence and the lines between the fences, each with the newline it ends.
+type wireFence {
+	line int,
+	text string,
+}
+
+// wireFencedBlocks are the ``` and ~~~ blocks of a Markdown text, each
+// with the line of its opening fence, as Go's fencedBlocks reads them. A
+// fence left open ends no block.
+func wireFencedBlocks(md string) []wireFence {
+	let mut blocks = []wireFence{}
+	let mut cur = wireFence{line: 0, text: ""}
+	let mut open = false
+	let mut fence = ""
+	for n, line in strings.Split(md, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if !open {
+			if strings.HasPrefix(trimmed, "```") {
+				cur = wireFence{line: n + 1, text: ""}
+				open = true
+				fence = "```"
+			} else if strings.HasPrefix(trimmed, "~~~") {
+				cur = wireFence{line: n + 1, text: ""}
+				open = true
+				fence = "~~~"
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, fence) {
+			blocks = blocks.Append(cur)
+			open = false
+			continue
+		}
+		cur.text = cur.text + line + "\n"
+	}
+	blocks
+}
+
+// wireTokenText is a block's text as syntax.TokenText writes it: each
+// token's spelling and Go-quoted literal, one per line, with no comment
+// and no position, a semicolon written once however many end a line and
+// none before a closing ) ] }. The wire construct's old spelling is a
+// token pattern, not a word, so it is read from this text.
+func wireTokenText(src string) string {
+	let t = syntax.Scan(src).Toks
+	let n = syntax.NumToks(t)
+	let mut b = strings.NewBuilder()
+	let mut semi = false
+	for i in 0..n {
+		let id = syntax.TokAt(t, i)
+		let k = syntax.Kind(t, id)
+		if k == syntax.EOF || k == syntax.Illegal {
+			break
+		}
+		if k == syntax.Semicolon {
+			semi = b.Len() > 0
+			continue
+		}
+		if k == syntax.RParen || k == syntax.RBrack || k == syntax.RBrace {
+			semi = false
+		}
+		if semi {
+			b.WriteString(";\n")
+			semi = false
+		}
+		let start = syntax.Start(t, id)
+		let end = syntax.TokEndOf(t, id)
+		let mut lit = ""
+		if end >= start && end <= src.Len() {
+			lit = src[start:end]
+			if k == syntax.String && end > start && src[start] == '`' {
+				lit = strings.ReplaceAll(lit, "\r", "")
+			}
+		}
+		b.WriteString(wireTokenSpelling(k, lit))
+		if lit.Len() > 0 {
+			b.WriteByte(' ')
+			b.WriteString(strconv.Quote(lit))
+		}
+		b.WriteByte('\n')
+	}
+	b.String()
+}
+
+// wireTokenSpelling is the token's spelling: its class name for a
+// literal, else the source text, as Go's Token.String gives it (a
+// keyword's and an operator's spelling is its own text).
+func wireTokenSpelling(kind uint8, lit string) string {
+	if kind == syntax.Ident {
+		return "IDENT"
+	}
+	if kind == syntax.Int {
+		return "INT"
+	}
+	if kind == syntax.Float {
+		return "FLOAT"
+	}
+	if kind == syntax.Duration {
+		return "DURATION"
+	}
+	if kind == syntax.String {
+		return "STRING"
+	}
+	if kind == syntax.Rune {
+		return "RUNE"
+	}
+	if kind == syntax.Path {
+		return "PATH"
+	}
+	if kind == syntax.StringHead {
+		return "STRING_HEAD"
+	}
+	if kind == syntax.StringMid {
+		return "STRING_MID"
+	}
+	if kind == syntax.StringTail {
+		return "STRING_TAIL"
+	}
+	lit
+}
+
+// wireConstructMatch is the wireConstruct pattern's leftmost match in a
+// block's token text, "" for none: `with wire`, `= wire {`, or a
+// `wire provides` / `wire needs` header, at the start of a token
+// line. Each token is one line (TokenText's shape), so a match is
+// consecutive token lines.
+func wireConstructMatch(tokenText string) string {
+	let lines = strings.Split(tokenText, "\n")
+	let n = lines.Len()
+	let mut i = 0
+	for i < n {
+		if lines[i] == "with \"with\"" && i+1 < n && lines[i+1] == "IDENT \"wire\"" {
+			return lines[i] + "\n" + lines[i+1] + "\n"
+		}
+		if lines[i] == "= \"=\"" && i+2 < n && lines[i+1] == "IDENT \"wire\"" && lines[i+2] == "{ \"{\"" {
+			return lines[i] + "\n" + lines[i+1] + "\n" + lines[i+2] + "\n"
+		}
+		if lines[i] == "IDENT \"wire\"" && i+1 < n {
+			if lines[i+1] == "IDENT \"provides\"" || lines[i+1] == "needs \"needs\"" {
+				return lines[i] + "\n" + lines[i+1] + "\n"
+			}
+		}
+		i = i + 1
+	}
+	""
+}
+
+// wireFinding is one finding in Go's words for a block at line whose
+// token-text match is match (its newlines already spaces).
+func wireFinding(file string, line int, found string) string {
+	"\(file):\(line): the block spells the context construct as wire (" + strconv.Quote(found) + "); write context"
+}
+
+// DocsShowNoWireConstructLaw: a checked document's fenced blocks are
+// read as Ergo's scanner reads them, so `with wire`, `= wire {`, and the
+// `wire provides` / `wire needs` header are findings at their opening
+// fence's line, with the block's token text in Go's words; the same
+// constructs outside a fence, in inline code, or in a fence left open are
+// no findings, and the context spellings are no findings anywhere.
+// Mutant: hygiene-doc-wire-fence-not-checked (a fenced block whose
+// finding is dropped passes a forbidden construct).
+law DocsShowNoWireConstructLaw(seed uint64) {
+	let file = "docs/wire.md"
+	let withWire = wireFinding(file, 2, "with \"with\" IDENT \"wire\" ")
+	let withWireFirst = wireFinding(file, 1, "with \"with\" IDENT \"wire\" ")
+	let assignWire = wireFinding(file, 1, "= \"=\" IDENT \"wire\" { \"{\" ")
+	let providesWire = wireFinding(file, 1, "IDENT \"wire\" IDENT \"provides\" ")
+	let needsWire = wireFinding(file, 1, "IDENT \"wire\" needs \"needs\" ")
+	let (docFile, docText, docWant) = wireDocSeededCase(seed)
+		slices.Equal(DocWireCheckedFiles([]string{"README.md", "docs/tooling.md", "docs/receipts/2026-05/check.md", "docs/previews/2026-07/x.md", "conformance/upstream/y.md", "docs/research/z.md", "docs/spec/notes.txt"}), []string{"README.md", "docs/tooling.md"}) &&
+		slices.Equal(DocWireFindings(file, "intro\n```\nwith wire { }\n```\n"), []string{withWire}) &&
+		slices.Equal(DocWireFindings(file, "```\n= wire {\n}\n```\n"), []string{assignWire}) &&
+		slices.Equal(DocWireFindings(file, "```\nwire provides {\n}\n```\n"), []string{providesWire}) &&
+		slices.Equal(DocWireFindings(file, "```\nwire needs {\n}\n```\n"), []string{needsWire}) &&
+		slices.Equal(DocWireFindings(file, "```\nwith context { }\n```\n~~~\n= context { }\n~~~\n"), []string{}) &&
+		slices.Equal(DocWireFindings(file, "The word wire names a codec's wire form.\n`with wire { }`\n"), []string{}) &&
+		slices.Equal(DocWireFindings(file, "intro\n```\nwith wire { }\n"), []string{}) &&
+		slices.Equal(DocWireFindings(file, "```\nwith wire { }\n```\n~~~\nwire needs { }\n~~~\n"), []string{withWireFirst, wireFinding(file, 4, "IDENT \"wire\" needs \"needs\" ")}) &&
+		slices.Equal(DocWireFindings(docFile, docText), docWant)
+}
+
+// wireDocSeededCase builds a document from a seed: one forbidden fenced
+// block, then prose, clean blocks, forbidden blocks and inline code in a
+// drawn order, with the findings the forbidden blocks make.
+func wireDocSeededCase(seed uint64) (string, string, []string) {
+	let r = rand.Seeded(seed)
+	let file = "docs/wire.md"
+	let mut lines = []string{"A document about the codec wire form."}
+	let mut want = []string{}
+	let first = lines.Len() + 1
+	lines = lines.Append("```")
+	lines = lines.Append("with wire { }")
+	lines = lines.Append("```")
+	want = want.Append(wireFinding(file, first, "with \"with\" IDENT \"wire\" "))
+	let count = r.IntN(6)
+	for _ in 0..count {
+		let kind = r.IntN(4)
+		if kind == 0 {
+			lines = lines.Append("The wire carries a value to its reader.")
+		} else if kind == 1 {
+			lines = lines.Append("```")
+			lines = lines.Append("with context { }")
+			lines = lines.Append("```")
+		} else if kind == 2 {
+			let pick = r.IntN(3)
+			let snippet = []string{"= wire {", "wire provides {", "wire needs {"}[pick]
+			let found = []string{"= \"=\" IDENT \"wire\" { \"{\" ", "IDENT \"wire\" IDENT \"provides\" ", "IDENT \"wire\" needs \"needs\" "}[pick]
+			let at = lines.Len() + 1
+			lines = lines.Append("```")
+			lines = lines.Append(snippet)
+			lines = lines.Append("}")
+			lines = lines.Append("```")
+			want = want.Append(wireFinding(file, at, found))
+		} else {
+			lines = lines.Append("Mention `with wire { }` in prose.")
+		}
+	}
+	(file, strings.Join(lines, "\n"), want)
+}

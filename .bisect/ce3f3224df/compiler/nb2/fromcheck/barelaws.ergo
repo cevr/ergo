@@ -1,0 +1,472 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/check/types
+import compiler/driver
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import option
+import strings
+
+// Bare-operation member laws (docs/spec/types.md, Laws 10): an operation
+// type's law that calls bare operations and names no Self receives its
+// provider at local 0 (fb.selfLoc) and dispatches bare Op(args) calls
+// to the bound provider operation in pb.ops.
+
+func hasSelfParam(s store.Store, ps []dense.ID[store.TKey]) bool {
+	for p in ps {
+		if store.TypeHasSelf(s, p) {
+			return true
+		}
+	}
+	false
+}
+
+func bindBareSelf(self int, p syntax.Parsed, f expr.Fn, s store.Store, params []dense.ID[store.TKey], fb mut Fb) int {
+	if self < 0 || syntax.KindOf(p.Tree, f.Decl) != syntax.KLawDecl || hasSelfParam(s, params) {
+		return 0
+	}
+	fb.selfLoc = newLocal(fb, self)
+	fb.params = fb.params + 1
+	1
+}
+
+// bareArgMirType is the mir type of a bare call's argument as lowering
+// owes it when the checker recorded none: the checked or local type, else
+// through parentheses, try, unary and arithmetic binary expressions
+// (whose result is an operand's type), -1 otherwise.
+func bareArgMirType(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node]) int fails Refused {
+	let t = optType(pb, fb, an) catch {
+	case Refused:
+		-1
+	}
+	if t >= 0 {
+		return t
+	}
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, an) {
+	case syntax.ParenExpr as pe:
+		return try bareArgMirType(pb, fb, pe.X)
+	case syntax.TryExpr as te:
+		return try bareArgMirType(pb, fb, te.X)
+	case syntax.UnaryExpr as ue:
+		return try bareArgMirType(pb, fb, ue.X)
+	case syntax.BinaryExpr as be:
+		let op = syntax.TokText(try parsedOf(pb, fb), be.Op)
+		if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" || op == "<<" || op == ">>" || op == "&" || op == "|" || op == "^" || op == "&^" {
+			let l = try bareArgMirType(pb, fb, be.X)
+			if l >= 0 {
+				return l
+			}
+			return try bareArgMirType(pb, fb, be.Y)
+		}
+		-1
+	case _:
+		-1
+	}
+}
+
+// resolveTypeArg resolves the explicit type argument node an in the
+// checked package's store and returns its type there. The store must grow
+// to intern a type it does not hold yet, so this is the one copy of the
+// package's typing (a Map entry has no borrow, S108), kept only when it
+// grew.
+func resolveTypeArg(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node]) int fails Refused {
+	let d = try typedOf(pb, fb)
+	let mut s = d.S
+	let p = try parsedOf(pb, fb)
+	let env = types.NewEnv(s, d.K.Parsed, p, []string{}, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
+	let tk = types.Resolve(&s, env, an)
+	if store.TypeCount(s) != store.TypeCount(d.S) {
+		pb.typed[fb.pkg] = load.Typed{..d, S: s}
+	}
+	try typeIn(pb, fb.pkg, tk, fb.subst)
+}
+
+func bareOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
+	if pb.self < 0 {
+		return try bareOwnerOpCall(pb, fb, n, ce)
+	}
+	if fb.selfLoc < 0 {
+		return option.None
+	}
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut head = ce.Fun
+	let mut typeArgNodes = []dense.ID[syntax.Node]{}
+	match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.Name:
+	case syntax.IndexExpr as ie:
+		head = ie.X
+		for i in 0..syntax.Len(ie.Indices) {
+			typeArgNodes = typeArgNodes.Append(syntax.Item(tr, ie.Indices, i))
+		}
+	case _:
+		return option.None
+	}
+	match syntax.ViewOf(tr, head) {
+	case syntax.Name:
+	case _:
+		return option.None
+	}
+	match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, head)) {
+	case bind.Declared as dc:
+		if fb.vars.Get(dense.Index(dc.At)) != option.None {
+			return option.None
+		}
+	case _:
+	}
+	let name = try text(pb, fb, head)
+	let op = match pb.ops.Get(name) {
+	case option.Some as o:
+		o.Value
+	case option.None:
+		return option.None
+	}
+	let cd = try typedAt(pb, op.Pkg)
+	let cf = cd.K.Fns[op.Fn]
+	let ops = store.OperandsOf(cd.S, cf.Sig)
+	let np = ops.Len() - 3
+	let nargs = syntax.Len(ce.Args)
+	let trailing = dense.Unpack(ce.Trailing)
+	let nblock = if trailing != option.None { 1 } else { 0 }
+	if np != nargs+nblock+1 {
+		return refuse("law: \(nargs + nblock + 1) arguments for \(name)'s \(np) parameters")
+	}
+	let mut fullTargs = []int{}
+	for t in op.Targs {
+		fullTargs = fullTargs.Append(t)
+	}
+	let tparams = typeParamCount(cd, cf)
+	let base = op.Targs.Len()
+	if tparams > base {
+		let ownN = tparams - base
+		if typeArgNodes.Len() > 0 {
+			if typeArgNodes.Len() != ownN {
+				return refuse("law: \(typeArgNodes.Len()) type arguments for \(name)'s \(ownN) type parameters")
+			}
+			for i in 0..typeArgNodes.Len() {
+				fullTargs = fullTargs.Append(try resolveTypeArg(pb, fb, typeArgNodes[i]))
+			}
+		} else {
+			let mut binds = []dense.ID[store.TKey]{}
+			let mut set = []bool{}
+			for _ in 0..tparams {
+				binds = binds.Append(ops[0])
+				set = set.Append(false)
+			}
+			for i in 0..base {
+				set[i] = true
+			}
+			for i in 0..nargs {
+				match try checkedType(pb, fb, syntax.Item(tr, ce.Args, i)) {
+				case option.Some as t:
+					unifyParams(cd.S, ops[i+1], t.Value, &binds, &set)
+				case option.None:
+				}
+			}
+			match trailing {
+			case option.Some as b:
+				match try checkedType(pb, fb, b.Value) {
+				case option.Some as t:
+					unifyParams(cd.S, ops[np-1], t.Value, &binds, &set)
+				case option.None:
+				}
+			case option.None:
+			}
+			match try checkedType(pb, fb, n) {
+			case option.Some as t:
+				unifyParams(cd.S, ops[np], t.Value, &binds, &set)
+			case option.None:
+			}
+			for k in base..tparams {
+				if set[k] {
+					fullTargs = fullTargs.Append(try typeIn(pb, op.Pkg, binds[k], fb.subst))
+					continue
+				}
+				// The checker leaves a bare call's arguments untyped, so
+				// a directly inferred type parameter takes its argument's
+				// mir type as lowering owes it.
+				let mut mt = -1
+				for i in 0..nargs {
+					let mut u = ops[i+1]
+					for store.KindOfType(cd.S, u) == store.KOwn || store.KindOfType(cd.S, u) == store.KEntry || store.KindOfType(cd.S, u) == store.KPointer {
+						u = store.OperandsOf(cd.S, u)[0]
+					}
+					if store.KindOfType(cd.S, u) == store.KParam && store.ArgOf(cd.S, u) == k {
+						mt = try bareArgMirType(pb, fb, syntax.Item(tr, ce.Args, i))
+					}
+				}
+				if mt < 0 {
+					return refuse("law: type parameter \(k) of \(name) not inferred")
+				}
+				fullTargs = fullTargs.Append(mt)
+			}
+		}
+	}
+	let mark = fb.backs.Len()
+	let mut args = []int{fb.selfLoc}
+	for i in 0..nargs {
+		let pt = try typeIn(pb, op.Pkg, ops[i+1], fullTargs)
+		let an = syntax.Item(tr, ce.Args, i)
+		args = args.Append(if store.KindOfType(cd.S, ops[i+1]) == store.KPointer { try mutPlace(pb, fb, an) } else { try exprTo(pb, fb, an, pt) })
+	}
+	match trailing {
+	case option.Some as b:
+		args = args.Append(try closureOf(pb, fb, b.Value, b.Value, []dense.ID[syntax.Node]{}, ops[np-1], fullTargs, false))
+	case option.None:
+	}
+	let rt = try typeIn(pb, op.Pkg, ops[np], fullTargs)
+	let failset = try failsOf(pb, op.Pkg, ops[np+1], fullTargs)
+	let r = try funcRef(pb, op.Pkg, op.Fn, fullTargs)
+	let d = newLocal(fb, rt)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
+	option.Some{Value: d}
+}
+
+// bareTrailingSrc is a Self-less member law calling a generic bare
+// operation explicitly (Echo[int]) and by inference (Echo(n + 1)) and a
+// trailing-block bare operation (With() { ... }).
+let bareTrailingSrc = "type Box {\n\tWith(f func() int) int,\n\tEcho[T](v T) T,\n\tlaw Holds(n int) { Echo[int](n) + Echo(n + 1) == With() { 2*n + 1 } },\n}\n\ntype Mem { bias int } implements Box\n\nfunc With(m Mem, f func() int) int { m.bias + try f() }\n\nfunc Echo[T](_ Mem, v T) T { v }\n"
+
+// BareMemberLawTrailingBlockAndGenericOpsRun: the law holds exactly when
+// the provider bias is 0 (Echo[int](n) + Echo(n+1) == 2n+1 and
+// With() { 2*n+1 } adds the bias). Kills mutant
+// 'fromcheck-barelaws-trailing-block-refused' (nblock forced to 0, so the
+// trailing-block call refuses) and any mutant dropping explicit or
+// inferred operation-own type arguments (the Echo instance then refuses
+// or calls the wrong instance).
+law BareMemberLawTrailingBlockAndGenericOpsRun(x int) {
+	let (mp, err) = bareTrailingProg()
+	assert err == ""
+	let prog = match mp {
+	case option.Some as pr:
+		pr.Value
+	case option.None:
+		assert false
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let held = interp.Run(&m, []interp.V{interp.IntV(0), interp.IntV(x)})
+	assert held.Kind == interp.RValue && held.V.N == 1
+	let mut m2 = interp.New(prog, 100000)
+	let broken = interp.Run(&m2, []interp.V{interp.IntV(1), interp.IntV(x)})
+	assert broken.Kind == interp.RValue && broken.V.N == 0
+	true
+}
+
+// bareFnOrLaw is the index of the function or law name of package at.
+func bareFnOrLaw(pb mut Pb, at int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	for i, f in d.K.Fns {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == name {
+			return i
+		}
+	}
+	refuse("no \(name)")
+}
+
+// bareTrailingProg lowers Holds at provider Mem behind an entry
+// (bias, n) bool that builds Mem{bias} and calls the law.
+func bareTrailingProg() (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", bareTrailingSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			// The checker leaves bare calls of a constraint-only role
+			// (a generic operation) untyped with a "needs a value"
+			// diagnostic; lowering them at a bound provider is
+			// bareOpCall's work, so only other diagnostics stop here.
+			let mut msgs = ""
+			for dg in r.Diagnostics {
+				if !strings.Contains(dg.Message, "needs a value") {
+					msgs = msgs + dg.Message + ";"
+				}
+			}
+			if msgs != "" {
+				return (option.None, "diag: \(msgs)")
+			}
+		}
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		if at < 0 {
+			return (option.None, "no m")
+		}
+		let lawFn = bareFnOrLaw(&pb, at, "Holds") catch { case Refused as rf: return (option.None, "law: \(rf.Why)") }
+		let withFn = bareFnOrLaw(&pb, at, "With") catch { case Refused as rf: return (option.None, "with: \(rf.Why)") }
+		let echoFn = bareFnOrLaw(&pb, at, "Echo") catch { case Refused as rf: return (option.None, "echo: \(rf.Why)") }
+		let d = typedAt(&pb, at) catch { case Refused as rf: return (option.None, "typed: \(rf.Why)") }
+		let memTy = typeIn(&pb, at, store.OperandsOf(d.S, d.K.Fns[withFn].Sig)[0], []int{}) catch { case Refused as rf: return (option.None, "mem: \(rf.Why)") }
+		BindSelf(&pb, memTy, Map[string, OpImpl]{"With": OpImpl{Pkg: at, Fn: withFn, Targs: []int{}}, "Echo": OpImpl{Pkg: at, Fn: echoFn, Targs: []int{}}})
+		let lawIdx = funcRef(&pb, at, lawFn, []int{}) catch { case Refused as rf: return (option.None, "lawref: \(rf.Why)") }
+		let withIdx = funcRef(&pb, at, withFn, []int{}) catch { case Refused as rf: return (option.None, "withref: \(rf.Why)") }
+		let echoIdx = funcRef(&pb, at, echoFn, []int{mir.TInt}) catch { case Refused as rf: return (option.None, "echoref: \(rf.Why)") }
+		let fitLaw = Func(&pb, at, lawFn, []int{}) catch { case Refused as rf: return (option.None, "lower law: \(rf.Why)") }
+		let withF = Func(&pb, at, withFn, []int{}) catch { case Refused as rf: return (option.None, "lower with: \(rf.Why)") }
+		let echoF = Func(&pb, at, echoFn, []int{mir.TInt}) catch { case Refused as rf: return (option.None, "lower echo: \(rf.Why)") }
+		pb.funcs[lawIdx] = mir.Func{..fitLaw, ByLayout: pb.funcs[lawIdx].ByLayout}
+		pb.funcs[withIdx] = mir.Func{..withF, ByLayout: pb.funcs[withIdx].ByLayout}
+		pb.funcs[echoIdx] = mir.Func{..echoF, ByLayout: pb.funcs[echoIdx].ByLayout}
+		drain(&pb) catch { case Refused as rf: return (option.None, "drain: \(rf.Why)") }
+		let entryIdx = pb.funcs.Len()
+		let entry = mir.Func{..mir.NewFunc("entry", 2, []int{mir.TInt, mir.TInt, memTy, mir.TBool}, mir.TBool, []int{}, []mir.Ins{
+			mir.Ins{..ins(mir.ORec, 2, -1, -1, -1), Xs: []int{0}},
+			mir.Ins{..ins(mir.OCall, 3, lawIdx, -1, -1), Xs: []int{2, 1}},
+			ins(mir.ORet, -1, 3, -1, -1),
+		}, 0), MutArgs: []bool{false, false}}
+		pb.funcs = pb.funcs.Append(entry)
+		let prog = finishProgram(&pb, entryIdx, []int{})
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify \(fi): \(errs[0])")
+			}
+		}
+		(option.Some{Value: prog}, "")
+	}
+}
+
+// bareOwnerOpCall is a member law's bare operation call when no Self is
+// bound (a run under a named context, ContextLawFunc): the operation of
+// the provider the law runs for, which under a context is the one the
+// context binds for the law's owner (types.md, Laws 10, Under a context).
+// It lowers as the capability call Owner.Op(args) does, on the capability
+// the checker charged the call to, the owner's, and on no other
+// capability in force that has an operation of that name. With the owner
+// bound neither as Self nor by the context, the call is refused by name.
+func bareOwnerOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.Name:
+	case _:
+		return option.None
+	}
+	match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, ce.Fun)) {
+	case bind.Declared as dc:
+		if fb.vars.Get(dense.Index(dc.At)) != option.None {
+			return option.None
+		}
+	case _:
+	}
+	let owner = match try barelawsOwnerOf(pb, fb) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		return option.None
+	}
+	let name = try text(pb, fb, ce.Fun)
+	let c = try capOf(pb, fb.pkg, owner)
+	if fb.caps.Get(c.key) == option.None {
+		return refuse("call: unresolved \(name): the law's owner \(c.name) is bound neither as Self nor by its context")
+	}
+	option.Some{Value: try capCall(pb, fb, n, ce, owner, name)}
+}
+
+// barelawsOwnerOf is the owner (SelfRole) of the member law fb lowers,
+// the declaration fb.pos names; none outside a member law.
+func barelawsOwnerOf(pb mut Pb, fb mut Fb) option.Option[dense.ID[store.TKey]] fails Refused {
+	let d = try typedOf(pb, fb)
+	for f in d.K.Fns {
+		match dense.Unpack(f.SelfRole) {
+		case option.Some as sr:
+			let def = pb.paths[fb.pkg] + "." + syntax.NameText(d.K.Parsed[f.File], f.Name)
+			if def != fb.pos.Def {
+				continue
+			}
+			let at = try declPos(pb, fb.pkg, f.File, f.Decl, def)
+			if at.File == fb.pos.File && at.Line == fb.pos.Line && at.Col == fb.pos.Col {
+				return option.Some{Value: sr.Value}
+			}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// BareOperationUnderAContextIsTheOwners: a member law's bare Next() under
+// a named context that binds two providers whose operation types both
+// declare Next and a law IsOne (the owner Counter's Next answers 1,
+// Other's 2) reads the owner's, in either binding order; under a context that does not bind
+// the owner the case is refused by name.
+//
+// Kills mutant 'fromcheck-bare-op-under-a-context-takes-any-capability-with-the-name'.
+law BareOperationUnderAContextIsTheOwners() {
+	let src = "type Other {\n\tNext() int,\n\n\tlaw IsOne() { Next() == 2 },\n}\n\ntype Counter {\n\tNext() int,\n\n\tlaw IsOne() { Next() == 1 },\n}\n\ntype One { n int } implements Counter\n\nfunc Next(o One) int { o.n + 1 }\n\ntype Two { n int } implements Other\n\nfunc Next(t Two) int { t.n + 2 }\n\nlet onOwnerFirst = context { Counter: One{n: 0}, Other: Two{n: 0} }\n\nlet onOtherFirst = context { Other: Two{n: 0}, Counter: One{n: 0} }\n\nlet onOtherOnly = context { Other: Two{n: 0} }\n\nfunc Main(argc int) int { argc }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let parsed = syntax.Parse(src)
+	if parsed.Failed {
+		return false
+	}
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: parsed}}}}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let res = modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false)
+		let first = barelawsUnder(res.Prog, "onOwnerFirst") catch { case Refused: return false }
+		let second = barelawsUnder(res.Prog, "onOtherFirst") catch { case Refused: return false }
+		let refused = barelawsUnder(res.Prog, "onOtherOnly") catch {
+		case Refused as r:
+			return first.Kind == interp.RValue && first.V.N != 0 && second.Kind == interp.RValue && second.V.N != 0 && strings.Contains(r.Why, "binds no m.Counter")
+		}
+		let _ = refused
+		false
+	}
+}
+
+// barelawsUnder runs Counter's law IsOne (the last IsOne of package m;
+// Other's is first) under its context name.
+func barelawsUnder(p load.Program, name string) interp.Result fails Refused {
+	let mut pb = NewPb(p, true)
+	let at = try pkgIndex(&pb, "m")
+	let d = try typedAt(&pb, at)
+	let mut lawFn = -1
+	for i, f in d.K.Fns {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == "IsOne" {
+			lawFn = i
+		}
+	}
+	if lawFn < 0 {
+		return refuse("no law IsOne")
+	}
+	let lf = try Func(&pb, at, lawFn, []int{})
+	let cf = try ContextLawFunc(&pb, at, name, at, lawFn, lf.Fails)
+	let mut lowered = Map[int, mir.Func]{}
+	for true {
+		let pend = DrainPending(&pb)
+		if pend.Len() == 0 {
+			break
+		}
+		for w in pend {
+			lowered = lowered.Put(w.At, try Func(&pb, w.Pkg, w.Fn, w.Targs))
+		}
+	}
+	let snap = try SnapshotWithInits(&pb)
+	let mut funcs = snap.Funcs
+	for fi in 0..funcs.Len() {
+		match lowered.Get(fi) {
+		case option.Some as lw:
+			funcs[fi] = lw.Value
+		case option.None:
+		}
+	}
+	let entry = funcs.Len()
+	funcs = funcs.Append(cf)
+	let mut m = interp.New(mir.Program{..snap, Funcs: funcs, Entry: entry}, 100000)
+	interp.Call(&m, entry, []interp.V{})
+}

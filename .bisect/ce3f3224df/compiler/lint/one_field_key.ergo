@@ -1,0 +1,52 @@
+import option
+import strings
+
+// oneFieldKey emits a one-field-key (L178) finding for the literal or
+// pattern s of a record of one field, shape, that writes the field's key,
+// `Some{Value: v}`, where the value alone says the same, `Some{v}`
+// (types.md, Structs 2). The record is the one the written type names,
+// `T`, `T[A]`, `pkg.T` or `pkg.T[A]`, among the records of the workspace,
+// the prelude and the std packages it imports (recordOf), so a map, an
+// operation type, a Go struct, an alias and a record of more fields are
+// never one; a literal that elides its type is not read. The fix deletes
+// the key and its colon. It reads source alone (CheckRecordLiterals).
+func oneFieldKey(s literalSite, shape recordShape, rel string, sev uint8, out mut []Finding) {
+	match s.one {
+	case option.Some{k}:
+		if shape.plain && shape.fields.Len() == 1 && shape.fields[0].name == k.key {
+			*out = (*out).Append(stampFinding("one-field-key", sev, Finding{
+				..EmptyFinding(),
+				File:    rel,
+				Offset:  k.at.at,
+				Length:  k.at.end - k.at.at,
+				Line:    k.at.line,
+				Column:  k.at.column,
+				Message: "the record has one field, so its value alone says \(k.key): write it without the key",
+				HasFix:  true,
+				Fix:     Fix{Rule: "one-field-key", InsertAt: k.at.at, Replace: k.at.end - k.at.at, Text: ""},
+			}))
+		}
+	case option.None:
+	}
+}
+
+let oneFieldKeySource = "type Id { Text string }\ntype Pair { A int, B int }\ntype Opt = Has { V int } | Nope {}\ntype Box[T] { Value T }\nfunc get(o Opt) int {\n\tmatch o {\n\tcase Has{V: v}:\n\t\tv\n\tcase Nope:\n\t\t0\n\t}\n}\nfunc f() int {\n\tlet id = Id{Text: \"x\"}\n\tlet p = Pair{A: 1, B: 2}\n\tlet b = Box[int]{Value: 3}\n\tlet m = Map[string, int]{\"k\": 1}\n\tlet _ = id\n\tlet _ = m\n\tget(Has{V: p.A + p.B}) + b.Value\n}\n"
+
+test OneFieldKeyFixRechecksClean {
+	let (diags, inp, ws) = sourceRuleInput(oneFieldKeySource)
+	assert diags == 0
+	let mut fs = []Finding{}
+	CheckRecordLiterals(inp, ws, SeverityWarning, SeverityOff, &fs)
+	let mut lines = []int{}
+	for f in SortFindings(fs) {
+		lines = lines.Append(f.Line)
+		assert f.HasFix && f.Code == "L178"
+	}
+	assert lines == []int{7, 14, 16, 20}
+	let fixed = fixedSource(oneFieldKeySource, fs)
+	assert strings.Contains(fixed, "case Has{v}:") && strings.Contains(fixed, "Id{\"x\"}") && strings.Contains(fixed, "Box[int]{3}") && strings.Contains(fixed, "get(Has{p.A + p.B})") && strings.Contains(fixed, "Pair{A: 1, B: 2}")
+	let (after, inp2, ws2) = sourceRuleInput(fixed)
+	let mut again = []Finding{}
+	CheckRecordLiterals(inp2, ws2, SeverityWarning, SeverityOff, &again)
+	assert after == 0 && again.Len() == 0
+}

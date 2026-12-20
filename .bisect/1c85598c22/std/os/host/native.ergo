@@ -1,0 +1,509 @@
+import bits
+import os
+import strconv
+import strings
+
+// The native bodies of the host calls live.ergo makes (native.externs):
+// os.Getpagesize is a c row (ergo_os_pagesize); Go's hostfs.Statfs and
+// hostfs.Getfsstat are the Ergo
+// bodies below, which live.ergo calls on both routes, so neither has a
+// row and no body names a Go type. statfsBody is the one statfs on both routes: live.ergo calls it,
+// over rawStatfs, the kernel's raw answer, and does Go's byte math itself.
+// getfsstatBody is the one getfsstat on both routes: over rawGetfsstat's
+// packed kernel words, which both twins return unshaped as rawStatfs
+// returns statfs's, and shapes itself below (scaling shared with
+// statfsBody), as hostfs.Getfsstat shapes GetfsstatRaw in Go.
+
+// statfsInfo is one volume's capacity in bytes, hostfs.StatfsInfo's
+// three counts: os/host holds its own record, so the bodies below name
+// no Go type and lower on the native route as on Go's.
+type statfsInfo { Total int64, Free int64, Available int64 }
+
+// mountStat is one mounted filesystem getfsstat reports, shaped, with
+// hostfs.MountStat's fields: os/host's own record, as statfsInfo is.
+type mountStat {
+	MountPoint string,
+	Source     string,
+	FSType     string,
+	DeviceID   string,
+	Options    []string,
+	Total      int64,
+	Free       int64,
+	Available  int64,
+}
+
+// rawStatfs is the statfs system call's raw answer for path: its blocks,
+// free and available blocks (the kernel's unsigned words), the byte size
+// of one block, and the errno, 0 on success.
+extern go github.com/cevr/ergo/runtime/v1.OSHostStatfs func rawStatfs(path string) (int64, int64, int64, int64, int)
+
+// statfsBody is hostfs.Statfs: the capacity in bytes of the volume that
+// holds path. It fails Unavailable with the host's text of the errno, the
+// text of Go's error. It takes std os's Host, a provider NewHost made
+// under Ambient, as the authority to call the host (std/fs's host bodies
+// take their Host the same way); the call reads nothing from it.
+func statfsBody(_ os.Host, path string) statfsInfo fails Unavailable {
+	let (blocks, bfree, bavail, unit, e) = rawStatfs(path)
+	try statfsOf(path, blocks, bfree, bavail, unit, e)
+}
+
+// statfsOf is the capacity rawStatfs(path) gives as its five results.
+func statfsOf(path string, blocks int64, bfree int64, bavail int64, unit int64, e int) statfsInfo fails Unavailable {
+	if e != 0 {
+		return Unavailable{Target: path, Reason: os.ErrnoText(e)}
+	}
+	statfsBytes(blocks, bfree, bavail, unit)
+}
+
+// statfsBytes is hostfs.Statfs's byte math over a raw answer: nothing
+// when the block size is not positive, else each count times it, as
+// unsigned words, saturating at the largest int64.
+func statfsBytes(blocks int64, bfree int64, bavail int64, unit int64) statfsInfo {
+	if unit <= int64(0) {
+		return statfsInfo{Total: int64(0), Free: int64(0), Available: int64(0)}
+	}
+	statfsInfo{Total: scaled(blocks, unit), Free: scaled(bfree, unit), Available: scaled(bavail, unit)}
+}
+
+// scaled is n blocks of unit bytes (n the kernel's unsigned word), or the
+// largest int64 when the product passes it.
+func scaled(n int64, unit int64) int64 {
+	let u = uint64(unit)
+	let w = bits.Unsigned64(n)
+	if w <= uint64(9223372036854775807)/u {
+		return int64(w * u)
+	}
+	int64(9223372036854775807)
+}
+
+// rawGetfsstat is the getfsstat call's packed kernel words: per
+// mounted filesystem three strings (mount point, source device, fs
+// type) and seven int64 words (flags, block size, blocks, free blocks,
+// available blocks, file system id words), both flat so entry i's
+// strings are texts[3*i..] and its words are counts[7*i..], and the
+// errno, 0 on success (ENOSYS off Darwin).
+extern go github.com/cevr/ergo/runtime/v1.OSHostGetfsstat func rawGetfsstat() ([]string, []int64, int)
+
+// getfsstatBody is hostfs.Getfsstat: the mounted filesystems the
+// getfsstat call reports, shaped from its kernel words, or the errno's
+// text as the failure (ENOSYS off Darwin, as Go's body there; Linux
+// reads /proc/self/mountinfo instead). Its std os Host is the authority
+// to call the host, as statfsBody's is.
+func getfsstatBody(_ os.Host) []mountStat fails Unavailable {
+	let (texts, counts, e) = rawGetfsstat()
+	try mountStatsOf(texts, counts, e)
+}
+
+// mountFlagBits and mountFlagWords are the mount flags' options as
+// data, in hostfs.Getfsstat's order (Darwin <sys/mount.h>: MNT_SYNCHRONOUS
+// 0x00000002, MNT_NOEXEC 0x00000004, MNT_NOSUID 0x00000008, MNT_NODEV
+// 0x00000010, MNT_LOCAL 0x00001000, MNT_ROOTFS 0x00004000, MNT_DONTBROWSE
+// 0x00100000, MNT_AUTOMOUNTED 0x00400000; bit 0, MNT_RDONLY, alone
+// decides "ro" over "rw").
+let mountFlagBits = []uint64{2, 4, 8, 16, 4096, 16384, 1048576, 4194304}
+let mountFlagWords = []string{"sync", "noexec", "nosuid", "nodev", "local", "rootfs", "dontbrowse", "automounted"}
+
+// mountStatsOf is the MountStat list rawGetfsstat's packed kernel words
+// describe, shaped as hostfs.Getfsstat shapes GetfsstatRaw: entry i's
+// names from its three strings; its Total, Free and Available from
+// statfsBytes, the statfs body's scaling shared, with Free and
+// Available clamped to the total; its Options from the flags word by
+// the table above; its DeviceID from the two file system id words in
+// decimal. A packed answer that is not whole entries fails ENOSYS,
+// getfsstatFailure's text.
+func mountStatsOf(texts []string, counts []int64, e int) []mountStat fails Unavailable {
+	if e != 0 {
+		return Unavailable{Target: "getfsstat", Reason: os.ErrnoText(e)}
+	}
+	if texts.Len()%3 != 0 || counts.Len()%7 != 0 || texts.Len()/3 != counts.Len()/7 {
+		return getfsstatFailure()
+	}
+	let mut out = []mountStat{}
+	for i in 0..texts.Len()/3 {
+		let j = i * 3
+		let k = i * 7
+		let info = statfsBytes(counts[k+2], counts[k+3], counts[k+4], counts[k+1])
+		let flags = bits.Unsigned64(counts[k])
+		let mut options = []string{if flags&uint64(1) != 0 { "ro" } else { "rw" }}
+		for o in 0..mountFlagBits.Len() {
+			if flags&mountFlagBits[o] != 0 {
+				options = options.Append(mountFlagWords[o])
+			}
+		}
+		let free = if info.Free > info.Total { info.Total } else { info.Free }
+		let avail = if info.Available > info.Total { info.Total } else { info.Available }
+		let deviceID = uintText(bits.Unsigned64(counts[k+5])) + ":" + uintText(bits.Unsigned64(counts[k+6]))
+		out = out.Append(mountStat{
+			MountPoint: texts[j],
+			Source:     texts[j+1],
+			FSType:     texts[j+2],
+			DeviceID:   deviceID,
+			Options:    options,
+			Total:      info.Total,
+			Free:       free,
+			Available:  avail,
+		})
+	}
+	out
+}
+
+// uintText is n in decimal, as strconv.FormatUint(n, 10) gives it.
+func uintText(n uint64) string {
+	if n == uint64(0) {
+		return "0"
+	}
+	let mut digits = []byte{}
+	let mut v = n
+	for v > uint64(0) {
+		digits = digits.Append(byte(48 + int(v%uint64(10))))
+		v = v / uint64(10)
+	}
+	let mut out = []byte{}
+	for i in 0..digits.Len() {
+		out = out.Append(digits[digits.Len()-1-i])
+	}
+
+	out.Text()
+}
+
+// MountStatsOfShapes: mountStatsOf shapes synthetic packed kernel words
+// as hostfs.Getfsstat shapes GetfsstatRaw, for the drawn words and the
+// fixed edges. Entry "/clamp" has free and available above the total
+// (9 and 7 blocks of 4096 over 2 blocks), every flag-table bit set plus
+// an unknown bit (542134303 = bits 0,1,2,3,4,12,14,20,22 and 29), and
+// file system id words 0 and the largest uint32: it shapes to total,
+// free and available all 8192, options exactly the table's words after
+// "ro", device id "0:4294967295". Entry "/big" has a block count whose
+// product passes the largest int64 (2^62 blocks of 4): its total
+// saturates there, free is 4, available 0, options ["rw"], device id
+// "16777235:26". The drawn entry's counts scale by refScaled, the
+// 128-bit reference, and clamp to its total (a block size of zero or
+// less gives zeroes, as statfsBytes does); its options and device id
+// are the flags words and strconv.FormatUint of the id words.
+law MountStatsOfShapes(blocks int64, free int64, avail int64, unit int64, flags int64, fsid0 int64, fsid1 int64, pick uint8) {
+	let texts = []string{"/clamp", "dev0", "apfs", "/big", "dev1", "apfs", "/drawn", "dev2", "apfs"}
+	let units = []int64{unit, int64(0), int64(-1), int64(1), int64(4096), int64(9223372036854775807)}
+	let u = units[int(pick)%units.Len()]
+	let counts = []int64{
+		int64(542134303), int64(4096), int64(2), int64(9), int64(7), int64(0), int64(4294967295),
+		int64(0), int64(4), int64(4611686018427387904), int64(1), int64(0), int64(16777235), int64(26),
+		flags, u, blocks, free, avail, fsid0, fsid1,
+	}
+	let got = mountStatsOf(texts, counts, 0) catch {
+	case Unavailable:
+		return false
+	}
+	if got.Len() != 3 {
+		return false
+	}
+	let clamped = got[0]
+	if clamped.MountPoint != "/clamp" || clamped.Source != "dev0" || clamped.FSType != "apfs" {
+		return false
+	}
+	if clamped.Total != int64(8192) || clamped.Free != int64(8192) || clamped.Available != int64(8192) {
+		return false
+	}
+	if clamped.DeviceID != "0:4294967295" {
+		return false
+	}
+	let wantOptions = []string{"ro", "sync", "noexec", "nosuid", "nodev", "local", "rootfs", "dontbrowse", "automounted"}
+	if clamped.Options.Len() != wantOptions.Len() {
+		return false
+	}
+	for o in 0..wantOptions.Len() {
+		if clamped.Options[o] != wantOptions[o] {
+			return false
+		}
+	}
+	let big = got[1]
+	if big.Total != int64(9223372036854775807) || big.Free != int64(4) || big.Available != int64(0) {
+		return false
+	}
+	if big.DeviceID != "16777235:26" || big.Options.Len() != 1 || big.Options[0] != "rw" {
+		return false
+	}
+	let drawn = got[2]
+	if drawn.MountPoint != "/drawn" || drawn.Source != "dev2" || drawn.FSType != "apfs" {
+		return false
+	}
+	if u <= int64(0) {
+		if drawn.Total != int64(0) || drawn.Free != int64(0) || drawn.Available != int64(0) {
+			return false
+		}
+	} else {
+		let total = refScaled(blocks, u)
+		let freeWide = refScaled(free, u)
+		let availWide = refScaled(avail, u)
+		let wantFree = if freeWide > total { total } else { freeWide }
+		let wantAvail = if availWide > total { total } else { availWide }
+		if drawn.Total != total || drawn.Free != wantFree || drawn.Available != wantAvail {
+			return false
+		}
+	}
+	if drawn.DeviceID != strconv.FormatUint(bits.Unsigned64(fsid0), 10)+":"+strconv.FormatUint(bits.Unsigned64(fsid1), 10) {
+		return false
+	}
+	let dflags = bits.Unsigned64(flags)
+	let mut wantDrawn = []string{if dflags&uint64(1) != 0 { "ro" } else { "rw" }}
+	if dflags&uint64(2) != 0 {
+		wantDrawn = wantDrawn.Append("sync")
+	}
+	if dflags&uint64(4) != 0 {
+		wantDrawn = wantDrawn.Append("noexec")
+	}
+	if dflags&uint64(8) != 0 {
+		wantDrawn = wantDrawn.Append("nosuid")
+	}
+	if dflags&uint64(16) != 0 {
+		wantDrawn = wantDrawn.Append("nodev")
+	}
+	if dflags&uint64(4096) != 0 {
+		wantDrawn = wantDrawn.Append("local")
+	}
+	if dflags&uint64(16384) != 0 {
+		wantDrawn = wantDrawn.Append("rootfs")
+	}
+	if dflags&uint64(1048576) != 0 {
+		wantDrawn = wantDrawn.Append("dontbrowse")
+	}
+	if dflags&uint64(4194304) != 0 {
+		wantDrawn = wantDrawn.Append("automounted")
+	}
+	if drawn.Options.Len() != wantDrawn.Len() {
+		return false
+	}
+	for o in 0..wantDrawn.Len() {
+		if drawn.Options[o] != wantDrawn[o] {
+			return false
+		}
+	}
+	true
+}
+
+// getfsstatFailure is getfsstatBody's failure: ENOSYS's text, Go's
+// syscall.ENOSYS on this OS.
+func getfsstatFailure() Unavailable {
+	Unavailable{Target: "getfsstat", Reason: os.ErrnoText(if os.Current().OS == "darwin" { 78 } else { 38 })}
+}
+
+// statfsCheck is StatfsHoldsBelowTheCaseFolder's verdict: what statfs
+// answered below the case folder, as text. Its work (checkStatfsFolder)
+// needs the test's ambient; the law reads the verdict.
+type statfsCheck {
+	StatfsTexts() (string, string, string),
+	// StatfsHoldsBelowTheCaseFolder: two reads below the case folder agree
+	// on the total, free and available lie within it, a missing path fails
+	// with ENOENT's text, and Getfsstat fails with ENOSYS's text. No law
+	// compares with Go's answer (a law holds no Ambient); the page size's
+	// evidence is the agreement program hostpagesize (native.laws).
+	law StatfsHoldsBelowTheCaseFolder() {
+		let (first, second, missing) = statfsCheck.StatfsTexts()
+		assert first == second && strings.HasPrefix(first, "ok ") && strings.HasSuffix(first, " within")
+		assert missing == "Unavailable no such file or directory"
+		if os.Current().OS != "darwin" {
+			assert getfsstatFailure().Reason == "function not implemented"
+		}
+		true
+	},
+}
+
+type statfsVerdict { first string, second string, missing string } implements statfsCheck
+
+func StatfsTexts(v statfsVerdict) (string, string, string) { (v.first, v.second, v.missing) }
+
+let onStatfsFolder = context needs TestAmbient {
+	statfsCheck: checkStatfsFolder(),
+}
+
+// checkStatfsFolder reads statfs of the case folder twice and of a path
+// below it that is not there.
+func checkStatfsFolder() statfsVerdict needs TestAmbient {
+	let dir = TestFolder()
+	statfsVerdict{first: statfsText(dir), second: statfsText(dir), missing: statfsText(dir + "/nonexistent-loop-probe-x")}
+}
+
+func statfsText(path string) string needs TestAmbient {
+	let (blocks, bfree, bavail, unit, e) = rawStatfs(path)
+	let i = statfsOf(path, blocks, bfree, bavail, unit, e) catch {
+	case Unavailable as u:
+		return "Unavailable \(u.Reason)"
+	}
+	let within = i.Total > int64(0) && i.Free >= int64(0) && i.Available >= int64(0) && i.Free <= i.Total && i.Available <= i.Total
+	"ok \(i.Total)" + if within { " within" } else { " outside" }
+}
+
+// mountCheck is DarwinMountsAgreeWithReference's verdict: getfsstatBody's
+// shaped list and the Go binding's shaped list, each as text —
+// "mountpoint|type|deviceid|options|total|free|available" per entry,
+// ";" between, or the failure's "Unavailable " text. Its work
+// (checkDarwinMounts) needs the test's ambient; the law reads the
+// verdict.
+type mountCheck {
+	MountTexts() (string, string),
+	// DarwinMountsAgreeWithReference: on Darwin the native body's shaped mount
+	// list is the Go binding's, "/" is among its mount points, and the
+	// pick-drawn entry is a whole shaped entry. Off Darwin both answers
+	// are the typed ENOSYS failure, which the law asserts there
+	// ("Unavailable function not implemented") rather than passing
+	// vacuously; Linux reads /proc/self/mountinfo instead of getfsstat.
+	law DarwinMountsAgreeWithReference(pick uint8) {
+		let (native, gos) = mountCheck.MountTexts()
+		assert native == gos
+		if os.Current().OS != "darwin" {
+			assert native == "Unavailable function not implemented"
+			return true
+		}
+		let entries = strings.Split(native, ";")
+		let at = entries[int(pick)%entries.Len()]
+		assert strings.Contains(at, "|") && strings.Contains(native, "/|")
+		true
+	},
+}
+
+type mountVerdict { native string, gos string } implements mountCheck
+
+func MountTexts(v mountVerdict) (string, string) { (v.native, v.gos) }
+
+let onDarwinMounts = context needs TestAmbient {
+	mountCheck: checkDarwinMounts(),
+}
+
+// checkDarwinMounts reads the packed kernel words once and shapes that
+// one snapshot both ways: free space moves between two getfsstat calls
+// (measured in round 2: the Data volume's free bytes differed), so two
+// calls would compare different moments, not two shapings.
+func checkDarwinMounts() mountVerdict needs TestAmbient {
+	let (texts, counts, e) = rawGetfsstat()
+	mountVerdict{native: darwinMountsText(texts, counts, e), gos: goMountsText(texts, counts, e)}
+}
+
+// darwinMountsText is getfsstatBody's answer as text, over the raw
+// extern and mountStatsOf as statfsText reads rawStatfs: a test holds
+// TestAmbient, never Ambient, so it cannot call the needs-Ambient body
+// (S102), and a context needing Ambient is skipped by a law case
+// ("context onDarwinMounts needs {Ambient} ... a law case does not
+// provide" — measured in round 2's first check). Both sides therefore
+// shape the packed words the Go twin packs from hostfs.GetfsstatRaw;
+// the Go side shapes them by referenceMounts, written independently
+// of mountStatsOf, so the law holds the body's shaping to a second
+// shaping of the same kernel words on both routes.
+func darwinMountsText(texts []string, counts []int64, e int) string {
+	let mounts = mountStatsOf(texts, counts, e) catch {
+	case Unavailable as u:
+		return "Unavailable " + u.Reason
+	}
+	mountsText(mounts)
+}
+
+func goMountsText(texts []string, counts []int64, e int) string {
+	if e != 0 {
+		return "Unavailable " + os.ErrnoText(e)
+	}
+	if texts.Len()%3 != 0 || counts.Len()%7 != 0 || texts.Len()/3 != counts.Len()/7 {
+		return "Unavailable " + getfsstatFailure().Reason
+	}
+	mountsText(referenceMounts(texts, counts))
+}
+
+// referenceMounts is hostfs.Getfsstat's shaping of the packed kernel
+// words written a second way, as refScaled writes statfsBytes a second
+// way: counts by bits.Mul64 (saturating at the largest int64, 0 for a
+// zero factor), free and available clamped to the total, options by
+// the flags with each bit named inline, device id by
+// strconv.FormatUint. It shares no helper with mountStatsOf beyond
+// reading the same packed words, so a shaping error in either shows.
+func referenceMounts(texts []string, counts []int64) []mountStat {
+	let mut out = []mountStat{}
+	for i in 0..texts.Len()/3 {
+		let j = i * 3
+		let k = i * 7
+		let total = refScaled(counts[k+2], counts[k+1])
+		let freeWide = refScaled(counts[k+3], counts[k+1])
+		let availWide = refScaled(counts[k+4], counts[k+1])
+		let free = if freeWide > total { total } else { freeWide }
+		let avail = if availWide > total { total } else { availWide }
+		let flags = bits.Unsigned64(counts[k])
+		let mut options = []string{if flags&uint64(1) != 0 { "ro" } else { "rw" }}
+		if flags&uint64(2) != 0 {
+			options = options.Append("sync")
+		}
+		if flags&uint64(4) != 0 {
+			options = options.Append("noexec")
+		}
+		if flags&uint64(8) != 0 {
+			options = options.Append("nosuid")
+		}
+		if flags&uint64(16) != 0 {
+			options = options.Append("nodev")
+		}
+		if flags&uint64(4096) != 0 {
+			options = options.Append("local")
+		}
+		if flags&uint64(16384) != 0 {
+			options = options.Append("rootfs")
+		}
+		if flags&uint64(1048576) != 0 {
+			options = options.Append("dontbrowse")
+		}
+		if flags&uint64(4194304) != 0 {
+			options = options.Append("automounted")
+		}
+		let deviceID = strconv.FormatUint(bits.Unsigned64(counts[k+5]), 10) + ":" + strconv.FormatUint(bits.Unsigned64(counts[k+6]), 10)
+		out = out.Append(mountStat{
+			MountPoint: texts[j],
+			Source:     texts[j+1],
+			FSType:     texts[j+2],
+			DeviceID:   deviceID,
+			Options:    options,
+			Total:      total,
+			Free:       free,
+			Available:  avail,
+		})
+	}
+	out
+}
+
+// mountsText is one shaped entry per mount, ";" between: mount point,
+// fs type, device id, comma-joined options, total, free and available
+// bytes, "|" between the fields.
+func mountsText(mounts []mountStat) string {
+	let mut out = ""
+	for m in mounts {
+		if out != "" {
+			out = out + ";"
+		}
+		let mut opts = ""
+		for o in m.Options {
+			if opts != "" {
+				opts = opts + ","
+			}
+			opts = opts + o
+		}
+		out = out + m.MountPoint + "|" + m.FSType + "|" + m.DeviceID + "|" + opts + "|" + uintText(bits.Unsigned64(m.Total)) + "|" + uintText(bits.Unsigned64(m.Free)) + "|" + uintText(bits.Unsigned64(m.Available))
+	}
+	out
+}
+
+// StatfsBytesMatchReference: statfsBytes gives each count times the block
+// size as a 128-bit product (bits.Mul64) gives it when that fits an int64,
+// else the largest int64, and nothing at all for a block size of zero or
+// less; for drawn counts and sizes and for the edges (a count past the
+// largest int64, products at and past it).
+law StatfsBytesMatchReference(blocks int64, unit int64, pick uint8) {
+	let units = []int64{unit, int64(0), int64(-1), int64(1), int64(4096), int64(9223372036854775807)}
+	let counts = []int64{blocks, int64(-1), int64(0), int64(2251799813685247), int64(2251799813685248)}
+	let u = units[int(pick)%units.Len()]
+	let n = counts[int(pick/uint8(8))%counts.Len()]
+	let got = statfsBytes(n, blocks, unit, u)
+	if u <= int64(0) {
+		assert got.Total == int64(0) && got.Free == int64(0) && got.Available == int64(0)
+		return true
+	}
+	assert got.Total == refScaled(n, u) && got.Free == refScaled(blocks, u) && got.Available == refScaled(unit, u)
+	true
+}
+
+func refScaled(n int64, unit int64) int64 {
+	let (hi, lo) = bits.Mul64(bits.Unsigned64(n), uint64(unit))
+	if hi != uint64(0) || lo > uint64(9223372036854775807) { int64(9223372036854775807) } else { int64(lo) }
+}

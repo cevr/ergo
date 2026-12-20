@@ -1,0 +1,41 @@
+// The typer rules range bounds, assert and a law's explicit return
+// hold in Ergo, each beside its nearest accepted program: the refused
+// range and assert carry their diagnostic, and a law's return of an
+// error value escapes as a failure (isErrorReturnOpt) where the same
+// value as the tail, or a non-error return, ends in a bool. These kill
+// range-bound-message, r2-assert-non-bool-admitted and
+// r2-law-error-return-flagged, formerly held only by Go's
+// internal/selfhostcheck:TestCompilerCheckAgrees.
+
+import strings
+
+// RangeUpperBoundMisfitCarriesItsDiagnostic: a range bound bad of
+// another basic type than lo is S108 at the range, naming both types
+// (loops.go rangeExpr; operandMismatch carried by misfit at b.Y: a
+// blank message is no diagnostic), where lo..hi of int passes.
+law RangeUpperBoundMisfitCarriesItsDiagnostic(n int) {
+	let (bad, msg) = if n%2 == 0 {
+		("string", "mismatched types int and string")
+	} else {
+		("bool", "mismatched types int and bool")
+	}
+	let src = "func f(lo int, bad " + bad + ") int {\n\tfor i in lo..bad {\n\t\t_ = i\n\t}\n\t0\n}\n"
+	typerDiags(src) == "\(strings.Index(src, "lo..bad")) S108 \(msg)" && typerDiags("func f(lo int, hi int) int {\n\tfor i in lo..hi {\n\t\t_ = i\n\t}\n\t0\n}\n") == ""
+}
+
+// AssertRequiresBoolAndLawsRejectErrorReturn: assert x of int in a
+// law is S108 assert takes a bool, not int, where assert b passes;
+// a law returning an error value escapes as a failure where the same
+// value as the tail, a value of a type no fails row names, or an int
+// return is a law body ending in a non-bool, and a bool return passes.
+law AssertRequiresBoolAndLawsRejectErrorReturn(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	let badAssert = pad + "law L(x int) {\n\tassert x\n\ttrue\n}\n"
+	let goodAssert = pad + "law L(b bool) {\n\tassert b\n\ttrue\n}\n"
+	let errPre = "type E { Code int }\nfunc h() int fails E { 0 }\n"
+	let errRet = pad + errPre + "law L(n int) {\n\treturn E{Code: n}\n}\n"
+	let errTail = pad + errPre + "law L(n int) {\n\tE{Code: n}\n}\n"
+	let plainRet = "type E { Code int }\nlaw L(n int) {\n\treturn E{Code: n}\n}\n"
+	let intRet = "law L(n int) {\n\treturn n\n}\n"
+	typerDiags(badAssert) == "\(strings.Index(badAssert, "assert x") + 7) S108 assert takes a bool, not int" && typerDiags(goodAssert) == "" && typerDiags(errRet) == "" && typerDiags(errTail) == "\(strings.Index(errTail, "E{Code")) S108 a law's body ends in a bool, not E" && typerDiags(plainRet) == "\(strings.Index(plainRet, "E{Code")) S108 a law's body ends in a bool, not E" && typerDiags("law L(b bool) {\n\treturn b\n}\n") == "" && typerDiags(intRet) == "\(strings.Index(intRet, "return n") + 7) S108 a law's body ends in a bool, not int"
+}

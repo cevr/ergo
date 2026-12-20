@@ -1,0 +1,1317 @@
+// Package url is URLs as Go's net/url reads and writes them (STD-SURVEY
+// SM2; docs/spec/stdlib.md, url): Parse, Text and Resolve, the escapes,
+// and the query codec std http and ui share (ParseQuery, EncodeQuery).
+// Parse and Text give Go's url.Parse and URL.String for every input, held
+// by lower TestStdURLMatchesGo against Go's own package. A URL is a value
+// whose fields are pieces of the text Parse read: a part with no escape
+// is that span of the input, so Parse makes no copy and allocates nothing
+// when the text has no %XX escape. Effect's Url module wraps the platform
+// URL class (WHATWG); this package follows Go's RFC 3986 reading instead,
+// the one std http serves by.
+
+import option
+import strconv
+import strings
+import utf8
+
+// Userinfo is a URL's user: a name and, when HasPassword, a password,
+// both unescaped.
+type Userinfo { Username string, Password string, HasPassword bool }
+
+// URL is Go's url.URL as a value. Path, Fragment and the user are
+// unescaped; RawPath and RawFragment hold the text as written when it is
+// not the default escaping of Path or Fragment (EscapedPath, Text), and
+// "" otherwise. RawQuery is the query as written, without the '?'.
+// ForceQuery is a '?' with no query after it. OmitHost is a scheme
+// followed by a path with no "//" (Text writes no empty authority).
+type URL {
+	Scheme      string,
+	Opaque      string,
+	User        option.Option[Userinfo],
+	Host        string,
+	Path        string,
+	RawPath     string,
+	RawQuery    string,
+	Fragment    string,
+	RawFragment string,
+	ForceQuery  bool,
+	OmitHost    bool,
+}
+
+// Malformed is a text Parse refuses: Text is Go's *url.Error text,
+// `parse "URL": reason`.
+type Malformed { URL string, Reason string }
+
+// MalformedText is the text of m, as Go's url.Error prints it.
+func MalformedText(m Malformed) string { "parse " + strconv.Quote(m.URL) + ": " + m.Reason }
+
+// bad is a parse step's refusal, its reason as Go words it.
+type bad { Reason string }
+
+// The escape modes of Go's net/url (encoding_table.go): bit k of a byte's
+// mask says that the byte stands for itself in mode k; the top bit says it
+// is a hex digit.
+let pathMode = 1
+let segmentMode = 2
+let hostMode = 4
+let zoneMode = 8
+let userMode = 16
+let queryMode = 32
+let fragmentMode = 64
+let hexBit = 128
+
+// masks is Go's table, one byte per byte value (generated from Go 1.27's
+// net/url encoding_table.go).
+let masks = []byte{
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x4c, 0x0c, 0x00, 0x5f, 0x00, 0x5f, 0x0c, 0x4c, 0x4c, 0x4c, 0x5f, 0x5d, 0x7f, 0x7f, 0x41,
+	0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x4f, 0x5d, 0x0c, 0x5f, 0x0c, 0x40,
+	0x43, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x0c, 0x00, 0x0c, 0x00, 0x7f,
+	0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f,
+	0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x00, 0x00, 0x00, 0x7f, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+}
+
+func mask(c byte) int { int(masks[int(c)]) }
+
+func ishex(c byte) bool { mask(c)&hexBit != 0 }
+
+func unhex(c byte) byte { 9*(c>>6) + (c & 15) }
+
+func shouldEscape(c byte, mode int) bool { mask(c)&mode == 0 }
+
+// unescape is Go's unescape(s, mode): each %XX its byte, a '+' a space in
+// a query, and s itself, no copy, when it holds neither.
+func unescape(s string, mode int) string fails bad {
+	let mut n = 0
+	let mut plus = false
+	let mut i = 0
+	for i < s.Len() {
+		let c = s[i]
+		if c == '%' {
+			n = n + 1
+			if i+2 >= s.Len() || !ishex(s[i+1]) || !ishex(s[i+2]) {
+				let rest = s[i:s.Len()]
+				return bad{Reason: "invalid URL escape " + strconv.Quote(if rest.Len() > 3 { rest[0:3] } else { rest })}
+			}
+			if mode == hostMode && unhex(s[i+1]) < 8 && s[i:i+3] != "%25" {
+				return bad{Reason: "invalid URL escape " + strconv.Quote(s[i:i+3])}
+			}
+			if mode == zoneMode {
+				let v = unhex(s[i+1])<<4 | unhex(s[i+2])
+				if s[i:i+3] != "%25" && v != ' ' && shouldEscape(v, hostMode) {
+					return bad{Reason: "invalid URL escape " + strconv.Quote(s[i:i+3])}
+				}
+			}
+			i = i + 3
+		} else if c == '+' {
+			plus = mode == queryMode
+			i = i + 1
+		} else {
+			if (mode == hostMode || mode == zoneMode) && c < 0x80 && shouldEscape(c, mode) {
+				return bad{Reason: "invalid character " + strconv.Quote(s[i:i+1]) + " in host name"}
+			}
+			i = i + 1
+		}
+	}
+	if n == 0 && !plus {
+		return s
+	}
+	let space = if mode == queryMode { byte(32) } else { byte(43) }
+	let mut b = strings.NewBuilder()
+	let mut j = 0
+	for j < s.Len() {
+		let c = s[j]
+		if c == '%' {
+			b.WriteByte(unhex(s[j+1])<<4 | unhex(s[j+2]))
+			j = j + 3
+		} else if c == '+' {
+			b.WriteByte(space)
+			j = j + 1
+		} else {
+			b.WriteByte(c)
+			j = j + 1
+		}
+	}
+	b.String()
+}
+
+// escape is Go's escape(s, mode): each byte that does not stand for
+// itself in mode as %XX (upper case), a space as '+' in a query, and s
+// itself, no copy, when every byte stands for itself.
+func escape(s string, mode int) string {
+	let mut spaces = 0
+	let mut hexes = 0
+	for i in 0..s.Len() {
+		let c = s[i]
+		if shouldEscape(c, mode) {
+			if c == ' ' && mode == queryMode {
+				spaces = spaces + 1
+			} else {
+				hexes = hexes + 1
+			}
+		}
+	}
+	if spaces == 0 && hexes == 0 {
+		return s
+	}
+	let digits = "0123456789ABCDEF"
+	let mut b = strings.NewBuilder()
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c == ' ' && mode == queryMode {
+			b.WriteByte('+')
+		} else if shouldEscape(c, mode) {
+			b.WriteByte('%')
+			b.WriteByte(digits[int(c>>4)])
+			b.WriteByte(digits[int(c&15)])
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	b.String()
+}
+
+// QueryEscape is s escaped for a query component, as Go's
+// url.QueryEscape: a space is '+'.
+func QueryEscape(s string) string { escape(s, queryMode) }
+
+// PathEscape is s escaped for one path segment, as Go's url.PathEscape.
+func PathEscape(s string) string { escape(s, segmentMode) }
+
+// PathEscapeWritesSegmentBytes: PathEscape writes each byte outside the
+// segment's plain set as %XX, a space as %20 (not the query form's '+'),
+// and Unescape reads it back to s.
+law PathEscapeWritesSegmentBytes(s string) {
+	let e = PathEscape(s)
+	let mut plain = true
+	for i in 0..e.Len() {
+		plain = plain && (e[i] == '%' || !shouldEscape(e[i], segmentMode))
+	}
+	PathEscape("a b/c") == "a%20b%2Fc" && QueryEscape("a b") == "a+b" && Unescape(e) == s && plain
+}
+
+// Escape is s with every byte outside RFC 3986's unreserved set (letters,
+// digits, '-', '.', '_', '~') as %XX in upper case, a space as %20: the
+// form JavaScript's encodeURIComponent gives, less its unescaped
+// "!*'()". It is QueryEscape with a space as %20, not '+'.
+func Escape(s string) string { strings.ReplaceAll(QueryEscape(s), "+", "%20") }
+
+// Unescape is s with each %XX its byte, leniently: a '%' not followed by
+// two hex digits stays as written, and a '+' stays '+'. PathUnescape is
+// the strict one, which fails on such a '%'.
+func Unescape(s string) string {
+	if !strings.Contains(s, "%") {
+		return s
+	}
+	let mut b = strings.NewBuilder()
+	let mut i = 0
+	for i < s.Len() {
+		let c = s[i]
+		if c == '%' && i+2 < s.Len() && ishex(s[i+1]) && ishex(s[i+2]) {
+			b.WriteByte(unhex(s[i+1])<<4 | unhex(s[i+2]))
+			i = i + 3
+		} else {
+			b.WriteByte(c)
+			i = i + 1
+		}
+	}
+	b.String()
+}
+
+// UnescapeInvertsEscape: Unescape takes Escape's text back to s, and
+// Escape writes only unreserved bytes and escapes.
+law UnescapeInvertsEscape(s string) {
+	let e = Escape(s)
+	let mut plain = true
+	for i in 0..e.Len() {
+		plain = plain && (e[i] == '%' || !shouldEscape(e[i], queryMode))
+	}
+	Unescape(e) == s && plain && Escape("/ ~") == "%2F%20~"
+}
+
+// UnescapeKeepsBadEscapes: a '%' with no two hex digits after it stays.
+law UnescapeKeepsBadEscapes(s string) {
+	Unescape(s+"%") == Unescape(s)+"%" && Unescape("%zz"+s) == "%zz"+Unescape(s) && Unescape("%4a+") == "J+"
+}
+
+// QueryUnescape is Go's url.QueryUnescape: '+' is a space.
+func QueryUnescape(s string) string fails Malformed {
+	unescape(s, queryMode) catch {
+	case bad as b:
+		return Malformed{URL: s, Reason: b.Reason}
+	}
+}
+
+// PathUnescape is Go's url.PathUnescape: '+' stays '+'.
+func PathUnescape(s string) string fails Malformed {
+	unescape(s, segmentMode) catch {
+	case bad as b:
+		return Malformed{URL: s, Reason: b.Reason}
+	}
+}
+
+// Parse is Go's url.Parse(s): a scheme, an authority after "//", a path,
+// a query after '?' and a fragment after '#', each unescaped where Go
+// unescapes it, or Malformed with Go's reason.
+func Parse(s string) URL fails Malformed {
+	let h = strings.IndexByte(s, '#')
+	let head = if h < 0 { s } else { s[0:h] }
+	let u = parse(head) catch {
+	case bad as b:
+		return Malformed{URL: head, Reason: b.Reason}
+	}
+	if h < 0 || h == s.Len()-1 {
+		return u
+	}
+	let raw = s[h+1 : s.Len()]
+	let f = unescape(raw, fragmentMode) catch {
+	case bad as b:
+		return Malformed{URL: s, Reason: b.Reason}
+	}
+	URL{..u, Fragment: f, RawFragment: if escape(f, fragmentMode) == raw { "" } else { raw }}
+}
+
+// ParseKeepsRawPath: a path written in any escaping other than Go's default
+// keeps its text in RawPath, Path is its decoded form, and Text writes the
+// written text back.
+law ParseKeepsRawPath(s string) {
+	let raw = "/a%2fb/" + Escape(s)
+	let u = Parse(raw) catch {
+	case Malformed:
+		return false
+	}
+	let plain = Parse("/a/b") catch {
+	case Malformed:
+		return false
+	}
+	u.Path == "/a/b/"+s && u.RawPath == raw && EscapedPath(u) == raw && Text(u) == raw && plain.RawPath == "" && Text(plain) == "/a/b"
+}
+
+// noURL is the URL with every part empty.
+let noURL = URL{Scheme: "", Opaque: "", User: option.None, Host: "", Path: "", RawPath: "", RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false}
+
+// parse is Go's parse(raw, false): every part but the fragment.
+func parse(raw string) URL fails bad {
+	for i in 0..raw.Len() {
+		if raw[i] < ' ' || raw[i] == 0x7f {
+			return bad{Reason: "net/url: invalid control character in URL"}
+		}
+	}
+	if raw == "*" {
+		return URL{..noURL, Path: "*"}
+	}
+	let mut scheme = ""
+	let mut rest = raw
+	let colon = try schemeEnd(raw)
+	if colon > 0 {
+		scheme = strings.ToLower(raw[0:colon])
+		rest = raw[colon+1 : raw.Len()]
+	}
+	let mut query = ""
+	let mut force = false
+	let q = strings.IndexByte(rest, '?')
+	if q >= 0 && q == rest.Len()-1 {
+		force = true
+		rest = rest[0:q]
+	} else if q >= 0 {
+		query = rest[q+1 : rest.Len()]
+		rest = rest[0:q]
+	}
+	if !strings.HasPrefix(rest, "/") {
+		if scheme != "" {
+			return URL{..noURL, Scheme: scheme, Opaque: rest, RawQuery: query, ForceQuery: force}
+		}
+		let slash = strings.IndexByte(rest, '/')
+		let first = if slash < 0 { rest } else { rest[0:slash] }
+		if strings.IndexByte(first, ':') >= 0 {
+			return bad{Reason: "first path segment in URL cannot contain colon"}
+		}
+	}
+	let mut user option.Option[Userinfo] = option.None
+	let mut host = ""
+	let mut omit = false
+	if (scheme != "" || !strings.HasPrefix(rest, "///")) && strings.HasPrefix(rest, "//") {
+		let mut authority = rest[2:rest.Len()]
+		rest = ""
+		let slash = strings.IndexByte(authority, '/')
+		if slash >= 0 {
+			rest = authority[slash:authority.Len()]
+			authority = authority[0:slash]
+		}
+		let at = strings.LastIndex(authority, "@")
+		host = try parseHost(scheme, if at < 0 { authority } else { authority[at+1 : authority.Len()] })
+		if at >= 0 {
+			user = option.Some{try parseUser(authority[0:at])}
+		}
+	} else if scheme != "" && strings.HasPrefix(rest, "/") {
+		omit = true
+	}
+	let path = try unescape(rest, pathMode)
+	URL{..noURL, Scheme: scheme, User: user, Host: host, Path: path, RawPath: if escape(path, pathMode) == rest { "" } else { rest }, RawQuery: query, ForceQuery: force, OmitHost: omit}
+}
+
+// schemeEnd is the index of the colon that ends raw's scheme (Go's
+// getScheme), or -1 when raw has none.
+func schemeEnd(raw string) int fails bad {
+	for i in 0..raw.Len() {
+		let c = raw[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+			continue
+		}
+		if c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.' {
+			if i == 0 {
+				return -1
+			}
+			continue
+		}
+		if c == ':' {
+			if i == 0 {
+				return bad{Reason: "missing protocol scheme"}
+			}
+			return i
+		}
+		return -1
+	}
+	-1
+}
+
+// parseUser is the user of an authority's userinfo (before its last '@').
+func parseUser(info string) Userinfo fails bad {
+	for i in 0..info.Len() {
+		let c = info[i]
+		let plain = c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
+		if !plain && strings.IndexByte("-._:~!$&'()*+,;=%@", c) < 0 {
+			return bad{Reason: "net/url: invalid userinfo"}
+		}
+	}
+	let colon = strings.IndexByte(info, ':')
+	if colon < 0 {
+		return Userinfo{Username: try unescape(info, userMode), Password: "", HasPassword: false}
+	}
+	let name = try unescape(info[0:colon], userMode)
+	Userinfo{Username: name, Password: try unescape(info[colon+1:info.Len()], userMode), HasPassword: true}
+}
+
+// validPort is Go's validOptionalPort: "" or ':' then digits.
+func validPort(port string) bool {
+	if port == "" {
+		return true
+	}
+	if port[0] != ':' {
+		return false
+	}
+	for i in 1..port.Len() {
+		if port[i] < '0' || port[i] > '9' {
+			return false
+		}
+	}
+	true
+}
+
+// parseHost is Go's parseHost: a bracketed IPv6 literal, with an
+// optional zone and port, or a name with an optional port, unescaped.
+func parseHost(scheme string, host string) string fails bad {
+	let open = strings.LastIndex(host, "[")
+	if open > 0 {
+		return bad{Reason: "invalid IP-literal"}
+	}
+	if open == 0 {
+		let close = strings.LastIndex(host, "]")
+		if close < 0 {
+			return bad{Reason: "missing ']' in host"}
+		}
+		let colonPort = host[close+1 : host.Len()]
+		if !validPort(colonPort) {
+			return bad{Reason: "invalid port " + strconv.Quote(colonPort) + " after host"}
+		}
+		let port = try unescape(colonPort, hostMode)
+		let name = host[1:close]
+		let z = strings.Index(name, "%25")
+		let mut literal = ""
+		if z >= 0 {
+			let left = try unescape(name[0:z], hostMode)
+			literal = left + try unescape(name[z:name.Len()], zoneMode)
+		} else {
+			literal = try unescape(name, hostMode)
+		}
+		if try addrKind(literal) == 4 {
+			return bad{Reason: "invalid IP-literal"}
+		}
+		return "[" + literal + "]" + port
+	}
+	let first = strings.IndexByte(host, ':')
+	if first >= 0 {
+		let last = strings.LastIndex(host, ":")
+		// Go's urlstrictcolons default: an http or https host keeps its
+		// first colon, so "a:1:2" has the port ":1:2", which is refused.
+		let i = if last != first && scheme != "http" && scheme != "https" { last } else { first }
+		let colonPort = host[i:host.Len()]
+		if !validPort(colonPort) {
+			return bad{Reason: "invalid port " + strconv.Quote(colonPort) + " after host"}
+		}
+	}
+	try unescape(host, hostMode)
+}
+
+// HostPortAndLiteralRules: a bracketed IPv4 address is refused (brackets
+// hold only an IPv6 literal), an http or https host keeps its first colon
+// as the port's so two colons are refused, and another scheme keeps its
+// last colon as the port's.
+law HostPortAndLiteralRules(s string) {
+	let mut refused = 0
+	let _ = Parse("http://a:1:2/" + PathEscape(s)) catch {
+	case Malformed:
+		refused = refused + 1
+		noURL
+	}
+	let _ = Parse("https://a:1:2/" + PathEscape(s)) catch {
+	case Malformed:
+		refused = refused + 1
+		noURL
+	}
+	let _ = Parse("http://[1.2.3.4]/" + PathEscape(s)) catch {
+	case Malformed:
+		refused = refused + 1
+		noURL
+	}
+	let other = Parse("x://a:1:2/" + PathEscape(s)) catch {
+	case Malformed:
+		return false
+	}
+	let mapped = Parse("http://[::ffff:1.2.3.4]/" + PathEscape(s)) catch {
+	case Malformed:
+		return false
+	}
+	refused == 3 && other.Host == "a:1:2" && Port(other) == "2" && mapped.Host == "[::ffff:1.2.3.4]"
+}
+
+// addrText is the text of Go's netip parse error for addr, behind url's
+// "invalid host: ".
+func addrText(addr string, msg string, at string) string {
+	let head = "invalid host: ParseAddr(" + strconv.Quote(addr) + "): " + msg
+	if at == "" { head } else { head + " (at " + strconv.Quote(at) + ")" }
+}
+
+// addrKind is 4 or 6 for an address netip.ParseAddr reads, or its error.
+func addrKind(s string) int fails bad {
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c == '.' {
+			let _ = try ipv4Fields(s, 0, s.Len())
+			return 4
+		}
+		if c == ':' {
+			let _ = try ipv6(s)
+			return 6
+		}
+		if c == '%' {
+			return bad{Reason: addrText(s, "missing IPv6 address", "")}
+		}
+	}
+	bad{Reason: addrText(s, "unable to parse IP", "")}
+}
+
+// ipv4Fields is netip's parseIPv4Fields over addr[off:end]: four decimal
+// octets with no leading zero.
+func ipv4Fields(addr string, off int, end int) []int fails bad {
+	let s = addr[off:end]
+	let mut octets = []int{0, 0, 0, 0}
+	let mut val = 0
+	let mut pos = 0
+	let mut digits = 0
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c >= '0' && c <= '9' {
+			if digits == 1 && val == 0 {
+				return bad{Reason: addrText(addr, "IPv4 field has octet with leading zero", "")}
+			}
+			val = val*10 + int(c-'0')
+			digits = digits + 1
+			if val > 255 {
+				return bad{Reason: addrText(addr, "IPv4 field has value >255", "")}
+			}
+			octets[pos] = val
+		} else if c == '.' {
+			if i == 0 || i == s.Len()-1 || s[i-1] == '.' {
+				return bad{Reason: addrText(addr, "IPv4 field must have at least one digit", s[i:s.Len()])}
+			}
+			if pos == 3 {
+				return bad{Reason: addrText(addr, "IPv4 address too long", "")}
+			}
+			pos = pos + 1
+			val = 0
+			digits = 0
+		} else {
+			return bad{Reason: addrText(addr, "unexpected character", s[i:s.Len()])}
+		}
+	}
+	if pos < 3 {
+		return bad{Reason: addrText(addr, "IPv4 address too short", "")}
+	}
+	octets
+}
+
+// hexValue is a hex digit's value, -1 for another byte.
+func hexValue(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	if c >= 'a' && c <= 'f' {
+		return int(c-'a') + 10
+	}
+	if c >= 'A' && c <= 'F' {
+		return int(c-'A') + 10
+	}
+	-1
+}
+
+type ipv6Addr { groups []uint16, zone string }
+
+// ipv6 is netip's parseIPv6: eight groups of up to four hex digits, one
+// "::" for a run of zero groups, an IPv4 address in the last two, and a
+// zone after '%'.
+func ipv6(addr string) ipv6Addr fails bad {
+	let mut s = addr
+	let mut zone = ""
+	let pc = strings.IndexByte(s, '%')
+	if pc >= 0 {
+		zone = s[pc+1 : s.Len()]
+		s = s[0:pc]
+		if zone == "" {
+			return bad{Reason: addrText(addr, "zone must be a non-empty string", "")}
+		}
+	}
+	let mut groups = []uint16{uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0)}
+	let mut ellipsis = -1
+	if s.Len() >= 2 && s[0] == ':' && s[1] == ':' {
+		ellipsis = 0
+		s = s[2:s.Len()]
+		if s.Len() == 0 {
+			return ipv6Addr{groups: groups, zone: zone}
+		}
+	}
+	let mut i = 0
+	let mut done = false
+	for i < 16 && !done {
+		let mut off = 0
+		let mut acc = 0
+		let mut more = true
+		for off < s.Len() && more {
+			let d = hexValue(s[off])
+			if d < 0 {
+				more = false
+			} else {
+				acc = acc*16 + d
+				if off > 3 {
+					return bad{Reason: addrText(addr, "each group must have 4 or less digits", s)}
+				}
+				if acc > 65535 {
+					return bad{Reason: addrText(addr, "IPv6 field has value >=2^16", s)}
+				}
+				off = off + 1
+			}
+		}
+		if off == 0 {
+			return bad{Reason: addrText(addr, "each colon-separated field must have at least one digit", s)}
+		}
+		if off < s.Len() && s[off] == '.' {
+			if ellipsis < 0 && i != 12 {
+				return bad{Reason: addrText(addr, "embedded IPv4 address must replace the final 2 fields of the address", s)}
+			}
+			if i+4 > 16 {
+				return bad{Reason: addrText(addr, "too many hex fields to fit an embedded IPv4 at the end of the address", s)}
+			}
+			let end = if zone.Len() > 0 { addr.Len() - zone.Len() - 1 } else { addr.Len() }
+			let octs = try ipv4Fields(addr, end-s.Len(), end)
+			groups[i/2] = uint16(octs[0]<<8 | octs[1])
+			groups[i/2+1] = uint16(octs[2]<<8 | octs[3])
+			s = ""
+			i = i + 4
+			done = true
+		} else {
+			groups[i/2] = uint16(acc)
+			i = i + 2
+			s = s[off:s.Len()]
+			if s.Len() == 0 {
+				done = true
+			} else {
+				if s[0] != ':' {
+					return bad{Reason: addrText(addr, "unexpected character, want colon", s)}
+				}
+				if s.Len() == 1 {
+					return bad{Reason: addrText(addr, "colon must be followed by more characters", s)}
+				}
+				s = s[1:s.Len()]
+				if s[0] == ':' {
+					if ellipsis >= 0 {
+						return bad{Reason: addrText(addr, "multiple :: in address", s)}
+					}
+					ellipsis = i
+					s = s[1:s.Len()]
+					if s.Len() == 0 {
+						done = true
+					}
+				}
+			}
+		}
+	}
+	if s.Len() != 0 {
+		return bad{Reason: addrText(addr, "trailing garbage after address", s)}
+	}
+	if i < 16 && ellipsis < 0 {
+		return bad{Reason: addrText(addr, "address string too short", "")}
+	}
+	if i >= 16 && ellipsis >= 0 {
+		return bad{Reason: addrText(addr, "the :: must expand to at least one field of zeros", "")}
+	}
+	if i < 16 {
+		let shift = (16 - i) / 2
+		let elGroup = ellipsis / 2
+		let nGroups = i / 2
+		let mut k = nGroups - 1
+		for k >= elGroup {
+			groups[k+shift] = groups[k]
+			groups[k] = uint16(0)
+			k = k - 1
+		}
+	}
+	ipv6Addr{groups: groups, zone: zone}
+}
+
+let hexLower = "0123456789abcdef"
+
+// writeHex16 writes x as lower-case hex with no leading zeros.
+func writeHex16(b mut strings.Builder, x uint16) {
+	if x >= uint16(0x1000) {
+		b.WriteByte(hexLower[int(x>>uint16(12))])
+	}
+	if x >= uint16(0x100) {
+		b.WriteByte(hexLower[int((x>>uint16(8))&uint16(0xf))])
+	}
+	if x >= uint16(0x10) {
+		b.WriteByte(hexLower[int((x>>uint16(4))&uint16(0xf))])
+	}
+	b.WriteByte(hexLower[int(x&uint16(0xf))])
+}
+
+// writeDecByte writes n (0..255) in decimal with no leading zeros.
+func writeDecByte(b mut strings.Builder, n int) {
+	if n >= 100 {
+		b.WriteByte(byte('0' + n/100))
+	}
+	if n >= 10 {
+		b.WriteByte(byte('0' + (n/10)%10))
+	}
+	b.WriteByte(byte('0' + n%10))
+}
+
+// AddrText is host as Go's netip.ParseAddr(host).String() when host is
+// a valid IPv6 address (RFC 5952 canonical lower-case hex with "::" on
+// the first longest run of two or more zero groups, or "::ffff:a.b.c.d"
+// for IPv4-mapped IPv6, keeping any zone), or None for anything else.
+func AddrText(host string) option.Option[string] {
+	if !strings.Contains(host, ":") {
+		return option.None
+	}
+	let addr = ipv6(host) catch { case bad: return option.None }
+	let g = addr.groups
+	let mut b = strings.NewBuilder()
+	if g[0] == uint16(0) && g[1] == uint16(0) && g[2] == uint16(0) && g[3] == uint16(0) && g[4] == uint16(0) && g[5] == uint16(0xffff) {
+		b.WriteString("::ffff:")
+		writeDecByte(&b, int(g[6]>>uint16(8)))
+		b.WriteByte('.')
+		writeDecByte(&b, int(g[6]&uint16(0xff)))
+		b.WriteByte('.')
+		writeDecByte(&b, int(g[7]>>uint16(8)))
+		b.WriteByte('.')
+		writeDecByte(&b, int(g[7]&uint16(0xff)))
+	} else {
+		let mut zeroStart = -1
+		let mut zeroLen = 0
+		let mut i = 0
+		for i < 8 {
+			if g[i] == uint16(0) {
+				let mut j = i + 1
+				for j < 8 && g[j] == uint16(0) {
+					j = j + 1
+				}
+				let l = j - i
+				if l >= 2 && l > zeroLen {
+					zeroStart = i
+					zeroLen = l
+				}
+				i = j
+			} else {
+				i = i + 1
+			}
+		}
+		let mut k = 0
+		for k < 8 {
+			if k == zeroStart {
+				b.WriteString("::")
+				k = k + zeroLen
+			} else {
+				if k > 0 && k != zeroStart+zeroLen {
+					b.WriteByte(':')
+				}
+				writeHex16(&b, g[k])
+				k = k + 1
+			}
+		}
+	}
+	if addr.zone != "" {
+		b.WriteByte('%')
+		b.WriteString(addr.zone)
+	}
+	option.Some{b.String()}
+}
+
+let hexUpper = "0123456789ABCDEF"
+
+func writeGroupSpelling(b mut strings.Builder, x uint16, upper bool, pad bool) {
+	let digits = if upper { hexUpper } else { hexLower }
+	if pad {
+		b.WriteByte(digits[int(x>>uint16(12))])
+		b.WriteByte(digits[int((x>>uint16(8))&uint16(0xf))])
+		b.WriteByte(digits[int((x>>uint16(4))&uint16(0xf))])
+		b.WriteByte(digits[int(x&uint16(0xf))])
+		return
+	}
+	if x >= uint16(0x1000) {
+		b.WriteByte(digits[int(x>>uint16(12))])
+	}
+	if x >= uint16(0x100) {
+		b.WriteByte(digits[int((x>>uint16(8))&uint16(0xf))])
+	}
+	if x >= uint16(0x10) {
+		b.WriteByte(digits[int((x>>uint16(4))&uint16(0xf))])
+	}
+	b.WriteByte(digits[int(x&uint16(0xf))])
+}
+
+func formatIPv6Spelling(g []uint16, upper bool, pad bool) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..8 {
+		if i > 0 {
+			b.WriteByte(':')
+		}
+		writeGroupSpelling(&b, g[i], upper, pad)
+	}
+	b.String()
+}
+
+func formatIPv6Tail4(g []uint16, upper bool, pad bool) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..6 {
+		writeGroupSpelling(&b, g[i], upper, pad)
+		b.WriteByte(':')
+	}
+	writeDecByte(&b, int(g[6]>>uint16(8)))
+	b.WriteByte('.')
+	writeDecByte(&b, int(g[6]&uint16(0xff)))
+	b.WriteByte('.')
+	writeDecByte(&b, int(g[7]>>uint16(8)))
+	b.WriteByte('.')
+	writeDecByte(&b, int(g[7]&uint16(0xff)))
+	b.String()
+}
+
+func formatIPv6Compressed(g []uint16, a int, bIdx int, upper bool, pad bool) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..a {
+		if i > 0 {
+			b.WriteByte(':')
+		}
+		writeGroupSpelling(&b, g[i], upper, pad)
+	}
+	b.WriteString("::")
+	for i in bIdx..8 {
+		if i > bIdx {
+			b.WriteByte(':')
+		}
+		writeGroupSpelling(&b, g[i], upper, pad)
+	}
+	b.String()
+}
+
+func groupsOK(s string, expected int) bool {
+	if s == "" {
+		return expected == 0
+	}
+	let parts = strings.Split(s, ":")
+	if parts.Len() != expected {
+		return false
+	}
+	for p in parts {
+		if p.Len() == 0 || p.Len() > 4 {
+			return false
+		}
+		if p.Len() > 1 && p[0] == '0' {
+			return false
+		}
+	}
+	true
+}
+
+func decOctetsOK(s string) bool {
+	let parts = strings.Split(s, ".")
+	if parts.Len() != 4 {
+		return false
+	}
+	for p in parts {
+		if p.Len() == 0 || p.Len() > 3 {
+			return false
+		}
+		if p.Len() > 1 && p[0] == '0' {
+			return false
+		}
+	}
+	true
+}
+
+// AddrTextIsCanonical: for eight uint16 groups (including drawn runs of
+// zeros, ties, single zeros, all-zeros and IPv4-mapped) and optional
+// zone, AddrText of every spelling (upper case, leading zeros, "::" at
+// each legal place, embedded IPv4 tail) is one canonical text that reads
+// back to the same groups and zone, has no upper-case hex digits, has
+// no leading zero in any field, and compresses only the first longest
+// run of two or more zero groups.
+law AddrTextIsCanonical(raw []uint16, zeroMask uint8, variant uint8, withZone bool) {
+	let mut g = []uint16{uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0)}
+	let mut bit = 1
+	for i in 0..8 {
+		if i < raw.Len() && (int(zeroMask)&bit) == 0 {
+			g[i] = raw[i]
+		}
+		bit = bit * 2
+	}
+	let nz = func(idx int) uint16 {
+		if idx < raw.Len() && raw[idx] != uint16(0) { raw[idx] } else { uint16(1) }
+	}
+	let v = int(variant) % 5
+	if v == 1 {
+		g = []uint16{nz(0), uint16(0), uint16(0), nz(3), uint16(0), uint16(0), uint16(0), nz(7)}
+	} else if v == 2 {
+		g = []uint16{nz(0), uint16(0), nz(2), uint16(0), uint16(0), nz(5), nz(6), nz(7)}
+	} else if v == 3 {
+		g = []uint16{nz(0), uint16(0), uint16(0), nz(3), uint16(0), uint16(0), nz(6), nz(7)}
+	} else if v == 4 {
+		let hi = if raw.Len() > 0 { raw[0] } else { uint16(0x0102) }
+		let lo = if raw.Len() > 1 { raw[1] } else { uint16(0x0304) }
+		g = []uint16{uint16(0), uint16(0), uint16(0), uint16(0), uint16(0), uint16(0xffff), hi, lo}
+	}
+	let zone = if withZone { "En1" } else { "" }
+	let zSuffix = if withZone { "%En1" } else { "" }
+	let canon = match AddrText(formatIPv6Spelling(g, false, false) + zSuffix) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	if AddrText(formatIPv6Spelling(g, true, true)+zSuffix) != (option.Some{canon}) {
+		return false
+	}
+	if AddrText(formatIPv6Spelling(g, false, true)+zSuffix) != (option.Some{canon}) {
+		return false
+	}
+	if AddrText(formatIPv6Spelling(g, true, false)+zSuffix) != (option.Some{canon}) {
+		return false
+	}
+	if AddrText(formatIPv6Tail4(g, true, true)+zSuffix) != (option.Some{canon}) {
+		return false
+	}
+	for a in 0..8 {
+		if g[a] == uint16(0) {
+			for bIdx in (a + 1)..9 {
+				if g[bIdx-1] != uint16(0) {
+					break
+				}
+				if AddrText(formatIPv6Compressed(g, a, bIdx, false, false)+zSuffix) != (option.Some{canon}) {
+					return false
+				}
+				if AddrText(formatIPv6Compressed(g, a, bIdx, true, true)+zSuffix) != (option.Some{canon}) {
+					return false
+				}
+			}
+		}
+	}
+	let back = ipv6(canon) catch { case bad: return false }
+	if back.groups != g || back.zone != zone {
+		return false
+	}
+	let addrPart = match strings.Cut(canon, "%") {
+	case option.Some as h:
+		if h.Value.After != zone {
+			return false
+		}
+		h.Value.Before
+	case option.None:
+		if withZone {
+			return false
+		}
+		canon
+	}
+	for i in 0..addrPart.Len() {
+		if addrPart[i] >= 'A' && addrPart[i] <= 'F' {
+			return false
+		}
+	}
+	if g[0] == uint16(0) && g[1] == uint16(0) && g[2] == uint16(0) && g[3] == uint16(0) && g[4] == uint16(0) && g[5] == uint16(0xffff) {
+		if !strings.HasPrefix(addrPart, "::ffff:") || !decOctetsOK(addrPart[7:addrPart.Len()]) {
+			return false
+		}
+	} else {
+		let mut bestStart = -1
+		let mut bestLen = 0
+		let mut i = 0
+		for i < 8 {
+			if g[i] == uint16(0) {
+				let mut j = i + 1
+				for j < 8 && g[j] == uint16(0) {
+					j = j + 1
+				}
+				if j-i >= 2 && j-i > bestLen {
+					bestStart = i
+					bestLen = j - i
+				}
+				i = j
+			} else {
+				i = i + 1
+			}
+		}
+		if bestLen >= 2 {
+			match strings.Cut(addrPart, "::") {
+			case option.Some as h:
+				if strings.Contains(h.Value.After, "::") || !groupsOK(h.Value.Before, bestStart) || !groupsOK(h.Value.After, 8-bestStart-bestLen) {
+					return false
+				}
+			case option.None:
+				return false
+			}
+		} else if strings.Contains(addrPart, "::") || !groupsOK(addrPart, 8) {
+			return false
+		}
+	}
+	AddrText("") == option.None && AddrText("1.2.3.4") == option.None && AddrText("example.com") == option.None && AddrText("fe80::1%") == option.None && AddrText("1:2:3:4:5:6:7:8:9") == option.None
+}
+
+// validEncoded is Go's validEncoded: s holds only bytes that need no
+// escape in mode, the sub-delimiters, brackets and '%'.
+func validEncoded(s string, mode int) bool {
+	for i in 0..s.Len() {
+		let c = s[i]
+		if strings.IndexByte("!$&'()*+,;=:@[]%", c) < 0 && shouldEscape(c, mode) {
+			return false
+		}
+	}
+	true
+}
+
+// unescaped is unescape(s, mode), or None when it refuses s.
+func unescaped(s string, mode int) option.Option[string] {
+	let v = unescape(s, mode) catch {
+	case bad:
+		return option.None
+	}
+	option.Some{v}
+}
+
+// EscapedPath is u's path as Text writes it (Go's URL.EscapedPath): its
+// RawPath when that is a valid spelling of Path, else Path escaped.
+func EscapedPath(u URL) string {
+	if u.RawPath != "" && validEncoded(u.RawPath, pathMode) && unescaped(u.RawPath, pathMode) == (option.Some{u.Path}) {
+		return u.RawPath
+	}
+	if u.Path == "*" {
+		return "*"
+	}
+	escape(u.Path, pathMode)
+}
+
+// EscapedFragment is u's fragment as Text writes it (Go's
+// URL.EscapedFragment).
+func EscapedFragment(u URL) string {
+	if u.RawFragment != "" && validEncoded(u.RawFragment, fragmentMode) && unescaped(u.RawFragment, fragmentMode) == (option.Some{u.Fragment}) {
+		return u.RawFragment
+	}
+	escape(u.Fragment, fragmentMode)
+}
+
+// userText is a user as an authority writes it.
+func userText(x Userinfo) string {
+	let name = escape(x.Username, userMode)
+	if x.HasPassword { name + ":" + escape(x.Password, userMode) } else { name }
+}
+
+// Text is u as Go's URL.String writes it, in one allocation.
+func Text(u URL) string {
+	let has = u.User != option.None
+	let path0 = EscapedPath(u)
+	let mut b = strings.NewBuilder()
+	b.Grow(u.Scheme.Len() + u.Opaque.Len() + u.Host.Len() + path0.Len() + u.RawQuery.Len() + u.Fragment.Len() + u.RawFragment.Len() + 16)
+	if u.Scheme != "" {
+		b.WriteString(u.Scheme)
+		b.WriteByte(':')
+	}
+	if u.Opaque != "" {
+		b.WriteString(u.Opaque)
+	} else {
+		if (u.Scheme != "" || u.Host != "" || has) && !(u.OmitHost && u.Host == "" && !has) {
+			if u.Host != "" || u.Path != "" || has {
+				b.WriteString("//")
+			}
+			match u.User {
+			case option.Some[Userinfo] as x:
+				b.WriteString(userText(x.Value))
+				b.WriteByte('@')
+			case option.None:
+			}
+			if u.Host != "" {
+				b.WriteString(escape(u.Host, hostMode))
+			}
+		}
+		let mut path = path0
+		if u.OmitHost && u.Host == "" && !has && strings.HasPrefix(path, "//") {
+			b.WriteString("%2F")
+			path = path[1:path.Len()]
+		}
+		if path != "" && path[0] != '/' && u.Host != "" {
+			b.WriteByte('/')
+		}
+		if b.Len() == 0 {
+			let slash = strings.IndexByte(path, '/')
+			let first = if slash < 0 { path } else { path[0:slash] }
+			if strings.IndexByte(first, ':') >= 0 {
+				b.WriteString("./")
+			}
+		}
+		b.WriteString(path)
+	}
+	if u.ForceQuery || u.RawQuery != "" {
+		b.WriteByte('?')
+		b.WriteString(u.RawQuery)
+	}
+	if u.Fragment != "" {
+		b.WriteByte('#')
+		b.WriteString(EscapedFragment(u))
+	}
+	b.String()
+}
+
+// Hostname is u's host without its port and brackets (Go's
+// URL.Hostname).
+func Hostname(u URL) string {
+	let c = strings.LastIndex(u.Host, ":")
+	let host = if c >= 0 && validPort(u.Host[c:u.Host.Len()]) { u.Host[0:c] } else { u.Host }
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") { host[1 : host.Len()-1] } else { host }
+}
+
+// Port is u's port without its colon, "" when it has none (Go's
+// URL.Port).
+func Port(u URL) string {
+	let c = strings.LastIndex(u.Host, ":")
+	if c >= 0 && validPort(u.Host[c:u.Host.Len()]) { u.Host[c+1 : u.Host.Len()] } else { "" }
+}
+
+// withPath is Go's setPath(p) on u, which a resolution ignores the
+// failure of: u unchanged when p has a bad escape.
+func withPath(u URL, p string) URL {
+	match unescaped(p, pathMode) {
+	case option.Some[string] as path:
+		URL{..u, Path: path.Value, RawPath: if escape(path.Value, pathMode) == p { "" } else { p }}
+	case option.None:
+		u
+	}
+}
+
+// resolvePath is Go's resolvePath: ref against base's directory, with
+// each "." and ".." segment removed (RFC 3986 5.2).
+func resolvePath(base string, ref string) string {
+	let full = if ref == "" { base } else if ref[0] != '/' { base[0:strings.LastIndex(base, "/")+1] + ref } else { ref }
+	if full == "" {
+		return ""
+	}
+	let mut dst = []byte{'/'}
+	let mut elem = ""
+	let mut remaining = full
+	let mut found = true
+	let mut first = true
+	for found {
+		let k = strings.IndexByte(remaining, '/')
+		if k < 0 {
+			elem = remaining
+			remaining = ""
+			found = false
+		} else {
+			elem = remaining[0:k]
+			remaining = remaining[k+1 : remaining.Len()]
+		}
+		if elem == "." {
+			first = false
+		} else if elem == ".." {
+			let mut j = dst.Len() - 1
+			for j >= 1 && dst[j] != '/' {
+				j = j - 1
+			}
+			dst = dst[0:if j >= 1 { j } else { 1 }]
+			first = dst.Len() == 1
+		} else {
+			if !first {
+				dst = dst.Append('/')
+			}
+			for i in 0..elem.Len() {
+				dst = dst.Append(elem[i])
+			}
+			first = false
+		}
+	}
+	if elem == "." || elem == ".." {
+		dst = dst.Append('/')
+	}
+	if dst.Len() > 1 && dst[1] == '/' {
+		return utf8.String(dst[1:dst.Len()])
+	}
+	utf8.String(dst)
+}
+
+// Resolve is ref resolved against base, as Go's URL.ResolveReference
+// (RFC 3986 5.2): a ref with a scheme or an authority is itself, its
+// dots removed; otherwise it takes base's scheme and authority, base's
+// query when it has no path or query, and its path against base's.
+func Resolve(base URL, ref URL) URL {
+	let url = if ref.Scheme == "" { URL{..ref, Scheme: base.Scheme} } else { ref }
+	if ref.Scheme != "" || ref.Host != "" || ref.User != option.None {
+		return withPath(url, resolvePath(EscapedPath(ref), ""))
+	}
+	if ref.Opaque != "" {
+		return URL{..url, User: option.None, Host: "", Path: ""}
+	}
+	let mut next = url
+	if ref.Path == "" && !ref.ForceQuery && ref.RawQuery == "" {
+		next = URL{..next, RawQuery: base.RawQuery}
+		if ref.Fragment == "" {
+			next = URL{..next, Fragment: base.Fragment, RawFragment: base.RawFragment}
+		}
+	}
+	if ref.Path == "" && base.Opaque != "" {
+		return URL{..next, Opaque: base.Opaque, User: option.None, Host: "", Path: ""}
+	}
+	withPath(URL{..next, Host: base.Host, User: base.User}, resolvePath(EscapedPath(base), EscapedPath(ref)))
+}
+
+// ResolveRemovesDotSegments: a resolved path drops each "." segment and
+// lets ".." climb, with a trailing slash kept when the reference ends in
+// one of them, as RFC 3986 5.2.4 says.
+law ResolveRemovesDotSegments(s string) {
+	let base = Parse("http://h/a/b/c") catch {
+	case Malformed:
+		return false
+	}
+	let dot = Parse("/a/./b/../c") catch {
+	case Malformed:
+		return false
+	}
+	let rel = Parse("./g") catch {
+	case Malformed:
+		return false
+	}
+	let bare = Parse(".") catch {
+	case Malformed:
+		return false
+	}
+	let up = Parse("..") catch {
+	case Malformed:
+		return false
+	}
+	let raw = Parse("/a/./b/x" + PathEscape(s)) catch {
+	case Malformed:
+		return false
+	}
+	let got = Resolve(base, raw)
+		Text(Resolve(base, dot)) == "http://h/a/c" &&
+		Text(Resolve(base, rel)) == "http://h/a/b/g" &&
+		Text(Resolve(base, bare)) == "http://h/a/b/" &&
+		Text(Resolve(base, up)) == "http://h/a/" &&
+		got.Path == "/a/b/x"+s
+}
+
+// Pair is one name and value of a query, both unescaped.
+type Pair { Name string, Value string }
+
+// ParseQuery is the pairs of a raw query, in the order the text gives
+// them, read as Go's url.ParseQuery reads them: pairs split at '&', name
+// and value at the first '=', each QueryUnescape'd. A pair that holds a
+// ';' or has a bad escape is dropped, as Go drops it from its map, and an
+// empty pair is skipped. A query of more than 10000 pairs is none, as Go
+// refuses it.
+func ParseQuery(raw string) []Pair {
+	let mut out = []Pair{}
+	if strings.Count(raw, "&")+1 > 10000 {
+		return out
+	}
+	let mut rest = raw
+	for rest != "" {
+		let amp = strings.IndexByte(rest, '&')
+		let key = if amp < 0 { rest } else { rest[0:amp] }
+		rest = if amp < 0 { "" } else { rest[amp+1 : rest.Len()] }
+		if key == "" || strings.IndexByte(key, ';') >= 0 {
+			continue
+		}
+		let eq = strings.IndexByte(key, '=')
+		let name = unescaped(if eq < 0 { key } else { key[0:eq] }, queryMode)
+		let value = unescaped(if eq < 0 { "" } else { key[eq+1 : key.Len()] }, queryMode)
+		match name {
+		case option.Some[string] as n:
+			match value {
+			case option.Some[string] as v:
+				out = out.Append(Pair{Name: n.Value, Value: v.Value})
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// ParseQueryDropsSemicolonPairs: a query pair whose text holds a raw ';'
+// is dropped, as Go drops it, while its neighbours and an escaped ';' stay.
+law ParseQueryDropsSemicolonPairs(s string) {
+		ParseQuery("a=1&k="+QueryEscape(s)+"&b=2") == []Pair{Pair{Name: "a", Value: "1"}, Pair{Name: "k", Value: s}, Pair{Name: "b", Value: "2"}} &&
+		ParseQuery("a=1;b=2&c=3") == []Pair{Pair{Name: "c", Value: "3"}} &&
+		ParseQuery("a=1&b=2;c=3") == []Pair{Pair{Name: "a", Value: "1"}}
+}
+
+// EncodeQuery is pairs as a raw query, in their order: name=value joined
+// by '&', each QueryEscape'd. ParseQuery reads it back as the same pairs.
+func EncodeQuery(pairs []Pair) string {
+	let mut b = strings.NewBuilder()
+	for i, p in pairs {
+		if i > 0 {
+			b.WriteByte('&')
+		}
+		b.WriteString(escape(p.Name, queryMode))
+		b.WriteByte('=')
+		b.WriteString(escape(p.Value, queryMode))
+	}
+	b.String()
+}
+
+// QueryRoundTrips: a query EncodeQuery writes parses back as its pairs,
+// in order, an empty name and value too (written "=").
+law QueryRoundTrips(names []string, values []string) {
+	let mut pairs = []Pair{}
+	for i, n in names {
+		pairs = pairs.Append(Pair{Name: n, Value: if i < values.Len() { values[i] } else { "" }})
+	}
+	ParseQuery(EncodeQuery(pairs)) == pairs
+}

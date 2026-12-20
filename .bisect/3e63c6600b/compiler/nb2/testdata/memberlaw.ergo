@@ -1,0 +1,26 @@
+// memberlaw: an operation type's member law that calls its own operation
+// (bare Next(n)), and its provider. Main calls the operation through the
+// capability, so the provider and the program run on every tier; the law
+// itself is the law runner's (a member law is not callable by name).
+type Counter {
+	Next(n int) int,
+
+	law NextAddsTheStep(n int) { Next(n) == Next(0)+n },
+}
+
+type Stepper { Step int } implements Counter
+
+func Next(s Stepper, n int) int { n + s.Step }
+
+func next(n int) int needs Counter { Counter.Next(n) }
+
+func run(c Counter, n int) int {
+	with context { Counter: c } {
+		next(n)
+	}
+}
+
+func Main(argc int) int {
+	let c Counter = Stepper{Step: argc + 1}
+	run(c, 10)
+}

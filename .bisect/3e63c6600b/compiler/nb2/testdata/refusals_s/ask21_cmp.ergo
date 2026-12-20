@@ -1,0 +1,10 @@
+// A zero-field generic instance as a value (cmp.Natural[int]) has no
+// recorded instance, so fromcheck has no type to lower (checker ask 21;
+// fromcheck/seqs.ergo:287).
+import cmp
+import slices
+
+func Main(argc int) int {
+	let xs = slices.SortBy([]int{3, 1, 2}, cmp.Natural[int])
+	xs[0]*100 + xs[1]*10 + xs[2]
+}

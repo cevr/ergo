@@ -1,0 +1,14 @@
+// package prog
+// slotloop: a slot written in a loop by a closure called many times.
+func Main(argc int) string {
+	let mut n = 0
+	let mut text = ""
+	let inc = func(k int) {
+		n = n + k
+		text = text + "\(k % 10)"
+	}
+	for i in 0..2000 {
+		inc(i + argc)
+	}
+	"\(n) \(text.Len()) \(text.Slice(0, 12))\n"
+}

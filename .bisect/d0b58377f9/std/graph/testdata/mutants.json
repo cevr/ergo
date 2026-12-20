@@ -1,0 +1,141 @@
+{
+  "about": "Mutants of std graph, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "graph-reach-forward-only",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/graph/graph.ergo",
+      "decl": "Reach",
+      "from": "\t\t\tif !seen[m] {\n\t\t\t\tseen[m] = true\n\t\t\t\tstack = stack.Append(m)",
+      "to": "\t\t\tif !seen[m] && m > n {\n\t\t\t\tseen[m] = true\n\t\t\t\tstack = stack.Append(m)",
+      "rule": "Reach follows every edge, to a lower id too (law ReachIsTheClosure).",
+      "killers": [
+        "std/graph:law:ReachIsTheClosure"
+      ],
+      "anchor": {
+        "tests": [
+          "std/graph:law:ReachIsTheClosure"
+        ]
+      }
+    },
+    {
+      "name": "graph-path-depth-first",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/graph/graph.ergo",
+      "decl": "Path",
+      "from": "\t\tlet n = queue[head]\n\t\thead = head + 1\n",
+      "to": "\t\tlet n = queue[len(queue)-1]\n\t\tqueue = queue[0 : len(queue)-1]\n\t\thead = head + 0\n",
+      "rule": "Path walks breadth first, so the path it finds is a shortest one (law PathIsAShortestPath).",
+      "killers": [
+        "std/graph:law:PathIsAShortestPath"
+      ],
+      "anchor": {
+        "tests": [
+          "std/graph:law:PathIsAShortestPath"
+        ]
+      }
+    },
+    {
+      "name": "graph-components-forward",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/graph/graph.ergo",
+      "decl": "Components",
+      "from": "\t\t\tfor m in Succ(rev, n) {",
+      "to": "\t\t\tfor m in Succ(if rev.Size < 0 { rev } else { g }, n) {",
+      "rule": "Components' second pass walks the reversed graph; the forward one merges nodes that do not reach each other (law EveryCycleIsAClosedPath).",
+      "killers": [
+        "std/graph:law:EveryCycleIsAClosedPath"
+      ],
+      "anchor": {
+        "tests": [
+          "std/graph:law:EveryCycleIsAClosedPath"
+        ]
+      }
+    },
+    {
+      "name": "graph-cycles-drop-self-edge",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/graph/graph.ergo",
+      "decl": "Cycles",
+      "from": "\t\tif c.Len() == 1 && !slices.Contains(Succ(g, first), first) {",
+      "to": "\t\tif c.Len() == 1 && first >= 0 {",
+      "rule": "A node with an edge to itself closes a cycle (law EveryCycleIsAClosedPath).",
+      "killers": [
+        "std/graph:law:EveryCycleIsAClosedPath"
+      ],
+      "anchor": {
+        "tests": [
+          "std/graph:law:EveryCycleIsAClosedPath"
+        ]
+      }
+    },
+    {
+      "name": "graph-order-ignores-cycle",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/graph/graph.ergo",
+      "decl": "Order",
+      "from": "\tif out.Len() < g.Size { option.None } else",
+      "to": "\tif false { option.None } else",
+      "rule": "Order is None for a graph with a cycle (law NoCycleGivesAnOrder).",
+      "killers": [
+        "std/graph:law:NoCycleGivesAnOrder"
+      ],
+      "anchor": {
+        "tests": [
+          "std/graph:law:NoCycleGivesAnOrder"
+        ]
+      }
+    },
+    {
+      "name": "graph-chains-first-step",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/graph/graph.ergo",
+      "decl": "Chains",
+      "from": "\t\t\tif longest[m]+1 > longest[n] ||",
+      "to": "\t\t\tif longest[m]+1 > longest[n] && next[n] < 0 ||",
+      "rule": "A chain takes the successor with the longest path, not the first (law ChainIsAPath).",
+      "killers": [
+        "std/graph:law:ChainIsAPath"
+      ],
+      "anchor": {
+        "tests": [
+          "std/graph:law:ChainIsAPath"
+        ]
+      }
+    },
+    {
+      "name": "graph-reduce-keeps-the-edge",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/graph/graph.ergo",
+      "decl": "Reduce",
+      "from": "\t\tif Reach(Of(g.Size, without), []int{e.From})[e.To] {",
+      "to": "\t\tif Reach(Of(g.Size, slices.Concat(without, all)), []int{e.From})[e.To] {",
+      "rule": "Reduce asks whether u reaches v without the edge itself (law ReduceKeepsReach).",
+      "killers": [
+        "std/graph:law:ReduceKeepsReach"
+      ],
+      "anchor": {
+        "tests": [
+          "std/graph:law:ReduceKeepsReach"
+        ]
+      }
+    },
+    {
+      "name": "graph-fan-out-counts-targets",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/graph/graph.ergo",
+      "decl": "FanOf",
+      "from": "\t\tout[e.From] = out[e.From] + 1",
+      "to": "\t\tout[e.To] = out[e.To] + 1",
+      "rule": "A node's fan out counts the edges that leave it (law FanSumsToEdges).",
+      "killers": [
+        "std/graph:law:FanSumsToEdges"
+      ],
+      "anchor": {
+        "tests": [
+          "std/graph:law:FanSumsToEdges"
+        ]
+      }
+    }
+  ]
+}

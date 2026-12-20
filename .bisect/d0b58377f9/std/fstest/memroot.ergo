@@ -1,0 +1,591 @@
+// MemoryRoot is the fs.Root and fs.RootWrites of tests over a Memory: one
+// directory of it, read and removed below as fs.HostRoot reads and
+// removes below a host directory (Go's os.Root). Memory has no symbolic
+// links, so a path resolves name by name from the root with no link to
+// follow: ".." removes itself and the name before it and the walk starts
+// again from the root, Escapes when there is no name before it; a name
+// that is a file with a name after it, or a final "/", is Failed "not a
+// directory". RootRemoveAgreesWithHost holds it to fs.HostRoot over
+// seeded trees and removals.
+
+import filepath
+import fs
+import os
+import slices
+import strings
+
+// MemoryRoot is the directory dir of m as a root. OpenRoot is its one
+// constructor.
+type MemoryRoot { m Memory, dir string } implements fs.Root, fs.RootWrites, fs.RootDurable
+
+// OpenRoot is the root of the directory dir of m. It fails as
+// fs.OpenRoot does: NotFound for nothing at dir, Failed "not a
+// directory" for a file.
+func OpenRoot(m Memory, dir string) MemoryRoot fails fs.NotFound | fs.Denied | fs.Failed {
+	let info = try m.Stat(dir)
+	if !info.Dir {
+		return fs.Failed{Path: dir, Reason: "not a directory"}
+	}
+	MemoryRoot{m: m, dir: filepath.Clean(dir)}
+}
+
+// Name is the directory the root was opened at.
+func Name(r MemoryRoot) string { r.dir }
+
+// located is where a path of a MemoryRoot leads: Key below the root
+// ("." for the root itself) and whether the path ended in "/".
+type located { Key string, Slash bool }
+
+// full is the Memory path of the key k below r.
+func full(r MemoryRoot, k string) string { if k == "." { r.dir } else { r.dir + "/" + k } }
+
+// locate walks path below r as fs.Root states, to its last name, which
+// it does not look up.
+func locate(r MemoryRoot, path string) located fails fs.NotFound | fs.Failed | fs.Escapes {
+	if path == "" {
+		return fs.Failed{Path: path, Reason: "empty path"}
+	}
+	if strings.HasPrefix(path, "/") {
+		return fs.Escapes{Path: path}
+	}
+	let first = split(path, false)
+	let mut names = first.Names
+	let mut i = 0
+	for {
+		if names[i] == ".." {
+			let mut end = i + 1
+			for end < names.Len() && names[end] == ".." {
+				end = end + 1
+			}
+			let count = end - i
+			if count > i {
+				return fs.Escapes{Path: path}
+			}
+			names = slices.Concat(slices.Slice(names, 0, i-count), slices.Slice(names, end, names.Len()))
+			if names.Len() == 0 {
+				names = []string{"."}
+			}
+			i = 0
+			continue
+		}
+		if i == names.Len()-1 {
+			return located{Key: keyOf(names), Slash: first.Slash}
+		}
+		let info = r.m.Stat(full(r, keyOf(slices.Slice(names, 0, i+1)))) catch {
+		case fs.NotFound, fs.Denied:
+			return fs.NotFound{Path: path}
+		case fs.Failed:
+			return fs.Failed{Path: path, Reason: "not a directory"}
+		}
+		if !info.Dir {
+			return fs.Failed{Path: path, Reason: "not a directory"}
+		}
+		i = i + 1
+	}
+}
+
+// at is the Info of the last name of path below r, located as l: a final
+// "/" after a file is Failed "not a directory".
+func at(r MemoryRoot, path string, l located) fs.Info fails fs.NotFound | fs.Failed {
+	let info = r.m.Stat(full(r, l.Key)) catch {
+	case fs.NotFound, fs.Denied:
+		return fs.NotFound{Path: path}
+	case fs.Failed:
+		return fs.Failed{Path: path, Reason: "not a directory"}
+	}
+	if l.Slash && !info.Dir {
+		return fs.Failed{Path: path, Reason: "not a directory"}
+	}
+	info
+}
+
+// ReadFile is the text of the file at path below the root.
+func ReadFile(r MemoryRoot, path string) string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	let info = try at(r, path, l)
+	if info.Dir {
+		return fs.Failed{Path: path, Reason: "is a directory"}
+	}
+	r.m.ReadFile(full(r, l.Key)) catch {
+	case fs.NotFound, fs.Denied:
+		return fs.NotFound{Path: path}
+	case fs.Failed as f:
+		return fs.Failed{Path: path, Reason: f.Reason}
+	}
+}
+
+// ReadDir is the names of the entries of the directory at path below the
+// root, sorted.
+func ReadDir(r MemoryRoot, path string) []string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	let info = try at(r, path, l)
+	if !info.Dir {
+		return fs.Failed{Path: path, Reason: "not a directory"}
+	}
+	r.m.ReadDir(full(r, l.Key)) catch {
+	case fs.NotFound, fs.Denied:
+		return fs.NotFound{Path: path}
+	case fs.Failed as f:
+		return fs.Failed{Path: path, Reason: f.Reason}
+	}
+}
+
+// Stat describes the file at path below the root, named by the last
+// element of path as it was given.
+func Stat(r MemoryRoot, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let info = try at(r, path, try locate(r, path))
+	fs.Info{..info, Name: filepath.Base(path)}
+}
+
+// Lstat is Stat: Memory has no symbolic links.
+func Lstat(r MemoryRoot, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { try r.Stat(path) }
+
+// Remove removes the file, or the empty directory, at path below the
+// root. The root itself is Failed "invalid argument", as removing "." is
+// on the host.
+func Remove(r MemoryRoot, path string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	let _ = try at(r, path, l)
+	if l.Key == "." {
+		return fs.Failed{Path: path, Reason: "invalid argument"}
+	}
+	r.m.Remove(full(r, l.Key)) catch {
+	case fs.NotFound, fs.Denied:
+		return fs.NotFound{Path: path}
+	case fs.Failed as f:
+		return fs.Failed{Path: path, Reason: f.Reason}
+	}
+}
+
+// RemoveAll removes path below the root and everything below it, as Go's
+// os.Root.RemoveAll: final "/"s are dropped, a path that is or ends in
+// "." is Failed "invalid argument", and nothing at path is no failure. A
+// path that leads to the root itself (such as "d/..") empties the root
+// and is Failed "invalid argument", as the host's rmdir of "." is.
+func RemoveAll(r MemoryRoot, path string) fails fs.Denied | fs.Failed | fs.Escapes {
+	let mut p = path
+	for p.Len() > 0 && strings.HasSuffix(p, "/") {
+		p = strings.Slice(p, 0, p.Len()-1)
+	}
+	if p == "." || strings.HasSuffix(p, "/.") {
+		return fs.Failed{Path: path, Reason: "invalid argument"}
+	}
+	let l = locate(r, p) catch {
+	case fs.NotFound:
+		return
+	case fs.Failed as f:
+		return fs.Failed{Path: path, Reason: f.Reason}
+	case fs.Escapes:
+		return fs.Escapes{Path: path}
+	}
+	let target = full(r, l.Key)
+	let info = r.m.Stat(target) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return
+	}
+	if info.Dir {
+		for name in try belowOf(r, path, target) {
+			try removeTree(r, path, target+"/"+name)
+		}
+	}
+	if l.Key == "." {
+		return fs.Failed{Path: path, Reason: "invalid argument"}
+	}
+	r.m.Remove(target) catch {
+	case fs.NotFound, fs.Denied:
+	case fs.Failed as f:
+		return fs.Failed{Path: path, Reason: f.Reason}
+	}
+}
+
+// belowOf is the names in the directory target of r's Memory, failures
+// named by path.
+func belowOf(r MemoryRoot, path string, target string) []string fails fs.Failed {
+	r.m.ReadDir(target) catch {
+	case fs.NotFound, fs.Denied:
+		return []string{}
+	case fs.Failed as f:
+		return fs.Failed{Path: path, Reason: f.Reason}
+	}
+}
+
+// removeTree removes the Memory path p and everything below it, failures
+// named by path.
+func removeTree(r MemoryRoot, path string, p string) fails fs.Failed {
+	let info = r.m.Stat(p) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return
+	}
+	if info.Dir {
+		for name in try belowOf(r, path, p) {
+			try removeTree(r, path, p+"/"+name)
+		}
+	}
+	r.m.Remove(p) catch {
+	case fs.NotFound, fs.Denied:
+	case fs.Failed as f:
+		return fs.Failed{Path: path, Reason: f.Reason}
+	}
+}
+
+// renameRoot moves from to to below r, failures named as given.
+func renameRoot(r MemoryRoot, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice | fs.Escapes {
+	let fl = try locate(r, from)
+	let tl = try locate(r, to)
+	let f = full(r, fl.Key)
+	let t = full(r, tl.Key)
+	r.m.Rename(f, t) catch {
+	case fs.NotFound as x:
+		if x.Path == f {
+			return fs.NotFound{Path: from}
+		}
+		return fs.NotFound{Path: to}
+	case fs.Denied:
+		return fs.Denied{Path: from}
+	case fs.Failed as x:
+		return fs.Failed{Path: from, Reason: x.Reason}
+	case fs.CrossDevice:
+		return fs.CrossDevice{From: from, To: to}
+	}
+}
+
+// Rename moves from to to below the root.
+func Rename(r MemoryRoot, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice | fs.Escapes {
+	try renameRoot(r, from, to)
+}
+
+// CreateNew opens a new file at path below the root.
+func CreateNew(r MemoryRoot, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.CreateNew(full(r, l.Key), mode) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	case fs.Exists:
+		return fs.Exists{Path: path}
+	}
+}
+
+// OpenExisting opens the file at path below the root and empties it.
+func OpenExisting(r MemoryRoot, path string) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.OpenExisting(full(r, l.Key)) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	}
+}
+
+// OpenAppend opens the file at path below the root for appending.
+func OpenAppend(r MemoryRoot, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.OpenAppend(full(r, l.Key), mode) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	}
+}
+
+// WriteNewFile creates path exclusively below the root.
+func WriteNewFile(r MemoryRoot, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.WriteNewFile(full(r, l.Key), text, mode) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	case fs.Exists:
+		return fs.Exists{Path: path}
+	}
+}
+
+// WriteDurable replaces path below the root and syncs file and parent.
+func WriteDurable(r MemoryRoot, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.WriteDurable(full(r, l.Key), text) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	}
+}
+
+// WriteDurableMode is WriteDurable with exactly mode.
+func WriteDurableMode(r MemoryRoot, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.WriteDurableMode(full(r, l.Key), text, mode) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	}
+}
+
+// SyncFile syncs the file at path below the root.
+func SyncFile(r MemoryRoot, path string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.SyncFile(full(r, l.Key)) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	}
+}
+
+// SyncDir syncs the directory at path below the root; "." syncs the root.
+func SyncDir(r MemoryRoot, path string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	let l = try locate(r, path)
+	r.m.SyncDir(full(r, l.Key)) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as x:
+		return fs.Failed{Path: path, Reason: x.Reason}
+	}
+}
+
+// inMemoryRoot binds fs.Root and fs.RootWrites to a MemoryRoot "r" of a
+// Memory with a file beside it, so their laws run on it.
+let inMemoryRoot = context fails fs.NotFound | fs.Denied | fs.Failed | BadFixture {
+	fs.Root:        try memoryRoot(),
+	fs.RootWrites:  try memoryRoot(),
+	fs.RootDurable: try memoryRoot(),
+}
+
+// memoryRoot is the root "r" of a Memory holding r/f, r/d/g and, outside
+// the root, outside.
+func memoryRoot() MemoryRoot fails fs.NotFound | fs.Denied | fs.Failed | BadFixture {
+	let m = try MemoryWith(Map[string, string]{"r/f": "inside", "r/d/g": "deep", "outside": "secret"})
+	try m.OpenRoot("r")
+}
+
+// rootModel is RootRemoveAgreesWithHost's verdict: what fs.HostRoot and a
+// MemoryRoot answered to the same operations over the same trees, as
+// text. Its work (checkRootModel) needs the test's ambient, so it runs
+// below the case folder; the law reads the verdict.
+type rootModel {
+	ModelTexts() (string, string),
+	// RootRemoveAgreesWithHost: over seeded trees of directories and
+	// files below a root, beside a file outside it, a MemoryRoot answers
+	// what fs.HostRoot answers to a seeded run of Remove, RemoveAll,
+	// Lstat, Stat, ReadFile and ReadDir, by paths with "..", ".", empty
+	// names, a leading or a final "/", and after each the two trees, the
+	// outside included, read the same.
+	law RootRemoveAgreesWithHost() {
+		let (viaHost, viaMemory) = rootModel.ModelTexts()
+		assert viaHost == viaMemory
+		true
+	},
+}
+
+type modelVerdict { viaHost string, viaMemory string } implements rootModel
+
+func ModelTexts(v modelVerdict) (string, string) { (v.viaHost, v.viaMemory) }
+
+let onRootModel = context fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes | fs.Exists needs os.TestAmbient {
+	rootModel: try checkRootModel(),
+}
+
+// drawn is the next number of the seeded run after x.
+func drawn(x int) int { (x*1103515245 + 12345) % 2147483648 }
+
+// modelNames are the names a seeded path is made of.
+func modelNames() []string { []string{"a", "b", "c", "..", ".", "a", "b"} }
+
+// checkRootModel builds each seed's tree on the host, below the case
+// folder, and in a Memory, opens the root of each and runs the seed's
+// operations on both.
+func checkRootModel() modelVerdict fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes | fs.Exists needs os.TestAmbient {
+	let h = fs.NewTestHost()
+	let mut viaHost = ""
+	let mut viaMemory = ""
+	// The stated cases first: RemoveAll by paths that end in "." or in
+	// ".." (its target the root, or a folder the walk passed through),
+	// that run through a file, or that name nothing, on one tree.
+	try h.Mkdir("fixed", fs.SharedDir())
+	let m0 = NewMemory()
+	for d in []string{"r", "r/x", "r/x/d", "r/d", "r/a", "r/a/b"} {
+		try h.Mkdir("fixed/"+d, fs.SharedDir())
+		try m0.Mkdir(d, fs.SharedDir())
+	}
+	for f in []string{"outside", "r/f", "r/x/d/f", "r/a/b/g"} {
+		try h.WriteFileMode("fixed/"+f, "text", fs.Shared())
+		try m0.WriteFileMode(f, "text", fs.Shared())
+	}
+	let hr0 = try fs.OpenTestRoot(fs.TestRootFolder(), "fixed/r")
+	let mr0 = try m0.OpenRoot("r")
+	for path in []string{"a/b/.", "nope", "nope/x", "f/x", "f/", "x/d/..", "a/b/../..", "d/.."} {
+		viaHost = viaHost + "\nfixed " + path + ": " + modelOutcome(func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { try modelStep(hr0, hr0, 1, path) }) + try hostTree(h, "fixed", "")
+		viaMemory = viaMemory + "\nfixed " + path + ": " + modelOutcome(func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { try modelStep(mr0, mr0, 1, path) }) + try memoryTree(m0, ".", "")
+	}
+	let mut seed = 1
+	for seed <= 24 {
+		let side = "s\(seed)"
+		let m = NewMemory()
+		try h.Mkdir(side, fs.SharedDir())
+		try h.Mkdir(side+"/r", fs.SharedDir())
+		try m.Mkdir("r", fs.SharedDir())
+		try h.WriteFileMode(side+"/outside", "secret", fs.Shared())
+		try m.WriteFileMode("outside", "secret", fs.Shared())
+		let mut x = seed
+		let mut k = 0
+		for k < 8 {
+			x = drawn(x)
+			let depth = 1 + x/7%3
+			let mut p = "r"
+			let mut d = 0
+			for d < depth {
+				x = drawn(x)
+				p = p + "/" + []string{"a", "b", "c"}[x/5%3]
+				if d < depth-1 {
+					h.Mkdir(side+"/"+p, fs.SharedDir()) catch {
+					case fs.NotFound, fs.Denied, fs.Failed, fs.Exists:
+					}
+					m.Mkdir(p, fs.SharedDir()) catch {
+					case fs.NotFound, fs.Denied, fs.Failed, fs.Exists:
+					}
+				}
+				d = d + 1
+			}
+			if x/11%2 == 0 {
+				h.Mkdir(side+"/"+p, fs.SharedDir()) catch {
+				case fs.NotFound, fs.Denied, fs.Failed, fs.Exists:
+				}
+				m.Mkdir(p, fs.SharedDir()) catch {
+				case fs.NotFound, fs.Denied, fs.Failed, fs.Exists:
+				}
+			} else {
+				h.WriteFileMode(side+"/"+p, "text \(k)", fs.Shared()) catch {
+				case fs.NotFound, fs.Denied, fs.Failed:
+				}
+				m.WriteFileMode(p, "text \(k)", fs.Shared()) catch {
+				case fs.NotFound, fs.Denied, fs.Failed:
+				}
+			}
+			k = k + 1
+		}
+		viaHost = viaHost + "\nseed \(seed):" + try hostTree(h, side, "")
+		viaMemory = viaMemory + "\nseed \(seed):" + try memoryTree(m, ".", "")
+		let hr = try fs.OpenTestRoot(fs.TestRootFolder(), side+"/r")
+		let mr = try m.OpenRoot("r")
+		let mut op = 0
+		for op < 12 {
+			x = drawn(x)
+			let kind = x / 3 % 6
+			x = drawn(x)
+			let count = x / 13 % 4
+			let mut path = if x/17%7 == 0 { "/" } else { "" }
+			let mut n = 0
+			for n < count {
+				x = drawn(x)
+				path = path + (if n > 0 { "/" } else { "" }) + modelNames()[x/19%modelNames().Len()]
+				n = n + 1
+			}
+			x = drawn(x)
+			if x/23%5 == 0 {
+				path = path + "/"
+			}
+			viaHost = viaHost + "\n" + "\(kind) \(path): " + modelOutcome(func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { try modelStep(hr, hr, kind, path) })
+			viaMemory = viaMemory + "\n" + "\(kind) \(path): " + modelOutcome(func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { try modelStep(mr, mr, kind, path) })
+			if kind < 2 {
+				viaHost = viaHost + try hostTree(h, side, "")
+				viaMemory = viaMemory + try memoryTree(m, ".", "")
+			}
+			op = op + 1
+		}
+		seed = seed + 1
+	}
+	modelVerdict{viaHost: viaHost, viaMemory: viaMemory}
+}
+
+// modelStep is operation kind of path on the root r and its remover w:
+// Remove, RemoveAll, Lstat, Stat, ReadFile or ReadDir, as text.
+func modelStep(r fs.Root, w fs.RootWrites, kind int, path string) string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {
+	match kind {
+	case 0:
+		try w.Remove(path)
+		"removed"
+	case 1:
+		try w.RemoveAll(path)
+		"removed"
+	case 2:
+		modelInfo(try r.Lstat(path))
+	case 3:
+		modelInfo(try r.Stat(path))
+	case 4:
+		try r.ReadFile(path)
+	case _:
+		strings.Join(try r.ReadDir(path), ",")
+	}
+}
+
+// modelInfo is i as text; a directory's size is the host's own, so it is
+// left out.
+func modelInfo(i fs.Info) string {
+	if i.Dir { "\(i.Name) dir \(i.Perm)" } else { "\(i.Name) file \(i.Perm) \(i.Size)" }
+}
+
+// modelOutcome is f's text, or its failure's.
+func modelOutcome(f func() string fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes) string {
+	let t = f() catch {
+	case fs.Escapes as x:
+		return "Escapes \(x.Path)"
+	case fs.NotFound as n:
+		return "NotFound \(n.Path)"
+	case fs.Denied as d:
+		return "Denied \(d.Path)"
+	case fs.Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	}
+	t
+}
+
+// hostTree is what is below dir/rel on the host: each entry's path below
+// dir, a directory's with a final "/" and its entries after it, a file's
+// with its text.
+func hostTree(h fs.Host, dir string, rel string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let mut text = ""
+	for name in try h.ReadDir(if rel == "" { dir } else { dir + "/" + rel }) {
+		let p = if rel == "" { name } else { rel + "/" + name }
+		let info = try h.Lstat(dir + "/" + p)
+		if info.Dir {
+			text = text + " " + p + "/" + try hostTree(h, dir, p)
+		} else {
+			text = text + " " + p + "=" + try h.ReadFile(dir+"/"+p)
+		}
+	}
+	text
+}
+
+// memoryTree is hostTree over m.
+func memoryTree(m Memory, dir string, rel string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let mut text = ""
+	for name in try m.ReadDir(if rel == "" { dir } else { dir + "/" + rel }) {
+		let p = if rel == "" { name } else { rel + "/" + name }
+		let info = try m.Lstat(dir + "/" + p)
+		if info.Dir {
+			text = text + " " + p + "/" + try memoryTree(m, dir, p)
+		} else {
+			text = text + " " + p + "=" + try m.ReadFile(dir+"/"+p)
+		}
+	}
+	text
+}

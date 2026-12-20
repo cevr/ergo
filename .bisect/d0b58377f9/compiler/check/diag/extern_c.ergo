@@ -1,0 +1,428 @@
+// The checks of an `extern c` declaration (interop.md, C interop: extern
+// c): its signature's types are the Types table's; its row lists the
+// authority c.Foreign; it declares no defects and is not variadic; and its
+// fails row is c's. The
+// checker reads no C header: the written signature is the whole contract,
+// so a type that C cannot see is refused where it is written.
+
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// externCRole is where a type stands in a signature: a parameter, a
+// parameter under mut (an out slot), or the result.
+type externCRole = externCParam{} | externCOut{} | externCResult{}
+
+// ExternCSignatures is S108 for each part of an extern c declaration
+// outside the spec: at a parameter or result type outside the Types
+// table, naming it and the way out; at the name of a declaration that
+// does not need c.Foreign or declares defects (a variadic parameter is
+// the parser's S001); at a fails
+// type other than c.Status and c.InteriorNul, and at the result of one
+// that fails c.Status (its status is its result); and at the type of a
+// literal or an implicit zero value of an extern c type.
+func ExternCSignatures(k expr.Pkg) []Diag {
+	let mut out = []Diag{}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			let isC = match dense.Unpack(fd.Extern) {
+			case option.Some{Value: x}:
+				syntax.ExternIsC(p.Tree, x)
+			case option.None:
+				false
+			}
+			if isC && syntax.KindOf(p.Tree, fd.Type) == syntax.KFuncType {
+				externCDecl(k, f, p, fd, &out)
+			}
+		}
+		externCOpaque(k, f, p, &out)
+	}
+	out
+}
+
+// externCOpaque is S108 at the type of each literal of an extern c type
+// and of each let of one with no value: the type is opaque, with no
+// fields and no zero value; its values are pointers C made.
+func externCOpaque(k expr.Pkg, f int, p syntax.Parsed, out mut []Diag) {
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		match syntax.ViewOf(p.Tree, x) {
+		case syntax.CompositeLit as cl:
+			match dense.Unpack(cl.Type) {
+			case option.Some{Value: t}:
+				if externCHandle(k, p, t) {
+					externCAdd(f, p, t, "\(externCText(p, t)) is an opaque C type: it has no fields and no literal; its values are pointers C returns", out)
+				}
+			case option.None:
+			}
+		case syntax.VarSpec as vs:
+			match (dense.Unpack(vs.Type), dense.Unpack(vs.Value)) {
+			case (option.Some{Value: t}, option.None):
+				if externCHandle(k, p, t) {
+					externCAdd(f, p, t, "\(externCText(p, t)) is an opaque C type with no zero value: bind the value a C call returns", out)
+				}
+			case _:
+			}
+		case _:
+		}
+	}
+}
+
+func externCDecl(k expr.Pkg, f int, p syntax.Parsed, fd syntax.FuncDecl, out mut []Diag) {
+	let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+	let name = syntax.NameText(p, fd.Name)
+	let nameAt = syntax.NodePos(p, fd.Name)
+	let nameLen = syntax.NodeEnd(p, fd.Name) - nameAt
+	let ps = syntax.FieldListOf(p.Tree, ft.Params).List
+	for i in 0..syntax.Len(ps) {
+		let field = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, ps, i))
+		match dense.Unpack(field.Type) {
+		case option.Some{Value: t}:
+			externCType(k, f, p, t, externCParam, out)
+		case option.None:
+		}
+	}
+	let mut status = false
+	let mut results = []dense.ID[syntax.Node]{}
+	match dense.Unpack(ft.Results) {
+	case option.Some{Value: rs}:
+		if syntax.KindOf(p.Tree, rs) == syntax.KFieldList {
+			let fs = syntax.FieldListOf(p.Tree, rs).List
+			for i in 0..syntax.Len(fs) {
+				match dense.Unpack(syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fs, i)).Type) {
+				case option.Some{Value: t}:
+					if syntax.KindOf(p.Tree, t) == syntax.KErrorRow {
+						let er = syntax.ErrorRowOf(p.Tree, t)
+						for j in 0..syntax.Len(er.Types) {
+							let e = syntax.Item(p.Tree, er.Types, j)
+							let text = externCText(p, e)
+							if text == "c.Status" {
+								status = true
+							} else if text != "c.InteriorNul" {
+								externCAdd(f, p, e, "extern c function \(name) fails \(text): C reports failure by its result; write fails c.Status for a status code, or return the integer", out)
+							}
+						}
+					} else {
+						results = results.Append(t)
+						externCType(k, f, p, t, externCResult, out)
+					}
+				case option.None:
+				}
+			}
+		}
+	case option.None:
+	}
+	if status && results.Len() > 0 {
+		externCAdd(f, p, results[0], "extern c function \(name) fails c.Status, so its status is its result and the call returns no value: drop \(externCText(p, results[0]))", out)
+	}
+	if ft.Defects >= 0 {
+		*out = (*out).Append(Diag{File: f, Offset: nameAt, Length: nameLen, Code: CodeType, Message: "extern c function \(name) declares defects: C reports failure by its result"})
+	}
+	let mut foreign = false
+	match dense.Unpack(ft.Needs) {
+	case option.Some{Value: n}:
+		if syntax.KindOf(p.Tree, n) == syntax.KNeedsClause {
+			let names = syntax.NeedsClauseOf(p.Tree, n).Names
+			for i in 0..syntax.Len(names) {
+				foreign = foreign || externCText(p, syntax.Item(p.Tree, names, i)) == "c.Foreign"
+			}
+		}
+	case option.None:
+	}
+	if !foreign {
+		*out = (*out).Append(Diag{File: f, Offset: nameAt, Length: nameLen, Code: CodeType, Message: "an extern c function needs c.Foreign: C is not checked; write: needs c.Foreign"})
+	}
+}
+
+// externCText is the source text of node x.
+func externCText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
+}
+
+func externCAdd(f int, p syntax.Parsed, x dense.ID[syntax.Node], msg string, out mut []Diag) {
+	let at = syntax.NodePos(p, x)
+	*out = (*out).Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: msg})
+}
+
+// externCType is S108 at t when t has no C type in role r (the Types
+// table of interop.md).
+func externCType(k expr.Pkg, f int, p syntax.Parsed, t dense.ID[syntax.Node], r externCRole, out mut []Diag) {
+	let text = externCText(p, t)
+	let why = externCWhy(k, p, t, r)
+	if why != "" {
+		externCAdd(f, p, t, "\(text) has no C type in an extern c signature: \(why)", out)
+	}
+}
+
+// externCWhy is "" when t maps to a C type in role r, else the way out.
+func externCWhy(k expr.Pkg, p syntax.Parsed, t dense.ID[syntax.Node], r externCRole) string {
+	let other = "an extern c signature takes integers, floats, bool, an extern c type or Option of one; and as a parameter string, []byte, mut []byte, c.CString or mut of a scalar; and c.Chars as a result"
+	let param = match r {
+	case externCParam:
+		true
+	case _:
+		false
+	}
+	match syntax.ViewOf(p.Tree, t) {
+	case syntax.Name:
+		let name = syntax.NameText(p, t)
+		if externCScalar(name) {
+			return ""
+		}
+		if name == "string" {
+			return if param { "" } else { "a string is a parameter only; return c.Chars and copy it with c.Text" }
+		}
+		return externCLocal(k, name, other)
+	case syntax.SelectorExpr as se:
+		let q = syntax.NameText(p, se.X)
+		let sel = syntax.NameText(p, se.Sel)
+		if q == "c" && !externCImports(p, "c") {
+			if sel == "CString" {
+				return if param { "" } else { "c.CString is a parameter only; return c.Chars" }
+			}
+			if sel == "Chars" {
+				return match r {
+				case externCResult:
+					""
+				case _:
+					"c.Chars is a result only; pass a string, []byte or c.CString"
+				}
+			}
+			return other
+		}
+		return if externCImportedHandle(k, p, q, sel) { "" } else { other }
+	case syntax.StarExpr as st:
+		if syntax.TokKind(p, st.Star) != syntax.Mut || !param {
+			return other
+		}
+		if syntax.KindOf(p.Tree, st.X) == syntax.KArrayType {
+			return if externCBytes(p, st.X) { "" } else { other }
+		}
+		return externCWhy(k, p, st.X, externCOut)
+	case syntax.ArrayType:
+		return if externCBytes(p, t) && param { "" } else if externCBytes(p, t) { "a slice is a parameter only; return c.Chars and copy it with c.Text" } else { other }
+	case syntax.IndexExpr as ix:
+		let head = externCText(p, ix.X)
+		if (head == "Option" || head == "option.Option") && syntax.Len(ix.Indices) == 1 {
+			let arg = syntax.Item(p.Tree, ix.Indices, 0)
+			if externCHandle(k, p, arg) {
+				return ""
+			}
+			return "Option has a C type only over an extern c type, whose NULL is None"
+		}
+		return "a generic type has no C layout; declare an opaque type"
+	case syntax.MapType:
+		return "C sees no Ergo layout: pass its entries, or declare an opaque type"
+	case syntax.FuncType:
+		return "a callback is a function C calls: ergo bind c writes its trampoline"
+	case syntax.TupleExpr:
+		return "C sees no Ergo layout: pass its fields, or declare an opaque type"
+	case syntax.StructType:
+		return "C sees no Ergo layout: pass its fields, or declare an opaque type"
+	case syntax.ParenExpr as pe:
+		return externCWhy(k, p, pe.X, r)
+	case _:
+		return other
+	}
+}
+
+func externCScalar(name string) bool {
+	match name {
+	case "int8" | "int16" | "int32" | "int64" | "int" | "uint8" | "uint16" | "uint32" | "uint64" | "byte" | "bool" | "float32" | "float64":
+		true
+	case _:
+		false
+	}
+}
+
+// externCBytes is whether the array type t is []byte ([]uint8).
+func externCBytes(p syntax.Parsed, t dense.ID[syntax.Node]) bool {
+	let at = syntax.ArrayTypeOf(p.Tree, t)
+	if at.Len >= 0 {
+		return false
+	}
+	let e = externCText(p, at.Elt)
+	e == "byte" || e == "uint8"
+}
+
+// externCHandle is whether t names an extern c type, of the package or
+// of an import.
+func externCHandle(k expr.Pkg, p syntax.Parsed, t dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, t) {
+	case syntax.Name:
+		externCLocal(k, syntax.NameText(p, t), "no") == ""
+	case syntax.SelectorExpr as se:
+		externCImportedHandle(k, p, syntax.NameText(p, se.X), syntax.NameText(p, se.Sel))
+	case _:
+		false
+	}
+}
+
+// externCLocal is "" when name is an extern c type of the package, the
+// way out for a record, a sum or an operation type of the package, and
+// other for anything else.
+func externCLocal(k expr.Pkg, name string, other string) string {
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			if syntax.NameText(p, td.Name) != name {
+				continue
+			}
+			match dense.Unpack(td.Extern) {
+			case option.Some{Value: x}:
+				if syntax.ExternIsC(p.Tree, x) {
+					return ""
+				}
+			case option.None:
+			}
+			return match dense.Unpack(td.Spec) {
+			case option.Some{Value: sp}:
+				let kind = syntax.KindOf(p.Tree, sp)
+				if strings.Contains(externCText(p, sp), "|") {
+					"a sum type has no C layout: pass its tag and fields, or declare an opaque type"
+				} else if kind == syntax.KStructType {
+					"C sees no Ergo layout: pass its fields, or declare an opaque type"
+				} else if kind == syntax.KInterfaceType {
+					"an operation type has no C type: C calls no Ergo operation"
+				} else {
+					other
+				}
+			case option.None:
+				other
+			}
+		}
+	}
+	other
+}
+
+// externCImports is whether the file p imports a package named q.
+func externCImports(p syntax.Parsed, q string) bool {
+	option.IsSome(authFileImports(p).Get(q))
+}
+
+// externCImportedHandle is whether q.sel names an extern c type of an
+// import of p (types.IfaceDecl Extern of a type).
+func externCImportedHandle(k expr.Pkg, p syntax.Parsed, q string, sel string) bool {
+	let path = match authFileImports(p).Get(q) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return false
+	}
+	for ifc in k.Ifaces {
+		if ifc.Path != path {
+			continue
+		}
+		for d in ifc.Decls {
+			if d.Name == sel && d.Type && d.Extern {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// ExternCRefusesUnmappableTypes: seed n writes one declaration with an
+// admitted scalar and one refused shape of the spec: an extern c
+// parameter that is a record, a sum, Map, a function, an operation type,
+// Option of a non-handle or a generic instance; a string result; a
+// missing needs c.Foreign; defects; a fails type other than c's; a
+// literal or an implicit zero value of an extern c type. The pass reports
+// exactly one S108, at that shape; a declaration of every admitted type
+// is clean.
+law ExternCRefusesUnmappableTypes(n int) {
+	let scalars = []string{"int8", "int16", "int32", "int64", "int", "uint8", "uint16", "uint32", "uint64", "bool", "float32", "float64"}
+	let a = ((n % 100000) + 100000) % 100000
+	let sc = scalars[(a/16)%scalars.Len()]
+	let pre = "type R { V int }\n\ntype U = A{} | B{}\n\ntype I {\n\tAct(),\n}\n\ntype Box[T] { V T }\n\nextern c libc type H\n\n"
+	let ok = "extern c libc.ok func ok(a int8, b int16, c int32, d int64, e int, f uint8, g uint16, h uint32, i uint64, j bool, k float32, l float64, s string, bs []byte, m mut []byte, cs c.CString, hh H, oh Option[H], o mut int32) Option[H] needs c.Foreign\n\nextern c libc.chars func chars(x \(sc)) c.Chars needs c.Foreign\n\nextern c libc.st func st(x \(sc)) fails c.Status needs c.Foreign\n\nfunc keep(h H) H {\n\tlet g H = h\n\tg\n}\n"
+	// Each shape: its declaration, then the text the S108 spans (its
+	// last occurrence in the source).
+	let shapes = [][]string{
+		[]string{"extern c libc.bad func bad(y \(sc), x R) \(sc) needs c.Foreign\n", "R"},
+		[]string{"extern c libc.bad func bad(y \(sc), x U) \(sc) needs c.Foreign\n", "U"},
+		[]string{"extern c libc.bad func bad(y \(sc), x Map[int, int]) \(sc) needs c.Foreign\n", "Map[int, int]"},
+		[]string{"extern c libc.bad func bad(y \(sc), x func(int32) int32) \(sc) needs c.Foreign\n", "func(int32) int32"},
+		[]string{"extern c libc.bad func bad(y \(sc), x I) \(sc) needs c.Foreign\n", "I"},
+		[]string{"extern c libc.bad func bad(y \(sc), x Option[int32]) \(sc) needs c.Foreign\n", "Option[int32]"},
+		[]string{"extern c libc.bad func bad(y \(sc), x Box[int32]) \(sc) needs c.Foreign\n", "Box[int32]"},
+		[]string{"extern c libc.bad func bad(y \(sc)) string needs c.Foreign\n", "string"},
+		[]string{"extern c libc.bad func bad(y \(sc)) \(sc)\n", "bad"},
+		[]string{"extern c libc.bad func bad(y \(sc)) \(sc) needs c.Foreign defects\n", "bad"},
+		[]string{"extern c libc.bad func bad(y \(sc)) fails go.Error needs c.Foreign\n", "go.Error"},
+		[]string{"func bad(y \(sc)) H {\n\tH{}\n}\n", "H"},
+		[]string{"func bad(y \(sc)) \(sc) {\n\tlet z H\n\ty\n}\n", "H"},
+	}
+	let shape = shapes[a%shapes.Len()]
+	let src = pre + ok + "\n" + shape[0]
+	let got = ExternCSignatures(diag9Typed([]bind.File{bind.File{Name: "c.ergo", Parsed: syntax.Parse(src)}}).K)
+	let offset = (pre + ok).Len() + 1 + strings.LastIndex(shape[0], shape[1])
+	got.Len() == 1 && got[0].Code == "S108" && got[0].Offset == offset && got[0].Length == shape[1].Len()
+}
+
+// ExternCProgramIsClean: a program in the shape of cabs.ergo (extern c
+// declarations of a c.CString parameter, a c.Chars result and fails
+// c.Status; their callers, which hold c.Foreign, pass c.CString(s), read
+// c.InteriorNul's Param and c.Status's Code, and copy a c.Chars with
+// c.Text; a main that lists c.Foreign) types with no diagnostic from the
+// typer or from the passes of this package that read a qualifier (the
+// scope and authority walk, the entry's needs, the extern checks). Seed n
+// picks the C symbol and the caller's name. A function returning
+// c.Status's Code as a string is refused as an int64: Code is typed. The tables hold the
+// predeclared qualifiers, as load.Prelude gives a checked package. A pass that knows go but not c
+// speaks here; the charge to a caller that does not hold c.Foreign is the
+// rows law's (ExternCCallerMustHoldCForeign).
+law ExternCProgramIsClean(n int) {
+	let a = ((n % 1000) + 1000) % 1000
+	let lens = []string{"strlen", "strnlen_s", "wcslen"}
+	let caller = []string{"length", "size", "count"}[(a/3)%3]
+	let src = "extern c libc.\(lens[a%3]) func cLen(s c.CString) int64 fails c.InteriorNul needs c.Foreign\n\n" +
+		"extern c libc.getenv func cEnv(name c.CString) c.Chars fails c.InteriorNul needs c.Foreign\n\n" +
+		"extern c libc.close func cClose(fd int32) fails c.Status needs c.Foreign\n\n" +
+		"func \(caller)(s string) int64 needs c.Foreign {\n\tcLen(c.CString(s)) catch {\n\tcase c.InteriorNul as e:\n\t\tif e.Param == \"s\" { 1 } else { 0 }\n\t}\n}\n\n" +
+		"func env(name string) string needs c.Foreign {\n\tlet p = cEnv(c.CString(name)) catch {\n\tcase c.InteriorNul:\n\t\treturn \"\"\n\t}\n\tc.Text(p)\n}\n\n" +
+		"func closeIt(fd int32) int64 needs c.Foreign {\n\tcClose(fd) catch {\n\tcase c.Status as e:\n\t\treturn e.Code\n\t}\n\t0\n}\n\n" +
+		"func main() needs c.Foreign {\n\tlet n = \(caller)(env(\"HOME\")) + closeIt(int32(3))\n\tlet _ = n\n}\n"
+	let wrong = "\nfunc wrong(fd int32) string needs c.Foreign {\n\tcClose(fd) catch {\n\tcase c.Status as e:\n\t\treturn e.Code\n\t}\n\t\"\"\n}\n"
+	!syntax.Parse(src).Failed && externCProgramDiags(src).Len() == 0 && slices.Contains(externCProgramDiags(src+wrong), "cannot use int64 as string in return")
+}
+
+// externCProgramDiags is the messages of the typer's diagnostics and of
+// the qualifier-reading passes' over the one-file package src, whose
+// tables hold the predeclared qualifiers ("typer" for each of its
+// diagnostics with no message).
+func externCProgramDiags(src string) []string {
+	let mut u = diag9Unit([]bind.File{bind.File{Name: "prog.ergo", Parsed: syntax.Parse(src)}})
+	u.Tab.Foreign = types.QualifierForeign()
+	let t = load.TypeAt(load.LoadAll([]load.Unit{u}, []types.Iface{}, 1), 0)
+	let mut out = slices.Repeat([]string{"typer"}, t.T.Diags.Len())
+	for d in t.T.LookupDiags {
+		out = out.Append(d.Message)
+	}
+	for d in t.T.ExactDiags {
+		out = out.Append(d.Message)
+	}
+	for d in ImportedMembers(t.S, t.K).Concat(EntryNeeds(t.S, t.K)).Concat(ExternValues(t.K)) {
+		out = out.Append(d.Message)
+	}
+	out
+}

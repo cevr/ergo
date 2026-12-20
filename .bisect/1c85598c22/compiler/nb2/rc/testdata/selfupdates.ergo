@@ -1,0 +1,19 @@
+type S { xs []int, m Map[int, int], b []byte }
+
+type U { at S, n int }
+
+func add(s mut S, i int, t string) {
+	s.xs = s.xs.Append(i)
+	s.m = s.m.Put(i%4, i)
+	s.b = s.b.AppendString(t)
+}
+
+func Main(argc int) int {
+	let mut u = U{at: S{xs: []int{}, m: Map[int, int]{}, b: []byte{}}, n: 0}
+	let t = "x"
+	for i in 0..argc {
+		add(&u.at, i, t)
+		u.at.xs = u.at.xs.Append(-i)
+	}
+	u.at.xs[2] + u.at.xs[3] + int(u.at.b[0])
+}

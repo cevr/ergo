@@ -1,0 +1,74 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import fs
+import fstest
+import strings
+
+// ExitActionsRunOnEveryRoute: a function value registering k scope.OnExit
+// actions runs them when it returns, last registered first, whichever
+// route lowered the program: Program (a binary's) and ProgramOn (a law's,
+// on a cached Pb) both end in finishProgram, which brackets the frames
+// exitFrames needs. Each action folds its digit into a captured mut, so
+// Main's result is the run order; the model is the digits k down to 1.
+// Kills mutant 'fromcheck-programon-no-exit-frames' (ProgramOn returns
+// its functions unbracketed: no action runs, so std's laws over
+// scope.OnExit, pace's Held and term's restores, were false on the
+// interpreter while the Go route held).
+law ExitActionsRunOnEveryRoute(n uint8) {
+	let k = int(n%6) + 1
+	let mut want = 0
+	for i in 0..k {
+		want = want*10 + (k - i)
+	}
+	let got = exitRun(exitProgram(k))
+	assert got == "\(want) \(want)"
+	true
+}
+
+// exitProgram is Main calling a function value that registers k actions,
+// the i-th folding the digit i into order.
+func exitProgram(k int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("import scope\n\nfunc Main(argc int) int {\n\tlet mut order = 0\n\tlet f = func() {\n")
+	for i in 1..k+1 {
+		b.WriteString("\t\tscope.OnExit() { order = order*10 + \(i) }\n")
+	}
+	b.WriteString("\t}\n\tf()\n\torder\n}\n")
+	b.String()
+}
+
+// exitRun lowers src by Program and by ProgramOn and runs each Main(1) on
+// the interpreter: the two results, or what stopped them.
+func exitRun(src string) string {
+	let mem = fstest.NewMemory()
+	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/scope/scope.ergo"}
+	let bodies = []string{"module m\n", src, "", "", "extern go github.com/cevr/ergo/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R\n"}
+	for i, path in paths {
+		mem.MkdirAll(path[0:strings.LastIndex(path, "/")]) catch { case fs.Denied | fs.Failed: return "mkdir \(path)" }
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(path)" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: \(r.Diagnostics[0].Message)\n\(src)"
+		}
+		let whole = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return "refused: \(rf.Why)" }
+		let mut pb = NewPb(p, false)
+		let on = ProgramOn(&pb, "m", "Main") catch { case Refused as rf: return "refused on: \(rf.Why)" }
+		"\(exitMain(whole)) \(exitMain(on))"
+	}
+}
+
+// exitMain is prog's Main(1) on the interpreter, as text.
+func exitMain(prog mir.Program) string {
+	let mut m = interp.New(prog, 100000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+	if res.Kind != interp.RValue {
+		return "interp kind \(res.Kind): \(res.Msg)"
+	}
+	"\(res.V.N)"
+}

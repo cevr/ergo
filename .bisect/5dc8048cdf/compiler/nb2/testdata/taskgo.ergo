@@ -1,0 +1,49 @@
+// taskgo: std/tasks' Transform and std/task's Task on the single-task
+// runtime: Transform maps in order and stops at the first failure; a Task
+// gives its value, or its failure, at Wait.
+import task
+import tasks
+
+type Odd { N int }
+
+func small(k int) int fails Odd {
+	if k > 2 {
+		fail Odd{N: k}
+	}
+	k
+}
+
+func halve(x int) int fails Odd {
+	if x%2 == 1 {
+		fail Odd{N: x}
+	}
+	x / 2
+}
+
+func mapped(xs []int) int {
+	let ys = tasks.Transform(xs, 2, func(x int) int fails Odd { try halve(x) }) catch {
+	case Odd as o:
+		return -o.N
+	}
+	let mut s = 0
+	for y in ys {
+		s = s*10 + y
+	}
+	s
+}
+
+func single(k int) int {
+	let t = task.Go() { k * 3 }
+	let u = task.Go() { try small(k) }
+	let a = t.Wait()
+	let b = u.Wait() catch {
+	case Odd as o:
+		o.N * 100
+	}
+	a + b
+}
+
+func Main(argc int) int {
+	let m = mapped([]int{2, 4, 6}) + mapped([]int{2, 3, 4}) + mapped([]int{argc*2 + 8, 1})
+	m*1000 + single(argc) + single(argc+5)
+}

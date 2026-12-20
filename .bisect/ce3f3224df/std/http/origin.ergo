@@ -1,0 +1,308 @@
+// The origin checks of NewClient and the Network's policy, over std/url's
+// Parse, Hostname, Port, AddrText and Text.
+
+import strconv
+import option
+import strings
+import url
+
+// limitsValid reports whether every budget of limits is positive.
+func limitsValid(limits Limits) bool {
+	limits.MaxBodyBytes > 0 && limits.MaxHeaderBytes > 0 && limits.IdleTimeout > 0s && limits.ReadHeaderTimeout > 0s && limits.ReadBodyTimeout > 0s
+}
+
+// limitsRefused is the InvalidLimits failure of limits.
+func limitsRefused(limits Limits) InvalidLimits {
+	InvalidLimits{MaxBodyBytes: limits.MaxBodyBytes, MaxHeaderBytes: limits.MaxHeaderBytes, IdleTimeout: limits.IdleTimeout, ReadHeaderTimeout: limits.ReadHeaderTimeout, ReadBodyTimeout: limits.ReadBodyTimeout}
+}
+
+// limitsRefusedNames is whether checkNetwork refuses limits as
+// InvalidLimits, carrying the very fields limits was given.
+func limitsRefusedNames(limits Limits) bool {
+	let out = checkNetwork([]string{"http://example.com"}, limits) catch {
+	case InvalidClient:
+		return false
+	case InvalidLimits as e:
+		return e.MaxBodyBytes == limits.MaxBodyBytes && e.MaxHeaderBytes == limits.MaxHeaderBytes && e.IdleTimeout == limits.IdleTimeout && e.ReadHeaderTimeout == limits.ReadHeaderTimeout && e.ReadBodyTimeout == limits.ReadBodyTimeout
+	}
+	out.Len() == 0
+}
+
+// limitsAccept is whether checkNetwork takes limits as valid and gives
+// the origin it was asked about.
+func limitsAccept(limits Limits) bool {
+	let out = checkNetwork([]string{"http://example.com"}, limits) catch {
+	case InvalidClient:
+		return false
+	case InvalidLimits:
+		return false
+	}
+	out.Len() == 1 && out[0] == "http://example.com"
+}
+
+// EveryLimitIsPositive: a budget of zero is InvalidLimits naming every
+// budget as it was given, a timeout as much as a byte budget, and limits
+// whose five budgets are positive are taken.
+law EveryLimitIsPositive(fieldPick uint8) {
+	let pick = int(fieldPick) % 6
+	let limits = if pick == 0 {
+		Limits{MaxBodyBytes: 0, MaxHeaderBytes: 1 << 12, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	} else if pick == 1 {
+		Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 0, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	} else if pick == 2 {
+		Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 12, IdleTimeout: 0s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	} else if pick == 3 {
+		Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 12, IdleTimeout: 30s, ReadHeaderTimeout: 0s, ReadBodyTimeout: 10s}
+	} else if pick == 4 {
+		Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 12, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 0s}
+	} else {
+		Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 12, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	}
+	if pick == 5 {
+		return limitsAccept(limits)
+	}
+	limitsRefusedNames(limits)
+}
+
+// checkOrigin accepts scheme://authority with the scheme http or https
+// and nothing after the authority (a lone "/" is allowed). The reason of
+// an origin url.Parse refuses is Go's error text.
+func checkOrigin(origin string, limits Limits) fails InvalidClient | InvalidLimits {
+	if !limitsValid(limits) {
+		return limitsRefused(limits)
+	}
+	let u = url.Parse(origin) catch { case url.Malformed as m: return InvalidClient{Origin: origin, Reason: url.MalformedText(m)} }
+	let user = match u.User {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	let reason = shapeRefusal(u.Scheme, u.Host, user, u.Path, u.RawQuery, u.Fragment, u.ForceQuery)
+	if reason != "" {
+		return InvalidClient{Origin: origin, Reason: reason}
+	}
+}
+
+// shapeRefusal is why a parsed origin is not scheme://authority, or ""
+// when it is.
+func shapeRefusal(scheme string, host string, user bool, path string, rawQuery string, fragment string, forceQuery bool) string {
+	if scheme != "http" && scheme != "https" {
+		return "the scheme is not http or https"
+	}
+	if host == "" || user {
+		return "the authority is not a host and port"
+	}
+	if path != "" && path != "/" || rawQuery != "" || fragment != "" || forceQuery {
+		return "an origin has no path, query or fragment"
+	}
+	""
+}
+
+// checkNetwork is each origin checked as checkOrigin does, in its
+// canonical form (canonicalOrigin), or the first failure.
+func parseOrigin(origin string) string fails InvalidClient {
+	let u = url.Parse(origin) catch { case url.Malformed as m: return InvalidClient{Origin: origin, Reason: url.MalformedText(m)} }
+	let user = match u.User {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	let reason = shapeRefusal(u.Scheme, u.Host, user, u.Path, u.RawQuery, u.Fragment, u.ForceQuery)
+	if reason != "" {
+		return InvalidClient{Origin: origin, Reason: reason}
+	}
+	match canonicalOrigin(u.Scheme, url.Hostname(u), url.Port(u), user, u.Opaque) {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		InvalidClient{Origin: origin, Reason: "the origin is not valid"}
+	}
+}
+
+func checkNetwork(origins []string, limits Limits) []string fails InvalidClient | InvalidLimits {
+	if !limitsValid(limits) {
+		return limitsRefused(limits)
+	}
+	let mut out = []string{}
+	for origin in origins {
+		out = out.Append(try parseOrigin(origin))
+	}
+	out
+}
+
+// canonicalOrigin is an origin identity, not a hostname suffix: scheme,
+// case-insensitive host and effective port. An IPv6 host takes netip's
+// canonical form; a zone keeps its case. None when the host or port is not
+// valid.
+func canonicalOrigin(scheme string, hostname string, rawPort string, user bool, opaque string) option.Option[string] {
+	if scheme != "http" && scheme != "https" || hostname == "" || user || opaque != "" {
+		return option.None
+	}
+	let mut host = hostname
+	let mut port = rawPort
+	if strings.Contains(host, ":") {
+		let parts = match strings.Cut(host, "%") {
+		case option.Some as h:
+			h.Value
+		case option.None:
+			strings.Halves{Before: host, After: ""}
+		}
+		let zoned = strings.Contains(host, "%")
+		let addr = match url.AddrText(parts.Before) {
+		case option.Some as a:
+			a.Value
+		case option.None:
+			return option.None
+		}
+		host = addr
+		if zoned {
+			host = host + "%" + parts.After
+		}
+	} else {
+		host = strings.ToLower(host)
+	}
+	if port != "" {
+		let mut n = uint64(0)
+		for i in 0..port.Len() {
+			let c = port[i]
+			if c < '0' || c > '9' {
+				return option.None
+			}
+			n = n*uint64(10) + uint64(c-'0')
+			if n > uint64(65535) {
+				return option.None
+			}
+		}
+		port = strconv.FormatUint(n, 10)
+	}
+	if port == "80" && scheme == "http" || port == "443" && scheme == "https" {
+		port = ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port != "" {
+		host = host + ":" + port
+	}
+	let canonical = url.Text(url.URL{Scheme: scheme, Opaque: "", User: option.None, Host: host, Path: "", RawPath: "", RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false})
+	option.Some{canonical}
+}
+
+// canonicalPort is an origin's port as canonicalOrigin keeps it: the
+// number without leading zeros, left out when it is the scheme's own
+// default port.
+func canonicalPort(scheme string, port string) string {
+	if port == "" {
+		return ""
+	}
+	let mut n = uint64(0)
+	for i in 1..port.Len() {
+		n = n*uint64(10) + uint64(port[i]-'0')
+	}
+	if n == uint64(0) {
+		return ":0"
+	}
+	if n == uint64(80) && scheme == "http" || n == uint64(443) && scheme == "https" {
+		return ""
+	}
+	":" + strconv.FormatUint(n, 10)
+}
+
+// originOutcome is checkNetwork's answer for one origin as text: the
+// canonical origin, or "refused:" and the reason it names.
+func originOutcome(origin string) string {
+	let out = checkNetwork([]string{origin}, Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 12, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}) catch {
+	case InvalidClient as e:
+		return "refused:" + e.Reason
+	case InvalidLimits:
+		return "limits"
+	}
+	out[0]
+}
+
+// NetworkOriginIsCanonicalOrRefused: a network policy's origin is its
+// scheme, its host in lower case and its effective port (a zero-padded
+// port in its number's form, a scheme's own default port left out), and
+// an origin with user information, a path, a query, a fragment or a bare
+// "?" is refused with its reason, for either scheme.
+law NetworkOriginIsCanonicalOrRefused(hostPick uint8, userPick uint8, https bool) {
+	let scheme = if https { "https" } else { "http" }
+	let hosts = []string{"example.com", "EXAMPLE.com", "Ex.Org", "127.0.0.1", "a_b.test", "Sub.Example.COM"}
+	let host = hosts[int(hostPick)%6]
+	let userMode = int(userPick) % 3
+	let user = if userMode == 0 { "" } else if userMode == 1 { "u@" } else { "u:p@" }
+	let ports = []string{"", ":80", ":0080", ":443", ":0443", ":8080", ":08080", ":0"}
+	let tails = []string{"", "/", "/p", "?q", "#f", "?"}
+	let mut ok = true
+	for port in ports {
+		for tail in tails {
+			let want = if userMode != 0 {
+				"refused:the authority is not a host and port"
+			} else if tail != "" && tail != "/" {
+				"refused:an origin has no path, query or fragment"
+			} else {
+				scheme + "://" + strings.ToLower(host) + canonicalPort(scheme, port)
+			}
+			if originOutcome(scheme+"://"+user+host+port+tail) != want {
+				ok = false
+			}
+		}
+	}
+	ok
+}
+
+func hex4(x uint16, upper bool) string {
+	let digits = if upper { "0123456789ABCDEF" } else { "0123456789abcdef" }
+	let mut b = strings.NewBuilder()
+	b.WriteByte(digits[int(x>>uint16(12))])
+	b.WriteByte(digits[int((x>>uint16(8))&uint16(0xf))])
+	b.WriteByte(digits[int((x>>uint16(4))&uint16(0xf))])
+	b.WriteByte(digits[int(x&uint16(0xf))])
+	b.String()
+}
+
+func hexMin(x uint16) string {
+	let digits = "0123456789abcdef"
+	let mut b = strings.NewBuilder()
+	if x >= uint16(0x1000) {
+		b.WriteByte(digits[int(x>>uint16(12))])
+	}
+	if x >= uint16(0x100) {
+		b.WriteByte(digits[int((x>>uint16(8))&uint16(0xf))])
+	}
+	if x >= uint16(0x10) {
+		b.WriteByte(digits[int((x>>uint16(4))&uint16(0xf))])
+	}
+	b.WriteByte(digits[int(x&uint16(0xf))])
+	b.String()
+}
+
+// CanonicalOriginNormalizesIPv6: canonicalOrigin normalizes equivalent
+// IPv6 spellings (upper case, leading zeros, uncollapsed zero runs,
+// default and zero-padded ports, optional zone keeping its case) to the
+// same canonical origin, and refuses invalid IPv6 literals.
+law CanonicalOriginNormalizesIPv6(https bool, a uint16, b uint16, upper bool, zoned bool, portMode uint8) {
+	let scheme = if https { "https" } else { "http" }
+	let schemeIn = if upper { strings.ToUpper(scheme) } else { scheme }
+	let ga = if a == uint16(0) { uint16(0x2001) } else { a }
+	let gb = if b == uint16(0) { uint16(0x0db8) } else { b }
+	let rawHost = hex4(ga, upper) + ":0000:0000:0000:" + hex4(gb, upper) + ":0000:0000:0001" + if zoned { "%En1" } else { "" }
+	let rawURLHost = hex4(ga, upper) + ":0000:0000:0000:" + hex4(gb, upper) + ":0000:0000:0001" + if zoned { "%25En1" } else { "" }
+	let canonHost = hexMin(ga) + "::" + hexMin(gb) + ":0:0:1" + if zoned { "%25En1" } else { "" }
+	let pm = int(portMode) % 4
+	let rawPort = if pm == 0 { "" } else if pm == 1 { "0080" } else if pm == 2 { "0443" } else { "08080" }
+	let portSuffix = if pm == 0 { "" } else if pm == 1 { if https { ":80" } else { "" } } else if pm == 2 { if https { "" } else { ":443" } } else { ":8080" }
+	let expected = scheme + "://[" + canonHost + "]" + portSuffix
+	let got = canonicalOrigin(scheme, rawHost, rawPort, false, "")
+	if got != (option.Some{expected}) {
+		return false
+	}
+	let urlText = schemeIn + "://[" + rawURLHost + "]" + if rawPort != "" { ":" + rawPort } else { "" } + "/"
+	let parsed = parseOrigin(urlText) catch { case InvalidClient: return false }
+	if parsed != expected {
+		return false
+	}
+	canonicalOrigin(scheme, "zz::1", "", false, "") == option.None && canonicalOrigin(scheme, "1.2.3.4:80", "", false, "") == option.None
+}

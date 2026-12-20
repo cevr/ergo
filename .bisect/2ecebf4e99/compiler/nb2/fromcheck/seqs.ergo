@@ -1,0 +1,649 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+
+// Sequences: slices and strings (literals, index, slicing, the Len,
+// Append, Concat, Slice, Clone, Repeat, TakeAt, MakeSlice, Reserve, and
+// byte/string builtins). Owned by the sequences/maps/RC lane.
+
+func sliceLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut xs = []int{}
+	for i in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(tr, cl.Elts, i)
+		match syntax.ViewOf(tr, e) {
+		case syntax.KeyValueExpr:
+			return refuse("literal: a keyed slice element")
+		case _:
+		}
+		xs = xs.Append(try exprTo(pb, fb, e, pb.tab.Types[t].Elem))
+	}
+	let d = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.OSlice, d, -1, -1, -1), Xs: xs})
+	d
+}
+
+func lenOf(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) int fails Refused {
+	let v = try lowerExpr(pb, fb, x, -1)
+	let k = pb.tab.Types[fb.locals[v]].Kind
+	if k != mir.KSlice && k != mir.KString && k != mir.KMap {
+		return refuse("len: of a \(pb.tab.Types[fb.locals[v]].Name)")
+	}
+	let d = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, d, v, -1, -1))
+	d
+}
+
+func isByteSlice(tab mir.Table, t int) bool {
+	let tt = tab.Types[t]
+	if tt.Kind != mir.KSlice {
+		return false
+	}
+	let et = tab.Types[tt.Elem]
+	et.Kind == mir.KUint && et.Width == 1
+}
+
+func seqMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, name string, rt int) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let nargs = syntax.Len(ce.Args)
+	let k = pb.tab.Types[rt].Kind
+	if k == mir.KMap {
+		return try mapMethod(pb, fb, n, ce, se, name, rt)
+	}
+	if (k == mir.KSlice || k == mir.KString) && name == "Len" && nargs == 0 {
+		return try lenOf(pb, fb, se.X)
+	}
+	if (k == mir.KSlice || k == mir.KString) && name == "Slice" && nargs == 2 {
+		let x = try lowerExpr(pb, fb, se.X, -1)
+		let lo = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+		let hi = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 1), mir.TInt)
+		let d = newLocal(fb, fb.locals[x])
+		emit(fb, ins(mir.OSub, d, x, lo, hi))
+		return d
+	}
+	if k == mir.KSlice {
+		if name == "Append" && nargs == 1 {
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let e = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), pb.tab.Types[rt].Elem)
+			let d = newLocal(fb, fb.locals[x])
+			emit(fb, ins(mir.OAppend, d, x, e, -1))
+			return d
+		}
+		if name == "Concat" && nargs == 1 {
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let y = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), fb.locals[x])
+			let d = newLocal(fb, fb.locals[x])
+			emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{x, y}, S: "concat"})
+			return d
+		}
+		if name == "Clone" && nargs == 0 {
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let d = newLocal(fb, fb.locals[x])
+			emit(fb, ins(mir.OSliceClone, d, x, -1, -1))
+			return d
+		}
+		if name == "Repeat" && nargs == 1 {
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let cnt = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+			let d = newLocal(fb, fb.locals[x])
+			emit(fb, ins(mir.OSliceRepeat, d, x, cnt, -1))
+			return d
+		}
+		if name == "At" && nargs == 1 {
+			// core.At: xs.At(i) is xs[i] (std/core View).
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let i = try indexTo(pb, fb, syntax.Item(tr, ce.Args, 0))
+			let d = newLocal(fb, pb.tab.Types[fb.locals[x]].Elem)
+			emit(fb, ins(mir.OIndex, d, x, i, -1))
+			return d
+		}
+		if name == "TakeAt" && nargs == 1 {
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let idx = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+			let tupT = mir.TupleOf(&pb.tab, []int{pb.tab.Types[fb.locals[x]].Elem, fb.locals[x]})
+			let d = newLocal(fb, tupT)
+			emit(fb, ins(mir.OSliceTakeAt, d, x, idx, -1))
+			return d
+		}
+		if name == "Reserve" && nargs == 1 {
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let extra = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+			let d = newLocal(fb, fb.locals[x])
+			emit(fb, ins(mir.OSliceGrow, d, x, extra, -1))
+			return d
+		}
+		if isByteSlice(pb.tab, rt) {
+			if name == "Text" && nargs == 0 {
+				let x = try lowerExpr(pb, fb, se.X, -1)
+				let d = newLocal(fb, mir.TString)
+				emit(fb, ins(mir.OBytesText, d, x, -1, -1))
+				return d
+			}
+			if name == "AppendString" && nargs == 1 {
+				let x = try lowerExpr(pb, fb, se.X, -1)
+				let s = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TString)
+				let d = newLocal(fb, fb.locals[x])
+				emit(fb, ins(mir.OBytesAppendStr, d, x, s, -1))
+				return d
+			}
+			if name == "AppendBytes" && nargs == 1 {
+				let x = try lowerExpr(pb, fb, se.X, -1)
+				let y = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), fb.locals[x])
+				let d = newLocal(fb, fb.locals[x])
+				emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{x, y}, S: "concat"})
+				return d
+			}
+			if name == "AppendFrom" && nargs == 2 {
+				let x = try lowerExpr(pb, fb, se.X, -1)
+				let st = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+				let cnt = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 1), mir.TInt)
+				let d = newLocal(fb, fb.locals[x])
+				emit(fb, ins(mir.OBytesAppendFrom, d, x, st, cnt))
+				return d
+			}
+			if name == "Grow" && nargs == 1 {
+				let x = try lowerExpr(pb, fb, se.X, -1)
+				let cnt = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+				let d = newLocal(fb, fb.locals[x])
+				emit(fb, ins(mir.OSliceGrow, d, x, cnt, -1))
+				return d
+			}
+		}
+	}
+	if k == mir.KString && name == "Bytes" && nargs == 0 {
+		let x = try lowerExpr(pb, fb, se.X, -1)
+		let bt = mir.SliceOf(&pb.tab, mir.Int(&pb.tab, 1, false))
+		let d = newLocal(fb, bt)
+		emit(fb, ins(mir.OStringBytes, d, x, -1, -1))
+		return d
+	}
+	if k == mir.KInt && pb.tab.Types[rt].Width == 4 && name == "RuneText" && nargs == 0 {
+		let x = try lowerExpr(pb, fb, se.X, -1)
+		let d = newLocal(fb, mir.TString)
+		emit(fb, ins(mir.OConv, d, x, -1, -1))
+		return d
+	}
+	refuse("call: builtin \(pb.tab.Types[rt].Name).\(name)")
+}
+
+func makeSliceCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, ix syntax.IndexExpr) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, ix.X) {
+	case syntax.Name:
+		if try text(pb, fb, ix.X) == "MakeSlice" && syntax.Len(ce.Args) == 1 {
+			let to = try typeOf(pb, fb, n)
+			let cap = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+			let d = newLocal(fb, to)
+			emit(fb, ins(mir.OSliceMake, d, cap, -1, -1))
+			return d
+		}
+	case _:
+	}
+	refuse("call: of a value (first-class function)")
+}
+
+func isSeqExtern(pkgPath string, name string) bool {
+	if pkgPath == "core" {
+		return name == "Len" || name == "Append" || name == "reserveSlice" || name == "sliceWindow" || name == "sliceTakeAt" || name == "sliceConcat" || name == "sliceRepeat" || name == "mapGet" || name == "mapPut" || name == "Delete" || name == "mapTake" || name == "mapClone"
+	}
+	if pkgPath == "prelude" {
+		return name == "Append" || name == "Get" || name == "Delete" || name == "Put" || name == "Take" || name == "TakeAt" || name == "Slice" || name == "Clone" || name == "Concat" || name == "Repeat" || name == "Bytes" || name == "AppendString" || name == "AppendBytes" || name == "AppendFrom" || name == "Grow" || name == "Text" || name == "RuneText" || name == "MakeSlice"
+	}
+	false
+}
+
+func seqExtern(pb mut Pb, fb mut Fb, pkgPath string, name string, args []int, rt int) int fails Refused {
+	if name == "Len" && args.Len() == 1 {
+		let k = pb.tab.Types[fb.locals[args[0]]].Kind
+		if k != mir.KSlice && k != mir.KString && k != mir.KMap {
+			return refuse("len: of a \(pb.tab.Types[fb.locals[args[0]]].Name)")
+		}
+		let d = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OLen, d, args[0], -1, -1))
+		return d
+	}
+	if name == "MakeSlice" && args.Len() == 1 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OSliceMake, d, args[0], -1, -1))
+		return d
+	}
+	if name == "RuneText" && args.Len() == 1 {
+		let d = newLocal(fb, mir.TString)
+		emit(fb, ins(mir.OConv, d, args[0], -1, -1))
+		return d
+	}
+	if args.Len() >= 1 && pb.tab.Types[fb.locals[args[0]]].Kind == mir.KMap {
+		return try mapExtern(pb, fb, name, args, rt)
+	}
+	if name == "Append" && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OAppend, d, args[0], args[1], -1))
+		return d
+	}
+	if (name == "Concat" || name == "sliceConcat" || name == "AppendBytes") && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{args[0], args[1]}, S: "concat"})
+		return d
+	}
+	if (name == "Slice" || name == "sliceWindow") && args.Len() == 3 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OSub, d, args[0], args[1], args[2]))
+		return d
+	}
+	if name == "Clone" && args.Len() == 1 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OSliceClone, d, args[0], -1, -1))
+		return d
+	}
+	if (name == "Repeat" || name == "sliceRepeat") && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OSliceRepeat, d, args[0], args[1], -1))
+		return d
+	}
+	if (name == "TakeAt" || name == "sliceTakeAt") && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OSliceTakeAt, d, args[0], args[1], -1))
+		return d
+	}
+	if (name == "Grow" || name == "reserveSlice") && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OSliceGrow, d, args[0], args[1], -1))
+		return d
+	}
+	if name == "Bytes" && args.Len() == 1 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OStringBytes, d, args[0], -1, -1))
+		return d
+	}
+	if name == "Text" && args.Len() == 1 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OBytesText, d, args[0], -1, -1))
+		return d
+	}
+	if name == "AppendString" && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OBytesAppendStr, d, args[0], args[1], -1))
+		return d
+	}
+	if name == "AppendFrom" && args.Len() == 3 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OBytesAppendFrom, d, args[0], args[1], args[2]))
+		return d
+	}
+	refuse("extern: \(pkgPath).\(name)")
+}
+
+// funcInstValue is F[T…] as a value (cmp.Compare[string] passed to
+// SortFunc): the function value of the instance the checker recorded at n.
+func funcInstValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ii int) int fails Refused {
+	let inst = (try typedOf(pb, fb)).T.Insts[ii-1]
+	let (pkg, fi) = try calleeOf(pb, fb, inst.Callee)
+	let mut targs = []int{}
+	for a in inst.Args {
+		targs = targs.Append(try typeIn(pb, fb.pkg, a, fb.subst))
+	}
+	let t = try typeOf(pb, fb, n)
+	let r = try funcRef(pb, pkg, fi, targs)
+	let d = newLocal(fb, t)
+	emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
+	d
+}
+
+func index(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ie syntax.IndexExpr) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ii = dense.SideOf((try sidesFb(pb, fb)).instAt, try pnode(pb, fb, n))
+	if ii > 0 {
+		return try funcInstValue(pb, fb, n, ii)
+	}
+	if try optType(pb, fb, ie.X) < 0 {
+		// X is no value: F[T…] names an instance of a generic function or
+		// type. A type of no fields is its value (cmp.Natural[int]).
+		let nt = try optType(pb, fb, n)
+		if nt >= 0 && pb.tab.Types[nt].Kind == mir.KRecord && pb.tab.Types[nt].Fields.Len() == 0 {
+			let d = newLocal(fb, nt)
+			emit(fb, ins(mir.ORec, d, -1, -1, -1))
+			return d
+		}
+		if nt >= 0 && pb.tab.Types[nt].Kind == mir.KFunc {
+			return refuse("generic: a function value \(syntax.SourceOf(try parsedOf(pb, fb))[syntax.NodePos(try parsedOf(pb, fb), ie.X):syntax.NodeEnd(try parsedOf(pb, fb), ie.X)])[…] whose instance the checker does not record (checker ask 21)")
+		}
+		if nt < 0 {
+			return refuse("untyped: the checker left the instance \(syntax.SourceOf(try parsedOf(pb, fb))[syntax.NodePos(try parsedOf(pb, fb), ie.X):syntax.NodeEnd(try parsedOf(pb, fb), ie.X)])[…] untyped (checker ask 21)")
+		}
+	}
+	if syntax.Len(ie.Indices) != 1 {
+		return refuse("index: \(syntax.Len(ie.Indices)) indices")
+	}
+	let x = try lowerExpr(pb, fb, ie.X, -1)
+	let xt = pb.tab.Types[fb.locals[x]]
+	if xt.Kind == mir.KMap {
+		return try mapIndex(pb, fb, x, xt, syntax.Item(tr, ie.Indices, 0))
+	}
+	let i = try indexTo(pb, fb, syntax.Item(tr, ie.Indices, 0))
+	if xt.Kind == mir.KSlice {
+		let d = newLocal(fb, xt.Elem)
+		emit(fb, ins(mir.OIndex, d, x, i, -1))
+		return d
+	}
+	if xt.Kind == mir.KString {
+		let d = newLocal(fb, mir.Int(&pb.tab, 1, false))
+		emit(fb, ins(mir.OIndex, d, x, i, -1))
+		return d
+	}
+	refuse("index: of a \(xt.Name)")
+}
+
+func sliceExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SliceExpr) int fails Refused {
+	let x = try lowerExpr(pb, fb, se.X, -1)
+	let xt = pb.tab.Types[fb.locals[x]]
+	if se.Slice3 && xt.Kind != mir.KSlice {
+		return refuse("slice: three indices")
+	}
+	if xt.Kind != mir.KSlice && xt.Kind != mir.KString {
+		return refuse("slice: of a \(xt.Name)")
+	}
+	let lo = match dense.Unpack(se.Low) {
+	case option.Some as l:
+		try indexTo(pb, fb, l.Value)
+	case option.None:
+		-1
+	}
+	let hi = match dense.Unpack(se.High) {
+	case option.Some as h:
+		try indexTo(pb, fb, h.Value)
+	case option.None:
+		-1
+	}
+	let max = match dense.Unpack(se.Max) {
+	case option.Some as m:
+		try indexTo(pb, fb, m.Value)
+	case option.None:
+		-1
+	}
+	let d = newLocal(fb, sliceOfArray(pb, fb.locals[x]))
+	if se.Slice3 {
+		let capped = newLocal(fb, sliceOfArray(pb, fb.locals[x]))
+		emit(fb, ins(mir.OSub, capped, x, -1, max))
+		emit(fb, ins(mir.OSub, d, capped, lo, hi))
+	} else {
+		emit(fb, ins(mir.OSub, d, x, lo, hi))
+	}
+	d
+}
+
+// slice3Value is whether src lowers and its Main(1) returns want.
+func slice3Value(src string, want int) bool {
+	let p = lowerMemProg(src) catch {
+	case Refused:
+		return false
+	}
+	let mut m = interp.New(p, 100000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+	res.Kind == interp.RValue && res.V.N == want
+}
+
+// slice3Defect is the defect message of running src's Main, or why it
+// stopped otherwise.
+func slice3Defect(src string) string {
+	let p = lowerMemProg(src) catch {
+	case Refused as rf:
+		return "refused: " + rf.Why
+	}
+	let mut m = interp.New(p, 100000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+	if res.Kind == interp.RDefect {
+		return res.Msg
+	}
+	"no defect"
+}
+
+// ThreeIndexSliceAgreesAndChecksMaxBound: xs[lo:hi:max] on a slice (whose
+// capacity is its length) is xs[lo:max][lo:hi] through two OSubs, so the
+// max bound is checked against the length and hi against max, with xs,
+// lo, hi and max evaluated left to right; a fixed array slices the same
+// way. Drawn: the valid lo, hi and max on a five-element slice.
+law ThreeIndexSliceAgreesAndChecksMaxBound(seed int) {
+	let k = (seed%3 + 3) % 3
+	let lo = k
+	let hi = k + 2
+	let mx = hi + k%2
+	let mut want = 0
+	for i in lo..hi {
+		want = want + (i+1)*10
+	}
+	let src = "func Main(argc int) int {\n\tlet xs = []int{10, 20, 30, 40, 50}\n\tlet ys = xs[\(lo):\(hi):\(mx)]\n\tlet mut sum = 0\n\tfor _, v in ys {\n\t\tsum = sum + v\n\t}\n\tsum\n}\n"
+	if !slice3Value(src, want) {
+		return false
+	}
+	let arrSrc = "func Main(argc int) int {\n\tlet a = [5]int{5, 4, 3, 2, 1}\n\tlet b = a[1:4:4]\n\tb[0]*100 + b[1]*10 + b[2]\n}\n"
+	if !slice3Value(arrSrc, 432) {
+		return false
+	}
+	let orderSrc = "type Log { n int }\n\nfunc loMark(l mut Log) int {\n\tl.n = l.n*10 + 1\n\t1\n}\n\nfunc hiMark(l mut Log) int {\n\tl.n = l.n*10 + 2\n\t3\n}\n\nfunc maxMark(l mut Log) int {\n\tl.n = l.n*10 + 3\n\t4\n}\n\nfunc Main(argc int) int {\n\tlet mut log = Log{n: 0}\n\tlet xs = []int{10, 20, 30, 40, 50}\n\tlet ys = xs[loMark(&log):hiMark(&log):maxMark(&log)]\n\tlog.n*1000000 + ys[1]*100 + ys[0]\n}\n"
+	if !slice3Value(orderSrc, 123003020) {
+		return false
+	}
+	let overSrc = "func Main(argc int) int {\n\tlet xs = []int{10, 20, 30, 40}\n\tlet hi = argc + 2\n\tlet mx = argc + 1\n\tlet ys = xs[0:hi:mx]\n\tys[0] + ys[1] + ys[2]\n}\n"
+	if slice3Defect(overSrc) != "panic: runtime error: slice bounds out of range [:3] with capacity 2" {
+		return false
+	}
+	let farSrc = "func Main(argc int) int {\n\tlet xs = []int{10, 20, 30, 40}\n\tlet ys = xs[0:2:9]\n\tys[0] + ys[1]\n}\n"
+	if slice3Defect(farSrc) != "panic: runtime error: slice bounds out of range [:9] with capacity 4" {
+		return false
+	}
+	true
+}
+
+// rangeOver is the sequence a for ranges, its operand evaluated once. A
+// variable the body may change is held at its start value in a local of
+// its own, as Go's range evaluates its operand once: a Map the body names
+// (mapRange then reads current values through the variable), a slice or a
+// string the body binds anew (a body that only writes elements reads the
+// variable, so it sees those writes as Go's loop does). Any other loop
+// reads the operand's local, with no extra share.
+func rangeOver(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) int fails Refused {
+	let v = try lowerExpr(pb, fb, rs.X, -1)
+	let (_, use) = try varUse(pb, fb, rs)
+	let k = pb.tab.Types[fb.locals[v]].Kind
+	if use == useNone || use == useNamed && k != mir.KMap {
+		return v
+	}
+	let d = newLocal(fb, fb.locals[v])
+	emit(fb, ins(mir.OMove, d, v, -1, -1))
+	d
+}
+
+let useNone = 0
+let useNamed = 1
+let useBound = 2
+
+// varUse is the local of the variable a for ranges and how its body uses
+// it: not at all, by name (a read or an element write), or bound anew (an
+// assignment to the name, or &name, which a mut parameter may rebind).
+// Ergo has no shadowing, so the name in the body is the variable.
+func varUse(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) (int, int) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	if syntax.KindOf(tr, rs.X) != syntax.KIdent || try isRef(pb, fb, rs.X) {
+		return (-1, useNone)
+	}
+	let l = varOf(pb, fb, rs.X) catch {
+	case Refused:
+		-1
+	}
+	if l < 0 {
+		return (-1, useNone)
+	}
+	let name = try text(pb, fb, rs.X)
+	let mut use = useNone
+	let mut stack = []uint32{uint32(dense.Index(rs.Body))}
+	let mut kids = []uint32{}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		let kd = syntax.KindOf(tr, x)
+		if kd == syntax.KIdent && try text(pb, fb, x) == name {
+			use = useNamed
+		} else if kd == syntax.KAssignStmt && try isName(pb, fb, syntax.AssignStmtOf(tr, x).Lhs, name) {
+			return (l, useBound)
+		} else if kd == syntax.KUnaryExpr && try isName(pb, fb, syntax.UnaryExprOf(tr, x).X, name) {
+			return (l, useBound)
+		}
+		kids = syntax.Children(tr, x, kids[0:0])
+		stack = stack.Concat(kids)
+	}
+	(l, use)
+}
+
+func isName(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string) bool fails Refused {
+	syntax.KindOf((try parsedOf(pb, fb)).Tree, n) == syntax.KIdent && try text(pb, fb, n) == name
+}
+
+// stringRange lowers a for over a string as the Go route ranges one: the
+// key is the byte offset of each rune, the value the rune, decoded as
+// utf8.DecodeRuneInString does (an invalid byte is U+FFFD, one byte wide).
+func stringRange(pb mut Pb, fb mut Fb, rs syntax.RangeStmt, seq int) fails Refused {
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let cont = newLabel(fb)
+	let end = newLabel(fb)
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, seq, -1, -1))
+	let i = constInt(fb, mir.TInt, 0)
+	let w = constInt(fb, mir.TInt, 1)
+	label(fb, top)
+	let c = cmpTo(fb, i, n, mir.BLt)
+	emit(fb, ins(mir.OBranch, -1, c, body, end))
+	label(fb, body)
+	let r = decodeAt(pb, fb, seq, i, n, w)
+	match dense.Unpack(rs.Key) {
+	case option.Some as k:
+		try bindName(pb, fb, k.Value, i)
+	case option.None:
+	}
+	try bindName(pb, fb, rs.Value, r)
+	fb.loops = fb.loops.Append(loop{brk: end, cont: cont})
+	try stmt(pb, fb, rs.Body)
+	fb.loops = fb.loops[0 : fb.loops.Len()-1]
+	label(fb, cont)
+	emit(fb, ins(mir.OBin, i, i, w, mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+}
+
+// decodeAt emits the decoding of the rune of s at byte offset i (i < n,
+// the length of s): it sets w to its width and is a local holding the rune.
+func decodeAt(pb mut Pb, fb mut Fb, s int, i int, n int, w int) int {
+	let done = newLabel(fb)
+	let r = newLocal(fb, mir.TInt)
+	let b0 = byteAt(pb, fb, s, i)
+	emit(fb, ins(mir.OMove, r, b0, -1, -1))
+	emit(fb, ins(mir.OMove, w, constInt(fb, mir.TInt, 1), -1, -1))
+	exitIf(fb, cmpK(fb, b0, 0x80, mir.BLt), done)
+	emit(fb, ins(mir.OMove, r, constInt(fb, mir.TInt, 0xFFFD), -1, -1))
+	exitIf(fb, cmpK(fb, b0, 0xC2, mir.BLt), done)
+	let three = newLabel(fb)
+	let four = newLabel(fb)
+	let two = cmpK(fb, b0, 0xE0, mir.BLt)
+	let notTwo = newLabel(fb)
+	let isTwo = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, two, isTwo, notTwo))
+	label(fb, isTwo)
+	exitIf(fb, cmpTo(fb, plusK(fb, i, 1), n, mir.BGe), done)
+	let b1 = byteAt(pb, fb, s, plusK(fb, i, 1))
+	exitUnless(fb, b1, 0x80, 0xBF, done)
+	emit(fb, ins(mir.OMove, r, orOf(fb, shlK(fb, andK(fb, b0, 0x1F), 6), andK(fb, b1, 0x3F)), -1, -1))
+	emit(fb, ins(mir.OMove, w, constInt(fb, mir.TInt, 2), -1, -1))
+	jump(fb, done)
+	label(fb, notTwo)
+	emit(fb, ins(mir.OBranch, -1, cmpK(fb, b0, 0xF0, mir.BLt), three, four))
+	label(fb, three)
+	exitIf(fb, cmpTo(fb, plusK(fb, i, 2), n, mir.BGe), done)
+	let lo3 = edge(fb, b0, 0xE0, 0xA0, 0x80)
+	let hi3 = edge(fb, b0, 0xED, 0x9F, 0xBF)
+	let c1 = byteAt(pb, fb, s, plusK(fb, i, 1))
+	exitOutside(fb, c1, lo3, hi3, done)
+	let c2 = byteAt(pb, fb, s, plusK(fb, i, 2))
+	exitUnless(fb, c2, 0x80, 0xBF, done)
+	emit(fb, ins(mir.OMove, r, orOf(fb, orOf(fb, shlK(fb, andK(fb, b0, 0x0F), 12), shlK(fb, andK(fb, c1, 0x3F), 6)), andK(fb, c2, 0x3F)), -1, -1))
+	emit(fb, ins(mir.OMove, w, constInt(fb, mir.TInt, 3), -1, -1))
+	jump(fb, done)
+	label(fb, four)
+	exitIf(fb, cmpK(fb, b0, 0xF5, mir.BGe), done)
+	exitIf(fb, cmpTo(fb, plusK(fb, i, 3), n, mir.BGe), done)
+	let lo4 = edge(fb, b0, 0xF0, 0x90, 0x80)
+	let hi4 = edge(fb, b0, 0xF4, 0x8F, 0xBF)
+	let d1 = byteAt(pb, fb, s, plusK(fb, i, 1))
+	exitOutside(fb, d1, lo4, hi4, done)
+	let d2 = byteAt(pb, fb, s, plusK(fb, i, 2))
+	exitUnless(fb, d2, 0x80, 0xBF, done)
+	let d3 = byteAt(pb, fb, s, plusK(fb, i, 3))
+	exitUnless(fb, d3, 0x80, 0xBF, done)
+	let hi = orOf(fb, shlK(fb, andK(fb, b0, 0x07), 18), shlK(fb, andK(fb, d1, 0x3F), 12))
+	emit(fb, ins(mir.OMove, r, orOf(fb, orOf(fb, hi, shlK(fb, andK(fb, d2, 0x3F), 6)), andK(fb, d3, 0x3F)), -1, -1))
+	emit(fb, ins(mir.OMove, w, constInt(fb, mir.TInt, 4), -1, -1))
+	label(fb, done)
+	let rt = mir.Int(&pb.tab, 4, true)
+	let d = newLocal(fb, rt)
+	emit(fb, ins(mir.OConv, d, r, -1, -1))
+	d
+}
+
+// byteAt is s[i] as an int.
+func byteAt(pb mut Pb, fb mut Fb, s int, i int) int {
+	let b = newLocal(fb, mir.Int(&pb.tab, 1, false))
+	emit(fb, ins(mir.OIndex, b, s, i, -1))
+	let d = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OConv, d, b, -1, -1))
+	d
+}
+
+func binOf(fb mut Fb, t int, a int, b int, op int) int {
+	let d = newLocal(fb, t)
+	emit(fb, ins(mir.OBin, d, a, b, op))
+	d
+}
+
+func cmpTo(fb mut Fb, a int, b int, op int) int { binOf(fb, mir.TBool, a, b, op) }
+
+func cmpK(fb mut Fb, a int, k int, op int) int { cmpTo(fb, a, constInt(fb, mir.TInt, k), op) }
+
+func plusK(fb mut Fb, a int, k int) int { binOf(fb, mir.TInt, a, constInt(fb, mir.TInt, k), mir.BAdd) }
+
+func andK(fb mut Fb, a int, k int) int { binOf(fb, mir.TInt, a, constInt(fb, mir.TInt, k), mir.BAnd) }
+
+func shlK(fb mut Fb, a int, k int) int { binOf(fb, mir.TInt, a, constInt(fb, mir.TInt, k), mir.BShl) }
+
+func orOf(fb mut Fb, a int, b int) int { binOf(fb, mir.TInt, a, b, mir.BOr) }
+
+// edge is a local holding yes when b0 is k, else no.
+func edge(fb mut Fb, b0 int, k int, yes int, no int) int {
+	let d = constInt(fb, mir.TInt, no)
+	let set = newLabel(fb)
+	let next = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, cmpK(fb, b0, k, mir.BEq), set, next))
+	label(fb, set)
+	emit(fb, ins(mir.OMove, d, constInt(fb, mir.TInt, yes), -1, -1))
+	label(fb, next)
+	d
+}
+
+// exitIf goes to out when c holds.
+func exitIf(fb mut Fb, c int, out int) {
+	let next = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, c, out, next))
+	label(fb, next)
+}
+
+// exitUnless goes to out unless lo <= b <= hi.
+func exitUnless(fb mut Fb, b int, lo int, hi int, out int) {
+	exitIf(fb, cmpK(fb, b, lo, mir.BLt), out)
+	exitIf(fb, cmpK(fb, b, hi, mir.BGt), out)
+}
+
+// exitOutside goes to out unless lo <= b <= hi, bounds in locals.
+func exitOutside(fb mut Fb, b int, lo int, hi int, out int) {
+	exitIf(fb, cmpTo(fb, b, lo, mir.BLt), out)
+	exitIf(fb, cmpTo(fb, b, hi, mir.BGt), out)
+}

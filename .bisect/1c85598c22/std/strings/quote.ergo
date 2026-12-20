@@ -1,0 +1,94 @@
+// ShellQuote: one word for a POSIX shell.
+
+import option
+
+// ShellQuote is s as one POSIX sh word: s itself when it is not empty and
+// every byte is in [A-Za-z0-9_./:@%+=,-], else s in single quotes with
+// each ' written '\''. The empty text is ''.
+func ShellQuote(s string) string {
+	if s == "" {
+		return "''"
+	}
+	if shellSafe(s) {
+		return s
+	}
+	"'" + ReplaceAll(s, "'", "'\\''") + "'"
+}
+
+// shellSafeByte reports whether c needs no quoting in a POSIX sh word.
+func shellSafeByte(c byte) bool {
+	if c >= byte('a') && c <= byte('z') {
+		return true
+	}
+	if c >= byte('A') && c <= byte('Z') {
+		return true
+	}
+	if c >= byte('0') && c <= byte('9') {
+		return true
+	}
+	c == byte('_') || c == byte('.') || c == byte('/') || c == byte(':') || c == byte('@') || c == byte('%') || c == byte('+') || c == byte('=') || c == byte(',') || c == byte('-')
+}
+
+// shellSafe reports whether every byte of s is a shellSafeByte.
+func shellSafe(s string) bool {
+	for i in 0..s.Len() {
+		if !shellSafeByte(s[i]) {
+			return false
+		}
+	}
+	true
+}
+
+// unquoteShellWord reads q as sh reads one word made of safe bytes,
+// '...' runs and \' escapes, and is the text sh passes on; None when q
+// is empty or holds anything else (a space, a metacharacter, an open
+// quote), so q would not be exactly one literal word.
+func unquoteShellWord(q string) option.Option[string] {
+	if q == "" {
+		return option.None
+	}
+	let mut b = NewBuilder()
+	let mut i = 0
+	for i < q.Len() {
+		let c = q[i]
+		if c == byte('\'') {
+			i += 1
+			for i < q.Len() && q[i] != byte('\'') {
+				b.WriteByte(q[i])
+				i += 1
+			}
+			if i == q.Len() {
+				return option.None
+			}
+			i += 1
+		} else if c == byte('\\') && i+1 < q.Len() && q[i+1] == byte('\'') {
+			b.WriteByte(q[i+1])
+			i += 2
+		} else if shellSafeByte(c) {
+			b.WriteByte(c)
+			i += 1
+		} else {
+			return option.None
+		}
+	}
+	option.Some{Value: b.String()}
+}
+
+// ShellQuoteProducesSingleWordSafeForPOSIX: ShellQuote(s) is one sh word
+// that sh reads back as s, left bare exactly when s is a non-empty run of
+// safe bytes; '' for the empty text and '\'' for an embedded quote.
+law ShellQuoteProducesSingleWordSafeForPOSIX(s string) {
+	if ShellQuote("") != "''" || ShellQuote("abc-1/x.y@a,b%c+d=e:F_9") != "abc-1/x.y@a,b%c+d=e:F_9" {
+		return false
+	}
+	if ShellQuote("a b") != "'a b'" || ShellQuote("$HOME") != "'$HOME'" || ShellQuote("a'b") != "'a'\\''b'" {
+		return false
+	}
+	let q = ShellQuote(s)
+	match unquoteShellWord(q) {
+	case option.Some[string] as w:
+		w.Value == s && (q == s) == (s != "" && shellSafe(s))
+	case option.None:
+		false
+	}
+}

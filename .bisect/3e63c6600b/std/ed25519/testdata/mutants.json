@@ -1,0 +1,77 @@
+{
+  "about": "Pure-Ergo Ed25519 (RFC 8032) over std sha512: mutants of the key, signing and verification paths, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "ed25519-accepts-noncanonical-s",
+      "origin": "STD-ED25519-PURE",
+      "file": "std/ed25519/ed25519.ergo",
+      "decl": "Verify",
+      "from": "\tif !scalarLessThanL(sig[32:64]) {",
+      "to": "\tif sig.Len() != 64 {",
+      "rule": "Verify refuses a signature whose S is at or above the group order L: the S+L twin satisfies [S]B = R + [k]A, so only the canonical-S check refuses it.",
+      "killers": [
+        "std/ed25519:law:TamperedMessageOrSigIsRefused"
+      ]
+    },
+    {
+      "name": "ed25519-skips-clamping",
+      "origin": "STD-ED25519-PURE",
+      "file": "std/ed25519/ed25519.ergo",
+      "decl": "clampScalar",
+      "from": "a[31] = a[31] | uint8(64)",
+      "to": "a[31] = a[31] & uint8(63)",
+      "rule": "The clamped scalar has its second-highest bit set (RFC 8032 5.1.5); a round trip accepts an unclamped scalar, the RFC vectors do not.",
+      "killers": [
+        "std/ed25519:law:Rfc8032TestVectorsHold"
+      ]
+    },
+    {
+      "name": "ed25519-wrong-sha512-prefix",
+      "origin": "STD-ED25519-PURE",
+      "file": "std/ed25519/ed25519.ergo",
+      "decl": "Sign",
+      "from": "rInput = rInput.AppendBytes(h[32:64])",
+      "to": "rInput = rInput.AppendBytes(raw[32:64])",
+      "rule": "The nonce hash reads the seed hash's second half (the prefix), not the public key; only the exact RFC signatures see the difference.",
+      "killers": [
+        "std/ed25519:law:Rfc8032TestVectorsHold"
+      ]
+    },
+    {
+      "name": "ed25519-accepts-short-sig",
+      "origin": "STD-ED25519-PURE",
+      "file": "std/ed25519/ed25519.ergo",
+      "decl": "Verify",
+      "from": "if sig.Len() != 64 {",
+      "to": "if sig.Len() < 0 {",
+      "rule": "Verify refuses a signature that is not 64 bytes.",
+      "killers": [
+        "std/ed25519:law:TamperedMessageOrSigIsRefused"
+      ]
+    },
+    {
+      "name": "ed25519-skips-r-check",
+      "origin": "STD-ED25519-PURE (migrated from compiler/toolchain selfhost-toolchain-sumdb-sig-unchecked)",
+      "file": "std/ed25519/ed25519.ergo",
+      "decl": "Verify",
+      "from": "bytesEq(checkR, sig[0:32])",
+      "to": "checkR.Len() == 32 && bytesEq(sig[0:32], sig[0:32])",
+      "rule": "Verification must check the computed R against the signature prefix.",
+      "killers": [
+        "std/ed25519:law:TamperedMessageOrSigIsRefused"
+      ]
+    },
+    {
+      "name": "ed25519-accepts-short-seed",
+      "origin": "STD-ED25519-PURE",
+      "file": "std/ed25519/ed25519.ergo",
+      "decl": "NewKeyFromSeed",
+      "from": "if seed.Len() != 32 {",
+      "to": "if seed.Len() < 0 {",
+      "rule": "NewKeyFromSeed fails BadKeyLength for any seed that is not 32 bytes.",
+      "killers": [
+        "std/ed25519:law:ShortSeedFailsBadKeyLength"
+      ]
+    }
+  ]
+}

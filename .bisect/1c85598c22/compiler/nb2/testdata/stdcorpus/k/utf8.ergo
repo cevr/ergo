@@ -1,0 +1,45 @@
+// utf8 is an oracle program for std/utf8: RuneCount and ValidString on
+// text, edge text and invalid bytes; DecodeRuneInString byte by byte,
+// with RuneText of what it reads; ValidRune, RuneLen and RuneText at the
+// rune edges; AppendRune and String; and the letter, digit, upper and
+// space classes.
+import utf8
+
+func decode(s string) string {
+	let mut out = ""
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		out = out + "\(int(d.Rune))/\(d.Size)/\(utf8.RuneText(d.Rune));"
+		i = i + (if d.Size == 0 { 1 } else { d.Size })
+	}
+	"\(utf8.RuneCount(s))/\(utf8.ValidString(s))/\(out)"
+}
+
+func runes() string {
+	let rs = []rune{rune(0), rune(1), rune(0x7f), rune(0x80), rune(0x7ff), rune(0x800), rune(0xffff), rune(0xd800), rune(0xdfff), rune(0x10ffff), rune(0x110000), rune(-1), 'a', 'A', '9', 'é', 'Ω', '٣', '🙂'}
+	let mut out = ""
+	for r in rs {
+		out = out + "\(int(r)):\(utf8.ValidRune(r)),\(utf8.RuneLen(r)),\(utf8.RuneText(r)),\(utf8.IsDigit(r)),\(utf8.IsLetter(r)),\(utf8.IsUpper(r)),\(utf8.IsSpace(r));"
+	}
+	out
+}
+
+func appended() string {
+	let mut b = []byte{}
+	for r in []rune{'a', 'é', '日', '🙂', rune(0xd800), rune(-1)} {
+		b = utf8.AppendRune(b, r)
+	}
+	let s = utf8.String(b)
+	"\(b.Len())/\(utf8.ValidString(s))/\(s)/\(utf8.RuneCount(s))"
+}
+
+// Main folds every result into one line.
+func Main(argc int) string {
+	let texts = []string{"", "a", "abc", "héllo", "日本語", "🙂x", []byte{0x61, 0xcc, 0x81}.Text(), []byte{0x80, 0xc0, 0xff, 0x61}.Text(), []byte{0xed, 0xa0, 0x80}.Text()}
+	let mut all = ""
+	for t in texts {
+		all = all + "[" + decode(t) + "]"
+	}
+	"utf8 \(all) \(runes()) \(appended()) argc \(argc)\n"
+}

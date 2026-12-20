@@ -1,0 +1,24 @@
+// stage0opt OPT6: maps.Update with a pure function literal is inlined at
+// its site and writes the map in place, by the facts of the call, not its
+// name (lower/inline.go, refown.go).
+import maps
+
+func Main(argc int) string {
+	let mut m = Map[string, int]{}
+	m = m.Put("a", 1)
+	m = maps.Update(m, "a", func(old Option[int]) int {
+		match old {
+		case Some as s:
+			s.Value + 10
+		case None:
+			0
+		}
+	})
+	let got = match m.Get("a") {
+	case Some as s:
+		s.Value
+	case None:
+		-1
+	}
+	if got == 11 { "ok\n" } else { "FAIL \(got)\n" }
+}

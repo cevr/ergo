@@ -1,0 +1,16 @@
+type U =
+	| A64{X int}
+	| AS{S string}
+	| AN{}
+
+func Main(argc int) int {
+	let us = []U{
+		A64{X: 5000000000},
+		AS{S: "hello"},
+		AN,
+		AS{S: "world"},
+	}
+	let _ = us[0]
+	let _ = us[1]
+	42
+}

@@ -1,0 +1,279 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/task
+import compiler/check/types
+import compiler/driver
+import compiler/eval
+import compiler/lawcache
+import compiler/syntax
+import content
+import dense
+import filepath
+import fs
+import fstest
+import option
+import slices
+import strings
+
+// Expanding expands a package's inline derives on compiler/eval
+// (ExpandUnit): the Expander the full ergo binds.
+type Expanding {} implements modcheck.Expander
+
+// Expand is u after its inline derives, evaluated on compiler/eval with
+// the std packages imported and the mapped packages mapped.
+func Expand(x Expanding, u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit) modcheck.Expanded {
+	expandImported(u, srcs, imported, mapped)
+}
+
+// MapAsset is the package the file asset a generates (RunFileAsset), its
+// mapper and the packages imported it reaches compiled on compiler/eval
+// as an inline derive's are; each diagnostic of the mapper or of the
+// generated source stands in the asset or the companion it names.
+func MapAsset(x Expanding, a modcheck.Asset, imported []task.Package) modcheck.MappedAsset {
+	let f = a.Found
+	let ext = filepath.Ext(f.RelPath)
+	let (units, outside) = stdUnits(a.Tab, imported)
+	let req = FileAssetRequest{
+		Target:          driver.AssetStem(f.RelPath),
+		AssetPath:       f.RelPath,
+		PackagePath:     a.Path,
+		MediaKind:       if ext.Len() > 1 { ext[1:ext.Len()] } else { "asset" },
+		Bytes:           f.Bytes,
+		Companions:      f.Companions,
+		MapperPkg:       f.Rule.MapperPkg,
+		MapperFunc:      f.Rule.MapperFunc,
+		Graph:           BuildPackageGraph(slices.Transform(units, func(v load.Unit) ParsedPackage { parsedPackageOf(v.Path, v.Files) })),
+		Cache:           lawcache.Memory("asset"),
+		UseCache:        false,
+		BuildID:         "check",
+		Budget:          DefaultBudget(),
+		ImportFile:      a.Import,
+		ImportFileIndex: uint32(0),
+		ImportOffset:    uint32(a.Offset),
+		ImportLength:    uint32(a.Length),
+		ImportLine:      uint32(a.Line),
+		ImportCol:       uint32(a.Column),
+	}
+	let res = RunFileAsset(req, assetRunner(units, outside, f.Rule.MapperPkg, f.Rule.MapperFunc))
+	modcheck.MappedAsset{
+		Ok:       !res.Broken,
+		Source:   res.Source,
+		Findings: slices.Transform(res.Diags, findingOf),
+		At:       func(offset int, length int, code string, message string) modcheck.Finding {
+			findingOf(RemapFileAssetDiagnostic(req, res.Spans, ContentDiagnostic{FileIndex: uint32(0), File: req.AssetPath, Offset: uint32(offset), Length: uint32(length), Line: uint32(0), Column: uint32(0), Code: code, Message: message, Warning: false}))
+		},
+	}
+}
+
+// assetMapperText is a mapper of the module app (app/m): it refuses an
+// asset that starts with B (T001, its first three bytes) and maps any
+// other to func Size, the count of its companions.
+let assetMapperText = "import content\n\nfunc Map(input content.ContentInput) content.MappedErgo {\n\tlet none = content.SourceSpanMap{Entries: []content.SpanMapping{}}\n\tif input.Bytes.Len() > 0 && input.Bytes[0] == 66 {\n\t\treturn content.MappedErgo{Source: \"\", Spans: none, Diags: []content.MapperDiag{content.MapperDiag{Severity: content.Error, Companion: None, Span: content.SourceSpan{Start: uint32(0), End: uint32(3)}, Code: \"T001\", Message: \"BAD is refused\", Hint: \"\"}}, Digest: []byte{}}\n\t}\n\tcontent.MappedErgo{Source: \"func Size() int { \\(input.Companions.Len()) }\\n\", Spans: none, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"
+
+// assetOf is the asset data/q.txt of the module app with the text text
+// and the one companion schema/b.sch, imported at use/use.ergo 1:8,
+// mapped by app/m.Map.
+func assetOf(text string) modcheck.Asset {
+	let rule = driver.MapRule{Pattern: "*.txt", MapperPkg: "app/m", MapperFunc: "Map", Companions: []string{"schema/*.sch"}, Line: uint32(3), Col: uint32(1)}
+	let found = driver.DiscoveredAsset{Rule: rule, RelPath: "data/q.txt", AbsPath: "/ws/data/q.txt", CanonPath: "app/data/q.txt", Bytes: text.Bytes(), Companions: []content.CompanionAsset{content.CompanionAsset{Path: "schema/b.sch", Bytes: "CREATE".Bytes()}}}
+	modcheck.Asset{Found: found, Path: "app/data/q.txt", Import: "use/use.ergo", Offset: 7, Length: 17, Line: 1, Column: 8, Tab: load.TablesOf("", "")}
+}
+
+// findingOf is the content diagnostic d as the checker reports it.
+func findingOf(d ContentDiagnostic) modcheck.Finding {
+	modcheck.Finding{Code: d.Code, File: d.File, Line: int(d.Line), Column: int(d.Column), Length: int(d.Length), Message: d.Message}
+}
+
+// stdUnits is the packages imported, split by whether the VM serves them
+// (eval.NativePackage): those it does not, with their bodies, each a
+// unit with the tables tab at its own path (what an evaluation compiles
+// before the derive or the mapper), and the interfaces of those it does.
+func stdUnits(tab0 load.Tables, imported []task.Package) ([]load.Unit, []types.Iface) {
+	let mut out = []load.Unit{}
+	let mut native = []task.Package{}
+	for p in imported {
+		if eval.NativePackage(p.Path) {
+			native = native.Append(p)
+			continue
+		}
+		let i = strings.LastIndex(p.Path, "/")
+		let name = if i < 0 { p.Path } else { p.Path[i+1 : p.Path.Len()] }
+		let mut tab = tab0
+		tab.PkgPath = p.Path
+		tab.PkgName = name
+		let mut paths = []string{}
+		for f in p.Files {
+			paths = paths.Append(f.Name)
+		}
+		out = out.Append(load.Unit{Tab: tab, Files: p.Files, Paths: paths, Path: p.Path, Dir: "."})
+	}
+	(out, load.Interfaces(native, tab0.Ext, tab0.Foreign, []types.Iface{}))
+}
+
+// shellOut is src with the replaced declaration at declID of p written
+// as a package-level discard of its derive expression, padded with
+// spaces to its length: every offset and line of src stays, the
+// generated file declares the type, and the expression's qualifiers stay
+// read (an import used only in a derive is used).
+func shellOut(src string, p syntax.Parsed, declID dense.ID[syntax.Node]) string {
+	let td = syntax.TypeDeclOf(p.Tree, declID)
+	let e = match dense.Unpack(td.Derive) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return src
+	}
+	let pos = syntax.NodePos(p, declID)
+	let at = syntax.NodePos(p, e)
+	let head = "let _ = "
+	if at-pos < head.Len() {
+		return src
+	}
+	src[0:pos] + head + strings.Repeat(" ", at-pos-head.Len()) + src[at:src.Len()]
+}
+
+func identOf(s string) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("T")
+	for i in 0..s.Len() {
+		let c = s[i]
+		if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) {
+			b.WriteByte(c)
+		}
+	}
+	b.String()
+}
+
+// ShellKeepsEveryOffset: the shell of a replaced derive has the length,
+// the line breaks and the derive expression's offset of the declaration
+// it replaces, and still parses.
+law ShellKeepsEveryOffset(name string) {
+	let src = "type " + identOf(name) + " derive f(\"x\")\nfunc g() {}\n"
+	let p = syntax.Parse(src)
+	let decl = syntax.Item(p.Tree, syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls, 0)
+	let out = shellOut(src, p, decl)
+	let at = strings.Index(src, "f(")
+	out.Len() == src.Len() && strings.Index(out, "f(") == at && strings.Count(out, "\n") == strings.Count(src, "\n") && !syntax.Parse(out).Failed && strings.HasPrefix(out, "let _ = ")
+}
+
+// ExpandUnit expands the unit's inline derives on compiler/eval
+// (modcheck.ExpandUnit with Expanding), std's packages read from std and
+// no file asset mapped. A unit with none comes back as it is.
+func ExpandUnit(u load.Unit, srcs []string, std string) modcheck.Expanded needs fs.Files {
+	with context { modcheck.Expander: Expanding } { modcheck.ExpandUnit(u, srcs, std, []load.Unit{}) }
+}
+
+func patternUnit(src string) load.Unit {
+	load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+}
+
+// contentText is std content's declarations a mapper and the evaluator
+// read (std/content), as a test's std holds them.
+let contentText = "type AssetOrigin =\n\t| FileAsset{Path string, Package string}\n\t| InlineDerive{Package string, File string, Target string, Line uint32, Col uint32}\n\ntype CompanionAsset { Path string, Bytes []byte }\n\ntype ContentInput { Target string, Origin AssetOrigin, MediaKind string, Bytes []byte, Companions []CompanionAsset }\n\ntype SourceSpan { Start uint32, End uint32 }\n\ntype SpanMapping { Generated SourceSpan, Companion Option[uint32], Source SourceSpan, Label string }\n\ntype SourceSpanMap { Entries []SpanMapping }\n\ntype DiagSeverity = Error{} | Warning{}\n\ntype MapperDiag { Severity DiagSeverity, Companion Option[uint32], Span SourceSpan, Code string, Message string, Hint string }\n\ntype MappedErgo { Source string, Spans SourceSpanMap, Diags []MapperDiag, Digest []byte }\n\ntype Plan { Mapper func(ContentInput) MappedErgo, MediaKind string, Bytes []byte, Companions []CompanionAsset }\n"
+
+// recText is a std mapper: type T is a record of one field named by the
+// payload, and ParseT, its span the payload's bytes.
+let recText = "import content\n\nfunc Rec(field string) content.Plan {\n\tcontent.Plan{Mapper: mapRec, MediaKind: \"rec\", Bytes: field.Bytes(), Companions: []content.CompanionAsset{}}\n}\n\nfunc mapRec(input content.ContentInput) content.MappedErgo {\n\tlet src = \"type \" + input.Target + \" { \" + input.Bytes.Text() + \" string }\\n\\nfunc Parse\" + input.Target + \"(s string) \" + input.Target + \" {\\n\\t\" + input.Target + \"{\" + input.Bytes.Text() + \": s}\\n}\\n\"\n\tlet at = uint32(5 + input.Target.Len() + 3)\n\tlet sp = content.SpanMapping{Generated: content.SourceSpan{Start: at, End: at + uint32(input.Bytes.Len())}, Companion: None, Source: content.SourceSpan{Start: uint32(0), End: uint32(input.Bytes.Len())}, Label: \"field\"}\n\tcontent.MappedErgo{Source: src, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{sp}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"
+
+func testStd() fstest.Memory {
+	let m = fstest.NewMemory()
+	m.MkdirAll("/std/content") catch {
+	case fs.Denied, fs.Failed:
+	}
+	m.MkdirAll("/std/rec") catch {
+	case fs.Denied, fs.Failed:
+	}
+	m.WriteFile("/std/content/content.ergo", contentText) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+	}
+	m.WriteFile("/std/rec/rec.ergo", recText) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+	}
+	m
+}
+
+// MappedPackagesReachTheEvaluator: an inline derive whose argument is a
+// value of a mapped package it imports evaluates with that value, the
+// package named as the check names it.
+law MappedPackagesReachTheEvaluator(name string) {
+	let field = identOf(name)
+	let src = "import rec\nimport ./vals/f.txt\n\ntype User derive rec.Rec(f.Field)\n\nfunc main() {}\n"
+	let gen = "let Field = \"" + field + "\"\n"
+	let m = load.Unit{Tab: load.Tables{..load.TablesOf("", ""), PkgName: driver.AssetStem("vals/f.txt"), PkgPath: "app/vals/f.txt"}, Files: []bind.File{bind.File{Name: "f.txt.ergo", Parsed: syntax.Parse(gen)}}, Paths: []string{"f.txt.ergo"}, Path: "./vals/f.txt", Dir: "vals"}
+	let x = with context { fs.Files: testStd(), modcheck.Expander: Expanding } { modcheck.ExpandUnit(patternUnit(src), []string{src}, "/std", []load.Unit{m}) }
+	x.Diags.Len() == 0 && x.Gen.Len() == 1 && strings.HasPrefix(x.Gen[0].Source, "type User { "+field+" string }")
+}
+
+// expandImported expands the unit's inline derives (ExpandInlineDerives
+// with the Evaluator on compiler/eval), with imported the std packages
+// its imports reach and mapped the packages mapped from its file assets,
+// compiled after them under the names the check gave them.
+func expandImported(u load.Unit, srcs []string, imported []task.Package, mapped []load.Unit) modcheck.Expanded {
+	let mut files = []SourceFile{}
+	for i, f in u.Files {
+		files = files.Append(SourceFile{Name: f.Name, Src: srcs[i]})
+	}
+	let req = ExpandInlineRequest{
+		PkgPath:  u.Path,
+		Files:    files,
+		Graph:    BuildPackageGraph([]ParsedPackage{}),
+		Cache:    lawcache.Memory("derive"),
+		UseCache: false,
+		BuildID:  "check",
+		Budget:   DefaultBudget(),
+	}
+	let (units, outside) = stdUnits(u.Tab, imported)
+	// The evaluator finds an imported package by the path its tables
+	// give, so a mapped package stands at its import's path.
+	let atImport = slices.Transform(mapped, func(m load.Unit) load.Unit { load.Unit{..m, Tab: load.Tables{..m.Tab, PkgPath: m.Path}} })
+	let res = ExpandInlineDerives(req, Evaluator(units.Concat(atImport), outside, u.Tab))
+	// DeclNodeIdx is a node of the file as written; shellOut keeps every
+	// offset, so each replacement reads the positions of that parse.
+	let mut out = srcs
+	for r in res.ReplacedDecls {
+		let fi = int(r.FileIndex)
+		let p = u.Files[fi].Parsed
+		out[fi] = shellOut(out[fi], p, syntax.NodeAt(p.Tree, int(r.DeclNodeIdx)))
+	}
+	let mut unit = u
+	let mut bfs = []bind.File{}
+	for i, f in u.Files {
+		bfs = bfs.Append(if out[i] == srcs[i] { f } else { bind.File{Name: f.Name, Parsed: syntax.Parse(out[i])} })
+	}
+	let mut paths = u.Paths
+	for g in res.Generated {
+		bfs = bfs.Append(bind.File{Name: g.File.Name, Parsed: g.Parsed})
+		out = out.Append(g.File.Src)
+		paths = paths.Append(g.File.Name)
+	}
+	unit.Files = bfs
+	unit.Paths = paths
+	let mut gen = []modcheck.Generated{}
+	for k, g in res.Generated {
+		gen = gen.Append(generatedOf(srcs.Len()+k, g, SourceFile{Name: u.Files[int(g.OrigFileIndex)].Name, Src: out[int(g.OrigFileIndex)]}))
+	}
+	let ds = slices.Transform(res.Diags, func(d ContentDiagnostic) diag.Diag { diag.Diag{File: int(d.FileIndex), Offset: int(d.Offset), Length: int(d.Length), Code: d.Code, Message: d.Message} })
+	modcheck.Expanded{Unit: unit, Srcs: out, Orig: srcs.Len(), Gen: gen, Diags: ds}
+}
+
+// generatedOf is the generated file g, the unit's file index file, whose
+// deriving file is orig, as
+// the checker reads it: a diagnostic in it stands at its derive
+// (RemapDeriveDiagnostic).
+func generatedOf(file int, g GeneratedFileInfo, orig SourceFile) modcheck.Generated {
+	modcheck.Generated{Target: g.DeriveTarget, Source: g.File.Src, At: func(offset int, length int, code string, message string) diag.Diag {
+		let d = RemapDeriveDiagnostic(g, orig, ContentDiagnostic{
+			FileIndex: uint32(file), File: g.File.Name, Offset: uint32(offset), Length: uint32(length),
+			Line:      uint32(0), Column: uint32(0), Code: code, Message: message, Warning: false,
+		})
+		diag.Diag{File: int(d.FileIndex), Offset: int(d.Offset), Length: int(d.Length), Code: code, Message: d.Message}
+	}}
+}

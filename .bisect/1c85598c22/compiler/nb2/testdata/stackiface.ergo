@@ -1,0 +1,23 @@
+// stackiface: unbounded recursion through an interface call: Step
+// provides its own Deep as the Walker again and calls it through the
+// interface (NB2-MAIN-STACK).
+
+type Walker {
+	Step(n int) int,
+}
+
+type Deep { K int } implements Walker
+
+func Step(d Deep, n int) int {
+	again(d, n+d.K) + 1
+}
+
+func again(d Deep, n int) int {
+	with context { Walker: d } {
+		Walker.Step(n)
+	}
+}
+
+func Main(argc int) int {
+	again(Deep{K: 1}, argc)
+}

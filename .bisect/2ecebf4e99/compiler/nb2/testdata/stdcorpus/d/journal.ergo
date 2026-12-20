@@ -1,0 +1,96 @@
+// journal: std/journal over std/journal/memory. Append keeps a signal after
+// the signals kept before it, and a writer whose expected count is not the
+// journal's is Stale with both counts and keeps nothing; Snapshot keeps a
+// state and drops the signals it had; Load gives the snapshot and the
+// signals after it. The journal lives in a Ref, so nothing here reads a
+// clock or runs a task. The Go route is the oracle.
+
+import journal
+import journal/memory
+import option
+
+// appended is j's answer to appending e as the expected-th signal.
+func appended(j memory.Journal[string, int], e int, expected int) string {
+	j.Append(e, expected) catch {
+	case journal.Stale as s:
+		return "stale \(s.Expected)/\(s.Actual)"
+	case journal.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"ok"
+}
+
+// loaded is j's Log: the snapshot, then the signals after it.
+func loaded(j memory.Journal[string, int]) string {
+	let log = j.Load() catch {
+	case journal.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	let state = match log.Snapshot {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		"none"
+	}
+	let mut signals = ""
+	for e in log.Signals {
+		signals = signals + "\(e),"
+	}
+	state + "/" + signals
+}
+
+// snapped is j's answer to keeping s as the state.
+func snapped(j memory.Journal[string, int], s string) string {
+	j.Snapshot(s) catch {
+	case journal.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"ok"
+}
+
+// added is a Journal of int states and string signals, to show the type
+// parameters are not fixed.
+func added(j memory.Journal[int, string]) string {
+	j.Append("a", 0) catch {
+	case journal.Stale as s:
+		return "stale \(s.Expected)/\(s.Actual)"
+	case journal.Failed:
+		return "failed"
+	}
+	j.Append("b", 1) catch {
+	case journal.Stale as s:
+		return "stale \(s.Expected)/\(s.Actual)"
+	case journal.Failed:
+		return "failed"
+	}
+	let log = j.Load() catch {
+	case journal.Failed:
+		return "failed"
+	}
+	let mut signals = ""
+	for e in log.Signals {
+		signals = signals + e + ","
+	}
+	let state = match log.Snapshot {
+	case option.Some[int] as s:
+		"\(s.Value)"
+	case option.None:
+		"none"
+	}
+	state + "/" + signals
+}
+
+func Main(argc int) string {
+	let j = memory.New[string, int]()
+	let s1 = "s1"
+	let s2 = "s2"
+	let mut out = "empty " + loaded(j)
+	out = out + " \(appended(j, 1, 0)) \(appended(j, 2, 1)) " + loaded(j)
+	out = out + " \(appended(j, 3, 0)) " + loaded(j)
+	out = out + " \(appended(j, 4, 2)) " + loaded(j)
+	out = out + " \(snapped(j, s1)) " + loaded(j)
+	out = out + " \(appended(j, 5, 0)) " + loaded(j)
+	out = out + " \(snapped(j, s2)) " + loaded(j)
+	out = out + " \(appended(j, 6, 0)) \(appended(j, 7, 0)) " + loaded(j) + "\n"
+	out + "int \(added(memory.New[int, string]()))\n"
+}

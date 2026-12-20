@@ -1,0 +1,178 @@
+// This file is the Ergo twin of scripts/nb2closure/main_test.go's
+// leanDrift (19-105): `ergo verify hygiene` calls it; the unit
+// GO-DELETE-SELFHOSTCHECK-AND-CLOSURE deletes scripts/nb2closure,
+// Go guard included. It checks a build closure against lean.allow's
+// text: "deny <pkg>" lines name a package and the packages below it
+// ("deny modules" is every module package), "std <pkg>" and
+// "go <site>" lines allow one held std package or compiler import go
+// site, and an allow line the closure no longer holds is stale.
+// Findings use Go's diagnostic words, sorted so the result is
+// deterministic where Go ranged over a map.
+
+import rand
+import slices
+import strings
+
+// Nb2LeanDrift is every way closure c breaks the policy allowText:
+// a package a "deny" line names, a std package or compiler "import go"
+// site no allowance lists, and an allowance c no longer holds.
+func Nb2LeanDrift(c Nb2Closure, allowText string) []string {
+	let mut allowed = []string{}
+	let mut denied = []string{}
+	for raw in strings.Split(allowText, "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "deny ") {
+			denied = denied.Append(line[5:])
+			continue
+		}
+		if !slices.Contains(allowed, line) {
+			allowed = allowed.Append(line)
+		}
+	}
+	let mut drift = []string{}
+	for p in c.Pkgs {
+		for d in denied {
+			if p.Path == d || strings.HasPrefix(p.Path, d+"/") || (d == "modules" && p.Kind == "module") {
+				drift = drift.Append("lean closure reaches denied \(p.Path) (\(strings.Join(p.Chain, " -> "))): cut the edge")
+			}
+		}
+	}
+	let mut held = []string{}
+	for p in Nb2OfKind(c, "std") {
+		held = held.Append("std " + p)
+	}
+	for g in Nb2GoImports(c, "compiler") {
+		held = held.Append("go " + g)
+	}
+	for h in held {
+		if !slices.Contains(allowed, h) {
+			let mut p = h
+			let sp = strings.Index(h, " ")
+			if sp >= 0 {
+				p = h[sp+1:]
+			}
+			if strings.HasPrefix(h, "go ") && strings.Index(p, "/") >= 0 {
+				let colon = strings.Index(p, ":")
+				if colon >= 0 {
+					let before = p[:colon]
+					let last = strings.LastIndex(before, "/")
+					if last >= 0 {
+						p = before[:last]
+					}
+				}
+			}
+			let mut chain = ""
+			let mut found = false
+			for pkg in c.Pkgs {
+				if !found && pkg.Path == p {
+					chain = strings.Join(pkg.Chain, " -> ")
+					found = true
+				}
+			}
+			drift = drift.Append("lean closure gained \"\(h)\" (\(chain)): cut the edge, or list it in scripts/nb2closure/lean.allow")
+		}
+	}
+	for a in slices.Sort(allowed) {
+		if !slices.Contains(held, a) {
+			drift = drift.Append("lean.allow lists \"\(a)\", which the closure no longer holds: remove the line")
+		}
+	}
+	slices.Sort(drift)
+}
+
+// nb2LeanPkg builds one closure package for the law's fixtures.
+func nb2LeanPkg(path string, kind string, chain []string, goImp []string) Nb2Pkg {
+	Nb2Pkg{Path: path, Dir: path, Kind: kind, Chain: chain, Funcs: 0, AllFuncs: 0, FuncNames: []string{}, GoImp: goImp, Deps: Map[string, string]{}}
+}
+
+// nb2LeanFixture is the closure the law plants: the evaluator and a
+// package below it, a sibling whose name extends the evaluator's, two
+// std packages, one module package and a compiler package carrying
+// an import go site.
+func nb2LeanFixture() Nb2Closure {
+	Nb2Closure{Pkgs: []Nb2Pkg{
+		nb2LeanPkg("compiler/app", "compiler", []string{"compiler/app"}, []string{}),
+		nb2LeanPkg("compiler/eval", "compiler", []string{"compiler/app", "compiler/eval"}, []string{}),
+		nb2LeanPkg("compiler/eval/sub", "compiler", []string{"compiler/app", "compiler/eval", "compiler/eval/sub"}, []string{}),
+		nb2LeanPkg("compiler/evalx", "compiler", []string{"compiler/app", "compiler/evalx"}, []string{}),
+		nb2LeanPkg("strings", "std", []string{"compiler/app", "strings"}, []string{}),
+		nb2LeanPkg("os", "std", []string{"compiler/app", "os"}, []string{}),
+		nb2LeanPkg("m1", "module", []string{"compiler/app", "m1"}, []string{}),
+		nb2LeanPkg("compiler/check", "compiler", []string{"compiler/app", "compiler/check"}, []string{"check.ergo: import go example.com/x"}),
+	}}
+}
+
+// nb2LeanSeededMatchesModel draws which deny, std and go allowances
+// the text holds and checks Nb2LeanDrift against the findings that
+// planting itself knows: a drawn deny of compiler/eval reaches the
+// evaluator and its subpackage but never compiler/evalx, a drawn deny
+// of the name prefix compiler/ev reaches nothing, deny modules
+// reaches the module package, and an unlisted std package or go site
+// is gained while a listed one is held.
+func nb2LeanSeededMatchesModel(seed uint64) bool {
+	let r = rand.Seeded(seed)
+	let denyEval = r.IntN(2) == 0
+	let denyPrefix = r.IntN(2) == 0
+	let denyModules = r.IntN(2) == 0
+	let allowStrings = r.IntN(2) == 0
+	let allowGo = r.IntN(2) == 0
+	let mut allowText = "# drawn policy\n\n"
+	let mut want = []string{}
+	if denyEval {
+		allowText = allowText + "deny compiler/eval\n"
+		want = want.Append("lean closure reaches denied compiler/eval (compiler/app -> compiler/eval): cut the edge")
+		want = want.Append("lean closure reaches denied compiler/eval/sub (compiler/app -> compiler/eval -> compiler/eval/sub): cut the edge")
+	}
+	if denyPrefix {
+		allowText = allowText + "deny compiler/ev\n"
+	}
+	if denyModules {
+		allowText = allowText + "deny modules\n"
+		want = want.Append("lean closure reaches denied m1 (compiler/app -> m1): cut the edge")
+	}
+	if allowStrings {
+		allowText = allowText + "std strings\n"
+	} else {
+		want = want.Append("lean closure gained \"std strings\" (compiler/app -> strings): cut the edge, or list it in scripts/nb2closure/lean.allow")
+	}
+	want = want.Append("lean closure gained \"std os\" (compiler/app -> os): cut the edge, or list it in scripts/nb2closure/lean.allow")
+	if allowGo {
+		allowText = allowText + "go compiler/check/check.ergo: import go example.com/x\n"
+	} else {
+		want = want.Append("lean closure gained \"go compiler/check/check.ergo: import go example.com/x\" (compiler/app -> compiler/check): cut the edge, or list it in scripts/nb2closure/lean.allow")
+	}
+	if r.IntN(2) == 0 {
+		allowText = allowText + "std stale\n"
+		want = want.Append("lean.allow lists \"std stale\", which the closure no longer holds: remove the line")
+	}
+	slices.Equal(Nb2LeanDrift(nb2LeanFixture(), allowText), slices.Sort(want))
+}
+
+// Nb2LeanDriftLaw: deny names a package and those below it, never a
+// sibling sharing its name prefix (deny compiler/ev reaches nothing,
+// deny compiler/eval reaches compiler/eval and compiler/eval/sub but
+// not compiler/evalx), deny modules reaches every module package,
+// unlisted std and go edges are gained, listed ones are held, and a
+// stale allowance is named. Mutants:
+// hygiene-nb2closure-lean-deny-ignored (no deny line is judged) and
+// hygiene-nb2closure-lean-deny-prefix-collision (a deny matches a
+// mere name prefix).
+law Nb2LeanDriftLaw(seed uint64) {
+	let driftOK = slices.Equal(Nb2LeanDrift(nb2LeanFixture(), "  deny compiler/eval  \ndeny compiler/ev\ndeny modules\nstd strings\nstd stale\n"), []string{
+		"lean closure gained \"go compiler/check/check.ergo: import go example.com/x\" (compiler/app -> compiler/check): cut the edge, or list it in scripts/nb2closure/lean.allow",
+		"lean closure gained \"std os\" (compiler/app -> os): cut the edge, or list it in scripts/nb2closure/lean.allow",
+		"lean closure reaches denied compiler/eval (compiler/app -> compiler/eval): cut the edge",
+		"lean closure reaches denied compiler/eval/sub (compiler/app -> compiler/eval -> compiler/eval/sub): cut the edge",
+		"lean closure reaches denied m1 (compiler/app -> m1): cut the edge",
+		"lean.allow lists \"std stale\", which the closure no longer holds: remove the line",
+	})
+	let cleanOK = slices.Equal(Nb2LeanDrift(nb2LeanFixture(), "std strings\nstd os\ngo compiler/check/check.ergo: import go example.com/x\n"), []string{}) && slices.Equal(Nb2LeanDrift(Nb2Closure{Pkgs: []Nb2Pkg{
+		nb2LeanPkg("compiler/app", "compiler", []string{"compiler/app"}, []string{}),
+		nb2LeanPkg("strings", "std", []string{"compiler/app", "strings"}, []string{}),
+	}}, "# nothing denied\n\nstd strings\n"), []string{})
+	let staleGoOK = slices.Equal(Nb2LeanDrift(Nb2Closure{Pkgs: []Nb2Pkg{}}, "go compiler/old/old.ergo: import go example.com/y\n"), []string{"lean.allow lists \"go compiler/old/old.ergo: import go example.com/y\", which the closure no longer holds: remove the line"})
+	driftOK && cleanOK && staleGoOK && nb2LeanSeededMatchesModel(seed)
+}

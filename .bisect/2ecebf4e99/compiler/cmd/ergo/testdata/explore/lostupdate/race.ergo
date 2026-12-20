@@ -1,0 +1,25 @@
+// The lost update (NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1): two tasks
+// each add one to a Ref by a Get, then a Set. Run in the order the tasks
+// start, each ends before the other begins and the Ref holds 2; a schedule
+// that runs both Gets before either Set loses one update. Every Ref
+// operation is a scheduling point (runtime.md, Explored schedules 2).
+
+import sync
+import task
+
+// LostUpdate: two read-then-write increments hold 2 only when no schedule
+// runs both reads before a write.
+test LostUpdate {
+	let r = sync.NewRef[int](0)
+	let a = task.Go(func() int {
+		r.Set(r.Get() + 1)
+		0
+	})
+	let b = task.Go(func() int {
+		r.Set(r.Get() + 1)
+		0
+	})
+	let _ = a.Wait()
+	let _ = b.Wait()
+	assert r.Get() == 2
+}

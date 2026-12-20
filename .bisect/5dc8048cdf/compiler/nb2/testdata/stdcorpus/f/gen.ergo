@@ -1,0 +1,86 @@
+// gen: std/gen draws cases from a seed, names their draws, shrinks the
+// first failing case on its tape and reports the seed, the smallest case
+// and a replay call. This program runs properties that hold, are refuted
+// and are rejected, replays a tape, and reads the report text.
+import gen
+
+func shown(xs []gen.Shown) string {
+	let mut out = ""
+	for s in xs {
+		out = out + s.Label + "=" + s.Text + ";"
+	}
+	out
+}
+
+func outcome(o gen.Outcome) string {
+	match o {
+	case gen.Held as h:
+		"held:\(h.Cases):\(h.Rejected)"
+	case gen.GaveUp as g:
+		"gaveup:\(g.Cases):\(g.Rejected)"
+	case gen.Refuted as r:
+		"refuted:\(r.Seed):\(r.Of):\(r.Found.Number):\(r.Found.Tape.Size):\(r.Found.Tape.Draws.Len()):\(r.Shrunk.Tape.Draws.Len()):\(r.Shrinks):" + shown(r.Shrunk.Shown)
+	}
+}
+
+func tapeText(t gen.Tape) string {
+	let mut out = "\(t.Size):"
+	for d in t.Draws {
+		out = out + "\(d),"
+	}
+	out
+}
+
+func config(seed uint64, cases int, shrinks int, maxDraws int, maxRejected int) gen.Config {
+	gen.Config{..gen.Defaults(), Seed: seed, Cases: cases, Shrinks: shrinks, MaxDraws: maxDraws, MaxRejected: maxRejected}
+}
+
+func Main(argc int) string {
+	let d = gen.Defaults()
+	let mut out = "defaults:\(d.Seed):\(d.Cases):\(d.Shrinks):\(d.MaxDraws):\(d.MaxRejected)\n"
+	let holds = gen.Check(config(uint64(7), 5, 20, 64, 10), func() bool fails gen.Rejected needs gen.Draws {
+		gen.Below(uint64(6)) < uint64(6)
+	})
+	out = out + "holds:" + outcome(holds) + ":" + "[" + gen.Report(holds) + "]\n"
+	let refuted = gen.Check(config(uint64(3), 4, 40, 64, 10), func() bool fails gen.Rejected needs gen.Draws {
+		let n = gen.Named("n", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 100) })
+		n < 3
+	})
+	out = out + "refuted:" + outcome(refuted) + "\n"
+	out = out + "report:" + gen.Report(refuted) + "\n"
+	let replay = match refuted {
+	case gen.Refuted as r:
+		gen.Replay(r.Shrunk.Tape, func() bool fails gen.Rejected needs gen.Draws {
+			let n = gen.Named("n", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 100) })
+			n < 3
+		})
+	case gen.Held | gen.GaveUp:
+		gen.Replay(gen.Tape{Size: 0, Draws: []uint64{}}, func() bool fails gen.Rejected needs gen.Draws {
+			false
+		})
+	}
+	out = out + "replay:\(replay.Fails):\(replay.Rejected):\(replay.Overrun):" + tapeText(replay.Tape) + ":" + shown(replay.Shown) + "\n"
+	let gave = gen.Check(config(uint64(1), 5, 10, 32, 4), func() bool fails gen.Rejected needs gen.Draws {
+		try gen.Assume(false)
+		true
+	})
+	out = out + "gave:" + outcome(gave) + ":" + gen.Report(gave) + "\n"
+	let one = gen.Replay(gen.Tape{Size: 2, Draws: []uint64{uint64(1), uint64(0), uint64(3)}}, func() bool fails gen.Rejected needs gen.Draws {
+		gen.OneOf([]string{"a", "b", "c"}) == "c"
+	})
+	out = out + "one:\(one.Fails):" + tapeText(one.Tape) + "\n"
+	let list = gen.Replay(gen.Tape{Size: 3, Draws: []uint64{uint64(2), uint64(1), uint64(0)}}, func() bool fails gen.Rejected needs gen.Draws {
+		let xs = gen.ListOf(0, 3, func() string needs gen.Draws { gen.OneOf([]string{"x", "y"}) })
+		xs.Len() < 4 && gen.Size() < 4
+	})
+	out = out + "list:\(list.Fails):" + tapeText(list.Tape) + "\n"
+	let on = gen.Replay(gen.Tape{Size: 1, Draws: []uint64{uint64(1), uint64(1)}}, func() bool fails gen.Rejected needs gen.Draws {
+		gen.Bool() && gen.Below(uint64(1)) == uint64(0)
+	})
+	out = out + "bool:\(on.Fails):" + tapeText(on.Tape) + "\n"
+	out = out + "replaytext:" + gen.ReplayText(gen.Tape{Size: 1, Draws: []uint64{uint64(0), uint64(5)}}) + "\n"
+	let none = gen.Replay(gen.Tape{Size: 0, Draws: []uint64{}}, func() bool fails gen.Rejected needs gen.Draws {
+		true
+	})
+	out + "empty:\(none.Fails):\(none.Rejected):\(none.Overrun):" + tapeText(none.Tape)
+}

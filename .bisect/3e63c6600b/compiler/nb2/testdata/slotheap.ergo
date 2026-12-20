@@ -1,0 +1,39 @@
+// package prog
+// slotheap: slots holding a string, a slice, a map and a record, each
+// replaced many times through the closure that captured it.
+type Box { Name string, Tags []string }
+
+func Main(argc int) string {
+	let mut s = "start"
+	let mut xs = []string{"x"}
+	let mut m = Map[string, int]{"a": 1}
+	let mut b = Box{Name: "b", Tags: []string{"t"}}
+	let step = func(i int) {
+		s = s + "-\(i)"
+		if i%3 == 0 {
+			s = "r\(i)"
+		}
+		xs = xs.Append("v\(i)")
+		if i%5 == 0 {
+			xs = []string{"fresh\(i)"}
+		}
+		m = m.Put("k\(i % 4)", i)
+		if i%7 == 0 {
+			m = Map[string, int]{"z": i}
+		}
+		b = Box{Name: b.Name + "\(i % 2)", Tags: b.Tags.Append(s)}
+		if i%6 == 0 {
+			b = Box{Name: "n\(i)", Tags: []string{}}
+		}
+	}
+	for i in 0..50 {
+		step(i + argc)
+	}
+	let got = match m.Get("k1") {
+	case Some as v:
+		v.Value
+	case None:
+		-1
+	}
+	"\(s) \(xs.Len()) \(xs[0]) \(m.Len()) \(got) \(b.Name) \(b.Tags.Len())\n"
+}

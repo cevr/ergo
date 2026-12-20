@@ -1,0 +1,987 @@
+import compiler/syntax
+import dense
+import maps
+import option
+import slices
+import strings
+
+// CheckWorthlessTests emits worthless-test (L182) findings over the
+// workspace's packages: a test or a top-level law whose verdict no change
+// to the code it claims to test can change, or that a stronger check
+// already decides (docs/spec/check-hierarchy.md). Each finding names its
+// class:
+//
+//   - constant: every statement is a let or an assert of an expression
+//     that folds to a constant from literals and the test's own lets
+//     alone, and every assert folds to true (1 == 1);
+//   - restates-type: as constant, and an assert reads a field or the
+//     length of a literal the test builds, or compares two literals, which
+//     is what the literal's type already says;
+//   - restates-declaration: as constant, and an assert reads a package
+//     let whose value folds to the constant it is compared with (a golden
+//     of a constant or a table);
+//   - covered-by-law: every statement is an assert that is the one
+//     expression of a top-level law of the package with each parameter
+//     replaced by a literal, and every parameter's type can be listed
+//     (bool, or a union of the package whose variants have no fields), so
+//     the law's run is proved over every value and the row is one of them;
+//   - no-observation: the body has no assert and no statement that can
+//     fail (it is empty, or it binds constants).
+//
+// A body that calls anything, indexes, divides, converts, loops, branches
+// or skips is never one, so a reported test reaches no declaration of the
+// package but its constant lets, and its deletion loses no mutant a ledger
+// row can name except a change of such a let's value. A finding depends on
+// its package's files alone, so the rule reads a package no further than
+// its PackageCopies (RuleMeta.Stored): its WorthFacts, from the store
+// when the run kept them, else from its trees. The fix deletes the test,
+// with the comment lines above it.
+func CheckWorthlessTests(inp Input, w Workspace, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for wp in w.Packages {
+		if wp.Generated || wp.Unit < 0 || wp.Unit >= inp.Units.Len() {
+			continue
+		}
+		let facts = match wp.Copies {
+		case option.Some{c}:
+			c.Worth
+		case option.None:
+			WorthFactsOf(inp.Units[wp.Unit])
+		}
+		for x in facts {
+			if x.file >= wp.Files.Len() {
+				continue
+			}
+			*out = (*out).Append(stampFinding("worthless-test", sev, Finding{
+				..EmptyFinding(),
+				File:    wp.Files[x.file],
+				Offset:  x.at,
+				Length:  x.length,
+				Line:    x.line,
+				Column:  x.column,
+				Message: x.message,
+				HasFix:  true,
+				Fix:     Fix{Rule: "worthless-test", InsertAt: x.fixAt, Replace: x.fixLen, Text: ""},
+			}))
+		}
+	}
+}
+
+// WorthFact is one worthless-test finding of a package before its file's
+// path and its severity: the file's index in the package, the span, the
+// message and the lines the fix deletes. A store keeps a package's in its
+// PackageCopies.
+type WorthFact { file int, at int, length int, line int, column int, message string, fixAt int, fixLen int }
+
+// WorthFactsOf is u's WorthFacts, read from its trees, in file order. A
+// package outside the workspace (Dependency) has none.
+func WorthFactsOf(u UnitInput) []WorthFact {
+	let mut found = []WorthFact{}
+	if u.Dependency {
+		return found
+	}
+	let env = worthEnvOf(u.Files)
+	for fIdx, f in u.Files {
+		if !f.Parsed.Failed {
+			worthlessIn(env, fIdx, &found)
+		}
+	}
+	found
+}
+
+type wtUnknown {}
+
+type wtInt { n int }
+
+type wtBool { b bool }
+
+type wtStr { raw string, esc bool }
+
+type wtSlice { typ string, elts []wtVal }
+
+type wtRec { typ string, keys []string, vals []wtVal }
+
+type wtVal = wtUnknown | wtInt | wtBool | wtStr | wtSlice | wtRec
+
+type wtLet { file int, value dense.ID[syntax.Node] }
+
+type wtLaw { file int, name string, params []string, domains [][]string, expr dense.ID[syntax.Node] }
+
+type worthEnv {
+	files    []FileInput,
+	lets     Map[string, wtLet],
+	blocked  Map[string, bool],
+	declared Map[string, bool],
+	laws     []wtLaw,
+}
+
+type wtUse { pkgLet bool, built bool, depth int }
+
+func worthEnvOf(files []FileInput) worthEnv {
+	let mut lets = Map[string, wtLet]{}
+	let mut blocked = Map[string, bool]{}
+	let mut enums = Map[string, []string]{}
+	for fi, f in files {
+		if f.Parsed.Failed {
+			continue
+		}
+		let t = f.Parsed.Tree
+		let fl = syntax.FileOf(t, syntax.Root(t))
+		for i in 0..syntax.Len(fl.Decls) {
+			let d = syntax.Item(t, fl.Decls, i)
+			match syntax.ViewOf(t, d) {
+			case syntax.VarDecl as v:
+				let vs = syntax.VarSpecOf(t, v.Spec)
+				for j in 0..syntax.Len(vs.Names) {
+					let name = NodeText(f.Parsed, syntax.Item(t, vs.Names, j))
+					let one = syntax.Len(vs.Names) == 1 && v.Mut < 0 && dense.Unpack(v.Extern) == option.None && dense.Unpack(vs.Pattern) == option.None
+					match (lets.Get(name), dense.Unpack(vs.Value)) {
+					case (option.None, option.Some{x}):
+						if one && !maps.GetOr(blocked, name, false) {
+							lets[name] = wtLet{file: fi, value: x}
+						} else {
+							blocked[name] = true
+						}
+					case _:
+						blocked[name] = true
+					}
+				}
+			case syntax.TypeDecl as v:
+				let name = NodeText(f.Parsed, v.Name)
+				blocked[name] = true
+				for vn in variantNames(f.Parsed, v) {
+					blocked[vn] = true
+				}
+				match enumVariants(f.Parsed, v) {
+				case option.Some{vs}:
+					enums[name] = vs
+				case option.None:
+				}
+			case syntax.TestDecl, syntax.LawDecl, syntax.ImportDecl:
+			case _:
+				blocked[DeclNameText(f.Parsed, d)] = true
+			}
+		}
+	}
+	let mut declared = maps.Clone(blocked)
+	for k, _ in lets {
+		declared[k] = true
+	}
+	for k, _ in blocked {
+		lets = lets.Delete(k)
+	}
+	let mut laws = []wtLaw{}
+	for fi, f in files {
+		if f.Parsed.Failed {
+			continue
+		}
+		let t = f.Parsed.Tree
+		let fl = syntax.FileOf(t, syntax.Root(t))
+		for i in 0..syntax.Len(fl.Decls) {
+			match lawOfRow(f.Parsed, fi, syntax.Item(t, fl.Decls, i), enums) {
+			case option.Some{l}:
+				laws = laws.Append(l)
+			case option.None:
+			}
+		}
+	}
+	worthEnv{files: files, lets: lets, blocked: blocked, declared: declared, laws: laws}
+}
+
+// DeclNameText is the name a top-level declaration declares, "_" for none.
+func DeclNameText(p syntax.Parsed, d dense.ID[syntax.Node]) string {
+	let t = p.Tree
+	match syntax.ViewOf(t, d) {
+	case syntax.FuncDecl as v:
+		NodeText(p, v.Name)
+	case syntax.ContextDecl as v:
+		NodeText(p, v.Name)
+	case _:
+		"_"
+	}
+}
+
+func variantNames(p syntax.Parsed, v syntax.TypeDecl) []string {
+	let t = p.Tree
+	let mut out = []string{}
+	match dense.Unpack(v.Spec) {
+	case option.Some{sp}:
+		if syntax.KindOf(t, sp) == syntax.KInterfaceType {
+			let it = syntax.InterfaceTypeOf(t, sp)
+			for i in 0..syntax.Len(it.Members) {
+				let m = syntax.Item(t, it.Members, i)
+				if syntax.KindOf(t, m) == syntax.KVariantSpec {
+					out = out.Append(NodeText(p, syntax.VariantSpecOf(t, m).Name))
+				}
+			}
+		}
+	case option.None:
+	}
+	out
+}
+
+// enumVariants is the variants of a union whose members are all variants
+// without fields, at most 256 of them, or none.
+func enumVariants(p syntax.Parsed, v syntax.TypeDecl) option.Option[[]string] {
+	let t = p.Tree
+	if dense.Unpack(v.TypeParams) != option.None || dense.Unpack(v.Where) != option.None {
+		return option.None
+	}
+	let sp = match dense.Unpack(v.Spec) {
+	case option.Some{x}:
+		x
+	case option.None:
+		return option.None
+	}
+	if syntax.KindOf(t, sp) != syntax.KInterfaceType {
+		return option.None
+	}
+	let it = syntax.InterfaceTypeOf(t, sp)
+	let mut out = []string{}
+	for i in 0..syntax.Len(it.Members) {
+		let m = syntax.Item(t, it.Members, i)
+		if syntax.KindOf(t, m) != syntax.KVariantSpec {
+			return option.None
+		}
+		let vs = syntax.VariantSpecOf(t, m)
+		if dense.Unpack(vs.TypeArgs) != option.None || syntax.KindOf(t, vs.Fields) != syntax.KFieldList || syntax.Len(syntax.FieldListOf(t, vs.Fields).List) != 0 {
+			return option.None
+		}
+		out = out.Append(NodeText(p, vs.Name))
+	}
+	if out.Len() == 0 || out.Len() > 256 {
+		return option.None
+	}
+	option.Some{out}
+}
+
+// lawOfRow is d when it is a top-level law that runs proved: no type
+// parameter, no admission, no reach or rewrite, a body of one expression,
+// and parameters whose types can be listed, at most 4096 cases.
+func lawOfRow(p syntax.Parsed, fi int, d dense.ID[syntax.Node], enums Map[string, []string]) option.Option[wtLaw] {
+	let t = p.Tree
+	let ld = match syntax.ViewOf(t, d) {
+	case syntax.LawDecl as v:
+		v
+	case _:
+		return option.None
+	}
+	if ld.Rewrite || ld.Equation || dense.Unpack(ld.TypeParams) != option.None || dense.Unpack(ld.Reach) != option.None {
+		return option.None
+	}
+	let expr = match dense.Unpack(ld.Body) {
+	case option.Some{b}:
+		match syntax.ViewOf(t, b) {
+		case syntax.BlockStmt as bs:
+			if syntax.Len(bs.List) != 1 {
+				return option.None
+			}
+			match syntax.ViewOf(t, syntax.Item(t, bs.List, 0)) {
+			case syntax.ExprStmt as es:
+				es.X
+			case _:
+				return option.None
+			}
+		case _:
+			return option.None
+		}
+	case option.None:
+		return option.None
+	}
+	let mut params = []string{}
+	let mut domains = [][]string{}
+	let mut cases = 1
+	match dense.Unpack(ld.Params) {
+	case option.Some{pl}:
+		match syntax.ViewOf(t, pl) {
+		case syntax.FieldList as fl:
+			for k in 0..syntax.Len(fl.List) {
+				let fd = match syntax.ViewOf(t, syntax.Item(t, fl.List, k)) {
+				case syntax.Field as x:
+					x
+				case _:
+					return option.None
+				}
+				if dense.Unpack(fd.Where) != option.None || fd.Mut >= 0 || fd.Own >= 0 || fd.Dots >= 0 {
+					return option.None
+				}
+				let ty = match dense.Unpack(fd.Type) {
+				case option.Some{x}:
+					NodeText(p, x)
+				case option.None:
+					return option.None
+				}
+				let dom = if ty == "bool" {
+					[]string{"true", "false"}
+				} else {
+					match enums.Get(ty) {
+					case option.Some{vs}:
+						vs
+					case option.None:
+						return option.None
+					}
+				}
+				for j in 0..syntax.Len(fd.Names) {
+					params = params.Append(NodeText(p, syntax.Item(t, fd.Names, j)))
+					domains = domains.Append(dom)
+					cases = cases * dom.Len()
+					if cases > 4096 {
+						return option.None
+					}
+				}
+			}
+		case _:
+			return option.None
+		}
+	case option.None:
+	}
+	option.Some{wtLaw{file: fi, name: NodeText(p, ld.Name), params: params, domains: domains, expr: expr}}
+}
+
+func worthlessIn(env worthEnv, fIdx int, out mut []WorthFact) {
+	let f = env.files[fIdx]
+	let p = f.Parsed
+	let t = p.Tree
+	let fl = syntax.FileOf(t, syntax.Root(t))
+	for i in 0..syntax.Len(fl.Decls) {
+		let d = syntax.Item(t, fl.Decls, i)
+		let (kind, name, params, body) = match syntax.ViewOf(t, d) {
+		case syntax.TestDecl as v:
+			("test", v.Name, v.Params, v.Body)
+		case syntax.LawDecl as v:
+			if v.Rewrite || v.Equation || dense.Unpack(v.Reach) != option.None {
+				continue
+			}
+			("law", v.Name, v.Params, v.Body)
+		case _:
+			continue
+		}
+		let b = match dense.Unpack(body) {
+		case option.Some{x}:
+			x
+		case option.None:
+			continue
+		}
+		let why = worthlessWhy(env, fIdx, kind == "law", params, b)
+		if why == "" {
+			worthlessAsserts(env, fIdx, params, b, out)
+			continue
+		}
+		let tname = NodeText(p, name)
+		let at = syntax.NodePos(p, name)
+		let pos = syntax.PositionOf(syntax.LinesOf(f.Src), at)
+		let (s, e) = lineSpan(f.Src, syntax.NodePos(p, d), syntax.NodeEnd(p, d))
+		*out = (*out).Append(WorthFact{file: fIdx, at: at, length: tname.Len(), line: pos.Line, column: pos.Column, message: "\(kind) \(tname) proves nothing: \(why)", fixAt: s, fixLen: e - s})
+	}
+}
+
+// worthlessAsserts reports each assert at the top of body b that folds to
+// true, in a test or law that holds other checks: the assert alone proves
+// nothing, and the fix deletes its lines. A name the body binds by a let
+// it cannot fold, a let mut, a pattern or a tuple is unknown from there
+// on, so a later assert that reads it is never one.
+func worthlessAsserts(env worthEnv, fIdx int, params dense.Opt[syntax.Node], b dense.ID[syntax.Node], out mut []WorthFact) {
+	let f = env.files[fIdx]
+	let p = f.Parsed
+	let t = p.Tree
+	let stmts = match syntax.ViewOf(t, b) {
+	case syntax.BlockStmt as bs:
+		bs.List
+	case _:
+		return
+	}
+	let mut locals = paramLocals(p, params)
+	for k in 0..syntax.Len(stmts) {
+		let s = syntax.Item(t, stmts, k)
+		match syntax.ViewOf(t, s) {
+		case syntax.DeclStmt as ds:
+			let mut u = wtUse{pkgLet: false, built: false, depth: 0}
+			match syntax.ViewOf(t, ds.Decl) {
+			case syntax.VarDecl as vd:
+				let vs = syntax.VarSpecOf(t, vd.Spec)
+				let one = vd.Mut < 0 && syntax.Len(vs.Names) == 1 && dense.Unpack(vs.Pattern) == option.None
+				let v = match (one, dense.Unpack(vs.Value)) {
+				case (true, option.Some{x}):
+					foldWorth(env, fIdx, locals, x, &u)
+				case _:
+					wtUnknown
+				}
+				for j in 0..syntax.Len(vs.Names) {
+					locals[NodeText(p, syntax.Item(t, vs.Names, j))] = if one { v } else { wtUnknown }
+				}
+				match dense.Unpack(vs.Pattern) {
+				case option.Some{pt}:
+					for name in boundNames(p, pt) {
+						locals[name] = wtUnknown
+					}
+				case option.None:
+				}
+			case _:
+				for name in boundNames(p, ds.Decl) {
+					locals[name] = wtUnknown
+				}
+			}
+		case syntax.AssertStmt as a:
+			let mut u = wtUse{pkgLet: false, built: false, depth: 0}
+			if !isTrue(foldWorth(env, fIdx, locals, a.X, &u)) {
+				continue
+			}
+			let at = syntax.NodePos(p, s)
+			let end = syntax.NodeEnd(p, s)
+			let ls = strings.LastIndex(f.Src[0:at], "\n") + 1
+			let nl = strings.Index(f.Src[end:f.Src.Len()], "\n")
+			if strings.TrimSpace(f.Src[ls:at]) != "" || nl < 0 || strings.TrimSpace(f.Src[end:end+nl]) != "" {
+				continue
+			}
+			let class = if u.pkgLet { "restates-declaration" } else if u.built { "restates-type" } else { "constant" }
+			let pos = syntax.PositionOf(syntax.LinesOf(f.Src), at)
+			let (cs, ce) = lineSpan(f.Src, at, end)
+			*out = (*out).Append(WorthFact{file: fIdx, at: at, length: end - at, line: pos.Line, column: pos.Column, message: "assert proves nothing: \(class): it folds to true whatever the package does", fixAt: cs, fixLen: ce - cs})
+		case _:
+		}
+	}
+}
+
+func paramLocals(p syntax.Parsed, params dense.Opt[syntax.Node]) Map[string, wtVal] {
+	let mut locals = Map[string, wtVal]{}
+	match dense.Unpack(params) {
+	case option.Some{pl}:
+		for name in boundNames(p, pl) {
+			locals[name] = wtUnknown
+		}
+	case option.None:
+	}
+	locals
+}
+
+let worthlessAssertSource = "let Max = 3\nfunc f(n int) int { n }\ntest Mixed {\n\tlet x = f(1)\n\tassert x == 1\n\tassert Max == 3\n\tlet n = 2\n\tassert n + 1 == 3\n\tlet (a, b) = (f(1), 2)\n\tassert a + b == 3\n\tlet mut m = 1\n\tm = f(m)\n\tassert m == 1\n}\n"
+
+test WorthlessAssertsAreTheFoldedOnes {
+	let (diags, inp, ws) = sourceRuleInput(worthlessAssertSource)
+	assert diags == 0
+	let mut fs = []Finding{}
+	CheckWorthlessTests(inp, ws, SeverityWarning, &fs)
+	let mut lines = []int{}
+	for f in SortFindings(fs) {
+		lines = lines.Append(f.Line)
+	}
+	assert lines == []int{6, 8}
+	let fixed = fixedSource(worthlessAssertSource, fs)
+	assert !strings.Contains(fixed, "Max == 3") && !strings.Contains(fixed, "n + 1 == 3") && strings.Contains(fixed, "assert x == 1") && strings.Contains(fixed, "assert a + b == 3") && strings.Contains(fixed, "assert m == 1")
+}
+
+// boundNames is the text of every name under node n, a superset of the
+// names it binds.
+func boundNames(p syntax.Parsed, n dense.ID[syntax.Node]) []string {
+	let t = p.Tree
+	let mut out = []string{}
+	let mut stack = []dense.ID[syntax.Node]{n}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if syntax.KindOf(t, x) == syntax.KIdent {
+			out = out.Append(NodeText(p, x))
+		}
+		for c in syntax.Children(t, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(t, int(c)))
+		}
+	}
+	out
+}
+
+// worthlessWhy is the class of the test or law with body b and its reason,
+// "" when it is none.
+func worthlessWhy(env worthEnv, fIdx int, isLaw bool, params dense.Opt[syntax.Node], b dense.ID[syntax.Node]) string {
+	let p = env.files[fIdx].Parsed
+	let t = p.Tree
+	let stmts = match syntax.ViewOf(t, b) {
+	case syntax.BlockStmt as bs:
+		bs.List
+	case _:
+		return ""
+	}
+	let mut locals = paramLocals(p, params)
+	if !isLaw && dense.Unpack(params) == option.None {
+		let covered = coveringLaw(env, fIdx, stmts)
+		if covered != "" {
+			return "covered-by-law: each assert is a case of law \(covered), whose run is proved over every value of its parameters"
+		}
+	}
+	let mut u = wtUse{pkgLet: false, built: false, depth: 0}
+	let mut asserts = 0
+	for k in 0..syntax.Len(stmts) {
+		let s = syntax.Item(t, stmts, k)
+		match syntax.ViewOf(t, s) {
+		case syntax.DeclStmt as ds:
+			let vd = match syntax.ViewOf(t, ds.Decl) {
+			case syntax.VarDecl as v:
+				v
+			case _:
+				return ""
+			}
+			let vs = syntax.VarSpecOf(t, vd.Spec)
+			if vd.Mut >= 0 || syntax.Len(vs.Names) != 1 || dense.Unpack(vs.Pattern) != option.None {
+				return ""
+			}
+			let v = match dense.Unpack(vs.Value) {
+			case option.Some{x}:
+				foldWorth(env, fIdx, locals, x, &u)
+			case option.None:
+				return ""
+			}
+			if !known(v) {
+				return ""
+			}
+			locals[NodeText(p, syntax.Item(t, vs.Names, 0))] = v
+		case syntax.AssertStmt as a:
+			if !isTrue(foldWorth(env, fIdx, locals, a.X, &u)) {
+				return ""
+			}
+			asserts = asserts + 1
+		case syntax.ExprStmt as es:
+			if !isLaw || k != syntax.Len(stmts)-1 || !isTrue(foldWorth(env, fIdx, locals, es.X, &u)) {
+				return ""
+			}
+			asserts = asserts + 1
+		case _:
+			return ""
+		}
+	}
+	if asserts == 0 {
+		return if isLaw { "" } else { "no-observation: the body has no assert and nothing in it can fail" }
+	}
+	if u.pkgLet {
+		return "restates-declaration: it compares a package constant with a copy of its own value"
+	}
+	if u.built {
+		return "restates-type: it reads back a literal the test builds, which the literal's type already says"
+	}
+	"constant: every assert folds to true from literals alone, without calling the package"
+}
+
+func known(v wtVal) bool {
+	match v {
+	case wtUnknown:
+		false
+	case _:
+		true
+	}
+}
+
+func isTrue(v wtVal) bool {
+	match v {
+	case wtBool as x:
+		x.b
+	case _:
+		false
+	}
+}
+
+// foldWorth folds the expression x of file fIdx to its value, or
+// wtUnknown when it calls, indexes, divides, converts or reads a name the
+// test does not bind and no package let gives.
+func foldWorth(env worthEnv, fIdx int, locals Map[string, wtVal], x dense.ID[syntax.Node], u mut wtUse) wtVal {
+	let p = env.files[fIdx].Parsed
+	let t = p.Tree
+	match syntax.ViewOf(t, x) {
+	case syntax.ParenExpr as v:
+		foldWorth(env, fIdx, locals, v.X, u)
+	case syntax.BasicLit as v:
+		literalWorth(p, v.Tok)
+	case syntax.Name:
+		nameWorth(env, locals, NodeText(p, x), u)
+	case syntax.UnaryExpr as v:
+		let op = syntax.TokText(p, v.Op)
+		match (op, foldWorth(env, fIdx, locals, v.X, u)) {
+		case ("!", wtBool as b):
+			wtBool{!b.b}
+		case ("-", wtInt as n):
+			wtInt{-n.n}
+		case _:
+			wtUnknown
+		}
+	case syntax.BinaryExpr as v:
+		let a = foldWorth(env, fIdx, locals, v.X, u)
+		let b = foldWorth(env, fIdx, locals, v.Y, u)
+		binaryWorth(syntax.TokText(p, v.Op), a, b, u)
+	case syntax.SelectorExpr as v:
+		match foldWorth(env, fIdx, locals, v.X, u) {
+		case wtRec as r:
+			let field = NodeText(p, v.Sel)
+			for i, k in r.keys {
+				if k == field {
+					u.built = true
+					return r.vals[i]
+				}
+			}
+			wtUnknown
+		case _:
+			wtUnknown
+		}
+	case syntax.CallExpr as v:
+		callWorth(env, fIdx, locals, v, u)
+	case syntax.CompositeLit as v:
+		compositeWorth(env, fIdx, locals, v, u)
+	case _:
+		wtUnknown
+	}
+}
+
+func literalWorth(p syntax.Parsed, tok int) wtVal {
+	let text = syntax.TokText(p, tok)
+	let k = syntax.TokKind(p, tok)
+	if k == syntax.Int {
+		if text.Len() == 0 || text.Len() > 9 {
+			return wtUnknown
+		}
+		let mut n = 0
+		for i in 0..text.Len() {
+			let c = text[i]
+			if c < byte('0') || c > byte('9') {
+				return wtUnknown
+			}
+			n = n*10 + int(c-byte('0'))
+		}
+		return wtInt{n}
+	}
+	if k == syntax.String && text.Len() >= 2 {
+		let inner = text[1 : text.Len()-1]
+		return wtStr{raw: inner, esc: text[0] == byte('"') && strings.Contains(inner, "\\")}
+	}
+	wtUnknown
+}
+
+func nameWorth(env worthEnv, locals Map[string, wtVal], name string, u mut wtUse) wtVal {
+	match locals.Get(name) {
+	case option.Some{v}:
+		return v
+	case option.None:
+	}
+	if maps.GetOr(env.blocked, name, false) {
+		return wtUnknown
+	}
+	match env.lets.Get(name) {
+	case option.Some{l}:
+		if u.depth >= 8 {
+			return wtUnknown
+		}
+		u.depth = u.depth + 1
+		let v = foldWorth(env, l.file, Map[string, wtVal]{}, l.value, u)
+		u.depth = u.depth - 1
+		if known(v) {
+			u.pkgLet = true
+		}
+		return v
+	case option.None:
+	}
+	if name == "true" || name == "false" {
+		return wtBool{name == "true"}
+	}
+	wtUnknown
+}
+
+let wtSmall = 1 << 30
+
+func binaryWorth(op string, a wtVal, b wtVal, u mut wtUse) wtVal {
+	if op == "==" || op == "!=" {
+		let e = equalWorth(a, b, u)
+		if e < 0 {
+			return wtUnknown
+		}
+		return wtBool{(e == 1) == (op == "==")}
+	}
+	match (a, b) {
+	case (wtInt as x, wtInt as y):
+		if x.n >= wtSmall || x.n <= -wtSmall || y.n >= wtSmall || y.n <= -wtSmall {
+			return wtUnknown
+		}
+		if op == "+" {
+			wtInt{x.n + y.n}
+		} else if op == "-" {
+			wtInt{x.n - y.n}
+		} else if op == "*" {
+			wtInt{x.n * y.n}
+		} else if op == "<" {
+			wtBool{x.n < y.n}
+		} else if op == "<=" {
+			wtBool{x.n <= y.n}
+		} else if op == ">" {
+			wtBool{x.n > y.n}
+		} else if op == ">=" {
+			wtBool{x.n >= y.n}
+		} else {
+			wtUnknown
+		}
+	case (wtBool as x, wtBool as y):
+		if op == "&&" {
+			wtBool{x.b && y.b}
+		} else if op == "||" {
+			wtBool{x.b || y.b}
+		} else {
+			wtUnknown
+		}
+	case (wtStr as x, wtStr as y):
+		if op == "+" && !x.esc && !y.esc {
+			wtStr{raw: x.raw + y.raw, esc: false}
+		} else {
+			wtUnknown
+		}
+	case _:
+		wtUnknown
+	}
+}
+
+// equalWorth is 1 when a == b, 0 when not, -1 when the fold cannot tell.
+func equalWorth(a wtVal, b wtVal, u mut wtUse) int {
+	match (a, b) {
+	case (wtInt as x, wtInt as y):
+		if x.n == y.n { 1 } else { 0 }
+	case (wtBool as x, wtBool as y):
+		if x.b == y.b { 1 } else { 0 }
+	case (wtStr as x, wtStr as y):
+		if x.raw == y.raw { 1 } else if x.esc || y.esc { -1 } else { 0 }
+	case (wtSlice as x, wtSlice as y):
+		if x.typ != y.typ {
+			return -1
+		}
+		u.built = true
+		if x.elts.Len() != y.elts.Len() {
+			return 0
+		}
+		let mut all = 1
+		for i, e in x.elts {
+			let r = equalWorth(e, y.elts[i], u)
+			if r < 0 {
+				return -1
+			}
+			if r == 0 {
+				all = 0
+			}
+		}
+		all
+	case (wtRec as x, wtRec as y):
+		if x.typ != y.typ || x.keys.Len() != y.keys.Len() {
+			return -1
+		}
+		u.built = true
+		let mut all = 1
+		for i, k in x.keys {
+			let j = slices.Index(y.keys, k)
+			if j < 0 {
+				return -1
+			}
+			let r = equalWorth(x.vals[i], y.vals[j], u)
+			if r < 0 {
+				return -1
+			}
+			if r == 0 {
+				all = 0
+			}
+		}
+		all
+	case _:
+		-1
+	}
+}
+
+func callWorth(env worthEnv, fIdx int, locals Map[string, wtVal], c syntax.CallExpr, u mut wtUse) wtVal {
+	let p = env.files[fIdx].Parsed
+	let t = p.Tree
+	if dense.Unpack(c.Trailing) != option.None {
+		return wtUnknown
+	}
+	let arg = match syntax.ViewOf(t, c.Fun) {
+	case syntax.Name:
+		let fname = NodeText(p, c.Fun)
+		if fname != "len" || syntax.Len(c.Args) != 1 || maps.GetOr(env.declared, fname, false) {
+			return wtUnknown
+		}
+		match locals.Get(fname) {
+		case option.Some:
+			return wtUnknown
+		case option.None:
+		}
+		syntax.Item(t, c.Args, 0)
+	case syntax.SelectorExpr as s:
+		if NodeText(p, s.Sel) != "Len" || syntax.Len(c.Args) != 0 {
+			return wtUnknown
+		}
+		s.X
+	case _:
+		return wtUnknown
+	}
+	match foldWorth(env, fIdx, locals, arg, u) {
+	case wtSlice as s:
+		u.built = true
+		wtInt{s.elts.Len()}
+	case wtStr as s:
+		if s.esc {
+			return wtUnknown
+		}
+		u.built = true
+		wtInt{s.raw.Len()}
+	case _:
+		wtUnknown
+	}
+}
+
+func compositeWorth(env worthEnv, fIdx int, locals Map[string, wtVal], c syntax.CompositeLit, u mut wtUse) wtVal {
+	let p = env.files[fIdx].Parsed
+	let t = p.Tree
+	if dense.Unpack(c.Base) != option.None {
+		return wtUnknown
+	}
+	let (typ, slice) = match dense.Unpack(c.Type) {
+	case option.Some{ty}:
+		let k = syntax.KindOf(t, ty)
+		if k == syntax.KMapType {
+			return wtUnknown
+		}
+		let text = NodeText(p, ty)
+		if strings.HasPrefix(text, "Map[") {
+			return wtUnknown
+		}
+		(text, k == syntax.KArrayType)
+	case option.None:
+		("", false)
+	}
+	let mut keys = []string{}
+	let mut vals = []wtVal{}
+	let mut keyed = 0
+	for i in 0..syntax.Len(c.Elts) {
+		let e = syntax.Item(t, c.Elts, i)
+		let (key, value) = match syntax.ViewOf(t, e) {
+		case syntax.KeyValueExpr as kv:
+			if slice || syntax.KindOf(t, kv.Key) != syntax.KIdent {
+				return wtUnknown
+			}
+			keyed = keyed + 1
+			(NodeText(p, kv.Key), kv.Value)
+		case _:
+			("#\(i)", e)
+		}
+		let v = foldWorth(env, fIdx, locals, value, u)
+		if !known(v) {
+			return wtUnknown
+		}
+		keys = keys.Append(key)
+		vals = vals.Append(v)
+	}
+	if slice {
+		return wtSlice{typ: typ, elts: vals}
+	}
+	if typ == "" || (keyed != 0 && keyed != keys.Len()) {
+		return wtUnknown
+	}
+	wtRec{typ: typ, keys: keys, vals: vals}
+}
+
+// coveringLaw is the name of a law of env that every statement of stmts,
+// each an assert, is a case of, or "".
+func coveringLaw(env worthEnv, fIdx int, stmts syntax.List) string {
+	let p = env.files[fIdx].Parsed
+	let t = p.Tree
+	if syntax.Len(stmts) == 0 {
+		return ""
+	}
+	let mut name = ""
+	for k in 0..syntax.Len(stmts) {
+		let x = match syntax.ViewOf(t, syntax.Item(t, stmts, k)) {
+		case syntax.AssertStmt as a:
+			a.X
+		case _:
+			return ""
+		}
+		let mut found = ""
+		for l in env.laws {
+			let mut bound = slices.Repeat([]string{""}, l.params.Len())
+			if sameShape(env.files[l.file].Parsed, l, l.expr, p, x, &bound) && slices.All(bound, func(s string) bool { s != "" }) {
+				found = l.name
+				break
+			}
+		}
+		if found == "" || (name != "" && found != name) {
+			return ""
+		}
+		name = found
+	}
+	name
+}
+
+// sameShape reports whether the test expression y of q is the law
+// expression x of p with each law parameter replaced by a literal of its
+// domain, the same literal at each of its places.
+func sameShape(p syntax.Parsed, l wtLaw, x dense.ID[syntax.Node], q syntax.Parsed, y dense.ID[syntax.Node], bound mut []string) bool {
+	let t = p.Tree
+	let s = q.Tree
+	let k = syntax.KindOf(t, x)
+	if k == syntax.KIdent {
+		let name = NodeText(p, x)
+		let i = slices.Index(l.params, name)
+		if i >= 0 {
+			if syntax.KindOf(s, y) != syntax.KIdent {
+				return false
+			}
+			let lit = NodeText(q, y)
+			if !slices.Contains(l.domains[i], lit) || ((*bound)[i] != "" && (*bound)[i] != lit) {
+				return false
+			}
+			(*bound)[i] = lit
+			return true
+		}
+	}
+	if k != syntax.KindOf(s, y) {
+		return false
+	}
+	if k == syntax.KIdent || k == syntax.KBasicLit {
+		return NodeText(p, x) == NodeText(q, y)
+	}
+	match (syntax.ViewOf(t, x), syntax.ViewOf(s, y)) {
+	case (syntax.BinaryExpr as a, syntax.BinaryExpr as b):
+		syntax.TokText(p, a.Op) == syntax.TokText(q, b.Op) && sameShape(p, l, a.X, q, b.X, bound) && sameShape(p, l, a.Y, q, b.Y, bound)
+	case (syntax.UnaryExpr as a, syntax.UnaryExpr as b):
+		syntax.TokText(p, a.Op) == syntax.TokText(q, b.Op) && sameShape(p, l, a.X, q, b.X, bound)
+	case (syntax.ParenExpr as a, syntax.ParenExpr as b):
+		sameShape(p, l, a.X, q, b.X, bound)
+	case (syntax.SelectorExpr as a, syntax.SelectorExpr as b):
+		NodeText(p, a.Sel) == NodeText(q, b.Sel) && sameShape(p, l, a.X, q, b.X, bound)
+	case (syntax.CallExpr as a, syntax.CallExpr as b):
+		if syntax.Len(a.Args) != syntax.Len(b.Args) || dense.Unpack(a.Trailing) != option.None || dense.Unpack(b.Trailing) != option.None || !sameShape(p, l, a.Fun, q, b.Fun, bound) {
+			return false
+		}
+		for i in 0..syntax.Len(a.Args) {
+			if !sameShape(p, l, syntax.Item(t, a.Args, i), q, syntax.Item(s, b.Args, i), bound) {
+				return false
+			}
+		}
+		true
+	case _:
+		false
+	}
+}
+
+let worthlessSource = "type Mode = On {} | Off {}\nlet Limit = 10\nlet Names = []string{\"a\", \"b\"}\nfunc flip(b bool) bool { !b }\nfunc twice(n int) int { n * 2 }\nlaw FlipFlips(b bool) {\n\tflip(flip(b)) == b\n}\nlaw TwiceGrows(n int) {\n\ttwice(n) >= n || n < 0\n}\ntest Constant {\n\tassert 1 + 1 == 2\n\tassert \"ab\" == \"a\" + \"b\"\n}\ntest RestatesType {\n\tlet p = Pt{X: 1, Y: 2}\n\tlet xs = []int{1, 2}\n\tassert p.X == 1 && len(xs) == 2\n}\ntype Pt { X int, Y int }\ntest RestatesDeclaration {\n\tassert Limit == 10\n\tassert Names == []string{\"a\", \"b\"}\n}\ntest CoveredByLaw {\n\tassert flip(flip(true)) == true\n}\ntest NoObservation {\n\tlet x = 3\n\tlet _ = x\n}\ntest Calls {\n\tassert twice(2) == 4\n}\ntest TestedLawRow {\n\tassert twice(3) >= 3 || 3 < 0\n}\ntest Shadowed {\n\tlet Limit = 4\n\tassert Limit == 4\n}\nlaw Folds(n int) {\n\tn == n\n}\n"
+
+test WorthlessTestFixDeletesOnlyTheWorthless {
+	let (diags, inp, ws) = sourceRuleInput(worthlessSource)
+	assert diags == 0
+	let mut fs = []Finding{}
+	CheckWorthlessTests(inp, ws, SeverityWarning, &fs)
+	let mut got = []string{}
+	for f in SortFindings(fs) {
+		assert f.HasFix && f.Code == "L182"
+		got = got.Append(f.Message[0:strings.Index(f.Message, ":")] + " " + f.Message[strings.Index(f.Message, ": ")+2:strings.Index(f.Message, ": ")+6])
+	}
+	assert got == []string{"test Constant proves nothing cons", "test RestatesType proves nothing rest", "test RestatesDeclaration proves nothing rest", "test CoveredByLaw proves nothing cove", "test NoObservation proves nothing no-o", "test Shadowed proves nothing cons"}
+	let fixed = fixedSource(worthlessSource, fs)
+	for gone in []string{"Constant", "RestatesType ", "RestatesDeclaration", "CoveredByLaw", "NoObservation", "Shadowed"} {
+		assert !strings.Contains(fixed, "test "+gone)
+	}
+	assert strings.Contains(fixed, "test Calls") && strings.Contains(fixed, "test TestedLawRow") && strings.Contains(fixed, "law Folds") && strings.Contains(fixed, "law FlipFlips")
+	let (after, inp2, ws2) = sourceRuleInput(fixed)
+	let mut again = []Finding{}
+	CheckWorthlessTests(inp2, ws2, SeverityWarning, &again)
+	assert after == 0 && again.Len() == 0
+}

@@ -1,0 +1,345 @@
+{
+  "about": "Mutants of std time, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "time-round-half-down",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time native bodies)",
+      "file": "std/time/time.ergo",
+      "decl": "roundBody",
+      "from": "\tif uint64(r)+uint64(r) < uint64(dd) {\n",
+      "to": "\tif uint64(r)+uint64(r) <= uint64(dd) {\n",
+      "rule": "Round takes halfway values up, as Go's t.Round.",
+      "killers": [
+        "std/time:law:RoundAndTruncateAgreeWithGo"
+      ]
+    },
+    {
+      "name": "time-div-negative-remainder-kept",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time native bodies)",
+      "file": "std/time/time.ergo",
+      "decl": "divRem",
+      "from": "\tif neg && r != 0 {\n\t\tr = d - r\n\t}\n",
+      "to": "",
+      "rule": "Before the zero time the remainder is d - r of the instant's absolute value, as Go's div.",
+      "killers": [
+        "std/time:law:RoundAndTruncateAgreeWithGo"
+      ]
+    },
+    {
+      "name": "time-div-general-carry-dropped",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time native bodies)",
+      "file": "std/time/time.ergo",
+      "decl": "rem128",
+      "from": "\tu0 = u0 + nsec\n\tif u0 < u0x {\n\t\tu1 = u1 + 1\n\t}\n",
+      "to": "\tu0 = u0 + nsec\n",
+      "rule": "The 128-bit nanosecond count carries from its low word, as Go's div's general case.",
+      "killers": [
+        "std/time:law:RoundAndTruncateAgreeWithGo"
+      ]
+    },
+    {
+      "name": "time-add-no-saturation",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time native bodies)",
+      "file": "std/time/time.ergo",
+      "decl": "addNanos",
+      "from": "if (sum > ext) == (dsec > 0) { sum } else if dsec > 0 { maxInt64 } else { -maxInt64 }",
+      "to": "sum",
+      "rule": "t.Add saturates Go's internal seconds at the ends of the range.",
+      "killers": [
+        "std/time:law:RoundAndTruncateAgreeWithGo"
+      ]
+    },
+    {
+      "name": "time-layout-hour12-read-as-hour",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time layouts)",
+      "file": "std/time/layout.ergo",
+      "decl": "nextStdChunk",
+      "from": "\t\t\treturn found(pre, stdHour12, layout[i+1:n])\n",
+      "to": "\t\t\treturn found(pre, stdHour, layout[i+1:n])\n",
+      "rule": "A layout's 3 is the 12-hour clock, not 15's 24-hour one.",
+      "killers": [
+        "std/time:law:FormatAgreesWithGo"
+      ]
+    },
+    {
+      "name": "time-layout-expanded-year-wrap-dropped",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time layouts)",
+      "file": "std/time/layout.ergo",
+      "decl": "formatText",
+      "from": "let y = if wide { floorMod(year, 100) }",
+      "to": "let y = if wide { year % 100 }",
+      "rule": "An expanded year's two-digit form is its place in its century, 0 to 99, below year 0 too.",
+      "killers": [
+        "std/time:law:FormatAgreesWithGo"
+      ]
+    },
+    {
+      "name": "time-layout-parse-error-layout-lost",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time layouts)",
+      "file": "std/time/layout.ergo",
+      "decl": "parseBody",
+      "from": "fail ParseError{Layout: layout, Value: value, Message: first.message}",
+      "to": "fail ParseError{Layout: \"\", Value: value, Message: first.message}",
+      "rule": "Parse's ParseError keeps the layout it failed to read.",
+      "killers": [
+        "std/time:law:ParseAgreesWithGo"
+      ]
+    },
+    {
+      "name": "time-layout-offset-beats-z",
+      "origin": "wf10 NB2-FRONT-POLY r4 (time layouts)",
+      "file": "std/time/layout.ergo",
+      "decl": "parseLayout",
+      "from": "\t\t\t\tvalue = value[1:value.Len()]\n\t\t\t\tutc = true\n",
+      "to": "\t\t\t\tvalue = value[1:value.Len()]\n\t\t\t\tutc = false\n",
+      "rule": "A Z or UTC in the value wins over a numeric offset read beside it.",
+      "killers": [
+        "std/time:law:ParseAgreesWithGo"
+      ]
+    },
+    {
+      "name": "ext-duration-iso-comma-rejected",
+      "origin": "wf10 X-EXT-PURE-AND-FS-STD-ROWS",
+      "file": "std/time/native.ergo",
+      "decl": "parseDurationISO",
+      "from": "if i < n && (s[i] == byte('.') || s[i] == byte(','))",
+      "to": "if i < n && s[i] == byte('.')",
+      "rule": "ISO 8601 durations accept comma as well as dot as the decimal separator.",
+      "killers": [
+        "std/time:law:DurationISONativeAgreesWithGo"
+      ]
+    },
+    {
+      "name": "ext-divide-body-min-wraps",
+      "origin": "wf10 X-EXT-PURE-AND-FS-STD-ROWS",
+      "file": "std/time/native.ergo",
+      "decl": "divideBody",
+      "from": "\tif m == int64(-1) && x == minDuration {\n\t\treturn duration(maxDuration)\n\t}",
+      "to": "",
+      "rule": "Dividing the minimum duration by -1 saturates to maxDuration instead of wrapping.",
+      "killers": [
+        "std/time:law:DurationNativeAgreesWithGo"
+      ]
+    },
+    {
+      "name": "gx10-time-wire-seconds",
+      "origin": "wf10 GX10",
+      "file": "std/time/wire.ergo",
+      "from": "appendUTC(into, t.sec, t.nsec, \"2006-01-02T15:04:05.999999999Z07:00\")",
+      "to": "appendUTC(into, t.sec, t.nsec, \"2006-01-02T15:04:05Z07:00\")",
+      "rule": "stdlib.md, time (GX10): Wire adds Format(t, RFC3339Nano)'s bytes (law WireIsFormat).",
+      "killers": [
+        "std/time:law:WireIsFormat"
+      ]
+    },
+    {
+      "name": "gx10-time-parse-layout",
+      "origin": "wf10 GX10",
+      "file": "std/time/wire.ergo",
+      "from": "{ try Parse(RFC3339, utf8.String(b)) }",
+      "to": "{ try Parse(DateTime, utf8.String(b)) }",
+      "rule": "stdlib.md, time (GX10): ParseTime reads back the instant Wire writes (the pair's derived law TimeRoundTrips, GX11).",
+      "killers": [
+        "std/time:law:ParseTimeReadsWire"
+      ]
+    },
+    {
+      "name": "ss1-host-elapsed-mono",
+      "origin": "wf10 std-speed-1",
+      "file": "std/time/clock.ergo",
+      "from": "let m = now - t.mono",
+      "to": "let m = t.mono - now",
+      "rule": "stdlib.md time, Clock.ElapsedIsNowSub: the host's Elapsed of a time with a monotonic reading is the monotonic read less t's.",
+      "killers": [
+        "std/time:law:Clock.ElapsedIsNowSub"
+      ]
+    },
+    {
+      "name": "ss1-host-elapsed-wall",
+      "origin": "wf10 std-speed-1",
+      "file": "std/time/clock.ergo",
+      "from": "\t\th.Now().Sub(t)",
+      "to": "\t\tt.Sub(h.Now())",
+      "rule": "stdlib.md time, Clock.ElapsedIsNowSub: the host's Elapsed of a time with no monotonic reading is Now().Sub(t) by the wall.",
+      "killers": [
+        "std/time:law:Clock.HostElapsedWallIsNowSub"
+      ]
+    },
+    {
+      "name": "t0-milliseconds-toward-zero",
+      "origin": "wf10 std-spike T0",
+      "file": "std/time/time.ergo",
+      "from": "func Milliseconds(t Time) int64 { t.sec*1000 + t.nsec/1000000 }",
+      "to": "func Milliseconds(t Time) int64 { (t.sec*1000000000 + t.nsec) / 1000000 }",
+      "rule": "stdlib.md time 11: Milliseconds rounds down, as Go's t.UnixMilli(), on both sides of 1970.",
+      "killers": [
+        "std/time:law:UnixMilliInverts"
+      ]
+    },
+    {
+      "name": "t0-truncate-rounds",
+      "origin": "wf10 std-spike T0",
+      "file": "std/time/time.ergo",
+      "from": "let r = truncate(t.sec, t.nsec, d)",
+      "to": "let r = round(t.sec, t.nsec, d)",
+      "rule": "stdlib.md time 11: Truncate is the last multiple of d at or before t.",
+      "killers": [
+        "std/time:law:TruncateIsFloor"
+      ]
+    },
+    {
+      "name": "t0-round-truncates",
+      "origin": "wf10 std-spike T0",
+      "file": "std/time/time.ergo",
+      "from": "let r = round(t.sec, t.nsec, d)",
+      "to": "let r = truncate(t.sec, t.nsec, d)",
+      "rule": "stdlib.md time 11: Round is the nearest multiple of d, halfway up.",
+      "killers": [
+        "std/time:law:RoundIsNearest"
+      ]
+    },
+    {
+      "name": "t0-interval-holds-end",
+      "origin": "wf10 std-spike T0",
+      "file": "std/time/time.ergo",
+      "from": "!Before(t, i.start) && Before(t, i.end)",
+      "to": "!Before(t, i.start) && !After(t, i.end)",
+      "rule": "stdlib.md time 11: an Interval is half open; it never holds its end.",
+      "killers": [
+        "std/time:law:IntervalContainsStart"
+      ]
+    },
+    {
+      "name": "t0-touching-intervals-overlap",
+      "origin": "wf10 std-spike T0",
+      "file": "std/time/time.ergo",
+      "from": "{ Before(Max(a.start, b.start), Min(a.end, b.end)) }",
+      "to": "{ !After(Max(a.start, b.start), Min(a.end, b.end)) }",
+      "rule": "stdlib.md time 11: intervals that only touch, or an empty one, do not overlap.",
+      "killers": [
+        "std/time:law:OverlapsIffIntersect"
+      ]
+    },
+    {
+      "name": "t0-interval-unchecked",
+      "origin": "wf10 std-spike T0",
+      "file": "std/time/time.ergo",
+      "from": "if Before(end, start) {\n\t\treturn Reversed",
+      "to": "if false {\n\t\treturn Reversed",
+      "rule": "stdlib.md time 11: only NewInterval builds an Interval, and it fails Reversed when end is before start.",
+      "killers": [
+        "std/time:law:IntervalContainsStart"
+      ]
+    },
+    {
+      "name": "t0-compare-swapped",
+      "origin": "wf10 std-spike T0",
+      "file": "std/time/time.ergo",
+      "from": "\t\t-1\n\t} else if Before(u, t) {\n\t\t1\n",
+      "to": "\t\t1\n\t} else if Before(u, t) {\n\t\t-1\n",
+      "rule": "stdlib.md time: Compare is Go's t.Compare(u), negative when t is before u.",
+      "killers": [
+        "std/time:law:CompareOrders"
+      ]
+    },
+    {
+      "name": "np4f17-sub-mono-reversed",
+      "origin": "wf10 NP4f-17 (NS lane)",
+      "file": "std/time/time.ergo",
+      "from": "\t\tlet m = t.mono - u.mono\n",
+      "to": "\t\tlet m = u.mono - t.mono\n",
+      "rule": "std time's Sub of two times with monotonic readings is t's reading less u's.",
+      "killers": [
+        "std/time:law:AdvanceSumsItsSteps"
+      ]
+    },
+    {
+      "name": "np4f7-times-no-quotient-check",
+      "origin": "wf10 NP4f-7",
+      "file": "std/time/duration.ergo",
+      "from": "\tif p/m == x && (p < 0) == ((x < 0) != (m < 0)) {",
+      "to": "\tif (p < 0) == ((x < 0) != (m < 0)) {",
+      "rule": "time.Times checks the quotient: a product that wraps to the right sign, 2^62 by 4, saturates.",
+      "killers": [
+        "std/time:law:TimesSaturatesAtTheRangeEnds"
+      ]
+    },
+    {
+      "name": "np4f7-times-saturates-wrong-end",
+      "origin": "wf10 NP4f-7",
+      "file": "std/time/duration.ergo",
+      "from": "\t} else if (x < 0) != (m < 0) {\n\t\tduration(minDuration)",
+      "to": "\t} else if (x < 0) == (m < 0) {\n\t\tduration(minDuration)",
+      "rule": "time.Times saturates a negative product at the smallest duration and a positive one at the largest.",
+      "killers": [
+        "std/time:law:TimesKeepsTheSign"
+      ]
+    },
+    {
+      "name": "np4f7-times-sign-check",
+      "origin": "wf10 NP4f-7",
+      "file": "std/time/duration.ergo",
+      "from": "\tif p/m == x && (p < 0) == ((x < 0) != (m < 0)) {",
+      "to": "\tif p/m == x {",
+      "rule": "time.Times checks the product's sign: the smallest duration by -1 wraps to itself and passes the quotient check.",
+      "killers": [
+        "std/time:law:TimesSaturatesAtTheRangeEnds"
+      ]
+    },
+    {
+      "name": "np4f7-times-wraps",
+      "origin": "wf10 NP4f-7",
+      "file": "std/time/duration.ergo",
+      "from": "\tif p/m == x && (p < 0) == ((x < 0) != (m < 0)) {",
+      "to": "\tif true {",
+      "rule": "time.Times saturates a product past a duration's range at the end of its sign, where Go's d * time.Duration(n) wraps.",
+      "killers": [
+        "std/time:law:TimesKeepsTheSign"
+      ]
+    },
+    {
+      "name": "np4f17-sub-addsec-wraps",
+      "origin": "wf10 NP4f-17 (NS lane)",
+      "file": "std/time/time.ergo",
+      "from": "\tif (s > us) != (dsec > 0) {\n",
+      "to": "\tif false {\n",
+      "rule": "std time's Sub checks u + d with Go's Add, whose seconds saturate where they would overflow.",
+      "killers": [
+        "std/time:law:SubSignFollowsInternalOrder"
+      ]
+    },
+    {
+      "name": "np4f17-sub-carry-short",
+      "origin": "wf10 NP4f-17 (NS lane)",
+      "file": "std/time/time.ergo",
+      "from": "\t\tdsec = dsec + 1\n\t\tn = n - 1000000000\n",
+      "to": "\t\tdsec = dsec + 1\n\t\tn = n - 999999999\n",
+      "rule": "std time's Sub checks u + d as Go's Add does, carrying a second out of the nanoseconds.",
+      "killers": [
+        "std/time:law:SubAddInverse"
+      ]
+    },
+    {
+      "name": "np4f17-sub-no-internal-offset",
+      "origin": "wf10 NP4f-17 (NS lane)",
+      "file": "std/time/time.ergo",
+      "from": "\tlet ts = t.sec + unixToInternal\n\tlet us = u.sec + unixToInternal\n",
+      "to": "\tlet ts = t.sec\n\tlet us = u.sec\n",
+      "rule": "std time's Sub of two times with no monotonic reading works on Go's internal seconds, which wrap where Unix seconds plus 62135596800 overflow, as Go's Time.Sub.",
+      "killers": [
+        "std/time:law:SubSignFollowsInternalOrder"
+      ]
+    },
+    {
+      "name": "np4f17-sub-saturates-up-below",
+      "origin": "wf10 NP4f-17 (NS lane)",
+      "file": "std/time/time.ergo",
+      "from": "\tif ts < us || ts == us && t.nsec < u.nsec {\n\t\treturn duration(minDuration)\n",
+      "to": "\tif ts < us || ts == us && t.nsec < u.nsec {\n\t\treturn duration(maxDuration)\n",
+      "rule": "std time's Sub past the range is the smallest duration when t is before u, as Go's.",
+      "killers": [
+        "std/time:law:SubSignFollowsInternalOrder"
+      ]
+    }
+  ]
+}

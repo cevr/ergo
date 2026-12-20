@@ -1,0 +1,19 @@
+// F4 site 2: writing g.xs[i] in a loop takes the field into a temporary
+// that the element write sees as shared, so every write copies the whole
+// slice (compiler/nb2/fromcheck/control.ergo:686-706).
+import slices
+
+type Grow { xs []int }
+
+func fill(g mut Grow, n int) {
+	g.xs = slices.Repeat([]int{0}, n)
+	for i in 0..n {
+		g.xs[i] = i + 1
+	}
+}
+
+func Main(argc int) string {
+	let mut g = Grow{[]int{}}
+	fill(&g, 2000)
+	"\(g.xs.Len()) \(g.xs[1999])"
+}

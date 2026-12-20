@@ -1,0 +1,53 @@
+// package prog
+// closureloopcounter: a literal handed to a Seq value reads the loop
+// counter k, which the loop writes after the call; each iteration's
+// literal reads the k the Seq has when it calls it, and a literal stored
+// in a local frame and called after k moved reads the new k, as Go's
+// closure reads the variable (wf10
+// NB2-CLOSURE-CAPTURING-A-LOOP-COUNTER-WRITTEN-LATER-LOWERS). The Seq is
+// collections', not one this package declares: the Go route's closure
+// lowering refuses a package's own generic function type over its type
+// parameter ("type defined over a non-basic type"), and the corpus runs
+// every program on both routes.
+import collections
+
+// stops hands a literal that reads k to a Seq of three elements: the
+// literal makes k calls and the sequence stops at the false one. Its calls
+// count into h, ten per iteration.
+func stops(n int) int {
+	let s = collections.FromSlice([]int{1, 2, 3})
+	let mut k = 1
+	let mut h = 0
+	for k <= n+1 {
+		let mut c = 0
+		s(func(v int) bool {
+			let _ = v
+			c = c + 1
+			c < k
+		})
+		h = h*10 + c
+		k = k + 1
+	}
+	h
+}
+
+// late stores the literal in a local frame, advances k, then calls it: the
+// literal reads the k advanced, as Go's closure reads the variable.
+func late(n int) int {
+	let mut k = 0
+	let mut h = 0
+	for k < n {
+		let f = func(v int) bool {
+			let _ = v
+			h = h*10 + k
+			true
+		}
+		k = k + 1
+		let _ = f(0)
+	}
+	h
+}
+
+func Main(argc int) string {
+	"\(stops(argc + 2));\(late(argc + 2))"
+}

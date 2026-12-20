@@ -1,0 +1,547 @@
+{
+  "about": "compiler/nb2/laws: repository top-level laws as a Go-free oracle for compiler/nb2 (fromcheck -> mir -> mir-interp and native emit; unit NB2-LAWS).",
+  "mutants": [
+    {
+      "name": "nb2-laws-interp-false-counted-as-refused",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "judgeInterp",
+      "from": "\t\t\t\t\tInterpStatus: VDisagree,\n\t\t\t\t\tInterpWhy:    interpDisagreeWhy(smallR),\n",
+      "to": "\t\t\t\t\tInterpStatus: VRefused,\n\t\t\t\t\tInterpWhy:    interpDisagreeWhy(smallR),\n",
+      "rule": "A law whose mir-interp run returns false must be reported as VDisagree with its smallest failing input, never as VRefused.",
+      "killers": ["compiler/nb2/laws:law:FalseLawReportsDisagreeWithInput"]
+    },
+    {
+      "name": "nb2-laws-finite-domain-not-exhaustive",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/domain.ergo",
+      "decl": "PlanInputs",
+      "from": "\t\treturn (InputPlan{Exhaustive: true, Cases: acc}, \"\")\n",
+      "to": "\t\treturn (InputPlan{Exhaustive: false, Cases: acc}, \"\")\n",
+      "rule": "PlanInputs marks finite domains within MaxTypeSize/MaxCases as Exhaustive and enumerates 100% of combinations.",
+      "killers": ["compiler/nb2/laws:law:FiniteDomainEnumeratesExhaustively"]
+    },
+    {
+      "name": "nb2-laws-native-wrap-returns-zero-on-false",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "WrapForNative",
+      "from": "\t\twb.code = wb.code.Append(mir.Ins{..wbIns(mir.OConst, bad, -1, -1, -1), K: ci + 1})\n",
+      "to": "\t\twb.code = wb.code.Append(mir.Ins{..wbIns(mir.OConst, bad, -1, -1, -1), K: 0})\n",
+      "rule": "WrapForNative returns the 1-based index (ci + 1) of the first case where the law returns false, never 0.",
+      "killers": ["compiler/nb2/laws:law:WrapForNativeMatchesInterpAndVerifies"]
+    },
+    {
+      "name": "nb2-laws-nolink-not-classified",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "ClassifyEmitRefusal",
+      "from": "\tif op == \"link\" || strings.Contains(why, \"E3\") {\n\t\treturn \"no link\"\n\t}\n",
+      "to": "\tif false && (op == \"link\" || strings.Contains(why, \"E3\")) {\n\t\treturn \"no link\"\n\t}\n",
+      "rule": "Until E3 links calls and the runtime, link and E3 emit refusals count as native refused \"no link\".",
+      "killers": ["compiler/nb2/laws:law:ClassifyEmitRefusalReportsNoLink"]
+    },
+    {
+      "name": "nb2-laws-native-false-counted-as-holds",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "classifyNode",
+      "from": "\t\tif k >= 1 && k <= n {\n\t\t\treturn nodeOutcome{Kind: nodeFalse, Case: k - 1, Missed: 0, Res: NativeResult{Status: bad, Why: \"\\(who) returned false while interp returned true\", FailCase: k - 1}}\n\t\t}\n",
+      "to": "\t\tif k >= 1 && k <= n {\n\t\t\treturn nodeOutcome{Kind: nodeHolds, Case: -1, Missed: 0, Res: none}\n\t\t}\n",
+      "rule": "RunNative reports NativeDisagree with FailCase = k - 1 when the native binary prints a 1-based failing case index.",
+      "killers": ["compiler/nb2/laws:NativeRouteExecutesAndCatchesFalse"]
+    },
+    {
+      "name": "nb2-asserts-defect-counted-as-pass",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/asserts.ergo",
+      "decl": "assertsVerdict",
+      "from": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: msg, Folder: folder}\n",
+      "to": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertPass, Msg: msg, Folder: folder}\n",
+      "rule": "A failing assert defect from interp.Run must be reported as AssertFail, never as AssertPass.",
+      "killers": ["compiler/nb2/laws:law:FailingAssertReportsFailLine"]
+    },
+    {
+      "name": "nb2-asserts-fail-prints-ok",
+      "origin": "wf10 NB2-LAWS",
+      "file": "compiler/nb2/laws/asserts.ergo",
+      "decl": "FormatAssertReport",
+      "from": "\t\tcase AssertFail:\n\t\t\tb.WriteString(\"FAIL \\(r.Name): \\(r.Msg)\\n\")\n",
+      "to": "\t\tcase AssertFail:\n\t\t\tb.WriteString(\"ok \\(r.Name)\\n\")\n",
+      "rule": "FormatAssertReport prints a failing assert in the Go route's \"FAIL NAME: MSG\" format, never \"ok NAME\".",
+      "killers": ["compiler/nb2/laws:law:FailingAssertReportsFailLine"]
+    },
+    {
+      "name": "nb2-laws-refined-param-key-dropped",
+      "origin": "wf10 NB2-LAWS r3",
+      "file": "compiler/nb2/laws/domain.ergo",
+      "decl": "refKeyOf",
+      "from": "\tif pr.Key != \"\" {\n\t\treturn pr.Key\n\t}\n",
+      "to": "\tif false && pr.Key != \"\" {\n\t\treturn pr.Key\n\t}\n",
+      "rule": "refKeyOf must prefer the checked ParamRef refinement key over the erased MIR type key so refined inputs draw only inside where.",
+      "killers": ["compiler/nb2/laws:law:RefinedDomainDrawsOnlyInsideWhere"]
+    },
+    {
+      "name": "nb2-laws-build-param-ref-erased",
+      "origin": "wf10 NB2-LAWS r3",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "buildParamRef",
+      "from": "\t\tlet mut su = d.S\n\t\tlet sub = match expr.Underlying(&su, d.K, t) {\n\t\tcase option.Some as u:\n\t\t\tbuildParamRef(loaded, byPath, refs, pkgPath, load.Typed{..d, S: su}, u.Value, subst, depth-1)\n\t\tcase option.None:\n\t\t\temptyParamRef()\n\t\t}\n\t\tif refs.Get(key) != option.None {\n\t\t\treturn ParamRef{Key: key, Children: sub.Children}\n\t\t}\n",
+      "to": "\t\tlet mut su = d.S\n\t\tlet sub = match expr.Underlying(&su, d.K, t) {\n\t\tcase option.Some as u:\n\t\t\tbuildParamRef(loaded, byPath, refs, pkgPath, load.Typed{..d, S: su}, u.Value, subst, depth-1)\n\t\tcase option.None:\n\t\t\temptyParamRef()\n\t\t}\n\t\tif false && refs.Get(key) != option.None {\n\t\t\treturn ParamRef{Key: key, Children: sub.Children}\n\t\t}\n",
+      "rule": "buildParamRef must attach the refined type's key from the checked type tree when MIR lowers it to its underlying base type.",
+      "killers": ["compiler/nb2/laws:law:RefinedParamExtractedFromCheckedType"]
+    },
+    {
+      "name": "nb2-laws-by-cause-runner-lane-not-laws",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "LaneOfCause",
+      "from": "\tif strings.HasPrefix(why, \"input: \") || strings.HasPrefix(why, \"law: \") || strings.HasPrefix(why, \"native wrap: \") || strings.HasPrefix(why, \"native: \") || why == \"interp disagreed\" {\n\t\treturn \"LAWS\"\n\t}\n",
+      "to": "\tif strings.HasPrefix(why, \"input: \") || strings.HasPrefix(why, \"law: \") || strings.HasPrefix(why, \"native wrap: \") || strings.HasPrefix(why, \"native: \") || why == \"interp disagreed\" {\n\t\treturn \"CORE\"\n\t}\n",
+      "rule": "LaneOfCause must attribute runner-owned input/law/wrap refusals to lane LAWS, never CORE.",
+      "killers": ["compiler/nb2/laws:law:ByCauseAttributesLanesAndSplitsNativeOnly"]
+    },
+    {
+      "name": "nb2-laws-native-only-includes-interp-refused",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "summarize",
+      "from": "\t\t\tif r.InterpStatus == VHolds && r.NativeStatus == VRefused {\n\t\t\t\tnOnlyRefused = nOnlyRefused + 1\n\t\t\t\tbumpTally(&nOnlyCauses, r.NativeWhy, r.NativeLane)\n\t\t\t}\n",
+      "to": "\t\t\tif r.NativeStatus == VRefused {\n\t\t\t\tnOnlyRefused = nOnlyRefused + 1\n\t\t\t\tbumpTally(&nOnlyCauses, r.NativeWhy, r.NativeLane)\n\t\t\t}\n",
+      "rule": "NativeOnlyCauses must count only laws that held on interp and were refused on native, excluding inherited interp refusals.",
+      "killers": ["compiler/nb2/laws:law:ByCauseAttributesLanesAndSplitsNativeOnly"]
+    },
+    {
+      "name": "nb2-laws-array-len-dropped",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/domain.ergo",
+      "decl": "arrayLenOf",
+      "from": "\tif t.Kind != mir.KSlice || t.Key.Len() < 3 || t.Key[0] != '[' || t.Key[1] == ']' {\n\t\treturn -1\n\t}\n",
+      "to": "\tif true || t.Kind != mir.KSlice || t.Key.Len() < 3 || t.Key[0] != '[' || t.Key[1] == ']' {\n\t\treturn -1\n\t}\n",
+      "rule": "arrayLenOf must parse N for fixed-length arrays [N]T so PlanInputs and ShrinkInput preserve exact length N.",
+      "killers": ["compiler/nb2/laws:law:FixedArrayDomainKeepsExactLength"]
+    },
+    {
+      "name": "nb2-laws-member-laws-dropped",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "collectCandidates",
+      "from": "\t\tfor c in selectMemberLaws(loaded, byPath, &refs, typed, dep.Path, i) {\n\t\t\tcands = cands.Append(c)\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\tfor c in selectMemberLaws(loaded, byPath, &refs, typed, dep.Path, i) {\n\t\t\t\tcands = cands.Append(c)\n\t\t\t}\n\t\t}\n",
+      "rule": "collectCandidates must enumerate member laws over Self alongside top-level laws.",
+      "killers": ["compiler/nb2/laws:law:MemberLawRunsOnTypeClaimProvider", "compiler/nb2/laws:law:MemberLawRunsOnFunctionClaimProviders"]
+    },
+    {
+      "name": "nb2-laws-self-not-bound",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "lowerMemberProgram",
+      "from": "\tfromcheck.BindSelf(&pb, selfTy, ops)\n",
+      "to": "\tif false {\n\t\tfromcheck.BindSelf(&pb, selfTy, ops)\n\t}\n",
+      "rule": "lowerMemberProgram must bind Self and the provider's operations with fromcheck.BindSelf before lowering the member law.",
+      "killers": ["compiler/nb2/laws:law:MemberLawRunsOnTypeClaimProvider", "compiler/nb2/laws:law:MemberLawRunsOnFunctionClaimProviders"]
+    },
+    {
+      "name": "nb2-laws-sometimes-zero-hit-accepted",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/sometimes.ergo",
+      "decl": "CheckSometimes",
+      "from": "\t\tif h == 0 {\n\t\t\treturn (\"\\(s.Site): sometimes \\(s.Expr) was never true across \\(casesRun) cases\", false)\n\t\t}\n",
+      "to": "\t\tif false && h == 0 {\n\t\t\treturn (\"\\(s.Site): sometimes \\(s.Expr) was never true across \\(casesRun) cases\", false)\n\t\t}\n",
+      "rule": "CheckSometimes must refute the law run with the Go-route $SometimesCheck text when any sometimes site has 0 hits.",
+      "killers": ["compiler/nb2/laws:law:SometimesRefutesWhenSiteNeverHolds"]
+    },
+    {
+      "name": "nb2-laws-sometimes-hits-not-folded",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/sometimes.ergo",
+      "decl": "RecordSometimesHits",
+      "from": "\t\ttr.Hits[i] = tr.Hits[i] + h\n",
+      "to": "\t\ttr.Hits[i] = tr.Hits[i] + 0*h\n",
+      "rule": "RecordSometimesHits must accumulate each case's true witness hits per site across the law run.",
+      "killers": ["compiler/nb2/laws:law:SometimesPassesWhenEverySiteHolds"]
+    },
+    {
+      "name": "nb2-laws-sometimes-native-zero-accepted",
+      "origin": "wf10 NB2-LAWS r4",
+      "file": "compiler/nb2/laws/sometimes.ergo",
+      "decl": "WrapForNativeWithSometimes",
+      "from": "\t\tcode = code.Append(wbIns(mir.OBin, mask, mask, bit, mir.BOr))\n",
+      "to": "\t\tcode = code.Append(wbIns(mir.OBin, mask, mask, mask, mir.BOr))\n",
+      "rule": "WrapForNativeWithSometimes must return -(s + 1) when sometimes site s has zero hits across all cases, never 0.",
+      "killers": ["compiler/nb2/laws:law:SometimesRefutesWhenSiteNeverHolds", "compiler/nb2/laws:NativeRouteChecksSometimesSites"]
+    },
+    {
+      "name": "nb2-laws-rc-leak-check-disabled",
+      "origin": "wf10 NB2-LAWS r5 (RC-NATIVE head 4)",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "execAndJudgeRC",
+      "from": "\tlet image = emit.LinkedRC(rcp, rt, true) catch {\n",
+      "to": "\tlet image = emit.LinkedRC(rcp, rt, false) catch {\n",
+      "rule": "execAndJudgeRC must pass checkLeak=true to emit.LinkedRC so leaked live blocks fail the run.",
+      "killers": ["compiler/nb2/laws:NativeRCRunsAndCatchesLeak"]
+    },
+    {
+      "name": "nb2-laws-rc-leak-counted-as-holds",
+      "origin": "wf10 NB2-LAWS r5 (RC-NATIVE head 4)",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "classifyNode",
+      "from": "\tif counted && r.Status == 2 && strings.Contains(r.Stderr, \"live blocks at exit\") {\n\t\treturn nodeOutcome{Kind: nodeFinal, Case: -1, Missed: 0, Res: NativeResult{Status: NativeLeak, Why: \"rc native leak: \" + trimmedFirst, FailCase: -1}}\n\t}\n",
+      "to": "\tif counted && r.Status == 2 && strings.Contains(r.Stderr, \"live blocks at exit\") {\n\t\treturn nodeOutcome{Kind: nodeHolds, Case: -1, Missed: 0, Res: none}\n\t}\n",
+      "rule": "A live-blocks-at-exit leak in RunNativeRC must be classified as NativeLeak, never NativeHolds.",
+      "killers": ["compiler/nb2/laws:NativeRCRunsAndCatchesLeak"]
+    },
+    {
+      "name": "nb2-laws-rc-scoreboard-line-dropped",
+      "origin": "wf10 NB2-LAWS r5 (RC-NATIVE head 4)",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "FormatByCause",
+      "from": "\tb.WriteString(\"rc native laws holds \\(s.RCHolds) leak \\(s.RCLeak) crash \\(s.RCCrash) refused \\(s.RCRefused) of \\(s.Total)\\n\")\n",
+      "to": "",
+      "rule": "FormatByCause must emit the third scoreboard line 'rc native laws holds N leak L crash C refused R of M'.",
+      "killers": ["compiler/nb2/laws:law:ByCauseAttributesLanesAndSplitsNativeOnly"]
+    },
+    {
+      "name": "nb2-laws-param-where-flipped-op-ignored",
+      "origin": "wf10 NB2-LAWS r6",
+      "file": "compiler/nb2/laws/paramwhere.ergo",
+      "decl": "pwCompare",
+      "from": "\t} else if pwIsSubject(p, subject, isLen, b.Y) {\n\t\t(pwFlipOp(op0), b.X)\n",
+      "to": "\t} else if pwIsSubject(p, subject, isLen, b.Y) {\n\t\t(op0, b.X)\n",
+      "rule": "pwCompare must flip the comparison operator when the parameter subject appears on the right-hand side (e.g. 0 <= n means n >= 0).",
+      "killers": ["compiler/nb2/laws:law:ParamWhereBoundsTopLevelAndMemberLaws"]
+    },
+    {
+      "name": "nb2-laws-param-where-unsupported-not-refused",
+      "origin": "wf10 NB2-LAWS r6",
+      "file": "compiler/nb2/laws/paramwhere.ergo",
+      "decl": "applyParamWheres",
+      "from": "\t\tlet mut spans = match pwEvalExpr(p, pnames[pi], dom.span, dom.isLen, wh) {\n\t\tcase option.Some as sp:\n\t\t\tsp.Value\n\t\tcase option.None:\n\t\t\thasUnsupported = true\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tlet mut spans = match pwEvalExpr(p, pnames[pi], dom.span, dom.isLen, wh) {\n\t\tcase option.Some as sp:\n\t\t\tsp.Value\n\t\tcase option.None:\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "applyParamWheres must keep hasParamWhere set when a parameter where clause is outside the decidable single-parameter fragment.",
+      "killers": ["compiler/nb2/laws:law:UnsupportedParamWhereStaysRefused"]
+    },
+    {
+      "name": "nb2-laws-reused-machine-skips-init",
+      "origin": "wf10 NB2-LAWS r6",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "runInterpCase",
+      "from": "\tif !(*inited) || !reuseInits {\n\t\tlet r = interp.Run(m, args)\n",
+      "to": "\tif false && (!(*inited) || !reuseInits) {\n\t\tlet r = interp.Run(m, args)\n",
+      "rule": "runInterpCase must run package Inits via interp.Run before reusing the machine with interp.Call across subsequent cases.",
+      "killers": ["compiler/nb2/laws:law:ReusedInterpMachineMatchesFreshAndKeepsGlobals"]
+    },
+    {
+      "name": "nb2-laws-bare-op-provider-param-omitted",
+      "origin": "wf10 NB2-LAWS r7",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "makeMemberCandidate",
+      "from": "\tif bareSelf {\n\t\tmatch ctor {\n",
+      "to": "\tif false && bareSelf {\n\t\tmatch ctor {\n",
+      "rule": "makeMemberCandidate must prepend the provider (or New<P> constructor) parameters ahead of law parameters for bare-op member laws naming no Self.",
+      "killers": ["compiler/nb2/laws:law:BareOpMemberLawRunsUnderEachProvider"]
+    },
+    {
+      "name": "nb2-laws-bare-op-ctor-wrapper-skipped",
+      "origin": "wf10 NB2-LAWS r7",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "lowerMemberProgram",
+      "from": "\tif mb.bareSelf {\n\t\tmatch mb.ctor {\n",
+      "to": "\tif false && mb.bareSelf {\n\t\tmatch mb.ctor {\n",
+      "rule": "lowerMemberProgram must lower and wrap a provider's New<P> constructor for bare-op member laws.",
+      "killers": ["compiler/nb2/laws:law:BareOpMemberLawRunsUnderEachProvider"]
+    },
+    {
+      "name": "conv-nb2-laws-domain-half-checked-uint64",
+      "origin": "wf10 CONV-COMPILER-BITS-A",
+      "file": "compiler/nb2/laws/domain.ergo",
+      "decl": "intCandidates",
+      "from": "\tlet half = if t.Kind == mir.KUint && t.Width == 8 { int(bits.Unsigned64(int64(n)) / uint64(2)) } else { n / 2 }\n",
+      "to": "\tlet half = if t.Kind == mir.KUint && t.Width == 8 { int(uint64(n) / uint64(2)) } else { n / 2 }\n",
+      "rule": "intCandidates reads a uint64 value >= 2^63 held in an int's bits via bits.Unsigned64 so shrinking does not fault.",
+      "killers": ["compiler/nb2/laws:law:ShrinkInputShrinksHighUint64"]
+    },
+    {
+      "name": "nb2-laws-unlinks-bin",
+      "origin": "wf10 U-STORE-NB2-SCRATCH-CAP",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "unlinkBin",
+      "from": "\tfs.Writes.Remove(binPath) catch {\n",
+      "to": "\tfs.Writes.Remove(binPath + \".kept\") catch {\n",
+      "rule": "A law's native case removes its compiled executable once prlimit has run it, so a run leaves no ELF binary behind.",
+      "killers": ["compiler/nb2/laws:NativeCaseUnlinksBinary"]
+    },
+    {
+      "name": "nb2-laws-slot-closer-skipped",
+      "origin": "wf10 V-NB2-LAWS-SLOT-PROVIDER-RELEASE",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "wrapBareCtorLaw",
+      "from": "\t\tcode = code.Concat(closeIns)\n\t\tcode = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: resLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n\t} else {\n",
+      "to": "\t\tcode = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: resLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n\t} else {\n",
+      "rule": "wrapBareCtorLaw releases a provider its constructor made with one call of its Close after the law returns, so a passing or refuted case owns nothing past its end.",
+      "killers": ["compiler/nb2/laws:SlotProviderCloserRunsEveryCase"]
+    },
+    {
+      "name": "nb2-laws-slot-closer-fallible-return-skipped",
+      "origin": "wf10 V-NB2-LAWS-SLOT-PROVIDER-RELEASE",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "wrapBareCtorLaw",
+      "from": "\t\tcode = code.Append(mir.Ins{Op: mir.OCall, D: resLocal, A: lawIdx, B: 0, C: failLocal, K: 0, F: 0.0, Xs: fullLawArgs, S: \"\"})\n\t\tcode = code.Concat(closeIns)\n\t\tcode = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: resLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n",
+      "to": "\t\tcode = code.Append(mir.Ins{Op: mir.OCall, D: resLocal, A: lawIdx, B: 0, C: failLocal, K: 0, F: 0.0, Xs: fullLawArgs, S: \"\"})\n\t\tcode = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: resLocal, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n",
+      "rule": "wrapBareCtorLaw releases the provider on the success path of a law whose failure can escape too: the case that returns releases it exactly as the case that fails does.",
+      "killers": [
+        "compiler/nb2/laws:SlotProviderCloserRunsEveryCase"
+      ]
+    },
+    {
+      "name": "nb2-laws-slot-closer-fail-path-skipped",
+      "origin": "wf10 V-NB2-LAWS-SLOT-PROVIDER-RELEASE",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "wrapBareCtorLaw",
+      "from": "\t\tcode = code.Append(mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n\t\tcode = code.Concat(closeIns)\n\t\tlet tagLocal = locals.Len()\n",
+      "to": "\t\tcode = code.Append(mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: \"\"})\n\t\tlet tagLocal = locals.Len()\n",
+      "rule": "wrapBareCtorLaw releases the case's provider on the path where the law's failure escapes too: a case that fails leaves no resource behind.",
+      "killers": ["compiler/nb2/laws:SlotProviderCloserRunsEveryCase"]
+    },
+    {
+      "name": "laws-native-split-death-is-verdict",
+      "origin": "wf10 NB2-NATIVE-PLAIN-ZLIB-LAWS-OUT-OF-MEMORY",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "judgeNodes",
+      "from": "\t\t\tif hi-lo <= 1 {\n",
+      "to": "\t\t\tif true || hi-lo <= 1 {\n",
+      "rule": "A native run that dies before its verdict (out of memory under the bound) judges nothing: its range reruns as halves until each case has run or one case alone dies.",
+      "killers": ["compiler/nb2/laws:law:JudgeNodesSplitsLikeOneRun"]
+    },
+    {
+      "name": "laws-native-split-drops-case",
+      "origin": "wf10 NB2-NATIVE-PLAIN-ZLIB-LAWS-OUT-OF-MEMORY",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "judgeNodes",
+      "from": "\t\t\ttodo = todo.Append(2*t + 1).Append(2 * t)\n",
+      "to": "\t\t\ttodo = todo.Append(2 * t).Append(2 * t)\n",
+      "rule": "A split runs both halves of a dead range, each case exactly once.",
+      "killers": ["compiler/nb2/laws:law:JudgeNodesSplitsLikeOneRun"]
+    },
+    {
+      "name": "laws-native-split-no-index",
+      "origin": "wf10 NB2-NATIVE-PLAIN-ZLIB-LAWS-OUT-OF-MEMORY",
+      "file": "compiler/nb2/laws/native.ergo",
+      "decl": "judgeNodes",
+      "from": "\t\t\t\treturn (NativeResult{..o.Res, FailCase: if hi-lo == 1 { lo } else { -1 }}, ran)\n",
+      "to": "\t\t\t\treturn (NativeResult{..o.Res, FailCase: -1}, ran)\n",
+      "rule": "One case that alone dies under the bound is reported with its index, so its input is printed.",
+      "killers": ["compiler/nb2/laws:law:JudgeNodesSplitsLikeOneRun"]
+    },
+    {
+      "name": "laws-load-assets-unit-blamed-on-target",
+      "origin": "wf10 X-NB2-LAWS-LOAD-HOLDS-ASSETS",
+      "file": "compiler/nb2/laws/load.ergo",
+      "decl": "LoadPackages",
+      "from": "\t\tlet ua = load.ReadUnitAssets(i, folderOf(pkgs, dep.Path, module, stdDir), typed)\n",
+      "to": "\t\tlet ua = load.ReadUnitAssets(0, folderOf(pkgs, dep.Path, module, stdDir), typed)\n",
+      "rule": "LoadPackages reads each embed-importing loaded package's assets under its own prog.Loaded index, so an imported package's file is held for its own calls, not the target's (fromcheck's embedded matches Program.Assets by Unit).",
+      "killers": ["compiler/nb2/laws:law:LoadedProgramHoldsTargetAndImportedAssets"]
+    },
+    {
+      "name": "selflaws-cap-provider-rejects-owner-capability",
+      "origin": "wf10 X-NB2-LAW-RUNNER-RUNS-A-CAPABILITY-MEMBER-LAW-PER-PROVIDER",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "isEligibleMemberLaw",
+      "from": "\t\t\tif !memberLawCapIsOwner(d, ownerDecl, c) {\n",
+      "to": "\t\t\tif !memberLawCapIsOwner(d, ownerDecl+1, c) {\n",
+      "rule": "A member law whose footprint needs its own owner operation type's capability is eligible, so the native runner runs it once per provider; matching the capability against the wrong owner declaration leaves the law unrun.",
+      "killers": ["compiler/nb2/laws:law:CapabilityMemberLawRunsPerProvider"]
+    },
+    {
+      "name": "selflaws-cap-provider-accepts-foreign-capability",
+      "origin": "wf10 X-NB2-LAW-RUNNER-RUNS-A-CAPABILITY-MEMBER-LAW-PER-PROVIDER",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "isEligibleMemberLaw",
+      "from": "\t\t\tif !memberLawCapIsOwner(d, ownerDecl, c) {\n\t\t\t\treturn option.None\n\t\t\t}\n",
+      "to": "\t\t\tif false && !memberLawCapIsOwner(d, ownerDecl, c) {\n\t\t\t\treturn option.None\n\t\t\t}\n",
+      "rule": "A member law that needs a capability other than its own operation type has no provider bound for it, so it stays unrun rather than lowering into a capability-not-in-scope refusal.",
+      "killers": ["compiler/nb2/laws:law:CapabilityMemberLawRunsPerProvider"]
+    },
+    {
+      "name": "selflaws-cap-provider-accepts-self-law",
+      "origin": "wf10 X-NB2-LAW-RUNNER-RUNS-A-CAPABILITY-MEMBER-LAW-PER-PROVIDER",
+      "file": "compiler/nb2/laws/selflaws.ergo",
+      "decl": "isEligibleMemberLaw",
+      "from": "\t\tif !hasOwner || memberLawUsesSelf(d.S, f.Sig) {\n\t\t\treturn option.None\n\t\t}\n",
+      "to": "\t\tif !hasOwner {\n\t\t\treturn option.None\n\t\t}\n",
+      "rule": "A law over x Self that also calls a helper needing the owner capability has no provider capability value bound for the helper, so it stays unrun instead of lowering into a refusal.",
+      "killers": ["compiler/nb2/laws:law:CapabilityMemberLawRunsPerProvider"]
+    },
+    {
+      "name": "nb2laws-test-ambient-one-folder-for-all-cases",
+      "origin": "wf10 NB2-TEST-DECLARATION-HAS-ITS-TEST-AMBIENT-IN-SCOPE",
+      "file": "compiler/nb2/laws/asserts.ergo",
+      "decl": "caseFolder",
+      "from": "\tlet name = \"ergo-case-\" + strconv.Itoa(n+1)\n",
+      "to": "\tlet name = \"ergo-case-\" + strconv.Itoa(1+0*n)\n",
+      "rule": "caseFolder names each case's folder after the case, so two cases never share one folder; a case run in an earlier case's folder would see its files.",
+      "killers": ["compiler/nb2/laws:law:TestBodyHasItsAmbientFolder"]
+    },
+    {
+      "name": "nb2laws-test-ambient-failing-case-keeps-folder",
+      "origin": "wf10 NB2-TEST-DECLARATION-HAS-ITS-TEST-AMBIENT-IN-SCOPE",
+      "file": "compiler/nb2/laws/asserts.ergo",
+      "decl": "folderEnds",
+      "from": "\tcase AssertFail:\n\t\ttrue\n",
+      "to": "\tcase AssertFail:\n\t\tfalse\n",
+      "rule": "folderEnds is true on every outcome, a failed case's included: RunAsserts removes a failed case's folder too, so the next case never sees this one's files (runtime.md, Tests 11).",
+      "killers": ["compiler/nb2/laws:law:TestBodyHasItsAmbientFolder"]
+    },
+    {
+      "name": "nb2laws-cache-key-drops-callee",
+      "origin": "wf10 MEMO-W1-NB2-LAWCACHE",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "lawReachDigest",
+      "from": "\t\t\tif (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < prog.Funcs.Len() {\n",
+      "to": "\t\t\tif false && (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < prog.Funcs.Len() {\n",
+      "rule": "A law's verdict key digests its lowered declaration closure, so an edit of a callee the law calls invalidates the key and the law re-runs; digesting only the entry keeps a stale hold when the callee changes.",
+      "killers": ["compiler/nb2/laws:law:WarmLawVerdictsAgreeWithFresh"]
+    },
+    {
+      "name": "nb2laws-cache-records-failure",
+      "origin": "wf10 MEMO-W1-NB2-LAWCACHE",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "recordLawVerdict",
+      "from": "\tif !holds || r.InterpStatus != VHolds {\n",
+      "to": "\tif !holds && false && r.InterpStatus != VHolds {\n",
+      "rule": "A refusal or a disagreement is never recorded: only a run that held is stored, so a law a callee edit refutes reports its refutation on every run instead of a stale cached hold.",
+      "killers": ["compiler/nb2/laws:law:WarmLawVerdictsAgreeWithFresh"]
+    },
+    {
+      "name": "nb2laws-cache-ignores-fresh",
+      "origin": "wf10 MEMO-W1-NB2-LAWCACHE",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "lawCacheVerdict",
+      "from": "\tif !lawCacheable(opts, cand) || opts.Fresh {\n",
+      "to": "\tif !lawCacheable(opts, cand) || (opts.Fresh && false) {\n",
+      "rule": "Options.Fresh makes every law execute and hit nothing, so a fresh run re-judges what the store holds; ignoring it reports a cached hit as a fresh verdict.",
+      "killers": ["compiler/nb2/laws:law:WarmLawVerdictsAgreeWithFresh"]
+    },
+    {
+      "name": "nb2laws-cache-caches-impure-law",
+      "origin": "wf10 MEMO-W1-NB2-LAWCACHE",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "lawCacheable",
+      "from": "\tcase option.Some:\n\t\tcand.pure\n",
+      "to": "\tcase option.Some:\n\t\ttrue\n",
+      "rule": "Only a pure law (no capability footprint and no context in its body) reads or writes the store; a capability-using member law runs against its provider on every run.",
+      "killers": ["compiler/nb2/laws:law:WarmLawVerdictsAgreeWithFresh"]
+    },
+    {
+      "name": "laws-overlay-lstat-reads-host-outside-std",
+      "origin": "wf10 NB2-LAWS-OVERLAY-RUNS-THE-FS-FILES-LAWS",
+      "file": "compiler/nb2/laws/load.ergo",
+      "decl": "Lstat",
+      "from": "\tlet (f, p) = overlayTarget(o, path)\n\ttry f.Lstat(p)\n",
+      "to": "\tlet (_, p) = overlayTarget(o, path)\n\ttry o.hostStd.Lstat(p)\n",
+      "rule": "Overlay's Lstat describes a path outside stdRoot (and /std) from primary, as its Stat does: a directory Lstat sees through the overlay is one Stat sees too (fs.Files.LstatDirIsStatDir).",
+      "killers": ["compiler/nb2/laws:law:fs.Files.LstatDirIsStatDir"]
+    },
+    {
+      "name": "nb2-laws-native-ambient-entry-skipped",
+      "origin": "wf10 NB2-LAWS-NATIVE-RUNNER-BINDS-THE-CASE-FOLDER r1",
+      "file": "compiler/nb2/laws/ambient.ergo",
+      "decl": "ambientEntry",
+      "from": "\tt.Params == 1 && prog.Types.Types[t.Locals[0]].Key == \"cap:prelude.TestAmbient\" && prog.Types.Types[t.Locals[0]].Fields.Len() == 1\n",
+      "to": "\tfalse && t.Params == 1 && prog.Types.Types[t.Locals[0]].Key == \"cap:prelude.TestAmbient\" && prog.Types.Types[t.Locals[0]].Fields.Len() == 1\n",
+      "rule": "The native runner runs a test body that takes the runner's TestAmbient (a with of a context needing it), binding the case folder through ergo_testdir_open; skipping it reports agreement for a run that never happened, so a native difference in such a body goes unseen.",
+      "killers": ["compiler/nb2/laws:law:NativeAssertRunnerBindsAndRemovesCaseFolder"]
+    },
+    {
+      "name": "nb2-laws-native-ambient-folder-kept",
+      "origin": "wf10 NB2-LAWS-NATIVE-RUNNER-BINDS-THE-CASE-FOLDER r1",
+      "file": "compiler/nb2/laws/asserts.ergo",
+      "decl": "assertNative",
+      "from": "\tfs.RemoveAll(folder) catch {\n\tcase fs.Denied:\n\tcase fs.Failed:\n\t}\n",
+      "to": "",
+      "rule": "The native run's case folder is removed when the run ends, whatever its outcome (runtime.md, Tests 11), so the next case never sees this one's files and a run leaves nothing behind.",
+      "killers": ["compiler/nb2/laws:law:NativeAssertRunnerBindsAndRemovesCaseFolder"]
+    },
+    {
+      "name": "laws-generic-top-level-instantiates-at-int",
+      "origin": "wf10 NB2-SCORE-AND-LAWS-INSTANTIATE-GENERIC-TOP-LEVEL-LAWS r1",
+      "file": "compiler/nb2/laws/genericlaws.ergo",
+      "decl": "selectGenericLaws",
+      "from": "\t\tif !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() == 0 {\n",
+      "to": "\t\tif !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() >= 0 {\n",
+      "rule": "A top-level rewrite law with type parameters of its own runs at int, as Go's licence run instantiates it (internal/stage0/eval/licence.go, atInt): skipping it leaves the law, and every generic only its sides call, unrun on every tier.",
+      "killers": ["compiler/nb2/laws:GenericTopLevelLawsLowerAndRun"]
+    },
+    {
+      "name": "nb2-laws-leftout-generic-law-twice",
+      "origin": "wf10 NB2-LAWS-RUN-A-LAW-THAT-BINDS-ITS-CONTEXT r1",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "collectCandidates",
+      "from": "\t\tif ran.Get(lo.pkg+\".\"+lo.name) == option.None {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A generic top-level equation the runner runs at int (selectGenericLaws) is reported once, by its run, never also refused 'law: type parameters' by selectLaws.",
+      "killers": ["compiler/nb2/laws:law:EveryDeclaredLawIsRunOrRefusedByName"]
+    },
+    {
+      "name": "nb2-laws-context-block-still-refused",
+      "origin": "wf10 NB2-LAWS-RUN-A-LAW-THAT-BINDS-ITS-CONTEXT r1",
+      "file": "compiler/nb2/laws/laws.ergo",
+      "decl": "lawRefusal",
+      "from": "\tlet free = footprint.Needs(fp, fnIdx)\n",
+      "to": "\tlet free = footprint.Caps(fp, fnIdx)\n",
+      "rule": "A top-level law whose body binds, in its own with, every capability it reads runs: the footprint's caps count a bound capability too, so refusing on the caps instead of the needs (footprint.Needs) leaves std's context-binding laws (std/supervise's 11) unrun.",
+      "killers": ["compiler/nb2/laws:law:ALawBindingItsOwnContextIsRun"]
+    },
+    {"name":"nb2-laws-native-multiline-report-first-line-only","origin":"wf10 NB2-TEST-HARNESS-CAPABILITY-BINDS-AND-RUNS r1","file":"compiler/nb2/laws/asserts.ergo","decl":"assertNative","from":"if x.Status == 2 && (first == want || strings.HasPrefix(x.Stderr, want+\"\\n\")) {","to":"if x.Status == 2 && first == want {","rule":"A harness's report runs over lines (the shrunk case, the site, the replay command); the native run agrees with the interpreter when its standard error starts with the whole report, not only when its first line is all of it.","killers":["compiler/nb2/laws:law:HarnessedTestDrawsAndShrinksFailure"]},
+    {"name":"nb2-laws-generic-context-law-skipped","origin":"wf10 CHECK-FOOTPRINT-WALK-SCOPES-A-WITH-THAT-BINDS-THE-CAPABILITY r1","file":"compiler/nb2/laws/genericlaws.ergo","decl":"selectGenericLaws","from":"\t\tif footprint.Needs(fp, i).Len() > 0 {\n","to":"\t\tif footprint.Caps(fp, i).Len() > 0 {\n","rule":"A generic rewrite law whose body binds, in its own with, the capability it reads needs none (footprint.Needs) and runs; skipping it on the exercised caps leaves it without a verdict.","killers":["compiler/nb2/laws:ContextBoundGenericAndMemberLawsRun"]},
+    {"name":"nb2-laws-member-context-law-skipped","origin":"wf10 CHECK-FOOTPRINT-WALK-SCOPES-A-WITH-THAT-BINDS-THE-CAPABILITY r1","file":"compiler/nb2/laws/selflaws.ergo","decl":"isEligibleMemberLaw","from":"\tlet caps = footprint.Needs(fp, fnIdx)\n","to":"\tlet caps = footprint.Caps(fp, fnIdx)\n","rule":"A member law whose body binds, in its own with, a capability other than its owner needs none (footprint.Needs) and runs per provider; refusing it on the exercised caps leaves it without a verdict.","killers":["compiler/nb2/laws:ContextBoundGenericAndMemberLawsRun"]},
+    {"name":"nb2-laws-where-not-collected","origin":"wf10 NB2-LAWS-RUN-A-REFINEMENTS-WITNESS-LAW r1","file":"compiler/nb2/laws/laws.ergo","decl":"collectCandidates","from":"\t\tlet (wheres, wout) = selectWhereLaws(refs, typed, dep.Path, i)\n","to":"\t\tlet (wheres, wout) = ([]candidate{}, []leftOut{})\n","rule":"The runner lists the law each refined type derives as law <Type>Where (stage 0's TypeWhere) and judges it; leaving it out drops one obligation stage 0 runs.","killers":["compiler/nb2/laws:law:ARefinementsLawIsListedAndJudged"]},
+    {"name":"nb2-laws-where-parse-bound-off-by-one","origin":"wf10 NB2-LAWS-RUN-A-REFINEMENTS-WITNESS-LAW r1","file":"compiler/nb2/fromcheck/parse.ergo","decl":"parseFunc","from":"\t\ttry bound(&fb, subject, st, sp.Hi, mir.BLe, next)\n","to":"\t\ttry bound(&fb, subject, st, sp.Hi, mir.BLt, next)\n","rule":"A refined type's lowered ParseT accepts every value its where admits, the upper bound included; the derived law TypeWhere, run through the runner, refutes a parse that rejects a drawn bound.","killers":["compiler/nb2/laws:law:ARefinementsLawIsListedAndJudged"]},
+    {"name":"nb2-laws-assert-rows-import-closure-only","origin":"wf10 NB2-ASSERTS-LOAD-THE-ROW-PACKAGES-A-TEST-REACHES r1","file":"compiler/cmd/ergo-nb2/main.ergo","decl":"testProgram","from":"\t(loaded.Program, laws.TargetOf(loaded, workDir, paths[0]))\n","to":"\t(c.Program, laws.TargetOf(loaded, workDir, paths[0]))\n","rule":"ergo-nb2 test judges a package's tests over the program laws.LoadPackages loads (the law tier's), which holds the std packages a lowering reaches without an import (strconv for a quoted assert operand); the check's import closure alone refuses such a test 'package strconv is not loaded'.","killers":["compiler/cmd/ergo-nb2:ATestReachesARowPackageItDoesNotImport"]},
+    {
+      "name": "nb2-laws-draw-short-strings",
+      "origin": "wf10 NB2-LAW-STRINGS-DRAW-WHAT-THE-GO-ROUTE-DRAWS r1",
+      "file": "compiler/nb2/laws/domain.ergo",
+      "decl": "stringLenCap",
+      "from": "\tif size < 24 {\n\t\treturn size * 5\n\t}\n\t128\n",
+      "to": "\tif size < 6 {\n\t\treturn size\n\t}\n\t6\n",
+      "rule": "Unrefined drawn strings in compiler/nb2/laws grow past 99 bytes across DefaultSeededCases rather than capping at 6 bytes, matching stage 0's length reach so ustar split/pax paths and long-string laws are exercised.",
+      "killers": ["compiler/nb2/laws:law:DrawnStringsReachPastAHundredBytes"]
+    },
+    {
+      "name": "nb2-laws-asserts-rfail-unexpected",
+      "origin": "wf10 NB2-LAWS-ASSERTS-REPORTS-UNCAUGHT-TRY-AND-HARNESS-FAILURES r1",
+      "file": "compiler/nb2/laws/asserts.ergo",
+      "decl": "assertsVerdict",
+      "from": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: \"unhandled failure: \" + preFail, Folder: folder}\n",
+      "to": "\t\treturn AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: \"unexpected failure\", Folder: folder}\n",
+      "rule": "An uncaught try failure (RFail) in a test body is reported as \"unhandled failure: \" plus the formatted failure value, never the fixed \"unexpected failure\" text.",
+      "killers": ["compiler/nb2/laws:law:UncaughtTryAndCustomHarnessFailureReportCleanly"]
+    },
+    {"name":"nb2-laws-paramwhere-duration-scale-off","origin":"NB2-LAWS-PARAMWHERE-DURATION-AND-RUNE-BOUNDS-RUN r1","file":"compiler/nb2/laws/paramwhere.ergo","decl":"pwIntLiteral","from":"\t\t} else if u == \"ms\" {\n\t\t\tuint64(1000000)\n","to":"\t\t} else if u == \"ms\" {\n\t\t\tuint64(1000)\n","rule":"A duration where bound reads in nanoseconds: 5ms is 5000000, so DurationAndRuneParamWhereLawsHold's falsified law shrinks to (d=5000000) and its holding law draws only values >= 5ms; scaling ms by 1000 draws 5000..20000 and both verdicts flip.","killers":["compiler/nb2/laws:law:DurationAndRuneParamWhereLawsHold"]},
+    {"name":"selflaws-member-law-drops-global-inits","origin":"wf10 NB2-LAWS-MEMBER-LAW-READS-PACKAGE-GLOBALS-P2 r1","file":"compiler/nb2/laws/selflaws.ergo","decl":"lowerMemberProgram","from":"\tlet snap = try fromcheck.SnapshotWithInits(&pb)\n","to":"\tlet full = try fromcheck.SnapshotWithInits(&pb)\n\tlet snap = mir.Program{..full, Inits: []int{}}\n","rule":"lowerMemberProgram must pass SnapshotWithInits's Inits into the member-law program so package let globals read by the law and its provider are initialised; dropping the Inits leaves the global slots at zero and collapses the global band.","killers":["compiler/nb2/laws:law:MemberLawReadingPackageGlobalHolds"]},
+    {"name":"nb2-laws-ignores-unanswered-script","origin":"wf10 STD-TESTING-EVIDENCE-AND-SCRIPT-REPORT-HAVE-ROWS-P2 r1","file":"compiler/nb2/laws/laws.ergo","decl":"caseEndWhy","from":"\tlet held = scriptUnanswered(m, steps)\n\tif held != \"\" {\n\t\treturn held\n\t}\n","to":"","rule":"The law runner fails a case that finishes true with a Script operation's unanswered report (a held call no Release answered or a release no call took) before reading recorded CaseEvidence; dropping the script probe from caseEndWhy lets LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence's held inner law hold.","killers":["compiler/nb2/laws:law:LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence"]},
+    {"name":"nb2-laws-target-keeps-module-path","origin":"wf10 NB2-LAWS-STD-TARGET-SELECTS-ITS-CASES","file":"compiler/nb2/laws/load.ergo","decl":"TargetOf","from":"\tPackageName(dir, l.StdDir)\n","to":"\tPackageName(dir, \"\")\n","rule":"TargetOf names a std target by the same function and std folder LoadPackages names the loaded package by, so ergo-nb2 test on a std package selects its cases; a target named by its module path selects none.","killers":["compiler/nb2/laws:law:TargetOfNamesTheLoadedPackage"]},
+    {
+      "name": "nb2-laws-fs-durable-bench-drops-sync-count-check",
+      "origin": "wf10 BENCH-FS-EXCL-SYNC-FLOOR-AGAINST-GO r2",
+      "file": "compiler/nb2/laws/fs_durable_bench_test.ergo",
+      "decl": "checkSyscallAuditLine",
+      "from": "\tif wd[0] != 0 || wd[1] != 2 || wd[2] != 1 || wd[3] != 0 || wd[4] != 2 || wd[5] != 2 || wd[6] != 0 {\n\t\treturn false\n\t}\n",
+      "to": "\tif wd[0] != 0 || wd[3] != 0 || wd[4] != 2 || wd[5] != 2 || wd[6] != 0 {\n\t\treturn false\n\t}\n",
+      "rule": "checkSyscallAuditLine must require WriteDurable to emit 2 fsyncs (1 file + 1 directory), never dropping the fsync/dir_fsync check.",
+      "killers": ["compiler/nb2/laws:NativeDurableAllocAndSyscallFloor"]
+    },
+    {"name":"nativert-root-reason-allocates-on-success","origin":"wf10 NATIVERT-FS-ROOT-WRITE-ALLOCATES-NOTHING-ON-SUCCESS r1","file":"compiler/nativert/ergo_fs.c","from":"    if (t[0] == 0) {\n        return no_text();\n    }\n","to":"","rule":"root_reason must return static empty text (no_text) when w has no reason text (including success w == 0 and OS errnos), allocating via ergo_host_text only on failures with a reason; dropping the empty check allocates an RC block on every successful ergo_root_write and SyncDir call.","killers":["compiler/nb2/laws:NativeRootWriteAllocatesNothingOnSuccess"]},
+    {"name":"nb2-laws-explored-run-drops-points","origin":"wf10 NATIVE-VERIFY-EXPLORE-DFS-P2 r1","file":"compiler/nb2/laws/asserts.ergo","decl":"Run","from":"\tExploredRun{Status: v.Status, Msg: v.Msg, Picks: x.Picks, Diverged: \"\", Points: x.Points}\n","to":"\tExploredRun{Status: v.Status, Msg: v.Msg, Picks: x.Picks, Diverged: \"\", Points: []interp.ExplorePoint{}}\n","rule":"An explored run hands on each pick's point, so verify explore dfs follows the run instead of reporting it as one that left its path.","killers":["compiler/cmd/ergo:law:exploreCmdLab.ExploreDfsFindsAndReplaysTheLostUpdate"]},
+    {"name":"nb2-selflaws-equation-skipped","origin":"wf10 NB2-LAWS-RUN-EQUATIONAL-MEMBER-LAWS r1","file":"compiler/nb2/laws/selflaws.ergo","decl":"isEligibleMemberLaw","from":"\tif ld.Equation || ld.Quant >= 0 || (equation && (ld.When >= 0 || memberLawUsesSelf(d.S, f.Sig))) {\n","to":"\tif ld.Equation || ld.Rewrite || ld.Quant >= 0 {\n","rule":"A member rewrite law { lhs } == { rhs } with no when and no Self runs on two equal copies of each provider (fromcheck.MemberEquationFunc); refusing it again leaves the equational laws of std/json Text, std/xml Text and fleet wire Out without a native verdict.","killers":["compiler/nb2/laws:law:EquationalMemberLawHoldsAndRefutesBrokenProvider"]},
+    {"name":"nb2-laws-asserts-run-unfiltered","origin":"wf10 NB2-TEST-RUNNER-JUDGES-ONLY-WHAT-THE-FILTER-SELECTS r1","file":"compiler/nb2/laws/asserts.ergo","decl":"RunAsserts","from":"\t\t\tif !lawsMatchesFilter(rx, c.name, c.name) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tselected = selected.Append(c)\n\t\t}\n\t}\n\tif selected.Len() == 0 {\n\t\treturn AssertSummary{\n\t\t\tResults:  []AssertResult{},\n\t\t\tPassed:   0,\n\t\t\tFailed:   0,\n\t\t\tRefused:  0,\n\t\t\tDisagree: 0,\n\t\t\tJudged:   0,\n\t\t}\n\t}\n\tlet mut results = []AssertResult{}\n\tlet mut passed = 0\n\tlet mut failed = 0\n\tlet mut refused = 0\n\tlet mut disagree = 0\n\tlet mut judged = 0\n\tlet mut pb = fromcheck.NewPb(loaded.Program, false)\n\tfromcheck.SetRows(&pb, loaded.Rows)\n\tfor c in selected {\n\t\tlet mut folderFailure = \"\"\n\t\tlet folder = caseFolder(opts.NativeDir, results.Len()) catch {\n\t\tcase fs.Denied as d:\n\t\t\tfolderFailure = \"case folder: denied \" + d.Path\n\t\t\t\"\"\n\t\tcase fs.Failed as f:\n\t\t\tfolderFailure = \"case folder: failed \" + f.Path\n\t\t\t\"\"\n\t\t}\n\t\tif folderFailure != \"\" {\n\t\t\trefused = refused + 1\n\t\t\tresults = results.Append(AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: folderFailure, Folder: \"\"})\n\t\t\tcontinue\n\t\t}\n\t\tjudged = judged + 1\n\t\tlet r = runOneAssert(&pb, c, opts.StepBudget, folder)\n\t\tif opts.NativeDir != \"\" && folderEnds(r.Status) {\n\t\t\tfs.RemoveAll(folder) catch {\n\t\t\tcase fs.Denied:\n\t\t\tcase fs.Failed:\n\t\t\t}\n\t\t}\n\t\tmatch r.Status {\n","to":"\t\t\tselected = selected.Append(c)\n\t\t}\n\t}\n\tif selected.Len() == 0 {\n\t\treturn AssertSummary{\n\t\t\tResults:  []AssertResult{},\n\t\t\tPassed:   0,\n\t\t\tFailed:   0,\n\t\t\tRefused:  0,\n\t\t\tDisagree: 0,\n\t\t\tJudged:   0,\n\t\t}\n\t}\n\tlet mut results = []AssertResult{}\n\tlet mut passed = 0\n\tlet mut failed = 0\n\tlet mut refused = 0\n\tlet mut disagree = 0\n\tlet mut judged = 0\n\tlet mut pb = fromcheck.NewPb(loaded.Program, false)\n\tfromcheck.SetRows(&pb, loaded.Rows)\n\tfor c in selected {\n\t\tlet mut folderFailure = \"\"\n\t\tlet folder = caseFolder(opts.NativeDir, results.Len()) catch {\n\t\tcase fs.Denied as d:\n\t\t\tfolderFailure = \"case folder: denied \" + d.Path\n\t\t\t\"\"\n\t\tcase fs.Failed as f:\n\t\t\tfolderFailure = \"case folder: failed \" + f.Path\n\t\t\t\"\"\n\t\t}\n\t\tif folderFailure != \"\" {\n\t\t\trefused = refused + 1\n\t\t\tresults = results.Append(AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: folderFailure, Folder: \"\"})\n\t\t\tcontinue\n\t\t}\n\t\tjudged = judged + 1\n\t\tlet r = runOneAssert(&pb, c, opts.StepBudget, folder)\n\t\tif opts.NativeDir != \"\" && folderEnds(r.Status) {\n\t\t\tfs.RemoveAll(folder) catch {\n\t\t\tcase fs.Denied:\n\t\t\tcase fs.Failed:\n\t\t\t}\n\t\t}\n\t\tif !lawsMatchesFilter(rx, c.name, c.name) {\n\t\t\tcontinue\n\t\t}\n\t\tmatch r.Status {\n","rule":"RunAsserts skips obligations the filter does not select before lowering and judging them: judging unselected tests and dropping their cases afterwards leaves Results identical and only raises AssertSummary.Judged.","killers":["compiler/nb2/laws:law:FilteredJudgeRunsOnlyTheSelectedObligations"]},
+    {"name":"runner-case-host-outside-a-test-folder","origin":"wf10 NB2-INTERP-HOST-LAWS-FIND-THEIR-TAPE-ENTRIES r1","file":"compiler/nb2/laws/runner.ergo","decl":"runnerCaseHost","from":"\tif c.Folder == \"\" {\n","to":"\tif false {\n","rule":"A law case gets the host only in a test folder (rows.md, Test's ambient 2 to 5): a case with no folder is handed no host, so its host operations are refused by name and the host is asked nothing.","killers":["compiler/nb2/laws:law:ACaseGetsTheHostOnlyInATestFolder","compiler/nb2/laws:law:ACaseOutsideATestFolderGetsNoHost"]},
+    {"name":"laws-host-refusal-unnamed","origin":"wf10 NB2-INTERP-HOST-LAWS-FIND-THEIR-TAPE-ENTRIES r1","file":"compiler/nb2/laws/laws.ergo","decl":"lawsHostless","from":"\tinterp.Result{..r, Msg: runnerOutsideFolder(op)}\n","to":"\tinterp.Result{..r, Msg: lawsHostMissing + op}\n","rule":"A law case with no host that reaches a host operation is refused by name (the operation, outside a test folder), never as the interpreter's missing host tape entry.","killers":["compiler/nb2/laws:law:ACaseOutsideATestFolderGetsNoHost"]},
+    {"name":"nb2-laws-runner-drops-a-label-no-candidate-carries","origin":"wf10 ERGO-TEST-NB2-TIER-GIVES-A-VERDICT-FOR-EVERY-LAW-IT-IS-HANDED r1","file":"compiler/nb2/laws/laws.ergo","decl":"collectCandidates","from":"for lo in leftoutUnseen(loaded, cands, unrun) {","to":"for lo in []leftOut{} {","rule":"The runner answers every law discovery names for its targets, a verdict or a refusal with its reason; a label no candidate carries (a law under a named context, a provider-less member law) that it drops prints nothing under a -k naming it, and ergo test's second tier reports no verdict for it.","killers":["compiler/nb2/laws:law:EveryDiscoveredLawHasOneLine"]},
+    {"name":"nb2-laws-domain-handle-input-generated","origin":"wf10 NB2-INTERP-A-PROVIDERS-REF-HAS-ITS-CELL-WHEN-ITS-MEMBER-LAW-RUNS r1","file":"compiler/nb2/laws/domain.ergo","decl":"unsupportedParamCause","from":"\tif k == mir.KHandle {\n\t\treturn \"input: \\(t.Name) is a handle, which has no generator\"\n\t}\n","to":"","rule":"An input that holds a handle is refused by name: without the KHandle branch, PlanInputs plans it and genVal returns the unit value for a handle, a handle of no cell the interpreter refuses as ergo_ref_modify of no Ref cell -1.","killers":["compiler/nb2/laws:law:HandleInputsAreRefusedByName"]},
+    {"name":"laws-member-law-not-run-under-named-context","origin":"wf10 NB2-LAWS-RUN-A-MEMBER-LAW-WHOSE-INPUT-IS-A-CAPABILITY r1","file":"compiler/nb2/laws/selflaws.ergo","decl":"selflawsUnderContexts","from":"\t\t\t\tif e.lawPkg != o.lawPkg || e.owner != o.owner {\n","to":"\t\t\t\tif true {\n","rule":"A member law whose one slot is its owner runs under each named context of the package that binds the owner (types.md, Laws 10, Under a context), labelled \"law T.L under C\"; without it a provider only a context builds (std/proof/file, std/kv) has no run, or a raw draw refused \"input: capability parameter\".","killers":["compiler/nb2/laws:law:MemberLawRunsUnderTheNamedContextThatBuildsItsProvider"]},
+    {"name":"laws-for-p-kept-when-context-builds-p","origin":"wf10 NB2-LAWS-RUN-A-MEMBER-LAW-WHOSE-INPUT-IS-A-CAPABILITY r1","file":"compiler/nb2/laws/selflaws.ergo","decl":"selflawsDropBuilt","from":"\t\tif i < selected.Len() && selflawsCannotBuild(selected[i], r) && selflawsBuiltBy(selected, results, selected[i]) {\n","to":"\t\tif false && i < selected.Len() && selflawsCannotBuild(selected[i], r) && selflawsBuiltBy(selected, results, selected[i]) {\n","rule":"A run \"for P\" of a member law is P's run under the named context that builds a P (the Go route's builtByContext); kept, P is drawn from its fields, which only its package's builder may make, and the run is refused or misjudged.","killers":["compiler/nb2/laws:law:MemberLawRunsUnderTheNamedContextThatBuildsItsProvider"]}
+  ]
+}

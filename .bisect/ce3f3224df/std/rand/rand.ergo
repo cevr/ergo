@@ -1,0 +1,318 @@
+// Package rand is random numbers and the functions that draw on them
+// (docs/spec/stdlib.md, rand; std-align S2c). It follows Go's math/rand/v2
+// for names and meaning (Uint64, IntN, Float64, Shuffle, Perm, PCG) and
+// Effect's Random for the capability and the seeded provider
+// (Random.make(seed)). Rules that differ from Go, each for a guarantee:
+//   - Random is a capability in the prelude: code that draws shows Random
+//     in its row, and a test binds Seeded(seed) in its place, so a run
+//     replays;
+//   - Shuffle returns a new slice and leaves its argument, as slices.Sort
+//     does;
+//   - Choice of an empty slice is None, not a defect.
+// Shuffle and Perm draw as Go's do, call for call: Shuffle under
+// Seeded(seed) is Go's r.Shuffle over the same PCG.
+
+import option
+import slices
+
+// Random is the capability for drawing random numbers.
+//
+// ergo:alias Random
+type Random {}
+
+// Shuffle is a copy of xs in a random order: Go's Fisher-Yates shuffle,
+// from the last element down, each swapped with one at IntN(i+1).
+func Shuffle[T](xs []T) []T needs Random {
+	let mut out = slices.WithCapacity[T](xs.Len())
+	for x in xs {
+		out = out.Append(x)
+	}
+	shuffleOwned(out)
+}
+
+// ShufflePermutes: Shuffle(xs) holds the values of xs, each as many times
+// as xs does, and leaves xs.
+law ShufflePermutes(seed uint64, xs []int) {
+	let mut kept = []int{}
+	for x in xs {
+		kept = kept.Append(x)
+	}
+	let before = tally(xs)
+	let s = with context { Random: Seeded(seed) } { Shuffle(xs) }
+	let after = tally(s)
+	let mut same = s.Len() == xs.Len() && after.Len() == before.Len()
+	for i, x in xs {
+		same = same && after.Get(x) == before.Get(x) && kept[i] == x
+	}
+	same
+}
+
+// tally is the number of times each value is in xs.
+func tally(xs []int) Map[int, int] {
+	let mut m = Map[int, int]{}
+	for x in xs {
+		match m.Get(x) {
+		case option.Some[int] as c:
+			m[x] = c.Value + 1
+		case option.None:
+			m[x] = 1
+		}
+	}
+	m
+}
+
+// Perm is a random permutation of 0..n-1, as Go's r.Perm(n): the
+// identity, shuffled. A negative n is a defect, as in Go.
+func Perm(n int) []int needs Random {
+	let mut p = slices.WithCapacity[int](n)
+	for i in 0..n {
+		p = p.Append(i)
+	}
+	shuffleOwned(p)
+}
+
+// PermPermutes: Perm(n) holds each of 0..n-1 once.
+law PermPermutes(seed uint64, n int) {
+	let size = within(n, 0, 200)
+	let p = with context { Random: Seeded(seed) } { Perm(size) }
+	isPermutation(p, size)
+}
+
+// isPermutation reports whether p holds each of 0..n-1 once.
+func isPermutation(p []int, n int) bool {
+	if p.Len() != n {
+		return false
+	}
+	let mut seen = Map[int, bool]{}
+	for x in p {
+		if x < 0 || x >= n || seen.Get(x) != option.None {
+			return false
+		}
+		seen[x] = true
+	}
+	true
+}
+
+// Choice is one element of xs, each with the same chance, or None when xs
+// is empty (Effect Random.choice).
+func Choice[T](xs []T) option.Option[T] needs Random {
+	if xs.Len() == 0 {
+		option.None
+	} else {
+		option.Some[T]{Value: xs[Random.IntN(xs.Len())]}
+	}
+}
+
+// ChoiceDrawsElementOfSlice: Choice of a non-empty slice is one of its
+// elements, and Choice of an empty slice is None.
+law ChoiceDrawsElementOfSlice(seed uint64, a int, b int, c int) {
+	let xs = []int{a, b, c}
+	let got = with context { Random: Seeded(seed) } { Choice(xs) }
+	let from = match got {
+	case option.Some[int] as s:
+		s.Value == a || s.Value == b || s.Value == c
+	case option.None:
+		false
+	}
+	let empty = with context { Random: Seeded(seed) } { Choice([]int{}) }
+	from && empty == option.None
+}
+
+// shuffleOwned shuffles owned in place and returns it. Its caller made
+// owned and shares it with no one, so the swaps change no other value.
+func shuffleOwned[T](owned own []T) []T needs Random {
+	let mut out = owned
+	let mut i = out.Len() - 1
+	for i > 0 {
+		let j = Random.IntN(i + 1)
+		let v = out[i]
+		out[i] = out[j]
+		out[j] = v
+		i = i - 1
+	}
+	out
+}
+
+// referenceOrder is Go's Fisher-Yates loop over the Go stream gos, from the
+// last element down, each swapped with the one at IntN(i+1): the order
+// Shuffle and Perm must give under the seed gos draws for. It is the model
+// their tests hold them to, beside the argument that they leave unchanged.
+func referenceOrder(values []int, gos Stream) []int {
+	let mut out = []int{}
+	for x in values {
+		out = out.Append(x)
+	}
+	let mut i = out.Len() - 1
+	for i > 0 {
+		let j = gos.IntN(i + 1)
+		let v = out[i]
+		out[i] = out[j]
+		out[j] = v
+		i = i - 1
+	}
+	out
+}
+
+// sameInts reports whether xs and ys hold the same values in the same order.
+func sameInts(xs []int, ys []int) bool {
+	if xs.Len() != ys.Len() {
+		return false
+	}
+	let mut same = true
+	for i, x in xs {
+		same = same && x == ys[i]
+	}
+	same
+}
+
+// ShuffleDrawsAsGo: under Seeded(7) Shuffle of the ten values 0..9 gives the
+// order Go's r.Shuffle gives on the same PCG and leaves its argument; under
+// Seeded(175) the copy holds every value of its argument; and under
+// Seeded(185) two shuffles of 1..5 give the same order as Go's r.Shuffle.
+// The Effect cases shuffle-copy and shuffle-seed rest on it.
+test ShuffleDrawsAsGo {
+	let xs = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
+	let got = with context { Random: Seeded(7) } { Shuffle(xs) }
+	let mut kept = []int{}
+	for x in xs {
+		kept = kept.Append(x)
+	}
+	assert sameInts(got, referenceOrder(xs, newStream(7))) && sameInts(kept, xs)
+
+	let values = []int{1, 2, 3, 4, 5}
+	let copy = with context { Random: Seeded(175) } { Shuffle(values) }
+	assert copy.Len() == values.Len() && sameInts(referenceOrder(values, newStream(175)), copy)
+
+	let first = with context { Random: Seeded(185) } { Shuffle(values) }
+	let second = with context { Random: Seeded(185) } { Shuffle(values) }
+	assert sameInts(first, second) && sameInts(first, referenceOrder(values, newStream(185)))
+}
+
+// PermDrawsAsGo: after a Shuffle of ten values on the same provider, Perm(5)
+// gives the order Go's r.Perm gives on the stream that drew the shuffle:
+// 0..4 shuffled, from the last element down, each swapped with IntN(i+1).
+test PermDrawsAsGo {
+	let seed uint64 = 7
+	let got = with context { Random: Seeded(seed) } {
+		let _ = Shuffle([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9})
+		Perm(5)
+	}
+	let gos = newStream(seed)
+	let _ = referenceOrder([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, gos)
+	assert sameInts(got, referenceOrder([]int{0, 1, 2, 3, 4}, gos))
+}
+
+// ChoiceDrawsAsGo: after the Shuffle and the Perm of the same provider,
+// Choice of 1..5 is the element at Go's r.IntN(5), and Choice of the empty
+// slice is None and draws nothing: the pick that follows it is still the
+// model's. Under Seeded(209) the empty choice leaves the stream at its first
+// draw, and under Seeded(217) three picks twice are the model's three IntN(5)
+// values. The Effect cases choice-empty and choice-seed rest on it.
+test ChoiceDrawsAsGo {
+	let xs = []int{1, 2, 3, 4, 5}
+	let (empty, some) = with context { Random: Seeded(7) } {
+		let _ = Shuffle([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9})
+		let _ = Perm(5)
+		let none = Choice([]int{})
+		(none, Choice(xs))
+	}
+	let gos = newStream(7)
+	let _ = referenceOrder([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, gos)
+	let _ = referenceOrder([]int{0, 1, 2, 3, 4}, gos)
+	let picked = xs[gos.IntN(5)]
+	assert empty == option.None
+	match some {
+	case option.Some[int] as v:
+		assert v.Value == picked
+	case option.None:
+		assert false
+	}
+
+	let e = Seeded(209)
+	let none = with context { Random: e } { Choice([]int{}) }
+	let first = newStream(209).Uint64()
+	assert none == option.None && e.Uint64() == first
+
+	let a = with context { Random: Seeded(217) } { choices(xs) }
+	let b = with context { Random: Seeded(217) } { choices(xs) }
+	let model = newStream(217)
+	let want = "\(xs[model.IntN(5)]) \(xs[model.IntN(5)]) \(xs[model.IntN(5)])"
+	assert a == want && b == want
+}
+
+// choices is three Choice draws from xs, as Effect's choice case draws.
+func choices(xs []int) string needs Random {
+	let a = pick(xs)
+	let b = pick(xs)
+	let c = pick(xs)
+	a + " " + b + " " + c
+}
+
+// pick is a chosen element's value, or "none" for an empty slice.
+func pick(xs []int) string needs Random {
+	match Choice(xs) {
+	case option.Some[int] as v:
+		"\(v.Value)"
+	case option.None:
+		"none"
+	}
+}
+
+// SeededSharesOneStream: a copy of a PCG draws on from where it is (b gives
+// the second value), a second Seeded(3) replays the first (c gives it again),
+// and the Float64 and IntN that follow agree with Go's stream.
+test SeededSharesOneStream {
+	let a = Seeded(3)
+	let b = a
+	let first = a.Uint64()
+	let second = b.Uint64()
+	let c = Seeded(3)
+	let f = c
+	let gos = newStream(3)
+	assert first == gos.Uint64() && second == gos.Uint64() && c.Uint64() == first
+	let n = f.Float64()
+	let i = f.IntN(100)
+	let gosF = newStream(3)
+	let _ = gosF.Uint64()
+	assert n == gosF.Float64() && i == gosF.IntN(100) && n >= 0.0 && n < 1.0
+}
+
+// DrawsAreInUnit: 1000 host draws and 1000 Seeded(8) draws are each in
+// [0, 1), as Effect's next case finds of its default provider.
+test DrawsAreInUnit {
+	with onTestRandom {
+		assert inUnit(1000)
+	}
+	let seeded = with context { Random: Seeded(8) } { inUnit(1000) }
+	assert seeded
+}
+
+// inUnit reports whether n draws of Random.Float64 stay in [0, 1).
+func inUnit(n int) bool needs Random {
+	let mut ok = true
+	let mut i = 0
+	for i < n {
+		let f = Random.Float64()
+		if f < 0.0 || f >= 1.0 {
+			ok = false
+		}
+		i = i + 1
+	}
+	ok
+}
+
+// BooleansDrawAsGo: Effect's nextBoolean is Random.Float64() > 0.5, as Go's
+// math/rand/v2 has no boolean draw. Under Seeded(25) two runs of three draws
+// agree, and both are Go's three Float64 draws over 0.5.
+test BooleansDrawAsGo {
+	let first = with context { Random: Seeded(25) } { booleans() }
+	let second = with context { Random: Seeded(25) } { booleans() }
+	let gos = newStream(25)
+	let want = "\(gos.Float64() > 0.5) \(gos.Float64() > 0.5) \(gos.Float64() > 0.5)"
+	assert first == want && second == want
+}
+
+// booleans is three draws of Effect's nextBoolean.
+func booleans() string needs Random {
+	"\(Random.Float64() > 0.5) \(Random.Float64() > 0.5) \(Random.Float64() > 0.5)"
+}

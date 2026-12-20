@@ -1,0 +1,66 @@
+// sha1dc is an oracle program for std/sha1dc (wf10 N-DS-STDCORPUS-C): the
+// one-shot and streaming digests of fixed SHA-1 vectors (empty, "abc", the
+// 56-byte and 64-byte padding boundaries, and a 130-byte generated input at
+// every prefix length), the incrementally fed forms at several chunkings,
+// and the blessed SHAttered collision prefix, whose Sum must fail with
+// CollisionDetected and the standard safe-hash digest.
+import hex
+import sha1dc
+
+func fnv(h int, s string) int {
+	let mut x = h
+	for i in 0..s.Len() {
+		x = ((x ^ int(s[i])) * 16777619) & 0xffffffff
+	}
+	x
+}
+
+func one(s string) string {
+	let d = sha1dc.SumString(s) catch { case sha1dc.CollisionDetected as c: return "collision " + hex.Encode(c.Digest) }
+	hex.Encode(d)
+}
+
+func streamed(parts []string) string {
+	let mut h = sha1dc.New()
+	for p in parts {
+		h = sha1dc.WriteString(h, p)
+	}
+	let d = sha1dc.DigestString(h) catch { case sha1dc.CollisionDetected as c: return "collision " + hex.Encode(c.Digest) }
+	hex.Encode(d)
+}
+
+func bytes(s string) []byte { s.Bytes() }
+
+func Main(argc int) string {
+	let _ = argc
+	let mut gen = []byte{}
+	for i in 0..130 {
+		gen = gen.Append(byte((i*61 + 7) & 0xff))
+	}
+	let src = gen.Text()
+	let long = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+	let mut boundary = ""
+	for n in []int{55, 56, 57, 63, 64, 65, 119, 120, 127, 128} {
+		boundary = boundary + ":" + one(src[0:n])
+	}
+	let mut fold = fnv(2166136261, one("")+one("abc")+one(long))
+	for n in 0..131 {
+		fold = fnv(fold, one(src[0:n]))
+	}
+	let mut chunked = ""
+	for parts in [][]string{[]string{src}, []string{src[0:1], src[1:65], src[65:]}, []string{src[0:64], src[64:]}, []string{src[0:0], src[0:3], src[3:130]}} {
+		chunked = chunked + ":" + streamed(parts)
+	}
+	let collision = "255044462d312e330a25e2e3cfd30a0a0a312030206f626a0a3c3c2f57696474" +
+		"682032203020522f4865696768742033203020522f547970652034203020522f" +
+		"537562747970652035203020522f46696c7465722036203020522f436f6c6f72" +
+		"53706163652037203020522f4c656e6774682038203020522f42697473506572" +
+		"436f6d706f6e656e7420383e3e0a73747265616d0affd8fffe00245348412d31" +
+		"20697320646561642121212121852fec092339759c39b1a1c63c4c97e1fffe01" +
+		"7346dc9166b67e118f029ab621b2560ff9ca67cca8c7f85ba84c79030c2b3de2" +
+		"18f86db3a90901d5df45c14f26fedfb3dc38e96ac22fe7bd728f0e45bce046d2" +
+		"3c570feb141398bb552ef5a0a82be331fea48037b8b5d71f0e332edf93ac3500" +
+		"eb4ddc0decc1a864790c782c76215660dd309791d06bd0af3f98cda4bc4629b1"
+	let raw = hex.Decode(collision) catch { case hex.Malformed: return "collision prefix is not hex\n" }
+	"one \(one("")) \(one("abc")) \(one(long)) boundary \(boundary) fold \(fold) chunked \(chunked) sum \(one(bytes(raw).Text())) streamed \(streamed([]string{bytes(raw).Text()}))\n"
+}

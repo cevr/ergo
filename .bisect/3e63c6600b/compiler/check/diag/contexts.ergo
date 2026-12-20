@@ -1,0 +1,228 @@
+import compiler/syntax
+import dense
+import option
+
+// Contexts is the part of the Go checker's context rules that the
+// context's text decides (internal/stage0/check/context.go, contextsum.go):
+//   - S109 at an inline context's needs clause: it waits for context
+//     header checking (rows.md, Context 8);
+//   - S109 at an inline or a local context's fails clause: its entries'
+//     failures escape through their own try at the with (contextfails.go,
+//     rows.md Context 3 and 9);
+//   - S109 at an entry whose provider names a function of the package: a
+//     constructor entry waits for context construction;
+//   - S111 at an entry's key that an earlier entry of the same context
+//     already binds, or that its own entry lists before: a context binds
+//     a capability once (rows.md, Context 1);
+//   - S106 at the provider of an entry whose key is the prelude's
+//     Ambient, TestAmbient or TestLoopback: the program entry or the test
+//     runner is its one provider (authority.go; stdlib.md, Host packages
+//     3).
+func Contexts(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	let mut own = Map[string, bool]{}
+	for p in k {
+		if !p.Failed {
+			for d in syntax.TopDecls(p) {
+				if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
+					own[syntax.NodeText(p, syntax.TypeDeclOf(p.Tree, d).Name)] = true
+				}
+			}
+		}
+	}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		let mut funcs = Map[string, bool]{}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) == syntax.KFuncDecl {
+				let fd = syntax.FuncDeclOf(p.Tree, d)
+				if !has(fd.Extern) && !has(fd.Recv) {
+					funcs[syntax.NodeText(p, fd.Name)] = true
+				}
+			}
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)) {
+			case syntax.VarSpec as vs:
+				for j in 0..syntax.Len(vs.Names) {
+					funcs = funcs.Delete(syntax.NodeText(p, syntax.Item(p.Tree, vs.Names, j)))
+				}
+			case _:
+			}
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			match syntax.ViewOf(p.Tree, x) {
+			case syntax.ContextLit as cl:
+				match dense.Unpack(cl.Fails) {
+				case option.Some{c}:
+					let at = syntax.NodePos(p, c)
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, c) - at, Code: "S109", Message: "an inline or a local context's fails clause is not checked: its entries' failures escape through their own try at the with (rows.md, Context 3 and 9); a fails row is a named context's header (Context 4)"})
+				case option.None:
+				}
+				out = out.Concat(waitsAt(p, f, cl.Needs, "needs"))
+			case syntax.ContextBody as cb:
+				out = out.Concat(entries(p, f, cb.Entries, funcs, own))
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// contextDiags is Contexts' lines on src, as "CODE:Message" (authHas
+// reads them).
+func contextDiags(src string) []string {
+	let p = syntax.Parse(src)
+	let mut out = []string{}
+	for d in Contexts([]syntax.Parsed{p}) {
+		out = out.Append("\(d.Code):\(d.Message)")
+	}
+	out
+}
+
+// ContextNeedsClauseWaits: a local context's needs clause is S109,
+// not checked, at the clause (Context 8; r3h-inline-needs-waits).
+test ContextNeedsClauseWaits {
+	let got = contextDiags("type Store { Get() string }\ntype Mem { V string } implements Store\nfunc Get(m Mem) string { return m.V }\nfunc f() int {\n\tlet c = context needs Store { Store: Mem{\"x\"} }\n\t0\n}\n")
+	assert authHas(got, "S109", "needs clause waits")
+}
+
+// ContextFailsClauseWaits: a local context's fails clause is S109,
+// not checked, at the clause (Context 3 and 9; r9-ctx-lit-fails).
+test ContextFailsClauseWaits {
+	let got = contextDiags("type Store { Get() string }\ntype Mem { V string } implements Store\nfunc Get(m Mem) string { return m.V }\nfunc f() int {\n\tlet c = context fails Store { Store: Mem{\"x\"} }\n\t0\n}\n")
+	assert authHas(got, "S109", "fails clause is not checked")
+}
+
+func waitsAt(p syntax.Parsed, f int, clause dense.Opt[syntax.Node], word string) []Diag {
+	match dense.Unpack(clause) {
+	case option.Some{Value: c}:
+		let at = syntax.NodePos(p, c)
+		[]Diag{Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, c) - at, Code: "S109", Message: "a context's \(word) clause waits for context header checking (rows.md Context 8); it is not checked yet"}}
+	case option.None:
+		[]Diag{}
+	}
+}
+
+// hostOnly is the S106 text of an entry whose key is a capability of the
+// prelude that only the program entry or the test runner provides, by its
+// name; none for any other key.
+func hostOnly(name string) option.Option[string] {
+	match name {
+	case "Ambient":
+		option.Some{"no context binds Ambient: its one provider is the program entry, for a main that lists it (stdlib.md, Host packages 3)"}
+	case "TestAmbient":
+		option.Some{"no context binds TestAmbient: its one provider is the test runner, for a named context whose header says needs TestAmbient (rows.md, Test's ambient)"}
+	case "TestLoopback":
+		option.Some{"no context binds TestLoopback: its one provider is the test runner (rows.md, Test loopback)"}
+	case _:
+		option.None
+	}
+}
+
+// ContextHostEntryRefused: no context binds the prelude's Ambient,
+// S106 at its provider (Host packages 3; holes-rows-host-entry-unreported).
+test ContextHostEntryRefused {
+	let got = contextDiags("func g() int needs Ambient { 1 }\nfunc Rebind(a Ambient) int {\n\twith context { Ambient: a } { g() }\n}\n")
+	assert authHas(got, "S106", "no context binds Ambient")
+}
+
+// ContextOwnAmbientEntryAllowed: a package's own Ambient hides the
+// prelude's, and a context binds it as any capability, with no S106
+// (holes-rows-host-entry-own-type).
+test ContextOwnAmbientEntryAllowed {
+	let got = contextDiags("type Ambient { Now() int }\ntype Fixed {} implements Ambient\nfunc Now(_ Fixed) int { 1 }\nfunc g() int needs Ambient { Ambient.Now() }\nfunc Rebind() int {\n\twith context { Ambient: Fixed } { g() }\n}\n")
+	assert got.Len() == 0
+}
+
+// ContextSecondEntryRefused: a capability bound by an earlier entry
+// again is S111 at the second entry's key (Context 1;
+// r3h-second-entry-dropped).
+test ContextSecondEntryRefused {
+	let got = contextDiags("type Store { Get() string }\ntype Load { Size() int }\ntype Mem { V string } implements Store, Load\nfunc Get(m Mem) string { return m.V }\nfunc Size(m Mem) int { m.V.Len() }\nlet W = context { Store: Mem{\"x\"}, Store: Mem{\"y\"} }\n")
+	assert authHas(got, "S111", "has a second entry")
+}
+
+// ContextEntryListedTwiceRefused: one entry listing one capability
+// twice is S111 at its second key (Context 1;
+// holes-rows-entry-twice-unreported).
+test ContextEntryListedTwiceRefused {
+	let got = contextDiags("type Store { Get() string }\ntype Load { Size() int }\ntype Mem { V string } implements Store, Load\nfunc Get(m Mem) string { return m.V }\nfunc Size(m Mem) int { m.V.Len() }\nlet W = context { Store, Store: Mem{\"x\"} }\n")
+	assert authHas(got, "S111", "listed twice")
+}
+
+// ContextEntryKeysBindEachName: one entry binds each of its distinct
+// keys once, with no S111 (holes-rows-entry-keys-one-name).
+test ContextEntryKeysBindEachName {
+	let got = contextDiags("type Store { Get() string }\ntype Load { Size() int }\ntype Mem { V string } implements Store, Load\nfunc Get(m Mem) string { return m.V }\nfunc Size(m Mem) int { m.V.Len() }\nlet W = context { Store, Load: Mem{\"x\"} }\n")
+	assert got.Len() == 0
+}
+
+// ContextConstructorEntryRefused: an entry whose provider names a
+// package function is S109, a constructor entry waits (Context 3;
+// r3h-constructor-entry-dropped).
+test ContextConstructorEntryRefused {
+	let got = contextDiags("type Store { Get() string }\ntype Load { Size() int }\ntype Mem { V string } implements Store, Load\nfunc Get(m Mem) string { return m.V }\nfunc Size(m Mem) int { m.V.Len() }\nfunc Make() Mem { Mem{V: \"x\"} }\nlet W = context { Store: Make }\n")
+	assert authHas(got, "S109", "a constructor entry waits")
+}
+
+// ContextExternEntryNotConstructor: an extern provider is call-only,
+// not a constructor entry, so no S109 at it
+// (r3h-extern-not-constructor).
+test ContextExternEntryNotConstructor {
+	let got = contextDiags("type Store { Get() string }\ntype Load { Size() int }\ntype Mem { V string } implements Store, Load\nfunc Get(m Mem) string { return m.V }\nfunc Size(m Mem) int { m.V.Len() }\nextern go example.com/x.MakeStore func MakeStore() Mem\nlet W = context { Store: MakeStore }\n")
+	assert got.Len() == 0
+}
+
+func entries(p syntax.Parsed, f int, l syntax.List, funcs Map[string, bool], own Map[string, bool]) []Diag {
+	let mut out = []Diag{}
+	let mut first = Map[string, int]{}
+	let mut firstKey = Map[string, int]{}
+	for i in 0..syntax.Len(l) {
+		let e = syntax.Item(p.Tree, l, i)
+		if syntax.KindOf(p.Tree, e) != syntax.KContextEntry {
+			continue
+		}
+		let ce = syntax.ContextEntryOf(p.Tree, e)
+		match dense.Unpack(ce.Value) {
+		case option.Some{Value: v}:
+			let mut keys = []dense.ID[syntax.Node]{ce.Key}
+			for j in 0..syntax.Len(ce.Keys) {
+				keys = keys.Append(syntax.Item(p.Tree, ce.Keys, j))
+			}
+			for j, key in keys {
+				let name = syntax.SourceOf(p)[syntax.NodePos(p, key):syntax.NodeEnd(p, key)]
+				let at = syntax.NodePos(p, key)
+				match first.Get(name) {
+				case option.Some{Value: n}:
+					if n != i+1 {
+						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, key) - at, Code: "S111", Message: "\(name) has a second entry in this context, entry \(i + 1); the first is entry \(n), and a context binds a capability once (rows.md, Context 1)"})
+					} else {
+						let k1 = option.GetOr(firstKey.Get(name), 0)
+						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, key) - at, Code: "S111", Message: "\(name) is listed twice in entry \(i + 1), as its keys \(k1) and \(j + 1), and a context binds a capability once (rows.md, Context 1)"})
+					}
+				case option.None:
+					first[name] = i + 1
+					firstKey[name] = j + 1
+				}
+				if !isSome(own.Get(name)) {
+					match hostOnly(name) {
+					case option.Some{msg}:
+						let vat = syntax.NodePos(p, v)
+						out = out.Append(Diag{File: f, Offset: vat, Length: syntax.NodeEnd(p, v) - vat, Code: "S106", Message: msg})
+					case option.None:
+					}
+				}
+			}
+			if syntax.KindOf(p.Tree, v) == syntax.KIdent && isSome(funcs.Get(syntax.NodeText(p, v))) {
+				let at = syntax.NodePos(p, v)
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, v) - at, Code: "S109", Message: "a constructor entry waits for context construction; write a provider value, not a function"})
+			}
+		case option.None:
+		}
+	}
+	out
+}

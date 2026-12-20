@@ -1,0 +1,121 @@
+import compiler/nativert
+import embed
+import fs
+import os
+
+let biteHelErgoRef = embed.File[[]byte]("testdata/bite_hel_ergo_ref.o")
+let biteHelErgoIo = embed.File[[]byte]("testdata/bite_hel_ergo_io.o")
+
+func setElfShAlign(raw []byte, secIdx int, align uint64) []byte fails DecodeError {
+	let d = try DecodeELF64(raw)
+	let mut out = raw.Clone()
+	let base = int(d.ShOff) + secIdx*64 + 48
+	for k in 0..8 {
+		out[base+k] = byte((align >> uint64(k*8)) & uint64(0xff))
+	}
+	out
+}
+
+func findElfSection(d DecodedELF, name string) int {
+	for i in 0..int(d.ShNum) {
+		if d.SecNames[i] == name {
+			return i
+		}
+	}
+	-1
+}
+
+func buildRuntimeHelloX64Object(msg string) Object fails UndefinedLabel {
+	let mut o = NewObject(ArchX86_64)
+	let msgOff = o.AppendRodataBytes(msg.Bytes(), uint32(1))
+	let msgSym = o.AddLocalRodata(".L.hello", uint64(msgOff), uint64(msg.Len()))
+	let printSym = o.EnsureUndefSym("ergo_io_print")
+	let flushSym = o.EnsureUndefSym("ergo_stdout_flush")
+	let refSym = o.EnsureUndefSym("ergo_ref_new")
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(0))
+	a.LeaRipSym(X64Rdi, msgSym, uint64(0))
+	a.MovImm64(X64Rsi, uint64(msg.Len()))
+	a.CallSym(printSym)
+	a.CallSym(flushSym)
+	// Reference ergo_ref_new so the archive rule keeps bite_hel_ergo_ref.o
+	// (and its unaligned .rodata section) in the linked executable.
+	a.LeaRipSym(X64Rax, refSym, uint64(0))
+	a.MovImm64(X64Rax, uint64(0))
+	a.Epilogue(uint32(0))
+	let _ = try EmitAmd64Func(&o, "main", BindGlobal, &a)
+	o
+}
+
+// DecodeAndLinkUnalignedElfSectionOffset verifies that DecodeELF64 and
+// LinkExecutable accept relocatable ELF64 objects whose section sh_offset is
+// not a multiple of sh_addralign (as emitted by gcc 15.2 / binutils 2.46 on
+// bite-cristian-hel), and that a hello executable linked through the prebuilt
+// runtime using those objects runs and prints the greeting.
+// Mutant: objfmt-elf-rejects-unaligned-shoff.
+test DecodeAndLinkUnalignedElfSectionOffset {
+	let refDec = try DecodeELF64(biteHelErgoRef)
+	let refRo = findElfSection(refDec, ".rodata")
+	assert refRo > 0
+	assert refDec.SecTypes[refRo] == ShtProgbits
+	assert refDec.SecAligns[refRo] == uint64(32)
+	assert (refDec.SecOffsets[refRo] % refDec.SecAligns[refRo]) != uint64(0)
+
+	let ioDec = try DecodeELF64(biteHelErgoIo)
+	let ioBss = findElfSection(ioDec, ".bss")
+	assert ioBss > 0
+	assert ioDec.SecTypes[ioBss] == ShtNobits
+	assert ioDec.SecAligns[ioBss] == uint64(32)
+	assert (ioDec.SecOffsets[ioBss] % ioDec.SecAligns[ioBss]) != uint64(0)
+
+	// Swap ergo_ref.c and ergo_io.c in the prebuilt runtime with the real
+	// bite-hel objects (unaligned .rodata and .bss sh_offset) and also raise
+	// the hello object's own .rodata sh_addralign so its sh_offset is unaligned.
+	let msg = "hello from bite-hel runtime\n"
+	let helloRaw = try WriteELF64(try buildRuntimeHelloX64Object(msg))
+	let helloDec0 = try DecodeELF64(helloRaw)
+	let helloRo = findElfSection(helloDec0, ".rodata")
+	assert helloRo > 0
+	let mut unalignedAlign = uint64(32)
+	for (helloDec0.SecOffsets[helloRo]%unalignedAlign) == uint64(0) && unalignedAlign < uint64(4096) {
+		unalignedAlign = unalignedAlign * uint64(2)
+	}
+	assert (helloDec0.SecOffsets[helloRo] % unalignedAlign) != uint64(0)
+	let helloUnaligned = try setElfShAlign(helloRaw, helloRo, unalignedAlign)
+	let helloDec = try DecodeELF64(helloUnaligned)
+	assert helloDec.SecAligns[helloRo] == unalignedAlign
+
+	let rtNames = nativert.PrebuiltLinuxAmd64Names()
+	let rtBase = nativert.PrebuiltLinuxAmd64()
+	assert rtNames.Len() == rtBase.Len()
+	let mut rt = [][]byte{}
+	let mut replacedRef = false
+	let mut replacedIo = false
+	for i in 0..rtNames.Len() {
+		if rtNames[i] == "ergo_ref.c" {
+			rt = rt.Append(biteHelErgoRef)
+			replacedRef = true
+		} else if rtNames[i] == "ergo_io.c" {
+			rt = rt.Append(biteHelErgoIo)
+			replacedIo = true
+		} else {
+			rt = rt.Append(rtBase[i])
+		}
+	}
+	assert replacedRef && replacedIo
+
+	let start = try WriteELF64(RuntimeStartX64("main", "ergo_rt_init"))
+	let linked = try LinkExecutable(LinkELF64, [][]byte{start, helloUnaligned}.Concat(rt), DevStartSym)
+	assert linked.Stats.RelocsApplied == linked.Stats.InputRelocs
+
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onNativeExecHost {
+		let dir = try os.Self.HomeDir()
+		try fs.Writes.WriteFileMode("unaligned_shoff_prog", linked.Image.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess})
+		let res = try runIn(dir+"/unaligned_shoff_prog", []string{})
+		assert res.Stdout == msg && res.Status == 0
+	}
+}

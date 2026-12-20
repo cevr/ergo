@@ -1,0 +1,4 @@
+func Main(argc int) int {
+	let n = 0 - argc
+	1 << n
+}

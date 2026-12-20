@@ -1,0 +1,693 @@
+import compiler/nb2/mir
+import compiler/objfmt
+import slices
+import strings
+
+let ifaceNilMsg = "panic: runtime error: invalid memory address or nil pointer dereference"
+
+func ifaceCheckNonNil[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8) {
+	let ok = e.Label()
+	e.CompareImm(reg, 0)
+	e.JumpIf(objfmt.CondNe, ok)
+	defect(c, e, ifaceNilMsg)
+	e.Place(ok)
+}
+
+// EmitIfaceMake boxes local src into 16-byte interface local dst:
+// word 0 is the address of src's weak ErgoTypeDesc (with methods attached
+// when non-empty), and word 1 is an RC cell holding src's value (NULL for
+// a zero-sized concrete type). Boxing an interface copies its two words.
+func EmitIfaceMake[E objfmt.Emitter](c mut Ctx, e mut E, dst int, src int, methods []uint32) fails NotEmitted {
+	let dstTy = try rcCheckLocal(c, "ifacemake", dst)
+	let srcTy = try rcCheckLocal(c, "ifacemake", src)
+	let dt = c.P.Types.Types[dstTy]
+	if dt.Kind != mir.KCap || dt.Size != 16 {
+		return refuse(*c, "ifacemake", "destination \(dt.Name) (kind \(dt.Kind), \(dt.Size) B) is not a 16-byte KCap interface")
+	}
+	let st = c.P.Types.Types[srcTy]
+	if tdIsIface(st) && methods.Len() == 0 {
+		if st.Size != 16 {
+			return refuse(*c, "ifacemake", "source interface \(st.Name) is \(st.Size) B, want 16 B")
+		}
+		copyBytes(*c, e, dst, src, 16)
+		return
+	}
+	let descSym = try TypeDescSymWithMethods(c, srcTy, methods)
+	if st.Size > 0 {
+		try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{K: st.Size}, ArgK{K: 0}, ArgK{K: 0}}, NoResult)
+		emitOomCheck(c, e, c.regs.rets[0])
+		let box = c.regs.args[0]
+		e.Move(box, c.regs.rets[0])
+		storeFrom(*c, e, dst, 8, box, 8)
+		let t = scratch(*c, 0)
+		let mut off = 0
+		for off < st.Size {
+			let w = chunk(st.Size - off)
+			loadTo(*c, e, t, src, off, w, false)
+			e.Store(t, box, off, w)
+			off = off + w
+		}
+	} else {
+		let t = scratch(*c, 0)
+		e.MoveImm(t, uint64(0))
+		storeFrom(*c, e, dst, 8, t, 8)
+	}
+	let t = scratch(*c, 0)
+	e.AddrSym(t, descSym, uint64(0))
+	storeFrom(*c, e, dst, 0, t, 8)
+}
+
+// EmitIfaceIs tests whether interface local ifaceLocal dynamically holds
+// concreteTy by checking word 0 is non-null and its ErgoTypeDesc.id
+// (offset 0) equals TypeDescSym(c, concreteTy)'s id (sound across
+// objects and across per-interface method-table descriptor clones).
+func EmitIfaceIs[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int, concreteTy int) fails NotEmitted {
+	let _ = try rcCheckLocal(c, "ifaceis", dst)
+	let iTy = try rcCheckLocal(c, "ifaceis", ifaceLocal)
+	let it = c.P.Types.Types[iTy]
+	if it.Kind != mir.KCap || it.Size != 16 {
+		return refuse(*c, "ifaceis", "source \(it.Name) is not a 16-byte KCap interface")
+	}
+	let descSym = try TypeDescSym(c, concreteTy)
+	let t0 = scratch(*c, 0)
+	let t1 = scratch(*c, 1)
+	let done = e.Label()
+	loadTo(*c, e, t0, ifaceLocal, 0, 8, false)
+	e.CompareImm(t0, 0)
+	e.JumpIf(objfmt.CondEq, done)
+	e.Load(t0, t0, 0, 8, false)
+	e.AddrSym(t1, descSym, uint64(0))
+	e.Load(t1, t1, 0, 8, false)
+	e.Compare(t0, t1)
+	e.SetIf(objfmt.CondEq, t0)
+	e.Place(done)
+	storeFrom(*c, e, dst, 0, t0, 1)
+}
+
+// EmitIfaceData copies the boxed concrete value out of interface local
+// ifaceLocal (word 1) into local dst; a nil box raises Go's nil-deref defect.
+func EmitIfaceData[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int) fails NotEmitted {
+	let dstTy = try rcCheckLocal(c, "ifacedata", dst)
+	let iTy = try rcCheckLocal(c, "ifacedata", ifaceLocal)
+	let it = c.P.Types.Types[iTy]
+	if it.Kind != mir.KCap || it.Size != 16 {
+		return refuse(*c, "ifacedata", "source \(it.Name) is not a 16-byte KCap interface")
+	}
+	let dt = c.P.Types.Types[dstTy]
+	if dt.Size == 0 {
+		return
+	}
+	let ptr = c.regs.args[0]
+	loadTo(*c, e, ptr, ifaceLocal, 8, 8, false)
+	ifaceCheckNonNil(c, e, ptr)
+	let t = scratch(*c, 0)
+	let mut off = 0
+	for off < dt.Size {
+		let w = chunk(dt.Size - off)
+		e.Load(t, ptr, off, w, false)
+		storeFrom(*c, e, dst, off, t, w)
+		off = off + w
+	}
+	if c.rcMode {
+		// touched for NB2-RC-NATIVE: dup counted concrete value borrowed from interface box.
+		try rcEmitDupAt(c, e, dst, dstTy, 0)
+	}
+}
+
+// EmitIfaceCall calls method methodIdx on interface local ifaceLocal
+// through ErgoTypeDesc.methods (offset +48 of word 0), passing word 1
+// (the box pointer) in args[0] followed by args under call.ergo's
+// internal call convention (register and stack slots, result registers
+// or buffer). A nil interface, nil method table, or nil method slot
+// raises Go's nil-deref defect.
+func EmitIfaceCall[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int, methodIdx int, args []int) fails NotEmitted {
+	try emitIfaceCallWithFail[E](c, e, dst, ifaceLocal, methodIdx, args, -1, -1)
+}
+
+func emitIfaceCallWithFail[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceLocal int, methodIdx int, args []int, failLabel int, failLocal int) fails NotEmitted {
+	let iTy = try rcCheckLocal(c, "ifacecall", ifaceLocal)
+	let it = c.P.Types.Types[iTy]
+	if it.Kind != mir.KCap || it.Size != 16 {
+		return refuse(*c, "ifacecall", "receiver \(it.Name) is not a 16-byte KCap interface")
+	}
+	if methodIdx < 0 {
+		return refuse(*c, "ifacecall", "negative method index \(methodIdx)")
+	}
+	let mut ps = []int{}
+	for x in args {
+		ps = ps.Append(try rcCheckLocal(c, "ifacecall", x))
+	}
+	let resTy = if dst >= 0 { try rcCheckLocal(c, "ifacecall", dst) } else { mir.TUnit }
+	let mut failset = []int{}
+	if failLabel >= 0 {
+		if failLocal < 0 {
+			return refuse(*c, "ifacecall", "fallible OIfaceCall without failure local")
+		}
+		if failLabel >= c.labels.Len() {
+			return refuse(*c, "ifacecall", "fallible OIfaceCall label \(failLabel) out of range")
+		}
+		let fTy = try rcCheckLocal(c, "ifacecall", failLocal)
+		let ft = c.P.Types.Types[fTy]
+		if ft.Kind != mir.KUnion || ft.Variants.Len() == 0 {
+			return refuse(*c, "ifacecall", "fallible OIfaceCall failure local \(ft.Name) is not a non-empty union")
+		}
+		failset = ft.Variants
+	}
+	let s = shapeOf(c.P.Types, resTy, failset)
+	let (slots, area) = planOf(c.P.Types, ps, 1, c.regs.args.Len())
+	let t0 = scratch(*c, 0)
+	let fnReg = scratch(*c, 1)
+	loadTo(*c, e, t0, ifaceLocal, 0, 8, false)
+	ifaceCheckNonNil(c, e, t0)
+	e.Load(t0, t0, 48, 8, false)
+	ifaceCheckNonNil(c, e, t0)
+	e.Load(fnReg, t0, 8*methodIdx, 8, false)
+	ifaceCheckNonNil(c, e, fnReg)
+	let sp = stackOf(*e)
+	let total = area + bufBytes(s)
+	subArea(*c, e, total)
+	for i, x in args {
+		if slots[i].Stack >= 0 {
+			let size = typeOf(*c, x).Size
+			let mut off = 0
+			for off < size {
+				let w = chunk(size - off)
+				loadTo(*c, e, t0, x, off, w, false)
+				e.Store(t0, sp, slots[i].Stack+off, w)
+				off = off + w
+			}
+		}
+	}
+	for i, x in args {
+		if slots[i].Reg >= 0 {
+			let lt = typeOf(*c, x)
+			for w in 0..words(lt.Size) {
+				let reg = c.regs.args[slots[i].Reg+w]
+				loadTo(*c, e, reg, x, 8*w, widthOf(lt.Size, w), lt.Kind == mir.KInt)
+			}
+		}
+	}
+	let recvReg = c.regs.args[0]
+	loadTo(*c, e, recvReg, ifaceLocal, 8, 8, false)
+	e.CallReg(fnReg)
+	let first = if s.Fails { 1 } else { 0 }
+	let mut failAt = uint32(0)
+	if s.Fails {
+		failAt = e.Label()
+		e.CompareImm(c.regs.rets[0], 0)
+		e.JumpIf(objfmt.CondNe, failAt)
+	}
+	if dst >= 0 {
+		try takeResult(c, e, dst, 0, typeOf(*c, dst).Size, s, first, area)
+	}
+	if total > 0 {
+		e.ArithImm(objfmt.ArithAdd, sp, total)
+	}
+	if s.Fails {
+		let done = e.Label()
+		e.Jump(done)
+		e.Place(failAt)
+		let u = typeOf(*c, failLocal)
+		e.ArithImm(objfmt.ArithSub, c.regs.rets[0], 1)
+		let tagReg = c.regs.rets[0]
+		storeFrom(*c, e, failLocal, 0, tagReg, 1)
+		let mut cap = 0
+		for v in u.Variants {
+			let vs = c.P.Types.Types[v].Size
+			if vs > cap {
+				cap = vs
+			}
+		}
+		try takeResult(c, e, failLocal, u.PayloadOff, cap, s, first, area)
+		if total > 0 {
+			e.ArithImm(objfmt.ArithAdd, sp, total)
+		}
+		e.Jump(label(*c, failLabel))
+		e.Place(done)
+	}
+}
+
+func ifaceResolveFuncRef(f mir.Func, local int) int {
+	let mut found = -1
+	for ins in f.Code {
+		if ins.D == local {
+			if ins.Op == mir.OFuncRef && found < 0 {
+				found = ins.A
+			} else {
+				return -1
+			}
+		}
+	}
+	found
+}
+
+// emitAdaptReturn adapts a callee's return value and failure tag from
+// (sFrom, have) to the caller's expected (sTo, want) right after a
+// thunk's call instruction. The callee's result buffer (when !sFrom.Regs)
+// sits at sp+outArea; the caller's (when !sTo.Regs) sits at fr+16+inArea.
+// Shared by ifaceMethodThunk (iface.ergo) and closure thunks thunkOf and
+// coerceThunk (call.ergo).
+func emitAdaptReturn[E objfmt.Emitter](c Ctx, e mut E, sFrom RetShape, sTo RetShape, have []int, want []int, outArea int, inArea int) {
+	let fr = c.regs.frame
+	let sp = stackOf(*e)
+	let t = scratch(c, 0)
+	if !sTo.Fails {
+		if !sFrom.Regs {
+			let mut off = 0
+			for off < sFrom.Size {
+				let w = chunk(sFrom.Size - off)
+				e.Load(t, sp, outArea+off, w, false)
+				e.Store(t, fr, 16+inArea+off, w)
+				off = off + w
+			}
+		}
+		return
+	}
+	if !sFrom.Fails {
+		// Infallible callee under a fallible caller: always succeeds (tag 0).
+		if sTo.Regs {
+			if sFrom.Size > 0 {
+				e.Move(c.regs.rets[1], c.regs.rets[0])
+			}
+		} else if sFrom.Regs {
+			for w in 0..words(sFrom.Size) {
+				e.Store(c.regs.rets[w], fr, 16+inArea+8*w, widthOf(sFrom.Size, w))
+			}
+		} else {
+			let mut off = 0
+			for off < sFrom.Size {
+				let w = chunk(sFrom.Size - off)
+				e.Load(t, sp, outArea+off, w, false)
+				e.Store(t, fr, 16+inArea+off, w)
+				off = off + w
+			}
+		}
+		e.MoveImm(c.regs.rets[0], uint64(0))
+		return
+	}
+	// Fallible callee under a fallible caller: widen/copy payload and remap tags.
+	if sFrom.Regs && !sTo.Regs {
+		if sFrom.Size > 0 {
+			e.Store(c.regs.rets[1], fr, 16+inArea, 8)
+		}
+	} else if !sFrom.Regs {
+		let mut off = 0
+		for off < sFrom.Size {
+			let w = chunk(sFrom.Size - off)
+			e.Load(t, sp, outArea+off, w, false)
+			e.Store(t, fr, 16+inArea+off, w)
+			off = off + w
+		}
+	}
+	let mut needTagMap = false
+	for i, x in have {
+		if slices.Index(want, x) != i {
+			needTagMap = true
+		}
+	}
+	if needTagMap {
+		let tagDone = e.Label()
+		e.CompareImm(c.regs.rets[0], 0)
+		e.JumpIf(objfmt.CondEq, tagDone)
+		for i, x in have {
+			let j = slices.Index(want, x)
+			if j >= 0 && j != i {
+				let nextTag = e.Label()
+				e.CompareImm(c.regs.rets[0], i+1)
+				e.JumpIf(objfmt.CondNe, nextTag)
+				e.MoveImm(c.regs.rets[0], uint64(j+1))
+				e.Jump(tagDone)
+				e.Place(nextTag)
+			}
+		}
+		e.Place(tagDone)
+	}
+}
+
+// ifaceMethodThunk emits (once per object) a wrapper taking (box*, own...)
+// under call.ergo's internal call convention, unboxing the concrete
+// receiver of type srcTy from box+0 into its register or stack slot,
+// forwarding own parameters (register or stack), calling c.P.Funcs[fi],
+// and adapting the callee's return shape and failure tags into opFails via
+// emitAdaptReturn. A callee taking its receiver mut (a provider cell,
+// docs/spec/types.md Interface assignability 6) takes the box's value as
+// it is, its count with it, and the thunk stores the value the callee
+// writes back into the box, after the value exit and the failure exit
+// alike: the box is the cell every copy of the interface value shares.
+func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) uint32 fails NotEmitted {
+	if fi < 0 || fi >= c.P.Funcs.Len() || fi >= c.fnSyms.Len() {
+		return refuse(*c, "ifacemake", "method function index \(fi) out of range")
+	}
+	if c.P.Funcs[fi].Params < 1 {
+		return refuse(*c, "ifacemake", "interface method \(c.P.Funcs[fi].Name) has no receiver parameter")
+	}
+	let tab = c.P.Types
+	let (moffs, _) = mutPlan(tab, c.P.Funcs[fi])
+	for q, o in moffs {
+		if q > 0 && o >= 0 {
+			return refuse(*c, "ifacemake", "interface method \(c.P.Funcs[fi].Name) with mut parameters")
+		}
+	}
+	let st = tab.Types[srcTy]
+	let opHash = if opTyIdx >= 0 && opTyIdx < tab.Types.Len() { tdHex64(tab.Types[opTyIdx].Desc.Hash) } else { "0" }
+	let name = ".L.ithunk.\(fi).\(tdHex64(st.Desc.Hash)).\(opHash)"
+	let rec = recEnter(c)
+	let prev = tdLookup(*c, name)
+	if prev >= 0 {
+		return recFinishOnce(c, rec, makeActIfaceThunk(*c, srcTy, opTyIdx, fi, opFails), uint32(prev))
+	}
+	let sym = match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try ifaceMethodThunkIn(c, &a, srcTy, fi, opFails, name)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try ifaceMethodThunkIn(c, &a, srcTy, fi, opFails, name)
+	}
+	recFinishOnce(c, rec, makeActIfaceThunk(*c, srcTy, opTyIdx, fi, opFails), sym)
+}
+
+// ifaceMethodThunkIn is ifaceMethodThunk's code, emitted through a (the assembler of c.arch).
+func ifaceMethodThunkIn[E objfmt.Emitter](c mut Ctx, a mut E, srcTy int, fi int, opFails []int, name string) uint32 fails NotEmitted {
+	let tab = c.P.Types
+	let (moffs, fwb) = mutPlan(tab, c.P.Funcs[fi])
+	let cell = moffs[0] >= 0
+	let st = tab.Types[srcTy]
+	let all = paramTypes(c.P.Funcs[fi])
+	let own = all[1:all.Len()]
+	let nregs = c.regs.args.Len()
+	let (inSlots, inArea) = planOf(tab, own, 1, nregs)
+	let (outSlots, outArea) = planOf(tab, all, 0, nregs)
+	let calleeFails = c.P.Funcs[fi].Fails
+	let sCallee = shapeOf(tab, c.P.Funcs[fi].Result, calleeFails)
+	let sOp = shapeOf(tab, c.P.Funcs[fi].Result, opFails)
+	let mut spill = []int{}
+	let mut fb = 8
+	for i, p in own {
+		if inSlots[i].Reg >= 0 {
+			fb = fb + roundTo(tab.Types[p].Size, 8)
+		}
+		spill = spill.Append(fb)
+	}
+	let frame = roundTo(fb, 16)
+	let shape = objfmt.FrameShape{Bytes: uint32(frame), Calls: true}
+	let fr = c.regs.frame
+	let sp = stackOf(*a)
+	let t = scratch(*c, 0)
+	let q = scratch(*c, 1)
+	stackGuard(c, a, 16+frame+outArea+bufBytes(sCallee)+fwb+spillBytes)
+	objfmt.Open(a, shape)
+	a.Store(c.regs.args[0], fr, -8, 8)
+	for i, p in own {
+		if inSlots[i].Reg >= 0 {
+			for w in 0..words(tab.Types[p].Size) {
+				a.Store(c.regs.args[inSlots[i].Reg+w], fr, -spill[i]+8*w, 8)
+			}
+		}
+	}
+	if c.rcMode && st.Desc.Drop && !cell {
+		let recvDesc = try TypeDescSym(c, srcTy)
+		a.AddrSym(c.regs.args[0], recvDesc, uint64(0))
+		a.Load(c.regs.args[1], fr, -8, 8, false)
+		a.Call(rtSym(c, "ergo_desc_dup"))
+	}
+	let back = outArea + bufBytes(sCallee)
+	let total = back + fwb
+	subArea(*c, a, total)
+	for j, p in all {
+		let size = tab.Types[p].Size
+		if size == 0 {
+			continue
+		}
+		let mut base = fr
+		let mut at = 0
+		if j == 0 {
+			a.Load(q, fr, -8, 8, false)
+			base = q
+			at = 0
+		} else if inSlots[j-1].Reg >= 0 {
+			at = -spill[j-1]
+		} else {
+			at = 16 + inSlots[j-1].Stack
+		}
+		if outSlots[j].Reg >= 0 {
+			for w in 0..words(size) {
+				a.Load(c.regs.args[outSlots[j].Reg+w], base, at+8*w, widthOf(size, w), tab.Types[p].Kind == mir.KInt)
+			}
+		} else {
+			let mut off = 0
+			for off < size {
+				let w = chunk(size - off)
+				a.Load(t, base, at+off, w, false)
+				a.Store(t, sp, outSlots[j].Stack+off, w)
+				off = off + w
+			}
+		}
+	}
+	a.Call(c.fnSyms[fi])
+	if cell && st.Size > 0 {
+		a.Load(q, fr, -8, 8, false)
+		let mut off = 0
+		for off < st.Size {
+			let w = chunk(st.Size - off)
+			a.Load(t, sp, back+moffs[0]+off, w, false)
+			a.Store(t, q, off, w)
+			off = off + w
+		}
+	}
+	emitAdaptReturn[E](*c, a, sCallee, sOp, calleeFails, opFails, outArea, inArea)
+	if total > 0 {
+		a.ArithImm(objfmt.ArithAdd, sp, total)
+	}
+	objfmt.Close(a, shape)
+	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	tdRemember(c, name, sym)
+	try place(c, a, sym)
+	sym
+}
+
+func emitIfaceMakeOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let dstTy = try rcCheckLocal(c, "ifacemake", ins.D)
+	let srcTy = try rcCheckLocal(c, "ifacemake", ins.A)
+	let dt = c.P.Types.Types[dstTy]
+	let mut meths = []uint32{}
+	for k, x in ins.Xs {
+		let fi = ifaceResolveFuncRef(c.P.Funcs[c.fn], x)
+		if fi < 0 {
+			return refuse(*c, "ifacemake", "method local \(x) is not a static OFuncRef")
+		}
+		if fi >= c.P.Funcs.Len() {
+			return refuse(*c, "ifacemake", "method function index \(fi) out of range")
+		}
+		let opTyIdx = if k < dt.Fields.Len() { dt.Fields[k].T } else { -1 }
+		let (opFails, _) = try ifaceMapFailTags(c, dstTy, k, fi)
+		meths = meths.Append(try ifaceMethodThunk(c, srcTy, opTyIdx, fi, opFails))
+	}
+	try EmitIfaceMake[E](c, e, ins.D, ins.A, meths)
+	if c.rcMode {
+		for x in ins.Xs {
+			try rcEmitDropAt(c, e, x, c.P.Funcs[c.fn].Locals[x], 0)
+		}
+	}
+}
+
+func tdIntsEqual(a []int, b []int) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+func ifaceOpIsFallible(opTy mir.Type) bool {
+	opTy.Variants.Len() > 0 || strings.HasSuffix(opTy.Key, "!")
+}
+
+// ifaceMapFailTags resolves the operation's failset and the tag translation
+// map (method failure index i -> operation failure index tagMap[i]) for
+// OIfaceMake. For mir.FuncFails (opTy.Variants non-empty), every method
+// failure must appear in opTy.Variants via mir.FailTag (an infallible
+// method yields an empty tagMap and answers as success). Legacy
+// FuncOf(..., true) keeps the exact-match guard against any OIfaceCall
+// union in c.P.Funcs.
+func ifaceMapFailTags(c mut Ctx, dstTy int, opIdx int, fi int) ([]int, []int) fails NotEmitted {
+	let calleeFails = c.P.Funcs[fi].Fails
+	let dt = c.P.Types.Types[dstTy]
+	if opIdx < 0 || opIdx >= dt.Fields.Len() {
+		let mut id = []int{}
+		for i in 0..calleeFails.Len() {
+			id = id.Append(i)
+		}
+		return (calleeFails, id)
+	}
+	let op = dt.Fields[opIdx]
+	let opVariants = c.P.Types.Types[op.T].Variants
+	if opVariants.Len() > 0 {
+		let mut tagMap = []int{}
+		for mft in calleeFails {
+			let dstIdx = mir.FailTag(c.P.Types, op.T, mft)
+			if dstIdx < 0 {
+				return refuse(*c, "ifacemake", "method failset differs from the operation's")
+			}
+			tagMap = tagMap.Append(dstIdx)
+		}
+		return (opVariants, tagMap)
+	}
+	let legacyFallible = strings.HasSuffix(c.P.Types.Types[op.T].Key, "!")
+	if !legacyFallible {
+		if calleeFails.Len() > 0 {
+			return refuse(*c, "ifacemake", "method failset differs from the operation's")
+		}
+		return ([]int{}, []int{})
+	}
+	if calleeFails.Len() == 0 {
+		return refuse(*c, "ifacemake", "method failset differs from the operation's")
+	}
+	if c.recActive {
+		c.recPoison = true
+	}
+	if !ifaceCallsAgree(*c, dstTy, op.Name, calleeFails) {
+		return refuse(*c, "ifacemake", "method failset differs from the operation's")
+	}
+	let mut id = []int{}
+	for i in 0..calleeFails.Len() {
+		id = id.Append(i)
+	}
+	(calleeFails, id)
+}
+
+func ifaceCallsAgree(c Ctx, dstTy int, opName string, want []int) bool {
+	for g in c.P.Funcs {
+		for ci in g.Code {
+			if ci.Op != mir.OIfaceCall || ci.B < 0 || ci.C < 0 || ci.S != opName {
+				continue
+			}
+			if ci.A < 0 || ci.A >= g.Locals.Len() || g.Locals[ci.A] != dstTy {
+				continue
+			}
+			if ci.C >= g.Locals.Len() {
+				continue
+			}
+			let ct = c.P.Types.Types[g.Locals[ci.C]]
+			if ct.Kind == mir.KUnion && !tdIntsEqual(want, ct.Variants) {
+				return false
+			}
+		}
+	}
+	true
+}
+
+func emitIfaceCallOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let iTy = try rcCheckLocal(c, "ifacecall", ins.A)
+	let it = c.P.Types.Types[iTy]
+	if it.Kind != mir.KCap || it.Size != 16 {
+		return refuse(*c, "ifacecall", "receiver \(it.Name) is not a 16-byte KCap interface")
+	}
+	let mut idx = -1
+	for k, op in it.Fields {
+		if op.Name == ins.S {
+			idx = k
+		}
+	}
+	if idx < 0 {
+		return refuse(*c, "ifacecall", "interface \(it.Name) has no operation \(ins.S)")
+	}
+	if ins.B < 0 && ifaceOpIsFallible(c.P.Types.Types[it.Fields[idx].T]) {
+		return refuse(*c, "ifacecall", "fallible OIfaceCall \(ins.S) without failure handler")
+	}
+	try emitIfaceCallWithFail[E](c, e, ins.D, ins.A, idx, ins.Xs, ins.B, ins.C)
+}
+
+// emitIface dispatches MIR's FIface family (OIfaceMake, OIfaceIs,
+// OIfaceData, OIfaceCall). A capability call is OIfaceCall.
+func emitIface[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let op = ins.Op
+	if op == mir.OIfaceMake {
+		try emitIfaceMakeOp[E](c, e, ins)
+	} else if op == mir.OIfaceIs {
+		try EmitIfaceIs[E](c, e, ins.D, ins.A, ins.K)
+	} else if op == mir.OIfaceData {
+		try EmitIfaceData[E](c, e, ins.D, ins.A)
+	} else if op == mir.OIfaceCall {
+		try emitIfaceCallOp[E](c, e, ins)
+	} else {
+		return refuse(*c, opName(op), "not emitted yet (E3b: iface)")
+	}
+}
+
+// IfaceOpsValidateAndRefuseInvalid: emitIface lowers OIfaceMake (242),
+// OIfaceIs (243), OIfaceData (244) and OIfaceCall (245) with relocated
+// method thunks (both infallible and fallible) and refuses missing method
+// names, unhandled fallible calls, and non-interface targets.
+law IfaceOpsValidateAndRefuseInvalid(negIdx int) {
+	let mut t = mir.NewTable()
+	let opSig = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let failSig = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, true)
+	let errT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Err", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Code", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Err"})
+	let failU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "FailU", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{errT}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.FailU"})
+	let ifaceT = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Op", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Apply", T: opSig, Off: 0}, mir.Field{Name: "Check", T: failSig, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:p.Op"})
+	let recT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Add", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Base", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Add"})
+	let fMeth = mir.Func{..mir.NewFunc("Apply", 2, []int{recT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0), MutArgs: []bool{false, false}}
+	let fFail = mir.Func{..mir.NewFunc("Check", 2, []int{recT, mir.TInt}, mir.TInt, []int{errT}, []mir.Ins{}, 0), MutArgs: []bool{false, false}}
+	let fMain = mir.Func{
+		..mir.NewFunc("F", 0, []int{recT, opSig, ifaceT, mir.TBool, recT, mir.TInt, mir.TInt, failSig, failU}, mir.TUnit, []int{}, []mir.Ins{}, 1),
+		Code: []mir.Ins{
+			mir.Ins{Op: mir.OFuncRef, D: 1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OFuncRef, D: 7, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+	}
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain, fMeth, fFail}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	let sMain = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.0.F", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let sMeth = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.1.Apply", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let sFail = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.2.Check", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	c.fnSyms = []uint32{sMain, sMeth, sFail}
+	let (homes, bytes) = frameOf(c.P.Types, fMain)
+	c.homes = homes
+	c.shape = objfmt.FrameShape{Bytes: uint32(bytes), Calls: true}
+	let mut a = objfmt.NewAmd64Asm()
+	c.labels = []uint32{a.Label()}
+	a.Enter(uint32(bytes))
+	emitIface(&c, &a, mir.Ins{Op: mir.OIfaceMake, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 7}, S: ""}) catch { case NotEmitted: return false }
+	emitIface(&c, &a, mir.Ins{Op: mir.OIfaceIs, D: 3, A: 2, B: -1, C: -1, K: recT, F: 0.0, Xs: []int{}, S: ""}) catch { case NotEmitted: return false }
+	emitIface(&c, &a, mir.Ins{Op: mir.OIfaceData, D: 4, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}) catch { case NotEmitted: return false }
+	emitIface(&c, &a, mir.Ins{Op: mir.OIfaceCall, D: 6, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{5}, S: "Apply"}) catch { case NotEmitted: return false }
+	emitIface(&c, &a, mir.Ins{Op: mir.OIfaceCall, D: 6, A: 2, B: 0, C: 8, K: 0, F: 0.0, Xs: []int{5}, S: "Check"}) catch { case NotEmitted: return false }
+	a.Place(c.labels[0])
+	a.Leave(uint32(bytes))
+	place(&c, &a, sMain) catch { case NotEmitted: return false }
+	objfmt.ValidateObject(c.Obj) catch {
+	case objfmt.ObjError:
+		return false
+	}
+	let descSym = tdFindSym(c.Obj, TypeDescName(t, recT))
+	if descSym < 0 || !tdHasRelocAt(c.Obj, objfmt.SecData, uint32(c.Obj.SymValue[descSym])+uint32(48)) {
+		return false
+	}
+	let badIdx = if negIdx < 0 { negIdx } else { -1 - (negIdx % 100) }
+	let mut refusedNeg = false
+	let mut aBad = objfmt.NewAmd64Asm()
+	EmitIfaceCall(&c, &aBad, 6, 2, badIdx, []int{5}) catch {
+	case NotEmitted:
+		refusedNeg = true
+	}
+	let mut refusedMissingOp = false
+	emitIface(&c, &aBad, mir.Ins{Op: mir.OIfaceCall, D: 6, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{5}, S: "NoSuchOp"}) catch {
+	case NotEmitted:
+		refusedMissingOp = true
+	}
+	let mut refusedNonIface = false
+	EmitIfaceMake(&c, &aBad, 5, 0, []uint32{}) catch {
+	case NotEmitted:
+		refusedNonIface = true
+	}
+	let mut refusedUnhandled = false
+	emitIface(&c, &aBad, mir.Ins{Op: mir.OIfaceCall, D: 6, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{5}, S: "Check"}) catch {
+	case NotEmitted:
+		refusedUnhandled = true
+	}
+	refusedNeg && refusedMissingOp && refusedNonIface && refusedUnhandled
+}

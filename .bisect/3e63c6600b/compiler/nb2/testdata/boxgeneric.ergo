@@ -1,0 +1,27 @@
+// A generic self-holding union at two instances, int and string: built,
+// compared, folded and kept in a slice.
+type GList[T] = GNil | GCons[T]{h T, t GList[T]}
+
+type GNil {}
+
+func push[T](l GList[T], x T) GList[T] { GCons[T]{h: x, t: l} }
+
+func count[T](l GList[T]) int {
+	match l {
+	case GNil:
+		0
+	case GCons[T] as c:
+		1 + count[T](c.t)
+	}
+}
+
+func Main(argc int) string {
+	let mut xs GList[int] = GNil
+	let mut ss GList[string] = GNil
+	for i in 0..5+argc {
+		xs = push(xs, i*i)
+		ss = push(ss, "s\(i)")
+	}
+	let ys = push(xs, 0)
+	"\(count(xs)) \(count(ss)) \(count(ys)) \(xs == ys) \(xs == push(GNil, 1))\n"
+}

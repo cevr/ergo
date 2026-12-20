@@ -1,0 +1,740 @@
+// The structural check, issue status and kind, frontier and cycle
+// finder: the Ergo twin of cmd/wayfinder/model.go's openChildren,
+// openBlockers, kind, status, frontier, findCycle and check.
+
+import maps
+import option
+import rand
+import slices
+import strconv
+import strings
+
+let checkTypeLabels = []string{"wayfinder:grilling", "wayfinder:prototype", "wayfinder:research", "wayfinder:task"}
+let checkHitlLabels = []string{"wayfinder:grilling", "wayfinder:prototype", "wayfinder:research"}
+let checkMapLabel = "wayfinder:map"
+
+// IssueKind is model.go's kind: the issue's type labels and map label
+// without their wayfinder: prefix, joined by commas, or untyped.
+func IssueKind(issue Issue) string {
+	let mut kinds = []string{}
+	for label in issue.Labels {
+		if slices.Contains(checkTypeLabels, label) || label == checkMapLabel {
+			kinds = kinds.Append(strings.TrimPrefix(label, "wayfinder:"))
+		}
+	}
+	if kinds.Len() == 0 {
+		return "untyped"
+	}
+	strings.Join(kinds, ",")
+}
+
+func checkOpenForeignCount(refs []ForeignRef) int {
+	let mut count = 0
+	for item in refs {
+		if item.Open {
+			count = count + 1
+		}
+	}
+	count
+}
+
+func checkIndex(doc Document) Map[int, Issue] {
+	let mut issues = Map[int, Issue]{}
+	for issue in doc.Issues {
+		issues[issue.Number] = issue
+	}
+	issues
+}
+
+func checkOpenBlockers(issue Issue, issues Map[int, Issue]) []int {
+	let mut result = []int{}
+	for number in issue.BlockedBy {
+		let open = match issues.Get(number) {
+		case option.Some{Value: blocker}:
+			blocker.State != "closed"
+		case option.None:
+			true
+		}
+		if open {
+			result = result.Append(number)
+		}
+	}
+	result
+}
+
+func checkHasOpenLocalChild(doc Document, parent int) bool {
+	for issue in doc.Issues {
+		match issue.Parent {
+		case option.Some{Value: p}:
+			if p == parent && issue.State == "open" {
+				return true
+			}
+		case option.None:
+		}
+	}
+	false
+}
+
+// IssueStatus is model.go's status: map, closed, claimed, blocked,
+// rollup, hitl or ready.
+func IssueStatus(doc Document, issue Issue) string {
+	if issue.Number == doc.Map {
+		return "map"
+	}
+	if issue.State == "closed" {
+		return "closed"
+	}
+	if issue.Assignees.Len() > 0 {
+		return "claimed"
+	}
+	if checkOpenForeignCount(issue.ForeignBlockers) > 0 || checkOpenBlockers(issue, checkIndex(doc)).Len() > 0 {
+		return "blocked"
+	}
+	if checkOpenForeignCount(issue.ForeignChildren) > 0 || checkHasOpenLocalChild(doc, issue.Number) {
+		return "rollup"
+	}
+	for label in issue.Labels {
+		if slices.Contains(checkHitlLabels, label) {
+			return "hitl"
+		}
+	}
+	"ready"
+}
+
+// Frontier is model.go's frontier: every ready issue, and every hitl
+// issue too when includeHITL is set, in document order.
+func Frontier(doc Document, includeHITL bool) []Issue {
+	let mut result = []Issue{}
+	for issue in doc.Issues {
+		let status = IssueStatus(doc, issue)
+		if status == "ready" || (includeHITL && status == "hitl") {
+			result = result.Append(issue)
+		}
+	}
+	result
+}
+
+// FindCycle is model.go's findCycle: depth-first from the edge keys in
+// ascending order and each edge target in slice order, returning the
+// cycle as first node .. last node -> first node, or empty when acyclic.
+func FindCycle(edges Map[int, []int]) []int {
+	let mut state = Map[int, int]{}
+	let mut path = []int{}
+	let mut frameNodes = []int{}
+	let mut frameNext = []int{}
+	let nodes = slices.Sort(slices.Collect(maps.Keys(edges)))
+	for start in nodes {
+		if maps.GetOr(state, start, 0) != 0 {
+			continue
+		}
+		state[start] = 1
+		path = path.Append(start)
+		frameNodes = frameNodes.Append(start)
+		frameNext = frameNext.Append(0)
+		for frameNodes.Len() > 0 {
+			let top = frameNodes.Len() - 1
+			let node = frameNodes[top]
+			let targets = maps.GetOr(edges, node, []int{})
+			let index = frameNext[top]
+			if index >= targets.Len() {
+				frameNodes = frameNodes[0:top]
+				frameNext = frameNext[0:top]
+				path = path[0 : path.Len()-1]
+				state[node] = 2
+				continue
+			}
+			let target = targets[index]
+			frameNext[top] = index + 1
+			let targetState = maps.GetOr(state, target, 0)
+			if targetState == 1 {
+				return checkCycleFrom(path, target)
+			}
+			if targetState == 0 {
+				state[target] = 1
+				path = path.Append(target)
+				frameNodes = frameNodes.Append(target)
+				frameNext = frameNext.Append(0)
+			}
+		}
+	}
+	[]int{}
+}
+
+func checkCycleFrom(path []int, target int) []int {
+	let mut result = []int{}
+	let mut started = false
+	for item in path {
+		if item == target {
+			started = true
+		}
+		if started {
+			result = result.Append(item)
+		}
+	}
+	result = result.Append(target)
+	result
+}
+
+func checkRefs(numbers []int) string {
+	let mut parts = []string{}
+	for number in numbers {
+		parts = parts.Append("#" + strconv.Itoa(number))
+	}
+	strings.Join(parts, ",")
+}
+
+func checkArrows(numbers []int) string {
+	let mut parts = []string{}
+	for number in numbers {
+		parts = parts.Append("#" + strconv.Itoa(number))
+	}
+	strings.Join(parts, " -> ")
+}
+
+func checkForeignRelationships(issue Issue) []string {
+	let mut result = []string{}
+	match issue.ForeignParent {
+	case option.Some{Value: parent}:
+		result = result.Append("has parent " + parent.Name)
+	case option.None:
+	}
+	for item in issue.ForeignBlockers {
+		result = result.Append("is blocked by " + item.Name)
+	}
+	for item in issue.ForeignChildren {
+		result = result.Append("has sub-issue " + item.Name)
+	}
+	result
+}
+
+func checkHasIssue(issues Map[int, Issue], number int) bool {
+	match issues.Get(number) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+// CheckDocument is model.go's check: the map's structural errors and
+// warnings in model.go's order and exact messages.
+func CheckDocument(doc Document) ([]string, []string) {
+	let issues = checkIndex(doc)
+	let mut errs = []string{}
+	let mut warnings = []string{}
+	let mut maps = []int{}
+	for issue in doc.Issues {
+		if slices.Contains(issue.Labels, checkMapLabel) {
+			maps = maps.Append(issue.Number)
+		}
+	}
+	if maps.Len() != 1 || maps[0] != doc.Map {
+		let mut found = checkRefs(maps)
+		if found == "" {
+			found = "none"
+		}
+		errs = errs.Append("exactly #" + strconv.Itoa(doc.Map) + " must carry " + checkMapLabel + ", found " + found)
+	}
+	let rootIssue = match issues.Get(doc.Map) {
+	case option.Some{Value: r}:
+		r
+	case option.None:
+		return (errs.Append("map #" + strconv.Itoa(doc.Map) + " is not in the issue list"), warnings)
+	}
+	let rootHasParent = match rootIssue.Parent {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	if rootHasParent || rootIssue.State != "open" {
+		errs = errs.Append("map #" + strconv.Itoa(rootIssue.Number) + " must be open and have no parent")
+	}
+	for issue in doc.Issues {
+		for foreign in checkForeignRelationships(issue) {
+			errs = errs.Append("#" + strconv.Itoa(issue.Number) + " " + foreign + ", outside " + doc.Repository + "; the map holds one repository")
+		}
+		for number in issue.BlockedBy {
+			if !checkHasIssue(issues, number) {
+				errs = errs.Append("#" + strconv.Itoa(issue.Number) + " is blocked by #" + strconv.Itoa(number) + ", which is not in the map")
+			}
+		}
+		if issue.State == "closed" {
+			let stale = checkOpenBlockers(issue, issues)
+			if stale.Len() > 0 {
+				warnings = warnings.Append("#" + strconv.Itoa(issue.Number) + " is closed but still blocked by open " + checkRefs(stale) + "; the edge looks stale")
+			}
+		}
+		if issue.Number == rootIssue.Number {
+			continue
+		}
+		let parent = match issue.Parent {
+		case option.Some{Value: pid}:
+			issues.Get(pid)
+		case option.None:
+			option.None
+		}
+		match parent {
+		case option.Some{Value: p}:
+			if issue.State == "open" && p.State == "closed" {
+				errs = errs.Append("#" + strconv.Itoa(issue.Number) + " is open under closed parent #" + strconv.Itoa(p.Number))
+			}
+		case option.None:
+			let mut named = "(none)"
+			match issue.Parent {
+			case option.Some{Value: pid}:
+				if pid != 0 {
+					named = checkRefs([]int{pid})
+				}
+			case option.None:
+			}
+			errs = errs.Append("#" + strconv.Itoa(issue.Number) + " parent " + named + " is not in the map")
+		}
+		let mut types = []string{}
+		for label in checkTypeLabels {
+			if slices.Contains(issue.Labels, label) {
+				types = types.Append(label)
+			}
+		}
+		if types.Len() != 1 {
+			errs = errs.Append("#" + strconv.Itoa(issue.Number) + " needs exactly one type label from " + PyList(checkTypeLabels) + ", has " + PyList(types))
+		}
+	}
+	for reference in doc.MapReferences {
+		if !checkHasIssue(issues, reference) {
+			errs = errs.Append("map body references #" + strconv.Itoa(reference) + ", which is not in the map")
+		}
+	}
+	let mut blockedBy = Map[int, []int]{}
+	let mut parents = Map[int, []int]{}
+	for issue in doc.Issues {
+		blockedBy[issue.Number] = issue.BlockedBy
+		match issue.Parent {
+		case option.Some{Value: pid}:
+			if checkHasIssue(issues, pid) {
+				parents[issue.Number] = []int{pid}
+			}
+		case option.None:
+		}
+	}
+	let blockedCycle = FindCycle(blockedBy)
+	if blockedCycle.Len() > 0 {
+		errs = errs.Append("blocked-by cycle: " + checkArrows(blockedCycle))
+	}
+	let parentCycle = FindCycle(parents)
+	if parentCycle.Len() > 0 {
+		errs = errs.Append("parent cycle: " + checkArrows(parentCycle))
+	}
+	(errs, warnings)
+}
+
+// Law helpers ------------------------------------------------------------------------------------------------
+
+func checkMakeIssue(number int, state string, labels []string, assignees []string, parent option.Option[int], blockedBy []int) Issue {
+	Issue{
+		Number:          number,
+		Title:           "Issue " + strconv.Itoa(number),
+		State:           state,
+		StateReason:     option.None,
+		Labels:          labels,
+		Assignees:       assignees,
+		Parent:          parent,
+		BlockedBy:       blockedBy,
+		URL:             "https://example.test/issue/" + strconv.Itoa(number),
+		UpdatedAt:       "2026-01-01T00:00:00Z",
+		BodySHA256:      "0000000000000000000000000000000000000000000000000000000000000000",
+		ForeignParent:   option.None,
+		ForeignBlockers: []ForeignRef{},
+		ForeignChildren: []ForeignRef{},
+	}
+}
+
+func checkWithForeign(issue Issue, parent option.Option[ForeignRef], blockers []ForeignRef, children []ForeignRef) Issue {
+	Issue{
+		Number:          issue.Number,
+		Title:           issue.Title,
+		State:           issue.State,
+		StateReason:     issue.StateReason,
+		Labels:          issue.Labels,
+		Assignees:       issue.Assignees,
+		Parent:          issue.Parent,
+		BlockedBy:       issue.BlockedBy,
+		URL:             issue.URL,
+		UpdatedAt:       issue.UpdatedAt,
+		BodySHA256:      issue.BodySHA256,
+		ForeignParent:   parent,
+		ForeignBlockers: blockers,
+		ForeignChildren: children,
+	}
+}
+
+func checkDocument(issues []Issue, mapNumber int, refs []int) Document {
+	Document{Repository: "cevr/ergo", Map: mapNumber, MapReferences: refs, Issues: issues}
+}
+
+func checkHasMessage(messages []string, want string) bool {
+	for message in messages {
+		if message == want {
+			return true
+		}
+	}
+	false
+}
+
+func checkIntsEqual(a []int, b []int) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+func checkFrontierNumbers(frontier []Issue) []int {
+	let mut numbers = []int{}
+	for issue in frontier {
+		numbers = numbers.Append(issue.Number)
+	}
+	numbers
+}
+
+func checkExpectedStatus(doc Document, issue Issue) string {
+	if issue.Number == doc.Map {
+		return "map"
+	}
+	if issue.State == "closed" {
+		return "closed"
+	}
+	if issue.Assignees.Len() > 0 {
+		return "claimed"
+	}
+	for item in issue.ForeignBlockers {
+		if item.Open {
+			return "blocked"
+		}
+	}
+	for number in issue.BlockedBy {
+		let mut closed = false
+		for other in doc.Issues {
+			if other.Number == number && other.State == "closed" {
+				closed = true
+			}
+		}
+		if !closed {
+			return "blocked"
+		}
+	}
+	for item in issue.ForeignChildren {
+		if item.Open {
+			return "rollup"
+		}
+	}
+	for other in doc.Issues {
+		match other.Parent {
+		case option.Some{Value: pid}:
+			if pid == issue.Number && other.State == "open" {
+				return "rollup"
+			}
+		case option.None:
+		}
+	}
+	for label in issue.Labels {
+		if slices.Contains(checkHitlLabels, label) {
+			return "hitl"
+		}
+	}
+	"ready"
+}
+
+// checkDrawDag draws a valid map: one open, parentless root carrying the
+// map label, then typed open children whose parent and blockers are
+// earlier issues, and mapReferences drawn from existing issues.
+func checkDrawDag(r mut rand.SplitMix64) Document {
+	let start = 1 + r.IntN(8)
+	let count = 2 + r.IntN(4)
+	let mut issues = []Issue{}
+	let mut numbers = []int{}
+	issues = issues.Append(checkMakeIssue(start, "open", []string{checkMapLabel}, []string{}, option.None, []int{}))
+	numbers = numbers.Append(start)
+	let mut number = start
+	for i in 1..count {
+		let _ = i
+		number = number + 1 + r.IntN(5)
+		let parentNumber = numbers[r.IntN(numbers.Len())]
+		let typeLabel = checkTypeLabels[r.IntN(checkTypeLabels.Len())]
+		let labels = if r.IntN(3) == 0 {
+			slices.Sort([]string{typeLabel, "x"})
+		} else {
+			[]string{typeLabel}
+		}
+		let assignees = if r.IntN(3) == 0 {
+			[]string{"bob"}
+		} else {
+			[]string{}
+		}
+		let mut blockedBy = []int{}
+		if numbers.Len() > 1 {
+			for j in 1..numbers.Len() {
+				if r.IntN(3) == 0 {
+					blockedBy = blockedBy.Append(numbers[j])
+				}
+			}
+		}
+		issues = issues.Append(checkMakeIssue(number, "open", labels, assignees, option.Some{Value: parentNumber}, blockedBy))
+		numbers = numbers.Append(number)
+	}
+	let mut refs = []int{}
+	for n in numbers {
+		if r.IntN(2) == 0 {
+			refs = refs.Append(n)
+		}
+	}
+	checkDocument(issues, start, refs)
+}
+
+// WayfinderCheckAndFrontierLaw: drawn issue DAGs check clean and derive
+// the same statuses and frontier as model.go; planted foreign children
+// keep parents in rollup and off the frontier, HITL leaves stay off the
+// default frontier, missing map references and blocked-by cycles are
+// reported, findCycle is deterministic and ascending, and structural
+// diagnostics keep model.go's exact messages.
+law WayfinderCheckAndFrontierLaw(seed uint64) {
+	let mut r = rand.SplitMix(seed)
+	for round in 0..6 {
+		let _ = round
+		let doc = checkDrawDag(&r)
+		let (errs, warnings) = CheckDocument(doc)
+		if errs.Len() != 0 || warnings.Len() != 0 {
+			return false
+		}
+		let mut wantPlain = 0
+		let mut wantAll = 0
+		for issue in doc.Issues {
+			let status = IssueStatus(doc, issue)
+			if status != checkExpectedStatus(doc, issue) {
+				return false
+			}
+			if status == "ready" {
+				wantPlain = wantPlain + 1
+			}
+			if status == "ready" || status == "hitl" {
+				wantAll = wantAll + 1
+			}
+		}
+		let plain = Frontier(doc, false)
+		let all = Frontier(doc, true)
+		if plain.Len() != wantPlain || all.Len() != wantAll {
+			return false
+		}
+		for issue in plain {
+			if IssueStatus(doc, issue) != "ready" {
+				return false
+			}
+		}
+		for issue in all {
+			let status = IssueStatus(doc, issue)
+			if status != "ready" && status != "hitl" {
+				return false
+			}
+		}
+	}
+
+	// IssueKind follows model.go's kind order.
+	let mapIssue = checkMakeIssue(1, "open", []string{checkMapLabel}, []string{}, option.None, []int{})
+	if IssueKind(mapIssue) != "map" {
+		return false
+	}
+	let untyped = checkMakeIssue(2, "open", []string{"bug"}, []string{}, option.Some{Value: 1}, []int{})
+	if IssueKind(untyped) != "untyped" {
+		return false
+	}
+	let multiple = checkMakeIssue(3, "open", []string{"wayfinder:prototype", "wayfinder:grilling", "wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{})
+	if IssueKind(multiple) != "prototype,grilling,task" {
+		return false
+	}
+
+	// A clean map: the map root plus one typed ready child.
+	let root = checkMakeIssue(1, "open", []string{checkMapLabel}, []string{}, option.None, []int{})
+	let readyChild = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{})
+	let base = checkDocument([]Issue{root, readyChild}, 1, []int{2})
+	let (baseErrs, baseWarnings) = CheckDocument(base)
+	if baseErrs.Len() != 0 || baseWarnings.Len() != 0 {
+		return false
+	}
+	if IssueStatus(base, readyChild) != "ready" || !checkIntsEqual(checkFrontierNumbers(Frontier(base, false)), []int{2}) {
+		return false
+	}
+
+	// An open foreign child keeps its parent in rollup and off the frontier.
+	let foreignChild = checkWithForeign(readyChild, option.None, []ForeignRef{}, []ForeignRef{ForeignRef{Name: "owner/other#9", Open: true}})
+	let foreignDoc = checkDocument([]Issue{root, foreignChild}, 1, []int{2})
+	if IssueStatus(foreignDoc, foreignChild) != "rollup" {
+		return false
+	}
+	if Frontier(foreignDoc, false).Len() != 0 || Frontier(foreignDoc, true).Len() != 0 {
+		return false
+	}
+	let (foreignErrs, _) = CheckDocument(foreignDoc)
+	if !checkHasMessage(foreignErrs, "#2 has sub-issue owner/other#9, outside cevr/ergo; the map holds one repository") {
+		return false
+	}
+
+	// A HITL leaf stays off the default frontier and appears with includeHITL.
+	let hitlLeaf = checkMakeIssue(2, "open", []string{"wayfinder:grilling"}, []string{}, option.Some{Value: 1}, []int{})
+	let hitlDoc = checkDocument([]Issue{root, hitlLeaf}, 1, []int{})
+	if IssueStatus(hitlDoc, hitlLeaf) != "hitl" {
+		return false
+	}
+	if Frontier(hitlDoc, false).Len() != 0 {
+		return false
+	}
+	if !checkIntsEqual(checkFrontierNumbers(Frontier(hitlDoc, true)), []int{2}) {
+		return false
+	}
+
+	// A map body reference to a missing issue is reported in model.go's words.
+	let missingRefDoc = checkDocument([]Issue{root, readyChild}, 1, []int{2, 999})
+	let (missingRefErrs, _) = CheckDocument(missingRefDoc)
+	if !checkHasMessage(missingRefErrs, "map body references #999, which is not in the map") {
+		return false
+	}
+
+	// A blocked-by cycle is reported and findCycle returns the ascending path.
+	let cycleA = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{3})
+	let cycleB = checkMakeIssue(3, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{2})
+	let cycleDoc = checkDocument([]Issue{root, cycleA, cycleB}, 1, []int{})
+	let (cycleErrs, _) = CheckDocument(cycleDoc)
+	if !checkHasMessage(cycleErrs, "blocked-by cycle: #2 -> #3 -> #2") {
+		return false
+	}
+	if IssueStatus(cycleDoc, cycleA) != "blocked" || IssueStatus(cycleDoc, cycleB) != "blocked" {
+		return false
+	}
+
+	// findCycle: empty, self-loop, tail into cycle, first-target order, acyclic.
+	if FindCycle(Map[int, []int]{}).Len() != 0 {
+		return false
+	}
+	if !checkIntsEqual(FindCycle(Map[int, []int]{3: []int{3}}), []int{3, 3}) {
+		return false
+	}
+	if !checkIntsEqual(FindCycle(Map[int, []int]{5: []int{1}, 1: []int{2}, 2: []int{1}}), []int{1, 2, 1}) {
+		return false
+	}
+	if !checkIntsEqual(FindCycle(Map[int, []int]{1: []int{2, 3}, 2: []int{1}, 3: []int{1}}), []int{1, 2, 1}) {
+		return false
+	}
+	if FindCycle(Map[int, []int]{1: []int{2}, 2: []int{3}}).Len() != 0 {
+		return false
+	}
+
+	// Draw a planted cycle on a drawn DAG and require CheckDocument to find it.
+	let drawn = checkDrawDag(&r)
+	let mut planted = []Issue{}
+	let mut plantedNumbers = []int{}
+	for issue in drawn.Issues {
+		plantedNumbers = plantedNumbers.Append(issue.Number)
+	}
+	if plantedNumbers.Len() >= 2 {
+		let first = plantedNumbers[0]
+		let second = plantedNumbers[1]
+		for issue in drawn.Issues {
+			if issue.Number == first {
+				planted = planted.Append(checkMakeIssue(issue.Number, issue.State, issue.Labels, issue.Assignees, issue.Parent, []int{second}))
+			} else if issue.Number == second {
+				planted = planted.Append(checkMakeIssue(issue.Number, issue.State, issue.Labels, issue.Assignees, issue.Parent, []int{first}))
+			} else {
+				planted = planted.Append(issue)
+			}
+		}
+		let plantedDoc = checkDocument(planted, drawn.Map, drawn.MapReferences)
+		let (plantedErrs, _) = CheckDocument(plantedDoc)
+		let mut sawCycle = false
+		for message in plantedErrs {
+			if strings.Contains(message, "blocked-by cycle: ") {
+				sawCycle = true
+			}
+		}
+		if !sawCycle {
+			return false
+		}
+	}
+
+	// Exact structural diagnostics, including foreign relationships in order.
+	let foreign = checkWithForeign(
+		checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{}),
+		option.Some{Value: ForeignRef{Name: "a/b#3", Open: true}},
+		[]ForeignRef{ForeignRef{Name: "a/b#4", Open: false}},
+		[]ForeignRef{ForeignRef{Name: "a/b#5", Open: true}},
+	)
+	let (foreignOrderErrs, _) = CheckDocument(checkDocument([]Issue{root, foreign}, 1, []int{}))
+	if foreignOrderErrs.Len() != 3 ||
+		foreignOrderErrs[0] != "#2 has parent a/b#3, outside cevr/ergo; the map holds one repository" ||
+		foreignOrderErrs[1] != "#2 is blocked by a/b#4, outside cevr/ergo; the map holds one repository" ||
+		foreignOrderErrs[2] != "#2 has sub-issue a/b#5, outside cevr/ergo; the map holds one repository" {
+		return false
+	}
+
+	let noMap = checkDocument([]Issue{readyChild}, 5, []int{})
+	let (noMapErrs, _) = CheckDocument(noMap)
+	if noMapErrs.Len() != 2 ||
+		noMapErrs[0] != "exactly #5 must carry wayfinder:map, found none" ||
+		noMapErrs[1] != "map #5 is not in the issue list" {
+		return false
+	}
+
+	let closedRoot = checkMakeIssue(1, "closed", []string{checkMapLabel}, []string{}, option.None, []int{})
+	let (closedRootErrs, _) = CheckDocument(checkDocument([]Issue{closedRoot}, 1, []int{}))
+	if !checkHasMessage(closedRootErrs, "map #1 must be open and have no parent") {
+		return false
+	}
+
+	let missingBlocker = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{77})
+	let (missingBlockerErrs, _) = CheckDocument(checkDocument([]Issue{root, missingBlocker}, 1, []int{}))
+	if !checkHasMessage(missingBlockerErrs, "#2 is blocked by #77, which is not in the map") {
+		return false
+	}
+
+	let closedIssue = checkMakeIssue(2, "closed", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{1})
+	let (closedErrs, closedWarnings) = CheckDocument(checkDocument([]Issue{root, closedIssue}, 1, []int{}))
+	if closedErrs.Len() != 0 ||
+		closedWarnings.Len() != 1 ||
+		closedWarnings[0] != "#2 is closed but still blocked by open #1; the edge looks stale" {
+		return false
+	}
+
+	let noParent = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.None, []int{})
+	let (noParentErrs, _) = CheckDocument(checkDocument([]Issue{root, noParent}, 1, []int{}))
+	if !checkHasMessage(noParentErrs, "#2 parent (none) is not in the map") {
+		return false
+	}
+	let missingParent = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 77}, []int{})
+	let (missingParentErrs, _) = CheckDocument(checkDocument([]Issue{root, missingParent}, 1, []int{}))
+	if !checkHasMessage(missingParentErrs, "#2 parent #77 is not in the map") {
+		return false
+	}
+
+	let closedParent = checkMakeIssue(3, "closed", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{})
+	let openUnder = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 3}, []int{})
+	let (openUnderErrs, _) = CheckDocument(checkDocument([]Issue{root, closedParent, openUnder}, 1, []int{}))
+	if !checkHasMessage(openUnderErrs, "#2 is open under closed parent #3") {
+		return false
+	}
+
+	let badType = checkMakeIssue(2, "open", []string{"wayfinder:task", "wayfinder:research"}, []string{}, option.Some{Value: 1}, []int{})
+	let (badTypeErrs, _) = CheckDocument(checkDocument([]Issue{root, badType}, 1, []int{}))
+	if !checkHasMessage(badTypeErrs, "#2 needs exactly one type label from ['wayfinder:grilling', 'wayfinder:prototype', 'wayfinder:research', 'wayfinder:task'], has ['wayfinder:research', 'wayfinder:task']") {
+		return false
+	}
+
+	let parentCycleA = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 3}, []int{})
+	let parentCycleB = checkMakeIssue(3, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 2}, []int{})
+	let (parentCycleErrs, _) = CheckDocument(checkDocument([]Issue{root, parentCycleA, parentCycleB}, 1, []int{}))
+	if !checkHasMessage(parentCycleErrs, "parent cycle: #2 -> #3 -> #2") {
+		return false
+	}
+	true
+}

@@ -1,0 +1,256 @@
+// The check store: ergo check's results (each file's facts, each
+// package's check, the lint run) under their keys, in ONE file per tree
+// root, <cache>/check/<name>, named by the store's version, the running
+// ergo's identity and the root. A run reads the file once (OpenCheckStore)
+// and answers every request from it or computes it; at its end it writes
+// the file once (SaveCheckStore): the entries it read or kept this run,
+// then the file's others, as one fs.Writes.WriteFile, which writes a new
+// file beside it, syncs it once and renames it over the old one.
+//
+// Durability: a kill before the rename leaves the old file whole, and a
+// file that is not whole (cut short, a byte changed, another version)
+// loads as no entries, so a torn store is all misses, never a wrong hit
+// (CheckStoreTornIsAllMisses). Of two runs at once the last to rename
+// wins; the other's new entries are misses the next run computes again.
+
+import compiler/cachekey
+import filepath
+import fs
+import fstest
+import hex
+import option
+import sha256
+import strconv
+import strings
+import sync
+
+// CheckStoreVersion versions the store file's form.
+let CheckStoreVersion = "ergo-check-store/1"
+
+// CheckStoreMost bounds the entries a file keeps: the run's own first, then
+// the file's others in the order it held them.
+let CheckStoreMost = 200000
+
+// CheckStore is one run's view of the store file at Path ("" keeps nothing
+// on disk): the entries the file held when the run opened it, the entries
+// the run kept, the keys it read, and whether the run reads no entry
+// (--fresh).
+type CheckStore {
+	Path   string,
+	loaded Map[string, string],
+	order  []string,
+	kept   sync.Ref[Map[string, string]],
+	used   sync.Ref[Map[string, bool]],
+	fresh  bool,
+}
+
+// MemoryCheckStore is a store of this process alone.
+func MemoryCheckStore() CheckStore { checkStoreOf("", "", false) }
+
+func checkStoreOf(path string, text string, fresh bool) CheckStore {
+	let (loaded, order) = decodeCheckStore(text)
+	CheckStore{Path: path, loaded: loaded, order: order, kept: sync.NewRef(Map[string, string]{}), used: sync.NewRef(Map[string, bool]{}), fresh: fresh}
+}
+
+// CheckStoreFile is the path of the store file of the tree at root for
+// the ergo of identity tool under the cache folder dir.
+func CheckStoreFile(dir string, tool string, root string) string {
+	let name = hex.Encode(sha256.Sum(cachekey.Fields([]cachekey.Field{
+		cachekey.Field{Name: "version", Value: CheckStoreVersion},
+		cachekey.Field{Name: "tool", Value: tool},
+		cachekey.Field{Name: "root", Value: filepath.Clean(root)},
+	})))
+	filepath.Join([]string{dir, "check", name})
+}
+
+// OpenCheckStore reads the store file of the tree at root once: no
+// entries when dir is "", when there is no file or it is not whole.
+func OpenCheckStore(dir string, tool string, root string, fresh bool) CheckStore needs fs.Files {
+	if dir == "" {
+		return checkStoreOf("", "", fresh)
+	}
+	let path = CheckStoreFile(dir, tool, root)
+	let text = fs.Files.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+	checkStoreOf(path, text, fresh)
+}
+
+// storeGet is the entry under key: the run's own, else the file's (none
+// with --fresh).
+func storeGet(s CheckStore, key string) option.Option[string] {
+	let mine = sync.Modify(s.kept, func(m Map[string, string]) (option.Option[string], Map[string, string]) { (m.Get(key), m) })
+	match mine {
+	case option.Some:
+		return mine
+	case option.None:
+	}
+	if s.fresh {
+		return option.None
+	}
+	let got = s.loaded.Get(key)
+	match got {
+	case option.Some:
+		s.used.Update(func(m Map[string, bool]) Map[string, bool] {
+			let mut u = m
+			u[key] = true
+			u
+		})
+	case option.None:
+	}
+	got
+}
+
+// storeKeep keeps text under key for this run and the file it writes.
+func storeKeep(s CheckStore, key string, text string) {
+	s.kept.Update(func(m Map[string, string]) Map[string, string] {
+		let mut u = m
+		u[key] = text
+		u
+	})
+}
+
+// SaveCheckStore writes the store file once when the run kept an entry:
+// the entries it kept, then those it read, then the file's others, up to
+// CheckStoreMost. A write that fails leaves the old file.
+func SaveCheckStore(s CheckStore) needs fs.Files | fs.Writes {
+	let kept = s.kept.Get()
+	if s.Path == "" || kept.Len() == 0 {
+		return
+	}
+	let used = s.used.Get()
+	let mut keys = []string{}
+	let mut texts = []string{}
+	let mut seen = Map[string, bool]{}
+	for k, v in kept {
+		keys = keys.Append(k)
+		texts = texts.Append(v)
+		seen[k] = true
+	}
+	for pass in 0..2 {
+		for k in s.order {
+			if keys.Len() >= CheckStoreMost {
+				break
+			}
+			if seen.Get(k) != option.None || (pass == 0) == (used.Get(k) == option.None) {
+				continue
+			}
+			seen[k] = true
+			keys = keys.Append(k)
+			texts = texts.Append(textOr(s.loaded, k))
+		}
+	}
+	fs.Writes.MkdirAll(filepath.Dir(s.Path)) catch { case fs.Denied | fs.Failed: return }
+	fs.Writes.WriteFile(s.Path, encodeCheckStore(keys, texts)) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+}
+
+func textOr(m Map[string, string], k string) string {
+	match m.Get(k) {
+	case option.Some{v}:
+		v
+	case option.None:
+		""
+	}
+}
+
+// encodeCheckStore is the file's text: the version, the count, each key
+// and text, "end", then the SHA-256 of everything before it; every field
+// written "<len>:<bytes>".
+func encodeCheckStore(keys []string, texts []string) string {
+	let mut b = []string{}
+	putField(&b, CheckStoreVersion)
+	putField(&b, strconv.Itoa(keys.Len()))
+	for i, k in keys {
+		putField(&b, k)
+		putField(&b, texts[i])
+	}
+	putField(&b, "end")
+	let body = strings.Join(b, "")
+	let mut out = []string{body}
+	putField(&out, hex.Encode(sha256.Sum(body)))
+	strings.Join(out, "")
+}
+
+// decodeCheckStore is the entries of text in file order, or none when the
+// text is not one whole file of this version.
+func decodeCheckStore(text string) (Map[string, string], []string) {
+	let none = (Map[string, string]{}, []string{})
+	let parts = match fields(text) {
+	case option.Some{v}:
+		v
+	case option.None:
+		return none
+	}
+	if parts.Len() < 4 || parts[0] != CheckStoreVersion {
+		return none
+	}
+	let n = atoiOr(parts[1])
+	if n < 0 || parts.Len() != 2*n+4 || parts[2*n+2] != "end" {
+		return none
+	}
+	let sum = parts[2*n+3]
+	let bodyLen = text.Len() - (strconv.Itoa(sum.Len()).Len() + 1 + sum.Len())
+	if bodyLen < 0 || hex.Encode(sha256.Sum(text[0:bodyLen])) != sum {
+		return none
+	}
+	let mut m = Map[string, string]{}
+	let mut order = []string{}
+	for i in 0..n {
+		let k = parts[2+2*i]
+		if m.Get(k) == option.None {
+			order = order.Append(k)
+		}
+		m[k] = parts[3+2*i]
+	}
+	(m, order)
+}
+
+// CheckStoreTornIsAllMisses: a store file cut at any point, or with any
+// one byte changed, loads as no entries (a torn store is all misses, never
+// a wrong hit); the whole file loads every entry it was written with.
+law CheckStoreTornIsAllMisses(n int, cut int, flip int) {
+	let k = (n%6 + 6) % 6
+	let mut keys = []string{}
+	let mut texts = []string{}
+	for i in 0..k {
+		keys = keys.Append("key-\(i)")
+		texts = texts.Append(strings.Repeat("t\(i):", i+1))
+	}
+	let text = encodeCheckStore(keys, texts)
+	let (whole, _) = decodeCheckStore(text)
+	let mut ok = whole.Len() == k
+	for i in 0..k {
+		ok = ok && textOr(whole, keys[i]) == texts[i]
+	}
+	let at = (cut%text.Len() + text.Len()) % text.Len()
+	let (short, _) = decodeCheckStore(text[0:at])
+	let f = (flip%text.Len() + text.Len()) % text.Len()
+	let changed = text[0:f] + (if text[f:f+1] == "x" { "y" } else { "x" }) + text[f+1:text.Len()]
+	let (bad, _) = decodeCheckStore(changed)
+	ok && short.Len() == 0 && bad.Len() == 0
+}
+
+// A run killed between writing its new file and the rename leaves the old
+// file the next run reads whole: the host's WriteFile writes a new file
+// and renames it, so an interrupted save is the old file (the memory host
+// keeps the same contract); a save that completes is read back whole.
+test CheckStoreSaveIsWholeOrOld {
+	let mem = fstest.NewMemory()
+	let first = with context { fs.Files: mem } { OpenCheckStore("/cache", "tool", "/ws", false) }
+	storeKeep(first, "a", "one")
+	with context { fs.Files: mem, fs.Writes: mem } {
+		SaveCheckStore(first)
+	}
+	let second = with context { fs.Files: mem } { OpenCheckStore("/cache", "tool", "/ws", false) }
+	assert storeGet(second, "a") == option.Some{"one"}
+	let path = CheckStoreFile("/cache", "tool", "/ws")
+	let old = mem.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+	mem.WriteFile(path, old[0:old.Len()/2]) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let torn = with context { fs.Files: mem } { OpenCheckStore("/cache", "tool", "/ws", false) }
+	assert storeGet(torn, "a") == option.None
+	let fresh = with context { fs.Files: mem } { OpenCheckStore("/cache", "tool", "/other", false) }
+	assert storeGet(fresh, "a") == option.None
+}

@@ -1,0 +1,11 @@
+// fillstore: fillappend's twin by index store: 2,000 * argc ints made by
+// Repeat, then each written by xs[i] = v (units/NB2-FRONT-SEQ/found-7.md;
+// at 40,000: emit test NativeFillsInPlace).
+func Main(argc int) string {
+	let n = 2000 * argc
+	let mut out = []int{0}.Repeat(n)
+	for i in 0..n {
+		out[i] = i
+	}
+	"\(out.Len()) \(out[out.Len()-1])\n"
+}

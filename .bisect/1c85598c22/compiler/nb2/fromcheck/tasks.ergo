@@ -1,0 +1,669 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import option
+import strings
+
+// Tasks (NB2-TASKS, units/NB2-TASKS/call-abi.md): std/tasks' Set and
+// Transform and std/task's Task. task.Go and a Set's Go start their body
+// on a fiber of its own (ergo_task_spawn, ergo_set_spawn) and return to
+// the starter; every read of how a task or a Set ended (Wait, ExitOf,
+// OutcomeOf, a Set's Wait) first waits for it (ergo_task_join,
+// ergo_set_join). Transform runs its calls on fibers, at most its limit
+// at once (ergo_tasks_transform_spawn, given E's descriptor last). A Set and a
+// Task are handles; their operations are runtime symbols called with
+// OExt, a status word turned into the function's failure by the small
+// functions below, as the queue's operations are (handles.ergo).
+// Stop and Close of a Task stop its fiber and wait for its end
+// (ergo_task_stop_join); a Set's close its admission, stop its members and
+// wait for them (ergo_set_stop, ergo_set_stop_members, ergo_set_join).
+
+let taskV1 = "github.com/cevr/ergo/runtime/v1."
+
+// isTaskFunc is whether the extern target is a function of std/tasks or
+// std/task the single-task runtime gives (taskFunc).
+func isTaskFunc(target string) bool {
+	target == taskV1+"TasksNewSetPolicy" || target == taskV1+"TasksGo" || target == taskV1+"Go" || target == taskV1+"TaskExit" || target == taskV1+"TaskValue" || target == taskV1+"TasksTransform" || target == taskV1+"TaskReason" || target == taskV1+"OnExit" || target == taskV1+"TaskDefect"
+}
+
+// defectView is the type of std/task's Defect: a handle of the defect
+// cell a task's run recorded (ergo_task_defect; runtime-contract.md of
+// FIBER-DEFECT's unit 8), read by its methods (defectMethod) and by
+// DefectHas and DefectAs (defectTypeCall).
+func defectView(pb mut Pb) int { mir.Handle(&pb.tab, taskV1+"Defect", mir.TUnit) }
+
+// defectMethod is d.name() on the Defect handle d: the runtime's reading
+// of the cell, a string (Text, Position) or an int (Occurrence,
+// CauseCount, DefectCount).
+func defectMethod(pb mut Pb, fb mut Fb, d int, name string, rt int) int fails Refused {
+	let sym = if name == "Text" { "ergo_defect_text" } else if name == "Position" { "ergo_defect_position" } else if name == "Occurrence" { "ergo_defect_occurrence" } else if name == "CauseCount" { "ergo_defect_cause_count" } else if name == "DefectCount" { "ergo_defect_count" } else { "" }
+	if sym == "" {
+		fail refuse("handle: task.Defect.\(name) has no runtime operation in nb2")
+	}
+	let r = newLocal(fb, rt)
+	emit(fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: []int{d}, S: sym})
+	r
+}
+
+// isDefectTypeCall is whether the extern target is DefectHas or DefectAs:
+// a lookup of the die payload at the call's type argument, which the
+// call site lowers (defectTypeCall), since one instance per layout would
+// merge two nominal types of one layout.
+func isDefectTypeCall(target string) bool { target == taskV1+"DefectHas" || target == taskV1+"DefectAs" }
+
+// dieTypeKey is the nominal key of type t a die payload carries and
+// DefectHas and DefectAs look up: its Key without an "exit:" head.
+func dieTypeKey(t mir.Type) string { if strings.HasPrefix(t.Key, "exit:") { t.Key[5:t.Key.Len()] } else { t.Key } }
+
+// defectTypeCall is DefectHas[T](d) (a bool) or DefectAs[T](d) (a T) on
+// the Defect handle d: the runtime matches the payload's nominal key and
+// descriptor (ergo_defect_has, ergo_defect_as), and As copies it into a
+// pinned slot of T, read back.
+func defectTypeCall(pb mut Pb, fb mut Fb, target string, t int, d int, rt int) int {
+	let dd = descOf(fb, t)
+	let key = constStr(pb, fb, dieTypeKey(pb.tab.Types[t]))
+	if target == taskV1+"DefectHas" {
+		let k = newLocal(fb, mir.TInt)
+		emit(fb, mir.Ins{..ins(mir.OExt, k, -1, -1, -1), Xs: []int{d, dd, key}, S: "ergo_defect_has"})
+		let b = newLocal(fb, rt)
+		emit(fb, ins(mir.OBin, b, k, constInt(fb, mir.TInt, 0), mir.BNe))
+		return b
+	}
+	let slot = pinnedSlot(pb, fb, t)
+	let k = newLocal(fb, mir.TInt)
+	emit(fb, mir.Ins{..ins(mir.OExt, k, -1, -1, -1), Xs: []int{slot, d, dd, key}, S: "ergo_defect_as"})
+	let v = newLocal(fb, t)
+	emit(fb, ins(mir.ORefLoad, v, slot, -1, -1))
+	v
+}
+
+// taskType is the handle type of a Task of value t whose failure row is
+// e: Elem t, Value e.
+func taskType(pb mut Pb, t int, e int) int {
+	let h = mir.Handle(&pb.tab, "prelude.Task", t)
+	mir.Intern(&pb.tab, mir.Type{..pb.tab.Types[h], Value: e, Key: "prelude.Task[" + pb.tab.Types[t].Key + "," + pb.tab.Types[e].Key + "]"})
+}
+
+// failOf is the one failure type of the row argument e, or -1 for none:
+// the runtime carries one failure type (call-abi.md's E).
+func failOf(pb mut Pb, e int) int fails Refused {
+	let es = rowElems(pb, e)
+	if es.Len() > 1 {
+		fail refuse("tasks: a task failing with \(es.Len()) types (the single-task runtime carries one)")
+	}
+	if es.Len() == 0 { -1 } else { es[0] }
+}
+
+// descOf is a local holding the descriptor of t, unit's for -1.
+func descOf(fb mut Fb, t int) int {
+	let d = newLocal(fb, mir.TInt)
+	emit(fb, mir.Ins{..ins(mir.OTypeDesc, d, -1, -1, -1), K: if t < 0 { mir.TUnit } else { t }})
+	d
+}
+
+// taskFunc is the extern function target of std/tasks or std/task (name,
+// in package pkg) taking ps and giving result, failing with failset.
+// Its capability parameters caps (a bundle for each row variable the
+// instance binds, as capArgs passes them) follow ps; a body or f takes
+// them on through unbundled. decl is the extern's declaration.
+func taskFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name string, target string, ps []int, caps []int, result int, failset []int) mir.Func fails Refused {
+	let mut fb = try newFb(pb, pkg, 0, []int{}, ps.Len()+caps.Len())
+	fb.pos = try declPos(pb, pkg, file, decl, name)
+	for p in ps {
+		let _ = newLocal(&fb, p)
+	}
+	let mut capLocals = []int{}
+	for c in caps {
+		capLocals = capLocals.Append(newLocal(&fb, c))
+	}
+	fb.result = result
+	fb.failset = failset
+	let body = if target == taskV1+"TasksGo" { 1 } else if target == taskV1+"Go" || target == taskV1+"OnExit" { 0 } else if target == taskV1+"TasksTransform" { 2 } else { -1 }
+	if body >= 0 {
+		let b = try unbundled(pb, &fb, decl, body, capLocals)
+		if b != body {
+			emit(&fb, ins(mir.OMove, body, b, -1, -1))
+		}
+	}
+	if target == taskV1+"TasksNewSetPolicy" {
+		// The policy constructor takes the kind, the limit, the decide
+		// closure (unbundled from the capability locals its row passed,
+		// as a body does) and the E descriptor's payload offset, so the
+		// native set knows FailFast, LogFailures and Restart and calls
+		// decide over its bundled capabilities.
+		let dd = descOf(&fb, try failOf(pb, pb.tab.Types[result].Elem))
+		let d = try unbundled(pb, &fb, decl, 2, capLocals)
+		if d != 2 {
+			emit(&fb, ins(mir.OMove, 2, d, -1, -1))
+		}
+		// FailFast (kind 0) keeps the runtime's two-word constructor,
+		// which the mirror interpreter's task extern also reads; the other
+		// policies pass the limit and the decide closure to the policy
+		// constructor.
+		let c = newLocal(&fb, mir.TBool)
+		let zero = constInt(&fb, mir.TInt, 0)
+		emit(&fb, ins(mir.OBin, c, 0, zero, mir.BEq))
+		let ff = newLabel(&fb)
+		let policy = newLabel(&fb)
+		emit(&fb, ins(mir.OBranch, -1, c, ff, policy))
+		label(&fb, ff)
+		let h0 = newLocal(&fb, result)
+		emit(&fb, mir.Ins{..ins(mir.OExt, h0, -1, -1, -1), Xs: []int{dd, zero}, S: "ergo_set_new"})
+		emit(&fb, ins(mir.ORet, -1, h0, -1, -1))
+		label(&fb, policy)
+		let et = pb.tab.Types[result].Elem
+		let poff = if pb.tab.Types[et].Kind == mir.KUnion { pb.tab.Types[et].PayloadOff } else { -1 }
+		let poffL = newLocal(&fb, mir.TInt)
+		emit(&fb, mir.Ins{..ins(mir.OConst, poffL, -1, -1, -1), K: poff})
+		let h = newLocal(&fb, result)
+		emit(&fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{dd, 0, 1, 2, poffL}, S: "ergo_tasks_set_policy"})
+		emit(&fb, ins(mir.ORet, -1, h, -1, -1))
+	} else if target == taskV1+"TasksGo" {
+		let st = newLocal(&fb, mir.TInt)
+		emit(&fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{0, 1}, S: "ergo_set_spawn"})
+		let closed = newLabel(&fb)
+		statusIs(&fb, st, 0, closed)
+		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+		label(&fb, closed)
+		failOrDefect(pb, &fb, -1, "tasks.Go")
+	} else if target == taskV1+"Go" {
+		let tt = pb.tab.Types[result]
+		let dt = descOf(&fb, tt.Elem)
+		let de = descOf(&fb, try failOf(pb, tt.Value))
+		let h = newLocal(&fb, result)
+		emit(&fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{0, dt, de}, S: "ergo_task_spawn"})
+		emit(&fb, ins(mir.ORet, -1, h, -1, -1))
+	} else if target == taskV1+"OnExit" {
+		// scope.OnExit (touched for CALL): the action goes on the exit
+		// stack of its caller's frame, which exitFrames brackets.
+		registerExit(&fb, 0)
+		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
+	} else if target == taskV1+"TaskExit" {
+		let ef = try failOf(pb, pb.tab.Types[ps[0]].Value)
+		joinOf(&fb, false, 0)
+		// The contained read: a defect is status 2, never raised here.
+		let (st, r) = statusPair(pb, &fb, ef, "ergo_task_exit_contained", []int{0})
+		// Status 1 is the task's lone typed failure (failOrDefect);
+		// every other status (0 done, 2 defected, 3 stopped, 4 over
+		// steps) is a value ExitOf and OutcomeOf read.
+		let ok = newLabel(&fb)
+		statusIs(&fb, st, 1, ok)
+		failOrDefect(pb, &fb, payloadOf(&fb, r, ef), "task exit")
+		label(&fb, ok)
+		emit(&fb, ins(mir.ORet, -1, st, -1, -1))
+	} else if target == taskV1+"TaskReason" {
+		// ExitOf and OutcomeOf read it only off the defect status (they
+		// read a defect's text through TaskDefect): "".
+		let r = newLocal(&fb, result)
+		emit(&fb, ins(mir.OStr, r, strIndex(pb, ""), -1, -1))
+		emit(&fb, ins(mir.ORet, -1, r, -1, -1))
+	} else if target == taskV1+"TaskDefect" {
+		// The task's defect cell, a handle of the caller's.
+		let d = newLocal(&fb, result)
+		emit(&fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{0}, S: "ergo_task_defect"})
+		emit(&fb, ins(mir.ORet, -1, d, -1, -1))
+	} else if target == taskV1+"TaskValue" {
+		let v = newLocal(&fb, result)
+		emit(&fb, mir.Ins{..ins(mir.OExt, v, -1, -1, -1), Xs: []int{0}, S: "ergo_task_value"})
+		emit(&fb, ins(mir.ORet, -1, v, -1, -1))
+	} else {
+		let ef = if failset.Len() > 1 { try failOf(pb, rowArg(pb, failset)) } else if failset.Len() == 1 { failset[0] } else { -1 }
+		let da = descOf(&fb, pb.tab.Types[ps[0]].Elem)
+		let db = descOf(&fb, pb.tab.Types[result].Elem)
+		let de = descOf(&fb, ef)
+		let tt = mir.TupleOf(&pb.tab, []int{mir.TInt, result, if ef < 0 { mir.TUnit } else { ef }})
+		let r = newLocal(&fb, tt)
+		emit(&fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: []int{da, db, 0, 1, 2, de}, S: "ergo_tasks_transform"})
+		let st = newLocal(&fb, mir.TInt)
+		emit(&fb, ins(mir.OField, st, r, 0, -1))
+		let failed = newLabel(&fb)
+		statusIs(&fb, st, 0, failed)
+		let s = newLocal(&fb, result)
+		emit(&fb, ins(mir.OField, s, r, 1, -1))
+		emit(&fb, ins(mir.ORet, -1, s, -1, -1))
+		label(&fb, failed)
+		let e = if ef < 0 { -1 } else { newLocal(&fb, ef) }
+		if e >= 0 {
+			emit(&fb, ins(mir.OField, e, r, 2, -1))
+		}
+		failOrDefect(pb, &fb, e, "tasks.Transform")
+	}
+	let mut muts = []bool{}
+	for _ in 0..ps.Len()+caps.Len() {
+		muts = muts.Append(false)
+	}
+	mir.Func{..mir.NewFunc(name, ps.Len()+caps.Len(), fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos}
+}
+
+// unbundled is the closure local c as one the runtime calls with its own
+// parameters only: a closure, of c's type, over c and the capability
+// locals caps, that calls c with its arguments and caps (the runtime
+// passes a body no capabilities). c itself when caps is empty.
+func unbundled(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], c int, caps []int) int fails Refused {
+	if caps.Len() == 0 {
+		return c
+	}
+	let ct = pb.tab.Types[fb.locals[c]]
+	let mut key = "nb2.task.unbundled[" + ct.Key
+	for l in caps {
+		key = key + "," + pb.tab.Types[fb.locals[l]].Key
+	}
+	key = key + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let np = 1 + caps.Len() + ct.Params.Len()
+		let mut af = try newFb(pb, fb.pkg, 0, []int{}, np)
+		af.pos = fb.pos
+		let f = newLocal(&af, fb.locals[c])
+		let mut cs = []int{}
+		for l in caps {
+			cs = cs.Append(newLocal(&af, fb.locals[l]))
+		}
+		let mut xs = []int{}
+		for p in ct.Params {
+			xs = xs.Append(newLocal(&af, p))
+		}
+		af.result = ct.Elem
+		af.failset = ct.Variants
+		let d = newLocal(&af, ct.Elem)
+		try fallibleCall(pb, &af, decl, mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: xs.Concat(cs)}, ct.Variants, 0)
+		emit(&af, ins(mir.ORet, -1, if ct.Elem == mir.TUnit { -1 } else { d }, -1, -1))
+		let mut muts = []bool{}
+		for _ in 0..np {
+			muts = muts.Append(false)
+		}
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let a = newLocal(fb, fb.locals[c])
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{c}.Concat(caps)})
+	a
+}
+
+// statusPair calls the runtime symbol sym on xs, which gives the pair
+// (status, failure of type ef; unit for -1): the status local and the
+// pair's. The failure is read from the pair only on the failure edge
+// (payloadOf): on success the runtime writes no failure, so a read (and
+// the counted pass's dup of it) before the status test would take words
+// nothing wrote (touched for CALL).
+func statusPair(pb mut Pb, fb mut Fb, ef int, sym string, xs []int) (int, int) {
+	let tt = mir.TupleOf(&pb.tab, []int{mir.TInt, if ef < 0 { mir.TUnit } else { ef }})
+	let r = newLocal(fb, tt)
+	emit(fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: xs, S: sym})
+	let st = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OField, st, r, 0, -1))
+	(st, r)
+}
+
+// payloadOf is the failure of the pair r statusPair gave, read on its
+// failure edge; -1 when ef is -1 (no failure type).
+func payloadOf(fb mut Fb, r int, ef int) int {
+	if ef < 0 {
+		return -1
+	}
+	let e = newLocal(fb, ef)
+	emit(fb, ins(mir.OField, e, r, 1, -1))
+	e
+}
+
+// failOrDefect fails with the function's first failure: the value e, or
+// a zero record when e is -1 (tasks.Closed holds no fields); a function
+// with no failure has a status the runtime never gives, a defect.
+func failOrDefect(pb mut Pb, fb mut Fb, e int, what string) {
+	if fb.failset.Len() == 0 {
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(what) gave a failure its row does not hold"), -1, -1))
+		return
+	}
+	if e < 0 {
+		failWith(fb, fb.failset[0], 0)
+		return
+	}
+	emit(fb, ins(mir.OFail, -1, e, 0, -1))
+}
+
+// joinOf waits until the Task (or, when set, every member of the Set)
+// held by local h has ended: ergo_task_join, ergo_set_join.
+func joinOf(fb mut Fb, set bool, h int) {
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: if set { "ergo_set_join" } else { "ergo_task_join" }})
+}
+
+// tasksStopStd is the cut-down std TaskStopStopsAParkedTask mounts, by
+// path: the prelude's Closer and Task (Stop and Close), sync.Ref's cell,
+// the queue's Pop, scope.OnExit and task.Go.
+let tasksStopStd = []string{
+	"/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n}\n",
+	"/std/builtin.ergo", "",
+	"/std/sync/sync.ergo", "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tUpdate(f func(v T) T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n",
+	"/std/queue/queue.ergo", "extern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\truntimeOnly(),\n\tPop() T fails Closed,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](capacity int) Queue[T]\n",
+	"/std/scope/scope.ergo", "extern go github.com/cevr/ergo/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R\n",
+	"/std/task/task.ergo", "extern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R) Task[T, E] needs R\n",
+	"/m/ergo.mod", "module m\n",
+	"/m/p.ergo", "import queue\nimport scope\nimport sync\nimport task\n\nfunc park(q queue.Queue[int], seen sync.Ref[int]) int {\n\tscope.OnExit() { seen.Update(func(v int) int { v + 1 }) }\n\tq.Pop() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n}\n\nfunc Main(n int) int {\n\tlet seen = sync.NewRef[int](0)\n\tlet q = queue.New[int](1)\n\tlet done = task.Go() { 5 }\n\tdone.Stop()\n\tfor i in 0..n {\n\t\tlet t = task.Go() { park(q, seen) }\n\t\tif i%2 == 0 {\n\t\t\tt.Stop()\n\t\t} else {\n\t\t\tt.Close()\n\t\t}\n\t}\n\tseen.Get()\n}\n",
+}
+
+// tasksStopRows are the native.externs rows of tasksStopStd.
+let tasksStopRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\n" + "github.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\n" + "github.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n" + "github.com/cevr/ergo/runtime/v1.Ref.Update\tc\tergo_ref_update\th,func(T)T\t\n" + "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\n" + "github.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\n" + "github.com/cevr/ergo/runtime/v1.Queue.Pop\tc\tergo_queue_pop\th\tstatus:ok/Closed,T\n"
+
+// tasksStopRun lowers tasksStopStd's Main and runs Main(n) on the
+// interpreter's run queue: its int result as text, or what stopped it.
+func tasksStopRun(n int) string {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/sync", "/std/queue", "/std/scope", "/std/task", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "mkdir" }
+	}
+	for i in 0..tasksStopStd.Len()/2 {
+		mem.WriteFile(tasksStopStd[2*i], tasksStopStd[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: " + r.Diagnostics[0].Message
+		}
+		let rows = Rows(tasksStopRows) catch { case Refused as rf: return "rows: " + rf.Why }
+		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return "refused: " + rf.Why }
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(n)})
+		if res.Kind != interp.RValue {
+			return "run: " + res.Msg
+		}
+		"\(res.V.N)"
+	}
+}
+
+// TaskStopStopsAParkedTask: x.Stop() and x.Close() of a Task stop it and
+// wait for its end (taskMethod, ergo_task_stop_join), as runtime/v1's
+// Stop does: each of n tasks parked on an empty queue's Pop is woken by
+// its Stop or Close, runs its exit action, and has ended when the Stop
+// returns, so Main reads n; a Stop of a task that already ended returns
+// at once, and the release at the loop's end of a stopped task is a
+// second Stop that returns at once.
+//
+// Kills 'fromcheck-task-stop-lowers-as-a-join' (Stop only joins: the
+// parked task never ends and the run is Go's deadlock report).
+law TaskStopStopsAParkedTask(n uint8) {
+	let k = 1 + int(n%4)
+	tasksStopRun(k) == "\(k)"
+}
+
+// taskMethod is x.name() on a Set or Task handle h of type rt.
+func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, h int, rt int, name string) int fails Refused {
+	let ht = pb.tab.Types[rt]
+	if syntax.Len(ce.Args) != 0 {
+		fail refuse("handle: \(ht.Name).\(name) of \(syntax.Len(ce.Args)) arguments")
+	}
+	let set = strings.HasPrefix(ht.Name, "taskset:")
+	if set && name == "Len" {
+		let d = newLocal(fb, mir.TInt)
+		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{h}, S: "ergo_set_len"})
+		return d
+	}
+	if name == "Stop" || name == "Close" {
+		// Stop and Close stop and wait (runtime/rt's StopBy): a Task's
+		// fiber is stopped and joined (ergo_task_stop_join); a Set closes
+		// its admission, stops every member still running and joins them.
+		if set {
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: "ergo_set_stop"})
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: "ergo_set_stop_members"})
+			joinOf(fb, set, h)
+		} else {
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: "ergo_task_stop_join"})
+		}
+		return unitLocal(fb)
+	}
+	if name != "Wait" {
+		fail refuse("handle: \(ht.Name).\(name) has no runtime operation in nb2")
+	}
+	let ef = try failOf(pb, if set { ht.Elem } else { ht.Value })
+	let result = if set { mir.TUnit } else { ht.Elem }
+	let failset = if ef < 0 { []int{} } else { []int{ef} }
+	let key = "nb2.task.Wait[" + ht.Key + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let mut wf = try newFb(pb, fb.pkg, 0, []int{}, 1)
+		wf.pos = fb.pos
+		let _ = newLocal(&wf, rt)
+		wf.result = result
+		wf.failset = failset
+		joinOf(&wf, set, 0)
+		let (st, r) = statusPair(pb, &wf, ef, if set { "ergo_set_wait" } else { "ergo_task_exit" }, []int{0})
+		let failed = newLabel(&wf)
+		statusIs(&wf, st, 0, failed)
+		if set {
+			emit(&wf, ins(mir.ORet, -1, -1, -1, -1))
+		} else {
+			let v = newLocal(&wf, result)
+			emit(&wf, mir.Ins{..ins(mir.OExt, v, -1, -1, -1), Xs: []int{0}, S: "ergo_task_value"})
+			emit(&wf, ins(mir.ORet, -1, v, -1, -1))
+		}
+		label(&wf, failed)
+		failOrDefect(pb, &wf, payloadOf(&wf, r, ef), ht.Name+".Wait")
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, wf.locals, result, failset, wf.code, wf.labels), MutArgs: []bool{false}, Pos: wf.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let d = newLocal(fb, result)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: []int{h}}, failset, fb.backs.Len())
+	d
+}
+
+// Exit actions (scope.OnExit; touched for MIR, CALL). The OnExit extern
+// lowers to a function that puts its action on the exit stack
+// (ergo_on_exit) of its caller's frame: Go's OnExit registers on the
+// innermost enclosing function, and an OnExit is always a direct call,
+// never a value. exitFrames brackets each function that calls it: the
+// runtime's ergo_exit_enter opens the frame's segment of the stack at
+// entry, and ergo_exit_leave, before each ORet and OFail, runs the
+// segment's actions last registered first and closes it. A defect runs
+// every open segment's actions, innermost first (each tier's own rule:
+// interp.Call, nativert's ergo_exit_unwind).
+
+// registerExit puts the action a (a func() local) on the exit stack of
+// the frame of fb's caller: scope.OnExit's body, and an extern acquiring
+// a handle (an acquire row) once it has it.
+func registerExit(fb mut Fb, a int) {
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{a}, S: "ergo_on_exit"})
+}
+
+// registersExit is whether f is an OnExit body: it calls ergo_on_exit.
+func registersExit(f mir.Func) bool {
+	for x in f.Code {
+		if x.Op == mir.OExt && x.S == "ergo_on_exit" && x.K == 0 {
+			return true
+		}
+	}
+	false
+}
+
+// exitFrames brackets each function of fs that calls an OnExit body.
+func exitFrames(fs []mir.Func) []mir.Func {
+	let mut bodies = []bool{}
+	for f in fs {
+		bodies = bodies.Append(registersExit(f))
+	}
+	let mut out = []mir.Func{}
+	for f in fs {
+		let mut calls = false
+		for x in f.Code {
+			if x.Op == mir.OCall && x.A >= 0 && x.A < bodies.Len() && bodies[x.A] {
+				calls = true
+			}
+		}
+		if !calls {
+			out = out.Append(f)
+			continue
+		}
+		let mark = func(s string) mir.Ins { mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: s} }
+		let mut code = []mir.Ins{mark("ergo_exit_enter")}
+		for x in f.Code {
+			if x.Op == mir.ORet || x.Op == mir.OFail {
+				// The leave goes before mutsBack's read-back of the shared
+				// mut parameters (ORefLoad into a parameter): an action's
+				// write to one reaches the caller, as through Go's pointer.
+				let mut at = code.Len()
+				for at > 0 && code[at-1].Op == mir.ORefLoad && code[at-1].D >= 0 && code[at-1].D < f.Params {
+					at = at - 1
+				}
+				code = code[0:at].Append(mark("ergo_exit_leave")).Concat(code[at:code.Len()])
+			}
+			code = code.Append(x)
+		}
+		out = out.Append(mir.Func{..f, Code: code})
+	}
+	out
+}
+
+// TaskExitPreservesOverStepsAndStoppedStatus: TaskExit (std/task's
+// exitOf) returns every non-failure status as a value (0 done, 3
+// stopped, 4 over steps), so OutcomeOf and ExitOf can read it, and
+// only status 1 raises the task's typed failure. The interpreter's
+// task cell gives only 0 or 1, so the law lowers a cut-down program
+// calling a concrete TaskExit extern, replaces the wrapper's
+// ergo_task_exit_contained call in its MIR with the pair (status, Odd) and
+// runs the wrapper itself for each status. The drawn code rides in
+// the failure payload, so the failure edge is checked by value at
+// every seed, not only that it fails.
+//
+// Kills 'fromcheck-task-exit-clobbers-oversteps' (TaskExit returns
+// 0 only on status 0 and fails every other status, turning a stop
+// or an exhausted step budget into a zeroed typed failure).
+law TaskExitPreservesOverStepsAndStoppedStatus(code int8) {
+	let errN = 100 + int(code)
+	let (prog, fi, why) = taskExitProg()
+	assert why == ""
+	if fi < 0 {
+		return false
+	}
+	let mut ok = true
+	for st in []int{0, 3, 4} {
+		let (kind, v, _) = taskExitRun(prog, fi, st, errN)
+		if kind != interp.RValue || v != st {
+			ok = false
+		}
+	}
+	let (kind, _, fn) = taskExitRun(prog, fi, 1, errN)
+	ok && kind == interp.RFail && fn == errN
+}
+
+func taskExitNoProg() mir.Program {
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: -1, Globals: []int{}, Inits: []int{}}
+}
+
+// taskExitProg lowers a cut-down program (a prelude Task stub and one
+// concrete TaskExit extern Probe calls) over a memory std, and finds
+// the lowered TaskExit wrapper: its program, its index, or why not.
+func taskExitProg() (mir.Program, int, string) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (taskExitNoProg(), -1, "mkdir") }
+	}
+	let paths = []string{"/std/prelude.ergo", "/std/builtin.ergo", "/m/ergo.mod", "/m/p.ergo"}
+	let texts = []string{
+		"type Closer {\n\town Close(),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n}\n",
+		"",
+		"module m\n",
+		"type Odd { N int }\n\nextern go github.com/cevr/ergo/runtime/v1.TaskExit func exitOf(t Task[int, Odd]) int fails Odd\n\nfunc Probe(t own Task[int, Odd]) int fails Odd { exitOf(t) }\n\nfunc Main(argc int) int { argc }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (taskExitNoProg(), -1, "write") }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (taskExitNoProg(), -1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (taskExitNoProg(), -1, "check") }
+		if !r.Checked {
+			return (taskExitNoProg(), -1, "check: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Probe", []nativert.Row{}) catch { case Refused as rf: return (taskExitNoProg(), -1, "refused: " + rf.Why) }
+		let ssa = mir.ProgramToSSA(prog)
+		for vi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, vi)
+			if errs.Len() > 0 {
+				return (taskExitNoProg(), -1, "verify: " + errs[0])
+			}
+		}
+		let wi = taskExitWrapper(prog)
+		if wi < 0 {
+			return (taskExitNoProg(), -1, "wrapper")
+		}
+		(prog, wi, "")
+	}
+}
+
+// taskExitWrapper is the index of prog's lowered TaskExit extern
+// function, the one whose name spells exitOf.
+func taskExitWrapper(prog mir.Program) int {
+	for i, f in prog.Funcs {
+		if strings.Contains(f.Name, "exitOf") {
+			return i
+		}
+	}
+	-1
+}
+
+// taskExitRun runs prog's TaskExit wrapper at fi with ergo_task_exit_contained
+// stubbed to the pair (status, Odd{N: errN}): the wrapper's result
+// kind, its returned int (or -1) and its failure's N (or -1).
+func taskExitRun(prog mir.Program, fi int, status int, errN int) (int, int, int) {
+	let f = prog.Funcs[fi]
+	let mut r = -1
+	for x in f.Code {
+		if x.Op == mir.OExt && x.S == "ergo_task_exit_contained" {
+			r = x.D
+		}
+	}
+	if r < 0 || r >= f.Locals.Len() {
+		return (-1, -1, -1)
+	}
+	let mut ef = mir.TUnit
+	let rt = f.Locals[r]
+	if rt >= 0 && rt < prog.Types.Types.Len() && prog.Types.Types[rt].Fields.Len() > 1 {
+		ef = prog.Types.Types[rt].Fields[1].T
+	}
+	let base = f.Locals.Len()
+	let locals = f.Locals.Concat([]int{mir.TInt, mir.TInt, ef})
+	let codeLocal = base
+	let nLocal = base + 1
+	let errLocal = base + 2
+	let mut code = []mir.Ins{}
+	for x in f.Code {
+		if x.Op == mir.OExt && x.S == "ergo_task_join" {
+			continue
+		}
+		if x.Op == mir.OExt && x.S == "ergo_task_exit_contained" {
+			code = code.Append(mir.Ins{..ins(mir.OConst, codeLocal, -1, -1, -1), K: status})
+			code = code.Append(mir.Ins{..ins(mir.OConst, nLocal, -1, -1, -1), K: errN})
+			code = code.Append(mir.Ins{..ins(mir.ORec, errLocal, -1, -1, -1), Xs: []int{nLocal}})
+			code = code.Append(mir.Ins{..ins(mir.ORec, r, -1, -1, -1), Xs: []int{codeLocal, errLocal}})
+		} else {
+			code = code.Append(x)
+		}
+	}
+	let mut funcs = []mir.Func{}
+	for g in prog.Funcs {
+		funcs = funcs.Append(g)
+	}
+	funcs[fi] = mir.Func{..f, Locals: locals, Code: code}
+	let prog2 = mir.Program{..prog, Funcs: funcs}
+	let mut m = interp.New(prog2, 1000000)
+	let res = interp.Call(&m, fi, []interp.V{interp.IntV(0)})
+	let mut fn = -1
+	if res.V.Xs.Len() > 0 {
+		fn = res.V.Xs[0].N
+	}
+	(res.Kind, res.V.N, fn)
+}

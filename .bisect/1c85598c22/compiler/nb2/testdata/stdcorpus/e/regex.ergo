@@ -1,0 +1,91 @@
+// regex: std/regex's Pattern plan and MapPattern mapper on valid patterns
+// (literals, alternation, classes, quantifiers, named groups) and refused
+// ones (anchors, lookaround, back-references, reversed ranges, duplicate
+// groups), folding the emitted source's length and checksum, the span map
+// that content.VerifySpans accepts, and each diagnostic, into one line.
+import content
+import regex
+import strconv
+
+func mapped(target string, pattern string) content.MappedErgo {
+	regex.MapPattern(content.ContentInput{
+		Target:     target,
+		Origin:     content.FileAsset{Path: "./p.regex", Package: "main"},
+		MediaKind:  "regex",
+		Bytes:      pattern.Bytes(),
+		Companions: []content.CompanionAsset{},
+	})
+}
+
+// checksum folds every byte of s so a wrong byte anywhere changes the line.
+func checksum(s string) int {
+	let mut h = 7
+	for b in s.Bytes() {
+		h = (h*31 + int(b)) % 1000000007
+	}
+	h
+}
+
+func spanText(m content.MappedErgo, pattern string) string {
+	let ok = content.VerifySpans(uint32(m.Source.Len()), uint32(pattern.Len()), []uint32{}, m.Spans.Entries)
+	if !ok {
+		return "badspans"
+	}
+	let mut out = ""
+	for e in m.Spans.Entries {
+		out = out + e.Label + ":" + strconv.FormatInt(int64(e.Generated.Start), 10) + "-" + strconv.FormatInt(int64(e.Generated.End), 10) + "/" + strconv.FormatInt(int64(e.Source.Start), 10) + "-" + strconv.FormatInt(int64(e.Source.End), 10) + ","
+	}
+	out
+}
+
+func diagText(m content.MappedErgo) string {
+	let mut out = ""
+	for d in m.Diags {
+		out = out + d.Code + "@" + strconv.FormatInt(int64(d.Span.Start), 10) + "-" + strconv.FormatInt(int64(d.Span.End), 10) + ":" + d.Message + ";"
+	}
+	out
+}
+
+func valid(target string, pattern string) string {
+	let m = mapped(target, pattern)
+	if m.Diags.Len() > 0 {
+		return "diag:" + diagText(m)
+	}
+	strconv.Itoa(m.Source.Len()) + ": " + strconv.Itoa(checksum(m.Source)) + ": " + strconv.Itoa(m.Spans.Entries.Len()) + ": " + spanText(m, pattern)
+}
+
+func invalid(pattern string) string {
+	let m = mapped("T", pattern)
+	if m.Diags.Len() == 0 {
+		return "accepted:" + strconv.Itoa(checksum(m.Source))
+	}
+	diagText(m)
+}
+
+func Main(argc int) string {
+	let plan = regex.Pattern("(?<Year>[0-9]{4})-(?<Month>[0-9]{2})")
+	let viaPlan = plan.Mapper(content.ContentInput{
+		Target:     "Date",
+		Origin:     content.FileAsset{Path: "./d.regex", Package: "main"},
+		MediaKind:  plan.MediaKind,
+		Bytes:      plan.Bytes,
+		Companions: plan.Companions,
+	})
+	let empty = mapped("T", "")
+	let literal = valid("Literal", "abc")
+	let choice = valid("Choice", "cat|dog|bird")
+	let classes = valid("Digits", "[0-9]+|-?[a-z A-Z_]*")
+	let groups = valid("Groups", "(?<Year>[0-9]{4})-(?<Month>[0-9]{2})(-(?<Day>[0-9]{2}))?")
+	let repeats = valid("Repeats", "a?b*c+d{2,4}e{1}f{0}")
+	let unicode = valid("Unicode", "[\u00e9a-z]+|界")
+	let badTarget = mapped("1bad", "a+")
+	let anchors = invalid("a^bc")
+	let detained = invalid("ab$c")
+	let lookahead = invalid("(?=a)")
+	let backref = invalid("\\1")
+	let reversed = invalid("[z-a]")
+	let duplicate = invalid("(?<X>a)(?<X>b)")
+	let named = invalid("(?P<Name>a)")
+	let badClass = invalid("[[:alpha:]]")
+	"\(plan.MediaKind)|\(plan.Bytes.Text())|\(plan.Companions.Len())|\(strconv.Itoa(viaPlan.Source.Len()))|\(strconv.Itoa(checksum(viaPlan.Source)))|\(strconv.Itoa(empty.Source.Len()))|\(empty.Diags.Len())|\(literal)|\(choice)|\(classes)|\(groups)|\(repeats)|\(unicode)|\(diagText(badTarget))|\(anchors)|\(detained)|\(lookahead)|\(backref)|\(reversed)|\(duplicate)|\(named)|\(badClass)\n"
+}

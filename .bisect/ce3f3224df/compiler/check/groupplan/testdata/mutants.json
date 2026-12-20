@@ -1,0 +1,101 @@
+{
+ "about": "Mutants of compiler/check/groupplan, the identity-blind law-gated group call-site planner (MEMO-W1-GROUPPLAN). A planner that admits a call its rules refuse skips work the callee would have done, so each admission mutant is killed by the law GroupPlanAdmitsOnlyLawedAndValueFreeReads on synthetic two-package programs (a frame package and its caller); the rediscovery mutant is killed by GroupPlanWorkIsLinear.",
+ "mutants": [
+  {
+   "name": "groupplan-drops-law-gate",
+   "origin": "MEMO-W1-GROUPPLAN r1",
+   "file": "compiler/check/groupplan/groupplan.ergo",
+   "decl": "protoOf",
+   "from": "\t\tif groupShape(frame.S, frame.K, g, frame.Name, false) && lawed(adj, frame.K, i) {\n",
+   "to": "\t\tif groupShape(frame.S, frame.K, g, frame.Name, false) && true {\n",
+   "rule": "A group form no top-level law of its package reaches is no protocol: nothing is planned through it.",
+   "killers": [
+    "compiler/check/groupplan:law:GroupPlanAdmitsOnlyLawedAndValueFreeReads"
+   ]
+  },
+  {
+   "name": "groupplan-bys-the-shallow-parts",
+   "origin": "MEMO-W1-GROUPPLAN r1",
+   "file": "compiler/check/groupplan/groupplan.ergo",
+   "decl": "wholePart",
+   "from": "\t\t\treturn option.Some{Value: Part{Arg: j, Path: \"\", By: false}}\n",
+   "to": "\t\t\treturn option.Some{Value: Part{Arg: j, Path: \"\", By: true}}\n",
+   "rule": "A part whose type compares with == stays shallow and goes through the group form, not groupBy.",
+   "killers": [
+    "compiler/check/groupplan:law:GroupPlanAdmitsOnlyLawedAndValueFreeReads"
+   ]
+  },
+  {
+   "name": "groupplan-keeps-unread-arguments",
+   "origin": "MEMO-W1-GROUPPLAN r1",
+   "file": "compiler/check/groupplan/groupplan.ergo",
+   "decl": "planArgs",
+   "from": "\t\tif foot.Mode == readfoot.ReadNone {\n",
+   "to": "\t\tif foot.Mode == readfoot.ReadAll {\n",
+   "rule": "An argument the callee never reads is omitted from the compared parts.",
+   "killers": [
+    "compiler/check/groupplan:law:GroupPlanAdmitsOnlyLawedAndValueFreeReads"
+   ]
+  },
+  {
+   "name": "groupplan-admits-function-leaves",
+   "origin": "MEMO-W1-GROUPPLAN r1",
+   "file": "compiler/check/groupplan/groupplan.ergo",
+   "decl": "projectParts",
+   "from": "\t\t\tif !okLeaf || !equatableBy(ls, lk, lt) {\n",
+   "to": "\t\t\tif !okLeaf {\n",
+   "rule": "A projected record part is kept only when every read leaf is equatable and value-free; a function leaf refuses the call.",
+   "killers": [
+    "compiler/check/groupplan:law:GroupPlanAdmitsOnlyLawedAndValueFreeReads"
+   ]
+  },
+  {
+   "name": "groupplan-admits-own-package-callees",
+   "origin": "MEMO-W1-GROUPPLAN r1",
+   "file": "compiler/check/groupplan/groupplan.ergo",
+   "decl": "classify",
+   "from": "\tif cpath == frame.Path {\n\t\treturn Site{..base2, Reason: \"callee-in-frame-package\"}\n\t}\n",
+   "to": "\tif cpath == frame.Path {\n\t}\n",
+   "rule": "A callee declared in the frame's own package is a primitive of the protocol, never a planned component call.",
+   "killers": [
+    "compiler/check/groupplan:law:GroupPlanAdmitsOnlyLawedAndValueFreeReads"
+   ]
+  },
+  {
+   "name": "groupplan-forgets-frame-name-check",
+   "origin": "MEMO-W1-GROUPPLAN r1",
+   "file": "compiler/check/groupplan/groupplan.ergo",
+   "decl": "classify",
+   "from": "\tif syntax.KindOf(tr, arg0) != syntax.KIdent {\n\t\treturn Site{..base2, Reason: \"frame-argument-not-a-name\"}\n\t}\n",
+   "to": "\tif syntax.KindOf(tr, arg0) != syntax.KIdent {\n\t}\n",
+   "rule": "The frame argument must be a plain name; a selection or a call is no group.",
+   "killers": [
+    "compiler/check/groupplan:law:GroupPlanAdmitsOnlyLawedAndValueFreeReads"
+   ]
+  },
+  {
+   "name": "groupplan-admits-trailing-blocks",
+   "origin": "MEMO-W1-GROUPPLAN r1",
+   "file": "compiler/check/groupplan/groupplan.ergo",
+   "decl": "classify",
+   "from": "\tcase option.Some{Value: _}:\n\t\treturn Site{..base, Callee: ownIdx, Reason: \"trailing-block\"}\n",
+   "to": "\tcase option.Some{Value: _}:\n",
+   "rule": "A call with a trailing block is no component call: the block is an argument the group form cannot hold.",
+   "killers": [
+    "compiler/check/groupplan:law:GroupPlanAdmitsOnlyLawedAndValueFreeReads"
+   ]
+  },
+  {
+   "name": "groupplan-rediscovers-per-site",
+   "origin": "MEMO-W1-GROUPPLAN r1",
+   "file": "compiler/check/groupplan/groupplan.ergo",
+   "decl": "protoOf",
+   "from": "\tcase option.Some{Value: p}:\n\t\treturn p\n",
+   "to": "\tcase option.Some{Value: p}:\n\t\tst.visits = st.visits + st.decls\n\t\treturn p\n",
+   "rule": "A frame origin's protocol is discovered once and cached; planning is linear in calls plus declarations.",
+   "killers": [
+    "compiler/check/groupplan:law:GroupPlanWorkIsLinear"
+   ]
+  }
+ ]
+}

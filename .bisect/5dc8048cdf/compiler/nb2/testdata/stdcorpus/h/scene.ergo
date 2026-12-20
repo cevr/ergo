@@ -1,0 +1,83 @@
+// scene: the paint list (ui/scene) through every public writer: fill,
+// border, a box with and without a line, nested clips (and an unclip with
+// none open), a glyph run growing its rectangle (and a glyph with no run
+// last), an image op with its source part, Copy of every kind into an
+// empty scene, the damage Bounds, Same and Diff of two lists, and Reset
+// keeping none of the ops.
+
+import strconv
+import ui/scene
+
+func radii(s scene.Scene, i int) string {
+	"\(s.Radii[4*i])/\(s.Radii[4*i+1])/\(s.Radii[4*i+2])/\(s.Radii[4*i+3])"
+}
+
+func show(s scene.Scene, i int) string {
+	"\n\(i):\(s.Kind[i]):\(s.X[i]),\(s.Y[i]),\(s.W[i]),\(s.H[i]):\(s.Color[i]):\(s.Line[i]):\(radii(s, i)):\(s.A[i])-\(s.B[i])"
+}
+
+func rect(r scene.Rect) string {
+	":\(r.X0),\(r.Y0),\(r.X1),\(r.Y1)"
+}
+
+func Main(argc int) string {
+	let mut s = scene.New(0x10203040)
+	let mut out = "empty:\(scene.Len(s)):" + strconv.Itoa(argc)
+	scene.Fill(&s, 1, 2, 30, 40, 0, 0x11223344)
+	scene.Border(&s, 1.5, 2.5, 10, 12, 3, 1, 0x55667788)
+	scene.Box(&s, 0, 0, 20, 10, 0, 0, 0, 0, 0xff0000ff, 0, 0)
+	scene.Box(&s, 20, 10, 30, 20, 2, 3, 4, 5, 0x00ff00ff, 2, 0x000000ff)
+	scene.Unclip(&s)
+	scene.Clip(&s, 0, 0, 50, 50)
+	scene.Clip(&s, 5.5, 5, 20, 20)
+	scene.Fill(&s, 6, 6, 3, 3, 1, 0xffffffff)
+	scene.Unclip(&s)
+	scene.Unclip(&s)
+	scene.Unclip(&s)
+	scene.Run(&s, 0xffffffff)
+	scene.Glyph(&s, 3, 4, 0, 0, 8, 9)
+	scene.Glyph(&s, 20, 4, 8, 0, 8, 9)
+	scene.Glyph(&s, 100, 100, 0, 0, 8, 9)
+	scene.Fill(&s, 0, 0, 1, 1, 0, 0)
+	scene.Glyph(&s, 7, 8, 0, 0, 1, 1)
+	scene.DrawImage(&s, 1, 0.5, 1.5, 2, 1, 5.5, 6.5, 4, 2)
+	out = out + "\nlen:\(scene.Len(s)):\(s.Clear)"
+	for i in 0..scene.Len(s) {
+		out = out + show(s, i)
+	}
+	let first = scene.Bounds(s, 0)
+	let last = scene.Bounds(s, scene.Len(s)-1)
+	out = out + "\nbounds:" + rect(first) + rect(last)
+	let mut t = scene.New(0)
+	for i in 0..scene.Len(s) {
+		scene.Copy(&t, s, i)
+	}
+	let mut same = scene.Len(t) == scene.Len(s)
+	for i in 0..scene.Len(s) {
+		same = same && scene.Same(s, i, t, i)
+	}
+	let tail = scene.Len(t) - 1
+	out = out + "\ncopy:\(scene.Len(t)):\(same):\(t.X[tail]),\(t.SX[t.B[tail]])"
+	let mut u = scene.New(0x10203040)
+	scene.Fill(&u, 0, 0, 10, 10, 0, 0xffffffff)
+	let mut d = scene.NoDamage()
+	scene.Diff(&d, s, u)
+	out = out + "\ndiff:\(d.Whole):\(d.Rects.Len())"
+	for r in d.Rects {
+		out = out + rect(r)
+	}
+	let mut v = scene.New(0x10203040)
+	for i in 0..scene.Len(s) {
+		scene.Copy(&v, s, i)
+	}
+	scene.Fill(&v, 2, 2, 8, 8, 0, 0xff00ffff)
+	let mut d2 = scene.NoDamage()
+	scene.Diff(&d2, s, v)
+	out = out + "\nsamecopy:\(d2.Whole):\(d2.Rects.Len())"
+	for r in d2.Rects {
+		out = out + rect(r)
+	}
+	scene.Reset(&s, 0xaabbccdd)
+	out = out + "\nreset:\(scene.Len(s)):\(s.Clear):\(scene.Len(v))"
+	out
+}

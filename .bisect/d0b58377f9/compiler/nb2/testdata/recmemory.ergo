@@ -1,0 +1,27 @@
+// std/fstest's Memory keeps a file's parts as a list (parts holds itself
+// through Part.Before): files written, appended to and read back.
+import fs
+import fstest
+
+func Main(argc int) string {
+	let m = fstest.NewMemory()
+	m.MkdirAll("/d") catch {
+	case fs.Denied, fs.Failed:
+		return "mkdir failed\n"
+	}
+	m.WriteFile("/d/a.txt", "one \(argc)") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return "write failed\n"
+	}
+	let got = m.ReadFile("/d/a.txt") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return "read failed\n"
+	}
+	let missing = m.ReadFile("/d/b.txt") catch {
+	case fs.NotFound:
+		"none"
+	case fs.Denied, fs.Failed:
+		"failed"
+	}
+	got + " " + missing + "\n"
+}

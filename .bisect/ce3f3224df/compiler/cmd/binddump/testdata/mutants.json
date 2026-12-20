@@ -1,0 +1,22 @@
+{
+  "about": "Mutants of compiler/cmd/binddump (DUMPS-PASS-MAPPED-UNITS). Under CRUNCH (common.md, 2026-11-23) the ledger is named, not run: not-run-crunch.",
+  "mutants": [
+    {
+      "name": "binddump-drops-mapped-units",
+      "origin": "wf10 DUMPS-PASS-MAPPED-UNITS",
+      "file": "compiler/cmd/binddump/main.ergo",
+      "decl": "bindPackage",
+      "from": "\t\t(modcheck.ExpandUnit(load.Unit{Tab: btab, Files: read0, Paths: absPaths, Path: rp, Dir: absDir}, srcs, std, mu).Unit.Files, mu)\n",
+      "to": "\t\t(modcheck.ExpandUnit(load.Unit{Tab: btab, Files: read0, Paths: absPaths, Path: rp, Dir: absDir}, srcs, std, mu[0:0]).Unit.Files, mu[0:0])\n",
+      "rule": "bindPackage maps imported file assets, passes them to modcheck.ExpandUnit, and passes them to program so generated declarations and asset symbols bind.",
+      "killers": [
+        "compiler/cmd/binddump:law:MappedAssetAndDerivedPackageBind"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/cmd/binddump:law:MappedAssetAndDerivedPackageBind"
+        ]
+      }
+    }
+  ]
+}

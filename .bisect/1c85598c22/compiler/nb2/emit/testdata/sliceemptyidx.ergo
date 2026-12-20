@@ -1,0 +1,6 @@
+// Adversarial oracle: empty slice index at 0 (len == 0).
+func Main(argc int) int {
+	let xs = []int{}
+	let i = xs.Len() + argc - 1
+	xs[i]
+}

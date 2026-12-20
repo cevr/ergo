@@ -1,0 +1,638 @@
+// The native bodies of the host's externs (docs/specs/sql-native.md,
+// Driver Seam): on the native route a pool is a hostnativePool, the
+// sessions of an Engine pooled in Ergo as database/sql pools Go's
+// connections, and the transactions begun on it by id, as
+// runtime/v1/sql.SQLPool keeps them. host.ergo does not change: Open,
+// Exec and the rest call the same externs on both routes.
+
+import option
+import os
+import strconv
+import sync
+
+// Engine opens sessions to one kind of database. The engines Open knows
+// by name are the ones std links; any other is passed as a value to
+// Pooled. An operation writes no capability row (a provider's
+// requirements are captured when it is built), so an engine over the
+// host takes Ambient where it is made, as os.NewHost does, and a scripted
+// engine needs none.
+// law-exempt: an engine is a database; HostRowsAgreeWithGoOnAScriptedEngine holds the pool over a scripted one.
+type Engine {
+	Connect(dsn string) Session fails Fault,
+}
+
+// Session is one connection to the database.
+// law-exempt: as Engine's.
+type Session {
+	Exec(stmt string, args []Value) Result fails Fault,
+	Query(stmt string, args []Value) []Row fails Fault,
+	Begin() fails Fault,
+	Commit() fails Fault,
+	Rollback(),
+	Alive() bool,
+	Close(),
+}
+
+// Fault is an engine's failure: the HostError a Dialect reads, whether
+// the handle had ended, and whether the session can no longer be used.
+type Fault { Error HostError, Closed bool, Broken bool }
+
+// Pooled is the pool of e's sessions at dsn, its errors read by dialect:
+// a DB like Host, on both routes. It connects one session first, so a
+// database that cannot be reached fails here, as Go's Open and Ping do.
+// The authority to reach the database is e's, taken when e was made.
+func Pooled(e Engine, dsn string, dialect Dialect) Pool fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
+	let p = hostnativeOver(e, dsn) catch {
+	case hostFailure as f:
+		try raise[hostnativePool](read(dialect, f))
+	}
+	Pool{p: p, dialect: dialect}
+}
+
+// Pool is a pool of an Engine's sessions: Pooled makes one.
+// law-exempt: its statements are the bodies HostRowsAgreeWithGoOnAScriptedEngine holds, read as Host reads the host's.
+type Pool { p hostnativePool, dialect Dialect } implements DB
+
+func Exec(p Pool, stmt string, args []Value) Result fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
+	let r = p.p.execBody(stmt, toHost(args)) catch {
+	case hostFailure as e:
+		try raise[hostResult](read(p.dialect, e))
+	}
+	Result{Affected: r.Affected}
+}
+
+func Query(p Pool, stmt string, args []Value) []Row fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
+	let r = p.p.queryBody(stmt, toHost(args)) catch {
+	case hostFailure as e:
+		try raise[hostResult](read(p.dialect, e))
+	}
+	fromHost(r)
+}
+
+func Begin(p Pool) Conn fails Serialization | Deadlock | Timeout | Closed | Other {
+	let id = p.p.beginBody() catch {
+	case hostFailure as e:
+		try control[int64](read(p.dialect, e))
+	}
+	hostnativeTx{pool: p, id: id}
+}
+
+// hostnativeTx is a transaction of a Pool, by its id.
+type hostnativeTx { pool Pool, id int64 } implements Conn
+
+func Exec(t hostnativeTx, stmt string, args []Value) Result fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
+	let r = t.pool.p.txExecBody(t.id, stmt, toHost(args)) catch {
+	case hostFailure as e:
+		try raise[hostResult](read(t.pool.dialect, e))
+	}
+	Result{Affected: r.Affected}
+}
+
+func Query(t hostnativeTx, stmt string, args []Value) []Row fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
+	let r = t.pool.p.txQueryBody(t.id, stmt, toHost(args)) catch {
+	case hostFailure as e:
+		try raise[hostResult](read(t.pool.dialect, e))
+	}
+	fromHost(r)
+}
+
+func Commit(t hostnativeTx) fails Unique | Serialization | Deadlock | Timeout | Closed | Other {
+	t.pool.p.commitBody(t.id) catch {
+	case hostFailure as e:
+		let _ = try raise[bool](read(t.pool.dialect, e))
+	}
+}
+
+func Rollback(t hostnativeTx) { t.pool.p.rollbackBody(t.id) }
+
+func Savepoint(t hostnativeTx, name string) fails Timeout | Closed | Other { try t.savepoint("SAVEPOINT " + name) }
+
+func Release(t hostnativeTx, name string) fails Timeout | Closed | Other { try t.savepoint("RELEASE SAVEPOINT " + name) }
+
+func RollbackTo(t hostnativeTx, name string) fails Timeout | Closed | Other { try t.savepoint("ROLLBACK TO SAVEPOINT " + name) }
+
+// savepoint runs a savepoint statement on t's session.
+func savepoint(t hostnativeTx, stmt string) fails Timeout | Closed | Other {
+	let _ = t.pool.p.txExecBody(t.id, stmt, []hostArg{}) catch {
+	case hostFailure as e:
+		try control[hostResult](read(t.pool.dialect, e))
+	}
+}
+
+// hostnativePool is runtime/v1/sql.SQLPool on the native route: the idle
+// sessions (at most hostnativeIdleMax, as database/sql's default
+// MaxIdleConns), the engine and dsn a new one connects with, and the
+// transactions begun and not ended, by id. Each copy is the same pool:
+// its state is in Refs.
+type hostnativePool { engine Engine, dsn string, idle sync.Ref[[]Session], txs sync.Ref[hostnativeTable] }
+
+// hostnativeTable is SQLPool's next and txs: the last id given and the
+// session each open transaction holds.
+type hostnativeTable { next int64, open []hostnativeHeld }
+
+type hostnativeHeld { id int64, s Session }
+
+let hostnativeIdleMax = 2
+
+// HostRowsAgreeWithGoOnAScriptedEngine: each drawn step (exec, query,
+// begin, and exec, query, commit and rollback of a transaction by id, the
+// ids 0 to 3) run through the bodies over a scripted Engine gives the
+// same hostResult, the same transaction id and the same hostFailure
+// fields as runtime/v1/sql gives over a driver that answers the same
+// script, and an unknown driver fails with database/sql's text. Go's side
+// is hostnativeModel, which transcribes sql.go case by case (each case
+// names its lines); a law holds no Ambient, so it cannot open a
+// database/sql pool, and agreement with a real driver stays with
+// runtime/v1/sql's Go tests. The script answers each statement with the
+// next byte of ops.
+law HostRowsAgreeWithGoOnAScriptedEngine(ops []uint8) {
+	let e = hostnativeScript{ops: ops, step: sync.NewRef[int](0)}
+	let p = hostnativeOver(e, "script") catch {
+	case hostFailure:
+		return false
+	}
+	let name = "engine\(ops.Len())"
+	// database/sql/sql.go, Open: fmt.Errorf("sql: unknown driver %q (forgotten import?)", driverName)
+	if hostnativeShownFailure(hostnativeUnknown(name)) != "fail  sql: unknown driver \""+name+"\" (forgotten import?) false" {
+		return false
+	}
+	let mut m = hostnativeModel{ops: ops, drawn: 0, next: 0, open: []int64{}}
+	for b in ops {
+		let kind = int(b) % 7
+		let id = int64((int(b) / 7) % 4)
+		let stmt = "s\(b)"
+		let got = p.bodyStep(kind, id, stmt, toHost([]Value{Int{N: int64(b)}, Text{S: stmt}}))
+		if got != m.step(kind, id) {
+			return false
+		}
+	}
+	true
+}
+
+// bodyStep is what the bodies give for a step of kind on id, shown.
+func bodyStep(p hostnativePool, kind int, id int64, stmt string, args []hostArg) string {
+	match kind {
+	case 0:
+		let r = p.execBody(stmt, args) catch {
+		case hostFailure as f:
+			return hostnativeShownFailure(f)
+		}
+		hostnativeShownResult(r)
+	case 1:
+		let r = p.queryBody(stmt, args) catch {
+		case hostFailure as f:
+			return hostnativeShownFailure(f)
+		}
+		hostnativeShownResult(r)
+	case 2:
+		let n = p.beginBody() catch {
+		case hostFailure as f:
+			return hostnativeShownFailure(f)
+		}
+		"id \(n)"
+	case 3:
+		let r = p.txExecBody(id, stmt, args) catch {
+		case hostFailure as f:
+			return hostnativeShownFailure(f)
+		}
+		hostnativeShownResult(r)
+	case 4:
+		let r = p.txQueryBody(id, stmt, args) catch {
+		case hostFailure as f:
+			return hostnativeShownFailure(f)
+		}
+		hostnativeShownResult(r)
+	case 5:
+		p.commitBody(id) catch {
+		case hostFailure as f:
+			return hostnativeShownFailure(f)
+		}
+		"committed"
+	case _:
+		p.rollbackBody(id)
+		"rolled back"
+	}
+}
+
+// hostnativeShownResult is r as the law compares it.
+func hostnativeShownResult(r hostResult) string {
+	let mut out = "affected \(r.Affected) columns"
+	for c in r.Columns {
+		out = out + " " + c
+	}
+	out = out + " cells"
+	for c in r.Cells {
+		out = out + " \(c.Kind):\(c.N):\(c.S)"
+	}
+	out
+}
+
+// hostnativeShownFailure is f as the law compares it.
+func hostnativeShownFailure(f hostFailure) string { "fail \(f.Code) \(f.Message) \(f.Closed)" + f.Constraint }
+
+// hostnativeAnswer is the script's k-th answer: the bytes of ops in turn.
+func hostnativeAnswer(ops []uint8, k int) int {
+	if ops.Len() == 0 {
+		return 1
+	}
+	int(ops[k%ops.Len()])
+}
+
+// hostnativeScriptFault is the driver's error the script gives for the
+// answer b: code with a constraint when it is a unique violation.
+func hostnativeScriptFault(b int, code string) Fault {
+	let constraint = if code == "23505" { "c\(b)" } else { "" }
+	Fault{Error: HostError{Code: code, Constraint: constraint, Message: "refused \(b)"}, Closed: false, Broken: b%10 == 0}
+}
+
+// hostnativeScriptRows is the rows the script gives for the answer b: one
+// row, two when b is odd.
+func hostnativeScriptRows(b int) []Row {
+	let columns = []string{"n", "t"}
+	let first = Row{Columns: columns, Values: []Value{Int{N: int64(b)}, Text{S: "r\(b)"}}}
+	if b%2 == 0 {
+		return []Row{first}
+	}
+	[]Row{first, Row{Columns: columns, Values: []Value{Int{N: int64(b + 1)}, Null}}}
+}
+
+// hostnativeScript is an Engine whose sessions answer from ops, one byte
+// a statement, a begin or a commit, in the order the pool asks them.
+type hostnativeScript { ops []uint8, step sync.Ref[int] } implements Engine
+
+func Connect(s hostnativeScript, _ string) Session fails Fault { hostnativeSession{script: s, live: sync.NewRef[bool](true)} }
+
+// next is the script's next answer.
+func next(s hostnativeScript) int {
+	let k = sync.Modify(s.step, func(k int) (int, int) { (k, k + 1) })
+	hostnativeAnswer(s.ops, k)
+}
+
+// hostnativeSession is a session of a hostnativeScript.
+type hostnativeSession { script hostnativeScript, live sync.Ref[bool] } implements Session
+
+func Exec(s hostnativeSession, _ string, _ []Value) Result fails Fault {
+	let b = s.script.next()
+	if b%5 == 0 {
+		return hostnativeScriptFault(b, "23505")
+	}
+	Result{Affected: int64(b)}
+}
+
+func Query(s hostnativeSession, _ string, _ []Value) []Row fails Fault {
+	let b = s.script.next()
+	if b%5 == 0 {
+		return hostnativeScriptFault(b, "23505")
+	}
+	hostnativeScriptRows(b)
+}
+
+func Begin(s hostnativeSession) fails Fault {
+	let b = s.script.next()
+	if b%7 == 0 {
+		return hostnativeScriptFault(b, "40001")
+	}
+}
+
+func Commit(s hostnativeSession) fails Fault {
+	let b = s.script.next()
+	if b%5 == 0 {
+		return hostnativeScriptFault(b, "40001")
+	}
+}
+
+func Rollback(_ hostnativeSession) {}
+
+func Alive(s hostnativeSession) bool { s.live.Get() }
+
+func Close(s hostnativeSession) { s.live.Set(false) }
+
+// hostnativeModel is runtime/v1/sql over a driver that answers the
+// script: its answers drawn so far, the last id (SQLPool.next) and the
+// open ids (SQLPool.txs).
+type hostnativeModel { ops []uint8, drawn int, next int64, open []int64 }
+
+// draw is the driver's next answer.
+func draw(m mut hostnativeModel) int {
+	let b = hostnativeAnswer(m.ops, m.drawn)
+	m.drawn = m.drawn + 1
+	b
+}
+
+// isOpen is whether id is in SQLPool.txs.
+func isOpen(m hostnativeModel, id int64) bool {
+	for o in m.open {
+		if o == id {
+			return true
+		}
+	}
+	false
+}
+
+// forget removes id from SQLPool.txs (sql.go:247-249, delete(p.txs, id)).
+func forget(m mut hostnativeModel, id int64) {
+	let mut rest = []int64{}
+	for o in m.open {
+		if o != id {
+			rest = rest.Append(o)
+		}
+	}
+	m.open = rest
+}
+
+// hostnativeModelFault is hostError (sql.go:84-110) of the script's
+// error: its SQLState, its constraint field and its text, not Closed.
+func hostnativeModelFault(b int, code string) string {
+	let f = hostnativeScriptFault(b, code)
+	hostnativeShownFailure(hostFailure{Code: f.Error.Code, Constraint: f.Error.Constraint, Message: f.Error.Message, Closed: false})
+}
+
+// hostnativeModelTxDone is p.tx's failure for an id not in p.txs
+// (sql.go:243-245): SQLHostError{Message: dbsql.ErrTxDone.Error(), Closed:
+// true}; database/sql/sql.go: var ErrTxDone = errors.New("sql:
+// transaction has already been committed or rolled back").
+func hostnativeModelTxDone() string {
+	hostnativeShownFailure(hostFailure{Code: "", Constraint: "", Message: "sql: transaction has already been committed or rolled back", Closed: true})
+}
+
+// hostnativeModelExec is exec (sql.go:172-181) of the answer b: hostError of the
+// driver's error, else SQLResult{Affected: RowsAffected()}.
+func hostnativeModelExec(b int) string {
+	if b%5 == 0 {
+		return hostnativeModelFault(b, "23505")
+	}
+	hostnativeShownResult(hostResult{Columns: []string{}, Cells: []hostArg{}, Affected: int64(b)})
+}
+
+// hostnativeModelQuery is query (sql.go:184-207) of the answer b:
+// hostError of the driver's error, else rows.Columns() and each row's
+// cells (cell, sql.go:145-164: int64 Int, string Text, nil Null).
+func hostnativeModelQuery(b int) string {
+	if b%5 == 0 {
+		return hostnativeModelFault(b, "23505")
+	}
+	let zero = hostArg{Kind: 0, N: 0, F: 0.0, B: false, S: "", Data: []byte{}, Sec: 0, Nsec: 0}
+	let mut cells = []hostArg{hostArg{..zero, Kind: 1, N: int64(b)}, hostArg{..zero, Kind: 4, S: "r\(b)"}}
+	if b%2 != 0 {
+		cells = cells.Append(hostArg{..zero, Kind: 1, N: int64(b + 1)}).Append(zero)
+	}
+	hostnativeShownResult(hostResult{Columns: []string{"n", "t"}, Cells: cells, Affected: 0})
+}
+
+// step is what sql.go gives for a step of kind on id, shown.
+func step(m mut hostnativeModel, kind int, id int64) string {
+	match kind {
+	case 0:
+		// sql.go:209-214 SQLExec: exec on the pool.
+		hostnativeModelExec(m.draw())
+	case 1:
+		// sql.go:216-221 SQLQuery: query on the pool.
+		hostnativeModelQuery(m.draw())
+	case 2:
+		// sql.go:223-238 SQLBegin: BeginTx's error as hostError, else
+		// p.next+1, kept in p.txs.
+		let b = m.draw()
+		if b%7 == 0 {
+			return hostnativeModelFault(b, "40001")
+		}
+		m.next = m.next + 1
+		m.open = m.open.Append(m.next)
+		"id \(m.next)"
+	case 3:
+		// sql.go:253-262 SQLTxExec: p.tx(id, false) (sql.go:240-251), then
+		// exec on the transaction.
+		if !m.isOpen(id) {
+			return hostnativeModelTxDone()
+		}
+		hostnativeModelExec(m.draw())
+	case 4:
+		// sql.go:264-274 SQLTxQuery: p.tx(id, false), then query.
+		if !m.isOpen(id) {
+			return hostnativeModelTxDone()
+		}
+		hostnativeModelQuery(m.draw())
+	case 5:
+		// sql.go:276-290 SQLCommit: p.tx(id, true) forgets the id first,
+		// then Commit's error as hostError.
+		if !m.isOpen(id) {
+			return hostnativeModelTxDone()
+		}
+		m.forget(id)
+		let b = m.draw()
+		if b%5 == 0 {
+			return hostnativeModelFault(b, "40001")
+		}
+		"committed"
+	case _:
+		// sql.go:292-301 SQLRollback: forgets an open id and rolls it back;
+		// never fails, an ended id is ignored.
+		m.forget(id)
+		"rolled back"
+	}
+}
+
+// The texts database/sql gives, quoted from its source (Go 1.25,
+// database/sql/sql.go).
+// var ErrTxDone = errors.New("sql: transaction has already been committed or rolled back")
+let hostnativeTxDone = "sql: transaction has already been committed or rolled back"
+
+// hostnativeOver is the pool of e's sessions at dsn, its first session
+// connected and idle (SQLOpen's PingContext).
+func hostnativeOver(e Engine, dsn string) hostnativePool fails hostFailure {
+	let s = e.Connect(dsn) catch {
+	case Fault as f:
+		return hostnativeFailure(f)
+	}
+	hostnativePool{engine: e, dsn: dsn, idle: sync.NewRef[[]Session]([]Session{s}), txs: sync.NewRef[hostnativeTable](hostnativeTable{next: 0, open: []hostnativeHeld{}})}
+}
+
+// hostnativeFailure is f as the host's failure record.
+func hostnativeFailure(f Fault) hostFailure {
+	hostFailure{Code: f.Error.Code, Constraint: f.Error.Constraint, Message: f.Error.Message, Closed: f.Closed}
+}
+
+// hostnativeUnknown is database/sql's failure for a driver no import
+// registered: fmt.Errorf("sql: unknown driver %q (forgotten import?)",
+// driverName) (database/sql/sql.go, Open).
+func hostnativeUnknown(driver string) hostFailure {
+	hostFailure{Code: "", Constraint: "", Message: "sql: unknown driver " + strconv.Quote(driver) + " (forgotten import?)", Closed: false}
+}
+
+// hostnativeOpen is SQLOpen: the pool of the engine named driver at dsn. std
+// links no engine yet, so every name fails as database/sql fails a
+// driver no import registered.
+func hostnativeOpen(driver string, _ string) hostnativePool fails hostFailure needs os.Ambient {
+	hostnativeUnknown(driver)
+}
+
+// take is an idle session that is alive, or a new one.
+func take(p hostnativePool) Session fails hostFailure {
+	let got = sync.Modify(p.idle, func(idle []Session) (Option[Session], []Session) {
+		if idle.Len() == 0 {
+			return (option.None, idle)
+		}
+		(option.Some[Session]{Value: idle[idle.Len()-1]}, idle.Slice(0, idle.Len()-1))
+	})
+	match got {
+	case option.Some as s:
+		if s.Value.Alive() {
+			return s.Value
+		}
+		s.Value.Close()
+		try p.take()
+	case option.None:
+		p.engine.Connect(p.dsn) catch {
+		case Fault as f:
+			return hostnativeFailure(f)
+		}
+	}
+}
+
+// give puts s back idle, or closes it when it is broken or the idle list
+// is full.
+func give(p hostnativePool, s Session, broken bool) {
+	let kept = !broken && s.Alive() && sync.Modify(p.idle, func(idle []Session) (bool, []Session) {
+		if idle.Len() >= hostnativeIdleMax {
+			return (false, idle)
+		}
+		(true, idle.Append(s))
+	})
+	if !kept {
+		s.Close()
+	}
+}
+
+// held is the session of the open transaction id, and forgets it when
+// end is set (SQLPool.tx); an id not open fails Closed with ErrTxDone's
+// text.
+func held(p hostnativePool, id int64, end bool) Session fails hostFailure {
+	let got = sync.Modify(p.txs, func(t hostnativeTable) (Option[Session], hostnativeTable) {
+		let mut found Option[Session] = option.None
+		let mut rest = []hostnativeHeld{}
+		for h in t.open {
+			if h.id == id {
+				found = option.Some[Session]{Value: h.s}
+				if !end {
+					rest = rest.Append(h)
+				}
+			} else {
+				rest = rest.Append(h)
+			}
+		}
+		(found, hostnativeTable{..t, open: rest})
+	})
+	match got {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		hostFailure{Code: "", Constraint: "", Message: hostnativeTxDone, Closed: true}
+	}
+}
+
+// hostnativeExec is stmt run as an exec on s: the count it changed.
+func hostnativeExec(s Session, stmt string, args []hostArg) hostResult fails Fault {
+	let r = try s.Exec(stmt, hostnativeValues(args))
+	hostResult{Columns: []string{}, Cells: []hostArg{}, Affected: r.Affected}
+}
+
+// hostnativeQuery is stmt run as a query on s: its columns and cells, row
+// after row.
+func hostnativeQuery(s Session, stmt string, args []hostArg) hostResult fails Fault {
+	let rows = try s.Query(stmt, hostnativeValues(args))
+	let mut cells = []hostArg{}
+	let mut columns = []string{}
+	for r in rows {
+		columns = r.Columns
+		cells = cells.Concat(toHost(r.Values))
+	}
+	hostResult{Columns: columns, Cells: cells, Affected: 0}
+}
+
+// hostnativeValues is args as Values (goArgs: an unknown kind is Null).
+func hostnativeValues(args []hostArg) []Value {
+	let mut out = []Value{}
+	for a in args {
+		out = out.Append(value(a))
+	}
+	out
+}
+
+// statement runs run on a session of p outside a transaction and gives
+// the session back, discarded when the fault broke it.
+func statement(p hostnativePool, run func(s Session) hostResult fails Fault) hostResult fails hostFailure {
+	let s = try p.take()
+	let r = run(s) catch {
+	case Fault as f:
+		p.give(s, f.Broken)
+		return hostnativeFailure(f)
+	}
+	p.give(s, false)
+	r
+}
+
+// execBody is SQLExec: stmt on any session of p.
+func execBody(p hostnativePool, stmt string, args []hostArg) hostResult fails hostFailure {
+	try p.statement(func(s Session) hostResult fails Fault { try hostnativeExec(s, stmt, args) })
+}
+
+// queryBody is SQLQuery.
+func queryBody(p hostnativePool, stmt string, args []hostArg) hostResult fails hostFailure {
+	try p.statement(func(s Session) hostResult fails Fault { try hostnativeQuery(s, stmt, args) })
+}
+
+// beginBody is SQLBegin: a transaction on one session of p, held until it
+// ends, and its id, one past the last id p gave.
+func beginBody(p hostnativePool) int64 fails hostFailure {
+	let s = try p.take()
+	s.Begin() catch {
+	case Fault as f:
+		p.give(s, f.Broken)
+		return hostnativeFailure(f)
+	}
+	sync.Modify(p.txs, func(t hostnativeTable) (int64, hostnativeTable) {
+		let id = t.next + 1
+		(id, hostnativeTable{next: id, open: t.open.Append(hostnativeHeld{id: id, s: s})})
+	})
+}
+
+// txExecBody is SQLTxExec: stmt on the session of transaction id.
+func txExecBody(p hostnativePool, id int64, stmt string, args []hostArg) hostResult fails hostFailure {
+	let s = try p.held(id, false)
+	hostnativeExec(s, stmt, args) catch {
+	case Fault as f:
+		return hostnativeFailure(f)
+	}
+}
+
+// txQueryBody is SQLTxQuery.
+func txQueryBody(p hostnativePool, id int64, stmt string, args []hostArg) hostResult fails hostFailure {
+	let s = try p.held(id, false)
+	hostnativeQuery(s, stmt, args) catch {
+	case Fault as f:
+		return hostnativeFailure(f)
+	}
+}
+
+// commitBody is SQLCommit: the id ends first, so a Commit that fails
+// ends the transaction too and no Rollback follows it.
+func commitBody(p hostnativePool, id int64) fails hostFailure {
+	let s = try p.held(id, true)
+	s.Commit() catch {
+	case Fault as f:
+		p.give(s, f.Broken)
+		return hostnativeFailure(f)
+	}
+	p.give(s, false)
+}
+
+// rollbackBody is SQLRollback: it never fails; an id that has ended is
+// ignored. A session whose rollback cannot be known is closed, and the
+// server rolls back the transaction of a connection that ends.
+func rollbackBody(p hostnativePool, id int64) {
+	let s = p.held(id, true) catch {
+	case hostFailure:
+		return
+	}
+	s.Rollback()
+	p.give(s, false)
+}

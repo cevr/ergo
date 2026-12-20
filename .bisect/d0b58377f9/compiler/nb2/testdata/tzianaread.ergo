@@ -1,0 +1,27 @@
+// tzianaread: std/tz/iana's own copy of the IANA database read natively
+// (TzdataRelease, TzdataNames and TzdataZone, whose native bodies read the
+// bytes in zones.ergo): the release, the names' count and ends, and
+// America/Toronto's offsets at the two instants either side of its 2026
+// daylight-saving change (07:00 UTC on March 8). nb2agree runs it with
+// -pkg tzianaread=….
+import io
+import time
+import tz
+import tz/iana
+
+func offsetText(o tz.Offset) string { "\(o.Seconds) \(o.DST) \(o.Abbreviation)" }
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let names = iana.Names()
+		io.Stdout.Print("release \(iana.Release())\n")
+		io.Stdout.Print("names \(names.Len()) \(names[0]) \(names[names.Len()-1])\n")
+		let z = iana.Load(iana.New(), "America/Toronto") catch {
+		case tz.UnknownZone:
+			io.Stdout.Print("unknown\n")
+			return
+		}
+		io.Stdout.Print("before \(offsetText(tz.OffsetAt(z, time.Unix(1772953140, 0))))\n")
+		io.Stdout.Print("after \(offsetText(tz.OffsetAt(z, time.Unix(1772953260, 0))))\n")
+	}
+}

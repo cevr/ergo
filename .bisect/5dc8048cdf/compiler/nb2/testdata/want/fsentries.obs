@@ -1,0 +1,17 @@
+exit 0 |Failed R/f file exists
+NotFound R/nope/x
+R/f: Failed R/f invalid argument | R/f | false | file 5 1
+R/d: Failed R/d invalid argument | R/d | false | dir 2 1
+R/l: f | R/f | true | link 1 1
+R/la: R/d | R/d | true | link 57 1
+R/dang: nowhere | NotFound R/dang | true | link 7 1
+R/loop1: loop2 | Failed R/loop1 EvalSymlinks: too many links | true | link 5 1
+R/la/g: Failed R/la/g invalid argument | R/d/g | false | file 1 1
+R/l/x: Failed R/l/x not a directory | Failed R/l/x not a directory | Failed R/l/x not a directory | Failed R/l/x not a directory
+R/nope: NotFound R/nope | NotFound R/nope | NotFound R/nope | NotFound R/nope
+R/d/../f: Failed R/d/../f invalid argument | R/f | false | file 5 1
+R: d=dir 2 1 dang=link 7 1 f=file 5 1 l=link 1 1 la=link 57 1 loop1=link 5 1 loop2=link 5 1  / d=dir dang=link f=file l=link la=link loop1=link loop2=link
+R/d: g=file 1 1  / g=file
+R/f: Failed R/f not a directory / Failed R/f not a directory
+R/nope: NotFound R/nope / NotFound R/nope
+R/la: g=file 1 1  / g=file

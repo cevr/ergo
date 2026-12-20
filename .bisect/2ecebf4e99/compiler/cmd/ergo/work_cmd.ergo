@@ -1,0 +1,102 @@
+import exec
+import filepath
+import fs
+import fstest
+import io
+import strings
+
+// RunWork runs the work program as `ergo work` runs it (cmd/ergo/work.go):
+// the one beside the running executable when there is one there, else the
+// work on PATH, with the arguments after the command. It prints what the
+// program wrote and exits with its status; with no work program it prints
+// the help sentence and exits 1.
+func RunWork(args []string, workDir string, exe string) int needs exec.Runner | io.Stdout | io.Stderr {
+	let beside = workBeside(exe)
+	if beside != "" {
+		let res = exec.Runner.Run(exec.New(beside, args).WithDir(workDir)) catch {
+		case exec.NotFound:
+			return runPathWork(args, workDir)
+		case exec.Denied as dn:
+			io.Stderr.Eprintln("ergo work: " + dn.Name + ": execution denied")
+			return 1
+		case exec.Failed as ff:
+			io.Stderr.Eprintln("ergo work: " + ff.Name + ": " + ff.Reason)
+			return 1
+		}
+		reportWork(res)
+	} else {
+		runPathWork(args, workDir)
+	}
+}
+
+// workBeside is the work program in the folder of the running executable,
+// or "" when exe names no path (an in-process test).
+func workBeside(exe string) string {
+	if !strings.Contains(exe, "/") {
+		return ""
+	}
+	filepath.Join([]string{filepath.Dir(exe), "work"})
+}
+
+// runPathWork runs the work on PATH, or names the build sentence of
+// cmd/ergo/work.go and exits 1 when there is none.
+func runPathWork(args []string, workDir string) int needs exec.Runner | io.Stdout | io.Stderr {
+	let res = exec.Runner.Run(exec.New("work", args).WithDir(workDir)) catch {
+	case exec.NotFound:
+		io.Stderr.Eprintln("ergo work: work is not on PATH; build it with ergo build examples/work/cmd/work -o DIR/work")
+		return 1
+	case exec.Denied as dn:
+		io.Stderr.Eprintln("ergo work: " + dn.Name + ": execution denied")
+		return 1
+	case exec.Failed as ff:
+		io.Stderr.Eprintln("ergo work: " + ff.Name + ": " + ff.Reason)
+		return 1
+	}
+	reportWork(res)
+}
+
+// reportWork prints what the work program wrote and answers its status.
+func reportWork(res exec.Result) int needs io.Stdout | io.Stderr {
+	if res.Stdout != "" {
+		io.Stdout.Print(res.Stdout)
+	}
+	if res.Stderr != "" {
+		io.Stderr.Eprint(res.Stderr)
+	}
+	res.Status
+}
+
+// WorkRunsTheWorkProgramWithItsStatus: `ergo work` runs the work program with
+// the arguments after it, prints what it wrote and exits with its status; on a
+// host with no work program it exits 1 naming work.
+law WorkRunsTheWorkProgramWithItsStatus(status uint8) {
+	let drawn = int(status)
+	let mem = fstest.NewMemory()
+	let mut ran = Map[string, exec.Result]{}
+	ran = ran.Put(exec.Key(exec.New("work", []string{"list"})), exec.Result{Status: drawn, Stdout: "one workspace\n", Stderr: ""})
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: exec.Script{Results: ran},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+		io.Stdin:    io.NewInput(""),
+	} {
+		DispatchExec([]string{"work", "list"}, "/mod", []string{}, MemoryTooling("work:law"))
+	}
+	let printed = code == drawn && rec.Text() == "one workspace\n"
+
+	let absent = io.NewRecorder()
+	let missing = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   absent,
+		io.Stderr:   absent,
+		io.Stdin:    io.NewInput(""),
+	} {
+		DispatchExec([]string{"work", "list"}, "/mod", []string{}, MemoryTooling("work:law"))
+	}
+	printed && missing == 1 && strings.Contains(absent.Text(), "ergo work: work is not on PATH")
+}

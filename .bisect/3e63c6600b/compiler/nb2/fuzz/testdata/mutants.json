@@ -1,0 +1,275 @@
+{
+  "about": "compiler/nb2/fuzz: seeded mir generator, well-formedness verifier, op-removal shrinker, and two-route differential harness against compiler/nb2/emit (unit NB2-FUZZ). Includes three arithmetic mutants (wrong width wrap in compiler/nb2/mir/mir.ergo, swapped non-commutative operands and inverted branch polarity in compiler/nb2/interp/interp.ergo), all killed in-tree by NativeEmitAgreesWithInterpOn1000Seeds, plus generator, verifier, shrinker, SSA, RC, MutArgs, globals, and step-budget termination invariants.",
+  "mutants": [
+    {
+      "name": "nb2-fuzz-mir-wrong-width-wrap",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/mir/mir.ergo",
+      "decl": "Wrap",
+      "from": "\tlet mask = (1 << bitsN) - 1\n",
+      "to": "\tlet mask = (1 << (bitsN - 1)) - 1\n",
+      "rule": "Narrow integer arithmetic wraps to the exact width of the destination type (8, 16, or 32 bits), not width-1 bits.",
+      "killers": ["compiler/nb2/fuzz:NativeEmitAgreesWithInterpOn1000Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-interp-swapped-sub-operands",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "intOp",
+      "from": "\t} else if op == mir.BSub {\n\t\tIntV(x - y)\n",
+      "to": "\t} else if op == mir.BSub {\n\t\tIntV(y - x)\n",
+      "rule": "Non-commutative integer subtraction computes x - y, not y - x.",
+      "killers": ["compiler/nb2/fuzz:NativeEmitAgreesWithInterpOn1000Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-interp-branch-polarity",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/interp/interp.ergo",
+      "decl": "callFrame",
+      "from": "\t\t} else if op == mir.OBranch {\n\t\t\tlet yes = ls[ins.A].N != 0\n",
+      "to": "\t\t} else if op == mir.OBranch {\n\t\t\tlet yes = ls[ins.A].N == 0\n",
+      "rule": "OBranch jumps to label B when condition local A is non-zero and to label C when zero.",
+      "killers": ["compiler/nb2/fuzz:NativeEmitAgreesWithInterpOn1000Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-gen-skips-defects",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/gen.ergo",
+      "decl": "Gen",
+      "from": "\tlet allowDefect = nextN(&r, 8) == 0\n",
+      "to": "\tlet allowDefect = false\n",
+      "rule": "The seeded generator exercises controlled runtime defects across seeds as well as value-returning programs.",
+      "killers": ["compiler/nb2/fuzz:law:GeneratedProgramsVerifyAndRunDeterministically"]
+    },
+    {
+      "name": "nb2-fuzz-verify-skips-def-init",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/verify.ergo",
+      "decl": "verifyFunc",
+      "from": "\tif bag.items.Len() == 0 {\n\t\tcheckDefiniteInit(f, at, &bag)\n\t}\n",
+      "to": "\tif false && bag.items.Len() == 0 {\n\t\tcheckDefiniteInit(f, at, &bag)\n\t}\n",
+      "rule": "Verify rejects any function that reads a local before definite initialization along all paths.",
+      "killers": ["compiler/nb2/fuzz:law:VerifyRejectsBrokenPrograms"]
+    },
+    {
+      "name": "nb2-fuzz-verify-skips-label-check",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/verify.ergo",
+      "decl": "checkLabelRef",
+      "from": "\tif lbl < 0 || lbl >= at.Len() || at[lbl] < 0 {\n",
+      "to": "\tif false && (lbl < 0 || lbl >= at.Len() || at[lbl] < 0) {\n",
+      "rule": "Verify rejects jumps, branches, and failure edges targeting undefined labels.",
+      "killers": ["compiler/nb2/fuzz:law:VerifyRejectsBrokenPrograms"]
+    },
+    {
+      "name": "nb2-fuzz-shrink-returns-unshrunk",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/shrink.ergo",
+      "decl": "Shrink",
+      "from": "\tfor rounds < 64 {\n",
+      "to": "\tfor rounds < 0 {\n",
+      "rule": "Shrink reduces failing mir programs by removing instructions while preserving Verify and failure.",
+      "killers": ["compiler/nb2/fuzz:law:ShrinkReducesFailingProgram"]
+    },
+    {
+      "name": "nb2-fuzz-agree-omits-mir",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/agree.ergo",
+      "decl": "AgreeAt",
+      "from": "\tlet mirText = Format(p)\n\tlet msg = \"seed=\\(seed) size=\\(size) disagree",
+      "to": "\tlet mirText = \"\"\n\tlet msg = \"seed=\\(seed) size=\\(size) disagree",
+      "rule": "AgreeAt includes the formatted MIR text of the failing program in its disagreement report.",
+      "killers": ["compiler/nb2/fuzz:law:AgreeReportsDisagreementWithMirAndReplay"]
+    },
+    {
+      "name": "nb2-fuzz-refusal-counted-as-ok",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/agree.ergo",
+      "decl": "AgreeAt",
+      "from": "\tif b.Kind == RRefused {\n\t\treturn Report{Ok: false, Judged: false, Seed: seed, Size: size, A: a, B: b, Mir: \"\", Replay: replay, Message: \"refused\"}\n\t}\n",
+      "to": "\tif b.Kind == RRefused {\n\t\treturn Report{Ok: true, Judged: true, Seed: seed, Size: size, A: a, B: b, Mir: \"\", Replay: replay, Message: \"refused\"}\n\t}\n",
+      "rule": "A route refusal (NotEmitted) is counted as not judged and never as agreement.",
+      "killers": ["compiler/nb2/fuzz:law:RefusalNeverCountsAsAgreement"]
+    },
+    {
+      "name": "nb2-fuzz-law-assert-branch-skipped",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/laws.ergo",
+      "decl": "emitAssertLaw",
+      "from": "\temitBranch(fg, ok, lOk, lFail)\n",
+      "to": "\temitJump(fg, lOk)\n",
+      "rule": "Self-asserting law programs must branch to ODefect when LHS != RHS rather than skipping the check.",
+      "killers": ["compiler/nb2/fuzz:law:AdmittedLawViolationTrapsWithDefect"]
+    },
+    {
+      "name": "nb2-fuzz-ledger-ignores-missing-law",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/laws.ergo",
+      "decl": "VerifyAdmittedInLedger",
+      "from": "\t\tif !slices.Contains(admitted, name) {\n",
+      "to": "\t\tif false && !slices.Contains(admitted, name) {\n",
+      "rule": "VerifyAdmittedInLedger reports every AdmittedLawNames entry absent from the ergo.laws ledger.",
+      "killers": ["compiler/nb2/fuzz:law:LedgerCheckFindsAdmittedLaws"]
+    },
+    {
+      "name": "nb2-fuzz-verify-skips-mir-verify-for-ssa",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/verify.ergo",
+      "decl": "verifyFunc",
+      "from": "\tif f.SSA {\n\t\tlet ssaErrs = mir.Verify(p, fi)\n",
+      "to": "\tif f.SSA {\n\t\tlet ssaErrs = []string{}\n",
+      "rule": "Verify delegates SSA functions to compiler/nb2/mir.Verify rather than skipping SSA structural and dominance checks.",
+      "killers": ["compiler/nb2/fuzz:law:VerifySSARejectsBrokenSSA"]
+    },
+    {
+      "name": "nb2-fuzz-mir-tossa-skips-setfield-src-rename",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/mir/ssa.ergo",
+      "decl": "renameUses",
+      "from": "\tif updates(i.Op) {\n\t\tr.C = cur[if i.C >= 0 { i.C } else { i.D }]\n\t}\n",
+      "to": "\tif false && updates(i.Op) {\n\t\tr.C = cur[if i.C >= 0 { i.C } else { i.D }]\n\t}\n",
+      "rule": "mir.ToSSA must rewrite OSetField/OSetIndex to read the prior SSA value in C so mir.Verify and interp agree after SSA conversion.",
+      "killers": ["compiler/nb2/fuzz:law:ToSSAVerifiesAndPreservesInterpOn1000Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-rc-insert-noop",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/rc/insert.ergo",
+      "decl": "insertFuncWork",
+      "from": "\tif f.Code.Len() == 0 {\n\t\treturn f\n\t}\n",
+      "to": "\tif true || f.Code.Len() == 0 {\n\t\treturn f\n\t}\n",
+      "rule": "compiler/nb2/rc.Insert must insert Perceus ODup/ODrop ops so interp.CheckRC ends with 0 live heap cells and 0 RC errors.",
+      "killers": ["compiler/nb2/fuzz:law:RCBalancesAndPreservesInterpOn1000Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-mutcall-skips-mutargs-flag",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/calls.ergo",
+      "decl": "GenMutCall",
+      "from": "\tlet fCallee = makeFunc(\"fuzz.mut_step\", 2, cg.locals, mir.TInt, []int{ts.recErr}, cg.code, cg.labels, []bool{true, false})\n",
+      "to": "\tlet fCallee = makeFunc(\"fuzz.mut_step\", 2, cg.locals, mir.TInt, []int{ts.recErr}, cg.code, cg.labels, []bool{false, false})\n",
+      "rule": "GenMutCall marks parameter 0 in MutArgs so copy-in/copy-out mutates the caller's record on both normal return and OFail exit.",
+      "killers": ["compiler/nb2/fuzz:law:MutCallPreSSARCBalances"]
+    },
+    {
+      "name": "nb2-fuzz-verify-skips-setglobal-init-check",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/verify.ergo",
+      "decl": "checkInsTypes",
+      "from": "\t\tif !slices.Contains(p.Inits, fi) {\n",
+      "to": "\t\tif false && !slices.Contains(p.Inits, fi) {\n",
+      "rule": "Verify rejects OSetGlobal instructions outside functions listed in Program.Inits.",
+      "killers": ["compiler/nb2/fuzz:law:VerifyRejectsBrokenGlobals"]
+    },
+    {
+      "name": "nb2-fuzz-globals-reverses-inits",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/globals.ergo",
+      "decl": "buildLinkedGlobalsProgram",
+      "from": "\tmir.Program{Types: tab, Funcs: []mir.Func{fInit0, fInit1, fHelper, fMain}, Strs: strs, Entry: 3, Globals: globals, Inits: []int{0, 1}}\n",
+      "to": "\tmir.Program{Types: tab, Funcs: []mir.Func{fInit0, fInit1, fHelper, fMain}, Strs: strs, Entry: 3, Globals: globals, Inits: []int{1, 0}}\n",
+      "rule": "GenGlobals executes Program.Inits in dependency order [0, 1] so init1 reads values written by init0.",
+      "killers": ["compiler/nb2/fuzz:law:GlobalsVerifyAndPreserveToSSA"]
+    },
+    {
+      "name": "nb2-fuzz-agree-calls-routeb-after-step-budget",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/agree.ergo",
+      "decl": "AgreeAt",
+      "from": "\tif IsStepBudgetExhausted(a) {\n",
+      "to": "\tif false && IsStepBudgetExhausted(a) {\n",
+      "rule": "AgreeAt never invokes routeB (native execution) when routeA exhausts its interpreter step budget.",
+      "killers": ["compiler/nb2/fuzz:law:StepBudgetExhaustedNeverCallsRouteB"]
+    },
+    {
+      "name": "nb2-fuzz-shrink-accepts-infinite-loop",
+      "origin": "wf10 NB2-FUZZ",
+      "file": "compiler/nb2/fuzz/shrink.ergo",
+      "decl": "acceptShrinkCandidate",
+      "from": "\tif origTerminates && IsStepBudgetExhausted(RunInterp(cand)) {\n",
+      "to": "\tif false && origTerminates && IsStepBudgetExhausted(RunInterp(cand)) {\n",
+      "rule": "Shrink never collapses a terminating program (such as seed 78) into a non-terminating loop that exhausts the interpreter step budget.",
+      "killers": ["compiler/nb2/fuzz:law:Seed78TerminatesAndShrinkNeverLoops"]
+    },
+    {
+      "name": "nb2-fuzz-linked-rc-skips-rc-insert",
+      "origin": "wf10 NB2-FUZZ r7",
+      "file": "compiler/nb2/fuzz/native.ergo",
+      "decl": "RunNativeLinkedRC",
+      "from": "\tlet rcp = rc.Insert(p)\n",
+      "to": "\tlet rcp = p\n",
+      "rule": "RunNativeLinkedRC inserts Perceus RC ops before emitting with emit.LinkedRC so heap-allocating seeds end with 0 live blocks.",
+      "killers": ["compiler/nb2/fuzz:NativeLinkedRCAgreesAndLeaksZeroOn100Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-linked-rc-raw-disables-leak-check",
+      "origin": "wf10 NB2-FUZZ r7",
+      "file": "compiler/nb2/fuzz/native.ergo",
+      "decl": "RunNativeLinkedRCRaw",
+      "from": "\tlet image = emit.LinkedRC(p, rt, checkLeak) catch {\n",
+      "to": "\tlet image = emit.LinkedRC(p, rt, false) catch {\n",
+      "rule": "RunNativeLinkedRCRaw forwards checkLeak to emit.LinkedRC so deliberate leaks trip the exit live-blocks check.",
+      "killers": ["compiler/nb2/fuzz:NativeLinkedRCAgreesAndLeaksZeroOn100Seeds"]
+    },
+    {
+      "name": "nb2-fuzz-fromcheck-itoa-for-narrow-uint",
+      "origin": "wf10 DS-A1",
+      "file": "compiler/nb2/fromcheck/expr.ergo",
+      "decl": "textOf",
+      "from": "S: if t.Kind == mir.KUint { \"utoa\" } else { \"itoa\" }",
+      "to": "S: if t.Kind == mir.KUint && t.Width == 8 { \"utoa\" } else { \"itoa\" }",
+      "rule": "String interpolation of every unsigned width uses the unsigned extern, so a narrow value is zero-extended to 64 bits, not sign-extended.",
+      "killers": ["compiler/nb2/fuzz:UnsignedValuesAgreeWithGoOnEveryTier"]
+    },
+    {
+      "name": "nb2-fuzz-emit-inttext-sign-extends-unsigned",
+      "origin": "wf10 DS-A1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "intText",
+      "from": "\tloadTo(*c, e, x, v, 0, size, signed)",
+      "to": "\tloadTo(*c, e, x, v, 0, size, true)",
+      "rule": "intText extends an unsigned value with zeroes (its extern is utoa), never from its sign bit.",
+      "killers": ["compiler/nb2/fuzz:UnsignedValuesAgreeWithGoOnEveryTier"]
+    },
+    {
+      "name": "conv-nb2-fuzz-newrng-checked-uint64",
+      "origin": "wf10 CONV-COMPILER-BITS-A",
+      "file": "compiler/nb2/fuzz/gen.ergo",
+      "decl": "newRng",
+      "from": "\tlet x = bits.Unsigned64(int64(seed)) ^ c\n",
+      "to": "\tlet x = uint64(seed) ^ c\n",
+      "rule": "newRng mixes a signed int seed into uint64 bits with bits.Unsigned64 so negative seeds do not fault.",
+      "killers": ["compiler/nb2/fuzz:law:GenAcceptsNegativeSeed"]
+    },
+    {
+      "name": "srcgen-mapfield-disabled",
+      "origin": "wf10 RIFF-SRCGEN-MAPFIELD-AND-NARROW-MASK r1",
+      "file": "compiler/nb2/fuzz/srcgen.ergo",
+      "decl": "srcGenAliasMutMapField",
+      "from": "\tlet enabled = true\n\t(if enabled { decls }",
+      "to": "\tlet enabled = false\n\t(if enabled { decls }",
+      "rule": "srcGenAliasMut emits record-field Map index writes (rec.m[k] = v) and rec.m.Get(k) reads alongside local map mutations.",
+      "killers": ["compiler/nb2/fuzz:law:SrcGenAliasmutDrawsRecordFieldMapWrite"]
+    },
+    {
+      "name": "srcgen-narrow-mask-disabled",
+      "origin": "wf10 RIFF-SRCGEN-MAPFIELD-AND-NARROW-MASK r1",
+      "file": "compiler/nb2/fuzz/srcgen.ergo",
+      "decl": "narrowMaskSection",
+      "from": "\tlet enabled = true\n\t(if enabled { decl }",
+      "to": "\tlet enabled = false\n\t(if enabled { decl }",
+      "rule": "srcGenUnsigned emits '&' masks over narrowed signed-to-unsigned conversion chains (uint64(uint32(int64Expr)) & mask and uint32(uint16(int32Expr)) & mask) over negative and high-bit inputs.",
+      "killers": ["compiler/nb2/fuzz:law:SrcGenUnsignedDrawsNarrowedSignedMask"]
+    },
+    {
+      "name": "nb2-fuzz-batch-unbatched",
+      "origin": "wf10 NB2-FUZZ-TEST-COST r1",
+      "file": "compiler/nb2/fuzz/unsigned_test.ergo",
+      "decl": "unsignedBatchSize",
+      "from": "let unsignedBatchSize = 36",
+      "to": "let unsignedBatchSize = 1",
+      "rule": "UnsignedValuesAgreeWithGoOnEveryTier compiles and runs all 36 seeds in one batched module so FuzzWorkCountsHold stays within StdLoads <= 2 and BinaryRuns <= 26.",
+      "killers": ["compiler/nb2/fuzz:law:fuzzWorkGuard.FuzzWorkCountsHold"]
+    }
+  ]
+}

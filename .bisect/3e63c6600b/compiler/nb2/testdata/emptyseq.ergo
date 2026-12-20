@@ -1,0 +1,12 @@
+// Zero-length and empty slices: lengths, appends and slices of them.
+func Main(argc int) string {
+	let a = []int{}
+	let mut b []int = []int{}
+	let c = a[0:0]
+	b = b.Append(argc)
+	let d = c.Append(7).Append(8)
+	let e = d[2:2]
+	let s = ""
+	let t = s[0:0] + "z"
+	"\(a.Len()) \(b.Len()) \(c.Len()) \(d.Len()) \(e.Len()) \(t) \(a.Len() == c.Len()) \(s.Len())"
+}

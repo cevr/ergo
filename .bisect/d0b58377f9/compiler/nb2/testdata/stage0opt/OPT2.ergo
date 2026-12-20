@@ -1,0 +1,24 @@
+// stage0opt OPT2/OPT3/MU8b: a union that stays in the program lowers to a
+// Go struct of a tag and payload slots, not an interface of boxes
+// (lower/flatunion.go): the loop builds variants with no box and matches
+// their tag.
+type Shape = Circle{r int} | Square{s int}
+
+func area(v Shape) int {
+	match v {
+	case Circle as c:
+		3 * c.r * c.r
+	case Square as s:
+		s.s * s.s
+	}
+}
+
+func Main(argc int) string {
+	let a = area(Circle{2})
+	let b = area(Square{3})
+	let mut total = 0
+	for i in 0..50 {
+		total = total + area(Circle{i % 5})
+	}
+	if a == 12 && b == 9 && total == 900 { "ok\n" } else { "FAIL \(a) \(b) \(total)\n" }
+}

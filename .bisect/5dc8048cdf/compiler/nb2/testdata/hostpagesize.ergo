@@ -1,0 +1,16 @@
+// package prog
+import io
+import go os
+
+// hostpagesize: Go's os.Getpagesize, the page size std os/host's NewHost
+// reads, on the native route (its c row, ergo_os_pagesize, over the
+// AT_PAGESZ entry of the auxiliary vector). It holds native.laws'
+// os.Getpagesize row (agree:hostpagesize): only a holder of Ambient may
+// call the extern, and no law holds it. Both routes run on the same
+// kernel, so they print the same size.
+func main() needs Ambient {
+	let p = os.Getpagesize()
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("pagesize \(p)\n")
+	}
+}

@@ -1,0 +1,564 @@
+// Members of the package's imports (S3d2): a function or a record field
+// another package of the program declares, typed from that package's own
+// store and signatures, then ported into this package's pool.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+
+// Dep is an imported package as typing reads it: its import path, its
+// bound store (whose interface the importer's binding read, frozen) and
+// what Load made of it, its functions' signatures and its records' fields
+// in its own pool.
+type Dep { Path string, S store.Store, K Pkg }
+
+// WithDeps is k reading deps, the program's imported packages, by path:
+// an import the list does not hold has no members to type. A dep whose
+// let types are not read yet has them typed (WithLetTypes), each as its
+// own package types it, so k reads conf.Total.
+func WithDeps(k Pkg, deps []Dep) Pkg {
+	// A Transform, not appends to a let mut: a Dep entering a mut root
+	// is copied (types.md, Bindings 2), so each importer held a whole
+	// copy of every package it reads (checker memory, WithReachDeps).
+	Pkg{..k, Deps: slices.Transform(deps, func(d Dep) Dep { withLets(d) })}
+}
+
+// withLets is d with its let types read (WithLetTypes) when a whole dep
+// declares lets not typed yet, else d itself.
+func withLets(d Dep) Dep {
+	if d.K.Lets.Len() == 0 && whole(d.K) && hasLets(d.K) {
+		let mut ds = d.S
+		let dk = WithLetTypes(&ds, d.K)
+		return Dep{Path: d.Path, S: ds, K: dk}
+	}
+	d
+}
+
+// WithReachDeps is k with more, the packages its imports read and it does
+// not import, after its deps (one each by path): the types of these it
+// meets through an import (b.F() of type a.A, types.WithReach) have their
+// fields and functions there. Their lets are not typed for k: k names
+// none of them.
+func WithReachDeps(k Pkg, more []Dep) Pkg {
+	// The new ones by index and then a Transform, not appends of each Dep
+	// to a let mut, which copied every reached package (its Pkg and
+	// store) once per importer: checkdump -program reached its memory
+	// bound in ClonePkg under WithReachDeps.
+	let mut keep = []int{}
+	for i, d in more {
+		let mut has = depOf(k, d.Path) >= 0
+		for j in keep {
+			has = has || more[j].Path == d.Path
+		}
+		if !has {
+			keep = keep.Append(i)
+		}
+	}
+	Pkg{..k, Deps: k.Deps.Concat(slices.Transform(keep, func(i int) Dep { more[i] }))}
+}
+
+// whole is whether k still holds its syntax and uses, as Load made it:
+// an Exported one (a streamed dep, whose Lets its art typed) does not.
+func whole(k Pkg) bool { k.Files.Len() > 0 && syntax.NumNodes(k.Files[0].Parsed.Tree) > 0 }
+
+// hasLets is whether k declares a package let.
+func hasLets(k Pkg) bool {
+	let (lets, _) = packageLets(k)
+	lets.Len() > 0
+}
+
+// depOf is the index in k.Deps of the package at path, -1 when none is.
+func depOf(k Pkg, path string) int {
+	for i, d in k.Deps {
+		if d.Path == path {
+			return i
+		}
+	}
+	-1
+}
+
+// foreignAt is the index in k's foreign table of the type name declares
+// in the package at path (the prelude, the universe or a Go import), -1
+// when the table does not hold it.
+func foreignAt(k Pkg, path string, name string) int {
+	for i, f in k.Foreign {
+		if f.Path == path && f.Name == name {
+			return i
+		}
+	}
+	-1
+}
+
+// imported is the type of s's pool that names the type name of the
+// package at path, with args: for an Ergo import of k's, an instance
+// whose origin is k's reference into its interface (types.ImportRef);
+// for the prelude, k's foreign type of the name (the prelude's types are
+// the foreign table's, as the Go side writes them). None when k can name
+// no such type.
+func imported(s mut store.Store, k Pkg, path string, name string, args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	match types.ImportRef(*s, k.Ifaces, path, name) {
+	case option.Some[store.XRef] as ref:
+		return some(store.TInstance(s, ref.Value, args))
+	case option.None:
+	}
+	if args.Len() > 0 {
+		let f = foreignAt(k, path, name)
+		return if f >= 0 { some(store.TInstance(s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(f)}, args)) } else { option.None }
+	}
+	let f = foreignAt(k, path, name)
+	if f >= 0 { some(store.TForeign(s, f)) } else { option.None }
+}
+
+// ImportedPortsTypeArguments: a dependency's instance of an Ergo
+// import's generic type ports with its type arguments (imported).
+test ImportedPortsTypeArguments {
+	let (s0, k0) = loadSrc("import a\nfunc f() int { 1 }\n")
+	let mut s = s0
+	let mut k = k0
+	k.Ifaces = []types.Iface{types.Iface{Name: "", Path: "a", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false, VarArgs: [][]int{}}}, Types: s0, Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
+	k.Deps = []Dep{}
+	let t = store.TBasic(&s, bBool)
+	let args = []dense.ID[store.TKey]{t, t}
+	let got = match imported(&s, k, "a", "Box", args) {
+	case option.Some[dense.ID[store.TKey]] as v:
+		store.OperandsOf(s, v.Value)
+	case option.None:
+		[]dense.ID[store.TKey]{}
+	}
+	assert got == args
+}
+
+// port is the type dt of the dependency d's pool as a type of s's pool:
+// a type d declares, or reads from one of its Ergo imports, is k's
+// reference into that package's interface (imported); one d reads from
+// its foreign table is k's foreign type of the same package and name. It
+// is none when k cannot name such a type: the member is then left
+// untyped.
+func port(s mut store.Store, k Pkg, d Dep, dt dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(ref store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, ref) }, d.K.Foreign, dt)
+}
+
+// importedFn is the function the selector's name sel names in an import,
+// its signature ported into s's pool; none when sel names no function of
+// a package k.Deps holds, or its signature does not port.
+func importedFn(s mut store.Store, k Pkg, t mut Typer, name dense.Opt[syntax.Node]) option.Option[Fn] {
+	let sel = match dense.Unpack(name) {
+	case option.Some[dense.ID[syntax.Node]] as n:
+		n.Value
+	case option.None:
+		return option.None
+	}
+	if k.Deps.Len() == 0 {
+		return option.None
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, sel)) {
+	case bind.Imported as im:
+		let i = int(im.Ref.Import) - 1
+		let paths = store.ImportPaths(*s)
+		if i < 0 || i >= paths.Len() {
+			return option.None
+		}
+		let di = depOf(k, paths[i])
+		if di < 0 {
+			return option.None
+		}
+		let d = k.Deps[di]
+		let decl = store.DeclOf(d.S, store.DeclAt(d.S, int(im.Ref.Decl)))
+		t.steps = t.steps + 1
+		let at = bind.PNodeOf(d.K.Ps, int(decl.File), syntax.NodeAt(d.K.Parsed[int(decl.File)].Tree, int(decl.Node)))
+		let f = plainOfGroup(d.S, d.K, FnAt(d.K, at))
+		let fn = if f >= 0 {
+			d.K.Fns[f]
+		} else if store.KindName(int(decl.Kind)) == "func" {
+			// A refined type's parse function (config.ParsePort).
+			match parseFn(d.K, at) {
+			case option.Some[Fn] as pf:
+				pf.Value
+			case option.None:
+				return option.None
+			}
+		} else {
+			return option.None
+		}
+		aliasTarget(s, k, t, portFn(s, k, di, fn))
+	case _:
+		option.None
+	}
+}
+
+// QualifiedCallPicksThePlainFunctionOfAGroup: of an import's functions
+// sharing a name, each but one on a type the import declares, a
+// qualified call lib.F(x) calls the plain one, as a bare call inside the
+// package does (types.md, Methods 3; decl.go: the package scope holds
+// the plain function), whichever place it is declared at; v.F(x) on a
+// value of each type still calls the function on that type.
+law QualifiedCallPicksThePlainFunctionOfAGroup(n int) {
+	let a = (n%1000 + 1000) % 1000
+	let m = 1 + a%3
+	let at = a % (m + 1)
+	let mut lib = ""
+	for i in 0..m {
+		lib = lib + "type T\(i) {}\n\n"
+	}
+	for i in 0..m+1 {
+		if i == at {
+			lib = lib + "func F(x string) string { x }\n\n"
+		}
+		if i < m {
+			lib = lib + "func F(v T\(i), x int) int { x + \(i) }\n\n"
+		}
+	}
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(lib)}}
+	let libParsed = []syntax.Parsed{libFiles[0].Parsed}
+	let libCollected = bind.Collect("sample/lib", libFiles)
+	let libKinds = types.SolveKinds(libCollected, libParsed, []types.Ext{})
+	let libIface = types.Interface(libCollected, libParsed, libKinds, []types.Ext{}, []types.Foreign{}, []types.Iface{})
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(libCollected, []store.Frozen{}, libPs, libFiles, 1)
+	let mut ls = libBound
+	let libK = Load(&ls, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut params = "s string"
+	let mut body = ""
+	for i in 0..m {
+		params = params + ", v\(i) lib.T\(i)"
+		body = body + "\tlet _ = v\(i).F(\(a))\n"
+	}
+	let src = "import sample/lib\n\nfunc use(\(params)) string {\n\(body)\tlib.F(s)\n}\n"
+	let files = []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let collected = bind.Collect("sample/app", files)
+	let (bound, u) = bind.Bind(collected, []store.Frozen{store.Freeze(ls)}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, types.ExtOf(collected, []types.Iface{libIface}), []types.Foreign{}, []types.Iface{libIface}, false), []Dep{Dep{Path: "sample/lib", S: ls, K: libK}})
+	let t = Check(&s, k)
+	let mut plain = -1
+	for i, f in libK.Fns {
+		if !onLocalType(ls, f) {
+			plain = i
+		}
+	}
+	let mut qualified = 0
+	let mut onTypes = []int{}
+	let mut wrong = plain < 0
+	for c in t.Calls {
+		let mut j = -1
+		for i, f in libK.Fns {
+			if f.Decl == c.Callee.Decl {
+				j = i
+			}
+		}
+		if j < 0 || c.Recv == (j == plain) {
+			wrong = true
+		} else if c.Recv {
+			if slices.Contains(onTypes, j) {
+				wrong = true
+			}
+			onTypes = onTypes.Append(j)
+		} else {
+			qualified = qualified + 1
+		}
+	}
+	!libFiles[0].Parsed.Failed && !files[0].Parsed.Failed && t.LookupDiags.Len() == 0 && t.ExactDiags.Len() == 0 && !wrong && qualified == 1 && onTypes.Len() == m
+}
+
+// fieldNames is the field names, in order, of the record ty instantiates:
+// of the package or of an import; none when ty is no record either knows.
+func fieldNames(s store.Store, k Pkg, ty dense.ID[store.TKey]) option.Option[[]string] {
+	let (r, _) = recordOf(s, k, ty)
+	if r >= 0 {
+		if k.Recs[r].Derived {
+			return option.None
+		}
+		return option.Some{Value: namesOf(k.Recs[r].Fields)}
+	}
+	let (path, rec, _) = importedRec(s, k, ty)
+	if rec == "" {
+		return option.None
+	}
+	let di = depOf(k, path)
+	if di < 0 {
+		return option.None
+	}
+	let d = k.Deps[di]
+	let dr = recOf(d.S, d.K, rec)
+	if dr < 0 || d.K.Recs[dr].Op || d.K.Recs[dr].Derived {
+		return option.None
+	}
+	option.Some{Value: namesOf(d.K.Recs[dr].Fields)}
+}
+
+func namesOf(fs []Field) []string {
+	let mut out = []string{}
+	for f in fs {
+		out = out.Append(f.Name)
+	}
+	out
+}
+
+// hiddenRec is whether ty is an import's record no importer can name (an
+// unexported one, as the prelude's hashTable, which a Map with a provider
+// instantiates): its literal is a map literal, never a record's.
+func hiddenRec(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	let (_, rec, _) = importedRec(s, k, ty)
+	rec != "" && !(rec[0] >= 65 && rec[0] <= 90)
+}
+
+// importedRec is the import path, name and type arguments of the type
+// ty an import declares (an XRef into its interface, generic or not; or
+// a prelude type of the foreign table); an empty name for any other type.
+func importedRec(s store.Store, k Pkg, ty dense.ID[store.TKey]) (string, string, []dense.ID[store.TKey]) {
+	let kind = store.KindOfType(s, ty)
+	let o = store.OriginOfType(s, ty)
+	if kind == store.KForeign && store.ArgOf(s, ty) < k.Foreign.Len() {
+		let f = k.Foreign[store.ArgOf(s, ty)]
+		(f.Path, f.Name, []dense.ID[store.TKey]{})
+	} else if kind == store.KInstance && int(o.Import) == store.ForeignBit && int(o.Decl) < k.Foreign.Len() {
+		let f = k.Foreign[int(o.Decl)]
+		(f.Path, f.Name, store.OperandsOf(s, ty))
+	} else if kind == store.KInstance && int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() {
+		let dep = k.Ifaces[int(o.Import)-1]
+		(dep.Path, dep.Decls[int(o.Decl)].Name, store.OperandsOf(s, ty))
+	} else {
+		("", "", []dense.ID[store.TKey]{})
+	}
+}
+
+// ImportedRec is importedRec for the passes after typing (diag's
+// resources of an imported type).
+func ImportedRec(s store.Store, k Pkg, ty dense.ID[store.TKey]) (string, string, []dense.ID[store.TKey]) { importedRec(s, k, ty) }
+
+// outsideRec is whether ty is a type of an import k holds only as its
+// interface (a package outside the run, whose fields it cannot read).
+func outsideRec(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	let (path, rec, _) = importedRec(s, k, ty)
+	rec != "" && depOf(k, path) < 0
+}
+
+// importedField is the type of field name (the at-th field when at is
+// not negative) of the record type ty an import declares (importedRec)
+// ported into s's pool with ty's type arguments in place; none when no
+// package of k.Deps declares it.
+func importedField(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, at int) option.Option[dense.ID[store.TKey]] {
+	let (path, rec, targs) = importedRec(*s, k, ty)
+	if rec == "" {
+		return option.None
+	}
+	let di = depOf(k, path)
+	if di < 0 {
+		return option.None
+	}
+	let d = k.Deps[di]
+	let r = recOf(d.S, d.K, rec)
+	if r < 0 || targs.Len() != d.K.Recs[r].Params.Len() {
+		return option.None
+	}
+	for j, fd in d.K.Recs[r].Fields {
+		if at < 0 && fd.Name == name || j == at {
+			return match port(s, k, d, fd.T) {
+			case option.Some[dense.ID[store.TKey]] as p:
+				let u = store.TSubst(s, p.Value, targs)
+				some(u)
+			case option.None:
+				option.None
+			}
+		}
+	}
+	option.None
+}
+
+// ImportedFieldSubstitutesArgs: an import's generic record's field has
+// its type with the record's type arguments (importedField).
+test ImportedFieldSubstitutesArgs {
+	let (ds, ka) = loadSrc("type Box[T] { v T }\n")
+	let (s0, k0) = loadSrc("import a\nfunc f() int { 1 }\n")
+	let mut s = s0
+	let mut k = k0
+	k.Ifaces = []types.Iface{types.Iface{Name: "", Path: "a", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false, VarArgs: [][]int{}}}, Types: s0, Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
+	k.Deps = []Dep{Dep{Path: "a", S: ds, K: ka}}
+	let t = store.TBasic(&s, bBool)
+	let sentinel = store.TParam(&s, 0)
+	let ty = match imported(&s, k, "a", "Box", []dense.ID[store.TKey]{t}) {
+	case option.Some[dense.ID[store.TKey]] as v:
+		v.Value
+	case option.None:
+		sentinel
+	}
+	let got = match importedField(&s, k, ty, "v", -1) {
+	case option.Some[dense.ID[store.TKey]] as v:
+		v.Value
+	case option.None:
+		sentinel
+	}
+	assert got == t
+}
+
+// portFn is fn, a function of k's dep di, with its signature and its
+// self bounds read in k's store (port); none when one does not port.
+func portFn(s mut store.Store, k Pkg, di int, fn Fn) option.Option[Fn] {
+	let d = k.Deps[di]
+	match port(s, k, d, fn.Sig) {
+	case option.Some[dense.ID[store.TKey]] as sig:
+		let mut out = fn
+		out.Sig = sig.Value
+		out.fromDep = di
+		let mut bounds = []types.SelfBound{}
+		for bound in fn.SelfBounds {
+			match dense.Unpack(bound.Op) {
+			case option.Some{Value: op}:
+				match port(s, k, d, op) {
+				case option.Some{Value: rebased}:
+					bounds = bounds.Append(types.SelfBound{..bound, Op: dense.OptOf(rebased)})
+				case option.None:
+					return option.None
+				}
+			case option.None:
+				bounds = bounds.Append(bound)
+			}
+		}
+		out.SelfBounds = bounds
+		option.Some[Fn]{Value: out}
+	case option.None:
+		option.None
+	}
+}
+
+// aliasDirectiveTarget is the prelude function name an "// ergo:alias"
+// function fn re-exports: its directive's argument (the spelling the
+// declaration's doc group names), or its own name when the directive has
+// no argument or none is read.
+func aliasDirectiveTarget(p syntax.Parsed, fn Fn) string {
+	match syntax.DirectiveAbove(p, syntax.NodePos(p, fn.Decl), "ergo:alias") {
+	case option.Some{t}:
+		if t != "" {
+			return t
+		}
+	case option.None:
+	}
+	types.NameText(p, fn.Name)
+}
+
+// aliasTarget is the function a call of f calls: the prelude's function
+// of the name f's "// ergo:alias" directive writes (its own name when the
+// directive names none) when f is an alias function (Fn.Alias; a
+// re-export whose body may call its own name, which as its own would
+// recurse), else f. Receiver operations of the prelude's builtin.ergo
+// share names with prelude functions and are skipped; several plain
+// candidates are narrowed by signature operand count. None when the
+// prelude has no unique such plain function to port.
+func aliasTarget(s mut store.Store, k Pkg, t mut Typer, f option.Option[Fn]) option.Option[Fn] {
+	let fn = match f {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return option.None
+	}
+	if !fn.Alias {
+		return f
+	}
+	let di = depOf(k, "prelude")
+	if di < 0 {
+		return f
+	}
+	let fp = if fn.fromDep < 0 { k.Parsed[fn.File] } else { k.Deps[fn.fromDep].K.Parsed[fn.File] }
+	let d = k.Deps[di]
+	let target = aliasDirectiveTarget(fp, fn)
+	let wantOps = store.OperandsOf(*s, fn.Sig).Len()
+	let mut plain = []int{}
+	let mut arity = []int{}
+	let mut cur = fnNamed(d.S, d.K, target)
+	for cur >= 0 {
+		let cand = d.K.Fns[cur]
+		if !operation(d.K.Files, cand) {
+			plain = plain.Append(cur)
+			if store.OperandsOf(d.S, cand.Sig).Len() == wantOps {
+				arity = arity.Append(cur)
+			}
+		}
+		cur = d.K.sameName[cur]
+	}
+	let found = if plain.Len() == 1 {
+		plain[0]
+	} else if plain.Len() > 1 && arity.Len() == 1 {
+		arity[0]
+	} else {
+		-1
+	}
+	if found < 0 {
+		return f
+	}
+	t.steps = t.steps + 1
+	portFn(s, k, di, d.K.Fns[found])
+}
+
+// AliasTargetResolvesDirectiveNameAndSkipsPreludeOps: an ergo:alias
+// function calls the prelude function its directive names, even when the
+// package's own name differs, and skips a prelude builtin.ergo receiver
+// operation of the same name to reach the plain function.
+law AliasTargetResolvesDirectiveNameAndSkipsPreludeOps(n int) {
+	let pfiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse("func PreludeTwice(x int) int { x * 2 }\n\nfunc Twice(x int) int { x + x }\n")}, bind.File{Name: "builtin.ergo", Parsed: syntax.Parse("func Twice(xs []int, x int) []int { xs }\n")}}
+	let pps = bind.BuildParents(pfiles)
+	let (pbound, pu) = bind.Bind(bind.Collect("prelude", pfiles), []store.Frozen{}, pps, pfiles, 1)
+	let mut ps = pbound
+	let pk = Load(&ps, pfiles, pu, pps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let m = (n%1000 + 1000) % 1000
+	let src = "// ergo:alias PreludeTwice\nfunc Double(x int) int { x * 2 }\n\n// ergo:alias Twice\nfunc Twice(x int) int { x + x }\n\nfunc use(x int) int { Double(x) + Twice(x) + \(m) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let pqs = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(pbound)}, pqs, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, pqs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let k = WithDeps(k0, []Dep{Dep{Path: "prelude", S: ps, K: pk}})
+	let mut dbl = -1
+	let mut twice = -1
+	for i, f in pk.Fns {
+		let name = types.NameText(pk.Parsed[f.File], f.Name)
+		if name == "PreludeTwice" {
+			dbl = i
+		}
+		if name == "Twice" && !operation(pk.Files, f) {
+			twice = i
+		}
+	}
+	let t = Check(&s, k)
+	let mut gotDouble = false
+	let mut gotTwice = false
+	let mut wrong = false
+	for c in t.Calls {
+		let f = c.Callee
+		if f.fromDep != 0 || dbl < 0 || twice < 0 {
+			wrong = true
+		} else if f.Decl == pk.Fns[dbl].Decl && types.NameText(pk.Parsed[f.File], f.Name) == "PreludeTwice" {
+			gotDouble = true
+		} else if f.Decl == pk.Fns[twice].Decl && !operation(pk.Files, f) {
+			gotTwice = true
+		} else {
+			wrong = true
+		}
+	}
+	!wrong && gotDouble && gotTwice
+}
+
+// preludeFn is the function of the prelude that the bare name x calls
+// (NewLiveScheduler() in a user package): a plain function, no operation
+// reached from a receiver, ported as an import's function is, so the call
+// records it as its callee. None in the prelude itself, whose own
+// functions are Declared, and for Unreachable, which is no call but the
+// branch's end (unreachableCall; the Go checker's IsUnreachable).
+func preludeFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[Fn] {
+	let di = depOf(k, "prelude")
+	if di < 0 {
+		return option.None
+	}
+	let d = k.Deps[di]
+	let text = types.NameText(k.Parsed[t.file], x)
+	let i = fnNamed(d.S, d.K, text)
+	if i < 0 || text == "Unreachable" || receiverOp(d, text) || d.K.sameName[i] >= 0 {
+		return option.None
+	}
+	t.steps = t.steps + 1
+	portFn(s, k, di, d.K.Fns[i])
+}

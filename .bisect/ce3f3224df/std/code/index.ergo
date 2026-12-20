@@ -1,0 +1,522 @@
+import maps
+import option
+import slices
+import strconv
+import strings
+
+// Index is the product reader: the tables, indexed once, so a question
+// reads the rows of its answer and a lookup per address, never every row.
+type Index {
+	tables Tables,
+	// decls is every declaration in table order; byHandle is each one's
+	// place in it.
+	decls    []Decl,
+	byHandle Map[string, int],
+	// sites is each declaration's sites in table order, by handle.
+	sites Map[string, []Site],
+	// at is the handle of the first site at each position.
+	at Map[string, string],
+	// short is the places in decls of the declarations each short name
+	// fits, in table order.
+	short   Map[string, []int],
+	summary Summary,
+	// callsOut and callsIn are the calls by caller and by callee, in
+	// table order.
+	callsOut Map[string, []Call],
+	callsIn  Map[string, []Call],
+	// needers is the functions that have each capability, failure or
+	// provider, brings the calls that bring or raise each by caller, and
+	// discharges the calls that discharge each, in table order; kinds is
+	// what each is, when not a capability.
+	needers    Map[string, []string],
+	brings     Map[string, Map[string, []Call]],
+	discharges Map[string, []Call],
+	kinds      Map[string, string],
+	// machines is the machine graphs by handle.
+	machines Map[string, MachineGraph],
+} implements Reader
+
+// groupPairs groups vals by keys into a Map preserving insertion order in
+// linear time: each group is built once in a local slice rather than cloned
+// and clipped out of a map on every element.
+func groupPairs[T](keys []string, vals []T) Map[string, []T] {
+	let n = keys.Len()
+	let mut out = Map[string, []T]{}
+	if n == 0 {
+		return out
+	}
+	let mut keyId = Map[string, int]{}
+	let mut uniq = []string{}
+	let mut head = []int{}
+	let mut tail = []int{}
+	let mut counts = []int{}
+	let mut next = slices.WithCapacity[int](n)
+	for i in 0..n {
+		next = next.Append(-1)
+		let k = keys[i]
+		match keyId.Get(k) {
+		case option.Some[int] as idx:
+			let id = idx.Value
+			let prev = tail[id]
+			next[prev] = i
+			tail[id] = i
+			counts[id] = counts[id] + 1
+		case option.None:
+			let id = uniq.Len()
+			keyId[k] = id
+			uniq = uniq.Append(k)
+			head = head.Append(i)
+			tail = tail.Append(i)
+			counts = counts.Append(1)
+		}
+	}
+	for id in 0..uniq.Len() {
+		let mut xs = slices.WithCapacity[T](counts[id])
+		let mut cur = head[id]
+		for cur != -1 {
+			xs = xs.Append(vals[cur])
+			cur = next[cur]
+		}
+		out[uniq[id]] = xs
+	}
+	out
+}
+
+// groupNestedCalls groups calls by outer key and then by caller (from) in
+// linear time, preserving table order.
+func groupNestedCalls(keys []string, froms []string, calls []Call) Map[string, Map[string, []Call]] {
+	let n = keys.Len()
+	let mut out = Map[string, Map[string, []Call]]{}
+	if n == 0 {
+		return out
+	}
+	let mut keyId = Map[string, int]{}
+	let mut uniq = []string{}
+	let mut head = []int{}
+	let mut tail = []int{}
+	let mut counts = []int{}
+	let mut next = slices.WithCapacity[int](n)
+	for i in 0..n {
+		next = next.Append(-1)
+		let k = keys[i]
+		match keyId.Get(k) {
+		case option.Some[int] as idx:
+			let id = idx.Value
+			let prev = tail[id]
+			next[prev] = i
+			tail[id] = i
+			counts[id] = counts[id] + 1
+		case option.None:
+			let id = uniq.Len()
+			keyId[k] = id
+			uniq = uniq.Append(k)
+			head = head.Append(i)
+			tail = tail.Append(i)
+			counts = counts.Append(1)
+		}
+	}
+	for id in 0..uniq.Len() {
+		let c = counts[id]
+		let mut subFroms = slices.WithCapacity[string](c)
+		let mut subCalls = slices.WithCapacity[Call](c)
+		let mut cur = head[id]
+		for cur != -1 {
+			subFroms = subFroms.Append(froms[cur])
+			subCalls = subCalls.Append(calls[cur])
+			cur = next[cur]
+		}
+		out[uniq[id]] = groupPairs[Call](subFroms, subCalls)
+	}
+	out
+}
+
+// pairKey encodes an ordered pair of strings injectively for flat-map
+// deduplication.
+func pairKey(a string, b string) string {
+	strconv.Itoa(a.Len()) + ":" + a + b
+}
+
+// IndexOf is the indexed reader of t.
+func IndexOf(t Tables) Index {
+	let mut nDecls = 0
+	let mut nSites = 0
+	let mut nCalls = 0
+	for p in t.Packages {
+		nDecls = nDecls + p.Decls.Len()
+		nSites = nSites + p.Sites.Len()
+		nCalls = nCalls + p.Calls.Len()
+	}
+	let mut decls = slices.WithCapacity[Decl](nDecls)
+	let mut byHandle = Map[string, int]{}
+	let mut shortKeys = []string{}
+	let mut shortVals = []int{}
+	let mut siteKeys = slices.WithCapacity[string](nSites)
+	let mut siteVals = slices.WithCapacity[Site](nSites)
+	let mut at = Map[string, string]{}
+	for p in t.Packages {
+		for d in p.Decls {
+			byHandle[d.Handle] = decls.Len()
+			if strings.HasPrefix(d.Handle, d.Package+".") {
+				shortKeys = shortKeys.Append(strings.TrimPrefix(d.Handle, d.Package+"."))
+				shortVals = shortVals.Append(decls.Len())
+			}
+			decls = decls.Append(d)
+		}
+		for site in p.Sites {
+			siteKeys = siteKeys.Append(site.Symbol)
+			siteVals = siteVals.Append(site)
+			let pos = positionOf(site.File, site.Line, site.Column)
+			match at.Get(pos) {
+			case option.Some[string]:
+			case option.None:
+				at[pos] = site.Symbol
+			}
+		}
+	}
+	let short = groupPairs[int](shortKeys, shortVals)
+	let sites = groupPairs[Site](siteKeys, siteVals)
+	let mut needersKeys = []string{}
+	let mut needersVals = []string{}
+	let mut seenNeed = Map[string, bool]{}
+	let mut kinds = Map[string, string]{}
+	let mut callsOutKeys = slices.WithCapacity[string](nCalls)
+	let mut callsOutVals = slices.WithCapacity[Call](nCalls)
+	let mut callsInKeys = slices.WithCapacity[string](nCalls)
+	let mut callsInVals = slices.WithCapacity[Call](nCalls)
+	let mut bringsKeys = []string{}
+	let mut bringsFroms = []string{}
+	let mut bringsCalls = []Call{}
+	let mut dischargesKeys = []string{}
+	let mut dischargesVals = []Call{}
+	for p in t.Packages {
+		for n in p.Needs {
+			needersKeys = needersKeys.Append(n.Capability)
+			needersVals = needersVals.Append(n.Of)
+			seenNeed[pairKey(n.Capability, n.Of)] = true
+		}
+		for f in p.Fails {
+			kinds[f.Failure] = "failure"
+			let sk = pairKey(f.Failure, f.Of)
+			if !maps.GetOr(seenNeed, sk, false) {
+				seenNeed[sk] = true
+				needersKeys = needersKeys.Append(f.Failure)
+				needersVals = needersVals.Append(f.Of)
+			}
+		}
+		for c in p.Calls {
+			callsOutKeys = callsOutKeys.Append(c.From)
+			callsOutVals = callsOutVals.Append(c)
+			callsInKeys = callsInKeys.Append(c.To)
+			callsInVals = callsInVals.Append(c)
+			for k in c.Brings {
+				bringsKeys = bringsKeys.Append(k)
+				bringsFroms = bringsFroms.Append(c.From)
+				bringsCalls = bringsCalls.Append(c)
+			}
+			for k in c.Raises {
+				kinds[k] = "failure"
+				bringsKeys = bringsKeys.Append(k)
+				bringsFroms = bringsFroms.Append(c.From)
+				bringsCalls = bringsCalls.Append(c)
+			}
+			for k in c.Discharged {
+				dischargesKeys = dischargesKeys.Append(k)
+				dischargesVals = dischargesVals.Append(c)
+			}
+			for k in c.Caught {
+				kinds[k] = "failure"
+				dischargesKeys = dischargesKeys.Append(k)
+				dischargesVals = dischargesVals.Append(c)
+			}
+			let mut providers = []string{}
+			for b in c.Bound {
+				if !has(providers, b.Provider) {
+					providers = providers.Append(b.Provider)
+					dischargesKeys = dischargesKeys.Append(b.Provider)
+					dischargesVals = dischargesVals.Append(c)
+				}
+			}
+		}
+	}
+	for p in t.Packages {
+		for c in p.Calls {
+			for b in c.Bound {
+				kinds[b.Provider] = "provider"
+				let sk = pairKey(b.Provider, c.From)
+				if !maps.GetOr(seenNeed, sk, false) {
+					seenNeed[sk] = true
+					needersKeys = needersKeys.Append(b.Provider)
+					needersVals = needersVals.Append(c.From)
+				}
+			}
+		}
+	}
+	let callsOut = groupPairs[Call](callsOutKeys, callsOutVals)
+	let callsIn = groupPairs[Call](callsInKeys, callsInVals)
+	let needers = groupPairs[string](needersKeys, needersVals)
+	let brings = groupNestedCalls(bringsKeys, bringsFroms, bringsCalls)
+	let discharges = groupPairs[Call](dischargesKeys, dischargesVals)
+	Index{tables: t, decls: decls, byHandle: byHandle, sites: sites, at: at, short: short, summary: summaryOf(t), callsOut: callsOut, callsIn: callsIn, needers: needers, brings: brings, discharges: discharges, kinds: kinds, machines: machinesOf(t)}
+}
+
+// NewIndex is the indexed reader of the tables Generated(seed) makes: the
+// provider a law run builds.
+func NewIndex(seed int) Index { IndexOf(Generated(seed)) }
+
+func Describe(x Index) Summary { x.summary }
+
+func Api(x Index, q ApiQuery) ApiView fails NoPackage { apiOf(x.tables, q) }
+
+func MachineOf(x Index, a string) MachineView fails NoSymbol | Ambiguous | NotMachine {
+	let g = try machineTarget(a, try x.Symbol(a), x.machines)
+	MachineView{Revision: x.tables.Revision, Complete: x.summary.Complete, Graph: g, Reachable: reachableBySteps(g)}
+}
+
+func Reach(x Index, q ReachQuery) ReachPage fails NoSymbol | Ambiguous {
+	let s = try with context { Reader: x } { subjectOf(q, x.tables) }
+	reachPage(x.tables, q, s, maps.GetOr(x.kinds, s, "capability"), maps.GetOr(x.needers, s, []string{}), maps.GetOr(x.brings, s, Map[string, []Call]{}), maps.GetOr(x.discharges, s, []Call{}))
+}
+
+func Calls(x Index, q CallQuery) CallPage fails NoSymbol | Ambiguous | NotCallable {
+	let d = try callTarget(q, try x.Symbol(q.Of))
+	callPage(x.tables, q, callsByStep(if inward(q) { x.callsIn } else { x.callsOut }, d.Handle, depthOf(q), inward(q)))
+}
+
+func Symbols(x Index, q SymbolQuery) SymbolPage {
+	let mut fit = []Decl{}
+	for d in x.decls {
+		if fits(q, d) {
+			fit = fit.Append(d)
+		}
+	}
+	let (start, end, next) = window(fit.Len(), q.Offset, q.Limit)
+	SymbolPage{Revision: x.tables.Revision, Decls: fit[start:end], Total: fit.Len(), Next: next}
+}
+
+func Symbol(x Index, a string) Decl fails NoSymbol | Ambiguous {
+	match x.byHandle.Get(a) {
+	case option.Some[int] as i:
+		return x.decls[i.Value]
+	case option.None:
+	}
+	if isPosition(a) {
+		match x.at.Get(a) {
+		case option.Some[string] as h:
+			match x.byHandle.Get(h.Value) {
+			case option.Some[int] as i:
+				return x.decls[i.Value]
+			case option.None:
+			}
+		case option.None:
+		}
+		return NoSymbol{Address: a}
+	}
+	let places = maps.GetOr(x.short, a, []int{})
+	if places.Len() == 0 {
+		return NoSymbol{Address: a}
+	}
+	if places.Len() > 1 {
+		let mut handles = []string{}
+		for i in places {
+			handles = handles.Append(x.decls[i].Handle)
+		}
+		return Ambiguous{Address: a, Candidates: handles}
+	}
+	x.decls[places[0]]
+}
+
+func References(x Index, q RefQuery) SitePage fails NoSymbol | Ambiguous {
+	let d = try x.Symbol(q.Of)
+	let rows = maps.GetOr(x.sites, d.Handle, []Site{})
+	let mut fit = rows
+	if q.Kinds.Len() > 0 {
+		fit = []Site{}
+		for site in rows {
+			if has(q.Kinds, site.Kind) {
+				fit = fit.Append(site)
+			}
+		}
+	}
+	let (start, end, next) = window(fit.Len(), q.Offset, q.Limit)
+	SitePage{Revision: x.tables.Revision, Complete: x.summary.Complete, Sites: fit[start:end], Total: fit.Len(), Next: next}
+}
+
+// IndexIsScan: on generated tables, the indexed reader and the reference
+// reader give equal answers to every question: Describe; Symbols by name,
+// prefix, part, kind and package, a page at a time; Symbol, References
+// and Calls (in and out, to depth 3) at every handle, every short name (an
+// Ambiguous one included), every position of a site, and addresses that
+// name nothing; Api of every package, of the root and of none; Reach of
+// every address and of Console, which no package declares; Machine of
+// every address.
+law IndexIsScan(seed int, size int) { indexIsScan(seed, size) }
+
+func indexIsScan(seed int, size int) bool {
+	let t = Generated(seed)
+	let indexed = with context { Reader: IndexOf(t) } { answers(t, size) }
+	let scanned = with context { Reader: ScanOf(t) } { answers(t, size) }
+	indexed == scanned
+}
+
+// Outcome is the answer to one question: a declaration, a page of sites,
+// of declarations or of calls, a summary, an Api view, or the failure's
+// name and candidates.
+type Outcome {
+	Question   string,
+	Decl       option.Option[Decl],
+	Sites      option.Option[SitePage],
+	Decls      option.Option[SymbolPage],
+	Summary    option.Option[Summary],
+	Calls      option.Option[CallPage],
+	Api        option.Option[ApiView],
+	Reach      option.Option[ReachPage],
+	Machine    option.Option[MachineView],
+	Failure    string,
+	Candidates []string,
+}
+
+// asked is the outcome of question with no answer yet.
+func asked(question string) Outcome {
+	Outcome{Question: question, Decl: option.None, Sites: option.None, Decls: option.None, Summary: option.None, Calls: option.None, Api: option.None, Reach: option.None, Machine: option.None, Failure: "", Candidates: []string{}}
+}
+
+// answers is the reader's answer to each question about the tables t,
+// with pages of 1 + size mod 7 rows.
+func answers(t Tables, size int) []Outcome needs Reader {
+	let step = 1 + slot(size, 7)
+	let mut out = []Outcome{Outcome{..asked("describe"), Summary: option.Some[Summary]{Value: Reader.Describe()}}}
+	let mut addresses = []string{"nosuch", "gen/p9.Run", "gen/p0/a.ergo:99:9", "Token.Nothing"}
+	for p in t.Packages {
+		for d in p.Decls {
+			addresses = addresses.Append(d.Handle)
+			addresses = addresses.Append(strings.TrimPrefix(d.Handle, d.Package+"."))
+			let q = SymbolQuery{Name: option.Some[string]{Value: head(d.Name, 2)}, Match: option.Some[string]{Value: "prefix"}, Kind: option.Some[string]{Value: d.Kind}, Package: option.None, Offset: option.None, Limit: option.Some[int]{Value: step}}
+			out = out.Append(listed("prefix "+d.Handle, q))
+			out = out.Append(listed("part "+d.Handle, SymbolQuery{Name: option.Some[string]{Value: tail(d.Name, 1)}, Match: option.Some[string]{Value: "part"}, Kind: option.None, Package: option.Some[string]{Value: d.Package}, Offset: option.Some[int]{Value: 1}, Limit: option.Some[int]{Value: step}}))
+			out = out.Append(listed("exact "+d.Handle, SymbolQuery{Name: option.Some[string]{Value: d.Name}, Match: option.None, Kind: option.None, Package: option.None, Offset: option.None, Limit: option.None}))
+		}
+		for s in p.Sites {
+			addresses = addresses.Append(positionOf(s.File, s.Line, s.Column))
+		}
+	}
+	for a in addresses {
+		out = out.Append(declAt(a))
+		out = out.Append(sitesAt(a, []string{}, step))
+		out = out.Append(sitesAt(a, []string{"call", "read", "def"}, step))
+		for depth in 1..4 {
+			out = out.Append(callsAt(a, "out", depth, step))
+			out = out.Append(callsAt(a, "in", depth, step))
+		}
+	}
+	for p in t.Packages {
+		out = out.Append(apiAt(option.Some[string]{Value: p.Path}))
+	}
+	out = out.Append(apiAt(option.None))
+	out = out.Append(apiAt(option.Some[string]{Value: "gen/none"}))
+	for a in addresses {
+		out = out.Append(reachAt(a, step))
+		out = out.Append(machineAt(a))
+	}
+	out = out.Append(reachAt("Console", step))
+	out = out.Append(reachAt("Fault", step))
+	out
+}
+
+// machineAt is the machine answer at a.
+func machineAt(a string) Outcome needs Reader {
+	let q = "machine " + a
+	let v = Reader.MachineOf(a) catch {
+	case NoSymbol:
+		return Outcome{..asked(q), Failure: "NoSymbol"}
+	case Ambiguous as m:
+		return Outcome{..asked(q), Failure: "Ambiguous", Candidates: m.Candidates}
+	case NotMachine as n:
+		return Outcome{..asked(q), Failure: "NotMachine " + n.Kind}
+	}
+	Outcome{..asked(q), Machine: option.Some[MachineView]{Value: v}}
+}
+
+// reachAt is the reach answer for the capability at a, read a page of
+// step at a time.
+func reachAt(a string, step int) Outcome needs Reader {
+	let q = "reach " + a
+	let mut reached = []Reached{}
+	let mut at = 0
+	let mut last = ReachPage{Revision: "", Complete: true, Of: "", Kind: "", Reached: []Reached{}, Discharges: []Call{}, Total: 0, Next: -1}
+	for at >= 0 {
+		last = Reader.Reach(ReachQuery{Of: a, Offset: option.Some[int]{Value: at}, Limit: option.Some[int]{Value: step}}) catch {
+		case NoSymbol:
+			return Outcome{..asked(q), Failure: "NoSymbol"}
+		case Ambiguous as m:
+			return Outcome{..asked(q), Failure: "Ambiguous", Candidates: m.Candidates}
+		}
+		for r in last.Reached {
+			reached = reached.Append(r)
+		}
+		at = last.Next
+	}
+	Outcome{..asked(q), Reach: option.Some[ReachPage]{Value: ReachPage{..last, Reached: reached, Next: -1}}}
+}
+
+// callsAt is the calls answer at a, read a page of step at a time.
+func callsAt(a string, direction string, depth int, step int) Outcome needs Reader {
+	let q = "calls \(direction) \(depth) " + a
+	let mut hops = []Hop{}
+	let mut at = 0
+	let mut last = CallPage{Revision: "", Complete: true, Hops: []Hop{}, Total: 0, Next: -1}
+	for at >= 0 {
+		last = Reader.Calls(CallQuery{Of: a, Direction: option.Some[string]{Value: direction}, Depth: option.Some[int]{Value: depth}, Offset: option.Some[int]{Value: at}, Limit: option.Some[int]{Value: step}}) catch {
+		case NoSymbol:
+			return Outcome{..asked(q), Failure: "NoSymbol"}
+		case Ambiguous as m:
+			return Outcome{..asked(q), Failure: "Ambiguous", Candidates: m.Candidates}
+		case NotCallable as n:
+			return Outcome{..asked(q), Failure: "NotCallable " + n.Kind}
+		}
+		for h in last.Hops {
+			hops = hops.Append(h)
+		}
+		at = last.Next
+	}
+	Outcome{..asked(q), Calls: option.Some[CallPage]{Value: CallPage{..last, Hops: hops, Next: -1}}}
+}
+
+// apiAt is the Api answer for the package p.
+func apiAt(p option.Option[string]) Outcome needs Reader {
+	let q = "api " + text(p)
+	let v = Reader.Api(ApiQuery{Package: p}) catch {
+	case NoPackage:
+		return Outcome{..asked(q), Failure: "NoPackage"}
+	}
+	Outcome{..asked(q), Api: option.Some[ApiView]{Value: v}}
+}
+
+// head is the first n bytes of s, or s when it is shorter.
+func head(s string, n int) string { if s.Len() < n { s } else { strings.Slice(s, 0, n) } }
+
+// tail is s without its first n bytes, or "" when it is shorter.
+func tail(s string, n int) string { if s.Len() < n { "" } else { strings.Slice(s, n, s.Len()) } }
+
+func listed(question string, q SymbolQuery) Outcome needs Reader {
+	Outcome{..asked(question), Decls: option.Some[SymbolPage]{Value: Reader.Symbols(q)}}
+}
+
+func declAt(a string) Outcome needs Reader {
+	let d = Reader.Symbol(a) catch {
+	case NoSymbol:
+		return Outcome{..asked("symbol " + a), Failure: "NoSymbol"}
+	case Ambiguous as m:
+		return Outcome{..asked("symbol " + a), Failure: "Ambiguous", Candidates: m.Candidates}
+	}
+	Outcome{..asked("symbol " + a), Decl: option.Some[Decl]{Value: d}}
+}
+
+func sitesAt(a string, kinds []string, step int) Outcome needs Reader {
+	let page = All(a, kinds, step) catch {
+	case NoSymbol:
+		return Outcome{..asked("references " + a), Failure: "NoSymbol"}
+	case Ambiguous as m:
+		return Outcome{..asked("references " + a), Failure: "Ambiguous", Candidates: m.Candidates}
+	}
+	Outcome{..asked("references " + a), Sites: option.Some[SitePage]{Value: page}}
+}

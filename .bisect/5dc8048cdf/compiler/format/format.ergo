@@ -1,0 +1,191 @@
+// Package format is Ergo's formatter written in Ergo: one canonical layout
+// with no options, printed from compiler/syntax's parse, read through its
+// rows (the self-hosting capstone, S2c). It translated the Go formatter
+// (internal/stage0/format, deleted at S1c) rule for rule; the seed's
+// formatter is its oracle since (TestFormatAgreesWithSeed).
+//
+// The layout is gofmt's for every construct Go has: tabs indent, spaces
+// align (struct fields, trailing comments, the keys of multi-line
+// composite literals, context and machine entries), lines are never
+// wrapped, each gap between tokens keeps "line break or not" from the
+// source, runs of blank lines collapse to one, and an explicit `;` becomes
+// a line break. An own-line comment takes the indentation of the block or
+// clause body that contains it.
+//
+// Every function is pure.
+
+import compiler/syntax
+import os
+import strings
+import testing
+
+// SyntaxFailure is a source that does not parse: the parser's first
+// diagnostic, located.
+type SyntaxFailure { Code string, Message string, Offset int, Length int, Line int, Column int }
+
+// Source formats src: its parse, laid out. A positive limit bounds the
+// output as in Finish.
+func Source(src string, limit int) string fails SyntaxFailure | OutputLimit {
+	let r = try Print(src, limit)
+	r.Text
+}
+
+// Printed is a formatted text and the printer's work counter: the walks
+// of binary expressions it computed (a memoised walk is not counted).
+type Printed { Text string, Walks int }
+
+// Print is Source with the printer's work counter.
+func Print(src string, limit int) Printed fails SyntaxFailure | OutputLimit {
+	try PrintParsed(syntax.Parse(src), src, limit)
+}
+
+func binaryChainSource(n int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("let x = a0")
+	for i in 1..n {
+		if i%2 == 0 {
+			b.WriteString(" + a")
+		} else {
+			b.WriteString(" * a")
+		}
+		b.WriteString("\(i)")
+	}
+	b.WriteString("\n")
+	b.String()
+}
+
+// PrintWorkGrowsLinearly: walkBinary's work counter grows linearly across
+// binary-operator chains of n and 2n operands (memoised by row, <= 2.2x).
+law PrintWorkGrowsLinearly(k int) {
+	let n = 64 + ((k%65)+65)%65
+	let small = Print(binaryChainSource(n), 0) catch { case SyntaxFailure | OutputLimit: return false }
+	let large = Print(binaryChainSource(2*n), 0) catch { case SyntaxFailure | OutputLimit: return false }
+	small.Walks > 0 && large.Walks > 0 && large.Walks*5 <= small.Walks*11
+}
+
+// PrintParsed is Print of src whose parse is parsed (syntax.Parse(src)),
+// so a caller that already parsed src does not parse it again.
+func PrintParsed(parsed syntax.Parsed, src string, limit int) Printed fails SyntaxFailure | OutputLimit {
+	if parsed.Failed {
+		return SyntaxFailure{Code: parsed.Code, Message: parsed.Message, Offset: parsed.Offset, Length: parsed.Length, Line: parsed.Line, Column: parsed.Column}
+	}
+	let mut p = Printer{
+		P:            parsed,
+		Src:          src,
+		EOF:          0,
+		Lines:        syntax.LinesOf(src),
+		ALine:        0,
+		ALo:          0,
+		AHi:          0,
+		BLine:        0,
+		BLo:          0,
+		BHi:          0,
+		Ci:           0,
+		Nc:           0,
+		NextComment:  0,
+		L:            NewLayoutFor(src.Len()),
+		LastEnd:      NoPos,
+		LastTok:      NoPos,
+		LastEndLine:  0,
+		LastTokLine:  0,
+		Walked:       []uint8{},
+		ForceStack:   []uint32{},
+		Walks:        0,
+		ListIndented: false,
+		D:            newDoc(""),
+		Blank:        -1,
+	}
+	p.load()
+	p.printFile()
+	let r = try p.finish(limit)
+	Printed{Text: r.Text, Walks: p.Walks}
+}
+
+func formatSampleSource(lines int) string {
+	let line = "let alphaLongIdentName = betaLongIdentName\n"
+	let mut out = ""
+	for _ in 0..lines {
+		out += line
+	}
+	out
+}
+
+type printParsedAllocs {
+	countPrint(runs int, f func()) int,
+
+	// PrintParsedPresizesLayout: PrintParsed pre-sizes Layout from source
+	// length so its allocation count does not grow across small sizes as
+	// an un-sized Layout's buffers reallocate.
+	law PrintParsedPresizesLayout() {
+		let smallSrc = formatSampleSource(8)
+		let bigSrc = formatSampleSource(64)
+		let smallParsed = syntax.Parse(smallSrc)
+		let bigParsed = syntax.Parse(bigSrc)
+		if smallParsed.Failed || bigParsed.Failed {
+			return false
+		}
+		let mut ok = true
+		let small = countPrint(10, func() {
+			let r = PrintParsed(smallParsed, smallSrc, 0) catch {
+			case SyntaxFailure | OutputLimit:
+				ok = false
+				return
+			}
+			if r.Text.Len() == 0 {
+				ok = false
+			}
+		})
+		let big = countPrint(10, func() {
+			let r = PrintParsed(bigParsed, bigSrc, 0) catch {
+			case SyntaxFailure | OutputLimit:
+				ok = false
+				return
+			}
+			if r.Text.Len() == 0 {
+				ok = false
+			}
+		})
+		ok && small >= 0 && big <= small
+	},
+}
+
+type printAllocHost { allocs testing.Allocs } implements printParsedAllocs
+
+func newPrintAllocHost() printAllocHost needs os.TestAmbient {
+	printAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+func countPrint(h printAllocHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+let onPrintAllocHost = context needs os.TestAmbient { printParsedAllocs: newPrintAllocHost() }
+
+// Layouter is the contract of the layout state: commands in, text out.
+// Render returns the text of the commands' layout, or OutputLimit when a
+// positive limit is smaller than it, decided before the text is built.
+type Layouter {
+	Render(commands []Command, limit int) Rendered fails OutputLimit,
+
+	// A limit refuses exactly the texts longer than it, and a refusal
+	// builds nothing.
+	law Bounded(commands []Command, limit int) { BoundedLayout(commands, limit) },
+	// Two line break requests in a row are one.
+	law NewlinesCoalesce(commands []Command) { CoalescedLayout(commands) },
+	// A text never starts with a blank line and ends with one line break.
+	law Lines(commands []Command) { LinesLayout(commands) },
+}
+
+// Cells is this package's provider of Layouter: the layout of layout.ergo
+// and align.ergo.
+type Cells {} implements Layouter
+
+func Render(_ Cells, commands []Command, limit int) Rendered fails OutputLimit { Steps(commands, limit) }
+
+// Steps drives a layout by commands and renders it: the layout state alone,
+// with no tree.
+func Steps(commands []Command, limit int) Rendered fails OutputLimit {
+	let mut l = NewLayout()
+	for c in commands {
+		l.step(c)
+	}
+	l.Finish(limit)
+}

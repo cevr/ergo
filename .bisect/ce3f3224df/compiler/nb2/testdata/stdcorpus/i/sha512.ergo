@@ -1,0 +1,40 @@
+// sha512: std/sha512's digest of the empty text, short texts, the bytes
+// around a block boundary (111, 112, 127, 128, 129) and a long text, of
+// NUL, high bytes and a text that is not UTF-8; each digest is counted and
+// written as hexadecimal. The Go route is the oracle.
+
+import sha512
+import strings
+
+// digits is the lower-case hexadecimal alphabet.
+let digits = "0123456789abcdef"
+
+// hex is the bytes of s as lower-case hexadecimal text.
+func hex(s string) string {
+	let mut out = ""
+	for i in 0..s.Len() {
+		let c = s[i]
+		out = out + strings.FromByte(digits[int(c)>>4]) + strings.FromByte(digits[int(c)&15])
+	}
+	out
+}
+
+// digest is the length of the digest of s, then the digest.
+func digest(s string) string {
+	let d = sha512.Sum(s)
+	"\(d.Len()):" + hex(d)
+}
+
+func Main(argc int) string {
+	let texts = []string{"", "a", "abc", "The quick brown fox jumps over the lazy dog", "\u0000", "\u0000\u0001\u00ff\u00fe", "\u65e5\u672c\u8a9e", "\uffff"}
+	let lengths = []int{1, 31, 63, 64, 111, 112, 113, 127, 128, 129, 255, 1000}
+	let mut out = "S\(argc)"
+	for s in texts {
+		out = out + "\nT:" + digest(s)
+	}
+	for n in lengths {
+		out = out + "\nL:" + "\(n)" + ":" + digest(strings.Repeat("a", n))
+	}
+	out = out + "\nZ:" + digest(strings.Repeat("\u00e9", 200))
+	out
+}

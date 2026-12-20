@@ -1,0 +1,146 @@
+import strconv
+import strings
+
+let paranoidPath = "/proc/sys/kernel/perf_event_paranoid"
+
+let ptracePath = "/proc/sys/kernel/yama/ptrace_scope"
+
+let pmus = []string{"cpu", "cpu_core", "cpu_atom", "armv8_pmuv3", "armv8_pmuv3_0"}
+
+let hardware = []string{"instructions", "cache-misses", "branch-misses"}
+
+// DefaultCap is the store's byte cap when ERGO_CACHE_MAX is unset: 10 GiB.
+let DefaultCap = uint64(10) << 30
+
+func host() Answer fails Refused needs Store | Machine {
+	let os = Machine.Os()
+	let mut rows = []Row{SettingRow{Name: "os", Value: os, Path: "GOOS", Meaning: "the operating system the recorder runs on"}}
+	let mut warnings = []string{}
+	if os != "linux" {
+		for e in hardware {
+			rows = rows.Append(CounterRow{Event: e + ":u", Opens: false, Source: os, Reason: "NotOnThisOs: the counters are read through perf_event_open, Linux first"})
+		}
+		rows = rows.Append(CounterRow{Event: "page-faults:u", Opens: false, Source: os, Reason: "NotOnThisOs: the counters are read through perf_event_open, Linux first"})
+	} else {
+		let paranoid = Machine.Setting(paranoidPath)
+		let level = levelOf(paranoid)
+		rows = rows.Append(SettingRow{Name: "perf_event_paranoid", Value: textOf(paranoid), Path: paranoidPath, Meaning: paranoidMeaning(level)})
+		let pmu = pmuOf()
+		for e in hardware {
+			let source = if pmu == "" { "no PMU under /sys/bus/event_source/devices" } else { "/sys/bus/event_source/devices/" + pmu + "/events/" + e }
+			let listed = pmu != "" && Machine.Setting(source) != None
+			rows = rows.Append(counter(e+":u", listed, level, source, "the PMU lists no "+e+" event"))
+		}
+		rows = rows.Append(counter("page-faults:u", true, level, "a software event of the kernel", ""))
+		let ptrace = Machine.Setting(ptracePath)
+		rows = rows.Append(SettingRow{Name: "ptrace_scope", Value: textOf(ptrace), Path: ptracePath, Meaning: ptraceMeaning(levelOf(ptrace), ptrace == None)})
+		warnings = warnings.Append("a counter's row is read from the kernel's tables, not opened; opening one is NB-PROFILER's")
+	}
+	let cap = capOf(Machine.Env("ERGO_CACHE_MAX"))
+	rows = rows.Append(SettingRow{Name: "ERGO_CACHE_MAX", Value: textOf(Machine.Env("ERGO_CACHE_MAX")), Path: "environment", Meaning: "the store's byte cap: \(cap) bytes"})
+	let usage = Store.Usage() catch {
+	case StoreFailed as f:
+		return refused("host", "host", f)
+	}
+	for u in usage {
+		rows = rows.Append(StoreRow{..u, Cap: cap})
+	}
+	Answer{Id: "host", Kind: "host", Rows: rows, Warnings: warnings, Next: []string{"ergo record PATH", "ergo query ID summary"}}
+}
+
+func counter(event string, listed bool, level int, source string, unlisted string) CounterRow {
+	if !listed {
+		return CounterRow{Event: event, Opens: false, Source: source, Reason: "NoCounter: " + unlisted}
+	}
+	if level == noLevel {
+		return CounterRow{Event: event, Opens: false, Source: source, Reason: "NoCounter: the kernel has no perf_event_paranoid, so no perf events"}
+	}
+	if level > 2 {
+		return CounterRow{Event: event, Opens: false, Source: source, Reason: "NoCounter: perf_event_paranoid \(level) denies a user's counters; run sysctl kernel.perf_event_paranoid=2"}
+	}
+	CounterRow{Event: event, Opens: true, Source: source, Reason: ""}
+}
+
+let noLevel = -1000
+
+func levelOf(text Option[string]) int {
+	match text {
+	case Some[string] as s:
+		strconv.Atoi(strings.TrimSpace(s.Value)) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			noLevel
+		}
+	case None:
+		noLevel
+	}
+}
+
+func textOf(text Option[string]) string {
+	match text {
+	case Some[string] as s:
+		strings.TrimSpace(s.Value)
+	case None:
+		""
+	}
+}
+
+func pmuOf() string needs Machine {
+	for p in pmus {
+		if Machine.Setting("/sys/bus/event_source/devices/"+p+"/type") != None {
+			return p
+		}
+	}
+	""
+}
+
+func paranoidMeaning(level int) string {
+	if level == noLevel {
+		return "absent: this kernel has no perf events"
+	}
+	if level > 2 {
+		return "a user may not count its own process (above 2)"
+	}
+	if level == 2 {
+		return "a user counts its own process in user mode (:u), which the recorder uses"
+	}
+	"a user counts its own process, kernel mode included"
+}
+
+func ptraceMeaning(level int, absent bool) string {
+	if absent {
+		return "absent: Yama is not loaded, so ergo ps reads any process of this user"
+	}
+	match level {
+	case 0:
+		"ergo ps reads any process of this user"
+	case 1:
+		"ergo ps reads only its descendants; another program is PtraceDenied (run sysctl kernel.yama.ptrace_scope=0)"
+	case _:
+		"ergo ps is PtraceDenied: only an administrator may attach"
+	}
+}
+
+func capOf(text Option[string]) uint64 {
+	let v = strings.TrimSpace(textOf(text))
+	if v == "" {
+		return DefaultCap
+	}
+	let mut n = v
+	let mut shift = uint64(0)
+	for s in []string{"KiB", "MiB", "GiB", "TiB"} {
+		shift = shift + 10
+		if strings.HasSuffix(v, s) {
+			n = strings.TrimSpace(strings.TrimSuffix(v, s))
+			let count = strconv.Atoi(n) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				return DefaultCap
+			}
+			return if count < 0 { DefaultCap } else { uint64(count) << shift }
+		}
+	}
+	let count = strconv.Atoi(n) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return DefaultCap
+	}
+	if count < 0 { DefaultCap } else { uint64(count) }
+}

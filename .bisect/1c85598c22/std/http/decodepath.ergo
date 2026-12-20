@@ -1,0 +1,86 @@
+// DecodePath's native body: runtime/v1/http.HTTPDecodePath (Go's
+// url.PathUnescape) in Ergo, held to the Go binding by
+// DecodePathAgreesWithGo.
+
+import strings
+
+// decodePathBody is the path raw escapes, decoded as DecodePath decodes
+// them: "%XX" is the byte XX names, in either case, a "+" stays "+", and
+// a "%" that two hex digits do not follow is BadEscape carrying raw. The
+// decoded bytes may be invalid UTF-8; they are copied as they are, as Go
+// returns them.
+func decodePathBody(raw string) string fails BadEscape {
+	let mut b = strings.NewBuilder()
+	let mut i = 0
+	for i < raw.Len() {
+		let c = raw[i]
+		if c == byte('%') && i+2 < raw.Len() && isHexByte(raw[i+1]) && isHexByte(raw[i+2]) {
+			b.WriteByte(hexByte(raw[i+1])<<4 | hexByte(raw[i+2]))
+			i = i + 3
+		} else if c == byte('%') {
+			return BadEscape{Raw: raw}
+		} else {
+			b.WriteByte(c)
+			i = i + 1
+		}
+	}
+	b.String()
+}
+
+// isHexByte says whether c is an ASCII hex digit, as Go's ishex does.
+func isHexByte(c byte) bool {
+	(c >= byte('0') && c <= byte('9')) || (c >= byte('a') && c <= byte('f')) || (c >= byte('A') && c <= byte('F'))
+}
+
+// hexByte is the value c names as a hex digit; c must be one.
+func hexByte(c byte) byte {
+	if c <= byte('9') {
+		c - byte('0')
+	} else if c <= byte('F') {
+		c - byte('A') + 10
+	} else {
+		c - byte('a') + 10
+	}
+}
+
+// hexDigit is v's low four bits as a lower-case hex digit.
+func hexDigit(v int) string {
+	let d = v & 15
+	"0123456789abcdef"[d : d+1]
+}
+
+// decodePathOutcome is one decoder's answer as text: "ok:" and the
+// decoded text, or "bad:" and the Raw a BadEscape carries, so a law
+// compares two decoders with ==.
+func decodePathOutcome(f func() string fails BadEscape) string {
+	let out = f() catch {
+	case BadEscape as e:
+		return "bad:\(e.Raw)"
+	}
+	"ok:\(out)"
+}
+
+// DecodePathAgreesWithGo: decodePathBody and Go's DecodePath decode a
+// path the same way: a path, the path with a good escape inserted at k's
+// position, and the path with a broken escape there (chosen by k mod 3)
+// give the same text or fail BadEscape with the same Raw. Escapes are
+// probed at fixed positions too, a "+" and an upper-case escape among
+// them, since a generated path may hold neither.
+law DecodePathAgreesWithGo(s string, k int) {
+	let n = s.Len()
+	let at = ((k % (n + 1)) + (n + 1)) % (n + 1)
+	let v = ((k % 256) + 256) % 256
+	let checkBoth = func(raw string) bool {
+		decodePathOutcome(func() string fails BadEscape { try decodePathBody(raw) }) == decodePathOutcome(func() string fails BadEscape { try DecodePath(raw) })
+	}
+	let good = s[0:at] + "%" + hexDigit(v/16) + hexDigit(v%16) + s[at:n]
+	let broken = if v%3 == 0 { "%" } else if v%3 == 1 { "%4" } else { "%zz" }
+	let probes = []string{s, good, s[0:at] + broken + s[at:n], "a+b", "%2f%2F", "a%", "%4", "a+%2541", s + "%", s + "%4", "%zz" + s}
+	let mut ok = true
+	for p in probes {
+		if !checkBoth(p) {
+			ok = false
+		}
+	}
+	ok
+}

@@ -1,0 +1,438 @@
+import api
+import flag
+import io
+import option
+import prompt
+import rpc
+import slices
+import strings
+import term
+import compiler/obs
+import compiler/obs/obsapi
+
+// Request is one call of obs.Observe: the hub's Request.
+type Request = obsapi.Request
+
+// Output is what Run prints: std api's Output (Out to standard output,
+// Err to standard error, and the exit status).
+type Output = api.Output
+
+// Commands are the commands of obs.Observe, one per operation, in its order.
+func Commands() []flag.Command[Request] {
+	[]flag.Command[Request]{commandRecord(), commandQuery(), commandReplay(), commandBench(), commandPs()}
+}
+
+func commandRecord() flag.Command[Request] {
+	let a0 = flag.Remaining("words", "words ([]string)")
+	let usage = obsapi.Doc(obsapi.RecordOp)
+	flag.Command[Request]{Name: "record", Usage: usage, Set: flag.Set{Name: "record", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let t1 = flag.Rest(v)
+		obsapi.RecordRequest{Words: t1}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandQuery() flag.Command[Request] {
+	let a0 = flag.Remaining("words", "words ([]string)")
+	let usage = obsapi.Doc(obsapi.QueryOp)
+	flag.Command[Request]{Name: "query", Usage: usage, Set: flag.Set{Name: "query", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let t1 = flag.Rest(v)
+		obsapi.QueryRequest{Words: t1}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandReplay() flag.Command[Request] {
+	let a0 = flag.Remaining("words", "words ([]string)")
+	let usage = obsapi.Doc(obsapi.ReplayOp)
+	flag.Command[Request]{Name: "replay", Usage: usage, Set: flag.Set{Name: "replay", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let t1 = flag.Rest(v)
+		obsapi.ReplayRequest{Words: t1}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandBench() flag.Command[Request] {
+	let a0 = flag.Remaining("words", "words ([]string)")
+	let usage = obsapi.Doc(obsapi.BenchOp)
+	flag.Command[Request]{Name: "bench", Usage: usage, Set: flag.Set{Name: "bench", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let t1 = flag.Rest(v)
+		obsapi.BenchRequest{Words: t1}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandPs() flag.Command[Request] {
+	let a0 = flag.Remaining("words", "words ([]string)")
+	let usage = obsapi.Doc(obsapi.PsOp)
+	flag.Command[Request]{Name: "ps", Usage: usage, Set: flag.Set{Name: "ps", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let t1 = flag.Rest(v)
+		obsapi.PsRequest{Words: t1}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+// Parse reads args as a command line of obs.Observe: a command and its
+// flags and arguments. It builds only the command args[0] names; the
+// list of every command is built only for help or an unknown command.
+func Parse(args []string) Request fails flag.Failure {
+	let first = if args.Len() > 0 { args[0] } else { "" }
+	match first {
+	case "record":
+		let c = commandRecord()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "obs record"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "query":
+		let c = commandQuery()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "obs query"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "replay":
+		let c = commandReplay()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "obs replay"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "bench":
+		let c = commandBench()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "obs bench"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "ps":
+		let c = commandPs()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "obs ps"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case _:
+		try flag.ParseCommand("obs", "obs.Observe on a command line", Commands(), args)
+	}
+}
+
+// Print is a command line that Parse reads as r again: the command,
+// each flag as -name=value, then "--" and the positional arguments.
+func Print(r Request) []string {
+	match r {
+	case obsapi.RecordRequest as x:
+		let mut out = []string{"record"}
+		out = out.Append("--")
+		out = slices.Concat(out, x.Words)
+		out
+	case obsapi.QueryRequest as x:
+		let mut out = []string{"query"}
+		out = out.Append("--")
+		out = slices.Concat(out, x.Words)
+		out
+	case obsapi.ReplayRequest as x:
+		let mut out = []string{"replay"}
+		out = out.Append("--")
+		out = slices.Concat(out, x.Words)
+		out
+	case obsapi.BenchRequest as x:
+		let mut out = []string{"bench"}
+		out = out.Append("--")
+		out = slices.Concat(out, x.Words)
+		out
+	case obsapi.PsRequest as x:
+		let mut out = []string{"ps"}
+		out = out.Append("--")
+		out = slices.Concat(out, x.Words)
+		out
+	}
+}
+
+// RoundTrips reports whether Parse reads what Print writes of r as r.
+func RoundTrips(r Request) bool {
+	let back = Parse(Print(r)) catch {
+	case flag.Failure:
+		return false
+	}
+	back == r
+}
+
+// ArgsRoundTrip: Parse reads what Print writes as the same Request.
+law ArgsRoundTrip(r Request) { RoundTrips(r) }
+
+// Policy is what a binary decides of its command line: Code, the exit
+// status of a typed failure (default 1); Text, the text of a value
+// without --json (default None: a basic value as its text, else its
+// JSON; --json never calls it); Confirm, the question a call asks before
+// it runs (default None: none; --yes answers it).
+type Policy { Code func(f obsapi.Failure) int, Text func(r obsapi.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }
+
+// Defaults is the Policy of a binary that decides nothing.
+func Defaults() Policy {
+	Policy{Code: func(f obsapi.Failure) int { 1 }, Text: func(r obsapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
+}
+
+// Show is what Run prints of the outcome o under the policy p: the value
+// (p's Text when it has one and there is no --json; else its text when it
+// is a basic value, else its JSON; its JSON with --json), or a typed
+// failure (failed) with p's Code.
+func Show(o obsapi.Outcome, asJSON bool, p Policy) Output {
+	match o {
+	case obsapi.Done as done:
+		if !asJSON {
+			match p.Text(done.Reply) {
+			case option.Some[string] as s:
+				return Output{Out: api.OutLine(s.Value), Err: "", Code: 0}
+			case option.None:
+			}
+		}
+		match done.Reply {
+		case obsapi.RecordReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
+		case obsapi.QueryReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
+		case obsapi.ReplayReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
+		case obsapi.BenchReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
+		case obsapi.PsReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
+		}
+	case obsapi.Rejected as rejected:
+		let status = p.Code(rejected.Failure)
+		match rejected.Failure {
+		case obsapi.Usage as failure:
+			api.Failed(asJSON, rpc.Tagged("Usage", rpc.Encode(failure.E)), status)
+		case obsapi.Refused as failure:
+			api.Failed(asJSON, rpc.Tagged("Refused", rpc.Encode(failure.E)), status)
+		case obsapi.ProgramFailed as failure:
+			api.Failed(asJSON, rpc.Tagged("ProgramFailed", rpc.Encode(failure.E)), status)
+		case obsapi.Hung as failure:
+			api.Failed(asJSON, rpc.Tagged("Hung", rpc.Encode(failure.E)), status)
+		case obsapi.Stopped as failure:
+			api.Failed(asJSON, rpc.Tagged("Stopped", rpc.Encode(failure.E)), status)
+		}
+	}
+}
+
+// Read is the outcome of r that the Output of Run with --json and its
+// default status policy says: its value's JSON on standard output with
+// status 0, or an admitted failure's tagged JSON with status 1. Invalid
+// or missing replies fail Transport, outside the operation's own row.
+func Read(r Request, out Output) obsapi.Outcome fails rpc.Transport {
+	let text = strings.TrimSuffix(out.Out, "\n")
+	if out.Code == 0 {
+		match r {
+		case obsapi.RecordRequest:
+			let v = try rpc.Decode[obs.Answer]("value", text)
+			obsapi.Done{Reply: obsapi.RecordReply{Value: v}}
+		case obsapi.QueryRequest:
+			let v = try rpc.Decode[obs.Answer]("value", text)
+			obsapi.Done{Reply: obsapi.QueryReply{Value: v}}
+		case obsapi.ReplayRequest:
+			let v = try rpc.Decode[obs.Answer]("value", text)
+			obsapi.Done{Reply: obsapi.ReplayReply{Value: v}}
+		case obsapi.BenchRequest:
+			let v = try rpc.Decode[obs.Answer]("value", text)
+			obsapi.Done{Reply: obsapi.BenchReply{Value: v}}
+		case obsapi.PsRequest:
+			let v = try rpc.Decode[obs.Answer]("value", text)
+			obsapi.Done{Reply: obsapi.PsReply{Value: v}}
+		}
+	} else if out.Code == 1 {
+		match r {
+		case obsapi.RecordRequest:
+			match rpc.TagOf(text) {
+			case "Usage":
+				let e = try rpc.Decode[obs.Usage]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Usage{E: e}}
+			case "Refused":
+				let e = try rpc.Decode[obs.Refused]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Refused{E: e}}
+			case "ProgramFailed":
+				let e = try rpc.Decode[obs.ProgramFailed]("failure", text)
+				obsapi.Rejected{Failure: obsapi.ProgramFailed{E: e}}
+			case "Hung":
+				let e = try rpc.Decode[obs.Hung]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Hung{E: e}}
+			case "Stopped":
+				let e = try rpc.Decode[obs.Stopped]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Stopped{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Record with an undeclared failure: " + text}
+			}
+		case obsapi.QueryRequest:
+			match rpc.TagOf(text) {
+			case "Usage":
+				let e = try rpc.Decode[obs.Usage]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Usage{E: e}}
+			case "Refused":
+				let e = try rpc.Decode[obs.Refused]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Refused{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Query with an undeclared failure: " + text}
+			}
+		case obsapi.ReplayRequest:
+			match rpc.TagOf(text) {
+			case "Usage":
+				let e = try rpc.Decode[obs.Usage]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Usage{E: e}}
+			case "Refused":
+				let e = try rpc.Decode[obs.Refused]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Refused{E: e}}
+			case "ProgramFailed":
+				let e = try rpc.Decode[obs.ProgramFailed]("failure", text)
+				obsapi.Rejected{Failure: obsapi.ProgramFailed{E: e}}
+			case "Hung":
+				let e = try rpc.Decode[obs.Hung]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Hung{E: e}}
+			case "Stopped":
+				let e = try rpc.Decode[obs.Stopped]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Stopped{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Replay with an undeclared failure: " + text}
+			}
+		case obsapi.BenchRequest:
+			match rpc.TagOf(text) {
+			case "Usage":
+				let e = try rpc.Decode[obs.Usage]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Usage{E: e}}
+			case "Refused":
+				let e = try rpc.Decode[obs.Refused]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Refused{E: e}}
+			case "ProgramFailed":
+				let e = try rpc.Decode[obs.ProgramFailed]("failure", text)
+				obsapi.Rejected{Failure: obsapi.ProgramFailed{E: e}}
+			case "Hung":
+				let e = try rpc.Decode[obs.Hung]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Hung{E: e}}
+			case "Stopped":
+				let e = try rpc.Decode[obs.Stopped]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Stopped{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Bench with an undeclared failure: " + text}
+			}
+		case obsapi.PsRequest:
+			match rpc.TagOf(text) {
+			case "Usage":
+				let e = try rpc.Decode[obs.Usage]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Usage{E: e}}
+			case "Refused":
+				let e = try rpc.Decode[obs.Refused]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Refused{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Ps with an undeclared failure: " + text}
+			}
+		}
+	} else {
+		return rpc.Transport{Reason: "the command line answered status \(out.Code): " + out.Err}
+	}
+}
+
+type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
+
+func frontOf(args []string) front {
+	let g = api.GlobalsOf(args)
+	let r = Parse(g.Rest) catch {
+	case err:
+		return ended{O: api.Refused(err)}
+	}
+	asked{R: r, JSON: g.JSON, Yes: g.Yes}
+}
+
+func runOver[R](args []string, p Policy, answer func(r Request) obsapi.Outcome needs R) Output needs R {
+	match frontOf(args) {
+	case ended as e:
+		e.O
+	case asked as a:
+		if !a.Yes {
+			match p.Confirm(a.R) {
+			case option.Some[string] as q:
+				return api.NeedsYes(q.Value)
+			case option.None:
+			}
+		}
+		Show(answer(a.R), a.JSON, p)
+	}
+}
+
+// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call
+// through the hub's Call on the obs.Observe the caller binds, and is what to
+// print under the policy p: the value, a typed failure with p's Code, the
+// help (status 0) or a usage error (status 2). It asks nothing: a call p
+// asks a question of needs --yes (status 2 without it).
+func Run(args []string, p Policy) Output needs obs.Observe {
+	runOver(args, p, obsapi.Call)
+}
+
+// RunOnTerminal is Run that asks p's question on the terminal (std
+// prompt) when there is no --yes: a yes runs the call, a no or a cancel
+// ends with status 1, and standard input that is not a terminal ends with
+// status 2, as Run does.
+func RunOnTerminal(args []string, p Policy) Output needs obs.Observe | term.Terminal | io.Stderr {
+	match frontOf(args) {
+	case ended as e:
+		e.O
+	case asked as a:
+		if !a.Yes {
+			match p.Confirm(a.R) {
+			case option.Some[string] as q:
+				let yes = prompt.Confirm(q.Value, false) catch {
+				case prompt.NotInteractive:
+					return api.NeedsYes(q.Value)
+				case prompt.Cancelled:
+					return api.Declined(q.Value)
+				case io.ReadFailed:
+					return Output{Out: "", Err: q.Value + ": the answer could not be read\n", Code: 2}
+				}
+				if !yes {
+					return api.Declined(q.Value)
+				}
+			case option.None:
+			}
+		}
+		Show(obsapi.Call(a.R), a.JSON, p)
+	}
+}
+
+// Completion is the script that completes obs's commands in shell.
+func Completion(shell api.Shell) string {
+	api.Completion("obs", shell, []api.Entry{api.Entry{Name: obsapi.Name(obsapi.RecordOp), Doc: obsapi.Doc(obsapi.RecordOp)}, api.Entry{Name: obsapi.Name(obsapi.QueryOp), Doc: obsapi.Doc(obsapi.QueryOp)}, api.Entry{Name: obsapi.Name(obsapi.ReplayOp), Doc: obsapi.Doc(obsapi.ReplayOp)}, api.Entry{Name: obsapi.Name(obsapi.BenchOp), Doc: obsapi.Doc(obsapi.BenchOp)}, api.Entry{Name: obsapi.Name(obsapi.PsOp), Doc: obsapi.Doc(obsapi.PsOp)}})
+}
+
+// Wire is the command line as a transport of the hub's calls.
+type Wire {} implements api.Transport[Request, obsapi.Outcome, rpc.Transport]
+
+// Carry prints c with --json, runs it against answer using the default
+// status policy, and reads back the reply. Delivery can fail separately
+// from answer's outcome.
+func Carry(w Wire, c Request, answer own func(c Request) obsapi.Outcome) obsapi.Outcome fails rpc.Transport {
+	try Read(c, runOver(slices.Concat([]string{"--json"}, Print(c)), Defaults(), answer))
+}
+
+// Agrees: the command line carries every call and every outcome the
+// call can have unchanged.
+law Agrees(r Request, g obsapi.Given) { api.Agrees[Request, obsapi.Outcome, rpc.Transport](Wire, r, obsapi.OutcomeOf(r, g)) }
+
+// CodeIsThePolicy: a call's status is 0 for a value and the policy's
+// Code for a typed failure.
+law CodeIsThePolicy(r Request, g obsapi.Given, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Defaults()
+	let p = Policy{..d, Code: func(f obsapi.Failure) int { status }}
+	let o = obsapi.OutcomeOf(r, g)
+	let out = runOver(Print(r), p, func(c Request) obsapi.Outcome { o })
+	match o {
+	case obsapi.Done:
+		out.Code == 0
+	case obsapi.Rejected:
+		out.Code == status
+	}
+}
+
+// TextIsThePolicy: without --json a value prints as the policy's Text;
+// with --json every outcome prints as the wire's JSON, whatever Text says.
+law TextIsThePolicy(r Request, g obsapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, Text: func(reply obsapi.Reply) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = obsapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case obsapi.Done:
+		same && Show(o, false, p).Out == api.OutLine(t)
+	case obsapi.Rejected:
+		same && Show(o, false, p) == Show(o, false, d)
+	}
+}

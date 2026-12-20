@@ -1,0 +1,20 @@
+// A method call Get on the typed view kv.Values[int] is resolved as the
+// builtin Values.Get and refused (fromcheck/calls.ergo:380,
+// seqs.ergo:159); the Go route reads the store's value.
+import json
+import kv
+import kv/memory
+import option
+
+func locked(v kv.Values[int], k string) option.Option[int] {
+	v.Get(k) catch { case kv.Failed | json.Malformed | WireWrongKind: return option.None }
+}
+
+func Main(argc int) int {
+	match locked(kv.Of[int](memory.New()), "a") {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		0
+	}
+}

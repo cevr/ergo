@@ -1,0 +1,138 @@
+import compiler/syntax
+import dense
+import option
+import strings
+
+// Members is S108 for two member forms the Go checker refuses where it
+// resolves a declaration (internal/stage0/check/decl.go): an operation
+// type's method that writes a needs clause (types.md, Capabilities 4), and
+// a record field whose type is a borrow mut T (types.md, Borrows 1).
+func Members(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			let kd = syntax.KindOf(p.Tree, x)
+			if kd == syntax.KInterfaceType {
+				let it = syntax.InterfaceTypeOf(p.Tree, x)
+				if constraintOnly(p, x, it) {
+					continue
+				}
+				for j in 0..syntax.Len(it.Members) {
+					match memberNeeds(p, syntax.Item(p.Tree, it.Members, j)) {
+					case option.Some{Value: n}:
+						let at = syntax.NodePos(p, n)
+						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, n) - at, Code: CodeType, Message: "an interface method writes no capability row: a provider's requirements are captured when it is built (types.md, Capabilities 4; README Gap 17)"})
+					case option.None:
+					}
+				}
+			} else if kd == syntax.KStructType {
+				match syntax.ViewOf(p.Tree, syntax.StructTypeOf(p.Tree, x).Fields) {
+				case syntax.FieldList as fl:
+					for j in 0..syntax.Len(fl.List) {
+						match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, j)) {
+						case syntax.Field as fd:
+							match dense.Unpack(fd.Type) {
+							case option.Some{Value: ty}:
+								if syntax.KindOf(p.Tree, ty) == syntax.KStarExpr {
+									let at = syntax.NodePos(p, ty)
+									out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, ty) - at, Code: CodeType, Message: "a borrow mut T is only a parameter or receiver type (types.md, Borrows 1)"})
+								}
+							case option.None:
+							}
+						case _:
+						}
+					}
+				case _:
+				}
+			}
+		}
+	}
+	out
+}
+
+func constraintOnly(p syntax.Parsed, x dense.ID[syntax.Node], it syntax.InterfaceType) bool {
+	if strings.Contains(syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)], "Self") {
+		return true
+	}
+	for j in 0..syntax.Len(it.Members) {
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
+		case syntax.Field as fd:
+			match dense.Unpack(fd.Type) {
+			case option.Some{Value: ty}:
+				match syntax.ViewOf(p.Tree, ty) {
+				case syntax.FuncType as ft:
+					if has(ft.TypeParams) {
+						return true
+					}
+				case _:
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	false
+}
+
+func memberNeeds(p syntax.Parsed, m dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	match syntax.ViewOf(p.Tree, m) {
+	case syntax.Field as fd:
+		match dense.Unpack(fd.Type) {
+		case option.Some{Value: ty}:
+			match syntax.ViewOf(p.Tree, ty) {
+			case syntax.FuncType as ft:
+				dense.Unpack(ft.Needs)
+			case _:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case _:
+		option.None
+	}
+}
+
+// AnOperationMethodsNeedsRowIsRefused: an operation type's member of seed
+// n writes a needs row (n picks the capability, and whether another
+// member follows), and Members reports it S108 at that row: a provider's
+// requirements are captured when it is built.
+law AnOperationMethodsNeedsRowIsRefused(n int) {
+	let cap = if n%2 == 0 { "Store" } else { "Clock" }
+	let extra = if n/2%2 == 0 { "" } else { ",\n\tPut(x int) int" }
+	let src = "type Svc {\n\tGet(x int) int needs " + cap + extra + ",\n}\n"
+	let p = syntax.Parse(src)
+	let want = []Diag{diag9Span(src, "needs "+cap, CodeType, "an interface method writes no capability row: a provider's requirements are captured when it is built (types.md, Capabilities 4; README Gap 17)")}
+	!p.Failed && Members([]syntax.Parsed{p}) == want
+}
+
+// AConstraintOnlyOperationSkipsItsMemberNeeds: an operation type that is
+// constraint-only, by a member's own type parameters or by Self (seed
+// n's pick), is not checked for member needs: its members' needs rows
+// are no S108.
+law AConstraintOnlyOperationSkipsItsMemberNeeds(n int) {
+	let src = if n%2 == 0 {
+		"type Box {\n\tGet[T](x T) T needs Store,\n\tPut(x int) int needs Store,\n}\n"
+	} else {
+		"type Box {\n\tGet(x Self) Self needs Store,\n}\n"
+	}
+	let p = syntax.Parse(src)
+	!p.Failed && Members([]syntax.Parsed{p}) == []Diag{}
+}
+
+// ABorrowInARecordFieldIsRefused: a record of seed n whose field type is
+// a borrow mut T (n picks the borrowed type and the count of other
+// fields) is S108 at the borrow: it is only a parameter or receiver type.
+law ABorrowInARecordFieldIsRefused(n int) {
+	let ty = if n%2 == 0 { "T" } else { "Other" }
+	let before = if n/2%2 == 0 { "\tName string,\n" } else { "" }
+	let after = if n/4%2 == 0 { "\tX int,\n" } else { "" }
+	let src = "type R {\n" + before + "\tb mut " + ty + ",\n" + after + "}\n"
+	let p = syntax.Parse(src)
+	let want = []Diag{diag9Span(src, "mut "+ty, CodeType, "a borrow mut T is only a parameter or receiver type (types.md, Borrows 1)")}
+	!p.Failed && Members([]syntax.Parsed{p}) == want
+}

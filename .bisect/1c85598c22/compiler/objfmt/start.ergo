@@ -1,0 +1,202 @@
+// DevStartSym is the entry symbol of a dev-tier executable, defined by DevStartX64.
+let DevStartSym = "_start"
+
+func codeOf(xs []int) []byte {
+	let mut out = MakeSlice[byte](xs.Len())
+	for x in xs {
+		out = out.Append(byte(x))
+	}
+	out
+}
+
+// DevStartArm64 is DevStartX64 for a static dev-tier AArch64 Linux
+// executable: _start calls mainName(argc, argv, envp) on the 16-byte
+// aligned entry stack and ends the process with its result through
+// exit_group (system call 94); write (64) and __errno_location are the same
+// stubs, the errno word set by a failed write.
+func DevStartArm64(mainName string) Object fails UndefinedLabel | Unencodable {
+	try startArm64(mainName, "")
+}
+
+// RuntimeStartArm64 is RuntimeStartX64 for AArch64: _start calls
+// initName(argc, argv, envp), which sets TPIDR_EL0 to the thread-0 block
+// (compiler/nativeabi/thread.ergo), then mainName(argc, argv, envp).
+func RuntimeStartArm64(mainName string, initName string) Object fails UndefinedLabel | Unencodable {
+	try startArm64(mainName, initName)
+}
+
+func startArm64(mainName string, initName string) Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let errnoOff = o.AllocBss(uint64(4), uint32(4))
+	let errnoSym = o.AddSym(SymSpec{Name: "ergo_errno", Bind: BindLocal, Kind: SymObject, Sec: SecBss, Value: errnoOff, Size: uint64(4)})
+	let mainSym = o.EnsureUndefSym(mainName)
+	let mut s = NewArm64Asm()
+	s.MoveImm(A64Fp, uint64(0))
+	s.Load(A64X0, A64Sp, 0, 8, false)
+	s.AddrOf(A64X1, A64Sp, 8)
+	s.Move(A64X2, A64X0)
+	s.ShiftImm(ShiftLeft, A64X2, 3)
+	s.Arith(ArithAdd, A64X2, A64X1)
+	s.ArithImm(ArithAdd, A64X2, 8)
+	if initName != "" {
+		// argc, argv and envp wait in x19..x21 (callee-saved) across the init.
+		s.Move(A64X19, A64X0)
+		s.Move(uint8(20), A64X1)
+		s.Move(uint8(21), A64X2)
+		s.Call(o.EnsureUndefSym(initName))
+		s.Move(A64X0, A64X19)
+		s.Move(A64X1, uint8(20))
+		s.Move(A64X2, uint8(21))
+	}
+	s.Call(mainSym)
+	s.MoveImm(A64X8, uint64(94))
+	s.a64Put(a64Imm(A64Svc, uint8(0), uint8(0), 0, 0))
+	s.Trap()
+	let _ = try EmitFunc(&o, DevStartSym, BindGlobal, &s)
+	let mut w = NewArm64Asm()
+	let err = w.Label()
+	w.MoveImm(A64X8, uint64(64))
+	w.a64Put(a64Imm(A64Svc, uint8(0), uint8(0), 0, 0))
+	w.CompareImm(A64X0, -4095)
+	w.JumpIf(CondHs, err)
+	w.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	w.Place(err)
+	w.Unary(UnaryNeg, A64X0)
+	w.AddrSym(A64X9, errnoSym, uint64(0))
+	w.Store(A64X0, A64X9, 0, 4)
+	w.MoveImm(A64X0, ^uint64(0))
+	w.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o, "write", BindGlobal, &w)
+	let mut l = NewArm64Asm()
+	l.AddrSym(A64X0, errnoSym, uint64(0))
+	l.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o, "__errno_location", BindGlobal, &l)
+	o
+}
+
+// MachOStartArm64 is the start object of a darwin/arm64 executable that
+// dyld loads through LC_MAIN. Unlike RuntimeStartArm64's _start, which
+// owns the kernel's entry stack and ends in exit_group, _main is a C
+// function dyld calls on its own stack: it calls initName(argc, argv,
+// envp) when initName is not empty, then mainName(argc, argv, envp), and
+// returns mainName's status to dyld, which exits with it. write and
+// __errno_location are stubs over libSystem's _write and ___error (both
+// return what their Linux namesakes return: a count or -1, and the
+// thread's errno address), for code that calls them by their Linux names.
+// The Mach-O names carry C's leading underscore here: WriteMachO64 writes
+// a name as it is given.
+func MachOStartArm64(mainName string, initName string) Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let mainSym = o.EnsureUndefSym(mainName)
+	let frame = if initName != "" { 48 } else { 16 }
+	let mut s = NewArm64Asm()
+	s.a64Put(A64Inst{Form: A64StpPre, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: -frame, Imm2: 0, Cond: uint8(0)})
+	s.AddrOf(A64Fp, A64Sp, 0)
+	if initName != "" {
+		// argc, argv and envp wait in x19..x21 across the init; dyld's
+		// values of those callee-saved registers wait in the frame.
+		s.Store(A64X19, A64Sp, 16, 8)
+		s.Store(uint8(20), A64Sp, 24, 8)
+		s.Store(uint8(21), A64Sp, 32, 8)
+		s.Move(A64X19, A64X0)
+		s.Move(uint8(20), A64X1)
+		s.Move(uint8(21), A64X2)
+		s.Call(o.EnsureUndefSym(initName))
+		s.Move(A64X0, A64X19)
+		s.Move(A64X1, uint8(20))
+		s.Move(A64X2, uint8(21))
+		// The runtime's init took this thread's block and stored it in
+		// its pthread TSD slot (ergo_tb_slow in ergo_thread.c): publish
+		// that slot's byte offset before any emitted code runs, so a
+		// darwin prologue reads the block through TPIDRRO_EL0's array
+		// as Go's load_g does, never through TPIDR_EL0 (0 on macOS).
+		s.Call(o.EnsureUndefSym("_ergo_darwin_tb_init"))
+		s.Move(A64X0, A64X19)
+		s.Move(A64X1, uint8(20))
+		s.Move(A64X2, uint8(21))
+	}
+	s.Call(mainSym)
+	if initName != "" {
+		s.Load(A64X19, A64Sp, 16, 8, false)
+		s.Load(uint8(20), A64Sp, 24, 8, false)
+		s.Load(uint8(21), A64Sp, 32, 8, false)
+	}
+	s.a64Put(A64Inst{Form: A64LdpPost, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: frame, Imm2: 0, Cond: uint8(0)})
+	s.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o, "_main", BindGlobal, &s)
+	try machoLibStub(&o, "write", "_write")
+	try machoLibStub(&o, "__errno_location", "___error")
+	o
+}
+
+// machoLibStub defines name in o as a call of libSystem's lib with the
+// caller's arguments, returning lib's result.
+func machoLibStub(o mut Object, name string, lib string) fails UndefinedLabel | Unencodable {
+	let mut a = NewArm64Asm()
+	a.a64Put(A64Inst{Form: A64StpPre, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: -16, Imm2: 0, Cond: uint8(0)})
+	a.AddrOf(A64Fp, A64Sp, 0)
+	a.Call(o.EnsureUndefSym(lib))
+	a.a64Put(A64Inst{Form: A64LdpPost, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: 16, Imm2: 0, Cond: uint8(0)})
+	a.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(o, name, BindGlobal, &a)
+}
+
+// DevStartX64 is the start object of a static dev-tier x86-64 Linux
+// executable, so the executable needs no libc. _start calls the C-ABI
+// mainName(argc, argv, envp) on a 16-byte aligned stack and ends the process
+// with its result through exit_group. write and __errno_location are
+// system-call stubs for an object that calls libc's write (objfmt's own
+// cross-check with ld); compiler/nativert makes its system calls itself.
+// write returns -1 and sets the errno word on a failed call (one word: the
+// dev tier runs one thread).
+func DevStartX64(mainName string) Object {
+	startX64(mainName, "")
+}
+
+// RuntimeStartX64 is DevStartX64 for a program linked with compiler/nativert
+// (nativelower.LinkProgram): _start first calls initName(argc, argv, envp),
+// nativert's ergo_rt_init, which points %fs at the thread-0 block
+// (compiler/nativeabi/thread.ergo) and keeps argv and envp, then
+// mainName(argc, argv, envp) as DevStartX64 does.
+func RuntimeStartX64(mainName string, initName string) Object {
+	startX64(mainName, initName)
+}
+
+func startX64(mainName string, initName string) Object {
+	let mut o = NewObject(ArchX86_64)
+	let errnoOff = o.AllocBss(uint64(4), uint32(4))
+	let errnoSym = o.AddSym(SymSpec{Name: "ergo_errno", Bind: BindLocal, Kind: SymObject, Sec: SecBss, Value: errnoOff, Size: uint64(4)})
+	let mainSym = o.EnsureUndefSym(mainName)
+	// xor ebp,ebp; mov rdi,[rsp]; lea rsi,[rsp+8]; lea rdx,[rsi+rdi*8+8];
+	// and rsp,-16
+	let mut start = codeOf([]int{0x31, 0xed, 0x48, 0x8b, 0x3c, 0x24, 0x48, 0x8d, 0x74, 0x24, 0x08, 0x48, 0x8d, 0x54, 0xfe, 0x08, 0x48, 0x83, 0xe4, 0xf0})
+	let mut initAt = -1
+	if initName != "" {
+		// mov r12,rdi; mov r13,rsi; mov r14,rdx; call init;
+		// mov rdi,r12; mov rsi,r13; mov rdx,r14
+		start = start.Concat(codeOf([]int{0x49, 0x89, 0xfc, 0x49, 0x89, 0xf5, 0x49, 0x89, 0xd6}))
+		initAt = start.Len() + 1
+		start = start.Concat(codeOf([]int{0xe8, 0, 0, 0, 0, 0x4c, 0x89, 0xe7, 0x4c, 0x89, 0xee, 0x4c, 0x89, 0xf2}))
+	}
+	// call main; mov edi,eax; mov eax,231; syscall; hlt
+	let mainAt = start.Len() + 1
+	start = start.Concat(codeOf([]int{0xe8, 0, 0, 0, 0, 0x89, 0xc7, 0xb8, 0xe7, 0, 0, 0, 0x0f, 0x05, 0xf4}))
+	let startOff = o.AppendText(start)
+	let _ = o.AddGlobalFunc(DevStartSym, uint64(startOff), uint64(start.Len()))
+	if initAt >= 0 {
+		o.AddReloc(RelocSpec{Sec: SecText, Off: startOff + uint32(initAt), Kind: RelocCall, Sym: o.EnsureUndefSym(initName), Addend: uint64(0)})
+	}
+	o.AddReloc(RelocSpec{Sec: SecText, Off: startOff + uint32(mainAt), Kind: RelocCall, Sym: mainSym, Addend: uint64(0)})
+	// mov eax,1; syscall; cmp rax,-4095; jae err; ret;
+	// err: neg eax; mov [rip+errno],eax; mov rax,-1; ret
+	let write = codeOf([]int{0xb8, 1, 0, 0, 0, 0x0f, 0x05, 0x48, 0x3d, 0x01, 0xf0, 0xff, 0xff, 0x73, 0x01, 0xc3, 0xf7, 0xd8, 0x89, 0x05, 0, 0, 0, 0, 0x48, 0xc7, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xc3})
+	let writeOff = o.AppendText(write)
+	let _ = o.AddGlobalFunc("write", uint64(writeOff), uint64(write.Len()))
+	o.AddReloc(RelocSpec{Sec: SecText, Off: writeOff + uint32(20), Kind: RelocPCRel32, Sym: errnoSym, Addend: uint64(0)})
+	// lea rax,[rip+errno]; ret
+	let loc = codeOf([]int{0x48, 0x8d, 0x05, 0, 0, 0, 0, 0xc3})
+	let locOff = o.AppendText(loc)
+	let _ = o.AddGlobalFunc("__errno_location", uint64(locOff), uint64(loc.Len()))
+	o.AddReloc(RelocSpec{Sec: SecText, Off: locOff + uint32(3), Kind: RelocPCRel32, Sym: errnoSym, Addend: uint64(0)})
+	o
+}

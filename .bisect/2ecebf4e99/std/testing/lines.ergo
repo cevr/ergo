@@ -1,0 +1,47 @@
+// Script lines: what a test script reader refuses, and its number words.
+// An example's cases drive it by a script of lines, one act per line;
+// the reader fails BadLine at the first line it cannot read.
+
+import strconv
+
+// BadLine is a script line the reader cannot read: its number, from 1,
+// and why.
+type BadLine { Line int, Why string }
+
+// LineInt is word, a decimal int, on script line n; BadLine says "<word>
+// is not a number" or "<word> is out of range".
+func LineInt(n int, word string) int fails BadLine {
+	strconv.Atoi(word) catch {
+	case strconv.Malformed:
+		return BadLine{Line: n, Why: "\(word) is not a number"}
+	case strconv.OutOfRange:
+		return BadLine{Line: n, Why: "\(word) is out of range"}
+	}
+}
+
+// LineIntIn is LineInt held to lo..hi: a number outside is "<word> is out
+// of range" too.
+func LineIntIn(n int, word string, lo int, hi int) int fails BadLine {
+	let v = try LineInt(n, word)
+	if v < lo || v > hi {
+		return BadLine{Line: n, Why: "\(word) is out of range"}
+	}
+	v
+}
+
+// LineIntReadsOrSaysWhy: a number reads back, in range or not, and a word
+// that is no number names itself and the line.
+law LineIntReadsOrSaysWhy(n int, v int) {
+	let k = ((v % 1000) + 1000) % 1000
+	let w = strconv.Itoa(k)
+	lineRead(n, w, 0, 999) == w && lineRead(n, w, k+1, k+2) == "\(n): \(w) is out of range" && lineRead(n, "x"+w, 0, 999) == "\(n): x\(w) is not a number"
+}
+
+// lineRead is LineIntIn's number as text, or its BadLine as "<line>: <why>".
+func lineRead(n int, word string, lo int, hi int) string {
+	let v = LineIntIn(n, word, lo, hi) catch {
+	case BadLine as b:
+		return "\(b.Line): \(b.Why)"
+	}
+	strconv.Itoa(v)
+}

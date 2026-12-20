@@ -1,0 +1,647 @@
+{
+  "about": "compiler/nb2/backend: direct Backend provider (fromcheck + emit), owning-lane refusal classification, and shared gap/self scoreboard counter (unit NB2-LINK).",
+  "mutants": [
+    {
+      "name": "nb2-backend-lane-lower-untyped",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfLower",
+      "from": "\tif fam == \"untyped\" || why == \"type: basic 0\" {\n\t\treturn \"CHECKER\"\n\t}\n",
+      "to": "\tif fam == \"untyped\" || why == \"type: basic 0\" {\n\t\treturn \"CORE\"\n\t}\n",
+      "rule": "Untyped checker expressions route to the CHECKER lane.",
+      "killers": ["compiler/nb2/backend:law:LowerLaneMatchesPrefix"]
+    },
+    {
+      "name": "nb2-backend-lane-lower-caps",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfLower",
+      "from": "\tif fam == \"signature\" && strings.Contains(why, \"capability\") {\n\t\treturn \"POLY\"\n\t}\n",
+      "to": "\tif fam == \"signature\" && strings.Contains(why, \"capability\") {\n\t\treturn \"CORE\"\n\t}\n",
+      "rule": "Capability-row signature refusals route to the POLY lane.",
+      "killers": ["compiler/nb2/backend:law:LowerLaneMatchesPrefix"]
+    },
+    {
+      "name": "nb2-backend-lane-emit-e2",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfEmit",
+      "from": "\tif strings.Contains(why, \"E2\") || op == \"rec\" || op == \"box\" || op == \"field\" || op == \"setfield\" || op == \"variant\" || op == \"tag\" || op == \"payload\" || op == \"eq\" || op == \"slice\" || op == \"index\" || op == \"setindex\" || op == \"len\" || op == \"append\" || op == \"sub\" || op == \"map\" || op == \"maplit\" || op == \"global\" {\n\t\treturn \"E2\"\n\t}\n",
+      "to": "\tif strings.Contains(why, \"E2\") || op == \"rec\" || op == \"box\" || op == \"field\" || op == \"setfield\" || op == \"variant\" || op == \"tag\" || op == \"payload\" || op == \"eq\" || op == \"slice\" || op == \"index\" || op == \"setindex\" || op == \"len\" || op == \"append\" || op == \"sub\" || op == \"map\" || op == \"maplit\" || op == \"global\" {\n\t\treturn \"E1\"\n\t}\n",
+      "rule": "Aggregate and sequence emitter refusals route to the E2 lane.",
+      "killers": ["compiler/nb2/backend:law:EmitLaneMatchesOpAndWhy"]
+    },
+    {
+      "name": "nb2-backend-format-omits-lane",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "FormatRefusal",
+      "from": "\t\"\\(loc)\\(r.Why) [lane \\(r.Lane)]\"\n",
+      "to": "\t\"\\(loc)\\(r.Why)\"\n",
+      "rule": "Formatted refusal diagnostics always name the owning lane.",
+      "killers": ["compiler/nb2/backend:law:EveryRefusalNamesALane"]
+    },
+    {
+      "name": "nb2-backend-cause-key-keeps-digits",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "CauseKey",
+      "from": "\t\tif c >= '0' && c <= '9' {\n\t\t\tout.WriteString(\"N\")\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false && c >= '0' && c <= '9' {\n\t\t\tout.WriteString(\"N\")\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "CauseKey normalizes decimal digits to N so refusal families group across numeric ids.",
+      "killers": ["compiler/nb2/backend:law:CauseKeyNormalizesDigits"]
+    },
+    {
+      "name": "nb2-backend-build-empty-refusal",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "buildDirect",
+      "from": "\tif at < 0 {\n\t\treturn Refused{FormatRefusal(Refusal{Func: root, Stage: \"lower\", Node: \"package\", Lane: \"CORE\", Why: \"package \\(root) is not loaded\"})}\n\t}\n",
+      "to": "\tif at < 0 {\n\t\treturn Refused{\"\"}\n\t}\n",
+      "rule": "Direct.Build always attaches a non-empty refusal diagnostic naming the owning lane.",
+      "killers": ["compiler/nb2/backend:law:Backend.RefusesWithAReason"]
+    },
+    {
+      "name": "nb2-backend-self-lowered-over-total",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\tif o.Lowered {\n\t\t\tpkgLow = pkgLow.Put(o.Pkg, maps.GetOr(pkgLow, o.Pkg, 0)+1)\n\t\t\tlowered = lowered + 1\n\t\t}\n",
+      "to": "\t\tif o.Lowered {\n\t\t\tpkgLow = pkgLow.Put(o.Pkg, maps.GetOr(pkgLow, o.Pkg, 0)+1)\n\t\t\tlowered = lowered + 2\n\t\t}\n",
+      "rule": "SelfScore never reports more lowered functions than total functions (L <= N).",
+      "killers": ["compiler/nb2/backend:SelfScoreBoundsHold"]
+    },
+    {
+      "name": "nb2-backend-self-emitted-over-lowered",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\tif o.Emitted {\n\t\t\tpkgEm = pkgEm.Put(o.Pkg, maps.GetOr(pkgEm, o.Pkg, 0)+1)\n\t\t\temitted = emitted + 1\n\t\t}\n",
+      "to": "\t\tif o.Emitted {\n\t\t\tpkgEm = pkgEm.Put(o.Pkg, maps.GetOr(pkgEm, o.Pkg, 0)+1)\n\t\t\temitted = emitted + 2\n\t\t}\n",
+      "rule": "SelfScore never reports more emitted functions than lowered functions (E <= L).",
+      "killers": ["compiler/nb2/backend:SelfScoreBoundsHold"]
+    },
+    {
+      "name": "nb2-backend-summary-line-prefix",
+      "origin": "wf10 NB2-LINK",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "SummaryLine",
+      "from": "\t\"self: lowered \\(s.Lowered) of \\(s.Total), emitted \\(s.Emitted) of \\(s.Total)\"\n",
+      "to": "\t\"score: lowered \\(s.Lowered) of \\(s.Total), emitted \\(s.Emitted) of \\(s.Total)\"\n",
+      "rule": "SummaryLine emits the stable 'self: lowered L of N, emitted E of N' scoreboard line.",
+      "killers": ["compiler/nb2/backend:SelfScoreBoundsHold"]
+    },
+    {
+      "name": "nb2-backend-causes-sort-ascending",
+      "origin": "wf10 NB2-LINK r2",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "causeBefore",
+      "from": "\tif a.Count != b.Count {\n\t\treturn a.Count > b.Count\n\t}\n",
+      "to": "\tif a.Count != b.Count {\n\t\treturn a.Count < b.Count\n\t}\n",
+      "rule": "Self-build refusal causes are ordered by descending function count.",
+      "killers": ["compiler/nb2/backend:CausesSortedDescending"]
+    },
+    {
+      "name": "nb2-backend-by-cause-drops-stage-filter",
+      "origin": "wf10 NB2-LINK r2",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "writeStageTable",
+      "from": "\t\tif row.Stage != stage {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false && row.Stage != stage {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "Every cause table's rows sum to the count in its title (causeTablesSum), so the lowering and emission tables each hold only their own stage's rows.",
+      "killers": ["compiler/nb2/backend:CausesSortedDescending"]
+    },
+    {
+      "name": "nb2-backend-build-closure-keeps-tests",
+      "origin": "wf10 NB2-LINK r3",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "filterScoreboard",
+      "from": "\t\tif !o.IsFunc {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false && !o.IsFunc {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "Build-closure filtering counts only func declarations: a closure by package never counts the package's externs.",
+      "killers": ["compiler/nb2/backend:PackageClosureCountsOnlyFuncs"]
+    },
+    {
+      "name": "nb2-backend-emit-op-collapses-to-digits",
+      "origin": "wf10 NB2-LINK r3",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "emitCauseKey",
+      "from": "\tif opAt >= 0 {\n",
+      "to": "\tif false && opAt >= 0 {\n",
+      "rule": "Emit op refusals preserve each MIR op's name so each unemitted op gets its own row.",
+      "killers": ["compiler/nb2/backend:EmitOpRefusalNamesEachOp"]
+    },
+    {
+      "name": "nb2-backend-closure-walks-tests",
+      "origin": "wf10 NB2-LINK r4",
+      "file": "compiler/nb2/backend/closure.ergo",
+      "decl": "closureReachPkg",
+      "from": "\t\t\tif k == syntax.KLawDecl || k == syntax.KTestDecl {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "\t\t\tif false && (k == syntax.KLawDecl || k == syntax.KTestDecl) {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "rule": "BuildClosureOf excludes top-level law and test declarations (the only place they are skipped), so a function only a test or law calls stays out.",
+      "killers": ["compiler/nb2/backend:BuildClosureMatchesReachRule"]
+    },
+    {
+      "name": "nb2-backend-iface-stub-drops-receiver",
+      "origin": "wf10 NB2-LINK r4",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "probeStubFor",
+      "from": "\t\tif ins.Op == mir.OFuncRef {\n",
+      "to": "\t\tif false && ins.Op == mir.OFuncRef {\n",
+      "rule": "probeStubFor prepends the concrete receiver parameter for OFuncRef methods boxed by OIfaceMake.",
+      "killers": ["compiler/nb2/backend:ProbeStubForIfaceOpIncludesReceiver"]
+    },
+    {
+      "name": "nb2-backend-lane-emit-desc",
+      "origin": "wf10 NB2-LINK r5",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfEmit",
+      "from": "\tif strings.Contains(why, \"E3b\") || strings.HasPrefix(op, \"iface\") || strings.HasPrefix(op, \"typedesc\") || strings.HasPrefix(op, \"rc\") {\n\t\treturn \"E3b\"\n\t}\n",
+      "to": "\tif strings.Contains(why, \"E3b\") || strings.HasPrefix(op, \"iface\") || strings.HasPrefix(op, \"typedesc\") || strings.HasPrefix(op, \"rc\") {\n\t\treturn \"E1\"\n\t}\n",
+      "rule": "Interface, typedesc, and rc emit refusals route to DESC's lane (E3b).",
+      "killers": ["compiler/nb2/backend:DescEmitOpsRouteToE3b"]
+    },
+    {
+      "name": "nb2-backend-generic-lowers-without-targs",
+      "origin": "wf10 NB2-LINK r5",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\t\tif m.IsGeneric {\n\t\t\t\toutcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "\t\t\tif false && m.IsGeneric {\n\t\t\t\toutcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "rule": "Generic functions are never lowered without type arguments; they are scored from their concrete instances.",
+      "killers": ["compiler/nb2/backend:GenericScoredByInstancesAndUninstantiated"]
+    },
+    {
+      "name": "nb2-backend-build-skips-layout-check",
+      "origin": "wf10 NB2-LINK r11 head 1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "layoutRefusal",
+      "from": "\tlet layoutErrs = mir.ProgramLayoutErrs(mp)\n\tif layoutErrs.Len() > 0 {\n",
+      "to": "\tlet layoutErrs = mir.ProgramLayoutErrs(mp)\n\tif false && layoutErrs.Len() > 0 {\n",
+      "rule": "Direct.Build runs mir.ProgramLayoutErrs before emit and refuses programs whose types do not fit, with each layout error as a row.",
+      "killers": ["compiler/nb2/backend:DirectBuildAndProbeRefuseSelfHoldingLayout"]
+    },
+    {
+      "name": "nb2-backend-probe-skips-layout-check",
+      "origin": "wf10 NB2-LINK r11 head 1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "probeEmitOne",
+      "from": "\tlet layoutErrs = mir.ProgramLayoutErrs(prog)\n\tif layoutErrs.Len() > 0 {\n",
+      "to": "\tlet layoutErrs = mir.ProgramLayoutErrs(prog)\n\tif false && layoutErrs.Len() > 0 {\n",
+      "rule": "probeEmitOne runs mir.ProgramLayoutErrs before emit.ProbeFuncs so self-holding functions are refused even without recursive field ops.",
+      "killers": ["compiler/nb2/backend:DirectBuildAndProbeRefuseSelfHoldingLayout"]
+    },
+    {
+      "name": "nb2-backend-lane-go-member-not-std",
+      "origin": "wf10 NB2-LINK r14",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfLower",
+      "from": "\tif strings.HasPrefix(why, \"call: selector on go package member\") {\n\t\treturn \"STD\"\n\t}\n",
+      "to": "\tif strings.HasPrefix(why, \"call: selector on go package member\") {\n\t\treturn \"MIR\"\n\t}\n",
+      "rule": "A selector on a Go package member routes to lane STD, not MIR.",
+      "killers": ["compiler/nb2/backend:LowerLaneRoutesStdAndUntypedNoInst"]
+    },
+    {
+      "name": "nb2-backend-lane-untyped-noinst-not-checker",
+      "origin": "wf10 NB2-LINK r14",
+      "file": "compiler/nb2/backend/lane.ergo",
+      "decl": "LaneOfLower",
+      "from": "\tif fam == \"generic\" && strings.Contains(why, \"untyped argument\") {\n\t\treturn \"CHECKER\"\n\t}\n",
+      "to": "\tif false && fam == \"generic\" && strings.Contains(why, \"untyped argument\") {\n\t\treturn \"CHECKER\"\n\t}\n",
+      "rule": "No-instance-recorded refusals caused by an untyped argument route to CHECKER, not POLY.",
+      "killers": ["compiler/nb2/backend:LowerLaneRoutesStdAndUntypedNoInst"]
+    },
+    {
+      "name": "nb2-backend-instances-count-dropped",
+      "origin": "wf10 NB2-LINK r14",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "filterScoreboard",
+      "from": "\t\t\tfor ii in buildIs {\n\t\t\t\tlet inst = insts[ii]\n\t\t\t\tbInstTotal = bInstTotal + 1\n",
+      "to": "\t\t\tfor ii in buildIs {\n\t\t\t\tlet inst = insts[ii]\n\t\t\t\tbInstTotal = bInstTotal + 0\n",
+      "rule": "filterScoreboard counts needed generic instances lowered and emitted for the build closure.",
+      "killers": ["compiler/nb2/backend:GenericScoredByInstancesAndUninstantiated"]
+    },
+    {
+      "name": "nb2-backend-probe-link-swallows-refusal",
+      "origin": "wf10 NB2-LINK r17",
+      "file": "compiler/nb2/backend/link.ergo",
+      "decl": "probeLinkError",
+      "from": "\t\treturn n.Op + \": \" + n.Reason\n",
+      "to": "\t\treturn \"\"\n",
+      "rule": "A probe link refusal that is not an undefined symbol (decode, section, reloc, layout) is named, so the partial self build shows it before every function emits.",
+      "killers": ["compiler/nb2/backend:ProbeLinkErrorNamesWhatIsNotAnUndefinedSymbol"]
+    },
+    {
+      "name": "nb2-backend-probe-link-names-undefined",
+      "origin": "wf10 NB2-LINK r17",
+      "file": "compiler/nb2/backend/link.ergo",
+      "decl": "probeLinkError",
+      "from": "\t\tif n.Op == \"symbol\" && strings.Contains(n.Reason, \"undefined symbol\") {\n",
+      "to": "\t\tif n.Op == \"none\" {\n",
+      "rule": "An undefined symbol in a probe link is not a link error: the undefined table counts it by owner lane.",
+      "killers": ["compiler/nb2/backend:ProbeLinkErrorNamesWhatIsNotAnUndefinedSymbol"]
+    },
+    {
+      "name": "nb2-backend-by-cause-drops-refusal-sites",
+      "origin": "wf10 NB2-LINK r17",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "FormatByCausePair",
+      "from": "\twriteRefusalSites(&out, \"Build-closure refusals by function\", build.Refusals)\n",
+      "to": "",
+      "rule": "The by-cause report lists every build-closure refusal with its function, so each cause has a named site.",
+      "killers": ["compiler/nb2/backend:SelfScorePartialClosureReportsUndefinedSymbols"]
+    },
+    {
+      "name": "nb2-backend-reach-filters-externs",
+      "origin": "wf10 NB2-LINK r20",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "reachOf",
+      "from": "\t\tif m.IsGeneric || !(m.IsFunc || m.IsExtern) {\n",
+      "to": "\t\tif m.IsGeneric || !m.IsFunc {\n",
+      "rule": "The build score counts every extern its lowered functions call: an extern with no row is a refusal row of the build, named as an extern, and counted in externs bound X of Y.",
+      "killers": ["compiler/nb2/backend:SelfScoreNamesUnboundExternsAndCountsThemAtLink"]
+    },
+    {
+      "name": "nb2-backend-link-walk-drops-missing-callee",
+      "origin": "wf10 NB2-LINK r20",
+      "file": "compiler/nb2/backend/link.ergo",
+      "decl": "linkClosure",
+      "from": "\t\t\t\t\t\t\tmissing = missing.Append(UndefSymbol{Symbol: sym, Lane: lane})\n",
+      "to": "\t\t\t\t\t\t\tmissing = missing.Concat([]UndefSymbol{})\n",
+      "rule": "The partial link walk reports each callee it cannot add (no emitted body) as a missing callee.",
+      "killers": ["compiler/nb2/backend:SelfScoreNamesUnboundExternsAndCountsThemAtLink"]
+    },
+    {
+      "name": "nb2-backend-probe-stubs-bodiless-callee",
+      "origin": "wf10 NB2-LINK r20",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "buildTrimmedProbeWith",
+      "from": "\t\t\tcase option.Some as sym:\n\t\t\t\tst.Code = []mir.Ins{mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: sym.Value}}.Concat(st.Code)\n",
+      "to": "\t\t\tcase option.Some:\n\t\t\t\tst.Code = st.Code.Concat([]mir.Ins{})\n",
+      "rule": "A link probe never stubs a callee with no body on this road: its stub calls the callee's missing symbol, which the link counts undefined.",
+      "killers": ["compiler/nb2/backend:SelfScoreNamesUnboundExternsAndCountsThemAtLink"]
+    },
+    {
+      "name": "nb2-backend-builtin-wrapper-not-split",
+      "origin": "wf10 NB2-LINK r20",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "builtinBody",
+      "from": "\tif !builtin {\n\t\treturn r\n\t}\n",
+      "to": "\tif !builtin || r.Stage != \"\" {\n\t\treturn r\n\t}\n",
+      "rule": "A refusal inside a // ergo:builtin wrapper is its own row (builtin wrapper body lowered, NB2-BUILTIN-CALLS), apart from the checker's rows.",
+      "killers": ["compiler/nb2/backend:BuiltinWrapperBodyIsItsOwnRow"]
+    },
+    {
+      "name": "nb2-backend-counted-refusals-not-counted",
+      "origin": "wf10 NB2-LINK r21",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "RefusalRows",
+      "from": "\ts.Refusals.Concat(s.Tier.Counted).Concat(s.Tier.Globals).Concat(s.Tier.Whole)\n",
+      "to": "\ts.Refusals.Concat(s.Tier.Globals).Concat(s.Tier.Whole)\n",
+      "rule": "The counted pass's refusals (functions the uncounted emitter takes) are rows of the headline's R.",
+      "killers": ["compiler/nb2/backend:CountedRowsCountAndProbeLinksNeverSayYes"]
+    },
+    {
+      "name": "nb2-backend-global-placement-swallowed",
+      "origin": "wf10 NB2-LINK r21",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "globalsRefusal",
+      "from": "\tcase emit.NotEmitted as n:\n\t\treturn []Refusal{Refusal{Func: n.Func, Stage: \"globals\", Node: n.Op, Lane: \"E2\", Why: n.Why}}\n",
+      "to": "\tcase emit.NotEmitted:\n\t\treturn []Refusal{}\n",
+      "rule": "A global the emitter cannot place is a refusal row of the score, never swallowed as newCtx does.",
+      "killers": ["compiler/nb2/backend:GlobalPlacementRefusalIsARow"]
+    },
+    {
+      "name": "nb2-backend-links-yes-from-probe",
+      "origin": "wf10 NB2-LINK r21",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "LastLine",
+      "from": "\tif s.Tier.Links {\n",
+      "to": "\tif s.Link.Links {\n",
+      "rule": "links yes comes only from a real whole-program counted link, never from a probe link.",
+      "killers": ["compiler/nb2/backend:CountedRowsCountAndProbeLinksNeverSayYes"]
+    },
+    {
+      "name": "nb2-backend-counted-pass-not-run",
+      "origin": "wf10 NB2-LINK r21",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "probeCountedOne",
+      "from": "\tlet prog = rc.Insert(mir.Program{..base, Funcs: base.Funcs.Append(dummyMain), Entry: base.Funcs.Len()})\n",
+      "to": "\tlet prog = mir.Program{..base, Funcs: base.Funcs.Append(dummyMain), Entry: base.Funcs.Len()}\n",
+      "rule": "The per-function counted pass runs rc.Insert before the counted emitter, so a function the uncounted emitter takes and the counted one refuses is a refusal row.",
+      "killers": ["compiler/nb2/backend:CountedPassRefusesWhatUncountedTakes"]
+    },
+    {
+      "name": "nb2-backend-largest-relocs-any-section",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "largestFuncs",
+      "from": "\t\t\tif int(d.RelocSecIdx[ri]) == sec {\n",
+      "to": "\t\t\tif int(d.RelocSecIdx[ri]) == sec || true {\n",
+      "rule": "The largest-functions table's relocs column counts only the relocations in the function's own text section, never another section's at the same offsets.",
+      "killers": ["compiler/nb2/backend:LargestCountsOwnSectionRelocs"]
+    },
+    {
+      "name": "nb2-backend-reach-drops-funcrefs",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "assembleClosure",
+      "from": "\t\t\tif !(ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) || ins.A < 0 || ins.A >= n || done[ins.A] {\n",
+      "to": "\t\t\tif !(ins.Op == mir.OCall || ins.Op == mir.OClosure) || ins.A < 0 || ins.A >= n || done[ins.A] {\n",
+      "rule": "The entry reach follows function references taken as values: an extern reached only through a function value stays a row of the headline.",
+      "killers": ["compiler/nb2/backend:EntryReachFollowsValuesAndInits"]
+    },
+    {
+      "name": "nb2-backend-reach-drops-inits",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "entryReach",
+      "from": "\t\t\tfor ck in rp.letCalls[ix.Value] {\n",
+      "to": "\t\t\tfor ck in []string{} {\n",
+      "rule": "The entry reach follows the calls of every reached package's package-let initialisers, and their absence from the measured program is a row of the headline.",
+      "killers": ["compiler/nb2/backend:EntryReachFollowsValuesAndInits"]
+    },
+    {
+      "name": "nb2-backend-reach-native-drops-callees",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "nativeBodies",
+      "from": "\t\t\t\tqueue = queue.Append(ck)\n",
+      "to": "\t\t\t\tqueue = queue\n",
+      "rule": "A native.externs row's function and everything it calls are native-route bodies, not reached functions outside the closure (which would make the reach unsound).",
+      "killers": ["compiler/nb2/backend:EntryReachCountsNativeBodiesOutsideTheClosure"]
+    },
+    {
+      "name": "nb2-backend-reach-real-keys-by-name",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "wholeTier",
+      "from": "\t\t\tlet dk, _ = strings.CutOrAll(f.Name, \"[\")\n\t\t\tmatch byName.Get(dk) {\n",
+      "to": "\t\t\tlet dk, _ = strings.CutOrAll(f.Name, \"[\")\n\t\t\tmatch byName.Get(dk + \"!\") {\n",
+      "rule": "A real whole program's functions key the entry reach by declaration (PATH#INDEX), not by display name.",
+      "killers": ["compiler/nb2/backend:EntryReachCountsNativeBodiesOutsideTheClosure"]
+    },
+    {
+      "name": "nb2-backend-reach-walk-drops-refs",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "entryReach",
+      "from": "\t\t\tfor ck in slices.Concat(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {\n",
+      "to": "\t\t\tfor ck in lookupCalls(rp.fnCalls, fi) {\n",
+      "rule": "The walk behind a function the whole program lacks follows the functions it names as values, not only its calls (the checker records calls only).",
+      "killers": ["compiler/nb2/backend:EntryReachFollowsValuesAndInits"]
+    },
+    {
+      "name": "nb2-backend-reach-native-drops-refs",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "nativeBodies",
+      "from": "\t\tfor ck in slices.Concat(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {\n",
+      "to": "\t\tfor ck in lookupCalls(rp.fnCalls, fi) {\n",
+      "rule": "A native-route body's function values (mapText(s, lowerRune)) are native-route bodies too, never unsound functions outside the closure.",
+      "killers": ["compiler/nb2/backend:EntryReachCountsNativeBodiesOutsideTheClosure"]
+    },
+    {
+      "name": "nb2-backend-reach-outside-as-native",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "entryReach",
+      "from": "\t\t\t\t\tr.Outside = r.Outside.Append(hd.Value.name)\n",
+      "to": "\t\t\t\t\tr.Native = r.Native.Append(hd.Value.name)\n",
+      "rule": "A reached function in neither the build closure nor the derived native-route bodies is unsound, never a native-route body.",
+      "killers": ["compiler/nb2/backend:ReachOutsideClosureAndNativeIsUnsound"]
+    },
+    {
+      "name": "nb2-backend-unsound-ignores-outside",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "Unsound",
+      "from": "s.Tier.Reach.Outside.Len() > 0 || unsoundSymbols(s).Len() > 0",
+      "to": "unsoundSymbols(s).Len() > 0",
+      "rule": "A reached function outside the closure and the native-route bodies fails the self score (UNSOUND).",
+      "killers": ["compiler/nb2/backend:ReachOutsideClosureAndNativeIsUnsound"]
+    },
+    {
+      "name": "nb2-backend-probe-drops-conv-text",
+      "origin": "wf10 NB2-LINK r23",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "buildTrimmedProbeWith",
+      "from": "\t\t} else if ins.Op == mir.OConv && ins.B == 1 && ins.K >= 0 && ins.K < snap.Strs.Len() {\n",
+      "to": "\t\t} else if ins.Op == mir.OConv && ins.B == 2 && ins.K >= 0 && ins.K < snap.Strs.Len() {\n",
+      "rule": "The trimmed probe program keeps each checked conversion's fault text (mir.OConv B 1 reads Strs[K]), so the self score never indexes past it.",
+      "killers": ["compiler/nb2/backend:SelfScoreProbesCheckedConversion"]
+    },
+    {
+      "name": "nb2-backend-links-gate-by-closure",
+      "origin": "wf10 NB2-LINK r25",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "wholeTier",
+      "from": "\tif real && t.Whole.Len() == 0 && t.Undefined.Len() == 0 {\n",
+      "to": "\tif real && before+t.Counted.Len()+t.Globals.Len()+t.Whole.Len() == 0 && t.Undefined.Len() == 0 && reach.ExternsTotal == reach.ExternsBound {\n",
+      "rule": "A real whole program links on its own object: closure rows main never reaches do not stop links yes.",
+      "killers": ["compiler/nb2/backend:RealProgramLinksWithClosureRowsOutsideIt"]
+    },
+    {
+      "name": "backend-score-member-law-not-classified",
+      "origin": "wf10 X-NB2-SCORE-SPECIALIZES-MEMBER-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreMemberLawOwner",
+      "from": "\tif p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KLawDecl || f.SelfArity <= 0 {\n\t\treturn (-1, \"\", false)\n\t}\n",
+      "to": "\tif true {\n\t\treturn (-1, \"\", false)\n\t}\n",
+      "rule": "Operation-type member laws are classified as provider templates rather than lowered unspecialized with pb.self == -1.",
+      "killers": ["compiler/nb2/backend:law:MemberLawScoreLowersAtLoadedProvider"]
+    },
+    {
+      "name": "backend-score-member-law-skips-bare-op",
+      "origin": "wf10 X-NB2-SCORE-SPECIALIZES-MEMBER-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreHasBareOpCall",
+      "from": "\t\t\t\tif memberNames.Get(nm) != option.None {\n\t\t\t\t\treturn true\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif false && memberNames.Get(nm) != option.None {\n\t\t\t\t\treturn true\n\t\t\t\t}\n",
+      "rule": "Bare-operation member laws with no Self parameter are classified and specialized alongside Self-parameter member laws.",
+      "killers": ["compiler/nb2/backend:law:MemberLawScoreLowersAtLoadedProvider"]
+    },
+    {
+      "name": "backend-score-member-law-skips-fn-claims",
+      "origin": "wf10 X-NB2-SCORE-SPECIALIZES-MEMBER-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "collectMemberProviders",
+      "from": "\t\tlet fcCount = store.FunctionClaimCount(d.S)\n\t\tfor ci in 0..fcCount {\n",
+      "to": "\t\tlet fcCount = 0\n\t\tfor ci in 0..fcCount {\n",
+      "rule": "Member law provider discovery enumerates function claims alongside type claims.",
+      "killers": ["compiler/nb2/backend:law:MemberLawScoreLowersAtLoadedProvider"]
+    },
+    {
+      "name": "backend-score-member-law-no-bind-self",
+      "origin": "wf10 X-NB2-SCORE-SPECIALIZES-MEMBER-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "LawAtProvider",
+      "from": "\tfromcheck.BindSelf(pb, selfTy, ops)\n\tlet f = fromcheck.Func(pb, pkg, fn, targs) catch {\n",
+      "to": "\tlet f = fromcheck.Func(pb, pkg, fn, targs) catch {\n",
+      "rule": "LawAtProvider binds Self and the provider OpImpl map via fromcheck.BindSelf before lowering the member law.",
+      "killers": ["compiler/nb2/backend:law:MemberLawScoreLowersAtLoadedProvider"]
+    },
+    {
+      "name": "backend-score-member-law-multiplies-needs",
+      "origin": "wf10 X-NB2-SCORE-SPECIALIZES-MEMBER-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreMemberLawOwner",
+      "from": "\t\t\tif !scoreHasSelfParam(d.S, f.Sig) && !scoreHasBareOpCall(p, f, role) {\n\t\t\t\treturn (-1, \"\", false)\n\t\t\t}\n",
+      "to": "\t\t\tif false && !scoreHasSelfParam(d.S, f.Sig) && !scoreHasBareOpCall(p, f, role) {\n\t\t\t\treturn (-1, \"\", false)\n\t\t\t}\n",
+      "rule": "Member laws that use needs-Row capabilities rather than Self or bare operation calls are not multiplied across providers.",
+      "killers": ["compiler/nb2/backend:law:MemberLawScoreLowersAtLoadedProvider"]
+    },
+    {
+      "name": "nb2-backend-test-fail-passes",
+      "origin": "wf10 ERGO-NB2-TEST-RUNS-NATIVE-TESTS-AND-LAWS r1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "testDirect",
+      "from": "\tlet ok = failed == 0 && refused == 0\n",
+      "to": "\tlet ok = refused == 0\n",
+      "rule": "A failing assert or a refuted law fails the run.",
+      "killers": ["compiler/nb2/backend:law:DirectBackendTestRunsPassingAndFailingPackages"]
+    },
+    {
+      "name": "nb2-backend-test-refused-passes",
+      "origin": "wf10 ERGO-NB2-TEST-RUNS-NATIVE-TESTS-AND-LAWS r1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "testDirect",
+      "from": "\tif refused > 0 && failed == 0 {\n",
+      "to": "\tif false && refused > 0 && failed == 0 {\n",
+      "rule": "A run whose only trouble is a refused case is Refused, never a pass or a plain failure.",
+      "killers": ["compiler/nb2/backend:law:DirectBackendTestRunsPassingAndFailingPackages"]
+    },
+    {
+      "name": "nb2-backend-test-filter-ignored",
+      "origin": "wf10 ERGO-NB2-TEST-RUNS-NATIVE-TESTS-AND-LAWS r1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "testDirect",
+      "from": "\t\tif filter != \"\" && !testplan.MatchRegex(keep, c.Name) && !testplan.MatchRegex(keep, c.Label) {\n",
+      "to": "\t\tif false && filter != \"\" && !testplan.MatchRegex(keep, c.Name) && !testplan.MatchRegex(keep, c.Label) {\n",
+      "rule": "-k keeps only the tests and laws whose name matches.",
+      "killers": ["compiler/nb2/backend:law:DirectBackendTestRunsPassingAndFailingPackages"]
+    },
+    {
+      "name": "nb2-backend-prelude-callee-skips-prelude-metas",
+      "origin": "wf10 NB2-SELF-SCORE-INCLUDES-PRELUDE-BODY-CALLEES r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\tlet isPrelude = dep.Path == \"prelude\"\n\t\tif !isPrelude {\n\t\t\tpkgOrder = pkgOrder.Append(dep.Path)\n\t\t}\n",
+      "to": "\t\tlet isPrelude = dep.Path == \"prelude\"\n\t\tif isPrelude {\n\t\t\tcontinue\n\t\t}\n\t\tpkgOrder = pkgOrder.Append(dep.Path)\n",
+      "rule": "Score lowers prelude functions alongside non-prelude declarations so buildReach and probe links resolve prelude body callees instead of reporting missing prelude#N.",
+      "killers": ["compiler/nb2/backend:law:ScoreResolvesPreludeAliasCallees"]
+    },
+    {
+      "name": "nb2-backend-prelude-callee-counts-prelude-totals",
+      "origin": "wf10 NB2-SELF-SCORE-INCLUDES-PRELUDE-BODY-CALLEES r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\tfor oi, o in outcomes {\n\t\tif metas[oi].IsPrelude {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\tfor oi, o in outcomes {\n\t\tif false && metas[oi].IsPrelude {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "Wide scoreboard totals skip prelude outcomes so lowering prelude bodies into reachNode never distorts non-prelude function counts.",
+      "killers": ["compiler/nb2/backend:law:ScoreResolvesPreludeAliasCallees"]
+    },
+    {
+      "name": "backend-native-bodies-extern-type-methods",
+      "origin": "wf10 NB2-SELF-SCORE-NATIVE-BODIES-WALKS-ERGO-EXTERN-TYPE-METHODS r1",
+      "file": "compiler/nb2/backend/tier.ergo",
+      "decl": "nativeBodies",
+      "from": "\t\tlet at = loadedIndex(p, n[0:dot])\n\t\tif at < 0 {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tlet at = loadedIndex(p, n[0:dot])\n\t\tif at >= 0 {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "An Ergo-bodied extern type row seeds its type's member methods (and their callees) as native bodies.",
+      "killers": ["compiler/nb2/backend:law:NativeBodiesIncludesExternTypeMethods"]
+    },
+    {
+      "name": "backend-closure-prelude-alias-kept",
+      "origin": "wf10 NB2-BUILD-CLOSURE-OMITS-PRELUDE-ALIAS-FUNCTIONS r1",
+      "file": "compiler/nb2/backend/closure.ergo",
+      "decl": "closurePreludeAlias",
+      "from": "\ttarget != \"\" && maps.GetOr(preludeFns, target, 0) == 1\n",
+      "to": "\ttarget != \"\" && maps.GetOr(preludeFns, target, 0) == 0\n",
+      "rule": "The build closure omits a function that re-exports a prelude function (an ergo:alias of a prelude function), as a score does.",
+      "killers": ["compiler/nb2/backend:law:BuildClosureOmitsPreludeAliases"]
+    },
+    {
+      "name": "backend-score-inline-intrinsic-keeps-ordinary-generic",
+      "origin": "wf10 NB2-SCORE-EXCLUDES-INLINE-INTRINSICS-FROM-UNINSTANTIATED r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "isInlineIntrinsic",
+      "from": "\tif dep.Path == \"core\" && isCoreIntrinsic(name) {\n\t\treturn true\n\t}\n",
+      "to": "\tif dep.Path == \"core\" {\n\t\treturn true\n\t}\n",
+      "rule": "The inline-intrinsic exclusion keeps an ordinary core generic (core.UnusedCore) in Uninstantiated: only the named slice and map intrinsics are skipped.",
+      "killers": ["compiler/nb2/backend:law:ScoreOmitsInlineIntrinsicsFromUninstantiated"]
+    },
+    {
+      "name": "score-generic-top-level-law-at-int",
+      "origin": "wf10 NB2-SCORE-AND-LAWS-INSTANTIATE-GENERIC-TOP-LEVEL-LAWS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "score",
+      "from": "\t\t\tif m.IsGeneric && !m.IsMemberLaw && isTopLawDecl(p, m.At, m.Fi) {\n",
+      "to": "\t\t\tif false && m.IsGeneric && !m.IsMemberLaw && isTopLawDecl(p, m.At, m.Fi) {\n",
+      "rule": "The scoreboard instantiates a generic top-level law at int (no call instantiates it), so the law and the generics only its sides call are scored, not counted as uninstantiated.",
+      "killers": ["compiler/nb2/backend:GenericTopLevelLawScoredAtInt"]
+    },
+    {
+      "name": "backend-start-object-x64-for-every-arch",
+      "origin": "bite-1 NB2-EMIT-START-OBJECT-IS-THE-TARGETS r1",
+      "file": "compiler/nb2/backend/start.ergo",
+      "decl": "runtimeStartObject",
+      "from": "\t\tlet o = objfmt.RuntimeStartArm64(\"main\", \"ergo_rt_init\") catch {\n\t\tcase objfmt.UndefinedLabel:\n\t\t\treturn objfmt.ObjError{Op: \"start\", Reason: \"the arm64 start object jumps to a label never placed\"}\n\t\tcase objfmt.Unencodable as u:\n\t\t\treturn objfmt.ObjError{Op: \"start\", Reason: \"the arm64 start object cannot encode \\(u.Op) \\(u.Field) \\(u.Value)\"}\n\t\t}\n\t\ttry objfmt.WriteELF64(o)\n",
+      "to": "\t\ttry objfmt.WriteELF64(objfmt.RuntimeStartX64(\"main\", \"ergo_rt_init\"))\n",
+      "rule": "The link checks link the start object of their architecture: an x86-64 start in an arm64 link is an entry no AArch64 core runs.",
+      "killers": ["compiler/nb2/backend:StartObjectIsTheTargets"]
+    },
+    {
+      "name": "backend-member-law-claims-transitive-role",
+      "origin": "wf10 NB2-SCORE-INSTANTIATES-GENERIC-AND-EXTERN-MEMBER-LAW-CLAIMS-P2 r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreExpandClaimRoles",
+      "from": "\t\t\tfor i in 0..incs.Len() {\n",
+      "to": "\t\t\tfor i in 0..0 {\n",
+      "rule": "A claim provides every role its claimed role embeds, through each embedded role's own embeddings: a member law of a role two embeddings away is instantiated at the claimant, not left uninstantiated.",
+      "killers": ["compiler/nb2/backend:law:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
+    },
+    {
+      "name": "backend-member-law-claims-generic-role-owner",
+      "origin": "wf10 NB2-SCORE-INSTANTIATES-GENERIC-AND-EXTERN-MEMBER-LAW-CLAIMS-P2 r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreUnownGenericRoleLaws",
+      "from": "\t\t\tif ok && d.K.Roles[idx].Params.Len() > 0 {\n",
+      "to": "\t\t\tif false && ok && d.K.Roles[idx].Params.Len() > 0 {\n",
+      "rule": "A member law of a parameterized operation type (Functor[T]) lowers at a generic provider (Box[int]) without binding its owner role as a capability, so it is not refused \"capability: a type of kind 10\".",
+      "killers": ["compiler/nb2/backend:law:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
+    },
+    {
+      "name": "backend-lib-drops-runtime-objects",
+      "origin": "wf10 NB2-BUILD-LIB-WRITES-A-NATIVE-ARCHIVE-AND-HEADER-P2",
+      "file": "compiler/nb2/backend/lib.ergo",
+      "decl": "Lib",
+      "from": "\tfor i, o in rt {\n",
+      "to": "\tfor i, o in rt[0:0] {\n",
+      "rule": "The static library packs the prebuilt runtime's objects: an archive without them leaves ergo_rt_init and every runtime call undefined in the C program that links it.",
+      "killers": ["compiler/nb2/backend:law:DirectLibArchiveAndHeaderDeclareEveryExport"]
+    },
+    {"name":"backend-score-clears-generic-role-before-typing","origin":"wf10 CHECK-TYPES-THE-USES-OF-A-PATTERN-BOUND-LOCAL","file":"compiler/nb2/backend/score.ergo","decl":"score","from":"\tlet mut pb = fromcheck.NewPb(p, true)\n\tscoreUnownGenericRoleLaws(&pb, p)\n","to":"\tlet mut cleared = p\n\tfor at, d in p.Loaded {\n\t\tlet mut k = d.K\n\t\tlet mut fns = []expr.Fn{}\n\t\tfor f0 in d.K.Fns {\n\t\t\tlet (idx, _, ok) = scoreMemberLawOwner(d, f0)\n\t\t\tlet mut f = f0\n\t\t\tif ok && d.Path != \"prelude\" && d.K.Roles[idx].Params.Len() > 0 {\n\t\t\t\tf.SelfRole = dense.NoID[store.TKey]()\n\t\t\t}\n\t\t\tfns = fns.Append(f)\n\t\t}\n\t\tk.Fns = fns\n\t\tcleared.Loaded[at] = expr.Dep{..d, K: k}\n\t}\n\tlet mut pb = fromcheck.NewPb(cleared, true)\n\tscoreUnownGenericRoleLaws(&pb, p)\n","rule":"The scorer clears a generic operation type's member law's role after typing (fromcheck.ClearSelfRole), never in the program it types: the checker types the law's Self operation calls through that role, so a Pb built over the cleared program leaves x.Grow(k) untyped and the chained .Size() is refused (GAP 572: seven core member laws refused untyped).","killers":["compiler/nb2/backend:law:GenericRoleLawLowersItsChainedSelfCalls"],"anchor":{"tests":["compiler/nb2/backend:law:GenericRoleLawLowersItsChainedSelfCalls"]}},
+    {
+      "name": "backend-member-law-row-operation-refused",
+      "origin": "wf10 NB2-GAP-MEMBER-LAWS-LOWER-BUILTIN-AT-AND-ROW-PARAMETER-OPERATIONS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreTypeClaimOps",
+      "from": "\t\tspecs = specs.Append(memberOpSpec{name: m.Name, pkg: pkgIdx, fn: fi})\n",
+      "to": "\t\tif slices.Contains(d.K.Fns[fi].Rows, true) {\n\t\t\treturn ([]memberOpSpec{}, \"law: provider operation \\(m.Name) has row parameters\")\n\t\t}\n\t\tspecs = specs.Append(memberOpSpec{name: m.Name, pkg: pkgIdx, fn: fi})\n",
+      "rule": "A member law whose provider operation has row parameters (Functor.Apply[U, E, R], collections' Map) is instantiated with the rows at the empty row (fromcheck.OpTargs), not refused \"law: provider operation … has row parameters\".",
+      "killers": ["compiler/nb2/backend:law:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
+    },
+    {
+      "name": "nb2-backend-darwin-links-linux-arm64-runtime",
+      "origin": "wf10 NB2-BACKEND-BUILD-FOR-LINKS-DARWIN-ARM64 r1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "prebuiltFor",
+      "from": "\t\tnativert.PrebuiltDarwinArm64()\n",
+      "to": "\t\tnativert.PrebuiltLinuxArm64()\n",
+      "rule": "BuildFor darwin/arm64 links the Mach-O runtime, not the linux/arm64 ELF runtime: the linux runtime gives a link refusal or an image that is not a well-formed signed Mach-O64 executable.",
+      "killers": ["compiler/nb2/backend:law:BuildForDarwinArm64WritesSignedMachO"]
+    },
+    {"name":"nb2-backend-judge-ignores-filter","origin":"wf10 NB2-TEST-RUNNER-JUDGES-ONLY-WHAT-THE-FILTER-SELECTS r1","file":"compiler/nb2/backend/backend.ergo","decl":"Judge","from":"\t\tif filter != \"\" && !testplan.MatchRegex(keep, name) && !testplan.MatchRegex(keep, label) {\n\t\t\tcontinue\n\t\t}\n","to":"\t\tif false && filter != \"\" && !testplan.MatchRegex(keep, name) && !testplan.MatchRegex(keep, label) {\n\t\t\tcontinue\n\t\t}\n","rule":"TestRunner.Judge returns only the cases whose names or labels the filter matches, so nameRunner.Judge skips unselected cases rather than returning every case.","killers":["compiler/nb2/backend:law:TestRunner.JudgeReturnsOnlyTheCasesTheFilterSelects"]}
+  ]
+}

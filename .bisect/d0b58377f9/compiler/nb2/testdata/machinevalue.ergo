@@ -1,0 +1,76 @@
+// (wf10 NB2-MACHINE-DECLARATION-VALUE-LOWERS) A machine declaration used
+// as a value converts to the prelude Machine (Counter, an initial value) or
+// InputMachine (Seeded, an initial function), as Go's lowering converts
+// it: machines.Initial, machines.Start and machines.Run read the record,
+// and an omitted after, work or exit gives every state None.
+import machines
+import option
+
+type Count { Value int }
+
+type Inc {}
+
+type Dec {}
+
+type Stop {}
+
+type Op = Inc | Dec | Stop
+
+func step(c Count, op Op) machines.Decision[Count, int] {
+	match op {
+	case Inc:
+		machines.Enter[Count]{Next: Count{Value: c.Value + 1}}
+	case Dec:
+		machines.Enter[Count]{Next: Count{Value: c.Value - 1}}
+	case Stop:
+		machines.Done[int]{Output: c.Value}
+	}
+}
+
+type Counter machine[Count, Op] {
+	initial: Count{Value: 0},
+	step:    step,
+}
+
+func from(n int) Count { Count{Value: n} }
+
+type Seeded machine[Count, Op] {
+	initial: from,
+	step:    step,
+}
+
+func plainInitial() int { machines.Initial(Counter).Value }
+
+func startInitial(n int) int { machines.Initial(machines.Start(Seeded, n)).Value }
+
+func viaLet(n int) int {
+	let m = machines.Start(Seeded, n)
+	machines.Initial(m).Value
+}
+
+func run(n int) int {
+	let o = machines.Run(machines.Start(Seeded, n), []Op{Inc, Inc, Dec, Stop}) catch {
+	case machines.Rejected:
+		return -1
+	}
+	match o {
+	case machines.Finished[Count, int] as f:
+		f.Output
+	case machines.Running[Count, int]:
+		-2
+	}
+}
+
+func noTimer(n int) int {
+	let m = machines.Start(Seeded, n)
+	match m.After(machines.Initial(m)) {
+	case option.Some:
+		1
+	case option.None:
+		0
+	}
+}
+
+func Main(argc int) string {
+	"\(plainInitial()) \(startInitial(argc + 1)) \(viaLet(argc + 2)) \(run(argc)) \(noTimer(argc))\n"
+}

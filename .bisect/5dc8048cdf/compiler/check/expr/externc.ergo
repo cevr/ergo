@@ -1,0 +1,461 @@
+// The checks of an extern c declaration's failures and of where it is
+// called (interop.md, C interop: extern c, Rows and Blocking, tasks and
+// actors): a declaration that fails c.Status returns no value (its
+// integer C result is its status), a declaration with a c.CString
+// parameter carries c.InteriorNul in its row, and a call inside a
+// task.Go body or an actor's handler is S108 unless its declaration
+// carries the vouched `// ergo:wait none (vouched: …)` line.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// externcCtx is where an expression stands: in a task body or in an
+// actor's handler.
+type externcCtx { task bool, actor bool }
+
+// externcNodeText is the source text of x, trimmed.
+func externcNodeText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let src = syntax.SourceOf(p)
+	strings.TrimSpace(src[syntax.NodePos(p, x):syntax.NodeEnd(p, x)])
+}
+
+// externcIsCDecl is whether the function declaration fd is extern c.
+func externcIsCDecl(p syntax.Parsed, fd syntax.FuncDecl) bool {
+	match dense.Unpack(fd.Extern) {
+	case option.Some{Value: ex}:
+		syntax.ExternIsC(p.Tree, ex)
+	case option.None:
+		false
+	}
+}
+
+// externcHasCStringParam is whether the signature ft takes a c.CString.
+func externcHasCStringParam(p syntax.Parsed, tr syntax.Tree, ft syntax.FuncType) bool {
+	match syntax.ViewOf(tr, ft.Params) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			let fnode = syntax.Item(tr, fl.List, i)
+			if syntax.KindOf(tr, fnode) != syntax.KField {
+				continue
+			}
+			match dense.Unpack(syntax.FieldOf(tr, fnode).Type) {
+			case option.Some{Value: ftNode}:
+				if externcNodeText(p, syntax.Unparen(p, ftNode)) == "c.CString" {
+					return true
+				}
+			case option.None:
+			}
+		}
+	case _:
+	}
+	false
+}
+
+// externcDeclChecks is S108 for the failures of an extern c declaration:
+// a fails c.Status declaration has no written result (its integer C
+// result is the status the call fails with), and a declaration that
+// takes a c.CString carries c.InteriorNul in its row.
+func externcDeclChecks(k Pkg, t mut Typer) {
+	for file, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let tr = p.Tree
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(tr, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(tr, d)
+			if !externcIsCDecl(p, fd) {
+				continue
+			}
+			let ft = syntax.FuncTypeOf(tr, fd.Type)
+			let name = syntax.NameText(p, fd.Name)
+			let mut hasStatus = false
+			let mut hasInterior = false
+			let mut hasResult = false
+			let mut resultNode = fd.Name
+			match dense.Unpack(ft.Results) {
+			case option.Some{Value: rs}:
+				match syntax.ViewOf(tr, rs) {
+				case syntax.FieldList as fl:
+					for i in 0..syntax.Len(fl.List) {
+						let fnode = syntax.Item(tr, fl.List, i)
+						if syntax.KindOf(tr, fnode) != syntax.KField {
+							continue
+						}
+						let field = syntax.FieldOf(tr, fnode)
+						match dense.Unpack(field.Type) {
+						case option.Some{Value: t0}:
+							if syntax.KindOf(tr, t0) == syntax.KErrorRow {
+								let er = syntax.ErrorRowOf(tr, t0)
+								for j in 0..syntax.Len(er.Types) {
+									let et = syntax.Item(tr, er.Types, j)
+									if externcNodeText(p, et) == "c.Status" {
+										hasStatus = true
+									}
+									if externcNodeText(p, et) == "c.InteriorNul" {
+										hasInterior = true
+									}
+								}
+							} else {
+								hasResult = true
+								resultNode = t0
+							}
+						case option.None:
+						}
+					}
+				case _:
+				}
+			case option.None:
+			}
+			if hasStatus && hasResult {
+				let message = "extern c function \(name) fails c.Status, so its status is its result and the call returns no value: drop \(externcNodeText(p, resultNode))"
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: file, At: resultNode, Code: "S108", Message: message})
+			}
+			if externcHasCStringParam(p, tr, ft) && !hasInterior {
+				let message = "extern c function \(name) takes a c.CString parameter, so it fails c.InteriorNul{Param string}: write fails c.InteriorNul"
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: file, At: fd.Name, Code: "S108", Message: message})
+			}
+		}
+	}
+}
+
+// externcVouchedArg is whether a directive argument is `none (vouched: REASON)`
+// with a non-empty reason.
+func externcVouchedArg(arg string) bool {
+	if !strings.HasPrefix(arg, "none") {
+		return false
+	}
+	let rest = strings.TrimSpace(arg[4:arg.Len()])
+	if !strings.HasPrefix(rest, "(vouched:") {
+		return false
+	}
+	let inner = strings.TrimSpace(rest[9:rest.Len()])
+	let mut n = inner.Len()
+	if n > 0 && inner[n-1] == ')' {
+		n = n - 1
+	}
+	strings.TrimSpace(inner[0:n]).Len() > 0
+}
+
+// externcParsedOf is the parsed file holding fn's declaration.
+func externcParsedOf(k Pkg, fn Fn) option.Option[syntax.Parsed] {
+	if fn.fromDep >= 0 {
+		if fn.fromDep >= k.Deps.Len() {
+			return option.None
+		}
+		let dk = k.Deps[fn.fromDep].K
+		if fn.File < 0 || fn.File >= dk.Parsed.Len() {
+			return option.None
+		}
+		return option.Some{Value: dk.Parsed[fn.File]}
+	}
+	if fn.File < 0 || fn.File >= k.Parsed.Len() {
+		return option.None
+	}
+	option.Some{Value: k.Parsed[fn.File]}
+}
+
+// externcFnIsC is whether fn declares an extern c function.
+func externcFnIsC(k Pkg, fn Fn) bool {
+	let p = match externcParsedOf(k, fn) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return false
+	}
+	if dense.Index(fn.Decl) >= syntax.NumNodes(p.Tree) || syntax.KindOf(p.Tree, fn.Decl) != syntax.KFuncDecl {
+		return false
+	}
+	externcIsCDecl(p, syntax.FuncDeclOf(p.Tree, fn.Decl))
+}
+
+// externcFnVouched is whether fn's declaration carries the vouched
+// `ergo:wait none` line.
+func externcFnVouched(k Pkg, fn Fn) bool {
+	let p = match externcParsedOf(k, fn) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return false
+	}
+	match syntax.DirectiveAbove(p, syntax.NodePos(p, fn.Decl), "ergo:wait") {
+	case option.Some{Value: arg}:
+		externcVouchedArg(arg)
+	case option.None:
+		false
+	}
+}
+
+// externcTaskCallee is whether the callee expression fun names task.Go
+// (or tasks.Go), an indexed or parenthesized form included.
+func externcTaskCallee(p syntax.Parsed, tr syntax.Tree, fun0 dense.ID[syntax.Node]) bool {
+	let mut fun = syntax.Unparen(p, fun0)
+	if syntax.KindOf(tr, fun) == syntax.KIndexExpr {
+		fun = syntax.Unparen(p, syntax.IndexExprOf(tr, fun).X)
+	}
+	if syntax.KindOf(tr, fun) == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(tr, fun)
+		let base = syntax.NameText(p, syntax.Unparen(p, se.X))
+		let sel = syntax.NameText(p, se.Sel)
+		return (base == "task" || base == "tasks") && sel == "Go"
+	}
+	if syntax.KindOf(tr, fun) == syntax.KIdent {
+		let nm = syntax.NameText(p, fun)
+		return nm == "Go" && (types.HasImport(p, "task") || types.HasImport(p, "tasks"))
+	}
+	false
+}
+
+// externcActorCallee is whether the callee expression fun names an actor
+// constructor that takes a handler (actor.Start).
+func externcActorCallee(p syntax.Parsed, tr syntax.Tree, fun0 dense.ID[syntax.Node]) bool {
+	let mut fun = syntax.Unparen(p, fun0)
+	if syntax.KindOf(tr, fun) == syntax.KIndexExpr {
+		fun = syntax.Unparen(p, syntax.IndexExprOf(tr, fun).X)
+	}
+	if syntax.KindOf(tr, fun) == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(tr, fun)
+		let base = syntax.NameText(p, syntax.Unparen(p, se.X))
+		let sel = syntax.NameText(p, se.Sel)
+		return base == "actor" && (sel == "Start" || sel == "StartMachine" || sel == "StartLive" || sel == "StartDurable")
+	}
+	false
+}
+
+// externcMarkHandlerValue marks the function a machine entry or actor
+// Start argument value names, or the function literal it is, as an
+// actor handler.
+func externcMarkHandlerValue(k Pkg, file int, p syntax.Parsed, tr syntax.Tree, v dense.ID[syntax.Node], handlers mut Map[int, bool], lits mut Map[int, bool]) {
+	let u = syntax.Unparen(p, v)
+	if syntax.KindOf(tr, u) == syntax.KFuncLit {
+		(*lits)[dense.Index(pnode(k, file, u))] = true
+		return
+	}
+	if syntax.KindOf(tr, u) == syntax.KIdent {
+		match bind.ResolutionOf(k.U, k.Ps, pnode(k, file, u)) {
+		case bind.Declared as d:
+			let fi = FnAt(k, d.At)
+			if fi >= 0 {
+				(*handlers)[fi] = true
+			}
+		case _:
+		}
+	}
+}
+
+// externcMarkHandlers collects actor handlers: functions a machine's
+// step, work, exit or after entry names, and handlers passed to
+// actor.Start.
+func externcMarkHandlers(k Pkg, handlers mut Map[int, bool], lits mut Map[int, bool]) {
+	for file, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let tr = p.Tree
+		for i in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, i)
+			match syntax.ViewOf(tr, x) {
+			case syntax.MachineType as mt:
+				for j in 0..syntax.Len(mt.Members) {
+					let m = syntax.Item(tr, mt.Members, j)
+					if syntax.KindOf(tr, m) != syntax.KMachineEntry {
+						continue
+					}
+					let me = syntax.MachineEntryOf(tr, m)
+					let nm = syntax.TokText(p, me.Name)
+					if nm == "step" || nm == "work" || nm == "exit" || nm == "after" {
+						externcMarkHandlerValue(k, file, p, tr, me.Value, handlers, lits)
+					}
+				}
+			case syntax.CallExpr as ce:
+				if externcActorCallee(p, tr, ce.Fun) {
+					for j in 0..syntax.Len(ce.Args) {
+						externcMarkHandlerValue(k, file, p, tr, syntax.Item(tr, ce.Args, j), handlers, lits)
+					}
+				}
+			case _:
+			}
+		}
+	}
+}
+
+// externcWalk checks each extern c call under x that stands in a task
+// body or an actor handler, in ctx.
+func externcWalk(k Pkg, file int, tr syntax.Tree, x dense.ID[syntax.Node], ctx externcCtx, calls Map[int, CallTo], handlers Map[int, bool], lits Map[int, bool], t mut Typer) {
+	let p = k.Parsed[file]
+	let kd = syntax.KindOf(tr, x)
+	let mut cur = ctx
+	if kd == syntax.KFuncLit {
+		if isSome(lits.Get(dense.Index(pnode(k, file, x)))) {
+			cur = externcCtx{task: cur.task, actor: true}
+		}
+	}
+	if kd == syntax.KFuncDecl {
+		let fd = syntax.FuncDeclOf(tr, x)
+		let fi = FnAt(k, pnode(k, file, fd.Name))
+		if fi >= 0 && isSome(handlers.Get(fi)) {
+			cur = externcCtx{task: cur.task, actor: true}
+		}
+	}
+	if kd == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(tr, x)
+		if cur.task || cur.actor {
+			match calls.Get(dense.Index(pnode(k, file, x))) {
+			case option.Some{Value: co}:
+				if externcFnIsC(k, co.Callee) && !externcFnVouched(k, co.Callee) {
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: file, At: x, Code: "S108", Message: "a C call may block this thread's scheduler: only main and functions it calls directly may call extern c"})
+				}
+			case option.None:
+			}
+		}
+		let isTask = externcTaskCallee(p, tr, ce.Fun)
+		let isActor = externcActorCallee(p, tr, ce.Fun)
+		externcWalk(k, file, tr, ce.Fun, cur, calls, handlers, lits, t)
+		for ai in 0..syntax.Len(ce.Args) {
+			let a = syntax.Item(tr, ce.Args, ai)
+			let mut actx = cur
+			if (isTask || isActor) && syntax.KindOf(tr, syntax.Unparen(p, a)) == syntax.KFuncLit {
+				actx = externcCtx{task: cur.task || isTask, actor: cur.actor || isActor}
+			}
+			externcWalk(k, file, tr, a, actx, calls, handlers, lits, t)
+		}
+		match dense.Unpack(ce.Trailing) {
+		case option.Some{Value: b}:
+			let bctx = if isTask {
+				externcCtx{task: true, actor: cur.actor}
+			} else if isActor {
+				externcCtx{task: cur.task, actor: true}
+			} else {
+				cur
+			}
+			externcWalk(k, file, tr, b, bctx, calls, handlers, lits, t)
+		case option.None:
+		}
+		return
+	}
+	for r in syntax.Children(tr, x, []uint32{}) {
+		externcWalk(k, file, tr, syntax.NodeAt(tr, int(r)), cur, calls, handlers, lits, t)
+	}
+}
+
+// checkExternCRules checks the extern c declaration rules and the
+// blocking rule of its calls.
+func checkExternCRules(s mut store.Store, k Pkg, t mut Typer) {
+	externcDeclChecks(k, t)
+	let mut calls = Map[int, CallTo]{}
+	for c in t.Calls {
+		calls[dense.Index(c.Call)] = c
+	}
+	let mut handlers = Map[int, bool]{}
+	let mut lits = Map[int, bool]{}
+	externcMarkHandlers(k, &handlers, &lits)
+	for file, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		externcWalk(k, file, p.Tree, syntax.Root(p.Tree), externcCtx{task: false, actor: false}, calls, handlers, lits, t)
+	}
+}
+
+// externcDiags is the diagnostics Check finds in src with the c
+// qualifier's foreign table and the task package stub, each
+// "offset code message", one per line.
+func externcDiags(src string) string {
+	let task = depPkg("task", "type Task {}\nfunc Go(body func() int) Task { Task{} }\n")
+	let taskIfaces = []types.Iface{types.Interface(task.S, task.K.Parsed, task.K.Kinds, task.K.Ext, task.K.Foreign, []types.Iface{})}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(task.S)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, taskIfaces), types.QualifierForeign(), taskIfaces, false)
+	let k = WithDeps(k0, []Dep{task})
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[d.File].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// externcHasLine is whether any line of diags is the blocking S108.
+func externcHasBlocking(diags string) bool {
+	strings.Contains(diags, "S108 a C call may block this thread's scheduler: only main and functions it calls directly may call extern c")
+}
+
+// externcCount is how many times sub appears in s.
+func externcCount(s string, sub string) int {
+	if sub == "" {
+		return 0
+	}
+	let mut n = 0
+	let mut rest = s
+	let mut at = strings.Index(rest, sub)
+	for at >= 0 {
+		n = n + 1
+		rest = rest[at+sub.Len() : rest.Len()]
+		at = strings.Index(rest, sub)
+	}
+	n
+}
+
+// ExternCInATaskNeedsWaitNone: an unvouched extern c call in main or in
+// a helper main calls directly is clean; in a task.Go body or an actor
+// handler it is S108 with the spec's text; with the declaration's
+// vouched `ergo:wait none (vouched: …)` line both are clean. Seed n
+// picks the C symbol and caller name.
+law ExternCInATaskNeedsWaitNone(n int) {
+	let syms = []string{"abs", "labs", "toupper"}
+	let names = []string{"call", "run", "use"}
+	let a = ((n % 1000) + 1000) % 1000
+	let sym = syms[a%3]
+	let caller = names[(a/3)%3]
+	let ext = "c" + sym
+	let direct = "extern c libc.\(sym) func \(ext)(x int32) int32 needs c.Foreign\n\n"
+	let vouched = "// ergo:wait none (vouched: \(sym) reads its argument and nothing else)\n" + direct
+	let mainCall = direct + "func main() needs c.Foreign {\n\tlet _ = \(ext)(int32(1))\n}\n"
+	let helperCall = direct + "func \(caller)(x int32) int32 needs c.Foreign {\n\t\(ext)(x)\n}\n\nfunc main() needs c.Foreign {\n\tlet _ = \(caller)(int32(1))\n}\n"
+	let taskCall = "import task\n\n" + direct + "func main() needs c.Foreign {\n\tlet t = task.Go() { \(ext)(int32(1)) }\n\tlet _ = t\n}\n"
+	let actorCall = direct + "type S = Idle{}\ntype E = Ping{}\n\nfunc Step(s S, e E) int {\n\tlet _ = \(ext)(int32(1))\n\t1\n}\n\ntype M machine[S, E] { initial: Idle{}, step: Step }\n"
+	let taskVouched = "import task\n\n" + vouched + "func main() needs c.Foreign {\n\tlet t = task.Go() { \(ext)(int32(1)) }\n\tlet _ = t\n}\n"
+	let actorVouched = vouched + "type S = Idle{}\ntype E = Ping{}\n\nfunc Step(s S, e E) int {\n\tlet _ = \(ext)(int32(1))\n\t1\n}\n\ntype M machine[S, E] { initial: Idle{}, step: Step }\n"
+	let mainOk = !externcHasBlocking(externcDiags(mainCall))
+	let helperOk = !externcHasBlocking(externcDiags(helperCall))
+	let taskBad = externcCount(externcDiags(taskCall), "S108 a C call may block this thread's scheduler: only main and functions it calls directly may call extern c") == 1
+	let actorBad = externcCount(externcDiags(actorCall), "S108 a C call may block this thread's scheduler: only main and functions it calls directly may call extern c") == 1
+	let taskOk = !externcHasBlocking(externcDiags(taskVouched))
+	let actorOk = !externcHasBlocking(externcDiags(actorVouched))
+	mainOk && helperOk && taskBad && actorBad && taskOk && actorOk
+}
+
+// ExternCStatusIsATypedFailure: a declaration that fails c.Status
+// returns no value and its call fails c.Status, whose Code a catch
+// reads; a declaration that writes a result beside fails c.Status is
+// S108, and a declaration that takes a c.CString carries c.InteriorNul
+// in its row, else S108. Seed n picks the C symbol and names.
+law ExternCStatusIsATypedFailure(n int) {
+	let syms = []string{"close", "unlink", "rmdir"}
+	let names = []string{"cDo", "cGo", "cTry"}
+	let a = ((n % 1000) + 1000) % 1000
+	let sym = syms[a%3]
+	let ext = names[(a/3)%3]
+	let status = "extern c libc.\(sym) func \(ext)(fd int32) fails c.Status needs c.Foreign\n\n"
+	let statusUse = status + "func use(fd int32) int64 needs c.Foreign {\n\t\(ext)(fd) catch {\n\tcase c.Status as e:\n\t\treturn e.Code\n\t}\n\t0\n}\n"
+	let badStatus = "extern c libc.\(sym) func \(ext)(fd int32) int32 fails c.Status needs c.Foreign\n"
+	let strlen = "extern c libc.strlen func cLen(s c.CString) int64 fails c.InteriorNul needs c.Foreign\n\n"
+	let strlenUse = strlen + "func use(s string) int64 needs c.Foreign {\n\tcLen(c.CString(s)) catch {\n\tcase c.InteriorNul as e:\n\t\tif e.Param == s { return 1 }\n\t}\n\t0\n}\n"
+	let badLen = "extern c libc.strlen func cLen(s c.CString) int64 needs c.Foreign\n"
+	let okStatus = externcDiags(statusUse) == "" && externcDiags(strlenUse) == ""
+	let statusS108 = strings.Contains(externcDiags(badStatus), "S108")
+	let lenS108 = strings.Contains(externcDiags(badLen), "S108")
+	okStatus && statusS108 && lenS108
+}

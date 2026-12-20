@@ -1,0 +1,289 @@
+// package prog
+import fs
+import io
+import strings
+
+// fsedges: the host writes at their edges (rename over a non-empty
+// directory, mkdir under a file, remove of a non-empty directory, a
+// read-only directory, NUL and over-long paths, no partial file after a
+// failed write), each outcome printed with the folder cut to R; Eprint and
+// StderrIsTerminal on standard error. It removes what it made.
+
+type Stop { Code int }
+
+type Op =
+	| Mkdir{Path string}
+	| Write{Path string, Text string}
+	| WriteMode{Path string, Text string}
+	| Append{Path string, Text string}
+	| MkdirAll{Path string}
+	| MkdirAllMode{Path string}
+	| Chmod{Path string, Mode fs.Mode}
+	| Rename{From string, To string}
+	| Remove{Path string}
+	| List{Path string}
+	| Read{Path string}
+
+func step(op Op) string needs fs.Writes | fs.Files {
+	match op {
+	case Mkdir as o:
+		fs.Writes.Mkdir(o.Path, fs.PrivateDir()) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		case fs.Exists as x:
+			return "Exists \(x.Path)"
+		}
+		"ok"
+	case Write as o:
+		fs.Writes.WriteFile(o.Path, o.Text) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
+		"ok"
+	case WriteMode as o:
+		fs.Writes.WriteFileMode(o.Path, o.Text, fs.Private()) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
+		"ok"
+	case Append as o:
+		fs.Writes.AppendFile(o.Path, o.Text) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
+		"ok"
+	case MkdirAll as o:
+		fs.Writes.MkdirAll(o.Path) catch {
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
+		"ok"
+	case MkdirAllMode as o:
+		fs.Writes.MkdirAllMode(o.Path, fs.PrivateDir()) catch {
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
+		"ok"
+	case Chmod as o:
+		fs.Writes.Chmod(o.Path, o.Mode) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
+		"ok"
+	case Rename as o:
+		fs.Writes.Rename(o.From, o.To) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		case fs.CrossDevice as c:
+			return "CrossDevice \(c.From) \(c.To)"
+		}
+		"ok"
+	case Remove as o:
+		fs.Writes.Remove(o.Path) catch {
+		case fs.NotFound as n:
+			return "NotFound \(n.Path)"
+		case fs.Denied as d:
+			return "Denied \(d.Path)"
+		case fs.Failed as x:
+			return "Failed \(x.Path) \(x.Reason)"
+		}
+		"ok"
+	case List as o:
+		let names = fs.Files.ReadDir(o.Path) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return "unlisted"
+		}
+		"[" + strings.Join(names, ",") + "]"
+	case Read as o:
+		fs.Files.ReadFile(o.Path) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			"unread"
+		}
+	}
+}
+
+// wipe removes path and everything under it, making each directory
+// writable first.
+func wipe(root string) needs fs.Writes | fs.Files {
+	let mut all = []string{root}
+	let mut i = 0
+	for i < all.Len() {
+		let path = all[i]
+		let _ = step(Chmod{Path: path, Mode: fs.PrivateDir()})
+		let names = fs.Files.ReadDir(path) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			[]string{}
+		}
+		for n in names {
+			all = all.Append(path + "/" + n)
+		}
+		i = i + 1
+	}
+	let mut j = all.Len() - 1
+	for j >= 0 {
+		let _ = step(Remove{Path: all[j]})
+		j = j - 1
+	}
+}
+
+func long(n int) string {
+	let mut b = strings.NewBuilder()
+	for _ in 0..n {
+		b.WriteString("a")
+	}
+	b.String()
+}
+
+func ops(r string) []Op {
+	let ro = fs.Mode{Owner: fs.ReadExecute, Group: fs.NoAccess, Other: fs.NoAccess}
+	let deep = r + "/" + long(250) + "/" + long(250)
+	let mut far = r
+	for _ in 0..20 {
+		far = far + "/" + long(250)
+	}
+	[]Op{
+		Mkdir{Path: r},
+		Write{Path: r + "/f", Text: "one"},
+		Write{Path: r + "/g", Text: "two"},
+		Mkdir{Path: r + "/d"},
+		Write{Path: r + "/d/in", Text: "in"},
+		Mkdir{Path: r + "/e"},
+		Mkdir{Path: r + "/e2"},
+		Write{Path: r + "/e2/in", Text: "in2"},
+		// rename over an existing file, over a non-empty directory, a
+		// directory over a non-empty one, over an empty one, over a file,
+		// into itself, onto itself
+		Rename{From: r + "/g", To: r + "/f"},
+		Read{Path: r + "/f"},
+		Rename{From: r + "/f", To: r + "/d"},
+		Rename{From: r + "/e2", To: r + "/d"},
+		Rename{From: r + "/e", To: r + "/e2"},
+		Rename{From: r + "/e2", To: r + "/f"},
+		Rename{From: r + "/d", To: r + "/d/sub"},
+		Rename{From: r + "/f", To: r + "/f"},
+		Rename{From: r + "/f/x", To: r + "/z"},
+		Rename{From: r + "/f", To: r + "/f/x"},
+		List{Path: r},
+		// mkdir of an existing path, of a file, under a file, under a missing parent
+		Mkdir{Path: r + "/d"},
+		Mkdir{Path: r + "/f"},
+		Mkdir{Path: r + "/f/x"},
+		Mkdir{Path: r + "/no/x"},
+		MkdirAll{Path: r + "/f/x/y"},
+		MkdirAllMode{Path: r + "/f/x/y"},
+		MkdirAll{Path: r + "/f"},
+		// remove of a missing path, a non-empty directory, under a file, an empty directory
+		Remove{Path: r + "/no"},
+		Remove{Path: r + "/d"},
+		Remove{Path: r + "/f/x"},
+		Remove{Path: r + "/no/x"},
+		Mkdir{Path: r + "/empty"},
+		Remove{Path: r + "/empty"},
+		// a read-only directory: no write, mode write, append, mkdir,
+		// rename into or out of, remove; nothing left behind
+		Chmod{Path: r + "/d", Mode: ro},
+		Write{Path: r + "/d/new", Text: "x"},
+		WriteMode{Path: r + "/d/new", Text: "x"},
+		Append{Path: r + "/d/new", Text: "x"},
+		Write{Path: r + "/d/in", Text: "over"},
+		Read{Path: r + "/d/in"},
+		Mkdir{Path: r + "/d/sub"},
+		MkdirAll{Path: r + "/d/sub/x"},
+		MkdirAllMode{Path: r + "/d/sub/x"},
+		Rename{From: r + "/f", To: r + "/d/f"},
+		Rename{From: r + "/d/in", To: r + "/moved"},
+		Remove{Path: r + "/d/in"},
+		List{Path: r + "/d"},
+		Chmod{Path: r + "/d", Mode: fs.PrivateDir()},
+		// a read-only file: write keeps it whole
+		Chmod{Path: r + "/f", Mode: fs.Mode{Owner: fs.ReadOnly, Group: fs.NoAccess, Other: fs.NoAccess}},
+		Write{Path: r + "/f", Text: "changed"},
+		Append{Path: r + "/f", Text: "more"},
+		WriteMode{Path: r + "/f", Text: "mode"},
+		Read{Path: r + "/f"},
+		// a write at a directory leaves no part in its parent
+		Write{Path: r + "/d", Text: "x"},
+		WriteMode{Path: r + "/d", Text: "x"},
+		Append{Path: r + "/d", Text: "x"},
+		List{Path: r},
+		// a NUL in the path
+		Write{Path: r + "/a\x00b", Text: "x"},
+		WriteMode{Path: r + "/a\x00b", Text: "x"},
+		Append{Path: r + "/a\x00b", Text: "x"},
+		Mkdir{Path: r + "/a\x00b"},
+		MkdirAll{Path: r + "/a\x00b"},
+		Chmod{Path: r + "/a\x00b", Mode: fs.PrivateDir()},
+		Rename{From: r + "/a\x00b", To: r + "/c"},
+		Rename{From: r + "/f", To: r + "/a\x00b"},
+		Remove{Path: r + "/a\x00b"},
+		// a name longer than NAME_MAX, a path longer than PATH_MAX
+		Write{Path: r + "/" + long(256), Text: "x"},
+		Mkdir{Path: r + "/" + long(256)},
+		MkdirAll{Path: deep},
+		Write{Path: far, Text: "x"},
+		Mkdir{Path: far},
+		MkdirAll{Path: far},
+		Remove{Path: far},
+		Chmod{Path: far, Mode: fs.PrivateDir()},
+		Rename{From: r + "/f", To: far},
+		Rename{From: far, To: r + "/h"},
+		Append{Path: far, Text: "x"},
+		// empty paths
+		Write{Path: "", Text: "x"},
+		Mkdir{Path: ""},
+		MkdirAll{Path: ""},
+		Remove{Path: ""},
+		Rename{From: "", To: r + "/h"},
+		List{Path: r},
+	}
+}
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost() } {
+		let id = fs.Files.ReadFile("/proc/sys/kernel/random/uuid") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			fail Stop{Code: 3}
+		}
+		let r = "/tmp/nb2-fsedges-" + strings.TrimSpace(id)
+		let mut out = strings.NewBuilder()
+		let mut n = 0
+		for op in ops(r) {
+			n = n + 1
+			out.WriteString("\(n) " + step(op) + "\n")
+		}
+		wipe(r)
+		let left = step(Read{Path: r})
+		let longR = strings.ReplaceAll(out.String(), long(250), "L")
+		io.Stdout.Print(strings.ReplaceAll(strings.ReplaceAll(longR, long(256), "N"), r, "R") + left + "\n")
+		io.Stderr.Eprint("err \(io.Stderr.IsTerminal())")
+		io.Stderr.Eprintln(" done")
+	}
+}

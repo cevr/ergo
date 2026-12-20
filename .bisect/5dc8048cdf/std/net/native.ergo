@@ -1,0 +1,2821 @@
+// The native bodies of std net's TCP and Unix sockets (std/native.externs):
+// NetListen is listenBody and NetDial dialBody, a Listener a ListenerBody
+// and a Conn a ConnBody, NetListenUnix listenUnixBody and NetDialUnix
+// dialUnixBody, a UnixListener a UnixListenerBody and a UnixConn a
+// UnixConnBody, whose methods are the functions on each below. Each step is
+// one system call (ergo_net.c on the native route, runtime/v1/net's
+// NetHost* on Go's) and every decision is here, Go's net package's: the
+// address parse (SplitHostPort, LookupPort over Go's built-in service
+// table, netip's ParseAddr), the family and socket options Go picks, and
+// the failures' texts. A host name other than localhost is not resolved:
+// name resolution is docs/specs/crypto-tls.md's unit, and its failure says
+// so. A zone is served by number, not by interface name.
+
+import fs
+import os
+import slices
+import strings
+
+// The system calls the bodies make, each answering the host's errno (0
+// for none); an address is the kernel's sockaddr bytes.
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostSocket func rawSocket(family int, typ int) (int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostSetsockopt func rawSetsockopt(fd int, level int, opt int, value int) int
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostBind func rawBind(fd int, sa string) int
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostListen func rawListen(fd int, backlog int) int
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostAccept func rawAccept(fd int) (int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostConnect func rawConnect(fd int, sa string) int
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostRead func rawRead(fd int, max int) (string, int)
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostWrite func rawWrite(fd int, data string) (int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostClose func rawClose(fd int) int
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostSockname func rawSockname(fd int) (string, int)
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostPeername func rawPeername(fd int) (string, int)
+
+// rawSendFDs is one sendmsg of data carrying the descriptors fds names (4
+// bytes each, little-endian) as one SCM_RIGHTS message; rawRecvFDs one
+// recvmsg of at most max bytes with room for maxFDs descriptors: the
+// bytes, the descriptors so packed, the flags and the errno.
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostSendFDs func rawSendFDs(fd int, data string, fds string) (int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostRecvFDs func rawRecvFDs(fd int, max int, maxFDs int) (string, string, int, int)
+
+// rawDup is fcntl(fd, F_DUPFD_CLOEXEC, 0), the duplicate; rawKind is
+// getsockopt(fd, SOL_SOCKET, SO_TYPE), the socket's type; rawOpenFile
+// opens path read-only and close-on-exec and fstats it: the descriptor
+// (-1 when the open failed), the errno of the open or else of the fstat,
+// and 1 for a regular file.
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostDup func rawDup(fd int) (int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostKind func rawKind(fd int) (int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/net.NetHostOpenFile func rawOpenFile(path string) (int, int, int)
+
+// sockOps are the system calls the bodies run over: the host's (hostOps),
+// or the same calls a law gives them, as it holds no Ambient; adopt is
+// hostAdoptFD, DupFD's; dup, kind and openFile are an FD's (fdBody);
+// remove unlinks a Unix listener's path at its
+// Close, by std fs's removal (removeOn).
+type sockOps {
+	socket     func(int, int) (int, int),
+	setsockopt func(int, int, int, int) int,
+	bind       func(int, string) int,
+	listen     func(int, int) int,
+	accept     func(int) (int, int),
+	connect    func(int, string) int,
+	read       func(int, int) (string, int),
+	write      func(int, string) (int, int),
+	close      func(int) int,
+	sockname   func(int) (string, int),
+	peername   func(int) (string, int),
+	adopt      func(int) FD fails Failed | Unsupported,
+	sendFDs    func(int, string, string) (int, int),
+	recvFDs    func(int, int, int) (string, string, int, int),
+	dup        func(int) (int, int),
+	kind       func(int) (int, int),
+	openFile   func(string) (int, int, int),
+	remove     func(string),
+}
+
+func hostOps() sockOps needs os.Ambient {
+	let h = fs.NewHost()
+	sockOps{
+		socket:     func(f int, t int) (int, int) { rawSocket(f, t) },
+		setsockopt: func(fd int, l int, o int, v int) int { rawSetsockopt(fd, l, o, v) },
+		bind:       func(fd int, sa string) int { rawBind(fd, sa) },
+		listen:     func(fd int, n int) int { rawListen(fd, n) },
+		accept:     func(fd int) (int, int) { rawAccept(fd) },
+		connect:    func(fd int, sa string) int { rawConnect(fd, sa) },
+		read:       func(fd int, n int) (string, int) { rawRead(fd, n) },
+		write:      func(fd int, d string) (int, int) { rawWrite(fd, d) },
+		close:      func(fd int) int { rawClose(fd) },
+		sockname:   func(fd int) (string, int) { rawSockname(fd) },
+		peername:   func(fd int) (string, int) { rawPeername(fd) },
+		adopt:      func(fd int) FD fails Failed | Unsupported { try hostAdoptFD(fd) },
+		sendFDs:    func(fd int, d string, f string) (int, int) { rawSendFDs(fd, d, f) },
+		recvFDs:    func(fd int, n int, m int) (string, string, int, int) { rawRecvFDs(fd, n, m) },
+		dup:        func(fd int) (int, int) { rawDup(fd) },
+		kind:       func(fd int) (int, int) { rawKind(fd) },
+		openFile:   func(p string) (int, int, int) { rawOpenFile(p) },
+		remove:     func(p string) { removeOn(h, p) },
+	}
+}
+
+// removeOn removes path on h, its failure dropped as Go's UnixListener
+// Close drops its unlink's.
+func removeOn(h fs.Host, path string) {
+	h.Remove(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+	}
+}
+
+// ListenerBody is a Listener on the native route: its socket (-1 once
+// closed) and the address bound (local). ConnBody is a Conn: its socket
+// and the addresses of its two ends, as Go keeps them from the connect or
+// the accept. Each holds the system calls its maker built (ops, rpc.Conn's
+// shape): only listenBody and dialBody, which hold Ambient, build the
+// host's, so neither record reaches the host itself and neither is a host
+// provider. The two have one layout (remote is "" in a listener): the
+// native route gives Accept's ConnBody the Conn's cell because its layout
+// is the receiver's (compiler/nb2/fromcheck's ergoReturnsHandle). The
+// names are exported only so std nettest's memory network can name what
+// its Listen and Dial give (PipeListener, PipeConn); the fields stay net's.
+type ListenerBody { fd int, local string, remote string, ops sockOps, arm sockArm }
+
+type ConnBody { fd int, local string, remote string, ops sockOps, arm sockArm }
+
+// TCPBodiesCarryBytesAsGo: over 127.0.0.1 a body listener and a body
+// dialer exchange data and reply unchanged, and so does a body end with
+// Go's binding at the other: each end names the addresses Go's ends name
+// (the listener's, its own and its peer's). A peer's close ends the reads
+// (""), a dial to a closed listener fails as Go's does, and a malformed,
+// taken or unspecified address is answered as Go answers it: the same
+// failure, addr and reason, or a listener on the same host. A law holds no
+// Ambient, so it gives the bodies the system calls itself; a TCP body
+// unlinks no path, so its remove does nothing.
+law TCPBodiesCarryBytesAsGo(data string, reply string) {
+	let o = sockOps{
+		socket:     func(f int, t int) (int, int) { rawSocket(f, t) },
+		setsockopt: func(fd int, l int, p int, v int) int { rawSetsockopt(fd, l, p, v) },
+		bind:       func(fd int, sa string) int { rawBind(fd, sa) },
+		listen:     func(fd int, n int) int { rawListen(fd, n) },
+		accept:     func(fd int) (int, int) { rawAccept(fd) },
+		connect:    func(fd int, sa string) int { rawConnect(fd, sa) },
+		read:       func(fd int, n int) (string, int) { rawRead(fd, n) },
+		write:      func(fd int, d string) (int, int) { rawWrite(fd, d) },
+		close:      func(fd int) int { rawClose(fd) },
+		sockname:   func(fd int) (string, int) { rawSockname(fd) },
+		peername:   func(fd int) (string, int) { rawPeername(fd) },
+		adopt:      func(fd int) FD fails Failed | Unsupported { try hostAdoptFD(fd) },
+		sendFDs:    func(fd int, d string, f string) (int, int) { rawSendFDs(fd, d, f) },
+		recvFDs:    func(fd int, n int, m int) (string, string, int, int) { rawRecvFDs(fd, n, m) },
+		dup:        func(fd int) (int, int) { rawDup(fd) },
+		kind:       func(fd int) (int, int) { rawKind(fd) },
+		openFile:   func(p string) (int, int, int) { rawOpenFile(p) },
+		remove:     func(_ string) {},
+	}
+	let goListen = func(a string) string {
+		let gl = hostListen(a) catch {
+		case ListenFailed as f:
+			return "ListenFailed \(f.Addr) \(f.Reason)"
+		}
+		let t = "ok " + hostPart(gl.Addr())
+		gl.Close()
+		t
+	}
+	let goDial = func(a string) string {
+		let gc = hostDial(a) catch {
+		case DialFailed as f:
+			return "DialFailed \(f.Addr) \(f.Reason)"
+		}
+		gc.Close()
+		"ok"
+	}
+	let mut l = listenVia("127.0.0.1:0", o) catch {
+	case ListenFailed:
+		return false
+	}
+	let mut c = dialVia(l.local, o) catch {
+	case DialFailed:
+		return false
+	}
+	let s = l.acceptVia(o) catch {
+	case Failed:
+		return false
+	}
+	assert strings.HasPrefix(l.local, "127.0.0.1:") && c.remote == l.local && s.local == l.local && s.remote == c.local
+	assert c.bodySends(s, data, o) && s.bodySends(c, reply, o)
+	// Go's dialer to the body's listener.
+	let gc = hostDial(l.local) catch {
+	case DialFailed:
+		return false
+	}
+	let bs = l.acceptVia(o) catch {
+	case Failed:
+		return false
+	}
+	assert bs.remote == gc.LocalAddr() && bs.local == gc.RemoteAddr()
+	gc.Write(data) catch {
+	case Failed:
+		return false
+	}
+	assert bs.bodyRead(data.Len(), o) == data
+	bs.writeVia(reply, o) catch {
+	case Failed:
+		return false
+	}
+	assert gc.goRead(reply.Len()) == reply
+	// The body's dialer to Go's listener.
+	let gl = hostListen("127.0.0.1:0") catch {
+	case ListenFailed:
+		return false
+	}
+	let mut bc = dialVia(gl.Addr(), o) catch {
+	case DialFailed:
+		return false
+	}
+	let gs = gl.Accept() catch {
+	case Failed:
+		return false
+	}
+	assert bc.remote == gl.Addr() && gs.RemoteAddr() == bc.local && gs.LocalAddr() == bc.remote
+	bc.writeVia(data, o) catch {
+	case Failed:
+		return false
+	}
+	assert gs.goRead(data.Len()) == data
+	gs.Write(reply) catch {
+	case Failed:
+		return false
+	}
+	assert bc.bodyRead(reply.Len(), o) == reply
+	// A close ends the peer's reads.
+	c.fd = closeFD(c.fd, o)
+	gc.Close()
+	bc.fd = closeFD(bc.fd, o)
+	assert s.bodyRead(1, o) == "" && bs.bodyRead(1, o) == "" && gs.goRead(1) == ""
+	let _ = closeFD(s.fd, o)
+	let _ = closeFD(bs.fd, o)
+	gs.Close()
+	// A taken address, then a closed one.
+	assert bodyListen(gl.Addr(), o) == goListen(gl.Addr())
+	let closed = l.local
+	l.fd = closeFD(l.fd, o)
+	assert bodyDial(closed, o) == goDial(closed)
+	gl.Close()
+	for a in []string{"", "127.0.0.1", "::1:0", "[::1:0", "[::1]x:0", "[::1]:0:", "a[b:0", "a]b:0", "127.0.0.1:99999", "127.0.0.1:-1", "127.0.0.1:x", "127.0.0.1:0", "0.0.0.0:0", ":0", "[::ffff:127.0.0.1]:0", "[127.0.0.1]:0", "localhost:0"} {
+		assert bodyListen(a, o) == goListen(a)
+		assert bodyDial(a, o) == goDial(a)
+	}
+	true
+}
+
+// bodySends writes data on from and reads as many bytes on to, and
+// reports whether they are data.
+func bodySends(from ConnBody, to ConnBody, data string, o sockOps) bool {
+	from.writeVia(data, o) catch {
+	case Failed:
+		return false
+	}
+	to.bodyRead(data.Len(), o) == data
+}
+
+// bodyRead reads c until n bytes, its end or a failure: what was read.
+func bodyRead(c ConnBody, n int, o sockOps) string {
+	let mut got = ""
+	for got.Len() < n {
+		let part = c.readVia(o) catch {
+		case Failed:
+			return got
+		}
+		if part == "" {
+			return got
+		}
+		got = got + part
+	}
+	got
+}
+
+// goRead is bodyRead over Go's Conn.
+func goRead(c Conn, n int) string {
+	let mut got = ""
+	for got.Len() < n {
+		let part = c.Read() catch {
+		case Failed:
+			return got
+		}
+		if part == "" {
+			return got
+		}
+		got = got + part
+	}
+	got
+}
+
+// bodyListen (and the law's goListen) is what a listen on a answers: its
+// failure, or the host part of the address bound.
+func bodyListen(a string, o sockOps) string {
+	let l = listenVia(a, o) catch {
+	case ListenFailed as f:
+		return "ListenFailed \(f.Addr) \(f.Reason)"
+	}
+	let _ = closeFD(l.fd, o)
+	"ok " + hostPart(l.local)
+}
+
+// bodyDial (and the law's goDial) is what a dial to a answers: its
+// failure, or "ok".
+func bodyDial(a string, o sockOps) string {
+	let c = dialVia(a, o) catch {
+	case DialFailed as f:
+		return "DialFailed \(f.Addr) \(f.Reason)"
+	}
+	let _ = closeFD(c.fd, o)
+	"ok"
+}
+
+func hostPart(addr string) string {
+	let i = strings.LastIndex(addr, ":")
+	if i < 0 { addr } else { addr.Slice(0, i) }
+}
+
+// nameReason is the failure's reason for a host that needs resolving.
+let nameReason = "name resolution is not on the native route (docs/specs/crypto-tls.md)"
+
+// listenBody is NetListen: a TCP listener on addr.
+func listenBody(addr string) ListenerBody fails ListenFailed needs os.Ambient { try listenVia(addr, hostOps()) }
+
+// dialBody is NetDial: a TCP connection to addr.
+func dialBody(addr string) ConnBody fails DialFailed needs os.Ambient { try dialVia(addr, hostOps()) }
+
+func accept(l ListenerBody) ConnBody fails Failed {
+	match l.arm {
+	case memorySock as m:
+		let (h, local, remote) = try m.End.Ops.Accept(m.End.H)
+		return ConnBody{fd: -1, local: local, remote: remote, ops: l.ops, arm: memorySock{End: PipeEnd{H: h, Ops: m.End.Ops}}}
+	case liveSock:
+	}
+	try l.acceptVia(l.ops)
+}
+
+func addr(l ListenerBody) string { l.local }
+
+func close(l mut ListenerBody) {
+	match l.arm {
+	case memorySock as m:
+		m.End.Ops.Close(m.End.H)
+	case liveSock:
+		l.fd = closeFD(l.fd, l.ops)
+	}
+}
+
+func dupFD(l ListenerBody) FD fails Failed | Unsupported {
+	match l.arm {
+	case memorySock as m:
+		match try m.End.Ops.DupFD(m.End.H) {
+		}
+	case liveSock:
+	}
+	if l.fd < 0 {
+		fail Failed{Reason: "file tcp " + l.local + ": use of closed network connection"}
+	}
+	try l.ops.adopt(l.fd)
+}
+
+func read(c ConnBody) string fails Failed {
+	match c.arm {
+	case memorySock as m:
+		try m.End.Ops.Read(m.End.H)
+	case liveSock:
+		try c.readVia(c.ops)
+	}
+}
+
+func write(c ConnBody, data string) fails Failed {
+	match c.arm {
+	case memorySock as m:
+		try m.End.Ops.Write(m.End.H, data)
+	case liveSock:
+		try c.writeVia(data, c.ops)
+	}
+}
+
+func localAddr(c ConnBody) string { c.local }
+
+func remoteAddr(c ConnBody) string { c.remote }
+
+func close(c mut ConnBody) {
+	match c.arm {
+	case memorySock as m:
+		m.End.Ops.Close(m.End.H)
+	case liveSock:
+		c.fd = closeFD(c.fd, c.ops)
+	}
+}
+
+func dupFD(c ConnBody) FD fails Failed | Unsupported {
+	match c.arm {
+	case memorySock as m:
+		match try m.End.Ops.DupFD(m.End.H) {
+		}
+	case liveSock:
+	}
+	if c.fd < 0 {
+		fail Failed{Reason: "file tcp " + c.local + "->" + c.remote + ": use of closed network connection"}
+	}
+	try c.ops.adopt(c.fd)
+}
+
+// closeFD closes fd when it is open and gives -1: a second Close does
+// nothing.
+func closeFD(fd int, o sockOps) int {
+	if fd >= 0 {
+		let _ = o.close(fd)
+	}
+	-1
+}
+
+// UnixListenerBody is a UnixListener on the native route: its socket (-1
+// once closed), the path bound as Go names it (local), and whether Close
+// unlinks the path (Go's unlink, on for a listener NetListenUnix made).
+// UnixConnBody is a UnixConn: its socket and the names of its two ends
+// ("@" for an unnamed one, as Go writes it). The two have one layout, as
+// ListenerBody and ConnBody have, so Accept's UnixConnBody may take the
+// listener's cell; each holds the system calls its maker built (ops):
+// only listenUnixBody and dialUnixBody, which hold Ambient, build the
+// host's. Their names are exported for nettest as ListenerBody's are.
+type UnixListenerBody { fd int, local string, remote string, unlink bool, ops sockOps, arm sockArm }
+
+type UnixConnBody { fd int, local string, remote string, unlink bool, ops sockOps, arm sockArm }
+
+// sockArm is what a body's socket is: a live descriptor of the host (its
+// fd and ops) or a memory end of nettest's Pipe (memorySock), whose bytes
+// stay in this process. The memory arm's every step is its PipeEnd's; a
+// body of it has fd -1 and pipeOps, which no step of it calls.
+type sockArm = liveSock{} | memorySock{End PipeEnd}
+
+// PipeEnd is a listener or connection of nettest's memory network on the
+// native route: its handle in the network (H) and the network's steps on
+// a handle (Ops). Only std nettest makes one, for PipeListener, PipeConn,
+// PipeUnixListener and PipeUnixConn.
+type PipeEnd { H int, Ops PipeOps }
+
+// PipeOps are the steps of a memory network on its handles, each waiting
+// as Go's pipe waits: Accept the oldest connection dialed (its handle and
+// the two ends' names), Read and Write bytes, SendFrame a frame of data
+// carrying n descriptors and RecvFrame one carrying at most max, DupFD
+// (no extern makes an FD from a pipe end, so it fails), SetUnlink a Unix
+// listener's unlink-on-close and Close any handle.
+type PipeOps {
+	Accept    func(int) (int, string, string) fails Failed,
+	Read      func(int) string fails Failed,
+	Write     func(int, string) fails Failed,
+	SendFrame func(int, string, int) fails Failed,
+	RecvFrame func(int, int) string fails Failed | Unsupported,
+	DupFD     func(int) Never fails Failed | Unsupported,
+	SetUnlink func(int, bool),
+	Close     func(int),
+}
+
+// PipeListener is the Listener body of the memory end e bound at addr:
+// nettest's Pipe's Listen on the native route.
+func PipeListener(e PipeEnd, addr string) ListenerBody {
+	ListenerBody{fd: -1, local: addr, remote: "", ops: pipeOps(), arm: memorySock{End: e}}
+}
+
+// PipeConn is the Conn body of the memory end e, local to remote:
+// nettest's Pipe's Dial on the native route.
+func PipeConn(e PipeEnd, local string, remote string) ConnBody {
+	ConnBody{fd: -1, local: local, remote: remote, ops: pipeOps(), arm: memorySock{End: e}}
+}
+
+// PipeUnixListener is the UnixListener body of the memory end e bound at
+// path: nettest's Pipe's ListenUnix on the native route.
+func PipeUnixListener(e PipeEnd, path string) UnixListenerBody {
+	UnixListenerBody{fd: -1, local: path, remote: "", unlink: true, ops: pipeOps(), arm: memorySock{End: e}}
+}
+
+// PipeUnixConn is the UnixConn body of the memory end e, local to remote:
+// nettest's Pipe's DialUnix on the native route.
+func PipeUnixConn(e PipeEnd, local string, remote string) UnixConnBody {
+	UnixConnBody{fd: -1, local: local, remote: remote, unlink: false, ops: pipeOps(), arm: memorySock{End: e}}
+}
+
+// pipeOps are the system calls of a memory body, which no step of it
+// makes: each fails with EBADF.
+func pipeOps() sockOps {
+	sockOps{
+		socket:     func(f int, t int) (int, int) { (-1, 9) },
+		setsockopt: func(fd int, l int, o int, v int) int { 9 },
+		bind:       func(fd int, sa string) int { 9 },
+		listen:     func(fd int, n int) int { 9 },
+		accept:     func(fd int) (int, int) { (-1, 9) },
+		connect:    func(fd int, sa string) int { 9 },
+		read:       func(fd int, n int) (string, int) { ("", 9) },
+		write:      func(fd int, d string) (int, int) { (0, 9) },
+		close:      func(fd int) int { 9 },
+		sockname:   func(fd int) (string, int) { ("", 9) },
+		peername:   func(fd int) (string, int) { ("", 9) },
+		adopt:      func(fd int) FD fails Failed | Unsupported { fail Failed{Reason: "bad file descriptor"} },
+		sendFDs:    func(fd int, d string, f string) (int, int) { (0, 9) },
+		recvFDs:    func(fd int, n int, m int) (string, string, int, int) { ("", "", 0, 9) },
+		dup:        func(fd int) (int, int) { (-1, 9) },
+		kind:       func(fd int) (int, int) { (0, 9) },
+		openFile:   func(p string) (int, int, int) { (-1, 9, 0) },
+		remove:     func(p string) {},
+	}
+}
+
+// fdBody is an FD on the native route: its descriptor (-1 once closed
+// or turned into a listener or a connection), the name Go's os.File of it
+// has ("fd" for an adopted or duplicated one, the path for an opened
+// file), which a failed conversion names as Go's net.FileListener does.
+// It holds the system calls its maker built (ops), which it gives the
+// listener or connection it becomes: only adoptFDBody and openFileFDBody,
+// which hold Ambient, build the host's.
+type fdBody { fd int, name string, ops sockOps }
+
+// adoptFDBody is NetAdoptFD: a close-on-exec duplicate of fd.
+func adoptFDBody(fd int) fdBody fails Failed | Unsupported needs os.Ambient { try adoptVia(fd, hostOps()) }
+
+// openFileFDBody is NetOpenFileFD: the regular file at path, read-only.
+func openFileFDBody(path string) fdBody fails Failed | Unsupported needs os.Ambient { try openFileVia(path, hostOps()) }
+
+func fd(f fdBody) int { f.fd }
+
+func dup(f fdBody) fdBody fails Failed | Unsupported {
+	if f.fd < 0 {
+		fail Failed{Reason: "use of closed FD"}
+	}
+	try adoptVia(f.fd, f.ops)
+}
+
+func close(f mut fdBody) { f.fd = closeFD(f.fd, f.ops) }
+
+func intoListener(f mut fdBody) ListenerBody fails Failed | Unsupported {
+	let o = f.ops
+	let (fd, k) = try f.takeFD()
+	if k == fdTCP() {
+		return ListenerBody{fd: fd, local: formatSockaddr(sockname(fd, o)), remote: "", ops: o, arm: liveSock}
+	}
+	let _ = o.close(fd)
+	fail Failed{Reason: if k == fdUnix() { "FD is a unix listener, use UnixListenFromFD" } else { fdWhy(k, f.name) }}
+}
+
+func intoUnixListener(f mut fdBody) UnixListenerBody fails Failed | Unsupported {
+	let o = f.ops
+	let (fd, k) = try f.takeFD()
+	if k == fdUnix() {
+		return UnixListenerBody{fd: fd, local: formatUnixSockaddr(sockname(fd, o)), remote: "", unlink: false, ops: o, arm: liveSock}
+	}
+	let _ = o.close(fd)
+	fail Failed{Reason: if k == fdTCP() { "FD is not a unix listener" } else { fdWhy(k, f.name) }}
+}
+
+func intoConn(f mut fdBody) ConnBody fails Failed | Unsupported {
+	let o = f.ops
+	let (fd, k) = try f.takeFD()
+	if k == fdTCP() {
+		tcpOptions(fd, o)
+	}
+	if k == fdTCP() || k == fdPacket() {
+		return connOf(fd, o)
+	}
+	let _ = o.close(fd)
+	fail Failed{Reason: if k == fdUnix() { "FD is a unix connection, use UnixConnFromFD" } else { fdWhy(k, f.name) }}
+}
+
+func intoUnixConn(f mut fdBody) UnixConnBody fails Failed | Unsupported {
+	let o = f.ops
+	let (fd, k) = try f.takeFD()
+	if k == fdUnix() {
+		let (r, _) = o.peername(fd)
+		return UnixConnBody{fd: fd, local: formatUnixSockaddr(sockname(fd, o)), remote: formatUnixSockaddr(r), unlink: false, ops: o, arm: liveSock}
+	}
+	let _ = o.close(fd)
+	fail Failed{Reason: if k == fdTCP() || k == fdPacket() { "FD is not a unix connection" } else { fdWhy(k, f.name) }}
+}
+
+// adoptVia is AdoptFD's and Dup's duplicate of fd, close-on-exec, as Go's
+// dupCloseOnExec makes it.
+func adoptVia(fd int, o sockOps) fdBody fails Failed {
+	if fd < 0 {
+		fail Failed{Reason: "invalid file descriptor"}
+	}
+	let (n, e) = o.dup(fd)
+	if e != 0 {
+		fail Failed{Reason: os.ErrnoText(e)}
+	}
+	fdBody{fd: n, name: "fd", ops: o}
+}
+
+// openFileVia is os.Open(path) and its Stat, refusing a file that is not
+// a regular one, as Go's NetOpenFileFD does.
+func openFileVia(path string, o sockOps) fdBody fails Failed {
+	let (fd, e, regular) = o.openFile(path)
+	if fd < 0 {
+		fail Failed{Reason: "open " + path + ": " + os.ErrnoText(e)}
+	}
+	if e != 0 || regular != 1 {
+		let _ = o.close(fd)
+		fail Failed{Reason: if e != 0 { "stat " + path + ": " + os.ErrnoText(e) } else { path + " is not a regular file" }}
+	}
+	fdBody{fd: fd, name: path, ops: o}
+}
+
+// takeFD consumes f, as Go's take does, and gives its descriptor and the
+// kind Go's net.FileListener and net.FileConn find in it (fdKind).
+func takeFD(f mut fdBody) (int, int) fails Failed {
+	if f.fd < 0 {
+		fail Failed{Reason: "use of closed FD"}
+	}
+	let fd = f.fd
+	f.fd = -1
+	(fd, fdKind(fd, f.ops))
+}
+
+// fdKind is the address Go's newFileFD gives the socket on fd, by its
+// type (SO_TYPE) and the family of its name: a TCP one (fdTCP), a UDP or
+// IP one (fdPacket), a Unix one of any type Go serves (fdUnix); or why
+// Go refuses it: getsockopt failed (its errno, negated), the family is
+// not one Go serves (fdNoFamily), or the type is not (fdNoAddr).
+func fdKind(fd int, o sockOps) int {
+	let (t, e) = o.kind(fd)
+	if e != 0 {
+		return -e
+	}
+	let (sa, se) = o.sockname(fd)
+	let family = if se != 0 || sa.Len() < 2 { -1 } else if darwin() { int(sa[1]) } else { int(sa[0]) + int(sa[1])*256 }
+	if family == 2 || family == afInet6() {
+		if t == 1 {
+			return fdTCP()
+		}
+		return if t == 2 || t == 3 { fdPacket() } else { fdNoAddr() }
+	}
+	if family == afUnix() {
+		return if t == 1 || t == 2 || t == 5 { fdUnix() } else { fdNoAddr() }
+	}
+	fdNoFamily()
+}
+
+// fdWhy is Go's failure text for a refused kind k of the FD named name:
+// net.FileListener's and net.FileConn's error.
+func fdWhy(k int, name string) string {
+	let why = if k < 0 { "getsockopt: " + os.ErrnoText(-k) } else if k == fdNoFamily() { "protocol not supported" } else { "invalid argument" }
+	"file file+net " + name + ": " + why
+}
+
+func sockname(fd int, o sockOps) string {
+	let (n, _) = o.sockname(fd)
+	n
+}
+
+func fdTCP() int { 1 }
+
+func fdPacket() int { 2 }
+
+func fdUnix() int { 3 }
+
+func fdNoAddr() int { 4 }
+
+func fdNoFamily() int { 5 }
+
+// bodyInto (and goInto, over Go's FD) is what a duplicate of b turned
+// into the listener (or, when conn, the connection) of the family b is
+// not answers: its failure, or "ok".
+func bodyInto(b fdBody, unix bool, conn bool, o sockOps) string {
+	let mut d = b.dup() catch {
+	case Failed as f:
+		return "Failed " + f.Reason
+	case Unsupported:
+		return "Unsupported"
+	}
+	let fd = if unix && conn {
+		let c = d.intoConn() catch {
+		case Failed as f:
+			return "Failed " + f.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		c.fd
+	} else if unix {
+		let l = d.intoListener() catch {
+		case Failed as f:
+			return "Failed " + f.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		l.fd
+	} else if conn {
+		let c = d.intoUnixConn() catch {
+		case Failed as f:
+			return "Failed " + f.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		c.fd
+	} else {
+		let l = d.intoUnixListener() catch {
+		case Failed as f:
+			return "Failed " + f.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		l.fd
+	}
+	let _ = closeFD(fd, o)
+	"ok"
+}
+
+func goInto(g FD, unix bool, conn bool) string {
+	let d = g.Dup() catch {
+	case Failed as f:
+		return "Failed " + f.Reason
+	case Unsupported:
+		return "Unsupported"
+	}
+	if unix && conn {
+		let c = d.IntoConn() catch {
+		case Failed as f:
+			return "Failed " + f.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		c.Close()
+	} else if unix {
+		let l = d.IntoListener() catch {
+		case Failed as f:
+			return "Failed " + f.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		l.Close()
+	} else if conn {
+		let c = d.IntoUnixConn() catch {
+		case Failed as f:
+			return "Failed " + f.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		c.Close()
+	} else {
+		let l = d.IntoUnixListener() catch {
+		case Failed as f:
+			return "Failed " + f.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		l.Close()
+	}
+	"ok"
+}
+
+// bodyServes (and goServes, over Go's FD) turns b into its family's
+// listener, which accepts a dial to addr that carries data: "ok" and the
+// listener's address, or what failed.
+func bodyServes(b fdBody, unix bool, addr string, data string, o sockOps) string {
+	let mut f = b
+	if unix {
+		let mut l = f.intoUnixListener() catch {
+		case Failed as e:
+			return "Failed " + e.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		let mut c = dialUnixVia(addr, o) catch {
+		case DialFailed as e:
+			return "DialFailed " + e.Reason
+		}
+		let mut s = l.acceptUnixVia(o) catch {
+		case Failed as e:
+			return "Failed " + e.Reason
+		}
+		let sent = c.unixBodySends(s, data, o)
+		c.fd = closeUnixFD(c.fd, o)
+		s.fd = closeUnixFD(s.fd, o)
+		l.fd = closeFD(l.fd, o)
+		return if sent { "ok " + l.local } else { "lost" }
+	}
+	let mut l = f.intoListener() catch {
+	case Failed as e:
+		return "Failed " + e.Reason
+	case Unsupported:
+		return "Unsupported"
+	}
+	let mut c = dialVia(addr, o) catch {
+	case DialFailed as e:
+		return "DialFailed " + e.Reason
+	}
+	let mut s = l.acceptVia(o) catch {
+	case Failed as e:
+		return "Failed " + e.Reason
+	}
+	let sent = c.bodySends(s, data, o)
+	c.fd = closeFD(c.fd, o)
+	s.fd = closeFD(s.fd, o)
+	l.fd = closeFD(l.fd, o)
+	if sent { "ok " + l.local } else { "lost" }
+}
+
+func goServes(g own FD, unix bool, addr string, data string) string {
+	if unix {
+		let l = g.IntoUnixListener() catch {
+		case Failed as e:
+			return "Failed " + e.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		let c = hostDialUnix(addr) catch {
+		case DialFailed as e:
+			return "DialFailed " + e.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		let s = l.Accept() catch {
+		case Failed as e:
+			return "Failed " + e.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		c.Write(data) catch {
+		case Failed as e:
+			return "Failed " + e.Reason
+		case Unsupported:
+			return "Unsupported"
+		}
+		let got = s.unixGoRead(data.Len())
+		let a = l.Addr()
+		c.Close()
+		s.Close()
+		l.Close()
+		return if got == data { "ok " + a } else { "lost" }
+	}
+	let l = g.IntoListener() catch {
+	case Failed as e:
+		return "Failed " + e.Reason
+	case Unsupported:
+		return "Unsupported"
+	}
+	let c = hostDial(addr) catch {
+	case DialFailed as e:
+		return "DialFailed " + e.Reason
+	}
+	let s = l.Accept() catch {
+	case Failed as e:
+		return "Failed " + e.Reason
+	}
+	c.Write(data) catch {
+	case Failed as e:
+		return "Failed " + e.Reason
+	}
+	let got = s.goRead(data.Len())
+	let a = l.Addr()
+	c.Close()
+	s.Close()
+	l.Close()
+	if got == data { "ok " + a } else { "lost" }
+}
+
+// bodyAdopt (and goAdopt) is what adopting the number fd answers: its
+// failure, or "ok" (the FD closed).
+func bodyAdopt(fd int, o sockOps) string {
+	let mut f = adoptVia(fd, o) catch {
+	case Failed as e:
+		return "Failed " + e.Reason
+	}
+	f.close()
+	"ok"
+}
+
+// bodyOpen (and goOpen) is what opening path answers: its failure, or
+// "ok" and what turning the file into a connection answers.
+func bodyOpen(path string, o sockOps) string {
+	let mut f = openFileVia(path, o) catch {
+	case Failed as e:
+		return "Failed " + e.Reason
+	}
+	let c = f.intoConn() catch {
+	case Failed as e:
+		return "ok; Failed " + e.Reason
+	case Unsupported:
+		return "ok; Unsupported"
+	}
+	let _ = closeFD(c.fd, o)
+	"ok; ok"
+}
+
+// unixCase is what UnixBodiesCarryBytesAndDescriptorsAsGo and
+// FDIntoKeepsTheSocketAsGo need of its
+// case that a law cannot make, as it holds no Ambient: the case's folder,
+// where its paths lie, and std fs's host confined to that folder, whose
+// Remove the bodies' Close unlinks a path with.
+type unixCase {
+	caseFolder() string,
+	caseFiles() fs.Host,
+
+	// UnixBodiesCarryBytesAndDescriptorsAsGo: over a socket in the case's
+	// folder a body listener and a body dialer exchange data, and so do a
+	// body end and Go's binding at the other, each end named as Go names
+	// it. A descriptor sent with SendFDs, by a body or by Go, is received
+	// by the other as a descriptor of the same socket: the listener it
+	// names accepts a dial to its path. More descriptors than the bound, a
+	// peer's close, a taken, a missing, an empty and a too long path, and a
+	// closed listener (whose Close unlinked its path) are answered as Go
+	// answers them.
+	law UnixBodiesCarryBytesAndDescriptorsAsGo(data string) {
+		let folder = unixCase.caseFolder()
+		let files = unixCase.caseFiles()
+		let o = sockOps{
+			socket:     func(f int, t int) (int, int) { rawSocket(f, t) },
+			setsockopt: func(fd int, l int, p int, v int) int { rawSetsockopt(fd, l, p, v) },
+			bind:       func(fd int, sa string) int { rawBind(fd, sa) },
+			listen:     func(fd int, n int) int { rawListen(fd, n) },
+			accept:     func(fd int) (int, int) { rawAccept(fd) },
+			connect:    func(fd int, sa string) int { rawConnect(fd, sa) },
+			read:       func(fd int, n int) (string, int) { rawRead(fd, n) },
+			write:      func(fd int, d string) (int, int) { rawWrite(fd, d) },
+			close:      func(fd int) int { rawClose(fd) },
+			sockname:   func(fd int) (string, int) { rawSockname(fd) },
+			peername:   func(fd int) (string, int) { rawPeername(fd) },
+			adopt:      func(fd int) FD fails Failed | Unsupported { try hostAdoptFD(fd) },
+			sendFDs:    func(fd int, d string, f string) (int, int) { rawSendFDs(fd, d, f) },
+			recvFDs:    func(fd int, n int, m int) (string, string, int, int) { rawRecvFDs(fd, n, m) },
+			dup:        func(fd int) (int, int) { rawDup(fd) },
+			kind:       func(fd int) (int, int) { rawKind(fd) },
+			openFile:   func(p string) (int, int, int) { rawOpenFile(p) },
+			remove:     func(p string) { removeOn(files, p) },
+		}
+		let goListen = func(p string) string {
+			let gl = hostListenUnix(p) catch {
+			case ListenFailed as f:
+				return "ListenFailed \(f.Addr) \(f.Reason)"
+			case Unsupported:
+				return "Unsupported"
+			}
+			let t = "ok " + gl.Addr()
+			gl.Close()
+			t
+		}
+		let goDial = func(p string) string {
+			let gc = hostDialUnix(p) catch {
+			case DialFailed as f:
+				return "DialFailed \(f.Addr) \(f.Reason)"
+			case Unsupported:
+				return "Unsupported"
+			}
+			gc.Close()
+			"ok"
+		}
+		let stem = folder + "/u"
+		let p = stem + ".sock"
+		let q = stem + "-fd.sock"
+		removeOn(files, p)
+		removeOn(files, q)
+		let l = listenUnixVia(p, o) catch {
+		case ListenFailed:
+			return false
+		}
+		let mut c = dialUnixVia(p, o) catch {
+		case DialFailed:
+			return false
+		}
+		let mut s = l.acceptUnixVia(o) catch {
+		case Failed:
+			return false
+		}
+		assert l.local == p && c.local == "@" && c.remote == p && s.local == p && s.remote == "@"
+		assert c.unixBodySends(s, data, o) && s.unixBodySends(c, data+"!", o)
+		// Go's dialer to the body's listener.
+		let gc = hostDialUnix(p) catch {
+		case DialFailed, Unsupported:
+			return false
+		}
+		let mut bs = l.acceptUnixVia(o) catch {
+		case Failed:
+			return false
+		}
+		assert bs.local == gc.RemoteAddr() && bs.remote == gc.LocalAddr()
+		gc.Write(data) catch {
+		case Failed, Unsupported:
+			return false
+		}
+		assert bs.unixBodyRead(data.Len(), o) == data
+		// A descriptor of Go's listener on q, sent by the body and by Go.
+		let gl = hostListenUnix(q) catch {
+		case ListenFailed, Unsupported:
+			return false
+		}
+		gl.SetUnlinkOnClose(false)
+		let fd1 = gl.DupFD() catch {
+		case Failed, Unsupported:
+			return false
+		}
+		let fd2 = gl.DupFD() catch {
+		case Failed, Unsupported:
+			return false
+		}
+		gl.Close()
+		c.sendFDsVia(data, []FD{fd1}, o) catch {
+		case Failed:
+			return false
+		}
+		let r1 = s.recvFDsVia(4, o) catch {
+		case Failed, Unsupported:
+			return false
+		}
+		assert r1.servesPath(data, q, o)
+		gc.SendFDs(data+"?", []FD{fd2}) catch {
+		case Failed, Unsupported:
+			return false
+		}
+		let r2 = bs.recvFDsVia(4, o) catch {
+		case Failed, Unsupported:
+			return false
+		}
+		assert r2.servesPath(data+"?", q, o)
+		// More descriptors than the bound, from the body to Go and to a body.
+		assert bs.sendTwo(l, o) && c.sendTwo(l, o)
+		let bodyOver = s.bodyRecv(1, o)
+		assert gc.goRecv(1) == bodyOver && bodyOver == "Failed received FDs exceeded maxFDs"
+		// Both leave the frame's data in the stream.
+		assert gc.unixGoRead(3) == "two" && s.unixBodyRead(3, o) == "two"
+		// A peer's close: Read gives "" and RecvFDs fails as Go's.
+		gc.Close()
+		c.fd = closeUnixFD(c.fd, o)
+		assert s.unixBodyRead(1, o) == "" && bs.unixBodyRead(1, o) == ""
+		assert s.bodyRecv(1, o) == "Failed EOF"
+		s.fd = closeUnixFD(s.fd, o)
+		bs.fd = closeUnixFD(bs.fd, o)
+		// Failures: a taken path, then the paths no listener can take.
+		assert bodyListenUnix(p, o) == goListen(p)
+		for a in []string{"", stem + "-missing.sock", stem + "-no/x.sock", stem + "-" + strings.Repeat("x", 108)} {
+			assert bodyListenUnix(a, o) == goListen(a)
+			assert bodyDialUnix(a, o) == goDial(a)
+		}
+		// A closed listener unlinked its path: the dial finds no file.
+		let _ = closeUnixListener(l.fd, l.local, l.unlink, o)
+		assert bodyDialUnix(p, o) == goDial(p) && goDial(p) == "DialFailed \(p) connect: no such file or directory"
+		removeOn(files, q)
+		true
+	},
+
+	// FDIntoKeepsTheSocketAsGo: a descriptor of Go's listener, on TCP or
+	// (unix) on a socket in the case's folder, adopted by the body and by
+	// Go, is a duplicate each turns into a listener that accepts a dial and
+	// carries data, named as Go names it; turned into the other family's
+	// listener or connection, both fail with Go's failure. A number that
+	// is not open and a negative one are refused alike, and so are a
+	// missing path, a folder and a regular file turned into a connection.
+	law FDIntoKeepsTheSocketAsGo(data string, unix bool) {
+		let folder = unixCase.caseFolder()
+		let files = unixCase.caseFiles()
+		let o = sockOps{
+			socket:     func(f int, t int) (int, int) { rawSocket(f, t) },
+			setsockopt: func(fd int, l int, p int, v int) int { rawSetsockopt(fd, l, p, v) },
+			bind:       func(fd int, sa string) int { rawBind(fd, sa) },
+			listen:     func(fd int, n int) int { rawListen(fd, n) },
+			accept:     func(fd int) (int, int) { rawAccept(fd) },
+			connect:    func(fd int, sa string) int { rawConnect(fd, sa) },
+			read:       func(fd int, n int) (string, int) { rawRead(fd, n) },
+			write:      func(fd int, d string) (int, int) { rawWrite(fd, d) },
+			close:      func(fd int) int { rawClose(fd) },
+			sockname:   func(fd int) (string, int) { rawSockname(fd) },
+			peername:   func(fd int) (string, int) { rawPeername(fd) },
+			adopt:      func(fd int) FD fails Failed | Unsupported { try hostAdoptFD(fd) },
+			sendFDs:    func(fd int, d string, f string) (int, int) { rawSendFDs(fd, d, f) },
+			recvFDs:    func(fd int, n int, m int) (string, string, int, int) { rawRecvFDs(fd, n, m) },
+			dup:        func(fd int) (int, int) { rawDup(fd) },
+			kind:       func(fd int) (int, int) { rawKind(fd) },
+			openFile:   func(p string) (int, int, int) { rawOpenFile(p) },
+			remove:     func(p string) { removeOn(files, p) },
+		}
+		let goListenerFD = func(onUnix bool, path string) (FD, string) fails Failed {
+			if onUnix {
+				let gl = hostListenUnix(path) catch {
+				case ListenFailed as e:
+					fail Failed{Reason: e.Reason}
+				case Unsupported as e:
+					fail Failed{Reason: e.Reason}
+				}
+				gl.SetUnlinkOnClose(false)
+				let g = gl.DupFD() catch {
+				case Failed as e:
+					fail e
+				case Unsupported as e:
+					fail Failed{Reason: e.Reason}
+				}
+				gl.Close()
+				return (g, path)
+			}
+			let gl = hostListen("127.0.0.1:0") catch {
+			case ListenFailed as e:
+				fail Failed{Reason: e.Reason}
+			}
+			let a = gl.Addr()
+			let g = gl.DupFD() catch {
+			case Failed as e:
+				fail e
+			case Unsupported as e:
+				fail Failed{Reason: e.Reason}
+			}
+			gl.Close()
+			(g, a)
+		}
+		let goAdopt = func(fd int) string {
+			let f = hostAdoptFD(fd) catch {
+			case Failed as e:
+				return "Failed " + e.Reason
+			case Unsupported:
+				return "Unsupported"
+			}
+			f.Close()
+			"ok"
+		}
+		let goOpen = func(path string) string {
+			let f = hostOpenFileFD(path) catch {
+			case Failed as e:
+				return "Failed " + e.Reason
+			case Unsupported:
+				return "Unsupported"
+			}
+			let c = f.IntoConn() catch {
+			case Failed as e:
+				return "ok; Failed " + e.Reason
+			case Unsupported:
+				return "ok; Unsupported"
+			}
+			c.Close()
+			"ok; ok"
+		}
+		let p = folder + "/fd.sock"
+		removeOn(files, p)
+		let (gfd, addr) = goListenerFD(unix, p) catch {
+		case Failed:
+			return false
+		}
+		let n = gfd.Fd()
+		let b = adoptVia(n, o) catch {
+		case Failed:
+			return false
+		}
+		let g = hostAdoptFD(n) catch {
+		case Failed, Unsupported:
+			return false
+		}
+		gfd.Close()
+		// The other family's listener and connection fail as Go's.
+		assert b.bodyInto(unix, false, o) == g.goInto(unix, false)
+		assert b.bodyInto(unix, true, o) == g.goInto(unix, true)
+		// The right one serves a dial, the body's and Go's alike.
+		let served = g.goServes(unix, addr, data)
+		assert b.bodyServes(unix, addr, data, o) == served && served == "ok \(addr)"
+		// Numbers not open, and the files Go refuses or opens.
+		for k in []int{-1, 1048576} {
+			assert bodyAdopt(k, o) == goAdopt(k)
+		}
+		let f = folder + "/fd.txt"
+		files.WriteFile(f, data) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		for q in []string{folder + "/missing", folder, f} {
+			assert bodyOpen(q, o) == goOpen(q)
+		}
+		removeOn(files, f)
+		removeOn(files, p)
+		true
+	},
+	// UnixSendAndRecvMsgUnframedWithFDs: SendMsg writes exact rawWire bytes
+	// with no 4-byte frame header, and RecvMsg receives both the bytes and a
+	// usable descriptor; the body and Go bindings agree on both routes.
+	law UnixSendAndRecvMsgUnframedWithFDs(data string) {
+		unixUnframedMsgLaw(unixCase.caseFolder(), unixCase.caseFiles(), data)
+	},
+	// ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA: writing an RGBA
+	// frame through fs.Shm.WriteBGRA and passing its duplicate descriptor
+	// over UnixConn.SendMsg lets a map of the received descriptor read the
+	// bytes the sender wrote: exact little-endian ARGB8888 [B,G,R,A] inside
+	// the rectangle and untouched bytes outside; after Close, a write fails
+	// ShmFailed.
+	law ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA() {
+		let folder = unixCase.caseFolder()
+		let files = unixCase.caseFiles()
+		let w = 4
+		let h = 3
+		let size = w * h * 4
+		let mut frame = []byte{}
+		for i in 0..(w * h) {
+			frame = frame.Append(byte(10 + i)).Append(byte(40 + i)).Append(byte(90 + i)).Append(byte(200 + i))
+		}
+		let rgba = frame.Text()
+		let mut expected = []byte{}
+		for y in 0..h {
+			for x in 0..w {
+				let i = y*w + x
+				if y >= 1 && y < 2 && x >= 1 && x < 3 {
+					expected = expected.Append(frame[4*i+2]).Append(frame[4*i+1]).Append(frame[4*i]).Append(frame[4*i+3])
+				} else {
+					expected = expected.Append(frame[4*i]).Append(frame[4*i+1]).Append(frame[4*i+2]).Append(frame[4*i+3])
+				}
+			}
+		}
+		let want = expected.Text()
+		let shm = fs.CreateShmOnHost(files, "law", size) catch {
+		case fs.ShmFailed:
+			return false
+		}
+		shm.Write(0, rgba) catch {
+		case fs.ShmFailed:
+			return false
+		}
+		shm.WriteBGRA(0, w*4, rgba, w, 1, 1, 3, 2) catch {
+		case fs.ShmFailed:
+			return false
+		}
+		let sent = shm.Read(0, size) catch {
+		case fs.ShmFailed:
+			return false
+		}
+		if sent != want {
+			return false
+		}
+		let raw = shm.DupFD() catch {
+		case fs.ShmFailed:
+			return false
+		}
+		let f = hostAdoptFD(raw) catch {
+		case Failed, Unsupported:
+			return false
+		}
+		let _ = rawClose(raw)
+		let p = folder + "/shm.sock"
+		removeOn(files, p)
+		let gl = hostListenUnix(p) catch {
+		case ListenFailed, Unsupported:
+			return false
+		}
+		gl.SetUnlinkOnClose(false)
+		let gc = hostDialUnix(p) catch {
+		case DialFailed, Unsupported:
+			return false
+		}
+		let gs = gl.Accept() catch {
+		case Failed, Unsupported:
+			return false
+		}
+		let msg = "S"
+		let sentFds = []FD{f}
+		let n = gc.SendMsg(msg, sentFds) catch {
+		case Failed, Unsupported:
+			CloseAll(sentFds)
+			return false
+		}
+		CloseAll(sentFds)
+		if n != msg.Len() {
+			return false
+		}
+		let gr = gs.RecvMsg(8, 1) catch {
+		case Failed, Unsupported:
+			return false
+		}
+		let got = match gr {
+		case ReceivedFDs{Data: d, FDs: fds}:
+			if d != msg || fds.Len() != 1 {
+				return false
+			}
+			let (rfd, rest) = slices.Take(fds, 0)
+			CloseAll(rest)
+			let m = fs.MapFD(files, rfd.Fd(), size) catch {
+			case fs.Failed, fs.NotRegular, fs.TooLarge:
+				rfd.Close()
+				return false
+			}
+			let text = fs.Clone(m.Text())
+			m.Close()
+			rfd.Close()
+			text
+		}
+		gc.Close()
+		gs.Close()
+		gl.Close()
+		removeOn(files, p)
+		shm.Close()
+		let mut refused = false
+		shm.Write(0, "x") catch {
+		case fs.ShmFailed:
+			refused = true
+		}
+		got == want && refused
+	},
+}
+
+// unixUnframedMsgLaw is UnixSendAndRecvMsgUnframedWithFDs's body over the
+// case folder and files: it sends and receives unframed messages with a
+// descriptor on the native body and the Go route, both through the host.
+func unixUnframedMsgLaw(folder string, files fs.Host, data string) bool {
+	let o = unixCaseSockOps(files)
+	let stem = folder + "/m"
+	let p = stem + ".sock"
+	let q = stem + "-fd.sock"
+	let gp = stem + "-go-client.sock"
+	for x in []string{p, q, gp} {
+		removeOn(files, x)
+	}
+	let payload = if data == "" { "m" } else if data.Len() > 4096 { data.Slice(0, 4096) } else { data }
+	let mut l = listenUnixVia(p, o) catch {
+	case ListenFailed:
+		return false
+	}
+	let mut c = dialUnixVia(p, o) catch {
+	case DialFailed:
+		return false
+	}
+	let mut s = acceptUnixVia(l, o) catch {
+	case Failed:
+		return false
+	}
+	let first = sendMsgVia(c, payload, []FD{}, o) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	if first != payload.Len() || unixBodyRead(s, payload.Len(), o) != payload {
+		return false
+	}
+	let gl = hostListenUnix(q) catch {
+	case ListenFailed, Unsupported:
+		return false
+	}
+	gl.SetUnlinkOnClose(false)
+	let fd1 = gl.DupFD() catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let second = sendMsgVia(c, payload, []FD{fd1}, o) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	if second != payload.Len() {
+		return false
+	}
+	let r = recvMsgVia(s, payload.Len(), 1, o) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	if !servesPath(r, payload, q, o) {
+		return false
+	}
+	gl.Close()
+	// Go route: UnixConn.SendMsg and RecvMsg carry the same unframed
+	// bytes and descriptor over the host socket.
+	let gls = hostListenUnix(gp) catch {
+	case ListenFailed, Unsupported:
+		return false
+	}
+	gls.SetUnlinkOnClose(false)
+	let gc = hostDialUnix(gp) catch {
+	case DialFailed, Unsupported:
+		return false
+	}
+	let gs = gls.Accept() catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let gsent1 = gc.SendMsg(payload, []FD{}) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	if gsent1 != payload.Len() || unixGoRead(gs, payload.Len()) != payload {
+		return false
+	}
+	let gfd2 = gls.DupFD() catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let gsent2 = gc.SendMsg(payload, []FD{gfd2}) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	if gsent2 != payload.Len() {
+		return false
+	}
+	let gr = gs.RecvMsg(payload.Len(), 1) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let gok = servesPath(gr, payload, gp, o)
+	gc.Close()
+	gs.Close()
+	gls.Close()
+	let closed = closeUnixFD(c.fd, o)
+	c.fd = closed
+	let closedS = closeUnixFD(s.fd, o)
+	s.fd = closedS
+	let closedL = closeUnixFD(l.fd, o)
+	l.fd = closedL
+	for x in []string{p, q, gp} {
+		removeOn(files, x)
+	}
+	gok
+}
+
+// caseHost is unixCase's provider: only onUnixCase, under the test's
+// ambient, makes it.
+type caseHost { folder string, files fs.Host } implements unixCase
+
+func caseFolder(c caseHost) string { c.folder }
+
+func caseFiles(c caseHost) fs.Host { c.files }
+
+// onUnixCase is the context unixCase's law runs under (types.md, Laws
+// 10): only the test's ambient names the case's folder and its host.
+let onUnixCase = context needs os.TestAmbient { unixCase: caseHost{folder: os.TestFolder(), files: fs.NewTestHost()} }
+
+// unixCaseSockOps is the host's socket operations for a test case's files.
+func unixCaseSockOps(files fs.Host) sockOps {
+	sockOps{
+		socket:     func(f int, t int) (int, int) { rawSocket(f, t) },
+		setsockopt: func(fd int, l int, p int, v int) int { rawSetsockopt(fd, l, p, v) },
+		bind:       func(fd int, sa string) int { rawBind(fd, sa) },
+		listen:     func(fd int, n int) int { rawListen(fd, n) },
+		accept:     func(fd int) (int, int) { rawAccept(fd) },
+		connect:    func(fd int, sa string) int { rawConnect(fd, sa) },
+		read:       func(fd int, n int) (string, int) { rawRead(fd, n) },
+		write:      func(fd int, d string) (int, int) { rawWrite(fd, d) },
+		close:      func(fd int) int { rawClose(fd) },
+		sockname:   func(fd int) (string, int) { rawSockname(fd) },
+		peername:   func(fd int) (string, int) { rawPeername(fd) },
+		adopt:      func(fd int) FD fails Failed | Unsupported { try hostAdoptFD(fd) },
+		sendFDs:    func(fd int, d string, f string) (int, int) { rawSendFDs(fd, d, f) },
+		recvFDs:    func(fd int, n int, m int) (string, string, int, int) { rawRecvFDs(fd, n, m) },
+		dup:        func(fd int) (int, int) { rawDup(fd) },
+		kind:       func(fd int) (int, int) { rawKind(fd) },
+		openFile:   func(p string) (int, int, int) { rawOpenFile(p) },
+		remove:     func(p string) { removeOn(files, p) },
+	}
+}
+
+// servesPath reports whether r carries data and one descriptor, a
+// listener that accepts a body's dial to path.
+func servesPath(r own ReceivedFDs, data string, path string, o sockOps) bool {
+	match r {
+	case ReceivedFDs{Data: d, FDs: fds}:
+		if d != data || fds.Len() != 1 {
+			return false
+		}
+		let (fd, rest) = slices.Take(fds, 0)
+		CloseAll(rest)
+		let nl = fd.UnixListenFromFD() catch {
+		case Failed, Unsupported:
+			return false
+		}
+		let mut bc = dialUnixVia(path, o) catch {
+		case DialFailed:
+			return false
+		}
+		let ga = nl.Accept() catch {
+		case Failed, Unsupported:
+			return false
+		}
+		bc.writeUnixVia(data, o) catch {
+		case Failed:
+			return false
+		}
+		let got = ga.unixGoRead(data.Len())
+		bc.fd = closeUnixFD(bc.fd, o)
+		ga.Close()
+		nl.Close()
+		got == data
+	}
+}
+
+// sendTwo sends from c a frame carrying two descriptors of l's socket.
+func sendTwo(c UnixConnBody, l UnixListenerBody, o sockOps) bool {
+	let a = o.adopt(l.fd) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let b = o.adopt(l.fd) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	c.sendFDsVia("two", []FD{a, b}, o) catch {
+	case Failed:
+		return false
+	}
+	true
+}
+
+// bodyRecv (and goRecv, over Go's UnixConn) is what a RecvFDs(maxFDs) on
+// c answers: its failure, or the data and the count of descriptors,
+// which it closes.
+func bodyRecv(c UnixConnBody, maxFDs int, o sockOps) string {
+	let r = c.recvFDsVia(maxFDs, o) catch {
+	case Failed as f:
+		return "Failed " + f.Reason
+	case Unsupported:
+		return "Unsupported"
+	}
+	r.received()
+}
+
+func goRecv(c UnixConn, maxFDs int) string {
+	let r = c.RecvFDs(maxFDs) catch {
+	case Failed as f:
+		return "Failed " + f.Reason
+	case Unsupported:
+		return "Unsupported"
+	}
+	r.received()
+}
+
+func received(r own ReceivedFDs) string {
+	match r {
+	case ReceivedFDs{Data: d, FDs: fds}:
+		let k = fds.Len()
+		CloseAll(fds)
+		"ok \(d) \(k)"
+	}
+}
+
+// unixBodySends writes data on from and reads as many bytes on to, and
+// reports whether they are data.
+func unixBodySends(from UnixConnBody, to UnixConnBody, data string, o sockOps) bool {
+	from.writeUnixVia(data, o) catch {
+	case Failed:
+		return false
+	}
+	to.unixBodyRead(data.Len(), o) == data
+}
+
+// unixBodyRead reads c until n bytes, its end or a failure.
+func unixBodyRead(c UnixConnBody, n int, o sockOps) string {
+	let mut got = ""
+	for got.Len() < n {
+		let part = c.readUnixVia(o) catch {
+		case Failed:
+			return got
+		}
+		if part == "" {
+			return got
+		}
+		got = got + part
+	}
+	got
+}
+
+// unixGoRead is unixBodyRead over Go's UnixConn.
+func unixGoRead(c UnixConn, n int) string {
+	let mut got = ""
+	for got.Len() < n {
+		let part = c.Read() catch {
+		case Failed, Unsupported:
+			return got
+		}
+		if part == "" {
+			return got
+		}
+		got = got + part
+	}
+	got
+}
+
+// bodyListenUnix (and the law's goListen) is what a listen on p answers:
+// its failure, or the path bound.
+func bodyListenUnix(p string, o sockOps) string {
+	let l = listenUnixVia(p, o) catch {
+	case ListenFailed as f:
+		return "ListenFailed \(f.Addr) \(f.Reason)"
+	}
+	let _ = closeUnixListener(l.fd, l.local, l.unlink, o)
+	"ok " + l.local
+}
+
+// bodyDialUnix (and the law's goDial) is what a dial to p answers: its
+// failure, or "ok".
+func bodyDialUnix(p string, o sockOps) string {
+	let c = dialUnixVia(p, o) catch {
+	case DialFailed as f:
+		return "DialFailed \(f.Addr) \(f.Reason)"
+	}
+	let _ = closeUnixFD(c.fd, o)
+	"ok"
+}
+
+// listenUnixBody is NetListenUnix: a Unix listener bound at path.
+func listenUnixBody(path string) UnixListenerBody fails ListenFailed | Unsupported needs os.Ambient { try listenUnixVia(path, hostOps()) }
+
+// dialUnixBody is NetDialUnix: a connection to the listener at path.
+func dialUnixBody(path string) UnixConnBody fails DialFailed | Unsupported needs os.Ambient { try dialUnixVia(path, hostOps()) }
+
+func accept(l UnixListenerBody) UnixConnBody fails Failed | Unsupported {
+	match l.arm {
+	case memorySock as m:
+		let (h, local, remote) = try m.End.Ops.Accept(m.End.H)
+		return UnixConnBody{fd: -1, local: local, remote: remote, unlink: false, ops: l.ops, arm: memorySock{End: PipeEnd{H: h, Ops: m.End.Ops}}}
+	case liveSock:
+	}
+	try l.acceptUnixVia(l.ops)
+}
+
+func addr(l UnixListenerBody) string { l.local }
+
+func setUnlinkOnClose(l mut UnixListenerBody, unlink bool) {
+	match l.arm {
+	case memorySock as m:
+		m.End.Ops.SetUnlink(m.End.H, unlink)
+	case liveSock:
+		l.unlink = unlink
+	}
+}
+
+func close(l mut UnixListenerBody) {
+	match l.arm {
+	case memorySock as m:
+		m.End.Ops.Close(m.End.H)
+	case liveSock:
+		l.fd = closeUnixListener(l.fd, l.local, l.unlink, l.ops)
+	}
+}
+
+func dupFD(l UnixListenerBody) FD fails Failed | Unsupported {
+	match l.arm {
+	case memorySock as m:
+		match try m.End.Ops.DupFD(m.End.H) {
+		}
+	case liveSock:
+	}
+	if l.fd < 0 {
+		fail Failed{Reason: "file unix " + l.local + ": use of closed network connection"}
+	}
+	try l.ops.adopt(l.fd)
+}
+
+func read(c UnixConnBody) string fails Failed | Unsupported {
+	match c.arm {
+	case memorySock as m:
+		try m.End.Ops.Read(m.End.H)
+	case liveSock:
+		try c.readUnixVia(c.ops)
+	}
+}
+
+func write(c UnixConnBody, data string) fails Failed | Unsupported {
+	match c.arm {
+	case memorySock as m:
+		try m.End.Ops.Write(m.End.H, data)
+	case liveSock:
+		try c.writeUnixVia(data, c.ops)
+	}
+}
+
+func sendFDs(c UnixConnBody, data string, fds []FD) fails Failed | Unsupported {
+	match c.arm {
+	case memorySock as m:
+		if fds.Len() > 64 {
+			fail Failed{Reason: "too many FDs"}
+		}
+		if data.Len() > frameMax() {
+			fail Failed{Reason: "FD message data too large"}
+		}
+		try m.End.Ops.SendFrame(m.End.H, data, fds.Len())
+	case liveSock:
+		try c.sendFDsVia(data, fds, c.ops)
+	}
+}
+
+func recvFDs(c UnixConnBody, maxFDs int) ReceivedFDs fails Failed | Unsupported {
+	match c.arm {
+	case memorySock as m:
+		ReceivedFDs{Data: try m.End.Ops.RecvFrame(m.End.H, maxFDs), FDs: []FD{}}
+	case liveSock:
+		try c.recvFDsVia(maxFDs, c.ops)
+	}
+}
+
+func sendMsg(c UnixConnBody, data string, fds []FD) int fails Failed | Unsupported {
+	match c.arm {
+	case memorySock:
+		fail Unsupported{Reason: "in-memory sockets do not carry unframed messages"}
+	case liveSock:
+		try sendMsgVia(c, data, fds, c.ops)
+	}
+}
+
+func recvMsg(c UnixConnBody, maxBytes int, maxFDs int) ReceivedFDs fails Failed | Unsupported {
+	if maxBytes <= 0 || maxBytes > 65536 {
+		fail Failed{Reason: "invalid maxBytes"}
+	}
+	match c.arm {
+	case memorySock:
+		fail Unsupported{Reason: "in-memory sockets do not carry unframed messages"}
+	case liveSock:
+		try recvMsgVia(c, maxBytes, maxFDs, c.ops)
+	}
+}
+
+func localAddr(c UnixConnBody) string { c.local }
+
+func remoteAddr(c UnixConnBody) string { c.remote }
+
+func close(c mut UnixConnBody) {
+	match c.arm {
+	case memorySock as m:
+		m.End.Ops.Close(m.End.H)
+	case liveSock:
+		c.fd = closeUnixFD(c.fd, c.ops)
+	}
+}
+
+func dupFD(c UnixConnBody) FD fails Failed | Unsupported {
+	match c.arm {
+	case memorySock as m:
+		match try m.End.Ops.DupFD(m.End.H) {
+		}
+	case liveSock:
+	}
+	if c.fd < 0 {
+		fail Failed{Reason: "file unix " + c.local + "->" + c.remote + ": use of closed network connection"}
+	}
+	try c.ops.adopt(c.fd)
+}
+
+// closeUnixFD is closeFD: a second Close does nothing.
+func closeUnixFD(fd int, o sockOps) int { closeFD(fd, o) }
+
+// closeUnixListener is Go's UnixListener.close of the listener on fd
+// bound at local: the first Close unlinks the path when unlink is on and
+// the name is not abstract, then closes; it gives -1.
+func closeUnixListener(fd int, local string, unlink bool, o sockOps) int {
+	if fd >= 0 && unlink && local != "" && !strings.HasPrefix(local, "@") {
+		o.remove(local)
+	}
+	closeFD(fd, o)
+}
+
+// listenUnixVia is net.ListenUnix("unix", path): Go's socket, its
+// listener option SO_REUSEADDR, bind and listen (the largest backlog, held
+// to somaxconn), and the name getsockname gives. A path sun_path cannot
+// hold is bind's EINVAL, as Go's sockaddr refuses it.
+func listenUnixVia(path string, o sockOps) UnixListenerBody fails ListenFailed {
+	if path == "" {
+		fail ListenFailed{Addr: path, Reason: "missing address"}
+	}
+	let (fd, se) = o.socket(afUnix(), streamType())
+	if se != 0 {
+		fail ListenFailed{Addr: path, Reason: "socket: " + os.ErrnoText(se)}
+	}
+	let mut step = ""
+	let mut errno = o.setsockopt(fd, solSocket(), soReuseaddr(), 1)
+	if errno != 0 {
+		step = "setsockopt"
+	} else {
+		let (sa, ok) = unixSockaddr(path)
+		errno = if ok { o.bind(fd, sa) } else { 22 }
+		if errno != 0 {
+			step = "bind"
+		} else {
+			errno = o.listen(fd, 65535)
+			if errno != 0 {
+				step = "listen"
+			}
+		}
+	}
+	if errno != 0 {
+		let _ = o.close(fd)
+		fail ListenFailed{Addr: path, Reason: step + ": " + os.ErrnoText(errno)}
+	}
+	let (raw, _) = o.sockname(fd)
+	UnixListenerBody{fd: fd, local: formatUnixSockaddr(raw), remote: "", unlink: true, ops: o, arm: liveSock}
+}
+
+// dialUnixVia is net.Dial("unix", path): a socket connected to path, its
+// ends named by getsockname and getpeername (the path when the peer has
+// none).
+func dialUnixVia(path string, o sockOps) UnixConnBody fails DialFailed {
+	if path == "" {
+		fail DialFailed{Addr: path, Reason: "missing address"}
+	}
+	let (fd, se) = o.socket(afUnix(), streamType())
+	if se != 0 {
+		fail DialFailed{Addr: path, Reason: "socket: " + os.ErrnoText(se)}
+	}
+	let (sa, ok) = unixSockaddr(path)
+	let e = if ok { o.connect(fd, sa) } else { 22 }
+	if e != 0 {
+		let _ = o.close(fd)
+		fail DialFailed{Addr: path, Reason: "connect: " + os.ErrnoText(e)}
+	}
+	let (l, _) = o.sockname(fd)
+	let (r, re) = o.peername(fd)
+	UnixConnBody{fd: fd, local: formatUnixSockaddr(l), remote: if re == 0 { formatUnixSockaddr(r) } else { path }, unlink: false, ops: o, arm: liveSock}
+}
+
+// acceptUnixVia is l.Accept(): the next connection, taking the next one
+// again when a connection was aborted before it, as Go's accept does.
+func acceptUnixVia(l UnixListenerBody, o sockOps) UnixConnBody fails Failed {
+	if l.fd < 0 {
+		fail Failed{Reason: "accept unix " + l.local + ": use of closed network connection"}
+	}
+	let (first, firstErr) = o.accept(l.fd)
+	let mut fd = first
+	let mut e = firstErr
+	for e == connAborted() {
+		let (next, nextErr) = o.accept(l.fd)
+		fd = next
+		e = nextErr
+	}
+	if e != 0 {
+		fail Failed{Reason: "accept unix " + l.local + ": " + acceptCall() + ": " + os.ErrnoText(e)}
+	}
+	let (ln, _) = o.sockname(fd)
+	let (rn, _) = o.peername(fd)
+	UnixConnBody{fd: fd, local: formatUnixSockaddr(ln), remote: formatUnixSockaddr(rn), unlink: false, ops: o, arm: liveSock}
+}
+
+// readUnixVia is c.Read(): at most 64 KiB, "" once the peer closed.
+func readUnixVia(c UnixConnBody, o sockOps) string fails Failed {
+	if c.fd < 0 {
+		fail Failed{Reason: "read unix " + c.local + "->" + c.remote + ": use of closed network connection"}
+	}
+	let (s, e) = o.read(c.fd, 65536)
+	if e != 0 {
+		fail Failed{Reason: "read unix " + c.local + "->" + c.remote + ": read: " + os.ErrnoText(e)}
+	}
+	s
+}
+
+// writeUnixVia is c.Write(data): writes until every byte is written, at
+// least once.
+func writeUnixVia(c UnixConnBody, data string, o sockOps) fails Failed {
+	if c.fd < 0 {
+		fail Failed{Reason: "write unix " + c.local + "->" + c.remote + ": use of closed network connection"}
+	}
+	let mut off = 0
+	for {
+		let (n, e) = o.write(c.fd, data.Slice(off, data.Len()))
+		if e != 0 {
+			fail Failed{Reason: "write unix " + c.local + "->" + c.remote + ": write: " + os.ErrnoText(e)}
+		}
+		off = off + n
+		if off >= data.Len() {
+			break
+		}
+	}
+}
+
+// sendMsgVia is c.SendMsg(data, fds), runtime/v1/net's unframed message:
+// data alone with the descriptors in one sendmsg, with no length header; a
+// short send writes the rest without them. Go sends a duplicate of each
+// descriptor, which the kernel's copy makes the same.
+func sendMsgVia(c UnixConnBody, data string, fds []FD, o sockOps) int fails Failed | Unsupported {
+	if fds.Len() > 64 {
+		fail Failed{Reason: "too many FDs"}
+	}
+	let mut packed = []byte{}
+	for f in fds {
+		let n = f.Fd()
+		if n < 0 {
+			fail Failed{Reason: "use of closed FD"}
+		}
+		packed = packed.Append(byte(n % 256)).Append(byte(n / 256 % 256)).Append(byte(n / 65536 % 256)).Append(byte(n / 16777216 % 256))
+	}
+	let msg = data
+	if c.fd < 0 {
+		fail Failed{Reason: "write unix " + c.local + ": use of closed network connection"}
+	}
+	let (n, e) = o.sendFDs(c.fd, msg, packed.Text())
+	if e != 0 {
+		fail Failed{Reason: "write unix " + c.local + ": sendmsg: " + os.ErrnoText(e)}
+	}
+	if n < msg.Len() {
+		try writeUnixVia(c, msg.Slice(n, msg.Len()), o)
+	}
+	data.Len()
+}
+
+// recvMsgVia is c.RecvMsg(maxBytes, maxFDs): one recvmsg of at most
+// maxBytes bytes with room for maxFDs descriptors, each received
+// descriptor becoming an FD. More descriptors than maxFDs fail, every one
+// closed; end of the stream fails Failed{Reason: "EOF"}.
+func recvMsgVia(c UnixConnBody, maxBytes int, maxFDs int, o sockOps) ReceivedFDs fails Failed | Unsupported {
+	if maxBytes <= 0 || maxBytes > 65536 {
+		fail Failed{Reason: "invalid maxBytes"}
+	}
+	if maxFDs < 0 || maxFDs > 64 {
+		fail Failed{Reason: "invalid maxFDs"}
+	}
+	let ends = c.local + "->" + c.remote
+	if c.fd < 0 {
+		fail Failed{Reason: "read unix " + ends + ": use of closed network connection"}
+	}
+	let (first, raw, flags, e) = o.recvFDs(c.fd, maxBytes, maxFDs)
+	let got = unpackFDs(raw)
+	if got.Len() > 0 && (flags&msgCtrunc() != 0 || got.Len() > maxFDs) {
+		closeAll(got, o)
+		fail Failed{Reason: "received FDs exceeded maxFDs"}
+	}
+	if e != 0 {
+		closeAll(got, o)
+		fail Failed{Reason: "read unix " + ends + ": recvmsg: " + os.ErrnoText(e)}
+	}
+	if first == "" && got.Len() == 0 {
+		fail Failed{Reason: "EOF"}
+	}
+	let mut out = []FD{}
+	for i in 0..got.Len() {
+		let fd = o.adopt(got[i]) catch {
+		case Failed as f:
+			closeAll(got.Slice(i, got.Len()), o)
+			fail f
+		case Unsupported as u:
+			closeAll(got.Slice(i, got.Len()), o)
+			fail u
+		}
+		let _ = o.close(got[i])
+		out = out.Append(fd)
+	}
+	ReceivedFDs{Data: first, FDs: out}
+}
+
+// sendFDsVia is c.SendFDs(data, fds), runtime/v1/net's frame: data's
+// length as 4 big-endian bytes, then data, sent with the descriptors in
+// one message; a short send writes the rest without them. Go sends a
+// duplicate of each descriptor, which the kernel's copy makes the same.
+func sendFDsVia(c UnixConnBody, data string, fds []FD, o sockOps) fails Failed {
+	if fds.Len() > 64 {
+		fail Failed{Reason: "too many FDs"}
+	}
+	if data.Len() > frameMax() {
+		fail Failed{Reason: "FD message data too large"}
+	}
+	let mut packed = []byte{}
+	for f in fds {
+		let n = f.Fd()
+		if n < 0 {
+			fail Failed{Reason: "use of closed FD"}
+		}
+		packed = packed.Append(byte(n % 256)).Append(byte(n / 256 % 256)).Append(byte(n / 65536 % 256)).Append(byte(n / 16777216 % 256))
+	}
+	let k = data.Len()
+	let head = []byte{byte(k / 16777216 % 256), byte(k / 65536 % 256), byte(k / 256 % 256), byte(k % 256)}
+	let msg = head.Text() + data
+	if c.fd < 0 {
+		fail Failed{Reason: "write unix " + c.local + ": use of closed network connection"}
+	}
+	let (n, e) = o.sendFDs(c.fd, msg, packed.Text())
+	if e != 0 {
+		fail Failed{Reason: "write unix " + c.local + ": sendmsg: " + os.ErrnoText(e)}
+	}
+	if n < msg.Len() {
+		try c.writeUnixVia(msg.Slice(n, msg.Len()), o)
+	}
+}
+
+// recvFDsVia is c.RecvFDs(maxFDs): the frame's header by one recvmsg with
+// room for maxFDs descriptors (and the reads its rest needs), then its
+// data; each descriptor received becomes an FD. More descriptors than
+// maxFDs fail, every one closed.
+func recvFDsVia(c UnixConnBody, maxFDs int, o sockOps) ReceivedFDs fails Failed | Unsupported {
+	if maxFDs < 0 || maxFDs > 64 {
+		fail Failed{Reason: "invalid maxFDs"}
+	}
+	let ends = c.local + "->" + c.remote
+	if c.fd < 0 {
+		fail Failed{Reason: "read unix " + ends + ": use of closed network connection"}
+	}
+	let (first, raw, flags, e) = o.recvFDs(c.fd, 4, maxFDs)
+	let got = unpackFDs(raw)
+	if got.Len() > 0 && (flags&msgCtrunc() != 0 || got.Len() > maxFDs) {
+		closeAll(got, o)
+		fail Failed{Reason: "received FDs exceeded maxFDs"}
+	}
+	if e != 0 {
+		closeAll(got, o)
+		fail Failed{Reason: "read unix " + ends + ": recvmsg: " + os.ErrnoText(e)}
+	}
+	if first == "" {
+		closeAll(got, o)
+		fail Failed{Reason: "EOF"}
+	}
+	let mut head = first
+	for head.Len() < 4 {
+		let (part, re) = o.read(c.fd, 4-head.Len())
+		if re != 0 || part == "" {
+			closeAll(got, o)
+			fail Failed{Reason: if re != 0 { "read unix " + ends + ": read: " + os.ErrnoText(re) } else { "EOF" }}
+		}
+		head = head + part
+	}
+	let size = int(head[0])*16777216 + int(head[1])*65536 + int(head[2])*256 + int(head[3])
+	if size > frameMax() {
+		closeAll(got, o)
+		fail Failed{Reason: "FD message frame too large"}
+	}
+	let mut body = ""
+	for body.Len() < size {
+		let (part, re) = o.read(c.fd, if size-body.Len() < 65536 { size - body.Len() } else { 65536 })
+		if re != 0 || part == "" {
+			closeAll(got, o)
+			fail Failed{Reason: if re != 0 { "read unix " + ends + ": read: " + os.ErrnoText(re) } else { "unexpected EOF" }}
+		}
+		body = body + part
+	}
+	let mut out = []FD{}
+	for i in 0..got.Len() {
+		let fd = o.adopt(got[i]) catch {
+		case Failed as f:
+			closeAll(got.Slice(i, got.Len()), o)
+			fail f
+		case Unsupported as u:
+			closeAll(got.Slice(i, got.Len()), o)
+			fail u
+		}
+		let _ = o.close(got[i])
+		out = out.Append(fd)
+	}
+	ReceivedFDs{Data: body, FDs: out}
+}
+
+// unpackFDs is the descriptors raw names, 4 little-endian bytes each.
+func unpackFDs(raw string) []int {
+	let mut fds = []int{}
+	let mut i = 0
+	for i+4 <= raw.Len() {
+		fds = fds.Append(int(raw[i]) + int(raw[i+1])*256 + int(raw[i+2])*65536 + int(raw[i+3])*16777216)
+		i = i + 4
+	}
+	fds
+}
+
+func closeAll(fds []int, o sockOps) {
+	for fd in fds {
+		let _ = o.close(fd)
+	}
+}
+
+// unixSockaddr is the kernel's sockaddr_un for path, as Go's syscall
+// writes it: on Linux the family as a little-endian word, the path and
+// its NUL, a leading "@" an abstract name (a NUL, and no trailing one); on
+// Darwin a length byte, the family byte, the path and its NUL. False when
+// sun_path cannot hold the path.
+func unixSockaddr(path string) (string, bool) {
+	let n = path.Len()
+	let mut b = []byte{}
+	if darwin() {
+		if n >= 104 {
+			return ("", false)
+		}
+		b = b.Append(byte(3 + n)).Append(byte(afUnix()))
+		for i in 0..n {
+			b = b.Append(path[i])
+		}
+		return (b.Append(byte(0)).Text(), true)
+	}
+	let abstract = n > 0 && path[0] == byte(64)
+	if n > 108 || n == 108 && !abstract {
+		return ("", false)
+	}
+	b = b.Append(byte(afUnix())).Append(byte(0))
+	for i in 0..n {
+		b = b.Append(if i == 0 && abstract { byte(0) } else { path[i] })
+	}
+	if !abstract {
+		b = b.Append(byte(0))
+	}
+	(b.Text(), true)
+}
+
+// formatUnixSockaddr is a sockaddr_un's name as Go's UnixAddr.String
+// writes it: the path up to its NUL; on Linux a leading NUL (an abstract
+// or an unnamed socket) is "@".
+func formatUnixSockaddr(raw string) string {
+	if raw.Len() < 2 {
+		return ""
+	}
+	let mut name = raw.Slice(2, raw.Len())
+	if !darwin() && (name == "" || name[0] == byte(0)) {
+		name = "@" + if name == "" { "" } else { name.Slice(1, name.Len()) }
+	}
+	for i in 0..name.Len() {
+		if name[i] == byte(0) {
+			return name.Slice(0, i)
+		}
+	}
+	name
+}
+
+func afUnix() int { 1 }
+
+// frameMax is runtime/v1/net's unixFrameMax, the most data one frame
+// carries.
+func frameMax() int { 4194304 }
+
+// msgCtrunc is MSG_CTRUNC: the control data did not fit.
+func msgCtrunc() int { if darwin() { 32 } else { 8 } }
+
+// endpoint is one address a host names: 4 or 16 bytes, and the zone's
+// interface index (0 for none).
+type endpoint { ip []int, zone int }
+
+// listenVia is net.Listen("tcp", addr): Go listens on the first IPv4
+// address the host names, else its first; on an unspecified address (or
+// none) a dual-stack IPv6 socket on [::].
+func listenVia(addr string, o sockOps) ListenerBody fails ListenFailed {
+	let (port, eps, why) = resolve(addr)
+	if why != "" {
+		fail ListenFailed{Addr: addr, Reason: why}
+	}
+	let mut e = eps[0]
+	for x in eps {
+		if x.ip.Len() == 4 {
+			e = x
+			break
+		}
+	}
+	let (l, step, errno) = e.listenOn(port, o)
+	if errno != 0 {
+		fail ListenFailed{Addr: addr, Reason: step + ": " + os.ErrnoText(errno)}
+	}
+	l
+}
+
+// listenOn binds e:port and listens, as Go's socket does: the socket, its
+// default options, SO_REUSEADDR, bind and listen with the largest backlog
+// (the kernel holds it to somaxconn, as Go does). A failed step gives its
+// name and errno.
+func listenOn(e endpoint, port int, o sockOps) (ListenerBody, string, int) {
+	let wild = unspecified(e.ip)
+	let at = if wild { endpoint{ip: zeros(16), zone: e.zone} } else { e }
+	let (fd, step, errno) = at.openSocket(o)
+	if errno != 0 {
+		return (ListenerBody{fd: -1, local: "", remote: "", ops: o, arm: liveSock}, step, errno)
+	}
+	let mut fail = ("", 0)
+	let r = o.setsockopt(fd, solSocket(), soReuseaddr(), 1)
+	if r != 0 {
+		fail = ("setsockopt", r)
+	} else {
+		let b = o.bind(fd, at.sockaddr(port))
+		if b != 0 {
+			fail = ("bind", b)
+		} else {
+			let n = o.listen(fd, 65535)
+			if n != 0 {
+				fail = ("listen", n)
+			}
+		}
+	}
+	let (fstep, ferr) = fail
+	if ferr != 0 {
+		let _ = o.close(fd)
+		return (ListenerBody{fd: -1, local: "", remote: "", ops: o, arm: liveSock}, fstep, ferr)
+	}
+	let (raw, _) = o.sockname(fd)
+	(ListenerBody{fd: fd, local: formatSockaddr(raw), remote: "", ops: o, arm: liveSock}, "", 0)
+}
+
+// openSocket is Go's sysSocket and setDefaultSockopts: a stream socket of
+// e's family, close-on-exec, and for IPv6 IPV6_V6ONLY off (Go's "tcp" is
+// dual-stack).
+func openSocket(e endpoint, o sockOps) (int, string, int) {
+	let v6 = e.ip.Len() == 16
+	let (fd, se) = o.socket(if v6 { afInet6() } else { 2 }, streamType())
+	if se != 0 {
+		return (-1, "socket", se)
+	}
+	if v6 {
+		let r = o.setsockopt(fd, 41, ipv6Only(), 0)
+		if r != 0 {
+			let _ = o.close(fd)
+			return (-1, "setsockopt", r)
+		}
+	}
+	(fd, "", 0)
+}
+
+// dialVia is net.Dial("tcp", addr): each address the host names in turn,
+// the first connection made, or the first address's failure.
+func dialVia(addr string, o sockOps) ConnBody fails DialFailed {
+	if addr == "" {
+		fail DialFailed{Addr: addr, Reason: "missing address"}
+	}
+	let (port, eps, why) = resolve(addr)
+	if why != "" {
+		fail DialFailed{Addr: addr, Reason: why}
+	}
+	let mut first = ""
+	for e in eps {
+		let (c, step, errno) = e.dialOn(port, o)
+		if errno == 0 {
+			return c
+		}
+		if first == "" {
+			first = step + ": " + os.ErrnoText(errno)
+		}
+	}
+	fail DialFailed{Addr: addr, Reason: first}
+}
+
+// dialOn connects a socket of e's family to e:port (an unspecified or
+// missing address is the local system's, as the kernel takes it).
+func dialOn(e endpoint, port int, o sockOps) (ConnBody, string, int) {
+	let (fd, step, errno) = e.openSocket(o)
+	if errno != 0 {
+		return (ConnBody{fd: -1, local: "", remote: "", ops: o, arm: liveSock}, step, errno)
+	}
+	let r = o.connect(fd, e.sockaddr(port))
+	if r != 0 {
+		let _ = o.close(fd)
+		return (ConnBody{fd: -1, local: "", remote: "", ops: o, arm: liveSock}, "connect", r)
+	}
+	tcpOptions(fd, o)
+	(connOf(fd, o), "", 0)
+}
+
+// tcpOptions are the options Go's newTCPConn sets on each connection:
+// TCP_NODELAY, and keep-alive probes after 15 s idle, every 15 s, 9 of
+// them (Go's defaults). Like Go's, a failure of one is ignored.
+func tcpOptions(fd int, o sockOps) {
+	let _ = o.setsockopt(fd, 6, 1, 1)
+	let _ = o.setsockopt(fd, solSocket(), soKeepalive(), 1)
+	let _ = o.setsockopt(fd, 6, tcpKeepIdle(), 15)
+	let _ = o.setsockopt(fd, 6, tcpKeepIntvl(), 15)
+	let _ = o.setsockopt(fd, 6, tcpKeepCnt(), 9)
+}
+
+// connOf is the connection on fd with the addresses of its two ends.
+func connOf(fd int, o sockOps) ConnBody {
+	let (l, _) = o.sockname(fd)
+	let (r, _) = o.peername(fd)
+	ConnBody{fd: fd, local: formatSockaddr(l), remote: formatSockaddr(r), ops: o, arm: liveSock}
+}
+
+// acceptVia is l.Accept(): the next connection, as Go's accept, which
+// takes the next one again when a connection was aborted before it.
+func acceptVia(l ListenerBody, o sockOps) ConnBody fails Failed {
+	if l.fd < 0 {
+		fail Failed{Reason: "accept tcp " + l.local + ": use of closed network connection"}
+	}
+	let (first, firstErr) = o.accept(l.fd)
+	let mut fd = first
+	let mut e = firstErr
+	for e == connAborted() {
+		let (next, nextErr) = o.accept(l.fd)
+		fd = next
+		e = nextErr
+	}
+	if e != 0 {
+		fail Failed{Reason: "accept tcp " + l.local + ": " + acceptCall() + ": " + os.ErrnoText(e)}
+	}
+	tcpOptions(fd, o)
+	connOf(fd, o)
+}
+
+// readVia is c.Read(): at most 64 KiB, "" once the peer closed.
+func readVia(c ConnBody, o sockOps) string fails Failed {
+	if c.fd < 0 {
+		fail Failed{Reason: "read tcp " + c.local + "->" + c.remote + ": use of closed network connection"}
+	}
+	let (s, e) = o.read(c.fd, 65536)
+	if e != 0 {
+		fail Failed{Reason: "read tcp " + c.local + "->" + c.remote + ": read: " + os.ErrnoText(e)}
+	}
+	s
+}
+
+// writeVia is c.Write(data): writes until every byte is written, at least
+// once (an empty data is one write of nothing, as Go's).
+func writeVia(c ConnBody, data string, o sockOps) fails Failed {
+	if c.fd < 0 {
+		fail Failed{Reason: "write tcp " + c.local + "->" + c.remote + ": use of closed network connection"}
+	}
+	let mut off = 0
+	for {
+		let (n, e) = o.write(c.fd, data.Slice(off, data.Len()))
+		if e != 0 {
+			fail Failed{Reason: "write tcp " + c.local + "->" + c.remote + ": write: " + os.ErrnoText(e)}
+		}
+		off = off + n
+		if off >= data.Len() {
+			break
+		}
+	}
+}
+
+// resolve is Go's internetAddrList for "tcp": the port, the addresses
+// the host names, or the failure's reason. An empty addr (Listen's) and
+// an empty host are the unspecified IPv4 address.
+func resolve(addr string) (int, []endpoint, string) {
+	let mut host = ""
+	let mut service = ""
+	if addr != "" {
+		let (h, p, why) = splitHostPort(addr)
+		if why != "" {
+			return (0, []endpoint{}, why)
+		}
+		host = h
+		service = p
+	}
+	let (port, pwhy) = lookupPort(service)
+	if pwhy != "" {
+		return (0, []endpoint{}, pwhy)
+	}
+	if host == "" {
+		return (port, []endpoint{endpoint{ip: zeros(4), zone: 0}}, "")
+	}
+	let (ip, zone, ok) = parseAddr(host)
+	if ok {
+		if zone != "" {
+			let (index, zok) = zoneIndex(zone)
+			if !zok {
+				return (0, []endpoint{}, nameReason)
+			}
+			return (port, []endpoint{endpoint{ip: ip, zone: index}}, "")
+		}
+		return (port, []endpoint{endpoint{ip: unmapped(ip), zone: 0}}, "")
+	}
+	if strings.EqualFold(host, "localhost") {
+		let mut lo = zeros(16)
+		lo[15] = 1
+		return (port, []endpoint{endpoint{ip: []int{127, 0, 0, 1}, zone: 0}, endpoint{ip: lo, zone: 0}}, "")
+	}
+	(0, []endpoint{}, nameReason)
+}
+
+// addrError is Go's AddrError's text.
+func addrError(addr string, why string) string { "address " + addr + ": " + why }
+
+// splitHostPort is Go's net.SplitHostPort: the host and the port, or the
+// failure's reason.
+func splitHostPort(hp string) (string, string, string) {
+	let missing = "missing port in address"
+	let tooMany = "too many colons in address"
+	let i = strings.LastIndex(hp, ":")
+	if i < 0 {
+		return ("", "", addrError(hp, missing))
+	}
+	let mut host = ""
+	let mut j = 0
+	let mut k = 0
+	if hp[0] == byte('[') {
+		let end = strings.IndexByte(hp, byte(']'))
+		if end < 0 {
+			return ("", "", addrError(hp, "missing ']' in address"))
+		}
+		if end+1 == hp.Len() {
+			return ("", "", addrError(hp, missing))
+		}
+		if end+1 != i {
+			if hp[end+1] == byte(':') {
+				return ("", "", addrError(hp, tooMany))
+			}
+			return ("", "", addrError(hp, missing))
+		}
+		host = hp.Slice(1, end)
+		j = 1
+		k = end + 1
+	} else {
+		host = hp.Slice(0, i)
+		if strings.IndexByte(host, byte(':')) >= 0 {
+			return ("", "", addrError(hp, tooMany))
+		}
+	}
+	if strings.IndexByte(hp.Slice(j, hp.Len()), byte('[')) >= 0 {
+		return ("", "", addrError(hp, "unexpected '[' in address"))
+	}
+	if strings.IndexByte(hp.Slice(k, hp.Len()), byte(']')) >= 0 {
+		return ("", "", addrError(hp, "unexpected ']' in address"))
+	}
+	(host, hp.Slice(i+1, hp.Len()), "")
+}
+
+// lookupPort is Go's LookupPort("tcp", service) over its built-in table:
+// a decimal port with an optional sign (Go's parsePort, which saturates a
+// long one), else a service name, and the range check.
+func lookupPort(service string) (int, string) {
+	if service == "" {
+		return (0, "")
+	}
+	let mut s = service
+	let mut neg = false
+	if s[0] == byte('+') {
+		s = s.Slice(1, s.Len())
+	} else if s[0] == byte('-') {
+		neg = true
+		s = s.Slice(1, s.Len())
+	}
+	let cutoff = 1073741824
+	let mut n = 0
+	let mut digits = true
+	for i in 0..s.Len() {
+		let d = s[i]
+		if d < byte('0') || d > byte('9') {
+			digits = false
+			break
+		}
+		if n >= cutoff {
+			n = 4294967295
+			break
+		}
+		n = n*10 + int(d-byte('0'))
+		if n > 4294967295 {
+			n = 4294967295
+			break
+		}
+	}
+	let mut port = 0
+	if !digits {
+		let p = servicePort(service)
+		if p < 0 {
+			return (0, "lookup tcp/" + service + ": unknown port")
+		}
+		port = p
+	} else if !neg && n >= cutoff {
+		port = cutoff - 1
+	} else if neg && n > cutoff {
+		port = 0 - cutoff
+	} else {
+		port = if neg { 0 - n } else { n }
+	}
+	if port < 0 || port > 65535 {
+		return (0, addrError(service, "invalid port"))
+	}
+	(port, "")
+}
+
+// servicePort is the port of a TCP service in Go's built-in table, its
+// name matched in any case (and no longer than Go's 25-byte buffer), -1
+// for none.
+func servicePort(name string) int {
+	if name.Len() > 25 {
+		return -1
+	}
+	match strings.ToLower(name) {
+	case "ftp":
+		21
+	case "ftps":
+		990
+	case "gopher":
+		70
+	case "http":
+		80
+	case "https":
+		443
+	case "imap2":
+		143
+	case "imap3":
+		220
+	case "imaps":
+		993
+	case "pop3":
+		110
+	case "pop3s":
+		995
+	case "smtp":
+		25
+	case "submissions":
+		465
+	case "ssh":
+		22
+	case "telnet":
+		23
+	case _:
+		-1
+	}
+}
+
+// parseAddr is netip.ParseAddr: the address's bytes (4 or 16), its zone,
+// and whether host is one.
+func parseAddr(host string) ([]int, string, bool) {
+	for i in 0..host.Len() {
+		let c = host[i]
+		if c == byte('.') {
+			let (ip, ok) = parseIPv4(host)
+			return (ip, "", ok)
+		}
+		if c == byte(':') {
+			return parseIPv6(host)
+		}
+		if c == byte('%') {
+			break
+		}
+	}
+	([]int{}, "", false)
+}
+
+// parseIPv4 is netip's parseIPv4: four decimal fields of at most 255,
+// none with a leading zero.
+func parseIPv4(s string) ([]int, bool) {
+	let mut out = []int{}
+	let mut val = 0
+	let mut digits = 0
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c >= byte('0') && c <= byte('9') {
+			if digits == 1 && val == 0 {
+				return ([]int{}, false)
+			}
+			val = val*10 + int(c-byte('0'))
+			digits = digits + 1
+			if val > 255 {
+				return ([]int{}, false)
+			}
+		} else if c == byte('.') {
+			if digits == 0 || out.Len() == 3 {
+				return ([]int{}, false)
+			}
+			out = out.Append(val)
+			val = 0
+			digits = 0
+		} else {
+			return ([]int{}, false)
+		}
+	}
+	if digits == 0 || out.Len() != 3 {
+		return ([]int{}, false)
+	}
+	(out.Append(val), true)
+}
+
+// parseIPv6 is netip's parseIPv6: hex fields of at most four digits, one
+// "::", an IPv4 address in the last 32 bits, and a non-empty zone after
+// "%".
+func parseIPv6(text string) ([]int, string, bool) {
+	let bad = ([]int{}, "", false)
+	let mut s = text
+	let mut zone = ""
+	let pct = strings.IndexByte(text, byte('%'))
+	if pct >= 0 {
+		s = text.Slice(0, pct)
+		zone = text.Slice(pct+1, text.Len())
+		if zone == "" {
+			return bad
+		}
+	}
+	let mut ip = zeros(16)
+	let mut ellipsis = -1
+	if s.Len() >= 2 && s[0] == byte(':') && s[1] == byte(':') {
+		ellipsis = 0
+		s = s.Slice(2, s.Len())
+		if s.Len() == 0 {
+			return (ip, zone, true)
+		}
+	}
+	let mut i = 0
+	for i < 16 {
+		let mut off = 0
+		let mut acc = 0
+		for off < s.Len() {
+			let h = hexValue(s[off])
+			if h < 0 {
+				break
+			}
+			if off > 3 {
+				return bad
+			}
+			acc = acc*16 + h
+			off = off + 1
+		}
+		if off == 0 {
+			return bad
+		}
+		if off < s.Len() && s[off] == byte('.') {
+			if ellipsis < 0 && i != 12 || i+4 > 16 {
+				return bad
+			}
+			let (v4, ok) = parseIPv4(s)
+			if !ok {
+				return bad
+			}
+			for b in 0..4 {
+				ip[i+b] = v4[b]
+			}
+			s = ""
+			i = i + 4
+			break
+		}
+		ip[i] = acc / 256
+		ip[i+1] = acc % 256
+		i = i + 2
+		s = s.Slice(off, s.Len())
+		if s.Len() == 0 {
+			break
+		}
+		if s[0] != byte(':') || s.Len() == 1 {
+			return bad
+		}
+		s = s.Slice(1, s.Len())
+		if s[0] == byte(':') {
+			if ellipsis >= 0 {
+				return bad
+			}
+			ellipsis = i
+			s = s.Slice(1, s.Len())
+			if s.Len() == 0 {
+				break
+			}
+		}
+	}
+	if s.Len() != 0 {
+		return bad
+	}
+	if i < 16 {
+		if ellipsis < 0 {
+			return bad
+		}
+		let n = 16 - i
+		let mut j = i - 1
+		for j >= ellipsis {
+			ip[j+n] = ip[j]
+			j = j - 1
+		}
+		for z in ellipsis..ellipsis+n {
+			ip[z] = 0
+		}
+	} else if ellipsis >= 0 {
+		return bad
+	}
+	(ip, zone, true)
+}
+
+func hexValue(c byte) int {
+	if c >= byte('0') && c <= byte('9') {
+		return int(c - byte('0'))
+	}
+	if c >= byte('a') && c <= byte('f') {
+		return int(c-byte('a')) + 10
+	}
+	if c >= byte('A') && c <= byte('F') {
+		return int(c-byte('A')) + 10
+	}
+	-1
+}
+
+// zoneIndex is a zone's interface index when it is a number.
+func zoneIndex(zone string) (int, bool) {
+	let mut n = 0
+	for i in 0..zone.Len() {
+		let c = zone[i]
+		if c < byte('0') || c > byte('9') || n > 4294967295 {
+			return (0, false)
+		}
+		n = n*10 + int(c-byte('0'))
+	}
+	(n, n <= 4294967295)
+}
+
+// unmapped is ip's 4 bytes when it is an IPv4-mapped IPv6 address (Go's
+// To4), else ip.
+func unmapped(ip []int) []int {
+	if ip.Len() != 16 {
+		return ip
+	}
+	for i in 0..10 {
+		if ip[i] != 0 {
+			return ip
+		}
+	}
+	if ip[10] != 255 || ip[11] != 255 {
+		return ip
+	}
+	ip.Slice(12, 16)
+}
+
+func unspecified(ip []int) bool {
+	for b in ip {
+		if b != 0 {
+			return false
+		}
+	}
+	true
+}
+
+func zeros(n int) []int {
+	let mut z = []int{}
+	for _ in 0..n {
+		z = z.Append(0)
+	}
+	z
+}
+
+// sockaddr is the kernel's sockaddr_in or sockaddr_in6 for e:port: on
+// Linux the family as a little-endian word, on Darwin a length byte and a
+// family byte; the port big-endian; an IPv6 address's zone the
+// little-endian scope id.
+func sockaddr(e endpoint, port int) string {
+	let v6 = e.ip.Len() == 16
+	let mut b = []byte{}
+	if darwin() {
+		b = b.Append(byte(if v6 { 28 } else { 16 })).Append(byte(afInet6Or(v6)))
+	} else {
+		b = b.Append(byte(afInet6Or(v6))).Append(byte(0))
+	}
+	b = b.Append(byte(port / 256)).Append(byte(port % 256))
+	if v6 {
+		b = b.Append(byte(0)).Append(byte(0)).Append(byte(0)).Append(byte(0))
+	}
+	for x in e.ip {
+		b = b.Append(byte(x))
+	}
+	if v6 {
+		let mut z = e.zone
+		for _ in 0..4 {
+			b = b.Append(byte(z % 256))
+			z = z / 256
+		}
+	} else {
+		for _ in 0..8 {
+			b = b.Append(byte(0))
+		}
+	}
+	b.Text()
+}
+
+// formatSockaddr is a sockaddr's address as Go's TCPAddr.String writes
+// it: "a.b.c.d:port", an IPv4-mapped IPv6 address so too, else
+// "[ipv6%zone]:port" in RFC 5952's form; "" for bytes of no TCP family.
+func formatSockaddr(raw string) string {
+	if raw.Len() < 8 {
+		return ""
+	}
+	let family = if darwin() { int(raw[1]) } else { int(raw[0]) + int(raw[1])*256 }
+	let port = int(raw[2])*256 + int(raw[3])
+	if family == 2 {
+		return dotted(raw, 4) + ":\(port)"
+	}
+	if family != afInet6() || raw.Len() < 28 {
+		return ""
+	}
+	let mut ip = []int{}
+	for i in 8..24 {
+		ip = ip.Append(int(raw[i]))
+	}
+	if unmapped(ip).Len() == 4 {
+		return dotted(raw, 20) + ":\(port)"
+	}
+	let zone = int(raw[24]) + int(raw[25])*256 + int(raw[26])*65536 + int(raw[27])*16777216
+	let z = if zone != 0 { "%\(zone)" } else { "" }
+	"[" + ipv6Text(ip) + z + "]:\(port)"
+}
+
+func dotted(raw string, at int) string { "\(int(raw[at])).\(int(raw[at+1])).\(int(raw[at+2])).\(int(raw[at+3]))" }
+
+// ipv6Text is netip's string6: lowercase hex fields without leading
+// zeros, the longest run of two or more zero fields (the first of equal
+// ones) as "::".
+func ipv6Text(ip []int) string {
+	let mut best = -1
+	let mut bestLen = 0
+	let mut i = 0
+	for i < 8 {
+		let mut j = i
+		for j < 8 && ip[2*j] == 0 && ip[2*j+1] == 0 {
+			j = j + 1
+		}
+		if j-i >= 2 && j-i > bestLen {
+			best = i
+			bestLen = j - i
+		}
+		i = if j > i { j } else { i + 1 }
+	}
+	let mut out = ""
+	let mut f = 0
+	for f < 8 {
+		if f == best {
+			out = out + "::"
+			f = f + bestLen
+			continue
+		}
+		if f > 0 && f != best+bestLen || f > 0 && best < 0 {
+			out = out + ":"
+		}
+		out = out + hexText(ip[2*f]*256+ip[2*f+1])
+		f = f + 1
+	}
+	out
+}
+
+func hexText(v int) string {
+	let digits = "0123456789abcdef"
+	if v < 16 {
+		return digits.Slice(v, v+1)
+	}
+	hexText(v/16) + digits.Slice(v%16, v%16+1)
+}
+
+// The host's numbers, Linux's unless built for Darwin.
+func darwin() bool { os.Current().OS == "darwin" }
+
+func afInet6() int { if darwin() { 30 } else { 10 } }
+
+func afInet6Or(v6 bool) int { if v6 { afInet6() } else { 2 } }
+
+// streamType is SOCK_STREAM, close-on-exec on Linux (SOCK_CLOEXEC).
+func streamType() int { if darwin() { 1 } else { 524289 } }
+
+func solSocket() int { if darwin() { 65535 } else { 1 } }
+
+func soReuseaddr() int { if darwin() { 4 } else { 2 } }
+
+func soKeepalive() int { if darwin() { 8 } else { 9 } }
+
+func ipv6Only() int { if darwin() { 27 } else { 26 } }
+
+func tcpKeepIdle() int { if darwin() { 16 } else { 4 } }
+
+func tcpKeepIntvl() int { if darwin() { 257 } else { 5 } }
+
+func tcpKeepCnt() int { if darwin() { 258 } else { 6 } }
+
+func connAborted() int { if darwin() { 53 } else { 103 } }
+
+// acceptCall is the system call Go's accept names: accept4 on Linux.
+func acceptCall() string { if darwin() { "accept" } else { "accept4" } }

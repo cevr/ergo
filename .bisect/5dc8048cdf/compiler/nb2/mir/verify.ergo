@@ -1,0 +1,929 @@
+import option
+import slices
+import strings
+
+// Verify checks a function in SSA form and gives what is wrong (empty:
+// valid): every block ends in its one terminator and its labels exist;
+// every local is defined once; every use is dominated by its definition
+// (a fallible call's D on its success edge, its C on its failure edge);
+// edges carry one argument per parameter of the type of the parameter;
+// and operands have the types their op needs.
+// LayoutErrs names each type reachable by value or reference from roots
+// whose layout its parts do not fit: a field past the end of its record
+// or tuple, or a variant past the end of its union. A type that holds
+// itself by value has no such layout unless its cycle is boxed.
+func LayoutErrs(t Table, roots []int) []string {
+	let mut errs = []string{}
+	let mut seen = slices.Repeat([]bool{false}, t.Types.Len())
+	let mut work = roots
+	let holding = SelfHolding(t)
+	for work.Len() > 0 {
+		let i = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		if i < 0 || i >= t.Types.Len() || seen[i] {
+			continue
+		}
+		seen[i] = true
+		let ty = t.Types[i]
+		if slices.Contains(holding, i) {
+			errs = errs.Append("type \(ty.Name) holds itself by value")
+		}
+		if ty.Kind == KRecord || ty.Kind == KTuple {
+			for j, fl in ty.Fields {
+				if fl.T >= 0 && fl.T < t.Types.Len() && (fl.Off < 0 || fl.Off+PartSize(t, fl.T, Boxed(t, i, j)) > ty.Size) {
+					errs = errs.Append("type \(ty.Name) (size \(ty.Size)): field \(fl.Name) at \(fl.Off) of size \(PartSize(t, fl.T, Boxed(t, i, j))) does not fit")
+				}
+				work = work.Append(fl.T)
+			}
+		} else if ty.Kind == KUnion {
+			for j, v in ty.Variants {
+				if v >= 0 && v < t.Types.Len() && ty.PayloadOff+PartSize(t, v, VariantBoxed(t, i, j)) > ty.Size {
+					errs = errs.Append("type \(ty.Name) (size \(ty.Size)): variant \(t.Types[v].Name) of size \(t.Types[v].Size) does not fit")
+				}
+				work = work.Append(v)
+			}
+		} else {
+			work = work.Append(ty.Elem).Append(ty.Value).Concat(ty.Params)
+		}
+	}
+	errs
+}
+
+// genGroup is a group of k types from seed: type i is a record (fields)
+// or a union (variants). A part is an int, a slice of a group type (a
+// reference), a fixed array of one (a reference: nb2 lays an array as a
+// slice), a group type by value, or an Option of one (a union of a Some
+// record holding it and None). A union's part is its variant: a group
+// type by value is the variant itself, any other part is wrapped in a
+// record. by[i] is the group types i holds by value, directly or through
+// an Option.
+type genGroup {
+	union []bool,
+	parts [][]int,
+	by    [][]int,
+}
+
+func lcg(s int) int { (s*6364136223846793005 + 1442695040888963407) & 0x7fffffffffffffff }
+
+// Part codes for a group of k: 0 int; 1..k a slice of type r-1;
+// k+1..2k type r-k-1 by value; 2k+1..3k an Option of type r-2k-1;
+// 3k+1..4k a [2] array of type r-3k-1.
+func newGroup(seed int) genGroup {
+	let mut s = lcg(seed + 1)
+	let k = 2 + s%4
+	let mut g = genGroup{union: []bool{}, parts: [][]int{}, by: [][]int{}}
+	for _ in 0..k {
+		s = lcg(s)
+		g.union = g.union.Append(s%2 == 0)
+		s = lcg(s)
+		let np = 1 + s%3
+		let mut ps = []int{}
+		let mut bs = []int{}
+		for _ in 0..np {
+			s = lcg(s)
+			let r = s % (4*k + 1)
+			ps = ps.Append(r)
+			if r > k && r <= 3*k {
+				bs = bs.Append((r - k - 1) % k)
+			}
+		}
+		g.parts = g.parts.Append(ps)
+		g.by = g.by.Append(bs)
+	}
+	g
+}
+
+// cyclic is whether some group type reaches itself through by-value parts
+// (the law's own model, apart from Components).
+func cyclic(g genGroup) bool {
+	for i in 0..g.by.Len() {
+		let mut seen = slices.Repeat([]bool{false}, g.by.Len())
+		let mut work = g.by[i]
+		for work.Len() > 0 {
+			let j = work[work.Len()-1]
+			work = work[0 : work.Len()-1]
+			if j == i {
+				return true
+			}
+			if !seen[j] {
+				seen[j] = true
+				work = work.Concat(g.by[j])
+			}
+		}
+	}
+	false
+}
+
+// fillAs fills reservation i with ty, sealing or not.
+func fillAs(t mut Table, i int, ty Type, seal bool) {
+	if seal {
+		Fill(t, i, ty)
+	} else {
+		fillOnly(t, i, ty)
+	}
+}
+
+// optionType is the Option of group type e, built as fromcheck builds an
+// instance: the union reserved, then its Some record.
+func optionType(t mut Table, e int, seal bool) int {
+	let key = "opt[" + t.Types[e].Key + "]"
+	match Find(*t, key) {
+	case option.Some as f:
+		return f.Value
+	case option.None:
+	}
+	let u = Reserve(t, key)
+	let some = Reserve(t, key+".Some")
+	fillAs(t, some, Type{..scalar(KRecord, "Some", 0, 1), Fields: []Field{Field{Name: "Value", T: e, Off: 0}}}, seal)
+	let none = Intern(t, Type{..scalar(KRecord, "None", 0, 1), Key: "None"})
+	fillAs(t, u, Type{..scalar(KUnion, "Option", 0, 1), Variants: []int{some, none}}, seal)
+	u
+}
+
+// buildType is group type i in t, reserved first and filled after its
+// parts, as fromcheck builds a declared type; seal is whether Fill seals.
+func buildType(t mut Table, g genGroup, i int, seed int, seal bool) int {
+	let key = "gen\(seed).T\(i)"
+	match Find(*t, key) {
+	case option.Some as f:
+		return f.Value
+	case option.None:
+	}
+	let at = Reserve(t, key)
+	let k = g.by.Len()
+	let mut ts = []int{}
+	let mut direct = []bool{}
+	for r in g.parts[i] {
+		if r == 0 {
+			ts = ts.Append(TInt)
+		} else if r <= k {
+			ts = ts.Append(SliceOf(t, buildType(t, g, r-1, seed, seal)))
+		} else if r <= 2*k {
+			ts = ts.Append(buildType(t, g, r-k-1, seed, seal))
+		} else if r <= 3*k {
+			ts = ts.Append(optionType(t, buildType(t, g, r-2*k-1, seed, seal), seal))
+		} else {
+			let e = buildType(t, g, r-3*k-1, seed, seal)
+			ts = ts.Append(Intern(t, Type{..scalar(KSlice, "[2]", SliceBytes, 8), Elem: e, Key: "[2]" + t.Types[e].Key}))
+		}
+		direct = direct.Append(r > k && r <= 2*k)
+	}
+	if g.union[i] {
+		let mut vs = []int{}
+		for j, pt in ts {
+			if direct[j] {
+				vs = vs.Append(pt)
+			} else {
+				vs = vs.Append(Intern(t, Type{..scalar(KRecord, "V\(j)", 0, 1), Key: key + ".V\(j)", Fields: []Field{Field{Name: "x", T: pt, Off: 0}}}))
+			}
+		}
+		fillAs(t, at, Type{..scalar(KUnion, "T\(i)", 0, 1), Key: key, Variants: vs}, seal)
+	} else {
+		let mut fs = []Field{}
+		for j, pt in ts {
+			fs = fs.Append(Field{Name: "f\(j)", T: pt, Off: 0})
+		}
+		fillAs(t, at, Type{..scalar(KRecord, "T\(i)", 0, 1), Key: key, Fields: fs}, seal)
+	}
+	at
+}
+
+// buildGroup builds g's types from root start on, in t.
+func buildGroup(t mut Table, g genGroup, seed int, start int, seal bool) []int {
+	let mut roots = []int{}
+	for j in 0..g.by.Len() {
+		roots = roots.Append(buildType(t, g, (start+j)%g.by.Len(), seed, seal))
+	}
+	roots
+}
+
+// stable is whether every type of t is its own layout in t: no part was
+// laid against a size its type no longer has (a reservation's placeholder).
+func stable(t Table) bool {
+	for i, ty in t.Types {
+		let l = layout(t, ty, i)
+		if l.Size != ty.Size || l.PayloadOff != ty.PayloadOff {
+			return false
+		}
+		for j, fl in l.Fields {
+			if fl.Off != ty.Fields[j].Off {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// LayoutRefusesSelfHoldingTypes: for generated groups of records and
+// unions that hold each other by value, through Options, slices or
+// arrays, built in a random order as the front builds them but never
+// sealed, LayoutErrs accepts the group exactly when no type holds itself
+// by value and every type is its own layout (none was laid against a
+// reservation's placeholder).
+law LayoutRefusesSelfHoldingTypes(seed int) {
+	let g = newGroup(seed)
+	let mut t = NewTable()
+	let start = (seed%g.by.Len() + g.by.Len()) % g.by.Len()
+	let roots = buildGroup(&t, g, seed, start, false)
+	(LayoutErrs(t, roots).Len() == 0) == (!cyclic(g) && stable(t))
+}
+
+// shape is type i's layout in t by keys: its size, its parts' offsets and
+// which of them are boxed; equal across tables that built the same types.
+func shape(t Table, i int) string {
+	let ty = t.Types[i]
+	let mut s = "\(ty.Key) \(ty.Size) \(ty.PayloadOff)"
+	for j, fl in ty.Fields {
+		s = s + " \(t.Types[fl.T].Key)@\(fl.Off)\(if Boxed(t, i, j) { "*" } else { "" })"
+	}
+	for j, vt in ty.Variants {
+		s = s + " |\(t.Types[vt].Key)\(if VariantBoxed(t, i, j) { "*" } else { "" })"
+	}
+	s
+}
+
+// SealedGroupsLayOut: every generated group, built as the front builds it
+// (Fill seals), lays out: LayoutErrs accepts it (no type holds itself,
+// every part fits), and each type's layout, boxes included, is the same
+// whichever type the front reached first.
+law SealedGroupsLayOut(seed int) {
+	let g = newGroup(seed)
+	let n = g.by.Len()
+	let mut a = NewTable()
+	let mut b = NewTable()
+	let ra = buildGroup(&a, g, seed, 0, true)
+	let rb = buildGroup(&b, g, seed, (seed%n+n)%n, true)
+	if LayoutErrs(a, ra).Len() > 0 || LayoutErrs(b, rb).Len() > 0 || a.Types.Len() != b.Types.Len() {
+		return false
+	}
+	for i in 0..a.Types.Len() {
+		match Find(b, a.Types[i].Key) {
+		case option.Some as j:
+			if shape(a, i) != shape(b, j.Value) {
+				return false
+			}
+		case option.None:
+			return false
+		}
+	}
+	true
+}
+
+// BoxedReach is the name of the first type reachable from roots (by
+// value or reference) with a boxed field or variant (Boxed), "" when none.
+func BoxedReach(t Table, roots []int) string {
+	let mut seen = slices.Repeat([]bool{false}, t.Types.Len())
+	let mut work = roots
+	for work.Len() > 0 {
+		let i = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		if i < 0 || i >= t.Types.Len() || seen[i] {
+			continue
+		}
+		seen[i] = true
+		let ty = t.Types[i]
+		for j, fl in ty.Fields {
+			if Boxed(t, i, j) {
+				return ty.Name
+			}
+			work = work.Append(fl.T)
+		}
+		for j, vt in ty.Variants {
+			if VariantBoxed(t, i, j) {
+				return ty.Name
+			}
+			work = work.Append(vt)
+		}
+		work = work.Append(ty.Elem).Append(ty.Value).Concat(ty.Params)
+	}
+	""
+}
+
+// ProgramLayoutErrs is LayoutErrs over every type a function or global of
+// p reaches: a tier refuses such a program before it runs any of it.
+func ProgramLayoutErrs(p Program) []string {
+	let mut roots = p.Globals
+	for f in p.Funcs {
+		roots = roots.Concat(f.Locals).Append(f.Result).Concat(f.Fails)
+	}
+	LayoutErrs(p.Types, roots)
+}
+
+func Verify(p Program, fi int) []string {
+	let f = p.Funcs[fi]
+	let mut errs = []string{}
+	if !f.SSA {
+		return []string{"\(f.Name): not in SSA form"}
+	}
+	// Every type a local reaches has a layout its parts fit in.
+	errs = LayoutErrs(p.Types, f.Locals.Append(f.Result).Concat(f.Fails)).Concat(errs)
+	if errs.Len() > 0 {
+		let mut named = []string{}
+		for e in errs {
+			named = named.Append("\(f.Name): " + e)
+		}
+		return named
+	}
+	let (bs, at) = Blocks(f)
+	let n = f.Locals.Len()
+	let nb = bs.Len()
+	// Structure.
+	for b, blk in bs {
+		for i in blk.Start..blk.End {
+			let x = f.Code[i]
+			if x.Op == OLabel && i != blk.Start {
+				errs = errs.Append("\(f.Name): label \(x.A) inside a block")
+			}
+			if IsTerm(x) != (i == blk.End-1) {
+				errs = errs.Append("\(f.Name): block \(b): op \(x.Op) at \(i) is \(if IsTerm(x) { "a terminator before the end" } else { "no terminator at the end" })")
+			}
+			for l in Succs(x) {
+				if l < 0 || l >= at.Len() || at[l] < 0 {
+					errs = errs.Append("\(f.Name): jump to missing label \(l)")
+				}
+			}
+		}
+	}
+	if errs.Len() > 0 {
+		return errs
+	}
+	// One definition per local: where (block, index; -1 a parameter).
+	let mut defB = []int{}
+	let mut defI = []int{}
+	for x in 0..n {
+		defB = defB.Append(if x < f.Params { 0 } else { -1 })
+		defI = defI.Append(-1)
+	}
+	for b, blk in bs {
+		if blk.Label >= 0 {
+			for q in f.LabelParams[blk.Label] {
+				if q < 0 || q >= n || defB[q] >= 0 {
+					errs = errs.Append("\(f.Name): block parameter \(q) defined twice")
+				} else {
+					defB[q] = b
+				}
+			}
+		}
+		for i in blk.Start..blk.End {
+			for d in Defs(f.Code[i]).Concat(OutsAt(f, i)) {
+				if d < 0 || d >= n || defB[d] >= 0 {
+					errs = errs.Append("\(f.Name): local \(d) defined twice (at \(i))")
+				} else {
+					defB[d] = b
+					defI[d] = i
+				}
+			}
+		}
+	}
+	// Dominators over the blocks reachable from the entry.
+	let mut preds = [][]int{}
+	for _ in bs {
+		preds = preds.Append([]int{})
+	}
+	for b, blk in bs {
+		for l in Succs(f.Code[blk.End-1]) {
+			preds[at[l]] = preds[at[l]].Append(b)
+		}
+	}
+	let mut reach = boolsOf(nb)
+	reach[0] = true
+	let mut grew = true
+	for grew {
+		grew = false
+		for b, blk in bs {
+			if reach[b] {
+				for l in Succs(f.Code[blk.End-1]) {
+					if !reach[at[l]] {
+						reach[at[l]] = true
+						grew = true
+					}
+				}
+			}
+		}
+	}
+	let mut dom = []bool{}
+	for b in 0..nb {
+		for c in 0..nb {
+			dom = dom.Append(b != 0 || c == 0)
+		}
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for b in 1..nb {
+			if !reach[b] {
+				continue
+			}
+			for c in 0..nb {
+				let mut all = true
+				for q in preds[b] {
+					if reach[q] && !dom[q*nb+c] {
+						all = false
+					}
+				}
+				let v = c == b || all
+				if v != dom[b*nb+c] {
+					dom[b*nb+c] = v
+					changed = true
+				}
+			}
+		}
+	}
+	// A call writes back its mut arguments: their old names are dead after
+	// it (on its exits, in its block after it, and everywhere it reaches).
+	for blk in bs {
+		for i in blk.Start..blk.End {
+			let x = f.Code[i]
+			let olds = mutArgNames(p, x)
+			if olds.Len() != OutsAt(f, i).Len() {
+				errs = errs.Append("\(f.Name): call at \(i) passes \(olds.Len()) mut arguments and names \(OutsAt(f, i).Len()) after it")
+				continue
+			}
+			if olds.Len() == 0 {
+				continue
+			}
+			for u in olds {
+				let mut bad = slices.Contains(f.EdgeA[i].Concat(f.EdgeB[i]), u)
+				for j in i+1..blk.End {
+					bad = bad || slices.Contains(Uses(f.Code[j]), u)
+				}
+				// The blocks after the call, up to one that defines u anew (a loop
+				// back to u's definition starts a new value).
+				let mut seen = boolsOf(nb)
+				let mut work = []int{}
+				for l in Succs(f.Code[blk.End-1]) {
+					work = work.Append(at[l])
+				}
+				for work.Len() > 0 {
+					let c = work[work.Len()-1]
+					work = work[0 : work.Len()-1]
+					if seen[c] || c == defB[u] {
+						continue
+					}
+					seen[c] = true
+					for j in bs[c].Start..bs[c].End {
+						bad = bad || slices.Contains(Uses(f.Code[j]), u) || slices.Contains(f.EdgeA[j], u) || slices.Contains(f.EdgeB[j], u)
+					}
+					for l in Succs(f.Code[bs[c].End-1]) {
+						work = work.Append(at[l])
+					}
+				}
+				if bad {
+					errs = errs.Append("\(f.Name): \(u), passed to a mut parameter at \(i), is read after the call")
+				}
+			}
+		}
+	}
+	// Every op has a name (text.ergo opNames).
+	for i, x in f.Code {
+		if !Named(x.Op) {
+			errs = errs.Append("\(f.Name): op \(x.Op) at \(i) has no name in mir's opNames")
+		}
+	}
+	// A return or failure reads each mut parameter's last name.
+	let mut nmut = 0
+	for q, m in f.MutArgs {
+		if m && q < f.Params {
+			nmut = nmut + 1
+		}
+	}
+	for i, x in f.Code {
+		if (x.Op == ORet || x.Op == OFail) && x.Xs.Len() != nmut {
+			errs = errs.Append("\(f.Name): return at \(i) gives back \(x.Xs.Len()) of \(nmut) mut parameters")
+		}
+	}
+	// Uses.
+	for b, blk in bs {
+		if !reach[b] {
+			continue
+		}
+		for i in blk.Start..blk.End {
+			let x = f.Code[i]
+			let used = Uses(x)
+			let call = twoExit(x)
+			let ea = f.EdgeA[i]
+			let eb = f.EdgeB[i]
+			for u in used.Concat(ea).Concat(eb) {
+				if u < 0 || u >= n || defB[u] < 0 {
+					errs = errs.Append("\(f.Name): use of undefined local \(u) at \(i)")
+					continue
+				}
+				// A call's result, failure and mut arguments' new names reach its edges.
+				let own = call && (u == x.D || u == x.C) || !slices.Contains(used, u) && slices.Contains(OutsAt(f, i), u)
+				let ok = if defB[u] == b { defI[u] < i || own } else { dom[b*nb+defB[u]] }
+				if !ok {
+					errs = errs.Append("\(f.Name): use of \(u) at \(i) not dominated by its definition")
+				}
+			}
+			if call {
+				for u in ea {
+					if u == x.C {
+						errs = errs.Append("\(f.Name): the failure local \(u) passed on the success edge at \(i)")
+					}
+				}
+				for u in eb {
+					if u == x.D && u >= 0 {
+						errs = errs.Append("\(f.Name): the result \(u) passed on the failure edge at \(i)")
+					}
+				}
+			}
+			let ss = Succs(x)
+			for k, l in ss {
+				let args = if k == 0 { ea } else { eb }
+				let ps = f.LabelParams[l]
+				if args.Len() != ps.Len() {
+					errs = errs.Append("\(f.Name): \(args.Len()) edge arguments for \(ps.Len()) parameters of label \(l) at \(i)")
+				} else {
+					for j, a in args {
+						if a >= 0 && a < n && f.Locals[a] != f.Locals[ps[j]] {
+							errs = errs.Append("\(f.Name): edge argument \(a) of type \(f.Locals[a]) for a parameter of type \(f.Locals[ps[j]]) at \(i)")
+						}
+					}
+				}
+			}
+			errs = errs.Concat(typeErrs(p, f, x, i))
+		}
+	}
+	errs.Concat(cursorErrs(f))
+}
+
+// cursorErrs is what is wrong with f's map cursors. A cursor is the ordinal
+// of a live entry of one map value: (a) the map an OMapNext steps through
+// does not change on the loop that moves its cursor (in SSA form, the map
+// is no parameter of the label whose parameter the cursor is), and (b) an
+// OMapKeyAt or OMapValAt reads only at an index an OMapNext gave on the
+// same map. A changed map, or a deleted entry, has no cursor.
+func cursorErrs(f Func) []string {
+	let n = f.Locals.Len()
+	// in[q]: the values each edge passes to label parameter q.
+	let mut isParam = slices.Repeat([]bool{false}, n)
+	for ps in f.LabelParams {
+		for q in ps {
+			if q >= 0 && q < n {
+				isParam[q] = true
+			}
+		}
+	}
+	let mut ins = slices.Repeat([][]int{[]int{}}, n)
+	for i, x in f.Code {
+		for k, l in Succs(x) {
+			let args = if k == 0 { f.EdgeA[i] } else { f.EdgeB[i] }
+			let ps = f.LabelParams[l]
+			for j, a in args {
+				if j < ps.Len() && ps[j] >= 0 && ps[j] < n {
+					ins[ps[j]] = ins[ps[j]].Append(a)
+				}
+			}
+		}
+	}
+	// root[v]: the value v is, through parameters to which every edge passes
+	// the parameter itself or one same value. Each parameter is set at most
+	// once, so the search ends.
+	let mut root = []int{}
+	for v in 0..n {
+		root = root.Append(v)
+	}
+	// A move is the value it moves.
+	let mut moved = slices.Repeat([]int{-1}, n)
+	for x in f.Code {
+		if x.Op == OMove && x.D >= 0 && x.D < n && x.A >= 0 && x.A < n {
+			moved[x.D] = x.A
+		}
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for q in 0..n {
+			if moved[q] >= 0 && root[q] == q && findRoot(root, moved[q]) != q {
+				root[q] = findRoot(root, moved[q])
+				changed = true
+			}
+			if isParam[q] && root[q] == q {
+				let mut one = -1
+				let mut many = false
+				for a in ins[q] {
+					let ra = findRoot(root, a)
+					if ra != q {
+						if one < 0 {
+							one = ra
+						} else if one != ra {
+							many = true
+						}
+					}
+				}
+				if !many && one >= 0 {
+					root[q] = one
+					changed = true
+				}
+			}
+		}
+	}
+	let r = func(v int) int { findRoot(root, v) }
+	let mut nextOf = slices.Repeat([]int{-2}, n)
+	for x in f.Code {
+		if x.Op == OMapNext && x.D >= 0 && x.D < n {
+			nextOf[x.D] = r(x.A)
+		}
+	}
+	let mut errs = []string{}
+	for i, x in f.Code {
+		// (a) A map that is a changing parameter, its cursor being one too,
+		// changes on the loop that moves the cursor.
+		if x.Op == OMapNext && r(x.A) == x.A && x.A >= 0 && x.A < n && isParam[x.A] && r(x.B) == x.B && x.B >= 0 && x.B < n && isParam[x.B] {
+			errs = errs.Append("\(f.Name): mapnext at \(i): its map \(x.A) changes on the loop that moves its cursor \(x.B)")
+		}
+		if (x.Op == OMapKeyAt || x.Op == OMapValAt) && (r(x.B) < 0 || r(x.B) >= n || nextOf[r(x.B)] != r(x.A)) {
+			errs = errs.Append("\(f.Name): \(opName(x.Op)) at \(i): its index \(x.B) is no cursor an OMapNext gave on map \(x.A)")
+		}
+	}
+	errs
+}
+
+// findRoot follows root from v to a value that is its own root.
+func findRoot(root []int, v int) int {
+	let mut x = v
+	for x >= 0 && x < root.Len() && root[x] != x {
+		x = root[x]
+	}
+	x
+}
+
+// cursorLoop is one-key map m's iteration summing its keys, as fromcheck
+// lowers a range: the cursor steps through m, and the body deletes the key
+// from live (fromcheck's shape), from m itself (changing the cursor's map),
+// or reads the key from live at m's cursor (a cursor of another map).
+func cursorLoop(shape int) Program {
+	let mut t = NewTable()
+	let mt = MapOf(&t, TInt, TInt)
+	let delFrom = if shape == 1 { 1 } else { 9 }
+	let keyMap = if shape == 2 { 9 } else { 1 }
+	let code = []Ins{
+		Ins{Op: OConst, D: 0, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OConst, D: 7, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OMapLit, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 0}, S: ""},
+		Ins{Op: OMapLit, D: 9, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 0}, S: ""},
+		Ins{Op: OConst, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OConst, D: 4, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OConst, D: 8, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OMapNext, D: 3, A: 1, B: 2, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OBin, D: 5, A: 3, B: 4, C: BGe, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OBranch, D: -1, A: 5, B: 1, C: 2, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OMapKeyAt, D: 6, A: keyMap, B: 3, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OBin, D: 7, A: 7, B: 6, C: BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OMapDelete, D: delFrom, A: delFrom, B: 6, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OBin, D: 2, A: 3, B: 8, C: BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OJump, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: OLabel, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		Ins{Op: ORet, D: -1, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let f = NewFunc("cursor", 0, []int{TInt, mt, TInt, TInt, TInt, TBool, TInt, TInt, TInt, mt}, TInt, []int{}, code, 3)
+	ProgramToSSA(Program{Types: t, Funcs: []Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+}
+
+// MapCursorsStayOnOneMap: Verify accepts a range as fromcheck lowers it
+// (the cursor steps through the start map, the body changes another), and
+// refuses the cursor of a map the loop changes and a key read at another
+// map's cursor.
+law MapCursorsStayOnOneMap() {
+	Verify(cursorLoop(0), 0).Len() == 0 && Verify(cursorLoop(1), 0).Len() > 0 && Verify(cursorLoop(2), 0).Len() > 0
+}
+
+// typeErrs is what is wrong with the types of x's operands.
+func typeErrs(p Program, f Func, x Ins, i int) []string {
+	let mut errs = []string{}
+	let op = x.Op
+	if op == OBranch && tyOf(f, x.A) != TBool {
+		errs = errs.Append("\(f.Name): branch on a local of type \(tyOf(f, x.A)) at \(i)")
+	}
+	if op == OMove && tyOf(f, x.A) != tyOf(f, x.D) && !(tyOf(f, x.A) >= 0 && tyOf(f, x.D) >= 0 && FailsWithin(p.Types, tyOf(f, x.A), tyOf(f, x.D))) {
+		errs = errs.Append("\(f.Name): move of type \(tyOf(f, x.A)) into type \(tyOf(f, x.D)) at \(i)")
+	}
+	if op == ORet && x.A >= 0 && tyOf(f, x.A) != f.Result {
+		errs = errs.Append("\(f.Name): return of type \(tyOf(f, x.A)) from a function of result \(f.Result) at \(i)")
+	}
+	if op == OFail && (x.B < 0 || x.B >= f.Fails.Len() || tyOf(f, x.A) != f.Fails[x.B]) {
+		errs = errs.Append("\(f.Name): failure \(x.B) of type \(tyOf(f, x.A)) at \(i)")
+	}
+	if op == OBin && x.C >= BEq && tyOf(f, x.D) != TBool {
+		errs = errs.Append("\(f.Name): comparison into type \(tyOf(f, x.D)) at \(i)")
+	}
+	let tys = p.Types.Types
+	if op == OCap && (tyOf(f, x.A) < 0 || tys[tyOf(f, x.A)].Kind != KSlice || tyOf(f, x.D) != TInt) {
+		errs = errs.Append("\(f.Name): cap of local \(x.A) (type \(tyOf(f, x.A))) into local \(x.D) at \(i) (want a slice, into int)")
+	}
+	if op == OTypeDesc {
+		let dk = if tyOf(f, x.D) >= 0 { tys[tyOf(f, x.D)].Kind } else { KUnit }
+		if x.K < 0 || x.K >= tys.Len() || x.D < 0 || !(dk == KInt || dk == KUint) || tys[tyOf(f, x.D)].Size != 8 {
+			errs = errs.Append("\(f.Name): typedesc of type \(x.K) into a local of type \(tyOf(f, x.D)) at \(i) (want a known type, a word)")
+		}
+	}
+	// An interface value's methods fail within their operations' failsets:
+	// a call of the operation reads the method's failure as a variant of
+	// the operation's union (FailTag), so a failure outside it has none.
+	if op == OIfaceMake && x.D >= 0 && tyOf(f, x.D) >= 0 && tys[tyOf(f, x.D)].Kind == KCap {
+		for k, o in tys[tyOf(f, x.D)].Fields {
+			let g = if k < x.Xs.Len() { funcRefAt(f, x.Xs[k]) } else { -1 }
+			if g >= 0 && g < p.Funcs.Len() {
+				for ft in p.Funcs[g].Fails {
+					if !slices.Contains(tys[o.T].Variants, ft) {
+						errs = errs.Append("\(f.Name): ifacemake at \(i): method \(p.Funcs[g].Name) of operation \(o.Name) fails with type \(ft), outside the operation's failset")
+					}
+				}
+			}
+		}
+	}
+	// A function value's type names every failure of the function it holds.
+	if (op == OFuncRef || op == OClosure) && x.A >= 0 && x.A < p.Funcs.Len() && x.D >= 0 && tyOf(f, x.D) >= 0 && tys[tyOf(f, x.D)].Kind == KFunc {
+		for ft in p.Funcs[x.A].Fails {
+			if !slices.Contains(tys[tyOf(f, x.D)].Variants, ft) {
+				errs = errs.Append("\(f.Name): \(opName(op)) at \(i): \(p.Funcs[x.A].Name) fails with type \(ft), outside the failset of its value's type \(tyOf(f, x.D))")
+			}
+		}
+	}
+	// touched for MIR (POLY, captured frame slots): a ref addresses a slot
+	// of its elem type; the pinned local is no value operand elsewhere.
+	if op == OLocalRef && !(x.A >= 0 && x.A < f.Locals.Len() && tyOf(f, x.D) >= 0 && tys[tyOf(f, x.D)].Kind == KRef && tys[tyOf(f, x.D)].Elem == f.Locals[x.A]) {
+		errs = errs.Append("\(f.Name): localref of local \(x.A) into local \(x.D) at \(i) (want a ref of its type)")
+	}
+	if (op == ORefLoad || op == ORefStore) && !(tyOf(f, x.A) >= 0 && tys[tyOf(f, x.A)].Kind == KRef && tys[tyOf(f, x.A)].Elem == tyOf(f, if op == ORefLoad { x.D } else { x.B })) {
+		errs = errs.Append("\(f.Name): \(opName(op)) through local \(x.A) at \(i) (want a ref of the value's type)")
+	}
+	if op == ORefField && !refFieldTyped(tys, tyOf(f, x.A), x.B, tyOf(f, x.D)) {
+		errs = errs.Append("\(f.Name): reffield of field \(x.B) through local \(x.A) into local \(x.D) at \(i) (want a ref of a record, into a ref of its field's type)")
+	}
+	// A handle is opaque: only runtime operations (OExt) see into it.
+	if (op == OField || op == OSetField || op == OIndex || op == OSetIndex || op == OLen || op == OSub) && tyOf(f, x.A) >= 0 && tys[tyOf(f, x.A)].Kind == KHandle {
+		errs = errs.Append("\(f.Name): op \(opName(op)) into the handle \(x.A) at \(i)")
+	}
+	if op == OCall && x.A >= 0 && x.A < p.Funcs.Len() {
+		let g = p.Funcs[x.A]
+		if x.Xs.Len() != g.Params {
+			errs = errs.Append("\(f.Name): \(x.Xs.Len()) arguments to \(g.Name) of \(g.Params) parameters at \(i)")
+		} else {
+			let outs = OutsAt(f, i)
+			let mut k = 0
+			for j, a in x.Xs {
+				if !passes(p.Types, g, tyOf(f, a), g.Locals[j]) {
+					errs = errs.Append("\(f.Name): argument \(j) (local \(a)) of type \(tyOf(f, a)) to \(g.Name)'s parameter of type \(g.Locals[j])\(bindWord(g)) at \(i)")
+				}
+				if j < g.MutArgs.Len() && g.MutArgs[j] {
+					if k < outs.Len() && !passes(p.Types, g, tyOf(f, outs[k]), g.Locals[j]) {
+						errs = errs.Append("\(f.Name): mut argument \(j) comes back as local \(outs[k]) of type \(tyOf(f, outs[k])), not \(g.Name)'s parameter type \(g.Locals[j])\(bindWord(g)) at \(i)")
+					}
+					k = k + 1
+				}
+			}
+		}
+		if x.D >= 0 && !passes(p.Types, g, tyOf(f, x.D), g.Result) {
+			errs = errs.Append("\(f.Name): result of \(g.Name) of type \(g.Result) into local \(x.D) of type \(tyOf(f, x.D))\(bindWord(g)) at \(i)")
+		}
+		// A failure lands in C's union by its type id (FailTag), in both
+		// interpreters and natively, so a failure type binds by id even when
+		// the signature is read up to layout.
+		if x.B >= 0 && x.C >= 0 {
+			for ft in g.Fails {
+				if FailTag(p.Types, tyOf(f, x.C), ft) < 0 {
+					errs = errs.Append("\(f.Name): \(g.Name) fails with type \(ft), which the union of local \(x.C) (type \(tyOf(f, x.C))) does not hold, at \(i)")
+				}
+			}
+		}
+	}
+	errs
+}
+
+// SameLayout is whether types a and b have one layout: one LayoutKey, the
+// relation fromcheck's instanceKey shares a generic body by.
+// refFieldTyped is whether ORefField's types hold: a, A's type, is a ref
+// of a record; b is a field index of that record; and d, D's type, is a
+// ref of that field's type.
+func refFieldTyped(tys []Type, a int, b int, d int) bool {
+	if a < 0 || tys[a].Kind != KRef || tys[tys[a].Elem].Kind != KRecord || b < 0 || b >= tys[tys[a].Elem].Fields.Len() {
+		return false
+	}
+	let want = tys[tys[a].Elem].Fields[b].T
+	d >= 0 && tys[d].Kind == KRef && tys[d].Elem == want
+}
+
+// RefFieldVerifies: for a drawn record (two to five fields of scalar,
+// record and ref types) and a drawn field index B, Verify admits ORefField
+// whose D is RefOf(Fields[B].T) through a ref of the record, and refuses
+// D = RefOf(the record), D = Fields[B].T itself, an A of the record type
+// (not a ref) and B = the field count.
+law RefFieldVerifies(seed int) {
+	let mut t = NewTable()
+	let inner = recordOf(&t, "In", []int{TInt, TBool})
+	let pool = []int{TInt, TBool, TString, Int(&t, 1, true), Float(&t, 8), inner, RefOf(&t, TInt), RefOf(&t, inner)}
+	let mut s = lcg(seed)
+	let n = 2 + s%4
+	let mut fs = []int{}
+	for _ in 0..n {
+		s = lcg(s)
+		fs = fs.Append(pool[s%pool.Len()])
+	}
+	s = lcg(s)
+	let b = s % n
+	let rec = recordOf(&t, "R", fs)
+	let ref = RefOf(&t, rec)
+	let good = RefOf(&t, fs[b])
+	let whole = RefOf(&t, rec)
+	refFieldErrs(t, ref, good, b).Len() == 0 && names(refFieldErrs(t, ref, whole, b), "reffield") && names(refFieldErrs(t, ref, fs[b], b), "reffield") && names(refFieldErrs(t, rec, good, b), "reffield") && names(refFieldErrs(t, ref, good, n), "reffield")
+}
+
+// refFieldErrs is what Verify says of g(r a) { d = reffield r b }, d of
+// type dt, in SSA.
+func refFieldErrs(t Table, a int, dt int, b int) []string {
+	let g = NewFunc("g", 1, []int{a, dt}, TUnit, []int{}, []Ins{Ins{..plain(ORefField, 1, 0), B: b}, plain(ORet, -1, -1)}, 0)
+	let p = Program{Types: t, Funcs: []Func{g}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	Verify(ProgramToSSA(p), 0)
+}
+
+func SameLayout(t Table, a int, b int) bool {
+	a >= 0 && b >= 0 && a < t.Types.Len() && b < t.Types.Len() && LayoutKey(t, a) == LayoutKey(t, b)
+}
+
+// passes is whether a value of type a binds a slot of type q of g: by id,
+// or by layout when g's signature is read up to layout (Func.ByLayout).
+func passes(t Table, g Func, a int, q int) bool { a == q || g.ByLayout && SameLayout(t, a, q) }
+
+func bindWord(g Func) string { if g.ByLayout { " (read up to layout)" } else { "" } }
+
+// SharedBodiesBindByLayout: a body shared by layout (Func.ByLayout, one
+// instance for two newtypes) takes an argument of another type of its
+// parameter's layout, gives its result to one and gives a mut argument
+// back as one (in SSA, which keeps the column). A
+// value of another layout (an integer field wider, or the counted field
+// moved) is refused, naming the argument or the result. A function not
+// shared by layout takes its parameter's type id alone.
+law SharedBodiesBindByLayout(seed int) {
+	let mut t = NewTable()
+	let pool = []int{Int(&t, 1, true), Int(&t, 2, false), TInt, SliceOf(&t, TInt)}
+	let mut s = lcg(seed)
+	let mut parts = []int{Int(&t, 4, true)}
+	for _ in 0..(s % 3) {
+		s = lcg(s)
+		parts = parts.Append(pool[s%pool.Len()])
+	}
+	s = lcg(s)
+	let at = s % (parts.Len() + 1)
+	parts = parts[0:at].Append(TString).Concat(parts[at:parts.Len()])
+	let mut wide = slices.Clone(parts)
+	for i, p in wide {
+		if p != TString && t.Types[p].Size < 8 && (i == 0 || wide[i-1] != TInt) {
+			wide[i] = TInt
+			break
+		}
+	}
+	let mut moved = slices.Clone(parts)
+	let to = if at == 0 { 1 } else { 0 }
+	moved[at] = moved[to]
+	moved[to] = TString
+	let a = recordOf(&t, "A", parts)
+	let b = recordOf(&t, "B", parts)
+	let w = recordOf(&t, "W", wide)
+	let m = recordOf(&t, "M", moved)
+	bindErrs(t, a, b, b, true).Len() == 0 && bindErrs(t, a, a, a, false).Len() == 0 && names(bindErrs(t, a, w, a, true), "argument 0 (local 0)") && names(bindErrs(t, a, m, a, true), "argument 0 (local 0)") && names(bindErrs(t, a, a, w, true), "result of g") && names(bindErrs(t, a, b, b, false), "argument 0 (local 0)")
+}
+
+func recordOf(t mut Table, name string, ps []int) int {
+	let mut fs = []Field{}
+	for i, p in ps {
+		fs = fs.Append(Field{Name: "f\(i)", T: p, Off: 0})
+	}
+	Intern(t, Type{..scalar(KRecord, name, 0, 1), Fields: fs, Key: "p." + name})
+}
+
+// bindErrs is what Verify says of main(x arg) calling g(y mut a) a into a
+// local of type res, in SSA, with g shared by layout when by.
+func bindErrs(t Table, a int, arg int, res int, by bool) []string {
+	let g = Func{..NewFunc("g", 1, []int{a}, a, []int{}, []Ins{plain(ORet, -1, 0)}, 0), MutArgs: []bool{true}, ByLayout: by}
+	let main = NewFunc("main", 1, []int{arg, res, TInt}, TInt, []int{}, []Ins{Ins{..plain(OCall, 1, 0), Xs: []int{0}}, Ins{..plain(OConst, 2, -1), K: 0}, plain(ORet, -1, 2)}, 0)
+	let p = Program{Types: t, Funcs: []Func{g, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	let q = ProgramToSSA(p)
+	if q.Funcs[0].ByLayout != by {
+		return []string{"ToSSA dropped ByLayout"}
+	}
+	Verify(q, 1)
+}
+
+func names(es []string, what string) bool { slices.Any(es, func(e string) bool { strings.Contains(e, what) }) }
+
+func tyOf(f Func, l int) int { if l >= 0 && l < f.Locals.Len() { f.Locals[l] } else { -1 } }
+
+// OutsAt is the names the instruction at gives its mut arguments.
+func OutsAt(f Func, at int) []int { if at < f.Outs.Len() { f.Outs[at] } else { []int{} } }
+
+// mutArgNames is the locals the call x passes to mut parameters.
+func mutArgNames(p Program, x Ins) []int { mutLocals(p.Funcs, x) }
+
+// funcRefAt is the function the local l holds when an OFuncRef defines it
+// (in SSA, its one definition), else -1.
+func funcRefAt(f Func, l int) int {
+	for x in f.Code {
+		if x.Op == OFuncRef && x.D == l {
+			return x.A
+		}
+	}
+	-1
+}

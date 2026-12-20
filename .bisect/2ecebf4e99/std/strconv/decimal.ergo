@@ -1,0 +1,474 @@
+// Exact decimal arithmetic: Go's internal/strconv/decimal.go, the slow
+// path of float text. FormatFloat takes it for a precision past 18 digits
+// and ParseFloat for a mantissa of more than 19 digits that the fast path
+// cannot round.
+
+// decimal is a number in decimal: the digits d[:nd], the point after dp of
+// them, the sign, and whether nonzero digits past d were dropped.
+type decimal {
+	d     [800]byte,
+	nd    int,
+	dp    int,
+	neg   bool,
+	trunc bool,
+}
+
+// trimDecimal drops a's trailing zeros.
+func trimDecimal(a mut decimal) {
+	for a.nd > 0 && a.d[a.nd-1] == '0' {
+		a.nd = a.nd - 1
+	}
+	if a.nd == 0 {
+		a.dp = 0
+	}
+}
+
+// assignDecimal sets a to v.
+func assignDecimal(a mut decimal, v0 uint64) {
+	let mut buf = [24]byte{}
+	let mut n = 0
+	let mut v = v0
+	for v > uint64(0) {
+		let v1 = v / uint64(10)
+		buf[n] = byte(v-uint64(10)*v1) + '0'
+		n = n + 1
+		v = v1
+	}
+	a.nd = 0
+	for n > 0 {
+		n = n - 1
+		a.d[a.nd] = buf[n]
+		a.nd = a.nd + 1
+	}
+	a.dp = a.nd
+	trimDecimal(a)
+}
+
+// maxShift is the widest binary shift one pass makes without overflowing
+// a uint64.
+let maxShift = 60
+
+// rightShift divides a by 2^k.
+func rightShift(a mut decimal, k uint64) {
+	let mut r = 0
+	let mut w = 0
+	let mut n = uint64(0)
+	let mut scanning = true
+	for scanning && n>>k == uint64(0) {
+		if r >= a.nd {
+			if n == uint64(0) {
+				a.nd = 0
+				return
+			}
+			for n>>k == uint64(0) {
+				n = n * uint64(10)
+				r = r + 1
+			}
+			scanning = false
+		} else {
+			n = n*uint64(10) + uint64(a.d[r]) - uint64('0')
+			r = r + 1
+		}
+	}
+	a.dp = a.dp - (r - 1)
+	let mask = (uint64(1) << k) - uint64(1)
+	for r < a.nd {
+		let c = uint64(a.d[r])
+		let dig = n >> k
+		n = n & mask
+		a.d[w] = byte(dig) + '0'
+		w = w + 1
+		n = n*uint64(10) + c - uint64('0')
+		r = r + 1
+	}
+	for n > uint64(0) {
+		let dig = n >> k
+		n = n & mask
+		if w < 800 {
+			a.d[w] = byte(dig) + '0'
+			w = w + 1
+		} else if dig > uint64(0) {
+			a.trunc = true
+		}
+		n = n * uint64(10)
+	}
+	a.nd = w
+	trimDecimal(a)
+}
+
+// leftDelta[k] is the number of digits a shift left by k adds, one less
+// when the digits are below leftCutoff[k] (5^k).
+let leftDelta = []int{0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 12, 12, 12, 13, 13, 13, 13, 14, 14, 14, 15, 15, 15, 16, 16, 16, 16, 17, 17, 17, 18, 18, 18, 19}
+
+let leftCutoff = []string{
+	"",
+	"5",
+	"25",
+	"125",
+	"625",
+	"3125",
+	"15625",
+	"78125",
+	"390625",
+	"1953125",
+	"9765625",
+	"48828125",
+	"244140625",
+	"1220703125",
+	"6103515625",
+	"30517578125",
+	"152587890625",
+	"762939453125",
+	"3814697265625",
+	"19073486328125",
+	"95367431640625",
+	"476837158203125",
+	"2384185791015625",
+	"11920928955078125",
+	"59604644775390625",
+	"298023223876953125",
+	"1490116119384765625",
+	"7450580596923828125",
+	"37252902984619140625",
+	"186264514923095703125",
+	"931322574615478515625",
+	"4656612873077392578125",
+	"23283064365386962890625",
+	"116415321826934814453125",
+	"582076609134674072265625",
+	"2910383045673370361328125",
+	"14551915228366851806640625",
+	"72759576141834259033203125",
+	"363797880709171295166015625",
+	"1818989403545856475830078125",
+	"9094947017729282379150390625",
+	"45474735088646411895751953125",
+	"227373675443232059478759765625",
+	"1136868377216160297393798828125",
+	"5684341886080801486968994140625",
+	"28421709430404007434844970703125",
+	"142108547152020037174224853515625",
+	"710542735760100185871124267578125",
+	"3552713678800500929355621337890625",
+	"17763568394002504646778106689453125",
+	"88817841970012523233890533447265625",
+	"444089209850062616169452667236328125",
+	"2220446049250313080847263336181640625",
+	"11102230246251565404236316680908203125",
+	"55511151231257827021181583404541015625",
+	"277555756156289135105907917022705078125",
+	"1387778780781445675529539585113525390625",
+	"6938893903907228377647697925567626953125",
+	"34694469519536141888238489627838134765625",
+	"173472347597680709441192448139190673828125",
+	"867361737988403547205962240695953369140625",
+}
+
+// digitsBelow is whether a's digits, read as a prefix, are less than s.
+func digitsBelow(a mut decimal, s string) bool {
+	let n = if s.Len() < 800 { s.Len() } else { 800 }
+	for i in 0..n {
+		if i >= a.nd {
+			return true
+		}
+		if a.d[i] != s[i] {
+			return a.d[i] < s[i]
+		}
+	}
+	false
+}
+
+// leftShift multiplies a by 2^k.
+func leftShift(a mut decimal, k int) {
+	let mut delta = leftDelta[k]
+	if digitsBelow(a, leftCutoff[k]) {
+		delta = delta - 1
+	}
+	let nd = a.nd
+	if nd == 0 {
+		return
+	}
+	// Reading the top digit shows Go nd <= 800, so the loop reads d unchecked.
+	let _ = a.d[nd-1]
+	let mut r = nd - 1
+	let mut w = nd + delta
+	let mut n = uint64(0)
+	let sh = uint64(k & 63)
+	for r >= 0 {
+		n = n + ((uint64(a.d[r]) - uint64('0')) << sh)
+		let quo = n / uint64(10)
+		let rem = n - uint64(10)*quo
+		w = w - 1
+		if w < 800 {
+			a.d[w] = byte(rem) + '0'
+		} else if rem != uint64(0) {
+			a.trunc = true
+		}
+		n = quo
+		r = r - 1
+	}
+	for n > uint64(0) {
+		let quo = n / uint64(10)
+		let rem = n - uint64(10)*quo
+		w = w - 1
+		if w < 800 {
+			a.d[w] = byte(rem) + '0'
+		} else if rem != uint64(0) {
+			a.trunc = true
+		}
+		n = quo
+	}
+	a.nd = a.nd + delta
+	if a.nd >= 800 {
+		a.nd = 800
+	}
+	a.dp = a.dp + delta
+	trimDecimal(a)
+}
+
+// shiftDecimal multiplies a by 2^k, k of either sign.
+func shiftDecimal(a mut decimal, k0 int) {
+	if a.nd == 0 {
+		return
+	}
+	let mut k = k0
+	if k > 0 {
+		for k > maxShift {
+			leftShift(a, maxShift)
+			k = k - maxShift
+		}
+		leftShift(a, k)
+	} else if k < 0 {
+		for k < -maxShift {
+			rightShift(a, uint64(maxShift))
+			k = k + maxShift
+		}
+		rightShift(a, uint64(-k))
+	}
+}
+
+// roundsUp is whether a rounded to nd digits rounds up: past a half, or
+// at a half that is exact with an odd digit before it.
+func roundsUp(a mut decimal, nd int) bool {
+	if nd < 0 || nd >= a.nd {
+		return false
+	}
+	if a.d[nd] == '5' && nd+1 == a.nd {
+		if a.trunc {
+			return true
+		}
+		return nd > 0 && (a.d[nd-1]-'0')%byte(2) != byte(0)
+	}
+	a.d[nd] >= '5'
+}
+
+// roundDecimal rounds a to nd digits, to nearest, a half to even.
+func roundDecimal(a mut decimal, nd int) {
+	if nd < 0 || nd >= a.nd {
+		return
+	}
+	if roundsUp(a, nd) {
+		let mut i = nd - 1
+		for i >= 0 {
+			if a.d[i] < '9' {
+				a.d[i] = a.d[i] + byte(1)
+				a.nd = i + 1
+				return
+			}
+			i = i - 1
+		}
+		a.d[0] = '1'
+		a.nd = 1
+		a.dp = a.dp + 1
+		return
+	}
+	a.nd = nd
+	trimDecimal(a)
+}
+
+// roundedInteger is a rounded to the nearest integer, a half to even;
+// all ones when it does not fit.
+func roundedInteger(a mut decimal) uint64 {
+	if a.dp > 20 {
+		return 18446744073709551615
+	}
+	let mut i = 0
+	let mut n = uint64(0)
+	for i < a.dp && i < a.nd {
+		n = n*uint64(10) + uint64(a.d[i]-'0')
+		i = i + 1
+	}
+	for i < a.dp {
+		n = n * uint64(10)
+		i = i + 1
+	}
+	if roundsUp(a, a.dp) {
+		n = n + uint64(1)
+	}
+	n
+}
+
+// fmtExact is dst with mant * 2^exp in the format fmt with prec digits,
+// from its exact decimal digits.
+func fmtExact(dst []byte, neg bool, mant uint64, exp int, prec0 int, fmt byte) []byte {
+	let mut d = decimal{d: [800]byte{}, nd: 0, dp: 0, neg: false, trunc: false}
+	assignDecimal(&d, mant)
+	shiftDecimal(&d, exp)
+	let mut prec = prec0
+	if fmt == 'e' || fmt == 'E' {
+		roundDecimal(&d, prec+1)
+	} else if fmt == 'f' {
+		roundDecimal(&d, d.dp+prec)
+	} else if fmt == 'g' || fmt == 'G' {
+		if prec == 0 {
+			prec = 1
+		}
+		roundDecimal(&d, prec)
+	}
+	fmtEFG(dst, neg, d.d[0:800], d.dp, d.nd, prec, fmt, false)
+}
+
+// floatBitsOf is a's nearest float64's bits and whether it overflowed:
+// shifts by powers of two until a is in [1/2, 1), then 53 bits rounded.
+func floatBitsOf(d mut decimal) parsedBits {
+	let mut exp = 0
+	let mut mant = uint64(0)
+	if d.nd == 0 {
+		return bitsOf(0, uint64(0), -1023, d.neg)
+	}
+	if d.dp > 310 {
+		return bitsOf(1, uint64(0), 0x7FF-1023, d.neg)
+	}
+	if d.dp < -330 {
+		return bitsOf(0, uint64(0), -1023, d.neg)
+	}
+	for d.dp > 0 {
+		let n = if d.dp >= 9 { 27 } else { powtab[d.dp] }
+		shiftDecimal(d, -n)
+		exp = exp + n
+	}
+	for d.dp < 0 || (d.dp == 0 && d.d[0] < '5') {
+		let n = if -d.dp >= 9 { 27 } else { powtab[-d.dp] }
+		shiftDecimal(d, n)
+		exp = exp - n
+	}
+	exp = exp - 1
+	if exp < -1022 {
+		let n = -1022 - exp
+		shiftDecimal(d, -n)
+		exp = exp + n
+	}
+	if exp+1023 >= 0x7FF {
+		return bitsOf(1, uint64(0), 0x7FF-1023, d.neg)
+	}
+	shiftDecimal(d, 53)
+	mant = roundedInteger(d)
+	if mant == uint64(2)<<uint64(52) {
+		mant = mant >> uint64(1)
+		exp = exp + 1
+		if exp+1023 >= 0x7FF {
+			return bitsOf(1, uint64(0), 0x7FF-1023, d.neg)
+		}
+	}
+	if mant&(uint64(1)<<uint64(52)) == uint64(0) {
+		exp = -1023
+	}
+	bitsOf(0, mant, exp, d.neg)
+}
+
+// powtab[n] is the binary shift that brings a decimal point n digits off
+// back toward the leading digit without overshooting.
+let powtab = []int{1, 3, 6, 9, 13, 16, 19, 23, 26}
+
+// parsedBits is a float64's bits and whether it overflowed.
+type parsedBits {
+	Bits uint64,
+	Over bool,
+}
+
+// bitsOf packs mant and the unbiased exp into float64 bits; over is 1
+// for an overflow to an infinity.
+func bitsOf(over int, mant uint64, exp int, neg bool) parsedBits {
+	let mut b = (mant & ((uint64(1) << uint64(52)) - uint64(1))) | (uint64((exp+1023)&0x7FF) << uint64(52))
+	if neg {
+		b = b | (uint64(1) << uint64(63))
+	}
+	parsedBits{Bits: b, Over: over == 1}
+}
+
+// setDecimal reads the decimal text s into a, which Go's readFloat has
+// checked; false for a text it does not take.
+func setDecimal(b mut decimal, s string) bool {
+	let mut i = 0
+	b.neg = false
+	b.trunc = false
+	if i >= s.Len() {
+		return false
+	}
+	if s[i] == '+' {
+		i = i + 1
+	} else if s[i] == '-' {
+		i = i + 1
+		b.neg = true
+	}
+	let mut sawdot = false
+	let mut sawdigits = false
+	let mut reading = true
+	for reading && i < s.Len() {
+		let c = s[i]
+		if c == '_' {
+			i = i + 1
+		} else if c == '.' {
+			if sawdot {
+				return false
+			}
+			sawdot = true
+			b.dp = b.nd
+			i = i + 1
+		} else if c >= '0' && c <= '9' {
+			sawdigits = true
+			if c == '0' && b.nd == 0 {
+				b.dp = b.dp - 1
+			} else if b.nd < 800 {
+				b.d[b.nd] = c
+				b.nd = b.nd + 1
+			} else if c != '0' {
+				b.trunc = true
+			}
+			i = i + 1
+		} else {
+			reading = false
+		}
+	}
+	if !sawdigits {
+		return false
+	}
+	if !sawdot {
+		b.dp = b.nd
+	}
+	if i < s.Len() && (s[i]|byte(0x20)) == 'e' {
+		i = i + 1
+		if i >= s.Len() {
+			return false
+		}
+		let mut esign = 1
+		if s[i] == '+' {
+			i = i + 1
+		} else if s[i] == '-' {
+			i = i + 1
+			esign = -1
+		}
+		if i >= s.Len() || s[i] < '0' || s[i] > '9' {
+			return false
+		}
+		let mut e = 0
+		for i < s.Len() && ((s[i] >= '0' && s[i] <= '9') || s[i] == '_') {
+			if s[i] != '_' && e < 10000 {
+				e = e*10 + int(s[i]-'0')
+			}
+			i = i + 1
+		}
+		b.dp = b.dp + e*esign
+	}
+	i == s.Len()
+}

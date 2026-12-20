@@ -1,0 +1,807 @@
+import machines
+import option
+import sync
+import task
+import time
+
+// NoReply is the failure of Ask or Call when a target returns from its step without answering, exits before resolving a deferred reply, or fails or defects mid-step.
+type NoReply {}
+
+// LinkedExit is the defect payload raised on a linked actor or process when its peer exits abnormally.
+type LinkedExit {}
+
+// ExitReason classifies how an actor, process, agent, or supervisor terminated.
+type ExitReason =
+	| NormalExit{}
+	| AbnormalExit{}
+
+// Continue updates an OTP-style actor's state in Start.
+type Continue[S] { State S }
+
+// Halt cleanly stops an OTP-style actor's execution in Start.
+type Halt {}
+
+// Next is the step result returned by a handler in Start.
+type Next[S] = Continue[S] | Halt
+
+type replyOk[T] { Val T }
+
+type replyFail[E] { Err E }
+
+type replyClosed {}
+
+type replyOutcome[T, E] = replyOk[T] | replyFail[E] | replyClosed
+
+// Reply is a one-shot capability carried inside an Ask message so an actor can reply synchronously, reject with a typed failure, or defer completion.
+type Reply[T, E] {
+	slot     sync.Deferred[replyOutcome[T, E]],
+	deferred sync.Ref[bool],
+	gate     sync.Ref[replyGate[T, E]],
+}
+
+// replyGate is a reply's output gate: Pinned while a durable step that
+// answered or deferred it has not ended, with the first answer given
+// meanwhile in Pend.
+type replyGate[T, E] {
+	Pinned bool,
+	Pend   option.Option[replyOutcome[T, E]],
+}
+
+// newReply is an unanswered reply that no durable step holds.
+func newReply[T, E]() Reply[T, E] {
+	Reply[T, E]{
+		slot:     sync.NewDeferred[replyOutcome[T, E]](),
+		deferred: sync.NewRef(false),
+		gate:     sync.NewRef(replyGate[T, E]{Pinned: false, Pend: option.None}),
+	}
+}
+
+// Respond completes r with v; repeated completions keep the first answer.
+// In the step of a durable actor (StartDurableOutboxLive,
+// SuperviseDurableLive and the actors built on them) the answer leaves
+// when the step ends: once its save returned, and never when the step
+// failed, raised or its save failed (the caller then gets NoReply).
+func Respond[T, E](r Reply[T, E], v T) {
+	give(r, replyOk[T]{Val: v})
+}
+
+// Fail completes r with the typed error err; repeated completions keep the first answer. A durable step's Fail leaves as its Respond does.
+func Fail[T, E](r Reply[T, E], err E) {
+	give(r, replyFail[E]{Err: err})
+}
+
+// Defer marks r to be resolved after the current step returns; if the target exits before Respond or Fail is called, Ask fails NoReply. A reply a durable step defers is held until that step's save returned: an answer given meanwhile, from any task, waits for it.
+func Defer[T, E](r Reply[T, E]) {
+	r.deferred.Set(true)
+	if holdDepth() > 0 {
+		hold(r)
+	}
+}
+
+// RespondIsAtOnceOutsideDurable: outside a durable step, Respond
+// completes the reply at once: Start's handler finds its answer in the
+// reply before its step returns, and the caller gets it.
+law RespondIsAtOnceOutsideDurable(v int) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		atOnce(v)
+	}
+}
+
+func atOnce(v int) bool needs time.Scheduler {
+	let seen = sync.NewRef(false)
+	let pr = Start(0, 1, func(s int, r Reply[int, NoReply]) Next[int] {
+		Respond(r, v)
+		match sync.Peek(r.slot) {
+		case option.Some[replyOutcome[int, NoReply]] as got:
+			match got.Value {
+			case replyOk[int] as ok:
+				seen.Set(ok.Val == v)
+			case _:
+			}
+		case option.None:
+		}
+		Continue[int]{State: s}
+	})
+	let got = Ask[Reply[int, NoReply], int, NoReply](Addr(pr), func(r Reply[int, NoReply]) Reply[int, NoReply] { r }) catch {
+	case _:
+		return false
+	}
+	Stop(pr)
+	got == v && seen.Get()
+}
+
+// give completes r with o, or keeps o for the end of the durable step
+// that holds r. Outside a durable step it costs one walk of the task's
+// bindings (holdDepth) and one read of r's gate beyond the completion.
+func give[T, E](r Reply[T, E], o replyOutcome[T, E]) {
+	if holdDepth() > 0 {
+		hold(r)
+	}
+	if !r.gate.Get().Pinned {
+		let _ = sync.Complete(r.slot, o)
+		return
+	}
+	let now = sync.Modify(r.gate, func(g replyGate[T, E]) (bool, replyGate[T, E]) {
+		if !g.Pinned {
+			return (true, g)
+		}
+		match g.Pend {
+		case option.None:
+			(false, replyGate[T, E]{Pinned: true, Pend: option.Some[replyOutcome[T, E]]{Value: o}})
+		case option.Some[replyOutcome[T, E]]:
+			(false, g)
+		}
+	})
+	if now {
+		let _ = sync.Complete(r.slot, o)
+	}
+}
+
+// hold pins r to the durable step that runs now: mark runs under the
+// hold's lock, so the step's end, which releases or refuses r, comes after
+// it.
+func hold[T, E](r Reply[T, E]) {
+	let _ = pin(func() {
+		let _ = sync.Modify(r.gate, func(g replyGate[T, E]) (bool, replyGate[T, E]) { (true, replyGate[T, E]{Pinned: true, Pend: g.Pend}) })
+	}, func() { release(r) }, func() { refuse(r) })
+}
+
+// release ends r's hold after its step's save returned: the answer kept
+// meanwhile, if any, leaves now.
+func release[T, E](r Reply[T, E]) {
+	let pend = sync.Modify(r.gate, func(g replyGate[T, E]) (option.Option[replyOutcome[T, E]], replyGate[T, E]) {
+		(g.Pend, replyGate[T, E]{Pinned: false, Pend: option.None})
+	})
+	match pend {
+	case option.Some[replyOutcome[T, E]] as p:
+		let _ = sync.Complete(r.slot, p.Value)
+	case option.None:
+	}
+}
+
+// refuse ends r's hold after its step failed, raised or its save failed:
+// the answer kept meanwhile is dropped and the caller gets NoReply.
+func refuse[T, E](r Reply[T, E]) {
+	let _ = sync.Modify(r.gate, func(g replyGate[T, E]) (bool, replyGate[T, E]) { (true, replyGate[T, E]{Pinned: false, Pend: option.None}) })
+	let _ = sync.Complete(r.slot, replyClosed)
+}
+
+// gated runs body, a durable step and its save, under a reply hold: the
+// Go body ActorHeld.
+extern go github.com/cevr/ergo/runtime/v1.ActorHeld func gated[T, F, R](body func() T fails F needs R defects) T fails F needs R
+
+// pin keeps release and refuse for the end of the durable step that runs
+// on this task, running mark first under the hold's lock, and is true; it
+// is false outside a durable step: the Go body ActorHoldPin.
+extern go github.com/cevr/ergo/runtime/v1.ActorHoldPin func pin(mark own func(), release own func(), refuse own func()) bool
+
+// holdDepth is how many reply holds bind this task: the Go body
+// ActorHoldDepth.
+extern go github.com/cevr/ergo/runtime/v1.ActorHoldDepth func holdDepth() int
+
+let linkProbeMu = sync.NewRef(false)
+
+type peer {
+	tag      sync.Ref[bool],
+	ended    func() bool,
+	abnormal func() bool,
+	waitExit func() ExitReason,
+	onEnd    func(fn own func()) fails Stopped,
+	onFeed   func(fn own func() defects) fails Stopped,
+	stop     func(),
+}
+
+// Target is any running actor, process, agent, address, or supervisor that can be observed, linked, or stopped.
+// law-exempt: lifecycle contracts of Target implementations are exercised directly by actor supervision and link laws and tests.
+type Target {
+	asPeer() peer,
+}
+
+func makeActorPeer[S, E, O, F](a Actor[S, E, machines.Decision[S, O], F]) peer {
+	peer{
+		tag:      sync.NewRef(false),
+		ended:    func() bool { Ended(a) },
+		abnormal: func() bool { isActorAbnormal(a) },
+		waitExit: func() ExitReason {
+			match ExitOf(a) {
+			case Finished[S, O]:
+				NormalExit
+			case Halted[S]:
+				NormalExit
+			case Failed[F]:
+				AbnormalExit
+			case Defected:
+				AbnormalExit
+			}
+		},
+		onEnd:  func(fn own func()) fails Stopped { try OnEnd(a, fn) },
+		onFeed: func(fn own func() defects) fails Stopped {
+			try feed(a, func(send func(e E)) defects {
+				let _ = send
+				fn()
+			})
+		},
+		stop: func() { halt(a) },
+	}
+}
+
+func isActorAbnormal[S, E, O, F](a Actor[S, E, machines.Decision[S, O], F]) bool {
+	if !Ended(a) {
+		return false
+	}
+	match ExitOf(a) {
+	case Finished[S, O]:
+		false
+	case Halted[S]:
+		false
+	case Failed[F]:
+		true
+	case Defected:
+		true
+	}
+}
+
+// ActorHandle adapts a raw Actor into a Target so it can participate in Link, Unlink, DynamicSupervisor, and SuperviseSet.
+type ActorHandle { p peer } implements Target
+
+// FromActor wraps an existing Actor as a Target.
+func FromActor[S, E, O, F](a Actor[S, E, machines.Decision[S, O], F]) ActorHandle {
+	ActorHandle{p: makeActorPeer(a)}
+}
+
+func asPeer(h ActorHandle) peer { h.p }
+
+// FromTask adapts a task into a Target, so Link, OnPeerEnd, StopPeer and
+// a DynamicSupervisor take it without an actor wrapper. start starts the
+// task on the Target's own task, which owns it until it ends: a block
+// that returned, or a stop that was not the Target's, is NormalExit; a
+// typed failure or a defect is AbnormalExit; StopPeer stops the task and
+// waits until it has ended (its exit actions have run).
+func FromTask[T, E, R](start own func() task.Task[T, E] needs R) Target needs R | time.Scheduler {
+	let spec = LiveMachine[int, beamTaskEnd, bool, beamTaskFailed, R, R]{
+		Initial: 0,
+		Step:    func(s int, e beamTaskEnd) machines.Decision[int, bool] fails beamTaskFailed needs R defects {
+			let _ = s
+			if e.Kind == 1 {
+				return beamTaskFailed
+			}
+			if e.Kind == 2 {
+				die beamTaskDefect{Reason: e.Reason}
+			}
+			machines.Done[bool]{Output: true}
+		},
+		After: func(s int) option.Option[Timeout[beamTaskEnd]] {
+			let _ = s
+			option.None
+		},
+		Work: func(s int) option.Option[func(send entry func(e beamTaskEnd)) needs R defects] {
+			let _ = s
+			option.Some[func(send entry func(e beamTaskEnd)) needs R defects]{Value: func(send entry func(e beamTaskEnd)) needs R defects {
+				send(beamTaskEndOf(task.ExitOf(start())))
+			}}
+		},
+		Exit: func(s int) option.Option[func() needs R] {
+			let _ = s
+			option.None
+		},
+	}
+	let raw = StartLive(spec, 1, func(o bool) needs R { let _ = o })
+	ActorHandle{p: makeActorPeer(raw)}
+}
+
+// beamTaskEnd is how a task FromTask adapts ended: Kind 0 for a value or a
+// stop that was not its waiter's, 1 for a typed failure, 2 for a defect
+// with its Reason.
+type beamTaskEnd { Kind int, Reason string }
+
+// beamTaskFailed is the failure of the adapter of a task that ended with a
+// typed failure.
+type beamTaskFailed {}
+
+// beamTaskDefect is the defect of the adapter of a task that a defect
+// ended: Reason is the task's defect text.
+type beamTaskDefect { Reason string }
+
+func beamTaskEndOf[T, E](x task.Exit[T, E]) beamTaskEnd {
+	match x {
+	case task.Done[T]:
+		beamTaskEnd{Kind: 0, Reason: ""}
+	case task.Failed[E]:
+		beamTaskEnd{Kind: 1, Reason: ""}
+	case task.Defected as d:
+		beamTaskEnd{Kind: 2, Reason: d.Reason}
+	case task.Stopped:
+		beamTaskEnd{Kind: 0, Reason: ""}
+	}
+}
+
+// Address is a typed, copyable handle to an actor's mailbox supporting fire-and-forget Send and synchronous/deferred Ask.
+type Address[M] {
+	p    peer,
+	send func(msg M) fails Stopped,
+	step func(msg M) fails Stopped,
+} implements Target
+
+func asPeer[M](a Address[M]) peer { a.p }
+
+// Send enqueues msg onto the mailbox of a without waiting for its step to run, failing Stopped if a has already stopped.
+func Send[M](a Address[M], msg M) fails Stopped {
+	try a.send(msg)
+}
+
+// Ask delivers the message built by makeRequest to a and awaits its reply, distinguishing Stopped, forgotten or crashed replies (NoReply), and typed errors E.
+func Ask[M, T, E](a Address[M], makeRequest own func(r Reply[T, E]) M) T fails Stopped | NoReply | E needs time.Scheduler {
+	if a.p.ended() {
+		return Stopped
+	}
+	let r = newReply[T, E]()
+	let stepOk = stepAsk(a.step, makeRequest(r))
+	if !stepOk {
+		match sync.Peek(r.slot) {
+		case option.Some[replyOutcome[T, E]] as got:
+			return try unwrapReply[T, E](got.Value)
+		case option.None:
+			if a.p.ended() {
+				if a.p.abnormal() {
+					return NoReply
+				}
+				return Stopped
+			}
+			return NoReply
+		}
+	}
+	match sync.Peek(r.slot) {
+	case option.Some[replyOutcome[T, E]] as got:
+		try unwrapReply[T, E](got.Value)
+	case option.None:
+		if !r.deferred.Get() {
+			return NoReply
+		}
+		a.p.onEnd(func() {
+			let _ = sync.Complete(r.slot, replyClosed)
+		}) catch {
+		case Stopped:
+			let _ = sync.Complete(r.slot, replyClosed)
+		}
+		try unwrapReply[T, E](sync.Wait(r.slot))
+	}
+}
+
+// AskForgottenReplyIsNoReply: an Ask whose step returns without Respond,
+// Fail or Defer fails NoReply at once instead of waiting for a reply that
+// never comes.
+test AskForgottenReplyIsNoReply {
+	with context { time.Scheduler: time.NewManual(0) } {
+		assert forgottenReply()
+	}
+}
+
+func forgottenReply() bool needs time.Scheduler {
+	let pr = Start(0, 1, func(s int, r Reply[int, NoReply]) Next[int] {
+		let _ = r
+		Continue[int]{State: s}
+	})
+	let mut sawNoReply = false
+	let _ = Ask[Reply[int, NoReply], int, NoReply](Addr(pr), func(r Reply[int, NoReply]) Reply[int, NoReply] { r }) catch {
+	case NoReply:
+		sawNoReply = true
+		0
+	case _:
+		return false
+	}
+	Stop(pr)
+	sawNoReply
+}
+
+func stepAsk[M](fn func(msg M) fails Stopped, msg M) bool {
+	fn(msg) catch {
+	case Stopped:
+		return false
+	}
+	true
+}
+
+func unwrapReply[T, E](o replyOutcome[T, E]) T fails NoReply | E {
+	match o {
+	case replyOk[T] as ok:
+		ok.Val
+	case replyFail[E] as fl:
+		fl.Err
+	case replyClosed:
+		NoReply
+	}
+}
+
+// Process is a running typed OTP actor created by Start, exposing both its mailbox Address and lifecycle control.
+type Process[M, E] {
+	p     peer,
+	addr  Address[M],
+	stop  func() fails E,
+	drain func() fails E,
+} implements Target
+
+func asPeer[M, E](pr Process[M, E]) peer { pr.p }
+
+// Start spawns an actor from initial state, mailbox capacity, and an OTP-style step handler over M returning Next[S].
+func Start[S, M, E, R](initial S, capacity int, handle own func(s S, msg M) Next[S] fails E needs R) Process[M, E] needs R | time.Scheduler {
+	let spec = LiveMachine[S, M, bool, E, R]{
+		Initial: initial,
+		Step:    func(s S, msg M) machines.Decision[S, bool] fails E needs R defects {
+			let n = try handle(s, msg)
+			match n {
+			case Continue[S] as c:
+				machines.Enter[S]{Next: c.State}
+			case Halt:
+				machines.Done[bool]{Output: true}
+			}
+		},
+		After: func(s S) option.Option[Timeout[M]] {
+			let _ = s
+			option.None
+		},
+		Work: func(s S) option.Option[func(send entry func(e M)) defects] {
+			let _ = s
+			option.None
+		},
+		Exit: func(s S) option.Option[func()] {
+			let _ = s
+			option.None
+		},
+	}
+	let raw = StartLive(spec, capacity, func(o bool) { let _ = o })
+	let p = makeActorPeer(raw)
+	let addr = Address[M]{
+		p:    p,
+		send: func(msg M) fails Stopped {
+			try raw.Send(msg)
+		},
+		step: func(msg M) fails Stopped {
+			let _ = raw.Ask(msg) catch {
+			case Stopped:
+				return Stopped
+			case _:
+				return Stopped
+			}
+		},
+	}
+	Process[M, E]{
+		p:    p,
+		addr: addr,
+		stop: func() fails E {
+			try raw.Stop()
+		},
+		drain: func() fails E {
+			try raw.Drain()
+		},
+	}
+}
+
+// Addr returns the copyable mailbox Address of pr.
+func Addr[M, E](pr Process[M, E]) Address[M] { pr.addr }
+
+// Stop stops admission, waits for pr to end, and surfaces any terminal step failure E.
+func Stop[M, E](pr Process[M, E]) fails E {
+	try pr.stop()
+}
+
+// Drain drains queued signals in order before stopping pr cleanly.
+func Drain[M, E](pr Process[M, E]) fails E {
+	try pr.drain()
+}
+
+type agentMsg[S] {
+	apply func(s S) (S, bool),
+}
+
+// Agent is a mutable-state actor handle supporting synchronous borrow-checked Call updates, asynchronous Cast updates, and consistent Snapshot reads.
+type Agent[S] {
+	p     peer,
+	raw   Actor[S, agentMsg[S], machines.Decision[S, Never]],
+	state func() S,
+} implements Target
+
+func asPeer[S](ag Agent[S]) peer { ag.p }
+
+// StartAgent spawns an Agent initialized to initial with a default buffered mailbox.
+func StartAgent[S](initial S) Agent[S] needs time.Scheduler {
+	StartAgentBuffered(initial, 64)
+}
+
+// StartAgentBuffered spawns an Agent initialized to initial with an explicit mailbox capacity.
+func StartAgentBuffered[S](initial S, capacity int) Agent[S] needs time.Scheduler {
+	let spec = LiveMachine[S, agentMsg[S], Never]{
+		Initial: initial,
+		Step:    func(s S, msg agentMsg[S]) machines.Decision[S, Never] defects {
+			let apply = msg.apply
+			let (next, changed) = apply(s)
+			if changed {
+				machines.Enter[S]{Next: next}
+			} else {
+				machines.Stay[S]{Next: next}
+			}
+		},
+		After: func(s S) option.Option[Timeout[agentMsg[S]]] {
+			let _ = s
+			option.None
+		},
+		Work: func(s S) option.Option[func(send entry func(e agentMsg[S])) defects] {
+			let _ = s
+			option.None
+		},
+		Exit: func(s S) option.Option[func()] {
+			let _ = s
+			option.None
+		},
+	}
+	let raw = StartLive(spec, capacity, func(o Never) {})
+	Agent[S]{
+		p:     makeActorPeer(raw),
+		raw:   raw,
+		state: func() S { raw.State() },
+	}
+}
+
+// Call runs fn inside the agent's serialized loop with a mutable borrow of S; typed failures E preserve prior state and defects fail with NoReply.
+func Call[S, T, E](ag Agent[S], fn own func(s mut S) T fails E) T fails Stopped | NoReply | E {
+	if ag.p.ended() {
+		return Stopped
+	}
+	let slot = sync.NewDeferred[replyOutcome[T, E]]()
+	let ran = sync.NewRef(false)
+	let msg = agentMsg[S]{
+		apply: func(s S) (S, bool) {
+			ran.Set(true)
+			let mut cur = s
+			let out = fn(&cur) catch {
+			case err:
+				let _ = sync.Complete(slot, replyFail[E]{Err: err})
+				return (s, false)
+			}
+			let _ = sync.Complete(slot, replyOk[T]{Val: out})
+			(cur, true)
+		},
+	}
+	let _ = ag.raw.Ask(msg) catch {
+	case Stopped:
+		match sync.Peek(slot) {
+		case option.Some[replyOutcome[T, E]] as got:
+			return try unwrapReply[T, E](got.Value)
+		case option.None:
+			if ran.Get() {
+				return NoReply
+			}
+			return Stopped
+		}
+	}
+	match sync.Peek(slot) {
+	case option.Some[replyOutcome[T, E]] as got:
+		try unwrapReply[T, E](got.Value)
+	case option.None:
+		NoReply
+	}
+}
+
+// callProbeErr is the typed failure of the Call test's callback.
+type callProbeErr { Code int }
+
+// callBox is the mutable agent state of the Call test.
+type callBox { Count int }
+
+// AgentCallErrorKeepsPriorState: when a Call callback returns a typed
+// failure, the agent keeps the state committed before the call, and a
+// Call that returns commits its update.
+test AgentCallErrorKeepsPriorState {
+	with context { time.Scheduler: time.NewManual(0) } {
+		assert callErrorKeeps()
+	}
+}
+
+func callErrorKeeps() bool needs time.Scheduler {
+	let ag = StartAgent(callBox{Count: 15})
+	let mut sawErr = false
+	let _ = Call(ag, func(s mut callBox) int fails callProbeErr {
+		s.Count = 999
+		return callProbeErr{Code: 9}
+	}) catch {
+	case callProbeErr as e:
+		sawErr = e.Code == 9
+		0
+	case _:
+		return false
+	}
+	let kept = Snapshot(ag).Count
+	let v = Call(ag, func(s mut callBox) int {
+		s.Count = s.Count + 2
+		s.Count
+	}) catch {
+	case _:
+		return false
+	}
+	let committed = Snapshot(ag).Count
+	HaltAgent(ag)
+	sawErr && kept == 15 && v == 17 && committed == 17
+}
+
+// Cast enqueues a non-blocking state update fn onto ag without waiting for its execution.
+func Cast[S](ag Agent[S], fn own func(s mut S)) fails Stopped {
+	let msg = agentMsg[S]{
+		apply: func(s S) (S, bool) {
+			let mut cur = s
+			fn(&cur)
+			(cur, true)
+		},
+	}
+	try ag.raw.Send(msg)
+}
+
+// Snapshot returns the most recently committed state held by ag.
+func Snapshot[S](ag Agent[S]) S { ag.state() }
+
+// HaltAgent cleanly stops ag and waits for it to terminate.
+func HaltAgent[S](ag Agent[S]) {
+	ag.raw.Stop()
+}
+
+// PeerEnded reports whether target has terminated.
+func PeerEnded(t Target) bool {
+	t.asPeer().ended()
+}
+
+// PeerExit waits until target ends and reports whether it ended normally or abnormally.
+func PeerExit(t Target) ExitReason {
+	t.asPeer().waitExit()
+}
+
+// StopPeer requests termination of target and waits until it has stopped.
+// It never fails and never raises: a target that ended by a defect before
+// the stop keeps it as its exit (PeerExit reads it as AbnormalExit), and
+// the caller goes on.
+func StopPeer(t Target) {
+	t.asPeer().stop()
+}
+
+// OnPeerEnd registers a callback to run once target has ended.
+func OnPeerEnd(t Target, fn own func()) fails Stopped {
+	try t.asPeer().onEnd(fn)
+}
+
+// LinkHandle identifies an established bidirectional link and allows detaching it with Unlink.
+type LinkHandle {
+	unlinked sync.Ref[bool],
+}
+
+// Link establishes a lightweight bidirectional abnormal-exit link between a and b: if either exits with Failed or Defected (including an already-failed peer), the live peer is terminated abnormally.
+func Link(a Target, b Target) LinkHandle {
+	let pa = a.asPeer()
+	let pb = b.asPeer()
+	let unlinked = sync.NewRef(false)
+	if samePeer(pa, pb) {
+		return LinkHandle{unlinked: unlinked}
+	}
+	wireLink(pa, pb, unlinked)
+	wireLink(pb, pa, unlinked)
+	LinkHandle{unlinked: unlinked}
+}
+
+func samePeer(a peer, b peer) bool {
+	sync.Modify(linkProbeMu, func(v bool) (bool, bool) {
+		a.tag.Set(true)
+		let same = b.tag.Get()
+		a.tag.Set(false)
+		(same, v)
+	})
+}
+
+func wireLink(src peer, dst peer, unlinked sync.Ref[bool]) {
+	dst.onFeed(func() defects {
+		if unlinked.Get() {
+			return
+		}
+		match src.waitExit() {
+		case AbnormalExit:
+			if !unlinked.Get() {
+				die LinkedExit
+			}
+		case NormalExit:
+			let _ = 0
+		}
+	}) catch {
+	case Stopped:
+		let _ = 0
+	}
+}
+
+// Unlink breaks a bidirectional link so subsequent abnormal termination of either peer does not terminate the other.
+func Unlink(h LinkHandle) {
+	h.unlinked.Set(true)
+}
+
+// linkProbeErr is the typed failure of a link test worker's crash.
+type linkProbeErr { Code int }
+
+// linkMsg is the message of a link test worker: crash with a typed
+// failure, halt normally, or answer a ping with the worker's name.
+type linkMsg =
+	| LinkCrash{}
+	| LinkHalt{}
+	| LinkPing{Reply Reply[string, linkProbeErr]}
+
+// linkWorker starts a worker that answers LinkPing with name.
+func linkWorker(name string) Process[linkMsg, linkProbeErr] needs time.Scheduler {
+	Start(true, 16, func(s bool, msg linkMsg) Next[bool] fails linkProbeErr {
+		match msg {
+		case LinkCrash:
+			return linkProbeErr{Code: 1}
+		case LinkHalt:
+			Halt
+		case LinkPing as r:
+			Respond(r.Reply, name)
+			Continue[bool]{State: s}
+		}
+	})
+}
+
+// pingName asks pr and reports whether it answered name.
+func pingName(pr Process[linkMsg, linkProbeErr], name string) bool needs time.Scheduler {
+	let got = Ask[linkMsg, string, linkProbeErr](Addr(pr), func(r Reply[string, linkProbeErr]) linkMsg { LinkPing{Reply: r} }) catch {
+	case _:
+		return false
+	}
+	got == name
+}
+
+// LinkIgnoresNormalExit: a linked peer that halts normally does not
+// terminate the live peer; only an abnormal exit fires the link.
+test LinkIgnoresNormalExit {
+	let clk = time.NewManual(0)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		assert linkNormalExit(clk)
+	}
+}
+
+func linkNormalExit(clk time.Manual) bool needs time.Scheduler {
+	let src = linkWorker("src")
+	let peer = linkWorker("peer")
+	let _ = Link(src, peer)
+	Send(Addr(src), LinkHalt) catch {
+	case Stopped:
+		return false
+	}
+	let _ = PeerExit(src)
+	clk.Advance(0s)
+	let alive = pingName(peer, "peer")
+	StopPeer(peer)
+	alive
+}
+
+// UnlinkStopsLinkedExit: after Unlink, a peer's abnormal exit does not
+// terminate the peer the link was cut from, while a still-linked peer
+// does die of it.
+test UnlinkStopsLinkedExit {
+	with context { time.Scheduler: time.NewManual(0) } {
+		assert unlinkDetaches()
+	}
+}
+
+func unlinkDetaches() bool needs time.Scheduler {
+	let a = linkWorker("a")
+	let b = linkWorker("b")
+	let c = linkWorker("c")
+	let h = Link(a, c)
+	Unlink(h)
+	let _ = Link(a, b)
+	Send(Addr(a), LinkCrash) catch {
+	case Stopped:
+		return false
+	}
+	let e1 = PeerExit(a)
+	let e2 = PeerExit(b)
+	let cAlive = pingName(c, "c")
+	StopPeer(c)
+	match (e1, e2) {
+	case (AbnormalExit, AbnormalExit):
+		cAlive
+	case (_, _):
+		false
+	}
+}

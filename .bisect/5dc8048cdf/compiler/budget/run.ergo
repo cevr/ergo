@@ -1,0 +1,227 @@
+import exec
+import filepath
+import fs
+import fstest
+import option
+import slices
+import strconv
+
+// peakScript runs in the command's scope: it runs the command, then
+// writes the scope's memory peak and its count of OOM kills to the file
+// $1 names, one a line, and exits with the command's code (128 plus the
+// signal for one a signal ended, as Run's). The kill count, not the exit
+// code, says whether the cap killed: a shell that runs the killed process
+// exits 1.
+let peakScript = "p=$1; shift; \"$@\"; rc=$?; c=\"/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)\"; { cat \"$c/memory.peak\"; awk '$1 == \"oom_kill\" { print $2 }' \"$c/memory.events\"; } > \"$p\" 2>/dev/null; exit $rc"
+
+// peakScratchPath is where the scope's shell writes the run's peak: a
+// file in the budget's folder named by the grant, so two runs at once
+// never share one. The Go run uses a temporary file; fs.Files cannot make
+// one, and the state folder is the budget's own and is already there.
+func peakScratchPath(cfg Config, id string) string {
+	filepath.Join([]string{cfg.State, "peak." + id})
+}
+
+// Run takes req's grant from s, runs argv in it, and gives the exit
+// status: `ergo budget -- <cmd>`. With scopes, the command runs in a
+// systemd scope of the budget's slice, its CPUQuota the grant's width (so
+// the command's whole process tree, however many threads it starts, runs
+// at most width cores, not just one Go process's GOMAXPROCS), capped at
+// the grant's charge and, tighter, at its ceiling, and its peak measured:
+// the scope's shell writes the cgroup's memory.peak after the command.
+// The grant is released and the kept peak (KeptPeak) recorded under the
+// request's key, the larger of the two, so the command's next take
+// reserves it. Without scopes the command runs as it is, and a ceiling is
+// an error: the status 1 names a run that never started, 2 an empty argv,
+// 127 a command that could not start, and the command's own status
+// otherwise.
+//
+// Stated differences from internal/budget/run_unix.go: this twin has no
+// lent grant (P1's Grant carries none), so every take is a take; it has
+// no process capability, so a request without a Key gets CommandKey(argv,
+// "") rather than one made with the working folder, and a scope's peak
+// with no peak file falls back to 0 rather than the command's rusage; the
+// command's streams are this process's (Inherit), where Go's are the
+// writers the caller passes; and a Peak that could not be written is
+// dropped silently, as Go's record is.
+func Run(s Store, req Request, argv []string, scopes bool) int needs exec.Runner | fs.Files | fs.Writes {
+	if argv.Len() == 0 {
+		return 2
+	}
+	let r = if req.Key == "" { Request{..req, Key: CommandKey(argv, "")} } else { req }
+	let g = Take(s, r) catch {
+	case NotYet, StoreError:
+		return 1
+	}
+	let mut run = argv
+	let mut peakFile = ""
+	if scopes {
+		let slice = SliceName(s.Cfg.State)
+		let mut props = []string{"CPUQuota=" + CPUQuota(s.Cfg.Cores)}
+		let mut scope = []string{"systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=" + slice, "-p", "CPUQuota=" + CPUQuota(g.Width)}
+		if g.Memory > uint64(0) || g.Cap > uint64(0) {
+			scope = scope.Append("-p")
+			scope = scope.Append("OOMPolicy=continue")
+		}
+		if g.Cap > uint64(0) {
+			scope = scope.Append("-p")
+			scope = scope.Append("MemoryMax=" + strconv.FormatUint(g.Cap, 10))
+			scope = scope.Append("-p")
+			scope = scope.Append("MemorySwapMax=0")
+		}
+		if g.Memory > uint64(0) {
+			peakFile = peakScratchPath(s.Cfg, g.ID)
+			props = props.Append("MemoryMax=" + strconv.FormatUint(s.Cfg.Memory, 10))
+			props = props.Append("MemorySwapMax=0")
+			for a in []string{"sh", "-c", peakScript, "sh", peakFile} {
+				scope = scope.Append(a)
+			}
+		}
+		// The slice is capped at the budget, so the real use of all the
+		// budget's commands never passes it; a denied or failed set-property
+		// is dropped, as Go drops it.
+		let mut setProps = []string{"--user", "set-property", "--runtime", slice}
+		for p in props {
+			setProps = setProps.Append(p)
+		}
+		exec.Runner.Run(exec.New("systemctl", setProps)) catch {
+		case exec.NotFound | exec.Denied | exec.Failed:
+		}
+		run = slices.Concat(scope, argv)
+	} else if r.Ceiling > uint64(0) {
+		Release(g) catch {
+		case StoreError:
+		}
+		return 1
+	}
+	let mut cmd = exec.New(run[0], run[1:run.Len()]).WithEnvFrom(exec.Runner.Env()).WithEnv("GOMAXPROCS", strconv.FormatUint(uint64(g.Width), 10))
+	let (envKey, envVal) = cutHalf(GrantEnvLine(g.Width, g.ID), "=")
+	cmd = cmd.WithEnv(envKey, envVal)
+	let p = exec.Runner.Start(cmd, exec.Streams{Stdout: exec.Inherit, Stderr: exec.Inherit}) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		Release(g) catch {
+		case StoreError:
+		}
+		return 127
+	}
+	let code = p.Wait()
+	let (peak, scopedKilled) = if peakFile == "" { (uint64(0), false) } else { readPeakFile(peakFile) }
+	if peakFile != "" {
+		fs.Writes.Remove(peakFile) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+		}
+	}
+	let mut killed = scopedKilled
+	if peak == uint64(0) {
+		killed = code == 128+9
+	}
+	// A hard ceiling does not grow: keep the observed peak, not a larger
+	// estimate meant to raise a learned cap on the next run.
+	let growthCap = if g.Cap == r.Ceiling { uint64(0) } else { g.Cap }
+	let kept = KeptPeak(growthCap, uint32(code), killed, peak)
+	if kept > uint64(0) && r.Key != "" {
+		recordPeak(s.Cfg, r.Key, kept)
+	}
+	Release(g) catch {
+	case StoreError:
+	}
+	code
+}
+
+// readPeakFile reads what the scope's shell wrote: the scope's memory
+// peak and whether an OOM kill ended a process in it.
+func readPeakFile(path string) (uint64, bool) needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (uint64(0), false)
+	}
+	ParsePeakText(text)
+}
+
+// recordPeak keeps peak under key while it is the larger, as Go's record
+// does: the command's next take charges from it.
+func recordPeak(cfg Config, key string, peak uint64) needs fs.Files | fs.Writes {
+	let path = peaksJSONPath(cfg)
+	let mut peaks = Map[string, uint64]{}
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		""
+	case fs.Denied | fs.Failed:
+		return
+	}
+	if text != "" {
+		peaks = DecodePeaksJSON(text) catch {
+		case BudgetError:
+			return
+		}
+	}
+	let old = match peaks.Get(key) {
+	case option.Some[uint64] as v:
+		v.Value
+	case option.None:
+		uint64(0)
+	}
+	if peak > old {
+		peaks[key] = peak
+		fs.Writes.WriteFile(path, EncodePeaksJSON(peaks)) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+		}
+	}
+}
+
+// RunPrefixesTheScopeAndKeepsTheExit: a run whose budget has memory runs
+// the command in a systemd-run scope under the budget's slice, the grant's
+// width for its CPUQuota, then the scope's peak shell with the grant's
+// peak file, then the command's own words unchanged; it gives the exit
+// status the runner answers, and the grant is released after (the state
+// holds nobody). The drawn code is folded to a status 0 to 255, the one
+// the Script recorded for exactly that command, so an argument list with
+// the command before the scope is no command the script knows.
+law RunPrefixesTheScopeAndKeepsTheExit(width uint32, code int) {
+	let w = width%uint32(8) + uint32(1)
+	let st = (code%256 + 256) % 256
+	let cfg = Config{
+		Path:          "",
+		Cores:         uint32(8),
+		Memory:        uint64(4) * gibBytes,
+		DefaultMemory: uint64(1) * gibBytes,
+		Share:         uint32(4),
+		Backfill:      uint32(4),
+		State:         "/budget-state",
+		Log:           "",
+	}
+	let argv = []string{"go", "test", "./..."}
+	let slice = SliceName(cfg.State)
+	// A fresh store gives its first take the ticket 0, so its id is e0.
+	let peakFile = peakScratchPath(cfg, "e0")
+	let mut args = []string{"--user", "--scope", "--quiet", "--collect", "--slice=" + slice, "-p", "CPUQuota=" + CPUQuota(w), "-p", "OOMPolicy=continue", "sh", "-c", peakScript, "sh", peakFile}
+	for a in argv {
+		args = args.Append(a)
+	}
+	let mut results = Map[string, exec.Result]{}
+	results[exec.Key(exec.New("systemd-run", args))] = exec.Result{Status: st, Stdout: "", Stderr: ""}
+	let req = Request{Width: w, Crit: false, Lane: "law", Memory: uint64(0), Ceiling: uint64(0), Key: ""}
+	let mem = fstest.NewMemory()
+	with context {
+		exec.Runner: exec.Script{Results: results},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+	} {
+		let s = Open(cfg) catch {
+		case StoreError:
+			return false
+		}
+		if Run(s, req, argv, true) != st {
+			return false
+		}
+		let text = fs.Files.ReadFile(stateJSONPath(cfg)) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		let after = DecodeStateJSON(text) catch {
+		case BudgetError:
+			return false
+		}
+		after.Holders.Len() == 0 && after.Waiters.Len() == 0
+	}
+}

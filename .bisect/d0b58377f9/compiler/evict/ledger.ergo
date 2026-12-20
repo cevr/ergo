@@ -1,0 +1,219 @@
+import filepath
+import option
+import slices
+import strconv
+import strings
+import sync
+
+// The size ledger, Root/store.size, keeps the store's size without a walk
+// per write (Go's internal/store writes and reads the same file): its
+// first line is "=BYTES FLOOR", the size the last eviction measured and,
+// when that eviction ended over the cap with every entry live, that size
+// again as the floor; each write appends "+BYTES". A write whose sum
+// passes the cap and the floor runs an eviction under the claim of
+// Root/store.lock (taken without waiting: a store another process of
+// either tool is evicting is left to it), which measures the root, evicts
+// and starts the ledger again.
+
+let ledgerName = "store.size"
+
+let claimName = "store.lock"
+
+let ledgerLines = uint32(4096)
+
+// Said is what a writer's eviction has to say, once: the store over its
+// cap with only live entries left, or a cap that is no size.
+type Said = OverCap | BadCap
+
+// SaidText is s as the line the tool prints.
+func SaidText(s Said) string {
+	match s {
+	case OverCap as o:
+		OverCapText(o)
+	case BadCap as b:
+		CapText(b)
+	}
+}
+
+// SaidJSON is s as the tool prints it under --json: an OverCap as its
+// JSON object, a refused cap as its line.
+func SaidJSON(s Said) string {
+	match s {
+	case OverCap as o:
+		OverCapJSON(o)
+	case BadCap as b:
+		CapText(b)
+	}
+}
+
+// Store is the store a writer writes: its disk, root ("" keeps no ledger
+// and evicts nothing) and cap, and what its evictions have to say.
+type Store { disk Disk, root string, cap int64, bad option.Option[BadCap], said sync.Ref[[]Said] }
+
+// Open is the store at root on disk under the cap capValue names (the
+// value of CapVariable).
+func Open(disk Disk, root string, capValue string) Store {
+	let mut bad option.Option[BadCap] = option.None
+	let cap = Cap(capValue) catch {
+	case BadCap as b:
+		bad = option.Some[BadCap]{b}
+		DefaultCap
+	}
+	Store{disk: disk, root: root, cap: cap, bad: bad, said: sync.NewRef[[]Said]([]Said{})}
+}
+
+// Off is the store of a writer that keeps no store.
+func Off() Store { Open(NewMemoryDisk(), "", "") }
+
+// Root is s's root.
+func Root(s Store) string { s.root }
+
+// Drain is what s's evictions said since the last Drain.
+func Drain(s Store) []Said {
+	let out = s.said.Get()
+	s.said.Set([]Said{})
+	out
+}
+
+func say(s Store, x Said) { s.said.Set(s.said.Get().Append(x)) }
+
+// Wrote records that a write of n bytes went into s and, when that takes
+// the store over its cap, runs the eviction. It never fails the write: a
+// ledger it cannot keep only delays the next measurement. The check reads
+// the ledger only: one append and one read of Root/store.size.
+func Wrote(s Store, n int64) {
+	if s.root == "" || n <= int64(0) {
+		return
+	}
+	match s.bad {
+	case option.Some{b}:
+		say(s, b)
+	case option.None:
+	}
+	let path = filepath.Join([]string{s.root, ledgerName})
+	s.disk.Append(path, "+\(n)\n") catch { case Unread: return }
+	let text = s.disk.Read(path) catch { case Unread: return }
+	let l = readLedger(text)
+	if l.measured && (l.size <= s.cap || l.floor > int64(0) && l.size <= l.floor+s.cap/int64(16)) {
+		if l.lines > ledgerLines {
+			withClaim(s, func() {
+				s.disk.Replace(path, "=\(l.size) \(l.floor)\n") catch { case Unread: }
+			})
+		}
+		return
+	}
+	withClaim(s, func() {
+		let _ = Run(s)
+	})
+}
+
+// WritersLoseNoLiveEntry: two writers of one seeded store over its cap,
+// one holding the claim (another process mid-eviction): the other's
+// write evicts nothing and loses no entry; once the claim is free its
+// write evicts, keeping every live and held entry, and the ledger starts
+// again from the measured size. The claim is a flock, one per open file
+// description, so two writers of one process exclude each other as two
+// processes do (runtime/v1 TestFSLockFileLocksAFolder is the two-process
+// check of the lock itself).
+law WritersLoseNoLiveEntry(seed uint64) {
+	let m = seededStore(seed)
+	let s = Open(m.disk, m.root, "\(m.cap)")
+	// The running tool is a process holding its record, as Go's Register.
+	let record = m.root + "/heads/" + Tag(m.self.Identity) + ".json"
+	let text = HeadRecordText(m.self, Item{Name: "", Dir: false, Regular: false, Size: int64(0), MTime: int64(0), Dev: uint64(0), Ino: uint64(0)})
+	PutFile(m.disk, record, int64(text.Len()), text, int64(1), uint64(0))
+	Hold(m.disk, record)
+	let before = Paths(m.disk)
+	Hold(m.disk, m.root+"/"+claimName)
+	Wrote(s, int64(1))
+	let untouched = Paths(m.disk).Len() == before.Len()+1
+	Free(m.disk, m.root+"/"+claimName)
+	Wrote(s, int64(1))
+	let kept = slices.All(m.entries, func(e modelEntry) bool { !(e.live || e.held) || present(m.disk, e.path) })
+	let l = readLedger(m.disk.Read(m.root + "/" + ledgerName) catch { case Unread: "" })
+	untouched && kept && l.measured && l.lines == uint32(1)
+}
+
+// Run is the eviction of s to its cap, as a write over the cap runs it,
+// against the heads of its root: it starts the ledger again and says
+// OverCap once per eviction that ends over the cap with a floor unset.
+func Run(s Store) Result {
+	let path = filepath.Join([]string{s.root, ledgerName})
+	let text = s.disk.Read(path) catch { case Unread: "" }
+	let before = readLedger(text)
+	let r = Evict(s.disk, s.root, LoadHeads(s.disk, s.root, []Head{}), s.cap)
+	let mut floor = int64(0)
+	match r.Over {
+	case option.Some{o}:
+		floor = r.After
+		if before.floor == int64(0) {
+			say(s, o)
+		}
+	case option.None:
+	}
+	s.disk.Replace(path, "=\(r.After) \(floor)\n") catch { case Unread: }
+	r
+}
+
+// withClaim runs fn while this process holds the root's eviction claim,
+// taken without waiting; when another process holds it, fn does not run.
+func withClaim(s Store, fn func()) {
+	match s.disk.Lock(filepath.Join([]string{s.root, claimName})) {
+	case option.Some{h}:
+		fn()
+		s.disk.Unlock(h)
+	case option.None:
+	}
+}
+
+type ledger { measured bool, size int64, floor int64, lines uint32 }
+
+func readLedger(text string) ledger {
+	let mut l = ledger{measured: false, size: int64(0), floor: int64(0), lines: uint32(0)}
+	for i, line in strings.Split(text, "\n") {
+		if line == "" {
+			continue
+		}
+		l.lines = l.lines + uint32(1)
+		if i == 0 && strings.HasPrefix(line, "=") {
+			let f = strings.Fields(line[1:line.Len()])
+			if f.Len() == 2 {
+				let size = strconv.ParseInt(f[0], 10, 64) catch {
+				case strconv.Malformed | strconv.OutOfRange:
+					continue
+				}
+				let floor = strconv.ParseInt(f[1], 10, 64) catch {
+				case strconv.Malformed | strconv.OutOfRange:
+					continue
+				}
+				l.measured = true
+				l.size = size
+				l.floor = floor
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "+") {
+			let n = strconv.ParseInt(line[1:line.Len()], 10, 64) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				continue
+			}
+			l.size = l.size + n
+		}
+	}
+	l
+}
+
+// LedgerSumsItsWrites: a ledger of a measured line and appended writes
+// reads as their sum with the line's floor; a torn first line is a store
+// never measured.
+law LedgerSumsItsWrites(size uint32, floor uint32, writes []uint16) {
+	let mut text = "=\(size) \(floor)\n"
+	let mut sum = int64(size)
+	for w in writes {
+		text = text + "+\(w)\n"
+		sum = sum + int64(w)
+	}
+	let l = readLedger(text)
+	let torn = readLedger("=\(size)\n+1\n")
+	l.measured && l.size == sum && l.floor == int64(floor) && l.lines == uint32(writes.Len()+1) && !torn.measured
+}

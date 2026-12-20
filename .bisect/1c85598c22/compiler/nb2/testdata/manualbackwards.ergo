@@ -1,0 +1,11 @@
+// manualbackwards: an Advance of a time.Manual by a negative duration is
+// the Go route's defect (time never falls), on every tier (wf10
+// NB2-FRONT-POLY r4).
+import time
+
+func Main(argc int) int {
+	let m = time.NewManual(int64(0))
+	m.Advance(duration(int64(argc) * int64(1000)))
+	m.Advance(duration(int64(-argc)))
+	int(m.Sleepers())
+}

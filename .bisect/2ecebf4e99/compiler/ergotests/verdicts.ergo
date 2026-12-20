@@ -1,0 +1,347 @@
+// Package ergotests is the self-hosted test runner's pure verdict
+// accounting. It is the Ergo twin of scripts/ergotests/verdicts.go and the
+// prelude member-law crediting of scripts/ergotests/stdlaws.go, which stay
+// the reference until the runner swaps to Ergo.
+
+import option
+import rand
+import slices
+import strings
+
+// VerdictStatus is an obligation's verdict, as internal/stage0/eval's
+// Status names it.
+type VerdictStatus = VPassed{} | VRefuted{} | VDefect{} | VIncomplete{} | VSkipped{} | VNative{} | VNotRun{}
+
+// ObligationResult is one obligation's report name and verdict.
+type ObligationResult {
+	Name   string,
+	Status VerdictStatus,
+}
+
+// VerdictBook holds, over a run of several packages, each declared law and
+// the statuses its results gave it, so that a law no run judged is named,
+// never passed by silence.
+type VerdictBook {
+	declared    Map[string, string],
+	got         Map[string, []VerdictStatus],
+	unqualified Map[string, string],
+}
+
+// NewVerdictBook is an empty VerdictBook.
+func NewVerdictBook() VerdictBook {
+	VerdictBook{declared: Map[string, string]{}, got: Map[string, []VerdictStatus]{}, unqualified: Map[string, string]{}}
+}
+
+// lawOf is the law an obligation's name runs: "law L", "law L for P" or
+// "law L under S" run L.
+func lawOf(name string) (string, bool) {
+	if !strings.HasPrefix(name, "law ") {
+		return ("", false)
+	}
+	let rest = strings.TrimPrefix(name, "law ")
+	let i = strings.Index(rest, " ")
+	let title = if i < 0 { rest } else { rest.Slice(0, i) }
+	(title, title != "")
+}
+
+// cutFirst splits s at its first sep when it has one.
+func cutFirst(s string, sep string) (string, string, bool) {
+	let i = strings.Index(s, sep)
+	if i < 0 {
+		return ("", "", false)
+	}
+	(s.Slice(0, i), s.Slice(i+sep.Len(), s.Len()), true)
+}
+
+// verdictStatusText is s as internal/stage0/eval prints it.
+func verdictStatusText(s VerdictStatus) string {
+	match s {
+	case VPassed:
+		"passed"
+	case VRefuted:
+		"refuted"
+	case VDefect:
+		"defect"
+	case VIncomplete:
+		"incomplete"
+	case VSkipped:
+		"skipped"
+	case VNative:
+		"native"
+	case VNotRun:
+		"not run"
+	}
+}
+
+// WithLicences is results with lic added, less the property run's skip of
+// each law a licence run judged: that skip only says the licence run
+// decides it, so it is no verdict of its own.
+func WithLicences(results []ObligationResult, lic []ObligationResult) []ObligationResult {
+	let mut judged = Map[string, bool]{}
+	for r in lic {
+		judged[r.Name] = true
+		let (title, ok) = lawOf(r.Name)
+		if ok {
+			judged["law "+title] = true
+		}
+	}
+	let mut out = []ObligationResult{}
+	for r in results {
+		if r.Status == VSkipped && judged.Get(r.Name) != option.None {
+			continue
+		}
+		out = out.Append(r)
+	}
+	for r in lic {
+		out = out.Append(r)
+	}
+	out
+}
+
+// isPreludePath reports whether p is the prelude package's path.
+func isPreludePath(p string) bool {
+	p == "prelude" || strings.HasSuffix(p, "/prelude")
+}
+
+// appendGot appends status to key's verdicts in b.
+func appendGot(b mut VerdictBook, key string, status VerdictStatus) {
+	let mut sts = []VerdictStatus{}
+	match b.got.Get(key) {
+	case option.Some{Value: have}:
+		sts = have
+	case option.None:
+	}
+	b.got = b.got.Put(key, sts.Append(status))
+}
+
+// AddPackage records pkgPath's own declared law titles (T.L for a member
+// law of T, else L), pkgName's package name, and the results of its run. A
+// result named "law q.T.L" ran a member law another package q declares, in
+// a provider package; it counts for every declared q's T.L. An unqualified
+// member law T.L run in a package that declares no T.L of its own counts
+// for the prelude's T.L when the prelude declares one.
+func AddPackage(b mut VerdictBook, pkgPath string, pkgName string, laws []string, results []ObligationResult) {
+	for title in laws {
+		b.declared = b.declared.Put(pkgPath+" "+title, pkgName)
+		if isPreludePath(pkgPath) && strings.Contains(title, ".") {
+			b.unqualified = b.unqualified.Put(title, pkgPath)
+		}
+	}
+	for r in results {
+		let (title, ok) = lawOf(r.Name)
+		if !ok {
+			continue
+		}
+		let (q, member, split) = cutFirst(title, ".")
+		if split && strings.Contains(member, ".") {
+			Credit(b, q, member, r.Status)
+			continue
+		}
+		if split && CreditPreludeUnqualified(b, pkgPath, title, r.Status) {
+			continue
+		}
+		appendGot(b, pkgPath+" "+title, r.Status)
+	}
+}
+
+// Credit credits status to every declared law of package name q whose
+// title is law (T.L), as a provider's "law q.T.L" result names it.
+func Credit(b mut VerdictBook, q string, title string, status VerdictStatus) {
+	let mut keys = []string{}
+	for key, name in b.declared {
+		if name == q && strings.HasSuffix(key, " "+title) {
+			keys = keys.Append(key)
+		}
+	}
+	for key in keys {
+		appendGot(b, key, status)
+	}
+}
+
+// CreditPreludeUnqualified credits status to the prelude's declared member
+// law T.L from provider pkg, when pkg declares no T.L of its own and the
+// prelude declares one. It reports whether it credited.
+func CreditPreludeUnqualified(b mut VerdictBook, pkg string, title string, status VerdictStatus) bool {
+	if !strings.Contains(title, ".") || b.declared.Get(pkg+" "+title) != option.None {
+		return false
+	}
+	match b.unqualified.Get(title) {
+	case option.Some{Value: decl}:
+		appendGot(b, decl+" "+title, status)
+		true
+	case option.None:
+		false
+	}
+}
+
+// gotOf is key's verdicts in b, empty when no result gave one.
+func gotOf(b VerdictBook, key string) []VerdictStatus {
+	match b.got.Get(key) {
+	case option.Some{Value: st}:
+		st
+	case option.None:
+		[]VerdictStatus{}
+	}
+}
+
+// hasDecided reports whether st has a verdict from the evaluated tier.
+func hasDecided(st []VerdictStatus) bool {
+	for s in st {
+		if s == VPassed || s == VRefuted || s == VDefect {
+			return true
+		}
+	}
+	false
+}
+
+// Report names each declared law with no verdict at all, which fails the
+// run, and each the evaluated tier only skipped or cut short, which it
+// lists. It returns the lines, without trailing newlines, and whether
+// every law has a verdict.
+func Report(b VerdictBook) ([]string, bool) {
+	let mut keys = []string{}
+	for k, _ in b.declared {
+		keys = keys.Append(k)
+	}
+	let sorted = slices.Sort(keys)
+	let mut lines = []string{}
+	let mut none = 0
+	let mut open = 0
+	for k in sorted {
+		let st = gotOf(b, k)
+		if st.Len() == 0 {
+			none = none + 1
+			lines = lines.Append("FAIL " + k + " has no verdict: no run ran it or refuted it")
+		} else if !hasDecided(st) {
+			open = open + 1
+			lines = lines.Append("no verdict from the evaluated tier: " + k + " (" + verdictStatusText(st[0]) + ")")
+		}
+	}
+	lines = lines.Append("laws: \(sorted.Len()); with no verdict: \(none); with no verdict from the evaluated tier: \(open)")
+	(lines, none == 0)
+}
+
+// statusAt is the k-th VerdictStatus in union order.
+func statusAt(k int) VerdictStatus {
+	let p = k % 7
+	if p == 0 {
+		return VPassed
+	}
+	if p == 1 {
+		return VRefuted
+	}
+	if p == 2 {
+		return VDefect
+	}
+	if p == 3 {
+		return VIncomplete
+	}
+	if p == 4 {
+		return VSkipped
+	}
+	if p == 5 {
+		return VNative
+	}
+	VNotRun
+}
+
+// isOpenStatus reports whether s alone gives no verdict from the evaluated
+// tier.
+func isOpenStatus(s VerdictStatus) bool {
+	!(s == VPassed || s == VRefuted || s == VDefect)
+}
+
+// ErgotestsVerdictBookLaw: WithLicences drops a skipped placeholder a
+// licence run judged and appends the licence results; a provider's
+// "law q.T.L" credits the declaring package q's T.L; an unqualified member
+// law T.L credits the prelude only when the provider declares no T.L of its
+// own; and Report sorts the declared laws and counts no verdict and open
+// ones over drawn multi-package declarations and result streams.
+law ErgotestsVerdictBookLaw(seed uint64) {
+	let mut m = rand.SplitMix(seed)
+	let skipResults = []ObligationResult{
+		ObligationResult{Name: "law L1", Status: VSkipped},
+		ObligationResult{Name: "TestKept", Status: VPassed},
+		ObligationResult{Name: "law L2 for P", Status: VSkipped},
+		ObligationResult{Name: "law L3", Status: VRefuted},
+		ObligationResult{Name: "law L4", Status: VSkipped},
+	}
+	let lic = []ObligationResult{
+		ObligationResult{Name: "law L1", Status: VPassed},
+		ObligationResult{Name: "law L2 for Q", Status: VPassed},
+		ObligationResult{Name: "law L4 for P", Status: VPassed},
+	}
+	let merged = WithLicences(skipResults, lic)
+	let mergedExact = merged.Len() == 6 && merged[0].Name == "TestKept" && merged[0].Status == VPassed && merged[1].Name == "law L2 for P" && merged[1].Status == VSkipped && merged[2].Name == "law L3" && merged[2].Status == VRefuted && merged[3].Name == "law L1" && merged[3].Status == VPassed && merged[4].Name == "law L2 for Q" && merged[4].Status == VPassed && merged[5].Name == "law L4 for P" && merged[5].Status == VPassed
+	let mut providerBook = NewVerdictBook()
+	AddPackage(&providerBook, "workflow", "workflow", []string{"Store.Get", "Store.Put"}, []ObligationResult{})
+	AddPackage(&providerBook, "workflow/memory", "memory", []string{}, []ObligationResult{
+		ObligationResult{Name: "law workflow.Store.Get", Status: VPassed},
+		ObligationResult{Name: "law workflow.Store.Put", Status: VRefuted},
+	})
+	let (providerLines, providerOK) = Report(providerBook)
+	let providerExact = providerOK && providerLines == []string{"laws: 2; with no verdict: 0; with no verdict from the evaluated tier: 0"}
+	let mut creditBook = NewVerdictBook()
+	AddPackage(&creditBook, "decl/path", "decl", []string{"T.L"}, []ObligationResult{})
+	Credit(&creditBook, "decl", "T.L", VDefect)
+	let (creditLines, creditOK) = Report(creditBook)
+	let creditExact = creditOK && creditLines == []string{"laws: 1; with no verdict: 0; with no verdict from the evaluated tier: 0"}
+	let mut preludeBook = NewVerdictBook()
+	AddPackage(&preludeBook, "prelude", "prelude", []string{"Task.Run"}, []ObligationResult{})
+	AddPackage(&preludeBook, "app/provider", "provider", []string{}, []ObligationResult{
+		ObligationResult{Name: "law Task.Run", Status: VPassed},
+	})
+	let (preludeLines, preludeOK) = Report(preludeBook)
+	let preludeExact = preludeOK && preludeLines == []string{"laws: 1; with no verdict: 0; with no verdict from the evaluated tier: 0"}
+	let mut ownBook = NewVerdictBook()
+	AddPackage(&ownBook, "prelude", "prelude", []string{"Task.Run"}, []ObligationResult{})
+	AddPackage(&ownBook, "app/provider", "provider", []string{"Task.Run"}, []ObligationResult{
+		ObligationResult{Name: "law Task.Run", Status: VPassed},
+	})
+	let (ownLines, ownOK) = Report(ownBook)
+	let ownExact = !ownOK && ownLines == []string{"FAIL prelude Task.Run has no verdict: no run ran it or refuted it", "laws: 2; with no verdict: 1; with no verdict from the evaluated tier: 0"}
+	let mut openBook = NewVerdictBook()
+	AddPackage(&openBook, "pkg", "pkg", []string{"A.B", "C"}, []ObligationResult{
+		ObligationResult{Name: "law C", Status: VIncomplete},
+		ObligationResult{Name: "law A.B", Status: VSkipped},
+	})
+	let (openLines, openOK) = Report(openBook)
+	let openExact = openOK && openLines == []string{"no verdict from the evaluated tier: pkg A.B (skipped)", "no verdict from the evaluated tier: pkg C (incomplete)", "laws: 2; with no verdict: 0; with no verdict from the evaluated tier: 2"}
+	let mut missingBook = NewVerdictBook()
+	AddPackage(&missingBook, "b/pkg", "bpkg", []string{"Z"}, []ObligationResult{})
+	AddPackage(&missingBook, "a/pkg", "apkg", []string{"X"}, []ObligationResult{})
+	let (missingLines, missingOK) = Report(missingBook)
+	let missingExact = !missingOK && missingLines == []string{"FAIL a/pkg X has no verdict: no run ran it or refuted it", "FAIL b/pkg Z has no verdict: no run ran it or refuted it", "laws: 2; with no verdict: 2; with no verdict from the evaluated tier: 0"}
+	let coreOK = mergedExact && providerExact && creditExact && preludeExact && ownExact && openExact && missingExact
+	let nPkgs = 1 + m.IntN(4)
+	let mut drawnBook = NewVerdictBook()
+	let mut lawsCount = 0
+	let mut openCount = 0
+	for i in 0..nPkgs {
+		let name = "p\(i)"
+		let title = "L\(i)"
+		let st = statusAt(m.IntN(7))
+		AddPackage(&drawnBook, "root/"+name, name, []string{title}, []ObligationResult{
+			ObligationResult{Name: "law " + title, Status: st},
+		})
+		lawsCount = lawsCount + 1
+		if isOpenStatus(st) {
+			openCount = openCount + 1
+		}
+	}
+	let declName = "decl\(m.IntN(10))"
+	let member = "T\(m.IntN(5)).Law\(m.IntN(5))"
+	AddPackage(&drawnBook, "root/"+declName, declName, []string{member}, []ObligationResult{})
+	lawsCount = lawsCount + 1
+	let providerName = "provider\(m.IntN(10))"
+	let providerSt = statusAt(m.IntN(7))
+	AddPackage(&drawnBook, "root/"+providerName, providerName, []string{}, []ObligationResult{
+		ObligationResult{Name: "law " + declName + "." + member, Status: providerSt},
+	})
+	if isOpenStatus(providerSt) {
+		openCount = openCount + 1
+	}
+	let (drawnLines, drawnOK) = Report(drawnBook)
+	let drawnExact = drawnOK && drawnLines.Len() == openCount+1 && drawnLines[drawnLines.Len()-1] == "laws: \(lawsCount); with no verdict: 0; with no verdict from the evaluated tier: \(openCount)"
+	coreOK && drawnExact
+}

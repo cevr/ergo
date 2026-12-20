@@ -1,0 +1,81 @@
+// supervise: std/supervise's pure restart decisions. Restarted says which
+// members a strategy restarts, Allows and Recent are the intensity window,
+// and Decide is the whole answer to a crash: GiveUp while Max restarts sit
+// in the Period, else the backoff schedule's wait after as many runs as
+// those restarts plus one, timed from the first of them. LimitPolicy is
+// Decide with no delay. The Go route is the oracle.
+import schedule
+import supervise
+
+// sec is n seconds.
+func sec(n int) duration { duration(int64(n) * 1000000000) }
+
+// instants is gaps as durations since the group began.
+func instants(gaps []int) []duration {
+	let mut at = 0s
+	let mut out = []duration{}
+	for g in gaps {
+		at = at + sec(g)
+		out = out.Append(at)
+	}
+	out
+}
+
+// verdict is v as text.
+func verdict(v supervise.Verdict) string {
+	match v {
+	case supervise.RestartAfter as r:
+		"after \(int64(r.Wait))"
+	case supervise.GiveUp:
+		"giveup"
+	}
+}
+
+// verdicts is Decide's answer for each time in nows over past.
+func verdicts(s supervise.Supervision, past []duration, nows []duration) string {
+	let mut out = ""
+	for now in nows {
+		out = out + " \(int64(now)):\(verdict(supervise.Decide(s, past, now)))"
+	}
+	out
+}
+
+// window is Allows and Recent's keep over past at each time in nows.
+func window(i supervise.Intensity, past []duration, nows []duration) string {
+	let mut out = ""
+	for now in nows {
+		let kept = supervise.Recent(i, past, now)
+		let mut shown = ""
+		for t in kept {
+			shown = shown + "/\(int64(t))"
+		}
+		out = out + " \(int64(now)):\(supervise.Allows(i, past, now))[\(kept.Len())\(shown)]"
+	}
+	out
+}
+
+func Main(argc int) string {
+	let mut strategies = ""
+	for j in 0..4 {
+		strategies = strategies + " \(j):\(supervise.Restarted(supervise.OneForOne, 1, j))" +
+			"\(supervise.Restarted(supervise.AllForOne, 1, j))" +
+			"\(supervise.Restarted(supervise.RestForOne, 1, j))"
+	}
+	let gaps = []int{0, 1, 1, 2, 5}
+	let past = instants(gaps)
+	let nows = []duration{0s, sec(1), sec(3), sec(10), sec(11), sec(20)}
+	let budget = supervise.Intensity{Max: 3, Period: sec(10)}
+	let roomy = supervise.Intensity{Max: 9, Period: sec(100)}
+	let none = supervise.Intensity{Max: 0, Period: sec(10)}
+	let s = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: budget, Backoff: schedule.Exponential(1s, 2.0, 1h)}
+	let slow = supervise.Supervision{Strategy: supervise.RestForOne, Intensity: roomy, Backoff: schedule.Spaced(250ms)}
+	let stops = supervise.Supervision{Strategy: supervise.AllForOne, Intensity: roomy, Backoff: schedule.Recurs(2)}
+		"strat\(strategies)\n" +
+		"allow\(window(budget, past, nows))\n" +
+		"none\(window(none, past, nows))\n" +
+		"decide\(verdicts(s, past, nows))\n" +
+		"even\(verdicts(s, []duration{}, nows))\n" +
+		"slow\(verdicts(slow, past, nows))\n" +
+		"stop\(verdicts(stops, past, nows))\n" +
+		"limit\(verdicts(supervise.LimitPolicy(2), instants([]int{0, 1, 2}), nows))"
+}

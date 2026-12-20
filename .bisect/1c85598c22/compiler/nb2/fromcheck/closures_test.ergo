@@ -1,0 +1,257 @@
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/driver
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import fs
+import fstest
+import option
+import strings
+
+// captureSrc has one function per place a write to a captured local can
+// sit: before the capture (a copy serves), after it outside the literal,
+// inside it, before it in a loop around both (the local declared outside
+// the loop), the same with the local declared in the loop (a copy serves:
+// new each iteration), and after it through a mut argument and a mut
+// receiver; then a captured mut parameter; then a local frame that
+// leaves its function, capturing a slot's local (it takes a copy).
+let captureSrc = "type Counter { n int }\n\nfunc Add(c mut Counter, d int) { c.n = c.n + d }\n\nfunc inc(x mut int) { *x = *x + 1 }\n\nfunc before(a int) int {\n\tlet mut w = a\n\tw = w + 1\n\tlet f = func(x int) int { x + w }\n\tf(1)\n}\n\nfunc afterOut(a int) int {\n\tlet mut w = a\n\tlet f = func(x int) int { x + w }\n\tw = w * 5\n\tf(1)\n}\n\nfunc inside(a int) int {\n\tlet mut n = a\n\tlet g = func(d int) { n = n + d }\n\tg(1)\n\tn\n}\n\nfunc loop(a int) int {\n\tlet mut w = a\n\tlet mut acc = 0\n\tfor i in 0..3 {\n\t\tw = w + i\n\t\tlet f = func() int { w }\n\t\tacc = acc + f()\n\t}\n\tacc\n}\n\nfunc loopDecl(a int) int {\n\tlet mut acc = 0\n\tfor i in 0..3 {\n\t\tlet mut w = a + i\n\t\tw = w * 2\n\t\tlet f = func() int { w }\n\t\tacc = acc + f()\n\t}\n\tacc\n}\n\nfunc mutArg(a int) int {\n\tlet mut w = a\n\tlet f = func() int { w }\n\tinc(&w)\n\tf()\n}\n\nfunc mutRecv(a int) int {\n\tlet mut c = Counter{n: a}\n\tlet f = func() int { c.n }\n\tc.Add(2)\n\tf()\n}\n\nfunc viaParam(x mut int) int {\n\tlet f = func() int { *x }\n\t*x = 3\n\tf()\n}\n\nfunc leaves(a int) func() int {\n\tlet mut w = a\n\tlet f = func() int { w }\n\tw = w + 1\n\tlet g = func() int { w }\n\tlet _ = f()\n\tg\n}\n"
+
+// WritesAfterCaptureShareASlot lowers each function of captureSrc: a
+// let mut whose write can follow a staying capture gets a slot
+// (mir.OLocalRef), shared by its ref with a literal that stays, never
+// with one that leaves, and so does a mut parameter; the rest keep copies (found-closure.md). A literal that escapes
+// and is written after its capture is the checker's error (S108).
+test WritesAfterCaptureShareASlot {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", captureSrc) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		assert r.Checked
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		assert at >= 0
+		let d = typedAt(&pb, at) catch {
+		case Refused:
+			assert false
+			return
+		}
+		let mut got = []string{}
+		for fi, f in d.K.Fns {
+			let name = syntax.NameText(d.K.Parsed[f.File], f.Name)
+			let mf = Func(&pb, at, fi, []int{}) catch {
+			case Refused as e:
+				if strings.HasPrefix(e.Why, "closure: ") {
+					got = got.Append(name + " " + e.Why[9:e.Why.Len()])
+				}
+				continue
+			}
+			for x in mf.Code {
+				if x.Op == mir.OLocalRef {
+					got = got.Append(name + " slot")
+					break
+				}
+			}
+			for x in mf.Code {
+				if x.Op != mir.OClosure {
+					continue
+				}
+				for c in x.Xs {
+					if pb.tab.Types[mf.Locals[c]].Kind == mir.KRef {
+						got = got.Append(name + " shares")
+					}
+				}
+			}
+		}
+		assert strings.Join(got, "; ") == "afterOut slot; afterOut shares; inside slot; inside shares; loop slot; loop shares; mutArg slot; mutArg shares; mutRecv slot; mutRecv shares; viaParam slot; viaParam shares; leaves slot; leaves shares"
+	}
+}
+
+let namedFnLib = "type Mapper func(x int) int\n\nfunc Apply(f Mapper, x int) int { f(x) + 1 }\n"
+
+let namedFnMain = "import m/lib\n\ntype Step func(x int) int\n\nfunc double(x int) int { x * 2 }\n\nfunc Main(argc int) int {\n\tlet f Step = double\n\tlet g lib.Mapper = double\n\tf(10) + g(5) + lib.Apply(double, 3)\n}\n"
+
+// NamedFunctionTypeIsItsSignature: 2026-12-04, a value of a named function
+// type (type Mapper func(x int) int) was refused at its call ("closure: a
+// function value of type kind 2"; Go 42; refusals_s/kind10_fn): sigOf
+// read only a signature, not a name for one.
+test NamedFunctionTypeIsItsSignature {
+	assert packagesRunTo([]string{".", "./lib"}, []string{namedFnMain, namedFnLib}, 37)
+}
+
+let mutParamSrc = "type B { n int }\n\ntype E { N int }\n\nfunc push(b mut B) { b.n = b.n*10 + 7 }\n\nfunc Main(argc int) int {\n\tlet mut b = B{0}\n\tlet f = func(x mut B, k int) fails E {\n\t\tx.n = x.n*10 + k\n\t\tif k > 1 {\n\t\t\treturn E{k}\n\t\t}\n\t}\n\tf(&b, 1) catch { case E: }\n\tf(&b, 2) catch { case E: }\n\tlet g = push\n\tg(&b)\n\tb.n\n}\n"
+
+// MutParameterOfAFunctionValueIsThePlace: 2026-12-04, a function value
+// with a mut parameter (func(x mut B), a literal or a named function) was
+// refused ("type: a function value with a mut parameter"; Go 1;
+// refusals_s/mut_param_fn). It takes a ref to the caller's place, Go's
+// pointer, and a write before a failure stays in the place, as Go's does.
+test MutParameterOfAFunctionValueIsThePlace {
+	assert mainRunsTo(mutParamSrc, 127)
+}
+
+let seqLib = "type Seq[T own] func(yield func(v T) bool)\n\nfunc Of[T](a T, b T) Seq[T] {\n\tSeq[T](func(yield func(v T) bool) {\n\t\tif yield(a) {\n\t\t\tlet _ = yield(b)\n\t\t}\n\t})\n}\n"
+
+let seqMain = "import m/lib\n\nfunc Main(argc int) int {\n\tlet mut n = 0\n\tlet s = lib.Of(1, 2)\n\ts(func(v int) bool {\n\t\tn = n + v\n\t\ttrue\n\t})\n\tn = n + 10\n\tn\n}\n"
+
+// LiteralPassedToAnImportedFunctionTypeStays: 2026-12-04, a literal
+// passed to a value of a function type another package names
+// (collections.Seq[int]) was not proved to stay, so its capture of a let
+// mut written after it was refused ("a frame nb2 cannot prove
+// non-escaping captures n"; Go 16; refusals_s/seq_mut_capture).
+test LiteralPassedToAnImportedFunctionTypeStays {
+	assert packagesRunTo([]string{".", "./lib"}, []string{seqMain, seqLib}, 13)
+}
+
+// SeqValueCallLowersAsItsSignature: calling a value of an instance of a
+// generic function type of its own package (Seq[int] of type Seq[T own]
+// func(yield func(v T) bool)) lowers by the instance's signature, so for
+// seeded element types and Seq bodies (yield all, stop early, empty) the
+// callback form gives on the interpreter what the for-loop form gives,
+// and both the model's digest. 2026-12-06: sigOf refused the call
+// ("closure: a function value of type kind 10").
+law SeqValueCallLowersAsItsSignature(xs []int, stop int, kind int) {
+	let mut vs = []int{}
+	for x in xs {
+		if vs.Len() < 6 {
+			vs = vs.Append(((x % 50) + 50) % 50)
+		}
+	}
+	let lim = 1 + ((stop%(vs.Len()+1))+vs.Len()+1)%(vs.Len()+1)
+	let k = ((kind % 3) + 3) % 3
+	let et = if k == 0 { "int" } else if k == 1 { "string" } else { "P" }
+	let mut lits = []string{}
+	let mut h = 0
+	let mut m = 0
+	for v in vs {
+		lits = lits.Append(if k == 0 { "\(v)" } else if k == 1 { "\"\(v)\"" } else { "P{\(v)}" })
+		if m < lim {
+			h = h*7 + (if k == 1 { if "\(v)" < "25" { 1 } else { 2 } } else { v }) + 1
+			m = m + 1
+		}
+	}
+	let val = if k == 0 { "e" } else if k == 1 { "if e < \"25\" { 1 } else { 2 }" } else { "e.a" }
+	let src = "type Seq[T own] func(yield func(v T) bool)\n\n" + (if k == 2 { "type P { a int }\n\n" } else { "" }) + "func src() Seq[\(et)] {\n\tSeq[\(et)](func(yield func(v \(et)) bool) {\n\t\tfor e in []\(et){\(strings.Join(lits, ", "))} {\n\t\t\tif !yield(e) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\nfunc val(e \(et)) int { \(val) }\n\nfunc byCall(lim int) int {\n\tlet mut h = 0\n\tlet mut n = 0\n\tlet s = src()\n\ts(func(e \(et)) bool {\n\t\th = h*7 + val(e) + 1\n\t\tn = n + 1\n\t\tn < lim\n\t})\n\th*100 + n\n}\n\nfunc byLoop(lim int) int {\n\tlet mut h = 0\n\tlet mut n = 0\n\tfor e in src() {\n\t\th = h*7 + val(e) + 1\n\t\tn = n + 1\n\t\tif n >= lim {\n\t\t\tbreak\n\t\t}\n\t}\n\th*100 + n\n}\n\nfunc Main(argc int) int {\n\tlet a = byCall(\(lim))\n\tif a == byLoop(\(lim)) { a } else { -1 }\n}\n"
+	mainRunsTo(src, h*100+m)
+}
+
+// BareOperationInALiteralReachesTheProvider: a bare operation call
+// inside a func literal of a bare-operation law, the literal nested depth
+// deep, is sent to the law's provider (catalog's PathsAgree calls
+// OpenSession in the session literal it hands CheckPathsWithSink). The
+// law holds exactly when the provider's bias is 0. 2026-12-17: the
+// literal's frame kept the law's provider local, so the call was refused
+// "call: unresolved Get".
+//
+// Kills mutant 'nb2-fromcheck-closure-drops-law-provider' (the literal
+// does not capture the provider).
+law BareOperationInALiteralReachesTheProvider(k uint8) {
+	let depth = int(k)%3 + 1
+	let mut lit = "func(d0 int) int { Get(d0) + n }"
+	for i in 1..depth {
+		lit = "func(d\(i) int) int {\n\t\tlet g\(i) = \(lit)\n\t\tg\(i)(d\(i))\n\t}"
+	}
+	let src = "type Box {\n\tGet(v int) int,\n\tlaw Holds(n int) {\n\t\tlet f = \(lit)\n\t\tf(n) == 2*n\n\t},\n}\n\ntype Mem { bias int } implements Box\n\nfunc Get(m Mem, v int) int { m.bias + v }\n"
+	let (mp, err) = closuresBareProg(src)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as pr:
+		pr.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let held = interp.Run(&m, []interp.V{interp.IntV(0), interp.IntV(int(k))})
+	let mut m2 = interp.New(prog, 100000)
+	let broken = interp.Run(&m2, []interp.V{interp.IntV(1), interp.IntV(int(k))})
+	held.Kind == interp.RValue && held.V.N == 1 && broken.Kind == interp.RValue && broken.V.N == 0
+}
+
+// closuresBareProg lowers src's law Holds at the provider Mem of its one
+// operation Get behind an entry (bias, n) bool that builds Mem{bias} and
+// calls the law, as bareTrailingProg does.
+func closuresBareProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			let mut msgs = ""
+			for dg in r.Diagnostics {
+				if !strings.Contains(dg.Message, "needs a value") {
+					msgs = msgs + dg.Message + ";"
+				}
+			}
+			if msgs != "" {
+				return (option.None, "diag: \(msgs)")
+			}
+		}
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		if at < 0 {
+			return (option.None, "no m")
+		}
+		let lawFn = bareFnOrLaw(&pb, at, "Holds") catch { case Refused as rf: return (option.None, "law: \(rf.Why)") }
+		let getFn = bareFnOrLaw(&pb, at, "Get") catch { case Refused as rf: return (option.None, "get: \(rf.Why)") }
+		let d = typedAt(&pb, at) catch { case Refused as rf: return (option.None, "typed: \(rf.Why)") }
+		let memTy = typeIn(&pb, at, store.OperandsOf(d.S, d.K.Fns[getFn].Sig)[0], []int{}) catch { case Refused as rf: return (option.None, "mem: \(rf.Why)") }
+		BindSelf(&pb, memTy, Map[string, OpImpl]{"Get": OpImpl{Pkg: at, Fn: getFn, Targs: []int{}}})
+		let lawIdx = funcRef(&pb, at, lawFn, []int{}) catch { case Refused as rf: return (option.None, "lawref: \(rf.Why)") }
+		let getIdx = funcRef(&pb, at, getFn, []int{}) catch { case Refused as rf: return (option.None, "getref: \(rf.Why)") }
+		let lawF = Func(&pb, at, lawFn, []int{}) catch { case Refused as rf: return (option.None, "lower law: \(rf.Why)") }
+		let getF = Func(&pb, at, getFn, []int{}) catch { case Refused as rf: return (option.None, "lower get: \(rf.Why)") }
+		pb.funcs[lawIdx] = mir.Func{..lawF, ByLayout: pb.funcs[lawIdx].ByLayout}
+		pb.funcs[getIdx] = mir.Func{..getF, ByLayout: pb.funcs[getIdx].ByLayout}
+		drain(&pb) catch { case Refused as rf: return (option.None, "drain: \(rf.Why)") }
+		let entryIdx = pb.funcs.Len()
+		let entry = mir.Func{..mir.NewFunc("entry", 2, []int{mir.TInt, mir.TInt, memTy, mir.TBool}, mir.TBool, []int{}, []mir.Ins{
+			mir.Ins{..ins(mir.ORec, 2, -1, -1, -1), Xs: []int{0}},
+			mir.Ins{..ins(mir.OCall, 3, lawIdx, -1, -1), Xs: []int{2, 1}},
+			ins(mir.ORet, -1, 3, -1, -1),
+		}, 0), MutArgs: []bool{false, false}}
+		pb.funcs = pb.funcs.Append(entry)
+		let prog = finishProgram(&pb, entryIdx, []int{})
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify \(fi): \(errs[0])")
+			}
+		}
+		(option.Some{Value: prog}, "")
+	}
+}

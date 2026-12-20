@@ -1,0 +1,93 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/driver
+import compiler/nb2/emit
+import compiler/nb2/mir
+import compiler/objfmt
+import compiler/syntax
+import option
+import strings
+
+func hostedTestProgram(src string) load.Program {
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+func hostedTestMir() mir.Program {
+	let t = mir.NewTable()
+	let code = []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}
+	let f = mir.NewFunc("main", 0, []int{mir.TUnit}, mir.TUnit, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func hostedTestMainObject() []byte {
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let mut a = objfmt.NewAmd64Asm()
+	a.Prologue(uint32(0))
+	a.MovImm64(objfmt.X64Rax, uint64(0))
+	a.Epilogue(uint32(0))
+	let _ = objfmt.EmitAmd64Func(&o, "main", objfmt.BindGlobal, &a) catch {
+	case objfmt.UndefinedLabel:
+		return []byte{}
+	}
+	objfmt.WriteELF64(o) catch {
+	case objfmt.ObjError:
+		return []byte{}
+	}
+}
+
+// HostedDecisionHasOneValueForEmitAndLink: the closure's hosted decision
+// (HostedPlanFor) is one value with two readers: EmitHosted makes a hosted
+// object (ergo_main entry) exactly when the plan is hosted, and HostedImage
+// makes a dynamic image (PT_INTERP) exactly when the same plan is hosted.
+// A libc extern c symbol or a shared link c line is hosted; a static-only
+// link line with no libc symbol stays freestanding.
+law HostedDecisionHasOneValueForEmitAndLink() {
+	let libcSrc = "extern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n\nfunc main() {}\n"
+	let libSrc = "extern c zlib.z func z(x int32) int32 needs c.Foreign\n\nfunc main() {}\n"
+	let staticLink = driver.CLink{Name: "zlib", Kind: "static", Target: "libz.a", Darwin: "", Line: 1}
+	let sharedLink = driver.CLink{Name: "zlib", Kind: "shared", Target: "libz.so.1", Darwin: "", Line: 1}
+	let pLibc = HostedPlanFor(hostedTestProgram(libcSrc), "p", []driver.CLink{})
+	let pStatic = HostedPlanFor(hostedTestProgram(libSrc), "p", []driver.CLink{staticLink})
+	let pShared = HostedPlanFor(hostedTestProgram(libSrc), "p", []driver.CLink{sharedLink})
+	if !(pLibc.Hosted && !pStatic.Hosted && pShared.Hosted) {
+		return false
+	}
+	let mp = hostedTestMir()
+	let raw = hostedTestMainObject()
+	if raw.Len() == 0 {
+		return false
+	}
+	for plan in []HostedPlan{pLibc, pStatic, pShared} {
+		let objOpt = EmitHosted(emit.LinuxAmd64, mp, plan) catch {
+		case emit.NotEmitted:
+			return false
+		}
+		match objOpt {
+		case option.Some as o:
+			if !plan.Hosted || !strings.Contains(o.Value.Text(), "ergo_main") {
+				return false
+			}
+		case option.None:
+			if plan.Hosted {
+				return false
+			}
+		}
+		let imgOpt = HostedImage([][]byte{raw}, "main", plan, [][]byte{}) catch {
+		case objfmt.NotLinked:
+			return false
+		}
+		match imgOpt {
+		case option.Some as img:
+			if !plan.Hosted || !strings.Contains(img.Value.Text(), "/lib64/ld-linux-x86-64.so.2") {
+				return false
+			}
+		case option.None:
+			if plan.Hosted {
+				return false
+			}
+		}
+	}
+	true
+}

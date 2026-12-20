@@ -1,0 +1,135 @@
+// archive: std/archive keeps an archive safe by construction. This program
+// adds files, folders and links, refuses unsafe paths and links, cleans
+// and looks up entries, selects with globs, and round-trips the archive
+// through tar, gzipped tar and zip, with the malformed, truncated,
+// oversized and unsupported inputs beside them.
+import archive
+import glob
+import option
+
+func kindText(k archive.Kind) string {
+	match k {
+	case archive.File:
+		"f"
+	case archive.Dir:
+		"d"
+	case archive.Symlink:
+		"l"
+	case archive.HardLink:
+		"h"
+	}
+}
+
+func entriesText(a archive.Archive) string {
+	let mut out = ""
+	for i, e in archive.Entries(a) {
+		out = out + "\(e.Path):\(kindText(e.Kind)):\(e.Mode):\(e.ModTime):\(e.Link):\(e.Size):\(archive.Content(a, i).Text());"
+	}
+	out
+}
+
+func header(path string, kind archive.Kind, mode int, mtime int, link string) archive.Header {
+	archive.Header{Path: path, Kind: kind, Mode: mode, ModTime: mtime, Link: link}
+}
+
+func put(a mut archive.Archive, h archive.Header, body string) string {
+	archive.Add(a, h, body.Bytes()) catch {
+	case archive.Unsafe as e:
+		return "unsafe:" + e.Path + "/" + e.Reason
+	case archive.UnsafeLink as e:
+		return "unsafelink:" + e.Path + "/" + e.Target + "/" + e.Reason
+	case archive.ThroughLink as e:
+		return "through:" + e.Path + "/" + e.Link
+	}
+	"ok"
+}
+
+func lookupText(a archive.Archive, path string) string {
+	match archive.Lookup(a, path) {
+	case option.None:
+		"none"
+	case option.Some{i}:
+		"at\(i)"
+	}
+}
+
+func selectText(a archive.Archive, pattern string) string {
+	let p = glob.Compile(pattern) catch {
+	case glob.InvalidPattern:
+		return "bad"
+	}
+	entriesText(archive.Select(a, p))
+}
+
+func roundTrip(a archive.Archive, f archive.Format, label string) string {
+	let data = archive.Write(a, f) catch {
+	case archive.TooLarge as e:
+		return label + ":toolarge:" + e.Reason
+	case archive.Unsupported as e:
+		return label + ":unsupported:" + e.Feature
+	}
+	let text = readText(data, 1048576)
+	label + ":bytes=\(data.Len()):" + if text == "\(archive.Len(a)):"+entriesText(a) { "same" } else { text }
+}
+
+func readText(data []byte, maxBytes int) string {
+	let a = archive.Read(data, maxBytes) catch {
+	case archive.Unsafe as e:
+		return "unsafe:" + e.Reason
+	case archive.UnsafeLink as e:
+		return "unsafelink:" + e.Reason
+	case archive.ThroughLink as e:
+		return "through:" + e.Link
+	case archive.Malformed as e:
+		return "malformed:\(e.Offset)/" + e.Reason
+	case archive.Truncated as e:
+		return "truncated:\(e.Offset)"
+	case archive.Unsupported as e:
+		return "unsupported:" + e.Feature
+	case archive.BadChecksum as e:
+		return "checksum:\(e.Expected)/\(e.Actual)"
+	case archive.LimitExceeded as e:
+		return "limit:\(e.Limit)"
+	}
+	"\(archive.Len(a)):" + entriesText(a)
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	let mut a = archive.New()
+	out = out + "add:" + put(&a, header("./docs//a.txt", archive.File, 420, 10, ""), "hello") + ":" + put(&a, header("docs/b.bin", archive.File, 511, -3, ""), "world!") + ":" + put(&a, header("docs/sub/", archive.Dir, 493, 20, ""), "") + "\n"
+	out = out + "add2:" + put(&a, header("link", archive.Symlink, 414, 0, "docs/a.txt"), "") + ":" + put(&a, header("hard", archive.HardLink, 420, 0, "docs/b.bin"), "") + "\n"
+	out = out + "refuse:" + put(&a, header("/abs", archive.File, 420, 0, ""), "x") + ":" + put(&a, header("z/../../e", archive.File, 420, 0, ""), "x") + ":" + put(&a, header("d\\e", archive.File, 420, 0, ""), "x") + ":" + put(&a, header("", archive.File, 420, 0, ""), "x") + "\n"
+	out = out + "root:" + put(&a, header("", archive.Dir, 493, 0, ""), "") + ":" + "\(archive.Len(a))" + "\n"
+	out = out + "linkrefuse:" + put(&a, header("bad", archive.Symlink, 414, 0, "../out"), "") + "\n"
+	out = out + "through:" + put(&a, header("link/x", archive.File, 420, 0, ""), "x") + "\n"
+	out = out + "len:" + "\(archive.Len(a)):" + lookupText(a, "docs/a.txt") + ":" + lookupText(a, "docs") + ":" + lookupText(a, "hard") + "\n"
+	out = out + "entries:" + entriesText(a) + "\n"
+	out = out + "select:" + selectText(a, "docs/*.txt") + "|" + selectText(a, "*.txt") + "|" + selectText(a, "**") + "|" + selectText(a, "no/[") + "\n"
+	out = out + "tar:" + roundTrip(a, archive.Tar, "tar") + "\n"
+	out = out + "gzip:" + roundTrip(a, archive.TarGzip{6}, "gzip") + "\n"
+	let mut z = archive.New()
+	let _ = put(&z, header("a.txt", archive.File, 420, 0, ""), "alpha")
+	let _ = put(&z, header("b/a.txt", archive.File, 420, 0, ""), "beta")
+	let _ = put(&z, header("b/", archive.Dir, 493, 0, ""), "")
+	out = out + "zip0:" + roundTrip(z, archive.Zip{0}, "zip0") + "\n"
+	out = out + "zip6:" + roundTrip(z, archive.Zip{6}, "zip6") + "\n"
+	out = out + "ziphard:" + roundTrip(a, archive.Zip{0}, "ziphard") + "\n"
+	let tar = archive.Write(z, archive.Tar) catch {
+	case archive.TooLarge as e:
+		return out + "write:" + e.Reason
+	case archive.Unsupported as e:
+		return out + "write:" + e.Feature
+	}
+	out = out + "cut:" + readText(tar[0:tar.Len()-600], 1048576) + "\n"
+	out = out + "garbage:" + readText("not an archive".Bytes(), 1048576) + "\n"
+	out = out + "limit:" + readText(tar, 3) + "\n"
+	let zbytes = archive.Write(z, archive.Zip{0}) catch {
+	case archive.TooLarge as e:
+		return out + "zipw:" + e.Reason
+	case archive.Unsupported as e:
+		return out + "zipw:" + e.Feature
+	}
+	out = out + "zipbytes:\(zbytes.Len()):badzip:" + readText([]byte{byte('P'), byte('K'), byte(3), byte(4), byte(0), byte(0), byte(0), byte(0)}, 1048576)
+	out
+}

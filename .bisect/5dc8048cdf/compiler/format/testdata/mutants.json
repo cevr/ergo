@@ -1,0 +1,778 @@
+{
+  "about": "compiler/format: the Ergo formatter; PrintParsed prints a tree its caller already parsed (ergo check parses each file once); the RULESET v1 printer (format.Canonical): one layout per tree, idempotence, the tree kept, and one fixture per rule.",
+  "mutants": [
+    {
+      "name": "format-printparsed-prints-failed-parse",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/format/format.ergo",
+      "decl": "PrintParsed",
+      "from": "\tif parsed.Failed {\n\t\treturn SyntaxFailure{",
+      "to": "\tif false {\n\t\treturn SyntaxFailure{",
+      "rule": "A file that does not parse is refused, never printed: ergo fmt and ergo check leave it as it is.",
+      "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"]
+    },
+    {
+      "name": "format-equation-as-block",
+      "origin": "wf10 SELFHOST-MERGE (LF6a on S1)",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif x.Rewrite {",
+      "to": "\t\tif false {",
+      "rule": "A top-level rewrite law prints as its two blocks joined by ==, so formatting keeps the tree.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-term-bar-dropped",
+      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\t\tp.synth(\"|\")\n\t\t\tp.space()\n\t\t}\n\t\tif p.kind(m) == syntax.KUnaryExpr",
+      "to": "\t\t\tp.synth(\",\")\n\t\t\tp.space()\n\t\t}\n\t\tif p.kind(m) == syntax.KUnaryExpr",
+      "rule": "The formatter joins a type set's terms with `|`, so its text parses back to the same tree.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-tilde-dropped",
+      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\t\tp.token(p.tp(u.Op), \"~\")\n",
+      "to": "",
+      "rule": "The formatter prints a term's `~`.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-hashing-dropped",
+      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tif some(m.Hashing) {\n\t\tlet h = the(m.Hashing)\n",
+      "to": "\tif false && some(m.Hashing) {\n\t\tlet h = the(m.Hashing)\n",
+      "rule": "The formatter prints a Map's third type argument.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-every-line-break-is-blank",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "gapBlank",
+      "from": "\t\t\tif n == 2 {\n",
+      "to": "\t\t\tif n == 1 {\n",
+      "rule": "Only a blank line of the source survives; a single line break the author wrote decides nothing.",
+      "killers": ["compiler/format:law:OneLayoutPerTree"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-kept-parentheses-indent-twice",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsOperand",
+      "from": "\tlet u = if needed { full } else { p.stripParens(o) }\n",
+      "to": "\tlet u = p.stripParens(o)\n",
+      "rule": "A needed parenthesis around a literal-holding operand prints the same whether the source wrote it or the printer added it.",
+      "killers": ["compiler/format:law:Idempotent"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-drops-needed-parentheses",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "needsParens",
+      "from": "\tcp < pp || right && cp == pp || clarifies(co, po)\n",
+      "to": "\tright && cp == pp || clarifies(co, po)\n",
+      "rule": "An operand of lower precedence keeps the parentheses the tree needs.",
+      "killers": ["compiler/format:law:TreePreserved"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r1-width-120",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/doc.ergo",
+      "decl": "Width",
+      "from": "let Width = 100",
+      "to": "let Width = 120",
+      "rule": "R1: lines break to fit 100 columns.",
+      "killers": ["compiler/format:R1WidthBreaksAList"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r3-no-blank-between-declarations",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsFile",
+      "from": "\t\tif i > 0 {\n\t\t\tp.dhard(false)\n\t\t}\n\t\tlet d = p.nth(f.Decls, i)\n",
+      "to": "\t\tif i > 0 {\n\t\t\tp.dhard(true)\n\t\t}\n\t\tlet d = p.nth(f.Decls, i)\n",
+      "rule": "R3: a blank line between declarations is kept.",
+      "killers": ["compiler/format:R3BlankLinesBetweenDeclarations"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r4-blank-before-closing-brace",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsBlock",
+      "from": "\tp.rsStmts(x.List)\n\tp.dflush(rbrace)\n\tp.dded()\n\tp.dhard(true)\n",
+      "to": "\tp.rsStmts(x.List)\n\tp.dflush(rbrace)\n\tp.dded()\n\tp.dhard(false)\n",
+      "rule": "R4: no blank line before a block's closing brace.",
+      "killers": ["compiler/format:R4BlockSpacing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r5-bodies-never-one-line",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "bodyOpen",
+      "from": "\t\tp.dsoft(true)\n\t} else {\n\t\tp.dline(true)\n\t}\n\tg\n",
+      "to": "\t\tp.dsoft(true)\n\t} else {\n\t\tp.dhard(true)\n\t}\n\tg\n",
+      "rule": "R5: a record type body is on one line when it fits.",
+      "killers": ["compiler/format:R5RecordsAndUnions"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r6-blanks-inside-literal-braces",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "listOpen",
+      "from": "\tp.dind()\n\tp.dsoft(true)\n\tg\n",
+      "to": "\tp.dind()\n\tp.dline(true)\n\tg\n",
+      "rule": "R6: no blanks inside a one-line literal's braces.",
+      "killers": ["compiler/format:R6RecordLiterals"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r7-no-hug",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "hugs",
+      "from": "\tk == syntax.KFuncLit || k == syntax.KCompositeLit",
+      "to": "\tfalse || k == syntax.KCompositeLit",
+      "rule": "R7: a last function literal argument hugs the call.",
+      "killers": ["compiler/format:R7Calls"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r8-no-clarifying-parentheses",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "clarifies",
+      "from": "\tif isBitShift(co) || isBitShift(po) {\n",
+      "to": "\tif false {\n",
+      "rule": "R8: a bitwise or shift operand beside another operator is parenthesised.",
+      "killers": ["compiler/format:R8BinaryChains"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r9-chains-break",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsSelector",
+      "from": "\tp.dsynth(\".\")\n\tp.rsIdent(s.Sel)\n",
+      "to": "\tp.dsynth(\".\")\n\tp.dsoft(false)\n\tp.rsIdent(s.Sel)\n",
+      "rule": "R9 (owner, 2026-12-01): a selector chain never breaks; only its arguments do.",
+      "killers": ["compiler/format:R9ChainsStay"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r10-if-blocks-group-apart",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsIf",
+      "from": "\tp.rsBlock(s.Body, false)\n",
+      "to": "\tp.rsBlock(s.Body, true)\n",
+      "rule": "R10: an if chain is one line only when all its blocks are.",
+      "killers": ["compiler/format:R10Ifs"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r11-arm-body-not-indented",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsClauses",
+      "from": "\t\tp.rsCaseHead(casePos, a.Patterns, p.tp(a.Colon))\n\t\tp.dind()\n",
+      "to": "\t\tp.rsCaseHead(casePos, a.Patterns, p.tp(a.Colon))\n\t\tp.dded()\n",
+      "rule": "R11: an arm's body sits one indent below its case.",
+      "killers": ["compiler/format:R11MatchArms"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r11-case-comma-kept",
+      "origin": "wf10 V-RIFF-FORMAT-CANONICAL-CASE-BARS",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsCaseHead",
+      "from": "\t\t\t\t\tp.dlit(\"|\")\n",
+      "to": "\t\t\t\t\tp.dlit(\",\")\n",
+      "rule": "R11: a case's alternatives print with a bar whatever separator the source writes.",
+      "killers": ["compiler/format:law:CanonicalCaseCommasBecomeBars"]
+    },
+    {
+      "name": "format-r11-case-bar-leads-broken-line",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsCaseHead",
+      "from": "\t\t\t\t\tp.dtok(p.tp(sep), \"|\")\n",
+      "to": "\t\t\t\t\tp.dline(false)\n\t\t\t\t\tp.dtok(p.tp(sep), \"|\")\n",
+      "rule": "R11: a broken line of a case's alternatives ends with its bar; a line that starts with one does not parse.",
+      "killers": ["compiler/format:R11MatchArms", "compiler/format:law:TreePreserved"]
+    },
+    {
+      "name": "format-r12-catch-always-block",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsCatch",
+      "from": "\tif n > 1 {\n",
+      "to": "\tif n >= 0 {\n",
+      "rule": "R12: a one-arm catch of one statement is one line when it fits.",
+      "killers": ["compiler/format:R12OneArmCatch"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r13-trailing-comments-unaligned",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/doc.ergo",
+      "decl": "trailing",
+      "from": "\td.insert2(i, pack(eCommentSep, 0, 1, 0), pack(ePut, fString, w, ti))\n",
+      "to": "\td.insert2(i, pack(eSpace, 0, 1, 0), pack(ePut, fString, w, ti))\n",
+      "rule": "R13: trailing comments on consecutive lines align.",
+      "killers": ["compiler/format:R13Comments"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r14-imports-reverse",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsImports",
+      "from": "order[at-1])) > key {\n",
+      "to": "order[at-1])) < key {\n",
+      "rule": "R14: imports sorted by path within each blank-line run.",
+      "killers": ["compiler/format:R14Imports"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r15-one-statement-blocks-break",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsBlock",
+      "from": "\t\tp.dline(true)\n\t\tp.rsStmt(p.nth(x.List, 0))\n",
+      "to": "\t\tp.dhard(true)\n\t\tp.rsStmt(p.nth(x.List, 0))\n",
+      "rule": "R15 (and R10): a one-statement body is one line when it fits.",
+      "killers": ["compiler/format:R15Laws", "compiler/format:R10Ifs"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r16-parentheses-kept",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "stripParens",
+      "from": "\t\tif !plain || p.holdsLiteral(inner) {\n",
+      "to": "\t\tif plain || true {\n",
+      "rule": "R16: parentheses the tree does not need are removed.",
+      "killers": ["compiler/format:R16RedundantParentheses"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r17-no-trailing-comma",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "listEnd",
+      "from": "\tp.dIfBreak(\",\")\n\tif closePos >= 0 {\n",
+      "to": "\tif closePos >= 0 {\n",
+      "rule": "R17: a broken list ends with a trailing comma.",
+      "killers": ["compiler/format:R1WidthBreaksAList"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r8-chain-statement-indents-its-first-operand",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsBinary",
+      "from": "\tlet last = chain.Len() - 1\n\tp.rsOperand(left, p.opOf(chain[last]), false)\n\t// The lines the chain breaks are one indent in; its first operand\n\t// stays where the chain starts.\n\tif indent {\n\t\tp.dind()\n\t}\n",
+      "to": "\tif indent {\n\t\tp.dind()\n\t}\n\tlet last = chain.Len() - 1\n\tp.rsOperand(left, p.opOf(chain[last]), false)\n",
+      "rule": "R8: a statement that is a binary chain starts at the statement's indentation; only the lines it breaks are one indent in.",
+      "killers": ["compiler/format:R8ChainStatements"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r8-let-alternatives-tight-bar",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsExpr",
+      "from": "\t\t\t\tp.dtok(p.tp(bar), \"|\")\n\t\t\t\tp.dspace()\n",
+      "to": "\t\t\t\tp.dtok(p.tp(bar), \"|\")\n",
+      "rule": "R8, R11: a let's and a for's alternatives have one space around each |.",
+      "killers": ["compiler/format:R8LetAlternatives"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-doc-group-kind-kept",
+      "origin": "wf10 DOC-FORMAT",
+      "file": "compiler/format/comments.ergo",
+      "decl": "commentRawText",
+      "from": "\t\treturn (if isLine { trimLineEnd(raw) } else { raw }, isLine)\n",
+      "to": "\t\treturn (if isLine { strings.ReplaceAll(trimLineEnd(raw), \"///\", \"//\") } else { raw }, isLine)\n",
+      "rule": "A doc string stays a doc string and an ordinary comment stays ordinary: a `///` line is written back as `///`, a `////` line as `////`.",
+      "killers": ["compiler/format:law:DocStringsRoundTrip"]
+    },
+    {
+      "name": "format-doc-trailing-kept",
+      "origin": "wf10 DOC-FORMAT",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "dcomment",
+      "from": "\tif trailing {\n\t\tp.D.trailing(text, isLine)\n",
+      "to": "\tif trailing && !syntax.IsDocText(text) {\n\t\tp.D.trailing(text, isLine)\n",
+      "rule": "A trailing doc string stays trailing on its line in the canonical form; moved to its own line it would attach to what follows.",
+      "killers": ["compiler/format:law:DocStringsRoundTrip"]
+    },
+    {
+      "name": "format-doc-no-blank-before-directive",
+      "origin": "wf10 DOC-FORMAT",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "dcomment",
+      "from": "\t\tp.D.addText(eRaw, text, p.gapBlank(slash))\n",
+      "to": "\t\tp.D.addText(eRaw, text, p.gapBlank(slash) || syntax.IsDirectiveText(text))\n",
+      "rule": "No blank line comes between a doc string and the directive lines below it: the doc string stays attached to its declaration.",
+      "killers": ["compiler/format:law:DocStringsRoundTrip"]
+    },
+    {
+      "name": "format-genprogram-checked-seed-conversion",
+      "origin": "wf10 V-RIFF-FORMAT-CANONICAL-CASE-BARS",
+      "file": "compiler/format/programs.ergo",
+      "decl": "genProgram",
+      "from": "bits.Unsigned64(int64(seed))*uint64(2654435761)",
+      "to": "uint64(seed)*uint64(2654435761)",
+      "rule": "A generated program's seed may be any int: its bits, not a checked conversion, make the stream.",
+      "killers": ["compiler/format:law:OneLayoutPerTree"]
+    },
+    {
+      "name": "sh-comment-crosses-token",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/printer.ergo",
+      "from": "let at = p.sourceToken(text)",
+      "to": "let at = NoPos",
+      "rule": "A synthesized token found next in the source prints at its source position, so a comment before it stays before it.",
+      "killers": ["compiler/format:law:CommentBeforeSynthToken"]
+    },
+    {
+      "name": "sh-synth-merges-operator",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/text.ergo",
+      "from": "\t\tb == '-' || b == '='\n",
+      "to": "\t\tb == '='\n",
+      "rule": "Two bytes that would lex as one token (- -) are written with a blank between them.",
+      "killers": ["compiler/format:law:MergingTokensGetABlank"]
+    },
+    {
+      "name": "sh-limit-allows-one-extra-byte",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "decl": "sizeOver",
+      "from": "\t\tif size > limit {\n",
+      "to": "\t\tif size > limit+1 {\n",
+      "rule": "A positive limit one byte below the size is refused.",
+      "killers": ["compiler/format:law:LimitRefusesOneBelowTheSize"]
+    },
+    {
+      "name": "sh-one-line-body-holds-two",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "oneLine",
+      "from": "syntax.Len(contents) > 1 {",
+      "to": "syntax.Len(contents) > 2 {",
+      "rule": "A braced body stays on one line with at most one element: an explicit ; becomes a line break.",
+      "killers": ["compiler/format:law:OneLineBodyHoldsOne"]
+    },
+    {
+      "name": "sh-forces-break-misses-catch",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/span.ergo",
+      "from": "k == syntax.KTypeSwitchStmt || k == syntax.KCatchExpr {",
+      "to": "k == syntax.KTypeSwitchStmt {",
+      "rule": "A catch prints its clauses on lines of their own, so a body that holds one is never on one line.",
+      "killers": ["compiler/format:law:CatchForcesBreak"]
+    },
+    {
+      "name": "sh-number-selector-glues",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "if lk == syntax.Int || lk == syntax.Float {",
+      "to": "if false && lk == syntax.Int {",
+      "rule": "A selector on a number literal keeps a blank before the dot, or `0.A` would scan as the number `0.`.",
+      "killers": ["compiler/format:law:NumberSelectorKeepsBlank"]
+    },
+    {
+      "name": "b18-format-law-rewrite-as-body",
+      "origin": "batch-18 integration (SH1 x LR1)",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "memberLaw",
+      "from": "\tif x.Rewrite {\n\t\tlet stmts = syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List",
+      "to": "\tif false {\n\t\tlet stmts = syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List",
+      "rule": "A rewrite law prints as `{ lhs } == { rhs }`, as the Go formatter's memberLaw does, not its synthetic Body.",
+      "killers": ["compiler/format:law:MemberLawGuardRoundTrips"]
+    },
+    {
+      "name": "b18-format-law-rewrite-drops-guard",
+      "origin": "batch-18 integration (SH1 x LR1)",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif x.When >= 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A rewrite law's `when R() == C` guard is printed (types.md Laws 14's SepAfterValue fence).",
+      "killers": ["compiler/format:law:MemberLawGuardRoundTrips"]
+    },
+    {
+      "name": "sh-implements-dropped",
+      "origin": "wf10/selfhost/S1a",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "typeDecl",
+      "from": "\tif nImpl > 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "A type's implements clause is printed (types.md, Interface assignability 1).",
+      "killers": ["compiler/format:law:TypeModesRoundTrip"]
+    },
+    {
+      "name": "sh-own-dropped",
+      "origin": "wf10/selfhost/S1a",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "opMember",
+      "from": "\tif f.Own >= 0 {\n\t\tp.token(p.tp(f.Own), \"own\")\n\t\tp.space()\n\t}\n",
+      "to": "",
+      "rule": "A parameter's mode word own is printed.",
+      "killers": ["compiler/format:law:MemberModesRoundTrip"]
+    },
+    {
+      "name": "sh-derive-reads-spec",
+      "origin": "wf10/selfhost/S2c",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tif some(x.Derive) {\n\t\t// As written",
+      "to": "\tif false {\n\t\t// As written",
+      "rule": "A derived type prints as written, `derive Bundle(…)`: it has no spec to read.",
+      "killers": ["compiler/format:law:TypeModesRoundTrip"]
+    },
+    {
+      "name": "sh-token-skips-merge",
+      "origin": "wf10/selfhost/S1d",
+      "file": "compiler/format/layout.ergo",
+      "from": "\tlet last = l.lastByte()\n\tif last != 0 && merges(last, text[0]) {\n\t\tl.putSpace()\n\t}\n\tl.put(text)\n",
+      "to": "\tl.put(text)\n",
+      "rule": "A token the printer writes with no search for a line break still gets a blank before it when it would lex as one token with the last byte.",
+      "killers": ["compiler/format:law:MergingTokensGetABlank"]
+    },
+    {
+      "name": "sh-line-probe-off-by-one",
+      "origin": "wf10/selfhost/S1d",
+      "file": "compiler/format/printer.ergo",
+      "from": "\t\tif i+1 == n || syntax.LineStart(p.Lines, i+1) > at {\n\t\t\tline = i + 1\n",
+      "to": "\t\tif i+1 == n || syntax.LineStart(p.Lines, i+1) > at {\n\t\t\tline = i + 2\n",
+      "rule": "The forward probe of ln names the line that holds the offset: the one whose start is at or before it and whose next line starts after it.",
+      "killers": ["compiler/format:law:DocStringsRoundTrip"]
+    },
+    {
+      "name": "sh-format-own-dropped",
+      "origin": "wf10/selfhost/RED29b",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "fieldList",
+      "from": "\t\tif own {\n\t\t\tif nNames > 0 {\n\t\t\t\tp.space()\n\t\t\t}\n\t\t\tp.token(p.tp(f.Own), \"own\")\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\tif nNames > 0 {\n\t\t\t\tp.space()\n\t\t\t}\n\t\t\tp.token(p.tp(f.Own), \"own\")\n\t\t}\n",
+      "rule": "A parameter's mode word own is printed (grammar Declarations 13); dropped, the formatted text loses it.",
+      "killers": ["compiler/format:law:FieldModesRoundTrip"]
+    },
+    {
+      "name": "sh-format-union-ends-decl",
+      "origin": "wf10/selfhost/FMT-IMPLEMENTS (SELFHOST-MERGE x batch 23: on compiler/format; killer to judge at the batch)",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\t\tp.unionType(spec)\n\t\t} else {\n",
+      "to": "\t\t\tp.unionType(spec)\n\t\t\treturn\n\t\t} else {\n",
+      "rule": "A union declaration still prints its where and implements clauses.",
+      "killers": ["compiler/format:law:TypeModesRoundTrip"]
+    },
+    {
+      "name": "sh-format-include-dropped",
+      "origin": "wf10/selfhost/FMT-MODES (SELFHOST-MERGE x batch 23: on compiler/format; killer to judge at the batch)",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "opMember",
+      "from": "\tif f.Dots >= 0 {\n\t\tp.fieldMember(m, aligned)\n\t\treturn\n\t}\n",
+      "to": "\tif f.Dots >= 0 {\n\t\treturn\n\t}\n",
+      "rule": "An operation type's includes (..I) are printed among its members in source order.",
+      "killers": ["compiler/format:law:MemberModesRoundTrip"]
+    },
+    {
+      "name": "ex3-lent-modifier-unprinted",
+      "origin": "wf10 EXPLICIT EX3 r2",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\t\tp.token(p.start(the(f.Lent)), \"lent\")\n",
+      "to": "",
+      "rule": "The formatter keeps the lent mark before a constraint.",
+      "killers": ["compiler/format:law:FieldModesRoundTrip"]
+    },
+    {
+      "name": "orp-format-one-alt",
+      "origin": "wf10 FK7a",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "expr1",
+      "from": "\t\tlet n = syntax.Len(alts)\n",
+      "to": "\t\tlet n = 1\n",
+      "rule": "The formatter prints every alternative of an or-pattern (FK7a).",
+      "killers": ["compiler/format:law:NestedAlternativesRoundTrip"]
+    },
+    {
+      "name": "facts-syntax-format-drops-clauses",
+      "origin": "wf10 lang VF-1-FACTS-CHECK r1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tfor i in 0..nFacts {\n",
+      "to": "\tfor i in nFacts..nFacts {\n",
+      "rule": "The formatter prints signature fact clauses (given/gives/keeps) so formatting keeps the tree.",
+      "killers": ["compiler/format:law:FactClausesRoundTrip"]
+    },
+    {
+      "name": "facts-syntax-format-drops-when",
+      "origin": "wf10 lang VF-1-FACTS-CHECK r1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif some(fc.When) {",
+      "to": "\t\tif false && some(fc.When) {",
+      "rule": "The formatter prints a keeps clause's optional when guard.",
+      "killers": ["compiler/format:law:FactClausesRoundTrip"]
+    },
+    {
+      "name": "gw-format",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tif some(f.Key) {\n\t\tlet key = the(f.Key)",
+      "to": "\tif false {\n\t\tlet key = the(f.Key)",
+      "rule": "Formatting preserves field keys.",
+      "killers": ["compiler/format:law:FieldKeysPreserved"],
+      "anchor": {"tests": ["compiler/format:law:FieldKeysPreserved"]}
+    },
+    {
+      "name": "tskip-format-drops-reason",
+      "origin": "wf10 TSKIP",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "stmt",
+      "from": "\t\tp.tokenEnd(p.tp(s.Reason), p.text(s.Reason), syntax.TokEnd(p.P, s.Reason))\n\t} else if k == syntax.KDieStmt {\n",
+      "to": "\t} else if k == syntax.KDieStmt {\n",
+      "rule": "The formatter prints a skip's reason, so formatting keeps the program.",
+      "killers": [
+        "compiler/format:CommentsAtEveryBoundary"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/format:CommentsAtEveryBoundary"
+        ]
+      }
+    },
+    {
+      "name": "fusion-format-drops-tparams",
+      "origin": "wf10 FUSION-CHECK (SELFHOST-MERGE x batch 23: on the self-hosted formatter)",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tp.ident(x.Name)\n\t\tif some(x.TypeParams) {\n\t\t\tp.fieldList(the(x.TypeParams), \"[\", \"]\")\n\t\t}\n\t\tp.signature(x.Type)\n",
+      "to": "\t\tp.ident(x.Name)\n\t\tp.signature(x.Type)\n",
+      "rule": "The formatter keeps a law's type parameters.",
+      "killers": ["compiler/format:law:TypeParamsRoundTrip"]
+    },
+    {
+      "name": "entry-clause-not-printed",
+      "origin": "wf10 STD-NOPRIV NP3b",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tif f.Entry >= 0 {\n\t\tp.token(p.tp(f.Entry), \"entry\")",
+      "to": "\tif false {\n\t\tp.token(p.tp(f.Entry), \"entry\")",
+      "rule": "The formatter keeps a function type's entry prefix, so formatting keeps the tree.",
+      "killers": ["compiler/format:law:EntryAndPureClausesRoundTrip"]
+    },
+    {
+      "name": "pure-clause-not-printed",
+      "origin": "wf10 STD-NOPRIV NP3a",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif f.PurePos >= 0 {\n\t\t\tp.space()\n\t\t\tp.token(p.tp(f.PurePos), \"pure\")",
+      "to": "\t\tif false {\n\t\t\tp.space()\n\t\t\tp.token(p.tp(f.PurePos), \"pure\")",
+      "rule": "The formatter keeps a parameter's pure clause, so formatting keeps the tree.",
+      "killers": ["compiler/format:law:EntryAndPureClausesRoundTrip"]
+    },
+    {
+      "name": "rc4b-format-drops-derive",
+      "origin": "wf10 RC4b",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tp.space()\n\t\tp.expr(the(x.Derive))\n",
+      "to": "\t\tp.space()\n",
+      "rule": "ergo fmt prints a derive as written (patterns.md, Derivation; the decided fixture derive.ergo formats to itself).",
+      "killers": ["compiler/format:law:TypeModesRoundTrip"]
+    },
+    {
+      "name": "dod-floor-forces-break-scratch-alloc",
+      "origin": "wf10 DOD-COMPILER-FLOOR",
+      "file": "compiler/format/span.ergo",
+      "decl": "forcesBreak",
+      "from": "\tlet start = p.ForceStack.Len()\n\tp.ForceStack = syntax.Children(p.P.Tree, id, p.ForceStack)\n",
+      "to": "\tlet start = p.ForceStack.Len()\n\tp.ForceStack = syntax.Children(p.P.Tree, id, []uint32{})\n",
+      "rule": "forcesBreak reuses Printer.ForceStack scratch storage across recursive AST walks.",
+      "killers": ["compiler/format:law:TypeParamsRoundTrip"]
+    },
+    {
+      "name": "format-presize-dropped-counted",
+      "origin": "wf10 COMPILER-FORMAT-LAYOUT-HAS-AN-ERGO-ALLOCATION-LAW",
+      "file": "compiler/format/format.ergo",
+      "decl": "PrintParsed",
+      "from": "\t\tL:            NewLayoutFor(src.Len()),\n",
+      "to": "\t\tL:            NewLayout(),\n",
+      "rule": "PrintParsed pre-sizes Layout from source length via NewLayoutFor so layout allocation count stays constant across small sizes.",
+      "killers": ["compiler/format:law:printParsedAllocs.PrintParsedPresizesLayout"]
+    },
+    {
+      "name": "sh-newline-duplicates-empty-line",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/layout.ergo",
+      "from": "if blank && !l.NoBlank {",
+      "to": "if blank {",
+      "rule": "A line break asked as never blank (after an opener) never keeps the source's blank line.",
+      "killers": ["compiler/format:law:LayoutStepsMatchPlainModel"]
+    },
+    {
+      "name": "sh-separator-loses-tail",
+      "origin": "wf10/STD-sh",
+      "file": "compiler/format/layout.ergo",
+      "from": "\tif has {\n\t\tl.CellsTail = solid\n\t}\n",
+      "to": "\tif has && solid == 0 {\n\t\tl.CellsTail = solid\n\t}\n",
+      "rule": "After a separator the line's last byte is the last byte of its last non-empty cell, so a blank keeps two tokens apart across a column (the tail that replaces a read of the buffer).",
+      "killers": ["compiler/format:law:LayoutStepsMatchPlainModel"]
+    },
+    {
+      "name": "sh-separator-keeps-blank",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/layout.ergo",
+      "from": "\tl.closeCell(true)\n\tif has {",
+      "to": "\tl.closeCell(false)\n\tif has {",
+      "rule": "A cell ended by a separator drops its trailing blanks before it is padded.",
+      "killers": ["compiler/format:law:LayoutStepsMatchPlainModel"]
+    },
+    {
+      "name": "sh-raw-string-not-split",
+      "origin": "wf10/selfhost/S1d",
+      "file": "compiler/format/layout.ergo",
+      "from": "\tif text == \"\" || text[0] == '`' || text[0] == '/' {\n",
+      "to": "\tif text == \"\" || text[0] == '/' {\n",
+      "rule": "A raw string the printer writes still goes through write, so its line breaks end layout lines that are never re-indented or aligned.",
+      "killers": ["compiler/format:law:RawStringTokensSplitTheirLines"]
+    },
+    {
+      "name": "sh-align-counts-bytes",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "from": "c.Width[k] = uint32(utf8.RuneCount(strings.Slice(text, int(l.CellA[k]), int(l.CellB[k]))))",
+      "to": "c.Width[k] = l.CellB[k] - l.CellA[k] + uint32(utf8.RuneCount(\"\"))",
+      "rule": "A column's width counts runes, not bytes.",
+      "killers": ["compiler/format:law:AlignCountsRunesNotBytes"]
+    },
+    {
+      "name": "sh-align-taper-overpads",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "from": "if hi > alignSmall && float64(hi) >= alignRatio*float64(lo) {",
+      "to": "if false && hi > alignSmall {",
+      "rule": "The section bound: once a cell is wider than alignSmall, every cell of the section stays within alignRatio of the widest.",
+      "killers": ["compiler/format:law:AlignTaperAndEmptyColumnHold"]
+    },
+    {
+      "name": "sh-empty-column-adds-width",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "from": "\t\tif width > 0 {\n\t\t\twidth += 1\n\t\t}\n",
+      "to": "\t\twidth += 1\n",
+      "rule": "A column block of empty cells takes no width.",
+      "killers": ["compiler/format:law:AlignTaperAndEmptyColumnHold"]
+    },
+    {
+      "name": "sh-finish-builds-before-limit",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "from": "\tif limit > 0 && sizeOver(l, c, first, limit) {\n\t\treturn OutputLimit{Limit: limit, Built: 0}\n\t}\n\tlet out = build(l, c, first)\n",
+      "to": "\tlet out = build(l, c, first)\n\tif limit > 0 && len(out) > limit {\n\t\treturn OutputLimit{Limit: limit, Built: len(out)}\n\t}\n",
+      "rule": "A refusal is decided from the computed size before any text is built (the refusal reports the bytes built: none).",
+      "killers": ["compiler/format:law:FinishUnderLimitBuildsZeroBytes"]
+    },
+    {
+      "name": "sh-trailing-comment-unaligned",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/comments.ergo",
+      "from": "\t\tp.emit(slash)\n\t\tp.L.sep()\n",
+      "to": "\t\tp.emit(slash)\n\t\tp.L.put(\" \")\n",
+      "rule": "A comment that ends a line is a cell of its own, aligned with the trailing comments of its neighbours.",
+      "killers": ["compiler/format:law:TrailingCommentsAlign"]
+    },
+    {
+      "name": "sh-clause-comment-joins-next",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/comments.ergo",
+      "from": "p.ln(slash)-p.LastEndLine >= 2 {",
+      "to": "p.ln(slash)-p.LastEndLine >= 3 {",
+      "rule": "A comment after a clause's last statement belongs to the next clause when a blank line separates it from the statement.",
+      "killers": ["compiler/format:law:ClauseCommentGapKept"]
+    },
+    {
+      "name": "sh-slice-blanks-one-index",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "blanks = count > 1 && binary",
+      "to": "blanks = count > 0 && binary",
+      "rule": "A slice expression has blanks around its colons only when more than one index is present and one is binary.",
+      "killers": ["compiler/format:law:SliceSingleBinaryIndexHasNoSpaces"],
+      "anchor": {"tests": ["compiler/format:law:SliceSingleBinaryIndexHasNoSpaces"]}
+    },
+    {
+      "name": "sh-union-ignores-variant-span",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/nodes.ergo",
+      "from": " || p.ln(p.stop(v)) != sv",
+      "to": "",
+      "rule": "A union prints one variant per line when a variant spans several source lines.",
+      "killers": ["compiler/format:law:UnionMultiLineVariantSpanFormatsClean"],
+      "anchor": {"tests": ["compiler/format:law:UnionMultiLineVariantSpanFormatsClean"]}
+    },
+    {
+      "name": "sh-precedence-loses-parens",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/span.ergo",
+      "from": "\\x04\\x04\\x05\\x05\\x05\\x05",
+      "to": "\\x04\\x04\\x05\\x05\\x04\\x05",
+      "rule": "The precedence table is syntax.Token.Precedence: % binds at level 5, which decides the blanks around it (gofmt's cutoff).",
+      "killers": ["compiler/format:law:PrecedenceSpacing"]
+    },
+    {
+      "name": "sh-blank-kept-before-comma",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/printer.ergo",
+      "from": "if text == \",\" ||",
+      "to": "if text == \";\" ||",
+      "rule": "After a block comment on the same line, no blank is written before a comma (go/printer).",
+      "killers": ["compiler/format:law:BlockCommentKeepsCommaTight"]
+    },
+    {
+      "name": "sh-walk-memo-dropped",
+      "origin": "wf10/selfhost/S1b",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "walkBinary",
+      "from": "\tlet packed = p.Walked[i]\n\tif packed != uint8(0) {\n",
+      "to": "\tlet packed = p.Walked[i]\n\tif false && packed != uint8(0) {\n",
+      "rule": "walkBinary is memoised by row: go/printer's cutoff asks it for every operator of a chain, which without the memo is quadratic in the chain's length (no output changes; SH1 gap 12).",
+      "killers": ["compiler/format:law:PrintWorkGrowsLinearly"]
+    },
+    {
+      "name": "externc-format-drops-c",
+      "origin": "wf10 EXTERNC-SYNTAX-PARSES-THE-DECLARATION",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "externSpec",
+      "from": "\tp.token(p.tp(x.Go), if syntax.ExternIsC(p.P.Tree, the(o)) { \"c\" } else { \"go\" })\n",
+      "to": "\tp.token(p.tp(x.Go), \"go\")\n",
+      "rule": "The formatter prints an extern c direction word as c, not go (KExternSpec keeps which).",
+      "killers": ["compiler/format:law:ExternCParsesAndFormatsBack"]
+    },
+    {
+      "name": "format-law-pin-clause-dropped",
+      "origin": "wf10 LAW-PIN-OVER-AND-NEEDS-PARSE",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "nodesLawPins",
+      "from": "\tif x.Pin < 0 {\n\t\treturn\n\t}\n\tp.space()\n\tp.token(p.tp(x.Pin), \"pin\")",
+      "to": "\tif x.Pin >= -1 {\n\t\treturn\n\t}\n\tp.space()\n\tp.token(p.tp(x.Pin), \"pin\")",
+      "rule": "format.Source prints a law's pin clause, a case a line inside pin { } with its comma (grammar.md, Declarations 11): a printer that drops it loses the law's cases.",
+      "killers": ["compiler/format:law:LawClausesRoundTrip"]
+    }
+  ]
+}

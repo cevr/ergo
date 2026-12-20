@@ -1,0 +1,138 @@
+import embed
+import exec
+import fs
+import os
+
+let scriptC = embed.File[string]("ergo_script.c")
+let scriptTestC = embed.File[string]("ergo_script_test.c")
+
+// scriptHostedSources are the hosted runtime's C sources (the Makefile's
+// SRCS, std, map, ref, task and the scheduler) that compile beside
+// ergo_script.c with libc and ASan.
+func scriptHostedSources() []Source {
+	[]Source{
+		Source{Name: "ergo_sys.c", Bytes: sysC},
+		Source{Name: "ergo_sys_darwin.c", Bytes: sysDarwinC},
+		Source{Name: "ergo_thread.c", Bytes: threadC},
+		Source{Name: "ergo_os_alloc.c", Bytes: osAllocC},
+		Source{Name: "ergo_alloc.c", Bytes: allocC},
+		Source{Name: "ergo_rc.c", Bytes: rcC},
+		Source{Name: "ergo_rc_alloc.c", Bytes: rcAllocC},
+		Source{Name: "ergo_arena.c", Bytes: arenaC},
+		Source{Name: "ergo_actor.c", Bytes: actorC},
+		Source{Name: "ergo_die.c", Bytes: dieC},
+		Source{Name: "ergo_io.c", Bytes: ioC},
+		Source{Name: "ergo_profile.c", Bytes: profileC},
+		Source{Name: "ergo_atomic.c", Bytes: atomicC},
+		Source{Name: "ergo_std.c", Bytes: stdC},
+		Source{Name: "ergo_desc.c", Bytes: descC},
+		Source{Name: "ergo_map.c", Bytes: mapC},
+		Source{Name: "ergo_ref.c", Bytes: refC},
+		Source{Name: "ergo_queue.c", Bytes: queueC},
+		Source{Name: "ergo_unwind.c", Bytes: nativertUnwindC},
+		Source{Name: "ergo_sys_fs.c", Bytes: sysFsC},
+		Source{Name: "ergo_fs.c", Bytes: fsC},
+		Source{Name: "ergo_task.c", Bytes: taskC},
+		Source{Name: "fiber.c", Bytes: fiberC},
+		Source{Name: "sched.c", Bytes: schedC},
+		Source{Name: "io_linux_uring.c", Bytes: uringC},
+		Source{Name: "io_darwin_kqueue.c", Bytes: kqueueC},
+		Source{Name: "io_fake.c", Bytes: fakeC},
+	}
+}
+
+func scriptWriteSources(srcs []Source) string needs fs.Writes {
+	for s in srcs {
+		fs.Writes.WriteFile(s.Name, s.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write " + s.Name }
+	}
+	""
+}
+
+// scriptRunHosted compiles ergo_script.c and ergo_script_test.c with the
+// hosted runtime under ASan and UBSan (ERGO_RC_CHECK on), then compiles
+// and runs the hosted driver with UBSan and ERGO_RC_CHECK. The test
+// worker's RLIMIT_DATA (2 GiB) is below ASan's shadow reservation, so the
+// ASan binary is compiled and its runnable UBSan twin runs to process
+// exit.
+func scriptRunHosted() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	let herr = scriptWriteSources(Headers())
+	if herr != "" {
+		return herr
+	}
+	let srcs = scriptHostedSources()
+	let werr = scriptWriteSources(srcs)
+	if werr != "" {
+		return werr
+	}
+	fs.Writes.WriteFile("ergo_script.c", scriptC) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write ergo_script.c" }
+	fs.Writes.WriteFile("ergo_script_test.c", scriptTestC) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write ergo_script_test.c" }
+	let mut names = []string{}
+	for s in srcs {
+		names = names.Append(s.Name)
+	}
+	let files = names.Append("ergo_script.c").Append("ergo_script_test.c")
+	let base = []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-g", "-DERGO_RC_CHECK", "-pthread"}
+	let asanArgs = base.Concat([]string{"-fsanitize=address,undefined", "-o", "script_test_hosted_asan.bin"}).Concat(files)
+	let ar = runHostTool("/usr/bin/cc", asanArgs) catch { case exec.NotFound | exec.Denied | exec.Failed: return "cc hosted asan" }
+	if ar.Status != 0 {
+		return "cc hosted asan status \(ar.Status): \(ar.Stderr)"
+	}
+	let runArgs = base.Concat([]string{"-fsanitize=undefined", "-o", "script_test_hosted.bin"}).Concat(files)
+	let r = runHostTool("/usr/bin/cc", runArgs) catch { case exec.NotFound | exec.Denied | exec.Failed: return "cc hosted" }
+	if r.Status != 0 {
+		return "cc hosted status \(r.Status): \(r.Stderr)"
+	}
+	let rr = runHostTool("/usr/bin/env", []string{dir + "/script_test_hosted.bin"}) catch { case exec.NotFound | exec.Denied | exec.Failed: return "run hosted" }
+	if rr.Status != 0 {
+		return "run hosted status \(rr.Status) stdout=\(rr.Stdout) stderr=\(rr.Stderr)"
+	}
+	""
+}
+
+// scriptRunFreestanding compiles the current Headers() and Freestanding()
+// sources with ergo_script.c, links ergo_script_test.c with free_start.c
+// and no libc, and runs the driver under a kernel-enforced memory bound.
+func scriptRunFreestanding() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	for h in Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
+	}
+	let mut objs = []string{}
+	for s in Freestanding() {
+		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
+		if err != "" {
+			return err
+		}
+		objs = objs.Append(s.Name + ".o")
+	}
+	let ferr = compileFreestandingUnit("free_start.c", freeStartC, dir, []string{})
+	if ferr != "" {
+		return ferr
+	}
+	objs = objs.Append("free_start.c.o")
+	runFreestandingDriver("ergo_script_test.c", scriptTestC, dir, objs, []string{}, "--as=268435456", []string{})
+}
+
+// FreestandingScriptOpsHoldReleaseAndReport builds C because the native
+// runtime's ergo_script.c and its driver are not in the prebuilt runtime
+// yet: it compiles ergo_script.c with ergo_script_test.c hosted under
+// ASan/UBSan and again freestanding with no libc, and runs both (Op
+// handles with RC and descriptors, fiber parking on Hold and WaitCall,
+// FIFO Release, Calls/Held/Unread copies, ScriptUnanswered; the
+// nativert-script-release-lifo mutant broke oldest-first Release).
+test FreestandingScriptOpsHoldReleaseAndReport {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with onFreestandingHost {
+		let h = scriptRunHosted()
+		if h != "" {
+			h
+		} else {
+			scriptRunFreestanding()
+		}
+	}
+	assert rep == ""
+}

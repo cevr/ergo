@@ -1,0 +1,135 @@
+// Run is what a sampled run of a program gave: its exit status (128 plus
+// the signal's number for a signalled end), its output, the counter
+// tree's counts of the whole run, each sample (its leaf address, its
+// weight in instructions and its call chain, leaf first, ChainLens[i]
+// words of Chains), the samples the kernel lost and the times it
+// throttled the sampler, and the text of the regions file the program
+// wrote ("" when it wrote none; Text's format).
+extern go github.com/cevr/ergo/runtime/v1/profile.ProfileRun type Run {
+	Status       int,
+	Stdout       string,
+	Stderr       string,
+	Instructions uint64,
+	CacheMisses  uint64,
+	Ips          []uint64,
+	Weights      []uint64,
+	ChainLens    []uint64,
+	Chains       []uint64,
+	Lost         uint64,
+	Throttled    uint64,
+	Regions      string,
+}
+
+// Sampler runs a program under the counter tree and the instruction
+// sampler.
+type Sampler {
+	// Sample runs the program at path with args, exactly env and in dir
+	// ("" is the caller's), hands it the counter tree and a regions file,
+	// and gives what was measured once it ends.
+	Sample(path string, args []string, env Map[string, string], dir string) Run fails NoCounter | NotOnThisOs | Failed,
+
+	// NoProgramIsAFailure: a path with no program fails; it never answers
+	// an empty run.
+	law NoProgramIsAFailure(args []string) { noProgram(args) },
+}
+
+// Whole is whether r's samples are whole: one weight and one chain a
+// leaf, each chain led by its leaf, and the chains' words all in Chains.
+func Whole(r Run) bool {
+	if r.Weights.Len() != r.Ips.Len() || r.ChainLens.Len() != r.Ips.Len() {
+		return false
+	}
+	let mut at = 0
+	for i, n in r.ChainLens {
+		if n == uint64(0) || n > uint64(r.Chains.Len()-at) || r.Chains[at] != r.Ips[i] {
+			return false
+		}
+		at = at + int(n)
+	}
+	at == r.Chains.Len()
+}
+
+// WholeCountsTheChains: a run of samples each with its chain, led by its
+// leaf, is whole; with one chain's length past the words left from where
+// it starts (big when big is past them, up to the largest word), it is not.
+law WholeCountsTheChains(chains [][]uint64, pick int, big uint64) {
+	let mut ips = []uint64{}
+	let mut weights = []uint64{}
+	let mut lens = []uint64{}
+	let mut words = []uint64{}
+	let mut starts = []int{}
+	for c in chains {
+		let chain = if c.Len() == 0 { []uint64{0} } else { c }
+		starts = starts.Append(words.Len())
+		ips = ips.Append(chain[0])
+		weights = weights.Append(uint64(1))
+		lens = lens.Append(uint64(chain.Len()))
+		words = words.Concat(chain)
+	}
+	let r = Run{Status: 0, Stdout: "", Stderr: "", Instructions: 0, CacheMisses: 0, Ips: ips, Weights: weights, ChainLens: lens, Chains: words, Lost: 0, Throttled: 0, Regions: ""}
+	if !Whole(r) {
+		return false
+	}
+	if chains.Len() == 0 {
+		return true
+	}
+	let i = (pick%chains.Len() + chains.Len()) % chains.Len()
+	let left = uint64(words.Len() - starts[i])
+	let mut bad = lens.Clone()
+	bad[i] = if big > left { big } else { left + 1 }
+	!Whole(Run{Status: 0, Stdout: "", Stderr: "", Instructions: 0, CacheMisses: 0, Ips: ips, Weights: weights, ChainLens: bad, Chains: words, Lost: 0, Throttled: 0, Regions: ""})
+}
+
+// WholeRejectsOversizedChainLen: for any run whose ChainLens holds a
+// length above the number of words in Chains, Whole is false and does
+// not fault.
+law WholeRejectsOversizedChainLen(prefix uint8, chains []uint64, n uint64, extra uint8) {
+	let k = int(prefix) % (chains.Len() + 1)
+	let mut ips = []uint64{}
+	let mut weights = []uint64{}
+	let mut lens = []uint64{}
+	for i in 0..k {
+		ips = ips.Append(chains[i])
+		weights = weights.Append(uint64(1))
+		lens = lens.Append(uint64(1))
+	}
+	let over = if n > uint64(chains.Len()) { n } else { uint64(chains.Len()) + uint64(1) }
+	let leaf = if k < chains.Len() { chains[k] } else { uint64(0) }
+	ips = ips.Append(leaf)
+	weights = weights.Append(uint64(1))
+	lens = lens.Append(over)
+	for _ in 0..int(extra%uint8(4)) {
+		ips = ips.Append(uint64(0))
+		weights = weights.Append(uint64(1))
+		lens = lens.Append(uint64(1))
+	}
+	let r = Run{
+		Status:       0,
+		Stdout:       "",
+		Stderr:       "",
+		Instructions: uint64(0),
+		CacheMisses:  uint64(0),
+		Ips:          ips,
+		Weights:      weights,
+		ChainLens:    lens,
+		Chains:       chains,
+		Lost:         uint64(0),
+		Throttled:    uint64(0),
+		Regions:      "",
+	}
+	!Whole(r)
+}
+
+func noProgram(args []string) bool needs Sampler {
+	let _ = Sampler.Sample("/nonexistent/ergo-profile-law", args, Map[string, string]{}, "") catch {
+	case NoCounter, NotOnThisOs, Failed:
+		return true
+	}
+	false
+}
+
+func Sample(h Host, path string, args []string, env Map[string, string], dir string) Run fails NoCounter | NotOnThisOs | Failed {
+	try hostSample(path, args, env, dir)
+}
+
+extern go github.com/cevr/ergo/runtime/v1/profile.ProfileSample func hostSample(path string, args []string, env Map[string, string], dir string) Run fails NoCounter | NotOnThisOs | Failed

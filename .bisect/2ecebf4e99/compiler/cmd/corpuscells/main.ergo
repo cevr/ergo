@@ -1,0 +1,31 @@
+// corpuscells is the corpus cell counter command's Ergo entry: it runs
+// compiler/corpuscells's Run over the host file system and standard
+// streams, exiting 0, 1 or 2 as cmd/corpuscells's main does.
+//
+//	corpuscells [-root DIR] [-extra DIR]...
+
+import compiler/corpuscells
+import core
+import fs
+import io
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	let proc = os.NewHost()
+	let args = with context { os.Process: proc } { os.Process.Args() }
+	let code = with context {
+		fs.Files:  fs.NewHost(),
+		io.Stdout: io.NewHost(),
+		io.Stderr: io.NewErrors(),
+	} {
+		corpuscells.Run(args)
+	}
+	if code == 0 {
+		return
+	}
+	let parsed = os.ParseCode(code) catch {
+	case core.Unsatisfied:
+		return os.Exit{Code: 1, Message: ""}
+	}
+	return os.Exit{Code: parsed, Message: ""}
+}

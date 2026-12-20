@@ -1,0 +1,29 @@
+// A positional variant literal in a branch lowers against its own
+// variant's record: `if c { option.None } else { option.Some{x} }` and the
+// keyed spelling agree on three indices (a checker fault types the literal
+// as the then branch's None; the lowering reads its own type name).
+import option
+
+func pick(xs []int, pi int) option.Option[int] {
+	let remap = if pi < 1 { option.None } else { option.Some{xs[pi-1]} }
+	remap
+}
+
+func keyed(xs []int, pi int) option.Option[int] {
+	let remap = if pi < 1 { option.None } else { option.Some[int]{Value: xs[pi-1]} }
+	remap
+}
+
+func show(o option.Option[int]) string {
+	match o {
+	case option.Some[int] as s:
+		"some:\(s.Value)"
+	case option.None:
+		"none"
+	}
+}
+
+func Main(argc int) string {
+	let xs = []int{10, 20}
+	"\(show(pick(xs, 0))) \(show(pick(xs, 1))) \(show(pick(xs, 2))) | \(show(keyed(xs, 0))) \(show(keyed(xs, 1))) \(show(keyed(xs, 2)))\n"
+}

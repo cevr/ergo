@@ -1,0 +1,162 @@
+// Semaphore bounds how many tasks run a block at once (Effect's Semaphore,
+// Go's buffered-channel semaphore; docs/spec/stdlib.md, Sync and STM 1).
+// It is Ergo over std queue, with no runtime body of its own: the permits
+// are a queue.Queue whose capacity is the permit count, so a taken permit
+// is a value in the queue, a take waits as a Push waits for room, and
+// takers are served in the order they began to wait (queue's Push order).
+//
+// Every copy of a Semaphore is the same semaphore: its field is a queue
+// handle, which tasks share (runtime.md, Tasks 6).
+
+import queue
+import scope
+import task
+import time
+
+// Semaphore holds a fixed count of permits. Its field is unexported, so
+// only NewSemaphore makes one.
+type Semaphore { permits queue.OpenQueue[bool], size int }
+
+// Permits is a semaphore's permit count: 1 or more, since a semaphore of
+// none would never run a block. A constant enters it as written; any other
+// count through ParsePermits.
+type Permits int where it >= 1
+
+// NewSemaphore is a semaphore of permits permits, none taken.
+func NewSemaphore(permits Permits) Semaphore {
+	Semaphore{permits: queue.NewOpen[bool](int(permits)), size: int(permits)}
+}
+
+func With[T, E, R](s Semaphore, block func() T fails E needs R) T fails E needs R {
+	let mut held = false
+	scope.OnExit() {
+		if held {
+			let _ = s.permits.Poll()
+		}
+	}
+	s.permits.Push(true)
+	held = true
+	try block()
+}
+
+// Available is how many permits of s no block holds now. Another task may
+// take or return one at once, so it is a reading of one moment.
+func Available(s Semaphore) int { s.size - s.permits.Len() }
+
+// Size is the permit count s was made with.
+func Size(s Semaphore) int { s.size }
+
+// NeverMoreThanN: four tasks that each run blocks under a semaphore of
+// size 1 to 3 never have more than size blocks running at once. Each block
+// counts itself in, passes two scheduling points (a Push and a Pop on a
+// queue of its own), and counts itself out; the highest count is at most
+// the size, every block ran, and every permit is back at the end.
+law NeverMoreThanN(n int) {
+	let size = 1 + (n%3+3)%3
+	let s = NewSemaphore(ParsePermits(size) catch {
+	case Unsatisfied:
+		return false
+	})
+	let inside = NewRef[int](0)
+	let most = NewRef[int](0)
+	let done = NewRef[int](0)
+	let a = task.Go() { crowd(s, inside, most, done) }
+	let b = task.Go() { crowd(s, inside, most, done) }
+	let c = task.Go() { crowd(s, inside, most, done) }
+	let d = task.Go() { crowd(s, inside, most, done) }
+	a.Wait()
+	b.Wait()
+	c.Wait()
+	d.Wait()
+	most.Get() <= size && done.Get() == 4*50 && Available(s) == size
+}
+
+// crowd runs 50 blocks under s, one after the other, for NeverMoreThanN.
+func crowd(s Semaphore, inside Ref[int], most Ref[int], done Ref[int]) {
+	for _ in 0..50 {
+		With(s) {
+			let now = Modify(inside, func(v int) (int, int) { (v + 1, v + 1) })
+			most.Update(func(m int) int { if now > m { now } else { m } })
+			let q = queue.New[bool](1)
+			q.Push(true) catch {
+			case queue.Closed:
+			}
+			let _ = q.Poll()
+			inside.Update(func(v int) int { v - 1 })
+			done.Update(func(v int) int { v + 1 })
+		}
+	}
+}
+
+// ReleaseOnFailure: a block that fails gives its permit back, and the
+// failure is With's.
+law ReleaseOnFailure(n int) {
+	let s = NewSemaphore(ParsePermits(1 + (n%3+3)%3) catch {
+	case Unsatisfied:
+		return false
+	})
+	let failed = With(s, func() bool fails queue.Closed { queue.Closed }) catch {
+	case queue.Closed:
+		true
+	}
+	failed && Available(s) == Size(s)
+}
+
+// ReleaseOnInterrupt: a task stopped while its block waits gives its
+// permit back, and a task stopped while it waits for a permit takes none.
+// The holder waits on a time.Manual that no one advances; the second task
+// waits for the permit the holder has.
+law ReleaseOnInterrupt() {
+	let s = NewSemaphore(1)
+	let m = time.NewManual(0)
+	let holder = with context { time.Scheduler: m } {
+		task.Go() {
+			With(s) {
+				time.Scheduler.Sleep(1h)
+			}
+		}
+	}
+	for m.Sleepers() == 0 {
+	}
+	let taken = Available(s) == 0
+	let waiter = task.Go() {
+		With(s) {
+		}
+	}
+	waiter.Stop()
+	let none = Available(s) == 0
+	holder.Stop()
+	taken && none && Available(s) == 1
+}
+
+// HoldsOnlyItsPermits: a semaphore of one lets only one block in at a
+// time. While a first block waits inside, a second task's block has not
+// started when the scheduler settles; when the first block returns, the
+// second runs.
+law HoldsOnlyItsPermits() {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let s = NewSemaphore(1)
+		let entered = NewLatch()
+		let gate = NewLatch()
+		let second = NewLatch()
+		let holder = task.Go() {
+			With(s) {
+				entered.Open()
+				Await(gate)
+			}
+		}
+		entered.Await()
+		let waiter = task.Go() {
+			With(s) {
+				second.Open()
+			}
+		}
+		m.Advance(0s)
+		let blocked = !IsOpen(second)
+		let _ = gate.Open()
+		let _ = waiter.Wait()
+		holder.Wait()
+		blocked && IsOpen(second)
+	}
+}

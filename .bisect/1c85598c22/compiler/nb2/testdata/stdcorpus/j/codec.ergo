@@ -1,0 +1,144 @@
+// codec is an oracle program for std/codec (wf10 N-DS-STDCORPUS-J): the
+// event log a Writer fills and a Replay reads, every kind the Reader names
+// (null, bool, int, uint, float, a number's text, string bytes, a list, an
+// object with a tag and keys, end), the wrong-kind and missing-field
+// failures at the event they stopped on, Skip over a nested value inside a
+// list, and Path. The generic half is refused by both nb2 routes (Encode
+// and RoundTrip as "refused call: unresolved selector", Decode as an
+// untyped index-expression call), so it is filed as a finding and the
+// landed program exercises the event half, which the package computes in
+// Ergo.
+import codec
+
+func log() codec.Events {
+	let e = codec.NewEvents()
+	e.Null()
+	e.Bool(true)
+	e.Int(42)
+	e.Int(-1)
+	e.Uint(7)
+	e.Float(1.5)
+	e.Number("-3.25")
+	e.String("hi")
+	e.StringBytes([]byte{65, 66})
+	e.BeginList(3)
+	e.Int(1)
+	e.BeginList(1)
+	e.Int(9)
+	e.EndList()
+	e.Int(2)
+	e.EndList()
+	e.BeginObject(2)
+	e.Tag("point")
+	e.Key("X")
+	e.Int(3)
+	e.Key("Y")
+	e.Int(4)
+	e.EndObject()
+	e
+}
+
+func kind(k codec.WireKind) string {
+	match k {
+	case codec.WireNull:
+		"null"
+	case codec.WireBool:
+		"bool"
+	case codec.WireNumber:
+		"number"
+	case codec.WireString:
+		"string"
+	case codec.WireList:
+		"list"
+	case codec.WireObject:
+		"object"
+	case codec.WireEnd:
+		"end"
+	}
+}
+
+func readBool(r codec.Replay) string {
+	let b = r.Bool() catch { case codec.WireWrongKind: return "wrongBool" }
+	"\(b)"
+}
+
+func readInt(r codec.Replay) string {
+	let n = r.Int() catch { case codec.WireWrongKind: return "wrongInt" }
+	"\(n)"
+}
+
+func readUint(r codec.Replay) string {
+	let n = r.Uint() catch { case codec.WireWrongKind: return "wrongUint" }
+	"\(n)"
+}
+
+func readFloat(r codec.Replay) string {
+	let f = r.Float() catch { case codec.WireWrongKind: return "wrongFloat" }
+	"\(f)"
+}
+
+func readNumber(r codec.Replay) string {
+	r.Number() catch { case codec.WireWrongKind: return "wrongNumber" }
+}
+
+func readText(r codec.Replay) string {
+	r.String() catch { case codec.WireWrongKind: return "wrongString" }
+}
+
+// readBytes is StringBytes on the next event: the bytes a String event
+// holds, added to the three it is handed.
+func readBytes(r codec.Replay) string {
+	let bs = r.StringBytes([]byte{94, 95, 96}) catch { case codec.WireWrongKind: return "wrongBytes" }
+	let mut s = ""
+	for b in bs {
+		s = s + "\(b),"
+	}
+	s
+}
+
+func openList(r codec.Replay) string {
+	r.BeginList() catch { case codec.WireWrongKind: return "wrongList" }
+	"ok"
+}
+
+func openObject(r codec.Replay) string {
+	r.BeginObject() catch { case codec.WireWrongKind: return "wrongObject" }
+	"ok"
+}
+
+func note(r codec.Replay) string {
+	r.Tag() catch { case codec.WireMissingField: return "missing" }
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let all = codec.Recorded(log())
+	let r = codec.NewReplay(all)
+	let mut reads = "\(all.Len()):"
+	reads = reads + kind(codec.Peek(r)) + ":\(codec.TakeNull(r)):\(codec.TakeNull(r)):\(kind(codec.Peek(r))):" + readBool(r) + ":" + readInt(r) + ":" + readInt(r) + ":" + readUint(r) + ":" + readFloat(r) + ":" + readNumber(r)
+	reads = reads + ":" + readText(r) + ":" + readBytes(r) + ":" + openList(r) + ":\(codec.More(r)):" + readInt(r) + ":\(codec.More(r)):" + openList(r) + ":" + readInt(r) + ":\(codec.More(r))"
+	codec.End(r)
+	reads = reads + ":" + readInt(r) + ":\(codec.More(r))"
+	codec.End(r)
+	reads = reads + ":\(codec.More(r)):" + openObject(r) + ":" + note(r) + ":" + r.Key() + ":" + readInt(r) + ":" + r.Key() + ":" + readInt(r)
+	codec.End(r)
+	reads = reads + ":\(codec.More(r)):" + codec.Path(r)
+	// A typed number reads as its text through Number, and String reads a
+	// tag's name as a string.
+	let typed = codec.NewReplay([]codec.Event{codec.IntEvent{V: -12}, codec.UintEvent{V: 9}, codec.FloatEvent{V: 0.5}, codec.TagEvent{Name: "t"}})
+	let numbers = "\(readNumber(typed)):\(readNumber(typed)):\(readNumber(typed)):\(readText(typed))"
+	let w = codec.NewReplay([]codec.Event{codec.StringEvent{V: "x"}})
+	let wrongs = readInt(w) + ":" + readBool(w) + ":" + readText(w) + ":" + codec.Path(w)
+	let missing = codec.NewReplay([]codec.Event{codec.KeyEvent{K: "a"}})
+	// Skip walks the list's header and its items and stops on the bool,
+	// which shows where a reader landed rather than what it read.
+	let skipped = codec.NewReplay([]codec.Event{codec.BeginListEvent{N: 2}, codec.IntEvent{V: 5}, codec.BeginListEvent{N: 1}, codec.IntEvent{V: 6}, codec.EndListEvent, codec.EndListEvent, codec.BoolEvent{V: false}})
+	codec.Skip(skipped)
+	let skip = "\(kind(codec.Peek(skipped))):" + readBool(skipped)
+	// Key of a tag is the member name "_tag" and leaves the tag for Skip.
+	let tagKeys = codec.NewReplay([]codec.Event{codec.TagEvent{Name: "u"}, codec.NullEvent})
+	let tagKey = tagKeys.Key()
+	codec.Skip(tagKeys)
+	let afterTag = kind(codec.Peek(tagKeys))
+	"reads \(reads) typed \(numbers) wrong \(wrongs) missing \(note(missing)) skip \(skip) tagkey \(tagKey):\(afterTag)\n"
+}

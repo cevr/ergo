@@ -1,0 +1,32 @@
+import compiler/eval
+
+// MachineTracesPickStage0SmallVariants: at depth 0 the generator picks
+// among the same least-ranked union variants as stage 0's
+// testplan.SmallVariants: a union's value rank is one past its least
+// variant, nested unions included. A flat rank of 1 for a nested union
+// ties Usable and Unusable, so the machine-law trace runner draws a
+// different variant and its stream departs from stage 0's.
+law MachineTracesPickStage0SmallVariants() {
+	let src = "type Call { Id string, Name string }\n\n" +
+		"type Request = ReadFile{Path string} | ListDir{Dir string} | RunShell{Command string}\n\n" +
+		"type ToolFailure = Interrupted{} | Declined{} | NotFound{Path string}\n\n" +
+		"type Usable { Call Call, Request Request }\n\n" +
+		"type Unusable { Call Call, ToolFailure ToolFailure }\n\n" +
+		"type Use = Usable | Unusable\n"
+	let (prog, at) = machinelawsCompiled(src)
+	if at < 0 {
+		return false
+	}
+	let useT = eval.LookupTypeByKey(prog.Types, eval.LookupDeclKey(prog.RootPkg, "Use", []uint32{}))
+	if useT == eval.TypeVoid {
+		return false
+	}
+	let start = int(prog.Types.Aux[int(useT)])
+	let cnt = int(prog.Types.Count[int(useT)])
+	let mut variants = []uint32{}
+	for i in 0..cnt {
+		variants = variants.Append(prog.Types.FieldType[start+i])
+	}
+	let small = eval.SmallVariantTypes(prog, variants)
+	small.Len() == 1 && prog.Types.Name[int(small[0])] == "Unusable"
+}

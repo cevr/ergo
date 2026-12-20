@@ -1,0 +1,1167 @@
+// Package mir is nb2's mid-level IR: a typed, register-style code made
+// straight from the checker's result (compiler/check), with no pass
+// through compiler/ir. Every value has
+// a type of the program's type table, each type a byte-sized layout
+// (size, alignment, field offsets) and a descriptor (what dropping and
+// sharing it must do); a generic function's instance is keyed by its
+// type arguments' layouts, so two newtypes of one layout share one
+// instance; a function's failures are a closed set its signature lists,
+// returned beside its result; and facts the checker proves (a parameter's
+// mut, a local's updates) ride on the function.
+//
+// A mut parameter is passed by place: a mut parameter of type T is a
+// parameter of type RefOf(T), the address of the caller's place. The
+// caller passes its root slot's address (OLocalRef) extended by one
+// ORefField per inline field hop, as Go passes &p.l; the callee reads
+// and writes the place through ORefLoad, ORefStore and OSetField on what
+// it loaded, so a write the callee makes is the caller's at once. A ref
+// never outlives the frame that made it (docs/spec/types.md, Borrows 1).
+
+import option
+import slices
+import strings
+
+// Kind is what a type is.
+let KUnit = uint8(0)
+let KBool = uint8(1)
+let KInt = uint8(2)
+let KUint = uint8(3)
+let KFloat = uint8(4)
+let KString = uint8(5)
+let KRecord = uint8(6)
+let KUnion = uint8(7)
+let KSlice = uint8(8)
+let KMap = uint8(9)
+let KFunc = uint8(10)
+let KTuple = uint8(11)
+let KParam = uint8(12)
+let KCap = uint8(13)
+
+// KHandle is a type the runtime provides (an extern go type sealed by
+// runtimeOnly, a t row of native.externs): one word, the address of a runtime
+// cell with nativert's RC header. Every copy is the same cell (the cell is
+// shared), so a write through one copy is seen through all. Elem is the
+// type it holds (T), Name its runtime kind and Go target (e.g.
+// "cell:github.com/cevr/ergo/runtime/v1.Ref", a t row of native.externs).
+let KHandle = uint8(14)
+
+// touched for MIR (POLY, captured frame slots): KRef is the address of a
+// local's storage in a live frame (OLocalRef), or of one field inside it
+// (ORefField); Elem is the type it addresses.
+// One word, never counted: a borrow of the slot, not an owner.
+let KRef = uint8(15)
+
+// Field is a field of a record or tuple: its name, type and byte offset.
+type Field { Name string, T int, Off int }
+
+// Type is one type of the program: its kind, name, layout and parts. Size
+// and Align are bytes; Width is an integer's or float's bytes. A record's
+// or tuple's Fields carry offsets; a union's Variants are record types
+// and its tag is one byte (Tag) at offset 0 ahead of a payload at
+// PayloadOff; a slice's Elem is its element, with a stride of the
+// element's size rounded to its alignment; a map's Elem and Value; a
+// function's Params and Elem (its result). Desc is the descriptor: Drop
+// whether a value holds a reference count to give back, Share whether
+// copying one must count it.
+type Type {
+	Kind       uint8,
+	Name       string,
+	Size       int,
+	Align      int,
+	Width      int,
+	Fields     []Field,
+	Variants   []int,
+	PayloadOff int,
+	Elem       int,
+	Value      int,
+	Params     []int,
+	Desc       Desc,
+	Key        string,
+}
+
+// Desc is a type's descriptor: what drop, share and dispatch read.
+type Desc { Drop bool, Share bool, Hash uint64 }
+
+// Table is the program's types, interned by their key.
+type Table {
+	Types []Type,
+	by    Map[string, int],
+	// boxed holds "owner.fJ" and "owner.vJ": the field or variant edges laid
+	// as a counted pointer to a cell holding the value (Seal), so a type
+	// that holds itself by value has a finite layout.
+	boxed Map[string, bool],
+	// open is the reservations not yet filled; from, the first type made
+	// since the first of them opened: Seal's group.
+	open []int,
+	from int,
+}
+
+// Op is an instruction's operation.
+// Ops are numbered by family, each family one range of numbers, so an
+// emitter dispatches on Family(op) and each family's ops sit in one file:
+// Core 0..39, Agg 40..79, Seq 80..159, Call 160..199, Rc 200..227, Iface
+// 228..255. Within a family the first numbers are MIR's, then one block
+// each for the CORE, POLY and SEQ lanes (the seam rule's blocks, marked
+// below with their ranges): a lane appends in its own block, never
+// renumbers another's.
+let FCore = uint8(0)
+let FAgg = uint8(1)
+let FSeq = uint8(2)
+let FCall = uint8(3)
+let FRc = uint8(4)
+let FIface = uint8(5)
+
+// Family is the family of op.
+func Family(op uint8) uint8 {
+	if op < 40 {
+		return FCore
+	}
+	if op < 80 {
+		return FAgg
+	}
+	if op < 160 {
+		return FSeq
+	}
+	if op < 200 {
+		return FCall
+	}
+	if op < 228 {
+		return FRc
+	}
+	FIface
+}
+
+// Core: scalars, copies and control.
+let OConst = uint8(1)
+let OMove = uint8(2)
+let OBin = uint8(3)
+let OUn = uint8(4)
+// OConv D A: D is A converted to D's type. B 1 marks an integer
+// conversion the checker left unproven: a value outside D's type is the
+// defect S, the value's decimal, then Strs[K] (types.md, Conversions 5);
+// B -1 converts with no check.
+let OConv = uint8(5)
+// OZero D: D holds the zero value (SSA form: a local read before any
+// assignment).
+let OZero = uint8(6)
+let OJump = uint8(7)
+let OBranch = uint8(8)
+let OLabel = uint8(9)
+let ORet = uint8(10)
+let OFail = uint8(11)
+let ODefect = uint8(12)
+// ops: CORE in Core (20..26, append only)
+// OGlobal D A: D := the program's global slot A. OSetGlobal A B: global
+// slot A := local B (only the functions of Program.Inits write one).
+let OGlobal = uint8(20)
+let OSetGlobal = uint8(21)
+// ops: POLY in Core (27..33, append only)
+// ops: SEQ in Core (34..39, append only)
+
+// Agg: records, tuples and unions.
+let ORec = uint8(40)
+let OField = uint8(41)
+let OSetField = uint8(42)
+let OVariant = uint8(43)
+let OTag = uint8(44)
+let OPayload = uint8(45)
+let OIsFail = uint8(46)
+// ops: CORE in Agg (60..66, append only)
+// ops: POLY in Agg (67..73, append only)
+// ops: SEQ in Agg (74..79, append only)
+
+// Seq: strings and slices.
+let OStr = uint8(80)
+let OSlice = uint8(81)
+let OIndex = uint8(82)
+// OSetIndex D A B [C] [K]: writes element A at index B of slice D (or C in SSA,
+// defining D). K == 1 marks a receiver rc.Insert proved statically unique (the
+// emitter skips the runtime ergo_rc_is_unique check and clone branch).
+let OSetIndex = uint8(83)
+let OLen = uint8(84)
+let OAppend = uint8(85)
+let OSub = uint8(86)
+
+// OCap D A: D (int) is the capacity of slice A, nb2's one growth policy
+// (Grown): the same number in both interpreters and natively. Go leaves
+// append's capacity unspecified; its numbers are its allocator's size
+// classes, so cap differs from the Go route's on purpose (mir.md).
+let OCap = uint8(87)
+// ops: CORE in Seq (100..109, append only)
+// ops: POLY in Seq (110..119, append only)
+// ops: SEQ in Seq (120..159, append only): see the SEQ block below
+
+// Call: calls, externs and function values.
+let OCall = uint8(160)
+let OExt = uint8(161)
+let OFuncRef = uint8(162)
+let OCallValue = uint8(163)
+
+// OTypeDesc D K: D (a word) is the type descriptor of type K, what a
+// runtime operation of a generic handle (sync.NewRef[T]) is given so it can
+// copy and drop a T it does not know. Reads no local.
+let OTypeDesc = uint8(164)
+
+// OCCall D Xs C: a direct C call of C.Sym with the argument locals Xs in
+// C.Args' classes, its result (C.Res) in D. A string or slice travels as
+// two words, its data pointer and length (an empty one a static zero byte);
+// a c.CString argument is a NUL-terminated copy; an out slot its address.
+let OCCall = uint8(165)
+// ops: CORE in Call (175..181, append only)
+// ops: POLY (Call family, 182..193, append only)
+
+// OClosure D A Xs: a closure of function A over the locals Xs (its
+// captures, which A takes ahead of its own parameters).
+let OClosure = uint8(182)
+
+// OCallClo D A Xs: a call of the function value A (a closure, or an
+// OFuncRef's function) with Xs after its captures; on a failure, its
+// index into the callee's set and value land in local C as the failure
+// union and control goes to label B (B < 0: the failure is unhandled).
+let OCallClo = uint8(183)
+
+// OLocalRef D A: D (a KRef of A's type) is the address of local A's slot
+// in this frame. A is a pinned local: no op but OLocalRef names it, so it
+// is never a value operand, and SSA leaves it one slot. The frame owns
+// what the slot holds: it starts as A's zero, and the frame's every exit
+// drops it.
+let OLocalRef = uint8(184)
+
+// ORefLoad D A: D is a copy of the value the ref A addresses (dup'd when
+// counted, as OGlobal reads a global).
+let ORefLoad = uint8(185)
+
+// ORefStore A B: the slot the ref A addresses takes B (consumed), its old
+// value dropped, as OSetGlobal stores a global.
+let ORefStore = uint8(186)
+
+// ORefField D A B: D (a KRef of the field's type) is the address of field
+// B of the record the ref A addresses: a ref one inline field hop deeper
+// into the same slot, as Go's &p.l. A is a value operand (a ref); B is a
+// field index, not a local. D lives no longer than A's frame.
+let ORefField = uint8(187)
+// ops: SEQ in Call (194..199, append only)
+
+// Rc: counts (inserted by rc/ on the SSA form). Numbers reserved for
+// SEQ's rc/ pass, which defines their operands and semantics
+// (interp/seq.ergo) and their roles in ssa.ergo.
+let ODup = uint8(200)
+let ODrop = uint8(201)
+let OShare = uint8(202)
+let OIsUnique = uint8(203)
+// ops: CORE in Rc (210..214, append only)
+// ops: POLY in Rc (215..219, append only)
+// ops: SEQ in Rc (220..227, append only)
+
+// Iface: interface values. None yet.
+// ops: CORE in Iface (236..241, append only)
+// ops: POLY in Iface (242..249, append only)
+// An interface value (a capability, or an operation type used as a
+// value) has a type of kind KCap whose Fields are the operations, each a
+// function type without the receiver; it holds a value of its dynamic
+// type and, for each operation in order, the function that implements
+// it, taking the value first.
+
+// OIfaceMake D A Xs: D (an interface) holds A, of A's own type, with the
+// function values Xs (OFuncRef locals) implementing D's operations.
+let OIfaceMake = uint8(242)
+
+// OIfaceIs D A K: D (bool) is whether interface A holds a value of type K.
+let OIfaceIs = uint8(243)
+
+// OIfaceData D A: D holds the value interface A holds (its type D's,
+// which an OIfaceIs has checked).
+let OIfaceData = uint8(244)
+
+// OIfaceCall D A Xs S: a call of interface A's operation named S with
+// the value A holds, then Xs; its failure exits as OCall's (B, C, and K
+// in the SSA form). A capability call is this call on the capability.
+let OIfaceCall = uint8(245)
+// ops: SEQ in Iface (250..255, append only)
+
+// ops: SEQ (Seq family, 120..159, append only)
+let OMapLit = uint8(120)
+let OMapHas = uint8(121)
+let OMapGet = uint8(122)
+let OMapPut = uint8(123)
+let OMapDelete = uint8(124)
+let OMapNext = uint8(125)
+let OMapKeyAt = uint8(126)
+let OMapValAt = uint8(127)
+let OSliceRepeat = uint8(128)
+let OSliceClone = uint8(129)
+let OSliceMake = uint8(130)
+let OSliceTakeAt = uint8(131)
+let OStringBytes = uint8(132)
+let OBytesText = uint8(133)
+let OBytesAppendStr = uint8(134)
+let OBytesAppendFrom = uint8(135)
+let OSliceGrow = uint8(136)
+
+// Binary operators (OBin's C).
+let BAdd = 1
+let BSub = 2
+let BMul = 3
+let BDiv = 4
+let BRem = 5
+let BAnd = 6
+let BOr = 7
+let BXor = 8
+let BShl = 9
+let BShr = 10
+let BAndNot = 11
+let BEq = 12
+let BNe = 13
+let BLt = 14
+let BLe = 15
+let BGt = 16
+let BGe = 17
+
+// Unary operators (OUn's C).
+let UNeg = 1
+let UNot = 2
+let UCompl = 3
+
+// CArgClass is one argument's or result's C ABI class (docs/spec/
+// interop.md, C interop: extern c, Types): an integer word of Width bytes
+// extended by sign when Signed; a float of Width bytes; a (ptr, len) pair
+// of integer words (string, []byte, mut []byte; an empty one points at a
+// static zero byte); an out slot's size-byte address; a NUL-terminated
+// copy of a string; or no result.
+type CArgClass = CWord{Width int, Signed bool} | CFloat{Width int} | CPtrLen{} | COut{} | CCString{} | CNone{}
+
+// CCall is a direct C call's payload: the C symbol, each argument's class
+// in argument order and the result's class.
+type CCall { Sym string, Args []CArgClass, Res CArgClass }
+
+// Ins is one instruction: D its destination local (-1 none), A, B and C
+// its operands (locals, labels, a function, a field or an operator by
+// Op), K an integer constant, F a float constant, Xs a list of locals
+// (call arguments, a literal's parts) and S a text (an extern's name).
+// An OCCall carries its CCall in Xs (argument local, class code pairs),
+// K (result class code) and S (symbol), read by CCallOf.
+type Ins { Op uint8, D int, A int, B int, C int, K int, F float64, Xs []int, S string }
+
+// ccallCode and ccallDecode encode a CArgClass as an int in an OCCall's
+// operand list: 1 (PTR,LEN), 2 out, 3 CString, 4 none, 10+w signed
+// word w bytes, 20+w unsigned word w bytes, 30+w float w bytes.
+func ccallCode(c CArgClass) int {
+	match c {
+	case CWord as w:
+		if w.Signed {
+			return 10 + w.Width
+		}
+		return 20 + w.Width
+	case CFloat as f:
+		return 30 + f.Width
+	case CPtrLen:
+		1
+	case COut:
+		2
+	case CCString:
+		3
+	case CNone:
+		4
+	}
+}
+
+func ccallDecode(code int) CArgClass {
+	if code == 1 {
+		return CPtrLen
+	}
+	if code == 2 {
+		return COut
+	}
+	if code == 3 {
+		return CCString
+	}
+	if code == 4 {
+		return CNone
+	}
+	if code >= 10 && code < 20 {
+		return CWord{Width: code - 10, Signed: true}
+	}
+	if code >= 20 && code < 30 {
+		return CWord{Width: code - 20, Signed: false}
+	}
+	if code >= 30 && code < 40 {
+		return CFloat{Width: code - 30}
+	}
+	CNone
+}
+
+// CCallIns is the OCCall instruction for a C call of sym with the
+// arguments argLocals in args' classes, its result in d (C.Res res).
+func CCallIns(d int, sym string, args []CArgClass, argLocals []int, res CArgClass) Ins {
+	let mut xs = []int{}
+	for i, c in args {
+		xs = xs.Append(argLocals[i])
+		xs = xs.Append(ccallCode(c))
+	}
+	Ins{Op: OCCall, D: d, A: -1, B: -1, C: -1, K: ccallCode(res), F: 0.0, Xs: xs, S: sym}
+}
+
+// CCallOf is the C call an OCCall instruction carries.
+func CCallOf(i Ins) CCall {
+	let mut args = []CArgClass{}
+	let mut k = 0
+	for k < i.Xs.Len() {
+		if k+1 < i.Xs.Len() {
+			args = args.Append(ccallDecode(i.Xs[k+1]))
+		}
+		k = k + 2
+	}
+	CCall{Sym: i.S, Args: args, Res: ccallDecode(i.K)}
+}
+
+// CCallArgLocals are the argument locals of an OCCall instruction, in
+// argument order.
+func CCallArgLocals(i Ins) []int {
+	let mut out = []int{}
+	let mut k = 0
+	for k < i.Xs.Len() {
+		out = out.Append(i.Xs[k])
+		k = k + 2
+	}
+	out
+}
+
+// Pos is the declaration a function was lowered from: its Ergo
+// definition id, its file, and its 1-based line and byte column. A zero
+// File (and line) is a function the lowering made with no declaration in
+// hand at the seam (fromcheck says which).
+type Pos { Def string, File string, Line int, Col int }
+
+// UnwindSite is one call or defect-capable instruction of a counted
+// function and the caller-owned counted locals live across it, which a
+// native unwinder drops when a defect or stop unwinds the frame before
+// the instruction finishes. Block is the reachable CFG block ordinal it
+// came from; Ins is its index in the post-RC Func.Code; LiveLocals is the
+// ascending list of counted local indices owned by the frame during the
+// instruction (its result local, moved call arguments and uninitialized
+// mut outputs excluded).
+type UnwindSite { Block int, Ins int, LiveLocals []int }
+
+// Func is one function (or one instance of a generic one): its name, its
+// parameters (the first locals), each local's type, its result type, its
+// closed failure set (types; empty: it cannot fail), its code, and its
+// facts: which parameters are mut (lent for update), and how many locals
+// each `let mut` updates.
+type Func {
+	Name    string,
+	Params  int,
+	Locals  []int,
+	Result  int,
+	Fails   []int,
+	Code    []Ins,
+	Labels  int,
+	MutArgs []bool,
+	// SSA form (ssa.ergo): set by ToSSA; empty before.
+	SSA         bool,
+	LabelParams [][]int,
+	EdgeA       [][]int,
+	EdgeB       [][]int,
+	// Outs[at]: the new names a call gives the locals it passes to its
+	// callee's mut parameters (SSA form; parallel to Code).
+	Outs [][]int,
+	// ByLayout: the signature is read up to layout: a caller passes any
+	// value whose layout equals the parameter's (SameLayout) and takes a
+	// result of the result's layout; set for a function registered under a
+	// layout key (fromcheck's instanceKey), whose one body serves every
+	// instantiation of that layout.
+	ByLayout bool,
+	// BorrowedArgs[q]: value parameter q is lent read-only (rc.Insert's
+	// Perceus borrow inference): the caller keeps its reference and drops
+	// it after the call, the callee neither drops nor consumes it. Empty
+	// before rc.Insert; set by it, read by no emitter (no ABI change).
+	BorrowedArgs []bool,
+	// Pos is the declaration the function was lowered from: an instance of
+	// a generic names its generic's declaration, and a function the
+	// lowering makes (a thunk, a law wrapper, a closure body, an
+	// initializer) names the declaration it was made from.
+	Pos Pos,
+	// CodePos[at] is the source position of Code[at] (parallel to Code;
+	// empty or short where the lowering had no finer position in hand, and
+	// then Pos stands for it -- InsPos). ToSSA keeps it parallel, so an
+	// instruction a pass inserts carries the position of the one it came
+	// from; a hand-built Func leaves it empty.
+	CodePos []Pos,
+	// UnwindSlots is the ascending list of f's counted local indices (the
+	// stack slots a native frame drops when it unwinds), set by rc.Insert.
+	UnwindSlots []int,
+	// UnwindSites is the call/defect-site liveness bitsets a native
+	// unwinder reads, set by rc.Insert (empty before it).
+	UnwindSites []UnwindSite,
+}
+
+// NewFunc is a function in the plain form, its facts and SSA columns
+// empty: write mir.Func{..NewFunc(…), MutArgs: …} rather than a literal
+// of every field, so a new column does not break the lanes' code.
+func NewFunc(name string, params int, locals []int, result int, failset []int, code []Ins, labels int) Func {
+	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false, BorrowedArgs: []bool{}, Pos: Pos{Def: name, File: "", Line: 0, Col: 0}, CodePos: []Pos{}, UnwindSlots: []int{}, UnwindSites: []UnwindSite{}}
+}
+
+// InsPos is instruction at's source position in f: CodePos[at] when it
+// names a file and a line, else the function's declaration (Func.Pos), so
+// a Func whose lowering recorded no finer position reads as one position.
+func InsPos(f Func, at int) Pos {
+	if at >= 0 && at < f.CodePos.Len() {
+		let p = f.CodePos[at]
+		if p.File != "" && p.Line > 0 {
+			return p
+		}
+	}
+	f.Pos
+}
+
+// LentParam reports whether local q of f is a parameter lent to it
+// read-only (BorrowedArgs): its caller owns it for the whole call, so f
+// counts it nowhere (no drop, no consume). The callee's side of LentAt.
+func LentParam(f Func, q int) bool {
+	q >= 0 && q < f.Params && q < f.BorrowedArgs.Len() && f.BorrowedArgs[q]
+}
+
+// LentAt reports whether argument i of the call ins, in a program whose
+// functions are funcs, is lent read-only: its callee lends slot i
+// (LentParam) and the same local goes to none of the call's mut slots.
+// A local passed both ways (f(x, &x)) is not lent at the read-only slot,
+// so the callee's update of x cannot change what it reads (rc.Insert
+// lends a copy there instead). The caller keeps a lent argument: rc.Insert
+// drops it after the call when it dies there, and the callee counts it
+// nowhere.
+func LentAt(funcs []Func, ins Ins, i int) bool {
+	if ins.Op != OCall || ins.A < 0 || ins.A >= funcs.Len() || i < 0 || i >= ins.Xs.Len() {
+		return false
+	}
+	let g = funcs[ins.A]
+	if !LentParam(g, i) || i < g.MutArgs.Len() && g.MutArgs[i] {
+		return false
+	}
+	for j, x in ins.Xs {
+		if x == ins.Xs[i] && j < g.MutArgs.Len() && g.MutArgs[j] {
+			return false
+		}
+	}
+	true
+}
+
+// Program is a lowered program: its types, functions and texts, and the
+// entry function's index; Globals is the type of each global slot (its
+// package lets) and Inits the functions that fill them, run in order
+// before the entry.
+type Program { Types Table, Funcs []Func, Strs []string, Entry int, Globals []int, Inits []int }
+
+// NewTable is a table holding unit, bool, int, the integer widths, the
+// floats and string at fixed indexes (TUnit and so on).
+func NewTable() Table {
+	let mut t = Table{Types: []Type{}, by: Map[string, int]{}, boxed: Map[string, bool]{}, open: []int{}, from: 0}
+	Intern(&t, scalar(KUnit, "unit", 0, 1))
+	Intern(&t, scalar(KBool, "bool", 1, 1))
+	Intern(&t, scalar(KInt, "int", 8, 8))
+	Intern(&t, scalar(KString, "string", StringBytes, 8))
+	t
+}
+
+// StringBytes and SliceBytes are the string and slice headers' sizes:
+// the one place they are named (nativert's ErgoStr {ptr, len} and
+// ErgoSlice {ptr, len, cap}); an owner pointer grows them here only.
+let StringBytes = 16
+let SliceBytes = 24
+
+// TUnit and the next are the indexes NewTable gives its types.
+let TUnit = 0
+let TBool = 1
+let TInt = 2
+let TString = 3
+
+func scalar(k uint8, name string, size int, align int) Type {
+	Type{Kind: k, Name: name, Size: size, Align: align, Width: size, Fields: []Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: Desc{Drop: k == KString, Share: k == KString, Hash: uint64(0)}, Key: name}
+}
+
+// Intern is t's index of ty, by its key, adding it when new; its layout
+// and descriptor are computed from its parts.
+func Intern(t mut Table, ty Type) int {
+	match t.by.Get(ty.Key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let laid = layout(*t, ty, -1)
+	t.Types = t.Types.Append(laid)
+	let i = t.Types.Len() - 1
+	t.by = t.by.Put(ty.Key, i)
+	i
+}
+
+// Reserve adds a placeholder for a recursive type's key and gives its
+// index; Fill sets it.
+func Reserve(t mut Table, key string) int {
+	match t.by.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	t.Types = t.Types.Append(Type{..scalar(KRecord, key, 8, 8), Key: key, Desc: Desc{Drop: true, Share: true, Hash: hashOf(key)}})
+	let i = t.Types.Len() - 1
+	t.by = t.by.Put(key, i)
+	if t.open.Len() == 0 {
+		t.from = i
+	}
+	t.open = t.open.Append(i)
+	i
+}
+
+// Fill sets the reserved type at i to ty, laid out. Filling the last open
+// reservation seals the group made since the first opened (Seal).
+func Fill(t mut Table, i int, ty Type) {
+	fillOnly(t, i, ty)
+	if t.open.Len() == 0 {
+		Seal(t, t.from)
+	}
+}
+
+// fillOnly is Fill without the seal.
+func fillOnly(t mut Table, i int, ty Type) {
+	t.Types[i] = layout(*t, Type{..ty, Key: t.Types[i].Key}, i)
+	closeAt(t, i)
+}
+
+// Abandon closes the reservation at i, never to be filled (its type was
+// refused); the group seals as Fill would.
+func Abandon(t mut Table, i int) {
+	closeAt(t, i)
+	if t.open.Len() == 0 {
+		Seal(t, t.from)
+	}
+}
+
+func closeAt(t mut Table, i int) {
+	let mut rest = []int{}
+	for o in t.open {
+		if o != i {
+			rest = rest.Append(o)
+		}
+	}
+	t.open = rest
+}
+
+// Boxed is whether field j of type owner is boxed: laid as a counted
+// pointer (8 bytes) to a cell holding the field's value. Its type stays
+// the field's type: OField reads through the box and OSetField writes
+// through it.
+func Boxed(t Table, owner int, j int) bool { t.boxed.Get("\(owner).f\(j)") != option.None }
+
+// VariantBoxed is whether variant j of union u is boxed: its payload is a
+// counted pointer to a cell holding the variant's value (OVariant boxes,
+// OPayload reads through).
+func VariantBoxed(t Table, u int, j int) bool { t.boxed.Get("\(u).v\(j)") != option.None }
+
+// CopyBoxes gives type at of table to the boxed edges type of has in
+// from: a table that copies a type under a new index (a trimmed probe
+// program) keeps its layout.
+func CopyBoxes(from Table, of int, to mut Table, at int) {
+	for j in 0..from.Types[of].Fields.Len() {
+		if Boxed(from, of, j) {
+			to.boxed = to.boxed.Put("\(at).f\(j)", true)
+		}
+	}
+	for j in 0..from.Types[of].Variants.Len() {
+		if VariantBoxed(from, of, j) {
+			to.boxed = to.boxed.Put("\(at).v\(j)", true)
+		}
+	}
+}
+
+// PartSize and PartAlign are the bytes a part of type pt takes in its
+// owner: a boxed part a pointer.
+func PartSize(t Table, pt int, boxed bool) int { if boxed { 8 } else { t.Types[pt].Size } }
+
+func partAlign(t Table, pt int, boxed bool) int { if boxed { 8 } else { t.Types[pt].Align } }
+
+// Seal gives the types made since from a finite layout: every field edge
+// whose type lies in its owner's strongly connected component of by-value
+// holding is boxed, then, for a cycle through variants alone, every such
+// variant edge; then the group is laid out again bottom-up, so no part was
+// laid against a reservation's placeholder. The edges depend only on the
+// types, never on the order they were made in.
+func Seal(t mut Table, from int) {
+	let n = t.Types.Len()
+	sealEdges(t, from, n, true)
+	sealEdges(t, from, n, false)
+	let mut done = slices.Repeat([]bool{false}, t.Types.Len())
+	for i in from..t.Types.Len() {
+		relayAt(t, i, from, &done)
+	}
+}
+
+func sealEdges(t mut Table, from int, n int, fields bool) {
+	let comp = Components(*t)
+	let mut size = slices.Repeat([]int{0}, t.Types.Len())
+	for c in comp {
+		if c >= 0 {
+			size[c] = size[c] + 1
+		}
+	}
+	for i in from..n {
+		let ty = t.Types[i]
+		let cyc = size[comp[i]] > 1 || slices.Contains(byValue(*t, i), i)
+		if !cyc {
+			continue
+		}
+		if fields && (ty.Kind == KRecord || ty.Kind == KTuple) {
+			for j, f in ty.Fields {
+				if f.T >= 0 && f.T < comp.Len() && comp[f.T] == comp[i] {
+					t.boxed = t.boxed.Put("\(i).f\(j)", true)
+				}
+			}
+		}
+		if !fields && ty.Kind == KUnion {
+			for j, v in ty.Variants {
+				if v >= 0 && v < comp.Len() && comp[v] == comp[i] {
+					t.boxed = t.boxed.Put("\(i).v\(j)", true)
+				}
+			}
+		}
+	}
+}
+
+func relayAt(t mut Table, i int, from int, done mut []bool) {
+	if i < from || i >= (*done).Len() || (*done)[i] {
+		return
+	}
+	(*done)[i] = true
+	for j in byValue(*t, i) {
+		relayAt(t, j, from, done)
+	}
+	t.Types[i] = layout(*t, t.Types[i], i)
+}
+
+// Find is the index of the type of key, when interned.
+func Find(t Table, key string) option.Option[int] { t.by.Get(key) }
+
+func roundUp(n int, a int) int { if a <= 1 { n } else { (n + a - 1) / a * a } }
+
+// layout computes ty's size, alignment, offsets and descriptor: fields in
+// declaration order at their natural alignment (byte-sized: a bool or a
+// uint8 takes one byte), a union a one-byte tag and its largest variant,
+// a slice and a string a pointer and a length (a reference), a map and a
+// function a pointer.
+func layout(t Table, ty Type, at int) Type {
+	let k = ty.Kind
+	if k == KRecord || k == KTuple {
+		let mut off = 0
+		let mut al = 1
+		let mut fs = []Field{}
+		let mut drop = false
+		for j, f in ty.Fields {
+			let bx = at >= 0 && Boxed(t, at, j)
+			let fa = partAlign(t, f.T, bx)
+			off = roundUp(off, fa)
+			fs = fs.Append(Field{Name: f.Name, T: f.T, Off: off})
+			off = off + PartSize(t, f.T, bx)
+			if fa > al {
+				al = fa
+			}
+			drop = drop || bx || t.Types[f.T].Desc.Drop
+		}
+		return Type{..ty, Fields: fs, Size: roundUp(off, al), Align: al, Desc: Desc{Drop: drop, Share: drop, Hash: hashOf(ty.Key)}}
+	}
+	if k == KUnion {
+		let mut size = 0
+		let mut al = 1
+		let mut drop = false
+		for j, v in ty.Variants {
+			let bx = at >= 0 && VariantBoxed(t, at, j)
+			if PartSize(t, v, bx) > size {
+				size = PartSize(t, v, bx)
+			}
+			if partAlign(t, v, bx) > al {
+				al = partAlign(t, v, bx)
+			}
+			drop = drop || bx || t.Types[v].Desc.Drop
+		}
+		let pay = roundUp(1, al)
+		return Type{..ty, PayloadOff: pay, Size: roundUp(pay+size, al), Align: al, Desc: Desc{Drop: drop, Share: drop, Hash: hashOf(ty.Key)}}
+	}
+	if k == KSlice {
+		return Type{..ty, Size: SliceBytes, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
+	}
+	if k == KHandle {
+		return Type{..ty, Size: 8, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
+	}
+	if k == KCap {
+		return Type{..ty, Size: 16, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
+	}
+	if k == KMap || k == KFunc || k == KParam {
+		return Type{..ty, Size: 8, Align: 8, Desc: Desc{Drop: k != KParam, Share: k != KParam, Hash: hashOf(ty.Key)}}
+	}
+	Type{..ty, Desc: Desc{..ty.Desc, Hash: hashOf(ty.Key)}}
+}
+
+// byValue is the types t's type i holds by value: a record's or a tuple's
+// fields, a union's variants, each unless boxed (a slice, a map, a
+// function, a handle and a box are references and hold nothing by value).
+func byValue(t Table, i int) []int {
+	let ty = t.Types[i]
+	let mut out = []int{}
+	if ty.Kind == KRecord || ty.Kind == KTuple {
+		for j, f in ty.Fields {
+			if !Boxed(t, i, j) {
+				out = out.Append(f.T)
+			}
+		}
+	}
+	if ty.Kind == KUnion {
+		for j, v in ty.Variants {
+			if !VariantBoxed(t, i, j) {
+				out = out.Append(v)
+			}
+		}
+	}
+	out
+}
+
+type sccState {
+	next  int,
+	index []int,
+	low   []int,
+	on    []bool,
+	stack []int,
+	comp  []int,
+	ncomp int,
+}
+
+// strong numbers the strongly connected component of i and of every type
+// it reaches by value (Tarjan's algorithm).
+func strong(t Table, s mut sccState, i int) {
+	s.index[i] = s.next
+	s.low[i] = s.next
+	s.next = s.next + 1
+	s.stack = s.stack.Append(i)
+	s.on[i] = true
+	for j in byValue(t, i) {
+		if j < 0 || j >= t.Types.Len() {
+			continue
+		}
+		if s.index[j] < 0 {
+			strong(t, s, j)
+			if s.low[j] < s.low[i] {
+				s.low[i] = s.low[j]
+			}
+		} else if s.on[j] && s.index[j] < s.low[i] {
+			s.low[i] = s.index[j]
+		}
+	}
+	if s.low[i] == s.index[i] {
+		let mut done = false
+		for !done {
+			let j = s.stack[s.stack.Len()-1]
+			s.stack = s.stack[0 : s.stack.Len()-1]
+			s.on[j] = false
+			s.comp[j] = s.ncomp
+			done = j == i
+		}
+		s.ncomp = s.ncomp + 1
+	}
+}
+
+// Components is each type's strongly connected component under by-value
+// holding: two types share one when each holds the other, directly or
+// through others.
+func Components(t Table) []int {
+	let n = t.Types.Len()
+	let mut s = sccState{next: 0, index: slices.Repeat([]int{-1}, n), low: slices.Repeat([]int{0}, n), on: slices.Repeat([]bool{false}, n), stack: []int{}, comp: slices.Repeat([]int{-1}, n), ncomp: 0}
+	for i in 0..n {
+		if s.index[i] < 0 {
+			strong(t, &s, i)
+		}
+	}
+	s.comp
+}
+
+// SelfHolding is every type that holds itself by value: one in a cycle of
+// fields and variants, whose by-value layout would be infinite.
+func SelfHolding(t Table) []int {
+	let comp = Components(t)
+	let mut size = slices.Repeat([]int{0}, t.Types.Len())
+	for c in comp {
+		if c >= 0 {
+			size[c] = size[c] + 1
+		}
+	}
+	let mut out = []int{}
+	for i in 0..t.Types.Len() {
+		if size[comp[i]] > 1 || slices.Contains(byValue(t, i), i) {
+			out = out.Append(i)
+		}
+	}
+	out
+}
+
+// hashOf is the FNV-1a hash of a type's key: the descriptor's identity.
+func hashOf(s string) uint64 {
+	let mut h uint64 = 14695981039346656037
+	for i in 0..s.Len() {
+		h = (h ^ uint64(s[i])) * uint64(1099511628211)
+	}
+	h
+}
+
+// Int is the integer type of width bytes, signed or not.
+func Int(t mut Table, width int, signed bool) int {
+	if width == 8 && signed {
+		return TInt
+	}
+	let name = (if signed { "int" } else { "uint" }) + "\(width * 8)"
+	Intern(t, scalar(if signed { KInt } else { KUint }, name, width, width))
+}
+
+// Wrap is n as the integer type ty holds it: truncated to its width,
+// sign-extended when signed.
+func Wrap(t Table, ty int, n int) int {
+	let tt = t.Types[ty]
+	if tt.Kind == KBool {
+		return n & 1
+	}
+	if tt.Kind != KInt && tt.Kind != KUint || tt.Width >= 8 {
+		return n
+	}
+	let bitsN = tt.Width * 8
+	let mask = (1 << bitsN) - 1
+	let v = n & mask
+	if tt.Kind == KInt && v >= (1<<(bitsN-1)) {
+		return v - (1 << bitsN)
+	}
+	v
+}
+
+// Float is the float type of width bytes.
+func Float(t mut Table, width int) int {
+	Intern(t, scalar(KFloat, "float\(width * 8)", width, width))
+}
+
+// SliceOf is the slice type of elements e.
+func SliceOf(t mut Table, e int) int {
+	Intern(t, Type{..scalar(KSlice, "[]"+t.Types[e].Name, SliceBytes, 8), Elem: e, Key: "[]" + t.Types[e].Key})
+}
+
+// Handle is the handle type named name (KIND:TARGET, as a t row gives it)
+// holding elem: KHandle, 8 bytes, a counted, shared cell.
+func Handle(t mut Table, name string, elem int) int {
+	Intern(t, Type{..scalar(KHandle, name, 8, 8), Elem: elem, Key: name + "[" + t.Types[elem].Key + "]"})
+}
+
+// RefOf is the type of a ref to a local of type elem (KRef). touched for
+// MIR (POLY, captured frame slots).
+func RefOf(t mut Table, elem int) int {
+	Intern(t, Type{..scalar(KRef, "*"+t.Types[elem].Name, 8, 8), Elem: elem, Key: "ref[" + t.Types[elem].Key + "]"})
+}
+
+// MapOf is the map type of keys k and values v.
+func MapOf(t mut Table, k int, v int) int {
+	Intern(t, Type{..scalar(KMap, "Map", 8, 8), Elem: k, Value: v, Key: "map[" + t.Types[k].Key + "]" + t.Types[v].Key})
+}
+
+// TupleOf is the tuple of ts.
+func TupleOf(t mut Table, ts []int) int {
+	if ts.Len() == 0 {
+		return TUnit
+	}
+	let mut fs = []Field{}
+	let mut keys = []string{}
+	for i, e in ts {
+		fs = fs.Append(Field{Name: "\(i)", T: e, Off: 0})
+		keys = keys.Append(t.Types[e].Key)
+	}
+	Intern(t, Type{..scalar(KTuple, "tuple", 0, 1), Fields: fs, Key: "(" + strings.Join(keys, ",") + ")"})
+}
+
+// FuncOf is the function type of params and result.
+func FuncOf(t mut Table, params []int, result int, fallible bool) int {
+	let mut keys = []string{}
+	for p in params {
+		keys = keys.Append(t.Types[p].Key)
+	}
+	Intern(t, Type{..scalar(KFunc, "func", 8, 8), Params: params, Elem: result, Key: "func(" + strings.Join(keys, ",") + ")" + t.Types[result].Key + (if fallible { "!" } else { "" })})
+}
+
+// FuncFails is the function type of params to result failing with
+// failset (types, in the fails row's order): its Variants. An
+// interface operation's type carries its failset, so a method failing
+// with a failset of its own (another order, a subset) can be checked
+// (Verify) and its failure moved into the operation's union by type
+// (FailTag). An empty failset is FuncOf's infallible type.
+func FuncFails(t mut Table, params []int, result int, failset []int) int {
+	if failset.Len() == 0 {
+		return FuncOf(t, params, result, false)
+	}
+	let mut keys = []string{}
+	for p in params {
+		keys = keys.Append(t.Types[p].Key)
+	}
+	let mut fks = []string{}
+	for f in failset {
+		fks = fks.Append(t.Types[f].Key)
+	}
+	Intern(t, Type{..scalar(KFunc, "func", 8, 8), Params: params, Elem: result, Variants: failset, Key: "func(" + strings.Join(keys, ",") + ")" + t.Types[result].Key + "!{" + strings.Join(fks, "|") + "}"})
+}
+
+// Grown is the capacity of a full slice of capacity cap grown to hold
+// need values: Go's nextslicecap (double below 256, then a quarter plus
+// 192 at a time), without its allocator's size classes; nativert's
+// ergo_std_grown is the same function.
+func Grown(cap int, need int) int {
+	let dbl = cap + cap
+	if need > dbl {
+		return need
+	}
+	if cap < 256 {
+		return dbl
+	}
+	let mut c = cap
+	for c < need {
+		c = c + (c+3*256)/4
+	}
+	c
+}
+
+// ShownNameTakesAnyEntry: a type of the entry's package shows bare and
+// any other qualified, and an entry with no package (a hand-built "main")
+// shows every package type qualified instead of failing.
+law ShownNameTakesAnyEntry() {
+	let miss = Type{Kind: KRecord, Name: "Miss", Size: 0, Align: 1, Width: 0, Fields: []Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "a/p.Miss"}
+	ShownName(miss, "a/p.main") == "Miss" && ShownName(miss, "b.main") == "p.Miss" && ShownName(miss, "main") == "p.Miss"
+}
+
+// FailsWithin is whether a function value of type from can be used as
+// one of type to: both function types of the same parameters and result,
+// every failure of from in to's failset (in any order). A call through
+// the value maps the failure by type (FailTag), so the value is moved as
+// it is.
+func FailsWithin(t Table, from int, to int) bool {
+	let a = t.Types[from]
+	let b = t.Types[to]
+	if a.Kind != KFunc || b.Kind != KFunc || a.Elem != b.Elem || a.Params.Len() != b.Params.Len() {
+		return false
+	}
+	for i, p in a.Params {
+		if p != b.Params[i] {
+			return false
+		}
+	}
+	for f in a.Variants {
+		if !slices.Contains(b.Variants, f) {
+			return false
+		}
+	}
+	true
+}
+
+// FailTag is the variant of the failure union u that holds a failure of
+// type ft, or -1 when none does. A callee tags its failure by its index in
+// its own failset; a call through a function value or an interface
+// operation reads a variant of its own union, so the tag maps by type.
+func FailTag(t Table, u int, ft int) int {
+	if u < 0 || u >= t.Types.Len() {
+		return -1
+	}
+	for i, v in t.Types[u].Variants {
+		if v == ft {
+			return i
+		}
+	}
+	-1
+}
+
+// LayoutKey is the layout of type i alone: two types of one layout (two
+// newtypes of uint32) have one layout key, so a generic instance keyed by
+// it is shared. Recursive types break cycles by relative depth so
+// structurally equal recursive records still share one key.
+func LayoutKey(t Table, i int) string { layoutKey(t, i, []int{}) }
+
+func layoutKey(t Table, i int, seen []int) string {
+	for j, s in seen {
+		if s == i {
+			return "@\(seen.Len() - j)"
+		}
+	}
+	let ty = t.Types[i]
+	let k = ty.Kind
+	let next = seen.Append(i)
+	if k == KRecord || k == KTuple {
+		let mut parts = []string{}
+		for f in ty.Fields {
+			parts = parts.Append(layoutKey(t, f.T, next))
+		}
+		return "{" + strings.Join(parts, ",") + "}"
+	}
+	if k == KSlice {
+		return "[]" + layoutKey(t, ty.Elem, next)
+	}
+	if k == KInt {
+		return "i\(ty.Size)"
+	}
+	if k == KUint {
+		return "u\(ty.Size)"
+	}
+	if k == KBool {
+		return "b\(ty.Size)"
+	}
+	ty.Key
+}
+
+// LayoutKeysSeparateSignAndBool: a signed integer, an unsigned one of the
+// same width and a bool have three layout keys, since <, /, %, >>, a
+// widening conversion and printing read the sign or the boolness, so a
+// generic instance keyed by layout must not share one body across them.
+law LayoutKeysSeparateSignAndBool() {
+	let mut t = NewTable()
+	let i1 = Int(&t, 1, true)
+	let i4 = Int(&t, 4, true)
+	let u1 = Int(&t, 1, false)
+	let u4 = Int(&t, 4, false)
+	let u8 = Int(&t, 8, false)
+	LayoutKey(t, i4) != LayoutKey(t, u4) && LayoutKey(t, TInt) != LayoutKey(t, u8) && LayoutKey(t, i1) != LayoutKey(t, u1) && LayoutKey(t, TBool) != LayoutKey(t, u1) && LayoutKey(t, TBool) != LayoutKey(t, i1)
+}
+
+// LayoutKeysShareNewtypes: a uint32 and two records holding one uint32
+// each under different names have one layout key; int and uint32 do not.
+law LayoutKeysShareNewtypes() {
+	let mut t = NewTable()
+	let u = Int(&t, 4, false)
+	let a = Intern(&t, Type{..scalar(KRecord, "A", 0, 1), Fields: []Field{Field{Name: "v", T: u, Off: 0}}, Key: "p.A"})
+	let b = Intern(&t, Type{..scalar(KRecord, "B", 0, 1), Fields: []Field{Field{Name: "w", T: u, Off: 0}}, Key: "p.B"})
+	LayoutKey(t, a) == LayoutKey(t, b) && LayoutKey(t, u) != LayoutKey(t, TInt)
+}
+
+// BytesAreOneByteApart: a []uint8's element is one byte wide and a record
+// of a bool, a uint16 and a uint32 takes eight bytes, laid out in order.
+law BytesAreOneByteApart() {
+	let mut t = NewTable()
+	let b = Int(&t, 1, false)
+	let s = SliceOf(&t, b)
+	let r = Intern(&t, Type{..scalar(KRecord, "R", 0, 1), Fields: []Field{Field{Name: "a", T: TBool, Off: 0}, Field{Name: "b", T: Int(&t, 2, false), Off: 0}, Field{Name: "c", T: Int(&t, 4, false), Off: 0}}, Key: "p.R"})
+	t.Types[t.Types[s].Elem].Size == 1 && t.Types[r].Size == 8 && t.Types[r].Fields[2].Off == 4
+}
+
+// ShownName (POLY) is the name a failure's text gives t, as the Go route's:
+// bare for a type of the package of the function entry (a Func's Name,
+// prog.main), else qualified by its package's name (fs.NotFound). An
+// entry with no package (a hand-built "main") has none of its own.
+func ShownName(t Type, entry string) string {
+	let dot = strings.LastIndex(entry, ".")
+	let root = if dot < 0 { "" } else { entry[0:dot] }
+	// The program's exit failure is keyed "exit:PATH.NAME" (touched for
+	// CORE: handles from rows); it is shown by PATH.NAME.
+	let k0 = if strings.HasPrefix(t.Key, "exit:") { t.Key[5:t.Key.Len()] } else { t.Key }
+	let at = strings.Index(k0, "[")
+	let key = if at < 0 { k0 } else { k0[0:at] }
+	if !strings.HasSuffix(key, "."+t.Name) {
+		return t.Name
+	}
+	let path = key[0 : key.Len()-t.Name.Len()-1]
+	if path == root {
+		return t.Name
+	}
+	path[strings.LastIndex(path, "/")+1:path.Len()] + "." + t.Name
+}

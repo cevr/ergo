@@ -1,0 +1,68 @@
+import codec
+import content
+import json
+import strconv
+import strings
+
+// JSON is the content mapper of a .json file, for an ergo.mod line
+// "map *.json datafile.JSON": the file read with std json's Reader into a
+// Tree (TreeOf) and emitted (Emit), its package's Value the whole file. A
+// UTF-8 byte order mark before the text is passed over. A text that is
+// not one JSON value is one Error at the byte where the reader failed,
+// its line and column in the message, and no source; a collision's Error
+// stands at the second key's first spelling in the file. The syntax
+// error is (content-mappers.md, Data files 6); the steps a mapping costs
+// are measured in (content-mappers.md, Data files 8).
+func JSON(input content.ContentInput) content.MappedErgo {
+	let skip = jsonMark(input.Bytes)
+	let text = input.Bytes.Text()[skip:]
+	let r = json.Open(text, 0, 0) catch {
+	case json.Malformed as m:
+		return jsonFailed(input.Bytes, skip+m.Offset, m.Reason)
+	}
+	let t = TreeOf(r) catch {
+	case codec.WireWrongKind as w:
+		return jsonFailed(input.Bytes, skip, w.Path+": "+w.Want)
+	}
+	let whole = input.Bytes.Text()
+	let mapped = emitTree(input.Target, t, func(key string) content.SourceSpan {
+		let quoted = strconv.Quote(key)
+		let at = strings.Index(whole, quoted)
+		if at < 0 {
+			return content.NewSpan(uint32(0), uint32(0))
+		}
+		content.NewSpan(uint32(at), uint32(at+quoted.Len()))
+	})
+	let mut entries = []content.SpanMapping{}
+	for e in mapped.Spans.Entries {
+		entries = entries.Append(content.SpanMapping{..e, Source: content.NewSpan(uint32(0), uint32(input.Bytes.Len()))})
+	}
+	content.MappedErgo{..mapped, Spans: content.SourceSpanMap{Entries: entries}}
+}
+
+// jsonMark is the length of the UTF-8 byte order mark that starts bs: 3,
+// or 0 when there is none.
+func jsonMark(bs []byte) int {
+	if bs.Len() >= 3 && bs[0] == byte(0xef) && bs[1] == byte(0xbb) && bs[2] == byte(0xbf) { 3 } else { 0 }
+}
+
+// jsonFailed is the mapping of a file the reader refused at byte at, for
+// reason: one Error a byte long (empty at the end of the file), the line
+// and column of at in its message.
+func jsonFailed(bs []byte, at int, reason string) content.MappedErgo {
+	let start = if at > bs.Len() { bs.Len() } else { at }
+	let end = if start < bs.Len() { start + 1 } else { start }
+	let mut line = 1
+	let mut col = 1
+	for i in 0..start {
+		if bs[i] == byte('\n') {
+			line = line + 1
+			col = 1
+		} else {
+			col = col + 1
+		}
+	}
+	let message = "not JSON at line " + strconv.Itoa(line) + ", column " + strconv.Itoa(col) + ": " + reason
+	let diag = content.ErrorDiag(uint32(start), uint32(end), "datafile-syntax", message, "")
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{diag}, Digest: []byte{}}
+}

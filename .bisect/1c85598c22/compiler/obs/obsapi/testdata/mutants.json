@@ -1,0 +1,293 @@
+{
+  "about": "Mutants of compiler/obs/obsapi (the generated RPC hub for obs.Observe): operation mapping, JSON schemas, Call dispatch, direct Client wrappers, CheckedClient validation, failure row membership, and OutcomeOf.",
+  "mutants": [
+    {
+      "name": "obsapi-opof-query-as-record",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "OpOf",
+      "from": "\tcase QueryRequest:\n\t\tQueryOp",
+      "to": "\tcase QueryRequest:\n\t\tRecordOp",
+      "rule": "OpOf maps QueryRequest to QueryOp, whose failure row admits only Usage and Refused.",
+      "killers": [
+        "compiler/obs/obsapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "obsapi-opof-ps-as-record",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "OpOf",
+      "from": "\tcase PsRequest:\n\t\tPsOp",
+      "to": "\tcase PsRequest:\n\t\tRecordOp",
+      "rule": "OpOf maps PsRequest to PsOp, whose failure row admits only Usage and Refused.",
+      "killers": [
+        "compiler/obs/obsapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "obsapi-opof-replay-as-query",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "OpOf",
+      "from": "\tcase ReplayRequest:\n\t\tReplayOp",
+      "to": "\tcase ReplayRequest:\n\t\tQueryOp",
+      "rule": "OpOf maps ReplayRequest to ReplayOp, whose failure row includes ProgramFailed, Hung, and Stopped.",
+      "killers": [
+        "compiler/obs/obsapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "obsapi-schema-record-requires-other",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "Schema",
+      "from": "\tcase RecordOp:\n\t\tjson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"words\\\":{\\\"type\\\":\\\"array\\\",\\\"items\\\":{\\\"type\\\":\\\"string\\\"}}},\\\"required\\\":[\\\"words\\\"]}\")",
+      "to": "\tcase RecordOp:\n\t\tjson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"words\\\":{\\\"type\\\":\\\"array\\\",\\\"items\\\":{\\\"type\\\":\\\"string\\\"}}},\\\"required\\\":[\\\"other\\\"]}\")",
+      "rule": "Schema for RecordOp requires the words property matching RecordRequest.",
+      "killers": [
+        "compiler/obs/obsmcp:law:ArgumentsFitTheSchema"
+      ]
+    },
+    {
+      "name": "obsapi-schema-query-type-integer",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "Schema",
+      "from": "\tcase QueryOp:\n\t\tjson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"words\\\":{\\\"type\\\":\\\"array\\\",\\\"items\\\":{\\\"type\\\":\\\"string\\\"}}},\\\"required\\\":[\\\"words\\\"]}\")",
+      "to": "\tcase QueryOp:\n\t\tjson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"words\\\":{\\\"type\\\":\\\"integer\\\"}},\\\"required\\\":[\\\"words\\\"]}\")",
+      "rule": "Schema for QueryOp types words as a string array rather than an integer.",
+      "killers": [
+        "compiler/obs/obsmcp:law:ArgumentsFitTheSchema"
+      ]
+    },
+    {
+      "name": "obsapi-call-record-wrong-reply",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "Call",
+      "from": "Done{Reply: RecordReply{Value: v}}",
+      "to": "Done{Reply: ReplayReply{Value: v}}",
+      "rule": "Call wraps a Record answer in RecordReply, never ReplayReply.",
+      "killers": [
+        "compiler/obs/obsapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "obsapi-call-query-calls-ps",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "Call",
+      "from": "let v = obs.Observe.Query(x.Words) catch {",
+      "to": "let v = obs.Observe.Ps(x.Words) catch {",
+      "rule": "Call dispatches QueryRequest to obs.Observe.Query, never Ps.",
+      "killers": [
+        "compiler/obs/obsapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "obsapi-call-replay-calls-bench",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "Call",
+      "from": "let v = obs.Observe.Replay(x.Words) catch {",
+      "to": "let v = obs.Observe.Bench(x.Words) catch {",
+      "rule": "Call dispatches ReplayRequest to obs.Observe.Replay, never Bench.",
+      "killers": [
+        "compiler/obs/obsapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "obsapi-call-bench-wrong-reply",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "Call",
+      "from": "Done{Reply: BenchReply{Value: v}}",
+      "to": "Done{Reply: RecordReply{Value: v}}",
+      "rule": "Call wraps a Bench answer in BenchReply, never RecordReply.",
+      "killers": [
+        "compiler/obs/obsapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "obsapi-call-ps-wrong-reply",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "Call",
+      "from": "Done{Reply: PsReply{Value: v}}",
+      "to": "Done{Reply: QueryReply{Value: v}}",
+      "rule": "Call wraps a Ps answer in PsReply, never QueryReply.",
+      "killers": [
+        "compiler/obs/obsapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "obsapi-newclient-record-calls-replay",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "NewClient",
+      "from": "{ try inner.Record(words) }",
+      "to": "{ try inner.Replay(words) }",
+      "rule": "NewClient delegates opRecord to inner.Record, never inner.Replay.",
+      "killers": [
+        "compiler/obs/obsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "obsapi-newclient-query-calls-ps",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "NewClient",
+      "from": "{ try inner.Query(words) }",
+      "to": "{ try inner.Ps(words) }",
+      "rule": "NewClient delegates opQuery to inner.Query, never inner.Ps.",
+      "killers": [
+        "compiler/obs/obsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "obsapi-record-drops-words",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "Record",
+      "from": "try client.opRecord(words)",
+      "to": "try client.opRecord([]string{})",
+      "rule": "Record passes its words argument to client.opRecord.",
+      "killers": [
+        "compiler/obs/obsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "obsapi-query-calls-ps",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "Query",
+      "from": "try client.opQuery(words)",
+      "to": "try client.opPs(words)",
+      "rule": "Query invokes client.opQuery, never client.opPs.",
+      "killers": [
+        "compiler/obs/obsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "obsapi-replay-calls-bench",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "Replay",
+      "from": "try client.opReplay(words)",
+      "to": "try client.opBench(words)",
+      "rule": "Replay invokes client.opReplay, never client.opBench.",
+      "killers": [
+        "compiler/obs/obsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "obsapi-bench-drops-words",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "Bench",
+      "from": "try client.opBench(words)",
+      "to": "try client.opBench([]string{})",
+      "rule": "Bench passes its words argument to client.opBench.",
+      "killers": [
+        "compiler/obs/obsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "obsapi-ps-calls-query",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "Ps",
+      "from": "try client.opPs(words)",
+      "to": "try client.opQuery(words)",
+      "rule": "Ps invokes client.opPs, never client.opQuery.",
+      "killers": [
+        "compiler/obs/obsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "obsapi-recordchecked-rejects-record-reply",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "RecordChecked",
+      "from": "case RecordReply as reply:",
+      "to": "case ReplayReply as reply:",
+      "rule": "RecordChecked accepts RecordReply and rejects sibling replies.",
+      "killers": [
+        "compiler/obs/obsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "obsapi-querychecked-drops-words",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "QueryChecked",
+      "from": "match try client.send(QueryRequest{Words: words}) {",
+      "to": "match try client.send(QueryRequest{Words: []string{}}) {",
+      "rule": "QueryChecked sends QueryRequest with the caller's words.",
+      "killers": [
+        "compiler/obs/obsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "obsapi-replaychecked-sends-bench",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "ReplayChecked",
+      "from": "match try client.send(ReplayRequest{Words: words}) {",
+      "to": "match try client.send(BenchRequest{Words: words}) {",
+      "rule": "ReplayChecked sends ReplayRequest, never BenchRequest.",
+      "killers": [
+        "compiler/obs/obsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "obsapi-benchchecked-rejects-bench-reply",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "BenchChecked",
+      "from": "case BenchReply as reply:",
+      "to": "case RecordReply as reply:",
+      "rule": "BenchChecked accepts BenchReply and rejects sibling replies.",
+      "killers": [
+        "compiler/obs/obsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "obsapi-pschecked-drops-usage-failure",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "PsChecked",
+      "from": "\t\tcase Usage as failure:\n\t\t\treturn failure.E\n\t\tcase Refused as failure:",
+      "to": "\t\tcase Refused as failure:",
+      "rule": "PsChecked propagates obs.Usage failures rather than converting them to rpc.Transport.",
+      "killers": [
+        "compiler/obs/obsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "obsapi-inrow-query-admits-all",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "inRow",
+      "from": "\tcase QueryOp:\n\t\tmatch f {\n\t\tcase Usage, Refused:\n\t\t\ttrue\n\t\tcase _:\n\t\t\tfalse\n\t\t}",
+      "to": "\tcase QueryOp:\n\t\tmatch f {\n\t\tcase Usage, Refused:\n\t\t\ttrue\n\t\tcase _:\n\t\t\ttrue\n\t\t}",
+      "rule": "inRow restricts QueryOp to Usage and Refused.",
+      "killers": [
+        "compiler/obs/obsapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "obsapi-outcomeof-ignores-row",
+      "origin": "wf10 S-H-LEDGER-OBS-OBSAPI",
+      "file": "compiler/obs/obsapi/api.ergo",
+      "decl": "OutcomeOf",
+      "from": "if g.Failing && inRow(OpOf(r), g.Failure) {",
+      "to": "if g.Failing {",
+      "rule": "OutcomeOf only produces Rejected when g.Failure belongs to the operation's row.",
+      "killers": [
+        "compiler/obs/obsapi:law:CallIsTheOperation"
+      ]
+    }
+  ]
+}

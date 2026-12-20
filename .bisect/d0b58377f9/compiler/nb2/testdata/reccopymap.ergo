@@ -1,0 +1,15 @@
+// package prog
+
+// reccopymap: NB2-SYNC-REF-IN-STORE-LOSES-WRITES family: a Map written through the field of a copied record (the unit's smallest program). The copy
+// keeps its own value: a write through the copy changes it, never the
+// original, and is never lost.
+type S { m Map[string, int] }
+
+func Main(argc int) string {
+	let mut m0 = Map[string, int]{}
+	m0["x"] = 1
+	let s = S{m: m0}
+	let mut s2 = s
+	s2.m["y"] = 1
+	"copy \(s.m.Len())/\(s2.m.Len()) argc \(argc)"
+}

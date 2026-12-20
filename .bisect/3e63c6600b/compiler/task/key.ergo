@@ -1,0 +1,138 @@
+// Package task: key.ergo is a node's content key, the part of its
+// result a cache can trust: the node's argv and reads (its manifest),
+// the environment, and the content of every file it reads and the
+// listing of every folder it reads. The key covers nothing else, so a
+// change to an unread path leaves it (task/task.go:6-12, contentKey in
+// task/gen.go, the reference until the caller swap).
+
+import hex
+import option
+import sha256
+import slices
+import strings
+
+// Snapshot is the tree as a node's last run observed it: the content of
+// each file it reads, by path, and the names each folder it reads holds,
+// by path. Paths are slash-separated and relative to the root; a folder
+// key carries its trailing "/".
+type Snapshot {
+	Files Map[string, string],
+	Dirs  Map[string, []string],
+}
+
+// reading is one read path's part of the key: the observed content of a
+// file or the sorted listing of a folder, or a "missing" marker when the
+// snapshot holds no entry for the path (a manifest read that is gone).
+// The prefixes differ, so a folder listing and a file content never meet
+// as the same part.
+func reading(snap Snapshot, path string) string {
+	if strings.HasSuffix(path, "/") {
+		return match snap.Dirs.Get(path) {
+		case option.Some{Value: names}:
+			"dir " + path + "\x00" + strings.Join(slices.Sort(slices.Clone(names)), "\x00")
+		case option.None:
+			"missing-dir " + path
+		}
+	}
+	match snap.Files.Get(path) {
+	case option.Some{Value: content}:
+		"file " + path + "\x00" + content
+	case option.None:
+		"missing-file " + path
+	}
+}
+
+// Key is the content key of node over snap: its argv and reads, the
+// environment (KEY=value entries, order-insensitive) and the observed
+// content of each read file and listing of each read folder. Each part
+// is framed as "<len>:<part>\x00" and the whole hashed with SHA-256 in
+// hex, so no two parts run together. The argv order is the command's, so
+// it is load bearing; the environment sorts, as lawcache.Environ does.
+// The node's name and writes are not key parts: the name is the store's
+// own key and a write is observed, never declared.
+func Key(node Node, env []string, snap Snapshot) string {
+	let mut parts = []string{"ergo-task-key/1"}
+	for a in node.Argv {
+		parts = parts.Append("arg " + a)
+	}
+	for kv in slices.Sort(slices.Clone(env)) {
+		parts = parts.Append("env " + kv)
+	}
+	for path in node.Reads {
+		parts = parts.Append(reading(snap, path))
+	}
+	let mut framed = []string{}
+	for part in parts {
+		framed = framed.Append("\(part.Len()):" + part + "\x00")
+	}
+	hex.Encode(sha256.Sum(strings.Join(framed, "")))
+}
+
+// keyFiles is the three files one draw of the law observes: two read
+// files and one the node's manifest does not name.
+func keyFiles(a string, b string, unread string) Map[string, string] {
+	Map[string, string]{"a.txt": a, "b.txt": b, "unread.txt": unread}
+}
+
+// keySnapshot is a snapshot over files, the gen/ listing and an unread
+// other/ listing.
+func keySnapshot(files Map[string, string], gen []string, other []string) Snapshot {
+	Snapshot{Files: files, Dirs: Map[string, []string]{"gen/": gen, "other/": other}}
+}
+
+// keyNode is the node one draw of the law keys: it reads a.txt, b.txt
+// and the gen/ folder, and writes out.txt.
+func keyNode(argv []string, writes []string) Node {
+	Node{Name: "gen", Argv: argv, Reads: []string{"a.txt", "b.txt", "gen/"}, Writes: writes, Vouched: false}
+}
+
+// nextKeyState advances the draw generator of the law below.
+func nextKeyState(state uint32) uint32 {
+	state*1664525 + 1013904223
+}
+
+// TaskKeyChangesExactlyWhenAReadChanges: on drawn snapshots, Key moves
+// exactly when a read file's content, a read folder's listing, the argv
+// or the environment changes, and it does not move for a change to an
+// unread path, a reordered environment or a different writes list. It
+// catches task-key-argv-left-out (a node whose argument changes would
+// keep its key, so a rebuilt command would be served its old result).
+law TaskKeyChangesExactlyWhenAReadChanges(seed uint8) {
+	let mut state = uint32(seed) + 1
+	let mut ok = true
+	for _ in 0..16 {
+		state = nextKeyState(state)
+		let c1 = "a\(int(state % 997))"
+		state = nextKeyState(state)
+		let c2 = "b\(int(state % 997))"
+		state = nextKeyState(state)
+		let c3 = "c\(int(state % 997))"
+		state = nextKeyState(state)
+		let flag = "--d\(int(state % 13))"
+		state = nextKeyState(state)
+		let envValue = "\(int(state % 11))"
+		let gen = []string{"x.txt", "y.txt"}
+		let other = []string{"z.txt"}
+		let files = keyFiles(c1, c2, c3)
+		let snap = keySnapshot(files, gen, other)
+		let node = keyNode([]string{"tool", flag}, []string{"out.txt"})
+		let env = []string{"GOOS=linux", "ERGO_DRAW=" + envValue}
+		let base = Key(node, env, snap)
+		let same = Key(node, env, snap) == base
+		let movedContent = Key(node, env, keySnapshot(keyFiles(c1+"!", c2, c3), gen, other)) != base
+		let movedOtherContent = Key(node, env, keySnapshot(keyFiles(c1, c2+"!", c3), gen, other)) != base
+		let movedListing = Key(node, env, keySnapshot(files, []string{"x.txt", "y.txt", "new.txt"}, other)) != base
+		let movedRemoved = Key(node, env, keySnapshot(files, []string{"x.txt"}, other)) != base
+		let listingOrder = Key(node, env, keySnapshot(files, []string{"y.txt", "x.txt"}, other)) == base
+		let movedArgv = Key(keyNode([]string{"tool", flag + "!"}, []string{"out.txt"}), env, snap) != base
+		let movedArgvOrder = Key(keyNode([]string{flag, "tool"}, []string{"out.txt"}), env, snap) != base
+		let movedEnv = Key(node, []string{"GOOS=linux", "ERGO_DRAW=" + envValue + "!"}, snap) != base
+		let envOrder = Key(node, []string{"ERGO_DRAW=" + envValue, "GOOS=linux"}, snap) == base
+		let unreadFile = Key(node, env, keySnapshot(keyFiles(c1, c2, c3+"!"), gen, other)) == base
+		let unreadListing = Key(node, env, keySnapshot(files, gen, []string{"z.txt", "extra.txt"})) == base
+		let writesIgnored = Key(keyNode([]string{"tool", flag}, []string{"other.txt"}), env, snap) == base
+		let swapped = Key(node, env, keySnapshot(keyFiles(c2, c1, c3), gen, other)) != base
+		ok = ok && same && movedContent && movedOtherContent && movedListing && movedRemoved && listingOrder && movedArgv && movedArgvOrder && movedEnv && envOrder && unreadFile && unreadListing && writesIgnored && swapped
+	}
+	ok
+}

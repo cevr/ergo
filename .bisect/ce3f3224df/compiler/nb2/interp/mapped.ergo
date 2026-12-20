@@ -1,0 +1,177 @@
+import compiler/nb2/mir
+
+// A Mapped (the t row kind mapped: std/fs's Mapped) is a cell holding its
+// text, as ergo_mapped.c does. The runtime operations are the
+// native.externs c rows' symbols:
+//   ergo_mapped_new(text) handle      ergo_mapped_text(h) string
+//   ergo_mapped_of(t,dev,ino,p) h     ergo_mapped_size(h) int
+//   ergo_mapped_id(h) (bool,int,int)  ergo_mapped_physical_path(h) string
+//   ergo_mapped_close(h)              ergo_mapped_clone(text) string
+// A Mapped of ergo_mapped_new (MapText or MapFile) names no file: its id
+// is (false, 0, 0) and its PhysicalPath is "". A Mapped of
+// ergo_mapped_of (MapBounded) keeps the file's device, inode and physical
+// path (known 1, as ergo_mapped.c's ErgoMapped), which SameAs and
+// PhysicalPath read. In the plain cell the id and path ride in Xs beside
+// the text in S and the known flag in N; in the counted cell capTys holds
+// [known, dev, ino, textLen] and str is text+physicalPath split at
+// textLen, so dropping the cell frees both with no child string cell.
+
+func mappedExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_mapped_new" {
+		return newCell(m, mir.TUnit, V{..unit(), N: 0, S: args[0].S, Xs: []V{IntV(0), IntV(0), V{..unit(), S: ""}}})
+	}
+	if name == "ergo_mapped_of" {
+		return newCell(m, mir.TUnit, V{..unit(), N: 1, S: args[0].S, Xs: []V{IntV(args[1].N), IntV(args[2].N), V{..unit(), S: args[3].S}}})
+	}
+	if name == "ergo_mapped_clone" {
+		return V{..unit(), S: args[0].S}
+	}
+	let c = args[0].N - 1
+	if c < 0 || c >= m.cells.Len() {
+		return Defect{Msg: "nb2 interp: \(name) of no Mapped cell"}
+	}
+	if name == "ergo_mapped_text" {
+		return V{..unit(), S: m.cells[c].S}
+	}
+	if name == "ergo_mapped_size" {
+		return IntV(mappedSize(m.cells[c].S))
+	}
+	if name == "ergo_mapped_id" {
+		return V{..unit(), Xs: []V{boolV(m.cells[c].N != 0), xsOf(m.cells[c])[0], xsOf(m.cells[c])[1]}}
+	}
+	if name == "ergo_mapped_physical_path" {
+		if xsOf(m.cells[c]).Len() == 0 {
+			return V{..unit(), S: ""}
+		}
+		return V{..unit(), S: xsOf(m.cells[c])[2].S}
+	}
+	if name == "ergo_mapped_close" {
+		return unit()
+	}
+	Defect{Msg: "nb2 interp: no Mapped operation \(name)"}
+}
+
+// mappedSize is a Mapped's Size: its text's length in bytes.
+func mappedSize(text string) int { text.Len() }
+
+// rcKindMapped is a Mapped's cell: str its text (and, for a Mapped of
+// ergo_mapped_of, its physical path after the text). Its number is its
+// own among the cell kinds (seq.ergo's and timeline.ergo's).
+let rcKindMapped = uint8(13)
+
+func mappedExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if name == "ergo_mapped_new" {
+		let txt = strOfRC(h, args[0], name)
+		let id = allocCell(h, rcCell{kind: rcKindMapped, str: txt, elems: []rv{}, capTys: []int{0, 0, 0, txt.Len()}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	if name == "ergo_mapped_of" {
+		let txt = strOfRC(h, args[0], name)
+		let id = allocCell(h, rcCell{kind: rcKindMapped, str: txt + strOfRC(h, args[3], name), elems: []rv{}, capTys: []int{1, args[1].n, args[2].n, txt.Len()}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	if name == "ergo_mapped_clone" {
+		return allocStr(h, strOfRC(h, args[0], name))
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindMapped {
+		return Defect{Msg: "nb2 interp: \(name) of no Mapped cell"}
+	}
+	let c = h.cells[id]
+	if name == "ergo_mapped_text" {
+		return allocStr(h, c.str[:c.capTys[3]])
+	}
+	if name == "ergo_mapped_size" {
+		return rvInt(c.capTys[3])
+	}
+	if name == "ergo_mapped_id" {
+		return rv{..rvZero(), xs: []rv{rvInt(c.capTys[0]), rvInt(c.capTys[1]), rvInt(c.capTys[2])}}
+	}
+	if name == "ergo_mapped_physical_path" {
+		return allocStr(h, c.str[c.capTys[3]:])
+	}
+	if name == "ergo_mapped_close" {
+		return rvZero()
+	}
+	Defect{Msg: "nb2 interp: no Mapped operation \(name)"}
+}
+
+law MappedSizeIsItsBytes(s string) {
+	mappedSize(s) == s.Len() && mappedSize(s+"é") == s.Len()+2
+}
+
+// mappedIdProgram is Main() counting ten checks on two Mapped cells: one
+// of ergo_mapped_new (slots 3, 5, 13), whose id is (false, 0, 0) and
+// whose physical path is "", and one of ergo_mapped_of(text, dev, ino,
+// phys) (slots 4, 6, 14), whose id and physical path are the call's, and
+// whose text and size are the text's (slots 15, 16 against slot 0's
+// length). Every counted slot is dropped after its last use, so a
+// counted run ends with no live cell.
+func mappedIdProgram(text string, dev int, ino int, phys string) mir.Program {
+	let mut t = mir.NewTable()
+	let idTy = mir.TupleOf(&t, []int{mir.TBool, mir.TInt, mir.TInt})
+	let handleTy = mir.Handle(&t, "mapped", mir.TInt)
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	let drop = func(a int) mir.Ins { mir.Ins{Op: mir.ODrop, D: -1, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let field = func(d int, a int, b int) mir.Ins { mir.Ins{Op: mir.OField, D: d, A: a, B: b, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let bin = func(d int, a int, b int, c int) mir.Ins { mir.Ins{Op: mir.OBin, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let kint = func(d int, k int) mir.Ins { mir.Ins{Op: mir.OConst, D: d, A: -1, B: -1, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	let mut code = []mir.Ins{
+		mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OStr, D: 1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OStr, D: 2, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		kint(19, 0),
+		kint(20, 1),
+		kint(21, 0),
+		kint(22, dev),
+		kint(23, ino),
+		ext(3, []int{0}, "ergo_mapped_new"),
+		ext(4, []int{0, 22, 23, 1}, "ergo_mapped_of"),
+		ext(5, []int{3}, "ergo_mapped_id"),
+		ext(6, []int{4}, "ergo_mapped_id"),
+		field(7, 5, 0),
+		field(8, 5, 1),
+		field(9, 5, 2),
+		field(10, 6, 0),
+		field(11, 6, 1),
+		field(12, 6, 2),
+		ext(13, []int{3}, "ergo_mapped_physical_path"),
+		ext(14, []int{4}, "ergo_mapped_physical_path"),
+		ext(15, []int{4}, "ergo_mapped_text"),
+		ext(16, []int{4}, "ergo_mapped_size"),
+		mir.Ins{Op: mir.OLen, D: 17, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	// checks packs the ten comparisons as slot pairs: the _of id against
+	// (1, dev, ino), the _new id against (0, 0, 0), then _of's physical
+	// path against phys, _new's against "", _of's text against text and
+	// _of's size against text's length.
+	let checks = []int{10, 20, 11, 22, 12, 23, 7, 21, 8, 21, 9, 21, 14, 1, 13, 2, 15, 0, 16, 17}
+	for i in 0..10 {
+		code = code.Append(bin(18, checks[2*i], checks[2*i+1], mir.BEq))
+		code = code.Append(bin(19, 19, 18, mir.BAdd))
+	}
+	code = code.Append(drop(13))
+	code = code.Append(drop(14))
+	code = code.Append(drop(15))
+	code = code.Append(drop(3))
+	code = code.Append(drop(4))
+	code = code.Append(drop(0))
+	code = code.Append(drop(1))
+	code = code.Append(drop(2))
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 19, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let locals = []int{mir.TString, mir.TString, mir.TString, handleTy, handleTy, idTy, idTy, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let f = mir.NewFunc("Main", 0, locals, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{text, phys, ""}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// MappedOfPreservesIdAndPhysicalPathInRC: a Mapped of ergo_mapped_of
+// keeps its device, inode and physical path, and a Mapped of
+// ergo_mapped_new keeps none, in the plain interpreter and in the
+// counted one (CheckRC with no leak), while text and size stay the
+// text's in both.
+law MappedOfPreservesIdAndPhysicalPathInRC(text string, dev int, ino int, phys string) {
+	let p = mappedIdProgram(text, dev, ino, phys)
+	let mut m = New(p, 100000)
+	let plain = Call(&m, 0, []V{})
+	plain.Kind == RValue && plain.V.N == 10 && CheckRC(p, []V{}, plain, "") == ""
+}

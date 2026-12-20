@@ -1,0 +1,33 @@
+// unitjudge is the Ergo command entry for compiler/unitjudge: it binds
+// the host process, runner, files and streams, and exits with the code
+// unitjudge.Run returns.
+
+import compiler/unitjudge
+import core
+import exec
+import fs
+import io
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	let proc = os.NewHost()
+	let args = with context { os.Process: proc } { os.Process.Args() }
+	let envMap = with context { os.Process: proc } { os.Process.Environ() }
+	let code = with context {
+		exec.Runner: exec.NewHost().InheritEnv(envMap),
+		fs.Files:    fs.NewHost(),
+		fs.Writes:   fs.NewHost(),
+		io.Stdout:   io.NewHost(),
+		io.Stderr:   io.NewErrors(),
+	} {
+		unitjudge.Run(args)
+	}
+	if code == 0 {
+		return
+	}
+	let parsed = os.ParseCode(code) catch {
+	case core.Unsatisfied:
+		return os.Exit{Code: 1, Message: ""}
+	}
+	os.Exit{Code: parsed, Message: ""}
+}

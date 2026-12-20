@@ -1,0 +1,304 @@
+// The native bodies of tz/host's Go-bound externs (std/native.externs):
+// hostZone reads a zone's TZif bytes from the host's zone directories,
+// hostEnv reads TZ, and hostLocal reads /etc/localtime, the name its link
+// names or its bytes. Each lists Ambient, as fs's mapFileHost does, and
+// reads through the providers New and NewLocal hold: fs's Host for files,
+// links and stats, os's Host for the environment. The package binds no
+// file or environment extern of its own. Go's binding is the contract
+// (runtime/v1/tzhost.go); law hostRows.HostZoneRowsAgreeWithGo holds the
+// bodies' reading equal to it over a model of the host's files that holds
+// Go's own answers.
+
+import fs
+import fstest
+import maps
+import option
+import os
+import strings
+import tz/iana
+import utf8
+
+// hostZoneBody is hostZone's body: the bytes of the host's zone file name,
+// read through New's providers (zoneIn).
+func hostZoneBody(name string) string needs os.Ambient { zoneOf(New(), name) }
+
+// zoneOf is zoneIn over the file system and $ZONEINFO z holds.
+func zoneOf(z Zones, name string) string { zoneIn(z.files, z.env.Getenv("ZONEINFO"), name) }
+
+// zoneIn is the bytes of the zone file name in files, or "" when no zone
+// directory holds it, with zoneinfo the value of $ZONEINFO. A name that is
+// not a path inside a zone directory — empty, absolute, a ".." element, a
+// backslash or a colon — is "" without a read. The bytes are not checked:
+// tz.FromTZif reads them.
+func zoneIn(files fs.Files, zoneinfo option.Option[string], name string) string {
+	if name == "" || !utf8.ValidString(name) || !insidePath(name) || strings.IndexAny(name, "\\:") >= 0 {
+		return ""
+	}
+	for dir in zoneDirs(files, zoneinfo) {
+		let data = files.ReadFile(zoneJoin(dir, name)) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		return data
+	}
+	""
+}
+
+// zoneJoin is the path of the zone file name in dir: dir and name with
+// one slash between them, as Go's filepath.Join joins them ($ZONEINFO
+// names a directory with or without a trailing slash).
+func zoneJoin(dir string, name string) string {
+	if dir.Len() > 0 && !strings.HasSuffix(dir, "/") {
+		return dir + "/" + name
+	}
+	dir + name
+}
+
+// zoneDirs are the directories zoneIn searches, in Go's order: $ZONEINFO
+// first when it names a directory, then Go's zone directories on Unix.
+func zoneDirs(files fs.Files, zoneinfo option.Option[string]) []string {
+	let mut dirs = []string{}
+	match zoneinfo {
+	case option.Some[string] as z:
+		if z.Value.Len() > 0 && isDirectory(files, z.Value) {
+			dirs = dirs.Append(z.Value)
+		}
+	case option.None:
+	}
+	for dir in []string{"/usr/share/zoneinfo/", "/usr/share/lib/zoneinfo/", "/usr/lib/locale/TZ/", "/etc/zoneinfo/"} {
+		dirs = dirs.Append(dir)
+	}
+	dirs
+}
+
+// isDirectory is whether the stat of path in files names a directory.
+func isDirectory(files fs.Files, path string) bool {
+	let info = files.Stat(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	info.Dir
+}
+
+// insidePath is Go's io/fs.ValidPath less the backslash check: a
+// slash-separated path that is not absolute, with no empty, "." or ".."
+// element and no trailing slash; "." is the current directory and is a
+// path.
+func insidePath(name string) bool {
+	if name == "" {
+		return false
+	}
+	if name == "." {
+		return true
+	}
+	let mut at = 0
+	for at < name.Len() {
+		let rest = name.Slice(at, name.Len())
+		let slash = strings.IndexByte(rest, byte('/'))
+		let end = if slash < 0 { name.Len() } else { at + slash }
+		let elem = name.Slice(at, end)
+		if elem == "" || elem == "." || elem == ".." {
+			return false
+		}
+		if slash < 0 {
+			return true
+		}
+		at = end + 1
+	}
+	false
+}
+
+// hostEnvBody is hostEnv's body: TZ through NewLocal's environment.
+func hostEnvBody() (bool, string) needs os.Ambient { localEnv(NewLocal(New())) }
+
+// localEnv is tzPair of TZ in the environment l holds.
+func localEnv(l Local) (bool, string) { tzPair(l.env.Getenv("TZ")) }
+
+// tzPair is whether TZ is set, even to the empty string, and its value
+// (Go's os.LookupEnv): an unset TZ is (false, "").
+func tzPair(tz option.Option[string]) (bool, string) {
+	match tz {
+	case option.Some[string] as v:
+		(true, v.Value)
+	case option.None:
+		(false, "")
+	}
+}
+
+// hostLocalBody is hostLocal's body: /etc/localtime through NewLocal's
+// file system.
+func hostLocalBody() (string, string) needs os.Ambient { localOf(NewLocal(New()), "/etc/localtime") }
+
+// localOf is localIn of path in the file system l holds, with the target
+// of its link when it is one.
+func localOf(l Local, path string) (string, string) {
+	let target = fs.Readlink(l.files, path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return localIn(l.files, option.None, path)
+	}
+	localIn(l.files, option.Some[string]{Value: target}, path)
+}
+
+// localIn is the zone name a link's target names (the target after its
+// last zoneinfo/ element) and no bytes; else the bytes of the file at path
+// in files; else ("", "") when there is no such file. Go's
+// filepath.ToSlash keeps a Unix target as it was read.
+func localIn(files fs.Files, link option.Option[string], path string) (string, string) {
+	match link {
+	case option.Some[string] as l:
+		let target = l.Value
+		let at = strings.Index(target, "zoneinfo/")
+		if at >= 0 {
+			let mut name = target.Slice(at+9, target.Len())
+			if name != "" {
+				for strings.Contains(name, "zoneinfo/") {
+					let next = strings.Index(name, "zoneinfo/")
+					name = name.Slice(next+9, name.Len())
+				}
+				return (name, "")
+			}
+		}
+	case option.None:
+	}
+	let data = files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return ("", "")
+	}
+	("", data)
+}
+
+// zoneNamesNoRead are names tzhost.go refuses without a read: an empty
+// name, one outside a zone directory, one with a ".." element (which a
+// zone directory would resolve to a file it holds) and one with a
+// backslash or a colon.
+func zoneNamesNoRead() []string {
+	[]string{"", ".", "..", "/", "/etc/localtime", "/usr/share/zoneinfo/UTC", "America/../UTC", "../zoneinfo/UTC", "../zoneinfo/Europe/Berlin", "zoneinfo/../../etc/localtime", "America\\Toronto", "Etc/UTC:", "a//b", "America/"}
+}
+
+// hostRows is the check behind HostZoneRowsAgreeWithGo: a provider of a
+// case, so the law reaches Go's answers through a held Zones and no bare
+// extern.
+type hostRows {
+	// rowsAgree answers whether each case of the law holds.
+	rowsAgree(pick uint8, bad string) bool,
+
+	// HostZoneRowsAgreeWithGo: the bodies' reading gives Go's answer. Over
+	// a model of the host's files (fstest.Memory, which resolves ".." by
+	// its text, as a directory does) that holds Go's bytes of a zone of
+	// std's IANA names, of the drawn name, of UTC and of Europe/Berlin
+	// under /usr/share/zoneinfo/, zoneIn gives Go's bytes of each of them
+	// and of each name tzhost.go refuses (a ".." name is "" though the
+	// model would resolve it to UTC). A $ZONEINFO directory /opt/zi holding
+	// those bytes reads them whether its path ends in a slash or not (Go's
+	// filepath.Join adds the slash it lacks), and a $ZONEINFO that is a
+	// file is skipped for the zone directories, as Go's IsDir does. TZ
+	// unset is (false, ""), TZ set to the empty string (true, ""), any
+	// other value (true, value). A link
+	// of /etc/localtime names the zone after its last zoneinfo/ (a nested
+	// zoneinfo/ included) and no bytes; a link with no zone after
+	// zoneinfo/, or none at all, gives the file's bytes; no file gives
+	// ("", "").
+	law HostZoneRowsAgreeWithGo(pick uint8, bad string) {
+		let got = rowsAgree(pick, bad)
+		assert got
+		true
+	},
+}
+
+// onHostRows is the context HostZoneRowsAgreeWithGo runs under: the
+// test's ambient gives the harness's Zones.
+let onHostRows = context needs os.TestAmbient { hostRows: newRowsCheck() }
+
+// rowsCheck is the harness's Zones behind rowsAgree: a function field, so
+// the operation itself reaches no host.
+type rowsCheck { agreesOf func(uint8, string) bool } implements hostRows
+
+// rowsAgree runs HostZoneRowsAgreeWithGo's cases.
+func rowsAgree(c rowsCheck, pick uint8, bad string) bool { c.agreesOf(pick, bad) }
+
+// newRowsCheck is the check over the harness's Zones.
+func newRowsCheck() rowsCheck needs os.TestAmbient {
+	let z = testZones()
+	rowsCheck{agreesOf: func(pick uint8, bad string) bool { rowsAgreeOn(z, pick, bad) }}
+}
+
+// goZone is Go's bytes of the zone file name, through the held z.
+func goZone(_ Zones, name string) string { hostZone(name) }
+
+// rowsAgreeOn is HostZoneRowsAgreeWithGo's cases over z.
+func rowsAgreeOn(z Zones, pick uint8, bad string) bool {
+	let names = iana.Names()
+	if names.Len() == 0 {
+		return false
+	}
+	let name = names[int(pick)%names.Len()]
+	let dir = "/usr/share/zoneinfo/"
+	let mut model = Map[string, string]{}
+	for n in []string{name, bad, "UTC", "Europe/Berlin"} {
+		let data = goZone(z, n)
+		if data != "" {
+			model[dir+n] = data
+		}
+	}
+	let files = fstest.MemoryWith(model) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	for n in []string{name, bad}.Concat(zoneNamesNoRead()) {
+		if zoneIn(files, option.None, n) != goZone(z, n) {
+			return false
+		}
+	}
+	let zoneRows = zoneInfoRows(z, "/opt/zi", []string{name, bad}.Concat(zoneNamesNoRead()))
+	let envRows = tzPair(option.None) == (false, "") && tzPair(option.Some[string]{Value: ""}) == (true, "") && tzPair(option.Some[string]{Value: bad}) == (true, bad)
+	let text = "TZif" + bad
+	let local = fstest.MemoryWith(Map[string, string]{"/etc/localtime": text}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let at = "/etc/localtime"
+	let localRows = localIn(local, option.Some[string]{Value: "../usr/share/zoneinfo/zoneinfo/Europe/Berlin"}, at) == ("Europe/Berlin", "") && localIn(local, option.Some[string]{Value: "/usr/share/zoneinfo/"}, at) == ("", text) && localIn(local, option.Some[string]{Value: "/opt/UTC"}, at) == ("", text) && localIn(local, option.None, at) == ("", text) && localIn(files, option.None, at) == ("", "")
+	envRows && localRows && zoneRows
+}
+
+// zoneInfoRows are the $ZONEINFO cases of rowsAgreeOn over z: the model
+// holds Go's bytes of each name in dir (no trailing slash), and beside a
+// file at dir for the case where $ZONEINFO names a file. Go reads the
+// zone from dir whether its path ends in a slash or not (filepath.Join
+// adds the one it lacks), and skips a $ZONEINFO that is not a directory
+// for the zone directories; zoneIn gives Go's bytes in each case.
+func zoneInfoRows(z Zones, dir string, names []string) bool {
+	let mut model = Map[string, string]{}
+	let mut fallback = Map[string, string]{}
+	let mut want = Map[string, string]{}
+	for n in names {
+		let data = goZone(z, n)
+		want[n] = data
+		if data != "" {
+			model[dir+"/"+n] = data
+			fallback["/usr/share/zoneinfo/"+n] = data
+		}
+	}
+	fallback[dir] = "not a directory"
+	let zfiles = fstest.MemoryWith(model) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let skipped = fstest.MemoryWith(fallback) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	for n in names {
+		let data = maps.GetOr(want, n, "")
+		if zoneIn(zfiles, option.Some[string]{Value: dir}, n) != data {
+			return false
+		}
+		if zoneIn(zfiles, option.Some[string]{Value: dir + "/"}, n) != data {
+			return false
+		}
+		if zoneIn(skipped, option.Some[string]{Value: dir}, n) != data {
+			return false
+		}
+	}
+	true
+}

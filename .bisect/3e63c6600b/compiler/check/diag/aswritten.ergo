@@ -1,0 +1,222 @@
+import compiler/syntax
+import dense
+import option
+import strings
+
+// AsWritten is S108 for each `// ergo:aswritten` line above a function
+// that is no pure identity of one parameter (AW-ERGO, owner q230; the Go
+// checker's checkAsWritten, internal/stage0/check/aswritten.go): no
+// receiver and no extern, one parameter, one result of the parameter's
+// type, no needs clause and no failure row, and a body that is the
+// parameter (`{ v }` or `{ return v }`). The result's type is compared
+// with the parameter's as written, which the shapes the line is for
+// (`func AsWritten[T](v T) T { v }`) decide exactly.
+func AsWritten(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.FuncDecl as fd:
+				if !asWrittenLine(p, d) || asWrittenShape(p, fd) {
+					continue
+				}
+				let name = syntax.NodeText(p, fd.Name)
+				let at = syntax.NodePos(p, fd.Name)
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, fd.Name) - at, Code: CodeType, Message: "the `// ergo:aswritten` line above \(name) marks no pure identity of one parameter: write `func \(name)[T](v T) T { v }`"})
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// asWrittenLine reports the marker line `// ergo:aswritten` above
+// declaration d, read by position (syntax.DirectiveAbove), so that the
+// `//` form and the `///` form answer alike.
+func asWrittenLine(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
+	match syntax.DirectiveAbove(p, syntax.NodePos(p, d), "ergo:aswritten") {
+	case option.Some{a}:
+		a == ""
+	case option.None:
+		false
+	}
+}
+
+// AsWrittenReportsOnlyMarkedNonIdentities: seed n's file holds an
+// unmarked function of a non-identity shape (no diagnostic), a marked
+// pure identity of one parameter, as an expression, a return or a
+// generic (none either), and a marked function that is no identity (one
+// S108 at its name): the line draws the diagnostic, not the shape.
+law AsWrittenReportsOnlyMarkedNonIdentities(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let k = m % 4
+	let bad = []string{"func Twice(s string) string { s + s }", "func Step(v int) int { v + 1 }", "func None() int { 0 }", "func Wrong(v int) string { \"x\" }"}[k]
+	let name = []string{"Twice", "Step", "None", "Wrong"}[k]
+	let good = []string{"func Id(v int) int { v }", "func Ret(v int) int { return v }", "func Id[T](v T) T { v }"}[m/4%3]
+	let mut src = strings.NewBuilder()
+	src.WriteString("func Plain(v int) int { v + 1 }\n\n")
+	src.WriteString("// ergo:aswritten\n" + good + "\n\n")
+	let at = src.Len() + "// ergo:aswritten\nfunc ".Len()
+	src.WriteString("// ergo:aswritten\n" + bad + "\n")
+	let p = syntax.Parse(src.String())
+	let want = Diag{File: 0, Offset: at, Length: name.Len(), Code: CodeType, Message: "the `// ergo:aswritten` line above \(name) marks no pure identity of one parameter: write `func \(name)[T](v T) T { v }`"}
+	let got = AsWritten([]syntax.Parsed{p})
+	!p.Failed && got.Len() == 1 && got[0] == want
+}
+
+// AsWrittenReadsAlikeInBothForms: a function under seed n's directive
+// lines (`// ergo:aswritten`, an alias and a lint line, each by n, in
+// either order), in the `//` form and the `///` form (directiveForms):
+// asWrittenLine reads the marker the same in both, and as written.
+law AsWrittenReadsAlikeInBothForms(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let all = []string{if m%2 == 1 { "// ergo:aswritten" } else { "" }, if m/4%2 == 1 { "// ergo:alias Al" } else { "" }, if m/8%2 == 1 { "// ergo-lint-disable-next-line no-comments" } else { "" }}
+	let mut dirs = []string{}
+	for i in 0..3 {
+		let d = all[if m/16%2 == 1 { 2 - i } else { i }]
+		if d != "" {
+			dirs = dirs.Append(d)
+		}
+	}
+	let mut ok = true
+	for p in directiveForms(m, dirs, "func Id[T](v T) T { v }\n") {
+		ok = ok && !p.Failed && asWrittenLine(p, lastDecl(p)) == (m%2 == 1)
+	}
+	ok
+}
+
+// directiveForms is declaration decl under the directive lines dirs in
+// the two forms of seed m: the `//` form (prose, a bare `//` line by m
+// and the directives, one group) and the `///` form (a doc string, then
+// the directive lines), after an earlier declaration by m.
+func directiveForms(m int, dirs []string, decl string) []syntax.Parsed {
+	let lead = if m/64%2 == 1 { "let Z = 1\n\n" } else { "" }
+	let below = strings.Join(dirs, "\n") + (if dirs.Len() > 0 { "\n" } else { "" }) + decl
+	[]syntax.Parsed{syntax.Parse(lead + "// Prose.\n" + (if m/128%2 == 1 { "//\n" } else { "" }) + below), syntax.Parse(lead + "/// Prose.\n" + below)}
+}
+
+// lastDecl is p's last top-level declaration.
+func lastDecl(p syntax.Parsed) dense.ID[syntax.Node] {
+	let ds = syntax.TopDecls(p)
+	ds[ds.Len()-1]
+}
+
+// has reports a word that holds a node.
+func has(o dense.Opt[syntax.Node]) bool {
+	match dense.Unpack(o) {
+	case option.Some[dense.ID[syntax.Node]]:
+		true
+	case option.None:
+		false
+	}
+}
+
+// asWrittenShape reports a function the line may mark.
+func asWrittenShape(p syntax.Parsed, fd syntax.FuncDecl) bool {
+	if has(fd.Extern) || has(fd.Recv) {
+		return false
+	}
+	match syntax.ViewOf(p.Tree, fd.Type) {
+	case syntax.FuncType as ft:
+		if has(ft.Needs) {
+			return false
+		}
+		match dense.Unpack(ft.Results) {
+		case option.Some[dense.ID[syntax.Node]] as rs:
+			let param = oneField(p, ft.Params)
+			let result = oneField(p, rs.Value)
+			if param.name == "" || result.typ == "" || result.typ != param.typ {
+				return false
+			}
+			match dense.Unpack(fd.Body) {
+			case option.Some[dense.ID[syntax.Node]] as b:
+				bodyIs(p, b.Value, param.name)
+			case option.None:
+				false
+			}
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// fieldShape is a list's one field: its one name ("" for none) and its
+// type's source text ("" when the list is not one field with a type, or
+// its type is a failure row).
+type fieldShape { name string, typ string }
+
+func oneField(p syntax.Parsed, list dense.ID[syntax.Node]) fieldShape {
+	let none = fieldShape{name: "", typ: ""}
+	match syntax.ViewOf(p.Tree, list) {
+	case syntax.FieldList as fl:
+		if syntax.Len(fl.List) != 1 {
+			return none
+		}
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
+		case syntax.Field as fd:
+			if fd.Dots >= 0 || syntax.Len(fd.Names) > 1 {
+				return none
+			}
+			match dense.Unpack(fd.Type) {
+			case option.Some[dense.ID[syntax.Node]] as t:
+				match syntax.ViewOf(p.Tree, t.Value) {
+				case syntax.ErrorRow:
+					return none
+				case _:
+				}
+				let typ = syntax.SourceOf(p)[syntax.NodePos(p, t.Value):syntax.NodeEnd(p, t.Value)]
+				let name = if syntax.Len(fd.Names) == 1 { syntax.NodeText(p, syntax.Item(p.Tree, fd.Names, 0)) } else { "" }
+				fieldShape{name: name, typ: typ}
+			case option.None:
+				none
+			}
+		case _:
+			none
+		}
+	case _:
+		none
+	}
+}
+
+// bodyIs reports a block of one statement that is the name v, as an
+// expression or a return, parentheses aside.
+func bodyIs(p syntax.Parsed, body dense.ID[syntax.Node], v string) bool {
+	match syntax.ViewOf(p.Tree, body) {
+	case syntax.BlockStmt as b:
+		if syntax.Len(b.List) != 1 {
+			return false
+		}
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, b.List, 0)) {
+		case syntax.ExprStmt as s:
+			isName(p, s.X, v)
+		case syntax.ReturnStmt as r:
+			match dense.Unpack(r.Result) {
+			case option.Some[dense.ID[syntax.Node]] as x:
+				isName(p, x.Value, v)
+			case option.None:
+				false
+			}
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// isName reports an expression that is the name v, parentheses aside.
+func isName(p syntax.Parsed, x dense.ID[syntax.Node], v string) bool {
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.ParenExpr as pe:
+		isName(p, pe.X, v)
+	case syntax.Name:
+		syntax.NodeText(p, x) == v
+	case _:
+		false
+	}
+}

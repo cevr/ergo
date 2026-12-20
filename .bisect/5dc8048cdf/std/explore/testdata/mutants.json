@@ -1,0 +1,355 @@
+{
+  "about": "Concrete transition graph and exact key interner mutants (MODEL-BASED-PATH-TESTS P1).",
+  "mutants": [
+    {
+      "name": "paths-fingerprint-is-identity",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P1",
+      "file": "std/explore/concrete.ergo",
+      "decl": "InternWithHash",
+      "from": "\t\t\tif t.hashes[at] == h && t.keys[at] == key {",
+      "to": "\t\t\tif t.hashes[at] == h {",
+      "rule": "KeyTable uses the hash only to locate a dense bucket; exact canonical wire-key byte equality decides identity even under hash collision.",
+      "killers": ["std/explore:law:EdgesKeepIdentity"]
+    },
+    {
+      "name": "paths-drop-visited-edge",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P1",
+      "file": "std/explore/concrete.ergo",
+      "decl": "BuildConcrete",
+      "from": "\t\t\t\t\tedges = edges.Append(ConcreteEdge[O]{Source: srcID, Signal: eIdx, EventID: evID, Target: ToState{State: dstID}, Obs: cont.Obs})\n\t\t\t\t\tst.Edges = st.Edges + 1\n\t\t\t\t\tif fresh {",
+      "to": "\t\t\t\t\tif fresh {\n\t\t\t\t\t\tedges = edges.Append(ConcreteEdge[O]{Source: srcID, Signal: eIdx, EventID: evID, Target: ToState{State: dstID}, Obs: cont.Obs})\n\t\t\t\t\t\tst.Edges = st.Edges + 1",
+      "rule": "BuildConcrete records every attempted concrete edge before deduplicating its successor state, preserving cycles and joins.",
+      "killers": ["std/explore:law:EdgesKeepIdentity"]
+    },
+    {
+      "name": "paths-merge-ignore-reject",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P1",
+      "file": "std/explore/concrete.ergo",
+      "decl": "ConcreteOf",
+      "from": "\t\t\tcase machines.Reject:\n\t\t\t\tContinue[S, MachineObs[O]]{Next: s, Obs: MachineObs[O]{Kind: DisReject, Output: option.None}}",
+      "to": "\t\t\tcase machines.Reject:\n\t\t\t\tContinue[S, MachineObs[O]]{Next: s, Obs: MachineObs[O]{Kind: DisIgnore, Output: option.None}}",
+      "rule": "ConcreteOf preserves Reject distinct from Ignore even though both keep the state unchanged.",
+      "killers": ["std/explore:law:EdgesKeepIdentity"]
+    },
+    {
+      "name": "paths-keeps-first-parent-only",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P2",
+      "file": "std/explore/paths.ergo",
+      "decl": "materializePathCase",
+      "from": "\tfor e in prefix {\n\t\tedges = edges.Append(e)\n\t\tsigs = sigs.Append(plan.Graph.Edges[e].Signal)\n\t}",
+      "to": "\tlet base = ShortestPrefix(plan.Graph, plan.Graph.Edges[lastEdge].Source)\n\tfor e in base.Edges {\n\t\tedges = edges.Append(e)\n\t\tsigs = sigs.Append(plan.Graph.Edges[e].Signal)\n\t}",
+      "rule": "Full bounded path enumeration preserves every distinct legal history and repeat loop rather than replacing prefixes with each node's shortest predecessor.",
+      "killers": ["std/explore:law:WalksAgreeWithReference"]
+    },
+    {
+      "name": "paths-edge-target-dedup",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P2a",
+      "file": "std/explore/strategies.ergo",
+      "decl": "selectEdgeCases",
+      "from": "\tfor eIdx in 0..g.Edges.Len() {\n\t\tlet e = g.Edges[eIdx]",
+      "to": "\tlet mut seenDest = []EdgeTarget{}\n\tfor eIdx in 0..g.Edges.Len() {\n\t\tlet e = g.Edges[eIdx]\n\t\tlet mut dupDest = false\n\t\tfor d in seenDest {\n\t\t\tif d == e.Target {\n\t\t\t\tdupDest = true\n\t\t\t}\n\t\t}\n\t\tif dupDest {\n\t\t\tcontinue\n\t\t}\n\t\tseenDest = seenDest.Append(e.Target)",
+      "rule": "SelectedEdges covers every concrete edge including parallel inputs, closing edges to seen states, self-loops, and terminal edges rather than deduplicating by destination.",
+      "killers": ["std/explore:law:SelectedPathsKeepTheirPromise"]
+    },
+    {
+      "name": "paths-release-only-on-match",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P3",
+      "file": "std/explore/session.ergo",
+      "decl": "RunPathSession",
+      "from": "\tlet out = DrivePathSession(start, inputs, open, checkInitial, checkStep)\n\tpublish(out)",
+      "to": "\tlet s = open(start) catch {\n\tcase err:\n\t\treturn publish(SessionOpenFailed[OpenErr]{Err: err})\n\t}\n\tlet initial = s.Read() catch {\n\tcase err:\n\t\treturn publish(SessionDriveFailed[DriveErr]{Step: 0, Err: err})\n\t}\n\tmatch checkInitial(initial) {\n\tcase Some as m:\n\t\treturn publish(SessionMismatch[Obs, Mismatch]{Step: 0, Observed: initial, Detail: m.Value})\n\tcase None:\n\t}\n\tlet mut observed = []Obs{}\n\tfor i in 0..len(inputs) {\n\t\tlet input = inputs[i]\n\t\tlet obs = s.Apply(input) catch {\n\t\tcase err:\n\t\t\treturn publish(SessionDriveFailed[DriveErr]{Step: i + 1, Err: err})\n\t\t}\n\t\tmatch checkStep(i+1, input, obs) {\n\t\tcase Some as m:\n\t\t\treturn publish(SessionMismatch[Obs, Mismatch]{Step: i + 1, Observed: obs, Detail: m.Value})\n\t\tcase None:\n\t\t}\n\t\tobserved = observed.Append(obs)\n\t}\n\ts.Close()\n\tpublish(SessionMatched[Obs]{Initial: initial, Observed: observed})",
+      "rule": "RunPathSession closes its acquired PathSession on every exit (including mismatch and drive failure) before publishing SessionOutcome.",
+      "killers": ["std/explore:law:SessionReleasesOnEveryExit"]
+    },
+    {
+      "name": "paths-reject-tag-only",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P4",
+      "file": "std/explore/checkpaths.ergo",
+      "decl": "compareError",
+      "from": "\t\t\tif exp.Value != act.Value {\n\t\t\t\treturn option.Some[DiffField]{Value: DiffErrorPayload}\n\t\t\t}",
+      "to": "\t\t\tlet _ = exp.Value\n\t\t\tlet _ = act.Value",
+      "rule": "Step comparison checks full typed error payloads rather than only matching presence or variant tag.",
+      "killers": ["std/explore:law:CheckPathsObservesPrefixes"]
+    },
+    {
+      "name": "paths-credit-on-observe",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P5",
+      "file": "std/explore/checkpaths.ergo",
+      "decl": "recordStepCounts",
+      "from": "\tif matched {\n\t\tcounts.MatchedSteps = counts.MatchedSteps + 1",
+      "to": "\tif matched || !matched {\n\t\tcounts.MatchedSteps = counts.MatchedSteps + 1",
+      "rule": "An observed mismatch increments checked counts only and never credits matched step or edge counts.",
+      "killers": ["std/explore:law:CoverageStatesAgreeWithReference"]
+    },
+    {
+      "name": "paths-replay-variant-only",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P6",
+      "file": "std/explore/replay.ergo",
+      "decl": "BuildReplayFixture",
+      "from": "\tfor inp in rawInputs {\n\t\texact = exact.Append(inp)\n\t}",
+      "to": "\tfor inp in rawInputs {\n\t\tlet inpTag = match valueOf(inp) {\n\t\tcase json.Object as o:\n\t\t\tlet mut t = \"\"\n\t\t\tfor m in o.Members {\n\t\t\t\tif m.Key == \"_tag\" {\n\t\t\t\t\tmatch m.Value {\n\t\t\t\t\tcase json.Str as s:\n\t\t\t\t\t\tt = s.Value\n\t\t\t\t\tcase _:\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t\tt\n\t\tcase _:\n\t\t\t\"\"\n\t\t}\n\t\tlet mut picked = inp\n\t\tif inpTag != \"\" {\n\t\t\tfor sig in model.Graph.Signals {\n\t\t\t\tlet sigTag = match valueOf(sig) {\n\t\t\t\tcase json.Object as o:\n\t\t\t\t\tlet mut t = \"\"\n\t\t\t\t\tfor m in o.Members {\n\t\t\t\t\t\tif m.Key == \"_tag\" {\n\t\t\t\t\t\t\tmatch m.Value {\n\t\t\t\t\t\t\tcase json.Str as s:\n\t\t\t\t\t\t\t\tt = s.Value\n\t\t\t\t\t\t\tcase _:\n\t\t\t\t\t\t\t}\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t\tt\n\t\t\t\tcase _:\n\t\t\t\t\t\"\"\n\t\t\t\t}\n\t\t\t\tif sigTag == inpTag {\n\t\t\t\t\tpicked = sig\n\t\t\t\t\tbreak\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\texact = exact.Append(picked)\n\t}",
+      "rule": "BuildReplayFixture preserves the exact typed input payloads rather than substituting the first alphabet event of the same variant tag.",
+      "killers": ["std/explore:law:ExactReplayKeepsTypedInput"]
+    },
+    {
+      "name": "paths-restep-shared-prefix-in-plan",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P10",
+      "file": "std/explore/paths.ergo",
+      "decl": "buildPathGraph",
+      "from": "\t\t\t\t\t\tnext = next.Append(dstID)\n\t\t\t\t\t}",
+      "to": "\t\t\t\t\t\tnext = next.Append(dstID)\n\t\t\t\t\t} else if maxDepth < 0 || curDepth+1 < maxDepth {\n\t\t\t\t\t\tst.Expansions = st.Expansions + 1\n\t\t\t\t\t\tfor ev2 in 0..len(sigIndex) {\n\t\t\t\t\t\t\tlet _ = g.Step(t, g.Signals[sigIndex[ev2]])\n\t\t\t\t\t\t\tst.StepAttempts = satAdd(st.StepAttempts, 1)\n\t\t\t\t\t\t}\n\t\t\t\t\t}",
+      "rule": "Path planning expands each unique exact state's adjacency once rather than recomputing adjacency per converging history.",
+      "killers": ["std/explore:law:PlanningReuseDoesNotRestepJoins"]
+    },
+    {
+      "name": "conform-ignore-is-stutter",
+      "origin": "wf10 CONFORM-IGNORE",
+      "file": "std/explore/verdict.ergo",
+      "decl": "Taken",
+      "from": "\t\tcase machines.Ignore:\n\t\t\toption.None",
+      "to": "\t\tcase machines.Ignore:\n\t\t\toption.Some[S]{Value: s}",
+      "rule": "Conform treats a disabled action as a stutter: an Ignore would explain any trace line by a self-loop; on Taken's graph it is no edge.",
+      "killers": ["std/explore:law:DisabledLineMismatches"]
+    },
+    {
+      "name": "conform-reject-is-stutter",
+      "origin": "wf10 CONFORM-IGNORE",
+      "file": "std/explore/verdict.ergo",
+      "decl": "Taken",
+      "from": "\t\tcase machines.Reject:\n\t\t\toption.None",
+      "to": "\t\tcase machines.Reject:\n\t\t\toption.Some[S]{Value: s}",
+      "rule": "Conform treats a rejected action as a stutter: a Reject would explain the line naming it by a self-loop; on Taken's graph it is no edge.",
+      "killers": ["std/explore:law:DisabledLineMismatches"]
+    },
+    {
+      "name": "explore-replay-replay-raises-a-defect",
+      "origin": "wf10 STD-EXPLORE-REPLAY-HAS-AN-ERGO-ROW r1",
+      "file": "std/explore/explore.ergo",
+      "decl": "replayBody",
+      "from": "func replayBody(schedule []string) {}",
+      "to": "func replayBody(schedule []string) {\n\tlet _ = schedule[1]\n}",
+      "rule": "Replay does nothing in a plain run, as explore_off.go:16 does; the native body must not raise a defect when no explorer exists.",
+      "killers": ["std/explore:law:ReplayWithoutAnExplorerDoesNothing"]
+    },
+    {
+      "name": "explore-leadsto-ignores-strong-fairness",
+      "origin": "wf10 STD-EXPLORE-DECIDES-LEADSTO",
+      "file": "std/explore/live.ergo",
+      "decl": "liveJudge",
+      "from": "\t\t\t\t\tif f.liveIsStrong() {",
+      "to": "\t\t\t\t\tif f.liveIsStrong() && sent[sig] {",
+      "rule": "A strongly fair signal enabled in a component and never sent inside it removes the states that enable it (live.go judge): a fair run cannot stay where it is enabled infinitely often.",
+      "killers": ["std/explore:law:LeadstoAgreesWithReference"]
+    },
+    {
+      "name": "explore-leadsto-drops-stutter",
+      "origin": "wf10 STD-EXPLORE-DECIDES-LEADSTO",
+      "file": "std/explore/live.ergo",
+      "decl": "liveJudge",
+      "from": "\t(true, drop)",
+      "to": "\t(c.Len() > 1, drop)",
+      "rule": "A run may stay at a state forever (stutter), so a lone state with no fair signal enabled is a fair cycle (live.go components).",
+      "killers": ["std/explore:law:LeadstoAgreesWithReference"]
+    },
+    {
+      "name": "mc-conform-broken-forgets",
+      "origin": "wf10 MODELCHECK T2 r2 (batch-mc1 M1)",
+      "file": "std/explore/conform.ergo",
+      "decl": "reach",
+      "from": "\t\tlet mut at = if parent >= 0 { b.at[parent*b.laws+l] } else { -1 }",
+      "to": "\t\tlet mut at = -1",
+      "rule": "A run that broke a law stays broken after it leaves the bad state: Broken when every explaining run broke it somewhere, not only at the last logged state.",
+      "killers": ["std/explore:law:ConformBreaksWithReference"]
+    },
+    {
+      "name": "mc-conform-broken-key-merged",
+      "origin": "wf10 MODELCHECK T2 r2 (batch-mc1 M1)",
+      "file": "std/explore/conform.ergo",
+      "decl": "candidateKey",
+      "from": "\tif any { Hash{Hi: h.hi, Lo: h.lo} } else { k }",
+      "to": "\tif false { Hash{Hi: h.hi, Lo: h.lo} } else { k }",
+      "rule": "Two runs to one state are one candidate only when they broke the same laws: a clean run is never dropped for a broken one.",
+      "killers": ["std/explore:law:ConformBreaksWithReference"]
+    },
+    {
+      "name": "mc-conform-first-obs-skips-starts",
+      "origin": "wf10/mc/T2",
+      "file": "std/explore/conform.ergo",
+      "decl": "Conform",
+      "from": "\t\t\tif o.Stutter && isNone(ob.Signal) {",
+      "to": "\t\t\tif (o.Stutter && isNone(ob.Signal)) || ob.Line == trace[0].Line {",
+      "rule": "The first observation is a step from a start, not the start itself.",
+      "killers": ["std/explore:law:ConformAgreesWithReference"]
+    },
+    {
+      "name": "mc-conform-hidden-off-by-one",
+      "origin": "wf10/mc/T2",
+      "file": "std/explore/conform.ergo",
+      "decl": "Conform",
+      "from": "\t\tfor layer < o.Hidden {",
+      "to": "\t\tfor layer < o.Hidden-1 {",
+      "rule": "Hidden: n closes the candidates under up to n unobserved steps before each observation.",
+      "killers": ["std/explore:law:ConformAgreesWithReference"]
+    },
+    {
+      "name": "mc-conform-hidden-state-unchecked",
+      "origin": "wf10 MODELCHECK T2 r2 (batch-mc1 M1)",
+      "file": "std/explore/conform.ergo",
+      "decl": "Conform",
+      "from": "// laws are checked on it too (batch-mc1 T2 M1).\n\t\t\t\t\t\treach(&bk, c.nodes[i], t.Value, ob.Line, laws)",
+      "to": "// laws are checked on it too (batch-mc1 T2 M1).\n\t\t\t\t\t\treach(&bk, c.nodes[i], c.states[i], ob.Line, laws)",
+      "rule": "A hidden step's state is a state of the run: the laws are checked on it.",
+      "killers": ["std/explore:law:ConformBreaksWithReference"]
+    },
+    {
+      "name": "mc-conform-ignores-signal-name",
+      "origin": "wf10/mc/T2",
+      "file": "std/explore/conform.ergo",
+      "decl": "Conform",
+      "from": "\t\t\t\t\tallowed = allowed.Append(e)\n\t\t\t\tcase Differs:\n",
+      "to": "\t\t\t\t\tallowed = allowed.Append(e)\n\t\t\t\tcase Differs:\n\t\t\t\t\tallowed = allowed.Append(e)\n",
+      "rule": "An observation that names a signal allows only the signals of that variant whose fields fit its args.",
+      "killers": ["std/explore:law:ConformAgreesWithReference"]
+    },
+    {
+      "name": "mc-conform-limit-passes",
+      "origin": "wf10/mc/T2",
+      "file": "std/explore/conform.ergo",
+      "decl": "Conform",
+      "from": "\t\tif c.states.Len() > limit {",
+      "to": "\t\tif false && c.states.Len() > limit {",
+      "rule": "More than Limit candidates is OverLimit: no verdict, never a pass.",
+      "killers": ["std/explore:law:LimitNeverConforms"]
+    },
+    {
+      "name": "mc-conform-missing-field-must-equal-zero",
+      "origin": "wf10/mc/T2",
+      "file": "std/explore/conform.ergo",
+      "decl": "overlay",
+      "from": "\t\tcase json.Object as b:\n\t\t\tlet mut ms = b.Members",
+      "to": "\t\tcase json.Object:\n\t\t\tlet mut ms = []json.Member{}",
+      "rule": "A field an observation leaves out is any value: the observed fields are laid over the candidate's wire form, not over nothing.",
+      "killers": ["std/explore:law:ConformAgreesWithReference"]
+    },
+    {
+      "name": "mc-conform-quick-bool-fits",
+      "origin": "wf10 MODELCHECK T2b",
+      "file": "std/explore/conform.ergo",
+      "decl": "fitValue",
+      "from": "\t\t\tif x.Value == y.Value { Same } else { Other }",
+      "to": "\t\t\tif x.Value == y.Value { Same } else { Same }",
+      "rule": "The wire fast path: an observed bool that differs from the state's is no fit.",
+      "killers": ["std/explore:law:FitFastAgreesWithDecode"]
+    },
+    {
+      "name": "mc-conform-quick-member-same",
+      "origin": "wf10 MODELCHECK T2b",
+      "file": "std/explore/conform.ergo",
+      "decl": "fitValue",
+      "from": "\t\t\t\t\t\t\tcase Other:\n\t\t\t\t\t\t\t\tother = true",
+      "to": "\t\t\t\t\t\t\tcase Other:\n\t\t\t\t\t\t\t\tother = false",
+      "rule": "The wire fast path: a record with one differing member is no fit.",
+      "killers": ["std/explore:law:FitFastAgreesWithDecode"]
+    },
+    {
+      "name": "mc-conform-quick-tag-ignored",
+      "origin": "wf10 MODELCHECK T2b",
+      "file": "std/explore/conform.ergo",
+      "decl": "fitValue",
+      "from": "\t\t\t\t\t\t\tif n.Value != m.Value {\n\t\t\t\t\t\t\t\treturn OtherTag",
+      "to": "\t\t\t\t\t\t\tif false {\n\t\t\t\t\t\t\t\treturn OtherTag",
+      "rule": "The wire fast path: an observed union tag that differs is no fit, whatever the other members say.",
+      "killers": ["std/explore:law:FitFastAgreesWithDecode"]
+    },
+    {
+      "name": "mc-conform-stutter-always",
+      "origin": "wf10/mc/T2",
+      "file": "std/explore/conform.ergo",
+      "decl": "Conform",
+      "from": "\t\t\tif o.Stutter && isNone(ob.Signal) {",
+      "to": "\t\t\tif isNone(ob.Signal) {",
+      "rule": "Only with Stutter may an observation with no signal leave the state unchanged.",
+      "killers": ["std/explore:law:ConformAgreesWithReference"]
+    },
+    {
+      "name": "mc-conform-whole-unequal-fits",
+      "origin": "wf10 MODELCHECK T2c",
+      "file": "std/explore/conform.ergo",
+      "decl": "fitWhole",
+      "from": "json.Encode(json.Codec[S]{MaxBytes: 0, MaxDepth: 0}, s) == whole {",
+      "to": "json.Encode(json.Codec[S]{MaxBytes: 0, MaxDepth: 0}, s) != whole {",
+      "rule": "Conform: a state logged whole fits without valueOf only when its text is the candidate's text exactly.",
+      "killers": ["std/explore:law:ConformAgreesWithReference"]
+    },
+    {
+      "name": "mc-conform-wrong-type-is-nonmatch",
+      "origin": "wf10/mc/T2",
+      "file": "std/explore/conform.ergo",
+      "decl": "fitDecode",
+      "from": "\t\tcase codec.WireWrongKind as w:\n\t\t\treturn Bad{Why: \"at \" + w.Path + \": want \" + w.Want}",
+      "to": "\t\tcase codec.WireWrongKind:\n\t\t\treturn Differs",
+      "rule": "An observed value of the wrong kind is a TraceError naming the field, never a silent non-match.",
+      "killers": ["std/explore:law:TraceErrorsNameTheLine"]
+    },
+    {
+      "name": "mc-hash-8-bits",
+      "origin": "wf10/mc/E1",
+      "file": "std/explore/search.ergo",
+      "decl": "KeyOf",
+      "from": "\t(h.Sum(), h.size())",
+      "to": "\t(Hash{Hi: uint64(0), Lo: h.Sum().Lo & uint64(255)}, h.size())",
+      "rule": "The key is 128 bits (Q6): a narrow key merges distinct states and proves a false law.",
+      "killers": ["std/explore:law:EdgesKeepIdentity"]
+    },
+    {
+      "name": "mc-key-drops-field",
+      "origin": "wf10/mc/E1",
+      "file": "std/explore/search.ergo",
+      "decl": "Int",
+      "from": "func Int(h mut hasher, n int64) {\n\tabsorb(h, uint64(5))\n\tabsorb(h, bits.Unsigned64(n))\n}",
+      "to": "func Int(h mut hasher, n int64) {\n\tabsorb(h, uint64(5))\n\tabsorb(h, bits.Unsigned64(0))\n}",
+      "rule": "A state's key takes in every part of its wire form: two states a step can tell apart have two keys (MODELCHECK risk 5).",
+      "killers": ["std/explore:law:KeyIsEquality"]
+    },
+    {
+      "name": "mc-key-variant-untagged",
+      "origin": "wf10/mc/E1",
+      "file": "std/explore/search.ergo",
+      "decl": "Tag",
+      "from": "func Tag(h mut hasher, name string) {\n\tabsorb(h, uint64(12))\n\tabsorbText(h, name)\n}",
+      "to": "func Tag(h mut hasher, name string) {\n\tabsorb(h, uint64(12))\n}",
+      "rule": "A state's key is equal exactly when the states are equal with floats compared by bits (MODELCHECK risk 5): two variants with the same fields are different states.",
+      "killers": ["std/explore:law:KeyIsEquality"]
+    },
+    {
+      "name": "mc-small-state-threshold",
+      "origin": "wf10/mc/E1",
+      "file": "std/explore/search.ergo",
+      "decl": "SmallWords",
+      "from": "let SmallWords = 16",
+      "to": "let SmallWords = 1 << 30",
+      "rule": "Only a state of at most SmallWords words stays whole in the frontier; a wide one is replayed (the batch-15 r7 OOM rule): Stats.Frontier stays within the reference's count of small states.",
+      "killers": ["std/explore:law:AlwaysAgreesWithReference"]
+    },
+    {
+      "name": "mc-start-unchecked",
+      "origin": "wf10/mc/E1",
+      "file": "std/explore/search.ergo",
+      "decl": "Search",
+      "from": "\t\tst.States = st.States + 1\n\t\tif target(s) {",
+      "to": "\t\tst.States = st.States + 1\n\t\tif false && target(s) {",
+      "rule": "A search checks its starts: a start that is a target is a run of length 0.",
+      "killers": ["std/explore:law:AlwaysAgreesWithReference"]
+    },
+    {
+      "name": "mc-budget-says-proved",
+      "origin": "wf10/mc/E1",
+      "file": "std/explore/verdict.ergo",
+      "decl": "Always",
+      "from": "\tif r.Stats.Complete {\n\t\treturn Proved{Stats: r.Stats}",
+      "to": "\tif true {\n\t\treturn Proved{Stats: r.Stats}",
+      "rule": "An always law is proved only when the whole graph was seen within the budget; past it the verdict is NotProved.",
+      "killers": ["std/explore:law:AlwaysAgreesWithReference"]
+    }
+  ]
+}

@@ -1,0 +1,153 @@
+// civil is an oracle program for std/civil (wf10 N-DS-STDCORPUS-J): the
+// calendar with no zone. NewDate refuses 29 February of a common year, day
+// 0 and years outside 1..9999 where Go's time.Date normalises; the fields,
+// ISO week, year day, quarter and leap rule read back; month and year
+// arithmetic clamps to the month's last day and saturates at MinDate and
+// MaxDate; Between, StartOf, EndOf, Next and Previous walk real days;
+// PeriodText, ParsePeriod, Text and ParseISODate round trip; the clock's
+// fields and Parts; spans; and the relative phrases. FormatDate renders
+// through extern go .../v1.CivilBuffer, which has no native row, and Dates
+// and Split return core.Seq, which nb2 refuses (checker ask 21): both are
+// findings, and the program reads fields and walks days instead.
+import civil
+import option
+import time
+
+func day(y int, m time.Month, dd int) civil.Date {
+	civil.NewDate(y, m, dd) catch { case civil.NoSuchDate: civil.MinDate() }
+}
+
+// new is NewDate's answer, or the fields it refused with.
+func new(y int, m time.Month, dd int) string {
+	let d = civil.NewDate(y, m, dd) catch { case civil.NoSuchDate as e: return "no\(e.Year)/\(e.Month)/\(e.Day)" }
+	date(d)
+}
+
+// date is the ISO text and the fields a reader takes from a Date.
+func date(d civil.Date) string {
+	"\(civil.Text(d))=\(civil.Year(d))-\(time.MonthNumber(civil.Month(d)))-\(civil.Day(d))/\(time.WeekdayNumber(civil.Weekday(d)))/\(civil.YearDay(d))/q\(civil.Quarter(d))"
+}
+
+func week(d civil.Date) string {
+	let w = civil.ISOWeek(d)
+	"\(w.Year)-W\(w.Week)"
+}
+
+func period(p civil.Period) string { "\(civil.PeriodText(p))=\(p.Years):\(p.Months):\(p.Weeks):\(p.Days)" }
+
+func parsedPeriod(s string) string {
+	let p = civil.ParsePeriod(s) catch { case civil.ParseError as e: return "bad\(e.At)" }
+	period(p)
+}
+
+func parsedDate(s string) string {
+	let d = civil.ParseISODate(s) catch { case civil.ParseError as e: return "bad\(e.At):\(e.Reason)" }
+	civil.Text(d)
+}
+
+func pattern(s string, dateOnly bool) string {
+	if dateOnly {
+		let _ = civil.DatePattern(s) catch { case civil.BadPattern as e: return "bad\(e.At):\(e.Hint)" }
+		return "ok"
+	}
+	let _ = civil.Pattern(s) catch { case civil.BadPattern as e: return "bad\(e.At):\(e.Hint)" }
+	"ok"
+}
+
+// approx is a distance, as Phrase writes it: Phrase names the unit.
+func approx(a civil.Approx) string { "\(a.Count):\(a.Past):\(civil.Phrase(a, civil.EnglishWords()))" }
+
+func clock(t civil.TimeOfDay) string { "\(civil.Hour(t)):\(civil.Minute(t)):\(civil.Second(t)).\(civil.Nanosecond(t))" }
+
+// newClock is NewTimeOfDay's clock, or the fields it refused with.
+func newClock(h int, mi int, s int, ns int) string {
+	let t = civil.NewTimeOfDay(h, mi, s, ns) catch { case civil.NoSuchTime as e: return "no\(e.Hour):\(e.Minute):\(e.Second).\(e.Nanosecond)" }
+	clock(t)
+}
+
+func parts(d duration) string {
+	let p = civil.Parts(d)
+	"\(p.Days)d\(p.Hours)h\(p.Minutes)m\(p.Seconds)s\(p.Nanoseconds)ns"
+}
+
+func units() []civil.Unit { []civil.Unit{civil.Days, civil.Weeks{First: time.Monday}, civil.Months, civil.Quarters, civil.Years} }
+
+func revSpan(a civil.Date, b civil.Date) string {
+	let s = civil.NewSpan(a, b) catch { case civil.Reversed as r: return "rev \(civil.Text(r.From)) \(civil.Text(r.To))" }
+	"\(civil.Text(civil.From(s)))..\(civil.Text(civil.To(s)))"
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let jan = day(2024, time.January, 31)
+	let dec = day(2023, time.December, 31)
+	let mar = day(2024, time.March, 1)
+	let span = civil.NewSpan(day(2024, time.January, 1), day(2024, time.March, 31)) catch { case civil.Reversed: civil.UnitSpan(jan, civil.Days) }
+	let unit = civil.UnitSpan(jan, civil.Months)
+	let t = civil.At(9, 30)
+	let mut built = ""
+	for row in []civil.Date{day(2024, time.February, 29), jan, day(2000, time.February, 29), civil.MinDate(), civil.MaxDate()} {
+		built = built + date(row) + ";"
+	}
+	let refused = new(2023, time.February, 29) + "," + new(2024, time.April, 31) + "," + new(0, time.January, 1) + "," + new(10000, time.December, 31) + "," + new(2024, time.January, 0) + "," + new(2024, time.January, 32)
+	let mut weeks = ""
+	for y in []int{1900, 2000, 2024, 2100} {
+		weeks = weeks + "\(y):\(civil.IsLeap(y)):\(civil.DaysIn(y, time.February)):\(week(day(y, time.January, 1))):"
+	}
+	let mut adds = ""
+	for n in []int{-2, -1, 0, 1, 2, 13} {
+		adds = adds + civil.Text(civil.AddDays(jan, n)) + "/" + civil.Text(civil.AddMonths(jan, n)) + "/" + civil.Text(civil.AddYears(jan, n)) + "/" + civil.Text(civil.AddWeeks(jan, n)) + ";"
+	}
+	adds = adds + civil.Text(civil.Add(jan, civil.Period{Years: 1, Months: 1, Weeks: 1, Days: 1}))
+	let mut between = ""
+	let mut spans = ""
+	let mut split = ""
+	for i, u in units() {
+		between = between + period(civil.Between(dec, mar, u)) + ";"
+		spans = spans + civil.Text(civil.StartOf(jan, u)) + ".." + civil.Text(civil.EndOf(jan, u)) + ";"
+		let first = civil.StartOf(civil.AddMonths(day(2024, time.January, 15), i), civil.Months)
+		split = split + civil.Text(first) + ".." + civil.Text(civil.EndOf(first, civil.Months)) + ";"
+	}
+	let steps = civil.Text(civil.Next(jan, time.Monday)) + "," + civil.Text(civil.Previous(jan, time.Sunday))
+	let order = "\(civil.Compare(dec, jan)),\(civil.Compare(jan, jan)),\(civil.Before(dec, jan)),\(civil.After(dec, jan)),\(civil.Text(civil.Min(dec, jan))),\(civil.Text(civil.Max(dec, jan))),\(civil.Text(civil.Clamp(dec, jan, mar)))"
+	let mut days = ""
+	for n in []int64{-719163, -719162, -1, 0, 19723, 2932896, 2932897} {
+		days = days + "\(n):\(civil.Text(civil.FromUnixDays(n))):\(civil.UnixDays(civil.FromUnixDays(n)));"
+	}
+	let gaps = "\(civil.DaysBetween(dec, jan)),\(civil.DaysBetween(jan, dec)),\(civil.DaysBetween(civil.MinDate(), civil.MaxDate()))"
+	let mut periods = ""
+	for s in []string{"P0D", "P1Y2M3W4D", "-P1D", "P1Y-2M", "+P2W", "P1M", "PT1M", "P", "P1X", "1D", "P1Y2Y", "-P1Y-2M3W"} {
+		periods = periods + parsedPeriod(s) + ";"
+	}
+	periods = periods + period(civil.Period{Years: -1, Months: 2, Weeks: 0, Days: 3})
+	let mut texts = ""
+	for s in []string{"0001-01-01", "9999-12-31", "2024-02-29", "2023-02-29", "2024-2-28", "2024-02-30", "2024-02-29x", "", "2024-13-01", "2024-00-10"} {
+		texts = texts + parsedDate(s) + ";"
+	}
+	let mut patterns = ""
+	for s in []string{"yyyy-MM-dd", "yy", "YYYY", "MMM d", "dd.MM.yyyy", "yyyy 'x'", "", "hh:mm a"} {
+		patterns = patterns + pattern(s, true) + ";"
+	}
+	patterns = patterns + pattern("yyyy-MM-dd'T'HH:mm:ss", false) + ";" + pattern("yyyy-MM-ddx", false)
+	let clocks = clock(t) + "," + clock(civil.Midnight()) + "," + clock(civil.TruncateMinute(civil.NewTimeOfDay(23, 59, 59, 999999999) catch { case civil.NoSuchTime: civil.Midnight() })) + "," + newClock(24, 0, 0, 0) + "," + newClock(1, 60, 0, 0) + "," + newClock(1, 1, 60, 0) + "," + newClock(1, 1, 1, 1000000000) + "," + "\(int64(civil.SinceMidnight(t)))"
+	let times = parts(0s) + "," + parts(90s) + "," + parts(-1500ms) + "," + parts(90061000000000ns)
+	let overlap = match civil.Intersect(span, unit) {
+	case option.Some{s}:
+		civil.Text(civil.From(s)) + ".." + civil.Text(civil.To(s))
+	case option.None:
+		"none"
+	}
+	let apart = match civil.Intersect(span, civil.UnitSpan(day(2025, time.January, 1), civil.Months)) {
+	case option.Some{s}:
+		civil.Text(civil.From(s))
+	case option.None:
+		"none"
+	}
+	let close = civil.Contains(span, jan) && !civil.Contains(span, day(2024, time.April, 1)) && civil.Overlaps(span, unit) && civil.Len(span) == 91
+	let mut says = ""
+	for d in []civil.Date{day(2024, time.January, 1), jan, day(2023, time.January, 1), day(2019, time.January, 1), day(2024, time.February, 20)} {
+		says = says + approx(civil.DistanceDates(jan, d)) + ";"
+	}
+	says = says + civil.DurationWords(90s, civil.EnglishWords()) + "|" + civil.DurationWords(-40000000000ns, civil.EnglishWords())
+	"built \(built) refused \(refused) weeks \(weeks) adds \(adds) between \(between) spans \(spans) steps \(steps) order \(order) days \(days) gaps \(gaps) periods \(periods) texts \(texts) patterns \(patterns) clocks \(clocks) times \(times) span \(civil.Len(span)) \(civil.Contains(span, jan)) \(civil.Contains(span, day(2024, time.April, 1))) \(civil.Overlaps(span, unit)) reversed \(revSpan(day(2024, time.March, 31), day(2024, time.January, 1))) unit \(civil.Text(civil.From(unit)))..\(civil.Text(civil.To(unit))) meet \(overlap) apart \(apart) split \(split) close \(close) says \(says)\n"
+}

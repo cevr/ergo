@@ -1,0 +1,24 @@
+// package prog
+
+// copyslice: NB2-SYNC-REF-IN-STORE-LOSES-WRITES family: (a) a slice field of a copied record, by index write and by append. The copy
+// keeps its own value: a write through the copy changes it, never the
+// original, and is never lost.
+type S { xs []int }
+
+func show(xs []int) string {
+	let mut out = ""
+	for x in xs {
+		out = out + " \(x)"
+	}
+	out
+}
+
+func Main(argc int) string {
+	let s = S{xs: []int{1, 2}}
+	let mut s2 = s
+	s2.xs[0] = 9
+	s2.xs = s2.xs.Append(5)
+	let mut s3 = s2
+	s3.xs[1] = 7
+	"s\(show(s.xs)) | s2\(show(s2.xs)) | s3\(show(s3.xs)) | argc \(argc)"
+}

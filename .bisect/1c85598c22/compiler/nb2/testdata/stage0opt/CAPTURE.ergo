@@ -1,0 +1,11 @@
+// stage0opt CAPTURE: a closure that captures two locals shares one
+// environment allocation across its calls, and a read-only capture is
+// copied into it once (lower/closures.go, env memo).
+func Main(argc int) string {
+	let a = 3
+	let b = 4
+	let f = func(k int) int { k + a + b }
+	let mut total = 0
+	for i in 0..10 { total = total + f(i) }
+	if total == 115 { "ok\n" } else { "FAIL \(total)\n" }
+}

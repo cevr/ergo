@@ -1,0 +1,712 @@
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import maps
+import option
+import strings
+
+// Member laws (self-laws-contract.md): a law of an operation type over
+// x Self runs once per provider. The law runner binds Self to the
+// provider's type and each operation to the provider's function
+// (BindSelf); typeIn reads Self from that binding, and selfOpCall lowers
+// x.Op(args) on a Self receiver as a call of the bound function.
+
+// selfOpCall is x.name(args) when x's checked type is Self and pb binds
+// name: the provider's function called with x first. None otherwise.
+func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, want int) option.Option[int] fails Refused {
+	if pb.self < 0 {
+		// No Self bound: a member law's bare operation under a named
+		// context is its owner's capability call (bareOwnerOpCall).
+		return try bareOwnerOpCall(pb, fb, n, ce)
+	}
+	let tr = (try parsedOf(pb, fb)).Tree
+	let se = match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.SelectorExpr as s:
+		s
+	case _:
+		return try bareOpCall(pb, fb, n, ce)
+	}
+	let rk = match try checkedType(pb, fb, se.X) {
+	case option.Some as t:
+		store.KindOfType((try typedOf(pb, fb)).S, t.Value)
+	case option.None:
+		return option.None
+	}
+	if rk != store.KSelf {
+		return option.None
+	}
+	let name = try text(pb, fb, se.Sel)
+	let op = match pb.ops.Get(name) {
+	case option.Some as o:
+		o.Value
+	case option.None:
+		return refuse("law: the provider binds no operation \(name)")
+	}
+	let cd = try typedAt(pb, op.Pkg)
+	let cf = cd.K.Fns[op.Fn]
+	let ops = store.OperandsOf(cd.S, cf.Sig)
+	let np = ops.Len() - 3
+	let nargs = syntax.Len(ce.Args)
+	if np != nargs+1 {
+		return refuse("law: \(nargs + 1) arguments for \(name)'s \(np) parameters")
+	}
+	let mut targs = op.Targs
+	let mut k = targs.Len()
+	let tparams = typeParamCount(cd, cf)
+	for k < tparams {
+		targs = targs.Append(lawTarg(pb, cf, k))
+		k = k + 1
+	}
+	let mut args = []int{try exprTo(pb, fb, se.X, pb.self)}
+	let mark = fb.backs.Len()
+	for i in 0..nargs {
+		let pt = try typeIn(pb, op.Pkg, ops[i+1], targs)
+		args = args.Append(try exprTo(pb, fb, syntax.Item(tr, ce.Args, i), pt))
+	}
+	let rt = try typeIn(pb, op.Pkg, ops[np], targs)
+	let pkgPath = pb.paths[op.Pkg]
+	if dense.Unpack(cf.Body) == option.None && (pkgPath == "core" || pkgPath == "prelude") {
+		let extName = syntax.NameText(cd.K.Parsed[cf.File], cf.Name)
+		if isSeqExtern(pkgPath, extName) {
+			return option.Some{Value: try seqExtern(pb, fb, pkgPath, extName, args, rt)}
+		}
+	}
+	let failset = try failsOf(pb, op.Pkg, ops[np+1], targs)
+	let r = try funcRef(pb, op.Pkg, op.Fn, targs)
+	let d = newLocal(fb, rt)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
+	option.Some{Value: d}
+}
+
+// OpTargs are the type arguments a member law binds provider operation fn
+// of package pkg at: int for each type parameter, as IntTargs, and the
+// empty row for each row parameter (an operation's fails E needs R), as
+// the checker binds a row no argument names: the law's function
+// arguments fail nothing and need nothing.
+func OpTargs(pb mut Pb, pkg int, fn int) []int fails Refused {
+	let cf = (try typedAt(pb, pkg)).K.Fns[fn]
+	let mut out = []int{}
+	for i in 0..cf.Params.Len() {
+		out = out.Append(lawTarg(pb, cf, i))
+	}
+	out
+}
+
+// lawTarg is OpTargs' argument for type parameter i of f.
+func lawTarg(pb mut Pb, f expr.Fn, i int) int {
+	if i < f.Rows.Len() && f.Rows[i] { rowArg(pb, []int{}) } else { mir.TInt }
+}
+
+// paramMemberCall lowers x.name(args) where x's checked type is a type
+// parameter of the function lowered at an instance (a constraint member,
+// e.Label() of e mut E with [E objfmt.Emitter]): the direct call of the
+// operation's function for the instance's type argument. It is found as
+// the language finds x.f for a named x (types.md, Methods): f of the
+// package that declares x's type, whose first parameter is x's type. A
+// substitution and a lookup, no inference and no interface value. None
+// for any other call.
+func paramMemberCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let se = match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.SelectorExpr as s:
+		s
+	case _:
+		return option.None
+	}
+	let s = (try typedOf(pb, fb)).S
+	let mut u = match try checkedType(pb, fb, se.X) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		return option.None
+	}
+	for store.KindOfType(s, u) == store.KOwn || store.KindOfType(s, u) == store.KPointer || store.KindOfType(s, u) == store.KEntry {
+		u = store.OperandsOf(s, u)[0]
+	}
+	if store.KindOfType(s, u) != store.KParam {
+		return option.None
+	}
+	let name = try text(pb, fb, se.Sel)
+	let i = store.ArgOf(s, u)
+	if i >= fb.subst.Len() {
+		return refuse("generic: constraint member \(name) of a type parameter lowered at no instance")
+	}
+	let ct = fb.subst[i]
+	let (at, fi, fArgs) = try memberFunc(pb, ct, name)
+	let cd = try typedAt(pb, at)
+	let ops = store.OperandsOf(cd.S, cd.K.Fns[fi].Sig)
+	let np = ops.Len() - 3
+	let nargs = syntax.Len(ce.Args)
+	if np != nargs+1 {
+		return refuse("call: \(nargs + 1) arguments for \(name)'s \(np) parameters")
+	}
+	if store.KindOfType(cd.S, ops[np+2]) == store.KRow && store.OperandsOf(cd.S, ops[np+2]).Len() > 0 {
+		return refuse("call: constraint member \(name) whose function needs capabilities")
+	}
+	let mark = fb.backs.Len()
+	let mut args = []int{}
+	for j in 0..np {
+		let an = if j == 0 { se.X } else { syntax.Item(tr, ce.Args, j-1) }
+		let pt = try typeIn(pb, at, ops[j], fArgs)
+		args = args.Append(if store.KindOfType(cd.S, ops[j]) == store.KPointer { try mutPlace(pb, fb, an) } else { try exprTo(pb, fb, an, pt) })
+	}
+	let rt = try typeIn(pb, at, ops[np], fArgs)
+	let failset = try failsOf(pb, at, ops[np+1], fArgs)
+	let r = try funcRef(pb, at, fi, fArgs)
+	let d = newLocal(fb, rt)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
+	option.Some{Value: d}
+}
+
+// memberFunc is the function name of the package that declares the mir
+// type ct whose first parameter is ct (or mut ct): its package, its index
+// and its type arguments. A generic function is taken at an instance ct
+// of a generic named type (Compare[T](_ Natural[T], …) at Natural[int]):
+// its first parameter's arguments that are its type parameters bind them
+// to ct's (pb.instArgs), as the checker binds a method's receiver.
+func memberFunc(pb mut Pb, ct int, name string) (int, int, []int) fails Refused {
+	let ty = pb.tab.Types[ct]
+	let key = if strings.HasPrefix(ty.Key, "exit:") { ty.Key[5:ty.Key.Len()] } else { ty.Key }
+	let (base, _) = strings.CutOrAll(key, "[")
+	let dot = strings.LastIndex(base, ".")
+	if dot < 0 {
+		return refuse("call: constraint member \(name) of \(ty.Name), a type no package declares as a plain named type")
+	}
+	let at = try pkgIndex(pb, base[0:dot])
+	let cd = try typedAt(pb, at)
+	let ctArgs = maps.GetOr(pb.instArgs, ct, []int{})
+	for fi, cf in cd.K.Fns {
+		if syntax.NameText(cd.K.Parsed[cf.File], cf.Name) != name {
+			continue
+		}
+		if store.KindOfType(cd.S, cf.Sig) != store.KSig {
+			continue
+		}
+		let ops = store.OperandsOf(cd.S, cf.Sig)
+		if ops.Len() < 4 {
+			continue
+		}
+		let n = typeParamCount(cd, cf)
+		if n == 0 {
+			let p0 = typeIn(pb, at, ops[0], []int{}) catch {
+			case Refused:
+				continue
+			}
+			if p0 == ct {
+				return (at, fi, []int{})
+			}
+			continue
+		}
+		match receiverArgs(cd.S, ops[0], ctArgs, n) {
+		case option.Some as fa:
+			let p0 = typeIn(pb, at, fa.Value.Node, fa.Value.Args) catch {
+			case Refused:
+				continue
+			}
+			if p0 == ct {
+				return (at, fi, fa.Value.Args)
+			}
+		case option.None:
+		}
+	}
+	refuse("call: \(ty.Name) has no function \(name) taking it first")
+}
+
+// boundRecv is a generic member function's receiver type node (its first
+// parameter, mut or own taken off) and the type arguments it binds.
+type boundRecv { Node dense.ID[store.TKey], Args []int }
+
+// receiverArgs is the n type arguments a generic function whose first
+// parameter is p0 takes at a receiver of instance arguments ctArgs: the
+// instance's j-th argument for each type parameter p0's j-th operand is.
+// None when p0 is no instance of ctArgs' arity or leaves a parameter
+// unbound.
+func receiverArgs(s store.Store, p0 dense.ID[store.TKey], ctArgs []int, n int) option.Option[boundRecv] {
+	let mut u = p0
+	for store.KindOfType(s, u) == store.KPointer || store.KindOfType(s, u) == store.KOwn {
+		u = store.OperandsOf(s, u)[0]
+	}
+	if store.KindOfType(s, u) != store.KInstance {
+		return option.None
+	}
+	let us = store.OperandsOf(s, u)
+	if us.Len() != ctArgs.Len() {
+		return option.None
+	}
+	let mut fa = []int{}
+	let mut bound = []bool{}
+	for _ in 0..n {
+		fa = fa.Append(-1)
+		bound = bound.Append(false)
+	}
+	for j, o in us {
+		if store.KindOfType(s, o) != store.KParam {
+			continue
+		}
+		let k = store.ArgOf(s, o)
+		if k < 0 || k >= n || (bound[k] && fa[k] != ctArgs[j]) {
+			return option.None
+		}
+		fa[k] = ctArgs[j]
+		bound[k] = true
+	}
+	for b in bound {
+		if !b {
+			return option.None
+		}
+	}
+	option.Some{boundRecv{Node: u, Args: fa}}
+}
+
+// memberStub is a cmp of an order operation type and its generic
+// providers as std/cmp declares them (Natural[T], Reverse[T, O]), with
+// By[K, T], whose member function takes its type parameters in another
+// order than the type does.
+let memberStub = "// ergo:alias ordered\ntype Ordered {}\n\ntype Order[T] {\n\tCompare(a T, b T) int,\n}\n\nfunc Compare[T Ordered](a T, b T) int {\n\tif a < b {\n\t\treturn -1\n\t}\n\tif a > b {\n\t\treturn 1\n\t}\n\t0\n}\n\ntype Natural[T Ordered] {} implements Order[T]\n\nfunc Compare[T Ordered](_ Natural[T], a T, b T) int { Compare(a, b) }\n\ntype Reverse[T any, O Order[T]] { Of O } implements Order[T]\n\nfunc Compare[T any, O Order[T]](r Reverse[T, O], a T, b T) int { r.Of.Compare(b, a) }\n\ntype By[K any, T Ordered] { Tag K } implements Order[T]\n\nfunc Compare[T Ordered, K any](_ By[K, T], a T, b T) int { Compare(a, b) }\n"
+
+// memberMain sorts XS under Natural[int], Reverse[int, Natural[int]] and
+// By[string, int] by the constraint member o.Compare, and encodes the
+// three orders in one int (a value in -99..99 is a base-200 digit).
+let memberMain = "import cmp\n\nfunc sortBy[T any, O cmp.Order[T]](xs []T, o O) []T {\n\tlet mut ys = xs\n\tfor i in 1..len(ys) {\n\t\tlet mut j = i\n\t\tfor j > 0 && o.Compare(ys[j-1], ys[j]) > 0 {\n\t\t\tlet t = ys[j]\n\t\t\tys[j] = ys[j-1]\n\t\t\tys[j-1] = t\n\t\t\tj = j - 1\n\t\t}\n\t}\n\tys\n}\n\nfunc code(xs []int) int {\n\tlet mut acc = 0\n\tfor x in xs {\n\t\tacc = acc*200 + x + 100\n\t}\n\tacc\n}\n\nfunc Main(argc int) int {\n\tlet xs = []int{XS}\n\tlet n = code(sortBy(xs, cmp.Natural[int]))\n\tlet r = code(sortBy(xs, cmp.Reverse[int, cmp.Natural[int]]{Of: cmp.Natural[int]}))\n\tlet b = code(sortBy(xs, cmp.By[string, int]{Tag: \"k\"}))\n\t(n*8000000+r)*8000000 + b\n}\n"
+
+// sortedRuns is the int memberMain gives on the interpreter for a, b and
+// c, or a refusal's or a failure's text.
+func sortedRuns(a int, b int, c int) (int, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std/cmp") catch { case fs.Denied | fs.Failed: return (0, "mkdir") }
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (0, "mkdir") }
+	mem.WriteFile("/std/cmp/cmp.ergo", memberStub) catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write cmp") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write mod") }
+	mem.WriteFile("/m/p.ergo", strings.ReplaceAll(memberMain, "XS", "\(a), \(b), \(c)")) catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (0, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (0, "check") }
+		if !r.Checked {
+			return (0, "diag: \(r.Diagnostics[0].Message)")
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return (0, "refused: \(rf.Why)") }
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (0, "verify: \(errs[0])")
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return (0, "interp kind \(res.Kind): \(res.Msg)")
+		}
+		(res.V.N, "")
+	}
+}
+
+// ConstraintMemberOnGenericProviderAgrees: o.Compare of a type parameter
+// O lowers, at an instance of a generic provider type (Natural[int],
+// Reverse[int, Natural[int]] with its nested r.Of.Compare, By[string,
+// int]), as the direct call of the provider's member function at the
+// instance's type arguments: sorting a, b and c under each runs on the
+// interpreter to the ascending, descending and ascending orders.
+law ConstraintMemberOnGenericProviderAgrees(a int, b int, c int) {
+	let (x, y, z) = (a % 100, b % 100, c % 100)
+	let lo = if x <= y && x <= z { x } else if y <= z { y } else { z }
+	let hi = if x >= y && x >= z { x } else if y >= z { y } else { z }
+	let mid = x + y + z - lo - hi
+	let up = ((lo+100)*200+mid+100)*200 + hi + 100
+	let down = ((hi+100)*200+mid+100)*200 + lo + 100
+	let (got, why) = sortedRuns(x, y, z)
+	assert why == ""
+	got == (up*8000000+down)*8000000+up
+}
+
+// selfLawSliceStd is the core package the slice member-law probe mounts:
+// Appender's AppendGrowsByOne law over core's inline Len and Append
+// externs, which have no body and lower through seqExtern.
+let selfLawSliceStd = "type Lengthed {\n\tLen() int,\n}\n\ntype Appender[E own] {\n\t..Lengthed,\n\town Append(e own E) Self,\n\n\t// AppendGrowsByOne: appending one element increases the length by one.\n\tlaw AppendGrowsByOne(x Self, e E) { x.Append(e).Len() == x.Len()+1 },\n}\n\nextern go len func Len[T own](xs []T) int implements Lengthed\n\nextern go append func Append[T own](xs own []T, e own T) []T implements Appender[T]\n"
+
+// selfLawGenericSrc is the m package the generic member-law probe mounts:
+// Functor's Map method takes a method type parameter U, and Box supplies
+// the generic provider Map[T, U].
+let selfLawGenericSrc = "type Functor[T own] {\n\tMap[U](f func(x T) U) Self[U],\n\n\tlaw MapIdentity(x Self) { x.Map(func(v T) T { v }) == x },\n}\n\ntype Box[T] { Value T }\n\nfunc Map[T, U](b Box[T], f func(x T) U) Box[U] {\n\tBox[U]{Value: f(b.Value)}\n}\n"
+
+// selfLawMount writes the in-memory fixture: module m's one file src, the
+// mounted std core coreSrc, and the minimal prelude the bootstrapped core
+// needs.
+func selfLawMount(mem fstest.Memory, coreSrc string, src string) bool {
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std/core") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/core/core.ergo", coreSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	true
+}
+
+// selfLawPkg is the index of package path in p, or -1 when p has none.
+func selfLawPkg(p load.Program, path string) int {
+	for i, d in p.Loaded {
+		if d.Path == path {
+			return i
+		}
+	}
+	-1
+}
+
+// selfLawFn is the index of the function or role law named name in package at.
+func selfLawFn(pb mut Pb, at int, name string) int fails Refused {
+	let d = try typedAt(pb, at)
+	for i, f in d.K.Fns {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == name {
+			return i
+		}
+	}
+	refuse("no function or law \(name)")
+}
+
+// ClearSelfRole clears the law fn's SelfRole in pb's cached typing, after
+// typing package at. A generic owner role's SelfRole is a local instance,
+// which bindOwnerCap's capOf refuses ("capability: a type of kind 10")
+// before the law body lowers; the law body's checked Self types stay, so
+// selfOpCall still sees KSelf. Cleared before typing, the checker could
+// not type the body's Self operation calls.
+func ClearSelfRole(pb mut Pb, at int, lawFn int) bool {
+	let d = typedAt(pb, at) catch { case Refused: return false }
+	let mut fns = []expr.Fn{}
+	for i, f0 in d.K.Fns {
+		if i == lawFn {
+			let mut f = f0
+			f.SelfRole = dense.NoID[store.TKey]()
+			fns = fns.Append(f)
+		} else {
+			fns = fns.Append(f0)
+		}
+	}
+	let mut k = d.K
+	k.Fns = fns
+	pb.typed[at] = load.Typed{S: d.S, K: k, T: d.T}
+	true
+}
+
+// selfLawEval lowers every pending callee, appends the lowered law to the
+// snapshot's functions and runs it on args; it returns the result's int.
+func selfLawEval(pb mut Pb, lf mir.Func, args []interp.V) (int, string) fails Refused {
+	let mut lowered = Map[int, mir.Func]{}
+	for true {
+		let pend = DrainPending(pb)
+		if pend.Len() == 0 {
+			break
+		}
+		for w in pend {
+			let cf = try Func(pb, w.Pkg, w.Fn, w.Targs)
+			lowered = lowered.Put(w.At, cf)
+		}
+	}
+	let snap = Snapshot(pb)
+	let mut funcs = snap.Funcs
+	for fi in 0..funcs.Len() {
+		match lowered.Get(fi) {
+		case option.Some as cf:
+			funcs[fi] = cf.Value
+		case option.None:
+		}
+	}
+	let entry = funcs.Len()
+	funcs = funcs.Append(lf)
+	let prog = mir.Program{..snap, Funcs: funcs, Entry: entry}
+	let mut m = interp.New(prog, 100000)
+	let res = interp.Call(&m, entry, args)
+	if res.Kind != interp.RValue {
+		return (0, "interp kind \(res.Kind): \(res.Msg)")
+	}
+	(res.V.N, "")
+}
+
+// selfLawSliceRuns lowers core's AppendGrowsByOne at Self = []int with
+// core's Len and Append externs bound, then runs it on a one-element slice:
+// the intrinsic lowering gives the appended slice length 2 and the law true.
+func selfLawSliceRuns(seed int) (bool, string) {
+	let mem = fstest.NewMemory()
+	if !selfLawMount(mem, selfLawSliceStd, "func Main(argc int) int { argc }\n") {
+		return (false, "mount")
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return (false, "discover")
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return (false, "check")
+		}
+		if !r.Checked {
+			return (false, "diag: \(r.Diagnostics[0].Message)")
+		}
+		let coreAt = selfLawPkg(p, "core")
+		if coreAt < 0 {
+			return (false, "core package not loaded")
+		}
+		let mut pb = NewPb(p, true)
+		let lawFn = selfLawFn(&pb, coreAt, "AppendGrowsByOne") catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		if !ClearSelfRole(&pb, coreAt, lawFn) {
+			return (false, "clear SelfRole")
+		}
+		let lenFn = selfLawFn(&pb, coreAt, "Len") catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		let appFn = selfLawFn(&pb, coreAt, "Append") catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		let selfTy = mir.SliceOf(&pb.tab, mir.TInt)
+		let ops = Map[string, OpImpl]{
+			"Len":    OpImpl{Pkg: coreAt, Fn: lenFn, Targs: []int{mir.TInt}},
+			"Append": OpImpl{Pkg: coreAt, Fn: appFn, Targs: []int{mir.TInt}},
+		}
+		BindSelf(&pb, selfTy, ops)
+		let targs = IntTargs(&pb, coreAt, lawFn) catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		let lf = Func(&pb, coreAt, lawFn, targs) catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		BindSelf(&pb, -1, Map[string, OpImpl]{})
+		let sliceArg = interp.V{N: 0, F: 0.0, S: "", Xs: []interp.V{interp.IntV(seed)}, Cap: 0, Box: Map[int, interp.V]{}}
+		let (got, why) = selfLawEval(&pb, lf, []interp.V{sliceArg, interp.IntV(seed + 1)}) catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		if got != 1 {
+			return (false, "slice law result \(got): \(why)")
+		}
+		(true, "")
+	}
+}
+
+// selfLawGenericRuns lowers m's Functor.MapIdentity at Self = Box[int],
+// binding Map to m.Map[T, U] with only the role's [int] in OpImpl.Targs so
+// the method's own U is padded with int; the interpreter runs x.Map(identity)
+// to x and the law true.
+func selfLawGenericRuns(seed int) (bool, string) {
+	let mem = fstest.NewMemory()
+	if !selfLawMount(mem, selfLawSliceStd, selfLawGenericSrc) {
+		return (false, "mount")
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return (false, "discover")
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return (false, "check")
+		}
+		if !r.Checked {
+			return (false, "diag: \(r.Diagnostics[0].Message)")
+		}
+		let at = selfLawPkg(p, "m")
+		if at < 0 {
+			return (false, "m package not loaded")
+		}
+		let mut pb = NewPb(p, true)
+		let lawFn = selfLawFn(&pb, at, "MapIdentity") catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		if !ClearSelfRole(&pb, at, lawFn) {
+			return (false, "clear SelfRole")
+		}
+		let mapFn = selfLawFn(&pb, at, "Map") catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		let d = typedAt(&pb, at) catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		let sigOps = store.OperandsOf(d.S, d.K.Fns[mapFn].Sig)
+		if sigOps.Len() < 3 {
+			return (false, "Map has no signature")
+		}
+		let selfTy = typeIn(&pb, at, sigOps[0], []int{mir.TInt, mir.TInt}) catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		let ops = Map[string, OpImpl]{
+			"Map": OpImpl{Pkg: at, Fn: mapFn, Targs: []int{mir.TInt}},
+		}
+		BindSelf(&pb, selfTy, ops)
+		let targs = IntTargs(&pb, at, lawFn) catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		let lf = Func(&pb, at, lawFn, targs) catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		BindSelf(&pb, -1, Map[string, OpImpl]{})
+		let boxArg = interp.V{N: 0, F: 0.0, S: "", Xs: []interp.V{interp.IntV(seed)}, Cap: 0, Box: Map[int, interp.V]{}}
+		let (got, why) = selfLawEval(&pb, lf, []interp.V{boxArg}) catch {
+		case Refused as rf:
+			return (false, rf.Why)
+		}
+		if got != 1 {
+			return (false, "generic law result \(got): \(why)")
+		}
+		(true, "")
+	}
+}
+
+// LowerSelfLawHandlesSliceIntrinsicAndGenericMethod: a member law's Self
+// operation call on core's slice intrinsics (Self.Append(e).Len()) and a
+// generic role method with its own type parameter (Functor.Map[U]) lower
+// and run, the method type arguments padded with int past the role's.
+law LowerSelfLawHandlesSliceIntrinsicAndGenericMethod(seed int) {
+	let (sok, swhy) = selfLawSliceRuns(seed)
+	if !sok {
+		assert swhy == ""
+		return false
+	}
+	let (gok, gwhy) = selfLawGenericRuns(seed)
+	if !gok {
+		assert gwhy == ""
+		return false
+	}
+	true
+}
+
+// MemberEquationFunc lowers the member rewrite law fn of package pkg (an
+// operation type's `law L(params) { lhs } == { rhs }`, no when) against
+// the provider the law runner bound (BindSelf), as a function of that
+// provider and the law's parameters whose result is whether the sides
+// agree. As Go's value run decides it (internal/stage0/lower/valueproof.go):
+// lhs runs on one copy of the provider and rhs on another, equal copy; the
+// two providers after them are equal, and so is each side's list of call
+// results, one by one. A helper that needs the owner capability is not
+// bound to either copy, so it refuses at lowering rather than read the
+// provider the sides do not change.
+func MemberEquationFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let p = d.K.Parsed[f.File]
+	let s = d.S
+	let ops = store.OperandsOf(s, f.Sig)
+	if store.KindOfType(s, f.Sig) != store.KSig || ops.Len() < 3 {
+		return refuse("signature: none")
+	}
+	let n = ops.Len() - 3
+	let body = match dense.Unpack(f.Body) {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return refuse("law: rewrite law without sides")
+	}
+	let (lhs, rhs) = match syntax.ViewOf(p.Tree, body) {
+	case syntax.BlockStmt as b:
+		if syntax.Len(b.List) != 2 {
+			return refuse("law: a member rewrite law with a when has a guard to run")
+		}
+		(syntax.Item(p.Tree, b.List, 0), syntax.Item(p.Tree, b.List, 1))
+	case _:
+		return refuse("law: rewrite law without two sides")
+	}
+	let name = pb.paths[pkg] + "." + syntax.NameText(p, f.Name)
+	let mut fb = try newFb(pb, pkg, f.File, targs, n)
+	fb.pos = try declPos(pb, pkg, f.File, f.Decl, name)
+	let extra = bindBareSelf(pb.self, p, f, s, ops[0:n], &fb)
+	if extra == 0 || fb.selfLoc < 0 {
+		return refuse("law: a member rewrite law runs on a bound provider")
+	}
+	for i in 0..n {
+		let t = try typeIn(pb, pkg, ops[i], targs)
+		let l = newLocal(&fb, t)
+		if i < f.Names.Len() {
+			match dense.Unpack(f.Names[i]) {
+			case option.Some as nm:
+				fb.vars = fb.vars.Put(try pnodeIx(pb, &fb, nm.Value), l)
+			case option.None:
+			}
+		}
+	}
+	try capParams(pb, &fb, ops[n+2])
+	fb.result = mir.TBool
+	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
+	fb.open = true
+	let prov = fb.selfLoc
+	let left = newLocal(&fb, fb.locals[prov])
+	emit(&fb, ins(mir.OMove, left, prov, -1, -1))
+	let right = newLocal(&fb, fb.locals[prov])
+	emit(&fb, ins(mir.OMove, right, prov, -1, -1))
+	fb.selfLoc = left
+	let lres = try selflawsSideResults(pb, &fb, lhs)
+	fb.selfLoc = right
+	let rres = try selflawsSideResults(pb, &fb, rhs)
+	fb.selfLoc = prov
+	let mut ok = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, ok, left, right, mir.BEq))
+	if lres.Len() != rres.Len() {
+		ok = constInt(&fb, mir.TBool, 0)
+	} else {
+		for i, x in lres {
+			let c = if fb.locals[x] != fb.locals[rres[i]] {
+				constInt(&fb, mir.TBool, 0)
+			} else {
+				let e = newLocal(&fb, mir.TBool)
+				emit(&fb, ins(mir.OBin, e, x, rres[i], mir.BEq))
+				e
+			}
+			let both = newLocal(&fb, mir.TBool)
+			emit(&fb, ins(mir.OBin, both, ok, c, mir.BAnd))
+			ok = both
+		}
+	}
+	try retValue(pb, &fb, ok)
+	mutsBack(&fb)
+	let mut muts = []bool{}
+	for i in 0..fb.params {
+		muts = muts.Append(i >= extra && i-extra < n && store.KindOfType(s, ops[i-extra]) == store.KPointer)
+	}
+	mir.Func{..mir.NewFunc(name, fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos, CodePos: fb.codePos}
+}
+
+// selflawsSideResults lowers the side block of a member rewrite law on the
+// provider fb.selfLoc names, and is the local of each of its statements'
+// results that is not unit, in order.
+func selflawsSideResults(pb mut Pb, fb mut Fb, side dense.ID[syntax.Node]) []int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut out = []int{}
+	match syntax.ViewOf(tr, side) {
+	case syntax.BlockStmt as b:
+		for i in 0..syntax.Len(b.List) {
+			let st = syntax.Item(tr, b.List, i)
+			match syntax.ViewOf(tr, st) {
+			case syntax.ExprStmt:
+				let v = try valueOf(pb, fb, st, -1)
+				if fb.locals[v] != mir.TUnit {
+					out = out.Append(v)
+				}
+			case _:
+				try stmt(pb, fb, st)
+			}
+		}
+		try closeOwned(pb, fb, side)
+	case _:
+		return refuse("law: a rewrite law's side is no block")
+	}
+	out
+}

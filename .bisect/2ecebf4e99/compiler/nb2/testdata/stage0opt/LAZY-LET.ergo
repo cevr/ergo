@@ -1,0 +1,11 @@
+// stage0opt LAZY-LET: a package let of a literal read by a folded call is
+// computed on that call's first read, once per build (lower/sources.go,
+// eval/foldvalue.go foldLet): 2 + 40 is not in the program.
+let base = 2 + 40
+
+func shift(k int) int { base + k }
+
+func Main(argc int) string {
+	let got = shift(0) + shift(1)
+	if got == 85 { "ok\n" } else { "FAIL \(got)\n" }
+}

@@ -1,0 +1,64 @@
+// Package log annotates running code with context values (docs/spec/
+// runtime.md, G1). v1 has two declarations: Annotate makes the value that
+// `with log.Annotate(key, text) { … }` binds, and Annotation reads it. The
+// rest of the logging API is #206.
+//
+// An annotation is a context value because its type satisfies the
+// context-binding protocol, the functions contextKey and contextText on
+// it, by the rule every type uses (runtime.md, G1); the checker admits it
+// by that protocol, never by this package's name. The protocol's functions
+// are unexported, so they are not part of this package's surface.
+
+import option
+
+// annotation is the context value of one log annotation.
+type annotation { key string, text string }
+
+// Annotate is the context value that binds text to key inside a with block
+// and in every task started there: `with log.Annotate("region", "eu") { … }`.
+// An inner annotation of the same key shadows an outer one until its block
+// ends.
+func Annotate(key string, text string) annotation {
+	annotation{key: key, text: text}
+}
+
+func contextKey(a annotation) string { a.key }
+
+func contextText(a annotation) string { a.text }
+
+// Annotation is the text of the innermost annotation of key in force for
+// the running task, or None. It reads the task's context, so it is
+// effectful even with an empty capability row.
+func Annotation(key string) option.Option[string] {
+	if contextBound(key) {
+		option.Some[string]{Value: contextValue(key)}
+	} else {
+		option.None
+	}
+}
+
+// InnerAnnotationShadows: inside an inner annotation of a key, Annotation
+// of that key is the inner text.
+law InnerAnnotationShadows(key string, outer string, inner string) {
+	with Annotate(key, outer) {
+		with Annotate(key, inner) {
+			Annotation(key) == option.Some[string]{Value: inner}
+		}
+	}
+}
+
+// AnnotationEndRestores: when an annotation's block ends, Annotation of
+// its key is what it was before the block.
+law AnnotationEndRestores(key string, text string) {
+	let before = Annotation(key)
+	with Annotate(key, text) {
+		Annotation(key)
+	}
+	Annotation(key) == before
+}
+
+// The task's context values (runtime/v1, context.go). Each Go body takes
+// the running task and this package as hidden arguments (stdlib.md,
+// Hidden arguments). Lowering supplies the package, so keys need no prefix.
+extern go github.com/cevr/ergo/runtime/v1.ContextBound func contextBound(key string) bool
+extern go github.com/cevr/ergo/runtime/v1.ContextValue func contextValue(key string) string

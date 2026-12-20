@@ -1,0 +1,78 @@
+{
+  "about": "Mutants of std kv/memory, each killed by an existing law of std/kv/memory (OfRoundTrips or kv.Store's contract laws under emptyStore and observedStore).",
+  "mutants": [
+    {
+      "name": "st3-memory-delete-keeps",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/memory/memory.ergo",
+      "decl": "Delete",
+      "from": "(true, m.Delete(key))",
+      "to": "(true, m)",
+      "rule": "stdlib.md kv 1: after Delete, Get gives None.",
+      "killers": [
+        "std/kv/memory:law:OfRoundTrips",
+        "std/kv/memory:law:kv.Store.DeleteIsAbsent"
+      ]
+    },
+    {
+      "name": "st3-memory-delete-finds-absent",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/memory/memory.ergo",
+      "decl": "Delete",
+      "from": "return (false, m)",
+      "to": "return (true, m)",
+      "rule": "stdlib.md kv 1: Delete says whether the key held a value.",
+      "killers": [
+        "std/kv/memory:law:kv.Store.DeleteIsAbsent"
+      ]
+    },
+    {
+      "name": "st3-memory-put-first-wins",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/memory/memory.ergo",
+      "decl": "Put",
+      "from": "\t\tkept[key] = value\n",
+      "to": "\t\tif kept.Get(key) == None {\n\t\t\tkept[key] = value\n\t\t}\n",
+      "rule": "stdlib.md kv 1: the last put of a key wins.",
+      "killers": [
+        "std/kv/memory:law:kv.Store.GetAfterPut"
+      ]
+    },
+    {
+      "name": "st3-memory-scan-unsorted",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/memory/memory.ergo",
+      "decl": "under",
+      "from": "\tslices.SortFunc(found, func(a kv.Entry, b kv.Entry) int { strings.Compare(a.Key, b.Key) })\n",
+      "to": "\tlet _ = slices.SortFunc(found, func(a kv.Entry, b kv.Entry) int { strings.Compare(a.Key, b.Key) })\n\tfound\n",
+      "rule": "stdlib.md kv 1: Scan yields by key in byte order.",
+      "killers": [
+        "std/kv/memory:law:kv.Store.ScanIsSorted"
+      ]
+    },
+    {
+      "name": "st3-memory-scan-ignores-prefix",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/memory/memory.ergo",
+      "decl": "under",
+      "from": "if strings.HasPrefix(k, prefix) {",
+      "to": "if strings.HasPrefix(k, \"\") {",
+      "rule": "stdlib.md kv 1: Scan yields only keys that start with its prefix.",
+      "killers": [
+        "std/kv/memory:law:kv.Store.ScanIsSorted"
+      ]
+    },
+    {
+      "name": "st3-memory-scan-no-stop",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/memory/memory.ergo",
+      "decl": "Scan",
+      "from": "\t\t\tif !yield(e) {\n\t\t\t\treturn\n\t\t\t}\n",
+      "to": "\t\t\tlet _ = yield(e)\n",
+      "rule": "stdlib.md Std laws 5: a Seq stops when yield returns false.",
+      "killers": [
+        "std/kv/memory:law:kv.Store.ScanStops"
+      ]
+    }
+  ]
+}

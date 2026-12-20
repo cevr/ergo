@@ -1,0 +1,1229 @@
+import arena
+import core
+import machines
+import option
+import scope
+import time
+import actor
+
+// View-local state and loads (stdlib.md, UI 5 and 6).
+//
+// The composer keeps only state a host owns: the text of a field, a flag a
+// toggle flips. Each cell is keyed by the identity of the call that reads
+// it, under the node that encloses it, so a keyed row keeps its own cells
+// when rows move, and a cell whose call stops returning is dropped: the
+// next mount starts from init. Any other state is a field of the
+// program's machine state. Prior art: the DOM keeps an input's value in
+// the element; Gio keeps a widget's state in a value (widget.Editor,
+// widget.Bool); Compose's remember keeps erased values in a slot table,
+// which Ergo has no type for.
+
+// Cell is one piece of view-local state.
+type Cell = TextCell{Value string} | FlagCell{On bool} | ViewCell{Offset Length, Height Length, Follow int} | PresenceCell{Items []presenceItem, Fresh bool}
+
+// cellAt names a cell in a pass: the identity of the call that read it,
+// under parent spec parent (-1 the root).
+type cellAt { parent int, id ident }
+
+// cellSpec is a cell a pass read, with its value.
+type cellSpec { parent int, id ident, cell Cell }
+
+// Draft is the text of a field, as this pass reads it.
+type Draft { Value string, at cellAt }
+
+// Flag is an on-off state, as this pass reads it.
+type Flag { On bool, at cellAt }
+
+func cellSlot[E](f mut Frame[E], at core.CallSite) (ident, option.Option[Cell]) {
+	let id = identify(f, at)
+	let o = owner(f, f.parent)
+	if arena.Has(f.nodes, o) {
+		return (id, cellOf(f, o, id))
+	}
+	(id, option.None)
+}
+
+func storeCell[E](f mut Frame[E], id ident, c Cell) cellAt {
+	let cs = cellSpec{parent: f.parent, id: id, cell: c}
+	if f.ncells < f.cells.Len() {
+		f.cells[f.ncells] = cs
+	} else {
+		f.cells = f.cells.Append(cs)
+	}
+	f.ncells = f.ncells + 1
+	cellAt{parent: f.parent, id: id}
+}
+
+func NewDraft[E](f mut Frame[E], init string, at core.CallSite) Draft {
+	let (id, prev) = cellSlot(f, at)
+	let mut val = init
+	match prev {
+	case option.Some[Cell] as old:
+		match old.Value {
+		case TextCell as t:
+			val = t.Value
+		case FlagCell, ViewCell, PresenceCell:
+		}
+	case option.None:
+	}
+	let where = storeCell(f, id, TextCell{Value: val})
+	Draft{Value: val, at: where}
+}
+
+func NewFlag[E](f mut Frame[E], init bool, at core.CallSite) Flag {
+	let (id, prev) = cellSlot(f, at)
+	let mut on = init
+	match prev {
+	case option.Some[Cell] as old:
+		match old.Value {
+		case FlagCell as b:
+			on = b.On
+		case TextCell, ViewCell, PresenceCell:
+		}
+	case option.None:
+	}
+	let where = storeCell(f, id, FlagCell{On: on})
+	Flag{On: on, at: where}
+}
+
+// Field shows a text field over d: a text the host takes in it becomes the
+// draft's value at the next pass, and sends no signal.
+func Field[E](f mut Frame[E], d Draft, placeholder string, at core.CallSite) {
+	let _ = put(f, InputNode{Value: d.Value, Placeholder: placeholder, Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: 1, Caret: 0, Anchor: 0}, option.None, option.Some{Value: d.at}, at)
+}
+
+// LabelledField is a Field that says what it is (FieldLabel), as
+// LabelledInput is an Input that does.
+func LabelledField[E](f mut Frame[E], label FieldLabel, d Draft, placeholder string, at core.CallSite) {
+	let _ = put(f, InputNode{Value: d.Value, Placeholder: placeholder, Label: label.Text, Description: label.Description, Invalid: label.Invalid, Hints: PlainHints, Lines: 1, Caret: 0, Anchor: 0}, option.None, option.Some{Value: d.at}, at)
+}
+
+// FieldLines is a Field of lines lines, as InputLines is an Input of them
+// (OpenTUI gap 2): a multi-line draft, such as a prompt.
+func FieldLines[E](f mut Frame[E], d Draft, placeholder string, lines int, at core.CallSite) {
+	let _ = put(f, InputNode{Value: d.Value, Placeholder: placeholder, Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: lines, Caret: 0, Anchor: 0}, option.None, option.Some{Value: d.at}, at)
+}
+
+// HintedField is a LabelledField that tells a phone's keyboard what it
+// takes (Hints), as HintedInput does.
+func HintedField[E](f mut Frame[E], label FieldLabel, hints Hints, d Draft, placeholder string, at core.CallSite) {
+	let _ = put(f, InputNode{Value: d.Value, Placeholder: placeholder, Label: label.Text, Description: label.Description, Invalid: label.Invalid, Hints: hints, Lines: 1, Caret: 0, Anchor: 0}, option.None, option.Some{Value: d.at}, at)
+}
+
+// Toggle shows a check box over fl: a press flips the flag and sends no
+// signal.
+func Toggle[E](f mut Frame[E], fl Flag, label string, at core.CallSite) {
+	let _ = put(f, ToggleNode{Label: label, On: fl.On}, option.None, option.Some{Value: fl.at}, at)
+}
+
+// Submit is a Pressable that also empties d when pressed: a press sends on
+// (made from d's value by the view) and the draft is "" at the next pass.
+func Submit[E, F, R](f mut Frame[E], d Draft, label string, on E, body func() fails F needs R, at core.CallSite) fails F needs R {
+	let m = markOf(f)
+	f.parent = put(f, PressableNode{Label: label, On: on, Style: PressStyle()}, option.None, option.Some{Value: d.at}, at)
+	body() catch {
+	case err:
+		cut(f, m)
+		return err
+	}
+	f.parent = m.parent
+}
+
+// Async is the state of a value that a load fetches: matched exhaustively.
+type Async[T, F] = Loading | Ready{Value T} | Failed{Error F}
+
+// Loading is a load that has not arrived.
+type Loading {}
+
+// Await reads a: its value when it is Ready, the failure Pending while it
+// is Loading, and its failure when it Failed (H8b), so a view reads a
+// load's value with try and the nearest boundary whose catch names the
+// failure shows something else. It is the exhaustive match on Async,
+// written once.
+func Await[T, F](a Async[T, F]) T fails F | Pending {
+	match a {
+	case Loading:
+		return Pending
+	case Ready[T] as r:
+		return r.Value
+	case Failed[F] as x:
+		return x.Error
+	}
+}
+
+// AwaitIsTheMatch (H8b): for every drawn Async value, Await gives the
+// value, Pending, or the held failure, as the exhaustive match does.
+law AwaitIsTheMatch(seed int) {
+	let mut r = seeded(seed)
+	let v = draw(&r, 64)
+	let mut a Async[int, Missing] = Loading
+	let pick = draw(&r, 3)
+	if pick == 1 {
+		a = Ready{Value: v}
+	} else if pick == 2 {
+		a = Failed{Error: Missing{V: v}}
+	}
+	let want = match a {
+	case Loading:
+		-1
+	case Ready[int] as x:
+		x.Value
+	case Failed[Missing] as x:
+		-2 - x.Error.V
+	}
+	let got = Await(a) catch {
+	case Pending:
+		-1
+	case Missing as m:
+		-2 - m.V
+	}
+	got == want
+}
+
+// slot is a live load: its key and the epoch of its fetch.
+type slot { key Key, epoch int }
+
+type loadPlan[E] = loadHeld{s slot} | loadStart{run func() E}
+
+type loadSpec[E] { parent int, id ident, key Key, plan loadPlan[E] }
+
+type Job[E] = Fetch{Epoch int, Run func() E} | Cancel{Epoch int}
+
+func Load[E, R](f mut Frame[E], key Key, fetch own func() E needs R, at core.CallSite) needs R {
+	let id = identify(f, at)
+	let plan loadPlan[E] = match liveLoad(f, owner(f, f.parent), id, key) {
+	case option.Some[slot] as h:
+		loadHeld{s: h.Value}
+	case option.None:
+		let ctx = scope.InForce[R]()
+		loadStart[E]{run: func() E {
+			with ctx {
+				fetch()
+			}
+		}}
+	}
+	let ls = loadSpec[E]{parent: f.parent, id: id, key: key, plan: plan}
+	if f.nloads < f.loads.Len() {
+		f.loads[f.nloads] = ls
+	} else {
+		f.loads = f.loads.Append(ls)
+	}
+	f.nloads = f.nloads + 1
+}
+
+// LoadUsesTheBoundService (H8b): over drawn views of one to three loads,
+// each under a component of its own, each needing a drawn subset of three
+// capabilities, with a drawn pair of providers per capability, every
+// fetch's result comes from the provider in force where its Load was
+// called: the one the with around NewTestHost bound, or the one of an
+// inner with the view wrote around the load's subtree. Each fetch runs
+// once, on the host's task, after the pass.
+law LoadUsesTheBoundService(seed int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		loadsBound(seed, m)
+	}
+}
+
+// capA, capB and capC are the capabilities the loads of LoadUsesTheBoundService
+// need (H8b): each gives its provider's tag.
+// law-exempt: a law's test capability, whose one operation gives its provider's tag and nothing else.
+type capA { tagA() int }
+
+// law-exempt: a law's test capability, whose one operation gives its provider's tag and nothing else.
+type capB { tagB() int }
+
+// law-exempt: a law's test capability, whose one operation gives its provider's tag and nothing else.
+type capC { tagC() int }
+
+// aIs, bIs and cIs are their providers, by tag.
+type aIs { v int } implements capA
+
+type bIs { v int } implements capB
+
+type cIs { v int } implements capC
+
+func tagA(p aIs) int { p.v }
+
+func tagB(p bIs) int { p.v }
+
+func tagC(p cIs) int { p.v }
+
+// boundLoad is one drawn load: the capabilities its fetch needs (bit 0 A,
+// bit 1 B, bit 2 C) and whether the view writes an inner with around it.
+type boundLoad { set int, inner bool }
+
+// The fetches, one per set of capabilities: each gives the tags of the
+// providers it ran with (A ones, B tens, C hundreds).
+func fetchNone() int { 0 }
+
+func fetchA() int needs capA { capA.tagA() }
+
+func fetchB() int needs capB { 10 * capB.tagB() }
+
+func fetchAB() int needs capA | capB { capA.tagA() + 10*capB.tagB() }
+
+func fetchC() int needs capC { 100 * capC.tagC() }
+
+func fetchAC() int needs capA | capC { capA.tagA() + 100*capC.tagC() }
+
+func fetchBC() int needs capB | capC { 10*capB.tagB() + 100*capC.tagC() }
+
+func fetchABC() int needs capA | capB | capC { capA.tagA() + 10*capB.tagB() + 100*capC.tagC() }
+
+// loadFor writes load i with the fetch of its set; its signal is
+// 1000*(i+1) plus the fetch's tags.
+func loadFor(f mut Frame[int], i int, set int) needs capA | capB | capC {
+	let base = 1000 * (i + 1)
+	match set {
+	case 1:
+		Load(f, ByInt(i), func() int needs capA { base + fetchA() })
+	case 2:
+		Load(f, ByInt(i), func() int needs capB { base + fetchB() })
+	case 3:
+		Load(f, ByInt(i), func() int needs capA | capB { base + fetchAB() })
+	case 4:
+		Load(f, ByInt(i), func() int needs capC { base + fetchC() })
+	case 5:
+		Load(f, ByInt(i), func() int needs capA | capC { base + fetchAC() })
+	case 6:
+		Load(f, ByInt(i), func() int needs capB | capC { base + fetchBC() })
+	case 7:
+		Load(f, ByInt(i), func() int needs capA | capB | capC { base + fetchABC() })
+	case _:
+		Load(f, ByInt(i), func() int { base + fetchNone() })
+	}
+}
+
+// boundView writes each load under a Box of its own, in an inner with of
+// the other provider of each pair when it is drawn so.
+func boundView(f mut Frame[int], plan []boundLoad, outer []int) needs capA | capB | capC {
+	for i, l in plan {
+		Box(f, Plain()) {
+			if l.inner {
+				with context { capA: aIs{v: 3 - outer[0]}, capB: bIs{v: 3 - outer[1]}, capC: cIs{v: 3 - outer[2]} } {
+					loadFor(f, i, l.set)
+				}
+			} else {
+				loadFor(f, i, l.set)
+			}
+		}
+	}
+	Text(f, "loads")
+}
+
+// logStep keeps each signal.
+func logStep(s []int, e int) machines.Decision[[]int, int] { machines.Enter[[]int]{Next: s.Append(e)} }
+
+func logTimer(s []int) option.Option[machines.Timeout[int]] { option.None }
+
+func logWork(s []int) option.Option[func(send func(e int))] { option.None }
+
+func logExit(s []int) option.Option[func()] { option.None }
+
+func logMachine() machines.Machine[[]int, int, int] {
+	machines.Machine[[]int, int, int]{Initial: []int{}, Step: logStep, After: logTimer, Work: logWork, Exit: logExit}
+}
+
+func loadsBound(seed int, m time.Manual) bool needs time.Scheduler {
+	let mut r = seeded(seed)
+	let mut plan = []boundLoad{}
+	for _ in 0..draw(&r, 3)+1 {
+		plan = plan.Append(boundLoad{set: draw(&r, 8), inner: draw(&r, 2) == 0})
+	}
+	let outer = []int{draw(&r, 2) + 1, draw(&r, 2) + 1, draw(&r, 2) + 1}
+	let mut want = []int{}
+	for i, l in plan {
+		let mut code = 1000 * (i + 1)
+		for c in 0..3 {
+			if l.set/[]int{1, 2, 4}[c]%2 == 1 {
+				let mut tag = outer[c]
+				if l.inner {
+					tag = 3 - outer[c]
+				}
+				code = code + tag*[]int{1, 10, 100}[c]
+			}
+		}
+		want = want.Append(code)
+	}
+	with context { capA: aIs{v: outer[0]}, capB: bIs{v: outer[1]}, capC: cIs{v: outer[2]} } {
+		let a = actor.StartMachine(logMachine(), 4, func(o int) {})
+		let mut h = NewTestHost(a, func(f mut Frame[int], s []int) needs capA | capB | capC { boundView(f, plan, outer) }, m, 8) catch {
+		case BadPatch:
+			return false
+		}
+		Play(&h, []Act{SettleAll}) catch {
+		case _:
+			return false
+		}
+		let got = StateOf(&h)
+		if got.Len() != plan.Len() {
+			return false
+		}
+		for g in got {
+			let mut seen = false
+			for w in want {
+				seen = seen || w == g
+			}
+			if !seen {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// LoadFollowsModel (models/uiloop, H2b): over drawn passes and drawn
+// finishes of the fetches in flight, in any order, each commit gives
+// exactly the jobs the model wants: a new load, or a load with a new key or
+// a new place, is one Fetch with an epoch no fetch had, and the load it
+// replaces, or a load the pass leaves out, is one Cancel of its epoch.
+// Arrive, and Handle of the Arrived event a fetch posts, take a result
+// exactly when its epoch is the live load's
+// (noStaleReady), and once every fetch has finished, the result the
+// program holds is the live load's key (settledShowsLatest).
+law LoadFollowsModel(seed int, steps int) {
+	let mut r = seeded(seed)
+	let mut f = NewFrame[int]()
+	let mut cur option.Option[loaded] = option.None
+	let mut flight = []fetching{}
+	let mut used = Map[int, bool]{}
+	let mut ready = -1
+	for _ in 0..(steps%24+24)%24+2 {
+		if draw(&r, 2) == 0 || flight.Len() == 0 {
+			let mut w = want{at: Nowhere, key: draw(&r, 3)}
+			match draw(&r, 3) {
+			case 0:
+			case 1:
+				w.at = Top
+			case _:
+				w.at = Boxed
+			}
+			let _ = Render(&f, loadView, w)
+			let mut fetches = []Fetch[int]{}
+			let mut cancels = []int{}
+			for j in Jobs(&f) {
+				match j {
+				case Fetch[int] as x:
+					fetches = fetches.Append(x)
+				case Cancel as c:
+					cancels = cancels.Append(c.Epoch)
+				}
+			}
+			let mut wantCancel = -1
+			let mut wantFetch = false
+			match cur {
+			case option.Some[loaded] as c:
+				if c.Value.at != w.at || c.Value.key != w.key {
+					wantCancel = c.Value.epoch
+					wantFetch = w.at != Nowhere
+				}
+			case option.None:
+				wantFetch = w.at != Nowhere
+			}
+			if wantCancel >= 0 {
+				if cancels.Len() != 1 || cancels[0] != wantCancel {
+					return false
+				}
+				cur = option.None
+				ready = -1
+			} else if cancels.Len() != 0 {
+				return false
+			}
+			if wantFetch {
+				if fetches.Len() != 1 || used.Get(fetches[0].Epoch) != option.None {
+					return false
+				}
+				used[fetches[0].Epoch] = true
+				cur = option.Some{Value: loaded{at: w.at, key: w.key, epoch: fetches[0].Epoch}}
+				flight = flight.Append(fetching{epoch: fetches[0].Epoch, run: fetches[0].Run})
+			} else if fetches.Len() != 0 {
+				return false
+			}
+		} else {
+			let i = draw(&r, flight.Len())
+			let x = flight[i]
+			let mut rest = []fetching{}
+			for j, y in flight {
+				if j != i {
+					rest = rest.Append(y)
+				}
+			}
+			flight = rest
+			let mut wanted = false
+			match cur {
+			case option.Some[loaded] as c:
+				wanted = c.Value.epoch == x.epoch
+			case option.None:
+			}
+			let got = sent(Handle(&f, Arrived[int]{Epoch: x.epoch, Signal: x.run()}).Signal)
+			if Arrive(&f, x.epoch) != wanted || (got != -1) != wanted {
+				return false
+			}
+			if wanted {
+				ready = got
+			}
+		}
+	}
+	for x in flight {
+		let got = sent(Handle(&f, Arrived[int]{Epoch: x.epoch, Signal: x.run()}).Signal)
+		if got != -1 {
+			ready = got
+		}
+	}
+	match cur {
+	case option.Some[loaded] as c:
+		ready == c.Value.key
+	case option.None:
+		ready == -1
+	}
+}
+
+// place is where loadView writes its Load: nowhere, at the top, or inside
+// a Box.
+type place = Nowhere | Top | Boxed
+
+// Nowhere writes no Load.
+type Nowhere {}
+
+// Top writes the Load directly under the root.
+type Top {}
+
+// Boxed writes the Load inside a Box, so leaving it out removes the Box.
+type Boxed {}
+
+// want is the state loadView shows: where its Load is and its key.
+type want { at place, key int }
+
+// loadView writes a Load of key w.key whose fetch sends the key.
+func loadView(f mut Frame[int], w want) {
+	let k = w.key
+	match w.at {
+	case Nowhere:
+		Text(f, "none")
+	case Top:
+		Load(f, ByInt(k), func() int { k })
+	case Boxed:
+		Box(f, Plain()) {
+			Load(f, ByInt(k), func() int { k })
+		}
+	}
+}
+
+// loaded is the model's live load: where it is, its key and its epoch.
+type loaded { at place, key int, epoch int }
+
+// fetching is a fetch a commit gave and the host has not finished.
+type fetching { epoch int, run func() int }
+
+// Jobs are the jobs of the last commit, in order.
+func Jobs[E](f mut Frame[E]) []Job[E] { f.jobs }
+
+// Arrive is whether the fetch of epoch is still wanted: its load is live
+// with that epoch. A host loop gives the program the signal of a fetch
+// only when Arrive is true, so a result never shows for a key it was not
+// fetched for.
+func Arrive[E](f mut Frame[E], epoch int) bool {
+	live(f, f.root, epoch)
+}
+
+func live[E](f mut Frame[E], r arena.Ref[node[E]], epoch int) bool {
+	let n = match nodeAt(f, r) {
+	case option.Some[node[E]] as found:
+		found.Value
+	case option.None:
+		return false
+	}
+	for _, l in n.loads {
+		if l.epoch == epoch {
+			return true
+		}
+	}
+	for k in n.kids {
+		if live[E](f, k, epoch) {
+			return true
+		}
+	}
+	for k in n.parked {
+		if live[E](f, k, epoch) {
+			return true
+		}
+	}
+	false
+}
+
+// settle stores the pass's cells and loads in the nodes that own them,
+// after reconcile, and decides the jobs of the loads.
+func settle[E](f mut Frame[E]) {
+	let mut cells = Map[arena.Ref[node[E]], Map[ident, Cell]]{}
+	for i in 0..f.ncells {
+		let c = f.cells[i]
+		let o = made(f, c.parent)
+		let mut m = mapOf(cells, o)
+		m[c.id] = c.cell
+		cells[o] = m
+	}
+	let mut loads = Map[arena.Ref[node[E]], Map[ident, slot]]{}
+	for i in 0..f.nloads {
+		let l = f.loads[i]
+		let o = made(f, l.parent)
+		let mut m = loadsOf(loads, o)
+		let s = match l.plan {
+		case loadHeld as h:
+			h.s
+		case loadStart[E] as st:
+			match liveLoad(f, o, l.id, l.key) {
+			case option.Some[slot] as old:
+				old.Value
+			case option.None:
+				f.epoch = f.epoch + 1
+				let next = slot{key: l.key, epoch: f.epoch}
+				f.jobs = f.jobs.Append(Fetch{Epoch: next.epoch, Run: st.run})
+				next
+			}
+		}
+		m[l.id] = s
+		loads[o] = m
+	}
+	f.skips = 0
+	for i in 0..f.nspecs {
+		let s = f.specs[i]
+		let mut b option.Option[bound[E]] = option.None
+		match s.binds {
+		case option.Some[cellAt] as c:
+			b = option.Some{Value: bound[E]{owner: made(f, c.Value.parent), id: c.Value.id}}
+		case option.None:
+		}
+		if s.skip {
+			// A skipped Same keeps what its last run stored (UC-4).
+			if !s.again {
+				f.skips = f.skips + 1
+			}
+		} else {
+			let up = memoRef(f, s.parent)
+			change(f, s.ref, func(n mut node[E]) {
+				n.binds = b
+				match s.same {
+				case option.Some[memoRun[E]] as run:
+					n.run = option.Some{Value: run.Value}
+					n.dirty = false
+					n.up = up
+				case option.None:
+				}
+			})
+		}
+	}
+	for i in 0..f.ncells {
+		let c = f.cells[i]
+		if c.parent >= 0 {
+			let memo = memoRef(f, c.parent)
+			change(f, made(f, c.parent), func(n mut node[E]) { n.memo = memo })
+		}
+	}
+	let mut parks = Map[arena.Ref[node[E]], bool]{}
+	for p, _ in f.stopped {
+		parks[made(f, p)] = true
+	}
+	keep(f, f.root, cells, loads, parks)
+	for i in 0..f.nspecs {
+		if !f.specs[i].skip {
+			keep(f, f.specs[i].ref, cells, loads, parks)
+		}
+	}
+}
+
+// keep gives the node r names this pass's cells and loads, and cancels
+// each load it held that this pass does not keep. settle keeps the root
+// and the node of each spec not skipped, in the order of the specs: the
+// tree's nodes in its order (a pass writes a node before its children,
+// and Commit makes the children of a node its child specs' nodes), less
+// a skipped Same and what is under it, which keep what they hold.
+// A node that holds no cell or load and gets none keeps its empty maps:
+// only the nodes with state are written (GP frame cost, UC-2).
+func keep[E](f mut Frame[E], r arena.Ref[node[E]], cells Map[arena.Ref[node[E]], Map[ident, Cell]], loads Map[arena.Ref[node[E]], Map[ident, slot]], parks Map[arena.Ref[node[E]], bool]) {
+	if hasState(f, r) || has(cells, r) || has(loads, r) {
+		store(f, r, cells, loads, has(parks, r))
+	}
+}
+
+// hasState is whether the node r names holds a cell or a load.
+func hasState[E](f mut Frame[E], r arena.Ref[node[E]]) bool {
+	let mut any = false
+	change(f, r, func(n mut node[E]) { any = n.cells.Len() > 0 || n.loads.Len() > 0 })
+	any
+}
+
+func has[K comparable, V](m Map[K, V], k K) bool {
+	match m.Get(k) {
+	case option.Some[V]:
+		true
+	case option.None:
+		false
+	}
+}
+
+// cellOf is the cell id of the node r names, None for none.
+func cellOf[E](f mut Frame[E], r arena.Ref[node[E]], id ident) option.Option[Cell] {
+	let mut c option.Option[Cell] = option.None
+	change(f, r, func(n mut node[E]) { c = n.cells.Get(id) })
+	c
+}
+
+// loadAt is the load id of the node r names, None for none.
+func loadAt[E](f mut Frame[E], r arena.Ref[node[E]], id ident) option.Option[slot] {
+	let mut s option.Option[slot] = option.None
+	change(f, r, func(n mut node[E]) { s = n.loads.Get(id) })
+	s
+}
+
+// store gives the node r names this pass's cells and loads, and cancels
+// each load it held that this pass does not keep.
+func store[E](f mut Frame[E], r arena.Ref[node[E]], cells Map[arena.Ref[node[E]], Map[ident, Cell]], loads Map[arena.Ref[node[E]], Map[ident, slot]], hold bool) {
+	let n = match nodeAt(f, r) {
+	case option.Some[node[E]] as found:
+		found.Value
+	case option.None:
+		return
+	}
+	let mut now = loadsOf(loads, r)
+	for id, l in n.loads {
+		match now.Get(id) {
+		case option.Some[slot] as s:
+			if s.Value.epoch != l.epoch {
+				f.jobs = f.jobs.Append(Cancel{Epoch: l.epoch})
+			}
+		case option.None:
+			if hold {
+				now[id] = l
+			} else {
+				f.jobs = f.jobs.Append(Cancel{Epoch: l.epoch})
+			}
+		}
+	}
+	let mut c = mapOf(cells, r)
+	if hold {
+		for id, x in n.cells {
+			if !has(c, id) {
+				c[id] = x
+			}
+		}
+	}
+	change(f, r, func(m mut node[E]) {
+		m.cells = c
+		m.loads = now
+	})
+}
+
+// memoRef is the node of this pass of the nearest Same at or above spec
+// p (-1 the root), Null for none.
+func memoRef[E](f mut Frame[E], p int) arena.Ref[node[E]] {
+	let m = memoOf(f, p)
+	if m < 0 {
+		return arena.Null[node[E]]()
+	}
+	f.specs[m].ref
+}
+
+// made is the node of this pass that spec index p (-1 the root) became.
+func made[E](f mut Frame[E], p int) arena.Ref[node[E]] {
+	if p < 0 {
+		return f.root
+	}
+	f.specs[p].ref
+}
+
+func mapOf[E](m Map[arena.Ref[node[E]], Map[ident, Cell]], r arena.Ref[node[E]]) Map[ident, Cell] {
+	match m.Get(r) {
+	case option.Some[Map[ident, Cell]] as x:
+		x.Value
+	case option.None:
+		Map[ident, Cell]{}
+	}
+}
+
+func loadsOf[E](m Map[arena.Ref[node[E]], Map[ident, slot]], r arena.Ref[node[E]]) Map[ident, slot] {
+	match m.Get(r) {
+	case option.Some[Map[ident, slot]] as x:
+		x.Value
+	case option.None:
+		Map[ident, slot]{}
+	}
+}
+
+// Handled is what an event did: the signal it sends to the program,
+// whether it changed view-local state (so the view must render again),
+// and, when it did not, the changes it made to the kept tree itself,
+// which a host applies as a pass's (SCROLL-COST: a list's new offset).
+type Handled[E] { Signal option.Option[E], Changed bool, Ops []Op[E] }
+
+// pressTarget is the node a press on r acts on: r when it answers a press
+// (answersPress), else the nearest node above r that does, else r. A press
+// on a control's text presses the control, as a click on a button's text
+// does in a DOM and as the terminal's click does (OT, the press rule).
+func pressTarget[E](f mut Frame[E], r arena.Ref[node[E]]) arena.Ref[node[E]] {
+	match nodeAt(f, r) {
+	case option.Some[node[E]] as found:
+		if answersPress(found.Value.node) {
+			return r
+		}
+	case option.None:
+		return r
+	}
+	match above(f, r) {
+	case option.Some[[]arena.Ref[node[E]]] as up:
+		for u in up.Value {
+			if u != f.root {
+				match nodeAt(f, u) {
+				case option.Some[node[E]] as found:
+					if answersPress(found.Value.node) {
+						return u
+					}
+				case option.None:
+				}
+			}
+		}
+	case option.None:
+	}
+	r
+}
+
+// answersPress is whether a press of n is n's own: a Pressable, a Check
+// and a Toggle, and a Semantic that sends a signal (a disabled one too,
+// which takes the press and sends nothing, as a disabled button does).
+func answersPress[E](n Node[E]) bool {
+	match n {
+	case PressableNode[E], CheckNode[E], ToggleNode:
+		true
+	case SemanticNode[E] as x:
+		match x.On {
+		case option.Some[E]:
+			true
+		case option.None:
+			false
+		}
+	case BoxNode, RowNode, ColumnNode, ScrollNode, TextNode, InputNode, AreaNode, CanvasNode, RowsNode, FieldsetNode, ZoneNode, LiveNode, TransitionNode, ReadoutNode, LayerNode[E], TrackNode:
+		false
+	}
+}
+
+// PressReachesItsControl (OT, the press rule): a press goes to the
+// nearest node at or above the pressed one that answers a press. Over a
+// control (a Pressable, or a Semantic button that sends) whose text sits
+// d levels down (d of 0 to 3), a click on the text sends the control's
+// signal; a Pressable inside it takes its own text's press; and a text
+// under no control sends nothing.
+law PressReachesItsControl(seed int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let d = (seed%4 + 4) % 4
+		let semantic = (seed/4%2+2)%2 == 1
+		let view = func(f mut Frame[int], s int) {
+			Column(f, Plain()) {
+				Text(f, "free")
+				if semantic {
+					Semantic(f, Named(Button, "outer"), option.Some{Value: 1}, Plain()) {
+						pressDepth(f, d, "a")
+						Pressable(f, "inner", 2) {
+							pressDepth(f, d, "b")
+						}
+					}
+				} else {
+					Pressable(f, "outer", 1) {
+						pressDepth(f, d, "a")
+						Pressable(f, "inner", 2) {
+							pressDepth(f, d, "b")
+						}
+					}
+				}
+			}
+		}
+		let a = actor.StartMachine(machines.Machine[int, int, int]{Initial: 0, Step: lastStep, After: lastTimer, Work: lastWork, Exit: func(s int) option.Option[func()] { option.None }}, 1, func(o int) {})
+		let mut h = NewTestHost(a, view, m, 4) catch {
+		case BadPatch:
+			return false
+		}
+		let mut got = []int{}
+		for text in []string{"free", "a", "b", "a"} {
+			Play(&h, []Act{ClickOn{At: WithText{Text: text}}, SettleAll}) catch {
+			case _:
+				return false
+			}
+			got = got.Append(StateOf(&h))
+		}
+		got == []int{0, 1, 2, 1}
+	}
+}
+
+// pressDepth is text d Columns down. (a law's helper)
+func pressDepth(f mut Frame[int], d int, text string) {
+	if d == 0 {
+		Text(f, text)
+	} else {
+		Column(f, Plain()) {
+			pressDepth(f, d-1, text)
+		}
+	}
+}
+
+// Handle applies a host event to f: a press sends a Pressable's or a
+// Check's signal, flips a Toggle and empties a Submit's draft; a text
+// sends an Input's signal or becomes a Field's draft; a fetch's result
+// sends its signal while its load is live (Arrive); a pointer event
+// sends its Area's signal, and a key press the first OnKey's. A Tick
+// sends nothing here: a Session sends the signal of each Animate. A
+// list's viewport (Scrolled) becomes its cell and sends nothing; when the
+// list shows the same rows at it (Visible), the kept list takes the new
+// offset with no pass (one Set), else the view renders again. A press
+// acts on the nearest control at or above its node (pressTarget). A press
+// or a text on a node under a disabled Fieldset does nothing. An event
+// on a node f no longer holds (it raced a commit) does nothing.
+func Handle[E](f mut Frame[E], event Event[E]) Handled[E] {
+	let mut out = Handled[E]{Signal: option.None, Changed: false, Ops: []Op[E]{}}
+	if f.crossed.Len() > 0 {
+		f.crossed = []E{}
+	}
+	// The layers first (UG4): Escape, a press outside, a scrim.
+	match layerGate(f, event) {
+	case option.Some[Handled[E]] as h:
+		return h.Value
+	case option.None:
+	}
+	match event {
+	case Press[E] as p:
+		// A press is a pointer's (or a key's) press and release: no move
+		// after it is a drag until the next Down (FK12-g1).
+		f.down = arena.Null[node[E]]()
+		let r = pressTarget(f, p.Id.ref)
+		let n = f.nodes.Get(r) catch {
+		case arena.Stale:
+			return out
+		}
+		if n.off {
+			return out
+		}
+		// A key's press (Enter on the focused node) keeps the focus look a
+		// key showed; a pointer's Down hid it already (UG3).
+		focusTo(f, r, f.visible && f.focus == r)
+		match n.node {
+		case PressableNode[E] as x:
+			out.Signal = option.Some{Value: x.On}
+			match n.binds {
+			case option.Some[bound[E]] as d:
+				out.Changed = write(f, d.Value, TextCell{Value: ""})
+			case option.None:
+			}
+		case CheckNode[E] as x:
+			out.Signal = option.Some{Value: x.On}
+		case SemanticNode[E] as x:
+			if !x.Access.Disabled {
+				out.Signal = x.On
+			}
+		case ToggleNode as x:
+			match n.binds {
+			case option.Some[bound[E]] as d:
+				out.Changed = write(f, d.Value, FlagCell{On: !x.On})
+			case option.None:
+			}
+		case _:
+		}
+	case Type[E] as x:
+		return edited(f, x.Id, x.Text, x.Text.Len(), x.Text.Len())
+	case Edit[E] as x:
+		return edited(f, x.Id, x.Text, x.Caret, x.Anchor)
+	case Arrived[E] as a:
+		if Arrive(f, a.Epoch) {
+			out.Signal = option.Some{Value: a.Signal}
+		}
+	case Point[E] as p:
+		hovered(f, p.Id, p.Pointer)
+		// A pointer's press hides the focus look until a key moves the
+		// focus (focus-visible, UG3).
+		match p.Pointer.Phase {
+		case Down:
+			f.visible = false
+		case _:
+		}
+		let mut pe = p.Pointer
+		pe.Phase = gripped(f, p.Id, p.Pointer.Phase)
+		pe.Zone = option.None
+		match p.Over {
+		case option.Some[ZoneBox[E]] as o:
+			pe.Zone = zoneHit(f, p.Id, o.Value, p.Pointer)
+		case option.None:
+		}
+		out.Signal = pointed(f, p.Id, pe)
+	case KeyDown as k:
+		out.Signal = keyed(f, k.Press)
+		// Tab's default (UC-TAB): with no key function taking it, Tab moves
+		// the focus to the next focusable node and Shift+Tab to the one
+		// before, as a browser's does after an unprevented keydown.
+		let m = k.Press.Mods
+		match out.Signal {
+		case option.None:
+			if k.Press.Name == "Tab" && !m.Ctrl && !m.Alt && !m.Meta {
+				focusTo(f, nextFocus(f, m.Shift), true)
+			} else {
+				// A roving group's arrows, Home and End (UG3).
+				let _ = rove(f, k.Press)
+			}
+		case option.Some[E]:
+		}
+	case URLChanged as u:
+		out.Signal = routed(f, u.URL)
+	case Committed:
+	case Ended:
+	case Published:
+	case Tick:
+	case Scrolled[E] as x:
+		let n = f.nodes.Get(x.Id.ref) catch {
+		case arena.Stale:
+			return out
+		}
+		match n.node {
+		case RowsNode as list:
+			match n.binds {
+			case option.Some[bound[E]] as d:
+				// A scroll keeps the row the list last brought into view
+				// (RowsKeeping), so the list does not bring it back.
+				let mut follow = -1
+				let mut was = Viewport{Offset: 0, Height: 0}
+				match cellOf(f, d.Value.owner, d.Value.id) {
+				case option.Some[Cell] as old:
+					match old.Value {
+					case ViewCell as v:
+						follow = v.Follow
+						was = Viewport{Offset: v.Offset, Height: v.Height}
+					case _:
+					}
+				case option.None:
+				}
+				let now = Viewport{Offset: x.Offset, Height: x.Height}
+				if !write(f, d.Value, ViewCell{Offset: x.Offset, Height: x.Height, Follow: follow}) {
+					return out
+				}
+				// The same rows at the new viewport: the pass would write
+				// what it wrote, but the offset (SCROLL-COST).
+				if Visible(list.Count, list.RowHeight, was) == Visible(list.Count, list.RowHeight, now) {
+					let moved = RowsNode{Label: list.Label, Count: list.Count, RowHeight: list.RowHeight, First: list.First, Offset: x.Offset}
+					change(f, x.Id.ref, func(k mut node[E]) { k.node = moved })
+					out.Ops = []Op[E]{Set{Id: x.Id, Node: moved}}
+				} else {
+					out.Changed = true
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// ScrollSyncsKeptNodeOffset: a scroll on Rows whose visible range stays the
+// same updates the kept RowsNode's stored offset along with the Set op it
+// returns, so the next Commit writes no duplicate Set for that offset.
+law ScrollSyncsKeptNodeOffset(seed int) {
+	let mut r = seeded(seed)
+	let n = 40
+	let rh = 20.0
+	let height = 60.0
+	let off1 = 41.0 + float64(draw(&r, 5))
+	let off2 = off1 + float64(draw(&r, 5)+1)
+	let view = func(f mut Frame[int], _ int) {
+		Rows(f, "list", n, Length(rh), func(i int) Key { ByInt(i) }) func(i int) {
+			Text(f, "row \(i)")
+		}
+	}
+	let mut f = NewFrame[int]()
+	let ops1 = Render(&f, view, 0)
+	let mut listId = Id[int]{ref: arena.Null[node[int]]()}
+	let mut found = false
+	for op in ops1 {
+		match op {
+		case Insert[int] as x:
+			match x.Node {
+			case RowsNode:
+				listId = x.Id
+				found = true
+			case _:
+			}
+		case _:
+		}
+	}
+	if !found {
+		return false
+	}
+	let h1 = Handle(&f, Scrolled[int]{Id: listId, Offset: Length(off1), Height: Length(height)})
+	if !h1.Changed {
+		return false
+	}
+	let _ = Render(&f, view, 0)
+	let h2 = Handle(&f, Scrolled[int]{Id: listId, Offset: Length(off2), Height: Length(height)})
+	if h2.Changed || h2.Ops.Len() != 1 {
+		return false
+	}
+	let ops3 = Render(&f, view, 0)
+	ops3.Len() == 0
+}
+
+// write sets the cell b names, when its owner still holds it; it is
+// whether the cell changed.
+// edited is Handle's Type and Edit (OpenTUI gap 2): the field id takes
+// text, its newlines dropped when it is one line, with the caret and the
+// selection's anchor clamped into it at rune starts (FitCaret). The node
+// holds them for the next pass, which keeps them while the field's value
+// is that text. A move of the caret alone changes the view and sends
+// nothing; a text sends the field's onText, or goes into its draft (only
+// a Field takes one: a Toggle's flag and a Submit's draft take none).
+func edited[E](f mut Frame[E], id Id[E], text string, caret int, anchor int) Handled[E] {
+	let mut out = Handled[E]{Signal: option.None, Changed: false, Ops: []Op[E]{}}
+	let n = f.nodes.Get(id.ref) catch {
+	case arena.Stale:
+		return out
+	}
+	if n.off {
+		return out
+	}
+	focusTo(f, id.ref, false)
+	let mut e = Editing{Text: text, Caret: caret, Anchor: anchor}
+	match n.node {
+	case InputNode as x:
+		e = FitCaret(OneLine(e, x.Lines))
+		change(f, id.ref, func(m mut node[E]) { m.edit = option.Some{Value: e} })
+		if e.Text == x.Value && (e.Caret != x.Caret || e.Anchor != x.Anchor) {
+			// The caret moved and the text stayed: a pass shows it.
+			out.Changed = true
+			return out
+		}
+	case _:
+	}
+	match n.onText {
+	case option.Some[func(t string) E] as g:
+		out.Signal = option.Some{Value: g.Value(e.Text)}
+	case option.None:
+	}
+	match n.node {
+	case InputNode:
+		match n.binds {
+		case option.Some[bound[E]] as d:
+			out.Changed = write(f, d.Value, TextCell{Value: e.Text})
+		case option.None:
+		}
+	case _:
+	}
+	out
+}
+
+func write[E](f mut Frame[E], b bound[E], c Cell) bool {
+	let owner = match nodeAt(f, b.owner) {
+	case option.Some[node[E]] as found:
+		found.Value
+	case option.None:
+		return false
+	}
+	match owner.cells.Get(b.id) {
+	case option.Some[Cell] as old:
+		change(f, b.owner, func(n mut node[E]) { n.cells[b.id] = c })
+		if old.Value != c {
+			touched(f, b.owner)
+		}
+		old.Value != c
+	case option.None:
+		false
+	}
+}
+
+// TextTouchesOnlyTheField (OpenTUI gap 2): over drawn passes of a field
+// with its draft, a toggle flag and a Submit over the same draft, and
+// drawn texts into the field, the toggle and the Submit and presses of
+// the toggle and Submit, a text into the field becomes its draft, a text
+// into the toggle or the Submit changes nothing and sends nothing (a
+// Field is only an Input: a Toggle's flag and a Submit's draft take no
+// text), a press of the toggle flips its flag and sends nothing, and a
+// press of the Submit sends its signal and empties the draft.
+law TextTouchesOnlyTheField(seed int, steps int) {
+	let mut r = seeded(seed)
+	let mut fr = NewFrame[int]()
+	let view = func(f mut Frame[int], s int) {
+		Column(f, Plain()) {
+			let a = NewDraft(f, "")
+			Field(f, a, "f")
+			Text(f, a.Value)
+			let on = NewFlag(f, false)
+			Toggle(f, on, "t")
+			Submit(f, a, "send", 7) {
+				Text(f, "s")
+			}
+		}
+	}
+	let _ = Render(&fr, view, 0)
+	let mut draft = ""
+	let mut flag = false
+	let words = []string{"", "x", "yz"}
+	for _ in 0..(steps%16+16)%16+4 {
+		let col = Kids(&fr, Root(&fr))[0]
+		let field = Kids(&fr, col)[0]
+		let toggle = Kids(&fr, col)[2]
+		let send = Kids(&fr, col)[3]
+		let what = draw(&r, 5)
+		if what == 0 {
+			let t = words[draw(&r, words.Len())]
+			let h = Handle(&fr, Type[int]{Id: field, Text: t})
+			if h.Changed != (t != draft) || sent(h.Signal) != -1 {
+				return false
+			}
+			draft = t
+		} else if what == 1 {
+			let t = words[draw(&r, words.Len())]
+			let h = Handle(&fr, Type[int]{Id: toggle, Text: t})
+			if h.Changed || sent(h.Signal) != -1 {
+				return false
+			}
+		} else if what == 2 {
+			let t = if draft == "x" { "yz" } else { "x" }
+			let h = Handle(&fr, Type[int]{Id: send, Text: t})
+			if h.Changed || sent(h.Signal) != -1 {
+				return false
+			}
+		} else if what == 3 {
+			let h = Handle(&fr, Press[int]{Id: toggle})
+			if !h.Changed || sent(h.Signal) != -1 {
+				return false
+			}
+			flag = !flag
+		} else {
+			let h = Handle(&fr, Press[int]{Id: send})
+			if h.Changed != (draft != "") || sent(h.Signal) != 7 {
+				return false
+			}
+			draft = ""
+		}
+		let _ = Render(&fr, view, 0)
+		let mut ok = true
+		match NodeOf(&fr, field) {
+		case option.Some[Node[int]] as n:
+			match n.Value {
+			case InputNode as x:
+				ok = ok && x.Value == draft
+			case _:
+				ok = false
+			}
+		case option.None:
+			ok = false
+		}
+		match NodeOf(&fr, toggle) {
+		case option.Some[Node[int]] as n:
+			match n.Value {
+			case ToggleNode as x:
+				ok = ok && x.On == flag
+			case _:
+				ok = false
+			}
+		case option.None:
+			ok = false
+		}
+		if !ok {
+			return false
+		}
+	}
+	true
+}

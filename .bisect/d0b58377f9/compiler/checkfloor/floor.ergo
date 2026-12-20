@@ -1,0 +1,700 @@
+// Package checkfloor is the Ergo twin of scripts/checkfloor/floor.go:
+// the zero-AST two-pass minimal typechecker for the probe's shaped
+// subset. One scan collects function signatures and skips bodies by
+// brace depth; a second types each body in one pass over its bytes,
+// checking let vs let mut mutability, bracket type-parameter
+// unification, and expression types, returning the count of typed
+// expressions or the first FloorCheckError.
+
+import option
+import rand
+import slices
+import strconv
+
+// FloorCheckError is the first type or syntax error CheckFloorSource
+// finds, at its byte Offset.
+type FloorCheckError { Offset int, Message string }
+
+let tBad = 0
+let tInt = 1
+let tString = 2
+let tBool = 3
+let tParam0 = 4
+let maxTParams = 8
+let tSlice0 = 12
+
+let tokEOF = uint8(0)
+let tokIdent = uint8('i')
+let tokInt = uint8('n')
+let tokString = uint8('s')
+let opEq = uint8('E')
+let opNe = uint8('N')
+let opLe = uint8('L')
+let opGe = uint8('G')
+let opAnd = uint8('A')
+let opOr = uint8('O')
+
+type span { start int, end int }
+
+type token { kind uint8, start int, end int, nl bool }
+
+type local { start int, end int, t int, mutVar bool }
+
+type sig {
+	params  []int,
+	names   []span,
+	result  int,
+	tparams int,
+	tnames  []span,
+	body    int,
+}
+
+type floor {
+	src       string,
+	pos       int,
+	tok       token,
+	slices    []int,
+	fns       Map[string, int],
+	sigs      []sig,
+	locals    []local,
+	tnames    []span,
+	ntn       int,
+	bind      []int,
+	typed     int,
+	failed    bool,
+	errOffset int,
+	errMsg    string,
+}
+
+func newFloor(src string) floor {
+	let mut tnames = slices.WithCapacity[span](maxTParams)
+	let mut bind = slices.WithCapacity[int](maxTParams)
+	for _ in 0..maxTParams {
+		tnames = tnames.Append(span{start: 0, end: 0})
+		bind = bind.Append(tBad)
+	}
+	floor{
+		src:       src,
+		pos:       0,
+		tok:       token{kind: tokEOF, start: 0, end: 0, nl: false},
+		slices:    []int{},
+		fns:       Map[string, int]{},
+		sigs:      []sig{},
+		locals:    []local{},
+		tnames:    tnames,
+		ntn:       0,
+		bind:      bind,
+		typed:     0,
+		failed:    false,
+		errOffset: 0,
+		errMsg:    "",
+	}
+}
+
+func fail(f mut floor, msg string) {
+	if !f.failed {
+		f.failed = true
+		f.errOffset = f.tok.start
+		f.errMsg = msg
+	}
+}
+
+func sliceType(f mut floor, elem int) int {
+	for i, e in f.slices {
+		if e == elem {
+			return tSlice0 + i
+		}
+	}
+	f.slices = f.slices.Append(elem)
+	tSlice0 + f.slices.Len() - 1
+}
+
+func isLetter(c uint8) bool {
+	c == '_' || (c|uint8(0x20) >= 'a' && c|uint8(0x20) <= 'z')
+}
+
+func isDigit(c uint8) bool {
+	c >= '0' && c <= '9'
+}
+
+func next(f mut floor) {
+	let s = f.src
+	let n = s.Len()
+	let mut i = f.pos
+	let mut nl = false
+	for i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		if s[i] == '\n' {
+			nl = true
+		}
+		i += 1
+	}
+	if i >= n {
+		f.tok = token{kind: tokEOF, start: i, end: i, nl: true}
+		f.pos = i
+		return
+	}
+	let start = i
+	let c = s[i]
+	let mut k = uint8(0)
+	if isLetter(c) {
+		for i < n && (isLetter(s[i]) || isDigit(s[i])) {
+			i += 1
+		}
+		k = tokIdent
+	} else if isDigit(c) {
+		for i < n && isDigit(s[i]) {
+			i += 1
+		}
+		k = tokInt
+	} else if c == '"' {
+		i += 1
+		for i < n && s[i] != '"' {
+			if s[i] == '\\' {
+				i += 1
+			}
+			if i < n {
+				i += 1
+			}
+		}
+		if i >= n {
+			f.tok = token{kind: tokString, start: start, end: n, nl: nl}
+			f.pos = n
+			fail(f, "unterminated string")
+			return
+		}
+		i += 1
+		k = tokString
+	} else {
+		i += 1
+		k = c
+		if i < n {
+			let d = s[i]
+			if c == '=' && d == '=' {
+				k = opEq
+			} else if c == '!' && d == '=' {
+				k = opNe
+			} else if c == '<' && d == '=' {
+				k = opLe
+			} else if c == '>' && d == '=' {
+				k = opGe
+			} else if c == '&' && d == '&' {
+				k = opAnd
+			} else if c == '|' && d == '|' {
+				k = opOr
+			}
+			if k != c {
+				i += 1
+			}
+		}
+	}
+	f.tok = token{kind: k, start: start, end: i, nl: nl}
+	f.pos = i
+}
+
+func isWord(f mut floor, word string) bool {
+	f.tok.kind == tokIdent && f.src[f.tok.start:f.tok.end] == word
+}
+
+func expect(f mut floor, k uint8) {
+	if f.tok.kind != k {
+		fail(f, "unexpected token")
+	}
+	next(f)
+}
+
+func typeExpr(f mut floor) int {
+	if f.tok.kind == '[' {
+		next(f)
+		expect(f, ']')
+		return sliceType(f, typeExpr(f))
+	}
+	if f.tok.kind != tokIdent {
+		fail(f, "want a type")
+		return tBad
+	}
+	let name = f.src[f.tok.start:f.tok.end]
+	next(f)
+	if name == "int" {
+		return tInt
+	}
+	if name == "string" {
+		return tString
+	}
+	if name == "bool" {
+		return tBool
+	}
+	for k in 0..f.ntn {
+		let sp = f.tnames[k]
+		if f.src[sp.start:sp.end] == name {
+			return tParam0 + k
+		}
+	}
+	fail(f, "unknown type "+name)
+	tBad
+}
+
+func signatures(f mut floor) {
+	next(f)
+	for f.tok.kind != tokEOF && !f.failed {
+		if !isWord(f, "func") {
+			fail(f, "want func")
+			return
+		}
+		next(f)
+		let name = f.src[f.tok.start:f.tok.end]
+		expect(f, tokIdent)
+		f.ntn = 0
+		if f.tok.kind == '[' {
+			next(f)
+			for f.tok.kind == tokIdent && !f.failed {
+				if f.ntn >= maxTParams {
+					fail(f, "too many type parameters")
+					return
+				}
+				f.tnames[f.ntn] = span{start: f.tok.start, end: f.tok.end}
+				f.ntn += 1
+				next(f)
+				if f.tok.kind == ',' {
+					next(f)
+				}
+			}
+			expect(f, ']')
+		}
+		let mut sgTnames = []span{}
+		for k in 0..f.ntn {
+			sgTnames = sgTnames.Append(f.tnames[k])
+		}
+		let mut names = []span{}
+		let mut params = []int{}
+		expect(f, '(')
+		for f.tok.kind == tokIdent && !f.failed {
+			names = names.Append(span{start: f.tok.start, end: f.tok.end})
+			next(f)
+			params = params.Append(typeExpr(f))
+			if f.tok.kind == ',' {
+				next(f)
+			}
+		}
+		expect(f, ')')
+		let result = typeExpr(f)
+		let bodyOff = f.tok.start
+		if f.tok.kind != '{' {
+			fail(f, "want a body")
+			return
+		}
+		let mut depth = 0
+		for !f.failed {
+			if f.tok.kind == '{' {
+				depth += 1
+			} else if f.tok.kind == '}' {
+				depth -= 1
+			} else if f.tok.kind == tokEOF {
+				fail(f, "unclosed body")
+				return
+			}
+			next(f)
+			if depth == 0 {
+				break
+			}
+		}
+		if f.fns.Get(name) != option.None {
+			fail(f, name+" declared twice")
+		}
+		f.fns[name] = f.sigs.Len()
+		f.sigs = f.sigs.Append(sig{
+			params:  params,
+			names:   names,
+			result:  result,
+			tparams: f.ntn,
+			tnames:  sgTnames,
+			body:    bodyOff,
+		})
+	}
+}
+
+func bodies(f mut floor) {
+	for i in 0..f.sigs.Len() {
+		if f.failed {
+			return
+		}
+		body(f, i)
+	}
+}
+
+func body(f mut floor, i int) {
+	let sg = f.sigs[i]
+	f.locals = []local{}
+	for p, n in sg.names {
+		f.locals = f.locals.Append(local{start: n.start, end: n.end, t: sg.params[p], mutVar: false})
+	}
+	for k in 0..sg.tparams {
+		f.tnames[k] = sg.tnames[k]
+	}
+	f.ntn = sg.tparams
+	f.pos = sg.body
+	next(f)
+	if block(f) != sg.result {
+		fail(f, "result is not the function's")
+	}
+}
+
+func block(f mut floor) int {
+	expect(f, '{')
+	let mark = f.locals.Len()
+	let mut value = tBad
+	for f.tok.kind != '}' && f.tok.kind != tokEOF && !f.failed {
+		value = stmt(f)
+	}
+	f.locals = f.locals[:mark]
+	expect(f, '}')
+	value
+}
+
+func lookup(f mut floor, start int, end int) int {
+	let name = f.src[start:end]
+	let mut i = f.locals.Len() - 1
+	for i >= 0 {
+		let l = f.locals[i]
+		if f.src[l.start:l.end] == name {
+			return i
+		}
+		i -= 1
+	}
+	-1
+}
+
+func stmt(f mut floor) int {
+	if isWord(f, "let") {
+		next(f)
+		let mut mutVar = false
+		if isWord(f, "mut") {
+			mutVar = true
+			next(f)
+		}
+		let name = f.tok
+		expect(f, tokIdent)
+		let mut want = tBad
+		if f.tok.kind != '=' {
+			want = typeExpr(f)
+		}
+		expect(f, '=')
+		let t = expr(f)
+		if want != tBad && t != want {
+			fail(f, "let of another type")
+		}
+		f.locals = f.locals.Append(local{start: name.start, end: name.end, t: t, mutVar: mutVar})
+		return tBad
+	}
+	if isWord(f, "for") {
+		next(f)
+		let k = f.tok
+		expect(f, tokIdent)
+		expect(f, ',')
+		let v = f.tok
+		expect(f, tokIdent)
+		if !isWord(f, "in") {
+			fail(f, "want in")
+		}
+		next(f)
+		let xs = expr(f)
+		if xs < tSlice0 {
+			fail(f, "range over a non-slice")
+			return tBad
+		}
+		let mark = f.locals.Len()
+		f.locals = f.locals.Append(local{start: k.start, end: k.end, t: tInt, mutVar: false})
+		f.locals = f.locals.Append(local{start: v.start, end: v.end, t: f.slices[xs-tSlice0], mutVar: false})
+		let _ = block(f)
+		f.locals = f.locals[:mark]
+		return tBad
+	}
+	if isWord(f, "if") {
+		next(f)
+		if expr(f) != tBool {
+			fail(f, "condition is not bool")
+		}
+		let _ = block(f)
+		if isWord(f, "else") {
+			next(f)
+			let _ = block(f)
+		}
+		return tBad
+	}
+	if f.tok.kind == tokIdent {
+		let save = f.pos
+		let name = f.tok
+		next(f)
+		if f.tok.kind == '=' {
+			next(f)
+			let l = lookup(f, name.start, name.end)
+			if l < 0 || !f.locals[l].mutVar {
+				fail(f, "assignment to an immutable or unknown name")
+				return tBad
+			}
+			f.typed += 1
+			if expr(f) != f.locals[l].t {
+				fail(f, "assignment of another type")
+			}
+			return tBad
+		}
+		f.pos = save
+		f.tok = name
+	}
+	expr(f)
+}
+
+func prec(k uint8) int {
+	if k == opOr {
+		return 1
+	}
+	if k == opAnd {
+		return 2
+	}
+	if k == opEq || k == opNe || k == '<' || k == '>' || k == opLe || k == opGe {
+		return 3
+	}
+	if k == '+' || k == '-' {
+		return 4
+	}
+	if k == '*' || k == '/' || k == '%' {
+		return 5
+	}
+	0
+}
+
+func expr(f mut floor) int {
+	binary(f, 1)
+}
+
+func binary(f mut floor, min int) int {
+	let mut x = unary(f)
+	for !f.tok.nl && !f.failed {
+		let op = f.tok.kind
+		let p = prec(op)
+		if p < min || p == 0 {
+			return x
+		}
+		next(f)
+		let y = binary(f, p+1)
+		if p <= 2 {
+			if x != tBool || y != tBool {
+				fail(f, "logical operands are not bool")
+			}
+			x = tBool
+		} else if p == 3 {
+			if x != y {
+				fail(f, "compared operands differ")
+			}
+			x = tBool
+		} else {
+			if x != y || (x != tInt && !(x == tString && op == '+')) {
+				fail(f, "arithmetic operands differ")
+			}
+		}
+		f.typed += 1
+	}
+	x
+}
+
+func unary(f mut floor) int {
+	let tk = f.tok
+	if tk.kind == tokInt {
+		next(f)
+		f.typed += 1
+		return tInt
+	}
+	if tk.kind == tokString {
+		next(f)
+		f.typed += 1
+		return tString
+	}
+	if tk.kind == '(' {
+		next(f)
+		let t = expr(f)
+		expect(f, ')')
+		f.typed += 1
+		return t
+	}
+	if tk.kind != tokIdent {
+		fail(f, "want an expression")
+		next(f)
+		return tBad
+	}
+	next(f)
+	let mut t = tBad
+	if f.tok.kind == '(' && !f.tok.nl {
+		t = call(f, tk)
+	} else {
+		let l = lookup(f, tk.start, tk.end)
+		if l < 0 {
+			fail(f, "unknown name "+f.src[tk.start:tk.end])
+			return tBad
+		}
+		t = f.locals[l].t
+		f.typed += 1
+	}
+	for f.tok.kind == '[' && !f.tok.nl && !f.failed {
+		next(f)
+		if expr(f) != tInt {
+			fail(f, "index is not int")
+		}
+		expect(f, ']')
+		if t < tSlice0 {
+			fail(f, "index of a non-slice")
+			return tBad
+		}
+		t = f.slices[t-tSlice0]
+		f.typed += 1
+	}
+	t
+}
+
+func call(f mut floor, name token) int {
+	next(f)
+	let fnName = f.src[name.start:name.end]
+	if fnName == "len" {
+		let a = expr(f)
+		expect(f, ')')
+		if a != tString && a < tSlice0 {
+			fail(f, "len of non-sequence")
+		}
+		f.typed += 1
+		return tInt
+	}
+	let idx = match f.fns.Get(fnName) {
+	case option.Some[int] as found:
+		found.Value
+	case option.None:
+		fail(f, "unknown function "+fnName)
+		return tBad
+	}
+	let sg = f.sigs[idx]
+	for k in 0..sg.tparams {
+		f.bind[k] = tBad
+	}
+	let mut p = 0
+	for f.tok.kind != ')' && !f.failed {
+		let a = expr(f)
+		if p >= sg.params.Len() || !unify(f, sg.params[p], a) {
+			fail(f, "argument "+strconv.Itoa(p)+" of another type")
+		}
+		if f.tok.kind == ',' {
+			next(f)
+		}
+		p += 1
+	}
+	if p != sg.params.Len() {
+		fail(f, strconv.Itoa(p)+" arguments for "+strconv.Itoa(sg.params.Len())+" parameters")
+	}
+	expect(f, ')')
+	f.typed += 2
+	subst(f, sg.result)
+}
+
+func unify(f mut floor, p int, a int) bool {
+	if p >= tParam0 && p < tSlice0 {
+		let k = p - tParam0
+		if f.bind[k] == tBad {
+			f.bind[k] = a
+			return true
+		}
+		return f.bind[k] == a
+	}
+	if p >= tSlice0 {
+		return a >= tSlice0 && unify(f, f.slices[p-tSlice0], f.slices[a-tSlice0])
+	}
+	p == a
+}
+
+func subst(f mut floor, t int) int {
+	if t >= tParam0 && t < tSlice0 {
+		return f.bind[t-tParam0]
+	}
+	if t >= tSlice0 {
+		return sliceType(f, subst(f, f.slices[t-tSlice0]))
+	}
+	t
+}
+
+// CheckFloorSource checks src with the zero-AST two-pass minimal
+// typechecker and returns the count of typed expressions, or fails
+// with FloorCheckError at the first error's byte offset.
+func CheckFloorSource(src string) int fails FloorCheckError {
+	let mut f = newFloor(src)
+	signatures(&f)
+	if !f.failed {
+		bodies(&f)
+	}
+	if f.failed {
+		return FloorCheckError{Offset: f.errOffset, Message: f.errMsg}
+	}
+	f.typed
+}
+
+// CheckFloorTypesAndRejectsLaw: CheckFloorSource accepts well-typed
+// generic and monomorphic functions drawn from seed and rejects
+// immutable assignments, mismatched generic arguments, non-bool if
+// conditions, and wrong return types.
+law CheckFloorTypesAndRejectsLaw(seed uint64) {
+	let mut r = rand.SplitMix(seed)
+	let k = r.IntN(3) + 1
+	let v = r.IntN(50) + 1
+	let mut good = "func id[T](x T) T { x }\nfunc pick[T](a T, b T) T { b }\nfunc head[T](xs []T) T { xs[0] }\n"
+	for i in 0..k {
+		let fnName = "f" + strconv.Itoa(i)
+		let vStr = strconv.Itoa(v + i)
+		good = good + "func " + fnName + "(p int, q string, xs []int) int {\n" +
+			"\tlet mut acc = p + " + vStr + "\n" +
+			"\tlet a int = id(p)\n" +
+			"\tlet s = pick(q, q + \"z\")\n" +
+			"\tlet c = head(xs) * 2\n" +
+			"\tfor j, e in xs {\n" +
+			"\t\tacc = acc + e - j\n" +
+			"\t}\n" +
+			"\tif acc > 3 && s != \"x\" {\n" +
+			"\t\tacc = acc + len(s) + len(xs)\n" +
+			"\t} else {\n" +
+			"\t\tacc = acc + 1\n" +
+			"\t}\n" +
+			"\tacc + a + c\n" +
+			"}\n"
+	}
+	let goodOK = checkAccepts(good)
+
+	let immLocal = "func badImm(p int) int {\n\tlet x = p + " + strconv.Itoa(v) + "\n\tx = p\n\tx\n}"
+	let immParam = "func badParam(p int) int {\n\tp = p + " + strconv.Itoa(v) + "\n\tp\n}"
+	let mutLocal = "func okMut(p int) int {\n\tlet mut x = p + " + strconv.Itoa(v) + "\n\tx = x + 1\n\tx\n}"
+	let genMismatch = "func pair[T](a T, b T) T { a }\nfunc badGen() int {\n\tpair(" + strconv.Itoa(v) + ", \"s\")\n}"
+	let genSliceMismatch = "func same[T](xs []T, x T) T { x }\nfunc badSliceGen(xs []int) int {\n\tsame(xs, \"s\")\n}"
+	let genMatch = "func pair[T](a T, b T) T { b }\nfunc okGen() int {\n\tpair(" + strconv.Itoa(v) + ", 2)\n}"
+	let badIf = "func badCond(p int) int {\n\tif p {\n\t\tlet mut x = 1\n\t\tx = 2\n\t}\n\tp\n}"
+	let wrongRet = "func badRet(p int) int {\n\t\"not an int\"\n}"
+	let stmtRet = "func badStmtRet(p int) int {\n\tlet x = p + 1\n}"
+
+		goodOK &&
+		checkAccepts(mutLocal) &&
+		checkAccepts(genMatch) &&
+		checkRejects(immLocal) &&
+		checkRejects(immParam) &&
+		checkRejects(genMismatch) &&
+		checkRejects(genSliceMismatch) &&
+		checkRejects(badIf) &&
+		checkRejects(wrongRet) &&
+		checkRejects(stmtRet)
+}
+
+func checkAccepts(src string) bool {
+	let n = CheckFloorSource(src) catch {
+	case FloorCheckError:
+		return false
+	}
+	n > 0
+}
+
+func checkRejects(src string) bool {
+	let _ = CheckFloorSource(src) catch {
+	case FloorCheckError:
+		return true
+	}
+	false
+}

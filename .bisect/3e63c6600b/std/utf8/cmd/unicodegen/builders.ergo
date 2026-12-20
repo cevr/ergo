@@ -1,0 +1,262 @@
+// The range and case builders of unicodegen: a set of code points as
+// closed ranges, a case mapping as stride runs, and the simple-fold
+// orbits as successor pairs. Each builder is held by a law over drawn
+// inputs beside it, against an independent brute-force reading.
+
+// codeCount is the number of Unicode code points, 0 to U+10FFFF.
+let codeCount = 0x110000
+
+// closedRanges is the closed ranges lo, hi, sorted, of the indices
+// member holds: member[i] is true exactly for the runes the ranges
+// cover.
+func closedRanges(member []bool) []rune {
+	let mut out = []rune{}
+	let mut lo = -1
+	for i in 0..member.Len() {
+		if member[i] {
+			if lo < 0 {
+				lo = i
+			}
+		} else if lo >= 0 {
+			out = out.Append(rune(lo)).Append(rune(i - 1))
+			lo = -1
+		}
+	}
+	if lo >= 0 {
+		out = out.Append(rune(lo)).Append(rune(member.Len() - 1))
+	}
+	out
+}
+
+// inClosed reports whether r is in one of rs's closed ranges.
+func inClosed(rs []rune, r rune) bool {
+	for k in 0..rs.Len()/2 {
+		if r >= rs[2*k] && r <= rs[2*k+1] {
+			return true
+		}
+	}
+	false
+}
+
+// drawnMember is a drawn set of the first 72 code points, from seed by
+// a linear congruential step: about half its members are in.
+func drawnMember(seed int) []bool {
+	let mut member = []bool{}
+	let mut x = ((seed % 2147483648) + 2147483648) % 2147483648
+	for _ in 0..72 {
+		x = (x*1103515245 + 12345) % 2147483648
+		member = member.Append(x%2 == 0)
+	}
+	member
+}
+
+// ClosedRangesCoverExactly: the closed ranges of a drawn set cover
+// exactly the set, code point by code point.
+law ClosedRangesCoverExactly(seed int) {
+	let member = drawnMember(seed)
+	let rs = closedRanges(member)
+	assert rs.Len()%2 == 0
+	let mut exact = true
+	for i in 0..member.Len() {
+		if inClosed(rs, rune(i)) != member[i] {
+			exact = false
+		}
+	}
+	exact
+}
+
+// mapped is to[r], the rune to maps r to: r itself when to holds -1
+// (no mapping) at r.
+func mapped(to []rune, r int) int {
+	let t = int(to[r])
+	if t < 0 {
+		return r
+	}
+	t
+}
+
+// caseRuns is to as lo, hi, stride, delta groups: to(r) is r+delta
+// for r = lo, lo+stride, ..., hi, and a rune a stride-2 run skips is
+// one to leaves. to holds -1 at a rune with no mapping.
+func caseRuns(to []rune) []rune {
+	let mut out = []rune{}
+	for r in 0..to.Len() {
+		let d = mapped(to, r) - r
+		if d == 0 {
+			continue
+		}
+		if out.Len() >= 4 {
+			let n = out.Len()
+			let lo = int(out[n-4])
+			let hi = int(out[n-3])
+			let stride = int(out[n-2])
+			let delta = int(out[n-1])
+			if delta == d && r == hi+1 && (stride == 1 || lo == hi) {
+				out[n-3] = rune(r)
+				out[n-2] = rune(1)
+				continue
+			}
+			if delta == d && r == hi+2 && mapped(to, hi+1) == hi+1 && (stride == 2 || lo == hi) {
+				out[n-3] = rune(r)
+				out[n-2] = rune(2)
+				continue
+			}
+		}
+		out = out.Append(rune(r)).Append(rune(r)).Append(rune(1)).Append(rune(d))
+	}
+	out
+}
+
+// drawnCase is a drawn case mapping over the first 48 code points,
+// from seed: each rune keeps itself or takes a small delta, with
+// holds of one delta making the runs the builder must gather.
+func drawnCase(seed int) []rune {
+	let mut to = []rune{}
+	let mut x = ((seed % 2147483648) + 2147483648) % 2147483648
+	for i in 0..48 {
+		x = (x*1103515245 + 12345) % 2147483648
+		let pick = x % 5
+		if pick == 0 {
+			to = to.Append(rune(-1))
+		} else {
+			to = to.Append(rune(i + pick - 2))
+		}
+	}
+	to
+}
+
+// applyRuns reads runs back as a mapping over to's domain: lo,
+// lo+stride, ..., hi take r+delta, every other rune itself.
+func applyRuns(runs []rune, n int) []rune {
+	let mut to = []rune{}
+	for r in 0..n {
+		to = to.Append(rune(r))
+	}
+	for k in 0..runs.Len()/4 {
+		let lo = int(runs[4*k])
+		let stride = int(runs[4*k+2])
+		let delta = int(runs[4*k+3])
+		let mut r = lo
+		for r <= int(runs[4*k+1]) {
+			to[r] = rune(r + delta)
+			r = r + stride
+		}
+	}
+	to
+}
+
+// CaseRunsCoverExactly: the runs of a drawn case mapping read back
+// as exactly that mapping.
+law CaseRunsCoverExactly(seed int) {
+	let to = drawnCase(seed)
+	let read = applyRuns(caseRuns(to), to.Len())
+	let mut exact = true
+	for i in 0..to.Len() {
+		if int(read[i]) != mapped(to, i) {
+			exact = false
+		}
+	}
+	exact
+}
+
+// foldPairs is r, the next rune of r's simple-fold orbit, for each r
+// whose orbit holds another rune: the orbit sorted, each member's
+// successor, and the last member's successor the first. fold holds
+// each rune's simple fold (itself when it folds to itself).
+func foldPairs(fold []rune) []rune {
+	let n = fold.Len()
+	let mut first = negatives(n)
+	let mut last = negatives(n)
+	let mut next = negatives(n)
+	for cp in 0..n {
+		let t = int(fold[cp])
+		if t < 0 || t >= n {
+			continue
+		}
+		if first[t] < 0 {
+			first[t] = rune(cp)
+		} else {
+			next[int(last[t])] = rune(cp)
+		}
+		last[t] = rune(cp)
+	}
+	for t in 0..n {
+		if last[t] >= 0 {
+			next[int(last[t])] = first[t]
+		}
+	}
+	let mut out = []rune{}
+	for cp in 0..n {
+		let nx = next[cp]
+		if nx >= 0 && nx != rune(cp) {
+			out = out.Append(rune(cp)).Append(nx)
+		}
+	}
+	out
+}
+
+// negatives is n times -1.
+func negatives(n int) []rune {
+	let mut out = MakeSlice[rune](n)
+	for _ in 0..n {
+		out = out.Append(rune(-1))
+	}
+	out
+}
+
+// drawnFold is a drawn simple-fold map over the first 40 code
+// points, from seed: each rune folds to one of five leaders, itself
+// among them only when the step draws its own leader.
+func drawnFold(seed int) []rune {
+	let leaders = []rune{rune(0), rune(7), rune(13), rune(21), rune(33)}
+	let mut fold = []rune{}
+	let mut x = ((seed % 2147483648) + 2147483648) % 2147483648
+	for _ in 0..40 {
+		x = (x*1103515245 + 12345) % 2147483648
+		fold = fold.Append(leaders[x%leaders.Len()])
+	}
+	fold
+}
+
+// bruteFoldPairs is foldPairs by search: each rune's successor is
+// the next rune with the same fold, or the first such rune.
+func bruteFoldPairs(fold []rune) []rune {
+	let mut out = []rune{}
+	for cp in 0..fold.Len() {
+		let mut successor = -1
+		for j in cp+1..fold.Len() {
+			if fold[j] == fold[cp] {
+				successor = j
+				break
+			}
+		}
+		if successor < 0 {
+			for j in 0..cp {
+				if fold[j] == fold[cp] {
+					successor = j
+					break
+				}
+			}
+		}
+		if successor >= 0 {
+			out = out.Append(rune(cp)).Append(rune(successor))
+		}
+	}
+	out
+}
+
+// FoldPairsCoverExactly: the successor pairs of a drawn fold map
+// are the brute-force successors, pair for pair.
+law FoldPairsCoverExactly(seed int) {
+	let fold = drawnFold(seed)
+	let got = foldPairs(fold)
+	let want = bruteFoldPairs(fold)
+	assert got.Len() == want.Len()
+	let mut exact = true
+	for i in 0..got.Len() {
+		if got[i] != want[i] {
+			exact = false
+		}
+	}
+	exact
+}

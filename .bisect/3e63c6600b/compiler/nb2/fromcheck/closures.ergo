@@ -1,0 +1,1507 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import option
+import slices
+import strings
+
+// funcLit is a function literal's value: a closure of the function its
+// body lowers to, over the enclosing locals the body reads.
+func funcLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let fl = match syntax.ViewOf(tr, n) {
+	case syntax.FuncLit as x:
+		x
+	case _:
+		return refuse("closure: no function literal")
+	}
+	let sig = match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		return refuse("untyped: the checker left a \(try kindName(pb, fb, n)) untyped")
+	}
+	try closureOf(pb, fb, n, fl.Body, try paramNames(pb, fb, fl.Type), sig, fb.subst, true)
+}
+
+// bundledLit is the function literal n passed for a parameter of type
+// sig (its type parameters standing for sub) whose needs row has a row
+// variable bound to concrete capabilities: the literal lowers against sig,
+// taking the bundle and reading its capabilities from it (closureCaps).
+// -1 when n is no literal or sig binds no such row.
+func bundledLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int) int fails Refused {
+	let fl = match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
+	case syntax.FuncLit as x:
+		x
+	case _:
+		return -1
+	}
+	let s = (try typedOf(pb, fb)).S
+	let sg = ownedSig(s, sig)
+	if store.KindOfType(s, sg) != store.KSig {
+		return -1
+	}
+	let ops = store.OperandsOf(s, sg)
+	let row = ops[ops.Len()-1]
+	let mut bound = false
+	for t in capMembers(s, row) {
+		if bundleType(pb, s, t, sub) >= 0 {
+			bound = true
+		}
+	}
+	if !bound {
+		return -1
+	}
+	try closureOf(pb, fb, n, fl.Body, try paramNames(pb, fb, fl.Type), sig, sub, false)
+}
+
+// ownedSig is t with its own and entry wrappers taken off (an own func
+// parameter's signature; touched for CALL).
+func ownedSig(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let k = store.KindOfType(s, t)
+	if k == store.KOwn || k == store.KEntry {
+		return ownedSig(s, store.OperandsOf(s, t)[0])
+	}
+	t
+}
+
+// rebundled is the function value v (the argument n) passed for a
+// parameter of type sig (its type parameters standing for sub) whose
+// needs row has a row variable bound to concrete capabilities, while v
+// takes each capability of its own type's row on its own (no literal,
+// so bundledLit did not lower it against sig): a closure over v that
+// takes what the instance passes, bundles included, and calls v with
+// the capabilities it takes read from them (touched for CALL). v itself
+// when sig binds no such row or v takes a bundle already.
+func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.ID[store.TKey], sub []int) int fails Refused {
+	let s = (try typedOf(pb, fb)).S
+	// A slice of such functions (the blocks of tasks.raceBody) is adapted
+	// element by element: a new slice of the adapter over each element
+	// (closuresEachRebundled). Slices are values, so the copy changes
+	// nothing a caller sees.
+	let slice = store.KindOfType(s, ownedSig(s, sig)) == store.KSlice
+	let sg = if slice { ownedSig(s, store.OperandsOf(s, ownedSig(s, sig))[0]) } else { ownedSig(s, sig) }
+	if !closuresRowBound(pb, s, sg, sub) {
+		return v
+	}
+	let ops = store.OperandsOf(s, sg)
+	let prow = ops[ops.Len()-1]
+	let vt = match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		if slice {
+			let vs = ownedSig(s, t.Value)
+			if store.KindOfType(s, vs) != store.KSlice {
+				return v
+			}
+			try sigOf(s, (try typedOf(pb, fb)).K, store.OperandsOf(s, vs)[0])
+		} else {
+			try sigOf(s, (try typedOf(pb, fb)).K, t.Value)
+		}
+	case option.None:
+		return refuse("untyped: the checker left a function argument untyped")
+	}
+	let cty = if slice { pb.tab.Types[fb.locals[v]].Elem } else { fb.locals[v] }
+	let vops = store.OperandsOf(s, vt)
+	let vrow = vops[vops.Len()-1]
+	let mut vmembers = []dense.ID[store.TKey]{}
+	if store.KindOfType(s, vrow) == store.KRow {
+		let vall = rowMembers(pb, fb.pkg, s, vrow)
+		for t in vall {
+			// v takes the bundle as is when its row is the row variable
+			// alone; beside other members, v's bundle is repacked below.
+			if bundleType(pb, s, t, fb.subst) >= 0 && vall.Len() == 1 {
+				return v
+			}
+			if !wiredBound(s, t, []dense.ID[store.TKey]{}, fb.subst) {
+				vmembers = vmembers.Append(t)
+			}
+		}
+	}
+	let mut pmembers = []dense.ID[store.TKey]{}
+	for t in rowMembers(pb, fb.pkg, s, prow) {
+		if !wiredBound(s, t, []dense.ID[store.TKey]{}, sub) {
+			pmembers = pmembers.Append(t)
+		}
+	}
+	let mut ptys = []int{}
+	for t in pmembers {
+		let b = bundleType(pb, s, t, sub)
+		ptys = ptys.Append(if b >= 0 { b } else { try capType(pb, try capOf(pb, fb.pkg, t)) })
+	}
+	let mut vkeys = []string{}
+	for t in vmembers {
+		let vb = bundleType(pb, s, t, fb.subst)
+		vkeys = vkeys.Append((try capOf(pb, fb.pkg, t)).key + (if vb >= 0 { "=" + pb.tab.Types[vb].Key } else { "" }))
+	}
+	let ct = pb.tab.Types[cty]
+	let mut key = "nb2.rebundle[" + ct.Key + ";"
+	for p in ptys {
+		key = key + pb.tab.Types[p].Key + ","
+	}
+	key = key + ";" + strings.Join(vkeys, ",") + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let np = 1 + ct.Params.Len() + ptys.Len()
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+		af.pos = fb.pos
+		let f = newLocal(&af, cty)
+		let mut xs = []int{}
+		for p in ct.Params {
+			xs = xs.Append(newLocal(&af, p))
+		}
+		let mut ps = []int{}
+		for p in ptys {
+			ps = ps.Append(newLocal(&af, p))
+		}
+		let mut have = Map[string, int]{}
+		for j, t in pmembers {
+			if bundleType(pb, s, t, sub) < 0 {
+				have = have.Put((try capOf(pb, fb.pkg, t)).key, ps[j])
+				continue
+			}
+			for k, fd in pb.tab.Types[ptys[j]].Fields {
+				let fk = pb.tab.Types[fd.T].Key
+				if !strings.HasPrefix(fk, "cap:") {
+					return refuse("capability: a bundle field of type \(pb.tab.Types[fd.T].Name)")
+				}
+				let part = newLocal(&af, fd.T)
+				emit(&af, ins(mir.OField, part, ps[j], k, -1))
+				have = have.Put(fk[4:fk.Len()], part)
+			}
+		}
+		let mut cs = []int{}
+		for j, k in vkeys {
+			let vb = bundleType(pb, s, vmembers[j], fb.subst)
+			if vb >= 0 {
+				let mut parts = []int{}
+				for fd in pb.tab.Types[vb].Fields {
+					let fk = pb.tab.Types[fd.T].Key
+					match have.Get(fk[4:fk.Len()]) {
+					case option.Some as l:
+						parts = parts.Append(l.Value)
+					case option.None:
+						return refuse("capability: \(fk) is in no bundle the instance passes")
+					}
+				}
+				let b = newLocal(&af, vb)
+				emit(&af, mir.Ins{..ins(mir.ORec, b, -1, -1, -1), Xs: parts})
+				cs = cs.Append(b)
+				continue
+			}
+			match have.Get(k) {
+			case option.Some as l:
+				cs = cs.Append(l.Value)
+			case option.None:
+				return refuse("capability: \(k) is in no bundle the instance passes")
+			}
+		}
+		af.result = ct.Elem
+		af.failset = ct.Variants
+		let d = newLocal(&af, ct.Elem)
+		try fallibleCall(pb, &af, n, mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: xs.Concat(cs)}, ct.Variants, 0)
+		emit(&af, ins(mir.ORet, -1, if ct.Elem == mir.TUnit { -1 } else { d }, -1, -1))
+		let mut muts = []bool{}
+		for _ in 0..np {
+			muts = muts.Append(false)
+		}
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	if slice {
+		return try closuresEachRebundled(pb, fb, v, fi)
+	}
+	let a = newLocal(fb, fb.locals[v])
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{v}})
+	a
+}
+
+// closuresRowBound is whether sg is a function signature whose needs row
+// has a row variable bound (by sub) to concrete capabilities: the
+// instance calls a value of it with that row's bundle.
+func closuresRowBound(pb mut Pb, s store.Store, sg dense.ID[store.TKey], sub []int) bool {
+	if store.KindOfType(s, sg) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, sg)
+	let prow = ops[ops.Len()-1]
+	if store.KindOfType(s, prow) != store.KRow {
+		return false
+	}
+	for t in store.OperandsOf(s, prow) {
+		if bundleType(pb, s, t, sub) >= 0 {
+			return true
+		}
+	}
+	false
+}
+
+// closuresEachRebundled is a new slice holding, for each element of the
+// slice v, a closure of the adapter fi over it (rebundled's slice case).
+func closuresEachRebundled(pb mut Pb, fb mut Fb, v int, fi int) int fails Refused {
+	let st = fb.locals[v]
+	let et = pb.tab.Types[st].Elem
+	let count = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, count, v, -1, -1))
+	let out = try zeroOf(pb, fb, st)
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	let i = constInt(fb, mir.TInt, 0)
+	let one = constInt(fb, mir.TInt, 1)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, count, mir.BLt), body, end))
+	label(fb, body)
+	let e = newLocal(fb, et)
+	emit(fb, ins(mir.OIndex, e, v, i, -1))
+	let a = newLocal(fb, et)
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{e}})
+	let d = newLocal(fb, st)
+	emit(fb, ins(mir.OAppend, d, out, a, -1))
+	emit(fb, ins(mir.OMove, out, d, -1, -1))
+	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+	out
+}
+
+// unbundledResult is the result d of the call n of a generic instance whose
+// declared result sig (its type parameters standing for sub) is a function
+// type whose needs row has a row variable bound to concrete capabilities:
+// the instance's closure takes that bundle, while the caller calls the
+// value with each capability of its own view of the row on its own
+// (callValue's capArgs). A closure over d that takes those capabilities,
+// packs each bundle the instance's closure takes (bundleType's order) and
+// calls it. d itself when sig binds no such row, or when the caller's own
+// view is its own bound row variable alone (it passes that bundle as is).
+// A function held in a tuple, a struct or an option is not adapted here.
+func unbundledResult(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], d int, sig dense.ID[store.TKey], sub []int) int fails Refused {
+	let s = (try typedOf(pb, fb)).S
+	let sg = ownedSig(s, sig)
+	if store.KindOfType(s, sg) != store.KSig {
+		return d
+	}
+	let ops = store.OperandsOf(s, sg)
+	let prow = ops[ops.Len()-1]
+	let mut bound = false
+	for t in capMembers(s, prow) {
+		if bundleType(pb, s, t, sub) >= 0 {
+			bound = true
+		}
+	}
+	if !bound {
+		return d
+	}
+	let vt = match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		try sigOf(s, (try typedOf(pb, fb)).K, t.Value)
+	case option.None:
+		return refuse("untyped: the checker left a call untyped")
+	}
+	let vops = store.OperandsOf(s, vt)
+	let vrow = vops[vops.Len()-1]
+	let mut vmembers = []dense.ID[store.TKey]{}
+	if store.KindOfType(s, vrow) == store.KRow {
+		let vall = rowMembers(pb, fb.pkg, s, vrow)
+		for t in vall {
+			// The caller takes the instance's bundle as is when its row is
+			// its own bound row variable alone; beside other members, its
+			// bundle's capabilities are read out below.
+			if bundleType(pb, s, t, fb.subst) >= 0 && vall.Len() == 1 {
+				return d
+			}
+			if !wiredBound(s, t, []dense.ID[store.TKey]{}, fb.subst) {
+				vmembers = vmembers.Append(t)
+			}
+		}
+	}
+	let mut vtys = []int{}
+	for t in vmembers {
+		let b = bundleType(pb, s, t, fb.subst)
+		vtys = vtys.Append(if b >= 0 { b } else { try capType(pb, try capOf(pb, fb.pkg, t)) })
+	}
+	let mut pmembers = []dense.ID[store.TKey]{}
+	let mut pkeys = []string{}
+	for t in rowMembers(pb, fb.pkg, s, prow) {
+		if wiredBound(s, t, []dense.ID[store.TKey]{}, sub) {
+			continue
+		}
+		pmembers = pmembers.Append(t)
+		let b = bundleType(pb, s, t, sub)
+		pkeys = pkeys.Append(if b >= 0 { "=" + pb.tab.Types[b].Key } else { (try capOf(pb, fb.pkg, t)).key })
+	}
+	let ct = pb.tab.Types[fb.locals[d]]
+	let mut key = "nb2.unbundle[" + ct.Key + ";"
+	for p in vtys {
+		key = key + pb.tab.Types[p].Key + ","
+	}
+	key = key + ";" + strings.Join(pkeys, ",") + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let np = 1 + ct.Params.Len() + vtys.Len()
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+		af.pos = fb.pos
+		let f = newLocal(&af, fb.locals[d])
+		let mut xs = []int{}
+		for p in ct.Params {
+			xs = xs.Append(newLocal(&af, p))
+		}
+		let mut have = Map[string, int]{}
+		for j, t in vmembers {
+			let l = newLocal(&af, vtys[j])
+			if bundleType(pb, s, t, fb.subst) < 0 {
+				have = have.Put((try capOf(pb, fb.pkg, t)).key, l)
+				continue
+			}
+			for k, fd in pb.tab.Types[vtys[j]].Fields {
+				let fk = pb.tab.Types[fd.T].Key
+				if !strings.HasPrefix(fk, "cap:") {
+					return refuse("capability: a bundle field of type \(pb.tab.Types[fd.T].Name)")
+				}
+				let part = newLocal(&af, fd.T)
+				emit(&af, ins(mir.OField, part, l, k, -1))
+				have = have.Put(fk[4:fk.Len()], part)
+			}
+		}
+		let mut cs = []int{}
+		for t in pmembers {
+			let pb0 = bundleType(pb, s, t, sub)
+			if pb0 < 0 {
+				let k = (try capOf(pb, fb.pkg, t)).key
+				match have.Get(k) {
+				case option.Some as l:
+					cs = cs.Append(l.Value)
+				case option.None:
+					return refuse("capability: \(k) is in no capability the caller passes")
+				}
+				continue
+			}
+			let mut parts = []int{}
+			for fd in pb.tab.Types[pb0].Fields {
+				let fk = pb.tab.Types[fd.T].Key
+				match have.Get(fk[4:fk.Len()]) {
+				case option.Some as l:
+					parts = parts.Append(l.Value)
+				case option.None:
+					return refuse("capability: \(fk) is in no capability the caller passes")
+				}
+			}
+			let b = newLocal(&af, pb0)
+			emit(&af, mir.Ins{..ins(mir.ORec, b, -1, -1, -1), Xs: parts})
+			cs = cs.Append(b)
+		}
+		af.result = ct.Elem
+		af.failset = ct.Variants
+		let r = newLocal(&af, ct.Elem)
+		try fallibleCall(pb, &af, n, mir.Ins{..ins(mir.OCallClo, r, f, -1, -1), Xs: xs.Concat(cs)}, ct.Variants, 0)
+		emit(&af, ins(mir.ORet, -1, if ct.Elem == mir.TUnit { -1 } else { r }, -1, -1))
+		let mut muts = []bool{}
+		for _ in 0..np {
+			muts = muts.Append(false)
+		}
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let a = newLocal(fb, try typeIn(pb, fb.pkg, vt, fb.subst))
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{d}})
+	a
+}
+
+// returnedRowSrc returns, from Wrap, a closure over Wrap's row variable R
+// to a concrete caller, R bound to two capabilities in one call and to
+// one in the other; the caller calls both under providers it builds after
+// Wrap returned (as http.ObservedHandler[R] returns its handler). Mix, an
+// instance itself, calls Wrap's result with its own row variable's bundle
+// beside a concrete capability (the mixed view).
+let returnedRowSrc = "type Outer {\n\tName() string,\n}\n\ntype Second {\n\tNum() int,\n}\n\ntype O { n string } implements Outer\n\nfunc Name(o O) string { o.n }\n\ntype S2 { k int } implements Second\n\nfunc Num(s S2) int { s.k }\n\nfunc Wrap[R](f func() string needs R) func() string needs R {\n\tfunc() string needs R { f() + \"!\" }\n}\n\nfunc Mix[Q](f func() string needs Q) string needs Q | Second {\n\tlet k = func() string needs Q | Second { f() + \"/\\(Second.Num())\" }\n\tlet m = Wrap(k)\n\tm()\n}\n\nfunc Main(n int, p string) string {\n\tlet g = Wrap(func() string needs Outer | Second { Outer.Name() + \"/\\(Second.Num())\" })\n\tlet h = Wrap(func() string needs Outer { Outer.Name() + \"h\" })\n\twith context { Outer: O{n: p}, Second: S2{k: n * 3} } {\n\t\tg() + \"|\" + h() + \"|\" + Mix(func() string needs Outer { Outer.Name() + \"m\" })\n\t}\n}\n"
+
+// ClosureReturnedOverARowVariableRuns: a closure a generic instance
+// returns over its row variable, bound to concrete capabilities, runs for
+// the concrete caller, who passes each capability on its own: the program
+// lowers and runs to Go's text for any argument.
+//
+// Kills mutant 'fromcheck-returned-row-closure-not-adapted' (the result
+// handed back as the instance made it) and
+// 'fromcheck-returned-row-closure-first-capability' (every bundle field
+// filled from the first capability taken) and
+// 'fromcheck-returned-row-closure-mixed-view-as-is' (a caller's view
+// mixing its bound row variable and a capability left unadapted).
+law ClosureReturnedOverARowVariableRuns(n int, prefix string) {
+	let k = n % 1000
+	let (out, err) = mixedRowRun(returnedRowSrc, k, prefix)
+	assert err == ""
+	assert out == prefix+"/\(k * 3)!|"+prefix+"h!|"+prefix+"m/\(k * 3)!"
+	true
+}
+
+// closuresSliceRowSrc passes All, generic over the row variable R, a
+// slice of closures each taking Outer and Second on its own (the concrete
+// caller's literals); All calls each element with R's bundle (as
+// tasks.raceBody calls the blocks of RaceBodyAgreesWithGo). The first
+// element reads Second first: given the bundle in Outer's place it has no
+// Second, so the run ends at once with a defect.
+let closuresSliceRowSrc = "type Outer {\n\tName() string,\n}\n\ntype Second {\n\tNum() int,\n}\n\ntype O { n string } implements Outer\n\nfunc Name(o O) string { o.n }\n\ntype S2 { k int } implements Second\n\nfunc Num(s S2) int { s.k }\n\nfunc All[R](fs []func() string needs R) string needs R {\n\tlet mut out = \"\"\n\tfor f in fs {\n\t\tout = out + f() + \";\"\n\t}\n\tout\n}\n\nfunc Main(n int, p string) string {\n\tlet fs = []func() string needs Outer | Second{\n\t\tfunc() string needs Outer | Second { \"\\(Second.Num())/\" + Outer.Name() },\n\t\tfunc() string needs Outer | Second { Outer.Name() + \"b\" },\n\t}\n\twith context { Outer: O{n: p}, Second: S2{k: n * 3} } {\n\t\tAll(fs)\n\t}\n}\n"
+
+// ClosuresInASliceOverARowVariableRun: the elements of a slice of
+// closures a concrete caller passes for a generic parameter whose element
+// needs a row variable bound to concrete capabilities each run with the
+// capabilities they take: the program lowers and runs to Go's text for
+// any argument.
+//
+// Kills mutant 'fromcheck-slice-of-row-closures-not-adapted' (the slice
+// handed to the instance as the caller made it: each element gets the
+// bundle where it takes Outer and Second on their own).
+law ClosuresInASliceOverARowVariableRun(n int, prefix string) {
+	let k = n % 1000
+	let (out, err) = mixedRowRun(closuresSliceRowSrc, k, prefix)
+	assert err == ""
+	assert out == "\(k * 3)/"+prefix+";"+prefix+"b;"
+	true
+}
+
+// paramNames is the parameter name nodes of the function type ft, in
+// order.
+func paramNames(pb mut Pb, fb mut Fb, ft dense.ID[syntax.Node]) []dense.ID[syntax.Node] fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut out = []dense.ID[syntax.Node]{}
+	match syntax.ViewOf(tr, ft) {
+	case syntax.FuncType as t:
+		match syntax.ViewOf(tr, t.Params) {
+		case syntax.FieldList as fl:
+			for i in 0..syntax.Len(fl.List) {
+				match syntax.ViewOf(tr, syntax.Item(tr, fl.List, i)) {
+				case syntax.Field as f:
+					for j in 0..syntax.Len(f.Names) {
+						out = out.Append(syntax.Item(tr, f.Names, j))
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	case _:
+	}
+	out
+}
+
+// sigOf is the store signature t names (through own and entry marks),
+// refused when it is none.
+func sigOf(s store.Store, kp expr.Pkg, t dense.ID[store.TKey]) dense.ID[store.TKey] fails Refused {
+	let k = store.KindOfType(s, t)
+	if k == store.KOwn || k == store.KEntry {
+		return try sigOf(s, kp, store.OperandsOf(s, t)[0])
+	}
+	// A named function type (type Mapper func(x int) int) is its declared
+	// signature, and an instance of a generic one (Seq[int] of type
+	// Seq[T own] func(yield func(v T) bool)) that signature at its type
+	// arguments (expr.Underlying substitutes them): the pool holds either
+	// already, as the checker typed the call with it.
+	if k == store.KNamed || k == store.KInstance {
+		let mut sm = s
+		match expr.Underlying(&sm, kp, t) {
+		case option.Some as u:
+			if store.TypeCount(sm) == store.TypeCount(s) {
+				return try sigOf(s, kp, u.Value)
+			}
+		case option.None:
+		}
+	}
+	if k != store.KSig || store.OperandsOf(s, t).Len() < 3 {
+		return refuse("closure: a function value of type kind \(k)")
+	}
+	t
+}
+
+// closureOf lowers body, at the node at, to a function of its own whose
+// first parameters are the enclosing locals the body reads (its
+// captures), whose next are names, typed by the signature sig (its
+// type parameters standing for sub), and whose last are the capabilities
+// sig's needs row lists (the caller's, as for any function that needs
+// them; own: sig is the literal's own type, in fb's frame, not a
+// callee's); the value is a closure of it over
+// those locals: a copy of each, or the ref of one in a slot (fb.refs)
+// when the literal stays (captureGuard).
+func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syntax.Node], names []dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int, own bool) int fails Refused {
+	let s = (try typedOf(pb, fb)).S
+	let sg = try sigOf(s, (try typedOf(pb, fb)).K, sig)
+	let ops = store.OperandsOf(s, sg)
+	let np = ops.Len() - 3
+	if np != names.Len() {
+		return refuse("closure: \(names.Len()) parameter names for \(np) parameters")
+	}
+	let (keys, held) = try capturesOf(pb, fb, body)
+	// A slot (fb.refs) is shared by its ref with a literal that stays; one
+	// that escapes holds a copy of what the slot holds now.
+	let stays = fb.stays.Get(try pnodeIx(pb, fb, at)) != option.None
+	let mut outer = []int{}
+	for j, o in held {
+		outer = outer.Append(match fb.refs.Get(keys[j]) {
+		case option.Some as e:
+			if stays {
+				o
+			} else {
+				let v = newLocal(fb, e.Value)
+				emit(fb, ins(mir.ORefLoad, v, o, -1, -1))
+				v
+			}
+		case option.None:
+			o
+		})
+	}
+	// In a bare-operation law the provider (fb.selfLoc) is the literal's
+	// last capture, so a bare operation call in its body reaches it
+	// (bareOpCall).
+	if fb.selfLoc >= 0 {
+		outer = outer.Append(fb.selfLoc)
+	}
+	let mut ps = []int{}
+	for i in 0..np {
+		ps = ps.Append(try sigParam(pb, fb.pkg, s, ops[i], sub))
+	}
+	let result = try typeIn(pb, fb.pkg, ops[np], sub)
+	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
+	let key = pb.paths[fb.pkg] + "#lit\(try pnodeIx(pb, fb, at))" + argKey(pb, fb.subst)
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), Pos: fb.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake}
+		for j in 0..held.Len() {
+			let l = newLocal(&cfb, fb.locals[outer[j]])
+			cfb.vars = cfb.vars.Put(keys[j], l)
+			match fb.refs.Get(keys[j]) {
+			case option.Some as e:
+				if stays {
+					cfb.refs = cfb.refs.Put(keys[j], e.Value)
+				}
+			case option.None:
+			}
+		}
+		if fb.selfLoc >= 0 {
+			cfb.selfLoc = newLocal(&cfb, fb.locals[fb.selfLoc])
+		}
+		for j, nm in names {
+			let l = newLocal(&cfb, ps[j])
+			cfb.vars = cfb.vars.Put((try pnodeIx(pb, fb, nm)), l)
+			// A mut parameter is its caller's place, read and written
+			// through its ref (sigParam).
+			if store.KindOfType(s, ops[j]) == store.KPointer {
+				cfb.refs = cfb.refs.Put((try pnodeIx(pb, fb, nm)), pb.tab.Types[ps[j]].Elem)
+			}
+		}
+		try closureCaps(pb, &cfb, ops[np+2], sub, own)
+		try lowerBody(pb, &cfb, body)
+		let mut muts = []bool{}
+		for _ in 0..cfb.params {
+			muts = muts.Append(false)
+		}
+		pb.funcs[i] = mir.Func{..mir.NewFunc(key, cfb.params, cfb.locals, result, failset, cfb.code, cfb.labels), MutArgs: muts, Pos: cfb.pos}
+		i
+	}
+	let d = newLocal(fb, mir.FuncFails(&pb.tab, ps, result, failset))
+	emit(fb, mir.Ins{..ins(mir.OClosure, d, fi, -1, -1), Xs: outer})
+	d
+}
+
+// capturesOf is the enclosing locals body reads: each one's binding (the
+// key of fb.vars) and its local, in the order the body first names them.
+func capturesOf(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) ([]int, []int) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut keys = []int{}
+	let mut outer = []int{}
+	let mut stack = []dense.ID[syntax.Node]{body}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		match syntax.ViewOf(tr, x) {
+		case syntax.Name:
+			match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, x)) {
+			case bind.Declared as dc:
+				let k = dense.Index(dc.At)
+				match fb.vars.Get(k) {
+				case option.Some as l:
+					if !slices.Contains(keys, k) {
+						keys = keys.Append(k)
+						outer = outer.Append(l.Value)
+					}
+				case option.None:
+				}
+			case _:
+			}
+		case _:
+		}
+		for c in syntax.Children(tr, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(c)))
+		}
+	}
+	(keys, outer)
+}
+
+// touched for POLY (NB2-EMIT-CORE, the capture guard; found-closure.md):
+// Go's closure captures the variable, so a write to a captured local
+// after the capture must reach the closure. captureGuard finds each
+// local a function literal in body (or a call's trailing block) captures
+// and that is written (assigned, passed as &x or as a mut argument or mut
+// receiver) after the capture: in or after the literal, or before it in
+// a loop around both that does not declare the local. Such a local is
+// shared through its slot (fb.pins: bindVar, mir.OLocalRef) when it is a
+// let mut name of body and every literal between it and the capture stays
+// (litStays); it is shared already when it is a captured ref (fb.refs),
+// and a mut parameter gets a slot (shareParam). A capture whose root a
+// call around the literal also passes mutably is refused by name
+// (closuresNotLentToItsCall). Any other is refused by name. fb.stays gets each literal that stays.
+func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut g = guard{lits: []dense.ID[syntax.Node]{}, up: Map[int, dense.ID[syntax.Node]]{}, trail: Map[int, dense.ID[syntax.Node]]{}, frames: Map[int, int]{}, uses: Map[int, []dense.ID[syntax.Node]]{}, muts: Map[int, bool]{}}
+	let mut loops = []dense.ID[syntax.Node]{}
+	let mut bodies = []dense.ID[syntax.Node]{}
+	let mut wkeys = []int{}
+	let mut wends = []int{}
+	let mut wstarts = []int{}
+	// Each mut argument's root, beside the call that passes it.
+	let mut ckeys = []int{}
+	let mut ccalls = []dense.ID[syntax.Node]{}
+	let mut declAt = Map[int, int]{}
+	let mut stack = []dense.ID[syntax.Node]{body}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		declAt = declAt.Put(try pnodeIx(pb, fb, x), syntax.NodePos(try parsedOf(pb, fb), x))
+		let mut roots = []int{}
+		match syntax.ViewOf(tr, x) {
+		case syntax.FuncLit:
+			g.lits = g.lits.Append(x)
+		case syntax.ForStmt:
+			loops = loops.Append(x)
+		case syntax.RangeStmt as rs:
+			loops = loops.Append(x)
+			// A range over a func runs its body as a closure that stays
+			// (rangefunc.ergo).
+			if try rangesOverFunc(pb, fb, rs) {
+				g.lits = g.lits.Append(rs.Body)
+				bodies = bodies.Append(rs.Body)
+			}
+		case syntax.VarDecl as vd:
+			try noteLet(pb, fb, &g, vd)
+		case syntax.Name:
+			match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, x)) {
+			case bind.Declared as dc:
+				let k = dense.Index(dc.At)
+				let us = match g.uses.Get(k) {
+				case option.Some as u:
+					u.Value
+				case option.None:
+					[]dense.ID[syntax.Node]{}
+				}
+				g.uses = g.uses.Put(k, us.Append(x))
+			case _:
+			}
+		case syntax.AssignStmt as a:
+			roots = try placeRoots(pb, fb, a.Lhs)
+		case syntax.UnaryExpr as u:
+			if u.Op >= 0 && syntax.TokKind(try parsedOf(pb, fb), u.Op) == syntax.And {
+				roots = try placeRoots(pb, fb, u.X)
+			}
+		case syntax.CallExpr as ce:
+			roots = try mutArgRoots(pb, fb, x, ce)
+			for k in roots {
+				ckeys = ckeys.Append(k)
+				ccalls = ccalls.Append(x)
+			}
+			if dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, x)) > 0 {
+				match dense.Unpack(ce.Trailing) {
+				case option.Some as b:
+					g.lits = g.lits.Append(b.Value)
+					g.trail = g.trail.Put(try pnodeIx(pb, fb, b.Value), x)
+				case option.None:
+				}
+			}
+		case _:
+		}
+		for k in roots {
+			wkeys = wkeys.Append(k)
+			wstarts = wstarts.Append(syntax.NodePos(try parsedOf(pb, fb), x))
+			wends = wends.Append(syntax.NodeEnd(try parsedOf(pb, fb), x))
+		}
+		for c in syntax.Children(tr, x, []uint32{}) {
+			let cn = syntax.NodeAt(tr, int(c))
+			g.up = g.up.Put(try pnodeIx(pb, fb, cn), x)
+			stack = stack.Append(cn)
+		}
+	}
+	for l in g.lits {
+		if (try litStays(pb, fb, g, l)) {
+			fb.stays = fb.stays.Put((try pnodeIx(pb, fb, l)), true)
+		}
+	}
+	for b in bodies {
+		fb.stays = fb.stays.Put(try pnodeIx(pb, fb, b), true)
+	}
+	for l in g.lits {
+		let ls = syntax.NodePos(try parsedOf(pb, fb), l)
+		let le = syntax.NodeEnd(try parsedOf(pb, fb), l)
+		let mut st = []dense.ID[syntax.Node]{l}
+		for st.Len() > 0 {
+			let x = st[st.Len()-1]
+			st = st[0 : st.Len()-1]
+			match syntax.ViewOf(tr, x) {
+			case syntax.Name:
+				match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, x)) {
+				case bind.Declared as dc:
+					let k = dense.Index(dc.At)
+					let at = match declAt.Get(k) {
+					case option.Some as p:
+						p.Value
+					case option.None:
+						if fb.vars.Get(k) == option.None { -2 } else { -1 }
+					}
+					if at != -2 && (at < ls || at >= le) {
+						for j, wk in wkeys {
+							if wk == k && (wends[j] > ls || try loopAround(pb, fb, loops, ls, wstarts[j], at)) {
+								try closuresNotLentToItsCall(pb, fb, ckeys, ccalls, l, x, k)
+								try shareSlot(pb, fb, g, l, x, k, at)
+							}
+						}
+					}
+				case _:
+				}
+			case _:
+			}
+			for c in syntax.Children(tr, x, []uint32{}) {
+				st = st.Append(syntax.NodeAt(tr, int(c)))
+			}
+		}
+	}
+}
+
+// StayingBlockSharesTheMutParameterItsCallWrites: a mut parameter a
+// staying literal or trailing block captures and writes is shared
+// through its slot (shareParam): viaBlock, viaLit and nested run to what
+// Go's capture by variable gives (closuresStayWant). A trailing block
+// fills the parameter before a hidden final CallSite (types.md, Call
+// sites 4), so it stays there too, and the call is what nb2 refuses
+// next (site). A literal that escapes (stored in a let another let
+// reads) is still refused by the name it captures. A capture whose root
+// the call around the literal also passes mutably (plain(&c, func() {
+// … }), the shape of ui.Column(f) { count(f, n) }) is refused by name:
+// nb2 copies a mut argument in and out. 2026-12-18: litStays read the
+// callee's last parameter, the CallSite, so such a block was "a frame
+// nb2 cannot prove non-escaping"; the two lent shapes panicked on the
+// interpreter ("index out of range").
+law StayingBlockSharesTheMutParameterItsCallWrites() {
+	let m = 3
+	let prelude = "type CallSite { File string, Line int, Column int, Pkg int, Id int }\n"
+	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc viaBlock(b mut Box) {\n\ttwice() {\n\t\tb.log = b.log + \"\\(b.v),\"\n\t\tb.v = b.v*2 + 1\n\t}\n\tb.v = b.v + 100\n}\n\nfunc viaLit(b mut Box) {\n\teach(func() {\n\t\tb.v = b.v + 7\n\t})\n\tb.log = b.log + \"\\(b.v);\"\n}\n\nfunc nested(b mut Box) {\n\ttwice() {\n\t\ttwice() {\n\t\t\tb.v = b.v + 1\n\t\t}\n\t\tb.log = b.log + \"\\(b.v).\"\n\t}\n}\n\nfunc Main(argc int) string {\n\tlet _ = argc\n\tlet mut x = Box{v: \(m), log: \"\"}\n\tviaBlock(&x)\n\tviaLit(&x)\n\tnested(&x)\n\t\"\\(x.v) \\(x.log)\"\n}\n") == closuresStayWant(m)
+	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc Main(argc int) string {\n\tlet mut c = Box{v: argc, log: \"\"}\n\tplain(&c, func() { c.v = c.v + 10 })\n\t\"\\(c.v)\"\n}\n") == "refused: closure: c is passed mutably to the call whose literal or block captures it, and nb2 copies a mut argument in and out (types.md, Function values 3)"
+	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc viaLit(b mut Box) {\n\tplain(b, func() { b.v = b.v + 10 })\n}\n\nfunc Main(argc int) string {\n\tlet mut x = Box{v: argc, log: \"\"}\n\tviaLit(&x)\n\t\"\\(x.v)\"\n}\n") == "refused: closure: b is passed mutably to the call whose literal or block captures it, and nb2 copies a mut argument in and out (types.md, Function values 3)"
+	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc stored(b mut Box) {\n\tlet g = func() { b.v = b.v + 10 }\n\tlet h = g\n\tplain(b, h)\n}\n\nfunc Main(argc int) string {\n\tlet mut x = Box{v: argc, log: \"\"}\n\tstored(&x)\n\t\"\\(x.v)\"\n}\n") == "refused: closure: a frame nb2 cannot prove non-escaping captures b, written after the capture (types.md, Function values 3)"
+	assert closuresRunIn("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc site(body func(), at CallSite) {\n\tlet _ = at\n\tbody()\n}\n\nfunc viaSite(b mut Box) {\n\tsite() {\n\t\tb.v = b.v + 1\n\t}\n\tb.v = b.v * 2\n}\n\nfunc Main(argc int) string {\n\tlet mut x = Box{v: argc, log: \"\"}\n\tviaSite(&x)\n\t\"\\(x.v)\"\n}\n", prelude) == "refused: call: 1 arguments for 2 parameters"
+	assert closuresRunIn("type Frame { n int }\n\ntype Style { gap int }\n\nfunc Plain() Style { Style{gap: 0} }\n\nfunc Column(f mut Frame, style Style, body func(), at CallSite) {\n\tlet _ = at\n\tf.n = f.n + style.gap + 1\n\tbody()\n}\n\nfunc count(f mut Frame, n int) { f.n = f.n + n }\n\nfunc countView(f mut Frame, n int) {\n\tColumn(f, Plain()) {\n\t\tcount(f, n)\n\t}\n}\n\nfunc Main(argc int) string {\n\tlet mut f = Frame{n: 0}\n\tcountView(&f, argc)\n\t\"\\(f.n)\"\n}\n", prelude) == "refused: closure: f is passed mutably to the call whose literal or block captures it, and nb2 copies a mut argument in and out (types.md, Function values 3)"
+	true
+}
+
+// closuresStayWant is what the law's first program prints from m: Go's
+// run of viaBlock, viaLit and nested on Box{v: m}.
+func closuresStayWant(m int) string {
+	let mut v = m
+	let mut log = ""
+	for _ in 0..2 {
+		log = log + "\(v),"
+		v = v*2 + 1
+	}
+	v = v + 100
+	v = v + 7
+	log = log + "\(v);"
+	for _ in 0..2 {
+		v = v + 2
+		log = log + "\(v)."
+	}
+	"\(v) \(log)"
+}
+
+// guard is what captureGuard's walk of a body found: its literals and
+// trailing blocks (trail: the call of each block), each node's parent,
+// the literals an immutable single-name let binds (frames: the literal
+// to the name's key), each binding's uses by name, and the let mut names.
+type guard {
+	lits   []dense.ID[syntax.Node],
+	up     Map[int, dense.ID[syntax.Node]],
+	trail  Map[int, dense.ID[syntax.Node]],
+	frames Map[int, int],
+	uses   Map[int, []dense.ID[syntax.Node]],
+	muts   Map[int, bool],
+}
+
+// noteLet records the let vd in g: its names when it is a let mut, its
+// literal when it binds one name to one, without mut.
+func noteLet(pb mut Pb, fb mut Fb, g mut guard, vd syntax.VarDecl) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let vs = match syntax.ViewOf(tr, vd.Spec) {
+	case syntax.VarSpec as v:
+		v
+	case _:
+		return
+	}
+	if vd.Mut >= 0 {
+		for i in 0..syntax.Len(vs.Names) {
+			g.muts = g.muts.Put(try pnodeIx(pb, fb, syntax.Item(tr, vs.Names, i)), true)
+		}
+		return
+	}
+	if syntax.Len(vs.Names) != 1 {
+		return
+	}
+	match dense.Unpack(vs.Value) {
+	case option.Some as v:
+		let lit = try unparen(pb, fb, v.Value)
+		if syntax.KindOf(tr, lit) == syntax.KFuncLit {
+			g.frames = g.frames.Put(try pnodeIx(pb, fb, lit), try pnodeIx(pb, fb, syntax.Item(tr, vs.Names, 0)))
+		}
+	case option.None:
+	}
+}
+
+// closuresNotLentToItsCall refuses the capture of the binding k (the
+// name x) by the literal l when a call around l also passes k as a mut
+// argument (ckeys, beside their calls ccalls): nb2 copies a mut argument
+// in and out (interp writeBack), so the callee's copy and the literal's
+// slot would part, where Go's callback and callee write one place.
+func closuresNotLentToItsCall(pb mut Pb, fb mut Fb, ckeys []int, ccalls []dense.ID[syntax.Node], l dense.ID[syntax.Node], x dense.ID[syntax.Node], k int) fails Refused {
+	for j, ck in ckeys {
+		if ck == k && (try within(pb, fb, l, ccalls[j])) {
+			fail refuse("closure: \(try text(pb, fb, x)) is passed mutably to the call whose literal or block captures it, and nb2 copies a mut argument in and out (types.md, Function values 3)")
+		}
+	}
+}
+
+// shareSlot admits the capture of the binding k (declared at the position
+// at, -1 for the enclosing frame's) by the literal l, the name x, which a
+// write follows: k is shared through its slot, or the body is refused.
+func shareSlot(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node], x dense.ID[syntax.Node], k int, at int) fails Refused {
+	for o in g.lits {
+		let os = syntax.NodePos(try parsedOf(pb, fb), o)
+		let oe = syntax.NodeEnd(try parsedOf(pb, fb), o)
+		if os <= syntax.NodePos(try parsedOf(pb, fb), l) && syntax.NodeEnd(try parsedOf(pb, fb), l) <= oe && !(os <= at && at < oe) && fb.stays.Get(try pnodeIx(pb, fb, o)) == option.None {
+			fail refuse("closure: a frame nb2 cannot prove non-escaping captures \(try text(pb, fb, x)), written after the capture (types.md, Function values 3)")
+		}
+	}
+	if at == -1 && fb.refs.Get(k) != option.None {
+		return
+	}
+	if at >= 0 && g.muts.Get(k) != option.None {
+		fb.pins = fb.pins.Put(k, true)
+		return
+	}
+	if at == -1 {
+		match fb.vars.Get(k) {
+		case option.Some as p:
+			if fb.muts.Get(p.Value) != option.None {
+				shareParam(pb, fb, k, p.Value)
+				return
+			}
+		case option.None:
+		}
+	}
+	fail refuse("closure: captured local \(try text(pb, fb, x)) is written after its capture, and only a let mut name or a mut parameter has a slot to share")
+}
+
+// litStays is whether the literal l (or trailing block) cannot outlive
+// the frame (types.md, Function values 2): it is called where it stands,
+// passed for a parameter of a function type that is not own, or bound by
+// a let whose every use is one of those, in no literal that escapes.
+func litStays(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node]) bool fails Refused {
+	match g.trail.Get((try pnodeIx(pb, fb, l))) {
+	case option.Some as c:
+		let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, c.Value))
+		let sg = (try typedOf(pb, fb)).T.Calls[ix-1].Callee.Sig
+		let s = (try typedOf(pb, fb)).S
+		if store.KindOfType(s, sg) != store.KSig {
+			return false
+		}
+		let ops = store.OperandsOf(s, sg)
+		// The block fills the last parameter, or the one before a hidden
+		// final CallSite (types.md, Call sites 4).
+		let np = ops.Len() - 3
+		let bi = if np >= 2 && closuresIsCallSite((try typedOf(pb, fb)), ops[np-1]) { np - 2 } else { np - 1 }
+		return bi >= 0 && store.KindOfType(s, ops[bi]) == store.KSig
+	case option.None:
+	}
+	match g.frames.Get(try pnodeIx(pb, fb, l)) {
+	case option.Some as k:
+		let us = match g.uses.Get(k.Value) {
+		case option.Some as u:
+			u.Value
+		case option.None:
+			[]dense.ID[syntax.Node]{}
+		}
+		for u in us {
+			if !(try useStays(pb, fb, g, u)) {
+				return false
+			}
+			for o in g.lits {
+				if o != l && (try within(pb, fb, u, o)) && !(try within(pb, fb, l, o)) && !(try litStays(pb, fb, g, o)) {
+					return false
+				}
+			}
+		}
+		return true
+	case option.None:
+	}
+	(try useStays(pb, fb, g, l))
+}
+
+// closuresIsCallSite is whether t (in d's pool) is the prelude's CallSite,
+// as the checker reads it (compiler/check/expr, isCallSite).
+func closuresIsCallSite(d load.Typed, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(d.S, t) != store.KForeign {
+		return false
+	}
+	let f = d.K.Foreign[store.ArgOf(d.S, t)]
+	f.Name == "CallSite" && f.Path == "prelude"
+}
+
+// within is whether the node x lies inside the node o.
+func within(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], o dense.ID[syntax.Node]) bool fails Refused {
+	syntax.NodePos(try parsedOf(pb, fb), o) <= syntax.NodePos(try parsedOf(pb, fb), x) && syntax.NodeEnd(try parsedOf(pb, fb), x) <= syntax.NodeEnd(try parsedOf(pb, fb), o)
+}
+
+// useStays is whether the value at x is called where it stands or passed
+// for a parameter of a function type that is not own.
+func useStays(pb mut Pb, fb mut Fb, g guard, x dense.ID[syntax.Node]) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut at = x
+	let mut p = match g.up.Get(try pnodeIx(pb, fb, at)) {
+	case option.Some as u:
+		u.Value
+	case option.None:
+		return false
+	}
+	for syntax.KindOf(tr, p) == syntax.KParenExpr {
+		at = p
+		p = match g.up.Get(try pnodeIx(pb, fb, p)) {
+		case option.Some as u:
+			u.Value
+		case option.None:
+			return false
+		}
+	}
+	let ce = match syntax.ViewOf(tr, p) {
+	case syntax.CallExpr as c:
+		c
+	case _:
+		return false
+	}
+	if ce.Fun == at {
+		return true
+	}
+	let mut i = -1
+	for j in 0..syntax.Len(ce.Args) {
+		if syntax.Item(tr, ce.Args, j) == at {
+			i = j
+		}
+	}
+	if i < 0 {
+		return false
+	}
+	let s = (try typedOf(pb, fb)).S
+	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, p))
+	let sg = if ix > 0 {
+		let to = (try typedOf(pb, fb)).T.Calls[ix-1]
+		if to.Recv {
+			i = i + 1
+		}
+		to.Callee.Sig
+	} else {
+		match try checkedType(pb, fb, ce.Fun) {
+		case option.Some as t:
+			// A value of a function type another package names
+			// (collections.Seq[int]): its declared signature there.
+			let fs = foreignSig(pb, fb, t.Value) catch { case Refused: return false }
+			match fs {
+			case option.Some as f:
+				return funcParam(f.Value.s, f.Value.t, i)
+			case option.None:
+			}
+			sigOf(s, (try typedOf(pb, fb)).K, t.Value) catch {
+			case Refused:
+				return false
+			}
+		case option.None:
+			return false
+		}
+	}
+	funcParam(s, sg, i)
+}
+
+// funcParam is whether the parameter i of the signature sg (in the pool
+// s) is of a function type that is not own: a literal passed for it stays
+// (types.md, Function values 2).
+func funcParam(s store.Store, sg dense.ID[store.TKey], i int) bool {
+	if store.KindOfType(s, sg) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, sg)
+	i < ops.Len()-3 && store.KindOfType(s, ops[i]) == store.KSig
+}
+
+// sigIn is a signature t in the pool s.
+type sigIn { s store.Store, t dense.ID[store.TKey] }
+
+// foreignSig is the declared signature of the function type t (of fb's
+// pool) that a type declaration names (collections.Seq[int], or this
+// package's own Seq[int]), in the declaring package's pool; none for any
+// other type. callSig reads this package's instance the same way.
+func foreignSig(pb mut Pb, fb mut Fb, t dense.ID[store.TKey]) option.Option[sigIn] fails Refused {
+	let k = store.KindOfType((try typedOf(pb, fb)).S, t)
+	if k != store.KForeign && k != store.KInstance {
+		return option.None
+	}
+	let (path, name, _) = instanceOf(pb, fb.pkg, (try typedOf(pb, fb)), t)
+	if name == "" {
+		return option.None
+	}
+	let dep = try pkgIndex(pb, path)
+	match try declaredUnder(pb, dep, name) {
+	case option.Some as u:
+		option.Some{sigIn{s: (try typedAt(pb, dep)).S, t: u.Value}}
+	case option.None:
+		option.None
+	}
+}
+
+// closureLoopSrc is the law's program at loop counter n: a local value of
+// this package's own generic function type that calls its argument until
+// it answers false, handed a literal that reads the counter k the loop
+// writes after the call, and a loop whose literal is stored in a local
+// frame and read after k moved. Each counts its calls or reads into one
+// int, ten per step, so Main's string holds both.
+func closureLoopSrc(n int) string {
+	return "type Seq[T own] func(yield func(v T) bool)\n\nfunc fromSlice[T](xs []T) Seq[T] {\n\tSeq[T](func(yield func(v T) bool) {\n\t\tfor x in xs {\n\t\t\tif !yield(x) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\nfunc stops(n int) int {\n\tlet s = fromSlice([]int{1, 2, 3})\n\tlet mut k = 1\n\tlet mut h = 0\n\tfor k <= n+1 {\n\t\tlet mut c = 0\n\t\ts(func(v int) bool {\n\t\t\tlet _ = v\n\t\t\tc = c + 1\n\t\t\tc < k\n\t\t})\n\t\th = h*10 + c\n\t\tk = k + 1\n\t}\n\th\n}\n\nfunc late(n int) int {\n\tlet mut k = 0\n\tlet mut h = 0\n\tfor k < n {\n\t\tlet f = func(v int) bool {\n\t\t\tlet _ = v\n\t\t\th = h*10 + k\n\t\t\ttrue\n\t\t}\n\t\tk = k + 1\n\t\tlet _ = f(0)\n\t}\n\th\n}\n\nfunc Main(argc int) string {\n\tlet _ = argc\n\t\"\\(stops(\(n)));\\(late(\(n)))\"\n}\n"
+}
+
+// closureLoopWant is what closureLoopSrc(n) prints: per counter k from 1
+// to n+1 the calls the literal makes, k until the three elements run out
+// and three after; then the values the stored literal reads, 1 to n, the
+// counter at each call, each list read as an int ten per step.
+func closureLoopWant(n int) string {
+	let mut sh = 0
+	let mut k = 1
+	for k <= n+1 {
+		sh = sh*10 + (if k < 3 { k } else { 3 })
+		k = k + 1
+	}
+	let mut lh = 0
+	let mut j = 1
+	for j <= n {
+		lh = lh*10 + j
+		j = j + 1
+	}
+	"\(sh);\(lh)"
+}
+
+// closureLoopRun is what Main of src gives on the interpreter, its SSA
+// verified; a refusal or a failed run named instead.
+func closureLoopRun(src string) string { closuresRunIn(src, "") }
+
+// closuresRunIn is closureLoopRun under a std root holding prelude as
+// its prelude.ergo; prelude "" is no std root.
+func closuresRunIn(src string, prelude string) string {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		return "fs: mkdir"
+	}
+	let std = if prelude == "" { "" } else { "/std" }
+	if prelude != "" {
+		mem.MkdirAll("/std") catch {
+		case fs.Denied, fs.Failed:
+			return "fs: mkdir std"
+		}
+		mem.WriteFile("/std/builtin.ergo", "") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return "fs: builtin.ergo"
+		}
+		mem.WriteFile("/std/prelude.ergo", prelude) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return "fs: prelude.ergo"
+		}
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return "fs: ergo.mod"
+	}
+	mem.WriteFile("/m/p.ergo", src) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return "fs: p.ergo"
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			return "discover"
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", std, false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			return "check: loaded"
+		}
+		if !r.Checked {
+			return "check: " + r.Diagnostics[0].Message
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return "refused: " + rf.Why
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return "verify: " + errs[0]
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return "run: " + res.Msg
+		}
+		res.V.S
+	}
+}
+
+// ClosureReadingALoopCounterSeesEachValue: a literal handed to a local
+// value of this package's generic function type Seq[int] (its yield
+// parameter is not own, so the literal stays) captures the loop counter
+// k, which the loop writes after the call: nb2 shares k's slot, so each
+// iteration's literal reads k when the Seq calls it. A literal stored in
+// a local frame and called after k moved reads the new k, Go's variable,
+// where a by-value capture would read it stale. 2026-12-10: useStays
+// proved a literal stayed only for another package's declared function
+// type, so this package's Seq[int] was no proof and captureGuard refused
+// ("a frame nb2 cannot prove non-escaping captures k, written after the
+// capture") for std/collections' FromSliceStops, SeqMapStops and
+// SeqThenStops.
+law ClosureReadingALoopCounterSeesEachValue(n int) {
+	let m = (n%3+3)%3 + 1
+	assert closureLoopRun(closureLoopSrc(m)) == closureLoopWant(m)
+	true
+}
+
+// loopAround is whether one of loops holds both the positions lit and
+// w but not decl (a local declared in the loop is new each iteration;
+// decl -1 is a parameter's).
+func loopAround(pb mut Pb, fb mut Fb, loops []dense.ID[syntax.Node], lit int, w int, decl int) bool fails Refused {
+	for lp in loops {
+		let s = syntax.NodePos(try parsedOf(pb, fb), lp)
+		let e = syntax.NodeEnd(try parsedOf(pb, fb), lp)
+		if s <= lit && lit < e && s <= w && w < e && !(s <= decl && decl < e) {
+			return true
+		}
+	}
+	false
+}
+
+// placeRoots is the bindings (keys of fb.vars) the places x writes are
+// rooted at: a name, or a field, index, deref or & of one, or each item
+// of a tuple of places.
+func placeRoots(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) []int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, x) {
+	case syntax.Name:
+		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, x)) {
+		case bind.Declared as dc:
+			[]int{dense.Index(dc.At)}
+		case _:
+			[]int{}
+		}
+	case syntax.SelectorExpr as se:
+		try placeRoots(pb, fb, se.X)
+	case syntax.IndexExpr as ie:
+		try placeRoots(pb, fb, ie.X)
+	case syntax.ParenExpr as pe:
+		try placeRoots(pb, fb, pe.X)
+	case syntax.StarExpr as sx:
+		try placeRoots(pb, fb, sx.X)
+	case syntax.UnaryExpr as u:
+		if u.Op >= 0 && syntax.TokKind(try parsedOf(pb, fb), u.Op) == syntax.And { try placeRoots(pb, fb, u.X) } else { []int{} }
+	case syntax.TupleExpr as te:
+		let mut out = []int{}
+		for i in 0..syntax.Len(te.Elts) {
+			out = out.Concat(try placeRoots(pb, fb, syntax.Item(tr, te.Elts, i)))
+		}
+		out
+	case _:
+		[]int{}
+	}
+}
+
+// mutArgRoots is the bindings the resolved call n passes to a mut
+// parameter (its receiver included), which the call writes back.
+func mutArgRoots(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) []int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, n))
+	if ix == 0 {
+		return []int{}
+	}
+	let to = (try typedOf(pb, fb)).T.Calls[ix-1]
+	let s = (try typedOf(pb, fb)).S
+	if store.KindOfType(s, to.Callee.Sig) != store.KSig {
+		return []int{}
+	}
+	let ops = store.OperandsOf(s, to.Callee.Sig)
+	let mut args = []dense.ID[syntax.Node]{}
+	if to.Recv {
+		match syntax.ViewOf(tr, ce.Fun) {
+		case syntax.SelectorExpr as se:
+			args = args.Append(se.X)
+		case _:
+		}
+	}
+	for i in 0..syntax.Len(ce.Args) {
+		args = args.Append(syntax.Item(tr, ce.Args, i))
+	}
+	let mut out = []int{}
+	for i, a in args {
+		if i+3 <= ops.Len()-1 && store.KindOfType(s, ops[i]) == store.KPointer {
+			out = out.Concat(try placeRoots(pb, fb, a))
+		}
+	}
+	out
+}
+
+// callValue calls the function value f (of the checker's type sig) with
+// the arguments argNodes: through the closure, its failures to the call's
+// try or catch.
+func callValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, sig dense.ID[store.TKey], argNodes []dense.ID[syntax.Node]) int fails Refused {
+	try callSig(pb, fb, n, f, "", fb.pkg, sig, fb.subst, argNodes)
+}
+
+// callSig is callValue with sig in the pool of package at, its type
+// parameters standing for sub; with op set, f is an interface value and
+// the call is of its operation op (OIfaceCall).
+func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at int, sig dense.ID[store.TKey], sub []int, argNodes []dense.ID[syntax.Node]) int fails Refused {
+	let td = if at == fb.pkg { (try typedOf(pb, fb)) } else { try typedAt(pb, at) }
+	let s = td.S
+	// A function type a declaration names (lib.Mapper, collections.Seq, or
+	// this package's own Seq) is its declared signature in that package's
+	// pool, its parameters standing for the instance's arguments. This
+	// package's instance takes this path too: substituting the declaration's
+	// parameters at the instance's arguments interns, which declaredUnder
+	// saves, and sigOf refuses a store that grew under it.
+	let k = store.KindOfType(s, sig)
+	if k == store.KForeign || k == store.KInstance {
+		let (path, name, targs) = instanceOf(pb, at, td, sig)
+		let dep = if name == "" { fb.pkg } else { try pkgIndex(pb, path) }
+		match try declaredUnder(pb, dep, name) {
+		case option.Some as u:
+			// A declaration whose underlying is no signature (an alias)
+			// keeps sigOf's own reading of its named type.
+			if store.KindOfType((try typedAt(pb, dep)).S, u.Value) == store.KSig {
+				let mut args = []int{}
+				for a in targs {
+					args = args.Append(try typeIn(pb, at, a, sub))
+				}
+				return try callSig(pb, fb, n, f, op, dep, u.Value, args, argNodes)
+			}
+		case option.None:
+		}
+	}
+	let sg = try sigOf(s, td.K, sig)
+	let ops = store.OperandsOf(s, sg)
+	let np = ops.Len() - 3
+	if at != fb.pkg && !emptyRow(s, ops[np+2]) {
+		return refuse("call: a function value of another package's type that needs capabilities")
+	}
+	if np != argNodes.Len() {
+		return refuse("call: \(argNodes.Len()) arguments for \(np) parameters")
+	}
+	let mark = fb.backs.Len()
+	let mut byRef = false
+	let mut args = []int{}
+	for i, an in argNodes {
+		if op == "" && store.KindOfType(s, ops[i]) == store.KPointer {
+			let pt = try sigParam(pb, at, s, ops[i], sub)
+			args = args.Append(try refArg(pb, fb, an, pb.tab.Types[pt].Elem))
+			byRef = true
+			continue
+		}
+		let pt = try typeIn(pb, at, ops[i], sub)
+		args = args.Append(try exprTo(pb, fb, an, pt))
+	}
+	args = args.Concat(try capArgs(pb, fb, ops[np+2], []dense.ID[store.TKey]{}))
+	let rt = try typeIn(pb, at, ops[np], sub)
+	let failset = try failsOf(pb, at, ops[np+1], sub)
+	let d = newLocal(fb, rt)
+	if op != "" {
+		try callOp(pb, pb.tab.Types[fb.locals[f]].Key+"\t"+op)
+	}
+	let i = if op == "" { mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: args} } else { mir.Ins{..ins(mir.OIfaceCall, d, f, -1, -1), Xs: args, S: op} }
+	try fallibleCall(pb, fb, n, i, failset, if byRef { mark } else { fb.backs.Len() })
+	d
+}
+
+// funcValue is the function fi of package pkg as a value of type t: a
+// reference to it (OFuncRef); when t takes a mut parameter as a ref
+// (sigParam), a reference to an adapter that reads each such ref into a
+// local, calls fi with the local as its mut argument, and stores the
+// local back through the ref at both exits of the call.
+func funcValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], pkg int, fi int, t int) int fails Refused {
+	let r = try funcRef(pb, pkg, fi, []int{})
+	let ft = pb.tab.Types[t]
+	let d = newLocal(fb, t)
+	if ft.Kind != mir.KFunc || !takesRef(pb, ft) {
+		emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
+		return d
+	}
+	let key = "nb2.mutval[" + pb.keys[r] + "]"
+	let a = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let cd = try typedAt(pb, pkg)
+		let ops = store.OperandsOf(cd.S, cd.K.Fns[fi].Sig)
+		if !emptyRow(cd.S, ops[ops.Len()-1]) {
+			return refuse("closure: a function value whose function has a mut parameter and a capability row")
+		}
+		let np = ft.Params.Len()
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+		af.pos = fb.pos
+		let mut xs = []int{}
+		for p in ft.Params {
+			xs = xs.Append(newLocal(&af, p))
+		}
+		let mut args = []int{}
+		for j, p in ft.Params {
+			if pb.tab.Types[p].Kind != mir.KRef {
+				args = args.Append(xs[j])
+				continue
+			}
+			let v = newLocal(&af, pb.tab.Types[p].Elem)
+			emit(&af, ins(mir.ORefLoad, v, xs[j], -1, -1))
+			af.backs = af.backs.Append(back{into: xs[j], from: v, field: -1, index: refBack})
+			args = args.Append(v)
+		}
+		af.result = ft.Elem
+		af.failset = ft.Variants
+		let v = newLocal(&af, ft.Elem)
+		try fallibleCall(pb, &af, n, mir.Ins{..ins(mir.OCall, v, r, -1, -1), Xs: args}, ft.Variants, 0)
+		emit(&af, ins(mir.ORet, -1, if ft.Elem == mir.TUnit { -1 } else { v }, -1, -1))
+		let mut muts = []bool{}
+		for _ in 0..np {
+			muts = muts.Append(false)
+		}
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ft.Elem, ft.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	emit(fb, ins(mir.OFuncRef, d, a, -1, -1))
+	d
+}
+
+// takesRef is whether the function type ft takes a parameter by ref (a
+// mut parameter, sigParam).
+func takesRef(pb mut Pb, ft mir.Type) bool {
+	for p in ft.Params {
+		if pb.tab.Types[p].Kind == mir.KRef {
+			return true
+		}
+	}
+	false
+}
+
+// refArg is the ref a call through a function value passes for the mut
+// argument an (a place of type t): the place's value in a slot of its
+// own, which the callee reads and writes through, read back into the place
+// at both exits of the call (a loadBack, then the place's own backs).
+// The place is the callee's alone while the call runs (types.md, Borrows
+// 2), so the slot is the place, as Go's pointer is.
+func refArg(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node], t int) int fails Refused {
+	let v = try mutPlace(pb, fb, an)
+	let r = pinnedSlot(pb, fb, t)
+	emit(fb, ins(mir.ORefStore, -1, r, v, -1))
+	fb.backs = fb.backs.Append(back{into: v, from: r, field: -1, index: loadBack})
+	r
+}
+
+// valueCall is the call n of a value: its callee expression lowered, then
+// called through (callValue).
+func valueCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let sig = match try checkedType(pb, fb, ce.Fun) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		return refuse("untyped: the checker left a \(try kindName(pb, fb, ce.Fun)) untyped")
+	}
+	let f = try lowerExpr(pb, fb, ce.Fun, -1)
+	let mut argNodes = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.Len(ce.Args) {
+		argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
+	}
+	try callValue(pb, fb, n, f, sig, argNodes)
+}
+
+// shareParam gives the mut parameter of key k (its local p) a slot, as
+// bindVar does a pinned let mut: the parameter's value is stored in the
+// slot before the body, the name reads and writes it through its ref, and
+// each exit reads the slot back into p (mutsBack), the value a mut
+// parameter writes back to its caller's place.
+func shareParam(pb mut Pb, fb mut Fb, k int, p int) {
+	let t = fb.locals[p]
+	let slot = newLocal(fb, t)
+	let r = newLocal(fb, mir.RefOf(&pb.tab, t))
+	emit(fb, ins(mir.OLocalRef, r, slot, -1, -1))
+	emit(fb, ins(mir.ORefStore, -1, r, p, -1))
+	fb.vars = fb.vars.Put(k, r)
+	fb.refs = fb.refs.Put(k, t)
+	fb.mutSlots = fb.mutSlots.Put(p, r)
+}
+
+// mutsBack reads each shared mut parameter's slot back into the parameter
+// before each return and failure exit of fb's code (shareParam).
+func mutsBack(fb mut Fb) {
+	if fb.mutSlots.Len() == 0 {
+		return
+	}
+	let mut ps = []int{}
+	for p, _ in fb.mutSlots {
+		ps = ps.Append(p)
+	}
+	ps = slices.Sort(ps)
+	let mut out = []mir.Ins{}
+	for x in fb.code {
+		if x.Op == mir.ORet || x.Op == mir.OFail {
+			for p in ps {
+				match fb.mutSlots.Get(p) {
+				case option.Some as r:
+					out = out.Append(ins(mir.ORefLoad, p, r.Value, -1, -1))
+				case option.None:
+				}
+			}
+		}
+		out = out.Append(x)
+	}
+	fb.code = out
+}

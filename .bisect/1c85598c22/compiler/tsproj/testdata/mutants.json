@@ -1,0 +1,53 @@
+{
+  "about": "compiler/tsproj: the Ergo twin of internal/tsproj/project.go and mapper.go; Project walks a checked package (Package) and emits the TypeScript wire schemas, and mapper.ergo frames the content mapper's messages. Its laws kill the rows below; new-code rows are judged fresh.",
+  "mutants": [
+    {
+      "name": "tsproj-project-emits-unexported",
+      "origin": "SELFHOST-TSMAP-MAPS-A-TS-PROJECT-P1",
+      "file": "compiler/tsproj/project.ergo",
+      "decl": "public",
+      "from": "\tutf8.IsUpper(dec.Rune)\n",
+      "to": "\t!utf8.IsUpper(dec.Rune)\n",
+      "rule": "Project declares exported named types only: public() negated emits the unexported records and drops the exported ones, so ProjectDeclaresEachExportedTypeOnce fails.",
+      "killers": [
+        "compiler/tsproj:law:ProjectDeclaresEachExportedTypeOnce"
+      ]
+    },
+    {
+      "name": "tsproj-mapper-duplicate-length-accepted",
+      "origin": "SELFHOST-TSMAP-MAPS-A-TS-PROJECT-P2",
+      "file": "compiler/tsproj/mapper.ergo",
+      "decl": "readFrame",
+      "from": "\t\t\t\tif length != -1 {\n",
+      "to": "\t\t\t\tif length < -1 {\n",
+      "rule": "readFrame refuses a second Content-Length header: accepting it lets the second length override the first, so MapperFrameRoundTrips' duplicate case no longer fails with Go's message.",
+      "killers": [
+        "compiler/tsproj:law:MapperFrameRoundTrips"
+      ]
+    },
+    {
+      "name": "tsproj-transform-reads-workdir-for-absolute",
+      "origin": "COMPILER-TSPROJ-MAPPER-USES-STD-FILEPATH",
+      "file": "compiler/tsproj/mapper.ergo",
+      "decl": "Transform",
+      "from": "\tlet slash = if filepath.IsAbs(fileName) {\n",
+      "to": "\tlet slash = if false {\n",
+      "rule": "Transform resolves an absolute file name without the working directory, as Go's filepath.Abs: always joining it to Getwd makes an absolute name fail where the working directory is gone, so TransformOfAnAbsoluteNameReadsNoWorkdir fails.",
+      "killers": [
+        "compiler/tsproj:law:TransformOfAnAbsoluteNameReadsNoWorkdir"
+      ]
+    },
+    {
+      "name": "tsproj-serve-accepts-transform-before-open-project",
+      "origin": "ERGO-TSMAP-STDIO-SERVES-CONTENT-MAPPER-FRAMES r1",
+      "file": "compiler/tsproj/serve.ergo",
+      "decl": "Serve",
+      "from": "\t\t\tif encoding == \"\" || !serveIsOpen(projects, handle) {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "Serve refuses transform before initialize and for a project handle that was never opened or was closed, as Go's Serve fails the process; serving it instead makes ServeNegotiatesEncodingAndTransformsOverlayFrame's refused cases return a result.",
+      "killers": [
+        "compiler/tsproj:law:ServeNegotiatesEncodingAndTransformsOverlayFrame"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1240 @@
+import compiler/check/modcheck
+import compiler/contentmap
+import compiler/nativert
+import compiler/nb2
+import compiler/nb2/mir
+import compiler/objfmt
+import embed
+import exec
+import fs
+import os
+import strings
+
+let ifaceTestdataSrc = embed.File[string]("testdata/iface.ergo")
+
+let onIfaceCompileHost = context needs os.TestAmbient {
+	fs.Files:          fs.NewTestHost(),
+	fs.Writes:         fs.NewTestHost(),
+	exec.Runner:       exec.NewTestHost(),
+	os.Self:           os.NewTestHost(),
+	modcheck.Expander: contentmap.Expanding,
+}
+
+func mkIfaceType(t mut mir.Table, name string, ops []mir.Field) int {
+	mir.Intern(t, mir.Type{Kind: mir.KCap, Name: name, Size: 16, Align: 8, Width: 0, Fields: ops, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:t." + name})
+}
+
+func mkTestEmptyFunc(name string, locals []int) mir.Func {
+	mir.NewFunc(name, 0, locals, mir.TInt, []int{}, []mir.Ins{}, 0)
+}
+
+// EmitIfaceTestdataCompilesAndRunsNatively compiles compiler/nb2/emit/testdata/iface.ergo
+// through compiler/check -> fromcheck -> MIR (verifying OIfaceMake=242 and OIfaceCall=245
+// for both 8-byte Base and 16-byte Pair capability providers), emits natively via
+// unmodified executableWithRuntime + nativert, and proves native output agrees with interp (42).
+test EmitIfaceTestdataCompilesAndRunsNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onIfaceCompileHost {
+		try fs.Writes.MkdirAll("ifaceprog")
+		try fs.Writes.WriteFile("ifaceprog/ergo.mod", "module prog\n")
+		try fs.Writes.WriteFile("ifaceprog/prog.ergo", ifaceTestdataSrc)
+		let prog = try nb2.Compile("ifaceprog", "", []string{"."}, "prog", "Main")
+		let mut sawMake = false
+		let mut sawCall = false
+		for f in prog.Funcs {
+			for ins in f.Code {
+				if ins.Op == mir.OIfaceMake {
+					sawMake = true
+				}
+				if ins.Op == mir.OIfaceCall {
+					sawCall = true
+				}
+			}
+		}
+		assert sawMake && sawCall
+		let want = interpObs(prog)
+		assert want == "int:42"
+		let rt = try nativert.CompileRuntime()
+		let (st, out, err) = try runNativeRt("iface_testdata", prog, rt)
+		assert nativeObs(st, out, err, false) == want
+	}
+}
+
+// EmitIfaceMultiInterfaceProviderRunsNatively proves one concrete counted
+// type (HostBox holding a heap string) can be boxed into two distinct
+// interfaces (Reader and Writer) in the same object: both interfaces
+// dispatch their own methods natively, OIfaceIs matches HostBox on both
+// (even on the cloned descriptor), and dropping both frees all heap
+// blocks (live_blocks == 0).
+test EmitIfaceMultiInterfaceProviderRunsNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	// Part 1: full nb2.Compile end-to-end with one concrete type providing two capabilities.
+	let src = "type Reader {\n" +
+		"\tRead(x int) int,\n" +
+		"}\n" +
+		"type Writer {\n" +
+		"\tWrite(x int) int,\n" +
+		"}\n" +
+		"type HostBox { Tag string, Bias int } implements Reader, Writer\n" +
+		"func Read(h HostBox, x int) int { h.Bias + x }\n" +
+		"func Write(h HostBox, x int) int { h.Bias * 10 + x }\n" +
+		"func both(x int) int needs Reader | Writer {\n" +
+		"\tReader.Read(x) + Writer.Write(x + 1)\n" +
+		"}\n" +
+		"func Main(argc int) int {\n" +
+		"\tlet h = HostBox{Tag: \"host\" + \":ok\", Bias: 7}\n" +
+		"\twith context { Reader: h, Writer: h } { both(argc + 2) }\n" +
+		"}\n"
+	with onIfaceCompileHost {
+		try fs.Writes.MkdirAll("ifacemulti")
+		try fs.Writes.WriteFile("ifacemulti/ergo.mod", "module prog\n")
+		try fs.Writes.WriteFile("ifacemulti/prog.ergo", src)
+		let prog = try nb2.Compile("ifacemulti", "", []string{"."}, "prog", "Main")
+		let want = interpObs(prog)
+		let rt = try nativert.CompileRuntime()
+		let (st, out, err) = try runNativeRt("iface_multi_e2e", prog, rt)
+		assert nativeObs(st, out, err, false) == want
+		assert want == "int:84"
+	}
+
+	// Part 2: low-level RC & OIfaceIs check on the cloned descriptor (live_blocks == 0).
+	let mut t = mir.NewTable()
+	let hostT = mkRecType(&t, "HostRec", []mir.Field{
+		mir.Field{Name: "Tag", T: mir.TString, Off: 0},
+		mir.Field{Name: "Bias", T: mir.TInt, Off: 0},
+	})
+	let otherT = mkRecType(&t, "OtherRec", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+	let ifaceT = mkIfaceType(&t, "Cap", []mir.Field{})
+	let statsT = mkRecType(&t, "StatsBuf4", []mir.Field{
+		mir.Field{Name: "W0", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W1", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W2", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W3", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W4", T: mir.TInt, Off: 0},
+	})
+	// Locals: 0: host1, 1: host2, 2: if1, 3: if2, 4: is1, 5: is2, 6: isOther, 7: arg, 8: r1, 9: r2, 10: stats
+	let fMain = mkTestEmptyFunc("main", []int{hostT, hostT, ifaceT, ifaceT, mir.TBool, mir.TBool, mir.TBool, mir.TInt, mir.TInt, mir.TInt, statsT})
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(c.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
+	let r = c.regs
+
+	// Method 1: returns box.Bias + arg (Bias at offset 16)
+	let mut m1 = objfmt.NewAmd64Asm()
+	m1.Enter(uint32(16))
+	m1.Load(r.rets[0], r.args[0], 16, 8, true)
+	m1.Arith(objfmt.ArithAdd, r.rets[0], r.args[1])
+	m1.Leave(uint32(16))
+	let m1Sym = c.Obj.AddSym(objfmt.SymSpec{Name: "host_m1", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &m1, m1Sym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	// Method 2: returns box.Bias * arg (Bias at offset 16)
+	let mut m2 = objfmt.NewAmd64Asm()
+	m2.Enter(uint32(16))
+	m2.Load(r.rets[0], r.args[0], 16, 8, true)
+	m2.Arith(objfmt.ArithMul, r.rets[0], r.args[1])
+	m2.Leave(uint32(16))
+	let m2Sym = c.Obj.AddSym(objfmt.SymSpec{Name: "host_m2", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &m2, m2Sym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	c.fn = 0
+	let (hs, bs) = frameOf(c.P.Types, fMain)
+	c.homes = hs
+	let frame = uint32(bs)
+	c.shape = objfmt.FrameShape{Bytes: frame, Calls: true}
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(frame)
+	tdEmitAllocStr(&a, &c.Obj, r, rcLocalOff(c, 0), "alpha-tag")
+	a.MoveImm(r.tmps[0], uint64(7))
+	storeFrom(c, &a, 0, 16, r.tmps[0], 8)
+	tdEmitAllocStr(&a, &c.Obj, r, rcLocalOff(c, 1), "beta-tag")
+	a.MoveImm(r.tmps[0], uint64(9))
+	storeFrom(c, &a, 1, 16, r.tmps[0], 8)
+	EmitIfaceMake(&c, &a, 2, 0, []uint32{m1Sym}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitIfaceMake(&c, &a, 3, 1, []uint32{m2Sym}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	// Both if1 (canonical) and if2 (cloned) must match hostT and not otherT.
+	EmitIfaceIs(&c, &a, 4, 2, hostT) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 4, 1, frame, uint64(10))
+	EmitIfaceIs(&c, &a, 5, 3, hostT) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 5, 1, frame, uint64(11))
+	EmitIfaceIs(&c, &a, 6, 3, otherT) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	rcEmitAssertBoolLocal(c, &a, 6, 0, frame, uint64(12))
+	// Call m1 on if1 (7 + 4 = 11) and m2 on if2 (9 * 4 = 36).
+	a.MoveImm(r.tmps[0], uint64(4))
+	storeFrom(c, &a, 7, 0, r.tmps[0], 8)
+	EmitIfaceCall(&c, &a, 8, 2, 0, []int{7}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	loadTo(c, &a, r.tmps[0], 8, 0, 8, true)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 11, frame, uint64(13))
+	EmitIfaceCall(&c, &a, 9, 3, 0, []int{7}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	loadTo(c, &a, r.tmps[0], 9, 0, 8, true)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 36, frame, uint64(14))
+	// Drop both interfaces -> both heap strings and both boxes must be freed (0 live blocks).
+	EmitDrop(&c, &a, 2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 3) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	tdEmitCheckLiveZero(&a, &c.Obj, r, rcLocalOff(c, 10), frame, uint64(15))
+	a.MoveImm(r.rets[0], uint64(0))
+	a.Leave(frame)
+	let mainSym = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &a, mainSym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let objBytes = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onEmitHost {
+		let rt = try nativert.CompileRuntime()
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, objBytes}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("iface_multi_rc", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/iface_multi_rc", []string{}))
+		assert res.Status == 0
+	}
+}
+
+// EmitIfaceMirIsDataAndDropThroughFunc runs OIfaceMake (242), OIfaceIs (243),
+// OIfaceData (244) and ODrop (201) end-to-end through unmodified emitFunc /
+// executableWithRuntime and proves native execution agrees with interp.
+test EmitIfaceMirIsDataAndDropThroughFunc {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let aRec = mkRecType(&t, "BoxA", []mir.Field{mir.Field{Name: "V", T: mir.TInt, Off: 0}})
+	let bRec = mkRecType(&t, "BoxB", []mir.Field{mir.Field{Name: "V", T: mir.TInt, Off: 0}})
+	let anyT = mkIfaceType(&t, "AnyBox", []mir.Field{})
+	// Locals: 0: argc, 1: 77, 2: BoxA{77}, 3: iface, 4: isA, 5: isB, 6: unboxed, 7: val
+	let preCode = []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 77},
+		mir.Ins{..mkIns(mir.ORec, 2, -1, -1, -1), Xs: []int{1}},
+		mkIns(mir.OIfaceMake, 3, 2, -1, -1),
+		mir.Ins{..mkIns(mir.OIfaceIs, 4, 3, -1, -1), K: aRec},
+		mkIns(mir.OBranch, -1, 4, 0, 9),
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+		mir.Ins{..mkIns(mir.OIfaceIs, 5, 3, -1, -1), K: bRec},
+		mkIns(mir.OBranch, -1, 5, 9, 1),
+		mkIns(mir.OLabel, -1, 1, -1, -1),
+		mkIns(mir.OIfaceData, 6, 3, -1, -1),
+		mkIns(mir.OField, 7, 6, 0, -1),
+		mkIns(mir.ORet, -1, 7, -1, -1),
+		mkIns(mir.OLabel, -1, 9, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: -1},
+		mkIns(mir.ORet, -1, 7, -1, -1),
+	}
+	let postCode = []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 77},
+		mir.Ins{..mkIns(mir.ORec, 2, -1, -1, -1), Xs: []int{1}},
+		mkIns(mir.OIfaceMake, 3, 2, -1, -1),
+		mir.Ins{..mkIns(mir.OIfaceIs, 4, 3, -1, -1), K: aRec},
+		mkIns(mir.OBranch, -1, 4, 0, 9),
+		mkIns(mir.OLabel, -1, 0, -1, -1),
+		mir.Ins{..mkIns(mir.OIfaceIs, 5, 3, -1, -1), K: bRec},
+		mkIns(mir.OBranch, -1, 5, 9, 1),
+		mkIns(mir.OLabel, -1, 1, -1, -1),
+		mkIns(mir.OIfaceData, 6, 3, -1, -1),
+		mkIns(mir.OField, 7, 6, 0, -1),
+		mkIns(mir.ODrop, -1, 3, -1, -1),
+		mkIns(mir.ORet, -1, 7, -1, -1),
+		mkIns(mir.OLabel, -1, 9, -1, -1),
+		mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: -1},
+		mkIns(mir.ORet, -1, 7, -1, -1),
+	}
+	let fPre = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, aRec, anyT, mir.TBool, mir.TBool, aRec, mir.TInt}, mir.TInt, []int{}, preCode, 10), MutArgs: []bool{false}}
+	let fPost = mir.Func{..fPre, Code: postCode}
+	let pPre = mir.Program{Types: t, Funcs: []mir.Func{fPre}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let pPost = mir.Program{Types: t, Funcs: []mir.Func{fPost}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let want = interpObs(pPre)
+	with onEmitHost {
+		let rt = try nativert.CompileRuntime()
+		let (st, out, err) = try runNativeRt("iface_mir_ops", pPost, rt)
+		assert nativeObs(st, out, err, false) == want
+		assert want == "int:77"
+	}
+}
+
+// EmitIfaceCrossPackageIfacePkgLeakZero mirrors agree's ifacepkg:
+// Object A (prog/a) boxes Missing{Key int, Why string} (heap string) and
+// Odd{N int} into an interface using its own weak ErgoTypeDesc; Object B
+// (prog) matches via EmitIfaceIs against its own weak ErgoTypeDesc, unboxes
+// via EmitIfaceData, folds the exact result, and drops via EmitDrop with
+// ergo_alloc_stats().live_blocks == 0.
+test EmitIfaceCrossPackageIfacePkgLeakZero {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let missingT = mir.Intern(&t, mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "Missing",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "Key", T: mir.TInt, Off: 0}, mir.Field{Name: "Why", T: mir.TString, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "prog/a.Missing",
+	})
+	let oddT = mir.Intern(&t, mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "Odd",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "prog/a.Odd",
+	})
+	let ifaceT = mkIfaceType(&t, "FailIface", []mir.Field{})
+
+	let fBoxM = mkTestEmptyFunc("box_missing", []int{mir.TInt, missingT, ifaceT})
+	let fBoxO = mkTestEmptyFunc("box_odd", []int{mir.TInt, oddT, ifaceT})
+	let mut ca = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fBoxM, fBoxO}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	ca.defectAt = ca.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.a", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(ca.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
+
+	ca.fn = 0
+	let (hmA, bmA) = frameOf(ca.P.Types, fBoxM)
+	ca.homes = hmA
+	ca.shape = objfmt.FrameShape{Bytes: uint32(bmA), Calls: true}
+	let mut am = objfmt.NewAmd64Asm()
+	am.Enter(uint32(bmA))
+	storeFrom(ca, &am, 0, 0, ca.regs.args[0], 8)
+	loadTo(ca, &am, ca.regs.tmps[0], 0, 0, 8, false)
+	storeFrom(ca, &am, 1, 0, ca.regs.tmps[0], 8)
+	tdEmitAllocStr(&am, &ca.Obj, ca.regs, rcLocalOff(ca, 1)+8, "past-end")
+	EmitIfaceMake(&ca, &am, 2, 1, []uint32{}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	loadTo(ca, &am, ca.regs.rets[0], 2, 0, 8, false)
+	loadTo(ca, &am, ca.regs.rets[1], 2, 8, 8, false)
+	am.Leave(uint32(bmA))
+	let symBoxM = ca.Obj.AddSym(objfmt.SymSpec{Name: "pkg_a_box_missing", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&ca, &am, symBoxM) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	ca.fn = 1
+	let (hoA, boA) = frameOf(ca.P.Types, fBoxO)
+	ca.homes = hoA
+	ca.shape = objfmt.FrameShape{Bytes: uint32(boA), Calls: true}
+	let mut ao = objfmt.NewAmd64Asm()
+	ao.Enter(uint32(boA))
+	storeFrom(ca, &ao, 0, 0, ca.regs.args[0], 8)
+	loadTo(ca, &ao, ca.regs.tmps[0], 0, 0, 8, false)
+	storeFrom(ca, &ao, 1, 0, ca.regs.tmps[0], 8)
+	EmitIfaceMake(&ca, &ao, 2, 1, []uint32{}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	loadTo(ca, &ao, ca.regs.rets[0], 2, 0, 8, false)
+	loadTo(ca, &ao, ca.regs.rets[1], 2, 8, 8, false)
+	ao.Leave(uint32(boA))
+	let symBoxO = ca.Obj.AddSym(objfmt.SymSpec{Name: "pkg_a_box_odd", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&ca, &ao, symBoxO) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	let statsBuf = mkRecType(&t, "StatsBuf2", []mir.Field{
+		mir.Field{Name: "W0", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W1", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W2", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W3", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W4", T: mir.TInt, Off: 0},
+	})
+	let fMain = mkTestEmptyFunc("main", []int{ifaceT, mir.TBool, mir.TBool, missingT, oddT, mir.TInt, statsBuf})
+	let mut cb = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	cb.defectAt = cb.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect.b", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(cb.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
+	cb.fn = 0
+	let (hb, bb) = frameOf(cb.P.Types, fMain)
+	cb.homes = hb
+	let frameB = uint32(bb)
+	cb.shape = objfmt.FrameShape{Bytes: frameB, Calls: true}
+	let rb = cb.regs
+	let mut ab = objfmt.NewAmd64Asm()
+	ab.Enter(frameB)
+	ab.MoveImm(rb.tmps[0], uint64(0))
+	storeFrom(cb, &ab, 5, 0, rb.tmps[0], 8)
+
+	let calls = [](bool, int){(true, 4), (false, 9), (true, 5)}
+	for idx, item in calls {
+		let (wantM, arg) = item
+		ab.MoveImm(rb.args[0], uint64(arg))
+		ab.Call(cb.Obj.EnsureUndefSym(if wantM { "pkg_a_box_missing" } else { "pkg_a_box_odd" }))
+		storeFrom(cb, &ab, 0, 0, rb.rets[0], 8)
+		storeFrom(cb, &ab, 0, 8, rb.rets[1], 8)
+		EmitIfaceIs(&cb, &ab, 1, 0, missingT) catch {
+		case NotEmitted:
+			assert false
+			return
+		}
+		EmitIfaceIs(&cb, &ab, 2, 0, oddT) catch {
+		case NotEmitted:
+			assert false
+			return
+		}
+		let notM = ab.Label()
+		let stepDone = ab.Label()
+		loadTo(cb, &ab, rb.tmps[0], 1, 0, 1, false)
+		ab.CompareImm(rb.tmps[0], 0)
+		ab.JumpIf(objfmt.CondEq, notM)
+		EmitIfaceData(&cb, &ab, 3, 0) catch {
+		case NotEmitted:
+			assert false
+			return
+		}
+		loadTo(cb, &ab, rb.tmps[0], 3, 0, 8, true)
+		ab.MoveImm(rb.tmps[1], uint64(3))
+		ab.Arith(objfmt.ArithMul, rb.tmps[0], rb.tmps[1])
+		loadTo(cb, &ab, rb.tmps[1], 3, 16, 8, true)
+		ab.Arith(objfmt.ArithAdd, rb.tmps[0], rb.tmps[1])
+		ab.Jump(stepDone)
+		ab.Place(notM)
+		loadTo(cb, &ab, rb.tmps[0], 2, 0, 1, false)
+		tdEmitAssertEqImm(&ab, rb, rb.tmps[0], 1, frameB, uint64(20+idx))
+		EmitIfaceData(&cb, &ab, 4, 0) catch {
+		case NotEmitted:
+			assert false
+			return
+		}
+		loadTo(cb, &ab, rb.tmps[0], 4, 0, 8, true)
+		ab.ArithImm(objfmt.ArithSub, rb.tmps[0], 1)
+		ab.Place(stepDone)
+		loadTo(cb, &ab, rb.tmps[1], 5, 0, 8, true)
+		ab.MoveImm(rb.args[0], uint64(31))
+		ab.Arith(objfmt.ArithMul, rb.tmps[1], rb.args[0])
+		ab.Arith(objfmt.ArithAdd, rb.tmps[1], rb.tmps[0])
+		storeFrom(cb, &ab, 5, 0, rb.tmps[1], 8)
+		EmitDrop(&cb, &ab, 0) catch {
+		case NotEmitted:
+			assert false
+			return
+		}
+	}
+	loadTo(cb, &ab, rb.tmps[0], 5, 0, 8, true)
+	tdEmitAssertEqImm(&ab, rb, rb.tmps[0], 19491, frameB, uint64(40))
+	tdEmitCheckLiveZero(&ab, &cb.Obj, rb, rcLocalOff(cb, 6), frameB, uint64(41))
+	ab.MoveImm(rb.rets[0], uint64(0))
+	ab.Leave(frameB)
+	let mainSym = cb.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&cb, &ab, mainSym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	let objA = objfmt.WriteELF64(ca.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let objB = objfmt.WriteELF64(cb.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onEmitHost {
+		let rt = try nativert.CompileRuntime()
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, objA, objB}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("iface_cross_pkg", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/iface_cross_pkg", []string{}))
+		assert res.Status == 0
+	}
+}
+
+test EmitIfaceMethodCallsExecuteNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let adderT = mkRecType(&t, "Adder", []mir.Field{mir.Field{Name: "Base", T: mir.TInt, Off: 0}})
+	let mulT = mkRecType(&t, "Mul", []mir.Field{mir.Field{Name: "Factor", T: mir.TInt, Off: 0}})
+	let opSig = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let ifaceT = mkIfaceType(&t, "OpIface", []mir.Field{mir.Field{Name: "Apply", T: opSig, Off: 0}})
+	let statsBuf = mkRecType(&t, "StatsBuf3", []mir.Field{
+		mir.Field{Name: "W0", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W1", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W2", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W3", T: mir.TInt, Off: 0},
+		mir.Field{Name: "W4", T: mir.TInt, Off: 0},
+	})
+	let fMain = mkTestEmptyFunc("main", []int{adderT, mulT, ifaceT, ifaceT, mir.TInt, mir.TInt, mir.TInt, statsBuf})
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(c.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
+	let r = c.regs
+
+	let mut aAdd = objfmt.NewAmd64Asm()
+	aAdd.Load(r.rets[0], r.args[0], 0, 8, true)
+	aAdd.Arith(objfmt.ArithAdd, r.rets[0], r.args[1])
+	aAdd.Return()
+	let addFn = c.Obj.AddSym(objfmt.SymSpec{Name: "adder_apply", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &aAdd, addFn) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	let mut aMul = objfmt.NewAmd64Asm()
+	aMul.Load(r.rets[0], r.args[0], 0, 8, true)
+	aMul.Arith(objfmt.ArithMul, r.rets[0], r.args[1])
+	aMul.Return()
+	let mulFn = c.Obj.AddSym(objfmt.SymSpec{Name: "mul_apply", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &aMul, mulFn) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+
+	c.fn = 0
+	let (hs, bs) = frameOf(c.P.Types, fMain)
+	c.homes = hs
+	let frame = uint32(bs)
+	c.shape = objfmt.FrameShape{Bytes: frame, Calls: true}
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(frame)
+	a.MoveImm(r.tmps[0], uint64(10))
+	storeFrom(c, &a, 0, 0, r.tmps[0], 8)
+	a.MoveImm(r.tmps[0], uint64(3))
+	storeFrom(c, &a, 1, 0, r.tmps[0], 8)
+	a.MoveImm(r.tmps[0], uint64(5))
+	storeFrom(c, &a, 4, 0, r.tmps[0], 8)
+
+	EmitIfaceMake(&c, &a, 2, 0, []uint32{addFn}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitIfaceMake(&c, &a, 3, 1, []uint32{mulFn}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitIfaceCall(&c, &a, 5, 2, 0, []int{4}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	loadTo(c, &a, r.tmps[0], 5, 0, 8, true)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 15, frame, uint64(10))
+	EmitIfaceCall(&c, &a, 6, 3, 0, []int{4}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	loadTo(c, &a, r.tmps[0], 6, 0, 8, true)
+	tdEmitAssertEqImm(&a, r, r.tmps[0], 15, frame, uint64(11))
+
+	EmitDrop(&c, &a, 2) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	EmitDrop(&c, &a, 3) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	tdEmitCheckLiveZero(&a, &c.Obj, r, rcLocalOff(c, 7), frame, uint64(13))
+
+	a.MoveImm(r.rets[0], uint64(0))
+	a.Leave(frame)
+	let mainSym = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &a, mainSym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let prog = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onEmitHost {
+		let rt = try nativert.CompileRuntime()
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("iface_methods", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/iface_methods", []string{}))
+		assert res.Status == 0
+	}
+}
+
+test EmitIfaceNilCallDefects {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let ifaceT = mkIfaceType(&t, "NilOp", []mir.Field{})
+	let fMain = mkTestEmptyFunc("main", []int{ifaceT, mir.TInt})
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.defectAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.defect", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(c.Obj.AppendText(defectCode)), Size: uint64(defectCode.Len())})
+	c.fn = 0
+	let (hs, bs) = frameOf(c.P.Types, fMain)
+	c.homes = hs
+	let frame = uint32(bs)
+	c.shape = objfmt.FrameShape{Bytes: frame, Calls: true}
+	let mut a = objfmt.NewAmd64Asm()
+	a.Enter(frame)
+	tdEmitZeroMem(&a, c.regs, rcLocalOff(c, 0), 16)
+	EmitIfaceCall(&c, &a, 1, 0, 0, []int{}) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	a.MoveImm(c.regs.rets[0], uint64(0))
+	a.Leave(frame)
+	let mainSym = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	place(&c, &a, mainSym) catch {
+	case NotEmitted:
+		assert false
+		return
+	}
+	let prog = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	let start = objfmt.WriteELF64(objfmt.DevStartX64("main")) catch {
+	case objfmt.ObjError:
+		assert false
+		return
+	}
+	with onEmitHost {
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}, objfmt.DevStartSym) catch {
+		case objfmt.NotLinked:
+			assert false
+			return
+		}
+		try fs.Writes.WriteFileMode("iface_nil", l.Image.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let res = try exec.Runner.Run(exec.New(dir+"/iface_nil", []string{}))
+		assert res.Status == 2 && strings.HasPrefix(res.Stderr, "panic: runtime error: invalid memory address or nil pointer dereference")
+	}
+}
+
+// EmitIfaceFallibleOpsExecuteNatively compiles a program with fallible
+// interface operations (both register-sized and stack-buffer-sized results
+// and multi-variant failures) through nb2.Compile -> emit -> native binary
+// and proves native execution agrees with interp on success and every
+// failure variant.
+test EmitIfaceFallibleOpsExecuteNatively {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let src = "type Bad { Code int }\n" +
+		"type NotFound { Path string }\n" +
+		"type Denied { Path string, Why string }\n" +
+		"type Store {\n" +
+		"\tCheck(n int) int fails Bad,\n" +
+		"\tRead(key string) string fails NotFound | Denied,\n" +
+		"}\n" +
+		"type SmallStore { Bias int } implements Store\n" +
+		"func Check(s SmallStore, n int) int fails Bad {\n" +
+		"\tif n < 0 {\n" +
+		"\t\treturn Bad{Code: s.Bias - n}\n" +
+		"\t}\n" +
+		"\ts.Bias + n\n" +
+		"}\n" +
+		"func Read(s SmallStore, key string) string fails NotFound | Denied {\n" +
+		"\tif key == \"missing\" {\n" +
+		"\t\treturn NotFound{Path: key}\n" +
+		"\t}\n" +
+		"\tif key == \"secret\" {\n" +
+		"\t\treturn Denied{Path: key, Why: \"locked\"}\n" +
+		"\t}\n" +
+		"\tkey + \":ok\"\n" +
+		"}\n" +
+		"type NamedStore { Prefix string, Bias int } implements Store\n" +
+		"func Check(s NamedStore, n int) int fails Bad {\n" +
+		"\tif n == 0 {\n" +
+		"\t\treturn Bad{Code: s.Bias + 11}\n" +
+		"\t}\n" +
+		"\ts.Bias + n + 13\n" +
+		"}\n" +
+		"func Read(s NamedStore, key string) string fails NotFound | Denied {\n" +
+		"\tif key == \"missing\" {\n" +
+		"\t\treturn NotFound{Path: s.Prefix + key}\n" +
+		"\t}\n" +
+		"\tif key == \"secret\" {\n" +
+		"\t\treturn Denied{Path: s.Prefix + key, Why: \"no-perm\"}\n" +
+		"\t}\n" +
+		"\ts.Prefix + key\n" +
+		"}\n" +
+		"func probe(x int) int needs Store {\n" +
+		"\tlet a = Store.Check(x) catch {\n" +
+		"\tcase Bad as e:\n" +
+		"\t\te.Code * 10\n" +
+		"\t}\n" +
+		"\tlet b = Store.Check(0 - x) catch {\n" +
+		"\tcase Bad as e:\n" +
+		"\t\te.Code * 100\n" +
+		"\t}\n" +
+		"\tlet r1 = Store.Read(\"good\") catch {\n" +
+		"\tcase NotFound:\n" +
+		"\t\t\"nf\"\n" +
+		"\tcase Denied:\n" +
+		"\t\t\"dn\"\n" +
+		"\t}\n" +
+		"\tlet r2 = Store.Read(\"missing\") catch {\n" +
+		"\tcase NotFound as e:\n" +
+		"\t\t\"N:\" + e.Path\n" +
+		"\tcase Denied:\n" +
+		"\t\t\"wrong\"\n" +
+		"\t}\n" +
+		"\tlet r3 = Store.Read(\"secret\") catch {\n" +
+		"\tcase NotFound:\n" +
+		"\t\t\"wrong\"\n" +
+		"\tcase Denied as e:\n" +
+		"\t\te.Path + \"/\" + e.Why\n" +
+		"\t}\n" +
+		"\tlet mut m = 0\n" +
+		"\tif r1 == \"good:ok\" { m = m + 1 }\n" +
+		"\tif r1 == \"pre:good\" { m = m + 2 }\n" +
+		"\tif r2 == \"N:missing\" { m = m + 4 }\n" +
+		"\tif r2 == \"N:pre:missing\" { m = m + 8 }\n" +
+		"\tif r3 == \"secret/locked\" { m = m + 16 }\n" +
+		"\tif r3 == \"pre:secret/no-perm\" { m = m + 32 }\n" +
+		"\ta + b + m * 1000\n" +
+		"}\n" +
+		"func Main(argc int) int {\n" +
+		"\tlet p1 = with context { Store: SmallStore{Bias: 5} } { probe(argc + 2) }\n" +
+		"\tlet p2 = with context { Store: NamedStore{Prefix: \"pre:\", Bias: 7} } { probe(argc - 1) }\n" +
+		"\tp1 + p2 * 3\n" +
+		"}\n"
+	with onIfaceCompileHost {
+		try fs.Writes.MkdirAll("ifacefail")
+		try fs.Writes.WriteFile("ifacefail/ergo.mod", "module prog\n")
+		try fs.Writes.WriteFile("ifacefail/prog.ergo", src)
+		let prog = try nb2.Compile("ifacefail", "", []string{"."}, "prog", "Main")
+		let mut sawFallibleCall = false
+		for f in prog.Funcs {
+			for ins in f.Code {
+				if ins.Op == mir.OIfaceCall && ins.B >= 0 {
+					sawFallibleCall = true
+				}
+			}
+		}
+		assert sawFallibleCall
+		let want = interpObs(prog)
+		let rt = try nativert.CompileRuntime()
+		let (st, out, err) = try runNativeRt("iface_fallible", prog, rt)
+		assert nativeObs(st, out, err, false) == want
+	}
+}
+
+// EmitIfaceMakeRefusesMismatchedMethodFailset proves OIfaceMake refuses a
+// concrete method whose failset is reordered ([Busy, Miss] vs [Miss, Busy])
+// or narrower ([Busy] vs [Miss, Busy]) relative to the operation's union at
+// OIfaceCall, with exact refusal "ifacemake: method failset differs from the
+// operation's", while an equal-failset program emits and runs natively.
+test EmitIfaceMakeRefusesMismatchedMethodFailset {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mkProg = func(methodFails []int) mir.Program {
+		let mut t = mir.NewTable()
+		let missT = mkRecType(&t, "Miss", []mir.Field{
+			mir.Field{Name: "Key", T: mir.TString, Off: 0},
+			mir.Field{Name: "Code", T: mir.TInt, Off: 0},
+		})
+		let busyT = mkRecType(&t, "Busy", []mir.Field{
+			mir.Field{Name: "N", T: mir.TInt, Off: 0},
+		})
+		let opSig = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, true)
+		let storeT = mkIfaceType(&t, "Store", []mir.Field{
+			mir.Field{Name: "Get", T: opSig, Off: 0},
+		})
+		let provT = mkRecType(&t, "Prov", []mir.Field{
+			mir.Field{Name: "Base", T: mir.TInt, Off: 0},
+		})
+		let failU = mir.Intern(&t, mir.Type{
+			Kind:       mir.KUnion,
+			Name:       "StoreGetFail",
+			Size:       0,
+			Align:      1,
+			Width:      0,
+			Fields:     []mir.Field{},
+			Variants:   []int{missT, busyT},
+			PayloadOff: 0,
+			Elem:       -1,
+			Value:      -1,
+			Params:     []int{},
+			Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+			Key:        "t.StoreGetFail",
+		})
+		let mut mFails = []int{}
+		for tag in methodFails {
+			mFails = mFails.Append(if tag == 0 { missT } else { busyT })
+		}
+		// Method Get(p Prov, k int) int fails mFails: always fails with Busy{N: k + 7}
+		// when Busy is present (or returns p.Base + k).
+		let mut busyIdx = -1
+		for i, ft in mFails {
+			if ft == busyT {
+				busyIdx = i
+			}
+		}
+		let fGet = mir.Func{
+			..mir.NewFunc("Get", 2, []int{provT, mir.TInt, mir.TInt, mir.TInt, busyT}, mir.TInt, mFails, []mir.Ins{}, 0),
+			Code: []mir.Ins{
+				mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 7},
+				mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+				mir.Ins{..mkIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
+				mkIns(mir.OFail, -1, 4, busyIdx, -1),
+			},
+			MutArgs: []bool{false, false},
+		}
+		// Main(argc int) int: boxes Prov{Base: 5} into Store, calls Store.Get(argc)
+		// catching failU (Miss | Busy): returns 2000 + b.N on Busy, 1000 on Miss.
+		let fMain = mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, provT, opSig, storeT, mir.TInt, failU, mir.TInt, busyT, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 3),
+			Code: []mir.Ins{
+				mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 5},
+				mir.Ins{..mkIns(mir.ORec, 2, -1, -1, -1), Xs: []int{1}},
+				mkIns(mir.OFuncRef, 3, 0, -1, -1),
+				mir.Ins{..mkIns(mir.OIfaceMake, 4, 2, -1, -1), Xs: []int{3}},
+				mir.Ins{..mkIns(mir.OIfaceCall, 5, 4, 0, 6), Xs: []int{0}, S: "Get"},
+				mkIns(mir.ORet, -1, 5, -1, -1),
+				mkIns(mir.OLabel, -1, 0, -1, -1),
+				mkIns(mir.OTag, 7, 6, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 1},
+				mkIns(mir.OBin, 11, 7, 10, mir.BEq),
+				mkIns(mir.OBranch, -1, 11, 1, 2),
+				mkIns(mir.OLabel, -1, 1, -1, -1),
+				mkIns(mir.OPayload, 8, 6, -1, -1),
+				mkIns(mir.OField, 9, 8, 0, -1),
+				mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 2000},
+				mkIns(mir.OBin, 5, 10, 9, mir.BAdd),
+				mkIns(mir.ORet, -1, 5, -1, -1),
+				mkIns(mir.OLabel, -1, 2, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 1000},
+				mkIns(mir.ORet, -1, 5, -1, -1),
+			},
+			MutArgs: []bool{false},
+		}
+		mir.Program{Types: t, Funcs: []mir.Func{fGet, fMain}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	}
+
+	// 1. Reordered failset [Busy, Miss] vs operation's [Miss, Busy] must be refused.
+	let mut revOp = ""
+	let mut revWhy = ""
+	let _ = Object(mkProg([]int{1, 0}), true) catch {
+	case NotEmitted as n:
+		revOp = n.Op
+		revWhy = n.Why
+		[]byte{}
+	}
+	assert revOp == "ifacemake"
+	assert revWhy == "method failset differs from the operation's"
+
+	// 2. Narrower failset [Busy] vs operation's [Miss, Busy] must be refused.
+	let mut narOp = ""
+	let mut narWhy = ""
+	let _ = Object(mkProg([]int{1}), true) catch {
+	case NotEmitted as n:
+		narOp = n.Op
+		narWhy = n.Why
+		[]byte{}
+	}
+	assert narOp == "ifacemake"
+	assert narWhy == "method failset differs from the operation's"
+
+	// 3. Equal failset [Miss, Busy] emits and runs natively (Busy{1 + 7} -> 2008).
+	let eqProg = mkProg([]int{0, 1})
+	let want = interpObs(eqProg)
+	assert want == "int:2008"
+	with onEmitHost {
+		let rt = try nativert.CompileRuntime()
+		let (st, out, err) = try runNativeRt("iface_failset_equal", eqProg, rt)
+		assert nativeObs(st, out, err, false) == want
+	}
+
+	// 4. mir.FuncFails carries the operation's failset on KCap directly, so
+	// OIfaceMake refuses a method whose failure type lies outside opTy.Variants.
+	let mkFuncFailsOnlyMake = func(methodFails []int) mir.Program {
+		let mut t = mir.NewTable()
+		let missT = mkRecType(&t, "Miss", []mir.Field{
+			mir.Field{Name: "Key", T: mir.TString, Off: 0},
+			mir.Field{Name: "Code", T: mir.TInt, Off: 0},
+		})
+		let busyT = mkRecType(&t, "Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+		let otherT = mkRecType(&t, "Other", []mir.Field{mir.Field{Name: "X", T: mir.TInt, Off: 0}})
+		let opSig = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{missT, busyT})
+		let storeT = mkIfaceType(&t, "Store", []mir.Field{mir.Field{Name: "Get", T: opSig, Off: 0}})
+		let provT = mkRecType(&t, "Prov", []mir.Field{mir.Field{Name: "Base", T: mir.TInt, Off: 0}})
+		let mut mFails = []int{}
+		for tag in methodFails {
+			mFails = mFails.Append(if tag == 0 { missT } else if tag == 1 { busyT } else { otherT })
+		}
+		let fGet = mir.Func{
+			..mir.NewFunc("Get", 2, []int{provT, mir.TInt}, mir.TInt, mFails, []mir.Ins{mkIns(mir.ORet, -1, 1, -1, -1)}, 0),
+			MutArgs: []bool{false, false},
+		}
+		let fMain = mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, provT, opSig, storeT}, mir.TInt, []int{}, []mir.Ins{}, 0),
+			Code: []mir.Ins{
+				mir.Ins{..mkIns(mir.ORec, 1, -1, -1, -1), Xs: []int{0}},
+				mkIns(mir.OFuncRef, 2, 0, -1, -1),
+				mir.Ins{..mkIns(mir.OIfaceMake, 3, 1, -1, -1), Xs: []int{2}},
+				mkIns(mir.ORet, -1, 0, -1, -1),
+			},
+			MutArgs: []bool{false},
+		}
+		mir.Program{Types: t, Funcs: []mir.Func{fGet, fMain}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	}
+	let mut ffOp = ""
+	let mut ffWhy = ""
+	let _ = Object(mkFuncFailsOnlyMake([]int{2}), true) catch {
+	case NotEmitted as n:
+		ffOp = n.Op
+		ffWhy = n.Why
+		[]byte{}
+	}
+	assert ffOp == "ifacemake"
+	assert ffWhy == "method failset differs from the operation's"
+}
+
+// EmitIfaceFailsetSubsetsLawAgreesWithInterp exhaustively exercises every
+// ordered non-empty subset (all 15 permutations of size 1, 2, 3) plus the
+// empty (infallible) subset of a mixed-width 3-type failset {ErrA(8B),
+// ErrB(24B), ErrC(1B)} under a wide fallible operation, plus reordered,
+// narrower, and infallible implementations under a register-shaped fallible
+// operation {ErrA(8B), ErrC(1B)}, proving native execution agrees with
+// interp.Run on every value and failure exit.
+test EmitIfaceFailsetSubsetsLawAgreesWithInterp {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let mut t = mir.NewTable()
+	let u8Ty = mir.Int(&t, 1, false)
+	let errA = mkRecType(&t, "ErrA", []mir.Field{mir.Field{Name: "Code", T: mir.TInt, Off: 0}})
+	let errB = mkRecType(&t, "ErrB", []mir.Field{
+		mir.Field{Name: "Key", T: mir.TString, Off: 0},
+		mir.Field{Name: "Code", T: mir.TInt, Off: 0},
+	})
+	let errC = mkRecType(&t, "ErrC", []mir.Field{mir.Field{Name: "Tag", T: u8Ty, Off: 0}})
+	let errTypes = []int{errA, errB, errC}
+
+	let wideOpSig = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{errA, errB, errC})
+	let wideIface = mkIfaceType(&t, "WideStore", []mir.Field{mir.Field{Name: "Op", T: wideOpSig, Off: 0}})
+	let wideFailU = mir.Intern(&t, mir.Type{
+		Kind:   mir.KUnion, Name: "WideFailU", Size: 0, Align: 1, Width: 0,
+		Fields: []mir.Field{}, Variants: []int{errA, errB, errC}, PayloadOff: 0,
+		Elem:   -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:    "t.WideFailU",
+	})
+
+	let regOpSig = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{errA, errC})
+	let regIface = mkIfaceType(&t, "RegStore", []mir.Field{mir.Field{Name: "Op", T: regOpSig, Off: 0}})
+	let regFailU = mir.Intern(&t, mir.Type{
+		Kind:   mir.KUnion, Name: "RegFailU", Size: 0, Align: 1, Width: 0,
+		Fields: []mir.Field{}, Variants: []int{errA, errC}, PayloadOff: 0,
+		Elem:   -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:    "t.RegFailU",
+	})
+
+	// All 15 ordered non-empty subsets of {0, 1, 2} plus infallible [].
+	let wideSubsets = [][]int{
+		[]int{},
+		[]int{0}, []int{1}, []int{2},
+		[]int{0, 1}, []int{0, 2}, []int{1, 0}, []int{1, 2}, []int{2, 0}, []int{2, 1},
+		[]int{0, 1, 2}, []int{0, 2, 1}, []int{1, 0, 2}, []int{1, 2, 0}, []int{2, 0, 1}, []int{2, 1, 0},
+	}
+	let regSubsets = [][]int{
+		[]int{}, []int{2}, []int{2, 0}, []int{0, 2},
+	}
+
+	let mut funcs = []mir.Func{}
+	let mut wideProvTys = []int{}
+	let mut wideFnIdxs = []int{}
+	let mut regProvTys = []int{}
+	let mut regFnIdxs = []int{}
+
+	// Helper to build a method for a given subset: k == 0 returns base + 17;
+	// k == 1..subset.Len() fails with subset[k-1] carrying a distinct payload.
+	let addImpl = func(prefix string, idx int, sub []int) (int, int) {
+		let pTy = mkRecType(&t, "\(prefix)P\(idx)", []mir.Field{mir.Field{Name: "Base", T: mir.TInt, Off: 0}})
+		let mut mFails = []int{}
+		for e in sub {
+			mFails = mFails.Append(errTypes[e])
+		}
+		// Locals: 0: p, 1: k, 2: tmpInt, 3: tmpBool, 4: base, 5: tmpStr, 6: tmpU8, 7: recA, 8: recB, 9: recC
+		let mut code = []mir.Ins{}
+		let mut lbl = 0
+		for si, e in sub {
+			let lHit = lbl
+			let lNext = lbl + 1
+			lbl = lbl + 2
+			code = code.Append(mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: si + 1})
+			code = code.Append(mkIns(mir.OBin, 3, 1, 2, mir.BEq))
+			code = code.Append(mkIns(mir.OBranch, -1, 3, lHit, lNext))
+			code = code.Append(mkIns(mir.OLabel, -1, lHit, -1, -1))
+			code = code.Append(mkIns(mir.OField, 4, 0, 0, -1))
+			if e == 0 {
+				code = code.Append(mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 100 + si})
+				code = code.Append(mkIns(mir.OBin, 2, 4, 2, mir.BAdd))
+				code = code.Append(mir.Ins{..mkIns(mir.ORec, 7, -1, -1, -1), Xs: []int{2}})
+				code = code.Append(mkIns(mir.OFail, -1, 7, si, -1))
+			} else if e == 1 {
+				code = code.Append(mkIns(mir.OStr, 5, 0, -1, -1))
+				code = code.Append(mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 200 + si})
+				code = code.Append(mkIns(mir.OBin, 2, 4, 2, mir.BAdd))
+				code = code.Append(mir.Ins{..mkIns(mir.ORec, 8, -1, -1, -1), Xs: []int{5, 2}})
+				code = code.Append(mkIns(mir.OFail, -1, 8, si, -1))
+			} else {
+				code = code.Append(mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 50 + idx + si})
+				code = code.Append(mkIns(mir.OConv, 6, 2, -1, -1))
+				code = code.Append(mir.Ins{..mkIns(mir.ORec, 9, -1, -1, -1), Xs: []int{6}})
+				code = code.Append(mkIns(mir.OFail, -1, 9, si, -1))
+			}
+			code = code.Append(mkIns(mir.OLabel, -1, lNext, -1, -1))
+		}
+		code = code.Append(mkIns(mir.OField, 4, 0, 0, -1))
+		code = code.Append(mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 17})
+		code = code.Append(mkIns(mir.OBin, 2, 4, 2, mir.BAdd))
+		code = code.Append(mkIns(mir.ORet, -1, 2, -1, -1))
+		let fIdx = funcs.Len()
+		funcs = funcs.Append(mir.Func{
+			..mir.NewFunc("t.\(prefix)Op\(idx)", 2, []int{pTy, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TString, u8Ty, errA, errB, errC}, mir.TInt, mFails, code, lbl),
+			MutArgs: []bool{false, false},
+		})
+		(pTy, fIdx)
+	}
+
+	for i, sub in wideSubsets {
+		let (pt, fi) = addImpl("W", i, sub)
+		wideProvTys = wideProvTys.Append(pt)
+		wideFnIdxs = wideFnIdxs.Append(fi)
+	}
+	for i, sub in regSubsets {
+		let (pt, fi) = addImpl("R", i, sub)
+		regProvTys = regProvTys.Append(pt)
+		regFnIdxs = regFnIdxs.Append(fi)
+	}
+
+	// Caller helper for WideStore: calls Op(k) and decodes tag + payload into one int.
+	// Locals: 0: iface, 1: k, 2: res, 3: failU, 4: tag, 5: tmp, 6: cmp, 7: rA, 8: rB, 9: rC, 10: s, 11: u8, 12: acc
+	let wideCallerIdx = funcs.Len()
+	funcs = funcs.Append(mir.Func{
+		..mir.NewFunc("t.callWide", 2, []int{wideIface, mir.TInt, mir.TInt, wideFailU, mir.TInt, mir.TInt, mir.TBool, errA, errB, errC, mir.TString, u8Ty, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 5),
+		Code: []mir.Ins{
+			mir.Ins{..mkIns(mir.OIfaceCall, 2, 0, 0, 3), Xs: []int{1}, S: "Op"},
+			mkIns(mir.ORet, -1, 2, -1, -1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OTag, 4, 3, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 0},
+			mkIns(mir.OBin, 6, 4, 5, mir.BEq),
+			mkIns(mir.OBranch, -1, 6, 1, 2),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OPayload, 7, 3, -1, -1),
+			mkIns(mir.OField, 12, 7, 0, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 1000},
+			mkIns(mir.OBin, 12, 12, 5, mir.BAdd),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 1},
+			mkIns(mir.OBin, 6, 4, 5, mir.BEq),
+			mkIns(mir.OBranch, -1, 6, 3, 4),
+			mkIns(mir.OLabel, -1, 3, -1, -1),
+			mkIns(mir.OPayload, 8, 3, -1, -1),
+			mkIns(mir.OField, 10, 8, 0, -1),
+			mkIns(mir.OLen, 5, 10, -1, -1),
+			mkIns(mir.OField, 12, 8, 1, -1),
+			mkIns(mir.OBin, 12, 12, 5, mir.BAdd),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 2000},
+			mkIns(mir.OBin, 12, 12, 5, mir.BAdd),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+			mkIns(mir.OLabel, -1, 4, -1, -1),
+			mkIns(mir.OPayload, 9, 3, -1, -1),
+			mkIns(mir.OField, 11, 9, 0, -1),
+			mkIns(mir.OConv, 12, 11, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 3000},
+			mkIns(mir.OBin, 12, 12, 5, mir.BAdd),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		},
+		MutArgs: []bool{false, false},
+	})
+
+	// Caller helper for RegStore: calls Op(k) and decodes tag + payload into one int.
+	let regCallerIdx = funcs.Len()
+	funcs = funcs.Append(mir.Func{
+		..mir.NewFunc("t.callReg", 2, []int{regIface, mir.TInt, mir.TInt, regFailU, mir.TInt, mir.TInt, mir.TBool, errA, errC, u8Ty, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 3),
+		Code: []mir.Ins{
+			mir.Ins{..mkIns(mir.OIfaceCall, 2, 0, 0, 3), Xs: []int{1}, S: "Op"},
+			mkIns(mir.ORet, -1, 2, -1, -1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OTag, 4, 3, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 0},
+			mkIns(mir.OBin, 6, 4, 5, mir.BEq),
+			mkIns(mir.OBranch, -1, 6, 1, 2),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OPayload, 7, 3, -1, -1),
+			mkIns(mir.OField, 10, 7, 0, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 4000},
+			mkIns(mir.OBin, 10, 10, 5, mir.BAdd),
+			mkIns(mir.ORet, -1, 10, -1, -1),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mkIns(mir.OPayload, 8, 3, -1, -1),
+			mkIns(mir.OField, 9, 8, 0, -1),
+			mkIns(mir.OConv, 10, 9, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 5, -1, -1, -1), K: 5000},
+			mkIns(mir.OBin, 10, 10, 5, mir.BAdd),
+			mkIns(mir.ORet, -1, 10, -1, -1),
+		},
+		MutArgs: []bool{false, false},
+	})
+
+	// Main(argc int) int: runs every provider across k = 0..sub.Len(), rolling acc = acc*31 + out.
+	let mut mLocals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, wideOpSig, wideIface, regOpSig, regIface}
+	let mut mCode = []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: 0},  // acc = 0
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: 31}, // mul = 31
+	}
+	for i, sub in wideSubsets {
+		let pLoc = mLocals.Len()
+		mLocals = mLocals.Append(wideProvTys[i])
+		let fnLoc = mLocals.Len()
+		mLocals = mLocals.Append(wideOpSig)
+		mCode = mCode.Append(mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 10 + i})
+		mCode = mCode.Append(mir.Ins{..mkIns(mir.ORec, pLoc, -1, -1, -1), Xs: []int{3}})
+		mCode = mCode.Append(mkIns(mir.OFuncRef, fnLoc, wideFnIdxs[i], -1, -1))
+		mCode = mCode.Append(mir.Ins{..mkIns(mir.OIfaceMake, 6, pLoc, -1, -1), Xs: []int{fnLoc}})
+		for k in 0..(sub.Len() + 1) {
+			mCode = mCode.Append(mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: k})
+			mCode = mCode.Append(mir.Ins{..mkIns(mir.OCall, 4, wideCallerIdx, -1, -1), Xs: []int{6, 3}})
+			mCode = mCode.Append(mkIns(mir.OBin, 1, 1, 2, mir.BMul))
+			mCode = mCode.Append(mkIns(mir.OBin, 1, 1, 4, mir.BAdd))
+		}
+	}
+	for i, sub in regSubsets {
+		let pLoc = mLocals.Len()
+		mLocals = mLocals.Append(regProvTys[i])
+		let fnLoc = mLocals.Len()
+		mLocals = mLocals.Append(regOpSig)
+		mCode = mCode.Append(mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 30 + i})
+		mCode = mCode.Append(mir.Ins{..mkIns(mir.ORec, pLoc, -1, -1, -1), Xs: []int{3}})
+		mCode = mCode.Append(mkIns(mir.OFuncRef, fnLoc, regFnIdxs[i], -1, -1))
+		mCode = mCode.Append(mir.Ins{..mkIns(mir.OIfaceMake, 8, pLoc, -1, -1), Xs: []int{fnLoc}})
+		for k in 0..(sub.Len() + 1) {
+			mCode = mCode.Append(mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: k})
+			mCode = mCode.Append(mir.Ins{..mkIns(mir.OCall, 4, regCallerIdx, -1, -1), Xs: []int{8, 3}})
+			mCode = mCode.Append(mkIns(mir.OBin, 1, 1, 2, mir.BMul))
+			mCode = mCode.Append(mkIns(mir.OBin, 1, 1, 4, mir.BAdd))
+		}
+	}
+	mCode = mCode.Append(mkIns(mir.ORet, -1, 1, -1, -1))
+	let mainIdx = funcs.Len()
+	funcs = funcs.Append(mir.Func{
+		..mir.NewFunc("t.Main", 1, mLocals, mir.TInt, []int{}, mCode, 0),
+		MutArgs: []bool{false},
+	})
+	let prog = mir.Program{Types: t, Funcs: funcs, Strs: []string{"widekey"}, Entry: mainIdx, Globals: []int{}, Inits: []int{}}
+	let want = interpObs(prog)
+	assert strings.HasPrefix(want, "int:")
+	with onEmitHost {
+		let rt = try nativert.CompileRuntime()
+		let (st, out, err) = try runNativeRt("iface_failset_subsets_law", prog, rt)
+		assert nativeObs(st, out, err, false) == want
+	}
+}

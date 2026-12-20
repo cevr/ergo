@@ -1,0 +1,87 @@
+{
+  "about": "Mutants of std config, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "gx12b-config-bytes-lost",
+      "origin": "wf10 GX12b",
+      "file": "std/config/reader.ergo",
+      "from": "{ appendText(into, try r.String()) }",
+      "to": "{ appendText(into, \"\") }",
+      "rule": "stdlib.md config (GX12b): the config reader's StringBytes adds the bytes String reads (law ReaderStringBytesReadsString).",
+      "anchor": {
+        "tests": [
+          "std/config:law:ReaderStringBytesReadsString"
+        ]
+      },
+      "killers": [
+        "std/config:law:ReaderStringBytesReadsString"
+      ]
+    },
+    {
+      "name": "nou-config-defaults-drops-tag",
+      "origin": "wf10 NOU-DATA-REP r3",
+      "file": "std/config/tree.ergo",
+      "decl": "Tag",
+      "from": "frames[n-1] = objectBuild{members: o.members.Append(member{Key: \"_tag\", Value: scalar{Value: json.Str{Value: name}, From: w.from}}), key: o.key}",
+      "to": "frames[n-1] = o",
+      "rule": "config treeWriter preserves union _tag members when encoding Defaults directly into a node tree.",
+      "anchor": {
+        "tests": [
+          "std/config:law:DefaultsRoundTrip"
+        ]
+      },
+      "killers": [
+        "std/config:law:DefaultsRoundTrip"
+      ]
+    },
+    {
+      "name": "nou-config-defaults-drops-list",
+      "origin": "wf10 NOU-DATA-REP r3",
+      "file": "std/config/tree.ergo",
+      "decl": "EndList",
+      "from": "(option.Some[node]{Value: items{Elems: l.elems, From: w.from}}, buildState{frames: st.frames[:n-1], root: st.root})",
+      "to": "(option.Some[node]{Value: items{Elems: l.elems[:0], From: w.from}}, buildState{frames: st.frames[:n-1], root: st.root})",
+      "rule": "config treeWriter preserves list elements when encoding Defaults directly into a node tree.",
+      "anchor": {
+        "tests": [
+          "std/config:law:DefaultsRoundTrip"
+        ]
+      },
+      "killers": [
+        "std/config:law:DefaultsRoundTrip"
+      ]
+    },
+    {
+      "name": "s-config-redacted-has-text",
+      "origin": "wf10 S-config",
+      "file": "std/config/redacted.ergo",
+      "from": "extern go github.com/cevr/ergo/runtime/v1/redacted.Redacted type Redacted[T] {\n\truntimeOnly(),\n\t// Reveal is the value the secret holds.\n\tReveal() T,\n}\n\n// NewRedacted is a secret that holds v.\nextern go github.com/cevr/ergo/runtime/v1/redacted.NewRedacted func NewRedacted[T](v T) Redacted[T]\n\n// RevealIsTheValue: a secret gives back the value it was made with.\nlaw RevealIsTheValue(v string, n int) {\n\tNewRedacted(v).Reveal() == v && NewRedacted(n).Reveal() == n\n}",
+      "to": "type Redacted[T] { value T }\n\n// Reveal is the value the secret holds.\nfunc Reveal[T](r Redacted[T]) T { r.value }\n\n// NewRedacted is a secret that holds v.\nfunc NewRedacted[T](v T) Redacted[T] { Redacted[T]{value: v} }\n\n// RevealIsTheValue: a secret gives back the value it was made with.\nlaw RevealIsTheValue(v string, n int) {\n\tReveal(NewRedacted(v)) == v && Reveal(NewRedacted(n)) == n\n}",
+      "rule": "A secret never appears in a failure report: config.Redacted is an operation type, whose text is its type name.",
+      "anchor": {
+        "tests": [
+          "fixture:conformance/check/reject/std/config-redacted-is-sealed.ergo"
+        ]
+      },
+      "killers": [
+        "fixture:conformance/check/reject/std/config-redacted-is-sealed.ergo"
+      ]
+    },
+    {
+      "name": "s-config-redacted-has-wire",
+      "origin": "wf10 S-config",
+      "file": "std/config/redacted.ergo",
+      "from": "extern go github.com/cevr/ergo/runtime/v1/redacted.Redacted type Redacted[T] {\n\truntimeOnly(),\n\t// Reveal is the value the secret holds.\n\tReveal() T,\n}\n\n// NewRedacted is a secret that holds v.\nextern go github.com/cevr/ergo/runtime/v1/redacted.NewRedacted func NewRedacted[T](v T) Redacted[T]\n\n// RevealIsTheValue: a secret gives back the value it was made with.\nlaw RevealIsTheValue(v string, n int) {\n\tNewRedacted(v).Reveal() == v && NewRedacted(n).Reveal() == n\n}",
+      "to": "type Redacted[T] { Value T }\n\n// Reveal is the value the secret holds.\nfunc Reveal[T](r Redacted[T]) T { r.Value }\n\n// NewRedacted is a secret that holds v.\nfunc NewRedacted[T](v T) Redacted[T] { Redacted[T]{Value: v} }\n\n// RevealIsTheValue: a secret gives back the value it was made with.\nlaw RevealIsTheValue(v string, n int) {\n\tReveal(NewRedacted(v)) == v && Reveal(NewRedacted(n)) == n\n}",
+      "rule": "A secret has no encoded form: config.Redacted is an operation type, so encoding a value that reaches it is refused at check time.",
+      "anchor": {
+        "tests": [
+          "fixture:conformance/check/reject/std/config-redacted-is-sealed.ergo"
+        ]
+      },
+      "killers": [
+        "fixture:conformance/check/reject/std/config-redacted-is-sealed.ergo"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+// trace: std/trace reads and writes W3C traceparent headers, generates
+// deterministic trace and span IDs from a seed, encodes a WideEvent as
+// canonical JSON and a console line with fields, a group, a redacted
+// value, counters, timings, tags and each outcome, and asks the sample
+// rules on the events.
+import option
+import time
+import trace
+
+func ctxText(tc trace.TraceContext) string {
+	"\(tc.TraceID)|\(tc.SpanID)|\(if tc.Sampled { "1" } else { "0" })"
+}
+
+func parsed(header string) string {
+	let tc = trace.ParseTraceparent(header) catch {
+	case trace.InvalidTraceparent as e:
+		return "bad:" + e.Reason
+	}
+	"ok:" + ctxText(tc) + ":" + trace.FormatTraceparent(tc) + ":" + if trace.FormatTraceparent(tc) == header { "1" } else { "0" }
+}
+
+func gen(seed uint64) string {
+	let g = trace.NewIDGenerator(seed)
+	let t1 = trace.NextTraceID(g)
+	let s1 = trace.NextSpanID(g)
+	let t2 = trace.NextTraceID(g)
+	"\(t1):\(s1):\(t2):\(if trace.IsValidTraceID(t1) { "1" } else { "0" }):\(if trace.IsValidSpanID(s1) { "1" } else { "0" })"
+}
+
+func event(outcome trace.Outcome, traceID string, dur duration) trace.WideEvent {
+	trace.WideEvent{
+		Timestamp:    time.Unix(1700000000, 0),
+		TraceID:      traceID,
+		SpanID:       "00f067aa0ba902b7",
+		ParentSpanID: option.None,
+		Name:         "checkout",
+		Service:      trace.ServiceMeta{Service: "api", Version: "1", DeploymentID: "", Region: "eu"},
+		Duration:     dur,
+		Outcome:      outcome,
+		Fields:       []trace.Field{trace.Str("user", "u1"), trace.Int("n", 7), trace.Bool("b", true), trace.Dur("d", 5ms), trace.Float("f", 1.5), trace.Group("g", []trace.Field{trace.Str("x", "y")}), trace.Redacted("secret")},
+		Counters:     []trace.Counter{trace.Counter{Key: "hits", Value: 3}},
+		Timings:      []trace.Timing{trace.Timing{Key: "db", Duration: 2ms}},
+		Tags:         []string{"a", "b"},
+	}
+}
+
+func field(e trace.WideEvent, key string) string {
+	match trace.FieldText(e, key) {
+	case option.Some as x:
+		"\(x.Value)"
+	case option.None:
+		"-"
+	}
+}
+
+func verdicts(rules []trace.SampleRule, events []trace.WideEvent) string {
+	let mut out = ""
+	for r in rules {
+		for e in events {
+			out = out + if trace.Evaluate(r, e) { "1" } else { "0" }
+		}
+		out = out + "/"
+	}
+	out
+}
+
+func Main(argc int) string {
+	let headers = []string{
+		"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+		"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+		"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-03",
+		"00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01",
+		"00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+		"00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+		"ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+		"01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+		"0-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+		"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7",
+		"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra",
+		"",
+		"zz-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+		"00-4bf92f3577b34da6a3ce929d0e0e473-00f067aa0ba902b7-01",
+	}
+	let mut out = ""
+	for h in headers {
+		out = out + "p:" + parsed(h) + "\n"
+	}
+	for seed in []uint64{uint64(0), uint64(1), uint64(42)} {
+		out = out + "g:" + gen(seed) + "\n"
+	}
+	let ok = event(trace.OutcomeOK, "4bf92f3577b34da6a3ce929d0e0e4736", 1ms)
+	let bad = event(trace.OutcomeError{Kind: "http", Code: "E1", Message: "boom", Retriable: true}, "0123456789abcdef0123456789abcdef", 5ms)
+	let gone = event(trace.OutcomeCancelled, "0123456789abcdef0123456789abcdef", 20ms)
+	let events = []trace.WideEvent{ok, bad, gone}
+	for e in events {
+		out = out + "j:" + trace.EncodeJSON(e) + "\n"
+		out = out + "c:" + trace.FormatConsole(e) + "\n"
+		out = out + "h:\(if trace.IsError(e) { "1" } else { "0" }):\(if trace.HasField(e, "user") { "1" } else { "0" }):" + field(e, "user") + ":" + field(e, "missing") + ":\(trace.CounterValue(e, "hits")):\(int64(trace.TimingDuration(e, "db"))):\(if trace.HasTag(e, "a") { "1" } else { "0" })\n"
+	}
+	let rules = []trace.SampleRule{trace.KeepAll(), trace.KeepNone(), trace.KeepErrors(), trace.KeepNonOK(), trace.KeepSlow(5ms), trace.KeepFieldEquals("user", "u1"), trace.KeepTag("b"), trace.SampleTraceID(0), trace.SampleTraceID(10000), trace.SampleTraceID(5000), trace.AnyOf([]trace.SampleRule{}), trace.AnyOf([]trace.SampleRule{trace.KeepNone(), trace.KeepSlow(5ms)}), trace.AllOf([]trace.SampleRule{}), trace.AllOf([]trace.SampleRule{trace.KeepNonOK(), trace.KeepTag("a")}), trace.Not(trace.KeepAll()), trace.Not(trace.KeepErrors())}
+	out = out + "s:" + verdicts(rules, events) + "\n"
+	out = out + "t:" + trace.RedactedText() + ":" + trace.FormatTraceparent(trace.TraceContext{TraceID: "0123456789abcdef0123456789abcdef", SpanID: "0123456789abcdef", Sampled: true}) + "\n"
+	"\(argc):" + out
+}

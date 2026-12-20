@@ -1,0 +1,69 @@
+import os
+import strings
+
+// The native row of fs's ownership reader (native.externs: FSReadOwnership):
+// an Ergo body over the host primitive (runtime/v1 FSHostOwnership on the Go
+// route, compiler/nativert ergo_fs_ownership natively), answering what
+// hostOwnership answers, failure and path included.
+
+// ownershipHost is hostOwnership: allocated bytes of path without following
+// a trailing link, and for a regular file the bytes shared by its extent map.
+func ownershipHost(path string) rawOwnership fails NotFound | Denied | Failed needs os.Ambient {
+	let (alloc, shared, measured, e) = rawOwnership4(path)
+	try ownershipOf(path, alloc, shared, measured, e)
+}
+
+// ownershipOf is the rawOwnership that rawOwnership4(path) gives as its four
+// results, or the failure of errno e.
+func ownershipOf(path string, alloc int, shared int, measured bool, e int) rawOwnership fails NotFound | Denied | Failed {
+	try errnoFails(path, e)
+	rawOwnership{
+		Allocated: alloc,
+		Shared:    if shared > alloc { alloc } else { shared },
+		Measured:  measured,
+	}
+}
+
+extern go github.com/cevr/ergo/runtime/v1.FSHostOwnership func rawOwnership4(path string) (int, int, bool, int)
+
+// OwnershipAgreesWithGo: ownershipHost over rawOwnership4 answers what
+// hostOwnership (FSReadOwnership) answers, for a file of k%5000 bytes, an
+// empty file, a directory, a symlink to the file and a missing name.
+law OwnershipAgreesWithGo(k int) {
+	let (id, e) = rawReadFile("/proc/sys/kernel/random/uuid")
+	if e == 0 {
+		let base = "/tmp/ergo-fs-own-" + strings.TrimSpace(id)
+		let _ = rawMkdir(base, 448)
+		let size = ((k % 5000) + 5000) % 5000
+		let _ = rawWriteFile(base+"/f", strings.Repeat("x", size), 420, 0)
+		let _ = rawWriteFile(base+"/empty", "", 420, 0)
+		let _ = rawMkdir(base+"/d", 448)
+		let (_, _) = rawSymlink("f", base+"/l")
+		let paths = []string{
+			base + "/f",
+			base + "/empty",
+			base + "/d",
+			base + "/l",
+			base + "/missing",
+		}
+		for p in paths {
+			let viaGo = outcome(func() string fails NotFound | Denied | Failed {
+				ownText(try hostOwnership(p))
+			})
+			let viaBody = outcome(func() string fails NotFound | Denied | Failed {
+				let (alloc, shared, measured, oe) = rawOwnership4(p)
+				ownText(try ownershipOf(p, alloc, shared, measured, oe))
+			})
+			assert viaGo == viaBody
+		}
+		for n in []string{"l", "d", "empty", "f"} {
+			let _ = rawRemove(base + "/" + n)
+		}
+		let _ = rawRemove(base)
+	}
+	true
+}
+
+func ownText(o rawOwnership) string {
+	"\(o.Allocated) \(o.Shared) \(o.Measured)"
+}

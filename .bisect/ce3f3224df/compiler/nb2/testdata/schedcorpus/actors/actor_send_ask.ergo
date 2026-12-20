@@ -1,0 +1,44 @@
+// Rule: docs/spec/runtime.md, Machines and actors 11 rules 1, 2 and 8: one task steps one signal at a time in inbox order, Send returns once its signal is queued, and Ask waits for its step and answer.
+//
+// actor_send_ask sends two signals and then asks: the ask's step starts
+// from both, and a send after it is stepped before a State read. Every
+// order the line shows is the program's own: each Ask waits for its step,
+// and a State read comes after the sender's sends, so the answer cannot
+// depend on which task the scheduler runs first.
+import actor
+import machines
+import option
+import time
+
+func countStep(s int, e int) machines.Decision[int, int] {
+	machines.Stay{s + e}
+}
+
+func untimed(s int) option.Option[machines.Timeout[int]] { option.None }
+
+func unworked(s int) option.Option[func(send func(e int))] { option.None }
+
+func unexited(s int) option.Option[func()] { option.None }
+
+func counter() machines.Machine[int, int, int] {
+	machines.Machine[int, int, int]{Initial: 0, Step: countStep, After: untimed, Work: unworked, Exit: unexited}
+}
+
+func Main(argc int) string {
+	with context { time.Scheduler: time.NewManual(0) } {
+		let a = actor.StartMachine(counter(), 1, func(o int) {})
+		a.Send(1) catch { case actor.Stopped: }
+		a.Send(1) catch { case actor.Stopped: }
+		let d = a.Ask(3) catch { case actor.Stopped: return "stopped\n" }
+		let asked = match d {
+		case machines.Stay as st:
+			st.Next
+		case _:
+			-1
+		}
+		a.Send(10) catch { case actor.Stopped: }
+		let after = a.State()
+		a.Stop()
+		"asked \(asked) state \(after)\n"
+	}
+}

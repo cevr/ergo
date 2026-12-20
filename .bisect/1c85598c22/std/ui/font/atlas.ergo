@@ -1,0 +1,1131 @@
+import ui/scene
+
+// AtlasWidth is the fixed width in pixels of the shelf-packed A8 glyph atlas.
+let AtlasWidth = 512
+
+// GlyphBitmap is a directly rasterized A8 glyph mask with integer bearings
+// relative to the baseline pen position.
+type GlyphBitmap {
+	Mask scene.Mask,
+	Left int32,
+	Top  int32,
+}
+
+// AtlasGlyph describes a glyph slot packed inside an Atlas.
+type AtlasGlyph {
+	U    uint32,
+	V    uint32,
+	W    uint32,
+	H    uint32,
+	Left int32,
+	Top  int32,
+}
+
+type glyphKey {
+	gid  uint16,
+	size float32,
+}
+
+// Atlas is a 512px-wide shelf-packed A8 glyph coverage cache backed by a
+// scene.Mask whose height grows by rows as glyphs are inserted.
+type Atlas {
+	Mask   scene.Mask,
+	shelfX int,
+	shelfY int,
+	shelfH int,
+	slots  []AtlasGlyph,
+	index  Map[glyphKey, int],
+}
+
+// NewAtlas creates an empty 512px-wide shelf-packed A8 glyph atlas.
+func NewAtlas() Atlas {
+	Atlas{
+		Mask:   scene.Mask{W: AtlasWidth, H: 0, Pix: []byte{}},
+		shelfX: 0,
+		shelfY: 0,
+		shelfH: 0,
+		slots:  []AtlasGlyph{},
+		index:  Map[glyphKey, int]{},
+	}
+}
+
+type flatEdge {
+	x0 float32,
+	y0 float32,
+	x1 float32,
+	y1 float32,
+}
+
+func floorF(v float32) int {
+	let t = int(v)
+	if float32(t) > v { t - 1 } else { t }
+}
+
+func ceilF(v float32) int {
+	let t = int(v)
+	if float32(t) < v { t + 1 } else { t }
+}
+
+func fmin(a float32, b float32) float32 { if a < b { a } else { b } }
+
+func fmax(a float32, b float32) float32 { if a > b { a } else { b } }
+
+func fabs(v float32) float32 { if v < 0 { -v } else { v } }
+
+func imin(a int, b int) int { if a < b { a } else { b } }
+
+func imax(a int, b int) int { if a > b { a } else { b } }
+
+func roundI32(v float32) int32 { int32(floorF(v + 0.5)) }
+
+func toA8(cov float32) byte {
+	if cov <= 0 {
+		return byte(0)
+	}
+	if cov >= 1 {
+		return byte(255)
+	}
+	byte(cov*255 + 0.5)
+}
+
+func flattenScaledSegments(segs []Segment, scale float32) []flatEdge {
+	let mut out = []flatEdge{}
+	let limit = float32(0.16)
+	for s in segs {
+		let x0 = s.X0 * scale
+		let y0 = -s.Y0 * scale
+		let x1 = s.X1 * scale
+		let y1 = -s.Y1 * scale
+		if s.Kind == SegLine {
+			out = out.Append(flatEdge{x0: x0, y0: y0, x1: x1, y1: y1})
+		} else {
+			let cx = s.CX * scale
+			let cy = -s.CY * scale
+			let ddx = x0 - 2*cx + x1
+			let ddy = y0 - 2*cy + y1
+			let e2 = ddx*ddx + ddy*ddy
+			let mut n = 1
+			for n < 64 && e2 > limit*float32(n*n*n*n) {
+				n = n * 2
+			}
+			let mut px = x0
+			let mut py = y0
+			for i in 1..n+1 {
+				let t = float32(i) / float32(n)
+				let u = 1 - t
+				let nx = u*u*x0 + 2*u*t*cx + t*t*x1
+				let ny = u*u*y0 + 2*u*t*cy + t*t*y1
+				out = out.Append(flatEdge{x0: px, y0: py, x1: nx, y1: ny})
+				px = nx
+				py = ny
+			}
+		}
+	}
+	out
+}
+
+// RasterizeGlyph flattens and rasterizes glyph gid at pixel size into an A8
+// coverage bitmap using exact signed trapezoidal areas and scanline prefix sum.
+func RasterizeGlyph(f Face, gid uint16, size float32) GlyphBitmap fails FontMissing {
+	if size <= 0 {
+		return GlyphBitmap{Mask: scene.Mask{W: 0, H: 0, Pix: []byte{}}, Left: 0, Top: 0}
+	}
+	let ol = try Outline(f, gid)
+	if ol.Segments.Len() == 0 {
+		return GlyphBitmap{Mask: scene.Mask{W: 0, H: 0, Pix: []byte{}}, Left: 0, Top: 0}
+	}
+	let scale = size / float32(f.UnitsPerEm)
+	let edges = flattenScaledSegments(ol.Segments, scale)
+	if edges.Len() == 0 {
+		return GlyphBitmap{Mask: scene.Mask{W: 0, H: 0, Pix: []byte{}}, Left: 0, Top: 0}
+	}
+	let mut minX = edges[0].x0
+	let mut maxX = edges[0].x0
+	let mut minY = edges[0].y0
+	let mut maxY = edges[0].y0
+	for e in edges {
+		minX = fmin(minX, fmin(e.x0, e.x1))
+		maxX = fmax(maxX, fmax(e.x0, e.x1))
+		minY = fmin(minY, fmin(e.y0, e.y1))
+		maxY = fmax(maxY, fmax(e.y0, e.y1))
+	}
+	let px0 = floorF(minX)
+	let py0 = floorF(minY)
+	let px1 = ceilF(maxX)
+	let py1 = ceilF(maxY)
+	let w = px1 - px0
+	let h = py1 - py0
+	if w <= 0 || h <= 0 {
+		return GlyphBitmap{Mask: scene.Mask{W: 0, H: 0, Pix: []byte{}}, Left: 0, Top: 0}
+	}
+	let ox = float32(px0)
+	let oy = float32(py0)
+	let mut accum = []float32{0}.Repeat(w * h)
+	for e in edges {
+		if e.y0 == e.y1 {
+			continue
+		}
+		let mut dir = float32(1)
+		let mut ax = e.x0 - ox
+		let mut ay = e.y0 - oy
+		let mut bx = e.x1 - ox
+		let mut by = e.y1 - oy
+		if ay > by {
+			dir = float32(-1)
+			let tx = ax
+			let ty = ay
+			ax = bx
+			ay = by
+			bx = tx
+			by = ty
+		}
+		if by <= 0 || ay >= float32(h) {
+			continue
+		}
+		let totalDy = by - ay
+		let totalDx = bx - ax
+		if ay < 0 {
+			ax = ax + totalDx*(0-ay)/totalDy
+			ay = 0
+		}
+		if by > float32(h) {
+			bx = ax + totalDx*(float32(h)-ay)/totalDy
+			by = float32(h)
+		}
+		let remDy = by - ay
+		if remDy <= 0 {
+			continue
+		}
+		let slope = (bx - ax) / remDy
+		let yStart = imax(0, floorF(ay))
+		let yEnd = imin(h-1, ceilF(by)-1)
+		for y in yStart..yEnd+1 {
+			let sy0 = fmax(ay, float32(y))
+			let sy1 = fmin(by, float32(y+1))
+			let dy = sy1 - sy0
+			if dy <= 0 {
+				continue
+			}
+			let sx0 = ax + (sy0-ay)*slope
+			let sx1 = ax + (sy1-ay)*slope
+			let sdy = dir * dy
+			let row = y * w
+			let xMin = if sx0 < sx1 { sx0 } else { sx1 }
+			let xMax = if sx0 > sx1 { sx0 } else { sx1 }
+			if xMax <= 0 {
+				accum[row] = accum[row] + sdy
+				continue
+			}
+			if xMin >= float32(w) {
+				continue
+			}
+			let spanX = xMax - xMin
+			if spanX < float32(1e-6) || floorF(xMin) == floorF(xMax) {
+				let mid = 0.5 * (xMin + xMax)
+				let ix = floorF(mid)
+				if ix < 0 {
+					accum[row] = accum[row] + sdy
+				} else if ix < w {
+					let a = sdy * (float32(ix+1) - mid)
+					accum[row+ix] = accum[row+ix] + a
+					if ix+1 < w {
+						accum[row+ix+1] = accum[row+ix+1] + (sdy - a)
+					}
+				}
+			} else {
+				if xMin < 0 {
+					let part = sdy * (0 - xMin) / spanX
+					accum[row] = accum[row] + part
+				}
+				let c0 = imax(0, floorF(xMin))
+				let c1 = imin(w-1, floorF(xMax))
+				for x in c0..c1+1 {
+					let pxL = fmax(xMin, float32(x))
+					let pxR = fmin(xMax, float32(x+1))
+					if pxR > pxL {
+						let part = sdy * (pxR - pxL) / spanX
+						let a = part * (float32(x+1) - 0.5*(pxL+pxR))
+						accum[row+x] = accum[row+x] + a
+						if x+1 < w {
+							accum[row+x+1] = accum[row+x+1] + (part - a)
+						}
+					}
+				}
+			}
+		}
+	}
+	let mut pix = []byte{byte(0)}.Repeat(w * h)
+	for y in 0..h {
+		let row = y * w
+		let mut sum = float32(0)
+		for x in 0..w {
+			sum = sum + accum[row+x]
+			pix[row+x] = toA8(fabs(sum))
+		}
+	}
+	GlyphBitmap{
+		Mask: scene.Mask{W: w, H: h, Pix: pix},
+		Left: int32(px0),
+		Top:  int32(-py0),
+	}
+}
+
+// AtlasSlot returns the cached atlas rectangle for (gid, size), rasterizing and
+// packing the glyph into the 512px shelf atlas on first use.
+func AtlasSlot(a mut Atlas, f Face, gid uint16, size float32) AtlasGlyph fails FontMissing {
+	let key = glyphKey{gid: gid, size: size}
+	match a.index.Get(key) {
+	case Some as idx:
+		return a.slots[idx.Value]
+	case None:
+	}
+	let bmp = try RasterizeGlyph(f, gid, size)
+	let w = bmp.Mask.W
+	let h = bmp.Mask.H
+	if w <= 0 || h <= 0 {
+		let slot = AtlasGlyph{U: 0, V: 0, W: 0, H: 0, Left: bmp.Left, Top: bmp.Top}
+		let idx = a.slots.Len()
+		a.slots = a.slots.Append(slot)
+		a.index[key] = idx
+		return slot
+	}
+	if w > AtlasWidth {
+		fail FontMissing{Reason: "glyph wider than 512px atlas"}
+	}
+	if a.shelfX+w > AtlasWidth {
+		a.shelfY = a.shelfY + a.shelfH + 1
+		a.shelfX = 0
+		a.shelfH = 0
+	}
+	if h > a.shelfH {
+		a.shelfH = h
+	}
+	let needH = a.shelfY + a.shelfH
+	if needH > a.Mask.H {
+		let add = (needH - a.Mask.H) * AtlasWidth
+		for _ in 0..add {
+			a.Mask.Pix = a.Mask.Pix.Append(byte(0))
+		}
+		a.Mask.H = needH
+	}
+	let u = a.shelfX
+	let v = a.shelfY
+	for y in 0..h {
+		let dst = (v+y)*AtlasWidth + u
+		let src = y * w
+		for x in 0..w {
+			a.Mask.Pix[dst+x] = bmp.Mask.Pix[src+x]
+		}
+	}
+	a.shelfX = a.shelfX + w + 1
+	let slot = AtlasGlyph{
+		U:    uint32(u),
+		V:    uint32(v),
+		W:    uint32(w),
+		H:    uint32(h),
+		Left: bmp.Left,
+		Top:  bmp.Top,
+	}
+	let idx = a.slots.Len()
+	a.slots = a.slots.Append(slot)
+	a.index[key] = idx
+	slot
+}
+
+// Measure computes the exact advance width in pixels of text set in f at size,
+// including GPOS PairPos kerning.
+func Measure(f Face, text string, size float32) float32 fails GlyphUnsupported {
+	let mut pen = float32(0)
+	let mut hasPrev = false
+	let mut prevGid = uint16(0)
+	let mut i = 0
+	for i < text.Len() {
+		let (r, sz) = decodeRuneAt(text, i)
+		if sz == 0 {
+			break
+		}
+		i = i + sz
+		let gid = try GlyphIndex(f, r)
+		if hasPrev {
+			pen = pen + Kerning(f, prevGid, gid, size)
+		}
+		pen = pen + Advance(f, gid, size)
+		prevGid = gid
+		hasPrev = true
+	}
+	pen
+}
+
+// DrawRun shapes text in f at pixel size with baseline origin (x, y) and
+// emits a tinted ui/scene glyph run backed by atlas a, returning the total
+// horizontal advance in pixels.
+func DrawRun(a mut Atlas, s mut scene.Scene, f Face, text string, size float32, x float32, y float32, color uint32) float32 fails GlyphUnsupported | FontMissing {
+	let mut gids = []uint16{}
+	let mut i = 0
+	for i < text.Len() {
+		let (r, sz) = decodeRuneAt(text, i)
+		if sz == 0 {
+			break
+		}
+		i = i + sz
+		gids = gids.Append(try GlyphIndex(f, r))
+	}
+	if gids.Len() == 0 {
+		return 0
+	}
+	let mut slots = []AtlasGlyph{}
+	for gid in gids {
+		slots = slots.Append(try AtlasSlot(a, f, gid, size))
+	}
+	scene.Run(s, color)
+	let mut pen = float32(0)
+	let mut hasPrev = false
+	let mut prevGid = uint16(0)
+	let baseY = roundI32(y)
+	for k, gid in gids {
+		if hasPrev {
+			pen = pen + Kerning(f, prevGid, gid, size)
+		}
+		let slot = slots[k]
+		if slot.W > uint32(0) && slot.H > uint32(0) {
+			let gx = roundI32(x+pen) + slot.Left
+			let gy = baseY - slot.Top
+			scene.Glyph(s, gx, gy, slot.U, slot.V, slot.W, slot.H)
+		}
+		pen = pen + Advance(f, gid, size)
+		prevGid = gid
+		hasPrev = true
+	}
+	pen
+}
+
+// --- Synthetic TrueType font builder and laws ---
+
+func putU16(buf mut []byte, v uint16) {
+	*buf = (*buf).Append(byte((v >> uint16(8)) & uint16(255))).Append(byte(v & uint16(255)))
+}
+
+func putI16(buf mut []byte, v int) {
+	let u = uint16(v & 65535)
+	putU16(buf, u)
+}
+
+func putU32(buf mut []byte, v uint32) {
+	*buf = (*buf).Append(byte((v >> uint32(24)) & uint32(255))).Append(byte((v >> uint32(16)) & uint32(255))).Append(byte((v >> uint32(8)) & uint32(255))).Append(byte(v & uint32(255)))
+}
+
+type synthContourPt {
+	x       int,
+	y       int,
+	onCurve bool,
+}
+
+func buildSimpleGlyf(xMin int, yMin int, xMax int, yMax int, contours [][]synthContourPt) []byte {
+	let mut b = []byte{}
+	putI16(&b, contours.Len())
+	putI16(&b, xMin)
+	putI16(&b, yMin)
+	putI16(&b, xMax)
+	putI16(&b, yMax)
+	let mut total = 0
+	for c in contours {
+		total = total + c.Len()
+		putU16(&b, uint16(total-1))
+	}
+	putU16(&b, uint16(0)) // instructionLength
+	for c in contours {
+		for pt in c {
+			let f = if pt.onCurve { byte(0x01) } else { byte(0x00) }
+			b = b.Append(f)
+		}
+	}
+	let mut curX = 0
+	for c in contours {
+		for pt in c {
+			putI16(&b, pt.x-curX)
+			curX = pt.x
+		}
+	}
+	let mut curY = 0
+	for c in contours {
+		for pt in c {
+			putI16(&b, pt.y-curY)
+			curY = pt.y
+		}
+	}
+	for b.Len()%2 != 0 {
+		b = b.Append(byte(0))
+	}
+	b
+}
+
+func buildSynthFont(longLoca bool, withCmap12 bool) []byte {
+	// Glyphs:
+	// 0: .notdef (solid box)
+	// 1: ' ' (empty)
+	// 2: 'A' (simple with outer + inner hole)
+	// 3: 'V' (simple)
+	// 4: 'T' (simple)
+	// 5: 'o' (simple with quadratic curves + hole)
+	// 6: U+00C2 'Â' (composite: 'A' with WE_HAVE_A_SCALE + 'T' with WE_HAVE_AN_X_AND_Y_SCALE)
+	// 7: U+00C0 'À' (composite: 'A' + 'T' with WE_HAVE_A_TWO_BY_TWO)
+	// 8: U+1D400 (simple, mapped only in cmap 12)
+	let g0 = buildSimpleGlyf(50, 0, 450, 700, [][]synthContourPt{
+		[]synthContourPt{
+			synthContourPt{x: 50, y: 0, onCurve: true},
+			synthContourPt{x: 50, y: 700, onCurve: true},
+			synthContourPt{x: 450, y: 700, onCurve: true},
+			synthContourPt{x: 450, y: 0, onCurve: true},
+		},
+	})
+	let g1 = []byte{}
+	let g2 = buildSimpleGlyf(40, 0, 560, 700, [][]synthContourPt{
+		[]synthContourPt{
+			synthContourPt{x: 40, y: 0, onCurve: true},
+			synthContourPt{x: 300, y: 700, onCurve: true},
+			synthContourPt{x: 560, y: 0, onCurve: true},
+			synthContourPt{x: 440, y: 0, onCurve: true},
+			synthContourPt{x: 300, y: 420, onCurve: true},
+			synthContourPt{x: 160, y: 0, onCurve: true},
+		},
+		[]synthContourPt{
+			synthContourPt{x: 240, y: 200, onCurve: true},
+			synthContourPt{x: 360, y: 200, onCurve: true},
+			synthContourPt{x: 300, y: 360, onCurve: true},
+		},
+	})
+	let g3 = buildSimpleGlyf(30, 0, 570, 700, [][]synthContourPt{
+		[]synthContourPt{
+			synthContourPt{x: 30, y: 700, onCurve: true},
+			synthContourPt{x: 150, y: 700, onCurve: true},
+			synthContourPt{x: 300, y: 180, onCurve: true},
+			synthContourPt{x: 450, y: 700, onCurve: true},
+			synthContourPt{x: 570, y: 700, onCurve: true},
+			synthContourPt{x: 360, y: 0, onCurve: true},
+			synthContourPt{x: 240, y: 0, onCurve: true},
+		},
+	})
+	let g4 = buildSimpleGlyf(25, 0, 525, 700, [][]synthContourPt{
+		[]synthContourPt{
+			synthContourPt{x: 25, y: 700, onCurve: true},
+			synthContourPt{x: 525, y: 700, onCurve: true},
+			synthContourPt{x: 525, y: 580, onCurve: true},
+			synthContourPt{x: 335, y: 580, onCurve: true},
+			synthContourPt{x: 335, y: 0, onCurve: true},
+			synthContourPt{x: 215, y: 0, onCurve: true},
+			synthContourPt{x: 215, y: 580, onCurve: true},
+			synthContourPt{x: 25, y: 580, onCurve: true},
+		},
+	})
+	let g5 = buildSimpleGlyf(40, 0, 510, 520, [][]synthContourPt{
+		[]synthContourPt{
+			synthContourPt{x: 275, y: 520, onCurve: true},
+			synthContourPt{x: 510, y: 520, onCurve: false},
+			synthContourPt{x: 510, y: 260, onCurve: true},
+			synthContourPt{x: 510, y: 0, onCurve: false},
+			synthContourPt{x: 275, y: 0, onCurve: true},
+			synthContourPt{x: 40, y: 0, onCurve: false},
+			synthContourPt{x: 40, y: 260, onCurve: true},
+			synthContourPt{x: 40, y: 520, onCurve: false},
+		},
+		[]synthContourPt{
+			synthContourPt{x: 275, y: 400, onCurve: true},
+			synthContourPt{x: 150, y: 400, onCurve: false},
+			synthContourPt{x: 150, y: 260, onCurve: false},
+			synthContourPt{x: 275, y: 120, onCurve: true},
+			synthContourPt{x: 400, y: 120, onCurve: false},
+			synthContourPt{x: 400, y: 260, onCurve: false},
+		},
+	})
+	// Composite g6: 'A' scaled 0.8 + 'T' scaled (0.5, 0.25) at (130, 620)
+	let mut g6 = []byte{}
+	putI16(&g6, -1)
+	putI16(&g6, 32)
+	putI16(&g6, 0)
+	putI16(&g6, 460)
+	putI16(&g6, 795)
+	putU16(&g6, uint16(0x0002|0x0008|0x0020)) // ARGS_ARE_XY_VALUES | WE_HAVE_A_SCALE | MORE_COMPONENTS
+	putU16(&g6, uint16(2))
+	g6 = g6.Append(byte(0)).Append(byte(0))
+	putI16(&g6, 13107)                        // ~0.8 * 16384
+	putU16(&g6, uint16(0x0001|0x0002|0x0040)) // ARG_1_AND_2_ARE_WORDS | ARGS_ARE_XY_VALUES | WE_HAVE_AN_X_AND_Y_SCALE
+	putU16(&g6, uint16(4))
+	putI16(&g6, 130)
+	putI16(&g6, 620)
+	putI16(&g6, 8192) // 0.5
+	putI16(&g6, 4096) // 0.25
+
+	// Composite g7: 'A' unscaled + 'T' with WE_HAVE_A_TWO_BY_TWO
+	let mut g7 = []byte{}
+	putI16(&g7, -1)
+	putI16(&g7, 40)
+	putI16(&g7, 0)
+	putI16(&g7, 560)
+	putI16(&g7, 860)
+	putU16(&g7, uint16(0x0002|0x0020)) // ARGS_ARE_XY_VALUES | MORE_COMPONENTS
+	putU16(&g7, uint16(2))
+	g7 = g7.Append(byte(0)).Append(byte(0))
+	putU16(&g7, uint16(0x0001|0x0002|0x0080)) // ARG_1_AND_2_ARE_WORDS | ARGS_ARE_XY_VALUES | WE_HAVE_A_TWO_BY_TWO
+	putU16(&g7, uint16(4))
+	putI16(&g7, 100)
+	putI16(&g7, 620)
+	putI16(&g7, 6554)  // 0.4
+	putI16(&g7, 3277)  // 0.2
+	putI16(&g7, -3277) // -0.2
+	putI16(&g7, 6554)  // 0.4
+
+	let g8 = buildSimpleGlyf(50, 0, 400, 700, [][]synthContourPt{
+		[]synthContourPt{
+			synthContourPt{x: 50, y: 0, onCurve: true},
+			synthContourPt{x: 225, y: 700, onCurve: true},
+			synthContourPt{x: 400, y: 0, onCurve: true},
+		},
+	})
+
+	let glyphs = [][]byte{g0, g1, g2, g3, g4, g5, g6, g7, g8}
+	let mut glyf = []byte{}
+	let mut offsets = []uint32{}
+	for g in glyphs {
+		offsets = offsets.Append(uint32(glyf.Len()))
+		for b in g {
+			glyf = glyf.Append(b)
+		}
+	}
+	offsets = offsets.Append(uint32(glyf.Len()))
+
+	// head (54 bytes)
+	let mut head = []byte{byte(0)}.Repeat(54)
+	head[18] = byte(3)
+	head[19] = byte(232) // unitsPerEm = 1000
+	if longLoca {
+		head[51] = byte(1)
+	}
+
+	// maxp (6 bytes): version 0x00005000, numGlyphs = 9
+	let mut maxp = []byte{}
+	putU32(&maxp, uint32(0x00005000))
+	putU16(&maxp, uint16(9))
+
+	// hhea (36 bytes)
+	let mut hhea = []byte{byte(0)}.Repeat(36)
+	hhea[4] = byte(3)
+	hhea[5] = byte(32) // ascent = 800
+	hhea[6] = byte(255)
+	hhea[7] = byte(56)  // descent = -200
+	hhea[9] = byte(100) // lineGap = 100
+	hhea[35] = byte(9)  // numberOfHMetrics = 9
+
+	// hmtx
+	let advs = []int{500, 250, 600, 600, 550, 550, 600, 600, 450}
+	let lsbs = []int{50, 0, 40, 30, 25, 40, 32, 40, 50}
+	let mut hmtx = []byte{}
+	for i in 0..9 {
+		putU16(&hmtx, uint16(advs[i]))
+		putI16(&hmtx, lsbs[i])
+	}
+
+	// loca
+	let mut loca = []byte{}
+	for o in offsets {
+		if longLoca {
+			putU32(&loca, o)
+		} else {
+			putU16(&loca, uint16(o/uint32(2)))
+		}
+	}
+
+	// cmap format 4 subtable (with 8 segments including idRangeOffset on U+00C0 -> 7)
+	// Codes: 0x0020->1, 0x0041->2, 0x0054->4, 0x0056->3, 0x006F->5, 0x00C0->7 (via rangeOff), 0x00C2->6, 0xFFFF->0
+	let mut cmap4 = []byte{}
+	putU16(&cmap4, uint16(4))
+	let segCount = 8
+	let sub4Len = 16 + segCount*8 + 2
+	putU16(&cmap4, uint16(sub4Len))
+	putU16(&cmap4, uint16(0))
+	putU16(&cmap4, uint16(segCount*2))
+	putU16(&cmap4, uint16(16))
+	putU16(&cmap4, uint16(3))
+	putU16(&cmap4, uint16(0))
+	let ends = []int{0x0020, 0x0041, 0x0054, 0x0056, 0x006F, 0x00C0, 0x00C2, 0xFFFF}
+	let starts = []int{0x0020, 0x0041, 0x0054, 0x0056, 0x006F, 0x00C0, 0x00C2, 0xFFFF}
+	let deltas = []int{1 - 0x0020, 2 - 0x0041, 4 - 0x0054, 3 - 0x0056, 5 - 0x006F, 0, 6 - 0x00C2, 1}
+	// idRangeOffset for seg 5 (at index 5) points past remaining 2 segs (seg 6, seg 7) -> offset = 6 bytes
+	let ranges = []int{0, 0, 0, 0, 0, 6, 0, 0}
+	for e in ends { putU16(&cmap4, uint16(e)) }
+	putU16(&cmap4, uint16(0)) // reservedPad
+	for s in starts { putU16(&cmap4, uint16(s)) }
+	for d in deltas { putI16(&cmap4, d) }
+	for r in ranges { putU16(&cmap4, uint16(r)) }
+	putU16(&cmap4, uint16(7)) // glyphIdArray[0] for U+00C0
+
+	let mut cmap = []byte{}
+	putU16(&cmap, uint16(0))
+	let nSub = if withCmap12 { 2 } else { 1 }
+	putU16(&cmap, uint16(nSub))
+	let dirLen = 4 + nSub*8
+	putU16(&cmap, uint16(3))
+	putU16(&cmap, uint16(1))
+	putU32(&cmap, uint32(dirLen))
+	if withCmap12 {
+		putU16(&cmap, uint16(3))
+		putU16(&cmap, uint16(10))
+		putU32(&cmap, uint32(dirLen+cmap4.Len()))
+	}
+	for b in cmap4 { cmap = cmap.Append(b) }
+	if withCmap12 {
+		let mut cmap12 = []byte{}
+		putU16(&cmap12, uint16(12))
+		putU16(&cmap12, uint16(0))
+		let nGroups = 8
+		putU32(&cmap12, uint32(16+nGroups*12))
+		putU32(&cmap12, uint32(0))
+		putU32(&cmap12, uint32(nGroups))
+		let cStarts = []uint32{0x0020, 0x0041, 0x0054, 0x0056, 0x006F, 0x00C0, 0x00C2, 0x1D400}
+		let cGids = []uint32{1, 2, 4, 3, 5, 7, 6, 8}
+		for i in 0..nGroups {
+			putU32(&cmap12, cStarts[i])
+			putU32(&cmap12, cStarts[i])
+			putU32(&cmap12, cGids[i])
+		}
+		for b in cmap12 { cmap = cmap.Append(b) }
+	}
+
+	// GPOS with 'kern' feature -> Lookup 0 (PairPos Format 1) and Lookup 1 (PairPos Format 2)
+	// Subtable 1 (PairPos Format 1):
+	//   Coverage Format 1: [2 ('A'), 4 ('T')]
+	//   ValueFormat1 = 0x0005 (XPlacement + XAdvance -> 4 bytes), ValueFormat2 = 0
+	//   PairSet 0 ('A'): [(3 'V', XPla=0, XAdv=-80), (5 'o', XPla=0, XAdv=-40)]
+	//   PairSet 1 ('T'): [(5 'o', XPla=0, XAdv=-60)]
+	let mut sub1 = []byte{}
+	putU16(&sub1, uint16(1))
+	putU16(&sub1, uint16(14))     // coverageOffset
+	putU16(&sub1, uint16(0x0005)) // valueFormat1
+	putU16(&sub1, uint16(0))      // valueFormat2
+	putU16(&sub1, uint16(2))      // pairSetCount
+	putU16(&sub1, uint16(22))     // pairSet0 offset (14 + 8)
+	putU16(&sub1, uint16(36))     // pairSet1 offset (22 + 2 + 2*6 = 36)
+	// Coverage fmt 1 (8 bytes) at 14:
+	putU16(&sub1, uint16(1))
+	putU16(&sub1, uint16(2))
+	putU16(&sub1, uint16(2))
+	putU16(&sub1, uint16(4))
+	// PairSet 0 (14 bytes) at 22:
+	putU16(&sub1, uint16(2))
+	putU16(&sub1, uint16(3))
+	putI16(&sub1, 0)
+	putI16(&sub1, -80)
+	putU16(&sub1, uint16(5))
+	putI16(&sub1, 0)
+	putI16(&sub1, -40)
+	// PairSet 1 (8 bytes) at 36:
+	putU16(&sub1, uint16(1))
+	putU16(&sub1, uint16(5))
+	putI16(&sub1, 0)
+	putI16(&sub1, -60)
+
+	// Subtable 2 (PairPos Format 2):
+	//   Coverage Format 2: range [3..3] startIndex 0 (10 bytes at 16)
+	//   ValueFormat1 = 0x0004 (XAdvance -> 2 bytes), ValueFormat2 = 0
+	//   ClassDef1 Format 1 at 26: start 3, count 1, [1] (8 bytes)
+	//   ClassDef2 Format 2 at 34: 2 ranges: [2..2 -> 1, 5..5 -> 2] (16 bytes)
+	//   Matrix (c1=2, c2=3) at 16? Wait: matrix follows header at offset 16!
+	let mut sub2 = []byte{}
+	putU16(&sub2, uint16(2))
+	putU16(&sub2, uint16(28))     // coverageOffset (16 + 12 = 28)
+	putU16(&sub2, uint16(0x0004)) // valueFormat1
+	putU16(&sub2, uint16(0))      // valueFormat2
+	putU16(&sub2, uint16(38))     // classDef1Offset (28 + 10 = 38)
+	putU16(&sub2, uint16(46))     // classDef2Offset (38 + 8 = 46)
+	putU16(&sub2, uint16(2))      // class1Count
+	putU16(&sub2, uint16(3))      // class2Count
+	// Matrix 2*3 = 6 i16s (12 bytes) at 16:
+	putI16(&sub2, 0)
+	putI16(&sub2, 0)
+	putI16(&sub2, 0)
+	putI16(&sub2, 0)
+	putI16(&sub2, -70) // class1=1 ('V'), class2=1 ('A')
+	putI16(&sub2, -50) // class1=1 ('V'), class2=2 ('o')
+	// Coverage fmt 2 (10 bytes) at 28:
+	putU16(&sub2, uint16(2))
+	putU16(&sub2, uint16(1))
+	putU16(&sub2, uint16(3))
+	putU16(&sub2, uint16(3))
+	putU16(&sub2, uint16(0))
+	// ClassDef1 fmt 1 (8 bytes) at 38:
+	putU16(&sub2, uint16(1))
+	putU16(&sub2, uint16(3))
+	putU16(&sub2, uint16(1))
+	putU16(&sub2, uint16(1))
+	// ClassDef2 fmt 2 (16 bytes) at 46:
+	putU16(&sub2, uint16(2))
+	putU16(&sub2, uint16(2))
+	putU16(&sub2, uint16(2))
+	putU16(&sub2, uint16(2))
+	putU16(&sub2, uint16(1))
+	putU16(&sub2, uint16(5))
+	putU16(&sub2, uint16(5))
+	putU16(&sub2, uint16(2))
+
+	// Assemble GPOS:
+	// Header (10 bytes): major 1, minor 0, scriptOff 10, featOff 12, lookupListOff 28
+	// ScriptList (2 bytes): 0 scripts
+	// FeatureList (16 bytes) at 12: 1 feature 'kern' rel 8 -> at 20: featParams 0, count 2, [0, 1]
+	// LookupList at 28: count 2, rel0 6 (at 34), rel1 = 6 + 8 + sub1.Len()
+	let mut gpos = []byte{}
+	putU16(&gpos, uint16(1))
+	putU16(&gpos, uint16(0))
+	putU16(&gpos, uint16(10))
+	putU16(&gpos, uint16(12))
+	putU16(&gpos, uint16(28))
+	putU16(&gpos, uint16(0)) // ScriptList
+	// FeatureList at 12:
+	putU16(&gpos, uint16(1))
+	putU32(&gpos, makeTag('k', 'e', 'r', 'n'))
+	putU16(&gpos, uint16(8))
+	putU16(&gpos, uint16(0))
+	putU16(&gpos, uint16(2))
+	putU16(&gpos, uint16(0))
+	putU16(&gpos, uint16(1))
+	// LookupList at 28:
+	let l0Size = 8 + sub1.Len()
+	putU16(&gpos, uint16(2))
+	putU16(&gpos, uint16(6))
+	putU16(&gpos, uint16(6+l0Size))
+	// Lookup 0:
+	putU16(&gpos, uint16(2))
+	putU16(&gpos, uint16(0))
+	putU16(&gpos, uint16(1))
+	putU16(&gpos, uint16(8))
+	for b in sub1 { gpos = gpos.Append(b) }
+	// Lookup 1:
+	putU16(&gpos, uint16(2))
+	putU16(&gpos, uint16(0))
+	putU16(&gpos, uint16(1))
+	putU16(&gpos, uint16(8))
+	for b in sub2 { gpos = gpos.Append(b) }
+
+	// Assemble sfnt file with 8 tables in alphabetical tag order:
+	let tags = []uint32{
+		makeTag('G', 'P', 'O', 'S'),
+		makeTag('c', 'm', 'a', 'p'),
+		makeTag('g', 'l', 'y', 'f'),
+		makeTag('h', 'e', 'a', 'd'),
+		makeTag('h', 'h', 'e', 'a'),
+		makeTag('h', 'm', 't', 'x'),
+		makeTag('l', 'o', 'c', 'a'),
+		makeTag('m', 'a', 'x', 'p'),
+	}
+	let blobs = [][]byte{gpos, cmap, glyf, head, hhea, hmtx, loca, maxp}
+	let nTab = tags.Len()
+	let mut sfnt = []byte{}
+	putU32(&sfnt, uint32(0x00010000))
+	putU16(&sfnt, uint16(nTab))
+	putU16(&sfnt, uint16(128))
+	putU16(&sfnt, uint16(3))
+	putU16(&sfnt, uint16(0))
+	let mut curOff = 12 + nTab*16
+	for i in 0..nTab {
+		putU32(&sfnt, tags[i])
+		putU32(&sfnt, uint32(0))
+		putU32(&sfnt, uint32(curOff))
+		putU32(&sfnt, uint32(blobs[i].Len()))
+		curOff = curOff + blobs[i].Len()
+	}
+	for blob in blobs {
+		for b in blob {
+			sfnt = sfnt.Append(b)
+		}
+	}
+	sfnt
+}
+
+func nextPrng(state mut uint64) int {
+	*state = (*state * uint64(6364136223846793005)) + uint64(1442695040888963407)
+	int((*state >> uint64(33)) & uint64(0x7FFFFFFF))
+}
+
+func seedState(seed int, salt uint64) uint64 {
+	let s = if seed < 0 { -(seed + 1) } else { seed }
+	uint64(s) + salt
+}
+
+// MeasureEqualsDrawnAdvance: the measured width of a run equals the pen
+// advance DrawRun uses, including GPOS PairPos formats 1 and 2 kerning, and
+// each drawn glyph lands at the rounded pen position plus its left bearing.
+law MeasureEqualsDrawnAdvance(seed int) {
+	let mut st = seedState(seed, uint64(1))
+	let longLoca = nextPrng(&st)%2 == 1
+	let withCmap12 = nextPrng(&st)%2 == 1
+	let data = buildSynthFont(longLoca, withCmap12)
+	let f = Parse(data) catch {
+	case FontMissing, OutlinesUnsupported:
+		return false
+	}
+	let size = float32(12 + nextPrng(&st)%36)
+	let x0 = float32(nextPrng(&st)%200) / 4
+	let y0 = float32(nextPrng(&st)%200+100) / 4
+	let palette = if withCmap12 {
+		[]string{"A", "V", "T", "o", " ", "À", "Â", "\U0001D400"}
+	} else {
+		[]string{"A", "V", "T", "o", " ", "À", "Â"}
+	}
+	let mut text = "AVToVo"
+	let extra = nextPrng(&st) % 8
+	for _ in 0..extra {
+		text = text + palette[nextPrng(&st)%palette.Len()]
+	}
+	let measured = Measure(f, text, size) catch {
+	case GlyphUnsupported:
+		return false
+	}
+	let mut atlas = NewAtlas()
+	let mut sc = scene.New(0x000000ff)
+	let drawn = DrawRun(&atlas, &sc, f, text, size, x0, y0, 0xffffffff) catch {
+	case GlyphUnsupported, FontMissing:
+		return false
+	}
+	if measured != drawn {
+		return false
+	}
+	// Verify GPOS kerning reduced the width of "AVToVo" relative to unkerned advances.
+	let unkerned = unkernedSum(f, []string{"A", "V", "T", "o", "V", "o"}, size) catch {
+	case GlyphUnsupported:
+		return false
+	}
+	let avo = Measure(f, "AVToVo", size) catch {
+	case GlyphUnsupported:
+		return false
+	}
+	if avo >= unkerned {
+		return false
+	}
+	// Verify drawn glyph X positions match rounded pen + Left bearing.
+	if text.Len() > 0 {
+		if sc.Len() != 1 || sc.Kind[0] != scene.KindGlyphs {
+			return false
+		}
+		let mut pen = float32(0)
+		let mut hasPrev = false
+		let mut prevGid = uint16(0)
+		let mut drawIdx = 0
+		let mut ti = 0
+		for ti < text.Len() {
+			let (r, sz) = decodeRuneAt(text, ti)
+			if sz == 0 {
+				break
+			}
+			ti = ti + sz
+			let gid = GlyphIndex(f, r) catch {
+			case GlyphUnsupported:
+				return false
+			}
+			if hasPrev {
+				pen = pen + Kerning(f, prevGid, gid, size)
+			}
+			let slot = AtlasSlot(&atlas, f, gid, size) catch {
+			case FontMissing:
+				return false
+			}
+			if slot.W > uint32(0) && slot.H > uint32(0) {
+				let gi = int(sc.A[0]) + drawIdx
+				if gi >= int(sc.B[0]) || sc.GX[gi] != roundI32(x0+pen)+slot.Left {
+					return false
+				}
+				drawIdx = drawIdx + 1
+			}
+			pen = pen + Advance(f, gid, size)
+			prevGid = gid
+			hasPrev = true
+		}
+	}
+	true
+}
+
+func unkernedSum(f Face, parts []string, size float32) float32 fails GlyphUnsupported {
+	let mut sum = float32(0)
+	for p in parts {
+		sum = sum + try Measure(f, p, size)
+	}
+	sum
+}
+
+// AtlasGlyphEqualsDirectRaster: every glyph packed into the 512px shelf atlas
+// matches direct rasterization byte for byte and preserves its bearings.
+law AtlasGlyphEqualsDirectRaster(seed int) {
+	let mut st = seedState(seed, uint64(7))
+	let longLoca = nextPrng(&st)%2 == 1
+	let withCmap12 = nextPrng(&st)%2 == 1
+	let data = buildSynthFont(longLoca, withCmap12)
+	let f = Parse(data) catch {
+	case FontMissing, OutlinesUnsupported:
+		return false
+	}
+	let mut atlas = NewAtlas()
+	let sizes = []float32{float32(14 + nextPrng(&st)%10), float32(28 + nextPrng(&st)%20), float32(48 + nextPrng(&st)%24)}
+	let gids = []uint16{uint16(1), uint16(2), uint16(3), uint16(4), uint16(5), uint16(6), uint16(7), uint16(8)}
+	let mut packedGids = []uint16{}
+	let mut packedSizes = []float32{}
+	let mut packedSlots = []AtlasGlyph{}
+	for sz in sizes {
+		for gid in gids {
+			let slot = AtlasSlot(&atlas, f, gid, sz) catch {
+			case FontMissing:
+				return false
+			}
+			let bmp = RasterizeGlyph(f, gid, sz) catch {
+			case FontMissing:
+				return false
+			}
+			if int(slot.W) != bmp.Mask.W || int(slot.H) != bmp.Mask.H || slot.Left != bmp.Left || slot.Top != bmp.Top {
+				return false
+			}
+			packedGids = packedGids.Append(gid)
+			packedSizes = packedSizes.Append(sz)
+			packedSlots = packedSlots.Append(slot)
+		}
+	}
+	if atlas.Mask.W != AtlasWidth {
+		return false
+	}
+	// Verify simple, curved, hole, and composite glyphs produce real interior & background coverage.
+	for checkGid in []uint16{uint16(2), uint16(5), uint16(6), uint16(7)} {
+		let bmp = RasterizeGlyph(f, checkGid, float32(24)) catch {
+		case FontMissing:
+			return false
+		}
+		if bmp.Mask.W <= 2 || bmp.Mask.H <= 2 {
+			return false
+		}
+		let mut hasInk = false
+		let mut hasEmpty = false
+		for px in bmp.Mask.Pix {
+			if px >= byte(200) {
+				hasInk = true
+			}
+			if px == byte(0) {
+				hasEmpty = true
+			}
+		}
+		if !hasInk || !hasEmpty {
+			return false
+		}
+	}
+	// Re-check all slots after subsequent shelf packing to ensure no overwrite.
+	for idx, slot in packedSlots {
+		let bmp = RasterizeGlyph(f, packedGids[idx], packedSizes[idx]) catch {
+		case FontMissing:
+			return false
+		}
+		if slot.W == uint32(0) || slot.H == uint32(0) {
+			continue
+		}
+		let w = int(slot.W)
+		let h = int(slot.H)
+		for y in 0..h {
+			let aRow = (int(slot.V)+y)*atlas.Mask.W + int(slot.U)
+			let bRow = y * w
+			for x in 0..w {
+				if atlas.Mask.Pix[aRow+x] != bmp.Mask.Pix[bRow+x] {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
+
+// UnsupportedScriptFailsTyped: bad fonts fail FontMissing, CFF fonts fail
+// OutlinesUnsupported, complex-shaping scripts and missing glyphs fail
+// GlyphUnsupported and never draw a silent .notdef tofu box.
+law UnsupportedScriptFailsTyped(seed int) {
+	let mut st = seedState(seed, uint64(13))
+	// 1. Corrupt/empty bytes fail FontMissing.
+	let badMissing = parseFailsMissing([]byte{byte(1), byte(2), byte(3)})
+	if !badMissing {
+		return false
+	}
+	// 2. OTTO (CFF) header fails OutlinesUnsupported.
+	let cff = []byte{byte('O'), byte('T'), byte('T'), byte('O'), byte(0), byte(1), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}
+	let gotCFF = parseFailsCFF(cff)
+	if !gotCFF {
+		return false
+	}
+	// 2b. sfnt 0x00010000 with CFF2 table and no glyf fails OutlinesUnsupported("CFF2").
+	let mut cff2 = []byte{}
+	putU32(&cff2, uint32(0x00010000))
+	putU16(&cff2, uint16(1))
+	putU16(&cff2, uint16(16))
+	putU16(&cff2, uint16(0))
+	putU16(&cff2, uint16(0))
+	putU32(&cff2, makeTag('C', 'F', 'F', '2'))
+	putU32(&cff2, uint32(0))
+	putU32(&cff2, uint32(28))
+	putU32(&cff2, uint32(4))
+	putU32(&cff2, uint32(0))
+	if !parseFailsFormat(cff2, "CFF2") {
+		return false
+	}
+	// 3. Complex scripts and missing glyphs fail GlyphUnsupported without mutating scene.
+	let f = Parse(buildSynthFont(nextPrng(&st)%2 == 1, false)) catch {
+	case FontMissing, OutlinesUnsupported:
+		return false
+	}
+	let complexSamples = []string{"\u0639", "\u0905", "\u0E01", "\u05D0", "\u0F40", "\u1000", "\u1780", "A\u0301", "Z", "\U0001D400"}
+	let sample = complexSamples[nextPrng(&st)%complexSamples.Len()]
+	let wantRune = if sample == "A\u0301" {
+		rune(0x0301)
+	} else {
+		let (r, _) = decodeRuneAt(sample, 0)
+		r
+	}
+	let gotMeasureFail = measureFailsUnsupported(f, sample, 16, wantRune)
+	if !gotMeasureFail {
+		return false
+	}
+	let mut atlas = NewAtlas()
+	let mut sc = scene.New(0x000000ff)
+	let gotDrawFail = drawFailsUnsupported(&atlas, &sc, f, sample, 16, wantRune)
+	gotDrawFail && sc.Len() == 0
+}
+
+func parseFailsMissing(data []byte) bool {
+	let _ = Parse(data) catch {
+	case FontMissing:
+		return true
+	case OutlinesUnsupported:
+		return false
+	}
+	false
+}
+
+func parseFailsCFF(data []byte) bool {
+	parseFailsFormat(data, "CFF")
+}
+
+func parseFailsFormat(data []byte, want string) bool {
+	let _ = Parse(data) catch {
+	case OutlinesUnsupported as u:
+		return u.Format == want
+	case FontMissing:
+		return false
+	}
+	false
+}
+
+func measureFailsUnsupported(f Face, text string, size float32, wantRune rune) bool {
+	let _ = Measure(f, text, size) catch {
+	case GlyphUnsupported as g:
+		return g.Script != "" && g.Rune == wantRune
+	}
+	false
+}
+
+func drawFailsUnsupported(a mut Atlas, sc mut scene.Scene, f Face, text string, size float32, wantRune rune) bool {
+	let _ = DrawRun(a, sc, f, text, size, 0, 20, 0xffffffff) catch {
+	case GlyphUnsupported as g:
+		return g.Script != "" && g.Rune == wantRune
+	case FontMissing:
+		return false
+	}
+	false
+}

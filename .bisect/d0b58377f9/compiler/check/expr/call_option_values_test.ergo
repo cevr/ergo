@@ -1,0 +1,39 @@
+// Recorded types of elided generic variant literals and of an outside
+// record literal's field values (call.ergo composite/inferred/unread).
+// Kills option-one-self-2-expected-ignored (an elided Some takes the
+// arguments its expected Option[int8] fixes), option-one-self-2-values-ignored
+// (an elided Some whose value is a typed variable, nothing expected, binds
+// its arguments from that value), and outside-field-values-unlisted (the
+// values of an outside record literal are listed in Typer.Outside).
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+
+// outsideFieldValues is how many field values the typer listed for src's
+// record literal of path's Outside, the package being only an interface
+// of the run (no Dep attached), so its field types cannot be read.
+func outsideFieldValues(path string, depSrc string, src string) int {
+	let depParsed = syntax.Parse(depSrc)
+	let depFiles = []bind.File{bind.File{Name: path + ".ergo", Parsed: depParsed}}
+	let depPs = bind.BuildParents(depFiles)
+	let (depBound, depU) = bind.Bind(bind.Collect(path, depFiles), []store.Frozen{}, depPs, depFiles, 1)
+	let mut sDep = depBound
+	let kDep = Load(&sDep, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifc = types.Interface(sDep, []syntax.Parsed{depParsed}, kDep.Kinds, kDep.Ext, kDep.Foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(sDep)}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), []types.Foreign{}, []types.Iface{ifc}, false)
+	let t = Check(&s, k)
+	t.Outside.Len()
+}
+
+test ElidedOptionVariantsAndOutsideRecordFieldsRecordTypes {
+	let decls = "type Some[T own] { Value T }\ntype None {}\ntype Option[T own] = Some[T] | None\n\n"
+	assert literalTypeAt(decls+"func f(x int8) Option[int8] {\n\tSome{Value: x}\n}\n", 0) == "Some[int8]"
+	assert literalTypeAt(decls+"func f(x int) int {\n\tlet o = Some{Value: x}\n\t_ = o\n\t0\n}\n", 0) == "Some[int]"
+	assert outsideFieldValues("ext", "type Outside { F int }\n", "import ext\n\nfunc f(x int) int {\n\tlet r = ext.Outside{F: x}\n\t_ = r\n\t0\n}\n") == 1
+}

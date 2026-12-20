@@ -1,0 +1,168 @@
+import filepath
+import json
+import option
+import strings
+
+// Head is a tool that uses the store, as its record (Root/heads/TAG.json,
+// which Go's tool writes) keeps it: its identity, the executable that has
+// it, and the patch digests and releases its lock ports.
+type Head { Identity string, Exe string, Patches []string, Releases []string }
+
+// Heads is what an eviction reads liveness from: the identities of the
+// live heads, their folder tags (Tag), and the patches and releases their
+// locks port.
+type Heads {
+	Identities Map[string, bool],
+	Tags       Map[string, bool],
+	Patches    Map[string, bool],
+	Releases   Map[string, bool],
+	dead       Map[string, bool],
+}
+
+func noHeads() Heads {
+	Heads{Identities: Map[string, bool]{}, Tags: Map[string, bool]{}, Patches: Map[string, bool]{}, Releases: Map[string, bool]{}, dead: Map[string, bool]{}}
+}
+
+// Add makes h a live head of hs.
+func Add(hs Heads, h Head) Heads {
+	let mut out = hs
+	out.Identities = out.Identities.Put(h.Identity, true)
+	out.Tags = out.Tags.Put(Tag(h.Identity), true)
+	for p in h.Patches {
+		out.Patches = out.Patches.Put(p, true)
+	}
+	for r in h.Releases {
+		out.Releases = out.Releases.Put(r, true)
+	}
+	out
+}
+
+// LoadHeads reads the head records of root on d: a record is live while a
+// process holds it or while its executable is the file it recorded (its
+// device, inode, size and modification time). The heads in extra are live
+// too. As Go's LoadHeads, the empty identity's tag counts as live.
+func LoadHeads(d Disk, root string, extra []Head) Heads {
+	let mut hs = Add(noHeads(), Head{Identity: "", Exe: "", Patches: []string{}, Releases: []string{}})
+	for h in extra {
+		hs = Add(hs, h)
+	}
+	for p in matching(d, filepath.Join([]string{root, "heads"}), "", ".json", false) {
+		match recordOf(d, p) {
+		case option.Some{h}:
+			hs = Add(hs, h)
+		case option.None:
+			hs.dead = hs.dead.Put(p, true)
+		}
+	}
+	hs.Identities = hs.Identities.Delete("")
+	hs
+}
+
+// recordOf is the head the record at path keeps, when it is live.
+func recordOf(d Disk, path string) option.Option[Head] {
+	let text = d.Read(path) catch { case Unread: return option.None }
+	let v = json.Literal(text)
+	let identity = jsonString(v, []string{"identity"})
+	if identity == "" {
+		return option.None
+	}
+	let exe = jsonString(v, []string{"exe"})
+	if !held(d, path) && (exe == "" || !sameStat(d, exe, v)) {
+		return option.None
+	}
+	option.Some{Head{Identity: identity, Exe: exe, Patches: jsonStrings(v, "patches"), Releases: jsonStrings(v, "releases")}}
+}
+
+// held reports whether a process holds the record at path.
+func held(d Disk, path string) bool {
+	let _ = d.Look(path) catch { case Unread: return false }
+	match d.Lock(path) {
+	case option.Some{h}:
+		d.Unlock(h)
+		false
+	case option.None:
+		true
+	}
+}
+
+// sameStat reports whether exe's status, after its links, is the record
+// v's "stat" (a missing file's is all zero, as Go's statOf gives it).
+func sameStat(d Disk, exe string, v json.Value) bool {
+	let it = d.Follow(exe) catch {
+	case Unread:
+		Item{Name: "", Dir: false, Regular: false, Size: int64(0), MTime: int64(0), Dev: uint64(0), Ino: uint64(0)}
+	}
+	jsonNumber(v, "dev") == "\(it.Dev)" && jsonNumber(v, "ino") == "\(it.Ino)" && jsonNumber(v, "size") == "\(it.Size)" && jsonNumber(v, "mtime") == "\(it.MTime)"
+}
+
+func member(v json.Value, key string) option.Option[json.Value] {
+	match v {
+	case json.Object as o:
+		let mut found option.Option[json.Value] = option.None
+		for m in o.Members {
+			if m.Key == key {
+				found = option.Some[json.Value]{m.Value}
+			}
+		}
+		found
+	case json.Null | json.Boolean | json.Num | json.Str | json.Array:
+		option.None
+	}
+}
+
+// jsonNumber is the number text of v.stat.key, "0" when it is missing.
+func jsonNumber(v json.Value, key string) string {
+	match member(v, "stat") {
+	case option.Some{stat}:
+		match member(stat, key) {
+		case option.Some{n}:
+			match n {
+			case json.Num as num:
+				num.Wire()
+			case json.Null | json.Boolean | json.Str | json.Array | json.Object:
+				""
+			}
+		case option.None:
+			"0"
+		}
+	case option.None:
+		"0"
+	}
+}
+
+func jsonStrings(v json.Value, key string) []string {
+	let mut out = []string{}
+	match member(v, key) {
+	case option.Some{a}:
+		match a {
+		case json.Array as arr:
+			for it in arr.Items {
+				match it {
+				case json.Str as s:
+					out = out.Append(s.Value)
+				case json.Null | json.Boolean | json.Num | json.Array | json.Object:
+				}
+			}
+		case json.Null | json.Boolean | json.Num | json.Str | json.Object:
+		}
+	case option.None:
+	}
+	out
+}
+
+// HeadRecordText is h's record as Go's store.Register writes it, with the
+// status st of its executable: for a test's store.
+func HeadRecordText(h Head, st Item) string {
+	let mut members = []json.Member{json.Member{Key: "identity", Value: json.Str{h.Identity}}}
+	if h.Exe != "" {
+		members = members.Append(json.Member{Key: "exe", Value: json.Str{h.Exe}})
+	}
+	members = members.Append(json.Member{Key: "stat", Value: json.Literal("{\"dev\":\(st.Dev),\"ino\":\(st.Ino),\"size\":\(st.Size),\"mtime\":\(st.MTime)}")})
+	if h.Patches.Len() > 0 {
+		members = members.Append(json.Member{Key: "patches", Value: json.Literal("[\"" + strings.Join(h.Patches, "\",\"") + "\"]")})
+	}
+	if h.Releases.Len() > 0 {
+		members = members.Append(json.Member{Key: "releases", Value: json.Literal("[\"" + strings.Join(h.Releases, "\",\"") + "\"]")})
+	}
+	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Object{members})
+}

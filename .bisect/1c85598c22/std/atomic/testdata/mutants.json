@@ -1,0 +1,16 @@
+{
+  "about": "Mutants of std atomic, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "lu-std-host-context-dropped",
+      "origin": "wf10 LAW-UNFED zero round (STD-UNFED's \"drop a context\")",
+      "file": "std/atomic/atomic.ergo",
+      "from": "let zero = context { Int64: NewInt64(0) }\n",
+      "to": "",
+      "rule": "std's atomic.Int64 laws run under zero; without it they are unfed and std does not check (StdSnapshotNow refuses).",
+      "killers": [
+        "std/atomic:law:StoresAndAdds"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,306 @@
+// The reference-counting contract between rc.Insert and every tier that
+// runs its output (the counted interpreter, emit's LinkedRC). The full
+// text is /home/exedev/.cache/baton/wf10/units/NB2-RC-NATIVE/rc-contract.md;
+// the class of each op is here, and ContractCases are the programs both
+// tiers run to keep it.
+//
+//   - borrow: the op reads its counted operands and keeps none of them; a
+//     counted result is a new reference its destination owns (a read
+//     through a container, OField, OIndex, OGlobal, OIfaceData, OMapGet,
+//     dups what it returns).
+//   - consume: the operands liveness names (insConsumes) move into the op;
+//     its result is owned by its destination.
+//   - overwrite: the op stores a value it consumes in place of one it
+//     drops (OSetField, OSetIndex, OSetGlobal, OMapPut).
+//   - call: arguments move to the callee, which owns its parameters and
+//     drops them; a mut argument is borrowed and written back; the result
+//     is owned by the caller. OExt borrows every argument: the runtime
+//     dups what it keeps (a Ref's Set; ergo_on_exit's action closure, which
+//     the exit stack holds until the action runs and drops after it).
+//     OCCall borrows every argument too: C reads a string or slice
+//     through its data pointer (or a NUL copy) during the call and keeps
+//     no reference, so the caller drops its arguments after the call.
+//   - exit: ORet and OFail consume the value and the mut parameters.
+//   - rc: ODup, ODrop, OShare and OIsUnique, which only rc.Insert writes.
+//
+// A boxed edge (mir.Boxed, mir.VariantBoxed) keeps each op's class: OField
+// and OPayload read through the cell (borrow, dup the held value); ORec
+// and OVariant move the value into a new cell (consume); OSetField writes
+// through a unique cell and boxes the value in a new cell otherwise
+// (overwrite). BoxedContractCases are those clauses.
+
+import compiler/nb2/interp
+import compiler/nb2/mir
+import option
+
+let opClasses = Map[uint8, string]{
+	mir.OConst:       "borrow", mir.OBin: "borrow", mir.OUn: "borrow", mir.OConv: "borrow", mir.OZero: "borrow",
+	mir.OJump:        "borrow", mir.OBranch: "borrow", mir.OLabel: "borrow", mir.ODefect: "borrow",
+	mir.OField:       "borrow", mir.OTag: "borrow", mir.OPayload: "borrow", mir.OIsFail: "borrow",
+	mir.OStr:         "borrow", mir.OIndex: "borrow", mir.OLen: "borrow", mir.OSub: "borrow", mir.OCap: "borrow",
+	mir.OFuncRef:     "borrow", mir.OTypeDesc: "borrow", mir.OGlobal: "borrow",
+	mir.OIfaceIs:     "borrow", mir.OIfaceData: "borrow",
+	mir.OMapHas:      "borrow", mir.OMapGet: "borrow", mir.OMapNext: "borrow", mir.OMapKeyAt: "borrow", mir.OMapValAt: "borrow",
+	mir.OSliceRepeat: "borrow", mir.OSliceClone: "borrow", mir.OSliceMake: "borrow", mir.OStringBytes: "borrow", mir.OBytesText: "borrow",
+	mir.OMove:        "consume", mir.OVariant: "consume", mir.ORec: "consume", mir.OSlice: "consume", mir.OMapLit: "consume",
+	mir.OAppend:      "consume", mir.OClosure: "consume", mir.OIfaceMake: "consume", mir.OMapDelete: "consume",
+	mir.OSliceTakeAt: "consume", mir.OBytesAppendStr: "consume", mir.OBytesAppendFrom: "consume", mir.OSliceGrow: "consume",
+	mir.OSetField:    "overwrite", mir.OSetIndex: "overwrite", mir.OSetGlobal: "overwrite", mir.OMapPut: "overwrite",
+	// touched for MIR (POLY, captured frame slots): a ref load reads
+	// through its ref as OGlobal does, a store replaces as OSetGlobal does.
+	mir.OLocalRef: "borrow", mir.ORefField: "borrow", mir.ORefLoad: "borrow", mir.ORefStore: "overwrite",
+	mir.OCall:     "call", mir.OCallValue: "call", mir.OCallClo: "call", mir.OIfaceCall: "call", mir.OExt: "call", mir.OCCall: "call",
+	mir.ORet:      "exit", mir.OFail: "exit",
+	mir.ODup:      "rc", mir.ODrop: "rc", mir.OShare: "rc", mir.OIsUnique: "rc",
+}
+
+// ClassOf is op's class in the contract, "" for an op it does not know.
+func ClassOf(op uint8) string {
+	match opClasses.Get(op) {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		""
+	}
+}
+
+// probe is an instruction of op whose operands are the distinct locals
+// 1..6 (C a value, not an in-place marker).
+func probe(op uint8) mir.Ins {
+	mir.Ins{Op: op, D: 4, A: 1, B: 2, C: 3, K: 0, F: 0.0, Xs: []int{5, 6}, S: ""}
+}
+
+// EveryOpHasAnRCRule: every op mir names has a class, and liveness keeps
+// it: a borrow moves no operand into the op; a consume, an overwrite and
+// a call other than OExt and OCCall move at least one, and those two
+// borrow what they read. A new op without its rule fails here by name.
+law EveryOpHasAnRCRule() {
+	let mut ok = true
+	for i in 0..256 {
+		let op = uint8(i)
+		if mir.Named(op) {
+			let c = ClassOf(op)
+			let moves = insConsumes(probe(op)).Len() > 0
+			if c == "" {
+				assert c == "an RC class for op \(i)"
+				ok = false
+			} else if c == "borrow" && moves {
+				assert c == "borrow without moving an operand (op \(i))"
+				ok = false
+			} else if (c == "consume" || c == "overwrite" || (c == "call" && op != mir.OExt && op != mir.OCCall)) && !moves {
+				assert c == "moving an operand (op \(i))"
+				ok = false
+			} else if (op == mir.OExt || op == mir.OCCall) && (moves || insBorrows(probe(op)).Len() == 0) {
+				assert c == "borrowing every argument (op \(i))"
+				ok = false
+			}
+		}
+	}
+	ok
+}
+
+// ContractCase is one clause of the contract as a program: Main takes no
+// arguments and returns Want; both the counted interpreter (rc.Insert,
+// interp.CheckRC) and emit's LinkedRC (no live block at exit) run it.
+type ContractCase {
+	Name string,
+	Prog mir.Program,
+	Want int,
+}
+
+func one(t mir.Table, name string, funcs []mir.Func, want int) ContractCase {
+	ContractCase{Name: name, Prog: mir.Program{Types: t, Funcs: funcs, Strs: []string{"s"}, Entry: 0, Globals: []int{}, Inits: []int{}}, Want: want}
+}
+
+// ContractCases are the contract's clauses: reads through a record and a
+// slice return an owned value (the container dies first), stores in place
+// drop the value they replace, an append consumes its operands, and a
+// callee owns its parameter while the caller keeps using its own copy.
+func ContractCases() []ContractCase {
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let rows = mir.SliceOf(&t, ints)
+	let strs = mir.SliceOf(&t, mir.TString)
+	let boxT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Box", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}, mir.Field{Name: "Xs", T: ints, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "contract.Box"})
+	let field = mir.NewFunc("contract.field", 0, []int{mir.TString, mir.TInt, mir.TInt, mir.TInt, ints, boxT, ints, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 2, A: -1, B: -1, C: -1, K: 2, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 3, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 4, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 2, 3}, S: ""},
+		mir.Ins{Op: mir.ORec, D: 5, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 4}, S: ""},
+		mir.Ins{Op: mir.OField, D: 6, A: 5, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLen, D: 7, A: 6, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let index = mir.NewFunc("contract.index", 0, []int{mir.TInt, mir.TInt, ints, ints, rows, ints, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 0, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 1}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 4, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{2, 3}, S: ""},
+		mir.Ins{Op: mir.OIndex, D: 5, A: 4, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLen, D: 6, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 6, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let setField = mir.NewFunc("contract.setfield", 0, []int{mir.TString, mir.TInt, ints, boxT, ints, ints, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 9, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 1, 1}, S: ""},
+		mir.Ins{Op: mir.ORec, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 2}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 4, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+		mir.Ins{Op: mir.OSetField, D: 3, A: 4, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OField, D: 5, A: 3, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLen, D: 6, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 6, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let setIndex = mir.NewFunc("contract.setindex", 0, []int{mir.TInt, ints, rows, ints, ints, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 0, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 0, 0}, S: ""},
+		mir.Ins{Op: mir.OSetIndex, D: 2, A: 3, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OIndex, D: 4, A: 2, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLen, D: 5, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let appendS = mir.NewFunc("contract.append", 0, []int{mir.TString, strs, strs, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+		mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OAppend, D: 2, A: 1, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLen, D: 3, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let callee = mir.NewFunc("contract.callee", 1, []int{ints, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OLen, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let caller = mir.NewFunc("contract.call", 0, []int{mir.TInt, ints, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 0, A: -1, B: -1, C: -1, K: 4, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OSlice, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 0}, S: ""},
+		mir.Ins{Op: mir.OCall, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+		mir.Ins{Op: mir.OLen, D: 3, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 4, A: 2, B: 3, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	[]ContractCase{
+		one(t, "a field read returns an owned value", []mir.Func{field}, 3),
+		one(t, "an index read returns an owned value", []mir.Func{index}, 2),
+		one(t, "a field store drops the value it replaces", []mir.Func{setField}, 1),
+		one(t, "an index store drops the value it replaces", []mir.Func{setIndex}, 3),
+		one(t, "an append consumes its operands", []mir.Func{appendS}, 2),
+		one(t, "a callee owns its parameter", []mir.Func{caller, callee}, 4),
+	}
+}
+
+// listTypes is a list whose tail is boxed: List = Nil | Cons{head int,
+// tail List}, built as fromcheck builds it, so Seal boxes Cons.tail.
+// It gives (List, Nil, Cons).
+func listTypes(t mut mir.Table) (int, int, int) {
+	let list = mir.Reserve(t, "contract.List")
+	let nilT = mir.Intern(t, mir.Type{..unitRecord("Nil"), Key: "contract.Nil"})
+	let cons = mir.Reserve(t, "contract.Cons")
+	mir.Fill(t, cons, mir.Type{..unitRecord("Cons"), Fields: []mir.Field{mir.Field{Name: "head", T: mir.TInt, Off: 0}, mir.Field{Name: "tail", T: list, Off: 0}}})
+	mir.Fill(t, list, mir.Type{..unitRecord("List"), Kind: mir.KUnion, Variants: []int{nilT, cons}})
+	(list, nilT, cons)
+}
+
+func unitRecord(name string) mir.Type {
+	mir.Type{Kind: mir.KRecord, Name: name, Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: name}
+}
+
+// BoxedContractCases are the contract's clauses on a boxed edge (mir.Boxed,
+// mir.VariantBoxed): a read through a boxed field returns an owned value;
+// a store into a boxed field of a shared value boxes the new value in a
+// new cell and leaves the other value's cell as it was; a store into a
+// unique box writes through it in place; a boxed variant is built and
+// read back. Each list is Cons{0, Cons{1, Nil}}.
+func BoxedContractCases() []ContractCase {
+	let mut t = mir.NewTable()
+	let (list, nilT, cons) = listTypes(&t)
+	// Locals 0..6 build the list: 6 is Cons{0, Cons{1, Nil}}.
+	let build = []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 0, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORec, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OVariant, D: 3, A: 2, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORec, D: 4, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 3}, S: ""},
+		mir.Ins{Op: mir.OVariant, D: 5, A: 4, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORec, D: 6, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 5}, S: ""},
+	}
+	let base = []int{mir.TInt, mir.TInt, nilT, list, cons, list, cons}
+	// read: 6.tail's head.
+	let read = mir.NewFunc("contract.boxread", 0, base.Concat([]int{list, cons, mir.TInt}), mir.TInt, []int{}, build.Concat([]mir.Ins{
+		mir.Ins{Op: mir.OField, D: 7, A: 6, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OPayload, D: 8, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OField, D: 9, A: 8, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 9, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}), 0)
+	// shared: 12 is 6 with its tail Nil; 6 still reads its own tail.
+	let shared = mir.NewFunc("contract.boxshared", 0, base.Concat([]int{nilT, list, cons, list, mir.TInt, list, cons, mir.TInt, mir.TInt}), mir.TInt, []int{}, build.Concat([]mir.Ins{
+		mir.Ins{Op: mir.ORec, D: 7, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OVariant, D: 8, A: 7, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OSetField, D: 9, A: 8, B: 1, C: 6, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OField, D: 10, A: 9, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OTag, D: 11, A: 10, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OField, D: 12, A: 6, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OPayload, D: 13, A: 12, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OField, D: 14, A: 13, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 15, A: 11, B: 14, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 15, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}), 0)
+	// unique: 6's tail set to Nil in place; its tag is 0.
+	let unique = mir.NewFunc("contract.boxunique", 0, base.Concat([]int{nilT, list, list, mir.TInt}), mir.TInt, []int{}, build.Concat([]mir.Ins{
+		mir.Ins{Op: mir.ORec, D: 7, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OVariant, D: 8, A: 7, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OSetField, D: 6, A: 8, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OField, D: 9, A: 6, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OTag, D: 10, A: 9, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 10, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}), 0)
+	// A variant-only cycle (U = A | W, W = U | B): Seal boxes both variant
+	// edges; U(W(U(A{7}))) read back to 7.
+	let u = mir.Reserve(&t, "contract.U")
+	let w = mir.Reserve(&t, "contract.W")
+	let a = mir.Intern(&t, mir.Type{..unitRecord("A"), Fields: []mir.Field{mir.Field{Name: "n", T: mir.TInt, Off: 0}}, Key: "contract.A"})
+	let b = mir.Intern(&t, mir.Type{..unitRecord("B"), Fields: []mir.Field{mir.Field{Name: "n", T: mir.TInt, Off: 0}}, Key: "contract.B"})
+	mir.Fill(&t, w, mir.Type{..unitRecord("W"), Kind: mir.KUnion, Variants: []int{u, b}})
+	mir.Fill(&t, u, mir.Type{..unitRecord("U"), Kind: mir.KUnion, Variants: []int{a, w}})
+	let variant = mir.NewFunc("contract.boxvariant", 0, []int{mir.TInt, a, u, w, u, w, u, a, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 0, A: -1, B: -1, C: -1, K: 7, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORec, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+		mir.Ins{Op: mir.OVariant, D: 2, A: 1, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OVariant, D: 3, A: 2, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OVariant, D: 4, A: 3, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OPayload, D: 5, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OPayload, D: 6, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OPayload, D: 7, A: 6, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OField, D: 8, A: 7, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 8, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	[]ContractCase{
+		one(t, "a read through a boxed field returns an owned value", []mir.Func{read}, 1),
+		one(t, "a store into a shared box leaves the other value's cell", []mir.Func{shared}, 1),
+		one(t, "a store into a unique box writes through it", []mir.Func{unique}, 0),
+		one(t, "a boxed variant is built and read back", []mir.Func{variant}, 7),
+	}
+}
+
+// TheContractBalances: every contract case gives its value on the plain
+// interpreter, and after rc.Insert (plain and SSA form) the counted
+// interpreter gives it too with every reference dropped once.
+law TheContractBalances() {
+	let mut ok = true
+	for c in ContractCases().Concat(BoxedContractCases()) {
+		let mut m = interp.New(c.Prog, 10000)
+		let w = interp.Call(&m, 0, []interp.V{})
+		let plain = interp.CheckRC(Insert(c.Prog), []interp.V{}, w, "")
+		let ssa = interp.CheckRC(Insert(mir.ProgramToSSA(c.Prog)), []interp.V{}, w, "")
+		if w.Kind != interp.RValue || w.V.N != c.Want || plain != "" || ssa != "" {
+			assert c.Name == "\(c.Name): value \(w.V.N) \(w.Msg), rc [\(plain)], ssa [\(ssa)]"
+			ok = false
+		}
+	}
+	ok
+}

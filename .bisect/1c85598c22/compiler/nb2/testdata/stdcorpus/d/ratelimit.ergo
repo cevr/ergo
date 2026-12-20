@@ -1,0 +1,101 @@
+// ratelimit: std/ratelimit's rule checks and std/ratelimit/memory's takes.
+// A rule is checked (its limit and its span) and kept or refused with the
+// reason; a memory limiter takes costs at instants the program gives, so
+// the token bucket, fixed window and sliding window arithmetic is pure:
+// grants with the tokens left, refusals with the exact retry, bad costs,
+// separate keys, a late clock and a refusal that changes nothing. The Go
+// route is the oracle.
+
+import ratelimit
+import ratelimit/memory
+import time
+
+// ms is d milliseconds.
+func ms(d int) duration { duration(int64(d) * 1000000) }
+
+// at is the instant d milliseconds from the epoch.
+func at(d int) time.Time { time.Unix(int64(d/1000), int64(d%1000)*1000000) }
+
+// checked is rule's Check: its limit, or the reason it is refused.
+func checked(rule ratelimit.Rule) string {
+	let kept = ratelimit.Check(rule) catch {
+	case ratelimit.BadRule as b:
+		return "bad \(b.Reason)"
+	}
+	"ok \(ratelimit.LimitOf(kept))"
+}
+
+// newRule is memory.New's answer to rule: "ok", or the reason it is
+// refused.
+func newRule(rule ratelimit.Rule) string {
+	let _ = memory.New(rule) catch {
+	case ratelimit.BadRule as b:
+		return "bad \(b.Reason)"
+	}
+	"ok"
+}
+
+// take is one take of cost at d milliseconds: g and the tokens left, r and
+// the retry in nanoseconds, or b for a cost the rule never grants.
+func take(l memory.Limiter, key string, cost int, d int) string {
+	let g = l.TakeAt(key, cost, at(d)) catch {
+	case ratelimit.Limited as w:
+		return "r\(int64(w.RetryAfter))"
+	case ratelimit.BadCost:
+		return "b"
+	}
+	"g\(g.Remaining)"
+}
+
+// via is take through the ratelimit.Limiter contract the memory limiter
+// implements.
+func via(l ratelimit.Limiter, key string, cost int, d int) string {
+	let g = l.TakeAt(key, cost, at(d)) catch {
+	case ratelimit.Limited as w:
+		return "r\(int64(w.RetryAfter))"
+	case ratelimit.BadCost:
+		return "b"
+	}
+	"g\(g.Remaining)"
+}
+
+// takes is a timeline of takes of one limiter, folded.
+func takes(l memory.Limiter, rows [][]int) string {
+	let mut out = ""
+	for r in rows {
+		out = out + " " + take(l, "k", r[0], r[1])
+	}
+	out
+}
+
+func Main(argc int) string {
+	let rules = []ratelimit.Rule{
+		ratelimit.TokenBucket{Capacity: 3, Every: ms(100)},
+		ratelimit.TokenBucket{Capacity: 0, Every: ms(100)},
+		ratelimit.TokenBucket{Capacity: 2, Every: 0s},
+		ratelimit.FixedWindow{Limit: 4, Window: ms(1000)},
+		ratelimit.FixedWindow{Limit: 0, Window: ms(1)},
+		ratelimit.SlidingWindow{Limit: 2, Window: ms(1000)},
+		ratelimit.SlidingWindow{Limit: 1, Window: -1ms},
+	}
+	let mut out = ""
+	for rule in rules {
+		out = out + checked(rule) + ";"
+	}
+	out = out + newRule(ratelimit.TokenBucket{Capacity: 0, Every: ms(1)}) + "\n"
+	let bucketRule = ratelimit.TokenBucket{Capacity: 3, Every: ms(100)}
+	let fixedRule = ratelimit.FixedWindow{Limit: 4, Window: ms(1000)}
+	let slidingRule = ratelimit.SlidingWindow{Limit: 4, Window: ms(1000)}
+	let bucket = memory.New(bucketRule) catch { case ratelimit.BadRule: return "new" }
+	let fixed = memory.New(fixedRule) catch { case ratelimit.BadRule: return "new" }
+	let sliding = memory.New(slidingRule) catch { case ratelimit.BadRule: return "new" }
+	let mut b = takes(bucket, [][]int{[]int{1, 0}, []int{2, 0}, []int{1, 0}, []int{1, 50}, []int{1, 100}, []int{0, 100}, []int{4, 100}, []int{2, 199}, []int{2, 200}, []int{3, 400}})
+	b = b + " key" + take(bucket, "other", 3, 0) + take(bucket, "other", 1, 0) + take(bucket, "k", 1, 0)
+	let mut f = takes(fixed, [][]int{[]int{2, 0}, []int{2, 0}, []int{1, 0}, []int{1, 500}, []int{3, 1000}, []int{2, 1001}})
+	f = f + " late" + take(fixed, "later", 3, 900) + take(fixed, "later", 3, 100)
+	let mut s = takes(sliding, [][]int{[]int{2, 0}, []int{2, 400}, []int{1, 500}, []int{2, 1000}, []int{1, 1001}})
+	s = s + " late" + take(sliding, "later", 2, 500) + take(sliding, "later", 3, 100)
+	out = out + "bucket" + b + "\nfixed" + f + "\nsliding" + s + "\n"
+	out = out + "via " + via(bucket, "via", 1, 0) + " " + via(bucket, "via", 5, 0) + " " + via(fixed, "via", 1, 0) + "\n"
+	out + "end\n"
+}

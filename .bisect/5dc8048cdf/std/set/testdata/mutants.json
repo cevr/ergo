@@ -1,0 +1,29 @@
+{
+  "about": "Mutants of std set, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "d1-difference-is-intersection",
+      "origin": "wf10 std-spike D1",
+      "file": "std/set/set.ergo",
+      "decl": "Difference",
+      "from": "\t\tif b.items.Get(k) == option.None {\n\t\t\titems[k] = true",
+      "to": "\t\tif b.items.Get(k) != option.None {\n\t\t\titems[k] = true",
+      "rule": "stdlib.md Slices, maps and cmp 13: Difference is the keys in a and not in b.",
+      "killers": [
+        "std/set:law:SetAlgebra"
+      ]
+    },
+    {
+      "name": "d1-remove-keeps",
+      "origin": "wf10 std-spike D1",
+      "file": "std/set/set.ergo",
+      "decl": "Remove",
+      "from": "Set[K]{items: s.items.Delete(k)}",
+      "to": "Set[K]{items: s.items}",
+      "rule": "stdlib.md Slices, maps and cmp 13: Remove is s without k.",
+      "killers": [
+        "std/set:law:AddHasRemoveHasNot"
+      ]
+    }
+  ]
+}

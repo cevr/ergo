@@ -1,0 +1,22 @@
+// A captured mut parameter passed on as mut to a callee from inside the
+// closure; the callee's write reaches the caller through both hops.
+type C { n int }
+
+func bump(c mut C, d int) { c.n = c.n + d }
+
+func outer(c mut C, k int) int {
+	let g = func(d int) int {
+		bump(c, d)
+		c.n
+	}
+	let a = g(k)
+	c.n = c.n * 10
+	let b = g(1)
+	a*10000 + b
+}
+
+func Main(argc int) string {
+	let mut c = C{n: argc}
+	let r = outer(&c, 4)
+	"\(r) \(c.n)\n"
+}

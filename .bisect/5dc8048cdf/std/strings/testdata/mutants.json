@@ -1,0 +1,334 @@
+{
+  "about": "Mutants of std strings, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-cutorall-keeps-sep",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/strings/strings.ergo",
+      "decl": "CutOrAll",
+      "from": "\t\t(s, \"\")",
+      "to": "\t\t(\"\", s)",
+      "rule": "With no sep the whole text is the first part.",
+      "killers": [
+        "std/strings:law:CutOrAllRejoins"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "join-drops-sep",
+      "origin": "wf10 NB2-FRONT-POLY r3",
+      "file": "std/strings/native.ergo",
+      "decl": "join",
+      "from": "\t\t\tb = b.AppendString(sep)\n",
+      "to": "\t\t\tb = b\n",
+      "rule": "join puts sep between each pair of parts, as Go's Join.",
+      "killers": [
+        "std/strings:law:SplitAgreesWithGo"
+      ]
+    },
+    {
+      "name": "strings-afterlast-absent-returns-empty",
+      "origin": "W-STD-STRINGS-AFTERLAST",
+      "file": "std/strings/strings.ergo",
+      "decl": "AfterLast",
+      "from": "\tif sep == \"\" || i < 0 {\n\t\treturn s\n\t}\n",
+      "to": "\tif sep == \"\" || i < 0 {\n\t\treturn \"\"\n\t}\n",
+      "rule": "With no sep (or an empty sep) AfterLast is s itself, not empty.",
+      "killers": [
+        "std/strings:law:AfterLastAgreesWithLastIndex"
+      ]
+    },
+    {
+      "name": "strings-afterlast-ignores-empty-sep",
+      "origin": "W-STD-STRINGS-AFTERLAST",
+      "file": "std/strings/strings.ergo",
+      "decl": "AfterLast",
+      "from": "\tif sep == \"\" || i < 0 {\n",
+      "to": "\tif i < 0 {\n",
+      "rule": "An empty sep leaves s whole, instead of slicing at LastIndex(s, \"\") == len(s).",
+      "killers": [
+        "std/strings:law:AfterLastAgreesWithLastIndex"
+      ]
+    },
+    {
+      "name": "strings-afterlast-keeps-sep",
+      "origin": "W-STD-STRINGS-AFTERLAST",
+      "file": "std/strings/strings.ergo",
+      "decl": "AfterLast",
+      "from": "\ts[i+sep.Len() : s.Len()]\n",
+      "to": "\ts[i:s.Len()]\n",
+      "rule": "AfterLast drops the last sep itself.",
+      "killers": [
+        "std/strings:law:AfterLastAgreesWithLastIndex"
+      ]
+    },
+    {
+      "name": "strings-afterlast-first-not-last",
+      "origin": "W-STD-STRINGS-AFTERLAST",
+      "file": "std/strings/strings.ergo",
+      "decl": "AfterLast",
+      "from": "\tlet i = LastIndex(s, sep)\n",
+      "to": "\tlet i = Index(s, sep)\n",
+      "rule": "AfterLast is after the last sep, not the first.",
+      "killers": [
+        "std/strings:law:AfterLastAgreesWithLastIndex"
+      ]
+    },
+    {
+      "name": "strings-fieldsfunc-trailing-run",
+      "origin": "STD-CORE-PACKAGES-HAVE-LAWS-FOR-UNINSTANTIATED-GENERICS",
+      "file": "std/strings/strings.ergo",
+      "decl": "FieldsFunc",
+      "from": "\t\tout = out.Append(s.Slice(start, s.Len()))\n",
+      "to": "\t\tout = out.Append(s.Slice(start, s.Len()-1))\n",
+      "rule": "The last run of s is a field, all of it, not one byte short.",
+      "killers": [
+        "std/strings:law:FieldsFuncAndTrimFuncAgree"
+      ]
+    },
+    {
+      "name": "strings-trimfunc-all-cut",
+      "origin": "STD-CORE-PACKAGES-HAVE-LAWS-FOR-UNINSTANTIATED-GENERICS",
+      "file": "std/strings/strings.ergo",
+      "decl": "TrimFunc",
+      "from": "\tif start == s.Len() {\n\t\treturn \"\"\n\t}\n",
+      "to": "\tif start == s.Len() {\n\t\treturn s\n\t}\n",
+      "rule": "A text whose every rune cut accepts trims to the empty text, not itself.",
+      "killers": [
+        "std/strings:law:FieldsFuncAndTrimFuncAgree"
+      ]
+    },
+    {
+      "name": "strings-shell-quote-empty-is-bare",
+      "origin": "wf10 HARMONY-ONE-NAME-PER-FUNCTION-505",
+      "file": "std/strings/quote.ergo",
+      "decl": "ShellQuote",
+      "from": "\tif s == \"\" {\n\t\treturn \"''\"\n\t}\n",
+      "to": "\tif s == \"\" {\n\t\treturn \"\"\n\t}\n",
+      "rule": "The empty text quotes to '', one empty word, not to nothing.",
+      "killers": [
+        "std/strings:law:ShellQuoteProducesSingleWordSafeForPOSIX"
+      ]
+    },
+    {
+      "name": "strings-shell-quote-space-is-safe",
+      "origin": "wf10 HARMONY-ONE-NAME-PER-FUNCTION-505",
+      "file": "std/strings/quote.ergo",
+      "decl": "shellSafeByte",
+      "from": "\tc == byte('_') || ",
+      "to": "\tc == byte(' ') || c == byte('_') || ",
+      "rule": "A space splits a word: text holding one is quoted.",
+      "killers": [
+        "std/strings:law:ShellQuoteProducesSingleWordSafeForPOSIX"
+      ]
+    },
+    {
+      "name": "strings-shell-quote-quote-unescaped",
+      "origin": "wf10 HARMONY-ONE-NAME-PER-FUNCTION-505",
+      "file": "std/strings/quote.ergo",
+      "decl": "ShellQuote",
+      "from": "\t\"'\" + ReplaceAll(s, \"'\", \"'\\\\''\") + \"'\"\n",
+      "to": "\t\"'\" + s + \"'\"\n",
+      "rule": "An embedded ' is written '\\'' so the quoted run does not end early.",
+      "killers": [
+        "std/strings:law:ShellQuoteProducesSingleWordSafeForPOSIX"
+      ]
+    },
+    {
+      "name": "strings-shell-quote-quotes-safe-words",
+      "origin": "wf10 HARMONY-ONE-NAME-PER-FUNCTION-505",
+      "file": "std/strings/quote.ergo",
+      "decl": "ShellQuote",
+      "from": "\tif shellSafe(s) {\n\t\treturn s\n\t}\n",
+      "to": "\tif shellSafe(s) && false {\n\t\treturn s\n\t}\n",
+      "rule": "A non-empty run of safe bytes stays bare, as both callers print it.",
+      "killers": [
+        "std/strings:law:ShellQuoteProducesSingleWordSafeForPOSIX"
+      ]
+    },
+    {
+      "name": "stdsh-trimleft-binding",
+      "origin": "wf10 STD-sh",
+      "file": "std/strings/strings.ergo",
+      "from": "{ strings.TrimLeft(s, cutset) }",
+      "to": "{ strings.TrimRight(s, cutset) }",
+      "rule": "stdlib.md strings 10: TrimLeft binds Go's TrimLeft (law TrimLeftRightKeepEnds).",
+      "anchor": {
+        "tests": [
+          "std/strings:law:TrimLeftRightKeepEnds"
+        ]
+      },
+      "killers": [
+        "std/strings:law:TrimLeftRightKeepEnds"
+      ]
+    },
+    {
+      "name": "stdsh-builder-write",
+      "origin": "wf10 STD-sh",
+      "file": "std/strings/builder.ergo",
+      "from": "{ b.buf = b.buf.AppendString(s) }",
+      "to": "{ b.buf = b.buf.AppendString(s + s) }",
+      "rule": "stdlib.md strings 10: a Builder's text is its writes in order (law BuilderConcatenates).",
+      "anchor": {
+        "tests": [
+          "std/strings:law:BuilderConcatenates"
+        ]
+      },
+      "killers": [
+        "std/strings:law:BuilderConcatenates"
+      ]
+    },
+    {
+      "name": "sb2-writefrom-start",
+      "origin": "wf10 SB2",
+      "file": "std/strings/builder.ergo",
+      "from": "{ b.buf = b.buf.AppendFrom(start, n) }",
+      "to": "{ b.buf = b.buf.AppendFrom(0, n) }",
+      "rule": "stdlib.md strings 11: WriteFrom copies from start (law WriteFromRepeats).",
+      "anchor": {
+        "tests": [
+          "std/strings:law:WriteFromRepeats"
+        ]
+      },
+      "killers": [
+        "std/strings:law:WriteFromRepeats"
+      ]
+    },
+    {
+      "name": "sb2-frombytes-drops",
+      "origin": "wf10 SB2",
+      "file": "std/strings/bytes.ergo",
+      "from": "func FromBytes(bs []byte) string { bs.Text() }",
+      "to": "func FromBytes(bs []byte) string { bs.Slice(0, len(bs)/2).Text() }",
+      "rule": "stdlib.md strings 11: FromBytes is the text of its bytes (law BytesRoundTrip).",
+      "anchor": {
+        "tests": [
+          "std/strings:law:BytesRoundTrip"
+        ]
+      },
+      "killers": [
+        "std/strings:law:BytesRoundTrip"
+      ]
+    },
+    {
+      "name": "sq5-indexany-is-index",
+      "origin": "wf10 SQ5 (NS lane)",
+      "file": "std/strings/strings.ergo",
+      "from": "{ strings.IndexAny(s, chars) }",
+      "to": "{ strings.Index(s, chars) }",
+      "rule": "stdlib.md strings 6: IndexAny is the first rune of s that chars holds, not the first chars.",
+      "anchor": {
+        "tests": [
+          "std/strings:law:IndexAnyFinds"
+        ]
+      },
+      "killers": [
+        "std/strings:law:IndexAnyFinds"
+      ]
+    },
+    {
+      "name": "sq5-lastindexany-is-first",
+      "origin": "wf10 SQ5 (NS lane)",
+      "file": "std/strings/strings.ergo",
+      "from": "{ strings.LastIndexAny(s, chars) }",
+      "to": "{ strings.IndexAny(s, chars) }",
+      "rule": "stdlib.md strings 6: LastIndexAny is the last rune of s that chars holds.",
+      "anchor": {
+        "tests": [
+          "std/strings:law:IndexAnyFinds"
+        ]
+      },
+      "killers": [
+        "std/strings:law:IndexAnyFinds"
+      ]
+    },
+    {
+      "name": "np4f3-padleft-after",
+      "origin": "wf10 NP4f-3",
+      "file": "std/strings/pad.ergo",
+      "from": "\tstrings.Repeat(utf8.RuneText(pad), width-n) + s\n",
+      "to": "\ts + strings.Repeat(utf8.RuneText(pad), width-n)\n",
+      "rule": "strings.PadLeft puts the pad before s.",
+      "killers": [
+        "std/strings:law:PadKeepsText"
+      ]
+    },
+    {
+      "name": "np4f3-padright-space",
+      "origin": "wf10 NP4f-3",
+      "file": "std/strings/pad.ergo",
+      "from": "\ts + strings.Repeat(utf8.RuneText(pad), width-n)\n",
+      "to": "\ts + strings.Repeat(\" \", width-n)\n",
+      "rule": "strings.PadRight pads with the rune it is given.",
+      "killers": [
+        "std/strings:law:PadPadsWithTheRune"
+      ]
+    },
+    {
+      "name": "np4f3-padleft-bytes",
+      "origin": "wf10 NP4f-3",
+      "file": "std/strings/pad.ergo",
+      "from": "\tlet n = utf8.RuneCount(s)\n\tif n >= width {\n\t\treturn s\n\t}\n\tstrings.Repeat",
+      "to": "\tlet n = len(s)\n\tif n >= width {\n\t\treturn s\n\t}\n\tstrings.Repeat",
+      "rule": "strings.PadLeft counts the runes of s, an invalid byte as one, as fmt's %*s does.",
+      "killers": [
+        "std/strings:law:PadWidth"
+      ]
+    },
+    {
+      "name": "np4f2-split-in-two",
+      "origin": "wf10 NP4f-2",
+      "file": "std/strings/strings.ergo",
+      "from": "{ strings.Split(s, sep) }",
+      "to": "{ strings.SplitN(s, sep, 2) }",
+      "rule": "strings.Split cuts at every separator, as the old body did.",
+      "killers": [
+        "std/strings:law:CountMatchesSplit"
+      ]
+    },
+    {
+      "name": "np4f2-lastindex-first",
+      "origin": "wf10 NP4f-2",
+      "file": "std/strings/strings.ergo",
+      "from": "{ strings.LastIndex(s, sub) }",
+      "to": "{ strings.Index(s, sub) }",
+      "rule": "strings.LastIndex finds the last occurrence.",
+      "killers": [
+        "std/strings:law:IndexFinds"
+      ]
+    },
+    {
+      "name": "np4f2-fold-is-equal",
+      "origin": "wf10 NP4f-2",
+      "file": "std/strings/strings.ergo",
+      "from": "{ strings.EqualFold(s, t) }",
+      "to": "{ s == t }",
+      "rule": "strings.EqualFold compares under simple Unicode case folding.",
+      "killers": [
+        "std/strings:law:EqualFoldFoldsCase"
+      ]
+    },
+    {
+      "name": "sq5-trimfunc-left",
+      "origin": "wf10 SQ5 (NS lane)",
+      "file": "std/strings/strings.ergo",
+      "from": "\ts.Slice(start, end)\n",
+      "to": "\ts.Slice(start, end+s.Len()-end)\n",
+      "rule": "stdlib.md strings 6: TrimFunc trims both ends, as Go's. The from moved to the pure-Ergo body this unit gave TrimFunc (it was a Go call).",
+      "killers": [
+        "std/strings:law:FieldsFuncAndTrimFuncAgree"
+      ]
+    },
+    {
+      "name": "sq5-fieldsfunc-is-fields",
+      "origin": "wf10 SQ5 (NS lane)",
+      "file": "std/strings/strings.ergo",
+      "from": "\t\tif sep(r) {\n",
+      "to": "\t\tif r == ' ' {\n",
+      "rule": "stdlib.md strings 6: FieldsFunc splits at the runes sep accepts. The from moved to the pure-Ergo body this unit gave FieldsFunc (it was a Go call).",
+      "killers": [
+        "std/strings:law:FieldsFuncAndTrimFuncAgree"
+      ]
+    }
+  ]
+}

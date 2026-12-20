@@ -1,0 +1,40 @@
+// The native body of queue's Values (docs/specs/native-backend/
+// std-externs.md): a Seq that pops each value in turn, waiting like Pop and
+// ending when the queue is closed and empty.
+
+import core
+
+// valuesBody is Values: each value popped in turn, until the queue is
+// closed and empty or the loop breaks; the values not yet popped stay.
+func valuesBody[T](q Queue[T]) core.Seq[T] {
+	core.Seq[T](func(yield func(v T) bool) {
+		for true {
+			let v = q.Pop() catch { case Closed: return }
+			if !yield(v) {
+				return
+			}
+		}
+	})
+}
+
+func collected(s core.Seq[int]) []int {
+	let mut out = []int{}
+	for v in s {
+		out = out.Append(v)
+	}
+	out
+}
+
+// ValuesBodyAgreesWithGo: valuesBody yields what Values yields, in order.
+law ValuesBodyAgreesWithGo(xs []int) {
+	let a = New[int](xs.Len() + 1)
+	let b = New[int](xs.Len() + 1)
+	for x in xs {
+		try a.Push(x)
+		try b.Push(x)
+	}
+	a.End()
+	b.End()
+	let got = collected(valuesBody(a))
+	got == collected(b.Values()) && got == xs
+}

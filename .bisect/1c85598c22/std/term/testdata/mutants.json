@@ -1,0 +1,374 @@
+{
+  "about": "Mutants of std term, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "term-script-writes-dropped",
+      "origin": "harmony-cells-host-fake-is-term-script",
+      "file": "std/term/term.ergo",
+      "decl": "Print",
+      "from": "\ts.writes.Update(func(writes []string) []string { writes.Append(text) })",
+      "to": "\ts.writes.Update(func(writes []string) []string { writes })",
+      "rule": "ScriptRecordsEachWriteInOrder: a Script bound as Stdout keeps each write whole and in order, for Writes; modules/cells host's PatchIsOneFrame reads those writes as frames.",
+      "killers": [
+        "std/term:law:ScriptRecordsEachWriteInOrder",
+        "modules/cells/host:law:PatchIsOneFrame"
+      ]
+    },
+    {
+      "name": "term-guard-double-close-pops-outer",
+      "origin": "std-term-owned-guard-mouse-and-kitty",
+      "file": "std/term/guard.ergo",
+      "decl": "Close",
+      "from": "\tlet first = sync.Modify(g.closed, func(v bool) (bool, bool) { (!v, true) })",
+      "to": "\tlet first = sync.Modify(g.closed, func(v bool) (bool, bool) { (true, v) })",
+      "rule": "GuardCloseIsIdempotentAndLIFO: closing a Guard's copies again restores nothing, so the outer mode stays; a closed that never flips (true, v) restores on every Close and pops the outer mode.",
+      "killers": [
+        "std/term:law:GuardCloseIsIdempotentAndLIFO"
+      ]
+    },
+    {
+      "name": "term-kitty-pua-decoded-as-char",
+      "origin": "std-term-owned-guard-mouse-and-kitty",
+      "file": "std/term/keys.ergo",
+      "decl": "kittyKey",
+      "from": "\t\tF{N: code - 57363}",
+      "to": "\t\tChar{Text: utf8.RuneText(rune(code))}",
+      "rule": "KittyFunctionalAndSgrMouseRoundTrip: kitty's functional PUA codes 57348..57399 decode to their named keys, F1..F35 among them, never to a Char of the private-use rune.",
+      "killers": [
+        "std/term:law:KittyFunctionalAndSgrMouseRoundTrip"
+      ]
+    },
+    {
+      "name": "term-sgr-mouse-release-treated-as-press",
+      "origin": "std-term-owned-guard-mouse-and-kitty",
+      "file": "std/term/mouse.ergo",
+      "decl": "ParseMouse",
+      "from": "\t\tMouseUp",
+      "to": "\t\tMouseDown",
+      "rule": "KittyFunctionalAndSgrMouseRoundTrip: an SGR report ending in m is a release, MouseUp, through ParseMouse and round-tripped by EncodeMouse, never a press.",
+      "killers": [
+        "std/term:law:KittyFunctionalAndSgrMouseRoundTrip"
+      ]
+    },
+    {
+      "name": "uc2-dumb-ignored",
+      "origin": "wf10 UC2",
+      "file": "std/term/depth.ergo",
+      "from": "\tif tm == \"\" || tm == \"dumb\" {",
+      "to": "\tif tm == \"\" {",
+      "rule": "TERM=dumb turns colour off",
+      "killers": [
+        "std/term:law:DetectIsTheEnvironment"
+      ]
+    },
+    {
+      "name": "uc2-no-color-empty-off",
+      "origin": "wf10 UC2",
+      "file": "std/term/depth.ergo",
+      "from": "\t\ts.Value != \"\"",
+      "to": "\t\ts.Value != \"\" || s.Value == \"\"",
+      "rule": "an empty NO_COLOR leaves colour on (no-color.org)",
+      "killers": [
+        "std/term:law:DetectIsTheEnvironment"
+      ]
+    },
+    {
+      "name": "cu2-decode-space-is-control",
+      "origin": "wf10 CU2",
+      "file": "std/term/keys.ergo",
+      "from": "\t} else if c < 0x20 {\n\t\tOther{Bytes: token}",
+      "to": "\t} else if c <= 0x20 {\n\t\tOther{Bytes: token}",
+      "rule": "A space is a printable Char, not a control key.",
+      "killers": [
+        "std/term:law:DecodeNamesBytes"
+      ]
+    },
+    {
+      "name": "cu2-escape-sequence-split",
+      "origin": "wf10 CU2",
+      "file": "std/term/keys.ergo",
+      "from": "\tlet c = b[1]\n\tif c == '[' {",
+      "to": "\tlet c = b[1]\n\tif c != 0 {\n\t\treturn 1\n\t}\n\tif c == '[' {",
+      "rule": "An escape sequence is one key, not an Escape and its bytes.",
+      "killers": [
+        "std/term:law:DecodeIsTheTable"
+      ]
+    },
+    {
+      "name": "cu2-rune-split",
+      "origin": "wf10 CU2",
+      "file": "std/term/keys.ergo",
+      "from": "\tif n > b.Len() {\n\t\treturn if end { b.Len() } else { -1 }\n\t}\n\tn\n}",
+      "to": "\tlet _ = n\n\t1\n}",
+      "rule": "A key is a whole UTF-8 rune.",
+      "killers": [
+        "std/term:law:DecodeIsTheTable"
+      ]
+    },
+    {
+      "name": "cu2-ss3-arrow-unnormalized",
+      "origin": "wf10 CU2",
+      "file": "std/term/keys.ergo",
+      "from": "\tif d == 'O' && token.Len() == 3 {",
+      "to": "\tif false {",
+      "rule": "An arrow is the same key whether the terminal sends ESC [ or ESC O.",
+      "killers": [
+        "std/term:law:DecodeIsTheTable"
+      ]
+    },
+    {
+      "name": "uc1-escape-alone-waits",
+      "origin": "wf10 UC1",
+      "file": "std/term/keys.ergo",
+      "from": "\tif b.Len() == 1 {\n\t\treturn 1\n\t}",
+      "to": "\tif b.Len() == 1 {\n\t\treturn if end { 1 } else { -1 }\n\t}",
+      "rule": "an ESC that ends the bytes read is the Escape key (a terminal writes a key in one write)",
+      "killers": [
+        "std/term:law:DecodeIsTheTable"
+      ]
+    },
+    {
+      "name": "uc1-f6-off-by-one",
+      "origin": "wf10 UC1",
+      "file": "std/term/keys.ergo",
+      "from": "F{N: n - 11}",
+      "to": "F{N: n - 10}",
+      "rule": "CSI 17 ~ to 21 ~ are F6 to F10 (16 is skipped)",
+      "killers": [
+        "std/term:law:DecodeIsTheTable"
+      ]
+    },
+    {
+      "name": "uc1-feed-drops-pending",
+      "origin": "wf10 UC1",
+      "file": "std/term/keys.ergo",
+      "from": "\td.pending = b[at:]",
+      "to": "\td.pending = \"\"",
+      "rule": "a chunk that ends inside a key keeps its start for the next chunk",
+      "killers": [
+        "std/term:law:DecodeIsTheTable"
+      ]
+    },
+    {
+      "name": "uc1-kitty-alternates-read",
+      "origin": "wf10 UC1",
+      "file": "std/term/keys.ergo",
+      "from": "\t\t\tskip = true",
+      "to": "\t\t\tskip = false",
+      "rule": "a kitty parameter's alternates after ':' are not its code",
+      "killers": [
+        "std/term:law:DecodeIsTheTable"
+      ]
+    },
+    {
+      "name": "uc1-mods-alt-ctrl-swapped",
+      "origin": "wf10 UC1",
+      "file": "std/term/keys.ergo",
+      "from": "Alt: b&2 != 0, Ctrl: b&4 != 0",
+      "to": "Alt: b&4 != 0, Ctrl: b&2 != 0",
+      "rule": "xterm's modifier parameter is 1 + Shift 1, Alt 2, Ctrl 4, Meta 8",
+      "killers": [
+        "std/term:law:DecodeIsTheTable"
+      ]
+    },
+    {
+      "name": "uc1-paste-cut-early",
+      "origin": "wf10 UC1",
+      "file": "std/term/keys.ergo",
+      "from": "\t\t\treturn if end { b.Len() } else { -1 }\n\t\t}\n\t\tfor i in 2",
+      "to": "\t\t\treturn b.Len()\n\t\t}\n\t\tfor i in 2",
+      "rule": "a paste is one key, however many chunks it comes in",
+      "killers": [
+        "std/term:law:DecodeIsTheTable"
+      ]
+    },
+    {
+      "name": "uc1-wheel-mod-bits-kept",
+      "origin": "wf10 UC1",
+      "file": "std/term/keys.ergo",
+      "from": "let b = ps[0] - (ps[0] & 28)",
+      "to": "let b = ps[0]",
+      "rule": "a wheel report with Shift, Alt or Ctrl held is still the wheel",
+      "killers": [
+        "std/term:law:DecodeIsTheTable"
+      ]
+    },
+    {
+      "name": "uc2-bright-offset",
+      "origin": "wf10 UC2",
+      "file": "std/term/style.ergo",
+      "from": "base + 60 + n - 8",
+      "to": "base + 60 + n",
+      "rule": "bright basic colours 8-15 are SGR 90-97 and 100-107",
+      "killers": [
+        "std/term:law:SGRIsTheTable"
+      ]
+    },
+    {
+      "name": "uc2-dim-code",
+      "origin": "wf10 UC2",
+      "file": "std/term/style.ergo",
+      "from": "(s.Dim, 2)",
+      "to": "(s.Dim, 22)",
+      "rule": "dim is SGR 2",
+      "killers": [
+        "std/term:law:SGRIsTheTable"
+      ]
+    },
+    {
+      "name": "uc2-indexed-unclamped",
+      "origin": "wf10 UC2",
+      "file": "std/term/style.ergo",
+      "from": "writeInt(b, clamp(x.N, 255))",
+      "to": "writeInt(b, x.N)",
+      "rule": "an indexed colour is held to 0-255",
+      "killers": [
+        "std/term:law:SGRIsTheTable"
+      ]
+    },
+    {
+      "name": "uc2-never-paints",
+      "origin": "wf10 UC2",
+      "file": "std/term/style.ergo",
+      "from": "func On(_ Never) bool { false }",
+      "to": "func On(_ Never) bool { true }",
+      "rule": "with colour off nothing is painted (NO_COLOR, a pipe)",
+      "killers": [
+        "std/term:law:NeverPaints"
+      ]
+    },
+    {
+      "name": "uc2-plain-sgr",
+      "origin": "wf10 UC2",
+      "file": "std/term/style.ergo",
+      "from": "\tif s == Plain {\n\t\treturn \"\"",
+      "to": "\tif false {\n\t\treturn \"\"",
+      "rule": "Plain has no codes",
+      "killers": [
+        "std/term:law:SGRIsTheTable"
+      ]
+    },
+    {
+      "name": "uc2-reset-dropped",
+      "origin": "wf10 UC2",
+      "file": "std/term/style.ergo",
+      "from": "\tb.WriteString(Reset)\n\tb.String()",
+      "to": "\tb.String()",
+      "rule": "a painted text ends with the reset, so its style does not run on",
+      "killers": [
+        "std/term:law:PaintIsSGRAndReset"
+      ]
+    },
+    {
+      "name": "uc2-rgb-blue-unclamped",
+      "origin": "wf10 UC2",
+      "file": "std/term/style.ergo",
+      "from": "writeInt(b, clamp(x.B, 255))",
+      "to": "writeInt(b, x.B)",
+      "rule": "each RGB part is held to 0-255",
+      "killers": [
+        "std/term:law:SGRIsTheTable"
+      ]
+    },
+    {
+      "name": "uc2-strip-csi-final",
+      "origin": "wf10 UC2",
+      "file": "std/term/style.ergo",
+      "from": "if s[i] >= 0x40 && s[i] <= 0x7e {",
+      "to": "if s[i] >= 0x41 && s[i] <= 0x7e {",
+      "rule": "a CSI ends at its first byte in 0x40-0x7e",
+      "killers": [
+        "std/term:law:StripIsTheTable"
+      ]
+    },
+    {
+      "name": "uc2-strip-osc-bel",
+      "origin": "wf10 UC2",
+      "file": "std/term/style.ergo",
+      "from": "if s[i] == 0x07 {",
+      "to": "if false {",
+      "rule": "an OSC ends at BEL",
+      "killers": [
+        "std/term:law:StripIsTheTable"
+      ]
+    },
+    {
+      "name": "uc2-strip-two-byte",
+      "origin": "wf10 UC2",
+      "file": "std/term/style.ergo",
+      "from": "\t\treturn s.Len()\n\t}\n\t2\n}",
+      "to": "\t\treturn s.Len()\n\t}\n\t1\n}",
+      "rule": "Strip takes ESC and the byte after it",
+      "killers": [
+        "std/term:law:StripIsTheTable"
+      ]
+    },
+    {
+      "name": "uc2-write-int-digits",
+      "origin": "wf10 UC2",
+      "file": "std/term/style.ergo",
+      "from": "\t\twriteInt(b, n/10)",
+      "to": "\t\tlet _ = n",
+      "rule": "SGR numbers are written in full decimal",
+      "killers": [
+        "std/term:law:SGRIsTheTable"
+      ]
+    },
+    {
+      "name": "cu2-noecho-sets-raw",
+      "origin": "wf10 CU2",
+      "file": "std/term/term.ergo",
+      "from": "\ttry Terminal.SetMode(NoEchoMode)",
+      "to": "\ttry Terminal.SetMode(RawMode)",
+      "rule": "NoEcho hides what is typed and keeps line editing; it does not set raw mode.",
+      "killers": [
+        "std/term:law:NestedRestoresInOrder"
+      ]
+    },
+    {
+      "name": "cu2-raw-restores-on-success-only",
+      "origin": "wf10 CU2",
+      "file": "std/term/term.ergo",
+      "from": "\ttry Terminal.SetMode(RawMode)\n\tscope.OnExit() { Terminal.Restore() }\n\ttry body()",
+      "to": "\ttry Terminal.SetMode(RawMode)\n\tlet v = try body()\n\tTerminal.Restore()\n\tv",
+      "rule": "Raw restores the terminal on every exit of its block, a failure and a stop included.",
+      "killers": [
+        "std/term:law:RawRestores"
+      ]
+    },
+    {
+      "name": "cu2-script-restore-drops-oldest",
+      "origin": "wf10 CU2",
+      "file": "std/term/term.ergo",
+      "from": "if modes.Len() == 0 { modes } else { modes[0 : modes.Len()-1] }",
+      "to": "if modes.Len() == 0 { modes } else { modes[1:modes.Len()] }",
+      "rule": "A Script's Restore drops the latest mode set, as the host's stack does.",
+      "killers": [
+        "std/term:law:NestedRestoresInOrder"
+      ]
+    },
+    {
+      "name": "uc1-host-names-nothing",
+      "origin": "wf10 UC1",
+      "file": "std/term/term.ergo",
+      "from": "\t\t\treturn Decode(p.Bytes[0:n])",
+      "to": "\t\t\treturn Other{Bytes: p.Bytes[0:n]}",
+      "rule": "the host's ReadKey names a key by Decode",
+      "killers": [
+        "std/term:law:termHostKey.HostReadKeyNamesByDecode"
+      ]
+    },
+    {
+      "name": "uc1-script-resize-ignored",
+      "origin": "wf10 UC1",
+      "file": "std/term/term.ergo",
+      "from": "\t\ts.window.Set(r.Window)",
+      "to": "\t\tlet _ = r",
+      "rule": "a Script's Size is the window of the last Resized it played",
+      "killers": [
+        "std/term:law:ScriptResizes"
+      ]
+    },
+    {"name":"auth-term-size-unheld","origin":"wf10/std/STD-AUTHORITY","file":"std/term/term.ergo","decl":"sizeNow","from":"func sizeNow(_ Host) option.Option[Window] {","to":"func sizeAnywhere() option.Option[Window] {\n\tlet w = hostSize() catch {\n\tcase NotTerminal:\n\t\treturn None\n\t}\n\tSome{Value: w}\n}\n\nfunc sizeNow(_ Host) option.Option[Window] {","rule":"A std function that reaches a host extern holds Ambient or a parameter of a held type (term.sizeNow takes the Host).","killers":["command:hygiene"]}
+  ]
+}

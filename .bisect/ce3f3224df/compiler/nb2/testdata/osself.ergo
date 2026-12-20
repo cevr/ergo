@@ -1,0 +1,49 @@
+// package prog
+import io
+import os
+import strings
+
+// osself: std os's Self through the host provider on the native route
+// (wf10 NB2-FRONT-POLY r4: Pid's row, the Ergo bodies of HomeDir,
+// CacheDir, ConfigDir and Executable): the user's directories as the
+// environment both routes run in names them, and of the id and the
+// executable, which differ between the two programs, only that the id is
+// positive and the path absolute.
+
+type Stop { Code int }
+
+func home() string needs os.Self {
+	os.Self.HomeDir() catch {
+	case os.NoDir as n:
+		"NoDir \(n.Message)"
+	}
+}
+
+func cache() string needs os.Self {
+	os.Self.CacheDir() catch {
+	case os.NoDir as n:
+		"NoDir \(n.Message)"
+	}
+}
+
+func config() string needs os.Self {
+	os.Self.ConfigDir() catch {
+	case os.NoDir as n:
+		"NoDir \(n.Message)"
+	}
+}
+
+func exe() string needs os.Self {
+	os.Self.Executable() catch {
+	case os.NoDir as n:
+		"NoDir \(n.Message)"
+	}
+}
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost(), os.Self: os.NewHost() } {
+		io.Stdout.Print("pid \(os.Self.Pid() > 0)\n")
+		io.Stdout.Print("home \(home())\ncache \(cache())\nconfig \(config())\n")
+		io.Stdout.Print("exe \(strings.HasPrefix(exe(), "/"))\n")
+	}
+}

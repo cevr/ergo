@@ -1,0 +1,26 @@
+// ref is an oracle program for sync.Ref, a runtime handle (NB2-EXTERN):
+// every copy is the same cell; Get, Set, Update and Modify act on it.
+// nb2agree runs it with -pkg ref=…; refpoison is a defect in Update.
+import sync
+
+// Acc is a value a Ref holds.
+type Acc { n int, tag string }
+
+func bump(r sync.Ref[Acc], by int) {
+	r.Update(func(a Acc) Acc { Acc{n: a.n + by, tag: a.tag + "+"} })
+}
+
+// Main writes what the cells hold.
+func Main(argc int) string {
+	let r = sync.NewRef(argc)
+	let c = r
+	c.Set(5)
+	r.Update(func(v int) int { v + 10 })
+	let got = sync.Modify(r, func(v int) (string, int) { ("m\(v)", v * 2) })
+	let a = sync.NewRef(Acc{n: 1, tag: "a"})
+	bump(a, 2)
+	bump(a, 3)
+	let s = sync.NewRef([]int{1})
+	s.Update(func(xs []int) []int { xs.Append(argc) })
+	"\(r.Get()) \(c.Get()) \(got) \(a.Get().n) \(a.Get().tag) \(s.Get().Len())\n"
+}

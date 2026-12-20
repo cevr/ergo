@@ -1,0 +1,43 @@
+// queue_end_wake: docs/spec/runtime.md, Queues, rules 4, 5 and 6: End wakes a Pop that waits on an empty queue with queue.Closed, never waits, and keeps the values already in the queue for Pop.
+import queue
+import task
+
+// waitEnd waits for the queue's end and reports it as closed.
+func waitEnd(q queue.Queue[int]) string {
+	let v = q.Pop() catch {
+	case queue.Closed:
+		return "closed"
+	}
+	"\(v)"
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let empty = queue.New[int](1)
+	let a = task.Go() { waitEnd(empty) }
+	let b = task.Go() { waitEnd(empty) }
+	empty.End()
+	let ra = a.Wait()
+	let rb = b.Wait()
+	let kept = queue.New[int](2)
+	kept.Push(7) catch {
+	case queue.Closed:
+	}
+	kept.Push(8) catch {
+	case queue.Closed:
+	}
+	kept.End()
+	let first = kept.Pop() catch {
+	case queue.Closed:
+		-1
+	}
+	let second = kept.Pop() catch {
+	case queue.Closed:
+		-1
+	}
+	let third = kept.Pop() catch {
+	case queue.Closed:
+		-1
+	}
+	"\(ra) \(rb) kept=\(first),\(second) after=\(third) len=\(kept.Len())\n"
+}

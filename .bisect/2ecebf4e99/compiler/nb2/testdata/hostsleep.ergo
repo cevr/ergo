@@ -1,0 +1,42 @@
+// hostsleep: the host's LiveScheduler.Sleep (runtime/rt.Sleep), the
+// prelude's Sleep over the LiveScheduler a context binds. It holds
+// native.laws' Sleep row (agree:hostsleep): only code that holds
+// Ambient makes a LiveScheduler, so no law can make one. Zero and
+// negative durations return at once and 1ms sleeps briefly on the
+// host clock. A spawned task parks in a 1h sleep; the parent waits
+// on its ready latch (no fixed time wait) and stops it: Stop waits
+// until the task has ended (a second wait, ExitOf, would panic under
+// Tasks rule 11), so the cleanup its exit action recorded is in the
+// log by the time the stopped line prints.
+import io
+import scope
+import sync
+import task
+import time
+
+func sleeper(ready sync.Latch, log sync.Ref[string]) int needs time.Scheduler {
+	scope.OnExit() {
+		log.Update(func(s string) string { s + "cleaned" })
+	}
+	sync.Open(ready)
+	time.Scheduler.Sleep(1h)
+	0
+}
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		io.Stdout.Print("zero\n")
+		time.Scheduler.Sleep(0s)
+		io.Stdout.Print("negative\n")
+		time.Scheduler.Sleep(-1ms)
+		io.Stdout.Print("milli\n")
+		time.Scheduler.Sleep(1ms)
+		io.Stdout.Print("spawned\n")
+		let ready = sync.NewLatch()
+		let log = sync.NewRef[string]("")
+		let t = task.Go() { sleeper(ready, log) }
+		sync.Await(ready)
+		t.Stop()
+		io.Stdout.Print("stopped \(log.Get())\n")
+	}
+}

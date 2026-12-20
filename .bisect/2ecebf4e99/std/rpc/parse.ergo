@@ -1,0 +1,240 @@
+// The native body of rpc.parse: Go's RPCParse over the JSON scanner
+// beside TagOf (docs/specs/native-backend/std-externs.md).
+
+import strconv
+import strings
+
+// parseBody is parse: one envelope per non-blank line when framed
+// (ndjson), else one envelope or an array of them (json), and a body that
+// is not that fails Malformed. A message's id and payload keep their JSON
+// token as sent; its _tag and tag are the decoded strings; a member's key
+// matches a field as Go's encoding/json decodes it (exactly, else folded;
+// the last match wins), and a null tag leaves the last one set.
+func parseBody(text string, framed bool) []Envelope fails Malformed {
+	if framed {
+		let mut envs = []Envelope{}
+		for line in strings.Split(text, "\n") {
+			let t = strings.TrimSpace(line)
+			if t != "" {
+				envs = envs.Append(try parseOne(t))
+			}
+		}
+		return envs
+	}
+	try parseBodyText(strings.TrimSpace(text))
+}
+
+// parseBodyText is an unframed body: a JSON array of envelopes when its
+// first byte is '[', else one envelope.
+func parseBodyText(t string) []Envelope fails Malformed {
+	if t.Len() > 0 && t[0] == '[' {
+		let end = try jsonValid(t)
+		return try parseArray(t, end)
+	}
+	[]Envelope{try parseOne(t)}
+}
+
+// jsonValid is the end of t's one JSON value, failing SyntaxError when t
+// is not exactly one JSON value between JSON spaces.
+func jsonValid(t string) int fails Malformed {
+	let n = t.Len()
+	let i = jsonSpace(t, 0)
+	if i >= n {
+		return Malformed{Name: "SyntaxError", Reason: "rpc: an empty body is not JSON"}
+	}
+	let end = jsonValue(t, i, 0)
+	if end < 0 || jsonSpace(t, end) != n {
+		return Malformed{Name: "SyntaxError", Reason: "rpc: the body is not one JSON value"}
+	}
+	end
+}
+
+// parseArray is the envelopes of the JSON array t, whose one value ends at
+// end: an element is an envelope object or null.
+func parseArray(t string, end int) []Envelope fails Malformed {
+	let mut envs = []Envelope{}
+	let mut j = jsonSpace(t, 1)
+	if t[j] == ']' {
+		return envs
+	}
+	for true {
+		let e = jsonValue(t, j, 1)
+		envs = envs.Append(try envelopeValue(t, j, e))
+		j = jsonSpace(t, e)
+		if t[j] == ']' {
+			return envs
+		}
+		j = jsonSpace(t, j+1)
+	}
+	envs
+}
+
+// parseOne is one envelope: a JSON object or null, else Malformed.
+func parseOne(t string) Envelope fails Malformed {
+	let end = try jsonValid(t)
+	try envelopeValue(t, jsonSpace(t, 0), end)
+}
+
+// envelopeValue decodes the JSON value t[start:end] as one envelope: null
+// is the zero envelope, any other value that is not an object is
+// Malformed, and _tag and tag must be strings or null.
+func envelopeValue(t string, start int, end int) Envelope fails Malformed {
+	if t[start] == 'n' {
+		return Envelope{Tag: "", ID: "", RPC: "", Payload: ""}
+	}
+	if t[start] != '{' {
+		return Malformed{Name: "Malformed", Reason: "rpc: the body is not an envelope"}
+	}
+	let mut tag = ""
+	let mut id = ""
+	let mut rpc = ""
+	let mut payload = ""
+	let mut j = jsonSpace(t, start+1)
+	if t[j] == '}' {
+		return Envelope{Tag: tag, ID: id, RPC: rpc, Payload: payload}
+	}
+	for true {
+		let keyEnd = jsonString(t, j)
+		let key = jsonUnquote(t.Slice(j+1, keyEnd-1))
+		let v = jsonSpace(t, jsonSpace(t, keyEnd)+1)
+		let ve = jsonValue(t, v, 1)
+		let field = envelopeField(key)
+		if field == 1 {
+			if t[v] == '"' {
+				tag = jsonUnquote(t.Slice(v+1, ve-1))
+			} else if t[v] != 'n' {
+				return Malformed{Name: "Malformed", Reason: "rpc: a message's _tag is not a string"}
+			}
+		} else if field == 2 {
+			id = t.Slice(v, ve)
+		} else if field == 3 {
+			if t[v] == '"' {
+				rpc = jsonUnquote(t.Slice(v+1, ve-1))
+			} else if t[v] != 'n' {
+				return Malformed{Name: "Malformed", Reason: "rpc: a message's tag is not a string"}
+			}
+		} else if field == 4 {
+			payload = t.Slice(v, ve)
+		}
+		j = jsonSpace(t, ve)
+		if t[j] == '}' {
+			return Envelope{Tag: tag, ID: id, RPC: rpc, Payload: payload}
+		}
+		j = jsonSpace(t, j+1)
+	}
+	Envelope{Tag: tag, ID: id, RPC: rpc, Payload: payload}
+}
+
+// envelopeField is the envelope field a member's key names, as Go's
+// encoding/json matches it: 1 _tag, 2 id, 3 tag, 4 payload, 0 none. The
+// exact tag wins, then the ASCII-case fold of one.
+func envelopeField(key string) int {
+	if key == "_tag" {
+		return 1
+	}
+	if key == "id" {
+		return 2
+	}
+	if key == "tag" {
+		return 3
+	}
+	if key == "payload" {
+		return 4
+	}
+	if strings.EqualFold(key, "_tag") {
+		return 1
+	}
+	if strings.EqualFold(key, "id") {
+		return 2
+	}
+	if strings.EqualFold(key, "tag") {
+		return 3
+	}
+	if strings.EqualFold(key, "payload") {
+		return 4
+	}
+	0
+}
+
+// parseOutcome is f's envelopes, or "Malformed " with its failure's Name,
+// for a law to compare.
+func parseOutcome(f func() []Envelope fails Malformed) string {
+	let envs = f() catch {
+	case Malformed as m:
+		return "Malformed " + m.Name
+	}
+	let mut b = MakeSlice[byte](64)
+	b = b.AppendString(strconv.Itoa(envs.Len()))
+	for e in envs {
+		b = b.AppendString("|").AppendString(strconv.Quote(e.Tag))
+		b = b.AppendString("|").AppendString(strconv.Quote(e.ID))
+		b = b.AppendString("|").AppendString(strconv.Quote(e.RPC))
+		b = b.AppendString("|").AppendString(strconv.Quote(e.Payload))
+	}
+	b.Text()
+}
+
+// parseTexts are the body shapes the law draws beside its random one:
+// no body, null, envelopes with every member and each quoting class,
+// folded and duplicate keys, raw numbers and nulls, type mismatches,
+// syntax errors, arrays and non-objects.
+let parseTexts = []string{
+	"",
+	" ",
+	"null",
+	" null ",
+	"{}",
+	" { } ",
+	"{\"_tag\":\"Request\",\"id\":0,\"tag\":\"A\",\"payload\":{\"a\":1}}",
+	"{\"_tag\":\"Exit\",\"id\":\"a\\u0041\",\"tag\":\"t\",\"payload\":[1,2]}",
+	"{\"id\" : \"0\" , \"payload\" : { \"a\" : 1 } , \"_tag\" : \"Request\"}",
+	"{\"_TAG\":\"Request\",\"ID\":7,\"Tag\":\"x\",\"PAYLOAD\":null}",
+	"{\"tag\":\"a\",\"tag\":null,\"id\":1,\"id\":2}",
+	"{\"payload\":null,\"id\":null}",
+	"{\"_tag\":123}",
+	"{\"tag\":{}}",
+	"{\"id\":true,\"payload\":\"x\"}",
+	"{\"unknown\":[{\"a\":1}],\"id\":9}",
+	"{\"_tag\":\"a\"",
+	"{\"_tag\":\"a\"} x",
+	"{\"_tag\":01}",
+	"{_tag:\"a\"}",
+	"{\"_tag\":\"a\",}",
+	"42",
+	"-0.5e+3",
+	"\"s\"",
+	"true",
+	"[]",
+	"[null]",
+	"[1]",
+	"[{\"_tag\":\"Request\",\"id\":0},{\"_tag\":\"Exit\",\"id\":1}]",
+	"[{\"id\":0},null, {\"payload\":[]}]",
+	"[{\"_tag\":5}]",
+	"[",
+	"[{}] x",
+}
+
+// ParseAgreesWithGo: parseBody gives Go's RPCParse answer, the same
+// envelopes or the same Malformed Name, on every body shape and framing
+// and on a drawn text quoted and raw in an envelope and in an ndjson
+// stream.
+law ParseAgreesWithGo(s string, k int) {
+	let agrees = func(t string, framed bool) bool {
+		parseOutcome(func() []Envelope fails Malformed { try parseBody(t, framed) }) == parseOutcome(func() []Envelope fails Malformed { try parse(t, framed) })
+	}
+	for t in parseTexts {
+		assert agrees(t, false)
+		assert agrees(t, true)
+	}
+	let quoted = "{\"_tag\":" + strconv.Quote(s) + ",\"id\":" + strconv.Quote(s) + ",\"payload\":" + strconv.Quote(s) + ",\"tag\":\"t\"}"
+	assert agrees(quoted, false)
+	assert agrees(quoted, true)
+	let raw = "{\"_tag\":\"Request\",\"id\":" + s + ",\"payload\":" + s + "}"
+	assert agrees(raw, false)
+	assert agrees(raw, true)
+	let stream = "{\"_tag\":\"Request\",\"id\":0}\n\n  " + quoted + "\n{\"_tag\":\"Exit\",\"id\":1}\n"
+	assert agrees(stream, true)
+	assert agrees(stream, k%2 == 1)
+	assert agrees(s, k%2 == 0)
+	true
+}

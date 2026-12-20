@@ -1,0 +1,120 @@
+// The pure rules of std/llm on the native route: Fold of a delta
+// stream into a draft (text, reasoning, calls kept apart by index, open
+// calls), Valid on transcripts, SafetyOf of every failure, and a
+// deterministic memory.Scripted model's Generate, its cut reply failing
+// Truncated and its exhausted script failing InvalidResponse.
+import llm
+import llm/memory
+import option
+
+func callsText(cs []llm.Call) string {
+	let mut out = ""
+	for c in cs {
+		out = out + c.Id + "/" + c.Name + "/" + c.Arguments + ";"
+	}
+	out
+}
+
+func draftText(d llm.Draft) string {
+	d.Text + "|" + d.Reasoning + "|" + callsText(d.Calls) + "|" + callsText(d.Open)
+}
+
+func safetyText(f llm.Failure) string {
+	match llm.SafetyOf(f) {
+	case llm.Safe:
+		"safe"
+	case llm.Unknown:
+		"unknown"
+	case llm.Unsafe:
+		"unsafe"
+	}
+}
+
+func stopText(s llm.Stop) string {
+	match s {
+	case llm.Ended:
+		"ended"
+	case llm.ToolUse:
+		"tool"
+	case llm.Length:
+		"length"
+	case llm.Blocked:
+		"blocked"
+	}
+}
+
+func turnOf(text string) llm.Turn {
+	llm.Turn{Text: text, Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+}
+
+func turnText(t llm.Turn) string {
+	t.Text + "|" + callsText(t.Calls) + "|" + stopText(t.Stop) + "|" + "\(t.Usage.Input),\(t.Usage.Output),\(t.Usage.CacheRead),\(t.Usage.CacheWrite)"
+}
+
+func Main(argc int) string {
+	let ds = []llm.Delta{
+		llm.Text{"he"},
+		llm.Reasoning{"th"},
+		llm.Text{"llo"},
+		llm.CallStart{Index: 0, Id: "c1", Name: "f"},
+		llm.CallArgs{Index: 0, Text: "{\"n\":"},
+		llm.CallArgs{Index: 0, Text: "\(argc)}"},
+		llm.CallEnd{Index: 0},
+		llm.CallStart{Index: 1, Id: "c2", Name: "g"},
+		llm.CallArgs{Index: 1, Text: "x"},
+		llm.CallArgs{Index: 5, Text: "loose"},
+	}
+	let folded = llm.Fold(ds)
+	let renamed = llm.Fold([]llm.Delta{
+		llm.CallStart{Index: 2, Id: "c3", Name: "f"},
+		llm.CallArgs{Index: 2, Text: "1"},
+		llm.CallStart{Index: 2, Id: "c4", Name: "h"},
+		llm.CallArgs{Index: 2, Text: "2"},
+		llm.CallEnd{Index: 2},
+		llm.CallEnd{Index: 9},
+	})
+	let failures = []llm.Failure{
+		llm.RateLimited{option.Some{3}},
+		llm.RateLimited{option.None},
+		llm.Overloaded,
+		llm.Unauthorized,
+		llm.Refused{"no"},
+		llm.Truncated{"par"},
+		llm.Transport{"net"},
+		llm.InvalidRequest{"req"},
+		llm.InvalidResponse{"res"},
+		llm.UnsupportedSchema{"sch"},
+	}
+	let mut safeties = ""
+	for f in failures {
+		safeties = safeties + safetyText(f) + ","
+	}
+	let one = llm.Call{Id: "c1", Name: "f", Arguments: "{}"}
+	let open = llm.Call{Id: "c2", Name: "g", Arguments: ""}
+	let ok = llm.Valid([]llm.Message{llm.User{"q"}, llm.Assistant{Text: "a", Calls: []llm.Call{one}}, llm.Result{CallId: "c1", Text: "r", Failed: false}})
+	let unanswered = llm.Valid([]llm.Message{llm.User{"q"}, llm.Assistant{Text: "a", Calls: []llm.Call{one}}})
+	let resultFirst = llm.Valid([]llm.Message{llm.Result{CallId: "c1", Text: "r", Failed: false}})
+	let duplicate = llm.Valid([]llm.Message{llm.Assistant{Text: "a", Calls: []llm.Call{one, one}}, llm.Result{CallId: "c1", Text: "r", Failed: false}, llm.Result{CallId: "c1", Text: "s", Failed: false}})
+	let userOpen = llm.Valid([]llm.Message{llm.Assistant{Text: "a", Calls: []llm.Call{open}}, llm.User{"q"}})
+	let twice = llm.Valid([]llm.Message{llm.User{"q"}, llm.Assistant{Text: "a", Calls: []llm.Call{one}}, llm.Result{CallId: "c1", Text: "r", Failed: true}, llm.Result{CallId: "c1", Text: "s", Failed: false}})
+	let r = llm.Request{System: "", Messages: []llm.Message{}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
+	let script = memory.NewScripted([]string{"he", "llo"}, []string{"f"}, false, []memory.Reply{memory.Fails{llm.Overloaded}})
+	let turn = script.Generate(r) catch { case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema: turnOf("failed") }
+	let asked = llm.Request{System: "", Messages: []llm.Message{llm.User{"q"}, llm.Assistant{Text: "a", Calls: []llm.Call{}}}, Tools: []llm.ToolSpec{}, Choice: llm.NoTools, Format: llm.Prose, MaxTokens: 8}
+	let second = (script.Generate(asked) catch {
+	case llm.Overloaded:
+		turnOf("overloaded")
+	case llm.RateLimited | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
+		turnOf("unexpected")
+	}).Text
+	let cut = memory.NewScripted([]string{"tr"}, []string{}, true, []memory.Reply{})
+	let cutText = (cut.Generate(r) catch {
+	case llm.Truncated as t:
+		turnOf("truncated:" + t.Text)
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
+		turnOf("unexpected")
+	}).Text
+		draftText(folded) + "|" + draftText(renamed) + "|" + safeties + "|" +
+		"\(ok),\(unanswered),\(resultFirst),\(duplicate),\(userOpen),\(twice)|" +
+		turnText(turn) + "|" + second + "|" + cutText
+}

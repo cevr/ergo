@@ -1,0 +1,32 @@
+// package prog
+// slotfail: a closure writes a slot, then the function holding the slot
+// fails with it live; the caller reads what the closure wrote before.
+type Bad { At int, Seen string }
+
+func run(limit int) string fails Bad {
+	let mut seen = "s"
+	let mut xs = []string{}
+	let note = func(i int) {
+		seen = seen + "\(i)"
+		xs = xs.Append(seen)
+	}
+	for i in 0..10 {
+		note(i)
+		if i == limit {
+			fail Bad{At: i, Seen: seen}
+		}
+	}
+	seen + " \(xs.Len())"
+}
+
+func Main(argc int) string {
+	let a = run(argc + 2) catch {
+	case Bad as b:
+		"bad \(b.At) \(b.Seen)"
+	}
+	let c = run(99) catch {
+	case Bad as b:
+		"bad \(b.At)"
+	}
+	a + " | " + c + "\n"
+}

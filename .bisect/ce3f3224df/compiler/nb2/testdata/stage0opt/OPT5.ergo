@@ -1,0 +1,14 @@
+// stage0opt OPT5: the value forms (lower/forms.go). A let of a fresh
+// temporary names it, an inlined body's tail return writes into the call's
+// result, and a wide record is copied once rather than once a step.
+type Wide { a int, b int, c int, d int, e int }
+
+func wide(n int) Wide { Wide{a: n, b: n + 1, c: n + 2, d: n + 3, e: n + 4} }
+
+func total(w Wide) int { w.a + w.b + w.c + w.d + w.e }
+
+func Main(argc int) string {
+	let w = wide(10)
+	let got = total(w) + total(wide(0))
+	if got == 60+10 { "ok\n" } else { "FAIL \(got)\n" }
+}

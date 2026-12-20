@@ -1,0 +1,90 @@
+// cmp is an oracle program for std/cmp: Compare and Less over int,
+// uint64, string, float64 (NaN included) and duration on a grid of
+// values, Then's tie breaking, and the Natural and Reverse orders over
+// ints. Max and Min bind runtime/v1 rows with no native body, so they
+// stay out.
+import cmp
+import math
+
+func mix(h int, c int) int { ((h ^ c) * 16777619) & 0xffffffff }
+
+func bit(b bool) int { if b { 1 } else { 0 } }
+
+func intGrid() string {
+	let mut s = ""
+	for k in 0..9 {
+		let a = k - 4
+		let b = (k*7+3)%9 - 4
+		s = s + "\(cmp.Compare(a, b))\(bit(cmp.Less(a, b)))"
+	}
+	s
+}
+
+func wordGrid() string {
+	let words = []string{"", "a", "A", "ab", "b", "é", "日本", "zz"}
+	let mut s = ""
+	for i in 0..words.Len() {
+		for j in 0..words.Len() {
+			if (i+j)%3 != 0 {
+				continue
+			}
+			s = s + "\(cmp.Compare(words[i], words[j]))\(bit(cmp.Less(words[i], words[j])))"
+		}
+	}
+	s
+}
+
+func wideGrid() string {
+	let xs = []uint64{uint64(0), uint64(1), uint64(255), uint64(1) << uint64(32), ^uint64(0)}
+	let mut s = ""
+	for i in 0..xs.Len() {
+		let a = xs[i]
+		let b = xs[(i*3+1)%xs.Len()]
+		s = s + "\(cmp.Compare(a, b))\(bit(cmp.Less(a, b)))"
+	}
+	s
+}
+
+func floatGrid() string {
+	let nan = math.NaN()
+	let vals = []float64{nan, -2.0, -0.5, 0.0, 0.5, 1.0, 2.0}
+	let mut s = ""
+	for i in 0..vals.Len() {
+		for j in 0..vals.Len() {
+			if (i*7+j)%4 != 0 {
+				continue
+			}
+			s = s + "\(cmp.Compare(vals[i], vals[j]))\(bit(cmp.Less(vals[i], vals[j])))"
+		}
+	}
+	s
+}
+
+func durationGrid() string {
+	let ds = []duration{duration(int64(-7)), duration(int64(0)), duration(int64(3)), duration(int64(3)), duration(int64(1000000000))}
+	let mut s = ""
+	for i in 0..ds.Len() {
+		let a = ds[i]
+		let b = ds[(i*3+2)%ds.Len()]
+		s = s + "\(cmp.Compare(a, b))"
+	}
+	s
+}
+
+func orderSigns[O cmp.Order[int]](o O) string {
+	let mut s = ""
+	for k in 0..9 {
+		s = s + "\(o.Compare(k-4, (k*5+1)%9-4))"
+	}
+	s
+}
+
+// Main folds every comparison into one line.
+func Main(argc int) string {
+	let natural = cmp.Natural[int]
+	let reverse = cmp.Reverse[int, cmp.Natural[int]]{natural}
+	let order = orderSigns(natural) + "|" + orderSigns(reverse)
+	let then = "\(cmp.Then(0, -1))\(cmp.Then(2, -1))\(cmp.Then(-3, 0))\(cmp.Then(0, 0))"
+	let lines = intGrid() + " " + wordGrid() + " " + wideGrid() + " " + floatGrid() + " " + durationGrid() + " " + order + " " + then
+	"cmp \(lines) h \(mix(2166136261, argc))\n"
+}

@@ -1,0 +1,316 @@
+import api
+import json
+import mcp
+import rpc
+import scope
+import compiler/obs
+import compiler/obs/obsapi
+
+// Request is one call of obs.Observe: the hub's Request.
+type Request = obsapi.Request
+
+func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+// Names are the tools' names, one per operation of obs.Observe, in its order.
+let Names = []string{"record", "query", "replay", "bench", "ps"}
+
+// Description is what the tool name does: its operation's doc comment,
+// or its signature (the hub's Doc).
+func Description(name string) string {
+	match name {
+	case "record":
+		obsapi.Doc(obsapi.RecordOp)
+	case "query":
+		obsapi.Doc(obsapi.QueryOp)
+	case "replay":
+		obsapi.Doc(obsapi.ReplayOp)
+	case "bench":
+		obsapi.Doc(obsapi.BenchOp)
+	case "ps":
+		obsapi.Doc(obsapi.PsOp)
+	case _:
+		""
+	}
+}
+
+// Input is the JSON schema of the tool name's arguments (the hub's
+// Schema; an object schema with no properties for a name that is no
+// tool's).
+func Input(name string) json.Value {
+	match name {
+	case "record":
+		obsapi.Schema(obsapi.RecordOp)
+	case "query":
+		obsapi.Schema(obsapi.QueryOp)
+	case "replay":
+		obsapi.Schema(obsapi.ReplayOp)
+	case "bench":
+		obsapi.Schema(obsapi.BenchOp)
+	case "ps":
+		obsapi.Schema(obsapi.PsOp)
+	case _:
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
+	}
+}
+
+// Call is the Request that a call of the tool name with arguments asks
+// for: arguments that are not the tool's fail ToolError, a name that is
+// no tool's UnknownTool.
+func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.UnknownTool {
+	let text = match name {
+	case "record":
+		rpc.Tagged("RecordRequest", textOf(arguments))
+	case "query":
+		rpc.Tagged("QueryRequest", textOf(arguments))
+	case "replay":
+		rpc.Tagged("ReplayRequest", textOf(arguments))
+	case "bench":
+		rpc.Tagged("BenchRequest", textOf(arguments))
+	case "ps":
+		rpc.Tagged("PsRequest", textOf(arguments))
+	case _:
+		return mcp.UnknownTool{Name: name}
+	}
+	rpc.Decode[Request]("arguments of "+name, text) catch {
+	case rpc.Transport as e:
+		return mcp.ToolError{Message: e.Reason}
+	}
+}
+
+// Arguments is the tool and the arguments that ask for r: Call reads
+// them as r again.
+func Arguments(r Request) (string, json.Value) {
+	match r {
+	case obsapi.RecordRequest as x:
+		("record", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case obsapi.QueryRequest as x:
+		("query", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case obsapi.ReplayRequest as x:
+		("replay", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case obsapi.BenchRequest as x:
+		("bench", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case obsapi.PsRequest as x:
+		("ps", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	}
+}
+
+// Show is the outcome o as a tool's answer: its value as JSON (null for
+// none), or its typed failure as a ToolError whose message is the
+// failure's tagged JSON.
+func Show(o obsapi.Outcome) json.Value fails mcp.ToolError {
+	match o {
+	case obsapi.Done as done:
+		match done.Reply {
+		case obsapi.RecordReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case obsapi.QueryReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case obsapi.ReplayReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case obsapi.BenchReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case obsapi.PsReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		}
+	case obsapi.Rejected as rejected:
+		match rejected.Failure {
+		case obsapi.Usage as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Usage", rpc.Encode(failure.E))}
+		case obsapi.Refused as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Refused", rpc.Encode(failure.E))}
+		case obsapi.ProgramFailed as failure:
+			return mcp.ToolError{Message: rpc.Tagged("ProgramFailed", rpc.Encode(failure.E))}
+		case obsapi.Hung as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Hung", rpc.Encode(failure.E))}
+		case obsapi.Stopped as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Stopped", rpc.Encode(failure.E))}
+		}
+	}
+}
+
+// Answer answers r through the hub's Call on the bound obs.Observe (Show).
+func Answer(r Request) json.Value fails mcp.ToolError needs obs.Observe {
+	try Show(obsapi.Call(r))
+}
+
+// ReadAnswer is the outcome of r that a tool's result says: its value's
+// JSON, or, when it is an error, an admitted failure's tagged JSON.
+// Invalid or missing replies fail Transport, outside the operation's own row.
+func ReadAnswer(r Request, result mcp.Called) obsapi.Outcome fails rpc.Transport {
+	if result.Content.Len() != 1 {
+		return rpc.Transport{Reason: "a tool answered \(result.Content.Len()) blocks, not one"}
+	}
+	let text = result.Content[0].Text
+	if !result.IsError {
+		match r {
+		case obsapi.RecordRequest:
+			let v = try rpc.Decode[obs.Answer]("value", text)
+			obsapi.Done{Reply: obsapi.RecordReply{Value: v}}
+		case obsapi.QueryRequest:
+			let v = try rpc.Decode[obs.Answer]("value", text)
+			obsapi.Done{Reply: obsapi.QueryReply{Value: v}}
+		case obsapi.ReplayRequest:
+			let v = try rpc.Decode[obs.Answer]("value", text)
+			obsapi.Done{Reply: obsapi.ReplayReply{Value: v}}
+		case obsapi.BenchRequest:
+			let v = try rpc.Decode[obs.Answer]("value", text)
+			obsapi.Done{Reply: obsapi.BenchReply{Value: v}}
+		case obsapi.PsRequest:
+			let v = try rpc.Decode[obs.Answer]("value", text)
+			obsapi.Done{Reply: obsapi.PsReply{Value: v}}
+		}
+	} else {
+		match r {
+		case obsapi.RecordRequest:
+			match rpc.TagOf(text) {
+			case "Usage":
+				let e = try rpc.Decode[obs.Usage]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Usage{E: e}}
+			case "Refused":
+				let e = try rpc.Decode[obs.Refused]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Refused{E: e}}
+			case "ProgramFailed":
+				let e = try rpc.Decode[obs.ProgramFailed]("failure", text)
+				obsapi.Rejected{Failure: obsapi.ProgramFailed{E: e}}
+			case "Hung":
+				let e = try rpc.Decode[obs.Hung]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Hung{E: e}}
+			case "Stopped":
+				let e = try rpc.Decode[obs.Stopped]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Stopped{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool record answered an undeclared failure: " + text}
+			}
+		case obsapi.QueryRequest:
+			match rpc.TagOf(text) {
+			case "Usage":
+				let e = try rpc.Decode[obs.Usage]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Usage{E: e}}
+			case "Refused":
+				let e = try rpc.Decode[obs.Refused]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Refused{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool query answered an undeclared failure: " + text}
+			}
+		case obsapi.ReplayRequest:
+			match rpc.TagOf(text) {
+			case "Usage":
+				let e = try rpc.Decode[obs.Usage]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Usage{E: e}}
+			case "Refused":
+				let e = try rpc.Decode[obs.Refused]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Refused{E: e}}
+			case "ProgramFailed":
+				let e = try rpc.Decode[obs.ProgramFailed]("failure", text)
+				obsapi.Rejected{Failure: obsapi.ProgramFailed{E: e}}
+			case "Hung":
+				let e = try rpc.Decode[obs.Hung]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Hung{E: e}}
+			case "Stopped":
+				let e = try rpc.Decode[obs.Stopped]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Stopped{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool replay answered an undeclared failure: " + text}
+			}
+		case obsapi.BenchRequest:
+			match rpc.TagOf(text) {
+			case "Usage":
+				let e = try rpc.Decode[obs.Usage]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Usage{E: e}}
+			case "Refused":
+				let e = try rpc.Decode[obs.Refused]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Refused{E: e}}
+			case "ProgramFailed":
+				let e = try rpc.Decode[obs.ProgramFailed]("failure", text)
+				obsapi.Rejected{Failure: obsapi.ProgramFailed{E: e}}
+			case "Hung":
+				let e = try rpc.Decode[obs.Hung]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Hung{E: e}}
+			case "Stopped":
+				let e = try rpc.Decode[obs.Stopped]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Stopped{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool bench answered an undeclared failure: " + text}
+			}
+		case obsapi.PsRequest:
+			match rpc.TagOf(text) {
+			case "Usage":
+				let e = try rpc.Decode[obs.Usage]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Usage{E: e}}
+			case "Refused":
+				let e = try rpc.Decode[obs.Refused]("failure", text)
+				obsapi.Rejected{Failure: obsapi.Refused{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool ps answered an undeclared failure: " + text}
+			}
+		}
+	}
+}
+
+func toolOver(name string, answer own func(r Request) obsapi.Outcome) mcp.Tool {
+	mcp.Tool{Name: name, Description: Description(name), Input: Input(name), Call: func(arguments json.Value) json.Value fails mcp.ToolError {
+		let r = Call(name, arguments) catch {
+		case mcp.ToolError as e:
+			return e
+		case mcp.UnknownTool as e:
+			return mcp.ToolError{Message: "no tool is named " + e.Name}
+		}
+		try Show(answer(r))
+	}}
+}
+
+func toolsOver(answer own func(r Request) obsapi.Outcome) []mcp.Tool {
+	let mut out = []mcp.Tool{}
+	for name in Names {
+		out = out.Append(toolOver(name, answer))
+	}
+	out
+}
+
+// Tools are the tools of the obs.Observe in force, one per operation, in its order.
+func Tools() []mcp.Tool needs obs.Observe {
+	let held = scope.InForce[obs.Observe]()
+	toolsOver(func(r Request) obsapi.Outcome {
+		with held { obsapi.Call(r) }
+	})
+}
+
+func carry(c Request, answer own func(c Request) obsapi.Outcome) obsapi.Outcome fails rpc.Transport {
+	let (name, arguments) = Arguments(c)
+	let result = try mcp.CallThrough(mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}, name, arguments)
+	try ReadAnswer(c, result)
+}
+
+// Wire is the protocol as a transport of the hub's calls.
+type Wire {} implements api.Transport[Request, obsapi.Outcome, rpc.Transport]
+
+// Carry is carry.
+func Carry(w Wire, c Request, answer own func(c Request) obsapi.Outcome) obsapi.Outcome fails rpc.Transport { try carry(c, answer) }
+
+// Agrees: the protocol carries every call and every outcome the call
+// can have unchanged.
+law Agrees(r Request, g obsapi.Given) { api.Agrees[Request, obsapi.Outcome, rpc.Transport](Wire, r, obsapi.OutcomeOf(r, g)) }
+
+// RoundTrips reports whether Call reads what Arguments writes of r as r.
+func RoundTrips(r Request) bool {
+	let (name, arguments) = Arguments(r)
+	let back = Call(name, arguments) catch {
+	case mcp.ToolError, mcp.UnknownTool:
+		return false
+	}
+	back == r
+}
+
+// FitsSchema reports whether the arguments that ask for r fit the
+// schema their tool lists.
+func FitsSchema(r Request) bool {
+	let (name, arguments) = Arguments(r)
+	mcp.Conforms(Input(name), arguments)
+}
+
+// ArgumentsRoundTrip: Call reads what Arguments writes as the same Request.
+law ArgumentsRoundTrip(r Request) { RoundTrips(r) }
+
+// ArgumentsFitTheSchema: the arguments of every Request fit the schema
+// of their tool.
+law ArgumentsFitTheSchema(r Request) { FitsSchema(r) }

@@ -1,0 +1,1319 @@
+// This file is the Ergo twin of scripts/nb2closure/closure.go (deleted
+// by GO-DELETE-SELFHOSTCHECK-AND-CLOSURE): the build closure of an Ergo
+// entry package, counted per declaration. It reads source text with the
+// same hand rules as the Go tool: strip comments and literal contents,
+// seed exported, main and unnamed declarations, hold unexported-type
+// methods until their type or a plain mention is reached, ignore law and
+// test declarations (and helpers only they name), record import go sites,
+// and partition reached packages into compiler, std and module kinds.
+//
+// Nb2ClosureOf is pure over in-memory sources: pkgFiles maps a package
+// folder relative to the repository (compiler/x, std/x, modules/x) to its
+// (file name, source) pairs, sorted by file name here as os.ReadDir sorts
+// entries; stdDirs and moduleDirs hold the import paths that exist under
+// std and modules. An unresolvable entry or import leaves the closure
+// without that package (the Go tool reports an error instead).
+
+import option
+import slices
+import strings
+
+// Nb2Pkg is one package of a closure.
+type Nb2Pkg {
+	Path      string,
+	Dir       string,
+	Kind      string,
+	Chain     []string,
+	Funcs     int,
+	AllFuncs  int,
+	FuncNames []string,
+	GoImp     []string,
+	Deps      Map[string, string],
+}
+
+// Nb2Closure is every package a command's build reaches, in breadth-first
+// order from the entry package.
+type Nb2Closure {
+	Pkgs []Nb2Pkg,
+}
+
+type nb2Decl {
+	Kind string,
+	Name string,
+	Body string,
+	File int,
+}
+
+type nb2Imp {
+	GoImport bool,
+	Alias    string,
+	Path     string,
+}
+
+type nb2File {
+	Name    string,
+	Imports []nb2Imp,
+}
+
+type nb2SrcFile {
+	Name string,
+	Src  string,
+}
+
+type nb2Item {
+	Path  string,
+	Dir   string,
+	Kind  string,
+	Chain []string,
+}
+
+// nb2Strip blanks comments and the text of string and rune literals,
+// keeping newlines, so only code is read.
+func nb2Strip(src string) string {
+	let n = src.Len()
+	let mut out = []byte{}
+	let mut i = 0
+	for {
+		if !(i < n) {
+			break
+		}
+		let c = src[i]
+		if c == byte(47) && i+1 < n && src[i+1] == byte(47) {
+			for {
+				if !(i < n && src[i] != byte(10)) {
+					break
+				}
+				i = i + 1
+			}
+			if i < n {
+				out = out.Append(byte(10))
+			}
+		} else if c == byte(34) || c == byte(39) || c == byte(96) {
+			out = out.Append(c)
+			out = out.Append(c)
+			i = i + 1
+			for {
+				if !(i < n && src[i] != c) {
+					break
+				}
+				if src[i] == byte(92) && c != byte(96) {
+					i = i + 1
+				} else if src[i] == byte(10) {
+					if c != byte(96) {
+						break
+					}
+					out = out.Append(byte(10))
+				}
+				i = i + 1
+			}
+		} else {
+			out = out.Append(c)
+		}
+		i = i + 1
+	}
+	strings.FromBytes(out)
+}
+
+func nb2IsIdentStart(c byte) bool {
+	(c >= byte(65) && c <= byte(90)) || (c >= byte(97) && c <= byte(122)) || c == byte(95)
+}
+
+func nb2Exported(name string) bool {
+	name != "" && name[0] >= byte(65) && name[0] <= byte(90)
+}
+
+func nb2IsTest(d nb2Decl) bool {
+	d.Kind == "law" || d.Kind == "test"
+}
+
+func nb2KindOfLine(line string) string {
+	let n = line.Len()
+	let mut end = 0
+	for {
+		if !(end < n && !isSpaceByte(line[end]) && line[end] != byte(40) && line[end] != byte(91) && line[end] != byte(123)) {
+			break
+		}
+		end = end + 1
+	}
+	line[0:end]
+}
+
+func nb2IdentEnd(s string, start int) int {
+	let mut i = start
+	for {
+		if !(i < s.Len() && isWordByte(s[i])) {
+			break
+		}
+		i = i + 1
+	}
+	i
+}
+
+func nb2FuncName(line string) (string, bool) {
+	if !strings.HasPrefix(line, "func") {
+		return ("", false)
+	}
+	let n = line.Len()
+	if n <= 4 || !isSpaceByte(line[4]) {
+		return ("", false)
+	}
+	let mut i = 4
+	for {
+		if !(i < n && isSpaceByte(line[i])) {
+			break
+		}
+		i = i + 1
+	}
+	if i >= n || !nb2IsIdentStart(line[i]) {
+		return ("", false)
+	}
+	let end = nb2IdentEnd(line, i)
+	(line[i:end], true)
+}
+
+func nb2ExternFunc(line string) (string, bool) {
+	let n = line.Len()
+	let mut i = 0
+	for {
+		if !(i+4 <= n) {
+			break
+		}
+		if line[i:i+4] == "func" && (i == 0 || !isWordByte(line[i-1])) {
+			let mut j = i + 4
+			if j < n && isSpaceByte(line[j]) {
+				for {
+					if !(j < n && isSpaceByte(line[j])) {
+						break
+					}
+					j = j + 1
+				}
+				if j < n && nb2IsIdentStart(line[j]) {
+					let end = nb2IdentEnd(line, j)
+					return (line[j:end], true)
+				}
+			}
+		}
+		i = i + 1
+	}
+	("", false)
+}
+
+func nb2ExternType(line string) (string, bool) {
+	let n = line.Len()
+	if !strings.HasPrefix(line, "extern") || n <= 6 || !isSpaceByte(line[6]) {
+		return ("", false)
+	}
+	let mut i = 6
+	for {
+		if !(i < n && isSpaceByte(line[i])) {
+			break
+		}
+		i = i + 1
+	}
+	let t1 = i
+	for {
+		if !(i < n && !isSpaceByte(line[i])) {
+			break
+		}
+		i = i + 1
+	}
+	if i == t1 || i >= n || !isSpaceByte(line[i]) {
+		return ("", false)
+	}
+	for {
+		if !(i < n && isSpaceByte(line[i])) {
+			break
+		}
+		i = i + 1
+	}
+	let t2 = i
+	for {
+		if !(i < n && !isSpaceByte(line[i])) {
+			break
+		}
+		i = i + 1
+	}
+	if i == t2 || i >= n || !isSpaceByte(line[i]) {
+		return ("", false)
+	}
+	for {
+		if !(i < n && isSpaceByte(line[i])) {
+			break
+		}
+		i = i + 1
+	}
+	if i+4 <= n && line[i:i+4] == "type" && i+4 < n && isSpaceByte(line[i+4]) {
+		let mut j = i + 4
+		for {
+			if !(j < n && isSpaceByte(line[j])) {
+				break
+			}
+			j = j + 1
+		}
+		if j < n && nb2IsIdentStart(line[j]) {
+			let end = nb2IdentEnd(line, j)
+			return (line[j:end], true)
+		}
+	}
+	if i >= n || !nb2IsIdentStart(line[i]) {
+		return ("", false)
+	}
+	let end = nb2IdentEnd(line, i)
+	(line[i:end], true)
+}
+
+func nb2NameAfterKind(line string) (string, bool) {
+	let n = line.Len()
+	let mut i = 0
+	for {
+		if !(i < n && isWordByte(line[i])) {
+			break
+		}
+		i = i + 1
+	}
+	if i == 0 || i >= n || !isSpaceByte(line[i]) {
+		return ("", false)
+	}
+	for {
+		if !(i < n && isSpaceByte(line[i])) {
+			break
+		}
+		i = i + 1
+	}
+	if i+3 < n && line[i:i+3] == "mut" && isSpaceByte(line[i+3]) {
+		i = i + 3
+		for {
+			if !(i < n && isSpaceByte(line[i])) {
+				break
+			}
+			i = i + 1
+		}
+	}
+	if i >= n || !nb2IsIdentStart(line[i]) {
+		return ("", false)
+	}
+	let end = nb2IdentEnd(line, i)
+	(line[i:end], true)
+}
+
+func nb2MemberLaw(line string) (string, bool) {
+	let n = line.Len()
+	let mut i = 0
+	for {
+		if !(i < n && isSpaceByte(line[i])) {
+			break
+		}
+		i = i + 1
+	}
+	if i == 0 || i >= n {
+		return ("", false)
+	}
+	let rest = line[i:n]
+	if (strings.HasPrefix(rest, "law") && rest.Len() > 3 && isSpaceByte(rest[3])) || (strings.HasPrefix(rest, "test") && rest.Len() > 4 && isSpaceByte(rest[4])) {
+		return (line[0:i], true)
+	}
+	("", false)
+}
+
+// nb2RecvType is the first-parameter type name of a typed function head:
+// Go's recvOf pattern ^func\s+NAME(?:\[[^\]]*\])?\(\s*(?:mut\s+)?IDENT\s+(?:mut\s+)?\*?(TYPE).
+func nb2RecvType(body string) (string, bool) {
+	let n = body.Len()
+	if !strings.HasPrefix(body, "func") || n <= 4 || !isSpaceByte(body[4]) {
+		return ("", false)
+	}
+	let mut i = 4
+	for {
+		if !(i < n && isSpaceByte(body[i])) {
+			break
+		}
+		i = i + 1
+	}
+	if i >= n || !nb2IsIdentStart(body[i]) {
+		return ("", false)
+	}
+	i = nb2IdentEnd(body, i)
+	if i < n && body[i] == byte(91) {
+		i = i + 1
+		for {
+			if !(i < n && body[i] != byte(93)) {
+				break
+			}
+			i = i + 1
+		}
+		if i >= n {
+			return ("", false)
+		}
+		i = i + 1
+	}
+	if i >= n || body[i] != byte(40) {
+		return ("", false)
+	}
+	i = i + 1
+	for {
+		if !(i < n && isSpaceByte(body[i])) {
+			break
+		}
+		i = i + 1
+	}
+	if i+3 < n && body[i:i+3] == "mut" && isSpaceByte(body[i+3]) {
+		i = i + 3
+		for {
+			if !(i < n && isSpaceByte(body[i])) {
+				break
+			}
+			i = i + 1
+		}
+	}
+	if i >= n || !nb2IsIdentStart(body[i]) {
+		return ("", false)
+	}
+	i = nb2IdentEnd(body, i)
+	if i >= n || !isSpaceByte(body[i]) {
+		return ("", false)
+	}
+	for {
+		if !(i < n && isSpaceByte(body[i])) {
+			break
+		}
+		i = i + 1
+	}
+	if i+3 < n && body[i:i+3] == "mut" && isSpaceByte(body[i+3]) {
+		i = i + 3
+		for {
+			if !(i < n && isSpaceByte(body[i])) {
+				break
+			}
+			i = i + 1
+		}
+	}
+	if i < n && body[i] == byte(42) {
+		i = i + 1
+	}
+	if i >= n || !nb2IsIdentStart(body[i]) {
+		return ("", false)
+	}
+	let end = nb2IdentEnd(body, i)
+	(body[i:end], true)
+}
+
+// nb2Idents is every identifier token of body with a leading dot when one
+// precedes it, as Go's ident regexp (.?)([A-Za-z_]\w*) finds them.
+func nb2Idents(body string) [](string, string) {
+	let mut out = [](string, string){}
+	let n = body.Len()
+	let mut i = 0
+	for {
+		if !(i < n) {
+			break
+		}
+		let c = body[i]
+		if c == byte(46) && i+1 < n && nb2IsIdentStart(body[i+1]) {
+			let end = nb2IdentEnd(body, i+1)
+			out = out.Append((".", body[i+1 : end]))
+			i = end
+			continue
+		}
+		if nb2IsIdentStart(c) {
+			let end = nb2IdentEnd(body, i)
+			out = out.Append(("", body[i:end]))
+			i = end
+			continue
+		}
+		i = i + 1
+	}
+	out
+}
+
+func nb2ParseFile(src string, fi int) ([]nb2Decl, []nb2Imp) {
+	let mut decls = []nb2Decl{}
+	let mut imports = []nb2Imp{}
+	let mut cur = -1
+	let mut sub = -1
+	let mut subEnd = ""
+	for line in strings.Split(nb2Strip(src), "\n") {
+		if sub >= 0 {
+			decls[sub].Body = decls[sub].Body + line + "\n"
+			if line == subEnd {
+				sub = -1
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "import ") {
+			let rest = strings.TrimPrefix(line, "import ")
+			let fs = strings.Fields(rest)
+			if fs.Len() == 0 {
+				continue
+			}
+			let mut im = nb2Imp{GoImport: false, Alias: "", Path: ""}
+			let mut idx = 0
+			if fs[0] == "go" {
+				im.GoImport = true
+				idx = 1
+			}
+			if fs.Len() <= idx {
+				continue
+			}
+			let path = fs[fs.Len()-1]
+			im.Path = path
+			let slash = strings.LastIndex(path, "/")
+			let mut alias = if slash >= 0 { path[slash+1:] } else { path }
+			if fs.Len() > idx+1 {
+				alias = fs[idx]
+			}
+			im.Alias = alias
+			imports = imports.Append(im)
+			continue
+		}
+		if line != "" && line[0] >= byte(97) && line[0] <= byte(122) {
+			let kind = nb2KindOfLine(line)
+			let mut name = ""
+			let mut has = false
+			if kind == "func" {
+				let (n, ok) = nb2FuncName(line)
+				name = n
+				has = ok
+			} else if kind == "extern" {
+				let (n, ok) = nb2ExternFunc(line)
+				if ok {
+					name = n
+					has = true
+				} else {
+					let (n2, ok2) = nb2ExternType(line)
+					name = n2
+					has = ok2
+				}
+			} else {
+				let (n, ok) = nb2NameAfterKind(line)
+				name = n
+				has = ok
+			}
+			if !has {
+				name = ""
+			}
+			decls = decls.Append(nb2Decl{Kind: kind, Name: name, Body: line + "\n", File: fi})
+			cur = decls.Len() - 1
+			continue
+		}
+		if cur < 0 {
+			continue
+		}
+		let (lead, isLaw) = nb2MemberLaw(line)
+		if isLaw {
+			decls = decls.Append(nb2Decl{Kind: "law", Name: "", Body: line + "\n", File: fi})
+			if !strings.HasSuffix(strings.TrimSpace(line), "}") {
+				sub = decls.Len() - 1
+				subEnd = lead + "}"
+			}
+			continue
+		}
+		decls[cur].Body = decls[cur].Body + line + "\n"
+	}
+	(decls, imports)
+}
+
+func nb2BodyUsesAlias(body string, alias string) bool {
+	if alias == "" {
+		return false
+	}
+	let pat = alias + "."
+	let mut from = 0
+	for {
+		if !(from < body.Len()) {
+			break
+		}
+		let rel = strings.Index(body[from:], pat)
+		if rel < 0 {
+			return false
+		}
+		let at = from + rel
+		let leftWord = at > 0 && isWordByte(body[at-1])
+		if leftWord != isWordByte(alias[0]) {
+			return true
+		}
+		from = at + 1
+	}
+	false
+}
+
+func nb2ReadPkg(dir string, raw [](string, string)) Nb2Pkg {
+	let mut p = Nb2Pkg{Path: "", Dir: dir, Kind: "", Chain: []string{}, Funcs: 0, AllFuncs: 0, FuncNames: []string{}, GoImp: []string{}, Deps: Map[string, string]{}}
+	let mut srcFiles = []nb2SrcFile{}
+	for pair in raw {
+		let (name, src) = pair
+		if strings.HasSuffix(name, ".ergo") {
+			srcFiles = srcFiles.Append(nb2SrcFile{Name: name, Src: src})
+		}
+	}
+	let ordered = slices.SortFunc(srcFiles, func(a nb2SrcFile, b nb2SrcFile) int {
+		if a.Name < b.Name {
+			return -1
+		}
+		if a.Name > b.Name {
+			return 1
+		}
+		0
+	})
+	let mut files = []nb2File{}
+	let mut decls = []nb2Decl{}
+	for sf in ordered {
+		let fi = files.Len()
+		let (ds, ims) = nb2ParseFile(sf.Src, fi)
+		files = files.Append(nb2File{Name: sf.Name, Imports: ims})
+		decls = slices.AppendAll(decls, ds)
+	}
+	let mut byName = Map[string, []int]{}
+	let mut types = Map[string, bool]{}
+	for i, d in decls {
+		if d.Name != "" {
+			match byName.Get(d.Name) {
+			case option.Some[[]int] as v:
+				byName[d.Name] = v.Value.Append(i)
+			case option.None:
+				byName[d.Name] = []int{i}
+			}
+		}
+		if d.Kind == "type" {
+			types[d.Name] = true
+		}
+	}
+	let mut methods = Map[string, []int]{}
+	let mut isMethod = Map[int, bool]{}
+	let mut reached = slices.Repeat([]bool{false}, decls.Len())
+	let mut queue = []int{}
+	for i, d in decls {
+		if nb2IsTest(d) {
+			continue
+		}
+		if d.Kind == "func" {
+			let (typ, ok) = nb2RecvType(d.Body)
+			if ok && types.Get(typ) != option.None && !nb2Exported(typ) {
+				match methods.Get(typ) {
+				case option.Some[[]int] as v:
+					methods[typ] = v.Value.Append(i)
+				case option.None:
+					methods[typ] = []int{i}
+				}
+				isMethod[i] = true
+				continue
+			}
+		}
+		if nb2Exported(d.Name) || d.Name == "main" || d.Name == "" {
+			if !reached[i] {
+				reached[i] = true
+				queue = queue.Append(i)
+			}
+		}
+	}
+	for {
+		if !(queue.Len() > 0) {
+			break
+		}
+		let i = queue[queue.Len()-1]
+		queue = queue[0 : queue.Len()-1]
+		let d = decls[i]
+		if d.Kind == "type" {
+			match methods.Get(d.Name) {
+			case option.Some[[]int] as ms:
+				for j in ms.Value {
+					if !reached[j] {
+						reached[j] = true
+						queue = queue.Append(j)
+					}
+				}
+			case option.None:
+			}
+		}
+		for m in nb2Idents(d.Body) {
+			let (dot, name) = m
+			match byName.Get(name) {
+			case option.Some[[]int] as js:
+				for j in js.Value {
+					let mut method = false
+					if isMethod.Get(j) != option.None {
+						method = true
+					}
+					if !nb2IsTest(decls[j]) && !(dot == "." && method) {
+						if !reached[j] {
+							reached[j] = true
+							queue = queue.Append(j)
+						}
+					}
+				}
+			case option.None:
+			}
+		}
+	}
+	for i, d in decls {
+		if d.Kind == "func" {
+			p.AllFuncs = p.AllFuncs + 1
+			if reached[i] {
+				p.Funcs = p.Funcs + 1
+				p.FuncNames = p.FuncNames.Append(d.Name)
+			}
+		}
+	}
+	for fi, f in files {
+		for im in f.Imports {
+			for i, d in decls {
+				if d.File != fi || !reached[i] || !nb2BodyUsesAlias(d.Body, im.Alias) {
+					continue
+				}
+				if im.GoImport {
+					p.GoImp = p.GoImp.Append(f.Name + ": import go " + im.Path)
+				} else {
+					if p.Deps.Get(im.Path) == option.None {
+						p.Deps[im.Path] = f.Name + ":" + d.Name
+					}
+				}
+				break
+			}
+		}
+	}
+	p
+}
+
+func nb2Resolve(path string, stdDirs Map[string, bool], moduleDirs Map[string, bool]) (string, string, bool) {
+	if path == "compiler" || strings.HasPrefix(path, "compiler/") {
+		return (path, "compiler", true)
+	}
+	if stdDirs.Get(path) != option.None {
+		return ("std/" + path, "std", true)
+	}
+	if moduleDirs.Get(path) != option.None {
+		return ("modules/" + path, "module", true)
+	}
+	("", "", false)
+}
+
+// Nb2ClosureOf is the build closure of the entry package path over the
+// supplied package files, std and module directory sets.
+func Nb2ClosureOf(pkgFiles Map[string, [](string, string)], stdDirs Map[string, bool], moduleDirs Map[string, bool], entry string) Nb2Closure {
+	let mut pkgs = []Nb2Pkg{}
+	let mut index = Map[string, bool]{}
+	let mut queue = []nb2Item{}
+	let (rdir, rkind, rok) = nb2Resolve(entry, stdDirs, moduleDirs)
+	if !rok {
+		return Nb2Closure{Pkgs: pkgs}
+	}
+	queue = queue.Append(nb2Item{Path: entry, Dir: rdir, Kind: rkind, Chain: []string{entry}})
+	for {
+		if !(queue.Len() > 0) {
+			break
+		}
+		let it = queue[0]
+		queue = queue[1:]
+		if index.Get(it.Path) != option.None {
+			continue
+		}
+		index[it.Path] = true
+		let raw = match pkgFiles.Get(it.Dir) {
+		case option.Some[[](string, string)] as files:
+			files.Value
+		case option.None:
+			[](string, string){}
+		}
+		let mut p = nb2ReadPkg(it.Dir, raw)
+		p.Path = it.Path
+		p.Kind = it.Kind
+		p.Chain = it.Chain
+		pkgs = pkgs.Append(p)
+		let mut deps = []string{}
+		for d, _ in p.Deps {
+			deps = deps.Append(d)
+		}
+		deps = slices.Sort(deps)
+		for d in deps {
+			if index.Get(d) != option.None {
+				continue
+			}
+			let (dir, kind, ok) = nb2Resolve(d, stdDirs, moduleDirs)
+			if !ok {
+				continue
+			}
+			let mut chain = slices.Clone(it.Chain)
+			chain = chain.Append(d)
+			queue = queue.Append(nb2Item{Path: d, Dir: dir, Kind: kind, Chain: chain})
+		}
+	}
+	Nb2Closure{Pkgs: pkgs}
+}
+
+// Nb2OfKind is the closure's package paths of that kind, sorted.
+func Nb2OfKind(c Nb2Closure, kind string) []string {
+	let mut out = []string{}
+	for p in c.Pkgs {
+		if p.Kind == kind {
+			out = out.Append(p.Path)
+		}
+	}
+	slices.Sort(out)
+}
+
+// Nb2GoImports is every "import go" site of the closure's packages of
+// kind ("" for all), as "pkg/file: import go path".
+func Nb2GoImports(c Nb2Closure, kind string) []string {
+	let mut out = []string{}
+	for p in c.Pkgs {
+		if kind != "" && p.Kind != kind {
+			continue
+		}
+		for g in p.GoImp {
+			out = out.Append(p.Path + "/" + g)
+		}
+	}
+	out
+}
+
+// nb2ClosureStep advances a seeded stream by one draw.
+func nb2ClosureStep(state mut uint64) uint64 {
+	let mul uint64 = 6364136223846793005
+	let add uint64 = 1442695040888963407
+	*state = (*state * mul) + add
+	*state
+}
+
+func nb2ClosureDraw(state mut uint64, n uint64) int {
+	int((nb2ClosureStep(state) >> 16) % n)
+}
+
+type nb2GenDecl {
+	Name   string,
+	Kind   string,
+	Typ    string,
+	Plain  []string,
+	Dotted []string,
+	Uses   []string,
+}
+
+type nb2GenImport {
+	Path     string,
+	GoImport bool,
+}
+
+type nb2GenPkg {
+	Path    string,
+	Dir     string,
+	Kind    string,
+	File    string,
+	Imports []nb2GenImport,
+	Decls   []nb2GenDecl,
+}
+
+type nb2ClosureWant {
+	Order    []string,
+	Funcs    Map[string, []string],
+	AllFuncs Map[string, int],
+	Deps     Map[string, Map[string, string]],
+	GoImp    Map[string, []string],
+	Kinds    Map[string, string],
+	Dirs     Map[string, string],
+	Chains   Map[string, []string],
+}
+
+func nb2ClosureAlias(path string) string {
+	let at = strings.LastIndex(path, "/")
+	if at >= 0 {
+		path[at+1:]
+	} else {
+		path
+	}
+}
+
+func nb2ClosureBody(d nb2GenDecl) string {
+	let mut toks = []string{}
+	for name in d.Plain {
+		toks = toks.Append(name + "()")
+	}
+	for name in d.Dotted {
+		toks = toks.Append("v." + name + "()")
+	}
+	for i, u in d.Uses {
+		toks = toks.Append(nb2ClosureAlias(u) + ".Use" + "\(i)")
+	}
+	if toks.Len() == 0 {
+		return "1"
+	}
+	strings.Join(toks, " + ")
+}
+
+func nb2ClosureSource(p nb2GenPkg) string {
+	let mut b = ""
+	for im in p.Imports {
+		if im.GoImport {
+			b = b + "import go " + im.Path + "\n"
+		} else {
+			b = b + "import " + im.Path + "\n"
+		}
+	}
+	for d in p.Decls {
+		let body = nb2ClosureBody(d)
+		if d.Kind == "type" {
+			b = b + "type " + d.Name + " { n int }\n"
+		} else if d.Kind == "test" {
+			b = b + "test " + d.Name + " { assert " + body + " }\n"
+		} else if d.Kind == "law" {
+			b = b + "law " + d.Name + "(x int) { " + body + " }\n"
+		} else {
+			let params = if d.Typ == "" { "()" } else { "(v " + d.Typ + ")" }
+			b = b + "func " + d.Name + params + " int { " + body + " }\n"
+		}
+	}
+	b
+}
+
+func nb2ClosureGen(rng mut uint64) []nb2GenPkg {
+	let n = 3 + nb2ClosureDraw(rng, uint64(4))
+	let mut paths = []string{"compiler/app"}
+	let mut dirs = []string{"compiler/app"}
+	let mut kinds = []string{"compiler"}
+	let mut files = []string{"app.ergo"}
+	for i in 1..n {
+		if i%3 == 1 {
+			let p = "compiler/c\(i)"
+			paths = paths.Append(p)
+			dirs = dirs.Append(p)
+			kinds = kinds.Append("compiler")
+			files = files.Append("c\(i).ergo")
+		} else if i%3 == 2 {
+			let p = "s\(i)"
+			paths = paths.Append(p)
+			dirs = dirs.Append("std/" + p)
+			kinds = kinds.Append("std")
+			files = files.Append("s\(i).ergo")
+		} else {
+			let p = "m\(i)"
+			paths = paths.Append(p)
+			dirs = dirs.Append("modules/" + p)
+			kinds = kinds.Append("module")
+			files = files.Append("m\(i).ergo")
+		}
+	}
+	let leafPath = "compiler/onlyleaf"
+	let mut pkgs = []nb2GenPkg{}
+	for i in 0..n {
+		let mut imports = []nb2GenImport{}
+		let mut potential = []string{}
+		for j in 0..n {
+			if j == i {
+				continue
+			}
+			if j == i+1 || nb2ClosureDraw(rng, uint64(100)) < 40 {
+				imports = imports.Append(nb2GenImport{Path: paths[j], GoImport: false})
+				potential = potential.Append(paths[j])
+			}
+		}
+		imports = imports.Append(nb2GenImport{Path: leafPath, GoImport: false})
+		let golib = "example.com/golib\(i)"
+		let gtest = "example.com/gtest\(i)"
+		let gdead = "example.com/gdead\(i)"
+		imports = imports.Append(nb2GenImport{Path: golib, GoImport: true})
+		imports = imports.Append(nb2GenImport{Path: gtest, GoImport: true})
+		imports = imports.Append(nb2GenImport{Path: gdead, GoImport: true})
+
+		let boxT = "box\(i)"
+		let crateT = "crate\(i)"
+		let boxBigT = "Box\(i)"
+		let meth = "Meth\(i)"
+		let methLo = "meth\(i)"
+		let cmeth = "Cmeth\(i)"
+		let hd = "hd\(i)"
+		let emeth = "Emeth\(i)"
+		let emethLo = "emeth\(i)"
+		let eh = "eh\(i)"
+		let hm = "hm\(i)"
+		let hmLo = "hmlo\(i)"
+		let pub = "Pub\(i)"
+		let dead = "dead\(i)"
+		let tonly = "tonly\(i)"
+		let lonly = "lonly\(i)"
+		let th = "th\(i)"
+		let lh = "lh\(i)"
+		let testName = "Test\(i)"
+		let lawName = "Law\(i)"
+
+		let mut decls = []nb2GenDecl{}
+		decls = decls.Append(nb2GenDecl{Name: boxBigT, Kind: "type", Typ: "", Plain: []string{}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: boxT, Kind: "type", Typ: "", Plain: []string{}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: crateT, Kind: "type", Typ: "", Plain: []string{}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: meth, Kind: "func", Typ: boxT, Plain: []string{hm}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: methLo, Kind: "func", Typ: boxT, Plain: []string{hmLo}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: cmeth, Kind: "func", Typ: crateT, Plain: []string{hd}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: hd, Kind: "func", Typ: "", Plain: []string{}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: emeth, Kind: "func", Typ: boxBigT, Plain: []string{}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: emethLo, Kind: "func", Typ: boxBigT, Plain: []string{eh}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: eh, Kind: "func", Typ: "", Plain: []string{}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: hm, Kind: "func", Typ: "", Plain: []string{}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: hmLo, Kind: "func", Typ: "", Plain: []string{}, Dotted: []string{}, Uses: []string{}})
+
+		let pubPlain = []string{boxT, testName, lawName}
+		let pubDotted = []string{cmeth}
+		let mut pubUses = []string{golib}
+		if i+1 < n {
+			pubUses = pubUses.Append(paths[i+1])
+		}
+		for cand in potential {
+			if (i+1 >= n || cand != paths[i+1]) && nb2ClosureDraw(rng, uint64(100)) < 25 {
+				if !slices.Contains(pubUses, cand) {
+					pubUses = pubUses.Append(cand)
+				}
+			}
+		}
+		decls = decls.Append(nb2GenDecl{Name: pub, Kind: "func", Typ: "", Plain: pubPlain, Dotted: pubDotted, Uses: pubUses})
+		if i == 0 {
+			decls = decls.Append(nb2GenDecl{Name: "main", Kind: "func", Typ: "", Plain: []string{pub}, Dotted: []string{}, Uses: []string{}})
+		}
+		let mut deadUses = []string{gdead, leafPath}
+		if i+1 < n {
+			deadUses = deadUses.Append(paths[i+1])
+		}
+		decls = decls.Append(nb2GenDecl{Name: dead, Kind: "func", Typ: "", Plain: []string{hd}, Dotted: []string{}, Uses: deadUses})
+		decls = decls.Append(nb2GenDecl{Name: tonly, Kind: "func", Typ: "", Plain: []string{th}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: lonly, Kind: "func", Typ: "", Plain: []string{lh}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: th, Kind: "func", Typ: "", Plain: []string{}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: lh, Kind: "func", Typ: "", Plain: []string{}, Dotted: []string{}, Uses: []string{}})
+		decls = decls.Append(nb2GenDecl{Name: testName, Kind: "test", Typ: "", Plain: []string{tonly}, Dotted: []string{}, Uses: []string{gtest, leafPath}})
+		decls = decls.Append(nb2GenDecl{Name: lawName, Kind: "law", Typ: "", Plain: []string{lonly}, Dotted: []string{}, Uses: []string{leafPath}})
+
+		let extraCount = 2 + nb2ClosureDraw(rng, uint64(3))
+		let mut extras = []string{}
+		for k in 0..extraCount {
+			let name = if nb2ClosureDraw(rng, uint64(2)) == 0 {
+				"f\(i)x\(k)"
+			} else {
+				"F\(i)x\(k)"
+			}
+			let mut plain = []string{}
+			let mut dotted = []string{}
+			let mut uses = []string{}
+			if nb2ClosureDraw(rng, uint64(100)) < 40 {
+				plain = plain.Append(pub)
+			}
+			if nb2ClosureDraw(rng, uint64(100)) < 40 && extras.Len() > 0 {
+				let pick = nb2ClosureDraw(rng, uint64(extras.Len()))
+				plain = plain.Append(extras[pick])
+			}
+			if nb2ClosureDraw(rng, uint64(100)) < 30 {
+				dotted = dotted.Append(cmeth)
+			}
+			for cand in potential {
+				if nb2ClosureDraw(rng, uint64(100)) < 20 {
+					if !slices.Contains(uses, cand) {
+						uses = uses.Append(cand)
+					}
+				}
+			}
+			decls = decls.Append(nb2GenDecl{Name: name, Kind: "func", Typ: "", Plain: plain, Dotted: dotted, Uses: uses})
+			extras = extras.Append(name)
+		}
+
+		pkgs = pkgs.Append(nb2GenPkg{Path: paths[i], Dir: dirs[i], Kind: kinds[i], File: files[i], Imports: imports, Decls: decls})
+	}
+
+	let leafDecls = []nb2GenDecl{
+		nb2GenDecl{Name: "Leaf\(n)", Kind: "func", Typ: "", Plain: []string{}, Dotted: []string{}, Uses: []string{}},
+		nb2GenDecl{Name: "leafdead\(n)", Kind: "func", Typ: "", Plain: []string{}, Dotted: []string{}, Uses: []string{}},
+	}
+	pkgs = pkgs.Append(nb2GenPkg{Path: leafPath, Dir: leafPath, Kind: "compiler", File: "only.ergo", Imports: []nb2GenImport{}, Decls: leafDecls})
+	pkgs
+}
+
+func nb2GenPkgIndex(pkgs []nb2GenPkg, path string) int {
+	for i, p in pkgs {
+		if p.Path == path {
+			return i
+		}
+	}
+	-1
+}
+
+func nb2ClosureWantPkg(p nb2GenPkg) ([]string, Map[string, string], []string) {
+	let mut byName = Map[string, int]{}
+	let mut types = Map[string, bool]{}
+	for i, d in p.Decls {
+		byName[d.Name] = i
+		if d.Kind == "type" {
+			types[d.Name] = true
+		}
+	}
+	let mut isMethod = slices.Repeat([]bool{false}, p.Decls.Len())
+	let mut methods = Map[string, []int]{}
+	for i, d in p.Decls {
+		if d.Kind == "func" && d.Typ != "" && types.Get(d.Typ) != option.None && !nb2Exported(d.Typ) {
+			isMethod[i] = true
+			match methods.Get(d.Typ) {
+			case option.Some[[]int] as v:
+				methods[d.Typ] = v.Value.Append(i)
+			case option.None:
+				methods[d.Typ] = []int{i}
+			}
+		}
+	}
+	let mut reached = slices.Repeat([]bool{false}, p.Decls.Len())
+	let mut queue = []int{}
+	for i, d in p.Decls {
+		if d.Kind == "law" || d.Kind == "test" || isMethod[i] {
+			continue
+		}
+		if nb2Exported(d.Name) || d.Name == "main" || d.Name == "" {
+			if !reached[i] {
+				reached[i] = true
+				queue = queue.Append(i)
+			}
+		}
+	}
+	for {
+		if !(queue.Len() > 0) {
+			break
+		}
+		let i = queue[queue.Len()-1]
+		queue = queue[0 : queue.Len()-1]
+		let d = p.Decls[i]
+		if d.Kind == "type" {
+			match methods.Get(d.Name) {
+			case option.Some[[]int] as ms:
+				for j in ms.Value {
+					if !reached[j] {
+						reached[j] = true
+						queue = queue.Append(j)
+					}
+				}
+			case option.None:
+			}
+		}
+		let mut names = [](string, bool){}
+		for name in d.Plain {
+			names = names.Append((name, false))
+		}
+		if d.Typ != "" {
+			names = names.Append((d.Typ, false))
+		}
+		for name in d.Dotted {
+			names = names.Append((name, true))
+		}
+		for pair in names {
+			let (name, dotted) = pair
+			match byName.Get(name) {
+			case option.Some[int] as v:
+				let j = v.Value
+				let td = p.Decls[j]
+				if td.Kind != "law" && td.Kind != "test" && !(dotted && isMethod[j]) {
+					if !reached[j] {
+						reached[j] = true
+						queue = queue.Append(j)
+					}
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut funcs = []string{}
+	for i, d in p.Decls {
+		if d.Kind == "func" && reached[i] {
+			funcs = funcs.Append(d.Name)
+		}
+	}
+	let mut deps = Map[string, string]{}
+	let mut goImp = []string{}
+	for im in p.Imports {
+		for i, d in p.Decls {
+			if !reached[i] || !slices.Contains(d.Uses, im.Path) {
+				continue
+			}
+			if im.GoImport {
+				goImp = goImp.Append(p.File + ": import go " + im.Path)
+			} else {
+				if deps.Get(im.Path) == option.None {
+					deps[im.Path] = p.File + ":" + d.Name
+				}
+			}
+			break
+		}
+	}
+	(funcs, deps, goImp)
+}
+
+func nb2ClosureOracle(pkgs []nb2GenPkg, root string) nb2ClosureWant {
+	let mut w = nb2ClosureWant{Order: []string{}, Funcs: Map[string, []string]{}, AllFuncs: Map[string, int]{}, Deps: Map[string, Map[string, string]]{}, GoImp: Map[string, []string]{}, Kinds: Map[string, string]{}, Dirs: Map[string, string]{}, Chains: Map[string, []string]{}}
+	let mut seen = Map[string, bool]{root: true}
+	let mut chains = Map[string, []string]{root: []string{root}}
+	let mut queue = []string{root}
+	for {
+		if !(queue.Len() > 0) {
+			break
+		}
+		let path = queue[0]
+		queue = queue[1:]
+		let pi = nb2GenPkgIndex(pkgs, path)
+		let p = pkgs[pi]
+		let (funcs, deps, goImp) = nb2ClosureWantPkg(p)
+		w.Order = w.Order.Append(path)
+		w.Funcs[path] = funcs
+		let mut all = 0
+		for d in p.Decls {
+			if d.Kind == "func" {
+				all = all + 1
+			}
+		}
+		w.AllFuncs[path] = all
+		w.Deps[path] = deps
+		w.GoImp[path] = goImp
+		w.Kinds[path] = p.Kind
+		w.Dirs[path] = p.Dir
+		let chain = nb2ClosureStrsGet(chains, path)
+		w.Chains[path] = chain
+		let mut depPaths = []string{}
+		for dep, _ in deps {
+			depPaths = depPaths.Append(dep)
+		}
+		depPaths = slices.Sort(depPaths)
+		for dep in depPaths {
+			if seen.Get(dep) == option.None {
+				seen[dep] = true
+				let mut nextChain = slices.Clone(chain)
+				nextChain = nextChain.Append(dep)
+				chains[dep] = nextChain
+				queue = queue.Append(dep)
+			}
+		}
+	}
+	w
+}
+
+func nb2ClosureWantOfKind(w nb2ClosureWant, kind string) []string {
+	let mut out = []string{}
+	for p in w.Order {
+		if nb2ClosureStrGet(w.Kinds, p) == kind {
+			out = out.Append(p)
+		}
+	}
+	slices.Sort(out)
+}
+
+func nb2ClosureWantGoImports(w nb2ClosureWant, kind string) []string {
+	let mut out = []string{}
+	for p in w.Order {
+		if kind != "" && nb2ClosureStrGet(w.Kinds, p) != kind {
+			continue
+		}
+		for g in nb2ClosureStrsGet(w.GoImp, p) {
+			out = out.Append(p + "/" + g)
+		}
+	}
+	out
+}
+
+func nb2ClosureStrGet(m Map[string, string], k string) string {
+	match m.Get(k) {
+	case option.Some[string] as v:
+		v.Value
+	case option.None:
+		""
+	}
+}
+
+func nb2ClosureStrsGet(m Map[string, []string], k string) []string {
+	match m.Get(k) {
+	case option.Some[[]string] as v:
+		v.Value
+	case option.None:
+		[]string{}
+	}
+}
+
+func nb2ClosureDepsGet(m Map[string, Map[string, string]], k string) Map[string, string] {
+	match m.Get(k) {
+	case option.Some[Map[string, string]] as v:
+		v.Value
+	case option.None:
+		Map[string, string]{}
+	}
+}
+
+func nb2ClosureSeededMatchesModel(seed uint64) bool {
+	let mix uint64 = 1099511628211
+	let mut rng = seed ^ mix
+	if rng == uint64(0) {
+		rng = uint64(1)
+	}
+	let pkgs = nb2ClosureGen(&rng)
+	let mut pkgFiles = Map[string, [](string, string)]{}
+	let mut stdDirs = Map[string, bool]{}
+	let mut moduleDirs = Map[string, bool]{}
+	for p in pkgs {
+		pkgFiles[p.Dir] = [](string, string){(p.File, nb2ClosureSource(p))}
+		if p.Kind == "std" {
+			stdDirs[p.Path] = true
+		}
+		if p.Kind == "module" {
+			moduleDirs[p.Path] = true
+		}
+	}
+	let got = Nb2ClosureOf(pkgFiles, stdDirs, moduleDirs, "compiler/app")
+	let want = nb2ClosureOracle(pkgs, "compiler/app")
+	let mut gotOrder = []string{}
+	for p in got.Pkgs {
+		gotOrder = gotOrder.Append(p.Path)
+	}
+	if !slices.Equal(gotOrder, want.Order) {
+		return false
+	}
+	for p in got.Pkgs {
+		if p.Dir != nb2ClosureStrGet(want.Dirs, p.Path) {
+			return false
+		}
+		let wf = nb2ClosureStrsGet(want.Funcs, p.Path)
+		if !slices.Equal(p.FuncNames, wf) || p.Funcs != wf.Len() {
+			return false
+		}
+		let mut all = -1
+		match want.AllFuncs.Get(p.Path) {
+		case option.Some[int] as a:
+			all = a.Value
+		case option.None:
+		}
+		if p.AllFuncs != all {
+			return false
+		}
+		let wc = nb2ClosureStrsGet(want.Chains, p.Path)
+		if !slices.Equal(p.Chain, wc) {
+			return false
+		}
+		let wgo = nb2ClosureStrsGet(want.GoImp, p.Path)
+		if !slices.Equal(p.GoImp, wgo) {
+			return false
+		}
+		let wdeps = nb2ClosureDepsGet(want.Deps, p.Path)
+		if p.Deps.Len() != wdeps.Len() {
+			return false
+		}
+		for dep, decl in wdeps {
+			match p.Deps.Get(dep) {
+			case option.Some[string] as gotd:
+				if gotd.Value != decl {
+					return false
+				}
+			case option.None:
+				return false
+			}
+		}
+	}
+	for kind in []string{"", "compiler", "std", "module"} {
+		if !slices.Equal(Nb2OfKind(got, kind), nb2ClosureWantOfKind(want, kind)) {
+			return false
+		}
+		if !slices.Equal(Nb2GoImports(got, kind), nb2ClosureWantGoImports(want, kind)) {
+			return false
+		}
+	}
+	true
+}
+
+// Nb2ClosureReachabilityLaw: the closure reaches the oracle's packages,
+// functions, dependencies and import go sites over drawn multi-package
+// Ergo graphs with dead unexported types and dotted method calls,
+// exported-type functions, law/test-only imports and compiler/std/module
+// kinds.
+law Nb2ClosureReachabilityLaw(seed uint64) {
+	nb2ClosureSeededMatchesModel(seed)
+}

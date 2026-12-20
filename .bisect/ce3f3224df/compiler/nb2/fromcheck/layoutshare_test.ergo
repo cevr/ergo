@@ -1,0 +1,130 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/mir
+import fs
+import fstest
+import strings
+
+// touched for NB2-FRONT-CORE: a test of NB2-SPIKE's (mir.Func.ByLayout).
+
+// denseShare is the laws runner's repro dense_total_layout_share.ergo (it
+// left compiler/nb2/laws/testdata/disagree with this fix), with std/dense's
+// Count cut to what it calls.
+let denseShare = "import m/dense\n\ntype A {}\n\ntype B {}\n\nlaw DenseTotalLayoutShare() {\n\tlet a = dense.NewCount[A]()\n\tlet b = dense.NewCount[B]()\n\tdense.Total(a)+dense.Total(b) == 0\n}\n"
+
+let denseCount = "type Count[K] { n uint32 }\n\nfunc NewCount[K]() Count[K] { Count[K]{n: uint32(0)} }\n\nfunc Total[K](c Count[K]) int { int(c.n) }\n"
+
+// SecondInstanceOfOneLayoutVerifies: 2026-12-03, a second instantiation of
+// the same layout (Count[B] after Count[A], both empty records) called the
+// first one's body, and mir.Verify refused the call ("argument 0 of type 21
+// to dense.Total's parameter of type 15"): ten compiler/syntax laws read
+// FOUND in nb2laws. The instance fromcheck registers under a layout key
+// reads its signature up to layout (mir.Func.ByLayout), so every function
+// of the lowered law verifies in SSA.
+test SecondInstanceOfOneLayoutVerifies {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/dense") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", denseShare) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/dense/dense.ergo", denseCount) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./dense"}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+		}
+		let prog = Program(p, "m", "DenseTotalLayoutShare", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		let mut errs = []string{}
+		for fi in 0..ssa.Funcs.Len() {
+			errs = errs.Concat(mir.Verify(ssa, fi))
+		}
+		assert strings.Join(errs, "\n") == ""
+		assert prog.Funcs.Len() >= 3
+	}
+}
+
+// layoutshareRefSrc is the smallest program whose generic sync.NewRef body
+// is shared by layout across two element types that differ in key: []int
+// and []duration have one layout ([]i8), but their Ref handles name the
+// element's key, so the shared body's result must not outlive the instance
+// that gave it.
+let layoutshareRefSrc = "import sync\n\nfunc Work() int {\n\tlet a = sync.NewRef[[]int]([]int{})\n\tlet b = sync.NewRef[[]duration]([]duration{})\n\ta.Get().Len() + b.Get().Len()\n}\n\nfunc Main() int {\n\tWork()\n}\n"
+
+let layoutshareRefCore = "type Lengthed {\n\tLen() int,\n}\n\nextern go len func Len[T own](xs []T) int implements Lengthed\n\nextern go len func Len[K comparable, V own](m Map[K, V]) int implements Lengthed\n\nextern go len func Len(s string) int implements Lengthed\n"
+
+let layoutshareRefSync = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tSet(v T),\n\tUpdate(f func(v T) T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n"
+
+let layoutshareRefRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\ngithub.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\ngithub.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n"
+
+// layoutshareRefProg lowers layoutshareRefSrc from Main and verifies its
+// SSA: empty when every function verifies, else why not.
+func layoutshareRefProg() string {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "mod" }
+	mem.WriteFile("/m/p.ergo", layoutshareRefSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return "src" }
+	mem.MkdirAll("/std/core") catch { case fs.Denied | fs.Failed: return "mkdir core" }
+	mem.MkdirAll("/std/sync") catch { case fs.Denied | fs.Failed: return "mkdir sync" }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write builtin" }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write prelude" }
+	mem.WriteFile("/std/core/core.ergo", layoutshareRefCore) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write core" }
+	mem.WriteFile("/std/sync/sync.ergo", layoutshareRefSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write sync" }
+	let rows = Rows(layoutshareRefRows) catch {
+	case Refused as rf:
+		return "rows: " + rf.Why
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: " + r.Diagnostics[0].Message
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return "refused: " + rf.Why
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return "verify: " + errs[0]
+			}
+		}
+		""
+	}
+}
+
+// SharedBodyKeepsSyncNewRefResultLayout: two instances of a generic
+// extern whose type arguments share a layout but whose handle results do
+// not (sync.NewRef[[]int] and sync.NewRef[[]duration]) get separate MIR
+// bodies, so each caller's result local has its own callee's result type
+// and the shared body verifies in SSA.
+law SharedBodyKeepsSyncNewRefResultLayout() {
+	layoutshareRefProg() == ""
+}

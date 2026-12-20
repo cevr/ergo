@@ -1,0 +1,19 @@
+// stage0opt_owed WIRE: an encode whose writer is a cell of a sealed std
+// operation type whose provider gives every Writer operation is a cell
+// writer: the codec takes the provider's value and each event is a direct
+// call of its function, not a Writer interface call (lower/wiretext.go,
+// l.directWriter).
+import json
+
+type point { X int, Y int }
+
+func Main(argc int) string {
+	let t = json.NewText()
+	encode(point{X: 1, Y: 2}, t)
+	let got = t.Written()
+	if got == "{\"x\":1,\"y\":2}" {
+		"ok\n"
+	} else {
+		"FAIL \(got)\n"
+	}
+}

@@ -1,0 +1,7 @@
+// convsign is the oracle program of a sign change written as a value
+// conversion (types.md, Conversions 5): -1 does not fit uint32, where Go
+// would give 4294967295.
+func Main(argc int) string {
+	let n = 0 - argc
+	"\(uint32(n))\n"
+}

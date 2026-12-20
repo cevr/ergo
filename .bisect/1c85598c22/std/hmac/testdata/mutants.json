@@ -1,0 +1,68 @@
+{
+  "about": "Mutants of std hmac, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "hmac-sha1-and-sha1-uses-a-128-byte-block",
+      "origin": "wf10 STD-HMAC-SHA1-AND-KEYED-SUMS-HAVE-ERGO-ROWS r1",
+      "file": "std/hmac/native.ergo",
+      "decl": "block1",
+      "from": "let block1 = 64",
+      "to": "let block1 = 128",
+      "rule": "SHA-1's block is 64 bytes, as RFC 3174 section 4 and Go's crypto/sha1.",
+      "killers": [
+        "std/hmac:law:KeyedFormsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "d3-hmac-sha1-as-sha256",
+      "origin": "wf10 std-spike D3",
+      "file": "std/hmac/hmac.ergo",
+      "decl": "Sum",
+      "from": "\t\tsum1(key, message)",
+      "to": "\t\tsum256(key, message)[0:20]",
+      "rule": "stdlib.md keyed digests 2: SHA1 is HMAC-SHA-1, not another hash cut to 20 bytes.",
+      "killers": [
+        "std/hmac:law:TagIsSum",
+        "std/hmac:law:MatchesRFC4231"
+      ]
+    },
+    {
+      "name": "d3-hmac-sha512-as-sha256",
+      "origin": "wf10 std-spike D3",
+      "file": "std/hmac/hmac.ergo",
+      "decl": "Sum",
+      "from": "\t\tsum512(key, message)",
+      "to": "\t\tsum256(key, message)",
+      "rule": "stdlib.md keyed digests 2: SHA512 is HMAC-SHA-512, 64 bytes.",
+      "killers": [
+        "std/hmac:law:TagIsSum",
+        "std/hmac:law:SumHasSize",
+        "std/hmac:law:MatchesRFC4231"
+      ]
+    },
+    {
+      "name": "hk-key-sha512-as-256",
+      "origin": "wf10 HMAC-KEYED",
+      "file": "std/hmac/hmac.ergo",
+      "decl": "Key",
+      "from": "\tcase SHA512:\n\t\t512\n\tcase SHA1:\n\t\t1\n\t}\n\tlet inner, outer",
+      "to": "\tcase SHA512:\n\t\t256\n\tcase SHA1:\n\t\t1\n\t}\n\tlet inner, outer",
+      "rule": "Key(SHA512, key) is keyed with SHA-512.",
+      "killers": [
+        "std/hmac:law:TagIsSum"
+      ]
+    },
+    {
+      "name": "hk-tag-states-swapped",
+      "origin": "wf10 HMAC-KEYED",
+      "file": "std/hmac/hmac.ergo",
+      "decl": "Tag",
+      "from": "keyedSum(k.alg, k.inner, k.outer, message)",
+      "to": "keyedSum(k.alg, k.outer, k.inner, message)",
+      "rule": "Tag resumes the inner state for the message and the outer for its sum.",
+      "killers": [
+        "std/hmac:law:TagIsSum"
+      ]
+    }
+  ]
+}

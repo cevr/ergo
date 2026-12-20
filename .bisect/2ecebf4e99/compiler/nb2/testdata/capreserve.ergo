@@ -1,0 +1,31 @@
+// capreserve is an oracle program for the cap builtin (mir.OCap) on a
+// reserved slice (wf10 NB2-FRONT-POLY r4), printing only what holds under
+// any growth policy: MakeSlice(n) is empty with cap >= n, and appends
+// that fit leave cap where it was, for a concrete and a generic slice.
+
+extern go cap func room[T](xs []T) int
+
+type wide { a int, b int, c int }
+
+// reserved says, for a slice of n reserved T, whether it starts empty
+// with room for n and keeps its cap over n appends of x.
+func reserved[T](n int, x T) string {
+	let mut xs = MakeSlice[T](n)
+	let empty = xs.Len() == 0
+	let c0 = room(xs)
+	for _ in 0..n {
+		xs = xs.Append(x)
+	}
+	"\(empty) \(c0 >= n) \(room(xs) == c0) \(room(xs) >= xs.Len())"
+}
+
+// Main writes the facts for bytes, ints and records, and for a concrete
+// []int read by room directly.
+func Main(argc int) string {
+	let n = argc + 40
+	let mut is = MakeSlice[int](n)
+	let c = room(is)
+	is = is.Append(argc)
+	let direct = "\(c >= n) \(room(is) == c)"
+	"\(reserved[uint8](n, uint8(7))) | \(reserved[int](n, argc)) | \(reserved[wide](n, wide{a: 1, b: 2, c: 3})) | \(direct)\n"
+}

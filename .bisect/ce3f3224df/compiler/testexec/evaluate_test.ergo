@@ -1,0 +1,25 @@
+import strings
+
+// RefusalStopsAtFirst: when the first obligation hits a body refusal (skip),
+// EvaluatePackage continues to run the second obligation, keeping its decided
+// verdict or recording its body refusal rather than stopping at the first.
+// Mutant: testexec-runs-bodies-refusal-stops-at-first.
+law RefusalStopsAtFirst(secondSkips bool) {
+	let second = if secondSkips {
+		"test Second {\n\tskip \"second refused\"\n}\n"
+	} else {
+		"test Second {\n\tassert 1 == 1\n}\n"
+	}
+	let src = "test First {\n\tskip \"first refused\"\n}\n\n" + second
+	let _ = evaluateSource(src, []string{"First", "Second"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided as u:
+		if u.Name != "First" || !strings.Contains(u.Reason, "first refused") {
+			return false
+		}
+		if secondSkips {
+			return u.Decided == "" && u.Others.Len() == 1 && strings.Contains(u.Others[0], "Second: ") && strings.Contains(u.Others[0], "second refused")
+		}
+		return u.Others.Len() == 0 && u.Decided == "ok Second (evaluated)\n"
+	}
+	false
+}

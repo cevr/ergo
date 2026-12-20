@@ -1,0 +1,5 @@
+import orphan/live
+
+func main() {
+	let _ = live.Greet("world")
+}

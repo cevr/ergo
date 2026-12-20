@@ -1,0 +1,365 @@
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/objfmt
+import compiler/objfmt/amd64model
+import filepath
+import fs
+import fstest
+import io
+import option
+import os
+import strings
+
+// uniqueSitesCmd lowers every non-test function of the module closure rooted at
+// rest[1..] in dir rest[0], runs rc.Insert per package, and sums rc.UniqueSites
+// (OAppend + OSetIndex) and OSetIndex-specific static uniqueness counts.
+// With -loop it prints the emitted instruction count of one index-write loop
+// before (K=0) and after (K=1) static uniqueness elision.
+func uniqueSitesCmd(args []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Expander {
+	if args.Len() == 1 && args[0] == "-loop" {
+		try printLoopCost()
+		return
+	}
+	let mut stdFlag = ""
+	let mut rest = []string{}
+	let mut i = 0
+	for i < args.Len() {
+		if args[i] == "-std" && i+1 < args.Len() {
+			stdFlag = args[i+1]
+			i = i + 2
+		} else {
+			rest = rest.Append(args[i])
+			i = i + 1
+		}
+	}
+	if rest.Len() < 2 {
+		return os.Exit{Code: 2, Message: "usage: nb2 unique-sites [-loop | [-std STD] DIR PATH...]"}
+	}
+	let dir = rest[0]
+	let st = driver.Discover(dir, rest[1:rest.Len()]) catch {
+	case driver.DiscoverError as e:
+		return os.Exit{Code: 1, Message: "nb2: discover: " + e.Reason}
+	case driver.ParseError as e:
+		return os.Exit{Code: 1, Message: "nb2: " + driver.FormatParseError(e)}
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot read \(dir)"}
+	}
+	let rootStd = filepath.Join([]string{filepath.Clean(st.Root), "std"})
+	let held = fs.Files.ReadFile(filepath.Join([]string{rootStd, "builtin.ergo"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	let stdDir = if stdFlag != "" { stdFlag } else if held != "" { rootStd } else { filepath.Join([]string{filepath.Dir(filepath.Clean(st.Root)), "std"}) }
+	let (_, prog) = modcheck.CheckLoaded(st, dir, stdDir, false, []string{}, 1) catch {
+	case driver.CycleError:
+		return os.Exit{Code: 1, Message: "nb2: import cycle"}
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot read the program"}
+	}
+	let rowsFile = filepath.Join([]string{stdDir, "native.externs"})
+	let rowsText = fs.Files.ReadFile(rowsFile) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	let rows = if rowsText == "" {
+		[]nativert.Row{}
+	} else {
+		fromcheck.Rows(rowsText) catch {
+		case fromcheck.Refused as bad:
+			return os.Exit{Code: 1, Message: "nb2: " + bad.Why}
+		}
+	}
+	let mut pb = fromcheck.NewPb(prog, true)
+	fromcheck.SetRows(&pb, rows)
+	let mut totalFuncs = 0
+	let mut totalSites = 0
+	let mut totalUnique = 0
+	let mut setIdxSites = 0
+	let mut setIdxUnique = 0
+	let mut setIdxViaMove = 0
+	let mut pkgs = 0
+	for at, dep in prog.Loaded {
+		if dep.Path == "" || dep.Path == "builtin" {
+			continue
+		}
+		pkgs = pkgs + 1
+		let (nf, s, u, si, su, sm) = countPkgUnique(&pb, prog, at)
+		totalFuncs = totalFuncs + nf
+		totalSites = totalSites + s
+		totalUnique = totalUnique + u
+		setIdxSites = setIdxSites + si
+		setIdxUnique = setIdxUnique + su
+		setIdxViaMove = setIdxViaMove + sm
+	}
+	io.Stdout.Println("pkgs=\(pkgs) funcs=\(totalFuncs) unique_sites=\(totalUnique)/\(totalSites) setindex_unique=\(setIdxUnique)/\(setIdxSites) setindex_via_move=\(setIdxViaMove)")
+}
+
+func indexWriteLoopProg() mir.Program {
+	let mut t = mir.NewTable()
+	let slInt = mir.SliceOf(&t, mir.TInt)
+	let mk = func(op uint8, d int, a int, b int, c int) mir.Ins {
+		mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""}
+	}
+	// Locals: 0 n (param), 1 xs (fresh 4-elem slice), 2 i, 3 c0, 4 c1, 5 c3, 6 c4,
+	// 7 cond, 8 idx, 9 val, 10 res.
+	let locals = []int{mir.TInt, slInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, mir.TInt}
+	let code = []mir.Ins{
+		mir.Ins{..mk(mir.OConst, 3, -1, -1, -1), K: 0},
+		mir.Ins{..mk(mir.OConst, 4, -1, -1, -1), K: 1},
+		mir.Ins{..mk(mir.OConst, 5, -1, -1, -1), K: 3},
+		mir.Ins{..mk(mir.OConst, 6, -1, -1, -1), K: 4},
+		mir.Ins{..mk(mir.OSlice, 1, -1, -1, -1), Xs: []int{3, 3, 3, 3}},
+		mk(mir.OMove, 2, 3, -1, -1),
+		mk(mir.OLabel, -1, 0, -1, -1),
+		mk(mir.OBin, 7, 2, 0, mir.BLt),
+		mk(mir.OBranch, -1, 7, 1, 2),
+		mk(mir.OLabel, -1, 1, -1, -1),
+		mk(mir.OBin, 8, 2, 6, mir.BRem),
+		mk(mir.OBin, 9, 2, 5, mir.BMul),
+		mk(mir.OSetIndex, 1, 9, 8, -1),
+		mk(mir.OBin, 2, 2, 4, mir.BAdd),
+		mk(mir.OJump, -1, 0, -1, -1),
+		mk(mir.OLabel, -1, 2, -1, -1),
+		mk(mir.OIndex, 10, 1, 3, -1),
+		mk(mir.ORet, -1, 10, -1, -1),
+	}
+	let f = mir.Func{..mir.NewFunc("writeLoop", 1, locals, mir.TInt, []int{}, code, 3), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func clearSetIndexK(p mir.Program) mir.Program {
+	let mut fs = []mir.Func{}
+	for f in p.Funcs {
+		let mut code = []mir.Ins{}
+		for ins in f.Code {
+			if ins.Op == mir.OSetIndex && ins.K != 0 {
+				code = code.Append(mir.Ins{..ins, K: 0})
+			} else {
+				code = code.Append(ins)
+			}
+		}
+		fs = fs.Append(mir.Func{..f, Code: code})
+	}
+	mir.Program{..p, Funcs: fs}
+}
+
+func measureLoop(label string, p mir.Program) fails os.Exit needs io.Stdout {
+	let mut m = amd64model.New()
+	emit.EmitFunc(p, &m, 0, true) catch {
+	case emit.NotEmitted as e:
+		return os.Exit{Code: 1, Message: "nb2: \(e.Func): \(e.Op): \(e.Why)"}
+	}
+	let mut a = objfmt.NewAmd64Asm()
+	emit.EmitFunc(p, &a, 0, true) catch {
+	case emit.NotEmitted as e:
+		return os.Exit{Code: 1, Message: "nb2: \(e.Func): \(e.Op): \(e.Why)"}
+	}
+	let (code, rels) = objfmt.FinishAmd64(&a) catch {
+	case objfmt.UndefinedLabel:
+		return os.Exit{Code: 1, Message: "nb2: undefined label"}
+	}
+	let mut calls = 0
+	for rel in rels {
+		if rel.Kind == objfmt.RelocCall {
+			calls = calls + 1
+		}
+	}
+	io.Stdout.Println("\(label): emitter_ops=\(m.Pc()) code_bytes=\(code.Len()) call_relocs=\(calls)")
+}
+
+func printLoopCost() fails os.Exit needs io.Stdout {
+	let after = rc.Insert(indexWriteLoopProg())
+	let before = clearSetIndexK(after)
+	try measureLoop("before", before)
+	try measureLoop("after", after)
+}
+
+// resetLoweringState clears pb's per-lowering tables (tab, funcs, keys, byKey,
+// pending, strs, strAt, bad, gslot, gtypes, gdecls, owed, self, ops, handles,
+// called, slots, unheld, opsOf, wired, instArgs) while keeping its cached
+// program view (prog, paths, index, typed, sides, lets, rows, targets,
+// depPaths, lines) intact. ProgramOn clears those tables before pkgIndex
+// refuses a path no loaded package can hold, and restores pb.follow and
+// pb.lazy on exit.
+func resetLoweringState(pb mut fromcheck.Pb) {
+	let _ = fromcheck.ProgramOn(pb, "<reset>", "<reset>") catch {
+	case fromcheck.Refused:
+		return
+	}
+}
+
+func countPkgUnique(pb mut fromcheck.Pb, prog load.Program, at int) (int, int, int, int, int, int) {
+	resetLoweringState(pb)
+	let dep = prog.Loaded[at]
+	let mut bodies = []mir.Func{}
+	let mut frees = []int{}
+	for fi, fnDecl in dep.K.Fns {
+		if fnDecl.Params.Len() > 0 || strings.HasSuffix(dep.K.Files[fnDecl.File].Name, "_test.ergo") {
+			continue
+		}
+		let f = fromcheck.Func(pb, at, fi, []int{}) catch {
+		case fromcheck.Refused:
+			continue
+		}
+		bodies = bodies.Append(f)
+		frees = frees.Append(fi)
+	}
+	let mut slots = Map[int, mir.Func]{}
+	let mut claimed = Map[int, bool]{}
+	let mut slotAt = []int{}
+	for true {
+		let pend = fromcheck.DrainPending(pb)
+		if pend.Len() == 0 {
+			break
+		}
+		for w in pend {
+			if w.Pkg != at {
+				continue
+			}
+			if w.Targs.Len() == 0 {
+				claimed = claimed.Put(w.Fn, true)
+			}
+			let f = fromcheck.Func(pb, w.Pkg, w.Fn, w.Targs) catch {
+			case fromcheck.Refused:
+				continue
+			}
+			match slots.Get(w.At) {
+			case option.Some:
+			case option.None:
+				slotAt = slotAt.Append(w.At)
+			}
+			slots = slots.Put(w.At, f)
+		}
+	}
+	let snap = fromcheck.Snapshot(pb)
+	let mut funcs = snap.Funcs
+	for atIdx in slotAt {
+		match slots.Get(atIdx) {
+		case option.Some as f:
+			funcs[atIdx] = f.Value
+		case option.None:
+		}
+	}
+	let mut counted = slotAt
+	for i in 0..bodies.Len() {
+		if claimed.Get(frees[i]) == option.None {
+			funcs = funcs.Append(bodies[i])
+			counted = counted.Append(funcs.Len() - 1)
+		}
+	}
+	let before = mir.Program{Types: snap.Types, Funcs: funcs, Strs: snap.Strs, Entry: 0, Globals: snap.Globals, Inits: []int{}}
+	let inserted = rc.Insert(before)
+	let mut sites = 0
+	let mut uniq = 0
+	let mut si = 0
+	let mut su = 0
+	let mut sm = 0
+	for i in counted {
+		let f = inserted.Funcs[i]
+		let (fs, fu) = rc.UniqueSites(inserted.Funcs, f)
+		sites = sites + fs
+		uniq = uniq + fu
+		for ins in f.Code {
+			if ins.Op == mir.OSetIndex {
+				si = si + 1
+				if ins.K == 1 {
+					su = su + 1
+				} else {
+					let r = if ins.C >= 0 { ins.C } else { ins.D }
+					let mut hasMove = false
+					for j in f.Code {
+						if j.Op == mir.OMove && j.D == r {
+							hasMove = true
+						}
+					}
+					if hasMove {
+						sm = sm + 1
+					}
+				}
+			}
+		}
+	}
+	(counted.Len(), sites, uniq, si, su, sm)
+}
+
+// CountPkgUniqueSharedPbMatchesFresh: reusing one Pb across packages in
+// countPkgUnique produces the same per-package counts as a fresh Pb per
+// package, even when an earlier-counted package calls a generic function in a
+// later-counted package (which would otherwise pre-populate pb.byKey and drop
+// that instantiation when the later package is counted).
+//
+// Kills mutant 'nb2-unique-shared-pb-resets-lowering-state'.
+law CountPkgUniqueSharedPbMatchesFresh() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/app") catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	mem.MkdirAll("/m/lib") catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	mem.MkdirAll("/std") catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/m/app/app.ergo", "import m/lib\n\nfunc App(x int) int {\n\tlib.Wrap[int](x)\n}\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/m/lib/lib.ergo", "func Wrap[T](x T) T {\n\tlet mut xs = []T{x}\n\txs[0] = x\n\txs[0]\n}\n\nfunc Use(x int) int {\n\tWrap[int](x)\n}\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/std/builtin.ergo", "") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/std/prelude.ergo", "") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"./app"}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let (rep, prog) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		if !rep.Checked {
+			return false
+		}
+		let mut appAt = -1
+		let mut libAt = -1
+		for at, dep in prog.Loaded {
+			if dep.Path == "m/app" {
+				appAt = at
+			} else if dep.Path == "m/lib" {
+				libAt = at
+			}
+		}
+		if appAt < 0 || libAt < 0 {
+			return false
+		}
+		let mut shared = fromcheck.NewPb(prog, true)
+		let (af1, as1, au1, asi1, asu1, asm1) = countPkgUnique(&shared, prog, appAt)
+		let (lf1, ls1, lu1, lsi1, lsu1, lsm1) = countPkgUnique(&shared, prog, libAt)
+		let mut freshApp = fromcheck.NewPb(prog, true)
+		let (af0, as0, au0, asi0, asu0, asm0) = countPkgUnique(&freshApp, prog, appAt)
+		let mut freshLib = fromcheck.NewPb(prog, true)
+		let (lf0, ls0, lu0, lsi0, lsu0, lsm0) = countPkgUnique(&freshLib, prog, libAt)
+		lf0 >= 2 && ls0 >= 1 && af1 == af0 && as1 == as0 && au1 == au0 && asi1 == asi0 && asu1 == asu0 && asm1 == asm0 && lf1 == lf0 && ls1 == ls0 && lu1 == lu0 && lsi1 == lsi0 && lsu1 == lsu0 && lsm1 == lsm0
+	}
+}

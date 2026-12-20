@@ -1,0 +1,615 @@
+// The native body of rpc.ReadExit (docs/specs/native-backend/std-externs.md):
+// the Exit of a request in a server's answer, read as runtime/v1's
+// RPCReadExit and rpcReadExit read it (runtime/v1/rpc/rpc.go).
+
+import strconv
+import strings
+import task
+
+// readExitCause is one cause of a Failure Exit: its "_tag" and the JSON
+// text of its "error" and "defect" members, as sent.
+type readExitCause { Tag string, Error string, Defect string }
+
+// readExitExit is the "exit" member of a reply: Has says the member is an
+// object, Tag is its "_tag", Value the JSON text of its "value" member
+// ("" when absent) and Causes its "cause" array.
+type readExitExit { Has bool, Tag string, Value string, Causes []readExitCause }
+
+// readExitReply is one message of an answer: its "_tag", its request id's
+// JSON token as sent, its exit, and its top-level defect's JSON text.
+type readExitReply { Tag string, RequestID string, Exit readExitExit, Defect string }
+
+// readExitBad is an answer that is not Effect RPC's: a reply member whose
+// type Go's decoder refuses, or a text that is not one JSON value.
+type readExitBad {}
+
+// readExitBody is ReadExit: the outcome of request id in an answer of
+// status and content type, as Call says. It reads as rpcReadExit reads:
+// every reply is decoded first, then the first Exit for id decides.
+func readExitBody(id string, status int, contentType string, body string) string fails Failed | Unrepresentable | Transport defects {
+	if status != 200 {
+		fail Transport{Reason: "status \(status): \(strings.TrimSpace(body))"}
+	}
+	let replies = readExitReplies(body, strings.HasPrefix(contentType, "application/x-ndjson")) catch {
+	case readExitBad:
+		fail Transport{Reason: "malformed response: not Effect RPC's"}
+	}
+	for r in replies {
+		if r.Tag == "Defect" {
+			let d = readExitDefectOf(r.Defect)
+			fail Transport{Reason: "the server failed: \(d.Name): \(d.Message)"}
+		}
+		if r.Tag == "ClientProtocolError" {
+			fail Transport{Reason: "the server refused the request"}
+		}
+		if r.Tag != "Exit" || !r.Exit.Has || readExitTrimQuotes(r.RequestID) != id {
+			continue
+		}
+		if r.Exit.Tag == "Success" {
+			if r.Exit.Value.Len() == 0 {
+				return "null"
+			}
+			return r.Exit.Value
+		}
+		if r.Exit.Tag == "Failure" {
+			// Fail first, then Die: Go reads the causes in two passes.
+			for c in r.Exit.Causes {
+				if c.Tag == "Fail" {
+					fail Failed{Text: c.Error}
+				}
+			}
+			for c in r.Exit.Causes {
+				if c.Tag != "Die" {
+					continue
+				}
+				let d = readExitDefectOf(c.Defect)
+				if d.Name == "Unrepresentable" {
+					if d.Wide {
+						fail Unrepresentable{Path: d.Path, Value: d.Value}
+					}
+					fail Unrepresentable{Path: "", Value: ""}
+				}
+				if d.Name == "RpcError" {
+					fail Transport{Reason: "the server refused the call: \(d.Message)"}
+				}
+				die dieCause{Name: d.Name, Message: d.Message, Path: d.Path, Value: d.Value}
+			}
+			fail Transport{Reason: "the server interrupted the call"}
+		}
+	}
+	fail Transport{Reason: "no Exit for request \(id)"}
+}
+
+// readExitReplies decodes an answer's replies: one per non-blank line of
+// an ndjson body, or the array or single reply of a json body.
+func readExitReplies(body string, framed bool) []readExitReply fails readExitBad {
+	let mut replies = []readExitReply{}
+	if framed {
+		for line in strings.Split(body, "\n") {
+			let t = strings.TrimSpace(line)
+			if t.Len() == 0 {
+				continue
+			}
+			let end = jsonValue(t, 0, 0)
+			if end < 0 || jsonSpace(t, end) != t.Len() {
+				fail readExitBad
+			}
+			replies = replies.Append(try readExitReplyOf(t, 0))
+		}
+		return replies
+	}
+	let t = strings.TrimSpace(body)
+	if t.Len() == 0 {
+		fail readExitBad
+	}
+	let end = jsonValue(t, 0, 0)
+	if end < 0 || jsonSpace(t, end) != t.Len() {
+		fail readExitBad
+	}
+	if t[0] != '[' {
+		replies = replies.Append(try readExitReplyOf(t, 0))
+		return replies
+	}
+	let mut k = jsonSpace(t, 1)
+	if k < end-1 {
+		for true {
+			let e = jsonValue(t, k, 1)
+			if e < 0 || e > end-1 {
+				fail readExitBad
+			}
+			replies = replies.Append(try readExitReplyOf(t, k))
+			k = jsonSpace(t, e)
+			if k >= end-1 {
+				break
+			}
+			if t[k] != ',' {
+				fail readExitBad
+			}
+			k = jsonSpace(t, k+1)
+			if k >= end-1 {
+				fail readExitBad
+			}
+		}
+	}
+	replies
+}
+
+// readExitReplyOf reads the reply value at s[i], which is one whole JSON
+// value: an object, or null for Go's zero reply.
+func readExitReplyOf(s string, i int) readExitReply fails readExitBad {
+	let mut tag = ""
+	let mut requestID = ""
+	let mut exit = readExitExit{Has: false, Tag: "", Value: "", Causes: []readExitCause{}}
+	let mut defect = ""
+	let j = jsonSpace(s, i)
+	let end = jsonValue(s, j, 0)
+	if end < 0 {
+		fail readExitBad
+	}
+	if s.Slice(j, end) == "null" {
+		return readExitReply{Tag: tag, RequestID: requestID, Exit: exit, Defect: defect}
+	}
+	if s[j] != '{' {
+		fail readExitBad
+	}
+	let mut k = jsonSpace(s, j+1)
+	if k < end-1 {
+		for true {
+			let ke = jsonString(s, k)
+			if ke < 0 || ke > end-1 {
+				fail readExitBad
+			}
+			let key = jsonUnquote(s.Slice(k+1, ke-1))
+			let c = jsonSpace(s, ke)
+			if c >= end-1 || s[c] != ':' {
+				fail readExitBad
+			}
+			let v = jsonSpace(s, c+1)
+			let e = jsonValue(s, v, 1)
+			if e < 0 || e > end-1 {
+				fail readExitBad
+			}
+			if readExitKey(key, "_tag") {
+				tag = try readExitStringAt(s, v, e)
+			} else if readExitKey(key, "requestId") {
+				requestID = s.Slice(v, e)
+			} else if readExitKey(key, "exit") {
+				exit = try readExitExitOf(s, v, e)
+			} else if readExitKey(key, "defect") {
+				defect = s.Slice(v, e)
+			}
+			k = jsonSpace(s, e)
+			if k >= end-1 {
+				break
+			}
+			if s[k] != ',' {
+				fail readExitBad
+			}
+			k = jsonSpace(s, k+1)
+			if k >= end-1 {
+				fail readExitBad
+			}
+		}
+	}
+	readExitReply{Tag: tag, RequestID: requestID, Exit: exit, Defect: defect}
+}
+
+// readExitExitOf reads the "exit" member at s[i]: an object or null.
+func readExitExitOf(s string, i int, end int) readExitExit fails readExitBad {
+	let mut tag = ""
+	let mut value = ""
+	let mut causes = []readExitCause{}
+	if s.Slice(i, end) == "null" {
+		return readExitExit{Has: false, Tag: tag, Value: value, Causes: causes}
+	}
+	if s[i] != '{' {
+		fail readExitBad
+	}
+	let mut k = jsonSpace(s, i+1)
+	if k < end-1 {
+		for true {
+			let ke = jsonString(s, k)
+			if ke < 0 || ke > end-1 {
+				fail readExitBad
+			}
+			let key = jsonUnquote(s.Slice(k+1, ke-1))
+			let c = jsonSpace(s, ke)
+			if c >= end-1 || s[c] != ':' {
+				fail readExitBad
+			}
+			let v = jsonSpace(s, c+1)
+			let e = jsonValue(s, v, 1)
+			if e < 0 || e > end-1 {
+				fail readExitBad
+			}
+			if readExitKey(key, "_tag") {
+				tag = try readExitStringAt(s, v, e)
+			} else if readExitKey(key, "value") {
+				value = s.Slice(v, e)
+			} else if readExitKey(key, "cause") {
+				causes = try readExitCausesOf(s, v, e)
+			}
+			k = jsonSpace(s, e)
+			if k >= end-1 {
+				break
+			}
+			if s[k] != ',' {
+				fail readExitBad
+			}
+			k = jsonSpace(s, k+1)
+			if k >= end-1 {
+				fail readExitBad
+			}
+		}
+	}
+	readExitExit{Has: true, Tag: tag, Value: value, Causes: causes}
+}
+
+// readExitCausesOf reads the "cause" member at s[i]: an array of cause
+// objects, or null for none.
+func readExitCausesOf(s string, i int, end int) []readExitCause fails readExitBad {
+	let mut out = []readExitCause{}
+	if s.Slice(i, end) == "null" {
+		return out
+	}
+	if s[i] != '[' {
+		fail readExitBad
+	}
+	let mut k = jsonSpace(s, i+1)
+	if k < end-1 {
+		for true {
+			let e = jsonValue(s, k, 1)
+			if e < 0 || e > end-1 {
+				fail readExitBad
+			}
+			out = out.Append(try readExitCauseOf(s, k, e))
+			k = jsonSpace(s, e)
+			if k >= end-1 {
+				break
+			}
+			if s[k] != ',' {
+				fail readExitBad
+			}
+			k = jsonSpace(s, k+1)
+			if k >= end-1 {
+				fail readExitBad
+			}
+		}
+	}
+	out
+}
+
+// readExitCauseOf reads one cause at s[i]: an object or null.
+func readExitCauseOf(s string, i int, end int) readExitCause fails readExitBad {
+	let mut tag = ""
+	let mut err = ""
+	let mut defect = ""
+	if s.Slice(i, end) == "null" {
+		return readExitCause{Tag: tag, Error: err, Defect: defect}
+	}
+	if s[i] != '{' {
+		fail readExitBad
+	}
+	let mut k = jsonSpace(s, i+1)
+	if k < end-1 {
+		for true {
+			let ke = jsonString(s, k)
+			if ke < 0 || ke > end-1 {
+				fail readExitBad
+			}
+			let key = jsonUnquote(s.Slice(k+1, ke-1))
+			let c = jsonSpace(s, ke)
+			if c >= end-1 || s[c] != ':' {
+				fail readExitBad
+			}
+			let v = jsonSpace(s, c+1)
+			let e = jsonValue(s, v, 1)
+			if e < 0 || e > end-1 {
+				fail readExitBad
+			}
+			if readExitKey(key, "_tag") {
+				tag = try readExitStringAt(s, v, e)
+			} else if readExitKey(key, "error") {
+				err = s.Slice(v, e)
+			} else if readExitKey(key, "defect") {
+				defect = s.Slice(v, e)
+			}
+			k = jsonSpace(s, e)
+			if k >= end-1 {
+				break
+			}
+			if s[k] != ',' {
+				fail readExitBad
+			}
+			k = jsonSpace(s, k+1)
+			if k >= end-1 {
+				fail readExitBad
+			}
+		}
+	}
+	readExitCause{Tag: tag, Error: err, Defect: defect}
+}
+
+// readExitStringAt is the string at s[i:end], "" when it is null; any
+// other value is not a string field.
+func readExitStringAt(s string, i int, end int) string fails readExitBad {
+	if i < s.Len() && s[i] == '"' {
+		return jsonUnquote(s.Slice(i+1, end-1))
+	}
+	if s.Slice(i, end) == "null" {
+		return ""
+	}
+	fail readExitBad
+}
+
+// readExitStringOrNull is whether s[i:end] is a string or null.
+func readExitStringOrNull(s string, i int, end int) bool {
+	if i < s.Len() && s[i] == '"' {
+		return true
+	}
+	s.Slice(i, end) == "null"
+}
+
+// readExitStringText is the string at s[i:end], "" when it is null.
+func readExitStringText(s string, i int, end int) string {
+	if i < s.Len() && s[i] == '"' {
+		return jsonUnquote(s.Slice(i+1, end-1))
+	}
+	""
+}
+
+// readExitTrimQuotes is strings.Trim(s, "\""): the id token without its
+// outer quotes.
+func readExitTrimQuotes(s string) string {
+	let mut i = 0
+	let mut j = s.Len()
+	for i < j && s[i] == '"' {
+		i = i + 1
+	}
+	for j > i && s[j-1] == '"' {
+		j = j - 1
+	}
+	s.Slice(i, j)
+}
+
+// readExitKey is whether key names name, as Go's decoder matches struct
+// tags: ASCII case-insensitively.
+func readExitKey(key string, name string) bool {
+	if key.Len() != name.Len() {
+		return false
+	}
+	let mut i = 0
+	for i < key.Len() {
+		if readExitLower(key[i]) != readExitLower(name[i]) {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+// readExitLower is c, an ASCII letter folded to lower case.
+func readExitLower(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + 32
+	}
+	c
+}
+
+// readExitDefect is a Die's defect as rpcDefectOf reads it: Name defaults
+// to "Error" and Message is its message; Path and Value are the refused
+// int's, and Wide says they are present.
+type readExitDefect { Name string, Message string, Path string, Value string, Wide bool }
+
+// readExitDefectOf reads a Die's defect: {name, message} (with the path
+// and value of a refused int), or any other JSON value as its text.
+func readExitDefectOf(raw string) readExitDefect {
+	let n = raw.Len()
+	if n == 0 {
+		return readExitDefect{Name: "Error", Message: "", Path: "", Value: "", Wide: false}
+	}
+	let i = jsonSpace(raw, 0)
+	if raw[i] == '{' {
+		let end = jsonValue(raw, i, 0)
+		let mut name = ""
+		let mut message = ""
+		let mut path = ""
+		let mut value = ""
+		let mut hasName = false
+		let mut hasMessage = false
+		let mut hasPath = false
+		let mut hasValue = false
+		let mut bad = false
+		let mut k = jsonSpace(raw, i+1)
+		if end < 0 {
+			bad = true
+		} else if k < end-1 {
+			for true {
+				let ke = jsonString(raw, k)
+				if ke < 0 || ke > end-1 {
+					bad = true
+					break
+				}
+				let key = jsonUnquote(raw.Slice(k+1, ke-1))
+				let c = jsonSpace(raw, ke)
+				if c >= end-1 || raw[c] != ':' {
+					bad = true
+					break
+				}
+				let v = jsonSpace(raw, c+1)
+				let e = jsonValue(raw, v, 1)
+				if e < 0 || e > end-1 {
+					bad = true
+					break
+				}
+				let isString = raw[v] == '"'
+				let isField = readExitKey(key, "name") || readExitKey(key, "message") || readExitKey(key, "path") || readExitKey(key, "value")
+				if isField && !readExitStringOrNull(raw, v, e) {
+					bad = true
+					break
+				}
+				if readExitKey(key, "name") {
+					name = if isString { readExitStringText(raw, v, e) } else { "" }
+					hasName = isString
+				} else if readExitKey(key, "message") {
+					message = if isString { readExitStringText(raw, v, e) } else { "" }
+					hasMessage = isString
+				} else if readExitKey(key, "path") {
+					path = if isString { readExitStringText(raw, v, e) } else { "" }
+					hasPath = isString
+				} else if readExitKey(key, "value") {
+					value = if isString { readExitStringText(raw, v, e) } else { "" }
+					hasValue = isString
+				}
+				k = jsonSpace(raw, e)
+				if k >= end-1 {
+					break
+				}
+				if raw[k] != ',' {
+					bad = true
+					break
+				}
+				k = jsonSpace(raw, k+1)
+				if k >= end-1 {
+					bad = true
+					break
+				}
+			}
+		}
+		if !bad && hasMessage {
+			let defectName = if hasName { name } else { "Error" }
+			let wide = defectName == "Unrepresentable" && hasPath && hasValue
+			return readExitDefect{Name: defectName, Message: message, Path: path, Value: value, Wide: wide}
+		}
+	}
+	if raw.Slice(i, n) == "null" {
+		return readExitDefect{Name: "Error", Message: "", Path: "", Value: "", Wide: false}
+	}
+	if raw[i] == '"' && jsonString(raw, i) == n {
+		return readExitDefect{Name: "Error", Message: jsonUnquote(raw.Slice(i+1, n-1)), Path: "", Value: "", Wide: false}
+	}
+	readExitDefect{Name: "Error", Message: raw, Path: "", Value: "", Wide: false}
+}
+
+// readExitCase is one answer read both ways.
+type readExitCase { ID string, Status int, ContentType string, Body string }
+
+let readExitJSON = "application/json"
+let readExitNDJSON = "application/x-ndjson"
+
+// readExitCases are answers whose Exit, refusal, defect and Transport
+// readExit must read as Go reads them: an Exit of a given text, a Fail,
+// each Die, an Interrupt, a server Defect and ClientProtocolError, a
+// missing id, and bodies that are not Effect RPC's.
+let readExitCases = []readExitCase{
+	readExitCase{ID: "1", Status: 500, ContentType: readExitJSON, Body: "oops"},
+	readExitCase{ID: "1", Status: 404, ContentType: readExitJSON, Body: "  not found \n"},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":{"a":1}}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":42}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":"hi"}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success"}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":null}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":{ "a" : [ 1 , 2 ] }}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: ` {"_tag":"Exit","requestId":"1","exit":{"_tag":"Success","value":7}} `},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":2,"exit":{"_tag":"Success","value":7}}`},
+	readExitCase{ID: "null", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":null,"exit":{"_tag":"Success","value":1}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `[{"_tag":"Ack"},{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}}]`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `[null,{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}}]`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Defect","defect":{"name":"Boom","message":"went wrong"}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Defect","defect":"plain"}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Defect","defect":{}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Defect","defect":{"message":"no name"}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"ClientProtocolError","requestId":1}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"PermissionDenied","message":"no"}}]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":"plain"}]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt","fiberId":null}]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":null}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"wide","path":"a.b","value":"9007199254740992"}}]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"wide"}}]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"RpcError","message":"bad call"}}]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Boom","message":"m"}}]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":"text"}]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Fail","error":5}]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":1},{"_tag":"Die","defect":{"name":"RpcError","message":"x"}}]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Interrupt"},{"_tag":"Die","defect":{"name":"Unrepresentable","message":"w","path":"p","value":"v"}}]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit"} x`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: "5"},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: "null"},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: ""},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Ack","_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_TAG":"Exit","REQUESTID":1,"EXIT":{"_Tag":"Success","VALUE":7}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Interrupted"}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":null}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":{},"exit":{"_tag":"Success","value":1}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":"no"}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":5}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":5,"requestId":1}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"name":"Unrepresentable","message":"wide","path":"p"}}]}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Defect","defect":{"message":"x","other":{"a":1}}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Defect","defect":{"message":"x","message":null}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Defect","defect":{"name":null,"message":"x"}}`},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitNDJSON + "; charset=utf-8", Body: "\n" + `{"_tag":"Exit","requestId":2,"exit":{"_tag":"Success","value":2}}` + "\n\n" + `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}}` + "\n"},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitNDJSON, Body: `{"_tag":"Exit","requestId":1` + "\n"},
+	readExitCase{ID: "1", Status: 200, ContentType: readExitNDJSON, Body: `null` + "\n" + `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Success","value":1}}`},
+}
+
+// readExitOutcome is f's outcome as one text: a defect when f defects,
+// else its value or failure.
+func readExitOutcome(f own func() string fails Failed | Unrepresentable | Transport defects) string {
+	let t = task.Go(func() string fails cannotFail defects { readExitText(f) })
+	match task.ExitOf(t) {
+	case task.Done as d:
+		d.Value
+	case task.Defected:
+		"defect"
+	case _:
+		"stopped"
+	}
+}
+
+// readExitText is f's value or failure as one text, with every malformed
+// response as its prefix (Go's encoding/json wording is its own).
+func readExitText(f own func() string fails Failed | Unrepresentable | Transport defects) string fails cannotFail defects {
+	let v = f() catch {
+	case Failed as e:
+		return "failed:" + e.Text
+	case Unrepresentable as u:
+		return "unrepresentable:" + u.Path + ":" + u.Value
+	case Transport as tr:
+		if strings.HasPrefix(tr.Reason, "malformed response:") {
+			return "transport:malformed response:"
+		}
+		return "transport:" + tr.Reason
+	}
+	"value:" + v
+}
+
+// readExitAgree is whether readExitBody and Go's readExit read c alike.
+func readExitAgree(c readExitCase) bool {
+	let a = readExitOutcome(func() string fails Failed | Unrepresentable | Transport defects { try readExitBody(c.ID, c.Status, c.ContentType, c.Body) })
+	let b = readExitOutcome(func() string fails Failed | Unrepresentable | Transport defects { try readExit(c.ID, c.Status, c.ContentType, c.Body) })
+	a == b
+}
+
+// ReadExitAgreesWithGo: readExitBody gives RPCReadExit's outcome on each
+// answer shape, on a drawn case, and on bodies built from a drawn string.
+law ReadExitAgreesWithGo(k int, s string) {
+	let pick = readExitCases[((k%readExitCases.Len())+readExitCases.Len())%readExitCases.Len()]
+	if !readExitAgree(pick) {
+		return false
+	}
+	let drawn = []readExitCase{
+		readExitCase{ID: s, Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":` + strconv.Quote(s) + `,"exit":{"_tag":"Success","value":` + strconv.Quote(s) + `}}`},
+		readExitCase{ID: s, Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Exit","requestId":1,"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":` + strconv.Quote(s) + `}]}}`},
+		readExitCase{ID: s, Status: 200, ContentType: readExitJSON, Body: `{"_tag":"Defect","defect":{"name":` + strconv.Quote(s) + `,"message":` + strconv.Quote(s) + `}}`},
+		readExitCase{ID: s, Status: 200, ContentType: readExitNDJSON, Body: strconv.Quote(s) + "\n" + `{"_tag":"Exit","requestId":` + strconv.Quote(s) + `,"exit":{"_tag":"Success","value":` + strconv.Quote(s) + `}}`},
+	}
+	for c in drawn {
+		if !readExitAgree(c) {
+			return false
+		}
+	}
+	k == k
+}

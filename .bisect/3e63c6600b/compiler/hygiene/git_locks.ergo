@@ -1,0 +1,201 @@
+// One file per rule (see allow.ergo): this file is the git-lock rule,
+// the Ergo twin of internal/residue/git_locks.go's
+// GitCallsTakeNoOptionalLocks. The Go rule stays the reference and keeps
+// judging the tree at `ergo verify hygiene`: CheckRepoHygiene
+// (compiler/cmd/ergo/hygiene_cmd.ergo) still calls the Go residue rule,
+// so nothing calls GitLockFindings yet and the Go twin cannot be deleted
+// in this unit.
+//
+// The rule: every git subprocess a .ergo file in the repository starts
+// passes --no-optional-locks as its first argument, so a read-only step
+// never refreshes the index and writes .git/index.lock. It is syntactic,
+// as Go's rule is: exec.New("git", ...) (or New when exec is imported)
+// whose first argument is the string literal "git" must build its
+// arguments from a []string literal, or a slices.AppendAll of one, whose
+// first element is the string literal --no-optional-locks.
+
+import compiler/syntax
+import dense
+import rand
+import slices
+import strings
+
+// gitLockFile is one parsed .ergo file: its path as the caller names it
+// and its parse.
+type gitLockFile { path string, parsed syntax.Parsed }
+
+// GitLockFindings reports one line per git call in files whose arguments
+// do not start with --no-optional-locks:
+// `path:line:col: git call without --no-optional-locks first`, sorted by
+// file, line and column. files are repository paths and their sources;
+// paths that are not .ergo files and paths under /testdata/ are skipped.
+// A file that does not parse is one finding, since a rule that cannot
+// read a file cannot judge it.
+func GitLockFindings(files [](string, string)) []string {
+	let mut parsed = []gitLockFile{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		if !strings.HasSuffix(path, ".ergo") || strings.Contains(path, "/testdata/") {
+			continue
+		}
+		parsed = parsed.Append(gitLockFile{path: path, parsed: syntax.Parse(src)})
+	}
+	let mut findings = []string{}
+	for i in 0..parsed.Len() {
+		let f = parsed[i]
+		let p = f.parsed
+		if p.Failed {
+			findings = findings.Append("\(f.path):1:1: cannot parse: \(p.Message)")
+			continue
+		}
+		let execImported = gitLockImportsExec(p)
+		let lines = syntax.LinesOf(syntax.SourceOf(p))
+		for n in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, n)
+			if syntax.KindOf(p.Tree, id) != syntax.KCallExpr {
+				continue
+			}
+			let call = syntax.CallExprOf(p.Tree, id)
+			if !gitLockIsGitNew(p, call, execImported) {
+				continue
+			}
+			if syntax.Len(call.Args) >= 2 && gitLockStartsWithSwitch(p, syntax.Item(p.Tree, call.Args, 1)) {
+				continue
+			}
+			let gitArg = syntax.Item(p.Tree, call.Args, 0)
+			let at = syntax.PositionOf(lines, syntax.NodePos(p, gitArg))
+			findings = findings.Append("\(f.path):\(at.Line):\(at.Column): git call without --no-optional-locks first")
+		}
+	}
+	slices.Sort(findings)
+}
+
+// gitLockImportsExec reports whether p imports the exec module. An older
+// import spells its path as a string; trim the quotes or backticks.
+func gitLockImportsExec(p syntax.Parsed) bool {
+	for n in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, n)
+		if syntax.KindOf(p.Tree, id) != syntax.KImportSpec {
+			continue
+		}
+		let raw = syntax.NodeText(p, syntax.ImportSpecOf(p.Tree, id).Path)
+		if strings.TrimRight(strings.TrimLeft(raw, "\"`"), "\"`") == "exec" {
+			return true
+		}
+	}
+	false
+}
+
+// gitLockIsGitNew reports whether call is exec.New("git", ...) or, when
+// exec is imported, New("git", ...).
+func gitLockIsGitNew(p syntax.Parsed, call syntax.CallExpr, execImported bool) bool {
+	if syntax.Len(call.Args) == 0 || !gitLockIsStringLit(p, syntax.Item(p.Tree, call.Args, 0), "git") {
+		return false
+	}
+	let fun = syntax.Unparen(p, call.Fun)
+	let fk = syntax.KindOf(p.Tree, fun)
+	if fk == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, fun)
+		if syntax.KindOf(p.Tree, se.X) != syntax.KIdent {
+			return false
+		}
+		return syntax.NodeText(p, se.X) == "exec" && syntax.NodeText(p, se.Sel) == "New"
+	}
+	if fk == syntax.KIdent {
+		return execImported && syntax.NodeText(p, fun) == "New"
+	}
+	false
+}
+
+// gitLockStartsWithSwitch reports whether arg is a []string composite
+// literal whose first element is --no-optional-locks, or a
+// slices.AppendAll of such a literal. Another form is not known to start
+// with the switch and is reported.
+func gitLockStartsWithSwitch(p syntax.Parsed, id dense.ID[syntax.Node]) bool {
+	let x = syntax.Unparen(p, id)
+	let k = syntax.KindOf(p.Tree, x)
+	if k == syntax.KCompositeLit {
+		let cl = syntax.CompositeLitOf(p.Tree, x)
+		return syntax.Len(cl.Elts) > 0 && gitLockIsStringLit(p, syntax.Item(p.Tree, cl.Elts, 0), "--no-optional-locks")
+	}
+	if k == syntax.KCallExpr {
+		let call = syntax.CallExprOf(p.Tree, x)
+		let fun = syntax.Unparen(p, call.Fun)
+		if syntax.KindOf(p.Tree, fun) != syntax.KSelectorExpr {
+			return false
+		}
+		let se = syntax.SelectorExprOf(p.Tree, fun)
+		if syntax.KindOf(p.Tree, se.X) != syntax.KIdent || syntax.NodeText(p, se.X) != "slices" || syntax.NodeText(p, se.Sel) != "AppendAll" {
+			return false
+		}
+		return syntax.Len(call.Args) > 0 && gitLockStartsWithSwitch(p, syntax.Item(p.Tree, call.Args, 0))
+	}
+	false
+}
+
+// gitLockIsStringLit reports whether id is the string literal want, in
+// double quotes or backticks.
+func gitLockIsStringLit(p syntax.Parsed, id dense.ID[syntax.Node], want string) bool {
+	let x = syntax.Unparen(p, id)
+	if syntax.KindOf(p.Tree, x) != syntax.KBasicLit {
+		return false
+	}
+	let text = syntax.NodeText(p, x)
+	text == "\""+want+"\"" || text == "`"+want+"`"
+}
+
+// gitLockExtraFile builds one drawn .ergo file of git calls: each drawn
+// line is either a valid call or a call missing the switch, and returns
+// the source with the findings the drawing itself knows.
+func gitLockExtraFile(seed uint64) (string, []string) {
+	let r = rand.Seeded(seed)
+	let mut src = "import exec\n\nfunc f() {\n"
+	let mut want = []string{}
+	let mut line = 4
+	for _ in 0..r.IntN(4) {
+		if r.IntN(2) == 0 {
+			src = src + "exec.New(\"git\", []string{\"--no-optional-locks\", \"status\"})\n"
+		} else {
+			src = src + "exec.New(\"git\", []string{\"status\"})\n"
+			want = want.Append("compiler/x/extra.ergo:\(line):10: git call without --no-optional-locks first")
+		}
+		line = line + 1
+	}
+	src = src + "}\n"
+	(src, want)
+}
+
+// gitLockPlant builds the planted file list: valid calls (composite
+// literal and slices.AppendAll), non-git commands, string literals that
+// spell a git call, bare New without import exec, bare New and missing
+// switches with import exec, skipped non-.ergo and /testdata/ paths, and
+// seeded extras, with the findings the planting knows.
+func gitLockPlant(seed uint64) ([](string, string), []string) {
+	let valid = "import exec\nimport slices\n\nfunc f() {\nexec.New(\"git\", []string{\"--no-optional-locks\", \"status\"})\nexec.New(\"git\", slices.AppendAll([]string{\"--no-optional-locks\", \"status\"}, []string{}))\nexec.New(\"ls\", []string{\"-la\"})\nlet s = \"exec.New(\\\"git\\\", []string{\\\"status\\\"})\"\nlet t = `exec.New(\"git\", []string{\"status\"})`\n}\n"
+	let bad = "import exec\nimport slices\n\nfunc f() {\nexec.New(\"git\", []string{\"status\"})\nexec.New(\"git\", slices.AppendAll([]string{\"status\"}, []string{}))\nNew(\"git\", []string{\"log\"})\n}\n"
+	let noexec = "func f() {\nNew(\"git\", []string{\"status\"})\n}\n"
+	let mut files = [](string, string){("compiler/x/valid.ergo", valid), ("compiler/x/bad.ergo", bad), ("compiler/x/noexec.ergo", noexec), ("notes.txt", bad), ("compiler/x/testdata/plant.ergo", bad)}
+	let (extraSrc, extraWant) = gitLockExtraFile(seed)
+	files = files.Append(("compiler/x/extra.ergo", extraSrc))
+	let mut want = []string{"compiler/x/bad.ergo:5:10: git call without --no-optional-locks first", "compiler/x/bad.ergo:6:10: git call without --no-optional-locks first", "compiler/x/bad.ergo:7:5: git call without --no-optional-locks first"}
+	want = slices.AppendAll(want, extraWant)
+	(files, slices.Sort(want))
+}
+
+// GitCallsTakeNoOptionalLocksLaw: over drawn .ergo files mixing valid
+// git calls (composite literal and slices.AppendAll), non-git commands,
+// string literals spelling a git call, bare New with and without import
+// exec, missing-switch calls, and skipped paths, GitLockFindings flags
+// all and only the git calls that do not start with
+// --no-optional-locks, and reports an unparseable file once. Mutant:
+// hygiene-git-locks-missing-switch-accepted (a git call whose arguments
+// omit the switch is accepted when any second argument is present).
+law GitCallsTakeNoOptionalLocksLaw(seed uint64) {
+	let (files, want) = gitLockPlant(seed)
+	let parseGot = GitLockFindings([](string, string){("compiler/x/broken.ergo", "func f( {")})
+	let parseOK = parseGot.Len() == 1 && strings.HasPrefix(parseGot[0], "compiler/x/broken.ergo:1:1: cannot parse: ")
+		slices.Equal(GitLockFindings(files), want) &&
+		slices.Equal(GitLockFindings([](string, string){}), []string{}) &&
+		slices.Equal(GitLockFindings([](string, string){("compiler/x/ok.ergo", "import exec\nfunc f() {\nexec.New(\"git\", []string{\"--no-optional-locks\", \"log\"})\n}\n")}), []string{}) &&
+		parseOK
+}

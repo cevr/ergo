@@ -1,0 +1,42 @@
+// package prog
+// exmut: a mut parameter captured by an action: the function writes it,
+// returns a value read from it, and the action writes it again; the
+// caller sees the action's write. On a failing path too.
+import scope
+
+type Bad { At int }
+
+func bump(x mut int) int {
+	scope.OnExit() {
+		*x = *x * 10
+	}
+	*x = *x + 1
+	*x
+}
+
+func bumpFail(x mut int, k int) int fails Bad {
+	scope.OnExit() {
+		*x = *x + 100
+	}
+	*x = *x + k
+	if k > 2 {
+		fail Bad{At: *x}
+	}
+	*x
+}
+
+func Main(argc int) string {
+	let mut a = argc
+	let r = bump(&a)
+	let mut b = 5
+	let s = bumpFail(&b, 1) catch {
+	case Bad as e:
+		-e.At
+	}
+	let mut c = 5
+	let u = bumpFail(&c, 3) catch {
+	case Bad as e:
+		-e.At
+	}
+	"\(r) \(a) \(s) \(b) \(u) \(c)\n"
+}

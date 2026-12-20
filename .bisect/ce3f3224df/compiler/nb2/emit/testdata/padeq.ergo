@@ -1,0 +1,20 @@
+type P { A int8, B int, C int16 }
+
+func Main(argc int) int {
+	let x = P{A: int8(argc), B: argc * 5, C: int16(argc * 3)}
+	let y = P{A: int8(1), B: 5, C: int16(3)}
+	let mut z = y
+	z.B = 6
+	let mut acc = 0
+	if x == y {
+		acc = acc + 1
+	}
+	if x != z {
+		acc = acc + 10
+	}
+	z.B = 5
+	if z == x {
+		acc = acc + 100
+	}
+	acc
+}

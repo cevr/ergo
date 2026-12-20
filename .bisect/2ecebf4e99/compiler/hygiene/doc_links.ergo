@@ -1,0 +1,235 @@
+// One file per rule (see prose.ergo): this file is the top-level
+// document link rule, the Ergo twin of internal/residue's
+// TopLevelDocLinksResolve (docs.go): checkedDocLinkFiles, the pure
+// core docLinkProblems, docLinkPattern and blankInlineCode. std/regex
+// has no string matcher, so the link pattern is matched by hand over
+// each line, exactly as Go's regexp matches it: a `[`, a label with
+// no `]`, `](`, a target with no `)`, `)`.
+
+import filepath
+import option
+import rand
+import slices
+import strings
+
+// DocLinkFindings lists the relative Markdown links of one document
+// that present does not hold, one finding per link in line order, in
+// Go's words: `<file>:<line>: [<label>](<target>) does not resolve to
+// a file of the tree`. A link inside a fenced block or inline code is
+// not a link, nor is slice or index notation spelled outside code
+// (`name[n](x)`), nor a target with a scheme, a mailto or only an
+// anchor. A trailing `#anchor` is cut before the check, and a target
+// resolves against the document's folder, so a folder link resolves.
+func DocLinkFindings(file string, text string, present Map[string, bool]) []string {
+	let mut out = []string{}
+	let mut inFence = false
+	for i, line in strings.Split(text, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		let visible = docLinkVisible(line)
+		let n = visible.Len()
+		let mut pos = 0
+		for {
+			let at = strings.Index(visible[pos:n], "[")
+			if at < 0 {
+				break
+			}
+			let open = pos + at
+			let bracket = strings.Index(visible[open+1:n], "]")
+			if bracket < 0 {
+				break
+			}
+			let labelEnd = open + 1 + bracket
+			if labelEnd+1 >= n || visible[labelEnd+1] != '(' {
+				pos = open + 1
+				continue
+			}
+			let paren = strings.Index(visible[labelEnd+2:n], ")")
+			if paren < 0 {
+				pos = open + 1
+				continue
+			}
+			let targetEnd = labelEnd + 2 + paren
+			pos = targetEnd + 1
+			if open > 0 && docLinkJoins(visible[open-1]) {
+				continue
+			}
+			let mut target = strings.TrimSpace(visible[labelEnd+2 : targetEnd])
+			let fields = strings.Fields(target)
+			if fields.Len() > 0 {
+				target = fields[0]
+			}
+			if target == "" || strings.HasPrefix(target, "#") || strings.HasPrefix(target, "mailto:") || strings.Contains(target, "://") {
+				continue
+			}
+			let mut dest = target
+			let anchor = strings.Index(dest, "#")
+			if anchor >= 0 {
+				dest = dest[0:anchor]
+			}
+			if dest == "" {
+				continue
+			}
+			let resolved = filepath.Clean(filepath.Join([]string{filepath.Dir(file), dest}))
+			if present.Get(resolved) == option.None {
+				out = out.Append("\(file):\(i + 1): [\(line[open+1 : labelEnd])](\(target)) does not resolve to a file of the tree")
+			}
+		}
+	}
+	out
+}
+
+// docLinkJoins reports whether the byte before a `[` means the bracket
+// is no link's opener: a `]`, a `)`, or a word byte, as Go skips them.
+func docLinkJoins(prev byte) bool {
+	prev == ']' || prev == ')' || isWordByte(prev)
+}
+
+// docLinkVisible is blankInlineCode: every inline-code span of a line
+// becomes spaces, keeping byte positions, so a link spelled in code is
+// no link while `[`label`](target)` still matches (its brackets stand
+// outside the span). An unmatched backtick blanks nothing after it.
+func docLinkVisible(line string) string {
+	let n = line.Len()
+	let mut out = ""
+	let mut from = 0
+	let mut i = 0
+	for {
+		if i >= n {
+			break
+		}
+		if line[i] != '`' {
+			i = i + 1
+			continue
+		}
+		let mut j = i
+		for {
+			if j >= n || line[j] != '`' {
+				break
+			}
+			j = j + 1
+		}
+		let rel = strings.Index(line[j:n], line[i:j])
+		if rel < 0 {
+			break
+		}
+		let end = j + rel + (j - i)
+		out = out + line[from:i] + strings.Repeat(" ", end-i)
+		from = end
+		i = end
+	}
+	out + line[from:]
+}
+
+// DocLinkCheckedFiles is checkedDocLinkFiles: the tracked documents the
+// rule holds to resolving links, every tracked Markdown file under
+// docs/ except a historical record under docs/research/ other than
+// docs/research/traceability.md, in the order files gives them.
+func DocLinkCheckedFiles(files []string) []string {
+	let mut checked = []string{}
+	for f in files {
+		if !strings.HasPrefix(f, "docs/") || !strings.HasSuffix(f, ".md") {
+			continue
+		}
+		if strings.HasPrefix(f, "docs/research/") && f != "docs/research/traceability.md" {
+			continue
+		}
+		checked = checked.Append(f)
+	}
+	checked
+}
+
+// docLinkLawPresent is the tree the law's fixed document links into:
+// its folder, two spec pages, a top-level page and a folder.
+func docLinkLawPresent() Map[string, bool] {
+	Map[string, bool]{
+		"docs":                 true,
+		"docs/design.md":       true,
+		"docs/spec":            true,
+		"docs/spec/lsp.md":     true,
+		"docs/spec/runtime.md": true,
+		"docs/tooling.md":      true,
+		"examples":             true,
+		"examples/lintpack":    true,
+	}
+}
+
+// docLinkSeededCase plants one document at docs/prose.md from a seeded
+// draw: five relative targets, each present in the tree or not, one per
+// line in drawn order, then a fenced block, an inline-code span and an
+// anchored link, all no findings. Its findings are the absent targets
+// in line order.
+func docLinkSeededCase(seed uint64) (string, string, Map[string, bool], []string) {
+	let r = rand.Seeded(seed)
+	let names = []string{"alpha", "beta", "gamma", "delta", "epsilon"}
+	let mut order = []int{}
+	for k in 0..names.Len() {
+		order = order.Append(k)
+	}
+	for k in 0..order.Len() {
+		let j = k + r.IntN(order.Len()-k)
+		let held = order[k]
+		order[k] = order[j]
+		order[j] = held
+	}
+	let mut present = Map[string, bool]{"docs": true, "docs/prose.md": true}
+	let mut lines = []string{"# Prose"}
+	let mut want = []string{}
+	for k in order {
+		let target = names[k] + ".md"
+		let there = r.IntN(2) == 0
+		if there {
+			present["docs/"+target] = true
+		}
+		lines = lines.Append("See [the " + names[k] + " page](" + target + ").")
+		if !there {
+			want = want.Append("docs/prose.md:\(lines.Len()): [the \(names[k]) page](\(target)) does not resolve to a file of the tree")
+		}
+	}
+	lines = lines.Append("```")
+	lines = lines.Append("[fenced](nowhere.md)")
+	lines = lines.Append("```")
+	lines = lines.Append("The fenced `[code](nowhere.md)` link and the [anchored](prose.md#top) one are no findings.")
+	("docs/prose.md", strings.Join(lines, "\n"), present, want)
+}
+
+// TopLevelDocLinksResolveLaw: a relative Markdown link in a checked
+// document resolves to a file or folder of the tree, so a missing one
+// is a finding in Go's words, in line order; a present one, an
+// anchored one, a local anchor, a web target, a mailto target, a link
+// in a fenced block or in inline code, a code label, slice notation and
+// index notation are no findings; a title after the target is no part
+// of it; and a fence does not hide the prose after it. Mutant:
+// hygiene-doc-links-fence-not-skipped (a fence that is never entered
+// reports a fenced link).
+law TopLevelDocLinksResolveLaw(seed uint64) {
+	let present = docLinkLawPresent()
+	let base = "docs/design.md"
+	let missing = "docs/design.md:1: [missing](spec/nope.md) does not resolve to a file of the tree"
+	let (seedFile, seedText, seedPresent, seedWant) = docLinkSeededCase(seed)
+		slices.Equal(DocLinkFindings(seedFile, seedText, seedPresent), seedWant) &&
+		slices.Equal(DocLinkCheckedFiles([]string{"README.md", "docs/tooling.md", "docs/spec/types.md", "docs/specs/native-backend/architecture.md", "docs/receipts/check-speed.md", "docs/research/traceability.md", "docs/research/actor-library.md", "docs/spec/notes.txt"}), []string{"docs/tooling.md", "docs/spec/types.md", "docs/specs/native-backend/architecture.md", "docs/receipts/check-speed.md", "docs/research/traceability.md"}) &&
+		slices.Equal(DocLinkFindings(base, "[ok](spec/lsp.md)", present), []string{}) &&
+		slices.Equal(DocLinkFindings(base, "[missing](spec/nope.md)", present), []string{missing}) &&
+		slices.Equal(DocLinkFindings(base, "prose [x](spec/nope.md) more", present), []string{"docs/design.md:1: [x](spec/nope.md) does not resolve to a file of the tree"}) &&
+		slices.Equal(DocLinkFindings(base, "[x](spec/nope.md \"a title\")", present), []string{"docs/design.md:1: [x](spec/nope.md) does not resolve to a file of the tree"}) &&
+		slices.Equal(DocLinkFindings(base, "[anchored](spec/lsp.md#lint)", present), []string{}) &&
+		slices.Equal(DocLinkFindings(base, "[local](#lint)", present), []string{}) &&
+		slices.Equal(DocLinkFindings(base, "[web](https://example.invalid/x.md)", present), []string{}) &&
+		slices.Equal(DocLinkFindings(base, "[mail](mailto:a@example.invalid)", present), []string{}) &&
+		slices.Equal(DocLinkFindings(base, "`[code](spec/nope.md)`", present), []string{}) &&
+		slices.Equal(DocLinkFindings(base, "```\n[x](spec/nope.md)\n```", present), []string{}) &&
+		slices.Equal(DocLinkFindings(base, "[dir](../examples/lintpack)", present), []string{}) &&
+		slices.Equal(DocLinkFindings(base, "[`label`](spec/runtime.md)", present), []string{}) &&
+		slices.Equal(DocLinkFindings(base, "func NewSome[T any](v T) Option[T]", present), []string{}) &&
+		slices.Equal(DocLinkFindings(base, "a[0](missing.md)", present), []string{}) &&
+		slices.Equal(DocLinkFindings(base, "[a](spec/lsp.md)[b](spec/nope.md)", present), []string{}) &&
+		slices.Equal(DocLinkFindings(base, "[a](spec/nope.md) and [b](spec/nope.md)", present), []string{"docs/design.md:1: [a](spec/nope.md) does not resolve to a file of the tree", "docs/design.md:1: [b](spec/nope.md) does not resolve to a file of the tree"}) &&
+		slices.Equal(DocLinkFindings(base, "```\n[x](spec/nope.md)\n```\nprose [gone](spec/nope.md)\n", present), []string{"docs/design.md:4: [gone](spec/nope.md) does not resolve to a file of the tree"})
+}

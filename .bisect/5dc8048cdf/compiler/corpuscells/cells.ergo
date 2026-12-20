@@ -1,0 +1,569 @@
+// Package corpuscells classifies the shapes of the compiler's syntax trees:
+// which shapes production writes and which of them the oracle corpora never
+// write. A cell is a kind, a declaration context and a shape; a row is a
+// cell and its counts in the production and oracle corpora.
+//
+// The families are the ones a native backend has to lower and an oracle
+// blind spot can hide: how an assignment names its target, how a bit mask
+// is written, and how a loop is left. The shapes are read from the parsed
+// syntax tree alone; no name resolution and no type checking runs. Where a
+// shape cannot be decided syntactically the classifier falls back to the
+// wider form and says so in its comment.
+
+import compiler/syntax
+import dense
+import option
+import slices
+import strconv
+
+// Cell is one observed production shape.
+type Cell {
+	Kind    string,
+	Context string,
+	Shape   string,
+}
+
+// Key is the cell's table key, "Kind/Context/Shape".
+func Key(c Cell) string { c.Kind + "/" + c.Context + "/" + c.Shape }
+
+// Row is a cell and its counts in the production and oracle corpora.
+type Row {
+	Cell   Cell,
+	Prod   int,
+	Oracle int,
+}
+
+// Key is the row's table key, its cell's key.
+func Key(r Row) string { r.Cell.Key() }
+
+// Uncovered reports whether production writes the shape and the oracle
+// never does: the blind spot this table exists to name.
+func Uncovered(r Row) bool { r.Prod > 0 && r.Oracle == 0 }
+
+// Status is COVERED, or UNCOVERED for a production cell the oracle never
+// writes.
+func Status(r Row) string {
+	if r.Uncovered() {
+		return "UNCOVERED"
+	}
+	return "COVERED"
+}
+
+// cellSpan is a declaration, function or loop range in one file, the range
+// its start and end delimit.
+type cellSpan {
+	start int,
+	end   int,
+	kind  string,
+}
+
+// spanIndex is the index in spans of the innermost span holding p, or -1
+// when no span holds p.
+func spanIndex(spans []cellSpan, p int) int {
+	let mut best = -1
+	for i in 0..spans.Len() {
+		let s = spans[i]
+		if !(s.start <= p && p <= s.end) {
+			continue
+		}
+		if best < 0 || s.start > spans[best].start || (s.start == spans[best].start && s.end < spans[best].end) {
+			best = i
+		}
+	}
+	best
+}
+
+// contextAt names the kind of the innermost declaration holding p, or Top
+// when p is in no function, test or law (a type or global declaration).
+func contextAt(decls []cellSpan, p int) string {
+	let i = spanIndex(decls, p)
+	if i >= 0 {
+		decls[i].kind
+	} else {
+		"Top"
+	}
+}
+
+// mapNames collects the names a file declares with a Map type, by a type
+// annotation or by a Map literal. The classifier uses the set as evidence
+// that an index target is a map; syntax alone cannot prove the type of an
+// expression, so a name declared elsewhere (a function result, a field of a
+// local record) reads as a slice index, the wider form.
+func mapNames(p syntax.Parsed) Map[string, bool] {
+	let t = p.Tree
+	let mut names = Map[string, bool]{}
+	for i in 0..syntax.NumNodes(t) {
+		let id = syntax.NodeAt(t, i)
+		match syntax.ViewOf(t, id) {
+		case syntax.Field as n:
+			match dense.Unpack(n.Type) {
+			case option.Some{Value: ty}:
+				if isMapType(p, ty) {
+					addNames(p, n.Names, &names)
+				}
+			case option.None:
+			}
+		case syntax.VarSpec as n:
+			match dense.Unpack(n.Type) {
+			case option.Some{Value: ty}:
+				if isMapType(p, ty) {
+					addNames(p, n.Names, &names)
+				}
+			case option.None:
+			}
+			match dense.Unpack(n.Value) {
+			case option.Some{Value: v}:
+				let litID = syntax.Unparen(p, v)
+				match syntax.ViewOf(t, litID) {
+				case syntax.CompositeLit as lit:
+					match dense.Unpack(lit.Type) {
+					case option.Some{Value: ty}:
+						if isMapType(p, ty) {
+							addNames(p, n.Names, &names)
+						}
+					case option.None:
+					}
+				case _:
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	names
+}
+
+// isMapType reports whether x, with parentheses stripped, is a Map type.
+func isMapType(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	syntax.KindOf(p.Tree, syntax.Unparen(p, x)) == syntax.KMapType
+}
+
+// addNames adds every name of list to names.
+func addNames(p syntax.Parsed, list syntax.List, names mut Map[string, bool]) {
+	for i in 0..syntax.Len(list) {
+		let id = syntax.Item(p.Tree, list, i)
+		(*names)[syntax.NodeText(p, id)] = true
+	}
+}
+
+// classifyAssignTarget names how an assignment writes its left side:
+//
+//	Local                 x = v
+//	Deref                 *p = v
+//	SliceIndex            xs[i] = v      (an index target not known to be a map)
+//	MapIndex              m[k] = v       (m is declared Map[...] in this file)
+//	RecordFieldMapIndex   r.m[k] = v
+//	NestedField           r.a.b = v
+//	Field                 r.a = v
+//	Other                 any target the forms above do not name
+func classifyAssignTarget(p syntax.Parsed, x dense.ID[syntax.Node], maps Map[string, bool]) string {
+	let t = p.Tree
+	match syntax.ViewOf(t, syntax.Unparen(p, x)) {
+	case syntax.Name:
+		return "Local"
+	case syntax.StarExpr:
+		return "Deref"
+	case syntax.SliceExpr:
+		return "SliceIndex"
+	case syntax.IndexExpr as ix:
+		let base = syntax.Unparen(p, ix.X)
+		match syntax.ViewOf(t, base) {
+		case syntax.SelectorExpr:
+			return "RecordFieldMapIndex"
+		case syntax.Name:
+			let isMap = match maps.Get(syntax.NodeText(p, base)) {
+			case option.Some{Value: flag}:
+				flag
+			case option.None:
+				false
+			}
+			if isMap {
+				return "MapIndex"
+			}
+			return "SliceIndex"
+		case _:
+			return "SliceIndex"
+		}
+	case syntax.SelectorExpr as sx:
+		if selectorDepth(p, sx) >= 2 {
+			return "NestedField"
+		}
+		return "Field"
+	case _:
+		return "Other"
+	}
+}
+
+// selectorDepth is the number of ".name" links in x's base chain: 1 for
+// r.a, 2 for r.a.b.
+func selectorDepth(p syntax.Parsed, x syntax.SelectorExpr) int {
+	let mut depth = 1
+	let mut cur = x
+	for {
+		let base = syntax.Unparen(p, cur.X)
+		match syntax.ViewOf(p.Tree, base) {
+		case syntax.SelectorExpr as next:
+			depth = depth + 1
+			cur = next
+		case _:
+			return depth
+		}
+	}
+}
+
+// classifyMask names a "&" or "&^" operand shape:
+//
+//	NarrowedLocalChain  one side is a value narrowed before it widens: an
+//	                    inline unsigned conversion of width at most 32
+//	                    (uint8(x), byte(x), uint16(x), uint32(x)) or its
+//	                    widening (uint64(uint32(x))), or a local the file
+//	                    binds exactly once to one (let k = uint8(x); y & k);
+//	PlainUnsigned       every other mask, the plain form.
+//
+// A perceus record-field map write and a mask-fold bug both landed in a
+// mask over a narrowed value, so it is named apart from the plain form.
+func classifyMask(p syntax.Parsed, x syntax.BinaryExpr, narrow narrowInfo, at int) string {
+	if narrowedSide(p, x.X, narrow, at) || narrowedSide(p, x.Y, narrow, at) {
+		return "NarrowedLocalChain"
+	}
+	return "PlainUnsigned"
+}
+
+// narrowInfo is, per declaration, the set of names that declaration binds
+// exactly once to a value narrowValue names: a mask over such a local is a
+// narrowed mask. The set is looked up by the mask's position, so a local of
+// one declaration stays apart from a same-named local of another (a law and
+// a test may both write let k = uint8(x)). Syntax alone cannot see through a
+// second assignment or a shadow inside the declaration, so such a name is
+// not in the set and its mask reads as the plain unsigned form.
+type narrowInfo {
+	decls  []cellSpan,
+	counts Map[string, int],
+	narrow Map[string, bool],
+}
+
+// narrowKey keys a local name by its declaration index.
+func narrowKey(d int, name string) string { strconv.Itoa(d) + "\t" + name }
+
+// narrowLookup reports whether name at position at is a narrowed local.
+func narrowLookup(n narrowInfo, at int, name string) bool {
+	let d = spanIndex(n.decls, at)
+	if d < 0 {
+		return false
+	}
+	let key = narrowKey(d, name)
+	let count = match n.counts.Get(key) {
+	case option.Some{Value: c}:
+		c
+	case option.None:
+		0
+	}
+	let flag = match n.narrow.Get(key) {
+	case option.Some{Value: b}:
+		b
+	case option.None:
+		false
+	}
+	count == 1 && flag
+}
+
+// narrowedSide reports whether one side of a mask is a narrowed value: an
+// inline narrow conversion, or a local bound once to one.
+func narrowedSide(p syntax.Parsed, e dense.ID[syntax.Node], narrow narrowInfo, at int) bool {
+	let u = syntax.Unparen(p, e)
+	match syntax.ViewOf(p.Tree, u) {
+	case syntax.Name:
+		return narrowLookup(narrow, at, syntax.NodeText(p, u))
+	case _:
+		return narrowValue(p, u)
+	}
+}
+
+// narrowValue reports whether e is an unsigned conversion of width at most
+// 32, or a conversion of such a value (uint64(uint32(x))): a value
+// narrowed before it widens.
+func narrowValue(p syntax.Parsed, e dense.ID[syntax.Node]) bool {
+	let u = syntax.Unparen(p, e)
+	match syntax.ViewOf(p.Tree, u) {
+	case syntax.CallExpr as call:
+		if syntax.Len(call.Args) != 1 {
+			return false
+		}
+		let fun = syntax.Unparen(p, call.Fun)
+		match syntax.ViewOf(p.Tree, fun) {
+		case syntax.Name:
+			let name = syntax.NodeText(p, fun)
+			if name == "uint8" || name == "byte" || name == "uint16" || name == "uint32" {
+				return true
+			}
+			if name == "uint64" || name == "uint" || name == "uintptr" {
+				return narrowValue(p, syntax.Item(p.Tree, call.Args, 0))
+			}
+			return false
+		case _:
+			return false
+		}
+	case _:
+		return false
+	}
+}
+
+// noteNarrow records that declaration at pos binds name once to value.
+func noteNarrow(p syntax.Parsed, decls []cellSpan, counts mut Map[string, int], narrow mut Map[string, bool], pos int, name string, value dense.ID[syntax.Node]) {
+	let d = spanIndex(decls, pos)
+	if d < 0 {
+		return
+	}
+	let key = narrowKey(d, name)
+	let count = match (*counts).Get(key) {
+	case option.Some{Value: c}:
+		c
+	case option.None:
+		0
+	}
+	(*counts)[key] = count + 1
+	(*narrow)[key] = narrowValue(p, value)
+}
+
+// narrowLocals reads the narrowed locals of every declaration.
+func narrowLocals(p syntax.Parsed, decls []cellSpan) narrowInfo {
+	let t = p.Tree
+	let mut counts = Map[string, int]{}
+	let mut narrow = Map[string, bool]{}
+	for i in 0..syntax.NumNodes(t) {
+		let id = syntax.NodeAt(t, i)
+		match syntax.ViewOf(t, id) {
+		case syntax.VarDecl as n:
+			match syntax.ViewOf(t, n.Spec) {
+			case syntax.VarSpec as spec:
+				match dense.Unpack(spec.Value) {
+				case option.Some{Value: value}:
+					if syntax.Len(spec.Names) == 1 {
+						let name = syntax.NodeText(p, syntax.Item(t, spec.Names, 0))
+						noteNarrow(p, decls, &counts, &narrow, syntax.NodePos(p, id), name, value)
+					}
+				case option.None:
+				}
+			case _:
+			}
+		case syntax.AssignStmt as n:
+			let lhs = syntax.Unparen(p, n.Lhs)
+			match syntax.ViewOf(t, lhs) {
+			case syntax.Name:
+				let name = syntax.NodeText(p, lhs)
+				noteNarrow(p, decls, &counts, &narrow, syntax.NodePos(p, id), name, n.Rhs)
+			case _:
+			}
+		case _:
+		}
+	}
+	narrowInfo{decls: decls, counts: counts, narrow: narrow}
+}
+
+// emitLoopExit counts a loop exit only when the node is in a loop inside
+// the innermost function, test or law: a nested function's return or try
+// leaves the nested function, not the loop. An early return or try names
+// the number of loops it leaves, SingleForEarlyReturnOrTry for one and
+// NestedDepth2ForEarlyReturnOrTry for two or more; a break or continue is
+// TopLevelBreakContinue wherever it sits.
+func emitLoopExit(loops []cellSpan, funcs []cellSpan, decls []cellSpan, at int, early bool, out mut []Cell) {
+	let fi = spanIndex(funcs, at)
+	if fi < 0 {
+		return
+	}
+	let f = funcs[fi]
+	let mut depth = 0
+	for l in loops {
+		if l.start <= at && at <= l.end && f.start <= l.start && l.end <= f.end {
+			depth = depth + 1
+		}
+	}
+	if depth == 0 {
+		return
+	}
+	let mut shape = "TopLevelBreakContinue"
+	if early {
+		if depth == 1 {
+			shape = "SingleForEarlyReturnOrTry"
+		} else {
+			shape = "NestedDepth2ForEarlyReturnOrTry"
+		}
+	}
+	*out = (*out).Append(Cell{Kind: "LoopExit", Context: contextAt(decls, at), Shape: shape})
+}
+
+// ClassifyParsed emits the cells of one parsed file.
+func ClassifyParsed(p syntax.Parsed) []Cell {
+	let mut out = []Cell{}
+	if p.Failed {
+		return out
+	}
+	let t = p.Tree
+	let mut decls = []cellSpan{}
+	let mut funcs = []cellSpan{}
+	let mut loops = []cellSpan{}
+	for i in 0..syntax.NumNodes(t) {
+		let id = syntax.NodeAt(t, i)
+		match syntax.ViewOf(t, id) {
+		case syntax.FuncDecl as n:
+			match dense.Unpack(n.Body) {
+			case option.Some{Value: _}:
+				let s = cellSpan{start: syntax.NodePos(p, id), end: syntax.NodeEnd(p, id), kind: "Func"}
+				decls = decls.Append(s)
+				funcs = funcs.Append(s)
+			case option.None:
+			}
+		case syntax.FuncLit:
+			let s = cellSpan{start: syntax.NodePos(p, id), end: syntax.NodeEnd(p, id), kind: "Func"}
+			decls = decls.Append(s)
+			funcs = funcs.Append(s)
+		case syntax.TestDecl:
+			let s = cellSpan{start: syntax.NodePos(p, id), end: syntax.NodeEnd(p, id), kind: "Test"}
+			decls = decls.Append(s)
+			funcs = funcs.Append(s)
+		case syntax.LawDecl as n:
+			match dense.Unpack(n.Body) {
+			case option.Some{Value: _}:
+				let s = cellSpan{start: syntax.NodePos(p, id), end: syntax.NodeEnd(p, id), kind: "Law"}
+				decls = decls.Append(s)
+				funcs = funcs.Append(s)
+			case option.None:
+			}
+		case syntax.ForStmt:
+			loops = loops.Append(cellSpan{start: syntax.NodePos(p, id), end: syntax.NodeEnd(p, id), kind: ""})
+		case syntax.RangeStmt:
+			loops = loops.Append(cellSpan{start: syntax.NodePos(p, id), end: syntax.NodeEnd(p, id), kind: ""})
+		case _:
+		}
+	}
+	let maps = mapNames(p)
+	let narrow = narrowLocals(p, decls)
+	for i in 0..syntax.NumNodes(t) {
+		let id = syntax.NodeAt(t, i)
+		let at = syntax.NodePos(p, id)
+		match syntax.ViewOf(t, id) {
+		case syntax.AssignStmt as n:
+			let shape = classifyAssignTarget(p, n.Lhs, maps)
+			out = out.Append(Cell{Kind: "AssignTarget", Context: contextAt(decls, at), Shape: shape})
+		case syntax.BinaryExpr as n:
+			let op = syntax.TokKind(p, n.Op)
+			if op == syntax.And || op == syntax.AndNot {
+				let shape = classifyMask(p, n, narrow, at)
+				out = out.Append(Cell{Kind: "BitwiseMask", Context: contextAt(decls, at), Shape: shape})
+			}
+		case syntax.BranchStmt as n:
+			let tok = syntax.TokKind(p, n.Tok)
+			if tok == syntax.Break || tok == syntax.Continue {
+				emitLoopExit(loops, funcs, decls, at, false, &out)
+			}
+		case syntax.ReturnStmt:
+			emitLoopExit(loops, funcs, decls, at, true, &out)
+		case syntax.TryExpr:
+			emitLoopExit(loops, funcs, decls, at, true, &out)
+		case _:
+		}
+	}
+	out
+}
+
+// tallyRows counts the cells of files into rows, creating rows on first
+// sight and recording each new key.
+func tallyRows(files []syntax.Parsed, isOracle bool, rows mut Map[string, Row], keys mut []string) {
+	for f in files {
+		for c in ClassifyParsed(f) {
+			let key = c.Key()
+			let mut r = match (*rows).Get(key) {
+			case option.Some{Value: cur}:
+				cur
+			case option.None:
+				*keys = (*keys).Append(key)
+				Row{Cell: c, Prod: 0, Oracle: 0}
+			}
+			if isOracle {
+				r.Oracle = r.Oracle + 1
+			} else {
+				r.Prod = r.Prod + 1
+			}
+			(*rows)[key] = r
+		}
+	}
+}
+
+// BuildRows tallies every cell of both corpora and returns the rows sorted
+// by key. The production and oracle counts of a shape are independent of
+// the order the files arrive in and of map order, so the table is
+// deterministic.
+func BuildRows(prod []syntax.Parsed, oracle []syntax.Parsed) []Row {
+	let mut counts = Map[string, Row]{}
+	let mut keys = []string{}
+	tallyRows(prod, false, &counts, &keys)
+	tallyRows(oracle, true, &counts, &keys)
+	let sorted = slices.Sort(keys)
+	let mut rows = []Row{}
+	for k in sorted {
+		match counts.Get(k) {
+		case option.Some{Value: r}:
+			rows = rows.Append(r)
+		case option.None:
+		}
+	}
+	rows
+}
+
+// hasCell reports whether cells holds the cell kind/context/shape.
+func hasCell(cells []Cell, kind string, ctx string, shape string) bool {
+	for c in cells {
+		if c.Kind == kind && c.Context == ctx && c.Shape == shape {
+			return true
+		}
+	}
+	false
+}
+
+// rowOf finds the row whose key is key.
+func rowOf(rows []Row, key string) option.Option[Row] {
+	for r in rows {
+		if r.Key() == key {
+			return option.Some[Row]{Value: r}
+		}
+	}
+	option.None
+}
+
+// CorpusCellsTableLaw: a production snippet carrying depth-1 and depth-2
+// loop early returns, a Map-declared index target and the uncovered record
+// shapes, against an oracle snippet that covers the common shapes, classifies
+// every named shape, sorts BuildRows by key and marks only production-only
+// cells UNCOVERED.
+law CorpusCellsTableLaw(seed uint64) {
+	let tag = strconv.Itoa(int(seed % uint64(1000000)))
+	let prodSrc = "type Rec {\n\tm Map[string, int],\n\ta Sub,\n}\n\ntype Sub {\n\tb int,\n}\n\nfunc work(r Rec, xs []int, pp mut int, n int64) {\n\tlet mut local = Map[string, int]{}\n\tlocal[\"a\"] = " + tag + "\n\tr.m[\"b\"] = 2\n\tr.a.b = 5\n\txs[1] = 3\n\t*pp = 4\n\tlet mut z = 0\n\tz = 1\n\tlet plain = n & 255\n\tlet narrow = uint8(n)\n\tlet k = uint8(7)\n\tlet bound = narrow & k\n\tlet inline = narrow & uint8(3)\n\tlet widened = uint64(uint32(n)) & 255\n\tfor {\n\t\tbreak\n\t}\n\tfor {\n\t\tif n > 0 {\n\t\t\tcontinue\n\t\t}\n\t}\n\tfor {\n\t\treturn\n\t}\n\tfor {\n\t\tfor {\n\t\t\treturn\n\t\t}\n\t}\n\tfor {\n\t\ttry work(r, xs, pp, n)\n\t}\n}\n"
+	let oracleSrc = "func work(xs []int, n int64) {\n\tlet mut z = 0\n\tz = 1\n\tlet mut m = Map[string, int]{}\n\tm[\"a\"] = " + tag + "\n\txs[0] = 2\n\tlet plain = n & 255\n\tlet narrow = uint8(n)\n\tlet k = uint8(7)\n\tlet bound = narrow & k\n\tfor {\n\t\tbreak\n\t}\n\tfor {\n\t\treturn\n\t}\n\tfor {\n\t\tfor {\n\t\t\treturn\n\t\t}\n\t}\n}\n"
+	let p = syntax.Parse(prodSrc)
+	let o = syntax.Parse(oracleSrc)
+	if p.Failed || o.Failed {
+		return false
+	}
+	let cells = ClassifyParsed(p)
+	let classified = hasCell(cells, "LoopExit", "Func", "SingleForEarlyReturnOrTry") && hasCell(cells, "LoopExit", "Func", "NestedDepth2ForEarlyReturnOrTry") && hasCell(cells, "AssignTarget", "Func", "MapIndex") && hasCell(cells, "AssignTarget", "Func", "SliceIndex")
+	let rows = BuildRows([]syntax.Parsed{p}, []syntax.Parsed{o})
+	let mut ordered = true
+	for i in 1..rows.Len() {
+		if rows[i-1].Key() >= rows[i].Key() {
+			ordered = false
+		}
+	}
+	let coveredOK = match rowOf(rows, "AssignTarget/Func/MapIndex") {
+	case option.Some{Value: r}:
+		r.Prod > 0 && r.Oracle > 0 && !r.Uncovered() && r.Status() == "COVERED"
+	case option.None:
+		false
+	}
+	let uncoveredOK = match rowOf(rows, "AssignTarget/Func/NestedField") {
+	case option.Some{Value: r}:
+		r.Prod > 0 && r.Oracle == 0 && r.Uncovered() && r.Status() == "UNCOVERED"
+	case option.None:
+		false
+	}
+	classified && ordered && coveredOK && uncoveredOK
+}

@@ -1,0 +1,29 @@
+// stage0opt OPT7: the growth rule (lower/growth.go). Each arm of a branch
+// has its own inline allowance, and a list that ends in a typed failure is
+// cold: its sites are not inlined. step's cold arm fails, its path inlines
+// the three small helpers.
+type Bad { N int }
+
+func inc(n int) int { n + 1 }
+
+func dec(n int) int { n - 1 }
+
+func step(n int) int fails Bad {
+	if n < 0 {
+		fail Bad{n}
+	}
+	let a = inc(n)
+	let b = dec(a)
+	inc(b) + dec(b)
+}
+
+func Main(argc int) string {
+	let mut total = 0
+	for i in 0..20 {
+		total = total + (step(i) catch {
+		case Bad:
+			0
+		})
+	}
+	if total == 380 { "ok\n" } else { "FAIL \(total)\n" }
+}

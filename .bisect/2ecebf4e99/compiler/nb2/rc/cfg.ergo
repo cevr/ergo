@@ -1,0 +1,129 @@
+// Package rc inserts Perceus reference-counting operations (ODup and ODrop)
+// onto mir.Program so that every counted value (string, slice, map, or an
+// aggregate holding one) has balanced ownership: 0 leaks, 0 double-drops and
+// 0 use-after-drop along every control-flow path, including loops, branches
+// and fallible calls.
+import compiler/nb2/mir
+
+type block {
+	id       int,
+	label    int,
+	start    int,
+	end      int,
+	succs    []int,
+	failCall bool,
+	normSucc int,
+	failSucc int,
+}
+
+type cfg {
+	blocks   []block,
+	lblBlock []int,
+	reach    []bool,
+}
+
+func isTerm(op uint8) bool {
+	op == mir.OJump || op == mir.OBranch || op == mir.ORet || op == mir.OFail || op == mir.ODefect
+}
+
+func isFailCall(ins mir.Ins) bool {
+	(ins.Op == mir.OCall || ins.Op == mir.OCallClo || ins.Op == mir.OIfaceCall) && ins.B >= 0
+}
+
+func buildCFG(f mir.Func) cfg {
+	let n = f.Code.Len()
+	let mut starts = []bool{}
+	for _ in 0..n {
+		starts = starts.Append(false)
+	}
+	if n > 0 {
+		starts[0] = true
+	}
+	for i, ins in f.Code {
+		if ins.Op == mir.OLabel {
+			starts[i] = true
+		}
+		if isTerm(ins.Op) || isFailCall(ins) {
+			if i+1 < n {
+				starts[i+1] = true
+			}
+		}
+	}
+	let mut lblBlock = []int{}
+	for _ in 0..f.Labels {
+		lblBlock = lblBlock.Append(-1)
+	}
+	let mut blocks = []block{}
+	let mut i = 0
+	for i < n {
+		let st = i
+		let lbl = if f.Code[i].Op == mir.OLabel { f.Code[i].A } else { -1 }
+		i = i + 1
+		for i < n && !starts[i] {
+			i = i + 1
+		}
+		let bid = blocks.Len()
+		if lbl >= 0 && lbl < lblBlock.Len() {
+			lblBlock[lbl] = bid
+		}
+		let last = f.Code[i-1]
+		let fc = isFailCall(last)
+		blocks = blocks.Append(block{id: bid, label: lbl, start: st, end: i, succs: []int{}, failCall: fc, normSucc: -1, failSucc: -1})
+	}
+	for bi in 0..blocks.Len() {
+		let b = blocks[bi]
+		if b.start >= b.end {
+			continue
+		}
+		let last = f.Code[b.end-1]
+		let mut ss = []int{}
+		let mut ns = -1
+		let mut fs = -1
+		if last.Op == mir.OJump {
+			if last.A >= 0 && last.A < lblBlock.Len() && lblBlock[last.A] >= 0 {
+				ss = ss.Append(lblBlock[last.A])
+			}
+		} else if last.Op == mir.OBranch {
+			if last.B >= 0 && last.B < lblBlock.Len() && lblBlock[last.B] >= 0 {
+				ss = ss.Append(lblBlock[last.B])
+			}
+			if last.C >= 0 && last.C < lblBlock.Len() && lblBlock[last.C] >= 0 {
+				ss = ss.Append(lblBlock[last.C])
+			}
+		} else if last.Op == mir.ORet || last.Op == mir.OFail || last.Op == mir.ODefect {
+		} else if isFailCall(last) {
+			if bi+1 < blocks.Len() {
+				ns = bi + 1
+				ss = ss.Append(ns)
+			}
+			if last.B < lblBlock.Len() && lblBlock[last.B] >= 0 {
+				fs = lblBlock[last.B]
+				ss = ss.Append(fs)
+			}
+		} else {
+			if bi+1 < blocks.Len() {
+				ss = ss.Append(bi + 1)
+			}
+		}
+		blocks[bi] = block{..b, succs: ss, normSucc: ns, failSucc: fs}
+	}
+	let mut reach = []bool{}
+	for _ in 0..blocks.Len() {
+		reach = reach.Append(false)
+	}
+	if blocks.Len() > 0 {
+		let mut work = []int{0}
+		reach[0] = true
+		for work.Len() > 0 {
+			let cur = work[work.Len()-1]
+			work = work[0 : work.Len()-1]
+			for s in blocks[cur].succs {
+				if !reach[s] {
+					reach[s] = true
+					work = work.Append(s)
+				}
+			}
+		}
+	}
+	cfg{blocks: blocks, lblBlock: lblBlock, reach: reach}
+}

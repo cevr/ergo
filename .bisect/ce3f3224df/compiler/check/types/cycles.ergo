@@ -1,0 +1,1579 @@
+// The instantiation-cycle check at the declaration level (S108; the Go
+// checker's mono.go). Each instantiation G[targs] written in a generic
+// declaration D (a type's body, or a function's signature) adds, for each
+// type parameter Q of D in targs[i], an edge from Q to G's i-th
+// parameter: weight 0 when targs[i] is Q, 1 when Q is inside a larger type.
+// A strongly connected component of the parameter graph that holds a
+// weight-1 edge instantiates D with ever larger types: it is reported once,
+// at its first weight-1 edge.
+
+import slices
+import strings
+import compiler/check/bind
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+
+// Cycle is one reported instantiation cycle: the file and offset of the
+// growing instantiation, the instantiated type's name and its argument's
+// text.
+type Cycle { File int, Offset int, Length int, Inst string, Arg string }
+
+// BodyInst is an instantiation a function body makes, written or
+// inferred (the typer's instances; mono.go recordInstantiation): the call
+// at Offset, Length bytes long, in the function declared at Decl in
+// File, of the generic function declared at CalleeDecl in CalleeFile,
+// named Callee, with the type arguments Args, written over the caller's
+// type parameters.
+type BodyInst { File int, Decl dense.ID[syntax.Node], Offset int, Length int, CalleeFile int, CalleeDecl dense.ID[syntax.Node], Callee string, Args []dense.ID[store.TKey] }
+
+// monoEdge is an edge of the parameter graph: vertices are parameter
+// places (gen.base + i for a type's, after every type's for a function's).
+type monoEdge { from int, to int, weight int, file int, at int, len int, inst string, arg string }
+
+// byFrom[v] is the indices in edges of v's edges, in edges' order.
+type mono { edges []monoEdge, byFrom [][]int, steps int }
+
+// edgeAt is the index of the edge from-to, or -1.
+func edgeAt(m mono, from int, to int) int {
+	if from < m.byFrom.Len() {
+		for i in m.byFrom[from] {
+			if m.edges[i].to == to {
+				return i
+			}
+		}
+	}
+	-1
+}
+
+// pushEdge appends e and indexes it by its source.
+func pushEdge(m mut mono, e monoEdge) {
+	for m.byFrom.Len() <= e.from {
+		m.byFrom = m.byFrom.Append([]int{})
+	}
+	m.byFrom[e.from] = m.byFrom[e.from].Append(m.edges.Len())
+	m.edges = m.edges.Append(e)
+}
+
+// addEdge adds the edge from-to, or makes an existing one heavier (the
+// heavier kept, in its place).
+func addEdge(m mut mono, e monoEdge) {
+	let i = edgeAt(*m, e.from, e.to)
+	if i < 0 {
+		pushEdge(m, e)
+	} else if m.edges[i].weight < e.weight {
+		m.edges[i] = e
+	}
+}
+
+// occursIn reports whether the parameter q occurs in t (mono.go occurs).
+// The Go walk skips a signature's capability row; a type parameter there
+// is a conflicted one, whose instantiation validArgs refuses, so walking
+// every operand finds the same.
+func occursIn(s mut store.Store, t dense.ID[store.TKey], q dense.ID[store.TKey]) bool {
+	if t == q {
+		return true
+	}
+	for x in store.OperandsOf(*s, t) {
+		if occursIn(s, x, q) {
+			return true
+		}
+	}
+	false
+}
+
+// owner is the declaration whose instantiations a walk records: its
+// parameter names, their vertices, whether each is a type and their
+// kinds.
+type owner { names []string, verts []int, typed []bool, kinds []int }
+
+type cyc { s store.Store, files []syntax.Parsed, gens []gen, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, ownMap bool, m mono, heads solve }
+
+// genIndex is the index in gens of the local generic type the head x
+// names, or -1 (localGen, on the solve Cycles set up once).
+func genIndex(c cyc, p syntax.Parsed, x dense.ID[syntax.Node]) int { localGen(c.heads, p, x) }
+
+// record adds the edges of the instantiation head[indices] at.
+func record(c mut cyc, o owner, f int, env Env, head dense.ID[syntax.Node], indices []dense.ID[syntax.Node], at dense.ID[syntax.Node]) {
+	let p = env.p
+	let g = genIndex(*c, p, head)
+	if g < 0 {
+		return
+	}
+	let ks = c.kinds.Of[g]
+	if !validArgs(c, o, env, p, ks, indices) {
+		// An instantiation the checker rejects records nothing
+		// (decl.go instantiateExprs returns before it).
+		return
+	}
+	for i, a in indices {
+		// A row parameter's argument adds no edge (mono.go: type
+		// parameters only). Its growth is CK-ROWGROW, which the Go
+		// checker does not end on, so no test reaches this yet.
+		if i >= c.gens[g].params.Len() || (i < ks.Len() && (ks[i] == kindErrors || ks[i] == kindUses)) {
+			continue
+		}
+		let leaves = orLeaves(p, a)
+		let t = if leaves.Len() > 1 { rowValue(&c.s, env, leaves) } else { Resolve(&c.s, env, a) }
+		for j, v in o.verts {
+			if !o.typed[j] {
+				continue
+			}
+			let q = store.TParam(&c.s, j)
+			if !occursIn(&c.s, t, q) {
+				continue
+			}
+			// A diagnostic names the package's own types bare.
+			let arg = Text(c.s, Names{Params: o.names, Foreign: c.foreign, Pkg: "", Deps: c.deps}, t)
+			addEdge(&c.m, monoEdge{from: v, to: c.gens[g].base + i, weight: if t == q { 0 } else { 1 }, file: f, at: syntax.NodePos(p, at), len: syntax.NodeEnd(p, at) - syntax.NodePos(p, at), inst: nameText(p, head), arg: arg})
+		}
+	}
+}
+
+// paramKind is the kind of the owner's parameter a bare name x names,
+// or -1 when x names none.
+func paramKind(o owner, p syntax.Parsed, x dense.ID[syntax.Node]) int {
+	let t = nameText(p, unparen(p, x))
+	for j, n in o.names {
+		if n == t && t != "" {
+			return if j < o.kinds.Len() { o.kinds[j] } else { kindType }
+		}
+	}
+	-1
+}
+
+// conflicted reports whether x is a conflicted parameter of o.
+func conflicted(o owner, p syntax.Parsed, x dense.ID[syntax.Node]) bool { paramKind(o, p, x) == KindConflict }
+
+// refused reports whether the checker refuses the type argument x: x is
+// a borrow, or a conflicted parameter, which resolves to nothing
+// (decl.go typExpr, rowArg); an instance takes a refused argument; or a
+// function type's row names a conflicted parameter. A slice, map or a
+// function's parameter of one stays a type of an invalid part.
+func refused(o owner, p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.Name:
+		conflicted(o, p, x)
+	case syntax.ParenExpr as pe:
+		refused(o, p, pe.X)
+	case syntax.StarExpr:
+		// A borrow is only a parameter or receiver type (types.md,
+		// Borrows 1): as a type argument it is refused.
+		true
+	case syntax.IndexExpr as ix:
+		for a in listIDs(p, ix.Indices) {
+			for l in orLeaves(p, a) {
+				if refused(o, p, l) {
+					return true
+				}
+			}
+		}
+		false
+	case syntax.FuncType as ft:
+		let mut written = []string{}
+		match dense.Unpack(ft.Results) {
+		case option.Some[dense.ID[syntax.Node]] as r:
+			match syntax.ViewOf(p.Tree, r.Value) {
+			case syntax.FieldList as fl:
+				for fx in listIDs(p, fl.List) {
+					match syntax.ViewOf(p.Tree, fx) {
+					case syntax.Field as fd:
+						match dense.Unpack(fd.Type) {
+						case option.Some[dense.ID[syntax.Node]] as t:
+							match syntax.ViewOf(p.Tree, t.Value) {
+							case syntax.ErrorRow:
+								names(p, t.Value, &written)
+							case _:
+							}
+						case option.None:
+						}
+					case _:
+					}
+				}
+			case syntax.ErrorRow:
+				names(p, r.Value, &written)
+			case _:
+			}
+		case option.None:
+		}
+		match dense.Unpack(ft.Needs) {
+		case option.Some[dense.ID[syntax.Node]] as n:
+			match syntax.ViewOf(p.Tree, n.Value) {
+			case syntax.NeedsClause as nc:
+				for name in listIDs(p, nc.Names) {
+					written = written.Append(nameText(p, name))
+				}
+			case _:
+			}
+		case option.None:
+		}
+		for w in written {
+			for j, n in o.names {
+				if n == w && j < o.kinds.Len() && o.kinds[j] == KindConflict {
+					return true
+				}
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// validArgs reports whether the checker takes the arguments indices for
+// parameters of kinds ks (decl.go instantiateExprs and rowArg): a row
+// parameter takes parameters of its kind and named types; a row written
+// for a type parameter takes error row parameters and named types; any
+// other argument is a type that resolves.
+func validArgs(c mut cyc, o owner, env Env, p syntax.Parsed, ks []int, indices []dense.ID[syntax.Node]) bool {
+	for i, a in indices {
+		if refused(o, p, a) {
+			return false
+		}
+		let k = if i < ks.Len() { ks[i] } else { kindType }
+		let leaves = orLeaves(p, a)
+		let row = k == kindErrors || k == kindUses
+		if !row && leaves.Len() == 1 {
+			// Resolve first: it grows the pool isInvalid reads.
+			let t = Resolve(&c.s, env, a)
+			if isInvalid(c.s, t) {
+				return false
+			}
+			continue
+		}
+		let want = if row { k } else { kindErrors }
+		for x in leaves {
+			let pk = paramKind(o, p, x)
+			if pk >= 0 {
+				if pk != want {
+					return false
+				}
+				continue
+			}
+			let t = Resolve(&c.s, env, x)
+			let tk = store.KindOfType(c.s, t)
+			if tk != store.KNamed && tk != store.KInstance && tk != store.KForeign {
+				return false
+			}
+		}
+	}
+	true
+}
+
+func cfields(c mut cyc, o owner, f int, env Env, l dense.ID[syntax.Node]) {
+	let p = env.p
+	match syntax.ViewOf(p.Tree, l) {
+	case syntax.FieldList as fl:
+		for x in listIDs(p, fl.List) {
+			match syntax.ViewOf(p.Tree, x) {
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some[dense.ID[syntax.Node]] as t:
+					cwalk(c, o, f, env, t.Value)
+				case option.None:
+				}
+			case _:
+			}
+		}
+	case _:
+	}
+}
+
+// cwalk records the instantiations of the type expression x of file
+// env.p (c.files[f]), inner ones first (an instantiation's arguments
+// resolve before it). The walk takes the owner's Env from Cycles, made
+// once from its parameters: reading c.files[f] or making an Env of c's
+// fields per node copies the file whole.
+func cwalk(c mut cyc, o owner, f int, env Env, x dense.ID[syntax.Node]) {
+	let p = env.p
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.ParenExpr as pe:
+		cwalk(c, o, f, env, pe.X)
+	case syntax.BinaryExpr as b:
+		cwalk(c, o, f, env, b.X)
+		cwalk(c, o, f, env, b.Y)
+	case syntax.IndexExpr as ix:
+		let indices = listIDs(p, ix.Indices)
+		for a in indices {
+			cwalk(c, o, f, env, a)
+		}
+		record(c, o, f, env, ix.X, indices, x)
+	case syntax.ArrayType as a:
+		cwalk(c, o, f, env, a.Elt)
+	case syntax.MapType as mt:
+		cwalk(c, o, f, env, mt.Key)
+		cwalk(c, o, f, env, mt.Value)
+		if c.ownMap {
+			record(c, o, f, env, mt.X, []dense.ID[syntax.Node]{mt.Key, mt.Value}, x)
+		}
+	case syntax.StarExpr as s:
+		cwalk(c, o, f, env, s.X)
+	case syntax.FuncType as ft:
+		cfields(c, o, f, env, ft.Params)
+		match dense.Unpack(ft.Results) {
+		case option.Some[dense.ID[syntax.Node]] as r:
+			cfields(c, o, f, env, r.Value)
+		case option.None:
+		}
+		match dense.Unpack(ft.Needs) {
+		case option.Some[dense.ID[syntax.Node]] as n:
+			match syntax.ViewOf(p.Tree, n.Value) {
+			case syntax.NeedsClause as nc:
+				for name in listIDs(p, nc.Names) {
+					cwalk(c, o, f, env, name)
+				}
+			case _:
+			}
+		case option.None:
+		}
+	case syntax.ErrorRow as er:
+		for t in listIDs(p, er.Types) {
+			cwalk(c, o, f, env, t)
+		}
+	case syntax.StructType as st:
+		cfields(c, o, f, env, st.Fields)
+	case syntax.InterfaceType as it:
+		// Operations, includes and union members written as types; an
+		// inline variant is its own declaration, a law no type.
+		for mb in listIDs(p, it.Members) {
+			match syntax.ViewOf(p.Tree, mb) {
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some[dense.ID[syntax.Node]] as t:
+					cwalk(c, o, f, env, t.Value)
+				case option.None:
+				}
+			case syntax.LawDecl:
+			case syntax.TestDecl:
+			case syntax.VariantSpec:
+			case _:
+				cwalk(c, o, f, env, mb)
+			}
+		}
+	case syntax.MachineType as m:
+		cwalk(c, o, f, env, m.State)
+		cwalk(c, o, f, env, m.Signal)
+	case _:
+	}
+}
+
+// isOps reports whether a type's body is an operation type: an interface
+// with an operation or an include (a union's members are types).
+func isOps(p syntax.Parsed, body dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, body) {
+	case syntax.InterfaceType as it:
+		for mb in listIDs(p, it.Members) {
+			match syntax.ViewOf(p.Tree, mb) {
+			case syntax.Field:
+				return true
+			case _:
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// link joins a function's parameters to its receiver type's, both ways
+// at weight 0, when its first parameter writes a local generic type that
+// is no operation type with distinct parameters of the function, one per
+// type parameter and one per function parameter (mono.go monoLinkSelf;
+// decl.go selfOwner).
+func link(c mut cyc, o owner, f int, env Env, fd syntax.FuncDecl) {
+	let p = env.p
+	let mut first = dense.NoID[syntax.Node]()
+	match syntax.ViewOf(p.Tree, fd.Type) {
+	case syntax.FuncType as ft:
+		match syntax.ViewOf(p.Tree, ft.Params) {
+		case syntax.FieldList as fl:
+			if syntax.Len(fl.List) == 0 {
+				return
+			}
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
+			case syntax.Field as f0:
+				first = f0.Type
+			case _:
+			}
+		case _:
+		}
+	case _:
+	}
+	let rt0 = match dense.Unpack(first) {
+	case option.Some[dense.ID[syntax.Node]] as t:
+		unparen(p, t.Value)
+	case option.None:
+		return
+	}
+	let rt = match syntax.ViewOf(p.Tree, rt0) {
+	case syntax.StarExpr as s:
+		unparen(p, s.X)
+	case _:
+		rt0
+	}
+	let (head, indices) = match syntax.ViewOf(p.Tree, rt) {
+	case syntax.IndexExpr as ix:
+		(ix.X, listIDs(p, ix.Indices))
+	case syntax.MapType as m:
+		if !c.ownMap {
+			return
+		}
+		(m.X, []dense.ID[syntax.Node]{m.Key, m.Value})
+	case _:
+		return
+	}
+	let g = genIndex(*c, p, head)
+	if g < 0 || isOps(c.files[c.gens[g].file], c.gens[g].body) || indices.Len() != c.gens[g].params.Len() || indices.Len() != o.names.Len() {
+		return
+	}
+	let mut seen = []string{}
+	for a in indices {
+		let t = nameText(p, a)
+		if t == "" || contains(seen, t) || !contains(o.names, t) {
+			return
+		}
+		seen = seen.Append(t)
+	}
+	let ks = c.kinds.Of[g]
+	for i, a in indices {
+		let t = nameText(p, a)
+		for j, n in o.names {
+			if n != t || !o.typed[j] || (i < ks.Len() && (ks[i] == kindErrors || ks[i] == kindUses)) {
+				continue
+			}
+			let q = c.gens[g].base + i
+			if q == o.verts[j] {
+				continue
+			}
+			let at = syntax.NodePos(p, a)
+			linkEdge(&c.m, monoEdge{from: o.verts[j], to: q, weight: 0, file: f, at: at, len: syntax.NodeEnd(p, a) - at, inst: nameText(p, head), arg: n})
+			linkEdge(&c.m, monoEdge{from: q, to: o.verts[j], weight: 0, file: f, at: at, len: syntax.NodeEnd(p, a) - at, inst: nameText(p, head), arg: n})
+		}
+	}
+}
+
+// linkEdge adds e unless its pair of vertices has an edge already.
+func linkEdge(m mut mono, e monoEdge) {
+	if edgeAt(*m, e.from, e.to) < 0 {
+		pushEdge(m, e)
+	}
+}
+
+func typedOf(kinds []int) []bool {
+	let mut out = []bool{}
+	for k in kinds {
+		// A conflicted parameter is no type: it resolves to nothing.
+		out = out.Append(k != kindErrors && k != kindUses && k != KindConflict)
+	}
+	out
+}
+
+// Cycles is the package's instantiation cycles, in the order their
+// growing instantiations were recorded: the type declarations' bodies in
+// collect order, then each function's receiver link and signature.
+func Cycles(s store.Store, files []syntax.Parsed, kinds Kinds, funcs []FuncKinds, ext []Ext, foreign []Foreign, deps []Iface) []Cycle {
+	CyclesWith(s, files, kinds, funcs, ext, foreign, deps, []BodyInst{})
+}
+
+// CyclesWith is Cycles with the instantiations the function bodies make.
+func CyclesWith(s store.Store, files []syntax.Parsed, kinds Kinds, funcs []FuncKinds, ext []Ext, foreign []Foreign, deps []Iface, bodies []BodyInst) []Cycle {
+	let mut ownMap = false
+	match store.Lookup(s, "Map") {
+	case option.Some[dense.ID[store.Decl]] as d:
+		ownMap = store.KindName(int(store.DeclOf(s, d.Value).Kind)) == "type"
+	case option.None:
+	}
+	let gens = gensOf(files)
+	let mut c = cyc{s: s, files: files, gens: gens, kinds: kinds, ext: ext, foreign: foreign, deps: deps, ownMap: ownMap, m: mono{edges: []monoEdge{}, byFrom: [][]int{}, steps: 0}, heads: solve{s: s, gens: gens, genAt: genSide(s, files, gens), ext: ext, sv: solver{parent: []int{}, seen: []int{}, steps: 0}, ownMap: ownMap, fn: false, local: kinds}}
+	let mut next = 0
+	for i, g in gens {
+		let mut verts = []int{}
+		for j, _ in g.params {
+			verts = verts.Append(g.base + j)
+		}
+		next = g.base + g.params.Len()
+		let o = owner{names: g.params, verts: verts, typed: typedOf(kinds.Of[i]), kinds: kinds.Of[i]}
+		match syntax.ViewOf(files[g.file].Tree, g.body) {
+		case syntax.FieldList:
+			cfields(&c, o, g.file, NewEnv(s, files, files[g.file], o.names, kinds, ext, foreign, deps), g.body)
+		case _:
+			cwalk(&c, o, g.file, NewEnv(s, files, files[g.file], o.names, kinds, ext, foreign, deps), g.body)
+		}
+	}
+	let mut owners = []owner{}
+	let mut ownerAt = []FuncKinds{}
+	for fk in funcs {
+		if fk.Params.Len() == 0 || fk.Name == "main" {
+			continue
+		}
+		let mut verts = []int{}
+		for j, _ in fk.Params {
+			verts = verts.Append(next + j)
+		}
+		next = next + fk.Params.Len()
+		let o = owner{names: fk.Params, verts: verts, typed: typedOf(fk.Kinds), kinds: fk.Kinds}
+		owners = owners.Append(o)
+		ownerAt = ownerAt.Append(fk)
+		match syntax.ViewOf(files[fk.File].Tree, fk.Decl) {
+		case syntax.FuncDecl as fd:
+			let env = NewEnv(s, files, files[fk.File], o.names, kinds, ext, foreign, deps)
+			link(&c, o, fk.File, env, fd)
+			cwalk(&c, o, fk.File, env, fd.Type)
+		case _:
+		}
+	}
+	// The bodies' instantiations, after every signature's (mono.go: the
+	// bodies are checked after the declarations).
+	for b in bodies {
+		let from = ownerOf(ownerAt, b.File, b.Decl)
+		let to = ownerOf(ownerAt, b.CalleeFile, b.CalleeDecl)
+		if from < 0 || to < 0 {
+			continue
+		}
+		let o = owners[from]
+		for i, a in b.Args {
+			if i >= owners[to].verts.Len() || !owners[to].typed[i] {
+				continue
+			}
+			for j, v in o.verts {
+				if !o.typed[j] {
+					continue
+				}
+				let q = store.TParam(&c.s, j)
+				if !occursIn(&c.s, a, q) {
+					continue
+				}
+				let arg = Text(c.s, Names{Params: o.names, Foreign: c.foreign, Pkg: "", Deps: c.deps}, a)
+				addEdge(&c.m, monoEdge{from: v, to: owners[to].verts[i], weight: if a == q { 0 } else { 1 }, file: b.File, at: b.Offset, len: b.Length, inst: b.Callee, arg: arg})
+			}
+		}
+	}
+	report(c.m, next)
+}
+
+// AliasLoop is an alias reached again while its own target resolves
+// (decl.go aliasOf): At, in File, is the name that closes the loop, and
+// Name the alias it names.
+type AliasLoop { File int, At dense.ID[syntax.Node], Name string }
+
+// AliasLoops is the package's loops of aliases each naming the next by
+// its bare name (type A = B, type B = A), one per loop, at the name that
+// closes it when the aliases resolve in declaration order.
+func AliasLoops(s store.Store, files []syntax.Parsed) []AliasLoop {
+	let mut out = []AliasLoop{}
+	let mut done = []bool{}
+	for _ in 0..store.NumDecls(s) {
+		done = done.Append(false)
+	}
+	for i in 0..store.NumDecls(s) {
+		let mut chain = []int{}
+		let mut cur = i
+		for cur >= 0 && !done[cur] {
+			done[cur] = true
+			chain = chain.Append(cur)
+			let next = aliasNext(s, files, cur)
+			if next < 0 || next >= done.Len() {
+				break
+			}
+			if slices.Contains(chain, next) {
+				match aliasTarget(s, store.DeclAt(s, cur), files) {
+				case option.Some{a}:
+					out = out.Append(AliasLoop{File: int(store.DeclOf(s, store.DeclAt(s, cur)).File), At: a.x, Name: NameText(a.p, a.x)})
+				case option.None:
+				}
+				break
+			}
+			cur = next
+		}
+	}
+	out
+}
+
+// aliasNext is the declaration the alias declared at d names by its bare
+// name, or -1.
+func aliasNext(s store.Store, files []syntax.Parsed, d int) int {
+	match aliasTarget(s, store.DeclAt(s, d), files) {
+	case option.Some{a}:
+		if syntax.KindOf(a.p.Tree, a.x) != syntax.KIdent {
+			return -1
+		}
+		match store.Lookup(s, NameText(a.p, a.x)) {
+		case option.Some{n}:
+			dense.Index(n)
+		case option.None:
+			-1
+		}
+	case option.None:
+		-1
+	}
+}
+
+// ownerOf is the index in fks of the function declared at decl in file,
+// or -1.
+func ownerOf(fks []FuncKinds, file int, decl dense.ID[syntax.Node]) int {
+	for i, fk in fks {
+		if fk.File == file && fk.Decl == decl {
+			return i
+		}
+	}
+	-1
+}
+
+// tarjan is the state of Tarjan's strongly connected components.
+type tarjan { index []int, low []int, on []bool, comp []int, stack []int, next int, ncomp int }
+
+func visit(m mono, t mut tarjan, v int) {
+	t.index[v] = t.next
+	t.low[v] = t.next
+	t.next = t.next + 1
+	t.stack = t.stack.Append(v)
+	t.on[v] = true
+	let out = if v < m.byFrom.Len() { m.byFrom[v] } else { []int{} }
+	for i in out {
+		let w = m.edges[i].to
+		if t.index[w] < 0 {
+			visit(m, t, w)
+			t.low[v] = if t.low[w] < t.low[v] { t.low[w] } else { t.low[v] }
+		} else if t.on[w] {
+			t.low[v] = if t.index[w] < t.low[v] { t.index[w] } else { t.low[v] }
+		}
+	}
+	if t.low[v] == t.index[v] {
+		for {
+			let top = t.stack[t.stack.Len()-1]
+			t.stack = t.stack[0 : t.stack.Len()-1]
+			t.on[top] = false
+			t.comp[top] = t.ncomp
+			if top == v {
+				break
+			}
+		}
+		t.ncomp = t.ncomp + 1
+	}
+}
+
+// report is each component's first weight-1 edge inside it.
+func report(m mono, n int) []Cycle {
+	let mut t = tarjan{index: []int{}, low: []int{}, on: []bool{}, comp: []int{}, stack: []int{}, next: 0, ncomp: 0}
+	for _ in 0..n {
+		t.index = t.index.Append(-1)
+		t.low = t.low.Append(0)
+		t.on = t.on.Append(false)
+		t.comp = t.comp.Append(-1)
+	}
+	for e in m.edges {
+		for v in []int{e.from, e.to} {
+			if t.index[v] < 0 {
+				visit(m, &t, v)
+			}
+		}
+	}
+	let mut done = []int{}
+	let mut out = []Cycle{}
+	for e in m.edges {
+		if e.weight == 0 || t.comp[e.from] != t.comp[e.to] {
+			continue
+		}
+		let mut seen = false
+		for d in done {
+			seen = seen || d == t.comp[e.from]
+		}
+		if seen {
+			continue
+		}
+		done = done.Append(t.comp[e.from])
+		out = out.Append(Cycle{File: e.file, Offset: e.at, Length: e.len, Inst: e.inst, Arg: e.arg})
+	}
+	out
+}
+
+// ImportPath is the path of the Ergo import of p that binds name, "" when
+// none does. A Go import (import go goos os) binds no Ergo package, so
+// its alias names none, though its path may be an Ergo package's too.
+func ImportPath(p syntax.Parsed, name string) string {
+	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, i)
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let is = syntax.ImportSpecOf(p.Tree, spec)
+		if is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go {
+			continue
+		}
+		let j = syntax.TokStartingAt(p, syntax.NodePos(p, is.Path))
+		let path = strings.TrimRight(strings.TrimLeft(if j < 0 { "" } else { syntax.TokText(p, j) }, "\""), "\"")
+		let alias = match dense.Unpack(is.Name) {
+		case option.Some{n}:
+			NameText(p, n)
+		case option.None:
+			path[strings.LastIndex(path, "/")+1 : path.Len()]
+		}
+		if alias == name {
+			return path
+		}
+	}
+	""
+}
+
+// ValueCycle is one reported value or defined-type declaration cycle
+// (R2'; S108 at the first member's name): "Name contains itself by
+// value…" or "Name is defined over itself…".
+type ValueCycle { File int, Offset int, Length int, Message string }
+
+type valEdge { to int, value bool, argument bool, path string }
+
+type valOrigin {
+	declIdx     int,
+	file        int,
+	name        string,
+	nameNode    dense.ID[syntax.Node],
+	pnames      []string,
+	isDefined   bool,
+	isStruct    bool,
+	definedType dense.Opt[store.TKey],
+	fields      []dense.ID[store.TKey],
+}
+
+type valGroup { members []int, value bool }
+
+func monoBadGens(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface) []bool {
+	let mut ownMap = false
+	match store.Lookup(s, "Map") {
+	case option.Some{d}:
+		ownMap = store.KindName(int(store.DeclOf(s, d).Kind)) == "type"
+	case option.None:
+	}
+	let gens = gensOf(files)
+	let mut c = cyc{s: s, files: files, gens: gens, kinds: kinds, ext: ext, foreign: foreign, deps: deps, ownMap: ownMap, m: mono{edges: []monoEdge{}, byFrom: [][]int{}, steps: 0}, heads: solve{s: s, gens: gens, genAt: genSide(s, files, gens), ext: ext, sv: solver{parent: []int{}, seen: []int{}, steps: 0}, ownMap: ownMap, fn: false, local: kinds}}
+	let mut next = 0
+	for i, g in gens {
+		let mut verts = []int{}
+		for j, _ in g.params {
+			verts = verts.Append(g.base + j)
+		}
+		next = g.base + g.params.Len()
+		let o = owner{names: g.params, verts: verts, typed: typedOf(kinds.Of[i]), kinds: kinds.Of[i]}
+		match syntax.ViewOf(files[g.file].Tree, g.body) {
+		case syntax.FieldList:
+			cfields(&c, o, g.file, NewEnv(s, files, files[g.file], o.names, kinds, ext, foreign, deps), g.body)
+		case _:
+			cwalk(&c, o, g.file, NewEnv(s, files, files[g.file], o.names, kinds, ext, foreign, deps), g.body)
+		}
+	}
+	let mut t = tarjan{index: []int{}, low: []int{}, on: []bool{}, comp: []int{}, stack: []int{}, next: 0, ncomp: 0}
+	for _ in 0..next {
+		t.index = t.index.Append(-1)
+		t.low = t.low.Append(0)
+		t.on = t.on.Append(false)
+		t.comp = t.comp.Append(-1)
+	}
+	for e in c.m.edges {
+		for v in []int{e.from, e.to} {
+			if t.index[v] < 0 {
+				visit(c.m, &t, v)
+			}
+		}
+	}
+	let mut badComp = slices.Repeat([]bool{false}, t.ncomp)
+	for e in c.m.edges {
+		if e.weight != 0 && t.comp[e.from] == t.comp[e.to] && t.comp[e.from] >= 0 {
+			badComp[t.comp[e.from]] = true
+		}
+	}
+	let mut bad = slices.Repeat([]bool{false}, gens.Len())
+	for i, g in gens {
+		for j, _ in g.params {
+			let comp = t.comp[g.base+j]
+			if comp >= 0 && badComp[comp] {
+				bad[i] = true
+				break
+			}
+		}
+	}
+	bad
+}
+
+func unwrapLocalAlias(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, isAlias []bool, aliasExpr []dense.Opt[syntax.Node], fileOf []int, paramsOf [][]string, t dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let mut cur = t
+	let mut seen = []int{}
+	for _ in 0..25 {
+		if isInvalid(*s, cur) {
+			return cur
+		}
+		match Nominal(*s, cur) {
+		case option.Some{ref}:
+			if ref.Import == uint32(0) {
+				let dj = int(ref.Decl)
+				if dj >= 0 && dj < isAlias.Len() && isAlias[dj] {
+					if slices.Contains(seen, dj) {
+						return invalidType(s)
+					}
+					seen = seen.Append(dj)
+					let aenv = NewEnv(*s, files, files[fileOf[dj]], paramsOf[dj], kinds, ext, foreign, deps)
+					let ae = match dense.Unpack(aliasExpr[dj]) {
+					case option.Some{aen}:
+						aen
+					case option.None:
+						return invalidType(s)
+					}
+					let bt = Resolve(s, aenv, ae)
+					if isInvalid(*s, bt) {
+						return invalidType(s)
+					}
+					cur = if store.KindOfType(*s, cur) == store.KInstance { store.TSubst(s, bt, store.OperandsOf(*s, cur)) } else { bt }
+					continue
+				}
+			}
+		case option.None:
+		}
+		return cur
+	}
+	cur
+}
+
+func valTarjan(g [][]valEdge, keep func(int, valEdge) bool) ([][]int, []int, []bool) {
+	let n = g.Len()
+	let mut index = slices.Repeat([]int{0}, n)
+	let mut low = slices.Repeat([]int{0}, n)
+	let mut at = slices.Repeat([]int{0}, n)
+	let mut on = slices.Repeat([]bool{false}, n)
+	let mut stack = []int{}
+	let mut all = [][]int{}
+	let mut infinite = []bool{}
+	let mut serial = 0
+	for root in 0..n {
+		if index[root] != 0 {
+			continue
+		}
+		let mut workNode = []int{root}
+		let mut workNext = []int{0}
+		serial = serial + 1
+		index[root] = serial
+		low[root] = serial
+		on[root] = true
+		stack = stack.Append(root)
+		for workNode.Len() > 0 {
+			let top = workNode.Len() - 1
+			let u = workNode[top]
+			let ni = workNext[top]
+			if ni < g[u].Len() {
+				let e = g[u][ni]
+				workNext[top] = ni + 1
+				if !keep(u, e) {
+					continue
+				}
+				if index[e.to] == 0 {
+					serial = serial + 1
+					index[e.to] = serial
+					low[e.to] = serial
+					on[e.to] = true
+					stack = stack.Append(e.to)
+					workNode = workNode.Append(e.to)
+					workNext = workNext.Append(0)
+				} else if on[e.to] {
+					if index[e.to] < low[u] {
+						low[u] = index[e.to]
+					}
+				}
+				continue
+			}
+			workNode = workNode[0:top]
+			workNext = workNext[0:top]
+			if workNode.Len() > 0 {
+				let p = workNode[workNode.Len()-1]
+				if low[u] < low[p] {
+					low[p] = low[u]
+				}
+			}
+			if low[u] != index[u] {
+				continue
+			}
+			let mut group = []int{}
+			for {
+				let m = stack[stack.Len()-1]
+				stack = stack[0 : stack.Len()-1]
+				on[m] = false
+				at[m] = all.Len()
+				group = group.Append(m)
+				if m == u {
+					break
+				}
+			}
+			let mut cyclic = group.Len() > 1
+			for e in g[u] {
+				if e.to == u && keep(u, e) {
+					cyclic = true
+				}
+			}
+			all = all.Append(group)
+			infinite = infinite.Append(cyclic)
+		}
+	}
+	(all, at, infinite)
+}
+
+func findParent(parent mut []int, x int) int {
+	let mut cur = x
+	for (*parent)[cur] != cur {
+		(*parent)[cur] = (*parent)[(*parent)[cur]]
+		cur = (*parent)[cur]
+	}
+	cur
+}
+
+func directStructKeys(files []syntax.Parsed) []string {
+	let mut names = []string{}
+	let mut filesOf = []int{}
+	let mut offsets = []int{}
+	let mut specs = []dense.ID[syntax.Node]{}
+	let mut index = Map[string, int]{}
+	for f, p in files {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			if isSome(dense.Unpack(td.TypeParams)) {
+				continue
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some{sp}:
+				if syntax.KindOf(p.Tree, sp) == syntax.KStructType {
+					let nm = nameText(p, td.Name)
+					index[nm] = names.Len()
+					names = names.Append(nm)
+					filesOf = filesOf.Append(f)
+					offsets = offsets.Append(syntax.NodePos(p, td.Name))
+					specs = specs.Append(sp)
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut g = [][]valEdge{}
+	for i in 0..names.Len() {
+		let p = files[filesOf[i]]
+		let mut out = []valEdge{}
+		match syntax.ViewOf(p.Tree, syntax.StructTypeOf(p.Tree, specs[i]).Fields) {
+		case syntax.FieldList as fl:
+			for j in 0..syntax.Len(fl.List) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, j)) {
+				case syntax.Field as fd:
+					match dense.Unpack(fd.Type) {
+					case option.Some{ty}:
+						directStructEdges(p, index, ty, &out)
+					case option.None:
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+		g = g.Append(out)
+	}
+	let (comps, _, inf) = valTarjan(g, func(_ int, _ valEdge) bool { true })
+	let mut keys = []string{}
+	for ci, comp in comps {
+		if !inf[ci] {
+			continue
+		}
+		let mut ms = []string{}
+		let mut first = comp[0]
+		for idx in comp {
+			ms = ms.Append(names[idx])
+			if strings.Compare(names[idx], names[first]) < 0 {
+				first = idx
+			}
+		}
+		let sorted = slices.Sort(ms)
+		let others = sorted[1:sorted.Len()]
+		let withText = if others.Len() > 0 { " with " + strings.Join(others, ", ") } else { "" }
+		let msg = "\(names[first]) contains itself by value\(withText), through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+		keys = keys.Append("\(filesOf[first]):\(offsets[first]):\(msg)")
+	}
+	keys
+}
+
+func directStructEdges(p syntax.Parsed, index Map[string, int], ty dense.ID[syntax.Node], out mut []valEdge) {
+	match syntax.ViewOf(p.Tree, ty) {
+	case syntax.Name:
+		match index.Get(nameText(p, ty)) {
+		case option.Some{j}:
+			*out = (*out).Append(valEdge{to: j, value: true, argument: false, path: ""})
+		case option.None:
+		}
+	case syntax.TupleExpr as tt:
+		for i in 0..syntax.Len(tt.Elts) {
+			directStructEdges(p, index, syntax.Item(p.Tree, tt.Elts, i), out)
+		}
+	case _:
+	}
+}
+
+// ValueCycles returns the E1c/R2' value and defined-type declaration
+// cycles of the package (Stage 0 entry.go checkRecursiveStructs),
+// skipping pure non-generic record cycles already reported by
+// diag.RecursiveRecords.
+func ValueCycles(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface) []ValueCycle {
+	let mut st = s
+	let nDecls = store.NumDecls(st)
+	let badGen = monoBadGens(st, files, kinds, ext, foreign, deps)
+	let gens = gensOf(files)
+	let mut monoBadDecl = slices.Repeat([]bool{false}, nDecls)
+	for gi, g in gens {
+		if gi < badGen.Len() && badGen[gi] {
+			let p = files[g.file]
+			match store.Lookup(st, nameText(p, g.name)) {
+			case option.Some{d}:
+				let di = dense.Index(d)
+				if di >= 0 && di < nDecls {
+					monoBadDecl[di] = true
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut isAlias = slices.Repeat([]bool{false}, nDecls)
+	let mut aliasExpr = slices.Repeat([]dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, nDecls)
+	let mut fileOf = slices.Repeat([]int{0}, nDecls)
+	let mut paramsOf = [][]string{}
+	for _ in 0..nDecls {
+		paramsOf = paramsOf.Append([]string{})
+	}
+	for file, p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in topDecls(p) {
+			if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl || bind.Aliased(p, dn) {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, dn)
+			let di = match store.Lookup(st, nameText(p, td.Name)) {
+			case option.Some{d}:
+				dense.Index(d)
+			case option.None:
+				-1
+			}
+			if di < 0 || di >= nDecls {
+				continue
+			}
+			fileOf[di] = file
+			paramsOf[di] = match dense.Unpack(td.TypeParams) {
+			case option.Some{tp}:
+				BracketNames(p, tp)
+			case option.None:
+				[]string{}
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some{sp}:
+				match syntax.ViewOf(p.Tree, sp) {
+				case syntax.InterfaceType as it:
+					let ms = listIDs(p, it.Members)
+					if ms.Len() == 1 {
+						let mk = syntax.KindOf(p.Tree, ms[0])
+						if mk != syntax.KVariantSpec && mk != syntax.KField && mk != syntax.KLawDecl && mk != syntax.KTestDecl {
+							isAlias[di] = true
+							aliasExpr[di] = dense.OptOf(ms[0])
+						}
+					}
+				case _:
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut origins = []valOrigin{}
+	let mut declToOrigin = slices.Repeat([]int{-1}, nDecls)
+	let prelude = store.PathOf(st) == "prelude"
+	let mut structFieldsRaw = [][]dense.ID[syntax.Node]{}
+	let mut structIncludeRaw = [][]dense.ID[syntax.Node]{}
+	for file, p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in topDecls(p) {
+			if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl || bind.Aliased(p, dn) {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, dn)
+			let tname = nameText(p, td.Name)
+			let di = match store.Lookup(st, tname) {
+			case option.Some{d}:
+				dense.Index(d)
+			case option.None:
+				-1
+			}
+			if di < 0 || di >= nDecls || isAlias[di] || monoBadDecl[di] {
+				continue
+			}
+			let pnames = paramsOf[di]
+			let env = NewEnv(st, files, p, pnames, kinds, ext, foreign, deps)
+			match dense.Unpack(td.Spec) {
+			case option.Some{sp}:
+				let sk = syntax.KindOf(p.Tree, sp)
+				if sk == syntax.KStructType {
+					let snode = syntax.StructTypeOf(p.Tree, sp)
+					if prelude && tname == "Never" && pnames.Len() == 0 && fieldCount(p, snode.Fields) == 0 {
+						continue
+					}
+					declToOrigin[di] = origins.Len()
+					let mut flds = []dense.ID[store.TKey]{}
+					let mut incs = []dense.ID[syntax.Node]{}
+					if syntax.KindOf(p.Tree, snode.Fields) == syntax.KFieldList {
+						let fl = syntax.FieldListOf(p.Tree, snode.Fields)
+						for fi in 0..syntax.Len(fl.List) {
+							let fn = syntax.Item(p.Tree, fl.List, fi)
+							if syntax.KindOf(p.Tree, fn) != syntax.KField {
+								continue
+							}
+							let fd = syntax.FieldOf(p.Tree, fn)
+							match dense.Unpack(fd.Type) {
+							case option.Some{ft}:
+								if fd.Dots >= 0 {
+									incs = incs.Append(ft)
+								} else {
+									let resolved = unwrapLocalAlias(&st, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, Resolve(&st, env, ft))
+									for _ in 0..syntax.Len(fd.Names) {
+										flds = flds.Append(resolved)
+									}
+								}
+							case option.None:
+							}
+						}
+					}
+					origins = origins.Append(valOrigin{declIdx: di, file: file, name: tname, nameNode: td.Name, pnames: pnames, isDefined: false, isStruct: true, definedType: dense.NoID[store.TKey](), fields: flds})
+					structFieldsRaw = structFieldsRaw.Append([]dense.ID[syntax.Node]{})
+					structIncludeRaw = structIncludeRaw.Append(incs)
+				} else if sk == syntax.KInterfaceType {
+					let it = syntax.InterfaceTypeOf(p.Tree, sp)
+					for m in listIDs(p, it.Members) {
+						match syntax.ViewOf(p.Tree, m) {
+						case syntax.VariantSpec as vs:
+							let vname = nameText(p, vs.Name)
+							match store.Lookup(st, vname) {
+							case option.Some{vd}:
+								let vdi = dense.Index(vd)
+								if vdi >= 0 && vdi < nDecls && vdi != di && !monoBadDecl[vdi] {
+									let used = mentioned(p, vs.Fields)
+									let mut vp = []string{}
+									for n in pnames {
+										if contains(used, n) {
+											vp = vp.Append(n)
+										}
+									}
+									let venv = NewEnv(st, files, p, vp, kinds, ext, foreign, deps)
+									let mut flds = []dense.ID[store.TKey]{}
+									let mut incs = []dense.ID[syntax.Node]{}
+									if syntax.KindOf(p.Tree, vs.Fields) == syntax.KFieldList {
+										let fl = syntax.FieldListOf(p.Tree, vs.Fields)
+										for fi in 0..syntax.Len(fl.List) {
+											let fn = syntax.Item(p.Tree, fl.List, fi)
+											if syntax.KindOf(p.Tree, fn) != syntax.KField {
+												continue
+											}
+											let fd = syntax.FieldOf(p.Tree, fn)
+											match dense.Unpack(fd.Type) {
+											case option.Some{ft}:
+												if fd.Dots >= 0 {
+													incs = incs.Append(ft)
+												} else {
+													let resolved = unwrapLocalAlias(&st, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, Resolve(&st, venv, ft))
+													for _ in 0..syntax.Len(fd.Names) {
+														flds = flds.Append(resolved)
+													}
+												}
+											case option.None:
+											}
+										}
+									}
+									declToOrigin[vdi] = origins.Len()
+									origins = origins.Append(valOrigin{declIdx: vdi, file: file, name: vname, nameNode: vs.Name, pnames: vp, isDefined: false, isStruct: true, definedType: dense.NoID[store.TKey](), fields: flds})
+									structFieldsRaw = structFieldsRaw.Append([]dense.ID[syntax.Node]{})
+									structIncludeRaw = structIncludeRaw.Append(incs)
+								}
+							case option.None:
+							}
+						case _:
+						}
+					}
+				} else if sk != syntax.KMachineType {
+					let bt = unwrapLocalAlias(&st, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, Resolve(&st, env, sp))
+					declToOrigin[di] = origins.Len()
+					origins = origins.Append(valOrigin{declIdx: di, file: file, name: tname, nameNode: td.Name, pnames: pnames, isDefined: true, isStruct: false, definedType: dense.OptOf(bt), fields: []dense.ID[store.TKey]{}})
+					structFieldsRaw = structFieldsRaw.Append([]dense.ID[syntax.Node]{})
+					structIncludeRaw = structIncludeRaw.Append([]dense.ID[syntax.Node]{})
+				}
+			case option.None:
+			}
+		}
+	}
+	// Splice non-cyclic local record includes (..R) into struct fields,
+	// matching Stage 0 expandIncludes before checkRecursiveStructs.
+	for oi in 0..origins.Len() {
+		if structIncludeRaw[oi].Len() == 0 {
+			continue
+		}
+		let mut expanded = origins[oi].fields
+		let p = files[origins[oi].file]
+		let env = NewEnv(st, files, p, origins[oi].pnames, kinds, ext, foreign, deps)
+		for incNode in structIncludeRaw[oi] {
+			let ty = unwrapLocalAlias(&st, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, Resolve(&st, env, incNode))
+			let mut queue = []dense.ID[store.TKey]{ty}
+			let mut seen = []int{oi}
+			for queue.Len() > 0 {
+				let qt = queue[0]
+				queue = queue[1:queue.Len()]
+				match Nominal(st, qt) {
+				case option.Some{ref}:
+					if ref.Import == uint32(0) {
+						let ti = declToOrigin[int(ref.Decl)]
+						if ti >= 0 && origins[ti].isStruct && !slices.Contains(seen, ti) {
+							seen = seen.Append(ti)
+							let targs = if store.KindOfType(st, qt) == store.KInstance { store.OperandsOf(st, qt) } else { []dense.ID[store.TKey]{} }
+							for gf in origins[ti].fields {
+								let sf = if targs.Len() > 0 { store.TSubst(&st, gf, targs) } else { gf }
+								expanded = expanded.Append(sf)
+							}
+							let tp = files[origins[ti].file]
+							let tenv = NewEnv(st, files, tp, origins[ti].pnames, kinds, ext, foreign, deps)
+							for inc2 in structIncludeRaw[ti] {
+								let sub = unwrapLocalAlias(&st, files, kinds, ext, foreign, deps, isAlias, aliasExpr, fileOf, paramsOf, Resolve(&st, tenv, inc2))
+								let subSubst = if targs.Len() > 0 { store.TSubst(&st, sub, targs) } else { sub }
+								queue = queue.Append(subSubst)
+							}
+						}
+					}
+				case option.None:
+				}
+			}
+		}
+		origins[oi] = valOrigin{..origins[oi], fields: expanded}
+	}
+	let mut nodeKeys = []dense.ID[store.TKey]{}
+	let mut nodeOrig = []int{}
+	let mut graph = [][]valEdge{}
+	let mut indices = Map[int, int]{}
+	let mut identities = []int{}
+	let mut paramBase = 10000
+	for oi, o in origins {
+		let kt = if o.pnames.Len() == 0 {
+			store.TNamed(&st, store.DeclAt(st, o.declIdx))
+		} else {
+			let mut args = []dense.ID[store.TKey]{}
+			for pi in 0..o.pnames.Len() {
+				args = args.Append(store.TParam(&st, paramBase+pi))
+			}
+			paramBase = paramBase + o.pnames.Len()
+			store.TInstance(&st, store.XRef{Import: uint32(0), Decl: uint32(o.declIdx)}, args)
+		}
+		let ni = nodeKeys.Len()
+		indices[dense.Index(kt)] = ni
+		nodeKeys = nodeKeys.Append(kt)
+		nodeOrig = nodeOrig.Append(oi)
+		graph = graph.Append([]valEdge{})
+		identities = identities.Append(ni)
+	}
+	let mut ni = 0
+	for ni < nodeKeys.Len() {
+		let nt = nodeKeys[ni]
+		let oi = nodeOrig[ni]
+		let o = origins[oi]
+		let args = if store.KindOfType(st, nt) == store.KInstance { store.OperandsOf(st, nt) } else { []dense.ID[store.TKey]{} }
+		let mut workWritten = []dense.Opt[store.TKey]{}
+		let mut workActual = []dense.ID[store.TKey]{}
+		let mut workValue = []bool{}
+		let mut workArg = []bool{}
+		let mut workPath = []string{}
+		if o.isDefined {
+			match dense.Unpack(o.definedType) {
+			case option.Some{w}:
+				if !isInvalid(st, w) {
+					let act = if args.Len() > 0 { store.TSubst(&st, w, args) } else { w }
+					workWritten = workWritten.Append(dense.OptOf(w))
+					workActual = workActual.Append(act)
+					workValue = workValue.Append(false)
+					workArg = workArg.Append(false)
+					workPath = workPath.Append("")
+				}
+			case option.None:
+			}
+		} else if o.isStruct {
+			for fi, w in o.fields {
+				if !isInvalid(st, w) {
+					let act = if args.Len() > 0 { store.TSubst(&st, w, args) } else { w }
+					workWritten = workWritten.Append(dense.OptOf(w))
+					workActual = workActual.Append(act)
+					workValue = workValue.Append(true)
+					workArg = workArg.Append(false)
+					workPath = workPath.Append("{\(fi)")
+				}
+			}
+		}
+		for workActual.Len() > 0 {
+			let top = workActual.Len() - 1
+			let written = workWritten[top]
+			let actual = workActual[top]
+			let value = workValue[top]
+			let argFlag = workArg[top] || match dense.Unpack(written) {
+			case option.Some{wt}:
+				store.KindOfType(st, wt) == store.KParam
+			case option.None:
+				false
+			}
+			let path = workPath[top]
+			workWritten = workWritten[0:top]
+			workActual = workActual[0:top]
+			workValue = workValue[0:top]
+			workArg = workArg[0:top]
+			workPath = workPath[0:top]
+			if isInvalid(st, actual) {
+				continue
+			}
+			let ak = store.KindOfType(st, actual)
+			if ak == store.KNamed || ak == store.KInstance {
+				match Nominal(st, actual) {
+				case option.Some{ref}:
+					if ref.Import == uint32(0) {
+						let toi = declToOrigin[int(ref.Decl)]
+						if toi >= 0 {
+							let to = origins[toi]
+							if to.isDefined || to.isStruct {
+								let canon = if ak == store.KNamed && to.pnames.Len() > 0 {
+									identities[toi]
+								} else {
+									let keyIdx = dense.Index(actual)
+									match indices.Get(keyIdx) {
+									case option.Some{existing}:
+										existing
+									case option.None:
+										let idx = nodeKeys.Len()
+										indices[keyIdx] = idx
+										nodeKeys = nodeKeys.Append(actual)
+										nodeOrig = nodeOrig.Append(toi)
+										graph = graph.Append([]valEdge{})
+										idx
+									}
+								}
+								graph[ni] = graph[ni].Append(valEdge{to: canon, value: value, argument: argFlag, path: path})
+							}
+						}
+					}
+				case option.None:
+				}
+			} else if ak == store.KTuple {
+				let aOps = store.OperandsOf(st, actual)
+				let wOps = match dense.Unpack(written) {
+				case option.Some{wt}:
+					if store.KindOfType(st, wt) == store.KTuple { store.OperandsOf(st, wt) } else { []dense.ID[store.TKey]{} }
+				case option.None:
+					[]dense.ID[store.TKey]{}
+				}
+				for j in 0..aOps.Len() {
+					let tmpl = if j < wOps.Len() { dense.OptOf(wOps[j]) } else { dense.NoID[store.TKey]() }
+					workWritten = workWritten.Append(tmpl)
+					workActual = workActual.Append(aOps[j])
+					workValue = workValue.Append(true)
+					workArg = workArg.Append(argFlag)
+					workPath = workPath.Append("\(path)(\(j)")
+				}
+			}
+		}
+		ni = ni + 1
+	}
+	let (cycles, home, infinite) = valTarjan(graph, func(_ int, _ valEdge) bool { true })
+	let mut intrinsic = slices.Repeat([]bool{false}, origins.Len())
+	for d, id in identities {
+		intrinsic[d] = infinite[home[id]]
+	}
+	let mut relation = [][]valEdge{}
+	for _ in 0..origins.Len() {
+		relation = relation.Append([]valEdge{})
+	}
+	for d, id in identities {
+		if !intrinsic[d] {
+			continue
+		}
+		for n in cycles[home[id]] {
+			let eo = nodeOrig[n]
+			if eo >= 0 && intrinsic[eo] {
+				relation[d] = relation[d].Append(valEdge{to: eo, value: false, argument: false, path: ""})
+			}
+		}
+	}
+	let mut reports = []valGroup{}
+	let (groups, _, _) = valTarjan(relation, func(_ int, _ valEdge) bool { true })
+	for members in groups {
+		if members.Len() == 0 || !intrinsic[members[0]] {
+			continue
+		}
+		let mut val = false
+		for d in members {
+			for n in cycles[home[identities[d]]] {
+				for e in graph[n] {
+					if e.value && home[n] == home[e.to] {
+						val = true
+					}
+				}
+			}
+		}
+		reports = reports.Append(valGroup{members: members, value: val})
+	}
+	let mut intrinsicPaths = Map[string, bool]{}
+	for d, id in identities {
+		if !intrinsic[d] {
+			continue
+		}
+		for e in graph[id] {
+			if home[e.to] == home[id] {
+				intrinsicPaths["\(d):\(e.path)"] = true
+			}
+		}
+	}
+	let keepOrphan = func(n int, e valEdge) bool {
+		if e.argument {
+			return true
+		}
+		let d = nodeOrig[n]
+		if d < 0 {
+			return true
+		}
+		!isSome(intrinsicPaths.Get("\(d):\(e.path)"))
+	}
+	let (orphans, orphanAt, orphanInfinite) = valTarjan(graph, keepOrphan)
+	let mut parent = []int{}
+	for d in 0..origins.Len() {
+		parent = parent.Append(d)
+	}
+	let mut orphanGroups = []valGroup{}
+	for id, cyc in orphans {
+		if !orphanInfinite[id] {
+			continue
+		}
+		let mut val = false
+		let mut ms = []int{}
+		for n in cyc {
+			for e in graph[n] {
+				if !keepOrphan(n, e) || orphanAt[n] != orphanAt[e.to] {
+					continue
+				}
+				if e.value {
+					val = true
+				}
+				let d = nodeOrig[n]
+				if d >= 0 && !e.argument {
+					ms = ms.Append(d)
+				}
+			}
+		}
+		if ms.Len() == 0 {
+			continue
+		}
+		let r0 = findParent(&parent, ms[0])
+		for k in 1..ms.Len() {
+			let rk = findParent(&parent, ms[k])
+			parent[rk] = r0
+		}
+		orphanGroups = orphanGroups.Append(valGroup{members: ms, value: val})
+	}
+	let mut mergedOrder = []int{}
+	let mut mergedMap = Map[int, valGroup]{}
+	for g in orphanGroups {
+		let root = findParent(&parent, g.members[0])
+		match mergedMap.Get(root) {
+		case option.Some{prev}:
+			let mut ms = prev.members
+			for m in g.members {
+				ms = ms.Append(m)
+			}
+			mergedMap[root] = valGroup{members: ms, value: prev.value || g.value}
+		case option.None:
+			mergedOrder = mergedOrder.Append(root)
+			mergedMap[root] = g
+		}
+	}
+	for root in mergedOrder {
+		match mergedMap.Get(root) {
+		case option.Some{g}:
+			reports = reports.Append(g)
+		case option.None:
+		}
+	}
+	let covered = directStructKeys(files)
+	let mut rawOut = []ValueCycle{}
+	for g in reports {
+		let sortedIdx = slices.SortFunc(g.members, func(a int, b int) int { strings.Compare(origins[a].name, origins[b].name) })
+		let mut uniq = []int{}
+		for m in sortedIdx {
+			if uniq.Len() == 0 || uniq[uniq.Len()-1] != m {
+				uniq = uniq.Append(m)
+			}
+		}
+		if uniq.Len() == 0 {
+			continue
+		}
+		let first = origins[uniq[0]]
+		let mut others = []string{}
+		for k in 1..uniq.Len() {
+			others = others.Append(origins[uniq[k]].name)
+		}
+		let withText = if others.Len() > 0 { " with " + strings.Join(others, ", ") } else { "" }
+		let msg = if g.value {
+			"\(first.name) contains itself by value\(withText), through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+		} else {
+			"\(first.name) is defined over itself\(withText) (types.md, Defined types)"
+		}
+		let p = files[first.file]
+		let off = syntax.NodePos(p, first.nameNode)
+		let key = "\(first.file):\(off):\(msg)"
+		if slices.Contains(covered, key) {
+			continue
+		}
+		rawOut = rawOut.Append(ValueCycle{File: first.file, Offset: off, Length: syntax.NodeEnd(p, first.nameNode) - off, Message: msg})
+	}
+	let sortedOut = slices.SortFunc(rawOut, func(a ValueCycle, b ValueCycle) int { strings.Compare(a.Message, b.Message) })
+	let mut out = []ValueCycle{}
+	for c in sortedOut {
+		if out.Len() == 0 || out[out.Len()-1].Message != c.Message {
+			out = out.Append(c)
+		}
+	}
+	out
+}
+
+// ValueAndDefinedCyclesAreRefused: E1c/R2' value and defined-type
+// cycles (defined over itself, generic record, swapped type arguments,
+// concrete self instance, tuple defined self, R2/P5 orphan behind
+// intrinsic) are S108 at the first member's name; finite generic and
+// slice cycles are admitted.
+test ValueAndDefinedCyclesAreRefused {
+	let check = func(src string) string {
+		let p = syntax.Parse(src)
+		let files = []syntax.Parsed{p}
+		let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+		let kinds = SolveKinds(s, files, []Ext{})
+		let cs = ValueCycles(s, files, kinds, []Ext{}, []Foreign{}, []Iface{})
+		let mut out = []string{}
+		for c in cs {
+			out = out.Append("\(c.Offset) S108 \(c.Message)")
+		}
+		strings.Join(out, "\n")
+	}
+	assert check("type Abc Abc\n") == "5 S108 Abc is defined over itself (types.md, Defined types)"
+	assert check("type Loop[T] { Next Loop[T] }\n") == "5 S108 Loop contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+	assert check("type Pair[T, U] { Next Pair[U, T] }\n") == "5 S108 Pair contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+	assert check("type P[T] { A T, B P[int] }\n") == "5 S108 P contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+	assert check("type A (A, int)\n") == "5 S108 A contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+	assert check("type D0[T] { F0 D0[T], F1 D0[int] }\n") == "5 S108 D0 contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+	assert check("type D0[T] { F0 D2[T] }\ntype D1[T] { F0 D2[int] }\ntype D2[T] { F0 D0[T], F1 D1[int] }\n") == "5 S108 D0 contains itself by value with D2, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)\n29 S108 D1 contains itself by value with D2, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+	assert check("type W[T] { V T }\ntype Ok { F W[int], Xs []Ok }\n") == ""
+}

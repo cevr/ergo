@@ -1,0 +1,17 @@
+// stage0opt OPT9: the loop-path mark (lower/hot.go). A call through a
+// function value in a loop marks every function the program takes as a
+// value, so beta's body counts as a loop path too, though only alpha is
+// called through the value.
+func alpha(n int) int { n*3 + 1 }
+
+func beta(n int) int { n*5 - 2 }
+
+func Main(argc int) string {
+	let f = alpha
+	let g = beta
+	let mut total = 0
+	for i in 0..10 {
+		total = total + f(i)
+	}
+	if total+g(1) == 145+3 { "ok\n" } else { "FAIL \(total) \(g(1))\n" }
+}

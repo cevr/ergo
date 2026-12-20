@@ -1,0 +1,1303 @@
+import option
+import sync
+
+// The pure-Ergo interactive-session table behind sync.Ref: the in-memory
+// twin of runtime/v1/exec's MemSessions (NewMemorySessions) for
+// StartInteractive, WriteStdin/CloseStdin and Detach. Its semantics are
+// Go's, read off exec_pty_mem.go: programs are recognized by name from
+// construction (an empty name recognizes nothing); a buffered Stdin is
+// refused; a Stdout of ToStdout is refused with Go's self-redirect text;
+// WriteStdin before Detach buffers into the detached stdout only when the
+// stdout sink is ToCaller; CloseStdin marks stdin closed and completes
+// the simulated process with status 0 and signal 0; Detach refuses a run
+// that already finished or detached ("process has already finished or
+// detached") and then one that exited ("process has already exited"),
+// else allocates pipe descriptors in Go's order (stdin, stdout, stderr)
+// from the shared descriptor counter starting at 100, preserves the
+// buffered output, and hands the pipes out once by TakeStdin,
+// TakeStdout and TakeStderr. Descriptor I/O follows Go's pipe table:
+// writing an extracted stdin pipe routes to the detached stdout buffer
+// when stdout is ToCaller, closing its last write end completes the
+// process like EOF, stdout/stderr reads return buffered bytes or ""
+// at EOF, and a second close is a no-op.
+
+let meminteractivenativeFDRead = 1
+let meminteractivenativeFDWrite = 2
+let meminteractivenativeRoleIn = 1
+let meminteractivenativeRoleOut = 2
+let meminteractivenativeRoleErr = 3
+let meminteractivenativeKindToCaller = 3
+let meminteractivenativeKindToStdout = 4
+
+// meminteractivenativePipe is one virtual pipe: the bytes written and
+// not yet read, how many read and write ends remain open, and for an
+// interactive session's pipe its role and owning run so writing the
+// stdin pipe forwards and its EOF completes the process.
+type meminteractivenativePipe { Buf string, ReadRefs int, WriteRefs int, Role int, RunPid int, EofFired bool }
+
+// meminteractivenativeFD is one descriptor: whether it is a read or
+// write end, whether it is closed, and the index of the pipe it reaches.
+type meminteractivenativeFD { Kind int, Closed bool, Pipe int }
+
+// meminteractivenativeRun is one simulated interactive process and its
+// handle: its identity, its three internal pipe indices (-1 if absent),
+// stdin's closed flag, the exit status and signal, whether Running ended
+// or detached, pre-detach buffered output, and the DetachedRun state
+// (buffered bytes, untaken pipe descriptors, and close flag).
+type meminteractivenativeRun {
+	Name         string,
+	Pid          int,
+	Start        int64,
+	InPipe       int,
+	OutPipe      int,
+	ErrPipe      int,
+	InClosed     bool,
+	Exited       bool,
+	Status       int,
+	Signal       int,
+	Finished     bool,
+	Detached     bool,
+	BufOut       string,
+	BufErr       string,
+	DetachOut    string,
+	DetachErr    string,
+	StdinFD      int,
+	StdoutFD     int,
+	StderrFD     int,
+	DetachClosed bool,
+}
+
+// meminteractivenativeState is the whole session table: recognized
+// programs, the shared next descriptor and pid, descriptors, pipes and
+// runs by pid.
+type meminteractivenativeState {
+	Programs []string,
+	NextFD   int,
+	NextPid  int,
+	Fds      Map[int, meminteractivenativeFD],
+	Pipes    []meminteractivenativePipe,
+	Runs     Map[int, meminteractivenativeRun],
+}
+
+// meminteractivenativeStore is the table; copies share the one Ref, as
+// handles of one MemSessions share its maps.
+type meminteractivenativeStore { state sync.Ref[meminteractivenativeState] }
+
+// meminteractivenativeRunning is the public identity StartInteractive
+// and Detach hand back, matching Go's ExecDetached fields.
+type meminteractivenativeRunning { Pid int, Start int64, Name string }
+
+// newMeminteractivenativeStore is an empty table recognizing programs,
+// numbering descriptors from 100 and pids from 1000 as
+// ExecNewMemSessions does.
+func newMeminteractivenativeStore(programs []string) meminteractivenativeStore {
+	meminteractivenativeStore{state: sync.NewRef[meminteractivenativeState](meminteractivenativeState{Programs: programs, NextFD: 100, NextPid: 1000, Fds: Map[int, meminteractivenativeFD]{}, Pipes: []meminteractivenativePipe{}, Runs: Map[int, meminteractivenativeRun]{}})}
+}
+
+// meminteractivenativeForwardInput routes data written to the run's
+// stdin: before Detach when stdout is ToCaller, given to emit (the
+// Running's output stream) while nothing is buffered and emit takes it,
+// else buffered for the detached handle; after Detach appended to the
+// stdout pipe's buffer; and dropped when stdout is not ToCaller, as Go's
+// forwardInput does.
+func meminteractivenativeForwardInput(s meminteractivenativeStore, pid int, data string, emit func(string) bool) {
+	let st = s.state.Get()
+	match st.Runs.Get(pid) {
+	case option.None:
+	case option.Some[meminteractivenativeRun] as hit:
+		let mut r = hit.Value
+		if r.OutPipe >= 0 {
+			if !r.Detached {
+				if r.BufOut == "" && emit(data) {
+					return
+				}
+				r.BufOut = r.BufOut + data
+				let mut runs = st.Runs
+				runs[pid] = r
+				s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: st.Pipes, Runs: runs})
+			} else {
+				let mut pipes = st.Pipes
+				let mut p = pipes[r.OutPipe]
+				p.Buf = p.Buf + data
+				pipes[r.OutPipe] = p
+				let mut runs = st.Runs
+				runs[pid] = r
+				s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: pipes, Runs: runs})
+			}
+		}
+	}
+}
+
+// meminteractivenativeComplete ends pid with status and signal if it has
+// not ended, dropping one write reference from the stdout and stderr
+// pipes as Go's completeEntry does.
+func meminteractivenativeComplete(s meminteractivenativeStore, pid int, status int, signal int) {
+	let st = s.state.Get()
+	match st.Runs.Get(pid) {
+	case option.None:
+	case option.Some[meminteractivenativeRun] as hit:
+		let mut r = hit.Value
+		if !r.Exited {
+			r.Exited = true
+			r.Status = status
+			r.Signal = signal
+			let mut pipes = st.Pipes
+			if r.OutPipe >= 0 {
+				let mut p = pipes[r.OutPipe]
+				p.WriteRefs = p.WriteRefs - 1
+				pipes[r.OutPipe] = p
+			}
+			if r.ErrPipe >= 0 {
+				let mut p = pipes[r.ErrPipe]
+				p.WriteRefs = p.WriteRefs - 1
+				pipes[r.ErrPipe] = p
+			}
+			let mut runs = st.Runs
+			runs[pid] = r
+			s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: pipes, Runs: runs})
+		}
+	}
+}
+
+// meminteractivenativeStart starts a simulated interactive process in s,
+// matching Go's StartInteractive validation order: unknown program
+// NotFound, buffered Stdin Failed, Stdout ToStdout Failed, otherwise a
+// run with a stdin pipe and stdout/stderr pipes for ToCaller sinks.
+func meminteractivenativeStart(s meminteractivenativeStore, c Command, streams Streams) meminteractivenativeRunning fails NotFound | Failed {
+	let st = s.state.Get()
+	let mut known = false
+	if c.Name != "" {
+		for p in st.Programs {
+			if p == c.Name {
+				known = true
+			}
+		}
+	}
+	if !known {
+		return NotFound{Name: c.Name}
+	}
+	if c.Stdin != "" {
+		return Failed{Name: c.Name, Reason: "interactive start cannot specify buffered Stdin; use WriteStdin"}
+	}
+	let outKind = sinkKind(streams.Stdout)
+	let errKind = sinkKind(streams.Stderr)
+	if outKind == meminteractivenativeKindToStdout {
+		return Failed{Name: c.Name, Reason: "stdout: ToStdout is a sink of standard error, and standard output cannot go to itself"}
+	}
+	let pid = st.NextPid
+	let mut pipes = st.Pipes
+	let inIdx = pipes.Len()
+	pipes = pipes.Append(meminteractivenativePipe{Buf: "", ReadRefs: 1, WriteRefs: 1, Role: meminteractivenativeRoleIn, RunPid: pid, EofFired: false})
+	let mut outIdx = -1
+	if outKind == meminteractivenativeKindToCaller {
+		outIdx = pipes.Len()
+		pipes = pipes.Append(meminteractivenativePipe{Buf: "", ReadRefs: 1, WriteRefs: 1, Role: meminteractivenativeRoleOut, RunPid: pid, EofFired: false})
+	}
+	let mut errIdx = -1
+	if errKind == meminteractivenativeKindToCaller {
+		errIdx = pipes.Len()
+		pipes = pipes.Append(meminteractivenativePipe{Buf: "", ReadRefs: 1, WriteRefs: 1, Role: meminteractivenativeRoleErr, RunPid: pid, EofFired: false})
+	}
+	let mut runs = st.Runs
+	runs[pid] = meminteractivenativeRun{Name: c.Name, Pid: pid, Start: int64(pid), InPipe: inIdx, OutPipe: outIdx, ErrPipe: errIdx, InClosed: false, Exited: false, Status: 0, Signal: 0, Finished: false, Detached: false, BufOut: "", BufErr: "", DetachOut: "", DetachErr: "", StdinFD: -1, StdoutFD: -1, StderrFD: -1, DetachClosed: false}
+	s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: pid + 1, Fds: st.Fds, Pipes: pipes, Runs: runs})
+	meminteractivenativeRunning{Pid: pid, Start: int64(pid), Name: c.Name}
+}
+
+// meminteractivenativeWriteStdin writes data to an interactive run's
+// stdin, failing Failed ("process has no writable stdin pipe") when stdin
+// is closed, the run is detached, or it has no stdin pipe.
+func meminteractivenativeWriteStdin(s meminteractivenativeStore, pid int, data string) fails Failed {
+	try meminteractivenativeWriteStdinVia(s, pid, data, meminteractivenativeNoStream)
+}
+
+// meminteractivenativeNoStream is the emit of a run with no Running
+// stream: it takes nothing, so every write is buffered.
+func meminteractivenativeNoStream(_ string) bool {
+	false
+}
+
+// meminteractivenativeWriteStdinVia is meminteractivenativeWriteStdin
+// whose writes go to emit, the Running's output stream, as
+// meminteractivenativeForwardInput says.
+func meminteractivenativeWriteStdinVia(s meminteractivenativeStore, pid int, data string, emit func(string) bool) fails Failed {
+	let st = s.state.Get()
+	match st.Runs.Get(pid) {
+	case option.None:
+		fail Failed{Name: "", Reason: "process has no writable stdin pipe"}
+	case option.Some[meminteractivenativeRun] as hit:
+		let r = hit.Value
+		if r.InClosed || r.Detached || r.InPipe < 0 {
+			fail Failed{Name: r.Name, Reason: "process has no writable stdin pipe"}
+		}
+		meminteractivenativeForwardInput(s, pid, data, emit)
+	}
+}
+
+// meminteractivenativeCloseStdin closes an interactive run's stdin and
+// completes the simulated process with status 0 and signal 0, failing
+// Failed ("process has no open stdin pipe") when stdin is closed, the
+// run is detached, or it has no stdin pipe.
+func meminteractivenativeCloseStdin(s meminteractivenativeStore, pid int) fails Failed {
+	let st = s.state.Get()
+	match st.Runs.Get(pid) {
+	case option.None:
+		fail Failed{Name: "", Reason: "process has no open stdin pipe"}
+	case option.Some[meminteractivenativeRun] as hit:
+		let mut r = hit.Value
+		if r.InClosed || r.Detached || r.InPipe < 0 {
+			fail Failed{Name: r.Name, Reason: "process has no open stdin pipe"}
+		}
+		r.InClosed = true
+		let mut runs = st.Runs
+		runs[pid] = r
+		s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: st.Pipes, Runs: runs})
+		meminteractivenativeComplete(s, pid, 0, 0)
+	}
+}
+
+// meminteractivenativeDetach transitions a live run into a detached
+// handle, refusing a run already finished or detached and then one that
+// exited, preserving the buffered bytes, and allocating descriptors in
+// Go's order for an open stdin, a ToCaller stdout and a ToCaller stderr.
+func meminteractivenativeDetach(s meminteractivenativeStore, pid int) meminteractivenativeRunning fails Failed {
+	let st = s.state.Get()
+	match st.Runs.Get(pid) {
+	case option.None:
+		fail Failed{Name: "", Reason: "process has already finished or detached"}
+	case option.Some[meminteractivenativeRun] as hit:
+		let mut r = hit.Value
+		if r.Detached || r.Finished {
+			fail Failed{Name: r.Name, Reason: "process has already finished or detached"}
+		}
+		if r.Exited {
+			fail Failed{Name: r.Name, Reason: "process has already exited"}
+		}
+		let mut fds = st.Fds
+		let mut nextFD = st.NextFD
+		let mut stdinFD = -1
+		if r.InPipe >= 0 && !r.InClosed {
+			stdinFD = nextFD
+			nextFD = nextFD + 1
+			fds[stdinFD] = meminteractivenativeFD{Kind: meminteractivenativeFDWrite, Closed: false, Pipe: r.InPipe}
+		}
+		let mut stdoutFD = -1
+		if r.OutPipe >= 0 {
+			stdoutFD = nextFD
+			nextFD = nextFD + 1
+			fds[stdoutFD] = meminteractivenativeFD{Kind: meminteractivenativeFDRead, Closed: false, Pipe: r.OutPipe}
+		}
+		let mut stderrFD = -1
+		if r.ErrPipe >= 0 {
+			stderrFD = nextFD
+			nextFD = nextFD + 1
+			fds[stderrFD] = meminteractivenativeFD{Kind: meminteractivenativeFDRead, Closed: false, Pipe: r.ErrPipe}
+		}
+		r.Detached = true
+		r.Finished = true
+		r.DetachOut = r.BufOut
+		r.DetachErr = r.BufErr
+		r.BufOut = ""
+		r.BufErr = ""
+		r.StdinFD = stdinFD
+		r.StdoutFD = stdoutFD
+		r.StderrFD = stderrFD
+		r.DetachClosed = false
+		let mut runs = st.Runs
+		runs[pid] = r
+		s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: nextFD, NextPid: st.NextPid, Fds: fds, Pipes: st.Pipes, Runs: runs})
+		meminteractivenativeRunning{Pid: r.Pid, Start: r.Start, Name: r.Name}
+	}
+}
+
+// meminteractivenativePrependStdout puts pre, the stdout the Running held
+// unread at Detach, before pid's buffered stdout, as Go's detachRunning
+// does.
+func meminteractivenativePrependStdout(s meminteractivenativeStore, pid int, pre string) {
+	if pre == "" {
+		return
+	}
+	let st = s.state.Get()
+	match st.Runs.Get(pid) {
+	case option.None:
+	case option.Some[meminteractivenativeRun] as hit:
+		let mut r = hit.Value
+		r.DetachOut = pre + r.DetachOut
+		let mut runs = st.Runs
+		runs[pid] = r
+		s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: st.Pipes, Runs: runs})
+	}
+}
+
+// meminteractivenativeBufferedStdout is the stdout buffered before
+// Detach ran, as DetachedRun.BufferedStdout gives it.
+func meminteractivenativeBufferedStdout(s meminteractivenativeStore, pid int) string {
+	match s.state.Get().Runs.Get(pid) {
+	case option.None:
+		""
+	case option.Some[meminteractivenativeRun] as hit:
+		hit.Value.DetachOut
+	}
+}
+
+// meminteractivenativeBufferedStderr is the stderr buffered before
+// Detach ran, as DetachedRun.BufferedStderr gives it.
+func meminteractivenativeBufferedStderr(s meminteractivenativeStore, pid int) string {
+	match s.state.Get().Runs.Get(pid) {
+	case option.None:
+		""
+	case option.Some[meminteractivenativeRun] as hit:
+		hit.Value.DetachErr
+	}
+}
+
+// meminteractivenativeTakeStdin extracts the detached stdin pipe once,
+// giving its descriptor number, or None if absent, taken or closed.
+func meminteractivenativeTakeStdin(s meminteractivenativeStore, pid int) option.Option[int] {
+	let st = s.state.Get()
+	match st.Runs.Get(pid) {
+	case option.None:
+		option.None
+	case option.Some[meminteractivenativeRun] as hit:
+		let mut r = hit.Value
+		if r.DetachClosed || r.StdinFD < 0 {
+			option.None
+		} else {
+			let fd = r.StdinFD
+			r.StdinFD = -1
+			let mut runs = st.Runs
+			runs[pid] = r
+			s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: st.Pipes, Runs: runs})
+			option.Some[int]{Value: fd}
+		}
+	}
+}
+
+// meminteractivenativeTakeStdout extracts the detached stdout pipe once,
+// giving its descriptor number, or None if absent, taken or closed.
+func meminteractivenativeTakeStdout(s meminteractivenativeStore, pid int) option.Option[int] {
+	let st = s.state.Get()
+	match st.Runs.Get(pid) {
+	case option.None:
+		option.None
+	case option.Some[meminteractivenativeRun] as hit:
+		let mut r = hit.Value
+		if r.DetachClosed || r.StdoutFD < 0 {
+			option.None
+		} else {
+			let fd = r.StdoutFD
+			r.StdoutFD = -1
+			let mut runs = st.Runs
+			runs[pid] = r
+			s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: st.Pipes, Runs: runs})
+			option.Some[int]{Value: fd}
+		}
+	}
+}
+
+// meminteractivenativeTakeStderr extracts the detached stderr pipe once,
+// giving its descriptor number, or None if absent, taken or closed.
+func meminteractivenativeTakeStderr(s meminteractivenativeStore, pid int) option.Option[int] {
+	let st = s.state.Get()
+	match st.Runs.Get(pid) {
+	case option.None:
+		option.None
+	case option.Some[meminteractivenativeRun] as hit:
+		let mut r = hit.Value
+		if r.DetachClosed || r.StderrFD < 0 {
+			option.None
+		} else {
+			let fd = r.StderrFD
+			r.StderrFD = -1
+			let mut runs = st.Runs
+			runs[pid] = r
+			s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: st.Pipes, Runs: runs})
+			option.Some[int]{Value: fd}
+		}
+	}
+}
+
+// meminteractivenativeCloseDetached closes any untaken detached pipes
+// without ending the process otherwise, as DetachedRun.Close does.
+func meminteractivenativeCloseDetached(s meminteractivenativeStore, pid int) {
+	let st = s.state.Get()
+	match st.Runs.Get(pid) {
+	case option.None:
+	case option.Some[meminteractivenativeRun] as hit:
+		let mut r = hit.Value
+		if !r.DetachClosed {
+			let inFD = r.StdinFD
+			let outFD = r.StdoutFD
+			let errFD = r.StderrFD
+			r.DetachClosed = true
+			r.StdinFD = -1
+			r.StdoutFD = -1
+			r.StderrFD = -1
+			let mut runs = st.Runs
+			runs[pid] = r
+			s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: st.Pipes, Runs: runs})
+			if inFD >= 0 {
+				meminteractivenativePipeClose(s, inFD)
+			}
+			if outFD >= 0 {
+				meminteractivenativePipeClose(s, outFD)
+			}
+			if errFD >= 0 {
+				meminteractivenativePipeClose(s, errFD)
+			}
+		}
+	}
+}
+
+// meminteractivenativeIntoDetached closes untaken detached pipes and
+// returns the run's plain identity, as DetachedRun.IntoDetached does.
+func meminteractivenativeIntoDetached(s meminteractivenativeStore, pid int) meminteractivenativeRunning {
+	match s.state.Get().Runs.Get(pid) {
+	case option.None:
+		meminteractivenativeRunning{Pid: 0, Start: 0, Name: ""}
+	case option.Some[meminteractivenativeRun] as hit:
+		let r = hit.Value
+		meminteractivenativeCloseDetached(s, pid)
+		meminteractivenativeRunning{Pid: r.Pid, Start: r.Start, Name: r.Name}
+	}
+}
+
+// meminteractivenativeCloseRun is Running.Close on a simulated process:
+// a run still alive ends with status 137 and signal 9, and the run is
+// marked finished without touching a detached process.
+func meminteractivenativeCloseRun(s meminteractivenativeStore, pid int) {
+	let st = s.state.Get()
+	match st.Runs.Get(pid) {
+	case option.None:
+	case option.Some[meminteractivenativeRun] as hit:
+		let mut r = hit.Value
+		if !r.Detached {
+			let mut pipes = st.Pipes
+			if !r.Exited {
+				r.Exited = true
+				r.Status = 137
+				r.Signal = 9
+				if r.OutPipe >= 0 {
+					let mut p = pipes[r.OutPipe]
+					p.WriteRefs = p.WriteRefs - 1
+					pipes[r.OutPipe] = p
+				}
+				if r.ErrPipe >= 0 {
+					let mut p = pipes[r.ErrPipe]
+					p.WriteRefs = p.WriteRefs - 1
+					pipes[r.ErrPipe] = p
+				}
+			}
+			r.Finished = true
+			let mut runs = st.Runs
+			runs[pid] = r
+			s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: pipes, Runs: runs})
+		}
+	}
+}
+
+// meminteractivenativePipeCanRead reports whether Go's Pipe.Read on fd
+// returns at once: the descriptor fails at once (missing, closed, or
+// write-only), or it buffers bytes, or its write ends are closed.
+func meminteractivenativePipeCanRead(s meminteractivenativeStore, fd int) bool {
+	let st = s.state.Get()
+	match st.Fds.Get(fd) {
+	case option.None:
+		true
+	case option.Some[meminteractivenativeFD] as hit:
+		let e = hit.Value
+		if e.Closed || e.Pipe < 0 || e.Kind == meminteractivenativeFDWrite {
+			true
+		} else {
+			let p = st.Pipes[e.Pipe]
+			p.Buf != "" || p.WriteRefs <= 0
+		}
+	}
+}
+
+// meminteractivenativePipeWrite writes data to a pipe's write end,
+// failing as Go's pipeWrite does on a closed, read-only or broken pipe;
+// writing an interactive stdin pipe forwards the bytes instead.
+func meminteractivenativePipeWrite(s meminteractivenativeStore, fd int, data string) fails Failed {
+	let st = s.state.Get()
+	match st.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pipe", Reason: "pipe is closed"}
+	case option.Some[meminteractivenativeFD] as hit:
+		let e = hit.Value
+		if e.Closed || e.Pipe < 0 {
+			fail Failed{Name: "pipe", Reason: "pipe is closed"}
+		}
+		if e.Kind == meminteractivenativeFDRead {
+			fail Failed{Name: "pipe", Reason: "pipe descriptor is read-only"}
+		}
+		let p = st.Pipes[e.Pipe]
+		if p.ReadRefs <= 0 {
+			fail Failed{Name: "pipe", Reason: "broken pipe"}
+		}
+		if p.Role == meminteractivenativeRoleIn {
+			meminteractivenativeForwardInput(s, p.RunPid, data, meminteractivenativeNoStream)
+		} else {
+			let mut pipes = st.Pipes
+			let mut q = pipes[e.Pipe]
+			q.Buf = q.Buf + data
+			pipes[e.Pipe] = q
+			s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: pipes, Runs: st.Runs})
+		}
+	}
+}
+
+// meminteractivenativePipeRead reads a pipe's buffered bytes and empties
+// them (or "" at EOF), failing as Go's pipeRead does on a closed or
+// write-only descriptor. Callers ask only when memPipeCanRead allows it.
+func meminteractivenativePipeRead(s meminteractivenativeStore, fd int) string fails Failed {
+	let st = s.state.Get()
+	match st.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pipe", Reason: "pipe is closed"}
+	case option.Some[meminteractivenativeFD] as hit:
+		let e = hit.Value
+		if e.Closed || e.Pipe < 0 {
+			fail Failed{Name: "pipe", Reason: "pipe is closed"}
+		}
+		if e.Kind == meminteractivenativeFDWrite {
+			fail Failed{Name: "pipe", Reason: "pipe descriptor is write-only"}
+		}
+		let mut pipes = st.Pipes
+		let mut p = pipes[e.Pipe]
+		let out = p.Buf
+		p.Buf = ""
+		pipes[e.Pipe] = p
+		s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: pipes, Runs: st.Runs})
+		out
+	}
+}
+
+// meminteractivenativePipeClose closes descriptor fd idempotently,
+// dropping its reference on the shared pipe and completing the owning
+// process when the last write end of an interactive stdin closes, as
+// Go's closeFD does.
+func meminteractivenativePipeClose(s meminteractivenativeStore, fd int) {
+	let st = s.state.Get()
+	match st.Fds.Get(fd) {
+	case option.None:
+	case option.Some[meminteractivenativeFD] as hit:
+		let e = hit.Value
+		if !e.Closed {
+			let mut fds = st.Fds
+			fds[fd] = meminteractivenativeFD{Kind: e.Kind, Closed: true, Pipe: e.Pipe}
+			let mut pipes = st.Pipes
+			let mut p = pipes[e.Pipe]
+			if e.Kind == meminteractivenativeFDRead {
+				p.ReadRefs = p.ReadRefs - 1
+			} else {
+				p.WriteRefs = p.WriteRefs - 1
+			}
+			let mut fireEOF = false
+			let mut runPid = -1
+			if p.WriteRefs <= 0 && p.Role == meminteractivenativeRoleIn && !p.EofFired {
+				p.EofFired = true
+				fireEOF = true
+				runPid = p.RunPid
+			}
+			pipes[e.Pipe] = p
+			s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: fds, Pipes: pipes, Runs: st.Runs})
+			if fireEOF {
+				meminteractivenativeComplete(s, runPid, 0, 0)
+			}
+		}
+	}
+}
+
+// The law helpers below encode outcomes as strings and step Go's public
+// MemorySessions Running, DetachedRun and Pipe handles alongside the
+// pure store.
+
+func meminteractivenativePureStartCode(s meminteractivenativeStore, c Command, streams Streams) (int, string) {
+	let r = meminteractivenativeStart(s, c, streams) catch {
+	case NotFound as f:
+		return (-1, "NotFound|" + f.Name)
+	case Failed as f:
+		return (-1, "Failed|" + f.Name + "|" + f.Reason)
+	}
+	(r.Pid, "ok|\(r.Pid)|\(r.Start)|\(r.Name)")
+}
+
+func meminteractivenativeGoWriteCode(r Running, data string) string {
+	r.WriteStdin(data) catch {
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	}
+	"ok"
+}
+
+func meminteractivenativePureWriteCode(s meminteractivenativeStore, pid int, data string) string {
+	if pid < 0 {
+		return "none"
+	}
+	meminteractivenativeWriteStdin(s, pid, data) catch {
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	}
+	"ok"
+}
+
+func meminteractivenativeGoCloseStdinCode(r Running) string {
+	r.CloseStdin() catch {
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	}
+	"ok"
+}
+
+func meminteractivenativePureCloseStdinCode(s meminteractivenativeStore, pid int) string {
+	if pid < 0 {
+		return "none"
+	}
+	meminteractivenativeCloseStdin(s, pid) catch {
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	}
+	"ok"
+}
+
+func meminteractivenativeGoWriteStep(cur own option.Option[Running], data string) (option.Option[Running], string) {
+	match cur {
+	case option.None:
+		(option.None, "none")
+	case option.Some[Running]{Value: r}:
+		let code = meminteractivenativeGoWriteCode(r, data)
+		(option.Some[Running]{Value: r}, code)
+	}
+}
+
+func meminteractivenativeGoCloseStdinStep(cur own option.Option[Running]) (option.Option[Running], string) {
+	match cur {
+	case option.None:
+		(option.None, "none")
+	case option.Some[Running]{Value: r}:
+		let code = meminteractivenativeGoCloseStdinCode(r)
+		(option.Some[Running]{Value: r}, code)
+	}
+}
+
+func meminteractivenativeGoDetachStep(cur own option.Option[Running]) (option.Option[Running], option.Option[DetachedRun], string) {
+	match cur {
+	case option.None:
+		(option.None, option.None, "none")
+	case option.Some[Running]{Value: r}:
+		let dr = r.Detach() catch {
+		case Failed as f:
+			return (option.None, option.None, "Failed|" + f.Name + "|" + f.Reason)
+		}
+		let info = dr.Info()
+		let code = "ok|\(info.Pid)|\(info.Start)|\(info.Name)|" + dr.BufferedStdout() + "|" + dr.BufferedStderr()
+		(option.None, option.Some[DetachedRun]{Value: dr}, code)
+	}
+}
+
+func meminteractivenativePureDetachStep(s meminteractivenativeStore, pid int) (string, bool) {
+	if pid < 0 {
+		return ("none", false)
+	}
+	let info = meminteractivenativeDetach(s, pid) catch {
+	case Failed as f:
+		return ("Failed|" + f.Name + "|" + f.Reason, false)
+	}
+	let code = "ok|\(info.Pid)|\(info.Start)|\(info.Name)|" + meminteractivenativeBufferedStdout(s, pid) + "|" + meminteractivenativeBufferedStderr(s, pid)
+	(code, true)
+}
+
+func meminteractivenativeGoTakeStdinStep(cur own option.Option[DetachedRun]) (option.Option[DetachedRun], option.Option[Pipe], string) {
+	let mut detOut Option[DetachedRun] = option.None
+	let mut pipeOut Option[Pipe] = option.None
+	let mut code = "none"
+	match cur {
+	case option.None:
+	case option.Some[DetachedRun]{Value: d}:
+		match d.TakeStdin() {
+		case option.Some[Pipe]{Value: p}:
+			code = "some|\(p.Fd())"
+			pipeOut = option.Some[Pipe]{Value: p}
+		case option.None:
+		}
+		detOut = option.Some[DetachedRun]{Value: d}
+	}
+	(detOut, pipeOut, code)
+}
+
+func meminteractivenativeGoTakeStdoutStep(cur own option.Option[DetachedRun]) (option.Option[DetachedRun], option.Option[Pipe], string) {
+	let mut detOut Option[DetachedRun] = option.None
+	let mut pipeOut Option[Pipe] = option.None
+	let mut code = "none"
+	match cur {
+	case option.None:
+	case option.Some[DetachedRun]{Value: d}:
+		match d.TakeStdout() {
+		case option.Some[Pipe]{Value: p}:
+			code = "some|\(p.Fd())"
+			pipeOut = option.Some[Pipe]{Value: p}
+		case option.None:
+		}
+		detOut = option.Some[DetachedRun]{Value: d}
+	}
+	(detOut, pipeOut, code)
+}
+
+func meminteractivenativeGoTakeStderrStep(cur own option.Option[DetachedRun]) (option.Option[DetachedRun], option.Option[Pipe], string) {
+	let mut detOut Option[DetachedRun] = option.None
+	let mut pipeOut Option[Pipe] = option.None
+	let mut code = "none"
+	match cur {
+	case option.None:
+	case option.Some[DetachedRun]{Value: d}:
+		match d.TakeStderr() {
+		case option.Some[Pipe]{Value: p}:
+			code = "some|\(p.Fd())"
+			pipeOut = option.Some[Pipe]{Value: p}
+		case option.None:
+		}
+		detOut = option.Some[DetachedRun]{Value: d}
+	}
+	(detOut, pipeOut, code)
+}
+
+func meminteractivenativePureTakeStdinCode(s meminteractivenativeStore, pid int) (string, int) {
+	if pid < 0 {
+		return ("none", -1)
+	}
+	match meminteractivenativeTakeStdin(s, pid) {
+	case option.Some[int]{Value: fd}:
+		("some|\(fd)", fd)
+	case option.None:
+		("none", -1)
+	}
+}
+
+func meminteractivenativePureTakeStdoutCode(s meminteractivenativeStore, pid int) (string, int) {
+	if pid < 0 {
+		return ("none", -1)
+	}
+	match meminteractivenativeTakeStdout(s, pid) {
+	case option.Some[int]{Value: fd}:
+		("some|\(fd)", fd)
+	case option.None:
+		("none", -1)
+	}
+}
+
+func meminteractivenativePureTakeStderrCode(s meminteractivenativeStore, pid int) (string, int) {
+	if pid < 0 {
+		return ("none", -1)
+	}
+	match meminteractivenativeTakeStderr(s, pid) {
+	case option.Some[int]{Value: fd}:
+		("some|\(fd)", fd)
+	case option.None:
+		("none", -1)
+	}
+}
+
+func meminteractivenativeGoCloseDetachedStep(cur own option.Option[DetachedRun]) (option.Option[DetachedRun], string) {
+	match cur {
+	case option.None:
+		(option.None, "none")
+	case option.Some[DetachedRun] as hit:
+		hit.Value.Close()
+		(option.None, "ok")
+	}
+}
+
+func meminteractivenativePureCloseDetachedCode(s meminteractivenativeStore, pid int) string {
+	if pid < 0 {
+		return "none"
+	}
+	meminteractivenativeCloseDetached(s, pid)
+	"ok"
+}
+
+func meminteractivenativeGoIntoDetachedStep(cur own option.Option[DetachedRun]) (option.Option[DetachedRun], string) {
+	match cur {
+	case option.None:
+		(option.None, "none")
+	case option.Some[DetachedRun] as hit:
+		let info = hit.Value.IntoDetached()
+		(option.None, "ok|\(info.Pid)|\(info.Start)|\(info.Name)")
+	}
+}
+
+func meminteractivenativePureIntoDetachedCode(s meminteractivenativeStore, pid int) string {
+	if pid < 0 {
+		return "none"
+	}
+	let info = meminteractivenativeIntoDetached(s, pid)
+	"ok|\(info.Pid)|\(info.Start)|\(info.Name)"
+}
+
+func meminteractivenativeGoPipeWriteCode(p Pipe, data string) string {
+	p.Write(data) catch {
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "other"
+	}
+	"ok"
+}
+
+func meminteractivenativePurePipeWriteCode(s meminteractivenativeStore, fd int, data string) string {
+	if fd < 0 {
+		return "none"
+	}
+	meminteractivenativePipeWrite(s, fd, data) catch {
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	}
+	"ok"
+}
+
+func meminteractivenativeGoPipeReadCode(p Pipe) string {
+	let text = p.Read() catch {
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "other"
+	}
+	"ok|" + text
+}
+
+func meminteractivenativePurePipeReadCode(s meminteractivenativeStore, fd int) string {
+	if fd < 0 {
+		return "none"
+	}
+	let text = meminteractivenativePipeRead(s, fd) catch {
+	case Failed as f:
+		return "Failed|" + f.Name + "|" + f.Reason
+	}
+	"ok|" + text
+}
+
+func meminteractivenativeGoPipeWriteStep(cur own option.Option[Pipe], data string) (option.Option[Pipe], string) {
+	match cur {
+	case option.None:
+		(option.None, "none")
+	case option.Some[Pipe]{Value: p}:
+		let code = meminteractivenativeGoPipeWriteCode(p, data)
+		(option.Some[Pipe]{Value: p}, code)
+	}
+}
+
+func meminteractivenativeGoPipeReadStep(cur own option.Option[Pipe]) (option.Option[Pipe], string) {
+	match cur {
+	case option.None:
+		(option.None, "none")
+	case option.Some[Pipe]{Value: p}:
+		let code = meminteractivenativeGoPipeReadCode(p)
+		(option.Some[Pipe]{Value: p}, code)
+	}
+}
+
+func meminteractivenativeGoPipeCloseStep(cur own option.Option[Pipe]) (option.Option[Pipe], string) {
+	match cur {
+	case option.None:
+		(option.None, "none")
+	case option.Some[Pipe]{Value: p}:
+		p.Close()
+		(option.None, "ok")
+	}
+}
+
+func meminteractivenativePurePipeCloseCode(s meminteractivenativeStore, fd int) string {
+	if fd < 0 {
+		return "none"
+	}
+	meminteractivenativePipeClose(s, fd)
+	"ok"
+}
+
+func meminteractivenativeGoCloseRun(cur own option.Option[Running]) {
+	match cur {
+	case option.None:
+	case option.Some[Running] as hit:
+		hit.Value.Close()
+	}
+}
+
+// MemInteractiveDetachAgreesWithGo: each drawn step (start interactive
+// with known, unknown and empty programs, empty and buffered Stdin, and
+// ToCaller, Discard and ToStdout sinks; WriteStdin before and after
+// Detach; CloseStdin; Detach; one-shot TakeStdin/TakeStdout/TakeStderr;
+// pipe write, read when Go would not block, and close; DetachedRun close
+// and IntoDetached) run on the pure store and on Go's public
+// NewMemorySessions gives the same answer, including failure names and
+// reasons, descriptor numbers, buffered bytes, identities and pipe bytes.
+// A fixed preamble prepended to the drawn steps runs the whole lifecycle
+// once (write, detach, take all three pipes, post-detach stdin write into
+// stdout, EOF reads) and then CloseStdin followed by Detach, which must
+// refuse the exited run, so that refusal is always drawn. A final pure
+// check holds that detaching an already detached run is refused.
+law MemInteractiveDetachAgreesWithGo(ops []uint8) {
+	let pure = newMeminteractivenativeStore([]string{"cat", "worker"})
+	let goM = NewMemorySessions([]string{"cat", "worker"})
+	let mut curRun Option[Running] = option.None
+	let mut curDet Option[DetachedRun] = option.None
+	let mut curIn Option[Pipe] = option.None
+	let mut curOut Option[Pipe] = option.None
+	let mut curErr Option[Pipe] = option.None
+	let mut inHeld = false
+	let mut outHeld = false
+	let mut errHeld = false
+	let mut pureRunPid = -1
+	let mut pureDetPid = -1
+	let mut pureInFd = -1
+	let mut pureOutFd = -1
+	let mut pureErrFd = -1
+	let mut ok = true
+	let mut seq = []uint8{uint8(48), uint8(13), uint8(3), uint8(4), uint8(5), uint8(6), uint8(7), uint8(20), uint8(9), uint8(20), uint8(32), uint8(21), uint8(33), uint8(10), uint8(48), uint8(2), uint8(3)}
+	for b in ops {
+		seq = seq.Append(b)
+	}
+	for b in seq {
+		let n = int(b)
+		let kind = n % 12
+		let pick = n / 12
+		if kind == 0 {
+			let (ni0, _) = meminteractivenativeGoPipeCloseStep(curIn)
+			curIn = ni0
+			if pureInFd >= 0 {
+				meminteractivenativePipeClose(pure, pureInFd)
+			}
+			pureInFd = -1
+			inHeld = false
+			let (no0, _) = meminteractivenativeGoPipeCloseStep(curOut)
+			curOut = no0
+			if pureOutFd >= 0 {
+				meminteractivenativePipeClose(pure, pureOutFd)
+			}
+			pureOutFd = -1
+			outHeld = false
+			let (ne0, _) = meminteractivenativeGoPipeCloseStep(curErr)
+			curErr = ne0
+			if pureErrFd >= 0 {
+				meminteractivenativePipeClose(pure, pureErrFd)
+			}
+			pureErrFd = -1
+			errHeld = false
+			if pureDetPid >= 0 {
+				meminteractivenativeCloseDetached(pure, pureDetPid)
+				pureDetPid = -1
+			}
+			let (nd0, _) = meminteractivenativeGoCloseDetachedStep(curDet)
+			curDet = nd0
+			if pureRunPid >= 0 {
+				meminteractivenativeCloseRun(pure, pureRunPid)
+				pureRunPid = -1
+			}
+			meminteractivenativeGoCloseRun(curRun)
+			curRun = option.None
+			let np = pick % 5
+			let name = if np == 0 {
+				""
+			} else if np == 1 {
+				"nosuch"
+			} else if pick%2 == 0 {
+				"cat"
+			} else {
+				"worker"
+			}
+			let stdin = if pick%3 == 0 {
+				"pre"
+			} else {
+				""
+			}
+			let c = if stdin == "" {
+				New(name, []string{})
+			} else {
+				Command{..New(name, []string{}), Stdin: stdin}
+			}
+			let streams = if pick%4 == 0 {
+				Streams{Stdout: ToCaller, Stderr: ToCaller}
+			} else if pick%4 == 1 {
+				Streams{Stdout: ToCaller, Stderr: Discard}
+			} else if pick%4 == 2 {
+				Streams{Stdout: Discard, Stderr: ToCaller}
+			} else {
+				Streams{Stdout: ToStdout, Stderr: ToCaller}
+			}
+			let (ppid, pcode) = meminteractivenativePureStartCode(pure, c, streams)
+			let started = goM.StartInteractive(c, streams) catch {
+			case NotFound as f:
+				if "NotFound|"+f.Name != pcode {
+					ok = false
+					break
+				}
+				continue
+			case Denied as f:
+				if "Denied|"+f.Name != pcode {
+					ok = false
+					break
+				}
+				continue
+			case Failed as f:
+				if "Failed|"+f.Name+"|"+f.Reason != pcode {
+					ok = false
+					break
+				}
+				continue
+			}
+			let pid = started.Pid()
+			curRun = option.Some[Running]{Value: started}
+			pureRunPid = ppid
+			pureDetPid = -1
+			if "ok|\(pid)|\(pid)|\(c.Name)" != pcode {
+				ok = false
+				break
+			}
+		}
+		if kind == 1 {
+			let data = if pick%7 == 0 {
+				""
+			} else {
+				"w\(pick % 5)"
+			}
+			let (nextRun, gc) = meminteractivenativeGoWriteStep(curRun, data)
+			curRun = nextRun
+			let pc = meminteractivenativePureWriteCode(pure, pureRunPid, data)
+			if gc != pc {
+				ok = false
+				break
+			}
+		}
+		if kind == 2 {
+			let (nextRun, gc) = meminteractivenativeGoCloseStdinStep(curRun)
+			curRun = nextRun
+			let pc = meminteractivenativePureCloseStdinCode(pure, pureRunPid)
+			if gc != pc {
+				ok = false
+				break
+			}
+		}
+		if kind == 3 {
+			let (nextRun, nextDet, gc) = meminteractivenativeGoDetachStep(curRun)
+			let (pc, detOK) = meminteractivenativePureDetachStep(pure, pureRunPid)
+			curRun = nextRun
+			curDet = nextDet
+			if detOK {
+				pureDetPid = pureRunPid
+				pureRunPid = -1
+			} else if pureRunPid >= 0 {
+				meminteractivenativeCloseRun(pure, pureRunPid)
+				pureRunPid = -1
+			}
+			if gc != pc {
+				ok = false
+				break
+			}
+		}
+		if kind == 4 && !inHeld {
+			let (nextDet, pipeOpt, gc) = meminteractivenativeGoTakeStdinStep(curDet)
+			let (pc, pfd) = meminteractivenativePureTakeStdinCode(pure, pureDetPid)
+			curDet = nextDet
+			curIn = pipeOpt
+			pureInFd = pfd
+			if pfd >= 0 {
+				inHeld = true
+			}
+			if gc != pc {
+				ok = false
+				break
+			}
+		}
+		if kind == 5 && !outHeld {
+			let (nextDet, pipeOpt, gc) = meminteractivenativeGoTakeStdoutStep(curDet)
+			let (pc, pfd) = meminteractivenativePureTakeStdoutCode(pure, pureDetPid)
+			curDet = nextDet
+			curOut = pipeOpt
+			pureOutFd = pfd
+			if pfd >= 0 {
+				outHeld = true
+			}
+			if gc != pc {
+				ok = false
+				break
+			}
+		}
+		if kind == 6 && !errHeld {
+			let (nextDet, pipeOpt, gc) = meminteractivenativeGoTakeStderrStep(curDet)
+			let (pc, pfd) = meminteractivenativePureTakeStderrCode(pure, pureDetPid)
+			curDet = nextDet
+			curErr = pipeOpt
+			pureErrFd = pfd
+			if pfd >= 0 {
+				errHeld = true
+			}
+			if gc != pc {
+				ok = false
+				break
+			}
+		}
+		if kind == 7 {
+			let data = if pick%7 == 0 {
+				"q"
+			} else if pick%5 == 0 {
+				""
+			} else {
+				"p\(pick % 5)"
+			}
+			let which = pick % 3
+			if which == 0 {
+				let (ni, gc) = meminteractivenativeGoPipeWriteStep(curIn, data)
+				curIn = ni
+				let pc = meminteractivenativePurePipeWriteCode(pure, pureInFd, data)
+				if gc != pc {
+					ok = false
+					break
+				}
+			} else if which == 1 {
+				let (no, gc) = meminteractivenativeGoPipeWriteStep(curOut, data)
+				curOut = no
+				let pc = meminteractivenativePurePipeWriteCode(pure, pureOutFd, data)
+				if gc != pc {
+					ok = false
+					break
+				}
+			} else {
+				let (ne, gc) = meminteractivenativeGoPipeWriteStep(curErr, data)
+				curErr = ne
+				let pc = meminteractivenativePurePipeWriteCode(pure, pureErrFd, data)
+				if gc != pc {
+					ok = false
+					break
+				}
+			}
+		}
+		if kind == 8 {
+			let which = pick % 3
+			if which == 0 {
+				if pureInFd < 0 || meminteractivenativePipeCanRead(pure, pureInFd) {
+					let (ni, gc) = meminteractivenativeGoPipeReadStep(curIn)
+					curIn = ni
+					let pc = meminteractivenativePurePipeReadCode(pure, pureInFd)
+					if gc != pc {
+						ok = false
+						break
+					}
+				}
+			} else if which == 1 {
+				if pureOutFd < 0 || meminteractivenativePipeCanRead(pure, pureOutFd) {
+					let (no, gc) = meminteractivenativeGoPipeReadStep(curOut)
+					curOut = no
+					let pc = meminteractivenativePurePipeReadCode(pure, pureOutFd)
+					if gc != pc {
+						ok = false
+						break
+					}
+				}
+			} else {
+				if pureErrFd < 0 || meminteractivenativePipeCanRead(pure, pureErrFd) {
+					let (ne, gc) = meminteractivenativeGoPipeReadStep(curErr)
+					curErr = ne
+					let pc = meminteractivenativePurePipeReadCode(pure, pureErrFd)
+					if gc != pc {
+						ok = false
+						break
+					}
+				}
+			}
+		}
+		if kind == 9 {
+			let which = pick % 3
+			if which == 0 {
+				let (ni, gc) = meminteractivenativeGoPipeCloseStep(curIn)
+				curIn = ni
+				let pc = meminteractivenativePurePipeCloseCode(pure, pureInFd)
+				pureInFd = -1
+				inHeld = false
+				if gc != pc {
+					ok = false
+					break
+				}
+			} else if which == 1 {
+				let (no, gc) = meminteractivenativeGoPipeCloseStep(curOut)
+				curOut = no
+				let pc = meminteractivenativePurePipeCloseCode(pure, pureOutFd)
+				pureOutFd = -1
+				outHeld = false
+				if gc != pc {
+					ok = false
+					break
+				}
+			} else {
+				let (ne, gc) = meminteractivenativeGoPipeCloseStep(curErr)
+				curErr = ne
+				let pc = meminteractivenativePurePipeCloseCode(pure, pureErrFd)
+				pureErrFd = -1
+				errHeld = false
+				if gc != pc {
+					ok = false
+					break
+				}
+			}
+		}
+		if kind == 10 {
+			let (nd, gc) = meminteractivenativeGoCloseDetachedStep(curDet)
+			curDet = nd
+			let pc = meminteractivenativePureCloseDetachedCode(pure, pureDetPid)
+			pureDetPid = -1
+			if gc != pc {
+				ok = false
+				break
+			}
+		}
+		if kind == 11 {
+			let (nd, gc) = meminteractivenativeGoIntoDetachedStep(curDet)
+			curDet = nd
+			let pc = meminteractivenativePureIntoDetachedCode(pure, pureDetPid)
+			pureDetPid = -1
+			if gc != pc {
+				ok = false
+				break
+			}
+		}
+	}
+	let (ei, _) = meminteractivenativeGoPipeCloseStep(curIn)
+	curIn = ei
+	if pureInFd >= 0 {
+		meminteractivenativePipeClose(pure, pureInFd)
+	}
+	let (eo, _) = meminteractivenativeGoPipeCloseStep(curOut)
+	curOut = eo
+	if pureOutFd >= 0 {
+		meminteractivenativePipeClose(pure, pureOutFd)
+	}
+	let (ee, _) = meminteractivenativeGoPipeCloseStep(curErr)
+	curErr = ee
+	if pureErrFd >= 0 {
+		meminteractivenativePipeClose(pure, pureErrFd)
+	}
+	if pureDetPid >= 0 {
+		meminteractivenativeCloseDetached(pure, pureDetPid)
+	}
+	let (ed, _) = meminteractivenativeGoCloseDetachedStep(curDet)
+	curDet = ed
+	if pureRunPid >= 0 {
+		meminteractivenativeCloseRun(pure, pureRunPid)
+	}
+	meminteractivenativeGoCloseRun(curRun)
+	if !ok {
+		return false
+	}
+	let again = newMeminteractivenativeStore([]string{"cat"})
+	let r = meminteractivenativeStart(again, New("cat", []string{}), Streams{Stdout: ToCaller, Stderr: Discard}) catch {
+	case NotFound, Failed:
+		return false
+	}
+	let _ = meminteractivenativeDetach(again, r.Pid) catch {
+	case Failed:
+		return false
+	}
+	let _ = meminteractivenativeDetach(again, r.Pid) catch {
+	case Failed as f:
+		return f.Name == "cat" && f.Reason == "process has already finished or detached"
+	}
+	false
+}

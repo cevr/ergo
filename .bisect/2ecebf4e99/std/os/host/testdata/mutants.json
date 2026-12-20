@@ -1,0 +1,125 @@
+{
+  "about": "Mutants of std os/host, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "os-host-host-pagesize-statfs-reports-blocks-not-bytes",
+      "origin": "wf10 STD-OS-HOST-PAGESIZE-GETWD-STATFS-HAVE-NATIVE-ROWS r1",
+      "file": "std/os/host/native.ergo",
+      "decl": "scaled",
+      "from": "\t\treturn int64(w * u)\n",
+      "to": "\t\treturn int64(w)\n",
+      "rule": "hostfs.Statfs gives bytes: each block count times the block size (Frsize, else Bsize).",
+      "killers": [
+        "std/os/host:law:StatfsBytesMatchReference"
+      ]
+    },
+    {
+      "name": "os-host-host-pagesize-statfs-wraps-past-maxint64",
+      "origin": "wf10 STD-OS-HOST-PAGESIZE-GETWD-STATFS-HAVE-NATIVE-ROWS r1",
+      "file": "std/os/host/native.ergo",
+      "decl": "scaled",
+      "from": "\tint64(9223372036854775807)\n",
+      "to": "\tint64(bits.Unsigned64(n) * u)\n",
+      "rule": "A product past the largest int64 saturates there, as hostfs.Statfs's check does.",
+      "killers": [
+        "std/os/host:law:StatfsBytesMatchReference"
+      ]
+    },
+    {
+      "name": "os-host-host-pagesize-statfs-failure-drops-errno-text",
+      "origin": "wf10 STD-OS-HOST-PAGESIZE-GETWD-STATFS-HAVE-NATIVE-ROWS r1",
+      "file": "std/os/host/native.ergo",
+      "decl": "statfsOf",
+      "from": "\t\treturn Unavailable{Target: path, Reason: os.ErrnoText(e)}\n",
+      "to": "\t\treturn Unavailable{Target: path, Reason: path}\n",
+      "rule": "A failed statfs is reported with the errno's text, the text of Go's syscall.Errno error.",
+      "killers": [
+        "std/os/host:law:statfsCheck.StatfsHoldsBelowTheCaseFolder"
+      ]
+    },
+    {
+      "name": "os-host-host-pagesize-getfsstat-not-enosys",
+      "origin": "wf10 STD-OS-HOST-PAGESIZE-GETWD-STATFS-HAVE-NATIVE-ROWS r1",
+      "file": "std/os/host/native.ergo",
+      "decl": "getfsstatFailure",
+      "from": "\tUnavailable{Target: \"getfsstat\", Reason: os.ErrnoText(if os.Current().OS == \"darwin\" { 78 } else { 38 })}\n",
+      "to": "\tUnavailable{Target: \"getfsstat\", Reason: os.ErrnoText(if os.Current().OS == \"darwin\" { 78 } else { 2 })}\n",
+      "rule": "Off Darwin hostfs.Getfsstat fails syscall.ENOSYS; the native body fails with its text.",
+      "killers": [
+        "std/os/host:law:statfsCheck.StatfsHoldsBelowTheCaseFolder"
+      ]
+    },
+    {
+      "name": "os-host-host-getfsstat-mount-point-and-device-swapped",
+      "origin": "wf10 STD-OS-HOST-GETFSSTAT-HAS-A-DARWIN-C-ROW r1",
+      "file": "std/os/host/native.ergo",
+      "decl": "mountStatsOf",
+      "from": "\t\t\tMountPoint: texts[j],\n",
+      "to": "\t\t\tMountPoint: deviceID,\n",
+      "rule": "MountPoint is the packed mount point and DeviceID its own packed word: putting the device word in MountPoint loses every mount path. The killer runs on the Mac only: off Darwin getfsstat fails ENOSYS before any entry is packed, so there is no entry to swap.",
+      "killers": [
+        "std/os/host:law:mountCheck.DarwinMountsAgreeWithReference"
+      ]
+    },
+    {
+      "name": "os-host-host-getfsstat-dropped-clamp",
+      "origin": "wf10 STD-OS-HOST-GETFSSTAT-HAS-A-DARWIN-C-ROW r3",
+      "file": "std/os/host/native.ergo",
+      "decl": "mountStatsOf",
+      "from": "\t\tlet free = if info.Free > info.Total { info.Total } else { info.Free }\n",
+      "to": "\t\tlet free = info.Free\n",
+      "rule": "Free is clamped to the total, as hostfs.Getfsstat clamps it. The pure law MountStatsOfShapes feeds free above total on synthetic words, so it kills this mutant on any host; this row is not Mac-only.",
+      "killers": [
+        "std/os/host:law:MountStatsOfShapes"
+      ]
+    },
+    {
+      "name": "host-live-volume-used-wrong",
+      "origin": "ORCH-HOST-TOOLS",
+      "file": "std/os/host/live.ergo",
+      "decl": "statusOf",
+      "from": "\t\t\tUsedBytes:      info.Total - info.Free,",
+      "to": "\t\t\tUsedBytes:      int64(0),",
+      "rule": "Volume.UsedBytes equals TotalBytes - FreeBytes.",
+      "killers": [
+        "std/os/host:law:LiveHostFixture"
+      ]
+    },
+    {
+      "name": "host-live-nonnumeric-proc-entry",
+      "origin": "ORCH-HOST-TOOLS",
+      "file": "std/os/host/live.ergo",
+      "decl": "processesOf",
+      "from": "\t\tif !isAllDigits(name) {",
+      "to": "\t\tif false && !isAllDigits(name) {",
+      "rule": "Processes skips non-PID /proc directory entries.",
+      "killers": [
+        "std/os/host:law:LiveHostFixture"
+      ]
+    },
+    {
+      "name": "fs-mounts-live-volume-used-wrong",
+      "origin": "FS-MOUNTS",
+      "file": "std/os/host/live.ergo",
+      "decl": "probeMountVolume",
+      "from": "\t\tUsedBytes:      info.Total - info.Free,",
+      "to": "\t\tUsedBytes:      int64(0),",
+      "rule": "Host mount Volume computes UsedBytes as TotalBytes - FreeBytes.",
+      "killers": [
+        "std/os/host:law:LiveHostFixture"
+      ]
+    },
+    {
+      "name": "fs-mounts-live-mountforpath-ignores-cwd",
+      "origin": "FS-MOUNTS",
+      "file": "std/os/host/live.ergo",
+      "decl": "mountForPathOf",
+      "from": "\tlet target = if filepath.IsAbs(path) {",
+      "to": "\tlet target = if filepath.IsAbs(path) || path.Len() > 0 {",
+      "rule": "Host.MountForPath resolves relative paths against the active working directory before prefix matching.",
+      "killers": [
+        "std/os/host:law:LiveHostFixture"
+      ]
+    }
+  ]
+}

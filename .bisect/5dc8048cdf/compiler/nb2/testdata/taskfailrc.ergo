@@ -1,0 +1,22 @@
+// taskfailrc: a task whose body can fail with a record holding a
+// string, waited on its success path: Wait reads the failure only on the
+// failure edge, since the runtime writes none on success.
+import task
+
+type Lost { Why string }
+
+func name(k int) string fails Lost {
+	if k == 7 {
+		fail Lost{Why: "seven"}
+	}
+	"p\(k)"
+}
+
+func Main(argc int) string {
+	let a = task.Go() { try name(argc + 3) }
+	let s = a.Wait() catch {
+	case Lost:
+		"lost"
+	}
+	"\(s)\n"
+}

@@ -1,0 +1,303 @@
+import bits
+
+// NatTimeNewTimeline implements std/time's extern newTimeline.
+let NatTimeNewTimeline = uint32(368)
+
+// NativeObjTimeline identifies a time.Timeline native object handle in
+// NativeObjArena.Timelines.
+let NativeObjTimeline = uint64(5)
+
+// NativeObjTimelineAlarms identifies an AlarmClock handle a Timeline.Alarms
+// gives: its Aux is the timeline's index.
+let NativeObjTimelineAlarms = uint64(6)
+
+// nativesTimeCell is one time.Timeline in NativeObjArena.Timelines: its
+// start instant, the time elapsed since it, and each armed sleeper's
+// deadline in nanoseconds since the start.
+type nativesTimeCell {
+	StartSec  int,
+	StartNsec int,
+	Now       int,
+	Deadlines []int,
+}
+
+// nativesTimeNormalise is Go's time.Unix normalisation of sec and nsec:
+// nsec moved into 0..999,999,999, its whole seconds carried into sec.
+func nativesTimeNormalise(sec int64, nsec int64) (int64, int64) {
+	if nsec >= int64(0) && nsec < int64(1000000000) {
+		return (sec, nsec)
+	}
+	let q = nsec / int64(1000000000)
+	let mut s = sec + q
+	let mut n = nsec - q*int64(1000000000)
+	if n < int64(0) {
+		n = n + int64(1000000000)
+		s = s - int64(1)
+	}
+	(s, n)
+}
+
+// nativesTimeDeadline is now + d saturated at int64's top, as stage 0's
+// timelineV.deadline does.
+func nativesTimeDeadline(now int, d int64) int {
+	if d > int64(9223372036854775807)-int64(now) {
+		return int(int64(9223372036854775807))
+	}
+	int(int64(now) + d)
+}
+
+// nativesTimeExpected is the (sec, nsec) a timeline starting at startSec,
+// startNsec reads now nanoseconds later.
+func nativesTimeExpected(startSec int, startNsec int, now int) (int, int) {
+	let q = now / 1000000000
+	let mut n = startNsec + now%1000000000
+	let mut s = startSec + q
+	if n >= 1000000000 {
+		n = n - 1000000000
+		s = s + 1
+	} else if n < 0 {
+		n = n + 1000000000
+		s = s - 1
+	}
+	(s, n)
+}
+
+// nativesTimeNewTimeline makes a Timeline at sec and nsec: stage 0's
+// time.Unix(sec, nsec).UTC() start with no sleeper.
+func nativesTimeNewTimeline(prog mut Program, na mut NativeObjArena, args []Val) (Val, Val, string, uint64) {
+	let sec = if args.Len() > 0 { Int64FromBits(args[0].Data) } else { int64(0) }
+	let nsec = if args.Len() > 1 { Int64FromBits(args[1].Data) } else { int64(0) }
+	let (s, n) = nativesTimeNormalise(sec, nsec)
+	let idx = uint32(na.Timelines.Len())
+	na.Timelines = na.Timelines.Append(nativesTimeCell{
+		StartSec:  int(s),
+		StartNsec: int(n),
+		Now:       int(0),
+		Deadlines: []int{},
+	})
+	let t = findPkgTypeByName(prog, "time", "Timeline", []uint32{})
+	(Val{Tag: TagNativeObj, Type: t, Aux: idx, Data: NativeObjTimeline}, UnitVal(), "", uint64(1))
+}
+
+// nativesTimeRelease drops the receiver and args of one Timeline method call.
+func nativesTimeRelease(prog mut Program, recv Val, args []Val) {
+	ReleaseVal(&prog.Arena, recv)
+	for a in args {
+		ReleaseVal(&prog.Arena, a)
+	}
+}
+
+// nativesTimeTimelineCall runs Read, Wait, Advance, Sleepers or Alarms on
+// a time.Timeline handle: Read gives the start time plus the elapsed time
+// (Mono is the elapsed duration); Wait of a positive d arms a sleeper at
+// now + d, and of zero or less returns at once arming none; Advance of a
+// negative d is a defect, and otherwise moves the time by d and wakes each
+// sleeper whose deadline it reaches (those deadlines <= the new time);
+// Sleepers counts the armed sleepers; Alarms gives a handle on the same
+// timeline. The evaluator runs one task, so Wait arms its deadline and
+// returns: the arm-and-wake half of stage 0's timelineV.Wait.
+func nativesTimeTimelineCall(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, file uint32, node uint32) {
+	let idx = int(recv.Aux)
+	if recv.Tag != TagNativeObj || recv.Data != NativeObjTimeline || idx < 0 || idx >= vm.NativeObjs.Timelines.Len() {
+		nativesTimeRelease(prog, recv, args)
+		setVMFault(vm, CtlDefect, "time.Timeline: invalid receiver", file, node)
+		return
+	}
+	let cell = vm.NativeObjs.Timelines[idx]
+	if methodName == "Read" {
+		let (s, n) = nativesTimeExpected(cell.StartSec, cell.StartNsec, cell.Now)
+		let rt = findPkgTypeByName(prog, "time", "Reading", []uint32{})
+		let rv = MakeRecordVal(&prog.Arena, rt, []Val{
+			MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(s))),
+			MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(n))),
+			MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(cell.Now))),
+		})
+		nativesTimeRelease(prog, recv, args)
+		pushVMVal(vm, rv)
+		return
+	}
+	if methodName == "Wait" {
+		let d = if args.Len() > 0 { Int64FromBits(args[0].Data) } else { int64(0) }
+		if d > int64(0) {
+			let at = nativesTimeDeadline(cell.Now, d)
+			let mut next = cell
+			next.Deadlines = cell.Deadlines.Append(at)
+			vm.NativeObjs.Timelines[idx] = next
+		}
+		nativesTimeRelease(prog, recv, args)
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	if methodName == "Advance" {
+		let d = if args.Len() > 0 { Int64FromBits(args[0].Data) } else { int64(0) }
+		if d < int64(0) {
+			nativesTimeRelease(prog, recv, args)
+			setVMFault(vm, CtlDefect, "time.Manual: Advance by a negative duration", file, node)
+			return
+		}
+		let target = nativesTimeDeadline(cell.Now, d)
+		let mut kept = []int{}
+		for at in cell.Deadlines {
+			if at > target {
+				kept = kept.Append(at)
+			}
+		}
+		let mut next = cell
+		next.Now = target
+		next.Deadlines = kept
+		vm.NativeObjs.Timelines[idx] = next
+		nativesTimeRelease(prog, recv, args)
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	if methodName == "Sleepers" {
+		let count = int64(cell.Deadlines.Len())
+		nativesTimeRelease(prog, recv, args)
+		pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(count)))
+		return
+	}
+	if methodName == "Alarms" {
+		let aux = recv.Aux
+		let ty = findPkgTypeByName(prog, "prelude", "AlarmClock", []uint32{})
+		nativesTimeRelease(prog, recv, args)
+		pushVMVal(vm, Val{Tag: TagNativeObj, Type: ty, Aux: aux, Data: NativeObjTimelineAlarms})
+		return
+	}
+	nativesTimeRelease(prog, recv, args)
+	setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// nativesTimeSeedMask is the SplitMix64 golden-ratio increment.
+let nativesTimeSeedMask uint64 = 0x9e3779b97f4a7c15
+
+// TimelineNativeMatchesItsModel: the evaluator's time.newTimeline gives a
+// Timeline whose Read, Wait, Advance and Sleepers agree with a model over
+// generated waits and advances: the time reads the start instant plus the
+// elapsed time, each positive Wait arms a deadline (zero or less arms
+// none), Advance moves the time by d and retires exactly the deadlines it
+// reaches (at <= now), and Sleepers counts the deadlines still armed; a
+// negative Advance is a defect and Alarms gives a handle.
+// Mutant: eval-time-newtimeline-loses-advance.
+law TimelineNativeMatchesItsModel(seed int, steps int, basis int64) {
+	assert ResolveStdNativeID("time", "newTimeline") == NatTimeNewTimeline
+	assert ResolveStdNativeID("std/time", "newTimeline") == NatTimeNewTimeline
+	assert ResolveStdNativeID("github.com/cevr/ergo/std/time", "newTimeline") == NatTimeNewTimeline
+	let startSec = (basis % int64(2000001)) - int64(1000000)
+	let n = 1 + ((steps%8)+8)%8
+	let mut prog = NewProgram()
+	let mut vm = NewVM(prog, DefaultBudget())
+	let secV = MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(startSec))
+	let nsV = MakeIntVal(prog.Types, TypeInt64, uint64(0))
+	execNativeCall(&prog, &vm, NatTimeNewTimeline, []uint32{}, []Val{secV, nsV}, uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let tl = popVMVal(&vm)
+	if tl.Tag != TagNativeObj {
+		return false
+	}
+	let mut state = bits.Unsigned64(int64(seed)) ^ nativesTimeSeedMask
+	let mut now = int64(0)
+	let mut deadlines = []int64{}
+	for _ in 0..n {
+		state = state*uint64(6364136223846793005) + uint64(1442695040888963407)
+		let pickWait = int((state >> uint64(8)) % uint64(4))
+		let mut d = int64(0)
+		if pickWait == 0 {
+			d = -int64((state >> uint64(16)) % uint64(3))
+		} else {
+			d = int64(1) + int64((state>>uint64(16))%uint64(12))
+		}
+		execDynamicMethodCall(&prog, &vm, tl, "Wait", []Val{MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(d))}, uint32(0), uint32(0), uint32(0))
+		if vm.Ctl != CtlNone {
+			return false
+		}
+		let waited = popVMVal(&vm)
+		if waited.Tag != TagUnit {
+			return false
+		}
+		if d > int64(0) {
+			let at = now + d
+			let mut next = []int64{}
+			let mut placed = false
+			for x in deadlines {
+				if !placed && at <= x {
+					next = next.Append(at)
+					placed = true
+				}
+				next = next.Append(x)
+			}
+			if !placed {
+				next = next.Append(at)
+			}
+			deadlines = next
+		}
+		execDynamicMethodCall(&prog, &vm, tl, "Sleepers", []Val{}, uint32(0), uint32(0), uint32(0))
+		if vm.Ctl != CtlNone {
+			return false
+		}
+		let sleepers = popVMVal(&vm)
+		if sleepers.Tag != TagInt || Int64FromBits(sleepers.Data) != int64(deadlines.Len()) {
+			return false
+		}
+		state = state*uint64(6364136223846793005) + uint64(1442695040888963407)
+		let mut adv = int64(0)
+		if deadlines.Len() > 0 && state%uint64(2) == uint64(0) {
+			adv = deadlines[0] - now
+		} else {
+			adv = int64(1) + int64((state>>uint64(12))%uint64(9))
+		}
+		execDynamicMethodCall(&prog, &vm, tl, "Advance", []Val{MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(adv))}, uint32(0), uint32(0), uint32(0))
+		if vm.Ctl != CtlNone {
+			return false
+		}
+		let advanced = popVMVal(&vm)
+		if advanced.Tag != TagUnit {
+			return false
+		}
+		now = now + adv
+		let mut remain = []int64{}
+		for x in deadlines {
+			if x > now {
+				remain = remain.Append(x)
+			}
+		}
+		deadlines = remain
+		execDynamicMethodCall(&prog, &vm, tl, "Read", []Val{}, uint32(0), uint32(0), uint32(0))
+		if vm.Ctl != CtlNone {
+			return false
+		}
+		let reading = popVMVal(&vm)
+		if reading.Tag != TagRecord || PackLen(prog.Arena, reading) != uint32(3) {
+			return false
+		}
+		let gotSec = ReadPackElem(prog.Arena, reading, uint32(0))
+		let gotNsec = ReadPackElem(prog.Arena, reading, uint32(1))
+		let gotMono = ReadPackElem(prog.Arena, reading, uint32(2))
+		let (expSec, expNsec) = nativesTimeExpected(int(startSec), 0, int(now))
+		if gotSec.Tag != TagInt || gotNsec.Tag != TagInt || gotMono.Tag != TagInt {
+			return false
+		}
+		if Int64FromBits(gotSec.Data) != int64(expSec) || Int64FromBits(gotNsec.Data) != int64(expNsec) || Int64FromBits(gotMono.Data) != now {
+			return false
+		}
+		execDynamicMethodCall(&prog, &vm, tl, "Sleepers", []Val{}, uint32(0), uint32(0), uint32(0))
+		if vm.Ctl != CtlNone {
+			return false
+		}
+		let after = popVMVal(&vm)
+		if after.Tag != TagInt || Int64FromBits(after.Data) != int64(deadlines.Len()) {
+			return false
+		}
+	}
+	execDynamicMethodCall(&prog, &vm, tl, "Alarms", []Val{}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let alarms = popVMVal(&vm)
+	if alarms.Tag != TagNativeObj {
+		return false
+	}
+	execDynamicMethodCall(&prog, &vm, tl, "Advance", []Val{MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(int64(-1)))}, uint32(0), uint32(0), uint32(0))
+	vm.Ctl == CtlDefect
+}

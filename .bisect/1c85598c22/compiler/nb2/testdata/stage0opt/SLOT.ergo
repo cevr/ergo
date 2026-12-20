@@ -1,0 +1,25 @@
+// stage0opt SLOT: a call whose result the caller only matches goes to the
+// callee's slot variant; returns write a slot and a tag, so no union value
+// is boxed (lower/slot.go).
+type Ok { v int }
+
+type Nil {}
+
+type Res = Ok | Nil
+
+func make(k int) Res {
+	if k > 2 { Ok{k} } else { Nil }
+}
+
+func Main(argc int) string {
+	let mut total = 0
+	for i in 0..5 {
+		total = total + (match make(i) {
+		case Ok as o:
+			o.v
+		case Nil:
+			0
+		})
+	}
+	if total == 7 { "ok\n" } else { "FAIL \(total)\n" }
+}

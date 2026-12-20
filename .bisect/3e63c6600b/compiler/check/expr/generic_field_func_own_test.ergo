@@ -1,0 +1,17 @@
+// A generic record's function-typed field keeps the own mark of its
+// parameter when the field's type is resolved and when the record is
+// instantiated: newDetachedRunBody passes closePipe of type
+// own func(p own P) to detachedRunBody[P].closePipe, of type
+// func(p own P), and a function whose parameter is func(p P) is still
+// S108 for that field (pkg.ergo fieldsOf passed env with inSig false, so
+// signature's paramType dropped the written own of a field's function
+// type parameter).
+
+import strings
+
+test GenericFieldFuncTypeKeepsItsOwnParameter {
+	let okSrc = "type Box[P own] { F func(p own P) }\nfunc newBox[P own](f own func(p own P)) Box[P] { Box[P]{F: f} }\n"
+	assert typerDiags(okSrc) == ""
+	let badSrc = "type Box[P own] { F func(p own P) }\nfunc newBox[P own](f own func(p P)) Box[P] { Box[P]{F: f} }\n"
+	assert typerDiags(badSrc) == "\(strings.Index(badSrc, "F: f") + 3) S108 cannot use func(P) as func(own P) in field F: the parameters or results differ"
+}

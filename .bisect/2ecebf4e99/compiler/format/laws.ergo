@@ -1,0 +1,488 @@
+// The formatter's laws. The source laws parse with compiler/syntax and
+// hold vacuously for a source the formatter refuses: the property of
+// internal/selfhostcheck holds the refusals themselves to the Go
+// formatter's. The layout laws are Layouter's, pure, and run on generated
+// command lists.
+
+import bits
+import compiler/syntax
+import dense
+import strings
+
+// ---------------------------------------------------------------- source laws
+
+// IdempotentHolds: the output formats to itself.
+func IdempotentHolds(src string) bool {
+	let out = Source(src, 0) catch {
+	case SyntaxFailure, OutputLimit:
+		return true
+	}
+	let again = Source(out, 0) catch {
+	case SyntaxFailure, OutputLimit:
+		return false
+	}
+	again == out
+}
+
+// ShapeHolds: the output parses to the input's tree, positions and
+// comments aside (syntax.Shape).
+func ShapeHolds(src string) bool {
+	let out = Source(src, 0) catch {
+	case SyntaxFailure, OutputLimit:
+		return true
+	}
+	let before = syntax.Parse(src)
+	let after = syntax.Parse(out)
+	!after.Failed && syntax.Shape(before) == syntax.Shape(after)
+}
+
+// CommentsHold: the output has the input's comments, in order; a line
+// comment's trailing blanks are not part of it.
+func CommentsHold(src string) bool {
+	let out = Source(src, 0) catch {
+	case SyntaxFailure, OutputLimit:
+		return true
+	}
+	let after = syntax.Parse(out)
+	!after.Failed && Comments(syntax.Parse(src)) == Comments(after)
+}
+
+// BoundHolds: a limit at or above the output's size, or not positive,
+// gives the output; a positive limit below it is refused with that limit.
+func BoundHolds(src string) bool {
+	let out = Source(src, 0) catch {
+	case SyntaxFailure, OutputLimit:
+		return true
+	}
+	let size = out.Len()
+	for limit in []int{-1, size, size + 1} {
+		let got = Source(src, limit) catch {
+		case SyntaxFailure, OutputLimit:
+			return false
+		}
+		if got != out {
+			return false
+		}
+	}
+	if size > 1 {
+		// A text from a limit below the size breaks the law.
+		let _ = Source(src, size-1) catch {
+		case OutputLimit as o:
+			return o.Limit == size-1
+		case SyntaxFailure:
+			return false
+		}
+		return false
+	}
+	true
+}
+
+// CheckLaws is "ok\n", or the names of the source laws src breaks, one per
+// line.
+func CheckLaws(src string) string {
+	let mut broken = strings.NewBuilder()
+	if !IdempotentHolds(src) {
+		broken.WriteString("Idempotent\n")
+	}
+	if !ShapeHolds(src) {
+		broken.WriteString("ShapeKept\n")
+	}
+	if !CommentsHold(src) {
+		broken.WriteString("CommentsKept\n")
+	}
+	if !BoundHolds(src) {
+		broken.WriteString("Bounded\n")
+	}
+	if broken.Len() == 0 {
+		return "ok\n"
+	}
+	broken.String()
+}
+
+// Comments are the texts of a parse's comments in order, without carriage
+// returns and a line comment's trailing blanks.
+func Comments(p syntax.Parsed) []string {
+	let src = syntax.SourceOf(p)
+	let cs = syntax.CommentsOf(p)
+	let mut out = []string{}
+	for i in 0..syntax.NumComments(cs) {
+		let c = syntax.CommentAt(cs, i)
+		let text = src[syntax.CommentStart(cs, c):syntax.CommentEnd(cs, c)]
+		out = out.Append(if strings.HasPrefix(text, "//") { strings.TrimRight(text, " \t\r") } else { strings.ReplaceAll(text, "\r", "") })
+	}
+	out
+}
+
+// WrittenFormsRoundTrip: a top-level rewrite law prints as its two
+// blocks joined by ==, a type set's terms keep their ~ and join with |,
+// and a Map's hashing (third type) argument prints, however the source
+// spaces them; every source law holds.
+law WrittenFormsRoundTrip(n int) {
+	let plain = []string{
+		"law Twice(n int) { n + n } == { 2 * n }\n",
+		"type Count { ~int | ~int64 }\n",
+		"type K[T] { ~int | pkg.T, Label() string }\n",
+		"type H { m Map[string, int, Fnv] }\n",
+	}
+	let tight = []string{
+		"law Twice(n int){n+n}=={2*n}\n",
+		"type Count{~int|~int64}\n",
+		"type K[T]{~int|pkg.T,Label() string}\n",
+		"type H{m Map[string,int,Fnv]}\n",
+	}
+	let src = if n%2 == 1 { tight } else { plain }
+	let mut ok = true
+	for i in 0..plain.Len() {
+		let got = Source(src[i], 0) catch { case SyntaxFailure | OutputLimit: return false }
+		if got != plain[i] || CheckLaws(src[i]) != "ok\n" {
+			ok = false
+		}
+	}
+	ok
+}
+
+// LawClausesRoundTrip: a law drawn from n with one of its three clauses
+// (a pin clause of drawn cases, an over clause of a drawn table and source
+// text, or a needs clause), top-level or (a pinned one) a member of an
+// operation type, formats to itself by format.Source and by the canonical
+// form, and its parse holds the drawn values (grammar.md, Declarations 11).
+law LawClausesRoundTrip(n int) {
+	let m = if n < 0 { -(n + 1) } else { n }
+	let form = m % 3
+	let member = form == 0 && m/3%2 == 1
+	let arity = 1 + m/6%3
+	let cases = 1 + m/18%3
+	let mut params = []string{}
+	for j in 0..arity {
+		params = params.Append("a\(j) int")
+	}
+	let mut values = []string{}
+	for i in 0..cases {
+		for j in 0..arity {
+			let v = (m/54+7*i+3*j)%41 - 20
+			values = values.Append(if v < 0 { "-\(-v)" } else { "\(v)" })
+		}
+	}
+	let table = "rows\(m / 54 % 7)"
+	let text = "\"RFC \(m % 9000) §\(m % 7)\""
+	let ind = if member { "\t" } else { "" }
+	let mut head = "law L\(m % 97)"
+	let mut tail = ""
+	if form == 0 {
+		head = head + "(" + strings.Join(params, ", ") + ") { a0 == a0 }"
+		tail = " pin {\n"
+		for i in 0..cases {
+			let tuple = "(" + strings.Join(values[i*arity:(i+1)*arity], ", ") + "),"
+			let note = if (m/162+i)%2 == 1 { " // case \(i)" } else { "" }
+			tail = tail + ind + "\t" + tuple + note + "\n"
+		}
+		tail = tail + ind + "}"
+	} else if form == 1 {
+		head = head + "(v row) over " + table + " source " + text + " { v.ok }"
+	} else {
+		head = head + "() needs gen.Draws { true }"
+	}
+	let src = if member { "type Ops {\n\tGo() int,\n\n\t" + head + tail + ",\n}\n" } else { head + tail + "\n" }
+	let p = syntax.Parse(src)
+	let source = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	let canonical = Canonical(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	!p.Failed && source == src && canonical == src && lawsClausesHeld(p, form, arity, values, table, text)
+}
+
+// lawsClausesHeld reports whether p's one law holds the drawn clause: its
+// pin cases' texts, its over clause's table and source, or its needs
+// clause's capability.
+func lawsClausesHeld(p syntax.Parsed, form int, arity int, values []string, table string, text string) bool {
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, id) != syntax.KLawDecl {
+			continue
+		}
+		let x = syntax.LawDeclOf(p.Tree, id)
+		let pins = syntax.Len(x.Pins)
+		if form == 0 {
+			let mut got = []string{}
+			for c in 0..pins {
+				let t = syntax.TupleExprOf(p.Tree, syntax.Item(p.Tree, x.Pins, c))
+				if syntax.Len(t.Elts) != arity {
+					return false
+				}
+				for j in 0..arity {
+					let e = syntax.Item(p.Tree, t.Elts, j)
+					got = got.Append(syntax.SourceOf(p)[syntax.NodePos(p, e):syntax.NodeEnd(p, e)])
+				}
+			}
+			return x.Pin >= 0 && x.Over < 0 && !some(x.Needs) && got == values
+		}
+		if pins != 0 || x.Pin >= 0 {
+			return false
+		}
+		if form == 1 {
+			return x.Over >= 0 && !some(x.Needs) && lawsText(p, x.Table) == table && lawsText(p, x.Source) == text
+		}
+		return x.Over < 0 && lawsText(p, x.Needs) == "needs gen.Draws"
+	}
+	false
+}
+
+func lawsText(p syntax.Parsed, o dense.Opt[syntax.Node]) string {
+	if !some(o) {
+		return ""
+	}
+	syntax.SourceOf(p)[syntax.NodePos(p, the(o)):syntax.NodeEnd(p, the(o))]
+}
+
+// DocStringsRoundTrip: on a generated source with comments in every
+// placement a doc string can take (genDocSource), format.Source and the
+// canonical form each keep every comment group's text, its kind (a doc
+// string or ordinary), its position (own line or trailing) and its
+// attachment (the declaration it is the Doc of, or none), so no blank line
+// comes between a doc string, its directive lines and its declaration and
+// none that detached one goes; and each output formats to itself.
+law DocStringsRoundTrip(seed int) {
+	let src = genDocSource(seed)
+	docsKept(src, false) && docsKept(src, true)
+}
+
+// docsKept reports that src parses and its format (the canonical one when
+// canon) parses with src's comment groups (docGroups) and formats to
+// itself.
+func docsKept(src string, canon bool) bool {
+	let before = syntax.Parse(src)
+	if before.Failed {
+		return false
+	}
+	let out = formatBy(src, canon) catch { case SyntaxFailure | OutputLimit: return false }
+	let again = formatBy(out, canon) catch { case SyntaxFailure | OutputLimit: return false }
+	let after = syntax.Parse(out)
+	!after.Failed && docGroups(before) == docGroups(after) && again == out
+}
+
+// formatBy is Canonical of src when canon, else Source of it.
+func formatBy(src string, canon bool) string fails SyntaxFailure | OutputLimit {
+	if canon {
+		return try Canonical(src, 0)
+	}
+	try Source(src, 0)
+}
+
+// docGroups describes p's comment groups in order: doc or ordinary
+// (syntax.IsDocGroup), own line or trailing, the declaration whose Doc it
+// is (its kind and its ordinal among the rows that carry a Doc) or none,
+// and its lines with their blanks trimmed.
+func docGroups(p syntax.Parsed) []string {
+	let n = syntax.NumGroups(p)
+	let mut owner = []string{}
+	for _ in 0..n {
+		owner = owner.Append("none")
+	}
+	let mut k = 0
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let (kind, doc) = docOf(syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)))
+		if kind != "" {
+			if doc >= 0 && doc < n {
+				owner[doc] = kind + "#\(k)"
+			}
+			k += 1
+		}
+	}
+	let src = syntax.SourceOf(p)
+	let mut out = []string{}
+	for g in 0..n {
+		let at = syntax.GroupPos(p, g)
+		let mut b = strings.NewBuilder()
+		b.WriteString(if syntax.IsDocGroup(p, g) { "doc " } else { "plain " })
+		b.WriteString(if ownLine(src, at) { "own " } else { "trailing " })
+		b.WriteString(owner[g])
+		for l in strings.Split(src[at:syntax.GroupEnd(p, g)], "\n") {
+			b.WriteString("|" + strings.TrimSpace(l))
+		}
+		out = out.Append(b.String())
+	}
+	out
+}
+
+// docOf is the kind of a row that carries a Doc and its Doc's group, or
+// "" for another row. An import is left out: the canonical form sorts
+// imports.
+func docOf(v syntax.View) (string, int) {
+	match v {
+	case syntax.VarDecl as d:
+		("let", d.Doc)
+	case syntax.TypeDecl as d:
+		("type", d.Doc)
+	case syntax.FuncDecl as d:
+		("func", d.Doc)
+	case syntax.ContextDecl as d:
+		("context", d.Doc)
+	case syntax.TestDecl as d:
+		("test", d.Doc)
+	case syntax.LawDecl as d:
+		("law", d.Doc)
+	case syntax.ContextEntry as d:
+		("entry", d.Doc)
+	case syntax.Field as d:
+		("field", d.Doc)
+	case syntax.MachineEntry as d:
+		("machine", d.Doc)
+	case _:
+		("", -1)
+	}
+}
+
+// ownLine reports offset at first on its line but for blanks.
+func ownLine(src string, at int) bool {
+	let mut i = at
+	for i > 0 && (src[i-1] == ' ' || src[i-1] == '\t') {
+		i -= 1
+	}
+	i == 0 || src[i-1] == '\n'
+}
+
+// docLeads are the comments a generated declaration or member may carry
+// above it.
+let docLeads = []string{
+	"",
+	"/// Doc says.\n",
+	"/// One.\n/// Two.   \n",
+	"/// Doc says.\n// ergo:was Old\n",
+	"/// Doc says.\n// ergo-lint-disable-next-line no-comments\n// ergo:was Old\n",
+	"/// Doc says.\n//\n// ergo:was Old\n",
+	"// Plain says.\n",
+	"//// Four says.\n",
+	"/// Detached.\n\n",
+	"// Plain.\n\n/// Doc says.\n",
+	"/// Doc says.\n\n// Plain.\n",
+	"// Plain.\n/// Doc says.\n",
+	"/* block */ /// Doc says.\n",
+}
+
+// docTrails are the comments a generated line may end with.
+let docTrails = []string{"", "", " /// Trailing.", " // Trailing.", " //// Trailing."}
+
+// genDocSource is a seeded source with comments in every placement a doc
+// string can take: own-line `///` above a declaration or member, exported
+// or not, with directive lines or a bare `//` line between; `//` and
+// `////` groups; a trailing `///` after code, after `{` and after a
+// `;`; a `///` detached by a blank line or at the end; a `/* */` before a
+// `///` on one line; one or two line breaks between declarations.
+func genDocSource(seed int) string {
+	let mut g = programGen{s: bits.Unsigned64(int64(seed))*uint64(2246822519) + uint64(3), b: strings.NewBuilder()}
+	let nd = 1 + g.roll(5)
+	for i in 0..nd {
+		if i > 0 {
+			g.put(if g.roll(2) == 0 { "\n" } else { "\n\n" })
+		}
+		g.put(g.pickOf(docLeads))
+		g.genDocDecl(i)
+	}
+	g.put(g.pickOf([]string{"", "", "\n/// At the end.\n", "\n// Plain end.\n"}))
+	g.b.String()
+}
+
+// genDocDecl writes declaration i and a line break.
+func genDocDecl(g mut programGen, i int) {
+	match g.roll(7) {
+	case 0:
+		g.put("func F\(i)() int { 1 }" + g.pickOf(docTrails) + "\n")
+	case 1:
+		g.put("let X\(i) = 1" + g.pickOf(docTrails) + "\n")
+	case 2:
+		g.put("let X\(i) = 1; /// After a semicolon.\n")
+	case 3:
+		g.put("func F\(i)() int { /// After a brace.\n\t1\n}\n")
+	case 4:
+		g.put("law L\(i)(n int) { n == n }" + g.pickOf(docTrails) + "\n")
+	case 5:
+		g.put("func g\(i)() int { 1 }\n")
+	case _:
+		g.put((if g.roll(2) == 0 { "type T" } else { "type t" }) + "\(i) {\n")
+		for m in 0..1+g.roll(3) {
+			g.put(g.pickOf(docLeads))
+			g.put((if g.roll(2) == 0 { "\tA" } else { "\tb" }) + "\(m) int," + g.pickOf(docTrails) + "\n")
+		}
+		g.put("}\n")
+	}
+}
+
+// ---------------------------------------------------------------- layout laws
+
+// plausible reports a command list whose indentation stays within what a
+// printer asks: a nesting depth, not an arbitrary integer. The layout laws
+// hold vacuously beyond it, where the size of the indentation alone would
+// overflow an int (as Go's formatter would).
+func plausible(commands []Command) bool {
+	let mut depth = 0
+	for c in commands {
+		match c {
+		case Indent as i:
+			depth += i.By
+		case SetIndent as s:
+			depth = s.To
+		case _:
+		}
+		if depth < -1000 || depth > 1000 {
+			return false
+		}
+	}
+	true
+}
+
+// BoundedLayout: with no limit the commands give a text; a positive limit
+// below its size is refused with that limit, and any other limit gives the
+// same text.
+func BoundedLayout(commands []Command, limit int) bool needs Layouter {
+	if !plausible(commands) {
+		return true
+	}
+	let full = Layouter.Render(commands, 0) catch {
+	case OutputLimit:
+		return false
+	}
+	if full.Built != full.Text.Len() {
+		return false
+	}
+	let got = Layouter.Render(commands, limit) catch {
+	case OutputLimit as o:
+		return limit > 0 && full.Text.Len() > limit && o.Limit == limit
+	}
+	!(limit > 0 && full.Text.Len() > limit) && got.Text == full.Text
+}
+
+// CoalescedLayout: a Newline after a Newline changes nothing.
+func CoalescedLayout(commands []Command) bool needs Layouter {
+	if !plausible(commands) {
+		return true
+	}
+	let mut doubled = []Command{}
+	for c in commands {
+		doubled = doubled.Append(c)
+		match c {
+		case Newline:
+			doubled = doubled.Append(Newline)
+		case _:
+		}
+	}
+	let a = Layouter.Render(commands, 0) catch {
+	case OutputLimit:
+		return false
+	}
+	let b = Layouter.Render(doubled, 0) catch {
+	case OutputLimit:
+		return false
+	}
+	a.Text == b.Text
+}
+
+// LinesLayout: a text never starts with a line break, and a text that is
+// not empty ends with one.
+func LinesLayout(commands []Command) bool needs Layouter {
+	if !plausible(commands) {
+		return true
+	}
+	let r = Layouter.Render(commands, 0) catch {
+	case OutputLimit:
+		return false
+	}
+	r.Text == "" || !strings.HasPrefix(r.Text, "\n") && strings.HasSuffix(r.Text, "\n")
+}

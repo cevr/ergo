@@ -1,0 +1,36 @@
+// exfail: a function left by a typed failure its caller catches; the
+// actions capture heap values (a string, a slice, a record) and write a
+// slot of the caller.
+import scope
+
+type Bad { Why string, Parts []string }
+
+type Rec { Name string, Tags []string }
+
+func Main(argc int) string {
+	let mut trail = []string{}
+	let work = func(k int) string fails Bad {
+		let parts = []string{"p\(k)", "q\(k)"}
+		let r = Rec{Name: "r\(k)", Tags: parts.Append("t")}
+		let label = "lab" + "\(k)"
+		scope.OnExit() {
+			trail = trail.Append(label + ":" + r.Name + ":\(r.Tags.Len())")
+		}
+		scope.OnExit() {
+			trail = trail.Append(parts[0])
+		}
+		if k%2 == 1 {
+			fail Bad{Why: label, Parts: parts}
+		}
+		label + "ok"
+	}
+	let mut out = ""
+	for k in 0..4 {
+		let s = work(k + argc) catch {
+		case Bad as b:
+			b.Why + "/\(b.Parts.Len())"
+		}
+		out = out + s + " "
+	}
+	out + "[" + "\(trail.Len())" + "] " + trail[0] + " " + trail[1] + "\n"
+}

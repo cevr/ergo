@@ -1,0 +1,309 @@
+{
+  "about": "compiler/check/summary: canonical cross-package check and lower summaries, digests, verification, rendering, and extraction invariants.",
+  "mutants": [
+    {
+      "name": "pkg-summary-verify-skips-check-digest",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/summary.ergo",
+      "decl": "VerifyAssumptions",
+      "from": "\t\tcase option.Some{Value: got}:\n\t\t\tif got.CheckDigest != expected {\n\t\t\t\treturn CheckDigestMismatch{Path: path, Expected: expected, Actual: got.CheckDigest}\n\t\t\t}",
+      "to": "\t\tcase option.Some{Value: got}:\n\t\t\tif false && got.CheckDigest != expected {\n\t\t\t\treturn CheckDigestMismatch{Path: path, Expected: expected, Actual: got.CheckDigest}\n\t\t\t}",
+      "rule": "VerifyAssumptions refuses any dependency whose CheckDigest disagrees with the header assumption.",
+      "killers": [
+        "compiler/check/summary:SummaryHeaderVerifyRefusesMismatch",
+        "compiler/check/summary:law:HeaderDigestMismatchRefused"
+      ]
+    },
+    {
+      "name": "pkg-summary-verify-skips-lower-digest",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/summary.ergo",
+      "decl": "VerifyAssumptions",
+      "from": "\t\tcase option.Some{Value: got}:\n\t\t\tif got.LowerDigest != expected {\n\t\t\t\treturn LowerDigestMismatch{Path: path, Expected: expected, Actual: got.LowerDigest}\n\t\t\t}",
+      "to": "\t\tcase option.Some{Value: _}:\n\t\t\tif false {\n\t\t\t\treturn MissingImport{Path: path}\n\t\t\t}",
+      "rule": "VerifyAssumptions refuses any dependency whose LowerDigest disagrees with a non-zero lowering assumption.",
+      "killers": [
+        "compiler/check/summary:law:HeaderDigestMismatchRefused"
+      ]
+    },
+    {
+      "name": "pkg-summary-verify-skips-missing-import",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/summary.ergo",
+      "decl": "VerifyAssumptions",
+      "from": "\t\tlet expected = s.Check.ImportCheck[i]\n\t\tmatch findAssumption(sorted, path) {\n\t\tcase option.None:\n\t\t\treturn MissingImport{Path: path}",
+      "to": "\t\tlet expected = s.Check.ImportCheck[i]\n\t\tmatch findAssumption(sorted, path) {\n\t\tcase option.None:\n\t\t\tlet _ = expected",
+      "rule": "VerifyAssumptions refuses when an import recorded in the header has no resolved dependency assumption.",
+      "killers": [
+        "compiler/check/summary:law:HeaderDigestMismatchRefused"
+      ]
+    },
+    {
+      "name": "pkg-summary-object-lookup-ignores-pkg",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/summary.ergo",
+      "decl": "LookupObject",
+      "from": "func LookupObject(s Summary, ref ObjectRef) option.Option[ResolvedDecl] {\n\tif ref.ImportPath != PackagePath(s) {\n\t\treturn option.None\n\t}",
+      "to": "func LookupObject(s Summary, ref ObjectRef) option.Option[ResolvedDecl] {\n\tif false && ref.ImportPath != PackagePath(s) {\n\t\treturn option.None\n\t}",
+      "rule": "Cross-package object lookup scopes resolution by both ImportPath and NamePath.",
+      "killers": [
+        "compiler/check/summary:law:SummaryRoundTrips"
+      ]
+    },
+    {
+      "name": "pkg-summary-type-named-drops-name",
+      "origin": "compiler/check/summary/types",
+      "file": "compiler/check/summary/types.ergo",
+      "decl": "ImportStoreType",
+      "from": "\t\tlet tname = store.TypeNameText(s, store.ArgOf(s, t))\n\t\treturn InternNamed(p, InternSym(syms, org.SelfPath), InternSym(syms, tname))",
+      "to": "\t\treturn InternNamed(p, InternSym(syms, org.SelfPath), InternSym(syms, \"\"))",
+      "rule": "Named local types preserve their canonical TypeNameText rather than colliding on index.",
+      "killers": [
+        "compiler/check/summary:ExtractProgramCoversRichConstructs"
+      ]
+    },
+    {
+      "name": "pkg-summary-row-unsorted",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/types.ergo",
+      "decl": "sortKeyedTypes",
+      "from": "\tslices.SortFunc(items, func(a keyedType, b keyedType) int {\n\t\tstrings.Compare(a.Key, b.Key)\n\t})",
+      "to": "\titems",
+      "rule": "Canonical type rows sort members by canonical key rather than written or pool order.",
+      "killers": [
+        "compiler/check/summary:law:PositionShiftKeepsDigest"
+      ]
+    },
+    {
+      "name": "pkg-summary-codec-skips-check-digest-verify",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/codec.ergo",
+      "decl": "decodeCheckSection",
+      "from": "\tlet gotDigest = digestOfBytes(bytes)\n\tif gotDigest != wantDigest {\n\t\treturn CorruptDigest{Section: \"check\", Expected: wantDigest, Actual: gotDigest}\n\t}",
+      "to": "\tlet gotDigest = digestOfBytes(bytes)\n\tif false && gotDigest != wantDigest {\n\t\treturn CorruptDigest{Section: \"check\", Expected: wantDigest, Actual: gotDigest}\n\t}",
+      "rule": "decodeCheckSection rejects any payload whose SHA-256 checksum disagrees with the header CheckDigest.",
+      "killers": [
+        "compiler/check/summary:law:SummaryRoundTrips"
+      ]
+    },
+    {
+      "name": "pkg-summary-codec-skips-lower-digest-verify",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/codec.ergo",
+      "decl": "decodeLowerSection",
+      "from": "\tlet gotDigest = digestOfBytes(bytes)\n\tif gotDigest != wantDigest {\n\t\treturn CorruptDigest{Section: \"lower\", Expected: wantDigest, Actual: gotDigest}\n\t}",
+      "to": "\tlet gotDigest = digestOfBytes(bytes)\n\tif false && gotDigest != wantDigest {\n\t\treturn CorruptDigest{Section: \"lower\", Expected: wantDigest, Actual: gotDigest}\n\t}",
+      "rule": "decodeLowerSection rejects any payload whose SHA-256 checksum disagrees with the header LowerDigest.",
+      "killers": [
+        "compiler/check/summary:law:SummaryRoundTrips"
+      ]
+    },
+    {
+      "name": "pkg-summary-render-drops-implements",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/render.ergo",
+      "decl": "renderTypeDecl",
+      "from": "\tfor j in cs..ce {\n\t\tstrings.WriteString(sb, \" is \")",
+      "to": "\tfor j in ce..ce {\n\t\tlet _ = cs\n\t\tstrings.WriteString(sb, \" is \")",
+      "rule": "Rendered package interface includes type implements claims deterministically.",
+      "killers": [
+        "compiler/check/summary:ExtractProgramCoversRichConstructs"
+      ]
+    },
+    {
+      "name": "pkg-summary-extract-leaks-unexported",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "isExportedName",
+      "from": "func isExportedName(name string) bool {\n\tif name.Len() == 0 {\n\t\treturn false\n\t}\n\tlet c = name[0]\n\tc >= byte('A') && c <= byte('Z')\n}",
+      "to": "func isExportedName(name string) bool {\n\tname.Len() > 0\n}",
+      "rule": "Unexported declarations and struct fields are omitted from CheckSection and rendered output.",
+      "killers": [
+        "compiler/check/summary:law:PrivateBodyEditKeepsCheckDigest",
+        "compiler/check/summary:ExtractProgramCoversRichConstructs"
+      ]
+    },
+    {
+      "name": "pkg-summary-extract-skips-generic-body",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "appendExportedFunc",
+      "from": "\tif isGeneric {\n\t\tlet (bs, be) = captureNodeStream(&st.sec.Tokens, &st.sec.Syms, p, fd.Body)\n\t\tst.sec.FnBodyTokStarts = st.sec.FnBodyTokStarts.Append(bs)\n\t\tst.sec.FnBodyTokEnds = st.sec.FnBodyTokEnds.Append(be)\n\t} else {",
+      "to": "\tif false && isGeneric {\n\t\tlet (bs, be) = captureNodeStream(&st.sec.Tokens, &st.sec.Syms, p, fd.Body)\n\t\tst.sec.FnBodyTokStarts = st.sec.FnBodyTokStarts.Append(bs)\n\t\tst.sec.FnBodyTokEnds = st.sec.FnBodyTokEnds.Append(be)\n\t} else {",
+      "rule": "Generic function bodies are included in CheckSection as position-free tokens so body edits move CheckDigest.",
+      "killers": [
+        "compiler/check/summary:law:ExportedSigEditMovesCheckDigest"
+      ]
+    },
+    {
+      "name": "pkg-summary-extract-keeps-nongeneric-body",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "appendExportedFunc",
+      "from": "\tif isGeneric {\n\t\tlet (bs, be) = captureNodeStream(&st.sec.Tokens, &st.sec.Syms, p, fd.Body)\n\t\tst.sec.FnBodyTokStarts = st.sec.FnBodyTokStarts.Append(bs)\n\t\tst.sec.FnBodyTokEnds = st.sec.FnBodyTokEnds.Append(be)\n\t} else {",
+      "to": "\tif true {\n\t\tlet (bs, be) = captureNodeStream(&st.sec.Tokens, &st.sec.Syms, p, fd.Body)\n\t\tst.sec.FnBodyTokStarts = st.sec.FnBodyTokStarts.Append(bs)\n\t\tst.sec.FnBodyTokEnds = st.sec.FnBodyTokEnds.Append(be)\n\t} else {",
+      "rule": "Non-generic function bodies are excluded from CheckSection so body edits preserve CheckDigest.",
+      "killers": [
+        "compiler/check/summary:law:PrivateBodyEditKeepsCheckDigest"
+      ]
+    },
+    {
+      "name": "pkg-summary-extract-includes-doc-comments",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "extractDirectives",
+      "from": "\t\tif strings.HasPrefix(l, \"ergo:\") {\n\t\t\tkept = kept.Append(strings.TrimSpace(strings.TrimPrefix(l, \"ergo:\")))\n",
+      "to": "\t\tif l != \"\" {\n\t\t\tkept = kept.Append(l)\n",
+      "rule": "Only the `// ergo:` directive lines enter the summary: doc comments (which DirectivesAbove never reads) and lint lines are excluded from digests so position and comment edits preserve digests.",
+      "killers": [
+        "compiler/check/summary:law:DirectivesExtractAlikeInBothForms",
+        "compiler/check/summary:law:PositionShiftKeepsDigest"
+      ]
+    },
+    {
+      "name": "pkg-summary-decode-drops-extern",
+      "origin": "wf10 CHECK-SELFHOST-CUTOVER-R3 round 5 extern flag",
+      "file": "compiler/check/summary/codec.ergo",
+      "decl": "decodeCheckFuncs",
+      "from": "\tc.FnFlags = try readU32Slice(r)\n\tc.FnTParamStarts = try readU32Slice(r)\n",
+      "to": "\tc.FnFlags = try readU32Slice(r)\n\tfor i in 0..c.FnFlags.Len() {\n\t\tc.FnFlags[i] = c.FnFlags[i] & (FnFlagExtern ^ uint32(4294967295))\n\t}\n\tc.FnTParamStarts = try readU32Slice(r)\n",
+      "rule": "A summary's decode keeps each function's flags, FnFlagExtern included: the body is the host's on any host route.",
+      "killers": [
+        "compiler/check/summary:law:SummaryRoundTrips"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "summary-interface-includes-lower",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/interface.ergo",
+      "decl": "InterfaceDigest",
+      "from": "\tdigestOfBytes(EncodeCheckBytes(Summary{..s, Check: c}))",
+      "to": "\tdigestOfBytes(EncodeLowerBytes(s))",
+      "rule": "InterfaceDigest hashes the CheckSection projection only, never the LowerSection: a body-only edit moves LowerDigest but preserves InterfaceDigest.",
+      "killers": [
+        "compiler/check/summary:law:BodyEditPreservesInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-interface-keeps-nongeneric-body",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/interface.ergo",
+      "decl": "InterfaceDigest",
+      "from": "\t\tif c.FnFlags[i]&FnFlagGeneric == uint32(0) {",
+      "to": "\t\tif false && c.FnFlags[i]&FnFlagGeneric == uint32(0) {",
+      "rule": "InterfaceDigest empties every non-generic function's body token range, so no non-generic body a summary carries can move it.",
+      "killers": [
+        "compiler/check/summary:law:BodyEditPreservesInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-generic-body",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/interface.ergo",
+      "decl": "InterfaceDigest",
+      "from": "\t\tif c.FnFlags[i]&FnFlagGeneric == uint32(0) {",
+      "to": "\t\tif c.FnFlags[i]&FnFlagGeneric != uint32(0) {",
+      "rule": "InterfaceDigest keeps generic body token ranges: an importer instantiates generic bodies, so a generic body edit moves the digest.",
+      "killers": [
+        "compiler/check/summary:law:BodyEditPreservesInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-borrow-modes",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/interface.ergo",
+      "decl": "InterfaceDigest",
+      "from": "\tc.FnBodyTokStarts = starts",
+      "to": "\tc.FnParamModes = []uint8{}\n\tc.FnBodyTokStarts = starts",
+      "rule": "InterfaceDigest includes each parameter's passing mode: own/takes/mut changes are observable at every call site.",
+      "killers": [
+        "compiler/check/summary:BorrowEditMovesInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-refinement-tokens",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "appendRefinementRecord",
+      "from": "\tlet tokEnd = match dense.Unpack(where) {\n\tcase option.Some{Value: w}:\n\t\tlet (_, te) = captureNodeDirect(&st.sec.Tokens, &st.sec.Syms, p, w)\n\t\tte\n\tcase option.None:\n\t\tuint32(st.sec.Tokens.Kinds.Len())\n\t}",
+      "to": "\tlet tokEnd = uint32(st.sec.Tokens.Kinds.Len())",
+      "rule": "Extract captures each refinement's where predicate as position-free tokens: spans alone drop a pattern refinement's pattern.",
+      "killers": [
+        "compiler/check/summary:PatternRefinementEditMovesInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-mapped-assets",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "appendMappedAssets",
+      "from": "\tfor pat in slices.Sort(patterns) {",
+      "to": "\tfor pat in []string{} {",
+      "rule": "Extract records mapped embed patterns in the interface: changing a mapped asset declaration moves the digest.",
+      "killers": [
+        "compiler/check/summary:MappedAssetEditMovesInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-interface-decode-drops-refinement-tokens",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/codec.ergo",
+      "decl": "decodeCheckExtras",
+      "from": "\tc.RefTokStarts = try readU32Slice(r)",
+      "to": "\ttry readU32Slice(r)\n\tc.RefTokStarts = []uint32{uint32(0)}",
+      "rule": "Decode restores each refinement's where token range: the decoded summary keeps the interface it encoded.",
+      "killers": [
+        "compiler/check/summary:DecodedSummaryKeepsTheInterface"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-const-values",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "appendExportedConst",
+      "from": "\tlet (ts, te) = captureNodeStream(&st.sec.Tokens, &st.sec.Syms, p, vs.Value)\n\tlet valStr = match dense.Unpack(vs.Value) {\n\tcase option.Some{Value: vn}:\n\t\tnodeSemExtraText(p, syntax.KindOf(p.Tree, vn), vn)\n\tcase option.None:\n\t\t\"\"\n\t}",
+      "to": "\tlet (ts, te) = (uint32(0), uint32(0))\n\tlet valStr = \"\"",
+      "rule": "Extract captures each exported constant's value tokens and value text: an importer folds the value, so a value edit moves the digest.",
+      "killers": [
+        "compiler/check/summary:ConstValueEditMovesInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-fails-row",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "appendExportedFunc",
+      "from": "\t\tlet failsList = collectRowTypes(st, sigOps[np+1])",
+      "to": "\t\tlet failsList = []uint32{}",
+      "rule": "Extract records each exported function's fails row: an importer handles exactly those failures.",
+      "killers": [
+        "compiler/check/summary:FailsRowEditMovesInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-needs-row",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "appendExportedFunc",
+      "from": "\t\tlet needsList = collectRowTypes(st, sigOps[np+2])",
+      "to": "\t\tlet needsList = []uint32{}",
+      "rule": "Extract records each exported function's needs row: an importer provides exactly those services.",
+      "killers": [
+        "compiler/check/summary:NeedsRowEditMovesInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-interface-drops-infra-claims",
+      "origin": "compiler/check/summary",
+      "file": "compiler/check/summary/extract.ergo",
+      "decl": "appendTypeImplements",
+      "from": "\tlet nc = syntax.Len(td.Implements)",
+      "to": "\tlet nc = 0",
+      "rule": "Extract records type-level implements claims: an importer may use the type at the role.",
+      "killers": [
+        "compiler/check/summary:ClaimEditMovesInterfaceDigest"
+      ]
+    }
+  ]
+}

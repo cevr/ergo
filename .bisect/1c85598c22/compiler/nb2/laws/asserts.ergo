@@ -1,0 +1,721 @@
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/nativert
+import dense
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import exec
+import fs
+import fstest
+import option
+import strconv
+import strings
+
+// AssertStatus classifies one test body's execution under mir-interp.
+type AssertStatus = AssertPass | AssertFail | AssertRefused | AssertDisagree
+
+// AssertPass marks a test body that completed without a failing assert.
+type AssertPass {}
+
+// AssertFail marks a test body that stopped on a failing assert (defect).
+type AssertFail {}
+
+// AssertRefused marks a test body refused by fromcheck or mir-interp.
+type AssertRefused {}
+
+// AssertDisagree marks an internal SSA verification or pre-SSA/SSA mismatch.
+type AssertDisagree {}
+
+// AssertResult is the outcome of running one top-level test body through
+// fromcheck, mir, and interp.Run. Folder is the case's folder, the
+// TestAmbient the runner bound ("" when it gave none), which the runner
+// removed when the case ended.
+type AssertResult {
+	Pkg    string,
+	Name   string,
+	Status AssertStatus,
+	Msg    string,
+	Folder string,
+}
+
+// AssertSummary aggregates outcomes across all selected top-level tests.
+// Judged counts the tests lowered and judged (excluding any skipped by Filter).
+type AssertSummary {
+	Results  []AssertResult,
+	Passed   int,
+	Failed   int,
+	Refused  int,
+	Disagree int,
+	Judged   int,
+}
+
+type assertCandidate {
+	pkg  string,
+	name string,
+}
+
+func selectTests(d expr.Dep, pkgPath string) []assertCandidate {
+	let mut out = []assertCandidate{}
+	for f in d.K.Fns {
+		if !expr.IsOwn(f) || f.SelfArity > 0 {
+			continue
+		}
+		let p = d.K.Parsed[f.File]
+		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KTestDecl {
+			continue
+		}
+		let td = syntax.TestDeclOf(p.Tree, f.Decl)
+		if dense.Unpack(td.Body) == option.None {
+			continue
+		}
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() != 3 {
+			continue
+		}
+		let name = syntax.NameText(p, f.Name)
+		if name == "" {
+			continue
+		}
+		out = out.Append(assertCandidate{pkg: pkgPath, name: name})
+	}
+	out
+}
+
+// assertFailValueText formats an RFail result's escaped failure value
+// (r.V at the entry's r.Fail type) for reporting; "unexpected failure"
+// only when the failure index is out of bounds.
+func assertFailValueText(prog mir.Program, r interp.Result) string {
+	if r.Kind == interp.RFail && r.Fail >= 0 && prog.Entry >= 0 && prog.Entry < prog.Funcs.Len() && r.Fail < prog.Funcs[prog.Entry].Fails.Len() {
+		return FormatVal(prog.Types, prog.Funcs[prog.Entry].Fails[r.Fail], r.V)
+	}
+	"unexpected failure"
+}
+
+func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder string) AssertResult {
+	let prog0 = fromcheck.ProgramOn(pb, c.pkg, c.name) catch {
+	case fromcheck.Refused as rf:
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: rf.Why, Folder: folder}
+	}
+	let (prog, args) = caseAmbient(prog0, folder)
+	let preR = callInterp(prog, args, steps)
+	let ssa = mir.ProgramToSSA(prog)
+	for fi in 0..ssa.Funcs.Len() {
+		let errs = mir.Verify(ssa, fi)
+		if errs.Len() > 0 {
+			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertDisagree, Msg: "ssa verify: " + errs[0], Folder: folder}
+		}
+	}
+	let ssaR = callInterp(ssa, args, steps)
+	let preFail = if preR.Kind == interp.RFail { assertFailValueText(prog, preR) } else { preR.Msg }
+	let ssaFail = if ssaR.Kind == interp.RFail { assertFailValueText(ssa, ssaR) } else { ssaR.Msg }
+	if ssaR.Kind != preR.Kind || ssaFail != preFail {
+		return AssertResult{
+			Pkg:    c.pkg,
+			Name:   c.name,
+			Status: AssertDisagree,
+			Msg:    "ssa differs from pre-ssa: ssa=\(ssaFail) pre=\(preFail)",
+			Folder: folder,
+		}
+	}
+	assertsVerdict(c, prog, preR, folder)
+}
+
+// assertsVerdict is the verdict of test c whose program prog ended with preR.
+func assertsVerdict(c assertCandidate, prog mir.Program, preR interp.Result, folder string) AssertResult {
+	if preR.Kind == interp.RValue {
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertPass, Msg: "", Folder: folder}
+	}
+	if preR.Kind == interp.RDefect {
+		if strings.HasPrefix(preR.Msg, "nb2: ") || strings.HasPrefix(preR.Msg, "nb2 interp: ") || strings.HasPrefix(preR.Msg, "step limit") {
+			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: preR.Msg, Folder: folder}
+		}
+		let msg = if strings.HasPrefix(preR.Msg, "panic: ") {
+			preR.Msg[7:preR.Msg.Len()]
+		} else {
+			preR.Msg
+		}
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: msg, Folder: folder}
+	}
+	if preR.Kind == interp.RFail {
+		let preFail = assertFailValueText(prog, preR)
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unhandled failure: " + preFail, Folder: folder}
+	}
+	AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unexpected failure", Folder: folder}
+}
+
+// RunAsserts runs every zero-argument top-level test body in loaded's target
+// packages through fromcheck, SSA verification, and interp.Run. Each case
+// gets a fresh folder as its TestAmbient (the Go route's TestFolderOpen)
+// under opts.NativeDir, and the runner removes it when the case ends,
+// whatever its outcome.
+func RunAsserts(loaded Loaded, opts Options) AssertSummary needs fs.Files | fs.Writes {
+	let mut targetSet = Map[string, bool]{}
+	for t in loaded.Targets {
+		targetSet = targetSet.Put(t, true)
+	}
+	let rx = lawsCompileFilter(opts.Filter)
+	let mut selected = []assertCandidate{}
+	for dep in loaded.Program.Loaded {
+		if targetSet.Get(dep.Path) == option.None {
+			continue
+		}
+		for c in selectTests(dep, dep.Path) {
+			if !lawsMatchesFilter(rx, c.name, c.name) {
+				continue
+			}
+			selected = selected.Append(c)
+		}
+	}
+	if selected.Len() == 0 {
+		return AssertSummary{
+			Results:  []AssertResult{},
+			Passed:   0,
+			Failed:   0,
+			Refused:  0,
+			Disagree: 0,
+			Judged:   0,
+		}
+	}
+	let mut results = []AssertResult{}
+	let mut passed = 0
+	let mut failed = 0
+	let mut refused = 0
+	let mut disagree = 0
+	let mut judged = 0
+	let mut pb = fromcheck.NewPb(loaded.Program, false)
+	fromcheck.SetRows(&pb, loaded.Rows)
+	for c in selected {
+		let mut folderFailure = ""
+		let folder = caseFolder(opts.NativeDir, results.Len()) catch {
+		case fs.Denied as d:
+			folderFailure = "case folder: denied " + d.Path
+			""
+		case fs.Failed as f:
+			folderFailure = "case folder: failed " + f.Path
+			""
+		}
+		if folderFailure != "" {
+			refused = refused + 1
+			results = results.Append(AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: folderFailure, Folder: ""})
+			continue
+		}
+		judged = judged + 1
+		let r = runOneAssert(&pb, c, opts.StepBudget, folder)
+		if opts.NativeDir != "" && folderEnds(r.Status) {
+			fs.RemoveAll(folder) catch {
+			case fs.Denied:
+			case fs.Failed:
+			}
+		}
+		match r.Status {
+		case AssertPass:
+			passed = passed + 1
+		case AssertFail:
+			failed = failed + 1
+		case AssertRefused:
+			refused = refused + 1
+		case AssertDisagree:
+			disagree = disagree + 1
+		}
+		results = results.Append(r)
+	}
+	AssertSummary{
+		Results:  results,
+		Passed:   passed,
+		Failed:   failed,
+		Refused:  refused,
+		Disagree: disagree,
+		Judged:   judged,
+	}
+}
+
+// folderEnds is whether the runner removes a case's folder when the case
+// ends: every outcome removes it, a failed case's included, so the next
+// case never sees this one's files (runtime.md, Tests 11).
+func folderEnds(s AssertStatus) bool {
+	match s {
+	case AssertFail:
+		true
+	case _:
+		true
+	}
+}
+
+// caseFolder is the case's TestAmbient folder: base/ergo-case-N, made
+// empty here so the case starts with one (the Go route's TestFolderOpen).
+// Without a base the interpreter has no host to make one and the name
+// alone is the folder.
+func caseFolder(base string, n int) string fails fs.Denied | fs.Failed needs fs.Writes {
+	let name = "ergo-case-" + strconv.Itoa(n+1)
+	if base == "" {
+		return name
+	}
+	let path = base + "/" + name
+	try fs.Writes.MkdirAll(path)
+	path
+}
+
+// FormatAssertReport prints each test's outcome in the Go route's harness
+// format ("ok NAME" or "FAIL NAME: MSG"), plus REFUSED / DISAGREE lines.
+func FormatAssertReport(s AssertSummary) string {
+	let mut b = strings.NewBuilder()
+	for r in s.Results {
+		match r.Status {
+		case AssertPass:
+			b.WriteString("ok \(r.Name)\n")
+		case AssertFail:
+			b.WriteString("FAIL \(r.Name): \(r.Msg)\n")
+		case AssertRefused:
+			b.WriteString("REFUSED \(r.Name): \(r.Msg)\n")
+		case AssertDisagree:
+			b.WriteString("DISAGREE \(r.Name): \(r.Msg)\n")
+		}
+	}
+	b.String()
+}
+
+// FailingAssertReportsFailLine: a passing test reports "ok NAME" and a test
+// with a failing assert reports "FAIL NAME: ..." with the assert text.
+law FailingAssertReportsFailLine() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "test Passes {\n\tassert 1 == 1\n}\n\ntest Fails {\n\tassert 1 == 2\n}\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"})
+	} catch {
+	case LoadError:
+		return false
+	}
+	let sum = with context { fs.Files: mem, fs.Writes: mem } {
+		RunAsserts(loaded, DefaultOptions(""))
+	}
+	let rep = FormatAssertReport(sum)
+	if sum.Passed != 1 || sum.Failed != 1 || sum.Refused != 0 || sum.Disagree != 0 {
+		return false
+	}
+	let mut sawPass = false
+	let mut sawFail = false
+	for r in sum.Results {
+		match r.Status {
+		case AssertPass:
+			if r.Name == "Passes" {
+				sawPass = true
+			}
+		case AssertFail:
+			if r.Name == "Fails" && strings.HasPrefix(r.Msg, "assert") && strings.Contains(r.Msg, "1 == 2") {
+				sawFail = true
+			}
+		case AssertRefused | AssertDisagree:
+		}
+	}
+	sawPass && sawFail && strings.Contains(rep, "ok Passes\n") && strings.Contains(rep, "FAIL Fails: assert") && strings.Contains(rep, "1 == 2\n")
+}
+
+// RunAssertsNative is RunAsserts with each test body also compiled
+// natively (emit.Linked over opts.RuntimeObjs) and run in opts.NativeDir
+// (touched for CALL): a body the interpreter passes exits 0 natively, and
+// one the interpreter stops with a report (a failed assert's
+// "assert failed at ...", nativert's ergo_assert_failed; or another
+// defect's "panic: ...") stops natively with exit status 2 and, as its
+// first line on standard error, that report after "panic: ", as the Go
+// route's panic of the assertion. A difference is a disagree; a native
+// refusal keeps the interpreter's result.
+func RunAssertsNative(loaded Loaded, opts Options) AssertSummary needs fs.Files | fs.Writes | exec.Runner {
+	let s = RunAsserts(loaded, opts)
+	let mut out = []AssertResult{}
+	let mut disagree = s.Disagree
+	let mut passed = s.Passed
+	let mut failed = s.Failed
+	for i, r in s.Results {
+		let mut res = r
+		let pass = match r.Status {
+		case AssertPass:
+			1
+		case AssertFail:
+			0
+		case _:
+			-1
+		}
+		if pass >= 0 {
+			let why = assertNative(loaded, r, pass == 1, opts, "assert_\(i)")
+			if why != "" {
+				res = AssertResult{..r, Status: AssertDisagree, Msg: why}
+				disagree = disagree + 1
+				if pass == 1 {
+					passed = passed - 1
+				} else {
+					failed = failed - 1
+				}
+			}
+		}
+		out = out.Append(res)
+	}
+	AssertSummary{..s, Results: out, Passed: passed, Failed: failed, Disagree: disagree}
+}
+
+// assertNative runs test r natively: "" when it ends as the interpreter's
+// run did (pass: exit 0; else exit 2 with "panic: " and r.Msg's report)
+// or when it is refused natively, else the difference. A body that needs
+// the test's ambient gets its case folder afresh: the path the
+// interpreter's run had (r.Folder, so a report naming it reads the same
+// on both routes; opts.NativeDir/TAG.dir without one), made empty before
+// the binary runs and removed when it ends, whatever its outcome
+// (nativeMain binds it).
+func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag string) string needs fs.Files | fs.Writes | exec.Runner {
+	if opts.NativeDir == "" || opts.RuntimeObjs.Len() == 0 {
+		return ""
+	}
+	let prog = fromcheck.Program(trimProgram(loaded, r.Pkg), r.Pkg, r.Name, loaded.Rows) catch {
+	case fromcheck.Refused:
+		return ""
+	}
+	if !ambientEntry(prog) || prog.Funcs[prog.Entry].Fails.Len() != 0 {
+		return ""
+	}
+	let folder = if r.Folder != "" { r.Folder } else { opts.NativeDir + "/" + tag + ".dir" }
+	let image = emit.Linked(nativeMain(prog, folder), opts.RuntimeObjs) catch {
+	case emit.NotEmitted:
+		return ""
+	}
+	fs.Writes.MkdirAll(opts.NativeDir) catch {
+	case fs.Denied | fs.Failed:
+		return ""
+	}
+	let bin = opts.NativeDir + "/" + tag
+	fs.Writes.WriteFileMode(bin, image.Text(), nativeExeMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ""
+	}
+	fs.Writes.MkdirAll(folder) catch {
+	case fs.Denied | fs.Failed:
+		return ""
+	}
+	let mut ran = true
+	let x = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", bin}).WithEnv("PATH", "/usr/bin:/bin")) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		ran = false
+		exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	}
+	fs.RemoveAll(folder) catch {
+	case fs.Denied:
+	case fs.Failed:
+	}
+	if !ran {
+		return ""
+	}
+	let first, _ = strings.CutOrAll(x.Stderr, "\n")
+	if pass {
+		return if x.Status == 0 { "" } else { "native: exit \(x.Status): \(first); interp passed" }
+	}
+	let want = if strings.HasPrefix(r.Msg, "panic: ") { r.Msg } else { "panic: " + r.Msg }
+	// A harness's report runs over lines (gen.Property's shrunk case and
+	// replay command): the run's standard error starts with all of it.
+	if x.Status == 2 && (first == want || strings.HasPrefix(x.Stderr, want+"\n")) {
+		return ""
+	}
+	"native: exit \(x.Status): \(first); interp: \(r.Msg)"
+}
+
+// NativeAssertRunnerBindsAndRemovesCaseFolder: the native runner runs a
+// test body that needs the test's ambient (a with of a context whose
+// header needs TestAmbient) instead of skipping it: its binary links
+// nativeMain's TestAmbient over the C runtime's ergo_testdir_open, its
+// exit is judged against the interpreter's outcome (exit 0 agrees with a
+// pass and disagrees with a failure, a panic the other way round), and
+// the case folder it made is gone when the run ends, whatever its
+// outcome. The run is a Script, so the seed picks the binary's tag and
+// its outcome; the std is the least the body needs (the prelude's
+// TestAmbient and the testdir rows).
+law NativeAssertRunnerBindsAndRemovesCaseFolder(seed int) {
+	let mem = fstest.NewMemory()
+	let prelude = "type TestAmbient {\n\tfolder() TestDirectory,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {\n\tName() string,\n\tcaseFolderOnly(),\n}\n\nfunc TestFolder() string needs TestAmbient { TestAmbient.folder().Name() }\n"
+	let rows = "github.com/cevr/ergo/runtime/v1.TestDirectory\tt\ttestdir\ngithub.com/cevr/ergo/runtime/v1.TestDirectory.Name\tc\tergo_testdir_name\th\tstring\n"
+	let src = "type Folders {\n\tPath() string,\n}\n\ntype Probe { dir string } implements Folders\n\nfunc Path(p Probe) string { p.dir }\n\nfunc newProbe() Probe needs TestAmbient { Probe{dir: TestFolder()} }\n\nlet host = context needs TestAmbient {\n\tFolders: newProbe(),\n}\n\ntest Folder {\n\tlet d = with host {\n\t\tFolders.Path()\n\t}\n\tif d == \"\" {\n\t\tUnreachable(\"no folder\")\n\t}\n}\n"
+	let paths = []string{"/std/builtin.ergo", "/std/prelude.ergo", "/std/native.externs", "/ws/ergo.mod", "/ws/demo/demo.ergo"}
+	let bodies = []string{"", prelude, rows, "module demo\n", src}
+	for d in []string{"/std", "/ws/demo"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "/std", []string{"./demo"})
+	} catch {
+	case LoadError:
+		return false
+	}
+	let dir = "/native"
+	let sum = with context { fs.Files: mem, fs.Writes: mem } {
+		RunAsserts(loaded, DefaultOptions(dir))
+	}
+	if sum.Passed != 1 || sum.Results.Len() != 1 {
+		return false
+	}
+	let r = sum.Results[0]
+	let n = if seed < 0 { -(seed % 1000) } else { seed % 1000 }
+	let tag = "assert_\(n)"
+	let exits = n%2 == 0
+	let res = if exits { exec.Result{Status: 0, Stdout: "", Stderr: ""} } else { exec.Result{Status: 2, Stdout: "", Stderr: "panic: \(r.Msg)\n"} }
+	let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", dir + "/" + tag}).WithEnv("PATH", "/usr/bin:/bin")
+	let mut results = Map[string, exec.Result]{}
+	results[exec.Key(cmd)] = res
+	let opts = Options{..DefaultOptions(dir), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
+	let (asPass, asFail) = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
+		(assertNative(loaded, r, true, opts, tag), assertNative(loaded, r, false, opts, tag))
+	}
+	let mut gone = false
+	mem.Stat(r.Folder) catch {
+	case fs.NotFound:
+		gone = true
+	case fs.Denied | fs.Failed:
+	}
+	gone && r.Folder != "" && (asPass == "") == exits && (asFail == "") != exits
+}
+
+// harnessFixture is a package prop of the shape of std's gen harness
+// (runtime.md, Tests: harnesses): Draws declares the harness Property,
+// which runs the body on cases 1, 8, 15, … (the seed plus 7k, a fixed
+// draw each) and, on the first that fails, shrinks to the least draw
+// that fails and reports it with the site and the replay command.
+let harnessFixture = "type Draws {\n\tDraw(n uint64) uint64,\n\n\ttest Property,\n}\n\ntype Run { Name string, Seed uint64, Site string, Source string }\n\ntype Failed { Message string }\n\ntype fixed { v uint64 } implements Draws\n\nfunc Draw(p fixed, n uint64) uint64 { p.v % n }\n\nfunc IntIn(lo int, hi int) int needs Draws { lo + int(Draws.Draw(uint64(hi-lo+1))) }\n\nfunc Property(run Run, body func() fails Failed needs Draws) fails Failed {\n\tfor k in 0..40 {\n\t\twith context { Draws: fixed{v: run.Seed + uint64(7*k)} } { body() } catch {\n\t\tcase Failed:\n\t\t\treturn Failed{Message: smallest(body) + \" (case \" + caseText(k) + \")\\n\\tat \" + run.Site + \"\\n\\treplay: ergo test \" + run.Source + \" --run \" + run.Name}\n\t\t}\n\t}\n}\n\nfunc smallest(body func() fails Failed needs Draws) string {\n\tfor v in 0..100 {\n\t\twith context { Draws: fixed{v: uint64(v)} } { body() } catch {\n\t\tcase Failed as f:\n\t\t\treturn f.Message + \" shrunk to \" + caseText(v)\n\t\t}\n\t}\n\t\"\"\n}\n\nfunc caseText(k int) string {\n\tif k < 10 {\n\t\treturn \"0123456789\"[k : k+1]\n\t}\n\tcaseText(k/10) + caseText(k%10)\n}\n"
+
+// HarnessedTestDrawsAndShrinksFailure: a test of no parameters whose body
+// draws runs under its capability's harness (runtime.md, Tests:
+// harnesses): fromcheck binds the harnessed capability as the test's
+// parameter and fails a failed assert with the harness's Failed, and the
+// runner calls the harness with the test. A body that holds passes; one
+// whose assert fails on a case is reported as the harness reports it: the
+// assert at its least failing draw (bound itself), the first case that
+// failed, the test's site and the replay command, on the interpreter and
+// in the image the native runner links, whose run agrees with it.
+law HarnessedTestDrawsAndShrinksFailure(bound int where 2 <= bound && bound <= 20) {
+	let mem = fstest.NewMemory()
+	let b = strconv.Itoa(bound)
+	let src = "import demo/prop\n\ntest Holds {\n\tassert prop.IntIn(0, 50) <= 50\n}\n\ntest Fails {\n\tassert prop.IntIn(0, 50) < " + b + "\n}\n"
+	let paths = []string{"/ws/ergo.mod", "/ws/prop/prop.ergo", "/ws/demo/demo.ergo"}
+	let bodies = []string{"module demo\n", harnessFixture, src}
+	for d in []string{"/ws/prop", "/ws/demo"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./..."})
+	} catch {
+	case LoadError:
+		return false
+	}
+	let sum = with context { fs.Files: mem, fs.Writes: mem } {
+		RunAsserts(loaded, DefaultOptions(""))
+	}
+	if sum.Passed != 1 || sum.Failed != 1 || sum.Results.Len() != 2 {
+		return false
+	}
+	// The reference: the first case k whose draw (1 + 7k) % 51 fails.
+	let mut k = 0
+	for (1+7*k)%51 < bound {
+		k = k + 1
+	}
+	let want = "assert failed at demo.ergo:8:2: prop.IntIn(0, 50) < " + b + ": left " + b + ", right " + b + " shrunk to " + b + " (case " + strconv.Itoa(k) + ")\n\tat demo.ergo:7\n\treplay: ergo test demo.ergo --run Fails"
+	let mut ok = true
+	for i, r in sum.Results {
+		let pass = r.Name == "Holds"
+		match r.Status {
+		case AssertPass:
+			ok = ok && pass
+		case AssertFail:
+			ok = ok && !pass && r.Msg == want
+		case AssertRefused | AssertDisagree:
+			ok = false
+		}
+		// The native image links, and its run (exit 0, or exit 2 with the
+		// report on standard error) agrees with the interpreter's.
+		let prog = fromcheck.Program(trimProgram(loaded, r.Pkg), r.Pkg, r.Name, loaded.Rows) catch {
+		case fromcheck.Refused:
+			return false
+		}
+		let _ = emit.Linked(nativeMain(prog, "/native/case"), nativert.PrebuiltLinuxAmd64()) catch {
+		case emit.NotEmitted:
+			return false
+		}
+		let tag = "harness_\(i)"
+		let res = if pass { exec.Result{Status: 0, Stdout: "", Stderr: ""} } else { exec.Result{Status: 2, Stdout: "", Stderr: "panic: " + want + "\n"} }
+		let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", "/native/" + tag}).WithEnv("PATH", "/usr/bin:/bin")
+		let mut results = Map[string, exec.Result]{}
+		results[exec.Key(cmd)] = res
+		let opts = Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
+		let why = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
+			assertNative(loaded, r, pass, opts, tag)
+		}
+		ok = ok && why == ""
+	}
+	ok
+}
+
+// UncaughtTryAndCustomHarnessFailureReportCleanly: a test whose body
+// escapes a try failure (RFail) reports the formatted failure value as
+// "unhandled failure: Boom{Code: N}", not "unexpected failure", and the
+// pre-SSA/SSA comparison sees RFail payloads; a harnessed test whose
+// harness prefixes its report ("seed 1: ...") reports that prefix once,
+// with no "panic: " left on it, on the interpreter and natively.
+law UncaughtTryAndCustomHarnessFailureReportCleanly(code int where -50 <= code && code <= 50) {
+	let mem = fstest.NewMemory()
+	let propSrc = "type Draws {\n\tDraw(n uint64) uint64,\n\n\ttest Property,\n}\n\ntype Run { Name string, Seed uint64, Site string, Source string }\n\ntype Failed { Message string }\n\ntype fixed { v uint64 } implements Draws\n\nfunc Draw(p fixed, n uint64) uint64 { p.v % n }\n\nfunc IntIn(lo int, hi int) int needs Draws { lo + int(Draws.Draw(uint64(hi-lo+1))) }\n\nfunc Property(run Run, body func() fails Failed needs Draws) fails Failed {\n\twith context { Draws: fixed{v: run.Seed} } { body() } catch {\n\tcase Failed as f:\n\t\treturn Failed{Message: \"seed 1: \" + f.Message}\n\t}\n}\n"
+	let src = "import demo/prop\n\ntype Boom { Code int }\n\nfunc failBoom(c int) int fails Boom { fail Boom{Code: c} }\n\ntest EscapesTry {\n\tlet _ = try failBoom(\(code))\n}\n\ntest HarnessFails {\n\tassert prop.IntIn(0, 50) < 0\n}\n"
+	let paths = []string{"/ws/ergo.mod", "/ws/prop/prop.ergo", "/ws/demo/demo.ergo"}
+	let bodies = []string{"module demo\n", propSrc, src}
+	for d in []string{"/ws/prop", "/ws/demo"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./..."})
+	} catch {
+	case LoadError:
+		return false
+	}
+	let sum = with context { fs.Files: mem, fs.Writes: mem } {
+		RunAsserts(loaded, DefaultOptions(""))
+	}
+	if sum.Failed != 2 || sum.Passed != 0 || sum.Refused != 0 || sum.Disagree != 0 || sum.Results.Len() != 2 {
+		return false
+	}
+	let rep = FormatAssertReport(sum)
+	let wantBoom = "unhandled failure: Boom{Code: \(code)}"
+	let mut ok = strings.Contains(rep, "FAIL HarnessFails: seed 1: ") && !strings.Contains(rep, "panic: seed 1:") && !strings.Contains(rep, "FAIL HarnessFails: panic:")
+	for i, r in sum.Results {
+		match r.Status {
+		case AssertFail:
+			if r.Name == "EscapesTry" {
+				ok = ok && r.Msg == wantBoom
+			}
+			if r.Name == "HarnessFails" {
+				ok = ok && strings.HasPrefix(r.Msg, "seed 1: ") && !strings.HasPrefix(r.Msg, "panic: ")
+				let prog = fromcheck.Program(trimProgram(loaded, r.Pkg), r.Pkg, r.Name, loaded.Rows) catch {
+				case fromcheck.Refused:
+					return false
+				}
+				let _ = emit.Linked(nativeMain(prog, "/native/case"), nativert.PrebuiltLinuxAmd64()) catch {
+				case emit.NotEmitted:
+					return false
+				}
+				let tag = "harness_\(i)"
+				let res = exec.Result{Status: 2, Stdout: "", Stderr: "panic: " + r.Msg + "\n"}
+				let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", "/native/" + tag}).WithEnv("PATH", "/usr/bin:/bin")
+				let mut results = Map[string, exec.Result]{}
+				results[exec.Key(cmd)] = res
+				let opts = Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
+				let why = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
+					assertNative(loaded, r, false, opts, tag)
+				}
+				ok = ok && why == ""
+			}
+		case AssertPass | AssertRefused | AssertDisagree:
+			ok = false
+		}
+	}
+	ok
+}
+
+// Explored tests (touched for NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1):
+// a zero-argument test lowered once (PrepareExplore) and run as many times
+// as a search needs, each run under the picks it forces and then a seeded
+// random pick (interp.RunExplored).
+
+// ExploreCase is a test lowered for explored runs: its package and name,
+// its program with its ambient, and its step budget.
+type ExploreCase { Pkg string, Name string, prog mir.Program, args []interp.V, steps int }
+
+// ExploreRefused is a test that cannot be explored, and why.
+type ExploreRefused { Why string }
+
+// ExploredRun is one explored run of a test: its verdict, as RunAsserts
+// gives it, the spawn path picked at each scheduling point, and why a
+// forced pick left the run ("" when none did), and each pick's point
+// (interp.ExplorePoint; touched for NATIVE-VERIFY-EXPLORE-DFS-P2).
+type ExploredRun { Status AssertStatus, Msg string, Picks []string, Diverged string, Points []interp.ExplorePoint }
+
+// ExploreTests is the name of every zero-argument top-level test of the
+// package pkg of prog, in declaration order.
+func ExploreTests(prog load.Program, pkg string) []string {
+	let mut out = []string{}
+	for dep in prog.Loaded {
+		if dep.Path == pkg {
+			for c in selectTests(dep, pkg) {
+				out = out.Append(c.name)
+			}
+		}
+	}
+	out
+}
+
+// PrepareExplore lowers the test name of the package pkg of prog, with
+// externs (std's native.externs text, or ""), for explored runs.
+func PrepareExplore(prog load.Program, pkg string, name string, externs string) ExploreCase fails ExploreRefused {
+	let rows = if externs != "" {
+		fromcheck.Rows(externs) catch {
+		case fromcheck.Refused as r:
+			return ExploreRefused{"native.externs: " + r.Why}
+		}
+	} else {
+		[]nativert.Row{}
+	}
+	let mut pb = fromcheck.NewPb(prog, false)
+	fromcheck.SetRows(&pb, rows)
+	let prog0 = fromcheck.ProgramOn(&pb, pkg, name) catch {
+	case fromcheck.Refused as rf:
+		return ExploreRefused{rf.Why}
+	}
+	let (p, args) = caseAmbient(prog0, "ergo-case-1")
+	ExploreCase{Pkg: pkg, Name: name, prog: p, args: args, steps: DefaultStepBudget}
+}
+
+// Run runs c once: force's spawn paths picked first, then a random pick
+// seeded with seed (the queue's head when seed is 0).
+func Run(c ExploreCase, force []string, seed uint64) ExploredRun {
+	let mut m = interp.New(c.prog, c.steps)
+	let x = interp.RunExplored(&m, c.args, force, seed)
+	if x.Diverged != "" {
+		return ExploredRun{Status: AssertFail, Msg: "the test is not deterministic under the scheduler: " + x.Diverged, Picks: x.Picks, Diverged: x.Diverged, Points: x.Points}
+	}
+	let v = assertsVerdict(assertCandidate{pkg: c.Pkg, name: c.Name}, c.prog, x.R, "")
+	ExploredRun{Status: v.Status, Msg: v.Msg, Picks: x.Picks, Diverged: "", Points: x.Points}
+}

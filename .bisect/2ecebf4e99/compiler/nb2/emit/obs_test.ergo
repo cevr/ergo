@@ -1,0 +1,99 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/fromcheck
+import compiler/objfmt/debug
+import fs
+import fstest
+
+// obsSource is the program ObsTableNamesEveryFunction lowers: a package
+// let (its initializer is a function the lowering makes, from the let's
+// declaration), Spin, and Main calling it. base's declaration is line 5,
+// Spin's line 7 and Main's line 13.
+let obsSource = "func Seed() int {\n\t3\n}\n\nlet base = Seed()\n\nfunc Spin(n int) int {\n\tlet mut x = n + base\n\tx = x + 1\n\tx\n}\n\nfunc Main(argc int) int {\n\tSpin(argc)\n}\n"
+
+// ObsTableNamesEveryFunction: every function symbol of a linked image of a
+// program the checker and fromcheck lower has a .ergo_obs row that
+// compiler/objfmt/debug reads back (the reader compiler/obs resolves a
+// hotspot by), naming the declaration the function was lowered from: its
+// Ergo id, the file and the line the declaration starts at. The
+// expectations are the declarations' own lines -- Spin at 7, Main at 13,
+// the let's initializer at 5 -- so a row written with line 0, a function
+// left out of the table, or a fill that stops recording the position is
+// caught. A package's init aggregate has no declaration: its row keeps the
+// symbol and names the id "init" with an empty file and line.
+law ObsTableNamesEveryFunction() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile("/m/p.ergo", obsSource) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let (r, prog) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		if !r.Checked {
+			return false
+		}
+		let mp = fromcheck.Program(prog, "m", "Main", []nativert.Row{}) catch {
+		case fromcheck.Refused:
+			return false
+		}
+		let image = Linked(mp, [][]byte{}) catch {
+		case NotEmitted:
+			return false
+		}
+		let img = debug.ReadImage(image) catch {
+		case debug.BadTable:
+			return false
+		}
+		let mut seenSpin = false
+		let mut seenBase = false
+		let mut seenInit = false
+		for i in 0..mp.Funcs.Len() {
+			let (d, ok) = debug.DefOf(img.Obs, "nb2.\(i).\(mp.Funcs[i].Name)")
+			if !ok || img.Obs.DefId[int(d)] != mp.Funcs[i].Pos.Def || img.Obs.DefFile[int(d)] != mp.Funcs[i].Pos.File || int(img.Obs.DefLine[int(d)]) != mp.Funcs[i].Pos.Line {
+				return false
+			}
+			if mp.Funcs[i].Name == "m.Spin" {
+				seenSpin = true
+				if int(img.Obs.DefLine[int(d)]) != 7 || img.Obs.DefFile[int(d)] != "p.ergo" {
+					return false
+				}
+			}
+			if mp.Funcs[i].Name == "m.base$init" {
+				seenBase = true
+				if int(img.Obs.DefLine[int(d)]) != 5 {
+					return false
+				}
+			}
+			if mp.Funcs[i].Name == "init" {
+				seenInit = true
+				if img.Obs.DefId[int(d)] != "init" || img.Obs.DefFile[int(d)] != "" || int(img.Obs.DefLine[int(d)]) != 0 {
+					return false
+				}
+			}
+		}
+		if !seenSpin || !seenBase || !seenInit {
+			return false
+		}
+		let (dm, okm) = debug.DefOf(img.Obs, "main")
+		if !okm || img.Obs.DefId[int(dm)] != "m.Main" || int(img.Obs.DefLine[int(dm)]) != 13 {
+			return false
+		}
+		true
+	}
+}

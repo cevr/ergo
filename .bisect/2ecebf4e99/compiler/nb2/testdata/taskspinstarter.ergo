@@ -1,0 +1,14 @@
+// spinstarter: a starter spins until its task has run.
+import sync
+import task
+
+func Main(argc int) int {
+	let r = sync.NewRef[int](0)
+	let t = task.Go() {
+		r.Set(argc + 20)
+		7
+	}
+	for r.Get() == 0 {
+	}
+	r.Get()*10 + t.Wait()
+}

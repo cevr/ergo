@@ -1,0 +1,85 @@
+// llm_recorded: std/llm/recorded's file form and its replay: Digest names
+// a request, Write then Read round trips a cassette the program builds,
+// and a Replay answers the recorded ask (streaming its deltas), the failed
+// ask's failure, the ask one past the recording, and the missing request.
+import llm
+import llm/recorded
+import sync
+
+func request(n int) llm.Request {
+	llm.Request{System: "sys", Messages: []llm.Message{llm.User{"q\(n)"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 8}
+}
+
+func stop(s llm.Stop) string {
+	match s {
+	case llm.Ended:
+		"end"
+	case llm.ToolUse:
+		"tool"
+	case llm.Length:
+		"len"
+	case llm.Blocked:
+		"blocked"
+	}
+}
+
+func turn(t llm.Turn) string {
+	"\(t.Text)/\(t.Calls.Len())/\(stop(t.Stop))/\(t.Usage.Input):\(t.Usage.Output)"
+}
+
+func askLine(p recorded.Replay, r llm.Request) string {
+	let t = p.Generate(r) catch {
+	case llm.Refused as f:
+		return "no:" + f.Reason
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
+		return "other"
+	}
+	"gen:" + turn(t)
+}
+
+func twiceLine(p recorded.Replay, r llm.Request) string {
+	let t = p.Generate(r) catch {
+	case llm.InvalidRequest as f:
+		return if f.Reason == recorded.Diverged(recorded.Digest(r)) { "diverged" } else { "other" }
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidResponse | llm.UnsupportedSchema:
+		return "other"
+	}
+	"gen:" + turn(t)
+}
+
+func badLine() string {
+	let xs = recorded.Read("not json") catch { case recorded.Unreadable as u: return "\(u.Line)/\(u.Reason)" }
+	"read:" + "\(xs.Len())"
+}
+
+func Main(argc int) string {
+	let hello = llm.Turn{Text: "hello", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 2, Output: 3, CacheRead: 0, CacheWrite: 0}}
+	let a = recorded.Exchange{Digest: recorded.Digest(request(1)), Deltas: []llm.Delta{llm.Text{"he"}, llm.Text{"llo"}}, End: recorded.Answered{hello}}
+	let b = recorded.Exchange{Digest: recorded.Digest(request(2)), Deltas: []llm.Delta{}, End: recorded.Failed{llm.Refused{"no"}}}
+	let text = recorded.Write([]recorded.Exchange{a, b})
+	let back = recorded.Read(text) catch { case recorded.Unreadable as u: return "read:\(u.Line)/\(u.Reason)" }
+	let mut out = "n=\(back.Len()):w=\(text.Len())"
+	out = out + ":d=\(recorded.Digest(request(1)) == a.Digest)"
+	out = out + ":one=\(recorded.Digest(request(1)) != recorded.Digest(request(2)))"
+	out = out + ":again=\(recorded.Write(back) == text)"
+	let p = recorded.NewReplay(back)
+	out = out + ":" + askLine(p, request(1))
+	out = out + ":" + askLine(p, request(2))
+	out = out + ":twice=" + twiceLine(p, request(1))
+	let acc = sync.NewRef("")
+	let streamed = recorded.NewReplay(back).StreamEach(request(1), func(d llm.Delta) {
+		acc.Update(func(s string) string {
+			match d {
+			case llm.Text as x:
+				s + x.Text
+			case llm.Reasoning | llm.CallStart | llm.CallArgs | llm.CallEnd:
+				s
+			}
+		})
+	}) catch {
+	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
+		return out + ":stream=refused"
+	}
+	out = out + ":stream=" + acc.Get() + "/" + turn(streamed)
+	out + ":bad=" + badLine() + "\n"
+}

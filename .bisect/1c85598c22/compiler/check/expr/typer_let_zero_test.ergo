@@ -1,0 +1,70 @@
+// An uninitialized let enforces its type's zero value and construction
+// authority (types.md, Zero values 3 and 6), and a range literal bound
+// takes the other bound's type (typer.ergo rangeStmt).
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import strings
+
+// An uninitialized let of a type with no zero value is S108 (Zero
+// values 3): a function type, a union, and a record holding a function
+// field. A let of a foreign record with an unexported field is S114
+// (Zero values 6): its zero value would build a new lib.Q outside lib.
+// Plain zeroable types (basic, slice, defined over a basic, fieldless
+// record, and a foreign defined basic) are accepted uninitialized.
+test UninitializedLetEnforcesZeroValueAndAuthority {
+	let funcSrc = "type FuncT func(n int) int\nfunc g() int { let f FuncT\n\tf(1) }\n"
+	assert typerDiags(funcSrc) == "\(strings.Index(funcSrc, "let f") + 4) S108 let f of type FuncT needs a value: FuncT has no zero value (types.md, Zero values 3)"
+	let unionSrc = "type Some { Value int }\ntype None {}\ntype Opt = Some | None\nfunc h() int { let x Opt\n\t0 }\n"
+	assert typerDiags(unionSrc) == "\(strings.Index(unionSrc, "let x") + 4) S108 let x of type Opt needs a value: Opt has no zero value (types.md, Zero values 3)"
+	let recSrc = "type Payment { Pay func(int) int }\nfunc g() int { let p Payment\n\tp.Pay(1) }\n"
+	assert typerDiags(recSrc) == "\(strings.Index(recSrc, "let p") + 4) S108 let p of type Payment needs a value: Payment has no zero value (types.md, Zero values 3)"
+	let libSrc = "type Q { N int, units int }\nfunc ParseQ(n int) Q { Q{N: n, units: 1} }\ntype Count int\n"
+	let authSrc = "import lib\nfunc f() int { let q lib.Q\n\tq.N }\n"
+	assert typerDiagsLib(libSrc, authSrc) == "\(strings.Index(authSrc, "let q") + 4) S114 let q of type lib.Q needs a value: its zero value builds a new value of lib.Q, and lib.Q has an unexported field, so only package lib builds it; use lib.ParseQ (types.md, Zero values 6)"
+	assert typerDiags("func f() int { let x int\n\tx }\n") == ""
+	assert typerDiags("func f() int { let xs []int\n\tlet _ = xs\n\t0 }\n") == ""
+	assert typerDiags("type Count int\nfunc f() int { let c Count\n\tint(c) }\n") == ""
+	assert typerDiags("type None {}\nfunc f() int { let n None\n\t0 }\n") == ""
+	assert typerDiagsLib(libSrc, "import lib\nfunc f() int { let c lib.Count\n\tint(c) }\n") == ""
+}
+
+// A range whose low bound is a basic literal takes the high bound's
+// type (0..n with n a uint32 or uint64 variable): the literal is typed
+// in the variable's type, and the loop variable has that type, so
+// sink(i) type-checks cleanly; the reverse branch would type 0 as int
+// and refuse the variable in an int context.
+test ForRangeLiteralBoundsTypeCheck {
+	assert typerDiags("func sink(u uint32) {}\nfunc f(n uint32) { for i in 0..n { sink(i) } }\n") == ""
+	assert typerDiags("func sink(u uint64) {}\nfunc f(n uint64) { for i in 0..n { sink(i) } }\n") == ""
+}
+
+// typerDiagsLib is typerDiags on the two-package program libSrc (the
+// package lib) and mainSrc (the package main importing it): each
+// diagnostic "OFFSET CODE MESSAGE", one per line.
+func typerDiagsLib(libSrc string, mainSrc string) string {
+	let libParsed = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut ls = libBound
+	let libK = Load(&ls, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let libIface = types.Interface(ls, []syntax.Parsed{libParsed}, libK.Kinds, libK.Ext, libK.Foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("main", files), []store.Frozen{store.Freeze(ls)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{libIface}), []types.Foreign{}, []types.Iface{libIface}, false)
+	let k = WithDeps(k0, []Dep{Dep{Path: "lib", S: ls, K: libK}})
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}

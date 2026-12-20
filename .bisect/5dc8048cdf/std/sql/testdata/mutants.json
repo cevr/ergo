@@ -1,0 +1,231 @@
+{
+  "about": "Mutants of std sql, each killed by an Ergo law beside the code it changes: the transaction laws in std/sqltest over sqltest.Script's log, and the dialect laws beside Standard.",
+  "mutants": [
+    {
+      "name": "tx1-ended-after-commit",
+      "origin": "wf10 STORES TX1",
+      "file": "std/sql/sql.ergo",
+      "from": "\tended = true\n\ttry conn.Commit()\n",
+      "to": "\ttry conn.Commit()\n\tended = true\n",
+      "rule": "stdlib.md, sql 2: a failed COMMIT ends the transaction; no ROLLBACK follows it (law CommitFailureEndsIt).",
+      "anchor": {
+        "tests": [
+          "std/sqltest:law:CommitFailureEndsIt"
+        ]
+      },
+      "killers": [
+        "std/sqltest:law:CommitFailureEndsIt"
+      ]
+    },
+    {
+      "name": "tx1-exit-rolls-back-the-wrong-way",
+      "origin": "wf10 STORES TX1",
+      "file": "std/sql/sql.ergo",
+      "from": "\t\tif !ended {\n",
+      "to": "\t\tif ended {\n",
+      "rule": "stdlib.md, sql 2: the exit action rolls back unless the commit was reached, on a failure and on a stop (laws CommitsOnce, RollsBackOnFailure, RollsBackOnInterrupt).",
+      "anchor": {
+        "tests": [
+          "std/sqltest:law:CommitsOnce",
+          "std/sqltest:law:RollsBackOnFailure",
+          "std/sqltest:law:RollsBackOnInterrupt"
+        ]
+      },
+      "killers": [
+        "std/sqltest:law:CommitsOnce",
+        "std/sqltest:law:RollsBackOnFailure",
+        "std/sqltest:law:RollsBackOnInterrupt"
+      ]
+    },
+    {
+      "name": "tx1-commit-skipped",
+      "origin": "wf10 STORES TX1",
+      "file": "std/sql/sql.ergo",
+      "from": "\ttry conn.Commit()\n\tv\n",
+      "to": "\tv\n",
+      "rule": "stdlib.md, sql 2: a block that ends normally commits (law CommitsOnce).",
+      "anchor": {
+        "tests": [
+          "std/sqltest:law:CommitsOnce"
+        ]
+      },
+      "killers": [
+        "std/sqltest:law:CommitsOnce"
+      ]
+    },
+    {
+      "name": "tx1-nested-shares-the-outer-conn",
+      "origin": "wf10 STORES TX1",
+      "file": "std/sql/sql.ergo",
+      "from": "\tsavepoint{conn: d.conn, name: name}\n",
+      "to": "\td.conn\n",
+      "rule": "stdlib.md, sql 3: a nested Transaction is a savepoint, whose commit releases it and never commits the outer transaction (laws NestedFailureKeepsTheOuter, NestedCommitReleases).",
+      "anchor": {
+        "tests": [
+          "std/sqltest:law:NestedCommitReleases",
+          "std/sqltest:law:NestedFailureKeepsTheOuter"
+        ]
+      },
+      "killers": [
+        "std/sqltest:law:NestedCommitReleases",
+        "std/sqltest:law:NestedFailureKeepsTheOuter"
+      ]
+    },
+    {
+      "name": "tx1-savepoint-rollback-releases-only",
+      "origin": "wf10 STORES TX1",
+      "file": "std/sql/sql.ergo",
+      "from": "\ts.conn.RollbackTo(s.name) catch {",
+      "to": "\ts.conn.Release(s.name) catch {",
+      "rule": "stdlib.md, sql 3: a nested block that fails goes back to its savepoint (law NestedFailureKeepsTheOuter).",
+      "anchor": {
+        "tests": [
+          "std/sqltest:law:NestedFailureKeepsTheOuter"
+        ]
+      },
+      "killers": [
+        "std/sqltest:law:NestedFailureKeepsTheOuter"
+      ]
+    },
+    {
+      "name": "tx1-savepoint-names-flat",
+      "origin": "wf10 STORES TX1",
+      "file": "std/sql/sql.ergo",
+      "from": "try s.conn.Savepoint(s.name + \"_\" + name)",
+      "to": "try s.conn.Savepoint(name)",
+      "rule": "stdlib.md, sql 3: a savepoint inside a savepoint has a name of its own (law NestedCommitReleases).",
+      "anchor": {
+        "tests": [
+          "std/sqltest:law:NestedCommitReleases"
+        ]
+      },
+      "killers": [
+        "std/sqltest:law:NestedCommitReleases"
+      ]
+    },
+    {
+      "name": "tx1-transaction-binds-no-tx",
+      "origin": "wf10 STORES TX1",
+      "file": "std/sql/sql.ergo",
+      "from": "Tx: held{conn: conn}, DB: inside{conn: conn}",
+      "to": "Tx: held{conn: try DB.Begin()}, DB: inside{conn: conn}",
+      "rule": "stdlib.md, sql 4: Transaction binds Tx for its block to the transaction's own connection, and only there (the plan's StatementOutsideNeedsNoTx; laws CommitsOnce, RollsBackOnFailure, NestedCommitReleases).",
+      "anchor": {
+        "tests": [
+          "std/sqltest:law:CommitsOnce"
+        ]
+      },
+      "killers": [
+        "std/sqltest:law:CommitsOnce"
+      ]
+    },
+    {
+      "name": "tx1-standard-deadlock-code",
+      "origin": "wf10 STORES TX1",
+      "file": "std/sql/dialect.ergo",
+      "from": "\tcase \"40P01\":",
+      "to": "\tcase \"40P02\":",
+      "rule": "stdlib.md, sql 5: Standard reads 40P01 as Deadlock (law StandardReadsSQLState).",
+      "anchor": {
+        "tests": [
+          "std/sql:law:StandardReadsSQLState"
+        ]
+      },
+      "killers": [
+        "std/sql:law:StandardReadsSQLState"
+      ]
+    },
+    {
+      "name": "tx1-standard-other-drops-code",
+      "origin": "wf10 STORES TX1",
+      "file": "std/sql/dialect.ergo",
+      "from": "\t\tOther{Code: e.Code, Message: e.Message}",
+      "to": "\t\tOther{Code: \"\", Message: e.Message}",
+      "rule": "stdlib.md, sql 5: any other code is Other with the code kept (law StandardKeepsTheRest).",
+      "anchor": {
+        "tests": [
+          "std/sql:law:StandardKeepsTheRest"
+        ]
+      },
+      "killers": [
+        "std/sql:law:StandardKeepsTheRest"
+      ]
+    },
+    {
+      "name": "tx1-norows-drops-statement",
+      "origin": "wf10 STORES TX1",
+      "file": "std/sql/rows.ergo",
+      "from": "\t\treturn NoRows{Statement: stmt}",
+      "to": "\t\treturn NoRows{Statement: \"\"}",
+      "rule": "stdlib.md, sql 1: One of no row is NoRows naming its statement (law RowsReadEachRow).",
+      "anchor": {
+        "tests": [
+          "std/sqltest:law:RowsReadEachRow"
+        ]
+      },
+      "killers": [
+        "std/sqltest:law:RowsReadEachRow"
+      ]
+    },
+    {
+      "name": "tx1-column-bound-off-by-one",
+      "origin": "wf10 STORES TX1",
+      "file": "std/sql/rows.ergo",
+      "from": "if i < 0 || i >= r.Values.Len() {",
+      "to": "if i < 0 || i > r.Values.Len() {",
+      "rule": "stdlib.md, sql 1: an At of a column the row does not have is Mismatch, never a crash (law RowsReadEachRow).",
+      "anchor": {
+        "tests": [
+          "std/sqltest:law:RowsReadEachRow"
+        ]
+      },
+      "killers": [
+        "std/sqltest:law:RowsReadEachRow"
+      ]
+    },
+    {
+      "name": "tx1-rows-reads-the-first-only",
+      "origin": "wf10 STORES TX1",
+      "file": "std/sql/rows.ergo",
+      "from": "\tfor r in rows {",
+      "to": "\tfor r in rows[:1] {",
+      "rule": "stdlib.md, sql 1: Rows parses every row (law RowsReadEachRow).",
+      "anchor": {
+        "tests": [
+          "std/sqltest:law:RowsReadEachRow"
+        ]
+      },
+      "killers": [
+        "std/sqltest:law:RowsReadEachRow"
+      ]
+    },
+    {
+      "name": "sql-host-has-rollback-keeps-the-transaction-id",
+      "origin": "wf10 STD-SQL-HOST-HAS-NATIVE-ROWS",
+      "file": "std/sql/hostnative.ergo",
+      "from": "\tlet s = p.held(id, true) catch {",
+      "to": "\tlet s = p.held(id, false) catch {",
+      "rule": "sql-native.md, Transactions 2: Rollback removes the id, so a statement on it after is Closed, as SQLRollback's p.tx(id, true) (law HostRowsAgreeWithGoOnAScriptedEngine).",
+      "anchor": {
+        "tests": [
+          "std/sql:law:HostRowsAgreeWithGoOnAScriptedEngine"
+        ]
+      },
+      "killers": [
+        "std/sql:law:HostRowsAgreeWithGoOnAScriptedEngine"
+      ]
+    },
+    {
+      "name": "seal-sql-tx",
+      "origin": "wf10 SEALING-ROWS",
+      "file": "std/sql/sql.ergo",
+      "decl": "Tx",
+      "from": "type Tx {\n\tbound(),",
+      "to": "type Tx {",
+      "rule": "std sql's Tx, which only Transaction binds, declares a private operation, so no program value stands in for it and fakes a transaction boundary.",
+      "killers": [
+        "fixture:conformance/check/reject/std/sql-tx-is-sealed.ergo"
+      ]
+    }
+  ]
+}

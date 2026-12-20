@@ -1,0 +1,1424 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/store
+import compiler/nativert
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/objfmt
+import compiler/syntax
+import dense
+import maps
+import option
+import slices
+import strings
+
+// TierSummary is the build closure measured on the counted tier, the
+// product: the counted pass's refusals of functions the uncounted emitter
+// takes, a global placement refusal, the whole program's rows (its entry
+// and initialisers, first refusal only, and the counted whole-program
+// emission), the undefined symbols and section sizes of the whole-program
+// counted object, and a real link when nothing stands in its way.
+type TierSummary {
+	Checked   bool,
+	Counted   []Refusal,
+	Globals   []Refusal,
+	Whole     []Refusal,
+	Sized     bool,
+	Undefined []UndefSymbol,
+	Text      int,
+	Data      int,
+	Real      bool,
+	Links     bool,
+	Bytes     int,
+	Entry     string,
+	Hidden    HiddenSummary,
+	// Entry is the entry reach (entryReach): the declarations a build of
+	// the entry needs, by key and by display name; Measured when known.
+	Reach EntryReach,
+	// Inits is the row of the reached packages' initialisers the measured
+	// program does not run: a row of the entry reach only.
+	Inits   []Refusal,
+	Largest []FuncSize,
+}
+
+type countedRow { ref Refusal, inBuild bool }
+
+func emptyTier() TierSummary {
+	TierSummary{Checked: false, Counted: []Refusal{}, Globals: []Refusal{}, Whole: []Refusal{}, Sized: false, Undefined: []UndefSymbol{}, Text: 0, Data: 0, Real: false, Links: false, Bytes: 0, Entry: "", Hidden: emptyHidden(), Largest: []FuncSize{}, Reach: emptyEntryReach(), Inits: []Refusal{}}
+}
+
+// probeCountedOne is f's refusal on the counted tier: f alone with its
+// callees stubbed and a synthetic entry, through rc.Insert and the
+// counted emitter (emit.ObjectRC).
+func probeCountedOne(snap mut mir.Program, f mir.Func) option.Option[Refusal] {
+	let base = buildTrimmedProbe(snap, f)
+	let dummyMain = mir.NewFunc("nb2.probe.main", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let prog = rc.Insert(mir.Program{..base, Funcs: base.Funcs.Append(dummyMain), Entry: base.Funcs.Len()})
+	let _ = emit.ObjectRC(prog, true) catch {
+	case emit.NotEmitted as n:
+		return option.Some{countedRefusal(n)}
+	}
+	option.None
+}
+
+func countedRefusal(n emit.NotEmitted) Refusal {
+	Refusal{Func: n.Func, Stage: "counted", Node: n.Op, Lane: LaneOfEmit(n.Op, n.Why), Why: n.Why}
+}
+
+func declIsExtern(metas []declMeta, metaByKey Map[string, int], dKey string) bool {
+	match metaByKey.Get(dKey) {
+	case option.Some as mi:
+		metas[mi.Value].IsExtern
+	case option.None:
+		false
+	}
+}
+
+// globalsRefusal places p's globals as the emitter's newCtx does
+// (emit.PlaceGlobals) and is its refusal, which newCtx swallows.
+func globalsRefusal(p mir.Program) []Refusal {
+	let mut specs = []emit.GlobalSpec{}
+	for i, g in p.Globals {
+		let gt = p.Types.Types[g]
+		specs = specs.Append(emit.GlobalSpec{Name: "ergo_global_\(i)", Sec: emit.GSecBss, Size: gt.Size, Align: gt.Align, Init: []byte{}, Deps: []int{}, InitFunc: -1})
+	}
+	let mut obj = objfmt.NewObject(objfmt.ArchX86_64)
+	let _ = emit.PlaceGlobals(&obj, specs) catch {
+	case emit.NotEmitted as n:
+		return []Refusal{Refusal{Func: n.Func, Stage: "globals", Node: n.Op, Lane: "E2", Why: n.Why}}
+	}
+	[]Refusal{}
+}
+
+// assembleClosure is the build closure as one program from the bodies
+// the score emitted on both tiers: every slot reached from entry holds
+// its body, a body the front end lowered in place, or a stub calling its
+// missing symbol (signature from its first caller); a slot nothing
+// reaches is an empty stub. It has no initialisers: fromcheck lowers them
+// only on the whole-program path.
+func assembleClosure(snap mut mir.Program, bodies Map[string, mir.Func], entry mir.Func, reach ReachSummary) assembled {
+	let n = snap.Funcs.Len()
+	let mut funcs = []mir.Func{}
+	let mut done = []bool{}
+	for _ in 0..n {
+		funcs = funcs.Append(mir.NewFunc("", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0))
+		done = done.Append(false)
+	}
+	funcs = funcs.Append(entry)
+	let mut queue = []int{n}
+	let mut reached = Map[string, bool]{}
+	let mut stubbed = []string{}
+	let mut qi = 0
+	for qi < queue.Len() {
+		let caller = funcs[queue[qi]]
+		qi = qi + 1
+		let recv = ifaceRecvTypes(caller)
+		for ins in caller.Code {
+			if !(ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) || ins.A < 0 || ins.A >= n || done[ins.A] {
+				continue
+			}
+			done[ins.A] = true
+			let key = snap.Funcs[ins.A].Name
+			let dk, _ = strings.CutOrAll(key, "[")
+			reached = reached.Put(dk, true)
+			match bodies.Get(key) {
+			case option.Some as b:
+				funcs[ins.A] = b.Value
+				queue = queue.Append(ins.A)
+			case option.None:
+				if snap.Funcs[ins.A].Code.Len() > 0 {
+					funcs[ins.A] = snap.Funcs[ins.A]
+					queue = queue.Append(ins.A)
+				} else {
+					let mut st = probeStubFor(snap, caller, ins, recv)
+					st.Code = []mir.Ins{mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: missingSymbol(reach, key)}}.Concat(st.Code)
+					funcs[ins.A] = st
+					stubbed = stubbed.Append(key)
+				}
+			}
+		}
+	}
+	assembled{prog: mir.Program{Types: snap.Types, Funcs: funcs, Strs: snap.Strs, Entry: n, Globals: snap.Globals, Inits: []int{}}, reached: reached, stubbed: stubbed}
+}
+
+// assembled is an assembled closure: its program, the declaration keys
+// it reaches, and the slot keys it stubs (each a refused function whose
+// body, and so whose callees, the program lacks).
+type assembled { prog mir.Program, reached Map[string, bool], stubbed []string }
+
+// wholeTier measures the build closure as one program on the counted
+// tier. The real program (fromcheck.Program: entry and initialisers) is
+// tried first; its refusal is one row, its first only. Without it the
+// score's own bodies are assembled (assembleClosure). Either way rc.Insert
+// and the counted emitter run over it: a refusal is one row, else its
+// object gives the undefined symbols and the sizes; a real program with
+// no refusal, no undefined symbol and no unbound extern is linked.
+func wholeTier(p load.Program, root string, externsText string, snap mut mir.Program, bodies Map[string, mir.Func], before int, reach ReachSummary, globals []Refusal, counted []Refusal, decls Map[string, hiddenDecl]) TierSummary {
+	let mut t = TierSummary{..emptyTier(), Checked: true, Counted: counted, Globals: globals}
+	let at = loadedIndex(p, root)
+	let entryName = if at >= 0 { entryFuncName(p.Loaded[at]) } else { "" }
+	if entryName == "" {
+		t.Whole = []Refusal{Refusal{Func: root, Stage: "whole", Node: "entry", Lane: "MIR", Why: "entry/inits: no main or Main in \(root)"}}
+		return t
+	}
+	let mut prog = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut real = true
+	let rows = fromcheck.Rows(externsText) catch {
+	case fromcheck.Refused as r:
+		real = false
+		t.Whole = t.Whole.Append(Refusal{Func: root + "." + entryName, Stage: "whole", Node: "entry", Lane: LaneOfLower(r.Why), Why: "entry/inits: first refusal only: " + r.Why})
+		[]nativert.Row{}
+	}
+	if real {
+		prog = fromcheck.Program(p, root, entryName, rows) catch {
+		case fromcheck.Refused as r:
+			real = false
+			t.Whole = t.Whole.Append(Refusal{Func: root + "." + entryName, Stage: "whole", Node: "entry", Lane: LaneOfLower(r.Why), Why: "entry/inits: first refusal only: " + r.Why})
+			prog
+		}
+	}
+	if !real {
+		let ek = root + "#\(entryIndex(p.Loaded[at], entryName))"
+		match bodies.Get(ek) {
+		case option.Some as e:
+			let a = assembleClosure(snap, bodies, e.Value, reach)
+			prog = a.prog
+			t.Hidden = hiddenBehind(p, decls, a.reached, a.stubbed)
+			t.Reach = entryReach(p, decls, a.reached.Put(ek, true), a.stubbed, nativeNames(rows))
+			if t.Reach.InitPkgs > 0 {
+				let first = t.Whole[t.Whole.Len()-1]
+				t.Inits = []Refusal{Refusal{Func: first.Func, Stage: "whole", Node: "inits", Lane: first.Lane, Why: "initialisers: the measured program runs none of the \(t.Reach.Lets.Len()) package-let initialisers the entry reach reads, in \(t.Reach.InitPkgs) packages (the whole program refused first)"}}
+			}
+		case option.None:
+			return t
+		}
+	}
+	t.Real = real
+	if real {
+		// fromcheck names a function by its display name (PATH.NAME, an
+		// instance's [...] after it); the reach keys declarations.
+		let mut byName = Map[string, string]{}
+		for k, hd in decls {
+			byName = byName.Put(hd.name, k)
+		}
+		let mut keys = Map[string, bool]{}
+		for f in prog.Funcs {
+			keys = keys.Put(f.Name, true)
+			let dk, _ = strings.CutOrAll(f.Name, "[")
+			match byName.Get(dk) {
+			case option.Some as k:
+				keys = keys.Put(k.Value, true)
+			case option.None:
+			}
+		}
+		t.Reach = entryReach(p, decls, keys, []string{}, nativeNames(rows))
+	}
+	let inserted = rc.Insert(prog)
+	let obj = emit.ObjectRC(inserted, true) catch {
+	case emit.NotEmitted as n:
+		t.Whole = t.Whole.Append(Refusal{..countedRefusal(n), Stage: "whole", Why: "whole program: " + n.Why})
+		return t
+	}
+	let startObj = runtimeStartObject(linkArch) catch {
+	case objfmt.ObjError as o:
+		t.Whole = t.Whole.Append(Refusal{Func: root, Stage: "whole", Node: "object", Lane: "E1", Why: "start object: " + o.Reason})
+		return t
+	}
+	let rt = nativert.PrebuiltLinuxAmd64()
+	let mut laneOf = Map[string, string]{}
+	for key, name in reach.Names {
+		laneOf = laneOf.Put("ergo_missing."+name, lookupOr(reach.Lanes, key, "MIR"))
+	}
+	let mut undefs = []UndefSymbol{}
+	for u in resolveClosureSymbols(startObj, elfUndefSymbols(obj), true, rt) {
+		undefs = undefs.Append(UndefSymbol{..u, Lane: lookupOr(laneOf, u.Symbol, u.Lane)})
+	}
+	t.Undefined = sortUndefs(undefs)
+	let (text, data) = objectSizes(obj)
+	t.Largest = largestFuncs(obj, inserted)
+	t.Sized = true
+	t.Text = text
+	t.Data = data
+	t.Entry = if real && prog.Entry >= 0 && prog.Entry < prog.Funcs.Len() { prog.Funcs[prog.Entry].Name } else { root + "." + entryName }
+	// The real whole program links on its own evidence: it lowered and
+	// emitted whole (no whole row) and its object names no undefined
+	// symbol. Closure rows outside it (exported declarations main never
+	// reaches) are the by-closure line's, not the link's.
+	if real && t.Whole.Len() == 0 && t.Undefined.Len() == 0 {
+		let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{startObj, obj}.Concat(rt), objfmt.DevStartSym) catch {
+		case objfmt.NotLinked as nl:
+			t.Whole = t.Whole.Append(Refusal{Func: root, Stage: "whole", Node: "link", Lane: "E1", Why: "whole program link: " + nl.Op + ": " + nl.Reason})
+			return t
+		}
+		t.Links = true
+		t.Bytes = l.Image.Len()
+	}
+	t
+}
+
+func entryIndex(d expr.Dep, name string) int {
+	for i, f in d.K.Fns {
+		if syntax.NameText(d.K.Parsed[f.File], f.Name) == name {
+			return i
+		}
+	}
+	-1
+}
+
+// objectSizes is the loaded bytes of a relocatable object: its executable
+// sections, and every other allocated section (read-only data, data, bss).
+func objectSizes(obj []byte) (int, int) {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return (0, 0)
+	}
+	let mut text = 0
+	let mut data = 0
+	for i in 0..d.SecSizes.Len() {
+		if (d.SecFlags[i] & objfmt.ShfAlloc) == uint64(0) {
+			continue
+		}
+		if (d.SecFlags[i] & objfmt.ShfExecInstr) != uint64(0) {
+			text = text + int(d.SecSizes[i])
+		} else {
+			data = data + int(d.SecSizes[i])
+		}
+	}
+	(text, data)
+}
+
+// RefusalRows is every refusal row of the build closure on the counted tier:
+// lowering and emission (with the refused callees the closure reaches),
+// the counted pass, global placement and the whole program's rows.
+func RefusalRows(s Scoreboard) []Refusal {
+	s.Refusals.Concat(s.Tier.Counted).Concat(s.Tier.Globals).Concat(s.Tier.Whole)
+}
+
+// ReachRows is the refusal rows of the entry reach: a row of a
+// declaration the entry reaches, and every whole-program and global
+// placement row; all rows when the reach is not measured.
+func ReachRows(s Scoreboard) []Refusal {
+	let mut out = []Refusal{}
+	for r in RefusalRows(s) {
+		if inReach(s, r) {
+			out = out.Append(r)
+		}
+	}
+	out.Concat(s.Tier.Inits)
+}
+
+// nativeRowCount is how many entry-reach rows sit inside the native-route
+// bodies: the build reach follows a bound extern to its row's function,
+// so their refusals are build rows (refused callees) the line counts.
+func nativeRowCount(s Scoreboard) int {
+	let mut names = Map[string, bool]{}
+	for n in s.Tier.Reach.Native {
+		names = names.Put(n, true)
+	}
+	let mut n = 0
+	for x in ReachRows(s) {
+		let dk, _ = strings.CutOrAll(x.Func, "[")
+		if names.Get(dk) != option.None {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// Unsound is whether the entry reach is wrong: the counted link names a
+// symbol outside it, or it holds a function in neither the build closure
+// nor the native-route bodies. The self score then fails.
+func Unsound(s Scoreboard) bool { s.Tier.Reach.Outside.Len() > 0 || unsoundSymbols(s).Len() > 0 }
+
+func inReach(s Scoreboard, r Refusal) bool {
+	if !s.Tier.Reach.Measured || r.Stage == "whole" || r.Stage == "globals" {
+		return true
+	}
+	let dk, _ = strings.CutOrAll(r.Func, "[")
+	s.Tier.Reach.Names.Get(dk) != option.None
+}
+
+// reachUnbound is the externs the entry reach calls that no row binds;
+// the closure's count when the reach is not measured.
+func reachUnbound(s Scoreboard) int {
+	if s.Tier.Reach.Measured { s.Tier.Reach.Unbound } else { s.Reach.ExternsTotal - s.Reach.ExternsBound }
+}
+
+// undefinedCount is the whole-program counted object's undefined symbols
+// when the whole program emitted, else the probe walk's.
+func undefinedCount(s Scoreboard) int {
+	if s.Tier.Sized { s.Tier.Undefined.Len() } else { s.Link.Undefined.Len() }
+}
+
+// Headline is the first line of every self score: the distance to a
+// linked counted self-build.
+func Headline(s Scoreboard) string {
+	let h = s.Tier.Hidden
+	let n = h.Unbound.Len() + h.Refused.Len()
+	let u = if n > 0 { "\(undefinedCount(s)) undefined symbols needed today (lower bound: \(n) more behind \(h.Behind) refused functions)" } else { "\(undefinedCount(s)) undefined symbols" }
+	"to link by entry reach: \(ReachRows(s).Len()) refusals, " + u + ", \(reachUnbound(s)) externs unbound (counted tier)"
+}
+
+// ClosureHeadline is the distance measured over the build closure, every
+// exported declaration a root: the library's debt (each must lower some
+// day), not the compiler's link debt. It stays beside the headline.
+func ClosureHeadline(s Scoreboard) string {
+	"to link by closure: \(RefusalRows(s).Len()) refusals, \(undefinedCount(s)) undefined symbols, \(s.Reach.ExternsTotal - s.Reach.ExternsBound) externs unbound (counted tier)"
+}
+
+// ReachLine names the change of measure: how much of the closure the
+// entry reach holds, what falls outside it, and whether the counted link
+// names a symbol outside it (the reach would then be wrong).
+func ReachLine(s Scoreboard) string {
+	let r = s.Tier.Reach
+	if !r.Measured {
+		return "self build: entry reach not measured (no whole program)"
+	}
+	let outRows = RefusalRows(s).Len() - (ReachRows(s).Len() - s.Tier.Inits.Len())
+	let outExt = s.Reach.ExternsTotal - s.Reach.ExternsBound - r.Unbound
+	let mut line = "self build: entry reach \(r.InClosure) of \(s.Total) closure declarations; \(outRows) refusal rows and \(outExt) externs outside it"
+	if r.Native.Len() > 0 {
+		line = line + "; \(r.Native.Len()) native-route bodies outside the closure (native.externs rows and their callees; \(nativeRowCount(s)) refusal rows inside them, counted above)"
+	}
+	if r.Outside.Len() > 0 {
+		line = line + "; UNSOUND: \(r.Outside.Len()) reached functions outside the closure and the native-route bodies (" + strings.Join(r.Outside, ", ") + ")"
+	}
+	let unsound = unsoundSymbols(s)
+	if unsound.Len() > 0 {
+		line = line + "; UNSOUND: the link names \(unsound.Len()) symbols outside it (" + strings.Join(unsound, ", ") + ")"
+	}
+	line
+}
+
+// unsoundSymbols is each undefined symbol of the counted whole-program
+// link that names a declaration outside the entry reach (ergo_missing.<name>
+// whose name the reach lacks); runtime symbols name no declaration.
+func unsoundSymbols(s Scoreboard) []string {
+	let mut out = []string{}
+	if !s.Tier.Reach.Measured {
+		return out
+	}
+	for u in s.Tier.Undefined {
+		if strings.HasPrefix(u.Symbol, "ergo_missing.") {
+			let name, _ = strings.CutOrAll(u.Symbol[13:u.Symbol.Len()], "[")
+			if s.Tier.Reach.Names.Get(name) == option.None {
+				out = out.Append(u.Symbol)
+			}
+		}
+	}
+	out
+}
+
+// CountedLine counts the functions the counted tier refuses that the
+// uncounted emitter takes.
+func CountedLine(s Scoreboard) string {
+	"self build: counted tier refuses \(s.Tier.Counted.Len()) functions the uncounted emitter takes"
+}
+
+// SizeLine is the whole-program counted object's text and data against
+// the 2 GiB a 32-bit PC-relative relocation reaches.
+func SizeLine(s Scoreboard) string {
+	if !s.Tier.Sized {
+		return "self build: text and data not measured (no whole-program counted object)"
+	}
+	"self build: text \(s.Tier.Text) bytes, data \(s.Tier.Data) bytes, of 2 GiB"
+}
+
+// LastLine is the last line of every self score: "links yes" only from a
+// real whole-program counted link, else which of R, U, E is not 0.
+func LastLine(s Scoreboard) string {
+	if s.Tier.Links {
+		return "links yes: \(s.Tier.Bytes) bytes, entry \(s.Tier.Entry)"
+	}
+	let mut why = []string{}
+	let r = ReachRows(s).Len()
+	let u = undefinedCount(s)
+	let e = reachUnbound(s)
+	if r > 0 {
+		why = why.Append("R = \(r)")
+	}
+	if u > 0 {
+		why = why.Append("U = \(u)")
+	}
+	if e > 0 {
+		why = why.Append("E = \(e)")
+	}
+	if why.Len() == 0 {
+		why = why.Append("no real whole program")
+	}
+	"links no: " + strings.Join(why, ", ")
+}
+
+func writeRows(out mut strings.Builder, s Scoreboard) {
+	let rows = ReachRows(s)
+	out.WriteString("\n## Entry-reach refusal rows, counted tier (\(rows.Len()))\n\n")
+	for r in rows {
+		out.WriteString("- \(r.Stage): " + FormatRefusal(r) + "\n")
+	}
+	let mut outside = []Refusal{}
+	for r in RefusalRows(s) {
+		if !inReach(s, r) {
+			outside = outside.Append(r)
+		}
+	}
+	out.WriteString("\n## Outside the entry reach, still in the by-closure line (\(outside.Len()))\n\n")
+	for r in outside {
+		out.WriteString("- \(r.Stage): " + FormatRefusal(r) + "\n")
+	}
+}
+
+// HiddenSummary is what the refused functions of the assembled whole
+// program reach that the program does not: a refused function has no
+// body there, so its callees are never walked. It walks the checker's
+// call facts (calls and generic calls, by the enclosing function of each
+// typed call node) from each refused function, through every callee the
+// program lacks: Unbound and Refused are the symbols that would be
+// undefined once those bodies lower, Bound and Bodies the rest.
+type HiddenSummary {
+	Checked bool,
+	Behind  int,
+	Refused []string,
+	Unbound []string,
+	Bound   int,
+	Bodies  int,
+}
+
+func emptyHidden() HiddenSummary {
+	HiddenSummary{Checked: false, Behind: 0, Refused: []string{}, Unbound: []string{}, Bound: 0, Bodies: 0}
+}
+
+// hiddenDecl is one declaration for the hidden walk: its display name,
+// whether this road lowers it (an extern: binds it), whether an extern.
+type hiddenDecl { name string, lowered bool, isExt bool, inBuild bool, generic bool }
+
+func hiddenDecls(metas []declMeta, outcomes []fnOutcome) Map[string, hiddenDecl] {
+	let mut m = Map[string, hiddenDecl]{}
+	for oi, o in outcomes {
+		let md = metas[oi]
+		if !(md.IsFunc || md.IsExtern) {
+			continue
+		}
+		m = m.Put(md.Pkg+"#\(md.Fi)", hiddenDecl{name: md.Pkg + "." + md.Name, lowered: md.IsGeneric || o.Lowered, isExt: md.IsExtern, inBuild: md.InBuild && !md.IsGeneric, generic: md.IsGeneric})
+	}
+	m
+}
+
+func hiddenBehind(p load.Program, decls Map[string, hiddenDecl], reached Map[string, bool], stubbed []string) HiddenSummary {
+	let mut h = HiddenSummary{..emptyHidden(), Checked: true}
+	let mut seen = Map[string, bool]{}
+	let mut queue = []string{}
+	for s in stubbed {
+		let k, _ = strings.CutOrAll(s, "[")
+		if seen.Get(k) == option.None {
+			seen = seen.Put(k, true)
+			queue = queue.Append(k)
+		}
+	}
+	h.Behind = stubbed.Len()
+	let mut cache = Map[int, Map[int, []string]]{}
+	let mut qi = 0
+	for qi < queue.Len() {
+		let key = queue[qi]
+		qi = qi + 1
+		let hash = strings.LastIndex(key, "#")
+		if hash < 0 {
+			continue
+		}
+		let at = loadedIndex(p, key[0:hash])
+		let fi = digitsOf(key[hash+1 : key.Len()])
+		if at < 0 || fi < 0 {
+			continue
+		}
+		let calls = match cache.Get(at) {
+		case option.Some as c:
+			lookupCalls(c.Value, fi)
+		case option.None:
+			let fresh = callsOf(p, at)
+			cache = cache.Put(at, fresh)
+			lookupCalls(fresh, fi)
+		}
+		for ck in calls {
+			if seen.Get(ck) != option.None || reached.Get(ck) != option.None {
+				continue
+			}
+			seen = seen.Put(ck, true)
+			match decls.Get(ck) {
+			case option.Some as hd:
+				if hd.Value.isExt {
+					if hd.Value.lowered {
+						h.Bound = h.Bound + 1
+					} else {
+						h.Unbound = h.Unbound.Append(hd.Value.name)
+					}
+					continue
+				}
+				if hd.Value.lowered {
+					h.Bodies = h.Bodies + 1
+				} else {
+					h.Refused = h.Refused.Append(hd.Value.name)
+				}
+			case option.None:
+				h.Bodies = h.Bodies + 1
+			}
+			queue = queue.Append(ck)
+		}
+	}
+	h
+}
+
+func lookupCalls(m Map[int, []string], fi int) []string {
+	match m.Get(fi) {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		[]string{}
+	}
+}
+
+// callsOf is each function's callees in the package at p.Loaded[at], by
+// the checker's call facts: a call's enclosing function is its typed
+// node's; a generic call's is its instance row's.
+func callsOf(p load.Program, at int) Map[int, []string] {
+	let d = load.TypeAt(p, at)
+	let mut fnOf = dense.NewSide[store.PNode, int](0)
+	// fnOf holds the enclosing function + 2 (1: a package let's value);
+	// 0 is a call node with no typed entry, attributed to nothing.
+	for e in d.T.Entries {
+		dense.SideSet(&fnOf, e.At, e.Fn+2)
+	}
+	let mut out = Map[int, []string]{}
+	for c in d.T.Calls {
+		let caller = dense.SideOf(fnOf, c.Call) - 2
+		let key = calleeKey(p, d, at, c.Callee)
+		if caller >= -1 && key != "" {
+			out = out.Put(caller, lookupCalls(out, caller).Append(key))
+		}
+	}
+	for c in d.T.Insts {
+		let key = calleeKey(p, d, at, c.Callee)
+		if c.Fn >= -1 && key != "" {
+			out = out.Put(c.Fn, lookupCalls(out, c.Fn).Append(key))
+		}
+	}
+	out
+}
+
+func calleeKey(p load.Program, d load.Typed, at int, f expr.Fn) string {
+	let dep = expr.DepOf(f)
+	let path = if dep < 0 { p.Loaded[at].Path } else if dep < d.K.Deps.Len() { d.K.Deps[dep].Path } else { "" }
+	let ci = loadedIndex(p, path)
+	if ci < 0 {
+		return ""
+	}
+	let k = p.Loaded[ci].K
+	let fi = expr.FnAt(k, bind.PNodeOf(k.Ps, f.File, f.Name))
+	if fi < 0 { "" } else { path + "#\(fi)" }
+}
+
+// FuncSize is one function of the whole-program counted object: its
+// symbol, text bytes, MIR instructions and locals (after rc.Insert), the
+// frame its prologue reserves (sub rsp, imm32), its relocations (calls and
+// address loads), the bytes of its 64-bit frame moves (mov between a
+// register and [rbp+disp32], 7 bytes each, counted by their encoding) and
+// its three most frequent MIR opcodes.
+type FuncSize { Name string, Bytes int, Ins int, Locals int, Frame int, Relocs int, Moves int, Ops string }
+
+// largestFuncs is the ten largest functions of obj by text bytes, then
+// the ten largest by frame.
+func largestFuncs(obj []byte, p mir.Program) []FuncSize {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return []FuncSize{}
+	}
+	let mut all = []FuncSize{}
+	for si, name in d.SymNames {
+		let size = int(d.SymSizes[si])
+		let sec = int(d.SymShndx[si])
+		if size == 0 || !strings.HasPrefix(name, "nb2.") || sec <= 0 || sec >= d.SecOffsets.Len() {
+			continue
+		}
+		let parts = strings.Split(name, ".")
+		let fi = digitsOf(parts[1])
+		let start = int(d.SecOffsets[sec]) + int(d.SymValues[si])
+		if start+size > obj.Len() {
+			continue
+		}
+		let code = obj[start : start+size]
+		let mut frame = 0
+		for j in 0..(if code.Len()-7 < 16 { code.Len() - 7 } else { 16 }) {
+			if code[j] == byte(0x48) && code[j+1] == byte(0x81) && code[j+2] == byte(0xEC) {
+				frame = int(code[j+3]) + int(code[j+4])*256 + int(code[j+5])*65536 + int(code[j+6])*16777216
+				break
+			}
+		}
+		let mut moves = 0
+		for j in 0..code.Len()-2 {
+			let rex = code[j]
+			let op = code[j+1]
+			if (rex == byte(0x48) || rex == byte(0x4C)) && (op == byte(0x8B) || op == byte(0x89)) && (code[j+2]&byte(0xC7)) == byte(0x85) {
+				moves = moves + 7
+			}
+		}
+		let mut relocs = 0
+		for ri, off in d.RelocOffs {
+			if int(d.RelocSecIdx[ri]) == sec {
+				if int(off) >= int(d.SymValues[si]) && int(off) < int(d.SymValues[si])+size {
+					relocs = relocs + 1
+				}
+			}
+		}
+		let f = if fi >= 0 && fi < p.Funcs.Len() { option.Some{p.Funcs[fi]} } else { option.None }
+		all = all.Append(match f {
+		case option.Some as g:
+			FuncSize{Name: name, Bytes: size, Ins: g.Value.Code.Len(), Locals: g.Value.Locals.Len(), Frame: frame, Relocs: relocs, Moves: moves, Ops: topOps(g.Value)}
+		case option.None:
+			FuncSize{Name: name, Bytes: size, Ins: 0, Locals: 0, Frame: frame, Relocs: relocs, Moves: moves, Ops: ""}
+		})
+	}
+	let mut byText = []FuncSize{}
+	let mut byFrame = []FuncSize{}
+	for f in all {
+		byText = keepTop(byText, f, false)
+		byFrame = keepTop(byFrame, f, true)
+	}
+	byText.Concat(byFrame)
+}
+
+func topOps(f mir.Func) string {
+	let mut counts = Map[int, int]{}
+	for ins in f.Code {
+		counts = counts.Put(int(ins.Op), lookupInt(counts, int(ins.Op))+1)
+	}
+	let mut rows = []string{}
+	for _ in 0..3 {
+		let mut best = -1
+		let mut bestN = 0
+		for op, n in counts {
+			if n > bestN || (n == bestN && op < best) {
+				best = op
+				bestN = n
+			}
+		}
+		if best < 0 {
+			break
+		}
+		rows = rows.Append("op\(best)x\(bestN)")
+		counts = counts.Delete(best)
+	}
+	strings.Join(rows, " ")
+}
+
+func lookupInt(m Map[int, int], k int) int {
+	match m.Get(k) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		0
+	}
+}
+
+func writeLargest(out mut strings.Builder, s Scoreboard) {
+	let l = s.Tier.Largest
+	if l.Len() == 0 {
+		return
+	}
+	let half = l.Len() / 2
+	out.WriteString("\n## Whole-program counted object: largest functions by text (top \(half)), then by frame (top \(half))\n\n| function | text bytes | MIR ins | locals | frame bytes | relocs | frame-move bytes | top MIR ops |\n|---|---|---|---|---|---|---|---|\n")
+	for i, f in l {
+		if i == half {
+			out.WriteString("| (by frame) | | | | | | | |\n")
+		}
+		out.WriteString("| \(f.Name) | \(f.Bytes) | \(f.Ins) | \(f.Locals) | \(f.Frame) | \(f.Relocs) | \(f.Moves) | \(f.Ops) |\n")
+	}
+}
+
+func writeHidden(out mut strings.Builder, h HiddenSummary) {
+	if !h.Checked {
+		return
+	}
+	out.WriteString("\n## Behind the \(h.Behind) refused functions of the whole program (checker call facts; lower bound on U)\n\n")
+	out.WriteString("- reached only through them: \(h.Unbound.Len()) unbound externs, \(h.Refused.Len()) refused functions, \(h.Bound) bound externs, \(h.Bodies) lowered functions\n")
+	for n in h.Unbound {
+		out.WriteString("- unbound extern: \(n)\n")
+	}
+	for n in h.Refused {
+		out.WriteString("- refused function: \(n)\n")
+	}
+}
+
+// keepTop is top (at most ten, largest first) with f in its place, by
+// frame or by text bytes.
+func keepTop(top []FuncSize, f FuncSize, byFrame bool) []FuncSize {
+	let v = if byFrame { f.Frame } else { f.Bytes }
+	let mut out = []FuncSize{}
+	let mut placed = false
+	for g in top {
+		let w = if byFrame { g.Frame } else { g.Bytes }
+		if !placed && v > w {
+			out = out.Append(f)
+			placed = true
+		}
+		out = out.Append(g)
+	}
+	if !placed {
+		out = out.Append(f)
+	}
+	if out.Len() > 10 { out[0:10] } else { out }
+}
+
+// digitsOf is the decimal s, or -1 when s is empty or not all digits.
+func digitsOf(s string) int {
+	if s.Len() == 0 {
+		return -1
+	}
+	let mut n = 0
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c < byte(48) || c > byte(57) {
+			return -1
+		}
+		n = n*10 + int(c-byte(48))
+	}
+	n
+}
+
+// EntryReach is what a build of the entry needs: the declarations the
+// whole counted program reaches from its entry (its calls, function
+// references and closures, interface methods among them), the calls of
+// each reached package's package-let initialisers, and the walk behind its
+// refused functions, both by the checker's call facts. Keys are
+// declaration keys (PATH#INDEX), Names their display names; InClosure
+// counts its functions in the build closure, Unbound its externs no row
+// binds, InitPkgs the reached packages with initialiser calls.
+type EntryReach {
+	Measured  bool,
+	Keys      Map[string, bool],
+	Names     Map[string, bool],
+	InClosure int,
+	Unbound   int,
+	InitPkgs  int,
+	Outside   []string,
+	Native    []string,
+	Lets      Map[string, bool],
+	ByPkg     []ReachPkgRow,
+}
+
+// ReachPkgRow is one package of the build closure: its closure functions,
+// how many the entry reach holds, and the package lets it reads (each an
+// initialiser the built program runs).
+type ReachPkgRow { Path string, Closure int, Reached int, Lets int }
+
+func emptyEntryReach() EntryReach {
+	EntryReach{Measured: false, Keys: Map[string, bool]{}, Names: Map[string, bool]{}, InClosure: 0, Unbound: 0, InitPkgs: 0, Outside: []string{}, Native: []string{}, Lets: Map[string, bool]{}, ByPkg: []ReachPkgRow{}}
+}
+
+func entryReach(p load.Program, decls Map[string, hiddenDecl], base Map[string, bool], stubbed []string, natives []string) EntryReach {
+	let mut keys = Map[string, bool]{}
+	let mut shown = Map[string, bool]{}
+	// scan: every reached function, for the package lets it reads; walk:
+	// those the whole program does not hold, for their calls too.
+	let mut scan = []string{}
+	let mut walk = []string{}
+	for k, _ in base {
+		if strings.Contains(k, "#") {
+			let dk, _ = strings.CutOrAll(k, "[")
+			if keys.Get(dk) == option.None {
+				keys = keys.Put(dk, true)
+				scan = scan.Append(dk)
+			}
+		} else {
+			let sk, _ = strings.CutOrAll(k, "[")
+			shown = shown.Put(sk, true)
+		}
+	}
+	for s in stubbed {
+		let k, _ = strings.CutOrAll(s, "[")
+		if keys.Get(k) == option.None {
+			keys = keys.Put(k, true)
+			scan = scan.Append(k)
+		}
+		walk = walk.Append(k)
+	}
+	let mut pkgs = Map[int, reachPkg]{}
+	let byName = fnKeysByName(decls)
+	let mut lets = Map[string, bool]{}
+	let mut letQueue = []string{}
+	let mut si = 0
+	let mut wi = 0
+	let mut li = 0
+	for si < scan.Len() || wi < walk.Len() || li < letQueue.Len() {
+		// A reached function: the lets it reads.
+		if si < scan.Len() {
+			let key = scan[si]
+			si = si + 1
+			let (at, fi) = keyAt(p, key)
+			if at < 0 {
+				continue
+			}
+			let rp = match pkgs.Get(at) {
+			case option.Some as got:
+				got.Value
+			case option.None:
+				let fresh = readPkg(p, at)
+				pkgs = pkgs.Put(at, fresh)
+				fresh
+			}
+			for l in fnLetRefs(p, rp, at, fi) {
+				if lets.Get(l) == option.None {
+					lets = lets.Put(l, true)
+					letQueue = letQueue.Append(l)
+				}
+			}
+			continue
+		}
+		// A function the whole program lacks: its calls.
+		if wi < walk.Len() {
+			let key = walk[wi]
+			wi = wi + 1
+			let (at, fi) = keyAt(p, key)
+			if at < 0 {
+				continue
+			}
+			let rp = match pkgs.Get(at) {
+			case option.Some as got:
+				got.Value
+			case option.None:
+				let fresh = readPkg(p, at)
+				pkgs = pkgs.Put(at, fresh)
+				fresh
+			}
+			for ck in slices.Concat(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {
+				if keys.Get(ck) != option.None {
+					continue
+				}
+				keys = keys.Put(ck, true)
+				scan = scan.Append(ck)
+				match decls.Get(ck) {
+				case option.Some as hd:
+					if !hd.Value.isExt {
+						walk = walk.Append(ck)
+					}
+				case option.None:
+					walk = walk.Append(ck)
+				}
+			}
+			continue
+		}
+		// A reached package let: its initialiser's calls and the lets it reads.
+		let l = letQueue[li]
+		li = li + 1
+		let tab = strings.Index(l, "\t")
+		let at = loadedIndex(p, l[0:tab])
+		if at < 0 {
+			continue
+		}
+		let rp = match pkgs.Get(at) {
+		case option.Some as got:
+			got.Value
+		case option.None:
+			let fresh = readPkg(p, at)
+			pkgs = pkgs.Put(at, fresh)
+			fresh
+		}
+		match rp.letAt.Get(l[tab+1 : l.Len()]) {
+		case option.Some as ix:
+			for ck in rp.letCalls[ix.Value] {
+				if keys.Get(ck) == option.None {
+					keys = keys.Put(ck, true)
+					scan = scan.Append(ck)
+					walk = walk.Append(ck)
+				}
+			}
+			for r in rp.letRefs[ix.Value] {
+				if lets.Get(r) == option.None {
+					lets = lets.Put(r, true)
+					letQueue = letQueue.Append(r)
+				}
+			}
+		case option.None:
+		}
+	}
+	let mut r = EntryReach{..emptyEntryReach(), Measured: true, Keys: keys, Names: shown, Lets: lets}
+	let mut letPkgs = Map[string, bool]{}
+	for l, _ in lets {
+		letPkgs = letPkgs.Put(l[0:strings.Index(l, "\t")], true)
+	}
+	for _, _ in letPkgs {
+		r.InitPkgs = r.InitPkgs + 1
+	}
+	let mut closureBy = Map[string, int]{}
+	let mut reachedBy = Map[string, int]{}
+	for k, hd in decls {
+		if hd.inBuild {
+			let path = k[0:strings.LastIndex(k, "#")]
+			closureBy = closureBy.Put(path, maps.GetOr(closureBy, path, 0)+1)
+			if keys.Get(k) != option.None {
+				reachedBy = reachedBy.Put(path, maps.GetOr(reachedBy, path, 0)+1)
+			}
+		}
+	}
+	let mut letsBy = Map[string, int]{}
+	for l, _ in lets {
+		let path = l[0:strings.Index(l, "\t")]
+		letsBy = letsBy.Put(path, maps.GetOr(letsBy, path, 0)+1)
+	}
+	for path, n in closureBy {
+		r.ByPkg = r.ByPkg.Append(ReachPkgRow{Path: path, Closure: n, Reached: maps.GetOr(reachedBy, path, 0), Lets: maps.GetOr(letsBy, path, 0)})
+	}
+	for path, n in letsBy {
+		if closureBy.Get(path) == option.None {
+			r.ByPkg = r.ByPkg.Append(ReachPkgRow{Path: path, Closure: 0, Reached: 0, Lets: n})
+		}
+	}
+	r.ByPkg = sortPkgRows(r.ByPkg)
+	let native = nativeBodies(p, decls, natives, pkgs, byName)
+	for k, _ in keys {
+		match decls.Get(k) {
+		case option.Some as hd:
+			r.Names = r.Names.Put(hd.Value.name, true)
+			if hd.Value.isExt && !hd.Value.lowered {
+				r.Unbound = r.Unbound + 1
+			}
+			if hd.Value.inBuild {
+				r.InClosure = r.InClosure + 1
+			} else if !hd.Value.isExt && !hd.Value.generic {
+				if native.Get(k) != option.None {
+					r.Native = r.Native.Append(hd.Value.name)
+				} else {
+					r.Outside = r.Outside.Append(hd.Value.name)
+				}
+			}
+		case option.None:
+		}
+	}
+	r
+}
+
+// nativeBodies is the declaration keys of the native route's bodies: each
+// function a native.externs row names (natives, "PACKAGE.FUNCTION") and
+// what it calls or names, by the checker's call facts and fnRefsIn. The build closure stops at
+// the extern (its Go-route view), so these are the reach's only functions
+// outside it that the whole program may hold.
+func nativeBodies(p load.Program, decls Map[string, hiddenDecl], natives []string, cached Map[int, reachPkg], byName Map[string, []string]) Map[string, bool] {
+	let mut want = Map[string, bool]{}
+	for n in natives {
+		want = want.Put(n, true)
+	}
+	let mut seen = Map[string, bool]{}
+	let mut queue = []string{}
+	let mut named = Map[string, bool]{}
+	for k, hd in decls {
+		if hd.isExt {
+			continue
+		}
+		named = named.Put(hd.name, true)
+		if want.Get(hd.name) != option.None {
+			seen = seen.Put(k, true)
+			queue = queue.Append(k)
+		}
+	}
+	// An Ergo row may name a type rather than a function (an Ergo-bodied
+	// extern type: "sha256.hasher" names type hasher): the type's
+	// operations are its functions of a first parameter of that type
+	// (fromcheck's ergoMethodOf), and they are native bodies too.
+	for n in natives {
+		if named.Get(n) != option.None {
+			continue
+		}
+		let dot = strings.LastIndex(n, ".")
+		if dot < 0 {
+			continue
+		}
+		let at = loadedIndex(p, n[0:dot])
+		if at < 0 {
+			continue
+		}
+		for k in memberKeys(p, at, n[dot+1:n.Len()]) {
+			if seen.Get(k) == option.None {
+				seen = seen.Put(k, true)
+				queue = queue.Append(k)
+			}
+		}
+	}
+	let mut pkgs = cached
+	let mut qi = 0
+	for qi < queue.Len() {
+		let key = queue[qi]
+		qi = qi + 1
+		let (at, fi) = keyAt(p, key)
+		if at < 0 {
+			continue
+		}
+		let rp = match pkgs.Get(at) {
+		case option.Some as got:
+			got.Value
+		case option.None:
+			let fresh = readPkg(p, at)
+			pkgs = pkgs.Put(at, fresh)
+			fresh
+		}
+		for ck in slices.Concat(lookupCalls(rp.fnCalls, fi), fnRefsIn(p, rp, at, fi, byName)) {
+			if seen.Get(ck) == option.None {
+				seen = seen.Put(ck, true)
+				queue = queue.Append(ck)
+			}
+		}
+	}
+	seen
+}
+
+// memberKeys is the declaration keys of the functions of package at whose
+// first parameter is the named non-extern type: the native bodies of an
+// Ergo-bodied extern type's operations (fromcheck's ergoMethodOf finds
+// them by the same first parameter).
+func memberKeys(p load.Program, at int, typeName string) []string {
+	let d = load.TypeAt(p, at)
+	if !typeNamed(d.K, typeName) {
+		return []string{}
+	}
+	let path = p.Loaded[at].Path
+	let mut out = []string{}
+	for fi, f in d.K.Fns {
+		if expr.IsOwn(f) && firstParamTypeName(d, f) == typeName {
+			out = out.Append(path + "#\(fi)")
+		}
+	}
+	out
+}
+
+// typeNamed is whether package k declares a non-extern type of this name.
+func typeNamed(k expr.Pkg, name string) bool {
+	for pf in k.Parsed {
+		if pf.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(pf) {
+			match syntax.ViewOf(pf.Tree, d) {
+			case syntax.TypeDecl as td:
+				if syntax.NameText(pf, td.Name) == name && dense.Unpack(td.Extern) == option.None {
+					return true
+				}
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// firstParamTypeName is the name of f's first parameter's type, "" when f
+// has no parameter or its type is no named type of its package.
+func firstParamTypeName(d load.Typed, f expr.Fn) string {
+	if store.KindOfType(d.S, f.Sig) != store.KSig {
+		return ""
+	}
+	let ops = store.OperandsOf(d.S, f.Sig)
+	if ops.Len() < 4 {
+		return ""
+	}
+	let mut base = ops[0]
+	let mk = store.KindOfType(d.S, base)
+	if mk == store.KOwn || mk == store.KEntry {
+		base = store.OperandsOf(d.S, base)[0]
+	}
+	if store.KindOfType(d.S, base) == store.KPointer {
+		base = store.OperandsOf(d.S, base)[0]
+	}
+	let bk = store.KindOfType(d.S, base)
+	if bk == store.KNamed {
+		return store.TypeNameText(d.S, store.ArgOf(d.S, base))
+	}
+	if bk == store.KInstance {
+		let o = store.OriginOfType(d.S, base)
+		if o.Import == uint32(0) {
+			return store.DeclText(d.S, int(o.Decl))
+		}
+	}
+	""
+}
+
+// nativeNames is each Ergo row's function as a declaration name.
+func nativeNames(rows []nativert.Row) []string {
+	let mut out = []string{}
+	for r in rows {
+		if r.Package != "" && r.Function != "" {
+			out = out.Append(r.Package + "." + r.Function)
+		}
+	}
+	out
+}
+
+// keyAt is the loaded package and function index of a declaration key
+// (PATH#INDEX), (-1, -1) when it names none.
+func keyAt(p load.Program, key string) (int, int) {
+	let hash = strings.LastIndex(key, "#")
+	if hash < 0 {
+		return (-1, -1)
+	}
+	let at = loadedIndex(p, key[0:hash])
+	let fi = digitsOf(key[hash+1 : key.Len()])
+	if at < 0 || fi < 0 { (-1, -1) } else { (at, fi) }
+}
+
+// reachPkg is what the entry reach reads of one package: each function's
+// callees (checker call facts), its package lets by name, each let's
+// initialiser callees (the calls whose node lies in its value) and the
+// lets the value reads ("PATH\tNAME"), and each file's imports by alias.
+type reachPkg {
+	fnCalls  Map[int, []string],
+	letAt    Map[string, int],
+	letCalls [][]string,
+	letRefs  [][]string,
+	imports  []Map[string, string],
+}
+
+func readPkg(p load.Program, at int) reachPkg {
+	let k = p.Loaded[at].K
+	let path = p.Loaded[at].Path
+	let mut imports = []Map[string, string]{}
+	let mut letAt = Map[string, int]{}
+	let mut values = [](int, dense.ID[syntax.Node]){}
+	for fi, pf in k.Parsed {
+		let mut imps = Map[string, string]{}
+		let t = pf.Tree
+		for d in syntax.TopDecls(pf) {
+			match syntax.ViewOf(t, d) {
+			case syntax.ImportDecl as id:
+				match syntax.ViewOf(t, id.Spec) {
+				case syntax.ImportSpec as is:
+					let (alias, impPath, isGo) = closureImportOf(pf, is)
+					if !isGo && alias != "" && impPath != "" {
+						imps = imps.Put(alias, impPath)
+					}
+				case _:
+				}
+			case syntax.VarDecl as vd:
+				match syntax.ViewOf(t, vd.Spec) {
+				case syntax.VarSpec as vs:
+					match dense.Unpack(vs.Value) {
+					case option.Some as v:
+						for nm in closureVarNames(pf, vd.Spec) {
+							letAt = letAt.Put(nm, values.Len())
+						}
+						values = values.Append((fi, v.Value))
+					case option.None:
+					}
+				case _:
+				}
+			case _:
+			}
+		}
+		imports = imports.Append(imps)
+	}
+	let d = load.TypeAt(p, at)
+	let mut callAt = dense.NewSide[store.PNode, int](0)
+	for i, c in d.T.Calls {
+		dense.SideSet(&callAt, c.Call, i+1)
+	}
+	let mut letCalls = [][]string{}
+	let mut letRefs = [][]string{}
+	for v in values {
+		let (file, node) = v
+		let pf = k.Parsed[file]
+		let mut calls = []string{}
+		let mut stack = []dense.ID[syntax.Node]{node}
+		for stack.Len() > 0 {
+			let cur = stack[stack.Len()-1]
+			stack = stack[0 : stack.Len()-1]
+			let ci = dense.SideOf(callAt, bind.PNodeOf(k.Ps, file, cur))
+			if ci > 0 {
+				let key = calleeKey(p, d, at, d.T.Calls[ci-1].Callee)
+				if key != "" {
+					calls = calls.Append(key)
+				}
+			}
+			for w in syntax.Children(pf.Tree, cur, []uint32{}) {
+				stack = stack.Append(syntax.NodeAt(pf.Tree, int(w)))
+			}
+		}
+		letCalls = letCalls.Append(calls)
+		letRefs = letRefs.Append(letRefsIn(pf, imports[file], letAt, path, node))
+	}
+	let calls = callsOf(p, at)
+	reachPkg{fnCalls: calls, letAt: letAt, letCalls: letCalls, letRefs: letRefs, imports: imports}
+}
+
+// letRefsIn is the package lets the subtree at node reads: a name of a
+// let of its own package, or pkg.Name of an imported package (a let there
+// or not: a key no let holds reaches nothing).
+func letRefsIn(pf syntax.Parsed, imps Map[string, string], letAt Map[string, int], path string, node dense.ID[syntax.Node]) []string {
+	let t = pf.Tree
+	let mut out = []string{}
+	let mut stack = []dense.ID[syntax.Node]{node}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let ck = syntax.KindOf(t, cur)
+		if ck == syntax.KIdent {
+			let nm = syntax.NameText(pf, cur)
+			if letAt.Get(nm) != option.None {
+				out = out.Append(path + "\t" + nm)
+			}
+			continue
+		}
+		if ck == syntax.KSelectorExpr {
+			match syntax.ViewOf(t, cur) {
+			case syntax.SelectorExpr as se:
+				if syntax.KindOf(t, se.X) == syntax.KIdent {
+					match imps.Get(syntax.NameText(pf, se.X)) {
+					case option.Some as ip:
+						out = out.Append(ip.Value + "\t" + syntax.NameText(pf, se.Sel))
+					case option.None:
+					}
+				}
+			case _:
+			}
+		}
+		for w in syntax.Children(t, cur, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(t, int(w)))
+		}
+	}
+	out
+}
+
+// fnLetRefs is the package lets function fi of the package at reads.
+// fnRefsIn is the declaration keys of the functions the function fi of
+// the loaded package at names without calling them (a function value:
+// mapText(s, lowerRune)); the checker records calls only. A name is a
+// same-package identifier or a selector through a file import; byName
+// is decls by display name (PATH.NAME). Calls are named too: a superset.
+func fnRefsIn(p load.Program, rp reachPkg, at int, fi int, byName Map[string, []string]) []string {
+	let k = p.Loaded[at].K
+	if fi >= k.Fns.Len() {
+		return []string{}
+	}
+	let f = k.Fns[fi]
+	let pf = k.Parsed[f.File]
+	let t = pf.Tree
+	let imps = rp.imports[f.File]
+	let path = p.Loaded[at].Path
+	let mut out = []string{}
+	let mut stack = []dense.ID[syntax.Node]{f.Decl}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let ck = syntax.KindOf(t, cur)
+		if ck == syntax.KIdent {
+			out = slices.Concat(out, lookupKeys(byName, path+"."+syntax.NameText(pf, cur)))
+			continue
+		}
+		if ck == syntax.KSelectorExpr {
+			match syntax.ViewOf(t, cur) {
+			case syntax.SelectorExpr as se:
+				if syntax.KindOf(t, se.X) == syntax.KIdent {
+					match imps.Get(syntax.NameText(pf, se.X)) {
+					case option.Some as ip:
+						out = slices.Concat(out, lookupKeys(byName, ip.Value+"."+syntax.NameText(pf, se.Sel)))
+					case option.None:
+					}
+				}
+			case _:
+			}
+		}
+		for w in syntax.Children(t, cur, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(t, int(w)))
+		}
+	}
+	out
+}
+
+func lookupKeys(m Map[string, []string], k string) []string {
+	match m.Get(k) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		[]string{}
+	}
+}
+
+// fnKeysByName is each function declaration's keys by display name.
+func fnKeysByName(decls Map[string, hiddenDecl]) Map[string, []string] {
+	let mut m = Map[string, []string]{}
+	for k, hd in decls {
+		if !hd.isExt {
+			m = m.Put(hd.name, lookupKeys(m, hd.name).Append(k))
+		}
+	}
+	m
+}
+
+func fnLetRefs(p load.Program, rp reachPkg, at int, fi int) []string {
+	let k = p.Loaded[at].K
+	if fi >= k.Fns.Len() {
+		return []string{}
+	}
+	let f = k.Fns[fi]
+	letRefsIn(k.Parsed[f.File], rp.imports[f.File], rp.letAt, p.Loaded[at].Path, f.Decl)
+}
+
+// sortPkgRows orders packages by closure functions not reached, most
+// first, then by path.
+func sortPkgRows(xs []ReachPkgRow) []ReachPkgRow {
+	let mut out = xs
+	for i in 1..out.Len() {
+		let key = out[i]
+		let mut j = i
+		for j > 0 && pkgRowBefore(key, out[j-1]) {
+			out[j] = out[j-1]
+			j = j - 1
+		}
+		out[j] = key
+	}
+	out
+}
+
+// sortedStrings is xs in byte order (the reach's lists come from a map).
+func sortedStrings(xs []string) []string {
+	let mut out = xs
+	for i in 1..out.Len() {
+		let key = out[i]
+		let mut j = i
+		for j > 0 && key < out[j-1] {
+			out[j] = out[j-1]
+			j = j - 1
+		}
+		out[j] = key
+	}
+	out
+}
+
+func pkgRowBefore(a ReachPkgRow, b ReachPkgRow) bool {
+	let da = a.Closure - a.Reached
+	let db = b.Closure - b.Reached
+	da > db || (da == db && a.Path < b.Path)
+}
+
+// writeReachByPkg is why the two headlines differ, by package: the
+// closure functions the entry reach does not hold, and the package lets
+// (initialisers) it reads.
+func writeReachByPkg(out mut strings.Builder, s Scoreboard) {
+	let r = s.Tier.Reach
+	if !r.Measured {
+		return
+	}
+	out.WriteString("\n## Why the two lines differ: closure functions not reached from main, and the initialisers read, by package (\(r.ByPkg.Len()) packages)\n\n| package | closure functions | reached | not reached | package lets read |\n|---|---|---|---|---|\n")
+	for row in r.ByPkg {
+		out.WriteString("| \(row.Path) | \(row.Closure) | \(row.Reached) | \(row.Closure - row.Reached) | \(row.Lets) |\n")
+	}
+	if r.Native.Len() > 0 {
+		out.WriteString("\n## Reached native-route bodies outside the build closure (\(r.Native.Len()); native.externs rows and their callees, which the closure stops before)\n\n")
+		for n in sortedStrings(r.Native) {
+			out.WriteString("- \(n)\n")
+		}
+	}
+	if r.Outside.Len() > 0 {
+		out.WriteString("\n## UNSOUND: reached functions outside the build closure and the native-route bodies (\(r.Outside.Len()))\n\n")
+		for n in sortedStrings(r.Outside) {
+			out.WriteString("- \(n)\n")
+		}
+	}
+}

@@ -1,0 +1,326 @@
+// One file per rule (see prose.ergo): this file is the spec-items-cited
+// rule, the Ergo twin of internal/residue's SpecItemsCited core
+// (spec_cited.go): every numbered item of a rule spec (docs/spec/*.md
+// but README.md, an index, and support.md, a label index) is cited by
+// Go or Ergo source, or is a row of testdata/spec-uncited.txt, and the
+// list is exact in both directions, so the prose-only count only
+// falls. The Go rule stays the reference until the hygiene command
+// wires this function (a later unit). The spec parse reads items as
+// Go's specTextItems does, with spec_citations.ergo's heading helpers
+// (specSections cannot name an item: a section's numbers include its
+// subsections', so the heading path an item sits under is read here).
+
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// specCitedItem is one numbered item of a spec text: its spec, the
+// heading path it sits under (its sections' titles, outermost first),
+// every heading a citation may name it by, and its number.
+type specCitedItem {
+	Spec    string,
+	Heading string,
+	Names   []string,
+	Number  string,
+}
+
+// specCitedRow is the item's row in the uncited list:
+// file<TAB>heading<TAB>number.
+func specCitedRow(it specCitedItem) string {
+	it.Spec + "\t" + it.Heading + "\t" + it.Number
+}
+
+// specCitedItems is specTextItems: text's numbered items, each with
+// the stack of headings above it. A fenced block's items and headings
+// are no part of it.
+func specCitedItems(text string) []specCitedItem {
+	let mut out = []specCitedItem{}
+	let mut stack = []specSection{}
+	let mut fence = false
+	for line in strings.Split(text, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fence = !fence
+			continue
+		}
+		if fence {
+			continue
+		}
+		let level = specHeadingLevel(line)
+		if level > 0 {
+			for stack.Len() > 0 && stack[stack.Len()-1].Level >= level {
+				stack = stack[0 : stack.Len()-1]
+			}
+			let mut title = strings.ToLower(stripSpecHeadingChars(strings.TrimSpace(line[level:])))
+			title = stripSpecRuleID(title)
+			stack = stack.Append(specSection{Level: level, Title: title, Numbers: []string{}})
+			continue
+		}
+		match specItemNumber(line) {
+		case option.Some{Value: num}:
+			if stack.Len() > 0 {
+				let mut names = []string{}
+				for h in stack {
+					names = names.Append(h.Title)
+				}
+				out = out.Append(specCitedItem{Spec: "", Heading: strings.Join(names, " / "), Names: names, Number: num})
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// specCitedSource reports whether path is a file whose text cites a
+// spec item: Go and Ergo source, never a document or an input.
+func specCitedSource(path string) bool {
+	(strings.HasSuffix(path, ".go") || strings.HasSuffix(path, ".ergo")) && !docListExempt(path)
+}
+
+// specCitedHasCite is Go's specItemCited: a citation names the item
+// when the number is the item's and the cited words match a heading
+// above the item in whole words (an optional trailing "rule" or
+// "rules" removed).
+func specCitedHasCite(cites []SpecCitation, it specCitedItem) bool {
+	for c in cites {
+		if c.Number != it.Number {
+			continue
+		}
+		let want = strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(c.Heading), " rules"), " rule")
+		for name in it.Names {
+			if name == want || strings.HasPrefix(name, want+" ") || strings.HasPrefix(name, want+",") {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// SpecItemsCitedFindings is the pure core of SpecItemsCited, over the
+// sources' texts, the spec texts and the uncited list's text: a
+// malformed or repeated row of the list is named; an uncited item no
+// row names is named; a row whose item a source now cites, or that no
+// spec holds, is named. Sorted, as Go sorts them.
+func SpecItemsCitedFindings(sourcePaths []string, sourceTexts []string, specs Map[string, string], uncitedAllowText string) []string {
+	let mut listed = Map[string, bool]{}
+	let mut out = []string{}
+	for i, line in strings.Split(uncitedAllowText, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		if f.Len() != 3 || f[0] == "" || f[1] == "" || f[2] == "" {
+			out = out.Append("testdata/spec-uncited.txt:\(i + 1): want `file<TAB>heading<TAB>number`, got " + strconv.Quote(line))
+			continue
+		}
+		if listed.Get(line) != option.None {
+			out = out.Append("testdata/spec-uncited.txt:\(i + 1): " + strconv.Quote(line) + " has a second row")
+			continue
+		}
+		listed[line] = true
+	}
+	let mut items = Map[string, specCitedItem]{}
+	for name, text in specs {
+		if name == "README" || name == "support" {
+			continue
+		}
+		for it in specCitedItems(text) {
+			let held = specCitedItem{Spec: name, Heading: it.Heading, Names: it.Names, Number: it.Number}
+			items[specCitedRow(held)] = held
+		}
+	}
+	let mut cites = Map[string, []SpecCitation]{}
+	for idx, path in sourcePaths {
+		if !specCitedSource(path) {
+			continue
+		}
+		let text = if idx < sourceTexts.Len() { sourceTexts[idx] } else { "" }
+		for line in strings.Split(text, "\n") {
+			if !strings.Contains(line, ".md, ") {
+				continue
+			}
+			for c in ExtractSpecCitations(line) {
+				let mut mine = []SpecCitation{}
+				match cites.Get(c.Spec) {
+				case option.Some{Value: v}:
+					mine = v
+				case option.None:
+				}
+				cites[c.Spec] = mine.Append(c)
+			}
+		}
+	}
+	for row, it in items {
+		let mut mine = []SpecCitation{}
+		match cites.Get(it.Spec) {
+		case option.Some{Value: v}:
+			mine = v
+		case option.None:
+		}
+		if specCitedHasCite(mine, it) {
+			if listed.Get(row) != option.None {
+				out = out.Append("testdata/spec-uncited.txt: " + strconv.Quote(row) + " is cited now: delete its row")
+			}
+			continue
+		}
+		if listed.Get(row) == option.None {
+			out = out.Append("docs/spec/\(it.Spec).md: item \(it.Number) under " + strconv.Quote(it.Heading) + " is cited by no source: cite it from a comment, a diagnostic or a law, or add its row to testdata/spec-uncited.txt")
+		}
+	}
+	for row, _ in listed {
+		if items.Get(row) == option.None {
+			out = out.Append("testdata/spec-uncited.txt: " + strconv.Quote(row) + " names no item of docs/spec: delete its row")
+		}
+	}
+	slices.Sort(out)
+}
+
+// specCitedSeededCase draws one to three rule specs (alpha, beta or
+// gamma) whose items are known to the planting, plus README and
+// support specs whose items no rule reads. Per spec: the first Alpha
+// item is cited, the second is cited by no source (a Markdown document
+// and a testdata input cite it, which count for nothing), the first
+// Totality item is allowlisted (twice numbered, one item), and the
+// third Alpha item, the Beta item, the
+// Gamma item under Beta and the second Totality item are drawn cited,
+// uncited and unlisted, or uncited and allowlisted. Sometimes a ghost
+// row, a malformed row or a repeated row joins the list. Its findings
+// are the uncited unlisted items and the stale rows, in Go's sorted
+// order.
+func specCitedSeededCase(seed uint64) ([]string, []string, Map[string, string], string, []string) {
+	let mut r = rand.SplitMix(seed)
+	let names = []string{"alpha", "beta", "gamma"}
+	let nSpecs = 1 + r.IntN(3)
+	let mut specs = Map[string, string]{}
+	let mut aLines = []string{}
+	let mut bLines = []string{}
+	let mut allowLines = []string{}
+	let mut want = []string{}
+	for s in 0..nSpecs {
+		let name = names[s]
+		let extra = r.IntN(2)
+		let mut lines = []string{"# " + name + " rules", "", "## Alpha items", "", "1. Alpha one.", "2. Alpha two."}
+		if extra == 1 {
+			lines = lines.Append("3. Alpha three.")
+		}
+		lines = lines.Append("")
+		lines = lines.Append("## Beta and more")
+		lines = lines.Append("")
+		lines = lines.Append("1. Beta one.")
+		lines = lines.Append("")
+		lines = lines.Append("### Gamma deep")
+		lines = lines.Append("")
+		lines = lines.Append("2. Gamma one.")
+		lines = lines.Append("")
+		lines = lines.Append("## Totality")
+		lines = lines.Append("")
+		lines = lines.Append("1. First.")
+		lines = lines.Append("1. First, again.")
+		lines = lines.Append("2. Second.")
+		lines = lines.Append("")
+		lines = lines.Append("```")
+		lines = lines.Append("9. not an item")
+		lines = lines.Append("```")
+		specs[name] = strings.Join(lines, "\n")
+		let top = name + " rules"
+		let alphaHead = top + " / alpha items"
+		let betaHead = top + " / beta and more"
+		let gammaHead = betaHead + " / gamma deep"
+		let totalHead = top + " / totality"
+		let cite = func(heading string, number string) {
+			let line = "// (" + name + ".md, " + heading + " " + number + ")"
+			if r.IntN(2) == 0 {
+				aLines = aLines.Append(line)
+			} else {
+				bLines = bLines.Append(line)
+			}
+		}
+		cite("Alpha items", "1")
+		let a2Row = name + "\t" + alphaHead + "\t2"
+		if s == 0 {
+			want = want.Append(specCitedUncited(name, "2", alphaHead))
+		} else if r.IntN(2) == 0 {
+			want = want.Append(specCitedUncited(name, "2", alphaHead))
+		} else {
+			allowLines = allowLines.Append(a2Row)
+		}
+		if extra == 1 {
+			let mode = r.IntN(3)
+			if mode == 0 {
+				cite("Alpha items", "3")
+			} else if mode == 1 {
+				want = want.Append(specCitedUncited(name, "3", alphaHead))
+			} else {
+				allowLines = allowLines.Append(name + "\t" + alphaHead + "\t3")
+			}
+		}
+		let bMode = r.IntN(3)
+		if bMode == 0 {
+			cite("Beta and more", "1")
+		} else if bMode == 1 {
+			want = want.Append(specCitedUncited(name, "1", betaHead))
+		} else {
+			allowLines = allowLines.Append(name + "\t" + betaHead + "\t1")
+		}
+		let gMode = r.IntN(3)
+		if gMode == 0 {
+			cite("Gamma deep", "2")
+		} else if gMode == 1 {
+			want = want.Append(specCitedUncited(name, "2", gammaHead))
+		} else {
+			allowLines = allowLines.Append(name + "\t" + gammaHead + "\t2")
+		}
+		allowLines = allowLines.Append(name + "\t" + totalHead + "\t1")
+		let t2Row = name + "\t" + totalHead + "\t2"
+		let tMode = r.IntN(3)
+		if tMode == 0 {
+			cite("Totality", "2")
+		} else if tMode == 1 {
+			cite("Totality", "2")
+			allowLines = allowLines.Append(t2Row)
+			want = want.Append("testdata/spec-uncited.txt: " + strconv.Quote(t2Row) + " is cited now: delete its row")
+		} else {
+			allowLines = allowLines.Append(t2Row)
+		}
+	}
+	specs["README"] = "# Index\n\n1. Reading list.\n"
+	specs["support"] = "# Labels\n\n## Label index\n\n1. A label.\n"
+	let mdCite = "// (alpha.md, Alpha items 2)"
+	if r.IntN(2) == 0 {
+		let ghostRow = "alpha\talpha rules / ghost\t9"
+		allowLines = allowLines.Append(ghostRow)
+		want = want.Append("testdata/spec-uncited.txt: " + strconv.Quote(ghostRow) + " names no item of docs/spec: delete its row")
+	}
+	if r.IntN(2) == 0 {
+		allowLines = allowLines.Append("not-a-row")
+		want = want.Append("testdata/spec-uncited.txt:\(allowLines.Len()): want `file<TAB>heading<TAB>number`, got " + strconv.Quote("not-a-row"))
+	}
+	if r.IntN(2) == 0 {
+		let dupRow = names[0] + "\t" + names[0] + " rules / totality\t1"
+		allowLines = allowLines.Append(dupRow)
+		want = want.Append("testdata/spec-uncited.txt:\(allowLines.Len()): " + strconv.Quote(dupRow) + " has a second row")
+	}
+	want = slices.Sort(want)
+	([]string{"a.go", "b.ergo", "notes.md", "pkg/testdata/fake.go"}, []string{strings.Join(aLines, "\n"), strings.Join(bLines, "\n"), mdCite, mdCite}, specs, strings.Join(allowLines, "\n"), want)
+}
+
+// specCitedUncited is the finding for one uncited item no row names.
+func specCitedUncited(spec string, number string, heading string) string {
+	"docs/spec/\(spec).md: item \(number) under " + strconv.Quote(heading) + " is cited by no source: cite it from a comment, a diagnostic or a law, or add its row to testdata/spec-uncited.txt"
+}
+
+// SpecItemsCitedLaw: every numbered item of a rule spec is cited by a
+// Go or Ergo source (a document or a testdata input cites nothing), or
+// is a row of the uncited list, and the list is exact: a row whose item
+// is cited now or is gone is a finding, and so are a malformed and a
+// repeated row; README and support items are no rule's business. The
+// first Alpha item of the first spec is always uncited and unlisted,
+// so a check that drops the uncited item fails on every seed. Mutant:
+// hygiene-spec-items-cited-uncited-item-dropped (an uncited item no
+// row names passes).
+law SpecItemsCitedLaw(seed uint64) {
+	let (paths, texts, specs, allow, want) = specCitedSeededCase(seed)
+	slices.Equal(SpecItemsCitedFindings(paths, texts, specs, allow), want)
+}

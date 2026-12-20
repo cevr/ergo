@@ -1,0 +1,31 @@
+// package prog
+
+// mapput2000: s.m = s.m.Put(i, i) through a mut parameter takes the Map
+// out of its field for the update, so each Put is in place: 2000 puts
+// cost work and blocks linear in 2000 (T-OPUS-NATIVE-APPEND-COST r2).
+// It prints the length, the last value and the sum of every update, so
+// a single lost update changes the answer.
+type S { m Map[int, int] }
+
+func put(s mut S, i int) { s.m = s.m.Put(i, i*3+1) }
+
+func get(m Map[int, int], k int) int {
+	match m.Get(k) {
+	case Some as v:
+		v.Value
+	case None:
+		0
+	}
+}
+
+func Main(argc int) string {
+	let mut s = S{m: Map[int, int]{}}
+	for i in 0..2000 {
+		put(&s, i)
+	}
+	let mut sum = 0
+	for i in 0..2000 {
+		sum = sum + get(s.m, i)
+	}
+	"len \(s.m.Len()) last \(get(s.m, 2000-1)) sum \(sum) argc \(argc)"
+}

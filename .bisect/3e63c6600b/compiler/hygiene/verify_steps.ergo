@@ -1,0 +1,622 @@
+// One file per rule (see prose.ergo): this file is the Ergo twin of
+// scripts/verify-runner/coverage_test.go's steps.txt and
+// exclusions.txt parsers and nativert-target coverage check
+// (coverage_test.go:130-460). The Go test stays for now because
+// scripts/verify-runner is a Go program whose coverage test runs
+// itself and nothing in compiler/cmd/ergo calls these functions yet;
+// a later unit wires them into CheckRepoHygiene and retires the Go
+// runner.
+//
+// steps.txt has one step per line: "@tests <pkg> <timeout>
+// <memory>", "@when <paths> <name> <timeout> <memory> <command>", or
+// "<name> <timeout> <memory> <command>". Comments (#) and blank lines
+// are skipped, timeout is positive, memory is digits followed by K, M
+// or G, and step names are unique. A step's Targets are the whole
+// packages a "go test" (not -short/-run/-skip), "bin/ergo test", or
+// "make -C compiler/nativert" command covers, plus sh script paths.
+// exclusions.txt has "<package>\t<reason>" rows with a non-empty
+// reason and unique package.
+
+import maps
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// VerifyParseError is a malformed steps.txt or exclusions.txt row:
+// Msg carries the file, line and what was wrong.
+type VerifyParseError {
+	Msg string,
+}
+
+// VerifyStep is one parsed row of steps.txt, or one row the runner
+// derives: its name, timeout seconds, memory limit, command text,
+// covered package targets, omitted gate paths, whether it is the full
+// gate, and its one-based line in the file.
+type VerifyStep {
+	Name    string,
+	Timeout int,
+	Memory  string,
+	Cmd     string,
+	Targets []string,
+	Omit    []string,
+	IsGate  bool,
+	Line    int,
+}
+
+// VerifyExclusion is one parsed row of exclusions.txt: its package,
+// reason and one-based line in the file.
+type VerifyExclusion {
+	Pkg    string,
+	Reason string,
+	Line   int,
+}
+
+// ParseVerifyExclusions reads an exclusions text. A blank row and a
+// comment row (starting with #) are skipped. Each row must be
+// "<package>\t<reason>" with a non-empty package, a non-empty reason
+// and a package not already listed; the first malformed or duplicate
+// row fails with a VerifyParseError naming its line.
+func ParseVerifyExclusions(text string) []VerifyExclusion fails VerifyParseError {
+	let mut out = []VerifyExclusion{}
+	let mut seen = Map[string, bool]{}
+	for i, raw in strings.Split(text, "\n") {
+		let trimmed = strings.TrimSpace(raw)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		match strings.Cut(raw, "\t") {
+		case option.None:
+			return VerifyParseError{Msg: "exclusions.txt:\(i + 1): want <package>\t<reason>, got \(strconv.Quote(raw))"}
+		case option.Some{Value: h}:
+			let pkg = strings.TrimSpace(h.Before)
+			let reason = strings.TrimSpace(h.After)
+			if pkg == "" {
+				return VerifyParseError{Msg: "exclusions.txt:\(i + 1): empty package name"}
+			}
+			if reason == "" {
+				return VerifyParseError{Msg: "exclusions.txt:\(i + 1): \(pkg) has empty reason"}
+			}
+			if seen.Get(pkg) != option.None {
+				return VerifyParseError{Msg: "exclusions.txt:\(i + 1): duplicate package \(strconv.Quote(pkg))"}
+			}
+			seen[pkg] = true
+			out = out.Append(VerifyExclusion{Pkg: pkg, Reason: reason, Line: i + 1})
+		}
+	}
+	out
+}
+
+// ParseVerifySteps reads a steps text. A blank row and a comment row
+// (starting with #) are skipped. Each row is @tests, @when or
+// NAME TIMEOUT MEMORY COMMAND with a positive timeout, memory digits
+// followed by K, M or G, and a unique step name; the first malformed
+// or duplicate row fails with a VerifyParseError naming its line.
+// Each non-@tests step's Targets, Omit and IsGate are derived from
+// its command: a partial "go test" (-short, -run, -skip) claims no
+// targets, while a whole-package "go test", "bin/ergo test",
+// "make -C compiler/nativert" or sh script does.
+func ParseVerifySteps(text string, goPkgs []string, makeRules Map[string, []string]) []VerifyStep fails VerifyParseError {
+	let mut steps = []VerifyStep{}
+	let mut names = Map[string, bool]{}
+	for i, raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let fields = strings.Fields(line)
+		let head = fields[0]
+		let mut entry = VerifyStep{Name: "", Timeout: 0, Memory: "", Cmd: "", Targets: []string{}, Omit: []string{}, IsGate: false, Line: i + 1}
+		if head == "@tests" {
+			if fields.Len() != 4 {
+				return VerifyParseError{Msg: "steps.txt:\(i + 1): @tests expects 4 fields, got \(fields.Len())"}
+			}
+			let pkg = verifyCleanRel(fields[1])
+			let tmo = strconv.Atoi(fields[2]) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				0
+			}
+			if tmo <= 0 || !verifyMemoryOK(fields[3]) {
+				return VerifyParseError{Msg: "steps.txt:\(i + 1): invalid @tests timeout or memory in \(strconv.Quote(line))"}
+			}
+			entry = VerifyStep{Name: "@tests:" + pkg, Timeout: tmo, Memory: fields[3], Cmd: pkg, Targets: []string{pkg}, Omit: []string{}, IsGate: false, Line: i + 1}
+		} else if head == "@when" {
+			if fields.Len() < 6 {
+				return VerifyParseError{Msg: "steps.txt:\(i + 1): @when expects >=6 fields, got \(fields.Len())"}
+			}
+			let tmo = strconv.Atoi(fields[3]) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				0
+			}
+			if tmo <= 0 || !verifyMemoryOK(fields[4]) {
+				return VerifyParseError{Msg: "steps.txt:\(i + 1): invalid @when timeout or memory in \(strconv.Quote(line))"}
+			}
+			let cmd = strings.Join(slices.Slice(fields, 5, fields.Len()), " ")
+			entry = VerifyStep{Name: fields[2], Timeout: tmo, Memory: fields[4], Cmd: cmd, Targets: []string{}, Omit: []string{}, IsGate: false, Line: i + 1}
+		} else {
+			if fields.Len() < 4 {
+				return VerifyParseError{Msg: "steps.txt:\(i + 1): expected NAME TIMEOUT MEMORY COMMAND, got \(strconv.Quote(line))"}
+			}
+			let tmo = strconv.Atoi(fields[1]) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				0
+			}
+			if tmo <= 0 || !verifyMemoryOK(fields[2]) {
+				return VerifyParseError{Msg: "steps.txt:\(i + 1): invalid timeout or memory in \(strconv.Quote(line))"}
+			}
+			let cmd = strings.Join(slices.Slice(fields, 3, fields.Len()), " ")
+			entry = VerifyStep{Name: fields[0], Timeout: tmo, Memory: fields[2], Cmd: cmd, Targets: []string{}, Omit: []string{}, IsGate: false, Line: i + 1}
+		}
+		if names.Get(entry.Name) != option.None {
+			return VerifyParseError{Msg: "steps.txt:\(i + 1): duplicate step name \(strconv.Quote(entry.Name))"}
+		}
+		names[entry.Name] = true
+		if entry.Targets.Len() == 0 {
+			let (targets, omit, isGate) = verifyStepTargets(entry.Cmd, goPkgs, makeRules)
+			entry.Targets = targets
+			entry.Omit = omit
+			entry.IsGate = isGate
+		}
+		steps = steps.Append(entry)
+	}
+	steps
+}
+
+// verifyStepTargets derives the package targets, gate omit paths and
+// full-gate flag of a step command, in Go's stepTargets words.
+func verifyStepTargets(cmd string, goPkgs []string, makeRules Map[string, []string]) ([]string, []string, bool) {
+	let fields = strings.Fields(cmd)
+	let mut omit = []string{}
+	let mut isGate = false
+	for f in fields {
+		if strings.HasPrefix(f, "ERGO_GATE_OMIT=") {
+			let raw = strings.TrimPrefix(f, "ERGO_GATE_OMIT=")
+			for d in strings.Split(raw, ",") {
+				let clean = verifyCleanRel(d)
+				if clean != "" {
+					omit = omit.Append(clean)
+				}
+			}
+		}
+		if strings.Contains(f, "scripts/gate.sh") && slices.Contains(fields, "--full") {
+			isGate = true
+		}
+	}
+	if isGate {
+		return ([]string{}, omit, true)
+	}
+	let mut targets = []string{}
+	// make -C <dir> <target>...
+	if fields.Len() >= 4 && fields[0] == "make" && fields[1] == "-C" {
+		let dir = verifyCleanRel(fields[2])
+		if dir == "compiler/nativert" {
+			for tok in slices.Slice(fields, 3, fields.Len()) {
+				if strings.Contains(tok, "=") || strings.HasPrefix(tok, "-") {
+					continue
+				}
+				targets = targets.Concat(verifyExpandMakeTargets(dir, tok, makeRules))
+			}
+		}
+	}
+	// go test ... <pkg-or-pattern> (whole-package runs only; -short/-run/-skip are partial)
+	if fields.Len() >= 3 && fields[0] == "go" && fields[1] == "test" && !verifyPartialGoTest(slices.Slice(fields, 2, fields.Len())) {
+		for tok in slices.Slice(fields, 2, fields.Len()) {
+			if strings.HasPrefix(tok, "-") {
+				continue
+			}
+			if strings.HasSuffix(tok, "/...") {
+				let prefix = verifyCleanRel(strings.TrimSuffix(tok, "/..."))
+				for gp in goPkgs {
+					if gp == prefix || strings.HasPrefix(gp, prefix+"/") {
+						targets = targets.Append(gp)
+					}
+				}
+			} else if strings.HasPrefix(tok, "./") {
+				let rel = verifyCleanRel(tok)
+				if slices.Contains(goPkgs, rel) {
+					targets = targets.Append(rel)
+				}
+			}
+		}
+	}
+	// bin/ergo test ./pkg
+	for i in 0..fields.Len() {
+		if i+2 < fields.Len() && (fields[i] == "bin/ergo" || fields[i] == "./bin/ergo") && fields[i+1] == "test" {
+			for tok in slices.Slice(fields, i+2, fields.Len()) {
+				if strings.HasPrefix(tok, "-") {
+					continue
+				}
+				targets = targets.Append(verifyCleanRel(tok))
+			}
+		}
+	}
+	// sh compiler/nb2/nb2laws.sh
+	if fields.Len() >= 2 && fields[0] == "sh" && strings.HasSuffix(fields[1], ".sh") {
+		targets = targets.Append(verifyCleanRel(fields[1]))
+	}
+	(targets, omit, false)
+}
+
+// verifyPartialGoTest reports whether go test args are a partial run:
+// -short, -run, -skip or their -flag=value forms.
+func verifyPartialGoTest(args []string) bool {
+	for tok in args {
+		if tok == "-short" || tok == "-run" || strings.HasPrefix(tok, "-run=") || tok == "-skip" || strings.HasPrefix(tok, "-skip=") {
+			return true
+		}
+	}
+	false
+}
+
+// verifyMemoryOK reports whether s is a positive decimal size followed
+// by K, M or G, as Go's memPattern accepts.
+func verifyMemoryOK(s string) bool {
+	let n = s.Len()
+	if n < 2 {
+		return false
+	}
+	let unit = s[n-1]
+	if unit != 'K' && unit != 'M' && unit != 'G' {
+		return false
+	}
+	for i in 0..n-1 {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	true
+}
+
+// verifyCleanRel trims spaces and leading "./" and trailing "/" from a
+// relative path, as coverage_test.go's cleanRel does for the shapes
+// steps.txt uses.
+func verifyCleanRel(p string) string {
+	let mut r = strings.TrimSpace(p)
+	for _ in 0..p.Len() {
+		if strings.HasPrefix(r, "./") {
+			r = strings.TrimPrefix(r, "./")
+		} else {
+			break
+		}
+	}
+	for _ in 0..p.Len() {
+		if r.Len() > 1 && strings.HasSuffix(r, "/") {
+			r = strings.TrimSuffix(r, "/")
+		} else {
+			break
+		}
+	}
+	if r == "" {
+		return "."
+	}
+	r
+}
+
+// verifyExpandMakeTargets is Go's expandMakeTargets: each leaf target
+// test-* reachable from target in makeRules, named "<dir>:<target>".
+func verifyExpandMakeTargets(dir string, target string, makeRules Map[string, []string]) []string {
+	let mut out = []string{}
+	let mut seen = Map[string, bool]{}
+	verifyVisitMakeTarget(dir, target, makeRules, &seen, &out)
+	out
+}
+
+func verifyVisitMakeTarget(dir string, target string, makeRules Map[string, []string], seen mut Map[string, bool], out mut []string) {
+	if (*seen).Get(target) != option.None {
+		return
+	}
+	(*seen)[target] = true
+	let deps = match makeRules.Get(target) {
+	case option.Some{Value: d}:
+		d
+	case option.None:
+		[]string{}
+	}
+	let mut sub = false
+	for d in deps {
+		if strings.HasPrefix(d, "test-") {
+			sub = true
+			verifyVisitMakeTarget(dir, d, makeRules, &seen, &out)
+		}
+	}
+	if !sub {
+		*out = (*out).Append(dir + ":" + target)
+	}
+}
+
+// verifyNativertMakeTargets returns the target words of a
+// "make -C compiler/nativert" step command, as Go's
+// nativertMakeTargets does.
+func verifyNativertMakeTargets(cmd string) []string {
+	let fields = strings.Fields(cmd)
+	if fields.Len() < 4 || fields[0] != "make" || fields[1] != "-C" || verifyCleanRel(fields[2]) != "compiler/nativert" {
+		return []string{}
+	}
+	let mut out = []string{}
+	for tok in slices.Slice(fields, 3, fields.Len()) {
+		if strings.Contains(tok, "=") || strings.HasPrefix(tok, "-") {
+			continue
+		}
+		out = out.Append(tok)
+	}
+	out
+}
+
+// verifyRedOrFrozenReason reports whether an exclusion reason is a
+// red-at-main or frozen row: a nativert target with that reason is a
+// step's red, not a runner skip.
+func verifyRedOrFrozenReason(reason string) bool {
+	let lower = strings.ToLower(strings.TrimSpace(reason))
+	strings.HasPrefix(lower, "red at main:") || strings.HasPrefix(lower, "frozen:")
+}
+
+// NativertTargetFindings judges compiler/nativert's test-* Makefile
+// rules against steps and exclusions: each rule but the test aggregate
+// is a make target of a step or a skippable exclusions row, and no
+// compiler/nativert exclusion carries a red/frozen reason. Findings
+// are missing targets sorted, then red rows in exclusion order.
+func NativertTargetFindings(steps []VerifyStep, exclusions []VerifyExclusion, nativertRules Map[string, []string]) []string {
+	let mut invoked = Map[string, bool]{}
+	for s in steps {
+		for target in verifyNativertMakeTargets(s.Cmd) {
+			invoked[target] = true
+			for pkg in verifyExpandMakeTargets("compiler/nativert", target, nativertRules) {
+				invoked[strings.TrimPrefix(pkg, "compiler/nativert:")] = true
+			}
+		}
+	}
+	let mut skippable = Map[string, bool]{}
+	let mut redRows = []string{}
+	for e in exclusions {
+		if strings.HasPrefix(e.Pkg, "compiler/nativert:") {
+			let name = strings.TrimPrefix(e.Pkg, "compiler/nativert:")
+			if verifyRedOrFrozenReason(e.Reason) {
+				redRows = redRows.Append("exclusions.txt:\(e.Line): \(e.Pkg) carries \(strconv.Quote(e.Reason)): a red or frozen compiler/nativert target is a step's red (void.txt names the fix), not a runner skip")
+			} else {
+				skippable[name] = true
+			}
+		}
+	}
+	let mut out = []string{}
+	for name in slices.Sorted(maps.Keys(nativertRules)) {
+		if name == "test" || invoked.Get(name) != option.None || skippable.Get(name) != option.None {
+			continue
+		}
+		out = out.Append("compiler/nativert's \(name) is not a make target of any step in steps.txt and has no exclusions.txt row; wire it into a step or give a verifiable reason it cannot run")
+	}
+	for row in redRows {
+		out = out.Append(row)
+	}
+	out
+}
+
+// VerifyExclusionConflictFindings reports exclusions that name an
+// unknown or stale package (allTargets is the known package set), and
+// packages accounted for in both steps.txt and exclusions.txt (a gate
+// step covers no package directly, as Go's auditCoverage skips it),
+// sorted. Steps and exclusions double-counting a package is one
+// "accounted for in N places" finding.
+func VerifyExclusionConflictFindings(steps []VerifyStep, exclusions []VerifyExclusion, allTargets []string) []string {
+	let mut known = Map[string, bool]{}
+	for t in allTargets {
+		known[t] = true
+	}
+	let mut exclByPkg = Map[string, []VerifyExclusion]{}
+	let mut out = []string{}
+	for e in exclusions {
+		if known.Get(e.Pkg) == option.None {
+			out = out.Append("exclusions.txt:\(e.Line): unknown or stale package \(strconv.Quote(e.Pkg))")
+		}
+		match exclByPkg.Get(e.Pkg) {
+		case option.Some{Value: prior}:
+			exclByPkg[e.Pkg] = prior.Append(e)
+		case option.None:
+			exclByPkg[e.Pkg] = []VerifyExclusion{e}
+		}
+	}
+	let mut stepsByPkg = Map[string, []string]{}
+	for s in steps {
+		if s.IsGate {
+			continue
+		}
+		let mut seen = Map[string, bool]{}
+		for target in s.Targets {
+			if seen.Get(target) != option.None {
+				continue
+			}
+			seen[target] = true
+			match stepsByPkg.Get(target) {
+			case option.Some{Value: prior}:
+				stepsByPkg[target] = prior.Append(s.Name)
+			case option.None:
+				stepsByPkg[target] = []string{s.Name}
+			}
+		}
+	}
+	for pkg in allTargets {
+		let mut places = []string{}
+		match exclByPkg.Get(pkg) {
+		case option.Some{Value: es}:
+			for e in es {
+				places = places.Append("exclusions.txt:\(e.Line)")
+			}
+		case option.None:
+		}
+		match stepsByPkg.Get(pkg) {
+		case option.Some{Value: names}:
+			for n in names {
+				places = places.Append("steps.txt:" + n)
+			}
+		case option.None:
+		}
+		if places.Len() > 1 {
+			out = out.Append("\(pkg): accounted for in \(places.Len()) places (\(strings.Join(places, ", ")))")
+		}
+	}
+	slices.Sort(out)
+}
+
+// verifyParseExclusionsOK parses exclusions and reports whether it was
+// accepted.
+func verifyParseExclusionsOK(text string) ([]VerifyExclusion, bool) {
+	let rows = ParseVerifyExclusions(text) catch {
+	case VerifyParseError:
+		return ([]VerifyExclusion{}, false)
+	}
+	(rows, true)
+}
+
+// verifyParseStepsOK parses steps and reports whether it was accepted.
+func verifyParseStepsOK(text string, goPkgs []string, rules Map[string, []string]) ([]VerifyStep, bool) {
+	let steps = ParseVerifySteps(text, goPkgs, rules) catch {
+	case VerifyParseError:
+		return ([]VerifyStep{}, false)
+	}
+	(steps, true)
+}
+
+// verifyLawRules is the nativert Makefile rule map the law draws on:
+// the test aggregate, one aggregate test-scope over two leaves, three
+// leaf targets the law covers in steps, and test-x for exclusions.
+func verifyLawRules() Map[string, []string] {
+	let mut rules = Map[string, []string]{}
+	rules["test"] = []string{"test-scope", "test-heap", "test-red", "test-frozen", "test-x"}
+	rules["test-scope"] = []string{"test-scope-free", "test-scope-asan"}
+	rules["test-scope-free"] = []string{}
+	rules["test-scope-asan"] = []string{}
+	rules["test-heap"] = []string{}
+	rules["test-red"] = []string{}
+	rules["test-frozen"] = []string{}
+	rules["test-x"] = []string{}
+	rules
+}
+
+// verifyStepsFixedOK checks the fixed parser and findings cases: valid
+// and malformed exclusions, whole versus partial go test targets,
+// @tests/@when/gate rows, duplicate step names, nativert coverage and
+// red/frozen rows, and step/exclusion conflicts.
+func verifyStepsFixedOK() bool {
+	let rules = verifyLawRules()
+	// exclusions.txt parsing
+	let (exRows, exOK) = verifyParseExclusionsOK("# note\n\npkg/a\tneeds macOS\npkg/b\tfrozen: stage 0\n")
+	let exParseOK = exOK && exRows.Len() == 2 && exRows[0].Pkg == "pkg/a" && exRows[0].Reason == "needs macOS" && exRows[0].Line == 3 && exRows[1].Pkg == "pkg/b" && exRows[1].Reason == "frozen: stage 0" && exRows[1].Line == 4
+	let (_, exEmptyReason) = verifyParseExclusionsOK("pkg/a\t\n")
+	let (_, exNoTab) = verifyParseExclusionsOK("pkg/a\n")
+	let (_, exEmptyPkg) = verifyParseExclusionsOK("\treason\n")
+	let (_, exDup) = verifyParseExclusionsOK("pkg/a\tone\npkg/a\ttwo\n")
+	let exRejectOK = !exEmptyReason && !exNoTab && !exEmptyPkg && !exDup && exRows.Len() == 2
+	// steps.txt parsing
+	let stepsText = "# comment\n\nbuild-ergo 1800 8G go build -o bin/ergo ./cmd/ergo\n@tests ./internal/selfhostcheck 5400 48G\n@when cmd/ergo cli-fresh-stores-race 1800 8G make -C cmd/ergo race-fresh-stores\nnativert-scope 1800 8G make -C compiler/nativert test-scope\ngate-full 14400 64G ERGO_GATE_OMIT=internal/experimental/irspike ./scripts/gate.sh --full\n"
+	let (steps, stepsOK) = verifyParseStepsOK(stepsText, []string{"pkg/a", "pkg/ab", "cmd/ergo"}, rules)
+	let stepsShapeOK = stepsOK && steps.Len() == 5 && steps[0].Name == "build-ergo" && steps[0].Timeout == 1800 && steps[0].Memory == "8G" && steps[0].Line == 3 && steps[1].Name == "@tests:internal/selfhostcheck" && steps[1].Targets == []string{"internal/selfhostcheck"} && steps[2].Name == "cli-fresh-stores-race" && steps[2].Cmd == "make -C cmd/ergo race-fresh-stores" && steps[2].Targets.Len() == 0 && steps[3].Name == "nativert-scope" && steps[3].Targets == []string{"compiler/nativert:test-scope-free", "compiler/nativert:test-scope-asan"} && steps[4].Name == "gate-full" && steps[4].IsGate && steps[4].Omit == []string{"internal/experimental/irspike"} && steps[4].Targets.Len() == 0
+	let (_, stMalformed) = verifyParseStepsOK("badline\n", []string{}, rules)
+	let (_, stDup) = verifyParseStepsOK("dup 10 8G true\ndup 10 8G true\n", []string{}, rules)
+	let (_, stTimeout) = verifyParseStepsOK("s 0 8G true\n", []string{}, rules)
+	let (_, stMem) = verifyParseStepsOK("s 10 8GB true\n", []string{}, rules)
+	let (_, stWhen) = verifyParseStepsOK("@when a b 10 8G\n", []string{}, rules)
+	let (_, stTests) = verifyParseStepsOK("@tests ./pkg 10 8G extra\n", []string{}, rules)
+	let stepsRejectOK = !stMalformed && !stDup && !stTimeout && !stMem && !stWhen && !stTests
+	// partial go test claims no targets; whole runs do.
+	let partialText = "s1 10 8G go test -count=1 -short ./pkg/a\ns2 10 8G go test -count=1 -run '^TestOne$' ./pkg/a\ns3 10 8G go test -count=1 -skip '^TestTwo$' ./pkg/a\ns4 10 8G go test -count=1 -run=^TestOne$ ./pkg/a\ns5 10 8G go test -count=1 ./pkg/a ./pkg/ab\ns6 10 8G go test -count=1 ./pkg/...\ns7 10 8G bin/ergo test ./pkg/a\ns8 10 8G sh compiler/nb2/nb2laws.sh\ns9 10 8G make -C cmd/ergo race-fresh-stores\n"
+	let (partial, partialOK) = verifyParseStepsOK(partialText, []string{"pkg/a", "pkg/ab"}, rules)
+	let partialTargetsOK = partialOK && partial.Len() == 9 && partial[0].Targets.Len() == 0 && partial[1].Targets.Len() == 0 && partial[2].Targets.Len() == 0 && partial[3].Targets.Len() == 0 && partial[4].Targets == []string{"pkg/a", "pkg/ab"} && partial[5].Targets == []string{"pkg/a", "pkg/ab"} && partial[6].Targets == []string{"pkg/a"} && partial[7].Targets == []string{"compiler/nb2/nb2laws.sh"} && partial[8].Targets.Len() == 0
+	// nativert targets: covered or skippable pass; red/frozen rows are reported.
+	let natText = "nativert-a 1800 8G make -C compiler/nativert test-scope test-heap test-red test-frozen\n"
+	let (natSteps, natStepsOK) = verifyParseStepsOK(natText, []string{}, rules)
+	let exNatText = "compiler/nativert:test-x\tneeds qemu-aarch64-static emulator\ncompiler/nativert:test-heap\tfrozen: stage 0\ncompiler/nativert:test-red\tRED AT MAIN: test\n"
+	let (natExclusions, natExOK) = verifyParseExclusionsOK(exNatText)
+	let natWant = []string{
+		"exclusions.txt:2: compiler/nativert:test-heap carries \"frozen: stage 0\": a red or frozen compiler/nativert target is a step's red (void.txt names the fix), not a runner skip",
+		"exclusions.txt:3: compiler/nativert:test-red carries \"RED AT MAIN: test\": a red or frozen compiler/nativert target is a step's red (void.txt names the fix), not a runner skip",
+	}
+	let natOK = natStepsOK && natExOK && slices.Equal(NativertTargetFindings(natSteps, natExclusions, rules), natWant)
+	let missingWant = []string{
+		"compiler/nativert's test-frozen is not a make target of any step in steps.txt and has no exclusions.txt row; wire it into a step or give a verifiable reason it cannot run",
+		"compiler/nativert's test-heap is not a make target of any step in steps.txt and has no exclusions.txt row; wire it into a step or give a verifiable reason it cannot run",
+		"compiler/nativert's test-red is not a make target of any step in steps.txt and has no exclusions.txt row; wire it into a step or give a verifiable reason it cannot run",
+		"compiler/nativert's test-scope is not a make target of any step in steps.txt and has no exclusions.txt row; wire it into a step or give a verifiable reason it cannot run",
+		"compiler/nativert's test-scope-asan is not a make target of any step in steps.txt and has no exclusions.txt row; wire it into a step or give a verifiable reason it cannot run",
+		"compiler/nativert's test-scope-free is not a make target of any step in steps.txt and has no exclusions.txt row; wire it into a step or give a verifiable reason it cannot run",
+		"compiler/nativert's test-x is not a make target of any step in steps.txt and has no exclusions.txt row; wire it into a step or give a verifiable reason it cannot run",
+	}
+	let missingOK = slices.Equal(NativertTargetFindings([]VerifyStep{}, []VerifyExclusion{}, rules), missingWant)
+	// step/exclusion conflicts
+	let conflictSteps = []VerifyStep{
+		VerifyStep{Name: "s1", Timeout: 0, Memory: "", Cmd: "", Targets: []string{"pkg/a", "pkg/b"}, Omit: []string{}, IsGate: false, Line: 1},
+		VerifyStep{Name: "gate", Timeout: 0, Memory: "", Cmd: "", Targets: []string{"pkg/c"}, Omit: []string{}, IsGate: true, Line: 2},
+	}
+	let conflictExclusions = []VerifyExclusion{
+		VerifyExclusion{Pkg: "pkg/a", Reason: "needs macOS", Line: 1},
+		VerifyExclusion{Pkg: "pkg/c", Reason: "needs macOS", Line: 2},
+		VerifyExclusion{Pkg: "pkg/none", Reason: "needs macOS", Line: 3},
+	}
+	let conflictWant = []string{
+		"exclusions.txt:3: unknown or stale package \"pkg/none\"",
+		"pkg/a: accounted for in 2 places (exclusions.txt:1, steps.txt:s1)",
+	}
+	let conflictOK = slices.Equal(VerifyExclusionConflictFindings(conflictSteps, conflictExclusions, []string{"pkg/a", "pkg/b", "pkg/c"}), conflictWant) &&
+		slices.Equal(VerifyExclusionConflictFindings(conflictSteps, []VerifyExclusion{VerifyExclusion{Pkg: "pkg/b", Reason: "needs macOS", Line: 1}}, []string{"pkg/a", "pkg/b", "pkg/c"}), []string{"pkg/b: accounted for in 2 places (exclusions.txt:1, steps.txt:s1)"}) &&
+		VerifyExclusionConflictFindings(conflictSteps, []VerifyExclusion{}, []string{"pkg/a", "pkg/b", "pkg/c"}).Len() == 0
+	exParseOK && exRejectOK && stepsShapeOK && stepsRejectOK && partialTargetsOK && natOK && missingOK && conflictOK
+}
+
+// verifyStepsSeededOK draws a nativert rule map, steps and exclusions
+// from seed and checks NativertTargetFindings reports each uncovered
+// target and red/frozen row, and nothing for covered or skippable ones.
+func verifyStepsSeededOK(seed uint64) bool {
+	let r = rand.Seeded(seed)
+	let n = r.IntN(4) + 1
+	let mut rules = Map[string, []string]{}
+	let mut aggregateDeps = []string{}
+	for k in 0..n {
+		let name = "test-t\(k)"
+		rules[name] = []string{}
+		aggregateDeps = aggregateDeps.Append(name)
+	}
+	rules["test"] = aggregateDeps
+	let mut stepsText = ""
+	let mut exText = ""
+	let mut exLine = 0
+	let mut wantMissing = []string{}
+	let mut wantRed = []string{}
+	for k in 0..n {
+		let name = "test-t\(k)"
+		let mode = r.IntN(4)
+		if mode == 0 || mode == 2 {
+			stepsText = stepsText + "s\(k) 60 1G make -C compiler/nativert \(name)\n"
+		}
+		if mode == 1 {
+			exLine += 1
+			exText = exText + "compiler/nativert:\(name)\tneeds host tool\n"
+		} else if mode == 2 {
+			exLine += 1
+			let reason = "red at main: drawn \(k)"
+			exText = exText + "compiler/nativert:\(name)\t\(reason)\n"
+			wantRed = wantRed.Append("exclusions.txt:\(exLine): compiler/nativert:\(name) carries \(strconv.Quote(reason)): a red or frozen compiler/nativert target is a step's red (void.txt names the fix), not a runner skip")
+		} else if mode == 3 {
+			wantMissing = wantMissing.Append("compiler/nativert's \(name) is not a make target of any step in steps.txt and has no exclusions.txt row; wire it into a step or give a verifiable reason it cannot run")
+		}
+	}
+	let (steps, stepsOK) = verifyParseStepsOK(stepsText, []string{}, rules)
+	let (exclusions, exOK) = verifyParseExclusionsOK(exText)
+	let mut want = slices.Sort(wantMissing)
+	for row in wantRed {
+		want = want.Append(row)
+	}
+	stepsOK && exOK && slices.Equal(NativertTargetFindings(steps, exclusions, rules), want)
+}
+
+// VerifyStepsAndExclusionsLaw: on fixed and seeded steps, exclusions
+// and nativert rule maps, the parsers reject malformed or duplicate
+// rows, a partial "go test" claims no package targets, and the
+// findings name every uncovered nativert target, every red or frozen
+// nativert exclusion, every unknown exclusion package and every
+// package double-counted across steps.txt and exclusions.txt. Mutants:
+// hygiene-verify-partial-gotest-counted (a -short/-run/-skip go test
+// counts as whole-package coverage) and
+// hygiene-verify-red-nativert-exclusion-accepted (a red or frozen
+// nativert exclusion stands as a skip instead of a finding).
+law VerifyStepsAndExclusionsLaw(seed uint64) {
+	verifyStepsFixedOK() && verifyStepsSeededOK(seed)
+}

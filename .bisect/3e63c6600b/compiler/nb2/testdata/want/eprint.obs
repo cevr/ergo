@@ -1,0 +1,2 @@
+exit 1 to stderr false|before
+after

@@ -1,0 +1,173 @@
+{
+  "about": "compiler/stage0front: pure-Ergo Data-Oriented replacement for internal/stage0front across analysis, checkcache, tree checking, inspection reports, licence/corpus/shadow/foreign keys, evaluation/warm caches, dependency graphs, and asset rules.",
+  "mutants": [
+    {
+      "name": "selfhost-sketchfront-analysis-format-limit-ignored",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/analysis.ergo",
+      "decl": "FormatSource",
+      "from": "\tlet limit = if hasLimit { int(maxOutputBytes) } else { 0 }\n",
+      "to": "\tlet limit = 0\n",
+      "rule": "FormatSource must enforce positive maxOutputBytes limits rather than silently ignoring them.",
+      "killers": ["compiler/stage0front:AnalysisTableFormatAndCheckSource"]
+    },
+    {
+      "name": "selfhost-sketchfront-analysis-shards-mode-collapsed",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/analysis.ergo",
+      "decl": "ShardsSeenKey",
+      "from": "\tlet mText = if mode == ModeBuild {\n\t\t\"build\"\n\t} else if mode == ModeTest {\n\t\t\"test\"\n\t} else {\n\t\t\"lib\"\n\t}\n",
+      "to": "\tlet mText = if mode == ModeBuild || mode == ModeTest {\n\t\t\"build\"\n\t} else {\n\t\t\"lib\"\n\t}\n",
+      "rule": "ShardsSeenKey must distinguish build and test modes so their shard keys never collide.",
+      "killers": ["compiler/stage0front:law:ShardsKeySensitiveToMode"]
+    },
+    {
+      "name": "selfhost-sketchfront-checkcache-stale-bindings-reused",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/checkcache.ergo",
+      "decl": "CheckCacheReuse",
+      "from": "\t\tif cc.BindingsHash[i] == bindingsHash && cc.GoBodiesHash[i] == goBodiesHash {\n\t\t\treturn option.Some[uint32]{Value: got.Value}\n\t\t}\n",
+      "to": "\t\tif cc.GoBodiesHash[i] == goBodiesHash {\n\t\t\treturn option.Some[uint32]{Value: got.Value}\n\t\t}\n",
+      "rule": "CheckCacheReuse must reject cached entries whose Go bindings hash no longer matches.",
+      "killers": ["compiler/stage0front:law:ReuseRejectsStaleBindings", "compiler/stage0front:CheckCacheStoreReuseAndSnapshots"]
+    },
+    {
+      "name": "selfhost-sketchfront-checkcache-stdcache-ignores-off",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/checkcache.ergo",
+      "decl": "UseStdCache",
+      "from": "\tif disabled || cacheRoot == \"\" || envVal == \"off\" || envVal == \"0\" || envVal == \"false\" {\n\t\treturn false\n\t}\n",
+      "to": "\tif disabled || cacheRoot == \"\" {\n\t\treturn false\n\t}\n",
+      "rule": "UseStdCache must disable disk snapshot caching when env override is set to off.",
+      "killers": ["compiler/stage0front:CheckCacheStoreReuseAndSnapshots"]
+    },
+    {
+      "name": "selfhost-sketchfront-tree-overlay-rel-skipped",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/tree.ergo",
+      "decl": "ApplyOverlay",
+      "from": "\tmatch ov.ByRel.Get(cleanRel) {\n\tcase option.Some[uint32] as id:\n\t\treturn ov.Source[int(id.Value)]\n\tcase option.None:\n\t}\n",
+      "to": "\tmatch ov.ByAbs.Get(cleanRel) {\n\tcase option.Some[uint32] as id:\n\t\treturn ov.Source[int(id.Value)]\n\tcase option.None:\n\t}\n",
+      "rule": "ApplyOverlay must look up relative overlay entries by ByRel so unsaved relative buffers override disk sources.",
+      "killers": ["compiler/stage0front:CheckTreeOverlaySharedAndPins"]
+    },
+    {
+      "name": "selfhost-sketchfront-tree-cycle-unrejected",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/tree.ergo",
+      "decl": "CheckSharedPackagesPlan",
+      "from": "\tif order.Len() < n {\n",
+      "to": "\tif false && order.Len() < n {\n",
+      "rule": "CheckSharedPackagesPlan must refuse cyclic import graphs rather than reporting success.",
+      "killers": ["compiler/stage0front:CheckTreeOverlaySharedAndPins"]
+    },
+    {
+      "name": "selfhost-sketchfront-tree-covers-module-empty",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/tree.ergo",
+      "decl": "CoversModule",
+      "from": "\t\tif mr == \"\" || filepath.Clean(mr) != cleanRoot {\n\t\t\treturn false\n\t\t}\n",
+      "to": "\t\tif false && filepath.Clean(mr) != cleanRoot {\n\t\t\treturn false\n\t\t}\n",
+      "rule": "CoversModule must reject packages outside modRoot or missing a module root.",
+      "killers": ["compiler/stage0front:CheckTreeOverlaySharedAndPins"]
+    },
+    {
+      "name": "selfhost-sketchfront-inspect-rewrites-ignores-why",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/inspect.ergo",
+      "decl": "RewritesText",
+      "from": "\t\t\tif s.Why != \"\" && !strings.HasPrefix(s.Why, \"not applied\") {\n\t\t\t\tapplied = applied + \": \" + s.Why\n\t\t\t} else if s.Why != \"\" {\n\t\t\t\tapplied = s.Why\n\t\t\t}\n",
+      "to": "\t\t\tif false && s.Why != \"\" {\n\t\t\t\tapplied = applied + \": \" + s.Why\n\t\t\t}\n",
+      "rule": "RewritesText must include the non-application reason on unapplied rewrite sites.",
+      "killers": ["compiler/stage0front:InspectFormatsAndGoReport"]
+    },
+    {
+      "name": "selfhost-sketchfront-inspect-forms-not-fired-inverted",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/inspect.ergo",
+      "decl": "FormsText",
+      "from": "\t\tlet verdict = if s.Fired { \"fired\" } else { \"not fired\" }\n",
+      "to": "\t\tlet verdict = if !s.Fired { \"fired\" } else { \"not fired\" }\n",
+      "rule": "FormsText must label fired sites as fired and unfired sites as not fired.",
+      "killers": ["compiler/stage0front:InspectFormatsAndGoReport"]
+    },
+    {
+      "name": "selfhost-sketchfront-licence-parse-drops-at-instance",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/licence.ergo",
+      "decl": "ParseLawLedger",
+      "from": "\t\tif pos+1 < toks.Len() && toks[pos] == \"at\" {\n\t\t\tinstance = toks[pos+1]\n\t\t\tpos = pos + 2\n\t\t}\n",
+      "to": "\t\tif pos+1 < toks.Len() && toks[pos] == \"at\" {\n\t\t\tinstance = \"\"\n\t\t\tpos = pos + 2\n\t\t}\n",
+      "rule": "ParseLawLedger must record the parenthesized instance argument of `at (...)` ledger rows.",
+      "killers": ["compiler/stage0front:LawLedgerParseAdviceCorpusShadowAndForeign"]
+    },
+    {
+      "name": "selfhost-sketchfront-licence-shadow-requires-parens-ignored",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/licence.ergo",
+      "decl": "ParseShadowLine",
+      "from": "\tif tail != \"\" && (!strings.HasPrefix(tail, \"(\") || !strings.HasSuffix(tail, \")\")) {\n\t\treturn (ShadowRefutation{LawKey: \"\", CaseLine: \"\", Seed: uint64(0), Digest: \"\"}, false)\n\t}\n",
+      "to": "\tif false && tail != \"\" {\n\t\treturn (ShadowRefutation{LawKey: \"\", CaseLine: \"\", Seed: uint64(0), Digest: \"\"}, false)\n\t}\n",
+      "rule": "ParseShadowLine must reject malformed shadow refutation tails that are not parenthesized.",
+      "killers": ["compiler/stage0front:LawLedgerParseAdviceCorpusShadowAndForeign"]
+    },
+    {
+      "name": "selfhost-sketchfront-licence-foreign-ignores-arch",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/licence.ergo",
+      "decl": "MatchesForeignBuildTag",
+      "from": "\tif knownArch && tag.GoArch != \"\" {\n\t\tif last != tag.GoArch {\n\t\t\treturn false\n\t\t}\n",
+      "to": "\tif knownArch && tag.GoArch != \"\" {\n\t\tif false && last != tag.GoArch {\n\t\t\treturn false\n\t\t}\n",
+      "rule": "MatchesForeignBuildTag must exclude Go files whose architecture suffix does not match GoArch.",
+      "killers": ["compiler/stage0front:LawLedgerParseAdviceCorpusShadowAndForeign"]
+    },
+    {
+      "name": "selfhost-sketchfront-evaluate-stored-mark-dropped",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/evaluate.ergo",
+      "decl": "ResolveTestAnswers",
+      "from": "\t\tlet mark = if r.Cached { StoredMark } else { EvaluatedMark }\n",
+      "to": "\t\tlet mark = EvaluatedMark\n",
+      "rule": "ResolveTestAnswers must label cached passing obligations with (cached) rather than (evaluated).",
+      "killers": ["compiler/stage0front:EvaluateVerdictsKeysAnswersAndWarm"]
+    },
+    {
+      "name": "selfhost-sketchfront-evaluate-target-key-unkeyed",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/evaluate.ergo",
+      "decl": "TargetVerdictKey",
+      "from": "\tlet effStates = if states == uint32(0) { DefaultEvalStates } else { states }\n",
+      "to": "\tlet effStates = uint32(1)\n",
+      "rule": "TargetVerdictKey must normalize zero state budgets to DefaultEvalStates and respect explicit state bounds.",
+      "killers": ["compiler/stage0front:EvaluateVerdictsKeysAnswersAndWarm"]
+    },
+    {
+      "name": "selfhost-sketchfront-graph-edge-not-deduped",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/graph.ergo",
+      "decl": "AddGraphEdge",
+      "from": "\tif (*g).EdgeKeys.Get(key) != option.None {\n\t\treturn\n\t}\n",
+      "to": "\tif false && (*g).EdgeKeys.Get(key) != option.None {\n\t\treturn\n\t}\n",
+      "rule": "AddGraphEdge must deduplicate identical (kind, from, to) edges in GraphTable.",
+      "killers": ["compiler/stage0front:GraphOfAnalysisAndWorkspace"]
+    },
+    {
+      "name": "selfhost-sketchfront-assets-ergo-pattern-allowed",
+      "origin": "SELFHOST-SKETCHFRONT",
+      "file": "compiler/stage0front/assets.ergo",
+      "decl": "AssetPatternProblem",
+      "from": "\tif strings.HasSuffix(base, \".ergo\") || base == \"ergo.mod\" || base == \"ergo.laws\" || base == \"go.mod\" {\n",
+      "to": "\tif base == \"go.mod\" {\n",
+      "rule": "AssetPatternProblem must forbid content map rules overriding *.ergo or manifest files.",
+      "killers": ["compiler/stage0front:AssetsPatternSplitAndDiscovery"]
+    },
+    {"name":"stage0front-law-digest-package-let-left-out","origin":"wf10 STAGE0FRONT-COMPUTES-A-LAWS-DECL-CLOSURE-DIGEST r1","file":"compiler/stage0front/digest.ergo","decl":"useOf","from":"\t\t\tif kind != \"\" && kind != \"law\" {\n","to":"\t\t\tif kind != \"\" && kind != \"law\" && kind != \"let\" {\n","rule":"the declaration-closure walk adds every package let a reached declaration names (Go's digester.let): bits.RotateKeepsOnes reaches onesCount64, whose lets m0, m1, m2 and h01 are inputs of its ledger digest.","killers":["compiler/stage0front:law:lawDigestStd.LawDeclDigestEqualsTheRecord"]},
+    {"name":"lawdigest-method-call-callee-left-out","origin":"wf10 LAWDIGEST-RESOLVES-METHOD-CALLS-BY-THE-TYPER r1","file":"compiler/stage0front/digest.ergo","decl":"walkDecl","from":"\t\t\tw.digestCall(c)\n","to":"\t\t\tlet _ = c\n","rule":"the declaration-closure walk adds the callee the typer resolved for every call (Go's digester follows Info.Calls): a method-form call x.F(…) reaches prelude.Append, collections.Map and core.Len only so, and the record's lines of collections.SliceMapFuses and strconv.UnquoteInvertsQuote name them.","killers":["compiler/stage0front:law:lawDigestStd.LawDeclDigestEqualsTheRecord"]},
+    {"name":"lawdigest-claim-head-not-reached","origin":"wf10 LAWDIGEST-WALKS-FUNCTION-FORM-CLAIMS r1","file":"compiler/stage0front/digest.ergo","decl":"claimLaw","from":"\t\taddTop(w, ppk, fc.decl)\n","to":"\t\tlet _ = fc.decl\n","rule":"The walk adds the function-form claim's head function (Go's digester.claimLaw d.fn(claim.ClaimHead)): without it the two []T lines do not reach collections.Map and collections.Fold, and their digests miss the record.","killers":["compiler/stage0front:law:lawDigestStd.LawDeclDigestEqualsTheRecord"]},
+    {"name":"lawdigest-provider-open-construction-digests-as-closed","origin":"wf10 LAWDIGEST-WALKS-A-PROVIDER-RUN r1","file":"compiler/stage0front/digest.ergo","decl":"digestLine","from":"\tlet checks = if tag == \"\" { []string{} } else { []string{tag} }\n","to":"\tlet checks = []string{}\n","rule":"A provider run's digest writes the closed-or-open tag (Go's lawDigest c<len>:closed|open after the declarations). Every provider-run line of the record (json.text, xml.text) is closed (neither provider has a constructor), so the record law sees only the tag's presence: dropping it changes all 141 digests.","killers":["compiler/stage0front:law:lawDigestStd.LawDeclDigestEqualsTheRecord"]},
+    {"name":"lawdigest-provider-with-constructor-digests-as-closed","origin":"wf10 LAWDIGEST-WALKS-A-PROVIDER-RUN r1","file":"compiler/stage0front/digest.ergo","decl":"digestProviderRun","from":"\t\t(provider + \"'s construction: open-or-closed is not ported: LAWDIGEST-CONSTRUCTION-OPEN-AGREES-WITH-GO-ON-RECORDED-PROVIDERS\", \"\")\n","to":"\t\t(\"\", \"closed\")\n","rule":"A provider with a constructor (New<P>, Go's planConstructor) passes constructionOpen's first guard, whose further rules are not ported: the walk refuses it by name rather than guess closed; the fixture counter with newCounter is refused, without it digested.","killers":["compiler/stage0front:law:lawDigestStd.ProviderWithAConstructorIsRefused"]},
+    {"name":"lawdigest-native-ergo-rows-are-leaves","origin":"wf10 LAWDIGEST-KEYS-THE-NATIVE-RUNTIME r1","file":"compiler/stage0front/digest.ergo","decl":"digestExtern","from":"\t\t\t\tmember(w, row.pkg, row.fn)\n","to":"\t\t\t\taddKey(w, \"func \"+row.pkg+\".\"+row.fn)\n","rule":"In the native mode an Ergo row of std/native.externs is followed into its function's body (PLAN R3: its tokens are in the declaration part), not keyed as a leaf by name: the fixture law ViaErgoRow reaches the row, and each seeded edit of ergoBody's body must change its digest.","killers":["compiler/stage0front:law:lawDigestStd.NativeKeyChangesExactlyWithWhatALawReaches"]},
+    {"name":"lawdigest-native-c-rows-give-no-key","origin":"wf10 LAWDIGEST-KEYS-THE-NATIVE-RUNTIME r1","file":"compiler/stage0front/digest.ergo","decl":"digestExtern","from":"\t\t\t\tw.foreign = digestOnce(w.foreign, target+\" native \"+w.nkey)\n","to":"\t\t\t\tw.intrinsics = digestOnce(w.intrinsics, target)\n","rule":"A c or t row adds \"<target> native <N>\" to the f part and the line's with field nativert@<12 hex>: the fixture law ViaNativeRow's digest and with change at every edit of a runtime source the archive is built from, and some std line reaches a c row.","killers":["compiler/stage0front:law:lawDigestStd.NativeKeyChangesExactlyWithWhatALawReaches"]},
+    {"name":"lawdigest-native-intrinsics-give-a-key","origin":"wf10 LAWDIGEST-KEYS-THE-NATIVE-RUNTIME r1","file":"compiler/stage0front/digest.ergo","decl":"digestExtern","from":"\t\t\t\tw.intrinsics = digestOnce(w.intrinsics, target)\n","to":"\t\t\t\tw.foreign = digestOnce(w.foreign, target+\" native \"+w.nkey)\n","rule":"An extern function with no row (an intrinsic the lowering writes inline) adds no key and no with: the fixture law ViaIntrinsic has no with, names its intrinsic, and keeps its digest at an edit of the runtime's sources.","killers":["compiler/stage0front:law:lawDigestStd.NativeKeyChangesExactlyWithWhatALawReaches"]}
+  ]
+}
