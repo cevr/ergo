@@ -41,26 +41,42 @@ func Judge(n NativeRunner, prog load.Program, root string, externs string, filte
 // one (ergo test's host route), so the path every runner shares names
 // neither interp.CallHost nor a held context: a binary with no host
 // (ergo-nb2) links no host call. A run with none refuses a case that
-// reaches the host.
+// reaches the host. openFolder makes a case's test folder under the
+// TMPDIR of the providers in force (runtime/v1's TestFolderOpen), and
+// removeFolder removes it with all it holds (TestFolderRemove); run
+// confines each host operation of a case to the folder it is given
+// (interp.CallHostIn).
 type LawHost {
-	run func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result,
+	run          func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result,
+	openFolder   func() string fails fs.NotFound | fs.Denied | fs.Failed,
+	removeFolder func(string) fails fs.Denied | fs.Failed,
 }
 
 // NewLawHost is the host of the providers in force at its call.
 func NewLawHost(cores int, links option.Option[fs.Host], open own func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) LawHost needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	let ctx = InForce[fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner]()
-	LawHost{run: func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result {
-		with ctx {
-			interp.CallHost(m, fi, args, inits, cores, links, open)
-		}
-	}}
+	LawHost{
+		run: func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result {
+			with ctx {
+				interp.CallHostIn(m, fi, args, inits, cores, folder, links, open)
+			}
+		},
+		openFolder: func() string fails fs.NotFound | fs.Denied | fs.Failed {
+			with ctx {
+				try casefolderOpen(links)
+			}
+		},
+		removeFolder: func(dir string) fails fs.Denied | fs.Failed {
+			with ctx {
+				try fs.RemoveAll(dir)
+			}
+		},
+	}
 }
 
 // runnerCase is one law case as the host gate sees it: Folder is the test
-// folder its context made ("" when it runs under no context that needs
-// TestAmbient). No case has one yet: the native route makes no case
-// folder (NB2-LAWS-RUN-A-TESTAMBIENT-CONTEXT-IN-A-CASE-FOLDER-AND-CONFINE-ITS-HOST-OPERATIONS
-// fills it).
+// folder the runner made for it ("" when it runs under no context that
+// needs TestAmbient: casefolder.ergo).
 type runnerCase { Folder string }
 
 // runnerCaseHost is the host a law case may ask: host only for a case
@@ -415,6 +431,9 @@ func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs st
 // verdict, a difference between the tiers is reported as that difference,
 // and both native tiers holding is the law's held verdict.
 func runnerLawNativeOutcome(r LawResult) backend.CaseOutcome {
+	if r.InterpStatus == VRefused && StepBudgetSpent(r.InterpWhy) {
+		return runnerBudgetOutcome(r)
+	}
 	if r.NativeStatus == VRefused || r.RCStatus == VRefused {
 		return runnerLawOutcome(r)
 	}
@@ -431,6 +450,59 @@ func runnerLawNativeOutcome(r LawResult) backend.CaseOutcome {
 		return backend.CaseFail{Why: r.RCWhy, At: r.RCInput}
 	}
 	runnerLawOutcome(r)
+}
+
+// runnerBudgetOutcome is the verdict of a law whose case spent the
+// interpreter's step budget: its native run's, which is the only answer
+// (held, or false at its input), or a refusal naming both tiers' reasons.
+func runnerBudgetOutcome(r LawResult) backend.CaseOutcome {
+	if r.NativeStatus == VHolds {
+		return runnerLawOutcome(LawResult{..r, InterpStatus: VHolds})
+	}
+	if r.NativeStatus == VDisagree {
+		return backend.CaseFail{Why: r.NativeWhy, At: r.NativeInput}
+	}
+	backend.CaseRefused{r.InterpWhy + "; native: " + r.NativeWhy}
+}
+
+// runnerBudgetHost runs a law natively in a test's folder.
+let runnerBudgetHost = context needs os.TestAmbient {
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+// ALawPastTheStepBudgetIsJudgedByItsNativeRun: two laws whose case spends a
+// 50-step budget on the interpreter are judged by their native run: the one
+// that holds passes, the false one fails as false, neither is refused.
+test ALawPastTheStepBudgetIsJudgedByItsNativeRun {
+	let src = "law Sum() {\n\tlet mut s = 0\n\tfor i in 0..40 {\n\t\ts = s + i\n\t}\n\ts == 780\n}\n\nlaw Wrong() {\n\tlet mut s = 0\n\tfor i in 0..40 {\n\t\ts = s + i\n\t}\n\ts == 781\n}\n"
+	let loaded = match demoModule(src) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		assert false
+		return
+	}
+	let sum = with runnerBudgetHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		RunLoaded(loaded, Options{..DefaultOptions(dir), StepBudget: 50})
+	}
+	let mut held = false
+	let mut fell = false
+	for r in sum.Results {
+		match runnerLawNativeOutcome(r) {
+		case backend.CasePass:
+			held = held || r.Name == "Sum"
+		case backend.CaseFail as f:
+			fell = fell || (r.Name == "Wrong" && f.Why == "the law is false (native)")
+		case backend.CaseRefused | backend.CaseDisagree:
+		}
+	}
+	assert held && fell
 }
 
 // runnerFilteredProgram builds a checked package p with n top-level tests

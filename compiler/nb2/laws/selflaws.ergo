@@ -10,11 +10,16 @@ import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import exec
 import fs
 import fstest
+import io
 import option
+import os
+import rand
 import slices
 import strings
+import time
 
 type opSpec {
 	name    string,
@@ -1194,6 +1199,21 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		case option.None:
 		}
 	}
+	// A provider no constructor builds is drawn from its fields, with its
+	// package's authority: a record of another package with an unexported
+	// field is not drawn (selflawsSealedWhy), and no case runs.
+	let drawn = match ctorFnOpt {
+	case option.Some:
+		false
+	case option.None:
+		true
+	}
+	if mb.bareSelf && drawn {
+		let why = selflawsSealedWhy(trimmed, trimByPath, snap.Types, selfTy, mb)
+		if why != "" {
+			fail fromcheck.Refused{Why: why}
+		}
+	}
 	match ctorFnOpt {
 	case option.Some as cfn:
 		let ctorIdx = funcs.Len()
@@ -1219,6 +1239,153 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	let entryIdx = funcs.Len()
 	funcs = funcs.Append(entryFn)
 	mir.Program{..snap, Funcs: funcs, Entry: entryIdx}
+}
+
+// selflawsSealedWhy is the Go route's reason a provider of type selfTy,
+// drawn from its fields, has no generator (internal/stage0/check/laws.go,
+// "its values have no generator: " and ungeneratableFrom's text, which is
+// authorityText's): it holds a record of another package with an
+// unexported field (domainSealedRecord); "" when it holds none.
+func selflawsSealedWhy(trimmed load.Program, trimByPath Map[string, int], tab mir.Table, selfTy int, mb memberBinding) string {
+	let mut from = if selfTy >= 0 && selfTy < tab.Types.Len() { domainRecordPkg(tab.Types[selfTy]) } else { "" }
+	if from == "" && mb.ops.Len() > 0 {
+		from = mb.ops[0].pkgPath
+	}
+	if from == "" {
+		return ""
+	}
+	let (path, name) = domainSealedRecord(tab, selfTy, from, 8)
+	if path == "" {
+		return ""
+	}
+	let pkgName = lastPkgName(path)
+	let head = "its values have no generator: \(pkgName).\(name) has an unexported field, so only package \(pkgName) builds it"
+	let mut ways = []string{}
+	match trimByPath.Get(path) {
+	case option.Some as at:
+		let d = load.TypeAt(trimmed, at.Value)
+		for fn in d.K.Fns {
+			if ways.Len() == 3 {
+				break
+			}
+			if !expr.IsOwn(fn) || fn.File < 0 || fn.File >= d.K.Parsed.Len() || d.K.Parsed[fn.File].Failed {
+				continue
+			}
+			let p = d.K.Parsed[fn.File]
+			if syntax.KindOf(p.Tree, fn.Decl) != syntax.KFuncDecl || dense.Unpack(syntax.FuncDeclOf(p.Tree, fn.Decl).Recv) != option.None {
+				continue
+			}
+			let fnName = syntax.NameText(p, fn.Name)
+			if !domainExported(fnName) || store.KindOfType(d.S, fn.Sig) != store.KSig {
+				continue
+			}
+			let ops = store.OperandsOf(d.S, fn.Sig)
+			if ops.Len() < 3 || !resultMatchesNamed(d.S, ops[ops.Len()-3], name) {
+				continue
+			}
+			let q = "\(pkgName).\(fnName)"
+			if !slices.Contains(ways, q) {
+				ways = ways.Append(q)
+			}
+		}
+	case option.None:
+	}
+	if ways.Len() == 0 {
+		return "\(head); no exported function of package \(pkgName) returns it"
+	}
+	if ways.Len() == 1 {
+		return "\(head); use \(ways[0])"
+	}
+	"\(head); use \(strings.Join(ways[0:ways.Len()-1], ", ")) or \(ways[ways.Len()-1])"
+}
+
+// ProviderIsGeneratedOnlyWhereItsPackageCouldBuildIt: over every small
+// shape the generator refuses a provider exactly where the construction
+// authority rule does (domainShapeAgrees), and a provider that wraps a
+// record of another package with an unexported field (sealq.Q, which
+// only sealq builds) is not drawn: its member law is the Go route's line
+// "its values have no generator: …", no case runs, and the host handed
+// to the runner is asked nothing (no file written).
+law ProviderIsGeneratedOnlyWhereItsPackageCouldBuildIt() {
+	for code in 0..64 {
+		if !domainShapeAgrees(code&1 != 0, code&2 != 0, (code>>2)&3, code&16 != 0, code&32 != 0) {
+			return false
+		}
+	}
+	let mem = fstest.NewMemory()
+	if !MountFixtureStd(mem) {
+		return false
+	}
+	let externs = mem.ReadFile("/std/native.externs") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.MkdirAll("/std/sealq") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.MkdirAll("/std/sealw") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	let row = "github.com/cevr/ergo/runtime/v1.FSHostWriteFile\tc\tergo_fs_write_file\tstring,string,int,int\tint\n"
+	let lib = "extern go github.com/cevr/ergo/runtime/v1.FSHostWriteFile func write(path string, text string, perm int, how int) int\n\ntype Q { root string }\n\nfunc Open() Q { Q{root: \"/\"} }\n\nfunc Put(q Q) int { write(q.root+\"f\", \"x\", 420, 0) }\n"
+	let src = "import sealq\n\ntype Counter {\n\tBump() int,\n\n\tlaw IsZero() { Bump() == 0 },\n}\n\ntype Wrap { Q sealq.Q } implements Counter\n\nfunc Bump(w Wrap) int { sealq.Put(w.Q) }\n"
+	mem.WriteFile("/std/native.externs", externs+row) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/std/sealq/sealq.ergo", lib) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/std/sealw/sealw.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/std", "/std", []string{"./sealw"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let host = fstest.NewMemory()
+	let sum = with context {
+		fs.Files:    host,
+		fs.Writes:   host,
+		fs.Scans:    host,
+		fs.Entries:  host,
+		fs.Owns:     host,
+		fs.Pages:    host,
+		io.Stderr:   io.NewRecorder(),
+		os.Process:  runnerProc,
+		os.Self:     runnerProc,
+		time.Clock:  time.NewManual(0),
+		rand.Random: rand.Seeded(0),
+		rand.Secure: rand.NewSeededSecure(0),
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+	} {
+		let h = NewLawHost(1, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+			return fs.Failed{Path: dir, Reason: "no root"}
+		})
+		RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{Value: h}})
+	}
+	let want = CauseKey("its values have no generator: sealq.Q has an unexported field, so only package sealq builds it; use sealq.Open")
+	let mut refused = false
+	for r in sum.Results {
+		if r.Label == "law Counter.IsZero for Wrap" {
+			refused = r.InterpStatus == VRefused && r.InterpWhy == want && r.CasesRun == 0
+		}
+	}
+	let abs = host.ReadFile("/f") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	let rel = host.ReadFile("f") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	refused && abs == "" && rel == ""
 }
 
 func wrapBareCtorLaw(tab mut mir.Table, ctorIdx int, ctorFn mir.Func, lawIdx int, lawFn mir.Func, selfTy int, closeIdx int) mir.Func {
@@ -1574,7 +1741,6 @@ law CapabilityMemberLawRunsPerProvider() {
 // checker type, when the checker typed it.
 type selflawsCtxEntry {
 	ctx      string,
-	ambient  bool,
 	lawPkg   string,
 	owner    string,
 	provided option.Option[dense.ID[store.TKey]],
@@ -1618,7 +1784,7 @@ func selflawsUnderContexts(loaded Loaded, byPath Map[string, int], refs mut Map[
 				if e.lawPkg != o.lawPkg || e.owner != o.owner {
 					continue
 				}
-				under = under.Append(selflawsContextCandidate(loaded, byPath, refs, d, pkgPath, pkgIdx, o.lawPkg, lawPkgIdx, lawD, fnIdx, el, ownerDecl, ownerName, e.ctx, e.ambient, selflawsLocalName(d, e.provided)))
+				under = under.Append(selflawsContextCandidate(loaded, byPath, refs, d, pkgPath, pkgIdx, o.lawPkg, lawPkgIdx, lawD, fnIdx, el, ownerDecl, ownerName, e.ctx, selflawsLocalName(d, e.provided)))
 			}
 		}
 	}
@@ -1669,7 +1835,7 @@ func selflawsCannotBuild(c candidate, r LawResult) bool {
 		if mb.Value.unrun != "" {
 			return r.InterpWhy == CauseKey(mb.Value.unrun)
 		}
-		r.CasesRun == 0 && strings.HasPrefix(r.InterpWhy, "input: ")
+		r.CasesRun == 0 && (strings.HasPrefix(r.InterpWhy, "input: ") || strings.HasPrefix(r.InterpWhy, "its values have no generator: "))
 	case option.None:
 		false
 	}
@@ -1726,7 +1892,7 @@ func selflawsLocalName(d load.Typed, t option.Option[dense.ID[store.TKey]]) stri
 
 // selflawsContextCandidate is the run of the member law fnIdx of lawD under
 // the named context ctx of the package under test.
-func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int, lawPkgPath string, lawPkgIdx int, lawD load.Typed, fnIdx int, el eligibleMemberLaw, ownerDecl int, ownerName string, ctx string, ambient bool, builds string) candidate {
+func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int, lawPkgPath string, lawPkgIdx int, lawD load.Typed, fnIdx int, el eligibleMemberLaw, ownerDecl int, ownerName string, ctx string, builds string) candidate {
 	// A constructor of no parameters keeps the law's own inputs as the
 	// case's: the context builds the provider.
 	let noInputs = option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: 0, pnames: []string{}, refs: []ParamRef{}, unrun: ""}}
@@ -1735,12 +1901,9 @@ func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut M
 	let title = strings.TrimSuffix(strings.TrimPrefix(forLabel, "law "), " for ")
 	match c.member {
 	case option.Some as mb:
-		// A context that needs TestAmbient reaches the host, which a case
-		// reaches only in a folder of its own, confined (rows.md, Test's
-		// ambient 4 and 5): not built here until the runner gives one.
-		let unrun = if ambient {
-			"law \(title) under \(ctx): the native law runner does not provide TestAmbient to a context yet"
-		} else if mb.Value.equation {
+		// A context that needs TestAmbient is built from the runner's, in a
+		// folder of the case's own (fromcheck.ContextLawFunc, casefolder.ergo).
+		let unrun = if mb.Value.equation {
 			"a rewrite law runs each side on a fresh provider, and only an entry that calls a constructor func NewP(…) P builds one"
 		} else {
 			""
@@ -1808,12 +1971,6 @@ func selflawsCtxEntries(byPath Map[string, int], d load.Typed, pkgPath string) [
 			}
 			let cd = syntax.ContextDeclOf(p.Tree, dn)
 			let ctx = syntax.NameText(p, cd.Name)
-			let ambient = match dense.Unpack(cd.Needs) {
-			case option.Some as nd:
-				strings.Contains(syntax.NodeText(p, nd.Value), "TestAmbient")
-			case option.None:
-				false
-			}
 			if syntax.KindOf(p.Tree, cd.Body) != syntax.KContextBody {
 				continue
 			}
@@ -1841,9 +1998,9 @@ func selflawsCtxEntries(byPath Map[string, int], d load.Typed, pkgPath string) [
 					let full = selflawsKeyText(p, key)
 					let dot = strings.LastIndex(full, ".")
 					let entry = if dot < 0 {
-						selflawsCtxEntry{ctx: ctx, ambient: ambient, lawPkg: pkgPath, owner: full, provided: provided}
+						selflawsCtxEntry{ctx: ctx, lawPkg: pkgPath, owner: full, provided: provided}
 					} else {
-						selflawsCtxEntry{ctx: ctx, ambient: ambient, lawPkg: selflawsImportPath(d, byPath, imports, full[0:dot], full[dot+1:full.Len()]), owner: full[dot+1 : full.Len()], provided: provided}
+						selflawsCtxEntry{ctx: ctx, lawPkg: selflawsImportPath(d, byPath, imports, full[0:dot], full[dot+1:full.Len()]), owner: full[dot+1 : full.Len()], provided: provided}
 					}
 					out = selflawsInsertByCtx(out, entry)
 				}

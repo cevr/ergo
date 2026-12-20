@@ -391,8 +391,6 @@ rows	rows: errors, capabilities, context and with / footprints	5
 rows	rows: errors, capabilities, context and with / footprints	7
 rows	rows: errors, capabilities, context and with / test's ambient	1
 rows	rows: errors, capabilities, context and with / test's ambient	2
-rows	rows: errors, capabilities, context and with / test's ambient	3
-rows	rows: errors, capabilities, context and with / test's ambient	4
 rows	rows: errors, capabilities, context and with / test's ambient	6
 rows	rows: errors, capabilities, context and with / totality	4
 rows	rows: errors, capabilities, context and with / with	10
@@ -559,6 +557,7 @@ stdlib	standard library outline / csv	2
 stdlib	standard library outline / csv	3
 stdlib	standard library outline / csv	4
 stdlib	standard library outline / csv	5
+stdlib	standard library outline / datafile	1
 stdlib	standard library outline / decimal	1
 stdlib	standard library outline / decimal	2
 stdlib	standard library outline / decimal	3

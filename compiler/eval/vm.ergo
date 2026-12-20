@@ -115,6 +115,31 @@ type VM {
 	LastCmpNode  uint32,
 	LastCmpLeft  Val,
 	LastCmpRight Val,
+	// CtxEntries are the `with context` bindings ever made, each linked to
+	// the one it shadows; CtxHead is the innermost in force (index+1, 0 for
+	// none). CtxFrameHead and CtxFrameSerial run beside Frames: the head
+	// in force where each frame was entered and the frame's serial.
+	CtxEntries     []vmCtxEntry,
+	CtxHead        uint32,
+	CtxFrameHead   []uint32,
+	CtxFrameSerial []uint32,
+	CtxSerial      uint32,
+	// TaskCells holds the task.Task and tasks.Set handles (natives_tasks).
+	TaskCells []nativesTasksCell,
+	// TaskExits holds the scope.OnExit actions of the live frames, the
+	// innermost frame's last (natives_tasks).
+	TaskExits []nativesTasksExit,
+}
+
+// vmCtxEntry is one binding of a `with` block: the operation type, the
+// provider's cell borrow, the binding it shadows (index+1), the serial of
+// the frame that made it and the catch depth there when it was made.
+type vmCtxEntry {
+	Key    uint32,
+	Val    Val,
+	Prev   uint32,
+	Serial uint32,
+	Catch  uint32,
 }
 
 // NewVM initializes a clean VM configured with budget and global slots matching prog.
@@ -163,6 +188,13 @@ func NewVM(prog Program, budget Budget) VM {
 		LastCmpNode:    uint32(0),
 		LastCmpLeft:    UnitVal(),
 		LastCmpRight:   UnitVal(),
+		CtxEntries:     []vmCtxEntry{},
+		CtxHead:        uint32(0),
+		CtxFrameHead:   []uint32{},
+		CtxFrameSerial: []uint32{},
+		CtxSerial:      uint32(0),
+		TaskCells:      []nativesTasksCell{},
+		TaskExits:      []nativesTasksExit{},
 	}
 }
 
@@ -318,10 +350,14 @@ func pushFnFrame(prog Program, vm mut VM, fnIdx uint32, args []Val, targs []uint
 		ClosureIdx:   closureIdx,
 		HasClosure:   hasClosure,
 	})
+	vm.vmCtxEnter()
 	true
 }
 
 func popTopFrame(prog mut Program, vm mut VM) {
+	if vm.TaskExits.Len() > 0 && int(vm.TaskExits[vm.TaskExits.Len()-1].Depth) >= vm.Frames.Len() && !nativesTasksRunExits(prog, vm) {
+		return
+	}
 	let fIdx = vm.Frames.Len() - 1
 	let fr = vm.Frames[fIdx]
 	for vm.Stack.Len() > int(fr.StackBase) {
@@ -344,6 +380,7 @@ func popTopFrame(prog mut Program, vm mut VM) {
 		vm.FrameTypeArgs = vm.FrameTypeArgs[0:int(fr.TypeArgStart)]
 	}
 	vm.Frames = vm.Frames[0:fIdx]
+	vm.vmCtxLeave()
 }
 
 // ExecuteFunction runs fnIdx with initial args to completion under vm.Budget.
@@ -384,6 +421,9 @@ func handleVMControl(prog mut Program, vm mut VM, stopFrames int) bool {
 	if vm.Ctl == CtlReturn {
 		let ret = vm.RetVal
 		popTopFrame(prog, vm)
+		if vm.Ctl != CtlReturn {
+			return false
+		}
 		vm.Ctl = CtlNone
 		if vm.Frames.Len() > stopFrames {
 			pushVMVal(vm, ret)
@@ -404,6 +444,7 @@ func handleVMControl(prog mut Program, vm mut VM, stopFrames int) bool {
 			for vm.Stack.Len() > int(ce.StackDepth) {
 				ReleaseVal(&prog.Arena, popVMVal(vm))
 			}
+			vm.vmCtxUnwind(uint32(cTop))
 			vm.Frames[fIdx].PC = ce.HandlerPC
 			vm.Ctl = CtlNone
 			return true
@@ -422,6 +463,9 @@ func handleVMControl(prog mut Program, vm mut VM, stopFrames int) bool {
 		if vm.Frames.Len() == 0 {
 			let fm = prog.Fns[int(fr.FnIdx)]
 			setVMFault(vm, CtlFail, "a failure escaped: "+DescribeVal(prog.Types, prog.Arena, vm.ErrVal), fm.File, fm.Node)
+			return false
+		}
+		if vm.Ctl != CtlEscape {
 			return false
 		}
 		vm.Ctl = CtlFail
@@ -1172,6 +1216,10 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		pushVMVal(vm, Val{Tag: TagRef, Type: v.Type, Aux: allocVMCell(vm, v), Data: uint64(0)})
 		return
 	}
+	if op == OpCtxPush || op == OpCtxPop || op == OpCtxCall {
+		vmCtxExec(prog, vm, insn)
+		return
+	}
 	if op == OpCheckEq {
 		let rhs = popVMVal(vm)
 		let lhs = popVMVal(vm)
@@ -1277,14 +1325,89 @@ func execRangeNext(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	let pos = if vm.MapDesc { int(it.Len) - 1 - int(idx) } else { int(idx) }
 	let k = prog.Arena.MapKeys[start+pos]
 	let v = prog.Arena.MapVals[start+pos]
-	RetainVal(&prog.Arena, k)
 	if insn.Aux == uint8(2) {
+		RetainVal(&prog.Arena, k)
 		RetainVal(&prog.Arena, v)
 		pushVMVal(vm, k)
 		pushVMVal(vm, v)
 	} else {
-		pushVMVal(vm, k)
+		RetainVal(&prog.Arena, v)
+		pushVMVal(vm, v)
 	}
+}
+
+// OneNameMapLoopBindsTheValue: for generated maps, a one-name for
+// collects the map's values and a two-name for its keys and values, against
+// the map's own Get; the evaluator's one-name Map range binds the value as
+// stage 0 does. Before the fix a one-name range over a Map pushed the key
+// instead of the value (std/maps ValuesMatchKeys: "unsupported binary
+// operator 13 on int and string" at maps.ergo:116:9).
+// Mutant: eval-one-name-map-loop-binds-the-value.
+law OneNameMapLoopBindsTheValue(m Map[string, int]) {
+	let mut sum = 0
+	let mut values = 0
+	for v in m {
+		sum = sum + v
+		values = values + 1
+	}
+	let mut total = 0
+	let mut pairs = 0
+	for key, v in m {
+		match m.Get(key) {
+		case option.Some[int] as got:
+			if got.Value != v {
+				return false
+			}
+			total = total + got.Value
+		case option.None:
+			return false
+		}
+		pairs = pairs + 1
+	}
+	if !(values == m.Len() && pairs == m.Len() && sum == total) {
+		return false
+	}
+	let mut prog = NewProgram()
+	let mapT = InternMap(&prog.Types, TypeString, TypeInt)
+	let mapLoopStart = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpZero, Aux: uint8(0), A: TypeInt, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let mut entries = 0
+	let mut expected = 0
+	for key, v in m {
+		let w = (if v < 0 { 0 - (v + 1) } else { v }) % 1000
+		let ck = AddConst(&prog, AllocStrVal(&prog.Arena, TypeString, key))
+		let cv = AddConst(&prog, MakeIntVal(prog.Types, TypeInt, uint64(w)))
+		prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: ck, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+		prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: cv, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+		entries = entries + 1
+		expected = expected + w
+	}
+	prog.Insns = prog.Insns.Append(Insn{Op: OpMakeMap, Aux: uint8(0), A: mapT, B: uint32(entries), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangeInit, Aux: uint8(1), A: mapT, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let loopPC = uint32(prog.Insns.Len())
+	let nextIdx = loopPC
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangeNext, Aux: uint8(1), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpBinary, Aux: syntax.Add, A: TypeInt, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpJump, Aux: uint8(0), A: loopPC, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let exitPC = uint32(prog.Insns.Len())
+	prog.Insns[int(nextIdx)].A = exitPC
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpReturnVal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let fnIdx = uint32(prog.Fns.Len())
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "mapLoop", Pkg: uint32(0), Kind: FnKindFunc, TypeIdx: TypeVoid,
+		ParamCount: uint32(0), ParamStart: uint32(0), CapCount: uint32(0), SlotCount: uint32(1),
+		CodeStart:  mapLoopStart, CodeLen: uint32(prog.Insns.Len()) - mapLoopStart, FailsType: TypeVoid, ReturnType: TypeInt,
+		File:       uint32(0), Node: uint32(0), Line: uint32(1), Col: uint32(1), FileName: "t.ergo",
+		IsNative:   false, NativeID: NatNone, IsMethod: false, RecvName: "", IsEqLaw: false,
+		GuardNode:  uint32(0), HasGuard: false, HasParams: false,
+	})
+	let mut vm = NewVM(prog, DefaultBudget())
+	let got = ExecuteFunction(&prog, &vm, fnIdx, []Val{})
+	vm.Ctl == CtlNone && Int64FromBits(got.Data) == int64(expected)
 }
 
 func countPlaceIndexKeys(prog Program, start uint32, count uint32) int {
@@ -1608,6 +1731,10 @@ func execCallVal(prog mut Program, vm mut VM, fnVal Val, args []Val, targRunIdx 
 		licencefuncsCall(prog, vm, cl.BoundRecv, args, file, node)
 		return
 	}
+	if cl.IsNative && cl.NativeName == "__queue_values" {
+		nativesQueueValuesCall(prog, vm, cl.BoundRecv, args, file, node)
+		return
+	}
 	if cl.IsNative && cl.NativeName == "__law_cb" {
 		let cbIdx = int(cl.BoundRecv)
 		let mut out = if cbIdx < prog.SyntheticCBA.Len() { prog.SyntheticCBA[cbIdx] } else { UnitVal() }
@@ -1634,6 +1761,10 @@ func execCallVal(prog mut Program, vm mut VM, fnVal Val, args []Val, targRunIdx 
 		}
 	} else {
 		targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
+	}
+	if int(cl.FnIdx) < prog.Fns.Len() && prog.Fns[int(cl.FnIdx)].IsNative {
+		execNativeCall(prog, vm, prog.Fns[int(cl.FnIdx)].NativeID, targs, args, file, node)
+		return
 	}
 	let _ = pushFnFrame(*prog, vm, cl.FnIdx, args, targs, fnVal.Aux, true, file, node)
 }
@@ -1668,8 +1799,20 @@ func isWithContextCall(prog Program, vm VM, file uint32, node uint32) bool {
 }
 
 func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, targRunIdx uint32, file uint32, node uint32) {
+	if recv.Tag == TagNativeObj && recv.Data == embeddedTreeObj {
+		embeddedTreeCall(prog, vm, recv, methodName, args, file, node)
+		return
+	}
 	if recv.Tag == TagNativeObj && recv.Data == NativeObjRandStream {
 		nativesRandStreamCall(prog, vm, recv, methodName, args, file, node)
+		return
+	}
+	if recv.Tag == TagNativeObj && recv.Data == NativeObjTimeline {
+		nativesTimeTimelineCall(prog, vm, recv, methodName, args, file, node)
+		return
+	}
+	if recv.Tag == TagNativeObj && (recv.Data == NativeObjTestingLine || recv.Data == NativeObjTestingAlarmClock) {
+		nativesTestingLineCall(prog, vm, recv, methodName, args, file, node)
 		return
 	}
 	if recv.Tag == TagNativeObj {
@@ -1697,6 +1840,11 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 	}
 	if recv.Tag == TagQueue || recv.Tag == TagQueueOpen {
 		nativesQueueMethod(prog, vm, recv, methodName, args, file, node)
+		return
+	}
+	if recv.Tag == TagTask || recv.Tag == TagTaskSet {
+		ReleaseVal(&prog.Arena, recv)
+		nativesTasksMethod(prog, vm, recv, methodName, args, file, node)
 		return
 	}
 	if recv.Tag == TagOperation {
@@ -1775,7 +1923,32 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 	}
 	ReleaseVal(&prog.Arena, recv)
 	for a in args { ReleaseVal(&prog.Arena, a) }
+	if recv.Tag == TagUnit && recv.Type == TypeVoid && vmIsOperationMethodName(*prog, methodName) {
+		setVMFault(vm, CtlDefect, NonFuncCallDefectReason(), file, node)
+		return
+	}
 	setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// vmIsOperationMethodName reports whether name is a method of an operation
+// type in prog's witness table.
+func vmIsOperationMethodName(prog Program, name string) bool {
+	for n in prog.Witnesses.OpMethodName {
+		if n == name {
+			return true
+		}
+	}
+	false
+}
+
+// UnboundCapabilityMethodIsAnOwnGap: a method call on a capability whose
+// provider the evaluator has not bound (the zero receiver an unsupported
+// needs clause leaves) is an evaluator own gap, never a decided unknown
+// method defect, so the compiled runner can run the test.
+law UnboundCapabilityMethodIsAnOwnGap() {
+	let src = "type Coin {\n\tFlip() bool,\n\n\ttest Toss,\n}\n\ntype Run { Name string, Seed uint64, Site string, Source string }\n\ntype Failed { Message string }\n\ntype always {} implements Coin\n\nfunc Flip(a always) bool { true }\n\nfunc Heads() bool needs Coin { Coin.Flip() }\n\nfunc Toss(run Run, body func() fails Failed needs Coin) fails Failed {\n\twith context { Coin: always } { body() } catch {\n\tcase Failed as f:\n\t\treturn f\n\t}\n}\n\ntest Flips {\n\tassert Heads()\n}\n"
+	let vs = lawVerdictsOf(src)
+	vs.Len() == 1 && vs[0].Status == StatusDefect && OwnGap(vs[0])
 }
 
 // NativeMethodThroughAMutParameterIsCalled: a native method of a mut
@@ -2080,6 +2253,10 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 		execCallbackNative(prog, vm, id, targs, args, file, node)
 		return
 	}
+	if id >= NatTasksTransform && id <= NatTasksRace {
+		nativesTasksExec(prog, vm, id, targs, args, file, node)
+		return
+	}
 	let (res, errVal, defect, extraWork) = InvokePureNativeWithEnv(prog, &vm.NativeObjs, vm.InFold, id, targs, args)
 	for a in args { ReleaseVal(&prog.Arena, a) }
 	if extraWork > uint64(1) {
@@ -2378,5 +2555,138 @@ func execCallbackNative(prog mut Program, vm mut VM, id uint32, targs []uint32, 
 			AllocStrVal(&prog.Arena, TypeString, msg),
 		}))
 		return
+	}
+}
+
+// vmCtxEnter keeps, beside the frame just pushed, the head in force at
+// the call and a fresh serial. Every call, a closure's too, runs with the
+// caller's bindings: stage 0's callee.caps = fr.caps, and a function
+// literal's type names (written or inferred) each capability its body
+// uses, which callerCaps takes from the caller.
+func vmCtxEnter(vm mut VM) {
+	let at = vm.Frames.Len() - 1
+	if vm.CtxFrameHead.Len() > at {
+		vm.CtxFrameHead = vm.CtxFrameHead[0:at]
+		vm.CtxFrameSerial = vm.CtxFrameSerial[0:at]
+	}
+	vm.CtxSerial = vm.CtxSerial + uint32(1)
+	vm.CtxFrameHead = vm.CtxFrameHead.Append(vm.CtxHead)
+	vm.CtxFrameSerial = vm.CtxFrameSerial.Append(vm.CtxSerial)
+}
+
+// vmCtxLeave restores the head in force where the frame just popped was
+// entered: a return, or a failure that leaves the frame, ends the
+// bindings its with blocks made.
+func vmCtxLeave(vm mut VM) {
+	let at = vm.Frames.Len()
+	if at < vm.CtxFrameHead.Len() {
+		vm.CtxHead = vm.CtxFrameHead[at]
+		vm.CtxFrameHead = vm.CtxFrameHead[0:at]
+		vm.CtxFrameSerial = vm.CtxFrameSerial[0:at]
+	}
+}
+
+// vmCtxUnwind ends, when the catch at depth cTop of the top frame takes a
+// failure, the bindings that frame's with blocks made inside the catch's
+// scope.
+func vmCtxUnwind(vm mut VM, cTop uint32) {
+	let at = vm.Frames.Len() - 1
+	if at < 0 || at >= vm.CtxFrameSerial.Len() {
+		return
+	}
+	let serial = vm.CtxFrameSerial[at]
+	for vm.CtxHead != uint32(0) {
+		let e = vm.CtxEntries[int(vm.CtxHead)-1]
+		if e.Serial != serial || e.Catch <= cTop {
+			return
+		}
+		vm.CtxHead = e.Prev
+	}
+}
+
+// vmCtxBind binds v under the operation type key, innermost.
+func vmCtxBind(vm mut VM, key uint32, v Val, depth uint32) {
+	let at = vm.Frames.Len() - 1
+	let serial = if at >= 0 && at < vm.CtxFrameSerial.Len() { vm.CtxFrameSerial[at] } else { uint32(0) }
+	vm.CtxEntries = vm.CtxEntries.Append(vmCtxEntry{Key: key, Val: v, Prev: vm.CtxHead, Serial: serial, Catch: depth})
+	vm.CtxHead = uint32(vm.CtxEntries.Len())
+}
+
+// vmCtxFind walks the bindings from head for the operation type key: the
+// innermost of the same type, else the innermost instance of the same
+// declared type (an operation called by its generic type's bare name).
+func vmCtxFind(vm VM, types TypePool, head uint32, key uint32) option.Option[Val] {
+	let mut h = head
+	for h != uint32(0) {
+		let e = vm.CtxEntries[int(h)-1]
+		if e.Key == key {
+			return option.Some[Val]{Value: e.Val}
+		}
+		h = e.Prev
+	}
+	h = head
+	for h != uint32(0) {
+		let e = vm.CtxEntries[int(h)-1]
+		if int(e.Key) < types.Pkg.Len() && int(key) < types.Pkg.Len() && types.Pkg[int(e.Key)] == types.Pkg[int(key)] && vmCtxBaseName(types, e.Key) == vmCtxBaseName(types, key) {
+			return option.Some[Val]{Value: e.Val}
+		}
+		h = e.Prev
+	}
+	option.None
+}
+
+// vmCtxBaseName is type t's declared name without its type arguments.
+func vmCtxBaseName(types TypePool, t uint32) string {
+	if int(t) >= types.Name.Len() {
+		return ""
+	}
+	let base, _ = strings.CutOrAll(types.Name[int(t)], "[")
+	base
+}
+
+// vmCtxExec runs OpCtxPush, OpCtxPop and OpCtxCall (compile_stmt.ergo,
+// compileStmtWithContext and compileStmtOpCall).
+func vmCtxExec(prog mut Program, vm mut VM, insn Insn) {
+	if insn.Op == OpCtxPush {
+		if insn.Aux == uint8(1) {
+			setVMFault(vm, CtlDefect, ownGapContextPrefix+prog.Arena.Strs[int(insn.B)], insn.File, insn.Node)
+			return
+		}
+		let v = popVMVal(vm)
+		let pv = derefForRead(prog, *vm, v)
+		if int(pv.Type) < prog.Types.Name.Len() && pv.Type != TypeVoid {
+			let pre = "\(prog.Types.Pkg[int(pv.Type)]):\(vmCtxBaseName(prog.Types, pv.Type))."
+			if isSomeU32Map(prog.FnByKey, pre+"Close") || isSomeU32Map(prog.FnByKey, pre+"Drop") {
+				ReleaseVal(&prog.Arena, v)
+				setVMFault(vm, CtlDefect, ownGapContextPrefix+"a provider that is a resource", insn.File, insn.Node)
+				return
+			}
+		}
+		vm.vmCtxBind(insn.A, v, uint32(vm.Catches.Len()))
+		return
+	}
+	if insn.Op == OpCtxPop {
+		for _ in 0..int(insn.A) {
+			if vm.CtxHead != uint32(0) {
+				vm.CtxHead = vm.CtxEntries[int(vm.CtxHead)-1].Prev
+			}
+		}
+		return
+	}
+	let argc = int(insn.Aux)
+	let base = vm.Stack.Len() - argc
+	let mut args = slices.WithCapacity[Val](argc)
+	for i in 0..argc {
+		args = args.Append(vm.Stack[base+i])
+	}
+	vm.Stack = vm.Stack[0:base]
+	let name = prog.Arena.Strs[int(insn.B)]
+	match vmCtxFind(*vm, prog.Types, vm.CtxHead, insn.A) {
+	case option.Some{Value: op}:
+		RetainVal(&prog.Arena, op)
+		execDynamicMethodCall(prog, vm, op, name, args, insn.C, insn.File, insn.Node)
+	case option.None:
+		for a in args { ReleaseVal(&prog.Arena, a) }
+		setVMFault(vm, CtlDefect, ownGapContextPrefix+"no provider bound for \(vmCtxBaseName(prog.Types, insn.A)).\(name)", insn.File, insn.Node)
 	}
 }

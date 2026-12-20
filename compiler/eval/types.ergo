@@ -213,6 +213,7 @@ type TypePool {
 	DeclToType Map[string, uint32],
 	PkgNames   []string,
 	PkgPaths   []string,
+	InstArgs   Map[uint32, []uint32],
 }
 
 func appendTypeEntry(tp mut TypePool, kind uint8, width uint8, signed bool, pkg uint32, elem uint32, aux uint32, count uint32, name string) uint32 {
@@ -249,6 +250,7 @@ func NewTypePool() TypePool {
 		DeclToType: Map[string, uint32]{},
 		PkgNames:   []string{},
 		PkgPaths:   []string{},
+		InstArgs:   Map[uint32, []uint32]{},
 	}
 	let _ = appendTypeEntry(&tp, KindVoid, uint8(0), false, uint32(0), uint32(0), uint32(0), uint32(0), "()")
 	let _ = appendTypeEntry(&tp, KindBool, uint8(1), false, uint32(0), uint32(0), uint32(0), uint32(0), "bool")
