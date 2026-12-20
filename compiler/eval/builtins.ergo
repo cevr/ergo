@@ -1276,7 +1276,7 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		}
 		return (MakeSliceVal(&prog.Arena, TypeBytes, elems, uint32(elems.Len())), UnitVal(), "", uint64(s.Len()) + uint64(1))
 	}
-	if id == NatAppendBytes || id == NatAppendFrom {
+	if id == NatAppendBytes {
 		let a = args[0]
 		let b = args[1]
 		let na = int(ReadSliceLen(prog.Arena, a))
@@ -1289,6 +1289,28 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 			elems = elems.Append(ReadSliceElem(prog.Arena, b, uint32(i)))
 		}
 		return (MakeSliceVal(&prog.Arena, a.Type, elems, uint32(elems.Len())), UnitVal(), "", uint64(nb) + uint64(1))
+	}
+	if id == NatAppendFrom {
+		let buf = args[0]
+		let length = int64(ReadSliceLen(prog.Arena, buf))
+		let start = Int64FromBits(args[1].Data)
+		let n = Int64FromBits(args[2].Data)
+		if n < int64(0) || start < int64(0) || start > length || start == length && n > int64(0) {
+			let end = start + n
+			let why = if end <= length && end < int64(0) {
+				"runtime error: slice bounds out of range [:\(end)]"
+			} else if end <= length {
+				"runtime error: slice bounds out of range [\(start):\(end)]"
+			} else {
+				"runtime error: index out of range [\(start)] with length \(length)"
+			}
+			return (UnitVal(), UnitVal(), why, uint64(1))
+		}
+		let mut cur = buf
+		for k in 0..int(n) {
+			cur = AppendSliceValCOW(&prog.Arena, cur, ReadSliceElem(prog.Arena, cur, uint32(start)+uint32(k)))
+		}
+		return (cur, UnitVal(), "", uint64(n) + uint64(1))
 	}
 	if id == NatGrow {
 		let xs = args[0]
@@ -1979,6 +2001,29 @@ law StdDigestNativesAreBoundByNameAtBlockCost(s string, k uint8) {
 	}
 	let same = got[0].Tag == TagStr && ReadStr(prog.Arena, got[0]) == sha256.Sum(text) && got[1].Tag == TagStr && ReadStr(prog.Arena, got[1]) == sha512.Sum(text) && uint32(got[2].Data) == crc32.Checksum(text)
 	named && clean && same && used <= uint64(3*(n/64+1))
+}
+
+// BuiltinsAppendFromAgreesWithGo: []byte.AppendFrom(start, n) in a
+// program this package runs gives the bytes Go's StringsBuilderAppendFrom
+// gives on the Go route: n bytes added, byte k of them the byte at
+// start+k of the result, a run past the buffer's end repeating its own
+// output (std strings' WriteFrom). Before the fix the native ran as
+// AppendBytes and read start as a second slice. Mutant:
+// eval-appendfrom-runs-as-appendbytes.
+law BuiltinsAppendFromAgreesWithGo(a string, start int, n int) {
+	let mut buf = []byte{byte('x')}
+	for i in 0..a.Len() {
+		buf = buf.Append(byte('a') + a[i]%byte(26))
+	}
+	let from = if start < 0 { -(start + 1) % buf.Len() } else { start % buf.Len() }
+	let count = if n < 0 { -(n + 1) % 12 } else { n % 12 }
+	let want = buf.AppendFrom(from, count).Text()
+	let mut lits = []string{}
+	for b in buf {
+		lits = lits.Append(strconv.Itoa(int(b)))
+	}
+	let src = "test T {\n\tlet b = []byte{" + strings.Join(lits, ", ") + "}\n\tassert b.AppendFrom(" + strconv.Itoa(from) + ", " + strconv.Itoa(count) + ").Text() == \"" + want + "\"\n}\n"
+	strings.Join(verdictLinesOf(src), "|") == "ok T"
 }
 
 // BuiltinExternsStrconvCmpAndMakeSliceAgree: the evaluator resolves and runs
