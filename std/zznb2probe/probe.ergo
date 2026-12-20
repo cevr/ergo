@@ -1,0 +1,27 @@
+// Package zznb2probe is a scratch cut: a context law and an unbound member law.
+
+type Cell {
+	Get() int,
+
+	law NonNeg() {
+		Get() >= 0
+	},
+}
+
+type Free {
+	F() int,
+
+	law Pos() {
+		F() >= 0
+	},
+}
+
+type box { n int } implements Cell
+
+func Get(b box) int { b.n }
+
+let fresh = context { Cell: box{n: 3} }
+
+law Plain(a int) {
+	a == a
+}
