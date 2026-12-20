@@ -926,7 +926,7 @@ func optionOfElem(pb mut Pb, e int) int fails Refused {
 func ergoMethodOf(pb mut Pb, hd handleDecl, op string) (int, string, int, bool) fails Refused {
 	let at = hd.ergoAt
 	let d = try typedAt(pb, at)
-	let lowerOp = if op.Len() > 0 { strings.ToLower(op[0:1]) + op[1:op.Len()] } else { op }
+	let names = expr.ExternMethodNames(op)
 	let mut bestFi = -1
 	let mut bestName = ""
 	let mut bestMut = false
@@ -935,7 +935,7 @@ func ergoMethodOf(pb mut Pb, hd handleDecl, op string) (int, string, int, bool) 
 			continue
 		}
 		let fname = syntax.NameText(d.K.Parsed[f.File], f.Name)
-		if fname != op && fname != lowerOp {
+		if !slices.Contains(names, fname) {
 			continue
 		}
 		let ops = store.OperandsOf(d.S, f.Sig)
