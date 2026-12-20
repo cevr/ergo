@@ -1,0 +1,59 @@
+ok law AskIsParseOfTheReply (100 cases) (evaluated)
+ok law LengthStopIsNotParsed (100 cases) (evaluated)
+ok law AskFailsAsTheModel (100 cases) (evaluated)
+FAIL law ReleasedArriveInOrder (case 7 of 100, seed 1, size 1: texts = []string{"A"}): defect: fatal error: all goroutines are asleep - deadlock! (queue.Pop on an open empty queue) at held.ergo:81:10 (evaluated)
+	pin ([]string{"A"}),
+	replay: ergo test ./llm/memory --law ReleasedArriveInOrder --seed 1
+ok law OpenLetsAllThrough (100 cases) (evaluated)
+ok law CutIsTruncated (100 cases) (evaluated)
+ok law ScriptedModelReplaysInExactOrder (100 cases) (evaluated)
+ok law ScriptedModelRecordsEveryRequest (100 cases) (evaluated)
+ok law ScriptedModelExhaustedFailsClosed (100 cases) (evaluated)
+ok law RetryFollowsSafety (100 cases) (evaluated)
+ok law RetryHonoursAfter (100 cases) (evaluated)
+ok law RetryKeepsUpTo (100 cases) (evaluated)
+ok law NoReplayAfterFirstDelta (100 cases) (evaluated)
+ok law FallbackIsFirstSuccess (100 cases) (evaluated)
+ok law UsageAdds (100 cases) (evaluated)
+ok law MeteredIsTransparent (100 cases) (evaluated)
+ergo test: llm/memory: refused: law llm.Model.CallsAreWhole for Held: the evaluator does not run it; the nb2 runner also refused: it reports no verdict for law llm.Model.CallsAreWhole for Held, law llm.Model.StreamFoldsToGenerate for Held, law llm.Model.StreamReturnsItsFold for Held, law llm.Model.TruncatedIsNotATurn for Held
+ergo test: llm/memory: refused: law llm.Model.CallsAreWhole for Scripted: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.CallsAreWhole for ScriptedModel: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.CallsAreWhole for Sequence: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.CallsAreWhole under lawFallenBack: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.CallsAreWhole under lawHeldOpen: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.CallsAreWhole under lawMetered: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.CallsAreWhole under lawObserved: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.CallsAreWhole under lawRetried: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.CallsAreWhole under lawStacked: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamFoldsToGenerate for Held: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamFoldsToGenerate for Scripted: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamFoldsToGenerate for ScriptedModel: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamFoldsToGenerate for Sequence: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamFoldsToGenerate under lawFallenBack: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamFoldsToGenerate under lawHeldOpen: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamFoldsToGenerate under lawMetered: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamFoldsToGenerate under lawObserved: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamFoldsToGenerate under lawRetried: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamFoldsToGenerate under lawStacked: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamReturnsItsFold for Held: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamReturnsItsFold for Scripted: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamReturnsItsFold for ScriptedModel: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamReturnsItsFold for Sequence: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamReturnsItsFold under lawFallenBack: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamReturnsItsFold under lawHeldOpen: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamReturnsItsFold under lawMetered: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamReturnsItsFold under lawObserved: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamReturnsItsFold under lawRetried: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.StreamReturnsItsFold under lawStacked: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.TruncatedIsNotATurn for Held: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.TruncatedIsNotATurn for Scripted: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.TruncatedIsNotATurn for ScriptedModel: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.TruncatedIsNotATurn for Sequence: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.TruncatedIsNotATurn under lawFallenBack: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.TruncatedIsNotATurn under lawHeldOpen: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.TruncatedIsNotATurn under lawMetered: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.TruncatedIsNotATurn under lawObserved: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.TruncatedIsNotATurn under lawRetried: the evaluator does not run it
+ergo test: llm/memory: refused: law llm.Model.TruncatedIsNotATurn under lawStacked: the evaluator does not run it
+EXIT 2

@@ -1,0 +1,1 @@
+R=$PWD; (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) && cd std && ERGO_STD=$R/std $R/bin/ergo-self test --fresh -j 1 --skip 'for Held' ./llm/memory > $R/.acc/mem2.txt 2>&1; echo EXIT $? >> $R/.acc/mem2.txt; ERGO_STD=$R/std $R/bin/ergo-self test --fresh -j 1 -k 'for Held' ./llm/memory > $R/.acc/mem3.txt 2>&1; echo EXIT $? >> $R/.acc/mem3.txt

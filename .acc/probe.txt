@@ -1,0 +1,3 @@
+llm/memory/held.ergo:160:10: S108: cannot use Held as llm.Model in argument: Held does not declare that it implements llm.Model: write implements llm.Model after Held's body (types.md, Interface assignability 1)
+FAIL llm/memory: does not check
+EXIT 1
