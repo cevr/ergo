@@ -1,0 +1,26 @@
+type entry[R] {
+	id  int,
+	val R,
+}
+
+func RemoveAt[R](entries []entry[R], idx int) []entry[R] {
+	let mut out = []entry[R]{}
+	let mut i = 0
+	for i < entries.Len() {
+		if i != idx {
+			out = out.Append(entries[i])
+		}
+		i = i + 1
+	}
+	out
+}
+
+func Last[R](entries []entry[R]) int {
+	let n = entries.Len() - 1
+	n
+}
+
+func Plain(entries []entry[int]) int {
+	let n = entries.Len() - 1
+	n
+}
