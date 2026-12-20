@@ -1,5 +1,6 @@
 import compiler/check/expr
 import compiler/syntax
+import dense
 import option
 import slices
 import strings
@@ -1997,7 +1998,100 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		setVMFault(vm, CtlDefect, NonFuncCallDefectReason(), file, node)
 		return
 	}
+	match vmRuntimeOnlyOwner(*prog, methodName) {
+	case option.Some as o:
+		setVMFault(vm, CtlDefect, NoNativeExternDefectPrefix()+o.Value+"."+methodName, file, node)
+		return
+	case option.None:
+	}
 	setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// vmRuntimeOnlyOwner is the PATH.Type of a runtimeOnly extern type of prog
+// that declares the method name and that no native.externs row maps to an
+// Ergo type, none when there is none. A method call on a value of such a
+// type reaches no native and no Ergo method: the evaluator has no model of
+// the value (std/testing's Op, which a Script literal makes through
+// newOp), so the call is the evaluator's gap, handed on to the next tier
+// as a call of an extern with no native is, never a FAIL of the law. The
+// checker admits the call only on a type that has the method, so a name
+// no such type declares stays an unknown method.
+func vmRuntimeOnlyOwner(prog Program, name string) option.Option[string] {
+	for pi, files in prog.FileParsed {
+		for p in files {
+			if p.Failed {
+				continue
+			}
+			for node in syntax.TopDecls(p) {
+				if syntax.KindOf(p.Tree, node) != syntax.KTypeDecl {
+					continue
+				}
+				let td = syntax.TypeDeclOf(p.Tree, node)
+				let target = match externrowsTarget(p, td.Extern) {
+				case option.Some as t:
+					t.Value
+				case option.None:
+					""
+				}
+				if target == "" || prog.ExternRows.Get(target).IsSome() {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some as s:
+					if syntax.KindOf(p.Tree, s.Value) == syntax.KInterfaceType && vmDeclaresMethods(p, s.Value, "runtimeOnly", name) {
+						let path = if pi < prog.PkgPaths.Len() { prog.PkgPaths[pi] } else { "" }
+						return option.Some{Value: path + "." + syntax.NameText(p, td.Name)}
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	option.None
+}
+
+// vmDeclaresMethods is whether the interface spec of p lists members
+// named a and b.
+func vmDeclaresMethods(p syntax.Parsed, spec dense.ID[syntax.Node], a string, b string) bool {
+	let ifc = syntax.InterfaceTypeOf(p.Tree, spec)
+	let mut seenA = false
+	let mut seenB = false
+	for i in 0..syntax.Len(ifc.Members) {
+		let mem = syntax.Item(p.Tree, ifc.Members, i)
+		if syntax.KindOf(p.Tree, mem) != syntax.KField {
+			continue
+		}
+		let fld = syntax.FieldOf(p.Tree, mem)
+		for ni in 0..syntax.Len(fld.Names) {
+			let mn = syntax.NameText(p, syntax.Item(p.Tree, fld.Names, ni))
+			seenA = seenA || mn == a
+			seenB = seenB || mn == b
+		}
+	}
+	seenA && seenB
+}
+
+// ARuntimeOnlyValueWithNoModelIsAnOwnGap: a method call on a value of a
+// runtimeOnly extern type the evaluator has no model for (no native, no
+// native.externs row for the type; here its constructor's row makes the
+// value) is the evaluator's gap naming the type and the method, whichever
+// of the type's methods is called, so "ergo test" hands the law on to the
+// next tier, and the tests after it run (wf10 EVAL-A-CALL-ON-A-RUNTIME-
+// ONLY-VALUE-IT-HAS-NO-MODEL-FOR-IS-HANDED-ON-NOT-FAILED: std/testing's
+// s.Get.Answer on a Script's Op FAILed "unknown method Answer").
+// Mutant: eval-runtime-only-method-is-unknown.
+law ARuntimeOnlyValueWithNoModelIsAnOwnGap(count uint8, pick uint8) {
+	let n = int(count)%4 + 1
+	let k = int(pick) % n
+	let mut methods = ""
+	for i in 0..n {
+		methods = methods + "\tM\(i)() int,\n"
+	}
+	let src = "extern go example.com/x.H type H {\n\truntimeOnly(),\n" + methods + "}\n\nextern go example.com/x.NewH func NewH(n int) H\n\ntype handle { n int }\n\nfunc newHBody(n int) handle { handle{n: n} }\n\ntest Calls {\n\tlet h = NewH(1)\n\tassert h.M\(k)() == 1\n}\n\ntest After {\n\tassert 1 == 1\n}\n"
+	let mut rows = Map[string, ExternBody]{}
+	rows["example.com/x.NewH"] = ExternBody{Package: "main", Function: "newHBody"}
+	let vs = externrowsVerdicts("", src, rows)
+	vs.Len() == 2 && OwnGap(vs[0]) && strings.Contains(vs[0].Reason+vs[0].Message, NoNativeExternDefectPrefix()+"main.H.M\(k)") && strings.HasPrefix(vs[1].VerdictLine, "ok ")
 }
 
 // vmReceiverType is the type whose method a call on recv runs: a mut
