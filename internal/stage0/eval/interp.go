@@ -496,7 +496,7 @@ func (in *interp) callResolved(fr *frame, at *syntax.CallExpr, fn *check.Func, t
 // callWitnessed is callResolved with the operation witnesses of the
 // callee's constrained type parameters (witness.go).
 func (in *interp) callWitnessed(fr *frame, at *syntax.CallExpr, fn *check.Func, targs []rtype, wits map[*check.TypeParam]*witnessV, args []Value) (Value, *abrupt) {
-	return in.callPlanned(fr, at, in.planOf(fn), targs, wits, args)
+	return in.callPlanned(fr, at, in.callerPlan(fr, in.planOf(fn)), targs, wits, args)
 }
 
 // callPlanned is callResolved with the callee's plan (plan.go).
