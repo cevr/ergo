@@ -2242,6 +2242,13 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		// The parameter is read only when ok: an argument past the last
 		// parameter has none (over-application, reported by arity).
 		let litArg = ok && !all && syntax.KindOf(tr, a) == syntax.KFuncLit && !hasOmittedFuncParams(tr, a) && store.KindOfType(*s, infer.Unmarked(*s, renamed[i+m])) == store.KSig && infer.Mentions(*s, t.frame, frame, renamed[i+m])
+		// An untyped function literal whose expected type the arguments
+		// before it fixed takes its parameter types from that type, as a
+		// deferred one does (call.go untypedFixed, funcArg).
+		let fixedLit = hasOmittedFuncParams(tr, unparen(tr, a)) && !isFree(want)
+		if fixedLit {
+			t.inferring = option.Some{false}
+		}
 		let atRes = if litArg || partialWant {
 			let deferHere = t.deferBranchHint
 			t.deferBranchHint = false
@@ -2251,6 +2258,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		} else {
 			expr(s, k, t, a, want)
 		}
+		t.inferring = option.None
 		t.deferLitDiag = prevDefer
 		t.what = prevWhat
 		match atRes {
@@ -2270,9 +2278,15 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 				} else {
 					at.Value
 				}
-				ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], argForInfer, all)
-				if !ok && !t.deferLitDiag && i+m < params.Len() {
-					argMismatch(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value)
+				match callNotError(s, k, *t, f, frame, params[i+m], argForInfer, 0) {
+				case option.Some{ne}:
+					callNotErrorDiag(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value, ne)
+					ok = false
+				case option.None:
+					ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], argForInfer, all)
+					if !ok && !t.deferLitDiag && i+m < params.Len() {
+						argMismatch(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value)
+					}
 				}
 			}
 		case option.None:
@@ -2789,6 +2803,241 @@ func argMismatch(s mut store.Store, k Pkg, t mut Typer, f Fn, frame infer.Call, 
 		}
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a, Code: "S108", Message: msg})
 	}
+}
+
+// callNotError is the type that meets a free error row parameter of f
+// in a type position of the parameter type p (walked beside the
+// argument's type a) when it binds none: a named type that is no error
+// type of k (call.go notError), or a type that is neither a row nor named
+// (unify.go: a free row parameter's value type matches only those).
+func callNotError(s mut store.Store, k Pkg, t Typer, f Fn, frame infer.Call, p0 dense.ID[store.TKey], a0 dense.ID[store.TKey], depth int) option.Option[dense.ID[store.TKey]] {
+	let p = infer.Unmarked(*s, p0)
+	let a = infer.Unmarked(*s, a0)
+	let pk = store.KindOfType(*s, p)
+	let ak = store.KindOfType(*s, a)
+	// A generic type's arguments bind by the row rule (unify.go: an
+	// instance's row arguments), never as a value type.
+	if depth > 32 || pk == store.KRow || pk == store.KInstance {
+		return option.None
+	}
+	if pk == store.KParam {
+		let pi = store.ArgOf(*s, p)
+		if pi < 0 || pi >= f.Rows.Len() || !f.Rows[pi] || isSome(infer.Binding(t.frame, frame, pi)) || ak == store.KRow || ak == store.KRowValue || ak == store.KBasic && store.ArgOf(*s, a) == 0 {
+			return option.None
+		}
+		if (ak == store.KNamed || ak == store.KInstance) && (IsErrorType(*s, k, a) || callCaught(s, k, a)) {
+			return option.None
+		}
+		return some(a)
+	}
+	let pops = store.OperandsOf(*s, p)
+	let aops = store.OperandsOf(*s, a)
+	if ak != pk || pops.Len() != aops.Len() {
+		return option.None
+	}
+	for i, po in pops {
+		match callNotError(s, k, t, f, frame, po, aops[i], depth+1) {
+		case option.Some{n}:
+			return some(n)
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// callCaught is whether a catch arm of package k tests the type ty: the
+// arm names an error type, as a fails row does (decl.go
+// collectBodyErrorRows; types.md, Error types 1, Catch 2).
+func callCaught(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	let want = match lookupTypeDeclRef(*s, k, ty) {
+	case option.Some{r}:
+		r
+	case option.None:
+		return false
+	}
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+		for ni in 0..syntax.NumNodes(p.Tree) {
+			let node = syntax.NodeAt(p.Tree, ni)
+			if syntax.KindOf(p.Tree, node) != syntax.KCatchArm {
+				continue
+			}
+			let arm = syntax.CatchArmOf(p.Tree, node)
+			for j in 0..syntax.Len(arm.Types) {
+				let item = syntax.Item(p.Tree, arm.Types, j)
+				let x = if syntax.KindOf(p.Tree, item) == syntax.KAsPattern { syntax.AsPatternOf(p.Tree, item).X } else { item }
+				let kx = syntax.KindOf(p.Tree, x)
+				if kx != syntax.KIdent && kx != syntax.KSelectorExpr && kx != syntax.KIndexExpr {
+					continue
+				}
+				let et = types.Resolve(s, env, x)
+				match lookupTypeDeclRef(*s, k, infer.Unmarked(*s, et)) {
+				case option.Some{r}:
+					if r.Import == want.Import && r.Decl == want.Decl {
+						return true
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	false
+}
+
+// callNotErrorDiag reports the argument a, of type gt, whose type ne meets
+// a free error row parameter of pt and binds none (call.go mismatch: its
+// notError cases for a named type, its plain ones for any other).
+func callNotErrorDiag(s mut store.Store, k Pkg, t mut Typer, f Fn, frame infer.Call, a dense.ID[syntax.Node], pt dense.ID[store.TKey], renamed dense.ID[store.TKey], gt dense.ID[store.TKey], ne dense.ID[store.TKey]) {
+	let mut substArgs = []dense.ID[store.TKey]{}
+	for pi in 0..f.Params.Len() {
+		match infer.Binding(t.frame, frame, pi) {
+		case option.Some{bt}:
+			substArgs = substArgs.Append(bt)
+		case option.None:
+			substArgs = substArgs.Append(store.TParam(s, pi))
+		}
+	}
+	let wantT = store.TSubst(s, pt, substArgs)
+	let pNames = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let ptStr = types.Text(*s, pNames, pt)
+	let wantStr = types.Text(*s, pNames, wantT)
+	let argStr = typePrint(*s, k, *t, gt)
+	let neStr = typePrint(*s, k, *t, ne)
+	let nk = store.KindOfType(*s, infer.Unmarked(*s, ne))
+	let why = if nk == store.KNamed || nk == store.KInstance { ": \(neStr) binds an error row parameter, and no error row or catch arm of this package names \(neStr), so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)" } else { " (D6; type inference)" }
+	let msg = if infer.HasFree(*s, t.frame, frame, renamed) || identicalType(*s, k, wantT, pt) || wantStr == ptStr {
+		"the argument has type \(argStr), which does not match \(ptStr)\(why)"
+	} else {
+		"the argument has type \(argStr), which does not match \(wantStr), inferred for \(ptStr)\(why)"
+	}
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a, Code: "S108", Message: msg})
+}
+
+// callCheckOf checks src, the one file of a package p, and answers its
+// lookup diagnostics' messages, each ending in a newline, and how many of
+// its calls, function literals and binary expressions the checker left
+// untyped.
+func callCheckOf(src string) (string, int) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let pk = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, pk)
+	let mut msgs = ""
+	for d in t.LookupDiags {
+		msgs = msgs + d.Code + " " + d.Message + "\n"
+	}
+	let tr = files[0].Parsed.Tree
+	let mut untyped = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let n = syntax.NodeAt(tr, i)
+		let kd = syntax.KindOf(tr, n)
+		if kd != syntax.KFuncLit && kd != syntax.KCallExpr && kd != syntax.KBinaryExpr {
+			continue
+		}
+		let at = bind.PNodeOf(ps, 0, n)
+		let mut typed = false
+		for e in t.Entries {
+			if e.At == at {
+				typed = true
+			}
+		}
+		if !typed {
+			untyped = untyped + 1
+		}
+	}
+	(msgs, untyped)
+}
+
+// callLawDecls are the declarations the laws below call into: Bad is an
+// error type (get's fails row names it), Plain is not.
+let callLawDecls = "type Out { v int }\ntype Bad { m string }\ntype Plain { p int }\nfunc get(n int) Out fails Bad {\n\tif n < 0 {\n\t\treturn Bad{m: \"x\"}\n\t}\n\tOut{v: n}\n}\n"
+
+// UntypedLiteralsTakeFixedParameterTypes: an untyped function literal
+// passed where a generic callee's parameter type names type parameters an
+// earlier argument fixed (a typed value, a typed function literal, a
+// variable) takes its parameter types from that type, as a deferred one
+// does (call.go untypedFixed, funcArg), with one or two parameters, and
+// with an error row parameter E fixed by a fails row and met as a type
+// (wire.SameOutcome's sameErr func(E, E) bool): no diagnostic, and every
+// call, literal and comparison is typed.
+law UntypedLiteralsTakeFixedParameterTypes(n int) {
+	let binder = n % 3
+	let two = (n/3)%2 == 1
+	let withRow = (n/6)%2 == 1
+	let (bParam, bArg) = if binder == 0 {
+		("x T", "Out{v: n}")
+	} else if binder == 1 {
+		("x func() T", "func() Out { Out{v: n} }")
+	} else {
+		("x T", "o")
+	}
+	let (eqParam, eqArg) = if two { ("eq func(T, T) bool", "func(a, b) { a == b }") } else { ("eq func(T) bool", "func(a) { a.v > \(n % 5) }") }
+	let (rowTP, rowParams, rowArgs) = if withRow {
+		(", E", ", call func() int fails E, sameErr func(E, E) bool", ", func() int {\n\t\tlet _ = try get(n)\n\t\t0\n\t}, func(a, b) { a == b }")
+	} else {
+		("", "", "")
+	}
+	let src = callLawDecls + "func same[T\(rowTP)](\(bParam), \(eqParam)\(rowParams)) bool { true }\nfunc f(n int) bool {\n\tlet o = Out{v: n}\n\t_ = o\n\tsame(\(bArg), \(eqArg)\(rowArgs))\n}\n"
+	callCheckOf(src) == ("", 0)
+}
+
+// NonErrorTypesBindNoErrorRow: an error row parameter F met in a type
+// position (f F, or f func(F) bool) by a named type binds its row when
+// the type is an error type here (a fails row or a catch arm names it),
+// and is refused, S108 at the argument, when it is not (call.go mismatch,
+// notError).
+law NonErrorTypesBindNoErrorRow(n int) {
+	let asFunc = n%2 == 1
+	let isError = (n/2)%2 == 1
+	let caught = (n/4)%2 == 1
+	let name = if isError { "Bad" } else { "Plain" }
+	let value = if isError { "Bad{m: \"\(n)\"}" } else { "Plain{p: \(n)}" }
+	let (param, arg) = if asFunc { ("f func(F) bool", "func(x \(name)) bool { true }") } else { ("f F", value) }
+	let arm = if caught { name } else { "_" }
+	let src = callLawDecls + "func one[F](\(param)) bool fails F { true }\nfunc g() bool {\n\tone(\(arg)) catch { case \(arm): false }\n}\n"
+	let (msgs, untyped) = callCheckOf(src)
+	if isError || caught {
+		return msgs == "" && untyped == 0
+	}
+	strings.HasPrefix(msgs, "S108 the argument has type ") && strings.Contains(msgs, "Plain binds an error row parameter, and no error row or catch arm of this package names Plain") && strings.Count(msgs, "\n") == 1
+}
+
+// RowsGoIntoUnionsOfTheirMembers: a literal's parameter typed by an error
+// row parameter F holds F's binding, the row of k failures its first
+// argument fails with (machines.Attempt's onFailure), and it goes into a
+// declared union exactly when every member of the row is a variant of the
+// union (typeops.go assignability, clause 4: a row value into a union
+// that lists each of its error types).
+law RowsGoIntoUnionsOfTheirMembers(n int) {
+	let k = 1 + n%3
+	let mask = (n / 3) % 8
+	let mut row = []string{}
+	let mut checks = ""
+	for i in 0..k {
+		row = row.Append("E\(i)")
+		checks = checks + "\tif n == \(i) {\n\t\treturn E\(i)\n\t}\n"
+	}
+	let mut members = "Got"
+	let mut admitted = true
+	for i in 0..3 {
+		if (mask>>i)%2 == 1 {
+			members = members + " | E\(i)"
+		} else if i < k {
+			admitted = false
+		}
+	}
+	let failsRow = strings.Join(row, " | ")
+	let src = "type Got {}\ntype E0 {}\ntype E1 {}\ntype E2 {}\ntype Sig = \(members)\nfunc pick(n int) int fails \(failsRow) {\n\(checks)\tn\n}\nfunc attempt[T, F](run func() T fails F, bad func(f F) int) int { 0 }\nfunc g(n int) int {\n\tattempt(func() int fails \(failsRow) { try pick(n) }, func(failure) {\n\t\tlet s Sig = failure\n\t\t_ = s\n\t\t0\n\t})\n}\n"
+	let (msgs, untyped) = callCheckOf(src)
+	if admitted {
+		return msgs == "" && untyped == 0
+	}
+	strings.HasPrefix(msgs, "S108 cannot use ") && strings.Count(msgs, "\n") == 1
 }
 
 // paramsFree is whether any of the parameter types ps mentions a
