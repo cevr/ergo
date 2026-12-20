@@ -2009,9 +2009,9 @@ law MutArgumentIsItsPlace(x int, y int, z int, w int) {
 
 // mutPlaceSrc is MutArgumentIsItsPlace's program.
 func mutPlaceSrc(a int, b int, k int, i int) string {
-	let decls = "type Box { v int }\n\ntype Pair { l Box, r Box }\n\ntype Tally {\n\tmut Add(n int),\n\tTotal() int,\n}\n\ntype Acc { sum int } implements Tally\n\nfunc Add(a mut Acc, n int) { a.sum = a.sum*2 + n }\n\nfunc Total(a Acc) int { a.sum }\n\nfunc each(body func()) { body() }\n\nfunc two(x mut Box, y mut Box) {\n\tx.v = x.v + 1\n\ty.v = y.v * 2\n\tx.v = x.v + y.v\n}\n\nfunc bump(x mut Box, k int) { x.v = x.v*3 + k }\n\nfunc relend(q mut Pair, k int) {\n\tbump(&q.r, k)\n\tq.l.v = q.l.v + q.r.v\n\tbump(&q.l, 1)\n}\n\n"
+	let decls = "type Box { v int }\n\ntype Pair { l Box, r Box }\n\ntype Tally {\n\tmut Add(n int),\n\tTotal() int,\n\tsealed(),\n}\n\ntype Acc { sum int } implements Tally\n\nfunc Add(a mut Acc, n int) { a.sum = a.sum*2 + n }\n\nfunc Total(a Acc) int { a.sum }\n\nfunc sealed(a Acc) { let _ = a }\n\nfunc each(body func()) { body() }\n\nfunc two(x mut Box, y mut Box) {\n\tx.v = x.v + 1\n\ty.v = y.v * 2\n\tx.v = x.v + y.v\n}\n\nfunc bump(x mut Box, k int) { x.v = x.v*3 + k }\n\nfunc relend(q mut Pair, k int) {\n\tbump(&q.r, k)\n\tq.l.v = q.l.v + q.r.v\n\tbump(&q.l, 1)\n}\n\n"
 	let pair = "Pair{l: Box{v: \(a)}, r: Box{v: \(b)}}"
-	let main = "func Main(argc int) string {\n\tlet _ = argc\n\tlet mut p0 = \(pair)\n\ttwo(&p0.l, &p0.r)\n\tlet mut p2 = \(pair)\n\teach(func() { p2.l.v = p2.l.v + 10 })\n\ttwo(&p2.l, &p2.r)\n\tlet mut p3 = \(pair)\n\trelend(&p3, \(k))\n\tlet mut xs = []Box{Box{v: \(a)}, Box{v: \(b)}, Box{v: \(k)}}\n\tbump(&xs[\(i)], \(k))\n\tlet mut t Tally = Acc{sum: \(a)}\n\tt.Add(\(k))\n\t\"\\(p0.l.v) \\(p0.r.v)|\\(p2.l.v) \\(p2.r.v)|\\(p3.l.v) \\(p3.r.v)|\\(xs[0].v) \\(xs[1].v) \\(xs[2].v)|\\(t.Total())\"\n}\n"
+	let main = "func Main(argc int) string {\n\tlet _ = argc\n\tlet mut p0 = \(pair)\n\ttwo(&p0.l, &p0.r)\n\tlet mut p2 = \(pair)\n\teach(func() { p2.l.v = p2.l.v + 10 })\n\ttwo(&p2.l, &p2.r)\n\tlet mut p3 = \(pair)\n\trelend(&p3, \(k))\n\tlet mut xs = []Box{Box{v: \(a)}, Box{v: \(b)}, Box{v: \(k)}}\n\tbump(&xs[\(i)], \(k))\n\tlet t Tally = Acc{sum: \(a)}\n\tt.Add(\(k))\n\t\"\\(p0.l.v) \\(p0.r.v)|\\(p2.l.v) \\(p2.r.v)|\\(p3.l.v) \\(p3.r.v)|\\(xs[0].v) \\(xs[1].v) \\(xs[2].v)|\\(t.Total())\"\n}\n"
 	decls + main
 }
 

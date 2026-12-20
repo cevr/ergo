@@ -40,6 +40,7 @@ type Pair { l Box, r Box }
 type Tally {
 	mut Add(n int),
 	Total() int,
+	sealed(),
 }
 
 type Acc { sum int } implements Tally
@@ -47,6 +48,8 @@ type Acc { sum int } implements Tally
 func Add(a mut Acc, n int) { a.sum = a.sum*2 + n }
 
 func Total(a Acc) int { a.sum }
+
+func sealed(a Acc) { let _ = a }
 
 func each(body func()) { body() }
 
@@ -77,7 +80,7 @@ func places(argc int) string {
 	relend(&p3, 5)
 	let mut xs = []Box{Box{v: a}, Box{v: b}, Box{v: 7}}
 	bump(&xs[argc], 5)
-	let mut t Tally = Acc{sum: a}
+	let t Tally = Acc{sum: a}
 	t.Add(5)
 	"\(p0.l.v) \(p0.r.v)|\(p2.l.v) \(p2.r.v)|\(p3.l.v) \(p3.r.v)|\(xs[0].v) \(xs[1].v) \(xs[2].v)|\(t.Total())"
 }
