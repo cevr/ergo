@@ -1051,8 +1051,10 @@ func ergoReturnHandleType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], rt int,
 
 // ergoMutCallOp builds a wrapper function for a fallible mutating
 // method on an Ergo-bodied handle so ergo_ref_set writes the state back
-// on both normal return and failure.
-func ergoMutCallOp(pb mut Pb, pos mir.Pos, rt int, hd handleDecl, at int, fi int, targs []int, ps []int, result int, failset []int, toks []int) int fails Refused {
+// on both normal return and failure. It takes the capabilities its callee
+// needs (caps, their types; externRowCapArgs read them from the caller)
+// after ps, and passes them on.
+func ergoMutCallOp(pb mut Pb, pos mir.Pos, rt int, hd handleDecl, at int, fi int, targs []int, ps []int, result int, failset []int, caps []int) int fails Refused {
 	let key = "nb2.ergoMut." + hd.target + "." + syntax.NameText((try typedAt(pb, at)).K.Parsed[(try typedAt(pb, at)).K.Fns[fi].File], (try typedAt(pb, at)).K.Fns[fi].Name) + "[" + pb.tab.Types[rt].Key + "]"
 	match pb.byKey.Get(key) {
 	case option.Some as i:
@@ -1060,13 +1062,14 @@ func ergoMutCallOp(pb mut Pb, pos mir.Pos, rt int, hd handleDecl, at int, fi int
 	case option.None:
 	}
 	let elem = pb.tab.Types[rt].Elem
-	let nx = ps.Len()
+	let nx = ps.Len() + caps.Len()
 	let mut wf = try newFb(pb, hd.at, 0, []int{}, nx)
 	wf.pos = pos
 	wf.locals = []int{rt}
 	for i in 1..ps.Len() {
 		wf.locals = wf.locals.Append(ps[i])
 	}
+	wf.locals = wf.locals.Concat(caps)
 	let mut muts = []bool{}
 	for _ in 0..nx {
 		muts = muts.Append(false)
@@ -1076,10 +1079,9 @@ func ergoMutCallOp(pb mut Pb, pos mir.Pos, rt int, hd handleDecl, at int, fi int
 	let st = newLocal(&wf, elem)
 	emit(&wf, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{0}, S: "ergo_ref_get"})
 	let mut callXs = []int{st}
-	for i in 1..ps.Len() {
+	for i in 1..nx {
 		callXs = callXs.Append(i)
 	}
-	callXs = callXs.Concat(tokenArgs(&wf, toks))
 	let r = try funcRef(pb, at, fi, targs)
 	let res = newLocal(&wf, result)
 	let failLab = newLabel(&wf)
@@ -1141,17 +1143,21 @@ func handleErgoTypeMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce synt
 			argLocals = argLocals.Append(try exprTo(pb, fb, an, pt))
 		}
 	}
-	let toks = try tokenCaps(pb, at, fi)
+	let caps = try externRowCapArgs(pb, fb, at, fi, false)
 	let mut res = -1
 	if failset.Len() > 0 && isMut {
-		let wi = try ergoMutCallOp(pb, fb.pos, rt, hd, at, fi, targs, ps, result, failset, toks)
+		let mut capTypes = []int{}
+		for c in caps {
+			capTypes = capTypes.Append(fb.locals[c])
+		}
+		let wi = try ergoMutCallOp(pb, fb.pos, rt, hd, at, fi, targs, ps, result, failset, capTypes)
 		res = newLocal(fb, result)
-		let wxs = []int{h}.Concat(argLocals)
+		let wxs = []int{h}.Concat(argLocals).Concat(caps)
 		try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, res, wi, -1, -1), Xs: wxs}, failset, fb.backs.Len())
 	} else {
 		let st = newLocal(fb, elem)
 		emit(fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{h}, S: "ergo_ref_get"})
-		let xs = []int{st}.Concat(argLocals).Concat(tokenArgs(fb, toks))
+		let xs = []int{st}.Concat(argLocals).Concat(caps)
 		let r = try funcRef(pb, at, fi, targs)
 		res = newLocal(fb, result)
 		if failset.Len() > 0 {
