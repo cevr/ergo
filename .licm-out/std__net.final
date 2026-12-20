@@ -1,0 +1,77 @@
+ergo test: net: refused: law LoopbackAddressAgreesWithGo: defect: the evaluator has no native for extern net.loopbackAddress at net/net.ergo:289:1; the nb2 runner also refused: ok law LoopbackAddressAgreesWithGo (100 cases)
+REFUSED law TCPBodiesCarryBytesAsGo: handle: github.com/cevr/ergo/runtime/vN/net.Conn.goRead has n
+REFUSED law confineUnixCase.ConfineUnixAgreesWithGo for confineUnixHost: law: a host operation (ergo_fs_stat) outside a test folder: the law's case runs under no context that needs TestAmbient
+REFUSED law unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo for caseHost: handle: github.com/cevr/ergo/runtime/vN/net.UnixConn.goRecv h
+REFUSED law unixCase.FDIntoKeepsTheSocketAsGo for caseHost: handle: github.com/cevr/ergo/runtime/vN/net.FD.goInto has no 
+REFUSED law unixCase.UnixSendAndRecvMsgUnframedWithFDs for caseHost: handle: github.com/cevr/ergo/runtime/vN/net.FD.UnixListenFrom
+REFUSED law unixCase.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA for caseHost: nbN interp: the runtime's ergo_shm_create is not modelled
+REFUSED law Network.WriteThenReadRoundTrips for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law Network.CloseEndsReads for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law Network.DialAfterCloseFails for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law Network.AcceptsInDialOrder for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law Network.ListenTakenFails for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law loopbackNetwork.OutsideIsDenied for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law UnixNetwork.WriteThenReadUnixRoundTrips for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law UnixNetwork.UnixAcceptsInDialOrder for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law UnixNetwork.SendAndRecvFDsRoundTrips for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law UnixNetwork.SendAndRecvUnixConnFD for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law UnixNetwork.RecvFDsRespectsBound for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law UnixNetwork.ClosedUnixFails for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law unixConfinedNetwork.UnixOutsideIsDenied for Host: law: provider Host constructor NewHost requires capabilities, fails, or type parameters
+REFUSED law Network.AcceptsInDialOrder under onTestHost: law: the runner does not run a member law under a named context: law Network.AcceptsInDialOrder under onTestHost
+REFUSED law Network.CloseEndsReads under onTestHost: law: the runner does not run a member law under a named context: law Network.CloseEndsReads under onTestHost
+REFUSED law Network.DialAfterCloseFails under onTestHost: law: the runner does not run a member law under a named context: law Network.DialAfterCloseFails under onTestHost
+REFUSED law Network.ListenTakenFails under onTestHost: law: the runner does not run a member law under a named context: law Network.ListenTakenFails under onTestHost
+REFUSED law Network.WriteThenReadRoundTrips under onTestHost: law: the runner does not run a member law under a named context: law Network.WriteThenReadRoundTrips under onTestHost
+REFUSED law UnixNetwork.ClosedUnixFails under onTestUnixHost: law: the runner does not run a member law under a named context: law UnixNetwork.ClosedUnixFails under onTestUnixHost
+REFUSED law UnixNetwork.RecvFDsRespectsBound under onTestUnixHost: law: the runner does not run a member law under a named context: law UnixNetwork.RecvFDsRespectsBound under onTestUnixHost
+REFUSED law UnixNetwork.SendAndRecvFDsRoundTrips under onTestUnixHost: law: the runner does not run a member law under a named context: law UnixNetwork.SendAndRecvFDsRoundTrips under onTestUnixHost
+REFUSED law UnixNetwork.SendAndRecvUnixConnFD under onTestUnixHost: law: the runner does not run a member law under a named context: law UnixNetwork.SendAndRecvUnixConnFD under onTestUnixHost
+REFUSED law UnixNetwork.UnixAcceptsInDialOrder under onTestUnixHost: law: the runner does not run a member law under a named context: law UnixNetwork.UnixAcceptsInDialOrder under onTestUnixHost
+REFUSED law UnixNetwork.WriteThenReadUnixRoundTrips under onTestUnixHost: law: the runner does not run a member law under a named context: law UnixNetwork.WriteThenReadUnixRoundTrips under onTestUnixHost
+REFUSED law confineUnixCase.ConfineUnixAgreesWithGo under confineUnixOnCase: law: the runner does not run a member law under a named context: law confineUnixCase.ConfineUnixAgreesWithGo under confineUnixOnCase
+REFUSED law loopbackNetwork.OutsideIsDenied under onTestHost: law: the runner does not run a member law under a named context: law loopbackNetwork.OutsideIsDenied under onTestHost
+REFUSED law unixCase.FDIntoKeepsTheSocketAsGo under onUnixCase: law: the runner does not run a member law under a named context: law unixCase.FDIntoKeepsTheSocketAsGo under onUnixCase
+REFUSED law unixCase.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA under onUnixCase: law: the runner does not run a member law under a named context: law unixCase.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA under onUnixCase
+REFUSED law unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo under onUnixCase: law: the runner does not run a member law under a named context: law unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo under onUnixCase
+REFUSED law unixCase.UnixSendAndRecvMsgUnframedWithFDs under onUnixCase: law: the runner does not run a member law under a named context: law unixCase.UnixSendAndRecvMsgUnframedWithFDs under onUnixCase
+REFUSED law unixConfinedNetwork.UnixOutsideIsDenied under onTestUnixHost: law: the runner does not run a member law under a named context: law unixConfinedNetwork.UnixOutsideIsDenied under onTestUnixHost
+nb2 refused 37 of 38 tests
+ergo test: net: refused: law TCPBodiesCarryBytesAsGo: defect: the evaluator has no native for extern net.rawSocket at net/native.ergo:21:1
+ergo test: net: refused: law Network.AcceptsInDialOrder for Host: the evaluator does not run it
+ergo test: net: refused: law Network.AcceptsInDialOrder under onTestHost: the evaluator does not run it
+ergo test: net: refused: law Network.CloseEndsReads for Host: the evaluator does not run it
+ergo test: net: refused: law Network.CloseEndsReads under onTestHost: the evaluator does not run it
+ergo test: net: refused: law Network.DialAfterCloseFails for Host: the evaluator does not run it
+ergo test: net: refused: law Network.DialAfterCloseFails under onTestHost: the evaluator does not run it
+ergo test: net: refused: law Network.ListenTakenFails for Host: the evaluator does not run it
+ergo test: net: refused: law Network.ListenTakenFails under onTestHost: the evaluator does not run it
+ergo test: net: refused: law Network.WriteThenReadRoundTrips for Host: the evaluator does not run it
+ergo test: net: refused: law Network.WriteThenReadRoundTrips under onTestHost: the evaluator does not run it
+ergo test: net: refused: law UnixNetwork.ClosedUnixFails for Host: the evaluator does not run it
+ergo test: net: refused: law UnixNetwork.ClosedUnixFails under onTestUnixHost: the evaluator does not run it
+ergo test: net: refused: law UnixNetwork.RecvFDsRespectsBound for Host: the evaluator does not run it
+ergo test: net: refused: law UnixNetwork.RecvFDsRespectsBound under onTestUnixHost: the evaluator does not run it
+ergo test: net: refused: law UnixNetwork.SendAndRecvFDsRoundTrips for Host: the evaluator does not run it
+ergo test: net: refused: law UnixNetwork.SendAndRecvFDsRoundTrips under onTestUnixHost: the evaluator does not run it
+ergo test: net: refused: law UnixNetwork.SendAndRecvUnixConnFD for Host: the evaluator does not run it
+ergo test: net: refused: law UnixNetwork.SendAndRecvUnixConnFD under onTestUnixHost: the evaluator does not run it
+ergo test: net: refused: law UnixNetwork.UnixAcceptsInDialOrder for Host: the evaluator does not run it
+ergo test: net: refused: law UnixNetwork.UnixAcceptsInDialOrder under onTestUnixHost: the evaluator does not run it
+ergo test: net: refused: law UnixNetwork.WriteThenReadUnixRoundTrips for Host: the evaluator does not run it
+ergo test: net: refused: law UnixNetwork.WriteThenReadUnixRoundTrips under onTestUnixHost: the evaluator does not run it
+ergo test: net: refused: law confineUnixCase.ConfineUnixAgreesWithGo for confineUnixHost: the evaluator does not run it
+ergo test: net: refused: law confineUnixCase.ConfineUnixAgreesWithGo under confineUnixOnCase: the evaluator does not run it
+ergo test: net: refused: law loopbackNetwork.OutsideIsDenied for Host: the evaluator does not run it
+ergo test: net: refused: law loopbackNetwork.OutsideIsDenied under onTestHost: the evaluator does not run it
+ergo test: net: refused: law unixCase.FDIntoKeepsTheSocketAsGo for caseHost: the evaluator does not run it
+ergo test: net: refused: law unixCase.FDIntoKeepsTheSocketAsGo under onUnixCase: the evaluator does not run it
+ergo test: net: refused: law unixCase.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA for caseHost: the evaluator does not run it
+ergo test: net: refused: law unixCase.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA under onUnixCase: the evaluator does not run it
+ergo test: net: refused: law unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo for caseHost: the evaluator does not run it
+ergo test: net: refused: law unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo under onUnixCase: the evaluator does not run it
+ergo test: net: refused: law unixCase.UnixSendAndRecvMsgUnframedWithFDs for caseHost: the evaluator does not run it
+ergo test: net: refused: law unixCase.UnixSendAndRecvMsgUnframedWithFDs under onUnixCase: the evaluator does not run it
+ergo test: net: refused: law unixConfinedNetwork.UnixOutsideIsDenied for Host: the evaluator does not run it
+ergo test: net: refused: law unixConfinedNetwork.UnixOutsideIsDenied under onTestUnixHost: the evaluator does not run it
+EXIT 2

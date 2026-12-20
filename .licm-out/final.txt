@@ -1,0 +1,17 @@
+DONE exit 0: PKGEXIT ./collections 2|PKGEXIT ./option 2|
+ACCEPT 1 exit 2: ergo test: compiler/eval: law OpCellAllocationRoundtripsAndMutationPersists: runs: --fresh|error: 1 of 123 tests failed|
+ACCEPT 2 exit 1: compiler/eval/testdata/mutants.json	eval-pattern-generic-composite-fresh-copy	compiler/eval/program.ergo	from found 2 times|check-apply: 3 rows do not apply|
+ACCEPT 3 exit 1: compiler/eval/testdata/mutants.json: testexec-runs-bodies-subst-no-instance-memo: its from occurs 2 times in substRuntimeTypeWith of compiler/eval/program.ergo, want exactly once|compiler/eval/testdata/mutants.json: eval-pattern-generic-composite-fresh-copy: its from occurs 2 times in substRuntimeTypeWith of compiler/eval/program.ergo, want exactly once|
+ACCEPT 4 exit 0: 
+ACCEPT 5 exit 0: ok  	github.com/cevr/ergo/internal/stage0/check	5.212s|ok  	github.com/cevr/ergo/internal/stage0/stdlib	16.845s|
+ACCEPT 6 exit 0: ok  	github.com/cevr/ergo/std	2.664s|
+ACCEPT 7 exit 0: ok  	github.com/cevr/ergo/internal/stage0front	8.498s|
+TESTEXEC exit 0: ergo test: compiler/testexec: law VerdictRollupAccurate: runs: --fresh|ergo test: compiler/testexec: law JsonSummaryWellFormed: runs: --fresh|
+CHECKAPPLY testexec exit 0: check-apply: 0 rows do not apply|
+MUTANT eval-member-rewrite-law-reads-self-as-the-provider exit 1: mutants: compiler/eval/testdata/mutants.json: no row names a .go file: run bin/ergo-self verify mutants --fresh PATH|exit status 2|
+MUTANT eval-licence-classes-of-a-union-are-its-variants exit 1: mutants: compiler/eval/testdata/mutants.json: no row names a .go file: run bin/ergo-self verify mutants --fresh PATH|exit status 2|
+MUTANT eval-generic-union-at-int-is-its-instance exit 1: mutants: compiler/eval/testdata/mutants.json: no row names a .go file: run bin/ergo-self verify mutants --fresh PATH|exit status 2|
+MUTANT testexec-function-claims-bind-member-laws exit 1: mutants: compiler/testexec/testdata/mutants.json: no row names a .go file: run bin/ergo-self verify mutants --fresh PATH|exit status 2|
+MUTANT testexec-embedded-operation-types-bind-member-laws exit 1: mutants: compiler/testexec/testdata/mutants.json: no row names a .go file: run bin/ergo-self verify mutants --fresh PATH|exit status 2|
+KILL green exit 0: ok law MemberlawRunsAtEachProvider (proved: 1 case)
+KILL red exit 1: FAIL law MemberlawRunsAtEachProvider: law refuted at memberlaw.ergo:598:2: the law is false

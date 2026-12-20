@@ -1,0 +1,2 @@
+mutants: compiler/eval/testdata/mutants.json: no row names a .go file: run bin/ergo-self verify mutants --fresh PATH
+exit status 2

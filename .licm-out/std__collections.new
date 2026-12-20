@@ -1,0 +1,23 @@
+FAIL law SliceMapIdentity (case 1 of 100, seed 1, size 0: xs = []int{}): defect: match failed: no matching case at option.ergo:16:2 (evaluated)
+	replay: ergo test ./collections --law SliceMapIdentity --seed 1
+ok law SliceMapFuses (validated by eval; 1085 cases) (evaluated)
+FAIL law SliceThenAssociates (case 1 of 100, seed 1, size 0: xs = []int{}): defect: match failed: no matching case at option.ergo:26:2 (evaluated)
+	replay: ergo test ./collections --law SliceThenAssociates --seed 1
+ok law SliceFoldOfMap (validated by eval; 1283 cases) (evaluated)
+FAIL law SliceThenIsFold (case 1 of 100, seed 1, size 0: xs = []int{}): defect: match failed: no matching case at option.ergo:26:2 (evaluated)
+	replay: ergo test ./collections --law SliceThenIsFold --seed 1
+ok law FromSliceStops (100 cases) (evaluated)
+ok law SeqMapIdentity (100 cases) (evaluated)
+ok law SeqMapFuses (100 cases) (evaluated)
+ok law SeqThenAssociates (100 cases) (evaluated)
+ok law SeqFoldOfMap (100 cases) (evaluated)
+ok law SeqMapStops (100 cases) (evaluated)
+ok law Mappable.MapFuses for []T (validated by eval; 1085 cases) (evaluated)
+ok law MapFold.FoldOfMap for []T (validated by eval; 1283 cases) (evaluated)
+ergo test: collections: refused: law SeqThenStops: incomplete: step budget exceeded at collections/collections.ergo:156:4; the nb2 runner also refused: ok law SeqThenStops (100 cases)
+REFUSED law Chainable.ThenAssociates for []T: law: no candidate carries law Chainable.ThenAssociates for []T
+REFUSED law Mappable.MapIdentity for []T: law: no candidate carries law Mappable.MapIdentity for []T
+nb2 refused 2 of 3 tests
+ergo test: collections: refused: law Chainable.ThenAssociates for []T: the evaluator does not run it
+ergo test: collections: refused: law Mappable.MapIdentity for []T: the evaluator does not run it
+EXIT 2

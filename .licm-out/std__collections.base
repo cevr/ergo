@@ -1,0 +1,22 @@
+FAIL law SliceMapIdentity (case 1 of 100, seed 1, size 0: xs = []int{}): defect: match failed: no matching case at option.ergo:16:2 (evaluated)
+	replay: ergo test ./collections --law SliceMapIdentity --seed 1
+ok law SliceMapFuses (validated by eval; 1085 cases) (evaluated)
+FAIL law SliceThenAssociates (case 1 of 100, seed 1, size 0: xs = []int{}): defect: match failed: no matching case at option.ergo:26:2 (evaluated)
+	replay: ergo test ./collections --law SliceThenAssociates --seed 1
+ok law SliceFoldOfMap (validated by eval; 1283 cases) (evaluated)
+FAIL law SliceThenIsFold (case 1 of 100, seed 1, size 0: xs = []int{}): defect: match failed: no matching case at option.ergo:26:2 (evaluated)
+	replay: ergo test ./collections --law SliceThenIsFold --seed 1
+ok law FromSliceStops (100 cases) (evaluated)
+ok law SeqMapIdentity (100 cases) (evaluated)
+ok law SeqMapFuses (100 cases) (evaluated)
+ok law SeqThenAssociates (100 cases) (evaluated)
+ok law SeqFoldOfMap (100 cases) (evaluated)
+ok law SeqMapStops (100 cases) (evaluated)
+law Chainable.ThenAssociates runs where Chainable has a provider: none is in this package or its imports
+law MapFold.FoldOfMap runs where MapFold has a provider: none is in this package or its imports
+law Mappable.MapFuses runs where Mappable has a provider: none is in this package or its imports
+law Mappable.MapIdentity runs where Mappable has a provider: none is in this package or its imports
+ok law SeqThenStops (100 cases)
+FAIL (3 of 12 tests)
+error: 3 of 12 tests failed
+EXIT 1

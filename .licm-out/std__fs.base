@@ -1,0 +1,107 @@
+ok law MapTextIsText (100 cases) (evaluated)
+ok law MapTextSizesItsText (100 cases) (evaluated)
+ok law LinkFailureOfErrno (proved: 1 case) (evaluated)
+ok law ScanBufferResetClearsState (proved: 1 case) (evaluated)
+ergo test: fs: refused: WalkDoesNotFollowALink: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at fs/trees.ergo:54:2; the nb2 runner also refused: bad -k pattern ^(?:WalkDoesNotFollowALink|WalkListsALinkOnce|RemoveAllKeepsWhatALinkLeadsTo|RemoveOfALinkKeepsItsTarget|RenameOfALinkMovesTheLink|LstatOfALinkUpIsTheLink|LstatOfALinkOutIsTheLink|LstatBelowALinkOutIsDenied|RemoveBelowALinkOutIsDenied|ReadDirThroughALinkOutIsDenied|law ConfineAgreesWithGo|law RawWriteNewAndSyncContract|law EntriesAgreeWithGo|law MapFileAgreesWithGo|law MapBoundedAgreesWithGo|law CloneFileMatchesCopyOrUnsupported|law CloneFileMutationIsIsolated|law HostBodiesAgreeWithGo|law WriteBodiesAgreeWithGo|law LinkAndExchangeAgreeWithGo|law LocksAgreeWithGo|law OwnershipAgreesWithGo|law ScanRespectsOptionsHardlinksFiltersAndErrors|law Durable\.AppendAndSyncKeepsOrder for Host|law Durable\.AppendAndSyncKeepsOrder under onTestDisk|law Durable\.CreateNewExcludesSecond for Host|law Durable\.CreateNewExcludesSecond under onTestDisk|law Durable\.OpenExistingRefusesMissing for Host|law Durable\.OpenExistingRefusesMissing under onTestDisk|law Durable\.SyncRejectsWrongKind for Host|law Durable\.SyncRejectsWrongKind under onTestDisk|law Durable\.WriteDurableReplacesWhole for Host|law Durable\.WriteDurableReplacesWhole under onTestDisk|law Durable\.WriteNewFileKeepsExisting for Host|law Durable\.WriteNewFileKeepsExisting under onTestDisk|law Entries\.EntryAgreesWithLstat for Host|law Entries\.EntryAgreesWithLstat under onTestDisk|law Entries\.EntryAgreesWithLstat under scanModelFresh|law Files\.LstatDirIsStatDir for Host|law Files\.LstatDirIsStatDir under onLinkDisk|law Files\.LstatDirIsStatDir under onTestDisk|law Files\.LstatDirIsStatDir under onTestStd|law Files\.LstatDirIsStatDir under scanModelFresh|law Files\.ReadIsRepeatable for Host|law Files\.ReadIsRepeatable under onLinkDisk|law Files\.ReadIsRepeatable under onTestDisk|law Files\.ReadIsRepeatable under onTestStd|law Files\.ReadIsRepeatable under scanModelFresh|law Owns\.OwnershipAgreesWithEntry for Host|law Owns\.OwnershipAgreesWithEntry under onTestDisk|law Pages\.PagesCoverTheFolder for Host|law Pages\.PagesCoverTheFolder under onTestDisk|law Root\.LeavingEscapes for HostRootDurable|law Root\.LeavingEscapes under onTestRoot|law Root\.LeavingEscapes under onTestRootDurable|law RootDurable\.LeavingEscapes for HostRootDurable|law RootDurable\.LeavingEscapes under onTestRootDurable|law RootDurable\.RootDurableExcludesAndReplaces for HostRootDurable|law RootDurable\.RootDurableExcludesAndReplaces under onTestRootDurable|law RootWrites\.LeavingEscapes for HostRootDurable|law RootWrites\.LeavingEscapes under onTestRootDurable|law RootWrites\.LeavingEscapes under onTestRootWrites|law Scans\.ScanAgreesWithReadDir for Host|law Scans\.ScanAgreesWithReadDir for scanModel|law Scans\.ScanAgreesWithReadDir under onTestDisk|law Scans\.ScanAgreesWithReadDir under scanModelFresh|law Writes\.CrossDeviceMovesNothing for Host|law Writes\.CrossDeviceMovesNothing under onLinkDisk|law Writes\.CrossDeviceMovesNothing under onTestDisk|law Writes\.LostTransportIsFailed for Host|law Writes\.LostTransportIsFailed under onLinkDisk|law Writes\.LostTransportIsFailed under onTestDisk|law Writes\.MkdirAllIsIdempotent for Host|law Writes\.MkdirAllIsIdempotent under onLinkDisk|law Writes\.MkdirAllIsIdempotent under onTestDisk|law Writes\.MkdirThenExists for Host|law Writes\.MkdirThenExists under onLinkDisk|law Writes\.MkdirThenExists under onTestDisk|law Writes\.RemoveThenNotFound for Host|law Writes\.RemoveThenNotFound under onLinkDisk|law Writes\.RemoveThenNotFound under onTestDisk|law Writes\.RenameMoves for Host|law Writes\.RenameMoves under onLinkDisk|law Writes\.RenameMoves under onTestDisk|law fsEntryKindCheck\.ReadEntryDistinguishesSymlinkFromFile for fsEntryKindProbe|law fsEntryKindCheck\.ReadEntryDistinguishesSymlinkFromFile under fsOnEntryKind|law hostdurableAgreement\.DurableAgreesWithGo for hostdurableVerdict|law hostdurableAgreement\.DurableAgreesWithGo under hostdurableOnAgreement|law linkClauses\.LinkMakesOneFile for linkVerdict|law linkClauses\.LinkMakesOneFile under onLinkClauses|law linker\.PlantMakesALink for plantHost|law linker\.PlantMakesALink under onLinkDisk|law relativeRootCheck\.RelativeRootConfinesAsItsAbsolute for relativeRoot|law relativeRootCheck\.RelativeRootConfinesAsItsAbsolute under relativeRootCase|law rootAgreement\.RootAgreesWithGo for rootVerdict|law rootAgreement\.RootAgreesWithGo under onRootAgreement|law rootOpeningCheck\.OpeningIsConfined for openingVerdict|law rootOpeningCheck\.OpeningIsConfined under outsideTestRoot|law rootRemoveCases\.RootRemoveAllCases for removeVerdict|law rootRemoveCases\.RootRemoveAllCases under onRootRemoveCases|law testStdCheck\.TestStdConfinesToStdAndRefusesEscape for testStdVerdict|law testStdCheck\.TestStdConfinesToStdAndRefusesEscape under onTestStd)$: pattern exceeds node limit
+ergo test: fs: refused: WalkListsALinkOnce: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at fs/trees.ergo:125:2
+ergo test: fs: refused: RemoveAllKeepsWhatALinkLeadsTo: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at fs/trees.ergo:188:2
+ergo test: fs: refused: RemoveOfALinkKeepsItsTarget: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at fs/trees.ergo:209:2
+ergo test: fs: refused: RenameOfALinkMovesTheLink: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at fs/trees.ergo:222:2
+ergo test: fs: refused: LstatOfALinkUpIsTheLink: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at fs/trees.ergo:238:2
+ergo test: fs: refused: LstatOfALinkOutIsTheLink: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at fs/trees.ergo:250:2
+ergo test: fs: refused: LstatBelowALinkOutIsDenied: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at fs/trees.ergo:260:2
+ergo test: fs: refused: RemoveBelowALinkOutIsDenied: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at fs/trees.ergo:276:2
+ergo test: fs: refused: ReadDirThroughALinkOutIsDenied: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at fs/trees.ergo:292:2
+ergo test: fs: refused: law ConfineAgreesWithGo: defect: the evaluator has no native for extern fs.rawConfine at fs/confined.ergo:46:1
+ergo test: fs: refused: law RawWriteNewAndSyncContract: defect: the evaluator has no native for extern fs.rawReadFile at fs/fs.ergo:1896:1
+ergo test: fs: refused: law EntriesAgreeWithGo: defect: the evaluator has no native for extern fs.rawReadFile at fs/fs.ergo:1896:1
+ergo test: fs: refused: law MapFileAgreesWithGo: defect: the evaluator has no native for extern fs.rawStat at fs/fs.ergo:1898:1
+ergo test: fs: refused: law MapBoundedAgreesWithGo: defect: the evaluator has no native for extern fs.rawOpenBounded at fs/fs.ergo:1907:1
+ergo test: fs: refused: law CloneFileMatchesCopyOrUnsupported: defect: the evaluator has no native for extern fs.rawReadFile at fs/fs.ergo:1896:1
+ergo test: fs: refused: law CloneFileMutationIsIsolated: defect: the evaluator has no native for extern fs.rawReadFile at fs/fs.ergo:1896:1
+ergo test: fs: refused: law HostBodiesAgreeWithGo: defect: the evaluator has no native for extern fs.rawReadFile at fs/fs.ergo:1896:1
+ergo test: fs: refused: law WriteBodiesAgreeWithGo: defect: the evaluator has no native for extern fs.rawReadFile at fs/fs.ergo:1896:1
+ergo test: fs: refused: law LinkAndExchangeAgreeWithGo: defect: the evaluator has no native for extern fs.rawReadFile at fs/fs.ergo:1896:1
+ergo test: fs: refused: law LocksAgreeWithGo: defect: the evaluator has no native for extern fs.rawReadFile at fs/fs.ergo:1896:1
+ergo test: fs: refused: law OwnershipAgreesWithGo: defect: the evaluator has no native for extern fs.rawReadFile at fs/fs.ergo:1896:1
+ergo test: fs: refused: law ScanRespectsOptionsHardlinksFiltersAndErrors: skipped: calls effectful function ScanWith at fs/scan.ergo:606:1
+ergo test: fs: refused: law Durable.AppendAndSyncKeepsOrder for Host: the evaluator does not run it
+ergo test: fs: refused: law Durable.AppendAndSyncKeepsOrder under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Durable.CreateNewExcludesSecond for Host: the evaluator does not run it
+ergo test: fs: refused: law Durable.CreateNewExcludesSecond under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Durable.OpenExistingRefusesMissing for Host: the evaluator does not run it
+ergo test: fs: refused: law Durable.OpenExistingRefusesMissing under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Durable.SyncRejectsWrongKind for Host: the evaluator does not run it
+ergo test: fs: refused: law Durable.SyncRejectsWrongKind under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Durable.WriteDurableReplacesWhole for Host: the evaluator does not run it
+ergo test: fs: refused: law Durable.WriteDurableReplacesWhole under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Durable.WriteNewFileKeepsExisting for Host: the evaluator does not run it
+ergo test: fs: refused: law Durable.WriteNewFileKeepsExisting under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Entries.EntryAgreesWithLstat for Host: the evaluator does not run it
+ergo test: fs: refused: law Entries.EntryAgreesWithLstat under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Entries.EntryAgreesWithLstat under scanModelFresh: the evaluator does not run it
+ergo test: fs: refused: law Files.LstatDirIsStatDir for Host: the evaluator does not run it
+ergo test: fs: refused: law Files.LstatDirIsStatDir under onLinkDisk: the evaluator does not run it
+ergo test: fs: refused: law Files.LstatDirIsStatDir under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Files.LstatDirIsStatDir under onTestStd: the evaluator does not run it
+ergo test: fs: refused: law Files.LstatDirIsStatDir under scanModelFresh: the evaluator does not run it
+ergo test: fs: refused: law Files.ReadIsRepeatable for Host: the evaluator does not run it
+ergo test: fs: refused: law Files.ReadIsRepeatable under onLinkDisk: the evaluator does not run it
+ergo test: fs: refused: law Files.ReadIsRepeatable under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Files.ReadIsRepeatable under onTestStd: the evaluator does not run it
+ergo test: fs: refused: law Files.ReadIsRepeatable under scanModelFresh: the evaluator does not run it
+ergo test: fs: refused: law Owns.OwnershipAgreesWithEntry for Host: the evaluator does not run it
+ergo test: fs: refused: law Owns.OwnershipAgreesWithEntry under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Pages.PagesCoverTheFolder for Host: the evaluator does not run it
+ergo test: fs: refused: law Pages.PagesCoverTheFolder under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Root.LeavingEscapes for HostRootDurable: the evaluator does not run it
+ergo test: fs: refused: law Root.LeavingEscapes under onTestRoot: the evaluator does not run it
+ergo test: fs: refused: law Root.LeavingEscapes under onTestRootDurable: the evaluator does not run it
+ergo test: fs: refused: law RootDurable.LeavingEscapes for HostRootDurable: the evaluator does not run it
+ergo test: fs: refused: law RootDurable.LeavingEscapes under onTestRootDurable: the evaluator does not run it
+ergo test: fs: refused: law RootDurable.RootDurableExcludesAndReplaces for HostRootDurable: the evaluator does not run it
+ergo test: fs: refused: law RootDurable.RootDurableExcludesAndReplaces under onTestRootDurable: the evaluator does not run it
+ergo test: fs: refused: law RootWrites.LeavingEscapes for HostRootDurable: the evaluator does not run it
+ergo test: fs: refused: law RootWrites.LeavingEscapes under onTestRootDurable: the evaluator does not run it
+ergo test: fs: refused: law RootWrites.LeavingEscapes under onTestRootWrites: the evaluator does not run it
+ergo test: fs: refused: law Scans.ScanAgreesWithReadDir for Host: the evaluator does not run it
+ergo test: fs: refused: law Scans.ScanAgreesWithReadDir for scanModel: the evaluator does not run it
+ergo test: fs: refused: law Scans.ScanAgreesWithReadDir under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Scans.ScanAgreesWithReadDir under scanModelFresh: the evaluator does not run it
+ergo test: fs: refused: law Writes.CrossDeviceMovesNothing for Host: the evaluator does not run it
+ergo test: fs: refused: law Writes.CrossDeviceMovesNothing under onLinkDisk: the evaluator does not run it
+ergo test: fs: refused: law Writes.CrossDeviceMovesNothing under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Writes.LostTransportIsFailed for Host: the evaluator does not run it
+ergo test: fs: refused: law Writes.LostTransportIsFailed under onLinkDisk: the evaluator does not run it
+ergo test: fs: refused: law Writes.LostTransportIsFailed under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Writes.MkdirAllIsIdempotent for Host: the evaluator does not run it
+ergo test: fs: refused: law Writes.MkdirAllIsIdempotent under onLinkDisk: the evaluator does not run it
+ergo test: fs: refused: law Writes.MkdirAllIsIdempotent under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Writes.MkdirThenExists for Host: the evaluator does not run it
+ergo test: fs: refused: law Writes.MkdirThenExists under onLinkDisk: the evaluator does not run it
+ergo test: fs: refused: law Writes.MkdirThenExists under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Writes.RemoveThenNotFound for Host: the evaluator does not run it
+ergo test: fs: refused: law Writes.RemoveThenNotFound under onLinkDisk: the evaluator does not run it
+ergo test: fs: refused: law Writes.RemoveThenNotFound under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law Writes.RenameMoves for Host: the evaluator does not run it
+ergo test: fs: refused: law Writes.RenameMoves under onLinkDisk: the evaluator does not run it
+ergo test: fs: refused: law Writes.RenameMoves under onTestDisk: the evaluator does not run it
+ergo test: fs: refused: law fsEntryKindCheck.ReadEntryDistinguishesSymlinkFromFile for fsEntryKindProbe: the evaluator does not run it
+ergo test: fs: refused: law fsEntryKindCheck.ReadEntryDistinguishesSymlinkFromFile under fsOnEntryKind: the evaluator does not run it
+ergo test: fs: refused: law hostdurableAgreement.DurableAgreesWithGo for hostdurableVerdict: the evaluator does not run it
+ergo test: fs: refused: law hostdurableAgreement.DurableAgreesWithGo under hostdurableOnAgreement: the evaluator does not run it
+ergo test: fs: refused: law linkClauses.LinkMakesOneFile for linkVerdict: the evaluator does not run it
+ergo test: fs: refused: law linkClauses.LinkMakesOneFile under onLinkClauses: the evaluator does not run it
+ergo test: fs: refused: law linker.PlantMakesALink for plantHost: the evaluator does not run it
+ergo test: fs: refused: law linker.PlantMakesALink under onLinkDisk: the evaluator does not run it
+ergo test: fs: refused: law relativeRootCheck.RelativeRootConfinesAsItsAbsolute for relativeRoot: the evaluator does not run it
+ergo test: fs: refused: law relativeRootCheck.RelativeRootConfinesAsItsAbsolute under relativeRootCase: the evaluator does not run it
+ergo test: fs: refused: law rootAgreement.RootAgreesWithGo for rootVerdict: the evaluator does not run it
+ergo test: fs: refused: law rootAgreement.RootAgreesWithGo under onRootAgreement: the evaluator does not run it
+ergo test: fs: refused: law rootOpeningCheck.OpeningIsConfined for openingVerdict: the evaluator does not run it
+ergo test: fs: refused: law rootOpeningCheck.OpeningIsConfined under outsideTestRoot: the evaluator does not run it
+ergo test: fs: refused: law rootRemoveCases.RootRemoveAllCases for removeVerdict: the evaluator does not run it
+ergo test: fs: refused: law rootRemoveCases.RootRemoveAllCases under onRootRemoveCases: the evaluator does not run it
+ergo test: fs: refused: law testStdCheck.TestStdConfinesToStdAndRefusesEscape for testStdVerdict: the evaluator does not run it
+ergo test: fs: refused: law testStdCheck.TestStdConfinesToStdAndRefusesEscape under onTestStd: the evaluator does not run it
+EXIT 2

@@ -1,0 +1,5 @@
+ergo test: github.com/cevr/ergo/modules/objstore/file: refused: law objstore.Store.ListAfterWrite for Store: the evaluator does not run it; the nb2 runner also refused: REFUSED law objstore.Store.ListAfterWrite for Store: law: a host operation (ergo_fs_read_dir) outside a test folder: the law's case runs under no context that needs TestAmbient
+REFUSED law objstore.Store.ListIsCompletePastAPage for Store: law: a host operation (ergo_fs_lock) outside a test folder: the law's case runs under no context that needs TestAmbient
+nb2 refused 2 of 2 tests
+ergo test: github.com/cevr/ergo/modules/objstore/file: refused: law objstore.Store.ListIsCompletePastAPage for Store: the evaluator does not run it
+EXIT 2

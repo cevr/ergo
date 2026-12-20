@@ -1,0 +1,2 @@
+ok  	github.com/cevr/ergo/internal/stage0/check	5.212s
+ok  	github.com/cevr/ergo/internal/stage0/stdlib	16.845s

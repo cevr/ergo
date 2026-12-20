@@ -1,0 +1,5 @@
+ergo test: github.com/cevr/ergo/modules/objstore/s3: refused: law objstore.Store.ListAfterWrite for Bucket: the evaluator does not run it; the nb2 runner also refused: REFUSED law objstore.Store.ListAfterWrite for Bucket: input: capability parameter
+REFUSED law objstore.Store.ListIsCompletePastAPage for Bucket: input: capability parameter
+nb2 refused 2 of 2 tests
+ergo test: github.com/cevr/ergo/modules/objstore/s3: refused: law objstore.Store.ListIsCompletePastAPage for Bucket: the evaluator does not run it
+EXIT 2

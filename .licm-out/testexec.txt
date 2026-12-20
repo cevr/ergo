@@ -1,0 +1,72 @@
+ok DiscoverExtractsTestsLawsMembersHarnessesAndMachines
+ok UndeclaredOrUndecidedIsRefused
+ok BodyDefectIsolatesAndReportsSite
+ok EvaluatedNextTakesTheDecisionsState
+ok HarnessDispatchLibraryAndReplay
+ok PlanBuildsLibRunAndRunner
+ok DefaultPlatformIsTheHostsForEveryKnownHost
+ok DefaultPlatformIsTheOneItRunsOn
+ok SelectMatchesExactRegexSkipRunAndLaw
+ok VerdictParsesSummaryAndReplays
+ok law DiscoveryOrderDeterministic (proved: all 2 cases)
+ok law MemberAndContextObligationsExtracted (proved: 1 case)
+ok law ImportedOperationTypeLawsRunOverALocalProvider (proved: 1 case)
+ok law FunctionClaimsAndEmbeddingsBindMemberLaws (proved: 1 case)
+ok law TestedPackageTypesPrintBare (100 cases)
+ok law ReportedVerdictsRan (100 cases)
+ok law SelectedRunReportsOnlyTheSelection (proved: all 2 cases)
+ok law AnEvaluatorGapIsUndecided (100 cases)
+ok law RefusalStopsAtFirst (proved: all 2 cases)
+ok law ReplayCommandValid (100 cases)
+ok law ValidateLibPackageNameRejectsInvalid (100 cases)
+ok law MachineLawVerdictsAgreeWithSearch (100 cases)
+ok law LivenessVerdictsAgreeWithLeadsto (100 cases)
+ok law MachineLawsPastTheBudgetRunTraces (100 cases)
+ok law MachineTracesPickStage0SmallVariants (proved: 1 case)
+ok law OutputNamingAndLibValidation (100 cases)
+ok law BuildPlanDeterministic (proved: all 8 cases)
+ok law ProviderlessMemberLawIsALineNotAnObligation (proved: 1 case)
+ok law FilterAndSkipDeterministic (100 cases)
+ok law FilterSubsetPreservesOrder (proved: all 4 cases)
+ok law InvalidRegexReturnsError (100 cases)
+ok law ATreePatternWithNoPackageIsNotAPass (100 cases)
+ok law APackageThatDoesNotCheckFailsAloneAndTheRestRun (100 cases)
+ok law VerdictRollupAccurate (100 cases)
+ok law JsonSummaryWellFormed (100 cases)
+PASS (35 tests)
+ergo test: compiler/testexec: 0 of 35 obligations proved and skipped, 35 run
+ergo test: compiler/testexec: test DiscoverExtractsTestsLawsMembersHarnessesAndMachines: runs: --fresh
+ergo test: compiler/testexec: test UndeclaredOrUndecidedIsRefused: runs: --fresh
+ergo test: compiler/testexec: test BodyDefectIsolatesAndReportsSite: runs: --fresh
+ergo test: compiler/testexec: test EvaluatedNextTakesTheDecisionsState: runs: --fresh
+ergo test: compiler/testexec: test HarnessDispatchLibraryAndReplay: runs: --fresh
+ergo test: compiler/testexec: test PlanBuildsLibRunAndRunner: runs: --fresh
+ergo test: compiler/testexec: test DefaultPlatformIsTheHostsForEveryKnownHost: runs: --fresh
+ergo test: compiler/testexec: test DefaultPlatformIsTheOneItRunsOn: runs: --fresh
+ergo test: compiler/testexec: test SelectMatchesExactRegexSkipRunAndLaw: runs: --fresh
+ergo test: compiler/testexec: test VerdictParsesSummaryAndReplays: runs: --fresh
+ergo test: compiler/testexec: law DiscoveryOrderDeterministic: runs: --fresh
+ergo test: compiler/testexec: law MemberAndContextObligationsExtracted: runs: --fresh
+ergo test: compiler/testexec: law ImportedOperationTypeLawsRunOverALocalProvider: runs: --fresh
+ergo test: compiler/testexec: law FunctionClaimsAndEmbeddingsBindMemberLaws: runs: --fresh
+ergo test: compiler/testexec: law TestedPackageTypesPrintBare: runs: --fresh
+ergo test: compiler/testexec: law ReportedVerdictsRan: runs: --fresh
+ergo test: compiler/testexec: law SelectedRunReportsOnlyTheSelection: runs: --fresh
+ergo test: compiler/testexec: law AnEvaluatorGapIsUndecided: runs: --fresh
+ergo test: compiler/testexec: law RefusalStopsAtFirst: runs: --fresh
+ergo test: compiler/testexec: law ReplayCommandValid: runs: --fresh
+ergo test: compiler/testexec: law ValidateLibPackageNameRejectsInvalid: runs: --fresh
+ergo test: compiler/testexec: law MachineLawVerdictsAgreeWithSearch: runs: --fresh
+ergo test: compiler/testexec: law LivenessVerdictsAgreeWithLeadsto: runs: --fresh
+ergo test: compiler/testexec: law MachineLawsPastTheBudgetRunTraces: runs: --fresh
+ergo test: compiler/testexec: law MachineTracesPickStage0SmallVariants: runs: --fresh
+ergo test: compiler/testexec: law OutputNamingAndLibValidation: runs: --fresh
+ergo test: compiler/testexec: law BuildPlanDeterministic: runs: --fresh
+ergo test: compiler/testexec: law ProviderlessMemberLawIsALineNotAnObligation: runs: --fresh
+ergo test: compiler/testexec: law FilterAndSkipDeterministic: runs: --fresh
+ergo test: compiler/testexec: law FilterSubsetPreservesOrder: runs: --fresh
+ergo test: compiler/testexec: law InvalidRegexReturnsError: runs: --fresh
+ergo test: compiler/testexec: law ATreePatternWithNoPackageIsNotAPass: runs: --fresh
+ergo test: compiler/testexec: law APackageThatDoesNotCheckFailsAloneAndTheRestRun: runs: --fresh
+ergo test: compiler/testexec: law VerdictRollupAccurate: runs: --fresh
+ergo test: compiler/testexec: law JsonSummaryWellFormed: runs: --fresh

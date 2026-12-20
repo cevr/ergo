@@ -1,0 +1,5 @@
+ergo test: github.com/cevr/ergo/modules/objstore/memory: refused: law objstore.Store.ListAfterWrite for Store: the evaluator does not run it; the nb2 runner also refused: REFUSED law objstore.Store.ListAfterWrite for Store: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law objstore.Store.ListIsCompletePastAPage for Store: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+nb2 refused 2 of 2 tests
+ergo test: github.com/cevr/ergo/modules/objstore/memory: refused: law objstore.Store.ListIsCompletePastAPage for Store: the evaluator does not run it
+EXIT 2

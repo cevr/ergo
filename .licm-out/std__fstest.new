@@ -1,0 +1,70 @@
+ok law ReflinkFreesExclusive (100 cases) (evaluated)
+ok law ReflinkBreaksOnWrite (100 cases) (evaluated)
+ok law FixtureBuildsMemory (100 cases)
+ok law StatSizeCountsAppends (100 cases)
+ok law ReadEntryReportsLinkAndDistinctID (100 cases)
+ok law VolumesAreCrossDevice (100 cases)
+ok law CopiesShare (100 cases)
+ok law AppendConcatenates (100 cases)
+ok law AppendsKeepOrder (100 cases)
+ok law AppendAddsOnePart (100 cases)
+ok law ModeIsKept (100 cases)
+REFUSED law CrashKeepsSyncedAndDropsUnsynced: nbN interp: step budget spent (in an exit action) (in an exit
+REFUSED law ConcurrentCreateNewAdmitsExactlyOne: nbN interp: step budget spent
+ok law TreeAbsoluteLinkEscapes (100 cases)
+FAIL law WalkVisitsEachOnce (paths=["/1aZ_"]): the law is false
+REFUSED law WalkIsTheRecursiveWalk: nbN interp: step budget spent
+ok law IsDirOnlyForDirectories (100 cases)
+REFUSED law RemoveAllTouchesOnlyPath: nbN interp: step budget spent
+ok law MkdirTempIsNew (100 cases)
+REFUSED law ScratchIsRemoved: nbN interp: step budget spent (in an exit action) (in an exit
+REFUSED law ScanAgreesWithWalk: nbN interp: step budget spent
+ok law ScanOneFileSystemStaysOnRootDev (100 cases)
+ok law ScanBoundedDepthAndParents (100 cases)
+REFUSED law ScanBufferResetMatchesFresh: nbN interp: step budget spent
+ok law ScanPruneAndSkipControlSubtrees (proved: 1 case)
+REFUSED law TallyAgreesWithWalk: nbN interp: step budget spent
+ok law TallyHoldsAPage (100 cases)
+REFUSED law Confined.OutsideIsDenied for Folder: law: provider Folder constructor NewFolder requires capabilities, fails, or type parameters
+REFUSED law Confined.InsideIsWritten for Folder: law: provider Folder constructor NewFolder requires capabilities, fails, or type parameters
+REFUSED law Confined.EachCaseStartsEmpty for Folder: law: provider Folder constructor NewFolder requires capabilities, fails, or type parameters
+FAIL law rootModel.RootRemoveAgreesWithHost for modelVerdict (provider=modelVerdict{viaHost: "", viaMemory: "\\"}): interp defect: panic: assert failed at memroot.ergo:394:3: viaHost == viaMemory: left "", right "\\"
+ok law fs.Files.LstatDirIsStatDir for Memory (100 cases)
+ok law fs.Files.ReadIsRepeatable for Memory (100 cases)
+ok law fs.Writes.MkdirThenExists for Memory (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent for Memory (100 cases)
+ok law fs.Writes.RemoveThenNotFound for Memory (100 cases)
+ok law fs.Writes.RenameMoves for Memory (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing for Memory (100 cases)
+ok law fs.Writes.LostTransportIsFailed for Memory (100 cases)
+ok law fs.Entries.EntryAgreesWithLstat for Memory (100 cases)
+ok law fs.Scans.ScanAgreesWithReadDir for Memory (100 cases)
+ok law fs.Owns.OwnershipAgreesWithEntry for Memory (100 cases)
+ok law fs.Pages.PagesCoverTheFolder for Memory (100 cases)
+REFUSED law fs.Durable.CreateNewExcludesSecond for Memory: nbN interp: step budget spent (in an exit action) (in an exit
+ok law fs.Durable.WriteNewFileKeepsExisting for Memory (100 cases)
+REFUSED law fs.Durable.OpenExistingRefusesMissing for Memory: nbN interp: step budget spent (in an exit action) (in an exit
+FAIL law fs.Durable.WriteDurableReplacesWhole for Memory (name="-/", oldText="", newText=""): the law is false
+REFUSED law fs.Durable.AppendAndSyncKeepsOrder for Memory: nbN interp: step budget spent (in an exit action) (in an exit
+ok law fs.Durable.SyncRejectsWrongKind for Memory (100 cases)
+REFUSED law fs.Root.LeavingEscapes for MemoryRoot: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law fs.RootWrites.LeavingEscapes for MemoryRoot: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law fs.RootDurable.LeavingEscapes for MemoryRoot: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law fs.RootDurable.RootDurableExcludesAndReplaces for MemoryRoot: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law fs.Root.LeavingEscapes for Recorder: input: capability parameter
+REFUSED law fs.Files.LstatDirIsStatDir for transportLink: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law fs.Files.ReadIsRepeatable for transportLink: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law fs.Writes.MkdirThenExists for transportLink: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law fs.Writes.MkdirAllIsIdempotent for transportLink: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law fs.Writes.RemoveThenNotFound for transportLink: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law fs.Writes.RenameMoves for transportLink: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law fs.Writes.CrossDeviceMovesNothing for transportLink: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law fs.Writes.LostTransportIsFailed for transportLink: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+ok law fs.Root.LeavingEscapes for Tree (100 cases)
+REFUSED law Confined.EachCaseStartsEmpty under inTestFolder: law: the runner does not run a member law under a named context: law Confined.EachCaseStartsEmpty under inTestFolder
+REFUSED law Confined.InsideIsWritten under inTestFolder: law: the runner does not run a member law under a named context: law Confined.InsideIsWritten under inTestFolder
+REFUSED law Confined.OutsideIsDenied under inTestFolder: law: the runner does not run a member law under a named context: law Confined.OutsideIsDenied under inTestFolder
+REFUSED law rootModel.RootRemoveAgreesWithHost under onRootModel: law: the runner does not run a member law under a named context: law rootModel.RootRemoveAgreesWithHost under onRootModel
+FAIL (34 of 67 tests)
+error: 34 of 67 tests failed
+EXIT 1

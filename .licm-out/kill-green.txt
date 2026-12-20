@@ -1,0 +1,2 @@
+ok law MemberlawRunsAtEachProvider (proved: 1 case)
+PASS (1 tests)

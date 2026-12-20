@@ -1,0 +1,5 @@
+../bin/ergo-self
+compiler/eval/testdata/mutants.json	testexec-runs-bodies-subst-unguarded-recursion	compiler/eval/program.ergo	from found 2 times
+compiler/eval/testdata/mutants.json	testexec-runs-bodies-subst-no-instance-memo	compiler/eval/program.ergo	from found 2 times
+compiler/eval/testdata/mutants.json	eval-pattern-generic-composite-fresh-copy	compiler/eval/program.ergo	from found 2 times
+check-apply: 3 rows do not apply

@@ -1,0 +1,14 @@
+ok law GetOrIsMatch (100 cases) (evaluated)
+ok law IsSomeIsNotNone (100 cases) (evaluated)
+ok law SomeThenUnit (100 cases) (evaluated)
+ok law MapOrMatchesOption (100 cases) (evaluated)
+ok law OptionMapAndFoldAgree (100 cases) (evaluated)
+ok law OrFailIsMatch (100 cases) (evaluated)
+ok law CatchUndoesOrFail (100 cases) (evaluated)
+ok law collections.Mappable.MapFuses for Option (validated by eval; 1045 cases) (evaluated)
+ok law collections.MapFold.FoldOfMap for Option (validated by eval; 1195 cases) (evaluated)
+ergo test: option: refused: law collections.Chainable.ThenAssociates for Option: the evaluator does not run it; the nb2 runner also refused: REFUSED law collections.Chainable.ThenAssociates for Option: law: no candidate carries law collections.Chainable.ThenAssociates for Option
+REFUSED law collections.Mappable.MapIdentity for Option: law: no candidate carries law collections.Mappable.MapIdentity for Option
+nb2 refused 2 of 2 tests
+ergo test: option: refused: law collections.Mappable.MapIdentity for Option: the evaluator does not run it
+EXIT 2

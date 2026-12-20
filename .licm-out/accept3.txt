@@ -1,0 +1,4 @@
+../bin/ergo-self
+compiler/eval/testdata/mutants.json: testexec-runs-bodies-subst-unguarded-recursion: its from occurs 2 times in substRuntimeTypeWith of compiler/eval/program.ergo, want exactly once
+compiler/eval/testdata/mutants.json: testexec-runs-bodies-subst-no-instance-memo: its from occurs 2 times in substRuntimeTypeWith of compiler/eval/program.ergo, want exactly once
+compiler/eval/testdata/mutants.json: eval-pattern-generic-composite-fresh-copy: its from occurs 2 times in substRuntimeTypeWith of compiler/eval/program.ergo, want exactly once

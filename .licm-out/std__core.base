@@ -1,0 +1,18 @@
+ok law SliceAppendIsLast (100 cases) (evaluated)
+law Appender.AppendGrowsByOne runs where Appender has a provider: none is in this package or its imports
+law Appender.ReserveIsUnobservable runs where Appender has a provider: none is in this package or its imports
+law Appender.ReserveKeepsLength runs where Appender has a provider: none is in this package or its imports
+law Joins.ConcatAddsLengths runs where Joins has a provider: none is in this package or its imports
+law Joins.ConcatAssociates runs where Joins has a provider: none is in this package or its imports
+law Joins.RepeatIsConcat runs where Joins has a provider: none is in this package or its imports
+law Lengthed.LenIsNotNegative runs where Lengthed has a provider: none is in this package or its imports
+law Lookup.GetIsConsistent runs where Lookup has a provider: none is in this package or its imports
+law MapWriter.CloneIsEqual runs where MapWriter has a provider: none is in this package or its imports
+law MapWriter.GetAfterDelete runs where MapWriter has a provider: none is in this package or its imports
+law MapWriter.GetAfterPut runs where MapWriter has a provider: none is in this package or its imports
+law MapWriter.PutKeepsOthers runs where MapWriter has a provider: none is in this package or its imports
+law MapWriter.TakeIsGetAndDelete runs where MapWriter has a provider: none is in this package or its imports
+law View.SliceIsWindow runs where View has a provider: none is in this package or its imports
+law View.TakeAtIsIndexAndRest runs where View has a provider: none is in this package or its imports
+PASS (1 tests)
+EXIT 0

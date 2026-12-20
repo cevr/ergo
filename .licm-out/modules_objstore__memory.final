@@ -1,0 +1,17 @@
+ergo test: github.com/cevr/ergo/modules/objstore/memory: refused: law objstore.Objects.CreateHasOneWinner for Store: the evaluator does not run it; the nb2 runner also refused: REFUSED law objstore.Store.ListAfterWrite for Store: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law objstore.Store.ListIsCompletePastAPage for Store: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law objstore.Objects.CreateIfAbsentRefusesSecond for Store: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law objstore.Objects.PutIfMatchRefusesStale for Store: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law objstore.Objects.ReadAfterWrite for Store: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law objstore.Objects.RangeIsTheBytes for Store: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law objstore.Objects.CreateHasOneWinner for Store: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+REFUSED law objstore.Objects.PutIfMatchHasOneWinner for Store: input: cell:github.com/cevr/ergo/runtime/v1.Ref is a handle, which has no generator
+nb2 refused 8 of 8 tests
+ergo test: github.com/cevr/ergo/modules/objstore/memory: refused: law objstore.Objects.CreateIfAbsentRefusesSecond for Store: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/objstore/memory: refused: law objstore.Objects.PutIfMatchHasOneWinner for Store: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/objstore/memory: refused: law objstore.Objects.PutIfMatchRefusesStale for Store: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/objstore/memory: refused: law objstore.Objects.RangeIsTheBytes for Store: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/objstore/memory: refused: law objstore.Objects.ReadAfterWrite for Store: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/objstore/memory: refused: law objstore.Store.ListAfterWrite for Store: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/objstore/memory: refused: law objstore.Store.ListIsCompletePastAPage for Store: the evaluator does not run it
+EXIT 2

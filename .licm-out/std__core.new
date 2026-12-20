@@ -1,0 +1,19 @@
+ok law SliceAppendIsLast (100 cases) (evaluated)
+ergo test: core: refused: law Appender.AppendGrowsByOne for []T: the evaluator does not run it; the nb2 runner also refused: it reports no verdict for law Appender.AppendGrowsByOne for []T, law Appender.ReserveIsUnobservable for []T, law Appender.ReserveKeepsLength for []T, law Joins.ConcatAddsLengths for []T, law Joins.ConcatAssociates for []T, law Joins.RepeatIsConcat for []T, law Lengthed.LenIsNotNegative for []T, law Lengthed.LenIsNotNegative for Map[K, V], law Lookup.GetIsConsistent for Map[K, V], law MapWriter.CloneIsEqual for Map[K, V], law MapWriter.GetAfterDelete for Map[K, V], law MapWriter.GetAfterPut for Map[K, V], law MapWriter.PutKeepsOthers for Map[K, V], law MapWriter.TakeIsGetAndDelete for Map[K, V], law View.SliceIsWindow for []T, law View.TakeAtIsIndexAndRest for []T
+ergo test: core: refused: law Appender.ReserveIsUnobservable for []T: the evaluator does not run it
+ergo test: core: refused: law Appender.ReserveKeepsLength for []T: the evaluator does not run it
+ergo test: core: refused: law Joins.ConcatAddsLengths for []T: the evaluator does not run it
+ergo test: core: refused: law Joins.ConcatAssociates for []T: the evaluator does not run it
+ergo test: core: refused: law Joins.RepeatIsConcat for []T: the evaluator does not run it
+ergo test: core: refused: law Lengthed.LenIsNotNegative for []T: the evaluator does not run it
+ergo test: core: refused: law Lengthed.LenIsNotNegative for Map[K, V]: the evaluator does not run it
+ergo test: core: refused: law Lengthed.LenIsNotNegative for string: the evaluator does not run it
+ergo test: core: refused: law Lookup.GetIsConsistent for Map[K, V]: the evaluator does not run it
+ergo test: core: refused: law MapWriter.CloneIsEqual for Map[K, V]: the evaluator does not run it
+ergo test: core: refused: law MapWriter.GetAfterDelete for Map[K, V]: the evaluator does not run it
+ergo test: core: refused: law MapWriter.GetAfterPut for Map[K, V]: the evaluator does not run it
+ergo test: core: refused: law MapWriter.PutKeepsOthers for Map[K, V]: the evaluator does not run it
+ergo test: core: refused: law MapWriter.TakeIsGetAndDelete for Map[K, V]: the evaluator does not run it
+ergo test: core: refused: law View.SliceIsWindow for []T: the evaluator does not run it
+ergo test: core: refused: law View.TakeAtIsIndexAndRest for []T: the evaluator does not run it
+EXIT 2
