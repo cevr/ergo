@@ -1,0 +1,21 @@
+func Add(a int, b int) int { a + b }
+
+type Pt { X int, Name string }
+
+let origin = Pt{X: 0, Name: "o"}
+
+// AddCommutes: Add's order does not matter.
+law AddCommutes(a int, b int) {
+	Add(a, b) == Add(b, a)
+} pin {
+	(1, 2),
+	(-3, 4),
+}
+
+// NamesKeep: a point's name is itself.
+law NamesKeep(p Pt) {
+	p.Name == p.Name
+} pin {
+	(origin),
+	(Pt{X: 1, Name: "a\"b"}),
+}

@@ -1,0 +1,6 @@
+func Add(a int, b int) int { a + b }
+
+// AddCommutes: Add's order does not matter.
+law AddCommutes(a int, b int) {
+	Add(a, b) == Add(b, a)
+}

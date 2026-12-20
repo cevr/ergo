@@ -1,0 +1,43 @@
+type E { N int }
+
+func f(n int) int fails E {
+	if n > 0 {
+		fail E{N: n}
+	}
+	n
+}
+
+type Clock { Now() int }
+
+func F(a int, s string) bool { a > 0 || s == "" }
+
+law Arity(a int, s string) {
+	F(a, s)
+} pin {
+	(1),
+	(1, "x", 2),
+	("x", "y"),
+	(1, "y"),
+	(1, "y"),
+	(a, "z"),
+	(f(1), "f"),
+	(f(1) catch {
+	case E:
+		0
+	}, "g"),
+	(Clock.Now(), "c"),
+}
+
+law Some sometimes(a int) {
+	a > 3
+} pin {
+	(1),
+}
+
+law NoParam() {
+	true
+} pin {
+	(true),
+}
+
+func use() bool { F("x", "y") }

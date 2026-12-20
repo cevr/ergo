@@ -1,0 +1,13 @@
+type Counter {
+	Get() int,
+
+	law NonNegative(n int) {
+		Get() >= 0 && n != 7777777
+	} pin {
+		(7777777),
+	},
+}
+
+type Zero {} implements Counter
+
+func Get(_ Zero) int { 0 }

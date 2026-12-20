@@ -1,0 +1,7 @@
+type Doubler {
+	Double(x int) int,
+
+	law DoubleIsEven(x int) { Double(x)%2 == 0 } pin {
+		("s"),
+	},
+}

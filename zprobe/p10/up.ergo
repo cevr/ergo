@@ -1,0 +1,8 @@
+extern go strings.ToUpper func up(s string) string
+
+// UpKeeps is false at its pin.
+law UpKeeps(n int) {
+	up("a") == "A" && n != 7777777
+} pin {
+	(7777777),
+}
