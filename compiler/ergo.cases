@@ -23,6 +23,8 @@ property compiler/eval.ImportedTypeAndFunctionOfOneNameUseTheCheckersChoice tape
 property compiler/eval.InstanceBuiltInAGenericFunctionIsTheCallersInstance tape h1:pv+84duT6qMskxLt88+2Bz8gElSMDwuvb4dysnnFMUw= -
 property compiler/eval.MachineFormsBuildOrRefuseAsStageZero tape h1:nkl3Ed6CKxeyhvt5UsXb3LCfezqzjR9FLXqsWAmfh+M= 1
 property compiler/eval.MachineStepBareVariantPatternFindsItsCase tape h1:DCLPKb5NWinip4CwSfiCURSxiV3AK41yVo1B0eyl4vA= -
+property compiler/eval.MethodCallRunsTheErgoFunctionOfItsReceiver tape h1:SB47INXEknq2A1TaftTw9KiN4g6PsYlo13UBY0plDL0= -
+property compiler/eval.MethodCallRunsTheErgoFunctionOfItsReceiver tape h1:dNJp/1qf7AFdFd7MYGstRA3FSZ7QfB9OA5eHQfM9YMo= -
 property compiler/eval.TimelineNativeMatchesItsModel tape h1:dhIaJxDTLXE8b9Ygm3Rf/3s5L0koD7BuHq0ZUf2JDMs= -
 property compiler/fix.RewriteRetiredNamesLaw tape h1:ssSAcVDnx/VeH2udG27kxozJS88HukY5Z342SN4mETU= -
 property compiler/format.BlockCommentKeepsCommaTight tape h1:7OqMEgKZa1t5bJEhu79bTrTFte74bYV5bLDQXBRpFHU= -
