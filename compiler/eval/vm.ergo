@@ -1277,14 +1277,89 @@ func execRangeNext(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	let pos = if vm.MapDesc { int(it.Len) - 1 - int(idx) } else { int(idx) }
 	let k = prog.Arena.MapKeys[start+pos]
 	let v = prog.Arena.MapVals[start+pos]
-	RetainVal(&prog.Arena, k)
 	if insn.Aux == uint8(2) {
+		RetainVal(&prog.Arena, k)
 		RetainVal(&prog.Arena, v)
 		pushVMVal(vm, k)
 		pushVMVal(vm, v)
 	} else {
-		pushVMVal(vm, k)
+		RetainVal(&prog.Arena, v)
+		pushVMVal(vm, v)
 	}
+}
+
+// OneNameMapLoopBindsTheValue: for generated maps, a one-name for
+// collects the map's values and a two-name for its keys and values, against
+// the map's own Get; the evaluator's one-name Map range binds the value as
+// stage 0 does. Before the fix a one-name range over a Map pushed the key
+// instead of the value (std/maps ValuesMatchKeys: "unsupported binary
+// operator 13 on int and string" at maps.ergo:116:9).
+// Mutant: eval-one-name-map-loop-binds-the-value.
+law OneNameMapLoopBindsTheValue(m Map[string, int]) {
+	let mut sum = 0
+	let mut values = 0
+	for v in m {
+		sum = sum + v
+		values = values + 1
+	}
+	let mut total = 0
+	let mut pairs = 0
+	for key, v in m {
+		match m.Get(key) {
+		case option.Some[int] as got:
+			if got.Value != v {
+				return false
+			}
+			total = total + got.Value
+		case option.None:
+			return false
+		}
+		pairs = pairs + 1
+	}
+	if !(values == m.Len() && pairs == m.Len() && sum == total) {
+		return false
+	}
+	let mut prog = NewProgram()
+	let mapT = InternMap(&prog.Types, TypeString, TypeInt)
+	let mapLoopStart = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpZero, Aux: uint8(0), A: TypeInt, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let mut entries = 0
+	let mut expected = 0
+	for key, v in m {
+		let w = (if v < 0 { 0 - (v + 1) } else { v }) % 1000
+		let ck = AddConst(&prog, AllocStrVal(&prog.Arena, TypeString, key))
+		let cv = AddConst(&prog, MakeIntVal(prog.Types, TypeInt, uint64(w)))
+		prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: ck, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+		prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: cv, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+		entries = entries + 1
+		expected = expected + w
+	}
+	prog.Insns = prog.Insns.Append(Insn{Op: OpMakeMap, Aux: uint8(0), A: mapT, B: uint32(entries), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangeInit, Aux: uint8(1), A: mapT, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let loopPC = uint32(prog.Insns.Len())
+	let nextIdx = loopPC
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangeNext, Aux: uint8(1), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpBinary, Aux: syntax.Add, A: TypeInt, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpJump, Aux: uint8(0), A: loopPC, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let exitPC = uint32(prog.Insns.Len())
+	prog.Insns[int(nextIdx)].A = exitPC
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpReturnVal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let fnIdx = uint32(prog.Fns.Len())
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "mapLoop", Pkg: uint32(0), Kind: FnKindFunc, TypeIdx: TypeVoid,
+		ParamCount: uint32(0), ParamStart: uint32(0), CapCount: uint32(0), SlotCount: uint32(1),
+		CodeStart:  mapLoopStart, CodeLen: uint32(prog.Insns.Len()) - mapLoopStart, FailsType: TypeVoid, ReturnType: TypeInt,
+		File:       uint32(0), Node: uint32(0), Line: uint32(1), Col: uint32(1), FileName: "t.ergo",
+		IsNative:   false, NativeID: NatNone, IsMethod: false, RecvName: "", IsEqLaw: false,
+		GuardNode:  uint32(0), HasGuard: false, HasParams: false,
+	})
+	let mut vm = NewVM(prog, DefaultBudget())
+	let got = ExecuteFunction(&prog, &vm, fnIdx, []Val{})
+	vm.Ctl == CtlNone && Int64FromBits(got.Data) == int64(expected)
 }
 
 func countPlaceIndexKeys(prog Program, start uint32, count uint32) int {
