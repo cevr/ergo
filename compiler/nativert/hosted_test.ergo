@@ -1,0 +1,51 @@
+import embed
+import exec
+import fs
+import os
+
+let hostedTlsTestC = embed.File[string]("hosted_tls_test.c")
+
+// hostedRun compiles HostedLinux() with HostedLinuxFlags and
+// hosted_tls_test.c (its ergo_main is the entry hosted_main.c calls) into
+// one libc executable and runs it: "" when it exits 0.
+func hostedRun() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	let herr = scriptWriteSources(Headers())
+	if herr != "" {
+		return herr
+	}
+	let srcs = HostedLinux()
+	let werr = scriptWriteSources(srcs)
+	if werr != "" {
+		return werr
+	}
+	fs.Writes.WriteFile("hosted_tls_test.c", hostedTlsTestC) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write hosted_tls_test.c" }
+	let mut args = HostedLinuxFlags().Concat([]string{"-o", "hosted_tls.bin"})
+	for s in srcs {
+		args = args.Append(s.Name)
+	}
+	let r = runHostTool("/usr/bin/cc", args.Append("hosted_tls_test.c")) catch { case exec.NotFound | exec.Denied | exec.Failed: return "cc hosted" }
+	if r.Status != 0 {
+		return "cc hosted status \(r.Status): \(r.Stderr)"
+	}
+	let rr = runHostTool("/usr/bin/env", []string{dir + "/hosted_tls.bin"}) catch { case exec.NotFound | exec.Denied | exec.Failed: return "run hosted" }
+	if rr.Status != 0 || rr.Stdout != "hosted_tls ok\n" {
+		return "run hosted status \(rr.Status) stdout=\(rr.Stdout) stderr=\(rr.Stderr)"
+	}
+	""
+}
+
+// HostedLinuxThreadsReadTheirBlocksThroughTheSlot builds C because the
+// hosted form has no prebuilt objects yet and its contract is a run:
+// thread 0 and two runtime threads (pthreads, ergo_thread_start) each
+// read their own block at the thread pointer plus the offset
+// ergo_rt_init published, and errno, libc's thread-local word, survives a
+// write of the block's sched words and a runtime call.
+test HostedLinuxThreadsReadTheirBlocksThroughTheSlot {
+	let plat = os.Current()
+	if plat.OS != "linux" {
+		return
+	}
+	let rep = with onFreestandingHost { hostedRun() }
+	assert rep == ""
+}

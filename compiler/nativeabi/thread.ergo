@@ -1,3 +1,5 @@
+import bits
+
 // The thread form of a native executable linked with compiler/nativert's
 // freestanding runtime (nativelower.LinkProgram; nativert/ergo_os.h,
 // NB-5A r7). It has no ELF thread-local section: objfmt's linker refuses
@@ -24,10 +26,37 @@
 // - Before ThreadInitSymbol runs the thread pointer is 0, so a read of the
 //   block reads below ThreadBlockBound: page zero, which Linux never maps
 //   (vm.mmap_min_addr), so it traps (nativelower's FreeSchedulerLinksAndRuns).
-// - The hosted build (libc, for ASan and TSan) leaves the thread pointer to
-//   libc: there a thread-local pointer names a pooled block, and the same
-//   accessor (ergo_tb, ERGO_TB_FIELD) reads through it; lowered code is not
-//   linked with that build.
+// - The hosted build leaves the thread pointer to libc: there a
+//   thread-local pointer names a pooled block, and the same accessor
+//   (ergo_tb, ERGO_TB_FIELD) reads through it. ASan and TSan check the
+//   runtime in that form, and on Linux a program whose closure holds an
+//   extern c of libc or of a shared library is linked in it
+//   (docs/spec/interop.md, C interop: extern c, Linking). Its contract:
+//
+// The hosted Linux form (emit's Ctx.hosted; never set by a flag):
+// - The thread pointer (%fs base, TPIDR_EL0) is libc's: no Ergo code
+//   writes it, and C's thread-local storage (errno, malloc's arenas)
+//   lives behind it.
+// - The block is named by one initial-exec thread-local slot,
+//   HostedLinuxThreadVarSymbol (ergo_tb_cur). An initial-exec slot of the
+//   executable sits at one offset from the thread pointer on every thread
+//   (the TLS ABI's static block), so ergo_rt_init publishes that offset
+//   once, as the word HostedLinuxThreadBlockSymbol (ergo_linux_tb_offset:
+//   &ergo_tb_cur minus the thread pointer, modulo 2^64; below it on amd64,
+//   above it on arm64), before any emitted code runs, as the darwin build
+//   publishes its TSD slot's offset (DarwinThreadBlockSymbol).
+// - A prologue reads the block as HostedLinuxSlotOf says: the thread
+//   pointer's value (on amd64 the word at %fs:0, which the x86-64 TLS ABI
+//   makes the thread pointer itself) plus the published offset is the
+//   slot's address; the slot holds the block; the ErgoSchedTLS words are
+//   at the block's ThreadBlockSchedOff as in the freestanding form.
+// - Who sets the slot: nativert's hosted main (HostedEntrySymbol's
+//   caller) calls ThreadInitSymbol, which takes thread 0's block and
+//   publishes the offset, then the program's entry; ergo_thread_start
+//   starts every runtime thread with pthread_create, and the new thread
+//   takes its block before its function runs, so C sees a C thread on
+//   every thread and a prologue never finds the slot empty. A thread C
+//   starts itself has no block: entering Ergo from it is not built.
 
 // ThreadInitSymbol sets thread 0's block; the runtime start calls it.
 let ThreadInitSymbol = "ergo_rt_init"
@@ -49,6 +78,48 @@ let DarwinThreadBlockSymbol = "_ergo_darwin_tb_offset"
 // MH_HAS_TLV_DESCRIPTORS is set. Lowered code does not call through
 // it: the TSD offset above is the prologue's read.
 let DarwinThreadVarSymbol = "_ergo_tb_cur"
+
+// HostedLinuxThreadBlockSymbol is the hosted Linux build's word that
+// holds the byte offset of the slot HostedLinuxThreadVarSymbol from the
+// thread pointer (compiler/nativert/ergo_thread.c's hosted arm), published
+// by ThreadInitSymbol before any emitted code runs.
+let HostedLinuxThreadBlockSymbol = "ergo_linux_tb_offset"
+
+// HostedLinuxThreadVarSymbol is the hosted build's initial-exec
+// thread-local pointer to the running thread's block.
+let HostedLinuxThreadVarSymbol = "ergo_tb_cur"
+
+// HostedEntrySymbol is the C-ABI entry of a hosted program's object:
+// libc's start calls main, nativert's hosted main (hosted_main.c), which
+// calls ThreadInitSymbol and then this, so the program's own entry is not
+// named main.
+let HostedEntrySymbol = "ergo_main"
+
+// HostedLinuxSlotOf is the address of the block's slot on a thread whose
+// thread pointer is tp, given the published offset: tp plus the offset,
+// modulo 2^64 (on amd64 the offset is below the thread pointer, so the
+// word is its two's complement).
+func HostedLinuxSlotOf(tp uint64, offset uint64) uint64 { tp + offset }
+
+// HostedLinuxBlockIsReachedThroughItsTlsSlot: for a thread pointer tp and
+// a static slot at off bytes from it (below tp on amd64, TLS variant II;
+// at or above tp+16 on arm64, variant I), the published offset (off as a
+// word) leads HostedLinuxSlotOf back to the slot on that thread; two
+// threads' thread pointers lead to two slots; the hosted words are named
+// apart from the freestanding and darwin ones and the hosted entry is not
+// libc's main.
+law HostedLinuxBlockIsReachedThroughItsTlsSlot(tpPage uint32, gap uint16, below bool) {
+	let tp = uint64(tpPage)*uint64(4096) + uint64(1)<<uint64(40)
+	let tp2 = tp + uint64(1)<<uint64(24)
+	let mag = int64(gap)*int64(8) + int64(8)
+	let off = if below { -mag } else { int64(16) + mag - int64(8) }
+	let word = bits.Unsigned64(off)
+	let slot = bits.Unsigned64(int64(tp) + off)
+		HostedLinuxSlotOf(tp, word) == slot && HostedLinuxSlotOf(tp2, word) == bits.Unsigned64(int64(tp2)+off) &&
+		HostedLinuxSlotOf(tp, word) != HostedLinuxSlotOf(tp2, word) &&
+		HostedLinuxThreadBlockSymbol != DarwinThreadBlockSymbol && HostedLinuxThreadVarSymbol != HostedLinuxThreadBlockSymbol &&
+		HostedLinuxThreadBlockSymbol != ThreadInitSymbol && HostedEntrySymbol != "main" && HostedEntrySymbol != ThreadInitSymbol
+}
 
 // ThreadBlockSelfOff is offsetof(ErgoThreadBlock, self): the block's address.
 let ThreadBlockSelfOff = uint32(0)

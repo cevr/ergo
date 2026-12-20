@@ -158,6 +158,28 @@ static inline ErgoThreadBlock *ergo_tb(void) {
    thread-local pointer names, taken at the thread's first use. */
 ErgoThreadBlock *ergo_tb_slow(void);
 extern _Thread_local ErgoThreadBlock *ergo_tb_cur __attribute__((tls_model("initial-exec")));
+#if defined(__linux__)
+/* The byte offset of ergo_tb_cur's initial-exec slot from the thread
+   pointer, modulo 2^64 (compiler/nativeabi/thread.ergo's hosted Linux
+   form, HostedLinuxThreadBlockSymbol): ergo_rt_init publishes it before
+   any emitted code runs, and a hosted prologue reads the block at the
+   thread pointer plus this offset, as a darwin prologue reads it through
+   ergo_darwin_tb_offset. */
+extern uint64_t ergo_linux_tb_offset;
+/* The thread pointer's value: %fs:0 on amd64 (the TLS ABI's self
+   pointer), TPIDR_EL0 on arm64. */
+static inline uintptr_t ergo_linux_tp(void) {
+    uintptr_t tp;
+#if defined(__x86_64__)
+    __asm__("mov %%fs:0, %0" : "=r"(tp));
+#elif defined(__aarch64__)
+    __asm__("mrs %0, tpidr_el0" : "=r"(tp));
+#else
+#error "ergo_os: the hosted Linux thread block is amd64 and arm64"
+#endif
+    return tp;
+}
+#endif
 static inline ErgoThreadBlock *ergo_tb(void) {
     ErgoThreadBlock *b = ergo_tb_cur;
     return b != NULL ? b : ergo_tb_slow();
