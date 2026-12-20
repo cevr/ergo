@@ -2272,18 +2272,6 @@ func convertible(s mut store.Store, k Pkg, t Typer, got dense.ID[store.TKey], ta
 			return "int-to-string"
 		}
 	}
-	if uwo == bString && store.KindOfType(*s, ug) == store.KSlice {
-		let eltOrd = basicOrdOf(*s, store.OperandsOf(*s, ug)[0])
-		if eltOrd == 9 || eltOrd == 6 {
-			return ""
-		}
-	}
-	if ugo == bString && store.KindOfType(*s, uw) == store.KSlice {
-		let eltOrd = basicOrdOf(*s, store.OperandsOf(*s, uw)[0])
-		if eltOrd == 9 || eltOrd == 6 {
-			return ""
-		}
-	}
 	if isDirectHop(s, k, k.facts, g, w) {
 		return ""
 	}
@@ -2786,6 +2774,50 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 // incompatible types do not convert, each S108 (checkConversion).
 test BadConversionsAreRefused {
 	assert diagAfterOffset(typerDiags("func f(x int) string { string(x) }\n")) == "S108 an integer does not convert to string; write \"\\(x)\" for its decimal text (types.md, Conversions)" && diagAfterOffset(typerDiags("func f(x bool) int { int(x) }\n")) == "S108 cannot convert bool to int: a conversion is between numeric types, between duration and int64, or between a defined type and the type it is defined over (types.md, Conversions)"
+}
+
+// ConversionsAdmitExactlyTheRule: for a drawn pair from a small grammar of
+// types (basic numerics, string, duration, a defined type over a numeric,
+// over string, over byte and over []byte, []byte, []rune and a slice of a
+// defined byte type), T(x) checks exactly when types.md, Conversions,
+// admits it: the types are identical, both are numeric, they are duration
+// and int64, or one is defined over the other. A slice of bytes or runes
+// does not convert to or from string (stage 0's S108, operators.go
+// convertible).
+law ConversionsAdmitExactlyTheRule(a uint8, b uint8) {
+	let names = []string{"int", "int64", "uint8", "float64", "string", "duration", "Celsius", "Name", "B", "[]byte", "[]rune", "[]B", "Bytes"}
+	let v = names[int(a)%len(names)]
+	let w = names[int(b)%len(names)]
+	if strings.HasPrefix(w, "[") {
+		// A slice type literal is no conversion's callee (S001 before typing).
+		return true
+	}
+	let src = "type Celsius float64\n\ntype Name string\n\ntype B byte\n\ntype Bytes []byte\n\nfunc f(x \(v)) \(w) { \(w)(x) }\n"
+	(typerDiags(src) == "") == assignConvRuleAdmits(v, w)
+}
+
+// assignConvRuleAdmits is types.md's rule for T(x) over the grammar of
+// ConversionsAdmitExactlyTheRule.
+func assignConvRuleAdmits(v string, w string) bool {
+	v == w || assignConvNumeric(v) && assignConvNumeric(w) || v == "duration" && w == "int64" || v == "int64" && w == "duration" || assignConvBase(v) == w || assignConvBase(w) == v
+}
+
+func assignConvNumeric(t string) bool { t == "int" || t == "int64" || t == "uint8" || t == "float64" }
+
+func assignConvBase(t string) string {
+	if t == "Celsius" {
+		return "float64"
+	}
+	if t == "Name" {
+		return "string"
+	}
+	if t == "B" {
+		return "uint8"
+	}
+	if t == "Bytes" {
+		return "[]byte"
+	}
+	t
 }
 
 func digitVal(ch int, base int) int {
