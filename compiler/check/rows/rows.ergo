@@ -640,6 +640,11 @@ func checkBody(env rowEnv, w mut walker, s store.Store, k expr.Pkg, item declIte
 							if st.kind == kUses || st.kind == kUsesAt {
 								ds = ds.Append(rowsOwnedSite(s, lnames, w.caughtBy, p, f.File, st, lowner))
 							}
+							// The law's own error row is the runner's, so a
+							// kErrors site is a literal's, whose row it writes.
+							if st.kind == kErrors {
+								ds = ds.Append(rowsOwnedSite(s, lnames, w.caughtBy, p, f.File, st, lowner))
+							}
 						}
 					}
 				}
@@ -804,6 +809,18 @@ func rowsOwnedSite(s store.Store, names types.Names, caughtBy Map[int, dense.ID[
 	let who = if st.lit { litName(st) } else { owner }
 	let plain = if st.kind == kUsesAt { "this expression" } else { "this call" }
 	diag.Diag{File: file, Offset: at, Length: length, Code: "S102", Message: "\(chargeSubject(st, plain)) requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(who) and no with provides it"}
+}
+
+// LawLiteralsCheckTheirRows: a function literal in a law body owns the
+// error row it writes, as in a function's (rowsOwnedSite; laws.md): a
+// failure it tries that its row does not list is S101, one it lists none.
+law LawLiteralsCheckTheirRows(n int) {
+	let listed = (n%2+2)%2 == 1
+	let src = "type Bad {}\ntype Oops {}\nfunc boom(n int) int fails Bad { n }\nlaw Lit() {\n\tlet f = func() int fails \(if listed { "Bad" } else { "Oops" }) {\n\t\ttry boom(1)\n\t}\n\t_ = f\n\ttrue\n}\n"
+	if listed {
+		return rowLines(src).Len() == 0
+	}
+	rowLines(src) == []string{"\(strings.Index(src, "try boom")) S101 {Bad} escapes this function literal, whose error row {Oops} does not list it"}
 }
 
 func prepareRow(w mut walker, s store.Store, row []dense.ID[store.TKey]) (bool, []uint32) {
