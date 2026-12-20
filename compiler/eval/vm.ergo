@@ -1715,6 +1715,10 @@ func execCallVal(prog mut Program, vm mut VM, fnVal Val, args []Val, targRunIdx 
 		licencefuncsCall(prog, vm, cl.BoundRecv, args, file, node)
 		return
 	}
+	if cl.IsNative && cl.NativeName == "__queue_values" {
+		nativesQueueValuesCall(prog, vm, cl.BoundRecv, args, file, node)
+		return
+	}
 	if cl.IsNative && cl.NativeName == "__law_cb" {
 		let cbIdx = int(cl.BoundRecv)
 		let mut out = if cbIdx < prog.SyntheticCBA.Len() { prog.SyntheticCBA[cbIdx] } else { UnitVal() }
@@ -1741,6 +1745,10 @@ func execCallVal(prog mut Program, vm mut VM, fnVal Val, args []Val, targRunIdx 
 		}
 	} else {
 		targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
+	}
+	if int(cl.FnIdx) < prog.Fns.Len() && prog.Fns[int(cl.FnIdx)].IsNative {
+		execNativeCall(prog, vm, prog.Fns[int(cl.FnIdx)].NativeID, targs, args, file, node)
+		return
 	}
 	let _ = pushFnFrame(*prog, vm, cl.FnIdx, args, targs, fnVal.Aux, true, file, node)
 }
@@ -1890,7 +1898,32 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 	}
 	ReleaseVal(&prog.Arena, recv)
 	for a in args { ReleaseVal(&prog.Arena, a) }
+	if recv.Tag == TagUnit && recv.Type == TypeVoid && vmIsOperationMethodName(*prog, methodName) {
+		setVMFault(vm, CtlDefect, NonFuncCallDefectReason(), file, node)
+		return
+	}
 	setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// vmIsOperationMethodName reports whether name is a method of an operation
+// type in prog's witness table.
+func vmIsOperationMethodName(prog Program, name string) bool {
+	for n in prog.Witnesses.OpMethodName {
+		if n == name {
+			return true
+		}
+	}
+	false
+}
+
+// UnboundCapabilityMethodIsAnOwnGap: a method call on a capability whose
+// provider the evaluator has not bound (the zero receiver an unsupported
+// needs clause leaves) is an evaluator own gap, never a decided unknown
+// method defect, so the compiled runner can run the test.
+law UnboundCapabilityMethodIsAnOwnGap() {
+	let src = "type Coin {\n\tFlip() bool,\n\n\ttest Toss,\n}\n\ntype Run { Name string, Seed uint64, Site string, Source string }\n\ntype Failed { Message string }\n\ntype always {} implements Coin\n\nfunc Flip(a always) bool { true }\n\nfunc Heads() bool needs Coin { Coin.Flip() }\n\nfunc Toss(run Run, body func() fails Failed needs Coin) fails Failed {\n\twith context { Coin: always } { body() } catch {\n\tcase Failed as f:\n\t\treturn f\n\t}\n}\n\ntest Flips {\n\tassert Heads()\n}\n"
+	let vs = lawVerdictsOf(src)
+	vs.Len() == 1 && vs[0].Status == StatusDefect && OwnGap(vs[0])
 }
 
 // NativeMethodThroughAMutParameterIsCalled: a native method of a mut
