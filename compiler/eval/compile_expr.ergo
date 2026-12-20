@@ -1788,7 +1788,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 				for i in 0..argN {
 					CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 				}
-				let tn = compileExprTrailing(prog, ctx, fb, id, compileExprParamOf(*prog, ResolveExprType(prog, ctx, fb, fun, TypeVoid), argN))
+				let trailFnT = ResolveExprType(prog, ctx, fb, fun, TypeVoid)
+				let trailWant = compileExprParamOf(*prog, trailFnT, argN)
+				let tn = compileExprTrailing(prog, ctx, fb, id, trailWant)
 				EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN)+tn, targRun, fb.File, id)
 				return
 			}
@@ -1856,7 +1858,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			for i in 0..argN {
 				CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 			}
-			let tn = compileExprTrailing(prog, ctx, fb, id, compileExprParamOf(*prog, ResolveExprType(prog, ctx, fb, fun, TypeVoid), argN))
+			let trailFnT = ResolveExprType(prog, ctx, fb, fun, TypeVoid)
+			let trailWant = compileExprParamOf(*prog, trailFnT, argN)
+			let tn = compileExprTrailing(prog, ctx, fb, id, trailWant)
 			EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN)+tn, targRun, fb.File, id)
 			return
 		}
@@ -1873,7 +1877,8 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			EmitOp(prog, OpCallNative, uint8(0), natMethod, uint32(argN+1)+tn, targRun, fb.File, id)
 			return
 		}
-		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, compileExprReceiverType(prog, ctx, fb, se.X, recvT), selName)
+		let boundRecvT = compileExprReceiverType(prog, ctx, fb, se.X, recvT)
+		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, boundRecvT, selName)
 		if resolvedCallee >= 0 {
 			let fnMeta = prog.Fns[resolvedCallee]
 			// A mut first parameter (ParamMut, set for "mut T" by
@@ -1927,7 +1932,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	for i in 0..argN {
 		CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 	}
-	let tn = compileExprTrailing(prog, ctx, fb, id, compileExprParamOf(*prog, ResolveExprType(prog, ctx, fb, ce.Fun, TypeVoid), argN))
+	let trailFnT = ResolveExprType(prog, ctx, fb, ce.Fun, TypeVoid)
+	let trailWant = compileExprParamOf(*prog, trailFnT, argN)
+	let tn = compileExprTrailing(prog, ctx, fb, id, trailWant)
 	EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN)+tn, targRun, fb.File, id)
 }
 
