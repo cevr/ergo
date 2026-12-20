@@ -582,11 +582,6 @@ void *ergo_os_map_fd(size_t len, int32_t fd, int64_t off) {
 
 _Thread_local ErgoThreadBlock *ergo_tb_cur __attribute__((tls_model("initial-exec")));
 
-#if defined(__linux__)
-/* ergo_os.h's: published by ergo_rt_init, read by hosted prologues. */
-uint64_t ergo_linux_tb_offset;
-#endif
-
 static pthread_key_t g_tb_key;
 static pthread_once_t g_tb_once = PTHREAD_ONCE_INIT;
 
@@ -614,22 +609,10 @@ void ergo_rt_init(int argc, char **argv, char **envp) {
     g_argc = argc;
     g_argv = argv;
     g_envp = envp;
-#if defined(__linux__)
-    /* The slot is initial-exec, so its offset from the thread pointer is
-       one for every thread: publish it, and take thread 0's block, before
-       the hosted main enters emitted code. */
-    ergo_linux_tb_offset = (uint64_t)((uintptr_t)&ergo_tb_cur - ergo_linux_tp());
-    (void)ergo_tb();
-#endif
 }
 
 static void *thread_entry(void *p) {
     ErgoThread *t = (ErgoThread *)p;
-#if defined(__linux__)
-    /* Take the block before fn runs: a hosted prologue reads the slot
-       with no C call of its own (as the darwin arm's thread_entry). */
-    (void)ergo_tb();
-#endif
     t->fn(t->arg);
     return NULL;
 }

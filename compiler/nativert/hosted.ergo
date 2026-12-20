@@ -9,8 +9,9 @@ let hostedMainC = embed.File[[]byte]("hosted_main.c")
 // form of compiler/nativeabi/thread.ergo): Freestanding()'s units, in
 // their order, without ergo_mem.c (libc's memory routines serve, as on
 // darwin), compiled with HostedLinuxFlags, then hosted_main.c, the C main
-// libc's start calls: it runs ergo_rt_init (thread 0's block and the
-// published slot offset) and then the program's entry,
+// libc's start calls: it publishes the offset of the scheduler's
+// thread-local (nativeabi.HostedLinuxSchedSlotSymbol), runs ergo_rt_init
+// and then the program's entry,
 // nativeabi.HostedEntrySymbol. Threads are pthreads (ergo_thread_start).
 func HostedLinux() []Source {
 	let mut out = []Source{}
@@ -31,8 +32,8 @@ func HostedLinuxFlags() []string {
 
 // HostedLinuxHoldsTheRuntimeAndItsMain: HostedLinux is Freestanding()
 // with ergo_mem.c dropped and hosted_main.c last, every shared unit with
-// the same bytes; the hosted main calls ergo_rt_init and then the hosted
-// entry, the thread unit publishes the slot offset, and the flags never
+// the same bytes; the hosted main publishes the scheduler words' offset,
+// then calls ergo_rt_init and then the hosted entry, and the flags never
 // name the freestanding arm.
 law HostedLinuxHoldsTheRuntimeAndItsMain() {
 	let free = Freestanding()
@@ -47,9 +48,10 @@ law HostedLinuxHoldsTheRuntimeAndItsMain() {
 		j = j + 1
 	}
 	let main = hostedMainC.Text()
+	let publish = strings.Index(main, "    "+nativeabi.HostedLinuxSchedSlotSymbol+" = ")
 	let init = strings.Index(main, nativeabi.ThreadInitSymbol+"(argc")
 	let entry = strings.Index(main, "return "+nativeabi.HostedEntrySymbol+"(")
 	let flags = strings.Join(HostedLinuxFlags(), " ")
-	ok && init >= 0 && entry > init && strings.Contains(threadC.Text(), nativeabi.HostedLinuxThreadBlockSymbol+" = ") &&
+		ok && publish >= 0 && init > publish && entry > init &&
 		!strings.Contains(flags, "FREESTANDING") && !strings.Contains(flags, "-ffreestanding")
 }

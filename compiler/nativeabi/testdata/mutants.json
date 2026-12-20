@@ -453,8 +453,8 @@
       "decl": "HostedLinuxSlotOf",
       "from": "tp + offset",
       "to": "tp - offset",
-      "rule": "The slot is the thread pointer plus the published offset (modulo 2^64): subtracting reads the word mirrored across the thread pointer, not the block's slot.",
-      "killers": ["compiler/nativeabi:law:HostedLinuxBlockIsReachedThroughItsTlsSlot"]
+      "rule": "ergo_sched_tls is at the thread pointer plus the published offset (modulo 2^64): subtracting reads words mirrored across the thread pointer, not the scheduler's.",
+      "killers": ["compiler/nativeabi:law:HostedLinuxSchedWordsAreReachedThroughTheirTlsSlot"]
     },
     {
       "name": "nativeabi-hosted-entry-is-main",
@@ -464,7 +464,27 @@
       "from": "\"ergo_main\"",
       "to": "\"main\"",
       "rule": "libc's start calls the hosted main, which runs ergo_rt_init before the program's entry: an entry named main collides with it and skips the runtime's setup.",
-      "killers": ["compiler/nativeabi:law:HostedLinuxBlockIsReachedThroughItsTlsSlot"]
+      "killers": ["compiler/nativeabi:law:HostedLinuxSchedWordsAreReachedThroughTheirTlsSlot"]
+    },
+    {
+      "name": "nativeabi-hosted-steps-limit-swapped",
+      "origin": "wf10 EXTERNC-LINUX-HOSTED-THREAD-POINTER r1",
+      "file": "compiler/nativeabi/thread.ergo",
+      "decl": "HostedLinuxSchedStepsOff",
+      "from": "SchedTLSStepsOff",
+      "to": "SchedTLSStackLimitOff",
+      "rule": "A hosted count decrements steps_remaining, ErgoSchedTLS's first word: counting the stack limit down moves the guard and never yields.",
+      "killers": ["compiler/nativeabi:law:HostedLinuxSchedWordsAreReachedThroughTheirTlsSlot"]
+    },
+    {
+      "name": "nativeabi-hosted-steps-reads-block-offset",
+      "origin": "wf10 EXTERNC-LINUX-HOSTED-THREAD-POINTER r1",
+      "file": "compiler/nativeabi/thread.ergo",
+      "decl": "HostedLinuxSchedStepsOff",
+      "from": "SchedTLSStepsOff",
+      "to": "ThreadBlockSchedOff + SchedTLSStepsOff",
+      "rule": "The hosted words are ergo_sched_tls's own, with no block before them: the freestanding %fs:8 offset counts the stack limit down.",
+      "killers": ["compiler/nativeabi:law:HostedLinuxSchedWordsAreReachedThroughTheirTlsSlot"]
     }
   ]
 }

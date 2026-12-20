@@ -35,13 +35,13 @@ func hostedRun() string needs fs.Writes | exec.Runner | os.Self {
 	""
 }
 
-// HostedLinuxThreadsReadTheirBlocksThroughTheSlot builds C because the
+// HostedLinuxThreadsReachTheirSchedWordsThroughTheSlot builds C because the
 // hosted form has no prebuilt objects yet and its contract is a run:
-// thread 0 and two runtime threads (pthreads, ergo_thread_start) each
-// read their own block at the thread pointer plus the offset
-// ergo_rt_init published, and errno, libc's thread-local word, survives a
-// write of the block's sched words and a runtime call.
-test HostedLinuxThreadsReadTheirBlocksThroughTheSlot {
+// on thread 0 and two runtime threads (pthreads, ergo_thread_start) the
+// thread pointer plus the offset the hosted main published is that
+// thread's ergo_sched_tls, a write through it stays on its thread, and
+// errno, libc's thread-local word, survives the write and a runtime call.
+test HostedLinuxThreadsReachTheirSchedWordsThroughTheSlot {
 	let plat = os.Current()
 	if plat.OS != "linux" {
 		return
