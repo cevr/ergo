@@ -1,0 +1,42 @@
+ergo test: github.com/cevr/ergo/std/net: 0 of 20 obligations proved and skipped, 20 run
+ergo test: github.com/cevr/ergo/std/net: law confineUnixCase.ConfineUnixAgreesWithGo under confineUnixOnCase: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law LoopbackAddressAgreesWithGo: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law TCPBodiesCarryBytesAsGo: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo under onUnixCase: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law unixCase.FDIntoKeepsTheSocketAsGo under onUnixCase: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law unixCase.UnixSendAndRecvMsgUnframedWithFDs under onUnixCase: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law unixCase.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA under onUnixCase: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law Network.WriteThenReadRoundTrips under onTestHost: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law Network.CloseEndsReads under onTestHost: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law Network.DialAfterCloseFails under onTestHost: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law Network.AcceptsInDialOrder under onTestHost: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law Network.ListenTakenFails under onTestHost: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law loopbackNetwork.OutsideIsDenied under onTestHost: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law UnixNetwork.WriteThenReadUnixRoundTrips under onTestUnixHost: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law UnixNetwork.UnixAcceptsInDialOrder under onTestUnixHost: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law UnixNetwork.SendAndRecvFDsRoundTrips under onTestUnixHost: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law UnixNetwork.SendAndRecvUnixConnFD under onTestUnixHost: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law UnixNetwork.RecvFDsRespectsBound under onTestUnixHost: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law UnixNetwork.ClosedUnixFails under onTestUnixHost: runs: --fresh
+ergo test: github.com/cevr/ergo/std/net: law unixConfinedNetwork.UnixOutsideIsDenied under onTestUnixHost: runs: --fresh
+ok law confineUnixCase.ConfineUnixAgreesWithGo under confineUnixOnCase (100 cases)
+ok law LoopbackAddressAgreesWithGo (100 cases)
+ok law TCPBodiesCarryBytesAsGo (100 cases)
+ok law unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo under onUnixCase (100 cases)
+ok law unixCase.FDIntoKeepsTheSocketAsGo under onUnixCase (100 cases)
+ok law unixCase.UnixSendAndRecvMsgUnframedWithFDs under onUnixCase (100 cases)
+ok law unixCase.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA under onUnixCase (proved: 1 case)
+ok law Network.WriteThenReadRoundTrips under onTestHost (100 cases)
+ok law Network.CloseEndsReads under onTestHost (100 cases)
+ok law Network.DialAfterCloseFails under onTestHost (proved: 1 case)
+ok law Network.AcceptsInDialOrder under onTestHost (100 cases)
+ok law Network.ListenTakenFails under onTestHost (proved: 1 case)
+ok law loopbackNetwork.OutsideIsDenied under onTestHost (proved: 1 case)
+ok law UnixNetwork.WriteThenReadUnixRoundTrips under onTestUnixHost (100 cases)
+ok law UnixNetwork.UnixAcceptsInDialOrder under onTestUnixHost (100 cases)
+ok law UnixNetwork.SendAndRecvFDsRoundTrips under onTestUnixHost (100 cases)
+ok law UnixNetwork.SendAndRecvUnixConnFD under onTestUnixHost (100 cases)
+ok law UnixNetwork.RecvFDsRespectsBound under onTestUnixHost (proved: 1 case)
+ok law UnixNetwork.ClosedUnixFails under onTestUnixHost (proved: 1 case)
+ok law unixConfinedNetwork.UnixOutsideIsDenied under onTestUnixHost (proved: 1 case)
+PASS (20 tests)

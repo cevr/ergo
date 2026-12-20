@@ -1,0 +1,150 @@
+ergo test: github.com/cevr/ergo/std/http: 0 of 74 obligations proved and skipped, 74 run
+ergo test: github.com/cevr/ergo/std/http: test AcceptTakesExactlySuccess: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law bodyFileCheck.IntoFileAgreesWithGo under bodyFileOnCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law clientCheck.ClientSendsItsCredential under onClientCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law clientCheck.ClientStreamSendsItsCredential under onClientCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law clientCheck.ClientStreamUsesThe2xxRule under onClientCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law clientCheck.ClientDoFileWritesEveryPart under onClientCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law CredentialPassesUnseen: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law InMemorySendIntoIsSend: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law DecodePathAgreesWithGo: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law WriteThenRead: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law ChunkingDoesNotMatter: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law CutIsNotAnEvent: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law FeedMatchesModel: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law FeedEachMatchesModel: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law FailureUsesTable: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law FetchLocalIntoStreamsFinalAcceptedBodyAsGo: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law FetchLocalRedirectsAndCredentialsAgreeWithGo: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law FetchPolicyAgreesWithGoOnTheLocalNetwork: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law friCheck.FetchRemoteIntoStreamsAndRedirectsAsGo under onFriCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law fetchRemoteCheck.FetchRemotePolicyAndRedirectsAgreeWithGo under onFetchRemoteCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law FilesAsksBeneath: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law FilesAnswersByTheRule: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law JSONSaysItsType: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law serveCheck.RequestPartsReachTheirDeclaredPositions under onServeCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law WriteAfterStreamFails: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law StreamIsItsWrites: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law SecondAnswerFailsStarted: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law listenCheck.ListenAgreesWithGo under onListenCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law nativeDeliverCheck.SendIntoDeliversTheBodyInOrderAsGo under nativeDeliverOnCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law ServeAnswersAsGoOverThePipeNetwork: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law loopbackNetwork.OutsideIsDenied under onTestNetwork: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law loopbackRedirectCheck.RedirectOutsideLoopbackIsDenied under onTestRedirect: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law remoteCheck.RemoteStreamKeepsRedirectPolicy under onRemoteCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law remoteCheck.RemoteStreamUsesThe2xxRule under onRemoteCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law remoteCheck.RemoteFetchFileWritesEveryPart under onRemoteCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law remoteCheck.RemoteSendsEachCredentialToItsOwner under onRemoteCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law RawPathDecodesToPath: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law ObservedHandlerRecordsCanonicalWideEvent: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law ObservedClientPropagatesTraceAcrossTwoHops: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law ObserveRequestRecordsSpanAndStatus: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law EveryLimitIsPositive: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law NetworkOriginIsCanonicalOrRefused: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law CanonicalOriginNormalizesIPv6: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law ParseQuerySortsKeysAndKeepsValues: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law QueryStringBytesReadsString: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law QueryDecodesByTheRule: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law QueryListTakesQueryOrder: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law FormIsQuery: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law SuccessJSONIsSuccess: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law SuccessUsesRoute: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law MatchIsSplitMatch: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law OneCharParamIsACapture: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law BuiltPathMatches: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law AllowIsWhatMatches: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law sendIntoCheck.SendIntoAgreesWithGoOverLoopback under onSendIntoCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law sendCheck.SendAgreesWithGoOverLoopback under onSendCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law serveNativeCheck.ServeAndExchangeAgreeWithGoOverLoopback under onServeNativeCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law WireReadsWhatItWrites: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law WireChunkingDoesNotMatter: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law WireRefusesOverLimits: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law WireBodyChunkedRoundTrips: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law WireBodyPastTheLimitFails: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law WireHeadRoundTrips: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law WireHeadPastTheLimitFails: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law fs.Root.LeavingEscapes for filesTable: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law fs.Root.LeavingEscapes for filesProbe: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law net.Network.WriteThenReadRoundTrips under onTestNetwork: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law net.Network.CloseEndsReads under onTestNetwork: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law net.Network.DialAfterCloseFails under onTestNetwork: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law net.Network.AcceptsInDialOrder under onTestNetwork: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law net.Network.ListenTakenFails under onTestNetwork: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law time.Clock.NowNeverFalls under onServeCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law time.Clock.ElapsedIsNowSub under onServeCheck: runs: --fresh
+ergo test: github.com/cevr/ergo/std/http: law time.Clock.HostElapsedWallIsNowSub under onServeCheck: runs: --fresh
+ok AcceptTakesExactlySuccess
+ok law bodyFileCheck.IntoFileAgreesWithGo under bodyFileOnCheck (100 cases)
+ok law clientCheck.ClientSendsItsCredential under onClientCheck (proved: 1 case)
+ok law clientCheck.ClientStreamSendsItsCredential under onClientCheck (proved: 1 case)
+ok law clientCheck.ClientStreamUsesThe2xxRule under onClientCheck (proved: 1 case)
+ok law clientCheck.ClientDoFileWritesEveryPart under onClientCheck (proved: 1 case)
+ok law CredentialPassesUnseen (100 cases)
+ok law InMemorySendIntoIsSend (100 cases)
+ok law DecodePathAgreesWithGo (100 cases)
+ok law WriteThenRead (100 cases)
+ok law ChunkingDoesNotMatter (100 cases)
+ok law CutIsNotAnEvent (100 cases)
+ok law FeedMatchesModel (100 cases)
+ok law FeedEachMatchesModel (100 cases)
+ok law FailureUsesTable (100 cases)
+ok law FetchLocalIntoStreamsFinalAcceptedBodyAsGo (100 cases)
+ok law FetchLocalRedirectsAndCredentialsAgreeWithGo (100 cases)
+ok law FetchPolicyAgreesWithGoOnTheLocalNetwork (100 cases)
+ok law friCheck.FetchRemoteIntoStreamsAndRedirectsAsGo under onFriCheck (100 cases)
+ok law fetchRemoteCheck.FetchRemotePolicyAndRedirectsAgreeWithGo under onFetchRemoteCheck (100 cases)
+ok law FilesAsksBeneath (100 cases)
+ok law FilesAnswersByTheRule (100 cases)
+ok law JSONSaysItsType (100 cases)
+ok law serveCheck.RequestPartsReachTheirDeclaredPositions under onServeCheck (100 cases)
+ok law WriteAfterStreamFails (100 cases)
+ok law StreamIsItsWrites (100 cases)
+ok law SecondAnswerFailsStarted (100 cases)
+ok law listenCheck.ListenAgreesWithGo under onListenCheck (100 cases)
+ok law nativeDeliverCheck.SendIntoDeliversTheBodyInOrderAsGo under nativeDeliverOnCheck (100 cases)
+ok law ServeAnswersAsGoOverThePipeNetwork (100 cases)
+ok law loopbackNetwork.OutsideIsDenied under onTestNetwork (proved: 1 case)
+ok law loopbackRedirectCheck.RedirectOutsideLoopbackIsDenied under onTestRedirect (proved: 1 case)
+ok law remoteCheck.RemoteStreamKeepsRedirectPolicy under onRemoteCheck (proved: 1 case)
+ok law remoteCheck.RemoteStreamUsesThe2xxRule under onRemoteCheck (proved: 1 case)
+ok law remoteCheck.RemoteFetchFileWritesEveryPart under onRemoteCheck (proved: 1 case)
+ok law remoteCheck.RemoteSendsEachCredentialToItsOwner under onRemoteCheck (proved: 1 case)
+ok law RawPathDecodesToPath (100 cases)
+ok law ObservedHandlerRecordsCanonicalWideEvent (100 cases)
+ok law ObservedClientPropagatesTraceAcrossTwoHops (100 cases)
+ok law ObserveRequestRecordsSpanAndStatus (100 cases)
+ok law EveryLimitIsPositive (100 cases)
+ok law NetworkOriginIsCanonicalOrRefused (100 cases)
+ok law CanonicalOriginNormalizesIPv6 (100 cases)
+ok law ParseQuerySortsKeysAndKeepsValues (100 cases)
+ok law QueryStringBytesReadsString (100 cases)
+ok law QueryDecodesByTheRule (100 cases)
+ok law QueryListTakesQueryOrder (100 cases)
+ok law FormIsQuery (100 cases)
+ok law SuccessJSONIsSuccess (100 cases)
+ok law SuccessUsesRoute (100 cases)
+ok law MatchIsSplitMatch (100 cases)
+ok law OneCharParamIsACapture (100 cases)
+ok law BuiltPathMatches (100 cases)
+ok law AllowIsWhatMatches (100 cases)
+ok law sendIntoCheck.SendIntoAgreesWithGoOverLoopback under onSendIntoCheck (100 cases)
+ok law sendCheck.SendAgreesWithGoOverLoopback under onSendCheck (100 cases)
+ok law serveNativeCheck.ServeAndExchangeAgreeWithGoOverLoopback under onServeNativeCheck (100 cases)
+ok law WireReadsWhatItWrites (100 cases)
+ok law WireChunkingDoesNotMatter (100 cases)
+ok law WireRefusesOverLimits (100 cases)
+ok law WireBodyChunkedRoundTrips (100 cases)
+ok law WireBodyPastTheLimitFails (100 cases)
+ok law WireHeadRoundTrips (100 cases)
+ok law WireHeadPastTheLimitFails (100 cases)
+ok law fs.Root.LeavingEscapes for filesTable (100 cases)
+ok law fs.Root.LeavingEscapes for filesProbe (100 cases)
+ok law net.Network.WriteThenReadRoundTrips under onTestNetwork (100 cases)
+ok law net.Network.CloseEndsReads under onTestNetwork (100 cases)
+ok law net.Network.DialAfterCloseFails under onTestNetwork (proved: 1 case)
+ok law net.Network.AcceptsInDialOrder under onTestNetwork (100 cases)
+ok law net.Network.ListenTakenFails under onTestNetwork (proved: 1 case)
+ok law time.Clock.NowNeverFalls under onServeCheck (proved: 1 case)
+ok law time.Clock.ElapsedIsNowSub under onServeCheck (proved: 1 case)
+ok law time.Clock.HostElapsedWallIsNowSub under onServeCheck (100 cases)
+PASS (74 tests)

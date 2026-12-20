@@ -1,0 +1,19 @@
+ergo test: github.com/cevr/ergo/modules/wayland/client: refused: law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor for MappedShm: the evaluator does not run it; the nb2 runner also refused: REFUSED law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor for MemoryShmBuffer: law: provider MemoryShmBuffer constructor NewMemoryShmBuffer requires capabilities, fails, or type parameters
+REFUSED law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor for MappedShm: its values have no generator: the type of MappedShm.mem is an
+REFUSED law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor for SocketShm: its values have no generator: the type of SocketShm.shm is an
+REFUSED law Transport.ClosedTransportFailsClosed for SocketTransport: call: unresolved Close
+REFUSED law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor under onMappedShm: capability: github.com/cevr/ergo/modules/wayland/client.ShmBu
+REFUSED law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor under onMemoryShm: capability: github.com/cevr/ergo/modules/wayland/client.ShmBu
+REFUSED law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor under onSocketShm: capability: github.com/cevr/ergo/modules/wayland/client.ShmBu
+ok law Transport.ClosedTransportFailsClosed under onMemoryTransport (100 cases)
+ok law Transport.ClosedTransportFailsClosed under onSocketTransport (100 cases)
+nb2 refused 7 of 9 tests
+ergo test: github.com/cevr/ergo/modules/wayland/client: refused: law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor for MemoryShmBuffer: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/wayland/client: refused: law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor for SocketShm: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/wayland/client: refused: law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor under onMappedShm: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/wayland/client: refused: law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor under onMemoryShm: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/wayland/client: refused: law ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor under onSocketShm: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/wayland/client: refused: law Transport.ClosedTransportFailsClosed for FakeTransport: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/wayland/client: refused: law Transport.ClosedTransportFailsClosed for SocketTransport: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/wayland/client: refused: law Transport.ClosedTransportFailsClosed under onMemoryTransport: the evaluator does not run it
+ergo test: github.com/cevr/ergo/modules/wayland/client: refused: law Transport.ClosedTransportFailsClosed under onSocketTransport: the evaluator does not run it

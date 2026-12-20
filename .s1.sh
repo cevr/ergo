@@ -1,0 +1,16 @@
+set -u
+L0=$PWD
+mkdir -p .s1
+sh .s1done.sh > .s1/done.out 2>&1; echo "DONE exit $?"; tail -n 3 .s1/done.out
+cd "$L0"; sh -c 'timeout 5400s sh -c '\''CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) && cd compiler && ../bin/ergo lint ./nb2/interp && ../bin/ergo fmt --check ./nb2/interp && ../bin/ergo test --fresh -j 2 ./nb2/interp'\''' > .s1/acc1.out 2>&1; echo "ACCEPT 1 exit $?"; tail -n 2 .s1/acc1.out | cut -c1-200
+cd "$L0"; sh -c 'timeout 5400s sh -c '\''CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) && cd compiler && ../bin/ergo-self verify mutants --check-apply ./nb2/interp'\''' > .s1/acc2.out 2>&1; echo "ACCEPT 2 exit $?"; tail -n 2 .s1/acc2.out | cut -c1-200
+cd "$L0"; sh -c 'timeout 5400s sh -c '\''CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) && cd compiler && ../bin/ergo lint ./nb2/laws && ../bin/ergo fmt --check ./nb2/laws && ../bin/ergo test --fresh -j 2 ./nb2/laws'\''' > .s1/acc3.out 2>&1; echo "ACCEPT 3 exit $?"; tail -n 2 .s1/acc3.out | cut -c1-200
+cd "$L0"; sh -c 'timeout 5400s sh -c '\''CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) && cd compiler && ../bin/ergo-self verify mutants --check-apply ./nb2/laws'\''' > .s1/acc4.out 2>&1; echo "ACCEPT 4 exit $?"; tail -n 2 .s1/acc4.out | cut -c1-200
+cd "$L0"; sh -c 'timeout 3600s sh -c '\''CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) && bin/ergo-self verify hygiene --root .'\''' > .s1/acc5.out 2>&1; echo "ACCEPT 5 exit $?"; tail -n 2 .s1/acc5.out | cut -c1-200
+cd "$L0"; sh -c 'timeout 1800s go run ./scripts/residue' > .s1/acc6.out 2>&1; echo "ACCEPT 6 exit $?"; tail -n 2 .s1/acc6.out | cut -c1-200
+cd "$L0"; sh -c 'timeout 3000s go test -count=1 -timeout 0 -run '\''^(TestSealingIsTheVisibilityRule|TestStdOperationTypesHaveLaws|TestExternArgumentClauses|TestStdExternCallersHoldAuthority|TestStdHostProvidersHaveAuthority)$'\'' ./internal/stage0/check ./internal/stage0/stdlib' > .s1/acc7.out 2>&1; echo "ACCEPT 7 exit $?"; tail -n 2 .s1/acc7.out | cut -c1-200
+cd "$L0"; sh -c 'timeout 1800s go test -count=1 -timeout 0 -run '\''^TestNativeExternRowsResolve$'\'' ./std' > .s1/acc8.out 2>&1; echo "ACCEPT 8 exit $?"; tail -n 2 .s1/acc8.out | cut -c1-200
+cd "$L0"; sh -c 'timeout 1800s sh -c '\''go test -count=1 -timeout 0 -run "^TestStdSnapshotIsCurrent\$" ./internal/stage0front -update-std-snapshot; e=$?; git checkout -q -- internal/stage0front/stdsnap internal/stage0front/stdsnap_gen.go; exit $e'\''' > .s1/acc9.out 2>&1; echo "ACCEPT 9 exit $?"; tail -n 2 .s1/acc9.out | cut -c1-200
+cd "$L0"; R=$PWD; for p in net http; do (cd $R/std && ERGO_STD=$R/std timeout 1200 $R/bin/ergo-self test --fresh -j 1 ./$p) > $R/.s1/head-self-$p 2>&1; echo "self $p exit $?"; done
+(cd $R/modules && ERGO_STD=$R/std timeout 1200 $R/bin/ergo-self test --fresh -j 1 ./wayland/client) > $R/.s1/head-self-wayland 2>&1; echo "self wayland exit $?"
+git status --short | head
