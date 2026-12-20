@@ -539,6 +539,8 @@ void ergo_task_join(void *h) {
        writes the word once the spawn returned. */
     ergo_lock(&task_joins_mu);
     *w = NULL;
+    ergo_unlock(&task_joins_mu);
+    ergo_lock(&task_joins_mu);
     me.next = task_joins;
     task_joins = &me;
     ergo_unlock(&task_joins_mu);
