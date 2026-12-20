@@ -61,46 +61,46 @@ func limFoldStep(bs Map[string, bucket.Bucket], req limitsapi.Request) (Map[stri
 		case option.Some[bucket.Bucket] as s:
 			s.Value
 		case option.None:
-			return (bs, limitsapi.Rejected{Failure: limitsapi.UnknownBucket{E: limits.UnknownBucket{Key: x.Key}}})
+			return (bs, limitsapi.Rejected{limitsapi.UnknownBucket{limits.UnknownBucket{x.Key}}})
 		}
-		let d = bucket.Step(b, bucket.Spend{Cost: x.Cost})
+		let d = bucket.Step(b, bucket.Spend{x.Cost})
 		let mut next = bs
 		next[x.Key] = machines.Next(b, d)
 		match d {
 		case machines.Emit[bucket.Bucket, bucket.Told] as e:
 			match e.Output {
 			case bucket.Granted as g:
-				(next, limitsapi.Done{Reply: limitsapi.TakeReply{Value: limits.Grant{Remaining: g.Remaining}}})
+				(next, limitsapi.Done{limitsapi.TakeReply{limits.Grant{g.Remaining}}})
 			case bucket.Short as s:
-				(next, limitsapi.Rejected{Failure: limitsapi.Limited{E: limits.Limited{RetryAfterMs: s.RetryAfterMs}}})
+				(next, limitsapi.Rejected{limitsapi.Limited{limits.Limited{s.RetryAfterMs}}})
 			}
 		case machines.Enter[bucket.Bucket], machines.Stay[bucket.Bucket], machines.Tell[bucket.Bucket, bucket.Told], machines.Ignore, machines.Reject, machines.Done[bucket.Told]:
-			(bs, limitsapi.Rejected{Failure: limitsapi.BadCost{E: limits.BadCost{Cost: x.Cost, Capacity: b.Capacity}}})
+			(bs, limitsapi.Rejected{limitsapi.BadCost{limits.BadCost{Cost: x.Cost, Capacity: b.Capacity}}})
 		}
 	case limitsapi.HoldRequest as x:
 		let b = match bs.Get(x.Key) {
 		case option.Some[bucket.Bucket] as s:
 			s.Value
 		case option.None:
-			return (bs, limitsapi.Rejected{Failure: limitsapi.UnknownBucket{E: limits.UnknownBucket{Key: x.Key}}})
+			return (bs, limitsapi.Rejected{limitsapi.UnknownBucket{limits.UnknownBucket{x.Key}}})
 		}
-		(bs, limitsapi.Rejected{Failure: limitsapi.BadCost{E: limits.BadCost{Cost: x.Cost, Capacity: b.Capacity}}})
+		(bs, limitsapi.Rejected{limitsapi.BadCost{limits.BadCost{Cost: x.Cost, Capacity: b.Capacity}}})
 	case limitsapi.PeekRequest as x:
 		match bs.Get(x.Key) {
 		case option.Some[bucket.Bucket] as s:
-			(bs, limitsapi.Done{Reply: limitsapi.PeekReply{Value: option.Some[limits.Level]{Value: bucket.LevelOf(s.Value)}}})
+			(bs, limitsapi.Done{limitsapi.PeekReply{option.Some[limits.Level]{bucket.LevelOf(s.Value)}}})
 		case option.None:
-			(bs, limitsapi.Done{Reply: limitsapi.PeekReply{Value: option.None}})
+			(bs, limitsapi.Done{limitsapi.PeekReply{option.None}})
 		}
 	case limitsapi.AdvanceRequest as x:
 		let mut next = bs
 		for k in maps.Keys(bs) {
 			let b = maps.GetOr(bs, k, bucket.Open(bucket.Spec{Capacity: 1, RefillMs: 1}))
-			next[k] = machines.Next(b, bucket.Step(b, bucket.Elapse{Ms: x.Ms}))
+			next[k] = machines.Next(b, bucket.Step(b, bucket.Elapse{x.Ms}))
 		}
-		(next, limitsapi.Done{Reply: limitsapi.AdvanceReply})
+		(next, limitsapi.Done{limitsapi.AdvanceReply})
 	case limitsapi.BucketsRequest:
-		(bs, limitsapi.Done{Reply: limitsapi.BucketsReply{Value: slices.Sorted(maps.Keys(bs))}})
+		(bs, limitsapi.Done{limitsapi.BucketsReply{slices.Sorted(maps.Keys(bs))}})
 	}
 }
 
@@ -111,9 +111,9 @@ func drawLimiterRequest() limitsapi.Request needs gen.Draws {
 	case 0:
 		limitsapi.TakeRequest{Key: gen.OneOf(limKeys), Cost: gen.IntIn(0, 5)}
 	case 1:
-		limitsapi.PeekRequest{Key: gen.OneOf(limKeys)}
+		limitsapi.PeekRequest{gen.OneOf(limKeys)}
 	case 2:
-		limitsapi.AdvanceRequest{Ms: gen.IntIn(0, 20)}
+		limitsapi.AdvanceRequest{gen.IntIn(0, 20)}
 	case _:
 		limitsapi.BucketsRequest
 	}

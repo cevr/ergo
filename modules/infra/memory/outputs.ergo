@@ -25,7 +25,7 @@ func readBack(disk fstest.Memory) option.Option[Sample] {
 		case _:
 			return option.None
 		}
-		option.Some[Sample]{Value: o}
+		option.Some[Sample]{o}
 	}
 }
 
@@ -51,7 +51,7 @@ law OutputsRoundTrip(port int, dirs []int, ready bool) {
 	case infra.Unwritten:
 		return false
 	}
-	readBack(disk) == (option.Some[Sample]{Value: o})
+	readBack(disk) == (option.Some[Sample]{o})
 }
 
 // placed is the stack of want, and its outputs: the home directory and
@@ -95,7 +95,7 @@ func outputsOf(want Want) option.Option[Sample] {
 		case infra.Failed:
 			return option.None
 		}
-		option.Some[Sample]{Value: o}
+		option.Some[Sample]{o}
 	}
 }
 
@@ -117,7 +117,7 @@ func writtenOf(want Want) option.Option[string] {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return option.None
 	}
-	option.Some[string]{Value: text}
+	option.Some[string]{text}
 }
 
 // OutputsAfterTheApply: a first apply ends and writes its outputs; a
@@ -137,7 +137,7 @@ law OutputsAfterTheApply(first int, drop int, crash int) {
 	for i, v in one.Of {
 		of = of.Append(if (((drop%64)+64)%64>>i)%2 == 1 { 0 } else { v })
 	}
-	let two = Want{Of: of}
+	let two = Want{of}
 	testing.Arm(w.fuse, ((crash%30)+30)%30, ((crash/30)%2+2)%2 == 1)
 	let ended = deploys(w, two, disk)
 	testing.Arm(w.fuse, -1, false)
@@ -145,5 +145,5 @@ law OutputsAfterTheApply(first int, drop int, crash int) {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
-	option.Some[string]{Value: text} == writtenOf(if ended { two } else { one })
+	option.Some[string]{text} == writtenOf(if ended { two } else { one })
 }

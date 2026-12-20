@@ -30,18 +30,18 @@ type Tool machine[State, Signal] {
 	// EscapeUndoesADrag: a drag of a shape that is escaped leaves every
 	// shape where it was.
 	law EscapeUndoesADrag(shapes []Shape, k int, to Point) {
-		let s = After(begin(shapes), Pick{Tool: SelectTool})
+		let s = After(begin(shapes), Pick{SelectTool})
 		let before = Order(CanvasOf(s).Pic)
-		let pressed = After(s, Down{At: onShape(s, k)})
-		Order(CanvasOf(After(After(pressed, Drag{At: Bound(to)}), Escape)).Pic) == before
+		let pressed = After(s, Down{onShape(s, k)})
+		Order(CanvasOf(After(After(pressed, Drag{Bound(to)}), Escape)).Pic) == before
 	},
 
 	// DragStaysInWorld: a shape dragged anywhere, past the world's edge
 	// included, stays inside the world.
 	law DragStaysInWorld(shapes []Shape, k int, to Point) {
 		let world = Box{Lo: Point{X: -Limit, Y: -Limit}, Hi: Point{X: Limit, Y: Limit}}
-		let s = After(begin(shapes), Pick{Tool: SelectTool})
-		let dragged = After(After(s, Down{At: onShape(s, k)}), Drag{At: Bound(to)})
+		let s = After(begin(shapes), Pick{SelectTool})
+		let dragged = After(After(s, Down{onShape(s, k)}), Drag{Bound(to)})
 		for p in Order(CanvasOf(dragged).Pic) {
 			if !Contains(world, BoxOf(p.Shape)) {
 				return false
@@ -117,9 +117,9 @@ func normal(s Shape) Shape {
 	match s {
 	case Stroke as k:
 		if k.Points.Len() == 0 {
-			return Stroke{Points: []Point{Point{X: 0, Y: 0}}}
+			return Stroke{[]Point{Point{X: 0, Y: 0}}}
 		}
-		Stroke{Points: bounded(k.Points)}
+		Stroke{bounded(k.Points)}
 	case Rect as r:
 		let at = Bound(r.At)
 		Rect{At: at, W: math.Clamp(abs(r.W%300), 0, Limit-at.X), H: math.Clamp(abs(r.H%300), 0, Limit-at.Y)}

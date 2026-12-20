@@ -21,7 +21,7 @@ law UnknownPathIsNotFound(first string, rest []int, query int) {
 	case _:
 	}
 	let full = "/" + url.Escape(word) + pathOf(rest, query, false)
-	Parse(full) == NotFound{Path: full}
+	Parse(full) == NotFound{full}
 }
 
 // NestedPath is the Nested route's path.
@@ -114,23 +114,23 @@ func Parse(path string) Route {
 	match segs[0] {
 	case "people":
 		if segs.Len() == 1 {
-			return People{Search: searchOf(query)}
+			return People{searchOf(query)}
 		}
 		if segs.Len() == 2 {
 			let id = strconv.Atoi(segs[1]) catch {
 			case strconv.Malformed, strconv.OutOfRange:
-				return NotFound{Path: path}
+				return NotFound{path}
 			}
-			return Person{ID: id}
+			return Person{id}
 		}
-		NotFound{Path: path}
+		NotFound{path}
 	case "files":
 		if segs.Len() == 1 {
 			return FilesIndex
 		}
-		Files{Path: segs[1:]}
+		Files{segs[1:]}
 	case _:
-		NotFound{Path: path}
+		NotFound{path}
 	}
 }
 
@@ -163,7 +163,7 @@ func searchOf(query string) option.Option[string] {
 		match strings.Cut(pair, "=") {
 		case option.Some[strings.Halves] as h:
 			if h.Value.Before == "searchText" {
-				return option.Some[string]{Value: url.Unescape(strings.ReplaceAll(h.Value.After, "+", " "))}
+				return option.Some[string]{url.Unescape(strings.ReplaceAll(h.Value.After, "+", " "))}
 			}
 		case option.None:
 		}

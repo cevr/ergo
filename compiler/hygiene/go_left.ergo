@@ -59,7 +59,7 @@ func ParseGoLeft(path string, text string) ([]GoLeftRow, []string) {
 		match strings.Cut(row, " -- ") {
 		case option.None:
 			problems = problems.Append("\(path):\(i + 1): want GLOB ROLE UNIT -- REASON, got \(strconv.Quote(row))")
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			let fields = strings.Fields(h.Before)
 			if fields.Len() < 3 || strings.TrimSpace(h.After) == "" {
 				problems = problems.Append("\(path):\(i + 1): want GLOB ROLE UNIT -- REASON, got \(strconv.Quote(row))")

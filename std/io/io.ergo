@@ -89,7 +89,7 @@ type hostOnly {}
 
 // NewHost is the host's provider of Stdout. It needs Ambient: only code
 // whose row holds the authority to choose the host makes one.
-func NewHost() Host needs os.Ambient { Host{live: hostOnly} }
+func NewHost() Host needs os.Ambient { Host{hostOnly} }
 
 // In is the host's Stdin provider. It is a type of its own, not Host,
 // because each stream answers IsTerminal for itself: `prog < file` has a
@@ -97,7 +97,7 @@ func NewHost() Host needs os.Ambient { Host{live: hostOnly} }
 type In { live hostOnly } implements Stdin, Source
 
 // NewStdin is the host's provider of Stdin. It needs Ambient.
-func NewStdin() In needs os.Ambient { In{live: hostOnly} }
+func NewStdin() In needs os.Ambient { In{hostOnly} }
 
 // Print writes text to standard output.
 func Print(_ Host, text string) { hostPrint(text) }
@@ -123,7 +123,7 @@ func IsTerminal(_ In) bool { hostStdinIsTerminal() }
 type Errors { live hostOnly } implements Stderr
 
 // NewErrors is the host's Stderr provider. It needs Ambient.
-func NewErrors() Errors needs os.Ambient { Errors{live: hostOnly} }
+func NewErrors() Errors needs os.Ambient { Errors{hostOnly} }
 
 // IsTerminal reports whether standard error is a terminal.
 func IsTerminal(_ Errors) bool { hostStderrIsTerminal() }
@@ -142,7 +142,7 @@ func Eprintln(_ Errors, line string) { hostEprint(line + "\n") }
 type Recorder { writes sync.Ref[[]string] } implements Stdout, Stderr, Console
 
 // NewRecorder is an empty Recorder.
-func NewRecorder() Recorder { Recorder{writes: sync.NewRef[[]string]([]string{})} }
+func NewRecorder() Recorder { Recorder{sync.NewRef[[]string]([]string{})} }
 
 // Print keeps text. The literal takes the writes over (a Ref owns its
 // value), so Append writes in place: n Prints cost O(n) in all.
@@ -174,7 +174,7 @@ type Input { Text string } implements Stdin
 
 // NewInput is the Input whose reads see text. It is io.Stdin's builder, so
 // a generated record that holds a Stdin reads an Input (check/builders.go).
-func NewInput(text string) Input { Input{Text: text} }
+func NewInput(text string) Input { Input{text} }
 
 // IsTerminal is false: an Input is not a terminal.
 func IsTerminal(_ Input) bool { false }
@@ -221,7 +221,7 @@ law PrintsConcatenate(a string, b string) {
 law LinesSplitInput(s string) {
 	let mut joined = ""
 	let mut first = true
-	let input = Input{Text: s}
+	let input = Input{s}
 	for line in input.Lines() {
 		if !first {
 			joined = joined + "\n"
@@ -242,7 +242,7 @@ law LinesSplitInput(s string) {
 // seeded texts; as a law it is checked over drawn inputs in process.
 law InputLinesMatchModel(s string) {
 	let mut got = []string{}
-	let input = Input{Text: s}
+	let input = Input{s}
 	for line in input.Lines() {
 		got = got.Append(line)
 	}
@@ -263,7 +263,7 @@ law InputLinesMatchModel(s string) {
 // each k from 1 to n+1, a yield that returns false at its k-th call is
 // called min(k, n) times.
 law InputLinesStops(s string) {
-	let lines = Input{Text: s}.Lines()
+	let lines = Input{s}.Lines()
 	let mut n = 0
 	lines(func(line string) bool {
 		n = n + 1
@@ -290,7 +290,7 @@ extern go github.com/cevr/ergo/runtime/v1.IOStderrIsTerminal func hostStderrIsTe
 func hostReadAll(_ In) string fails ReadFailed {
 	let (text, e) = rawReadAll()
 	if e != 0 {
-		return ReadFailed{Reason: os.ErrnoText(e)}
+		return ReadFailed{os.ErrnoText(e)}
 	}
 	text
 }
@@ -341,19 +341,19 @@ law HostReadsFollowTheirRaw(text string, max int, e uint8) {
 	let read = got == if errno == 0 { text } else { "failed " + os.ErrnoText(errno) }
 	let chunk = sourceReadIn(func(m int) string fails ReadFailed {
 		if m != DefaultChunk {
-			fail ReadFailed{Reason: "bad max"}
+			fail ReadFailed{"bad max"}
 		}
 		try readWith(func(_ int) (string, int) { if errno == 0 { (text, 0) } else { ("", errno) } }, m)
 	}) catch {
 	case ReadFailed as f:
-		option.Some[string]{Value: "failed " + f.Reason}
+		option.Some[string]{"failed " + f.Reason}
 	}
 	let wantChunk = if errno != 0 {
-		option.Some[string]{Value: "failed " + os.ErrnoText(errno)}
+		option.Some[string]{"failed " + os.ErrnoText(errno)}
 	} else if text == "" {
 		option.None
 	} else {
-		option.Some[string]{Value: text}
+		option.Some[string]{text}
 	}
 	let lines = strings.Split(text, "\n")
 	let at = sync.NewRef[int](0)

@@ -43,11 +43,11 @@ func writeRegionsBody(path string, text string) fails Off needs os.Ambient {
 func writeRegionsVia(h fs.Host, path string, text string) fails Off {
 	h.WriteFileMode(path, text, fs.Private()) catch {
 	case fs.NotFound:
-		fail Off{Reason: "write " + path + ": open " + path + ": " + os.ErrnoText(2)}
+		fail Off{"write " + path + ": open " + path + ": " + os.ErrnoText(2)}
 	case fs.Denied:
-		fail Off{Reason: "write " + path + ": open " + path + ": " + os.ErrnoText(13)}
+		fail Off{"write " + path + ": open " + path + ": " + os.ErrnoText(13)}
 	case fs.Failed as f:
-		fail Off{Reason: "write " + path + ": open " + path + ": " + f.Reason}
+		fail Off{"write " + path + ": open " + path + ": " + f.Reason}
 	}
 }
 
@@ -80,7 +80,7 @@ func newRegionsVerdict() regionsVerdict needs os.TestAmbient {
 	let folder = os.TestFolder()
 	let process = os.NewTestHost()
 	let files = fs.NewTestHost()
-	regionsVerdict{agreesOf: func(text string) bool { agreesOnRegions(process, files, folder, text) }}
+	regionsVerdict{func(text string) bool { agreesOnRegions(process, files, folder, text) }}
 }
 
 // agreesOnRegions is Agrees on the test's process and files hosts.
@@ -158,13 +158,13 @@ let onRegionsCheck = context needs os.TestAmbient {
 func readVia(raw func() (int, uint64, uint64, string, string)) Reading fails Off | NoCounter {
 	let (status, instructions, cacheMisses, event, reason) = raw()
 	if status == 1 {
-		fail Off{Reason: reason}
+		fail Off{reason}
 	}
 	if status == 2 {
 		fail NoCounter{Event: event, Reason: reason}
 	}
 	if status != 0 {
-		fail Off{Reason: "host read status " + strconv.Itoa(status)}
+		fail Off{"host read status " + strconv.Itoa(status)}
 	}
 	Reading{Instructions: instructions, CacheMisses: cacheMisses}
 }
@@ -181,7 +181,7 @@ func sampleVia(raw func(string) (int, int, uint64, uint64, uint64, uint64, strin
 		fail NoCounter{Event: event, Reason: reason}
 	}
 	if kind == 2 {
-		fail NotOnThisOs{Os: reason}
+		fail NotOnThisOs{reason}
 	}
 	if kind != 0 {
 		fail Failed{Name: path, Reason: reason}

@@ -34,7 +34,7 @@ func MarkOf(c byte) Mark {
 	case '\n':
 		Newline
 	case _:
-		Plain{C: c}
+		Plain{c}
 	}
 }
 
@@ -50,23 +50,23 @@ func QuoteStep(q Quote, m Mark) machines.Decision[Quote, Piece] {
 	case (Body, Backslash):
 		machines.Enter[Quote]{Next: Escape}
 	case (Body, Newline):
-		machines.Done[Piece]{Output: Broken{Why: "a string ends on the line where it starts"}}
+		machines.Done[Piece]{Output: Broken{"a string ends on the line where it starts"}}
 	case (Body, Plain as p):
-		machines.Emit[Quote, Piece]{Next: Body, Output: Char{C: p.C}}
+		machines.Emit[Quote, Piece]{Next: Body, Output: Char{p.C}}
 	case (Escape, Close):
-		machines.Emit[Quote, Piece]{Next: Body, Output: Char{C: '"'}}
+		machines.Emit[Quote, Piece]{Next: Body, Output: Char{'"'}}
 	case (Escape, Backslash):
-		machines.Emit[Quote, Piece]{Next: Body, Output: Char{C: '\\'}}
+		machines.Emit[Quote, Piece]{Next: Body, Output: Char{'\\'}}
 	case (Escape, Newline):
-		machines.Done[Piece]{Output: Broken{Why: "a string ends on the line where it starts"}}
+		machines.Done[Piece]{Output: Broken{"a string ends on the line where it starts"}}
 	case (Escape, Plain as p):
 		match p.C {
 		case 'n':
-			machines.Emit[Quote, Piece]{Next: Body, Output: Char{C: '\n'}}
+			machines.Emit[Quote, Piece]{Next: Body, Output: Char{'\n'}}
 		case 't':
-			machines.Emit[Quote, Piece]{Next: Body, Output: Char{C: '\t'}}
+			machines.Emit[Quote, Piece]{Next: Body, Output: Char{'\t'}}
 		case _:
-			machines.Done[Piece]{Output: Broken{Why: "unknown escape \\" + escaped(p.C)}}
+			machines.Done[Piece]{Output: Broken{"unknown escape \\" + escaped(p.C)}}
 		}
 	}
 }
@@ -101,7 +101,7 @@ type Quoting machine[Quote, Mark] {
 		case Plain:
 			match QuoteStep(Body, MarkOf(c)) {
 			case machines.Emit[Quote, Piece] as e:
-				e.Output == Char{C: c} && e.Next == Body
+				e.Output == Char{c} && e.Next == Body
 			case machines.Enter[Quote], machines.Stay[Quote], machines.Tell[Quote, Piece], machines.Ignore, machines.Reject, machines.Done[Piece]:
 				false
 			}

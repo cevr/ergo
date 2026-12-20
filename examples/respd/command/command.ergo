@@ -28,10 +28,10 @@ func Parse(v resp.Value) Command {
 	}
 	match words {
 	case option.None:
-		Invalid{Reason: "ERR Protocol error: expected an array of bulk strings"}
+		Invalid{"ERR Protocol error: expected an array of bulk strings"}
 	case option.Some[[]string] as w:
 		if w.Value.Len() == 0 {
-			return Invalid{Reason: "ERR Protocol error: empty command"}
+			return Invalid{"ERR Protocol error: empty command"}
 		}
 		named(strings.ToUpper(w.Value[0]), w.Value[0], w.Value[1:])
 	}
@@ -48,14 +48,14 @@ func bulks(items []resp.Value) option.Option[[]string] {
 			return option.None
 		}
 	}
-	option.Some[[]string]{Value: out}
+	option.Some[[]string]{out}
 }
 
 // NonBulkArrayFramesParseAsProtocolInvalid: a frame that is not an
 // array, and an array holding an item that is not a bulk string, is
 // not a command: Parse answers the protocol error for both.
 law NonBulkArrayFramesParseAsProtocolInvalid(seed int) {
-	let want = Invalid{Reason: "ERR Protocol error: expected an array of bulk strings"}
+	let want = Invalid{"ERR Protocol error: expected an array of bulk strings"}
 	for v in resp.Samples(seed) {
 		let frame = match v {
 		case resp.Array:
@@ -72,7 +72,7 @@ law NonBulkArrayFramesParseAsProtocolInvalid(seed int) {
 		case resp.Simple, resp.Fault, resp.Integer, resp.Null, resp.Array, resp.Boolean, resp.Dict, resp.Set:
 			true
 		}
-		if item && Parse(resp.Array{Items: []resp.Value{resp.Bulk{Data: "PING"}, v}}) != want {
+		if item && Parse(resp.Array{[]resp.Value{resp.Bulk{"PING"}, v}}) != want {
 			return false
 		}
 	}
@@ -88,19 +88,19 @@ func named(name string, given string, args []string) Command {
 			return arity(given)
 		}
 		if n == 1 {
-			return Ping{Message: option.Some[string]{Value: args[0]}}
+			return Ping{option.Some[string]{args[0]}}
 		}
-		Ping{Message: option.None}
+		Ping{option.None}
 	case "ECHO":
 		if n != 1 {
 			return arity(given)
 		}
-		Echo{Text: args[0]}
+		Echo{args[0]}
 	case "GET":
 		if n != 1 {
 			return arity(given)
 		}
-		Get{Key: args[0]}
+		Get{args[0]}
 	case "SET":
 		if n < 2 {
 			return arity(given)
@@ -110,7 +110,7 @@ func named(name string, given string, args []string) Command {
 		if n < 1 {
 			return arity(given)
 		}
-		Del{Keys: args}
+		Del{args}
 	case "EXPIRE", "PEXPIRE":
 		if n != 2 {
 			return arity(given)
@@ -120,7 +120,7 @@ func named(name string, given string, args []string) Command {
 			let scale = if name == "EXPIRE" { int64(1000) } else { int64(1) }
 			let ms = d.Value * scale
 			if d.Value > Longest/scale || d.Value < -Longest/scale {
-				return Invalid{Reason: "ERR invalid expire time in '\(strings.ToLower(given))' command"}
+				return Invalid{"ERR invalid expire time in '\(strings.ToLower(given))' command"}
 			}
 			Expire{Key: args[0], Ms: ms}
 		case option.None:
@@ -130,7 +130,7 @@ func named(name string, given string, args []string) Command {
 		if n != 1 {
 			return arity(given)
 		}
-		Persist{Key: args[0]}
+		Persist{args[0]}
 	case "TTL":
 		if n != 1 {
 			return arity(given)
@@ -163,13 +163,13 @@ func named(name string, given string, args []string) Command {
 		}
 	case "HELLO":
 		if n == 0 {
-			return Hello{Version: option.None}
+			return Hello{option.None}
 		}
 		match store.Decimal(args[0]) {
 		case option.Some[int64] as d:
-			Hello{Version: option.Some[int64]{Value: d.Value}}
+			Hello{option.Some[int64]{d.Value}}
 		case option.None:
-			Invalid{Reason: "ERR Protocol version is not an integer or out of range"}
+			Invalid{"ERR Protocol version is not an integer or out of range"}
 		}
 	case "LEASE.ACQUIRE":
 		if n != 3 {
@@ -222,9 +222,9 @@ func set(key string, value string, opts []string) Command {
 			let scale = if o == "EX" { int64(1000) } else { int64(1) }
 			match positive(opts[i+1], scale) {
 			case option.Some[int64] as d:
-				ttl = option.Some[int64]{Value: d.Value * scale}
+				ttl = option.Some[int64]{d.Value * scale}
 			case option.None:
-				return Invalid{Reason: "ERR invalid expire time in 'set' command"}
+				return Invalid{"ERR invalid expire time in 'set' command"}
 			}
 			i += 2
 			continue
@@ -254,13 +254,13 @@ func positive(text string, scale int64) option.Option[int64] {
 }
 
 // arity is the error of a command given the wrong count of arguments.
-func arity(given string) Command { Invalid{Reason: "ERR wrong number of arguments for '\(strings.ToLower(given))' command"} }
+func arity(given string) Command { Invalid{"ERR wrong number of arguments for '\(strings.ToLower(given))' command"} }
 
 // NotAnInteger is the error of an argument that is not an integer.
-let NotAnInteger = Invalid{Reason: "ERR value is not an integer or out of range"}
+let NotAnInteger = Invalid{"ERR value is not an integer or out of range"}
 
 // Syntax is the error of an option respd does not know.
-let Syntax = Invalid{Reason: "ERR syntax error"}
+let Syntax = Invalid{"ERR syntax error"}
 
 // BadTime is the error of a lease time that is not a positive integer.
-let BadTime = Invalid{Reason: "ERR invalid lease time"}
+let BadTime = Invalid{"ERR invalid lease time"}

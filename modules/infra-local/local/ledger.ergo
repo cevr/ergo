@@ -50,7 +50,7 @@ func get(l Ledger, kind string, id string) option.Option[[]string] fails infra.F
 		}
 		fields = fields.Append(field)
 	}
-	option.Some[[]string]{Value: fields}
+	option.Some[[]string]{fields}
 }
 
 // put writes the fields of the object id of kind, replacing the entry.

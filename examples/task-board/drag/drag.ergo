@@ -40,7 +40,7 @@ type Signal = Pressed{Item string, Container string, Index int, Screen Point} | 
 law DragStartsPastTheThreshold(dx int where -9 <= dx && dx <= 9, dy int where -9 <= dy && dy <= 9) {
 	let pressed = Pressed{Item: "a", Container: "c", Index: 2, Screen: Point{X: 50, Y: 50}}
 	let d = After(New("t"), Step(New("t"), pressed))
-	let target option.Option[Target] = option.Some[Target]{Value: Target{Container: "e", Index: 0}}
+	let target option.Option[Target] = option.Some[Target]{Target{Container: "e", Index: 0}}
 	let moved = After(d, Step(d, Moved{Screen: Point{X: 50 + dx, Y: 50 + dy}, Client: Point{X: 7, Y: 8}, Target: target}))
 	let far = dx*dx+dy*dy >= 25
 	let want State = if far { Dragging{Item: "a", From: "c", FromIndex: 2, Origin: Point{X: 50, Y: 50}, At: Point{X: 7, Y: 8}, Target: target} } else { d.State }
@@ -100,21 +100,21 @@ func Step(d Drag, sig Signal) machines.Decision[Drag, []Effect] {
 		case Dragging:
 			to(d, Idle, []Effect{Cancelled})
 		case Lifted as l:
-			to(d, Idle, []Effect{Focus{Item: l.Item}, Cancelled})
+			to(d, Idle, []Effect{Focus{l.Item}, Cancelled})
 		}
 	case Activated as a:
 		to(d, Lifted{Item: a.Item, From: a.Container, FromIndex: a.Index, To: a.Container, ToIndex: a.Index}, []Effect{})
 	case Resolved as r:
 		match d.State {
 		case Lifted as l:
-			to(d, Lifted{..l, To: r.Container, ToIndex: r.Index}, []Effect{Focus{Item: l.Item}})
+			to(d, Lifted{..l, To: r.Container, ToIndex: r.Index}, []Effect{Focus{l.Item}})
 		case Idle, Pending, Dragging:
 			machines.Ignore
 		}
 	case Confirmed:
 		match d.State {
 		case Lifted as l:
-			to(d, Idle, []Effect{Focus{Item: l.Item}, Reordered{Item: l.Item, From: l.From, FromIndex: l.FromIndex, To: l.To, ToIndex: l.ToIndex}})
+			to(d, Idle, []Effect{Focus{l.Item}, Reordered{Item: l.Item, From: l.From, FromIndex: l.FromIndex, To: l.To, ToIndex: l.ToIndex}})
 		case Idle, Pending, Dragging:
 			machines.Ignore
 		}
@@ -167,11 +167,11 @@ func After(d Drag, dec machines.Decision[Drag, []Effect]) Drag {
 func Item(s State) option.Option[string] {
 	match s {
 	case Pending as p:
-		option.Some[string]{Value: p.Item}
+		option.Some[string]{p.Item}
 	case Dragging as g:
-		option.Some[string]{Value: g.Item}
+		option.Some[string]{g.Item}
 	case Lifted as l:
-		option.Some[string]{Value: l.Item}
+		option.Some[string]{l.Item}
 	case Idle:
 		option.None
 	}

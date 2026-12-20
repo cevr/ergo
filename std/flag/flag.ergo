@@ -193,7 +193,7 @@ func Get(a ArgSpec, v Values) option.Option[string] {
 			if s.given == 0 {
 				return option.None
 			}
-			return option.Some[string]{Value: s.last.text}
+			return option.Some[string]{s.last.text}
 		}
 	}
 	option.None
@@ -610,7 +610,7 @@ func findIn(flags []Flag, name string) option.Option[Flag] {
 	if i < 0 {
 		return option.None
 	}
-	option.Some[Flag]{Value: flags[i]}
+	option.Some[Flag]{flags[i]}
 }
 
 // sameHandle reports whether a and b are one handle: the same kind, name,

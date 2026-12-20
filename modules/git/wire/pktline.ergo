@@ -52,7 +52,7 @@ func EncodePkts(pkts []Packet) []byte fails PacketTooLarge {
 
 // DataLine wraps line with a trailing LF (`\n`) into a pkt-line Data packet.
 func DataLine(line string) Packet {
-	Data{Payload: (line + "\n").Bytes()}
+	Data{(line + "\n").Bytes()}
 }
 
 // DecodeOnePkt decodes a single pkt-line frame starting at offset in raw,
@@ -97,7 +97,7 @@ func DecodeOnePkt(raw []byte, offset int) (Packet, int) fails InvalidPktLine | U
 	for i in 0..payloadLen {
 		payload = payload.Append(raw[offset+4+i])
 	}
-	(Data{Payload: payload}, offset + pktLen)
+	(Data{payload}, offset + pktLen)
 }
 
 // DecodePkts decodes an entire pkt-line byte stream into packets without
@@ -136,7 +136,7 @@ func Next(r PktReader) (option.Option[Packet], PktReader) fails InvalidPktLine |
 		return (option.None, r)
 	}
 	let (pkt, nextPos) = try DecodeOnePkt(r.buf, r.pos)
-	(option.Some[Packet]{Value: pkt}, PktReader{buf: r.buf, pos: nextPos})
+	(option.Some[Packet]{pkt}, PktReader{buf: r.buf, pos: nextPos})
 }
 
 // PktWriter incrementally builds a Git pkt-line byte buffer.
@@ -146,13 +146,13 @@ type PktWriter {
 
 // NewPktWriter creates an empty PktWriter.
 func NewPktWriter() PktWriter {
-	PktWriter{buf: []byte{}}
+	PktWriter{[]byte{}}
 }
 
 // WritePkt appends one encoded Packet to w.
 func WritePkt(w PktWriter, pkt Packet) PktWriter fails PacketTooLarge {
 	let chunk = try EncodePkt(pkt)
-	PktWriter{buf: slices.AppendAll(w.buf, chunk)}
+	PktWriter{slices.AppendAll(w.buf, chunk)}
 }
 
 // WriteLine appends one LF-terminated text line packet to w.

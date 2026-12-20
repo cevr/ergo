@@ -112,7 +112,7 @@ func looseTry[T wire](c Codec[T], text string) option.Option[T] needs wired[T] {
 	case _:
 		return option.None
 	}
-	option.Some[T]{Value: v}
+	option.Some[T]{v}
 }
 
 // looseCand is one value found in the text: text[start:end] repaired into

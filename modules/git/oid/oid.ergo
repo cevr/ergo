@@ -51,7 +51,7 @@ func ParseKind(name string) Kind fails EmptyKind | BadHeader {
 	if name == "tag" {
 		return Tag
 	}
-	return BadHeader{Reason: "unknown object kind"}
+	return BadHeader{"unknown object kind"}
 }
 
 // FromBytes wraps raw digest bytes into a validated OID of the given format.
@@ -155,7 +155,7 @@ func Digest(format Format, data []byte) []byte fails Collision {
 	case Sha1:
 		let d = sha1dc.Sum(data) catch {
 		case sha1dc.CollisionDetected as c:
-			return Collision{Digest: hex.Encode(c.Digest)}
+			return Collision{hex.Encode(c.Digest)}
 		}
 		let mut out = slices.WithCapacity[byte](20)
 		for i in 0..20 {
@@ -318,28 +318,28 @@ func ParseHeader(raw []byte) (Kind, int, int) fails EmptyKind | BadHeader {
 		}
 	}
 	if nulPos < 0 {
-		return BadHeader{Reason: "missing NUL terminator"}
+		return BadHeader{"missing NUL terminator"}
 	}
 	if spacePos < 0 || spacePos > nulPos {
-		return BadHeader{Reason: "missing kind/size separator"}
+		return BadHeader{"missing kind/size separator"}
 	}
 	let kindStr = raw[:spacePos].Text()
 	let kind = try ParseKind(kindStr)
 	let sizeBytes = raw[spacePos+1 : nulPos]
 	if sizeBytes.Len() == 0 {
-		return BadHeader{Reason: "empty object size"}
+		return BadHeader{"empty object size"}
 	}
 	if sizeBytes.Len() > 1 && sizeBytes[0] == byte('0') {
-		return BadHeader{Reason: "leading zero in object size"}
+		return BadHeader{"leading zero in object size"}
 	}
 	let mut size = 0
 	for b in sizeBytes {
 		if b < byte('0') || b > byte('9') {
-			return BadHeader{Reason: "non-digit in object size"}
+			return BadHeader{"non-digit in object size"}
 		}
 		let digit = int(b - byte('0'))
 		if size > (9223372036854775807-digit)/10 {
-			return BadHeader{Reason: "object size overflow"}
+			return BadHeader{"object size overflow"}
 		}
 		size = size*10 + digit
 	}
@@ -413,7 +413,7 @@ func HashObject(format Format, kind Kind, content []byte) OID fails Collision {
 		let h = sha1dc.Write(sha1dc.Write(sha1dc.New(), hdr), payload)
 		let digest = sha1dc.Digest(h) catch {
 		case sha1dc.CollisionDetected as c:
-			return Collision{Digest: hex.Encode(c.Digest)}
+			return Collision{hex.Encode(c.Digest)}
 		}
 		rawSha1OID(digest)
 	case Sha256:
@@ -428,7 +428,7 @@ func HashObject(format Format, kind Kind, content []byte) OID fails Collision {
 // exact declared totalLen payload bytes.
 func NewObjectHasher(format Format, kind Kind, totalLen int) ObjectHasher fails BadHeader {
 	if totalLen < 0 {
-		return BadHeader{Reason: "negative object length"}
+		return BadHeader{"negative object length"}
 	}
 	let hdr = Header(kind, totalLen)
 	match format {
@@ -450,7 +450,7 @@ func NewObjectHasher(format Format, kind Kind, totalLen int) ObjectHasher fails 
 			expectedLen: totalLen,
 			written:     0,
 			sha1State:   sha1dc.New(),
-			sha256State: option.Some[sha256.Hasher]{Value: h},
+			sha256State: option.Some[sha256.Hasher]{h},
 		}
 	}
 }
@@ -476,12 +476,12 @@ func Finish(h ObjectHasher) OID fails Collision | LengthMismatch {
 		return LengthMismatch{Expected: h.expectedLen, Written: h.written}
 	}
 	match h.sha256State {
-	case option.Some[sha256.Hasher]{Value: h256}:
+	case option.Some[sha256.Hasher]{h256}:
 		rawSha256OID(h256.Digest())
 	case option.None:
 		let digest = sha1dc.Digest(h.sha1State) catch {
 		case sha1dc.CollisionDetected as c:
-			return Collision{Digest: hex.Encode(c.Digest)}
+			return Collision{hex.Encode(c.Digest)}
 		}
 		rawSha1OID(digest)
 	}

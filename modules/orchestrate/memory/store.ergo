@@ -18,7 +18,7 @@ type Store { cell sync.Ref[book] } implements orchestrate.Store
 
 // New returns a fresh empty in-memory orchestrate.Store.
 func New() Store {
-	Store{cell: sync.NewRef(book{state: orchestrate.EmptyState(), log: []orchestrate.StoredEvent{}})}
+	Store{sync.NewRef(book{state: orchestrate.EmptyState(), log: []orchestrate.StoredEvent{}})}
 }
 
 // Execute runs Decide, appends the resulting events, and updates State atomically under sync.Modify.
@@ -26,39 +26,39 @@ func Execute(s Store, env orchestrate.Envelope) orchestrate.ExecuteResult fails 
 	let outcome = sync.Modify(s.cell, func(b book) (execOutcome, book) {
 		let events = orchestrate.Decide(b.state, env) catch {
 		case orchestrate.NotFound as e:
-			return (execRefused{Err: e}, b)
+			return (execRefused{e}, b)
 		case orchestrate.AlreadyExists as e:
-			return (execRefused{Err: e}, b)
+			return (execRefused{e}, b)
 		case orchestrate.InvalidTransition as e:
-			return (execRefused{Err: e}, b)
+			return (execRefused{e}, b)
 		case orchestrate.CommandReused as e:
-			return (execRefused{Err: e}, b)
+			return (execRefused{e}, b)
 		case orchestrate.InvalidInput as e:
-			return (execRefused{Err: e}, b)
+			return (execRefused{e}, b)
 		case orchestrate.Unverified as e:
-			return (execRefused{Err: e}, b)
+			return (execRefused{e}, b)
 		case orchestrate.NotAcceptedHead as e:
-			return (execRefused{Err: e}, b)
+			return (execRefused{e}, b)
 		case orchestrate.LaneHeld as e:
-			return (execRefused{Err: e}, b)
+			return (execRefused{e}, b)
 		case orchestrate.NotOwner as e:
-			return (execRefused{Err: e}, b)
+			return (execRefused{e}, b)
 		case orchestrate.LandingBusy as e:
-			return (execRefused{Err: e}, b)
+			return (execRefused{e}, b)
 		case orchestrate.StaleHead as e:
-			return (execRefused{Err: e}, b)
+			return (execRefused{e}, b)
 		case orchestrate.NoLease as e:
-			return (execRefused{Err: e}, b)
+			return (execRefused{e}, b)
 		}
 		if events.Len() == 0 {
-			return (execOK{Result: orchestrate.ExecuteResult{Seq: b.log.Len(), Events: []orchestrate.Event{}, Duplicate: true}}, b)
+			return (execOK{orchestrate.ExecuteResult{Seq: b.log.Len(), Events: []orchestrate.Event{}, Duplicate: true}}, b)
 		}
 		let mut nextLog = b.log
 		for ev in events {
 			nextLog = nextLog.Append(orchestrate.StoredEvent{Seq: nextLog.Len() + 1, Event: ev})
 		}
 		let nextState = orchestrate.ApplyAll(b.state, events)
-		(execOK{Result: orchestrate.ExecuteResult{Seq: nextLog.Len(), Events: events, Duplicate: false}}, book{state: nextState, log: nextLog})
+		(execOK{orchestrate.ExecuteResult{Seq: nextLog.Len(), Events: events, Duplicate: false}}, book{state: nextState, log: nextLog})
 	})
 	match outcome {
 	case execOK as ok:
@@ -271,7 +271,7 @@ let overMemoryApi = context fails host.Malformed {
 test ServiceHostTelemetryWiring {
 	let bare = orchestrate.NewService(New(), time.NewManual(0))
 	let mut bareStatusUnavail = false
-	let _ = bare.HostStatus(orchestrate.HostStatusInput{Volumes: []string{}}) catch {
+	let _ = bare.HostStatus(orchestrate.HostStatusInput{[]string{}}) catch {
 	case host.Unavailable:
 		bareStatusUnavail = true
 		orchestrate.HostStatusReport{Cores: 0, Load: host.LoadAvg{One: 0.0, Five: 0.0, Fifteen: 0.0, Running: 0, Entities: 0}, Memory: orchestrate.HostMemory{TotalBytes: 0, AvailableBytes: 0, FreeBytes: 0, UsedBytes: 0, TotalGiB: 0.0, AvailableGiB: 0.0, FreeGiB: 0.0, UsedGiB: 0.0}, Volumes: []orchestrate.HostVolume{}}
@@ -298,14 +298,14 @@ test ServiceHostTelemetryWiring {
 		return
 	}
 	let svc = orchestrate.NewServiceWithHost(New(), time.NewManual(0), h)
-	let st = svc.HostStatus(orchestrate.HostStatusInput{Volumes: []string{"/", "/workspaces"}}) catch {
+	let st = svc.HostStatus(orchestrate.HostStatusInput{[]string{"/", "/workspaces"}}) catch {
 	case orchestrate.InvalidInput | host.Malformed | host.Unavailable:
 		assert false
 		return
 	}
 	assert st.Cores == 8 && st.Memory.TotalGiB == 16.0 && st.Volumes.Len() == 2 && st.Volumes[1].Path == "/workspaces"
 
-	let ps = svc.HostProcesses(orchestrate.HostProcessesInput{Comm: json.Present[string]{Value: "ergo"}, PID: json.Absent, Limit: json.Present[int]{Value: 1}}) catch {
+	let ps = svc.HostProcesses(orchestrate.HostProcessesInput{Comm: json.Present[string]{"ergo"}, PID: json.Absent, Limit: json.Present[int]{1}}) catch {
 	case orchestrate.InvalidInput | host.Malformed | host.Unavailable:
 		assert false
 		return

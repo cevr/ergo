@@ -28,7 +28,7 @@ func Env(_ scriptedGit) Map[string, string] { Map[string, string]{} }
 
 func Run(g scriptedGit, c exec.Command) exec.Result fails exec.NotFound {
 	if c.Name != "git" {
-		return exec.NotFound{Name: c.Name}
+		return exec.NotFound{c.Name}
 	}
 	g.seen.Set(g.seen.Get().Append(exec.Key(c)))
 	if c.Args.Len() >= 4 && c.Args[2] == "--no-optional-locks" {
@@ -64,7 +64,7 @@ func Run(g scriptedGit, c exec.Command) exec.Result fails exec.NotFound {
 		case _:
 		}
 	}
-	exec.NotFound{Name: c.Name}
+	exec.NotFound{c.Name}
 }
 
 func Start(g scriptedGit, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound {

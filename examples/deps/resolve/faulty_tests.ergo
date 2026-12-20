@@ -8,7 +8,7 @@ func semverOf(major int, minor int, patch int) semver.Version {
 
 func singlePkgTable() Table {
 	Table{
-		Releases: []Release{
+		[]Release{
 			Release{Name: "app", V: semverOf(1, 1, 0), Needs: []Requirement{}},
 			Release{Name: "app", V: semverOf(1, 0, 0), Needs: []Requirement{}},
 		},
@@ -38,7 +38,7 @@ func runResolveOutcome(root []Requirement) faultResolveOutcome needs Index {
 	case NoVersion, NoPlan, TooHard, Circular:
 		return FaultOther
 	}
-	FaultResolved{Plan: p}
+	FaultResolved{p}
 }
 
 // ResolveHandlesFaultyIndexCleanly wraps resolve.Index in testing.Faulty and

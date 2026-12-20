@@ -69,10 +69,10 @@ func Encode(r Receipt) string { json.Encode(codec(), Scrubbed(r)) }
 func Decode(text string) Receipt fails Unreadable {
 	let r = json.Decode(codec(), text) catch {
 	case _:
-		return Unreadable{Id: ""}
+		return Unreadable{""}
 	}
 	if r.Schema != "bench.v1" {
-		return Unreadable{Id: r.Id}
+		return Unreadable{r.Id}
 	}
 	r
 }
@@ -347,17 +347,17 @@ func find(doc string, id string) span fails NoBlock {
 	let b = begin(id)
 	let at = strings.Index(doc, b)
 	if at < 0 {
-		return NoBlock{Id: id}
+		return NoBlock{id}
 	}
 	let rest = doc[at+b.Len():]
 	let close = strings.Index(rest, " -->\n")
 	if close < 0 {
-		return NoBlock{Id: id}
+		return NoBlock{id}
 	}
 	let body = at + b.Len() + close + 5
 	let e = strings.Index(doc[body:], end(id))
 	if e < 0 {
-		return NoBlock{Id: id}
+		return NoBlock{id}
 	}
 	let mut to = body + e + end(id).Len()
 	if to < doc.Len() && doc[to:to+1] == "\n" {
@@ -372,12 +372,12 @@ func ReadBlock(doc string, id string) Receipt fails NoBlock | Edited | Unreadabl
 	let s = try find(doc, id)
 	let body = doc[s.body:s.upto]
 	if digest(body) != s.sum {
-		return Edited{Id: id}
+		return Edited{id}
 	}
 	let open = strings.Index(body, "```json\n")
 	let close = strings.LastIndex(body, "\n```\n")
 	if open < 0 || close < open+8 {
-		return Unreadable{Id: id}
+		return Unreadable{id}
 	}
 	Decode(body[open+8 : close])
 }
@@ -411,7 +411,7 @@ law BlockRoundTrips() {
 func receiptOf() Receipt needs gen.Draws {
 	let primary = drawSeries()
 	let secondaries = if gen.Bool() { []Series{drawSeries()} } else { []Series{} }
-	let p = Plan{Primary: primary, Secondaries: secondaries, Design: Fixed{Pairs: gen.IntIn(3, 8)}}
+	let p = Plan{Primary: primary, Secondaries: secondaries, Design: Fixed{gen.IntIn(3, 8)}}
 	let m = scriptOf(p)
 	let run = with context { Meter: m } { Judge(p) }
 	let nCases = gen.IntIn(1, 2)
@@ -438,7 +438,7 @@ func Update(doc string, r Receipt) string fails Edited | Unreadable {
 		return doc + (if doc == "" || strings.HasSuffix(doc, "\n") { "" } else { "\n" }) + Markdown(r)
 	}
 	if digest(doc[s.body:s.upto]) != s.sum {
-		return Edited{Id: id}
+		return Edited{id}
 	}
 	doc[:s.from] + Markdown(r) + doc[s.to:]
 }

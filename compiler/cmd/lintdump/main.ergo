@@ -45,7 +45,7 @@ func parseCorpusLine(line string) pkgSpec fails os.Exit {
 	let mut paths = []string{}
 	for item in cols[7:] {
 		match strings.Cut(item, "=") {
-		case option.Some{Value: c}:
+		case option.Some{c}:
 			rels = rels.Append(c.Before)
 			paths = paths.Append(c.After)
 		case option.None:
@@ -207,7 +207,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		for k >= 0 {
 			let uIdx = prog.Units[k]
 			if uIdx < specs.Len() {
-				typedOf[uIdx] = option.Some[load.Typed]{Value: lint.TypedForLint(prog, k)}
+				typedOf[uIdx] = option.Some[load.Typed]{lint.TypedForLint(prog, k)}
 			}
 			k -= 1
 		}

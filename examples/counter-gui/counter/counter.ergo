@@ -60,7 +60,7 @@ type Counter machine[Count, Op] {
 	law BadStepIgnored(v int, by int) {
 		let c = some(v, by)
 		let bad = if by%2 == 0 { 0 - below(by, 50) } else { 101 + below(by, 50) }
-		after(c, StepBy{By: bad}) == c
+		after(c, StepBy{bad}) == c
 	},
 }
 

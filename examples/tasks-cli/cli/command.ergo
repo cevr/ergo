@@ -97,7 +97,7 @@ func buildList(v flag.Values) Cmd fails flag.Failure {
 func buildCreate(v flag.Values) Cmd fails flag.Failure {
 	let title = strings.TrimSpace(strings.Join(flag.Rest(v), " "))
 	if title == "" {
-		return flag.Missing{Name: "title"}
+		return flag.Missing{"title"}
 	}
 	Create{Title: title, Priority: priority(priorityFlag.Get(v)), JSON: jsonFlag.Get(v)}
 }
@@ -114,11 +114,11 @@ func buildClose(v flag.Values) Cmd fails flag.Failure {
 func buildCompletion(v flag.Values) Cmd fails flag.Failure {
 	match shellArg.Text(v) {
 	case "bash":
-		Completion{Shell: Bash}
+		Completion{Bash}
 	case "zsh":
-		Completion{Shell: Zsh}
+		Completion{Zsh}
 	case "fish":
-		Completion{Shell: Fish}
+		Completion{Fish}
 	case _ as other:
 		flag.Invalid{Name: "shell", Text: other, Reason: "not bash, zsh or fish"}
 	}

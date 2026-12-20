@@ -169,7 +169,7 @@ func layerOf[E](f mut Frame[E], r arena.Ref[node[E]]) option.Option[LayerNode[E]
 	}
 	match n.node {
 	case LayerNode[E] as l:
-		option.Some{Value: l}
+		option.Some{l}
 	case _:
 		option.None
 	}
@@ -211,7 +211,7 @@ func stack[E](f mut Frame[E]) []arena.Ref[node[E]] {
 func Layers[E](f mut Frame[E]) []Id[E] {
 	let mut out = []Id[E]{}
 	for r in stack(f) {
-		out = out.Append(Id[E]{ref: r})
+		out = out.Append(Id[E]{r})
 	}
 	out
 }
@@ -293,7 +293,7 @@ func layerGate[E](f mut Frame[E], event Event[E]) option.Option[Handled[E]] {
 		if k.Press.Name == "Escape" && !m.Shift && !m.Ctrl && !m.Alt && !m.Meta {
 			let top = topWith(f, true)
 			if top != arena.Null[node[E]]() {
-				return option.Some{Value: Handled[E]{Signal: dismissOf(f, top), Changed: false, Ops: []Op[E]{}}}
+				return option.Some{Handled[E]{Signal: dismissOf(f, top), Changed: false, Ops: []Op[E]{}}}
 			}
 		}
 		return option.None
@@ -324,7 +324,7 @@ func layerGate[E](f mut Frame[E], event Event[E]) option.Option[Handled[E]] {
 	}
 	let scrim = topWith(f, false)
 	if scrim != arena.Null[node[E]]() && !inLayer(f, scrim, target) {
-		return option.Some{Value: Handled[E]{Signal: option.None, Changed: false, Ops: []Op[E]{}}}
+		return option.Some{Handled[E]{Signal: option.None, Changed: false, Ops: []Op[E]{}}}
 	}
 	option.None
 }
@@ -363,7 +363,7 @@ func anchorFrom[E](m mut Mirror[E], at option.Option[Id[E]], k Key) option.Optio
 			}
 			match anchorFrom[E](m, e.first, k) {
 			case option.Some[Id[E]] as found:
-				return option.Some{Value: found.Value}
+				return option.Some{found.Value}
 			case option.None:
 			}
 			c = e.next

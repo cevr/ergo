@@ -245,10 +245,10 @@ func sdiffDeclChanges(old Tables, new Tables) ([]DeclChange, int) {
 		out = out.Append(c)
 	}
 	for d in removedLeft {
-		out = out.Append(Removed{Decl: d})
+		out = out.Append(Removed{d})
 	}
 	for d in addedLeft {
-		out = out.Append(Added{Decl: d})
+		out = out.Append(Added{d})
 	}
 	(out, work)
 }
@@ -396,7 +396,7 @@ func sdiffPaths(old Tables, new Tables) []string {
 func sdiffPackageAt(t Tables, path string) option.Option[Package] {
 	for p in t.Packages {
 		if p.Path == path {
-			return option.Some[Package]{Value: p}
+			return option.Some[Package]{p}
 		}
 	}
 	option.None

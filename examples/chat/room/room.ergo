@@ -17,7 +17,7 @@ type Signal = Join{Name string} | Leave{Name string} | Say{From string, Text str
 law JoinAppendsOrRefuses(names []string, name string) {
 	let s = roomOf(names)
 	let taken = slices.Contains(Members(s), name)
-	let after = Apply(s, Join{Name: name}) catch {
+	let after = Apply(s, Join{name}) catch {
 	case NameTaken:
 		return taken
 	case NotMember:
@@ -33,7 +33,7 @@ law JoinAppendsOrRefuses(names []string, name string) {
 func roomOf(names []string) State {
 	let mut s = Start()
 	for n in names {
-		s = Apply(s, Join{Name: n}) catch {
+		s = Apply(s, Join{n}) catch {
 		case NameTaken:
 			s
 		case NotMember:
@@ -77,7 +77,7 @@ law LeaveUndoesJoin(names []string, name string) {
 	if slices.Contains(Members(s), name) {
 		return true
 	}
-	let back = Apply(try Apply(s, Join{Name: name}), Leave{Name: name}) catch {
+	let back = Apply(try Apply(s, Join{name}), Leave{name}) catch {
 	case NotMember:
 		return false
 	case NameTaken:
@@ -94,8 +94,8 @@ law ClosedRefusesAll(names []string, name string, text string) {
 	if names.Len() == 0 {
 		return true
 	}
-	let shut = try Apply(roomOf(names), Shut{By: names[0]})
-	for sig in []Signal{Join{Name: name}, Leave{Name: names[0]}, Say{From: names[0], Text: text}, Shut{By: names[0]}} {
+	let shut = try Apply(roomOf(names), Shut{names[0]})
+	for sig in []Signal{Join{name}, Leave{names[0]}, Say{From: names[0], Text: text}, Shut{names[0]}} {
 		let _ = Apply(shut, sig) catch {
 		case RoomClosed:
 			continue
@@ -128,7 +128,7 @@ type NotMember { Name string }
 type RoomClosed {}
 
 // Start is the room before anyone joins: open and empty.
-func Start() State { Open{Members: []string{}} }
+func Start() State { Open{[]string{}} }
 
 // Decide is the events of sig in s at the time now.
 func Decide(s State, sig Signal, now time.Time) []Event fails NameTaken | NotMember | RoomClosed {
@@ -139,18 +139,18 @@ func Decide(s State, sig Signal, now time.Time) []Event fails NameTaken | NotMem
 		match sig {
 		case Join as j:
 			if slices.Contains(o.Members, j.Name) {
-				return NameTaken{Name: j.Name}
+				return NameTaken{j.Name}
 			}
-			[]Event{Joined{Name: j.Name}}
+			[]Event{Joined{j.Name}}
 		case Leave as l:
 			try member(o, l.Name)
-			[]Event{Left{Name: l.Name}}
+			[]Event{Left{l.Name}}
 		case Say as y:
 			try member(o, y.From)
 			[]Event{Said{From: y.From, Text: y.Text, At: now}}
 		case Shut as x:
 			try member(o, x.By)
-			[]Event{Closed{By: x.By}}
+			[]Event{Closed{x.By}}
 		}
 	}
 }
@@ -158,7 +158,7 @@ func Decide(s State, sig Signal, now time.Time) []Event fails NameTaken | NotMem
 // member fails with NotMember unless name is a member of o.
 func member(o Open, name string) fails NotMember {
 	if !slices.Contains(o.Members, name) {
-		return NotMember{Name: name}
+		return NotMember{name}
 	}
 }
 
@@ -170,9 +170,9 @@ func Evolve(s State, e Event) State {
 	case Open as o:
 		match e {
 		case Joined as j:
-			Open{Members: o.Members.Append(j.Name)}
+			Open{o.Members.Append(j.Name)}
 		case Left as l:
-			Open{Members: slices.Filter(o.Members, func(n string) bool { n != l.Name })}
+			Open{slices.Filter(o.Members, func(n string) bool { n != l.Name })}
 		case Said:
 			s
 		case Closed:

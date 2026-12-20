@@ -49,7 +49,7 @@ law WritesStayPrivate(files Map[string, string], path string, t string, inClone 
 	}
 	let (written, other) = if inClone { (to, base) } else { (base, to) }
 	let before = Files(c, other)
-	Write(c, written, path, t) && Files(c, other) == before && Files(c, written).Get(path) == option.Some[string]{Value: t}
+	Write(c, written, path, t) && Files(c, other) == before && Files(c, written).Get(path) == option.Some[string]{t}
 }
 
 // NewCopier is a Cloner that copies each file's block, over an empty disk.
@@ -142,10 +142,10 @@ func Clone(c Cloner, from string, to string) fails work.NotSameVolume | work.Uns
 	case option.Some[Map[string, int]] as t:
 		t.Value
 	case option.None:
-		return work.Missing{Path: from}
+		return work.Missing{from}
 	}
 	if held(d, to) {
-		return work.Exists{Path: to}
+		return work.Exists{to}
 	}
 	// A plain copy writes each file anew, so any volume takes it; only a
 	// clone that shares blocks needs the source's.
@@ -254,7 +254,7 @@ func inner(d Disk, root string) option.Option[Inside] {
 		let folder = strings.TrimPrefix(root, at+"/")
 		for path, _ in tree {
 			if path == folder || strings.HasPrefix(path, folder+"/") {
-				return option.Some[Inside]{Value: Inside{Root: at, Folder: folder}}
+				return option.Some[Inside]{Inside{Root: at, Folder: folder}}
 			}
 		}
 	}
@@ -267,13 +267,13 @@ func Move(c Cloner, from string, to string) fails work.Exists | work.Missing | w
 	case option.Some[Map[string, int]] as t:
 		t.Value
 	case option.None:
-		return work.Missing{Path: from}
+		return work.Missing{from}
 	}
 	if from == to {
 		return
 	}
 	if held(d, to) {
-		return work.Exists{Path: to}
+		return work.Exists{to}
 	}
 	let mut trees = d.trees.Delete(from)
 	trees[to] = tree
@@ -297,10 +297,10 @@ func Place(c Cloner, from string, to string) fails work.NotSameVolume | work.Exi
 	case option.Some[Map[string, int]] as t:
 		t.Value
 	case option.None:
-		return work.Missing{Path: from}
+		return work.Missing{from}
 	}
 	if held(d, to) || inner(d, to) != option.None {
-		return work.Exists{Path: to}
+		return work.Exists{to}
 	}
 	if volumeOf(d, from) != volumeOf(d, to) {
 		return work.NotSameVolume{From: from, To: to}
@@ -330,7 +330,7 @@ func Discard(c Cloner, root string) fails work.Missing | work.CloneFailed {
 		trees[hit.Value.Root] = kept
 		c.disk.Set(Disk{..d, trees: trees})
 	case option.None:
-		return work.Missing{Path: root}
+		return work.Missing{root}
 	}
 }
 
@@ -340,7 +340,7 @@ func Usage(c Cloner, root string) work.Usage fails work.Unsupported | work.Missi
 	case option.Some[Map[string, int]] as t:
 		t.Value
 	case option.None:
-		return work.Missing{Path: root}
+		return work.Missing{root}
 	}
 	let mut seen = Map[int, bool]{}
 	let mut exclusive = 0
@@ -383,7 +383,7 @@ func Entries(c Cloner, root string) int fails work.Missing | work.CloneFailed {
 		case option.Some[Inside] as hit:
 			(maps.GetOr(d.trees, hit.Value.Root, Map[string, int]{}), hit.Value.Folder + "/")
 		case option.None:
-			return work.Missing{Path: root}
+			return work.Missing{root}
 		}
 	}
 	let mut seen = Map[string, bool]{}
@@ -547,7 +547,7 @@ law AdoptRiftKeepsTheTree(parents []int, bad []int) {
 	for c in w.copies {
 		before[c.Path] = Files(w.trees, c.Path)
 	}
-	let o = work.RiftOptions{Registry: option.Some[string]{Value: riftFile}}
+	let o = work.RiftOptions{option.Some[string]{riftFile}}
 	let got = w.tool.AdoptRift(o) catch {
 	case work.Unkept | work.VcsFailed | work.NoBase | work.Locked | work.RiftUnread:
 		return false
@@ -568,7 +568,7 @@ law AdoptRiftKeepsTheTree(parents []int, bad []int) {
 	let mut paths = []string{}
 	for a in got.Adopted {
 		let up = parentOf.Get(a.Path)
-		if up != (option.Some[string]{Value: a.Parent}) || (a.Parent != theBase && !slices.Contains(paths, a.Parent)) {
+		if up != (option.Some[string]{a.Parent}) || (a.Parent != theBase && !slices.Contains(paths, a.Parent)) {
 			return false
 		}
 		paths = paths.Append(a.Path)
@@ -589,7 +589,7 @@ law AdoptRiftKeepsTheTree(parents []int, bad []int) {
 	case work.Unkept | work.VcsFailed | work.NoBase | work.Locked | work.RiftUnread:
 		return false
 	}
-	let report = w.tool.Doctor(work.DoctorOptions{Rift: true, Registry: option.Some[string]{Value: riftFile}, Unguard: false, Fix: false, Here: false, Repair: false}) catch {
+	let report = w.tool.Doctor(work.DoctorOptions{Rift: true, Registry: option.Some[string]{riftFile}, Unguard: false, Fix: false, Here: false, Repair: false}) catch {
 	case work.Unkept | work.VcsFailed | work.BadConfig | work.NoBase | work.Locked | work.RiftUnread:
 		return false
 	}
@@ -626,7 +626,7 @@ func riftWorldOf(parents []int, bad []int) riftWorld fails fstest.BadFixture | w
 	}
 	let disk = fstest.MemoryOf(try fstest.NewFixture(dirs, files))
 	let answer = json.Encode(json.Codec[[]work.RiftCopy]{MaxBytes: 1 << 20, MaxDepth: 8}, rows)
-	let runner = exec.Script{Results: Map[string, exec.Result]{exec.Key(exec.New("sqlite3", []string{"-readonly", "-json", riftFile, work.RiftQuery})): exec.Result{Status: 0, Stdout: answer, Stderr: ""}}}
+	let runner = exec.Script{Map[string, exec.Result]{exec.Key(exec.New("sqlite3", []string{"-readonly", "-json", riftFile, work.RiftQuery})): exec.Result{Status: 0, Stdout: answer, Stderr: ""}}}
 	let lock = NewLock()
 	let registry = NewRegistry()
 	let p = work.Providers{Cloners: []work.Cloner{trees}, Copier: Beside(trees, false), Registry: registry, Lock: lock, Hooks: Recording(lock, ""), Vcs: vcs, Files: MarkedOver(disk, trees), Writes: MarkedOver(disk, trees), Runner: runner, Clock: time.NewManual(1000)}
@@ -718,7 +718,7 @@ law CloneIsTheSource(tree Map[string, string], leave bool, noParent bool) {
 	case work.Unkept:
 		return false
 	}
-	let o = work.CloneOptions{LeaveOut: if leave { []string{"node_modules"} } else { []string{} }}
+	let o = work.CloneOptions{if leave { []string{"node_modules"} } else { []string{} }}
 	let dst = if noParent { "/w/nowhere/one" } else { outRoot + "/one" }
 	let got = w.tool.Clone(theBase, dst, o) catch {
 	case work.Missing as m:
@@ -766,7 +766,7 @@ law CopyIsAnAnswer(tree Map[string, string], across bool, room int) {
 	let before = Files(w.trees, theBase)
 	let roots = Roots(w.trees)
 	let dst = outRoot + "/one"
-	let got = w.tool.Clone(theBase, dst, work.CloneOptions{LeaveOut: []string{}}) catch {
+	let got = w.tool.Clone(theBase, dst, work.CloneOptions{[]string{}}) catch {
 	case work.NoSpace as e:
 		return need > free && e.Path == dst && e.Need == need && e.Free == free && Roots(w.trees) == roots
 	case work.Unsupported | work.Exists | work.Missing | work.CloneFailed | work.BadConfig:

@@ -57,20 +57,20 @@ func Down(v Value) Value {
 	match v {
 	case Boolean as b:
 		if b.Truth {
-			return Integer{N: 1}
+			return Integer{1}
 		}
-		Integer{N: 0}
+		Integer{0}
 	case Dict as d:
 		let mut items = []Value{}
 		for p in d.Pairs {
 			items = items.Append(Down(p.Key))
 			items = items.Append(Down(p.Value))
 		}
-		Array{Items: items}
+		Array{items}
 	case Set as s:
-		Array{Items: downAll(s.Items)}
+		Array{downAll(s.Items)}
 	case Array as a:
-		Array{Items: downAll(a.Items)}
+		Array{downAll(a.Items)}
 	case Simple:
 		v
 	case Fault:

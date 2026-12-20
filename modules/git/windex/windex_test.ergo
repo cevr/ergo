@@ -82,12 +82,12 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	let lsFiles = try oracle.RunGitOkWith(repoDir, []string{"ls-files", "-s", "-z"}, "", pathEnv, 1)
 	let recs = strings.Split(strings.TrimSuffix(lsFiles, "\x00"), "\x00")
 	if recs.Len() != 5 {
-		return oracle.Mismatch{Reason: "git ls-files -s expected 5 entries, got \(recs.Len())"}
+		return oracle.Mismatch{"git ls-files -s expected 5 entries, got \(recs.Len())"}
 	}
 	if !strings.Contains(lsFiles, "100644 "+id1.Hex()+" 0\ta-file\x00") ||
 		!strings.Contains(lsFiles, "100755 "+id3.Hex()+" 0\trun.sh\x00") ||
 		!strings.Contains(lsFiles, "120000 "+idSym.Hex()+" 0\tlink\x00") {
-		return oracle.Mismatch{Reason: "git ls-files -s mismatch: " + lsFiles}
+		return oracle.Mismatch{"git ls-files -s mismatch: " + lsFiles}
 	}
 
 	let gitTreeHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"write-tree"}, "", pathEnv, 2))
@@ -95,14 +95,14 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 		try WriteTree(fmt, entries)
 	}
 	if ergoTreeOid.Hex() != gitTreeHex {
-		return oracle.Mismatch{Reason: "WriteTree OID mismatch: got \(ergoTreeOid.Hex()), want \(gitTreeHex)"}
+		return oracle.Mismatch{"WriteTree OID mismatch: got \(ergoTreeOid.Hex()), want \(gitTreeHex)"}
 	}
 
 	let _ = try oracle.RunGitOkWith(repoDir, []string{"fsck", "--strict", "--full"}, "", pathEnv, 3)
 
 	let statusOut = try oracle.RunGitOkWith(repoDir, []string{"status", "--porcelain=v1", "-z"}, "", pathEnv, 4)
 	if !strings.Contains(statusOut, "A  a-file\x00") || !strings.Contains(statusOut, "A  a/inner.txt\x00") || !strings.Contains(statusOut, "A  run.sh\x00") {
-		return oracle.Mismatch{Reason: "git status did not recognize written index entries: " + statusOut}
+		return oracle.Mismatch{"git status did not recognize written index entries: " + statusOut}
 	}
 
 	let indexBeforeSnap = (try fs.Files.ReadFile(indexPath)).Bytes()
@@ -111,11 +111,11 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 		try BuildSnapshotTree(fmt, entries, []index.Entry{makeIndexEntry("snap.txt", index.ModeRegular, extraId, 14, 0, false, false)}, []string{"a0"})
 	}
 	if snapTreeOid.Equal(ergoTreeOid) {
-		return oracle.Mismatch{Reason: "snapshot tree should differ from base index tree"}
+		return oracle.Mismatch{"snapshot tree should differ from base index tree"}
 	}
 	let indexAfterSnap = (try fs.Files.ReadFile(indexPath)).Bytes()
 	if !slices.Equal(indexBeforeSnap, indexAfterSnap) {
-		return oracle.Mismatch{Reason: "BuildSnapshotTree mutated on-disk .git/index"}
+		return oracle.Mismatch{"BuildSnapshotTree mutated on-disk .git/index"}
 	}
 
 	let unmerged = []index.Entry{makeIndexEntry("bad.txt", index.ModeRegular, id1, f1.Len(), 2, false, false)}
@@ -130,7 +130,7 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 		}
 	}
 	if !sawUnmerged {
-		return oracle.Mismatch{Reason: "WriteTree failed to reject unmerged stage 2 entry"}
+		return oracle.Mismatch{"WriteTree failed to reject unmerged stage 2 entry"}
 	}
 
 	let v3Entries = []index.Entry{
@@ -140,7 +140,7 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	try WriteIndex(fmt, indexPath, v3Entries, locks.Durable)
 	let v3Ls = try oracle.RunGitOkWith(repoDir, []string{"ls-files", "-v", "-z"}, "", pathEnv, 5)
 	if !strings.Contains(v3Ls, "S a-file\x00") {
-		return oracle.Mismatch{Reason: "C git did not recognize v3 SkipWorktree flag: " + v3Ls}
+		return oracle.Mismatch{"C git did not recognize v3 SkipWorktree flag: " + v3Ls}
 	}
 
 	let memLocks = locks.NewMemoryWithFault(Map[string, string]{"idx": "original-bytes"}, locks.EdgeWrite)
@@ -152,9 +152,9 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 		case InvalidPath, DuplicateEntry, InvalidStage, InvalidMode, Collision:
 		}
 	}
-	let wantOrig = option.Some[string]{Value: "original-bytes"}
+	let wantOrig = option.Some[string]{"original-bytes"}
 	if !sawLockFail || memLocks.ReadTarget("idx") != wantOrig || memLocks.LockExists("idx.lock") {
-		return oracle.Mismatch{Reason: "failed WriteIndex mutated target or leaked lock"}
+		return oracle.Mismatch{"failed WriteIndex mutated target or leaked lock"}
 	}
 }
 
@@ -183,7 +183,7 @@ let onOracleWithHost = context needs os.TestAmbient {
 	os.Process:      os.NewTestHost(),
 	oracle.Symlinks: oracle.NewHostSymlinks(fs.NewTestHost()),
 	locks.LockOps:   locks.NewFSLockOps(fs.NewTestHost()),
-	hostBox:         hostWrap{host: fs.NewTestHost()},
+	hostBox:         hostWrap{fs.NewTestHost()},
 }
 
 test WriteIndexAndWriteTreeMatchGit {

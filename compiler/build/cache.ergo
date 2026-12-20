@@ -184,7 +184,7 @@ func LookupModule(root string, sum Summary) option.Option[ModuleEntry] fails Bui
 	Store.Touch(dir, Clock.Now()) catch {
 	case StoreError:
 	}
-	option.Some{Value: entry}
+	option.Some{entry}
 }
 
 // AcquireLease writes an expiring lease file protecting targetKey from cache trimming.
@@ -311,7 +311,7 @@ func GetResult(root string, key string) option.Option[ResultRecord] needs Store 
 	if expected != hdr[1] {
 		return option.None
 	}
-	option.Some{Value: ResultRecord{Key: key, ExitCode: code, Stdout: stdout, Stderr: stderr, Digest: expected}}
+	option.Some{ResultRecord{Key: key, ExitCode: code, Stdout: stdout, Stderr: stderr, Digest: expected}}
 }
 
 // PutWarm caches a workspace WarmRecord under root using cachekey.WarmKey inputs, in the store st.
@@ -357,7 +357,7 @@ func GetWarm(root string, key string) option.Option[WarmRecord] needs Store {
 			keys = keys.Append(lines[i])
 		}
 	}
-	option.Some{Value: WarmRecord{Key: key, PackageKeys: keys, CreatedUnix: ts}}
+	option.Some{WarmRecord{Key: key, PackageKeys: keys, CreatedUnix: ts}}
 }
 
 // PlaceExecutable installs a linked binary from src to dst, preferring hard-linking
@@ -454,7 +454,7 @@ law ModulePublishLookupVerifyLaw(pkg string, body string) {
 			return false
 		}
 		match hit {
-		case option.Some{Value: got}:
+		case option.Some{got}:
 			if got.Key != entry.Key || !VerifyModule(got) {
 				return false
 			}
@@ -498,7 +498,7 @@ test LeaseResultWarmAndPlaceExecutable {
 			return
 		}
 		match GetResult("/cache", rk) {
-		case option.Some{Value: got}:
+		case option.Some{got}:
 			assert got.ExitCode == 0 && got.Stdout == "PASS\n"
 		case option.None:
 			assert false
@@ -511,7 +511,7 @@ test LeaseResultWarmAndPlaceExecutable {
 			return
 		}
 		match GetWarm("/cache", wk) {
-		case option.Some{Value: got}:
+		case option.Some{got}:
 			assert got.PackageKeys == []string{"k1", "k2"}
 		case option.None:
 			assert false

@@ -25,5 +25,5 @@ func twin() stack.Part {
 
 // Sample is the library: two pages.
 func Sample() stack.Library {
-	stack.Library{Pages: [][]stack.Part{[]stack.Part{server(), drive(), node()}, []stack.Part{router(), cache(), twin()}}}
+	stack.Library{[][]stack.Part{[]stack.Part{server(), drive(), node()}, []stack.Part{router(), cache(), twin()}}}
 }

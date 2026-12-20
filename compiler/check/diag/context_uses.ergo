@@ -33,7 +33,7 @@ func ContextUses(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 				continue
 			}
 			let params = match funcParams(c, call.Fun) {
-			case option.Some{Value: l}:
+			case option.Some{l}:
 				l
 			case option.None:
 				continue
@@ -83,13 +83,13 @@ test ContextOnlyLiteralLetIsContext {
 
 func funcParams(c overlapCtx, fun dense.ID[syntax.Node]) option.Option[[]string] {
 	let d = match ovDeclOf(c, fun) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		return option.None
 	}
 	let up = match parentNode(c, d) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		up
 	case option.None:
 		return option.None
@@ -111,7 +111,7 @@ func funcParams(c overlapCtx, fun dense.ID[syntax.Node]) option.Option[[]string]
 			match syntax.ViewOf(q.Tree, syntax.Item(q.Tree, fl.List, i)) {
 			case syntax.Field as field:
 				let t = match dense.Unpack(field.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					syntax.SourceOf(q).Slice(syntax.NodePos(q, t), syntax.NodeEnd(q, t))
 				case option.None:
 					return option.None
@@ -127,25 +127,25 @@ func funcParams(c overlapCtx, fun dense.ID[syntax.Node]) option.Option[[]string]
 	case _:
 		return option.None
 	}
-	option.Some{Value: out}
+	option.Some{out}
 }
 
 func isContext(c overlapCtx, x dense.ID[syntax.Node]) bool {
 	let d = match ovDeclOf(c, x) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		return false
 	}
 	match parentNode(c, d) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		let (q, ux) = nodeOf(c, up)
 		match syntax.ViewOf(q.Tree, ux) {
 		case syntax.ContextDecl:
 			true
 		case syntax.VarSpec as sp:
 			match dense.Unpack(sp.Value) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				syntax.KindOf(q.Tree, v) == syntax.KContextLit && syntax.Len(sp.Names) == 1 && !has(sp.Type)
 			case option.None:
 				false

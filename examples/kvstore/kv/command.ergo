@@ -43,9 +43,9 @@ func Parse(line string) Command fails Unknown | Usage {
 		}
 		Put{Key: key, Value: value}
 	case "get":
-		Get{Key: try one(word, rest)}
+		Get{try one(word, rest)}
 	case "del":
-		Delete{Key: try one(word, rest)}
+		Delete{try one(word, rest)}
 	case "keys":
 		try none(word, rest)
 		Keys
@@ -56,7 +56,7 @@ func Parse(line string) Command fails Unknown | Usage {
 		try none(word, rest)
 		Compact
 	case _:
-		Unknown{Word: word}
+		Unknown{word}
 	}
 }
 
@@ -65,7 +65,7 @@ law KeyCommandsTakeOneWord(key string) {
 	if !isWord(key) {
 		return true
 	}
-	try Parse("get "+key) == Get{Key: key} && try Parse(" del  "+key) == Delete{Key: key}
+	try Parse("get "+key) == Get{key} && try Parse(" del  "+key) == Delete{key}
 }
 
 // ParseReadsEachCommand: every command reads with surrounding spaces and
@@ -85,8 +85,8 @@ law ParseReadsEachCommand(key string, value string, n int) {
 		return true
 	}
 	try Parse(pad+"put "+pad+key+" "+pad+value+pad) == Put{Key: key, Value: value} &&
-		try Parse(pad+"get "+pad+key+pad) == Get{Key: key} &&
-		try Parse(pad+"del "+pad+key+pad) == Delete{Key: key}
+		try Parse(pad+"get "+pad+key+pad) == Get{key} &&
+		try Parse(pad+"del "+pad+key+pad) == Delete{key}
 }
 
 // refusalText is the refusal of line, or the command it reads.

@@ -34,7 +34,7 @@ func View(origin string, p Page) html.Node {
 
 // link is a link to entry e, its title as its text.
 func link(e journal.Entry) html.Node {
-	html.A([]html.Child{html.Href(web.To(Map, Entry{Slug: e.Slug})), html.Text(e.Title)})
+	html.A([]html.Child{html.Href(web.To(Map, Entry{e.Slug})), html.Text(e.Title)})
 }
 
 // layout is a page of the site: its title, a header that links home and

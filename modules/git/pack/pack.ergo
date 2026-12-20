@@ -133,7 +133,7 @@ func Refresh(odb ODB) fails Corrupt | MismatchedPair | IOFailed needs fs.Files {
 			allPairs = allPairs.Append(p)
 		}
 	}
-	odb.catalog.Set(packCatalog{packs: allPairs})
+	odb.catalog.Set(packCatalog{allPairs})
 }
 
 func refreshOnMiss(odb ODB) fails Corrupt | MismatchedPair | IOFailed needs fs.Files {
@@ -148,7 +148,7 @@ func Open(format oid.Format, objectsDir string, alternates []string, limits delt
 		ObjectsDir: filepath.Clean(objectsDir),
 		Alternates: alternates,
 		Limits:     limits,
-		catalog:    sync.NewRef(packCatalog{packs: []PackPair{}}),
+		catalog:    sync.NewRef(packCatalog{[]PackPair{}}),
 	}
 	try Refresh(odb)
 	odb
@@ -177,17 +177,17 @@ func readLooseSingleDir(format oid.Format, dir string, id oid.OID, maxBytes int)
 	case loose.Collision as e:
 		return Collision{OID: e.OID, Digest: e.Digest}
 	case loose.LimitExceeded as e:
-		return LimitExceeded{MaxBytes: e.MaxBytes}
+		return LimitExceeded{e.MaxBytes}
 	case loose.IOFailed as e:
 		return IOFailed{Op: e.Op, Detail: e.Detail}
 	}
-	option.Some[Object]{Value: Object{Kind: obj.Kind, OID: obj.OID, Size: obj.Size, Data: obj.Data}}
+	option.Some[Object]{Object{Kind: obj.Kind, OID: obj.OID, Size: obj.Size, Data: obj.Data}}
 }
 
 func inflatePackedStream(reqOid oid.OID, src []byte, maxBytes int) zlib.Inflated fails Corrupt | LimitExceeded {
 	zlib.InflatePrefix(src, maxBytes) catch {
 	case zlib.LimitExceeded as e:
-		return LimitExceeded{MaxBytes: e.Limit}
+		return LimitExceeded{e.Limit}
 	case zlib.Truncated, zlib.BadHeader, zlib.UnsupportedDict, zlib.BadBlock, zlib.BadDistance, zlib.BadHuffman, zlib.BadChecksum:
 		return Corrupt{OID: reqOid, Why: "invalid packed zlib stream"}
 	}
@@ -207,7 +207,7 @@ func lookupInCatalog(packs []PackPair, id oid.OID) option.Option[(PackPair, uint
 	for p in packs {
 		match p.Index.Lookup(id) {
 		case option.Some[packidx.Entry] as e:
-			return option.Some[(PackPair, uint64)]{Value: (p, e.Value.Offset)}
+			return option.Some[(PackPair, uint64)]{(p, e.Value.Offset)}
 		case option.None:
 		}
 	}
@@ -231,7 +231,7 @@ func materializeAtOffset(odb ODB, packs []PackPair, p PackPair, offset uint64, r
 	match hdr.Kind {
 	case delta.BaseObject as b:
 		if hdr.Size > maxBytes {
-			return LimitExceeded{MaxBytes: maxBytes}
+			return LimitExceeded{maxBytes}
 		}
 		let inf = try inflatePackedStream(reqOid, p.PackData[pos:dataEnd], maxBytes)
 		if inf.Data.Len() != hdr.Size {
@@ -240,7 +240,7 @@ func materializeAtOffset(odb ODB, packs []PackPair, p PackPair, offset uint64, r
 		delta.Materialized{Kind: b.Kind, Data: inf.Data}
 	case delta.OfsDelta:
 		if depth >= odb.Limits.MaxDepth {
-			return DepthExceeded{MaxDepth: odb.Limits.MaxDepth}
+			return DepthExceeded{odb.Limits.MaxDepth}
 		}
 		let (dist, nextPos) = delta.ParseOfsDistance(p.PackData, pos, off) catch {
 		case delta.Truncated, delta.BadOfsDistance:
@@ -254,14 +254,14 @@ func materializeAtOffset(odb ODB, packs []PackPair, p PackPair, offset uint64, r
 		let baseMat = try materializeAtOffset(odb, packs, p, baseOff, reqOid, maxBytes, depth+1)
 		let applied = delta.Apply(baseMat.Data, inf.Data, maxBytes) catch {
 		case delta.LimitExceeded as e:
-			return LimitExceeded{MaxBytes: e.Limit}
+			return LimitExceeded{e.Limit}
 		case delta.Truncated, delta.CorruptDelta, delta.BaseSizeMismatch, delta.TargetSizeMismatch:
 			return Corrupt{OID: reqOid, Why: "failed to apply OFS_DELTA"}
 		}
 		delta.Materialized{Kind: baseMat.Kind, Data: applied}
 	case delta.RefDelta:
 		if depth >= odb.Limits.MaxDepth {
-			return DepthExceeded{MaxDepth: odb.Limits.MaxDepth}
+			return DepthExceeded{odb.Limits.MaxDepth}
 		}
 		if pos+hashLen > dataEnd {
 			return Corrupt{OID: reqOid, Why: "truncated REF_DELTA base OID"}
@@ -277,7 +277,7 @@ func materializeAtOffset(odb ODB, packs []PackPair, p PackPair, offset uint64, r
 		let baseMat = try resolveRefBase(odb, packs, baseOid, reqOid, maxBytes, depth+1)
 		let applied = delta.Apply(baseMat.Data, inf.Data, maxBytes) catch {
 		case delta.LimitExceeded as e:
-			return LimitExceeded{MaxBytes: e.Limit}
+			return LimitExceeded{e.Limit}
 		case delta.Truncated, delta.CorruptDelta, delta.BaseSizeMismatch, delta.TargetSizeMismatch:
 			return Corrupt{OID: reqOid, Why: "failed to apply REF_DELTA"}
 		}
@@ -325,12 +325,12 @@ func statAtOffset(odb ODB, packs []PackPair, p PackPair, offset uint64, reqOid o
 	match hdr.Kind {
 	case delta.BaseObject as b:
 		if hdr.Size > maxBytes {
-			return LimitExceeded{MaxBytes: maxBytes}
+			return LimitExceeded{maxBytes}
 		}
 		Header{Kind: b.Kind, Size: hdr.Size}
 	case delta.OfsDelta:
 		if depth >= odb.Limits.MaxDepth {
-			return DepthExceeded{MaxDepth: odb.Limits.MaxDepth}
+			return DepthExceeded{odb.Limits.MaxDepth}
 		}
 		let (dist, nextPos) = delta.ParseOfsDistance(p.PackData, pos, off) catch {
 		case delta.Truncated, delta.BadOfsDistance:
@@ -342,14 +342,14 @@ func statAtOffset(odb ODB, packs []PackPair, p PackPair, offset uint64, reqOid o
 			return Corrupt{OID: reqOid, Why: "corrupt OFS_DELTA header"}
 		}
 		if targetSize > maxBytes {
-			return LimitExceeded{MaxBytes: maxBytes}
+			return LimitExceeded{maxBytes}
 		}
 		let baseOff = uint64(off) - dist
 		let baseHdr = try statAtOffset(odb, packs, p, baseOff, reqOid, maxBytes, depth+1)
 		Header{Kind: baseHdr.Kind, Size: targetSize}
 	case delta.RefDelta:
 		if depth >= odb.Limits.MaxDepth {
-			return DepthExceeded{MaxDepth: odb.Limits.MaxDepth}
+			return DepthExceeded{odb.Limits.MaxDepth}
 		}
 		if pos+hashLen > dataEnd {
 			return Corrupt{OID: reqOid, Why: "truncated REF_DELTA base OID"}
@@ -364,7 +364,7 @@ func statAtOffset(odb ODB, packs []PackPair, p PackPair, offset uint64, reqOid o
 			return Corrupt{OID: reqOid, Why: "corrupt REF_DELTA header"}
 		}
 		if targetSize > maxBytes {
-			return LimitExceeded{MaxBytes: maxBytes}
+			return LimitExceeded{maxBytes}
 		}
 		let baseHdr = try statRefBase(odb, packs, baseOid, reqOid, maxBytes, depth+1)
 		Header{Kind: baseHdr.Kind, Size: targetSize}
@@ -408,7 +408,7 @@ func readFromPack(odb ODB, packs []PackPair, p PackPair, offset uint64, id oid.O
 func findPackByPath(packs []PackPair, cleanPath string) option.Option[PackPair] {
 	for p in packs {
 		if filepath.Clean(p.PackPath) == cleanPath {
-			return option.Some[PackPair]{Value: p}
+			return option.Some[PackPair]{p}
 		}
 	}
 	option.None
@@ -431,7 +431,7 @@ func ReadPackOffset(odb ODB, packFilePath string, offset uint64, id oid.OID, max
 	case option.Some[PackPair] as p:
 		return try readFromPack(odb, freshPacks, p.Value, offset, id, maxBytes)
 	case option.None:
-		return Missing{OID: id}
+		return Missing{id}
 	}
 }
 
@@ -470,7 +470,7 @@ func ReadObject(odb ODB, id oid.OID, maxBytes int) Object fails Missing | Corrup
 		let (p, off) = loc.Value
 		return try readFromPack(odb, freshPacks, p, off, id, maxBytes)
 	case option.None:
-		return Missing{OID: id}
+		return Missing{id}
 	}
 }
 
@@ -507,7 +507,7 @@ func StatObject(odb ODB, id oid.OID, maxBytes int) Header fails Missing | Corrup
 		let (p, off) = loc.Value
 		return try statAtOffset(odb, freshPacks, p, off, id, maxBytes, 0)
 	case option.None:
-		return Missing{OID: id}
+		return Missing{id}
 	}
 }
 

@@ -174,7 +174,7 @@ func bound(o stdjson.Object, key string, path string) option.Option[float64] fai
 	case option.Some[stdjson.Value] as v:
 		match v.Value {
 		case stdjson.Num as n:
-			option.Some[float64]{Value: valueOf(json.Spelling(n))}
+			option.Some[float64]{valueOf(json.Spelling(n))}
 		case _:
 			BadSchema{Path: Member(path, key), Reason: "want a number"}
 		}
@@ -188,7 +188,7 @@ func bound(o stdjson.Object, key string, path string) option.Option[float64] fai
 func ToJSON(s Schema) stdjson.Value {
 	match s {
 	case Anything:
-		stdjson.Boolean{Value: true}
+		stdjson.Boolean{true}
 	case IsNull:
 		typeOnly("null")
 	case IsBool:
@@ -201,7 +201,7 @@ func ToJSON(s Schema) stdjson.Value {
 		if str.MinLength > 0 {
 			ms = ms.Append(stdjson.Member{Key: "minLength", Value: stdjson.IntNumber(int64(str.MinLength))})
 		}
-		stdjson.Object{Members: ms}
+		stdjson.Object{ms}
 	case IsNumber as n:
 		let mut ms = []stdjson.Member{kindMember(if n.Integer { "integer" } else { "number" })}
 		match n.Min {
@@ -214,7 +214,7 @@ func ToJSON(s Schema) stdjson.Value {
 			ms = ms.Append(stdjson.Member{Key: "maximum", Value: numberOf(max.Value)})
 		case option.None:
 		}
-		stdjson.Object{Members: ms}
+		stdjson.Object{ms}
 	case IsArray as a:
 		let mut ms = []stdjson.Member{kindMember("array")}
 		match a.Items {
@@ -225,7 +225,7 @@ func ToJSON(s Schema) stdjson.Value {
 		if a.MinItems > 0 {
 			ms = ms.Append(stdjson.Member{Key: "minItems", Value: stdjson.IntNumber(int64(a.MinItems))})
 		}
-		stdjson.Object{Members: ms}
+		stdjson.Object{ms}
 	case IsObject as o:
 		let mut ms = []stdjson.Member{kindMember("object")}
 		if o.Props.Len() > 0 {
@@ -233,15 +233,15 @@ func ToJSON(s Schema) stdjson.Value {
 			for p in o.Props {
 				ps = ps.Append(stdjson.Member{Key: p.Name, Value: ToJSON(p.S)})
 			}
-			ms = ms.Append(stdjson.Member{Key: "properties", Value: stdjson.Object{Members: ps}})
+			ms = ms.Append(stdjson.Member{Key: "properties", Value: stdjson.Object{ps}})
 		}
 		if o.Required.Len() > 0 {
 			ms = ms.Append(stdjson.Member{Key: "required", Value: textArray(o.Required)})
 		}
 		if o.Closed {
-			ms = ms.Append(stdjson.Member{Key: "additionalProperties", Value: stdjson.Boolean{Value: false}})
+			ms = ms.Append(stdjson.Member{Key: "additionalProperties", Value: stdjson.Boolean{false}})
 		}
-		stdjson.Object{Members: ms}
+		stdjson.Object{ms}
 	}
 }
 
@@ -249,7 +249,7 @@ func ToJSON(s Schema) stdjson.Value {
 // read back as written.
 law BoundsRoundTrip(min float64, n int) {
 	let count = if n < 0 { -(n + 1) } else { n }
-	let s = IsArray{Items: IsNumber{Integer: false, Min: option.Some[float64]{Value: min}, Max: option.None}, MinItems: count}
+	let s = IsArray{Items: IsNumber{Integer: false, Min: option.Some[float64]{min}, Max: option.None}, MinItems: count}
 	try FromJSON(ToJSON(s)) == s
 }
 
@@ -260,19 +260,19 @@ func numberOf(f float64) stdjson.Value {
 	let text = formatFloat(f)
 	let n = stdjson.ParseNum(text) catch {
 	case stdjson.Malformed:
-		return stdjson.Str{Value: text}
+		return stdjson.Str{text}
 	}
 	n
 }
 
-func kindMember(kind string) stdjson.Member { stdjson.Member{Key: "type", Value: stdjson.Str{Value: kind}} }
+func kindMember(kind string) stdjson.Member { stdjson.Member{Key: "type", Value: stdjson.Str{kind}} }
 
-func typeOnly(kind string) stdjson.Value { stdjson.Object{Members: []stdjson.Member{kindMember(kind)}} }
+func typeOnly(kind string) stdjson.Value { stdjson.Object{[]stdjson.Member{kindMember(kind)}} }
 
 func textArray(xs []string) stdjson.Value {
 	let mut items = []stdjson.Value{}
 	for x in xs {
-		items = items.Append(stdjson.Str{Value: x})
+		items = items.Append(stdjson.Str{x})
 	}
-	stdjson.Array{Items: items}
+	stdjson.Array{items}
 }

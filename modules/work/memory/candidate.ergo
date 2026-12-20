@@ -56,12 +56,12 @@ func Run(d Driver, c exec.Command) exec.Result fails exec.NotFound | exec.Denied
 		}
 		return exec.Result{Status: 0, Stdout: if strings.Contains(text, "BAD") { file + "\n" } else { "" }, Stderr: ""}
 	}
-	exec.NotFound{Name: c.Name}
+	exec.NotFound{c.Name}
 }
 
 func Start(d Driver, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
 	let r = try d.Run(c)
-	try exec.Script{Results: Map[string, exec.Result]{exec.Key(c): r}}.Start(c, s)
+	try exec.Script{Map[string, exec.Result]{exec.Key(c): r}}.Start(c, s)
 }
 
 // unquoted is a word quoted for sh (with no quote inside) bare.
@@ -95,7 +95,7 @@ law CandidateNeverWorseThanGit(base string, ours string, theirs string, same int
 	let d = NewDriver(disk, text, status, if pinned { "1.0" } else { "0.9" })
 	let tool = configuredTool(d, disk, files)
 	let mut conflicted = false
-	let _ = tool.MergeFile("auto", theBase+"/m/b.go", theBase+"/m/o.go", theBase+"/m/t.go", work.MergeFileOptions{Path: option.Some[string]{Value: "f.go"}}) catch {
+	let _ = tool.MergeFile("auto", theBase+"/m/b.go", theBase+"/m/o.go", theBase+"/m/t.go", work.MergeFileOptions{option.Some[string]{"f.go"}}) catch {
 	case work.MergeConflict:
 		conflicted = true
 		work.FileMerged{Path: "", Class: "", Regenerate: false}

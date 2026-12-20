@@ -71,9 +71,9 @@ func ImportPathOf(absDir string) string fails GenError needs fs.Files {
 		case fs.NotFound:
 			""
 		case fs.Denied:
-			return GenError{Reason: "cannot read " + modFile + ": permission denied"}
+			return GenError{"cannot read " + modFile + ": permission denied"}
 		case fs.Failed as e:
-			return GenError{Reason: "cannot read " + modFile + ": " + e.Reason}
+			return GenError{"cannot read " + modFile + ": " + e.Reason}
 		}
 		let stOk = if text != "" {
 			true
@@ -93,20 +93,20 @@ func ImportPathOf(absDir string) string fails GenError needs fs.Files {
 				}
 			}
 			if module == "" {
-				return GenError{Reason: modFile + " has no module line"}
+				return GenError{modFile + " has no module line"}
 			}
 			let rel = filepath.Rel(root, clean) catch {
 			case filepath.NotRelative:
-				return GenError{Reason: clean + " is outside " + root}
+				return GenError{clean + " is outside " + root}
 			}
 			if rel == "." || rel == "" {
-				return GenError{Reason: clean + " is the module's root; ergo gen reads a package folder inside a module"}
+				return GenError{clean + " is the module's root; ergo gen reads a package folder inside a module"}
 			}
 			return module + "/" + strings.ReplaceAll(rel, "\\", "/")
 		}
 		let up = filepath.Dir(root)
 		if up == root {
-			return GenError{Reason: clean + " is in no module (no ergo.mod above it)"}
+			return GenError{clean + " is in no module (no ergo.mod above it)"}
 		}
 		root = up
 	}
@@ -184,7 +184,7 @@ func buildStdUnit(stdDir string, pkgPath string) option.Option[(load.Unit, strin
 		paths = paths.Append(full)
 	}
 	let tab = load.TablesOf("", "@pkg "+LastElem(pkgPath)+" "+pkgPath+" 1\n")
-	option.Some[(load.Unit, string)]{Value: (load.Unit{Tab: tab, Files: bFiles, Paths: paths, Path: pkgPath, Dir: dir}, dir)}
+	option.Some[(load.Unit, string)]{(load.Unit{Tab: tab, Files: bFiles, Paths: paths, Path: pkgPath, Dir: dir}, dir)}
 }
 
 func resolveImportDir(imp string, fromDir string, rootMod option.Option[load.Module], stdDir string) string needs fs.Files {
@@ -398,13 +398,13 @@ func LoadDirProgram(dir string, stdDir string) LoadedProgram fails GenError need
 		let (files, filePaths, ok) = readPkgDirFiles(curDir)
 		if !ok {
 			if curPath == pkgPath {
-				return GenError{Reason: absDir + ": no .ergo files found"}
+				return GenError{absDir + ": no .ergo files found"}
 			}
 			continue
 		}
 		for f in files {
 			if f.Parsed.Failed {
-				return GenError{Reason: dir + " does not check; run ergo check " + dir}
+				return GenError{dir + " does not check; run ergo check " + dir}
 			}
 		}
 		for imp in bind.Imports(files) {
@@ -434,7 +434,7 @@ func LoadDirProgram(dir string, stdDir string) LoadedProgram fails GenError need
 	}
 
 	if rootIdx == NoIndex() {
-		return GenError{Reason: dir + " does not check; run ergo check " + dir}
+		return GenError{dir + " does not check; run ergo check " + dir}
 	}
 	let prog = load.LoadAll(units, []types.Iface{}, 1)
 	let mut finalRoot = NoIndex()
@@ -455,7 +455,7 @@ func LoadDirProgram(dir string, stdDir string) LoadedProgram fails GenError need
 		}
 	}
 	if finalRoot == NoIndex() {
-		return GenError{Reason: dir + " does not check; run ergo check " + dir}
+		return GenError{dir + " does not check; run ergo check " + dir}
 	}
 	LoadedProgram{
 		RootIndex:  finalRoot,
@@ -493,7 +493,7 @@ func isRefinedType(lp mut LoadedProgram, ui int, name string) bool {
 			match rf.R {
 			case option.Some:
 				let p = dep.K.Parsed[rf.File]
-				lp.RefEntries = lp.RefEntries.Append(RefinedEntry{Name: types.NameText(p, rf.Name)})
+				lp.RefEntries = lp.RefEntries.Append(RefinedEntry{types.NameText(p, rf.Name)})
 				cnt = cnt + uint32(1)
 			case option.None:
 			}
@@ -542,7 +542,7 @@ func findDeclInUnit(u expr.Dep, typeName string) option.Option[declLookup] {
 			}
 			let td = syntax.TypeDeclOf(p.Tree, d)
 			if types.NameText(p, td.Name) == typeName {
-				return option.Some[declLookup]{Value: declLookup{file: f, node: d, td: td}}
+				return option.Some[declLookup]{declLookup{file: f, node: d, td: td}}
 			}
 		}
 	}
@@ -567,7 +567,7 @@ func findVariantDeclInUnit(u expr.Dep, typeName string) option.Option[variantLoo
 			}
 			let td = syntax.TypeDeclOf(p.Tree, d)
 			match dense.Unpack(td.Spec) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				match syntax.ViewOf(p.Tree, sp) {
 				case syntax.InterfaceType as it:
 					for j in 0..syntax.Len(it.Members) {
@@ -575,7 +575,7 @@ func findVariantDeclInUnit(u expr.Dep, typeName string) option.Option[variantLoo
 						match syntax.ViewOf(p.Tree, m) {
 						case syntax.VariantSpec as vs:
 							if types.NameText(p, vs.Name) == typeName {
-								return option.Some[variantLookup]{Value: variantLookup{file: f, td: td, vs: vs}}
+								return option.Some[variantLookup]{variantLookup{file: f, td: td, vs: vs}}
 							}
 						case _:
 						}
@@ -599,7 +599,7 @@ func nodeListItems(p syntax.Parsed, l syntax.List) []dense.ID[syntax.Node] {
 
 func wireFormResultName(p syntax.Parsed, ft syntax.FuncType) uint8 {
 	match dense.Unpack(ft.Results) {
-	case option.Some{Value: rs}:
+	case option.Some{rs}:
 		if syntax.KindOf(p.Tree, rs) != syntax.KFieldList {
 			return WireDefault
 		}
@@ -612,7 +612,7 @@ func wireFormResultName(p syntax.Parsed, ft syntax.FuncType) uint8 {
 			return WireDefault
 		}
 		match dense.Unpack(syntax.FieldOf(p.Tree, f0).Type) {
-		case option.Some{Value: res}:
+		case option.Some{res}:
 			let mut nm = ""
 			match syntax.ViewOf(p.Tree, res) {
 			case syntax.SelectorExpr as se:
@@ -665,7 +665,7 @@ func detectWireForm(u expr.Dep, typeName string) uint8 {
 			}
 			let pf = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, pl, 0))
 			match dense.Unpack(pf.Type) {
-			case option.Some{Value: pt}:
+			case option.Some{pt}:
 				let mut pName = ""
 				match syntax.ViewOf(p.Tree, pt) {
 				case syntax.Name:
@@ -855,7 +855,7 @@ func collectStructFields(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTabl
 		}
 		let fd = syntax.FieldOf(p.Tree, fn)
 		let ftNode = match dense.Unpack(fd.Type) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			n
 		case option.None:
 			continue
@@ -872,13 +872,13 @@ func collectStructFields(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTabl
 				}
 				let incUnit = lp.Deps[incUi]
 				match findDeclInUnit(incUnit, incName) {
-				case option.Some{Value: incLook}:
+				case option.Some{incLook}:
 					match dense.Unpack(incLook.td.Spec) {
-					case option.Some{Value: incSp}:
+					case option.Some{incSp}:
 						match syntax.ViewOf(incUnit.K.Parsed[incLook.file].Tree, incSp) {
 						case syntax.StructType as incST:
 							let incPNames = match dense.Unpack(incLook.td.TypeParams) {
-							case option.Some{Value: tpNode}:
+							case option.Some{tpNode}:
 								types.BracketNames(incUnit.K.Parsed[incLook.file], tpNode)
 							case option.None:
 								[]string{}
@@ -905,9 +905,9 @@ func collectStructFields(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTabl
 			""
 		}
 		match dense.Unpack(fd.Key) {
-		case option.Some{Value: kn}:
+		case option.Some{kn}:
 			match UnquoteFieldKey(nodeText(p, kn)) {
-			case option.Some{Value: k}:
+			case option.Some{k}:
 				explicitKey = k
 				hasTag = true
 			case option.None:
@@ -991,7 +991,7 @@ func LowerType(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ui int,
 func lowerBasic(tp mut TypePool, ord int) uint32 {
 	let nm = types.BasicName(ord)
 	match tp.ByPrint.Get(nm) {
-	case option.Some{Value: existing}:
+	case option.Some{existing}:
 		return existing
 	case option.None:
 	}
@@ -1021,7 +1021,7 @@ func LowerTypeSubst(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ui
 		let elem = LowerTypeSubst(lp, tp, ft, ui, ops[0], paramIDs)
 		let pText = "[]" + tp.PrintText[elem]
 		match tp.ByPrint.Get(pText) {
-		case option.Some{Value: existing}:
+		case option.Some{existing}:
 			return existing
 		case option.None:
 		}
@@ -1039,7 +1039,7 @@ func LowerTypeSubst(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ui
 		let elem = LowerTypeSubst(lp, tp, ft, ui, ops[1], paramIDs)
 		let pText = "[" + strconv.Itoa(ln) + "]" + tp.PrintText[elem]
 		match tp.ByPrint.Get(pText) {
-		case option.Some{Value: existing}:
+		case option.Some{existing}:
 			return existing
 		case option.None:
 		}
@@ -1058,7 +1058,7 @@ func LowerTypeSubst(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ui
 		let vt = LowerTypeSubst(lp, tp, ft, ui, ops[1], paramIDs)
 		let pText = "Map[" + tp.PrintText[kt] + ", " + tp.PrintText[vt] + "]"
 		match tp.ByPrint.Get(pText) {
-		case option.Some{Value: existing}:
+		case option.Some{existing}:
 			return existing
 		case option.None:
 		}
@@ -1084,7 +1084,7 @@ func LowerTypeSubst(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ui
 		}
 		let pText = "(" + strings.Join(printParts, ", ") + ")"
 		match tp.ByPrint.Get(pText) {
-		case option.Some{Value: existing}:
+		case option.Some{existing}:
 			return existing
 		case option.None:
 		}
@@ -1105,7 +1105,7 @@ func LowerTypeSubst(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ui
 	if !foundOwner {
 		let invalidText = types.Text(u.S, types.Names{Params: []string{}, Foreign: u.K.Foreign, Pkg: LastElem(u.Path), Deps: u.K.Ifaces}, t)
 		match tp.ByPrint.Get(invalidText) {
-		case option.Some{Value: existing}:
+		case option.Some{existing}:
 			return existing
 		case option.None:
 		}
@@ -1149,7 +1149,7 @@ func lowerNamedInstance(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable
 	let pText = printPrefix + typeName + suffixPrint
 	let fullKey = ownerPath + "::" + typeName + suffixPrint
 	match tp.ByPrint.Get(fullKey) {
-	case option.Some{Value: existing}:
+	case option.Some{existing}:
 		return existing
 	case option.None:
 	}
@@ -1176,7 +1176,7 @@ func lowerNamedInstance(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable
 
 	if argIDs.Len() == 0 {
 		match store.Lookup(ownerDep.S, typeName) {
-		case option.Some{Value: declID}:
+		case option.Some{declID}:
 			let localKey = store.TNamed(&lp.Deps[ownerUi].S, declID)
 			let (bnFn, bnBaseKey, bnBaseText, hasBN) = detectByNamePair(*lp, ownerUi, typeName, localKey)
 			if hasBN {
@@ -1196,11 +1196,11 @@ func lowerNamedInstance(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable
 	}
 
 	let (df, td) = match findDeclInUnit(ownerDep, typeName) {
-	case option.Some{Value: dl}:
+	case option.Some{dl}:
 		(dl.file, dl.td)
 	case option.None:
 		let vLook = match findVariantDeclInUnit(ownerDep, typeName) {
-		case option.Some{Value: vl}:
+		case option.Some{vl}:
 			vl
 		case option.None:
 			tp.Kind[id] = TypeInvalid
@@ -1213,7 +1213,7 @@ func lowerNamedInstance(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable
 		let mut vParams = []string{}
 		let mut filteredArgIDs = []uint32{}
 		match dense.Unpack(vtd.TypeParams) {
-		case option.Some{Value: vtp}:
+		case option.Some{vtp}:
 			let allParams = types.BracketNames(ownerDep.K.Parsed[vf], vtp)
 			for pi, pn in allParams {
 				if variantMentions(ownerDep.K.Parsed[vf], vs.Fields, pn) {
@@ -1226,7 +1226,7 @@ func lowerNamedInstance(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable
 		case option.None:
 		}
 		let vp = ownerDep.K.Parsed[vf]
-		let st = syntax.StructType{Fields: vs.Fields}
+		let st = syntax.StructType{vs.Fields}
 		let fields = collectStructFields(lp, tp, ft, ownerUi, st, vp, vParams, filteredArgIDs, []string{})
 		let mut fieldTypeIDs = []uint32{}
 		for f in fields {
@@ -1260,13 +1260,13 @@ func lowerNamedInstance(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable
 		tp.Doc[id] = docTextOfComments(syntax.SourceOf(dp)[syntax.GroupPos(dp, td.Doc):syntax.GroupEnd(dp, td.Doc)])
 	}
 	let pNames = match dense.Unpack(td.TypeParams) {
-	case option.Some{Value: tpNode}:
+	case option.Some{tpNode}:
 		types.BracketNames(dp, tpNode)
 	case option.None:
 		[]string{}
 	}
 	match dense.Unpack(td.Spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(dp.Tree, sp) {
 		case syntax.StructType as st:
 			let fields = collectStructFields(lp, tp, ft, ownerUi, st, dp, pNames, argIDs, []string{lp.UnitPaths[ownerUi] + "::" + typeName})
@@ -1537,11 +1537,11 @@ func wireKeyCheck(tp TypePool, ft FieldTable, tid uint32, tagged bool, visited m
 			let fk = ft.WireKey[i]
 			let fn = ft.Name[i]
 			if tagged && fk == "_tag" {
-				return GenError{Reason: tp.PrintText[idx] + " has the field " + fn + " with the wire key \"_tag\", reserved for a union tag"}
+				return GenError{tp.PrintText[idx] + " has the field " + fn + " with the wire key \"_tag\", reserved for a union tag"}
 			}
 			for j in 0..seenKeys.Len() {
 				if seenKeys[j] == fk {
-					return GenError{Reason: tp.PrintText[idx] + " has the fields " + seenFields[j] + " and " + fn + ", which share the wire key " + strconv.Quote(fk) + "; rename one"}
+					return GenError{tp.PrintText[idx] + " has the fields " + seenFields[j] + " and " + fn + ", which share the wire key " + strconv.Quote(fk) + "; rename one"}
 				}
 			}
 			seenKeys = seenKeys.Append(fk)
@@ -1663,7 +1663,7 @@ func visitReachType(tp mut TypePool, ft FieldTable, tid uint32, contractPath str
 	}
 	tp.WideComputed[tid] = true
 	if !isWireAllowed(*tp, tid) {
-		return GenError{Reason: "the type " + tp.PrintText[tid] + " has no wire form an RPC contract can carry"}
+		return GenError{"the type " + tp.PrintText[tid] + " has no wire form an RPC contract can carry"}
 	}
 	if tp.IsByName[tid] && tp.ByNameBase[tid] != NoIndex() {
 		try visitReachType(tp, ft, tp.ByNameBase[tid], contractPath, impPaths, impNames, descKeys, descTexts)
@@ -1770,7 +1770,7 @@ func docTextOfComments(raw string) string {
 func opDocFromSyntax(lp LoadedProgram, rootUi int, opTypeName string, methodName string, seen []string) (string, []string, bool) {
 	let u = lp.Deps[rootUi]
 	let look = match findDeclInUnit(u, opTypeName) {
-	case option.Some{Value: dl}:
+	case option.Some{dl}:
 		dl
 	case option.None:
 		return ("", []string{}, false)
@@ -1780,7 +1780,7 @@ func opDocFromSyntax(lp LoadedProgram, rootUi int, opTypeName string, methodName
 	let dp = u.K.Parsed[df]
 	let mut includes = []dense.ID[syntax.Node]{}
 	match dense.Unpack(td.Spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(dp.Tree, sp) {
 		case syntax.InterfaceType as it:
 			for m in nodeListItems(dp, it.Members) {
@@ -1788,7 +1788,7 @@ func opDocFromSyntax(lp LoadedProgram, rootUi int, opTypeName string, methodName
 				case syntax.Field as fd:
 					if fd.Dots >= 0 {
 						match dense.Unpack(fd.Type) {
-						case option.Some{Value: ftNode}:
+						case option.Some{ftNode}:
 							includes = includes.Append(ftNode)
 						case option.None:
 						}
@@ -1801,7 +1801,7 @@ func opDocFromSyntax(lp LoadedProgram, rootUi int, opTypeName string, methodName
 						}
 						let mut pNames = []string{}
 						match dense.Unpack(fd.Type) {
-						case option.Some{Value: ftNode}:
+						case option.Some{ftNode}:
 							if syntax.KindOf(dp.Tree, ftNode) == syntax.KFuncType {
 								let ft = syntax.FuncTypeOf(dp.Tree, ftNode)
 								if syntax.KindOf(dp.Tree, ft.Params) == syntax.KFieldList {
@@ -1874,13 +1874,13 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 	let rootIdx = int(lp.RootIndex)
 	let root = lp.Deps[rootIdx]
 	let td = match findDeclInUnit(root, opName) {
-	case option.Some{Value: dl}:
+	case option.Some{dl}:
 		dl.td
 	case option.None:
-		return GenError{Reason: "package " + lp.PkgPath + " declares no type " + opName}
+		return GenError{"package " + lp.PkgPath + " declares no type " + opName}
 	}
 	if dense.Unpack(td.TypeParams) != option.None {
-		return GenError{Reason: opName + " is generic; an RPC contract names its types"}
+		return GenError{opName + " is generic; an RPC contract names its types"}
 	}
 	let mut roleIdx = -1
 	for i, r in root.K.Roles {
@@ -1890,11 +1890,11 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 		}
 	}
 	if roleIdx < 0 {
-		return GenError{Reason: opName + " is not an operation type with operations"}
+		return GenError{opName + " is not an operation type with operations"}
 	}
 	let role = root.K.Roles[roleIdx]
 	if role.Members.Len() == 0 {
-		return GenError{Reason: opName + " is not an operation type with operations"}
+		return GenError{opName + " is not an operation type with operations"}
 	}
 
 	let sid = AddSpec(st, lp.PkgPath, LastElem(lp.PkgPath), opName)
@@ -1905,10 +1905,10 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 
 	for m in role.Members {
 		if !Exported(m.Name) {
-			return GenError{Reason: opName + "." + m.Name + " is unexported; an RPC operation is exported"}
+			return GenError{opName + "." + m.Name + " is unexported; an RPC operation is exported"}
 		}
 		if m.Own.Len() > 0 {
-			return GenError{Reason: opName + "." + m.Name + " is generic; an RPC operation has no type parameters"}
+			return GenError{opName + "." + m.Name + " is generic; an RPC operation has no type parameters"}
 		}
 		let (doc, pNames, _) = opDocFromSyntax(*lp, rootIdx, opName, m.Name, []string{lp.PkgPath + "." + opName})
 		let sigOps = store.OperandsOf(root.S, m.Sig)
@@ -1918,7 +1918,7 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 		let usesRow = store.OperandsOf(root.S, sigOps[np+2])
 		if usesRow.Len() > 0 {
 			let usesText = types.RowText(root.S, types.Names{Params: []string{}, Foreign: root.K.Foreign, Pkg: LastElem(root.Path), Deps: root.K.Ifaces}, usesRow)
-			return GenError{Reason: opName + "." + m.Name + " needs " + usesText + "; an RPC operation needs nothing"}
+			return GenError{opName + "." + m.Name + " needs " + usesText + "; an RPC operation needs nothing"}
 		}
 		let oid = AddOp(ot, sid, m.Name, Kebab(m.Name), doc)
 		let mut paramTypeIDs = []uint32{}
@@ -1926,7 +1926,7 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 		for pi in 0..np {
 			let pName = if pi < pNames.Len() { pNames[pi] } else { "" }
 			if pName == "" || pName == "_" || pName[0] < 'a' || pName[0] > 'z' {
-				return GenError{Reason: opName + "." + m.Name + ": parameter " + strconv.Itoa(pi+1) + " needs a name that starts with a lower-case letter; it is the payload's key"}
+				return GenError{opName + "." + m.Name + ": parameter " + strconv.Itoa(pi+1) + " needs a name that starts with a lower-case letter; it is the payload's key"}
 			}
 			let ptid = LowerType(lp, tp, ft, rootIdx, sigOps[pi])
 			let mut vis = []bool{}
@@ -1956,7 +1956,7 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 				let _ = try wireKeyCheck(*tp, *ft, rtid, false, &vis)
 				ot.ResultType[oid] = rtid
 			} else if rs.Len() > 1 {
-				return GenError{Reason: opName + "." + m.Name + " has " + strconv.Itoa(rs.Len()) + " results; an RPC operation has one"}
+				return GenError{opName + "." + m.Name + " has " + strconv.Itoa(rs.Len()) + " results; an RPC operation has one"}
 			}
 		} else {
 			let rtid = LowerType(lp, tp, ft, rootIdx, resKey)
@@ -2010,7 +2010,7 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 			try visitReachType(tp, *ft, ftid, lp.PkgPath, &impPaths, &impNames, &descKeys, &descTexts)
 			let tags = FailTags(*tp, ftid)
 			if tags.Len() == 0 {
-				return GenError{Reason: "the failure " + tp.PrintText[ftid] + " of " + opName + "." + ot.Name[oi] + " is not a record or a union of records"}
+				return GenError{"the failure " + tp.PrintText[ftid] + " of " + opName + "." + ot.Name[oi] + " is not a record or a union of records"}
 			}
 			let fPrint = tp.PrintText[ftid]
 			if !slices.Contains(specFailPrints, fPrint) {
@@ -2049,11 +2049,11 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 		for pi in pSt..pEn {
 			let pName = ft.Name[pi]
 			if isRPCReservedParam(pName) {
-				return GenError{Reason: opName + "." + ot.Name[oi] + ": the parameter name " + pName + " is one the generated code uses; rename it"}
+				return GenError{opName + "." + ot.Name[oi] + ": the parameter name " + pName + " is one the generated code uses; rename it"}
 			}
 			for impName in impNames {
 				if pName == impName {
-					return GenError{Reason: opName + "." + ot.Name[oi] + ": the parameter name " + pName + " is the package " + impName + " the generated code imports; rename it"}
+					return GenError{opName + "." + ot.Name[oi] + ": the parameter name " + pName + " is the package " + impName + " the generated code imports; rename it"}
 				}
 			}
 		}
@@ -2063,7 +2063,7 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 		for fi in fSt..fEn {
 			for tg in FailTags(*tp, ot.FailTypeIDs[fi]) {
 				if slices.Contains(opTags, tg) {
-					return GenError{Reason: opName + "." + ot.Name[oi] + ": two failures have the tag " + tg + " on the wire"}
+					return GenError{opName + "." + ot.Name[oi] + ": two failures have the tag " + tg + " on the wire"}
 				}
 				opTags = opTags.Append(tg)
 			}
@@ -2142,36 +2142,36 @@ func BuildNamedType(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, ty
 	let rootIdx = int(lp.RootIndex)
 	let root = lp.Deps[rootIdx]
 	let look = match findDeclInUnit(root, typeName) {
-	case option.Some{Value: dl}:
+	case option.Some{dl}:
 		dl
 	case option.None:
-		return GenError{Reason: "package " + lp.PkgPath + " declares no type " + typeName}
+		return GenError{"package " + lp.PkgPath + " declares no type " + typeName}
 	}
 	let df = look.file
 	let td = look.td
 	if dense.Unpack(td.TypeParams) != option.None {
-		return GenError{Reason: typeName + " is generic; ergo gen schema writes the schema of a type with no parameters"}
+		return GenError{typeName + " is generic; ergo gen schema writes the schema of a type with no parameters"}
 	}
 	if !Exported(typeName) {
-		return GenError{Reason: typeName + " is unexported; the schema package names it from outside its package"}
+		return GenError{typeName + " is unexported; the schema package names it from outside its package"}
 	}
 	let dp = root.K.Parsed[df]
 	match dense.Unpack(td.Spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(dp.Tree, sp) {
 		case syntax.InterfaceType as it:
 			if it.Lbrace >= 0 {
-				return GenError{Reason: typeName + " is an operation type, which has no wire form; ergo gen api writes its arguments' schemas"}
+				return GenError{typeName + " is an operation type, which has no wire form; ergo gen api writes its arguments' schemas"}
 			}
 		case _:
 		}
 	case option.None:
 	}
 	let declID = match store.Lookup(root.S, typeName) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
-		return GenError{Reason: typeName + " is not a declared type"}
+		return GenError{typeName + " is not a declared type"}
 	}
 	let tKey = store.TNamed(&lp.Deps[rootIdx].S, declID)
 	LowerType(lp, tp, ft, rootIdx, tKey)

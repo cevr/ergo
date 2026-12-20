@@ -383,7 +383,7 @@ func Start(v Scripted, cell string, code string, _ Given) Stop {
 			let raw = strings.Join(slices.Slice(words, 2, words.Len()), " ")
 			json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 			case _:
-				json.Str{Value: raw}
+				json.Str{raw}
 			}
 		}
 		v.forget(name)
@@ -451,12 +451,12 @@ func Start(v Scripted, cell string, code string, _ Given) Stop {
 			} else {
 				body + "(" + strings.Join(slices.Slice(words, 2, words.Len()), " ") + ")"
 			}
-			return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{json.Str{Value: out}}, Bindings: []string{}, Attached: []string{}}}
+			return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{json.Str{out}}, Bindings: []string{}, Attached: []string{}}}
 		case option.None:
 			return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopFailed{Message: "undefined function: " + name, Bindings: []string{}, Attached: []string{}}}
 		}
 	}
-	Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{json.Str{Value: code}}, Bindings: []string{}, Attached: []string{}}}
+	Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{json.Str{code}}, Bindings: []string{}, Attached: []string{}}}
 }
 
 func begin(v Scripted, cell string, tool string, k int, mode string) Stop {
@@ -469,7 +469,7 @@ func begin(v Scripted, cell string, tool string, k int, mode string) Stop {
 		calls = calls.Append(VMCall{N: n, Name: tool, Args: json.Null, Mode: mode})
 	}
 	v.Cells.Set(v.Cells.Get().Put(cell, ns))
-	Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopWaiting{Calls: calls}}
+	Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopWaiting{calls}}
 }
 
 func Settle(v Scripted, n int, ok bool, value json.Value) {
@@ -479,7 +479,7 @@ func Settle(v Scripted, n int, ok bool, value json.Value) {
 // SettleHeld records a held call as a failure whose value is its handle, and
 // keeps "HANDLE TOOL" in Kept.
 func SettleHeld(v Scripted, n int, handle string, tool string, _ string) {
-	v.Done.Set(v.Done.Get().Put(n, (false, json.Str{Value: handle})))
+	v.Done.Set(v.Done.Get().Put(n, (false, json.Str{handle})))
 	v.Kept.Set(v.Kept.Get().Append(handle + " " + tool))
 }
 
@@ -501,7 +501,7 @@ func Resume(v Scripted, cell string) Stop {
 				}
 				last = value
 			case option.None:
-				return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopWaiting{Calls: []VMCall{}}}
+				return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopWaiting{[]VMCall{}}}
 			}
 		}
 		v.Cells.Set(v.Cells.Get().Delete(cell))
@@ -511,7 +511,7 @@ func Resume(v Scripted, cell string) Stop {
 		let count json.Value = json.IntNumber(int64(ns.Value.Len()))
 		Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{count}, Bindings: []string{}, Attached: []string{}}}
 	case option.None:
-		Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopFault{State: "unknown"}}
+		Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopFault{"unknown"}}
 	}
 }
 
@@ -602,7 +602,7 @@ func Snapshot(v Scripted, delta bool) Snapshot {
 		} else if Raw(val).Len() > ScriptedBytes() {
 			omitted = omitted.Append(Omission{Name: name, Reason: OmitTooLarge})
 		} else {
-			let value = json.ParseRaw(json.Object{Members: []json.Member{json.Member{Key: "v", Value: val}}})
+			let value = json.ParseRaw(json.Object{[]json.Member{json.Member{Key: "v", Value: val}}})
 			let text = value.String()
 			answered = answered.Put(name, text)
 			if delta && maps.GetOr(last, name, "") == text {

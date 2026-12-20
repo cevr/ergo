@@ -345,7 +345,7 @@ let bFloat32 = 14
 let bFloat64 = 15
 let bDuration = 18
 
-func some(t dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] { option.Some[dense.ID[store.TKey]]{Value: t} }
+func some(t dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] { option.Some[dense.ID[store.TKey]]{t} }
 
 func tree(k Pkg, file int) syntax.Tree { k.Parsed[file].Tree }
 
@@ -370,7 +370,7 @@ func instanceValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 				option.None
 			} else {
 				let i = plainOfGroup(*s, k, fnOf(k, t, d.At))
-				if i >= 0 { option.Some[Fn]{Value: k.Fns[i]} } else { option.None }
+				if i >= 0 { option.Some[Fn]{k.Fns[i]} } else { option.None }
 			}
 		case _:
 			option.None
@@ -381,7 +381,7 @@ func instanceValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 		option.None
 	}
 	let f = match callee {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return option.None
@@ -657,7 +657,7 @@ law PackageLetsAreTypedWhenUnused(n int) {
 		if syntax.KindOf(tr, x) == syntax.KVarSpec {
 			let v = syntax.VarSpecOf(tr, x)
 			match DefType(t, bind.PNodeOf(ps, 0, syntax.Item(tr, v.Names, 0))) {
-			case option.Some{Value: dt}:
+			case option.Some{dt}:
 				defOk = store.KindOfType(s, dt) == store.KBasic && store.BasicOrdinal(&s, dt) == bInt
 			case option.None:
 			}
@@ -803,7 +803,7 @@ func frameCapNames(p syntax.Parsed, fd syntax.FuncDecl) []string {
 	}
 	let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
 	match dense.Unpack(ft.Needs) {
-	case option.Some{Value: ncNode}:
+	case option.Some{ncNode}:
 		if syntax.KindOf(p.Tree, ncNode) != syntax.KNeedsClause {
 			return out
 		}
@@ -907,7 +907,7 @@ func checkFrameCapShadows(k Pkg, t mut Typer, f Fn, bodyNode dense.ID[syntax.Nod
 			checkPatCapShadows(k, t, p, caps, syntax.Item(tr, vs.Names, j))
 		}
 		match dense.Unpack(vs.Pattern) {
-		case option.Some{Value: pat}:
+		case option.Some{pat}:
 			checkPatCapShadows(k, t, p, caps, pat)
 		case option.None:
 		}
@@ -1054,7 +1054,7 @@ law ValidAcceptsAnElidedEmptyRow(n int) {
 		if syntax.KindOf(tr, x) == syntax.KVarSpec {
 			let v = syntax.VarSpecOf(tr, x)
 			match DefType(t, bind.PNodeOf(ps, 0, syntax.Item(tr, v.Names, 0))) {
-			case option.Some{Value: dt}:
+			case option.Some{dt}:
 				defOk = store.KindOfType(s, dt) == store.KInstance
 			case option.None:
 			}
@@ -1081,7 +1081,7 @@ func patterns(s mut store.Store, k Pkg, t mut Typer, l syntax.List, subj option.
 		match syntax.ViewOf(tr, x) {
 		case syntax.AsPattern as ap:
 			match patternType(s, k, *t, ap.X, subj) {
-			case option.Some{Value: ty}:
+			case option.Some{ty}:
 				def(k, t, ap.Name, ty)
 			case option.None:
 			}
@@ -1089,7 +1089,7 @@ func patterns(s mut store.Store, k Pkg, t mut Typer, l syntax.List, subj option.
 			recordPattern(s, k, t, x, subj)
 		case syntax.TupleExpr:
 			match subj {
-			case option.Some{Value: st}:
+			case option.Some{st}:
 				tupleCase(s, k, t, x, st)
 			case option.None:
 			}
@@ -1128,7 +1128,7 @@ func patternType(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], sub
 		return some(ty)
 	}
 	match subj {
-	case option.Some{Value: c}:
+	case option.Some{c}:
 		elidedIn(s, k, t, x, c)
 	case option.None:
 		option.None
@@ -1145,9 +1145,9 @@ func recordPattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	let tr = tree(k, t.file)
 	let cl = syntax.CompositeLitOf(tr, x)
 	let rt = match dense.Unpack(cl.Type) {
-	case option.Some{Value: tx}:
+	case option.Some{tx}:
 		match patternType(s, k, *t, tx, subj) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			r
 		case option.None:
 			return
@@ -1170,7 +1170,7 @@ func recordPattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 				continue
 			}
 			let kft = match fieldType(s, k, rt, types.NameText(p, kv.Key), -1) {
-			case option.Some{Value: f}:
+			case option.Some{f}:
 				infer.Unmarked(*s, f)
 			case option.None:
 				if !outsideRec(*s, k, rt) && !hasInvalidT(*s, rt, 0) && isKnownRecord(*s, k, rt) {
@@ -1185,7 +1185,7 @@ func recordPattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 				continue
 			}
 			match fieldType(s, k, rt, "", i) {
-			case option.Some{Value: f}:
+			case option.Some{f}:
 				(el, infer.Unmarked(*s, f))
 			case option.None:
 				continue
@@ -1226,7 +1226,7 @@ law NestedRecordPatternsBindTyped(n int) {
 			continue
 		}
 		match DefType(t, bind.PNodeOf(ps, 0, x)) {
-		case option.Some{Value: dt}:
+		case option.Some{dt}:
 			if store.KindOfType(s, dt) == store.KBasic && store.BasicOrdinal(&s, dt) == bInt {
 				boundOk = true
 			}
@@ -1296,7 +1296,7 @@ func tupleCase(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], t
 			recordPattern(s, k, t, e, some(parts[i]))
 		case syntax.AsPattern as ap:
 			match patternType(s, k, *t, ap.X, some(parts[i])) {
-			case option.Some{Value: pt}:
+			case option.Some{pt}:
 				def(k, t, ap.Name, pt)
 			case option.None:
 			}
@@ -1315,7 +1315,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	t.inferring = option.None
 	let byInference = isSome(asked)
 	let freeAsked = match asked {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		false
@@ -1324,7 +1324,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	let (fillSig, omitted) = funcLitParamTypes(s, k, t, at, fl, w)
 	let sig = if (isInvalidT(*s, sig0) || byInference) && omitted {
 		match fillSig {
-		case option.Some{Value: fs}:
+		case option.Some{fs}:
 			fs
 		case option.None:
 			sig0
@@ -1412,7 +1412,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 		return option.None
 	}
 	let errT = match errs {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		e
 	case option.None:
 		store.TRow(s, raised.errs)
@@ -1421,14 +1421,14 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	// fixed ones: the expected type's.
 	let res = if resultFree {
 		match kk.join {
-		case option.Some{Value: j}:
+		case option.Some{j}:
 			j
 		case option.None:
 			store.TTuple(s, []dense.ID[store.TKey]{})
 		}
 	} else if unwritten {
 		match expected {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			let eops = store.OperandsOf(*s, e)
 			eops[eops.Len()-3]
 		case option.None:
@@ -1438,13 +1438,13 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 		ops[n-3]
 	}
 	let useT = match uses {
-	case option.Some{Value: u}:
+	case option.Some{u}:
 		u
 	case option.None:
 		store.TRow(s, used.uses)
 	}
 	let defects = store.SigDefects(*s, sig) || match expected {
-	case option.Some{Value: exp}:
+	case option.Some{exp}:
 		store.SigDefects(*s, exp)
 	case option.None:
 		false
@@ -1467,13 +1467,13 @@ law LiteralFailsRowIsNotAssumed(n int) {
 	let mut okk = false
 	for r in t.Lits {
 		let raisedOne = match r.Raised {
-		case option.Some{Value: rv}:
+		case option.Some{rv}:
 			store.OperandsOf(s, rv).Len() == 1
 		case option.None:
 			false
 		}
 		let errsOpen = match r.Errs {
-		case option.Some{Value: _}:
+		case option.Some{_}:
 			false
 		case option.None:
 			true
@@ -1704,7 +1704,7 @@ func noteTry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		// typer leaves untyped (try q.Push(v) in a task.Go block): its
 		// declared fails row, when it names no type parameter.
 		match untypedMemberSig(s, k, *t, cx) {
-		case option.Some{Value: msig}:
+		case option.Some{msig}:
 			let mops = store.OperandsOf(*s, msig)
 			if store.KindOfType(*s, msig) == store.KSig && mops.Len() >= 3 && !namesParam(*s, mops[mops.Len()-2]) {
 				addTried(s, t, top, msig)
@@ -1762,7 +1762,7 @@ func addRowElems(s mut store.Store, t mut Typer, top int, r dense.ID[store.TKey]
 // orRow is r's row, else written: the row the literal's type writes.
 func orRow(r option.Option[dense.ID[store.TKey]], written dense.ID[store.TKey]) dense.ID[store.TKey] {
 	match r {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		written
@@ -1847,8 +1847,8 @@ func body(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node]) {
 				let prevWhat = t.what
 				t.what = "the body's tail value"
 				match result(*s, k, *t) {
-				case option.Some{Value: r}:
-					tail(s, k, t, st, Exactly{T: r})
+				case option.Some{r}:
+					tail(s, k, t, st, Exactly{r})
 				case option.None:
 					tail(s, k, t, st, Unsure)
 				}
@@ -1919,10 +1919,10 @@ func tail(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want
 		}
 	} else if kd == syntax.KIfStmt {
 		let i = syntax.IfStmtOf(tr, x)
-		expr(s, k, t, i.Cond, Exactly{T: store.TBasic(s, bBool)})
+		expr(s, k, t, i.Cond, Exactly{store.TBasic(s, bBool)})
 		tailBlock(s, k, t, i.Body, w)
 		match dense.Unpack(i.Else) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			if syntax.KindOf(tr, e) == syntax.KBlockStmt {
 				tailBlock(s, k, t, e, w)
 			} else {
@@ -1982,7 +1982,7 @@ func subjectOf(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) o
 	let mut all = true
 	for i in 0..syntax.Len(te.Elts) {
 		match expr(s, k, t, syntax.Item(tr, te.Elts, i), Unsure) {
-		case option.Some{Value: pt}:
+		case option.Some{pt}:
 			parts = parts.Append(pt)
 		case option.None:
 			all = false
@@ -2071,7 +2071,7 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 				t.what = "return"
 				match result(*s, k, *t) {
 				case option.Some[dense.ID[store.TKey]] as want:
-					expr(s, k, t, v.Value, Exactly{T: want.Value})
+					expr(s, k, t, v.Value, Exactly{want.Value})
 				case option.None:
 					expr(s, k, t, v.Value, Unsure)
 				}
@@ -2085,7 +2085,7 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		block(s, k, t, x)
 	} else if kd == syntax.KIfStmt {
 		let i = syntax.IfStmtOf(tr, x)
-		expr(s, k, t, i.Cond, Exactly{T: store.TBasic(s, bBool)})
+		expr(s, k, t, i.Cond, Exactly{store.TBasic(s, bBool)})
 		block(s, k, t, i.Body)
 		match dense.Unpack(i.Else) {
 		case option.Some[dense.ID[syntax.Node]] as e:
@@ -2096,7 +2096,7 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		let f = syntax.ForStmtOf(tr, x)
 		match dense.Unpack(f.Cond) {
 		case option.Some[dense.ID[syntax.Node]] as c:
-			expr(s, k, t, c.Value, Exactly{T: store.TBasic(s, bBool)})
+			expr(s, k, t, c.Value, Exactly{store.TBasic(s, bBool)})
 		case option.None:
 		}
 		block(s, k, t, f.Body)
@@ -2152,7 +2152,7 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 			if op == syntax.Assign || op == syntax.AddAssign || op == syntax.SubAssign || op == syntax.MulAssign || op == syntax.QuoAssign || op == syntax.RemAssign {
 				let prevWhat = t.what
 				t.what = "assignment"
-				expr(s, k, t, a.Rhs, Exactly{T: l.Value})
+				expr(s, k, t, a.Rhs, Exactly{l.Value})
 				t.what = prevWhat
 			} else {
 				expr(s, k, t, a.Rhs, Unsure)
@@ -2188,7 +2188,7 @@ func contextEntry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	match dense.Unpack(e.Value) {
 	case option.Some[dense.ID[syntax.Node]] as v:
 		match expr(s, k, t, v.Value, Unsure) {
-		case option.Some{Value: got}:
+		case option.Some{got}:
 			if syntax.Len(e.Keys) == 0 {
 				let cap = types.Resolve(s, envOf(*s, k, *t), e.Key)
 				if !isInvalidT(*s, cap) {
@@ -2262,7 +2262,7 @@ func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) 
 			case option.Some[dense.ID[store.TKey]] as w:
 				let prevWhat = t.what
 				t.what = if syntax.Len(v.Names) == 1 { "let " + types.NameText(k.Parsed[t.file], syntax.Item(tr, v.Names, 0)) } else { "let" }
-				expr(s, k, t, x.Value, Exactly{T: w.Value})
+				expr(s, k, t, x.Value, Exactly{w.Value})
 				t.what = prevWhat
 				written
 			case option.None:
@@ -2276,7 +2276,7 @@ func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) 
 			}
 		case option.None:
 			match written {
-			case option.Some{Value: wt}:
+			case option.Some{wt}:
 				if syntax.Len(v.Names) > 0 && !hasInvalidT(*s, wt, 0) {
 					let nmNode = syntax.Item(tr, v.Names, 0)
 					let nm = nameAt(k, *t, nmNode)
@@ -2311,7 +2311,7 @@ func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) 
 					}
 				} else {
 					match dense.Unpack(v.Value) {
-					case option.Some{Value: vn}:
+					case option.Some{vn}:
 						checkMultiLet(s, k, t, v, vn, ty.Value)
 					case option.None:
 					}
@@ -2319,10 +2319,10 @@ func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) 
 			}
 		case option.None:
 			match dense.Unpack(v.Value) {
-			case option.Some{Value: vn}:
+			case option.Some{vn}:
 				if hasBadNode(k, *t, unparenExpr(tr, vn), uint8(1)) {
 					match dense.Unpack(v.Pattern) {
-					case option.Some{Value: pat}:
+					case option.Some{pat}:
 						markPatBad(k, t, pat, uint8(1))
 					case option.None:
 						for i in 0..syntax.Len(v.Names) {
@@ -2378,7 +2378,7 @@ func rangeStmt(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
 			let hi = expr(s, k, t, b.Y, Free)
 			match hi {
 			case option.Some[dense.ID[store.TKey]] as h:
-				let lo = typed(s, k, t, b.X, Exactly{T: h.Value})
+				let lo = typed(s, k, t, b.X, Exactly{h.Value})
 				if misfits(s, k, t.file, b.X, h.Value, lo) {
 					let m = operandMismatch(s, k, *t, r.X, b, lo, hi)
 					misfit(k, t, b.X, m.At, m.Message)
@@ -2391,7 +2391,7 @@ func rangeStmt(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
 			let lo = expr(s, k, t, b.X, Free)
 			match lo {
 			case option.Some[dense.ID[store.TKey]] as l:
-				let hi = typed(s, k, t, b.Y, Exactly{T: l.Value})
+				let hi = typed(s, k, t, b.Y, Exactly{l.Value})
 				if misfits(s, k, t.file, b.Y, l.Value, hi) {
 					let m = operandMismatch(s, k, *t, r.X, b, lo, hi)
 					misfit(k, t, b.Y, m.At, m.Message)
@@ -2808,7 +2808,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 	case syntax.UnaryExpr as u:
 		let op = syntax.TokKind(p, u.Op)
 		if op == syntax.Not {
-			expr(s, k, t, u.X, Exactly{T: store.TBasic(s, bBool)})
+			expr(s, k, t, u.X, Exactly{store.TBasic(s, bBool)})
 			some(store.TBasic(s, bBool))
 		} else if op == syntax.Sub || op == syntax.Add {
 			expr(s, k, t, u.X, w)
@@ -2842,7 +2842,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		let res = composite(s, k, t, x, cl, w)
 		if !isSome(res) {
 			match dense.Unpack(cl.Type) {
-			case option.Some{Value: tx}:
+			case option.Some{tx}:
 				if hasBadNode(k, *t, tx, uint8(1)) {
 					markBadNode(k, t, x, uint8(1))
 				}
@@ -2871,7 +2871,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			let part = syntax.Item(tr, is.Parts, i)
 			if syntax.KindOf(tr, part) != syntax.KBasicLit {
 				match expr(s, k, t, part, Free) {
-				case option.Some{Value: pt}:
+				case option.Some{pt}:
 					if noTextForm(*s, k, pt) {
 						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S109", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form yet; interpolate one of its fields, or wait for derived text forms"})
 					}
@@ -2920,11 +2920,11 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 				// its index has no type of its own and passes the element
 				// on in writeElem.
 				match mapParts(s, k, a.Value) {
-				case option.Some{Value: kv}:
+				case option.Some{kv}:
 					let (kt, vt) = kv
 					let prevWhat = t.what
 					t.what = "map key"
-					expr(s, k, t, syntax.Item(tr, ie.Indices, 0), Exactly{T: kt})
+					expr(s, k, t, syntax.Item(tr, ie.Indices, 0), Exactly{kt})
 					t.what = prevWhat
 					keyed = true
 					if isProviderMapT(s, k, a.Value) {
@@ -2995,7 +2995,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 					t.what = "tuple element"
 					for i in 0..n {
 						let part = operand(*s, want, i)
-						expr(s, k, t, syntax.Item(tr, te.Elts, i), Exactly{T: part})
+						expr(s, k, t, syntax.Item(tr, te.Elts, i), Exactly{part})
 					}
 					t.what = prevWhat
 					return some(want)
@@ -3021,7 +3021,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			let mut all = true
 			for i in 0..syntax.Len(te.Elts) {
 				match expr(s, k, t, syntax.Item(tr, te.Elts, i), Free) {
-				case option.Some{Value: pt}:
+				case option.Some{pt}:
 					parts = parts.Append(pt)
 				case option.None:
 					all = false
@@ -3161,7 +3161,7 @@ law FuncSlicesAreTyped(n int) {
 // any integer type, and one of another basic type is a diagnostic.
 func index(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	if isConst(k, t.file, x) {
-		expr(s, k, t, x, Exactly{T: store.TBasic(s, bInt)})
+		expr(s, k, t, x, Exactly{store.TBasic(s, bInt)})
 		return
 	}
 	match expr(s, k, t, x, Free) {
@@ -3262,8 +3262,8 @@ func binary(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], b sy
 	let op = syntax.TokKind(k.Parsed[t.file], b.Op)
 	let boolT = t.boolT
 	if op == syntax.Land || op == syntax.Lor {
-		expr(s, k, t, b.X, Exactly{T: boolT})
-		expr(s, k, t, b.Y, Exactly{T: boolT})
+		expr(s, k, t, b.X, Exactly{boolT})
+		expr(s, k, t, b.Y, Exactly{boolT})
 		return some(boolT)
 	}
 	if op == syntax.Shl || op == syntax.Shr {
@@ -3355,7 +3355,7 @@ func operandPair(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 			return option.None
 		}
 		if bt > 0 && bt != bBool || !isConst(k, t.file, second) {
-			let st = typed(s, k, t, second, Exactly{T: f.Value})
+			let st = typed(s, k, t, second, Exactly{f.Value})
 			if misfits(s, k, t.file, second, f.Value, st) {
 				let xt = if xc { st } else { ft }
 				let yt = if xc { ft } else { st }
@@ -3526,7 +3526,7 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) optio
 		// Structs 2), so the name alone decides. Its type is the one its
 		// declaration names.
 		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			let (uf, row) = bind.RowOf(k.Ps, up)
 			let q = k.Parsed[uf]
 			let pk = syntax.KindOf(q.Tree, syntax.NodeAt(q.Tree, row))
@@ -3536,7 +3536,7 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) optio
 				// A machine has no fields: its one value is its name alone
 				// (runtime.md, Machines and actors 8).
 				match store.Lookup(*s, text) {
-				case option.Some{Value: decl}:
+				case option.Some{decl}:
 					return some(store.TNamed(s, decl))
 				case option.None:
 				}
@@ -3553,7 +3553,7 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) optio
 					return option.None
 				}
 				match store.Lookup(*s, text) {
-				case option.Some{Value: decl}:
+				case option.Some{decl}:
 					return some(store.TNamed(s, decl))
 				case option.None:
 				}
@@ -3631,9 +3631,9 @@ func mapParts(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) option.Option[(
 	let u = if wireIsProviderMap(*s, k, m) { m } else { underType(s, k, k.facts, ty) }
 	let ops = store.OperandsOf(*s, u)
 	if wireIsProviderMap(*s, k, u) {
-		option.Some{Value: (ops[0], ops[2])}
+		option.Some{(ops[0], ops[2])}
 	} else if store.KindOfType(*s, u) == store.KMap {
-		option.Some{Value: (ops[0], ops[1])}
+		option.Some{(ops[0], ops[1])}
 	} else {
 		option.None
 	}
@@ -3671,7 +3671,7 @@ law TypedLetsAreTheirWrittenType(n int) {
 		if syntax.KindOf(tr, x) == syntax.KVarSpec {
 			let v = syntax.VarSpecOf(tr, x)
 			match DefType(t, bind.PNodeOf(ps, 0, syntax.Item(tr, v.Names, 0))) {
-			case option.Some{Value: dt}:
+			case option.Some{dt}:
 				if store.KindOfType(s, dt) != store.KNamed || store.TypeNameText(s, store.ArgOf(s, dt)) != "Tree" {
 					return false
 				}
@@ -3861,7 +3861,7 @@ func bareUnitTyped(s store.Store, t Typer, ps bind.Parents, p syntax.Parsed, str
 		}
 	}
 	let at = match argT {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false
@@ -3898,7 +3898,7 @@ law BareGenericUnitVariantArgumentIsTyped(n int) {
 		let x = syntax.NodeAt(tr, i)
 		let text = syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
 		let kd = syntax.KindOf(tr, x)
-		let at = option.Some[dense.ID[store.PNode]]{Value: bind.PNodeOf(ps, 0, x)}
+		let at = option.Some[dense.ID[store.PNode]]{bind.PNodeOf(ps, 0, x)}
 		if kd == syntax.KIndexExpr && text == "Nat[int]" && !isSome(bareAt) {
 			bareAt = at
 		} else if kd == syntax.KCallExpr && text.Len() > 15 && text[0:15] == "pick(Nat[int], " {
@@ -3909,13 +3909,13 @@ law BareGenericUnitVariantArgumentIsTyped(n int) {
 	}
 	let mut bareT option.Option[dense.ID[store.TKey]] = option.None
 	for e in t.Entries {
-		let at = option.Some[dense.ID[store.PNode]]{Value: e.At}
+		let at = option.Some[dense.ID[store.PNode]]{e.At}
 		if at == bareAt {
 			bareT = some(e.T)
 		}
 	}
 	let bt = match bareT {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false
@@ -3925,7 +3925,7 @@ law BareGenericUnitVariantArgumentIsTyped(n int) {
 	}
 	let mut found = false
 	for e in t.Insts {
-		let call = option.Some[dense.ID[store.PNode]]{Value: e.Call}
+		let call = option.Some[dense.ID[store.PNode]]{e.Call}
 		if call == callAt && e.Args.Len() == 2 && e.Args[1] == bt && store.KindOfType(s, e.Args[0]) == store.KBasic {
 			found = true
 		}
@@ -4024,7 +4024,7 @@ law TrailingBlockOfNoValueBindsUnit(n int) {
 				}
 			}
 			match ty {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				if valued == (v == none) || valued && store.KindOfType(s, v) != store.KBasic {
 					return false
 				}
@@ -4268,7 +4268,7 @@ law MultiLetNamesTakeTheirTupleParts(n int) {
 			let v = syntax.VarSpecOf(tr, x)
 			for j in 0..syntax.Len(v.Names) {
 				match DefType(t, bind.PNodeOf(ps, 0, syntax.Item(tr, v.Names, j))) {
-				case option.Some{Value: dt}:
+				case option.Some{dt}:
 					if seen >= want.Len() || typePrint(s, k, t, dt) != want[seen] {
 						return false
 					}
@@ -4513,13 +4513,13 @@ func genericOpFields(s mut store.Store, parsed []syntax.Parsed, kinds types.Kind
 				}
 				let td = syntax.TypeDeclOf(p.Tree, dn)
 				let params = match dense.Unpack(td.TypeParams) {
-				case option.Some{Value: tp}:
+				case option.Some{tp}:
 					types.BracketNames(p, tp)
 				case option.None:
 					return option.None
 				}
 				let it = match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					if params.Len() != n || syntax.KindOf(p.Tree, sp) != syntax.KInterfaceType {
 						return option.None
 					}
@@ -4533,7 +4533,7 @@ func genericOpFields(s mut store.Store, parsed []syntax.Parsed, kinds types.Kind
 					match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
 					case syntax.Field as fd:
 						match dense.Unpack(fd.Type) {
-						case option.Some{Value: ft}:
+						case option.Some{ft}:
 							if syntax.KindOf(p.Tree, ft) == syntax.KFuncType && syntax.Len(fd.Names) == 1 {
 								ops = ops.Append(Field{Name: types.NameText(p, syntax.Item(p.Tree, fd.Names, 0)), T: types.Resolve(s, env, ft)})
 							}
@@ -4542,7 +4542,7 @@ func genericOpFields(s mut store.Store, parsed []syntax.Parsed, kinds types.Kind
 					case _:
 					}
 				}
-				return if ops.Len() == 0 { option.None } else { option.Some{Value: ops} }
+				return if ops.Len() == 0 { option.None } else { option.Some{ops} }
 			}
 		case _:
 		}

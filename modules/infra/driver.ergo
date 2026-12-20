@@ -103,7 +103,7 @@ func RetrySafeHolds[P comparable, A comparable](c Calls[P, A], id string, p P) b
 // ReadAfterApplyHolds is the check of the law ReadAfterApply.
 func ReadAfterApplyHolds[P comparable, A comparable](c Calls[P, A], id string, p P) bool fails Failed {
 	let a = try c.apply(id, p)
-	try c.read(id) == (option.Some[A]{Value: a})
+	try c.read(id) == (option.Some[A]{a})
 }
 
 // DeleteIsIdempotentHolds is the check of the law DeleteIsIdempotent.

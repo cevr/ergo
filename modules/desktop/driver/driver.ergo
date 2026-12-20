@@ -214,7 +214,7 @@ func edit(kind int, pick int, text string) Edit {
 	case 1:
 		AddBox{Parent: node, Grow: float32(node % 3), Color: uint32(pick&0xffffff) | 0xFF}
 	case 2:
-		Remove{Node: node}
+		Remove{node}
 	case 3:
 		Restyle{Node: node, Grow: float32(pick % 3), Color: uint32(pick&0xffffff) | 0xFF}
 	case 4:
@@ -316,13 +316,13 @@ type layoutDrawn {
 func NewLayout(f font.Face, width int, height int) Layout {
 	let mut kept = layout.New()
 	let mut rootStyle = layout.Default()
-	rootStyle.Width = layout.Px{Value: float32(width)}
-	rootStyle.Height = layout.Px{Value: float32(height)}
+	rootStyle.Width = layout.Px{float32(width)}
+	rootStyle.Height = layout.Px{float32(height)}
 	rootStyle.Padding = [4]float32{4, 4, 4, 4}
 	let top = layout.Add(&kept, rootStyle)
 	let mut st = layoutState{
 		f:       f,
-		metrics: Metrics{f: f},
+		metrics: Metrics{f},
 		width:   width,
 		height:  height,
 		kept:    kept,
@@ -339,7 +339,7 @@ func NewLayout(f font.Face, width int, height int) Layout {
 	}
 	st.nodes[0] = layoutNode{parent: -1, kids: []int{}, kind: 0, text: "", color: paper, grow: 0}
 	st.boxes[0] = top
-	Layout{state: sync.NewRef[layoutState](st)}
+	Layout{sync.NewRef[layoutState](st)}
 }
 
 func layoutStyleFor(st mut layoutState, id int) layout.Style {
@@ -348,8 +348,8 @@ func layoutStyleFor(st mut layoutState, id int) layout.Style {
 		let n = h.Value
 		if id == 0 {
 			let mut s = layout.Default()
-			s.Width = layout.Px{Value: float32(st.width)}
-			s.Height = layout.Px{Value: float32(st.height)}
+			s.Width = layout.Px{float32(st.width)}
+			s.Height = layout.Px{float32(st.height)}
 			s.Padding = [4]float32{4, 4, 4, 4}
 			return s
 		}
@@ -567,8 +567,8 @@ func layoutFreshBuild(st mut layoutState, t mut layout.Tree, id int, into layout
 func freshBoxesOf(st mut layoutState) []layout.Box {
 	let mut t = layout.New()
 	let mut rs = layout.Default()
-	rs.Width = layout.Px{Value: float32(st.width)}
-	rs.Height = layout.Px{Value: float32(st.height)}
+	rs.Width = layout.Px{float32(st.width)}
+	rs.Height = layout.Px{float32(st.height)}
 	rs.Padding = [4]float32{4, 4, 4, 4}
 	let top = layout.Add(&t, rs)
 	let mut ids = Map[int, layout.Id]{}
@@ -845,7 +845,7 @@ func start[E comparable, W own Screen, S, D, F](w own W, a actor.Actor[S, E, D, 
 		now:        int64(0),
 		keyboard:   "",
 	}
-	d.nodes[root] = held[E]{node: ui.BoxNode{Style: ui.Plain()}, kids: []ui.Id[E]{}}
+	d.nodes[root] = held[E]{node: ui.BoxNode{ui.Plain()}, kids: []ui.Id[E]{}}
 	show(&d, first)
 	d
 }
@@ -929,7 +929,7 @@ func report[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F]) fa
 				continue
 			}
 			let v = ui.Viewport{Offset: ui.Length(float64(scrolledBy(d, s.id))), Height: ui.Length(float64(s.box.H))}
-			if d.viewports.Get(s.id) != (option.Some{Value: v}) {
+			if d.viewports.Get(s.id) != (option.Some{v}) {
 				d.viewports[s.id] = v
 				try step(d, ui.Scrolled[E]{Id: s.id, Offset: v.Offset, Height: v.Height})
 				return
@@ -957,7 +957,7 @@ func place[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], p
 		let mut kids = []ui.Id[E]{}
 		let mut done = false
 		for k in p.Value.kids {
-			if !done && before == (option.Some{Value: k}) {
+			if !done && before == (option.Some{k}) {
 				kids = kids.Append(id)
 				done = true
 			}
@@ -1035,7 +1035,7 @@ func forget[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) 
 	d.drew = d.drew.Delete(id)
 	d.keys = d.keys.Delete(id)
 	d.soiled = d.soiled.Delete(id)
-	if d.pressed == (option.Some{Value: id}) {
+	if d.pressed == (option.Some{id}) {
 		d.pressed = option.None
 	}
 }
@@ -1167,7 +1167,7 @@ func FocusId[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) option.Optio
 func FocusNode[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) option.Option[ui.Node[E]] {
 	match focused(d) {
 	case option.Some[spot[E]] as s:
-		option.Some{Value: s.Value.node}
+		option.Some{s.Value.node}
 	case option.None:
 		option.None
 	}
@@ -1295,16 +1295,16 @@ func statesOf(a ui.Access) []string {
 	if a.Disabled {
 		out = out.Append("disabled")
 	}
-	if a.Checked == (option.Some{Value: true}) {
+	if a.Checked == (option.Some{true}) {
 		out = out.Append("checked")
 	}
 	if a.Mixed {
 		out = out.Append("mixed")
 	}
-	if a.Selected == (option.Some{Value: true}) {
+	if a.Selected == (option.Some{true}) {
 		out = out.Append("selected")
 	}
-	if a.Expanded == (option.Some{Value: true}) {
+	if a.Expanded == (option.Some{true}) {
 		out = out.Append("expanded")
 	}
 	if a.Busy {

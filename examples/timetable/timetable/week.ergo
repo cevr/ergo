@@ -6,7 +6,7 @@ import core
 import time
 
 // Monday is the day an ISO week starts on.
-let Monday = civil.Weeks{First: time.Monday}
+let Monday = civil.Weeks{time.Monday}
 
 func WeekOf(d civil.Date) civil.Span { civil.UnitSpan(d, Monday) }
 

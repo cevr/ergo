@@ -108,13 +108,13 @@ func value(buf []byte, at int, depth int) Frame fails Incomplete | Malformed {
 	match kind {
 	case '+':
 		let e = try lineEnd(buf, at+1, MaxLine)
-		Frame{Value: Simple{Text: strings.FromBytes(buf[at+1 : e])}, Used: e + 2}
+		Frame{Value: Simple{strings.FromBytes(buf[at+1 : e])}, Used: e + 2}
 	case '-':
 		let e = try lineEnd(buf, at+1, MaxLine)
-		Frame{Value: Fault{Text: strings.FromBytes(buf[at+1 : e])}, Used: e + 2}
+		Frame{Value: Fault{strings.FromBytes(buf[at+1 : e])}, Used: e + 2}
 	case ':':
 		let e = try lineEnd(buf, at+1, maxDigits)
-		Frame{Value: Integer{N: try integer(buf, at+1, e)}, Used: e + 2}
+		Frame{Value: Integer{try integer(buf, at+1, e)}, Used: e + 2}
 	case '$':
 		let e = try lineEnd(buf, at+1, maxDigits)
 		let n = try integer(buf, at+1, e)
@@ -132,7 +132,7 @@ func value(buf []byte, at int, depth int) Frame fails Incomplete | Malformed {
 		if buf[stop] != '\r' || buf[stop+1] != '\n' {
 			return Malformed{At: stop, Reason: "bulk string longer than its length"}
 		}
-		Frame{Value: Bulk{Data: strings.FromBytes(buf[start:stop])}, Used: stop + 2}
+		Frame{Value: Bulk{strings.FromBytes(buf[start:stop])}, Used: stop + 2}
 	case '_':
 		let e = try lineEnd(buf, at+1, 0)
 		Frame{Value: Null, Used: e + 2}
@@ -141,7 +141,7 @@ func value(buf []byte, at int, depth int) Frame fails Incomplete | Malformed {
 		if e != at+2 || (buf[at+1] != 't' && buf[at+1] != 'f') {
 			return Malformed{At: at + 1, Reason: "bad boolean"}
 		}
-		Frame{Value: Boolean{Truth: buf[at+1] == 't'}, Used: e + 2}
+		Frame{Value: Boolean{buf[at+1] == 't'}, Used: e + 2}
 	case '*', '~', '%':
 		if depth >= MaxDepth {
 			return Malformed{At: at, Reason: "nested too deeply"}
@@ -172,10 +172,10 @@ func value(buf []byte, at int, depth int) Frame fails Incomplete | Malformed {
 // its keys and values in turn.
 func aggregate(kind byte, items []Value) Value {
 	if kind == '~' {
-		return Set{Items: items}
+		return Set{items}
 	}
 	if kind == '*' {
-		return Array{Items: items}
+		return Array{items}
 	}
 	let mut pairs = []Pair{}
 	let mut i = 0
@@ -183,7 +183,7 @@ func aggregate(kind byte, items []Value) Value {
 		pairs = pairs.Append(Pair{Key: items[i], Value: items[i+1]})
 		i += 2
 	}
-	Dict{Pairs: pairs}
+	Dict{pairs}
 }
 
 // lineEnd is the offset of the CR that ends the line starting at from: the

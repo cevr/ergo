@@ -97,7 +97,7 @@ func wireIsProviderMap(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 func wireIsRefined(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, ty) == store.KNamed {
 		match store.Lookup(s, store.TypeNameText(s, store.ArgOf(s, ty))) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			let di = dense.Index(d)
 			return di >= 0 && di < k.facts.decls.Len() && k.facts.decls[di].refined
 		case option.None:
@@ -110,7 +110,7 @@ func wireIsOpType(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	let kind = store.KindOfType(s, ty)
 	if kind == store.KNamed {
 		match store.Lookup(s, store.TypeNameText(s, store.ArgOf(s, ty))) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			let di = dense.Index(d)
 			return di >= 0 && di < k.facts.decls.Len() && k.facts.decls[di].isOp
 		case option.None:
@@ -206,7 +206,7 @@ func depHasWirePair(s store.Store, k Pkg, path string, declName string) bool {
 		let f = dk.Fns[pi]
 		if f.File >= 0 && f.File < dk.Parsed.Len() && !dk.Parsed[f.File].Failed && syntax.KindOf(dk.Parsed[f.File].Tree, f.Decl) == syntax.KFuncDecl {
 			match sigResult(ds, f.Sig) {
-			case option.Some{Value: res}:
+			case option.Some{res}:
 				if depMatchesNamed(ds, res, declName) {
 					hasParse = true
 					break
@@ -295,7 +295,7 @@ func wireStructFields(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) (bool, 
 						let mut fs = []Field{}
 						for fd in k.Deps[di].K.Recs[dr].Fields {
 							match port(s, k, k.Deps[di], fd.T) {
-							case option.Some{Value: pt}:
+							case option.Some{pt}:
 								fs = fs.Append(Field{Name: fd.Name, T: store.TSubst(s, pt, instArgs)})
 							case option.None:
 								return (false, []Field{})
@@ -381,7 +381,7 @@ func wireFault(s mut store.Store, k Pkg, pnames []string, pcons []paramCons, roo
 	}
 	if kind == store.KNamed {
 		match store.Lookup(*s, store.TypeNameText(*s, store.ArgOf(*s, ty))) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			let di = dense.Index(d)
 			if di >= 0 && di < k.facts.decls.Len() && k.facts.decls[di].isMachine {
 				return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "has no wire form")

@@ -12,7 +12,7 @@
 // closed PTY (ptyFD < 0).
 func ptyprocnativeCheck(name string, stdin string, ptyFD int) fails NotFound | Failed {
 	if name == "" {
-		fail NotFound{Name: name}
+		fail NotFound{name}
 	}
 	if stdin != "" {
 		fail Failed{Name: name, Reason: "PTY command cannot specify buffered Stdin; write to PTY directly"}

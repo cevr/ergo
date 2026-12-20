@@ -89,7 +89,7 @@ func Read(text []string) Script fails testing.BadLine {
 				return testing.BadLine{Line: n, Why: "\(word) takes one id"}
 			}
 			let id = try testing.LineIntIn(n, words[2], 0, 86400000)
-			if word == "cancel" { Cancel{ID: id} } else { Restart{ID: id} }
+			if word == "cancel" { Cancel{id} } else { Restart{id} }
 		case _:
 			return testing.BadLine{Line: n, Why: "unknown word \(word)"}
 		}
@@ -138,11 +138,11 @@ func PlayB(lines []Line, end duration) [][]string {
 		case Start:
 			emitted.Begin
 		case Cancel as c:
-			emitted.CancelOne{ID: c.ID}
+			emitted.CancelOne{c.ID}
 		case CancelAll:
 			emitted.CancelEvery
 		case Restart as r:
-			emitted.RestartOne{ID: r.ID}
+			emitted.RestartOne{r.ID}
 		})
 		out = out.Append(emitted.Lines(w))
 	}
@@ -176,11 +176,11 @@ func lines(gaps []int, kinds []int, ids []int) []Line {
 		case 0:
 			Start
 		case 1:
-			Cancel{ID: id}
+			Cancel{id}
 		case 2:
 			CancelAll
 		case _:
-			Restart{ID: id}
+			Restart{id}
 		}
 		out = out.Append(Line{At: t, Press: press})
 	}

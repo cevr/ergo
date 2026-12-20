@@ -173,7 +173,7 @@ func MeterEntrySession(e MeterEntry) (string, string) {
 func NextMeterIndex(idx MeterSessionIndex, e MeterEntry, hashes []int) MeterSessionIndex {
 	match e {
 	case TurnMeterRecord as t:
-		MeterSessionIndex{..idx, LastTurn: option.Some[TurnMeterRecord]{Value: t}}
+		MeterSessionIndex{..idx, LastTurn: option.Some[TurnMeterRecord]{t}}
 	case ToolMeterRecord:
 		let all = idx.Hashes.Concat(hashes)
 		let drop = if all.Len() > MeterHashBound() { all.Len() - MeterHashBound() } else { 0 }
@@ -218,11 +218,11 @@ func breakOf(prev option.Option[TurnMeterRecord], cached MeterReading) CacheBrea
 	case option.Some[TurnMeterRecord] as p:
 		match p.Value.CachedInput {
 		case MeterUnreported as u:
-			CacheUnknown{Why: "the previous turn: \(u.Why)"}
+			CacheUnknown{"the previous turn: \(u.Why)"}
 		case MeterReported as before:
 			match cached {
 			case MeterUnreported as u:
-				CacheUnknown{Why: u.Why}
+				CacheUnknown{u.Why}
 			case MeterReported as now:
 				if now.N < before.N { CacheBroken } else { CacheKept }
 			}
@@ -234,11 +234,11 @@ func breakOf(prev option.Option[TurnMeterRecord], cached MeterReading) CacheBrea
 func sumReadings(a MeterReading, b MeterReading) MeterReading {
 	match (a, b) {
 	case (MeterReported as x, MeterReported as y):
-		MeterReported{N: x.N + y.N}
+		MeterReported{x.N + y.N}
 	case (MeterUnreported as u, _):
-		MeterUnreported{Why: u.Why}
+		MeterUnreported{u.Why}
 	case (_, MeterUnreported as u):
-		MeterUnreported{Why: u.Why}
+		MeterUnreported{u.Why}
 	}
 }
 
@@ -249,11 +249,11 @@ func residentOf(cached MeterReading, cacheWrite MeterReading, uncached MeterRead
 func reReadOf(cached MeterReading, permille MeterReading) MeterReading {
 	match (cached, permille) {
 	case (MeterReported as c, MeterReported as p):
-		MeterReported{N: c.N * p.N / 1000}
+		MeterReported{c.N * p.N / 1000}
 	case (MeterUnreported as c, _):
-		MeterUnreported{Why: c.Why}
+		MeterUnreported{c.Why}
 	case (_, MeterUnreported as p):
-		MeterUnreported{Why: p.Why}
+		MeterUnreported{p.Why}
 	}
 }
 
@@ -269,9 +269,9 @@ func lastTurnNumber(idx MeterSessionIndex) int {
 func turnRecordOf(idx MeterSessionIndex, t MeterTurnInput) TurnMeterRecord {
 	let gap MeterReading = match idx.LastTurn {
 	case option.None:
-		MeterUnreported{Why: "the session's first turn"}
+		MeterUnreported{"the session's first turn"}
 	case option.Some[TurnMeterRecord] as p:
-		MeterReported{N: int(t.AtMs - p.Value.AtMs)}
+		MeterReported{int(t.AtMs - p.Value.AtMs)}
 	}
 	TurnMeterRecord{
 		Unit:               t.Unit,
@@ -372,7 +372,7 @@ func indexHolding(n int) MeterSessionIndex {
 		hs = hs.Append(1000000 + i)
 		i = i + 1
 	}
-	NextMeterIndex(idx, ToolMeterRecord{Unit: "u", Session: "s", Turn: 0, CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, RepeatBytes: 0, AtMs: int64(0), Asked: MeterNoSpan{Why: "not a read"}, Decl: MeterNoSpan{Why: "not a read"}, OutsideDecl: MeterUnreported{Why: "not a read"}}, hs)
+	NextMeterIndex(idx, ToolMeterRecord{Unit: "u", Session: "s", Turn: 0, CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, RepeatBytes: 0, AtMs: int64(0), Asked: MeterNoSpan{"not a read"}, Decl: MeterNoSpan{"not a read"}, OutsideDecl: MeterUnreported{"not a read"}}, hs)
 }
 
 // TheRepeatCheckIsASet: the lookups to tell whether a delivered line is a repeat do not grow with the hashes the session holds: a tool result's lines take the same lookups against an index of 8 hashes as against a full one.
@@ -384,7 +384,7 @@ law TheRepeatCheckIsASet(seed int) {
 		lines = lines.Append(MeterLine{Hash: if i%3 == 0 { 1000000 + i } else { 7*i + seed }, Bytes: 10})
 		i = i + 1
 	}
-	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 10 * k, FullBytes: 10 * k, Lines: lines, AtMs: int64(1), Asked: MeterNoSpan{Why: "not a read"}, Decl: MeterNoSpan{Why: "not a read"}, OutsideDecl: MeterUnreported{Why: "not a read"}}
+	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 10 * k, FullBytes: 10 * k, Lines: lines, AtMs: int64(1), Asked: MeterNoSpan{"not a read"}, Decl: MeterNoSpan{"not a read"}, OutsideDecl: MeterUnreported{"not a read"}}
 	let (_, _, small) = countedToolRecordOf(indexHolding(8), r)
 	let (_, _, full) = countedToolRecordOf(indexHolding(MeterHashBound()), r)
 	small <= 2*k && full <= 2*k
@@ -400,7 +400,7 @@ law TheSetAgreesWithTheList(seed int) {
 		lines = lines.Append(MeterLine{Hash: 1000000 + (x*(i+3))%400, Bytes: 1 + i%7})
 		i = i + 1
 	}
-	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, Lines: lines, AtMs: int64(1), Asked: MeterNoSpan{Why: "not a read"}, Decl: MeterNoSpan{Why: "not a read"}, OutsideDecl: MeterUnreported{Why: "not a read"}}
+	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, Lines: lines, AtMs: int64(1), Asked: MeterNoSpan{"not a read"}, Decl: MeterNoSpan{"not a read"}, OutsideDecl: MeterUnreported{"not a read"}}
 	let (rec, _) = toolRecordOf(idx, r)
 	rec.RepeatBytes == scannedRepeat(idx, r)
 }
@@ -408,7 +408,7 @@ law TheSetAgreesWithTheList(seed int) {
 // ACompactionForgetsTheDeliveredLines: after a compaction a line delivered before it counts as fresh again, and before it as a repeat.
 law ACompactionForgetsTheDeliveredLines(seed int) {
 	let held = indexHolding(1 + ((seed%64)+64)%64)
-	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 10, FullBytes: 10, Lines: []MeterLine{MeterLine{Hash: 1000000, Bytes: 10}}, AtMs: int64(1), Asked: MeterNoSpan{Why: "not a read"}, Decl: MeterNoSpan{Why: "not a read"}, OutsideDecl: MeterUnreported{Why: "not a read"}}
+	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 10, FullBytes: 10, Lines: []MeterLine{MeterLine{Hash: 1000000, Bytes: 10}}, AtMs: int64(1), Asked: MeterNoSpan{"not a read"}, Decl: MeterNoSpan{"not a read"}, OutsideDecl: MeterUnreported{"not a read"}}
 	let (before, _) = toolRecordOf(held, r)
 	let cut = NextMeterIndex(held, CompactionMeterRecord{Unit: "u", Session: "s", Turn: 0, CharsBefore: 10, CharsAfter: 1, AtMs: int64(1)}, []int{})
 	let (after, fresh) = toolRecordOf(cut, r)

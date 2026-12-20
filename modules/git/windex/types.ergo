@@ -99,7 +99,7 @@ type DefaultIndexWriter {
 
 // NewDefaultIndexWriter creates a DefaultIndexWriter backed by a fresh MemoryStore.
 func NewDefaultIndexWriter(format oid.Format) DefaultIndexWriter {
-	DefaultIndexWriter{store: loose.NewMemoryStore(format)}
+	DefaultIndexWriter{loose.NewMemoryStore(format)}
 }
 
 // EncodeIndex implements IndexWriter.EncodeIndex on DefaultIndexWriter.

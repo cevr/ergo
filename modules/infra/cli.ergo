@@ -178,7 +178,7 @@ func deploy[O wire](d Deployment[O], stage string, pass Pass, holder string) opt
 	let path = d.Outputs(stage)
 	let _ = Deploy(pass, d.Lock(stage), holder, b.Engines, d.Writes, path, b.Stack) catch {
 	case Held as h:
-		return option.Some[Output]{Value: held(d.Name, stage, h)}
+		return option.Some[Output]{held(d.Name, stage, h)}
 	case Failed as f:
 		let lock = match pass.mode {
 		case Applying:
@@ -186,9 +186,9 @@ func deploy[O wire](d Deployment[O], stage string, pass Pass, holder string) opt
 		case Planning, Refreshing:
 			""
 		}
-		return option.Some[Output]{Value: refused(d.Name, "\(f.ID): \(f.Reason)"+lock, 1)}
+		return option.Some[Output]{refused(d.Name, "\(f.ID): \(f.Reason)"+lock, 1)}
 	case Unwritten as u:
-		return option.Some[Output]{Value: refused(d.Name, "the apply ended, and its outputs were not written at \(u.Path): \(u.Reason)", 1)}
+		return option.Some[Output]{refused(d.Name, "the apply ended, and its outputs were not written at \(u.Path): \(u.Reason)", 1)}
 	}
 	option.None
 }

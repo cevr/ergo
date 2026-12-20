@@ -52,9 +52,9 @@ func ReadLog(files fs.Files, dir string) queue.Snapshot fails queue.StoreFailed 
 	case fs.NotFound:
 		return queue.Fresh()
 	case fs.Denied:
-		return queue.StoreFailed{Reason: "\(path): permission denied"}
+		return queue.StoreFailed{"\(path): permission denied"}
 	case fs.Failed as f:
-		return queue.StoreFailed{Reason: "\(path): \(f.Reason)"}
+		return queue.StoreFailed{"\(path): \(f.Reason)"}
 	}
 	let lines = strings.Split(text, "\n")
 	let mut last = queue.Fresh()
@@ -64,7 +64,7 @@ func ReadLog(files fs.Files, dir string) queue.Snapshot fails queue.StoreFailed 
 		}
 		let e = json.Decode(entryCodec(), line) catch {
 		case _:
-			return queue.StoreFailed{Reason: "\(path): line \(i + 1) is not a journal entry"}
+			return queue.StoreFailed{"\(path): line \(i + 1) is not a journal entry"}
 		}
 		last = e.Snapshot
 	}
@@ -132,7 +132,7 @@ func appendWhole(j Journal, path string, text string) fails queue.StoreFailed {
 	}
 }
 
-func failed(path string, reason string) queue.StoreFailed { queue.StoreFailed{Reason: "\(path): \(reason)"} }
+func failed(path string, reason string) queue.StoreFailed { queue.StoreFailed{"\(path): \(reason)"} }
 
 // LoadIsTheLastWholeLineOrFails: no journal is the fresh queue; the
 // journal of whole lines is its last line's snapshot, with a torn last
@@ -218,13 +218,13 @@ let onHost = context needs os.TestAmbient {
 
 func roundOn(host fs.Host) roundVerdict {
 	let kept = lockedRound(host)
-	roundVerdict{kept: func() bool { kept }}
+	roundVerdict{func() bool { kept }}
 }
 
 func lockedRound(host fs.Host) bool {
 	let lock = NewLock(host, ".", "lq")
 	let j = Open(host, host, ".", lock)
-	let s = queue.Apply(queue.Fresh(), queue.HoldMoved{Hold: queue.HoldSet})
+	let s = queue.Apply(queue.Fresh(), queue.HoldMoved{queue.HoldSet})
 	let forged = queue.LockToken{Key: StoreKey, Holder: "lq"}
 	let before = unlocked(j, forged, s)
 	let got = Acquire(lock, StoreKey, 0s) catch {

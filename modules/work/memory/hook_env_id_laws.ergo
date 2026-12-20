@@ -41,7 +41,7 @@ func envTool(w World, h EnvHooks) work.Tool {
 // its environment set to the new workspace's id.
 law HookReceivesWorkspaceIdInEnv(k int where 0 <= k && k <= 3) {
 	let w = try worldWith(true, Map[string, string]{}, hookConfig([]int{k, 1, 1, 1}), "")
-	let hooks = EnvHooks{runs: sync.NewRef([]EnvRun{})}
+	let hooks = EnvHooks{sync.NewRef([]EnvRun{})}
 	let tool = envTool(w, hooks)
 	let made = tool.New("a", fresh(false)) catch {
 	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:

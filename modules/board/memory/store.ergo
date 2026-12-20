@@ -79,16 +79,16 @@ func candidates(grams Map[string, []board.MessageID], words []string) option.Opt
 			match best {
 			case option.Some[[]board.MessageID] as b:
 				if xs.Len() < b.Value.Len() {
-					best = option.Some[[]board.MessageID]{Value: xs}
+					best = option.Some[[]board.MessageID]{xs}
 				}
 			case option.None:
-				best = option.Some[[]board.MessageID]{Value: xs}
+				best = option.Some[[]board.MessageID]{xs}
 			}
 		}
 	}
 	match best {
 	case option.Some[[]board.MessageID] as b:
-		option.Some[[]board.MessageID]{Value: slices.Sort(b.Value)}
+		option.Some[[]board.MessageID]{slices.Sort(b.Value)}
 	case option.None:
 		option.None
 	}
@@ -118,7 +118,7 @@ func NewStore() Store {
 // NewWithAdmins returns a fresh memory Store seeded with admins at timestamp now.
 func NewWithAdmins(admins []board.Principal, now board.Timestamp) Store {
 	let init = board.InitialState(admins, now)
-	Store{ref: sync.NewRef(memBook{State: init, Logs: Map[string, []board.Event]{}, Grams: Map[string, []board.MessageID]{}})}
+	Store{sync.NewRef(memBook{State: init, Logs: Map[string, []board.Event]{}, Grams: Map[string, []board.MessageID]{}})}
 }
 
 func logOf(b memBook, name string) []board.Event {

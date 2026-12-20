@@ -56,9 +56,9 @@ func drawnGame(pick uint8) Game {
 	case 0:
 		return Start()
 	case 1:
-		return Won{W: w}
+		return Won{w}
 	case _:
-		return Drowned{W: w}
+		return Drowned{w}
 	}
 }
 

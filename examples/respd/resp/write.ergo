@@ -82,19 +82,19 @@ func oneLine(text string) string {
 func Clean(v Value) Value {
 	match v {
 	case Simple as s:
-		Simple{Text: oneLine(s.Text)}
+		Simple{oneLine(s.Text)}
 	case Fault as f:
-		Fault{Text: oneLine(f.Text)}
+		Fault{oneLine(f.Text)}
 	case Array as a:
-		Array{Items: cleanAll(a.Items)}
+		Array{cleanAll(a.Items)}
 	case Set as s:
-		Set{Items: cleanAll(s.Items)}
+		Set{cleanAll(s.Items)}
 	case Dict as d:
 		let mut pairs = []Pair{}
 		for p in d.Pairs {
 			pairs = pairs.Append(Pair{Key: Clean(p.Key), Value: Clean(p.Value)})
 		}
-		Dict{Pairs: pairs}
+		Dict{pairs}
 	case Integer:
 		v
 	case Bulk:

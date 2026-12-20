@@ -32,7 +32,7 @@ type Event = Began{} | Abandoned{} | Ended{} | AdminOpened{} | AdminClosed{}
 
 // Begin is the first state of a display with the policy p: the machine's
 // start function, so the policy is its input (V4).
-func Begin(p Policy) Display { Suspended{P: p} }
+func Begin(p Policy) Display { Suspended{p} }
 
 // WaitFor is how long a session waits idle before the prompt: the wait of
 // its screen, times the assist factor when assist is on.
@@ -71,13 +71,13 @@ func Timer(k Display) option.Option[machines.Timeout[Signal]] {
 	case Suspended:
 		option.None
 	case Waiting as w:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: WaitFor(w.P, w.S), Signal: Idle}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: WaitFor(w.P, w.S), Signal: Idle}}
 	case Prompt as p:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: p.P.PromptFor, Signal: Expired}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: p.P.PromptFor, Signal: Expired}}
 	case Tapping as t:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: t.P.TapWindow, Signal: WindowClosed}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: t.P.TapWindow, Signal: WindowClosed}}
 	case Admin as a:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: a.P.AdminFor, Signal: AdminIdle}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: a.P.AdminFor, Signal: AdminIdle}}
 	}
 }
 
@@ -145,7 +145,7 @@ func waiting(w Waiting, s Signal) machines.Decision[Display, Event] {
 	case Tick:
 		machines.Ignore
 	case Finish:
-		emit(Suspended{P: w.P}, Ended)
+		emit(Suspended{w.P}, Ended)
 	case Leave:
 		machines.Ignore
 	case Idle:
@@ -174,13 +174,13 @@ func prompting(p Prompt, s Signal) machines.Decision[Display, Event] {
 	case Tick:
 		machines.Stay[Display]{Next: Prompt{..p, Left: if p.Left > 0 { p.Left - 1 } else { 0 }}}
 	case Finish:
-		emit(Suspended{P: p.P}, Ended)
+		emit(Suspended{p.P}, Ended)
 	case Leave:
 		machines.Ignore
 	case Idle:
 		machines.Ignore
 	case Expired:
-		emit(Suspended{P: p.P}, Abandoned)
+		emit(Suspended{p.P}, Abandoned)
 	case WindowClosed:
 		machines.Ignore
 	case AdminIdle:
@@ -201,14 +201,14 @@ func tapping(t Tapping, s Signal) machines.Decision[Display, Event] {
 		enter(Waiting{P: t.P, S: Session{..t.S, Assist: a.On}})
 	case CornerTap:
 		if t.Taps+1 >= AdminTaps {
-			emit(Admin{P: t.P}, AdminOpened)
+			emit(Admin{t.P}, AdminOpened)
 		} else {
 			enter(Tapping{..t, Taps: t.Taps + 1})
 		}
 	case Tick:
 		machines.Ignore
 	case Finish:
-		emit(Suspended{P: t.P}, Ended)
+		emit(Suspended{t.P}, Ended)
 	case Leave:
 		machines.Ignore
 	case Idle:
@@ -239,7 +239,7 @@ func admin(a Admin, s Signal) machines.Decision[Display, Event] {
 	case Finish:
 		machines.Ignore
 	case Leave:
-		emit(Suspended{P: a.P}, AdminClosed)
+		emit(Suspended{a.P}, AdminClosed)
 	case Idle:
 		machines.Ignore
 	case Expired:
@@ -247,7 +247,7 @@ func admin(a Admin, s Signal) machines.Decision[Display, Event] {
 	case WindowClosed:
 		machines.Ignore
 	case AdminIdle:
-		emit(Suspended{P: a.P}, AdminClosed)
+		emit(Suspended{a.P}, AdminClosed)
 	}
 }
 

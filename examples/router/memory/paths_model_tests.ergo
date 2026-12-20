@@ -123,22 +123,22 @@ func rtApplyTable(t route.Table, ch route.Change) route.Table {
 func rtSignalFor(r route.Router, act rtPathAct) route.Signal {
 	match act {
 	case RtActSubmit1Disk:
-		route.Submit{Request: route.Request{ID: 1, Change: route.Add{Topic: "logs", Dest: "disk"}}}
+		route.Submit{route.Request{ID: 1, Change: route.Add{Topic: "logs", Dest: "disk"}}}
 	case RtActSubmit2Socket:
-		route.Submit{Request: route.Request{ID: 2, Change: route.Add{Topic: "logs", Dest: "socket"}}}
+		route.Submit{route.Request{ID: 2, Change: route.Add{Topic: "logs", Dest: "socket"}}}
 	case RtActReplyYes:
-		route.Reply{Yes: true}
+		route.Reply{true}
 	case RtActReplyNo:
-		route.Reply{Yes: false}
+		route.Reply{false}
 	case RtActChecked:
 		match r {
 		case route.Applying as c:
-			route.Checked{Table: rtApplyTable(c.Board.Table, c.Current.Change)}
+			route.Checked{rtApplyTable(c.Board.Table, c.Current.Change)}
 		case route.Idle, route.Confirming:
-			route.Checked{Table: route.Sample}
+			route.Checked{route.Sample}
 		}
 	case RtActAbort1:
-		route.Abort{ID: 1}
+		route.Abort{1}
 	}
 }
 
@@ -149,10 +149,10 @@ func applyRouterRef(ref sync.Ref[route.Router], act rtPathAct) rtPathOut {
 	match d {
 	case machines.Enter[route.Router] as e:
 		ref.Set(e.Next)
-		RtOutTook{Asked: false}
+		RtOutTook{false}
 	case machines.Stay[route.Router] as s:
 		ref.Set(s.Next)
-		RtOutTook{Asked: false}
+		RtOutTook{false}
 	case machines.Emit[route.Router, route.Output] as e:
 		ref.Set(e.Next)
 		let asked = match e.Output {
@@ -161,10 +161,10 @@ func applyRouterRef(ref sync.Ref[route.Router], act rtPathAct) rtPathOut {
 		case route.Delivered:
 			false
 		}
-		RtOutTook{Asked: asked}
+		RtOutTook{asked}
 	case machines.Tell[route.Router, route.Output] as t:
 		ref.Set(t.Next)
-		RtOutTook{Asked: false}
+		RtOutTook{false}
 	case machines.Reject:
 		RtOutRejected
 	case machines.Ignore, machines.Done[route.Output]:
@@ -173,16 +173,16 @@ func applyRouterRef(ref sync.Ref[route.Router], act rtPathAct) rtPathOut {
 }
 
 func Read(s rtSession) explore.Observed[rtPathObs, rtPathOut, core.Never] fails rtPathDriveErr {
-	explore.InitialRead[rtPathObs]{State: observeRouter(s.cur.Get())}
+	explore.InitialRead[rtPathObs]{observeRouter(s.cur.Get())}
 }
 
 func Apply(s rtSession, act rtPathAct) explore.Observed[rtPathObs, rtPathOut, core.Never] fails rtPathDriveErr {
 	let out = applyRouterRef(s.cur, act)
 	let obs = observeRouter(s.cur.Get())
 	explore.StepResult[rtPathObs, rtPathOut, core.Never]{
-		Step: explore.StepObs[rtPathObs, rtPathOut, core.Never]{
+		explore.StepObs[rtPathObs, rtPathOut, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[rtPathObs]{Value: obs},
+			State:    option.Some[rtPathObs]{obs},
 			Outputs:  []rtPathOut{out},
 			Error:    option.None,
 			Terminal: false,
@@ -211,14 +211,14 @@ func rtFinishCurrent(st rtPathState, nextLogs string, ansCode int) (rtPathState,
 	let a1 = if st.CurID == 1 { ansCode } else { st.Ans1 }
 	let a2 = if st.CurID == 2 { ansCode } else { st.Ans2 }
 	if st.QueueN == 0 {
-		return (rtPathState{Phase: 0, CurID: 0, Logs: nextLogs, QueueN: 0, Ans1: a1, Ans2: a2}, RtOutTook{Asked: false})
+		return (rtPathState{Phase: 0, CurID: 0, Logs: nextLogs, QueueN: 0, Ans1: a1, Ans2: a2}, RtOutTook{false})
 	}
 	let nextID = if st.CurID == 1 { 2 } else { 1 }
 	let nextDest = if nextID == 1 { "disk" } else { "socket" }
 	if nextLogs != "" && nextLogs != nextDest {
-		(rtPathState{Phase: 1, CurID: nextID, Logs: nextLogs, QueueN: 0, Ans1: a1, Ans2: a2}, RtOutTook{Asked: true})
+		(rtPathState{Phase: 1, CurID: nextID, Logs: nextLogs, QueueN: 0, Ans1: a1, Ans2: a2}, RtOutTook{true})
 	} else {
-		(rtPathState{Phase: 2, CurID: nextID, Logs: nextLogs, QueueN: 0, Ans1: a1, Ans2: a2}, RtOutTook{Asked: false})
+		(rtPathState{Phase: 2, CurID: nextID, Logs: nextLogs, QueueN: 0, Ans1: a1, Ans2: a2}, RtOutTook{false})
 	}
 }
 
@@ -231,12 +231,12 @@ func rtStep(st rtPathState, act rtPathAct) (rtPathState, rtPathOut) {
 		}
 		if st.Phase == 0 {
 			if st.Logs != "" && st.Logs != "disk" {
-				(rtPathState{..st, Phase: 1, CurID: 1}, RtOutTook{Asked: true})
+				(rtPathState{..st, Phase: 1, CurID: 1}, RtOutTook{true})
 			} else {
-				(rtPathState{..st, Phase: 2, CurID: 1}, RtOutTook{Asked: false})
+				(rtPathState{..st, Phase: 2, CurID: 1}, RtOutTook{false})
 			}
 		} else {
-			(rtPathState{..st, QueueN: 1}, RtOutTook{Asked: false})
+			(rtPathState{..st, QueueN: 1}, RtOutTook{false})
 		}
 	case RtActSubmit2Socket:
 		let known = st.Ans2 != 0 || st.CurID == 2 || (st.QueueN == 1 && st.CurID == 1)
@@ -245,18 +245,18 @@ func rtStep(st rtPathState, act rtPathAct) (rtPathState, rtPathOut) {
 		}
 		if st.Phase == 0 {
 			if st.Logs != "" && st.Logs != "socket" {
-				(rtPathState{..st, Phase: 1, CurID: 2}, RtOutTook{Asked: true})
+				(rtPathState{..st, Phase: 1, CurID: 2}, RtOutTook{true})
 			} else {
-				(rtPathState{..st, Phase: 2, CurID: 2}, RtOutTook{Asked: false})
+				(rtPathState{..st, Phase: 2, CurID: 2}, RtOutTook{false})
 			}
 		} else {
-			(rtPathState{..st, QueueN: 1}, RtOutTook{Asked: false})
+			(rtPathState{..st, QueueN: 1}, RtOutTook{false})
 		}
 	case RtActReplyYes:
 		if st.Phase != 1 {
 			return (st, RtOutRejected)
 		}
-		(rtPathState{..st, Phase: 2}, RtOutTook{Asked: false})
+		(rtPathState{..st, Phase: 2}, RtOutTook{false})
 	case RtActReplyNo:
 		if st.Phase != 1 {
 			return (st, RtOutRejected)
@@ -270,7 +270,7 @@ func rtStep(st rtPathState, act rtPathAct) (rtPathState, rtPathOut) {
 		rtFinishCurrent(st, dest, 1)
 	case RtActAbort1:
 		if st.QueueN == 1 && st.CurID == 2 {
-			return (rtPathState{..st, QueueN: 0, Ans1: 2}, RtOutTook{Asked: false})
+			return (rtPathState{..st, QueueN: 0, Ans1: 2}, RtOutTook{false})
 		}
 		if (st.Phase == 1 || st.Phase == 2) && st.CurID == 1 {
 			return rtFinishCurrent(st, st.Logs, 2)
@@ -291,7 +291,7 @@ func rtModel() explore.PathModel[rtPathState, rtPathAct, rtPathObs, rtPathOut, c
 				Next: next,
 				Obs:  explore.StepObs[rtPathObs, rtPathOut, core.Never]{
 					Kind:     explore.DisEmit,
-					State:    option.Some[rtPathObs]{Value: rtProject(next)},
+					State:    option.Some[rtPathObs]{rtProject(next)},
 					Outputs:  []rtPathOut{out},
 					Error:    option.None,
 					Terminal: false,
@@ -310,7 +310,7 @@ type RouterMachinePaths {
 		let bounds = explore.PathBounds{MaxStates: 64, MaxEdges: 512, MaxPaths: 512, MaxSteps: 2048, MaxWork: 50000, MaxBytes: 4194304}
 		let res = explore.CheckPathsWithSink(
 			rtModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			bounds,
 			func(start rtPathState) explore.PathSession[rtPathAct, explore.Observed[rtPathObs, rtPathOut, core.Never], rtPathDriveErr] fails rtPathOpenErr {
 				try OpenSession(start)
@@ -330,7 +330,7 @@ type memRouterPaths {} implements RouterMachinePaths
 
 func OpenSession(_ memRouterPaths, start rtPathState) rtSession fails rtPathOpenErr {
 	let _ = start
-	rtSession{cur: sync.NewRef[route.Router](route.Initial)}
+	rtSession{sync.NewRef[route.Router](route.Initial)}
 }
 
 type rtModelStage {
@@ -401,7 +401,7 @@ func tryCheckRoute(t route.Table, ch route.Change) option.Option[route.Table] ne
 	case route.Unknown:
 		return option.None
 	}
-	option.Some[route.Table]{Value: next}
+	option.Some[route.Table]{next}
 }
 
 // RouterDirectoryFaultsFailClosed wraps route.Registry in testing.Faulty and
@@ -422,8 +422,8 @@ law RouterDirectoryFaultsFailClosed() {
 		}
 		match res {
 		case option.Some[route.Table] as next:
-			sometimes route.DestOf(next.Value, "logs") == option.Some[string]{Value: "disk"}
-			route.DestOf(next.Value, "logs") == option.Some[string]{Value: "disk"}
+			sometimes route.DestOf(next.Value, "logs") == option.Some[string]{"disk"}
+			route.DestOf(next.Value, "logs") == option.Some[string]{"disk"}
 		case option.None:
 			false
 		}

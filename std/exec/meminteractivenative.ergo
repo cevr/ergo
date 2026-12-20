@@ -91,7 +91,7 @@ type meminteractivenativeRunning { Pid int, Start int64, Name string }
 // numbering descriptors from 100 and pids from 1000 as
 // ExecNewMemSessions does.
 func newMeminteractivenativeStore(programs []string) meminteractivenativeStore {
-	meminteractivenativeStore{state: sync.NewRef[meminteractivenativeState](meminteractivenativeState{Programs: programs, NextFD: 100, NextPid: 1000, Fds: Map[int, meminteractivenativeFD]{}, Pipes: []meminteractivenativePipe{}, Runs: Map[int, meminteractivenativeRun]{}})}
+	meminteractivenativeStore{sync.NewRef[meminteractivenativeState](meminteractivenativeState{Programs: programs, NextFD: 100, NextPid: 1000, Fds: Map[int, meminteractivenativeFD]{}, Pipes: []meminteractivenativePipe{}, Runs: Map[int, meminteractivenativeRun]{}})}
 }
 
 // meminteractivenativeForwardInput routes data written to the run's
@@ -174,7 +174,7 @@ func meminteractivenativeStart(s meminteractivenativeStore, c Command, streams S
 		}
 	}
 	if !known {
-		return NotFound{Name: c.Name}
+		return NotFound{c.Name}
 	}
 	if c.Stdin != "" {
 		return Failed{Name: c.Name, Reason: "interactive start cannot specify buffered Stdin; use WriteStdin"}
@@ -368,7 +368,7 @@ func meminteractivenativeTakeStdin(s meminteractivenativeStore, pid int) option.
 			let mut runs = st.Runs
 			runs[pid] = r
 			s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: st.Pipes, Runs: runs})
-			option.Some[int]{Value: fd}
+			option.Some[int]{fd}
 		}
 	}
 }
@@ -390,7 +390,7 @@ func meminteractivenativeTakeStdout(s meminteractivenativeStore, pid int) option
 			let mut runs = st.Runs
 			runs[pid] = r
 			s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: st.Pipes, Runs: runs})
-			option.Some[int]{Value: fd}
+			option.Some[int]{fd}
 		}
 	}
 }
@@ -412,7 +412,7 @@ func meminteractivenativeTakeStderr(s meminteractivenativeStore, pid int) option
 			let mut runs = st.Runs
 			runs[pid] = r
 			s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: st.Pipes, Runs: runs})
-			option.Some[int]{Value: fd}
+			option.Some[int]{fd}
 		}
 	}
 }
@@ -665,9 +665,9 @@ func meminteractivenativeGoWriteStep(cur own option.Option[Running], data string
 	match cur {
 	case option.None:
 		(option.None, "none")
-	case option.Some[Running]{Value: r}:
+	case option.Some[Running]{r}:
 		let code = meminteractivenativeGoWriteCode(r, data)
-		(option.Some[Running]{Value: r}, code)
+		(option.Some[Running]{r}, code)
 	}
 }
 
@@ -675,9 +675,9 @@ func meminteractivenativeGoCloseStdinStep(cur own option.Option[Running]) (optio
 	match cur {
 	case option.None:
 		(option.None, "none")
-	case option.Some[Running]{Value: r}:
+	case option.Some[Running]{r}:
 		let code = meminteractivenativeGoCloseStdinCode(r)
-		(option.Some[Running]{Value: r}, code)
+		(option.Some[Running]{r}, code)
 	}
 }
 
@@ -685,14 +685,14 @@ func meminteractivenativeGoDetachStep(cur own option.Option[Running]) (option.Op
 	match cur {
 	case option.None:
 		(option.None, option.None, "none")
-	case option.Some[Running]{Value: r}:
+	case option.Some[Running]{r}:
 		let dr = r.Detach() catch {
 		case Failed as f:
 			return (option.None, option.None, "Failed|" + f.Name + "|" + f.Reason)
 		}
 		let info = dr.Info()
 		let code = "ok|\(info.Pid)|\(info.Start)|\(info.Name)|" + dr.BufferedStdout() + "|" + dr.BufferedStderr()
-		(option.None, option.Some[DetachedRun]{Value: dr}, code)
+		(option.None, option.Some[DetachedRun]{dr}, code)
 	}
 }
 
@@ -714,14 +714,14 @@ func meminteractivenativeGoTakeStdinStep(cur own option.Option[DetachedRun]) (op
 	let mut code = "none"
 	match cur {
 	case option.None:
-	case option.Some[DetachedRun]{Value: d}:
+	case option.Some[DetachedRun]{d}:
 		match d.TakeStdin() {
-		case option.Some[Pipe]{Value: p}:
+		case option.Some[Pipe]{p}:
 			code = "some|\(p.Fd())"
-			pipeOut = option.Some[Pipe]{Value: p}
+			pipeOut = option.Some[Pipe]{p}
 		case option.None:
 		}
-		detOut = option.Some[DetachedRun]{Value: d}
+		detOut = option.Some[DetachedRun]{d}
 	}
 	(detOut, pipeOut, code)
 }
@@ -732,14 +732,14 @@ func meminteractivenativeGoTakeStdoutStep(cur own option.Option[DetachedRun]) (o
 	let mut code = "none"
 	match cur {
 	case option.None:
-	case option.Some[DetachedRun]{Value: d}:
+	case option.Some[DetachedRun]{d}:
 		match d.TakeStdout() {
-		case option.Some[Pipe]{Value: p}:
+		case option.Some[Pipe]{p}:
 			code = "some|\(p.Fd())"
-			pipeOut = option.Some[Pipe]{Value: p}
+			pipeOut = option.Some[Pipe]{p}
 		case option.None:
 		}
-		detOut = option.Some[DetachedRun]{Value: d}
+		detOut = option.Some[DetachedRun]{d}
 	}
 	(detOut, pipeOut, code)
 }
@@ -750,14 +750,14 @@ func meminteractivenativeGoTakeStderrStep(cur own option.Option[DetachedRun]) (o
 	let mut code = "none"
 	match cur {
 	case option.None:
-	case option.Some[DetachedRun]{Value: d}:
+	case option.Some[DetachedRun]{d}:
 		match d.TakeStderr() {
-		case option.Some[Pipe]{Value: p}:
+		case option.Some[Pipe]{p}:
 			code = "some|\(p.Fd())"
-			pipeOut = option.Some[Pipe]{Value: p}
+			pipeOut = option.Some[Pipe]{p}
 		case option.None:
 		}
-		detOut = option.Some[DetachedRun]{Value: d}
+		detOut = option.Some[DetachedRun]{d}
 	}
 	(detOut, pipeOut, code)
 }
@@ -767,7 +767,7 @@ func meminteractivenativePureTakeStdinCode(s meminteractivenativeStore, pid int)
 		return ("none", -1)
 	}
 	match meminteractivenativeTakeStdin(s, pid) {
-	case option.Some[int]{Value: fd}:
+	case option.Some[int]{fd}:
 		("some|\(fd)", fd)
 	case option.None:
 		("none", -1)
@@ -779,7 +779,7 @@ func meminteractivenativePureTakeStdoutCode(s meminteractivenativeStore, pid int
 		return ("none", -1)
 	}
 	match meminteractivenativeTakeStdout(s, pid) {
-	case option.Some[int]{Value: fd}:
+	case option.Some[int]{fd}:
 		("some|\(fd)", fd)
 	case option.None:
 		("none", -1)
@@ -791,7 +791,7 @@ func meminteractivenativePureTakeStderrCode(s meminteractivenativeStore, pid int
 		return ("none", -1)
 	}
 	match meminteractivenativeTakeStderr(s, pid) {
-	case option.Some[int]{Value: fd}:
+	case option.Some[int]{fd}:
 		("some|\(fd)", fd)
 	case option.None:
 		("none", -1)
@@ -880,9 +880,9 @@ func meminteractivenativeGoPipeWriteStep(cur own option.Option[Pipe], data strin
 	match cur {
 	case option.None:
 		(option.None, "none")
-	case option.Some[Pipe]{Value: p}:
+	case option.Some[Pipe]{p}:
 		let code = meminteractivenativeGoPipeWriteCode(p, data)
-		(option.Some[Pipe]{Value: p}, code)
+		(option.Some[Pipe]{p}, code)
 	}
 }
 
@@ -890,9 +890,9 @@ func meminteractivenativeGoPipeReadStep(cur own option.Option[Pipe]) (option.Opt
 	match cur {
 	case option.None:
 		(option.None, "none")
-	case option.Some[Pipe]{Value: p}:
+	case option.Some[Pipe]{p}:
 		let code = meminteractivenativeGoPipeReadCode(p)
-		(option.Some[Pipe]{Value: p}, code)
+		(option.Some[Pipe]{p}, code)
 	}
 }
 
@@ -900,7 +900,7 @@ func meminteractivenativeGoPipeCloseStep(cur own option.Option[Pipe]) (option.Op
 	match cur {
 	case option.None:
 		(option.None, "none")
-	case option.Some[Pipe]{Value: p}:
+	case option.Some[Pipe]{p}:
 		p.Close()
 		(option.None, "ok")
 	}
@@ -1045,7 +1045,7 @@ law MemInteractiveDetachAgreesWithGo(ops []uint8) {
 				continue
 			}
 			let pid = started.Pid()
-			curRun = option.Some[Running]{Value: started}
+			curRun = option.Some[Running]{started}
 			pureRunPid = ppid
 			pureDetPid = -1
 			if "ok|\(pid)|\(pid)|\(c.Name)" != pcode {

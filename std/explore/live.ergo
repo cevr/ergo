@@ -582,7 +582,7 @@ law LeadstoAgreesWithReference(seed uint64) {
 	let qv = qs
 	let g = Graph[int, int]{Starts: starts, Signals: signals, Step: func(s int, e int) option.Option[int] {
 		let t = tbl[s*m+e]
-		if t < 0 { option.None } else { option.Some[int]{Value: t} }
+		if t < 0 { option.None } else { option.Some[int]{t} }
 	}}
 	let pf = func(s int) bool { pv[s] }
 	let qf = func(s int) bool { qv[s] }

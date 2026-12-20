@@ -64,14 +64,14 @@ func concStep(m concModel, a concAct) (concModel, concReply) {
 		if prev.Value == tag {
 			return (m, concDuplicate)
 		}
-		return (m, concRefused{Kind: "CommandReused"})
+		return (m, concRefused{"CommandReused"})
 	case option.None:
 	}
 	match a {
 	case concClaimReset as c:
 		match m.claims.Get(c.Account) {
 		case option.Some[bool]:
-			(m, concRefused{Kind: "AlreadyExists"})
+			(m, concRefused{"AlreadyExists"})
 		case option.None:
 			let next = concModel{
 				..m,
@@ -83,7 +83,7 @@ func concStep(m concModel, a concAct) (concModel, concReply) {
 	case concIncInflight as c:
 		match m.accounts.Get(c.Account) {
 		case option.None:
-			(m, concRefused{Kind: "NotFound"})
+			(m, concRefused{"NotFound"})
 		case option.Some[int] as n:
 			let next = concModel{
 				..m,
@@ -95,7 +95,7 @@ func concStep(m concModel, a concAct) (concModel, concReply) {
 	case concCreateThread as c:
 		match m.threads.Get(c.Thread) {
 		case option.Some[bool]:
-			(m, concRefused{Kind: "AlreadyExists"})
+			(m, concRefused{"AlreadyExists"})
 		case option.None:
 			let next = concModel{
 				..m,
@@ -127,7 +127,7 @@ func concStep(m concModel, a concAct) (concModel, concReply) {
 			}
 			return (next, concOK)
 		}
-		(m, concRefused{Kind: "LeaseFenced"})
+		(m, concRefused{"LeaseFenced"})
 	}
 }
 
@@ -194,15 +194,15 @@ func actToEnvelope(a concAct) Envelope {
 func runConcAct(s MemStore, a concAct) concReply {
 	let res = Execute(s, actToEnvelope(a)) catch {
 	case CommandReused:
-		return concRefused{Kind: "CommandReused"}
+		return concRefused{"CommandReused"}
 	case AlreadyExists:
-		return concRefused{Kind: "AlreadyExists"}
+		return concRefused{"AlreadyExists"}
 	case NotFound:
-		return concRefused{Kind: "NotFound"}
+		return concRefused{"NotFound"}
 	case LeaseFenced:
-		return concRefused{Kind: "LeaseFenced"}
+		return concRefused{"LeaseFenced"}
 	case InvalidTransition | InvalidInput | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr | StoreFailed:
-		return concRefused{Kind: "Other"}
+		return concRefused{"Other"}
 	}
 	if res.Duplicate { concDuplicate } else { concOK }
 }
@@ -216,7 +216,7 @@ test MemStoreLinearizesConcurrentOps {
 		AtMs:       int64(500),
 		LeaseFence: option.None,
 		Command:    CmdUpsertPoolAccount{
-			Pool: PoolAccount{
+			PoolAccount{
 				ID:              session.AccountID("acc-shared"),
 				Provider:        "codex",
 				Priority:        1,

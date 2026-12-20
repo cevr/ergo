@@ -10,8 +10,8 @@ let proxiedOverAnEndpoint = context {
 }
 
 func proxiedLawModel() Proxied {
-	let broke llm.Failure = llm.Transport{Reason: "reset"}
+	let broke llm.Failure = llm.Transport{"reset"}
 	let busy llm.Failure = llm.Overloaded
-	let script = memory.NewScripted([]string{"the ", "answer"}, []string{"find"}, false, []memory.Reply{memory.Breaks{Deltas: []llm.Delta{llm.Text{Text: "par"}}, Failure: broke}, memory.Fails{Failure: busy}, memory.Cuts{Deltas: []llm.Delta{llm.Text{Text: "cut"}}}})
+	let script = memory.NewScripted([]string{"the ", "answer"}, []string{"find"}, false, []memory.Reply{memory.Breaks{Deltas: []llm.Delta{llm.Text{"par"}}, Failure: broke}, memory.Fails{busy}, memory.Cuts{[]llm.Delta{llm.Text{"cut"}}}})
 	NewProxied(Route{Endpoint: "http://home.test", Secret: "ATLAS_POOL_KEY"}, "law-model", http.InMemory(func(r http.Request) http.Response needs http.Streaming { Answer(script, r) }))
 }

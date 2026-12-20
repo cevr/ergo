@@ -25,9 +25,9 @@ law ToolCallHostPassesJSONObjectArguments(k int where 0 <= k && k <= 9) {
 			return false
 		}
 	}
-	let h = NewToolCallHost(mem, mem, exec.Script{Results: Map[string, exec.Result]{}}, AlwaysDeny{Reason: "law"}, ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}, DefaultToolContext("/repo", adapter.ModeAutoEdit, adapter.CapabilitiesFor(adapter.CodexDirect, false)), NewToolState("t", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0))
+	let h = NewToolCallHost(mem, mem, exec.Script{Map[string, exec.Result]{}}, AlwaysDeny{"law"}, ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}, DefaultToolContext("/repo", adapter.ModeAutoEdit, adapter.CapabilitiesFor(adapter.CodexDirect, false)), NewToolState("t", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0))
 	let req = kernel.EvalRequest{CellID: "c" + strconv.Itoa(k), SessionID: "s", ThreadID: "t", RootThreadID: "t", Owner: handle.OwnerID{ServerID: "srv", Location: "host", Epoch: 1}, Role: subagent.RoleWorker, Code: "call read", ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: false, ToolNames: []string{"read"}, ActiveHandles: []handle.HandleID{}, MaxCallWaitSteps: 0, CallWaitSteps: 0}
-	let args = json.Object{Members: []json.Member{json.Member{Key: "path", Value: json.Str{Value: "/repo/note.txt"}}}}
+	let args = json.Object{[]json.Member{json.Member{Key: "path", Value: json.Str{"/repo/note.txt"}}}}
 	let res = h.Answer(req, "c"+strconv.Itoa(k), "read", args)
 	match res {
 	case kernel.Answered as a:

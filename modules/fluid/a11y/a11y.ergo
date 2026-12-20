@@ -376,7 +376,7 @@ func RoleName(r part.Role) string {
 func Roles() []part.Role {
 	let mut out = []part.Role{part.Generic, part.Button, part.Link, part.Checkbox, part.Radio, part.RadioGroup, part.Switch, part.Slider, part.SpinButton, part.TextBox, part.SearchBox, part.Tab, part.TabList, part.TabPanel, part.Dialog, part.Menu, part.MenuItem, part.MenuItemCheckbox, part.ListBox, part.Choice, part.ComboBox, part.Grid, part.Row, part.GridCell, part.ColumnHeader, part.RowHeader, part.Table, part.Group, part.Region, part.Navigation, part.List, part.ListItem, part.Separator, part.Tooltip, part.Status, part.Alert, part.Image, part.Toolbar}
 	for l in 1..7 {
-		out = out.Append(part.Heading{Level: l})
+		out = out.Append(part.Heading{l})
 	}
 	out
 }

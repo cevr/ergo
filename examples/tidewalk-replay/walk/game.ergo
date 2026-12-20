@@ -6,7 +6,7 @@ import machines
 // state.
 type Walk { At Pos, Tide int, Turn int, Shells int, Left string }
 
-law FinishedIsFinal(w Walk, m Move) { ignored(Step(Won{W: w}, m)) && ignored(Step(Drowned{W: w}, m)) }
+law FinishedIsFinal(w Walk, m Move) { ignored(Step(Won{w}, m)) && ignored(Step(Drowned{w}, m)) }
 
 func ignored(d machines.Decision[Game, core.Never]) bool {
 	return Word(d) == "ignore"
@@ -38,7 +38,7 @@ func Start() Game {
 			}
 		}
 	}
-	return Playing{W: Walk{At: at, Tide: 0, Turn: 0, Shells: 0, Left: left}}
+	return Playing{Walk{At: at, Tide: 0, Turn: 0, Shells: 0, Left: left}}
 }
 
 // WalkOf is the walk of a game in any state.

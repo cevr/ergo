@@ -140,7 +140,7 @@ func trip(t memory.Timetable, c TripCmd) fails os.Exit needs io.Stdout | tz.Zone
 	let mut l = timetable.Plan(timetable.Calls(r, s, day))
 	let mut delayed = c.Delay == 0s
 	if c.Cancel != "" {
-		l = try say(r, now, l, timetable.Cancel{Reason: c.Cancel})
+		l = try say(r, now, l, timetable.Cancel{c.Cancel})
 	}
 	for {
 		let next = match timetable.Waits(l) {
@@ -149,9 +149,9 @@ func trip(t memory.Timetable, c TripCmd) fails os.Exit needs io.Stdout | tz.Zone
 		case option.None:
 			break
 		}
-		l = try say(r, now, l, timetable.Tick{At: next})
+		l = try say(r, now, l, timetable.Tick{next})
 		if !delayed && timetable.Name(l) == "running" {
-			l = try say(r, now, l, timetable.Delay{By: c.Delay})
+			l = try say(r, now, l, timetable.Delay{c.Delay})
 			delayed = true
 		}
 	}

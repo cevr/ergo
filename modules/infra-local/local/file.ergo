@@ -78,7 +78,7 @@ func Read(f Files, id string) option.Option[File] fails infra.Failed {
 	if info.Dir {
 		return option.None
 	}
-	option.Some[File]{Value: File{Path: path, Size: info.Size}}
+	option.Some[File]{File{Path: path, Size: info.Size}}
 }
 
 func Delete(f Files, id string) fails infra.Failed {
@@ -110,6 +110,6 @@ func FileRowsOn(files fs.Files, writes fs.Writes, root string) Rows[FileProps] {
 		case _:
 			return option.None
 		}
-		option.Some[FileProps]{Value: p}
+		option.Some[FileProps]{p}
 	})
 }

@@ -69,7 +69,7 @@ let sessionsnativeNextID = sync.NewRef[int](0)
 // and an empty interactive store with the same programs.
 func sessionsnativeNew(programs []string) memSessions {
 	let id = sync.Modify(sessionsnativeNextID, func(n int) (int, int) { (n + 1, n + 1) })
-	memSessions{id: id, body: memNativeNewSessions(programs), inter: newMeminteractivenativeStore(programs), aux: sync.NewRef[sessionsnativeAux](sessionsnativeAux{PtyProcs: Map[int, sessionsnativePtyProc]{}})}
+	memSessions{id: id, body: memNativeNewSessions(programs), inter: newMeminteractivenativeStore(programs), aux: sync.NewRef[sessionsnativeAux](sessionsnativeAux{Map[int, sessionsnativePtyProc]{}})}
 }
 
 // sessionsnativeSyncToInter copies the body's descriptor and pid
@@ -171,7 +171,7 @@ func sessionsnativePtyEnd(m memSessions, pid int, start int64) {
 		ptys[pp.Pty] = ps
 		m.body.state.Set(memBodyState{NextFD: bs.NextFD, Fds: bs.Fds, Ptys: ptys, Pipes: bs.Pipes})
 		let next = ast.PtyProcs.Delete(pid)
-		m.aux.Set(sessionsnativeAux{PtyProcs: next})
+		m.aux.Set(sessionsnativeAux{next})
 	}
 }
 
@@ -180,7 +180,7 @@ func sessionsnativePtyEnd(m memSessions, pid int, start int64) {
 func sessionsnativeAttachPTY(m memSessions, c Command, fd int) (int, int64) fails NotFound | Failed {
 	let ps = m.body.procs.state.Get()
 	if c.Name == "" || !slices.Contains(ps.Programs, c.Name) {
-		return NotFound{Name: c.Name}
+		return NotFound{c.Name}
 	}
 	if c.Stdin != "" {
 		return Failed{Name: c.Name, Reason: "PTY command cannot specify buffered Stdin; write to PTY directly"}
@@ -208,7 +208,7 @@ func sessionsnativeAttachPTY(m memSessions, c Command, fd int) (int, int64) fail
 		let ast = m.aux.Get()
 		let mut pm = ast.PtyProcs
 		pm[pid] = sessionsnativePtyProc{Start: start, Pty: e.Pty}
-		m.aux.Set(sessionsnativeAux{PtyProcs: pm})
+		m.aux.Set(sessionsnativeAux{pm})
 		(pid, start)
 	}
 }
@@ -336,7 +336,7 @@ func sessionsnativeHostPipeOpt(r Running, fd int) option.Option[Pipe] {
 	if fd < 0 {
 		option.None
 	} else {
-		option.Some[Pipe]{Value: sessionsnativeHostPipe(r, fd)}
+		option.Some[Pipe]{sessionsnativeHostPipe(r, fd)}
 	}
 }
 
@@ -421,7 +421,7 @@ func sessionsnativeInterPipe(m memSessions, fd int) Pipe {
 func sessionsnativeTakeStdin(m memSessions, pid int) option.Option[Pipe] {
 	match meminteractivenativeTakeStdin(m.inter, pid) {
 	case option.Some[int] as hit:
-		option.Some[Pipe]{Value: m.sessionsnativeInterPipe(hit.Value)}
+		option.Some[Pipe]{m.sessionsnativeInterPipe(hit.Value)}
 	case option.None:
 		option.None
 	}
@@ -430,7 +430,7 @@ func sessionsnativeTakeStdin(m memSessions, pid int) option.Option[Pipe] {
 func sessionsnativeTakeStdout(m memSessions, pid int) option.Option[Pipe] {
 	match meminteractivenativeTakeStdout(m.inter, pid) {
 	case option.Some[int] as hit:
-		option.Some[Pipe]{Value: m.sessionsnativeInterPipe(hit.Value)}
+		option.Some[Pipe]{m.sessionsnativeInterPipe(hit.Value)}
 	case option.None:
 		option.None
 	}
@@ -439,7 +439,7 @@ func sessionsnativeTakeStdout(m memSessions, pid int) option.Option[Pipe] {
 func sessionsnativeTakeStderr(m memSessions, pid int) option.Option[Pipe] {
 	match meminteractivenativeTakeStderr(m.inter, pid) {
 	case option.Some[int] as hit:
-		option.Some[Pipe]{Value: m.sessionsnativeInterPipe(hit.Value)}
+		option.Some[Pipe]{m.sessionsnativeInterPipe(hit.Value)}
 	case option.None:
 		option.None
 	}
@@ -700,7 +700,7 @@ func Detach(r own Running) DetachedRun fails Failed {
 		let outOpt = sessionsnativeHostPipeOpt(r, outFD)
 		let errOpt = sessionsnativeHostPipeOpt(r, errFD)
 		let body = newDetachedRunBody[Pipe](Detached{Pid: pid, Start: start, Name: name}, out, errText, inOpt, outOpt, errOpt, func(p own Pipe) { p.Close() })
-		DetachedRun{body: body}
+		DetachedRun{body}
 	case option.Some[sessionsnativeRunRef] as hit:
 		let ref = hit.Value
 		ref.mem.sessionsnativeSyncCarrier(ref.pid, int64(ref.pid))
@@ -715,7 +715,7 @@ func Detach(r own Running) DetachedRun fails Failed {
 			let outOpt = ref.mem.sessionsnativeTakeStdout(ref.pid)
 			let errOpt = ref.mem.sessionsnativeTakeStderr(ref.pid)
 			let body = newDetachedRunBody[Pipe](Detached{Pid: info.Pid, Start: info.Start, Name: info.Name}, out, errText, inOpt, outOpt, errOpt, func(p own Pipe) { p.Close() })
-			DetachedRun{body: body}
+			DetachedRun{body}
 		case option.None:
 			if sessionsnativeMemCarrierIsDetached(r) {
 				fail Failed{Name: ref.name, Reason: "process has already finished or detached"}
@@ -733,7 +733,7 @@ func Detach(r own Running) DetachedRun fails Failed {
 				}
 				let _ = sessionsnativeMemCarrierDetach(r)
 				let body = newDetachedRunBody[Pipe](Detached{Pid: ref.pid, Start: e.Start, Name: e.Name}, "", "", option.None, option.None, option.None, func(p own Pipe) { p.Close() })
-				DetachedRun{body: body}
+				DetachedRun{body}
 			}
 		}
 	}

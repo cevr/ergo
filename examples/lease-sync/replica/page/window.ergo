@@ -113,9 +113,9 @@ func start() sim {
 func readAfter(list []Row[int, string], after option.Option[int], n int) Page[int, string] {
 	let mut rows = []Row[int, string]{}
 	for r in list {
-		if atMost(after, r.Key) && after != (option.Some{Value: r.Key}) {
+		if atMost(after, r.Key) && after != (option.Some{r.Key}) {
 			if rows.Len() == n {
-				return Page[int, string]{Rows: rows, After: after, Before: option.Some{Value: r.Key}}
+				return Page[int, string]{Rows: rows, After: after, Before: option.Some{r.Key}}
 			}
 			rows = rows.Append(r)
 		}
@@ -127,14 +127,14 @@ func readAfter(list []Row[int, string], after option.Option[int], n int) Page[in
 func readBefore(list []Row[int, string], before option.Option[int], n int) Page[int, string] {
 	let mut below = []Row[int, string]{}
 	for r in list {
-		if atLeast(before, r.Key) && before != (option.Some{Value: r.Key}) {
+		if atLeast(before, r.Key) && before != (option.Some{r.Key}) {
 			below = below.Append(r)
 		}
 	}
 	if below.Len() <= n {
 		return Page[int, string]{Rows: below, After: option.None, Before: before}
 	}
-	Page[int, string]{Rows: below[below.Len()-n:], After: option.Some{Value: below[below.Len()-n-1].Key}, Before: before}
+	Page[int, string]{Rows: below[below.Len()-n:], After: option.Some{below[below.Len()-n-1].Key}, Before: before}
 }
 
 func confirmed(list []Row[int, string], id string) bool { holds(list, id) }
@@ -308,7 +308,7 @@ func Next[K, T](w Window[K, T]) option.Option[K] {
 	if w.rows.Len() == 0 {
 		return option.None
 	}
-	option.Some{Value: w.rows[w.rows.Len()-1].Key}
+	option.Some{w.rows[w.rows.Len()-1].Key}
 }
 
 // Prev is the cursor of the next page before the window: the key of its
@@ -317,7 +317,7 @@ func Prev[K, T](w Window[K, T]) option.Option[K] {
 	if w.rows.Len() == 0 {
 		return option.None
 	}
-	option.Some{Value: w.rows[0].Key}
+	option.Some{w.rows[0].Key}
 }
 
 // Started is true when the window holds the list's first row: there is

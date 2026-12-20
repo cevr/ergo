@@ -73,7 +73,7 @@ func refusal(f Folder, slot string) topdown.Broken {
 func Get(f Folder, slot string) topdown.World fails topdown.Missing | topdown.Broken {
 	let text = f.files.ReadFile(path(f, slot)) catch {
 	case fs.NotFound:
-		return topdown.Missing{Slot: slot}
+		return topdown.Missing{slot}
 	case fs.Denied as d:
 		return topdown.Broken{Slot: slot, Why: "permission denied: " + d.Path}
 	case fs.Failed as x:

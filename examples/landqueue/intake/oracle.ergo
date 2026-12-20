@@ -41,7 +41,7 @@ func text(o json.Optional[string]) string {
 // ledger) has none.
 func rowsOf(t string) option.Option[[]row] {
 	if strings.TrimSpace(t) == "" {
-		return option.Some{Value: []row{}}
+		return option.Some{[]row{}}
 	}
 	let raw = json.Decode(json.Codec[ledgerDoc]{MaxBytes: 0, MaxDepth: 0}, t) catch {
 	case _:
@@ -49,13 +49,13 @@ func rowsOf(t string) option.Option[[]row] {
 		case _:
 			return option.None
 		}
-		return option.Some[[]row]{Value: rowsFrom(list)}
+		return option.Some[[]row]{rowsFrom(list)}
 	}
 	match raw.Mutants {
 	case json.Present[[]ledgerRow] as m:
-		option.Some[[]row]{Value: rowsFrom(m.Value)}
+		option.Some[[]row]{rowsFrom(m.Value)}
 	case json.Absent:
-		option.Some{Value: []row{}}
+		option.Some{[]row{}}
 	}
 }
 
@@ -76,7 +76,7 @@ func rowsFrom(list []ledgerRow) []row {
 func find(rows []row, name string) option.Option[row] {
 	for r in rows {
 		if r.Name == name {
-			return option.Some[row]{Value: r}
+			return option.Some[row]{r}
 		}
 	}
 	option.None

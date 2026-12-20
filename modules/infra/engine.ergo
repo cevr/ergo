@@ -70,16 +70,16 @@ func note(r Pass, s Step) { r.steps.Update(func(steps []Step) []Step { steps.App
 func ChangeOf[P comparable](prior option.Option[Row[P]], p P) option.Option[Change] {
 	match prior {
 	case option.None:
-		option.Some[Change]{Value: Create}
+		option.Some[Change]{Create}
 	case option.Some[Row[P]] as r:
 		if r.Value.Props != p {
-			return option.Some[Change]{Value: Update}
+			return option.Some[Change]{Update}
 		}
 		match r.Value.Status {
 		case Live:
 			option.None
 		case Creating, Deleting:
-			option.Some[Change]{Value: Resume}
+			option.Some[Change]{Resume}
 		}
 	}
 }

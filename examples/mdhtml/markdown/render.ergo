@@ -15,7 +15,7 @@ type Highlighter {
 // NoColor is the Highlighter that writes the code as text.
 type NoColor {} implements Highlighter
 
-func Highlight(_ NoColor, lang string, code string) []html.Node { []html.Node{html.Text{S: code}} }
+func Highlight(_ NoColor, lang string, code string) []html.Node { []html.Node{html.Text{code}} }
 
 // Keywords is the Highlighter that marks each of Words in a block of
 // language Lang as <span class="kw">, and writes other blocks as text.
@@ -33,7 +33,7 @@ law KeywordsMarkEachKeyword(pick int, words []string) {
 
 func Highlight(k Keywords, lang string, code string) []html.Node {
 	if lang != k.Lang {
-		return []html.Node{html.Text{S: code}}
+		return []html.Node{html.Text{code}}
 	}
 	let mut out = []html.Node{}
 	let mut i = 0
@@ -45,9 +45,9 @@ func Highlight(k Keywords, lang string, code string) []html.Node {
 		}
 		let piece = strings.Slice(code, start, i)
 		if word && oneOf(piece, k.Words) {
-			out = out.Append(html.ElAttrs("span", []html.Attr{html.Attr{Name: "class", Value: "kw"}}, []html.Node{html.Text{S: piece}}))
+			out = out.Append(html.ElAttrs("span", []html.Attr{html.Attr{Name: "class", Value: "kw"}}, []html.Node{html.Text{piece}}))
 		} else {
-			out = out.Append(html.Text{S: piece})
+			out = out.Append(html.Text{piece})
 		}
 	}
 	out
@@ -152,7 +152,7 @@ func raw(trust Trust, s string, block bool) html.Node {
 	case Unsafe:
 		s
 	}
-	if block { html.RawBlock{S: text} } else { html.Raw{S: text} }
+	if block { html.RawBlock{text} } else { html.Raw{text} }
 }
 
 func blockNode(d Doc, trust Trust, id int) html.Node needs Highlighter {
@@ -209,13 +209,13 @@ func inlineNode(d Doc, trust Trust, id int) html.Node {
 	let n = d.nodes[id]
 	match n.kind {
 	case Str:
-		html.Text{S: n.text}
+		html.Text{n.text}
 	case SoftBreak:
-		html.Text{S: "\n"}
+		html.Text{"\n"}
 	case HardBreak:
 		html.El("br", []html.Node{})
 	case CodeSpan:
-		html.El("code", []html.Node{html.Text{S: n.text}})
+		html.El("code", []html.Node{html.Text{n.text}})
 	case Emph:
 		html.El("em", appendInlines(d, trust, []html.Node{}, id))
 	case Strong:

@@ -128,7 +128,7 @@ func deployStage(tbl Table) testing.Stage[depAct, depObs] {
 					Units:   []deploys.Unit{deploys.Unit{Image: "app:v1", Replicas: c.Replicas, Mem: c.Mem}},
 				}) catch {
 				case deploys.Invalid as inv:
-					return testing.Refused{Why: inv.Reason}
+					return testing.Refused{inv.Reason}
 				}
 				let all = tbl.All()
 				let mut ss = []deploys.Status{}
@@ -152,10 +152,10 @@ func deployStage(tbl Table) testing.Stage[depAct, depObs] {
 					rejected = true
 					tbl.Find(id) catch {
 					case deploys.NotFound:
-						return testing.Refused{Why: "missing after conflict"}
+						return testing.Refused{"missing after conflict"}
 					}
 				case deploys.NotFound:
-					return testing.Refused{Why: "not found"}
+					return testing.Refused{"not found"}
 				}
 				let all = tbl.All()
 				let mut ss = []deploys.Status{}

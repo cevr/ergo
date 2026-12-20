@@ -32,14 +32,14 @@ func deployStoryStep(e entries, a deployAct) (entries, deployRes) {
 	match a {
 	case DepAdd as x:
 		if e.byID.Get(x.ID) != option.None {
-			return (e, DepTaken{ID: x.ID})
+			return (e, DepTaken{x.ID})
 		}
 		let mut next = e.byID
 		next[x.ID] = sampleDeploy(x.ID, x.Service)
 		(entries{byID: next, order: e.order.Append(x.ID)}, DepOK)
 	case DepReplace as x:
 		if e.byID.Get(x.ID) == option.None {
-			return (e, DepNotFound{ID: x.ID})
+			return (e, DepNotFound{x.ID})
 		}
 		let mut next = e.byID
 		next[x.ID] = sampleDeploy(x.ID, x.Service)
@@ -47,14 +47,14 @@ func deployStoryStep(e entries, a deployAct) (entries, deployRes) {
 	case DepFind as x:
 		match e.byID.Get(x.ID) {
 		case option.Some[deploys.Deploy] as d:
-			(e, DepFound{Service: d.Value.Service})
+			(e, DepFound{d.Value.Service})
 		case option.None:
-			(e, DepNotFound{ID: x.ID})
+			(e, DepNotFound{x.ID})
 		}
 	case DepCount:
-		(e, DepNum{N: e.byID.Len()})
+		(e, DepNum{e.byID.Len()})
 	case DepAllIDs:
-		(e, DepList{IDs: strings.Join(e.order, ",")})
+		(e, DepList{strings.Join(e.order, ",")})
 	}
 }
 
@@ -63,30 +63,30 @@ func runDeployAct(t Table, a deployAct) deployRes {
 	case DepAdd as x:
 		t.Add(sampleDeploy(x.ID, x.Service)) catch {
 		case deploys.Taken as tk:
-			return DepTaken{ID: tk.ID}
+			return DepTaken{tk.ID}
 		}
 		DepOK
 	case DepReplace as x:
 		t.Replace(sampleDeploy(x.ID, x.Service)) catch {
 		case deploys.NotFound as nf:
-			return DepNotFound{ID: nf.ID}
+			return DepNotFound{nf.ID}
 		}
 		DepOK
 	case DepFind as x:
 		let d = t.Find(x.ID) catch {
 		case deploys.NotFound as nf:
-			return DepNotFound{ID: nf.ID}
+			return DepNotFound{nf.ID}
 		}
-		DepFound{Service: d.Service}
+		DepFound{d.Service}
 	case DepCount:
-		DepNum{N: t.Count()}
+		DepNum{t.Count()}
 	case DepAllIDs:
 		let all = t.All()
 		let mut ids = []string{}
 		for d in all {
 			ids = ids.Append(d.ID)
 		}
-		DepList{IDs: strings.Join(ids, ",")}
+		DepList{strings.Join(ids, ",")}
 	}
 }
 
@@ -127,7 +127,7 @@ test TableConcurrentLinearizable {
 	let start = entries{byID: Map[string, deploys.Deploy]{}, order: []string{}}
 	let plans = [][]deployAct{
 		[]deployAct{DepAdd{ID: "dep-1", Service: "web"}, DepReplace{ID: "dep-1", Service: "web-v2"}, DepAllIDs},
-		[]deployAct{DepAdd{ID: "dep-2", Service: "api"}, DepFind{ID: "dep-1"}, DepCount},
+		[]deployAct{DepAdd{ID: "dep-2", Service: "api"}, DepFind{"dep-1"}, DepCount},
 		[]deployAct{DepAdd{ID: "dep-1", Service: "dup"}, DepAdd{ID: "dep-3", Service: "worker"}, DepAllIDs},
 	}
 	testing.AgreesConcurrent(start, deployStoryStep, plans, func(a deployAct) deployRes {

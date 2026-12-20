@@ -357,7 +357,7 @@ func PruneOrphans(store mut CaseStore, pkgPrefix string, liveKeys Map[string, bo
 	for i in 0..store.PropKeys.Len() {
 		let k = store.PropKeys[i]
 		let isLive = match liveKeys.Get(k) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			false

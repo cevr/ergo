@@ -91,7 +91,7 @@ func statsView(apps []statsApp) func(f mut Frame[int], s int) {
 		OnKey(f, func(k KeyPress) option.Option[int] {
 			for i in 0..apps.Len() {
 				if k.Name == "\(i)" {
-					return option.Some{Value: i}
+					return option.Some{i}
 				}
 			}
 			option.None
@@ -140,14 +140,14 @@ func opCounts(ops []Op[int]) (int, int, int, int, int) {
 		match op {
 		case Insert[int] as x:
 			ins = ins + 1
-			node = option.Some{Value: x.Node}
+			node = option.Some{x.Node}
 		case Move[int]:
 			mov = mov + 1
 		case Remove[int]:
 			rem = rem + 1
 		case Set[int] as x:
 			set = set + 1
-			node = option.Some{Value: x.Node}
+			node = option.Some{x.Node}
 		case Define:
 		}
 		match node {
@@ -175,7 +175,7 @@ func statsFollow(seed int, steps int) bool needs time.Scheduler {
 	let mut session = s
 	let mut prev = apps[0]
 	for i in 1..apps.Len() {
-		let ops = Step(&session, KeyDown{Press: KeyPress{Name: "\(i)", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}) catch {
+		let ops = Step(&session, KeyDown{KeyPress{Name: "\(i)", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}) catch {
 		case actor.Stopped:
 			return false
 		}
@@ -351,9 +351,9 @@ func slowFollow(seed int, bound int) bool needs time.Scheduler {
 	let view = func(f mut Frame[slowSignal], s slowLog) {
 		// Every third pass asks for nothing: an OnSlow holds for its pass.
 		if s.texts%3 != 0 {
-			OnSlow(f, Budget{Signals: 0, Written: bound, Committed: 0, Ops: 0, Painted: 0, Fetches: 0}, func(x Slow) slowSignal { WasSlow{S: x} })
+			OnSlow(f, Budget{Signals: 0, Written: bound, Committed: 0, Ops: 0, Painted: 0, Fetches: 0}, func(x Slow) slowSignal { WasSlow{x} })
 		}
-		OnKey(f, func(k KeyPress) option.Option[slowSignal] { option.Some{Value: MoreText} })
+		OnKey(f, func(k KeyPress) option.Option[slowSignal] { option.Some{MoreText} })
 		Text(f, "log \(s.log.Len())")
 		for j in 0..s.texts {
 			Text(f, "t\(j)")
@@ -370,7 +370,7 @@ func slowFollow(seed int, bound int) bool needs time.Scheduler {
 	let mut want = []Slow{}
 	let mut marks = 0
 	for _ in 0..draw(&r, 8)+3 {
-		let _ = Step(&session, KeyDown{Press: KeyPress{Name: "k", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}) catch {
+		let _ = Step(&session, KeyDown{KeyPress{Name: "k", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}) catch {
 		case actor.Stopped:
 			return false
 		}
@@ -471,7 +471,7 @@ func CounterText(c Counter) string {
 // themselves) is not judged, so a slow warning is never judged on its own
 // account. The last OnSlow of a pass counts.
 func OnSlow[E](f mut Frame[E], b Budget, on own func(s Slow) E) {
-	f.slow = option.Some{Value: slowWatch[E]{budget: b, on: on}}
+	f.slow = option.Some{slowWatch[E]{budget: b, on: on}}
 }
 
 // slowWatch is a pass's OnSlow.
@@ -635,7 +635,7 @@ func statsCountsPass(f mut Frame[int], ps []prog, s []int) []Op[int] fails escap
 
 law CountsSumToPatch(seed int, steps int) {
 	let mut r = seeded(seed)
-	let ps = genRoot(&r).Append(pBox{slot: 1, kids: []prog{pSame{kids: []prog{pText{slot: 2}, pText{slot: 3}}, memo: true}}})
+	let ps = genRoot(&r).Append(pBox{slot: 1, kids: []prog{pSame{kids: []prog{pText{2}, pText{3}}, memo: true}}})
 	let mut f = NewFrame[int]()
 	let mut kept = 0
 	let mut s = []int{}

@@ -1199,7 +1199,7 @@ func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Prog
 	for pi in 0..casefolderInputs(prog) {
 		paramTypes = paramTypes.Append(entry.Locals[pi])
 	}
-	(base, option.Some{Value: loweredLaw{prog: prog, paramTypes: paramTypes}})
+	(base, option.Some{loweredLaw{prog: prog, paramTypes: paramTypes}})
 }
 
 // topProgramOn is the program of the law cand of no provider: a refined
@@ -1222,7 +1222,7 @@ func planLaw(lp loweredLaw, refs Map[string, RefinedType], cand candidate, opts 
 		let ln = LaneOfCause(planErr)
 		return (option.None, LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln})
 	}
-	(option.Some[InputPlan]{Value: plan}, base)
+	(option.Some[InputPlan]{plan}, base)
 }
 
 // judgeInterp judges one planned law on mir-interp (pre-SSA and verified
@@ -1413,7 +1413,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 			CasesRun:     ran,
 			InterpStatus: VHolds,
 		},
-		option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}},
+		option.Some{judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}},
 	)
 }
 
@@ -1689,7 +1689,7 @@ func lawCacheVerdict(opts Options, prog mir.Program, plan InputPlan, cand candid
 		case option.Some:
 			match lawCacheHit(opts, prog, plan, cand, "rc") {
 			case option.Some:
-				return option.Some[lawcache.Verdict]{Value: v.Value}
+				return option.Some[lawcache.Verdict]{v.Value}
 			case option.None:
 			}
 		case option.None:
@@ -1836,7 +1836,7 @@ func lawsCompileFilter(filter string) option.Option[testplan.RegexProg] {
 	case testplan.PatternError:
 		return option.None
 	}
-	option.Some[testplan.RegexProg]{Value: rx}
+	option.Some[testplan.RegexProg]{rx}
 }
 
 // lawsMatchesFilter reports whether an obligation's name or label matches rx
@@ -1990,14 +1990,14 @@ func warmLawSummary(src string, opts Options) option.Option[Summary] {
 	case option.None:
 		return option.None
 	}
-	option.Some[Summary]{Value: RunLoadedInterp(loaded, opts)}
+	option.Some[Summary]{RunLoadedInterp(loaded, opts)}
 }
 
 // lawResultNamed is the result of the law named name in s, or None.
 func lawResultNamed(s Summary, name string) option.Option[LawResult] {
 	for r in s.Results {
 		if r.Name == name {
-			return option.Some[LawResult]{Value: r}
+			return option.Some[LawResult]{r}
 		}
 	}
 	option.None
@@ -2034,7 +2034,7 @@ law WarmLawVerdictsAgreeWithFresh() {
 	let editedSibling = warmLawSrc("b || !b", "!b")
 	let brokenHelper = warmLawSrc("b && !b", "b")
 	let store = lawcache.Memory("nb2-laws-warm")
-	let opts = Options{..DefaultOptions(""), RunNative: false, Store: option.Some[lawcache.Store]{Value: store}}
+	let opts = Options{..DefaultOptions(""), RunNative: false, Store: option.Some[lawcache.Store]{store}}
 	let cold = match warmLawSummary(src, opts) {
 	case option.Some as s:
 		s.Value
@@ -2365,7 +2365,7 @@ func memberProgramFor(loaded Loaded, prefix string) option.Option[mir.Program] {
 		case option.Some as mb:
 			let trimmed = trimProgram(loaded, c.pkg)
 			let prog = lowerMemberProgram(trimmed, loaded.Rows, mb.Value) catch { case fromcheck.Refused: return option.None }
-			return option.Some{Value: prog}
+			return option.Some{prog}
 		case option.None:
 		}
 	}
@@ -2382,7 +2382,7 @@ func demoModule(src string) option.Option[Loaded] {
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
 		LoadPackages("/ws", "", []string{"./demo"}) catch { case LoadError: return option.None }
 	}
-	option.Some{Value: loaded}
+	option.Some{loaded}
 }
 
 // releaseModule is the synthetic program of SlotProviderCloserRunsEveryCase: a
@@ -2503,7 +2503,7 @@ func caseEndModule(which uint8) option.Option[Loaded] {
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
 		LoadPackages("/ws", "", []string{"./demo"}) catch { case LoadError: return option.None }
 	}
-	option.Some{Value: loaded}
+	option.Some{loaded}
 }
 
 // LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence: a law case that

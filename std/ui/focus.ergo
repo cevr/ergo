@@ -72,7 +72,7 @@ law HoverCostsNoPass(seed int) {
 				return false
 			}
 			for i in 0..n {
-				let ids = Locate(&h, WithLabel{Label: "h\(i)"})
+				let ids = Locate(&h, WithLabel{"h\(i)"})
 				if ids.Len() != 1 {
 					return false
 				}
@@ -156,7 +156,7 @@ func Roving[E, F, R](f mut Frame[E], body func() fails F needs R, at core.CallSi
 // kind says.
 func focusBox[E, F, R](f mut Frame[E], kind int, body func() fails F needs R, at core.CallSite) fails F needs R {
 	let m = markOf(f)
-	f.parent = put(f, BoxNode{Style: Plain()}, option.None, option.None, at)
+	f.parent = put(f, BoxNode{Plain()}, option.None, option.None, at)
 	f.specs[f.parent].focusAs = kind
 	body() catch {
 	case err:
@@ -173,7 +173,7 @@ func focusBox[E, F, R](f mut Frame[E], kind int, body func() fails F needs R, at
 // so a view that asks every pass for the same key does not hold the focus
 // there against Tab. The last call of a pass wins; write it outside a
 // Same, whose kept body does not run.
-func Focus[E](f mut Frame[E], key Key) { f.want = option.Some{Value: key} }
+func Focus[E](f mut Frame[E], key Key) { f.want = option.Some{key} }
 
 // FocusGoesWhereAsked (UG3): a view that asks for the focus on the key
 // (s/2)%n: the first pass puts the focus on t0; a click on "next" moves
@@ -199,7 +199,7 @@ law FocusGoesWhereAsked(seed int) {
 		let mut at = 1
 		for _ in 0..draw(&r, 10)+4 {
 			if draw(&r, 2) == 0 {
-				Play(&h, []Act{ClickOn{At: WithLabel{Label: "next"}}}) catch {
+				Play(&h, []Act{ClickOn{WithLabel{"next"}}}) catch {
 				case _:
 					return false
 				}
@@ -297,7 +297,7 @@ func Hovered[E](f mut Frame[E]) option.Option[Id[E]] {
 	if !arena.Has(f.nodes, f.hover) {
 		return option.None
 	}
-	option.Some{Value: Id[E]{ref: f.hover}}
+	option.Some{Id[E]{f.hover}}
 }
 
 // FocusShows is whether the focus came from a key (focus-visible).
@@ -320,7 +320,7 @@ func isUnder[E](f mut Frame[E], r arena.Ref[node[E]], x arena.Ref[node[E]]) bool
 // the tree does not hold r (the root has none above it).
 func above[E](f mut Frame[E], r arena.Ref[node[E]]) option.Option[[]arena.Ref[node[E]]] {
 	if r == f.root {
-		return option.Some{Value: []arena.Ref[node[E]]{}}
+		return option.Some{[]arena.Ref[node[E]]{}}
 	}
 	if !arena.Has(f.nodes, r) {
 		return option.None
@@ -333,11 +333,11 @@ func above[E](f mut Frame[E], r arena.Ref[node[E]]) option.Option[[]arena.Ref[no
 func upTo[E](f mut Frame[E], at arena.Ref[node[E]], x arena.Ref[node[E]]) option.Option[[]arena.Ref[node[E]]] {
 	for k in kidsOf(f, at) {
 		if k == x {
-			return option.Some{Value: []arena.Ref[node[E]]{at}}
+			return option.Some{[]arena.Ref[node[E]]{at}}
 		}
 		match upTo[E](f, k, x) {
 		case option.Some[[]arena.Ref[node[E]]] as p:
-			return option.Some{Value: p.Value.Append(at)}
+			return option.Some{p.Value.Append(at)}
 		case option.None:
 		}
 	}
@@ -433,12 +433,12 @@ func rovingStop[E](f mut Frame[E], g arena.Ref[node[E]]) option.Option[arena.Ref
 	case option.Some[arena.Ref[node[E]]] as was:
 		for it in items {
 			if it == was.Value {
-				return option.Some{Value: it}
+				return option.Some{it}
 			}
 		}
 	case option.None:
 	}
-	option.Some{Value: items[0]}
+	option.Some{items[0]}
 }
 
 // tabRoot is where Tab goes round: the focus scope the focus is in, else
@@ -510,13 +510,13 @@ func hovered[E](f mut Frame[E], id Id[E], p PointerEvent) {
 	let next = areasOver(f, to)
 	for a in f.over {
 		if arena.Has(f.nodes, a) && !holdsRef(next, a) {
-			cross(f, Id[E]{ref: a}, PointerEvent{Pointer: p.Pointer, Phase: PointerLeave, X: 0, Y: 0, Zone: option.None})
+			cross(f, Id[E]{a}, PointerEvent{Pointer: p.Pointer, Phase: PointerLeave, X: 0, Y: 0, Zone: option.None})
 		}
 	}
 	for j in 0..next.Len() {
 		let a = next[next.Len()-1-j]
 		if !holdsRef(f.over, a) {
-			cross(f, Id[E]{ref: a}, PointerEvent{Pointer: p.Pointer, Phase: PointerEnter, X: p.X, Y: p.Y, Zone: option.None})
+			cross(f, Id[E]{a}, PointerEvent{Pointer: p.Pointer, Phase: PointerEnter, X: p.X, Y: p.Y, Zone: option.None})
 		}
 	}
 	f.over = next
@@ -529,13 +529,13 @@ func areasOver[E](f mut Frame[E], r arena.Ref[node[E]]) []arena.Ref[node[E]] {
 	if !arena.Has(f.nodes, r) {
 		return out
 	}
-	if isArea(f, Id[E]{ref: r}) {
+	if isArea(f, Id[E]{r}) {
 		out = out.Append(r)
 	}
 	match above(f, r) {
 	case option.Some[[]arena.Ref[node[E]]] as up:
 		for a in up.Value {
-			if isArea(f, Id[E]{ref: a}) {
+			if isArea(f, Id[E]{a}) {
 				out = out.Append(a)
 			}
 		}
@@ -648,9 +648,9 @@ func nestArea(f mut Frame[int], parent []int, i int) {
 	Area(f, "a\(i)", Plain(), func(p PointerEvent) option.Option[int] {
 		match p.Phase {
 		case PointerEnter:
-			option.Some{Value: 10*i + 1}
+			option.Some{10*i + 1}
 		case PointerLeave:
-			option.Some{Value: 10*i + 2}
+			option.Some{10*i + 2}
 		case _:
 			option.None
 		}
@@ -761,14 +761,14 @@ func keyTarget[E](f mut Frame[E], r arena.Ref[node[E]], k Key) option.Option[are
 	if r != f.root && declares(nodeKind(f, r), k) {
 		let all = focusables(f, r, []arena.Ref[node[E]]{})
 		if all.Len() > 0 {
-			return option.Some{Value: all[0]}
+			return option.Some{all[0]}
 		}
 		return option.None
 	}
 	for c in kidsOf(f, r) {
 		match keyTarget[E](f, c, k) {
 		case option.Some[arena.Ref[node[E]]] as t:
-			return option.Some{Value: t.Value}
+			return option.Some{t.Value}
 		case option.None:
 		}
 	}
@@ -777,7 +777,7 @@ func keyTarget[E](f mut Frame[E], r arena.Ref[node[E]], k Key) option.Option[are
 
 // nodeKind is what the node r shows.
 func nodeKind[E](f mut Frame[E], r arena.Ref[node[E]]) Node[E] {
-	let mut out Node[E] = BoxNode{Style: Plain()}
+	let mut out Node[E] = BoxNode{Plain()}
 	change(f, r, func(n mut node[E]) { out = n.node })
 	out
 }

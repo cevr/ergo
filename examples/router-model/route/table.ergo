@@ -21,7 +21,7 @@ func Match(routes []Route, m Method, path string) Lookup {
 	for r in routes {
 		if r.Path == path {
 			if r.Method == m {
-				return Found{Handler: r.Handler}
+				return Found{r.Handler}
 			}
 			seen = true
 		}

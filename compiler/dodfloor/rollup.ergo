@@ -253,7 +253,7 @@ func RenderMarkdownReceipt(sha string, staticRep StaticFindingSummary, baseline 
 
 	b.WriteString("## Corpus DoD Summary\n\n")
 	match baseline {
-	case option.Some{Value: base}:
+	case option.Some{base}:
 		b.WriteString("| Workload | Units | Base `GOGC=off` | New `GOGC=off` | Delta | Base `GOGC=100` | New `GOGC=100` | Base GC% | New GC% | Base `allocs/B` | New `allocs/B` | Base `bytes/B` | New `bytes/B` | New Spread (`off`) | Peak RSS (KiB) |\n")
 		b.WriteString("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
 		if base.FormatBuckets.Len() == 3 && measured.FormatBuckets.Len() == 3 && base.SyntaxBuckets.Len() == 3 && measured.SyntaxBuckets.Len() == 3 {
@@ -456,8 +456,8 @@ law DodFloorRollupAndReceiptLaw(seed uint64) {
 	}
 
 	let standalone = RenderMarkdownReceipt("abc1234", cleanStatic, option.None, curRep)
-	let delta = RenderMarkdownReceipt("", dirtyStatic, option.Some{Value: baseRep}, curRep)
-	let deltaRegressed = RenderMarkdownReceipt("def5678", cleanStatic, option.Some{Value: curRep}, baseRep)
+	let delta = RenderMarkdownReceipt("", dirtyStatic, option.Some{baseRep}, curRep)
+	let deltaRegressed = RenderMarkdownReceipt("def5678", cleanStatic, option.Some{curRep}, baseRep)
 
 	let standaloneOK = strings.Contains(standalone, "# Compiler DoD Floor Receipt") &&
 		strings.Contains(standalone, "- Commit: `abc1234`") &&

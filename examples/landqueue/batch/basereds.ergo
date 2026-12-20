@@ -199,7 +199,7 @@ law BaseRedsSubtractsOnlyWhenAllNamedFailuresMatchBase(head []int, base []int, r
 	let bn = drawn(base)
 	let done = !residue || finishedRun
 	let headLog = if c == 5 { "" } else { logOf(k, hn, done) + crashLine(c) }
-	let j = Judge(k, headLog, c == 4, option.Some[string]{Value: logOf(k, bn, true)}, "")
+	let j = Judge(k, headLog, c == 4, option.Some[string]{logOf(k, bn, true)}, "")
 	let crashed = c != 0
 	let named = done && hn.Len() > 0
 	let mut allAt = true

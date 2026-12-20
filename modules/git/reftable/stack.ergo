@@ -42,7 +42,7 @@ func LookupRef(tables []Table, name string) option.Option[RefRecord] {
 				case RefDelete:
 					return option.None
 				case RefDirect, RefPeeled, RefSymref:
-					return option.Some[RefRecord]{Value: r}
+					return option.Some[RefRecord]{r}
 				}
 			}
 		}
@@ -129,20 +129,20 @@ func ResolveRef(tables []Table, name string) ResolvedRef fails RefNotFound | Cyc
 	for _ in 0..33 {
 		match visited.Get(cur) {
 		case option.Some[bool]:
-			return CyclicSymref{Ref: cur}
+			return CyclicSymref{cur}
 		case option.None:
 		}
 		visited[cur] = true
 		chain = chain.Append(cur)
 		let found = match LookupRef(tables, cur) {
 		case option.None:
-			return RefNotFound{Ref: cur}
+			return RefNotFound{cur}
 		case option.Some[RefRecord] as r:
 			r.Value
 		}
 		match found.Value {
 		case RefDelete:
-			return RefNotFound{Ref: cur}
+			return RefNotFound{cur}
 		case RefDirect as d:
 			return ResolvedRef{
 				Name:   cur,
@@ -155,13 +155,13 @@ func ResolveRef(tables []Table, name string) ResolvedRef fails RefNotFound | Cyc
 				Name:   cur,
 				Chain:  chain,
 				OID:    p.OID,
-				Peeled: option.Some[oid.OID]{Value: p.Peeled},
+				Peeled: option.Some[oid.OID]{p.Peeled},
 			}
 		case RefSymref as s:
 			cur = s.Target
 		}
 	}
-	return CyclicSymref{Ref: cur}
+	return CyclicSymref{cur}
 }
 
 // CompactStack merges tables (ordered oldest-to-newest) into one canonical
@@ -170,7 +170,7 @@ func ResolveRef(tables []Table, name string) ResolvedRef fails RefNotFound | Cyc
 // dropDeletions is true.
 func CompactStack(tables []Table, dropDeletions bool) Table fails UnsupportedVersion | HashFormatMismatch | InvalidUpdateIndex | CorruptRecord {
 	if tables.Len() == 0 {
-		return InvalidUpdateIndex{Detail: "cannot compact empty reftable stack"}
+		return InvalidUpdateIndex{"cannot compact empty reftable stack"}
 	}
 	let firstHdr = tables[0].Header
 	let mut minU = firstHdr.MinUpdateIndex
@@ -230,7 +230,7 @@ func CompactStack(tables []Table, dropDeletions bool) Table fails UnsupportedVer
 	let raw = try WriteTable(mergedHdr, sortedRefs, sortedLogs)
 	let footer = ParseFooter(raw, mergedHdr) catch {
 	case BadMagic, TruncatedTable, HeaderFooterMismatch, CorruptChecksum:
-		return CorruptRecord{Detail: "internal compaction footer error"}
+		return CorruptRecord{"internal compaction footer error"}
 	case UnsupportedVersion as e:
 		return e
 	case HashFormatMismatch as e:
@@ -309,9 +309,9 @@ func AppendTable(gitDir string, format oid.Format, refs []RefRecord, logs []LogR
 	}
 	let mut lock = locks.Acquire(listPath, mode) catch {
 	case locks.LockHeld as e:
-		return LockFailed{Detail: "tables.list lock held: " + e.Path}
+		return LockFailed{"tables.list lock held: " + e.Path}
 	case locks.PathInvalid as e:
-		return LockFailed{Detail: e.Reason}
+		return LockFailed{e.Reason}
 	}
 
 	let existing = ReadStack(gitDir, host) catch {
@@ -374,7 +374,7 @@ func AppendTable(gitDir string, format oid.Format, refs []RefRecord, logs []LogR
 		let u = if r.UpdateIndex == uint64(0) { nextU } else { r.UpdateIndex }
 		if u < nextU {
 			lock.Abort()
-			return InvalidUpdateIndex{Detail: "ref update_index precedes stack max_update_index"}
+			return InvalidUpdateIndex{"ref update_index precedes stack max_update_index"}
 		}
 		if u > maxU {
 			maxU = u
@@ -453,28 +453,28 @@ func AppendTable(gitDir string, format oid.Format, refs []RefRecord, logs []LogR
 	lock.Write(newListText) catch {
 	case locks.NotHeld as e:
 		lock.Abort()
-		return LockFailed{Detail: e.Path}
+		return LockFailed{e.Path}
 	case locks.AlreadyPublished as e:
 		lock.Abort()
-		return LockFailed{Detail: e.Path}
+		return LockFailed{e.Path}
 	case locks.PathInvalid as e:
 		lock.Abort()
-		return LockFailed{Detail: e.Reason}
+		return LockFailed{e.Reason}
 	}
 	lock.Commit() catch {
 	case locks.NotHeld as e:
 		lock.Abort()
-		return LockFailed{Detail: e.Path}
+		return LockFailed{e.Path}
 	case locks.AlreadyPublished as e:
-		return LockFailed{Detail: e.Path}
+		return LockFailed{e.Path}
 	case locks.SyncFailed as e:
 		lock.Abort()
-		return LockFailed{Detail: e.Reason}
+		return LockFailed{e.Reason}
 	case locks.PublishFailed as e:
 		lock.Abort()
-		return LockFailed{Detail: e.Reason}
+		return LockFailed{e.Reason}
 	case locks.DirSyncUncertain as e:
-		return LockFailed{Detail: e.Reason}
+		return LockFailed{e.Reason}
 	}
 
 	let parsed = try ReadTable(raw)

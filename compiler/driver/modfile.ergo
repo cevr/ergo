@@ -117,17 +117,17 @@ func splitMapperSpec(spec string) splitSpec fails specParseErr {
 	let tail = spec[(lastSlash + 1):spec.Len()]
 	let dot = strings.LastIndex(tail, ".")
 	if dot <= 0 || dot == tail.Len()-1 {
-		return specParseErr{Msg: "invalid mapper \"" + spec + "\" in ergo.mod: expected PKG.Func"}
+		return specParseErr{"invalid mapper \"" + spec + "\" in ergo.mod: expected PKG.Func"}
 	}
 	let splitAt = lastSlash + 1 + dot
 	let pkgPath = spec[0:splitAt]
 	let fnName = spec[(splitAt + 1):spec.Len()]
 	if pkgPath == "" || !isValidErgoIdent(fnName) {
-		return specParseErr{Msg: "invalid mapper \"" + spec + "\" in ergo.mod: expected PKG.Func with a valid Ergo function name"}
+		return specParseErr{"invalid mapper \"" + spec + "\" in ergo.mod: expected PKG.Func with a valid Ergo function name"}
 	}
 	for seg in strings.Split(pkgPath, "/") {
 		if seg == "" || seg == "." || seg == ".." || strings.Contains(seg, "\\") {
-			return specParseErr{Msg: "invalid mapper package path \"" + pkgPath + "\" in ergo.mod"}
+			return specParseErr{"invalid mapper package path \"" + pkgPath + "\" in ergo.mod"}
 		}
 	}
 	splitSpec{Pkg: pkgPath, Func: fnName}
@@ -197,7 +197,7 @@ func matchesRulePattern(pattern string, relSlash string) bool {
 func MatchAssetRule(rules []MapRule, relSlash string) option.Option[MapRule] {
 	for r in rules {
 		if matchesRulePattern(r.Pattern, relSlash) {
-			return option.Some[MapRule]{Value: r}
+			return option.Some[MapRule]{r}
 		}
 	}
 	option.None
@@ -585,10 +585,10 @@ func ResolveReplacedDir(replaces []LocalReplace, modPath string, reqVersion stri
 			continue
 		}
 		if r.OldVersion != "" && r.OldVersion == reqVersion {
-			return option.Some[string]{Value: r.Dir}
+			return option.Some[string]{r.Dir}
 		}
 		if r.OldVersion == "" {
-			fallback = option.Some[string]{Value: r.Dir}
+			fallback = option.Some[string]{r.Dir}
 		}
 	}
 	fallback
@@ -679,6 +679,6 @@ test ParseGoModSingleBlockAndReplace {
 	assert reps.Len() == 2
 	let exact = ResolveReplacedDir(reps, "example.com/a", "v1.0.0")
 	let other = ResolveReplacedDir(reps, "example.com/a", "v1.9.0")
-	assert exact == (option.Some[string]{Value: "/ws/a-exact"})
-	assert other == (option.Some[string]{Value: "/ws/a-any"})
+	assert exact == (option.Some[string]{"/ws/a-exact"})
+	assert other == (option.Some[string]{"/ws/a-any"})
 }

@@ -75,7 +75,7 @@ func Look(t Tool, name string, o NewOptions) Reserved fails NoBase | BadConfig |
 	case option.None:
 	}
 	if try taken(t, name) {
-		return NameTaken{Name: name}
+		return NameTaken{name}
 	}
 	let (parent, parentId) = match o.On {
 	case option.Some[string] as on:
@@ -83,7 +83,7 @@ func Look(t Tool, name string, o NewOptions) Reserved fails NoBase | BadConfig |
 		case option.Some[Workspace] as p:
 			(p.Value.Path, p.Value.Id)
 		case option.None:
-			return NoWorkspace{Name: on.Value}
+			return NoWorkspace{on.Value}
 		}
 	case option.None:
 		(t.base, "")
@@ -107,7 +107,7 @@ func Begin(t Tool, m Making, o NewOptions) Making fails NoRevision | Diverged | 
 		match o.On {
 		case option.Some[string] as on:
 			if try cloneable(t, on.Value) == option.None {
-				return NoWorkspace{Name: on.Value}
+				return NoWorkspace{on.Value}
 			}
 		case option.None:
 		}
@@ -153,24 +153,24 @@ func reserve(t Tool, m Making, on option.Option[string]) Reserved fails NameTake
 	case option.None:
 	}
 	if try taken(t, m.Name) {
-		return NameTaken{Name: m.Name}
+		return NameTaken{m.Name}
 	}
 	match on {
 	case option.Some[string] as p:
 		match try cloneable(t, p.Value) {
 		case option.Some[Workspace] as w:
 			if w.Value.Path != m.Parent || w.Value.Id != m.ParentId {
-				return NoWorkspace{Name: p.Value}
+				return NoWorkspace{p.Value}
 			}
 		case option.None:
-			return NoWorkspace{Name: p.Value}
+			return NoWorkspace{p.Value}
 		}
 	case option.None:
 	}
 	try freeName(t, m.Name)
 	try t.registry.Put(Workspace{Name: m.Name, Id: m.Id, Path: m.Path, Parent: m.Parent, Branch: m.Branch, Cloner: "", State: Creating, Since: now(t), Base: m.Start, Latest: "", Deps: "", Token: m.Token, Moving: "", Pinned: false, Until: 0})
 	if !try t.lock.Hold(m.Id) {
-		return Unkept{Reason: "the lock of the reservation \(m.Id) is held by another work"}
+		return Unkept{"the lock of the reservation \(m.Id) is held by another work"}
 	}
 	m
 }
@@ -400,7 +400,7 @@ func byToken(t Tool, token string) option.Option[Workspace] fails Unkept {
 	}
 	for w in try t.registry.All() {
 		if w.Token == token {
-			return option.Some[Workspace]{Value: w}
+			return option.Some[Workspace]{w}
 		}
 	}
 	option.None
@@ -412,7 +412,7 @@ func byToken(t Tool, token string) option.Option[Workspace] fails Unkept {
 func answered(w Workspace) Created fails Busy {
 	match w.State {
 	case Active:
-		Created{Name: w.Name, Id: w.Id, Path: w.Path, Branch: w.Branch, Deps: NoDeps, Hooks: HooksRan{Count: 0}}
+		Created{Name: w.Name, Id: w.Id, Path: w.Path, Branch: w.Branch, Deps: NoDeps, Hooks: HooksRan{0}}
 	case Creating, Landing, Landed, Abandoned, Trashed:
 		Busy{Name: w.Name, State: StateName(w.State)}
 	}

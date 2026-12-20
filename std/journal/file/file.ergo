@@ -48,9 +48,9 @@ func OpenWith[S, E](files fs.Files, writes fs.Writes, path string, states journa
 	case fs.NotFound:
 		""
 	case fs.Denied:
-		return journal.Failed{Reason: "\(path): permission denied"}
+		return journal.Failed{"\(path): permission denied"}
 	case fs.Failed as f:
-		return journal.Failed{Reason: "\(path): \(f.Reason)"}
+		return journal.Failed{"\(path): \(f.Reason)"}
 	}
 	let (log, whole) = try parse(text, states, signals)
 	if whole < text.Len() {
@@ -67,11 +67,11 @@ func OpenWith[S, E](files fs.Files, writes fs.Writes, path string, states journa
 			}
 			writes.AppendFile(path, "e "+strconv.Quote(signals.Encode(e))+"\n") catch {
 			case fs.NotFound:
-				return journal.Failed{Reason: "\(path): no such directory"}
+				return journal.Failed{"\(path): no such directory"}
 			case fs.Denied:
-				return journal.Failed{Reason: "\(path): permission denied"}
+				return journal.Failed{"\(path): permission denied"}
 			case fs.Failed as f:
-				return journal.Failed{Reason: "\(path): \(f.Reason)"}
+				return journal.Failed{"\(path): \(f.Reason)"}
 			}
 			kept.Update(func(l journal.Log[S, E]) journal.Log[S, E] {
 				journal.Log[S, E]{Snapshot: l.Snapshot, Signals: l.Signals.Append(e)}
@@ -79,7 +79,7 @@ func OpenWith[S, E](files fs.Files, writes fs.Writes, path string, states journa
 		},
 		snapshot: func(s S) fails journal.Failed {
 			try write(writes, path, "s "+strconv.Quote(states.Encode(s))+"\n")
-			kept.Set(journal.Log[S, E]{Snapshot: option.Some[S]{Value: s}, Signals: []E{}})
+			kept.Set(journal.Log[S, E]{Snapshot: option.Some[S]{s}, Signals: []E{}})
 		},
 		load: func() journal.Log[S, E] { kept.Get() },
 	}
@@ -101,11 +101,11 @@ func Load[S, E](j Journal[S, E]) journal.Log[S, E] fails journal.Failed { j.load
 func write(writes fs.Writes, path string, text string) fails journal.Failed {
 	writes.WriteFile(path, text) catch {
 	case fs.NotFound:
-		return journal.Failed{Reason: "\(path): no such directory"}
+		return journal.Failed{"\(path): no such directory"}
 	case fs.Denied:
-		return journal.Failed{Reason: "\(path): permission denied"}
+		return journal.Failed{"\(path): permission denied"}
 	case fs.Failed as f:
-		return journal.Failed{Reason: "\(path): \(f.Reason)"}
+		return journal.Failed{"\(path): \(f.Reason)"}
 	}
 }
 
@@ -124,18 +124,18 @@ func parse[S, E](text string, states journal.Codec[S], signals journal.Codec[E])
 		whole = whole + raw.Len()
 		let line = strings.TrimSuffix(raw, "\n")
 		if line.Len() < 2 {
-			return journal.Failed{Reason: "line \(n) is not an entry"}
+			return journal.Failed{"line \(n) is not an entry"}
 		}
 		let quoted = strconv.Unquote(strings.Slice(line, 2, line.Len())) catch {
 		case strconv.Malformed:
-			return journal.Failed{Reason: "line \(n) is not an entry"}
+			return journal.Failed{"line \(n) is not an entry"}
 		}
 		if strings.HasPrefix(line, "s ") && n == 1 {
-			snap = option.Some[S]{Value: try states.Decode(quoted)}
+			snap = option.Some[S]{try states.Decode(quoted)}
 		} else if strings.HasPrefix(line, "e ") {
 			kept = kept.Append(try signals.Decode(quoted))
 		} else {
-			return journal.Failed{Reason: "line \(n) is not an entry"}
+			return journal.Failed{"line \(n) is not an entry"}
 		}
 	}
 	(journal.Log[S, E]{Snapshot: snap, Signals: kept}, whole)

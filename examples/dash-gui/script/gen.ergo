@@ -13,15 +13,15 @@ func Generate(n int) string needs rand.Random {
 	for _ in 0..n {
 		let c = match rand.Random.IntN(10) {
 		case 0:
-			Pause{Panel: rand.Random.IntN(panels)}
+			Pause{rand.Random.IntN(panels)}
 		case 1:
-			Resume{Panel: rand.Random.IntN(panels)}
+			Resume{rand.Random.IntN(panels)}
 		case 2:
 			SetPolicy{Panel: rand.Random.IntN(panels), Policy: if rand.Random.IntN(2) == 0 { feed.DropOldest } else { feed.DropNewest }}
 		case 3:
 			Show
 		case _:
-			Run{Frames: 1 + rand.Random.IntN(120)}
+			Run{1 + rand.Random.IntN(120)}
 		}
 		b.WriteString(Line(c) + "\n")
 	}

@@ -19,9 +19,9 @@ func NewMemoryDiffer(format oid.Format) MemoryDiffer {
 func StoreBlob(d MemoryDiffer, data []byte) oid.OID fails StoreError {
 	d.store.Install(oid.Blob, data) catch {
 	case pack.Collision as e:
-		return StoreError{Detail: e.Digest}
+		return StoreError{e.Digest}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Detail}
+		return StoreError{e.Detail}
 	}
 }
 
@@ -29,15 +29,15 @@ func StoreBlob(d MemoryDiffer, data []byte) oid.OID fails StoreError {
 func StoreTree(d MemoryDiffer, entries []tree.Entry) oid.OID fails TreeError | StoreError {
 	let raw = tree.EncodeTree(d.format, entries) catch {
 	case tree.InvalidEntryName as e:
-		return TreeError{Detail: e.Reason}
+		return TreeError{e.Reason}
 	case tree.DuplicateEntry as e:
-		return TreeError{Detail: e.Name}
+		return TreeError{e.Name}
 	}
 	d.store.Install(oid.Tree, raw) catch {
 	case pack.Collision as e:
-		return StoreError{Detail: e.Digest}
+		return StoreError{e.Digest}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Detail}
+		return StoreError{e.Detail}
 	}
 }
 
@@ -66,11 +66,11 @@ func openDifferODB(d StoreDiffer) pack.DiskODB fails StoreError {
 	let odb = with context { fs.Files: d.host } {
 		pack.Open(d.format, d.objectsDir, d.alternates, delta.DefaultLimits()) catch {
 		case pack.Corrupt as e:
-			return StoreError{Detail: e.Why}
+			return StoreError{e.Why}
 		case pack.MismatchedPair as e:
-			return StoreError{Detail: "mismatched pack pair: " + e.PackPath}
+			return StoreError{"mismatched pack pair: " + e.PackPath}
 		case pack.IOFailed as e:
-			return StoreError{Detail: e.Op + ": " + e.Detail}
+			return StoreError{e.Op + ": " + e.Detail}
 		}
 	}
 	pack.NewDiskODB(odb, d.host)
@@ -81,9 +81,9 @@ func StoreBlob(d StoreDiffer, data []byte) oid.OID fails StoreError {
 	let disk = try openDifferODB(d)
 	disk.Install(oid.Blob, data) catch {
 	case pack.Collision as e:
-		return StoreError{Detail: e.Digest}
+		return StoreError{e.Digest}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Detail}
+		return StoreError{e.Detail}
 	}
 }
 
@@ -92,15 +92,15 @@ func StoreTree(d StoreDiffer, entries []tree.Entry) oid.OID fails TreeError | St
 	let disk = try openDifferODB(d)
 	let raw = tree.EncodeTree(d.format, entries) catch {
 	case tree.InvalidEntryName as e:
-		return TreeError{Detail: e.Reason}
+		return TreeError{e.Reason}
 	case tree.DuplicateEntry as e:
-		return TreeError{Detail: e.Name}
+		return TreeError{e.Name}
 	}
 	disk.Install(oid.Tree, raw) catch {
 	case pack.Collision as e:
-		return StoreError{Detail: e.Digest}
+		return StoreError{e.Digest}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Detail}
+		return StoreError{e.Detail}
 	}
 }
 

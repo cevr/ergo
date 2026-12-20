@@ -211,7 +211,7 @@ test EncodeReusesItsBuffer {
 // Encode borrows its Text's.)
 func Encode[T wire](v T) string needs wired[T] {
 	let hint = strings.Hint[item, T]()
-	let t Item = item{out: strings.Borrow(hint)}
+	let t Item = item{strings.Borrow(hint)}
 	codec.Encode(v, t)
 	t.finish(hint)
 }

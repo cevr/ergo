@@ -80,7 +80,7 @@ func played(acts []Act, from int, flaky []int, log domain.Log[Entry]) option.Opt
 		case option.Some[bool] as a:
 			a.Value
 		case option.None:
-			Offline{Why: "down"}
+			Offline{"down"}
 		}
 	})
 	let clock = time.NewManual(0)
@@ -88,7 +88,7 @@ func played(acts []Act, from int, flaky []int, log domain.Log[Entry]) option.Opt
 	case domain.Conflict, domain.Reused, domain.Unkept, Unavailable:
 		return option.None
 	}
-	option.Some[Played]{Value: Played{Desk: d, Board: v}}
+	option.Some[Played]{Played{Desk: d, Board: v}}
 }
 
 // RestartGoesOn: a context stopped after the acts before cut and opened
@@ -144,13 +144,13 @@ func small(n int) int { ((n % 3) + 3) % 3 }
 // is a multiple of 5 the runner is offline (None) for the first one.
 func answerOf(flaky []int, stage int, attempt int) option.Option[bool] {
 	if flaky.Len() == 0 {
-		return option.Some[bool]{Value: true}
+		return option.Some[bool]{true}
 	}
 	let f = flaky[stage%flaky.Len()]
 	if f%5 == 0 && attempt == 1 {
 		return option.None
 	}
-	option.Some[bool]{Value: attempt > ((f%4)+4)%4}
+	option.Some[bool]{attempt > ((f%4)+4)%4}
 }
 
 // envelopeOf is the command of the act a, named by its place i.
@@ -158,11 +158,11 @@ func envelopeOf(i int, a Act) option.Option[Envelope] {
 	let id = "c\(i)"
 	match a {
 	case Submits as p:
-		option.Some[Envelope]{Value: Envelope{ID: id, Run: nameOf(p.Pick), Command: run.Submit{Stages: 1 + small(p.Stages)}}}
+		option.Some[Envelope]{Envelope{ID: id, Run: nameOf(p.Pick), Command: run.Submit{1 + small(p.Stages)}}}
 	case Cancels as s:
-		option.Some[Envelope]{Value: Envelope{ID: id, Run: nameOf(s.Pick), Command: run.Cancel{Why: "stop"}}}
+		option.Some[Envelope]{Envelope{ID: id, Run: nameOf(s.Pick), Command: run.Cancel{"stop"}}}
 	case Retries as g:
-		option.Some[Envelope]{Value: Envelope{ID: id, Run: nameOf(g.Pick), Command: run.Retry{Stage: small(g.Stage)}}}
+		option.Some[Envelope]{Envelope{ID: id, Run: nameOf(g.Pick), Command: run.Retry{small(g.Stage)}}}
 	case Waits:
 		option.None
 	}
@@ -180,7 +180,7 @@ func record(b Book, id string, c run.Command) option.Option[Book] {
 	for e in es {
 		log = log.Append(Entry{Run: id, Event: e})
 	}
-	option.Some[Book]{Value: Book{..b, Runs: b.Runs.Put(id, run.Fold(s, es)), Log: log}}
+	option.Some[Book]{Book{..b, Runs: b.Runs.Put(id, run.Fold(s, es)), Log: log}}
 }
 
 // StoryRejected is returned by the reference story if an internal command is
@@ -211,7 +211,7 @@ func next(b Book) Desk fails StoryRejected {
 		}
 	}
 	if found == "" {
-		return Idle{Book: Book{..b, Queue: []string{}}}
+		return Idle{Book{..b, Queue: []string{}}}
 	}
 	let started = try recordExact(Book{..b, Queue: left}, found, run.Start)
 	Busy{Book: started, Job: Job{Run: found, Stage: 0, Attempt: retry.First(retry.Standard)}}
@@ -287,7 +287,7 @@ func drive(d Desk, flaky []int) Desk fails StoryRejected {
 		case run.Failing:
 			let tries = retry.TryOf(j.Attempt)
 			if tries >= retry.Standard.Attempts {
-				try next(try recordExact(nb, j.Run, run.GiveUp{Stage: j.Stage}))
+				try next(try recordExact(nb, j.Run, run.GiveUp{j.Stage}))
 			} else {
 				Waiting{Book: nb, Job: Job{..j, Attempt: retry.Backoff{P: retry.Standard, Try: tries}}}
 			}
@@ -319,7 +319,7 @@ func waited(d Desk, flaky []int) Desk fails StoryRejected {
 		match at {
 		case Waiting as w:
 			let n = retry.TryOf(w.Job.Attempt) + 1
-			at = try drive(Busy{Book: try recordExact(w.Book, w.Job.Run, run.Retry{Stage: w.Job.Stage}), Job: Job{..w.Job, Attempt: retry.Trying{P: retry.Standard, Try: n}}}, flaky)
+			at = try drive(Busy{Book: try recordExact(w.Book, w.Job.Run, run.Retry{w.Job.Stage}), Job: Job{..w.Job, Attempt: retry.Trying{P: retry.Standard, Try: n}}}, flaky)
 		case Idle, Busy:
 			return at
 		}
@@ -433,7 +433,7 @@ func settleDesk(desk DeskActor, clock time.Manual) fails testing.Refused {
 	let _ = clock
 	let _ = actor.WaitFor(desk, func(l Ledger) bool { !IsBusy(l.State) }) catch {
 	case actor.Stopped:
-		return testing.Refused{Why: "unavailable"}
+		return testing.Refused{"unavailable"}
 	}
 }
 
@@ -445,9 +445,9 @@ func stageOf(desk DeskActor, clock time.Manual) testing.Stage[Act, string] {
 		step.Set(idx + 1)
 		match envelopeOf(idx, a) {
 		case option.Some[Envelope] as e:
-			let _ = desk.Ask(Ask{Env: e.Value}) catch {
+			let _ = desk.Ask(Ask{e.Value}) catch {
 			case actor.Stopped:
-				return testing.Refused{Why: "unavailable"}
+				return testing.Refused{"unavailable"}
 			case run.WrongState, run.WrongStage, run.Closed, run.BadLength, NoSuchRun:
 				machines.Ignore
 			}
@@ -489,7 +489,7 @@ func offerSceneAct(st sceneState) Act needs gen.Draws {
 		choices = choices.Append(Submits{Pick: idx, Stages: gen.IntIn(0, 2)})
 	}
 	for idx in active {
-		choices = choices.Append(Cancels{Pick: idx})
+		choices = choices.Append(Cancels{idx})
 	}
 	match st.desk {
 	case Waiting as w:
@@ -564,7 +564,7 @@ func sceneFallbackStage() testing.Stage[Act, string] {
 	let st = testing.FuncProvider[testing.Stage[Act, string]]{}
 	testing.Set(st.Do, func(a Act) fails testing.Refused {
 		let _ = a
-		return testing.Refused{Why: "unavailable"}
+		return testing.Refused{"unavailable"}
 	})
 	testing.Set(st.Advance, func(d duration) { let _ = d })
 	testing.Set(st.Settle, func() {})
@@ -581,7 +581,7 @@ func sceneStoryHolds(flaky []int, seed int) option.Option[string] {
 		case option.Some[bool] as a:
 			a.Value
 		case option.None:
-			Offline{Why: "down"}
+			Offline{"down"}
 		}
 	})
 	let clock = time.NewManual(0)
@@ -603,7 +603,7 @@ func sceneStoryHolds(flaky []int, seed int) option.Option[string] {
 			case domain.Conflict, domain.Reused, domain.Unkept:
 				return sceneFallbackStage()
 			}
-			last.Set(option.Some[DeskActor]{Value: desk})
+			last.Set(option.Some[DeskActor]{desk})
 			stageOf(desk, clock)
 		}
 	}

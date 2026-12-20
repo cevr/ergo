@@ -63,7 +63,7 @@ func readBits(br mut bitReader, count int) int fails Truncated {
 	if br.nbits < count {
 		refillBits(br)
 		if br.nbits < count {
-			return Truncated{Offset: br.src.Len()}
+			return Truncated{br.src.Len()}
 		}
 	}
 	let mask = (uint32(1) << uint32(count)) - uint32(1)
@@ -106,7 +106,7 @@ func buildHuffman(lengths []int, allowIncomplete bool) huffTable fails BadHuffma
 	let mut total = 0
 	for l in lengths {
 		if l < 0 || l > 15 {
-			return BadHuffman{Reason: "code length out of range"}
+			return BadHuffman{"code length out of range"}
 		}
 		if l > 0 {
 			counts[l] = counts[l] + 1
@@ -123,11 +123,11 @@ func buildHuffman(lengths []int, allowIncomplete bool) huffTable fails BadHuffma
 	for b in 1..16 {
 		left = left*2 - counts[b]
 		if left < 0 {
-			return BadHuffman{Reason: "oversubscribed huffman tree"}
+			return BadHuffman{"oversubscribed huffman tree"}
 		}
 	}
 	if left > 0 && !allowIncomplete && maxBits > 1 {
-		return BadHuffman{Reason: "incomplete huffman tree"}
+		return BadHuffman{"incomplete huffman tree"}
 	}
 	let mut offsets = slices.WithCapacity[int](16)
 	for _ in 0..16 {
@@ -179,7 +179,7 @@ func buildHuffman(lengths []int, allowIncomplete bool) huffTable fails BadHuffma
 
 func decodeSymbol(br mut bitReader, t mut huffTable) int fails BadHuffman | Truncated {
 	if t.maxBits == 0 {
-		return BadHuffman{Reason: "empty huffman table"}
+		return BadHuffman{"empty huffman table"}
 	}
 	if br.nbits < lutBits {
 		refillBits(br)
@@ -208,7 +208,7 @@ func decodeSymbol(br mut bitReader, t mut huffTable) int fails BadHuffman | Trun
 		index = index + cnt
 		first = (first + cnt) << 1
 	}
-	return BadHuffman{Reason: "invalid huffman code"}
+	return BadHuffman{"invalid huffman code"}
 }
 
 func fixedLitTable() huffTable fails BadHuffman {
@@ -240,7 +240,7 @@ func readDynamicTables(br mut bitReader) (huffTable, huffTable) fails BadHuffman
 	let hdist = try readBits(br, 5) + 1
 	let hclen = try readBits(br, 4) + 4
 	if hlit > 286 || hdist > 32 {
-		return BadHuffman{Reason: "dynamic header counts out of range"}
+		return BadHuffman{"dynamic header counts out of range"}
 	}
 	let mut clLens = slices.WithCapacity[int](19)
 	for _ in 0..19 {
@@ -258,11 +258,11 @@ func readDynamicTables(br mut bitReader) (huffTable, huffTable) fails BadHuffman
 			allLens = allLens.Append(sym)
 		} else if sym == 16 {
 			if allLens.Len() == 0 {
-				return BadHuffman{Reason: "repeat previous length with none prior"}
+				return BadHuffman{"repeat previous length with none prior"}
 			}
 			let rep = 3 + try readBits(br, 2)
 			if allLens.Len()+rep > total {
-				return BadHuffman{Reason: "repeat exceeds dynamic length table"}
+				return BadHuffman{"repeat exceeds dynamic length table"}
 			}
 			let prev = allLens[allLens.Len()-1]
 			for _ in 0..rep {
@@ -271,7 +271,7 @@ func readDynamicTables(br mut bitReader) (huffTable, huffTable) fails BadHuffman
 		} else if sym == 17 {
 			let rep = 3 + try readBits(br, 3)
 			if allLens.Len()+rep > total {
-				return BadHuffman{Reason: "zero repeat exceeds dynamic length table"}
+				return BadHuffman{"zero repeat exceeds dynamic length table"}
 			}
 			for _ in 0..rep {
 				allLens = allLens.Append(0)
@@ -279,17 +279,17 @@ func readDynamicTables(br mut bitReader) (huffTable, huffTable) fails BadHuffman
 		} else if sym == 18 {
 			let rep = 11 + try readBits(br, 7)
 			if allLens.Len()+rep > total {
-				return BadHuffman{Reason: "long zero repeat exceeds dynamic length table"}
+				return BadHuffman{"long zero repeat exceeds dynamic length table"}
 			}
 			for _ in 0..rep {
 				allLens = allLens.Append(0)
 			}
 		} else {
-			return BadHuffman{Reason: "invalid code-length symbol"}
+			return BadHuffman{"invalid code-length symbol"}
 		}
 	}
 	if allLens[256] == 0 {
-		return BadHuffman{Reason: "missing end-of-block symbol 256"}
+		return BadHuffman{"missing end-of-block symbol 256"}
 	}
 	let litTable = try buildHuffman(allLens[:hlit], true)
 	let distTable = try buildHuffman(allLens[hlit:], true)
@@ -327,7 +327,7 @@ func decodeHuffmanBlock(br mut bitReader, litTable mut huffTable, distTable mut 
 		}
 		if sym < 256 {
 			if (*dst).Len()+1 > maxBytes {
-				return LimitExceeded{Limit: maxBytes}
+				return LimitExceeded{maxBytes}
 			}
 			*dst = (*dst).Append(byte(sym))
 		} else if sym == 256 {
@@ -344,7 +344,7 @@ func decodeHuffmanBlock(br mut bitReader, litTable mut huffTable, distTable mut 
 						br.nbits = br.nbits + 8
 					}
 					if br.nbits < le {
-						return Truncated{Offset: srcLen}
+						return Truncated{srcLen}
 					}
 				}
 				let mask = (uint32(1) << uint32(le)) - uint32(1)
@@ -377,7 +377,7 @@ func decodeHuffmanBlock(br mut bitReader, litTable mut huffTable, distTable mut 
 				dsym = try decodeSymbol(br, distTable)
 			}
 			if dsym < 0 || dsym >= 30 {
-				return BadHuffman{Reason: "invalid distance symbol"}
+				return BadHuffman{"invalid distance symbol"}
 			}
 			let mut dist = distBases[dsym]
 			let de = distExtras[dsym]
@@ -389,7 +389,7 @@ func decodeHuffmanBlock(br mut bitReader, litTable mut huffTable, distTable mut 
 						br.nbits = br.nbits + 8
 					}
 					if br.nbits < de {
-						return Truncated{Offset: srcLen}
+						return Truncated{srcLen}
 					}
 				}
 				let mask = (uint32(1) << uint32(de)) - uint32(1)
@@ -402,11 +402,11 @@ func decodeHuffmanBlock(br mut bitReader, litTable mut huffTable, distTable mut 
 				return BadDistance{Distance: dist, OutputLen: have}
 			}
 			if have+length > maxBytes {
-				return LimitExceeded{Limit: maxBytes}
+				return LimitExceeded{maxBytes}
 			}
 			*dst = (*dst).AppendFrom(have-dist, length)
 		} else {
-			return BadHuffman{Reason: "invalid literal/length symbol"}
+			return BadHuffman{"invalid literal/length symbol"}
 		}
 	}
 }
@@ -416,10 +416,10 @@ func decodeHuffmanBlock(br mut bitReader, litTable mut huffTable, distTable mut 
 // 4-byte Adler-32 trailer without consuming bytes of any following member.
 func InflatePrefix(src []byte, maxBytes int) Inflated fails BadHeader | UnsupportedDict | BadBlock | BadDistance | BadHuffman | BadChecksum | Truncated | LimitExceeded {
 	if maxBytes < 0 {
-		return LimitExceeded{Limit: maxBytes}
+		return LimitExceeded{maxBytes}
 	}
 	if src.Len() < 2 {
-		return Truncated{Offset: src.Len()}
+		return Truncated{src.Len()}
 	}
 	let cmf = src[0]
 	let flg = src[1]
@@ -435,7 +435,7 @@ func InflatePrefix(src []byte, maxBytes int) Inflated fails BadHeader | Unsuppor
 	let body = try inflateBlocks(src, 2, maxBytes)
 	let p = body.Consumed
 	if p+4 > src.Len() {
-		return Truncated{Offset: src.Len()}
+		return Truncated{src.Len()}
 	}
 	let expected = (uint32(src[p]) << uint32(24)) | (uint32(src[p+1]) << uint32(16)) | (uint32(src[p+2]) << uint32(8)) | uint32(src[p+3])
 	let actual = Adler32(body.Data)
@@ -451,7 +451,7 @@ func InflatePrefix(src []byte, maxBytes int) Inflated fails BadHeader | Unsuppor
 // block, so a caller reads its own trailer there.
 func InflateRawPrefix(src []byte, maxBytes int) Inflated fails BadBlock | BadDistance | BadHuffman | Truncated | LimitExceeded {
 	if maxBytes < 0 {
-		return LimitExceeded{Limit: maxBytes}
+		return LimitExceeded{maxBytes}
 	}
 	try inflateBlocks(src, 0, maxBytes)
 }
@@ -473,7 +473,7 @@ func inflateBlocks(src []byte, start int, maxBytes int) Inflated fails BadBlock 
 		if btype == 0 {
 			alignToByte(&br)
 			if br.pos+4 > src.Len() {
-				return Truncated{Offset: src.Len()}
+				return Truncated{src.Len()}
 			}
 			let b0 = int(src[br.pos])
 			let b1 = int(src[br.pos+1])
@@ -483,13 +483,13 @@ func inflateBlocks(src []byte, start int, maxBytes int) Inflated fails BadBlock 
 			let blockLen = b0 | (b1 << 8)
 			let nlen = b2 | (b3 << 8)
 			if (blockLen ^ nlen) != 65535 {
-				return BadBlock{Kind: 0}
+				return BadBlock{0}
 			}
 			if out.Len()+blockLen > maxBytes {
-				return LimitExceeded{Limit: maxBytes}
+				return LimitExceeded{maxBytes}
 			}
 			if br.pos+blockLen > src.Len() {
-				return Truncated{Offset: src.Len()}
+				return Truncated{src.Len()}
 			}
 			out = out.AppendBytes(src[br.pos : br.pos+blockLen])
 			br.pos = br.pos + blockLen
@@ -506,7 +506,7 @@ func inflateBlocks(src []byte, start int, maxBytes int) Inflated fails BadBlock 
 			let mut distT = dynDist
 			try decodeHuffmanBlock(&br, &litT, &distT, &out, maxBytes)
 		} else {
-			return BadBlock{Kind: btype}
+			return BadBlock{btype}
 		}
 		if bfinal == 1 {
 			done = true

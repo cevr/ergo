@@ -109,11 +109,11 @@ func Summarize(text fs.Text, workers int) []Station fails Malformed | TooManySta
 func summarizeOutcome(text fs.Text, workers int) modelOutcome {
 	let stations = Summarize(text, workers) catch {
 	case Malformed as m:
-		return ModelMalformed{Fault: m}
+		return ModelMalformed{m}
 	case TooManyStations:
 		return ModelCrowded
 	}
-	ModelStations{Stations: stations}
+	ModelStations{stations}
 }
 
 // SummarizeMatchesReference: the summary of a drawn case is the reference

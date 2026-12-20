@@ -16,13 +16,13 @@ import sync
 // command is NotFound.
 type ShellCalls { calls sync.Ref[[]string] } implements exec.Runner
 
-func NewShellCalls() ShellCalls { ShellCalls{calls: sync.NewRef([]string{})} }
+func NewShellCalls() ShellCalls { ShellCalls{sync.NewRef([]string{})} }
 
 func Env(_ ShellCalls) Map[string, string] { Map[string, string]{} }
 
 func Run(s ShellCalls, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
 	if shellScript(c) != "bun install --lockfile-only" {
-		return exec.NotFound{Name: c.Name}
+		return exec.NotFound{c.Name}
 	}
 	s.calls.Set(s.calls.Get().Append(exec.Key(c)))
 	exec.Result{Status: 0, Stdout: "", Stderr: ""}
@@ -30,7 +30,7 @@ func Run(s ShellCalls, c exec.Command) exec.Result fails exec.NotFound | exec.De
 
 func Start(s ShellCalls, c exec.Command, streams exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
 	let r = try s.Run(c)
-	try exec.Script{Results: Map[string, exec.Result]{exec.Key(c): r}}.Start(c, streams)
+	try exec.Script{Map[string, exec.Result]{exec.Key(c): r}}.Start(c, streams)
 }
 
 func ShellCallCount(s ShellCalls) int { s.calls.Get().Len() }
@@ -42,7 +42,7 @@ law MergeDriverFailureAndUntrustedDeriveRefuse(status int where 1 <= status && s
 	let conflictTool = configuredTool(quiet, conflictDisk, conflictFiles)
 	let mut clash = false
 	let mut named = true
-	let _ = conflictTool.MergeFile("rows", theBase+"/m/b", theBase+"/m/o", theBase+"/m/t", work.MergeFileOptions{Path: option.Some[string]{Value: "f"}}) catch {
+	let _ = conflictTool.MergeFile("rows", theBase+"/m/b", theBase+"/m/o", theBase+"/m/t", work.MergeFileOptions{option.Some[string]{"f"}}) catch {
 	case work.MergeConflict as m:
 		clash = true
 		named = m.Path == "f"
@@ -56,7 +56,7 @@ law MergeDriverFailureAndUntrustedDeriveRefuse(status int where 1 <= status && s
 	let d = NewDriver(driverDisk, "merged\n", status, "")
 	let driverTool = configuredTool(d, driverDisk, driverFiles)
 	let mut driverFailed = false
-	let _ = driverTool.MergeFile("auto", theBase+"/m/b.txt", theBase+"/m/o.txt", theBase+"/m/t.txt", work.MergeFileOptions{Path: option.Some[string]{Value: "f.txt"}}) catch {
+	let _ = driverTool.MergeFile("auto", theBase+"/m/b.txt", theBase+"/m/o.txt", theBase+"/m/t.txt", work.MergeFileOptions{option.Some[string]{"f.txt"}}) catch {
 	case work.MergeConflict as m:
 		driverFailed = m.Path == "f.txt"
 		work.FileMerged{Path: "", Class: "", Regenerate: false}

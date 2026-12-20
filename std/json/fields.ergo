@@ -20,7 +20,7 @@ func optionalOf[T](v option.Option[T]) Optional[T] {
 	case option.None:
 		Absent
 	case option.Some[T] as p:
-		Present{Value: p.Value}
+		Present{p.Value}
 	}
 }
 
@@ -28,7 +28,7 @@ func optionalOf[T](v option.Option[T]) Optional[T] {
 func OptionOf[T](v Optional[T]) option.Option[T] {
 	match v {
 	case Present[T] as p:
-		option.Some[T]{Value: p.Value}
+		option.Some[T]{p.Value}
 	case Absent:
 		option.None
 	}
@@ -38,7 +38,7 @@ func OptionOf[T](v Optional[T]) option.Option[T] {
 law OptionOfUndoesOptional(v option.Option[int]) { OptionOf(optionalOf(v)) == v }
 
 func optionalRoundTrips(v option.Option[int]) bool {
-	let field = optionalField{Value: optionalOf(v)}
+	let field = optionalField{optionalOf(v)}
 	let back = Decode(c[optionalField](), Encode(c[optionalField](), field)) catch {
 	case _:
 		return false
@@ -63,12 +63,12 @@ func nullableOf[T](v option.Option[T]) Nullable[T] {
 	case option.None:
 		Null
 	case option.Some[T] as p:
-		NonNull{Value: p.Value}
+		NonNull{p.Value}
 	}
 }
 
 func nullableRoundTrips(v option.Option[int]) bool {
-	let field = nullableField{Value: nullableOf(v)}
+	let field = nullableField{nullableOf(v)}
 	let back = Decode(c[nullableField](), Encode(c[nullableField](), field)) catch {
 	case _:
 		return false

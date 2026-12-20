@@ -115,7 +115,7 @@ func receiverOpDiags(src string) string {
 // inScope is whether s's package scope declares text.
 func inScope(s store.Store, text string) bool {
 	match store.FindName(s, text) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		isSome(store.ScopeOf(s, n))
 	case option.None:
 		false
@@ -167,7 +167,7 @@ func assignsImmutable(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) bo
 		match bind.DefOf(k.U, d.At) {
 		case bind.Local:
 			match dense.Unpack(dense.Of(t.defs, d.At)) {
-			case option.Some{Value: ty}:
+			case option.Some{ty}:
 				if root != y && store.KindOfType(s, infer.Unmarked(s, ty)) == store.KPointer {
 					return false
 				}
@@ -252,7 +252,7 @@ func immutableMessage(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
 	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, root)) {
 	case bind.Declared as d:
 		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			let (f, row) = bind.RowOf(k.Ps, up)
 			let ptr = k.Parsed[f].Tree
 			let pk = syntax.KindOf(ptr, syntax.NodeAt(ptr, row))
@@ -295,14 +295,14 @@ func packageLetAssigned(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
 		case _:
 		}
 		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
-		case option.Some{Value: spec}:
+		case option.Some{spec}:
 			let (f, row) = bind.RowOf(k.Ps, spec)
 			let ptr = k.Parsed[f].Tree
 			if syntax.KindOf(ptr, syntax.NodeAt(ptr, row)) != syntax.KVarSpec {
 				return ""
 			}
 			match dense.Unpack(bind.ParentOf(k.Ps, spec)) {
-			case option.Some{Value: decl}:
+			case option.Some{decl}:
 				let (g, drow) = bind.RowOf(k.Ps, decl)
 				let dtr = k.Parsed[g].Tree
 				let did = syntax.NodeAt(dtr, drow)
@@ -325,14 +325,14 @@ func packageLetAssigned(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
 // VarSpec whose VarDecl writes mut.
 func letMut(k Pkg, at dense.ID[store.PNode]) bool {
 	match dense.Unpack(bind.ParentOf(k.Ps, at)) {
-	case option.Some{Value: spec}:
+	case option.Some{spec}:
 		let (f, row) = bind.RowOf(k.Ps, spec)
 		let tr = k.Parsed[f].Tree
 		if syntax.KindOf(tr, syntax.NodeAt(tr, row)) != syntax.KVarSpec {
 			return false
 		}
 		match dense.Unpack(bind.ParentOf(k.Ps, spec)) {
-		case option.Some{Value: decl}:
+		case option.Some{decl}:
 			let (g, drow) = bind.RowOf(k.Ps, decl)
 			let dtr = k.Parsed[g].Tree
 			let did = syntax.NodeAt(dtr, drow)

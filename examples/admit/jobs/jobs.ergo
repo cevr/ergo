@@ -49,12 +49,12 @@ func Problem(payload string) option.Option[string] {
 	for f in strings.Split(payload, ",") {
 		let v = strconv.Atoi(f) catch {
 		case strconv.Malformed:
-			return option.Some[string]{Value: "\"\(f)\" is not a number"}
+			return option.Some[string]{"\"\(f)\" is not a number"}
 		case strconv.OutOfRange:
-			return option.Some[string]{Value: "\(f) is too large"}
+			return option.Some[string]{"\(f) is too large"}
 		}
 		if v < 0 {
-			return option.Some[string]{Value: "\(f) is negative"}
+			return option.Some[string]{"\(f) is negative"}
 		}
 	}
 	option.None
@@ -65,7 +65,7 @@ func FirstBad(jobs []Job) option.Option[BadPayload] {
 	for j in jobs {
 		match Problem(j.Payload) {
 		case option.Some[string] as p:
-			return option.Some[BadPayload]{Value: BadPayload{Name: j.Name, Reason: p.Value}}
+			return option.Some[BadPayload]{BadPayload{Name: j.Name, Reason: p.Value}}
 		case option.None:
 		}
 	}
@@ -92,7 +92,7 @@ func NamesFirstBad(payloads []string) bool needs Checker {
 	let want = FirstBad(jobs)
 	Checker.Check(jobs) catch {
 	case BadPayload as b:
-		return want == option.Some[BadPayload]{Value: b}
+		return want == option.Some[BadPayload]{b}
 	}
 	want == option.None
 }

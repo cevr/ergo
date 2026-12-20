@@ -167,11 +167,11 @@ func backs(p Program, gone queue.Queue[app.Go], clock time.Manual, picks []int) 
 		if n == 0 && seen.Len() > 1 {
 			seen = seen[0 : seen.Len()-1]
 		} else if n == 1 {
-			a = ui.NavigateTo{Href: places[i]}
+			a = ui.NavigateTo{places[i]}
 			seen = seen.Append(route.Parse(places[i]))
 		} else {
 			let label = navs[i%navs.Len()]
-			a = ui.ClickOn{At: ui.Within{In: ui.WithRole{Role: ui.List, Name: "Navigation"}, At: ui.WithRole{Role: ui.Link, Name: label}}}
+			a = ui.ClickOn{ui.Within{In: ui.WithRole{Role: ui.List, Name: "Navigation"}, At: ui.WithRole{Role: ui.Link, Name: label}}}
 			seen = seen.Append(navRoute(label))
 		}
 		ui.Play(&h, []ui.Act{a, ui.SettleAll}) catch {
@@ -196,7 +196,7 @@ func navRoute(label string) route.Route {
 	case "Home":
 		route.Home
 	case "People":
-		route.People{Search: option.None}
+		route.People{option.None}
 	case "Files":
 		route.FilesIndex
 	case _:
@@ -211,13 +211,13 @@ func act(p Program, h mut Host, line string) bool fails Bad | actor.Stopped | ui
 	let rest = strings.TrimSpace(strings.TrimPrefix(line, words[0]))
 	let a ui.Act = match words[0] {
 	case "visit":
-		ui.NavigateTo{Href: rest}
+		ui.NavigateTo{rest}
 	case "link":
-		ui.ClickOn{At: ui.WithRole{Role: ui.Link, Name: rest}}
+		ui.ClickOn{ui.WithRole{Role: ui.Link, Name: rest}}
 	case "click":
-		ui.ClickOn{At: ui.WithRole{Role: ui.Button, Name: rest}}
+		ui.ClickOn{ui.WithRole{Role: ui.Button, Name: rest}}
 	case "type":
-		ui.FillIn{At: ui.WithPlaceholder{Text: screen.SearchPlaceholder}, Text: rest}
+		ui.FillIn{At: ui.WithPlaceholder{screen.SearchPlaceholder}, Text: rest}
 	case "back":
 		if ui.Depth(ui.History(h)) == 0 {
 			io.Console.Println("  no page behind")
@@ -227,9 +227,9 @@ func act(p Program, h mut Host, line string) bool fails Bad | actor.Stopped | ui
 	case "wait":
 		let ms = strconv.Atoi(rest) catch {
 		case strconv.Malformed | strconv.OutOfRange:
-			return Bad{Why: "wait takes a number of milliseconds"}
+			return Bad{"wait takes a number of milliseconds"}
 		}
-		ui.AdvanceBy{By: time.Times(1ms, ms)}
+		ui.AdvanceBy{time.Times(1ms, ms)}
 	case "key":
 		let k = match rest {
 		case "GH":
@@ -241,17 +241,17 @@ func act(p Program, h mut Host, line string) bool fails Bad | actor.Stopped | ui
 		case "GN":
 			app.GN
 		case _:
-			return Bad{Why: "a key is GH, GP, GF or GN"}
+			return Bad{"a key is GH, GP, GF or GN"}
 		}
-		let _ = try p.Ask(app.Pressed{Key: k})
+		let _ = try p.Ask(app.Pressed{k})
 		ui.SettleAll
 	case "stats":
 		io.Console.Println("  stats: \(ui.CountsLine(ui.Counts(h)))")
 		return false
 	case "start":
-		return Bad{Why: "start is the first line only"}
+		return Bad{"start is the first line only"}
 	case _:
-		return Bad{Why: "unknown word \(words[0])"}
+		return Bad{"unknown word \(words[0])"}
 	}
 	ui.Play(h, []ui.Act{a, ui.SettleAll}) catch {
 	case ui.NoNode as no:

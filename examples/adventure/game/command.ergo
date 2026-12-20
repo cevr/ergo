@@ -26,24 +26,24 @@ func Parse(line string) Command fails Unknown | Missing | NoWay {
 	let object = strings.Join(rest(words), " ")
 	match world.ParseDir(verb) {
 	case option.Some[world.Dir] as d:
-		return Go{Way: d.Value}
+		return Go{d.Value}
 	case option.None:
 	}
 	match verb {
 	case "go", "walk":
 		if object == "" {
-			return Missing{Verb: verb}
+			return Missing{verb}
 		}
 		match world.ParseDir(object) {
 		case option.Some[world.Dir] as d:
-			Go{Way: d.Value}
+			Go{d.Value}
 		case option.None:
-			NoWay{Word: object}
+			NoWay{object}
 		}
 	case "take", "get":
-		Take{Item: try named(verb, object)}
+		Take{try named(verb, object)}
 	case "drop":
-		Drop{Item: try named(verb, object)}
+		Drop{try named(verb, object)}
 	case "look", "l":
 		Look
 	case "inventory", "i":
@@ -53,7 +53,7 @@ func Parse(line string) Command fails Unknown | Missing | NoWay {
 	case "quit", "q":
 		Quit
 	case _:
-		Unknown{Word: verb}
+		Unknown{verb}
 	}
 }
 
@@ -80,13 +80,13 @@ let Items = []string{"bread", "lamp", "key", "sword"}
 func commandOf(n int) Command {
 	let m = ((n % 17) + 17) % 17
 	if m < 6 {
-		return Go{Way: world.DirOf(m)}
+		return Go{world.DirOf(m)}
 	}
 	if m < 10 {
-		return Take{Item: Items[m-6]}
+		return Take{Items[m-6]}
 	}
 	if m < 14 {
-		return Drop{Item: Items[m-10]}
+		return Drop{Items[m-10]}
 	}
 	match m {
 	case 14:
@@ -100,7 +100,7 @@ func commandOf(n int) Command {
 
 func named(verb string, object string) string fails Missing {
 	if object == "" {
-		return Missing{Verb: verb}
+		return Missing{verb}
 	}
 	object
 }

@@ -109,16 +109,16 @@ type waitOutcome = successorCame | waitFailed | waitStopped
 func awaitAt(ctl net.UnixListener) waitOutcome {
 	let conn = daemon.AwaitSuccessor(ctl) catch {
 	case daemon.ServeError as e:
-		return waitFailed{Reason: daemon.DescribeServeError(e)}
+		return waitFailed{daemon.DescribeServeError(e)}
 	}
-	successorCame{Conn: conn}
+	successorCame{conn}
 }
 
 func waitInterrupted(k signal.Stop) waitOutcome {
 	if k == signal.User1 {
-		return waitFailed{Reason: "cancelled by a second SIGUSR1"}
+		return waitFailed{"cancelled by a second SIGUSR1"}
 	}
-	waitStopped{Kind: k}
+	waitStopped{k}
 }
 
 func handOverTo(conn own net.UnixConn, offer own daemon.Handover, quiesce func()) (bool, string) {
@@ -224,7 +224,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 	}
 	let outcome = first.Pop() catch {
 	case queue.Closed:
-		waitFailed{Reason: "the wait for a successor closed"}
+		waitFailed{"the wait for a successor closed"}
 	}
 	waiting.Stop()
 	interrupting.Stop()
@@ -240,7 +240,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 	case waitFailed as f:
 		daemon.DropHandover(offered)
 		reason = f.Reason
-	case successorCame{Conn: conn}:
+	case successorCame{conn}:
 		let (handed, said) = handOverTo(conn, offered, func() {
 			server.Stop()
 			stopWorker(work)

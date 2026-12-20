@@ -246,19 +246,19 @@ type BadScript { Why string }
 func ParseActs(text string) []Act fails BadScript {
 	let r = json.Open(text, 0, 0) catch {
 	case json.Malformed:
-		return BadScript{Why: "not JSON"}
+		return BadScript{"not JSON"}
 	}
 	let mut out = []Act{}
 	r.BeginList() catch {
 	case codec.WireWrongKind:
-		return BadScript{Why: "not a list"}
+		return BadScript{"not a list"}
 	}
 	for r.More() {
 		let act = parseAct(r) catch {
 		case codec.WireWrongKind as w:
-			return BadScript{Why: "act \(out.Len() + 1): \(w.Path) is not \(w.Want)"}
+			return BadScript{"act \(out.Len() + 1): \(w.Path) is not \(w.Want)"}
 		case BadScript as b:
-			return BadScript{Why: "act \(out.Len() + 1): \(b.Why)"}
+			return BadScript{"act \(out.Len() + 1): \(b.Why)"}
 		}
 		out = out.Append(act)
 	}
@@ -270,11 +270,11 @@ func ParseActs(text string) []Act fails BadScript {
 func parseAct(r json.Reader) Act fails codec.WireWrongKind | BadScript {
 	try r.BeginObject()
 	if !r.More() {
-		return BadScript{Why: "an empty object"}
+		return BadScript{"an empty object"}
 	}
 	let verb = r.Key()
 	let act = if verb == "tap" {
-		TapOn{Label: try r.String()}
+		TapOn{try r.String()}
 	} else if verb == "type" {
 		try r.BeginList()
 		try item(r, verb)
@@ -284,12 +284,12 @@ func parseAct(r json.Reader) Act fails codec.WireWrongKind | BadScript {
 		try ended(r, verb)
 		TypeInto{Label: label, Text: text}
 	} else if verb == "key" {
-		KeyIn{Press: KeyPress{Name: try r.String(), Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
+		KeyIn{KeyPress{Name: try r.String(), Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
 	} else if verb == "settle" {
 		r.Skip()
 		SettleAll
 	} else if verb == "advance" {
-		AdvanceBy{By: duration((try r.Int()) * int64(1000000))}
+		AdvanceBy{duration((try r.Int()) * int64(1000000))}
 	} else if verb == "scroll" {
 		try r.BeginList()
 		try item(r, verb)
@@ -301,10 +301,10 @@ func parseAct(r json.Reader) Act fails codec.WireWrongKind | BadScript {
 		try ended(r, verb)
 		ScrollOn{Label: label, Offset: Length(offset), Height: Length(height)}
 	} else {
-		return BadScript{Why: "no act \"\(verb)\""}
+		return BadScript{"no act \"\(verb)\""}
 	}
 	if r.More() {
-		return BadScript{Why: "more than one member"}
+		return BadScript{"more than one member"}
 	}
 	r.End()
 	act
@@ -313,14 +313,14 @@ func parseAct(r json.Reader) Act fails codec.WireWrongKind | BadScript {
 // item steps to the next value of an act's list, which must have one.
 func item(r json.Reader, verb string) fails BadScript {
 	if !r.More() {
-		return BadScript{Why: "too few values for \"\(verb)\""}
+		return BadScript{"too few values for \"\(verb)\""}
 	}
 }
 
 // ended closes an act's list, which must have no value left.
 func ended(r json.Reader, verb string) fails BadScript {
 	if r.More() {
-		return BadScript{Why: "too many values for \"\(verb)\""}
+		return BadScript{"too many values for \"\(verb)\""}
 	}
 	r.End()
 }
@@ -343,7 +343,7 @@ law ActsReadAsWritten(seed int) {
 		if k == 0 {
 			t.Key("tap")
 			t.String(label)
-			want = want.Append(actWhole(TapOn{Label: label}))
+			want = want.Append(actWhole(TapOn{label}))
 		} else if k == 1 {
 			let text = labels[draw(&r, labels.Len())]
 			t.Key("type")
@@ -355,7 +355,7 @@ law ActsReadAsWritten(seed int) {
 		} else if k == 2 {
 			t.Key("key")
 			t.String(label)
-			want = want.Append(actWhole(KeyIn{Press: KeyPress{Name: label, Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}))
+			want = want.Append(actWhole(KeyIn{KeyPress{Name: label, Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}))
 		} else if k == 3 {
 			t.Key("settle")
 			t.Bool(true)
@@ -364,7 +364,7 @@ law ActsReadAsWritten(seed int) {
 			let ms = draw(&r, 5000)
 			t.Key("advance")
 			t.Int(int64(ms))
-			want = want.Append(actWhole(AdvanceBy{By: duration(int64(ms) * int64(1000000))}))
+			want = want.Append(actWhole(AdvanceBy{duration(int64(ms) * int64(1000000))}))
 		} else {
 			let offset = float64(draw(&r, 400)) / 4.0
 			let height = float64(draw(&r, 400) + 1)

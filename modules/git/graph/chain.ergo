@@ -13,7 +13,7 @@ func resolveGlobalCommitOID(layers []chainLayer, pos uint32) option.Option[oid.O
 		let lo = layer.baseOffset
 		let hi = lo + layer.graph.commits.Len()
 		if p >= lo && p < hi {
-			return option.Some[oid.OID]{Value: layer.graph.commits[p-lo].id}
+			return option.Some[oid.OID]{layer.graph.commits[p-lo].id}
 		}
 	}
 	option.None
@@ -26,11 +26,11 @@ func BuildChain(format oid.Format, graphs []Graph) Chain fails BadBaseChain {
 	let mut runningOffset = 0
 	for idx, g in graphs {
 		if g.baseHashes.Len() != idx {
-			return BadBaseChain{Reason: "layer base count does not match chain position"}
+			return BadBaseChain{"layer base count does not match chain position"}
 		}
 		for bIdx in 0..idx {
 			if !oid.Equal(g.baseHashes[bIdx], graphs[bIdx].checksum) {
-				return BadBaseChain{Reason: "layer BASE hash does not match preceding graph checksum"}
+				return BadBaseChain{"layer BASE hash does not match preceding graph checksum"}
 			}
 		}
 		let baseOff = runningOffset
@@ -47,7 +47,7 @@ func BuildChain(format oid.Format, graphs []Graph) Chain fails BadBaseChain {
 				case option.Some[oid.OID] as pOid:
 					parents = parents.Append(pOid.Value)
 				case option.None:
-					return BadBaseChain{Reason: "commit parent position out of chain bounds"}
+					return BadBaseChain{"commit parent position out of chain bounds"}
 				}
 			}
 			resolved = resolved.Append(CommitInfo{
@@ -103,7 +103,7 @@ func OpenDir(format oid.Format, infoDir string) Chain fails Truncated | BadMagic
 			}
 			let g = try Parse(format, layerRaw.Bytes())
 			if oid.Hex(g.checksum) != h {
-				return BadBaseChain{Reason: "split layer filename hash does not match verified checksum"}
+				return BadBaseChain{"split layer filename hash does not match verified checksum"}
 			}
 			graphs = graphs.Append(g)
 		}
@@ -138,7 +138,7 @@ func lookupInLayer(layer chainLayer, id oid.OID) option.Option[int] {
 		let mid = lo + (hi-lo)/2
 		let cmp = oid.Compare(g.commits[mid].id, id)
 		if cmp == 0 {
-			return option.Some[int]{Value: layer.baseOffset + mid}
+			return option.Some[int]{layer.baseOffset + mid}
 		}
 		if cmp < 0 {
 			lo = mid + 1
@@ -159,7 +159,7 @@ func At(c Chain, i int) option.Option[CommitInfo] {
 	if i < 0 || i >= c.commits.Len() {
 		return option.None
 	}
-	option.Some[CommitInfo]{Value: c.commits[i]}
+	option.Some[CommitInfo]{c.commits[i]}
 }
 
 // Lookup implements GraphReader.Lookup on Chain using O(log N) fanout binary
@@ -168,7 +168,7 @@ func Lookup(c Chain, id oid.OID) option.Option[CommitInfo] {
 	for layer in c.layers {
 		match lookupInLayer(layer, id) {
 		case option.Some[int] as pos:
-			return option.Some[CommitInfo]{Value: c.commits[pos.Value]}
+			return option.Some[CommitInfo]{c.commits[pos.Value]}
 		case option.None:
 		}
 	}
@@ -321,7 +321,7 @@ func PathLimitedLog(c Chain, start oid.OID, path string, maxBytes int) []oid.OID
 				case option.Some[CommitInfo] as pi:
 					let pEntry = try lookupTreeEntry(c.format, pi.Value.TreeOID, cleaned, maxBytes)
 					if sameOptTreeEntry(curEntry, pEntry) {
-						treesameParent = option.Some[oid.OID]{Value: p}
+						treesameParent = option.Some[oid.OID]{p}
 						break
 					}
 				case option.None:
@@ -407,7 +407,7 @@ func NewMemoryGraph(commits []CommitInfo) MemoryGraph {
 			BloomSettings: c.BloomSettings,
 		})
 	}
-	MemoryGraph{commits: normalized}
+	MemoryGraph{normalized}
 }
 
 // CommitCount implements GraphReader.CommitCount on MemoryGraph.
@@ -420,14 +420,14 @@ func At(m MemoryGraph, i int) option.Option[CommitInfo] {
 	if i < 0 || i >= m.commits.Len() {
 		return option.None
 	}
-	option.Some[CommitInfo]{Value: m.commits[i]}
+	option.Some[CommitInfo]{m.commits[i]}
 }
 
 // Lookup implements GraphReader.Lookup on MemoryGraph.
 func Lookup(m MemoryGraph, id oid.OID) option.Option[CommitInfo] {
 	for c in m.commits {
 		if oid.Equal(c.OID, id) {
-			return option.Some[CommitInfo]{Value: c}
+			return option.Some[CommitInfo]{c}
 		}
 	}
 	option.None

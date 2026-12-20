@@ -9,7 +9,7 @@ type byteWriter { buf []byte }
 type byteReader { data []byte, pos int }
 
 func newByteWriter(capN int) byteWriter {
-	byteWriter{buf: slices.WithCapacity[byte](capN)}
+	byteWriter{slices.WithCapacity[byte](capN)}
 }
 
 func writeU8(w mut byteWriter, v uint8) {
@@ -295,7 +295,7 @@ func EncodeLowerBytes(s Summary) []byte {
 func digestOfBytes(bs []byte) Digest {
 	let sum = sha256.Sum(bs.Text())
 	match DigestFromRaw(sum) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		ZeroDigest()
@@ -465,15 +465,15 @@ func readSymPool(r mut byteReader, sec string) SymPool fails Malformed {
 	let bs = try readRawBytes(r)
 	let offs = try readU32Slice(r)
 	if offs.Len() == 0 || offs[0] != uint32(0) {
-		return OutOfBounds{Section: sec}
+		return OutOfBounds{sec}
 	}
 	for i in 1..offs.Len() {
 		if offs[i] < offs[i-1] || int(offs[i]) > bs.Len() {
-			return OutOfBounds{Section: sec}
+			return OutOfBounds{sec}
 		}
 	}
 	if int(offs[offs.Len()-1]) != bs.Len() {
-		return OutOfBounds{Section: sec}
+		return OutOfBounds{sec}
 	}
 	let mut pool = SymPool{Bytes: bs, Offs: offs, Buckets: []uint32{}}
 	rehashSymPool(&pool, nextBucketCap(offs.Len()))
@@ -487,12 +487,12 @@ func readTypePool(r mut byteReader, sec string) TypePool fails Malformed {
 	let ex = try readU32Slice(r)
 	let n = ks.Len()
 	if colA.Len() != n || colB.Len() != n {
-		return OutOfBounds{Section: sec}
+		return OutOfBounds{sec}
 	}
 	for i in 0..n {
 		if typeSpanKindsExtra(ks[i]) {
 			if int(colA[i])+int(colB[i]) > ex.Len() {
-				return OutOfBounds{Section: sec}
+				return OutOfBounds{sec}
 			}
 		}
 	}
@@ -505,11 +505,11 @@ func readTokenPool(r mut byteReader, symCount int, sec string) TokenPool fails M
 	let ks = try readU8Slice(r)
 	let ts = try readU32Slice(r)
 	if ks.Len() != ts.Len() {
-		return OutOfBounds{Section: sec}
+		return OutOfBounds{sec}
 	}
 	for i in 0..ts.Len() {
 		if ts[i] != NoIdx && int(ts[i]) >= symCount {
-			return OutOfBounds{Section: sec}
+			return OutOfBounds{sec}
 		}
 	}
 	TokenPool{Kinds: ks, Texts: ts}
@@ -517,25 +517,25 @@ func readTokenPool(r mut byteReader, symCount int, sec string) TokenPool fails M
 
 func checkStarts(starts []uint32, expectedRows int, childLen int, sec string) fails Malformed {
 	if starts.Len() != expectedRows+1 || starts[0] != uint32(0) {
-		return OutOfBounds{Section: sec}
+		return OutOfBounds{sec}
 	}
 	for i in 1..starts.Len() {
 		if starts[i] < starts[i-1] {
-			return OutOfBounds{Section: sec}
+			return OutOfBounds{sec}
 		}
 	}
 	if int(starts[expectedRows]) != childLen {
-		return OutOfBounds{Section: sec}
+		return OutOfBounds{sec}
 	}
 }
 
 func checkSpanPairs(starts []uint32, ends []uint32, limit int, sec string) fails Malformed {
 	if starts.Len() != ends.Len() {
-		return OutOfBounds{Section: sec}
+		return OutOfBounds{sec}
 	}
 	for i in 0..starts.Len() {
 		if ends[i] < starts[i] || int(ends[i]) > limit {
-			return OutOfBounds{Section: sec}
+			return OutOfBounds{sec}
 		}
 	}
 }
@@ -546,7 +546,7 @@ func checkSymsInRange(ids []uint32, limit int, allowMissing bool, sec string) fa
 			continue
 		}
 		if int(ids[i]) >= limit {
-			return OutOfBounds{Section: sec}
+			return OutOfBounds{sec}
 		}
 	}
 }
@@ -557,7 +557,7 @@ func checkTypesInRange(ids []uint32, limit int, allowMissing bool, sec string) f
 			continue
 		}
 		if int(ids[i]) >= limit {
-			return OutOfBounds{Section: sec}
+			return OutOfBounds{sec}
 		}
 	}
 }
@@ -707,24 +707,24 @@ func decodeCheckExtras(r mut byteReader, c mut CheckSection) fails Malformed {
 func validateCheckFuncs(c CheckSection, symCount int, typeCount int, tokCount int) fails Malformed {
 	let nFn = c.FnNames.Len()
 	if c.FnFlags.Len() != nFn || c.FnResults.Len() != nFn || c.FnSelfArity.Len() != nFn || c.FnSelfRole.Len() != nFn || c.FnBodyTokStarts.Len() != nFn || c.FnBodyTokEnds.Len() != nFn {
-		return OutOfBounds{Section: "check.funcs"}
+		return OutOfBounds{"check.funcs"}
 	}
 	try checkSymsInRange(c.FnNames, symCount, false, "check.fnNames")
 	try checkTypesInRange(c.FnResults, typeCount, true, "check.fnResults")
 	try checkTypesInRange(c.FnSelfRole, typeCount, true, "check.fnSelfRole")
 	try checkSpanPairs(c.FnBodyTokStarts, c.FnBodyTokEnds, tokCount, "check.fnBodyToks")
 	if c.FnTPNames.Len() != c.FnTPCons.Len() || c.FnTPNames.Len() != c.FnTPConsText.Len() || c.FnTPNames.Len() != c.FnTPFlags.Len() {
-		return OutOfBounds{Section: "check.fnTParams"}
+		return OutOfBounds{"check.fnTParams"}
 	}
 	if c.FnParamNames.Len() != c.FnParamTypes.Len() || c.FnParamNames.Len() != c.FnParamModes.Len() {
-		return OutOfBounds{Section: "check.fnParams"}
+		return OutOfBounds{"check.fnParams"}
 	}
 	if c.FnRefParamIdx.Len() != c.FnRefIdx.Len() || c.FnSelfBoundOps.Len() != c.FnSelfBoundArity.Len() {
-		return OutOfBounds{Section: "check.fnRefs"}
+		return OutOfBounds{"check.fnRefs"}
 	}
 	let nFacts = c.FnFactKinds.Len()
 	if c.FnFactCondStarts.Len() != nFacts || c.FnFactCondEnds.Len() != nFacts || c.FnFactWhenStarts.Len() != nFacts || c.FnFactWhenEnds.Len() != nFacts {
-		return OutOfBounds{Section: "check.fnFacts"}
+		return OutOfBounds{"check.fnFacts"}
 	}
 	try checkStarts(c.FnTParamStarts, nFn, c.FnTPNames.Len(), "check.fnTParamStarts")
 	try checkStarts(c.FnParamStarts, nFn, c.FnParamNames.Len(), "check.fnParamStarts")
@@ -747,45 +747,45 @@ func validateCheckFuncs(c CheckSection, symCount int, typeCount int, tokCount in
 func validateCheckTypes(c CheckSection, symCount int, typeCount int, tokCount int) fails Malformed {
 	let nTy = c.TyNames.Len()
 	if c.TySubkinds.Len() != nTy || c.TyFlags.Len() != nTy || c.TyUnderlyings.Len() != nTy || c.TyExternPaths.Len() != nTy || c.TyRefineIdx.Len() != nTy || c.TyRoleIdx.Len() != nTy {
-		return OutOfBounds{Section: "check.types"}
+		return OutOfBounds{"check.types"}
 	}
 	try checkSymsInRange(c.TyNames, symCount, false, "check.tyNames")
 	try checkTypesInRange(c.TyUnderlyings, typeCount, true, "check.tyUnderlyings")
 	try checkSymsInRange(c.TyExternPaths, symCount, true, "check.tyExternPaths")
 	if c.TyTPNames.Len() != c.TyTPCons.Len() || c.TyTPNames.Len() != c.TyTPFlags.Len() {
-		return OutOfBounds{Section: "check.tyTParams"}
+		return OutOfBounds{"check.tyTParams"}
 	}
 	if c.FieldNames.Len() != c.FieldTypes.Len() || c.FieldNames.Len() != c.FieldFlags.Len() {
-		return OutOfBounds{Section: "check.fields"}
+		return OutOfBounds{"check.fields"}
 	}
 	let nVar = c.UnionVarNames.Len()
 	if c.UnionVarTypes.Len() != nVar || c.UnionVarFieldStarts.Len() != nVar || c.UnionVarFieldEnds.Len() != nVar {
-		return OutOfBounds{Section: "check.variants"}
+		return OutOfBounds{"check.variants"}
 	}
 	if c.UnionVarFieldNames.Len() != c.UnionVarFieldTypes.Len() || c.UnionVarFieldNames.Len() != c.UnionVarFieldFlags.Len() {
-		return OutOfBounds{Section: "check.variantFields"}
+		return OutOfBounds{"check.variantFields"}
 	}
 	try checkSpanPairs(c.UnionVarFieldStarts, c.UnionVarFieldEnds, c.UnionVarFieldNames.Len(), "check.variantFields")
 	let nRoles = c.RoleSelfSites.Len()
 	if c.RoleHarness.Len() != nRoles {
-		return OutOfBounds{Section: "check.roles"}
+		return OutOfBounds{"check.roles"}
 	}
 	let nMem = c.RoleMemNames.Len()
 	if c.RoleMemFlags.Len() != nMem || c.RoleMemSigs.Len() != nMem || c.RoleMemOwnNames.Len() != c.RoleMemOwnCons.Len() {
-		return OutOfBounds{Section: "check.roleMembers"}
+		return OutOfBounds{"check.roleMembers"}
 	}
 	let nRLaws = c.RoleLawNames.Len()
 	if c.RoleLawTokStarts.Len() != nRLaws || c.RoleLawTokEnds.Len() != nRLaws {
-		return OutOfBounds{Section: "check.roleLaws"}
+		return OutOfBounds{"check.roleLaws"}
 	}
 	try checkSpanPairs(c.RoleLawTokStarts, c.RoleLawTokEnds, tokCount, "check.roleLawToks")
 	let nClaims = c.ClaimRoleImp.Len()
 	if c.ClaimRoleName.Len() != nClaims {
-		return OutOfBounds{Section: "check.claims"}
+		return OutOfBounds{"check.claims"}
 	}
 	let nMach = c.MachKinds.Len()
 	if c.MachNames.Len() != nMach || c.MachStarts.Len() != nMach || c.MachEnds.Len() != nMach {
-		return OutOfBounds{Section: "check.machine"}
+		return OutOfBounds{"check.machine"}
 	}
 	try checkStarts(c.TyTParamStarts, nTy, c.TyTPNames.Len(), "check.tyTParamStarts")
 	try checkStarts(c.TyFieldStarts, nTy, c.FieldNames.Len(), "check.tyFieldStarts")
@@ -815,29 +815,29 @@ func validateCheckTypes(c CheckSection, symCount int, typeCount int, tokCount in
 func validateCheckExtras(c CheckSection, symCount int, typeCount int, tokCount int) fails Malformed {
 	let nRef = c.RefIsLen.Len()
 	if c.RefParseNames.Len() != nRef {
-		return OutOfBounds{Section: "check.refs"}
+		return OutOfBounds{"check.refs"}
 	}
 	let nSpan = c.SpanLoKind.Len()
 	if c.SpanLoNeg.Len() != nSpan || c.SpanLoMag.Len() != nSpan || c.SpanHiKind.Len() != nSpan || c.SpanHiNeg.Len() != nSpan || c.SpanHiMag.Len() != nSpan {
-		return OutOfBounds{Section: "check.spans"}
+		return OutOfBounds{"check.spans"}
 	}
 	try checkStarts(c.RefSpanStarts, nRef, nSpan, "check.refSpanStarts")
 	if c.RefTokStarts.Len() != nRef+1 || c.RefTokStarts[0] != uint32(0) {
-		return OutOfBounds{Section: "check.refTokStarts"}
+		return OutOfBounds{"check.refTokStarts"}
 	}
 	for i in 1..c.RefTokStarts.Len() {
 		if c.RefTokStarts[i] < c.RefTokStarts[i-1] || int(c.RefTokStarts[i]) > tokCount {
-			return OutOfBounds{Section: "check.refTokStarts"}
+			return OutOfBounds{"check.refTokStarts"}
 		}
 	}
 	try checkSymsInRange(c.AssetPatterns, symCount, false, "check.assetPatterns")
 	let nVar = c.TopVarNames.Len()
 	if c.TopVarTypes.Len() != nVar || c.TopVarFlags.Len() != nVar {
-		return OutOfBounds{Section: "check.vars"}
+		return OutOfBounds{"check.vars"}
 	}
 	let nConst = c.ConstNames.Len()
 	if c.ConstTypes.Len() != nConst || c.ConstValues.Len() != nConst || c.ConstTokStarts.Len() != nConst || c.ConstTokEnds.Len() != nConst {
-		return OutOfBounds{Section: "check.consts"}
+		return OutOfBounds{"check.consts"}
 	}
 	try checkSpanPairs(c.ConstTokStarts, c.ConstTokEnds, tokCount, "check.constToks")
 	let nCtx = c.CtxNames.Len()
@@ -845,18 +845,18 @@ func validateCheckExtras(c CheckSection, symCount int, typeCount int, tokCount i
 	try checkStarts(c.CtxNeedStarts, nCtx, c.CtxNeedTypes.Len(), "check.ctxNeedStarts")
 	let nLaw = c.LawNames.Len()
 	if c.LawFlags.Len() != nLaw || c.LawTokStarts.Len() != nLaw || c.LawTokEnds.Len() != nLaw || c.LawTPNames.Len() != c.LawTPCons.Len() || c.LawParamNames.Len() != c.LawParamTypes.Len() {
-		return OutOfBounds{Section: "check.laws"}
+		return OutOfBounds{"check.laws"}
 	}
 	try checkSpanPairs(c.LawTokStarts, c.LawTokEnds, tokCount, "check.lawToks")
 	try checkStarts(c.LawTParamStart, nLaw, c.LawTPNames.Len(), "check.lawTPStarts")
 	try checkStarts(c.LawParamStart, nLaw, c.LawParamNames.Len(), "check.lawParamStarts")
 	let nParse = c.ParseTypeNames.Len()
 	if c.ParseFnNames.Len() != nParse || c.ParseSigs.Len() != nParse {
-		return OutOfBounds{Section: "check.parses"}
+		return OutOfBounds{"check.parses"}
 	}
 	let nFC = c.FClaimRoleImp.Len()
 	if c.FClaimRoleName.Len() != nFC || c.FClaimReceiver.Len() != nFC || c.FClaimMemNames.Len() != c.FClaimMemTypes.Len() {
-		return OutOfBounds{Section: "check.fclaims"}
+		return OutOfBounds{"check.fclaims"}
 	}
 	try checkStarts(c.FClaimBindStart, nFC, c.FClaimBinds.Len(), "check.fclaimBinds")
 	try checkStarts(c.FClaimPosStart, nFC, c.FClaimPositions.Len(), "check.fclaimPos")
@@ -875,12 +875,12 @@ func validateSortedOrders(c CheckSection) fails Malformed {
 	let nImp = c.ImportPaths.Len()
 	for i in 1..nImp {
 		if SymText(c.Syms, c.ImportPaths[i-1]) >= SymText(c.Syms, c.ImportPaths[i]) {
-			return UnsortedOrDuplicate{Section: "check.imports"}
+			return UnsortedOrDuplicate{"check.imports"}
 		}
 	}
 	let nDecl = c.DeclKinds.Len()
 	if c.DeclNames.Len() != nDecl || c.DeclSubs.Len() != nDecl || c.DeclDirectives.Len() != nDecl {
-		return OutOfBounds{Section: "check.decls"}
+		return OutOfBounds{"check.decls"}
 	}
 	for i in 1..nDecl {
 		let pk = c.DeclKinds[i-1]
@@ -888,7 +888,7 @@ func validateSortedOrders(c CheckSection) fails Malformed {
 		let pn = SymText(c.Syms, c.DeclNames[i-1])
 		let cn = SymText(c.Syms, c.DeclNames[i])
 		if ck < pk || (ck == pk && cn <= pn) {
-			return UnsortedOrDuplicate{Section: "check.decls"}
+			return UnsortedOrDuplicate{"check.decls"}
 		}
 	}
 }
@@ -905,7 +905,7 @@ func decodeCheckSection(bytes []byte, wantDigest Digest) (Header, CheckSection) 
 	r.pos = 4
 	let ver = try readU32(&r)
 	if ver != FormatVersion {
-		return UnsupportedVersion{Got: ver}
+		return UnsupportedVersion{ver}
 	}
 	let flags = try readU32(&r)
 	let pkgPath = try readU32(&r)
@@ -916,7 +916,7 @@ func decodeCheckSection(bytes []byte, wantDigest Digest) (Header, CheckSection) 
 	c.Syms = try readSymPool(&r, "check.syms")
 	let symCount = SymCount(c.Syms)
 	if int(pkgPath) >= symCount || int(pkgName) >= symCount {
-		return OutOfBounds{Section: "check.header"}
+		return OutOfBounds{"check.header"}
 	}
 	c.Types = try readTypePool(&r, "check.types")
 	let typeCount = TypeCount(c.Types)
@@ -933,7 +933,7 @@ func decodeCheckSection(bytes []byte, wantDigest Digest) (Header, CheckSection) 
 		return TrailingBytes
 	}
 	if c.ImportPaths.Len() != c.ImportCheck.Len() {
-		return OutOfBounds{Section: "check.imports"}
+		return OutOfBounds{"check.imports"}
 	}
 	try checkSymsInRange(c.ImportPaths, symCount, false, "check.importPaths")
 	try validateSortedOrders(c)
@@ -963,11 +963,11 @@ func decodeLowerSection(bytes []byte, wantDigest Digest, expectedPkgPath string)
 	r.pos = 4
 	let ver = try readU32(&r)
 	if ver != FormatVersion {
-		return UnsupportedVersion{Got: ver}
+		return UnsupportedVersion{ver}
 	}
 	let pathBytes = try readRawBytes(&r)
 	if pathBytes.Text() != expectedPkgPath {
-		return OutOfBounds{Section: "lower.pkgPath"}
+		return OutOfBounds{"lower.pkgPath"}
 	}
 	let mut l = EmptyLowerSection()
 	l.ImportPaths = try readU32Slice(&r)
@@ -998,17 +998,17 @@ func decodeLowerSection(bytes []byte, wantDigest Digest, expectedPkgPath string)
 		return TrailingBytes
 	}
 	if l.ImportPaths.Len() != l.ImportLower.Len() {
-		return OutOfBounds{Section: "lower.imports"}
+		return OutOfBounds{"lower.imports"}
 	}
 	try checkSymsInRange(l.ImportPaths, symCount, false, "lower.importPaths")
 	for i in 1..l.ImportPaths.Len() {
 		if SymText(l.Syms, l.ImportPaths[i-1]) >= SymText(l.Syms, l.ImportPaths[i]) {
-			return UnsortedOrDuplicate{Section: "lower.imports"}
+			return UnsortedOrDuplicate{"lower.imports"}
 		}
 	}
 	let nFn = l.FnNames.Len()
 	if l.FnFlags.Len() != nFn || l.FnInlineCost.Len() != nFn || l.FnTokStarts.Len() != nFn || l.FnTokEnds.Len() != nFn {
-		return OutOfBounds{Section: "lower.funcs"}
+		return OutOfBounds{"lower.funcs"}
 	}
 	try checkSymsInRange(l.FnNames, symCount, false, "lower.fnNames")
 	try checkSpanPairs(l.FnTokStarts, l.FnTokEnds, tokCount, "lower.fnToks")
@@ -1017,7 +1017,7 @@ func decodeLowerSection(bytes []byte, wantDigest Digest, expectedPkgPath string)
 	try checkTypesInRange(l.FnCaps, typeCount, false, "lower.fnCaps")
 	let nTy = l.TyNames.Len()
 	if l.TyValueAbi.Len() != nTy || l.TyRuntimeGo.Len() != nTy || l.PhysFieldNames.Len() != l.PhysFieldTypes.Len() || l.PhysFieldNames.Len() != l.PhysFieldFlags.Len() {
-		return OutOfBounds{Section: "lower.types"}
+		return OutOfBounds{"lower.types"}
 	}
 	try checkSymsInRange(l.TyNames, symCount, false, "lower.tyNames")
 	try checkSymsInRange(l.TyRuntimeGo, symCount, true, "lower.tyRuntimeGo")
@@ -1038,7 +1038,7 @@ func Decode(raw []byte) Summary fails Malformed {
 	let mut r = byteReader{data: raw, pos: 4}
 	let ver = try readU32(&r)
 	if ver != FormatVersion {
-		return UnsupportedVersion{Got: ver}
+		return UnsupportedVersion{ver}
 	}
 	let wantCheck = try readDigest(&r)
 	let wantLower = try readDigest(&r)
@@ -1059,11 +1059,11 @@ func Decode(raw []byte) Summary fails Malformed {
 func DecodeVerified(raw []byte, resolved []ImportAssumption) Summary fails LoadError {
 	let s = Decode(raw) catch {
 	case e:
-		return FormatError{Detail: e}
+		return FormatError{e}
 	}
 	VerifyAssumptions(s, resolved) catch {
 	case m:
-		return MismatchError{Detail: m}
+		return MismatchError{m}
 	}
 	s
 }
@@ -1206,7 +1206,7 @@ law SummaryRoundTrips(seed int) {
 	assert decoded.Header.CheckDigest == s.Header.CheckDigest
 	assert decoded.Header.LowerDigest == s.Header.LowerDigest
 	assert PackagePath(decoded) == "pkg/sample"
-	assert LookupObject(decoded, ObjectRef{ImportPath: "pkg/sample", NamePath: "BuildItem"}) == option.Some{Value: ResolvedDecl{Kind: DeclFunc, Index: uint32(0)}}
+	assert LookupObject(decoded, ObjectRef{ImportPath: "pkg/sample", NamePath: "BuildItem"}) == option.Some{ResolvedDecl{Kind: DeclFunc, Index: uint32(0)}}
 	assert LookupObject(decoded, ObjectRef{ImportPath: "pkg/other", NamePath: "BuildItem"}) == option.None
 	if bytes.Len() > 96 {
 		let mut flippedCheck = bytes.Clone()
@@ -1270,7 +1270,7 @@ law HeaderDigestMismatchRefused(seed int) {
 	badCheck[0].CheckDigest.W0 = badCheck[0].CheckDigest.W0 ^ uint64(1)
 	let mut rejectedCheck = false
 	let _ = DecodeVerified(raw, badCheck) catch {
-	case MismatchError{Detail: m}:
+	case MismatchError{m}:
 		match m {
 		case CheckDigestMismatch as cm:
 			rejectedCheck = cm.Path == "pkg/alpha" && cm.Expected == imps[0].CheckDigest
@@ -1285,7 +1285,7 @@ law HeaderDigestMismatchRefused(seed int) {
 	badLower[0].LowerDigest.W1 = badLower[0].LowerDigest.W1 ^ uint64(1)
 	let mut rejectedLower = false
 	let _ = DecodeVerified(raw, badLower) catch {
-	case MismatchError{Detail: m}:
+	case MismatchError{m}:
 		match m {
 		case LowerDigestMismatch as lm:
 			rejectedLower = lm.Path == "pkg/alpha" && lm.Expected == imps[0].LowerDigest
@@ -1299,7 +1299,7 @@ law HeaderDigestMismatchRefused(seed int) {
 	let onlyAlpha = []ImportAssumption{imps[0]}
 	let mut rejectedMissingBeta = false
 	let _ = DecodeVerified(raw, onlyAlpha) catch {
-	case MismatchError{Detail: m}:
+	case MismatchError{m}:
 		match m {
 		case MissingImport as mi:
 			rejectedMissingBeta = mi.Path == "pkg/beta"

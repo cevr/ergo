@@ -43,12 +43,12 @@ func arg(a flag.ArgSpec, name string, v flag.Values) string fails flag.Missing {
 	case option.Some as s:
 		s.Value
 	case option.None:
-		flag.Missing{Name: name}
+		flag.Missing{name}
 	}
 }
 
 func buildCheck(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
-	Check{File: try arg(fileArg, "file", v)}
+	Check{try arg(fileArg, "file", v)}
 }
 
 func buildGet(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
@@ -56,7 +56,7 @@ func buildGet(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValu
 }
 
 func buildFmt(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
-	Fmt{File: try arg(fileArg, "file", v)}
+	Fmt{try arg(fileArg, "file", v)}
 }
 
 // load is the document in file.
@@ -103,17 +103,17 @@ func Value(d toml.Doc, key string) option.Option[toml.Value] {
 	let parts = strings.Split(key, ".")
 	let found (option.Option[toml.Table], string) = match parts.Len() {
 	case 1:
-		(option.Some[toml.Table]{Value: d.Root}, parts[0])
+		(option.Some[toml.Table]{d.Root}, parts[0])
 	case 2:
 		let ts = toml.Named(d, parts[0])
-		(if ts.Len() == 1 && !ts[0].Many { option.Some[toml.Table]{Value: ts[0]} } else { option.None }, parts[1])
+		(if ts.Len() == 1 && !ts[0].Many { option.Some[toml.Table]{ts[0]} } else { option.None }, parts[1])
 	case 3:
 		let ts = toml.Named(d, parts[0])
 		let n = strconv.Atoi(parts[1]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			-1
 		}
-		(if n >= 0 && n < ts.Len() && ts[n].Many { option.Some[toml.Table]{Value: ts[n]} } else { option.None }, parts[2])
+		(if n >= 0 && n < ts.Len() && ts[n].Many { option.Some[toml.Table]{ts[n]} } else { option.None }, parts[2])
 	case _:
 		(option.None, "")
 	}
@@ -122,7 +122,7 @@ func Value(d toml.Doc, key string) option.Option[toml.Value] {
 	case option.Some as t:
 		match toml.Lookup(t.Value, name) {
 		case option.Some as e:
-			option.Some{Value: e.Value.Value}
+			option.Some{e.Value.Value}
 		case option.None:
 			option.None
 		}

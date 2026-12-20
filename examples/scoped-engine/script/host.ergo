@@ -107,7 +107,7 @@ func played[R](app actor.Actor[engine.Mode, engine.Signal, machines.Decision[eng
 		case Fault:
 			memory.Fault(pool)
 		case Start, Stop, Compute:
-			ui.Play(&h, []ui.Act{ui.ClickOn{At: ui.WithRole{Role: ui.Button, Name: Label(l.Press)}}, ui.SettleAll}) catch {
+			ui.Play(&h, []ui.Act{ui.ClickOn{ui.WithRole{Role: ui.Button, Name: Label(l.Press)}}, ui.SettleAll}) catch {
 			case ui.NoNode, ui.Ambiguous, ui.Mismatch:
 			case actor.Stopped as s:
 				return s

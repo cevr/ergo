@@ -178,7 +178,7 @@ func Order[N cmp.Ordered](g Graph[N]) []N fails Cycle[N] {
 		}
 	}
 	if order.Len() < g.nodes.Len() {
-		return Cycle[N]{Path: cycleIn(g, order)}
+		return Cycle[N]{cycleIn(g, order)}
 	}
 	order
 }
@@ -315,12 +315,12 @@ func Path[N cmp.Ordered](g Graph[N], a N, b N) option.Option[[]N] {
 			}
 		}
 		if slices.Contains(seen, b) {
-			return option.Some[[]N]{Value: back(from, a, b)}
+			return option.Some[[]N]{back(from, a, b)}
 		}
 		frontier = next
 	}
 	if a == b {
-		return option.Some[[]N]{Value: []N{a}}
+		return option.Some[[]N]{[]N{a}}
 	}
 	option.None
 }

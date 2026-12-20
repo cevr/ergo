@@ -54,9 +54,9 @@ func Always[S wire, E](g Graph[S, E], p func(s S) bool, budget int) Verdict need
 		return Refuted{Run: RunTo(r, r.Found), Stats: r.Stats}
 	}
 	if r.Stats.Complete {
-		return Proved{Stats: r.Stats}
+		return Proved{r.Stats}
 	}
-	NotProved{Stats: r.Stats}
+	NotProved{r.Stats}
 }
 
 // Sometimes decides that a run of g reaches a state where p holds:
@@ -68,9 +68,9 @@ func Sometimes[S wire, E](g Graph[S, E], p func(s S) bool, budget int) Verdict n
 		return Witness{Run: RunTo(r, r.Found), Stats: r.Stats}
 	}
 	if r.Stats.Complete {
-		return Absent{Stats: r.Stats}
+		return Absent{r.Stats}
 	}
-	NotProved{Stats: r.Stats}
+	NotProved{r.Stats}
 }
 
 // Path decides that a run of g passes states that meet ps in order, one
@@ -82,9 +82,9 @@ func Path[S wire, E](g Graph[S, E], ps []func(s S) bool, budget int) Verdict nee
 		return Witness{Run: RunTo(r, r.Found), Stats: r.Stats}
 	}
 	if r.Stats.Complete {
-		return Absent{Stats: r.Stats}
+		return Absent{r.Stats}
 	}
-	NotProved{Stats: r.Stats}
+	NotProved{r.Stats}
 }
 
 // Of is the graph of a machine's step from starts over signals: Enter,
@@ -95,17 +95,17 @@ func Of[S, E, O](starts []S, signals []E, step own func(s S, e E) machines.Decis
 	Graph[S, E]{Starts: starts, Signals: signals, Step: func(s S, e E) option.Option[S] {
 		match step(s, e) {
 		case machines.Enter[S] as d:
-			option.Some[S]{Value: d.Next}
+			option.Some[S]{d.Next}
 		case machines.Stay[S] as d:
-			option.Some[S]{Value: d.Next}
+			option.Some[S]{d.Next}
 		case machines.Emit[S, O] as d:
-			option.Some[S]{Value: d.Next}
+			option.Some[S]{d.Next}
 		case machines.Tell[S, O] as d:
-			option.Some[S]{Value: d.Next}
+			option.Some[S]{d.Next}
 		case machines.Ignore:
-			option.Some[S]{Value: s}
+			option.Some[S]{s}
 		case machines.Reject:
-			option.Some[S]{Value: s}
+			option.Some[S]{s}
 		case machines.Done[O]:
 			option.None
 		}
@@ -175,7 +175,7 @@ law AlwaysAgreesWithReference() {
 		}
 		let g = Graph[RefState, int]{Starts: ss, Signals: sigs, Step: func(s RefState, e int) option.Option[RefState] {
 			let t = table[s.N*k+e]
-			if t < 0 { option.None } else { option.Some[RefState]{Value: refState(t)} }
+			if t < 0 { option.None } else { option.Some[RefState]{refState(t)} }
 		}}
 		let r = Search(g, func(s RefState) bool { hit(s.N) }, b)
 		let st = r.Stats
@@ -314,13 +314,13 @@ func Taken[S, E, O](m machines.Machine[S, E, O], signals []E) Graph[S, E] {
 	Graph[S, E]{Starts: []S{m.Initial}, Signals: signals, Step: func(s S, e E) option.Option[S] {
 		match m.Step(s, e) {
 		case machines.Enter[S] as d:
-			option.Some[S]{Value: d.Next}
+			option.Some[S]{d.Next}
 		case machines.Stay[S] as d:
-			option.Some[S]{Value: d.Next}
+			option.Some[S]{d.Next}
 		case machines.Emit[S, O] as d:
-			option.Some[S]{Value: d.Next}
+			option.Some[S]{d.Next}
 		case machines.Tell[S, O] as d:
-			option.Some[S]{Value: d.Next}
+			option.Some[S]{d.Next}
 		case machines.Ignore:
 			option.None
 		case machines.Reject:
@@ -342,7 +342,7 @@ func Walk[S wire, E](g Graph[S, E], p func(s S) bool, seed uint64, runs int, dep
 	let mut st = Stats{States: 0, Edges: 0, Depth: 0, Checked: 0, Complete: false, Frontier: 0}
 	let mut x = seed
 	if g.Starts.Len() == 0 {
-		return NotProved{Stats: st}
+		return NotProved{st}
 	}
 	for _ in 0..runs {
 		x = x + golden
@@ -377,7 +377,7 @@ func Walk[S wire, E](g Graph[S, E], p func(s S) bool, seed uint64, runs int, dep
 			}
 		}
 	}
-	NotProved{Stats: st}
+	NotProved{st}
 }
 
 // splitmix is splitmix64's output function.

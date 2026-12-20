@@ -29,13 +29,13 @@ func Named(r part.Role) bool {
 func Requires(r part.Role) []part.State {
 	match r {
 	case part.Tab, part.Choice:
-		[]part.State{part.Selected{Yes: false}}
+		[]part.State{part.Selected{false}}
 	case part.Checkbox, part.Radio, part.Switch, part.MenuItemCheckbox:
-		[]part.State{part.Checked{Value: part.Off}}
+		[]part.State{part.Checked{part.Off}}
 	case part.Slider, part.SpinButton:
 		[]part.State{part.Value{Now: 0, Min: 0, Max: 1, Text: ""}}
 	case part.ComboBox:
-		[]part.State{part.Expanded{Yes: false}}
+		[]part.State{part.Expanded{false}}
 	case _:
 		[]part.State{}
 	}
@@ -159,7 +159,7 @@ func checkTo(t Tree, keys Map[string, bool], f func(p Problem)) {
 		let r = t.Role
 		let k = t.Key
 		if Named(r) && t.Name == "" {
-			f(Unnamed{Key: k})
+			f(Unnamed{k})
 		}
 		for s in Requires(r) {
 			if !has(t.States, s) {
@@ -172,13 +172,13 @@ func checkTo(t Tree, keys Map[string, bool], f func(p Problem)) {
 			}
 		}
 		if Keyed(r) && !t.Keyed && !t.Native {
-			f(NoKeys{Key: k})
+			f(NoKeys{k})
 		}
 		if Focusable(r) && !reaches(t.Reach) {
-			f(NoReach{Key: k})
+			f(NoReach{k})
 		}
 		if isRole(r, part.Generic) && t.Name != "" {
-			f(NamedGeneric{Key: k})
+			f(NamedGeneric{k})
 		}
 		for rel in t.Rels {
 			let to = relKey(rel)
@@ -187,8 +187,8 @@ func checkTo(t Tree, keys Map[string, bool], f func(p Problem)) {
 			}
 			match rel {
 			case part.HasPopup:
-				if !has(t.States, part.Expanded{Yes: false}) {
-					f(NoPopupState{Key: k})
+				if !has(t.States, part.Expanded{false}) {
+					f(NoPopupState{k})
 				}
 			case _:
 			}
@@ -311,7 +311,7 @@ law RolesHaveRequiredStates(r part.Role, i int) {
 // aria-selected is a tab's and an option's, never a button's.
 law StatesAreSupportedByRole(r part.Role, s part.State) {
 	let t = Tree{..fit(r), States: if has(Requires(r), s) { Requires(r) } else { Requires(r).Append(s) }}
-	(count(Check(t), "unsupported") == 1) == !Supports(r, s) && Supports(part.Tab, part.Selected{Yes: true}) && !Supports(part.Button, part.Selected{Yes: true}) && !Supports(part.Generic, part.Checked{Value: part.On})
+	(count(Check(t), "unsupported") == 1) == !Supports(r, s) && Supports(part.Tab, part.Selected{true}) && !Supports(part.Button, part.Selected{true}) && !Supports(part.Generic, part.Checked{part.On})
 }
 
 // KeyedRolesHaveKeys: a node of a keyed role with no keyboard map is flagged unless it is a
@@ -341,7 +341,7 @@ law RelationsResolve(keys []string, to string, which int) {
 	for k in keys {
 		kids = kids.Append(Tree{..box(part.Group), Key: k})
 	}
-	let rels = []part.Rel{part.Controls{Key: to}, part.LabelledBy{Key: to}, part.DescribedBy{Key: to}, part.ActiveDescendant{Key: to}}
+	let rels = []part.Rel{part.Controls{to}, part.LabelledBy{to}, part.DescribedBy{to}, part.ActiveDescendant{to}}
 	let rel = rels[((which%4)+4)%4]
 	let mut held = false
 	for k in keys {
@@ -379,5 +379,5 @@ law ModalHidesTheRest(outside int, modal bool) {
 
 // press is an enabled button. (a law's helper)
 func press(label string) part.Node[int] {
-	part.Press{Sem: part.Of(part.Button), Skin: part.Control{Root: part.Bare(), Plate: part.Bare(), Content: part.Bare()}, On: option.Some[int]{Value: 1}, Kids: []part.Node[int]{part.Text{Value: label, Skin: part.Bare()}}}
+	part.Press{Sem: part.Of(part.Button), Skin: part.Control{Root: part.Bare(), Plate: part.Bare(), Content: part.Bare()}, On: option.Some[int]{1}, Kids: []part.Node[int]{part.Text{Value: label, Skin: part.Bare()}}}
 }

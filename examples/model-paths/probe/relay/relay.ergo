@@ -12,15 +12,15 @@ type count { N int }
 type change { Delta int }
 
 type counter machine[count, change] {
-	initial: count{N: 0},
+	initial: count{0},
 	step:    step,
 }
 
 func step(s count, c change) machines.Decision[count, core.Never] fails session.Rejected {
 	if c.Delta < 0 {
-		return session.Rejected{At: s.N}
+		return session.Rejected{s.N}
 	}
-	machines.Stay[count]{Next: count{N: s.N + c.Delta}}
+	machines.Stay[count]{Next: count{s.N + c.Delta}}
 }
 
 type running {
@@ -39,11 +39,11 @@ func Open(_ Relay, id int, released sync.Ref[[]int]) session.Session fails sessi
 func Read(s running) int fails session.Fault { s.a.State().N }
 
 func Apply(s running, n int) fails session.Rejected | session.Fault {
-	let _ = s.a.Ask(change{Delta: n}) catch {
+	let _ = s.a.Ask(change{n}) catch {
 	case session.Rejected as r:
 		return r
 	case actor.Stopped:
-		return session.Fault{Reason: "actor stopped before answering"}
+		return session.Fault{"actor stopped before answering"}
 	}
 }
 

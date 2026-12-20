@@ -58,17 +58,17 @@ func Read(lines []string) []Line fails Bad {
 		let rest = strings.TrimSpace(strings.TrimPrefix(line, word))
 		let do Do = match word {
 		case "click":
-			Act{Act: ui.ClickOn{At: ui.WithRole{Role: ui.Button, Name: rest}}}
+			Act{ui.ClickOn{ui.WithRole{Role: ui.Button, Name: rest}}}
 		case "check":
-			Act{Act: ui.ClickOn{At: ui.WithRole{Role: ui.Checkbox, Name: rest}}}
+			Act{ui.ClickOn{ui.WithRole{Role: ui.Checkbox, Name: rest}}}
 		case "code":
-			Act{Act: ui.FillIn{At: ui.WithPlaceholder{Text: screen.CodePlaceholder}, Text: rest}}
+			Act{ui.FillIn{At: ui.WithPlaceholder{screen.CodePlaceholder}, Text: rest}}
 		case "wait":
 			let ms = strconv.Atoi(rest) catch {
 			case strconv.Malformed | strconv.OutOfRange:
 				return Bad{Line: n, Why: "wait takes a number of milliseconds"}
 			}
-			Act{Act: ui.AdvanceBy{By: time.Times(1ms, ms)}}
+			Act{ui.AdvanceBy{time.Times(1ms, ms)}}
 		case "stats":
 			Stats
 		case _:
@@ -131,9 +131,9 @@ func step(h mut Host, x Line) option.Option[string] fails actor.Stopped | ui.Bad
 	case Act as a:
 		ui.Play(h, []ui.Act{a.Act, ui.SettleAll}) catch {
 		case ui.NoNode as no:
-			return option.Some{Value: "? no node: \(no.Label)"}
+			return option.Some{"? no node: \(no.Label)"}
 		case ui.Ambiguous as m:
-			return option.Some{Value: "? \(m.Count) nodes: \(m.At)"}
+			return option.Some{"? \(m.Count) nodes: \(m.At)"}
 		case ui.Mismatch:
 			return option.None
 		case actor.Stopped as s:
@@ -141,9 +141,9 @@ func step(h mut Host, x Line) option.Option[string] fails actor.Stopped | ui.Bad
 		case ui.BadPatch as p:
 			return p
 		}
-		option.Some{Value: Shown(h)}
+		option.Some{Shown(h)}
 	case Stats:
-		option.Some{Value: "stats: \(opsLine(ui.Counts(h)))"}
+		option.Some{"stats: \(opsLine(ui.Counts(h)))"}
 	}
 }
 
@@ -212,16 +212,16 @@ func enabled(shapes []ui.Shape[desk.Signal], off bool, p int) []ui.Act {
 		match s.Node {
 		case ui.PressableNode as b:
 			if !off {
-				out = out.Append(ui.ClickOn{At: ui.WithRole{Role: ui.Button, Name: b.Label}})
+				out = out.Append(ui.ClickOn{ui.WithRole{Role: ui.Button, Name: b.Label}})
 			}
 		case ui.CheckNode as c:
 			if !off {
-				out = out.Append(ui.ClickOn{At: ui.WithRole{Role: ui.Checkbox, Name: c.Label}})
+				out = out.Append(ui.ClickOn{ui.WithRole{Role: ui.Checkbox, Name: c.Label}})
 			}
 		case ui.InputNode as i:
 			if !off {
 				let texts = []string{"ranger10", "bogus", ""}
-				out = out.Append(ui.FillIn{At: ui.WithPlaceholder{Text: i.Placeholder}, Text: texts[((p%3)+3)%3]})
+				out = out.Append(ui.FillIn{At: ui.WithPlaceholder{i.Placeholder}, Text: texts[((p%3)+3)%3]})
 			}
 		case ui.FieldsetNode as fs:
 			for a in enabled(s.Kids, off || fs.Disabled, p) {

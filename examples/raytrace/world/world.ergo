@@ -15,9 +15,9 @@ func Generate(seed uint64, n int, aspect float64) render.Scene {
 	let mut shapes = []geom.Shape{}
 	let mut mats = []render.Material{}
 	shapes = shapes.Append(geom.Sphere{Center: geom.V(0.0, -1000.0, 0.0), Radius: 1000.0, Mat: 0})
-	mats = mats.Append(render.Diffuse{Albedo: geom.V(0.5, 0.5, 0.5)})
+	mats = mats.Append(render.Diffuse{geom.V(0.5, 0.5, 0.5)})
 	shapes = shapes.Append(geom.Sphere{Center: geom.V(0.0, 7.0, 0.0), Radius: 2.0, Mat: 1})
-	mats = mats.Append(render.Light{Emit: geom.V(4.0, 4.0, 4.0)})
+	mats = mats.Append(render.Light{geom.V(4.0, 4.0, 4.0)})
 	for _ in 0..n {
 		let x = 8.0*s.Float64() - 4.0
 		let z = 8.0*s.Float64() - 4.0
@@ -34,13 +34,13 @@ func Generate(seed uint64, n int, aspect float64) render.Scene {
 		let kind = s.Uint64() % 10
 		let color = geom.V(0.2+0.8*s.Float64(), 0.2+0.8*s.Float64(), 0.2+0.8*s.Float64())
 		if kind < 5 {
-			mats = mats.Append(render.Diffuse{Albedo: color})
+			mats = mats.Append(render.Diffuse{color})
 		} else if kind < 8 {
 			mats = mats.Append(render.Metal{Albedo: color, Fuzz: 0.5 * s.Float64()})
 		} else if kind < 9 {
-			mats = mats.Append(render.Glass{Index: 1.5})
+			mats = mats.Append(render.Glass{1.5})
 		} else {
-			mats = mats.Append(render.Light{Emit: geom.Scale(color, 3.0)})
+			mats = mats.Append(render.Light{geom.Scale(color, 3.0)})
 		}
 	}
 	let cam = render.LookAt(geom.V(0.0, 2.0, -9.0), geom.V(0.0, 0.5, 0.0), aspect)

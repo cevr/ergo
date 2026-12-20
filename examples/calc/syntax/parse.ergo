@@ -65,7 +65,7 @@ law PrecedenceAndAssociativity(e ast.Expr, seed int) {
 	case Failure:
 		return false
 	}
-	let wantLeft = ast.Bin{Op: ast.Sub, L: ast.Bin{Op: ast.Sub, L: ast.Num{V: 1}, R: ast.Num{V: 2}}, R: ast.Num{V: 3}}
+	let wantLeft = ast.Bin{Op: ast.Sub, L: ast.Bin{Op: ast.Sub, L: ast.Num{1}, R: ast.Num{2}}, R: ast.Num{3}}
 	if left != wantLeft || ast.Print(left) != "1 - 2 - 3" {
 		return false
 	}
@@ -73,7 +73,7 @@ law PrecedenceAndAssociativity(e ast.Expr, seed int) {
 	case Failure:
 		return false
 	}
-	if nested != (ast.Var{Name: "x"}) {
+	if nested != (ast.Var{"x"}) {
 		return false
 	}
 	for x in ast.Samples(e, seed) {
@@ -101,21 +101,21 @@ law MinusBeforeANumber(n int where 0 <= n && n <= 1000000) {
 		return false
 	}
 	let minusN = -n
-	if literal != (ast.Num{V: minusN}) {
+	if literal != (ast.Num{minusN}) {
 		return false
 	}
 	let spaced = Parse("- " + num) catch {
 	case Failure:
 		return false
 	}
-	if spaced != (ast.Neg{X: ast.Num{V: n}}) {
+	if spaced != (ast.Neg{ast.Num{n}}) {
 		return false
 	}
 	let after = Parse("1 -" + num) catch {
 	case Failure:
 		return false
 	}
-	let wantAfter = ast.Bin{Op: ast.Sub, L: ast.Num{V: 1}, R: ast.Num{V: n}}
+	let wantAfter = ast.Bin{Op: ast.Sub, L: ast.Num{1}, R: ast.Num{n}}
 	if after != wantAfter {
 		return false
 	}
@@ -123,7 +123,7 @@ law MinusBeforeANumber(n int where 0 <= n && n <= 1000000) {
 	case Failure:
 		return false
 	}
-	let wantAfterDouble = ast.Bin{Op: ast.Sub, L: ast.Num{V: 1}, R: ast.Num{V: minusN}}
+	let wantAfterDouble = ast.Bin{Op: ast.Sub, L: ast.Num{1}, R: ast.Num{minusN}}
 	if afterDouble != wantAfterDouble {
 		return false
 	}
@@ -131,7 +131,7 @@ law MinusBeforeANumber(n int where 0 <= n && n <= 1000000) {
 	case Failure:
 		return false
 	}
-	if doubleMinus != (ast.Neg{X: ast.Num{V: minusN}}) {
+	if doubleMinus != (ast.Neg{ast.Num{minusN}}) {
 		return false
 	}
 	if ast.Print(doubleMinus) != "- "+"\(minusN)" {
@@ -141,10 +141,10 @@ law MinusBeforeANumber(n int where 0 <= n && n <= 1000000) {
 	case Failure:
 		return false
 	}
-	if min != (ast.Num{V: -9223372036854775807 - 1}) {
+	if min != (ast.Num{-9223372036854775807 - 1}) {
 		return false
 	}
-	if ast.Print(ast.Neg{X: ast.Neg{X: ast.Var{Name: "x"}}}) != "--x" {
+	if ast.Print(ast.Neg{ast.Neg{ast.Var{"x"}}}) != "--x" {
 		return false
 	}
 	true
@@ -159,7 +159,7 @@ law IfAndLetReachRight(n int where 0 <= n && n <= 1000000) {
 	case Failure:
 		return false
 	}
-	let wantIf = ast.Bin{Op: ast.Add, L: ast.Num{V: 1}, R: ast.If{Cond: ast.Var{Name: "c"}, Then: ast.Num{V: 2}, Else: ast.Bin{Op: ast.Mul, L: ast.Num{V: n}, R: ast.Num{V: 4}}}}
+	let wantIf = ast.Bin{Op: ast.Add, L: ast.Num{1}, R: ast.If{Cond: ast.Var{"c"}, Then: ast.Num{2}, Else: ast.Bin{Op: ast.Mul, L: ast.Num{n}, R: ast.Num{4}}}}
 	if ifRight != wantIf {
 		return false
 	}
@@ -170,7 +170,7 @@ law IfAndLetReachRight(n int where 0 <= n && n <= 1000000) {
 	case Failure:
 		return false
 	}
-	let wantLet = ast.Let{Name: "x", Val: ast.Num{V: n}, Body: ast.Bin{Op: ast.Add, L: ast.Var{Name: "x"}, R: ast.Num{V: 1}}}
+	let wantLet = ast.Let{Name: "x", Val: ast.Num{n}, Body: ast.Bin{Op: ast.Add, L: ast.Var{"x"}, R: ast.Num{1}}}
 	if letRight != wantLet {
 		return false
 	}
@@ -178,7 +178,7 @@ law IfAndLetReachRight(n int where 0 <= n && n <= 1000000) {
 	case Failure:
 		return false
 	}
-	let wantIfLet = ast.If{Cond: ast.Var{Name: "a"}, Then: ast.Let{Name: "y", Val: ast.Num{V: n}, Body: ast.Var{Name: "y"}}, Else: ast.Num{V: 0}}
+	let wantIfLet = ast.If{Cond: ast.Var{"a"}, Then: ast.Let{Name: "y", Val: ast.Num{n}, Body: ast.Var{"y"}}, Else: ast.Num{0}}
 	if ifLet != wantIfLet {
 		return false
 	}
@@ -248,23 +248,23 @@ func opOf(t Token) option.Option[ast.Op] {
 	case SymTok as s:
 		match s.Sym {
 		case "+":
-			option.Some{Value: ast.Add}
+			option.Some{ast.Add}
 		case "-":
-			option.Some{Value: ast.Sub}
+			option.Some{ast.Sub}
 		case "*":
-			option.Some{Value: ast.Mul}
+			option.Some{ast.Mul}
 		case "/":
-			option.Some{Value: ast.Div}
+			option.Some{ast.Div}
 		case "%":
-			option.Some{Value: ast.Mod}
+			option.Some{ast.Mod}
 		case "<":
-			option.Some{Value: ast.Lt}
+			option.Some{ast.Lt}
 		case "==":
-			option.Some{Value: ast.Eq}
+			option.Some{ast.Eq}
 		case "&&":
-			option.Some{Value: ast.And}
+			option.Some{ast.And}
 		case "||":
-			option.Some{Value: ast.Or}
+			option.Some{ast.Or}
 		case _:
 			option.None
 		}
@@ -304,15 +304,15 @@ func parseUnary(p mut parser) ast.Expr fails Unexpected | TooBig {
 		case IntTok as n:
 			if n.At == At(t)+1 {
 				let _ = next(p)
-				return ast.Num{V: try intOf("-"+n.Text, At(t))}
+				return ast.Num{try intOf("-"+n.Text, At(t))}
 			}
 		case NameTok, SymTok, EndTok:
 		}
-		return ast.Neg{X: try parseUnary(p)}
+		return ast.Neg{try parseUnary(p)}
 	}
 	if isSym(t, "!") {
 		let _ = next(p)
-		return ast.Not{X: try parseUnary(p)}
+		return ast.Not{try parseUnary(p)}
 	}
 	try parseAtom(p)
 }
@@ -335,13 +335,13 @@ func parseAtom(p mut parser) ast.Expr fails Unexpected | TooBig {
 	let t = next(p)
 	match t {
 	case IntTok as n:
-		ast.Num{V: try intOf(n.Text, n.At)}
+		ast.Num{try intOf(n.Text, n.At)}
 	case NameTok as n:
 		match n.Name {
 		case "true":
-			ast.BoolLit{V: true}
+			ast.BoolLit{true}
 		case "false":
-			ast.BoolLit{V: false}
+			ast.BoolLit{false}
 		case "if":
 			let c = try parseExpr(p)
 			try expect(p, "then")
@@ -358,7 +358,7 @@ func parseAtom(p mut parser) ast.Expr fails Unexpected | TooBig {
 		case "then", "else", "in":
 			Unexpected{At: n.At, Want: "an operand", Got: Describe(t)}
 		case _:
-			ast.Var{Name: n.Name}
+			ast.Var{n.Name}
 		}
 	case SymTok as s:
 		if s.Sym != "(" {

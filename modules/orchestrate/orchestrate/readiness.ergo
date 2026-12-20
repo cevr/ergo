@@ -175,11 +175,11 @@ func ReadinessStateName(s ReadinessState) string {
 func ParseReadinessState(raw string) option.Option[ReadinessState] {
 	match strings.TrimSpace(raw) {
 	case "ready":
-		option.Some[ReadinessState]{Value: Ready}
+		option.Some[ReadinessState]{Ready}
 	case "backpressure":
-		option.Some[ReadinessState]{Value: Backpressure}
+		option.Some[ReadinessState]{Backpressure}
 	case "unhealthy":
-		option.Some[ReadinessState]{Value: Unhealthy}
+		option.Some[ReadinessState]{Unhealthy}
 	case _:
 		option.None
 	}
@@ -265,7 +265,7 @@ func StepReadiness(policy ReadinessPolicy, current ReadinessState, sample Readin
 			Output: ReadinessChanged{At: f.At, From: current, To: Unhealthy, Reason: f.Reason, Metrics: option.None},
 		}
 	case HostMetricsSample as s:
-		let optMetrics = option.Some[HostMetrics]{Value: s.Metrics}
+		let optMetrics = option.Some[HostMetrics]{s.Metrics}
 		match current {
 		case Ready:
 			let trip = breachReasons(s.Metrics, policy.MaxLoad, policy.MinMemGiB, policy.MaxDiskPct)
@@ -324,7 +324,7 @@ func stepTrackerDecision(tracker ReadinessTracker, sample ReadinessSample) machi
 	}
 	let sampleMetrics = match sample {
 	case HostMetricsSample as m:
-		option.Some[HostMetrics]{Value: m.Metrics}
+		option.Some[HostMetrics]{m.Metrics}
 	case HostProbeFailed:
 		option.None
 	}
@@ -336,8 +336,8 @@ func stepTrackerDecision(tracker ReadinessTracker, sample ReadinessSample) machi
 			State:               em.Next,
 			Reason:              em.Output.Reason,
 			Metrics:             sampleMetrics,
-			LastChangedAt:       option.Some[string]{Value: sampleAt},
-			LastSampleAt:        option.Some[string]{Value: sampleAt},
+			LastChangedAt:       option.Some[string]{sampleAt},
+			LastSampleAt:        option.Some[string]{sampleAt},
 			ConsecutiveNonReady: nonReady,
 			TransitionCount:     tracker.TransitionCount + 1,
 		}
@@ -360,15 +360,15 @@ func stepTrackerDecision(tracker ReadinessTracker, sample ReadinessSample) machi
 			Reason:              nextReason,
 			Metrics:             sampleMetrics,
 			LastChangedAt:       tracker.LastChangedAt,
-			LastSampleAt:        option.Some[string]{Value: sampleAt},
+			LastSampleAt:        option.Some[string]{sampleAt},
 			ConsecutiveNonReady: nonReady,
 			TransitionCount:     tracker.TransitionCount,
 		}
 		machines.Stay[ReadinessTracker]{Next: next}
 	case machines.Enter[ReadinessState] as en:
-		machines.Enter[ReadinessTracker]{Next: ReadinessTracker{..tracker, State: en.Next, LastSampleAt: option.Some[string]{Value: sampleAt}}}
+		machines.Enter[ReadinessTracker]{Next: ReadinessTracker{..tracker, State: en.Next, LastSampleAt: option.Some[string]{sampleAt}}}
 	case machines.Tell[ReadinessState, ReadinessChanged] as tl:
-		machines.Tell[ReadinessTracker, ReadinessChanged]{Next: ReadinessTracker{..tracker, LastSampleAt: option.Some[string]{Value: sampleAt}}, Output: tl.Output}
+		machines.Tell[ReadinessTracker, ReadinessChanged]{Next: ReadinessTracker{..tracker, LastSampleAt: option.Some[string]{sampleAt}}, Output: tl.Output}
 	case machines.Ignore:
 		machines.Ignore
 	case machines.Reject:
@@ -388,13 +388,13 @@ type ReadinessMachine machine[ReadinessTracker, ReadinessSample] {
 func AdvanceReadiness(tracker ReadinessTracker, sample ReadinessSample) (ReadinessTracker, option.Option[ReadinessChanged]) {
 	match stepTrackerDecision(tracker, sample) {
 	case machines.Emit[ReadinessTracker, ReadinessChanged] as em:
-		(em.Next, option.Some[ReadinessChanged]{Value: em.Output})
+		(em.Next, option.Some[ReadinessChanged]{em.Output})
 	case machines.Stay[ReadinessTracker] as st:
 		(st.Next, option.None)
 	case machines.Enter[ReadinessTracker] as en:
 		(en.Next, option.None)
 	case machines.Tell[ReadinessTracker, ReadinessChanged] as tl:
-		(tl.Next, option.Some[ReadinessChanged]{Value: tl.Output})
+		(tl.Next, option.Some[ReadinessChanged]{tl.Output})
 	case machines.Ignore:
 		(tracker, option.None)
 	case machines.Reject:

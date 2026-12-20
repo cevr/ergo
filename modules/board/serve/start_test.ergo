@@ -59,7 +59,7 @@ law GateAwaitingNeverWaits() {
 	let clock = time.NewManual(1000)
 	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let gate = newHoldGate(false)
-	let srv = Server{..NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None), gate: option.Some[startHold]{Value: gate}}
+	let srv = Server{..NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None), gate: option.Some[startHold]{gate}}
 	arm(gate)
 	let up = sync.NewLatch()
 	let tries = gate.events.Cap() + 1
@@ -87,7 +87,7 @@ law ListenerOpensOnlyAfterAHeldStart(holdHub bool, afterCrash bool, crashHub boo
 	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let pipe = nettest.NewPipe()
 	let gate = newHoldGate(holdHub)
-	let srv = Server{..NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None), gate: option.Some[startHold]{Value: gate}}
+	let srv = Server{..NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None), gate: option.Some[startHold]{gate}}
 	let ready = sync.NewLatch()
 	// A crash of the hub restarts the hub alone; a held writer restarts
 	// only on its own crash.

@@ -923,7 +923,7 @@ func withOut(members []smithy.Member, extra []smithy.Shape) smithy.Model {
 	let mut shapes = extra
 	for x in m.Shapes {
 		if x.Id == "t#Out" {
-			shapes = shapes.Append(smithy.Shape{..x, Kind: smithy.Structure{Members: members}})
+			shapes = shapes.Append(smithy.Shape{..x, Kind: smithy.Structure{members}})
 		} else {
 			shapes = shapes.Append(x)
 		}
@@ -932,7 +932,7 @@ func withOut(members []smithy.Member, extra []smithy.Shape) smithy.Model {
 }
 
 func listShape(id string, item []smithy.Trait) smithy.Shape {
-	smithy.Shape{Id: id, Kind: smithy.List{Member: smithy.Member{Name: "member", Target: "smithy.api#String", Traits: item}}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+	smithy.Shape{Id: id, Kind: smithy.List{smithy.Member{Name: "member", Target: "smithy.api#String", Traits: item}}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
 }
 
 // BodyListsAreWritten: each list member of a drawn output body is
@@ -946,12 +946,12 @@ law BodyListsAreWritten(lists []int) {
 		if i < 4 {
 			let flat = (k%2+2)%2 == 1
 			let named = (k/2%2+2)%2 == 1
-			let ts = if flat { []smithy.Trait{trait("smithy.api#xmlFlattened", json.Object{Members: []json.Member{}})} } else { []smithy.Trait{} }
+			let ts = if flat { []smithy.Trait{trait("smithy.api#xmlFlattened", json.Object{[]json.Member{}})} } else { []smithy.Trait{} }
 			members = members.Append(smithy.Member{Name: "M\(i)", Target: if named { "t#Named" } else { "t#Plain" }, Traits: ts})
-			want = want.Append(Field{Name: "M\(i)", Ty: TList{Of: TString, Flat: flat, Member: if named { "Item" } else { "member" }}, Where: AtBody{Name: "M\(i)"}, Required: false})
+			want = want.Append(Field{Name: "M\(i)", Ty: TList{Of: TString, Flat: flat, Member: if named { "Item" } else { "member" }}, Where: AtBody{"M\(i)"}, Required: false})
 		}
 	}
-	let m = withOut(members, []smithy.Shape{listShape("t#Plain", []smithy.Trait{}), listShape("t#Named", []smithy.Trait{trait("smithy.api#xmlName", json.Str{Value: "Item"})})})
+	let m = withOut(members, []smithy.Shape{listShape("t#Plain", []smithy.Trait{}), listShape("t#Named", []smithy.Trait{trait("smithy.api#xmlName", json.Str{"Item"})})})
 	let plan = PlanOf(m, drawnProvider) catch {
 	case Refused:
 		return false
@@ -977,7 +977,7 @@ law BodyListsAreWritten(lists []int) {
 // emitter does not write (a union) refuses the operation, naming the
 // shape, and nothing is written.
 test UnionInBodyIsRefused {
-	let u = smithy.Shape{Id: "t#Choice", Kind: smithy.Union{Members: []smithy.Member{smithy.Member{Name: "A", Target: "smithy.api#String", Traits: []smithy.Trait{}}}}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+	let u = smithy.Shape{Id: "t#Choice", Kind: smithy.Union{[]smithy.Member{smithy.Member{Name: "A", Target: "smithy.api#String", Traits: []smithy.Trait{}}}}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
 	let m = withOut([]smithy.Member{smithy.Member{Name: "Pick", Target: "t#Choice", Traits: []smithy.Trait{}}}, []smithy.Shape{u})
 	let files = Emit(m, drawnProvider) catch {
 	case Refused as r:
@@ -999,11 +999,11 @@ test RequiredIsPlain {
 			match x.Kind {
 			case smithy.Structure as st:
 				for mem in st.Members {
-					ms = ms.Append(smithy.Member{..mem, Traits: mem.Traits.Append(trait("smithy.api#required", json.Object{Members: []json.Member{}}))})
+					ms = ms.Append(smithy.Member{..mem, Traits: mem.Traits.Append(trait("smithy.api#required", json.Object{[]json.Member{}}))})
 				}
 			case smithy.Simple, smithy.Enum, smithy.IntEnum, smithy.List, smithy.Mapping, smithy.Union, smithy.Operation, smithy.Service, smithy.Resource, smithy.Unsupported:
 			}
-			shapes = shapes.Append(smithy.Shape{..x, Kind: smithy.Structure{Members: ms}})
+			shapes = shapes.Append(smithy.Shape{..x, Kind: smithy.Structure{ms}})
 		} else {
 			shapes = shapes.Append(x)
 		}
@@ -1017,30 +1017,30 @@ test RequiredIsPlain {
 // in laws, inline union enums with match-based Wire/Of only where needed, and
 // Option.Map for enum decoding.
 test CleanEmissionShapes {
-	let unit = smithy.Member{Name: "FAST", Target: "smithy.api#Unit", Traits: []smithy.Trait{trait("smithy.api#enumValue", json.Str{Value: "FAST"})}}
-	let tierIn = smithy.Shape{Id: "t#TierIn", Kind: smithy.Enum{Members: []smithy.Member{unit}}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
-	let tierOut = smithy.Shape{Id: "t#TierOut", Kind: smithy.Enum{Members: []smithy.Member{unit}}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
-	let intShape = smithy.Shape{Id: "smithy.api#Integer", Kind: smithy.Simple{Of: smithy.IntegerType}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
-	let boolShape = smithy.Shape{Id: "smithy.api#Boolean", Kind: smithy.Simple{Of: smithy.BooleanType}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
-	let timeShape = smithy.Shape{Id: "smithy.api#Timestamp", Kind: smithy.Simple{Of: smithy.TimestampType}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+	let unit = smithy.Member{Name: "FAST", Target: "smithy.api#Unit", Traits: []smithy.Trait{trait("smithy.api#enumValue", json.Str{"FAST"})}}
+	let tierIn = smithy.Shape{Id: "t#TierIn", Kind: smithy.Enum{[]smithy.Member{unit}}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+	let tierOut = smithy.Shape{Id: "t#TierOut", Kind: smithy.Enum{[]smithy.Member{unit}}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+	let intShape = smithy.Shape{Id: "smithy.api#Integer", Kind: smithy.Simple{smithy.IntegerType}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+	let boolShape = smithy.Shape{Id: "smithy.api#Boolean", Kind: smithy.Simple{smithy.BooleanType}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+	let timeShape = smithy.Shape{Id: "smithy.api#Timestamp", Kind: smithy.Simple{smithy.TimestampType}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
 	let inShape = smithy.Shape{
 		Id:     "t#In",
 		Traits: []smithy.Trait{},
 		Keys:   []smithy.Unread{},
-		Kind:   smithy.Structure{Members: []smithy.Member{
-			smithy.Member{Name: "S", Target: "smithy.api#String", Traits: []smithy.Trait{trait("smithy.api#httpQuery", json.Str{Value: "s"})}},
-			smithy.Member{Name: "N", Target: "smithy.api#Integer", Traits: []smithy.Trait{trait("smithy.api#httpHeader", json.Str{Value: "x-n"})}},
-			smithy.Member{Name: "B", Target: "smithy.api#Boolean", Traits: []smithy.Trait{trait("smithy.api#httpHeader", json.Str{Value: "x-b"})}},
-			smithy.Member{Name: "T", Target: "smithy.api#Timestamp", Traits: []smithy.Trait{trait("smithy.api#httpHeader", json.Str{Value: "x-t"})}},
-			smithy.Member{Name: "Tier", Target: "t#TierIn", Traits: []smithy.Trait{trait("smithy.api#httpHeader", json.Str{Value: "x-tier"})}},
+		Kind:   smithy.Structure{[]smithy.Member{
+			smithy.Member{Name: "S", Target: "smithy.api#String", Traits: []smithy.Trait{trait("smithy.api#httpQuery", json.Str{"s"})}},
+			smithy.Member{Name: "N", Target: "smithy.api#Integer", Traits: []smithy.Trait{trait("smithy.api#httpHeader", json.Str{"x-n"})}},
+			smithy.Member{Name: "B", Target: "smithy.api#Boolean", Traits: []smithy.Trait{trait("smithy.api#httpHeader", json.Str{"x-b"})}},
+			smithy.Member{Name: "T", Target: "smithy.api#Timestamp", Traits: []smithy.Trait{trait("smithy.api#httpHeader", json.Str{"x-t"})}},
+			smithy.Member{Name: "Tier", Target: "t#TierIn", Traits: []smithy.Trait{trait("smithy.api#httpHeader", json.Str{"x-tier"})}},
 		}},
 	}
 	let outShape = smithy.Shape{
 		Id:     "t#Out",
 		Traits: []smithy.Trait{},
 		Keys:   []smithy.Unread{},
-		Kind:   smithy.Structure{Members: []smithy.Member{
-			smithy.Member{Name: "Tier", Target: "t#TierOut", Traits: []smithy.Trait{trait("smithy.api#httpHeader", json.Str{Value: "x-tier-out"})}},
+		Kind:   smithy.Structure{[]smithy.Member{
+			smithy.Member{Name: "Tier", Target: "t#TierOut", Traits: []smithy.Trait{trait("smithy.api#httpHeader", json.Str{"x-tier-out"})}},
 		}},
 	}
 	let base = drawnModel([]int{}, []int{})

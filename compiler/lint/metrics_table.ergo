@@ -35,7 +35,7 @@ func CollectFuncMetrics(pkg string, file string, p syntax.Parsed, fi FileIndex) 
 		}
 		let fd = syntax.FuncDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
 		match dense.Unpack(fd.Body) {
-		case option.Some{Value: body}:
+		case option.Some{body}:
 			let m = AnalyzeBodyWith(p, fi, b, body, &sc)
 			let ft = syntax.FuncTypeOf(t, fd.Type)
 			out = out.Append(FuncMetrics{
@@ -154,7 +154,7 @@ func DiffFuncMetrics(oldRows []FuncMetrics, curRows []FuncMetrics) []FuncMetrics
 	let mut out = []FuncMetricsDelta{}
 	for cur in curRows {
 		let old = match byKey.Get(metricsKey(cur)) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			cur

@@ -414,7 +414,7 @@ func drawOrphanGraph(seed uint64) ([]orphanPkgSpec, OrphanPackageOptions) {
 			}
 		}
 	}
-	(specs, OrphanPackageOptions{Roots: roots})
+	(specs, OrphanPackageOptions{roots})
 }
 
 func buildOrphanLawInput(specs []orphanPkgSpec) Input {

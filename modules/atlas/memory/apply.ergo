@@ -432,7 +432,7 @@ func applySingleEvent(s State, ev Event) State {
 			let handed = handle.WakeHandle{
 				..h.Value,
 				Disposition: handle.DispHanded,
-				StartedID:   option.Some[handle.HandleID]{Value: e.SpawnedID},
+				StartedID:   option.Some[handle.HandleID]{e.SpawnedID},
 				WakeEmitted: false,
 			}
 			State{..s, Registry: handle.RegistryState{..s.Registry, Handles: s.Registry.Handles.Put(e.CallID, handed)}}

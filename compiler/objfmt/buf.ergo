@@ -7,7 +7,7 @@ type Buf {
 
 // NewBuf creates an empty Buf.
 func NewBuf() Buf {
-	Buf{b: []byte{}}
+	Buf{[]byte{}}
 }
 
 // NewBufCap creates an empty Buf with pre-reserved capacity.
@@ -15,7 +15,7 @@ func NewBufCap(capacity int) Buf {
 	if capacity <= 0 {
 		return NewBuf()
 	}
-	Buf{b: MakeSlice[byte](capacity)}
+	Buf{MakeSlice[byte](capacity)}
 }
 
 // Size returns the number of bytes currently written to w.

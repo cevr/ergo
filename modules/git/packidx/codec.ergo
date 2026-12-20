@@ -85,7 +85,7 @@ func parseV2(format oid.Format, raw []byte) Index fails Truncated | CorruptFanou
 			oid.Zero(format)
 		}
 		if i > 0 && oid.Compare(entries[i-1].OID, id) >= 0 {
-			return UnsortedOIDs{Index: i}
+			return UnsortedOIDs{i}
 		}
 		let b = int(id.Raw[0])
 		let bucketLo = if b == 0 { 0 } else { int(fanout[b-1]) }
@@ -122,11 +122,11 @@ func parseV2(format oid.Format, raw []byte) Index fails Truncated | CorruptFanou
 func parseV1(raw []byte) Index fails Truncated | BadMagic | CorruptFanout | UnsortedOIDs | ChecksumMismatch {
 	let minV1 = 1024 + 40
 	if raw.Len() < minV1 {
-		return BadMagic{Reason: "missing pack index magic and shorter than v1 minimum"}
+		return BadMagic{"missing pack index magic and shorter than v1 minimum"}
 	}
 	let fanout = parseFanout(raw, 0) catch {
 	case CorruptFanout:
-		return BadMagic{Reason: "unrecognized pack index header"}
+		return BadMagic{"unrecognized pack index header"}
 	}
 	let n = int(fanout[255])
 	let exactLen = 1024 + n*24 + 40
@@ -134,7 +134,7 @@ func parseV1(raw []byte) Index fails Truncated | BadMagic | CorruptFanout | Unso
 		return Truncated{Expected: exactLen, Got: raw.Len()}
 	}
 	if raw.Len() != exactLen {
-		return BadMagic{Reason: "unexpected length for pack index v1"}
+		return BadMagic{"unexpected length for pack index v1"}
 	}
 	let (packSum, idxSum) = try verifyTrailers(oid.Sha1, raw)
 	let mut entries = slices.WithCapacity[Entry](n)
@@ -146,7 +146,7 @@ func parseV1(raw []byte) Index fails Truncated | BadMagic | CorruptFanout | Unso
 			oid.Zero(oid.Sha1)
 		}
 		if i > 0 && oid.Compare(entries[i-1].OID, id) >= 0 {
-			return UnsortedOIDs{Index: i}
+			return UnsortedOIDs{i}
 		}
 		let b = int(id.Raw[0])
 		let bucketLo = if b == 0 { 0 } else { int(fanout[b-1]) }
@@ -180,13 +180,13 @@ func Parse(format oid.Format, raw []byte) Index fails Truncated | BadMagic | Uns
 	if hasV2Magic {
 		let ver = bits.Uint32BE(raw, 4)
 		if ver != uint32(2) {
-			return UnsupportedVersion{Version: ver}
+			return UnsupportedVersion{ver}
 		}
 		return try parseV2(format, raw)
 	}
 	match format {
 	case oid.Sha256:
-		return WrongFormat{Reason: "pack index v1 only supports SHA-1"}
+		return WrongFormat{"pack index v1 only supports SHA-1"}
 	case oid.Sha1:
 		return try parseV1(raw)
 	}
@@ -230,7 +230,7 @@ func At(idx Index, i int) option.Option[Entry] {
 	if i < 0 || i >= idx.entries.Len() {
 		return option.None
 	}
-	option.Some[Entry]{Value: idx.entries[i]}
+	option.Some[Entry]{idx.entries[i]}
 }
 
 // Lookup implements IndexReader.Lookup on Index using O(log N) fan-out bounded
@@ -249,7 +249,7 @@ func Lookup(idx Index, id oid.OID) option.Option[Entry] {
 		let mid = lo + (hi-lo)/2
 		let cmp = oid.Compare(idx.entries[mid].OID, id)
 		if cmp == 0 {
-			return option.Some[Entry]{Value: idx.entries[mid]}
+			return option.Some[Entry]{idx.entries[mid]}
 		}
 		if cmp < 0 {
 			lo = mid + 1

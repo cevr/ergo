@@ -53,7 +53,7 @@ func Lex(src string) []Token fails BadChar {
 		toks = toks.Append(SymTok{Sym: sym, At: start + 1})
 		i += sym.Len()
 	}
-	toks.Append(EndTok{At: src.Len() + 1})
+	toks.Append(EndTok{src.Len() + 1})
 }
 
 // ColumnsIncrease: the tokens of a text stand in order, each after the

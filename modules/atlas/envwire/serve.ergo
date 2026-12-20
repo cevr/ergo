@@ -90,9 +90,9 @@ func serveDo(root string, r Request) Answer needs fs.Files | fs.Writes | exec.Ru
 			case fs.Exists:
 				return Answer{..NewAnswer(r.Id, "Exists"), Path: r.Path}
 			case fs.NotFound as e:
-				return fs.NotFound{Path: e.Path}
+				return fs.NotFound{e.Path}
 			case fs.Denied as e:
-				return fs.Denied{Path: e.Path}
+				return fs.Denied{e.Path}
 			case fs.Failed as e:
 				return fs.Failed{Path: e.Path, Reason: e.Reason}
 			}
@@ -109,9 +109,9 @@ func serveDo(root string, r Request) Answer needs fs.Files | fs.Writes | exec.Ru
 			case fs.CrossDevice:
 				return Answer{..NewAnswer(r.Id, "CrossDevice"), Path: r.Path, Name: r.To}
 			case fs.NotFound as e:
-				return fs.NotFound{Path: e.Path}
+				return fs.NotFound{e.Path}
 			case fs.Denied as e:
-				return fs.Denied{Path: e.Path}
+				return fs.Denied{e.Path}
 			case fs.Failed as e:
 				return fs.Failed{Path: e.Path, Reason: e.Reason}
 			}

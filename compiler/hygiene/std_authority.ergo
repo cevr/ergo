@@ -148,7 +148,7 @@ func stdAuthTextOf(p syntax.Parsed, id dense.ID[syntax.Node]) string {
 // stdAuthHas is m[k]'s bool, false when absent.
 func stdAuthHas(m Map[string, bool], k string) bool {
 	match m.Get(k) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		false
@@ -327,7 +327,7 @@ func stdAuthHostExtern(target string, hostBodies Map[string, bool]) bool {
 	let (path, name) = stdAuthSplitTarget(target)
 	if path == "github.com/cevr/ergo/runtime/v1" || strings.HasPrefix(path, "github.com/cevr/ergo/runtime/v1/") {
 		match hostBodies.Get(name) {
-		case option.Some{Value: host}:
+		case option.Some{host}:
 			return host
 		case option.None:
 			return true
@@ -363,7 +363,7 @@ func stdAuthResolveRef(types Map[string, stdAuthType], r stdAuthRawRef) string {
 func stdAuthNodeRef(p syntax.Parsed, f stdAuthParsed, id dense.ID[syntax.Node]) option.Option[stdAuthRawRef] {
 	let k = syntax.KindOf(p.Tree, id)
 	if k == syntax.KIdent {
-		return option.Some[stdAuthRawRef]{Value: stdAuthRawRef{target: "", from: f.pkg, name: syntax.NodeText(p, id), qualified: false}}
+		return option.Some[stdAuthRawRef]{stdAuthRawRef{target: "", from: f.pkg, name: syntax.NodeText(p, id), qualified: false}}
 	}
 	if k == syntax.KStarExpr {
 		let x = syntax.StarExprOf(p.Tree, id)
@@ -379,11 +379,11 @@ func stdAuthNodeRef(p syntax.Parsed, f stdAuthParsed, id dense.ID[syntax.Node]) 
 			let q = syntax.NodeText(p, s.X)
 			let mut target = q
 			match f.imports.Get(q) {
-			case option.Some{Value: path}:
+			case option.Some{path}:
 				target = path
 			case option.None:
 			}
-			return option.Some[stdAuthRawRef]{Value: stdAuthRawRef{target: target, from: f.pkg, name: syntax.NodeText(p, s.Sel), qualified: true}}
+			return option.Some[stdAuthRawRef]{stdAuthRawRef{target: target, from: f.pkg, name: syntax.NodeText(p, s.Sel), qualified: true}}
 		}
 	}
 	option.None
@@ -487,7 +487,7 @@ func stdAuthScanRefs(text string, f stdAuthParsed, types Map[string, stdAuthType
 				let sel = text[ds:j]
 				let mut target = word
 				match f.imports.Get(word) {
-				case option.Some{Value: path}:
+				case option.Some{path}:
 					target = path
 				case option.None:
 				}
@@ -513,7 +513,7 @@ func stdAuthScanRefs(text string, f stdAuthParsed, types Map[string, stdAuthType
 // names Ambient, TestAmbient or TestLoopback.
 func stdAuthNeedsAmbient(p syntax.Parsed, ft syntax.FuncType) bool {
 	match dense.Unpack(ft.Needs) {
-	case option.Some{Value: ncNode}:
+	case option.Some{ncNode}:
 		if syntax.KindOf(p.Tree, ncNode) != syntax.KNeedsClause {
 			return false
 		}
@@ -559,9 +559,9 @@ func stdAuthReadFields(p syntax.Parsed, f stdAuthParsed, types Map[string, stdAu
 		}
 		count = count + (if named > 0 { named } else { 1 })
 		match dense.Unpack(fld.Type) {
-		case option.Some{Value: ty}:
+		case option.Some{ty}:
 			match stdAuthNodeRef(p, f, ty) {
-			case option.Some{Value: r}:
+			case option.Some{r}:
 				let full = stdAuthResolveRef(types, r)
 				if first == "" {
 					first = full
@@ -594,12 +594,12 @@ func stdAuthResultsInfo(p syntax.Parsed, f stdAuthParsed, types Map[string, stdA
 		let fld = syntax.FieldOf(p.Tree, fid)
 		let mut isErr = false
 		match dense.Unpack(fld.Type) {
-		case option.Some{Value: ty}:
+		case option.Some{ty}:
 			if syntax.KindOf(p.Tree, ty) == syntax.KErrorRow {
 				isErr = true
 			} else {
 				match stdAuthNodeRef(p, f, ty) {
-				case option.Some{Value: r}:
+				case option.Some{r}:
 					let full = stdAuthResolveRef(types, r)
 					if full != "" {
 						fulls = fulls.Append(full)
@@ -662,7 +662,7 @@ func stdAuthCollectLocals(p syntax.Parsed, id dense.ID[syntax.Node], out mut Map
 	} else if k == syntax.KRangeStmt {
 		let rs = syntax.RangeStmtOf(p.Tree, id)
 		match dense.Unpack(rs.Key) {
-		case option.Some{Value: kn}:
+		case option.Some{kn}:
 			if syntax.KindOf(p.Tree, kn) == syntax.KIdent {
 				stdAuthSet(out, syntax.NodeText(p, kn))
 			}
@@ -720,7 +720,7 @@ func stdAuthCollectRefs(p syntax.Parsed, f stdAuthParsed, types Map[string, stdA
 	if k == syntax.KField {
 		let fld = syntax.FieldOf(p.Tree, id)
 		match dense.Unpack(fld.Type) {
-		case option.Some{Value: ty}:
+		case option.Some{ty}:
 			stdAuthCollectRefs(p, f, types, ty, skipAuthorized, held, local, out, kids)
 		case option.None:
 		}
@@ -729,7 +729,7 @@ func stdAuthCollectRefs(p syntax.Parsed, f stdAuthParsed, types Map[string, stdA
 	if k == syntax.KVarSpec {
 		let vs = syntax.VarSpecOf(p.Tree, id)
 		match dense.Unpack(vs.Value) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			stdAuthCollectRefs(p, f, types, v, skipAuthorized, held, local, out, kids)
 		case option.None:
 		}
@@ -783,7 +783,7 @@ func stdAuthTypeOf(f stdAuthParsed, d dense.ID[syntax.Node], types Map[string, s
 	let mut fields = []stdAuthRawRef{}
 	if !isExt {
 		match dense.Unpack(td.Spec) {
-		case option.Some{Value: spec}:
+		case option.Some{spec}:
 			let sk = syntax.KindOf(p.Tree, spec)
 			if sk == syntax.KStructType {
 				kind = "record"
@@ -805,9 +805,9 @@ func stdAuthTypeOf(f stdAuthParsed, d dense.ID[syntax.Node], types Map[string, s
 						}
 					}
 					match dense.Unpack(fld.Type) {
-					case option.Some{Value: ty}:
+					case option.Some{ty}:
 						match stdAuthNodeRef(p, f, ty) {
-						case option.Some{Value: r}:
+						case option.Some{r}:
 							fields = fields.Append(r)
 						case option.None:
 						}
@@ -903,7 +903,7 @@ func stdAuthBuildModel(sources []StdAuthoritySource, hostBodies Map[string, bool
 			let mut resultCount = 0
 			let mut results = []string{}
 			match dense.Unpack(ft.Results) {
-			case option.Some{Value: rn}:
+			case option.Some{rn}:
 				let (rf, rc) = stdAuthResultsInfo(p, f, types, rn)
 				results = rf
 				resultCount = rc
@@ -912,7 +912,7 @@ func stdAuthBuildModel(sources []StdAuthoritySource, hostBodies Map[string, bool
 			let mut isExt = false
 			let mut hostExtern = false
 			match dense.Unpack(fd.Extern) {
-			case option.Some{Value: ex}:
+			case option.Some{ex}:
 				isExt = true
 				if syntax.KindOf(p.Tree, ex) == syntax.KExternSpec {
 					let es = syntax.ExternSpecOf(p.Tree, ex)
@@ -931,7 +931,7 @@ func stdAuthBuildModel(sources []StdAuthoritySource, hostBodies Map[string, bool
 					stdAuthSet(&local, nm)
 				}
 				match dense.Unpack(fd.Body) {
-				case option.Some{Value: body}:
+				case option.Some{body}:
 					let mut kids = []uint32{}
 					stdAuthCollectLocals(p, body, &local, &kids)
 					stdAuthCollectRefs(p, f, types, body, false, Map[string, bool]{}, local, &refs, &kids)
@@ -971,7 +971,7 @@ func stdAuthBuildableSeen(types Map[string, stdAuthType], name string, seen mut 
 	match found {
 	case option.None:
 		return true
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		if t.isExtern {
 			return false
 		}
@@ -1015,7 +1015,7 @@ func stdAuthAddHeld(types Map[string, stdAuthType], full string, out mut Map[str
 	(*seen)[full] = true
 	let found = types.Get(full)
 	match found {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		if t.kind == "record" {
 			if t.unexported {
 				stdAuthSet(out, full)
@@ -1067,7 +1067,7 @@ func stdAuthHostProviders(m stdAuthModel) []string {
 			}
 			for ref in maps.Keys(f.refs) {
 				match idx.Get(f.pkg + "\t" + ref) {
-				case option.Some{Value: j}:
+				case option.Some{j}:
 					if reach[j] {
 						reach[i] = true
 						changed = true
@@ -1084,7 +1084,7 @@ func stdAuthHostProviders(m stdAuthModel) []string {
 	for full in m.typeOrder {
 		let mut tpkg = ""
 		match m.types.Get(full) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			tpkg = t.pkg
 		case option.None:
 		}
@@ -1165,12 +1165,12 @@ func stdAuthMentionItems(m stdAuthModel) []stdAuthMentionItem {
 				let vs = syntax.VarSpecOf(p.Tree, vd.Spec)
 				let mut ment = Map[string, bool]{}
 				match dense.Unpack(vs.Type) {
-				case option.Some{Value: ty}:
+				case option.Some{ty}:
 					stdAuthScanNodeRefs(p, f, m.types, ty, &ment)
 				case option.None:
 				}
 				match dense.Unpack(vs.Value) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					stdAuthScanNodeRefs(p, f, m.types, v, &ment)
 				case option.None:
 				}
@@ -1258,9 +1258,9 @@ func stdAuthMintWalker(p syntax.Parsed, f stdAuthParsed, types Map[string, stdAu
 	if k == syntax.KCompositeLit {
 		let lit = syntax.CompositeLitOf(p.Tree, id)
 		match dense.Unpack(lit.Type) {
-		case option.Some{Value: ty}:
+		case option.Some{ty}:
 			match stdAuthNodeRef(p, f, ty) {
-			case option.Some{Value: r}:
+			case option.Some{r}:
 				let full = stdAuthResolveRef(types, r)
 				if full != "" && types.Get(full) != option.None {
 					let at = syntax.PositionOf(syntax.LinesOf(f.src), syntax.NodePos(p, id))
@@ -1278,9 +1278,9 @@ func stdAuthMintWalker(p syntax.Parsed, f stdAuthParsed, types Map[string, stdAu
 		let vs = syntax.VarSpecOf(p.Tree, id)
 		if !option.IsSome(dense.Unpack(vs.Value)) {
 			match dense.Unpack(vs.Type) {
-			case option.Some{Value: ty}:
+			case option.Some{ty}:
 				match stdAuthNodeRef(p, f, ty) {
-				case option.Some{Value: r}:
+				case option.Some{r}:
 					let full = stdAuthResolveRef(types, r)
 					if full != "" && types.Get(full) != option.None {
 						let at = syntax.PositionOf(syntax.LinesOf(f.src), syntax.NodePos(p, id))
@@ -1296,7 +1296,7 @@ func stdAuthMintWalker(p syntax.Parsed, f stdAuthParsed, types Map[string, stdAu
 			}
 		}
 		match dense.Unpack(vs.Value) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			stdAuthMintWalker(p, f, types, v, declName, place, frames, out, kids)
 		case option.None:
 		}
@@ -1305,7 +1305,7 @@ func stdAuthMintWalker(p syntax.Parsed, f stdAuthParsed, types Map[string, stdAu
 		let ce = syntax.CallExprOf(p.Tree, id)
 		let fun = syntax.Unparen(p, ce.Fun)
 		match stdAuthNodeRef(p, f, fun) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			let full = stdAuthResolveRef(types, r)
 			if full != "" && types.Get(full) != option.None {
 				let at = syntax.PositionOf(syntax.LinesOf(f.src), syntax.NodePos(p, id))
@@ -1352,7 +1352,7 @@ func stdAuthCollectMints(m stdAuthModel) []stdAuthMint {
 				let fd = syntax.FuncDeclOf(p.Tree, d)
 				let name = syntax.NodeText(p, fd.Name)
 				match dense.Unpack(fd.Body) {
-				case option.Some{Value: body}:
+				case option.Some{body}:
 					let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
 					let info = stdAuthReadFields(p, f, m.types, ft.Params)
 					let frame = stdAuthFrame{needsAmbient: stdAuthNeedsAmbient(p, ft), params: info.fulls}
@@ -1381,7 +1381,7 @@ func stdAuthCollectMints(m stdAuthModel) []stdAuthMint {
 				let td = syntax.TypeDeclOf(p.Tree, d)
 				let name = syntax.NodeText(p, td.Name)
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: spec}:
+				case option.Some{spec}:
 					let mut kids = []uint32{}
 					stdAuthMintWalker(p, f, m.types, spec, name, "type", []stdAuthFrame{}, &out, &kids)
 				case option.None:
@@ -1395,7 +1395,7 @@ func stdAuthCollectMints(m stdAuthModel) []stdAuthMint {
 				let td = syntax.TestDeclOf(p.Tree, d)
 				let name = syntax.NodeText(p, td.Name)
 				match dense.Unpack(td.Body) {
-				case option.Some{Value: body}:
+				case option.Some{body}:
 					let mut kids = []uint32{}
 					stdAuthMintWalker(p, f, m.types, body, name, "test", []stdAuthFrame{}, &out, &kids)
 				case option.None:
@@ -1404,7 +1404,7 @@ func stdAuthCollectMints(m stdAuthModel) []stdAuthMint {
 				let ld = syntax.LawDeclOf(p.Tree, d)
 				let name = syntax.NodeText(p, ld.Name)
 				match dense.Unpack(ld.Body) {
-				case option.Some{Value: body}:
+				case option.Some{body}:
 					let mut kids = []uint32{}
 					stdAuthMintWalker(p, f, m.types, body, name, "law", []stdAuthFrame{}, &out, &kids)
 				case option.None:
@@ -1465,7 +1465,7 @@ func StdHostAuthoritySourceFindings(sources []StdAuthoritySource, hostBodies Map
 		let held = stdAuthHeldFor(m.types, full)
 		let mut target = ""
 		match m.types.Get(full) {
-		case option.Some{Value: ty}:
+		case option.Some{ty}:
 			target = ty.pkgName + "." + ty.name
 			if stdAuthBuildable(m.types, full) {
 				let why = if ty.kind == "record" {
@@ -1512,7 +1512,7 @@ func StdHostAuthoritySourceFindings(sources []StdAuthoritySource, hostBodies Map
 				continue
 			}
 			match m.types.Get(mint.typeFull) {
-			case option.Some{Value: bt}:
+			case option.Some{bt}:
 				let what = bt.pkgName + "." + bt.name + " (" + mint.form + ")"
 				let label = mint.pkgName + "." + mint.declName
 				let msg = if mint.place == "func" {
@@ -1597,7 +1597,7 @@ func StdExternCallersAuthoritySourceFindings(sources []StdAuthoritySource, hostB
 			}
 			for ref in maps.Keys(f.refs) {
 				match idx.Get(f.pkg + "\t" + ref) {
-				case option.Some{Value: j}:
+				case option.Some{j}:
 					if reach[j] {
 						reach[i] = true
 						changed = true

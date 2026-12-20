@@ -36,17 +36,17 @@ func RequestOf(i int, k int) Request {
 	let small = ((k/24)%3 + 3) % 3
 	match ((k % 8) + 8) % 8 {
 	case 0 | 1:
-		pipelineapi.SubmitRequest{C: pipeline.SubmitRun{ID: "c\(i)", Run: name, Stages: ((k/24)%11+11)%11 - 1}}
+		pipelineapi.SubmitRequest{pipeline.SubmitRun{ID: "c\(i)", Run: name, Stages: ((k/24)%11+11)%11 - 1}}
 	case 2:
-		pipelineapi.CancelRequest{C: pipeline.CancelRun{ID: "c\(i)", Run: name, Why: "stop"}}
+		pipelineapi.CancelRequest{pipeline.CancelRun{ID: "c\(i)", Run: name, Why: "stop"}}
 	case 3 | 4:
-		pipelineapi.RetryRequest{C: pipeline.RetryRun{ID: "c\(i)", Run: name, Stage: small}}
+		pipelineapi.RetryRequest{pipeline.RetryRun{ID: "c\(i)", Run: name, Stage: small}}
 	case 5:
-		pipelineapi.SubmitRequest{C: pipeline.SubmitRun{ID: "c0", Run: name, Stages: 2}}
+		pipelineapi.SubmitRequest{pipeline.SubmitRun{ID: "c0", Run: name, Stages: 2}}
 	case 6:
 		pipelineapi.BoardRequest
 	case _:
-		pipelineapi.RunOfRequest{Id: name}
+		pipelineapi.RunOfRequest{name}
 	}
 }
 
@@ -111,15 +111,15 @@ func typing(id string, name string, n string, why string) []ui.Act {
 func asked[D, F](h mut ui.TestHost[screen.Screen, screen.Signal, D, F], r Request) string {
 	let acts = match r {
 	case pipelineapi.SubmitRequest as x:
-		typing(x.C.ID, x.C.Run, "\(x.C.Stages)", "").Append(ui.TapOn{Label: "submit"})
+		typing(x.C.ID, x.C.Run, "\(x.C.Stages)", "").Append(ui.TapOn{"submit"})
 	case pipelineapi.CancelRequest as x:
-		typing(x.C.ID, x.C.Run, "", x.C.Why).Append(ui.TapOn{Label: "cancel"})
+		typing(x.C.ID, x.C.Run, "", x.C.Why).Append(ui.TapOn{"cancel"})
 	case pipelineapi.RetryRequest as x:
-		typing(x.C.ID, x.C.Run, "\(x.C.Stage)", "").Append(ui.TapOn{Label: "retry"})
+		typing(x.C.ID, x.C.Run, "\(x.C.Stage)", "").Append(ui.TapOn{"retry"})
 	case pipelineapi.BoardRequest:
-		[]ui.Act{ui.TapOn{Label: "refresh"}}
+		[]ui.Act{ui.TapOn{"refresh"}}
 	case pipelineapi.RunOfRequest as x:
-		typing("", x.Id, "", "").Append(ui.TapOn{Label: "show"})
+		typing("", x.Id, "", "").Append(ui.TapOn{"show"})
 	}
 	ui.Play(h, acts.Append(ui.SettleAll)) catch {
 	case ui.BadPatch | actor.Stopped | ui.NoNode | ui.Ambiguous | ui.Mismatch:
@@ -259,7 +259,7 @@ law TransportsTakeEachCommandOnce(c pipeline.SubmitRun, t Transport) {
 		}
 		with context { pipeline.Pipeline: m } {
 			let once = pipeline.SubmitRun{..c, Stages: 1 + ((c.Stages%3)+3)%3}
-			let request = pipelineapi.SubmitRequest{C: once}
+			let request = pipelineapi.SubmitRequest{once}
 			let first = try through(t, request)
 			match first {
 			case pipelineapi.Done as done:

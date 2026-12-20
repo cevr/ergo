@@ -46,17 +46,17 @@ type Problem { Text string }
 func Load(flags config.Flags) Settings fails Problem needs config.Config {
 	let dirs = config.UserDirs("bookmarks") catch {
 	case config.NoHome:
-		return Problem{Text: "HOME is not set"}
+		return Problem{"HOME is not set"}
 	}
 	config.Load[Settings](Spec(flags, dirs)) catch {
 	case config.Unreadable as u:
-		return Problem{Text: u.Path + ": " + u.Reason}
+		return Problem{u.Path + ": " + u.Reason}
 	case config.Malformed as m:
-		return Problem{Text: "\(m.Path):\(m.Line): \(m.Reason)"}
+		return Problem{"\(m.Path):\(m.Line): \(m.Reason)"}
 	case codec.WireWrongKind as w:
-		return Problem{Text: w.Path + ": want " + w.Want}
+		return Problem{w.Path + ": want " + w.Want}
 	case codec.WireMissingField as m:
-		return Problem{Text: "no " + config.MissingKey(m)}
+		return Problem{"no " + config.MissingKey(m)}
 	}
 }
 
@@ -65,17 +65,17 @@ func Load(flags config.Flags) Settings fails Problem needs config.Config {
 func Token() option.Option[config.Redacted[Credentials]] fails Problem needs config.Config {
 	let dirs = config.UserDirs("bookmarks") catch {
 	case config.NoHome:
-		return Problem{Text: "HOME is not set"}
+		return Problem{"HOME is not set"}
 	}
 	let c = config.LoadSecret[Credentials](SecretSpec(dirs)) catch {
 	case codec.WireMissingField:
 		return option.None
 	case config.Unreadable as u:
-		return Problem{Text: u.Path + ": " + u.Reason}
+		return Problem{u.Path + ": " + u.Reason}
 	case config.Malformed as m:
-		return Problem{Text: "\(m.Path):\(m.Line): \(m.Reason)"}
+		return Problem{"\(m.Path):\(m.Line): \(m.Reason)"}
 	case codec.WireWrongKind as w:
-		return Problem{Text: w.Path + ": want " + w.Want}
+		return Problem{w.Path + ": want " + w.Want}
 	}
-	option.Some{Value: c}
+	option.Some{c}
 }

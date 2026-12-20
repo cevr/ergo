@@ -173,7 +173,7 @@ func valueResult(p syntax.Parsed, list dense.ID[syntax.Node]) option.Option[dens
 					match syntax.ViewOf(p.Tree, t.Value) {
 					case syntax.ErrorRow:
 					case _:
-						return option.Some{Value: t.Value}
+						return option.Some{t.Value}
 					}
 				case option.None:
 				}

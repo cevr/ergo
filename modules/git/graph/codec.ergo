@@ -52,10 +52,10 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 		return Truncated{Expected: 8 + 12 + hashLen, Got: raw.Len()}
 	}
 	if raw[0] != byte('C') || raw[1] != byte('G') || raw[2] != byte('P') || raw[3] != byte('H') {
-		return BadMagic{Reason: "missing CGPH commit-graph magic"}
+		return BadMagic{"missing CGPH commit-graph magic"}
 	}
 	if raw[4] != byte(1) {
-		return UnsupportedVersion{Version: raw[4]}
+		return UnsupportedVersion{raw[4]}
 	}
 	let wantHashVer = match format {
 	case oid.Sha1:
@@ -64,7 +64,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 		byte(2)
 	}
 	if raw[5] != wantHashVer {
-		return WrongFormat{Reason: "commit-graph hash version does not match requested format"}
+		return WrongFormat{"commit-graph hash version does not match requested format"}
 	}
 	let chunkCount = int(raw[6])
 	let baseCount = int(raw[7])
@@ -120,7 +120,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 	case option.Some[chunkSpan] as s:
 		s.Value
 	case option.None:
-		return MissingChunk{ChunkID: "OIDF"}
+		return MissingChunk{"OIDF"}
 	}
 	if oidfSpan.end-oidfSpan.start != 1024 {
 		return CorruptChunk{ChunkID: "OIDF", Reason: "OIDF chunk must be 1024 bytes"}
@@ -141,7 +141,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 	case option.Some[chunkSpan] as s:
 		s.Value
 	case option.None:
-		return MissingChunk{ChunkID: "OIDL"}
+		return MissingChunk{"OIDL"}
 	}
 	if oidlSpan.end-oidlSpan.start != n*hashLen {
 		return CorruptChunk{ChunkID: "OIDL", Reason: "OIDL chunk length mismatch"}
@@ -151,7 +151,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 	case option.Some[chunkSpan] as s:
 		s.Value
 	case option.None:
-		return MissingChunk{ChunkID: "CDAT"}
+		return MissingChunk{"CDAT"}
 	}
 	let cdatStride = hashLen + 16
 	if cdatSpan.end-cdatSpan.start != n*cdatStride {
@@ -171,7 +171,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 		case option.Some[chunkSpan] as s:
 			s.Value
 		case option.None:
-			return MissingChunk{ChunkID: "BASE"}
+			return MissingChunk{"BASE"}
 		}
 		if baseSpan.end-baseSpan.start != baseCount*hashLen {
 			return CorruptChunk{ChunkID: "BASE", Reason: "BASE chunk length mismatch"}

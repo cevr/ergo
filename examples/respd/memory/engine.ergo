@@ -70,7 +70,7 @@ func Get(e Engine, key string, now time.Time) string fails store.Missing {
 	case option.Some[Entry] as found:
 		found.Value.Value
 	case option.None:
-		store.Missing{Key: key}
+		store.Missing{key}
 	}
 }
 
@@ -92,7 +92,7 @@ func Set(e Engine, key string, value string, when store.When, until option.Optio
 		(true, m.Put(key, Entry{Value: value, Until: until}))
 	}
 	if !set {
-		return store.Kept{Key: key}
+		return store.Kept{key}
 	}
 }
 
@@ -103,7 +103,7 @@ func Del(e Engine, key string, now time.Time) fails store.Missing {
 		(present, m.Delete(key))
 	}
 	if !found {
-		return store.Missing{Key: key}
+		return store.Missing{key}
 	}
 }
 
@@ -122,7 +122,7 @@ func Expire(e Engine, key string, until option.Option[time.Time], now time.Time)
 		}
 	}
 	if !found {
-		return store.Missing{Key: key}
+		return store.Missing{key}
 	}
 }
 
@@ -132,12 +132,12 @@ func TTL(e Engine, key string, now time.Time) store.Expiry fails store.Missing {
 	case option.Some[Entry] as found:
 		match found.Value.Until {
 		case option.Some[time.Time] as u:
-			store.Until{At: u.Value}
+			store.Until{u.Value}
 		case option.None:
 			store.Forever
 		}
 	case option.None:
-		store.Missing{Key: key}
+		store.Missing{key}
 	}
 }
 
@@ -152,7 +152,7 @@ func Incr(e Engine, key string, by int64, now time.Time) int64 fails store.NotIn
 		case option.Some[Entry] as f:
 			(store.Decimal(f.Value.Value), f.Value.Until)
 		case option.None:
-			(option.Some[int64]{Value: 0}, option.None)
+			(option.Some[int64]{0}, option.None)
 		}
 		match start {
 		case option.None:
@@ -162,7 +162,7 @@ func Incr(e Engine, key string, by int64, now time.Time) int64 fails store.NotIn
 			case option.None:
 				(Over, m)
 			case option.Some[int64] as s:
-				(Total{N: s.Value}, m.Put(key, Entry{Value: "\(s.Value)", Until: until}))
+				(Total{s.Value}, m.Put(key, Entry{Value: "\(s.Value)", Until: until}))
 			}
 		}
 	}
@@ -170,9 +170,9 @@ func Incr(e Engine, key string, by int64, now time.Time) int64 fails store.NotIn
 	case Total as t:
 		t.N
 	case Text:
-		store.NotInteger{Key: key}
+		store.NotInteger{key}
 	case Over:
-		store.Overflow{Key: key}
+		store.Overflow{key}
 	}
 }
 
@@ -184,7 +184,7 @@ func ask(e Engine, name string, a store.Ask) store.Answer {
 		case option.Some[store.Slot] as found:
 			found.Value
 		case option.None:
-			store.Free{Last: 0}
+			store.Free{0}
 		}
 		match store.Step(s, a) {
 		case machines.Emit[store.Slot, store.Answer] as d:

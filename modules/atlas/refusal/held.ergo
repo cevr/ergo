@@ -203,7 +203,7 @@ type HeldStartResumeAfterCancel machine[StartWorld, StartAct] {
 }
 
 func allStartActs() []StartAct {
-	[]StartAct{ProviderAnswers{Refused: true, Given: 1}, ProviderAnswers{Refused: false, Given: 1}, ProviderAnswers{Refused: true, Given: 0}, ProviderAnswers{Refused: false, Given: 0}, OutsideCancels, OutsideChangesModel{Model: 2}, OutsideSaysNotThat, HoldEnds, StartRuns}
+	[]StartAct{ProviderAnswers{Refused: true, Given: 1}, ProviderAnswers{Refused: false, Given: 1}, ProviderAnswers{Refused: true, Given: 0}, ProviderAnswers{Refused: false, Given: 0}, OutsideCancels, OutsideChangesModel{2}, OutsideSaysNotThat, HoldEnds, StartRuns}
 }
 
 func nextStart(w StartWorld, a StartAct) StartWorld {
@@ -265,7 +265,7 @@ law OutsideCancelEndsAHeldStart(seed int) {
 // OutsideModelChangeSteers: a model change from outside steers a held start to the new model, applied once.
 law OutsideModelChangeSteers(seed int) {
 	let w = seededStart(seed)
-	let n = nextStart(w, OutsideChangesModel{Model: 2})
+	let n = nextStart(w, OutsideChangesModel{2})
 	if AcceptsSteer(w.Phase) && w.Asked != 2 {
 		return n.Phase == StartSteered && n.Asked == 2 && n.SteersApplied == w.SteersApplied+1
 	}
@@ -275,7 +275,7 @@ law OutsideModelChangeSteers(seed int) {
 // SteeredModelRuns: a refused start moved to another model from outside runs on that model, with one steer.
 law SteeredModelRuns() {
 	let held = nextStart(FirstStartWorld(), ProviderAnswers{Refused: true, Given: 0})
-	startSteeredThenRan(nextStart(nextStart(held, OutsideChangesModel{Model: 2}), StartRuns))
+	startSteeredThenRan(nextStart(nextStart(held, OutsideChangesModel{2}), StartRuns))
 }
 
 // OutsideCancelOfARefusedStart: a refused, held start is cancelled from outside, its orchestrator told.

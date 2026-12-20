@@ -98,7 +98,7 @@ func membersOf(t syntax.Tree, row dense.ID[syntax.Node]) []dense.ID[syntax.Node]
 		return out
 	}
 	let s = match dense.Unpack(spec) {
-	case option.Some{Value: x}:
+	case option.Some{x}:
 		x
 	case option.None:
 		return out
@@ -139,7 +139,7 @@ func pieces(w mut walker, n dense.ID[syntax.Node], line int, lines int, kind str
 	let mut l = Law{File: w.f, Row: n, Line: line, Lines: lines, Kind: kind, Name: name, Owner: owner, Exact: "", Shape: "", Params: []string{}, Admits: []string{}, Stmts: []string{}, Guards: []bool{}, Lets: []bool{}}
 	fresh(w)
 	match dense.Unpack(params) {
-	case option.Some{Value: pl}:
+	case option.Some{pl}:
 		match syntax.ViewOf(w.files[w.f].Parsed.Tree, pl) {
 		case syntax.FieldList as fl:
 			for k in 0..syntax.Len(fl.List) {
@@ -153,7 +153,7 @@ func pieces(w mut walker, n dense.ID[syntax.Node], line int, lines int, kind str
 		return l
 	}
 	match dense.Unpack(body) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		match syntax.ViewOf(w.files[w.f].Parsed.Tree, b) {
 		case syntax.BlockStmt as bs:
 			for k in 0..syntax.Len(bs.List) {
@@ -226,7 +226,7 @@ func isGuard(w walker, s dense.ID[syntax.Node]) bool {
 		true
 	case syntax.ReturnStmt as r:
 		match dense.Unpack(r.Result) {
-		case option.Some{Value: x}:
+		case option.Some{x}:
 			syntax.KindOf(w.files[w.f].Parsed.Tree, x) == syntax.KIdent && tokText(w.files[w.f].Parsed, syntax.NameOf(w.files[w.f].Parsed.Tree, x).Tok) == "true"
 		case option.None:
 			false

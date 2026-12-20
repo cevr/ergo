@@ -51,7 +51,7 @@ func Get(b Bucket, key objstore.Key, r objstore.Range) objstore.Object fails obj
 	let body = sync.NewRef[string]("")
 	let out = b.client.GetObject(req, func(part string) fails http.SinkFailed { body.Update(func(s string) string { s + part }) }) catch {
 	case s3.NoSuchKey:
-		return objstore.NotFound{Key: key}
+		return objstore.NotFound{key}
 	case s3.InvalidObjectState as e:
 		return unavailable(b, "\(e.Status) InvalidObjectState: \(e.Message)")
 	case aws.Failed as f:
@@ -75,10 +75,10 @@ func Get(b Bucket, key objstore.Key, r objstore.Range) objstore.Object fails obj
 func head(b Bucket, key objstore.Key) objstore.Tag fails objstore.NotFound | objstore.Unavailable {
 	let out = b.client.HeadObject(s3.NewHeadObjectRequest(b.bucket, string(key))) catch {
 	case s3.NotFound:
-		return objstore.NotFound{Key: key}
+		return objstore.NotFound{key}
 	case aws.Failed as f:
 		if f.Status == 404 {
-			return objstore.NotFound{Key: key}
+			return objstore.NotFound{key}
 		}
 		return failed(b, f)
 	case aws.Malformed as m:
@@ -120,7 +120,7 @@ func CreateIfAbsent(b Bucket, key objstore.Key, bytes string) objstore.Tag fails
 	case option.Some{t}:
 		t
 	case option.None:
-		objstore.Exists{Key: key}
+		objstore.Exists{key}
 	}
 }
 
@@ -129,7 +129,7 @@ func PutIfMatch(b Bucket, key objstore.Key, bytes string, tag objstore.Tag) objs
 	case option.Some{t}:
 		t
 	case option.None:
-		objstore.Stale{Key: key}
+		objstore.Stale{key}
 	}
 }
 

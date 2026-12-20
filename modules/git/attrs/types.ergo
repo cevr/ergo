@@ -123,7 +123,7 @@ type AttrReader {
 	// refused with UntrustedDriver under StrictPolicy.
 	law UntrustedExternalDriverRefused(suffix string) {
 		let driverName = "custom-driver-" + suffix
-		let m = Map[string, AttrState]{}.Put("merge", AttrValue{Val: driverName})
+		let m = Map[string, AttrState]{}.Put("merge", AttrValue{driverName})
 		let mut refused = false
 		let _ = ResolveDriver(m, StrictPolicy()) catch {
 		case UntrustedDriver:

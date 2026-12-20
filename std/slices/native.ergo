@@ -310,7 +310,7 @@ law CopyBodiesAgree(xs []int, ys []int, n int, m Map[string, int]) {
 	let c = mapCloneBody(m)
 	same = same && c.Len() == m.Len()
 	for key, val in m {
-		same = same && c.Get(key) == Some[int]{Value: val}
+		same = same && c.Get(key) == Some[int]{val}
 	}
 	assert same == true
 	true

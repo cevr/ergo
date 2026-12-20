@@ -119,7 +119,7 @@ func parseOptionalPositiveInt(field string, opt json.Optional[int]) option.Optio
 		if n.Value <= 0 {
 			return InvalidInput{Field: field, Why: "must be > 0"}
 		}
-		option.Some[int]{Value: n.Value}
+		option.Some[int]{n.Value}
 	case option.None:
 		option.None
 	}
@@ -306,8 +306,8 @@ law HostProcessesFilterInvariants(limitRaw int, filterComm bool, filterPID bool)
 		host.Process{PID: 30, PPID: 10, State: "S", Comm: "worker", Cmdline: []string{"worker"}, UserTicks: int64(7), SysTicks: int64(3), StartTicks: int64(40), RSSBytes: int64(16384), VSizeBytes: int64(32768), Threads: 1},
 	}
 	let limit = clampHostInt(limitRaw, 1, 6)
-	let comm option.Option[string] = if filterComm { option.Some[string]{Value: "ergo"} } else { option.None }
-	let pid option.Option[int] = if filterPID { option.Some[int]{Value: 20} } else { option.None }
+	let comm option.Option[string] = if filterComm { option.Some[string]{"ergo"} } else { option.None }
+	let pid option.Option[int] = if filterPID { option.Some[int]{20} } else { option.None }
 	let got = FilterHostProcesses(ps, comm, pid, limit)
 	let wantTotal = if filterPID {
 		1
@@ -373,7 +373,7 @@ test HostTelemetryQueriesAndErrors {
 		return
 	}
 
-	let gotStatus = QueryHostStatus(staticSys, HostStatusInput{Volumes: []string{"/", "/workspaces"}}) catch {
+	let gotStatus = QueryHostStatus(staticSys, HostStatusInput{[]string{"/", "/workspaces"}}) catch {
 	case InvalidInput | host.Unavailable | host.Malformed:
 		assert false
 		return
@@ -394,7 +394,7 @@ test HostTelemetryQueriesAndErrors {
 	assert gotProcs.Items[0].PID == 7 && gotProcs.Items[0].Ticks == int64(150)
 	assert gotProcs.Items[1].PID == 42 && gotProcs.Items[1].Comm == "worker (io) pool" && gotProcs.Items[1].Ticks == int64(250)
 
-	let mismatch = QueryHostProcesses(staticSys, HostProcessesInput{Comm: json.Present[string]{Value: "ergo"}, PID: json.Present[int]{Value: 42}, Limit: json.Absent}) catch {
+	let mismatch = QueryHostProcesses(staticSys, HostProcessesInput{Comm: json.Present[string]{"ergo"}, PID: json.Present[int]{42}, Limit: json.Absent}) catch {
 	case InvalidInput | host.Unavailable | host.Malformed:
 		assert false
 		return
@@ -402,7 +402,7 @@ test HostTelemetryQueriesAndErrors {
 	assert mismatch.Total == 0 && mismatch.Items.Len() == 0 && !mismatch.Truncated
 
 	let mut unavail = false
-	let _ = QueryHostStatus(unconfiguredHost, HostStatusInput{Volumes: []string{}}) catch {
+	let _ = QueryHostStatus(unconfiguredHost, HostStatusInput{[]string{}}) catch {
 	case host.Unavailable as u:
 		unavail = u.Target == "host"
 		gotStatus
@@ -414,7 +414,7 @@ test HostTelemetryQueriesAndErrors {
 
 	let malHost = failingHost{failMalformed: true, target: "meminfo", reason: "corrupt header"}
 	let mut malStatus = false
-	let _ = QueryHostStatus(malHost, HostStatusInput{Volumes: []string{}}) catch {
+	let _ = QueryHostStatus(malHost, HostStatusInput{[]string{}}) catch {
 	case host.Malformed as m:
 		malStatus = m.Source == "meminfo" && m.Reason == "corrupt header"
 		gotStatus
@@ -436,7 +436,7 @@ test HostTelemetryQueriesAndErrors {
 	assert malProcs
 
 	let mut badVol = false
-	let _ = QueryHostStatus(staticSys, HostStatusInput{Volumes: []string{"  "}}) catch {
+	let _ = QueryHostStatus(staticSys, HostStatusInput{[]string{"  "}}) catch {
 	case InvalidInput as inv:
 		badVol = inv.Field == "volumes"
 		gotStatus
@@ -447,7 +447,7 @@ test HostTelemetryQueriesAndErrors {
 	assert badVol
 
 	let mut badLimit = false
-	let _ = QueryHostProcesses(staticSys, HostProcessesInput{Comm: json.Absent, PID: json.Absent, Limit: json.Present[int]{Value: 5000}}) catch {
+	let _ = QueryHostProcesses(staticSys, HostProcessesInput{Comm: json.Absent, PID: json.Absent, Limit: json.Present[int]{5000}}) catch {
 	case InvalidInput as inv:
 		badLimit = inv.Field == "limit"
 		gotProcs

@@ -31,7 +31,7 @@ law ColoursFollow(l Light, cues []Cue) {
 law PhasesDoNotDrift(l Light, at duration) {
 	match Deadline(l) {
 	case option.Some[duration] as d:
-		let next = machines.Next(l, Step(l, Tick{At: at}))
+		let next = machines.Next(l, Step(l, Tick{at}))
 		if at < d.Value {
 			return Colour(next) == Colour(l) && SinceOf(next) == SinceOf(l)
 		}
@@ -49,14 +49,14 @@ type Cue = Tick{At duration} | Button{At duration} | Fault{At duration} | Repair
 // it began, and never later.
 law ButtonShortensGreen(since duration, at duration) {
 	let g Light = Green{Since: since, Asked: false}
-	let pressed = machines.Next(g, Step(g, Button{At: at}))
-	Deadline(pressed) == option.Some[duration]{Value: since + MinGreen}
+	let pressed = machines.Next(g, Step(g, Button{at}))
+	Deadline(pressed) == option.Some[duration]{since + MinGreen}
 }
 
 // OnlyRepairEndsFlashing: a flashing light stays flashing for every cue
 // but a repair.
 law OnlyRepairEndsFlashing(since duration, c Cue) {
-	let f Light = Flashing{Since: since}
+	let f Light = Flashing{since}
 	let next = machines.Next(f, Step(f, c))
 	match c {
 	case Repair:
@@ -94,7 +94,7 @@ let MaxGreen = 60s
 let YellowFor = 4s
 
 // Start is the light switched on: red.
-func Start() Light { Red{Since: 0s} }
+func Start() Light { Red{0s} }
 
 // Colour is the word for l.
 func Colour(l Light) string {
@@ -130,11 +130,11 @@ func SinceOf(l Light) duration {
 func Deadline(l Light) option.Option[duration] {
 	match l {
 	case Red as r:
-		option.Some[duration]{Value: r.Since + RedFor}
+		option.Some[duration]{r.Since + RedFor}
 	case Green as g:
-		option.Some[duration]{Value: g.Since + (if g.Asked { MinGreen } else { MaxGreen })}
+		option.Some[duration]{g.Since + (if g.Asked { MinGreen } else { MaxGreen })}
 	case Yellow as y:
-		option.Some[duration]{Value: y.Since + YellowFor}
+		option.Some[duration]{y.Since + YellowFor}
 	case Flashing:
 		option.None
 	}
@@ -146,9 +146,9 @@ func after(l Light, end duration) Light {
 	case Red:
 		Green{Since: end, Asked: false}
 	case Green:
-		Yellow{Since: end}
+		Yellow{end}
 	case Yellow:
-		Red{Since: end}
+		Red{end}
 	case Flashing:
 		l
 	}
@@ -162,11 +162,11 @@ func after(l Light, end duration) Light {
 func Step(l Light, c Cue) machines.Decision[Light, core.Never] {
 	match (l, c) {
 	case (Flashing, Repair as r):
-		machines.Enter[Light]{Next: Red{Since: r.At}}
+		machines.Enter[Light]{Next: Red{r.At}}
 	case (Flashing, _):
 		machines.Ignore
 	case (_, Fault as f):
-		machines.Enter[Light]{Next: Flashing{Since: f.At}}
+		machines.Enter[Light]{Next: Flashing{f.At}}
 	case (_, Repair):
 		machines.Ignore
 	case (Green as g, Button):

@@ -140,7 +140,7 @@ func follows(log fs.Text, c Cursor) bool {
 func tailOf(log fs.Text, index fs.Text, path string, c Cursor) (Tailed, Cursor) fails NoCommit | BadLog | Restarted {
 	let first = c.Salt1 == -1 && c.Salt2 == -1 && c.Frame == 0
 	if !first && !follows(log, c) {
-		return Restarted{Path: path + "-wal"}
+		return Restarted{path + "-wal"}
 	}
 	if index.Len() < 2*indexHeader || index[0:indexHeader] != index[indexHeader:2*indexHeader] || index[12] != byte(1) {
 		return BadLog{Path: path + "-shm", Reason: "no settled index header"}
@@ -164,7 +164,7 @@ func tailOf(log fs.Text, index fs.Text, path string, c Cursor) (Tailed, Cursor) 
 		return BadLog{Path: path + "-shm", Reason: "its last frame \(last) is before the cursor's \(from)"}
 	}
 	if last == from {
-		return NoCommit{Path: path + "-wal"}
+		return NoCommit{path + "-wal"}
 	}
 	let step = frameHeader + size
 	let start = header + from*step

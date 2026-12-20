@@ -8,19 +8,19 @@ import github.com/cevr/ergo/modules/git/tree
 func readStoreBytes(id oid.OID, maxBytes int) []byte fails MissingObject | StoreError needs pack.ObjectStore {
 	let obj = pack.ObjectStore.Read(id, maxBytes) catch {
 	case pack.Missing as e:
-		return MissingObject{OID: e.OID}
+		return MissingObject{e.OID}
 	case pack.Corrupt as e:
-		return StoreError{Detail: e.Why}
+		return StoreError{e.Why}
 	case pack.MismatchedPair as e:
-		return StoreError{Detail: "mismatched pack pair: " + e.PackPath}
+		return StoreError{"mismatched pack pair: " + e.PackPath}
 	case pack.Collision as e:
-		return StoreError{Detail: "sha1 collision: " + e.Digest}
+		return StoreError{"sha1 collision: " + e.Digest}
 	case pack.LimitExceeded:
-		return StoreError{Detail: "object exceeds byte limit"}
+		return StoreError{"object exceeds byte limit"}
 	case pack.DepthExceeded:
-		return StoreError{Detail: "delta chain depth exceeded"}
+		return StoreError{"delta chain depth exceeded"}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Op + ": " + e.Detail}
+		return StoreError{e.Op + ": " + e.Detail}
 	}
 	obj.Data
 }
@@ -28,40 +28,40 @@ func readStoreBytes(id oid.OID, maxBytes int) []byte fails MissingObject | Store
 func readTreeEntries(format oid.Format, treeOid oid.OID, maxBytes int) []tree.Entry fails TreeError | MissingObject | StoreError needs pack.ObjectStore {
 	let obj = pack.ObjectStore.Read(treeOid, maxBytes) catch {
 	case pack.Missing as e:
-		return MissingObject{OID: e.OID}
+		return MissingObject{e.OID}
 	case pack.Corrupt as e:
-		return StoreError{Detail: e.Why}
+		return StoreError{e.Why}
 	case pack.MismatchedPair as e:
-		return StoreError{Detail: "mismatched pack pair: " + e.PackPath}
+		return StoreError{"mismatched pack pair: " + e.PackPath}
 	case pack.Collision as e:
-		return StoreError{Detail: "sha1 collision: " + e.Digest}
+		return StoreError{"sha1 collision: " + e.Digest}
 	case pack.LimitExceeded:
-		return StoreError{Detail: "object exceeds byte limit"}
+		return StoreError{"object exceeds byte limit"}
 	case pack.DepthExceeded:
-		return StoreError{Detail: "delta chain depth exceeded"}
+		return StoreError{"delta chain depth exceeded"}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Op + ": " + e.Detail}
+		return StoreError{e.Op + ": " + e.Detail}
 	}
 	match obj.Kind {
 	case oid.Tree:
 		tree.ParseTree(format, obj.Data) catch {
 		case tree.CorruptTree as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.InvalidEntryName as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.UnsortedTree as e:
-			return TreeError{Detail: "unsorted tree: " + e.Prev + " >= " + e.Cur}
+			return TreeError{"unsorted tree: " + e.Prev + " >= " + e.Cur}
 		case tree.DuplicateEntry as e:
-			return TreeError{Detail: "duplicate tree entry: " + e.Name}
+			return TreeError{"duplicate tree entry: " + e.Name}
 		}
 	case oid.Blob, oid.Commit, oid.Tag:
-		return TreeError{Detail: "expected tree object, got " + oid.KindName(obj.Kind)}
+		return TreeError{"expected tree object, got " + oid.KindName(obj.Kind)}
 	}
 }
 
 func emitSubtreeRec(format oid.Format, treeOid oid.OID, prefix string, isAdded bool, depth int, maxDepth int, maxBytes int, acc []Change) []Change fails TreeError | MissingObject | StoreError | DepthExceeded needs pack.ObjectStore {
 	if depth > maxDepth {
-		return DepthExceeded{MaxDepth: maxDepth}
+		return DepthExceeded{maxDepth}
 	}
 	let entries = try readTreeEntries(format, treeOid, maxBytes)
 	let mut out = acc
@@ -73,20 +73,20 @@ func emitSubtreeRec(format oid.Format, treeOid oid.OID, prefix string, isAdded b
 			out = out.Append(Change{
 				Status:  Added,
 				OldPath: option.None,
-				NewPath: option.Some[string]{Value: fullPath},
+				NewPath: option.Some[string]{fullPath},
 				OldMode: option.None,
-				NewMode: option.Some[tree.Mode]{Value: e.Mode},
+				NewMode: option.Some[tree.Mode]{e.Mode},
 				OldOID:  option.None,
-				NewOID:  option.Some[oid.OID]{Value: e.OID},
+				NewOID:  option.Some[oid.OID]{e.OID},
 			})
 		} else {
 			out = out.Append(Change{
 				Status:  Deleted,
-				OldPath: option.Some[string]{Value: fullPath},
+				OldPath: option.Some[string]{fullPath},
 				NewPath: option.None,
-				OldMode: option.Some[tree.Mode]{Value: e.Mode},
+				OldMode: option.Some[tree.Mode]{e.Mode},
 				NewMode: option.None,
-				OldOID:  option.Some[oid.OID]{Value: e.OID},
+				OldOID:  option.Some[oid.OID]{e.OID},
 				NewOID:  option.None,
 			})
 		}
@@ -96,26 +96,26 @@ func emitSubtreeRec(format oid.Format, treeOid oid.OID, prefix string, isAdded b
 
 func compareLeafPair(path string, oldMode tree.Mode, oldOid oid.OID, newMode tree.Mode, newOid oid.OID) option.Option[Change] {
 	if !SameSubtype(oldMode, newMode) {
-		return option.Some[Change]{Value: Change{
+		return option.Some[Change]{Change{
 			Status:  TypeChanged,
-			OldPath: option.Some[string]{Value: path},
-			NewPath: option.Some[string]{Value: path},
-			OldMode: option.Some[tree.Mode]{Value: oldMode},
-			NewMode: option.Some[tree.Mode]{Value: newMode},
-			OldOID:  option.Some[oid.OID]{Value: oldOid},
-			NewOID:  option.Some[oid.OID]{Value: newOid},
+			OldPath: option.Some[string]{path},
+			NewPath: option.Some[string]{path},
+			OldMode: option.Some[tree.Mode]{oldMode},
+			NewMode: option.Some[tree.Mode]{newMode},
+			OldOID:  option.Some[oid.OID]{oldOid},
+			NewOID:  option.Some[oid.OID]{newOid},
 		}}
 	}
 	let modeChanged = tree.ModeOctal(oldMode) != tree.ModeOctal(newMode)
 	if !oid.Equal(oldOid, newOid) || modeChanged {
-		return option.Some[Change]{Value: Change{
+		return option.Some[Change]{Change{
 			Status:  Modified,
-			OldPath: option.Some[string]{Value: path},
-			NewPath: option.Some[string]{Value: path},
-			OldMode: option.Some[tree.Mode]{Value: oldMode},
-			NewMode: option.Some[tree.Mode]{Value: newMode},
-			OldOID:  option.Some[oid.OID]{Value: oldOid},
-			NewOID:  option.Some[oid.OID]{Value: newOid},
+			OldPath: option.Some[string]{path},
+			NewPath: option.Some[string]{path},
+			OldMode: option.Some[tree.Mode]{oldMode},
+			NewMode: option.Some[tree.Mode]{newMode},
+			OldOID:  option.Some[oid.OID]{oldOid},
+			NewOID:  option.Some[oid.OID]{newOid},
 		}}
 	}
 	option.None
@@ -126,7 +126,7 @@ func diffTreeRec(format oid.Format, oldTree oid.OID, newTree oid.OID, prefix str
 		return acc
 	}
 	if depth > maxDepth {
-		return DepthExceeded{MaxDepth: maxDepth}
+		return DepthExceeded{maxDepth}
 	}
 	let oldEntries = try readTreeEntries(format, oldTree, maxBytes)
 	let newEntries = try readTreeEntries(format, newTree, maxBytes)
@@ -144,11 +144,11 @@ func diffTreeRec(format oid.Format, oldTree oid.OID, newTree oid.OID, prefix str
 			} else {
 				out = out.Append(Change{
 					Status:  Deleted,
-					OldPath: option.Some[string]{Value: p},
+					OldPath: option.Some[string]{p},
 					NewPath: option.None,
-					OldMode: option.Some[tree.Mode]{Value: a.Mode},
+					OldMode: option.Some[tree.Mode]{a.Mode},
 					NewMode: option.None,
-					OldOID:  option.Some[oid.OID]{Value: a.OID},
+					OldOID:  option.Some[oid.OID]{a.OID},
 					NewOID:  option.None,
 				})
 			}
@@ -161,11 +161,11 @@ func diffTreeRec(format oid.Format, oldTree oid.OID, newTree oid.OID, prefix str
 				out = out.Append(Change{
 					Status:  Added,
 					OldPath: option.None,
-					NewPath: option.Some[string]{Value: p},
+					NewPath: option.Some[string]{p},
 					OldMode: option.None,
-					NewMode: option.Some[tree.Mode]{Value: b.Mode},
+					NewMode: option.Some[tree.Mode]{b.Mode},
 					OldOID:  option.None,
-					NewOID:  option.Some[oid.OID]{Value: b.OID},
+					NewOID:  option.Some[oid.OID]{b.OID},
 				})
 			}
 			j = j + 1
@@ -194,11 +194,11 @@ func diffTreeRec(format oid.Format, oldTree oid.OID, newTree oid.OID, prefix str
 		} else {
 			out = out.Append(Change{
 				Status:  Deleted,
-				OldPath: option.Some[string]{Value: p},
+				OldPath: option.Some[string]{p},
 				NewPath: option.None,
-				OldMode: option.Some[tree.Mode]{Value: a.Mode},
+				OldMode: option.Some[tree.Mode]{a.Mode},
 				NewMode: option.None,
-				OldOID:  option.Some[oid.OID]{Value: a.OID},
+				OldOID:  option.Some[oid.OID]{a.OID},
 				NewOID:  option.None,
 			})
 		}
@@ -213,11 +213,11 @@ func diffTreeRec(format oid.Format, oldTree oid.OID, newTree oid.OID, prefix str
 			out = out.Append(Change{
 				Status:  Added,
 				OldPath: option.None,
-				NewPath: option.Some[string]{Value: p},
+				NewPath: option.Some[string]{p},
 				OldMode: option.None,
-				NewMode: option.Some[tree.Mode]{Value: b.Mode},
+				NewMode: option.Some[tree.Mode]{b.Mode},
 				OldOID:  option.None,
-				NewOID:  option.Some[oid.OID]{Value: b.OID},
+				NewOID:  option.Some[oid.OID]{b.OID},
 			})
 		}
 		j = j + 1
@@ -369,7 +369,7 @@ func DetectRenames(changes []Change, threshold int, maxBytes int) []Change fails
 				delUsed[di] = true
 				addUsed[ai] = true
 				out = out.Append(Change{
-					Status:  Renamed{Score: 100},
+					Status:  Renamed{100},
 					OldPath: d.OldPath,
 					NewPath: a.NewPath,
 					OldMode: d.OldMode,
@@ -497,7 +497,7 @@ func DetectRenames(changes []Change, threshold int, maxBytes int) []Change fails
 		let d = deletes[cand.delIdx]
 		let a = adds[cand.addIdx]
 		out = out.Append(Change{
-			Status:  Renamed{Score: cand.score},
+			Status:  Renamed{cand.score},
 			OldPath: d.OldPath,
 			NewPath: a.NewPath,
 			OldMode: d.OldMode,
@@ -549,7 +549,7 @@ func DiffOptionalTrees(format oid.Format, oldTree option.Option[oid.OID], newTre
 // DiffTrees diffs oldTree against newTree with identical-subtree pruning and
 // optional exact and similarity rename detection.
 func DiffTrees(format oid.Format, oldTree oid.OID, newTree oid.OID, opts DiffOptions) []Change fails TreeError | MissingObject | StoreError | DepthExceeded needs pack.ObjectStore {
-	try DiffOptionalTrees(format, option.Some[oid.OID]{Value: oldTree}, option.Some[oid.OID]{Value: newTree}, opts)
+	try DiffOptionalTrees(format, option.Some[oid.OID]{oldTree}, option.Some[oid.OID]{newTree}, opts)
 }
 
 type leafRec {
@@ -566,21 +566,21 @@ func DiffTreeToIndex(format oid.Format, oldTree option.Option[oid.OID], idx inde
 	case option.Some[oid.OID] as ot:
 		let walked = tree.WalkTree(format, ot.Value, opts.MaxDepth, opts.MaxBytes) catch {
 		case tree.CorruptTree as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.InvalidEntryName as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.UnsortedTree as e:
-			return TreeError{Detail: e.Prev + " >= " + e.Cur}
+			return TreeError{e.Prev + " >= " + e.Cur}
 		case tree.DuplicateEntry as e:
-			return TreeError{Detail: e.Name}
+			return TreeError{e.Name}
 		case tree.WrongKind as e:
-			return TreeError{Detail: "expected " + e.Expected + ", got " + e.Got}
+			return TreeError{"expected " + e.Expected + ", got " + e.Got}
 		case tree.DepthExceeded as e:
-			return DepthExceeded{MaxDepth: e.MaxDepth}
+			return DepthExceeded{e.MaxDepth}
 		case tree.MissingObject as e:
-			return MissingObject{OID: e.OID}
+			return MissingObject{e.OID}
 		case tree.StoreError as e:
-			return StoreError{Detail: e.Detail}
+			return StoreError{e.Detail}
 		}
 		for w in walked {
 			oldLeaves = oldLeaves.Append(leafRec{path: w.Path, mode: w.Mode, id: w.OID})
@@ -616,11 +616,11 @@ func DiffTreeToIndex(format oid.Format, oldTree option.Option[oid.OID], idx inde
 		if a.path < b.path {
 			out = out.Append(Change{
 				Status:  Deleted,
-				OldPath: option.Some[string]{Value: a.path},
+				OldPath: option.Some[string]{a.path},
 				NewPath: option.None,
-				OldMode: option.Some[tree.Mode]{Value: a.mode},
+				OldMode: option.Some[tree.Mode]{a.mode},
 				NewMode: option.None,
-				OldOID:  option.Some[oid.OID]{Value: a.id},
+				OldOID:  option.Some[oid.OID]{a.id},
 				NewOID:  option.None,
 			})
 			i = i + 1
@@ -628,11 +628,11 @@ func DiffTreeToIndex(format oid.Format, oldTree option.Option[oid.OID], idx inde
 			out = out.Append(Change{
 				Status:  Added,
 				OldPath: option.None,
-				NewPath: option.Some[string]{Value: b.path},
+				NewPath: option.Some[string]{b.path},
 				OldMode: option.None,
-				NewMode: option.Some[tree.Mode]{Value: b.mode},
+				NewMode: option.Some[tree.Mode]{b.mode},
 				OldOID:  option.None,
-				NewOID:  option.Some[oid.OID]{Value: b.id},
+				NewOID:  option.Some[oid.OID]{b.id},
 			})
 			j = j + 1
 		} else {
@@ -649,11 +649,11 @@ func DiffTreeToIndex(format oid.Format, oldTree option.Option[oid.OID], idx inde
 		let a = oldSorted[i]
 		out = out.Append(Change{
 			Status:  Deleted,
-			OldPath: option.Some[string]{Value: a.path},
+			OldPath: option.Some[string]{a.path},
 			NewPath: option.None,
-			OldMode: option.Some[tree.Mode]{Value: a.mode},
+			OldMode: option.Some[tree.Mode]{a.mode},
 			NewMode: option.None,
-			OldOID:  option.Some[oid.OID]{Value: a.id},
+			OldOID:  option.Some[oid.OID]{a.id},
 			NewOID:  option.None,
 		})
 		i = i + 1
@@ -663,11 +663,11 @@ func DiffTreeToIndex(format oid.Format, oldTree option.Option[oid.OID], idx inde
 		out = out.Append(Change{
 			Status:  Added,
 			OldPath: option.None,
-			NewPath: option.Some[string]{Value: b.path},
+			NewPath: option.Some[string]{b.path},
 			OldMode: option.None,
-			NewMode: option.Some[tree.Mode]{Value: b.mode},
+			NewMode: option.Some[tree.Mode]{b.mode},
 			OldOID:  option.None,
-			NewOID:  option.Some[oid.OID]{Value: b.id},
+			NewOID:  option.Some[oid.OID]{b.id},
 		})
 		j = j + 1
 	}

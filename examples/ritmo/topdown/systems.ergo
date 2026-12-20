@@ -12,12 +12,12 @@ import ritmo/ecs
 // Setup spawns the player, the walls and the pickups (ritmo's
 // setupWorldSchedule: SetupWorld, then applyDeferred).
 func Setup(w World) World {
-	let mut q = w.Queue.Append(ecs.Spawn[Draft]{Draft: Start})
+	let mut q = w.Queue.Append(ecs.Spawn[Draft]{Start})
 	for d in WallLayout {
-		q = q.Append(ecs.Spawn[Draft]{Draft: d})
+		q = q.Append(ecs.Spawn[Draft]{d})
 	}
 	for d in PickupLayout {
-		q = q.Append(ecs.Spawn[Draft]{Draft: d})
+		q = q.Append(ecs.Spawn[Draft]{d})
 	}
 	Apply(World{..w, Queue: q})
 }
@@ -106,7 +106,7 @@ func Collect(w World) World {
 		if !w.Pickups.Has(n.E) {
 			return World{..w, Focus: Nothing}
 		}
-		World{..w, Queue: w.Queue.Append(ecs.Despawn{E: n.E}), Collected: w.Collected + 1, Focus: Nothing}
+		World{..w, Queue: w.Queue.Append(ecs.Despawn{n.E}), Collected: w.Collected + 1, Focus: Nothing}
 	}
 }
 
@@ -118,7 +118,7 @@ func Signal(w World) World {
 		w
 	case option.Some[ecs.Entity] as p:
 		let v = VelocityOf(w, p.Value)
-		World{..w, TurnQueued: option.Some[Turn]{Value: TurnOf(v)}, StepQueued: option.Some[Stride]{Value: StrideOf(v)}}
+		World{..w, TurnQueued: option.Some[Turn]{TurnOf(v)}, StepQueued: option.Some[Stride]{StrideOf(v)}}
 	}
 }
 

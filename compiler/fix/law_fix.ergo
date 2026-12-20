@@ -910,7 +910,7 @@ func rewriteLawFixFile(g LawGraph, fi int, moving mut []bool, pasteOrder []uint3
 
 	let mut edits = []Edit{}
 	match PlanImportBlockEdit(src, p, mergedImports) {
-	case option.Some{Value: impEd}:
+	case option.Some{impEd}:
 		edits = edits.Append(impEd)
 	case option.None:
 	}

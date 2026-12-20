@@ -82,7 +82,7 @@ func agreementHolds() bool {
 		case ui.BadPatch:
 			return false
 		}
-		let script = []ui.Act{ui.TapOn{Label: "add"}, ui.TapOn{Label: "add"}, ui.TypeInto{Label: "name", Text: "hello"}}
+		let script = []ui.Act{ui.TapOn{"add"}, ui.TapOn{"add"}, ui.TypeInto{Label: "name", Text: "hello"}}
 		ui.Play(&h, script) catch {
 		case _:
 			return false
@@ -95,7 +95,7 @@ func agreementHolds() bool {
 		case _:
 			return false
 		}
-		driver.StateOf(&d) == ui.StateOf(&h) && driver.Shapes(&d) == ui.Screen(&h) && driver.Focus(&d) == option.Some{Value: "name"} && ui.FocusOf(&h) != option.None && driver.Painted(&d) > 0 && PresentedIn(seen) > 0 && paintedSomewhere(PictureIn(seen).Pix)
+		driver.StateOf(&d) == ui.StateOf(&h) && driver.Shapes(&d) == ui.Screen(&h) && driver.Focus(&d) == option.Some{"name"} && ui.FocusOf(&h) != option.None && driver.Painted(&d) > 0 && PresentedIn(seen) > 0 && paintedSomewhere(PictureIn(seen).Pix)
 	}
 }
 
@@ -118,7 +118,7 @@ func layoutDamageAfterMoveHolds() bool {
 		driver.AddBox{Parent: 0, Grow: 0, Color: 0xffff0000},
 		driver.AddBox{Parent: 0, Grow: 0, Color: 0xff00ff00},
 		driver.AddBox{Parent: 0, Grow: 0, Color: 0xff0000ff},
-		driver.Remove{Node: 1},
+		driver.Remove{1},
 		driver.Restyle{Node: 2, Grow: 1, Color: 0xff00ffff},
 		driver.SetText{Node: 2, Text: "hello"},
 	}

@@ -50,7 +50,7 @@ func Read(lines []string) []Line fails testing.BadLine {
 			for w in rest {
 				counts = counts.Append(try testing.LineInt(n, w))
 			}
-			out = out.Append(Given{Counts: counts})
+			out = out.Append(Given{counts})
 		case "add":
 			if rest.Len() != 0 {
 				return testing.BadLine{Line: n, Why: "add takes no row"}
@@ -76,7 +76,7 @@ func Read(lines []string) []Line fails testing.BadLine {
 				return testing.BadLine{Line: n, Why: "press takes a label"}
 			}
 			if rest[0] == "first" && rest.Len() > 1 {
-				out = out.Append(click(ui.First{At: button(strings.Join(rest[1:], " "))}, text))
+				out = out.Append(click(ui.First{button(strings.Join(rest[1:], " "))}, text))
 			} else {
 				out = out.Append(click(button(strings.Join(rest, " ")), text))
 			}
@@ -91,7 +91,7 @@ func Read(lines []string) []Line fails testing.BadLine {
 
 func button(label string) ui.Locator { ui.WithRole{Role: ui.Button, Name: label} }
 
-func click(at ui.Locator, says string) Line { Click{Act: ui.ClickOn{At: at}, Says: says} }
+func click(at ui.Locator, says string) Line { Click{Act: ui.ClickOn{at}, Says: says} }
 
 // Host is the list on the test host.
 type Host = ui.TestHost[rows.Rows, rows.Signal, machines.Decision[rows.Rows, core.Never]]
@@ -130,7 +130,7 @@ func play(clock time.Manual, script []Line) int fails actor.Stopped | ui.BadPatc
 	if script.Len() > 0 {
 		match script[0] {
 		case Given as g:
-			given = option.Some{Value: g.Counts}
+			given = option.Some{g.Counts}
 		case _:
 		}
 	}
@@ -144,7 +144,7 @@ func play(clock time.Manual, script []Line) int fails actor.Stopped | ui.BadPatc
 				continue
 			}
 			app.Stop()
-			app = start(option.Some{Value: g.Counts})
+			app = start(option.Some{g.Counts})
 			h = try ui.NewTestHost(app, screen.Screen, clock, 16)
 			io.Console.Println("> given \(strings.Join(slices.Transform(g.Counts, func(n int) string { "\(n)" }), " "))")
 			io.Console.Println(Shown(&h))

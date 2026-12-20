@@ -74,7 +74,7 @@ func ParserWords(syntaxFiles [](string, string)) []string fails SurfaceBlockErro
 		let (name, src) = syntaxFiles[i]
 		let p = syntax.Parse(src)
 		if p.Failed {
-			return SurfaceBlockError{Message: name + ":" + strconv.Itoa(p.Line) + ":" + strconv.Itoa(p.Column) + ": " + p.Message}
+			return SurfaceBlockError{name + ":" + strconv.Itoa(p.Line) + ":" + strconv.Itoa(p.Column) + ": " + p.Message}
 		}
 		for n in 0..syntax.NumNodes(p.Tree) {
 			let id = syntax.NodeAt(p.Tree, n)
@@ -104,7 +104,7 @@ func ParserWords(syntaxFiles [](string, string)) []string fails SurfaceBlockErro
 		}
 	}
 	if words.Len() == 0 {
-		return SurfaceBlockError{Message: "no isWord call names a word; the parser reads its contextual words elsewhere now"}
+		return SurfaceBlockError{"no isWord call names a word; the parser reads its contextual words elsewhere now"}
 	}
 	surfaceMeasureSortedUnique(words)
 }

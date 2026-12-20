@@ -32,7 +32,7 @@ func Acquire(l Lock, key string, wait duration) option.Option[queue.LockToken] f
 	let mut next = l.keys.Get()
 	next[key] = l.holder
 	l.keys.Set(next)
-	option.Some{Value: queue.LockToken{Key: key, Holder: l.holder}}
+	option.Some{queue.LockToken{Key: key, Holder: l.holder}}
 }
 
 // Release frees the token's key when the token's holder keeps it.
@@ -43,7 +43,7 @@ func Release(l Lock, token queue.LockToken) {
 }
 
 func holds(l Lock, token queue.LockToken) bool {
-	l.keys.Get().Get(token.Key) == (option.Some[string]{Value: token.Holder})
+	l.keys.Get().Get(token.Key) == (option.Some[string]{token.Holder})
 }
 
 // Store is queue.Store in memory: the snapshot, the writes' kinds and
@@ -115,14 +115,14 @@ func NewGit(commits Map[string, Commit], refs Map[string, string]) Git {
 // scriptedGit is the memory Git of a scripted merge outcome.
 func scriptedGit(commits Map[string, Commit], refs Map[string, string], script mergeScript) Git {
 	let g = NewGit(commits, refs)
-	Git{w: g.w, script: option.Some{Value: script}}
+	Git{w: g.w, script: option.Some{script}}
 }
 
 // overChain is the workspaces of a chain of commits, for queue.Lanes's laws.
 let overChain = context { queue.Lanes: LanesOf(NewGit(chain(4), Map[string, string]{})) }
 
 // LanesOf is the workspaces of g's DAG.
-func LanesOf(g Git) Lanes { Lanes{w: g.w} }
+func LanesOf(g Git) Lanes { Lanes{g.w} }
 
 // Ref is a ref's commit, or "".
 func Ref(g Git, ref string) string {
@@ -152,10 +152,10 @@ func commitOf(w world, c string) option.Option[Commit] { w.commits.Get(c) }
 func IsAncestor(g Git, repo string, ancestor string, tip string) queue.Membership {
 	let w = g.w.Get()
 	if commitOf(w, ancestor) == option.None {
-		return queue.MemberUnknown{Reason: "fatal: Not a valid commit name " + ancestor}
+		return queue.MemberUnknown{"fatal: Not a valid commit name " + ancestor}
 	}
 	if commitOf(w, tip) == option.None {
-		return queue.MemberUnknown{Reason: "fatal: Not a valid commit name " + tip}
+		return queue.MemberUnknown{"fatal: Not a valid commit name " + tip}
 	}
 	let mut seen = []string{}
 	let mut todo = []string{tip}
@@ -163,7 +163,7 @@ func IsAncestor(g Git, repo string, ancestor string, tip string) queue.Membershi
 		let c = todo[todo.Len()-1]
 		todo = todo.Slice(0, todo.Len()-1)
 		if c == ancestor {
-			return queue.MemberYes{Commit: ancestor}
+			return queue.MemberYes{ancestor}
 		}
 		if slices.Contains(seen, c) {
 			continue
@@ -173,7 +173,7 @@ func IsAncestor(g Git, repo string, ancestor string, tip string) queue.Membershi
 		case option.Some[Commit] as k:
 			todo = todo.Concat(k.Value.Parents)
 		case option.None:
-			return queue.MemberUnknown{Reason: "fatal: missing parent " + c}
+			return queue.MemberUnknown{"fatal: missing parent " + c}
 		}
 	}
 	queue.MemberNo
@@ -217,7 +217,7 @@ func keep(w world, repo string, c string) world {
 func FetchCommit(g Git, repo string, fromRepo string, commit string) fails queue.GitFailed {
 	let w = g.w.Get()
 	if !hasCommit(w, fromRepo, commit) {
-		return queue.GitFailed{Reason: "fatal: bad revision " + commit}
+		return queue.GitFailed{"fatal: bad revision " + commit}
 	}
 	let mut next = w
 	let mut todo = []string{commit}
@@ -234,12 +234,12 @@ func FetchCommit(g Git, repo string, fromRepo string, commit string) fails queue
 		case option.Some[Commit] as k:
 			for p in k.Value.Parents {
 				if !hasCommit(w, fromRepo, p) {
-					return queue.GitFailed{Reason: "fatal: missing parent " + p}
+					return queue.GitFailed{"fatal: missing parent " + p}
 				}
 				todo = todo.Append(p)
 			}
 		case option.None:
-			return queue.GitFailed{Reason: "fatal: bad revision " + c}
+			return queue.GitFailed{"fatal: bad revision " + c}
 		}
 	}
 	g.w.Set(next)
@@ -250,7 +250,7 @@ func filesOf(g Git, c string) Map[string, string] fails queue.GitFailed {
 	case option.Some[Commit] as k:
 		k.Value.Files
 	case option.None:
-		queue.GitFailed{Reason: "fatal: bad revision " + c}
+		queue.GitFailed{"fatal: bad revision " + c}
 	}
 }
 
@@ -259,7 +259,7 @@ func DiffNames(g Git, repo string, base string, head string) []string fails queu
 	let b = try filesOf(g, head)
 	let mut names = []string{}
 	for p, t in b {
-		if a.Get(p) != (option.Some[string]{Value: t}) {
+		if a.Get(p) != (option.Some[string]{t}) {
 			names = names.Append(p)
 		}
 	}
@@ -276,7 +276,7 @@ func ShowFile(g Git, repo string, commit string, path string) string fails queue
 	case option.Some[string] as t:
 		t.Value
 	case option.None:
-		queue.GitFailed{Reason: "fatal: path " + path + " does not exist in " + commit}
+		queue.GitFailed{"fatal: path " + path + " does not exist in " + commit}
 	}
 }
 
@@ -285,7 +285,7 @@ func laneOf(w world, lane string) Lane fails queue.GitFailed {
 	case option.Some[Lane] as l:
 		l.Value
 	case option.None:
-		queue.GitFailed{Reason: "no workspace " + lane}
+		queue.GitFailed{"no workspace " + lane}
 	}
 }
 
@@ -303,10 +303,10 @@ func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed |
 	let w = g.w.Get()
 	let l = try laneOf(w, lane)
 	if !l.Clean {
-		return queue.DirtyWorkspace{Lane: lane}
+		return queue.DirtyWorkspace{lane}
 	}
 	if l.Pending != "" {
-		return queue.DirtyWorkspace{Lane: lane}
+		return queue.DirtyWorkspace{lane}
 	}
 	let mut files = try filesOf(g, l.Head)
 	for p, t in try filesOf(g, commit) {
@@ -332,7 +332,7 @@ func MergeCandidate(g Git, lane string, commit string, derived []string, command
 	let w = g.w.Get()
 	let l = try laneOf(w, lane)
 	if !l.Clean || l.Pending != "" {
-		return queue.DirtyWorkspace{Lane: lane}
+		return queue.DirtyWorkspace{lane}
 	}
 	let headFiles = try filesOf(g, l.Head)
 	let commitFiles = try filesOf(g, commit)
@@ -355,7 +355,7 @@ func MergeCandidate(g Git, lane string, commit string, derived []string, command
 		}
 	}
 	if sources.Len() > 0 {
-		return queue.GitFailed{Reason: "source conflict merging \(commit): \(strings.Join(sources, " "))"}
+		return queue.GitFailed{"source conflict merging \(commit): \(strings.Join(sources, " "))"}
 	}
 	let mut resolved = Map[string, bool]{}
 	let mut written = Map[string, bool]{}
@@ -385,7 +385,7 @@ func MergeCandidate(g Git, lane string, commit string, derived []string, command
 	}
 	if left.Len() > 0 {
 		let _ = slices.Sort(left)
-		return queue.GitFailed{Reason: "tracked file left unstaged after the generators: " + strings.Join(left, " ")}
+		return queue.GitFailed{"tracked file left unstaged after the generators: " + strings.Join(left, " ")}
 	}
 	let m = "merge(" + l.Head + "," + commit + ")"
 	let mut commits = w.commits
@@ -414,10 +414,10 @@ func UpdateRef(g Git, repo string, ref string, old string, new string) fails que
 		match w.lanes.Get(repo) {
 		case option.Some[Lane] as l:
 			if l.Value.Head != old {
-				return queue.GitFailed{Reason: "cannot lock ref " + ref + ": is at " + l.Value.Head + " but expected " + old}
+				return queue.GitFailed{"cannot lock ref " + ref + ": is at " + l.Value.Head + " but expected " + old}
 			}
 			if !hasCommit(w, repo, new) {
-				return queue.GitFailed{Reason: "fatal: bad revision " + new}
+				return queue.GitFailed{"fatal: bad revision " + new}
 			}
 			let mut lanes = w.lanes
 			lanes[repo] = Lane{Head: new, Clean: true, Pending: ""}
@@ -427,10 +427,10 @@ func UpdateRef(g Git, repo string, ref string, old string, new string) fails que
 		}
 	}
 	if Ref(g, ref) != old {
-		return queue.GitFailed{Reason: "cannot lock ref " + ref + ": is at " + Ref(g, ref) + " but expected " + old}
+		return queue.GitFailed{"cannot lock ref " + ref + ": is at " + Ref(g, ref) + " but expected " + old}
 	}
 	if !hasCommit(w, repo, new) {
-		return queue.GitFailed{Reason: "fatal: bad revision " + new}
+		return queue.GitFailed{"fatal: bad revision " + new}
 	}
 	let mut refs = w.refs
 	refs[ref] = new
@@ -445,11 +445,11 @@ func dirOf(name string) string { "/lanes/" + name }
 func Create(l Lanes, name string, base string) queue.Workspace fails queue.GitFailed {
 	let w = l.w.Get()
 	if commitOf(w, base) == option.None {
-		return queue.GitFailed{Reason: "fatal: bad revision " + base}
+		return queue.GitFailed{"fatal: bad revision " + base}
 	}
 	let dir = dirOf(name)
 	if w.lanes.Get(dir) != option.None {
-		return queue.GitFailed{Reason: "workspace " + name + " exists"}
+		return queue.GitFailed{"workspace " + name + " exists"}
 	}
 	let mut lanes = w.lanes
 	lanes[dir] = Lane{Head: base, Clean: true, Pending: ""}
@@ -487,7 +487,7 @@ func Run(r Runner, dir string, argv []string, bounds queue.Bounds) queue.RunResu
 		r.runs.Set(r.runs.Get().Append(bounds))
 		queue.RunResult{Status: s.Value.Status, TimedOut: s.Value.TimedOut, LogPath: bounds.LogPath}
 	case option.None:
-		queue.GitFailed{Reason: "no script for " + RunKey(dir, argv)}
+		queue.GitFailed{"no script for " + RunKey(dir, argv)}
 	}
 }
 
@@ -522,7 +522,7 @@ law MemoryLockExcludes(key string) {
 	case queue.GitFailed:
 		return false
 	}
-	first == (option.Some{Value: queue.LockToken{Key: key, Holder: "a"}}) && refused == option.None && again == option.None && stillHeld == option.None && taken == (option.Some{Value: queue.LockToken{Key: key, Holder: "b"}})
+	first == (option.Some{queue.LockToken{Key: key, Holder: "a"}}) && refused == option.None && again == option.None && stillHeld == option.None && taken == (option.Some{queue.LockToken{Key: key, Holder: "b"}})
 }
 
 // MemoryStoreWritesOnlyUnderItsLock: a write or a result needs the token
@@ -635,7 +635,7 @@ law MergeTakesOnlyACleanLane(n int) {
 	case queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase:
 		return false
 	}
-	let merged = IsAncestor(g, "hub", "s", m) == (queue.MemberYes{Commit: "s"}) && (g.ShowFile("hub", m, "b") catch {
+	let merged = IsAncestor(g, "hub", "s", m) == (queue.MemberYes{"s"}) && (g.ShowFile("hub", m, "b") catch {
 	case queue.GitFailed:
 		return false
 	}) == "s"

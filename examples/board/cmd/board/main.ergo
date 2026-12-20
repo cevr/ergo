@@ -339,7 +339,7 @@ func requestOutcome(conn rpc.Conn, r boardapi.Request) boardapi.Outcome fails rp
 	case rpc.Failed as f:
 		return boardcli.Read(r, api.Output{Out: f.Text + "\n", Err: "", Code: 1})
 	case rpc.Unrepresentable as u:
-		return rpc.Transport{Reason: "\(op): the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+		return rpc.Transport{"\(op): the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
 	case rpc.Transport as t:
 		return t
 	}

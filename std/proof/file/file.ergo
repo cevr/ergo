@@ -50,9 +50,9 @@ func Open(files fs.Files, writes fs.Writes, path string) Store fails proof.Faile
 	case fs.NotFound:
 		""
 	case fs.Denied:
-		return proof.Failed{Reason: "\(path): permission denied"}
+		return proof.Failed{"\(path): permission denied"}
 	case fs.Failed as f:
-		return proof.Failed{Reason: "\(path): \(f.Reason)"}
+		return proof.Failed{"\(path): \(f.Reason)"}
 	}
 	let mut s = proof.Empty()
 	let mut n = 0
@@ -70,11 +70,11 @@ func Open(files fs.Files, writes fs.Writes, path string) Store fails proof.Faile
 	if whole < text.Len() {
 		writes.WriteFile(path, strings.Slice(text, 0, whole)) catch {
 		case fs.NotFound:
-			return proof.Failed{Reason: "\(path): no such directory"}
+			return proof.Failed{"\(path): no such directory"}
 		case fs.Denied:
-			return proof.Failed{Reason: "\(path): permission denied"}
+			return proof.Failed{"\(path): permission denied"}
 		case fs.Failed as f:
-			return proof.Failed{Reason: "\(path): \(f.Reason)"}
+			return proof.Failed{"\(path): \(f.Reason)"}
 		}
 	}
 	Store{path: path, files: files, writes: writes, state: sync.NewRef(s), broken: sync.NewRef(false), lock: sync.NewSemaphore(1)}
@@ -99,7 +99,7 @@ func applyOp(s Store, op proof.Op) proof.Outcome fails proof.Failed {
 
 func stepWith[R](s Store, op proof.Op, fn func(st proof.State) (R, proof.State, bool)) R fails proof.Failed {
 	if s.broken.Get() {
-		return proof.Failed{Reason: "\(s.path): a write failed; open the store again"}
+		return proof.Failed{"\(s.path): a write failed; open the store again"}
 	}
 	let (o, changed) = sync.Modify(s.state, func(st proof.State) ((R, bool), proof.State) {
 		let (o, next, changed) = fn(st)
@@ -109,13 +109,13 @@ func stepWith[R](s Store, op proof.Op, fn func(st proof.State) (R, proof.State, 
 		s.writes.AppendFile(s.path, lineOf(op)) catch {
 		case fs.NotFound:
 			s.broken.Set(true)
-			return proof.Failed{Reason: "\(s.path): no such directory"}
+			return proof.Failed{"\(s.path): no such directory"}
 		case fs.Denied:
 			s.broken.Set(true)
-			return proof.Failed{Reason: "\(s.path): permission denied"}
+			return proof.Failed{"\(s.path): permission denied"}
 		case fs.Failed as f:
 			s.broken.Set(true)
-			return proof.Failed{Reason: "\(s.path): \(f.Reason)"}
+			return proof.Failed{"\(s.path): \(f.Reason)"}
 		}
 	}
 	o
@@ -144,7 +144,7 @@ func Redeem(s Store, id string, d proof.Digest, now time.Time) fails proof.Unkno
 	case proof.RedeemExhausted:
 		return proof.TooManyAttempts
 	case proof.RedeemWrong as w:
-		return proof.Wrong{Left: w.Left}
+		return proof.Wrong{w.Left}
 	}
 }
 
@@ -319,7 +319,7 @@ func lineOf(op proof.Op) string {
 // opOf is the change of line, the n-th of the log at path.
 func opOf(path string, n int, line string) proof.Op fails proof.Failed {
 	let f = strings.Split(line, "\t")
-	let bad = proof.Failed{Reason: "\(path):\(n): not a change"}
+	let bad = proof.Failed{"\(path):\(n): not a change"}
 	match (f[0], f.Len()) {
 	case ("iss", 6):
 		proof.IssueOp{ID: try unquote(f[1], bad), Digest: try digestOf(f[2], bad), Expires: try timeOf(f[3], f[4], bad), Attempts: try intOf(f[5], bad)}

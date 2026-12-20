@@ -112,7 +112,7 @@ func ensureParentDir(path string) fails ToolError needs fs.Writes {
 func RunEdit(args EditArgs, ctx ToolContext) ToolResult fails ToolError needs fs.Files | fs.Writes {
 	let path = try resolveSafeWorkspacePath(ctx, args.Path, "edit")
 	if targetsGitMetadata(path) {
-		return GuardBlockedError{Cause: guard.Destructive{Rule: guard.RuleDestructiveRm, Reason: "refusing edit inside .git metadata"}}
+		return GuardBlockedError{guard.Destructive{Rule: guard.RuleDestructiveRm, Reason: "refusing edit inside .git metadata"}}
 	}
 	if args.Create && args.OldString == "" {
 		try ensureParentDir(path)
@@ -155,7 +155,7 @@ func compileSearchGlob(raw string) option.Option[glob.Pattern] fails ToolError {
 	case glob.InvalidPattern as inv:
 		return BadToolArgs{Tool: "search", Field: "glob", Reason: inv.Reason}
 	}
-	option.Some[glob.Pattern]{Value: pat}
+	option.Some[glob.Pattern]{pat}
 }
 
 func searchOneFile(fullPath string, relPath string, pattern string, maxLeft int) []string needs fs.Files {

@@ -8,19 +8,19 @@ func inflatePackStream(src []byte, maxBytes int) zlib.Inflated fails ZlibFailed 
 	case zlib.LimitExceeded as e:
 		return LimitExceeded{Limit: e.Limit, Needed: e.Limit + 1}
 	case zlib.Truncated as e:
-		return Truncated{Offset: e.Offset}
+		return Truncated{e.Offset}
 	case zlib.BadHeader:
-		return ZlibFailed{Reason: "bad zlib header"}
+		return ZlibFailed{"bad zlib header"}
 	case zlib.UnsupportedDict:
-		return ZlibFailed{Reason: "unsupported zlib preset dictionary"}
+		return ZlibFailed{"unsupported zlib preset dictionary"}
 	case zlib.BadBlock:
-		return ZlibFailed{Reason: "bad deflate block"}
+		return ZlibFailed{"bad deflate block"}
 	case zlib.BadDistance:
-		return ZlibFailed{Reason: "bad deflate distance"}
+		return ZlibFailed{"bad deflate distance"}
 	case zlib.BadHuffman:
-		return ZlibFailed{Reason: "bad deflate huffman table"}
+		return ZlibFailed{"bad deflate huffman table"}
 	case zlib.BadChecksum:
-		return ZlibFailed{Reason: "zlib adler32 checksum mismatch"}
+		return ZlibFailed{"zlib adler32 checksum mismatch"}
 	}
 }
 
@@ -32,7 +32,7 @@ func readU32BE(src []byte, at int) uint64 {
 // limits.MaxDepth and limits.MaxBytes at every step.
 func ResolveChain(base Materialized, deltas [][]byte, limits ChainLimits) Materialized fails Truncated | CorruptDelta | BaseSizeMismatch | TargetSizeMismatch | LimitExceeded | DepthExceeded {
 	if limits.MaxDepth < 0 || deltas.Len() > limits.MaxDepth {
-		return DepthExceeded{MaxDepth: limits.MaxDepth}
+		return DepthExceeded{limits.MaxDepth}
 	}
 	if base.Data.Len() > limits.MaxBytes {
 		return LimitExceeded{Limit: limits.MaxBytes, Needed: base.Data.Len()}
@@ -50,14 +50,14 @@ func ResolveChain(base Materialized, deltas [][]byte, limits ChainLimits) Materi
 func ScanPackEntries(pack []byte, format oid.Format, limits ChainLimits) []PackEntry fails Truncated | BadPackHeader | BadOfsDistance | ZlibFailed | LimitExceeded {
 	let trailerLen = oid.ByteLen(format)
 	if pack.Len() < 12+trailerLen {
-		return Truncated{Offset: pack.Len()}
+		return Truncated{pack.Len()}
 	}
 	if pack[0] != byte('P') || pack[1] != byte('A') || pack[2] != byte('C') || pack[3] != byte('K') {
-		return BadPackHeader{Reason: "missing PACK magic"}
+		return BadPackHeader{"missing PACK magic"}
 	}
 	let version = readU32BE(pack, 4)
 	if version != uint64(2) {
-		return BadPackHeader{Reason: "unsupported pack version"}
+		return BadPackHeader{"unsupported pack version"}
 	}
 	let count = int(readU32BE(pack, 8))
 	let dataEnd = pack.Len() - trailerLen
@@ -65,7 +65,7 @@ func ScanPackEntries(pack []byte, format oid.Format, limits ChainLimits) []PackE
 	let mut entries = slices.WithCapacity[PackEntry](if count > 1024 { 1024 } else { count })
 	for _ in 0..count {
 		if pos >= dataEnd {
-			return Truncated{Offset: pos}
+			return Truncated{pos}
 		}
 		let entryOff = pos
 		let hdr = try ParsePackEntryHeader(pack, pos)
@@ -74,7 +74,7 @@ func ScanPackEntries(pack []byte, format oid.Format, limits ChainLimits) []PackE
 		case BaseObject as b:
 			let inf = try inflatePackStream(pack[pos:dataEnd], limits.MaxBytes)
 			if inf.Data.Len() != hdr.Size {
-				return BadPackHeader{Reason: "inflated base size mismatch"}
+				return BadPackHeader{"inflated base size mismatch"}
 			}
 			pos = pos + inf.Consumed
 			entries = entries.Append(PackEntry{Offset: entryOff, Entry: RawBase{Kind: b.Kind, Data: inf.Data}})
@@ -83,30 +83,30 @@ func ScanPackEntries(pack []byte, format oid.Format, limits ChainLimits) []PackE
 			pos = nextPos
 			let inf = try inflatePackStream(pack[pos:dataEnd], limits.MaxBytes)
 			if inf.Data.Len() != hdr.Size {
-				return BadPackHeader{Reason: "inflated ofs delta size mismatch"}
+				return BadPackHeader{"inflated ofs delta size mismatch"}
 			}
 			pos = pos + inf.Consumed
 			entries = entries.Append(PackEntry{Offset: entryOff, Entry: RawOfsDelta{BaseOffset: entryOff - int(dist), Delta: inf.Data}})
 		case RefDelta:
 			let oidLen = oid.ByteLen(format)
 			if pos+oidLen > dataEnd {
-				return Truncated{Offset: dataEnd}
+				return Truncated{dataEnd}
 			}
 			let baseOid = oid.FromBytes(format, pack[pos:pos+oidLen]) catch {
 			case oid.WrongLength:
-				return BadPackHeader{Reason: "invalid ref delta base oid length"}
+				return BadPackHeader{"invalid ref delta base oid length"}
 			}
 			pos = pos + oidLen
 			let inf = try inflatePackStream(pack[pos:dataEnd], limits.MaxBytes)
 			if inf.Data.Len() != hdr.Size {
-				return BadPackHeader{Reason: "inflated ref delta size mismatch"}
+				return BadPackHeader{"inflated ref delta size mismatch"}
 			}
 			pos = pos + inf.Consumed
 			entries = entries.Append(PackEntry{Offset: entryOff, Entry: RawRefDelta{BaseOid: baseOid, Delta: inf.Data}})
 		}
 	}
 	if pos != dataEnd {
-		return BadPackHeader{Reason: "pack stream trailing bytes before trailer"}
+		return BadPackHeader{"pack stream trailing bytes before trailer"}
 	}
 	entries
 }
@@ -128,7 +128,7 @@ type resolvedEntry {
 // limits.MaxDepth and limits.MaxBytes.
 func MaterializeEntries(entries []PackEntry, format oid.Format, limits ChainLimits) []PackedObject fails Truncated | CorruptDelta | BaseSizeMismatch | TargetSizeMismatch | LimitExceeded | BadOfsDistance | DepthExceeded | MissingBase needs BaseSource {
 	if limits.MaxDepth < 0 {
-		return DepthExceeded{MaxDepth: limits.MaxDepth}
+		return DepthExceeded{limits.MaxDepth}
 	}
 	let n = entries.Len()
 	let mut byOffset = Map[int, int]{}
@@ -170,7 +170,7 @@ func MaterializeEntries(entries []PackEntry, format oid.Format, limits ChainLimi
 					case option.Some[resolvedEntry] as baseRe:
 						let nextDepth = baseRe.Value.depth + 1
 						if nextDepth > limits.MaxDepth {
-							return DepthExceeded{MaxDepth: limits.MaxDepth}
+							return DepthExceeded{limits.MaxDepth}
 						}
 						let data = try Apply(baseRe.Value.obj.Data, od.Delta, limits.MaxBytes)
 						let mat = Materialized{Kind: baseRe.Value.obj.Kind, Data: data}
@@ -191,7 +191,7 @@ func MaterializeEntries(entries []PackEntry, format oid.Format, limits ChainLimi
 				case option.Some[resolvedEntry] as baseRe:
 					let nextDepth = baseRe.Value.depth + 1
 					if nextDepth > limits.MaxDepth {
-						return DepthExceeded{MaxDepth: limits.MaxDepth}
+						return DepthExceeded{limits.MaxDepth}
 					}
 					let data = try Apply(baseRe.Value.obj.Data, rd.Delta, limits.MaxBytes)
 					let mat = Materialized{Kind: baseRe.Value.obj.Kind, Data: data}
@@ -220,7 +220,7 @@ func MaterializeEntries(entries []PackEntry, format oid.Format, limits ChainLimi
 					}
 					if foundExt {
 						if 1 > limits.MaxDepth {
-							return DepthExceeded{MaxDepth: limits.MaxDepth}
+							return DepthExceeded{limits.MaxDepth}
 						}
 						let data = try Apply(ext.Data, rd.Delta, limits.MaxBytes)
 						let mat = Materialized{Kind: ext.Kind, Data: data}
@@ -242,9 +242,9 @@ func MaterializeEntries(entries []PackEntry, format oid.Format, limits ChainLimi
 				}
 				match e.Entry {
 				case RawRefDelta as rd:
-					return MissingBase{BaseHex: oid.Hex(rd.BaseOid)}
+					return MissingBase{oid.Hex(rd.BaseOid)}
 				case RawOfsDelta:
-					return DepthExceeded{MaxDepth: limits.MaxDepth}
+					return DepthExceeded{limits.MaxDepth}
 				case RawBase:
 				}
 			}

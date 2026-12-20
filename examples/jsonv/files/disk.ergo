@@ -38,7 +38,7 @@ func Read(d Disk, name string) string fails app.NoDocument | app.Unreadable {
 	}
 	d.files.ReadFile(name) catch {
 	case fs.NotFound:
-		return app.NoDocument{Name: name}
+		return app.NoDocument{name}
 	case fs.Denied:
 		return app.Unreadable{Name: name, Reason: "permission denied"}
 	case fs.Failed as f:

@@ -16,7 +16,7 @@ law VersionFromRevisionAndEnvLaws(k int where 0 <= k && k <= 3) {
 	let w = try worldWith(true, Map[string, string]{}, config, "")
 	let _ = Write(w.trees, theBase, "main.ergo", "// one \(k)\n") && Commit(w.vcs, theBase, "c1-\(k)")
 	let _ = Write(w.trees, theBase, "main.ergo", "// two \(k)\n") && Commit(w.vcs, theBase, "c2-\(k)")
-	let made = w.tool.New("a", work.NewOptions{Copy: false, From: option.Some[string]{Value: "c1-\(k)"}, Branch: option.None, On: option.None, Token: option.None}) catch {
+	let made = w.tool.New("a", work.NewOptions{Copy: false, From: option.Some[string]{"c1-\(k)"}, Branch: option.None, On: option.None, Token: option.None}) catch {
 	case work.NoBase | work.BadConfig | work.BadName | work.NameTaken | work.NoWorkspace | work.NoRevision | work.Diverged | work.CopyRefused | work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.VcsFailed | work.HookFailed | work.Locked | work.Busy:
 		return false
 	}
@@ -31,7 +31,7 @@ law VersionFromRevisionAndEnvLaws(k int where 0 <= k && k <= 3) {
 	if head != "c1-\(k)" || baseHead != "c2-\(k)" {
 		return false
 	}
-	let env = w.tool.Env(work.EnvOptions{Name: option.Some[string]{Value: made.Name}}) catch {
+	let env = w.tool.Env(work.EnvOptions{option.Some[string]{made.Name}}) catch {
 	case work.NoBase | work.NotHere | work.NoWorkspace | work.BadConfig | work.Unkept:
 		return false
 	}

@@ -32,7 +32,7 @@ func main() fails os.Exit needs os.Ambient {
 			return os.Exit{Code: 2, Message: "usage: record DOCUMENT REPLY [length]"}
 		}
 		let stop llm.Stop = if args.Len() == 3 { llm.Length } else { llm.Ended }
-		let reply = memory.Says{Deltas: []llm.Delta{llm.Text{Text: try load(args[1])}}, Stop: stop, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+		let reply = memory.Says{Deltas: []llm.Delta{llm.Text{try load(args[1])}}, Stop: stop, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
 		let rec = recorded.NewRecord(memory.NewSequence([]memory.Reply{reply}))
 		with context { llm.Model: rec } {
 			let _ = reader.Read(try load(args[0]))

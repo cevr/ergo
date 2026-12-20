@@ -86,16 +86,16 @@ func parseRawDiffZ(raw string) []rawDiffRow fails oracle.Mismatch {
 			continue
 		}
 		if !strings.HasPrefix(tok, ":") {
-			return oracle.Mismatch{Reason: "unexpected raw diff token: " + tok}
+			return oracle.Mismatch{"unexpected raw diff token: " + tok}
 		}
 		let fields = strings.Fields(tok[1:])
 		if fields.Len() != 5 {
-			return oracle.Mismatch{Reason: "expected 5 fields in raw diff header: " + tok}
+			return oracle.Mismatch{"expected 5 fields in raw diff header: " + tok}
 		}
 		let st = fields[4]
 		if strings.HasPrefix(st, "R") || strings.HasPrefix(st, "C") {
 			if i+2 >= parts.Len() {
-				return oracle.Mismatch{Reason: "truncated rename paths in raw diff"}
+				return oracle.Mismatch{"truncated rename paths in raw diff"}
 			}
 			rows = rows.Append(rawDiffRow{
 				oldMode: fields[0],
@@ -109,7 +109,7 @@ func parseRawDiffZ(raw string) []rawDiffRow fails oracle.Mismatch {
 			i = i + 3
 		} else {
 			if i+1 >= parts.Len() {
-				return oracle.Mismatch{Reason: "truncated path in raw diff"}
+				return oracle.Mismatch{"truncated path in raw diff"}
 			}
 			rows = rows.Append(rawDiffRow{
 				oldMode: fields[0],
@@ -144,11 +144,11 @@ func parseNumstatZ(raw string) []numstatRow fails oracle.Mismatch {
 		}
 		let fields = strings.Split(tok, "\t")
 		if fields.Len() != 3 {
-			return oracle.Mismatch{Reason: "unexpected numstat token: " + tok}
+			return oracle.Mismatch{"unexpected numstat token: " + tok}
 		}
 		if fields[2] == "" {
 			if i+2 >= parts.Len() {
-				return oracle.Mismatch{Reason: "truncated rename numstat paths"}
+				return oracle.Mismatch{"truncated rename numstat paths"}
 			}
 			rows = rows.Append(numstatRow{
 				added:   fields[0],
@@ -175,7 +175,7 @@ func compareChangesToRaw(fmt oid.Format, got []Change, want []rawDiffRow) fails 
 		if pa < pb { -1 } else if pa > pb { 1 } else { 0 }
 	})
 	if got.Len() != wantSorted.Len() {
-		return oracle.Mismatch{Reason: "diff count mismatch: got \(got.Len()), want \(wantSorted.Len())"}
+		return oracle.Mismatch{"diff count mismatch: got \(got.Len()), want \(wantSorted.Len())"}
 	}
 	for i in 0..got.Len() {
 		let g = got[i]
@@ -183,13 +183,13 @@ func compareChangesToRaw(fmt oid.Format, got []Change, want []rawDiffRow) fails 
 		let gLetter = StatusLetter(g.Status)
 		let wLetter = w.status[:1]
 		if gLetter != wLetter {
-			return oracle.Mismatch{Reason: "status mismatch at \(ChangePath(g)): got \(StatusCode(g.Status)), want \(w.status)"}
+			return oracle.Mismatch{"status mismatch at \(ChangePath(g)): got \(StatusCode(g.Status)), want \(w.status)"}
 		}
 		if tree.OptionalModeOctal(g.OldMode) != w.oldMode || tree.OptionalModeOctal(g.NewMode) != w.newMode {
-			return oracle.Mismatch{Reason: "mode mismatch at \(ChangePath(g))"}
+			return oracle.Mismatch{"mode mismatch at \(ChangePath(g))"}
 		}
 		if oid.OptionalHex(g.OldOID, fmt) != w.oldHex || oid.OptionalHex(g.NewOID, fmt) != w.newHex {
-			return oracle.Mismatch{Reason: "OID mismatch at \(ChangePath(g))"}
+			return oracle.Mismatch{"OID mismatch at \(ChangePath(g))"}
 		}
 		if gLetter == "R" {
 			let gOld = match g.OldPath {
@@ -205,10 +205,10 @@ func compareChangesToRaw(fmt oid.Format, got []Change, want []rawDiffRow) fails 
 				""
 			}
 			if gOld != w.path1 || gNew != w.path2 {
-				return oracle.Mismatch{Reason: "rename path mismatch: got \(gOld)->\(gNew), want \(w.path1)->\(w.path2)"}
+				return oracle.Mismatch{"rename path mismatch: got \(gOld)->\(gNew), want \(w.path1)->\(w.path2)"}
 			}
 		} else if ChangePath(g) != w.path1 {
-			return oracle.Mismatch{Reason: "path mismatch: got \(ChangePath(g)), want \(w.path1)"}
+			return oracle.Mismatch{"path mismatch: got \(ChangePath(g)), want \(w.path1)"}
 		}
 	}
 }
@@ -306,7 +306,7 @@ func verifyFormatDiffs(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 		}
 	}
 	if !sawExactRen || !sawSimRen || !sawRegDel || !sawSymAdd {
-		return oracle.Mismatch{Reason: "rename invariants failed (exact/similar/mismatched-subtype)"}
+		return oracle.Mismatch{"rename invariants failed (exact/similar/mismatched-subtype)"}
 	}
 
 	let wantStats = try parseNumstatZ(try oracle.RunGitOkWith(repoDir, []string{"diff-tree", "-r", "-z", "-M", "--numstat", c1TreeHex, c2TreeHex}, "", pathEnv, 11))
@@ -315,24 +315,24 @@ func verifyFormatDiffs(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 	})
 	let gotStats = try DiffNumstat(gotRen, 16777216)
 	if gotStats.Len() != wantStatsSorted.Len() {
-		return oracle.Mismatch{Reason: "numstat count mismatch"}
+		return oracle.Mismatch{"numstat count mismatch"}
 	}
 	for i in 0..gotStats.Len() {
 		let gs = gotStats[i]
 		let ws = wantStatsSorted[i]
 		if ChangePath(gs.Change) != ws.path {
-			return oracle.Mismatch{Reason: "numstat path mismatch: got \(ChangePath(gs.Change)), want \(ws.path)"}
+			return oracle.Mismatch{"numstat path mismatch: got \(ChangePath(gs.Change)), want \(ws.path)"}
 		}
 		if ws.added == "-" && ws.deleted == "-" {
 			if !gs.Stat.Binary {
-				return oracle.Mismatch{Reason: "expected binary numstat for \(ws.path)"}
+				return oracle.Mismatch{"expected binary numstat for \(ws.path)"}
 			}
 		} else {
 			if gs.Stat.Binary {
-				return oracle.Mismatch{Reason: "unexpected binary numstat for \(ws.path)"}
+				return oracle.Mismatch{"unexpected binary numstat for \(ws.path)"}
 			}
 			if strconv.Itoa(gs.Stat.AddedLines) != ws.added || strconv.Itoa(gs.Stat.DeletedLines) != ws.deleted {
-				return oracle.Mismatch{Reason: "numstat mismatch for \(ws.path): got +\(gs.Stat.AddedLines)/-\(gs.Stat.DeletedLines), want +\(ws.added)/-\(ws.deleted)"}
+				return oracle.Mismatch{"numstat mismatch for \(ws.path): got +\(gs.Stat.AddedLines)/-\(gs.Stat.DeletedLines), want +\(ws.added)/-\(ws.deleted)"}
 			}
 		}
 	}
@@ -349,7 +349,7 @@ func verifyFormatDiffs(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 
 	let idx = try index.Open(fmt, filepath.Join([]string{repoDir, ".git", "index"}))
 	let wantCached = try parseRawDiffZ(try oracle.RunGitOkWith(repoDir, []string{"diff", "--cached", "--raw", "--no-abbrev", "-z", "--no-renames"}, "", pathEnv, 15))
-	let gotCached = try DiffTreeToIndex(fmt, option.Some[oid.OID]{Value: t2}, idx, NoRenameOptions())
+	let gotCached = try DiffTreeToIndex(fmt, option.Some[oid.OID]{t2}, idx, NoRenameOptions())
 	try compareChangesToRaw(fmt, gotCached, wantCached)
 }
 

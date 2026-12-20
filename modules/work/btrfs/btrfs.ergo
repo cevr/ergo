@@ -14,7 +14,7 @@ import strconv
 type Cloner { trees system.Trees } implements work.Cloner
 
 // New is the Cloner over the host tree operations.
-func New(trees system.Trees) Cloner { Cloner{trees: trees} }
+func New(trees system.Trees) Cloner { Cloner{trees} }
 
 // unsupported are the btrfs errors that mean "not here": the source is
 // not a subvolume, or not on btrfs.
@@ -55,7 +55,7 @@ func Place(c Cloner, from string, to string) fails work.NotSameVolume | work.Exi
 // deletes the rest.
 func Discard(c Cloner, root string) fails work.Missing | work.CloneFailed {
 	if !system.Has(c.trees, root) {
-		return work.Missing{Path: root}
+		return work.Missing{root}
 	}
 	let r = system.Invoke(c.trees, "btrfs", "btrfs", []string{"subvolume", "delete", "--", root}, strconv.Quote(root)) catch {
 	case work.CloneFailed:

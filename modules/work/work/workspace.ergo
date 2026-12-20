@@ -161,7 +161,7 @@ func StateName(s State) string {
 func StateNamed(name string) option.Option[State] {
 	for s in States() {
 		if StateName(s) == name {
-			return option.Some[State]{Value: s}
+			return option.Some[State]{s}
 		}
 	}
 	option.None

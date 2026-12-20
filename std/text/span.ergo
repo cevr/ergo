@@ -41,7 +41,7 @@ law CutOfWholeIsTheText(s string) { In(s, Whole(s)) && Cut(s, Whole(s)) == s && 
 // Get is the piece of s that sp names, or None when sp is not In s.
 func Get(s string, sp Span) option.Option[string] {
 	if In(s, sp) {
-		option.Some[string]{Value: Cut(s, sp)}
+		option.Some[string]{Cut(s, sp)}
 	} else {
 		option.None
 	}
@@ -77,7 +77,7 @@ func Sub(s string, sp Span, from int, to int) option.Option[Span] {
 	if !In(s, sp) || from < 0 || from > to || to > Width(sp) {
 		return option.None
 	}
-	option.Some[Span]{Value: Span{Start: sp.Start + from, End: sp.Start + to}}
+	option.Some[Span]{Span{Start: sp.Start + from, End: sp.Start + to}}
 }
 
 // SubThenCutIsCutThenSlice: a sub-span is In the text and reads what a
@@ -102,7 +102,7 @@ func Equal(s string, sp Span, lit string) bool { In(s, sp) && Cut(s, sp) == lit 
 // EqualAgreesWithCut: Equal is whether Get reads lit.
 law EqualAgreesWithCut(s string, a int, b int, lit string) {
 	let sp = spanNear(s, a, b)
-	Equal(s, sp, lit) == (Get(s, sp) == option.Some[string]{Value: lit}) && (!In(s, sp) || Equal(s, sp, Cut(s, sp)))
+	Equal(s, sp, lit) == (Get(s, sp) == option.Some[string]{lit}) && (!In(s, sp) || Equal(s, sp, Cut(s, sp)))
 }
 
 // Find is the span of the first sub inside the piece sp names, or None
@@ -115,7 +115,7 @@ func Find(s string, sp Span, sub string) option.Option[Span] {
 	if i < 0 {
 		return option.None
 	}
-	option.Some[Span]{Value: Span{Start: sp.Start + i, End: sp.Start + i + sub.Len()}}
+	option.Some[Span]{Span{Start: sp.Start + i, End: sp.Start + i + sub.Len()}}
 }
 
 // FindIsTheFirstInside: Find's span is In the text, inside the searched
@@ -217,7 +217,7 @@ law ModelAgrees(raw string, seed int, count int) {
 		let to = from + (x/512)%(w.Len()-from+1)
 		match (x / 2) % 4 {
 		case 0:
-			if Cut(s, sp) != w || Get(s, sp) != (option.Some[string]{Value: w}) {
+			if Cut(s, sp) != w || Get(s, sp) != (option.Some[string]{w}) {
 				return false
 			}
 		case 1:
@@ -262,7 +262,7 @@ func Collect(src string, at []Span) option.Option[Spans] {
 			return option.None
 		}
 	}
-	option.Some[Spans]{Value: Spans{src: src, at: at}}
+	option.Some[Spans]{Spans{src: src, at: at}}
 }
 
 // CollectRefusesPastTheEnd: a span that ends one byte past its text is not

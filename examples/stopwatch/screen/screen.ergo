@@ -24,7 +24,7 @@ func Screen(f mut ui.Frame[watch.Signal], w watch.Watch) {
 }
 
 func button(f mut ui.Frame[watch.Signal], label string, b watch.Button) {
-	ui.Pressable(f, label, watch.Clicked{Button: b}) {
+	ui.Pressable(f, label, watch.Clicked{b}) {
 		ui.Text(f, label)
 	}
 }

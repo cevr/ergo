@@ -34,17 +34,17 @@ type callTarget { authority string, path string }
 // other text that is not http://host:port/path is Transport too.
 func parseCallURL(url string) callTarget fails Transport {
 	if strings.HasPrefix(url, "https://") {
-		fail Transport{Reason: "TLS is not on the native route (docs/specs/crypto-tls.md)"}
+		fail Transport{"TLS is not on the native route (docs/specs/crypto-tls.md)"}
 	}
 	if !strings.HasPrefix(url, "http://") {
-		fail Transport{Reason: "a call URL is not http://host:port/path: " + url}
+		fail Transport{"a call URL is not http://host:port/path: " + url}
 	}
 	let rest = url.Slice(7, url.Len())
 	let slash = strings.IndexByte(rest, byte('/'))
 	let authority = if slash < 0 { rest } else { rest.Slice(0, slash) }
 	let rawPath = if slash < 0 { "" } else { rest.Slice(slash, rest.Len()) }
 	if !validCallAuthority(authority) {
-		fail Transport{Reason: "a call URL is not http://host:port/path: " + url}
+		fail Transport{"a call URL is not http://host:port/path: " + url}
 	}
 	let path = strings.TrimSuffix(rawPath, "/") + "/"
 	callTarget{authority: authority, path: path}
@@ -79,26 +79,26 @@ func callVia(h net.Host, id string, url string, header []http.Field, tag string,
 	let target = try parseCallURL(url)
 	let conn = net.Dial(h, target.authority) catch {
 	case net.DialFailed as f:
-		fail Transport{Reason: f.Reason}
+		fail Transport{f.Reason}
 	case net.Denied as d:
-		fail Transport{Reason: "the host does not grant " + d.Addr}
+		fail Transport{"the host does not grant " + d.Addr}
 	}
 	let body = requestBody(id, tag, payload)
 	let request = "POST " + target.path + " HTTP/1.1\r\n" + "Host: " + target.authority + "\r\n" + "Content-Type: application/json\r\n" + "Content-Length: " + strconv.Itoa(body.Len()) + "\r\n" + "Connection: close\r\n" + headerLines(header) + "\r\n" + body
 	conn.Write(request) catch {
 	case net.Failed as f:
-		fail Transport{Reason: f.Reason}
+		fail Transport{f.Reason}
 	}
 	let read = func() string fails Transport {
 		conn.Read() catch {
 		case net.Failed as f:
-			fail Transport{Reason: f.Reason}
+			fail Transport{f.Reason}
 		}
 	}
 	let mut r = callWire{buf: "", done: false}
 	let response = try readCallResponse(&r, read)
 	if response.status != 200 {
-		fail Transport{Reason: "status " + response.statusText + ": " + strings.TrimSpace(response.body)}
+		fail Transport{"status " + response.statusText + ": " + strings.TrimSpace(response.body)}
 	}
 	try readExitBody(id, response.status, response.contentType, response.body)
 }
@@ -189,29 +189,29 @@ type callResponse { status int, statusText string, contentType string, body stri
 func readCallResponse(r mut callWire, read func() string fails Transport) callResponse fails Transport {
 	let (statusLine, ok) = try callLine(r, read)
 	if !ok {
-		fail Transport{Reason: "malformed response: no status line"}
+		fail Transport{"malformed response: no status line"}
 	}
 	let parts = strings.SplitN(statusLine, " ", 3)
 	if parts.Len() < 2 || !isCallHTTPVersion(parts[0]) || parts[1].Len() != 3 {
-		fail Transport{Reason: "malformed response: status line"}
+		fail Transport{"malformed response: status line"}
 	}
 	let status = strconv.Atoi(parts[1]) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		fail Transport{Reason: "malformed response: status code"}
+		fail Transport{"malformed response: status code"}
 	}
 	let statusText = if parts.Len() >= 3 && parts[2] != "" { parts[1] + " " + parts[2] } else { parts[1] }
 	let mut fields = []http.Field{}
 	for {
 		let (line, lineOk) = try callLine(r, read)
 		if !lineOk {
-			fail Transport{Reason: "malformed response: the head ended"}
+			fail Transport{"malformed response: the head ended"}
 		}
 		if line == "" {
 			break
 		}
 		let colon = strings.IndexByte(line, byte(':'))
 		if colon <= 0 {
-			fail Transport{Reason: "malformed response: header line"}
+			fail Transport{"malformed response: header line"}
 		}
 		let name = line.Slice(0, colon)
 		let value = strings.TrimSpace(line.Slice(colon+1, line.Len()))
@@ -246,14 +246,14 @@ func readCallBody(r mut callWire, read func() string fails Transport, fields []h
 	case option.Some as cl:
 		let n = strconv.Atoi(strings.TrimSpace(cl.Value)) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			fail Transport{Reason: "malformed response: Content-Length"}
+			fail Transport{"malformed response: Content-Length"}
 		}
 		if n < 0 {
-			fail Transport{Reason: "malformed response: Content-Length"}
+			fail Transport{"malformed response: Content-Length"}
 		}
 		let (text, whole) = try callTake(r, read, n)
 		if !whole {
-			fail Transport{Reason: "malformed response: the body ended before its Content-Length"}
+			fail Transport{"malformed response: the body ended before its Content-Length"}
 		}
 		text
 	case option.None:
@@ -277,19 +277,19 @@ func readCallChunked(r mut callWire, read func() string fails Transport) string 
 	for {
 		let (line, ok) = try callLine(r, read)
 		if !ok {
-			fail Transport{Reason: "malformed response: the chunked body ended before a chunk size"}
+			fail Transport{"malformed response: the chunked body ended before a chunk size"}
 		}
 		let size = match callChunkLength(line) {
 		case option.Some as s:
 			s.Value
 		case option.None:
-			fail Transport{Reason: "malformed response: chunk size"}
+			fail Transport{"malformed response: chunk size"}
 		}
 		if size == 0 {
 			for {
 				let (trailer, trailerOk) = try callLine(r, read)
 				if !trailerOk {
-					fail Transport{Reason: "malformed response: the chunked body ended before its trailer section"}
+					fail Transport{"malformed response: the chunked body ended before its trailer section"}
 				}
 				if trailer == "" {
 					return b.String()
@@ -298,12 +298,12 @@ func readCallChunked(r mut callWire, read func() string fails Transport) string 
 		}
 		let (data, whole) = try callTake(r, read, size)
 		if !whole {
-			fail Transport{Reason: "malformed response: the chunked body ended inside a chunk"}
+			fail Transport{"malformed response: the chunked body ended inside a chunk"}
 		}
 		b.WriteString(data)
 		let (crlf, lfOk) = try callLine(r, read)
 		if !lfOk || crlf != "" {
-			fail Transport{Reason: "malformed response: a chunk is not followed by CRLF"}
+			fail Transport{"malformed response: a chunk is not followed by CRLF"}
 		}
 	}
 }
@@ -473,7 +473,7 @@ func callAnswer(r http.Request, val int, scenario int, expected string) http.Res
 	}
 	try Answer(request, "/rpc", func(tag string, payload string) string fails Failed {
 		if tag == "Fail" {
-			fail Failed{Text: "{\"_tag\":\"Nope\",\"n\":" + strconv.Itoa(val) + "}"}
+			fail Failed{"{\"_tag\":\"Nope\",\"n\":" + strconv.Itoa(val) + "}"}
 		}
 		payload
 	})

@@ -47,7 +47,7 @@ law PercentilesKeepTheirOrder(xs []int, ps []int) {
 		return false
 	}
 	for i, p in ps {
-		if qs[i].P != p || Percentile(sample, p) != (option.Some{Value: qs[i].Value}) {
+		if qs[i].P != p || Percentile(sample, p) != (option.Some{qs[i].Value}) {
 			return false
 		}
 	}
@@ -67,7 +67,7 @@ func Percentile(sample slices.Ascending[int], p int) option.Option[int] {
 	if qs.Len() == 0 {
 		return option.None
 	}
-	option.Some{Value: qs[0].Value}
+	option.Some{qs[0].Value}
 }
 
 // PercentileIsASampleValue: a percentile of a sample is one of its
@@ -107,7 +107,7 @@ law PercentileCovers(xs []int, p int) {
 					at += 1
 				}
 			}
-			if at*100 < pc*xs.Len() || (pc == 100 && slices.Max(xs) != option.Some{Value: v.Value}) {
+			if at*100 < pc*xs.Len() || (pc == 100 && slices.Max(xs) != option.Some{v.Value}) {
 				return false
 			}
 		case option.None:
@@ -129,5 +129,5 @@ func Mean(xs []int) option.Option[int] {
 	for x in xs {
 		sum += x
 	}
-	option.Some{Value: sum / xs.Len()}
+	option.Some{sum / xs.Len()}
 }

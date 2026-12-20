@@ -26,7 +26,7 @@ func dueOfTimer(id string) option.Option[int64] {
 	case strconv.Malformed, strconv.OutOfRange:
 		return option.None
 	}
-	option.Some[int64]{Value: n}
+	option.Some[int64]{n}
 }
 
 // ArmTimer records a timer handle in store that wakes the worker at dueMs for what; arming one twice records it once.
@@ -37,9 +37,9 @@ func ArmTimer(store memory.Store, what string, dueMs int64, atMs int64) fails un
 
 // openTimers are the worker's open timer handles in store, each with its due time.
 func openTimers(store memory.Store) [](string, int64) fails unitrun.UnitFailed {
-	let view = store.GetHandleView(memory.HandleFilter{Session: option.None, Owner: option.Some[handle.OwnerID]{Value: worker()}, OpenOnly: true}) catch {
+	let view = store.GetHandleView(memory.HandleFilter{Session: option.None, Owner: option.Some[handle.OwnerID]{worker()}, OpenOnly: true}) catch {
 	case memory.StoreFailed as f:
-		return unitrun.UnitFailed{Reason: f.Reason}
+		return unitrun.UnitFailed{f.Reason}
 	}
 	let mut out = [](string, int64){}
 	for _, h in view.Handles {
@@ -63,9 +63,9 @@ func NextDue(store memory.Store) option.Option[int64] fails unitrun.UnitFailed {
 		let (_, due) = t
 		first = match first {
 		case option.Some[int64] as f:
-			if due < f.Value { option.Some[int64]{Value: due} } else { first }
+			if due < f.Value { option.Some[int64]{due} } else { first }
 		case option.None:
-			option.Some[int64]{Value: due}
+			option.Some[int64]{due}
 		}
 	}
 	first
@@ -147,7 +147,7 @@ law ATimerRingsAtItsDue(seed int) {
 			armedAfterRing = (NextDue(store) catch {
 			case unitrun.UnitFailed:
 				option.None
-			}) == option.Some[int64]{Value: start + int64(d)}
+			}) == option.Some[int64]{start + int64(d)}
 		}
 		let t = task.Go() {
 			WaitWake(bell, store, now) catch {
@@ -163,7 +163,7 @@ law ATimerRingsAtItsDue(seed int) {
 		m.Advance(1ms)
 		t.Wait()
 	}
-	let rang = woke.Poll() == option.Some[int]{Value: 2}
+	let rang = woke.Poll() == option.Some[int]{2}
 	let left = NextDue(store) catch {
 	case unitrun.UnitFailed:
 		return false

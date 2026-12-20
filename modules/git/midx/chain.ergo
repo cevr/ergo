@@ -12,7 +12,7 @@ import github.com/cevr/ergo/modules/git/packidx
 // chain order, and resolving every entry's global PackID and PackName.
 func BuildChain(format oid.Format, packDir string, rawLayers []MIDX) Chain fails BadChain | BadPackID | StaleManifest {
 	if rawLayers.Len() == 0 {
-		return BadChain{Reason: "MIDX chain contains no layers"}
+		return BadChain{"MIDX chain contains no layers"}
 	}
 	let mut allPacks = []string{}
 	let mut seenPacks = Map[string, bool]{}
@@ -21,10 +21,10 @@ func BuildChain(format oid.Format, packDir string, rawLayers []MIDX) Chain fails
 	for layerIdx in 0..rawLayers.Len() {
 		let layer = rawLayers[layerIdx]
 		if !oid.SameFormat(format, layer.format) {
-			return BadChain{Reason: "MIDX layer format does not match chain format"}
+			return BadChain{"MIDX layer format does not match chain format"}
 		}
 		if layer.baseCount != 0 && layer.baseCount != layerIdx {
-			return BadChain{Reason: "MIDX layer base count does not match chain depth"}
+			return BadChain{"MIDX layer base count does not match chain depth"}
 		}
 		let basePackOffset = allPacks.Len()
 		for p in layer.packNames {
@@ -136,18 +136,18 @@ func openChainDir(format oid.Format, packDir string, chainDir string) option.Opt
 		}
 	}
 	if hashes.Len() == 0 {
-		return BadChain{Reason: "multi-pack-index-chain file is empty"}
+		return BadChain{"multi-pack-index-chain file is empty"}
 	}
 	let mut layers = slices.WithCapacity[MIDX](hashes.Len())
 	for hexHash in hashes {
 		let wantSum = oid.ParseHex(format, hexHash) catch {
 		case oid.BadHex, oid.WrongLength:
-			return BadChain{Reason: "invalid checksum line in multi-pack-index-chain: " + hexHash}
+			return BadChain{"invalid checksum line in multi-pack-index-chain: " + hexHash}
 		}
 		let layerPath = filepath.Join([]string{chainDir, "multi-pack-index-" + hexHash + ".midx"})
 		let layerRaw = fs.Files.ReadFile(layerPath) catch {
 		case fs.NotFound:
-			return BadChain{Reason: "missing chained MIDX layer: " + layerPath}
+			return BadChain{"missing chained MIDX layer: " + layerPath}
 		case fs.Denied as e:
 			return IOFailed{Op: "read-midx-layer", Detail: e.Path}
 		case fs.Failed as e:
@@ -164,7 +164,7 @@ func openChainDir(format oid.Format, packDir string, chainDir string) option.Opt
 	}
 	let chain = try BuildChain(format, packDir, layers)
 	try validatePackManifest(format, packDir, chain.packNames)
-	option.Some[Chain]{Value: chain}
+	option.Some[Chain]{chain}
 }
 
 // OpenDir opens and validates either a standalone multi-pack-index or a chained
@@ -236,7 +236,7 @@ func LookupChain(c Chain, id oid.OID) option.Option[Location] {
 		let idx = n - 1 - step
 		match c.layers[idx].Lookup(id) {
 		case option.Some[Location] as loc:
-			return option.Some[Location]{Value: loc.Value}
+			return option.Some[Location]{loc.Value}
 		case option.None:
 		}
 	}
@@ -248,7 +248,7 @@ func LookupChain(c Chain, id oid.OID) option.Option[Location] {
 func ReadViaMIDX(odb pack.ODB, c Chain, id oid.OID, maxBytes int) pack.Object fails pack.Missing | pack.Corrupt | pack.MismatchedPair | pack.Collision | pack.LimitExceeded | pack.DepthExceeded | pack.IOFailed needs fs.Files {
 	let loc = match LookupChain(c, id) {
 	case option.None:
-		return pack.Missing{OID: id}
+		return pack.Missing{id}
 	case option.Some[Location] as l:
 		l.Value
 	}

@@ -38,16 +38,16 @@ func Href(_ routes, r route) ui.URL {
 func Parse(_ routes, u ui.URL) option.Option[route] {
 	let s = ui.Segments(u)
 	if s.Len() == 0 {
-		return option.Some[route]{Value: home}
+		return option.Some[route]{home}
 	}
 	if s.Len() == 1 && s[0] == "about" {
-		return option.Some[route]{Value: about}
+		return option.Some[route]{about}
 	}
 	if s.Len() == 1 && s[0] == "notes" {
-		return option.Some[route]{Value: note{Slug: ""}}
+		return option.Some[route]{note{""}}
 	}
 	if s.Len() == 2 && s[0] == "notes" {
-		return option.Some[route]{Value: note{Slug: s[1]}}
+		return option.Some[route]{note{s[1]}}
 	}
 	option.None
 }
@@ -59,7 +59,7 @@ func load(r route) string fails missing needs fs.Files {
 	case note as n:
 		fs.Files.ReadFile("note-" + strings.ReplaceAll(n.Slug, "/", ":")) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
-			return missing{Slug: n.Slug}
+			return missing{n.Slug}
 		}
 	case about:
 		"about"
@@ -67,7 +67,7 @@ func load(r route) string fails missing needs fs.Files {
 }
 
 func view(text string) html.Node {
-	html.Doc(html.Body([]html.Child{html.A([]html.Child{html.Href(web.To(routes, note{Slug: "a b/c"})), html.Text(text)})}))
+	html.Doc(html.Body([]html.Child{html.A([]html.Child{html.Href(web.To(routes, note{"a b/c"})), html.Text(text)})}))
 }
 
 func site() web.Site[route, string, missing, fs.Files] {

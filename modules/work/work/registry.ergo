@@ -156,7 +156,7 @@ func Find(name string) option.Option[Workspace] fails Unkept needs Registry {
 	let all = try Registry.All()
 	for w in all {
 		if w.Name == name {
-			return option.Some[Workspace]{Value: w}
+			return option.Some[Workspace]{w}
 		}
 	}
 	option.None

@@ -10,7 +10,7 @@ import fstest
 type Full { disk fstest.Memory } implements fs.Writes
 
 // FullOf is the Full disk over m: m's reads, and no room to write.
-func FullOf(m fstest.Memory) Full { Full{disk: m} }
+func FullOf(m fstest.Memory) Full { Full{m} }
 
 // NewFull is a Full disk over a new, empty memory. ergo test builds each
 // provider of the fs.Writes laws with it: a full disk keeps them.
@@ -87,7 +87,7 @@ func Mkdir(f Full, path string, _ fs.Mode) fails fs.NotFound | fs.Denied | fs.Fa
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return noSpace(path)
 	}
-	fs.Exists{Path: path}
+	fs.Exists{path}
 }
 
 // noSpace is the host's failure of a write to a full disk.

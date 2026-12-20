@@ -313,19 +313,19 @@ func collectDocGroup(p syntax.Parsed, id dense.ID[syntax.Node], docs mut []bool)
 func bodySpanNode(p syntax.Parsed, id dense.ID[syntax.Node], k uint8, bodies mut []Span32) {
 	if k == syntax.KFuncDecl {
 		match dense.Unpack(syntax.FuncDeclOf(p.Tree, id).Body) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			*bodies = (*bodies).Append(Span32{Start: uint32(syntax.NodePos(p, b)), End: uint32(syntax.NodeEnd(p, b))})
 		case option.None:
 		}
 	} else if k == syntax.KTestDecl {
 		match dense.Unpack(syntax.TestDeclOf(p.Tree, id).Body) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			*bodies = (*bodies).Append(Span32{Start: uint32(syntax.NodePos(p, b)), End: uint32(syntax.NodeEnd(p, b))})
 		case option.None:
 		}
 	} else if k == syntax.KLawDecl {
 		match dense.Unpack(syntax.LawDeclOf(p.Tree, id).Body) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			*bodies = (*bodies).Append(Span32{Start: uint32(syntax.NodePos(p, b)), End: uint32(syntax.NodeEnd(p, b))})
 		case option.None:
 		}
@@ -378,7 +378,7 @@ func hasDerivedRefinementLaw(p syntax.Parsed, declNodes []uint32) bool {
 			continue
 		}
 		let isRecordOrIface = match dense.Unpack(td.Spec) {
-		case option.Some{Value: sp}:
+		case option.Some{sp}:
 			let sk = syntax.KindOf(t, sp)
 			sk == syntax.KStructType || sk == syntax.KInterfaceType || sk == syntax.KMachineType
 		case option.None:
@@ -437,7 +437,7 @@ func checkLawTestFile(p syntax.Parsed, declNodes []uint32) bool {
 				return false
 			}
 			match dense.Unpack(vs.Value) {
-			case option.Some{Value: val}:
+			case option.Some{val}:
 				addHelper(&helpers, name, uint32(dense.Index(val)))
 			case option.None:
 				return false
@@ -492,7 +492,7 @@ func checkLawTestFile(p syntax.Parsed, declNodes []uint32) bool {
 		let k = queue[queue.Len()-1]
 		queue = queue[:queue.Len()-1]
 		match helpers.Get(k) {
-		case option.Some{Value: nodes}:
+		case option.Some{nodes}:
 			let mut nextUsed = Map[string, bool]{}
 			for vn in nodes {
 				collectContextLets(p, vn, &nextUsed)
@@ -520,7 +520,7 @@ func checkLawTestFile(p syntax.Parsed, declNodes []uint32) bool {
 
 func addHelper(helpers mut Map[string, []uint32], name string, node uint32) {
 	let prev = match (*helpers).Get(name) {
-	case option.Some{Value: ns}:
+	case option.Some{ns}:
 		ns
 	case option.None:
 		[]uint32{}
@@ -533,7 +533,7 @@ func addHelper(helpers mut Map[string, []uint32], name string, node uint32) {
 func helperOwnerOf(p syntax.Parsed, fd syntax.FuncDecl) string {
 	let t = p.Tree
 	let list = match dense.Unpack(fd.Recv) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		r
 	case option.None:
 		syntax.FuncTypeOf(t, fd.Type).Params
@@ -543,7 +543,7 @@ func helperOwnerOf(p syntax.Parsed, fd syntax.FuncDecl) string {
 		return ""
 	}
 	match dense.Unpack(syntax.FieldOf(t, syntax.Item(t, fl.List, 0)).Type) {
-	case option.Some{Value: ty}:
+	case option.Some{ty}:
 		let mut x = ty
 		if syntax.KindOf(t, x) == syntax.KStarExpr {
 			x = syntax.StarExprOf(t, x).X

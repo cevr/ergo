@@ -47,14 +47,14 @@ func skipZero(src []byte, from int) int fails Truncated {
 		p = p + 1
 	}
 	if p >= src.Len() {
-		return Truncated{Offset: src.Len()}
+		return Truncated{src.Len()}
 	}
 	p + 1
 }
 
 func gzipBody(src []byte, start int) int fails BadGzip | Truncated {
 	if src.Len()-start < 10 {
-		return Truncated{Offset: src.Len()}
+		return Truncated{src.Len()}
 	}
 	if src[start] != byte(31) || src[start+1] != byte(139) {
 		return BadGzip{Offset: start, Reason: "not a gzip member"}
@@ -69,12 +69,12 @@ func gzipBody(src []byte, start int) int fails BadGzip | Truncated {
 	let mut p = start + 10
 	if flg&gzipExtra != 0 {
 		if p+2 > src.Len() {
-			return Truncated{Offset: src.Len()}
+			return Truncated{src.Len()}
 		}
 		let xlen = int(src[p]) | (int(src[p+1]) << 8)
 		p = p + 2 + xlen
 		if p > src.Len() {
-			return Truncated{Offset: src.Len()}
+			return Truncated{src.Len()}
 		}
 	}
 	if flg&gzipName != 0 {
@@ -85,7 +85,7 @@ func gzipBody(src []byte, start int) int fails BadGzip | Truncated {
 	}
 	if flg&gzipHeaderCRC != 0 {
 		if p+2 > src.Len() {
-			return Truncated{Offset: src.Len()}
+			return Truncated{src.Len()}
 		}
 		let want = int(src[p]) | (int(src[p+1]) << 8)
 		let got = int(crc32.ChecksumBytes(src[start:p]) & uint32(65535))
@@ -104,7 +104,7 @@ func gzipBody(src []byte, start int) int fails BadGzip | Truncated {
 // BadGzip.
 func Gunzip(src []byte, maxBytes int) []byte fails BadGzip | BadBlock | BadDistance | BadHuffman | BadChecksum | Truncated | LimitExceeded {
 	if maxBytes < 0 {
-		return LimitExceeded{Limit: maxBytes}
+		return LimitExceeded{maxBytes}
 	}
 	let mut out = []byte{}
 	let mut start = 0
@@ -114,9 +114,9 @@ func Gunzip(src []byte, maxBytes int) []byte fails BadGzip | BadBlock | BadDista
 		let body = try gzipBody(src, start)
 		let raw = InflateRawPrefix(src[body:], maxBytes-out.Len()) catch {
 		case LimitExceeded:
-			return LimitExceeded{Limit: maxBytes}
+			return LimitExceeded{maxBytes}
 		case Truncated:
-			return Truncated{Offset: src.Len()}
+			return Truncated{src.Len()}
 		case BadBlock as e:
 			return e
 		case BadDistance as e:
@@ -126,7 +126,7 @@ func Gunzip(src []byte, maxBytes int) []byte fails BadGzip | BadBlock | BadDista
 		}
 		let end = body + raw.Consumed
 		if end+8 > src.Len() {
-			return Truncated{Offset: src.Len()}
+			return Truncated{src.Len()}
 		}
 		let actual = crc32.ChecksumBytes(raw.Data)
 		let expected = readLE32(src, end)

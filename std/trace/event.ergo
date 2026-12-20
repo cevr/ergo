@@ -36,22 +36,22 @@ type Field {
 }
 
 // Str constructs a string Field.
-func Str(key string, value string) Field { Field{Key: key, Value: StrVal{Value: value}} }
+func Str(key string, value string) Field { Field{Key: key, Value: StrVal{value}} }
 
 // Int constructs an integer Field.
-func Int(key string, value int) Field { Field{Key: key, Value: IntVal{Value: value}} }
+func Int(key string, value int) Field { Field{Key: key, Value: IntVal{value}} }
 
 // Bool constructs a boolean Field.
-func Bool(key string, value bool) Field { Field{Key: key, Value: BoolVal{Value: value}} }
+func Bool(key string, value bool) Field { Field{Key: key, Value: BoolVal{value}} }
 
 // Dur constructs a duration Field.
-func Dur(key string, value duration) Field { Field{Key: key, Value: DurVal{Value: value}} }
+func Dur(key string, value duration) Field { Field{Key: key, Value: DurVal{value}} }
 
 // Float constructs a float64 Field.
-func Float(key string, value float64) Field { Field{Key: key, Value: FloatVal{Value: value}} }
+func Float(key string, value float64) Field { Field{Key: key, Value: FloatVal{value}} }
 
 // Group constructs a nested structured object Field.
-func Group(key string, fields []Field) Field { Field{Key: key, Value: GroupVal{Fields: fields}} }
+func Group(key string, fields []Field) Field { Field{Key: key, Value: GroupVal{fields}} }
 
 // Redacted constructs a redacted Field whose raw secret is never stored.
 func Redacted(key string) Field { Field{Key: key, Value: RedactedVal} }
@@ -83,7 +83,7 @@ law RedactedTextIsCanonicalMarker(key string) {
 	}
 	let raw = EncodeJSON(ev)
 	always RedactedText() == "[REDACTED]"
-	always FieldText(ev, k) == option.Some[string]{Value: "[REDACTED]"}
+	always FieldText(ev, k) == option.Some[string]{"[REDACTED]"}
 	always strings.Contains(raw, "\"[REDACTED]\"")
 	true
 }
@@ -181,7 +181,7 @@ func formatFieldValueText(v FieldValue) string {
 func FieldText(e WideEvent, key string) option.Option[string] {
 	for f in e.Fields {
 		if f.Key == key {
-			return option.Some[string]{Value: formatFieldValueText(f.Value)}
+			return option.Some[string]{formatFieldValueText(f.Value)}
 		}
 	}
 	option.None
@@ -412,7 +412,7 @@ law RedactedFieldsNeverSerializeRawSecret(key string, secret string) {
 	}
 	let raw = EncodeJSON(ev)
 	always strings.Contains(raw, RedactedText())
-	always FieldText(ev, k) == option.Some[string]{Value: RedactedText()}
+	always FieldText(ev, k) == option.Some[string]{RedactedText()}
 	if secret.Len() >= 8 && !strings.Contains(raw, secret) {
 		always !strings.Contains(raw, secret)
 	}

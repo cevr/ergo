@@ -20,14 +20,14 @@ type state { objects Map[objstore.Key, entry], writes int }
 type Store { state sync.Ref[state] } implements objstore.Store
 
 // New is an empty store.
-func New() Store { Store{state: sync.NewRef(state{objects: Map[objstore.Key, entry]{}, writes: 0})} }
+func New() Store { Store{sync.NewRef(state{objects: Map[objstore.Key, entry]{}, writes: 0})} }
 
 func Get(s Store, key objstore.Key, r objstore.Range) objstore.Object fails objstore.NotFound | objstore.Unavailable {
 	match s.state.Get().objects.Get(key) {
 	case option.Some{e}:
 		objstore.Object{Bytes: objstore.Cut(e.Bytes, r), Tag: e.Tag}
 	case option.None:
-		objstore.NotFound{Key: key}
+		objstore.NotFound{key}
 	}
 }
 
@@ -43,7 +43,7 @@ func CreateIfAbsent(s Store, key objstore.Key, bytes string) objstore.Tag fails 
 	case option.Some{t}:
 		t
 	case option.None:
-		objstore.Exists{Key: key}
+		objstore.Exists{key}
 	}
 }
 
@@ -64,7 +64,7 @@ func PutIfMatch(s Store, key objstore.Key, bytes string, tag objstore.Tag) objst
 	case option.Some{t}:
 		t
 	case option.None:
-		objstore.Stale{Key: key}
+		objstore.Stale{key}
 	}
 }
 

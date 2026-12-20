@@ -53,7 +53,7 @@ func parseRule(s string) rule {
 	}
 	let std = Offset{Seconds: -stdOff, DST: false, Abbreviation: stdName}
 	if b == s.Len() || s[b] == ',' {
-		return always{Offset: std}
+		return always{std}
 	}
 	let dstName, c = ruleName(s, b)
 	if c < 0 {
@@ -170,7 +170,7 @@ func ruleOffset(s string, i int) (int, int) {
 // ruleWhen reads a change of s from i: Jn, n or Mm.w.d, then /time (2:00
 // when absent). It gives the change and the index after it, or -1.
 func ruleWhen(s string, i int) (when, int) {
-	let none = when{On: ordinal{Day: 0}, Time: 0}
+	let none = when{On: ordinal{0}, Time: 0}
 	if i >= s.Len() {
 		return (none, -1)
 	}
@@ -181,7 +181,7 @@ func ruleWhen(s string, i int) (when, int) {
 		if a < 0 {
 			return (none, -1)
 		}
-		on = julian{Day: n}
+		on = julian{n}
 		j = a
 	} else if s[i] == 'M' {
 		let m, a = ruleNumber(s, i+1, 1, 12)
@@ -203,7 +203,7 @@ func ruleWhen(s string, i int) (when, int) {
 		if a < 0 {
 			return (none, -1)
 		}
-		on = ordinal{Day: n}
+		on = ordinal{n}
 		j = a
 	}
 	if j == s.Len() || s[j] != '/' {

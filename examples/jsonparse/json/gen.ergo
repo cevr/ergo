@@ -22,23 +22,23 @@ func GenValue(depth int) Value needs rand.Random {
 	case 0:
 		Null
 	case 1:
-		Bool{B: rand.Random.IntN(2) == 0}
+		Bool{rand.Random.IntN(2) == 0}
 	case 2:
-		Number{Text: draw(Numerals)}
+		Number{draw(Numerals)}
 	case 3, 4:
-		Str{S: draw(Texts)}
+		Str{draw(Texts)}
 	case 5:
 		let mut items = []Value{}
 		for _ in 0..rand.Random.IntN(4) {
 			items = items.Append(GenValue(depth - 1))
 		}
-		Array{Items: items}
+		Array{items}
 	case _:
 		let mut members = []Member{}
 		for _ in 0..rand.Random.IntN(4) {
 			members = members.Append(Member{Key: draw(Texts), Val: GenValue(depth - 1)})
 		}
-		Object{Members: members}
+		Object{members}
 	}
 }
 

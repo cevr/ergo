@@ -52,7 +52,7 @@ func ParsePlanLines(repo string, run string, defaultActor string, defaultAt stri
 			let summary = truncateText(rest, 280)
 			match headOpt {
 			case option.Some[string] as h:
-				mainHead = option.Some[string]{Value: h.Value}
+				mainHead = option.Some[string]{h.Value}
 				if lnum > 0 {
 					let l = Landing{
 						Repo:          repo,
@@ -86,7 +86,7 @@ func ParsePlanLines(repo string, run string, defaultActor string, defaultAt stri
 				Summary:   summary,
 				Actor:     "orchestrator",
 				CreatedAt: evTS,
-				SourceKey: option.Some[string]{Value: lineSourceKey("main-moved", evTS, line)},
+				SourceKey: option.Some[string]{lineSourceKey("main-moved", evTS, line)},
 			})
 			continue
 		}
@@ -110,7 +110,7 @@ func ParsePlanLines(repo string, run string, defaultActor string, defaultAt stri
 				Summary:   dec.Title,
 				Actor:     dec.Actor,
 				CreatedAt: dec.CreatedAt,
-				SourceKey: option.Some[string]{Value: lineSourceKey("decision", dec.CreatedAt, line)},
+				SourceKey: option.Some[string]{lineSourceKey("decision", dec.CreatedAt, line)},
 			})
 			continue
 		}
@@ -125,7 +125,7 @@ func ParsePlanLines(repo string, run string, defaultActor string, defaultAt stri
 				Summary:   truncateText(rest, 280),
 				Actor:     "orchestrator",
 				CreatedAt: ts,
-				SourceKey: option.Some[string]{Value: lineSourceKey("dispatched", ts, line)},
+				SourceKey: option.Some[string]{lineSourceKey("dispatched", ts, line)},
 			})
 			continue
 		}
@@ -140,7 +140,7 @@ func ParsePlanLines(repo string, run string, defaultActor string, defaultAt stri
 				Summary:   truncateText(rest, 280),
 				Actor:     "worker",
 				CreatedAt: ts,
-				SourceKey: option.Some[string]{Value: lineSourceKey("hand-back", ts, line)},
+				SourceKey: option.Some[string]{lineSourceKey("hand-back", ts, line)},
 			})
 			continue
 		}
@@ -154,7 +154,7 @@ func ParsePlanLines(repo string, run string, defaultActor string, defaultAt stri
 				Summary:   truncateText(rest, 280),
 				Actor:     "orchestrator",
 				CreatedAt: ts,
-				SourceKey: option.Some[string]{Value: lineSourceKey("landing-start", ts, line)},
+				SourceKey: option.Some[string]{lineSourceKey("landing-start", ts, line)},
 			})
 			continue
 		}
@@ -170,7 +170,7 @@ func ParsePlanLines(repo string, run string, defaultActor string, defaultAt stri
 					Summary:   truncateText(rest, 280),
 					Actor:     defaultActor,
 					CreatedAt: ts,
-					SourceKey: option.Some[string]{Value: lineSourceKey(kind, ts, line)},
+					SourceKey: option.Some[string]{lineSourceKey(kind, ts, line)},
 				})
 			}
 		}
@@ -321,7 +321,7 @@ func parseMainMoved(rest string, fallbackTS string, pendingLanding int) (option.
 		if fs.Len() > 0 {
 			let cand = cleanToken(fs[0])
 			if isCommitToken(cand) {
-				headOpt = option.Some[string]{Value: cand}
+				headOpt = option.Some[string]{cand}
 			}
 		}
 	}
@@ -333,7 +333,7 @@ func parseMainMoved(rest string, fallbackTS string, pendingLanding int) (option.
 			if fs.Len() > 0 {
 				let cand = cleanToken(fs[0])
 				if isCommitToken(cand) {
-					headOpt = option.Some[string]{Value: cand}
+					headOpt = option.Some[string]{cand}
 				}
 			}
 		}
@@ -342,7 +342,7 @@ func parseMainMoved(rest string, fallbackTS string, pendingLanding int) (option.
 		for _, tok in strings.Fields(headerPart) {
 			let cand = cleanToken(tok)
 			if !looksLikeDate(cand) && isCommitToken(cand) {
-				headOpt = option.Some[string]{Value: cand}
+				headOpt = option.Some[string]{cand}
 				break
 			}
 		}
@@ -384,7 +384,7 @@ func extractLogPath(s string) option.Option[string] {
 	if !strings.Contains(cand, "/") {
 		return option.None
 	}
-	option.Some[string]{Value: cand}
+	option.Some[string]{cand}
 }
 
 func extractTips(s string) []string {
@@ -509,13 +509,13 @@ func extractFirstUnitToken(s string) option.Option[string] {
 		}
 		let tok = cleanToken(raw)
 		if isUnitIdentifier(tok) {
-			return option.Some[string]{Value: tok}
+			return option.Some[string]{tok}
 		}
 	}
 	for _, raw in strings.Fields(s) {
 		let tok = cleanToken(raw)
 		if isUnitIdentifier(tok) {
-			return option.Some[string]{Value: tok}
+			return option.Some[string]{tok}
 		}
 	}
 	option.None
@@ -597,7 +597,7 @@ law ParsePlanExtractsStructuredRecords() {
 	let p1 = ParsePlanLines("ergo", "main-run", "orchestrator", "2026-11-26T19:00:00Z", sample)
 	let p2 = ParsePlanLines("ergo", "main-run", "orchestrator", "2026-11-26T19:00:00Z", sample)
 		p1 == p2 &&
-		p1.MainHead == option.Some[string]{Value: "6ebc20fc2"} &&
+		p1.MainHead == option.Some[string]{"6ebc20fc2"} &&
 		p1.Decisions.Len() == 1 &&
 		p1.Decisions[0].Category == "directive" &&
 		p1.Decisions[0].Title == "Content Mapper Contract" &&
@@ -606,11 +606,11 @@ law ParsePlanExtractsStructuredRecords() {
 		p1.Landings[0].GroupID == "group-a" &&
 		p1.Landings[0].Head == "6ebc20fc2" &&
 		p1.Landings[0].Tips.Len() == 2 &&
-		p1.Landings[0].LogPath == option.Some[string]{Value: "/var/log/group-a.log"} &&
+		p1.Landings[0].LogPath == option.Some[string]{"/var/log/group-a.log"} &&
 		p1.Events.Len() == 6 &&
 		p1.Events[0].Kind == "hand-back" &&
-		p1.Events[0].UnitID == option.Some[string]{Value: "CHECK-FOOTPRINTS"} &&
+		p1.Events[0].UnitID == option.Some[string]{"CHECK-FOOTPRINTS"} &&
 		p1.Events[4].Kind == "dispatched" &&
-		p1.Events[4].UnitID == option.Some[string]{Value: "ORCH-LEDGER-PD"} &&
+		p1.Events[4].UnitID == option.Some[string]{"ORCH-LEDGER-PD"} &&
 		p1.Events[5].Kind == "fallout"
 }

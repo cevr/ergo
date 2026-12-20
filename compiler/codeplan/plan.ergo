@@ -45,9 +45,9 @@ func Check(c SelfChecker, sources []code.Source) code.Report fails code.CheckFai
 func Format(_ SelfChecker, text string) string fails code.CheckFailed {
 	format.Source(text, 0) catch {
 	case format.SyntaxFailure as f:
-		return code.CheckFailed{Reason: "\(f.Line):\(f.Column): \(f.Message)"}
+		return code.CheckFailed{"\(f.Line):\(f.Column): \(f.Message)"}
 	case format.OutputLimit:
-		return code.CheckFailed{Reason: "the formatted text is over its limit"}
+		return code.CheckFailed{"the formatted text is over its limit"}
 	}
 }
 
@@ -221,7 +221,7 @@ func planChangeOf(text string) code.Change fails code.BadChange {
 	if strings.HasPrefix(text, "{") {
 		let v = json.Decode(json.Codec[json.Value]{MaxBytes: 1 << 40, MaxDepth: 64}, text) catch {
 		case _:
-			return code.BadChange{Reason: "the change is not the JSON of a code.Change"}
+			return code.BadChange{"the change is not the JSON of a code.Change"}
 		}
 		return try planChangeOfValue(v)
 	}
@@ -233,7 +233,7 @@ func planChangeOf(text string) code.Change fails code.BadChange {
 // Script holds changes, so a typed decode of Change is a decode of a
 // recursive type.
 func planChangeOfValue(v json.Value) code.Change fails code.BadChange {
-	let bad = code.BadChange{Reason: "the change is not the JSON of a code.Change"}
+	let bad = code.BadChange{"the change is not the JSON of a code.Change"}
 	let o = match v {
 	case json.Object as o:
 		o
@@ -272,7 +272,7 @@ func planChangeOfValue(v json.Value) code.Change fails code.BadChange {
 	case "Insert":
 		code.Insert{After: try str("after"), Text: try str("text")}
 	case "Delete":
-		code.Delete{Of: try str("of")}
+		code.Delete{try str("of")}
 	case "Rename":
 		code.Rename{Of: try str("of"), To: try str("to")}
 	case "Fixes":
@@ -285,13 +285,13 @@ func planChangeOfValue(v json.Value) code.Change fails code.BadChange {
 				return bad
 			}
 		}
-		code.Fixes{Rules: rules}
+		code.Fixes{rules}
 	case "Script":
 		let mut steps = []code.Change{}
 		for x in try items("steps") {
 			steps = steps.Append(try planChangeOfValue(x))
 		}
-		code.Script{Steps: steps}
+		code.Script{steps}
 	case _:
 		bad
 	}
@@ -391,7 +391,7 @@ func planSampleChecker() SelfChecker {
 		case fs.NotFound | fs.Denied | fs.Failed:
 		}
 	}
-	SelfCheckerOf("/ws", mem, planModel{files: mem})
+	SelfCheckerOf("/ws", mem, planModel{mem})
 }
 
 // planWalk is the .ergo files below root/rel read through files, in
@@ -401,7 +401,7 @@ func planWalk(files fs.Files, root string, rel string) []code.Source fails code.
 	let dir = if rel == "" { root } else { planJoin(root, rel) }
 	let names = files.ReadDir(dir) catch {
 	case _:
-		return code.CheckFailed{Reason: "\(dir): cannot be read"}
+		return code.CheckFailed{"\(dir): cannot be read"}
 	}
 	let mut out = []code.Source{}
 	for n in names {
@@ -411,14 +411,14 @@ func planWalk(files fs.Files, root string, rel string) []code.Source fails code.
 		let r = if rel == "" { n } else { rel + "/" + n }
 		let info = files.Stat(planJoin(root, r)) catch {
 		case _:
-			return code.CheckFailed{Reason: "\(r): cannot be read"}
+			return code.CheckFailed{"\(r): cannot be read"}
 		}
 		if info.Dir {
 			out = slices.Concat(out, try planWalk(files, root, r))
 		} else if strings.HasSuffix(n, ".ergo") {
 			let text = files.ReadFile(planJoin(root, r)) catch {
 			case _:
-				return code.CheckFailed{Reason: "\(r): cannot be read"}
+				return code.CheckFailed{"\(r): cannot be read"}
 			}
 			out = out.Append(code.Source{File: r, Text: text})
 		}
@@ -460,7 +460,7 @@ func planRenameRoundTrip(seed int, pick int) bool {
 	let at = ((pick % report.Extents.Len()) + report.Extents.Len()) % report.Extents.Len()
 	let h = report.Extents[at].Handle
 	let name = h[strings.LastIndex(h, ".")+1 : h.Len()]
-	let loader = planModel{files: mem}
+	let loader = planModel{mem}
 	with context { fs.Files: mem, fs.Writes: mem } {
 		let blocked = Plan("/ws", mem, loader, "insert after \(h) \"type \(name) {}\\n\"", true)
 		if blocked.Status != 0 || !strings.Contains(blocked.Stdout, "\"Blocked\"") {

@@ -130,7 +130,7 @@ func localTreeLines(p source.Source, root oid.OID) []string fails source.Error {
 		next = next + 1
 		let got = try p.Want([]oid.OID{id}, 1<<30)
 		if got.Len() != 1 {
-			return source.Missing{ID: id}
+			return source.Missing{id}
 		}
 		let entries = tree.ParseTree(id.Format, got[0].Data) catch {
 		case tree.CorruptTree as e:
@@ -273,7 +273,7 @@ test LocalProviderMatchesCGit {
 		assert before == unset
 		let _ = try oracle.RunGitOk(repoDir, []string{"update-ref", "refs/heads/main", string(c4)}, pathEnv, 90)
 		let after = try s.Read("refs/heads/main")
-		assert after == option.Some[source.ChangeID]{Value: c4}
+		assert after == option.Some[source.ChangeID]{c4}
 		let mainHex = strings.TrimSpace(try oracle.RunGitOk(repoDir, []string{"rev-parse", "main"}, pathEnv, 91))
 		assert mainHex == string(c4)
 
@@ -301,7 +301,7 @@ func localChangesFromGit(raw string) []source.FileChange {
 				let fields = strings.Split(line[0:tab], " ")
 				if fields.Len() == 5 {
 					if fields[4] == "D" {
-						out = out.Append(source.Delete{Path: path})
+						out = out.Append(source.Delete{path})
 					} else {
 						let mode source.Mode = if fields[1] == "100755" { source.Executable } else if fields[1] == "120000" { source.Symlink } else { source.Regular }
 						let blob = oid.ParseHex(oid.Sha1, fields[3]) catch {

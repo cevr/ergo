@@ -116,7 +116,7 @@ func RunEventsFollow(
 				Run:    req.Run,
 				Kind:   req.Kind,
 				UnitID: req.UnitID,
-				Since:  json.Present[int]{Value: pageCursor},
+				Since:  json.Present[int]{pageCursor},
 				Limit:  req.Limit,
 				Source: req.Source,
 			})

@@ -38,7 +38,7 @@ func jobsStoryStep(s Shelf, a jobsAct) (Shelf, jobsRes) {
 		case option.Some[jobs.Job] as j:
 			(s, JobsGot{Id: j.Value.Id, Name: j.Value.Name})
 		case option.None:
-			(s, JobsMissing{Id: x.Id})
+			(s, JobsMissing{x.Id})
 		}
 	case JobsAll:
 		let mut all = []jobs.Job{}
@@ -49,7 +49,7 @@ func jobsStoryStep(s Shelf, a jobsAct) (Shelf, jobsRes) {
 			case option.None:
 			}
 		}
-		(s, JobsList{Summary: summarizeJobs(all)})
+		(s, JobsList{summarizeJobs(all)})
 	}
 }
 
@@ -62,11 +62,11 @@ func runJobsAct(t Table, a jobsAct) jobsRes {
 	case JobsGet as x:
 		let j = t.Get(x.Id) catch {
 		case jobs.NotFound as nf:
-			return JobsMissing{Id: nf.Id}
+			return JobsMissing{nf.Id}
 		}
 		JobsGot{Id: j.Id, Name: j.Name}
 	case JobsAll:
-		JobsList{Summary: summarizeJobs(t.All())}
+		JobsList{summarizeJobs(t.All())}
 	}
 }
 
@@ -98,8 +98,8 @@ test JobsTableConcurrentLinearizable {
 	let t = NewTable()
 	let start = Shelf{Jobs: Map[int, jobs.Job]{}, Last: 0}
 	let plans = [][]jobsAct{
-		[]jobsAct{JobsAdd{Name: "build", Priority: 1}, JobsGet{Id: 1}, JobsAll},
-		[]jobsAct{JobsAdd{Name: "test", Priority: 2}, JobsGet{Id: 2}, JobsAll},
+		[]jobsAct{JobsAdd{Name: "build", Priority: 1}, JobsGet{1}, JobsAll},
+		[]jobsAct{JobsAdd{Name: "test", Priority: 2}, JobsGet{2}, JobsAll},
 		[]jobsAct{JobsAdd{Name: "deploy", Priority: 3}, JobsAll},
 	}
 	testing.AgreesConcurrent(start, jobsStoryStep, plans, func(a jobsAct) jobsRes {

@@ -45,13 +45,13 @@ func tokens(name string, text string) []token fails Unclosed {
 		let open = strings.Index(rest, "{{")
 		if open < 0 {
 			if rest != "" {
-				out = out.Append(Chunk{Text: rest})
+				out = out.Append(Chunk{rest})
 			}
 			return out
 		}
 		let before = strings.Slice(rest, 0, open)
 		if before != "" {
-			out = out.Append(Chunk{Text: before})
+			out = out.Append(Chunk{before})
 		}
 		line = line + strings.Count(before, "\n")
 		let after = strings.Slice(rest, open+2, rest.Len())
@@ -76,7 +76,7 @@ func block(name string, toks []token, at int, opener string, opened int) ([]Node
 	for i < toks.Len() {
 		match toks[i] {
 		case Chunk as c:
-			nodes = nodes.Append(Lit{Text: c.Text})
+			nodes = nodes.Append(Lit{c.Text})
 			i = i + 1
 		case Tag as t:
 			let w = t.Words

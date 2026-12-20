@@ -110,7 +110,7 @@ type history { entries []URL, at int }
 type MemoryHistory { state sync.Ref[history] } implements Location
 
 // NewMemoryHistory is a history of one entry, at start.
-func NewMemoryHistory(start URL) MemoryHistory { MemoryHistory{state: sync.NewRef(history{entries: []URL{start}, at: 0})} }
+func NewMemoryHistory(start URL) MemoryHistory { MemoryHistory{sync.NewRef(history{entries: []URL{start}, at: 0})} }
 
 // Current is the place of the current entry.
 func Current(h MemoryHistory) URL {
@@ -173,7 +173,7 @@ func routed[E](f mut Frame[E], u URL) option.Option[E] {
 	for i in 0..f.nurls {
 		match f.urls[i](u) {
 		case option.Some[E] as e:
-			return option.Some{Value: e.Value}
+			return option.Some{e.Value}
 		case option.None:
 		}
 	}
@@ -385,12 +385,12 @@ func WithQuery[T wire](u URL, v T) URL fails QueryShape needs wired[T] {
 // each followed by a scalar or a list of scalars.
 func queryText(events []codec.Event) string fails QueryShape {
 	if events.Len() == 0 {
-		return QueryShape{Key: ""}
+		return QueryShape{""}
 	}
 	match events[0] {
 	case codec.BeginObjectEvent:
 	case _:
-		return QueryShape{Key: ""}
+		return QueryShape{""}
 	}
 	let mut b = strings.NewBuilder()
 	let mut first = true
@@ -403,7 +403,7 @@ func queryText(events []codec.Event) string fails QueryShape {
 		case codec.EndObjectEvent:
 			return b.String()
 		case _:
-			return QueryShape{Key: ""}
+			return QueryShape{""}
 		}
 		i = i + 1
 		let mut values = []string{}
@@ -454,7 +454,7 @@ func scalarText(e codec.Event, key string) string fails QueryShape {
 	case codec.NumberEvent as x:
 		x.Text
 	case _:
-		QueryShape{Key: key}
+		QueryShape{key}
 	}
 }
 

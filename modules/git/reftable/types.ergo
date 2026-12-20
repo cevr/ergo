@@ -132,9 +132,9 @@ type ReftableStore {
 			Format:         fmt,
 		}
 		let refs = []RefRecord{
-			RefRecord{Name: "HEAD", UpdateIndex: minU, Value: RefSymref{Target: "refs/heads/main"}},
+			RefRecord{Name: "HEAD", UpdateIndex: minU, Value: RefSymref{"refs/heads/main"}},
 			RefRecord{Name: "refs/heads/deleted", UpdateIndex: maxU, Value: RefDelete},
-			RefRecord{Name: "refs/heads/main", UpdateIndex: maxU, Value: RefDirect{OID: idA}},
+			RefRecord{Name: "refs/heads/main", UpdateIndex: maxU, Value: RefDirect{idA}},
 			RefRecord{Name: "refs/tags/v1", UpdateIndex: minU, Value: RefPeeled{OID: idB, Peeled: idA}},
 		}
 		let logs = []LogRecord{
@@ -188,12 +188,12 @@ type ReftableStore {
 		let h1 = Header{Version: 1, BlockSize: 4096, MinUpdateIndex: uint64(1), MaxUpdateIndex: uint64(1), Format: oid.Sha1}
 		let h2 = Header{Version: 1, BlockSize: 4096, MinUpdateIndex: uint64(2), MaxUpdateIndex: uint64(2), Format: oid.Sha1}
 		let raw1 = Encode(h1, []RefRecord{
-			RefRecord{Name: "refs/heads/main", UpdateIndex: uint64(1), Value: RefDirect{OID: idOld}},
+			RefRecord{Name: "refs/heads/main", UpdateIndex: uint64(1), Value: RefDirect{idOld}},
 		}, []LogRecord{}) catch {
 		case UnsupportedVersion, HashFormatMismatch, InvalidUpdateIndex, CorruptRecord:
 			return false
 		}
-		let val2 = if deleteInNewer { RefDelete } else { RefDirect{OID: idNew} }
+		let val2 = if deleteInNewer { RefDelete } else { RefDirect{idNew} }
 		let raw2 = Encode(h2, []RefRecord{
 			RefRecord{Name: "refs/heads/main", UpdateIndex: uint64(2), Value: val2},
 		}, []LogRecord{}) catch {
@@ -246,7 +246,7 @@ type ReftableStore {
 		}
 		let hdr = Header{Version: ver, BlockSize: 4096, MinUpdateIndex: uint64(1), MaxUpdateIndex: uint64(1), Format: fmt}
 		let mut raw = Encode(hdr, []RefRecord{
-			RefRecord{Name: "refs/heads/main", UpdateIndex: uint64(1), Value: RefDirect{OID: id}},
+			RefRecord{Name: "refs/heads/main", UpdateIndex: uint64(1), Value: RefDirect{id}},
 		}, []LogRecord{}) catch {
 		case UnsupportedVersion, HashFormatMismatch, InvalidUpdateIndex, CorruptRecord:
 			return false

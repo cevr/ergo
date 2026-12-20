@@ -100,27 +100,27 @@ func Lower[E](n Node[E]) HostNode[E] {
 	case PressableNode[E] as x:
 		let mut b = box[E](x.Style, DirRow)
 		b.Sem.Access = Named(Button, x.Label)
-		b.Sem.Label = option.Some{Value: x.Label}
+		b.Sem.Label = option.Some{x.Label}
 		b.Sem.Control = true
 		b.Sem.Focus = true
-		b.Sem.On = option.Some{Value: x.On}
+		b.Sem.On = option.Some{x.On}
 		b.Default = PressId()
 		b
 	case CheckNode[E] as x:
 		let mut b = box[E](Plain(), DirRow)
 		b.Sem.Access = Named(Checkbox, x.Label)
-		b.Sem.Access.Checked = option.Some{Value: x.Checked}
-		b.Sem.Label = option.Some{Value: x.Label}
+		b.Sem.Access.Checked = option.Some{x.Checked}
+		b.Sem.Label = option.Some{x.Label}
 		b.Sem.Control = true
 		b.Sem.Focus = true
-		b.Sem.On = option.Some{Value: x.On}
+		b.Sem.On = option.Some{x.On}
 		b.Mark = CheckMark
 		b
 	case ToggleNode as x:
 		let mut b = box[E](Plain(), DirRow)
 		b.Sem.Access = Named(Switch, x.Label)
-		b.Sem.Access.Checked = option.Some{Value: x.On}
-		b.Sem.Label = option.Some{Value: x.Label}
+		b.Sem.Access.Checked = option.Some{x.On}
+		b.Sem.Label = option.Some{x.Label}
 		b.Sem.Control = true
 		b.Sem.Focus = true
 		b.Mark = SwitchMark
@@ -128,13 +128,13 @@ func Lower[E](n Node[E]) HostNode[E] {
 	case AreaNode as x:
 		let mut b = box[E](x.Style, DirBox)
 		b.Sem.Access = Named(Region, x.Label)
-		b.Sem.Label = option.Some{Value: x.Label}
+		b.Sem.Label = option.Some{x.Label}
 		b.Sem.Pointer = true
 		b
 	case SemanticNode[E] as x:
 		let mut b = box[E](x.Style, DirBox)
 		b.Sem.Access = x.Access
-		b.Sem.Label = option.Some{Value: x.Access.Name}
+		b.Sem.Label = option.Some{x.Access.Name}
 		b.Sem.Control = true
 		b.Sem.Focus = !x.Access.Disabled && sends(x.On)
 		b.Sem.On = x.On
@@ -142,11 +142,11 @@ func Lower[E](n Node[E]) HostNode[E] {
 	case FieldsetNode as x:
 		let mut b = box[E](Plain(), DirBox)
 		b.Sem.Access = Named(Group, "")
-		b.Sem.Fence = option.Some{Value: Fence{Disabled: x.Disabled, Description: x.Description}}
+		b.Sem.Fence = option.Some{Fence{Disabled: x.Disabled, Description: x.Description}}
 		b
 	case ZoneNode as x:
 		let mut b = box[E](x.Style, DirBox)
-		b.Zone = option.Some{Value: x.Key}
+		b.Zone = option.Some{x.Key}
 		b
 	case LiveNode as x:
 		let mut b = box[E](Plain(), DirBox)
@@ -163,16 +163,16 @@ func Lower[E](n Node[E]) HostNode[E] {
 		b
 	case LayerNode[E] as x:
 		let mut b = box[E](x.Style, DirBox)
-		b.Layer = option.Some{Value: Layered[E]{Z: x.Z, Anchor: x.Anchor, Place: x.Place, Scrim: x.Scrim, Dismiss: x.Dismiss}}
+		b.Layer = option.Some{Layered[E]{Z: x.Z, Anchor: x.Anchor, Place: x.Place, Scrim: x.Scrim, Dismiss: x.Dismiss}}
 		b
 	case TextNode as x:
 		HostText{Value: x.Value, Style: x.Style, Readout: option.None, Reserve: ""}
 	case ReadoutNode as x:
-		HostText{Value: "", Style: x.Style, Readout: option.Some{Value: x.Readout}, Reserve: x.Reserve}
+		HostText{Value: "", Style: x.Style, Readout: option.Some{x.Readout}, Reserve: x.Reserve}
 	case InputNode as x:
 		HostEditor{Value: x.Value, Placeholder: x.Placeholder, Label: x.Label, Description: x.Description, Invalid: x.Invalid, Hints: x.Hints, Lines: x.Lines, Caret: x.Caret, Anchor: x.Anchor}
 	case ScrollNode as x:
-		HostScroll{Style: x.Style}
+		HostScroll{x.Style}
 	case RowsNode as x:
 		HostRows{Label: x.Label, Count: x.Count, RowHeight: x.RowHeight, First: x.First, Offset: x.Offset}
 	case CanvasNode as x:
@@ -226,7 +226,7 @@ func HostAccess[E](h HostNode[E], off bool, desc string) Access {
 		if x.Description != "" {
 			a.Description = x.Description
 		}
-		a.Value = option.Some{Value: x.Value}
+		a.Value = option.Some{x.Value}
 		a.Invalid = x.Invalid
 	case HostRows as x:
 		a.Role = List
@@ -247,7 +247,7 @@ func HostFinds[E](loc Locator, h HostNode[E], a Access) bool {
 	case WithLabel as x:
 		match h {
 		case HostBox[E] as b:
-			b.Sem.Label == (option.Some{Value: x.Label})
+			b.Sem.Label == (option.Some{x.Label})
 		case HostEditor as e:
 			e.Label != "" && e.Label == x.Label
 		case HostRows as l:
@@ -269,7 +269,7 @@ func HostFinds[E](loc Locator, h HostNode[E], a Access) bool {
 	case WithZone as x:
 		match h {
 		case HostBox[E] as b:
-			b.Zone == (option.Some{Value: x.Key})
+			b.Zone == (option.Some{x.Key})
 		case HostText, HostEditor, HostScroll, HostRows, HostCanvas:
 			false
 		}
@@ -435,7 +435,7 @@ func boxShot[E](x HostBox[E]) string {
 		return out
 	case option.None:
 	}
-	let on = x.Sem.Access.Checked == (option.Some{Value: true})
+	let on = x.Sem.Access.Checked == (option.Some{true})
 	match x.Mark {
 	case CheckMark:
 		return if on { "[x] \"\(x.Sem.Access.Name)\"" } else { "[ ] \"\(x.Sem.Access.Name)\"" }
@@ -568,17 +568,17 @@ func appNode(k int, p []int) Node[int] {
 	let names = []string{"a", ""}
 	let keys = []Key{NoKey, ByInt(1)}
 	let styles = []Style{Plain(), PressStyle()}
-	let ons = []option.Option[int]{option.None, option.Some{Value: 1}}
+	let ons = []option.Option[int]{option.None, option.Some{1}}
 	let b = func(i int) bool { p[i] == 1 }
 	match k {
 	case 0:
-		BoxNode{Style: styles[p[0]]}
+		BoxNode{styles[p[0]]}
 	case 1:
-		RowNode{Style: styles[p[0]]}
+		RowNode{styles[p[0]]}
 	case 2:
-		ColumnNode{Style: styles[p[0]]}
+		ColumnNode{styles[p[0]]}
 	case 3:
-		ScrollNode{Style: styles[p[0]]}
+		ScrollNode{styles[p[0]]}
 	case 4:
 		TextNode{Value: []string{"a", "b"}[p[0]], Style: styles[p[1]]}
 	case 5:
@@ -602,21 +602,21 @@ func appNode(k int, p []int) Node[int] {
 	case 13:
 		ZoneNode{Key: keys[p[0]], Style: styles[p[1]]}
 	case 14:
-		LiveNode{Text: names[p[0]]}
+		LiveNode{names[p[0]]}
 	case 15:
 		TransitionNode{Key: keys[p[0]], Motion: []Motion{Entering, Exiting}[p[1]], T: 0.5 * float64(p[2])}
 	case 16:
 		let mut a = Named([]Role{Button, Checkbox}[p[0]], names[p[1]])
 		a.Disabled = b(2)
 		a.Description = []string{"d", ""}[p[3]]
-		a.Checked = []option.Option[bool]{option.None, option.Some{Value: true}}[p[4]]
+		a.Checked = []option.Option[bool]{option.None, option.Some{true}}[p[4]]
 		SemanticNode[int]{Access: a, On: ons[p[5]], Style: styles[p[6]]}
 	case 17:
 		ReadoutNode{Readout: 1 + p[0], Reserve: []string{"r", ""}[p[1]], Style: styles[p[2]]}
 	case 18:
-		LayerNode[int]{Z: []Z{PopoverZ, ModalZ}[p[0]], Anchor: []option.Option[Key]{option.None, option.Some{Value: ByInt(1)}}[p[1]], Place: Place{Side: []Side{SideBottom, SideTop}[p[2]], Align: AlignStart, Gap: 0}, Scrim: b(3), Dismiss: ons[p[4]], Style: styles[p[5]]}
+		LayerNode[int]{Z: []Z{PopoverZ, ModalZ}[p[0]], Anchor: []option.Option[Key]{option.None, option.Some{ByInt(1)}}[p[1]], Place: Place{Side: []Side{SideBottom, SideTop}[p[2]], Align: AlignStart, Gap: 0}, Scrim: b(3), Dismiss: ons[p[4]], Style: styles[p[5]]}
 	case _:
-		TrackNode{Key: keys[p[0]], Prop: []TrackProp{TrackX, TrackY}[p[1]], Target: float64(p[2]), Curve: []TrackCurve{TrackEase{Over: 120ms}, TrackSpring{Stiffness: 1.0, Damping: 1.0}}[p[3]], Style: styles[p[4]]}
+		TrackNode{Key: keys[p[0]], Prop: []TrackProp{TrackX, TrackY}[p[1]], Target: float64(p[2]), Curve: []TrackCurve{TrackEase{120ms}, TrackSpring{Stiffness: 1.0, Damping: 1.0}}[p[3]], Style: styles[p[4]]}
 	}
 }
 
@@ -624,7 +624,7 @@ func appNode(k int, p []int) Node[int] {
 // a: its role with and without its name, and each locator kind with a
 // value some drawn node holds and one none does. (a law's helper)
 func answerLocators(a Access) []Locator {
-	[]Locator{WithRole{Role: a.Role, Name: ""}, WithRole{Role: a.Role, Name: a.Name}, WithRole{Role: Button, Name: "a"}, WithLabel{Label: "a"}, WithLabel{Label: ""}, WithPlaceholder{Text: "p"}, WithPlaceholder{Text: ""}, WithText{Text: "a"}, WithText{Text: ""}, WithZone{Key: ByInt(1)}, WithZone{Key: NoKey}, First{At: WithLabel{Label: "a"}}, Within{In: WithText{Text: "a"}, At: WithLabel{Label: ""}}}
+	[]Locator{WithRole{Role: a.Role, Name: ""}, WithRole{Role: a.Role, Name: a.Name}, WithRole{Role: Button, Name: "a"}, WithLabel{"a"}, WithLabel{""}, WithPlaceholder{"p"}, WithPlaceholder{""}, WithText{"a"}, WithText{""}, WithZone{ByInt(1)}, WithZone{NoKey}, First{WithLabel{"a"}}, Within{In: WithText{"a"}, At: WithLabel{""}}}
 }
 
 // refScope is the reference's scope: the disabled state and description
@@ -656,17 +656,17 @@ func refAccess(n Node[int], off bool, desc string) Access {
 		a.Role = Checkbox
 		a.Name = x.Label
 		a.Disabled = off
-		a.Checked = option.Some{Value: x.Checked}
+		a.Checked = option.Some{x.Checked}
 	case ToggleNode as x:
 		a.Role = Switch
 		a.Name = x.Label
 		a.Disabled = off
-		a.Checked = option.Some{Value: x.On}
+		a.Checked = option.Some{x.On}
 	case InputNode as x:
 		a.Role = TextBox
 		a.Name = if x.Label != "" { x.Label } else { x.Placeholder }
 		a.Disabled = off
-		a.Value = option.Some{Value: x.Value}
+		a.Value = option.Some{x.Value}
 		if x.Description != "" {
 			a.Description = x.Description
 		}

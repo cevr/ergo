@@ -14,7 +14,7 @@ import time
 type Server { calls sync.Ref[int] } implements fetch.Source
 
 // NewServer is a server no one has called.
-func NewServer() Server { Server{calls: sync.NewRef[int](0)} }
+func NewServer() Server { Server{sync.NewRef[int](0)} }
 
 // WaitsDouble: the waits before the retries of a file are 100ms, 200ms,
 // 400ms, …, Budget of them at most.
@@ -115,15 +115,15 @@ func waits(lines []string) []string {
 func Chunk(s Server, url string, from int) fetch.Chunk fails fetch.NotFound | fetch.TimedOut {
 	let size = Size(url)
 	if size == 0 || from < 0 || from >= size {
-		return fetch.NotFound{Url: url}
+		return fetch.NotFound{url}
 	}
 	if url == "late.bin" {
-		return fetch.TimedOut{Url: url}
+		return fetch.TimedOut{url}
 	}
 	if url == "slow.iso" && from == 1000 {
 		let n = sync.Modify(s.calls, func(c int) (int, int) { (c, c + 1) })
 		if n < 2 {
-			return fetch.TimedOut{Url: url}
+			return fetch.TimedOut{url}
 		}
 	}
 	let bytes = if size-from > 1000 { 1000 } else { size - from }

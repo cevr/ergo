@@ -32,7 +32,7 @@ func Count(b Bank, source int, frame int) int {
 // CountIsZeroOneTwoOrABurst: a frame sends zero, one or two samples,
 // or a burst, and the same call twice gives the same count.
 law CountIsZeroOneTwoOrABurst(seed uint16, source uint8, frame uint16) {
-	let b = Bank{Seed: int(seed)}
+	let b = Bank{int(seed)}
 	let n = b.Count(int(source), int(frame))
 	(n == 0 || n == 1 || n == 2 || n == Burst) && n == b.Count(int(source), int(frame))
 }

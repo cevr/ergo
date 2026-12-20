@@ -17,7 +17,7 @@ import time
 func Parse(s Set, args []string) Values fails Help | Unknown | NeedsValue | Invalid | Missing | Extra {
 	try validateFlags(s.Flags)
 	if mayAskHelp(args) && helpAsked(s, args) {
-		return Help{Text: UsageText(s)}
+		return Help{UsageText(s)}
 	}
 	let none = slot{given: 0, last: noItem(), all: []item{}}
 	let mut slots = slices.WithCapacity[slot](s.Flags.Len())
@@ -53,7 +53,7 @@ func Parse(s Set, args []string) Values fails Help | Unknown | NeedsValue | Inva
 		}
 		let at = spelled(s.Flags, name)
 		if at < 0 {
-			return Unknown{Name: name}
+			return Unknown{name}
 		}
 		let f = s.Flags[at]
 		let mut x = noItem()
@@ -70,7 +70,7 @@ func Parse(s Set, args []string) Values fails Help | Unknown | NeedsValue | Inva
 		} else {
 			if !hasValue {
 				if i >= args.Len() {
-					return NeedsValue{Name: name}
+					return NeedsValue{name}
 				}
 				given = args[i]
 				i += 1
@@ -85,7 +85,7 @@ func Parse(s Set, args []string) Values fails Help | Unknown | NeedsValue | Inva
 	}
 	for j, f in s.Flags {
 		if slots[j].given == 0 && isRequired(f) {
-			return Missing{Name: nameOf(f)}
+			return Missing{nameOf(f)}
 		}
 	}
 	let mut named = slices.WithCapacity[slot](s.Args.Len())
@@ -95,7 +95,7 @@ func Parse(s Set, args []string) Values fails Help | Unknown | NeedsValue | Inva
 		match a.arity {
 		case one:
 			if next >= positional.Len() {
-				return Missing{Name: a.name}
+				return Missing{a.name}
 			}
 			named = named.Append(slot{..none, given: 1, last: item{..none.last, text: positional[next]}})
 			next += 1
@@ -113,7 +113,7 @@ func Parse(s Set, args []string) Values fails Help | Unknown | NeedsValue | Inva
 		}
 	}
 	if next < positional.Len() {
-		return Extra{Text: positional[next]}
+		return Extra{positional[next]}
 	}
 	Values{set: s, slots: slots, args: named, rest: rest}
 }
@@ -297,15 +297,15 @@ func doubled(flags []Flag) option.Option[string] {
 	for i, f in flags {
 		let (name, alias) = spellings(f)
 		if alias != "" && alias == name {
-			return option.Some[string]{Value: name}
+			return option.Some[string]{name}
 		}
 		for j in 0..i {
 			let (gn, ga) = spellings(flags[j])
 			if name == gn || name == ga && ga != "" {
-				return option.Some[string]{Value: name}
+				return option.Some[string]{name}
 			}
 			if alias != "" && (alias == gn || alias == ga) {
-				return option.Some[string]{Value: alias}
+				return option.Some[string]{alias}
 			}
 		}
 	}
@@ -317,7 +317,7 @@ func doubled(flags []Flag) option.Option[string] {
 // twice. The spellings come from a small alphabet so that they collide.
 law DoubledSpellingIsFound(picks []int) {
 	let longs = []string{"a", "b", "ab", "c"}
-	let shorts = []option.Option[ShortName]{option.None, option.Some[ShortName]{Value: "a"}, option.Some[ShortName]{Value: "b"}, option.Some[ShortName]{Value: "c"}}
+	let shorts = []option.Option[ShortName]{option.None, option.Some[ShortName]{"a"}, option.Some[ShortName]{"b"}, option.Some[ShortName]{"c"}}
 	let mut flags = []Flag{}
 	let mut all = []string{}
 	for p in picks {

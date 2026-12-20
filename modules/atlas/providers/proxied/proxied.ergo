@@ -54,7 +54,7 @@ func RequestOf(f Forwarded) llm.Request fails llm.InvalidRequest {
 	for t in f.Tools {
 		let s = jsonschema.Parse(t.Input) catch {
 		case jsonschema.Invalid:
-			return llm.InvalidRequest{Reason: "the input schema of tool \(t.Name) is not a schema"}
+			return llm.InvalidRequest{"the input schema of tool \(t.Name) is not a schema"}
 		}
 		tools = tools.Append(llm.ToolSpec{Name: t.Name, Description: t.Description, Input: jsonschema.Encode(s)})
 	}
@@ -85,18 +85,18 @@ func Generate(p Proxied, r llm.Request) llm.Turn fails llm.RateLimited | llm.Ove
 		RawPath: ForwardPath(),
 		Query:   []http.Field{},
 		Header:  []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}},
-		Body:    http.Buffered{Text: body},
+		Body:    http.Buffered{body},
 	}
 	let resp = p.net.Send(req) catch {
 	case http.RequestFailed:
-		return llm.Transport{Reason: "the endpoint \(p.route.Endpoint) was not reached"}
+		return llm.Transport{"the endpoint \(p.route.Endpoint) was not reached"}
 	}
 	if resp.Status != 200 {
-		return llm.Transport{Reason: "the endpoint \(p.route.Endpoint) answered \(resp.Status)"}
+		return llm.Transport{"the endpoint \(p.route.Endpoint) answered \(resp.Status)"}
 	}
 	let reply = json.Decode(json.Codec[Reply]{MaxBytes: 0, MaxDepth: 0}, resp.Body) catch {
 	case _:
-		return llm.InvalidResponse{Reason: "the endpoint's answer is not a reply"}
+		return llm.InvalidResponse{"the endpoint's answer is not a reply"}
 	}
 	match reply {
 	case Answered as a:
@@ -136,21 +136,21 @@ func Stream(p Proxied, r llm.Request, put func(d llm.Delta) fails llm.SinkFailed
 	let t = p.Generate(r) catch {
 	case llm.Truncated as cut:
 		if cut.Text != "" {
-			try put(llm.Text{Text: cut.Text})
+			try put(llm.Text{cut.Text})
 		}
 		return cut
 	case f:
 		return f
 	}
 	if t.Text != "" {
-		try put(llm.Text{Text: t.Text})
+		try put(llm.Text{t.Text})
 	}
 	for i, c in t.Calls {
 		try put(llm.CallStart{Index: i, Id: c.Id, Name: c.Name})
 		if c.Arguments != "" {
 			try put(llm.CallArgs{Index: i, Text: c.Arguments})
 		}
-		try put(llm.CallEnd{Index: i})
+		try put(llm.CallEnd{i})
 	}
 	t
 }
@@ -159,7 +159,7 @@ func Stream(p Proxied, r llm.Request, put func(d llm.Delta) fails llm.SinkFailed
 func StreamEach(p Proxied, r llm.Request, put func(d llm.Delta)) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
 	try p.Stream(r, func(d llm.Delta) fails llm.SinkFailed { put(d) }) catch {
 	case llm.SinkFailed:
-		return llm.Transport{Reason: "a put that cannot fail failed"}
+		return llm.Transport{"a put that cannot fail failed"}
 	}
 }
 
@@ -170,11 +170,11 @@ func ForwardedOf(r http.Request) Forwarded fails llm.InvalidRequest {
 	case http.Buffered as b:
 		b.Text
 	case http.BodyTooLarge, http.BodyReadFailed:
-		return llm.InvalidRequest{Reason: "the forwarded body was not read"}
+		return llm.InvalidRequest{"the forwarded body was not read"}
 	}
 	json.Decode(json.Codec[Forwarded]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case _:
-		return llm.InvalidRequest{Reason: "the body is not a forwarded request"}
+		return llm.InvalidRequest{"the body is not a forwarded request"}
 	}
 }
 
@@ -190,19 +190,19 @@ func Answer(m llm.Model, r http.Request) http.Response {
 	let f = ForwardedOf(r) catch {
 	case llm.InvalidRequest as bad:
 		let failure llm.Failure = bad
-		return Respond(Failed{Failure: failure})
+		return Respond(Failed{failure})
 	}
 	let req = RequestOf(f) catch {
 	case llm.InvalidRequest as bad:
 		let failure llm.Failure = bad
-		return Respond(Failed{Failure: failure})
+		return Respond(Failed{failure})
 	}
 	let t = m.Generate(req) catch {
 	case e:
 		let failure llm.Failure = e
-		return Respond(Failed{Failure: failure})
+		return Respond(Failed{failure})
 	}
-	Respond(Answered{Turn: t})
+	Respond(Answered{t})
 }
 
 // BoxLaunch is what a Meta adapter's CLI started in a Box is given: the

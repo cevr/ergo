@@ -148,7 +148,7 @@ func structOf(index Map[string, smithy.Shape], name string) Struct fails Refused
 					if has(m.Traits, "smithy.api#required") {
 						return Refused{Operation: s.Id, Reason: "member \(m.Name) is required: the emitter reads body members as optional"}
 					}
-					let where = AtBody{Name: xmlName(m.Traits, m.Name)}
+					let where = AtBody{xmlName(m.Traits, m.Name)}
 					fs = fs.Append(Field{Name: m.Name, Ty: try tyOf(index, m, s.Id, where), Where: where, Required: false})
 				}
 				return Struct{Name: name, Doc: docOf(s.Traits), Fields: fs}
@@ -330,7 +330,7 @@ func templateOf(uri string, op string) ([]Seg, []Lit) fails Refused {
 	for rest.Len() > 0 {
 		let open = strings.Index(rest, "{")
 		if open < 0 {
-			segs = segs.Append(SegText{Text: rest})
+			segs = segs.Append(SegText{rest})
 			rest = ""
 		} else {
 			let close = strings.Index(rest, "}")
@@ -338,7 +338,7 @@ func templateOf(uri string, op string) ([]Seg, []Lit) fails Refused {
 				return Refused{Operation: op, Reason: "a uri template with an unclosed label: \(uri)"}
 			}
 			if open > 0 {
-				segs = segs.Append(SegText{Text: strings.Slice(rest, 0, open)})
+				segs = segs.Append(SegText{strings.Slice(rest, 0, open)})
 			}
 			let name = strings.Slice(rest, open+1, close)
 			let greedy = strings.HasSuffix(name, "+")
@@ -383,15 +383,15 @@ func fieldOf(index Map[string, smithy.Shape], m smithy.Member, op string) Field 
 }
 
 func whereOf(m smithy.Member) Where {
-	let mut where Where = AtBody{Name: xmlName(m.Traits, m.Name)}
+	let mut where Where = AtBody{xmlName(m.Traits, m.Name)}
 	if has(m.Traits, "smithy.api#httpLabel") {
-		where = AtLabel{Greedy: false}
+		where = AtLabel{false}
 	} else if has(m.Traits, "smithy.api#httpQuery") {
-		where = AtQuery{Name: traitText(m.Traits, "smithy.api#httpQuery")}
+		where = AtQuery{traitText(m.Traits, "smithy.api#httpQuery")}
 	} else if has(m.Traits, "smithy.api#httpHeader") {
-		where = AtHeader{Name: traitText(m.Traits, "smithy.api#httpHeader")}
+		where = AtHeader{traitText(m.Traits, "smithy.api#httpHeader")}
 	} else if has(m.Traits, "smithy.api#httpPrefixHeaders") {
-		where = AtPrefix{Prefix: traitText(m.Traits, "smithy.api#httpPrefixHeaders")}
+		where = AtPrefix{traitText(m.Traits, "smithy.api#httpPrefixHeaders")}
 	} else if has(m.Traits, "smithy.api#httpPayload") {
 		where = AtPayload
 	}
@@ -436,17 +436,17 @@ func tyOf(index Map[string, smithy.Shape], m smithy.Member, op string, where Whe
 		case smithy.BooleanType:
 			TBool
 		case smithy.TimestampType:
-			TTime{Format: format}
+			TTime{format}
 		case smithy.BlobType:
 			if body {
 				return Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a blob in the XML body, which the emitter does not read yet"}
 			}
-			TBlob{Streaming: has(target.Traits, "smithy.api#streaming")}
+			TBlob{has(target.Traits, "smithy.api#streaming")}
 		case smithy.FloatType | smithy.DoubleType | smithy.BigIntegerType | smithy.BigDecimalType | smithy.DocumentType:
 			Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) has a type the emitter does not write yet"}
 		}
 	case smithy.Enum:
-		TEnum{Name: local(m.Target)}
+		TEnum{local(m.Target)}
 	case smithy.Mapping as mp:
 		if !body && (mp.Value.Target == "smithy.api#String" || isString(index, mp.Value.Target)) {
 			TMap
@@ -457,7 +457,7 @@ func tyOf(index Map[string, smithy.Shape], m smithy.Member, op string, where Whe
 		let item = smithy.Member{Name: m.Name, Target: l.Member.Target, Traits: l.Member.Traits}
 		match where {
 		case AtBody:
-			let of = try tyOf(index, item, op, AtBody{Name: xmlName(l.Member.Traits, "member")})
+			let of = try tyOf(index, item, op, AtBody{xmlName(l.Member.Traits, "member")})
 			match of {
 			case TList | TMap | TBlob:
 				Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a list of lists, which the emitter does not write yet"}
@@ -476,7 +476,7 @@ func tyOf(index Map[string, smithy.Shape], m smithy.Member, op string, where Whe
 			Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a list outside a header or the XML body, which the emitter does not write yet"}
 		}
 	case smithy.Structure:
-		if body { TStruct{Name: local(m.Target)} } else { Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a structure outside the XML body"} }
+		if body { TStruct{local(m.Target)} } else { Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a structure outside the XML body"} }
 	case smithy.IntEnum | smithy.Union | smithy.Operation | smithy.Service | smithy.Resource | smithy.Unsupported:
 		Refused{Operation: op, Reason: "member \(m.Name): \(m.Target) is a shape the emitter does not write yet"}
 	}
@@ -570,7 +570,7 @@ func greedyOf(fs []Field, path []Seg) []Field {
 				match seg {
 				case SegLabel as l:
 					if l.Member == f.Name && l.Greedy {
-						g = Field{..f, Where: AtLabel{Greedy: true}}
+						g = Field{..f, Where: AtLabel{true}}
 					}
 				case SegText:
 				}
@@ -664,21 +664,21 @@ func drawnStruct(id string, ms [](string, int)) smithy.Shape {
 		let mut ts = []smithy.Trait{}
 		let mut target = "smithy.api#String"
 		if place == 0 {
-			ts = ts.Append(trait("smithy.api#httpLabel", json.Object{Members: []json.Member{}})).Append(trait("smithy.api#required", json.Object{Members: []json.Member{}}))
+			ts = ts.Append(trait("smithy.api#httpLabel", json.Object{[]json.Member{}})).Append(trait("smithy.api#required", json.Object{[]json.Member{}}))
 		} else if place == 1 {
-			ts = ts.Append(trait("smithy.api#httpQuery", json.Str{Value: low}))
+			ts = ts.Append(trait("smithy.api#httpQuery", json.Str{low}))
 		} else if place == 2 {
-			ts = ts.Append(trait("smithy.api#httpHeader", json.Str{Value: "x-" + low}))
+			ts = ts.Append(trait("smithy.api#httpHeader", json.Str{"x-" + low}))
 		} else if place == 3 {
-			ts = ts.Append(trait("smithy.api#httpPrefixHeaders", json.Str{Value: "x-meta-"}))
+			ts = ts.Append(trait("smithy.api#httpPrefixHeaders", json.Str{"x-meta-"}))
 			target = "t#Meta"
 		} else {
-			ts = ts.Append(trait("smithy.api#httpPayload", json.Object{Members: []json.Member{}}))
+			ts = ts.Append(trait("smithy.api#httpPayload", json.Object{[]json.Member{}}))
 			target = "t#Blob"
 		}
 		members = members.Append(smithy.Member{Name: name, Target: target, Traits: ts})
 	}
-	smithy.Shape{Id: id, Kind: smithy.Structure{Members: members}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+	smithy.Shape{Id: id, Kind: smithy.Structure{members}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
 }
 
 // drawnModel is one GET operation whose input and output hold the drawn
@@ -693,19 +693,19 @@ func drawnModel(ins []int, outs []int) smithy.Model {
 		}
 	}
 	uri = (if uri == "" { "/" } else { strings.TrimSuffix(uri, "}") + "+}" }) + "?x-id=Op"
-	let http = json.Object{Members: []json.Member{json.Member{Key: "method", Value: json.Str{Value: "GET"}}, json.Member{Key: "uri", Value: json.Str{Value: uri}}}}
+	let http = json.Object{[]json.Member{json.Member{Key: "method", Value: json.Str{"GET"}}, json.Member{Key: "uri", Value: json.Str{uri}}}}
 	let op = smithy.Shape{Id: "t#Op", Kind: smithy.Operation{Input: option.Some[string]{"t#In"}, Output: option.Some[string]{"t#Out"}, Errors: []string{}}, Traits: []smithy.Trait{trait("smithy.api#http", http)}, Keys: []smithy.Unread{}}
-	let str = smithy.Shape{Id: "smithy.api#String", Kind: smithy.Simple{Of: smithy.StringType}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
-	let blob = smithy.Shape{Id: "t#Blob", Kind: smithy.Simple{Of: smithy.BlobType}, Traits: []smithy.Trait{trait("smithy.api#streaming", json.Object{Members: []json.Member{}})}, Keys: []smithy.Unread{}}
+	let str = smithy.Shape{Id: "smithy.api#String", Kind: smithy.Simple{smithy.StringType}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+	let blob = smithy.Shape{Id: "t#Blob", Kind: smithy.Simple{smithy.BlobType}, Traits: []smithy.Trait{trait("smithy.api#streaming", json.Object{[]json.Member{}})}, Keys: []smithy.Unread{}}
 	let meta = smithy.Shape{Id: "t#Meta", Kind: smithy.Mapping{Key: smithy.Member{Name: "key", Target: "smithy.api#String", Traits: []smithy.Trait{}}, Value: smithy.Member{Name: "value", Target: "smithy.api#String", Traits: []smithy.Trait{}}}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
-	smithy.Model{Version: "2.0", Metadata: json.Object{Members: []json.Member{}}, Shapes: []smithy.Shape{op, drawnStruct("t#In", im), drawnStruct("t#Out", drawnMembers(outs, false)), str, blob, meta}}
+	smithy.Model{Version: "2.0", Metadata: json.Object{[]json.Member{}}, Shapes: []smithy.Shape{op, drawnStruct("t#In", im), drawnStruct("t#Out", drawnMembers(outs, false)), str, blob, meta}}
 }
 
 // GreedyLabelIsGreedy: the label a uri template writes as {Name+} is
 // planned greedy (its "/" stays a separator) and the others are not.
 test GreedyLabelIsGreedy {
 	let plan = try PlanOf(drawnModel([]int{0, 5}, []int{}), Provider{Package: "t", Runtime: "rt", RuntimeName: "rt", Service: "T", Operations: []string{"t#Op"}})
-	assert plan.Ops[0].In == []Field{Field{Name: "M0", Ty: TString, Where: AtLabel{Greedy: false}, Required: true}, Field{Name: "M1", Ty: TString, Where: AtLabel{Greedy: true}, Required: true}}
+	assert plan.Ops[0].In == []Field{Field{Name: "M0", Ty: TString, Where: AtLabel{false}, Required: true}, Field{Name: "M1", Ty: TString, Where: AtLabel{true}, Required: true}}
 }
 
 func unbound(m smithy.Member) bool {

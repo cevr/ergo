@@ -50,7 +50,7 @@ func cacheControl(ttl string) json.Value {
 func marked(block json.Value, ttl string) json.Value {
 	match block {
 	case json.Object as o:
-		json.Object{Members: o.Members.Append(json.Member{Key: "cache_control", Value: cacheControl(ttl)})}
+		json.Object{o.Members.Append(json.Member{Key: "cache_control", Value: cacheControl(ttl)})}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		block
 	}
@@ -80,7 +80,7 @@ func markMessage(msg json.Value, ttl string) json.Value {
 				members = members.Append(m)
 			}
 		}
-		json.Object{Members: members}
+		json.Object{members}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		msg
 	}
@@ -144,7 +144,7 @@ func stripCacheControl(v json.Value) json.Value {
 				members = members.Append(json.Member{Key: m.Key, Value: stripCacheControl(m.Value)})
 			}
 		}
-		json.Object{Members: members}
+		json.Object{members}
 	case json.Array as a:
 		let mut items = []json.Value{}
 		for _, item in a.Items {
@@ -215,7 +215,7 @@ func seededTurn(x int, i int) []llm.Message {
 	let id = "c\(i)"
 	match (x + i) % 3 {
 	case 0:
-		[]llm.Message{llm.Assistant{Text: "turn \(i)", Calls: []llm.Call{}}, llm.User{Text: "go on \(x % 97)"}}
+		[]llm.Message{llm.Assistant{Text: "turn \(i)", Calls: []llm.Call{}}, llm.User{"go on \(x % 97)"}}
 	case 1:
 		[]llm.Message{llm.Assistant{Text: "", Calls: []llm.Call{llm.Call{Id: id, Name: "read", Arguments: "{\"path\":\"f\(i).txt\"}"}}}, llm.Result{CallId: id, Text: strings.Repeat("line \(i)\n", 1+(x+i)%5), Failed: false}}
 	case _:
@@ -254,7 +254,7 @@ law AppendedTurnsKeepThePrefix(seed int) {
 	case DirectProviderError:
 		return false
 	}
-	let mut msgs = []llm.Message{llm.User{Text: "task \(x)"}}
+	let mut msgs = []llm.Message{llm.User{"task \(x)"}}
 	let mut prev = []string{}
 	let mut ok = true
 	let mut i = 0

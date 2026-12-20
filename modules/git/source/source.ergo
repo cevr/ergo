@@ -254,8 +254,8 @@ type Source {
 		let first = h.ids[math.FloorMod(pick, h.ids.Len())]
 		let second = h.ids[math.FloorMod(pick+1, h.ids.Len())]
 		try Source.Set(name, first, option.None)
-		let was = option.Some[ChangeID]{Value: first}
-		let now = option.Some[ChangeID]{Value: second}
+		let was = option.Some[ChangeID]{first}
+		let now = option.Some[ChangeID]{second}
 		let mut stale = false
 		Source.Set(name, second, option.None) catch {
 		case Stale:
@@ -285,7 +285,7 @@ type Source {
 		let to = h.ids[math.FloorMod(pick, h.ids.Len())]
 		for name in Source.ProtectedNames() {
 			let before = try Source.Read(name)
-			for expected in []option.Option[ChangeID]{before, option.None, option.Some[ChangeID]{Value: to}} {
+			for expected in []option.Option[ChangeID]{before, option.None, option.Some[ChangeID]{to}} {
 				let mut refused = false
 				Source.Set(name, to, expected) catch {
 				case Protected:
@@ -384,7 +384,7 @@ func changesSomething(before Map[string, refFile], c FileChange) bool {
 	case Delete as d:
 		before.Get(d.Path) != option.None
 	case Put as p:
-		before.Get(p.Path) != (option.Some[refFile]{Value: refFile{Blob: p.Blob, Mode: p.Mode}})
+		before.Get(p.Path) != (option.Some[refFile]{refFile{Blob: p.Blob, Mode: p.Mode}})
 	}
 }
 
@@ -402,11 +402,11 @@ func filesDiff(a Map[string, refFile], b Map[string, refFile]) []FileChange {
 	for p in slices.Sort(paths) {
 		match b.Get(p) {
 		case option.Some[refFile] as f:
-			if a.Get(p) != (option.Some[refFile]{Value: f.Value}) {
+			if a.Get(p) != (option.Some[refFile]{f.Value}) {
 				out = out.Append(Put{Path: p, Blob: f.Value.Blob, Mode: f.Value.Mode})
 			}
 		case option.None:
-			out = out.Append(Delete{Path: p})
+			out = out.Append(Delete{p})
 		}
 	}
 	out
@@ -551,7 +551,7 @@ func drive(codes []int) history fails Error | oid.Collision needs Source {
 			}
 			if free {
 				if (r/7)%4 == 0 {
-					changes = changes.Append(Delete{Path: path})
+					changes = changes.Append(Delete{path})
 				} else {
 					changes = changes.Append(Put{Path: path, Blob: contents[(r/28)%4], Mode: lawMode(r / 112)})
 				}
@@ -603,7 +603,7 @@ func object(c mut client, id oid.OID) Object fails Missing | Corrupt | LimitExce
 	case option.None:
 		let got = try Source.Want([]oid.OID{id}, 1<<30)
 		if got.Len() != 1 {
-			return Missing{ID: id}
+			return Missing{id}
 		}
 		c.cache[key] = got[0]
 		got[0]

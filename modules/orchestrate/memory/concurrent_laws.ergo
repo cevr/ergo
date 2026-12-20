@@ -33,29 +33,29 @@ func orchStoryStep(st orchStory, a orchAct) (orchStory, orchRes) {
 	case OrchExec as ex:
 		let events = orchestrate.Decide(st.state, ex.Env) catch {
 		case orchestrate.NotFound:
-			return (st, OrchRefused{Kind: "NotFound"})
+			return (st, OrchRefused{"NotFound"})
 		case orchestrate.AlreadyExists:
-			return (st, OrchRefused{Kind: "AlreadyExists"})
+			return (st, OrchRefused{"AlreadyExists"})
 		case orchestrate.InvalidTransition:
-			return (st, OrchRefused{Kind: "InvalidTransition"})
+			return (st, OrchRefused{"InvalidTransition"})
 		case orchestrate.CommandReused:
-			return (st, OrchRefused{Kind: "CommandReused"})
+			return (st, OrchRefused{"CommandReused"})
 		case orchestrate.InvalidInput:
-			return (st, OrchRefused{Kind: "InvalidInput"})
+			return (st, OrchRefused{"InvalidInput"})
 		case orchestrate.Unverified:
-			return (st, OrchRefused{Kind: "Unverified"})
+			return (st, OrchRefused{"Unverified"})
 		case orchestrate.NotAcceptedHead:
-			return (st, OrchRefused{Kind: "NotAcceptedHead"})
+			return (st, OrchRefused{"NotAcceptedHead"})
 		case orchestrate.LaneHeld:
-			return (st, OrchRefused{Kind: "LaneHeld"})
+			return (st, OrchRefused{"LaneHeld"})
 		case orchestrate.NotOwner:
-			return (st, OrchRefused{Kind: "NotOwner"})
+			return (st, OrchRefused{"NotOwner"})
 		case orchestrate.LandingBusy:
-			return (st, OrchRefused{Kind: "LandingBusy"})
+			return (st, OrchRefused{"LandingBusy"})
 		case orchestrate.StaleHead:
-			return (st, OrchRefused{Kind: "StaleHead"})
+			return (st, OrchRefused{"StaleHead"})
 		case orchestrate.NoLease:
-			return (st, OrchRefused{Kind: "NoLease"})
+			return (st, OrchRefused{"NoLease"})
 		}
 		if events.Len() == 0 {
 			return (st, OrchExecOK{Seq: st.seq, Duplicate: true})
@@ -72,41 +72,41 @@ func runOrchAct(store Store, a orchAct) orchRes {
 	case OrchExec as ex:
 		let r = store.Execute(ex.Env) catch {
 		case orchestrate.NotFound:
-			return OrchRefused{Kind: "NotFound"}
+			return OrchRefused{"NotFound"}
 		case orchestrate.AlreadyExists:
-			return OrchRefused{Kind: "AlreadyExists"}
+			return OrchRefused{"AlreadyExists"}
 		case orchestrate.InvalidTransition:
-			return OrchRefused{Kind: "InvalidTransition"}
+			return OrchRefused{"InvalidTransition"}
 		case orchestrate.CommandReused:
-			return OrchRefused{Kind: "CommandReused"}
+			return OrchRefused{"CommandReused"}
 		case orchestrate.InvalidInput:
-			return OrchRefused{Kind: "InvalidInput"}
+			return OrchRefused{"InvalidInput"}
 		case orchestrate.Unverified:
-			return OrchRefused{Kind: "Unverified"}
+			return OrchRefused{"Unverified"}
 		case orchestrate.NotAcceptedHead:
-			return OrchRefused{Kind: "NotAcceptedHead"}
+			return OrchRefused{"NotAcceptedHead"}
 		case orchestrate.LaneHeld:
-			return OrchRefused{Kind: "LaneHeld"}
+			return OrchRefused{"LaneHeld"}
 		case orchestrate.NotOwner:
-			return OrchRefused{Kind: "NotOwner"}
+			return OrchRefused{"NotOwner"}
 		case orchestrate.LandingBusy:
-			return OrchRefused{Kind: "LandingBusy"}
+			return OrchRefused{"LandingBusy"}
 		case orchestrate.StaleHead:
-			return OrchRefused{Kind: "StaleHead"}
+			return OrchRefused{"StaleHead"}
 		case orchestrate.NoLease:
-			return OrchRefused{Kind: "NoLease"}
+			return OrchRefused{"NoLease"}
 		case orchestrate.StoreFailed:
-			return OrchRefused{Kind: "StoreFailed"}
+			return OrchRefused{"StoreFailed"}
 		}
 		OrchExecOK{Seq: r.Seq, Duplicate: r.Duplicate}
 	case OrchReadUnit as rd:
 		let u = store.Unit(rd.Key) catch {
 		case orchestrate.StoreFailed:
-			return OrchRefused{Kind: "StoreFailed"}
+			return OrchRefused{"StoreFailed"}
 		}
 		let rs = store.Receipts(rd.Key) catch {
 		case orchestrate.StoreFailed:
-			return OrchRefused{Kind: "StoreFailed"}
+			return OrchRefused{"StoreFailed"}
 		}
 		unitRes(u, rs.Len())
 	}
@@ -148,9 +148,9 @@ test OrchestrateStoreConcurrentLinearizable {
 	let accept1 = concEnv("accept-1", orchestrate.AcceptUnit{Unit: key, Head: "h"})
 	let accept2 = concEnv("accept-2", orchestrate.AcceptUnit{Unit: key, Head: "h"})
 	let plans = [][]orchAct{
-		[]orchAct{OrchExec{Env: open}, OrchExec{Env: green}, OrchExec{Env: accept1}},
-		[]orchAct{OrchExec{Env: red}, OrchReadUnit{Key: key}},
-		[]orchAct{OrchExec{Env: accept2}, OrchReadUnit{Key: key}},
+		[]orchAct{OrchExec{open}, OrchExec{green}, OrchExec{accept1}},
+		[]orchAct{OrchExec{red}, OrchReadUnit{key}},
+		[]orchAct{OrchExec{accept2}, OrchReadUnit{key}},
 	}
 	let start = orchStory{state: orchestrate.EmptyState(), seq: 0}
 	testing.AgreesConcurrent(start, orchStoryStep, plans, func(a orchAct) orchRes {

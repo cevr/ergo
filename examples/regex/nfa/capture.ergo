@@ -83,7 +83,7 @@ func FinishTags(r Running) Tagged {
 	for t in r.Threads {
 		match r.B.P.insts[t.Pc] {
 		case Accept:
-			return Tagged{Match: option.Some{Value: Best{End: r.At, H: t.H}}, Work: r.Work}
+			return Tagged{Match: option.Some{Best{End: r.At, H: t.H}}, Work: r.Work}
 		case _:
 		}
 	}
@@ -116,7 +116,7 @@ func settle(r mut Running) {
 	for i in 0..r.Threads.Len() {
 		match r.B.P.insts[r.Threads[i].Pc] {
 		case Accept:
-			r.Best = option.Some{Value: Best{End: r.At, H: r.Threads[i].H}}
+			r.Best = option.Some{Best{End: r.At, H: r.Threads[i].H}}
 			r.Threads = r.Threads[:i]
 			return
 		case _:
@@ -162,7 +162,7 @@ func add(v mut tagVisit, p Program, pc int, h syntax.History, at int) {
 type Capturing { program Program }
 
 // NewCapturing is the Capturing of p.
-func NewCapturing(p syntax.Pattern) Capturing { Capturing{program: Build(p.Tree())} }
+func NewCapturing(p syntax.Pattern) Capturing { Capturing{Build(p.Tree())} }
 
 // CapturesAgree: on every sampled checked pattern, the tagged machine and
 // the reference engine give the same captures, for Parse and for Find,
@@ -247,7 +247,7 @@ func duplicateOf(n syntax.Node) string {
 // many paths reach one instruction, as in (?<A>a|a)* on a run of a.
 law TagWorkIsBounded(seed int) {
 	let n = int(bits.Unsigned64(int64(seed)) % 12)
-	let doubled = syntax.Star{Of: syntax.Group{Name: "A", Of: syntax.Alt{Left: syntax.Literal("a"), Right: syntax.Literal("a")}}}
+	let doubled = syntax.Star{syntax.Group{Name: "A", Of: syntax.Alt{Left: syntax.Literal("a"), Right: syntax.Literal("a")}}}
 	for tree in []syntax.Node{doubled, syntax.CaptureSample(seed)} {
 		let p = syntax.Check(tree) catch {
 		case syntax.NullableRepeat | syntax.EmptyClass | syntax.DuplicateName | syntax.BadCount | syntax.ParallelGroups:
@@ -275,7 +275,7 @@ law TagWorkIsBounded(seed int) {
 func runTags(p Program, text string, start int, find bool) Tagged {
 	let mut r = StartTags(Begin{P: p, At: start, Find: find})
 	for i in start..text.Len() {
-		r.StepTags(Read{C: text[i]})
+		r.StepTags(Read{text[i]})
 		if r.Threads.Len() == 0 {
 			return Tagged{Match: r.Best, Work: r.Work}
 		}
@@ -288,7 +288,7 @@ func runTags(p Program, text string, start int, find bool) Tagged {
 func ParseCaptures(c Capturing, text string) option.Option[[]syntax.Event] {
 	match runTags(c.program, text, 0, false).Match {
 	case option.Some[Best] as b:
-		option.Some{Value: syntax.Events(b.Value.H)}
+		option.Some{syntax.Events(b.Value.H)}
 	case option.None:
 		option.None
 	}
@@ -301,7 +301,7 @@ func FindCaptures(c Capturing, text string) option.Option[syntax.Found] {
 	for start in 0..text.Len()+1 {
 		match runTags(c.program, text, start, true).Match {
 		case option.Some[Best] as b:
-			return option.Some{Value: syntax.Found{Start: start, End: b.Value.End, Events: syntax.Events(b.Value.H)}}
+			return option.Some{syntax.Found{Start: start, End: b.Value.End, Events: syntax.Events(b.Value.H)}}
 		case option.None:
 		}
 	}

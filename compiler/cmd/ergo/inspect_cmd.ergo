@@ -246,7 +246,7 @@ func inspectChecked(paths []string, workDir string, environ []string, selfExe st
 func inspectDepByPath(prog load.Program, path string) option.Option[expr.Dep] {
 	for d in prog.Loaded {
 		if d.Path == path {
-			return option.Some[expr.Dep]{Value: d}
+			return option.Some[expr.Dep]{d}
 		}
 	}
 	option.None

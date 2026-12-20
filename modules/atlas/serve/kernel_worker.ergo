@@ -30,9 +30,9 @@ func StartSupervisedKernelWorker[T, E](
 	let spec = actor.TemporaryTask(name, start)
 	let _ = actor.AddChild(hsup, spec) catch {
 	case actor.Stopped:
-		return SupervisionFailed{Reason: "handle-kernel-sup stopped"}
+		return SupervisionFailed{"handle-kernel-sup stopped"}
 	case supervise.GaveUp as g:
-		return SupervisionFailed{Reason: "handle-kernel-sup gave up: \(g.Reason)"}
+		return SupervisionFailed{"handle-kernel-sup gave up: \(g.Reason)"}
 	}
 }
 
@@ -43,7 +43,7 @@ func kernelWorkerHandleSup(sup DaemonSupervisor) actor.DynamicSupervisor fails S
 	case option.Some[actor.DynamicSupervisor] as d:
 		d.Value
 	case option.None:
-		SupervisionFailed{Reason: "handle-kernel-sup unavailable"}
+		SupervisionFailed{"handle-kernel-sup unavailable"}
 	}
 }
 

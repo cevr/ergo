@@ -32,7 +32,7 @@ func Get(o json.Object, key string) option.Option[json.Value] {
 	let mut found option.Option[json.Value] = option.None
 	for m in o.Members {
 		if m.Key == key {
-			found = option.Some[json.Value]{Value: m.Value}
+			found = option.Some[json.Value]{m.Value}
 		}
 	}
 	found

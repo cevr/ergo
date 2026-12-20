@@ -93,7 +93,7 @@ func nb2LeanPkg(path string, kind string, chain []string, goImp []string) Nb2Pkg
 // std packages, one module package and a compiler package carrying
 // an import go site.
 func nb2LeanFixture() Nb2Closure {
-	Nb2Closure{Pkgs: []Nb2Pkg{
+	Nb2Closure{[]Nb2Pkg{
 		nb2LeanPkg("compiler/app", "compiler", []string{"compiler/app"}, []string{}),
 		nb2LeanPkg("compiler/eval", "compiler", []string{"compiler/app", "compiler/eval"}, []string{}),
 		nb2LeanPkg("compiler/eval/sub", "compiler", []string{"compiler/app", "compiler/eval", "compiler/eval/sub"}, []string{}),
@@ -169,10 +169,10 @@ law Nb2LeanDriftLaw(seed uint64) {
 		"lean closure reaches denied m1 (compiler/app -> m1): cut the edge",
 		"lean.allow lists \"std stale\", which the closure no longer holds: remove the line",
 	})
-	let cleanOK = slices.Equal(Nb2LeanDrift(nb2LeanFixture(), "std strings\nstd os\ngo compiler/check/check.ergo: import go example.com/x\n"), []string{}) && slices.Equal(Nb2LeanDrift(Nb2Closure{Pkgs: []Nb2Pkg{
+	let cleanOK = slices.Equal(Nb2LeanDrift(nb2LeanFixture(), "std strings\nstd os\ngo compiler/check/check.ergo: import go example.com/x\n"), []string{}) && slices.Equal(Nb2LeanDrift(Nb2Closure{[]Nb2Pkg{
 		nb2LeanPkg("compiler/app", "compiler", []string{"compiler/app"}, []string{}),
 		nb2LeanPkg("strings", "std", []string{"compiler/app", "strings"}, []string{}),
 	}}, "# nothing denied\n\nstd strings\n"), []string{})
-	let staleGoOK = slices.Equal(Nb2LeanDrift(Nb2Closure{Pkgs: []Nb2Pkg{}}, "go compiler/old/old.ergo: import go example.com/y\n"), []string{"lean.allow lists \"go compiler/old/old.ergo: import go example.com/y\", which the closure no longer holds: remove the line"})
+	let staleGoOK = slices.Equal(Nb2LeanDrift(Nb2Closure{[]Nb2Pkg{}}, "go compiler/old/old.ergo: import go example.com/y\n"), []string{"lean.allow lists \"go compiler/old/old.ergo: import go example.com/y\", which the closure no longer holds: remove the line"})
 	driftOK && cleanOK && staleGoOK && nb2LeanSeededMatchesModel(seed)
 }

@@ -50,7 +50,7 @@ law UpcomingStrictlyIncreasingAndMatchesRun() {
 				return false
 			}
 			trace = trace.Append(temporal.Seen[firingStep]{State: firingStep{Due: f.Due, Woke: f.Woke, PrevDue: prev}, At: f.Woke})
-			prev = option.Some[time.Time]{Value: f.Due}
+			prev = option.Some[time.Time]{f.Due}
 		}
 		if upcoming.Len() > firings.Len() && !time.After(upcoming[firings.Len()], horizon) {
 			return false

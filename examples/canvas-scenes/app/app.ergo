@@ -46,7 +46,7 @@ func Step(p Program, sig Signal) machines.Decision[Program, core.Never] {
 		}
 		match p.Last {
 		case option.Some[float64] as l:
-			let next = match scene.Step(p.Scene, scene.Ticked{Ms: f.At - l.Value}) {
+			let next = match scene.Step(p.Scene, scene.Ticked{f.At - l.Value}) {
 			case machines.Stay[scene.Scene] as s:
 				s.Next
 			case machines.Enter[scene.Scene] as e:
@@ -54,9 +54,9 @@ func Step(p Program, sig Signal) machines.Decision[Program, core.Never] {
 			case machines.Ignore, machines.Reject:
 				p.Scene
 			}
-			machines.Stay[Program]{Next: Program{Scene: next, Last: option.Some[float64]{Value: f.At}}}
+			machines.Stay[Program]{Next: Program{Scene: next, Last: option.Some[float64]{f.At}}}
 		case option.None:
-			machines.Stay[Program]{Next: Program{..p, Last: option.Some[float64]{Value: f.At}}}
+			machines.Stay[Program]{Next: Program{..p, Last: option.Some[float64]{f.At}}}
 		}
 	case On as o:
 		match scene.Step(p.Scene, o.Signal) {
@@ -90,7 +90,7 @@ type Shown machine[Program, Signal] {
 law FramesAreTheTimeBetween(start int where 0 <= start && start <= 1000, gaps []int, flow bool) {
 	let mut p = Open(7)
 	if flow {
-		p = match Step(p, On{Signal: scene.ShowFlow}) {
+		p = match Step(p, On{scene.ShowFlow}) {
 		case machines.Enter[Program] as e:
 			e.Next
 		case machines.Stay[Program], machines.Ignore, machines.Reject:
@@ -99,7 +99,7 @@ law FramesAreTheTimeBetween(start int where 0 <= start && start <= 1000, gaps []
 	}
 	let mut want = p.Scene
 	let mut at = float64(start)
-	p = match Step(p, Framed{At: at}) {
+	p = match Step(p, Framed{at}) {
 	case machines.Stay[Program] as s:
 		s.Next
 	case machines.Enter[Program], machines.Ignore, machines.Reject:
@@ -111,13 +111,13 @@ law FramesAreTheTimeBetween(start int where 0 <= start && start <= 1000, gaps []
 	for g in gaps {
 		let ms = float64(1 + ((g%40)+40)%40)
 		at = at + ms
-		want = match scene.Step(want, scene.Ticked{Ms: ms}) {
+		want = match scene.Step(want, scene.Ticked{ms}) {
 		case machines.Stay[scene.Scene] as s:
 			s.Next
 		case machines.Enter[scene.Scene], machines.Ignore, machines.Reject:
 			return false
 		}
-		p = match Step(p, Framed{At: at}) {
+		p = match Step(p, Framed{at}) {
 		case machines.Stay[Program] as s:
 			s.Next
 		case machines.Enter[Program], machines.Ignore, machines.Reject:
@@ -134,29 +134,29 @@ law FramesAreTheTimeBetween(start int where 0 <= start && start <= 1000, gaps []
 // after play moves nothing, however long the pause was. It runs on the
 // flow, whose time moves with every step.
 law APauseStopsTheCount(pause int where 1 <= pause && pause <= 100000) {
-	let flowing = match Step(Open(3), On{Signal: scene.ShowFlow}) {
+	let flowing = match Step(Open(3), On{scene.ShowFlow}) {
 	case machines.Enter[Program] as e:
 		e.Next
 	case machines.Stay[Program], machines.Ignore, machines.Reject:
 		return false
 	}
-	let p = Program{..flowing, Last: option.Some[float64]{Value: 100.0}}
-	let paused = match Step(p, On{Signal: scene.Toggled}) {
+	let p = Program{..flowing, Last: option.Some[float64]{100.0}}
+	let paused = match Step(p, On{scene.Toggled}) {
 	case machines.Stay[Program] as s:
 		s.Next
 	case machines.Enter[Program], machines.Ignore, machines.Reject:
 		return false
 	}
-	if Step(paused, Framed{At: 116.0}) != machines.Ignore {
+	if Step(paused, Framed{116.0}) != machines.Ignore {
 		return false
 	}
-	let played = match Step(paused, On{Signal: scene.Toggled}) {
+	let played = match Step(paused, On{scene.Toggled}) {
 	case machines.Stay[Program] as s:
 		s.Next
 	case machines.Enter[Program], machines.Ignore, machines.Reject:
 		return false
 	}
-	let first = match Step(played, Framed{At: 100.0 + float64(pause)}) {
+	let first = match Step(played, Framed{100.0 + float64(pause)}) {
 	case machines.Stay[Program] as s:
 		s.Next
 	case machines.Enter[Program], machines.Ignore, machines.Reject:

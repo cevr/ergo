@@ -8,7 +8,7 @@ type Cluster {} implements stack.Cluster
 
 func Submit(_ Cluster, o stack.Plan) stack.Ack fails stack.Full {
 	if o.Total > 10000 {
-		return stack.Full{Why: "plans over 100.00 need a bigger cluster"}
+		return stack.Full{"plans over 100.00 need a bigger cluster"}
 	}
 	stack.Ack{Number: 1 + o.Total%97, Units: stack.CountUnits(o.Units)}
 }

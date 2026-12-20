@@ -104,7 +104,7 @@ func File(b mut Inbox, m Msg) Filed {
 	b.threads[m.Thread] = msgs
 	b.unread[m.Thread] = Unread(*b, m.Thread) + 1
 	if opened {
-		return Opened{Thread: m.Thread}
+		return Opened{m.Thread}
 	}
 	Joined{Thread: m.Thread, Count: count}
 }

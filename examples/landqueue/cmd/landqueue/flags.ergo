@@ -27,7 +27,7 @@ type usageError { why string }
 // parse reads args (without the program's name).
 func parse(args []string) command fails usageError {
 	if args.Len() == 0 {
-		return usageError{why: "no command"}
+		return usageError{"no command"}
 	}
 	if args[0] == "intake" {
 		return try intakeParseArgs(args.Slice(1, args.Len()))
@@ -36,28 +36,28 @@ func parse(args []string) command fails usageError {
 	if args[0] == "status" {
 		for k, _ in values.one {
 			if k != "store" {
-				return usageError{why: "status takes no -" + k}
+				return usageError{"status takes no -" + k}
 			}
 		}
 		if values.unscoped || values.checks.Len() > 0 {
-			return usageError{why: "status takes only -store"}
+			return usageError{"status takes only -store"}
 		}
-		return statusCmd{store: valueOr(values.one, "store", ".landqueue")}
+		return statusCmd{valueOr(values.one, "store", ".landqueue")}
 	}
 	if args[0] != "pass" {
-		return usageError{why: "unknown command " + args[0]}
+		return usageError{"unknown command " + args[0]}
 	}
 	let mut need = Map[string, string]{}
 	for k in []string{"hub", "remote", "store", "lanes", "lanework", "units", "heads"} {
 		let v = valueOr(values.one, k, "")
 		if v == "" {
-			return usageError{why: "pass needs -" + k}
+			return usageError{"pass needs -" + k}
 		}
 		need[k] = v
 	}
 	for k, _ in values.one {
 		if need.Get(k) == option.None && k != "trial" && k != "build" {
-			return usageError{why: "pass takes no -" + k}
+			return usageError{"pass takes no -" + k}
 		}
 	}
 	passCmd{
@@ -92,16 +92,16 @@ func flags(args []string) parsed fails usageError {
 			continue
 		}
 		if !strings.HasPrefix(a, "-") || a.Len() < 2 {
-			return usageError{why: "unexpected " + a}
+			return usageError{"unexpected " + a}
 		}
 		if i+1 >= args.Len() {
-			return usageError{why: a + " needs a value"}
+			return usageError{a + " needs a value"}
 		}
 		let name = strings.TrimPrefix(a, "-")
 		if name == "check" {
 			checks = checks.Append(args[i+1])
 		} else if one.Get(name) != option.None {
-			return usageError{why: a + " given twice"}
+			return usageError{a + " given twice"}
 		} else {
 			one[name] = args[i+1]
 		}

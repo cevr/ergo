@@ -182,7 +182,7 @@ func record(d Desk, entries []memory.RefusalEntry, atMs int64) bool {
 		true
 	case option.Some[memory.Store] as st:
 		for _, e in entries {
-			let _ = st.Value.Execute(memory.Envelope{ID: memory.CommandID(entryID(e)), Actor: "refusal", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordRefusal{Entry: e}}) catch {
+			let _ = st.Value.Execute(memory.Envelope{ID: memory.CommandID(entryID(e)), Actor: "refusal", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordRefusal{e}}) catch {
 			case memory.StoreFailed | memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 				return false
 			}
@@ -208,12 +208,12 @@ func DescribeRefusal(r Refusal, outcome AnswerOutcome) string {
 func decide(holds Holds, r Refusal, nowMs int64) (AnswerOutcome, Holds) {
 	let key = HoldKey{Login: r.Login, Model: r.Asked}
 	if swapped(r) {
-		return (AnswerRefused{Reason: "a start runs on the model it names: \(r.Given) is not \(r.Asked)"}, holds)
+		return (AnswerRefused{"a start runs on the model it names: \(r.Given) is not \(r.Asked)"}, holds)
 	}
 	let scope = if r.Evidence.AtlasHold { blockingScope(holds, key, nowMs) } else { NarrowestScope(r.Evidence, nowMs) }
 	let (next, until) = if r.Evidence.AtlasHold { (holds, r.Evidence.UntilMs) } else { place(holds, scope, key, r.Evidence.UntilMs, nowMs) }
 	if until <= nowMs {
-		return (AnswerRefused{Reason: "no end given: holds nothing"}, holds)
+		return (AnswerRefused{"no end given: holds nothing"}, holds)
 	}
 	(AnswerHeld{Scope: scope, UntilMs: until}, next)
 }
@@ -229,14 +229,14 @@ func Answer(d Desk, r Refusal, nowMs int64) Answered {
 			decided
 		case AnswerHeld as h:
 			if !told {
-				return Answered{Holds: holds, Outcome: AnswerRefused{Reason: "the desk's ledger did not store the notice: holds nothing"}}
+				return Answered{Holds: holds, Outcome: AnswerRefused{"the desk's ledger did not store the notice: holds nothing"}}
 			}
 			let start memory.RefusalEntry = memory.HeldStartRecord{StartID: r.StartID, Session: r.Session, Orchestrator: r.Orchestrator, Login: r.Login, Asked: r.Asked, UntilMs: h.UntilMs, Ended: false, EndedBy: "", EndNote: ""}
 			let entries = if r.Evidence.AtlasHold { []memory.RefusalEntry{start} } else { []memory.RefusalEntry{holdRecord(h.Scope, HoldKey{Login: r.Login, Model: r.Asked}, h.UntilMs), start} }
 			if record(d, entries, nowMs) {
 				decided
 			} else {
-				let refused AnswerOutcome = AnswerRefused{Reason: "the desk's ledger did not store the hold: holds nothing"}
+				let refused AnswerOutcome = AnswerRefused{"the desk's ledger did not store the hold: holds nothing"}
 				let _ = tellOutcome(d, r, refused)
 				refused
 			}
@@ -412,9 +412,9 @@ func endOf(s Steer, asked string) HeldEnd {
 	case SteerNotThat as n:
 		EndCancelled{By: n.By, Note: n.Note}
 	case SteerModel as m:
-		EndResumed{Model: m.Model}
+		EndResumed{m.Model}
 	case HoldReleased:
-		EndResumed{Model: asked}
+		EndResumed{asked}
 	}
 }
 
@@ -522,7 +522,7 @@ func playDesk(d Desk, seed int, now int64) {
 	}
 	let held = HeldIDs(d)
 	if held.Len() > 0 {
-		SteerStart(d, held[0], SteerCancel{By: "owner"}) catch {
+		SteerStart(d, held[0], SteerCancel{"owner"}) catch {
 		case NotHeld:
 		}
 	}

@@ -32,8 +32,8 @@ law BetweenIsStrictlyBetween(at []int) {
 	let mut keys = []string{}
 	for x in at {
 		let i = ((x % (keys.Len() + 1)) + keys.Len() + 1) % (keys.Len() + 1)
-		let lo option.Option[string] = if i == 0 { option.None } else { option.Some[string]{Value: keys[i-1]} }
-		let hi option.Option[string] = if i == keys.Len() { option.None } else { option.Some[string]{Value: keys[i]} }
+		let lo option.Option[string] = if i == 0 { option.None } else { option.Some[string]{keys[i-1]} }
+		let hi option.Option[string] = if i == keys.Len() { option.None } else { option.Some[string]{keys[i]} }
 		let k = Between(lo, hi)
 		if !Valid(k) {
 			return false
@@ -79,7 +79,7 @@ func mid(a string, b option.Option[string]) string {
 		}
 		if n > 0 {
 			let rest = if n < a.Len() { a[n:] } else { "" }
-			return hi[0:n] + mid(rest, option.Some[string]{Value: hi[n:]})
+			return hi[0:n] + mid(rest, option.Some[string]{hi[n:]})
 		}
 	case option.None:
 	}

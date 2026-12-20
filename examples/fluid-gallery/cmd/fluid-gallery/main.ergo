@@ -20,7 +20,7 @@ type Usage { Text string }
 func main() fails Usage needs io.Console | os.Ambient {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	if args.Len() == 0 {
-		return Usage{Text: "usage: fluid-gallery PATH..."}
+		return Usage{"usage: fluid-gallery PATH..."}
 	}
 	if args[0] == "ts" {
 		io.Console.Println(gallery.Island())

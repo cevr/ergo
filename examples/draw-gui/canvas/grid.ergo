@@ -96,7 +96,7 @@ func Index(g Grid, id int, s Shape) Grid {
 		let ids = maps.GetOr(cells, k, []int{})
 		cells = cells.Put(k, ids.Append(id))
 	}
-	Grid{Cells: cells}
+	Grid{cells}
 }
 
 // Unindex is g without shape id, whose shape is s.
@@ -112,7 +112,7 @@ func Unindex(g Grid, id int, s Shape) Grid {
 		}
 		cells = if kept.Len() == 0 { cells.Delete(k) } else { cells.Put(k, kept) }
 	}
-	Grid{Cells: cells}
+	Grid{cells}
 }
 
 // Near is the ids the grid holds in the cell under p.

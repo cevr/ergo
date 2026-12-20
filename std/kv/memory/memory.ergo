@@ -20,7 +20,7 @@ import time
 type Store { entries sync.Ref[Map[string, string]] } implements kv.Store
 
 // New is an empty store.
-func New() Store { Store{entries: sync.NewRef(Map[string, string]{})} }
+func New() Store { Store{sync.NewRef(Map[string, string]{})} }
 
 let emptyStore = context { kv.Store: New() }
 
@@ -90,7 +90,7 @@ law OfRoundTrips(key string, title string, tags []string, n int) {
 	let notes = kv.Of[note](s)
 	let x = note{Title: title, Tags: tags, N: n}
 	try notes.Put(key, x)
-	if try notes.Get(key) != (option.Some[note]{Value: x}) || !try notes.Delete(key) || try notes.Get(key) != option.None {
+	if try notes.Get(key) != (option.Some[note]{x}) || !try notes.Delete(key) || try notes.Get(key) != option.None {
 		return false
 	}
 	try s.Put(key, "{")

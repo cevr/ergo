@@ -40,27 +40,27 @@ func GenValue(depth int) Value needs rand.Random {
 	let n = if depth <= 0 { rand.Random.IntN(5) } else { rand.Random.IntN(9) }
 	match n {
 	case 0:
-		Str{S: pick(Texts)}
+		Str{pick(Texts)}
 	case 1:
-		Int{N: pick(Ints)}
+		Int{pick(Ints)}
 	case 2:
-		Float{F: pick(Floats())}
+		Float{pick(Floats())}
 	case 3:
-		if rand.Random.IntN(2) == 0 { Bool{B: true} } else { pick(Moments) }
+		if rand.Random.IntN(2) == 0 { Bool{true} } else { pick(Moments) }
 	case 4:
-		Str{S: pick(Texts) + pick(Texts)}
+		Str{pick(Texts) + pick(Texts)}
 	case 5, 6:
 		let mut items = []Value{}
 		for _ in 0..rand.Random.IntN(4) {
 			items = items.Append(GenValue(depth - 1))
 		}
-		Array{Items: items}
+		Array{items}
 	case 7:
 		let mut items = []Value{}
 		for _ in 0..1+rand.Random.IntN(3) {
 			items = items.Append(GenTable(depth - 1))
 		}
-		Array{Items: items}
+		Array{items}
 	case _:
 		GenTable(depth - 1)
 	}
@@ -81,7 +81,7 @@ func GenTable(depth int) Value needs rand.Random {
 			members = members.Append(Member{Key: k, Val: GenValue(depth)})
 		}
 	}
-	Table{Members: members}
+	Table{members}
 }
 
 // Samples is ten tables of depth at most 4 from seed.

@@ -57,7 +57,7 @@ func commandAdopt() flag.Command[Request] {
 	let usage = workapi.Doc(workapi.AdoptOp)
 	flag.Command[Request]{Name: "adopt", Usage: usage, Set: flag.Set{Name: "adopt", Usage: usage, Flags: []flag.Flag{f2}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let t1 = a0.Text(v)
-		workapi.AdoptRequest{Dir: t1, O: work.AdoptOptions{Name: f2.Get(v)}}
+		workapi.AdoptRequest{Dir: t1, O: work.AdoptOptions{f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -65,7 +65,7 @@ func commandAdoptRift() flag.Command[Request] {
 	let f0 = flag.OptionalString("registry", "o.Registry (option.Option[string])")
 	let usage = workapi.Doc(workapi.AdoptRiftOp)
 	flag.Command[Request]{Name: "adopt-rift", Usage: usage, Set: flag.Set{Name: "adopt-rift", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.AdoptRiftRequest{O: work.RiftOptions{Registry: f0.Get(v)}}
+		workapi.AdoptRiftRequest{work.RiftOptions{f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -73,7 +73,7 @@ func commandList() flag.Command[Request] {
 	let f0 = flag.Bool("status", false, "o.Status (bool)")
 	let usage = workapi.Doc(workapi.ListOp)
 	flag.Command[Request]{Name: "list", Usage: usage, Set: flag.Set{Name: "list", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.ListRequest{O: work.ListOptions{Status: f0.Get(v)}}
+		workapi.ListRequest{work.ListOptions{f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -97,7 +97,7 @@ func commandGc() flag.Command[Request] {
 	let f4 = flag.Bool("dry", false, "o.Dry (bool)")
 	let usage = workapi.Doc(workapi.GcOp)
 	flag.Command[Request]{Name: "gc", Usage: usage, Set: flag.Set{Name: "gc", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.GcRequest{O: work.GcOptions{Older: f0.Get(v), Id: f1.Get(v), Idle: f2.Get(v), Archive: f3.Get(v), Dry: f4.Get(v)}}
+		workapi.GcRequest{work.GcOptions{Older: f0.Get(v), Id: f1.Get(v), Idle: f2.Get(v), Archive: f3.Get(v), Dry: f4.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -106,7 +106,7 @@ func commandPin() flag.Command[Request] {
 	let usage = workapi.Doc(workapi.PinOp)
 	flag.Command[Request]{Name: "pin", Usage: usage, Set: flag.Set{Name: "pin", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let t1 = a0.Text(v)
-		workapi.PinRequest{Name: t1}
+		workapi.PinRequest{t1}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -115,7 +115,7 @@ func commandUnpin() flag.Command[Request] {
 	let usage = workapi.Doc(workapi.UnpinOp)
 	flag.Command[Request]{Name: "unpin", Usage: usage, Set: flag.Set{Name: "unpin", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let t1 = a0.Text(v)
-		workapi.UnpinRequest{Name: t1}
+		workapi.UnpinRequest{t1}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -131,7 +131,7 @@ func commandReady() flag.Command[Request] {
 	let f1 = flag.OptionalString("request", "o.Request (option.Option[string])")
 	let usage = workapi.Doc(workapi.ReadyOp)
 	flag.Command[Request]{Name: "ready", Usage: usage, Set: flag.Set{Name: "ready", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.ReadyRequest{O: work.ReadyOptions{Name: f0.Get(v), Request: f1.Get(v)}}
+		workapi.ReadyRequest{work.ReadyOptions{Name: f0.Get(v), Request: f1.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -140,7 +140,7 @@ func commandRecord() flag.Command[Request] {
 	let usage = workapi.Doc(workapi.RecordOp)
 	flag.Command[Request]{Name: "record", Usage: usage, Set: flag.Set{Name: "record", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let t1 = a0.Text(v)
-		workapi.RecordRequest{Tip: t1}
+		workapi.RecordRequest{t1}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -148,7 +148,7 @@ func commandSync() flag.Command[Request] {
 	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
 	let usage = workapi.Doc(workapi.SyncOp)
 	flag.Command[Request]{Name: "sync", Usage: usage, Set: flag.Set{Name: "sync", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.SyncRequest{O: work.SyncOptions{Name: f0.Get(v)}}
+		workapi.SyncRequest{work.SyncOptions{f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -156,7 +156,7 @@ func commandEnv() flag.Command[Request] {
 	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
 	let usage = workapi.Doc(workapi.EnvOp)
 	flag.Command[Request]{Name: "env", Usage: usage, Set: flag.Set{Name: "env", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.EnvRequest{O: work.EnvOptions{Name: f0.Get(v)}}
+		workapi.EnvRequest{work.EnvOptions{f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -172,7 +172,7 @@ func commandMergeFile() flag.Command[Request] {
 		let t3 = a2.Text(v)
 		let t5 = a4.Text(v)
 		let t7 = a6.Text(v)
-		workapi.MergeFileRequest{Class: t1, Base: t3, Ours: t5, Theirs: t7, O: work.MergeFileOptions{Path: f8.Get(v)}}
+		workapi.MergeFileRequest{Class: t1, Base: t3, Ours: t5, Theirs: t7, O: work.MergeFileOptions{f8.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -195,7 +195,7 @@ func commandDerive() flag.Command[Request] {
 	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
 	let usage = workapi.Doc(workapi.DeriveOp)
 	flag.Command[Request]{Name: "derive", Usage: usage, Set: flag.Set{Name: "derive", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.DeriveRequest{O: work.DeriveOptions{Name: f0.Get(v)}}
+		workapi.DeriveRequest{work.DeriveOptions{f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -203,7 +203,7 @@ func commandDeps() flag.Command[Request] {
 	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
 	let usage = workapi.Doc(workapi.DepsOp)
 	flag.Command[Request]{Name: "deps", Usage: usage, Set: flag.Set{Name: "deps", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.DepsRequest{O: work.DepsOptions{Name: f0.Get(v)}}
+		workapi.DepsRequest{work.DepsOptions{f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -223,7 +223,7 @@ func commandDoctor() flag.Command[Request] {
 	let f5 = flag.Bool("repair", false, "o.Repair (bool)")
 	let usage = workapi.Doc(workapi.DoctorOp)
 	flag.Command[Request]{Name: "doctor", Usage: usage, Set: flag.Set{Name: "doctor", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.DoctorRequest{O: work.DoctorOptions{Rift: f0.Get(v), Registry: f1.Get(v), Unguard: f2.Get(v), Fix: f3.Get(v), Here: f4.Get(v), Repair: f5.Get(v)}}
+		workapi.DoctorRequest{work.DoctorOptions{Rift: f0.Get(v), Registry: f1.Get(v), Unguard: f2.Get(v), Fix: f3.Get(v), Here: f4.Get(v), Repair: f5.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -254,7 +254,7 @@ func commandClone() flag.Command[Request] {
 	flag.Command[Request]{Name: "clone", Usage: usage, Set: flag.Set{Name: "clone", Usage: usage, Flags: []flag.Flag{f4}, Args: []flag.ArgSpec{a0, a2}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let t1 = a0.Text(v)
 		let t3 = a2.Text(v)
-		workapi.CloneRequest{Src: t1, Dst: t3, O: work.CloneOptions{LeaveOut: f4.Get(v)}}
+		workapi.CloneRequest{Src: t1, Dst: t3, O: work.CloneOptions{f4.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -270,7 +270,7 @@ func commandForgetBase() flag.Command[Request] {
 	let usage = workapi.Doc(workapi.ForgetBaseOp)
 	flag.Command[Request]{Name: "forget-base", Usage: usage, Set: flag.Set{Name: "forget-base", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let t1 = a0.Text(v)
-		workapi.ForgetBaseRequest{Base: t1}
+		workapi.ForgetBaseRequest{t1}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -292,7 +292,7 @@ func commandImportRift() flag.Command[Request] {
 	let f0 = flag.OptionalString("file", "o.File (option.Option[string])")
 	let usage = workapi.Doc(workapi.ImportRiftOp)
 	flag.Command[Request]{Name: "import-rift", Usage: usage, Set: flag.Set{Name: "import-rift", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.ImportRiftRequest{O: work.ImportRiftOptions{File: f0.Get(v)}}
+		workapi.ImportRiftRequest{work.ImportRiftOptions{f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -915,758 +915,758 @@ func Read(r Request, out Output) workapi.Outcome fails rpc.Transport {
 		match r {
 		case workapi.VersionRequest:
 			let v = try rpc.Decode[string]("value", text)
-			workapi.Done{Reply: workapi.VersionReply{Value: v}}
+			workapi.Done{workapi.VersionReply{v}}
 		case workapi.InitRequest:
 			let v = try rpc.Decode[string]("value", text)
-			workapi.Done{Reply: workapi.InitReply{Value: v}}
+			workapi.Done{workapi.InitReply{v}}
 		case workapi.NewRequest:
 			let v = try rpc.Decode[work.Created]("value", text)
-			workapi.Done{Reply: workapi.NewReply{Value: v}}
+			workapi.Done{workapi.NewReply{v}}
 		case workapi.AdoptRequest:
 			let v = try rpc.Decode[work.Workspace]("value", text)
-			workapi.Done{Reply: workapi.AdoptReply{Value: v}}
+			workapi.Done{workapi.AdoptReply{v}}
 		case workapi.AdoptRiftRequest:
 			let v = try rpc.Decode[work.RiftAdopted]("value", text)
-			workapi.Done{Reply: workapi.AdoptRiftReply{Value: v}}
+			workapi.Done{workapi.AdoptRiftReply{v}}
 		case workapi.ListRequest:
 			let v = try rpc.Decode[[]work.Listed]("value", text)
-			workapi.Done{Reply: workapi.ListReply{Value: v}}
+			workapi.Done{workapi.ListReply{v}}
 		case workapi.RmRequest:
 			let v = try rpc.Decode[[]work.Removed]("value", text)
-			workapi.Done{Reply: workapi.RmReply{Value: v}}
+			workapi.Done{workapi.RmReply{v}}
 		case workapi.GcRequest:
 			let v = try rpc.Decode[work.Collected]("value", text)
-			workapi.Done{Reply: workapi.GcReply{Value: v}}
+			workapi.Done{workapi.GcReply{v}}
 		case workapi.PinRequest:
 			let v = try rpc.Decode[work.Workspace]("value", text)
-			workapi.Done{Reply: workapi.PinReply{Value: v}}
+			workapi.Done{workapi.PinReply{v}}
 		case workapi.UnpinRequest:
 			let v = try rpc.Decode[work.Workspace]("value", text)
-			workapi.Done{Reply: workapi.UnpinReply{Value: v}}
+			workapi.Done{workapi.UnpinReply{v}}
 		case workapi.DuRequest:
 			let v = try rpc.Decode[[]work.Space]("value", text)
-			workapi.Done{Reply: workapi.DuReply{Value: v}}
+			workapi.Done{workapi.DuReply{v}}
 		case workapi.ReadyRequest:
 			let v = try rpc.Decode[work.Handed]("value", text)
-			workapi.Done{Reply: workapi.ReadyReply{Value: v}}
+			workapi.Done{workapi.ReadyReply{v}}
 		case workapi.RecordRequest:
 			let v = try rpc.Decode[work.LaneRecord]("value", text)
-			workapi.Done{Reply: workapi.RecordReply{Value: v}}
+			workapi.Done{workapi.RecordReply{v}}
 		case workapi.SyncRequest:
 			let v = try rpc.Decode[work.Synced]("value", text)
-			workapi.Done{Reply: workapi.SyncReply{Value: v}}
+			workapi.Done{workapi.SyncReply{v}}
 		case workapi.EnvRequest:
 			let v = try rpc.Decode[string]("value", text)
-			workapi.Done{Reply: workapi.EnvReply{Value: v}}
+			workapi.Done{workapi.EnvReply{v}}
 		case workapi.MergeFileRequest:
 			let v = try rpc.Decode[work.FileMerged]("value", text)
-			workapi.Done{Reply: workapi.MergeFileReply{Value: v}}
+			workapi.Done{workapi.MergeFileReply{v}}
 		case workapi.MergeFoldersRequest:
 			let v = try rpc.Decode[work.TreeMerged]("value", text)
-			workapi.Done{Reply: workapi.MergeFoldersReply{Value: v}}
+			workapi.Done{workapi.MergeFoldersReply{v}}
 		case workapi.DeriveRequest:
 			let v = try rpc.Decode[work.Derived]("value", text)
-			workapi.Done{Reply: workapi.DeriveReply{Value: v}}
+			workapi.Done{workapi.DeriveReply{v}}
 		case workapi.DepsRequest:
 			let v = try rpc.Decode[work.DepsDone]("value", text)
-			workapi.Done{Reply: workapi.DepsReply{Value: v}}
+			workapi.Done{workapi.DepsReply{v}}
 		case workapi.TrustRequest:
 			let v = try rpc.Decode[work.Trusted]("value", text)
-			workapi.Done{Reply: workapi.TrustReply{Value: v}}
+			workapi.Done{workapi.TrustReply{v}}
 		case workapi.DoctorRequest:
 			let v = try rpc.Decode[work.Report]("value", text)
-			workapi.Done{Reply: workapi.DoctorReply{Value: v}}
+			workapi.Done{workapi.DoctorReply{v}}
 		case workapi.PluginTestRequest:
 			let v = try rpc.Decode[work.PluginAdmitted]("value", text)
-			workapi.Done{Reply: workapi.PluginTestReply{Value: v}}
+			workapi.Done{workapi.PluginTestReply{v}}
 		case workapi.RefreshRequest:
 			let v = try rpc.Decode[int]("value", text)
-			workapi.Done{Reply: workapi.RefreshReply{Value: v}}
+			workapi.Done{workapi.RefreshReply{v}}
 		case workapi.CloneRequest:
 			let v = try rpc.Decode[work.TreeCloned]("value", text)
-			workapi.Done{Reply: workapi.CloneReply{Value: v}}
+			workapi.Done{workapi.CloneReply{v}}
 		case workapi.BasesRequest:
 			let v = try rpc.Decode[[]string]("value", text)
-			workapi.Done{Reply: workapi.BasesReply{Value: v}}
+			workapi.Done{workapi.BasesReply{v}}
 		case workapi.ForgetBaseRequest:
 			let v = try rpc.Decode[[]string]("value", text)
-			workapi.Done{Reply: workapi.ForgetBaseReply{Value: v}}
+			workapi.Done{workapi.ForgetBaseReply{v}}
 		case workapi.PruneBasesRequest:
 			let v = try rpc.Decode[[]string]("value", text)
-			workapi.Done{Reply: workapi.PruneBasesReply{Value: v}}
+			workapi.Done{workapi.PruneBasesReply{v}}
 		case workapi.ShellInitRequest:
 			let v = try rpc.Decode[string]("value", text)
-			workapi.Done{Reply: workapi.ShellInitReply{Value: v}}
+			workapi.Done{workapi.ShellInitReply{v}}
 		case workapi.ImportRiftRequest:
 			let v = try rpc.Decode[string]("value", text)
-			workapi.Done{Reply: workapi.ImportRiftReply{Value: v}}
+			workapi.Done{workapi.ImportRiftReply{v}}
 		}
 	} else if out.Code == 1 {
 		match r {
 		case workapi.VersionRequest:
-			return rpc.Transport{Reason: "the command line answered Version with an undeclared failure: " + text}
+			return rpc.Transport{"the command line answered Version with an undeclared failure: " + text}
 		case workapi.InitRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "Denied":
 				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
+				workapi.Rejected{workapi.Denied{e}}
 			case "Failed":
 				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
+				workapi.Rejected{workapi.Failed{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Init with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Init with an undeclared failure: " + text}
 			}
 		case workapi.NewRequest:
 			match rpc.TagOf(text) {
 			case "HookFailed":
 				let e = try rpc.Decode[work.HookFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
+				workapi.Rejected{workapi.HookFailed{e}}
 			case "Missing":
 				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
+				workapi.Rejected{workapi.Missing{e}}
 			case "CloneFailed":
 				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+				workapi.Rejected{workapi.CloneFailed{e}}
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Locked":
 				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
+				workapi.Rejected{workapi.Locked{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "BadName":
 				let e = try rpc.Decode[work.BadName]("failure", text)
-				workapi.Rejected{Failure: workapi.BadName{E: e}}
+				workapi.Rejected{workapi.BadName{e}}
 			case "NameTaken":
 				let e = try rpc.Decode[work.NameTaken]("failure", text)
-				workapi.Rejected{Failure: workapi.NameTaken{E: e}}
+				workapi.Rejected{workapi.NameTaken{e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+				workapi.Rejected{workapi.NoWorkspace{e}}
 			case "NoRevision":
 				let e = try rpc.Decode[work.NoRevision]("failure", text)
-				workapi.Rejected{Failure: workapi.NoRevision{E: e}}
+				workapi.Rejected{workapi.NoRevision{e}}
 			case "Diverged":
 				let e = try rpc.Decode[work.Diverged]("failure", text)
-				workapi.Rejected{Failure: workapi.Diverged{E: e}}
+				workapi.Rejected{workapi.Diverged{e}}
 			case "CopyRefused":
 				let e = try rpc.Decode[work.CopyRefused]("failure", text)
-				workapi.Rejected{Failure: workapi.CopyRefused{E: e}}
+				workapi.Rejected{workapi.CopyRefused{e}}
 			case "NotSameVolume":
 				let e = try rpc.Decode[work.NotSameVolume]("failure", text)
-				workapi.Rejected{Failure: workapi.NotSameVolume{E: e}}
+				workapi.Rejected{workapi.NotSameVolume{e}}
 			case "Unsupported":
 				let e = try rpc.Decode[work.Unsupported]("failure", text)
-				workapi.Rejected{Failure: workapi.Unsupported{E: e}}
+				workapi.Rejected{workapi.Unsupported{e}}
 			case "Exists":
 				let e = try rpc.Decode[work.Exists]("failure", text)
-				workapi.Rejected{Failure: workapi.Exists{E: e}}
+				workapi.Rejected{workapi.Exists{e}}
 			case "NoSpace":
 				let e = try rpc.Decode[work.NoSpace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoSpace{E: e}}
+				workapi.Rejected{workapi.NoSpace{e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+				workapi.Rejected{workapi.VcsFailed{e}}
 			case "Busy":
 				let e = try rpc.Decode[work.Busy]("failure", text)
-				workapi.Rejected{Failure: workapi.Busy{E: e}}
+				workapi.Rejected{workapi.Busy{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered New with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered New with an undeclared failure: " + text}
 			}
 		case workapi.AdoptRequest:
 			match rpc.TagOf(text) {
 			case "Missing":
 				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
+				workapi.Rejected{workapi.Missing{e}}
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Locked":
 				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
+				workapi.Rejected{workapi.Locked{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "BadName":
 				let e = try rpc.Decode[work.BadName]("failure", text)
-				workapi.Rejected{Failure: workapi.BadName{E: e}}
+				workapi.Rejected{workapi.BadName{e}}
 			case "NameTaken":
 				let e = try rpc.Decode[work.NameTaken]("failure", text)
-				workapi.Rejected{Failure: workapi.NameTaken{E: e}}
+				workapi.Rejected{workapi.NameTaken{e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+				workapi.Rejected{workapi.VcsFailed{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Adopt with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Adopt with an undeclared failure: " + text}
 			}
 		case workapi.AdoptRiftRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Locked":
 				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
+				workapi.Rejected{workapi.Locked{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+				workapi.Rejected{workapi.VcsFailed{e}}
 			case "RiftUnread":
 				let e = try rpc.Decode[work.RiftUnread]("failure", text)
-				workapi.Rejected{Failure: workapi.RiftUnread{E: e}}
+				workapi.Rejected{workapi.RiftUnread{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered AdoptRift with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered AdoptRift with an undeclared failure: " + text}
 			}
 		case workapi.ListRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered List with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered List with an undeclared failure: " + text}
 			}
 		case workapi.RmRequest:
 			match rpc.TagOf(text) {
 			case "HookFailed":
 				let e = try rpc.Decode[work.HookFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
+				workapi.Rejected{workapi.HookFailed{e}}
 			case "Missing":
 				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
+				workapi.Rejected{workapi.Missing{e}}
 			case "CloneFailed":
 				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+				workapi.Rejected{workapi.CloneFailed{e}}
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Locked":
 				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
+				workapi.Rejected{workapi.Locked{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+				workapi.Rejected{workapi.NoWorkspace{e}}
 			case "Exists":
 				let e = try rpc.Decode[work.Exists]("failure", text)
-				workapi.Rejected{Failure: workapi.Exists{E: e}}
+				workapi.Rejected{workapi.Exists{e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+				workapi.Rejected{workapi.VcsFailed{e}}
 			case "Busy":
 				let e = try rpc.Decode[work.Busy]("failure", text)
-				workapi.Rejected{Failure: workapi.Busy{E: e}}
+				workapi.Rejected{workapi.Busy{e}}
 			case "NotHeld":
 				let e = try rpc.Decode[work.NotHeld]("failure", text)
-				workapi.Rejected{Failure: workapi.NotHeld{E: e}}
+				workapi.Rejected{workapi.NotHeld{e}}
 			case "IdMismatch":
 				let e = try rpc.Decode[work.IdMismatch]("failure", text)
-				workapi.Rejected{Failure: workapi.IdMismatch{E: e}}
+				workapi.Rejected{workapi.IdMismatch{e}}
 			case "HasDescendants":
 				let e = try rpc.Decode[work.HasDescendants]("failure", text)
-				workapi.Rejected{Failure: workapi.HasDescendants{E: e}}
+				workapi.Rejected{workapi.HasDescendants{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Rm with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Rm with an undeclared failure: " + text}
 			}
 		case workapi.GcRequest:
 			match rpc.TagOf(text) {
 			case "HookFailed":
 				let e = try rpc.Decode[work.HookFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
+				workapi.Rejected{workapi.HookFailed{e}}
 			case "Missing":
 				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
+				workapi.Rejected{workapi.Missing{e}}
 			case "CloneFailed":
 				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+				workapi.Rejected{workapi.CloneFailed{e}}
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Locked":
 				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
+				workapi.Rejected{workapi.Locked{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+				workapi.Rejected{workapi.NoWorkspace{e}}
 			case "Exists":
 				let e = try rpc.Decode[work.Exists]("failure", text)
-				workapi.Rejected{Failure: workapi.Exists{E: e}}
+				workapi.Rejected{workapi.Exists{e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+				workapi.Rejected{workapi.VcsFailed{e}}
 			case "BadAge":
 				let e = try rpc.Decode[work.BadAge]("failure", text)
-				workapi.Rejected{Failure: workapi.BadAge{E: e}}
+				workapi.Rejected{workapi.BadAge{e}}
 			case "BadRequest":
 				let e = try rpc.Decode[work.BadRequest]("failure", text)
-				workapi.Rejected{Failure: workapi.BadRequest{E: e}}
+				workapi.Rejected{workapi.BadRequest{e}}
 			case "GcFailed":
 				let e = try rpc.Decode[work.GcFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.GcFailed{E: e}}
+				workapi.Rejected{workapi.GcFailed{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Gc with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Gc with an undeclared failure: " + text}
 			}
 		case workapi.PinRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Locked":
 				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
+				workapi.Rejected{workapi.Locked{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+				workapi.Rejected{workapi.NoWorkspace{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Pin with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Pin with an undeclared failure: " + text}
 			}
 		case workapi.UnpinRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Locked":
 				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
+				workapi.Rejected{workapi.Locked{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+				workapi.Rejected{workapi.NoWorkspace{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Unpin with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Unpin with an undeclared failure: " + text}
 			}
 		case workapi.DuRequest:
 			match rpc.TagOf(text) {
 			case "Missing":
 				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
+				workapi.Rejected{workapi.Missing{e}}
 			case "CloneFailed":
 				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+				workapi.Rejected{workapi.CloneFailed{e}}
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "Unsupported":
 				let e = try rpc.Decode[work.Unsupported]("failure", text)
-				workapi.Rejected{Failure: workapi.Unsupported{E: e}}
+				workapi.Rejected{workapi.Unsupported{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Du with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Du with an undeclared failure: " + text}
 			}
 		case workapi.ReadyRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Locked":
 				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
+				workapi.Rejected{workapi.Locked{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+				workapi.Rejected{workapi.NoWorkspace{e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+				workapi.Rejected{workapi.VcsFailed{e}}
 			case "Busy":
 				let e = try rpc.Decode[work.Busy]("failure", text)
-				workapi.Rejected{Failure: workapi.Busy{E: e}}
+				workapi.Rejected{workapi.Busy{e}}
 			case "BadRequest":
 				let e = try rpc.Decode[work.BadRequest]("failure", text)
-				workapi.Rejected{Failure: workapi.BadRequest{E: e}}
+				workapi.Rejected{workapi.BadRequest{e}}
 			case "NotHere":
 				let e = try rpc.Decode[work.NotHere]("failure", text)
-				workapi.Rejected{Failure: workapi.NotHere{E: e}}
+				workapi.Rejected{workapi.NotHere{e}}
 			case "Detached":
 				let e = try rpc.Decode[work.Detached]("failure", text)
-				workapi.Rejected{Failure: workapi.Detached{E: e}}
+				workapi.Rejected{workapi.Detached{e}}
 			case "NotFastForward":
 				let e = try rpc.Decode[work.NotFastForward]("failure", text)
-				workapi.Rejected{Failure: workapi.NotFastForward{E: e}}
+				workapi.Rejected{workapi.NotFastForward{e}}
 			case "Moved":
 				let e = try rpc.Decode[work.Moved]("failure", text)
-				workapi.Rejected{Failure: workapi.Moved{E: e}}
+				workapi.Rejected{workapi.Moved{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Ready with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Ready with an undeclared failure: " + text}
 			}
 		case workapi.RecordRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "NoRevision":
 				let e = try rpc.Decode[work.NoRevision]("failure", text)
-				workapi.Rejected{Failure: workapi.NoRevision{E: e}}
+				workapi.Rejected{workapi.NoRevision{e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+				workapi.Rejected{workapi.VcsFailed{e}}
 			case "NoRecord":
 				let e = try rpc.Decode[work.NoRecord]("failure", text)
-				workapi.Rejected{Failure: workapi.NoRecord{E: e}}
+				workapi.Rejected{workapi.NoRecord{e}}
 			case "BadRecord":
 				let e = try rpc.Decode[work.BadRecord]("failure", text)
-				workapi.Rejected{Failure: workapi.BadRecord{E: e}}
+				workapi.Rejected{workapi.BadRecord{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Record with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Record with an undeclared failure: " + text}
 			}
 		case workapi.SyncRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Locked":
 				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
+				workapi.Rejected{workapi.Locked{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+				workapi.Rejected{workapi.NoWorkspace{e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+				workapi.Rejected{workapi.VcsFailed{e}}
 			case "Busy":
 				let e = try rpc.Decode[work.Busy]("failure", text)
-				workapi.Rejected{Failure: workapi.Busy{E: e}}
+				workapi.Rejected{workapi.Busy{e}}
 			case "NotHere":
 				let e = try rpc.Decode[work.NotHere]("failure", text)
-				workapi.Rejected{Failure: workapi.NotHere{E: e}}
+				workapi.Rejected{workapi.NotHere{e}}
 			case "Detached":
 				let e = try rpc.Decode[work.Detached]("failure", text)
-				workapi.Rejected{Failure: workapi.Detached{E: e}}
+				workapi.Rejected{workapi.Detached{e}}
 			case "Dirty":
 				let e = try rpc.Decode[work.Dirty]("failure", text)
-				workapi.Rejected{Failure: workapi.Dirty{E: e}}
+				workapi.Rejected{workapi.Dirty{e}}
 			case "Conflicted":
 				let e = try rpc.Decode[work.Conflicted]("failure", text)
-				workapi.Rejected{Failure: workapi.Conflicted{E: e}}
+				workapi.Rejected{workapi.Conflicted{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Sync with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Sync with an undeclared failure: " + text}
 			}
 		case workapi.EnvRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+				workapi.Rejected{workapi.NoWorkspace{e}}
 			case "NotHere":
 				let e = try rpc.Decode[work.NotHere]("failure", text)
-				workapi.Rejected{Failure: workapi.NotHere{E: e}}
+				workapi.Rejected{workapi.NotHere{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Env with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Env with an undeclared failure: " + text}
 			}
 		case workapi.MergeFileRequest:
 			match rpc.TagOf(text) {
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "Denied":
 				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
+				workapi.Rejected{workapi.Denied{e}}
 			case "Failed":
 				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
+				workapi.Rejected{workapi.Failed{e}}
 			case "BadClass":
 				let e = try rpc.Decode[work.BadClass]("failure", text)
-				workapi.Rejected{Failure: workapi.BadClass{E: e}}
+				workapi.Rejected{workapi.BadClass{e}}
 			case "MergeConflict":
 				let e = try rpc.Decode[work.MergeConflict]("failure", text)
-				workapi.Rejected{Failure: workapi.MergeConflict{E: e}}
+				workapi.Rejected{workapi.MergeConflict{e}}
 			case "NotFound":
 				let e = try rpc.Decode[fs.NotFound]("failure", text)
-				workapi.Rejected{Failure: workapi.NotFound{E: e}}
+				workapi.Rejected{workapi.NotFound{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered MergeFile with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered MergeFile with an undeclared failure: " + text}
 			}
 		case workapi.MergeFoldersRequest:
 			match rpc.TagOf(text) {
 			case "Untrusted":
 				let e = try rpc.Decode[work.Untrusted]("failure", text)
-				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+				workapi.Rejected{workapi.Untrusted{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "Denied":
 				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
+				workapi.Rejected{workapi.Denied{e}}
 			case "Failed":
 				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
+				workapi.Rejected{workapi.Failed{e}}
 			case "NotFound":
 				let e = try rpc.Decode[fs.NotFound]("failure", text)
-				workapi.Rejected{Failure: workapi.NotFound{E: e}}
+				workapi.Rejected{workapi.NotFound{e}}
 			case "DeriveFailed":
 				let e = try rpc.Decode[work.DeriveFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.DeriveFailed{E: e}}
+				workapi.Rejected{workapi.DeriveFailed{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered MergeFolders with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered MergeFolders with an undeclared failure: " + text}
 			}
 		case workapi.DeriveRequest:
 			match rpc.TagOf(text) {
 			case "Untrusted":
 				let e = try rpc.Decode[work.Untrusted]("failure", text)
-				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+				workapi.Rejected{workapi.Untrusted{e}}
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+				workapi.Rejected{workapi.NoWorkspace{e}}
 			case "NotHere":
 				let e = try rpc.Decode[work.NotHere]("failure", text)
-				workapi.Rejected{Failure: workapi.NotHere{E: e}}
+				workapi.Rejected{workapi.NotHere{e}}
 			case "DeriveFailed":
 				let e = try rpc.Decode[work.DeriveFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.DeriveFailed{E: e}}
+				workapi.Rejected{workapi.DeriveFailed{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Derive with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Derive with an undeclared failure: " + text}
 			}
 		case workapi.DepsRequest:
 			match rpc.TagOf(text) {
 			case "Untrusted":
 				let e = try rpc.Decode[work.Untrusted]("failure", text)
-				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+				workapi.Rejected{workapi.Untrusted{e}}
 			case "DepsFailed":
 				let e = try rpc.Decode[work.DepsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.DepsFailed{E: e}}
+				workapi.Rejected{workapi.DepsFailed{e}}
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Locked":
 				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
+				workapi.Rejected{workapi.Locked{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+				workapi.Rejected{workapi.NoWorkspace{e}}
 			case "NotHere":
 				let e = try rpc.Decode[work.NotHere]("failure", text)
-				workapi.Rejected{Failure: workapi.NotHere{E: e}}
+				workapi.Rejected{workapi.NotHere{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Deps with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Deps with an undeclared failure: " + text}
 			}
 		case workapi.TrustRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "Denied":
 				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
+				workapi.Rejected{workapi.Denied{e}}
 			case "Failed":
 				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
+				workapi.Rejected{workapi.Failed{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "NotFound":
 				let e = try rpc.Decode[fs.NotFound]("failure", text)
-				workapi.Rejected{Failure: workapi.NotFound{E: e}}
+				workapi.Rejected{workapi.NotFound{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Trust with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Trust with an undeclared failure: " + text}
 			}
 		case workapi.DoctorRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Locked":
 				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
+				workapi.Rejected{workapi.Locked{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+				workapi.Rejected{workapi.VcsFailed{e}}
 			case "RiftUnread":
 				let e = try rpc.Decode[work.RiftUnread]("failure", text)
-				workapi.Rejected{Failure: workapi.RiftUnread{E: e}}
+				workapi.Rejected{workapi.RiftUnread{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Doctor with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Doctor with an undeclared failure: " + text}
 			}
 		case workapi.PluginTestRequest:
 			match rpc.TagOf(text) {
 			case "Untrusted":
 				let e = try rpc.Decode[work.Untrusted]("failure", text)
-				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+				workapi.Rejected{workapi.Untrusted{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+				workapi.Rejected{workapi.VcsFailed{e}}
 			case "PluginRefused":
 				let e = try rpc.Decode[work.PluginRefused]("failure", text)
-				workapi.Rejected{Failure: workapi.PluginRefused{E: e}}
+				workapi.Rejected{workapi.PluginRefused{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered PluginTest with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered PluginTest with an undeclared failure: " + text}
 			}
 		case workapi.RefreshRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+				workapi.Rejected{workapi.NoBase{e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+				workapi.Rejected{workapi.VcsFailed{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Refresh with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Refresh with an undeclared failure: " + text}
 			}
 		case workapi.CloneRequest:
 			match rpc.TagOf(text) {
 			case "Missing":
 				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
+				workapi.Rejected{workapi.Missing{e}}
 			case "CloneFailed":
 				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+				workapi.Rejected{workapi.CloneFailed{e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "Unsupported":
 				let e = try rpc.Decode[work.Unsupported]("failure", text)
-				workapi.Rejected{Failure: workapi.Unsupported{E: e}}
+				workapi.Rejected{workapi.Unsupported{e}}
 			case "Exists":
 				let e = try rpc.Decode[work.Exists]("failure", text)
-				workapi.Rejected{Failure: workapi.Exists{E: e}}
+				workapi.Rejected{workapi.Exists{e}}
 			case "NoSpace":
 				let e = try rpc.Decode[work.NoSpace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoSpace{E: e}}
+				workapi.Rejected{workapi.NoSpace{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Clone with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Clone with an undeclared failure: " + text}
 			}
 		case workapi.BasesRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered Bases with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered Bases with an undeclared failure: " + text}
 			}
 		case workapi.ForgetBaseRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Denied":
 				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
+				workapi.Rejected{workapi.Denied{e}}
 			case "Failed":
 				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
+				workapi.Rejected{workapi.Failed{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered ForgetBase with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered ForgetBase with an undeclared failure: " + text}
 			}
 		case workapi.PruneBasesRequest:
 			match rpc.TagOf(text) {
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+				workapi.Rejected{workapi.Unkept{e}}
 			case "Denied":
 				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
+				workapi.Rejected{workapi.Denied{e}}
 			case "Failed":
 				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
+				workapi.Rejected{workapi.Failed{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered PruneBases with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered PruneBases with an undeclared failure: " + text}
 			}
 		case workapi.ShellInitRequest:
-			return rpc.Transport{Reason: "the command line answered ShellInit with an undeclared failure: " + text}
+			return rpc.Transport{"the command line answered ShellInit with an undeclared failure: " + text}
 		case workapi.ImportRiftRequest:
 			match rpc.TagOf(text) {
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+				workapi.Rejected{workapi.BadConfig{e}}
 			case "Denied":
 				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
+				workapi.Rejected{workapi.Denied{e}}
 			case "Failed":
 				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
+				workapi.Rejected{workapi.Failed{e}}
 			case "NotFound":
 				let e = try rpc.Decode[fs.NotFound]("failure", text)
-				workapi.Rejected{Failure: workapi.NotFound{E: e}}
+				workapi.Rejected{workapi.NotFound{e}}
 			case _:
-				return rpc.Transport{Reason: "the command line answered ImportRift with an undeclared failure: " + text}
+				return rpc.Transport{"the command line answered ImportRift with an undeclared failure: " + text}
 			}
 		}
 	} else {
-		return rpc.Transport{Reason: "the command line answered status \(out.Code): " + out.Err}
+		return rpc.Transport{"the command line answered status \(out.Code): " + out.Err}
 	}
 }
 
@@ -1676,7 +1676,7 @@ func frontOf(args []string) front {
 	let g = api.GlobalsOf(args)
 	let r = Parse(g.Rest) catch {
 	case err:
-		return ended{O: api.Refused(err)}
+		return ended{api.Refused(err)}
 	}
 	asked{R: r, JSON: g.JSON, Yes: g.Yes}
 }
@@ -1775,7 +1775,7 @@ law CodeIsThePolicy(r Request, g workapi.Given, k int) {
 // with --json every outcome prints as the wire's JSON, whatever Text says.
 law TextIsThePolicy(r Request, g workapi.Given, t string) {
 	let d = Defaults()
-	let p = Policy{..d, Text: func(reply workapi.Reply) option.Option[string] { option.Some[string]{Value: t} }}
+	let p = Policy{..d, Text: func(reply workapi.Reply) option.Option[string] { option.Some[string]{t} }}
 	let o = workapi.OutcomeOf(r, g)
 	let same = Show(o, true, p) == Show(o, true, d)
 	match o {

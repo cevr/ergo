@@ -54,7 +54,7 @@ law MergeFileWritesTheMerge(base string, ours string, theirs string, rows bool) 
 	let clean = merged.Conflicts.Len() == 0
 	let mut failed = false
 	let mut named = true
-	tool.MergeFile(class, "/m/o", "/m/a", "/m/b", work.MergeFileOptions{Path: option.Some[string]{Value: "f"}}) catch {
+	tool.MergeFile(class, "/m/o", "/m/a", "/m/b", work.MergeFileOptions{option.Some[string]{"f"}}) catch {
 	case work.MergeConflict as m:
 		failed = true
 		named = m.Path == "f"
@@ -101,7 +101,7 @@ law MergeFileReportsWhatItCannotMerge(base Map[int, int], ours Map[int, int], th
 	let path = if measured { "times.json" } else { "bun.lock" }
 	let mut why = ""
 	let mut conflicted = false
-	tool.MergeFile("auto", "/m/o", "/m/a", "/m/b", work.MergeFileOptions{Path: option.Some[string]{Value: path}}) catch {
+	tool.MergeFile("auto", "/m/o", "/m/a", "/m/b", work.MergeFileOptions{option.Some[string]{path}}) catch {
 	case work.MergeConflict as m:
 		conflicted = true
 		why = m.Why
@@ -139,8 +139,8 @@ func keepsEveryChange(base Map[int, int], side Map[int, int], other Map[int, int
 	for key in 0..6 {
 		match side.Get(key) {
 		case option.Some[int] as v:
-			let changed = base.Get(key) != option.Some[int]{Value: v.Value}
-			let free = other.Get(key) == base.Get(key) || other.Get(key) == option.Some[int]{Value: v.Value}
+			let changed = base.Get(key) != option.Some[int]{v.Value}
+			let free = other.Get(key) == base.Get(key) || other.Get(key) == option.Some[int]{v.Value}
 			let entry = "\"k\(key)\": \(v.Value)"
 			if changed && free && !strings.Contains(got, entry+",\n") && !strings.Contains(got, entry+"\n") {
 				return false

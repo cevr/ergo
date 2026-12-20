@@ -108,7 +108,7 @@ law FrontMatterIsRead(s string) {
 	case BadFrontMatter:
 		return false
 	}
-	TitleOf(p) == v && p.Meta.Get("layout") == (option.Some[string]{Value: "post"}) && p.Body == body && TitleOf(plain) == "b.md" && plain.Body == "x"+s
+	TitleOf(p) == v && p.Meta.Get("layout") == (option.Some[string]{"post"}) && p.Body == body && TitleOf(plain) == "b.md" && plain.Body == "x"+s
 }
 
 // BadFrontMatterNamesTheLine: a line of front matter that is not

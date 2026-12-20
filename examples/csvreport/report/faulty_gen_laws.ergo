@@ -10,7 +10,7 @@ func Read(s stubReportSource, name string) string fails Missing | Unreadable {
 	if name == "meters.csv" {
 		return s.Body
 	}
-	Missing{Name: name}
+	Missing{name}
 }
 
 type reportFaultOutcome =
@@ -28,7 +28,7 @@ func runReportWithSource(name string) reportFaultOutcome needs Source {
 	case csv.ParseError, MissingColumn, BadNumber:
 		return ReportFaultOther
 	}
-	ReportFaultOk{Lines: lines.Len()}
+	ReportFaultOk{lines.Len()}
 }
 
 // ReportPropagatesSourceFaults wraps report.Source in testing.Faulty and proves
@@ -36,7 +36,7 @@ func runReportWithSource(name string) reportFaultOutcome needs Source {
 // clean reads produce a valid report table.
 law ReportPropagatesSourceFaults() {
 	let cfg = gen.Config{Seed: uint64(1), Cases: 64, Shrinks: 0, MaxDraws: 2048, MaxRejected: 10}
-	let base = stubReportSource{Body: "site,device,hours,kw\nnorth,pump,4,1.50\nsouth,fan,2,0.50\n"}
+	let base = stubReportSource{"site,device,hours,kw\nnorth,pump,4,1.50\nsouth,fan,2,0.50\n"}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		let faulty = testing.Faulty[Source](base)
 		let f0 = faulty.Read.Faults().Len()
@@ -72,7 +72,7 @@ law FilterSometimesKeepsReadings sometimes(hours int) {
 		Reading{Site: "north", Device: "pump", Hours: 4, Kw: int64(150)},
 		Reading{Site: "south", Device: "fan", Hours: 2, Kw: int64(50)},
 	}
-	let kept = Filter(sample, AtLeast{Hours: hours})
+	let kept = Filter(sample, AtLeast{hours})
 	always kept.Len() <= sample.Len()
 	kept.Len() == 1
 }
@@ -95,8 +95,8 @@ law FilterChainAndTableConsistency() {
 				Kw:     int64(gen.IntIn(0, 5000)),
 			})
 		}
-		let siteKeep = AtSite{Name: gen.OneOf(sites)}
-		let hoursKeep = AtLeast{Hours: gen.IntIn(0, 24)}
+		let siteKeep = AtSite{gen.OneOf(sites)}
+		let hoursKeep = AtLeast{gen.IntIn(0, 24)}
 		if Filter(Filter(rs, siteKeep), hoursKeep) != Filter(Filter(rs, hoursKeep), siteKeep) {
 			return false
 		}

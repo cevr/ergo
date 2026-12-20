@@ -27,13 +27,13 @@ func Parse(args []string) Command fails os.Exit {
 		return Serve
 	}
 	if args.Len() == 2 && args[0] == "record" {
-		return Record{File: args[1]}
+		return Record{args[1]}
 	}
 	if args.Len() >= 2 && args[0] == "project" {
-		return Project{Files: args[1:]}
+		return Project{args[1:]}
 	}
 	if args.Len() == 2 && args[0] == "chunks" {
-		return Chunks{File: args[1]}
+		return Chunks{args[1]}
 	}
 	if args.Len() >= 2 && args[0] == "no-comments" {
 		if args[1] == "--fix" {

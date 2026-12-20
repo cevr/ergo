@@ -36,10 +36,10 @@ func usage(why string) os.Exit {
 // Parse is the command of args.
 func Parse(args []string) Command fails os.Exit {
 	if args.Len() == 2 && args[0] == "pack" {
-		return PackFile{Path: args[1]}
+		return PackFile{args[1]}
 	}
 	if args.Len() == 2 && args[0] == "unpack" {
-		return UnpackFile{Path: args[1]}
+		return UnpackFile{args[1]}
 	}
 	if args.Len() != 4 || args[0] != "gen" {
 		return usage("")

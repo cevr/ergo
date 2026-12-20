@@ -176,14 +176,14 @@ func ResolveMount(mounts []Mount, path string) Mount fails NotFound | Malformed 
 		let cleanMount = filepath.Clean(m.Info.MountPoint)
 		if MatchesMountPrefix(cleanTarget, cleanMount) && cleanMount.Len() >= bestLen {
 			bestLen = cleanMount.Len()
-			matched = option.Some[Mount]{Value: m}
+			matched = option.Some[Mount]{m}
 		}
 	}
 	match matched {
 	case option.Some[Mount] as hit:
 		hit.Value
 	case option.None:
-		return NotFound{Target: cleanTarget}
+		return NotFound{cleanTarget}
 	}
 }
 
@@ -338,7 +338,7 @@ func defaultMountsFromVolumes(volumes []Volume) []Mount {
 					SuperOptions: []string{"rw"},
 					Kind:         PrimaryMount,
 				},
-				Volume: option.Some[Volume]{Value: Volume{
+				Volume: option.Some[Volume]{Volume{
 					Path:           clean,
 					TotalBytes:     v.TotalBytes,
 					FreeBytes:      v.FreeBytes,

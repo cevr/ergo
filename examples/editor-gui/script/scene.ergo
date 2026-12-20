@@ -121,17 +121,17 @@ func Acts(sig edit.Signal) []ui.Act {
 	case edit.Bottom:
 		[]ui.Act{key("End", true)}
 	case edit.Select:
-		[]ui.Act{ui.TapOn{Label: "select"}}
+		[]ui.Act{ui.TapOn{"select"}}
 	case edit.Find:
 		[]ui.Act{key("f", true)}
 	case edit.Next:
-		[]ui.Act{ui.TapOn{Label: "next"}}
+		[]ui.Act{ui.TapOn{"next"}}
 	case edit.Replace as r:
-		[]ui.Act{ui.TypeInto{Label: "with", Text: r.With}, ui.TapOn{Label: "replace"}}
+		[]ui.Act{ui.TypeInto{Label: "with", Text: r.With}, ui.TapOn{"replace"}}
 	case edit.UndoIt:
 		[]ui.Act{key("z", true)}
 	case edit.RedoIt:
-		[]ui.Act{ui.TapOn{Label: "redo"}}
+		[]ui.Act{ui.TapOn{"redo"}}
 	case edit.Escape:
 		[]ui.Act{key("Escape", false)}
 	case edit.Save:
@@ -139,7 +139,7 @@ func Acts(sig edit.Signal) []ui.Act {
 	case edit.Copy:
 		[]ui.Act{key("c", true)}
 	case edit.Cut:
-		[]ui.Act{ui.TapOn{Label: "cut"}}
+		[]ui.Act{ui.TapOn{"cut"}}
 	case edit.Saved, edit.Goto:
 		[]ui.Act{}
 	}
@@ -154,7 +154,7 @@ func presses(name string, n int) []ui.Act {
 }
 
 func key(name string, ctrl bool) ui.Act {
-	ui.KeyIn{Press: ui.KeyPress{Name: name, Mods: ui.Mods{Shift: false, Ctrl: ctrl, Alt: false, Meta: false}}}
+	ui.KeyIn{ui.KeyPress{Name: name, Mods: ui.Mods{Shift: false, Ctrl: ctrl, Alt: false, Meta: false}}}
 }
 
 // Texts is the values of the screen's text nodes in tree order, leaving

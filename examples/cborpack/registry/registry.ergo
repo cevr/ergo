@@ -43,10 +43,10 @@ func Sample(n int) Index {
 			Maintainers: []Person{Person{Name: "Dev " + id, Email: "dev" + id + "@example.org"}},
 			Releases:    []Release{Release{Version: "1.0." + id, Size: 1000 + i, Yanked: false}, Release{Version: "1.1.0", Size: 2000 + i, Yanked: i%5 == 0}},
 			Builds:      Map[string, int]{"linux": i, "darwin": i / 2},
-			State:       if i%7 == 0 { Retired{Reason: "moved"} } else { Active },
+			State:       if i%7 == 0 { Retired{"moved"} } else { Active },
 		})
 	}
-	Index{Packages: ps}
+	Index{ps}
 }
 
 // Describe names a package's state, for a listing.

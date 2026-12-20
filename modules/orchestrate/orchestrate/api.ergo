@@ -826,7 +826,7 @@ type Api {
 
 	// ApiHostStatusAgreesWithSystem verifies host status invariants, GiB conversions, blank-volume rejection, and unavailable-volume failure through Api.
 	law ApiHostStatusAgreesWithSystem(tag int) {
-		let base = HostStatus(HostStatusInput{Volumes: []string{}}) catch { case InvalidInput, host.Unavailable, host.Malformed: return false }
+		let base = HostStatus(HostStatusInput{[]string{}}) catch { case InvalidInput, host.Unavailable, host.Malformed: return false }
 		if base.Cores < 0 || base.Volumes.Len() != 0 {
 			return false
 		}
@@ -839,7 +839,7 @@ type Api {
 		if base.Memory.TotalGiB != bytesToGiB(base.Memory.TotalBytes) || base.Memory.AvailableGiB != bytesToGiB(base.Memory.AvailableBytes) || base.Memory.FreeGiB != bytesToGiB(base.Memory.FreeBytes) || base.Memory.UsedGiB != bytesToGiB(base.Memory.UsedBytes) {
 			return false
 		}
-		let withRoot = HostStatus(HostStatusInput{Volumes: []string{"/"}}) catch {
+		let withRoot = HostStatus(HostStatusInput{[]string{"/"}}) catch {
 		case InvalidInput | host.Unavailable | host.Malformed:
 			return false
 		}
@@ -851,7 +851,7 @@ type Api {
 			return false
 		}
 		let mut blankRefused = false
-		let _ = HostStatus(HostStatusInput{Volumes: []string{""}}) catch {
+		let _ = HostStatus(HostStatusInput{[]string{""}}) catch {
 		case InvalidInput as inv:
 			blankRefused = inv.Field == "volumes"
 			base
@@ -859,7 +859,7 @@ type Api {
 			return false
 		}
 		let mut missingRefused = false
-		let _ = HostStatus(HostStatusInput{Volumes: []string{"/no-such-volume-orch-\(tag)"}}) catch {
+		let _ = HostStatus(HostStatusInput{[]string{"/no-such-volume-orch-\(tag)"}}) catch {
 		case host.Unavailable as u:
 			missingRefused = u.Target == "/no-such-volume-orch-\(tag)"
 			base

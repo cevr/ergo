@@ -41,7 +41,7 @@ func Resolve(r hostsLawResolver, name string) Answer fails NotFound {
 	if r.hit {
 		return Answer{Name: name, Addr: r.addr}
 	}
-	NotFound{Name: name}
+	NotFound{name}
 }
 
 func Address(name string) string needs Resolver | time.Scheduler {

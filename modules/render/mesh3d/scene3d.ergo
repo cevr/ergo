@@ -108,16 +108,16 @@ func Encode(s Scene3D) string { json.Encode(wire, s) }
 func Decode(text string) Scene3D fails BadMesh {
 	let back = json.Decode(wire, text) catch {
 	case json.Malformed as m:
-		return BadMesh{Reason: "not JSON at byte \(m.Offset): \(m.Reason)"}
+		return BadMesh{"not JSON at byte \(m.Offset): \(m.Reason)"}
 	case codec.WireMissingField as m:
-		return BadMesh{Reason: "\(m.Path).\(m.Field) is missing; " + shape}
+		return BadMesh{"\(m.Path).\(m.Field) is missing; " + shape}
 	case codec.WireWrongKind as w:
-		return BadMesh{Reason: "\(w.Path) is not \(w.Want); " + shape}
+		return BadMesh{"\(w.Path) is not \(w.Want); " + shape}
 	case _:
-		return BadMesh{Reason: shape}
+		return BadMesh{shape}
 	}
 	if !Valid(back) {
-		return BadMesh{Reason: "an index or a channel is outside the scene; " + shape}
+		return BadMesh{"an index or a channel is outside the scene; " + shape}
 	}
 	back
 }
@@ -166,7 +166,7 @@ func premultiply(c RGBA) RGBA {
 func DecodeTexturePNG(data []byte) Texture fails BadTexture {
 	let img = png.Read(data, raster.DefaultLimits()) catch {
 	case _:
-		return BadTexture{Reason: "the texture is not a PNG"}
+		return BadTexture{"the texture is not a PNG"}
 	}
 	let mut pix = []byte{}
 	for y in 0..img.Height {

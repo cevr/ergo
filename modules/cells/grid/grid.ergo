@@ -17,16 +17,16 @@ import utf8
 type Pen { Style term.Style }
 
 // Normal is the plain pen: the terminal's colours, no attributes.
-let Normal = Pen{Style: term.Plain}
+let Normal = Pen{term.Plain}
 
 // Faint is the dim pen: a placeholder, a disabled control.
-let Faint = Pen{Style: term.Style{..term.Plain, Dim: true}}
+let Faint = Pen{term.Style{..term.Plain, Dim: true}}
 
 // Strong is the bold pen.
-let Strong = Pen{Style: term.Style{..term.Plain, Bold: true}}
+let Strong = Pen{term.Style{..term.Plain, Bold: true}}
 
 // Inverse is the reverse-video pen: the focused control.
-let Inverse = Pen{Style: term.Style{..term.Plain, Reverse: true}}
+let Inverse = Pen{term.Style{..term.Plain, Reverse: true}}
 
 // Cell is one cell of the screen: one grapheme cluster, as text, and its
 // pen. A wide cluster (text.Cells of 2) holds column c and marks c+1 a

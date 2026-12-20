@@ -31,13 +31,13 @@ type BadParams { Reason string }
 // backwards, and a wider window lets a guess match more codes.
 func NewParams(digits int, period duration, window int) Params fails BadParams {
 	if digits < 6 || digits > 8 {
-		return BadParams{Reason: "the digits are 6, 7 or 8"}
+		return BadParams{"the digits are 6, 7 or 8"}
 	}
 	if period < 1s || int64(period)%int64(1s) != 0 {
-		return BadParams{Reason: "the period is whole seconds, one or more"}
+		return BadParams{"the period is whole seconds, one or more"}
 	}
 	if window < 0 || window > 2 {
-		return BadParams{Reason: "the window is 0, 1 or 2 periods"}
+		return BadParams{"the window is 0, 1 or 2 periods"}
 	}
 	Params{digits: digits, period: period, window: window}
 }
@@ -144,7 +144,7 @@ func VerifyWork(p Params, k Key, code string, now time.Time) (option.Option[int6
 		let step = at + int64(d)
 		hashed += 1
 		if numberAt(k, step, mod) == want && found == option.None {
-			found = option.Some[int64]{Value: step}
+			found = option.Some[int64]{step}
 		}
 	}
 	(found, hashed)

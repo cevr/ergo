@@ -44,21 +44,21 @@ func Read(lines []string) []Line fails BadLine {
 			continue
 		}
 		let do Do = if text == "submit" {
-			Act{Act: ui.ClickOn{At: button(screen.AskLabel)}}
+			Act{ui.ClickOn{button(screen.AskLabel)}}
 		} else if text == "stats" {
 			Stats
 		} else if text == "type" || strings.HasPrefix(text, "type ") {
 			// The draft keeps the spaces after the one that ends the word.
 			let draft = strings.TrimPrefix(strings.TrimPrefix(text, "type"), " ")
-			Act{Act: ui.FillIn{At: ui.WithPlaceholder{Text: screen.Placeholder}, Text: draft}}
+			Act{ui.FillIn{At: ui.WithPlaceholder{screen.Placeholder}, Text: draft}}
 		} else if strings.HasPrefix(text, "click ") {
-			Act{Act: ui.ClickOn{At: button(strings.TrimPrefix(text, "click "))}}
+			Act{ui.ClickOn{button(strings.TrimPrefix(text, "click "))}}
 		} else if strings.HasPrefix(text, "wait ") {
 			let ms = strconv.Atoi(strings.TrimPrefix(text, "wait ")) catch {
 			case strconv.Malformed, strconv.OutOfRange:
 				return BadLine{Line: n, Why: "wait takes milliseconds"}
 			}
-			Act{Act: ui.AdvanceBy{By: time.Times(1ms, ms)}}
+			Act{ui.AdvanceBy{time.Times(1ms, ms)}}
 		} else {
 			return BadLine{Line: n, Why: "a line is type TEXT, submit, click LABEL, wait MS or stats"}
 		}

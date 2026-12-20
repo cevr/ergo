@@ -255,7 +255,7 @@ law RunScriptsAndDocsCallNoRift(seed uint64) {
 		"testdata/rift-allow.txt:6: want `path<TAB>reason`, got \"scripts/b.sh\\t   \"",
 		"testdata/rift-allow.txt:7: want `path<TAB>reason`, got \"scripts/c.sh\\treason\\textra\"",
 	}
-	let parseOK = slices.Equal(pProblems, parseProblemsWant) && pAllow.Len() == 2 && pAllow.Get("scripts/a.sh") == option.Some{Value: "measures Rift"} && pAllow.Get("scripts/d.sh") == option.Some{Value: " ok "} && pAllow.Get("bad-row") == option.None
+	let parseOK = slices.Equal(pProblems, parseProblemsWant) && pAllow.Len() == 2 && pAllow.Get("scripts/a.sh") == option.Some{"measures Rift"} && pAllow.Get("scripts/d.sh") == option.Some{" ok "} && pAllow.Get("bad-row") == option.None
 	let (seedName, seedText, seedWant) = riftSeededCase(seed)
 	let seededOK = slices.Equal(RiftFindings([]string{seedName}, []string{seedText}, emptyAllow, allowPath), seedWant)
 	seededOK && scriptOK && quotedOK && placedOK && nearOK && docOK && docCallOK && scriptUseOK && skippedOK && allowOK && parseOK

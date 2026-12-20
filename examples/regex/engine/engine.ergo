@@ -24,7 +24,7 @@ type Engine {
 	law LiteralMatchesItself(text string) { Compile(syntax.Literal(text)).Matches(text) },
 
 	// StarMatchesEmpty: a starred pattern matches the empty text.
-	law StarMatchesEmpty(seed int) { Compile(syntax.Star{Of: syntax.Sample(seed)}).Matches("") },
+	law StarMatchesEmpty(seed int) { Compile(syntax.Star{syntax.Sample(seed)}).Matches("") },
 
 	// AltIsEither: an Alt matches a text when either side matches it.
 	law AltIsEither(seed int, other int) {
@@ -38,7 +38,7 @@ type Engine {
 	law PlusIsOneThenStar(seed int) {
 		let p = syntax.Sample(seed)
 		let t = syntax.SampleText(seed)
-		Compile(syntax.Plus{Of: p}).Matches(t) == Compile(syntax.Cat{Parts: []syntax.Node{p, syntax.Star{Of: p}}}).Matches(t)
+		Compile(syntax.Plus{p}).Matches(t) == Compile(syntax.Cat{[]syntax.Node{p, syntax.Star{p}}}).Matches(t)
 	},
 
 	// SearchFindsInside: a text that holds a match of p is found by p's

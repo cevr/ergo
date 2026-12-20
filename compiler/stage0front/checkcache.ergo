@@ -98,7 +98,7 @@ func CheckCacheReuse(cc CheckCacheTable, key string, bindingsHash string, goBodi
 	case option.Some[uint32] as got:
 		let i = int(got.Value)
 		if cc.BindingsHash[i] == bindingsHash && cc.GoBodiesHash[i] == goBodiesHash {
-			return option.Some[uint32]{Value: got.Value}
+			return option.Some[uint32]{got.Value}
 		}
 		option.None
 	case option.None:
@@ -197,7 +197,7 @@ test CheckCacheStoreReuseAndSnapshots {
 	assert k.Len() == 64
 	let id = CheckCacheStore(&cc, k, uint32(3), "bind-h", "go-h", "iface-h", "unit-h", "segdata")
 	assert id == uint32(0)
-	assert CheckCacheReuse(cc, k, "bind-h", "go-h") == option.Some[uint32]{Value: uint32(0)}
+	assert CheckCacheReuse(cc, k, "bind-h", "go-h") == option.Some[uint32]{uint32(0)}
 	assert CheckCacheReuse(cc, k, "bind-other", "go-h") == option.None
 	assert CheckCacheReuse(cc, k, "bind-h", "go-other") == option.None
 	assert UseStdCache("/tmp/cache", "", false)

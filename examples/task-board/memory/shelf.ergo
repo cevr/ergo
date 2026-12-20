@@ -19,7 +19,7 @@ func Load(s Shelf) option.Option[[]board.Column] fails board.Broken { s.saved.Ge
 
 // Save keeps columns.
 func Save(s Shelf, columns []board.Column) fails board.Broken {
-	s.saved.Set(option.Some[[]board.Column]{Value: columns})
+	s.saved.Set(option.Some[[]board.Column]{columns})
 	s.saves.Set(s.saves.Get() + 1)
 }
 

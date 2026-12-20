@@ -55,9 +55,9 @@ type ActorLookup = ActorKnown | ActorUnreadable
 func ActorFromSubagentRole(r subagent.AgentRole) ActorLookup {
 	match r {
 	case subagent.RoleRoot:
-		ActorKnown{Role: ActorRoot}
+		ActorKnown{ActorRoot}
 	case subagent.RoleImplementor, subagent.RoleVerifier, subagent.RoleWorker:
-		ActorKnown{Role: ActorSubagent}
+		ActorKnown{ActorSubagent}
 	}
 }
 
@@ -154,10 +154,10 @@ func DefaultTestContext() GuardContext {
 		HomeDir:          "/home/tester",
 		WorkRoots:        []string{"/workspaces/.work", "/workspaces/.rifts"},
 		DefaultEnv:       Map[string, string]{"HOME": "/home/tester"},
-		Repos:            ReposKnown{Roots: []string{"/repo"}},
-		Checkouts:        CheckoutsKnown{Entries: []CheckoutEntry{CheckoutEntry{Path: "/repo", FsType: "btrfs", HasWarmBase: true}}},
+		Repos:            ReposKnown{[]string{"/repo"}},
+		Checkouts:        CheckoutsKnown{[]CheckoutEntry{CheckoutEntry{Path: "/repo", FsType: "btrfs", HasWarmBase: true}}},
 		Processes:        ProcsKnown{ServerPIDs: []int{4242}, Procs: []ProcInfo{ProcInfo{PID: 4242, Name: "atlas-serve", Cmdline: "atlas serve --port 8080", Protected: true}, ProcInfo{PID: 99991, Name: "worker-tmp", Cmdline: "python worker.py", Protected: false}}},
-		Reservations:     ResKnown{Creating: []string{}},
+		Reservations:     ResKnown{[]string{}},
 		RefuseBareWorkGc: true,
 		Scripts:          Map[string, string]{"./launch-chrome.sh": "google-chrome --headless --remote-debugging-port=9222", "./test-ui.sh": "playwright test"},
 	}
@@ -166,27 +166,27 @@ func DefaultTestContext() GuardContext {
 func checkPlacedCommand(cmd PlacedCommand, call ShellCall, ctx GuardContext) option.Option[GuardError] {
 	match CheckDestructiveRm(cmd, ctx) {
 	case option.Some[GuardError] as ge:
-		return option.Some[GuardError]{Value: ge.Value}
+		return option.Some[GuardError]{ge.Value}
 	case option.None:
 	}
 	match CheckGitCommand(cmd, ctx) {
 	case option.Some[GuardError] as ge:
-		return option.Some[GuardError]{Value: ge.Value}
+		return option.Some[GuardError]{ge.Value}
 	case option.None:
 	}
 	match CheckRepoCopy(cmd, ctx) {
 	case option.Some[GuardError] as ge:
-		return option.Some[GuardError]{Value: ge.Value}
+		return option.Some[GuardError]{ge.Value}
 	case option.None:
 	}
 	match CheckWorkCommand(cmd, ctx) {
 	case option.Some[GuardError] as ge:
-		return option.Some[GuardError]{Value: ge.Value}
+		return option.Some[GuardError]{ge.Value}
 	case option.None:
 	}
 	match CheckSleepCommand(cmd, call, ctx) {
 	case option.Some[GuardError] as ge:
-		return option.Some[GuardError]{Value: ge.Value}
+		return option.Some[GuardError]{ge.Value}
 	case option.None:
 	}
 	CheckChromeCommand(cmd, ctx)
@@ -199,17 +199,17 @@ func evaluatePlaced(ctx GuardContext, call ShellCall) option.Option[GuardError] 
 	}
 	let cmds = PlaceCommands(call.Command, call.Cwd, env) catch {
 	case BadShellSyntax as b:
-		return option.Some[GuardError]{Value: Destructive{Rule: RuleMalformedCommand, Reason: b.Reason}}
+		return option.Some[GuardError]{Destructive{Rule: RuleMalformedCommand, Reason: b.Reason}}
 	}
 	match CheckKillCommands(cmds, ctx) {
 	case option.Some[GuardError] as ge:
-		return option.Some[GuardError]{Value: ge.Value}
+		return option.Some[GuardError]{ge.Value}
 	case option.None:
 	}
 	for cmd in cmds {
 		match checkPlacedCommand(cmd, call, ctx) {
 		case option.Some[GuardError] as ge:
-			return option.Some[GuardError]{Value: ge.Value}
+			return option.Some[GuardError]{ge.Value}
 		case option.None:
 		}
 	}
@@ -238,7 +238,7 @@ func Judge(ctx GuardContext, call ShellCall) fails GuardError {
 func Evaluate(ctx GuardContext, call ShellCall) GuardVerdict {
 	Judge(ctx, call) catch {
 	case GuardError as ge:
-		return GuardVerdict{Allowed: false, Error: option.Some[GuardError]{Value: ge}}
+		return GuardVerdict{Allowed: false, Error: option.Some[GuardError]{ge}}
 	}
 	GuardVerdict{Allowed: true, Error: option.None}
 }
@@ -253,7 +253,7 @@ law AllowHeavyWithoutWrappersLaw() {
 		"pytest -q",
 	}
 	for cmd in cmds {
-		let v = Evaluate(ctx, ShellCall{Command: cmd, Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorSubagent}})
+		let v = Evaluate(ctx, ShellCall{Command: cmd, Cwd: "/repo", Background: false, Actor: ActorKnown{ActorSubagent}})
 		if !v.Allowed {
 			return false
 		}
@@ -274,28 +274,28 @@ law FailClosedWhenStateUnreadableLaw() {
 		RefuseBareWorkGc: false,
 		Scripts:          Map[string, string]{},
 	}
-	let vRm = Evaluate(unreadable, ShellCall{Command: "rm -rf /tmp/maybe-repo", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let vWt = Evaluate(unreadable, ShellCall{Command: "git worktree add ../lane", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let vKill = Evaluate(unreadable, ShellCall{Command: "kill -9 12345", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let vGc = Evaluate(unreadable, ShellCall{Command: "work gc", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
+	let vRm = Evaluate(unreadable, ShellCall{Command: "rm -rf /tmp/maybe-repo", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let vWt = Evaluate(unreadable, ShellCall{Command: "git worktree add ../lane", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let vKill = Evaluate(unreadable, ShellCall{Command: "kill -9 12345", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let vGc = Evaluate(unreadable, ShellCall{Command: "work gc", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
 	!vRm.Allowed && !vWt.Allowed && !vKill.Allowed && !vGc.Allowed
 }
 
 // GuardEndToEndTests verifies complex chained commands, wrapper unwrapping, work gc reservations, and safe commands.
 test GuardEndToEndTests {
 	let mut ctx = DefaultTestContext()
-	let vWrapper = Evaluate(ctx, ShellCall{Command: "FOO=1 sudo env BAR=2 rm -rf /repo/.git", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
+	let vWrapper = Evaluate(ctx, ShellCall{Command: "FOO=1 sudo env BAR=2 rm -rf /repo/.git", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
 	assert !vWrapper.Allowed
 
 	ctx.RefuseBareWorkGc = false
-	ctx.Reservations = ResKnown{Creating: []string{"atlas-next"}}
-	let vGcCreating = Evaluate(ctx, ShellCall{Command: "work gc", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
+	ctx.Reservations = ResKnown{[]string{"atlas-next"}}
+	let vGcCreating = Evaluate(ctx, ShellCall{Command: "work gc", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
 	assert !vGcCreating.Allowed
 
-	ctx.Reservations = ResKnown{Creating: []string{}}
-	let vGcIdle = Evaluate(ctx, ShellCall{Command: "work gc", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
+	ctx.Reservations = ResKnown{[]string{}}
+	let vGcIdle = Evaluate(ctx, ShellCall{Command: "work gc", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
 	assert vGcIdle.Allowed
 
-	let vWorkRm = Evaluate(ctx, ShellCall{Command: "work rm stale-lane", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
+	let vWorkRm = Evaluate(ctx, ShellCall{Command: "work rm stale-lane", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
 	assert vWorkRm.Allowed
 }

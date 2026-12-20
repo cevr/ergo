@@ -215,7 +215,7 @@ func Sites(p Plugin, snap Snapshot, of string) []Site fails NotProvided | Unansw
 }
 
 func Comment(p Plugin, text string) string fails NotProvided | Unanswered {
-	let a = try one(p, CommentOf{Text: text})
+	let a = try one(p, CommentOf{text})
 	match a {
 	case CommentIs as c:
 		c.Text
@@ -248,13 +248,13 @@ func Check(p Plugin, base Snapshot, layer []FileEdit) []Diagnostic fails ToolMis
 // operation fails NotProvided.
 type Absent {} implements Indexer, Checker
 
-func Changes(a Absent, base Snapshot, head Snapshot) []Change fails NotProvided | Unanswered { NotProvided{Op: "Changes"} }
+func Changes(a Absent, base Snapshot, head Snapshot) []Change fails NotProvided | Unanswered { NotProvided{"Changes"} }
 
-func Sites(a Absent, snap Snapshot, of string) []Site fails NotProvided | Unanswered { NotProvided{Op: "Sites"} }
+func Sites(a Absent, snap Snapshot, of string) []Site fails NotProvided | Unanswered { NotProvided{"Sites"} }
 
-func Comment(a Absent, text string) string fails NotProvided | Unanswered { NotProvided{Op: "Comment"} }
+func Comment(a Absent, text string) string fails NotProvided | Unanswered { NotProvided{"Comment"} }
 
-func Check(a Absent, base Snapshot, layer []FileEdit) []Diagnostic fails ToolMissing | NotProvided | Unanswered { NotProvided{Op: "Check"} }
+func Check(a Absent, base Snapshot, layer []FileEdit) []Diagnostic fails ToolMissing | NotProvided | Unanswered { NotProvided{"Check"} }
 
 // Serve is a plugin's standard output for its standard input stdin: the
 // answer of s, i and c to each request line, a line each. A line that is
@@ -290,7 +290,7 @@ func AnswerOf(r Request, s Splitter, i Indexer, c Checker) Answer {
 			let v Answer = e
 			return v
 		}
-		UnitsAre{Units: units}
+		UnitsAre{units}
 	case ChangesOf as q:
 		let changes = i.Changes(q.Base, q.Head) catch {
 		case NotProvided as e:
@@ -300,7 +300,7 @@ func AnswerOf(r Request, s Splitter, i Indexer, c Checker) Answer {
 			let v Answer = e
 			return v
 		}
-		ChangesAre{Changes: changes}
+		ChangesAre{changes}
 	case SitesOf as q:
 		let sites = i.Sites(q.Snap, q.Of) catch {
 		case NotProvided as e:
@@ -310,7 +310,7 @@ func AnswerOf(r Request, s Splitter, i Indexer, c Checker) Answer {
 			let v Answer = e
 			return v
 		}
-		SitesAre{Sites: sites}
+		SitesAre{sites}
 	case CommentOf as q:
 		let text = i.Comment(q.Text) catch {
 		case NotProvided as e:
@@ -320,7 +320,7 @@ func AnswerOf(r Request, s Splitter, i Indexer, c Checker) Answer {
 			let v Answer = e
 			return v
 		}
-		CommentIs{Text: text}
+		CommentIs{text}
 	case CheckOf as q:
 		let found = c.Check(q.Base, q.Layer) catch {
 		case ToolMissing as e:
@@ -333,6 +333,6 @@ func AnswerOf(r Request, s Splitter, i Indexer, c Checker) Answer {
 			let v Answer = e
 			return v
 		}
-		CheckIs{Diagnostics: found}
+		CheckIs{found}
 	}
 }

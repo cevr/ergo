@@ -101,7 +101,7 @@ func parseSectionHeader(bs []byte, start int, path string, lineNum int) (string,
 		if !closed {
 			return ConfigSyntax{Path: path, Line: lineNum, Reason: "unterminated subsection quote"}
 		}
-		sub = option.Some[string]{Value: subBytes.Text()}
+		sub = option.Some[string]{subBytes.Text()}
 	} else {
 		let dotPos = strings.Index(secStr, ".")
 		if dotPos >= 0 {
@@ -111,7 +111,7 @@ func parseSectionHeader(bs []byte, start int, path string, lineNum int) (string,
 				return ConfigSyntax{Path: path, Line: lineNum, Reason: "empty section before dot"}
 			}
 			secStr = base
-			sub = option.Some[string]{Value: rest}
+			sub = option.Some[string]{rest}
 		}
 	}
 	if i >= n || bs[i] != byte(']') {
@@ -299,7 +299,7 @@ func ParseConfig(content string, scope Scope, path string) []ConfigEntry fails C
 			Section:    curSection,
 			Subsection: curSub,
 			Key:        key,
-			Value:      option.Some[string]{Value: valBytes.Text()},
+			Value:      option.Some[string]{valBytes.Text()},
 			Scope:      scope,
 			Source:     path,
 		})
@@ -362,11 +362,11 @@ func expandConfigFile(path string, scope Scope, trust TrustPolicy, stack []strin
 	let cleanPath = filepath.Clean(path)
 	for active in stack {
 		if active == cleanPath {
-			return IncludeCycle{Path: cleanPath}
+			return IncludeCycle{cleanPath}
 		}
 	}
 	if depth > trust.MaxIncludeDepth {
-		return IncludeDepthExceeded{Depth: depth}
+		return IncludeDepthExceeded{depth}
 	}
 	try checkPathTrust(cleanPath, trust)
 	let content = try fs.Files.ReadFile(cleanPath) catch {
@@ -388,7 +388,7 @@ func expandConfigFile(path string, scope Scope, trust TrustPolicy, stack []strin
 				if incRaw != "" {
 					if !trust.AllowIncludes {
 						if trust.StrictIncludes {
-							return IncludeRefused{Path: incRaw}
+							return IncludeRefused{incRaw}
 						}
 						skipped = skipped.Append(incRaw)
 					} else {
@@ -450,9 +450,9 @@ func GetLast(cfg Config, section string, subsection option.Option[string], key s
 	}
 	match vals[vals.Len()-1] {
 	case option.Some[string] as v:
-		option.Some[string]{Value: v.Value}
+		option.Some[string]{v.Value}
 	case option.None:
-		option.Some[string]{Value: "true"}
+		option.Some[string]{"true"}
 	}
 }
 
@@ -476,20 +476,20 @@ func GetBool(cfg Config, section string, subsection option.Option[string], key s
 	}
 	match vals[vals.Len()-1] {
 	case option.None:
-		option.Some[bool]{Value: true}
+		option.Some[bool]{true}
 	case option.Some[string] as v:
 		let lower = toLowerAscii(v.Value)
 		if lower == "true" || lower == "yes" || lower == "on" || lower == "1" {
-			return option.Some[bool]{Value: true}
+			return option.Some[bool]{true}
 		}
 		if lower == "false" || lower == "no" || lower == "off" || lower == "0" || lower == "" {
-			return option.Some[bool]{Value: false}
+			return option.Some[bool]{false}
 		}
 		let n = strconv.Atoi(lower) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return ConfigBadValue{Key: fullKeyLabel(section, subsection, key), Value: v.Value, Reason: "invalid boolean value"}
 		}
-		option.Some[bool]{Value: n != 0}
+		option.Some[bool]{n != 0}
 	}
 }
 
@@ -526,7 +526,7 @@ func GetInt(cfg Config, section string, subsection option.Option[string], key st
 		case strconv.Malformed, strconv.OutOfRange:
 			return ConfigBadValue{Key: fullKeyLabel(section, subsection, key), Value: v.Value, Reason: "invalid integer value"}
 		}
-		option.Some[int64]{Value: base * mult}
+		option.Some[int64]{base * mult}
 	}
 }
 

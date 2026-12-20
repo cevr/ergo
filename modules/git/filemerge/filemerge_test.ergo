@@ -71,7 +71,7 @@ func runGitMergeFile(workDir string, base []byte, ours []byte, theirs []byte, op
 
 	let res = try exec.Runner.Run(oracle.GitCommand(workDir, args, pathEnv, oracle.BaseEpoch))
 	if res.Status < 0 {
-		return testFail{reason: "git merge-file fatal error: " + res.Stderr}
+		return testFail{"git merge-file fatal error: " + res.Stderr}
 	}
 	(res.Status, res.Stdout.Bytes())
 }
@@ -81,13 +81,13 @@ func verifyCaseAgainstGit(name string, workDir string, base []byte, ours []byte,
 	let got = MergeFiles(base, ours, theirs, opts)
 	let gitClean = gitRc == 0
 	if IsClean(got.Status) != gitClean {
-		return testFail{reason: name + ": clean mismatch (git rc=\(gitRc), got conflicts=\(got.ConflictCount))"}
+		return testFail{name + ": clean mismatch (git rc=\(gitRc), got conflicts=\(got.ConflictCount))"}
 	}
 	if !gitClean && got.ConflictCount != gitRc {
-		return testFail{reason: name + ": conflict count mismatch (git=\(gitRc), got=\(got.ConflictCount))"}
+		return testFail{name + ": conflict count mismatch (git=\(gitRc), got=\(got.ConflictCount))"}
 	}
 	if !slices.Equal(got.Content, gitOut) {
-		return testFail{reason: name + ": output mismatch\ngot:  " + got.Content.Text() + "\nwant: " + gitOut.Text()}
+		return testFail{name + ": output mismatch\ngot:  " + got.Content.Text() + "\nwant: " + gitOut.Text()}
 	}
 }
 

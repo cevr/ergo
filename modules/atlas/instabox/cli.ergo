@@ -10,21 +10,21 @@ import strings
 type CLI { runner exec.Runner } implements Service
 
 // NewCLI is the service through runner.
-func NewCLI(runner exec.Runner) CLI { CLI{runner: runner} }
+func NewCLI(runner exec.Runner) CLI { CLI{runner} }
 
 // cliRun is the standard output of instabox with args; a program that
 // did not run, or ended with a status other than 0, fails.
 func cliRun(c CLI, args []string) string fails ServiceFailed {
 	let r = c.runner.Run(exec.New("instabox", args)) catch {
 	case exec.NotFound as e:
-		return ServiceFailed{Reason: "not found: " + e.Name}
+		return ServiceFailed{"not found: " + e.Name}
 	case exec.Denied as e:
-		return ServiceFailed{Reason: "denied: " + e.Name}
+		return ServiceFailed{"denied: " + e.Name}
 	case exec.Failed as e:
-		return ServiceFailed{Reason: e.Reason}
+		return ServiceFailed{e.Reason}
 	}
 	if r.Status != 0 {
-		return ServiceFailed{Reason: "instabox " + strings.Join(args, " ") + ": " + strings.TrimSpace(r.Stderr)}
+		return ServiceFailed{"instabox " + strings.Join(args, " ") + ": " + strings.TrimSpace(r.Stderr)}
 	}
 	r.Stdout
 }
@@ -35,7 +35,7 @@ func List(c CLI) []string fails ServiceFailed {
 	let text = try c.cliRun([]string{"ls", "--json"})
 	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case _:
-		return ServiceFailed{Reason: "instabox ls --json wrote no JSON"}
+		return ServiceFailed{"instabox ls --json wrote no JSON"}
 	}
 	let items = match v {
 	case json.Array as a:

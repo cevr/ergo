@@ -167,7 +167,7 @@ func fold(r uiscene.Rect) uiscene.Rect {
 type Engine { renderer Context[raster.Renderer] } implements Api
 
 // New is the Engine over the Renderer in force.
-func New() Engine needs raster.Renderer { Engine{renderer: scope.InForce[raster.Renderer]()} }
+func New() Engine needs raster.Renderer { Engine{scope.InForce[raster.Renderer]()} }
 
 // sized fails InvalidSize unless w by h is a frame the Renderer paints.
 func sized(w int, h int) fails raster.InvalidSize {
@@ -200,7 +200,7 @@ func walk(nodes []scene.Node, clip uiscene.Rect, depth int, out []Shown) []Shown
 	for n in nodes {
 		match n.Prim {
 		case scene.Fill as f:
-			all = all.Append(Shown{Id: n.Id, Kind: Fill{Color: f.Color}, Depth: depth, Shown: scene.Cut(f.Bounds, clip)})
+			all = all.Append(Shown{Id: n.Id, Kind: Fill{f.Color}, Depth: depth, Shown: scene.Cut(f.Bounds, clip)})
 		case scene.Clip as c:
 			let inner = scene.Cut(c.Bounds, clip)
 			all = walk(c.Children, inner, depth+1, all.Append(Shown{Id: n.Id, Kind: Clip, Depth: depth, Shown: inner}))

@@ -19,7 +19,7 @@ type Phase = Running{G Game} | Paused{G Game}
 // PausedIgnoresTicks: a paused game does not move.
 law PausedIgnoresTicks() {
 	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
-		word(Step(Paused{G: Fresh(drawnBox())}, Tick)) == "ignore"
+		word(Step(Paused{Fresh(drawnBox())}, Tick)) == "ignore"
 	})) == ""
 	true
 }
@@ -47,7 +47,7 @@ func word(d machines.Decision[Phase, Game]) string {
 law RunningTicksStay() {
 	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
 		let g = Fresh(drawnBox())
-		match Step(Running{G: g}, Tick) {
+		match Step(Running{g}, Tick) {
 		case machines.Stay[Phase] as s:
 			GameOf(s.Next).Steps == 1 && Name(s.Next) == "running"
 		case machines.Enter[Phase], machines.Emit[Phase, Game], machines.Tell[Phase, Game], machines.Ignore, machines.Reject, machines.Done[Game]:
@@ -65,7 +65,7 @@ type Input = Tick{} | Pause{} | Resume{} | Quit{}
 law QuitIsDone() {
 	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
 		let g = Advance(Fresh(drawnBox()))
-		for p in []Phase{Running{G: g}, Paused{G: g}} {
+		for p in []Phase{Running{g}, Paused{g}} {
 			match Step(p, Quit) {
 			case machines.Done[Game] as d:
 				if d.Output.W != g.W || d.Output.Steps != 1 {
@@ -85,7 +85,7 @@ law QuitIsDone() {
 law PauseResumeRoundTrips() {
 	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
 		let g = Advance(Fresh(drawnBox()))
-		let running Phase = Running{G: g}
+		let running Phase = Running{g}
 		let paused = machines.Next(running, Step(running, Pause))
 		let back = machines.Next(paused, Step(paused, Resume))
 		Name(paused) == "paused" && Name(back) == "running" && GameOf(back).W == g.W
@@ -97,7 +97,7 @@ law PauseResumeRoundTrips() {
 func Fresh(w world.World) Game { Game{W: w, Steps: 0, T: world.Tally{Bounces: 0, Meetings: 0}} }
 
 // Begin is the first phase of the box w: running a fresh game.
-func Begin(w world.World) Phase { Running{G: Fresh(w)} }
+func Begin(w world.World) Phase { Running{Fresh(w)} }
 
 // GameOf is the game that p holds.
 func GameOf(p Phase) Game {
@@ -132,15 +132,15 @@ func Advance(g Game) Game {
 func Step(p Phase, i Input) machines.Decision[Phase, Game] {
 	match (p, i) {
 	case (Running as r, Tick):
-		machines.Stay[Phase]{Next: Running{G: Advance(r.G)}}
+		machines.Stay[Phase]{Next: Running{Advance(r.G)}}
 	case (Paused, Tick):
 		machines.Ignore
 	case (Running as r, Pause):
-		machines.Enter[Phase]{Next: Paused{G: r.G}}
+		machines.Enter[Phase]{Next: Paused{r.G}}
 	case (Paused, Pause):
 		machines.Ignore
 	case (Paused as s, Resume):
-		machines.Enter[Phase]{Next: Running{G: s.G}}
+		machines.Enter[Phase]{Next: Running{s.G}}
 	case (Running, Resume):
 		machines.Ignore
 	case (_, Quit):
@@ -159,11 +159,11 @@ type Sim machine[Phase, Input] {
 func Key(k string) option.Option[Input] {
 	match k {
 	case "p":
-		option.Some[Input]{Value: Pause}
+		option.Some[Input]{Pause}
 	case "r":
-		option.Some[Input]{Value: Resume}
+		option.Some[Input]{Resume}
 	case "q":
-		option.Some[Input]{Value: Quit}
+		option.Some[Input]{Quit}
 	case _:
 		option.None
 	}

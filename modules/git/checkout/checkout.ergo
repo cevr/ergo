@@ -35,21 +35,21 @@ func openDiskODB(layout root.Layout, host fs.Host) pack.DiskODB fails IOFailed {
 func walkTreeEntries(format oid.Format, treeOID oid.OID, opts Options) []TreeEntry fails MissingObject | TreeError needs pack.ObjectStore {
 	let walked = tree.WalkTree(format, treeOID, opts.MaxDepth, opts.MaxBytes) catch {
 	case tree.MissingObject as e:
-		return MissingObject{OID: e.OID}
+		return MissingObject{e.OID}
 	case tree.CorruptTree as e:
-		return TreeError{Detail: e.Reason}
+		return TreeError{e.Reason}
 	case tree.InvalidEntryName as e:
-		return TreeError{Detail: e.Name + ": " + e.Reason}
+		return TreeError{e.Name + ": " + e.Reason}
 	case tree.UnsortedTree as e:
-		return TreeError{Detail: e.Prev + " >= " + e.Cur}
+		return TreeError{e.Prev + " >= " + e.Cur}
 	case tree.DuplicateEntry as e:
-		return TreeError{Detail: "duplicate entry: " + e.Name}
+		return TreeError{"duplicate entry: " + e.Name}
 	case tree.WrongKind as e:
-		return TreeError{Detail: "expected " + e.Expected + ", got " + e.Got}
+		return TreeError{"expected " + e.Expected + ", got " + e.Got}
 	case tree.DepthExceeded:
-		return TreeError{Detail: "tree depth exceeded"}
+		return TreeError{"tree depth exceeded"}
 	case tree.StoreError as e:
-		return TreeError{Detail: e.Detail}
+		return TreeError{e.Detail}
 	}
 	let mut out = slices.WithCapacity[TreeEntry](walked.Len())
 	for w in walked {
@@ -65,44 +65,44 @@ func resolveOptionalHeadTree(format oid.Format, layout root.Layout, disk pack.Di
 		case refs.NotFound:
 			return option.None
 		case refs.InvalidRefName as e:
-			return RefError{Detail: "invalid ref: " + e.Name}
+			return RefError{"invalid ref: " + e.Name}
 		case refs.CyclicSymref:
-			return RefError{Detail: "cyclic HEAD symref"}
+			return RefError{"cyclic HEAD symref"}
 		case refs.CorruptRef as e:
-			return RefError{Detail: e.Why}
+			return RefError{e.Why}
 		case refs.PathEscape as e:
-			return RefError{Detail: e.Name}
+			return RefError{e.Name}
 		case refs.IOFailed as e:
-			return RefError{Detail: e.Detail}
+			return RefError{e.Detail}
 		}
 	}
 	let (headTree, _) = with context { pack.ObjectStore: disk } {
 		tree.PeelToTree(format, resolved.OID, opts.MaxDepth, opts.MaxBytes) catch {
 		case tree.MissingObject as e:
-			return TreeError{Detail: "missing HEAD object: " + e.OID.Hex()}
+			return TreeError{"missing HEAD object: " + e.OID.Hex()}
 		case tree.CorruptTree as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.InvalidEntryName as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.UnsortedTree as e:
-			return TreeError{Detail: e.Prev + " >= " + e.Cur}
+			return TreeError{e.Prev + " >= " + e.Cur}
 		case tree.DuplicateEntry as e:
-			return TreeError{Detail: e.Name}
+			return TreeError{e.Name}
 		case tree.CorruptCommit as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.CorruptTag as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.CorruptSignature as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.WrongKind as e:
-			return TreeError{Detail: e.Got}
+			return TreeError{e.Got}
 		case tree.DepthExceeded:
-			return TreeError{Detail: "HEAD tag depth exceeded"}
+			return TreeError{"HEAD tag depth exceeded"}
 		case tree.StoreError as e:
-			return TreeError{Detail: e.Detail}
+			return TreeError{e.Detail}
 		}
 	}
-	option.Some[oid.OID]{Value: headTree}
+	option.Some[oid.OID]{headTree}
 }
 
 func openOptionalIndex(format oid.Format, gitDir string, host fs.Host) option.Option[index.Index] fails IndexError {
@@ -111,9 +111,9 @@ func openOptionalIndex(format oid.Format, gitDir string, host fs.Host) option.Op
 	case fs.NotFound:
 		return option.None
 	case fs.Denied as e:
-		return IndexError{Detail: e.Path}
+		return IndexError{e.Path}
 	case fs.Failed as e:
-		return IndexError{Detail: e.Reason}
+		return IndexError{e.Reason}
 	}
 	if info.Dir {
 		return option.None
@@ -121,28 +121,28 @@ func openOptionalIndex(format oid.Format, gitDir string, host fs.Host) option.Op
 	let idx = with context { fs.Files: host } {
 		index.Open(format, idxPath) catch {
 		case index.BadMagic as e:
-			return IndexError{Detail: e.Reason}
+			return IndexError{e.Reason}
 		case index.UnsupportedVersion:
-			return IndexError{Detail: "unsupported index version"}
+			return IndexError{"unsupported index version"}
 		case index.Truncated:
-			return IndexError{Detail: "truncated index"}
+			return IndexError{"truncated index"}
 		case index.ChecksumMismatch:
-			return IndexError{Detail: "index checksum mismatch"}
+			return IndexError{"index checksum mismatch"}
 		case index.CorruptEntry as e:
-			return IndexError{Detail: e.Why}
+			return IndexError{e.Why}
 		case index.BadPathCompression as e:
-			return IndexError{Detail: e.Reason}
+			return IndexError{e.Reason}
 		case index.UnsupportedMandatoryExtension as e:
-			return IndexError{Detail: e.Signature}
+			return IndexError{e.Signature}
 		case index.DuplicateStage as e:
-			return IndexError{Detail: e.Path}
+			return IndexError{e.Path}
 		case index.UnsortedEntries as e:
-			return IndexError{Detail: e.Path}
+			return IndexError{e.Path}
 		case index.IOFailed as e:
-			return IndexError{Detail: e.Detail}
+			return IndexError{e.Detail}
 		}
 	}
-	option.Some[index.Index]{Value: idx}
+	option.Some[index.Index]{idx}
 }
 
 func isNotDirError(reason string) bool {
@@ -201,11 +201,11 @@ func findUntrackedUnderDir(host fs.Host, workTree string, relDir string, tracked
 		if isDir {
 			match try findUntrackedUnderDir(host, workTree, childRel, tracked) {
 			case option.Some[string] as found:
-				return option.Some[string]{Value: found.Value}
+				return option.Some[string]{found.Value}
 			case option.None:
 			}
 		} else if tracked.Get(childRel) == option.None {
-			return option.Some[string]{Value: childRel}
+			return option.Some[string]{childRel}
 		}
 	}
 	option.None
@@ -297,7 +297,7 @@ func ensureSafeParentDirs(host fs.Host, workTree string, relPath string, force b
 func readBlobBytes(id oid.OID, maxBytes int) []byte fails MissingObject | IOFailed needs pack.ObjectStore {
 	let obj = pack.ObjectStore.Read(id, maxBytes) catch {
 	case pack.Missing as e:
-		return MissingObject{OID: e.OID}
+		return MissingObject{e.OID}
 	case pack.Corrupt as e:
 		return IOFailed{Op: "read-blob", Detail: e.Why}
 	case pack.MismatchedPair as e:
@@ -317,7 +317,7 @@ func readBlobBytes(id oid.OID, maxBytes int) []byte fails MissingObject | IOFail
 func statBlobSize(id oid.OID, maxBytes int) int fails MissingObject | IOFailed needs pack.ObjectStore {
 	let hdr = pack.ObjectStore.Stat(id, maxBytes) catch {
 	case pack.Missing as e:
-		return MissingObject{OID: e.OID}
+		return MissingObject{e.OID}
 	case pack.Corrupt as e:
 		return IOFailed{Op: "stat-blob", Detail: e.Why}
 	case pack.MismatchedPair as e:
@@ -425,7 +425,7 @@ func makeIndexEntry(path string, mode uint32, id oid.OID, size int) index.Entry 
 func checkoutTreeWithDisk(layout root.Layout, targetTreeOID oid.OID, opts Options, host fs.Host, disk pack.DiskODB) Result fails BareRepository | UnsafePath | SymlinkTraversal | DirtyOverwrite | UntrackedOverwrite | UnmergedIndex | MissingObject | TreeError | IndexError | RefError | IOFailed needs locks.LockOps {
 	let workTree = match layout.WorkTree {
 	case option.None:
-		return BareRepository{GitDir: layout.GitDir}
+		return BareRepository{layout.GitDir}
 	case option.Some[string] as wt:
 		wt.Value
 	}
@@ -616,15 +616,15 @@ func checkoutTreeWithDisk(layout root.Layout, targetTreeOID oid.OID, opts Option
 	case windex.InvalidPath as e:
 		return UnsafePath{Path: e.Path, Reason: e.Reason}
 	case windex.DuplicateEntry as e:
-		return IndexError{Detail: "duplicate index entry: " + e.Path}
+		return IndexError{"duplicate index entry: " + e.Path}
 	case windex.InvalidStage as e:
-		return IndexError{Detail: "invalid stage for " + e.Path}
+		return IndexError{"invalid stage for " + e.Path}
 	case windex.InvalidMode as e:
-		return IndexError{Detail: "invalid mode for " + e.Path}
+		return IndexError{"invalid mode for " + e.Path}
 	case windex.Collision as e:
-		return IndexError{Detail: "checksum collision: " + e.Digest}
+		return IndexError{"checksum collision: " + e.Digest}
 	case windex.LockFailed as e:
-		return IndexError{Detail: "index lock failed: " + e.Detail}
+		return IndexError{"index lock failed: " + e.Detail}
 	}
 
 	Result{
@@ -670,57 +670,57 @@ func CheckoutBranch(layout root.Layout, branch string, opts Options, host fs.Hos
 		case refs.PathEscape as e:
 			return InvalidTarget{Target: e.Name, Reason: "ref path escape"}
 		case refs.CyclicSymref:
-			return RefError{Detail: "cyclic symref at " + branchRef}
+			return RefError{"cyclic symref at " + branchRef}
 		case refs.CorruptRef as e:
-			return RefError{Detail: e.Why}
+			return RefError{e.Why}
 		case refs.IOFailed as e:
-			return RefError{Detail: e.Detail}
+			return RefError{e.Detail}
 		}
 	}
 	let disk = try openDiskODB(layout, host)
 	let (commitOID, commit) = with context { pack.ObjectStore: disk } {
 		tree.PeelToCommit(format, resolved.OID, opts.MaxDepth, opts.MaxBytes) catch {
 		case tree.MissingObject as e:
-			return MissingObject{OID: e.OID}
+			return MissingObject{e.OID}
 		case tree.WrongKind as e:
 			return InvalidTarget{Target: branchRef, Reason: "expected commit, got " + e.Got}
 		case tree.CorruptCommit as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.CorruptTag as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.CorruptSignature as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.DepthExceeded:
-			return TreeError{Detail: "tag peel depth exceeded"}
+			return TreeError{"tag peel depth exceeded"}
 		case tree.StoreError as e:
-			return TreeError{Detail: e.Detail}
+			return TreeError{e.Detail}
 		}
 	}
 	let res = try checkoutTreeWithDisk(layout, commit.Tree, opts, host, disk)
 	with context { pack.ObjectStore: disk, fs.Files: host, fs.Writes: host } {
 		wref.UpdateSymbolicRef(refStore, "HEAD", branchRef, opts.Reflog, opts.Durability) catch {
 		case wref.InvalidRefName as e:
-			return RefError{Detail: "invalid ref: " + e.Name}
+			return RefError{"invalid ref: " + e.Name}
 		case wref.PathEscape as e:
-			return RefError{Detail: "ref path escape: " + e.Name}
+			return RefError{"ref path escape: " + e.Name}
 		case wref.StaleExpected as e:
-			return RefError{Detail: "stale expected for " + e.Ref}
+			return RefError{"stale expected for " + e.Ref}
 		case wref.ObjectMissing as e:
-			return MissingObject{OID: e.OID}
+			return MissingObject{e.OID}
 		case wref.DirectoryFileConflict as e:
-			return RefError{Detail: "D/F conflict: " + e.Conflicting}
+			return RefError{"D/F conflict: " + e.Conflicting}
 		case wref.LockHeld as e:
-			return RefError{Detail: "lock held: " + e.Path}
+			return RefError{"lock held: " + e.Path}
 		case wref.LockFailed as e:
-			return RefError{Detail: e.Detail}
+			return RefError{e.Detail}
 		case wref.IOFailed as e:
-			return RefError{Detail: e.Op + ": " + e.Detail}
+			return RefError{e.Op + ": " + e.Detail}
 		}
 	}
 	Result{
 		..res,
-		HeadOID: option.Some[oid.OID]{Value: commitOID},
-		Branch:  option.Some[string]{Value: branchRef},
+		HeadOID: option.Some[oid.OID]{commitOID},
+		Branch:  option.Some[string]{branchRef},
 	}
 }
 
@@ -734,19 +734,19 @@ func CheckoutDetached(layout root.Layout, targetOID oid.OID, opts Options, host 
 	let (commitOID, commit) = with context { pack.ObjectStore: disk } {
 		tree.PeelToCommit(format, targetOID, opts.MaxDepth, opts.MaxBytes) catch {
 		case tree.MissingObject as e:
-			return MissingObject{OID: e.OID}
+			return MissingObject{e.OID}
 		case tree.WrongKind as e:
 			return InvalidTarget{Target: targetOID.Hex(), Reason: "expected commit, got " + e.Got}
 		case tree.CorruptCommit as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.CorruptTag as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.CorruptSignature as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.DepthExceeded:
-			return TreeError{Detail: "tag peel depth exceeded"}
+			return TreeError{"tag peel depth exceeded"}
 		case tree.StoreError as e:
-			return TreeError{Detail: e.Detail}
+			return TreeError{e.Detail}
 		}
 	}
 	let currentHead = with context { fs.Files: host } {
@@ -754,46 +754,46 @@ func CheckoutDetached(layout root.Layout, targetOID oid.OID, opts Options, host 
 		case refs.NotFound:
 			refs.Resolved{Name: "HEAD", OID: format.Zero(), Chain: []string{}, Peeled: option.None}
 		case refs.InvalidRefName as e:
-			return RefError{Detail: e.Name}
+			return RefError{e.Name}
 		case refs.PathEscape as e:
-			return RefError{Detail: e.Name}
+			return RefError{e.Name}
 		case refs.CyclicSymref:
-			return RefError{Detail: "cyclic HEAD symref"}
+			return RefError{"cyclic HEAD symref"}
 		case refs.CorruptRef as e:
-			return RefError{Detail: e.Why}
+			return RefError{e.Why}
 		case refs.IOFailed as e:
-			return RefError{Detail: e.Detail}
+			return RefError{e.Detail}
 		}
 	}
 	let expectedHead option.Option[oid.OID] = if currentHead.OID.IsZero() {
 		option.None
 	} else {
-		option.Some[oid.OID]{Value: currentHead.OID}
+		option.Some[oid.OID]{currentHead.OID}
 	}
 	let res = try checkoutTreeWithDisk(layout, commit.Tree, opts, host, disk)
 	with context { pack.ObjectStore: disk, fs.Files: host, fs.Writes: host } {
 		wref.UpdateRef(refStore, "HEAD", commitOID, expectedHead, opts.Reflog, opts.Durability) catch {
 		case wref.InvalidRefName as e:
-			return RefError{Detail: "invalid ref: " + e.Name}
+			return RefError{"invalid ref: " + e.Name}
 		case wref.PathEscape as e:
-			return RefError{Detail: "ref path escape: " + e.Name}
+			return RefError{"ref path escape: " + e.Name}
 		case wref.StaleExpected as e:
-			return RefError{Detail: "stale expected for " + e.Ref}
+			return RefError{"stale expected for " + e.Ref}
 		case wref.ObjectMissing as e:
-			return MissingObject{OID: e.OID}
+			return MissingObject{e.OID}
 		case wref.DirectoryFileConflict as e:
-			return RefError{Detail: "D/F conflict: " + e.Conflicting}
+			return RefError{"D/F conflict: " + e.Conflicting}
 		case wref.LockHeld as e:
-			return RefError{Detail: "lock held: " + e.Path}
+			return RefError{"lock held: " + e.Path}
 		case wref.LockFailed as e:
-			return RefError{Detail: e.Detail}
+			return RefError{e.Detail}
 		case wref.IOFailed as e:
-			return RefError{Detail: e.Op + ": " + e.Detail}
+			return RefError{e.Op + ": " + e.Detail}
 		}
 	}
 	Result{
 		..res,
-		HeadOID: option.Some[oid.OID]{Value: commitOID},
+		HeadOID: option.Some[oid.OID]{commitOID},
 		Branch:  option.None,
 	}
 }
@@ -833,9 +833,9 @@ func SeedBlob(d DiskCheckouter, data []byte) oid.OID fails IOFailed {
 func SeedTree(d DiskCheckouter, entries []tree.Entry) oid.OID fails TreeError | IOFailed {
 	let raw = tree.EncodeTree(formatOfLayout(d.layout), entries) catch {
 	case tree.InvalidEntryName as e:
-		return TreeError{Detail: e.Name + ": " + e.Reason}
+		return TreeError{e.Name + ": " + e.Reason}
 	case tree.DuplicateEntry as e:
-		return TreeError{Detail: "duplicate entry: " + e.Name}
+		return TreeError{"duplicate entry: " + e.Name}
 	}
 	let disk = try openDiskODB(d.layout, d.host)
 	disk.Install(oid.Tree, raw) catch {
@@ -888,7 +888,7 @@ func ReadWorktreeFile(d DiskCheckouter, relPath string) option.Option[[]byte] fa
 	case fs.Failed as e:
 		return IOFailed{Op: "read-worktree", Detail: e.Reason}
 	}
-	option.Some[[]byte]{Value: text.Bytes()}
+	option.Some[[]byte]{text.Bytes()}
 }
 
 // ApplyTree implements Checkouter.ApplyTree on DiskCheckouter.

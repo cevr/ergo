@@ -276,7 +276,7 @@ func Digest(h Hasher) [20]byte fails CollisionDetected {
 	let (finalIHV, finalFound) = processBlock(ihv, buf, found)
 	let out = digestBytes(finalIHV)
 	if finalFound {
-		return CollisionDetected{Digest: digestString(out)}
+		return CollisionDetected{digestString(out)}
 	}
 	out
 }

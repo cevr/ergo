@@ -17,7 +17,7 @@ type Store {
 	law LoadGivesTheLastSave(a int, b int) {
 		try Save(Sample(a))
 		try Save(Sample(b))
-		try Load() == option.Some[[]Column]{Value: Sample(b)}
+		try Load() == option.Some[[]Column]{Sample(b)}
 	},
 }
 

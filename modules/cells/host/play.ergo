@@ -19,8 +19,8 @@ func findIn[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], label string) optio
 		let k = hostKidAt(h, id, i)
 		match h.nodes.Get(k) {
 		case option.Some[ui.Node[E]] as n:
-			if labelOf(n.Value) == (option.Some{Value: label}) {
-				return option.Some{Value: k}
+			if labelOf(n.Value) == (option.Some{label}) {
+				return option.Some{k}
 			}
 		case option.None:
 		}
@@ -39,10 +39,10 @@ func CellOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) option.Option[(int,
 	match hostDrawnGet(h, id) {
 	case option.Some[drawnAt] as d:
 		if d.Value.nameC >= 0 {
-			return option.Some{Value: (d.Value.nameC, d.Value.nameR)}
+			return option.Some{(d.Value.nameC, d.Value.nameR)}
 		}
 		if d.Value.vis.W > 0 && d.Value.vis.H > 0 {
-			return option.Some{Value: (d.Value.vis.C, d.Value.vis.R)}
+			return option.Some{(d.Value.vis.C, d.Value.vis.R)}
 		}
 		option.None
 	case option.None:
@@ -58,7 +58,7 @@ func tapOn[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E], label str
 		let (c, r) = at.Value
 		try Tap(h, c, r)
 	case option.None:
-		return ui.NoNode{Label: label}
+		return ui.NoNode{label}
 	}
 }
 
@@ -99,9 +99,9 @@ func Play[E comparable, S, D, F](h mut Host[S, E, D, F], script []ui.Act) fails 
 			} else if n == "Backspace" {
 				try Feed(h, term.Backspace)
 			} else if utf8.RuneCount(n) == 1 {
-				try Feed(h, term.Char{Text: n})
+				try Feed(h, term.Char{n})
 			} else {
-				try step(h, ui.KeyDown{Press: x.Press})
+				try step(h, ui.KeyDown{x.Press})
 			}
 		case ui.PointOn as x:
 			let id = try found(h, x.Label)
@@ -133,10 +133,10 @@ func Play[E comparable, S, D, F](h mut Host[S, E, D, F], script []ui.Act) fails 
 		case ui.NavigateTo as x:
 			let u = ui.ParseURL(x.Href)
 			ui.Push(h.history, u)
-			try step(h, ui.URLChanged{URL: u})
+			try step(h, ui.URLChanged{u})
 		case ui.GoBack:
 			if ui.Back(h.history) {
-				try step(h, ui.URLChanged{URL: ui.Current(h.history)})
+				try step(h, ui.URLChanged{ui.Current(h.history)})
 			}
 		}
 	}
@@ -148,7 +148,7 @@ func found[S, E, D, F](h mut Host[S, E, D, F], label string) ui.Id[E] fails ui.N
 	let mut hit = playHit[E]{count: 0, first: h.root}
 	playLabelledIn(h, h.root, label, &hit)
 	if hit.count == 0 {
-		return ui.NoNode{Label: label}
+		return ui.NoNode{label}
 	}
 	if hit.count > 1 {
 		return ui.Ambiguous{At: "label \"\(label)\"", Count: hit.count}
@@ -166,7 +166,7 @@ func playLabelledIn[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], label strin
 		let k = hostKidAt(h, id, i)
 		match h.nodes.Get(k) {
 		case option.Some[ui.Node[E]] as n:
-			if labelOf(n.Value) == (option.Some{Value: label}) {
+			if labelOf(n.Value) == (option.Some{label}) {
 				if hit.count == 0 {
 					hit.first = k
 				}
@@ -183,7 +183,7 @@ func playLabelledIn[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], label strin
 func located[E comparable, S, D, F](h mut Host[S, E, D, F], loc ui.Locator) ui.Id[E] fails ui.NoNode | ui.Ambiguous {
 	let ids = ui.LocateIn(&h.mirror, loc)
 	if ids.Len() == 0 {
-		return ui.NoNode{Label: "a locator"}
+		return ui.NoNode{"a locator"}
 	}
 	if ids.Len() > 1 {
 		return ui.Ambiguous{At: "a locator", Count: ids.Len()}

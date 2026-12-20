@@ -151,7 +151,7 @@ law AgreesWithTheVirtualRun(c int, ns []int) {
 		}
 	}
 	for r in rs {
-		if want.Get(r.ID) != (option.Some[string]{Value: poolKind(r.Out)}) {
+		if want.Get(r.ID) != (option.Some[string]{poolKind(r.Out)}) {
 			return false
 		}
 	}

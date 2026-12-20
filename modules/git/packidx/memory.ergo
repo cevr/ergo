@@ -46,7 +46,7 @@ func At(m MemoryIndex, i int) option.Option[Entry] {
 	if i < 0 || i >= m.entries.Len() {
 		return option.None
 	}
-	option.Some[Entry]{Value: m.entries[i]}
+	option.Some[Entry]{m.entries[i]}
 }
 
 // Lookup implements IndexReader.Lookup on MemoryIndex.
@@ -63,7 +63,7 @@ func Lookup(m MemoryIndex, id oid.OID) option.Option[Entry] {
 		let mid = lo + (hi-lo)/2
 		let cmp = oid.Compare(m.entries[mid].OID, id)
 		if cmp == 0 {
-			return option.Some[Entry]{Value: m.entries[mid]}
+			return option.Some[Entry]{m.entries[mid]}
 		}
 		if cmp < 0 {
 			lo = mid + 1

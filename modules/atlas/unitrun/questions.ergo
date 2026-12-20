@@ -138,7 +138,7 @@ func PostQuestions(store memory.Store, b Brief, run string, steps []memory.UnitS
 		let cmd = memory.CmdAskUserAsync{ID: turn.RequestID(q.Id), ThreadID: handle.ThreadID(run), HandleID: handle.HandleID("question-\(q.Id)"), Owner: asker(), Session: handle.SessionID("atlas-worker"), Header: header, Prompt: q.Prompt, Assumption: q.Assume, Options: q.Options, TargetRole: roleOf(q.Role)}
 		let _ = store.Execute(memory.Envelope{ID: memory.CommandID("ask-\(q.Id)"), Actor: "unitrun", AtMs: atMs, LeaseFence: option.None, Command: cmd}) catch {
 		case memory.StoreFailed as f:
-			return UnitFailed{Reason: f.Reason}
+			return UnitFailed{f.Reason}
 		case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
 			continue
 		}
@@ -147,9 +147,9 @@ func PostQuestions(store memory.Store, b Brief, run string, steps []memory.UnitS
 
 // RuledRuns are the runs whose verifier blocked them and whose ruling came back with one more verifier round not yet taken (NextStepWith goes on): work a process takes up although the ledger lists the run as ended (memory.OpenWorkOf counts any hand-back as its end).
 func RuledRuns(store memory.Store) []memory.OpenItem fails UnitFailed needs fs.Files {
-	let answered = store.GetQuestions(memory.QuestionFilter{ThreadID: option.None, Status: option.Some[memory.QuestionStatus]{Value: memory.QuestionAnswered}}) catch {
+	let answered = store.GetQuestions(memory.QuestionFilter{ThreadID: option.None, Status: option.Some[memory.QuestionStatus]{memory.QuestionAnswered}}) catch {
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: f.Reason}
+		return UnitFailed{f.Reason}
 	}
 	let mut seen = []string{}
 	let mut out = []memory.OpenItem{}
@@ -161,7 +161,7 @@ func RuledRuns(store memory.Store) []memory.OpenItem fails UnitFailed needs fs.F
 		seen = seen.Append(run)
 		let steps = store.GetUnitSteps(run) catch {
 		case memory.StoreFailed as f:
-			return UnitFailed{Reason: f.Reason}
+			return UnitFailed{f.Reason}
 		}
 		if steps.Len() == 0 {
 			continue
@@ -189,9 +189,9 @@ func AnswersOf(store memory.Store, b Brief, run string, steps []memory.UnitStep)
 	if asked.Len() == 0 {
 		return []Answer{}
 	}
-	let entries = store.GetQuestions(memory.QuestionFilter{ThreadID: option.Some[handle.ThreadID]{Value: handle.ThreadID(run)}, Status: option.None}) catch {
+	let entries = store.GetQuestions(memory.QuestionFilter{ThreadID: option.Some[handle.ThreadID]{handle.ThreadID(run)}, Status: option.None}) catch {
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: f.Reason}
+		return UnitFailed{f.Reason}
 	}
 	let mut out = []Answer{}
 	for _, q in asked {
@@ -272,7 +272,7 @@ func NextStepWith(b Brief, steps []memory.UnitStep, answers []Answer) Next {
 	if impl.Len() > 0 {
 		let round = implementorTurns(steps).Len()
 		if round >= RoundsOf(b) {
-			return DoHandBack{Outcome: memory.UnitBlocked{Refusal: "after its last round: \(DeliveryLine(impl[0]))"}}
+			return DoHandBack{memory.UnitBlocked{"after its last round: \(DeliveryLine(impl[0]))"}}
 		}
 		return DoTurn{Role: "implementor", Family: b.Implementor.Family, Model: b.Implementor.Model, Script: b.Implementor.Script, Round: round + 1, Prompt: "\(b.Prompt)\n\nAn answer to a question you asked differs from what you assumed: revise the change where it rests on the assumption.", Left: left}
 	}
@@ -287,7 +287,7 @@ func NextStepWith(b Brief, steps []memory.UnitStep, answers []Answer) Next {
 		case memory.UnitReady:
 			let q = OwnerOpen(answers)
 			if q != "" {
-				return DoWait{Why: "the hand-back waits on the owner's answer to \(q)"}
+				return DoWait{"the hand-back waits on the owner's answer to \(q)"}
 			}
 		case memory.UnitBlocked | memory.UnitCheckFailed | memory.SpendBoundReached:
 		}
@@ -341,7 +341,7 @@ func qDrive(to string, stops []int, answerer string, answer string) qRun fails U
 	let mem = fstest.NewMemory()
 	qRepo(mem, to) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return UnitFailed{Reason: "the law's repository"}
+		return UnitFailed{"the law's repository"}
 	}
 	let store = memory.NewMemStore()
 	let ws = MemoryWorkspacesOn(mem, "/repo", "/work")
@@ -362,15 +362,15 @@ func qDrive(to string, stops []int, answerer string, answer string) qRun fails U
 	with context {
 		fs.Files:         mem,
 		fs.Writes:        mem,
-		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner:      exec.Script{Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
-		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		tools.KernelPort: tools.ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 	} {
 		for _, k in stops {
 			state = try Drive(store, ws, hands, "/briefs/b.json", int64(1), k)
 			let steps = store.GetUnitSteps("unit-greet") catch {
 			case memory.StoreFailed as f:
-				return UnitFailed{Reason: f.Reason}
+				return UnitFailed{f.Reason}
 			}
 			if !answered && answer != "" && implementorTurns(steps).Len() >= 1 {
 				if to == "owner" {
@@ -384,9 +384,9 @@ func qDrive(to string, stops []int, answerer string, answer string) qRun fails U
 				}
 				let _ = store.Execute(memory.Envelope{ID: memory.CommandID("answer-\(id)"), Actor: answerer, AtMs: int64(3), LeaseFence: option.None, Command: memory.CmdAnswerAsyncQuestion{ID: turn.RequestID(id), Answer: answer, By: turn.ResponderPrimary}}) catch {
 				case memory.StoreFailed as f:
-					return UnitFailed{Reason: f.Reason}
+					return UnitFailed{f.Reason}
 				case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
-					return UnitFailed{Reason: "the answer was refused"}
+					return UnitFailed{"the answer was refused"}
 				}
 				answered = true
 			}
@@ -394,11 +394,11 @@ func qDrive(to string, stops []int, answerer string, answer string) qRun fails U
 	}
 	let steps = store.GetUnitSteps("unit-greet") catch {
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: f.Reason}
+		return UnitFailed{f.Reason}
 	}
-	let posted = store.GetQuestions(memory.QuestionFilter{ThreadID: option.Some[handle.ThreadID]{Value: handle.ThreadID("unit-greet")}, Status: option.None}) catch {
+	let posted = store.GetQuestions(memory.QuestionFilter{ThreadID: option.Some[handle.ThreadID]{handle.ThreadID("unit-greet")}, Status: option.None}) catch {
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: f.Reason}
+		return UnitFailed{f.Reason}
 	}
 	qRun{state: state, steps: steps, prompts: prompts.Get(), posted: posted.Len(), refused: refused}
 }
@@ -453,7 +453,7 @@ func rDrive(rounds int, second string, ruling string, stops []int) rRun fails Un
 	let mem = fstest.NewMemory()
 	rRepo(mem, rounds, second) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return UnitFailed{Reason: "the law's repository"}
+		return UnitFailed{"the law's repository"}
 	}
 	let store = memory.NewMemStore()
 	let ws = MemoryWorkspacesOn(mem, "/repo", "/work")
@@ -471,9 +471,9 @@ func rDrive(rounds int, second string, ruling string, stops []int) rRun fails Un
 	with context {
 		fs.Files:         mem,
 		fs.Writes:        mem,
-		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner:      exec.Script{Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
-		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		tools.KernelPort: tools.ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 	} {
 		for _, k in stops {
 			state = try Drive(store, ws, hands, "/briefs/b.json", int64(1), k)
@@ -481,9 +481,9 @@ func rDrive(rounds int, second string, ruling string, stops []int) rRun fails Un
 		let id = memory.RulingQuestionId("unit-greet", 1)
 		let _ = store.Execute(memory.Envelope{ID: memory.CommandID("rule-\(id)"), Actor: "orchestrator", AtMs: int64(3), LeaseFence: option.None, Command: memory.CmdAnswerAsyncQuestion{ID: turn.RequestID(id), Answer: ruling, By: turn.ResponderPrimary}}) catch {
 		case memory.StoreFailed as f:
-			return UnitFailed{Reason: f.Reason}
+			return UnitFailed{f.Reason}
 		case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr:
-			return UnitFailed{Reason: "the ruling was refused"}
+			return UnitFailed{"the ruling was refused"}
 		}
 		let mut passes = 0
 		for passes < 6 {
@@ -500,11 +500,11 @@ func rDrive(rounds int, second string, ruling string, stops []int) rRun fails Un
 	}
 	let steps = store.GetUnitSteps("unit-greet") catch {
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: f.Reason}
+		return UnitFailed{f.Reason}
 	}
-	let posted = store.GetQuestions(memory.QuestionFilter{ThreadID: option.Some[handle.ThreadID]{Value: handle.ThreadID("unit-greet")}, Status: option.None}) catch {
+	let posted = store.GetQuestions(memory.QuestionFilter{ThreadID: option.Some[handle.ThreadID]{handle.ThreadID("unit-greet")}, Status: option.None}) catch {
 	case memory.StoreFailed as f:
-		return UnitFailed{Reason: f.Reason}
+		return UnitFailed{f.Reason}
 	}
 	let mut ids = []string{}
 	for _, q in posted {

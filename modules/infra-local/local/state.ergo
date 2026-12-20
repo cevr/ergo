@@ -43,11 +43,11 @@ func statusWord(s infra.Status) string {
 func statusOf(word string) option.Option[infra.Status] {
 	match word {
 	case "creating":
-		option.Some[infra.Status]{Value: infra.Creating}
+		option.Some[infra.Status]{infra.Creating}
 	case "live":
-		option.Some[infra.Status]{Value: infra.Live}
+		option.Some[infra.Status]{infra.Live}
 	case "deleting":
-		option.Some[infra.Status]{Value: infra.Deleting}
+		option.Some[infra.Status]{infra.Deleting}
 	case _:
 		option.None
 	}
@@ -64,7 +64,7 @@ func rowOf[P comparable](s Rows[P], fields []string) option.Option[infra.Row[P]]
 	}
 	match (statusOf(fields[1]), s.read(fields[3])) {
 	case (option.Some[infra.Status] as status, option.Some[P] as p):
-		option.Some[infra.Row[P]]{Value: infra.Row[P]{ID: fields[0], Status: status.Value, Props: p.Value, Seq: seq}}
+		option.Some[infra.Row[P]]{infra.Row[P]{ID: fields[0], Status: status.Value, Props: p.Value, Seq: seq}}
 	case _:
 		option.None
 	}
@@ -123,12 +123,12 @@ type IntRows { s Rows[int] } implements infra.State[int]
 // NewIntRows is an empty store of int props in a new fstest.Memory.
 func NewIntRows() IntRows {
 	let m = fstest.NewMemory()
-	IntRows{s: RowsOn[int](m, m, "/state/rows", func(p int) string { strconv.Itoa(p) }, func(text string) option.Option[int] {
+	IntRows{RowsOn[int](m, m, "/state/rows", func(p int) string { strconv.Itoa(p) }, func(text string) option.Option[int] {
 		let n = strconv.Atoi(text) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return option.None
 		}
-		option.Some[int]{Value: n}
+		option.Some[int]{n}
 	})}
 }
 
@@ -165,7 +165,7 @@ func Holder(l FileLock) option.Option[string] {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return option.None
 	}
-	option.Some[string]{Value: text}
+	option.Some[string]{text}
 }
 
 // Acquire writes holder into the lock's file when the lock is free or
@@ -192,7 +192,7 @@ func Acquire(l FileLock, holder string) fails infra.Held {
 }
 
 func Release(l FileLock, holder string) {
-	if l.Holder() == (option.Some[string]{Value: holder}) {
+	if l.Holder() == (option.Some[string]{holder}) {
 		l.writes.Remove(l.path) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 		}

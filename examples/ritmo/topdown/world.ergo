@@ -150,7 +150,7 @@ func PlayerOf(w World) option.Option[ecs.Entity] {
 	if w.Players.Ents.Len() == 0 {
 		return option.None
 	}
-	option.Some[ecs.Entity]{Value: w.Players.Ents[0]}
+	option.Some[ecs.Entity]{w.Players.Ents[0]}
 }
 
 // PositionOf is e's position, or the origin when e has none.
@@ -181,7 +181,7 @@ func orZero(v option.Option[Vec]) Vec {
 // Spawn is w with d spawned as a new entity: each component its draft
 // names, and the kind's mark.
 func Spawn(w World, d Draft) World {
-	let e = ecs.Entity{Id: w.Next}
+	let e = ecs.Entity{w.Next}
 	let next = World{..w, Next: w.Next + 1}
 	match d {
 	case PlayerDraft as p:

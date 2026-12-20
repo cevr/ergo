@@ -54,7 +54,7 @@ func bounded(p []Instr, f int) bool {
 
 // countdown is a loop of n rounds that halts after 5n+4 instructions.
 func countdown(n int) []Instr {
-	[]Instr{Push{N: if n < 0 { -n } else { n }}, Dup, JumpIfNot{To: 6}, Push{N: 1}, Sub, Jump{To: 1}, Pop}
+	[]Instr{Push{if n < 0 { -n } else { n }}, Dup, JumpIfNot{6}, Push{1}, Sub, Jump{1}, Pop}
 }
 
 // Target is the instruction index that i jumps or calls to, if any.
@@ -78,13 +78,13 @@ func Target(i Instr) option.Option[int] {
 func Retarget(i Instr, to int) Instr {
 	match i {
 	case Jump:
-		Jump{To: to}
+		Jump{to}
 	case JumpIf:
-		JumpIf{To: to}
+		JumpIf{to}
 	case JumpIfNot:
-		JumpIfNot{To: to}
+		JumpIfNot{to}
 	case Call:
-		Call{To: to}
+		Call{to}
 	case Push, Pop, Dup, Swap, Over, Add, Sub, Mul, Div, Mod, Less, Same, Not, Ret, Print, Halt:
 		i
 	}

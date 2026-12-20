@@ -115,7 +115,7 @@ func main() fails os.Exit needs os.Ambient {
 // ran is run on args with input as standard input, over disk, with a
 // failure printed as "exit CODE: MESSAGE".
 func ran(out io.Recorder, disk fstest.Memory, input string, args []string) {
-	with context { io.Stdout: out, io.Stdin: io.Input{Text: input}, pace.Pacing: pace.Default } {
+	with context { io.Stdout: out, io.Stdin: io.Input{input}, pace.Pacing: pace.Default } {
 		run(args, disk, disk) catch {
 		case os.Exit as e:
 			io.Stdout.Println("exit \(e.Code): \(e.Message)")
@@ -144,7 +144,7 @@ test TheMemoryStoreLastsOneRun {
 test AFullDiskEndsTheRun {
 	let out = io.NewRecorder()
 	let disk = fstest.NewMemory()
-	with context { io.Stdout: out, io.Stdin: io.Input{Text: ""}, pace.Pacing: pace.Default } {
+	with context { io.Stdout: out, io.Stdin: io.Input{""}, pace.Pacing: pace.Default } {
 		run([]string{"put", "a", "1"}, disk, memory.FullOf(disk)) catch {
 		case os.Exit as e:
 			io.Stdout.Println("exit \(e.Code): \(e.Message)")

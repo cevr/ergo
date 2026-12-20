@@ -28,7 +28,7 @@ law NestedPartsInsideParent(picks []int, count int) {
 	let mut subs = []Unit{}
 	for k, slot in composite.Slots {
 		let c = if k < picks.Len() { math.FloorMod(picks[k], 3) % slot.Choices.Len() } else { 0 }
-		match editStep(s, Choose{Index: c}) {
+		match editStep(s, Choose{c}) {
 		case machines.Enter[Edit] as x:
 			s = x.Next
 		case _:
@@ -36,7 +36,7 @@ law NestedPartsInsideParent(picks []int, count int) {
 		}
 		let sub = UnitOf(slot.Choices[c], 1+math.FloorMod(k+count, 3), []Unit{})
 		subs = subs.Append(sub)
-		match editStep(s, SubAdded{L: sub}) {
+		match editStep(s, SubAdded{sub}) {
 		case machines.Enter[Edit] as x:
 			s = x.Next
 		case _:
@@ -141,7 +141,7 @@ func editStep(s Edit, e EditSignal) machines.Decision[Edit, EditOut] {
 			machines.Reject
 		}
 	case (Choosing as c, Add):
-		machines.Done[EditOut]{Output: Added{L: UnitOf(c.Part, c.Count, c.Subs)}}
+		machines.Done[EditOut]{Output: Added{UnitOf(c.Part, c.Count, c.Subs)}}
 	case (Choosing, Back):
 		machines.Done[EditOut]{Output: WentBack}
 	case (Choosing, _):
@@ -170,7 +170,7 @@ func editStep(s Edit, e EditSignal) machines.Decision[Edit, EditOut] {
 func toSub(o EditOut) EditSignal {
 	match o {
 	case Added as a:
-		SubAdded{L: a.L}
+		SubAdded{a.L}
 	case WentBack:
 		SubBack
 	}
@@ -181,7 +181,7 @@ func toSub(o EditOut) EditSignal {
 func editWork(s Edit) option.Option[machines.Work[EditSignal, time.Scheduler]] {
 	match s {
 	case Nested as n:
-		option.Some{machines.Work{Start: func(send entry func(e EditSignal)) needs time.Scheduler {
+		option.Some{machines.Work{func(send entry func(e EditSignal)) needs time.Scheduler {
 			let _ = actor.ChildIn(send, n.Sub, machines.Start(Editor, n.Choice), 4, toSub)
 		}}}
 	case Choosing:

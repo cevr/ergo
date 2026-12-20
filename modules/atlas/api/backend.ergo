@@ -114,7 +114,7 @@ func requireText(field string, value string) string fails memory.InvalidInput {
 func optionToJson[T](v option.Option[T]) json.Optional[T] {
 	match v {
 	case option.Some[T] as some:
-		json.Present[T]{Value: some.Value}
+		json.Present[T]{some.Value}
 	case option.None:
 		json.Absent
 	}
@@ -123,7 +123,7 @@ func optionToJson[T](v option.Option[T]) json.Optional[T] {
 func parseOptionalText(field string, v json.Optional[string]) option.Option[string] fails memory.InvalidInput {
 	match v {
 	case json.Present[string] as p:
-		option.Some[string]{Value: try requireText(field, p.Value)}
+		option.Some[string]{try requireText(field, p.Value)}
 	case json.Absent:
 		option.None
 	}
@@ -195,13 +195,13 @@ func parseLinkOrigin(kindOpt json.Optional[string], targetOpt json.Optional[stri
 		thread.OriginLocal
 	case "mcp":
 		let t = try requireText("linkOriginTarget", optStringOr(targetOpt, ""))
-		thread.OriginMcpScoped{BoundThread: handle.ThreadID(t)}
+		thread.OriginMcpScoped{handle.ThreadID(t)}
 	case "peer":
 		let p = try requireText("linkOriginTarget", optStringOr(targetOpt, ""))
-		thread.OriginRemotePeer{PeerID: p}
+		thread.OriginRemotePeer{p}
 	case "subagent":
 		let p = try requireText("linkOriginTarget", optStringOr(targetOpt, ""))
-		thread.OriginSubagentChild{ParentID: handle.ThreadID(p)}
+		thread.OriginSubagentChild{handle.ThreadID(p)}
 	case _:
 		memory.InvalidInput{Field: "linkOriginKind", Reason: "must be local, mcp, peer, or subagent"}
 	}
@@ -217,7 +217,7 @@ func parseFailureClass(clsOpt json.Optional[string], resetOpt json.Optional[int]
 		case json.Absent:
 			int64(0)
 		}
-		turn.FailureUsageLimit{ResetAtMs: reset}
+		turn.FailureUsageLimit{reset}
 	case "provider":
 		turn.FailureProvider
 	case "transport":
@@ -236,31 +236,31 @@ func parseFailureClass(clsOpt json.Optional[string], resetOpt json.Optional[int]
 func parseLifecycleTurnAction(raw string) option.Option[turn.TurnAction] {
 	match raw {
 	case "dispatch":
-		option.Some[turn.TurnAction]{Value: turn.ActionDispatch}
+		option.Some[turn.TurnAction]{turn.ActionDispatch}
 	case "dispatch-lost":
-		option.Some[turn.TurnAction]{Value: turn.ActionDispatchLost}
+		option.Some[turn.TurnAction]{turn.ActionDispatchLost}
 	case "resolve-sent":
-		option.Some[turn.TurnAction]{Value: turn.ActionResolveSent}
+		option.Some[turn.TurnAction]{turn.ActionResolveSent}
 	case "resolve-unsent":
-		option.Some[turn.TurnAction]{Value: turn.ActionResolveUnsent}
+		option.Some[turn.TurnAction]{turn.ActionResolveUnsent}
 	case "delta":
-		option.Some[turn.TurnAction]{Value: turn.ActionReceiveDelta}
+		option.Some[turn.TurnAction]{turn.ActionReceiveDelta}
 	case "request-write":
-		option.Some[turn.TurnAction]{Value: turn.ActionRequestWriteApproval}
+		option.Some[turn.TurnAction]{turn.ActionRequestWriteApproval}
 	case "grant-write":
-		option.Some[turn.TurnAction]{Value: turn.ActionGrantWriteApproval}
+		option.Some[turn.TurnAction]{turn.ActionGrantWriteApproval}
 	case "execute-write":
-		option.Some[turn.TurnAction]{Value: turn.ActionExecuteWrite}
+		option.Some[turn.TurnAction]{turn.ActionExecuteWrite}
 	case "steer":
-		option.Some[turn.TurnAction]{Value: turn.ActionSendSteer}
+		option.Some[turn.TurnAction]{turn.ActionSendSteer}
 	case "request-stop":
-		option.Some[turn.TurnAction]{Value: turn.ActionRequestStop}
+		option.Some[turn.TurnAction]{turn.ActionRequestStop}
 	case "send-cancel":
-		option.Some[turn.TurnAction]{Value: turn.ActionSendCancel}
+		option.Some[turn.TurnAction]{turn.ActionSendCancel}
 	case "start-bookkeeping":
-		option.Some[turn.TurnAction]{Value: turn.ActionStartBookkeeping}
+		option.Some[turn.TurnAction]{turn.ActionStartBookkeeping}
 	case "finish-bookkeeping":
-		option.Some[turn.TurnAction]{Value: turn.ActionFinishBookkeeping}
+		option.Some[turn.TurnAction]{turn.ActionFinishBookkeeping}
 	case _:
 		option.None
 	}
@@ -275,16 +275,16 @@ func parseTurnAction(input TurnStepInput) turn.TurnAction fails memory.InvalidIn
 	}
 	match act {
 	case "retry-transient":
-		turn.ActionRetryTransient{Class: try parseFailureClass(input.FailureClass, input.ResetAtMs)}
+		turn.ActionRetryTransient{try parseFailureClass(input.FailureClass, input.ResetAtMs)}
 	case "finish-completed":
-		turn.ActionFinishTurn{Outcome: turn.OutcomeCompleted}
+		turn.ActionFinishTurn{turn.OutcomeCompleted}
 	case "finish-cancelled":
-		turn.ActionFinishTurn{Outcome: turn.OutcomeCancelled}
+		turn.ActionFinishTurn{turn.OutcomeCancelled}
 	case "finish-lost":
-		turn.ActionFinishTurn{Outcome: turn.OutcomeLost}
+		turn.ActionFinishTurn{turn.OutcomeLost}
 	case "finish-failed":
 		let fc = try parseFailureClass(input.FailureClass, input.ResetAtMs)
-		turn.ActionFinishTurn{Outcome: turn.OutcomeFailed{Class: fc, Detail: optStringOr(input.FailureDetail, "turn failed")}}
+		turn.ActionFinishTurn{turn.OutcomeFailed{Class: fc, Detail: optStringOr(input.FailureDetail, "turn failed")}}
 	case "fail-before-dispatch":
 		let fc = try parseFailureClass(input.FailureClass, input.ResetAtMs)
 		turn.ActionFailBeforeDispatch{Class: fc, Detail: optStringOr(input.FailureDetail, "failed before dispatch")}
@@ -367,7 +367,7 @@ func execStore(s Service, meta cmdMeta, cmd memory.Command) memory.ExecuteResult
 func projectThreadSessionInfo(t thread.Thread) (json.Optional[string], int) {
 	match t.ActiveSession {
 	case option.Some[session.SessionRecord] as sess:
-		(json.Present[string]{Value: string(sess.Value.ID)}, sess.Value.Gen)
+		(json.Present[string]{string(sess.Value.ID)}, sess.Value.Gen)
 	case option.None:
 		(json.Absent, 0)
 	}
@@ -376,7 +376,7 @@ func projectThreadSessionInfo(t thread.Thread) (json.Optional[string], int) {
 func projectThreadTurnInfo(t thread.Thread) (json.Optional[string], json.Optional[string]) {
 	match t.ActiveTurn {
 	case option.Some[turn.TurnState] as at:
-		(json.Present[string]{Value: string(at.Value.ID)}, json.Present[string]{Value: FormatTurnPhase(at.Value.Phase)})
+		(json.Present[string]{string(at.Value.ID)}, json.Present[string]{FormatTurnPhase(at.Value.Phase)})
 	case option.None:
 		(json.Absent, json.Absent)
 	}
@@ -387,7 +387,7 @@ func projectThreadView(tv memory.ThreadView) ThreadSnapshot {
 	let mut parent json.Optional[string] = json.Absent
 	match t.ParentThreadID {
 	case option.Some[handle.ThreadID] as p:
-		parent = json.Present[string]{Value: string(p.Value)}
+		parent = json.Present[string]{string(p.Value)}
 	case option.None:
 	}
 	let (sessID, sessGen) = projectThreadSessionInfo(t)
@@ -395,7 +395,7 @@ func projectThreadView(tv memory.ThreadView) ThreadSnapshot {
 	let mut outcome json.Optional[string] = json.Absent
 	match t.LastTurnOutcome {
 	case option.Some[turn.TurnOutcome] as o:
-		outcome = json.Present[string]{Value: FormatTurnOutcome(o.Value)}
+		outcome = json.Present[string]{FormatTurnOutcome(o.Value)}
 	case option.None:
 	}
 	let mut prompts = []QueuedPromptView{}
@@ -452,7 +452,7 @@ func projectSubagentNode(n subagent.SubagentNode) SubagentNodeView {
 	let mut parent json.Optional[string] = json.Absent
 	match n.ParentThreadID {
 	case option.Some[handle.ThreadID] as p:
-		parent = json.Present[string]{Value: string(p.Value)}
+		parent = json.Present[string]{string(p.Value)}
 	case option.None:
 	}
 	let mut handles = []string{}
@@ -551,7 +551,7 @@ func projectQuestion(q memory.AsyncQuestion) AsyncQuestionView {
 	let mut answeredBy json.Optional[string] = json.Absent
 	match q.AnsweredBy {
 	case option.Some[turn.Responder] as r:
-		answeredBy = json.Present[string]{Value: formatResponder(r.Value)}
+		answeredBy = json.Present[string]{formatResponder(r.Value)}
 	case option.None:
 	}
 	AsyncQuestionView{
@@ -603,7 +603,7 @@ func projectKernelView(kv memory.KernelView) KernelViewOutput {
 	match kv.Snapshot {
 	case option.Some[memory.KernelSnapshot] as k:
 		let sv = k.Value
-		snap = json.Present[KernelSnapshotSummary]{Value: KernelSnapshotSummary{
+		snap = json.Present[KernelSnapshotSummary]{KernelSnapshotSummary{
 			SessionID:     string(sv.SessionID),
 			ThreadID:      string(sv.ThreadID),
 			RootThreadID:  string(sv.RootThreadID),
@@ -636,7 +636,7 @@ func projectBootLeaseView(blv memory.BootLeaseView, retired int, wakes int, turn
 	match blv.ActiveLease {
 	case option.Some[memory.LeaseRecord] as lr:
 		let l = lr.Value
-		activeLease = json.Present[LeaseSummary]{Value: LeaseSummary{
+		activeLease = json.Present[LeaseSummary]{LeaseSummary{
 			LeaseID:         l.LeaseID,
 			Owner:           handle.OwnerText(l.Owner),
 			Epoch:           l.Epoch,
@@ -687,7 +687,7 @@ func ThreadCreate(s Service, input ThreadCreateInput) ThreadSnapshot fails memor
 	let parentOpt = try parseOptionalText("parentThreadID", input.ParentThreadID)
 	let parentID = match parentOpt {
 	case option.Some[string] as p:
-		option.Some[handle.ThreadID]{Value: handle.ThreadID(p.Value)}
+		option.Some[handle.ThreadID]{handle.ThreadID(p.Value)}
 	case option.None:
 		option.None
 	}
@@ -781,7 +781,7 @@ func ThreadList(s Service, input ThreadListInput) ThreadListOutput fails memory.
 func ThreadArchive(s Service, input ThreadArchiveInput) ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed {
 	let tid = handle.ThreadID(try requireText("threadID", input.ThreadID))
 	let meta = cmdMeta{id: input.CommandID, actor: input.Actor, atMs: input.AtMs}
-	let _ = try execStore(s, meta, memory.CmdArchiveThread{ID: tid})
+	let _ = try execStore(s, meta, memory.CmdArchiveThread{tid})
 	let _ = RevokeThreadTokens(s.auth, tid)
 	try mustThreadSnapshot(s.store, tid)
 }
@@ -825,7 +825,7 @@ func PromptEnqueue(s Service, input PromptEnqueueInput) ThreadSnapshot fails mem
 func PromptDequeue(s Service, input PromptDequeueInput) ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed {
 	let tid = handle.ThreadID(try requireText("threadID", input.ThreadID))
 	let meta = cmdMeta{id: input.CommandID, actor: input.Actor, atMs: input.AtMs}
-	let _ = try execStore(s, meta, memory.CmdDequeuePrompt{TargetThreadID: tid})
+	let _ = try execStore(s, meta, memory.CmdDequeuePrompt{tid})
 	try mustThreadSnapshot(s.store, tid)
 }
 
@@ -915,7 +915,7 @@ func SubagentTreeGet(s Service, input SubagentTreeGetInput) SubagentTreeOutput f
 func findHandleEntry(hv memory.HandleView, hid string) option.Option[HandleEntryView] {
 	for _, h in hv.Handles {
 		if string(h.ID) == hid {
-			return option.Some[HandleEntryView]{Value: projectHandleEntry(h)}
+			return option.Some[HandleEntryView]{projectHandleEntry(h)}
 		}
 	}
 	option.None
@@ -929,13 +929,13 @@ func HandleOpen(s Service, input HandleOpenInput) HandleEntryView fails memory.N
 	let sess = handle.SessionID(try requireText("sessionID", input.SessionID))
 	let subRoot = match try parseOptionalText("subagentRoot", input.SubagentRoot) {
 	case option.Some[string] as r:
-		option.Some[handle.ThreadID]{Value: handle.ThreadID(r.Value)}
+		option.Some[handle.ThreadID]{handle.ThreadID(r.Value)}
 	case option.None:
 		option.None
 	}
 	let nodeID = match try parseOptionalText("nodeID", input.NodeID) {
 	case option.Some[string] as n:
-		option.Some[handle.ThreadID]{Value: handle.ThreadID(n.Value)}
+		option.Some[handle.ThreadID]{handle.ThreadID(n.Value)}
 	case option.None:
 		option.None
 	}
@@ -960,13 +960,13 @@ func HandleSettle(s Service, input HandleSettleInput) HandleEntryView fails memo
 	let disp = try parseDispositionField(input.Disposition)
 	let subRoot = match try parseOptionalText("subagentRoot", input.SubagentRoot) {
 	case option.Some[string] as r:
-		option.Some[handle.ThreadID]{Value: handle.ThreadID(r.Value)}
+		option.Some[handle.ThreadID]{handle.ThreadID(r.Value)}
 	case option.None:
 		option.None
 	}
 	let nodeID = match try parseOptionalText("nodeID", input.NodeID) {
 	case option.Some[string] as n:
-		option.Some[handle.ThreadID]{Value: handle.ThreadID(n.Value)}
+		option.Some[handle.ThreadID]{handle.ThreadID(n.Value)}
 	case option.None:
 		option.None
 	}
@@ -991,7 +991,7 @@ func HandleSettle(s Service, input HandleSettleInput) HandleEntryView fails memo
 func HandleList(s Service, input HandleListInput) HandleViewOutput fails memory.InvalidInput | memory.StoreFailed {
 	let sess = match try parseOptionalText("sessionID", input.SessionID) {
 	case option.Some[string] as sid:
-		option.Some[handle.SessionID]{Value: handle.SessionID(sid.Value)}
+		option.Some[handle.SessionID]{handle.SessionID(sid.Value)}
 	case option.None:
 		option.None
 	}
@@ -1005,7 +1005,7 @@ func HandleList(s Service, input HandleListInput) HandleViewOutput fails memory.
 		case json.Absent:
 			return memory.InvalidInput{Field: "ownerEpoch", Reason: "must accompany ownerServer and ownerLocation"}
 		}
-		option.Some[handle.OwnerID]{Value: try parseOwner(srv, loc, epoch)}
+		option.Some[handle.OwnerID]{try parseOwner(srv, loc, epoch)}
 	} else {
 		option.None
 	}
@@ -1017,7 +1017,7 @@ func HandleList(s Service, input HandleListInput) HandleViewOutput fails memory.
 func OwnerCallsRetire(s Service, input OwnerCallsRetireInput) RetiredCallsOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed {
 	let owner = try parseOwner(input.OwnerServer, input.OwnerLocation, input.OwnerEpoch)
 	let meta = cmdMeta{id: input.CommandID, actor: input.Actor, atMs: input.AtMs}
-	let _ = try execStore(s, meta, memory.CmdRetireOwnerCalls{DeadOwner: owner})
+	let _ = try execStore(s, meta, memory.CmdRetireOwnerCalls{owner})
 	let snap = try s.store.Snapshot()
 	let mut rem = []string{}
 	for _, o in memory.QueryOpenOwners(snap) {
@@ -1076,7 +1076,7 @@ func QuestionAnswer(s Service, input QuestionAnswerInput) AsyncQuestionView fail
 func QuestionWithdraw(s Service, input QuestionWithdrawInput) AsyncQuestionView fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed {
 	let qid = turn.RequestID(try requireText("questionID", input.QuestionID))
 	let meta = cmdMeta{id: input.CommandID, actor: input.Actor, atMs: input.AtMs}
-	let _ = try execStore(s, meta, memory.CmdWithdrawAsyncQuestion{ID: qid})
+	let _ = try execStore(s, meta, memory.CmdWithdrawAsyncQuestion{qid})
 	try mustQuestionView(s.store, qid)
 }
 
@@ -1084,7 +1084,7 @@ func QuestionWithdraw(s Service, input QuestionWithdrawInput) AsyncQuestionView 
 func QuestionList(s Service, input QuestionListInput) AsyncQuestionListOutput fails memory.InvalidInput | memory.StoreFailed {
 	let tid = match try parseOptionalText("threadID", input.ThreadID) {
 	case option.Some[string] as t:
-		option.Some[handle.ThreadID]{Value: handle.ThreadID(t.Value)}
+		option.Some[handle.ThreadID]{handle.ThreadID(t.Value)}
 	case option.None:
 		option.None
 	}
@@ -1092,7 +1092,7 @@ func QuestionList(s Service, input QuestionListInput) AsyncQuestionListOutput fa
 	case option.Some[string] as raw:
 		match memory.ParseQuestionStatus(raw.Value) {
 		case option.Some[memory.QuestionStatus] as parsed:
-			option.Some[memory.QuestionStatus]{Value: parsed.Value}
+			option.Some[memory.QuestionStatus]{parsed.Value}
 		case option.None:
 			return memory.InvalidInput{Field: "status", Reason: "must be open, answered, or withdrawn"}
 		}
@@ -1104,7 +1104,7 @@ func QuestionList(s Service, input QuestionListInput) AsyncQuestionListOutput fa
 	for _, q in qs {
 		views = views.Append(projectQuestion(q))
 	}
-	AsyncQuestionListOutput{Questions: views}
+	AsyncQuestionListOutput{views}
 }
 
 // PoolAccountUpsert creates or updates quota window utilization and health state for an account slot.
@@ -1126,7 +1126,7 @@ func PoolAccountUpsert(s Service, input PoolAccountUpsertInput) PoolViewOutput f
 		LimitedUntilMs:  input.LimitedUntilMs,
 		UpdatedAtMs:     input.AtMs,
 	}
-	let _ = try execStore(s, meta, memory.CmdUpsertPoolAccount{Pool: pool})
+	let _ = try execStore(s, meta, memory.CmdUpsertPoolAccount{pool})
 	projectPoolView(try s.store.GetPoolView(input.AtMs))
 }
 
@@ -1167,7 +1167,7 @@ func steerOf(input StartSteerInput) refusal.Steer fails memory.InvalidInput {
 	let by = try requireText("by", input.By)
 	match input.Action {
 	case "cancel":
-		refusal.SteerCancel{By: by}
+		refusal.SteerCancel{by}
 	case "model":
 		refusal.SteerModel{By: by, Model: try requireText("model", input.Model)}
 	case "not-that":
@@ -1188,7 +1188,7 @@ func StartSteer(s Service, input StartSteerInput) StartSteerOutput fails memory.
 	StartSteerOutput{StartID: id, Steer: input.Action}
 }
 
-func untoldFailed(e refusal.Untold) memory.StoreFailed { memory.StoreFailed{Reason: e.Reason} }
+func untoldFailed(e refusal.Untold) memory.StoreFailed { memory.StoreFailed{e.Reason} }
 
 // UnitSteer sends a steer to input.Unit's worker on s's desk, from s's caller; an unknown or archived unit is answered, not stored.
 func UnitSteer(s Service, input UnitSteerInput) UnitSteerOutput fails memory.InvalidInput | memory.StoreFailed {
@@ -1196,17 +1196,17 @@ func UnitSteer(s Service, input UnitSteerInput) UnitSteerOutput fails memory.Inv
 	let text = try requireText("text", input.Text)
 	match try s.store.GetThreadView(handle.ThreadID(unit)) {
 	case option.None:
-		return UnitSteerOutput{Outcome: SteerUnknownUnit{Unit: unit}}
+		return UnitSteerOutput{SteerUnknownUnit{unit}}
 	case option.Some[memory.ThreadView] as tv:
 		if tv.Value.Thread.Archived {
-			return UnitSteerOutput{Outcome: SteerUnitEnded{Unit: unit}}
+			return UnitSteerOutput{SteerUnitEnded{unit}}
 		}
 	}
 	let id = refusal.SteerUnit(s.desk, unit, s.caller, text) catch {
 	case refusal.Untold as e:
 		return untoldFailed(e)
 	}
-	UnitSteerOutput{Outcome: SteerDelivered{SteerID: id, From: s.caller}}
+	UnitSteerOutput{SteerDelivered{SteerID: id, From: s.caller}}
 }
 
 // UnitNext is one event of input.Unit's worker on s's desk.
@@ -1238,7 +1238,7 @@ func NoticeTake(s Service, input NoticeTakeInput) NoticeTakeOutput fails memory.
 	for _, n in got {
 		out = out.Append(NoticeView{NoticeID: n.ID, Unit: n.Unit, Kind: n.Kind, Text: n.Text, Escalated: to != n.Orchestrator})
 	}
-	NoticeTakeOutput{Notices: out}
+	NoticeTakeOutput{out}
 }
 
 // NoticeAck acknowledges input.NoticeID on s's desk as s's caller.
@@ -1258,9 +1258,9 @@ func tallyView(t meter.Tally) ContextTally { ContextTally{Sum: t.Sum, Turns: t.T
 func rateView(r meter.Rate) ContextRate {
 	match r {
 	case meter.Measured as m:
-		RateMeasured{Value: m.Value}
+		RateMeasured{m.Value}
 	case meter.Unmeasured as u:
-		RateUnmeasured{Why: u.Why}
+		RateUnmeasured{u.Why}
 	}
 }
 
@@ -1329,7 +1329,7 @@ func Login(s Service, input LoginInput) LoginOutput fails memory.InvalidInput | 
 	if (input.KeyFile == "") == !input.FromOpenCode {
 		return memory.InvalidInput{Field: "keyFile", Reason: "name a key file or fromOpenCode, one of them"}
 	}
-	let source = if input.FromOpenCode { host.FromOpenCode } else { host.FromFile{Path: input.KeyFile} }
+	let source = if input.FromOpenCode { host.FromOpenCode } else { host.FromFile{input.KeyFile} }
 	let families = host.Login(s.units, family, source) catch {
 	case host.LoginFailed as f:
 		return memory.InvalidInput{Field: "login", Reason: f.Reason}
@@ -1347,17 +1347,17 @@ func UnitRun(s Service, input UnitRunInput) UnitRunOutput fails memory.InvalidIn
 		return memory.InvalidInput{Field: "brief", Reason: f.Reason}
 	}
 	let mut run = ""
-	let mut status UnitRunStatus = UnitRunEnded{Outcome: memory.UnitBlocked{Refusal: ""}}
+	let mut status UnitRunStatus = UnitRunEnded{memory.UnitBlocked{""}}
 	match asked {
 	case unitrun.AskedEnded as e:
 		run = e.Run
-		status = UnitRunEnded{Outcome: e.Outcome}
+		status = UnitRunEnded{e.Outcome}
 	case unitrun.AskedHeld as h:
 		run = h.Run
 		status = UnitRunHeld{Who: h.Hold.Who, Why: h.Hold.Why, SinceMs: h.Hold.SinceMs, Next: h.Next}
 	case unitrun.AskedWorking as w:
 		run = w.Run
-		status = UnitRunWorking{Handle: host.JobOf(w.Run)}
+		status = UnitRunWorking{host.JobOf(w.Run)}
 	}
 	let lines = unitrun.StepLines(try s.store.GetUnitSteps(run))
 	host.Ring(s.units)
@@ -1371,7 +1371,7 @@ func PlanRun(s Service, input PlanRunInput) PlanRunOutput fails memory.InvalidIn
 	case unitrun.UnitFailed as f:
 		return memory.InvalidInput{Field: "plan", Reason: f.Reason}
 	}
-	let out = try PlanStatus(s, PlanStatusInput{Plan: name})
+	let out = try PlanStatus(s, PlanStatusInput{name})
 	host.Ring(s.units)
 	out
 }
@@ -1392,7 +1392,7 @@ func PlanStatus(s Service, input PlanStatusInput) PlanRunOutput fails memory.Inv
 	case memory.PlanEnded as e:
 		PlanRunEnded{Landed: e.Landed, Stuck: e.Stuck, Waiting: e.Waiting}
 	case _:
-		if held.Held { PlanRunHeld{Who: held.Who, Why: held.Why, SinceMs: held.SinceMs, Next: ""} } else { PlanRunWorking{Handle: host.JobOf("plan-" + name)} }
+		if held.Held { PlanRunHeld{Who: held.Who, Why: held.Why, SinceMs: held.SinceMs, Next: ""} } else { PlanRunWorking{host.JobOf("plan-" + name)} }
 	}
 	PlanRunOutput{Plan: name, Status: status, Steps: lines}
 }
@@ -1493,7 +1493,7 @@ func BootReconcile(s Service, input BootReconcileInput) BootLeaseOutput fails me
 	let booting = try parseOwner(input.BootingServer, input.BootingLocation, input.BootingEpoch)
 	let rootID = match try parseOptionalText("rootID", input.RootID) {
 	case option.Some[string] as r:
-		option.Some[handle.ThreadID]{Value: handle.ThreadID(r.Value)}
+		option.Some[handle.ThreadID]{handle.ThreadID(r.Value)}
 	case option.None:
 		option.None
 	}
@@ -1576,7 +1576,7 @@ func McpTokenMint(s Service, input McpTokenMintInput) MintedToken fails memory.N
 		AudienceThread
 	case "outside":
 		let cid = try requireText("clientID", optStringOr(input.ClientID, ""))
-		AudienceOutside{ClientID: cid}
+		AudienceOutside{cid}
 	case _:
 		return memory.InvalidInput{Field: "audienceKind", Reason: "must be thread or outside"}
 	}
@@ -1610,7 +1610,7 @@ func McpTokenRevoke(s Service, input McpTokenRevokeInput) McpTokenRevokeOutput f
 		revoked = revoked + RevokeSessionTokens(s.auth, handle.SessionID(sess.Value))
 	case option.None:
 	}
-	McpTokenRevokeOutput{RevokedCount: revoked}
+	McpTokenRevokeOutput{revoked}
 }
 
 // McpTokenList lists redacted /mcp bearer token summaries for ThreadID without exposing digests or secrets.
@@ -1623,7 +1623,7 @@ func McpTokenList(s Service, input McpTokenListInput) McpTokenListOutput fails m
 			out = out.Append(item)
 		}
 	}
-	McpTokenListOutput{Tokens: out}
+	McpTokenListOutput{out}
 }
 
 test ServiceHandlesPoolKernelAndBootReconcile {
@@ -1711,7 +1711,7 @@ test ServiceHandlesPoolKernelAndBootReconcile {
 		RetryAtMs:      int64(600),
 		ParentNotified: false,
 	})
-	let pvDue = try svc.PoolView(PoolViewInput{NowMs: int64(600)})
+	let pvDue = try svc.PoolView(PoolViewInput{int64(600)})
 	assert pvDue.DueHolds.Len() == 1
 	let pvWoken = try svc.PoolHoldTransition(PoolHoldTransitionInput{
 		CommandID: "s-ph-2",

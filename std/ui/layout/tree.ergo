@@ -68,7 +68,7 @@ law TextTakesItsMeasure(word string, copies int, size int, width int) {
 	let root = Add(&t, Default())
 	let stretched = Add(&t, textStyle(text, s))
 	let mut halfStyle = textStyle(text, s)
-	halfStyle.Width = Px{Value: w / 2}
+	halfStyle.Width = Px{w / 2}
 	let half = Add(&t, halfStyle)
 	let mut rowStyle = Default()
 	rowStyle.Direction = Row
@@ -296,7 +296,7 @@ func Add(t mut Tree, s Style) Id {
 	} else {
 		t.nodes[i] = n
 	}
-	Id{ref: r}
+	Id{r}
 }
 
 // at is the index of id's node.
@@ -401,10 +401,10 @@ law ChangeForgetsThePath(seed int) {
 	rowStyle.Items = Start
 	let row = Add(&t, rowStyle)
 	let mut leafStyle = Default()
-	leafStyle.Width = Px{Value: w1}
-	leafStyle.Height = Px{Value: 10}
+	leafStyle.Width = Px{w1}
+	leafStyle.Height = Px{10}
 	let leaf = Add(&t, leafStyle)
-	leafStyle.Width = Px{Value: w2}
+	leafStyle.Width = Px{w2}
 	with context { Measure: lawMeasure } {
 		Append(&t, root, row) catch {
 		case arena.Stale:
@@ -473,8 +473,8 @@ law UnchangedLayoutDoesNoWork(seed int) {
 	let mut t = New()
 	let root = Add(&t, Default())
 	let mut childStyle = Default()
-	childStyle.Width = Px{Value: float32((seed%50+50)%50 + 10)}
-	childStyle.Height = Px{Value: 12}
+	childStyle.Width = Px{float32((seed%50+50)%50 + 10)}
+	childStyle.Height = Px{12}
 	let child = Add(&t, childStyle)
 	with context { Measure: lawMeasure } {
 		Append(&t, root, child) catch {

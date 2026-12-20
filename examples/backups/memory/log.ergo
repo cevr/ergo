@@ -15,7 +15,7 @@ type store { streams Map[string, []backup.Event], states Map[string, backup.Stat
 
 // NewLog is an empty store.
 func NewLog() Log {
-	Log{cells: sync.NewRef[store](store{streams: Map[string, []backup.Event]{}, states: Map[string, backup.State]{}})}
+	Log{sync.NewRef[store](store{streams: Map[string, []backup.Event]{}, states: Map[string, backup.State]{}})}
 }
 
 func History(l Log, id string) []backup.Event { maps.GetOr(l.cells.Get().streams, id, []backup.Event{}) }

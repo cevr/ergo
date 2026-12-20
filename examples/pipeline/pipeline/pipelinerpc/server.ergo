@@ -72,30 +72,30 @@ func handle[R](tag string, payload string, answer func(r Request) pipelineapi.Ou
 		match rejected.Failure {
 		case pipelineapi.WrongState as failure:
 			let e = failure.E
-			return rpc.Failed{Text: rpc.Tagged("WrongState", rpc.Encode(e))}
+			return rpc.Failed{rpc.Tagged("WrongState", rpc.Encode(e))}
 		case pipelineapi.WrongStage as failure:
 			let e = failure.E
 			exactRunWrongStage(e) catch {
 			case rpc.Unrepresentable as u:
 				return rpc.Refuse[string](u)
 			}
-			return rpc.Failed{Text: rpc.Tagged("WrongStage", rpc.Encode(e))}
+			return rpc.Failed{rpc.Tagged("WrongStage", rpc.Encode(e))}
 		case pipelineapi.Closed as failure:
 			let e = failure.E
-			return rpc.Failed{Text: rpc.Tagged("Closed", rpc.Encode(e))}
+			return rpc.Failed{rpc.Tagged("Closed", rpc.Encode(e))}
 		case pipelineapi.BadLength as failure:
 			let e = failure.E
 			exactRunBadLength(e) catch {
 			case rpc.Unrepresentable as u:
 				return rpc.Refuse[string](u)
 			}
-			return rpc.Failed{Text: rpc.Tagged("BadLength", rpc.Encode(e))}
+			return rpc.Failed{rpc.Tagged("BadLength", rpc.Encode(e))}
 		case pipelineapi.NoSuchRun as failure:
 			let e = failure.E
-			return rpc.Failed{Text: rpc.Tagged("NoSuchRun", rpc.Encode(e))}
+			return rpc.Failed{rpc.Tagged("NoSuchRun", rpc.Encode(e))}
 		case pipelineapi.Unavailable as failure:
 			let e = failure.E
-			return rpc.Failed{Text: rpc.Tagged("Unavailable", rpc.Encode(e))}
+			return rpc.Failed{rpc.Tagged("Unavailable", rpc.Encode(e))}
 		}
 	}
 }

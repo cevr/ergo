@@ -31,10 +31,10 @@ func wantOf(n int) Want {
 		of = of.Append(m % 3)
 		m = m / 3
 	}
-	Want{Of: of}
+	Want{of}
 }
 
-func dirProps(i int, v int) DirProps { DirProps{Path: "/srv/d\(i)/v\(v)"} }
+func dirProps(i int, v int) DirProps { DirProps{"/srv/d\(i)/v\(v)"} }
 
 func fileProps(dir string, i int, v int) FileProps { FileProps{Dir: dir, Name: "f\(i)", Text: "v\(v)"} }
 
@@ -69,7 +69,7 @@ func run(w World, mode infra.Mode, holder string, want Want) Ran {
 	let engines = []infra.Sweeper{dirs, files}
 	infra.Begin(r, w.lock, holder, engines) catch {
 	case infra.Held as h:
-		return Locked{Holder: h.Holder}
+		return Locked{h.Holder}
 	}
 	with context { infra.Kind[DirProps, Dir]: dirs, infra.Kind[FileProps, File]: files } {
 		stack(want)
@@ -81,7 +81,7 @@ func run(w World, mode infra.Mode, holder string, want Want) Ran {
 	case infra.Failed:
 		return Crashed
 	}
-	Finished{Steps: infra.Steps(r)}
+	Finished{infra.Steps(r)}
 }
 
 // leftoverDirs is the directory engine of a new pass over a world whose
@@ -90,7 +90,7 @@ func run(w World, mode infra.Mode, holder string, want Want) Ran {
 // binds it to Sweeper).
 func leftoverDirs() infra.Engine[DirProps, Dir] {
 	let w = newWorld()
-	let _ = run(w, infra.Applying, "r1", Want{Of: []int{1, 2, 1, 2, 1, 2}})
+	let _ = run(w, infra.Applying, "r1", Want{[]int{1, 2, 1, 2, 1, 2}})
 	infra.Engine[DirProps, Dir]{Kind: "dir", Driver: DirsIn(w.cloud), State: w.dirs, Pass: infra.NewPass(infra.Planning)}
 }
 
@@ -101,11 +101,11 @@ func destroy(w World, holder string) Ran {
 	let files = infra.Engine[FileProps, File]{Kind: "file", Driver: FilesIn(w.cloud), State: w.files, Pass: r}
 	infra.Destroy(r, w.lock, holder, []infra.Sweeper{dirs, files}) catch {
 	case infra.Held as h:
-		return Locked{Holder: h.Holder}
+		return Locked{h.Holder}
 	case infra.Failed:
 		return Crashed
 	}
-	Finished{Steps: infra.Steps(r)}
+	Finished{infra.Steps(r)}
 }
 
 // noOrphan: every object in the cloud has a row (models/infra NoOrphan).
@@ -128,7 +128,7 @@ func liveIsTrue(w World) bool {
 	for r in w.dirs.List() {
 		match r.Status {
 		case infra.Live:
-			if w.cloud.dirs.Get().Get(r.ID) != (option.Some[Dir]{Value: Dir{Path: r.Props.Path}}) {
+			if w.cloud.dirs.Get().Get(r.ID) != (option.Some[Dir]{Dir{r.Props.Path}}) {
 				return false
 			}
 		case infra.Creating, infra.Deleting:
@@ -137,7 +137,7 @@ func liveIsTrue(w World) bool {
 	for r in w.files.List() {
 		match r.Status {
 		case infra.Live:
-			if w.cloud.files.Get().Get(r.ID) != (option.Some[File]{Value: File{Path: r.Props.Dir + "/" + r.Props.Name, Size: r.Props.Text.Len()}}) {
+			if w.cloud.files.Get().Get(r.ID) != (option.Some[File]{File{Path: r.Props.Dir + "/" + r.Props.Name, Size: r.Props.Text.Len()}}) {
 				return false
 			}
 		case infra.Creating, infra.Deleting:
@@ -160,14 +160,14 @@ func converged(w World, want Want) bool {
 			if d != option.None || w.cloud.dirs.Get().Get("d\(i)") != option.None {
 				return false
 			}
-		} else if d != (option.Some[infra.Row[DirProps]]{Value: infra.Row[DirProps]{ID: "d\(i)", Status: infra.Live, Props: dirProps(i, want.Of[i]), Seq: seqOf(d)}}) || w.cloud.dirs.Get().Get("d\(i)") == option.None {
+		} else if d != (option.Some[infra.Row[DirProps]]{infra.Row[DirProps]{ID: "d\(i)", Status: infra.Live, Props: dirProps(i, want.Of[i]), Seq: seqOf(d)}}) || w.cloud.dirs.Get().Get("d\(i)") == option.None {
 			return false
 		}
 		if want.Of[3+i] == 0 {
 			if f != option.None || w.cloud.files.Get().Get("f\(i)") != option.None {
 				return false
 			}
-		} else if f != (option.Some[infra.Row[FileProps]]{Value: infra.Row[FileProps]{ID: "f\(i)", Status: infra.Live, Props: fileProps(home, i, want.Of[3+i]), Seq: seqOf(f)}}) || w.cloud.files.Get().Get("f\(i)") == option.None {
+		} else if f != (option.Some[infra.Row[FileProps]]{infra.Row[FileProps]{ID: "f\(i)", Status: infra.Live, Props: fileProps(home, i, want.Of[3+i]), Seq: seqOf(f)}}) || w.cloud.files.Get().Get("f\(i)") == option.None {
 			return false
 		}
 	}
@@ -250,7 +250,7 @@ func Applies(runs []int, crashes []int) bool {
 		match ran {
 		case Locked as l:
 			// The other runner crashed and holds the lock: break it.
-			if held != (option.Some[string]{Value: l.Holder}) {
+			if held != (option.Some[string]{l.Holder}) {
 				return false
 			}
 			w.lock.Break(l.Holder) catch {
@@ -259,7 +259,7 @@ func Applies(runs []int, crashes []int) bool {
 			}
 			ran = run(w, infra.Applying, holder, want)
 		case Finished, Crashed:
-			if held != option.None && held != (option.Some[string]{Value: holder}) {
+			if held != option.None && held != (option.Some[string]{holder}) {
 				// Another held the lock, and the run did not see it.
 				return false
 			}
@@ -283,7 +283,7 @@ func Applies(runs []int, crashes []int) bool {
 				return false
 			}
 		case Crashed:
-			held = option.Some[string]{Value: holder}
+			held = option.Some[string]{holder}
 		case Locked:
 			return false
 		}
@@ -349,7 +349,7 @@ func planned(w World, mode infra.Mode, want Want, times int) option.Option[[]inf
 			return option.None
 		}
 	}
-	option.Some[[]infra.Step]{Value: infra.Steps(r)}
+	option.Some[[]infra.Step]{infra.Steps(r)}
 }
 
 // PlanCountsEachObjectOnce: a stack that ensures each of its objects twice

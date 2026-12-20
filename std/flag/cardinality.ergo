@@ -17,24 +17,24 @@ type RepeatedDurationFlag { base DurationFlag }
 type RepeatedChoiceFlag { base ChoiceFlag }
 
 func OptionalString(name string, usage string) OptionalStringFlag {
-	OptionalStringFlag{base: String(name, "", usage)}
+	OptionalStringFlag{String(name, "", usage)}
 }
 
 func OptionalInt(name string, usage string) OptionalIntFlag {
-	OptionalIntFlag{base: Int(name, 0, usage)}
+	OptionalIntFlag{Int(name, 0, usage)}
 }
 
-func Repeated(f StringFlag) RepeatedStringFlag { RepeatedStringFlag{base: f} }
+func Repeated(f StringFlag) RepeatedStringFlag { RepeatedStringFlag{f} }
 
 law RepeatedKeepsOrder(items []string) {
 	let mut args = []string{}
 	for item in items { args = args.Append("-i=" + item) }
 	sameStrings(treeItems.Get(try Parse(treeSet(), args)), items)
 }
-func Repeated(f IntFlag) RepeatedIntFlag           { RepeatedIntFlag{base: f} }
-func Repeated(f BoolFlag) RepeatedBoolFlag         { RepeatedBoolFlag{base: f} }
-func Repeated(f DurationFlag) RepeatedDurationFlag { RepeatedDurationFlag{base: f} }
-func Repeated(f ChoiceFlag) RepeatedChoiceFlag     { RepeatedChoiceFlag{base: f} }
+func Repeated(f IntFlag) RepeatedIntFlag           { RepeatedIntFlag{f} }
+func Repeated(f BoolFlag) RepeatedBoolFlag         { RepeatedBoolFlag{f} }
+func Repeated(f DurationFlag) RepeatedDurationFlag { RepeatedDurationFlag{f} }
+func Repeated(f ChoiceFlag) RepeatedChoiceFlag     { RepeatedChoiceFlag{f} }
 
 // scalarFlag is a flag's element kind, independent of its cardinality.
 type scalarFlag = StringFlag | IntFlag | BoolFlag | DurationFlag | ChoiceFlag
@@ -84,7 +84,7 @@ func Get(f OptionalStringFlag, v Values) option.Option[string] {
 	if s.given == 0 {
 		return option.None
 	}
-	option.Some[string]{Value: s.last.text}
+	option.Some[string]{s.last.text}
 }
 
 func Get(f OptionalIntFlag, v Values) option.Option[int] {
@@ -92,7 +92,7 @@ func Get(f OptionalIntFlag, v Values) option.Option[int] {
 	if s.given == 0 {
 		return option.None
 	}
-	option.Some[int]{Value: s.last.n}
+	option.Some[int]{s.last.n}
 }
 
 // items is every occurrence of a repeated f in v, in input order.
@@ -205,13 +205,13 @@ func WithAlias(f IntFlag, a ShortName) IntFlag                           { IntFl
 func WithAlias(f BoolFlag, a ShortName) BoolFlag                         { BoolFlag{..f, alias: string(a)} }
 func WithAlias(f DurationFlag, a ShortName) DurationFlag                 { DurationFlag{..f, alias: string(a)} }
 func WithAlias(f ChoiceFlag, a ShortName) ChoiceFlag                     { ChoiceFlag{..f, alias: string(a)} }
-func WithAlias(f OptionalStringFlag, a ShortName) OptionalStringFlag     { OptionalStringFlag{base: f.base.WithAlias(a)} }
-func WithAlias(f OptionalIntFlag, a ShortName) OptionalIntFlag           { OptionalIntFlag{base: f.base.WithAlias(a)} }
-func WithAlias(f RepeatedStringFlag, a ShortName) RepeatedStringFlag     { RepeatedStringFlag{base: f.base.WithAlias(a)} }
-func WithAlias(f RepeatedIntFlag, a ShortName) RepeatedIntFlag           { RepeatedIntFlag{base: f.base.WithAlias(a)} }
-func WithAlias(f RepeatedBoolFlag, a ShortName) RepeatedBoolFlag         { RepeatedBoolFlag{base: f.base.WithAlias(a)} }
-func WithAlias(f RepeatedDurationFlag, a ShortName) RepeatedDurationFlag { RepeatedDurationFlag{base: f.base.WithAlias(a)} }
-func WithAlias(f RepeatedChoiceFlag, a ShortName) RepeatedChoiceFlag     { RepeatedChoiceFlag{base: f.base.WithAlias(a)} }
+func WithAlias(f OptionalStringFlag, a ShortName) OptionalStringFlag     { OptionalStringFlag{f.base.WithAlias(a)} }
+func WithAlias(f OptionalIntFlag, a ShortName) OptionalIntFlag           { OptionalIntFlag{f.base.WithAlias(a)} }
+func WithAlias(f RepeatedStringFlag, a ShortName) RepeatedStringFlag     { RepeatedStringFlag{f.base.WithAlias(a)} }
+func WithAlias(f RepeatedIntFlag, a ShortName) RepeatedIntFlag           { RepeatedIntFlag{f.base.WithAlias(a)} }
+func WithAlias(f RepeatedBoolFlag, a ShortName) RepeatedBoolFlag         { RepeatedBoolFlag{f.base.WithAlias(a)} }
+func WithAlias(f RepeatedDurationFlag, a ShortName) RepeatedDurationFlag { RepeatedDurationFlag{f.base.WithAlias(a)} }
+func WithAlias(f RepeatedChoiceFlag, a ShortName) RepeatedChoiceFlag     { RepeatedChoiceFlag{f.base.WithAlias(a)} }
 
 func aliasOf(f Flag) string {
 	match f {
@@ -264,13 +264,13 @@ func stored(f Flag, v Values) []value {
 func valueOf(f Flag, x item) value {
 	match f {
 	case IntFlag, OptionalIntFlag, RepeatedIntFlag:
-		intValue{V: x.n}
+		intValue{x.n}
 	case BoolFlag, RepeatedBoolFlag:
-		boolValue{V: x.b}
+		boolValue{x.b}
 	case DurationFlag, RepeatedDurationFlag:
-		durationValue{V: x.d}
+		durationValue{x.d}
 	case StringFlag, ChoiceFlag, OptionalStringFlag, RepeatedStringFlag, RepeatedChoiceFlag:
-		textValue{V: x.text}
+		textValue{x.text}
 	}
 }
 

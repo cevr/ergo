@@ -11,12 +11,12 @@ func Write(_ Targets, t shards.Share) shards.Ref fails shards.Refused {
 	match t {
 	case shards.Disk as c:
 		if strings.HasPrefix(c.Device, "0") {
-			return shards.Refused{Why: "disk \(c.Device) full"}
+			return shards.Refused{"disk \(c.Device) full"}
 		}
 		shards.Ref{ID: "disk-\(c.Device)", Size: c.Size}
 	case shards.Tape as v:
 		if strings.HasPrefix(v.Label, "X") {
-			return shards.Refused{Why: "tape \(v.Label) offline"}
+			return shards.Refused{"tape \(v.Label) offline"}
 		}
 		shards.Ref{ID: "tape-\(v.Label)", Size: v.Size}
 	}

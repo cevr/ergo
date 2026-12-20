@@ -36,7 +36,7 @@ func run(args []string, host io.Stdin) fails os.Exit needs io.Stdout | io.Stderr
 		return
 	}
 	let src = exprFlag.Get(v)
-	let input io.Stdin = if src == "" { host } else { io.Input{Text: src} }
+	let input io.Stdin = if src == "" { host } else { io.Input{src} }
 	let tally = with context { io.Stdin: input, opt.Optimizer: optimizer(foldFlag.Get(v)) } {
 		repl.Run()
 	}

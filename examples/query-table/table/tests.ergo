@@ -3,9 +3,9 @@ import querytable/query
 
 test TableOnlyNavigatesOrRequests {
 	let initial = Open("/")
-	let sig = Searched{Text: "raptor"}
+	let sig = Searched{"raptor"}
 	let action Action = Step(initial, sig)
-	let want = query.Browse{Query: query.Query{..query.Default, Search: "raptor"}}
+	let want = query.Browse{query.Query{..query.Default, Search: "raptor"}}
 	match action {
 	case Replace as r:
 		assert query.Decode(r.Path) == want

@@ -24,7 +24,7 @@ func tryOf(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.Node
 	let mut child = x
 	for {
 		match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, file, child))) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			let (_, row) = bind.RowOf(k.Ps, up)
 			let ux = syntax.NodeAt(p.Tree, row)
 			let uk = syntax.KindOf(p.Tree, ux)
@@ -53,7 +53,7 @@ func tryOf(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.Node
 		return false
 	}
 	match dense.Unpack(c.Trailing) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		if syntax.KindOf(p.Tree, b) != syntax.KBlockStmt {
 			return false
 		}
@@ -147,7 +147,7 @@ func litInfallible(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.
 		return false
 	}
 	let sig = match sigOf(env, w, s, k, y, c.Fun) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false
@@ -185,7 +185,7 @@ func litInfallible(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.
 			return false
 		}
 		match env.litRows[dense.Of(env.lits, at)].Raised {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			if store.OperandsOf(s, r).Len() != 0 {
 				return false
 			}
@@ -219,7 +219,7 @@ func infallibleCall(env rowEnv, w mut walker, s store.Store, k expr.Pkg, y dense
 		return false
 	}
 	match sigOf(env, w, s, k, y, syntax.CallExprOf(k.Parsed[w.file].Tree, y).Fun) {
-	case option.Some{Value: sig}:
+	case option.Some{sig}:
 		let ops = store.OperandsOf(s, sig)
 		ops.Len() >= 3 && store.OperandsOf(s, ops[ops.Len()-2]).Len() == 0
 	case option.None:

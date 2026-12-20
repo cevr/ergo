@@ -57,7 +57,7 @@ func framed(text string, signals []Signal) State {
 	let body = "a" + text + "\nb" + text + "\nc" + text + "\nd" + text + "\ne" + text
 	let mut s = Run(Open(body), signals)
 	s = After(After(s, Escape), Escape)
-	After(After(s, Top), Down{N: 2})
+	After(After(s, Top), Down{2})
 }
 
 // FrameShowsTheWindow: a frame is the status, then the caret's line and

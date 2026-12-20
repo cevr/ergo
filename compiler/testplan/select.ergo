@@ -23,7 +23,7 @@ func CompileRegex(flag string, pattern string) RegexProg fails PatternError {
 	case regex.Malformed as m:
 		return PatternError{Flag: flag, Pattern: pattern, Reason: m.Reason}
 	}
-	RegexProg{re: re}
+	RegexProg{re}
 }
 
 // MatchRegex reports whether compiled prog matches any substring of text.

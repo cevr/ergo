@@ -75,8 +75,8 @@ law RunSortsMixedOnlineAndOfflineReportsByID(rawIDs []int, workers uint8) {
 		let n = ids.Len()
 		ids = ids.Append(100 + n*20 + off)
 	}
-	let fetcher = poolLawFetcher{closed: sync.NewRef[int](0)}
-	let limiter domain.Limiter = poolLawLimit{left: sync.NewRef[int](ids.Len())}
+	let fetcher = poolLawFetcher{sync.NewRef[int](0)}
+	let limiter domain.Limiter = poolLawLimit{sync.NewRef[int](ids.Len())}
 	let out = with context { domain.Fetcher: fetcher } {
 		Run(ids, int(workers%4)+1, limiter) catch {
 		case queue.Closed, tasks.Closed:
@@ -109,7 +109,7 @@ type poolLawFetcher { closed sync.Ref[int] } implements domain.Fetcher
 
 func Open(f poolLawFetcher, id int) domain.Conn fails domain.Offline {
 	if id%2 != 0 {
-		return domain.Offline{ID: id}
+		return domain.Offline{id}
 	}
 	retryConn{id: id, closed: f.closed}
 }
@@ -131,7 +131,7 @@ func Close(l poolLawLimit) {}
 // attempt fails.
 func OpenWithRetry(id int, attempts int) domain.Conn fails domain.Offline needs domain.Fetcher {
 	let tries = if attempts < 1 { 1 } else { attempts }
-	let mut lastErr = domain.Offline{ID: id}
+	let mut lastErr = domain.Offline{id}
 	for _ in 0..tries {
 		let c = domain.Fetcher.Open(id) catch {
 		case domain.Offline as err:
@@ -161,7 +161,7 @@ type retryFetcher {
 func Open(f retryFetcher, id int) domain.Conn fails domain.Offline {
 	let n = sync.Modify(f.opens, func(k int) (int, int) { (k + 1, k + 1) })
 	if id < 0 {
-		return domain.Offline{ID: -n}
+		return domain.Offline{-n}
 	}
 	retryConn{id: id, closed: f.closed}
 }

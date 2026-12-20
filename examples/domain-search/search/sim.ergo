@@ -63,7 +63,7 @@ func open(url string, catalog []string, rows int) Sim {
 func arm(s Search, now int) option.Option[int] {
 	match Timer(s) {
 	case option.Some[machines.Timeout[Signal]] as t:
-		option.Some[int]{Value: now + time.Count(t.Value.In, 1ms)}
+		option.Some[int]{now + time.Count(t.Value.In, 1ms)}
 	case option.None:
 		option.None
 	}
@@ -350,7 +350,7 @@ func Answer(m Sim, i int, ok bool) Sim {
 	if ok {
 		return Feed(at, Loaded{Key: k, Listings: Serve(m.S.Catalog, k, m.Version, Ms(m))})
 	}
-	Feed(at, Failed{Key: k})
+	Feed(at, Failed{k})
 }
 
 // Settle lets the debounce pass and answers every fetch in flight until
@@ -369,7 +369,7 @@ func Settle(m Sim) Sim {
 func Type(m Sim, text string, gap int) Sim {
 	let mut at = m
 	for i in 1..text.Len()+1 {
-		at = Wait(Feed(at, Typed{Text: text[0:i]}), gap)
+		at = Wait(Feed(at, Typed{text[0:i]}), gap)
 	}
 	at
 }
@@ -442,7 +442,7 @@ law BurstMakesOneSearch(keys int where 1 <= keys && keys <= 12, gap int where 0 
 // the rest of the first page, and shows them, after any wait past the
 // debounce.
 law SettledQueryMakesTwoRequests(gap int where 150 <= gap && gap <= 600000) {
-	let m = Settle(Wait(Feed(open("/", domains.Catalog, 15), Typed{Text: "acme"}), gap))
+	let m = Settle(Wait(Feed(open("/", domains.Catalog, 15), Typed{"acme"}), gap))
 	m.Fetches.Len() == 2 && m.Fetches[0].Offset == 0 && m.Fetches[0].Limit == 4 && m.Fetches[1].Offset == 4 && m.Fetches[1].Limit == 56 && m.S.Checked == 60
 }
 
@@ -451,7 +451,7 @@ law SettledQueryMakesTwoRequests(gap int where 150 <= gap && gap <= 600000) {
 // still covers (58 s, with the typing and the debounce inside the minute).
 law WarmQueryMakesNone(away int where 0 <= away && away <= 58000) {
 	let first = Settle(Type(open("/", domains.Catalog, 15), "acme", 200))
-	let other = Settle(Wait(Feed(first, Typed{Text: "beta"}), away))
-	let back = Settle(Feed(other, Typed{Text: "acme"}))
+	let other = Settle(Wait(Feed(first, Typed{"beta"}), away))
+	let back = Settle(Feed(other, Typed{"acme"}))
 	back.Fetches.Len() == other.Fetches.Len() && back.S.Checked == 60 && back.Broken.Len() == 0
 }

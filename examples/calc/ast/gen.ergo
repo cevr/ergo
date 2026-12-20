@@ -48,7 +48,7 @@ func Gen(depth int, t Type, s Scope) Expr needs rand.Random {
 		case 0:
 			leaf(t, s)
 		case 1:
-			Neg{X: Gen(d, IntT, s)}
+			Neg{Gen(d, IntT, s)}
 		case 2, 3:
 			Bin{Op: arith[rand.Random.IntN(arith.Len())], L: Gen(d, IntT, s), R: Gen(d, IntT, s)}
 		case 4, 8:
@@ -65,7 +65,7 @@ func Gen(depth int, t Type, s Scope) Expr needs rand.Random {
 		case 0:
 			leaf(t, s)
 		case 1:
-			Not{X: Gen(d, BoolT, s)}
+			Not{Gen(d, BoolT, s)}
 		case 2:
 			Bin{Op: Lt, L: Gen(d, IntT, s), R: Gen(d, IntT, s)}
 		case 3:
@@ -93,13 +93,13 @@ func genLet(d int, t Type, s Scope) Expr needs rand.Random {
 func leaf(t Type, s Scope) Expr needs rand.Random {
 	let names = NamesOf(s, t)
 	if names.Len() > 0 && rand.Random.IntN(3) > 0 {
-		return Var{Name: names[rand.Random.IntN(names.Len())]}
+		return Var{names[rand.Random.IntN(names.Len())]}
 	}
 	match t {
 	case IntT:
-		Num{V: Number()}
+		Num{Number()}
 	case BoolT:
-		BoolLit{V: rand.Random.IntN(2) == 0}
+		BoolLit{rand.Random.IntN(2) == 0}
 	}
 }
 
@@ -110,15 +110,15 @@ func GenAny(depth int) Expr needs rand.Random {
 	let pick = if depth <= 0 { rand.Random.IntN(3) } else { rand.Random.IntN(9) }
 	match pick {
 	case 0:
-		Num{V: Number()}
+		Num{Number()}
 	case 1:
-		BoolLit{V: rand.Random.IntN(2) == 0}
+		BoolLit{rand.Random.IntN(2) == 0}
 	case 2:
-		Var{Name: Names[rand.Random.IntN(Names.Len())]}
+		Var{Names[rand.Random.IntN(Names.Len())]}
 	case 3:
-		Neg{X: GenAny(d)}
+		Neg{GenAny(d)}
 	case 4:
-		Not{X: GenAny(d)}
+		Not{GenAny(d)}
 	case 5, 6:
 		Bin{Op: every[rand.Random.IntN(every.Len())], L: GenAny(d), R: GenAny(d)}
 	case 7:

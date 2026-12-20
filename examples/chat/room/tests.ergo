@@ -4,11 +4,11 @@ import machines
 import time
 
 test JoinSayLeave {
-	let s = try Apply(try Apply(Start(), Join{Name: "ada"}), Join{Name: "bob"})
+	let s = try Apply(try Apply(Start(), Join{"ada"}), Join{"bob"})
 	assert Members(s) == []string{"ada", "bob"}
 	let es = try Decide(s, Say{From: "bob", Text: "hi"}, time.Unix(3723, 0))
 	assert es.Len() == 1 && Render(es[0]) == "[01:02:03] bob: hi"
-	assert Members(try Apply(s, Leave{Name: "ada"})) == []string{"bob"}
+	assert Members(try Apply(s, Leave{"ada"})) == []string{"bob"}
 }
 
 // refusal is the name of the failure of sig in s, or "ok".
@@ -26,23 +26,23 @@ func refusal(s State, sig Signal) string {
 
 test RefusalsAreTyped {
 	let s = roomOf([]string{"ada"})
-	assert refusal(s, Join{Name: "ada"}) == "taken ada"
+	assert refusal(s, Join{"ada"}) == "taken ada"
 	assert refusal(s, Say{From: "eve", Text: "x"}) == "not member eve"
-	assert refusal(s, Shut{By: "eve"}) == "not member eve"
-	assert refusal(try Apply(s, Shut{By: "ada"}), Join{Name: "bob"}) == "closed"
+	assert refusal(s, Shut{"eve"}) == "not member eve"
+	assert refusal(try Apply(s, Shut{"ada"}), Join{"bob"}) == "closed"
 }
 
 test RendersEveryEvent {
-	assert Render(Joined{Name: "ada"}) == "* ada joined"
-	assert Render(Left{Name: "ada"}) == "* ada left"
-	assert Render(Closed{By: "ada"}) == "* ada closed the room"
+	assert Render(Joined{"ada"}) == "* ada joined"
+	assert Render(Left{"ada"}) == "* ada left"
+	assert Render(Closed{"ada"}) == "* ada closed the room"
 }
 
 test StepEmitsItsEvents {
-	match try Step(Start(), Join{Name: "ada"}) {
+	match try Step(Start(), Join{"ada"}) {
 	case machines.Emit[State, []Event] as e:
 		assert Members(e.Next) == []string{"ada"}
-		assert e.Output == []Event{Joined{Name: "ada"}}
+		assert e.Output == []Event{Joined{"ada"}}
 	case _:
 		assert false
 	}

@@ -277,13 +277,13 @@ func decided(b book, origin ClientID, m domain.Envelope[lease.Cmd]) book {
 	let at = b.Records.Len() + 1
 	let events = lease.Decide(b.State, m) catch {
 	case lease.Refusal as why:
-		let refused = []Fact[lease.Event, lease.Refusal]{Refused[lease.Refusal]{Why: why}}
+		let refused = []Fact[lease.Event, lease.Refusal]{Refused[lease.Refusal]{why}}
 		return book{..b, Records: b.Records.Append(domain.Recorded[Fact[lease.Event, lease.Refusal]]{Position: at, ID: m.ID, Events: refused})}
 	}
 	let mut facts = []Fact[lease.Event, lease.Refusal]{}
 	let mut s = b.State
 	for e in events {
-		facts = facts.Append(Did[lease.Event]{Event: e})
+		facts = facts.Append(Did[lease.Event]{e})
 		s = lease.Evolve(s, e)
 	}
 	book{Records: b.Records.Append(domain.Recorded[Fact[lease.Event, lease.Refusal]]{Position: at, ID: m.ID, Events: facts}), State: s}
@@ -397,14 +397,14 @@ func drive(ops []int) []move {
 		}
 		if k == 3 {
 			others = others + 1
-			let cmd = if x%2 == 0 { lease.Take{Name: name} } else { lease.Give{Name: name} }
+			let cmd = if x%2 == 0 { lease.Take{name} } else { lease.Give{name} }
 			b = decided(b, ClientID("b"), domain.Envelope[lease.Cmd]{ID: IDOf(ClientID("b"), others), By: "ub", At: at, Command: cmd})
 			continue
 		}
 		let sig = if k == 0 {
-			Submit[lease.Cmd]{Cmd: lease.Take{Name: name}}
+			Submit[lease.Cmd]{lease.Take{name}}
 		} else if k == 1 {
-			Submit[lease.Cmd]{Cmd: lease.Give{Name: name}}
+			Submit[lease.Cmd]{lease.Give{name}}
 		} else if k == 4 {
 			Pulled[lease.Pool, lease.Event, lease.Refusal]{Frame: deltaOf(b, x%(b.Records.Len()+1)), At: at}
 		} else if k == 5 {
@@ -412,9 +412,9 @@ func drive(ops []int) []move {
 		} else if k == 6 {
 			DropCache
 		} else if x%2 == 1 && st.Refused.Len() > 0 {
-			Dismiss{ID: st.Refused[0].Envelope.ID}
+			Dismiss{st.Refused[0].Envelope.ID}
 		} else if x%3 == 0 {
-			Link{Conn: Offline{Attempt: x}, At: at}
+			Link{Conn: Offline{x}, At: at}
 		} else {
 			Link{Conn: Live, At: at}
 		}

@@ -36,11 +36,11 @@ func side(d token.Density, glyph bool) token.SpaceStep {
 // glyph's, narrower than a word's).
 func ControlLook(t Tone, d token.Density, r token.Radius, lead bool, trail bool) Control {
 	let height = token.ControlPx(d)
-	let mut root = []Decl{Display{V: InlineFlex}, Items{V: Center}, Content{V: Center}, Position{V: Relative}, Isolate, Height{V: Px{N: height}}, PadLeft{V: side(d, lead)}, PadRight{V: side(d, trail)}, Nowrap, NoOutline}
+	let mut root = []Decl{Display{InlineFlex}, Items{Center}, Content{Center}, Position{Relative}, Isolate, Height{Px{height}}, PadLeft{side(d, lead)}, PadRight{side(d, trail)}, Nowrap, NoOutline}
 	for x in Gap(token.P8) {
 		root = root.Append(x)
 	}
-	for x in Round(Outer{R: r}) {
+	for x in Round(Outer{r}) {
 		root = root.Append(x)
 	}
 	for x in Text(token.Body, d, token.Regular) {
@@ -48,17 +48,17 @@ func ControlLook(t Tone, d token.Density, r token.Radius, lead bool, trail bool)
 	}
 	match ink(t) {
 	case option.Some as i:
-		root = root.Append(Ink{V: i.Value})
+		root = root.Append(Ink{i.Value})
 	case option.None:
 	}
 	let mut plate = Inset(1)
-	for x in Round(Inner{R: r}) {
+	for x in Round(Inner{r}) {
 		plate = plate.Append(x)
 	}
 	for x in fill(t) {
 		plate = plate.Append(x)
 	}
-	let mut content = []Decl{Display{V: Flex}, Items{V: Center}, Content{V: Center}, Position{V: Relative}}
+	let mut content = []Decl{Display{Flex}, Items{Center}, Content{Center}, Position{Relative}}
 	for x in Gap(token.P8) {
 		content = content.Append(x)
 	}
@@ -67,9 +67,9 @@ func ControlLook(t Tone, d token.Density, r token.Radius, lead bool, trail bool)
 			Rest:     Of(root),
 			Hover:    Empty(),
 			Within:   Empty(),
-			Focus:    Of([]Decl{Shadow{V: Ring{Px: 1, Color: token.Accent}}}),
+			Focus:    Of([]Decl{Shadow{Ring{Px: 1, Color: token.Accent}}}),
 			Active:   Empty(),
-			Disabled: Of([]Decl{Opacity{Pct: 50}}),
+			Disabled: Of([]Decl{Opacity{50}}),
 			From:     Own,
 			Wide:     []Above{},
 			Marks:    true,
@@ -99,15 +99,15 @@ func ink(t Tone) option.Option[token.Ref] {
 func fill(t Tone) []Decl {
 	match t {
 	case Solid:
-		[]Decl{Fill{V: token.Strong}, Shadow{V: Ring{Px: 1, Color: token.Strong}}}
+		[]Decl{Fill{token.Strong}, Shadow{Ring{Px: 1, Color: token.Strong}}}
 	case Soft:
-		[]Decl{Fill{V: token.Soft}, Shadow{V: Ring{Px: 1, Color: token.Soft}}}
+		[]Decl{Fill{token.Soft}, Shadow{Ring{Px: 1, Color: token.Soft}}}
 	case Outline:
-		[]Decl{Shadow{V: Ring{Px: 1, Color: token.Line}}}
+		[]Decl{Shadow{Ring{Px: 1, Color: token.Line}}}
 	case Bare:
 		[]Decl{}
 	case Alarm:
-		[]Decl{Fill{V: token.DangerFill}, Shadow{V: Ring{Px: 1, Color: token.DangerFill}}}
+		[]Decl{Fill{token.DangerFill}, Shadow{Ring{Px: 1, Color: token.DangerFill}}}
 	}
 }
 
@@ -115,13 +115,13 @@ func fill(t Tone) []Decl {
 func hovered(t Tone) []Decl {
 	match t {
 	case Solid:
-		[]Decl{Fill{V: token.StrongHover}, Shadow{V: Ring{Px: 1, Color: token.StrongHover}}}
+		[]Decl{Fill{token.StrongHover}, Shadow{Ring{Px: 1, Color: token.StrongHover}}}
 	case Soft:
-		[]Decl{Fill{V: token.SoftHover}, Shadow{V: Ring{Px: 1, Color: token.SoftHover}}}
+		[]Decl{Fill{token.SoftHover}, Shadow{Ring{Px: 1, Color: token.SoftHover}}}
 	case Outline, Bare:
-		[]Decl{Fill{V: token.Soft}, Shadow{V: Ring{Px: 1, Color: token.Soft}}}
+		[]Decl{Fill{token.Soft}, Shadow{Ring{Px: 1, Color: token.Soft}}}
 	case Alarm:
-		[]Decl{Fill{V: token.DangerHover}, Shadow{V: Ring{Px: 1, Color: token.DangerHover}}}
+		[]Decl{Fill{token.DangerHover}, Shadow{Ring{Px: 1, Color: token.DangerHover}}}
 	}
 }
 
@@ -129,13 +129,13 @@ func hovered(t Tone) []Decl {
 func pressed(t Tone) []Decl {
 	match t {
 	case Solid:
-		[]Decl{Fill{V: token.StrongPress}, Shadow{V: Ring{Px: 0, Color: token.StrongPress}}}
+		[]Decl{Fill{token.StrongPress}, Shadow{Ring{Px: 0, Color: token.StrongPress}}}
 	case Soft:
-		[]Decl{Fill{V: token.SoftPress}, Shadow{V: Ring{Px: 0, Color: token.SoftPress}}}
+		[]Decl{Fill{token.SoftPress}, Shadow{Ring{Px: 0, Color: token.SoftPress}}}
 	case Outline, Bare:
-		[]Decl{Fill{V: token.SoftHover}, Shadow{V: Ring{Px: 0, Color: token.SoftHover}}}
+		[]Decl{Fill{token.SoftHover}, Shadow{Ring{Px: 0, Color: token.SoftHover}}}
 	case Alarm:
-		[]Decl{Fill{V: token.DangerPress}, Shadow{V: Ring{Px: 0, Color: token.DangerPress}}}
+		[]Decl{Fill{token.DangerPress}, Shadow{Ring{Px: 0, Color: token.DangerPress}}}
 	}
 }
 
@@ -157,12 +157,12 @@ law LookIsTotal(t Tone, d token.Density, r token.Radius, lead bool, trail bool) 
 // whatever its tone, and no other state draws it.
 law FocusRingIsVisible(t Tone, d token.Density, r token.Radius) {
 	let c = ControlLook(t, d, r, false, false)
-	let ring = option.Some[Decl]{Value: Shadow{V: Ring{Px: 1, Color: token.Accent}}}
+	let ring = option.Some[Decl]{Shadow{Ring{Px: 1, Color: token.Accent}}}
 	sameDecl(Get(In(c.Root, FocusVisible), "box-shadow"), ring) && !sameDecl(Get(In(c.Root, Rest), "box-shadow"), ring) && !sameDecl(Get(In(c.Root, Hover), "box-shadow"), ring)
 }
 
 // DisabledIsDimmed: a disabled control is drawn at half opacity, and an enabled one at full.
 law DisabledIsDimmed(t Tone, d token.Density, r token.Radius) {
 	let c = ControlLook(t, d, r, false, false)
-	sameDecl(Get(In(c.Root, Disabled), "opacity"), option.Some[Decl]{Value: Opacity{Pct: 50}}) && Get(In(c.Root, Rest), "opacity") == option.None
+	sameDecl(Get(In(c.Root, Disabled), "opacity"), option.Some[Decl]{Opacity{50}}) && Get(In(c.Root, Rest), "opacity") == option.None
 }

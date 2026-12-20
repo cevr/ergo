@@ -65,19 +65,19 @@ func run(args []string) fails os.Exit needs os.Ambient | io.Stdout | io.Stdin | 
 	}
 	let world = try loadWorld(script, json.Codec[memory.World]{MaxBytes: 16 << 20, MaxDepth: 64})
 	let limits = agent.Limits{MaxSteps: stepsFlag.Get(v), MaxRetries: retriesFlag.Get(v)}
-	let model = memory.Scripted{Replies: world.Replies}
+	let model = memory.Scripted{world.Replies}
 	let disk = fs.NewHost()
 	if hereFlag.Get(v) {
 		let root = fs.OpenRoot(".") catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
 			return os.Exit{Code: 1, Message: "gent: cannot open the working directory"}
 		}
-		with context { agent.Model: model, agent.Tools: host.Workdir{Root: root}, exec.Runner: exec.NewHost().InheritEnv(os.NewHost().Environ()) } {
+		with context { agent.Model: model, agent.Tools: host.Workdir{root}, exec.Runner: exec.NewHost().InheritEnv(os.NewHost().Environ()) } {
 			try talk(v, limits, disk)
 		}
 		return
 	}
-	with context { agent.Model: model, agent.Tools: memory.Tree{Files: world.Files}, exec.Runner: memory.Commands(world) } {
+	with context { agent.Model: model, agent.Tools: memory.Tree{world.Files}, exec.Runner: memory.Commands(world) } {
 		try talk(v, limits, disk)
 	}
 }

@@ -43,7 +43,7 @@ func embeddedCompileCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let pn = bind.PNodeOf(ctx.K.Ps, int(fb.File), id)
 	let mut at = uint32(0)
 	match prog.EmbedAt.Get("\(ctx.PkgIdx):\(dense.Index(pn))") {
-	case option.Some{Value: i}:
+	case option.Some{i}:
 		at = i
 	case option.None:
 		return false

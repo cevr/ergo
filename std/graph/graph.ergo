@@ -157,7 +157,7 @@ func Path(g Graph, a int, b int) option.Option[[]int] {
 		return option.None
 	}
 	if a == b {
-		return option.Some[[]int]{Value: []int{a}}
+		return option.Some[[]int]{[]int{a}}
 	}
 	let mut parent = filled(g.Size, -1)
 	parent[a] = a
@@ -170,7 +170,7 @@ func Path(g Graph, a int, b int) option.Option[[]int] {
 			if parent[m] < 0 {
 				parent[m] = n
 				if m == b {
-					return option.Some[[]int]{Value: walkBack(parent, a, b)}
+					return option.Some[[]int]{walkBack(parent, a, b)}
 				}
 				queue = queue.Append(m)
 			}
@@ -409,7 +409,7 @@ func Order(g Graph) option.Option[[]int] {
 			}
 		}
 	}
-	if out.Len() < g.Size { option.None } else { option.Some[[]int]{Value: out} }
+	if out.Len() < g.Size { option.None } else { option.Some[[]int]{out} }
 }
 
 // NoCycleGivesAnOrder: Cycles is empty exactly when Order is Some, and

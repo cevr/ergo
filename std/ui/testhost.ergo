@@ -157,22 +157,22 @@ func scriptShows(seed int, steps int, m time.Manual) bool needs time.Scheduler {
 		}
 		// Half the presses go by locator, and each step expects the count
 		// the model shows and the number of delete buttons (H4r).
-		let mut tap Act = TapOn{Label: label}
+		let mut tap Act = TapOn{label}
 		let byRole = draw(&r, 2) == 0
 		if label == "del" && byRole {
-			tap = ClickOn{At: First{At: WithRole{Role: Button, Name: label}}}
+			tap = ClickOn{First{WithRole{Role: Button, Name: label}}}
 		} else if label == "del" {
-			tap = ClickOn{At: First{At: WithLabel{Label: label}}}
+			tap = ClickOn{First{WithLabel{label}}}
 		} else if byRole {
-			tap = ClickOn{At: WithRole{Role: Button, Name: label}}
+			tap = ClickOn{WithRole{Role: Button, Name: label}}
 		}
-		let expect = []Act{ExpectOn{At: WithText{Text: "\(model.rows.Len()) rows"}, Is: ToExist}, ExpectOn{At: WithLabel{Label: "del"}, Is: ToHaveCount{Count: model.rows.Len()}}}
+		let expect = []Act{ExpectOn{At: WithText{"\(model.rows.Len()) rows"}, Is: ToExist}, ExpectOn{At: WithLabel{"del"}, Is: ToHaveCount{model.rows.Len()}}}
 		Play(&h, []Act{tap, expect[0], expect[1]}) catch {
 		case _:
 			return false
 		}
 		let mut refused = false
-		Play(&h, []Act{ExpectOn{At: WithLabel{Label: "del"}, Is: ToHaveCount{Count: model.rows.Len() + 1}}}) catch {
+		Play(&h, []Act{ExpectOn{At: WithLabel{"del"}, Is: ToHaveCount{model.rows.Len() + 1}}}) catch {
 		case Mismatch:
 			refused = true
 		case _:
@@ -281,11 +281,11 @@ func ticksFollow(seed int, steps int, m time.Manual) bool needs time.Scheduler {
 		let mut act Act = SettleAll
 		if draw(&r, 2) == 0 {
 			let n = draw(&r, 4)
-			act = TapOn{Label: "go\(n)"}
+			act = TapOn{"go\(n)"}
 			model.app = machines.Next(model.app, spinStep(model.app, n))
 		} else {
 			let d = moves[draw(&r, moves.Len())]
-			act = AdvanceBy{By: d}
+			act = AdvanceBy{d}
 			model = advanced(model, d, p)
 		}
 		Play(&h, []Act{act}) catch {
@@ -346,11 +346,11 @@ func padMachine() machines.Machine[pad, int, int] {
 func onPad(s pad, p PointerEvent) option.Option[int] {
 	match p.Phase {
 	case Down:
-		option.Some{Value: 1000 + int(p.X) + 100*(s.n%3)}
+		option.Some{1000 + int(p.X) + 100*(s.n%3)}
 	case Up:
-		option.Some{Value: 2000 + int(p.Y)}
+		option.Some{2000 + int(p.Y)}
 	case Wheel as w:
-		option.Some{Value: 3000 + int(w.DY)}
+		option.Some{3000 + int(w.DY)}
 	case Moved, Drag, PointerEnter, PointerLeave:
 		option.None
 	}
@@ -364,17 +364,17 @@ func padView(f mut Frame[int], s pad) {
 	if s.open {
 		OnKey(f, func(k KeyPress) option.Option[int] {
 			if k.Name == "Escape" {
-				return option.Some{Value: 1}
+				return option.Some{1}
 			}
 			option.None
 		})
 	}
 	OnKey(f, func(k KeyPress) option.Option[int] {
 		if k.Mods.Ctrl {
-			return option.Some{Value: 2}
+			return option.Some{2}
 		}
 		if k.Name == "Enter" {
-			return option.Some{Value: 4005}
+			return option.Some{4005}
 		}
 		option.None
 	})
@@ -387,13 +387,13 @@ func padView(f mut Frame[int], s pad) {
 // a frame.
 func keySignal(s pad, k KeyPress) option.Option[int] {
 	if s.open && k.Name == "Escape" {
-		return option.Some{Value: 1}
+		return option.Some{1}
 	}
 	if k.Mods.Ctrl {
-		return option.Some{Value: 2}
+		return option.Some{2}
 	}
 	if k.Name == "Enter" {
-		return option.Some{Value: 4005}
+		return option.Some{4005}
 	}
 	option.None
 }
@@ -412,7 +412,7 @@ func inputFollows(seed int, steps int, m time.Manual) bool needs time.Scheduler 
 		let mut sent option.Option[int] = option.None
 		if draw(&r, 2) == 0 {
 			let k = KeyPress{Name: names[draw(&r, names.Len())], Mods: Mods{Shift: false, Ctrl: draw(&r, 2) == 0, Alt: false, Meta: false}}
-			act = KeyIn{Press: k}
+			act = KeyIn{k}
 			sent = keySignal(model, k)
 		} else {
 			let x = float64(draw(&r, 100)) + 0.5
@@ -476,7 +476,7 @@ let places = []string{"/", "/a", "/b?x=1", "/c#top", "/a/b?q=2#f"}
 func placeOf(u URL) option.Option[int] {
 	for i, p in places {
 		if Href(u) == p {
-			return option.Some{Value: i}
+			return option.Some{i}
 		}
 	}
 	option.None
@@ -497,7 +497,7 @@ func routeMachine() machines.Machine[int, int, int] {
 
 // home is the router app's fallback: an address it does not know shows
 // "/". It is written after placeOf, so it takes only what placeOf leaves.
-func home(u URL) option.Option[int] { option.Some{Value: 0} }
+func home(u URL) option.Option[int] { option.Some{0} }
 
 // routeView shows the place at s.
 func routeView(f mut Frame[int], s int) {
@@ -524,12 +524,12 @@ func navigationFollows(seed int, steps int, m time.Manual) bool needs time.Sched
 			return false
 		}
 	} else {
-		Play(&h, []Act{NavigateTo{Href: "/a"}}) catch {
+		Play(&h, []Act{NavigateTo{"/a"}}) catch {
 		case _:
 			return false
 		}
 	}
-	Play(&h, []Act{NavigateTo{Href: "/b?x=1"}}) catch {
+	Play(&h, []Act{NavigateTo{"/b?x=1"}}) catch {
 	case _:
 		return false
 	}
@@ -553,7 +553,7 @@ func navigationFollows(seed int, steps int, m time.Manual) bool needs time.Sched
 				stack[stack.Len()-1] = href
 				act = SettleAll
 			} else {
-				act = NavigateTo{Href: href}
+				act = NavigateTo{href}
 				if opened {
 					stack = stack.Append(href)
 				} else {
@@ -584,7 +584,7 @@ func navigationFollows(seed int, steps int, m time.Manual) bool needs time.Sched
 		if Href(Current(History(&h))) != top || Depth(History(&h)) != stack.Len()-1 || StateOf(&h) != shown {
 			return false
 		}
-		Play(&h, []Act{ExpectOn{At: WithText{Text: "at \(places[shown])"}, Is: ToExist}}) catch {
+		Play(&h, []Act{ExpectOn{At: WithText{"at \(places[shown])"}, Is: ToExist}}) catch {
 		case _:
 			return false
 		}
@@ -611,7 +611,7 @@ func replyWork(gate queue.Queue[int], last int) func(s int) option.Option[func(s
 		if s >= last {
 			return option.None
 		}
-		option.Some{Value: func(send func(e int)) {
+		option.Some{func(send func(e int)) {
 			let _ = gate.Pop() catch {
 			case queue.Closed:
 				return
@@ -758,7 +758,7 @@ func TrackedValue[S, E, D, F](h mut TestHost[S, E, D, F], key Key) option.Option
 	for _, t in h.tracks {
 		if t.key == key {
 			let (v, _) = TrackAt(t.state, now)
-			return option.Some{Value: v}
+			return option.Some{v}
 		}
 	}
 	option.None
@@ -824,7 +824,7 @@ func TapWith[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], p Poin
 	}
 	try point(h, id, option.None, PointerEvent{Pointer: p, Phase: Down, X: 0, Y: 0, Zone: option.None})
 	try point(h, id, option.None, PointerEvent{Pointer: p, Phase: Up, X: 0, Y: 0, Zone: option.None})
-	try apply(h, Press[E]{Id: id})
+	try apply(h, Press[E]{id})
 }
 
 // TypeText types text into the node id after a click on it, so the
@@ -954,7 +954,7 @@ func Advance[E comparable, S, D, F](h mut TestHost[S, E, D, F], d duration) fail
 		try edgeFrame(h)
 		if Animating(&h.session.frame) || tracksMoving(h) {
 			h.frames = h.frames + 1
-			try apply(h, Tick{At: h.clock.Now().Sub(h.start)})
+			try apply(h, Tick{h.clock.Now().Sub(h.start)})
 		}
 		try Pump(h)
 	}
@@ -1041,8 +1041,8 @@ func edgeFrames(seed int, m time.Manual) bool needs time.Scheduler {
 	case BadPatch:
 		return false
 	}
-	let list = Locate(&h, WithLabel{Label: "list"})
-	let area = Locate(&h, WithLabel{Label: "a"})
+	let list = Locate(&h, WithLabel{"list"})
+	let area = Locate(&h, WithLabel{"a"})
 	if list.Len() != 1 || area.Len() != 1 {
 		return false
 	}
@@ -1113,7 +1113,7 @@ func edgeNext[S, E, D, F](h mut TestHost[S, E, D, F]) option.Option[(edgeList[E]
 		match edgeListIn(&h.session.frame, c.Value) {
 		case option.Some[edgeList[E]] as l:
 			let v = l.Value.view
-			option.Some{Value: (l.Value, EdgeScroll(v.Offset, v.Height, l.Value.content, Length(h.heldY), EdgeBand, EdgeStep))}
+			option.Some{(l.Value, EdgeScroll(v.Offset, v.Height, l.Value.content, Length(h.heldY), EdgeBand, EdgeStep))}
 		case option.None:
 			option.None
 		}
@@ -1194,7 +1194,7 @@ func LayersOf[S, E, D, F](h mut TestHost[S, E, D, F]) []Id[E] { Layers(&h.sessio
 // box in the Area's box is box (the host's hit test of the topmost zone
 // under the pointer). Capture holds as for PointAt.
 func PointOver[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], zone Id[E], box Rect, p PointerEvent) fails actor.Stopped | BadPatch {
-	try point(h, id, option.Some{Value: ZoneBox[E]{Id: zone, Box: box}}, p)
+	try point(h, id, option.Some{ZoneBox[E]{Id: zone, Box: box}}, p)
 }
 
 // Captured is the Area that holds the pointer, None when none does.
@@ -1202,7 +1202,7 @@ func Captured[S, E, D, F](h mut TestHost[S, E, D, F]) option.Option[Id[E]] {
 	match h.captured {
 	case option.Some[Id[E]] as c:
 		if isArea(&h.session.frame, c.Value) {
-			return option.Some{Value: c.Value}
+			return option.Some{c.Value}
 		}
 		option.None
 	case option.None:
@@ -1229,7 +1229,7 @@ func point[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E], over opt
 	match p.Phase {
 	case Down:
 		// Captured holds only an Area, so a Down elsewhere holds nothing.
-		h.captured = option.Some{Value: to}
+		h.captured = option.Some{to}
 	case Up:
 		h.captured = option.None
 	case _:
@@ -1265,7 +1265,7 @@ func RowRuns[S, E, D, F](h mut TestHost[S, E, D, F]) int { ranRows(&h.session.fr
 
 // PressKey sends a key press.
 func PressKey[E comparable, S, D, F](h mut TestHost[S, E, D, F], k KeyPress) fails actor.Stopped | BadPatch {
-	try apply(h, KeyDown{Press: k})
+	try apply(h, KeyDown{k})
 }
 
 // Now is the clock's time.
@@ -1304,7 +1304,7 @@ func ClickNowhere[E comparable, S, D, F](h mut TestHost[S, E, D, F]) fails actor
 func Activate[E comparable, S, D, F](h mut TestHost[S, E, D, F], id Id[E]) fails actor.Stopped | BadPatch {
 	h.captured = option.None
 	focusTo(&h.session.frame, id.ref, true)
-	try apply(h, Press[E]{Id: id})
+	try apply(h, Press[E]{id})
 }
 
 // LookStateAt is the state whose look the node id shows (UG3).
@@ -1340,8 +1340,8 @@ func findIn[E](m mut Mirror[E], id Id[E], label string) option.Option[Id[E]] {
 		for k in childIds(m, n.Value) {
 			match entryOf(m, k) {
 			case option.Some[mirrored[E]] as c:
-				if labelOf(c.Value.node) == (option.Some{Value: label}) {
-					return option.Some{Value: k}
+				if labelOf(c.Value.node) == (option.Some{label}) {
+					return option.Some{k}
 				}
 			case option.None:
 			}
@@ -1361,21 +1361,21 @@ func findIn[E](m mut Mirror[E], id Id[E], label string) option.Option[Id[E]] {
 func labelOf[E](n Node[E]) option.Option[string] {
 	match n {
 	case PressableNode[E] as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case CheckNode[E] as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ToggleNode as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case AreaNode as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case CanvasNode as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case RowsNode as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case TextNode as x:
-		option.Some{Value: x.Value}
+		option.Some{x.Value}
 	case InputNode as x:
-		option.Some{Value: fieldName(x)}
+		option.Some{fieldName(x)}
 	case _:
 		option.None
 	}
@@ -1398,7 +1398,7 @@ func Navigate[E comparable, S, D, F](h mut TestHost[S, E, D, F], href string) fa
 		Replace(h.history, u)
 		h.opened = true
 	}
-	try apply(h, URLChanged{URL: u})
+	try apply(h, URLChanged{u})
 }
 
 // ReplaceOn is the address changing to href in place (FK10-g1), as a
@@ -1408,7 +1408,7 @@ func ReplaceOn[E comparable, S, D, F](h mut TestHost[S, E, D, F], href string) f
 	let u = ParseURL(href)
 	Replace(h.history, u)
 	h.opened = true
-	try apply(h, URLChanged{URL: u})
+	try apply(h, URLChanged{u})
 }
 
 // OpenAt is the tab opened on href before the program hears anything:
@@ -1427,7 +1427,7 @@ func GoBackOn[E comparable, S, D, F](h mut TestHost[S, E, D, F]) bool fails acto
 	if !Back(h.history) {
 		return false
 	}
-	try apply(h, URLChanged{URL: Current(h.history)})
+	try apply(h, URLChanged{Current(h.history)})
 	true
 }
 
@@ -1587,7 +1587,7 @@ func actText(a Act) string {
 func only[S, E, D, F](h mut TestHost[S, E, D, F], loc Locator) Id[E] fails NoNode | Ambiguous {
 	let ids = Locate(h, loc)
 	if ids.Len() == 0 {
-		return NoNode{Label: LocatorText(loc)}
+		return NoNode{LocatorText(loc)}
 	}
 	if ids.Len() > 1 {
 		return Ambiguous{At: LocatorText(loc), Count: ids.Len()}
@@ -1599,7 +1599,7 @@ func only[S, E, D, F](h mut TestHost[S, E, D, F], loc Locator) Id[E] fails NoNod
 func found[S, E, D, F](h mut TestHost[S, E, D, F], label string) Id[E] fails NoNode | Ambiguous {
 	let ids = withLabel(&h.mirror, h.mirror.root, label, []Id[E]{})
 	if ids.Len() == 0 {
-		return NoNode{Label: label}
+		return NoNode{label}
 	}
 	if ids.Len() > 1 {
 		return Ambiguous{At: "label \"\(label)\"", Count: ids.Len()}
@@ -1618,7 +1618,7 @@ func withLabel[E](m mut Mirror[E], id Id[E], label string, acc []Id[E]) []Id[E] 
 		for k in childIds(m, n.Value) {
 			match entryOf(m, k) {
 			case option.Some[mirrored[E]] as c:
-				if labelOf(c.Value.node) == (option.Some{Value: label}) {
+				if labelOf(c.Value.node) == (option.Some{label}) {
 					out = out.Append(k)
 					continue
 				}
@@ -1694,7 +1694,7 @@ func chainWork(s chain) option.Option[func(send func(e int))] {
 	let next = s.at + 1
 	// The work runs a while first, so a Settle that does not wait for
 	// it ends before it sends.
-	option.Some{Value: func(send func(e int)) {
+	option.Some{func(send func(e int)) {
 		let mut x = next
 		for i in 0..2000000 {
 			x = (x*31 + i) % 1000003
@@ -1709,7 +1709,7 @@ func chainWork(s chain) option.Option[func(send func(e int))] {
 func chainView(f mut Frame[int], s chain) {
 	OnKey(f, func(k KeyPress) option.Option[int] {
 		if k.Name == "go" {
-			return option.Some{Value: 1}
+			return option.Some{1}
 		}
 		option.None
 	})
@@ -1818,7 +1818,7 @@ func pressCounts(n int, at int, m time.Manual) option.Option[(StepCounts, StepCo
 	}
 	let redrawn = Counts(&h)
 	a.Stop()
-	option.Some{Value: (pressed, redrawn)}
+	option.Some{(pressed, redrawn)}
 }
 
 // PressIsOnePass (FK2-g2): a press on one row of a tally, and the Settle
@@ -1891,7 +1891,7 @@ law CountsAreTheStep(n int) {
 			return false
 		}
 		// PlayTrace prints that step as its line.
-		let trace = PlayTrace(&h, []Act{KeyIn{Press: KeyPress{Name: "noop", Mods: mods}}}) catch {
+		let trace = PlayTrace(&h, []Act{KeyIn{KeyPress{Name: "noop", Mods: mods}}}) catch {
 		case _:
 			return false
 		}
@@ -1944,7 +1944,7 @@ law AmbiguousActFails(seed int) {
 		case BadPatch:
 			return false
 		}
-		let acts = []Act{TapOn{Label: "dup"}, ClickOn{At: WithRole{Role: Button, Name: "dup"}}, ClickOn{At: WithLabel{Label: "dup"}}, TypeInto{Label: "dupi", Text: "t"}, FillIn{At: WithPlaceholder{Text: "dupi"}, Text: "t"}}
+		let acts = []Act{TapOn{"dup"}, ClickOn{WithRole{Role: Button, Name: "dup"}}, ClickOn{WithLabel{"dup"}}, TypeInto{Label: "dupi", Text: "t"}, FillIn{At: WithPlaceholder{"dupi"}, Text: "t"}}
 		for act in acts {
 			let mut count = -1
 			Play(&h, []Act{act}) catch {
@@ -1962,26 +1962,26 @@ law AmbiguousActFails(seed int) {
 			}
 		}
 		// A unique label acts, and First names the first match.
-		Play(&h, []Act{TapOn{Label: "one1"}, SettleAll}) catch {
+		Play(&h, []Act{TapOn{"one1"}, SettleAll}) catch {
 		case _:
 			return false
 		}
 		if StateOf(&h) != 51 {
 			return false
 		}
-		Play(&h, []Act{ClickOn{At: First{At: WithRole{Role: Button, Name: "dup"}}}, SettleAll}) catch {
+		Play(&h, []Act{ClickOn{First{WithRole{Role: Button, Name: "dup"}}}, SettleAll}) catch {
 		case _:
 			return false
 		}
 		if StateOf(&h) != 1 {
 			return false
 		}
-		Play(&h, []Act{FillIn{At: First{At: WithPlaceholder{Text: "dupi"}}, Text: "t"}, SettleAll}) catch {
+		Play(&h, []Act{FillIn{At: First{WithPlaceholder{"dupi"}}, Text: "t"}, SettleAll}) catch {
 		case _:
 			return false
 		}
-		let firsts = Locate(&h, First{At: WithLabel{Label: "dup"}})
-		StateOf(&h) == 100 && firsts.Len() == 1 && Find(&h, "dup") == (option.Some{Value: firsts[0]})
+		let firsts = Locate(&h, First{WithLabel{"dup"}})
+		StateOf(&h) == 100 && firsts.Len() == 1 && Find(&h, "dup") == (option.Some{firsts[0]})
 	}
 }
 
@@ -2135,7 +2135,7 @@ law ClickNowhereClearsTheFocus() {
 		case _:
 			return false
 		}
-		if FocusOf(&h) != (option.Some{Value: id}) {
+		if FocusOf(&h) != (option.Some{id}) {
 			return false
 		}
 		ClickNowhere(&h) catch {

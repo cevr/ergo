@@ -376,9 +376,9 @@ func memCode(ok bool, name string, reason string) string {
 
 func ptyResizeStep(cur own option.Option[PTY], ws Winsize) (option.Option[PTY], string) {
 	match cur {
-	case option.Some[PTY]{Value: h}:
+	case option.Some[PTY]{h}:
 		let c = goPTYResizeCode(h, ws)
-		(option.Some[PTY]{Value: h}, c)
+		(option.Some[PTY]{h}, c)
 	case option.None:
 		(option.None, "none")
 	}
@@ -386,9 +386,9 @@ func ptyResizeStep(cur own option.Option[PTY], ws Winsize) (option.Option[PTY], 
 
 func ptySizeStep(cur own option.Option[PTY]) (option.Option[PTY], string) {
 	match cur {
-	case option.Some[PTY]{Value: h}:
+	case option.Some[PTY]{h}:
 		let c = goPTYSizeCode(h)
-		(option.Some[PTY]{Value: h}, c)
+		(option.Some[PTY]{h}, c)
 	case option.None:
 		(option.None, "none")
 	}
@@ -396,9 +396,9 @@ func ptySizeStep(cur own option.Option[PTY]) (option.Option[PTY], string) {
 
 func ptyWriteStep(cur own option.Option[PTY], data string) (option.Option[PTY], string) {
 	match cur {
-	case option.Some[PTY]{Value: h}:
+	case option.Some[PTY]{h}:
 		let c = goPTYWriteCode(h, data)
-		(option.Some[PTY]{Value: h}, c)
+		(option.Some[PTY]{h}, c)
 	case option.None:
 		(option.None, "none")
 	}
@@ -406,9 +406,9 @@ func ptyWriteStep(cur own option.Option[PTY], data string) (option.Option[PTY], 
 
 func ptyReadStep(cur own option.Option[PTY]) (option.Option[PTY], string) {
 	match cur {
-	case option.Some[PTY]{Value: h}:
+	case option.Some[PTY]{h}:
 		let c = goPTYReadCode(h)
-		(option.Some[PTY]{Value: h}, c)
+		(option.Some[PTY]{h}, c)
 	case option.None:
 		(option.None, "none")
 	}
@@ -416,9 +416,9 @@ func ptyReadStep(cur own option.Option[PTY]) (option.Option[PTY], string) {
 
 func pipeWriteStep(cur own option.Option[Pipe], data string) (option.Option[Pipe], string) {
 	match cur {
-	case option.Some[Pipe]{Value: p}:
+	case option.Some[Pipe]{p}:
 		let c = goPipeWriteCode(p, data)
-		(option.Some[Pipe]{Value: p}, c)
+		(option.Some[Pipe]{p}, c)
 	case option.None:
 		(option.None, "none")
 	}
@@ -426,9 +426,9 @@ func pipeWriteStep(cur own option.Option[Pipe], data string) (option.Option[Pipe
 
 func pipeReadStep(cur own option.Option[Pipe]) (option.Option[Pipe], string) {
 	match cur {
-	case option.Some[Pipe]{Value: p}:
+	case option.Some[Pipe]{p}:
 		let c = goPipeReadCode(p)
-		(option.Some[Pipe]{Value: p}, c)
+		(option.Some[Pipe]{p}, c)
 	case option.None:
 		(option.None, "none")
 	}
@@ -549,7 +549,7 @@ func goReattachPTY(m MemorySessions, fd int) (string, option.Option[PTY]) {
 	case Denied, Unsupported:
 		return ("other", option.None)
 	}
-	("ok|\(p.Fd())", option.Some[PTY]{Value: p})
+	("ok|\(p.Fd())", option.Some[PTY]{p})
 }
 
 func memReattachPTYCode(b memBody, fd int) (string, int) {
@@ -567,7 +567,7 @@ func goReattachPipe(m MemorySessions, fd int) (string, option.Option[Pipe]) {
 	case Denied, Unsupported:
 		return ("other", option.None)
 	}
-	("ok|\(p.Fd())", option.Some[Pipe]{Value: p})
+	("ok|\(p.Fd())", option.Some[Pipe]{p})
 }
 
 func memReattachPipeCode(b memBody, fd int) (string, int) {
@@ -624,14 +624,14 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 	let (gc0, go0) = goReattachPTY(goM, pfd0)
 	if pc0 != gc0 {
 		match go0 {
-		case option.Some[PTY]{Value: hp}:
+		case option.Some[PTY]{hp}:
 			hp.Close()
 		case option.None:
 		}
 		return false
 	}
 	match go0 {
-	case option.Some[PTY]{Value: hp}:
+	case option.Some[PTY]{hp}:
 		hp.Close()
 	case option.None:
 	}
@@ -650,7 +650,7 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 	let (gc1, go1) = goReattachPipe(goM, prfd)
 	if pc1 != gc1 {
 		match go1 {
-		case option.Some[Pipe]{Value: hp}:
+		case option.Some[Pipe]{hp}:
 			hp.Close()
 		case option.None:
 		}
@@ -658,7 +658,7 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 		return false
 	}
 	match go1 {
-	case option.Some[Pipe]{Value: hp}:
+	case option.Some[Pipe]{hp}:
 		hp.Close()
 	case option.None:
 	}
@@ -670,7 +670,7 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 		let pick = n / 11
 		if kind == 0 {
 			match curPTY {
-			case option.Some[PTY]{Value: h}:
+			case option.Some[PTY]{h}:
 				h.Close()
 				memCloseFD(pure, curPTYFd)
 				closedPTYFd = curPTYFd
@@ -686,7 +686,7 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 			if gp.Fd() != pfd {
 				return false
 			}
-			curPTY = option.Some[PTY]{Value: gp}
+			curPTY = option.Some[PTY]{gp}
 			curPTYFd = pfd
 		}
 		if kind == 1 && curPTYFd >= 0 {
@@ -721,7 +721,7 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 		}
 		if kind == 4 && curPTYFd >= 0 {
 			match curPTY {
-			case option.Some[PTY]{Value: h}:
+			case option.Some[PTY]{h}:
 				h.Close()
 			case option.None:
 			}
@@ -732,12 +732,12 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 		}
 		if kind == 5 {
 			match curR {
-			case option.Some[Pipe]{Value: p}:
+			case option.Some[Pipe]{p}:
 				p.Close()
 			case option.None:
 			}
 			match curW {
-			case option.Some[Pipe]{Value: p}:
+			case option.Some[Pipe]{p}:
 				p.Close()
 			case option.None:
 			}
@@ -760,9 +760,9 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 			if gr.Fd() != pr || gw.Fd() != pw {
 				return false
 			}
-			curR = option.Some[Pipe]{Value: gr}
+			curR = option.Some[Pipe]{gr}
 			curRFd = pr
-			curW = option.Some[Pipe]{Value: gw}
+			curW = option.Some[Pipe]{gw}
 			curWFd = pw
 		}
 		if kind == 6 {
@@ -778,22 +778,22 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 			let (pc, pfd) = memReattachPTYCode(pure, fd)
 			if gc != pc {
 				match gp {
-				case option.Some[PTY]{Value: hp}:
+				case option.Some[PTY]{hp}:
 					hp.Close()
 				case option.None:
 				}
 				return false
 			}
 			match gp {
-			case option.Some[PTY]{Value: hp}:
+			case option.Some[PTY]{hp}:
 				match curPTY {
-				case option.Some[PTY]{Value: h}:
+				case option.Some[PTY]{h}:
 					h.Close()
 					memCloseFD(pure, curPTYFd)
 					closedPTYFd = curPTYFd
 				case option.None:
 				}
-				curPTY = option.Some[PTY]{Value: hp}
+				curPTY = option.Some[PTY]{hp}
 				curPTYFd = pfd
 			case option.None:
 			}
@@ -813,33 +813,33 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 			let (pc, pfd) = memReattachPipeCode(pure, fd)
 			if gc != pc {
 				match gp {
-				case option.Some[Pipe]{Value: hp}:
+				case option.Some[Pipe]{hp}:
 					hp.Close()
 				case option.None:
 				}
 				return false
 			}
 			match gp {
-			case option.Some[Pipe]{Value: hp}:
+			case option.Some[Pipe]{hp}:
 				if sel == 1 {
 					match curW {
-					case option.Some[Pipe]{Value: p}:
+					case option.Some[Pipe]{p}:
 						p.Close()
 						memCloseFD(pure, curWFd)
 						closedPipeFd = curWFd
 					case option.None:
 					}
-					curW = option.Some[Pipe]{Value: hp}
+					curW = option.Some[Pipe]{hp}
 					curWFd = pfd
 				} else {
 					match curR {
-					case option.Some[Pipe]{Value: p}:
+					case option.Some[Pipe]{p}:
 						p.Close()
 						memCloseFD(pure, curRFd)
 						closedPipeFd = curRFd
 					case option.None:
 					}
-					curR = option.Some[Pipe]{Value: hp}
+					curR = option.Some[Pipe]{hp}
 					curRFd = pfd
 				}
 			case option.None:
@@ -881,7 +881,7 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 		if kind == 10 {
 			if pick%2 == 0 && curRFd >= 0 {
 				match curR {
-				case option.Some[Pipe]{Value: p}:
+				case option.Some[Pipe]{p}:
 					p.Close()
 				case option.None:
 				}
@@ -892,7 +892,7 @@ law MemTerminalsAndPipesAgreeWithGo(ops []uint8) {
 			}
 			if pick%2 == 1 && curWFd >= 0 {
 				match curW {
-				case option.Some[Pipe]{Value: p}:
+				case option.Some[Pipe]{p}:
 					p.Close()
 				case option.None:
 				}
@@ -939,7 +939,7 @@ func memNativeNewSessions(programs []string) memBody {
 func spawn(b memBody, name string, outKind int, errKind int) Detached fails NotFound | Failed {
 	let st = b.procs.state.Get()
 	if name == "" || !slices.Contains(st.Programs, name) {
-		return NotFound{Name: name}
+		return NotFound{name}
 	}
 	if outKind == 3 || errKind == 3 {
 		return Failed{Name: name, Reason: "a detached program has no caller to read it (ToCaller)"}

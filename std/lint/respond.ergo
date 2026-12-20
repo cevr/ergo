@@ -32,15 +32,15 @@ type facts = decoded | undecoded
 func factsOf(text string) facts {
 	let s = DecodeSnapshot(text) catch {
 	case SnapshotFailed as f:
-		return undecoded{Reason: f.Reason}
+		return undecoded{f.Reason}
 	}
-	decoded{Snapshot: s}
+	decoded{s}
 }
 
 func headerOf(text string) snapshotHeader fails RuleFailed {
 	json.Decode(json.Codec[snapshotHeader]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case _:
-		return RuleFailed{Reason: "decode fact snapshot: the snapshot has no schema and semantic header"}
+		return RuleFailed{"decode fact snapshot: the snapshot has no schema and semantic header"}
 	}
 }
 
@@ -51,7 +51,7 @@ func respond(p Pack, r request) response {
 	let header = headerOf(text) catch {
 	// ergo-lint-disable-next-line silent-catch -- each rule's result reports the failure; the response echoes no revision, as the Go SDK's does
 	case RuleFailed:
-		snapshotHeader{Schema: Schema{Name: "", Version: 0}, Semantic: snapshotSemantic{Revision: ""}}
+		snapshotHeader{Schema: Schema{Name: "", Version: 0}, Semantic: snapshotSemantic{""}}
 	}
 	let revision = header.Semantic.Revision
 	let loaded = factsOf(text)
@@ -59,7 +59,7 @@ func respond(p Pack, r request) response {
 	for requested in r.Rules {
 		let findings = outcome(p, r.Pack.Namespace, requested, text, loaded) catch {
 		case RuleFailed as f:
-			results = results.Append(wireResult{Name: requested.Name, Status: "failed", Reason: json.Present{Value: f.Reason}, Findings: json.Absent})
+			results = results.Append(wireResult{Name: requested.Name, Status: "failed", Reason: json.Present{f.Reason}, Findings: json.Absent})
 			continue
 		}
 		let mut encoded = []wireFinding{}
@@ -77,24 +77,24 @@ func respond(p Pack, r request) response {
 // reports a finding the snapshot's sources do not hold.
 func outcome(p Pack, namespace string, requested RequestRule, text string, loaded facts) []Finding fails RuleFailed {
 	if namespace != p.Namespace {
-		return RuleFailed{Reason: "request is for pack \(strconv.Quote(namespace)); this pack is \(strconv.Quote(p.Namespace))"}
+		return RuleFailed{"request is for pack \(strconv.Quote(namespace)); this pack is \(strconv.Quote(p.Namespace))"}
 	}
 	let rule = match RuleNamed(p, requested.Name) {
 	case option.None:
-		return RuleFailed{Reason: "pack does not implement its manifest rule " + requested.Name}
+		return RuleFailed{"pack does not implement its manifest rule " + requested.Name}
 	case option.Some[Rule] as found:
 		found.Value
 	}
 	if rule.Version != requested.Version {
-		return RuleFailed{Reason: "manifest declares rule version \(requested.Version); the pack implements \(rule.Version)"}
+		return RuleFailed{"manifest declares rule version \(requested.Version); the pack implements \(rule.Version)"}
 	}
 	let header = try headerOf(text)
 	if header.Schema.Name != SchemaName || !slices.Contains(p.FactVersions, header.Schema.Version) {
-		return RuleFailed{Reason: "pack does not read fact schema \(header.Schema.Name)/\(header.Schema.Version)"}
+		return RuleFailed{"pack does not read fact schema \(header.Schema.Name)/\(header.Schema.Version)"}
 	}
 	let s = match loaded {
 	case undecoded as u:
-		return RuleFailed{Reason: "decode fact snapshot: " + u.Reason}
+		return RuleFailed{"decode fact snapshot: " + u.Reason}
 	case decoded as d:
 		d.Snapshot
 	}
@@ -112,14 +112,14 @@ func validate(f Finding, sources []Source) fails RuleFailed {
 	try message(f.Message)
 	try inside(f.Span, sources, "finding \(strconv.Quote(f.Message)): ")
 	if f.Related.Len() > MaxRelatedLocations {
-		return RuleFailed{Reason: "finding \(strconv.Quote(f.Message)) has \(f.Related.Len()) related locations; the limit is \(MaxRelatedLocations)"}
+		return RuleFailed{"finding \(strconv.Quote(f.Message)) has \(f.Related.Len()) related locations; the limit is \(MaxRelatedLocations)"}
 	}
 	for r in f.Related {
 		try message(r.Message)
 		try inside(r.Span, sources, "related location \(strconv.Quote(r.Message)): ")
 	}
 	if f.Suggestions.Len() > MaxSuggestionsPerFinding {
-		return RuleFailed{Reason: "finding \(strconv.Quote(f.Message)) has \(f.Suggestions.Len()) suggestions; the limit is \(MaxSuggestionsPerFinding)"}
+		return RuleFailed{"finding \(strconv.Quote(f.Message)) has \(f.Suggestions.Len()) suggestions; the limit is \(MaxSuggestionsPerFinding)"}
 	}
 	for s in f.Suggestions {
 		try suggestion(s, sources, "finding \(strconv.Quote(f.Message)): ")
@@ -128,7 +128,7 @@ func validate(f Finding, sources []Source) fails RuleFailed {
 
 func message(m string) fails RuleFailed {
 	if m == "" || m.Len() > MaxMessageBytes || !utf8.ValidString(m) {
-		return RuleFailed{Reason: "finding message must be non-empty UTF-8 of at most \(MaxMessageBytes) bytes"}
+		return RuleFailed{"finding message must be non-empty UTF-8 of at most \(MaxMessageBytes) bytes"}
 	}
 }
 
@@ -147,29 +147,29 @@ func inside(s Span, sources []Source, prefix string) fails RuleFailed {
 		}
 	}
 	if found == 0 {
-		return RuleFailed{Reason: prefix + "span \(spanText(s)) names no admitted source file"}
+		return RuleFailed{prefix + "span \(spanText(s)) names no admitted source file"}
 	}
 	if s.Offset < 0 || s.Length < 0 || s.Offset > bytes || s.Length > bytes-s.Offset || s.Line < 1 || s.Column < 1 {
-		return RuleFailed{Reason: prefix + "span \(spanText(s)) is outside the \(bytes)-byte source \(strconv.Quote(s.File))"}
+		return RuleFailed{prefix + "span \(spanText(s)) is outside the \(bytes)-byte source \(strconv.Quote(s.File))"}
 	}
 	if found > 1 {
-		return RuleFailed{Reason: prefix + "source \(strconv.Quote(s.File)) is admitted twice"}
+		return RuleFailed{prefix + "source \(strconv.Quote(s.File)) is admitted twice"}
 	}
 }
 
 func suggestion(s Suggestion, sources []Source, prefix string) fails RuleFailed {
 	message(s.Message) catch {
 	case RuleFailed as f:
-		return RuleFailed{Reason: prefix + "suggestion: " + f.Reason}
+		return RuleFailed{prefix + "suggestion: " + f.Reason}
 	}
 	let name = strconv.Quote(s.Message)
 	if s.Edits.Len() == 0 || s.Edits.Len() > MaxEditsPerSuggestion {
-		return RuleFailed{Reason: prefix + "suggestion \(name) must have between 1 and \(MaxEditsPerSuggestion) edits"}
+		return RuleFailed{prefix + "suggestion \(name) must have between 1 and \(MaxEditsPerSuggestion) edits"}
 	}
 	for e in s.Edits {
 		try inside(e.Span, sources, prefix+"suggestion \(name) edit: ")
 		if e.NewText.Len() > MaxEditTextBytes || !utf8.ValidString(e.NewText) {
-			return RuleFailed{Reason: prefix + "suggestion \(name) edit text must be UTF-8 of at most \(MaxEditTextBytes) bytes"}
+			return RuleFailed{prefix + "suggestion \(name) edit text must be UTF-8 of at most \(MaxEditTextBytes) bytes"}
 		}
 	}
 	let edits = slices.SortFunc(s.Edits, func(a Edit, b Edit) int { a.Span.Offset - b.Span.Offset })
@@ -177,7 +177,7 @@ func suggestion(s Suggestion, sources []Source, prefix string) fails RuleFailed 
 		let previous = edits[i-1].Span
 		let next = edits[i].Span
 		if previous.Offset == next.Offset || previous.Offset+previous.Length > next.Offset {
-			return RuleFailed{Reason: prefix + "suggestion \(name) has overlapping edits at bytes \(previous.Offset) and \(next.Offset)"}
+			return RuleFailed{prefix + "suggestion \(name) has overlapping edits at bytes \(previous.Offset) and \(next.Offset)"}
 		}
 	}
 }

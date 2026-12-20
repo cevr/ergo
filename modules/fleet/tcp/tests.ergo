@@ -68,14 +68,14 @@ func ranSlowFirst() overtook fails PeerDown needs os.TestLoopback {
 	let host = net.NewTestHost()
 	let l = host.Listen("127.0.0.1:0") catch {
 	case net.ListenFailed as f:
-		return PeerDown{Reason: f.Reason}
+		return PeerDown{f.Reason}
 	case net.Denied:
-		return PeerDown{Reason: "loopback denied"}
+		return PeerDown{"loopback denied"}
 	}
 	let st = memory.New()
 	owned(st, l.Addr()) catch {
 	case objstore.Unavailable as u:
-		return PeerDown{Reason: u.Reason}
+		return PeerDown{u.Reason}
 	}
 	let arrived = queue.New[int](1)
 	let gate = queue.New[int](1)
@@ -90,7 +90,7 @@ func ranSlowFirst() overtook fails PeerDown needs os.TestLoopback {
 					0
 				}
 			}
-			remote.Served{Text: "done " + t}
+			remote.Served{"done " + t}
 		})
 	}
 	let ok = Run(host, st, func(link TCP) bool {
@@ -103,9 +103,9 @@ func ranSlowFirst() overtook fails PeerDown needs os.TestLoopback {
 		gate.Offer(1) catch {
 		case queue.Closed, queue.Full:
 		}
-		fast == remote.Answered{Text: "done fast"} && slow.Wait() == remote.Answered{Text: "done slow"}
+		fast == remote.Answered{"done fast"} && slow.Wait() == remote.Answered{"done slow"}
 	})
-	overtook{ok: sync.NewRef[bool](ok)}
+	overtook{sync.NewRef[bool](ok)}
 }
 
 // verdict is what a path's run found.
@@ -133,9 +133,9 @@ func ran(p Peer, text string) held fails PeerDown needs os.TestLoopback {
 	let host = net.NewTestHost()
 	let l = host.Listen("127.0.0.1:0") catch {
 	case net.ListenFailed as f:
-		return PeerDown{Reason: f.Reason}
+		return PeerDown{f.Reason}
 	case net.Denied:
-		return PeerDown{Reason: "loopback denied"}
+		return PeerDown{"loopback denied"}
 	}
 	let addr = l.Addr()
 	let deliveries = sync.NewRef[int](0)
@@ -150,7 +150,7 @@ func ran(p Peer, text string) held fails PeerDown needs os.TestLoopback {
 		let server = task.Go() { drop(l, deliveries, if text == "" { 2 } else { 1 }) }
 		over(host, addr, text, p)
 	}
-	held{ok: sync.NewRef[bool](ok)}
+	held{sync.NewRef[bool](ok)}
 }
 
 // over runs the law's body with text, then one carry more, which must
@@ -205,7 +205,7 @@ func lost(c remote.Carried) bool {
 // counted answers t with the count of the deliveries so far, this one
 // included.
 func counted(deliveries sync.Ref[int], t string) remote.Reply {
-	remote.Served{Text: "\(sync.Modify(deliveries, func(k int) (int, int) { (k + 1, k + 1) })) " + t}
+	remote.Served{"\(sync.Modify(deliveries, func(k int) (int, int) { (k + 1, k + 1) })) " + t}
 }
 
 // drop reads calls calls on each connection it accepts, counts them and

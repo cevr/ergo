@@ -105,13 +105,13 @@ func onHost(h disk, path string) string {
 }
 
 // ioFailed is an fs failure as Files gives it.
-func ioFailed(path string, reason string) IOFailed { IOFailed{Reason: "\(path): \(reason)"} }
+func ioFailed(path string, reason string) IOFailed { IOFailed{"\(path): \(reason)"} }
 
 // readOn is Read on h.
 func readOn(h disk, path string) string fails Missing | IOFailed {
 	h.host.ReadFile(h.onHost(path)) catch {
 	case fs.NotFound:
-		return Missing{Path: path}
+		return Missing{path}
 	case fs.Denied:
 		return ioFailed(path, "permission denied")
 	case fs.Failed as e:
@@ -152,7 +152,7 @@ func exchangeOn(h disk, a string, b string) fails Missing | IOFailed {
 	try h.keepMode(a, b)
 	h.host.Exchange(h.onHost(a), h.onHost(b)) catch {
 	case fs.NotFound as m:
-		return Missing{Path: if m.Path == h.onHost(a) { a } else { b }}
+		return Missing{if m.Path == h.onHost(a) { a } else { b }}
 	case fs.Denied:
 		return ioFailed(a, "permission denied")
 	case fs.Failed as e:

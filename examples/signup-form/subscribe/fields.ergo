@@ -71,22 +71,22 @@ func NameField(text string) Field[Name, TooShort] {
 	}
 	let n = ParseName(text) catch {
 	case core.Unsatisfied:
-		return Field[Name, TooShort]{Text: text, Verdict: Invalid[TooShort]{Why: TooShort}}
+		return Field[Name, TooShort]{Text: text, Verdict: Invalid[TooShort]{TooShort}}
 	}
-	Field[Name, TooShort]{Text: text, Verdict: Valid[Name]{Value: n}}
+	Field[Name, TooShort]{Text: text, Verdict: Valid[Name]{n}}
 }
 
 // EmailField is the email field for text: a valid address is Checking,
 // until the subscribers answer; else it is invalid.
 func EmailField(text string) Field[Email, EmailWhy] {
 	if text == "" {
-		return Field[Email, EmailWhy]{Text: text, Verdict: Invalid[EmailWhy]{Why: Required}}
+		return Field[Email, EmailWhy]{Text: text, Verdict: Invalid[EmailWhy]{Required}}
 	}
 	let e = ParseEmail(text) catch {
 	case core.Unsatisfied:
-		return Field[Email, EmailWhy]{Text: text, Verdict: Invalid[EmailWhy]{Why: Malformed}}
+		return Field[Email, EmailWhy]{Text: text, Verdict: Invalid[EmailWhy]{Malformed}}
 	}
-	Field[Email, EmailWhy]{Text: text, Verdict: Checking[Email]{Value: e}}
+	Field[Email, EmailWhy]{Text: text, Verdict: Checking[Email]{e}}
 }
 
 // NameSaid and EmailSaid are the texts of the reasons.

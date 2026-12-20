@@ -113,7 +113,7 @@ func draw[E](f mut ui.Frame[E], n part.Node[E], ink ui.Ink) {
 		case _:
 			x.Sem.Role
 		}
-		ui.Semantic(f, ui.Access{..accessOf(x.Sem, role, false), Value: option.Some[string]{Value: x.Value}}, option.None, styleOf[E](f, x.Skin)) {
+		ui.Semantic(f, ui.Access{..accessOf(x.Sem, role, false), Value: option.Some[string]{x.Value}}, option.None, styleOf[E](f, x.Skin)) {
 			if x.Lines > 1 {
 				ui.InputLines(f, x.Value, x.Hint, x.Lines, func(text string) E { on(text) })
 			} else {
@@ -128,7 +128,7 @@ func draw[E](f mut ui.Frame[E], n part.Node[E], ink ui.Ink) {
 	case part.Layer as l:
 		drawKids[E](f, l.Kids, ink)
 	case part.Keyed as k:
-		ui.Zone(f, ui.TextKey{Value: k.Key}, ui.Plain()) {
+		ui.Zone(f, ui.TextKey{k.Key}, ui.Plain()) {
 			draw[E](f, k.Node, ink)
 		}
 	case part.Live as l:
@@ -352,7 +352,7 @@ func directionOf(l look.Look, across bool) bool {
 func sizeOf(s look.Size) ui.Size {
 	match s {
 	case look.Px as x:
-		ui.Fixed{Value: ui.Length(float64(x.N))}
+		ui.Fixed{ui.Length(float64(x.N))}
 	case _:
 		ui.Auto
 	}
@@ -410,7 +410,7 @@ law PressSendsItsSignal(sends []int, keys []int) {
 		let v = sends[i]
 		let none = v%3 == 0
 		let off = v%5 == 0
-		let on option.Option[int] = if none { option.None } else { option.Some[int]{Value: v} }
+		let on option.Option[int] = if none { option.None } else { option.Some[int]{v} }
 		row = row.Append(part.Press{Sem: part.Sem{..part.Of(part.Button), Name: "p\(i)", States: if off { []part.State{part.Disabled} } else { []part.State{} }}, Skin: part.Control{Root: part.Bare(), Plate: part.Bare(), Content: part.Bare()}, On: on, Kids: []part.Node[int]{}})
 		want = want.Append(if off { option.None } else { on })
 	}
@@ -424,18 +424,18 @@ law PressSendsItsSignal(sends []int, keys []int) {
 	let ids = presses(&f, ui.Root(&f))
 	let mut ok = ids.Len() == sends.Len()
 	for i in 0..ids.Len() {
-		ok = ok && i < want.Len() && ui.Handle(&f, ui.Press[int]{Id: ids[i]}).Signal == want[i]
+		ok = ok && i < want.Len() && ui.Handle(&f, ui.Press[int]{ids[i]}).Signal == want[i]
 	}
 	for n in names {
 		let mut first option.Option[int] = option.None
 		for b in bindings {
 			if b.Key == n && first == option.None {
-				first = option.Some[int]{Value: b.On}
+				first = option.Some[int]{b.On}
 			}
 		}
-		ok = ok && ui.Handle(&f, ui.KeyDown{Press: ui.KeyPress{Name: n, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}).Signal == first
+		ok = ok && ui.Handle(&f, ui.KeyDown{ui.KeyPress{Name: n, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}).Signal == first
 	}
-	ok && ui.Handle(&f, ui.KeyDown{Press: ui.KeyPress{Name: "x", Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}).Signal == option.None
+	ok && ui.Handle(&f, ui.KeyDown{ui.KeyPress{Name: "x", Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}).Signal == option.None
 }
 
 // frameOf is a frame after one pass that draws n. (the laws' helper)
@@ -489,33 +489,33 @@ law AccessOfGuiIsAccessOfPart(seed []int) {
 // gui.Draw and a11y.OfUI; and a Field of 3 lines is an InputNode of 3 lines.
 law DrawProjectsLooksAndLayout() {
 	let skin = part.Skin{Look: look.Plain([]look.Decl{
-		look.Direction{V: look.Across},
-		look.GapX{V: token.P8},
-		look.GapY{V: token.P16},
-		look.PadTop{V: token.P4},
-		look.PadRight{V: token.P8},
-		look.PadBottom{V: token.P12},
-		look.PadLeft{V: token.P16},
-		look.Fill{V: token.Strong},
-		look.Ink{V: token.Accent},
-		look.EdgeTop{Px: 1},
-		look.EdgeRight{Px: 1},
-		look.EdgeBottom{Px: 1},
-		look.EdgeLeft{Px: 1},
-		look.EdgeColor{V: token.Line},
-		look.RoundTL{V: look.Outer{R: token.Small}},
-		look.RoundTR{V: look.Outer{R: token.Small}},
-		look.RoundBR{V: look.Outer{R: token.Small}},
-		look.RoundBL{V: look.Outer{R: token.Small}},
-		look.Shadow{V: look.Ring{Px: 2, Color: token.EdgeFocus}},
-		look.Opacity{Pct: 50},
-		look.Width{V: look.Px{N: 120}},
-		look.Grow{V: 1},
-		look.Shrink{V: 0},
-		look.Items{V: look.Center},
-		look.Content{V: look.Between},
+		look.Direction{look.Across},
+		look.GapX{token.P8},
+		look.GapY{token.P16},
+		look.PadTop{token.P4},
+		look.PadRight{token.P8},
+		look.PadBottom{token.P12},
+		look.PadLeft{token.P16},
+		look.Fill{token.Strong},
+		look.Ink{token.Accent},
+		look.EdgeTop{1},
+		look.EdgeRight{1},
+		look.EdgeBottom{1},
+		look.EdgeLeft{1},
+		look.EdgeColor{token.Line},
+		look.RoundTL{look.Outer{token.Small}},
+		look.RoundTR{look.Outer{token.Small}},
+		look.RoundBR{look.Outer{token.Small}},
+		look.RoundBL{look.Outer{token.Small}},
+		look.Shadow{look.Ring{Px: 2, Color: token.EdgeFocus}},
+		look.Opacity{50},
+		look.Width{look.Px{120}},
+		look.Grow{1},
+		look.Shrink{0},
+		look.Items{look.Center},
+		look.Content{look.Between},
 	}), Class: ""}
-	let header = part.Box{Sem: part.Sem{..part.Of(part.ColumnHeader), Name: "col", States: []part.State{part.Current{Kind: "page"}}}, Skin: part.Bare(), Inline: false, Keys: []part.Binding[int]{}, Kids: []part.Node[int]{part.Text{Value: "h", Skin: part.Bare()}}}
+	let header = part.Box{Sem: part.Sem{..part.Of(part.ColumnHeader), Name: "col", States: []part.State{part.Current{"page"}}}, Skin: part.Bare(), Inline: false, Keys: []part.Binding[int]{}, Kids: []part.Node[int]{part.Text{Value: "h", Skin: part.Bare()}}}
 	let field = part.Field{Sem: part.Plain(), Skin: part.Bare(), Name: "f", Value: "v", Hint: "hint", Lines: 3, On: func(s string) int { s.Len() }}
 	let tree part.Node[int] = part.Box{Sem: part.Plain(), Skin: skin, Inline: false, Keys: []part.Binding[int]{}, Kids: []part.Node[int]{part.Text{Value: "hi", Skin: part.Bare()}, header, field}}
 	let mut f = ui.NewFrame[int]()
@@ -586,7 +586,7 @@ law DrawProjectsLooksAndLayout() {
 	}
 	let printed = a11y.Print(a11y.OfUI(&f))
 	let accent = color.RGBA{R: 0x6b, G: 0x97, B: 0xff, A: 255}
-	isRow && rowStyle.Look != ui.BareId() && rowStyle.Gap == ui.Length(float64(8)) && rowStyle.Padding == ui.Edges{Top: ui.Length(float64(4)), Right: ui.Length(float64(8)), Bottom: ui.Length(float64(12)), Left: ui.Length(float64(16))} && rowStyle.Grow == 1 && rowStyle.Shrink == 0 && rowStyle.Width == ui.Fixed{Value: ui.Length(float64(120))} && rowStyle.Align == ui.AlignCenter && rowStyle.Justify == ui.JustifyBetween && rowLooks.Rest.Fill == color.RGBA{R: 23, G: 23, B: 23, A: 255} && rowLooks.Rest.Ink.Color == accent && !rowLooks.Rest.Ink.Bold && rowLooks.Rest.Border.Width == ui.Length(float64(1)) && rowLooks.Rest.Corners == ui.Round(ui.Length(float64(6))) && rowLooks.Rest.Opacity == 0.5 && rowLooks.Rest.Shadows[0].Spread == ui.Length(float64(2)) && textStyled && textInk.Color == accent && headerRole == ui.ColumnHeader && headerCurrent && fieldLines == 3 && strings.Contains(printed, "columnheader") && strings.Contains(printed, "current=page")
+	isRow && rowStyle.Look != ui.BareId() && rowStyle.Gap == ui.Length(float64(8)) && rowStyle.Padding == ui.Edges{Top: ui.Length(float64(4)), Right: ui.Length(float64(8)), Bottom: ui.Length(float64(12)), Left: ui.Length(float64(16))} && rowStyle.Grow == 1 && rowStyle.Shrink == 0 && rowStyle.Width == ui.Fixed{ui.Length(float64(120))} && rowStyle.Align == ui.AlignCenter && rowStyle.Justify == ui.JustifyBetween && rowLooks.Rest.Fill == color.RGBA{R: 23, G: 23, B: 23, A: 255} && rowLooks.Rest.Ink.Color == accent && !rowLooks.Rest.Ink.Bold && rowLooks.Rest.Border.Width == ui.Length(float64(1)) && rowLooks.Rest.Corners == ui.Round(ui.Length(float64(6))) && rowLooks.Rest.Opacity == 0.5 && rowLooks.Rest.Shadows[0].Spread == ui.Length(float64(2)) && textStyled && textInk.Color == accent && headerRole == ui.ColumnHeader && headerCurrent && fieldLines == 3 && strings.Contains(printed, "columnheader") && strings.Contains(printed, "current=page")
 }
 
 // looksInOps is the Looks a Define op in ops interns for id (Bare's when none does). (a law's helper)
@@ -629,7 +629,7 @@ func carriedRoles() []part.Role {
 
 let pressRoles = []part.Role{part.Button, part.Tab, part.MenuItem, part.Switch, part.Checkbox, part.Link, part.Generic}
 
-let allStates = []part.State{part.Disabled, part.Busy, part.Invalid, part.Checked{Value: part.On}, part.Checked{Value: part.Mixed}, part.Selected{Yes: true}, part.Expanded{Yes: false}, part.Pressed{Yes: true}, part.Current{Kind: "page"}}
+let allStates = []part.State{part.Disabled, part.Busy, part.Invalid, part.Checked{part.On}, part.Checked{part.Mixed}, part.Selected{true}, part.Expanded{false}, part.Pressed{true}, part.Current{"page"}}
 
 func drawStates(g mut part.Gen) []part.State {
 	let mut out = []part.State{}
@@ -652,8 +652,8 @@ func drawSem(g mut part.Gen, role part.Role) part.Sem {
 		Name:   if part.Draw(g, 3) == 0 { part.Pick(g, words) } else { "" },
 		Key:    if part.Draw(g, 3) == 0 { part.Join(part.Root("k"), "\(part.Turns(g))") } else { "" },
 		States: drawStates(g),
-		Rels:   if part.Draw(g, 4) == 0 { []part.Rel{part.Controls{Key: "k1"}} } else { []part.Rel{} },
-		Reach:  part.Pick(g, []part.Reach{part.Out, part.Native, part.Stop, part.Roving{Here: true}}),
+		Rels:   if part.Draw(g, 4) == 0 { []part.Rel{part.Controls{"k1"}} } else { []part.Rel{} },
+		Reach:  part.Pick(g, []part.Reach{part.Out, part.Native, part.Stop, part.Roving{true}}),
 		Focus:  false,
 		Hidden: part.Draw(g, 8) == 0,
 	}
@@ -685,7 +685,7 @@ func drawNode(g mut part.Gen, depth int) part.Node[int] {
 		let keys = if part.Draw(g, 3) == 0 { []part.Binding[int]{part.Binding[int]{Key: "ArrowRight", On: 1}} } else { []part.Binding[int]{} }
 		part.Box{Sem: drawSem(g, part.Pick(g, carriedRoles())), Skin: part.Bare(), Inline: false, Keys: keys, Kids: genKids(g, depth)}
 	case 7:
-		let on option.Option[int] = if part.Draw(g, 3) == 0 { option.None } else { option.Some[int]{Value: part.Draw(g, 4)} }
+		let on option.Option[int] = if part.Draw(g, 3) == 0 { option.None } else { option.Some[int]{part.Draw(g, 4)} }
 		part.Press{Sem: drawSem(g, part.Pick(g, pressRoles)), Skin: part.Control{Root: part.Bare(), Plate: part.Bare(), Content: part.Bare()}, On: on, Kids: genKids(g, depth)}
 	case 8:
 		part.Field{Sem: drawSem(g, part.Generic), Skin: part.Bare(), Name: "f", Value: part.Pick(g, words), Hint: part.Pick(g, words), Lines: part.Draw(g, 3), On: func(s string) int { s.Len() }}
@@ -694,7 +694,7 @@ func drawNode(g mut part.Gen, depth int) part.Node[int] {
 	case 10:
 		part.Keyed{Key: "k\(part.Turns(g))", Node: drawNode(g, depth+1)}
 	case _:
-		part.Box{Sem: part.Of(part.Heading{Level: 1 + part.Draw(g, 6)}), Skin: part.Bare(), Inline: false, Keys: []part.Binding[int]{}, Kids: genKids(g, depth)}
+		part.Box{Sem: part.Of(part.Heading{1 + part.Draw(g, 6)}), Skin: part.Bare(), Inline: false, Keys: []part.Binding[int]{}, Kids: genKids(g, depth)}
 	}
 }
 
@@ -724,7 +724,7 @@ func invalid(ss []part.State) bool {
 func Bound[E](bindings []part.Binding[E], k ui.KeyPress) option.Option[E] {
 	for b in bindings {
 		if b.Key == k.Name {
-			return option.Some[E]{Value: b.On}
+			return option.Some[E]{b.On}
 		}
 	}
 	option.None
@@ -764,7 +764,7 @@ func accessOf(s part.Sem, role part.Role, off bool) ui.Access {
 	}
 	match role {
 	case part.Heading as h:
-		a.Level = option.Some[int]{Value: h.Level}
+		a.Level = option.Some[int]{h.Level}
 	case _:
 	}
 	for st in s.States {
@@ -778,19 +778,19 @@ func accessOf(s part.Sem, role part.Role, off bool) ui.Access {
 		case part.Checked as c:
 			match c.Value {
 			case part.On:
-				a.Checked = option.Some[bool]{Value: true}
+				a.Checked = option.Some[bool]{true}
 			case part.Off:
-				a.Checked = option.Some[bool]{Value: false}
+				a.Checked = option.Some[bool]{false}
 			case part.Mixed:
 			}
 		case part.Selected as x:
-			a.Selected = option.Some[bool]{Value: x.Yes}
+			a.Selected = option.Some[bool]{x.Yes}
 		case part.Expanded as x:
-			a.Expanded = option.Some[bool]{Value: x.Yes}
+			a.Expanded = option.Some[bool]{x.Yes}
 		case part.Pressed as x:
-			a.Pressed = option.Some[bool]{Value: x.Yes}
+			a.Pressed = option.Some[bool]{x.Yes}
 		case part.Current as c:
-			a.Current = option.Some[string]{Value: c.Kind}
+			a.Current = option.Some[string]{c.Kind}
 		case part.Modal, part.MultiSelectable, part.Value:
 		}
 	}

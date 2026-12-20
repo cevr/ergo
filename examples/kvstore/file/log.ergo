@@ -27,17 +27,17 @@ let Name = "kv.log"
 func Open(dir string, files fs.Files, writes fs.Writes) Log fails kv.Broken {
 	writes.MkdirAll(dir) catch {
 	case fs.Denied as d:
-		return kv.Broken{Reason: "permission denied: " + d.Path}
+		return kv.Broken{"permission denied: " + d.Path}
 	case fs.Failed as f:
-		return kv.Broken{Reason: f.Path + ": " + f.Reason}
+		return kv.Broken{f.Path + ": " + f.Reason}
 	}
 	let names = files.ReadDir(dir) catch {
 	case fs.NotFound as n:
-		return kv.Broken{Reason: "no directory " + n.Path}
+		return kv.Broken{"no directory " + n.Path}
 	case fs.Denied as d:
-		return kv.Broken{Reason: "permission denied: " + d.Path}
+		return kv.Broken{"permission denied: " + d.Path}
 	case fs.Failed as f:
-		return kv.Broken{Reason: f.Path + ": " + f.Reason}
+		return kv.Broken{f.Path + ": " + f.Reason}
 	}
 	for name in names {
 		if !strings.HasPrefix(name, Name+".tmp") {
@@ -46,9 +46,9 @@ func Open(dir string, files fs.Files, writes fs.Writes) Log fails kv.Broken {
 		writes.Remove(filepath.Join([]string{dir, name})) catch {
 		case fs.NotFound:
 		case fs.Denied as d:
-			return kv.Broken{Reason: "permission denied: " + d.Path}
+			return kv.Broken{"permission denied: " + d.Path}
 		case fs.Failed as f:
-			return kv.Broken{Reason: f.Path + ": " + f.Reason}
+			return kv.Broken{f.Path + ": " + f.Reason}
 		}
 	}
 	Log{path: filepath.Join([]string{dir, Name}), files: files, writes: writes}
@@ -193,9 +193,9 @@ func text(l Log) string fails kv.Broken {
 	case fs.NotFound:
 		return ""
 	case fs.Denied as d:
-		return kv.Broken{Reason: "permission denied: " + d.Path}
+		return kv.Broken{"permission denied: " + d.Path}
 	case fs.Failed as f:
-		return kv.Broken{Reason: f.Path + ": " + f.Reason}
+		return kv.Broken{f.Path + ": " + f.Reason}
 	}
 }
 
@@ -205,11 +205,11 @@ func text(l Log) string fails kv.Broken {
 func write(l Log, text string) fails kv.Broken {
 	l.writes.WriteFile(l.path, text) catch {
 	case fs.NotFound as n:
-		return kv.Broken{Reason: "no directory for " + n.Path}
+		return kv.Broken{"no directory for " + n.Path}
 	case fs.Denied as d:
-		return kv.Broken{Reason: "permission denied: " + d.Path}
+		return kv.Broken{"permission denied: " + d.Path}
 	case fs.Failed as f:
-		return kv.Broken{Reason: f.Path + ": " + f.Reason}
+		return kv.Broken{f.Path + ": " + f.Reason}
 	}
 }
 
@@ -217,7 +217,7 @@ func write(l Log, text string) fails kv.Broken {
 func entries(l Log) Map[string, string] fails kv.Broken {
 	Replay(try l.text()) catch {
 	case Corrupt as c:
-		return kv.Broken{Reason: "\(l.path):\(c.Line): not a record: \(c.Text)"}
+		return kv.Broken{"\(l.path):\(c.Line): not a record: \(c.Text)"}
 	}
 }
 
@@ -228,11 +228,11 @@ func entries(l Log) Map[string, string] fails kv.Broken {
 func add(l Log, r Record) fails kv.Broken {
 	l.writes.AppendFile(l.path, Encode(r)+"\n") catch {
 	case fs.NotFound as n:
-		return kv.Broken{Reason: "no directory for " + n.Path}
+		return kv.Broken{"no directory for " + n.Path}
 	case fs.Denied as d:
-		return kv.Broken{Reason: "permission denied: " + d.Path}
+		return kv.Broken{"permission denied: " + d.Path}
 	case fs.Failed as f:
-		return kv.Broken{Reason: f.Path + ": " + f.Reason}
+		return kv.Broken{f.Path + ": " + f.Reason}
 	}
 }
 
@@ -242,7 +242,7 @@ func Get(l Log, key string) string fails kv.Missing | kv.Broken {
 	case option.Some[string] as v:
 		v.Value
 	case option.None:
-		kv.Missing{Key: key}
+		kv.Missing{key}
 	}
 }
 
@@ -252,7 +252,7 @@ func Put(l Log, key string, value string) fails kv.Broken { try l.add(Set{Key: k
 // Delete adds a delete of key to the log, when key holds a value.
 func Delete(l Log, key string) fails kv.Missing | kv.Broken {
 	let _ = try l.Get(key)
-	try l.add(Unset{Key: key})
+	try l.add(Unset{key})
 }
 
 // Keys is every key that holds a value, sorted.

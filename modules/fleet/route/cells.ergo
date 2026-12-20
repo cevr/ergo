@@ -76,7 +76,7 @@ func Want(c Cells, cell owner.Cell, epoch int) (Cells, Use) {
 		-1
 	}
 	if file != epoch {
-		return (c, Superseded{Epoch: file})
+		return (c, Superseded{file})
 	}
 	for i in 0..c.Open.Len() {
 		let s = c.Open[i]
@@ -86,7 +86,7 @@ func Want(c Cells, cell owner.Cell, epoch int) (Cells, Use) {
 		}
 	}
 	let (n, evict) = opened(c, cell, epoch)
-	(n, OpenFile{Evict: evict})
+	(n, OpenFile{evict})
 }
 
 // Lost is the table once the node lost cell (deposed, fenced, or its

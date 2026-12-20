@@ -16,17 +16,17 @@ func at0() Pos { Pos{Line: 0, Column: 0} }
 func GenValue(depth int) Value needs rand.Random {
 	match rand.Random.IntN(if depth > 0 { 4 } else { 3 }) {
 	case 0:
-		Str{S: texts[rand.Random.IntN(texts.Len())]}
+		Str{texts[rand.Random.IntN(texts.Len())]}
 	case 1:
-		Int{N: ints[rand.Random.IntN(ints.Len())]}
+		Int{ints[rand.Random.IntN(ints.Len())]}
 	case 2:
-		Bool{B: rand.Random.IntN(2) == 0}
+		Bool{rand.Random.IntN(2) == 0}
 	case _:
 		let mut items = []Item{}
 		for _ in 0..rand.Random.IntN(4) {
 			items = items.Append(Item{Value: GenValue(depth - 1), At: at0()})
 		}
-		Arr{Items: items}
+		Arr{items}
 	}
 }
 

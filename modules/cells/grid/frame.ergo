@@ -356,7 +356,7 @@ func throughDepth(c term.Color, depth term.Depth) term.Color {
 // quantizedPen is p with its foreground and background colours quantized
 // through depth, its attributes kept.
 func quantizedPen(p Pen, depth term.Depth, form int) Pen {
-	Pen{Style: term.Style{..p.Style, Fg: quantizedColor(p.Style.Fg, depth, form), Bg: quantizedColor(p.Style.Bg, depth, form)}}
+	Pen{term.Style{..p.Style, Fg: quantizedColor(p.Style.Fg, depth, form), Bg: quantizedColor(p.Style.Bg, depth, form)}}
 }
 
 // Replay is g after a terminal that shows g reads text: the reference
@@ -405,7 +405,7 @@ func Replay(g Grid, s string) Grid {
 			row = (if ps.Len() > 0 && ps[0] > 0 { ps[0] } else { 1 }) - 1
 			col = (if ps.Len() > 1 && ps[1] > 0 { ps[1] } else { 1 }) - 1
 		} else if f == "m" {
-			pen = Pen{Style: rendition(pen.Style, numbers(params))}
+			pen = Pen{rendition(pen.Style, numbers(params))}
 		} else if f == "J" && params == "2" {
 			out = New(out.Cols, out.Rows)
 		}
@@ -439,15 +439,15 @@ func rendition(s term.Style, ps []int) term.Style {
 		} else if p == 9 {
 			out.Strike = true
 		} else if p >= 30 && p <= 37 {
-			out.Fg = term.Basic{N: p - 30}
+			out.Fg = term.Basic{p - 30}
 		} else if p >= 90 && p <= 97 {
-			out.Fg = term.Basic{N: p - 90 + 8}
+			out.Fg = term.Basic{p - 90 + 8}
 		} else if p == 39 {
 			out.Fg = term.DefaultColor
 		} else if p >= 40 && p <= 47 {
-			out.Bg = term.Basic{N: p - 40}
+			out.Bg = term.Basic{p - 40}
 		} else if p >= 100 && p <= 107 {
-			out.Bg = term.Basic{N: p - 100 + 8}
+			out.Bg = term.Basic{p - 100 + 8}
 		} else if p == 49 {
 			out.Bg = term.DefaultColor
 		} else if p == 38 || p == 48 {
@@ -468,7 +468,7 @@ func rendition(s term.Style, ps []int) term.Style {
 // the default colour.
 func extended(ps []int, i int) (term.Color, int) {
 	if i < ps.Len() && ps[i] == 5 && i+1 < ps.Len() {
-		return (term.Indexed{N: ps[i+1]}, 2)
+		return (term.Indexed{ps[i+1]}, 2)
 	}
 	if i < ps.Len() && ps[i] == 2 && i+3 < ps.Len() {
 		return (term.RGB{R: ps[i+1], G: ps[i+2], B: ps[i+3]}, 4)
@@ -515,7 +515,7 @@ func drawnPen(r mut rand.SplitMix64) Pen {
 	if k < 4 {
 		return []Pen{Normal, Faint, Strong, Inverse}[k]
 	}
-	Pen{Style: term.Style{Fg: drawnColor(r), Bg: drawnColor(r), Bold: r.IntN(2) == 0, Dim: r.IntN(2) == 0, Italic: r.IntN(2) == 0, Underline: r.IntN(2) == 0, Reverse: r.IntN(2) == 0, Strike: r.IntN(2) == 0}}
+	Pen{term.Style{Fg: drawnColor(r), Bg: drawnColor(r), Bold: r.IntN(2) == 0, Dim: r.IntN(2) == 0, Italic: r.IntN(2) == 0, Underline: r.IntN(2) == 0, Reverse: r.IntN(2) == 0, Strike: r.IntN(2) == 0}}
 }
 
 // drawnColor is the default colour, a basic one of 16, a palette index or
@@ -525,9 +525,9 @@ func drawnColor(r mut rand.SplitMix64) term.Color {
 	case 0:
 		term.DefaultColor
 	case 1:
-		term.Basic{N: r.IntN(16)}
+		term.Basic{r.IntN(16)}
 	case 2:
-		term.Indexed{N: r.IntN(256)}
+		term.Indexed{r.IntN(256)}
 	case _:
 		term.RGB{R: r.IntN(256), G: r.IntN(256), B: r.IntN(256)}
 	}
@@ -622,10 +622,10 @@ law QuantizedFrameReplaysCleanly(seed int) {
 	// pen at Palette256 replays as the palette index depth.Quantize
 	// names, and at Uncolored as the plain pen.
 	let mut q = New(2, 1)
-	Put(&q, 0, 0, Cell{Text: "a", Pen: Pen{Style: term.Style{..term.Plain, Fg: term.RGB{R: 255, G: 128, B: 0}}}})
+	Put(&q, 0, 0, Cell{Text: "a", Pen: Pen{term.Style{..term.Plain, Fg: term.RGB{R: 255, G: 128, B: 0}}}})
 	let d256 term.Depth = term.Palette256
 	let mut e256 = New(2, 1)
-	Put(&e256, 0, 0, Cell{Text: "a", Pen: Pen{Style: term.Style{..term.Plain, Fg: d256.Quantize(color.RGB(255, 128, 0))}}})
+	Put(&e256, 0, 0, Cell{Text: "a", Pen: Pen{term.Style{..term.Plain, Fg: d256.Quantize(color.RGB(255, 128, 0))}}})
 	let at256 = Replay(New(2, 1), FrameForDepth(New(2, 1), q, d256).Text) == e256
 	let mut e0 = New(2, 1)
 	Put(&e0, 0, 0, Cell{Text: "a", Pen: Normal})

@@ -13,7 +13,7 @@ type pooled { Next int, Live []string, Ended []infra.End }
 type Runners { pools sync.Ref[Map[infra.Pool, pooled]] } implements infra.Runner
 
 // NewRunners is a Runner with no runner.
-func NewRunners() Runners { Runners{pools: sync.NewRef(Map[infra.Pool, pooled]{})} }
+func NewRunners() Runners { Runners{sync.NewRef(Map[infra.Pool, pooled]{})} }
 
 func poolOf(r Runners, pool infra.Pool) pooled {
 	match r.pools.Get().Get(pool) {
@@ -86,5 +86,5 @@ law ExitIsReportedOnce(pool infra.Pool) {
 	case infra.Failed:
 		return false
 	}
-	!slices.Contains(live, n) && infra.Reported(first, n) == option.Some[infra.End]{Value: infra.End{Name: n, Stopped: false}} && infra.Reported(again, n) == option.None
+	!slices.Contains(live, n) && infra.Reported(first, n) == option.Some[infra.End]{infra.End{Name: n, Stopped: false}} && infra.Reported(again, n) == option.None
 }

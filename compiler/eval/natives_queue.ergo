@@ -47,7 +47,7 @@ func nativesQueueFail(prog mut Program, vm mut VM, recv Val, args []Val, errName
 func nativesQueueRefuse(prog mut Program, vm mut VM, recv Val, args []Val, errName string, file uint32, node uint32) {
 	if args.Len() > 0 {
 		match releaseQueueElem(*prog, recv.Type) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			if releaseHolds(*prog, e, 0) {
 				releaseValue(prog, vm, args[0], e, file, node, 0)
 				if vm.Ctl != CtlNone {

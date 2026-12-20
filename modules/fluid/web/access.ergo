@@ -13,7 +13,7 @@ law AccessOfWebIsAccessOfPart(seed []int, links bool) {
 	let mut g = part.Seeded(seed)
 	let tree = drawNode(&g, 0)
 	let markup = html.Render(Node(tree, func(e int) Act {
-		if links && e%2 == 0 { Go{URL: html.LocalURL("/next/\(e)")} } else { Inert }
+		if links && e%2 == 0 { Go{html.LocalURL("/next/\(e)")} } else { Inert }
 	}))
 	a11y.Print(a11y.OfHTML(markup)) == a11y.Print(a11y.Of(tree))
 }
@@ -22,10 +22,10 @@ let words = []string{"a", "b c", "<x>", "&amp", "\"q\"", "it's", "é", ""}
 
 let pressRoles = []part.Role{part.Button, part.Tab, part.MenuItem, part.Choice, part.Switch, part.Checkbox, part.Link, part.Generic}
 
-let reaches = []part.Reach{part.Out, part.Native, part.Stop, part.Roving{Here: true}, part.Roving{Here: false}, part.Descendant}
+let reaches = []part.Reach{part.Out, part.Native, part.Stop, part.Roving{true}, part.Roving{false}, part.Descendant}
 
 func drawStates(g mut part.Gen) []part.State {
-	let all = []part.State{part.Disabled, part.Busy, part.Invalid, part.Checked{Value: part.Mixed}, part.Selected{Yes: true}, part.Expanded{Yes: false}, part.Pressed{Yes: true}, part.Current{Kind: "page"}, part.Modal, part.MultiSelectable, part.Value{Now: 2.5, Min: 0, Max: 10, Text: "two"}}
+	let all = []part.State{part.Disabled, part.Busy, part.Invalid, part.Checked{part.Mixed}, part.Selected{true}, part.Expanded{false}, part.Pressed{true}, part.Current{"page"}, part.Modal, part.MultiSelectable, part.Value{Now: 2.5, Min: 0, Max: 10, Text: "two"}}
 	let mut out = []part.State{}
 	for _ in 0..part.Draw(g, 3) {
 		let s = part.Pick(g, all)
@@ -48,9 +48,9 @@ func hasState(states []part.State, s part.State) bool {
 func drawRels(g mut part.Gen) []part.Rel {
 	match part.Draw(g, 4) {
 	case 0:
-		[]part.Rel{part.Controls{Key: "k1"}}
+		[]part.Rel{part.Controls{"k1"}}
 	case 1:
-		[]part.Rel{part.LabelledBy{Key: "k2"}, part.HasPopup{Role: part.Menu}}
+		[]part.Rel{part.LabelledBy{"k2"}, part.HasPopup{part.Menu}}
 	case _:
 		[]part.Rel{}
 	}
@@ -98,7 +98,7 @@ func drawNode(g mut part.Gen, depth int) part.Node[int] {
 		let keys = if part.Draw(g, 3) == 0 { []part.Binding[int]{part.Binding[int]{Key: "ArrowRight", On: part.Draw(g, 4)}} } else { []part.Binding[int]{} }
 		part.Box{Sem: drawSem(g, part.Pick(g, a11y.Roles())), Skin: part.Pick(g, skins), Inline: part.Draw(g, 2) == 0, Keys: keys, Kids: drawKids(g, depth)}
 	case 7:
-		let on = if part.Draw(g, 3) == 0 { option.None } else { option.Some[int]{Value: part.Draw(g, 4)} }
+		let on = if part.Draw(g, 3) == 0 { option.None } else { option.Some[int]{part.Draw(g, 4)} }
 		part.Press{Sem: drawSem(g, part.Pick(g, pressRoles)), Skin: part.Control{Root: part.Pick(g, skins), Plate: part.Bare(), Content: part.Pick(g, skins)}, On: on, Kids: drawKids(g, depth)}
 	case 8:
 		part.Field{Sem: drawSem(g, part.Generic), Skin: part.Pick(g, skins), Name: "f", Value: part.Pick(g, words), Hint: part.Pick(g, words), Lines: part.Draw(g, 3), On: func(s string) int { s.Len() }}
@@ -109,7 +109,7 @@ func drawNode(g mut part.Gen, depth int) part.Node[int] {
 	case 11:
 		part.Keyed{Key: "k", Node: drawNode(g, depth+1)}
 	case _:
-		part.Box{Sem: part.Of(part.Heading{Level: 1 + part.Draw(g, 6)}), Skin: part.Bare(), Inline: false, Keys: []part.Binding[int]{}, Kids: drawKids(g, depth)}
+		part.Box{Sem: part.Of(part.Heading{1 + part.Draw(g, 6)}), Skin: part.Bare(), Inline: false, Keys: []part.Binding[int]{}, Kids: drawKids(g, depth)}
 	}
 }
 
@@ -119,7 +119,7 @@ func AccessCase(seed []int, links bool) string {
 	let mut g = part.Seeded(seed)
 	let tree = drawNode(&g, 0)
 	let markup = html.Render(Node(tree, func(e int) Act {
-		if links && e%2 == 0 { Go{URL: html.LocalURL("/next/\(e)")} } else { Inert }
+		if links && e%2 == 0 { Go{html.LocalURL("/next/\(e)")} } else { Inert }
 	}))
 	markup + "\n--- web\n" + a11y.Print(a11y.OfHTML(markup)) + "--- part\n" + a11y.Print(a11y.Of(tree))
 }

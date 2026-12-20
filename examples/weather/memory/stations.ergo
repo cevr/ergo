@@ -12,14 +12,14 @@ func Fetch(_ Stations, zip string) weather.Report fails weather.NotFound | weath
 // fetchStation is the report of the station at zip.
 func fetchStation(zip string) weather.Report fails weather.NotFound | weather.Unavailable {
 	if zip == "99999" {
-		return weather.Unavailable{Reason: "the station at 99999 is down"}
+		return weather.Unavailable{"the station at 99999 is down"}
 	}
 	for r in reports() {
 		if r.Zip == zip {
 			return r
 		}
 	}
-	weather.NotFound{Zip: zip}
+	weather.NotFound{zip}
 }
 
 func reports() []weather.Report {

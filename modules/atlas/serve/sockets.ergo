@@ -412,7 +412,7 @@ func OldWriteFenced(store memory.Store, old LeaseState, nowMs int64) bool {
 		ID:         memory.CommandID("fence-probe:\(old.Epoch)"),
 		Actor:      "serve-old",
 		AtMs:       nowMs,
-		LeaseFence: option.Some[memory.LeaseFenceCheck]{Value: MakeLeaseFence(old)},
+		LeaseFence: option.Some[memory.LeaseFenceCheck]{MakeLeaseFence(old)},
 		Command:    memory.CmdCreateThread{Spec: makeBootTestThreadSpec(probe), EdgeLabel: "fence-probe"},
 	}
 	let _ = store.Execute(env) catch {

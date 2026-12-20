@@ -170,7 +170,7 @@ law PriceOrderLoadsWhole(order int, availableOnly bool, n int where 5 <= n && n 
 		availableOnly
 	}
 	let next = Next(fresh(n, rows(n, 0, 10), whole)).Next
-	whole == expected && next == option.Some[Range]{Value: if whole { Range{Offset: 0, Limit: n} } else { Range{Offset: 0, Limit: 4} }}
+	whole == expected && next == option.Some[Range]{if whole { Range{Offset: 0, Limit: n} } else { Range{Offset: 0, Limit: 4} }}
 }
 
 func pick[T](xs []T, n int) T { xs[((n%xs.Len())+xs.Len())%xs.Len()] }
@@ -236,7 +236,7 @@ func Next(st Input) Planned {
 		}
 	case NotLoaded:
 		if st.NeedsWhole {
-			return Planned{Next: option.Some[Range]{Value: Range{Offset: 0, Limit: st.Size}}, Steps: 1}
+			return Planned{Next: option.Some[Range]{Range{Offset: 0, Limit: st.Size}}, Steps: 1}
 		}
 	}
 	let mut steps = 1
@@ -246,7 +246,7 @@ func Next(st Input) Planned {
 		match st.Ranges[k] {
 		case Loaded:
 		case NotLoaded:
-			return Planned{Next: option.Some[Range]{Value: RangeAt(st.Size, k)}, Steps: steps}
+			return Planned{Next: option.Some[Range]{RangeAt(st.Size, k)}, Steps: steps}
 		case Loading, Failed:
 			return Planned{Next: option.None, Steps: steps}
 		}
@@ -261,8 +261,8 @@ law FirstIsFourThenFiftySix(n int where 61 <= n && n <= 100000, count int where 
 	let st = fresh(n, rows(n, 0, count), false)
 	let first = Next(st).Next
 	let want = Range{Offset: 0, Limit: 4}
-	if first != (option.Some[Range]{Value: want}) {
+	if first != (option.Some[Range]{want}) {
 		return false
 	}
-	Next(settle(st, want)).Next == option.Some[Range]{Value: Range{Offset: 4, Limit: 56}}
+	Next(settle(st, want)).Next == option.Some[Range]{Range{Offset: 4, Limit: 56}}
 }

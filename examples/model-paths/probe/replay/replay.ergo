@@ -18,7 +18,7 @@ type probeSess {
 } implements explore.PathSession[probeInput, explore.Observed[probeState, int, core.Never], probeDriveErr]
 
 func Read(s probeSess) explore.Observed[probeState, int, core.Never] fails probeDriveErr {
-	explore.InitialRead[probeState]{State: s.state.Get()}
+	explore.InitialRead[probeState]{s.state.Get()}
 }
 
 func Apply(s probeSess, inp probeInput) explore.Observed[probeState, int, core.Never] fails probeDriveErr {
@@ -32,15 +32,15 @@ func Apply(s probeSess, inp probeInput) explore.Observed[probeState, int, core.N
 		} else {
 			[]int{b.Delta, next.Val}
 		}
-		explore.StepResult[probeState, int, core.Never]{Step: explore.StepObs[probeState, int, core.Never]{
+		explore.StepResult[probeState, int, core.Never]{explore.StepObs[probeState, int, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[probeState]{Value: next},
+			State:    option.Some[probeState]{next},
 			Outputs:  outs,
 			Error:    option.None,
 			Terminal: false,
 		}}
 	case probeStop:
-		explore.StepResult[probeState, int, core.Never]{Step: explore.StepObs[probeState, int, core.Never]{
+		explore.StepResult[probeState, int, core.Never]{explore.StepObs[probeState, int, core.Never]{
 			Kind:     explore.DisDone,
 			State:    option.None,
 			Outputs:  []int{cur.Val},
@@ -62,8 +62,8 @@ func probeModel() explore.PathModel[probeState, probeInput, probeState, int, cor
 				probeState{Slot: 1, Val: 10},
 			},
 			Signals: []probeInput{
-				probeBump{Delta: 1},
-				probeBump{Delta: 2},
+				probeBump{1},
+				probeBump{2},
 				probeStop,
 			},
 			Step: func(s probeState, inp probeInput) explore.EdgeOutcome[probeState, explore.StepObs[probeState, int, core.Never]] {
@@ -74,7 +74,7 @@ func probeModel() explore.PathModel[probeState, probeInput, probeState, int, cor
 						Next: next,
 						Obs:  explore.StepObs[probeState, int, core.Never]{
 							Kind:     explore.DisEmit,
-							State:    option.Some[probeState]{Value: next},
+							State:    option.Some[probeState]{next},
 							Outputs:  []int{b.Delta, next.Val},
 							Error:    option.None,
 							Terminal: false,
@@ -82,7 +82,7 @@ func probeModel() explore.PathModel[probeState, probeInput, probeState, int, cor
 					}
 				case probeStop:
 					explore.Terminal[explore.StepObs[probeState, int, core.Never]]{
-						Obs: explore.StepObs[probeState, int, core.Never]{
+						explore.StepObs[probeState, int, core.Never]{
 							Kind:     explore.DisDone,
 							State:    option.None,
 							Outputs:  []int{s.Val},
@@ -100,7 +100,7 @@ func probeModel() explore.PathModel[probeState, probeInput, probeState, int, cor
 
 func openProbe(start probeState) explore.PathSession[probeInput, explore.Observed[probeState, int, core.Never], probeDriveErr] fails probeOpenErr {
 	let st = sync.NewRef(start)
-	probeSess{state: st}
+	probeSess{st}
 }
 
 // PinnedFixtureJSON is a checked-in version-1 ReplayFixture selecting start 1
@@ -112,7 +112,7 @@ test PinnedReplayFixtureMatches {
 	let decoded = try explore.DecodeReplayFixture[probeState, probeInput](PinnedFixtureJSON, "probe-rev-1", "probeModel/v1")
 	assert decoded.StartIdx == 1
 	assert decoded.Start == probeState{Slot: 1, Val: 10}
-	assert decoded.Inputs == []probeInput{probeBump{Delta: 2}}
+	assert decoded.Inputs == []probeInput{probeBump{2}}
 	let out = explore.ReplayFromFixture(model, decoded, openProbe)
 	let ok = match out {
 	case explore.ReplayFailed as rf:

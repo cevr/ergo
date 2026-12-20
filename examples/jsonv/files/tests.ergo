@@ -18,7 +18,7 @@ func ReadAll(d drained) string fails io.ReadFailed {
 	if n == 0 { d.text } else { "" }
 }
 
-func Lines(d drained) core.Seq[string] { (io.Input{Text: d.text}).Lines() }
+func Lines(d drained) core.Seq[string] { (io.Input{d.text}).Lines() }
 
 func IsTerminal(_ drained) bool { false }
 

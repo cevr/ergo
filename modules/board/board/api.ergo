@@ -756,7 +756,7 @@ type Api {
 		let thread = Read(ReadInput{
 			Board:    option.None,
 			Channel:  option.None,
-			ID:       option.Some[string]{Value: posted.ID},
+			ID:       option.Some[string]{posted.ID},
 			By:       option.None,
 			Mentions: option.None,
 			Label:    []string{},
@@ -770,8 +770,8 @@ type Api {
 		let hits = Search(SearchInput{
 			Board:   option.None,
 			Query:   word,
-			Channel: option.Some[string]{Value: "dev"},
-			Limit:   option.Some[int]{Value: 10},
+			Channel: option.Some[string]{"dev"},
+			Limit:   option.Some[int]{10},
 		}) catch {
 		case Unauthenticated | Gone | BoardNotFound | StoreFailed | Invalid:
 			return false
@@ -796,9 +796,9 @@ type Api {
 	law ApiClaimSetsTrustedAndEnforcesFence(tag int) {
 		let created = TasksCreate(TasksCreateInput{
 			Board:          option.None,
-			Channel:        option.Some[string]{Value: "dev"},
+			Channel:        option.Some[string]{"dev"},
 			ID:             option.None,
-			Text:           option.Some[string]{Value: "task \(tag)"},
+			Text:           option.Some[string]{"task \(tag)"},
 			Labels:         []string{},
 			Needs:          []MessageID{},
 			For:            option.None,
@@ -812,10 +812,10 @@ type Api {
 		}
 		let claimed = TasksClaim(TasksClaimInput{
 			Board:   option.None,
-			ID:      option.Some[string]{Value: created.ID},
+			ID:      option.Some[string]{created.ID},
 			Ready:   option.None,
 			Label:   []string{},
-			LeaseMs: option.Some[int]{Value: 60000},
+			LeaseMs: option.Some[int]{60000},
 		}) catch {
 		case Unauthenticated | Forbidden | NotFound | Invalid | Gone | TaskClaimedRefusal | TaskAssignedRefusal | TaskWaitingRefusal | TaskBlockedRefusal | TaskFinished | TaskOwnerUntrusted | NothingReady | BoardNotFound | BoardArchived | StoreFailed:
 			return true
@@ -824,7 +824,7 @@ type Api {
 			Board:  option.None,
 			ID:     created.ID,
 			Token:  claimed.Token + 99,
-			Result: option.Some[string]{Value: "bad"},
+			Result: option.Some[string]{"bad"},
 		}) catch {
 		case ClaimLost:
 			return claimed.Task.Trusted && claimed.Token >= 1
@@ -847,12 +847,12 @@ type Api {
 	// thread's question shows as answered (kind:answer). It needs a store
 	// holding another's question thread in channel team.
 	law EventsMatchesReferenceFilter(qseed int, plan int) {
-		let whoami = Whoami(WhoamiInput{Board: option.None}) catch {
+		let whoami = Whoami(WhoamiInput{option.None}) catch {
 		case _:
 			return false
 		}
 		let me = whoami.Actor
-		let bobs = Actors(ActorsInput{Query: option.Some{Value: "bob"}}) catch {
+		let bobs = Actors(ActorsInput{option.Some{"bob"}}) catch {
 		case _:
 			return false
 		}
@@ -862,7 +862,7 @@ type Api {
 				bob = a.ID
 			}
 		}
-		let team = Read(ReadInput{Board: option.None, Channel: option.Some{Value: "team"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}) catch {
+		let team = Read(ReadInput{Board: option.None, Channel: option.Some{"team"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}) catch {
 		case _:
 			return false
 		}
@@ -932,7 +932,7 @@ type Api {
 				labelsOf = labelsOf.Put(lastMsg, labels)
 				record = record.Append(eventsLawRec{Kind: "label", ID: lastMsg, Channel: eventsLawChannelOf(record, lastMsg), Thread: eventsLawThreadOf(record, lastMsg), Text: "", Mentions: []ActorID{}, Labels: labels})
 			} else if k == 4 {
-				let asked = Ask(AskInput{Board: option.None, Channel: option.Some{Value: "dev"}, Thread: option.None, Text: text, To: []ActorID{}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
+				let asked = Ask(AskInput{Board: option.None, Channel: option.Some{"dev"}, Thread: option.None, Text: text, To: []ActorID{}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
 				case _:
 					return false
 				}
@@ -943,15 +943,15 @@ type Api {
 				lastRoot = asked.ID
 				lastMsg = asked.ID
 			} else {
-				let created = TasksCreate(TasksCreateInput{Board: option.None, Channel: option.Some{Value: "dev"}, ID: option.None, Text: option.Some[string]{Value: text}, Labels: eventsLawLabelPairs("env=prod"), Needs: []MessageID{}, For: option.None, Claim: false, LeaseMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
+				let created = TasksCreate(TasksCreateInput{Board: option.None, Channel: option.Some{"dev"}, ID: option.None, Text: option.Some[string]{text}, Labels: eventsLawLabelPairs("env=prod"), Needs: []MessageID{}, For: option.None, Claim: false, LeaseMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
 				case _:
 					return false
 				}
-				let claimed = TasksClaim(TasksClaimInput{Board: option.None, ID: option.Some[string]{Value: created.ID}, Ready: option.None, Label: []string{}, LeaseMs: option.Some{Value: 60000}}) catch {
+				let claimed = TasksClaim(TasksClaimInput{Board: option.None, ID: option.Some[string]{created.ID}, Ready: option.None, Label: []string{}, LeaseMs: option.Some{60000}}) catch {
 				case _:
 					return false
 				}
-				TasksComplete(TasksCompleteInput{Board: option.None, ID: created.ID, Token: claimed.Token, Result: option.Some{Value: "done"}}) catch {
+				TasksComplete(TasksCompleteInput{Board: option.None, ID: created.ID, Token: claimed.Token, Result: option.Some{"done"}}) catch {
 				case _:
 					return false
 				}
@@ -974,7 +974,7 @@ type Api {
 				want = want.Append(eventsLawShow(r.Kind, r.ID, r.Channel, r.Text))
 			}
 		}
-		let one = Events(EventsInput{Board: option.None, Query: text, After: option.Some[int]{Value: c0}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some{Value: 500}}) catch {
+		let one = Events(EventsInput{Board: option.None, Query: text, After: option.Some[int]{c0}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some{500}}) catch {
 		case _:
 			return false
 		}
@@ -987,7 +987,7 @@ type Api {
 		let mut paged = []string{}
 		let mut cur = c0
 		for _ in 0..want.Len()+2 {
-			let p = Events(EventsInput{Board: option.None, Query: text, After: option.Some[int]{Value: cur}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some[int]{Value: page}}) catch {
+			let p = Events(EventsInput{Board: option.None, Query: text, After: option.Some[int]{cur}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some[int]{page}}) catch {
 			case _:
 				return false
 			}
@@ -1014,7 +1014,7 @@ type Api {
 		for qt in eventsLawWideQueries() {
 			let mut from = 0
 			for _ in 0..1000 {
-				let p = Events(EventsInput{Board: option.None, Query: qt, After: option.Some[int]{Value: from}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some{Value: 500}}) catch {
+				let p = Events(EventsInput{Board: option.None, Query: qt, After: option.Some[int]{from}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some{500}}) catch {
 				case _:
 					return false
 				}
@@ -1087,26 +1087,26 @@ type Api {
 					return false
 				}
 			} else if k == 3 {
-				Ask(AskInput{Board: option.None, Channel: option.Some{Value: "dev"}, Thread: option.None, Text: body, To: []ActorID{"google:bob"}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
+				Ask(AskInput{Board: option.None, Channel: option.Some{"dev"}, Thread: option.None, Text: body, To: []ActorID{"google:bob"}, OnlyFromAsked: false, ExpiresInMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
 				case _:
 					return false
 				}
 			} else {
-				let created = TasksCreate(TasksCreateInput{Board: option.None, Channel: option.Some{Value: "dev"}, ID: option.None, Text: option.Some[string]{Value: body}, Labels: eventsLawLabelPairs("env=prod"), Needs: []MessageID{}, For: option.None, Claim: false, LeaseMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
+				let created = TasksCreate(TasksCreateInput{Board: option.None, Channel: option.Some{"dev"}, ID: option.None, Text: option.Some[string]{body}, Labels: eventsLawLabelPairs("env=prod"), Needs: []MessageID{}, For: option.None, Claim: false, LeaseMs: option.None, NoSync: false, IdempotencyKey: option.None}) catch {
 				case _:
 					return false
 				}
-				let claimed = TasksClaim(TasksClaimInput{Board: option.None, ID: option.Some[string]{Value: created.ID}, Ready: option.None, Label: []string{}, LeaseMs: option.Some{Value: 60000}}) catch {
+				let claimed = TasksClaim(TasksClaimInput{Board: option.None, ID: option.Some[string]{created.ID}, Ready: option.None, Label: []string{}, LeaseMs: option.Some{60000}}) catch {
 				case _:
 					return false
 				}
-				TasksComplete(TasksCompleteInput{Board: option.None, ID: created.ID, Token: claimed.Token, Result: option.Some{Value: "done"}}) catch {
+				TasksComplete(TasksCompleteInput{Board: option.None, ID: created.ID, Token: claimed.Token, Result: option.Some{"done"}}) catch {
 				case _:
 					return false
 				}
 			}
 			if (act/5)%2 == 0 {
-				let w = Wait(WaitInput{Board: option.None, Query: text, After: option.Some[int]{Value: cur}, TimeoutMs: option.Some{Value: 0}}) catch {
+				let w = Wait(WaitInput{Board: option.None, Query: text, After: option.Some[int]{cur}, TimeoutMs: option.Some{0}}) catch {
 				case _:
 					return false
 				}
@@ -1118,7 +1118,7 @@ type Api {
 			}
 		}
 		for _ in 0..1000 {
-			let w = Wait(WaitInput{Board: option.None, Query: text, After: option.Some[int]{Value: cur}, TimeoutMs: option.Some{Value: 0}}) catch {
+			let w = Wait(WaitInput{Board: option.None, Query: text, After: option.Some[int]{cur}, TimeoutMs: option.Some{0}}) catch {
 			case _:
 				return false
 			}
@@ -1134,7 +1134,7 @@ type Api {
 		let mut want = []string{}
 		let mut from = c0
 		for _ in 0..1000 {
-			let p = Events(EventsInput{Board: option.None, Query: text, After: option.Some[int]{Value: from}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some{Value: 500}}) catch {
+			let p = Events(EventsInput{Board: option.None, Query: text, After: option.Some[int]{from}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.Some{500}}) catch {
 			case _:
 				return false
 			}
@@ -1209,7 +1209,7 @@ type Waiter {
 type ScanWaiter { store Store } implements Waiter
 
 // NewScanWaiter is the immediate Waiter over store.
-func NewScanWaiter(store Store) ScanWaiter { ScanWaiter{store: store} }
+func NewScanWaiter(store Store) ScanWaiter { ScanWaiter{store} }
 
 // Await answers the first event past after in the log as it is now, or
 // after; it never waits.
@@ -1432,7 +1432,7 @@ func execCmd(s Handler, cmd Command) ([]Event, Cursor) fails Refusal | StoreFail
 		}
 		return (evts, head)
 	}
-	return StoreFailed{Reason: "commit contention exceeded retry budget"}
+	return StoreFailed{"commit contention exceeded retry budget"}
 }
 
 func matchesLabelFilter(labels Map[string, string], expr string) bool {
@@ -1713,17 +1713,17 @@ func Read(s Handler, input ReadInput) ReadReply fails Unauthenticated | NotFound
 		case option.Some[Message] as m:
 			m.Value
 		case option.None:
-			return NotFound{What: idArg}
+			return NotFound{idArg}
 		}
 		if target.Board != bName || !Can(gs, s.caller, target.Channel, PermRead) {
-			return NotFound{What: idArg}
+			return NotFound{idArg}
 		}
 		let rootID = if target.Re != "" { target.Re } else { target.ID }
 		let rootMsg = match snap.Messages.Get(rootID) {
 		case option.Some[Message] as m:
 			m.Value
 		case option.None:
-			return NotFound{What: rootID}
+			return NotFound{rootID}
 		}
 		let mut replies = []MessageView{}
 		for mid in repliesOf(snap.ThreadReplies, rootID) {
@@ -1739,13 +1739,13 @@ func Read(s Handler, input ReadInput) ReadReply fails Unauthenticated | NotFound
 		}
 		let taskOpt = match snap.Tasks.Get(rootID) {
 		case option.Some[TaskRecord] as t:
-			option.Some[TaskView]{Value: taskViewOf(snap, t.Value, false)}
+			option.Some[TaskView]{taskViewOf(snap, t.Value, false)}
 		case option.None:
 			option.None
 		}
 		let askOpt = match snap.Asks.Get(rootID) {
 		case option.Some[AskRecord] as a:
-			option.Some[AskView]{Value: askViewOf(a.Value)}
+			option.Some[AskView]{askViewOf(a.Value)}
 		case option.None:
 			option.None
 		}
@@ -1754,7 +1754,7 @@ func Read(s Handler, input ReadInput) ReadReply fails Unauthenticated | NotFound
 			Board:   bName,
 			Cursor:  head,
 			Threads: []ThreadSummary{},
-			Message: option.Some[MessageView]{Value: messageViewOf(rootMsg)},
+			Message: option.Some[MessageView]{messageViewOf(rootMsg)},
 			Replies: replies,
 			Task:    taskOpt,
 			Ask:     askOpt,
@@ -1764,7 +1764,7 @@ func Read(s Handler, input ReadInput) ReadReply fails Unauthenticated | NotFound
 		return Invalid{Field: "channel", Why: "provide channel or id"}
 	}
 	if !Can(gs, s.caller, strings.TrimSuffix(chArg, "/"), PermRead) {
-		return NotFound{What: chArg}
+		return NotFound{chArg}
 	}
 	let rawLimit = optInt(input.Limit, 50)
 	let limit = if rawLimit <= 0 { 50 } else if rawLimit > 500 { 500 } else { rawLimit }
@@ -1988,7 +1988,7 @@ func Wait(s Handler, input WaitInput) WaitReply fails Unauthenticated | Invalid 
 	let start = s.clock.Now()
 	let mut cur = optInt(input.After, 0)
 	for {
-		let page = try Events(s, EventsInput{Board: input.Board, Query: input.Query, After: option.Some[int]{Value: cur}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.None})
+		let page = try Events(s, EventsInput{Board: input.Board, Query: input.Query, After: option.Some[int]{cur}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.None})
 		if page.Rows.Len() > 0 {
 			return WaitReply{Board: page.Board, Cursor: page.Cursor, TimedOut: false, Rows: page.Rows}
 		}
@@ -2075,21 +2075,21 @@ func eventsLawLabels(m Map[MessageID, Map[string, string]], id MessageID) Map[st
 // eventsLawClauses is the menu the law's seeded queries are built from.
 func eventsLawClauses() []Clause {
 	[]Clause{
-		MentionsAny{Who: []string{"@bob"}},
-		MentionsAny{Who: []string{"me", "google:bob"}},
-		ByAny{Who: []string{"me"}},
-		ByAny{Who: []string{"@bob"}},
-		InAny{Paths: []string{"dev"}},
-		InAny{Paths: []string{"ops", "dev/x"}},
-		KindAny{Kinds: []string{"post"}},
-		KindAny{Kinds: []string{"reply", "label"}},
-		KindAny{Kinds: []string{"task-completed", "answer"}},
-		KindAny{Kinds: []string{"task"}},
-		KindAny{Kinds: []string{"question", "review"}},
-		LabelAny{Tests: []LabelTest{LabelIs{Key: "env", Value: "prod"}}},
-		LabelAny{Tests: []LabelTest{HasLabel{Key: "stage"}, LabelIs{Key: "env", Value: "dev"}}},
-		TextAny{Terms: []TextTerm{Phrase{Text: "ship it"}}},
-		TextAny{Terms: []TextTerm{Word{Text: "deploy"}, Word{Text: "plan"}}},
+		MentionsAny{[]string{"@bob"}},
+		MentionsAny{[]string{"me", "google:bob"}},
+		ByAny{[]string{"me"}},
+		ByAny{[]string{"@bob"}},
+		InAny{[]string{"dev"}},
+		InAny{[]string{"ops", "dev/x"}},
+		KindAny{[]string{"post"}},
+		KindAny{[]string{"reply", "label"}},
+		KindAny{[]string{"task-completed", "answer"}},
+		KindAny{[]string{"task"}},
+		KindAny{[]string{"question", "review"}},
+		LabelAny{[]LabelTest{LabelIs{Key: "env", Value: "prod"}}},
+		LabelAny{[]LabelTest{HasLabel{"stage"}, LabelIs{Key: "env", Value: "dev"}}},
+		TextAny{[]TextTerm{Phrase{"ship it"}}},
+		TextAny{[]TextTerm{Word{"deploy"}, Word{"plan"}}},
 		InMyThread,
 	}
 }
@@ -2104,7 +2104,7 @@ func eventsLawQuery(seed int, plan int) Query {
 		clauses = clauses.Append(menu[x%menu.Len()])
 		x = x / menu.Len()
 	}
-	let rules = []Delivery{AtOnce, EveryMinutes{Minutes: 30}, DailyAt{Minutes: []int{540}}}
+	let rules = []Delivery{AtOnce, EveryMinutes{30}, DailyAt{[]int{540}}}
 	Query{Clauses: clauses, When: TimeRule{Deliver: rules[((plan%3)+3)%3], Hours: AnyHours}}
 }
 
@@ -2766,7 +2766,7 @@ func TasksPlan(s Handler, input TasksPlanInput) TasksPlanReply fails Unauthentic
 func pickReadyTaskID(snap State, bName string, caller Caller, readyCh string, labels []string) MessageID fails NothingReady | NotFound {
 	let gs = boardGrantsOf(snap, bName)
 	if !Can(gs, caller, strings.TrimSuffix(readyCh, "/"), PermRead) {
-		return NotFound{What: readyCh}
+		return NotFound{readyCh}
 	}
 	let actor = ActorOf(caller)
 	let mut found = false
@@ -2881,7 +2881,7 @@ func TasksClaim(s Handler, input TasksClaimInput) TaskClaimReply fails Unauthent
 			LeaseUntil: taskClaimOrEmpty(tr.Value.State).LeaseUntil,
 		}
 	case option.None:
-		return NotFound{What: targetID}
+		return NotFound{targetID}
 	}
 }
 
@@ -3343,7 +3343,7 @@ func GrantExplain(s Handler, input GrantExplainInput) GrantExplainReply fails Un
 				Auth:      "",
 			}
 		case option.None:
-			return NotFound{What: targetArg}
+			return NotFound{targetArg}
 		}
 	}
 	let ps = EffectivePermissions(gs, subject, input.Channel)

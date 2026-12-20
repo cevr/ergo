@@ -38,20 +38,20 @@ law NewPreservesSourceAnswersIdAndParentDeps(k int where 0 <= k && k <= 3) {
 	}
 	let before = Files(w.trees, theBase)
 	let runs = w.runner.Ran().Len()
-	let o = work.NewOptions{Copy: !sharing, From: option.Some[string]{Value: "c0"}, Branch: option.None, On: option.None, Token: option.None}
+	let o = work.NewOptions{Copy: !sharing, From: option.Some[string]{"c0"}, Branch: option.None, On: option.None, Token: option.None}
 	let made = w.tool.New("a", o) catch {
 	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
 		return false
 	}
 	let sourceKept = Files(w.trees, theBase) == before
-	let idKept = made.Id != "" && Files(w.trees, made.Path).Get(work.MarkerFile) == option.Some[string]{Value: made.Id + "\n"}
+	let idKept = made.Id != "" && Files(w.trees, made.Path).Get(work.MarkerFile) == option.Some[string]{made.Id + "\n"}
 	let installed = match made.Deps {
 	case work.Installed:
 		true
 	case work.Unchanged | work.NoDeps | work.Untrusted | work.DepsFailed:
 		false
 	}
-	let again = w.tool.Deps(work.DepsOptions{Name: option.Some[string]{Value: "a"}}) catch {
+	let again = w.tool.Deps(work.DepsOptions{option.Some[string]{"a"}}) catch {
 	case work.Unkept | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Untrusted | work.DepsFailed | work.NotHere:
 		return false
 	}

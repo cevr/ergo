@@ -61,14 +61,14 @@ func textOf(p syntax.Parsed, id dense.ID[syntax.Node]) string {
 func brackets(p syntax.Parsed, l dense.Opt[syntax.Node]) []tparam {
 	let mut out = []tparam{}
 	match dense.Unpack(l) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		match syntax.ViewOf(p.Tree, n) {
 		case syntax.FieldList as fl:
 			for i in 0..syntax.Len(fl.List) {
 				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 				case syntax.Field as fd:
 					let cons = match dense.Unpack(fd.Type) {
-					case option.Some{Value: t}:
+					case option.Some{t}:
 						textOf(p, t)
 					case option.None:
 						""
@@ -118,7 +118,7 @@ func typeDecls(s store.Store, k expr.Pkg) Map[string, typeDecl] {
 				let mut selfSites = 0
 				let mut generic = false
 				match typeID(s, name) {
-				case option.Some{Value: id}:
+				case option.Some{id}:
 					let i = dense.Index(id)
 					if i < k.Roles.Len() {
 						let role = k.Roles[i]
@@ -168,8 +168,8 @@ func at(k expr.Pkg, f int, x dense.ID[syntax.Node], code string, msg string) dia
 // declares something else.
 func typeID(s store.Store, name string) option.Option[dense.ID[store.Decl]] {
 	match store.Lookup(s, name) {
-	case option.Some{Value: id}:
-		if store.KindName(int(store.DeclOf(s, id).Kind)) == "type" { option.Some{Value: id} } else { option.None }
+	case option.Some{id}:
+		if store.KindName(int(store.DeclOf(s, id).Kind)) == "type" { option.Some{id} } else { option.None }
 	case option.None:
 		option.None
 	}
@@ -206,7 +206,7 @@ func boundsWhy(s store.Store, d typeDecl, op types.Role, args []dense.ID[store.T
 		if store.KindOfType(s, a) == store.KParam {
 			let j = store.ArgOf(s, a)
 			if j < d.Params.Len() && d.Params[j].Cons != "comparable" && d.Params[j].Cons != "ordered" {
-				return option.Some{Value: (tp, "\(d.Params[j].Name) is not comparable")}
+				return option.Some{(tp, "\(d.Params[j].Name) is not comparable")}
 			}
 		}
 	}
@@ -226,7 +226,7 @@ func isSelf(s store.Store, d typeDecl, t dense.ID[store.TKey]) bool {
 	}
 	let o = store.OriginOfType(s, t)
 	let same = match typeID(s, d.Name) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		int(o.Import) == 0 && int(o.Decl) == dense.Index(id)
 	case option.None:
 		false
@@ -254,7 +254,7 @@ func provider(s store.Store, k expr.Pkg, d typeDecl, name string) option.Option[
 			continue
 		}
 		if isSelf(s, d, infer.ReceiverBase(s, ops[0])) {
-			return option.Some{Value: f}
+			return option.Some{f}
 		}
 	}
 	option.None
@@ -291,7 +291,7 @@ type side { at []slot, selfName string, selfParams int, positions []int }
 func resolveParam(s store.Store, v option.Option[side], t dense.ID[store.TKey]) slot {
 	let i = store.ArgOf(s, t)
 	match v {
-	case option.Some{Value: sd}:
+	case option.Some{sd}:
 		if i < sd.at.Len() { sd.at[i] } else { slot{Kind: slotOwn, T: t, N: 1000 + i} }
 	case option.None:
 		slot{Kind: slotClaimant, T: t, N: i}
@@ -316,7 +316,7 @@ func same(s store.Store, a dense.ID[store.TKey], va option.Option[side], b dense
 	let kb = store.KindOfType(s, b)
 	if kb == store.KSelf {
 		return match vb {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			sameSelf(s, a, va, b, v)
 		case option.None:
 			a == b
@@ -380,7 +380,7 @@ func sameSelf(s store.Store, a dense.ID[store.TKey], va option.Option[side], b d
 		let mut replaced = false
 		for j, x in replacement {
 			if j < v.positions.Len() && v.positions[j] == i {
-				if !same(s, t, va, x, option.Some{Value: v}) {
+				if !same(s, t, va, x, option.Some{v}) {
 					return false
 				}
 				replaced = true
@@ -516,7 +516,7 @@ func whyNot(s store.Store, k expr.Pkg, d typeDecl, op types.Role, args []dense.I
 	let cnames = names(d.Params)
 	for mem in op.Members {
 		let f = match provider(s, k, d, mem.Name) {
-		case option.Some{Value: f}:
+		case option.Some{f}:
 			f
 		case option.None:
 			return "\(v) has no method \(mem.Name)"
@@ -590,14 +590,14 @@ func whyNot(s store.Store, k expr.Pkg, d typeDecl, op types.Role, args []dense.I
 			wat = wat.Append(slot{Kind: slotOwn, T: wsig, N: i})
 			wnames = wnames.Append(o.Name)
 		}
-		let fv = option.Some{Value: side{at: fat, selfName: "", selfParams: 0, positions: []int{}}}
+		let fv = option.Some{side{at: fat, selfName: "", selfParams: 0, positions: []int{}}}
 		let positions = match types.Positions(s, args, d.Params.Len()) {
-		case option.Some{Value: ps}:
+		case option.Some{ps}:
 			projectPositions(ps, mem.Positions)
 		case option.None:
 			[]int{}
 		}
-		let wv = option.Some{Value: side{at: wat, selfName: d.Name, selfParams: d.Params.Len(), positions: positions}}
+		let wv = option.Some{side{at: wat, selfName: d.Name, selfParams: d.Params.Len(), positions: positions}}
 		let want = store.OperandsOf(s, wsig)
 		let np = fops.Len() - 3
 		let wp = want.Len() - 3
@@ -804,7 +804,7 @@ func clauses(s mut store.Store, k expr.Pkg, decls Map[string, typeDecl], order [
 	let mut out = []diag.Diag{}
 	for name in order {
 		let d = match decls.Get(name) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			d
 		case option.None:
 			continue
@@ -817,18 +817,18 @@ func clauses(s mut store.Store, k expr.Pkg, decls Map[string, typeDecl], order [
 			let mut found option.Option[dense.ID[store.TKey]] = option.None
 			for c in k.Claims {
 				if c.File == d.File && c.At == x {
-					found = option.Some{Value: c.T}
+					found = option.Some{c.T}
 					break
 				}
 			}
 			let t = match found {
-			case option.Some{Value: t}:
+			case option.Some{t}:
 				t
 			case option.None:
 				continue
 			}
 			let op = match types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, t) {
-			case option.Some{Value: o}:
+			case option.Some{o}:
 				o
 			case option.None:
 				continue
@@ -846,7 +846,7 @@ func clauses(s mut store.Store, k expr.Pkg, decls Map[string, typeDecl], order [
 			}
 			let claim = textOf(p, x)
 			match boundsWhy(*s, d, op, args) {
-			case option.Some{Value: b}:
+			case option.Some{b}:
 				let (tp, why) = b
 				out = out.Append(at(k, d.File, x, "S106", "\(d.Name) implements \(claim), and \(op.Name)'s \(tp.Name) must satisfy \(tp.Cons): \(why)"))
 				continue
@@ -915,7 +915,7 @@ func placedLits(p syntax.Parsed) [](int, int) {
 			out = out.Append((syntax.NodePos(p, n), syntax.NodeEnd(p, n)))
 		} else if kind == syntax.KVarSpec {
 			match dense.Unpack(syntax.VarSpecOf(p.Tree, n).Value) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				out = withLit(p, out, v)
 			case option.None:
 			}
@@ -978,7 +978,7 @@ func entries(k expr.Pkg, decls Map[string, typeDecl]) []diag.Diag {
 			}
 			let e = syntax.ContextEntryOf(p.Tree, n)
 			let value = match dense.Unpack(e.Value) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				continue
@@ -988,7 +988,7 @@ func entries(k expr.Pkg, decls Map[string, typeDecl]) []diag.Diag {
 				textOf(p, value)
 			} else if vk == syntax.KCompositeLit {
 				match dense.Unpack(syntax.CompositeLitOf(p.Tree, value).Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					if syntax.KindOf(p.Tree, t) == syntax.KIdent { textOf(p, t) } else { "" }
 				case option.None:
 					""
@@ -1000,7 +1000,7 @@ func entries(k expr.Pkg, decls Map[string, typeDecl]) []diag.Diag {
 				continue
 			}
 			let pt = match decls.Get(head) {
-			case option.Some{Value: d}:
+			case option.Some{d}:
 				d
 			case option.None:
 				continue
@@ -1017,7 +1017,7 @@ func entries(k expr.Pkg, decls Map[string, typeDecl]) []diag.Diag {
 					continue
 				}
 				let cap = match decls.Get(textOf(p, key)) {
-				case option.Some{Value: c}:
+				case option.Some{c}:
 					c
 				case option.None:
 					continue
@@ -1080,13 +1080,13 @@ func valueTypes(s store.Store, k expr.Pkg, decls Map[string, typeDecl]) []diag.D
 				let hide = names(brackets(p, fd.TypeParams))
 				typePlace(&out, k, decls, f, p, hide, fd.Type)
 				match dense.Unpack(fd.Body) {
-				case option.Some{Value: b}:
+				case option.Some{b}:
 					bodyPlaces(&out, k, decls, f, p, hide, b)
 				case option.None:
 				}
 			case syntax.TypeDecl as td:
 				match typeID(s, textOf(p, td.Name)) {
-				case option.Some{Value: id}:
+				case option.Some{id}:
 					let i = dense.Index(id)
 					if i < k.Roles.Len() && k.Roles[i].Name != "" {
 						continue
@@ -1094,7 +1094,7 @@ func valueTypes(s store.Store, k expr.Pkg, decls Map[string, typeDecl]) []diag.D
 				case option.None:
 				}
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					if syntax.KindOf(p.Tree, sp) == syntax.KStructType {
 						typePlace(&out, k, decls, f, p, names(brackets(p, td.TypeParams)), sp)
 					}
@@ -1145,8 +1145,8 @@ func constraintOnly(decls Map[string, typeDecl], p syntax.Parsed, hide []string,
 		return option.None
 	}
 	match decls.Get(name) {
-	case option.Some{Value: d}:
-		if d.Generic || d.SelfSites != 0 { option.Some{Value: d} } else { option.None }
+	case option.Some{d}:
+		if d.Generic || d.SelfSites != 0 { option.Some{d} } else { option.None }
 	case option.None:
 		option.None
 	}
@@ -1176,7 +1176,7 @@ func typePlace(out mut []diag.Diag, k expr.Pkg, decls Map[string, typeDecl], f i
 			return
 		}
 		match constraintOnly(decls, p, hide, x) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			*out = (*out).Append(at(k, f, x, "S108", noValue(d, textOf(p, x))))
 		case option.None:
 		}
@@ -1184,7 +1184,7 @@ func typePlace(out mut []diag.Diag, k expr.Pkg, decls Map[string, typeDecl], f i
 	}
 	if kind == syntax.KSelectorExpr {
 		match constraintOnly(decls, p, hide, x) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			*out = (*out).Append(at(k, f, x, "S108", noValue(d, textOf(p, x))))
 		case option.None:
 		}
@@ -1210,7 +1210,7 @@ func typePlace(out mut []diag.Diag, k expr.Pkg, decls Map[string, typeDecl], f i
 			}
 		}
 		match constraintOnly(decls, p, hide, ix.X) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			*out = (*out).Append(at(k, f, x, "S108", noValue(d, textOf(p, x))))
 			return
 		case option.None:
@@ -1245,14 +1245,14 @@ func typePlace(out mut []diag.Diag, k expr.Pkg, decls Map[string, typeDecl], f i
 
 func fieldTypes(out mut []diag.Diag, k expr.Pkg, decls Map[string, typeDecl], f int, p syntax.Parsed, hide []string, l dense.Opt[syntax.Node]) {
 	match dense.Unpack(l) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		match syntax.ViewOf(p.Tree, n) {
 		case syntax.FieldList as fl:
 			for i in 0..syntax.Len(fl.List) {
 				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 				case syntax.Field as fd:
 					match dense.Unpack(fd.Type) {
-					case option.Some{Value: t}:
+					case option.Some{t}:
 						if syntax.KindOf(p.Tree, t) != syntax.KErrorRow {
 							typePlace(out, k, decls, f, p, hide, t)
 						}
@@ -1274,12 +1274,12 @@ func bodyPlaces(out mut []diag.Diag, k expr.Pkg, decls Map[string, typeDecl], f 
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.VarSpec as vs:
 		match dense.Unpack(vs.Type) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			typePlace(out, k, decls, f, p, hide, t)
 		case option.None:
 		}
 		match dense.Unpack(vs.Value) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			bodyPlaces(out, k, decls, f, p, hide, v)
 		case option.None:
 		}
@@ -1311,7 +1311,7 @@ func RefusedLets(s store.Store, k expr.Pkg) []dense.ID[store.PNode] {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
 				match decls.Get(textOf(p, td.Name)) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					any = any || t.Generic || t.SelfSites != 0
 				case option.None:
 				}
@@ -1336,7 +1336,7 @@ func RefusedLets(s store.Store, k expr.Pkg) []dense.ID[store.PNode] {
 			case syntax.FuncDecl as fd:
 				let hide = names(brackets(p, fd.TypeParams))
 				match dense.Unpack(fd.Body) {
-				case option.Some{Value: b}:
+				case option.Some{b}:
 					refusedLets(&out, k, decls, f, p, hide, b)
 				case option.None:
 				}
@@ -1371,7 +1371,7 @@ func refusedLets(out mut []dense.ID[store.PNode], k expr.Pkg, decls Map[string, 
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.VarSpec as vs:
 		match dense.Unpack(vs.Type) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			let mut ds = []diag.Diag{}
 			typePlace(&ds, k, decls, f, p, hide, t)
 			if ds.Len() > 0 {

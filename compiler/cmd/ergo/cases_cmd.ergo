@@ -230,7 +230,7 @@ law VerifyCasesJudgesStdoutStderrAndStatus(seed int) {
 	results = results.Put(exec.Key(exec.New(scratchBin, []string{"badout"})), exec.Result{Status: 0, Stdout: "got\n", Stderr: ""})
 	results = results.Put(exec.Key(exec.New(scratchBin, []string{"baderr"})), exec.Result{Status: 0, Stdout: "hello\n", Stderr: "got err\n"})
 	results = results.Put(exec.Key(exec.New(scratchBin, []string{"badstatus"})), exec.Result{Status: 3, Stdout: "hello\n", Stderr: ""})
-	let script = exec.Script{Results: results}
+	let script = exec.Script{results}
 
 	let recFlags = io.NewRecorder()
 	let codeMissing = with context {

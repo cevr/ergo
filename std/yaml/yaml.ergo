@@ -535,7 +535,7 @@ law SpecFormsRead() {
 	case _:
 		return false
 	}
-	ok && tagged == shut{Reason: "r"}
+	ok && tagged == shut{"r"}
 }
 
 let refusals = []form{

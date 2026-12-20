@@ -43,10 +43,10 @@ func Wrapped(argv []string, b queue.Bounds) []string {
 // Run runs argv in dir under bounds in a slot of bounds.Slots.
 func Run(r SlotRunner, dir string, argv []string, bounds queue.Bounds) queue.RunResult fails queue.GitFailed {
 	if argv.Len() == 0 {
-		return queue.GitFailed{Reason: "no program to run"}
+		return queue.GitFailed{"no program to run"}
 	}
 	if bounds.Slots.Len() == 0 {
-		return queue.GitFailed{Reason: "no slot to run in: the bounds name no slot"}
+		return queue.GitFailed{"no slot to run in: the bounds name no slot"}
 	}
 	let slot = try admitted(r, bounds.Slots)
 	let w = Wrapped(argv, bounds)
@@ -54,13 +54,13 @@ func Run(r SlotRunner, dir string, argv []string, bounds queue.Bounds) queue.Run
 	let p = r.programs.Start(c, exec.Streams{Stdout: exec.ToFile{Path: bounds.LogPath, Append: false}, Stderr: exec.ToStdout}) catch {
 	case exec.NotFound as n:
 		r.lock.Release(slot.Token)
-		return queue.GitFailed{Reason: "no program " + n.Name}
+		return queue.GitFailed{"no program " + n.Name}
 	case exec.Denied as d:
 		r.lock.Release(slot.Token)
-		return queue.GitFailed{Reason: "may not run " + d.Name}
+		return queue.GitFailed{"may not run " + d.Name}
 	case exec.Failed as f:
 		r.lock.Release(slot.Token)
-		return queue.GitFailed{Reason: f.Name + ": " + f.Reason}
+		return queue.GitFailed{f.Name + ": " + f.Reason}
 	}
 	let (status, timedOut) = ended(r, p, bounds.Deadline)
 	r.lock.Release(slot.Token)
@@ -88,13 +88,13 @@ func admitted(r SlotRunner, slots []int) Admitted fails queue.GitFailed {
 	for {
 		let text = r.files.ReadFile(LoadAvgPath) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
-			return queue.GitFailed{Reason: LoadAvgPath + " cannot be read"}
+			return queue.GitFailed{LoadAvgPath + " cannot be read"}
 		}
 		let load = match LoadOf(text) {
 		case option.Some[int] as n:
 			n.Value
 		case option.None:
-			return queue.GitFailed{Reason: LoadAvgPath + " holds no load: " + text}
+			return queue.GitFailed{LoadAvgPath + " holds no load: " + text}
 		}
 		let gate = r.files.ReadFile(r.gate) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:

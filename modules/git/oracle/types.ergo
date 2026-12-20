@@ -39,7 +39,7 @@ type Symlinks {
 type HostSymlinks { host fs.Host } implements Symlinks
 
 // NewHostSymlinks wraps h as a Symlinks provider.
-func NewHostSymlinks(h fs.Host) HostSymlinks { HostSymlinks{host: h} }
+func NewHostSymlinks(h fs.Host) HostSymlinks { HostSymlinks{h} }
 
 // CreateSymlink creates a symbolic link at path pointing to target.
 func CreateSymlink(s HostSymlinks, target string, path string) fails fs.NotFound | fs.Denied | fs.Failed {

@@ -83,11 +83,11 @@ func sessionModesOf(opts ScreenOptions) []ScreenMode {
 	match opts.Mouse {
 	case MouseOff:
 	case MousePress:
-		modes = modes.Append(SgrMouse{Level: MousePress})
+		modes = modes.Append(SgrMouse{MousePress})
 	case MouseDrag:
-		modes = modes.Append(SgrMouse{Level: MouseDrag})
+		modes = modes.Append(SgrMouse{MouseDrag})
 	case MouseMotion:
-		modes = modes.Append(SgrMouse{Level: MouseMotion})
+		modes = modes.Append(SgrMouse{MouseMotion})
 	}
 	if opts.Focus {
 		modes = modes.Append(FocusReports)

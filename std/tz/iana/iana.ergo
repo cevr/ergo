@@ -25,11 +25,11 @@ func New() Zones { Zones }
 func Load(_ Zones, name string) tz.Zone fails tz.UnknownZone {
 	let data = TZif(name)
 	if data.Len() == 0 {
-		return tz.UnknownZone{Name: name}
+		return tz.UnknownZone{name}
 	}
 	tz.FromTZif(name, data) catch {
 	case tz.BadData:
-		fail tz.UnknownZone{Name: name}
+		fail tz.UnknownZone{name}
 	}
 }
 

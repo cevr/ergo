@@ -32,11 +32,11 @@ law SearchAgreesWithReferences(seed int, text string) {
 	let head = syntax.Literal("aa")
 	for pattern in []syntax.Node{
 		p, literal,
-		syntax.Cat{Parts: []syntax.Node{head, p}},
-		syntax.Alt{Left: syntax.Cat{Parts: []syntax.Node{head, p}}, Right: syntax.Cat{Parts: []syntax.Node{syntax.Literal("ab"), p}}},
-		syntax.Quest{Of: literal},
-		syntax.Plus{Of: literal},
-		syntax.Cat{Parts: []syntax.Node{syntax.Quest{Of: head}, p}},
+		syntax.Cat{[]syntax.Node{head, p}},
+		syntax.Alt{Left: syntax.Cat{[]syntax.Node{head, p}}, Right: syntax.Cat{[]syntax.Node{syntax.Literal("ab"), p}}},
+		syntax.Quest{literal},
+		syntax.Plus{literal},
+		syntax.Cat{[]syntax.Node{syntax.Quest{head}, p}},
 	} {
 		let fast = NewSearchCompiled(pattern)
 		let original = NewCompiled(syntax.Search(pattern))
@@ -64,7 +64,7 @@ law SearchAgreesWithReferences(seed int, text string) {
 // overlapping starts of a+b must share their live NFA configurations.
 law SearchTransitionsAreLinear(seed int) {
 	let n = 1 + int(bits.Unsigned64(int64(seed))%40)
-	let p = syntax.Cat{Parts: []syntax.Node{syntax.Plus{Of: syntax.Literal("a")}, syntax.Literal("b")}}
+	let p = syntax.Cat{[]syntax.Node{syntax.Plus{syntax.Literal("a")}, syntax.Literal("b")}}
 	let c = NewSearchCompiled(p)
 	let text = strings.Repeat("a", n)
 	let reference = c.Measure(text)
@@ -80,8 +80,8 @@ law SearchTransitionsAreLinear(seed int) {
 law WorkspaceAgreesWithReferences(seed int, text string) {
 	let p = syntax.Sample(seed)
 	for pattern in []syntax.Node{
-		p, syntax.Star{Of: p}, syntax.Plus{Of: p},
-		syntax.Cat{Parts: []syntax.Node{syntax.Literal("a"), p}},
+		p, syntax.Star{p}, syntax.Plus{p},
+		syntax.Cat{[]syntax.Node{syntax.Literal("a"), p}},
 		syntax.Alt{Left: p, Right: syntax.Literal("ab")},
 	} {
 		let search = NewSearchCompiled(pattern)

@@ -12,17 +12,17 @@ type Solver {} implements board.Solver
 // digits.
 func Solve(_ Solver, puzzle board.Grid) board.Grid fails board.Unsolvable {
 	if !board.Consistent(puzzle) {
-		return board.Unsolvable{Givens: puzzle.Filled()}
+		return board.Unsolvable{puzzle.Filled()}
 	}
 	let mut cells = puzzle.Cells()
 	if !fill(&cells, 0) {
-		return board.Unsolvable{Givens: puzzle.Filled()}
+		return board.Unsolvable{puzzle.Filled()}
 	}
 	board.OfCells(cells) catch {
 	case board.BadLength:
-		return board.Unsolvable{Givens: puzzle.Filled()}
+		return board.Unsolvable{puzzle.Filled()}
 	case board.BadCell:
-		return board.Unsolvable{Givens: puzzle.Filled()}
+		return board.Unsolvable{puzzle.Filled()}
 	}
 }
 

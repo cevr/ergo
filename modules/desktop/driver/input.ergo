@@ -36,7 +36,7 @@ func Feed[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], inpu
 		}
 		if back {
 			try nowhere(d)
-			d.pressed = option.Some{Value: d.root}
+			d.pressed = option.Some{d.root}
 			if ui.SessionFocus(&d.session) != option.None {
 				ui.FocusSession(&d.session, option.None)
 			}
@@ -46,9 +46,9 @@ func Feed[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], inpu
 		}
 		match hit {
 		case option.Some[spot[E]] as s:
-			d.pressed = option.Some{Value: s.Value.id}
-			if focusable(s.Value.node) && ui.SessionFocus(&d.session) != (option.Some{Value: s.Value.id}) {
-				ui.FocusSession(&d.session, option.Some{Value: s.Value.id})
+			d.pressed = option.Some{s.Value.id}
+			if focusable(s.Value.node) && ui.SessionFocus(&d.session) != (option.Some{s.Value.id}) {
+				ui.FocusSession(&d.session, option.Some{s.Value.id})
 				paint(d)
 			}
 			try pointed(d, s.Value, ui.Down, x, y)
@@ -70,7 +70,7 @@ func Feed[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], inpu
 			case option.Some[spot[E]] as s:
 				try pointed(d, s.Value, ui.Up, x, y)
 				if pressable(s.Value.node) && inside(s.Value, x, y) {
-					try step(d, ui.Press[E]{Id: pr.Value})
+					try step(d, ui.Press[E]{pr.Value})
 				}
 				paint(d)
 			case option.None:
@@ -123,7 +123,7 @@ func Feed[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], inpu
 	case FrameDue as f:
 		d.now = f.At
 		try touchFrame(d, duration(f.At))
-		try step(d, ui.Tick{At: duration(f.At)})
+		try step(d, ui.Tick{duration(f.At)})
 		trackFrame(d)
 	case Woken:
 	}
@@ -149,9 +149,9 @@ func scroll[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], x 
 		if inside(s, x, y) {
 			match s.node {
 			case ui.ScrollNode, ui.RowsNode:
-				target = option.Some{Value: s}
+				target = option.Some{s}
 			case ui.AreaNode:
-				area = option.Some{Value: s}
+				area = option.Some{s}
 			case _:
 			}
 		}
@@ -179,7 +179,7 @@ func scroll[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], x 
 // key handles a key press.
 func key[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], k ui.KeyPress) fails actor.Stopped | ui.BadPatch {
 	if k.Name == "Tab" {
-		try step(d, ui.KeyDown{Press: k})
+		try step(d, ui.KeyDown{k})
 		paint(d)
 		return
 	}
@@ -198,14 +198,14 @@ func key[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], k ui.
 			}
 		case _:
 			if pressable(s.Value.node) && (k.Name == "Enter" || k.Name == " ") {
-				try step(d, ui.Press[E]{Id: s.Value.id})
+				try step(d, ui.Press[E]{s.Value.id})
 				return
 			}
 		}
 	case option.None:
 	}
 	let was = ui.SessionFocus(&d.session)
-	try step(d, ui.KeyDown{Press: k})
+	try step(d, ui.KeyDown{k})
 	if ui.SessionFocus(&d.session) != was {
 		paint(d)
 	}
@@ -244,7 +244,7 @@ func focused[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) option.Optio
 func spotOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) option.Option[spot[E]] {
 	for s in d.spots {
 		if s.id == id {
-			return option.Some{Value: s}
+			return option.Some{s}
 		}
 	}
 	option.None
@@ -258,7 +258,7 @@ func holder[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) option.Option
 		case option.Some[spot[E]] as s:
 			match s.Value.node {
 			case ui.AreaNode:
-				return option.Some{Value: s.Value}
+				return option.Some{s.Value}
 			case _:
 			}
 		case option.None:
@@ -277,7 +277,7 @@ func hitAt[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x float32, y f
 		case ui.ScrollNode, ui.RowsNode:
 		case _:
 			if inside(s, x, y) {
-				hit = option.Some{Value: s}
+				hit = option.Some{s}
 			}
 		}
 	}
@@ -433,7 +433,7 @@ func reachAt[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x float32, y
 	}
 	match ui.Reach(ts, float64(x), float64(y), ui.ReachMargin) {
 	case option.Some[int] as i:
-		option.Some{Value: ss[i.Value]}
+		option.Some{ss[i.Value]}
 	case option.None:
 		option.None
 	}
@@ -455,7 +455,7 @@ func scrollsAt[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x float32,
 		match s.node {
 		case ui.ScrollNode, ui.RowsNode:
 			if inside(s, x, y) {
-				out = option.Some{Value: s}
+				out = option.Some{s}
 			}
 		case _:
 		}
@@ -480,7 +480,7 @@ func touched[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], k
 			match s.Value.node {
 			case ui.AreaNode:
 				d.finger = option.None
-				d.pressed = option.Some{Value: s.Value.id}
+				d.pressed = option.Some{s.Value.id}
 				try fingerPointed(d, s.Value, ui.Down, x, y)
 				paint(d)
 				return
@@ -502,14 +502,14 @@ func touched[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], k
 		case option.None:
 		}
 		let (n, _) = ui.TouchStep(t, ui.FingerDown{Id: TheFinger.Id, X: fx, Y: fy, At: at}, d.look)
-		d.finger = option.Some{Value: fingered[E]{touch: n, scrolls: match under {
+		d.finger = option.Some{fingered[E]{touch: n, scrolls: match under {
 		case option.Some[spot[E]] as s:
-			option.Some{Value: s.Value.id}
+			option.Some{s.Value.id}
 		case option.None:
 			option.None
 		}, target: match target {
 		case option.Some[spot[E]] as s:
-			option.Some{Value: s.Value.id}
+			option.Some{s.Value.id}
 		case option.None:
 			option.None
 		}}}
@@ -560,10 +560,10 @@ func touched[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], k
 						false
 					}
 					if tapped && pressable(sp.Value.node) {
-						if focusable(sp.Value.node) && ui.SessionFocus(&d.session) != (option.Some{Value: id.Value}) {
-							ui.FocusSession(&d.session, option.Some{Value: id.Value})
+						if focusable(sp.Value.node) && ui.SessionFocus(&d.session) != (option.Some{id.Value}) {
+							ui.FocusSession(&d.session, option.Some{id.Value})
 						}
-						try step(d, ui.Press[E]{Id: id.Value})
+						try step(d, ui.Press[E]{id.Value})
 					}
 					paint(d)
 				case option.None:
@@ -598,7 +598,7 @@ func fingerTo[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], 
 	case _:
 		false
 	}
-	d.finger = if rested { option.None } else { option.Some{Value: f} }
+	d.finger = if rested { option.None } else { option.Some{f} }
 	d.w.Frames(d.frames || fingerMoving(d))
 	match f.scrolls {
 	case option.Some[ui.Id[E]] as id:
@@ -618,7 +618,7 @@ func touchFrame[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F]
 	match d.finger {
 	case option.Some[fingered[E]] as f:
 		if ui.TouchMoving(f.Value.touch) {
-			let (n, _) = ui.TouchStep(f.Value.touch, ui.TouchFrame{At: at}, d.look)
+			let (n, _) = ui.TouchStep(f.Value.touch, ui.TouchFrame{at}, d.look)
 			try fingerTo(d, fingered[E]{touch: n, scrolls: f.Value.scrolls, target: option.None})
 		}
 	case option.None:
@@ -649,7 +649,7 @@ func FingerScroll[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, 
 		try fingerStep(d, 200, 1, x, from-dy)
 		try fingerStep(d, 0, 2, x, from-dy)
 	case option.None:
-		return ui.NoNode{Label: label}
+		return ui.NoNode{label}
 	}
 }
 
@@ -665,7 +665,7 @@ func FingerTap[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F],
 		try fingerStep(d, 1000, 0, x, y)
 		try fingerStep(d, 50, 2, x, y)
 	case option.None:
-		return ui.NoNode{Label: label}
+		return ui.NoNode{label}
 	}
 }
 
@@ -699,8 +699,8 @@ func findIn[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], 
 	for k in kidsOf(d, id) {
 		match d.nodes.Get(k) {
 		case option.Some[held[E]] as h:
-			if labelOf(h.Value.node) == (option.Some{Value: label}) {
-				return option.Some{Value: k}
+			if labelOf(h.Value.node) == (option.Some{label}) {
+				return option.Some{k}
 			}
 		case option.None:
 		}
@@ -717,7 +717,7 @@ func findIn[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], 
 func found[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], label string) ui.Id[E] fails ui.NoNode | ui.Ambiguous {
 	let ids = labelsIn[E](d.nodes, d.root, label, []ui.Id[E]{})
 	if ids.Len() == 0 {
-		return ui.NoNode{Label: label}
+		return ui.NoNode{label}
 	}
 	if ids.Len() > 1 {
 		return ui.Ambiguous{At: "label \"\(label)\"", Count: ids.Len()}
@@ -737,7 +737,7 @@ func labelsIn[E](nodes Map[ui.Id[E], held[E]], id ui.Id[E], label string, acc []
 		for k in h.Value.kids {
 			match nodes.Get(k) {
 			case option.Some[held[E]] as c:
-				if labelOf(c.Value.node) == (option.Some{Value: label}) {
+				if labelOf(c.Value.node) == (option.Some{label}) {
 					out = out.Append(k)
 					continue
 				}
@@ -784,7 +784,7 @@ func LaidOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], label string)
 	case option.Some[ui.Id[E]] as id:
 		match d.lids.Get(id.Value) {
 		case option.Some[layout.Id] as l:
-			option.Some{Value: boxOf(&d.tree, l.Value)}
+			option.Some{boxOf(&d.tree, l.Value)}
 		case option.None:
 			option.None
 		}
@@ -820,7 +820,7 @@ func scriptBoxAt[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F
 	case option.Some[layout.Box] as b:
 		b.Value
 	case option.None:
-		ui.NoNode{Label: label}
+		ui.NoNode{label}
 	}
 }
 
@@ -922,7 +922,7 @@ func Play[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], scri
 					try scriptFeed(d, Scroll{X: float64(b.X + b.W/2), Y: float64(b.Y + b.H/2), DX: 0, DY: float64(dy)})
 				}
 			case option.None:
-				return ui.NoNode{Label: x.Label}
+				return ui.NoNode{x.Label}
 			}
 		case ui.SettleAll:
 			try Settle(d)
@@ -954,10 +954,10 @@ func Play[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], scri
 		case ui.NavigateTo as x:
 			let u = ui.ParseURL(x.Href)
 			ui.Push(d.history, u)
-			try step(d, ui.URLChanged{URL: u})
+			try step(d, ui.URLChanged{u})
 		case ui.GoBack:
 			if ui.Back(d.history) {
-				try step(d, ui.URLChanged{URL: ui.Current(d.history)})
+				try step(d, ui.URLChanged{ui.Current(d.history)})
 			}
 		}
 	}
@@ -967,7 +967,7 @@ func Play[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], scri
 func scriptLocated[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], loc ui.Locator) ui.Id[E] fails ui.NoNode | ui.Ambiguous {
 	let ids = ui.LocateIn(&d.mirror, loc)
 	if ids.Len() == 0 {
-		return ui.NoNode{Label: "a locator"}
+		return ui.NoNode{"a locator"}
 	}
 	if ids.Len() > 1 {
 		return ui.Ambiguous{At: "a locator", Count: ids.Len()}

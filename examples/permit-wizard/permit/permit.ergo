@@ -17,7 +17,7 @@ type Allowance = Ranger{} | Winter{}
 law CodesIgnoreCaseAndSpace(a Allowance, pad int where 0 <= pad && pad <= 3, lower bool) {
 	let spaces = strings.Repeat(" ", pad)
 	let typed = if lower { strings.ToLower(Code(a)) } else { Code(a) }
-	ParseCode(spaces+typed+spaces) == option.Some[Allowance]{Value: a} && ParseCode(Code(a)+"X") == option.None
+	ParseCode(spaces+typed+spaces) == option.Some[Allowance]{a} && ParseCode(Code(a)+"X") == option.None
 }
 
 // Code is the code that grants a.
@@ -46,7 +46,7 @@ func ParseCode(text string) option.Option[Allowance] {
 	let code = strings.ToUpper(strings.TrimSpace(text))
 	for a in []Allowance{Ranger, Winter} {
 		if Code(a) == code {
-			return option.Some[Allowance]{Value: a}
+			return option.Some[Allowance]{a}
 		}
 	}
 	option.None
@@ -110,7 +110,7 @@ law FilingTakesASecond(ms int where 0 <= ms && ms <= 2000) {
 
 // filedAt is the stage at the time end of a day trip filed at 0.
 func filedAt(end duration) Stage needs time.Clock | time.Scheduler {
-	let filing = []Signal{Chose{Overnight: false}, Continue, Led{On: true}, Continue, Agreed{On: true}, File}
+	let filing = []Signal{Chose{false}, Continue, Led{true}, Continue, Agreed{true}, File}
 	let mut trace = []machines.Timed[Signal]{}
 	for sig in filing {
 		trace = trace.Append(machines.Timed[Signal]{At: 0s, Signal: sig})
@@ -133,7 +133,7 @@ type Signal = Continue{} | Back{} | Cancel{} | File{} | StartOver{} | Filed{} | 
 law CancelFromEveryOpenStep(s Stage) {
 	match Step(s, Cancel) {
 	case machines.Enter[Stage] as e:
-		Open(s) && e.Next == Cancelled{Overnight: Overnight(s)}
+		Open(s) && e.Next == Cancelled{Overnight(s)}
 	case machines.Ignore:
 		!Open(s)
 	case machines.Stay[Stage], machines.Reject:
@@ -142,7 +142,7 @@ law CancelFromEveryOpenStep(s Stage) {
 }
 
 // Start is a new permit: an overnight trip, being planned.
-let Start = Plan{Overnight: true}
+let Start = Plan{true}
 
 // FilingTakes is how long the filing office takes to answer.
 let FilingTakes = 1s
@@ -186,7 +186,7 @@ func IDFor(overnight bool) string {
 func granted(p Pass) option.Option[Allowance] {
 	match p {
 	case Granted as g:
-		option.Some[Allowance]{Value: g.Allowance}
+		option.Some[Allowance]{g.Allowance}
 	case NoCode, Refused:
 		option.None
 	}
@@ -200,25 +200,25 @@ func granted(p Pass) option.Option[Allowance] {
 func Step(s Stage, sig Signal) machines.Decision[Stage, core.Never] {
 	match (s, sig) {
 	case (Plan, Chose as c):
-		machines.Stay[Stage]{Next: Plan{Overnight: c.Overnight}}
+		machines.Stay[Stage]{Next: Plan{c.Overnight}}
 	case (Plan as p, Continue):
 		if p.Overnight {
-			return machines.Enter[Stage]{Next: Supplies{Overnight: p.Overnight}}
+			return machines.Enter[Stage]{Next: Supplies{p.Overnight}}
 		}
 		machines.Enter[Stage]{Next: Permit{Leader: false, Overnight: p.Overnight}}
 	case (Supplies as p, Continue):
 		machines.Enter[Stage]{Next: Permit{Leader: false, Overnight: p.Overnight}}
 	case (Supplies as p, Back):
-		machines.Enter[Stage]{Next: Plan{Overnight: p.Overnight}}
+		machines.Enter[Stage]{Next: Plan{p.Overnight}}
 	case (Permit as p, Led as l):
 		machines.Stay[Stage]{Next: Permit{..p, Leader: l.On}}
 	case (Permit as p, Continue):
 		machines.Enter[Stage]{Next: Review{Leader: p.Leader, Overnight: p.Overnight, Agreed: false, Pass: NoCode}}
 	case (Permit as p, Back):
 		if p.Overnight {
-			return machines.Enter[Stage]{Next: Supplies{Overnight: p.Overnight}}
+			return machines.Enter[Stage]{Next: Supplies{p.Overnight}}
 		}
-		machines.Enter[Stage]{Next: Plan{Overnight: p.Overnight}}
+		machines.Enter[Stage]{Next: Plan{p.Overnight}}
 	case (Review as r, Led as l):
 		machines.Stay[Stage]{Next: Review{..r, Leader: l.On}}
 	case (Review as r, Agreed as a):
@@ -231,7 +231,7 @@ func Step(s Stage, sig Signal) machines.Decision[Stage, core.Never] {
 			machines.Stay[Stage]{Next: r}
 		}
 	case (Review as r, Applied as a):
-		machines.Stay[Stage]{Next: Review{..r, Pass: Granted{Allowance: a.Allowance}}}
+		machines.Stay[Stage]{Next: Review{..r, Pass: Granted{a.Allowance}}}
 	case (Review as r, Unknown):
 		machines.Stay[Stage]{Next: Review{..r, Pass: Refused}}
 	case (Review as r, File):
@@ -244,9 +244,9 @@ func Step(s Stage, sig Signal) machines.Decision[Stage, core.Never] {
 	case (Filing as f, Filed):
 		machines.Enter[Stage]{Next: Confirmed{Overnight: f.Overnight, Allowance: f.Allowance, ID: IDFor(f.Overnight)}}
 	case (Plan, Cancel), (Supplies, Cancel), (Permit, Cancel), (Review, Cancel):
-		machines.Enter[Stage]{Next: Cancelled{Overnight: Overnight(s)}}
+		machines.Enter[Stage]{Next: Cancelled{Overnight(s)}}
 	case (Confirmed, StartOver), (Cancelled, StartOver):
-		machines.Enter[Stage]{Next: Plan{Overnight: Overnight(s)}}
+		machines.Enter[Stage]{Next: Plan{Overnight(s)}}
 	case (Plan, _), (Supplies, _), (Permit, _), (Review, _), (Filing, _), (Confirmed, _), (Cancelled, _):
 		machines.Ignore
 	}
@@ -257,7 +257,7 @@ func Step(s Stage, sig Signal) machines.Decision[Stage, core.Never] {
 func Timer(s Stage) option.Option[machines.Timeout[Signal]] {
 	match s {
 	case Filing:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: FilingTakes, Signal: Filed}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: FilingTakes, Signal: Filed}}
 	case Plan, Supplies, Permit, Review, Confirmed, Cancelled:
 		option.None
 	}

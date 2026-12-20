@@ -69,9 +69,9 @@ func stateOf(s lockSession) modelState {
 }
 
 func rejectObs(s lockSession) explore.Observed[modelState, LockPhase, core.Never] {
-	explore.StepResult[modelState, LockPhase, core.Never]{Step: explore.StepObs[modelState, LockPhase, core.Never]{
+	explore.StepResult[modelState, LockPhase, core.Never]{explore.StepObs[modelState, LockPhase, core.Never]{
 		Kind:     explore.DisReject,
-		State:    option.Some[modelState]{Value: stateOf(s)},
+		State:    option.Some[modelState]{stateOf(s)},
 		Outputs:  []LockPhase{},
 		Error:    option.None,
 		Terminal: false,
@@ -79,9 +79,9 @@ func rejectObs(s lockSession) explore.Observed[modelState, LockPhase, core.Never
 }
 
 func emitObs(v modelState) explore.Observed[modelState, LockPhase, core.Never] {
-	explore.StepResult[modelState, LockPhase, core.Never]{Step: explore.StepObs[modelState, LockPhase, core.Never]{
+	explore.StepResult[modelState, LockPhase, core.Never]{explore.StepObs[modelState, LockPhase, core.Never]{
 		Kind:     explore.DisEmit,
-		State:    option.Some[modelState]{Value: v},
+		State:    option.Some[modelState]{v},
 		Outputs:  []LockPhase{v.Phase},
 		Error:    option.None,
 		Terminal: false,
@@ -89,7 +89,7 @@ func emitObs(v modelState) explore.Observed[modelState, LockPhase, core.Never] {
 }
 
 func Read(s lockSession) explore.Observed[modelState, LockPhase, core.Never] fails pathDriveErr {
-	explore.InitialRead[modelState]{State: stateOf(s)}
+	explore.InitialRead[modelState]{stateOf(s)}
 }
 
 func Apply(s lockSession, c pathCmd) explore.Observed[modelState, LockPhase, core.Never] fails pathDriveErr {
@@ -103,7 +103,7 @@ func Apply(s lockSession, c pathCmd) explore.Observed[modelState, LockPhase, cor
 			case LockHeld | PathInvalid:
 				return rejectObs(s)
 			}
-			s.lock.Set(option.Some[LockFile]{Value: l})
+			s.lock.Set(option.Some[LockFile]{l})
 			s.mode.Set(Durable)
 			s.staged.Set("")
 			emitObs(stateOf(s))
@@ -115,7 +115,7 @@ func Apply(s lockSession, c pathCmd) explore.Observed[modelState, LockPhase, cor
 			case LockHeld | PathInvalid:
 				return rejectObs(s)
 			}
-			s.lock.Set(option.Some[LockFile]{Value: l})
+			s.lock.Set(option.Some[LockFile]{l})
 			s.mode.Set(Atomic)
 			s.staged.Set("")
 			emitObs(stateOf(s))
@@ -129,7 +129,7 @@ func Apply(s lockSession, c pathCmd) explore.Observed[modelState, LockPhase, cor
 				case NotHeld | AlreadyPublished | PathInvalid:
 					return rejectObs(s)
 				}
-				s.lock.Set(option.Some[LockFile]{Value: l})
+				s.lock.Set(option.Some[LockFile]{l})
 				s.staged.Set("new-oid")
 				emitObs(stateOf(s))
 			}
@@ -143,7 +143,7 @@ func Apply(s lockSession, c pathCmd) explore.Observed[modelState, LockPhase, cor
 				case NotHeld | AlreadyPublished | SyncFailed:
 					return rejectObs(s)
 				}
-				s.lock.Set(option.Some[LockFile]{Value: l})
+				s.lock.Set(option.Some[LockFile]{l})
 				emitObs(stateOf(s))
 			}
 		case CmdCommit:
@@ -156,7 +156,7 @@ func Apply(s lockSession, c pathCmd) explore.Observed[modelState, LockPhase, cor
 				case NotHeld | AlreadyPublished | SyncFailed | PublishFailed | DirSyncUncertain:
 					return rejectObs(s)
 				}
-				s.lock.Set(option.Some[LockFile]{Value: l})
+				s.lock.Set(option.Some[LockFile]{l})
 				s.staged.Set("")
 				emitObs(stateOf(s))
 			}
@@ -170,7 +170,7 @@ func Apply(s lockSession, c pathCmd) explore.Observed[modelState, LockPhase, cor
 				}
 				let mut l = cur.Value
 				l.Abort()
-				s.lock.Set(option.Some[LockFile]{Value: l})
+				s.lock.Set(option.Some[LockFile]{l})
 				s.staged.Set("")
 				emitObs(stateOf(s))
 			}
@@ -235,7 +235,7 @@ func lockPathModel() explore.PathModel[modelState, pathCmd, modelState, LockPhas
 test LockProtocolPathsAgree {
 	let res = explore.CheckPathsWithSink(
 		lockPathModel(),
-		explore.ToDepth{Depth: 3},
+		explore.ToDepth{3},
 		explore.PathBounds{MaxStates: 128, MaxEdges: 512, MaxPaths: 512, MaxSteps: 2048, MaxWork: 16384, MaxBytes: 131072},
 		func(start modelState) explore.PathSession[pathCmd, explore.Observed[modelState, LockPhase, core.Never], pathDriveErr] fails pathOpenErr {
 			let m = NewMemory(Map[string, string]{}.Put(pathTarget(), start.Committed))
@@ -302,7 +302,7 @@ test CrashAtEveryEdgePreservesInvariant {
 	with context { LockOps: memOk } {
 		try CommitBytes(target, "new-oid\n", Durable)
 	}
-	assert memOk.ReadTarget(target) == option.Some[string]{Value: "new-oid\n"}
+	assert memOk.ReadTarget(target) == option.Some[string]{"new-oid\n"}
 	assert !memOk.LockExists(lockPath)
 	let okEvents = Events(memOk)
 	assert hasSyncBeforeRename(okEvents)
@@ -319,7 +319,7 @@ test CrashAtEveryEdgePreservesInvariant {
 		}
 	}
 	assert sawCreateErr
-	assert memCreate.ReadTarget(target) == option.Some[string]{Value: "old-oid\n"}
+	assert memCreate.ReadTarget(target) == option.Some[string]{"old-oid\n"}
 	assert !memCreate.LockExists(lockPath)
 
 	let memWrite = NewMemoryWithFault(init, EdgeWrite)
@@ -333,7 +333,7 @@ test CrashAtEveryEdgePreservesInvariant {
 		}
 	}
 	assert sawWriteErr
-	assert memWrite.ReadTarget(target) == option.Some[string]{Value: "old-oid\n"}
+	assert memWrite.ReadTarget(target) == option.Some[string]{"old-oid\n"}
 	assert !memWrite.LockExists(lockPath)
 
 	let memSync = NewMemoryWithFault(init, EdgeSyncFile)
@@ -347,7 +347,7 @@ test CrashAtEveryEdgePreservesInvariant {
 		}
 	}
 	assert sawSyncErr
-	assert memSync.ReadTarget(target) == option.Some[string]{Value: "old-oid\n"}
+	assert memSync.ReadTarget(target) == option.Some[string]{"old-oid\n"}
 	assert !memSync.LockExists(lockPath)
 
 	let memRename = NewMemoryWithFault(init, EdgeRename)
@@ -361,7 +361,7 @@ test CrashAtEveryEdgePreservesInvariant {
 		}
 	}
 	assert sawRenameErr
-	assert memRename.ReadTarget(target) == option.Some[string]{Value: "old-oid\n"}
+	assert memRename.ReadTarget(target) == option.Some[string]{"old-oid\n"}
 	assert !memRename.LockExists(lockPath)
 
 	let memDirSync = NewMemoryWithFault(init, EdgeSyncDir)
@@ -375,7 +375,7 @@ test CrashAtEveryEdgePreservesInvariant {
 		}
 	}
 	assert sawUncertain
-	assert memDirSync.ReadTarget(target) == option.Some[string]{Value: "new-oid\n"}
+	assert memDirSync.ReadTarget(target) == option.Some[string]{"new-oid\n"}
 	assert !memDirSync.LockExists(lockPath)
 
 	let memRival = NewMemory(init)
@@ -395,7 +395,7 @@ test CrashAtEveryEdgePreservesInvariant {
 		assert memRival.LockExists(lockPath)
 		try winner.Commit()
 	}
-	assert memRival.ReadTarget(target) == option.Some[string]{Value: "winner-oid\n"}
+	assert memRival.ReadTarget(target) == option.Some[string]{"winner-oid\n"}
 	assert !memRival.LockExists(lockPath)
 }
 

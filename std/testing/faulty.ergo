@@ -48,7 +48,7 @@ func ChooseFault(count int) option.Option[int] needs gen.Draws {
 	if k == uint64(0) {
 		return option.None
 	}
-	option.Some[int]{Value: int(k - uint64(1))}
+	option.Some[int]{int(k - uint64(1))}
 }
 
 // Wrap runs one fault-injected operation call: draws pass-through or a
@@ -153,7 +153,7 @@ func Get(s memFaultStore, k string) int fails faultNotFound {
 	case option.Some[int] as v:
 		v.Value
 	case option.None:
-		faultNotFound{Key: k}
+		faultNotFound{k}
 	}
 }
 

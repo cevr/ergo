@@ -155,7 +155,7 @@ func Compare(base []Report, now Report) Comparison {
 	let mut row option.Option[Report] = option.None
 	for b in base {
 		if b.Pkg == now.Pkg {
-			row = option.Some{Value: b}
+			row = option.Some{b}
 		}
 	}
 	match row {

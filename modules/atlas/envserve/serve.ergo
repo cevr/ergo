@@ -18,12 +18,12 @@ type Mode = Serving{Root string} | Versioning{} | Usage{Message string}
 // ArgsOf is the Mode of args, the arguments after the program's name.
 func ArgsOf(args []string) Mode {
 	if args.Len() == 2 && args[0] == "serve" && args[1] != "" {
-		return Serving{Root: args[1]}
+		return Serving{args[1]}
 	}
 	if args.Len() == 1 && args[0] == "version" {
 		return Versioning
 	}
-	Usage{Message: "usage: atlas-env serve ROOT | atlas-env version"}
+	Usage{"usage: atlas-env serve ROOT | atlas-env version"}
 }
 
 // ServeLines answers each request frame of lines on standard output, one
@@ -45,7 +45,7 @@ law EveryLineIsAnsweredOnItsOwnLine(texts []string) {
 	}
 	let out = io.NewRecorder()
 	let files = fstest.NewMemory()
-	with context { io.Stdout: out, fs.Files: files, fs.Writes: files, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
+	with context { io.Stdout: out, fs.Files: files, fs.Writes: files, exec.Runner: exec.Script{Map[string, exec.Result]{}} } {
 		ServeLines(".", io.NewInput(strings.Join(lines, "\n")).Lines())
 	}
 	let written = strings.Split(out.Text(), "\n")

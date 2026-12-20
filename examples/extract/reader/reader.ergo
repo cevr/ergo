@@ -20,7 +20,7 @@ let instructions = "You read receipts. Amounts are in cents. Paid is a card with
 
 // Ask is the request for the receipt in document.
 func Ask(document string) llm.Request {
-	llm.Request{System: instructions, Messages: []llm.Message{llm.User{Text: document}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 1024}
+	llm.Request{System: instructions, Messages: []llm.Message{llm.User{document}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 1024}
 }
 
 let codec = json.Codec[receipt.Receipt]{MaxBytes: 1 << 16, MaxDepth: 16}
@@ -29,10 +29,10 @@ let codec = json.Codec[receipt.Receipt]{MaxBytes: 1 << 16, MaxDepth: 16}
 func Read(document string) Outcome needs llm.Model {
 	let got = llm.Ask(codec, jsonschema.Encode(receiptschema.Receipt()), Ask(document)) catch {
 	case llm.NoFit as n:
-		return Unfit{NoFit: n}
+		return Unfit{n}
 	case f:
 		let failure llm.Failure = f
-		return Failed{Failure: failure}
+		return Failed{failure}
 	}
 	Found{Receipt: got.Value, Fixes: got.Fixes}
 }
@@ -75,7 +75,7 @@ func onlyFences(fs []json.Fix) bool {
 // reading is Read of a document under a model that says text and stops
 // by stop.
 func reading(text string, stop llm.Stop) Outcome {
-	let m = memory.NewSequence([]memory.Reply{memory.Says{Deltas: []llm.Delta{llm.Text{Text: text}}, Stop: stop, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}})
+	let m = memory.NewSequence([]memory.Reply{memory.Says{Deltas: []llm.Delta{llm.Text{text}}, Stop: stop, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}})
 	with context { llm.Model: m } { Read("a receipt") }
 }
 

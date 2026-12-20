@@ -55,7 +55,7 @@ func Run[R](jobs []Job, z tz.Zone, until time.Time, fire func(f Firing) needs R)
 		}
 		let woke = MinuteOf(time.Clock.Now())
 		for j in jobs {
-			if cron.Next(j.When, z, cursor) == (option.Some[time.Time]{Value: due}) {
+			if cron.Next(j.When, z, cursor) == (option.Some[time.Time]{due}) {
 				fire(Firing{Job: j.Name, Due: due, Woke: woke})
 			}
 		}

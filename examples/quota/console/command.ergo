@@ -32,13 +32,13 @@ func Size(text string) int64 fails strconv.Malformed | strconv.OutOfRange {
 		(text, "")
 	}
 	if whole == "" || part.Len() > 2 || strings.HasPrefix(whole, "-") || strings.HasPrefix(whole, "+") || strings.HasPrefix(part, "-") || strings.HasPrefix(part, "+") {
-		return strconv.Malformed{Text: text}
+		return strconv.Malformed{text}
 	}
 	let w = try strconv.ParseInt(whole, 10, 64)
 	let p = if part == "" { int64(0) } else { try strconv.ParseInt(part, 10, 64) }
 	let hundredths = if part.Len() == 1 { p * 10 } else { p }
 	if w > 90000000000000000 {
-		return strconv.OutOfRange{Text: text}
+		return strconv.OutOfRange{text}
 	}
 	w*100 + hundredths
 }
@@ -72,7 +72,7 @@ func Parse(n int, line string) Command fails BadCommand {
 	case ("move", 5):
 		MoveCmd{Key: w[1], From: w[2], To: w[3], Size: try parseSize(n, w[4])}
 	case ("size", 2):
-		SizeCmd{ID: w[1]}
+		SizeCmd{w[1]}
 	case ("volumes", 1):
 		List
 	case _:

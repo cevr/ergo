@@ -29,13 +29,13 @@ let Keys = []string{"path", "addr", "status", "method"}
 func KeyNamed(name string) option.Option[Key] {
 	match name {
 	case "path":
-		option.Some[Key]{Value: ByPath}
+		option.Some[Key]{ByPath}
 	case "addr":
-		option.Some[Key]{Value: ByAddr}
+		option.Some[Key]{ByAddr}
 	case "status":
-		option.Some[Key]{Value: ByStatus}
+		option.Some[Key]{ByStatus}
 	case "method":
-		option.Some[Key]{Value: ByMethod}
+		option.Some[Key]{ByMethod}
 	case _:
 		option.None
 	}
@@ -167,7 +167,7 @@ func span(reqs []access.Request) option.Option[Span] {
 			last = r.At
 		}
 	}
-	option.Some{Value: Span{First: first, Last: last}}
+	option.Some{Span{First: first, Last: last}}
 }
 
 // inClassOrder is the counts of each class in m, in the order of

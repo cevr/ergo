@@ -40,7 +40,7 @@ func TintOf(t token.Theme, r token.Ref, dark bool) Tint {
 			TintOf(t, i.B, dark)
 		}, Space: m.Space}
 	case token.Rgba, token.Oklch:
-		Solid{S: s}
+		Solid{s}
 	}
 }
 
@@ -48,7 +48,7 @@ func TintOf(t token.Theme, r token.Ref, dark bool) Tint {
 // defaults.
 func Of(s look.Style, t token.Theme, dark bool) Paint {
 	let ink = TintOf(t, token.Ink, dark)
-	let mut p = Paint{Fill: Clear, Ink: ink, Edge: ink, Top: 0, Right: 0, Bottom: 0, Left: 0, TL: Px{N: 0}, TR: Px{N: 0}, BR: Px{N: 0}, BL: Px{N: 0}, Lift: Flat, Opacity: 100}
+	let mut p = Paint{Fill: Clear, Ink: ink, Edge: ink, Top: 0, Right: 0, Bottom: 0, Left: 0, TL: Px{0}, TR: Px{0}, BR: Px{0}, BL: Px{0}, Lift: Flat, Opacity: 100}
 	let mut edgeSet = false
 	for d in look.Decls(s) {
 		match d {
@@ -80,7 +80,7 @@ func Of(s look.Style, t token.Theme, dark bool) Paint {
 			case look.Ring as r:
 				Ring{Px: r.Px, Color: TintOf(t, r.Color, dark)}
 			case look.Surface as l:
-				Layers{Of: token.Shadows(l.L)}
+				Layers{token.Shadows(l.L)}
 			}
 		case look.Opacity as x:
 			p.Opacity = x.Pct
@@ -119,7 +119,7 @@ func cornerOf(c look.Corner) Corner {
 	case _:
 		return Pill
 	}
-	Px{N: n}
+	Px{n}
 }
 
 // Decl is one painted property and its CSS value.
@@ -330,7 +330,7 @@ func liftCSS(l Lift) string {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			b.WriteString("0 \(s.Y)px \(s.Blur)px \(s.Spread)px \(token.Print(token.Rgba{V: s.Color}))")
+			b.WriteString("0 \(s.Y)px \(s.Blur)px \(s.Spread)px \(token.Print(token.Rgba{s.Color}))")
 		}
 		b.String()
 	}

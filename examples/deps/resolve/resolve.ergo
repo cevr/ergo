@@ -87,7 +87,7 @@ func Resolve(root []Requirement) Plan fails NoVersion | NoPlan | TooHard | Circu
 func solve(s mut search, root []Requirement, pins Map[string, semver.Version]) option.Option[Map[string, semver.Version]] fails TooHard | UnknownPackage | UnknownVersion needs Index {
 	s.steps = s.steps + 1
 	if s.steps > MaxSteps {
-		return TooHard{Steps: MaxSteps}
+		return TooHard{MaxSteps}
 	}
 	let wants = try gather(root, pins)
 	let names = slices.Sorted(maps.Keys(wants))
@@ -123,7 +123,7 @@ func solve(s mut search, root []Requirement, pins Map[string, semver.Version]) o
 			return option.None
 		}
 	}
-	option.Some[Map[string, semver.Version]]{Value: pins}
+	option.Some[Map[string, semver.Version]]{pins}
 }
 
 // note keeps the clash of name and wants, when it is the first and no
@@ -139,7 +139,7 @@ func note(s mut search, name string, wants []Want) fails UnknownPackage needs In
 			return
 		}
 	}
-	s.clash = option.Some[Clash]{Value: Clash{Name: name, Wants: wants}}
+	s.clash = option.Some[Clash]{Clash{Name: name, Wants: wants}}
 }
 
 // pinned is pins with name at v. A Map is a value, so each step of the
@@ -201,7 +201,7 @@ func plan(pins Map[string, semver.Version]) Plan fails Circular | UnknownPackage
 	}
 	let order = graph.Order(g) catch {
 	case graph.Cycle[string] as c:
-		return Circular{Path: pinsOf(pins, c.Path)}
+		return Circular{pinsOf(pins, c.Path)}
 	}
 	Plan{Pins: pinsOf(pins, order), Needs: g}
 }
@@ -247,7 +247,7 @@ func Why(p Plan, root []Requirement, name string) option.Option[[]Pin] {
 		for pin in p.Pins {
 			pins[pin.Name] = pin.V
 		}
-		option.Some[[]Pin]{Value: pinsOf(pins, b.Value)}
+		option.Some[[]Pin]{pinsOf(pins, b.Value)}
 	case option.None:
 		option.None
 	}

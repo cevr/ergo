@@ -407,11 +407,11 @@ func requireTaskOnBoard(s State, board string, id MessageID) TaskRecord fails Re
 	match s.Tasks.Get(id) {
 	case option.Some[TaskRecord] as tr:
 		if tr.Value.Board != board {
-			return NotFound{What: id}
+			return NotFound{id}
 		}
 		tr.Value
 	case option.None:
-		NotFound{What: id}
+		NotFound{id}
 	}
 }
 
@@ -429,20 +429,20 @@ func validateExistingNeeds(s State, board string, selfID MessageID, prereqs []Me
 	let clean = dedupNeeds(prereqs)
 	for dep in clean {
 		if dep == selfID {
-			return InvalidNeeds{Why: "task cannot depend on itself"}
+			return InvalidNeeds{"task cannot depend on itself"}
 		}
 		match s.Tasks.Get(dep) {
 		case option.Some[TaskRecord] as tr:
 			if tr.Value.Board != board {
-				return InvalidNeeds{Why: "prerequisite is on another board"}
+				return InvalidNeeds{"prerequisite is on another board"}
 			}
 		case option.None:
-			return InvalidNeeds{Why: "prerequisite task not found"}
+			return InvalidNeeds{"prerequisite task not found"}
 		}
 	}
 	let g = boardPrereqGraph(s, board).Put(selfID, clean)
 	if HasCycle(g) {
-		return InvalidNeeds{Why: "prerequisite cycle"}
+		return InvalidNeeds{"prerequisite cycle"}
 	}
 	clean
 }
@@ -467,11 +467,11 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			let existing = match s.Messages.Get(c.Thread) {
 			case option.Some[Message] as m:
 				if m.Value.Board != b.Name || m.Value.Deleted {
-					return NotFound{What: c.Thread}
+					return NotFound{c.Thread}
 				}
 				m.Value
 			case option.None:
-				return NotFound{What: c.Thread}
+				return NotFound{c.Thread}
 			}
 			if existing.Re != "" {
 				return Invalid{Field: "thread", Why: "task must attach to a thread root"}
@@ -560,7 +560,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 				return TaskAssignedRefusal
 			}
 			if !TrustedOwner(s, c.Caller, actor) {
-				return TaskOwnerUntrusted{Owner: actor}
+				return TaskOwnerUntrusted{actor}
 			}
 			let cl = TaskClaim{Holder: actor, Epoch: 1, LeaseUntil: now + clampLeaseMs(c.LeaseMs)}
 			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskClaimedEvent{Board: b.Name, ID: msgID, Claim: cl}})
@@ -583,7 +583,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			return Invalid{Field: "tasks", Why: "plan must contain at least one task"}
 		}
 		if c.Tasks.Len() > MaxPlanTasks {
-			return PlanTooLarge{Limit: MaxPlanTasks}
+			return PlanTooLarge{MaxPlanTasks}
 		}
 		let mut keyToID = Map[string, MessageID]{}
 		let mut ids = []MessageID{}
@@ -601,7 +601,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			if spec.Key != "" {
 				match keyToID.Get(spec.Key) {
 				case option.Some[MessageID]:
-					return InvalidNeeds{Why: "duplicate plan task key"}
+					return InvalidNeeds{"duplicate plan task key"}
 				case option.None:
 					keyToID = keyToID.Put(spec.Key, mid)
 				}
@@ -620,15 +620,15 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 					match s.Tasks.Get(raw) {
 					case option.Some[TaskRecord] as tr:
 						if tr.Value.Board != b.Name {
-							return InvalidNeeds{Why: "prerequisite is on another board"}
+							return InvalidNeeds{"prerequisite is on another board"}
 						}
 						raw
 					case option.None:
-						return InvalidNeeds{Why: "unknown prerequisite"}
+						return InvalidNeeds{"unknown prerequisite"}
 					}
 				}
 				if depID == selfID {
-					return InvalidNeeds{Why: "task cannot depend on itself"}
+					return InvalidNeeds{"task cannot depend on itself"}
 				}
 				if !slices.Contains(deps, depID) {
 					deps = deps.Append(depID)
@@ -638,7 +638,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			graph = graph.Put(selfID, deps)
 		}
 		if HasCycle(graph) {
-			return InvalidNeeds{Why: "prerequisite cycle"}
+			return InvalidNeeds{"prerequisite cycle"}
 		}
 		let mut events = []Event{}
 		match maybeProfileEvent(s, c.Caller, b.Name, now) {
@@ -730,7 +730,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			return TaskAssignedRefusal
 		}
 		if !TrustedOwner(s, c.Caller, task.Owner) {
-			return TaskOwnerUntrusted{Owner: task.Owner}
+			return TaskOwnerUntrusted{task.Owner}
 		}
 		match maybeProfileEvent(s, c.Caller, b.Name, now) {
 		case option.Some[Event] as pe:

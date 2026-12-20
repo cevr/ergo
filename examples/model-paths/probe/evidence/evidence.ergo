@@ -19,7 +19,7 @@ type evSess {
 } implements explore.PathSession[evCmd, explore.Observed[int, int, core.Never], evDriveErr]
 
 func Read(s evSess) explore.Observed[int, int, core.Never] fails evDriveErr {
-	explore.InitialRead[int]{State: s.val.Get()}
+	explore.InitialRead[int]{s.val.Get()}
 }
 
 func Apply(s evSess, c evCmd) explore.Observed[int, int, core.Never] fails evDriveErr {
@@ -32,9 +32,9 @@ func Apply(s evSess, c evCmd) explore.Observed[int, int, core.Never] fails evDri
 		s.val.Set(0)
 		0
 	}
-	explore.StepResult[int, int, core.Never]{Step: explore.StepObs[int, int, core.Never]{
+	explore.StepResult[int, int, core.Never]{explore.StepObs[int, int, core.Never]{
 		Kind:     explore.DisEmit,
-		State:    option.Some[int]{Value: next},
+		State:    option.Some[int]{next},
 		Outputs:  []int{next},
 		Error:    option.None,
 		Terminal: false,
@@ -67,7 +67,7 @@ type CounterBackend {
 	law PathsMatch() {
 		let res = explore.CheckPathsWithSink(
 			evModel(),
-			explore.ToDepth{Depth: 2},
+			explore.ToDepth{2},
 			explore.PathBounds{MaxStates: 64, MaxEdges: 256, MaxPaths: 256, MaxSteps: 1024, MaxWork: 8192, MaxBytes: 65536},
 			func(start int) explore.PathSession[evCmd, explore.Observed[int, int, core.Never], evDriveErr] fails evOpenErr {
 				try Open(start)

@@ -155,22 +155,22 @@ func value(c mut cursor) Value fails Unexpected | Unterminated | BadEscape | Too
 	}
 	let b = c.text[c.pos]
 	if b == '"' {
-		return Str{S: try basic(c)}
+		return Str{try basic(c)}
 	}
 	if b == '\'' {
-		return Str{S: try literal(c)}
+		return Str{try literal(c)}
 	}
 	if b == '[' {
 		return try array(c)
 	}
 	if b == '+' || b == '-' || (b >= '0' && b <= '9') {
-		return Int{N: try integer(c)}
+		return Int{try integer(c)}
 	}
 	let rest = strings.Slice(c.text, c.pos, c.text.Len())
 	for word in []string{"true", "false"} {
 		if strings.HasPrefix(rest, word) && (rest.Len() == word.Len() || !isKeyByte(rest[word.Len()])) {
 			c.pos += word.Len()
-			return Bool{B: word == "true"}
+			return Bool{word == "true"}
 		}
 	}
 	Unexpected{At: at(c), Want: "a value", Got: got(c)}
@@ -276,7 +276,7 @@ func array(c mut cursor) Value fails Unexpected | Unterminated | BadEscape | Too
 		}
 		if c.text[c.pos] == ']' {
 			c.pos += 1
-			return Arr{Items: items}
+			return Arr{items}
 		}
 		let itemAt = at(c)
 		let v = try value(c)

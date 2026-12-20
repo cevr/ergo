@@ -72,7 +72,7 @@ law PresetPicksTheLockThatExists(which int) {
 	let lines = PresetLines([]ClassLine{}, []string{p.Lock, "README.md"})
 	let lock = ClassOf(lines, p.Lock)
 	let manifest = ClassOf(lines, "packages/app/package.json")
-	lock == option.Some[ClassLine]{Value: ClassLine{Match: p.Lock, Kind: "derived", Sets: []string{}, By: p.By, Driver: "", Candidate: false, Check: "", Version: ""}} && manifest != option.None && kindOf(manifest) == "json" && ClassOf(lines, "README.md") == option.None
+	lock == option.Some[ClassLine]{ClassLine{Match: p.Lock, Kind: "derived", Sets: []string{}, By: p.By, Driver: "", Candidate: false, Check: "", Version: ""}} && manifest != option.None && kindOf(manifest) == "json" && ClassOf(lines, "README.md") == option.None
 }
 
 func kindOf(line option.Option[ClassLine]) string {
@@ -88,7 +88,7 @@ func kindOf(line option.Option[ClassLine]) string {
 func ClassOf(lines []ClassLine, path string) option.Option[ClassLine] {
 	for l in lines {
 		if Matches(l.Match, path) {
-			return option.Some[ClassLine]{Value: l}
+			return option.Some[ClassLine]{l}
 		}
 	}
 	option.None
@@ -149,7 +149,7 @@ law GlobTakesAnyDepth(depth int) {
 func lineClass(line ClassLine) option.Option[classes.Class] {
 	match line.Kind {
 	case "json":
-		option.Some[classes.Class]{Value: classes.Json{Sets: line.Sets}}
+		option.Some[classes.Class]{classes.Json{line.Sets}}
 	case _:
 		classes.ClassNamed(line.Kind)
 	}
@@ -262,40 +262,40 @@ type CandidateRun = CandidateTaken | CandidateConflicted | CandidateWithdrawn
 // first and its check after.
 func candidate(t Tool, c Config, line ClassLine, path string, base string, ours string, theirs string) CandidateRun fails fs.NotFound | fs.Denied | fs.Failed {
 	if !trusted(t, c) {
-		return CandidateWithdrawn{Why: "the driver of \(line.Match) runs only after work trust"}
+		return CandidateWithdrawn{"the driver of \(line.Match) runs only after work trust"}
 	}
 	let words = strings.Fields(line.Driver)
 	let tool = if words.Len() > 0 { words[0] } else { "" }
 	if line.Version != "" {
 		let v = t.runner.Run(exec.New("sh", []string{"-c", tool + " --version"}).WithDir(t.here)) catch {
 		case exec.NotFound, exec.Denied, exec.Failed:
-			return CandidateWithdrawn{Why: "sh could not start"}
+			return CandidateWithdrawn{"sh could not start"}
 		}
 		if v.Status != 0 || !strings.Contains(v.Stdout, line.Version) {
-			return CandidateWithdrawn{Why: "\(tool) is not version \(line.Version) (status \(v.Status): \(strings.TrimSpace(v.Stdout)))"}
+			return CandidateWithdrawn{"\(tool) is not version \(line.Version) (status \(v.Status): \(strings.TrimSpace(v.Stdout)))"}
 		}
 	}
 	let r = t.runner.Run(exec.New("sh", []string{"-c", withFiles(line.Driver, path, base, ours, theirs)}).WithDir(t.here)) catch {
 	case exec.NotFound, exec.Denied, exec.Failed:
-		return CandidateWithdrawn{Why: "sh could not start"}
+		return CandidateWithdrawn{"sh could not start"}
 	}
 	if r.Status == 127 {
-		return CandidateWithdrawn{Why: "the driver's tool \(tool) is missing (status 127)"}
+		return CandidateWithdrawn{"the driver's tool \(tool) is missing (status 127)"}
 	}
 	if r.Status != 0 {
-		return CandidateConflicted{Why: "the driver ended with status \(r.Status): \(strings.TrimSpace(r.Stderr))"}
+		return CandidateConflicted{"the driver ended with status \(r.Status): \(strings.TrimSpace(r.Stderr))"}
 	}
 	let text = try t.files.ReadFile(ours)
 	if strings.HasPrefix(text, "<<<<<<<") || strings.Contains(text, "\n<<<<<<<") {
-		return CandidateWithdrawn{Why: "the driver ended with status 0 and left a conflict marker"}
+		return CandidateWithdrawn{"the driver ended with status 0 and left a conflict marker"}
 	}
 	if line.Check != "" {
 		let k = t.runner.Run(exec.New("sh", []string{"-c", withFiles(line.Check, path, base, ours, theirs)}).WithDir(t.here)) catch {
 		case exec.NotFound, exec.Denied, exec.Failed:
-			return CandidateWithdrawn{Why: "sh could not start"}
+			return CandidateWithdrawn{"sh could not start"}
 		}
 		if k.Status != 0 || strings.TrimSpace(k.Stdout) != "" {
-			return CandidateWithdrawn{Why: "its check \(line.Check) failed (status \(k.Status): \(strings.TrimSpace(k.Stdout + k.Stderr)))"}
+			return CandidateWithdrawn{"its check \(line.Check) failed (status \(k.Status): \(strings.TrimSpace(k.Stdout + k.Stderr)))"}
 		}
 	}
 	CandidateTaken
@@ -305,7 +305,7 @@ func candidate(t Tool, c Config, line ClassLine, path string, base string, ours 
 func LanguageOf(c Config, path string) option.Option[LanguageLine] {
 	for l in c.Languages {
 		if slices.IndexFunc(l.Files, func(p string) bool { Matches(p, path) }) >= 0 {
-			return option.Some[LanguageLine]{Value: l}
+			return option.Some[LanguageLine]{l}
 		}
 	}
 	option.None
@@ -470,7 +470,7 @@ func MergeTree(t Tool, c Config, folder string, base Map[string, string], ours M
 			}
 			let units = match (k, LanguageOf(c, p)) {
 			case (option.None, option.Some[LanguageLine] as l):
-				option.Some[LanguageLine]{Value: l.Value}
+				option.Some[LanguageLine]{l.Value}
 			case _:
 				option.None
 			}

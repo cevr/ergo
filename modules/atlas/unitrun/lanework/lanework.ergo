@@ -44,12 +44,12 @@ func Find(w LaneWorkspaces, unit string) option.Option[string] {
 	case exec.NotFound, exec.Denied, exec.Failed:
 		return option.None
 	}
-	if r.Status == 0 { option.Some[string]{Value: path} } else { option.None }
+	if r.Status == 0 { option.Some[string]{path} } else { option.None }
 }
 
 func Make(w LaneWorkspaces, unit string) string fails unitrun.WorkspaceFailed {
 	if !unitrun.ValidUnit(unit) {
-		return unitrun.WorkspaceFailed{Reason: "unit \(unit) is not a lane name"}
+		return unitrun.WorkspaceFailed{"unit \(unit) is not a lane name"}
 	}
 	match w.Find(unit) {
 	case option.Some[string] as p:
@@ -59,15 +59,15 @@ func Make(w LaneWorkspaces, unit string) string fails unitrun.WorkspaceFailed {
 	let cmd = exec.Command{..exec.New("sh", []string{w.script, "create", unit, w.base}), Env: Map[string, string]{"ERGO_WORK_SOURCE": w.source}}
 	let r = w.run.Run(cmd) catch {
 	case exec.NotFound, exec.Denied, exec.Failed:
-		return unitrun.WorkspaceFailed{Reason: "cannot run \(w.script)"}
+		return unitrun.WorkspaceFailed{"cannot run \(w.script)"}
 	}
 	if r.Status != 0 {
-		return unitrun.WorkspaceFailed{Reason: "\(w.script) create \(unit) \(w.base): exit \(r.Status): \(strings.TrimSpace(r.Stderr))"}
+		return unitrun.WorkspaceFailed{"\(w.script) create \(unit) \(w.base): exit \(r.Status): \(strings.TrimSpace(r.Stderr))"}
 	}
 	let lines = strings.Split(strings.TrimSpace(r.Stdout), "\n")
 	let path = lines[lines.Len()-1]
 	if path != laneOf(w, unit) {
-		return unitrun.WorkspaceFailed{Reason: "\(w.script) made \(path), not \(laneOf(w, unit))"}
+		return unitrun.WorkspaceFailed{"\(w.script) made \(path), not \(laneOf(w, unit))"}
 	}
 	path
 }

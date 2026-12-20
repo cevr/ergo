@@ -61,7 +61,7 @@ type PassReceipt[U, T] {
 }
 
 // New is the empty queue.
-func New[T]() Queue[T] { Queue[T]{Items: []Item[T]{}} }
+func New[T]() Queue[T] { Queue[T]{[]Item[T]{}} }
 
 // compareItems orders items by (ExpiryFrame, Id): sooner expiry first,
 // ties in arrival (Id) order.
@@ -88,7 +88,7 @@ func Enqueue[T](q Queue[T], it Item[T]) Queue[T] {
 	if item.Cost < 1 {
 		item = Item[T]{Id: it.Id, EnqueuedFrame: it.EnqueuedFrame, ExpiryFrame: it.ExpiryFrame, Cost: 1, Payload: it.Payload}
 	}
-	Queue[T]{Items: slices.SortFunc(q.Items.Append(item), compareItems[T])}
+	Queue[T]{slices.SortFunc(q.Items.Append(item), compareItems[T])}
 }
 
 // Cancel removes the item with id from q; an unknown id changes nothing.
@@ -99,7 +99,7 @@ func Cancel[T](q Queue[T], id int64) Queue[T] {
 			items = items.Append(it)
 		}
 	}
-	Queue[T]{Items: items}
+	Queue[T]{items}
 }
 
 // Len is how many items wait in q.
@@ -133,7 +133,7 @@ func StepPass[U, T](q Queue[T], frame int64, urgent []U, budget int) (Queue[T], 
 	}
 	let rest = slices.Slice(sorted, i, n)
 	let stats = PassStats{UrgentCommitted: urgent.Len(), DeferredRun: runItems.Len(), UnitsSpent: spent, OverdueFlushed: overdue, Remaining: rest.Len()}
-	(Queue[T]{Items: rest}, PassReceipt[U, T]{Urgent: urgent, Deferred: runItems, Stats: stats})
+	(Queue[T]{rest}, PassReceipt[U, T]{Urgent: urgent, Deferred: runItems, Stats: stats})
 }
 
 // pmod is a modulo m for a positive m, in 0..m-1 whatever a's sign.

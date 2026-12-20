@@ -51,7 +51,7 @@ test CommandLineSession {
 	}
 	let blocked = infra.Exec(d, []string{"apply", "-yes"})
 	assert blocked.Code == 3 && strings.Contains(blocked.Err, "held by ci")
-	assert infra.Exec(d, []string{"unlock", "nobody"}).Code == 1 && w.lock.Holder() == option.Some[string]{Value: "ci"}
+	assert infra.Exec(d, []string{"unlock", "nobody"}).Code == 1 && w.lock.Holder() == option.Some[string]{"ci"}
 	assert infra.Exec(d, []string{"unlock", "ci"}) == said("unlocked stage dev, which ci held\n") && w.lock.Holder() == option.None
 	assert infra.Exec(d, []string{"unlock", "ci"}).Code == 1
 	assert infra.Exec(d, []string{"destroy"}).Code == 2 && Objects(w.cloud) == 2
@@ -81,7 +81,7 @@ func spoil(w World, id string, gone bool) {
 			if gone {
 				return m.Delete(id)
 			}
-			m.Put(id, Dir{Path: "/elsewhere"})
+			m.Put(id, Dir{"/elsewhere"})
 		})
 	} else {
 		w.cloud.files.Update(func(m Map[string, File]) Map[string, File] {

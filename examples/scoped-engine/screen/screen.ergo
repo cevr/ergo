@@ -20,7 +20,7 @@ let ComputeLabel = "Compute next square"
 // Screen is the panel.
 func Screen(f mut ui.Frame[engine.Signal], m engine.Mode) {
 	ui.Column(f, ui.Plain()) {
-		ui.Semantic(f, named(ui.Heading, Title, option.Some{Value: 1}), option.None, ui.Plain()) {
+		ui.Semantic(f, named(ui.Heading, Title, option.Some{1}), option.None, ui.Plain()) {
 			ui.Text(f, Title)
 		}
 		ui.Text(f, Status(m))

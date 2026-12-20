@@ -75,29 +75,13 @@ func absPath(wd string, p string) string {
 	if wd == "" || filepath.IsAbs(p) { p } else { filepath.AbsFrom(wd, p) }
 }
 
-func bootTables(std string, threads int) load.Tables needs fs.Files {
-	if std == "" {
-		return load.TablesOf("", "")
-	}
-	let mut units = []load.Unit{}
-	for bPath in []string{"collections", "option", "core", "prelude"} {
-		match modcheck.BootstrapUnit(std, bPath) {
-		case option.Some{bu}:
-			units = units.Append(bu)
-		case option.None:
-		}
-	}
-	let (_, pext, pforeign) = modcheck.Bootstrapped(units, threads)
-	load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""}
-}
-
 type bootCache { set bool, tab load.Tables }
 
 func getBoot(std string, threads int, cached mut bootCache) load.Tables needs fs.Files {
 	if (*cached).set {
 		return (*cached).tab
 	}
-	let t = bootTables(std, threads)
+	let t = modcheck.BootTables(std, threads)
 	*cached = bootCache{set: true, tab: t}
 	t
 }
@@ -131,15 +115,6 @@ func importSites(p syntax.Parsed, src string) []importSite {
 	out
 }
 
-func hasAssetImports(m driver.AssetModule, files []bind.File) bool needs fs.Files {
-	for imp in bind.Imports(files) {
-		if driver.IsAssetImport(m, imp) {
-			return true
-		}
-	}
-	false
-}
-
 func assetModuleOf(dir string, cache mut Map[string, driver.AssetModule]) driver.AssetModule needs fs.Files {
 	match (*cache).Get(dir) {
 	case option.Some{m}:
@@ -153,7 +128,7 @@ func assetModuleOf(dir string, cache mut Map[string, driver.AssetModule]) driver
 }
 
 func mapSpecAssets(pkgPath string, pkgDir string, m driver.AssetModule, files []bind.File, paths []string, srcs []string, std string, tab load.Tables) []load.Unit needs fs.Files | modcheck.Expander {
-	if std == "" || files.Len() == 0 || !hasAssetImports(m, files) {
+	if std == "" || files.Len() == 0 || !driver.HasAssetImports(m, files) {
 		return []load.Unit{}
 	}
 	let mut out = []load.Unit{}
@@ -213,7 +188,7 @@ func specUnit(sp spec, std string, wd string, threads int, boot mut bootCache, m
 	}
 	let dir = if paths.Len() > 0 { load.Dir(paths[0]) } else { "." }
 	let am = assetModuleOf(dir, mods)
-	let hasAssets = std != "" && hasAssetImports(am, files)
+	let hasAssets = std != "" && driver.HasAssetImports(am, files)
 	let needsExpand = std != "" && (hasAssets || modcheck.HasInlineDerive(files))
 	if !needsExpand {
 		return expandedSpec{expanded: modcheck.Unexpanded(load.Unit{Tab: tab, Files: files, Paths: paths, Path: sp.path, Dir: dir}, srcs), mapped: []load.Unit{}}
@@ -498,7 +473,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 		}
 		let dir = if fpaths.Len() > 0 { load.Dir(fpaths[0]) } else { "." }
 		let am = assetModuleOf(dir, &mods)
-		let hasAssets = std != "" && hasAssetImports(am, files)
+		let hasAssets = std != "" && driver.HasAssetImports(am, files)
 		let needsExpand = std != "" && (hasAssets || modcheck.HasInlineDerive(files))
 		let mut ims = bind.Imports(files)
 		let mut extraReads = []string{}
@@ -594,7 +569,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 		let mut callsAt = []int{}
 		for i in 0..n {
 			match modcheck.CallsFirst(units[i], []string{}) {
-			case option.Some{Value: fu}:
+			case option.Some{fu}:
 				callsAt = callsAt.Append(i)
 				units[i] = fu
 			case option.None:
@@ -607,7 +582,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 		for i in 0..n {
 			if !slices.Contains(callsAt, i) {
 				match modcheck.CallsFirst(units[i], wholeDerives) {
-				case option.Some{Value: fu}:
+				case option.Some{fu}:
 					callsAt = callsAt.Append(i)
 					units[i] = fu
 				case option.None:
@@ -620,7 +595,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 				let mut x = modcheck.CallsSecond(xs[i], units[i], option.None)
 				for li, lu in first.Units {
 					if lu == i {
-						x = modcheck.CallsSecond(xs[i], units[i], option.Some[load.Typed]{Value: load.TypeAt(first, li)})
+						x = modcheck.CallsSecond(xs[i], units[i], option.Some[load.Typed]{load.TypeAt(first, li)})
 					}
 				}
 				units[i] = x.Unit
@@ -662,7 +637,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			if i >= specs.Len() {
 				let ou = outUnits[i-specs.Len()]
 				let a = load.Prepare(ou, arts, []types.Iface{}, threads)
-				arts[ou.Path] = option.Some[load.Art]{Value: a}
+				arts[ou.Path] = option.Some[load.Art]{a}
 				resDeps[ou.Path] = diag.Resources(a.Dep.S, a.Dep.K, resDeps)
 				continue
 			}
@@ -684,17 +659,17 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			}
 			// A call derive's package checks twice (modcheck.CallsFirst).
 			match modcheck.CallsFirst(x.Unit, derives) {
-			case option.Some{Value: fu}:
+			case option.Some{fu}:
 				let fst = load.Step(fu, stepArts, []types.Iface{}, threads, false)
-				x = modcheck.CallsSecond(x, fu, option.Some[load.Typed]{Value: fst.T})
+				x = modcheck.CallsSecond(x, fu, option.Some[load.Typed]{fst.T})
 			case option.None:
 			}
 			let u = x.Unit
 			let st = load.Step(u, stepArts, []types.Iface{}, threads, keep)
 			blocks[i] = dumpOne(i, x, missingOf(imports[i], known), st.T, stepDeps)
 			match st.A {
-			case option.Some{Value: a}:
-				arts[path] = option.Some[load.Art]{Value: a}
+			case option.Some{a}:
+				arts[path] = option.Some[load.Art]{a}
 				if path != "main" {
 					resDeps[path] = diag.Resources(st.T.S, st.T.K, resDeps)
 				}

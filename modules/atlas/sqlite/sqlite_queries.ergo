@@ -11,7 +11,7 @@ import sql
 func queryEventsTx(fromSeq int) []memory.StoredEvent fails memory.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		"SELECT seq, command_id, event_json FROM events WHERE seq > ? ORDER BY seq ASC",
-		[]sql.Value{sql.Int{N: int64(fromSeq)}},
+		[]sql.Value{sql.Int{int64(fromSeq)}},
 	)
 	let mut out = []memory.StoredEvent{}
 	for _, row in rows {
@@ -56,7 +56,7 @@ func loadThreadsAndTreesTx(s memory.State) memory.State fails memory.StoreFailed
 		case option.Some[memory.BranchKind] as k:
 			k.Value
 		case option.None:
-			return memory.StoreFailed{Reason: "unknown branch kind: \(kindName)"}
+			return memory.StoreFailed{"unknown branch kind: \(kindName)"}
 		}
 		edges = edges.Append(memory.BranchEdge{
 			ParentThreadID: handle.ThreadID(try textAt(row, 0)),
@@ -279,11 +279,11 @@ func queryLandLeaseTx() (option.Option[memory.LandLease], int) fails memory.Stor
 	if text == "" {
 		return (option.None, token)
 	}
-	(option.Some[memory.LandLease]{Value: try decodeLandLease(text)}, token)
+	(option.Some[memory.LandLease]{try decodeLandLease(text)}, token)
 }
 
 func queryPlanStepsTx(plan string) []memory.PlanStep fails memory.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT step_json FROM plan_steps WHERE plan = ? ORDER BY idx ASC", []sql.Value{sql.Text{S: plan}})
+	let rows = try queryTx("SELECT step_json FROM plan_steps WHERE plan = ? ORDER BY idx ASC", []sql.Value{sql.Text{plan}})
 	let mut out = []memory.PlanStep{}
 	for _, row in rows {
 		out = out.Append(try decodePlanStep(try textAt(row, 0)))
@@ -321,11 +321,11 @@ func queryOwnerHoldTx() option.Option[memory.OwnerHold] fails memory.StoreFailed
 	if rows.Len() == 0 {
 		return option.None
 	}
-	option.Some[memory.OwnerHold]{Value: try decodeOwnerHold(try textAt(rows[0], 0))}
+	option.Some[memory.OwnerHold]{try decodeOwnerHold(try textAt(rows[0], 0))}
 }
 
 func queryUnitStepsTx(run string) []memory.UnitStep fails memory.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT step_json FROM unit_steps WHERE run = ? ORDER BY idx ASC", []sql.Value{sql.Text{S: run}})
+	let rows = try queryTx("SELECT step_json FROM unit_steps WHERE run = ? ORDER BY idx ASC", []sql.Value{sql.Text{run}})
 	let mut out = []memory.UnitStep{}
 	for _, row in rows {
 		out = out.Append(try decodeUnitStep(try textAt(row, 0)))
@@ -377,7 +377,7 @@ func loadRunLivesTx(s memory.State) memory.State fails memory.StoreFailed needs 
 }
 
 func loadOneRunTx(s memory.State, session string) memory.State fails memory.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT life_json FROM run_lives WHERE session = ?", []sql.Value{sql.Text{S: session}})
+	let rows = try queryTx("SELECT life_json FROM run_lives WHERE session = ?", []sql.Value{sql.Text{session}})
 	if rows.Len() == 0 {
 		return s
 	}
@@ -386,14 +386,14 @@ func loadOneRunTx(s memory.State, session string) memory.State fails memory.Stor
 }
 
 func queryThreadViewTx(id handle.ThreadID) option.Option[memory.ThreadView] fails memory.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT thread_json FROM threads WHERE thread_id = ?", []sql.Value{sql.Text{S: string(id)}})
+	let rows = try queryTx("SELECT thread_json FROM threads WHERE thread_id = ?", []sql.Value{sql.Text{string(id)}})
 	if rows.Len() == 0 {
 		return option.None
 	}
 	let t = try decodeThread(try textAt(rows[0], 0))
 	let eRows = try queryTx(
 		"SELECT parent_thread_id, child_thread_id, kind, label, created_at_ms FROM thread_edges WHERE parent_thread_id = ? OR child_thread_id = ? ORDER BY seq_order ASC",
-		[]sql.Value{sql.Text{S: string(id)}, sql.Text{S: string(id)}},
+		[]sql.Value{sql.Text{string(id)}, sql.Text{string(id)}},
 	)
 	let mut edges = []memory.BranchEdge{}
 	for _, row in eRows {
@@ -402,7 +402,7 @@ func queryThreadViewTx(id handle.ThreadID) option.Option[memory.ThreadView] fail
 		case option.Some[memory.BranchKind] as k:
 			k.Value
 		case option.None:
-			return memory.StoreFailed{Reason: "unknown branch kind: \(kindName)"}
+			return memory.StoreFailed{"unknown branch kind: \(kindName)"}
 		}
 		edges = edges.Append(memory.BranchEdge{
 			ParentThreadID: handle.ThreadID(try textAt(row, 0)),
@@ -412,12 +412,12 @@ func queryThreadViewTx(id handle.ThreadID) option.Option[memory.ThreadView] fail
 			CreatedAtMs:    try int64At(row, 4),
 		})
 	}
-	let qRows = try queryTx("SELECT prompt_json FROM prompt_queue WHERE thread_id = ? ORDER BY pos ASC", []sql.Value{sql.Text{S: string(id)}})
+	let qRows = try queryTx("SELECT prompt_json FROM prompt_queue WHERE thread_id = ? ORDER BY pos ASC", []sql.Value{sql.Text{string(id)}})
 	let mut pq = []thread.QueuedPrompt{}
 	for _, row in qRows {
 		pq = pq.Append(try decodeQueuedPrompt(try textAt(row, 0)))
 	}
-	option.Some[memory.ThreadView]{Value: memory.ThreadView{Thread: t, Edges: edges, PromptQueue: pq}}
+	option.Some[memory.ThreadView]{memory.ThreadView{Thread: t, Edges: edges, PromptQueue: pq}}
 }
 
 func querySubagentTreeByIDTx(rootID handle.ThreadID, treeRow sql.Row) subagent.Tree fails memory.StoreFailed needs sql.Tx {
@@ -425,7 +425,7 @@ func querySubagentTreeByIDTx(rootID handle.ThreadID, treeRow sql.Row) subagent.T
 	let violation = try boolAt(treeRow, 2)
 	let bounds = try decodeTreeBounds(try textAt(treeRow, 3))
 	let order = try decodeTreeOrder(try textAt(treeRow, 4))
-	let nRows = try queryTx("SELECT node_json FROM subagent_nodes WHERE root_id = ?", []sql.Value{sql.Text{S: string(rootID)}})
+	let nRows = try queryTx("SELECT node_json FROM subagent_nodes WHERE root_id = ?", []sql.Value{sql.Text{string(rootID)}})
 	let mut nodes = []subagent.SubagentNode{}
 	for _, row in nRows {
 		nodes = nodes.Append(try decodeSubagentNode(try textAt(row, 0)))
@@ -443,12 +443,12 @@ func querySubagentTreeByIDTx(rootID handle.ThreadID, treeRow sql.Row) subagent.T
 func querySubagentTreeTx(rootID handle.ThreadID) option.Option[subagent.Tree] fails memory.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		"SELECT root_id, budget_used, out_of_subtree_violation, bounds_json, order_json FROM subagent_trees WHERE root_id = ?",
-		[]sql.Value{sql.Text{S: string(rootID)}},
+		[]sql.Value{sql.Text{string(rootID)}},
 	)
 	if rows.Len() == 0 {
 		return option.None
 	}
-	option.Some[subagent.Tree]{Value: try querySubagentTreeByIDTx(rootID, rows[0])}
+	option.Some[subagent.Tree]{try querySubagentTreeByIDTx(rootID, rows[0])}
 }
 
 func queryFilteredHandlesTx(filter memory.HandleFilter) ([]handle.WakeHandle, Map[handle.HandleID, bool]) fails memory.StoreFailed needs sql.Tx {
@@ -460,13 +460,13 @@ func queryFilteredHandlesTx(filter memory.HandleFilter) ([]handle.WakeHandle, Ma
 	match filter.Session {
 	case option.Some[handle.SessionID] as sid:
 		clauses = clauses.Append("session_id = ?")
-		args = args.Append(sql.Text{S: string(sid.Value)})
+		args = args.Append(sql.Text{string(sid.Value)})
 	case option.None:
 	}
 	match filter.Owner {
 	case option.Some[handle.OwnerID] as o:
 		clauses = clauses.Append("server_id = ? AND location = ? AND epoch = ?")
-		args = args.Append(sql.Text{S: o.Value.ServerID}).Append(sql.Text{S: o.Value.Location}).Append(sql.Int{N: int64(o.Value.Epoch)})
+		args = args.Append(sql.Text{o.Value.ServerID}).Append(sql.Text{o.Value.Location}).Append(sql.Int{int64(o.Value.Epoch)})
 	case option.None:
 	}
 	let whereSQL = if clauses.Len() == 0 { "" } else { " WHERE " + joinWithAnd(clauses) }
@@ -537,13 +537,13 @@ func queryQuestionsTx(filter memory.QuestionFilter) []memory.AsyncQuestion fails
 	match filter.ThreadID {
 	case option.Some[handle.ThreadID] as tid:
 		clauses = clauses.Append("thread_id = ?")
-		args = args.Append(sql.Text{S: string(tid.Value)})
+		args = args.Append(sql.Text{string(tid.Value)})
 	case option.None:
 	}
 	match filter.Status {
 	case option.Some[memory.QuestionStatus] as st:
 		clauses = clauses.Append("status = ?")
-		args = args.Append(sql.Text{S: memory.QuestionStatusName(st.Value)})
+		args = args.Append(sql.Text{memory.QuestionStatusName(st.Value)})
 	case option.None:
 	}
 	let whereSQL = if clauses.Len() == 0 { "" } else { " WHERE " + joinWithAnd(clauses) }
@@ -568,7 +568,7 @@ func queryPoolViewTx(nowMs int64) memory.PoolView fails memory.StoreFailed needs
 	}
 	let pRows = try queryTx(
 		"SELECT push_json FROM pool_pushes WHERE cancelled = 0 AND starts_at_ms <= ? AND ends_at_ms > ? ORDER BY seq_order ASC",
-		[]sql.Value{sql.Int{N: nowMs}, sql.Int{N: nowMs}},
+		[]sql.Value{sql.Int{nowMs}, sql.Int{nowMs}},
 	)
 	let mut activePushes = []memory.OwnerPush{}
 	for _, row in pRows {
@@ -576,7 +576,7 @@ func queryPoolViewTx(nowMs int64) memory.PoolView fails memory.StoreFailed needs
 	}
 	let dueRows = try queryTx(
 		"SELECT hold_json FROM holds WHERE status = 'waiting' AND retry_at_ms <= ? ORDER BY seq_order ASC",
-		[]sql.Value{sql.Int{N: nowMs}},
+		[]sql.Value{sql.Int{nowMs}},
 	)
 	let mut dueHolds = []memory.PoolHold{}
 	for _, row in dueRows {
@@ -598,7 +598,7 @@ func queryPoolViewTx(nowMs int64) memory.PoolView fails memory.StoreFailed needs
 }
 
 func queryMeterIndexTx(session string) memory.MeterSessionIndex fails memory.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT index_json FROM meter_sessions WHERE session = ?", []sql.Value{sql.Text{S: session}})
+	let rows = try queryTx("SELECT index_json FROM meter_sessions WHERE session = ?", []sql.Value{sql.Text{session}})
 	if rows.Len() == 0 {
 		return memory.MeterIndexOf(memory.InitialState(), session)
 	}
@@ -606,7 +606,7 @@ func queryMeterIndexTx(session string) memory.MeterSessionIndex fails memory.Sto
 }
 
 func queryMeterLinesTx(f memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT entry_json FROM meter_lines WHERE (? = '' OR unit = ?) AND (? = '' OR session = ?) ORDER BY seq ASC", []sql.Value{sql.Text{S: f.Unit}, sql.Text{S: f.Unit}, sql.Text{S: f.Session}, sql.Text{S: f.Session}})
+	let rows = try queryTx("SELECT entry_json FROM meter_lines WHERE (? = '' OR unit = ?) AND (? = '' OR session = ?) ORDER BY seq ASC", []sql.Value{sql.Text{f.Unit}, sql.Text{f.Unit}, sql.Text{f.Session}, sql.Text{f.Session}})
 	let mut out = []memory.MeterEntry{}
 	for _, row in rows {
 		out = out.Append(try decodeMeterEntry(try textAt(row, 0)))
@@ -637,17 +637,17 @@ func queryKernelViewTx(sessionID handle.SessionID) memory.KernelView fails memor
 	let snap = if sessionID == handle.SessionID("") {
 		option.None
 	} else {
-		let sRows = try queryTx("SELECT snapshot_json FROM kernel_snapshots WHERE session_id = ?", []sql.Value{sql.Text{S: string(sessionID)}})
+		let sRows = try queryTx("SELECT snapshot_json FROM kernel_snapshots WHERE session_id = ?", []sql.Value{sql.Text{string(sessionID)}})
 		if sRows.Len() == 0 {
 			option.None
 		} else {
-			option.Some[memory.KernelSnapshot]{Value: try decodeKernelSnapshot(try textAt(sRows[0], 0))}
+			option.Some[memory.KernelSnapshot]{try decodeKernelSnapshot(try textAt(sRows[0], 0))}
 		}
 	}
 	let jRows = if sessionID == handle.SessionID("") {
 		try queryTx("SELECT journal_json FROM kernel_journals ORDER BY seq_order ASC", []sql.Value{})
 	} else {
-		try queryTx("SELECT journal_json FROM kernel_journals WHERE session_id = ? ORDER BY seq_order ASC", []sql.Value{sql.Text{S: string(sessionID)}})
+		try queryTx("SELECT journal_json FROM kernel_journals WHERE session_id = ? ORDER BY seq_order ASC", []sql.Value{sql.Text{string(sessionID)}})
 	}
 	let mut journals = []memory.KernelCutJournal{}
 	for _, row in jRows {
@@ -763,11 +763,11 @@ func queryLeaseAndBootTx(query memory.BootQuery) memory.BootLeaseView fails memo
 	let active = if query.LeaseID == "" {
 		option.None
 	} else {
-		let oneRows = try queryTx("SELECT lease_json FROM leases WHERE lease_id = ?", []sql.Value{sql.Text{S: query.LeaseID}})
+		let oneRows = try queryTx("SELECT lease_json FROM leases WHERE lease_id = ?", []sql.Value{sql.Text{query.LeaseID}})
 		if oneRows.Len() == 0 {
 			option.None
 		} else {
-			option.Some[memory.LeaseRecord]{Value: try decodeLeaseRecord(try textAt(oneRows[0], 0))}
+			option.Some[memory.LeaseRecord]{try decodeLeaseRecord(try textAt(oneRows[0], 0))}
 		}
 	}
 	let lRows = try queryTx("SELECT lease_json FROM leases ORDER BY seq_order ASC", []sql.Value{})

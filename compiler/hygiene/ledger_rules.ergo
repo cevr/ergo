@@ -110,7 +110,7 @@ func LedgerFindings(ledgerPath string, ledgerJSON string, files Map[string, stri
 		match ledgerLookupFile(files, m.File) {
 		case option.None:
 			out = out.Append("\(ledgerPath): \(m.Name): open \(m.File): file does not exist")
-		case option.Some{Value: src}:
+		case option.Some{src}:
 			let locErr = ledgerLocateError(m.File, src, m.Decl, m.From)
 			if locErr != "" {
 				out = out.Append("\(ledgerPath): \(m.Name): \(locErr), want exactly once")
@@ -145,7 +145,7 @@ func LedgerFaultKey(ledgerPath string, finding string) string {
 	match strings.Cut(finding[prefix.Len():], ": ") {
 	case option.None:
 		return ""
-	case option.Some{Value: c}:
+	case option.Some{c}:
 		if c.Before == "" || strings.Contains(c.Before, " ") || strings.HasPrefix(c.After, "open ") || strings.Contains(c.After, "the ledger has no command") {
 			return ""
 		}
@@ -458,7 +458,7 @@ func ledgerAsObject(v json.Value, path string) (json.Object, string) {
 	case json.Object as o:
 		(o, "")
 	case _:
-		(json.Object{Members: []json.Member{}}, "cannot unmarshal \(ledgerJsonKind(v)) into \(path) of type object")
+		(json.Object{[]json.Member{}}, "cannot unmarshal \(ledgerJsonKind(v)) into \(path) of type object")
 	}
 }
 
@@ -467,7 +467,7 @@ func ledgerAsArray(v json.Value, path string) (json.Array, string) {
 	case json.Array as a:
 		(a, "")
 	case _:
-		(json.Array{Items: []json.Value{}}, "cannot unmarshal \(ledgerJsonKind(v)) into \(path) of type array")
+		(json.Array{[]json.Value{}}, "cannot unmarshal \(ledgerJsonKind(v)) into \(path) of type array")
 	}
 }
 
@@ -535,7 +535,7 @@ func ledgerJudgeKillers(ledgerPath string, rows []ledgerMutantRow, commands Map[
 				match commands.Get(name) {
 				case option.None:
 					out = out.Append("\(ledgerPath): \(m.Name): killer \(strconv.Quote(k)): the ledger has no command \(strconv.Quote(name))")
-				case option.Some{Value: words}:
+				case option.Some{words}:
 					if words.Len() == 0 {
 						out = out.Append("\(ledgerPath): \(m.Name): killer \(strconv.Quote(k)): the ledger has no command \(strconv.Quote(name))")
 					}
@@ -562,7 +562,7 @@ func ledgerResolveSuite(id string, files Map[string, string]) (string, string) {
 	match strings.Cut(id, ":") {
 	case option.None:
 		("", "test \(strconv.Quote(id)) is not SUITE:NAME")
-	case option.Some{Value: cut}:
+	case option.Some{cut}:
 		let name = cut.Before
 		let testName = cut.After
 		let trimmed = strings.TrimPrefix(name, "./")
@@ -601,7 +601,7 @@ func ledgerSplitSuite(id string) (string, string) {
 	match strings.Cut(id, ":") {
 	case option.None:
 		(strings.TrimPrefix(id, "./"), "")
-	case option.Some{Value: cut}:
+	case option.Some{cut}:
 		let suite = strings.TrimPrefix(cut.Before, "./")
 		let testName = ledgerCutBefore(cut.After, " ")
 		(suite, testName)
@@ -627,7 +627,7 @@ func ledgerKillerMissing(suite string, testName string, files Map[string, string
 		match strings.Cut(testName, ":") {
 		case option.None:
 			return "not make:DIR:TARGET"
-		case option.Some{Value: cut}:
+		case option.Some{cut}:
 			let dir = cut.Before
 			let target = cut.After
 			if dir == "" || target == "" {
@@ -637,7 +637,7 @@ func ledgerKillerMissing(suite string, testName string, files Map[string, string
 			match ledgerLookupFile(files, mkPath) {
 			case option.None:
 				return "no Makefile in " + dir
-			case option.Some{Value: data}:
+			case option.Some{data}:
 				if !ledgerMakefileHasTarget(data, target) {
 					return "the Makefile of " + dir + " has no rule for " + target
 				}
@@ -683,7 +683,7 @@ func ledgerKillerMissing(suite string, testName string, files Map[string, string
 	let mut dir = suite
 	let mut tag = ""
 	match strings.Cut(suite, "[") {
-	case option.Some{Value: cut}:
+	case option.Some{cut}:
 		dir = cut.Before
 		tag = strings.TrimSuffix(cut.After, "]")
 	case option.None:
@@ -749,7 +749,7 @@ func ledgerMakefileHasTarget(data string, target string) bool {
 
 func ledgerGoTestFiles(dir string, files Map[string, string], cache mut Map[string, []ledgerTestFile]) []ledgerTestFile {
 	match (*cache).Get(dir) {
-	case option.Some{Value: cached}:
+	case option.Some{cached}:
 		return cached
 	case option.None:
 	}
@@ -772,7 +772,7 @@ func ledgerGoTestFiles(dir string, files Map[string, string], cache mut Map[stri
 	for path in paths {
 		match files.Get(path) {
 		case option.None:
-		case option.Some{Value: text}:
+		case option.Some{text}:
 			let mut tag = ""
 			let mut constrained = false
 			let headLimit = if text.Len() < 4096 { text.Len() } else { 4096 }
@@ -881,7 +881,7 @@ func ledgerErgoKillerMissing(dir string, testName string, ergoFiles []string, fi
 	for f in ergoFiles {
 		match files.Get(f) {
 		case option.None:
-		case option.Some{Value: text}:
+		case option.Some{text}:
 			if ledgerHasErgoTest(text, testName) {
 				return ""
 			}
@@ -934,7 +934,7 @@ func ledgerLawDeclared(dir string, lawName string, ergoFiles []string, files Map
 		for f in dFiles {
 			match files.Get(f) {
 			case option.None:
-			case option.Some{Value: text}:
+			case option.Some{text}:
 				if ledgerFileHasLaw(text, lawIdent) {
 					return true
 				}
@@ -970,7 +970,7 @@ func ledgerImportedDirs(dir string, pkg string, ergoFiles []string, files Map[st
 	for f in ergoFiles {
 		match files.Get(f) {
 		case option.None:
-		case option.Some{Value: text}:
+		case option.Some{text}:
 			for line in strings.Split(text, "\n") {
 				let raw = strings.TrimRight(line, "\r")
 				if !strings.HasPrefix(raw, "import ") && !strings.HasPrefix(raw, "import\t") {
@@ -1006,7 +1006,7 @@ func ledgerModuleOf(dir string, files Map[string, string]) (string, string) {
 	for _ in 0..64 {
 		let modPath = if d == "." || d == "" { "ergo.mod" } else { d + "/ergo.mod" }
 		match files.Get(modPath) {
-		case option.Some{Value: data}:
+		case option.Some{data}:
 			for line in strings.Split(data, "\n") {
 				let trimmed = strings.TrimSpace(line)
 				if strings.HasPrefix(trimmed, "module ") {
@@ -1112,7 +1112,7 @@ func ledgerErgoDecls(src string) []ledgerDeclSpan {
 			let fd = syntax.FuncDeclOf(tr, d)
 			let base = ledgerNodeIdent(p, fd.Name)
 			match dense.Unpack(fd.Recv) {
-			case option.Some{Value: recNode}:
+			case option.Some{recNode}:
 				let rs = syntax.NodePos(p, recNode)
 				let re = syntax.NodeEnd(p, recNode)
 				let recRaw = if rs >= 0 && re >= rs && re <= src.Len() { src[rs:re] } else { "" }
@@ -1579,8 +1579,8 @@ func ledgerCommentEnd(text string, start int) int {
 
 func ledgerLookupFile(files Map[string, string], path string) option.Option[string] {
 	match files.Get(path) {
-	case option.Some{Value: v}:
-		option.Some[string]{Value: v}
+	case option.Some{v}:
+		option.Some[string]{v}
 	case option.None:
 		files.Get(ledgerCleanPath(path))
 	}
@@ -1631,7 +1631,7 @@ func ledgerCutBefore(s string, sep string) string {
 	match strings.Cut(s, sep) {
 	case option.None:
 		s
-	case option.Some{Value: cut}:
+	case option.Some{cut}:
 		cut.Before
 	}
 }

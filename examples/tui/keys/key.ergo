@@ -24,7 +24,7 @@ func sane(keys []Key) []Key {
 		match k {
 		case Char as c:
 			let n = if c.Text.Len() == 0 { 0 } else { int(c.Text[0]) % letters.Len() }
-			out = out.Append(Char{Text: strings.Slice(letters, n, n+1)})
+			out = out.Append(Char{strings.Slice(letters, n, n+1)})
 		case Up, Down, Return, Backspace, Escape, Interrupt:
 			out = out.Append(k)
 		}
@@ -67,7 +67,7 @@ func Decode(text string) []Key {
 			out = out.Append(Interrupt)
 		} else if c >= 32 {
 			let n = utf8.DecodeRuneInString(strings.Slice(text, i, text.Len())).Size
-			out = out.Append(Char{Text: strings.Slice(text, i, i+n)})
+			out = out.Append(Char{strings.Slice(text, i, i+n)})
 			i = i + n
 			continue
 		}
@@ -128,7 +128,7 @@ func Script(keys []Key) string {
 func Typed(text string) []Key {
 	let mut out = []Key{}
 	for r in text {
-		out = out.Append(Char{Text: utf8.RuneText(r)})
+		out = out.Append(Char{utf8.RuneText(r)})
 	}
 	out
 }

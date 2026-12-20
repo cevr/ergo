@@ -56,7 +56,7 @@ law SearchMatchesNameOrRole(who int, from int, to int, upper bool) {
 func Find(id int) option.Option[Person] {
 	for p in All {
 		if p.ID == id {
-			return option.Some[Person]{Value: p}
+			return option.Some[Person]{p}
 		}
 	}
 	option.None

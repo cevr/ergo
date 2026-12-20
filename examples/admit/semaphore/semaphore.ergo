@@ -57,21 +57,21 @@ func Step(s State, sig Signal) machines.Decision[State, Reply] {
 			told(withFree(s, s.Free-a.N), Granted)
 		} else {
 			let waiter = Waiter{ID: s.Next, N: a.N, Handed: false, Wake: a.Wake}
-			told(State{Capacity: s.Capacity, Free: s.Free, Waiters: s.Waiters.Append(waiter), Next: s.Next + 1}, Queued{ID: s.Next})
+			told(State{Capacity: s.Capacity, Free: s.Free, Waiters: s.Waiters.Append(waiter), Next: s.Next + 1}, Queued{s.Next})
 		}
 	case Release as r:
 		if r.N <= 0 {
-			told(s, Woke{Wakes: []sync.Latch{}})
+			told(s, Woke{[]sync.Latch{}})
 		} else {
 			let free = if s.Free+r.N < s.Capacity { s.Free + r.N } else { s.Capacity }
 			let (next, wakes) = woke(withFree(s, free))
-			told(next, Woke{Wakes: wakes})
+			told(next, Woke{wakes})
 		}
 	case Claim as c:
 		told(claim(s, c.ID), Granted)
 	case Cancel as c:
 		let (next, wakes) = cancel(s, c.ID)
-		told(next, Woke{Wakes: wakes})
+		told(next, Woke{wakes})
 	}
 }
 
@@ -144,7 +144,7 @@ type Gate { state sync.Ref[State] } implements jobs.Gate
 
 // New is a Gate of the given capacity, all of it free.
 func New(capacity int) Gate {
-	Gate{state: sync.NewRef[State](machines.Initial(machines.Start(Permits, capacity)))}
+	Gate{sync.NewRef[State](machines.Initial(machines.Start(Permits, capacity)))}
 }
 
 // NewGate is a Gate of capacity 4, as memory's NewGate is: ergo test runs the
@@ -156,7 +156,7 @@ func Capacity(g Gate) int { g.state.Get().Capacity }
 
 // Take takes n when n is free and no waiter is queued ahead; it never waits.
 func Take(g Gate, n int) bool {
-	let reply = sync.Modify(g.state, func(s State) (Reply, State) { stepOnce(s, TryAcquire{N: n}) })
+	let reply = sync.Modify(g.state, func(s State) (Reply, State) { stepOnce(s, TryAcquire{n}) })
 	match reply {
 	case Granted:
 		true
@@ -189,14 +189,14 @@ func Wait(g Gate, n int) fails jobs.Stopped {
 		}
 	}
 	sync.Await(wake)
-	let _ = sync.Modify(g.state, func(s State) (Reply, State) { stepOnce(s, Claim{ID: id}) })
+	let _ = sync.Modify(g.state, func(s State) (Reply, State) { stepOnce(s, Claim{id}) })
 	id = -1
 }
 
 // Give gives back n.
 func Give(g Gate, n int) {
 	let wakes = sync.Modify(g.state, func(s State) ([]sync.Latch, State) {
-		let (reply, next) = stepOnce(s, Release{N: n})
+		let (reply, next) = stepOnce(s, Release{n})
 		match reply {
 		case Woke as w:
 			(w.Wakes, next)
@@ -277,7 +277,7 @@ law TakesKeepTheWhole(n int) {
 	let mut s = Whole(cap)
 	let mut taken = 0
 	for _ in 0..cap {
-		let (reply, next) = stepOnce(s, TryAcquire{N: 1})
+		let (reply, next) = stepOnce(s, TryAcquire{1})
 		match reply {
 		case Granted:
 			taken = taken + 1
@@ -286,7 +286,7 @@ law TakesKeepTheWhole(n int) {
 			return false
 		}
 	}
-	let (over, _) = stepOnce(s, TryAcquire{N: 1})
+	let (over, _) = stepOnce(s, TryAcquire{1})
 	match over {
 	case Refused:
 		s.Free+taken == s.Capacity && s.Free == 0
@@ -312,10 +312,10 @@ law WaitRefusesMoreThanTheWhole(n int) {
 // TakeNeverPassesTheLine: a Take takes no permits while a Wait is queued, even
 // ones that are free, so the line advances in its own order.
 law TakeNeverPassesTheLine() {
-	let (_, held) = stepOnce(Whole(4), TryAcquire{N: 3})
+	let (_, held) = stepOnce(Whole(4), TryAcquire{3})
 	let wake = sync.NewLatch()
 	let (_, queued) = stepOnce(held, Acquire{N: 3, Wake: wake})
-	let (reply, after) = stepOnce(queued, TryAcquire{N: 1})
+	let (reply, after) = stepOnce(queued, TryAcquire{1})
 	match reply {
 	case Refused:
 		after.Free == 1 && after.Waiters.Len() == 1
@@ -329,7 +329,7 @@ law TakeNeverPassesTheLine() {
 // a later small waiter never jumps the head; the permits left over wake the
 // next waiter that fits on a later Release.
 law ReleaseWakesTheLongestThatFits() {
-	let (_, held) = stepOnce(Whole(4), TryAcquire{N: 4})
+	let (_, held) = stepOnce(Whole(4), TryAcquire{4})
 	let first = sync.NewLatch()
 	let second = sync.NewLatch()
 	let third = sync.NewLatch()
@@ -337,15 +337,15 @@ law ReleaseWakesTheLongestThatFits() {
 	let (r2, s2) = stepOnce(s1, Acquire{N: 2, Wake: second})
 	let (r3, s3) = stepOnce(s2, Acquire{N: 1, Wake: third})
 	let queued = queuedID(r1) == 0 && queuedID(r2) == 1 && queuedID(r3) == 2
-	let (released, s4) = stepOnce(s3, Release{N: 2})
+	let (released, s4) = stepOnce(s3, Release{2})
 	let onewake = wokeCount(released) == 1
 	open(wakesOf(released))
 	let firstOut = sync.IsOpen(first) && !sync.IsOpen(second) && !sync.IsOpen(third)
-	let (released2, s5) = stepOnce(s4, Release{N: 1})
+	let (released2, s5) = stepOnce(s4, Release{1})
 	let twowake = wokeCount(released2) == 1
 	open(wakesOf(released2))
 	let secondOut = !sync.IsOpen(third)
-	let (released3, s6) = stepOnce(s5, Release{N: 1})
+	let (released3, s6) = stepOnce(s5, Release{1})
 	let threewake = wokeCount(released3) == 1
 	open(wakesOf(released3))
 	queued && onewake && firstOut && twowake && secondOut && threewake && sync.IsOpen(third) && s6.Free == 0
@@ -368,11 +368,11 @@ func wakesOf(reply Reply) []sync.Latch {
 // leaves the gate as it was: nothing taken, nothing free, nothing woken, and
 // no waiter left for it.
 law CancelTakesNothing() {
-	let (_, held) = stepOnce(Whole(2), TryAcquire{N: 2})
+	let (_, held) = stepOnce(Whole(2), TryAcquire{2})
 	let wake = sync.NewLatch()
 	let (reply, queued) = stepOnce(held, Acquire{N: 1, Wake: wake})
 	let id = queuedID(reply)
-	let (_, after) = stepOnce(queued, Cancel{ID: id})
+	let (_, after) = stepOnce(queued, Cancel{id})
 	id >= 0 && after.Free == 0 && after.Waiters.Len() == 0 && !sync.IsOpen(wake)
 }
 
@@ -380,15 +380,15 @@ law CancelTakesNothing() {
 // stop reached before it claimed them gives them back, and the next wait that
 // fits is woken.
 law CancelGivesBackWhatAReleaseHanded() {
-	let (_, held) = stepOnce(Whole(2), TryAcquire{N: 2})
+	let (_, held) = stepOnce(Whole(2), TryAcquire{2})
 	let first = sync.NewLatch()
 	let second = sync.NewLatch()
 	let (r1, s1) = stepOnce(held, Acquire{N: 2, Wake: first})
 	let (_, s2) = stepOnce(s1, Acquire{N: 1, Wake: second})
 	let id = queuedID(r1)
-	let (released, handed) = stepOnce(s2, Release{N: 2})
+	let (released, handed) = stepOnce(s2, Release{2})
 	open(wakesOf(released))
-	let (cancelled, after) = stepOnce(handed, Cancel{ID: id})
+	let (cancelled, after) = stepOnce(handed, Cancel{id})
 	open(wakesOf(cancelled))
 	id >= 0 && after.Free == 1 && after.Waiters.Len() == 1 && sync.IsOpen(first) && sync.IsOpen(second)
 }

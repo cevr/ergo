@@ -235,7 +235,7 @@ func licencefuncsConstraints(prog Program, fm FnMeta) ([]string, []string) {
 		return (names, texts)
 	}
 	match dense.Unpack(syntax.LawDeclOf(p.Tree, decl).TypeParams) {
-	case option.Some{Value: tpNode}:
+	case option.Some{tpNode}:
 		if syntax.KindOf(p.Tree, tpNode) != syntax.KFieldList {
 			return (names, texts)
 		}
@@ -243,7 +243,7 @@ func licencefuncsConstraints(prog Program, fm FnMeta) ([]string, []string) {
 		for i in 0..syntax.Len(fl) {
 			let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl, i))
 			let text = match dense.Unpack(fd.Type) {
-			case option.Some{Value: tn}:
+			case option.Some{tn}:
 				if syntax.KindOf(p.Tree, tn) == syntax.KSelectorExpr {
 					let se = syntax.SelectorExprOf(p.Tree, tn)
 					syntax.NameText(p, se.X) + "." + syntax.NameText(p, se.Sel)
@@ -348,7 +348,7 @@ func licencefuncsRunRange(prog mut Program, budget Budget, fnIdx uint32, vals []
 // right side returns a value. The steps it used come last.
 func licencefuncsFusedCase(prog mut Program, budget Budget, fnIdx uint32, vals []Val, targs []uint32) (bool, string, uint64) {
 	let sides = match prog.EqLawSides.Get(fnIdx) {
-	case option.Some{Value: s}:
+	case option.Some{s}:
 		s
 	case option.None:
 		return (false, "", uint64(0))

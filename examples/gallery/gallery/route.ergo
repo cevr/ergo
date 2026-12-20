@@ -37,7 +37,7 @@ func Last(k kept) option.Option[string] {
 	if v.Len() == 0 {
 		return option.None
 	}
-	option.Some[string]{Value: v[v.Len()-1]}
+	option.Some[string]{v[v.Len()-1]}
 }
 
 // drawn is the law's op: a key typed, a URL arrived at, a link of the
@@ -48,12 +48,12 @@ func drawn(o int) option.Option[Signal] {
 	let op = if o < 0 { -(o / 2) } else { o }
 	match op % 4 {
 	case 0:
-		option.Some[Signal]{Value: Drafted{Text: texts[(op/4)%3]}}
+		option.Some[Signal]{Drafted{texts[(op/4)%3]}}
 	case 1:
 		let to = if (op/4)%2 == 0 { Studio } else { routeOf(op/8, 1+op%5) }
-		option.Some[Signal]{Value: Arrived{URL: Print(to)}}
+		option.Some[Signal]{Arrived{Print(to)}}
 	case 2:
-		option.Some[Signal]{Value: Clicked{Link: Internal{URL: Print(routeOf(op/4, 1+op%5))}}}
+		option.Some[Signal]{Clicked{Internal{Print(routeOf(op/4, 1+op%5))}}}
 	case _:
 		option.None
 	}
@@ -64,7 +64,7 @@ func drawn(o int) option.Option[Signal] {
 // exit actions saved, in order.
 func saved(ops []int) []string {
 	let clock = time.NewManual(0)
-	let store = kept{saved: sync.NewRef[[]string]([]string{})}
+	let store = kept{sync.NewRef[[]string]([]string{})}
 	with context { time.Clock: clock, time.Scheduler: clock, Drafts: store } {
 		let site = actor.StartMachine(Gallerist, 16, func(cs []Action) {})
 		for i, o in ops {
@@ -158,13 +158,13 @@ func Parse(url string) Route {
 	if parts.Len() == 2 && parts[0] == "gallery" {
 		let id = strconv.Atoi(parts[1]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			return NotFound{Path: path}
+			return NotFound{path}
 		}
 		if "\(id)" == parts[1] {
-			return Painting{ID: id}
+			return Painting{id}
 		}
 	}
-	NotFound{Path: path}
+	NotFound{path}
 }
 
 // RoutesRoundTrip: every route of the site prints to a path that parses

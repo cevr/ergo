@@ -160,16 +160,16 @@ func rowsFollow(seed int, steps int, m time.Manual) bool needs time.Scheduler {
 			height = float64(draw(&r, 300))
 			act = ScrollOn{Label: "list", Offset: Length(off), Height: Length(height)}
 		case 1:
-			act = TapOn{Label: "add"}
+			act = TapOn{"add"}
 			model = machines.Next(model, rosterStep(model, 0))
 		case 2:
-			act = TapOn{Label: "drop"}
+			act = TapOn{"drop"}
 			model = machines.Next(model, rosterStep(model, 1))
 		case _:
 			if shown.Len() > 0 {
 				let k = model.items[shown[draw(&r, shown.Len())]]
-				act = TapOn{Label: "row \(k)"}
-				on[k] = !(on.Get(k) == (option.Some{Value: true}))
+				act = TapOn{"row \(k)"}
+				on[k] = !(on.Get(k) == (option.Some{true}))
 			}
 		}
 		Play(&h, []Act{act}) catch {
@@ -181,7 +181,7 @@ func rowsFollow(seed int, steps int, m time.Manual) bool needs time.Scheduler {
 		let mut rows = []Shape[int]{}
 		for i in now {
 			let k = model.items[i]
-			let lit = on.Get(k) == (option.Some{Value: true})
+			let lit = on.Get(k) == (option.Some{true})
 			if lit {
 				kept[k] = true
 			}
@@ -259,7 +259,7 @@ func rowsKeeping[E, F, R](f mut Frame[E], label string, count int, rowHeight Len
 		f.cells[f.ncells-1].cell = ViewCell{Offset: v.Offset, Height: v.Height, Follow: keep}
 	}
 	let (first, last) = Visible(count, rowHeight, v)
-	f.parent = put(f, RowsNode{Label: label, Count: count, RowHeight: rowHeight, First: first, Offset: v.Offset}, option.None, option.Some{Value: where}, at)
+	f.parent = put(f, RowsNode{Label: label, Count: count, RowHeight: rowHeight, First: first, Offset: v.Offset}, option.None, option.Some{where}, at)
 	let outerEach = f.each
 	let outerKey = f.key
 	for i in first..last {

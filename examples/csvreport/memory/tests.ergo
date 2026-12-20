@@ -15,7 +15,7 @@ func outcome(s Shelf, name string) string {
 }
 
 test ReadFindsTheFirstEntry {
-	let s = Shelf{Entries: []Entry{
+	let s = Shelf{[]Entry{
 		Readable{Name: "a.csv", Text: "one"},
 		Broken{Name: "b.csv", Reason: "permission denied"},
 		Readable{Name: "a.csv", Text: "two"},

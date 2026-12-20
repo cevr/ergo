@@ -54,9 +54,9 @@ func Read(lines []string) []Line fails BadLine {
 		case "note":
 			fill(screen.NoteLabel, rest)
 		case "submit":
-			Act{Act: ui.ClickOn{At: ui.WithRole{Role: ui.Button, Name: screen.SubmitLabel}}}
+			Act{ui.ClickOn{ui.WithRole{Role: ui.Button, Name: screen.SubmitLabel}}}
 		case "enter":
-			Act{Act: ui.KeyIn{Press: ui.KeyPress{Name: "Enter", Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}}
+			Act{ui.KeyIn{ui.KeyPress{Name: "Enter", Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}}
 		case "stats":
 			Stats
 		case "wait":
@@ -64,7 +64,7 @@ func Read(lines []string) []Line fails BadLine {
 			case strconv.Malformed, strconv.OutOfRange:
 				return BadLine{Line: n, Why: "wait takes milliseconds"}
 			}
-			Act{Act: ui.AdvanceBy{By: time.Times(1ms, ms)}}
+			Act{ui.AdvanceBy{time.Times(1ms, ms)}}
 		case _:
 			return BadLine{Line: n, Why: "a line is name, email or note TEXT, submit, enter, wait MS or stats"}
 		}
@@ -73,7 +73,7 @@ func Read(lines []string) []Line fails BadLine {
 	out
 }
 
-func fill(label string, text string) Do { Act{Act: ui.FillIn{At: ui.WithPlaceholder{Text: label}, Text: text}} }
+func fill(label string, text string) Do { Act{ui.FillIn{At: ui.WithPlaceholder{label}, Text: text}} }
 
 // Host is the form on the test host.
 type Host = ui.TestHost[subscribe.Form, subscribe.Signal, machines.Decision[subscribe.Form, core.Never]]

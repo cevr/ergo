@@ -113,7 +113,7 @@ func Known(rt Router, name string) owner.Cell fails UnknownCell {
 			return c
 		}
 	}
-	UnknownCell{Cell: name}
+	UnknownCell{name}
 }
 
 // Way is where a request for a cell goes: Local, Claimed (with the base
@@ -205,7 +205,7 @@ func Route(rt Router, h owner.Holder, cell owner.Cell) (Router, owner.Holder, Wa
 	}
 	match h2.Cells.Get(cell) {
 	case option.Some{x}:
-		(Restored(swept, cell, x.Base), h2, Claimed{Base: x.Base})
+		(Restored(swept, cell, x.Base), h2, Claimed{x.Base})
 	case option.None:
 		(swept, h2, NoOwner)
 	}
@@ -218,7 +218,7 @@ func Restored(rt Router, cell owner.Cell, base owner.State) Router {
 	for id in base.Ids {
 		ids = ids.Put(id, true)
 	}
-	Router{..rt, Ids: rt.Ids.Put(cell, IdSet{ids: sync.NewRef[Map[string, bool]](ids)})}
+	Router{..rt, Ids: rt.Ids.Put(cell, IdSet{sync.NewRef[Map[string, bool]](ids)})}
 }
 
 func seen(rt Router, cell owner.Cell, id string) bool {
@@ -241,7 +241,7 @@ func remember(rt Router, cell owner.Cell, id string) Router {
 		})
 		rt
 	case option.None:
-		Router{..rt, Ids: rt.Ids.Put(cell, IdSet{ids: sync.NewRef[Map[string, bool]](Map[string, bool]{id: true})})}
+		Router{..rt, Ids: rt.Ids.Put(cell, IdSet{sync.NewRef[Map[string, bool]](Map[string, bool]{id: true})})}
 	}
 }
 
@@ -261,7 +261,7 @@ func Admit(rt Router, h owner.Holder, cell owner.Cell, id string, idem bool) (ow
 		return (h2, NotOwner)
 	}
 	if idem && seen(rt, cell, id) {
-		return (h2, Dup{Epoch: owner.EpochOf(h2, cell)})
+		return (h2, Dup{owner.EpochOf(h2, cell)})
 	}
 	(h2, Fresh)
 }
@@ -278,7 +278,7 @@ func Settle(rt Router, h owner.Holder, cell owner.Cell, w owner.Write) (Router, 
 	let (h2, o) = try owner.Commit(h, cell, w, func() int { owner.Durable.Covered().Epoch })
 	match o {
 	case owner.Answered[int] as a:
-		(remember(rt, cell, w.Id), h2, Done{Epoch: a.Reply})
+		(remember(rt, cell, w.Id), h2, Done{a.Reply})
 	case owner.Fenced:
 		(Router{..rt, Ids: rt.Ids.Delete(cell)}, h2, Fenced)
 	}

@@ -61,7 +61,7 @@ func Step(s Server, sig Signal) machines.Decision[Server, Event] {
 		case Loaded:
 			machines.Ignore
 		case Drain:
-			machines.Enter[Server]{Next: Draining{InFlight: v.InFlight}}
+			machines.Enter[Server]{Next: Draining{v.InFlight}}
 		case Halt:
 			machines.Reject
 		}
@@ -82,9 +82,9 @@ func Step(s Server, sig Signal) machines.Decision[Server, Event] {
 		case Reload:
 			machines.Ignore
 		case Loaded:
-			machines.Emit[Server, Event]{Next: Serving{Gen: other(r.Gen), InFlight: r.InFlight}, Output: Swapped{Gen: other(r.Gen)}}
+			machines.Emit[Server, Event]{Next: Serving{Gen: other(r.Gen), InFlight: r.InFlight}, Output: Swapped{other(r.Gen)}}
 		case Drain:
-			machines.Enter[Server]{Next: Draining{InFlight: r.InFlight}}
+			machines.Enter[Server]{Next: Draining{r.InFlight}}
 		case Halt:
 			machines.Reject
 		}
@@ -94,7 +94,7 @@ func Step(s Server, sig Signal) machines.Decision[Server, Event] {
 			machines.Reject
 		case End:
 			if d.InFlight > 0 {
-				machines.Enter[Server]{Next: Draining{InFlight: d.InFlight - 1}}
+				machines.Enter[Server]{Next: Draining{d.InFlight - 1}}
 			} else {
 				machines.Ignore
 			}
@@ -135,7 +135,7 @@ func InFlight(s Server) int {
 // them; a stopped one has none.
 law InFlightIsTheOpenCountOfEveryLiveStateAndZeroWhenStopped(n uint8) {
 	let open = int(n)
-	for s in []Server{Serving{Gen: Blue, InFlight: open}, Reloading{Gen: Green, InFlight: open}, Draining{InFlight: open}} {
+	for s in []Server{Serving{Gen: Blue, InFlight: open}, Reloading{Gen: Green, InFlight: open}, Draining{open}} {
 		if !s.holdsOpen(open) {
 			return false
 		}
@@ -181,7 +181,7 @@ func states() []Server {
 		out = out.Append(Serving{Gen: Green, InFlight: n})
 		out = out.Append(Reloading{Gen: Blue, InFlight: n})
 		out = out.Append(Reloading{Gen: Green, InFlight: n})
-		out = out.Append(Draining{InFlight: n})
+		out = out.Append(Draining{n})
 	}
 	out
 }
@@ -215,7 +215,7 @@ type Router machine[Server, Signal] {
 	// DrainingRefusesNew: no signal opens a request on a draining server.
 	law DrainingRefusesNew(sig Signal) {
 		for n in 0..MaxInFlight+1 {
-			let d = Draining{InFlight: n}
+			let d = Draining{n}
 			if InFlight(machines.Next(d, Step(d, sig))) > n {
 				return false
 			}

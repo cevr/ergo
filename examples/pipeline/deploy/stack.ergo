@@ -125,7 +125,7 @@ func outputsOn(m memory, s Stages, stage string) option.Option[Outputs] {
 	case _:
 		return option.None
 	}
-	option.Some[Outputs]{Value: o}
+	option.Some[Outputs]{o}
 }
 
 // StackConverges: on any port, a plan of a new stage lists its four
@@ -144,7 +144,7 @@ law StackConverges(port int) {
 		return false
 	}
 	let want = Outputs{URL: "http://127.0.0.1:\(port)", Port: port, Data: "/srv/dev/data"}
-	if outputsOn(m, s, "dev") != (option.Some[Outputs]{Value: want}) || infra.Exec(d, []string{"plan"}).Out != "plan: no changes\n" {
+	if outputsOn(m, s, "dev") != (option.Some[Outputs]{want}) || infra.Exec(d, []string{"plan"}).Out != "plan: no changes\n" {
 		return false
 	}
 	let found = s.Place("dev").Programs.Find("server") catch {

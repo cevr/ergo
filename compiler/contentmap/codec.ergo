@@ -55,7 +55,7 @@ func EncodeCachedPayload(out content.MappedErgo) string {
 		t.Key("ge")
 		t.Int(int64(sp.Generated.End))
 		match sp.Companion {
-		case option.Some{Value: ci}:
+		case option.Some{ci}:
 			t.Key("hc")
 			t.Bool(true)
 			t.Key("ci")
@@ -88,7 +88,7 @@ func EncodeCachedPayload(out content.MappedErgo) string {
 		t.Key("w")
 		t.Bool(isWarn)
 		match d.Companion {
-		case option.Some{Value: ci}:
+		case option.Some{ci}:
 			t.Key("hc")
 			t.Bool(true)
 			t.Key("ci")
@@ -145,7 +145,7 @@ func DecodeCachedPayload(raw string) option.Option[content.MappedErgo] {
 	for m in obj.Members {
 		if m.Key == "v" {
 			match decodeJSONUint64(m.Value) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				if v == uint64(cachePayloadVersion) {
 					verOk = true
 				}
@@ -162,14 +162,14 @@ func DecodeCachedPayload(raw string) option.Option[content.MappedErgo] {
 			}
 		} else if m.Key == "spans" {
 			match decodeSpansArray(m.Value) {
-			case option.Some{Value: xs}:
+			case option.Some{xs}:
 				spans = xs
 			case option.None:
 				return option.None
 			}
 		} else if m.Key == "diags" {
 			match decodeDiagsArray(m.Value) {
-			case option.Some{Value: ds}:
+			case option.Some{ds}:
 				diags = ds
 			case option.None:
 				return option.None
@@ -196,9 +196,9 @@ func DecodeCachedPayload(raw string) option.Option[content.MappedErgo] {
 		dec.Bytes()
 	}
 	option.Some[content.MappedErgo]{
-		Value: content.MappedErgo{
+		content.MappedErgo{
 			Source: source,
-			Spans:  content.SourceSpanMap{Entries: spans},
+			Spans:  content.SourceSpanMap{spans},
 			Diags:  diags,
 			Digest: digestBytes,
 		},
@@ -217,7 +217,7 @@ func decodeJSONUint64(v json.Value) option.Option[uint64] {
 		if parsed < int64(0) {
 			return option.None
 		}
-		option.Some[uint64]{Value: uint64(parsed)}
+		option.Some[uint64]{uint64(parsed)}
 	case _:
 		option.None
 	}
@@ -225,11 +225,11 @@ func decodeJSONUint64(v json.Value) option.Option[uint64] {
 
 func decodeJSONUint32(v json.Value) option.Option[uint32] {
 	match decodeJSONUint64(v) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		if n > uint64(4294967295) {
 			return option.None
 		}
-		option.Some[uint32]{Value: uint32(n)}
+		option.Some[uint32]{uint32(n)}
 	case option.None:
 		option.None
 	}
@@ -260,14 +260,14 @@ func decodeSpansArray(v json.Value) option.Option[[]content.SpanMapping] {
 		for m in obj.Members {
 			if m.Key == "gs" {
 				match decodeJSONUint32(m.Value) {
-				case option.Some{Value: x}:
+				case option.Some{x}:
 					gs = x
 				case option.None:
 					return option.None
 				}
 			} else if m.Key == "ge" {
 				match decodeJSONUint32(m.Value) {
-				case option.Some{Value: x}:
+				case option.Some{x}:
 					ge = x
 				case option.None:
 					return option.None
@@ -281,21 +281,21 @@ func decodeSpansArray(v json.Value) option.Option[[]content.SpanMapping] {
 				}
 			} else if m.Key == "ci" {
 				match decodeJSONUint32(m.Value) {
-				case option.Some{Value: x}:
+				case option.Some{x}:
 					ci = x
 				case option.None:
 					return option.None
 				}
 			} else if m.Key == "ss" {
 				match decodeJSONUint32(m.Value) {
-				case option.Some{Value: x}:
+				case option.Some{x}:
 					ss = x
 				case option.None:
 					return option.None
 				}
 			} else if m.Key == "se" {
 				match decodeJSONUint32(m.Value) {
-				case option.Some{Value: x}:
+				case option.Some{x}:
 					se = x
 				case option.None:
 					return option.None
@@ -309,7 +309,7 @@ func decodeSpansArray(v json.Value) option.Option[[]content.SpanMapping] {
 				}
 			}
 		}
-		let comp = if hc { option.Some[uint32]{Value: ci} } else { option.None }
+		let comp = if hc { option.Some[uint32]{ci} } else { option.None }
 		out = out.Append(content.SpanMapping{
 			Generated: content.SourceSpan{Start: gs, End: ge},
 			Companion: comp,
@@ -317,7 +317,7 @@ func decodeSpansArray(v json.Value) option.Option[[]content.SpanMapping] {
 			Label:     lbl,
 		})
 	}
-	option.Some[[]content.SpanMapping]{Value: out}
+	option.Some[[]content.SpanMapping]{out}
 }
 
 func decodeDiagsArray(v json.Value) option.Option[[]content.MapperDiag] {
@@ -360,21 +360,21 @@ func decodeDiagsArray(v json.Value) option.Option[[]content.MapperDiag] {
 				}
 			} else if m.Key == "ci" {
 				match decodeJSONUint32(m.Value) {
-				case option.Some{Value: x}:
+				case option.Some{x}:
 					ci = x
 				case option.None:
 					return option.None
 				}
 			} else if m.Key == "ss" {
 				match decodeJSONUint32(m.Value) {
-				case option.Some{Value: x}:
+				case option.Some{x}:
 					ss = x
 				case option.None:
 					return option.None
 				}
 			} else if m.Key == "se" {
 				match decodeJSONUint32(m.Value) {
-				case option.Some{Value: x}:
+				case option.Some{x}:
 					se = x
 				case option.None:
 					return option.None
@@ -403,7 +403,7 @@ func decodeDiagsArray(v json.Value) option.Option[[]content.MapperDiag] {
 			}
 		}
 		let sev = if warn { content.Warning } else { content.Error }
-		let comp = if hc { option.Some[uint32]{Value: ci} } else { option.None }
+		let comp = if hc { option.Some[uint32]{ci} } else { option.None }
 		out = out.Append(content.MapperDiag{
 			Severity:  sev,
 			Companion: comp,
@@ -413,7 +413,7 @@ func decodeDiagsArray(v json.Value) option.Option[[]content.MapperDiag] {
 			Hint:      hint,
 		})
 	}
-	option.Some[[]content.MapperDiag]{Value: out}
+	option.Some[[]content.MapperDiag]{out}
 }
 
 // GetCached retrieves and decodes a cached MappedErgo output under key.
@@ -422,7 +422,7 @@ func GetCached(st lawcache.Store, key string) option.Option[content.MappedErgo] 
 		return option.None
 	}
 	match lawcache.Get(st, key) {
-	case option.Some{Value: raw}:
+	case option.Some{raw}:
 		DecodeCachedPayload(raw)
 	case option.None:
 		option.None
@@ -476,10 +476,10 @@ law CachedPayloadRoundTrips(src string, code string, msg string) {
 	let out = content.MappedErgo{
 		Source: src,
 		Spans:  content.SourceSpanMap{
-			Entries: []content.SpanMapping{
+			[]content.SpanMapping{
 				content.SpanMapping{
 					Generated: content.SourceSpan{Start: uint32(0), End: uint32(src.Len())},
-					Companion: option.Some[uint32]{Value: uint32(0)},
+					Companion: option.Some[uint32]{uint32(0)},
 					Source:    content.SourceSpan{Start: uint32(1), End: uint32(5)},
 					Label:     "decl",
 				},
@@ -499,7 +499,7 @@ law CachedPayloadRoundTrips(src string, code string, msg string) {
 	}
 	let raw = EncodeCachedPayload(out)
 	match DecodeCachedPayload(raw) {
-	case option.Some{Value: dec}:
+	case option.Some{dec}:
 		dec.Source == out.Source && dec.Spans.Entries == out.Spans.Entries && dec.Diags == out.Diags && dec.Digest == out.Digest
 	case option.None:
 		false
@@ -539,13 +539,13 @@ test MapperSemanticDigestAndCacheReuse {
 	let st = lawcache.Memory("cm-cache")
 	let out = content.MappedErgo{
 		Source: "type Foo { X int }\n",
-		Spans:  content.SourceSpanMap{Entries: []content.SpanMapping{}},
+		Spans:  content.SourceSpanMap{[]content.SpanMapping{}},
 		Diags:  []content.MapperDiag{},
 		Digest: "sum".Bytes(),
 	}
 	PutCached(st, "k1", out)
 	match GetCached(st, "k1") {
-	case option.Some{Value: got}:
+	case option.Some{got}:
 		assert got.Source == out.Source
 	case option.None:
 		assert false

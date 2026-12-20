@@ -61,10 +61,10 @@ type shmBody {
 }
 
 // shmFailed is a ShmFailed with reason.
-func shmFailed(reason string) ShmFailed { ShmFailed{Reason: reason} }
+func shmFailed(reason string) ShmFailed { ShmFailed{reason} }
 
 // shmErrno is a ShmFailed naming the host errno's text.
-func shmErrno(e int) ShmFailed { ShmFailed{Reason: os.ErrnoText(e)} }
+func shmErrno(e int) ShmFailed { ShmFailed{os.ErrnoText(e)} }
 
 // shmCreateState creates the native state of a Shm of size bytes.
 func shmCreateState(_ Host, size int) shmBody fails ShmFailed {

@@ -11,7 +11,7 @@ import sync
 type Drafts { saved sync.Ref[[]string] } implements gallery.Drafts
 
 // NewDrafts is a store with nothing saved.
-func NewDrafts() Drafts { Drafts{saved: sync.NewRef[[]string]([]string{})} }
+func NewDrafts() Drafts { Drafts{sync.NewRef[[]string]([]string{})} }
 
 // Save keeps draft as the draft last saved.
 func Save(d Drafts, draft string) {
@@ -24,7 +24,7 @@ func Last(d Drafts) option.Option[string] {
 	if v.Len() == 0 {
 		return option.None
 	}
-	option.Some[string]{Value: v[v.Len()-1]}
+	option.Some[string]{v[v.Len()-1]}
 }
 
 // All is every draft saved, oldest first.

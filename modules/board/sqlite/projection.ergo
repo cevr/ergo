@@ -8,7 +8,7 @@ import sql
 func decodePayload(raw string) board.EventPayload fails board.StoreFailed {
 	json.Decode(json.Codec[board.EventPayload]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 	case _:
-		return board.StoreFailed{Reason: "malformed event payload"}
+		return board.StoreFailed{"malformed event payload"}
 	}
 }
 
@@ -22,28 +22,28 @@ func decodeOrigin(raw string) board.Origin fails board.StoreFailed {
 func decodeStrings(raw string) []string fails board.StoreFailed {
 	json.Decode(json.Codec[[]string]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 	case _:
-		return board.StoreFailed{Reason: "malformed string list"}
+		return board.StoreFailed{"malformed string list"}
 	}
 }
 
 func decodePrincipal(raw string) board.Principal fails board.StoreFailed {
 	json.Decode(json.Codec[board.Principal]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 	case _:
-		return board.StoreFailed{Reason: "malformed principal"}
+		return board.StoreFailed{"malformed principal"}
 	}
 }
 
 func decodeProfile(raw string) board.Profile fails board.StoreFailed {
 	json.Decode(json.Codec[board.Profile]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 	case _:
-		return board.StoreFailed{Reason: "malformed profile"}
+		return board.StoreFailed{"malformed profile"}
 	}
 }
 
 func decodeGrant(raw string) board.Grant fails board.StoreFailed {
 	json.Decode(json.Codec[board.Grant]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 	case _:
-		return board.StoreFailed{Reason: "malformed grant"}
+		return board.StoreFailed{"malformed grant"}
 	}
 }
 
@@ -52,7 +52,7 @@ func decodeGrant(raw string) board.Grant fails board.StoreFailed {
 func decodeAsk(raw string) board.AskRecord fails board.StoreFailed {
 	let a = json.Decode(json.Codec[board.AskRecord]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 	case _:
-		return board.StoreFailed{Reason: "malformed ask"}
+		return board.StoreFailed{"malformed ask"}
 	}
 	if !board.LegalAsk(a) {
 		return board.StoreFailed{"illegal ask \(a.ID)"}
@@ -65,7 +65,7 @@ func decodeAsk(raw string) board.AskRecord fails board.StoreFailed {
 func decodeTask(raw string) board.TaskRecord fails board.StoreFailed {
 	let t = json.Decode(json.Codec[board.TaskRecord]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 	case _:
-		return board.StoreFailed{Reason: "malformed task"}
+		return board.StoreFailed{"malformed task"}
 	}
 	if !board.LegalTask(t) {
 		return board.StoreFailed{"illegal task \(t.ID)"}
@@ -152,23 +152,23 @@ law StoredRowsDecodeLegalOrFail(pick int, holder string, claimEpoch int, recEpoc
 func decodeTrust(raw string) board.TrustSet fails board.StoreFailed {
 	json.Decode(json.Codec[board.TrustSet]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 	case _:
-		return board.StoreFailed{Reason: "malformed trust"}
+		return board.StoreFailed{"malformed trust"}
 	}
 }
 
 func upsertMessageLabelTx(msgID board.MessageID, k string, v string) fails board.StoreFailed needs sql.Tx {
 	try execTx(
 		"INSERT INTO message_labels(message_id, k, v) VALUES (?, ?, ?) ON CONFLICT(message_id, k) DO UPDATE SET v = excluded.v",
-		[]sql.Value{sql.Text{S: msgID}, sql.Text{S: k}, sql.Text{S: v}},
+		[]sql.Value{sql.Text{msgID}, sql.Text{k}, sql.Text{v}},
 	)
 }
 
 func deleteMessageLabelTx(msgID board.MessageID, k string) fails board.StoreFailed needs sql.Tx {
-	try execTx("DELETE FROM message_labels WHERE message_id = ? AND k = ?", []sql.Value{sql.Text{S: msgID}, sql.Text{S: k}})
+	try execTx("DELETE FROM message_labels WHERE message_id = ? AND k = ?", []sql.Value{sql.Text{msgID}, sql.Text{k}})
 }
 
 func setTaskLabelsTx(msgID board.MessageID, stateLabel string, holdKind string) fails board.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT 1 FROM messages WHERE id = ?", []sql.Value{sql.Text{S: msgID}})
+	let rows = try queryTx("SELECT 1 FROM messages WHERE id = ?", []sql.Value{sql.Text{msgID}})
 	if rows.Len() == 0 {
 		return
 	}
@@ -181,7 +181,7 @@ func setTaskLabelsTx(msgID board.MessageID, stateLabel string, holdKind string) 
 }
 
 func updateTaskProjectionTx(id board.MessageID, update func(t board.TaskRecord) board.TaskRecord) fails board.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT data_json FROM tasks WHERE id = ?", []sql.Value{sql.Text{S: id}})
+	let rows = try queryTx("SELECT data_json FROM tasks WHERE id = ?", []sql.Value{sql.Text{id}})
 	if rows.Len() == 0 {
 		return
 	}
@@ -189,7 +189,7 @@ func updateTaskProjectionTx(id board.MessageID, update func(t board.TaskRecord) 
 	let cur = try decodeTask(raw)
 	let next = update(cur)
 	let encoded = json.Encode(json.Codec[board.TaskRecord]{MaxBytes: 0, MaxDepth: 0}, next)
-	try execTx("UPDATE tasks SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{S: encoded}, sql.Text{S: id}})
+	try execTx("UPDATE tasks SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{encoded}, sql.Text{id}})
 	try setTaskLabelsTx(id, taskStateName(next.State), board.TaskHoldKind(next.State))
 }
 
@@ -216,7 +216,7 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 	if e.Board != "" {
 		try execTx(
 			"UPDATE boards SET head = CASE WHEN ? > head THEN ? ELSE head END WHERE name = ?",
-			[]sql.Value{sql.Int{N: int64(e.Seq)}, sql.Int{N: int64(e.Seq)}, sql.Text{S: e.Board}},
+			[]sql.Value{sql.Int{int64(e.Seq)}, sql.Int{int64(e.Seq)}, sql.Text{e.Board}},
 		)
 	}
 	let strCodec = json.Codec[[]string]{MaxBytes: 0, MaxDepth: 0}
@@ -227,12 +227,12 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		try execTx(
 			"INSERT INTO boards(name, id, created_at, created_by, archived, head) VALUES (?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: b.Name},
-				sql.Text{S: b.ID},
-				sql.Int{N: int64(b.CreatedAt)},
-				sql.Text{S: b.CreatedBy},
-				sql.Int{N: if b.Archived { 1 } else { 0 }},
-				sql.Int{N: int64(e.Seq)},
+				sql.Text{b.Name},
+				sql.Text{b.ID},
+				sql.Int{int64(b.CreatedAt)},
+				sql.Text{b.CreatedBy},
+				sql.Int{if b.Archived { 1 } else { 0 }},
+				sql.Int{int64(e.Seq)},
 			},
 		)
 		let g1 = board.Grant{
@@ -245,27 +245,27 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		}
 		try execTx(
 			"INSERT INTO grants(board, id, ord, data_json) VALUES (?, ?, 1, ?)",
-			[]sql.Value{sql.Text{S: b.Name}, sql.Text{S: "g1"}, sql.Text{S: json.Encode(grantCodec, g1)}},
+			[]sql.Value{sql.Text{b.Name}, sql.Text{"g1"}, sql.Text{json.Encode(grantCodec, g1)}},
 		)
 		try execTx("UPDATE counters SET next_board_num = next_board_num + 1 WHERE id = 1", []sql.Value{})
 
 	case board.BoardRenamed as p:
-		try execTx("UPDATE boards SET name = ? WHERE name = ?", []sql.Value{sql.Text{S: p.NewName}, sql.Text{S: p.Board}})
-		try execTx("UPDATE grants SET board = ? WHERE board = ?", []sql.Value{sql.Text{S: p.NewName}, sql.Text{S: p.Board}})
+		try execTx("UPDATE boards SET name = ? WHERE name = ?", []sql.Value{sql.Text{p.NewName}, sql.Text{p.Board}})
+		try execTx("UPDATE grants SET board = ? WHERE board = ?", []sql.Value{sql.Text{p.NewName}, sql.Text{p.Board}})
 
 	case board.BoardArchivedEvent as p:
-		try execTx("UPDATE boards SET archived = 1 WHERE name = ?", []sql.Value{sql.Text{S: p.Board}})
+		try execTx("UPDATE boards SET archived = 1 WHERE name = ?", []sql.Value{sql.Text{p.Board}})
 
 	case board.ChannelCreated as p:
 		let ch = p.Channel
 		try execTx(
 			"INSERT INTO channels(board, path, created_at, created_by, private) VALUES (?, ?, ?, ?, ?) ON CONFLICT(board, path) DO UPDATE SET created_at = excluded.created_at, created_by = excluded.created_by, private = excluded.private",
 			[]sql.Value{
-				sql.Text{S: ch.Board},
-				sql.Text{S: ch.Path},
-				sql.Int{N: int64(ch.CreatedAt)},
-				sql.Text{S: ch.CreatedBy},
-				sql.Int{N: if ch.Private { 1 } else { 0 }},
+				sql.Text{ch.Board},
+				sql.Text{ch.Path},
+				sql.Int{int64(ch.CreatedAt)},
+				sql.Text{ch.CreatedBy},
+				sql.Int{if ch.Private { 1 } else { 0 }},
 			},
 		)
 
@@ -274,23 +274,23 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		try execTx(
 			"INSERT INTO messages(id, board, channel, text, re, reply_to, by_actor, principal, profile, from_source, no_sync, revision, created_at, edited_at, deleted, mentions_json, unresolved_json, origin_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: m.ID},
-				sql.Text{S: m.Board},
-				sql.Text{S: m.Channel},
-				sql.Text{S: m.Text},
-				sql.Text{S: m.Re},
-				sql.Text{S: m.ReplyTo},
-				sql.Text{S: m.By},
-				sql.Text{S: m.Principal},
-				sql.Text{S: m.Profile},
-				sql.Text{S: m.From},
-				sql.Int{N: if m.NoSync { 1 } else { 0 }},
-				sql.Int{N: int64(m.Revision)},
-				sql.Int{N: int64(m.CreatedAt)},
-				sql.Int{N: int64(m.EditedAt)},
-				sql.Int{N: if m.Deleted { 1 } else { 0 }},
-				sql.Text{S: json.Encode(strCodec, m.Mentions)},
-				sql.Text{S: json.Encode(strCodec, m.Unresolved)},
+				sql.Text{m.ID},
+				sql.Text{m.Board},
+				sql.Text{m.Channel},
+				sql.Text{m.Text},
+				sql.Text{m.Re},
+				sql.Text{m.ReplyTo},
+				sql.Text{m.By},
+				sql.Text{m.Principal},
+				sql.Text{m.Profile},
+				sql.Text{m.From},
+				sql.Int{if m.NoSync { 1 } else { 0 }},
+				sql.Int{int64(m.Revision)},
+				sql.Int{int64(m.CreatedAt)},
+				sql.Int{int64(m.EditedAt)},
+				sql.Int{if m.Deleted { 1 } else { 0 }},
+				sql.Text{json.Encode(strCodec, m.Mentions)},
+				sql.Text{json.Encode(strCodec, m.Unresolved)},
 				sql.Text{json.Encode(json.Codec[board.Origin]{MaxBytes: 0, MaxDepth: 0}, m.Origin)},
 			},
 		)
@@ -304,24 +304,24 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		if !m.Deleted {
 			try execTx(
 				"INSERT INTO messages_fts(message_id, board, channel, text) VALUES (?, ?, ?, ?)",
-				[]sql.Value{sql.Text{S: m.ID}, sql.Text{S: m.Board}, sql.Text{S: m.Channel}, sql.Text{S: m.Text}},
+				[]sql.Value{sql.Text{m.ID}, sql.Text{m.Board}, sql.Text{m.Channel}, sql.Text{m.Text}},
 			)
 		}
 		let root = if m.Re != "" { m.Re } else { m.ID }
 		try execTx(
 			"INSERT INTO thread_last(root_id, last_id) VALUES (?, ?) ON CONFLICT(root_id) DO UPDATE SET last_id = excluded.last_id",
-			[]sql.Value{sql.Text{S: root}, sql.Text{S: m.ID}},
+			[]sql.Value{sql.Text{root}, sql.Text{m.ID}},
 		)
 		if p.IdemKey != "" {
 			try execTx(
 				"INSERT INTO idempotency(actor, key, digest, result_msg_id, result_cursor, recorded_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(actor, key) DO UPDATE SET digest = excluded.digest, result_msg_id = excluded.result_msg_id, result_cursor = excluded.result_cursor, recorded_at = excluded.recorded_at",
 				[]sql.Value{
-					sql.Text{S: m.By},
-					sql.Text{S: p.IdemKey},
-					sql.Text{S: p.IdemDigest},
-					sql.Text{S: m.ID},
-					sql.Int{N: int64(e.Seq)},
-					sql.Int{N: int64(e.At)},
+					sql.Text{m.By},
+					sql.Text{p.IdemKey},
+					sql.Text{p.IdemDigest},
+					sql.Text{m.ID},
+					sql.Int{int64(e.Seq)},
+					sql.Int{int64(e.At)},
 				},
 			)
 		}
@@ -331,24 +331,24 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		try execTx(
 			"UPDATE messages SET text = ?, mentions_json = ?, unresolved_json = ?, revision = ?, edited_at = ? WHERE id = ?",
 			[]sql.Value{
-				sql.Text{S: p.Text},
-				sql.Text{S: json.Encode(strCodec, p.Mentions)},
-				sql.Text{S: json.Encode(strCodec, p.Unresolved)},
-				sql.Int{N: int64(p.Revision)},
-				sql.Int{N: int64(e.At)},
-				sql.Text{S: p.ID},
+				sql.Text{p.Text},
+				sql.Text{json.Encode(strCodec, p.Mentions)},
+				sql.Text{json.Encode(strCodec, p.Unresolved)},
+				sql.Int{int64(p.Revision)},
+				sql.Int{int64(e.At)},
+				sql.Text{p.ID},
 			},
 		)
-		let rows = try queryTx("SELECT board, channel, deleted FROM messages WHERE id = ?", []sql.Value{sql.Text{S: p.ID}})
+		let rows = try queryTx("SELECT board, channel, deleted FROM messages WHERE id = ?", []sql.Value{sql.Text{p.ID}})
 		if rows.Len() > 0 {
 			let bName = try rowText(rows[0], 0)
 			let ch = try rowText(rows[0], 1)
 			let del = try rowInt(rows[0], 2)
-			try execTx("DELETE FROM messages_fts WHERE message_id = ?", []sql.Value{sql.Text{S: p.ID}})
+			try execTx("DELETE FROM messages_fts WHERE message_id = ?", []sql.Value{sql.Text{p.ID}})
 			if del == 0 {
 				try execTx(
 					"INSERT INTO messages_fts(message_id, board, channel, text) VALUES (?, ?, ?, ?)",
-					[]sql.Value{sql.Text{S: p.ID}, sql.Text{S: bName}, sql.Text{S: ch}, sql.Text{S: p.Text}},
+					[]sql.Value{sql.Text{p.ID}, sql.Text{bName}, sql.Text{ch}, sql.Text{p.Text}},
 				)
 			}
 		}
@@ -356,24 +356,24 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 	case board.MessageDeleted as p:
 		try execTx(
 			"UPDATE messages SET text = '', mentions_json = '[]', unresolved_json = '[]', revision = ?, deleted = 1 WHERE id = ?",
-			[]sql.Value{sql.Int{N: int64(p.Revision)}, sql.Text{S: p.ID}},
+			[]sql.Value{sql.Int{int64(p.Revision)}, sql.Text{p.ID}},
 		)
-		try execTx("DELETE FROM message_labels WHERE message_id = ?", []sql.Value{sql.Text{S: p.ID}})
-		try execTx("DELETE FROM message_reactions WHERE message_id = ?", []sql.Value{sql.Text{S: p.ID}})
-		try execTx("DELETE FROM messages_fts WHERE message_id = ?", []sql.Value{sql.Text{S: p.ID}})
+		try execTx("DELETE FROM message_labels WHERE message_id = ?", []sql.Value{sql.Text{p.ID}})
+		try execTx("DELETE FROM message_reactions WHERE message_id = ?", []sql.Value{sql.Text{p.ID}})
+		try execTx("DELETE FROM messages_fts WHERE message_id = ?", []sql.Value{sql.Text{p.ID}})
 
 	case board.ReactionChanged as p:
 		if p.Added {
-			let rows = try queryTx("SELECT COALESCE(MAX(ord), 0) FROM message_reactions WHERE message_id = ? AND emoji = ?", []sql.Value{sql.Text{S: p.ID}, sql.Text{S: p.Emoji}})
+			let rows = try queryTx("SELECT COALESCE(MAX(ord), 0) FROM message_reactions WHERE message_id = ? AND emoji = ?", []sql.Value{sql.Text{p.ID}, sql.Text{p.Emoji}})
 			let ord = if rows.Len() > 0 { try rowInt(rows[0], 0) + 1 } else { 1 }
 			try execTx(
 				"INSERT OR IGNORE INTO message_reactions(message_id, emoji, actor, ord) VALUES (?, ?, ?, ?)",
-				[]sql.Value{sql.Text{S: p.ID}, sql.Text{S: p.Emoji}, sql.Text{S: p.Actor}, sql.Int{N: int64(ord)}},
+				[]sql.Value{sql.Text{p.ID}, sql.Text{p.Emoji}, sql.Text{p.Actor}, sql.Int{int64(ord)}},
 			)
 		} else {
 			try execTx(
 				"DELETE FROM message_reactions WHERE message_id = ? AND emoji = ? AND actor = ?",
-				[]sql.Value{sql.Text{S: p.ID}, sql.Text{S: p.Emoji}, sql.Text{S: p.Actor}},
+				[]sql.Value{sql.Text{p.ID}, sql.Text{p.Emoji}, sql.Text{p.Actor}},
 			)
 		}
 
@@ -393,15 +393,15 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		let enc = json.Encode(json.Codec[board.Principal]{MaxBytes: 0, MaxDepth: 0}, p.Principal)
 		try execTx(
 			"INSERT INTO principals(id, data_json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json",
-			[]sql.Value{sql.Text{S: p.Principal.ID}, sql.Text{S: enc}},
+			[]sql.Value{sql.Text{p.Principal.ID}, sql.Text{enc}},
 		)
 
 	case board.PrincipalGone as p:
-		let rows = try queryTx("SELECT data_json FROM principals WHERE id = ?", []sql.Value{sql.Text{S: p.ID}})
+		let rows = try queryTx("SELECT data_json FROM principals WHERE id = ?", []sql.Value{sql.Text{p.ID}})
 		if rows.Len() > 0 {
 			let pr = try decodePrincipal(try rowText(rows[0], 0))
 			let enc = json.Encode(json.Codec[board.Principal]{MaxBytes: 0, MaxDepth: 0}, board.Principal{..pr, State: board.Offboarded})
-			try execTx("UPDATE principals SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{S: enc}, sql.Text{S: p.ID}})
+			try execTx("UPDATE principals SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{enc}, sql.Text{p.ID}})
 		}
 
 	case board.ProfileSeen as p:
@@ -409,59 +409,59 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		let enc = json.Encode(json.Codec[board.Profile]{MaxBytes: 0, MaxDepth: 0}, p.Profile)
 		try execTx(
 			"INSERT INTO profiles(actor, data_json) VALUES (?, ?) ON CONFLICT(actor) DO UPDATE SET data_json = excluded.data_json",
-			[]sql.Value{sql.Text{S: actor}, sql.Text{S: enc}},
+			[]sql.Value{sql.Text{actor}, sql.Text{enc}},
 		)
 
 	case board.GrantCreated as p:
-		let rows = try queryTx("SELECT COALESCE(MAX(ord), 0) FROM grants WHERE board = ?", []sql.Value{sql.Text{S: p.Board}})
+		let rows = try queryTx("SELECT COALESCE(MAX(ord), 0) FROM grants WHERE board = ?", []sql.Value{sql.Text{p.Board}})
 		let ord = if rows.Len() > 0 { try rowInt(rows[0], 0) + 1 } else { 1 }
 		try execTx(
 			"INSERT INTO grants(board, id, ord, data_json) VALUES (?, ?, ?, ?)",
-			[]sql.Value{sql.Text{S: p.Board}, sql.Text{S: p.Grant.ID}, sql.Int{N: int64(ord)}, sql.Text{S: json.Encode(grantCodec, p.Grant)}},
+			[]sql.Value{sql.Text{p.Board}, sql.Text{p.Grant.ID}, sql.Int{int64(ord)}, sql.Text{json.Encode(grantCodec, p.Grant)}},
 		)
 		try execTx("UPDATE counters SET next_grant_num = next_grant_num + 1 WHERE id = 1", []sql.Value{})
 
 	case board.GrantUpdated as p:
 		try execTx(
 			"UPDATE grants SET data_json = ? WHERE board = ? AND id = ?",
-			[]sql.Value{sql.Text{S: json.Encode(grantCodec, p.Grant)}, sql.Text{S: p.Board}, sql.Text{S: p.Grant.ID}},
+			[]sql.Value{sql.Text{json.Encode(grantCodec, p.Grant)}, sql.Text{p.Board}, sql.Text{p.Grant.ID}},
 		)
 
 	case board.GrantRevoked as p:
-		try execTx("DELETE FROM grants WHERE board = ? AND id = ?", []sql.Value{sql.Text{S: p.Board}, sql.Text{S: p.ID}})
+		try execTx("DELETE FROM grants WHERE board = ? AND id = ?", []sql.Value{sql.Text{p.Board}, sql.Text{p.ID}})
 
 	case board.AskOpened as p:
 		let enc = json.Encode(json.Codec[board.AskRecord]{MaxBytes: 0, MaxDepth: 0}, p.Ask)
 		try execTx(
 			"INSERT INTO asks(id, data_json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json",
-			[]sql.Value{sql.Text{S: p.Ask.ID}, sql.Text{S: enc}},
+			[]sql.Value{sql.Text{p.Ask.ID}, sql.Text{enc}},
 		)
 
 	case board.AskAnsweredEvent as p:
-		let rows = try queryTx("SELECT data_json FROM asks WHERE id = ?", []sql.Value{sql.Text{S: p.ID}})
+		let rows = try queryTx("SELECT data_json FROM asks WHERE id = ?", []sql.Value{sql.Text{p.ID}})
 		if rows.Len() > 0 {
 			let cur = try decodeAsk(try rowText(rows[0], 0))
 			let enc = json.Encode(json.Codec[board.AskRecord]{MaxBytes: 0, MaxDepth: 0}, board.AskRecord{..cur, State: board.AskAnswered{p.Answer}})
-			try execTx("UPDATE asks SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{S: enc}, sql.Text{S: p.ID}})
+			try execTx("UPDATE asks SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{enc}, sql.Text{p.ID}})
 		}
 		try upsertMessageLabelTx(p.ID, "board.ask", "answered")
 		try upsertMessageLabelTx(p.ID, "board.ask.answer", p.Answer)
 
 	case board.AskWithdrawnEvent as p:
-		let rows = try queryTx("SELECT data_json FROM asks WHERE id = ?", []sql.Value{sql.Text{S: p.ID}})
+		let rows = try queryTx("SELECT data_json FROM asks WHERE id = ?", []sql.Value{sql.Text{p.ID}})
 		if rows.Len() > 0 {
 			let cur = try decodeAsk(try rowText(rows[0], 0))
 			let enc = json.Encode(json.Codec[board.AskRecord]{MaxBytes: 0, MaxDepth: 0}, board.AskRecord{..cur, State: board.AskWithdrawn})
-			try execTx("UPDATE asks SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{S: enc}, sql.Text{S: p.ID}})
+			try execTx("UPDATE asks SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{enc}, sql.Text{p.ID}})
 		}
 		try upsertMessageLabelTx(p.ID, "board.ask", "withdrawn")
 
 	case board.AskExpiredEvent as p:
-		let rows = try queryTx("SELECT data_json FROM asks WHERE id = ?", []sql.Value{sql.Text{S: p.ID}})
+		let rows = try queryTx("SELECT data_json FROM asks WHERE id = ?", []sql.Value{sql.Text{p.ID}})
 		if rows.Len() > 0 {
 			let cur = try decodeAsk(try rowText(rows[0], 0))
 			let enc = json.Encode(json.Codec[board.AskRecord]{MaxBytes: 0, MaxDepth: 0}, board.AskRecord{..cur, State: board.AskExpired})
-			try execTx("UPDATE asks SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{S: enc}, sql.Text{S: p.ID}})
+			try execTx("UPDATE asks SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{enc}, sql.Text{p.ID}})
 		}
 		try upsertMessageLabelTx(p.ID, "board.ask", "expired")
 
@@ -469,14 +469,14 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		let enc = json.Encode(json.Codec[board.TrustSet]{MaxBytes: 0, MaxDepth: 0}, p.Trust)
 		try execTx(
 			"INSERT INTO trusts(subject, data_json) VALUES (?, ?) ON CONFLICT(subject) DO UPDATE SET data_json = excluded.data_json",
-			[]sql.Value{sql.Text{S: p.Trust.Subject}, sql.Text{S: enc}},
+			[]sql.Value{sql.Text{p.Trust.Subject}, sql.Text{enc}},
 		)
 
 	case board.TaskCreated as p:
 		let enc = json.Encode(json.Codec[board.TaskRecord]{MaxBytes: 0, MaxDepth: 0}, p.Task)
 		try execTx(
 			"INSERT INTO tasks(id, data_json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json",
-			[]sql.Value{sql.Text{S: p.Task.ID}, sql.Text{S: enc}},
+			[]sql.Value{sql.Text{p.Task.ID}, sql.Text{enc}},
 		)
 		try setTaskLabelsTx(p.Task.ID, taskStateName(p.Task.State), "")
 

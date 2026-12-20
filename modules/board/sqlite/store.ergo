@@ -30,12 +30,12 @@ func keepState(s Store, st board.State) {
 			}
 		case option.None:
 		}
-		option.Some[board.State]{Value: st}
+		option.Some[board.State]{st}
 	})
 }
 
 func sqlFailureToStore(msg string) board.StoreFailed {
-	board.StoreFailed{Reason: msg}
+	board.StoreFailed{msg}
 }
 
 // OpenDB initializes or validates the schema on db and returns a Store over it.
@@ -132,7 +132,7 @@ func Close(db sqlite.DB) fails board.StoreFailed needs go.Foreign {
 // BackupTo writes a consistent online SQLite backup of s to destPath via
 // VACUUM INTO without blocking concurrent readers.
 func BackupTo(s Store, destPath string) fails board.StoreFailed {
-	let _ = s.db.Exec("VACUUM INTO ?", []sql.Value{sql.Text{S: destPath}}) catch {
+	let _ = s.db.Exec("VACUUM INTO ?", []sql.Value{sql.Text{destPath}}) catch {
 	case sql.Unique as e:
 		return sqlFailureToStore("backup unique: \(e.Constraint)")
 	case sql.Serialization as e:
@@ -179,11 +179,11 @@ func Commit(s Store, expected board.Version, events []board.Event) []board.Event
 				try execTx(
 					"INSERT INTO events(board, seq, pos, at, actor, payload_json) VALUES (?, ?, ?, ?, ?, ?)",
 					[]sql.Value{
-						sql.Text{S: bName},
+						sql.Text{bName},
 						sql.Int{int64(stamped.Seq)},
 						sql.Int{int64(pos)},
-						sql.Int{N: int64(stamped.At)},
-						sql.Text{S: stamped.Actor},
+						sql.Int{int64(stamped.At)},
+						sql.Text{stamped.Actor},
 						sql.Text{json.Encode(payloadCodec, stamped.Payload)},
 					},
 				)
@@ -216,7 +216,7 @@ func Commit(s Store, expected board.Version, events []board.Event) []board.Event
 		match cur {
 		case option.Some[board.State] as c:
 			if c.Value.Version == expected {
-				return option.Some[board.State]{Value: board.Fold(c.Value, out)}
+				return option.Some[board.State]{board.Fold(c.Value, out)}
 			}
 			cur
 		case option.None:
@@ -232,7 +232,7 @@ func ReadEvents(s Store, boardName string, after board.Cursor) []board.Event fai
 	let bName = board.ResolveBoard(boardName)
 	let rows = s.db.Query(
 		"SELECT seq, pos, at, actor, payload_json FROM events WHERE board = ? AND seq > ? ORDER BY seq ASC",
-		[]sql.Value{sql.Text{S: bName}, sql.Int{N: int64(after)}},
+		[]sql.Value{sql.Text{bName}, sql.Int{int64(after)}},
 	) catch {
 	case sql.Unique as e:
 		return sqlFailureToStore("read unique: \(e.Constraint)")
@@ -333,7 +333,7 @@ func buildFtsQuery(words []string) option.Option[string] {
 	for i in 1..parts.Len() {
 		out = "\(out) AND \(parts[i])"
 	}
-	option.Some[string]{Value: out}
+	option.Some[string]{out}
 }
 
 // Search queries the SQLite FTS5 index (falling back to table scan for
@@ -357,7 +357,7 @@ func Search(s Store, q board.SearchQuery) []board.SearchHit fails board.StoreFai
 	case option.Some[string] as ftsQ:
 		let rows = s.db.Query(
 			"SELECT message_id FROM messages_fts WHERE board = ? AND text MATCH ? ORDER BY message_id ASC",
-			[]sql.Value{sql.Text{S: bName}, sql.Text{S: ftsQ.Value}},
+			[]sql.Value{sql.Text{bName}, sql.Text{ftsQ.Value}},
 		) catch {
 		case sql.Unique as e:
 			return sqlFailureToStore("search unique: \(e.Constraint)")
@@ -380,7 +380,7 @@ func Search(s Store, q board.SearchQuery) []board.SearchHit fails board.StoreFai
 	case option.None:
 		let rows = s.db.Query(
 			"SELECT id FROM messages WHERE board = ? AND deleted = 0 ORDER BY id ASC",
-			[]sql.Value{sql.Text{S: bName}},
+			[]sql.Value{sql.Text{bName}},
 		) catch {
 		case sql.Unique as e:
 			return sqlFailureToStore("search unique: \(e.Constraint)")

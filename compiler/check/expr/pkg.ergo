@@ -107,27 +107,11 @@ law BuiltinsReadAlikeInBothForms(n int) {
 		}
 	}
 	let mut ok = true
-	for p in directiveForms(m, dirs, "func F(x int32) uint32 { 0 }\n") {
-		let d = lastDecl(p)
+	for p in syntax.DirectiveForms(m, dirs, "func F(x int32) uint32 { 0 }\n") {
+		let d = syntax.LastDecl(p)
 		ok = ok && !p.Failed && DirectiveBuiltin(p, d) == builtin && hasIntBitsDirective(p, d) == (builtin == "intbits") && bind.Aliased(p, d) == (m/4%2 == 1)
 	}
 	ok
-}
-
-// directiveForms is declaration decl under the directive lines dirs in
-// the two forms of seed m: the `//` form (prose, a bare `//` line by m
-// and the directives, one group) and the `///` form (a doc string, then
-// the directive lines), after an earlier declaration by m.
-func directiveForms(m int, dirs []string, decl string) []syntax.Parsed {
-	let lead = if m/64%2 == 1 { "let Z = 1\n\n" } else { "" }
-	let below = strings.Join(dirs, "\n") + (if dirs.Len() > 0 { "\n" } else { "" }) + decl
-	[]syntax.Parsed{syntax.Parse(lead + "// Prose.\n" + (if m/128%2 == 1 { "//\n" } else { "" }) + below), syntax.Parse(lead + "/// Prose.\n" + below)}
-}
-
-// lastDecl is p's last top-level declaration.
-func lastDecl(p syntax.Parsed) dense.ID[syntax.Node] {
-	let ds = syntax.TopDecls(p)
-	ds[ds.Len()-1]
 }
 
 // wrapperBuiltin is written, the builtin the directive of the function
@@ -301,7 +285,7 @@ func lawParamFields(s mut store.Store, env types.Env, p syntax.Parsed, l dense.I
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					let r = types.Resolve(s, env, t)
 					let mut ty = r
 					if store.KindOfType(*s, r) == store.KSig {
@@ -332,7 +316,7 @@ func declared(s mut store.Store, env types.Env, p syntax.Parsed, file int, decl 
 	let mut ts = []dense.ID[store.TKey]{}
 	let mut names = []dense.Opt[syntax.Node]{}
 	match dense.Unpack(params) {
-	case option.Some{Value: l}:
+	case option.Some{l}:
 		ts = lawParamFields(s, env, p, l)
 		names = listNames(p, l)
 	case option.None:
@@ -521,7 +505,7 @@ func derivedTypeNames(p syntax.Parsed, providers bool) []string {
 // (derive Provider(Of[S](), …), patterns.md, Provider plans).
 func providerPlan(p syntax.Parsed, d option.Option[dense.ID[syntax.Node]]) bool {
 	let e = match d {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false
@@ -552,7 +536,7 @@ func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds t
 					continue
 				}
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					match syntax.ViewOf(p.Tree, sp) {
 					case syntax.InterfaceType as it:
 						let mut ops = []Field{}
@@ -561,7 +545,7 @@ func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds t
 							match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
 							case syntax.Field as fd:
 								match dense.Unpack(fd.Type) {
-								case option.Some{Value: ft}:
+								case option.Some{ft}:
 									if syntax.KindOf(p.Tree, ft) == syntax.KFuncType && syntax.Len(fd.Names) == 1 {
 										any = true
 										ops = ops.Append(Field{Name: types.NameText(p, syntax.Item(p.Tree, fd.Names, 0)), T: types.Resolve(s, types.WithOwnParams(env), ft)})
@@ -595,7 +579,7 @@ func fieldsOf(s mut store.Store, env types.Env, p syntax.Parsed, l dense.ID[synt
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					let ty = types.Resolve(s, types.WithOwnParams(env), t)
 					if fd.Dots >= 0 {
 						// An included record (..R): its fields, at this
@@ -790,7 +774,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 						let mut tnames = []string{}
 						let mut towns = []bool{}
 						match dense.Unpack(ld.TypeParams) {
-						case option.Some{Value: tp}:
+						case option.Some{tp}:
 							tnames = types.BracketNames(p, tp)
 							towns = BracketOwn(p, tp)
 						case option.None:
@@ -836,7 +820,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 										member.SelfArity = owner.Len() + 1
 										member.Params = names
 										match store.Lookup(*s, types.NameText(p, td.Name)) {
-										case option.Some{Value: id}:
+										case option.Some{id}:
 											let mut actual = []dense.ID[store.TKey]{}
 											for a in 0..owner.Len() {
 												actual = actual.Append(store.TParam(s, a))
@@ -924,7 +908,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 				continue
 			}
 			match store.FindName(*s, types.NameText(parsed[f.File], f.Name)) {
-			case option.Some{Value: n}:
+			case option.Some{n}:
 				if lawOrTest && dense.SideOf(named, n) >= 0 {
 					continue
 				}
@@ -937,7 +921,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 	let mut recBy = dense.NewSide[store.Decl, int](-1)
 	for i, r in recs {
 		match store.Lookup(*s, r.Name) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			dense.SideSet(&recBy, d, i)
 		case option.None:
 		}
@@ -1043,7 +1027,7 @@ func Reached(k Pkg) Pkg { Pkg{..Exported(k), Roles: k.Roles} }
 func parseFn(k Pkg, at dense.ID[store.PNode]) option.Option[Fn] {
 	for o in k.Parses {
 		if bind.PNodeOf(k.Ps, o.File, o.Name) == at {
-			return option.Some[Fn]{Value: Fn{File: o.File, Decl: o.Name, Name: o.Name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: []dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, Sig: o.T, Body: dense.NoID[syntax.Node](), Takes: []bool{false}, Pnames: []string{""}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, IntBits: false, fromDep: -1}}
+			return option.Some[Fn]{Fn{File: o.File, Decl: o.Name, Name: o.Name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: []dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, Sig: o.T, Body: dense.NoID[syntax.Node](), Takes: []bool{false}, Pnames: []string{""}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, IntBits: false, fromDep: -1}}
 		}
 	}
 	option.None
@@ -1072,13 +1056,13 @@ law LawFunctionParametersBindAndInferFusionCalls(n int) {
 			let nm = types.NameText(p0, ld.Name)
 			if nm == "TransformFuses" || nm == "FilterFuses" {
 				match dense.Unpack(ld.Body) {
-				case option.Some{Value: b}:
+				case option.Some{b}:
 					spans = spans.Append([]int{syntax.NodePos(p0, b), syntax.NodeEnd(p0, b)})
 				case option.None:
 				}
 			}
 			match dense.Unpack(ld.Params) {
-			case option.Some{Value: l}:
+			case option.Some{l}:
 				match syntax.ViewOf(tr, l) {
 				case syntax.FieldList as fl:
 					for j in 0..syntax.Len(fl.List) {
@@ -1088,7 +1072,7 @@ law LawFunctionParametersBindAndInferFusionCalls(n int) {
 								let nn = syntax.Item(tr, fd.Names, 0)
 								if nm == "TransformFuses" && types.NameText(p0, nn) == "f" {
 									match DefType(t, bind.PNodeOf(ps, 0, nn)) {
-									case option.Some{Value: dt}:
+									case option.Some{dt}:
 										sigOk = store.KindOfType(s, dt) == store.KSig
 									case option.None:
 									}
@@ -1191,7 +1175,7 @@ func DepOf(f Fn) int { f.fromDep }
 // recOf is the index in k.Recs of the record named name, -1 when none is.
 func recOf(s store.Store, k Pkg, name string) int {
 	match store.Lookup(s, name) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		dense.SideOf(k.recBy, d)
 	case option.None:
 		-1

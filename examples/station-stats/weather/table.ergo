@@ -97,7 +97,7 @@ func Scan(text fs.Text, from int, end int) Part {
 		if !fast {
 			let r = ParseLine(text, p) catch {
 			case Malformed as m:
-				return Broken{Fault: m}
+				return Broken{m}
 			}
 			n = r.Len
 			v = r.Tenths
@@ -119,7 +119,7 @@ func Scan(text fs.Text, from int, end int) Part {
 				if used.Len() == MaxStations {
 					Validate(text, next, end) catch {
 					case Malformed as m:
-						return Broken{Fault: m}
+						return Broken{m}
 					}
 					return Crowded
 				}

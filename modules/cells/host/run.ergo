@@ -91,7 +91,7 @@ func liveStep[E comparable, S, D, F](h mut Host[S, E, D, F], next option.Option[
 	case option.None:
 		if ui.SessionAnimates(&h.session) {
 			h.at = h.at + liveFrame
-			try step(h, ui.Tick{At: h.at})
+			try step(h, ui.Tick{h.at})
 		}
 	}
 	try Pump(h)
@@ -112,7 +112,7 @@ law PatchIsOneFrame(seed int) {
 
 func oneFramePerPatch(seed int) bool needs time.Scheduler {
 	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)))
-	let choices = []term.Key{term.Tab, term.Return, term.Char{Text: " "}, term.Char{Text: "q"}, term.Backspace, term.Up}
+	let choices = []term.Key{term.Tab, term.Return, term.Char{" "}, term.Char{"q"}, term.Backspace, term.Up}
 	// Tab, Return press "more" first: a patch of several ops
 	let mut keys = []term.Key{term.Tab, term.Return}
 	for _ in 0..r.IntN(12) {
@@ -180,14 +180,14 @@ func PollKey(p livePoll, timeout duration) option.Option[term.Key] fails io.Read
 	let i = sync.Modify(p.at, func(i int) (int, int) { (i, i + 1) })
 	if i >= p.plan.Len() {
 		p.last.Set(p.ft.Snapshot().Lines)
-		return io.ReadFailed{Reason: "end of the script"}
+		return io.ReadFailed{"end of the script"}
 	}
 	match p.plan[i] {
 	case LiveExpire:
 		option.None
 	case LiveHalt:
 		p.halt()
-		option.Some[term.Key]{Value: try p.keys.ReadKey()}
+		option.Some[term.Key]{try p.keys.ReadKey()}
 	case LiveKey as k:
 		let key = try p.keys.ReadKey()
 		match k.Key {
@@ -196,7 +196,7 @@ func PollKey(p livePoll, timeout duration) option.Option[term.Key] fails io.Read
 			let _ = p.ft.TakeWinch()
 		case _:
 		}
-		option.Some[term.Key]{Value: key}
+		option.Some[term.Key]{key}
 	}
 }
 
@@ -257,12 +257,12 @@ func livePollOf(ft faketerm.FakeTerminal, plan []livePlan, halt own func()) live
 
 func liveAgrees(seed int) bool needs time.Scheduler {
 	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)))
-	let choices = []livePlan{LiveKey{Key: term.Tab}, LiveKey{Key: term.Return}, LiveKey{Key: term.Char{Text: " "}}, LiveKey{Key: term.Backspace}, LiveKey{Key: term.Up}, LiveExpire, LiveExpire}
+	let choices = []livePlan{LiveKey{term.Tab}, LiveKey{term.Return}, LiveKey{term.Char{" "}}, LiveKey{term.Backspace}, LiveKey{term.Up}, LiveExpire, LiveExpire}
 	// Tab, Return press "more": the view animates
-	let mut plan = []livePlan{LiveKey{Key: term.Tab}, LiveKey{Key: term.Return}}
+	let mut plan = []livePlan{LiveKey{term.Tab}, LiveKey{term.Return}}
 	for _ in 0..r.IntN(14) {
 		if r.IntN(8) == 0 {
-			plan = plan.Append(LiveKey{Key: term.Resized{Window: term.Window{Cols: 60 + r.IntN(40), Rows: 16 + r.IntN(12)}}})
+			plan = plan.Append(LiveKey{term.Resized{term.Window{Cols: 60 + r.IntN(40), Rows: 16 + r.IntN(12)}}})
 		} else {
 			plan = plan.Append(choices[r.IntN(choices.Len())])
 		}
@@ -291,9 +291,9 @@ func liveAgrees(seed int) bool needs time.Scheduler {
 		asked = asked.Append(liveDeadline(&model))
 		let next option.Option[term.Key] = match e {
 		case LiveKey as k:
-			option.Some[term.Key]{Value: k.Key}
+			option.Some[term.Key]{k.Key}
 		case LiveHalt as k:
-			option.Some[term.Key]{Value: k.Key}
+			option.Some[term.Key]{k.Key}
 		case LiveExpire:
 			option.None
 		}
@@ -314,7 +314,7 @@ func liveAgrees(seed int) bool needs time.Scheduler {
 func liveStopRestores(seed int) bool needs time.Scheduler {
 	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
 	let ft = faketerm.New(80, 24)
-	let p = livePollOf(ft, []livePlan{LiveKey{Key: term.Tab}, LiveHalt{Key: term.Return}}, func() { a.Stop() })
+	let p = livePollOf(ft, []livePlan{LiveKey{term.Tab}, LiveHalt{term.Return}}, func() { a.Stop() })
 	let mut h = New(a, 80, 24, 4, liveView) catch {
 	case ui.BadPatch:
 		return false
@@ -336,7 +336,7 @@ func liveStopRestores(seed int) bool needs time.Scheduler {
 func liveBadPatchRestores(seed int) bool needs time.Scheduler {
 	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
 	let ft = faketerm.New(80, 24)
-	let p = livePollOf(ft, []livePlan{LiveKey{Key: term.Tab}, LiveKey{Key: term.Return}}, func() {})
+	let p = livePollOf(ft, []livePlan{LiveKey{term.Tab}, LiveKey{term.Return}}, func() {})
 	let mut h = New(a, 80, 24, 4, liveView) catch {
 	case ui.BadPatch:
 		return false

@@ -23,7 +23,7 @@ func pollingPackageAlias(env pollingEnv, id dense.ID[syntax.Node], pkg string) b
 		return false
 	}
 	match env.aliases.Get(NodeText(env.p, id)) {
-	case option.Some{Value: path}:
+	case option.Some{path}:
 		path == pkg || strings.HasSuffix(path, "/"+pkg)
 	case option.None:
 		false
@@ -34,7 +34,7 @@ func pollingPackageAlias(env pollingEnv, id dense.ID[syntax.Node], pkg string) b
 // named time or Scheduler is never read as the package or the capability.
 func pollingLocalIdent(env pollingEnv, id dense.ID[syntax.Node]) bool {
 	match env.typed {
-	case option.Some{Value: td}:
+	case option.Some{td}:
 		match bind.DefOf(td.K.U, bind.PNodeOf(td.K.Ps, env.fIdx, id)) {
 		case bind.Local:
 			true
@@ -110,7 +110,7 @@ func pollingSleepInBody(env pollingEnv, body dense.ID[syntax.Node], rel string, 
 		if k == syntax.KForStmt {
 			let fs = syntax.ForStmtOf(t, id)
 			match dense.Unpack(fs.Cond) {
-			case option.Some{Value: c}:
+			case option.Some{c}:
 				stack = stack.Append(pollingWalk{node: uint32(dense.Index(c)), depth: item.depth})
 			case option.None:
 			}
@@ -122,7 +122,7 @@ func pollingSleepInBody(env pollingEnv, body dense.ID[syntax.Node], rel string, 
 			stack = stack.Append(pollingWalk{node: uint32(dense.Index(rs.X)), depth: item.depth})
 			stack = stack.Append(pollingWalk{node: uint32(dense.Index(rs.Value)), depth: item.depth})
 			match dense.Unpack(rs.Key) {
-			case option.Some{Value: key}:
+			case option.Some{key}:
 				stack = stack.Append(pollingWalk{node: uint32(dense.Index(key)), depth: item.depth})
 			case option.None:
 			}
@@ -175,7 +175,7 @@ func CheckPollingSleepInLoop(inp Input, g ProgramGraph, sev uint8, out mut []Fin
 				}
 				let fd = syntax.FuncDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
 				match dense.Unpack(fd.Body) {
-				case option.Some{Value: body}:
+				case option.Some{body}:
 					pollingSleepInBody(env, body, f.Rel, sev, out)
 				case option.None:
 				}

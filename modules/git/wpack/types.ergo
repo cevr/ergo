@@ -48,13 +48,13 @@ func AutoDeltaObj(kind oid.Kind, data []byte) PackObject {
 // OfsDeltaObj constructs a PackObject requesting OFS_DELTA compression against
 // the input object at baseIndex.
 func OfsDeltaObj(kind oid.Kind, data []byte, baseIndex int) PackObject {
-	PackObject{Kind: kind, Data: data, Delta: DeltaOfs{BaseIndex: baseIndex}}
+	PackObject{Kind: kind, Data: data, Delta: DeltaOfs{baseIndex}}
 }
 
 // RefDeltaObj constructs a PackObject requesting REF_DELTA compression against
 // an earlier object with baseOid.
 func RefDeltaObj(kind oid.Kind, data []byte, baseOid oid.OID) PackObject {
-	PackObject{Kind: kind, Data: data, Delta: DeltaRef{BaseOID: baseOid}}
+	PackObject{Kind: kind, Data: data, Delta: DeltaRef{baseOid}}
 }
 
 // BuiltPack holds a complete, verified in-memory Git Packfile v2 and its

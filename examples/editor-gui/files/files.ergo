@@ -9,13 +9,13 @@ import fs
 type Disk { host fs.Host } implements edit.Store
 
 // New is the provider over the host's files.
-func New(host fs.Host) Disk { Disk{host: host} }
+func New(host fs.Host) Disk { Disk{host} }
 
 // Load is the whole text of the file at name.
 func Load(d Disk, name string) string fails edit.Missing | edit.Unreadable {
 	d.host.ReadFile(name) catch {
 	case fs.NotFound:
-		return edit.Missing{Name: name}
+		return edit.Missing{name}
 	case fs.Denied:
 		return edit.Unreadable{Name: name, Reason: "permission denied"}
 	case fs.Failed as e:

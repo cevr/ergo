@@ -26,7 +26,7 @@ func Env(_ PackageManager) Map[string, string] { Map[string, string]{} }
 
 func Run(p PackageManager, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
 	if shellScript(c) != "bun install --lockfile-only" {
-		return exec.NotFound{Name: c.Name}
+		return exec.NotFound{c.Name}
 	}
 	p.runs.Set(p.runs.Get() + 1)
 	let text = p.disk.ReadFile(filepath.Join([]string{c.Dir, "package.json"})) catch {
@@ -48,7 +48,7 @@ func Run(p PackageManager, c exec.Command) exec.Result fails exec.NotFound | exe
 
 func Start(p PackageManager, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
 	let r = try p.Run(c)
-	try exec.Script{Results: Map[string, exec.Result]{exec.Key(c): r}}.Start(c, s)
+	try exec.Script{Map[string, exec.Result]{exec.Key(c): r}}.Start(c, s)
 }
 
 // LockOf is the lock of a manifest: one line "name@version" for each
@@ -60,7 +60,7 @@ func LockOf(manifest string) option.Option[string] {
 		for k, v in d.Value {
 			lines = lines.Append(k + "@" + v)
 		}
-		option.Some[string]{Value: strings.Join(slices.Sort(lines), "\n") + "\n"}
+		option.Some[string]{strings.Join(slices.Sort(lines), "\n") + "\n"}
 	case option.None:
 		option.None
 	}
@@ -85,7 +85,7 @@ func depsOf(manifest string) option.Option[Map[string, string]] {
 			out[d.Key] = strings.TrimSuffix(strings.TrimPrefix(d.Raw, "\""), "\"")
 		}
 	}
-	option.Some[Map[string, string]]{Value: out}
+	option.Some[Map[string, string]]{out}
 }
 
 // packageJson is a manifest with the dependency k<key> at version
@@ -176,5 +176,5 @@ law LockIsTheManifests(base Map[int, int], ours Map[int, int], theirs Map[int, i
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	merged.Conflicts.Len() == 0 && LockOf(packageJson(want)) == option.Some[string]{Value: got}
+	merged.Conflicts.Len() == 0 && LockOf(packageJson(want)) == option.Some[string]{got}
 }

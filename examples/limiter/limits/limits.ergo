@@ -52,7 +52,7 @@ func key(pick int) option.Option[string] needs Limiter {
 	if keys.Len() == 0 {
 		return option.None
 	}
-	option.Some[string]{Value: keys[((pick%keys.Len())+keys.Len())%keys.Len()]}
+	option.Some[string]{keys[((pick%keys.Len())+keys.Len())%keys.Len()]}
 }
 
 // NeverOverdraws takes each cost from one bucket and checks every grant.

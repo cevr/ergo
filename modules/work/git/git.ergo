@@ -19,7 +19,7 @@ type Vcs { run exec.Runner } implements work.Vcs, pushGuard
 func runner(v Vcs) exec.Runner { v.run }
 
 // New is the Vcs over a Runner.
-func New(run exec.Runner) Vcs { Vcs{run: run} }
+func New(run exec.Runner) Vcs { Vcs{run} }
 
 // Guard is the push URL Start gives a checkout's origin, as lane-rift.sh
 // does: a push to origin fails, so a workspace hands its work only to its
@@ -43,11 +43,11 @@ func git(v Vcs, root string, args []string, env []string) exec.Result fails work
 	}
 	v.run.Run(c) catch {
 	case exec.NotFound:
-		return work.VcsFailed{Reason: "git is not on PATH"}
+		return work.VcsFailed{"git is not on PATH"}
 	case exec.Denied:
-		return work.VcsFailed{Reason: "git may not run"}
+		return work.VcsFailed{"git may not run"}
 	case exec.Failed as f:
-		return work.VcsFailed{Reason: "git: \(f.Reason)"}
+		return work.VcsFailed{"git: \(f.Reason)"}
 	}
 }
 
@@ -68,7 +68,7 @@ func answer(v Vcs, root string, args []string) string fails work.VcsFailed { try
 // status 0.
 func ok(r exec.Result, root string, args []string) string fails work.VcsFailed {
 	if r.Status != 0 {
-		return work.VcsFailed{Reason: "git \(strings.Join(args, " ")) in \(root): \(strings.TrimSpace(r.Stderr))"}
+		return work.VcsFailed{"git \(strings.Join(args, " ")) in \(root): \(strings.TrimSpace(r.Stderr))"}
 	}
 	strings.TrimSpace(r.Stdout)
 }
@@ -84,7 +84,7 @@ func other(root string, path string) string fails work.VcsFailed {
 	}
 	filepath.Rel(root, path) catch {
 	case filepath.NotRelative:
-		return work.VcsFailed{Reason: "\(path) has no path from \(root)"}
+		return work.VcsFailed{"\(path) has no path from \(root)"}
 	}
 }
 
@@ -186,7 +186,7 @@ func Read(v Vcs, root string, tree string) Map[string, string] fails work.VcsFai
 		case option.Some[strings.Halves] as h:
 			(h.Value.Before, h.Value.After)
 		case option.None:
-			return work.VcsFailed{Reason: "git ls-tree: \(entry)"}
+			return work.VcsFailed{"git ls-tree: \(entry)"}
 		}
 		let words = strings.Fields(meta)
 		if words.Len() != 3 || words[1] != "blob" {
@@ -202,30 +202,30 @@ func Read(v Vcs, root string, tree string) Map[string, string] fails work.VcsFai
 	let c = exec.New("git", []string{"-C", root, "--no-optional-locks", "cat-file", "--batch"}).WithStdin(strings.Join(ids, "\n") + "\n")
 	let r = v.run.Run(c) catch {
 	case exec.NotFound:
-		return work.VcsFailed{Reason: "git is not on PATH"}
+		return work.VcsFailed{"git is not on PATH"}
 	case exec.Denied:
-		return work.VcsFailed{Reason: "git may not run"}
+		return work.VcsFailed{"git may not run"}
 	case exec.Failed as f:
-		return work.VcsFailed{Reason: "git: \(f.Reason)"}
+		return work.VcsFailed{"git: \(f.Reason)"}
 	}
 	let out = try rawOk(r, root)
 	let mut at = 0
 	for i, path in paths {
 		let end = strings.Index(out[at:], "\n")
 		if end < 0 {
-			return work.VcsFailed{Reason: "git cat-file --batch in \(root): the answer for \(path) is cut short"}
+			return work.VcsFailed{"git cat-file --batch in \(root): the answer for \(path) is cut short"}
 		}
 		let words = strings.Fields(out[at : at+end])
 		if words.Len() != 3 || words[0] != ids[i] || words[1] != "blob" {
-			return work.VcsFailed{Reason: "git cat-file --batch in \(root): \(out[at : at+end]) for \(path)"}
+			return work.VcsFailed{"git cat-file --batch in \(root): \(out[at : at+end]) for \(path)"}
 		}
 		let size = strconv.Atoi(words[2]) catch {
 		case strconv.Malformed | strconv.OutOfRange:
-			return work.VcsFailed{Reason: "git cat-file --batch in \(root): a size \(words[2])"}
+			return work.VcsFailed{"git cat-file --batch in \(root): a size \(words[2])"}
 		}
 		let start = at + end + 1
 		if start+size+1 > out.Len() {
-			return work.VcsFailed{Reason: "git cat-file --batch in \(root): the answer for \(path) is cut short"}
+			return work.VcsFailed{"git cat-file --batch in \(root): the answer for \(path) is cut short"}
 		}
 		files[path] = out[start : start+size]
 		at = start + size + 1
@@ -237,7 +237,7 @@ func Read(v Vcs, root string, tree string) Map[string, string] fails work.VcsFai
 // with status 0.
 func rawOk(r exec.Result, root string) string fails work.VcsFailed {
 	if r.Status != 0 {
-		return work.VcsFailed{Reason: "git cat-file in \(root): \(strings.TrimSpace(r.Stderr))"}
+		return work.VcsFailed{"git cat-file in \(root): \(strings.TrimSpace(r.Stderr))"}
 	}
 	r.Stdout
 }
@@ -261,14 +261,14 @@ func SetRef(v Vcs, root string, ref string, old string, value string) fails work
 		if have != old {
 			return work.Moved{Ref: ref, Want: old, Have: have}
 		}
-		return work.VcsFailed{Reason: "git update-ref \(ref) in \(root): \(strings.TrimSpace(r.Stderr))"}
+		return work.VcsFailed{"git update-ref \(ref) in \(root): \(strings.TrimSpace(r.Stderr))"}
 	}
 }
 
 func Resolve(v Vcs, root string, rev string) string fails work.NoRevision | work.VcsFailed {
 	let r = try reads(v, root, []string{"rev-parse", "--verify", "--quiet", rev + "^{commit}"})
 	if r.Status != 0 {
-		return work.NoRevision{Rev: rev}
+		return work.NoRevision{rev}
 	}
 	strings.TrimSpace(r.Stdout)
 }
@@ -281,7 +281,7 @@ func Contains(v Vcs, root string, commit string, ancestor string) bool fails wor
 	case 1:
 		false
 	case _:
-		work.VcsFailed{Reason: "git merge-base in \(root): \(strings.TrimSpace(r.Stderr))"}
+		work.VcsFailed{"git merge-base in \(root): \(strings.TrimSpace(r.Stderr))"}
 	}
 }
 
@@ -440,12 +440,12 @@ let ExcludeScript = "set -eu\nf=$(git rev-parse --git-path info/exclude)\nmkdir 
 func Exclude(v Vcs, root string, pattern string) fails work.VcsFailed {
 	let r = v.run.Run(exec.New("sh", []string{"-c", ExcludeScript, "work-exclude", pattern}).WithDir(root)) catch {
 	case exec.NotFound | exec.Denied:
-		return work.VcsFailed{Reason: "sh could not start"}
+		return work.VcsFailed{"sh could not start"}
 	case exec.Failed as f:
-		return work.VcsFailed{Reason: "sh: \(f.Reason)"}
+		return work.VcsFailed{"sh: \(f.Reason)"}
 	}
 	if r.Status != 0 {
-		return work.VcsFailed{Reason: "\(root): info/exclude: \(strings.TrimSpace(r.Stderr))"}
+		return work.VcsFailed{"\(root): info/exclude: \(strings.TrimSpace(r.Stderr))"}
 	}
 }
 
@@ -473,7 +473,7 @@ func Push(v Vcs, root string, parent string, refs []work.Pushed) fails work.NotF
 				return work.NotFastForward{Ref: p.To, Parent: parent}
 			}
 		}
-		return work.VcsFailed{Reason: "git push in \(root): \(strings.TrimSpace(r.Stdout + r.Stderr))"}
+		return work.VcsFailed{"git push in \(root): \(strings.TrimSpace(r.Stdout + r.Stderr))"}
 	}
 }
 
@@ -484,9 +484,9 @@ func Merge(v Vcs, root string, parent string, branch string) string fails work.C
 	if r.Status != 0 {
 		let files = exec.Split(try answer(v, root, []string{"diff", "--name-only", "--diff-filter=U"}))
 		if files.Len() > 0 {
-			return work.Conflicted{Files: files}
+			return work.Conflicted{files}
 		}
-		return work.VcsFailed{Reason: "git merge in \(root): \(strings.TrimSpace(r.Stdout + r.Stderr))"}
+		return work.VcsFailed{"git merge in \(root): \(strings.TrimSpace(r.Stdout + r.Stderr))"}
 	}
 	theirs
 }
@@ -499,7 +499,7 @@ func Configure(v Vcs, root string, key string, value string) fails work.VcsFaile
 func TreeOf(v Vcs, root string, commit string) string fails work.NoRevision | work.VcsFailed {
 	let r = try reads(v, root, []string{"rev-parse", "--verify", "--quiet", commit + "^{tree}"})
 	if r.Status != 0 {
-		return work.NoRevision{Rev: commit}
+		return work.NoRevision{commit}
 	}
 	strings.TrimSpace(r.Stdout)
 }
@@ -524,11 +524,11 @@ func SetNote(v Vcs, root string, commit string, text string) fails work.VcsFaile
 	let args = []string{"-C", root, "notes", "--ref", "work", "add", "-f", "--no-stripspace", "-F", "-", commit}
 	let r = v.run.Run(exec.New("git", args).WithStdin(text)) catch {
 	case exec.NotFound:
-		return work.VcsFailed{Reason: "git is not on PATH"}
+		return work.VcsFailed{"git is not on PATH"}
 	case exec.Denied:
-		return work.VcsFailed{Reason: "git may not run"}
+		return work.VcsFailed{"git may not run"}
 	case exec.Failed as f:
-		return work.VcsFailed{Reason: "git: \(f.Reason)"}
+		return work.VcsFailed{"git: \(f.Reason)"}
 	}
 	let _ = try ok(r, root, args)
 }
@@ -573,7 +573,7 @@ func lines(text string) int {
 func Refresh(v Vcs, root string) fails work.VcsFailed {
 	let r = try git(v, root, []string{"update-index", "-q", "--refresh"}, []string{})
 	if r.Status != 0 && r.Status != 1 {
-		return work.VcsFailed{Reason: "git update-index --refresh in \(root): \(strings.TrimSpace(r.Stderr))"}
+		return work.VcsFailed{"git update-index --refresh in \(root): \(strings.TrimSpace(r.Stderr))"}
 	}
 }
 
@@ -588,15 +588,15 @@ func TipOf(v Vcs, root string) work.Tip fails work.VcsFailed {
 		if head.Status == 1 && strings.TrimSpace(head.Stdout) == "" {
 			return work.Tip{Commit: "", Branch: "", Time: 0}
 		}
-		return work.VcsFailed{Reason: "git \(strings.Join(args, " ")) in \(root): \(strings.TrimSpace(r.Stderr))"}
+		return work.VcsFailed{"git \(strings.Join(args, " ")) in \(root): \(strings.TrimSpace(r.Stderr))"}
 	}
 	let parts = strings.Split(strings.TrimSpace(r.Stdout), "\x00")
 	if parts.Len() != 3 {
-		return work.VcsFailed{Reason: "git log in \(root): \(r.Stdout)"}
+		return work.VcsFailed{"git log in \(root): \(r.Stdout)"}
 	}
 	let time = strconv.Atoi(parts[1]) catch {
 	case strconv.Malformed | strconv.OutOfRange:
-		return work.VcsFailed{Reason: "git log in \(root): a time \(parts[1])"}
+		return work.VcsFailed{"git log in \(root): a time \(parts[1])"}
 	}
 	work.Tip{Commit: parts[0], Branch: headBranch(parts[2]), Time: int64(time)}
 }
@@ -650,15 +650,15 @@ func Counts(v Vcs, root string, objects string, base string, head string) work.A
 	let out = try counted(v, root, objects, []string{"rev-list", "--no-merges", "--left-right", "--count", base + "..." + head})
 	let f = strings.Fields(out)
 	if f.Len() != 2 {
-		return work.VcsFailed{Reason: "git rev-list --count in \(root): \(out)"}
+		return work.VcsFailed{"git rev-list --count in \(root): \(out)"}
 	}
 	let behind = strconv.Atoi(f[0]) catch {
 	case strconv.Malformed | strconv.OutOfRange:
-		return work.VcsFailed{Reason: "git rev-list --count in \(root): \(out)"}
+		return work.VcsFailed{"git rev-list --count in \(root): \(out)"}
 	}
 	let ahead = strconv.Atoi(f[1]) catch {
 	case strconv.Malformed | strconv.OutOfRange:
-		return work.VcsFailed{Reason: "git rev-list --count in \(root): \(out)"}
+		return work.VcsFailed{"git rev-list --count in \(root): \(out)"}
 	}
 	work.Apart{Ahead: ahead, Behind: behind}
 }
@@ -669,7 +669,7 @@ func Unpicked(v Vcs, root string, objects string, base string, head string) int 
 	let out = try counted(v, root, objects, []string{"rev-list", "--no-merges", "--cherry-pick", "--right-only", "--count", base + "..." + head})
 	strconv.Atoi(out) catch {
 	case strconv.Malformed | strconv.OutOfRange:
-		return work.VcsFailed{Reason: "git rev-list --cherry-pick in \(root): \(out)"}
+		return work.VcsFailed{"git rev-list --cherry-pick in \(root): \(out)"}
 	}
 }
 

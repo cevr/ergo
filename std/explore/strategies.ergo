@@ -37,14 +37,14 @@ func SelectedCases[O](plan SelectedPlan[O]) option.Option[[]PathCase] {
 	if !plan.admitted {
 		return option.None
 	}
-	option.Some[[]PathCase]{Value: plan.Cases}
+	option.Some[[]PathCase]{plan.Cases}
 }
 
 func stoppedSelected[O](stop PathStop, strategy SelectedStrategy, st PathStats, graph PathGraph[O]) SelectedPlan[O] {
 	SelectedPlan[O]{
 		Stop:     stop,
 		Strategy: strategy,
-		Promise:  SelectedSubset{Strategy: strategy},
+		Promise:  SelectedSubset{strategy},
 		Stats:    st,
 		Graph:    graph,
 		Cases:    []PathCase{},
@@ -328,7 +328,7 @@ func SelectFromGraph[O](g PathGraph[O], strategy SelectedStrategy, scope PathSco
 	}
 	match validatePathBounds(scope, bounds) {
 	case option.Some as err:
-		return stoppedSelected[O](BadBounds{Reason: err.Value}, strategy, emptySt, g)
+		return stoppedSelected[O](BadBounds{err.Value}, strategy, emptySt, g)
 	case option.None:
 	}
 	if g.Roots.Len() == 0 {
@@ -368,7 +368,7 @@ func SelectFromGraph[O](g PathGraph[O], strategy SelectedStrategy, scope PathSco
 		SelectedPlan[O]{
 			Stop:     PathComplete,
 			Strategy: strategy,
-			Promise:  SelectedSubset{Strategy: strategy},
+			Promise:  SelectedSubset{strategy},
 			Stats:    st,
 			Graph:    g,
 			Cases:    cases,
@@ -398,7 +398,7 @@ func SelectPaths[S wire, E wire, O](g ConcreteGraph[S, E, O], strategy SelectedS
 	}
 	match validatePathBounds(scope, bounds) {
 	case option.Some as err:
-		return stoppedSelected[O](BadBounds{Reason: err.Value}, strategy, emptySt, emptyPathGraph[O]())
+		return stoppedSelected[O](BadBounds{err.Value}, strategy, emptySt, emptyPathGraph[O]())
 	case option.None:
 	}
 	let maxDepth = match scope {
@@ -427,7 +427,7 @@ func SelectPaths[S wire, E wire, O](g ConcreteGraph[S, E, O], strategy SelectedS
 		SelectedPlan[O]{
 			Stop:     PathComplete,
 			Strategy: strategy,
-			Promise:  SelectedSubset{Strategy: strategy},
+			Promise:  SelectedSubset{strategy},
 			Stats:    st,
 			Graph:    graph,
 			Cases:    cases,
@@ -468,7 +468,7 @@ func spGraph(bias int, multiStart bool) ConcreteGraph[spState, spEvent, int] {
 				case spAltB:
 					Continue[spState, int]{Next: spState{Tag: uint8(1), Val: s.Val}, Obs: 2}
 				case _:
-					Disabled[int]{Obs: 0}
+					Disabled[int]{0}
 				}
 			case 1:
 				match e {
@@ -477,18 +477,18 @@ func spGraph(bias int, multiStart bool) ConcreteGraph[spState, spEvent, int] {
 				case spFwd:
 					Continue[spState, int]{Next: spState{Tag: uint8(2), Val: s.Val}, Obs: 4}
 				case spEndA:
-					Terminal[int]{Obs: 5}
+					Terminal[int]{5}
 				case _:
-					Disabled[int]{Obs: 0}
+					Disabled[int]{0}
 				}
 			case _:
 				match e {
 				case spBack:
 					Continue[spState, int]{Next: spState{Tag: uint8(0), Val: s.Val}, Obs: 6}
 				case spEndB:
-					Terminal[int]{Obs: 7}
+					Terminal[int]{7}
 				case _:
-					Disabled[int]{Obs: 0}
+					Disabled[int]{0}
 				}
 			}
 		},

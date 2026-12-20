@@ -116,8 +116,8 @@ func loadViewOf(l workflow.Loaded) LoadView {
 		encoded = encoded + eventTagOf(e)
 	}
 	let wake option.Option[WakeView] = match l.Wake {
-	case option.Some{Value: w}:
-		option.Some[WakeView]{Value: WakeView{DueSec: time.UnixSeconds(w.Due), Rev: w.Rev}}
+	case option.Some{w}:
+		option.Some[WakeView]{WakeView{DueSec: time.UnixSeconds(w.Due), Rev: w.Rev}}
 	case option.None:
 		option.None
 	}
@@ -142,14 +142,14 @@ func applyWorkSettleModel(ws workflow.State, now time.Time) (workflow.State, Rep
 	match grantOut {
 	case workflow.Granted as gr:
 		match gr.Grant {
-		case option.Some{Value: g}:
+		case option.Some{g}:
 			let loaded = workflow.LoadOf(ws1, g.Run, workflow.Cursor(0))
 			let ev = workflow.StepDone{Op: "step", N: int(loaded.Next), Result: "ok-\(g.Epoch)"}
 			let (comOut, ws2, ch2) = workflow.Apply(ws1, workflow.Committing{
 				Grant:    g,
 				Expected: loaded.Next,
 				Events:   []workflow.Event{ev},
-				Next:     option.Some[time.Time]{Value: now.Add(5s)},
+				Next:     option.Some[time.Time]{now.Add(5s)},
 			})
 			let nextCur = match comOut {
 			case workflow.Committed as k:
@@ -157,8 +157,8 @@ func applyWorkSettleModel(ws workflow.State, now time.Time) (workflow.State, Rep
 			case _:
 				-1
 			}
-			let (_, ws3, ch3) = workflow.Apply(ws2, workflow.Settling{Grant: g})
-			let (_, ws4, ch4) = workflow.Apply(ws3, workflow.GivingBack{Grant: g})
+			let (_, ws3, ch3) = workflow.Apply(ws2, workflow.Settling{g})
+			let (_, ws4, ch4) = workflow.Apply(ws3, workflow.GivingBack{g})
 			(
 				ws4,
 				ReplyWorked{
@@ -206,7 +206,7 @@ func applyWorkConflictModel(ws workflow.State, now time.Time) (workflow.State, R
 	match grantOut {
 	case workflow.Granted as gr:
 		match gr.Grant {
-		case option.Some{Value: g}:
+		case option.Some{g}:
 			let ev = workflow.StepDone{Op: "stale", N: 0, Result: "stale"}
 			let (comOut, ws2, ch2) = workflow.Apply(ws1, workflow.Committing{
 				Grant:    g,
@@ -222,7 +222,7 @@ func applyWorkConflictModel(ws workflow.State, now time.Time) (workflow.State, R
 			case _:
 				(-2, -1, -1)
 			}
-			let (_, ws3, ch3) = workflow.Apply(ws2, workflow.GivingBack{Grant: g})
+			let (_, ws3, ch3) = workflow.Apply(ws2, workflow.GivingBack{g})
 			(
 				ws3,
 				ReplyWorked{
@@ -321,17 +321,17 @@ func stepSharedModel(st StoreModelState, cmd SharedCmd) explore.EdgeOutcome[Stor
 		})
 		let reply = match out {
 		case workflow.Created as c:
-			ReplyCreated{New: c.New}
+			ReplyCreated{c.New}
 		case _:
-			ReplyCreated{New: false}
+			ReplyCreated{false}
 		}
-		let nextOps = if changed { st.Ops.Append(HistCreate{AtSec: st.NowSec}) } else { st.Ops }
+		let nextOps = if changed { st.Ops.Append(HistCreate{st.NowSec}) } else { st.Ops }
 		let nextSt = StoreModelState{NowSec: st.NowSec, Ops: nextOps}
 		explore.Continue[StoreModelState, explore.StepObs[StoreObs, ReplyView, core.Never]]{
 			Next: nextSt,
 			Obs:  explore.StepObs[StoreObs, ReplyView, core.Never]{
 				Kind:     explore.DisEmit,
-				State:    option.Some[StoreObs]{Value: obsOfWorkflowState(nextWs, st.NowSec)},
+				State:    option.Some[StoreObs]{obsOfWorkflowState(nextWs, st.NowSec)},
 				Outputs:  []ReplyView{reply},
 				Error:    option.None,
 				Terminal: false,
@@ -351,13 +351,13 @@ func stepSharedModel(st StoreModelState, cmd SharedCmd) explore.EdgeOutcome[Stor
 		case _:
 			ReplyAdmitted{Tag: "unexpected", At: -1}
 		}
-		let nextOps = if changed { st.Ops.Append(HistAdmit{AtSec: st.NowSec}) } else { st.Ops }
+		let nextOps = if changed { st.Ops.Append(HistAdmit{st.NowSec}) } else { st.Ops }
 		let nextSt = StoreModelState{NowSec: st.NowSec, Ops: nextOps}
 		explore.Continue[StoreModelState, explore.StepObs[StoreObs, ReplyView, core.Never]]{
 			Next: nextSt,
 			Obs:  explore.StepObs[StoreObs, ReplyView, core.Never]{
 				Kind:     explore.DisEmit,
-				State:    option.Some[StoreObs]{Value: obsOfWorkflowState(nextWs, st.NowSec)},
+				State:    option.Some[StoreObs]{obsOfWorkflowState(nextWs, st.NowSec)},
 				Outputs:  []ReplyView{reply},
 				Error:    option.None,
 				Terminal: false,
@@ -369,8 +369,8 @@ func stepSharedModel(st StoreModelState, cmd SharedCmd) explore.EdgeOutcome[Stor
 			Next: st,
 			Obs:  explore.StepObs[StoreObs, ReplyView, core.Never]{
 				Kind:     explore.DisEmit,
-				State:    option.Some[StoreObs]{Value: obsOfWorkflowState(ws, st.NowSec)},
-				Outputs:  []ReplyView{ReplyLoaded{Loaded: tail}},
+				State:    option.Some[StoreObs]{obsOfWorkflowState(ws, st.NowSec)},
+				Outputs:  []ReplyView{ReplyLoaded{tail}},
 				Error:    option.None,
 				Terminal: false,
 			},
@@ -382,21 +382,21 @@ func stepSharedModel(st StoreModelState, cmd SharedCmd) explore.EdgeOutcome[Stor
 			Next: nextSt,
 			Obs:  explore.StepObs[StoreObs, ReplyView, core.Never]{
 				Kind:     explore.DisEmit,
-				State:    option.Some[StoreObs]{Value: obsOfWorkflowState(ws, nextSec)},
-				Outputs:  []ReplyView{ReplyAdvanced{NowSec: nextSec}},
+				State:    option.Some[StoreObs]{obsOfWorkflowState(ws, nextSec)},
+				Outputs:  []ReplyView{ReplyAdvanced{nextSec}},
 				Error:    option.None,
 				Terminal: false,
 			},
 		}
 	case CmdWorkSettle:
 		let (nextWs, reply, changed) = applyWorkSettleModel(ws, now)
-		let nextOps = if changed { st.Ops.Append(HistWorkSettle{AtSec: st.NowSec}) } else { st.Ops }
+		let nextOps = if changed { st.Ops.Append(HistWorkSettle{st.NowSec}) } else { st.Ops }
 		let nextSt = StoreModelState{NowSec: st.NowSec, Ops: nextOps}
 		explore.Continue[StoreModelState, explore.StepObs[StoreObs, ReplyView, core.Never]]{
 			Next: nextSt,
 			Obs:  explore.StepObs[StoreObs, ReplyView, core.Never]{
 				Kind:     explore.DisEmit,
-				State:    option.Some[StoreObs]{Value: obsOfWorkflowState(nextWs, st.NowSec)},
+				State:    option.Some[StoreObs]{obsOfWorkflowState(nextWs, st.NowSec)},
 				Outputs:  []ReplyView{reply},
 				Error:    option.None,
 				Terminal: false,
@@ -404,13 +404,13 @@ func stepSharedModel(st StoreModelState, cmd SharedCmd) explore.EdgeOutcome[Stor
 		}
 	case CmdWorkConflict:
 		let (nextWs, reply, changed) = applyWorkConflictModel(ws, now)
-		let nextOps = if changed { st.Ops.Append(HistWorkConflict{AtSec: st.NowSec}) } else { st.Ops }
+		let nextOps = if changed { st.Ops.Append(HistWorkConflict{st.NowSec}) } else { st.Ops }
 		let nextSt = StoreModelState{NowSec: st.NowSec, Ops: nextOps}
 		explore.Continue[StoreModelState, explore.StepObs[StoreObs, ReplyView, core.Never]]{
 			Next: nextSt,
 			Obs:  explore.StepObs[StoreObs, ReplyView, core.Never]{
 				Kind:     explore.DisEmit,
-				State:    option.Some[StoreObs]{Value: obsOfWorkflowState(nextWs, st.NowSec)},
+				State:    option.Some[StoreObs]{obsOfWorkflowState(nextWs, st.NowSec)},
 				Outputs:  []ReplyView{reply},
 				Error:    option.None,
 				Terminal: false,
@@ -435,8 +435,8 @@ func stepDurableModel(st StoreModelState, cmd DurableCmd) explore.EdgeOutcome[St
 			Next: st,
 			Obs:  explore.StepObs[StoreObs, ReplyView, core.Never]{
 				Kind:     explore.DisEmit,
-				State:    option.Some[StoreObs]{Value: obsOfWorkflowState(ws, st.NowSec)},
-				Outputs:  []ReplyView{ReplyReopened{Loaded: full}},
+				State:    option.Some[StoreObs]{obsOfWorkflowState(ws, st.NowSec)},
+				Outputs:  []ReplyView{ReplyReopened{full}},
 				Error:    option.None,
 				Terminal: false,
 			},
@@ -455,7 +455,7 @@ func SharedStoreModel() explore.PathModel[StoreModelState, SharedCmd, StoreObs, 
 		InitialObs: func(st StoreModelState) StoreObs {
 			obsOfWorkflowState(rebuildWorkflowState(st.Ops), st.NowSec)
 		},
-		ProjectionName: option.Some[string]{Value: "workflow-store-obs"},
+		ProjectionName: option.Some[string]{"workflow-store-obs"},
 	}
 }
 
@@ -470,7 +470,7 @@ func DurableStoreModel() explore.PathModel[StoreModelState, DurableCmd, StoreObs
 		InitialObs: func(st StoreModelState) StoreObs {
 			obsOfWorkflowState(rebuildWorkflowState(st.Ops), st.NowSec)
 		},
-		ProjectionName: option.Some[string]{Value: "workflow-durable-obs"},
+		ProjectionName: option.Some[string]{"workflow-durable-obs"},
 	}
 }
 
@@ -478,11 +478,11 @@ func observeLiveStore(s workflow.Store, nowSec int64) StoreObs fails StoreDriveE
 	let run = pilotRun()
 	let full = s.Load(run, workflow.Cursor(0)) catch {
 	case workflow.Failed as f:
-		return StoreDriveErr{Why: "load full failed: \(f.Reason)"}
+		return StoreDriveErr{"load full failed: \(f.Reason)"}
 	}
 	let tail = s.Load(run, workflow.Cursor(1)) catch {
 	case workflow.Failed as f:
-		return StoreDriveErr{Why: "load tail failed: \(f.Reason)"}
+		return StoreDriveErr{"load tail failed: \(f.Reason)"}
 	}
 	StoreObs{
 		NowSec: nowSec,
@@ -499,25 +499,25 @@ func runLiveSharedCmd(s workflow.Store, nowRef sync.Ref[int64], cmd SharedCmd) e
 	case CmdCreate:
 		let created = s.Create(run, workflow.Started{Payload: "init", Version: "v1", At: now}, now) catch {
 		case workflow.Failed as f:
-			return StoreDriveErr{Why: "create failed: \(f.Reason)"}
+			return StoreDriveErr{"create failed: \(f.Reason)"}
 		}
-		ReplyCreated{New: created}
+		ReplyCreated{created}
 	case CmdAdmit:
 		let adm = s.Admit(run, "k1", "sig", "v1", now) catch {
 		case workflow.Failed as f:
-			return StoreDriveErr{Why: "admit failed: \(f.Reason)"}
+			return StoreDriveErr{"admit failed: \(f.Reason)"}
 		}
 		admissionReply(adm)
 	case CmdLoadTail:
 		let tail = s.Load(run, workflow.Cursor(1)) catch {
 		case workflow.Failed as f:
-			return StoreDriveErr{Why: "load tail failed: \(f.Reason)"}
+			return StoreDriveErr{"load tail failed: \(f.Reason)"}
 		}
-		ReplyLoaded{Loaded: loadViewOf(tail)}
+		ReplyLoaded{loadViewOf(tail)}
 	case CmdAdvance:
 		let nextSec = nowSec + 10
 		nowRef.Set(nextSec)
-		ReplyAdvanced{NowSec: nextSec}
+		ReplyAdvanced{nextSec}
 	case CmdWorkSettle:
 		let resRef = sync.NewRef(ReplyWorked{
 			Claimed:          false,
@@ -531,7 +531,7 @@ func runLiveSharedCmd(s workflow.Store, nowRef sync.Ref[int64], cmd SharedCmd) e
 			let g = workflow.GrantOf(c)
 			let loaded = try s.Load(g.Run, workflow.Cursor(0))
 			let ev = workflow.StepDone{Op: "step", N: int(loaded.Next), Result: "ok-\(g.Epoch)"}
-			let nextCur = s.Commit(c, loaded.Next, []workflow.Event{ev}, option.Some[time.Time]{Value: now.Add(5s)}) catch {
+			let nextCur = s.Commit(c, loaded.Next, []workflow.Event{ev}, option.Some[time.Time]{now.Add(5s)}) catch {
 			case workflow.Conflict:
 				return
 			case workflow.Fenced:
@@ -554,7 +554,7 @@ func runLiveSharedCmd(s workflow.Store, nowRef sync.Ref[int64], cmd SharedCmd) e
 			})
 		}) catch {
 		case workflow.Failed as f:
-			return StoreDriveErr{Why: "work settle failed: \(f.Reason)"}
+			return StoreDriveErr{"work settle failed: \(f.Reason)"}
 		}
 		resRef.Get()
 	case CmdWorkConflict:
@@ -603,14 +603,14 @@ func runLiveSharedCmd(s workflow.Store, nowRef sync.Ref[int64], cmd SharedCmd) e
 			})
 		}) catch {
 		case workflow.Failed as f:
-			return StoreDriveErr{Why: "work conflict failed: \(f.Reason)"}
+			return StoreDriveErr{"work conflict failed: \(f.Reason)"}
 		}
 		resRef.Get()
 	}
 	let obs = try observeLiveStore(s, nowRef.Get())
-	explore.StepResult[StoreObs, ReplyView, core.Never]{Step: explore.StepObs[StoreObs, ReplyView, core.Never]{
+	explore.StepResult[StoreObs, ReplyView, core.Never]{explore.StepObs[StoreObs, ReplyView, core.Never]{
 		Kind:     explore.DisEmit,
-		State:    option.Some[StoreObs]{Value: obs},
+		State:    option.Some[StoreObs]{obs},
 		Outputs:  []ReplyView{reply},
 		Error:    option.None,
 		Terminal: false,
@@ -634,7 +634,7 @@ type memStoreSess {
 } implements explore.PathSession[SharedCmd, explore.Observed[StoreObs, ReplyView, core.Never], StoreDriveErr]
 
 func Read(s memStoreSess) explore.Observed[StoreObs, ReplyView, core.Never] fails StoreDriveErr {
-	explore.InitialRead[StoreObs]{State: try observeLiveStore(s.store, s.nowSec.Get())}
+	explore.InitialRead[StoreObs]{try observeLiveStore(s.store, s.nowSec.Get())}
 }
 
 func Apply(s memStoreSess, cmd SharedCmd) explore.Observed[StoreObs, ReplyView, core.Never] fails StoreDriveErr {
@@ -659,7 +659,7 @@ type fileStoreSess {
 } implements explore.PathSession[SharedCmd, explore.Observed[StoreObs, ReplyView, core.Never], StoreDriveErr]
 
 func Read(s fileStoreSess) explore.Observed[StoreObs, ReplyView, core.Never] fails StoreDriveErr {
-	explore.InitialRead[StoreObs]{State: try observeLiveStore(s.store, s.nowSec.Get())}
+	explore.InitialRead[StoreObs]{try observeLiveStore(s.store, s.nowSec.Get())}
 }
 
 func Apply(s fileStoreSess, cmd SharedCmd) explore.Observed[StoreObs, ReplyView, core.Never] fails StoreDriveErr {
@@ -686,7 +686,7 @@ type StoreSession {
 	law PathsAgree() {
 		let res = explore.CheckPathsWithSink(
 			SharedStoreModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			explore.PathBounds{
 				MaxStates: 512,
 				MaxEdges:  2048,
@@ -758,14 +758,14 @@ func Open(p FileStoreProvider, start StoreModelState) explore.PathSession[Shared
 	let dir = "shared-\(id)"
 	p.host.MkdirAllMode(dir, fs.PrivateDir()) catch {
 	case fs.Denied:
-		return StoreOpenErr{Why: "mkdir denied"}
+		return StoreOpenErr{"mkdir denied"}
 	case fs.Failed as f:
-		return StoreOpenErr{Why: f.Reason}
+		return StoreOpenErr{f.Reason}
 	}
 	let raw = file.Open(p.host, p.host, "\(dir)/runs.log") catch {
 	case workflow.Failed as f:
 		cleanDir(p.host, dir)
-		return StoreOpenErr{Why: f.Reason}
+		return StoreOpenErr{f.Reason}
 	}
 	let wf workflow.Store = raw
 	p.opens.Set(p.opens.Get() + 1)
@@ -792,13 +792,13 @@ type durableFileSess {
 
 func Read(s durableFileSess) explore.Observed[StoreObs, ReplyView, core.Never] fails StoreDriveErr {
 	if !s.reopened.Get() {
-		return explore.InitialRead[StoreObs]{State: try observeLiveStore(s.initial, s.nowSec.Get())}
+		return explore.InitialRead[StoreObs]{try observeLiveStore(s.initial, s.nowSec.Get())}
 	}
 	let reopened workflow.Store = file.Open(s.host, s.host, "\(s.dir)/runs.log") catch {
 	case workflow.Failed as f:
-		return StoreDriveErr{Why: "reopen read failed: \(f.Reason)"}
+		return StoreDriveErr{"reopen read failed: \(f.Reason)"}
 	}
-	explore.InitialRead[StoreObs]{State: try observeLiveStore(reopened, s.nowSec.Get())}
+	explore.InitialRead[StoreObs]{try observeLiveStore(reopened, s.nowSec.Get())}
 }
 
 func runDurableShared(s durableFileSess, cmd SharedCmd) explore.Observed[StoreObs, ReplyView, core.Never] fails StoreDriveErr {
@@ -807,7 +807,7 @@ func runDurableShared(s durableFileSess, cmd SharedCmd) explore.Observed[StoreOb
 	}
 	let reopened workflow.Store = file.Open(s.host, s.host, "\(s.dir)/runs.log") catch {
 	case workflow.Failed as f:
-		return StoreDriveErr{Why: "reopen apply failed: \(f.Reason)"}
+		return StoreDriveErr{"reopen apply failed: \(f.Reason)"}
 	}
 	try runLiveSharedCmd(reopened, s.nowSec, cmd)
 }
@@ -824,17 +824,17 @@ func Apply(s durableFileSess, cmd DurableCmd) explore.Observed[StoreObs, ReplyVi
 		s.reopened.Set(true)
 		let reopened workflow.Store = file.Open(s.host, s.host, "\(s.dir)/runs.log") catch {
 		case workflow.Failed as f:
-			return StoreDriveErr{Why: "reopen failed: \(f.Reason)"}
+			return StoreDriveErr{"reopen failed: \(f.Reason)"}
 		}
 		let full = reopened.Load(pilotRun(), workflow.Cursor(0)) catch {
 		case workflow.Failed as f:
-			return StoreDriveErr{Why: "load after reopen failed: \(f.Reason)"}
+			return StoreDriveErr{"load after reopen failed: \(f.Reason)"}
 		}
 		let obs = try observeLiveStore(reopened, s.nowSec.Get())
-		explore.StepResult[StoreObs, ReplyView, core.Never]{Step: explore.StepObs[StoreObs, ReplyView, core.Never]{
+		explore.StepResult[StoreObs, ReplyView, core.Never]{explore.StepObs[StoreObs, ReplyView, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[StoreObs]{Value: obs},
-			Outputs:  []ReplyView{ReplyReopened{Loaded: loadViewOf(full)}},
+			State:    option.Some[StoreObs]{obs},
+			Outputs:  []ReplyView{ReplyReopened{loadViewOf(full)}},
 			Error:    option.None,
 			Terminal: false,
 		}}
@@ -861,7 +861,7 @@ type DurableSession {
 	law PathsAgree() {
 		let res = explore.CheckPathsWithSink(
 			DurableStoreModel(),
-			explore.ToDepth{Depth: 4},
+			explore.ToDepth{4},
 			explore.PathBounds{
 				MaxStates: 512,
 				MaxEdges:  2048,
@@ -908,14 +908,14 @@ func Open(p FileDurableProvider, start StoreModelState) explore.PathSession[Dura
 	let dir = "durable-\(id)"
 	p.host.MkdirAllMode(dir, fs.PrivateDir()) catch {
 	case fs.Denied:
-		return StoreOpenErr{Why: "mkdir denied"}
+		return StoreOpenErr{"mkdir denied"}
 	case fs.Failed as f:
-		return StoreOpenErr{Why: f.Reason}
+		return StoreOpenErr{f.Reason}
 	}
 	let raw = file.Open(p.host, p.host, "\(dir)/runs.log") catch {
 	case workflow.Failed as f:
 		cleanDir(p.host, dir)
-		return StoreOpenErr{Why: f.Reason}
+		return StoreOpenErr{f.Reason}
 	}
 	let wf workflow.Store = raw
 	p.opens.Set(p.opens.Get() + 1)

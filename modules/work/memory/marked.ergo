@@ -26,7 +26,7 @@ func markedTree(m Marked, path string) option.Option[string] {
 		return option.None
 	}
 	let root = strings.TrimSuffix(path, "/"+work.MarkerFile)
-	if held(m.trees.disk.Get(), root) { option.Some[string]{Value: root} } else { option.None }
+	if held(m.trees.disk.Get(), root) { option.Some[string]{root} } else { option.None }
 }
 
 func ReadFile(m Marked, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
@@ -36,7 +36,7 @@ func ReadFile(m Marked, path string) string fails fs.NotFound | fs.Denied | fs.F
 		case option.Some[string] as text:
 			text.Value
 		case option.None:
-			return fs.NotFound{Path: path}
+			return fs.NotFound{path}
 		}
 	case option.None:
 		try m.disk.ReadFile(path)

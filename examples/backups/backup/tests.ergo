@@ -30,8 +30,8 @@ test RejectionsNameTheRule {
 	assert decided([]Event{}, Plan{Backup: "a", Host: "alpha", Files: []File{File{Path: "a.txt", Count: 100, Size: 1}}}) == "InvalidFile a.txt: count 100 is not in 1-99"
 	assert decided([]Event{}, Plan{Backup: "a", Host: "alpha", Files: []File{File{Path: "a.txt", Count: 1, Size: 0}}}) == "InvalidFile a.txt: size 0 is not positive"
 	assert decided(plannedA, Store{Backup: "a", Size: 1000}) == "WrongSize due 1200 got 1000"
-	assert decided(plannedA, Verify{Backup: "a"}) == "NotAllowed verify open"
-	let sent = plannedA.Append(Stored{Backup: "a", Size: 1200}).Append(Verified{Backup: "a"})
+	assert decided(plannedA, Verify{"a"}) == "NotAllowed verify open"
+	let sent = plannedA.Append(Stored{Backup: "a", Size: 1200}).Append(Verified{"a"})
 	assert decided(sent, Abort{Backup: "a", Reason: "late"}) == "NotAllowed abort verified"
 	assert decided(sent, Store{Backup: "a", Size: 1200}) == "NotAllowed store verified"
 }

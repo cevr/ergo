@@ -26,8 +26,8 @@ let Pack = lint.Pack{
 			Name:        "strict",
 			Description: "Both policies as warnings.",
 			Rules:       Map[string, lint.RuleConfig]{
-				"provider-boundary": lint.RuleConfig{Severity: option.Some{Value: lint.Warning}, Options: option.None},
-				"forbidden-failure": lint.RuleConfig{Severity: option.Some{Value: lint.Warning}, Options: option.None},
+				"provider-boundary": lint.RuleConfig{Severity: option.Some{lint.Warning}, Options: option.None},
+				"forbidden-failure": lint.RuleConfig{Severity: option.Some{lint.Warning}, Options: option.None},
 			},
 		},
 	},
@@ -45,7 +45,7 @@ func functions(s lint.Snapshot, names []string) []string fails Unselected {
 	for name in names {
 		let found = lint.FunctionNamed(s, name)
 		if found.Len() == 0 {
-			return Unselected{Name: name}
+			return Unselected{name}
 		}
 		for f in found {
 			out = out.Append(f.Identity)
@@ -79,7 +79,7 @@ func listed(names []string) string {
 // configured is the rule failure of a configured name that declares
 // nothing.
 func configured(what string, name string) lint.RuleFailed {
-	lint.RuleFailed{Reason: "configured \(what) \(strconv.Quote(name)) is not declared"}
+	lint.RuleFailed{"configured \(what) \(strconv.Quote(name)) is not declared"}
 }
 
 // PackManifestAndSelection: Pack's manifest decodes with Pack's namespace,

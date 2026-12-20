@@ -38,7 +38,7 @@ law CommitsOnce(a string, b string, n int) {
 	let got = with context { sql.DB: s } {
 		sql.Transaction() {
 			let _ = try sql.Tx.Exec(a, []sql.Value{})
-			let _ = try sql.DB.Exec(b, []sql.Value{sql.Int{N: int64(n)}})
+			let _ = try sql.DB.Exec(b, []sql.Value{sql.Int{int64(n)}})
 			n
 		} catch {
 		case _:
@@ -64,7 +64,7 @@ law RollsBackOnFailure(a string, constraint string) {
 			false
 		}
 	}
-	let refused = NewScript([]Rule{Refuse{Statement: a, With: sql.Unique{Constraint: constraint}}})
+	let refused = NewScript([]Rule{Refuse{Statement: a, With: sql.Unique{constraint}}})
 	let second = with context { sql.DB: refused } {
 		sql.Transaction() {
 			let _ = try sql.Tx.Exec(a, []sql.Value{})
@@ -89,7 +89,7 @@ func stop() fails halt { halt }
 // CommitFailureEndsIt: a COMMIT that fails is the Transaction's failure,
 // and no ROLLBACK follows it: a failed commit has ended the transaction.
 law CommitFailureEndsIt(a string, message string) {
-	let s = NewScript([]Rule{Refuse{Statement: "COMMIT", With: sql.Serialization{Message: message}}})
+	let s = NewScript([]Rule{Refuse{Statement: "COMMIT", With: sql.Serialization{message}}})
 	let failed = with context { sql.DB: s } {
 		sql.Transaction() {
 			let _ = try sql.Tx.Exec(a, []sql.Value{})
@@ -177,7 +177,7 @@ law NestedCommitReleases(a string) {
 // statement. Each At reads the kind it names and refuses another kind or
 // a column the row does not have.
 law RowsReadEachRow(a string, n int64, s string) {
-	let rows = []sql.Row{sql.Row{Columns: []string{"id", "name"}, Values: []sql.Value{sql.Int{N: n}, sql.Text{S: s}}}, sql.Row{Columns: []string{"id", "name"}, Values: []sql.Value{sql.Int{N: n + 1}, sql.Null}}}
+	let rows = []sql.Row{sql.Row{Columns: []string{"id", "name"}, Values: []sql.Value{sql.Int{n}, sql.Text{s}}}, sql.Row{Columns: []string{"id", "name"}, Values: []sql.Value{sql.Int{n + 1}, sql.Null}}}
 	let script = NewScript([]Rule{Answer{Statement: a, Rows: rows, Affected: 0}})
 	with context { sql.DB: script } {
 		let all = sql.Rows(a, []sql.Value{}, first) catch {
@@ -247,7 +247,7 @@ func keep(s Script, line string) option.Option[Rule] {
 			f.Statement
 		}
 		if named == line {
-			return option.Some[Rule]{Value: r}
+			return option.Some[Rule]{r}
 		}
 	}
 	option.None
@@ -295,13 +295,13 @@ func Exec(s Script, stmt string, args []sql.Value) sql.Result fails sql.Unique |
 	case option.Some[Rule] as r:
 		match r.Value {
 		case Answer as a:
-			sql.Result{Affected: a.Affected}
+			sql.Result{a.Affected}
 		case Refuse as f:
 			try refused(f.With)
-			sql.Result{Affected: 0}
+			sql.Result{0}
 		}
 	case option.None:
-		sql.Result{Affected: 0}
+		sql.Result{0}
 	}
 }
 

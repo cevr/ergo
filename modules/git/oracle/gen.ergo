@@ -15,7 +15,7 @@ func DrawHistory(maxSteps int) []Op needs gen.Draws {
 
 	ops = ops.Append(WriteFile{Path: "a.txt", Content: "seed-init\n", Mode: Regular})
 	ops = ops.Append(StageAll)
-	ops = ops.Append(Commit{Message: "init"})
+	ops = ops.Append(Commit{"init"})
 
 	let steps = if maxSteps <= 0 { 1 } else { gen.IntIn(2, maxSteps) }
 	for i in 0..steps {
@@ -26,18 +26,18 @@ func DrawHistory(maxSteps int) []Op needs gen.Draws {
 			let mode FileMode = if gen.Bool() { Executable } else { Regular }
 			ops = ops.Append(WriteFile{Path: p, Content: body, Mode: mode})
 			ops = ops.Append(StageAll)
-			ops = ops.Append(Commit{Message: "write-" + strconv.Itoa(i)})
+			ops = ops.Append(Commit{"write-" + strconv.Itoa(i)})
 		} else if choice == 1 {
 			let b0 = byte(gen.IntIn(0, 255))
 			let b1 = byte(0)
 			let b2 = byte(gen.IntIn(128, 255))
 			ops = ops.Append(WriteBinary{Path: "data/raw.bin", Bytes: []byte{b0, b1, b2, byte(i)}})
 			ops = ops.Append(StageAll)
-			ops = ops.Append(Commit{Message: "bin-" + strconv.Itoa(i)})
+			ops = ops.Append(Commit{"bin-" + strconv.Itoa(i)})
 		} else if choice == 2 {
 			ops = ops.Append(WriteSymlink{Path: "link.txt", Target: "a.txt"})
 			ops = ops.Append(StageAll)
-			ops = ops.Append(Commit{Message: "sym-" + strconv.Itoa(i)})
+			ops = ops.Append(Commit{"sym-" + strconv.Itoa(i)})
 		} else if choice == 3 {
 			let candidate = gen.OneOf(branches)
 			let mut exists = false
@@ -47,17 +47,17 @@ func DrawHistory(maxSteps int) []Op needs gen.Draws {
 				}
 			}
 			if !exists {
-				ops = ops.Append(CreateBranch{Name: candidate})
+				ops = ops.Append(CreateBranch{candidate})
 				createdBranches = createdBranches.Append(candidate)
 			}
 			if currentBranch != candidate {
-				ops = ops.Append(SwitchBranch{Name: candidate})
+				ops = ops.Append(SwitchBranch{candidate})
 				currentBranch = candidate
 			}
 		} else if choice == 4 {
 			let target = gen.OneOf(createdBranches)
 			if target != currentBranch {
-				ops = ops.Append(SwitchBranch{Name: target})
+				ops = ops.Append(SwitchBranch{target})
 				currentBranch = target
 			}
 		} else if choice == 5 {
@@ -71,20 +71,20 @@ func DrawHistory(maxSteps int) []Op needs gen.Draws {
 		} else if choice == 6 {
 			ops = ops.Append(WriteFile{Path: "temp.txt", Content: "ephemeral-" + strconv.Itoa(i) + "\n", Mode: Regular})
 			ops = ops.Append(StageAll)
-			ops = ops.Append(Commit{Message: "add-temp-" + strconv.Itoa(i)})
+			ops = ops.Append(Commit{"add-temp-" + strconv.Itoa(i)})
 			ops = ops.Append(RenameFile{From: "temp.txt", To: "moved.txt"})
 			ops = ops.Append(StageAll)
-			ops = ops.Append(Commit{Message: "rename-temp-" + strconv.Itoa(i)})
-			ops = ops.Append(DeleteFile{Path: "moved.txt"})
+			ops = ops.Append(Commit{"rename-temp-" + strconv.Itoa(i)})
+			ops = ops.Append(DeleteFile{"moved.txt"})
 			ops = ops.Append(StageAll)
-			ops = ops.Append(Commit{Message: "delete-moved-" + strconv.Itoa(i)})
+			ops = ops.Append(Commit{"delete-moved-" + strconv.Itoa(i)})
 		} else if choice == 7 {
-			ops = ops.Append(Repack{Aggressive: false})
+			ops = ops.Append(Repack{false})
 		} else if choice == 8 {
-			ops = ops.Append(QueryRevParse{Spec: "HEAD"})
-			ops = ops.Append(QueryRevParse{Spec: "refs/heads/no-such-branch"})
+			ops = ops.Append(QueryRevParse{"HEAD"})
+			ops = ops.Append(QueryRevParse{"refs/heads/no-such-branch"})
 		} else if choice == 9 {
-			ops = ops.Append(QueryCatFile{Spec: "HEAD:a.txt"})
+			ops = ops.Append(QueryCatFile{"HEAD:a.txt"})
 		} else {
 			ops = ops.Append(QuerySnapshot)
 		}

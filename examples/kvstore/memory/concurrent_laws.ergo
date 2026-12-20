@@ -31,19 +31,19 @@ func kvStoryStep(s Map[string, string], a kvConcAct) (Map[string, string], kvRes
 	case KVGet as g:
 		match s.Get(g.Key) {
 		case option.Some[string] as v:
-			(s, KVFound{Value: v.Value})
+			(s, KVFound{v.Value})
 		case option.None:
-			(s, KVMissing{Key: g.Key})
+			(s, KVMissing{g.Key})
 		}
 	case KVDelete as d:
 		match s.Get(d.Key) {
 		case option.Some[string]:
 			(s.Delete(d.Key), KVOk)
 		case option.None:
-			(s, KVMissing{Key: d.Key})
+			(s, KVMissing{d.Key})
 		}
 	case KVKeys:
-		(s, KVKeySet{Keys: strings.Join(slices.Sorted(maps.Keys(s)), ",")})
+		(s, KVKeySet{strings.Join(slices.Sorted(maps.Keys(s)), ",")})
 	}
 }
 
@@ -52,31 +52,31 @@ func runKVAct(t Table, a kvConcAct) kvRes {
 	case KVPut as p:
 		t.Put(p.Key, p.Value) catch {
 		case kv.Broken as b:
-			return KVBroken{Reason: b.Reason}
+			return KVBroken{b.Reason}
 		}
 		KVOk
 	case KVGet as g:
 		let v = t.Get(g.Key) catch {
 		case kv.Missing as m:
-			return KVMissing{Key: m.Key}
+			return KVMissing{m.Key}
 		case kv.Broken as b:
-			return KVBroken{Reason: b.Reason}
+			return KVBroken{b.Reason}
 		}
-		KVFound{Value: v}
+		KVFound{v}
 	case KVDelete as d:
 		t.Delete(d.Key) catch {
 		case kv.Missing as m:
-			return KVMissing{Key: m.Key}
+			return KVMissing{m.Key}
 		case kv.Broken as b:
-			return KVBroken{Reason: b.Reason}
+			return KVBroken{b.Reason}
 		}
 		KVOk
 	case KVKeys:
 		let ks = t.Keys() catch {
 		case kv.Broken as b:
-			return KVBroken{Reason: b.Reason}
+			return KVBroken{b.Reason}
 		}
-		KVKeySet{Keys: strings.Join(ks, ",")}
+		KVKeySet{strings.Join(ks, ",")}
 	}
 }
 
@@ -114,8 +114,8 @@ func showKVRes(r kvRes) string {
 law TableConcurrentPutDeleteLinearizable(key string, value string, other string) {
 	let t = NewTable()
 	let plans = [][]kvConcAct{
-		[]kvConcAct{KVPut{Key: key, Value: value}, KVDelete{Key: key}, KVGet{Key: key}},
-		[]kvConcAct{KVPut{Key: key, Value: other}, KVGet{Key: key}},
+		[]kvConcAct{KVPut{Key: key, Value: value}, KVDelete{key}, KVGet{key}},
+		[]kvConcAct{KVPut{Key: key, Value: other}, KVGet{key}},
 	}
 	testing.AgreesConcurrent(Map[string, string]{}, kvStoryStep, plans, func(a kvConcAct) kvRes {
 		runKVAct(t, a)
@@ -131,8 +131,8 @@ law TableConcurrentPutDeleteLinearizable(key string, value string, other string)
 law TableConcurrentLinearizableLaw(k1 string, k2 string, v1 string, v2 string) {
 	let t = NewTable()
 	let plans = [][]kvConcAct{
-		[]kvConcAct{KVPut{Key: k1, Value: v1}, KVGet{Key: k1}, KVKeys},
-		[]kvConcAct{KVPut{Key: k2, Value: v2}, KVGet{Key: k2}, KVKeys},
+		[]kvConcAct{KVPut{Key: k1, Value: v1}, KVGet{k1}, KVKeys},
+		[]kvConcAct{KVPut{Key: k2, Value: v2}, KVGet{k2}, KVKeys},
 	}
 	testing.AgreesConcurrent(Map[string, string]{}, kvStoryStep, plans, func(a kvConcAct) kvRes {
 		runKVAct(t, a)

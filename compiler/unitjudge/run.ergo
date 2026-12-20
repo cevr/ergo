@@ -140,30 +140,30 @@ func listField(obj json.Object, key string, sep string) ([]string, bool) {
 func specFromObject(obj json.Object) UnitSpec fails UnitLoadError {
 	let (base, okBase) = textField(obj, "base")
 	if !okBase {
-		return UnitLoadError{Reason: "missing base"}
+		return UnitLoadError{"missing base"}
 	}
 	if !is40Hex(base) {
-		return UnitLoadError{Reason: "base is not a 40-hex commit"}
+		return UnitLoadError{"base is not a 40-hex commit"}
 	}
 	let (doneCmd, okDone) = textField(obj, "done_cmd")
 	if !okDone {
-		return UnitLoadError{Reason: "missing done_cmd"}
+		return UnitLoadError{"missing done_cmd"}
 	}
 	let (bump, okBump) = boolField(obj, "bump")
 	if !okBump {
-		return UnitLoadError{Reason: "missing bump"}
+		return UnitLoadError{"missing bump"}
 	}
 	let (writable, okWritable) = listField(obj, "writable_paths", ",")
 	if !okWritable || writable.Len() == 0 {
-		return UnitLoadError{Reason: "writable_paths is empty"}
+		return UnitLoadError{"writable_paths is empty"}
 	}
 	let needLags = anyWritableLags(writable)
 	if bump != needLags {
-		return UnitLoadError{Reason: "bump disagrees with writable_paths"}
+		return UnitLoadError{"bump disagrees with writable_paths"}
 	}
 	let (accepts, okAccepts) = listField(obj, "accept_cmds", ";")
 	if !okAccepts {
-		return UnitLoadError{Reason: "missing accept_cmds"}
+		return UnitLoadError{"missing accept_cmds"}
 	}
 	let (method, _) = textField(obj, "method")
 	let (ask, _) = textField(obj, "ask")
@@ -178,9 +178,9 @@ func LoadUnit(jsonText string, id string) UnitSpec fails UnitLoadError {
 	let codec = json.Codec[[]json.Value]{MaxBytes: 0, MaxDepth: 0}
 	let elems = json.Decode(codec, jsonText) catch {
 	case json.Malformed as e:
-		return UnitLoadError{Reason: e.Reason}
+		return UnitLoadError{e.Reason}
 	case _:
-		return UnitLoadError{Reason: "not a swarm unit array"}
+		return UnitLoadError{"not a swarm unit array"}
 	}
 	for elem in elems {
 		match elem {
@@ -193,7 +193,7 @@ func LoadUnit(jsonText string, id string) UnitSpec fails UnitLoadError {
 		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		}
 	}
-	UnitLoadError{Reason: "unit " + id + " not found"}
+	UnitLoadError{"unit " + id + " not found"}
 }
 
 func usageText() string {
@@ -578,7 +578,7 @@ law UnitJudgeCommandRunsPlanDoneAndAccept(seed uint64) {
 	results[exec.Key(exec.New("git", []string{"--no-optional-locks", "-C", "repo", "diff", "--name-only", base + ".." + head2}))] = exec.Result{Status: 0, Stdout: "outside/x.ergo\n", Stderr: ""}
 	results[exec.Key(exec.New("git", []string{"--no-optional-locks", "-C", "repo", "diff", base + ".." + head2}))] = exec.Result{Status: 0, Stdout: "+package x\n", Stderr: ""}
 	let rec = io.NewRecorder()
-	let script = exec.Script{Results: results}
+	let script = exec.Script{results}
 	let runOk = with context { exec.Runner: script, fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
 		let mut ok = true
 		let planCode = Run([]string{"plan", "-units", "units.json", "-id", "U1", "-repo", "repo", "-skip-run"})

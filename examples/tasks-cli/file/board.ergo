@@ -24,13 +24,13 @@ func items(b Board) []tasks.Task fails tasks.Broken {
 	case fs.NotFound:
 		return []tasks.Task{}
 	case fs.Denied as d:
-		return tasks.Broken{Reason: "permission denied: " + d.Path}
+		return tasks.Broken{"permission denied: " + d.Path}
 	case fs.Failed as f:
-		return tasks.Broken{Reason: f.Path + ": " + f.Reason}
+		return tasks.Broken{f.Path + ": " + f.Reason}
 	}
 	DecodeAll(text) catch {
 	case Corrupt as c:
-		return tasks.Broken{Reason: "\(b.path):\(c.Line): not a task: \(c.Text)"}
+		return tasks.Broken{"\(b.path):\(c.Line): not a task: \(c.Text)"}
 	}
 }
 
@@ -39,11 +39,11 @@ func items(b Board) []tasks.Task fails tasks.Broken {
 func save(b Board, items []tasks.Task) fails tasks.Broken {
 	b.writes.WriteFile(b.path, EncodeAll(items)) catch {
 	case fs.NotFound as n:
-		return tasks.Broken{Reason: "no directory for " + n.Path}
+		return tasks.Broken{"no directory for " + n.Path}
 	case fs.Denied as d:
-		return tasks.Broken{Reason: "permission denied: " + d.Path}
+		return tasks.Broken{"permission denied: " + d.Path}
 	case fs.Failed as f:
-		return tasks.Broken{Reason: f.Path + ": " + f.Reason}
+		return tasks.Broken{f.Path + ": " + f.Reason}
 	}
 }
 
@@ -59,11 +59,11 @@ func Create(b Board, title string, p tasks.Priority) tasks.Task fails tasks.Brok
 func Close(b Board, id int) tasks.Task fails tasks.NotFound | tasks.AlreadyClosed | tasks.Broken {
 	let mut all = try b.items()
 	if id < 1 || id > all.Len() {
-		return tasks.NotFound{ID: id}
+		return tasks.NotFound{id}
 	}
 	let t = all[id-1]
 	if !tasks.IsOpen(t) {
-		return tasks.AlreadyClosed{ID: id}
+		return tasks.AlreadyClosed{id}
 	}
 	let closed = tasks.Task{..t, State: tasks.Closed}
 	all[id-1] = closed

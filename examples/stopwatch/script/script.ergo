@@ -55,11 +55,11 @@ func Read(lines []string) Script fails BadLine {
 		case "end":
 			return Script{Lines: trace, End: t}
 		case "start":
-			Press{Button: watch.Start}
+			Press{watch.Start}
 		case "stop":
-			Press{Button: watch.Stop}
+			Press{watch.Stop}
 		case "reset":
-			Press{Button: watch.Reset}
+			Press{watch.Reset}
 		case "stats":
 			Count
 		case _:

@@ -157,7 +157,7 @@ func caseOf(s mut store.Store, f mut Frame, picks []int) Case {
 	// argument's row is the binding's elements, so flatten them.
 	let a0 = flatten(s, store.TSubst(s, p0, subst))
 	let a1 = store.TSubst(s, p1, subst)
-	Case{callee: Callee{Params: []dense.ID[store.TKey]{p0, p1}, Rows: []bool{false, false, true}, Base: base}, args: []Arg{Typed{T: a0}, Typed{T: a1}}, t: bt, u: bu, f: bf, rowed: rowed}
+	Case{callee: Callee{Params: []dense.ID[store.TKey]{p0, p1}, Rows: []bool{false, false, true}, Base: base}, args: []Arg{Typed{a0}, Typed{a1}}, t: bt, u: bu, f: bf, rowed: rowed}
 }
 
 // flatten is t with each row's row elements spliced into it.
@@ -220,7 +220,7 @@ law InferRejectsMismatches(picks []int) {
 	let k = caseOf(&s, &f, picks)
 	let none = []dense.ID[store.TKey]{}
 	let wrong = store.TTuple(&s, []dense.ID[store.TKey]{k.t, k.u, k.t})
-	let bad = Infer(&s, &f, NoUnions(), k.callee, none, []Arg{k.args[0], Typed{T: wrong}})
+	let bad = Infer(&s, &f, NoUnions(), k.callee, none, []Arg{k.args[0], Typed{wrong}})
 	let c = Begin(&f, []bool{false, false, true}, k.callee.Base)
 	let t = Param(&s, c, 0)
 	let slice = store.TSlice(&s, t)
@@ -228,9 +228,9 @@ law InferRejectsMismatches(picks []int) {
 	End(&f, c)
 	let b = store.TBasic(&s, 2+at(picks, 5)%14)
 	let other = store.TBasic(&s, 16)
-	let shape = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{slice, pair}, Rows: k.callee.Rows, Base: k.callee.Base}, none, []Arg{Typed{T: store.TPointer(&s, b)}, Typed{T: store.TTuple(&s, []dense.ID[store.TKey]{b, b})}})
-	let conflict = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{t, pair}, Rows: k.callee.Rows, Base: k.callee.Base}, none, []Arg{Typed{T: b}, Typed{T: store.TTuple(&s, []dense.ID[store.TKey]{other, b})}})
-	let unbound = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{slice}, Rows: k.callee.Rows, Base: k.callee.Base}, none, []Arg{Typed{T: store.TSlice(&s, b)}})
+	let shape = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{slice, pair}, Rows: k.callee.Rows, Base: k.callee.Base}, none, []Arg{Typed{store.TPointer(&s, b)}, Typed{store.TTuple(&s, []dense.ID[store.TKey]{b, b})}})
+	let conflict = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{t, pair}, Rows: k.callee.Rows, Base: k.callee.Base}, none, []Arg{Typed{b}, Typed{store.TTuple(&s, []dense.ID[store.TKey]{other, b})}})
+	let unbound = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{slice}, Rows: k.callee.Rows, Base: k.callee.Base}, none, []Arg{Typed{store.TSlice(&s, b)}})
 	isNone(bad) && isNone(shape) && isNone(conflict) && isNone(unbound) && Depth(f) == 0
 }
 
@@ -290,7 +290,7 @@ law InferKeepsWrittenTypeArguments(picks []int) {
 	let c = Begin(&f, []bool{false}, base)
 	let t = Param(&s, c, 0)
 	End(&f, c)
-	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{t}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{w}, []Arg{Typed{T: w}})
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{t}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{w}, []Arg{Typed{w}})
 	infers(got, w) && Depth(f) == 0
 }
 
@@ -306,12 +306,12 @@ func Argument(s mut store.Store, f mut Frame, u Unions, c Call, param dense.ID[s
 // intact: they are below the slots of this call.
 func Expected(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	if !mentions(*s, f, c, param) {
-		return option.Some{Value: param}
+		return option.Some{param}
 	}
 	if hasFree(*s, f, c, param) {
 		return option.None
 	}
-	option.Some{Value: Partial(s, f, c, param)}
+	option.Some{Partial(s, f, c, param)}
 }
 
 // Partial is param with the type arguments bound so far substituted: a
@@ -328,7 +328,7 @@ func Partial(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) den
 	}
 	for i in 0..c.n {
 		match Binding(f, c, i) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			bindings = bindings.Append(b)
 		case option.None:
 			bindings = bindings.Append(Param(s, c, i))
@@ -358,7 +358,7 @@ func Defaults(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TK
 				Bind(f, c, k, l.Default)
 				// A default, not a unification: a later literal compares.
 				f.slots[c.at+k].joined = true
-			case option.Some{Value: b}:
+			case option.Some{b}:
 				if f.slots[c.at+k].joined && b != l.Default {
 					return false
 				}
@@ -379,7 +379,7 @@ law InferBindsLiteralDefaults(picks []int) {
 	let c = Begin(&f, []bool{false}, base)
 	let t = Param(&s, c, 0)
 	End(&f, c)
-	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{t}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{}, []Arg{Literal{Default: d}})
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{t}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{}, []Arg{Literal{d}})
 	infers(got, d) && Depth(f) == 0
 }
 
@@ -387,7 +387,7 @@ law InferBindsLiteralDefaults(picks []int) {
 // param while leaving unbound call parameters at their call-frame slots.
 func PartialExpected(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	if !mentions(*s, f, c, param) {
-		return option.Some{Value: param}
+		return option.Some{param}
 	}
 	let mut bindings = []dense.ID[store.TKey]{}
 	for i in 0..c.base {
@@ -395,13 +395,13 @@ func PartialExpected(s mut store.Store, f Frame, c Call, param dense.ID[store.TK
 	}
 	for i in 0..c.n {
 		match Binding(f, c, i) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			bindings = bindings.Append(b)
 		case option.None:
 			bindings = bindings.Append(Param(s, c, i))
 		}
 	}
-	option.Some{Value: store.TSubst(s, param, bindings)}
+	option.Some{store.TSubst(s, param, bindings)}
 }
 
 // Finish applies the deferred literal defaults after the typed arguments,
@@ -416,7 +416,7 @@ func Finish(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey
 	let mut targs = []dense.ID[store.TKey]{}
 	for i in 0..c.n {
 		match Binding(*f, c, i) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			targs = targs.Append(b)
 		case option.None:
 			if !f.slots[c.at+i].row {
@@ -427,7 +427,7 @@ func Finish(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey
 			targs = targs.Append(store.TRow(s, []dense.ID[store.TKey]{}))
 		}
 	}
-	option.Some{Value: targs}
+	option.Some{targs}
 }
 
 func ReceiverBase(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {

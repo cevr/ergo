@@ -131,7 +131,7 @@ func find[S](v View, l Layout[S]) sectionAt fails Missing | SchemaMismatch {
 			return s
 		}
 	}
-	Missing{Kind: l.Kind}
+	Missing{l.Kind}
 }
 
 // Word is the next word of the record; reading past its last word fails.
@@ -236,7 +236,7 @@ func header(t fs.Text, path string, size int) bounds fails NotAnImage | UnknownV
 		return Truncated{Path: path, Size: size, Need: headerBytes}
 	}
 	if wordAt(t, 0) != magic {
-		return NotAnImage{Path: path}
+		return NotAnImage{path}
 	}
 	let version = wordAt(t, 8)
 	if version != Version {

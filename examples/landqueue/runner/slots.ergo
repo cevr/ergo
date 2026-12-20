@@ -30,7 +30,7 @@ func LoadOf(text string) option.Option[int] {
 	if n < 0 {
 		return option.None
 	}
-	option.Some[int]{Value: n}
+	option.Some[int]{n}
 }
 
 // GateOf is the gate a loadgate file's text sets, DefaultGate when the

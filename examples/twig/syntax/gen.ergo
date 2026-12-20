@@ -33,7 +33,7 @@ func GenExpr(depth int) Expr needs rand.Random {
 	case 3:
 		BoolLit{B: rand.Random.IntN(2) == 0, At: nowhere}
 	case 4:
-		NilLit{At: nowhere}
+		NilLit{nowhere}
 	case 5:
 		Name{Id: pick(Names), At: nowhere}
 	case 6:
@@ -129,9 +129,9 @@ func GenStmt(depth int) Stmt needs rand.Random {
 	case 7:
 		For{Var: pick(Names), Over: GenExpr(d), Body: GenStmts(d), At: nowhere}
 	case 8:
-		Break{At: nowhere}
+		Break{nowhere}
 	case 9:
-		Continue{At: nowhere}
+		Continue{nowhere}
 	case _:
 		ExprStmt{X: Unary{Op: Neg, X: GenExpr(d), At: nowhere}, At: nowhere}
 	}

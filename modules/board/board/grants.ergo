@@ -402,9 +402,9 @@ func sampleChannel(k int) string {
 func sampleMatch(k int) PrincipalMatch {
 	match ((k % 5) + 5) % 5 {
 	case 0:
-		MatchEmail{Email: "alice@example.com"}
+		MatchEmail{"alice@example.com"}
 	case 1:
-		MatchService{ID: "svc:ci"}
+		MatchService{"svc:ci"}
 	case 2:
 		MatchAllPeople
 	case 3:

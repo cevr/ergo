@@ -105,21 +105,21 @@ func Call(r Request) Outcome needs api.Api {
 	case FrameRequest as x:
 		let v = api.Api.Frame(x.Draw) catch {
 		case raster.InvalidSize as e:
-			return Rejected{Failure: InvalidSize{E: e}}
+			return Rejected{InvalidSize{e}}
 		}
-		Done{Reply: FrameReply{Value: v}}
+		Done{FrameReply{v}}
 	case HitTestRequest as x:
 		let v = api.Api.HitTest(x.Pixel) catch {
 		case raster.InvalidSize as e:
-			return Rejected{Failure: InvalidSize{E: e}}
+			return Rejected{InvalidSize{e}}
 		}
-		Done{Reply: HitTestReply{Value: v}}
+		Done{HitTestReply{v}}
 	case TreeRequest as x:
 		let v = api.Api.Tree(x.Draw) catch {
 		case raster.InvalidSize as e:
-			return Rejected{Failure: InvalidSize{E: e}}
+			return Rejected{InvalidSize{e}}
 		}
-		Done{Reply: TreeReply{Value: v}}
+		Done{TreeReply{v}}
 	}
 }
 
@@ -167,17 +167,17 @@ func Tree(client Client, draw api.Draw) []api.Shown fails raster.InvalidSize {
 type CheckedClient { send func(r Request) Outcome fails rpc.Transport }
 
 // NewCheckedClient is the CheckedClient that send answers.
-func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send: send} }
+func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send} }
 
 // FrameChecked sends api.Api's Frame over send and validates its Outcome.
 func FrameChecked(client CheckedClient, draw api.Draw) api.Picture fails raster.InvalidSize | rpc.Transport {
-	match try client.send(FrameRequest{Draw: draw}) {
+	match try client.send(FrameRequest{draw}) {
 	case Done as done:
 		match done.Reply {
 		case FrameReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "apiapi: Frame was answered with the value of another operation"}
+			return rpc.Transport{"apiapi: Frame was answered with the value of another operation"}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -189,13 +189,13 @@ func FrameChecked(client CheckedClient, draw api.Draw) api.Picture fails raster.
 
 // HitTestChecked sends api.Api's HitTest over send and validates its Outcome.
 func HitTestChecked(client CheckedClient, pixel api.Pixel) option.Option[query.Hit] fails raster.InvalidSize | rpc.Transport {
-	match try client.send(HitTestRequest{Pixel: pixel}) {
+	match try client.send(HitTestRequest{pixel}) {
 	case Done as done:
 		match done.Reply {
 		case HitTestReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "apiapi: HitTest was answered with the value of another operation"}
+			return rpc.Transport{"apiapi: HitTest was answered with the value of another operation"}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -207,13 +207,13 @@ func HitTestChecked(client CheckedClient, pixel api.Pixel) option.Option[query.H
 
 // TreeChecked sends api.Api's Tree over send and validates its Outcome.
 func TreeChecked(client CheckedClient, draw api.Draw) []api.Shown fails raster.InvalidSize | rpc.Transport {
-	match try client.send(TreeRequest{Draw: draw}) {
+	match try client.send(TreeRequest{draw}) {
 	case Done as done:
 		match done.Reply {
 		case TreeReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "apiapi: Tree was answered with the value of another operation"}
+			return rpc.Transport{"apiapi: Tree was answered with the value of another operation"}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -256,22 +256,22 @@ type Given { Values Values, Failure Failure, Failing bool }
 // from g. It is always an Outcome r's operation can have.
 func OutcomeOf(r Request, g Given) Outcome {
 	if g.Failing && inRow(OpOf(r), g.Failure) {
-		return Rejected{Failure: g.Failure}
+		return Rejected{g.Failure}
 	}
 	match r {
 	case FrameRequest:
-		Done{Reply: FrameReply{Value: g.Values.Frame}}
+		Done{FrameReply{g.Values.Frame}}
 	case HitTestRequest:
-		Done{Reply: HitTestReply{Value: g.Values.HitTest}}
+		Done{HitTestReply{g.Values.HitTest}}
 	case TreeRequest:
-		Done{Reply: TreeReply{Value: g.Values.Tree}}
+		Done{TreeReply{g.Values.Tree}}
 	}
 }
 
 func scripted(g Given, sent sync.Ref[[]Request]) Client {
 	Client{
 		opFrame: func(draw api.Draw) api.Picture fails raster.InvalidSize {
-			sent.Update(func(rs []Request) []Request { rs.Append(FrameRequest{Draw: draw}) })
+			sent.Update(func(rs []Request) []Request { rs.Append(FrameRequest{draw}) })
 			if g.Failing {
 				match g.Failure {
 				case InvalidSize as err:
@@ -281,7 +281,7 @@ func scripted(g Given, sent sync.Ref[[]Request]) Client {
 			g.Values.Frame
 		},
 		opHitTest: func(pixel api.Pixel) option.Option[query.Hit] fails raster.InvalidSize {
-			sent.Update(func(rs []Request) []Request { rs.Append(HitTestRequest{Pixel: pixel}) })
+			sent.Update(func(rs []Request) []Request { rs.Append(HitTestRequest{pixel}) })
 			if g.Failing {
 				match g.Failure {
 				case InvalidSize as err:
@@ -291,7 +291,7 @@ func scripted(g Given, sent sync.Ref[[]Request]) Client {
 			g.Values.HitTest
 		},
 		opTree: func(draw api.Draw) []api.Shown fails raster.InvalidSize {
-			sent.Update(func(rs []Request) []Request { rs.Append(TreeRequest{Draw: draw}) })
+			sent.Update(func(rs []Request) []Request { rs.Append(TreeRequest{draw}) })
 			if g.Failing {
 				match g.Failure {
 				case InvalidSize as err:
@@ -308,27 +308,27 @@ func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
 	case FrameRequest as x:
 		let v = FrameChecked(client, x.Draw) catch {
 		case raster.InvalidSize as e:
-			return Rejected{Failure: InvalidSize{E: e}}
+			return Rejected{InvalidSize{e}}
 		case rpc.Transport as t:
 			return t
 		}
-		Done{Reply: FrameReply{Value: v}}
+		Done{FrameReply{v}}
 	case HitTestRequest as x:
 		let v = HitTestChecked(client, x.Pixel) catch {
 		case raster.InvalidSize as e:
-			return Rejected{Failure: InvalidSize{E: e}}
+			return Rejected{InvalidSize{e}}
 		case rpc.Transport as t:
 			return t
 		}
-		Done{Reply: HitTestReply{Value: v}}
+		Done{HitTestReply{v}}
 	case TreeRequest as x:
 		let v = TreeChecked(client, x.Draw) catch {
 		case raster.InvalidSize as e:
-			return Rejected{Failure: InvalidSize{E: e}}
+			return Rejected{InvalidSize{e}}
 		case rpc.Transport as t:
 			return t
 		}
-		Done{Reply: TreeReply{Value: v}}
+		Done{TreeReply{v}}
 	}
 }
 
@@ -363,11 +363,11 @@ law ClientIsCall(r Request, g Given) {
 func tagObject(tag string, v json.Value) json.Value {
 	match v {
 	case json.Object as o:
-		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{tag}}}
 		for m in o.Members {
 			members = members.Append(m)
 		}
-		json.Object{Members: members}
+		json.Object{members}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		v
 	}

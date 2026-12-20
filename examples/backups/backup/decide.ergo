@@ -9,9 +9,9 @@ func Decide(s State, c Command) []Event fails Rejection {
 	case (Absent, Plan as p):
 		try planned(p)
 	case (_, Plan as p):
-		AlreadyPlanned{Backup: p.Backup}
+		AlreadyPlanned{p.Backup}
 	case (Absent, _):
-		UnknownBackup{Backup: BackupOf(c)}
+		UnknownBackup{BackupOf(c)}
 	case (Open as o, Store as p):
 		if p.Size != o.S.Total {
 			return WrongSize{Backup: p.Backup, Due: o.S.Total, Got: p.Size}
@@ -20,7 +20,7 @@ func Decide(s State, c Command) []Event fails Rejection {
 	case (Open, Abort as x):
 		[]Event{Aborted{Backup: x.Backup, Reason: x.Reason, Freed: 0}}
 	case (Held, Verify as sh):
-		[]Event{Verified{Backup: sh.Backup}}
+		[]Event{Verified{sh.Backup}}
 	case (Held as p, Abort as x):
 		[]Event{Aborted{Backup: x.Backup, Reason: x.Reason, Freed: p.S.Total}}
 	case (_, Store as p):
@@ -61,15 +61,15 @@ func planned(p Plan) []Event fails InvalidFile {
 func Evolve(s State, e Event) State {
 	match (s, e) {
 	case (Absent, Planned as p):
-		Open{S: Summary{Host: p.Host, Total: 0, Files: 0}}
+		Open{Summary{Host: p.Host, Total: 0, Files: 0}}
 	case (Open as o, FileAdded as i):
-		Open{S: Summary{..o.S, Total: o.S.Total + int64(i.Count)*i.Size, Files: o.S.Files + i.Count}}
+		Open{Summary{..o.S, Total: o.S.Total + int64(i.Count)*i.Size, Files: o.S.Files + i.Count}}
 	case (Open as o, Stored):
-		Held{S: o.S}
+		Held{o.S}
 	case (Open as o, Aborted as x):
 		Void{S: o.S, Reason: x.Reason}
 	case (Held as p, Verified):
-		Sound{S: p.S}
+		Sound{p.S}
 	case (Held as p, Aborted as x):
 		Void{S: p.S, Reason: x.Reason}
 	case (_, _):
@@ -95,7 +95,7 @@ law PlacingRecordsALineEach(seed int) {
 				total = total + int64(f.Count)*f.Size
 				files = files + f.Count
 			}
-			let want = Open{S: Summary{Host: p.Host, Total: total, Files: files}}
+			let want = Open{Summary{Host: p.Host, Total: total, Files: files}}
 			if events.Len() != 1+p.Files.Len() || Replay(events) != want {
 				return false
 			}

@@ -107,7 +107,7 @@ type HtmlBlock machine[HtmlEnd, Seen] {
 		let markers = []string{"</SCRIPT>", "</pre>", "</TextArea>", "</style>", "-->", "?>", ">", "]]>"}
 		let ofKind = []HtmlEnd{RawText, RawText, RawText, RawText, Comment, Instruction, Declaration, CData}
 		let i = math.FloorMod(pick, markers.Len())
-		match HtmlStep(ofKind[i], Line{Text: before + markers[i] + after}) {
+		match HtmlStep(ofKind[i], Line{before + markers[i] + after}) {
 		case machines.Done[Ending] as d:
 			d.Output == With
 		case machines.Enter[HtmlEnd], machines.Stay[HtmlEnd], machines.Emit[HtmlEnd, Ending], machines.Tell[HtmlEnd, Ending], machines.Ignore, machines.Reject:
@@ -119,7 +119,7 @@ type HtmlBlock machine[HtmlEnd, Seen] {
 	// ends no block.
 	law NoMarkerStays(pick int, s string) {
 		let e = kinds[math.FloorMod(pick, kinds.Len())]
-		match HtmlStep(e, Line{Text: strings.ReplaceAll(s, ">", "")}) {
+		match HtmlStep(e, Line{strings.ReplaceAll(s, ">", "")}) {
 		case machines.Stay[HtmlEnd] as st:
 			st.Next == e
 		case machines.Enter[HtmlEnd], machines.Done[Ending], machines.Emit[HtmlEnd, Ending], machines.Tell[HtmlEnd, Ending], machines.Ignore, machines.Reject:
@@ -142,7 +142,7 @@ func EndsBefore(e HtmlEnd) bool {
 
 // EndsWith says whether the line text ends a block of kind e with it.
 func EndsWith(e HtmlEnd, text string) bool {
-	match HtmlStep(e, Line{Text: text}) {
+	match HtmlStep(e, Line{text}) {
 	case machines.Done[Ending] as d:
 		d.Output == With
 	case machines.Enter[HtmlEnd], machines.Stay[HtmlEnd], machines.Emit[HtmlEnd, Ending], machines.Tell[HtmlEnd, Ending], machines.Ignore, machines.Reject:
@@ -162,31 +162,31 @@ func HtmlStart(s string) option.Option[HtmlEnd] {
 	}
 	let e = tagName(s, 1)
 	if oneOf(strings.ToLower(strings.Slice(s, 1, e)), rawTags) && (e == s.Len() || isSpace(s[e]) || s[e] == '>') {
-		return option.Some[HtmlEnd]{Value: RawText}
+		return option.Some[HtmlEnd]{RawText}
 	}
 	if strings.HasPrefix(s, "<!--") {
-		return option.Some[HtmlEnd]{Value: Comment}
+		return option.Some[HtmlEnd]{Comment}
 	}
 	if strings.HasPrefix(s, "<?") {
-		return option.Some[HtmlEnd]{Value: Instruction}
+		return option.Some[HtmlEnd]{Instruction}
 	}
 	if s.Len() > 2 && s[1] == '!' && asciiLetter(s[2]) {
-		return option.Some[HtmlEnd]{Value: Declaration}
+		return option.Some[HtmlEnd]{Declaration}
 	}
 	if strings.HasPrefix(s, "<![CDATA[") {
-		return option.Some[HtmlEnd]{Value: CData}
+		return option.Some[HtmlEnd]{CData}
 	}
 	let i = if s[1] == '/' { 2 } else { 1 }
 	let f = tagName(s, i)
 	if oneOf(strings.ToLower(strings.Slice(s, i, f)), blockTags) && (f == s.Len() || isSpace(s[f]) || s[f] == '>' || strings.HasPrefix(strings.Slice(s, f, s.Len()), "/>")) {
-		return option.Some[HtmlEnd]{Value: TagBlock}
+		return option.Some[HtmlEnd]{TagBlock}
 	}
 	let mut n = openTag(s)
 	if n == 0 {
 		n = closeTag(s)
 	}
 	if n > 0 && isBlank(strings.Slice(s, n, s.Len())) {
-		return option.Some[HtmlEnd]{Value: LoneTag}
+		return option.Some[HtmlEnd]{LoneTag}
 	}
 	option.None
 }

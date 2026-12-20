@@ -44,13 +44,13 @@ type BadPolicy { Why string }
 // (V4), so a program checks the policy before it starts the machine.
 func Check(p Policy) Policy fails BadPolicy {
 	if p.StartWait <= 0s || p.ScreenWait <= 0s || p.TapWindow <= 0s || p.AdminFor <= 0s {
-		return BadPolicy{Why: "every wait is positive"}
+		return BadPolicy{"every wait is positive"}
 	}
 	if p.PromptFor < 1s {
-		return BadPolicy{Why: "the prompt shows at least 1s"}
+		return BadPolicy{"the prompt shows at least 1s"}
 	}
 	if p.AssistFactor < 1 {
-		return BadPolicy{Why: "the assist factor is at least 1"}
+		return BadPolicy{"the assist factor is at least 1"}
 	}
 	p
 }
@@ -85,13 +85,13 @@ func idleWait(d Display, now duration) option.Option[duration] {
 	case Suspended:
 		option.None
 	case Waiting as w:
-		option.Some[duration]{Value: now + idleWaitFor(w.S)}
+		option.Some[duration]{now + idleWaitFor(w.S)}
 	case Prompt:
-		option.Some[duration]{Value: now + 10s}
+		option.Some[duration]{now + 10s}
 	case Tapping:
-		option.Some[duration]{Value: now + 600ms}
+		option.Some[duration]{now + 600ms}
 	case Admin:
-		option.Some[duration]{Value: now + 120s}
+		option.Some[duration]{now + 120s}
 	}
 }
 
@@ -145,9 +145,9 @@ func idleProbe(s idleState) testing.Step[Signal] {
 	case option.Some[duration] as dl:
 		let left = dl.Value - s.now
 		if left > 1ms {
-			testing.Advance{By: left - 1ms}
+			testing.Advance{left - 1ms}
 		} else if left > 0s {
-			testing.Advance{By: left}
+			testing.Advance{left}
 		} else {
 			testing.Settle
 		}
@@ -172,34 +172,34 @@ func idleOffer(s idleState) testing.Step[Signal] needs gen.Draws {
 	}
 	match s.display {
 	case Suspended:
-		testing.Do[Signal]{Act: gen.OneOf([]Signal{
+		testing.Do[Signal]{gen.OneOf([]Signal{
 			Touch,
-			Open{Screen: Home},
-			Open{Screen: Menu},
-			Open{Screen: Form},
-			Assist{On: true},
-			Assist{On: false},
+			Open{Home},
+			Open{Menu},
+			Open{Form},
+			Assist{true},
+			Assist{false},
 		})}
 	case Tapping:
-		testing.Do[Signal]{Act: CornerTap}
+		testing.Do[Signal]{CornerTap}
 	case Admin:
 		idleProbe(s)
 	case Prompt:
 		if s.acted%2 == 0 {
 			idleProbe(s)
 		} else if s.acted%3 == 0 {
-			testing.Do[Signal]{Act: gen.OneOf([]Signal{Touch, Open{Screen: Menu}, Assist{On: true}, Finish})}
+			testing.Do[Signal]{gen.OneOf([]Signal{Touch, Open{Menu}, Assist{true}, Finish})}
 		} else {
-			testing.Do[Signal]{Act: Tick}
+			testing.Do[Signal]{Tick}
 		}
 	case Waiting:
 		match s.acted % 4 {
 		case 0:
-			testing.Do[Signal]{Act: CornerTap}
+			testing.Do[Signal]{CornerTap}
 		case 1:
 			idleProbe(s)
 		case 2:
-			testing.Do[Signal]{Act: gen.OneOf([]Signal{Touch, Open{Screen: Home}, Open{Screen: Menu}, Open{Screen: Form}, Assist{On: true}, Assist{On: false}, Tick, Finish, Leave})}
+			testing.Do[Signal]{gen.OneOf([]Signal{Touch, Open{Home}, Open{Menu}, Open{Form}, Assist{true}, Assist{false}, Tick, Finish, Leave})}
 		case _:
 			testing.Settle
 		}

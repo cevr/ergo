@@ -12,16 +12,16 @@ func trimLineLF(payload []byte) string {
 // `agent`, `object-format`, and all advertised capability key/value pairs.
 func ParseServerCaps(pkts []Packet) ServerCaps fails ProtocolError {
 	if pkts.Len() == 0 {
-		return ProtocolError{Reason: "empty protocol v2 capability advertisement"}
+		return ProtocolError{"empty protocol v2 capability advertisement"}
 	}
 	let firstLine = match pkts[0] {
 	case Data as d:
 		trimLineLF(d.Payload)
 	case Flush, Delim, ResponseEnd:
-		return ProtocolError{Reason: "expected version 2 data packet"}
+		return ProtocolError{"expected version 2 data packet"}
 	}
 	if firstLine != "version 2" {
-		return ProtocolError{Reason: "unsupported wire protocol version: " + firstLine}
+		return ProtocolError{"unsupported wire protocol version: " + firstLine}
 	}
 
 	let mut caps = Map[string, string]{}
@@ -36,30 +36,30 @@ func ParseServerCaps(pkts []Packet) ServerCaps fails ProtocolError {
 			sawFlush = true
 			break
 		case Delim, ResponseEnd:
-			return ProtocolError{Reason: "unexpected control packet in capability advertisement"}
+			return ProtocolError{"unexpected control packet in capability advertisement"}
 		case Data as d:
 			let line = trimLineLF(d.Payload)
 			if line == "" {
-				return ProtocolError{Reason: "empty capability line"}
+				return ProtocolError{"empty capability line"}
 			}
 			let eq = strings.Index(line, "=")
 			let (k, v) = if eq >= 0 { (line[:eq], line[eq+1:]) } else { (line, "") }
 			if k == "" {
-				return ProtocolError{Reason: "empty capability key"}
+				return ProtocolError{"empty capability key"}
 			}
 			if caps.Get(k) == option.None {
 				order = order.Append(k)
 			}
 			caps = caps.Put(k, v)
 			if k == "agent" {
-				agent = option.Some[string]{Value: v}
+				agent = option.Some[string]{v}
 			} else if k == "object-format" {
-				objFmt = option.Some[string]{Value: v}
+				objFmt = option.Some[string]{v}
 			}
 		}
 	}
 	if !sawFlush {
-		return ProtocolError{Reason: "capability advertisement missing trailing flush packet"}
+		return ProtocolError{"capability advertisement missing trailing flush packet"}
 	}
 	ServerCaps{
 		Version:      2,
@@ -110,14 +110,14 @@ func EncodeLsRefsRequest(req LsRefsRequest) []byte fails PacketTooLarge {
 func parseRefLine(format oid.Format, line string) RefEntry fails ProtocolError {
 	let fields = strings.Fields(line)
 	if fields.Len() < 2 {
-		return ProtocolError{Reason: "malformed ls-refs line: " + line}
+		return ProtocolError{"malformed ls-refs line: " + line}
 	}
 	let id = if fields[0] == "unborn" {
 		oid.Zero(format)
 	} else {
 		oid.ParseHex(format, fields[0]) catch {
 		case oid.BadHex, oid.WrongLength:
-			return ProtocolError{Reason: "invalid OID in ls-refs line: " + fields[0]}
+			return ProtocolError{"invalid OID in ls-refs line: " + fields[0]}
 		}
 	}
 	let refName = fields[1]
@@ -126,14 +126,14 @@ func parseRefLine(format oid.Format, line string) RefEntry fails ProtocolError {
 	for i in 2..fields.Len() {
 		let tok = fields[i]
 		if strings.HasPrefix(tok, "symref-target:") {
-			symTarget = option.Some[string]{Value: strings.TrimPrefix(tok, "symref-target:")}
+			symTarget = option.Some[string]{strings.TrimPrefix(tok, "symref-target:")}
 		} else if strings.HasPrefix(tok, "peeled:") {
 			let pHex = strings.TrimPrefix(tok, "peeled:")
 			let pOid = oid.ParseHex(format, pHex) catch {
 			case oid.BadHex, oid.WrongLength:
-				return ProtocolError{Reason: "invalid peeled OID in ls-refs line: " + pHex}
+				return ProtocolError{"invalid peeled OID in ls-refs line: " + pHex}
 			}
-			peeled = option.Some[oid.OID]{Value: pOid}
+			peeled = option.Some[oid.OID]{pOid}
 		}
 	}
 	RefEntry{
@@ -155,18 +155,18 @@ func ParseLsRefsResponse(format oid.Format, pkts []Packet) []RefEntry fails Prot
 			sawFlush = true
 			break
 		case Delim, ResponseEnd:
-			return ProtocolError{Reason: "unexpected control packet in ls-refs response"}
+			return ProtocolError{"unexpected control packet in ls-refs response"}
 		case Data as d:
 			let line = trimLineLF(d.Payload)
 			if line == "" {
-				return ProtocolError{Reason: "empty ls-refs entry"}
+				return ProtocolError{"empty ls-refs entry"}
 			}
 			let entry = try parseRefLine(format, line)
 			out = out.Append(entry)
 		}
 	}
 	if !sawFlush {
-		return ProtocolError{Reason: "ls-refs response missing trailing flush packet"}
+		return ProtocolError{"ls-refs response missing trailing flush packet"}
 	}
 	out
 }
@@ -217,7 +217,7 @@ func splitV2Sections(pkts []Packet) ([][]Packet, bool) fails ProtocolError {
 			sections = sections.Append(cur)
 			cur = []Packet{}
 		case ResponseEnd:
-			return ProtocolError{Reason: "unexpected response-end inside fetch response"}
+			return ProtocolError{"unexpected response-end inside fetch response"}
 		case Data:
 			cur = cur.Append(pkt)
 		}
@@ -232,7 +232,7 @@ func splitV2Sections(pkts []Packet) ([][]Packet, bool) fails ProtocolError {
 func ParseFetchResponse(format oid.Format, pkts []Packet) FetchResponse fails ProtocolError | InvalidSidebandChannel | RemoteError {
 	let (sections, sawFlush) = try splitV2Sections(pkts)
 	if !sawFlush {
-		return ProtocolError{Reason: "fetch response missing trailing flush packet"}
+		return ProtocolError{"fetch response missing trailing flush packet"}
 	}
 	let mut acks = []FetchAck{}
 	let mut shallows = []oid.OID{}
@@ -250,7 +250,7 @@ func ParseFetchResponse(format oid.Format, pkts []Packet) FetchResponse fails Pr
 		case Data as d:
 			trimLineLF(d.Payload)
 		case Flush, Delim, ResponseEnd:
-			return ProtocolError{Reason: "expected section header packet"}
+			return ProtocolError{"expected section header packet"}
 		}
 		let body = sec[1:]
 		if hdr == "acknowledgments" {
@@ -266,11 +266,11 @@ func ParseFetchResponse(format oid.Format, pkts []Packet) FetchResponse fails Pr
 						let hexPart = strings.TrimPrefix(line, "ACK ")
 						let id = oid.ParseHex(format, hexPart) catch {
 						case oid.BadHex, oid.WrongLength:
-							return ProtocolError{Reason: "invalid ACK OID: " + hexPart}
+							return ProtocolError{"invalid ACK OID: " + hexPart}
 						}
-						acks = acks.Append(AckCommon{OID: id})
+						acks = acks.Append(AckCommon{id})
 					} else {
-						return ProtocolError{Reason: "unrecognized acknowledgments line: " + line}
+						return ProtocolError{"unrecognized acknowledgments line: " + line}
 					}
 				case Flush, Delim, ResponseEnd:
 				}
@@ -283,17 +283,17 @@ func ParseFetchResponse(format oid.Format, pkts []Packet) FetchResponse fails Pr
 					if strings.HasPrefix(line, "shallow ") {
 						let id = oid.ParseHex(format, strings.TrimPrefix(line, "shallow ")) catch {
 						case oid.BadHex, oid.WrongLength:
-							return ProtocolError{Reason: "invalid shallow OID"}
+							return ProtocolError{"invalid shallow OID"}
 						}
 						shallows = shallows.Append(id)
 					} else if strings.HasPrefix(line, "unshallow ") {
 						let id = oid.ParseHex(format, strings.TrimPrefix(line, "unshallow ")) catch {
 						case oid.BadHex, oid.WrongLength:
-							return ProtocolError{Reason: "invalid unshallow OID"}
+							return ProtocolError{"invalid unshallow OID"}
 						}
 						unshallows = unshallows.Append(id)
 					} else {
-						return ProtocolError{Reason: "unrecognized shallow-info line: " + line}
+						return ProtocolError{"unrecognized shallow-info line: " + line}
 					}
 				case Flush, Delim, ResponseEnd:
 				}
@@ -315,7 +315,7 @@ func ParseFetchResponse(format oid.Format, pkts []Packet) FetchResponse fails Pr
 				progress = progress.Append(msg)
 			}
 		} else {
-			return ProtocolError{Reason: "unknown fetch response section: " + hdr}
+			return ProtocolError{"unknown fetch response section: " + hdr}
 		}
 	}
 

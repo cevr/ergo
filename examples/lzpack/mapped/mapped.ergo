@@ -10,7 +10,7 @@ import lzpack/lz
 type Files { host fs.Host } implements lz.Source
 
 // New is the provider over the host's files.
-func New(host fs.Host) Files { Files{host: host} }
+func New(host fs.Host) Files { Files{host} }
 
 // Bytes is the whole content of the file at path.
 func Bytes(f Files, path string) string fails lz.Unreadable {

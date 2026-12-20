@@ -57,7 +57,7 @@ func parseKids(p mut Parser, until string) []Dom {
 		} else {
 			let end = indexFrom(p.s, "<", p.at)
 			let stop = if end < 0 { p.s.Len() } else { end }
-			out = out.Append(Txt{S: unescape(strings.Slice(p.s, p.at, stop))})
+			out = out.Append(Txt{unescape(strings.Slice(p.s, p.at, stop))})
 			p.at = stop
 		}
 	}
@@ -154,7 +154,7 @@ func unescape(s string) string {
 func attr(attrs []Attr, name string) option.Option[string] {
 	for a in attrs {
 		if a.Name == name {
-			return option.Some[string]{Value: a.Value}
+			return option.Some[string]{a.Value}
 		}
 	}
 	option.None
@@ -225,7 +225,7 @@ func fromEl(e El) []Tree {
 	}
 	match attr(a, "aria-checked") {
 	case option.Some as v:
-		states = states.Append(part.Checked{Value: if v.Value == "true" { part.On } else if v.Value == "mixed" { part.Mixed } else { part.Off }})
+		states = states.Append(part.Checked{if v.Value == "true" { part.On } else if v.Value == "mixed" { part.Mixed } else { part.Off }})
 	case option.None:
 	}
 	for s in []string{"selected", "expanded", "pressed"} {
@@ -237,7 +237,7 @@ func fromEl(e El) []Tree {
 	}
 	match attr(a, "aria-current") {
 	case option.Some as v:
-		states = states.Append(part.Current{Kind: v.Value})
+		states = states.Append(part.Current{v.Value})
 	case option.None:
 	}
 	match attr(a, "aria-valuenow") {
@@ -258,7 +258,7 @@ func fromEl(e El) []Tree {
 	}
 	match attr(a, "aria-haspopup") {
 	case option.Some as v:
-		rels = rels.Append(part.HasPopup{Role: if v.Value == "true" { part.Menu } else { roleNamed(v.Value) }})
+		rels = rels.Append(part.HasPopup{if v.Value == "true" { part.Menu } else { roleNamed(v.Value) }})
 	case option.None:
 	}
 	let label = attrOr(a, "aria-label", "")
@@ -285,25 +285,25 @@ func flag(s string) part.State {
 
 func boolState(s string, yes bool) part.State {
 	if s == "selected" {
-		return part.Selected{Yes: yes}
+		return part.Selected{yes}
 	}
 	if s == "expanded" {
-		return part.Expanded{Yes: yes}
+		return part.Expanded{yes}
 	}
-	part.Pressed{Yes: yes}
+	part.Pressed{yes}
 }
 
 func relNamed(r string, key string) part.Rel {
 	if r == "controls" {
-		return part.Controls{Key: key}
+		return part.Controls{key}
 	}
 	if r == "labelledby" {
-		return part.LabelledBy{Key: key}
+		return part.LabelledBy{key}
 	}
 	if r == "describedby" {
-		return part.DescribedBy{Key: key}
+		return part.DescribedBy{key}
 	}
-	part.ActiveDescendant{Key: key}
+	part.ActiveDescendant{key}
 }
 
 func float(s string) float64 {
@@ -333,7 +333,7 @@ func implicit(e El) part.Role {
 		return if hasAttr(e.Attrs, "href") { part.Link } else { part.Generic }
 	}
 	if t.Len() == 2 && t[0] == 'h' && t[1] >= '1' && t[1] <= '6' {
-		return part.Heading{Level: int(t[1]) - int('0')}
+		return part.Heading{int(t[1]) - int('0')}
 	}
 	if t == "input" {
 		return if attrOr(e.Attrs, "type", "text") == "range" { part.Slider } else { part.TextBox }

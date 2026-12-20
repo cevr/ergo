@@ -29,13 +29,13 @@ func view(f mut ui.Frame[Signal], w Window, store edit.Store, clip ui.Clipboard)
 	case option.Some[string] as t:
 		let name = w.Name
 		let text = t.Value
-		ui.Load(f, ui.IntKey{Value: w.Saves}, func() Signal { written(store, name, text) })
+		ui.Load(f, ui.IntKey{w.Saves}, func() Signal { written(store, name, text) })
 	case option.None:
 	}
 	match w.Clipping {
 	case option.Some[Clip] as c:
 		let job = c.Value
-		ui.Load(f, ui.IntKey{Value: w.Clips}, func() Signal { clipped(clip, job) })
+		ui.Load(f, ui.IntKey{w.Clips}, func() Signal { clipped(clip, job) })
 	case option.None:
 	}
 	let replacement = ui.NewDraft(f, "")
@@ -47,11 +47,11 @@ func view(f mut ui.Frame[Signal], w Window, store edit.Store, clip ui.Clipboard)
 				}
 			}
 			ui.Field(f, replacement, "with")
-			ui.Submit(f, replacement, "replace", Do{Signal: edit.Replace{With: replacement.Value}}) {
+			ui.Submit(f, replacement, "replace", Do{edit.Replace{replacement.Value}}) {
 				ui.Text(f, "replace")
 			}
 		}
-		ui.Input(f, "", "type", func(t string) Signal { Do{Signal: edit.Type{Text: t}} })
+		ui.Input(f, "", "type", func(t string) Signal { Do{edit.Type{t}} })
 		for line in edit.Frame(w.Ed) {
 			ui.Text(f, line)
 		}
@@ -72,7 +72,7 @@ func view(f mut ui.Frame[Signal], w Window, store edit.Store, clip ui.Clipboard)
 func Pressed(p ui.PointerEvent, l ui.TextLayout, from int) option.Option[Signal] {
 	match p.Phase {
 	case ui.Down:
-		option.Some{Value: Do{Signal: edit.Goto{At: from + ui.OffsetAt(Mono, l, ui.Length(p.X), ui.Length(p.Y))}}}
+		option.Some{Do{edit.Goto{from + ui.OffsetAt(Mono, l, ui.Length(p.X), ui.Length(p.Y))}}}
 	case ui.Moved, ui.Drag, ui.Up, ui.Wheel, ui.PointerEnter, ui.PointerLeave:
 		option.None
 	}
@@ -84,14 +84,14 @@ type Button { Label string, Signal Signal }
 // Buttons are the toolbar's buttons.
 func Buttons() []Button {
 	[]Button{
-		Button{Label: "undo", Signal: Do{Signal: edit.UndoIt}},
-		Button{Label: "redo", Signal: Do{Signal: edit.RedoIt}},
-		Button{Label: "save", Signal: Do{Signal: edit.Save}},
-		Button{Label: "select", Signal: Do{Signal: edit.Select}},
-		Button{Label: "find", Signal: Do{Signal: edit.Find}},
-		Button{Label: "next", Signal: Do{Signal: edit.Next}},
-		Button{Label: "copy", Signal: Do{Signal: edit.Copy}},
-		Button{Label: "cut", Signal: Do{Signal: edit.Cut}},
+		Button{Label: "undo", Signal: Do{edit.UndoIt}},
+		Button{Label: "redo", Signal: Do{edit.RedoIt}},
+		Button{Label: "save", Signal: Do{edit.Save}},
+		Button{Label: "select", Signal: Do{edit.Select}},
+		Button{Label: "find", Signal: Do{edit.Find}},
+		Button{Label: "next", Signal: Do{edit.Next}},
+		Button{Label: "copy", Signal: Do{edit.Copy}},
+		Button{Label: "cut", Signal: Do{edit.Cut}},
 		Button{Label: "paste", Signal: AskPaste},
 	}
 }
@@ -104,7 +104,7 @@ func clipped(clip ui.Clipboard, job Clip) Signal {
 		clip.Write(p.Text)
 		ClipWritten
 	case Take:
-		Clipped{Text: clip.Read()}
+		Clipped{clip.Read()}
 	}
 }
 
@@ -113,9 +113,9 @@ func clipped(clip ui.Clipboard, job Clip) Signal {
 func written(store edit.Store, name string, text string) Signal {
 	store.Save(name, text) catch {
 	case edit.Unwritable as u:
-		return WriteFailed{Reason: u.Reason}
+		return WriteFailed{u.Reason}
 	}
-	Wrote{Bytes: text.Len()}
+	Wrote{text.Len()}
 }
 
 // Shown is the bytes [from, to) of the lines a window shows: the caret's
@@ -162,46 +162,46 @@ func Keyed(k ui.KeyPress) option.Option[Signal] {
 	let ctrl = k.Mods.Ctrl
 	match k.Name {
 	case "ArrowLeft":
-		option.Some{Value: Do{Signal: edit.Left{N: 1}}}
+		option.Some{Do{edit.Left{1}}}
 	case "ArrowRight":
-		option.Some{Value: Do{Signal: edit.Right{N: 1}}}
+		option.Some{Do{edit.Right{1}}}
 	case "ArrowUp":
-		option.Some{Value: Do{Signal: edit.Up{N: 1}}}
+		option.Some{Do{edit.Up{1}}}
 	case "ArrowDown":
-		option.Some{Value: Do{Signal: edit.Down{N: 1}}}
+		option.Some{Do{edit.Down{1}}}
 	case "Home":
-		option.Some{Value: Do{Signal: if ctrl { edit.Top } else { edit.Home }}}
+		option.Some{Do{if ctrl { edit.Top } else { edit.Home }}}
 	case "End":
-		option.Some{Value: Do{Signal: if ctrl { edit.Bottom } else { edit.End }}}
+		option.Some{Do{if ctrl { edit.Bottom } else { edit.End }}}
 	case "Backspace":
-		option.Some{Value: Do{Signal: edit.Back}}
+		option.Some{Do{edit.Back}}
 	case "Delete":
-		option.Some{Value: Do{Signal: edit.Del}}
+		option.Some{Do{edit.Del}}
 	case "Enter":
-		option.Some{Value: Do{Signal: edit.Type{Text: "\n"}}}
+		option.Some{Do{edit.Type{"\n"}}}
 	case "Escape":
-		option.Some{Value: Do{Signal: edit.Escape}}
+		option.Some{Do{edit.Escape}}
 	case "F3":
-		option.Some{Value: Do{Signal: edit.Next}}
+		option.Some{Do{edit.Next}}
 	case _:
 		if !ctrl {
 			return option.None
 		}
 		match k.Name {
 		case "z":
-			option.Some{Value: Do{Signal: edit.UndoIt}}
+			option.Some{Do{edit.UndoIt}}
 		case "y":
-			option.Some{Value: Do{Signal: edit.RedoIt}}
+			option.Some{Do{edit.RedoIt}}
 		case "s":
-			option.Some{Value: Do{Signal: edit.Save}}
+			option.Some{Do{edit.Save}}
 		case "f":
-			option.Some{Value: Do{Signal: edit.Find}}
+			option.Some{Do{edit.Find}}
 		case "c":
-			option.Some{Value: Do{Signal: edit.Copy}}
+			option.Some{Do{edit.Copy}}
 		case "x":
-			option.Some{Value: Do{Signal: edit.Cut}}
+			option.Some{Do{edit.Cut}}
 		case "v":
-			option.Some{Value: AskPaste}
+			option.Some{AskPaste}
 		case _:
 			option.None
 		}

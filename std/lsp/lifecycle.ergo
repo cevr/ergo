@@ -92,7 +92,7 @@ func StepLifecycle(s LifecycleState, sig LifecycleSignal) Decision[LifecycleStat
 		case SigInitialize:
 			Emit[LifecycleState, LifecycleOutcome]{Next: PhaseInitializing, Output: OutcomeAccepted}
 		case SigExit:
-			Emit[LifecycleState, LifecycleOutcome]{Next: PhaseExitedDirty, Output: OutcomeExited{Code: 1}}
+			Emit[LifecycleState, LifecycleOutcome]{Next: PhaseExitedDirty, Output: OutcomeExited{1}}
 		case SigInitialized, SigNotification:
 			Tell[LifecycleState, LifecycleOutcome]{Next: s, Output: OutcomeIgnored}
 		case SigShutdown, SigRequest:
@@ -103,7 +103,7 @@ func StepLifecycle(s LifecycleState, sig LifecycleSignal) Decision[LifecycleStat
 		case SigInitialized:
 			Emit[LifecycleState, LifecycleOutcome]{Next: PhaseRunning, Output: OutcomeAccepted}
 		case SigExit:
-			Emit[LifecycleState, LifecycleOutcome]{Next: PhaseExitedDirty, Output: OutcomeExited{Code: 1}}
+			Emit[LifecycleState, LifecycleOutcome]{Next: PhaseExitedDirty, Output: OutcomeExited{1}}
 		case SigInitialize:
 			Tell[LifecycleState, LifecycleOutcome]{Next: s, Output: OutcomeRefusedInvalidRequest}
 		case SigShutdown, SigRequest:
@@ -116,7 +116,7 @@ func StepLifecycle(s LifecycleState, sig LifecycleSignal) Decision[LifecycleStat
 		case SigShutdown:
 			Emit[LifecycleState, LifecycleOutcome]{Next: PhaseShuttingDown, Output: OutcomeAccepted}
 		case SigExit:
-			Emit[LifecycleState, LifecycleOutcome]{Next: PhaseExitedDirty, Output: OutcomeExited{Code: 1}}
+			Emit[LifecycleState, LifecycleOutcome]{Next: PhaseExitedDirty, Output: OutcomeExited{1}}
 		case SigInitialize:
 			Tell[LifecycleState, LifecycleOutcome]{Next: s, Output: OutcomeRefusedInvalidRequest}
 		case SigRequest, SigNotification:
@@ -127,7 +127,7 @@ func StepLifecycle(s LifecycleState, sig LifecycleSignal) Decision[LifecycleStat
 	case PhaseShuttingDown:
 		match sig {
 		case SigExit:
-			Emit[LifecycleState, LifecycleOutcome]{Next: PhaseExitedClean, Output: OutcomeExited{Code: 0}}
+			Emit[LifecycleState, LifecycleOutcome]{Next: PhaseExitedClean, Output: OutcomeExited{0}}
 		case SigInitialize, SigShutdown, SigRequest:
 			Tell[LifecycleState, LifecycleOutcome]{Next: s, Output: OutcomeRefusedInvalidRequest}
 		case SigInitialized, SigNotification:
@@ -333,13 +333,13 @@ type CancelRegistry { state sync.Ref[cancelState] }
 
 // NewCancelRegistry creates an empty CancelRegistry.
 func NewCancelRegistry() CancelRegistry {
-	CancelRegistry{state: sync.NewRef(cancelState{active: Map[string, bool]{}})}
+	CancelRegistry{sync.NewRef(cancelState{Map[string, bool]{}})}
 }
 
 // BeginRequest registers key as an active in-flight request.
 func BeginRequest(reg CancelRegistry, key string) {
 	reg.state.Update(func(st cancelState) cancelState {
-		cancelState{active: st.active.Put(key, false)}
+		cancelState{st.active.Put(key, false)}
 	})
 }
 
@@ -350,7 +350,7 @@ func CancelRequest(reg CancelRegistry, key string) bool {
 		case option.None:
 			(false, st)
 		case option.Some:
-			(true, cancelState{active: st.active.Put(key, true)})
+			(true, cancelState{st.active.Put(key, true)})
 		}
 	})
 }
@@ -368,7 +368,7 @@ func IsCancelled(reg CancelRegistry, key string) bool {
 // FinishRequest removes key when its handler completes.
 func FinishRequest(reg CancelRegistry, key string) {
 	reg.state.Update(func(st cancelState) cancelState {
-		cancelState{active: st.active.Delete(key)}
+		cancelState{st.active.Delete(key)}
 	})
 }
 

@@ -64,10 +64,10 @@ func verifyFormatWRef(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv
 	let ident = ReflogIdentity{Name: "Oracle Author", Email: "oracle@example.com", Epoch: int64(1700000100), Offset: "+0000"}
 
 	with context { pack.ObjectStore: diskOdb } {
-		try UpdateRef(refStore, "refs/heads/feature", c1, option.None, option.Some[ReflogSpec]{Value: ReflogSpec{Ident: ident, Message: "branch: created feature"}}, locks.Durable)
+		try UpdateRef(refStore, "refs/heads/feature", c1, option.None, option.Some[ReflogSpec]{ReflogSpec{Ident: ident, Message: "branch: created feature"}}, locks.Durable)
 		let got1 = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "refs/heads/feature"}, "", pathEnv, 7))
 		if got1 != c1Hex {
-			return oracle.Mismatch{Reason: "git rev-parse mismatch after create: got \(got1), want \(c1Hex)"}
+			return oracle.Mismatch{"git rev-parse mismatch after create: got \(got1), want \(c1Hex)"}
 		}
 
 		let mut sawDupCreate = false
@@ -77,20 +77,20 @@ func verifyFormatWRef(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv
 		case InvalidRefName, PathEscape, ObjectMissing, DirectoryFileConflict, LockHeld, LockFailed, IOFailed:
 		}
 		if !sawDupCreate {
-			return oracle.Mismatch{Reason: "create-only UpdateRef should fail StaleExpected when ref exists"}
+			return oracle.Mismatch{"create-only UpdateRef should fail StaleExpected when ref exists"}
 		}
 
 		let mut sawStale = false
-		UpdateRef(refStore, "refs/heads/feature", c2, option.Some[oid.OID]{Value: c2}, option.None, locks.Durable) catch {
+		UpdateRef(refStore, "refs/heads/feature", c2, option.Some[oid.OID]{c2}, option.None, locks.Durable) catch {
 		case StaleExpected:
 			sawStale = true
 		case InvalidRefName, PathEscape, ObjectMissing, DirectoryFileConflict, LockHeld, LockFailed, IOFailed:
 		}
 		if !sawStale {
-			return oracle.Mismatch{Reason: "CAS UpdateRef did not reject stale expected OID"}
+			return oracle.Mismatch{"CAS UpdateRef did not reject stale expected OID"}
 		}
 		if locks.LockOps.LockExists(filepath.Join([]string{layout.CommonDir, "refs", "heads", "feature.lock"})) {
-			return oracle.Mismatch{Reason: "stale CAS left .lock behind"}
+			return oracle.Mismatch{"stale CAS left .lock behind"}
 		}
 
 		let mut sawMissing = false
@@ -100,7 +100,7 @@ func verifyFormatWRef(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv
 		case InvalidRefName, PathEscape, StaleExpected, DirectoryFileConflict, LockHeld, LockFailed, IOFailed:
 		}
 		if !sawMissing {
-			return oracle.Mismatch{Reason: "UpdateRef allowed pointing ref to missing OID"}
+			return oracle.Mismatch{"UpdateRef allowed pointing ref to missing OID"}
 		}
 
 		let mut sawDF = false
@@ -110,30 +110,30 @@ func verifyFormatWRef(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv
 		case InvalidRefName, PathEscape, StaleExpected, ObjectMissing, LockHeld, LockFailed, IOFailed:
 		}
 		if !sawDF {
-			return oracle.Mismatch{Reason: "UpdateRef did not reject D/F conflict refs/heads/feature/child"}
+			return oracle.Mismatch{"UpdateRef did not reject D/F conflict refs/heads/feature/child"}
 		}
 
-		try UpdateRef(refStore, "refs/heads/feature", c2, option.Some[oid.OID]{Value: c1}, option.Some[ReflogSpec]{Value: ReflogSpec{Ident: ident, Message: "fast-forward to c2"}}, locks.Durable)
+		try UpdateRef(refStore, "refs/heads/feature", c2, option.Some[oid.OID]{c1}, option.Some[ReflogSpec]{ReflogSpec{Ident: ident, Message: "fast-forward to c2"}}, locks.Durable)
 		let got2 = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "refs/heads/feature"}, "", pathEnv, 8))
 		if got2 != c2Hex {
-			return oracle.Mismatch{Reason: "git rev-parse mismatch after CAS update"}
+			return oracle.Mismatch{"git rev-parse mismatch after CAS update"}
 		}
 		let reflogOut = try oracle.RunGitOkWith(repoDir, []string{"reflog", "show", "refs/heads/feature"}, "", pathEnv, 9)
 		if !strings.Contains(reflogOut, "fast-forward to c2") || !strings.Contains(reflogOut, "branch: created feature") {
-			return oracle.Mismatch{Reason: "git reflog missing appended entries: " + reflogOut}
+			return oracle.Mismatch{"git reflog missing appended entries: " + reflogOut}
 		}
 
 		try UpdateSymbolicRef(refStore, "HEAD", "refs/heads/feature", option.None, locks.Durable)
 		let symOut = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"symbolic-ref", "HEAD"}, "", pathEnv, 10))
 		if symOut != "refs/heads/feature" {
-			return oracle.Mismatch{Reason: "git symbolic-ref HEAD mismatch: " + symOut}
+			return oracle.Mismatch{"git symbolic-ref HEAD mismatch: " + symOut}
 		}
 		try UpdateSymbolicRef(refStore, "HEAD", "refs/heads/main", option.None, locks.Durable)
 
 		let mut sawBatchAbort = false
 		let _ = PrepareBatch(refStore, []BatchOp{
 			BatchOp{RefName: "refs/heads/batch-ok", Kind: SetDirect{NewOID: c1, Expected: option.None}, Log: option.None},
-			BatchOp{RefName: "refs/heads/feature", Kind: SetDirect{NewOID: c1, Expected: option.Some[oid.OID]{Value: c1}}, Log: option.None},
+			BatchOp{RefName: "refs/heads/feature", Kind: SetDirect{NewOID: c1, Expected: option.Some[oid.OID]{c1}}, Log: option.None},
 		}, locks.Durable) catch {
 		case StaleExpected:
 			sawBatchAbort = true
@@ -142,21 +142,21 @@ func verifyFormatWRef(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv
 			PreparedBatch{format: fmt, commonDir: layout.CommonDir, gitDir: layout.GitDir, mode: locks.Durable, entries: []preparedEntry{}, deletes: []string{}}
 		}
 		if !sawBatchAbort {
-			return oracle.Mismatch{Reason: "PrepareBatch did not fail StaleExpected on second op"}
+			return oracle.Mismatch{"PrepareBatch did not fail StaleExpected on second op"}
 		}
 		if locks.LockOps.LockExists(filepath.Join([]string{layout.CommonDir, "refs", "heads", "batch-ok.lock"})) {
-			return oracle.Mismatch{Reason: "PrepareBatch leaked first op lock on failure"}
+			return oracle.Mismatch{"PrepareBatch leaked first op lock on failure"}
 		}
 		let batchStillAbsent = try readCurrentDirectOID(refStore, "refs/heads/batch-ok")
 		if batchStillAbsent != option.None {
-			return oracle.Mismatch{Reason: "PrepareBatch mutated first ref despite second op failing"}
+			return oracle.Mismatch{"PrepareBatch mutated first ref despite second op failing"}
 		}
 
 		let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-refs", "--all"}, "", pathEnv, 11)
 		try DeleteRef(refStore, "refs/heads/feature", c2, locks.Durable)
 		let afterDel = try readCurrentDirectOID(refStore, "refs/heads/feature")
 		if afterDel != option.None {
-			return oracle.Mismatch{Reason: "DeleteRef failed to remove packed ref refs/heads/feature"}
+			return oracle.Mismatch{"DeleteRef failed to remove packed ref refs/heads/feature"}
 		}
 		let _ = try oracle.RunGitOkWith(repoDir, []string{"fsck", "--strict"}, "", pathEnv, 12)
 	}
@@ -186,7 +186,7 @@ let onOracleWithHost = context needs os.TestAmbient {
 	fs.Writes:     fs.NewTestHost(),
 	os.Process:    os.NewTestHost(),
 	locks.LockOps: locks.NewFSLockOps(fs.NewTestHost()),
-	hostBox:       hostWrap{host: fs.NewTestHost()},
+	hostBox:       hostWrap{fs.NewTestHost()},
 }
 
 test CASRefUpdatesAndReflogMatchGit {

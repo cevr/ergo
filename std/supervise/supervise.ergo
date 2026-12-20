@@ -116,11 +116,11 @@ func popExit(box exitBox) option.Option[memberEvent] {
 			if xs.Len() == 0 {
 				return (option.None, xs)
 			}
-			(option.Some[memberEvent]{Value: xs[0]}, xs[1:])
+			(option.Some[memberEvent]{xs[0]}, xs[1:])
 		})
 		match got {
 		case option.Some as e:
-			return option.Some[memberEvent]{Value: e.Value}
+			return option.Some[memberEvent]{e.Value}
 		case option.None:
 			let _ = box.wake.Pop() catch {
 			case queue.Closed:
@@ -159,7 +159,7 @@ func stopMember(slots sync.Ref[[]memberSlot], j int) {
 		let cur = xs[j]
 		let mut out = xs
 		out[j] = memberSlot{..cur, running: false}
-		(option.Some[memberSlot]{Value: cur}, out)
+		(option.Some[memberSlot]{cur}, out)
 	})
 	match slot {
 	case option.Some as s:
@@ -212,7 +212,7 @@ func endMember(e memberEnd) {
 
 // record keeps ev as the exit end's Close delivers.
 func record(end memberEnd, ev memberEvent) {
-	end.exit.Set(option.Some[memberEvent]{Value: ev})
+	end.exit.Set(option.Some[memberEvent]{ev})
 }
 
 // runBlock runs one incarnation's block beside a watcher of stop, on a
@@ -226,7 +226,7 @@ func runBlock[E, R](started sync.Latch, stop sync.Latch, block own func() fails 
 		let _ = sync.Open(started)
 		block() catch {
 		case err:
-			blockErr.Set(option.Some[func() fails E]{Value: func() fails E { return err }})
+			blockErr.Set(option.Some[func() fails E]{func() fails E { return err }})
 			return stopRequested
 		}
 		blockDone.Set(true)
@@ -697,7 +697,7 @@ law TypedFailureEndsGroup(k int) {
 			func() fails supFailed needs time.Scheduler {
 				let _ = incRef(r1)
 				time.Scheduler.Sleep(1s)
-				return supFailed{Code: k}
+				return supFailed{k}
 			},
 			func() fails supFailed needs time.Scheduler {
 				scope.OnExit() { appendInt(stops, 2) }
@@ -889,7 +889,7 @@ law SetRestartUsesDecide(k int) {
 	with context { time.Scheduler: c, time.Clock: c } {
 		let r0 = sync.NewRef[int](0)
 		let r1 = sync.NewRef[int](0)
-		let set = tasks.NewSet(tasks.Restart{Limit: limit})
+		let set = tasks.NewSet(tasks.Restart{limit})
 		tasks.Go(set, func() { crashUpTo(r0, limit) }) catch {
 		case tasks.Closed:
 		}
@@ -899,7 +899,7 @@ law SetRestartUsesDecide(k int) {
 		set.Wait()
 		let over = sync.NewRef[int](0)
 		let ended = task.Go() {
-			let s = tasks.NewSet(tasks.Restart{Limit: limit})
+			let s = tasks.NewSet(tasks.Restart{limit})
 			tasks.Go(s, func() { crashUpTo(over, limit+1) }) catch {
 			case tasks.Closed:
 			}

@@ -3,18 +3,18 @@ import confparse/toml
 // Encode is c as a document that Decode reads back as c when c is Valid.
 func Encode(c Config) toml.Doc {
 	let mut tables = []toml.Table{
-		table("listen", false, []toml.Entry{entry("host", toml.Str{S: c.Listen.Host}), entry("port", toml.Int{N: int(c.Listen.Port)})}),
-		table("log", false, []toml.Entry{entry("level", toml.Str{S: Wire(c.Log)})}),
+		table("listen", false, []toml.Entry{entry("host", toml.Str{c.Listen.Host}), entry("port", toml.Int{int(c.Listen.Port)})}),
+		table("log", false, []toml.Entry{entry("level", toml.Str{Wire(c.Log)})}),
 	}
 	for u in c.Upstreams {
 		tables = tables.Append(table("upstream", true, []toml.Entry{
-			entry("name", toml.Str{S: u.Name}),
-			entry("addr", toml.Str{S: u.Addr}),
-			entry("weight", toml.Int{N: int(u.Weight)}),
-			entry("backup", toml.Bool{B: u.Backup}),
+			entry("name", toml.Str{u.Name}),
+			entry("addr", toml.Str{u.Addr}),
+			entry("weight", toml.Int{int(u.Weight)}),
+			entry("backup", toml.Bool{u.Backup}),
 		}))
 	}
-	toml.Doc{Root: table("", false, []toml.Entry{entry("name", toml.Str{S: c.Name})}), Tables: tables}
+	toml.Doc{Root: table("", false, []toml.Entry{entry("name", toml.Str{c.Name})}), Tables: tables}
 }
 
 // FailuresPointIntoTheText: when text parses and does not decode, the

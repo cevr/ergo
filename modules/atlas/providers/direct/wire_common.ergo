@@ -52,22 +52,22 @@ func jsonCodec() json.Codec[json.Value] {
 
 // JSONObject constructs a JSON object Value from ordered members.
 func JSONObject(members []json.Member) json.Value {
-	json.Object{Members: members}
+	json.Object{members}
 }
 
 // JSONArray constructs a JSON array Value from items.
 func JSONArray(items []json.Value) json.Value {
-	json.Array{Items: items}
+	json.Array{items}
 }
 
 // JSONString constructs a JSON string Value.
 func JSONString(s string) json.Value {
-	json.Str{Value: s}
+	json.Str{s}
 }
 
 // JSONBool constructs a JSON boolean Value.
 func JSONBool(b bool) json.Value {
-	json.Boolean{Value: b}
+	json.Boolean{b}
 }
 
 // EncodeJSONValue serializes v as canonical JSON text.
@@ -79,19 +79,19 @@ func EncodeJSONValue(v json.Value) string {
 func DecodeJSONObject(body string) json.Value fails llm.InvalidResponse {
 	let v = json.Decode[json.Value](jsonCodec(), body) catch {
 	case json.Malformed as m:
-		return llm.InvalidResponse{Reason: "malformed json at \(m.Offset): \(m.Reason)"}
+		return llm.InvalidResponse{"malformed json at \(m.Offset): \(m.Reason)"}
 	case codec.WireMissingField as wm:
-		return llm.InvalidResponse{Reason: "missing wire field: \(wm.Path)"}
+		return llm.InvalidResponse{"missing wire field: \(wm.Path)"}
 	case codec.WireUnknownTag as wt:
-		return llm.InvalidResponse{Reason: "unknown wire tag: \(wt.Tag)"}
+		return llm.InvalidResponse{"unknown wire tag: \(wt.Tag)"}
 	case codec.WireWrongKind as wk:
-		return llm.InvalidResponse{Reason: "wrong wire kind at \(wk.Path): \(wk.Want)"}
+		return llm.InvalidResponse{"wrong wire kind at \(wk.Path): \(wk.Want)"}
 	}
 	match v {
 	case json.Object:
 		v
 	case _:
-		return llm.InvalidResponse{Reason: "expected json object"}
+		return llm.InvalidResponse{"expected json object"}
 	}
 }
 
@@ -101,7 +101,7 @@ func JSONField(v json.Value, key string) option.Option[json.Value] {
 	case json.Object as obj:
 		for m in obj.Members {
 			if m.Key == key {
-				return option.Some[json.Value]{Value: m.Value}
+				return option.Some[json.Value]{m.Value}
 			}
 		}
 		option.None
@@ -116,7 +116,7 @@ func JSONStringField(v json.Value, key string) option.Option[string] {
 	case option.Some[json.Value] as found:
 		match found.Value {
 		case json.Str as s:
-			option.Some[string]{Value: s.Value}
+			option.Some[string]{s.Value}
 		case _:
 			option.None
 		}
@@ -134,7 +134,7 @@ func JSONNumberInt64(v json.Value) option.Option[int64] {
 		case strconv.Malformed, strconv.OutOfRange:
 			return parseFloatAsInt64(txt)
 		}
-		option.Some[int64]{Value: parsed}
+		option.Some[int64]{parsed}
 	case _:
 		option.None
 	}
@@ -145,7 +145,7 @@ func parseFloatAsInt64(txt string) option.Option[int64] {
 	case strconv.Malformed, strconv.OutOfRange:
 		return option.None
 	}
-	option.Some[int64]{Value: int64(f)}
+	option.Some[int64]{int64(f)}
 }
 
 // JSONIntField returns key's integer value when present and numeric.
@@ -164,7 +164,7 @@ func JSONBoolField(v json.Value, key string) option.Option[bool] {
 	case option.Some[json.Value] as found:
 		match found.Value {
 		case json.Boolean as b:
-			option.Some[bool]{Value: b.Value}
+			option.Some[bool]{b.Value}
 		case _:
 			option.None
 		}
@@ -192,7 +192,7 @@ func JSONArrayField(v json.Value, key string) []json.Value {
 func ParseSchemaValue(raw string) json.Value fails llm.UnsupportedSchema {
 	let sch = jsonschema.Parse(raw) catch {
 	case jsonschema.Invalid as inv:
-		return llm.UnsupportedSchema{Reason: "invalid schema at \(inv.Path): \(inv.Reason)"}
+		return llm.UnsupportedSchema{"invalid schema at \(inv.Path): \(inv.Reason)"}
 	}
 	jsonschema.Value(sch)
 }
@@ -207,7 +207,7 @@ func HeaderFolded(fields []http.Field, name string) option.Option[string] {
 	let want = strings.ToLower(name)
 	for f in fields {
 		if strings.ToLower(f.Name) == want {
-			return option.Some[string]{Value: f.Value}
+			return option.Some[string]{f.Value}
 		}
 	}
 	option.None
@@ -223,7 +223,7 @@ func parsePositiveInt64(raw string) option.Option[int64] {
 		return parsePositiveFloatFloor(trimmed)
 	}
 	if iv >= 0 {
-		return option.Some[int64]{Value: iv}
+		return option.Some[int64]{iv}
 	}
 	option.None
 }
@@ -234,7 +234,7 @@ func parsePositiveFloatFloor(trimmed string) option.Option[int64] {
 		return option.None
 	}
 	if fv >= 0.0 {
-		return option.Some[int64]{Value: int64(fv)}
+		return option.Some[int64]{int64(fv)}
 	}
 	option.None
 }
@@ -258,7 +258,7 @@ func parsePercentHeader(fields []http.Field, name string) option.Option[int] {
 			return option.None
 		}
 		let rounded = int(fv + 0.5)
-		option.Some[int]{Value: clampPercent(rounded)}
+		option.Some[int]{clampPercent(rounded)}
 	case option.None:
 		option.None
 	}
@@ -273,7 +273,7 @@ func parseUnitUtilizationHeader(fields []http.Field, name string) option.Option[
 			return option.None
 		}
 		let scaled = int(fv*100.0 + 0.5)
-		option.Some[int]{Value: clampPercent(scaled)}
+		option.Some[int]{clampPercent(scaled)}
 	case option.None:
 		option.None
 	}
@@ -286,7 +286,7 @@ func parseResetTimestampHeader(fields []http.Field, name string) option.Option[i
 		match parsePositiveInt64(s.Value) {
 		case option.Some[int64] as v:
 			let ms = if v.Value > 0 && v.Value < int64(100000000000) { v.Value * int64(1000) } else { v.Value }
-			option.Some[int64]{Value: ms}
+			option.Some[int64]{ms}
 		case option.None:
 			option.None
 		}
@@ -306,7 +306,7 @@ func parseResetAfterHeader(fields []http.Field, name string, nowMs int64) option
 		if fv <= 0.0 {
 			return option.None
 		}
-		option.Some[int64]{Value: nowMs + int64(fv*1000.0)}
+		option.Some[int64]{nowMs + int64(fv*1000.0)}
 	case option.None:
 		option.None
 	}
@@ -318,7 +318,7 @@ func parseRetryAfterMsHeader(headers []http.Field) option.Option[int64] {
 		match parsePositiveInt64(msText.Value) {
 		case option.Some[int64] as ms:
 			if ms.Value > 0 {
-				return option.Some[int64]{Value: ms.Value}
+				return option.Some[int64]{ms.Value}
 			}
 			option.None
 		case option.None:
@@ -333,7 +333,7 @@ func parseRetryAfterMsHeader(headers []http.Field) option.Option[int64] {
 			}
 			let ms = int64(fv * 1000.0)
 			if ms > 0 {
-				return option.Some[int64]{Value: ms}
+				return option.Some[int64]{ms}
 			}
 			option.None
 		case option.None:
@@ -439,7 +439,7 @@ func trimmedBodyPreview(body string) string {
 func rateLimitedAfterOption(info RateLimitInfo) option.Option[int] {
 	match info.RetryAfterMs {
 	case option.Some[int64] as ms:
-		option.Some[int]{Value: int(ms.Value)}
+		option.Some[int]{int(ms.Value)}
 	case option.None:
 		option.None
 	}
@@ -481,12 +481,12 @@ func classifyBadRequestDetails(details ProviderErrorDetails) llm.Failure {
 		details.Message
 	}
 	if containsAnyKeyword(detailText, []string{"unsupported_schema", "invalid_json_schema", "schema", "output_format"}) {
-		return llm.UnsupportedSchema{Reason: details.Message}
+		return llm.UnsupportedSchema{details.Message}
 	}
 	if containsAnyKeyword(detailText, []string{"content_policy", "safety", "refus", "policy_violation"}) {
-		return llm.Refused{Reason: details.Message}
+		return llm.Refused{details.Message}
 	}
-	llm.InvalidRequest{Reason: details.Message}
+	llm.InvalidRequest{details.Message}
 }
 
 // ClassifyHTTPFailure maps an HTTP error status, headers, and body into llm.Failure and turn.FailureClass.
@@ -495,8 +495,8 @@ func ClassifyHTTPFailure(status int, headers []http.Field, body string, nowMs in
 	let details = ExtractErrorDetails(body)
 	if status == 429 {
 		return HTTPFailureMapping{
-			LLM:       llm.RateLimited{After: rateLimitedAfterOption(rate)},
-			Turn:      turn.FailureUsageLimit{ResetAtMs: resolveRateLimitResetMs(rate, nowMs)},
+			LLM:       llm.RateLimited{rateLimitedAfterOption(rate)},
+			Turn:      turn.FailureUsageLimit{resolveRateLimitResetMs(rate, nowMs)},
 			RateLimit: rate,
 		}
 	}
@@ -516,7 +516,7 @@ func ClassifyHTTPFailure(status int, headers []http.Field, body string, nowMs in
 	}
 	if status == 408 {
 		return HTTPFailureMapping{
-			LLM:       llm.Transport{Reason: details.Message},
+			LLM:       llm.Transport{details.Message},
 			Turn:      turn.FailureTransport,
 			RateLimit: rate,
 		}
@@ -529,7 +529,7 @@ func ClassifyHTTPFailure(status int, headers []http.Field, body string, nowMs in
 		}
 	}
 	HTTPFailureMapping{
-		LLM:       llm.Refused{Reason: "http \(status): \(details.Message)"},
+		LLM:       llm.Refused{"http \(status): \(details.Message)"},
 		Turn:      turn.FailureProvider,
 		RateLimit: rate,
 	}
@@ -576,14 +576,14 @@ func ValidateCompletedTurn(t llm.Turn) llm.Turn fails llm.InvalidResponse {
 	let mut seenIDs = []string{}
 	for c in t.Calls {
 		if strings.TrimSpace(c.Id) == "" {
-			return llm.InvalidResponse{Reason: "tool call missing id"}
+			return llm.InvalidResponse{"tool call missing id"}
 		}
 		if strings.TrimSpace(c.Name) == "" {
-			return llm.InvalidResponse{Reason: "tool call \(c.Id) missing name"}
+			return llm.InvalidResponse{"tool call \(c.Id) missing name"}
 		}
 		for prev in seenIDs {
 			if prev == c.Id {
-				return llm.InvalidResponse{Reason: "duplicate tool call id: \(c.Id)"}
+				return llm.InvalidResponse{"duplicate tool call id: \(c.Id)"}
 			}
 		}
 		seenIDs = seenIDs.Append(c.Id)
@@ -591,13 +591,13 @@ func ValidateCompletedTurn(t llm.Turn) llm.Turn fails llm.InvalidResponse {
 		if trimmedArgs != "" {
 			let _ = json.Decode[json.Value](jsonCodec(), trimmedArgs) catch {
 			case json.Malformed as m:
-				return llm.InvalidResponse{Reason: "tool call \(c.Id) malformed arguments json: \(m.Reason)"}
+				return llm.InvalidResponse{"tool call \(c.Id) malformed arguments json: \(m.Reason)"}
 			case codec.WireMissingField as wm:
-				return llm.InvalidResponse{Reason: "tool call \(c.Id) missing wire field: \(wm.Path)"}
+				return llm.InvalidResponse{"tool call \(c.Id) missing wire field: \(wm.Path)"}
 			case codec.WireUnknownTag as wt:
-				return llm.InvalidResponse{Reason: "tool call \(c.Id) unknown wire tag: \(wt.Tag)"}
+				return llm.InvalidResponse{"tool call \(c.Id) unknown wire tag: \(wt.Tag)"}
 			case codec.WireWrongKind as wk:
-				return llm.InvalidResponse{Reason: "tool call \(c.Id) wrong wire kind at \(wk.Path): \(wk.Want)"}
+				return llm.InvalidResponse{"tool call \(c.Id) wrong wire kind at \(wk.Path): \(wk.Want)"}
 			}
 		}
 	}
@@ -640,8 +640,8 @@ law HTTPStatusClassificationMatchesSafetyAndReset(now int64, delaySec int) {
 		false
 	}
 		resetOk &&
-		m429.LLM == llm.RateLimited{After: option.Some[int]{Value: clampedSec * 1000}} &&
-		m429.RateLimit.PrimaryUsedPct == option.Some[int]{Value: 84} &&
+		m429.LLM == llm.RateLimited{option.Some[int]{clampedSec * 1000}} &&
+		m429.RateLimit.PrimaryUsedPct == option.Some[int]{84} &&
 		m401.LLM == llm.Unauthorized &&
 		m401.Turn == turn.FailureProvider &&
 		m503.LLM == llm.Overloaded &&
@@ -663,11 +663,11 @@ law RateLimitHeadersParseRetryAfterAndWindows(now int64, msDelay int) {
 		http.Field{Name: "anthropic-ratelimit-unified-status", Value: "allowed_warning"},
 	}
 	let info = ParseRateLimitHeaders(headers, baseMs)
-		info.RetryAfterMs == option.Some[int64]{Value: int64(posMs)} &&
-		info.PrimaryUsedPct == option.Some[int]{Value: 75} &&
-		info.PrimaryResetAtMs == option.Some[int64]{Value: int64(1700005000000)} &&
-		info.SecondaryUsedPct == option.Some[int]{Value: 25} &&
-		info.UnifiedStatus == option.Some[string]{Value: "allowed_warning"}
+		info.RetryAfterMs == option.Some[int64]{int64(posMs)} &&
+		info.PrimaryUsedPct == option.Some[int]{75} &&
+		info.PrimaryResetAtMs == option.Some[int64]{int64(1700005000000)} &&
+		info.SecondaryUsedPct == option.Some[int]{25} &&
+		info.UnifiedStatus == option.Some[string]{"allowed_warning"}
 }
 
 test CompletedTurnValidationRejectsDuplicateCallIDs {

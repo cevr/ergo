@@ -280,7 +280,7 @@ func Now(c serverTrackedClock) time.Time {
 		}
 	}
 	let t = c.inner.Now()
-	c.state.lastNow.Set(option.Some[time.Time]{Value: t})
+	c.state.lastNow.Set(option.Some[time.Time]{t})
 	t
 }
 
@@ -303,27 +303,27 @@ type serverTrackedStore {
 
 func Snapshot(st serverTrackedStore) board.State fails board.StoreFailed {
 	let snap = try st.inner.Snapshot()
-	st.state.preSnap.Set(option.Some[board.State]{Value: snap})
+	st.state.preSnap.Set(option.Some[board.State]{snap})
 	snap
 }
 
 func Commit(st serverTrackedStore, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
 	let ticket = writerNewTicket()
-	st.state.ticket.Set(option.Some[writerTicket]{Value: ticket})
+	st.state.ticket.Set(option.Some[writerTicket]{ticket})
 	match st.state.preSnap.Get() {
 	case option.Some[board.State] as sn:
-		st.state.decisionSnap.Set(option.Some[board.State]{Value: sn.Value})
+		st.state.decisionSnap.Set(option.Some[board.State]{sn.Value})
 	case option.None:
 	}
 	match st.state.lastNow.Get() {
 	case option.Some[time.Time] as t:
-		st.state.decisionNow.Set(option.Some[time.Time]{Value: t.Value})
+		st.state.decisionNow.Set(option.Some[time.Time]{t.Value})
 	case option.None:
 	}
 	let out = st.inner.writer.writerCommitTicket(expected, events, ticket)
 	match out {
 	case WriterCommitted as c:
-		st.state.committed.Set(option.Some[[]board.Event]{Value: c.Events})
+		st.state.committed.Set(option.Some[[]board.Event]{c.Events})
 		st.state.ticket.Set(option.None)
 		c.Events
 	case WriterStale as s:
@@ -334,10 +334,10 @@ func Commit(st serverTrackedStore, expected board.Version, events []board.Event)
 		return e.Err
 	case WriterRefused:
 		st.state.ticket.Set(option.None)
-		return board.StoreFailed{Reason: "unexpected refusal on raw commit"}
+		return board.StoreFailed{"unexpected refusal on raw commit"}
 	case WriterClosed as cl:
 		st.state.ticket.Set(option.None)
-		return board.StoreFailed{Reason: cl.Reason}
+		return board.StoreFailed{cl.Reason}
 	}
 }
 
@@ -405,7 +405,7 @@ func dispatchRequest(s Server, req http.Request, store board.Store, clock time.C
 		}
 		return httpmcp.Dispatch(opts, req, func(_ http.Request) httpmcp.Resolved {
 			let tools = with context { board.Api: handler } { boardmcp.Tools() }
-			httpmcp.Use{Server: mcp.Server{Name: "board", Version: "0.1.0", Tools: tools}}
+			httpmcp.Use{mcp.Server{Name: "board", Version: "0.1.0", Tools: tools}}
 		})
 	}
 	rpc.Answer(req, "/rpc", func(tag string, payload string) string fails rpc.Failed {
@@ -439,7 +439,7 @@ func serverReplayCommitted(s Server, req http.Request, state serverTrackState, e
 			http.JSON(500, "{\"_tag\":\"InternalError\",\"reason\":\"answered_twice\"}")
 		}
 	}
-	state.response.Set(option.Some[http.Response]{Value: resp})
+	state.response.Set(option.Some[http.Response]{resp})
 }
 
 // serverOnExit runs masked on every exit of a tracked request: it aborts work
@@ -510,7 +510,7 @@ func HandleHTTP(s Server, req http.Request) http.Response needs time.Scheduler {
 				http.JSON(500, "{\"_tag\":\"InternalError\",\"reason\":\"answered_twice\"}")
 			}
 		}
-		state.response.Set(option.Some[http.Response]{Value: resp})
+		state.response.Set(option.Some[http.Response]{resp})
 		resp
 	}) catch {
 	case process.OverSteps:
@@ -585,7 +585,7 @@ func Serve(
 ) fails ServeError needs time.Scheduler | time.Clock {
 	let checked = ValidateBindAddr(s.cfg.Addr) catch {
 	case BindRefused as e:
-		return ServeBindRefused{Err: e}
+		return ServeBindRefused{e}
 	}
 	let addr = s.identity.Admit(checked) catch {
 	case identity.ListenerRefused as e:
@@ -599,11 +599,11 @@ func Serve(
 		awaitUp(s, true)
 		let l = ListenAllowed(netw, addr) catch {
 		case BindRefused as e:
-			return ServeBindRefused{Err: e}
+			return ServeBindRefused{e}
 		case net.ListenFailed as e:
 			return ServeListenFailed{Addr: e.Addr, Reason: e.Reason}
 		case net.Denied as e:
-			return ServeBindRefused{Err: BindRefused{Addr: e.Addr, Reason: "network denied address"}}
+			return ServeBindRefused{BindRefused{Addr: e.Addr, Reason: "network denied address"}}
 		}
 		s.boundAddr.Set(l.Addr())
 		let nextGen = sync.Modify(s.httpGen, func(n int) (int, int) { (n + 1, n + 1) })
@@ -615,7 +615,7 @@ func Serve(
 			HandleHTTP(s, req)
 		}) catch {
 		case http.InvalidLimits:
-			return ServeInvalidLimits{Reason: "invalid HTTP server limits"}
+			return ServeInvalidLimits{"invalid HTTP server limits"}
 		}
 	}
 
@@ -629,7 +629,7 @@ func Serve(
 		}
 		supervise.Supervise(WorkerPolicy(s.cfg), workers) catch {
 		case supervise.GaveUp as g:
-			return ServeGaveUp{Err: g}
+			return ServeGaveUp{g}
 		case ServeBindRefused as e:
 			return e
 		case ServeListenFailed as e:
@@ -663,7 +663,7 @@ func Serve(
 
 	supervise.Supervise(SupervisionPolicy(s.cfg), members) catch {
 	case supervise.GaveUp as g:
-		return ServeGaveUp{Err: g}
+		return ServeGaveUp{g}
 	case ServeBindRefused as e:
 		return e
 	case ServeListenFailed as e:

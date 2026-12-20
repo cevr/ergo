@@ -35,7 +35,7 @@ func runGit(dir string, args []string, extraEnv Map[string, string], stdin strin
 	}
 	let res = try exec.Runner.Run(cmd)
 	if res.Status != 0 {
-		return oracle.Mismatch{Reason: "git failed: " + res.Stderr}
+		return oracle.Mismatch{"git failed: " + res.Stderr}
 	}
 	res.Stdout
 }
@@ -66,7 +66,7 @@ func verifyRepoWireV2(base string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 	try oracle.Check(caps.Caps.Get("fetch") != option.None, "missing fetch capability")
 	match caps.ObjectFormat {
 	case option.None:
-		return oracle.Mismatch{Reason: "missing object-format capability"}
+		return oracle.Mismatch{"missing object-format capability"}
 	case option.Some[string] as f:
 		try oracle.Check(f.Value == label, "object-format capability mismatch")
 	}
@@ -89,7 +89,7 @@ func verifyRepoWireV2(base string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 	let mut sawTag = false
 	for e in entries {
 		if e.Name == "HEAD" {
-			sawHead = oid.Equal(e.OID, headId) && e.SymrefTarget == option.Some[string]{Value: "refs/heads/main"}
+			sawHead = oid.Equal(e.OID, headId) && e.SymrefTarget == option.Some[string]{"refs/heads/main"}
 		} else if e.Name == "refs/heads/main" {
 			sawMain = oid.Equal(e.OID, headId)
 		} else if e.Name == "refs/tags/v1" {
@@ -242,7 +242,7 @@ test PktLineValidationAndSidebandErrors {
 		big = big.Append(byte('z'))
 	}
 	let mut sawEncodeTooLarge = false
-	let _ = EncodePkt(Data{Payload: big}) catch {
+	let _ = EncodePkt(Data{big}) catch {
 	case PacketTooLarge:
 		sawEncodeTooLarge = true
 		[]byte{}
@@ -250,7 +250,7 @@ test PktLineValidationAndSidebandErrors {
 	assert sawEncodeTooLarge
 
 	let mut sawEmptyBand = false
-	let _ = DemuxSideband([]Packet{Data{Payload: []byte{}}}) catch {
+	let _ = DemuxSideband([]Packet{Data{[]byte{}}}) catch {
 	case InvalidSidebandChannel:
 		sawEmptyBand = true
 		SidebandResult{PackData: []byte{}, Progress: []string{}}
@@ -260,7 +260,7 @@ test PktLineValidationAndSidebandErrors {
 	assert sawEmptyBand
 
 	let mut sawUnknownBand = false
-	let _ = DemuxSideband([]Packet{Data{Payload: []byte{byte(4), byte('a')}}}) catch {
+	let _ = DemuxSideband([]Packet{Data{[]byte{byte(4), byte('a')}}}) catch {
 	case InvalidSidebandChannel as c:
 		sawUnknownBand = c.Channel == byte(4)
 		SidebandResult{PackData: []byte{}, Progress: []string{}}
@@ -271,9 +271,9 @@ test PktLineValidationAndSidebandErrors {
 
 	let mut sawBand3 = false
 	let _ = DemuxSideband([]Packet{
-		try EncodeSidebandFrame(BandPack{Data: "PACK".Bytes()}),
-		try EncodeSidebandFrame(BandProgress{Message: "counting\n"}),
-		try EncodeSidebandFrame(BandError{Message: "want not valid\n"}),
+		try EncodeSidebandFrame(BandPack{"PACK".Bytes()}),
+		try EncodeSidebandFrame(BandProgress{"counting\n"}),
+		try EncodeSidebandFrame(BandError{"want not valid\n"}),
 	}) catch {
 	case RemoteError as r:
 		sawBand3 = r.Message == "want not valid"
@@ -294,7 +294,7 @@ test PktLineValidationAndSidebandErrors {
 		DataLine(oid.Hex(sampleId) + " refs/heads/main"),
 		Delim,
 		DataLine("packfile"),
-		try EncodeSidebandFrame(BandProgress{Message: "sending\n"}),
+		try EncodeSidebandFrame(BandProgress{"sending\n"}),
 	}
 	for pc in packChunks {
 		multiPkts = multiPkts.Append(pc)

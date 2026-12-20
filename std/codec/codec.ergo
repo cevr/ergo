@@ -140,7 +140,7 @@ type Event = BoolEvent | IntEvent | UintEvent | FloatEvent | StringEvent | Begin
 // MissingFieldFails: an object with no keys decodes as no record with
 // fields: the decode fails WireMissingField.
 law MissingFieldFails() {
-	let empty = []Event{BeginObjectEvent{N: 0}, EndObjectEvent}
+	let empty = []Event{BeginObjectEvent{0}, EndObjectEvent}
 	let _ = Decode[up](NewReplay(empty)) catch {
 	case WireMissingField:
 		return true
@@ -158,7 +158,7 @@ law UnknownTagFails(name string) {
 	if name == "down" {
 		return true
 	}
-	let evs = []Event{BeginObjectEvent{N: 0}, TagEvent{Name: name}, EndObjectEvent}
+	let evs = []Event{BeginObjectEvent{0}, TagEvent{name}, EndObjectEvent}
 	let _ = Decode[state](NewReplay(evs)) catch {
 	case WireUnknownTag:
 		return true
@@ -172,7 +172,7 @@ law UnknownTagFails(name string) {
 type Events { log sync.Ref[[]Event] } implements Writer
 
 // NewEvents is an Events with no event yet.
-func NewEvents() Events { Events{log: sync.NewRef[[]Event]([]Event{})} }
+func NewEvents() Events { Events{sync.NewRef[[]Event]([]Event{})} }
 
 // BasicReplay: a basic value at the top, not inside a record, is one event,
 // and decode[T] of a basic T reads it back: every kind (string, bool, a
@@ -216,7 +216,7 @@ law GenericReplay(vs []state) {
 	case _:
 		return false
 	}
-	let want option.Option[state] = if vs.Len() > 0 { option.Some{Value: vs[0]} } else { option.None }
+	let want option.Option[state] = if vs.Len() > 0 { option.Some{vs[0]} } else { option.None }
 	back == vs && first == want
 }
 
@@ -225,7 +225,7 @@ law GenericReplay(vs []state) {
 func many[T wire](vs []T) ([]T, option.Option[T]) fails wired[option.Option[T]] needs wired[T] {
 	let e = NewEvents()
 	Encode(vs, e)
-	let first option.Option[T] = if vs.Len() > 0 { option.Some{Value: vs[0]} } else { option.None }
+	let first option.Option[T] = if vs.Len() > 0 { option.Some{vs[0]} } else { option.None }
 	Encode(first, e)
 	let r = NewReplay(Recorded(e))
 	(try Decode[[]T](r), try Decode[option.Option[T]](r))
@@ -254,18 +254,18 @@ func record(e Events, ev Event) { e.log.Update(func(xs []Event) []Event { xs.App
 
 // The Writer's operations.
 func Null(e Events)                  { record(e, NullEvent) }
-func Number(e Events, text string)   { record(e, NumberEvent{Text: text}) }
-func Bool(e Events, b bool)          { record(e, BoolEvent{V: b}) }
-func Int(e Events, n int64)          { record(e, IntEvent{V: n}) }
-func Uint(e Events, n uint64)        { record(e, UintEvent{V: n}) }
-func Float(e Events, f float64)      { record(e, FloatEvent{V: f}) }
-func String(e Events, s string)      { record(e, StringEvent{V: s}) }
-func StringBytes(e Events, b []byte) { record(e, StringEvent{V: utf8.String(b)}) }
-func BeginList(e Events, n int)      { record(e, BeginListEvent{N: n}) }
+func Number(e Events, text string)   { record(e, NumberEvent{text}) }
+func Bool(e Events, b bool)          { record(e, BoolEvent{b}) }
+func Int(e Events, n int64)          { record(e, IntEvent{n}) }
+func Uint(e Events, n uint64)        { record(e, UintEvent{n}) }
+func Float(e Events, f float64)      { record(e, FloatEvent{f}) }
+func String(e Events, s string)      { record(e, StringEvent{s}) }
+func StringBytes(e Events, b []byte) { record(e, StringEvent{utf8.String(b)}) }
+func BeginList(e Events, n int)      { record(e, BeginListEvent{n}) }
 func EndList(e Events)               { record(e, EndListEvent) }
-func BeginObject(e Events, n int)    { record(e, BeginObjectEvent{N: n}) }
-func Tag(e Events, name string)      { record(e, TagEvent{Name: name}) }
-func Key(e Events, k string)         { record(e, KeyEvent{K: k}) }
+func BeginObject(e Events, n int)    { record(e, BeginObjectEvent{n}) }
+func Tag(e Events, name string)      { record(e, TagEvent{name}) }
+func Key(e Events, k string)         { record(e, KeyEvent{k}) }
 func EndObject(e Events)             { record(e, EndObjectEvent) }
 
 // StringBytesRecordsString: StringBytes records the String event of the
@@ -479,7 +479,7 @@ extern go append func appendText(into []byte, s string) []byte
 // StringBytesReplaysString: a Replay's StringBytes adds the string event's
 // bytes to into (GX12).
 law StringBytesReplaysString(s string, pre []byte) {
-	let got = NewReplay([]Event{StringEvent{V: s}}).StringBytes(pre) catch {
+	let got = NewReplay([]Event{StringEvent{s}}).StringBytes(pre) catch {
 	case _:
 		return false
 	}

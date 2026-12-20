@@ -66,7 +66,7 @@ func Rotate(s Store, old session.Digest, new session.Digest, now time.Time) sess
 
 // Revoke ends the session under d.
 func Revoke(s Store, d session.Digest) bool fails session.Failed {
-	match apply(s, session.RevokeOp{Digest: d}) {
+	match apply(s, session.RevokeOp{d}) {
 	case session.Ended as e:
 		e.Held
 	case _:
@@ -135,7 +135,7 @@ law StartChecksValid() {
 				return false
 			}
 			let now = time.Clock.Now()
-			let want = session.Valid{Record: session.Record{Subject: subject, Revision: 0, Created: now, Renewed: now}}
+			let want = session.Valid{session.Record{Subject: subject, Revision: 0, Created: now, Renewed: now}}
 			let checked = session.Check(s, t) catch {
 			case session.Failed:
 				return false

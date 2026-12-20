@@ -26,9 +26,9 @@ func Ops(seed int, count int) []Op {
 		case 0, 1:
 			ops = ops.Append(PutOp{Key: key, Value: i})
 		case 2:
-			ops = ops.Append(GetOp{Key: key})
+			ops = ops.Append(GetOp{key})
 		case _:
-			ops = ops.Append(RemoveOp{Key: key})
+			ops = ops.Append(RemoveOp{key})
 		}
 	}
 	ops
@@ -38,11 +38,11 @@ func Ops(seed int, count int) []Op {
 func Apply(c mut Cache[int, int], op Op) Outcome {
 	match op {
 	case PutOp as p:
-		Stored{Evicted: c.Put(p.Key, p.Value)}
+		Stored{c.Put(p.Key, p.Value)}
 	case GetOp as g:
-		Got{Value: c.Get(g.Key)}
+		Got{c.Get(g.Key)}
 	case RemoveOp as r:
-		Removed{Was: c.Remove(r.Key)}
+		Removed{c.Remove(r.Key)}
 	}
 }
 
@@ -63,7 +63,7 @@ func Step(m Model, op Op) (Model, Outcome) {
 		if rest.Len() < m.entries.Len() {
 			evicted = option.None
 		}
-		(Model{..m, entries: out}, Stored{Evicted: evicted})
+		(Model{..m, entries: out}, Stored{evicted})
 	case GetOp as g:
 		let mut found option.Option[int] = option.None
 		for e in m.entries {
@@ -77,13 +77,13 @@ func Step(m Model, op Op) (Model, Outcome) {
 			for e in m.without(g.Key) {
 				out = out.Append(e)
 			}
-			(Model{..m, entries: out}, Got{Value: found})
+			(Model{..m, entries: out}, Got{found})
 		case option.None:
-			(m, Got{Value: found})
+			(m, Got{found})
 		}
 	case RemoveOp as r:
 		let rest = m.without(r.Key)
-		(Model{..m, entries: rest}, Removed{Was: rest.Len() < m.entries.Len()})
+		(Model{..m, entries: rest}, Removed{rest.Len() < m.entries.Len()})
 	}
 }
 

@@ -26,7 +26,7 @@ func List(m Memory) []string fails ServiceFailed { m.boxes.Get() }
 // fails, as instabox refuses a second box of one name.
 func Create(m Memory, name string, snapshot string, secrets []string) fails ServiceFailed {
 	if slices.Contains(m.boxes.Get(), name) {
-		return ServiceFailed{Reason: "a box is named " + name + " already"}
+		return ServiceFailed{"a box is named " + name + " already"}
 	}
 	if !slices.Contains(m.records.Get(), name) {
 		m.unrecorded.Update(func(v int) int { v + 1 })
@@ -38,7 +38,7 @@ func Create(m Memory, name string, snapshot string, secrets []string) fails Serv
 // Remove lets the box name go; a name m does not hold fails.
 func Remove(m Memory, name string) fails ServiceFailed {
 	if !slices.Contains(m.boxes.Get(), name) {
-		return ServiceFailed{Reason: "no box is named " + name}
+		return ServiceFailed{"no box is named " + name}
 	}
 	m.boxes.Update(func(bs []string) []string {
 		let mut out = []string{}

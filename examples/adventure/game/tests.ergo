@@ -9,7 +9,7 @@ import strings
 // game ended.
 func session(script string) (string, Ending) {
 	let out = io.NewRecorder()
-	with context { io.Stdin: io.Input{Text: script}, io.Console: out } {
+	with context { io.Stdin: io.Input{script}, io.Console: out } {
 		let e = Run()
 		(out.Text(), e)
 	}
@@ -17,7 +17,7 @@ func session(script string) (string, Ending) {
 
 test FullPlaythroughWins {
 	let text, e = session("n\ne\ntake lamp\nd\ntake key\nu\nw\nw\nup\nlook\n")
-	assert e == Won{Moves: 7}
+	assert e == Won{7}
 	assert strings.HasSuffix(text, "== tower ==\nThe foot of the tower. A stair winds up.\nExits: east, up.\nYou stand on the roof. You won in 7 moves.\n")
 	assert !strings.Contains(text, "== roof ==")
 }
@@ -41,13 +41,13 @@ test FailuresAreToldAndChangeNothing {
 }
 
 test AdvanceUsesNarrowTransition {
-	let start = Exploring{G: New(world.Castle())}
-	let t Transition = try Advance(start, Said{Line: "look"})
-	assert t == Stayed{Next: start}
+	let start = Exploring{New(world.Castle())}
+	let t Transition = try Advance(start, Said{"look"})
+	assert t == Stayed{start}
 	assert Say(start, "look", t) == Describe(GameOf(start))
-	let ask Transition = try Advance(start, Said{Line: "quit"})
-	assert ask == Entered{Next: Asking{G: GameOf(start)}}
+	let ask Transition = try Advance(start, Said{"quit"})
+	assert ask == Entered{Asking{GameOf(start)}}
 	assert Say(start, "quit", ask) == []string{"Really quit? (y/n)"}
 	let end Transition = try Advance(start, Ended)
-	assert end == Finished{Output: Stopped{Moves: 0, At: "gate"}}
+	assert end == Finished{Stopped{Moves: 0, At: "gate"}}
 }

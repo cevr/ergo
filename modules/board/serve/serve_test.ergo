@@ -113,7 +113,7 @@ func mcpWaitBody(id string, query string) string {
 type workerBoom { Reason string }
 
 func crashWorker(reason string) defects {
-	die workerBoom{Reason: reason}
+	die workerBoom{reason}
 }
 
 type raceHookStore {
@@ -228,7 +228,7 @@ test TestWaitHubScanRegisterRace {
 			isMatchText(ev, "match")
 		}, option.None) catch {
 		case board.StoreFailed:
-			WaitStopped{Cursor: 0}
+			WaitStopped{0}
 		}
 		let gotRaceMatch = match raceRes {
 		case WaitEvent as we:
@@ -433,7 +433,7 @@ law StepBudgetStopsRunawayRequest() {
 				http.Field{Name: "Accept", Value: "application/json"},
 				loginHeader("alice@example.com"),
 			},
-			Body: http.Buffered{Text: mcpPostBody("s1", "dev", "bounded")},
+			Body: http.Buffered{mcpPostBody("s1", "dev", "bounded")},
 		}
 		let respTight = HandleHTTP(srvTight, req)
 		let srvNormal = Server{..srvTight, cfg: DefaultConfig("127.0.0.1:0")}
@@ -828,9 +828,9 @@ func RunServeConformanceScenario(trace TraceRecorder) string {
 		let waitStep = task.Go() {
 			WaitFor(h, store, "waitlog", 0, -1ns, func(_ board.State, ev board.Event) bool {
 				isMatchText(ev, "hit")
-			}, option.Some[TraceRecorder]{Value: trace}) catch {
+			}, option.Some[TraceRecorder]{trace}) catch {
 			case board.StoreFailed:
-				WaitStopped{Cursor: 0}
+				WaitStopped{0}
 			}
 		}
 		AwaitEventLogLines(trace, beforeWaitLen+2)
@@ -876,9 +876,9 @@ func RunServeConformanceScenario(trace TraceRecorder) string {
 
 		let toRes = WaitFor(h, store, "waitlog", hitCursor, 0ns, func(_ board.State, ev board.Event) bool {
 			isMatchText(ev, "hit")
-		}, option.Some[TraceRecorder]{Value: trace}) catch {
+		}, option.Some[TraceRecorder]{trace}) catch {
 		case board.StoreFailed:
-			WaitStopped{Cursor: 0}
+			WaitStopped{0}
 		}
 		let toOK = match toRes {
 		case WaitTimeout as wt:
@@ -1043,9 +1043,9 @@ law TestServeAgreesWithModel(before int, during int) {
 		let waiter = task.Go() {
 			WaitFor(hub, store, board.DefaultBoard, 0, 5s, func(_ board.State, ev board.Event) bool {
 				isMatchText(ev, "needle")
-			}, option.Some[TraceRecorder]{Value: trace}) catch {
+			}, option.Some[TraceRecorder]{trace}) catch {
 			case board.StoreFailed:
-				WaitStopped{Cursor: -1}
+				WaitStopped{-1}
 			}
 		}
 		AwaitEventLogLines(trace, 2)
@@ -1110,9 +1110,9 @@ law TestWaitHubExploreNothingMissedNothingTwice(waiters int, others int) {
 		let mut parked = []task.Task[int]{}
 		for _ in 0..n {
 			let w = task.Go() {
-				let c = match WaitFor(hub, store, board.DefaultBoard, 0, 5s, needle, option.Some[TraceRecorder]{Value: trace}) catch {
+				let c = match WaitFor(hub, store, board.DefaultBoard, 0, 5s, needle, option.Some[TraceRecorder]{trace}) catch {
 				case board.StoreFailed:
-					WaitStopped{Cursor: -1}
+					WaitStopped{-1}
 				} {
 				case WaitEvent as e:
 					e.Cursor
@@ -1145,7 +1145,7 @@ law TestWaitHubExploreNothingMissedNothingTwice(waiters int, others int) {
 		}
 		let again = WaitFor(hub, store, board.DefaultBoard, head, 0ns, needle, option.None) catch {
 		case board.StoreFailed:
-			WaitStopped{Cursor: -1}
+			WaitStopped{-1}
 		}
 		match again {
 		case WaitTimeout as t:

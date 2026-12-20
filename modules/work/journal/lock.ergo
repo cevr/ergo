@@ -34,11 +34,11 @@ func Hold(l Lock, key string) bool fails work.Unkept {
 	let file = LockFile(l.home, key)
 	let taken = l.host.LockFile(file, wait) catch {
 	case fs.NotFound:
-		return work.Unkept{Reason: "\(file): its folder is not there; run work init"}
+		return work.Unkept{"\(file): its folder is not there; run work init"}
 	case fs.Denied:
-		return work.Unkept{Reason: "\(file): permission denied"}
+		return work.Unkept{"\(file): permission denied"}
 	case fs.Failed as f:
-		return work.Unkept{Reason: "\(file): \(f.Reason)"}
+		return work.Unkept{"\(file): \(f.Reason)"}
 	}
 	match taken {
 	case option.Some[fs.FileLock] as k:

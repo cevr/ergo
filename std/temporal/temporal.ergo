@@ -82,7 +82,7 @@ func Now[S](p own func(s S) bool) Formula[S] { NowFormula[S]{Label: "now", P: p}
 func Named[S](label string, p own func(s S) bool) Formula[S] { NowFormula[S]{Label: label, P: p} }
 
 // Not builds the logical negation of f.
-func Not[S](f Formula[S]) Formula[S] { NotFormula[S]{Inner: f} }
+func Not[S](f Formula[S]) Formula[S] { NotFormula[S]{f} }
 
 // And builds the conjunction of left and right.
 func And[S](left Formula[S], right Formula[S]) Formula[S] { AndFormula[S]{Left: left, Right: right} }
@@ -94,21 +94,21 @@ func Or[S](left Formula[S], right Formula[S]) Formula[S] { OrFormula[S]{Left: le
 func Implies[S](when Formula[S], then Formula[S]) Formula[S] { ImpliesFormula[S]{When: when, Then: then} }
 
 // Next builds a strong next-step obligation for f.
-func Next[S](f Formula[S]) Formula[S] { NextFormula[S]{Inner: f} }
+func Next[S](f Formula[S]) Formula[S] { NextFormula[S]{f} }
 
 // Always builds an unbounded invariance formula requiring f at every step.
 func Always[S](f Formula[S]) Formula[S] { AlwaysFormula[S]{Inner: f, Within: option.None} }
 
 // AlwaysWithin builds a bounded invariance formula requiring f at every step
 // whose timestamp satisfies time.Sub(at, origin) <= d from when it starts.
-func AlwaysWithin[S](f Formula[S], d duration) Formula[S] { AlwaysFormula[S]{Inner: f, Within: option.Some[duration]{Value: d}} }
+func AlwaysWithin[S](f Formula[S], d duration) Formula[S] { AlwaysFormula[S]{Inner: f, Within: option.Some[duration]{d}} }
 
 // Eventually builds an unbounded liveness formula requiring f at some step.
 func Eventually[S](f Formula[S]) Formula[S] { EventuallyFormula[S]{Inner: f, Within: option.None} }
 
 // EventuallyWithin builds a bounded liveness formula requiring f at some step
 // whose timestamp satisfies time.Sub(at, origin) <= d from when it starts.
-func EventuallyWithin[S](f Formula[S], d duration) Formula[S] { EventuallyFormula[S]{Inner: f, Within: option.Some[duration]{Value: d}} }
+func EventuallyWithin[S](f Formula[S], d duration) Formula[S] { EventuallyFormula[S]{Inner: f, Within: option.Some[duration]{d}} }
 
 // Then builds a state-capturing formula that reads the current state s and
 // immediately evaluates read(s) at that same step.
@@ -401,7 +401,7 @@ func stepNode[S](n node[S], s S, at time.Time, step int) node[S] {
 				nHolds{step: step, at: at}
 			} else {
 				let cur = stepNode[S](compile[S](al.body), s, at, step)
-				let rest = nAlways[S]{body: al.body, within: al.within, origin: option.Some[time.Time]{Value: org}, label: al.label}
+				let rest = nAlways[S]{body: al.body, within: al.within, origin: option.Some[time.Time]{org}, label: al.label}
 				combineAnd[S](cur, rest)
 			}
 		case option.None:
@@ -421,7 +421,7 @@ func stepNode[S](n node[S], s S, at time.Time, step int) node[S] {
 				nViolated{step: step, at: at, why: Trail{Label: ev.label, Detail: "deadline passed without satisfaction", Children: []Trail{}}}
 			} else {
 				let cur = stepNode[S](compile[S](ev.body), s, at, step)
-				let rest = nEventually[S]{body: ev.body, within: ev.within, origin: option.Some[time.Time]{Value: org}, label: ev.label}
+				let rest = nEventually[S]{body: ev.body, within: ev.within, origin: option.Some[time.Time]{org}, label: ev.label}
 				combineOr[S](cur, rest)
 			}
 		case option.None:
@@ -454,7 +454,7 @@ func combineAndVerdict(a Verdict, b Verdict) Verdict {
 		case Holds:
 			return ao
 		case Open as bo:
-			return Open{Pending: appendPending(ao.Pending, bo.Pending)}
+			return Open{appendPending(ao.Pending, bo.Pending)}
 		}
 	}
 }
@@ -481,7 +481,7 @@ func combineOrVerdict(a Verdict, b Verdict) Verdict {
 		case Violated:
 			return ao
 		case Open as bo:
-			return Open{Pending: appendPending(ao.Pending, bo.Pending)}
+			return Open{appendPending(ao.Pending, bo.Pending)}
 		}
 	}
 }
@@ -497,7 +497,7 @@ func stopNode[S](n node[S], end End, lastStep int, lastAt time.Time) Verdict {
 		case Idle:
 			Violated{Step: lastStep, At: lastAt, Why: Trail{Label: nf.label, Detail: "no state observed", Children: []Trail{}}}
 		case Cut:
-			Open{Pending: []string{nf.label}}
+			Open{[]string{nf.label}}
 		}
 	case nNot as nf:
 		match stopNode[S](nf.inner, end, lastStep, lastAt) {
@@ -517,35 +517,35 @@ func stopNode[S](n node[S], end End, lastStep int, lastAt time.Time) Verdict {
 		case Idle:
 			Violated{Step: lastStep, At: lastAt, Why: Trail{Label: nx.label, Detail: "no state observed for next", Children: []Trail{}}}
 		case Cut:
-			Open{Pending: []string{nx.label}}
+			Open{[]string{nx.label}}
 		}
 	case nNeedStep as ns:
 		match end {
 		case Idle:
 			Violated{Step: lastStep, At: lastAt, Why: Trail{Label: ns.label, Detail: "trace ended before next state", Children: []Trail{}}}
 		case Cut:
-			Open{Pending: []string{ns.label}}
+			Open{[]string{ns.label}}
 		}
 	case nAlways as al:
 		match end {
 		case Idle:
 			Holds
 		case Cut:
-			Open{Pending: []string{al.label}}
+			Open{[]string{al.label}}
 		}
 	case nEventually as ev:
 		match end {
 		case Idle:
 			Violated{Step: lastStep, At: lastAt, Why: Trail{Label: ev.label, Detail: "never satisfied before idle end", Children: []Trail{}}}
 		case Cut:
-			Open{Pending: []string{ev.label}}
+			Open{[]string{ev.label}}
 		}
 	case nThen as th:
 		match end {
 		case Idle:
 			Violated{Step: lastStep, At: lastAt, Why: Trail{Label: th.label, Detail: "no state observed for then", Children: []Trail{}}}
 		case Cut:
-			Open{Pending: []string{th.label}}
+			Open{[]string{th.label}}
 		}
 	}
 }

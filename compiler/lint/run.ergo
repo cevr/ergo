@@ -26,7 +26,7 @@ func stampFinding(rule string, sev uint8, base Finding) Finding {
 
 func runCommentRules(conf Configuration, p syntax.Parsed, fi FileIndex, rel string, out mut []Finding) {
 	match RuleIndex("no-comments") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let sev = conf.Severities[idx]
 		if sev != SeverityOff {
 			let mut tmp = []Finding{}
@@ -38,7 +38,7 @@ func runCommentRules(conf Configuration, p syntax.Parsed, fi FileIndex, rel stri
 	case option.None:
 	}
 	match RuleIndex("narration-comment") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let sev = conf.Severities[idx]
 		if sev != SeverityOff {
 			let mut tmp = []Finding{}
@@ -50,7 +50,7 @@ func runCommentRules(conf Configuration, p syntax.Parsed, fi FileIndex, rel stri
 	case option.None:
 	}
 	match RuleIndex("commented-code") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let sev = conf.Severities[idx]
 		if sev != SeverityOff {
 			let mut tmp = []Finding{}
@@ -72,13 +72,13 @@ func runComplexityRules(conf Configuration, p syntax.Parsed, b Bindings, fi File
 	}
 	for f in measured {
 		match RuleIndex(f.Rule) {
-		case option.Some{Value: idx}:
+		case option.Some{idx}:
 			*out = (*out).Append(stampFinding(f.Rule, conf.Severities[idx], f))
 		case option.None:
 		}
 	}
 	match RuleIndex("halstead-difficulty") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let sev = conf.Severities[idx]
 		if sev != SeverityOff {
 			let maxVal = match conf.Options[idx] {
@@ -99,7 +99,7 @@ func runComplexityRules(conf Configuration, p syntax.Parsed, b Bindings, fi File
 
 func runStringlyErrorRules(conf Configuration, p syntax.Parsed, fi FileIndex, rel string, out mut []Finding) {
 	match RuleIndex("stringly-error-branch") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let sev = conf.Severities[idx]
 		if sev != SeverityOff {
 			CheckStringlyErrorBranch(p, fi, rel, sev, out)
@@ -111,7 +111,7 @@ func runStringlyErrorRules(conf Configuration, p syntax.Parsed, fi FileIndex, re
 func runFileCaseRules(conf Configuration, inp Input, f FileInput, fi FileIndex, out mut []Finding) {
 	if conf.FileNameCaseActive {
 		match RuleIndex("file-name-case") {
-		case option.Some{Value: idx}:
+		case option.Some{idx}:
 			let sev = conf.Severities[idx]
 			if sev != SeverityOff {
 				let (msg, _, hit) = CheckFileNameCase(inp.Units, f.Rel, conf.FileNameCaseOpts)
@@ -132,7 +132,7 @@ func runFileCaseRules(conf Configuration, inp Input, f FileInput, fi FileIndex, 
 		}
 	}
 	match RuleIndex("concept-file-names") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let sev = conf.Severities[idx]
 		if sev != SeverityOff {
 			let suffixes = match conf.Options[idx] {
@@ -270,7 +270,7 @@ func applySuppressions(
 ) ([]Finding, []Suppression) {
 	let mut dirs = []ParsedDirective{}
 	let indexes = match g {
-	case option.Some{Value: pg}:
+	case option.Some{pg}:
 		pg.FileIndexes
 	case option.None:
 		[][]FileIndex{}
@@ -301,7 +301,7 @@ func applySuppressions(
 		}
 		let k = "\(f.File)\x00\(f.Line)\x00\(f.Rule)"
 		match dirMap.Get(k) {
-		case option.Some{Value: lst}:
+		case option.Some{lst}:
 			dirMap[k] = lst.Append(fiIdx)
 		case option.None:
 			dirMap[k] = []int{fiIdx}
@@ -337,7 +337,7 @@ func applySuppressions(
 			continue
 		}
 		let rIdx = match RuleIndex(d.Rule) {
-		case option.Some{Value: i}:
+		case option.Some{i}:
 			i
 		case option.None:
 			extra = extra.Append(suppressionFinding(d, "unknown lint rule \(d.Rule)"))
@@ -374,7 +374,7 @@ func applySuppressions(
 		}
 		let k = "\(d.File)\x00\(d.Line + 1)\x00\(d.Rule)"
 		match dirMap.Get(k) {
-		case option.Some{Value: hits}:
+		case option.Some{hits}:
 			for hi in hits {
 				suppressed[hi] = true
 			}
@@ -436,7 +436,7 @@ func RunWithWorkspace(conf Configuration, inp Input, ws Workspace) Result {
 	if !NeedsProgram(conf) {
 		let statuses = computeRuleStatuses(conf, inp, true)
 		let raw = workspaceFindings(conf, inp, ws)
-		let (kept, supps) = applySuppressions(statuses, inp, option.None, raw, wsNamesOf(inp, option.Some[Workspace]{Value: ws}))
+		let (kept, supps) = applySuppressions(statuses, inp, option.None, raw, wsNamesOf(inp, option.Some[Workspace]{ws}))
 		return Result{
 			Checked:        inp.Checked,
 			Complete:       true,
@@ -446,7 +446,7 @@ func RunWithWorkspace(conf Configuration, inp Input, ws Workspace) Result {
 			MetricReadings: []MetricReading{},
 		}
 	}
-	runWith(conf, inp, BuildProgramGraph(inp), option.Some[Workspace]{Value: ws})
+	runWith(conf, inp, BuildProgramGraph(inp), option.Some[Workspace]{ws})
 }
 
 // ReadsOnlyCopies reports that a RunWithWorkspace of conf reads a
@@ -474,7 +474,7 @@ func keepsTreeOf(p syntax.Parsed, src string) bool { p.Failed || strings.Contain
 func wsNamesOf(inp Input, ws option.Option[Workspace]) [][]string {
 	let mut wsNames = slices.Repeat([][]string{[]string{}}, inp.Units.Len())
 	match ws {
-	case option.Some{Value: w}:
+	case option.Some{w}:
 		for p in w.Packages {
 			if p.Unit >= 0 && p.Unit < wsNames.Len() {
 				wsNames[p.Unit] = p.Files
@@ -488,7 +488,7 @@ func wsNamesOf(inp Input, ws option.Option[Workspace]) [][]string {
 func workspaceFindings(conf Configuration, inp Input, w Workspace) []Finding {
 	let mut raw = []Finding{}
 	match RuleIndex("duplicate-func") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckDuplicateFuncs(inp, w, conf.Severities[idx], &raw)
 	case option.None:
 	}
@@ -536,14 +536,14 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 	let statuses = computeRuleStatuses(conf, inp, hasWs)
 	let wsNames = wsNamesOf(inp, ws)
 	let mut raw = match ws {
-	case option.Some{Value: w}:
+	case option.Some{w}:
 		workspaceFindings(conf, inp, w)
 	case option.None:
 		[]Finding{}
 	}
 	let mut readings = []MetricReading{}
 	if !inp.Checked {
-		let (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)
+		let (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{g}, raw, wsNames)
 		return Result{
 			Checked:        false,
 			Complete:       true,
@@ -558,7 +558,7 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 			continue
 		}
 		let unitBindings = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			Bindings{Typed: true, File: 0, U: td.K.U, Ps: td.K.Ps}
 		case option.None:
 			NoBindings()
@@ -583,37 +583,37 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 	}
 	RunGraphLayoutRules(conf, inp, g, &raw)
 	match RuleIndex("duplicate-test") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckDuplicateTests(inp, g, conf.Severities[idx], &raw)
 	case option.None:
 	}
 	match RuleIndex("duplicate-shape") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckDuplicateShape(inp, g, conf.Severities[idx], &raw)
 	case option.None:
 	}
 	match RuleIndex("identical-arms") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckIdenticalArms(inp, g, conf.Severities[idx], &raw)
 	case option.None:
 	}
 	match RuleIndex("prefer-option-combinator") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckPreferOptionCombinator(inp, g, conf.Severities[idx], &raw)
 	case option.None:
 	}
 	match RuleIndex("unbuilt-variant") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckUnbuiltVariant(inp, g, conf.Severities[idx], &raw)
 	case option.None:
 	}
 	match RuleIndex("polling-sleep-in-loop") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckPollingSleepInLoop(inp, g, conf.Severities[idx], &raw)
 	case option.None:
 	}
 	RunSemanticRules(conf, inp, g, &raw)
-	let (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)
+	let (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{g}, raw, wsNames)
 	Result{
 		Checked:        inp.Checked,
 		Complete:       true,
@@ -666,15 +666,15 @@ func ParseChangedLines(diffText string) Map[string, Map[int, bool]] {
 		}
 		if strings.HasPrefix(line, "@@ ") {
 			match strings.Cut(line, "+") {
-			case option.Some{Value: c1}:
+			case option.Some{c1}:
 				let rest = match strings.Cut(c1.After, " ") {
-				case option.Some{Value: c2}:
+				case option.Some{c2}:
 					c2.Before
 				case option.None:
 					c1.After
 				}
 				let numText = match strings.Cut(rest, ",") {
-				case option.Some{Value: c3}:
+				case option.Some{c3}:
 					c3.Before
 				case option.None:
 					rest
@@ -692,7 +692,7 @@ func ParseChangedLines(diffText string) Map[string, Map[int, bool]] {
 		}
 		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
 			let mut m = match out.Get(curFile) {
-			case option.Some{Value: existing}:
+			case option.Some{existing}:
 				existing
 			case option.None:
 				Map[int, bool]{}
@@ -749,7 +749,7 @@ test RunnerProducesSortedFindingsAndAppliesSuppressions {
 	assert ApplyFixes("abc// hi\ndef", []Fix{Fix{Rule: "no-comments", InsertAt: 3, Replace: 5, Text: ""}}) == "abc\ndef"
 	let diff = ParseChangedLines("+++ b/p/a.ergo\n@@ -1,0 +5,2 @@\n+line5\n+line6\n")
 	match diff.Get("p/a.ergo") {
-	case option.Some{Value: lm}:
+	case option.Some{lm}:
 		assert lm.Get(5) != option.None && lm.Get(6) != option.None
 	case option.None:
 		assert false

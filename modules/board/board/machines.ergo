@@ -274,7 +274,7 @@ func accessInitial() AccessWorld {
 	let (s1, _, _) = askApplyDecide(s0, CreateChannel{Caller: accessAdminCaller(), Board: DefaultBoard, Path: "priv", Private: true}, 101)
 	let memberGrant = Grant{
 		ID:         "",
-		Principals: []PrincipalMatch{MatchEmail{Email: "member@example.com"}},
+		Principals: []PrincipalMatch{MatchEmail{"member@example.com"}},
 		Rules:      []GrantRule{GrantRule{Pattern: "priv", Effect: Allows{[]Permission{PermRead, PermPost}}}},
 		CreatedBy:  "",
 		CreatedAt:  0,
@@ -306,7 +306,7 @@ func accessStep(s AccessWorld, act AccessAct) machines.Decision[AccessWorld, str
 		}
 		let denyGrant = Grant{
 			ID:         "g5",
-			Principals: []PrincipalMatch{MatchEmail{Email: "member@example.com"}},
+			Principals: []PrincipalMatch{MatchEmail{"member@example.com"}},
 			Rules:      []GrantRule{GrantRule{Pattern: "priv", Effect: Denies}},
 			CreatedBy:  "google:admin",
 			CreatedAt:  102,
@@ -325,7 +325,7 @@ func accessStep(s AccessWorld, act AccessAct) machines.Decision[AccessWorld, str
 		}
 		let allowGrant = Grant{
 			ID:         "g5",
-			Principals: []PrincipalMatch{MatchEmail{Email: "member@example.com"}},
+			Principals: []PrincipalMatch{MatchEmail{"member@example.com"}},
 			Rules:      []GrantRule{GrantRule{Pattern: "priv", Effect: Allows{[]Permission{PermRead, PermPost}}}},
 			CreatedBy:  "google:admin",
 			CreatedAt:  102,

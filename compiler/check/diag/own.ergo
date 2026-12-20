@@ -739,7 +739,7 @@ func bracketKeys(p syntax.Parsed, l dense.ID[syntax.Node]) []bool {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 			case syntax.Field as fd:
 				let key = match dense.Unpack(fd.Type) {
-				case option.Some{Value: c}:
+				case option.Some{c}:
 					syntax.KindOf(p.Tree, c) == syntax.KIdent && (syntax.NodeText(p, c) == "comparable" || syntax.NodeText(p, c) == "ordered")
 				case option.None:
 					false

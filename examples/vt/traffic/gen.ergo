@@ -9,7 +9,7 @@ import strings
 type Rand { s uint64 }
 
 // New is the stream of seed.
-func New(seed int) Rand { Rand{s: bits.Unsigned64(int64(seed))} }
+func New(seed int) Rand { Rand{bits.Unsigned64(int64(seed))} }
 
 // next is the next 64 bits of r.
 func next(r mut Rand) uint64 {

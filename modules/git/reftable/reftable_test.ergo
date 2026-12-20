@@ -44,13 +44,13 @@ let onOracleWithHost = context needs os.TestAmbient {
 	fs.Writes:     fs.NewTestHost(),
 	os.Process:    os.NewTestHost(),
 	locks.LockOps: locks.NewFSLockOps(fs.NewTestHost()),
-	hostBox:       realHostBox{h: fs.NewTestHost()},
+	hostBox:       realHostBox{fs.NewTestHost()},
 }
 
 func runGit(dir string, args []string, pathEnv Map[string, string], epoch int64) string fails oracle.Mismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
 	let r = try exec.Runner.Run(oracle.GitCommand(dir, args, pathEnv, epoch))
 	if r.Status != 0 {
-		return oracle.Mismatch{Reason: "git " + strings.Join(args, " ") + " failed: " + r.Stderr}
+		return oracle.Mismatch{"git " + strings.Join(args, " ") + " failed: " + r.Stderr}
 	}
 	r.Stdout
 }
@@ -75,7 +75,7 @@ func exerciseFormatAgainstCGit(rootDir string, fmtName string, fmt oid.Format, p
 	let c2Hex = strings.TrimSpace(try runGit(repoDir, []string{"rev-parse", "HEAD"}, pathEnv, oracle.StepEpoch(5)))
 	let c2 = fmt.ParseHex(c2Hex) catch {
 	case oid.BadHex, oid.WrongLength:
-		return CorruptRecord{Detail: "bad c2 hex"}
+		return CorruptRecord{"bad c2 hex"}
 	}
 	let _ = try runGit(repoDir, []string{"checkout", "-q", "main"}, pathEnv, oracle.StepEpoch(6))
 	let _ = try runGit(repoDir, []string{"branch", "-D", "feat"}, pathEnv, oracle.StepEpoch(7))
@@ -101,7 +101,7 @@ func exerciseFormatAgainstCGit(rootDir string, fmtName string, fmt oid.Format, p
 	match featLookup {
 	case option.None:
 	case option.Some[RefRecord]:
-		return oracle.Mismatch{Reason: "deleted branch refs/heads/feat still visible"}
+		return oracle.Mismatch{"deleted branch refs/heads/feat still visible"}
 	}
 
 	let tagRes = try ResolveRef(tables, "refs/tags/v1.0")
@@ -110,7 +110,7 @@ func exerciseFormatAgainstCGit(rootDir string, fmtName string, fmt oid.Format, p
 	case option.Some[oid.OID] as p:
 		try oracle.Check(p.Value.Hex() == c1Hex, "peeled tag OID mismatch")
 	case option.None:
-		return oracle.Mismatch{Reason: "missing peeled OID on annotated tag"}
+		return oracle.Mismatch{"missing peeled OID on annotated tag"}
 	}
 
 	let showRefOut = strings.TrimSpace(try runGit(repoDir, []string{"show-ref", "--dereference"}, pathEnv, oracle.StepEpoch(8)))
@@ -156,7 +156,7 @@ func exerciseFormatAgainstCGit(rootDir string, fmtName string, fmt oid.Format, p
 			}
 			try oracle.Check(p.Peeled.Hex() == wantPeeled, "peeled target mismatch for "+r.Name)
 		case RefDelete, RefSymref:
-			return oracle.Mismatch{Reason: "unexpected ref value kind for " + r.Name}
+			return oracle.Mismatch{"unexpected ref value kind for " + r.Name}
 		}
 	}
 	try oracle.Check(liveNonHead == gitDirect.Len(), "live ref count mismatch vs git show-ref")
@@ -170,7 +170,7 @@ func exerciseFormatAgainstCGit(rootDir string, fmtName string, fmt oid.Format, p
 		case LogUpdate as u:
 			try oracle.Check(u.NewOID.Hex() == strings.TrimSpace(gitLogLines[i]), "HEAD reflog OID mismatch")
 		case LogDelete:
-			return oracle.Mismatch{Reason: "unexpected LogDelete in live HEAD logs"}
+			return oracle.Mismatch{"unexpected LogDelete in live HEAD logs"}
 		}
 	}
 
@@ -182,14 +182,14 @@ func exerciseFormatAgainstCGit(rootDir string, fmtName string, fmt oid.Format, p
 	for r in reparsed.Refs {
 		match r.Value {
 		case RefDelete:
-			return oracle.Mismatch{Reason: "tombstone remained after dropDeletions compaction"}
+			return oracle.Mismatch{"tombstone remained after dropDeletions compaction"}
 		case RefDirect, RefPeeled, RefSymref:
 		}
 	}
 
 	let (addedName, _) = try AppendTable(gitDir, fmt, []RefRecord{
-		RefRecord{Name: "refs/heads/ergo", UpdateIndex: uint64(0), Value: RefDirect{OID: c2}},
-		RefRecord{Name: "refs/heads/keep", UpdateIndex: uint64(0), Value: RefDirect{OID: c2}},
+		RefRecord{Name: "refs/heads/ergo", UpdateIndex: uint64(0), Value: RefDirect{c2}},
+		RefRecord{Name: "refs/heads/keep", UpdateIndex: uint64(0), Value: RefDirect{c2}},
 		RefRecord{Name: "refs/heads/oldbranch", UpdateIndex: uint64(0), Value: RefDelete},
 	}, []LogRecord{
 		LogRecord{
@@ -279,12 +279,12 @@ test ReftableValidationVarintStackAndCompaction {
 	let h1 = Header{Version: 1, BlockSize: 4096, MinUpdateIndex: uint64(1), MaxUpdateIndex: uint64(1), Format: oid.Sha1}
 	let h2 = Header{Version: 1, BlockSize: 4096, MinUpdateIndex: uint64(2), MaxUpdateIndex: uint64(2), Format: oid.Sha1}
 	let raw1 = try h1.WriteTable([]RefRecord{
-		RefRecord{Name: "refs/heads/a", UpdateIndex: uint64(1), Value: RefDirect{OID: id1}},
-		RefRecord{Name: "refs/heads/b", UpdateIndex: uint64(1), Value: RefDirect{OID: id1}},
+		RefRecord{Name: "refs/heads/a", UpdateIndex: uint64(1), Value: RefDirect{id1}},
+		RefRecord{Name: "refs/heads/b", UpdateIndex: uint64(1), Value: RefDirect{id1}},
 	}, []LogRecord{})
 	let raw2 = try h2.WriteTable([]RefRecord{
 		RefRecord{Name: "refs/heads/a", UpdateIndex: uint64(2), Value: RefDelete},
-		RefRecord{Name: "refs/heads/b", UpdateIndex: uint64(2), Value: RefDirect{OID: id2}},
+		RefRecord{Name: "refs/heads/b", UpdateIndex: uint64(2), Value: RefDirect{id2}},
 	}, []LogRecord{})
 
 	let t1 = try ReadTable(raw1)
@@ -352,8 +352,8 @@ test ReftableValidationVarintStackAndCompaction {
 	assert gotTrunc
 
 	let cycRaw = try h1.WriteTable([]RefRecord{
-		RefRecord{Name: "refs/heads/x", UpdateIndex: uint64(1), Value: RefSymref{Target: "refs/heads/y"}},
-		RefRecord{Name: "refs/heads/y", UpdateIndex: uint64(1), Value: RefSymref{Target: "refs/heads/x"}},
+		RefRecord{Name: "refs/heads/x", UpdateIndex: uint64(1), Value: RefSymref{"refs/heads/y"}},
+		RefRecord{Name: "refs/heads/y", UpdateIndex: uint64(1), Value: RefSymref{"refs/heads/x"}},
 	}, []LogRecord{})
 	let cycTbl = try ReadTable(cycRaw)
 	let mut gotCycle = false

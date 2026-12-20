@@ -200,7 +200,7 @@ type Answer = Granted{Lease Lease} | Refused{Owner string, Until time.Time} | Go
 // Lock is the lease of one name as a machine: Leases keeps one Lock state
 // per name and runs Step under the name's lock.
 type Lock machine[Slot, Ask] {
-	initial: Free{Last: 0},
+	initial: Free{0},
 	step:    Step,
 }
 
@@ -212,7 +212,7 @@ func Live(s Slot, now time.Time) Slot {
 		if now.Before(t.Until) {
 			return s
 		}
-		Free{Last: t.Token}
+		Free{t.Token}
 	case Free:
 		s
 	}
@@ -227,7 +227,7 @@ func Step(s Slot, a Ask) machines.Decision[Slot, Answer] {
 		match Live(s, k.Now) {
 		case Free as f:
 			let next = f.Last + 1
-			machines.Emit[Slot, Answer]{Next: Taken{Owner: k.Owner, Token: next, Until: k.Until}, Output: Granted{Lease: Lease{Name: k.Name, Owner: k.Owner, Token: next, Until: k.Until}}}
+			machines.Emit[Slot, Answer]{Next: Taken{Owner: k.Owner, Token: next, Until: k.Until}, Output: Granted{Lease{Name: k.Name, Owner: k.Owner, Token: next, Until: k.Until}}}
 		case Taken as t:
 			machines.Tell[Slot, Answer]{Next: t, Output: Refused{Owner: t.Owner, Until: t.Until}}
 		}
@@ -238,7 +238,7 @@ func Step(s Slot, a Ask) machines.Decision[Slot, Answer] {
 				return machines.Tell[Slot, Answer]{Next: t, Output: Gone}
 			}
 			let l = Lease{Name: e.Lease.Name, Owner: t.Owner, Token: t.Token, Until: e.Until}
-			machines.Tell[Slot, Answer]{Next: Taken{Owner: t.Owner, Token: t.Token, Until: e.Until}, Output: Granted{Lease: l}}
+			machines.Tell[Slot, Answer]{Next: Taken{Owner: t.Owner, Token: t.Token, Until: e.Until}, Output: Granted{l}}
 		case Free as f:
 			machines.Tell[Slot, Answer]{Next: f, Output: Gone}
 		}
@@ -248,7 +248,7 @@ func Step(s Slot, a Ask) machines.Decision[Slot, Answer] {
 			if t.Token != g.Lease.Token {
 				return machines.Tell[Slot, Answer]{Next: t, Output: Gone}
 			}
-			machines.Emit[Slot, Answer]{Next: Free{Last: t.Token}, Output: Freed}
+			machines.Emit[Slot, Answer]{Next: Free{t.Token}, Output: Freed}
 		case Free as f:
 			machines.Tell[Slot, Answer]{Next: f, Output: Gone}
 		}

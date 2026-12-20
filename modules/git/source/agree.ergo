@@ -1,3 +1,8 @@
+import github.com/cevr/ergo/modules/git/tree
+import strings
+import strings
+import strings
+import github.com/cevr/ergo/modules/git/tree
 import math
 import option
 import github.com/cevr/ergo/modules/git/oid
@@ -143,7 +148,7 @@ func agreementSetAnswer(p Source, s agreementSet, ids []ChangeID) string fails E
 	let expected option.Option[ChangeID] = if s.Expected < 0 {
 		option.None
 	} else {
-		option.Some{Value: ids[s.Expected]}
+		option.Some{ids[s.Expected]}
 	}
 	let mut answer = "set ok"
 	p.Set(s.Name, to, expected) catch {
@@ -168,7 +173,7 @@ func planned(c plannedChange, blobs []oid.OID) FileChange {
 	case plannedPut as p:
 		Put{Path: p.Path, Blob: blobs[p.Blob], Mode: p.Mode}
 	case plannedDelete as d:
-		Delete{Path: d.Path}
+		Delete{d.Path}
 	}
 }
 
@@ -252,7 +257,7 @@ func agreementPlan(codes []int) []agreementStep {
 	let steps = if codes.Len() == 0 { []int{1} } else { codes }
 	let mut plan = []agreementStep{}
 	for k in 0..4 {
-		plan = plan.Append(agreementPut{Data: "content \(k)\n".Bytes()})
+		plan = plan.Append(agreementPut{"content \(k)\n".Bytes()})
 	}
 	let mut tips = []int{}
 	let mut count = 0
@@ -291,7 +296,7 @@ func agreementPlan(codes []int) []agreementStep {
 			}
 			if free {
 				if (r/7)%4 == 0 {
-					changes = changes.Append(plannedDelete{Path: path})
+					changes = changes.Append(plannedDelete{path})
 				} else {
 					changes = changes.Append(plannedPut{Path: path, Blob: (r / 28) % 4, Mode: lawMode(r / 112)})
 				}
@@ -307,8 +312,8 @@ func agreementPlan(codes []int) []agreementStep {
 	}
 	let n = if count > 6 { 6 } else { count }
 	for i in 0..n {
-		plan = plan.Append(agreementGet{ID: i})
-		plan = plan.Append(agreementRoot{ID: i})
+		plan = plan.Append(agreementGet{i})
+		plan = plan.Append(agreementRoot{i})
 		for j in 0..n {
 			plan = plan.Append(agreementDiff{From: i, To: j})
 			plan = plan.Append(agreementMergeBase{A: i, B: j})
@@ -319,13 +324,76 @@ func agreementPlan(codes []int) []agreementStep {
 		plan = plan.Append(agreementSet{Name: "refs/heads/lane-a", To: 0, Expected: -1})
 		plan = plan.Append(agreementSet{Name: "refs/heads/lane-a", To: 1, Expected: 0})
 		plan = plan.Append(agreementSet{Name: "refs/heads/lane-a", To: 0, Expected: -1})
-		plan = plan.Append(agreementRead{Name: "refs/heads/lane-a"})
+		plan = plan.Append(agreementRead{"refs/heads/lane-a"})
 	}
 	plan = plan.Append(agreementSet{Name: "refs/heads/main", To: 0, Expected: -1})
-	plan = plan.Append(agreementRead{Name: "refs/heads/main"})
+	plan = plan.Append(agreementRead{"refs/heads/main"})
 	if count > 0 {
 		plan = plan.Append(agreementWant{Blob: 0, Root: count - 1, MaxBytes: 1 << 30})
-		plan = plan.Append(agreementReads{Blob: 0})
+		plan = plan.Append(agreementReads{0})
 	}
 	plan
+}
+
+func PathOf(c FileChange) string {
+	match c {
+	case Put as p:
+		p.Path
+	case Delete as d:
+		d.Path
+	}
+}
+
+func CheckPath(path string) fails Invalid {
+	if path == "" || strings.HasPrefix(path, "/") || strings.HasSuffix(path, "/") {
+		return Invalid{"path \(path) is not a relative file path"}
+	}
+	for part in strings.Split(path, "/") {
+		tree.ValidateEntryName(part) catch {
+		case tree.InvalidEntryName as e:
+			return Invalid{"path \(path): " + e.Reason}
+		}
+	}
+}
+
+func CheckIdentity(who Identity) fails Invalid {
+	for text in []string{who.Name, who.Email} {
+		if strings.IndexAny(text, "<>\n") >= 0 {
+			return Invalid{"identity \(text) holds <, > or a line break"}
+		}
+	}
+	let zone = who.Zone.Bytes()
+	if zone.Len() != 5 || (zone[0] != byte('+') && zone[0] != byte('-')) {
+		return Invalid{"zone \(who.Zone) is not +hhmm"}
+	}
+	for i in 1..5 {
+		if zone[i] < byte('0') || zone[i] > byte('9') {
+			return Invalid{"zone \(who.Zone) is not +hhmm"}
+		}
+	}
+}
+
+func CheckName(name string) fails InvalidName {
+	if name == "" || strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, ".lock") {
+		return InvalidName{Name: name, Why: "a ref name neither starts nor ends with / and ends neither with . nor .lock"}
+	}
+	if strings.Contains(name, "..") || strings.Contains(name, "//") || strings.Contains(name, "@{") || strings.IndexAny(name, " ~^:?*[\\\t\n") >= 0 {
+		return InvalidName{Name: name, Why: "a ref name holds no .., //, @{, space, control or ~^:?*[\\"}
+	}
+}
+
+func TreeMode(m Mode) tree.Mode {
+	match m {
+	case Regular:
+		tree.ModeRegular
+	case Executable:
+		tree.ModeExecutable
+	case Symlink:
+		tree.ModeSymlink
+	}
+}
+
+func CheckMeta(meta Meta) fails Invalid {
+	try CheckIdentity(meta.Author)
+	try CheckIdentity(meta.Committer)
 }

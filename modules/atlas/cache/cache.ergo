@@ -464,7 +464,7 @@ func bodyLines(text string) []string {
 // the budget, whole lines only, in the full text's order, one marker that
 // names the dropped count and the cursor.
 func budgetHolds(rows []Row, cursor LogSeq, b int, full string) bool {
-	let text = Derive(rows, cursor, Budget{Bytes: b})
+	let text = Derive(rows, cursor, Budget{b})
 	if text.Len() > b { return false }
 	let fl = contentLines(full)
 	let tl = contentLines(text)
@@ -502,7 +502,7 @@ law CacheIsDerivedNeverCopied(seed int, previous string) {
 	let events = lawEvents(x)
 	let thread = lawThread(x)
 	let cursor = 7
-	let budget = Budget{Bytes: 1 << 20}
+	let budget = Budget{1 << 20}
 	let fromLog = Derive(RowsAt(through(events, cursor), thread, cursor), cursor, budget)
 	let afterHandoff = Derive(RowsAt(events, thread, cursor), cursor, budget)
 	let earlier = Derive(RowsAt(through(events, 4), thread, 4), 4, budget)
@@ -515,7 +515,7 @@ law CacheIsDerivedNeverCopied(seed int, previous string) {
 law DeriveIsDeterministic(seed int) {
 	let x = lawSeed(seed)
 	let rows = RowsAt(lawEvents(x), lawThread(x), 14)
-	let budget = Budget{Bytes: 4096}
+	let budget = Budget{4096}
 	let one = Derive(rows, 14, budget)
 	let reversed = Derive(reversedRows(rows), 14, budget)
 	let doubled = Derive(rows.Concat(reversedRows(rows)), 14, budget)
@@ -532,7 +532,7 @@ law EveryLineCitesALiveEvent(seed int) {
 	let future = Row{Scope: ScopeHost, ScopeID: "host-\(x)", Key: "future", Value: "future-\(x)", CitedSeq: cursor + 1, Kind: RowFact}
 	let zero = Row{Scope: ScopeHost, ScopeID: "host-\(x)", Key: "zero", Value: "zero-\(x)", CitedSeq: 0, Kind: RowFact}
 	let rows = RowsAt(events, lawThread(x), cursor).Append(future).Append(zero)
-	let text = Derive(rows, cursor, Budget{Bytes: 1 << 20})
+	let text = Derive(rows, cursor, Budget{1 << 20})
 	let lines = contentLines(text)
 	let mut ok = !strings.Contains(text, "future-\(x)") && !strings.Contains(text, "zero-\(x)") && lines.Len() > 0
 	for line in lines {
@@ -550,7 +550,7 @@ law NoSupersededLine(seed int) {
 	let x = lawSeed(seed)
 	let events = lawEvents(x)
 	let cursor = 9
-	let text = Derive(RowsAt(events, lawThread(x), cursor), cursor, Budget{Bytes: 1 << 20})
+	let text = Derive(RowsAt(events, lawThread(x), cursor), cursor, Budget{1 << 20})
 		!strings.Contains(text, "stale-\(x)") &&
 		!strings.Contains(text, "temp-\(x % 2)") &&
 		!strings.Contains(text, "old-\(x)") &&
@@ -567,7 +567,7 @@ law WithinBudget(seed int) {
 		Row{Scope: ScopeSession, ScopeID: "sess-\(x)", Key: "session", Value: "sess", CitedSeq: 14, Kind: RowFact},
 	}
 	let rows = RowsAt(lawEvents(x), lawThread(x), 14).Concat(extra)
-	let full = Derive(rows, 14, Budget{Bytes: 1 << 20})
+	let full = Derive(rows, 14, Budget{1 << 20})
 	let whole = full.Len()
 	let budgets = []int{0, (whole * (x % 4)) / 5, whole / 3, whole - 1, whole, whole + 1}
 	let mut ok = whole > 0 && orderedText(full)
@@ -582,12 +582,12 @@ law WithinBudget(seed int) {
 law LargerBudgetKeepsTheSmaller(seed int) {
 	let x = lawSeed(seed)
 	let rows = RowsAt(lawEvents(x), lawThread(x), 14)
-	let whole = Derive(rows, 14, Budget{Bytes: 1 << 20}).Len()
-	let bigLines = bodyLines(Derive(rows, 14, Budget{Bytes: whole}))
+	let whole = Derive(rows, 14, Budget{1 << 20}).Len()
+	let bigLines = bodyLines(Derive(rows, 14, Budget{whole}))
 	let budgets = []int{whole / 2, (whole * 2) / 3, (whole * 3) / 4, whole - 1, whole}
 	let mut ok = bigLines.Len() > 1
 	for b in budgets {
-		let smallLines = bodyLines(Derive(rows, 14, Budget{Bytes: b}))
+		let smallLines = bodyLines(Derive(rows, 14, Budget{b}))
 		if smallLines.Len() > bigLines.Len() { ok = false }
 		let mut i = 0
 		for i < smallLines.Len() {
@@ -603,7 +603,7 @@ law LargerBudgetKeepsTheSmaller(seed int) {
 law LiveFactsSayReRead(seed int) {
 	let x = lawSeed(seed)
 	let rows = RowsAt(lawEvents(x), lawThread(x), 14)
-	let text = Derive(rows, 14, Budget{Bytes: 1 << 20})
+	let text = Derive(rows, 14, Budget{1 << 20})
 	let mut ok = !strings.Contains(text, "watch-\(x)") && strings.Contains(text, "re-read from the log")
 	let mut live = 0
 	for r in rows {
@@ -627,7 +627,7 @@ law OpenQuestionsCarryTheirAge(seed int) {
 	let mut ok = true
 	for d in offsets {
 		let cursor = asked + d
-		let text = Derive(RowsAt(events, lawThread(x), cursor), cursor, Budget{Bytes: 1 << 20})
+		let text = Derive(RowsAt(events, lawThread(x), cursor), cursor, Budget{1 << 20})
 		let line = questionLine(text, "q-\(x % 4)")
 		if !strings.Contains(line, "asked at seq "+strconv.Itoa(asked)) { ok = false }
 		if !strings.Contains(line, ", age "+strconv.Itoa(d)) { ok = false }

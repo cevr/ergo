@@ -129,7 +129,7 @@ func livePath(all []Workspace, path string) option.Option[Workspace] {
 		case Creating | Active | Landing | Landed | Abandoned:
 		}
 		if w.Path == path {
-			return option.Some[Workspace]{Value: w}
+			return option.Some[Workspace]{w}
 		}
 	}
 	option.None

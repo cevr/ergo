@@ -149,7 +149,7 @@ func sequence(r Stream) bool {
 
 func newStream(src io.Source, maxBytes int, maxDepth int, seq bool) Stream {
 	let depth = if maxDepth > 0 { maxDepth } else { 10000 }
-	Stream{st: sync.NewRef[scan](scan{
+	Stream{sync.NewRef[scan](scan{
 		buf:      "",
 		i:        0,
 		mark:     -1,
@@ -171,7 +171,7 @@ func newStream(src io.Source, maxBytes int, maxDepth int, seq bool) Stream {
 			badAt:    0,
 			badWhy:   "",
 			failed:   false,
-			failure:  io.ReadFailed{Reason: ""},
+			failure:  io.ReadFailed{""},
 			peak:     0,
 		},
 		bad:     false,

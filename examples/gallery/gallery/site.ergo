@@ -27,12 +27,12 @@ type Shown = NoPainting{} | LoadingPainting{ID int} | ReadyPainting{ID int}
 // StayRefetchesOnlyOnIdChange: on a painting, loaded or loading, a
 // navigation to a painting loads it exactly when its id is another.
 law StayRefetchesOnlyOnIdChange(a int where 1 <= a && a <= 9, b int where 1 <= b && b <= 9, loaded bool) {
-	let shown Shown = if loaded { ReadyPainting{ID: a} } else { LoadingPainting{ID: a} }
-	let s = Site{..Blank, Route: option.Some[Route]{Value: Painting{ID: a}}, Painting: shown}
-	let d = Step(s, Arrived{URL: "/gallery/\(b)"})
-	let asked = has(Commands(s, d), LoadPainting{ID: b})
+	let shown Shown = if loaded { ReadyPainting{a} } else { LoadingPainting{a} }
+	let s = Site{..Blank, Route: option.Some[Route]{Painting{a}}, Painting: shown}
+	let d = Step(s, Arrived{"/gallery/\(b)"})
+	let asked = has(Commands(s, d), LoadPainting{b})
 	let after = After(s, d).Painting
-	let want Shown = if a != b { LoadingPainting{ID: b} } else { shown }
+	let want Shown = if a != b { LoadingPainting{b} } else { shown }
 	asked == (a != b) && after == want
 }
 
@@ -91,11 +91,11 @@ law CatalogueLoadsOncePerVisit(ops []int) {
 		let next = routeOf(op/4, 1+op%7)
 		let entering = next == Gallery && !onGallery
 		let want = entering && !flying
-		let got = catalogLoads(Commands(s, Step(s, Arrived{URL: Print(next)})))
+		let got = catalogLoads(Commands(s, Step(s, Arrived{Print(next)})))
 		if got != (if want { 1 } else { 0 }) {
 			return false
 		}
-		s = After(s, Step(s, Arrived{URL: Print(next)}))
+		s = After(s, Step(s, Arrived{Print(next)}))
 		flying = flying || want
 		onGallery = next == Gallery
 	}
@@ -104,7 +104,7 @@ law CatalogueLoadsOncePerVisit(ops []int) {
 
 // Routes are one route of each kind; a painting's id comes from the case.
 func routeOf(k int, id int) Route {
-	let ks = []Route{Home, Gallery, Painting{ID: id}, Studio, NotFound{Path: "/nowhere"}}
+	let ks = []Route{Home, Gallery, Painting{id}, Studio, NotFound{"/nowhere"}}
 	ks[((k%ks.Len())+ks.Len())%ks.Len()]
 }
 
@@ -125,7 +125,7 @@ func catalogLoads(cs []Load) int {
 law LogKeepsTheLastTwenty(n int where 0 <= n && n <= 60) {
 	let mut s = Blank
 	for i in 0..n {
-		s = After(s, Step(s, Arrived{URL: Print(routeOf(i, i))}))
+		s = After(s, Step(s, Arrived{Print(routeOf(i, i))}))
 	}
 	let want = if n < LogSize { n } else { LogSize }
 	if s.Log.Len() != want {
@@ -152,8 +152,8 @@ type Gallerist machine[Site, Signal] {
 // same site (mutant fk9-stale-answer-stays).
 law AStaleAnswerForAnotherIdIsIgnored(a int where 1 <= a && a <= 9, b int where 1 <= b && b <= 9) {
 	let other = if a == b { a%9 + 1 } else { a }
-	let s = Site{..Blank, Route: option.Some[Route]{Value: Painting{ID: b}}, Painting: LoadingPainting{ID: b}}
-	Step(s, PaintingLoaded{ID: other}) == machines.Ignore
+	let s = Site{..Blank, Route: option.Some[Route]{Painting{b}}, Painting: LoadingPainting{b}}
+	Step(s, PaintingLoaded{other}) == machines.Ignore
 }
 
 // Step is the site's transition.
@@ -164,9 +164,9 @@ func Step(s Site, sig Signal) machines.Decision[Site, []Action] {
 	case Clicked as c:
 		match c.Link {
 		case Internal as i:
-			machines.Tell[Site, []Action]{Next: s, Output: []Action{Push{URL: i.URL}}}
+			machines.Tell[Site, []Action]{Next: s, Output: []Action{Push{i.URL}}}
 		case External as e:
-			machines.Tell[Site, []Action]{Next: s, Output: []Action{Leave{Href: e.Href}}}
+			machines.Tell[Site, []Action]{Next: s, Output: []Action{Leave{e.Href}}}
 		}
 	case CatalogLoaded:
 		machines.Stay[Site]{Next: Site{..s, Catalog: Ready}}
@@ -176,14 +176,14 @@ func Step(s Site, sig Signal) machines.Decision[Site, []Action] {
 			if l.ID != p.ID {
 				return machines.Ignore
 			}
-			machines.Stay[Site]{Next: Site{..s, Painting: ReadyPainting{ID: p.ID}}}
+			machines.Stay[Site]{Next: Site{..s, Painting: ReadyPainting{p.ID}}}
 		case NoPainting, ReadyPainting:
 			machines.Ignore
 		}
 	case Dated as d:
 		let mut js = []Job{}
 		for j in s.Jobs {
-			js = js.Append(if j.Seq == d.Seq { Job{..j, Due: option.Some[time.Time]{Value: d.At}} } else { j })
+			js = js.Append(if j.Seq == d.Seq { Job{..j, Due: option.Some[time.Time]{d.At}} } else { j })
 		}
 		machines.Stay[Site]{Next: Site{..s, Jobs: js}}
 	case Answered as a:
@@ -221,7 +221,7 @@ func arrive(s Site, next Route) machines.Decision[Site, []Action] {
 			log = log.Append(l)
 		}
 	}
-	let mut at = Site{..s, Route: option.Some[Route]{Value: next}, Log: log}
+	let mut at = Site{..s, Route: option.Some[Route]{next}, Log: log}
 	let mut out = []Load{}
 	// A cold load comes from no page; as a path the site does not have, it
 	// enters every page of the site.
@@ -229,7 +229,7 @@ func arrive(s Site, next Route) machines.Decision[Site, []Action] {
 	case option.Some[Route] as r:
 		r.Value
 	case option.None:
-		NotFound{Path: ""}
+		NotFound{""}
 	}
 	let mut painting = false
 	match (before, next) {
@@ -255,8 +255,8 @@ func arrive(s Site, next Route) machines.Decision[Site, []Action] {
 	case (Home, Home), (Home, Studio), (Home, NotFound), (Gallery, Home), (Gallery, Studio), (Gallery, NotFound), (Painting, Home), (Painting, Studio), (Painting, NotFound), (Studio, Home), (Studio, NotFound), (NotFound, Home), (NotFound, Studio), (NotFound, NotFound):
 	}
 	if painting {
-		at = Site{..at, Painting: LoadingPainting{ID: paintingID(next)}}
-		out = out.Append(LoadPainting{ID: paintingID(next)})
+		at = Site{..at, Painting: LoadingPainting{paintingID(next)}}
+		out = out.Append(LoadPainting{paintingID(next)})
 	}
 	if out.Len() == 0 {
 		return machines.Enter[Site]{Next: at}
@@ -318,7 +318,7 @@ func Answer(c Load) Signal {
 	case LoadCatalog:
 		CatalogLoaded
 	case LoadPainting as p:
-		PaintingLoaded{ID: p.ID}
+		PaintingLoaded{p.ID}
 	}
 }
 
@@ -343,9 +343,9 @@ func jobs(s Site) option.Option[machines.Work[Signal, time.Clock | time.Schedule
 	if s.Jobs.Len() == 0 && !studio {
 		return option.None
 	}
-	option.Some{machines.Work{Start: func(send entry func(e Signal)) needs time.Clock | time.Scheduler | Drafts {
+	option.Some{machines.Work{func(send entry func(e Signal)) needs time.Clock | time.Scheduler | Drafts {
 		if studio {
-			send(Recalled{Draft: Drafts.Last()})
+			send(Recalled{Drafts.Last()})
 		}
 		let now = time.Clock.Now()
 		let mut dues = []due{}

@@ -49,11 +49,11 @@ law EncodeAgreesWithGo(s string) { encode(s) } == { Encode(s) }
 func decode(s string) string fails Malformed {
 	for i in 0..s.Len() {
 		if Digit(s[i]) < 0 {
-			fail Malformed{Offset: i}
+			fail Malformed{i}
 		}
 	}
 	if s.Len()%2 != 0 {
-		fail Malformed{Offset: s.Len()}
+		fail Malformed{s.Len()}
 	}
 	let mut out = MakeSlice[byte](s.Len() / 2)
 	for i in 0..s.Len()/2 {

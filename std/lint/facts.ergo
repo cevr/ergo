@@ -369,7 +369,7 @@ func Has(s Snapshot, family Family) bool {
 func CallableOf(s Snapshot, identity string) option.Option[Callable] {
 	for c in s.Callables {
 		if c.Identity == identity {
-			return option.Some{Value: c}
+			return option.Some{c}
 		}
 	}
 	option.None
@@ -399,7 +399,7 @@ func TypeNamed(s Snapshot, qualified string) option.Option[TypeDecl] {
 	let identity = TypeIdentity(qualified)
 	for t in s.Types {
 		if t.Identity == identity {
-			return option.Some{Value: t}
+			return option.Some{t}
 		}
 	}
 	option.None

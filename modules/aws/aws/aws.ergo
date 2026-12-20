@@ -28,7 +28,7 @@ type Signer {
 	// the signature over what was built; AWS-CORE states SigV4's
 	// signatures over AWS's test vectors.
 	law SignKeepsTheRequest(method string, path string, query []http.Field, header []http.Field, body string) {
-		let r = http.Request{Method: method, Path: path, RawPath: path, Query: query, Header: header, Body: http.Buffered{Text: body}}
+		let r = http.Request{Method: method, Path: path, RawPath: path, Query: query, Header: header, Body: http.Buffered{body}}
 		let s = Sign(r)
 		s.Method == r.Method && s.Path == r.Path && s.RawPath == r.RawPath && s.Query == r.Query && s.Body == r.Body && s.Header.Len() >= r.Header.Len() && s.Header[0:r.Header.Len()] == r.Header
 	},
@@ -70,7 +70,7 @@ func ErrorOf(status int, body string) ErrorBody fails Malformed {
 	for {
 		let t = p.Next() catch {
 		case xml.Malformed as m:
-			return Malformed{Reason: "an error body that is not XML: \(m.Reason)"}
+			return Malformed{"an error body that is not XML: \(m.Reason)"}
 		}
 		match t {
 		case xml.StartElement as s:
@@ -127,7 +127,7 @@ type DateTime {}
 type EpochSeconds {}
 type Format = HTTPDate | DateTime | EpochSeconds
 
-let httpDate = time.Custom{Text: "Mon, 02 Jan 2006 15:04:05 GMT"}
+let httpDate = time.Custom{"Mon, 02 Jan 2006 15:04:05 GMT"}
 
 // TimeText is t written in f.
 func TimeText(t time.Time, f Format) string {
@@ -155,7 +155,7 @@ func IntIn(h []http.Field, name string) option.Option[int] fails Malformed {
 	case option.Some{v}:
 		let n = strconv.Atoi(v) catch {
 		case strconv.Malformed | strconv.OutOfRange:
-			return Malformed{Reason: "header \(name) is not a number: \(v)"}
+			return Malformed{"header \(name) is not a number: \(v)"}
 		}
 		option.Some{n}
 	case option.None:
@@ -169,7 +169,7 @@ func BoolIn(h []http.Field, name string) option.Option[bool] fails Malformed {
 	case option.Some{v}:
 		let b = strconv.ParseBool(v) catch {
 		case strconv.Malformed:
-			return Malformed{Reason: "header \(name) is not a flag: \(v)"}
+			return Malformed{"header \(name) is not a flag: \(v)"}
 		}
 		option.Some{b}
 	case option.None:
@@ -192,17 +192,17 @@ func timeOf(s string, f Format, what string) time.Time fails Malformed {
 	case HTTPDate:
 		time.Parse(httpDate, s) catch {
 		case time.ParseError:
-			return Malformed{Reason: "\(what) is not an HTTP date: \(s)"}
+			return Malformed{"\(what) is not an HTTP date: \(s)"}
 		}
 	case DateTime:
 		time.Parse(time.RFC3339, s) catch {
 		case time.ParseError:
-			return Malformed{Reason: "\(what) is not a date-time: \(s)"}
+			return Malformed{"\(what) is not a date-time: \(s)"}
 		}
 	case EpochSeconds:
 		let n = strconv.ParseInt(s, 10, 64) catch {
 		case strconv.Malformed | strconv.OutOfRange:
-			return Malformed{Reason: "\(what) is not epoch seconds: \(s)"}
+			return Malformed{"\(what) is not epoch seconds: \(s)"}
 		}
 		time.Unix(n, 0)
 	}

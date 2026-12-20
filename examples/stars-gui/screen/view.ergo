@@ -15,30 +15,30 @@ func View(f mut ui.Frame[Signal], s catalog.State) {
 	ui.Column(f, ui.Plain()) {
 		ui.Row(f, ui.Plain()) {
 			for c in catalog.Columns() {
-				ui.Pressable(f, "sort "+catalog.ColumnName(c), Do{Signal: catalog.SortBy{Column: c}}) {
+				ui.Pressable(f, "sort "+catalog.ColumnName(c), Do{catalog.SortBy{c}}) {
 					ui.Text(f, catalog.ColumnName(c))
 				}
 			}
 		}
 		ui.Row(f, ui.Plain()) {
 			for c in catalog.Columns() {
-				ui.Pressable(f, "edit "+catalog.ColumnName(c), Do{Signal: catalog.Edit{Column: c}}) {
+				ui.Pressable(f, "edit "+catalog.ColumnName(c), Do{catalog.Edit{c}}) {
 					ui.Text(f, "edit")
 				}
 			}
-			ui.Pressable(f, "filter", Do{Signal: catalog.StartFilter}) {
+			ui.Pressable(f, "filter", Do{catalog.StartFilter}) {
 				ui.Text(f, "filter")
 			}
-			ui.Pressable(f, "mark", Do{Signal: catalog.Mark}) {
+			ui.Pressable(f, "mark", Do{catalog.Mark}) {
 				ui.Text(f, "mark")
 			}
-			ui.Pressable(f, "extend", Do{Signal: catalog.Extend}) {
+			ui.Pressable(f, "extend", Do{catalog.Extend}) {
 				ui.Text(f, "extend")
 			}
 		}
 		ui.Text(f, catalog.Status(s))
-		ui.Input(f, Typed(s), "text", func(t string) Signal { Retext{Text: t} })
-		ui.Rows(f, "stars", g.View.Len(), RowHeight, func(i int) ui.Key { ui.IntKey{Value: g.View[i]} }, func(i int) {
+		ui.Input(f, Typed(s), "text", func(t string) Signal { Retext{t} })
+		ui.Rows(f, "stars", g.View.Len(), RowHeight, func(i int) ui.Key { ui.IntKey{g.View[i]} }, func(i int) {
 			ui.Text(f, catalog.RowLine(g, i))
 		})
 	}
@@ -50,23 +50,23 @@ func View(f mut ui.Frame[Signal], s catalog.State) {
 func Keyed(k ui.KeyPress) option.Option[Signal] {
 	match k.Name {
 	case "ArrowDown":
-		option.Some{Value: Do{Signal: catalog.Move{By: 1}}}
+		option.Some{Do{catalog.Move{1}}}
 	case "ArrowUp":
-		option.Some{Value: Do{Signal: catalog.Move{By: -1}}}
+		option.Some{Do{catalog.Move{-1}}}
 	case "PageDown":
-		option.Some{Value: Do{Signal: catalog.Page{Down: true}}}
+		option.Some{Do{catalog.Page{true}}}
 	case "PageUp":
-		option.Some{Value: Do{Signal: catalog.Page{Down: false}}}
+		option.Some{Do{catalog.Page{false}}}
 	case "Home":
-		option.Some{Value: Do{Signal: catalog.Home}}
+		option.Some{Do{catalog.Home}}
 	case "End":
-		option.Some{Value: Do{Signal: catalog.End}}
+		option.Some{Do{catalog.End}}
 	case "Enter":
-		option.Some{Value: Do{Signal: catalog.Commit}}
+		option.Some{Do{catalog.Commit}}
 	case "Escape":
-		option.Some{Value: Do{Signal: catalog.Cancel}}
+		option.Some{Do{catalog.Cancel}}
 	case "Backspace":
-		option.Some{Value: Do{Signal: catalog.Backspace}}
+		option.Some{Do{catalog.Backspace}}
 	case _:
 		option.None
 	}
@@ -81,7 +81,7 @@ law PageKeysPageTheWindow() {
 	match (up, down) {
 	case (option.Some[Signal] as u, option.Some[Signal] as d):
 		match (u.Value, d.Value) {
-		case (Do{Signal: catalog.Page as p}, Do{Signal: catalog.Page as q}):
+		case (Do{catalog.Page as p}, Do{catalog.Page as q}):
 			!p.Down && q.Down
 		case (_, _):
 			false

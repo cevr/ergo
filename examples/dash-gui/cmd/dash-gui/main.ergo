@@ -158,7 +158,7 @@ func run(args []string) fails os.Exit | queue.Closed | tasks.Closed needs io.Std
 			return
 		}
 		let o = playNames(v)
-		with context { feed.Sensors: synth.Bank{Seed: o.seed}, pace.Pacing: pace.NewEvery(pacing(o.pace), o.every) } {
+		with context { feed.Sensors: synth.Bank{o.seed}, pace.Pacing: pace.NewEvery(pacing(o.pace), o.every) } {
 			try script.Play(io.Stdin.Lines(), o.hold)
 		}
 	case "scene":
@@ -172,7 +172,7 @@ func run(args []string) fails os.Exit | queue.Closed | tasks.Closed needs io.Std
 			return os.Exit{Code: 2, Message: "dash-gui: -frames must not be negative\n" + Usage}
 		}
 		let clock = time.NewManual(0)
-		with context { feed.Sensors: synth.Bank{Seed: seedFlag.Get(v)}, time.Scheduler: clock } {
+		with context { feed.Sensors: synth.Bank{seedFlag.Get(v)}, time.Scheduler: clock } {
 			script.Scene(io.Stdin.Lines(), frames, clock) catch {
 			case ui.BadPatch as b:
 				return os.Exit{Code: 1, Message: "dash-gui: the view's patch did not apply: " + b.Why}

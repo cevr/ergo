@@ -36,7 +36,7 @@ law ShortcutsNavigate(k Key, from int) {
 	case GN:
 		"/nested/route/is/very/nested"
 	}
-	Step(a, Pressed{Key: k}) == machines.Emit[App, Go]{Next: a, Output: Go{Path: want}}
+	Step(a, Pressed{k}) == machines.Emit[App, Go]{Next: a, Output: Go{want}}
 }
 
 // Signal is what the program reads: the address changed (a push, a back,
@@ -58,7 +58,7 @@ func Target(k Key) route.Route {
 	case GH:
 		route.Home
 	case GP:
-		route.People{Search: option.None}
+		route.People{option.None}
 	case GF:
 		route.FilesIndex
 	case GN:
@@ -85,7 +85,7 @@ func searchOf(r route.Route) string {
 func Open(path string) App {
 	let r = route.Parse(path)
 	let s = searchOf(r)
-	App{Route: r, Page: Page{Input: s, History: people.Remember([]string{}, s), Results: Loading{Query: s}}}
+	App{Route: r, Page: Page{Input: s, History: people.Remember([]string{}, s), Results: Loading{s}}}
 }
 
 // NavigationSetsTheRoute: a new address sets the route it names. A People
@@ -96,7 +96,7 @@ law NavigationSetsTheRoute(from int, to int, typed string) {
 	let a = App{..a0, Page: Page{..a0.Page, Input: typed}}
 	let path = addressOf(to)
 	let r = route.Parse(path)
-	let d = Step(a, Navigated{Path: path})
+	let d = Step(a, Navigated{path})
 	match r {
 	case route.People as p:
 		let s = match p.Search {
@@ -105,7 +105,7 @@ law NavigationSetsTheRoute(from int, to int, typed string) {
 		case option.None:
 			""
 		}
-		d == machines.Enter[App]{Next: App{Route: r, Page: Page{Input: s, History: people.Remember(a.Page.History, s), Results: Loading{Query: s}}}}
+		d == machines.Enter[App]{Next: App{Route: r, Page: Page{Input: s, History: people.Remember(a.Page.History, s), Results: Loading{s}}}}
 	case route.Home, route.Nested, route.Person, route.FilesIndex, route.Files, route.NotFound:
 		d == machines.Stay[App]{Next: App{..a, Route: r}}
 	}
@@ -119,7 +119,7 @@ func addressOf(k int) string { addresses[((k%addresses.Len())+addresses.Len())%a
 // nothing else: no search and no history.
 law TypingOnlyEdits(from int, text string) {
 	let a = Open(addressOf(from))
-	Step(a, Typed{Text: text}) == machines.Stay[App]{Next: App{..a, Page: Page{..a.Page, Input: text}}}
+	Step(a, Typed{text}) == machines.Stay[App]{Next: App{..a, Page: Page{..a.Page, Input: text}}}
 }
 
 // SearchGoesToItsAddress: Search asks the host for the People address of
@@ -128,10 +128,10 @@ law TypingOnlyEdits(from int, text string) {
 law SearchGoesToItsAddress(from int, text string) {
 	let a0 = Open(addressOf(from))
 	let a = App{..a0, Page: Page{..a0.Page, Input: text}}
-	let search = if text == "" { option.None } else { option.Some[string]{Value: text} }
+	let search = if text == "" { option.None } else { option.Some[string]{text} }
 	match Step(a, Submit) {
 	case machines.Emit[App, Go] as e:
-		e.Next == a && route.Parse(e.Output.Path) == route.People{Search: search}
+		e.Next == a && route.Parse(e.Output.Path) == route.People{search}
 	case machines.Enter[App], machines.Stay[App], machines.Tell[App, Go], machines.Ignore, machines.Reject, machines.Done[Go]:
 		false
 	}
@@ -150,19 +150,19 @@ func Step(a App, sig Signal) machines.Decision[App, Go] {
 		match r {
 		case route.People:
 			let s = searchOf(r)
-			machines.Enter[App]{Next: App{Route: r, Page: Page{Input: s, History: people.Remember(a.Page.History, s), Results: Loading{Query: s}}}}
+			machines.Enter[App]{Next: App{Route: r, Page: Page{Input: s, History: people.Remember(a.Page.History, s), Results: Loading{s}}}}
 		case route.Home, route.Nested, route.Person, route.FilesIndex, route.Files, route.NotFound:
 			machines.Stay[App]{Next: App{..a, Route: r}}
 		}
 	case Followed as l:
-		machines.Emit[App, Go]{Next: a, Output: Go{Path: l.Path}}
+		machines.Emit[App, Go]{Next: a, Output: Go{l.Path}}
 	case Pressed as p:
-		machines.Emit[App, Go]{Next: a, Output: Go{Path: route.Print(Target(p.Key))}}
+		machines.Emit[App, Go]{Next: a, Output: Go{route.Print(Target(p.Key))}}
 	case Typed as t:
 		machines.Stay[App]{Next: App{..a, Page: Page{..a.Page, Input: t.Text}}}
 	case Submit:
-		let search = if a.Page.Input == "" { option.None } else { option.Some[string]{Value: a.Page.Input} }
-		machines.Emit[App, Go]{Next: a, Output: Go{Path: route.Print(route.People{Search: search})}}
+		let search = if a.Page.Input == "" { option.None } else { option.Some[string]{a.Page.Input} }
+		machines.Emit[App, Go]{Next: a, Output: Go{route.Print(route.People{search})}}
 	case Fetched:
 		match a.Page.Results {
 		case Loading as l:
@@ -178,7 +178,7 @@ func Step(a App, sig Signal) machines.Decision[App, Go] {
 func Timer(a App) option.Option[machines.Timeout[Signal]] {
 	match a.Page.Results {
 	case Loading:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: SearchTakes, Signal: Fetched}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: SearchTakes, Signal: Fetched}}
 	case Loaded:
 		option.None
 	}

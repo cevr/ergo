@@ -84,11 +84,11 @@ func Call(r Request) Outcome needs qualify.Qualifier {
 	case QualifyRequest as x:
 		let v = qualify.Qualifier.Qualify(x.Contract, x.Address) catch {
 		case qualify.Unknown as e:
-			return Rejected{Failure: Unknown{E: e}}
+			return Rejected{Unknown{e}}
 		case qualify.Unqualified as e:
-			return Rejected{Failure: Unqualified{E: e}}
+			return Rejected{Unqualified{e}}
 		}
-		Done{Reply: QualifyReply{Value: v}}
+		Done{QualifyReply{v}}
 	}
 }
 
@@ -99,7 +99,7 @@ type Client { opQualify func(string, string) qualify.Report fails qualify.Unknow
 // NewClient is the qualify.Qualifier that invokes inner directly per operation.
 func NewClient(inner qualify.Qualifier) Client {
 	Client{
-		opQualify: func(contract string, address string) qualify.Report fails qualify.Unknown | qualify.Unqualified { try inner.Qualify(contract, address) },
+		func(contract string, address string) qualify.Report fails qualify.Unknown | qualify.Unqualified { try inner.Qualify(contract, address) },
 	}
 }
 
@@ -107,7 +107,7 @@ func NewClient(inner qualify.Qualifier) Client {
 func ClientInForce() Client needs qualify.Qualifier {
 	let held = scope.InForce[qualify.Qualifier]()
 	Client{
-		opQualify: func(contract string, address string) qualify.Report fails qualify.Unknown | qualify.Unqualified { with held { try qualify.Qualifier.Qualify(contract, address) } },
+		func(contract string, address string) qualify.Report fails qualify.Unknown | qualify.Unqualified { with held { try qualify.Qualifier.Qualify(contract, address) } },
 	}
 }
 
@@ -122,7 +122,7 @@ func Qualify(client Client, contract string, address string) qualify.Report fail
 type CheckedClient { send func(r Request) Outcome fails rpc.Transport }
 
 // NewCheckedClient is the CheckedClient that send answers.
-func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send: send} }
+func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send} }
 
 // QualifyChecked sends qualify.Qualifier's Qualify over send and validates its Outcome.
 func QualifyChecked(client CheckedClient, contract string, address string) qualify.Report fails qualify.Unknown | qualify.Unqualified | rpc.Transport {
@@ -165,17 +165,17 @@ type Given { Values Values, Failure Failure, Failing bool }
 // from g. It is always an Outcome r's operation can have.
 func OutcomeOf(r Request, g Given) Outcome {
 	if g.Failing && inRow(OpOf(r), g.Failure) {
-		return Rejected{Failure: g.Failure}
+		return Rejected{g.Failure}
 	}
 	match r {
 	case QualifyRequest:
-		Done{Reply: QualifyReply{Value: g.Values.Qualify}}
+		Done{QualifyReply{g.Values.Qualify}}
 	}
 }
 
 func scripted(g Given, sent sync.Ref[[]Request]) Client {
 	Client{
-		opQualify: func(contract string, address string) qualify.Report fails qualify.Unknown | qualify.Unqualified {
+		func(contract string, address string) qualify.Report fails qualify.Unknown | qualify.Unqualified {
 			sent.Update(func(rs []Request) []Request { rs.Append(QualifyRequest{Contract: contract, Address: address}) })
 			if g.Failing {
 				match g.Failure {
@@ -195,13 +195,13 @@ func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
 	case QualifyRequest as x:
 		let v = QualifyChecked(client, x.Contract, x.Address) catch {
 		case qualify.Unknown as e:
-			return Rejected{Failure: Unknown{E: e}}
+			return Rejected{Unknown{e}}
 		case qualify.Unqualified as e:
-			return Rejected{Failure: Unqualified{E: e}}
+			return Rejected{Unqualified{e}}
 		case rpc.Transport as t:
 			return t
 		}
-		Done{Reply: QualifyReply{Value: v}}
+		Done{QualifyReply{v}}
 	}
 }
 
@@ -236,11 +236,11 @@ law ClientIsCall(r Request, g Given) {
 func tagObject(tag string, v json.Value) json.Value {
 	match v {
 	case json.Object as o:
-		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{tag}}}
 		for m in o.Members {
 			members = members.Append(m)
 		}
-		json.Object{Members: members}
+		json.Object{members}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		v
 	}

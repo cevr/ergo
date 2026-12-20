@@ -50,7 +50,7 @@ func read(args []string) option.Option[Options] fails os.Exit needs io.Stdout {
 		try flag.Exit(err, flag.UsageText(set))
 		return option.None
 	}
-	option.Some[Options]{Value: Options{Seed: Seed.Get(v), Count: Count.Get(v), Width: Width.Get(v), Height: Height.Get(v), Loss: Loss.Get(v), Frames: Frames.Get(v), Keys: Keys.Get(v), Live: Live.Get(v)}}
+	option.Some[Options]{Options{Seed: Seed.Get(v), Count: Count.Get(v), Width: Width.Get(v), Height: Height.Get(v), Loss: Loss.Get(v), Frames: Frames.Get(v), Keys: Keys.Get(v), Live: Live.Get(v)}}
 }
 
 // spawn is the box of o, or the end of the program with the reason.

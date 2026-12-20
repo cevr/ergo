@@ -21,7 +21,7 @@ type Policy { Attempts int, Base duration, Max duration }
 // Attempts times and then given up.
 law RetriesEnd(p Policy) {
 	let q = Small(p)
-	let out, tries = Lived(q, []Result{Transient{Reason: "busy"}}, 1s)
+	let out, tries = Lived(q, []Result{Transient{"busy"}}, 1s)
 	match out {
 	case GaveUp:
 		tries == q.Attempts
@@ -67,7 +67,7 @@ law AFlakyJobSucceeds(p Policy, f int) {
 	let mut results = []Result{}
 	let mut want = 0s
 	for i in 1..k+1 {
-		results = results.Append(Transient{Reason: "busy"})
+		results = results.Append(Transient{"busy"})
 		want = want + 1s + Backoff(q, i)
 	}
 	let out, tries = Lived(q, results.Append(Ok), 1s)
@@ -76,7 +76,7 @@ law AFlakyJobSucceeds(p Policy, f int) {
 
 // FatalIsFinal: a fatal failure is never retried.
 law FatalIsFinal(p Policy) {
-	let out, tries = Lived(Small(p), []Result{Fatal{Reason: "bad"}}, 1s)
+	let out, tries = Lived(Small(p), []Result{Fatal{"bad"}}, 1s)
 	match out {
 	case GaveUp:
 		tries == 1
@@ -145,7 +145,7 @@ law RetryWaitsItsBackoff(p Policy, at int) {
 	let ms = if at < 0 { -(at % 1000) } else { at % 1000 }
 	let end = duration(int64(ms) * int64(1ms))
 	let r = Running{N: 1, Ends: end}
-	match Step(r, Finish{At: end, R: Transient{Reason: "busy"}, P: q}) {
+	match Step(r, Finish{At: end, R: Transient{"busy"}, P: q}) {
 	case machines.Enter[Phase] as e:
 		Step(e.Next, Start{At: end + Backoff(q, 1) - 1ns, Takes: 1s}) == machines.Reject || Backoff(q, 1) == 0s
 	case machines.Done[Outcome]:
@@ -158,10 +158,10 @@ law RetryWaitsItsBackoff(p Policy, at int) {
 // Scripted is the result of try n (from 1) of j's script.
 func Scripted(j Job, n int) Result {
 	if n <= j.Flaky {
-		return Transient{Reason: "try \(n) of \(j.Name) timed out"}
+		return Transient{"try \(n) of \(j.Name) timed out"}
 	}
 	if j.Fatal {
-		return Fatal{Reason: "\(j.Name) is malformed"}
+		return Fatal{"\(j.Name) is malformed"}
 	}
 	Ok
 }

@@ -24,7 +24,7 @@ type Backing {
 	// reads.
 	law ReadsTheLastWrite(key string, line string) {
 		Write(key, line)
-		Read(key) == option.Some[string]{Value: line}
+		Read(key) == option.Some[string]{line}
 	},
 }
 
@@ -40,7 +40,7 @@ func Decode(line string) string fails strconv.Malformed { try strconv.Unquote(li
 type Cache { values sync.Ref[Map[string, string]] }
 
 // NewCache is an empty Cache.
-func NewCache() Cache { Cache{values: sync.NewRef[Map[string, string]](Map[string, string]{})} }
+func NewCache() Cache { Cache{sync.NewRef[Map[string, string]](Map[string, string]{})} }
 
 // Set writes value under key through to the Backing, then keeps the value
 // the Backing's line decodes to.
@@ -66,7 +66,7 @@ func Load(c Cache, key string) option.Option[string] fails strconv.Malformed nee
 	case option.Some[string] as line:
 		let value = try Decode(line.Value)
 		c.values.Update() func(values Map[string, string]) Map[string, string] { values.Put(key, value) }
-		option.Some[string]{Value: value}
+		option.Some[string]{value}
 	case option.None:
 		option.None
 	}
@@ -102,14 +102,14 @@ law SetWritesThroughAndLoadCachesBackingValue(key string, first string, second s
 	let mut ok = true
 	with context { Backing: b } {
 		try Set(c, key, first)
-		ok = ok && Get(c, key) == option.Some[string]{Value: first} && b.lines.Get().Get(key) == option.Some[string]{Value: Encode(first)}
+		ok = ok && Get(c, key) == option.Some[string]{first} && b.lines.Get().Get(key) == option.Some[string]{Encode(first)}
 		try Set(c, otherKey, second)
-		ok = ok && Get(c, otherKey) == option.Some[string]{Value: second} && b.lines.Get().Get(otherKey) == option.Some[string]{Value: Encode(second)}
+		ok = ok && Get(c, otherKey) == option.Some[string]{second} && b.lines.Get().Get(otherKey) == option.Some[string]{Encode(second)}
 		let cold = NewCache()
 		let loaded = try Load(cold, key)
-		ok = ok && loaded == option.Some[string]{Value: first} && b.reads.Get() == 1 && Get(cold, key) == option.Some[string]{Value: first}
+		ok = ok && loaded == option.Some[string]{first} && b.reads.Get() == 1 && Get(cold, key) == option.Some[string]{first}
 		let warm = try Load(cold, key)
-		ok = ok && warm == option.Some[string]{Value: first} && b.reads.Get() == 1
+		ok = ok && warm == option.Some[string]{first} && b.reads.Get() == 1
 		Backing.Write(badKey, "unquoted")
 		let mut malformed = false
 		let absent = Load(cold, badKey) catch {

@@ -66,7 +66,7 @@ func Open(rows []Star, height int) State {
 	let key = SortKey{Column: Name, Descending: false}
 	let h = math.Clamp(height, 1, MaxHeight)
 	let all = Order(rows, "", key)
-	Browsing{G: Grid{Rows: rows, Folds: FoldAll(rows), View: all, Whole: option.Some{Value: all}, Key: key, Filter: "", Top: 0, Cursor: 0, Height: h, Anchor: option.None, Selected: []int{}}}
+	Browsing{Grid{Rows: rows, Folds: FoldAll(rows), View: all, Whole: option.Some{all}, Key: key, Filter: "", Top: 0, Cursor: 0, Height: h, Anchor: option.None, Selected: []int{}}}
 }
 
 // GridOf is the grid of any mode.
@@ -97,25 +97,25 @@ func Step(s State, sig Signal) machines.Decision[State, Refused] fails Refused {
 func browse(g Grid, sig Signal) machines.Decision[State, Refused] {
 	match sig {
 	case Move as m:
-		machines.Stay[State]{Next: Browsing{G: Settle(Grid{..g, Cursor: g.Cursor + m.By})}}
+		machines.Stay[State]{Next: Browsing{Settle(Grid{..g, Cursor: g.Cursor + m.By})}}
 	case Page as p:
 		let by = if p.Down { g.Height } else { -g.Height }
-		machines.Stay[State]{Next: Browsing{G: Settle(Grid{..g, Cursor: g.Cursor + by, Top: g.Top + by})}}
+		machines.Stay[State]{Next: Browsing{Settle(Grid{..g, Cursor: g.Cursor + by, Top: g.Top + by})}}
 	case Home:
-		machines.Stay[State]{Next: Browsing{G: Settle(Grid{..g, Cursor: 0})}}
+		machines.Stay[State]{Next: Browsing{Settle(Grid{..g, Cursor: 0})}}
 	case End:
-		machines.Stay[State]{Next: Browsing{G: Settle(Grid{..g, Cursor: g.View.Len() - 1})}}
+		machines.Stay[State]{Next: Browsing{Settle(Grid{..g, Cursor: g.View.Len() - 1})}}
 	case SortBy as k:
 		let key = if k.Column == g.Key.Column { SortKey{Column: k.Column, Descending: !g.Key.Descending} } else { SortKey{Column: k.Column, Descending: false} }
 		let at = idAt(g)
 		let view = Sorted(g.Rows, g.View, key)
-		machines.Stay[State]{Next: Browsing{G: Settle(Grid{..g, View: view, Whole: kept(g.Filter, view), Key: key, Cursor: follow(view, at, g.Cursor)})}}
+		machines.Stay[State]{Next: Browsing{Settle(Grid{..g, View: view, Whole: kept(g.Filter, view), Key: key, Cursor: follow(view, at, g.Cursor)})}}
 	case StartFilter:
 		machines.Enter[State]{Next: Filtering{G: g, Before: g.Filter}}
 	case Mark:
 		match idAt(g) {
 		case option.Some[int] as id:
-			machines.Stay[State]{Next: Browsing{G: Grid{..g, Anchor: option.Some[int]{Value: id.Value}}}}
+			machines.Stay[State]{Next: Browsing{Grid{..g, Anchor: option.Some[int]{id.Value}}}}
 		case option.None:
 			machines.Reject
 		}
@@ -132,7 +132,7 @@ func browse(g Grid, sig Signal) machines.Decision[State, Refused] {
 			for i in lo..hi+1 {
 				picked = picked.Append(g.View[i])
 			}
-			machines.Stay[State]{Next: Browsing{G: Grid{..g, Selected: slices.Sort(picked)}}}
+			machines.Stay[State]{Next: Browsing{Grid{..g, Selected: slices.Sort(picked)}}}
 		case option.None:
 			machines.Reject
 		}
@@ -144,7 +144,7 @@ func browse(g Grid, sig Signal) machines.Decision[State, Refused] {
 			machines.Reject
 		}
 	case Cancel:
-		machines.Stay[State]{Next: Browsing{G: Grid{..g, Anchor: option.None, Selected: []int{}}}}
+		machines.Stay[State]{Next: Browsing{Grid{..g, Anchor: option.None, Selected: []int{}}}}
 	case Type, Backspace, Commit:
 		machines.Reject
 	}
@@ -165,9 +165,9 @@ func filtering(f Filtering, sig Signal) machines.Decision[State, Refused] {
 		}
 		machines.Stay[State]{Next: Filtering{G: refilter(g, dropLast(g.Filter)), Before: f.Before}}
 	case Commit:
-		machines.Enter[State]{Next: Browsing{G: g}}
+		machines.Enter[State]{Next: Browsing{g}}
 	case Cancel:
-		machines.Enter[State]{Next: Browsing{G: refilter(g, f.Before)}}
+		machines.Enter[State]{Next: Browsing{refilter(g, f.Before)}}
 	case Move, Page, Home, End, SortBy, StartFilter, Mark, Extend, Edit:
 		machines.Reject
 	}
@@ -190,9 +190,9 @@ func editing(e Editing, sig Signal) machines.Decision[State, Refused] fails Refu
 		let mut folds = g.Folds
 		folds[e.Row] = FoldOf(rows[e.Row])
 		let view = Order(rows, g.Filter, g.Key)
-		machines.Enter[State]{Next: Browsing{G: Settle(Grid{..g, Rows: rows, Folds: folds, View: view, Whole: kept(g.Filter, view), Cursor: follow(view, option.Some[int]{Value: e.Row}, g.Cursor)})}}
+		machines.Enter[State]{Next: Browsing{Settle(Grid{..g, Rows: rows, Folds: folds, View: view, Whole: kept(g.Filter, view), Cursor: follow(view, option.Some[int]{e.Row}, g.Cursor)})}}
 	case Cancel:
-		machines.Enter[State]{Next: Browsing{G: g}}
+		machines.Enter[State]{Next: Browsing{g}}
 	case Move, Page, Home, End, SortBy, StartFilter, Mark, Extend, Edit:
 		machines.Reject
 	}
@@ -209,13 +209,13 @@ func refilter(g Grid, filter string) Grid {
 	case option.None:
 		Order(g.Rows, "", g.Key)
 	}
-	Settle(Grid{..g, Filter: filter, View: NarrowFolded(g.Folds, all, filter), Whole: option.Some{Value: all}, Cursor: 0, Top: 0})
+	Settle(Grid{..g, Filter: filter, View: NarrowFolded(g.Folds, all, filter), Whole: option.Some{all}, Cursor: 0, Top: 0})
 }
 
 // kept is the Whole of a view made under filter: the view itself when
 // the filter keeps every star, else none.
 func kept(filter string, view []int) option.Option[[]int] {
-	if filter == "" { option.Some{Value: view} } else { option.None }
+	if filter == "" { option.Some{view} } else { option.None }
 }
 
 // Settle keeps the cursor on a row of the view and the window over the
@@ -250,7 +250,7 @@ func idAt(g Grid) option.Option[int] {
 	if g.View.Len() == 0 {
 		return option.None
 	}
-	option.Some[int]{Value: g.View[g.Cursor]}
+	option.Some[int]{g.View[g.Cursor]}
 }
 
 // follow is the position of id in view, or cursor when id is not there.
@@ -315,7 +315,7 @@ type Table machine[State, Signal] {
 		let g = GridOf(s)
 		match s {
 		case Browsing:
-			let sorted = GridOf(After(s, SortBy{Column: columnOf(n)}))
+			let sorted = GridOf(After(s, SortBy{columnOf(n)}))
 			sorted.Selected == g.Selected && sorted.Anchor == g.Anchor && idAt(sorted) == idAt(g)
 		case Filtering, Editing:
 			true
@@ -344,8 +344,8 @@ type Table machine[State, Signal] {
 	// its star, a sort under a filter, and a filter taken back.
 	law WholeIsOrder(rows []Star, signals []Signal, more string, n int) {
 		let tail = []Signal{
-			Cancel, Cancel, Edit{Column: Name}, Type{Text: "z" + more}, Commit,
-			StartFilter, Type{Text: "a"}, Commit, SortBy{Column: columnOf(n)},
+			Cancel, Cancel, Edit{Name}, Type{"z" + more}, Commit,
+			StartFilter, Type{"a"}, Commit, SortBy{columnOf(n)},
 			StartFilter, Backspace, Cancel,
 		}
 		let mut script = signals
@@ -381,11 +381,11 @@ type Table machine[State, Signal] {
 		}
 		s = After(s, Cancel)
 		s = After(s, StartFilter)
-		s = After(s, Type{Text: "a"})
+		s = After(s, Type{"a"})
 		s = After(s, Commit)
 		let kept = GridOf(s).Filter
 		s = After(s, StartFilter)
-		s = After(s, Type{Text: "b"})
+		s = After(s, Type{"b"})
 		s = After(s, Cancel)
 		GridOf(s).Filter == kept
 	},
@@ -406,19 +406,19 @@ type Table machine[State, Signal] {
 			s = After(s, Backspace)
 		}
 		s = After(s, Commit)
-		s = After(s, SortBy{Column: Distance})
-		s = After(s, SortBy{Column: Name})
+		s = After(s, SortBy{Distance})
+		s = After(s, SortBy{Name})
 		s = After(s, Home)
 		let before = GridOf(s)
 		if before.View.Len() == 0 {
 			return true
 		}
 		let id = before.View[before.Cursor]
-		s = After(s, Edit{Column: Name})
+		s = After(s, Edit{Name})
 		for _ in 0..200 {
 			s = After(s, Backspace)
 		}
-		s = After(s, Type{Text: "\xff\xff"})
+		s = After(s, Type{"\xff\xff"})
 		s = After(s, Commit)
 		let g = GridOf(s)
 		let at = slices.Index(g.View, id)
@@ -450,7 +450,7 @@ type Table machine[State, Signal] {
 		}
 		let anchor = before.View[before.Cursor]
 		s = After(s, Mark)
-		s = After(s, Move{By: 2})
+		s = After(s, Move{2})
 		s = After(s, Extend)
 		let g = GridOf(s)
 		let lo = slices.Index(g.View, anchor)

@@ -337,9 +337,9 @@ func pieces(text string, cuts []int) []string {
 func chunked(ps []string) []Delta {
 	let mut ds = []Delta{CallStart{Index: 0, Id: "c", Name: "n"}}
 	for p in ps {
-		ds = ds.Append(Text{Text: p}).Append(Reasoning{Text: p}).Append(CallArgs{Index: 0, Text: p})
+		ds = ds.Append(Text{p}).Append(Reasoning{p}).Append(CallArgs{Index: 0, Text: p})
 	}
-	ds.Append(CallEnd{Index: 0})
+	ds.Append(CallEnd{0})
 }
 
 // FoldKeepsCallsApart: the argument pieces of two calls, interleaved,
@@ -357,7 +357,7 @@ law FoldKeepsCallsApart(a string, b string, cuts []int) {
 			ds = ds.Append(CallArgs{Index: 7, Text: pa[i]})
 		}
 	}
-	let d = Fold(ds.Append(CallEnd{Index: 3}).Append(CallEnd{Index: 7}))
+	let d = Fold(ds.Append(CallEnd{3}).Append(CallEnd{7}))
 	d.Calls == []Call{Call{Id: "a", Name: "x", Arguments: a}, Call{Id: "b", Name: "y", Arguments: b}} && d.Open.Len() == 0
 }
 
@@ -446,14 +446,14 @@ law AnsweredCallsAreValid(text string, names []string) {
 		calls = calls.Append(Call{Id: "call-\(i)", Name: n, Arguments: "{}"})
 		results = results.Append(Result{CallId: "call-\(i)", Text: n, Failed: false})
 	}
-	let asked = []Message{User{Text: text}, Assistant{Text: text, Calls: calls}}
-	if !Valid(asked.Concat(results).Append(User{Text: text})) {
+	let asked = []Message{User{text}, Assistant{Text: text, Calls: calls}}
+	if !Valid(asked.Concat(results).Append(User{text})) {
 		return false
 	}
 	if names.Len() == 0 {
 		return true
 	}
-	let early = []Message{User{Text: text}, results[0], Assistant{Text: text, Calls: calls}}.Concat(results[1:])
+	let early = []Message{User{text}, results[0], Assistant{Text: text, Calls: calls}}.Concat(results[1:])
 	let missing = asked.Concat(results[1:])
 	let twice = asked.Concat(results).Append(results[0])
 	!Valid(early) && !Valid(missing) && !Valid(twice)

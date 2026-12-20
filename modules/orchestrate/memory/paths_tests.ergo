@@ -46,29 +46,29 @@ func omEnvelope(cmd omCmd, step int) orchestrate.Envelope {
 func omApplyModel(st orchestrate.State, seq int, cmd omCmd, step int) (orchestrate.State, int, omReply) {
 	let evts = orchestrate.Decide(st, omEnvelope(cmd, step)) catch {
 	case orchestrate.NotFound:
-		return (st, seq, omRefused{Kind: "not_found"})
+		return (st, seq, omRefused{"not_found"})
 	case orchestrate.AlreadyExists:
-		return (st, seq, omRefused{Kind: "already_exists"})
+		return (st, seq, omRefused{"already_exists"})
 	case orchestrate.InvalidTransition:
-		return (st, seq, omRefused{Kind: "invalid_transition"})
+		return (st, seq, omRefused{"invalid_transition"})
 	case orchestrate.CommandReused:
-		return (st, seq, omRefused{Kind: "command_reused"})
+		return (st, seq, omRefused{"command_reused"})
 	case orchestrate.InvalidInput:
-		return (st, seq, omRefused{Kind: "invalid_input"})
+		return (st, seq, omRefused{"invalid_input"})
 	case orchestrate.Unverified:
-		return (st, seq, omRefused{Kind: "unverified"})
+		return (st, seq, omRefused{"unverified"})
 	case orchestrate.NotAcceptedHead:
-		return (st, seq, omRefused{Kind: "not_accepted_head"})
+		return (st, seq, omRefused{"not_accepted_head"})
 	case orchestrate.LaneHeld:
-		return (st, seq, omRefused{Kind: "lane_held"})
+		return (st, seq, omRefused{"lane_held"})
 	case orchestrate.NotOwner:
-		return (st, seq, omRefused{Kind: "not_owner"})
+		return (st, seq, omRefused{"not_owner"})
 	case orchestrate.LandingBusy:
-		return (st, seq, omRefused{Kind: "landing_busy"})
+		return (st, seq, omRefused{"landing_busy"})
 	case orchestrate.StaleHead:
-		return (st, seq, omRefused{Kind: "stale_head"})
+		return (st, seq, omRefused{"stale_head"})
 	case orchestrate.NoLease:
-		return (st, seq, omRefused{Kind: "no_lease"})
+		return (st, seq, omRefused{"no_lease"})
 	}
 	if evts.Len() == 0 {
 		return (st, seq, omExecuted{Seq: seq, Duplicate: true, EvCount: 0})
@@ -90,14 +90,14 @@ func omFold(ops []omCmd) (orchestrate.State, int) {
 
 func omModelObs(st orchestrate.State, seq int) orchestrate.Observed {
 	let sum = orchestrate.QueryRunSummary(st, "repo", "paths", 5)
-	let evs = orchestrate.QueryEventLog(st, orchestrate.EventLogFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "paths"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 50, Offset: 0})
+	let evs = orchestrate.QueryEventLog(st, orchestrate.EventLogFilter{Repo: option.Some[string]{"repo"}, Run: option.Some[string]{"paths"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 50, Offset: 0})
 	orchestrate.ObservedOf(orchestrate.UnitByKey(st, omKey), orchestrate.ReceiptsOf(st, omKey).Len(), seq, sum, evs.Total)
 }
 
 func omModel() explore.PathModel[omState, omCmd, orchestrate.Observed, omReply, core.Never] {
 	explore.PathModel[omState, omCmd, orchestrate.Observed, omReply, core.Never]{
 		Graph: explore.ConcreteGraph[omState, omCmd, explore.StepObs[orchestrate.Observed, omReply, core.Never]]{
-			Starts:  []omState{omState{Ops: []omCmd{}}},
+			Starts:  []omState{omState{[]omCmd{}}},
 			Signals: []omCmd{omOpenUnit, omReuseConflict, omGreen, omRed, omAccept, omLand, omImportPlan},
 			Step:    func(s omState, cmd omCmd) explore.EdgeOutcome[omState, explore.StepObs[orchestrate.Observed, omReply, core.Never]] {
 				let (curSt, curSeq) = omFold(s.Ops)
@@ -115,10 +115,10 @@ func omModel() explore.PathModel[omState, omCmd, orchestrate.Observed, omReply, 
 					explore.DisReject
 				}
 				explore.Continue[omState, explore.StepObs[orchestrate.Observed, omReply, core.Never]]{
-					Next: omState{Ops: nextOps},
+					Next: omState{nextOps},
 					Obs:  explore.StepObs[orchestrate.Observed, omReply, core.Never]{
 						Kind:     kind,
-						State:    option.Some[orchestrate.Observed]{Value: omModelObs(nextSt, nextSeq)},
+						State:    option.Some[orchestrate.Observed]{omModelObs(nextSt, nextSeq)},
 						Outputs:  []omReply{reply},
 						Error:    option.None,
 						Terminal: false,
@@ -130,7 +130,7 @@ func omModel() explore.PathModel[omState, omCmd, orchestrate.Observed, omReply, 
 			let (st, seq) = omFold(s.Ops)
 			omModelObs(st, seq)
 		},
-		ProjectionName: option.Some[string]{Value: "orchestrate-memory-store"},
+		ProjectionName: option.Some[string]{"orchestrate-memory-store"},
 	}
 }
 
@@ -144,63 +144,63 @@ type omSess {
 func omObserveLive(st Store) orchestrate.Observed fails OrchMemDriveErr {
 	let evts = Events(st, 0) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchMemDriveErr{Why: e.Reason}
+		return OrchMemDriveErr{e.Reason}
 	}
 	for i, item in evts {
 		if item.Seq != i+1 {
-			return OrchMemDriveErr{Why: "non-dense event sequence"}
+			return OrchMemDriveErr{"non-dense event sequence"}
 		}
 	}
 	let snap = Snapshot(st) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchMemDriveErr{Why: e.Reason}
+		return OrchMemDriveErr{e.Reason}
 	}
 	if orchestrate.Fold(orchestrate.EventList(evts)) != snap {
-		return OrchMemDriveErr{Why: "fold mismatch with snapshot"}
+		return OrchMemDriveErr{"fold mismatch with snapshot"}
 	}
 	let u = Unit(st, omKey) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchMemDriveErr{Why: e.Reason}
+		return OrchMemDriveErr{e.Reason}
 	}
 	let rs = Receipts(st, omKey) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchMemDriveErr{Why: e.Reason}
+		return OrchMemDriveErr{e.Reason}
 	}
 	let sum = RunSummary(st, "repo", "paths", 5) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchMemDriveErr{Why: e.Reason}
+		return OrchMemDriveErr{e.Reason}
 	}
-	let upage = ListUnits(st, orchestrate.UnitFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "paths"}, Status: option.None, Limit: 50, Offset: 0}) catch {
+	let upage = ListUnits(st, orchestrate.UnitFilter{Repo: option.Some[string]{"repo"}, Run: option.Some[string]{"paths"}, Status: option.None, Limit: 50, Offset: 0}) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchMemDriveErr{Why: e.Reason}
+		return OrchMemDriveErr{e.Reason}
 	}
-	let dpage = ListDecisions(st, orchestrate.DecisionFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "paths"}, Category: option.None, Scope: option.None, UnitID: option.None, Status: option.Some[orchestrate.DecisionStatus]{Value: orchestrate.DecisionOpen}, Limit: 50, Offset: 0}) catch {
+	let dpage = ListDecisions(st, orchestrate.DecisionFilter{Repo: option.Some[string]{"repo"}, Run: option.Some[string]{"paths"}, Category: option.None, Scope: option.None, UnitID: option.None, Status: option.Some[orchestrate.DecisionStatus]{orchestrate.DecisionOpen}, Limit: 50, Offset: 0}) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchMemDriveErr{Why: e.Reason}
+		return OrchMemDriveErr{e.Reason}
 	}
-	let lpage = ListLandings(st, orchestrate.LandingFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "paths"}, Limit: 50, Offset: 0}) catch {
+	let lpage = ListLandings(st, orchestrate.LandingFilter{Repo: option.Some[string]{"repo"}, Run: option.Some[string]{"paths"}, Limit: 50, Offset: 0}) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchMemDriveErr{Why: e.Reason}
+		return OrchMemDriveErr{e.Reason}
 	}
-	let epage = ListEventLog(st, orchestrate.EventLogFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "paths"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 50, Offset: 0}) catch {
+	let epage = ListEventLog(st, orchestrate.EventLogFilter{Repo: option.Some[string]{"repo"}, Run: option.Some[string]{"paths"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 50, Offset: 0}) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchMemDriveErr{Why: e.Reason}
+		return OrchMemDriveErr{e.Reason}
 	}
 	if upage.Total != sum.TotalUnits || dpage.Total != sum.OpenDecisions || lpage.Total != sum.RecentLandings.Len() {
-		return OrchMemDriveErr{Why: "progressive disclosure query count mismatch"}
+		return OrchMemDriveErr{"progressive disclosure query count mismatch"}
 	}
 	orchestrate.ObservedOf(u, rs.Len(), evts.Len(), sum, epage.Total)
 }
 
 func Read(s omSess) explore.Observed[orchestrate.Observed, omReply, core.Never] fails OrchMemDriveErr {
-	explore.InitialRead[orchestrate.Observed]{State: try omObserveLive(s.store)}
+	explore.InitialRead[orchestrate.Observed]{try omObserveLive(s.store)}
 }
 
 func omStep(s omSess, kind explore.Disposition, reply omReply) explore.Observed[orchestrate.Observed, omReply, core.Never] fails OrchMemDriveErr {
 	let obs = try omObserveLive(s.store)
-	explore.StepResult[orchestrate.Observed, omReply, core.Never]{Step: explore.StepObs[orchestrate.Observed, omReply, core.Never]{
+	explore.StepResult[orchestrate.Observed, omReply, core.Never]{explore.StepObs[orchestrate.Observed, omReply, core.Never]{
 		Kind:     kind,
-		State:    option.Some[orchestrate.Observed]{Value: obs},
+		State:    option.Some[orchestrate.Observed]{obs},
 		Outputs:  []omReply{reply},
 		Error:    option.None,
 		Terminal: false,
@@ -212,31 +212,31 @@ func Apply(s omSess, cmd omCmd) explore.Observed[orchestrate.Observed, omReply, 
 	s.step.Set(n)
 	let res = Execute(s.store, omEnvelope(cmd, n)) catch {
 	case orchestrate.NotFound:
-		return try omStep(s, explore.DisReject, omRefused{Kind: "not_found"})
+		return try omStep(s, explore.DisReject, omRefused{"not_found"})
 	case orchestrate.AlreadyExists:
-		return try omStep(s, explore.DisReject, omRefused{Kind: "already_exists"})
+		return try omStep(s, explore.DisReject, omRefused{"already_exists"})
 	case orchestrate.InvalidTransition:
-		return try omStep(s, explore.DisReject, omRefused{Kind: "invalid_transition"})
+		return try omStep(s, explore.DisReject, omRefused{"invalid_transition"})
 	case orchestrate.CommandReused:
-		return try omStep(s, explore.DisReject, omRefused{Kind: "command_reused"})
+		return try omStep(s, explore.DisReject, omRefused{"command_reused"})
 	case orchestrate.InvalidInput:
-		return try omStep(s, explore.DisReject, omRefused{Kind: "invalid_input"})
+		return try omStep(s, explore.DisReject, omRefused{"invalid_input"})
 	case orchestrate.Unverified:
-		return try omStep(s, explore.DisReject, omRefused{Kind: "unverified"})
+		return try omStep(s, explore.DisReject, omRefused{"unverified"})
 	case orchestrate.NotAcceptedHead:
-		return try omStep(s, explore.DisReject, omRefused{Kind: "not_accepted_head"})
+		return try omStep(s, explore.DisReject, omRefused{"not_accepted_head"})
 	case orchestrate.LaneHeld:
-		return try omStep(s, explore.DisReject, omRefused{Kind: "lane_held"})
+		return try omStep(s, explore.DisReject, omRefused{"lane_held"})
 	case orchestrate.NotOwner:
-		return try omStep(s, explore.DisReject, omRefused{Kind: "not_owner"})
+		return try omStep(s, explore.DisReject, omRefused{"not_owner"})
 	case orchestrate.LandingBusy:
-		return try omStep(s, explore.DisReject, omRefused{Kind: "landing_busy"})
+		return try omStep(s, explore.DisReject, omRefused{"landing_busy"})
 	case orchestrate.StaleHead:
-		return try omStep(s, explore.DisReject, omRefused{Kind: "stale_head"})
+		return try omStep(s, explore.DisReject, omRefused{"stale_head"})
 	case orchestrate.NoLease:
-		return try omStep(s, explore.DisReject, omRefused{Kind: "no_lease"})
+		return try omStep(s, explore.DisReject, omRefused{"no_lease"})
 	case orchestrate.StoreFailed as e:
-		return OrchMemDriveErr{Why: e.Reason}
+		return OrchMemDriveErr{e.Reason}
 	}
 	let kind = if res.Duplicate { explore.DisIgnore } else { explore.DisEmit }
 	try omStep(s, kind, omExecuted{Seq: res.Seq, Duplicate: res.Duplicate, EvCount: res.Events.Len()})
@@ -261,7 +261,7 @@ type OrchMemoryPaths {
 	law PathsAgree() {
 		let res = explore.CheckPathsWithSink(
 			omModel(),
-			explore.ToDepth{Depth: 4},
+			explore.ToDepth{4},
 			explore.PathBounds{
 				MaxStates: 8192,
 				MaxEdges:  16384,

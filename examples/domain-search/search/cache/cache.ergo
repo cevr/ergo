@@ -301,12 +301,12 @@ func Get[K comparable, V](c Cache[K, V], k K, now int) Got[K, V] {
 	case option.Some[Entry[V]] as e:
 		match e.Value {
 		case Pending as p:
-			Got[K, V]{Cache: c, Look: Waiting{Gen: p.Gen}}
+			Got[K, V]{Cache: c, Look: Waiting{p.Gen}}
 		case Settled[V] as s:
 			if now-s.At < c.fresh {
-				return Got[K, V]{Cache: Cache[K, V]{..c, recent: slices.Filter(c.recent, func(x K) bool { x != k }).Append(k)}, Look: Fresh[V]{Value: s.Value}}
+				return Got[K, V]{Cache: Cache[K, V]{..c, recent: slices.Filter(c.recent, func(x K) bool { x != k }).Append(k)}, Look: Fresh[V]{s.Value}}
 			}
-			Got[K, V]{Cache: c, Look: Stale[V]{Value: s.Value}}
+			Got[K, V]{Cache: c, Look: Stale[V]{s.Value}}
 		}
 	}
 }
@@ -315,7 +315,7 @@ func Get[K comparable, V](c Cache[K, V], k K, now int) Got[K, V] {
 // and a settled value it held is dropped.
 func Begin[K comparable, V](c Cache[K, V], k K) Begun[K, V] {
 	let mut entries = c.entries
-	entries[k] = Pending{Gen: c.next}
+	entries[k] = Pending{c.next}
 	Begun[K, V]{Cache: Cache[K, V]{..c, entries: entries, recent: slices.Filter(c.recent, func(x K) bool { x != k }), next: c.next + 1}, Gen: c.next}
 }
 

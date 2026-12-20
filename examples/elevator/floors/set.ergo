@@ -15,7 +15,7 @@ type Set { xs []int }
 type Full { Cap int }
 
 // New is the empty Set.
-func New() Set { Set{xs: []int{}} }
+func New() Set { Set{[]int{}} }
 
 // Len is the number of floors in s.
 func Len(s Set) int { s.xs.Len() }
@@ -76,7 +76,7 @@ func InsertCapped(s Set, f int, cap int) Set fails Full {
 		return s
 	}
 	if s.xs.Len() >= cap {
-		return Full{Cap: cap}
+		return Full{cap}
 	}
 	Insert(s, f)
 }
@@ -85,7 +85,7 @@ func InsertCapped(s Set, f int, cap int) Set fails Full {
 func Above(s Set, f int) option.Option[int] {
 	for x in s.xs {
 		if x > f {
-			return option.Some[int]{Value: x}
+			return option.Some[int]{x}
 		}
 	}
 	option.None
@@ -95,7 +95,7 @@ func Above(s Set, f int) option.Option[int] {
 func Below(s Set, f int) option.Option[int] {
 	let i = at(s, f)
 	if i > 0 {
-		return option.Some[int]{Value: s.xs[i-1]}
+		return option.Some[int]{s.xs[i-1]}
 	}
 	option.None
 }
@@ -161,10 +161,10 @@ law AboveAndBelowAreNeighbours(fs []int, f int) {
 	let mut down option.Option[int] = option.None
 	for x in Floors(s) {
 		if x > f && up == option.None {
-			up = option.Some[int]{Value: x}
+			up = option.Some[int]{x}
 		}
 		if x < f {
-			down = option.Some[int]{Value: x}
+			down = option.Some[int]{x}
 		}
 	}
 	Above(s, f) == up && Below(s, f) == down

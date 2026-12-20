@@ -152,7 +152,7 @@ law StepBackCrossesFullUTF8Rune(prefix string, r rune) {
 		if utf8.ValidRune(c) {
 			let text = prefix + utf8.RuneText(c)
 			let d = Load(text)
-			let got = DocOf(After(Editing{D: Doc{..d, Caret: text.Len()}}, Back))
+			let got = DocOf(After(Editing{Doc{..d, Caret: text.Len()}}, Back))
 			if Text(got) != prefix || got.Caret != prefix.Len() {
 				return false
 			}

@@ -177,7 +177,7 @@ type Checker {
 		}
 		let mut same = []FileEdit{}
 		for path, text in LayerFiles(files) {
-			same = same.Append(FileEdit{Path: path, Text: option.Some[string]{Value: text}})
+			same = same.Append(FileEdit{Path: path, Text: option.Some[string]{text}})
 		}
 		alone == try Check(base, same)
 	},
@@ -275,7 +275,7 @@ func Commented(s Snapshot, at int, line string) Snapshot {
 	let path = paths[clampTo(((at%paths.Len())+paths.Len())%paths.Len(), paths.Len()-1)]
 	let text = maps.GetOr(files, path, "")
 	let joined = if text == "" || strings.HasSuffix(text, "\n") { text + line } else { text + "\n" + line }
-	Snapshot{Root: s.Root, Layer: s.Layer.Append(FileEdit{Path: path, Text: option.Some[string]{Value: joined}})}
+	Snapshot{Root: s.Root, Layer: s.Layer.Append(FileEdit{Path: path, Text: option.Some[string]{joined}})}
 }
 
 // KindsKnown reports whether every change has a kind of ChangeKinds.

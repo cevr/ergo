@@ -198,7 +198,7 @@ func FindRowIDs(tbl FactTable, target string, sc mut Scratch) []FactID {
 	match dense.FindText(tbl.Strings, target) {
 	case option.None:
 		return []FactID{}
-	case option.Some{Value: tid}:
+	case option.Some{tid}:
 		let ti = dense.Index(tid)
 		if ti >= tbl.TargetHead.Len() {
 			return []FactID{}
@@ -374,7 +374,7 @@ func FindEffectIDs(tbl EffectTable, kind uint8, target string, sc mut Scratch) [
 	match dense.FindText(tbl.Strings, target) {
 	case option.None:
 		return []EffectID{}
-	case option.Some{Value: tid}:
+	case option.Some{tid}:
 		let ti = dense.Index(tid)
 		if ti >= tbl.TargetHead.Len() {
 			return []EffectID{}
@@ -407,7 +407,7 @@ func EffectOf(tbl EffectTable, target string) option.Option[Effect] {
 	if ids.Len() == 0 {
 		return option.None
 	}
-	option.Some{Value: effectView(tbl, ids[0])}
+	option.Some{effectView(tbl, ids[0])}
 }
 
 // HostOf looks up target's host-effect row in tbl.
@@ -417,7 +417,7 @@ func HostOf(tbl EffectTable, target string) option.Option[Effect] {
 	if ids.Len() == 0 {
 		return option.None
 	}
-	option.Some{Value: effectView(tbl, ids[0])}
+	option.Some{effectView(tbl, ids[0])}
 }
 
 // SyncReason looks up target's synchronous-callback review reason in tbl.
@@ -431,7 +431,7 @@ func SyncReason(tbl EffectTable, target string) option.Option[string] {
 	if reason == "" {
 		return option.None
 	}
-	option.Some{Value: reason}
+	option.Some{reason}
 }
 
 // IsPurePkg reports whether pkgPath is listed as a pure package in tbl.
@@ -474,7 +474,7 @@ func PureHostMembers(tbl EffectTable, pkgPath string) option.Option[[]string] {
 			out = out.Append(m)
 		}
 	}
-	option.Some{Value: out}
+	option.Some{out}
 }
 
 // PureHostMemberDenied reports whether accessing member on pkgPath is forbidden in a pure body.
@@ -483,7 +483,7 @@ func PureHostMemberDenied(tbl EffectTable, pkgPath string, member string) bool {
 		return slices.Contains(PureExcept(tbl, pkgPath), member)
 	}
 	match PureHostMembers(tbl, pkgPath) {
-	case option.Some{Value: ms}:
+	case option.Some{ms}:
 		slices.Contains(ms, member)
 	case option.None:
 		false
@@ -498,7 +498,7 @@ func GoWriteOf(tbl EffectTable, target string) option.Option[GoWrite] {
 		return option.None
 	}
 	let id = ids[0]
-	option.Some{Value: GoWrite{
+	option.Some{GoWrite{
 		Index:  decodeParamIndex(dense.Of(tbl.ParamIndex, id), dense.Of(tbl.Flags, id)),
 		Reason: dense.Text(tbl.Strings, dense.Of(tbl.Reason, id)),
 	}}
@@ -511,7 +511,7 @@ func GoArgClauseOf(tbl EffectTable, target string, index int) option.Option[ArgC
 	for id in ids {
 		let idx = decodeParamIndex(dense.Of(tbl.ParamIndex, id), dense.Of(tbl.Flags, id))
 		if idx == index {
-			return option.Some{Value: ArgClause{
+			return option.Some{ArgClause{
 				Lent:   (dense.Of(tbl.Flags, id) & FlagLent) != uint8(0),
 				Reason: dense.Text(tbl.Strings, dense.Of(tbl.Reason, id)),
 			}}
@@ -523,7 +523,7 @@ func GoArgClauseOf(tbl EffectTable, target string, index int) option.Option[ArgC
 // GoArgLent reports a reviewed, reasoned resource lend in tbl.
 func GoArgLent(tbl EffectTable, target string, index int) bool {
 	match GoArgClauseOf(tbl, target, index) {
-	case option.Some{Value: c}:
+	case option.Some{c}:
 		c.Lent && c.Reason != ""
 	case option.None:
 		false
@@ -537,7 +537,7 @@ func ReadOnlyVarReason(tbl EffectTable, target string) option.Option[string] {
 	if ids.Len() == 0 {
 		return option.None
 	}
-	option.Some{Value: dense.Text(tbl.Strings, dense.Of(tbl.Reason, idOfFirst(ids)))}
+	option.Some{dense.Text(tbl.Strings, dense.Of(tbl.Reason, idOfFirst(ids)))}
 }
 
 func idOfFirst(ids []EffectID) EffectID { ids[0] }
@@ -545,7 +545,7 @@ func idOfFirst(ids []EffectID) EffectID { ids[0] }
 // IsReadOnlyVar reports whether target is a reviewed read-only Go package variable.
 func IsReadOnlyVar(tbl EffectTable, target string) bool {
 	match ReadOnlyVarReason(tbl, target) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		r != ""
 	case option.None:
 		false
@@ -559,13 +559,13 @@ func ConcurrentTypeReason(tbl EffectTable, target string) option.Option[string] 
 	if ids.Len() == 0 {
 		return option.None
 	}
-	option.Some{Value: dense.Text(tbl.Strings, dense.Of(tbl.Reason, ids[0]))}
+	option.Some{dense.Text(tbl.Strings, dense.Of(tbl.Reason, ids[0]))}
 }
 
 // IsConcurrentType reports whether target is a reviewed concurrency-safe Go type.
 func IsConcurrentType(tbl EffectTable, target string) bool {
 	match ConcurrentTypeReason(tbl, target) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		r != ""
 	case option.None:
 		false

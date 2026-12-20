@@ -52,7 +52,7 @@ type Desk = Idle{Book Book} | Busy{Book Book, Job Job} | Waiting{Book Book, Job 
 type Signal = Ask{Env Envelope} | Ran{OK bool} | Due{}
 
 // Fresh is the desk with no run.
-let Fresh = Idle{Book: Book{Runs: Map[string, run.Run]{}, Queue: []string{}, Log: []Entry{}}}
+let Fresh = Idle{Book{Runs: Map[string, run.Run]{}, Queue: []string{}, Log: []Entry{}}}
 
 // BookOf is d's book.
 func BookOf(d Desk) Book {
@@ -110,16 +110,16 @@ type Move = Entered{Next Desk} | Stayed{Next Desk} | Ignored{}
 func settle(d Desk) Move fails run.WrongState | run.WrongStage | run.Closed | run.BadLength {
 	let b = BookOf(d)
 	if b.Queue.Len() > 0 {
-		return Entered{Next: try apply(d, b.Queue[0], run.Start)}
+		return Entered{try apply(d, b.Queue[0], run.Start)}
 	}
-	Entered{Next: Idle{Book: b}}
+	Entered{Idle{b}}
 }
 
 func ask(d Desk, env Envelope) Move fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | NoSuchRun {
 	match (RunIn(BookOf(d), env.Run), env.Command) {
 	case (run.Unsubmitted, run.Submit):
 	case (run.Unsubmitted, _):
-		return NoSuchRun{Run: env.Run}
+		return NoSuchRun{env.Run}
 	case (_, _):
 	}
 	let next = try apply(d, env.Run, env.Command)
@@ -131,18 +131,18 @@ func ask(d Desk, env Envelope) Move fails run.WrongState | run.WrongStage | run.
 		if w.Job.Run == env.Run && run.IsDone(now) {
 			return try settle(next)
 		}
-		Stayed{Next: next}
+		Stayed{next}
 	case Waiting as w:
 		if w.Job.Run != env.Run {
-			return Stayed{Next: next}
+			return Stayed{next}
 		}
 		match now {
 		case run.Running:
-			Entered{Next: next}
+			Entered{next}
 		case run.Done:
 			try settle(next)
 		case run.Unsubmitted, run.Queued, run.Failing:
-			Stayed{Next: next}
+			Stayed{next}
 		}
 	}
 }
@@ -151,13 +151,13 @@ func ran(d Desk, j Job, ok bool) Move fails run.WrongState | run.WrongStage | ru
 	let next = try apply(d, j.Run, run.Finish{Stage: j.Stage, OK: ok})
 	match RunIn(BookOf(next), j.Run) {
 	case run.Running:
-		Entered{Next: next}
+		Entered{next}
 	case run.Failing:
 		match retry.OnFailed(j.Attempt) {
 		case retry.Wait:
-			Entered{Next: next}
+			Entered{next}
 		case retry.Exhausted:
-			try settle(try apply(next, j.Run, run.GiveUp{Stage: j.Stage}))
+			try settle(try apply(next, j.Run, run.GiveUp{j.Stage}))
 		case retry.AlreadyWaiting:
 			Ignored
 		}
@@ -169,7 +169,7 @@ func ran(d Desk, j Job, ok bool) Move fails run.WrongState | run.WrongStage | ru
 func due(d Desk, j Job) Move fails run.WrongState | run.WrongStage | run.Closed | run.BadLength {
 	match retry.OnDue(j.Attempt) {
 	case option.Some[retry.Trying]:
-		Entered{Next: try apply(d, j.Run, run.Retry{Stage: j.Stage})}
+		Entered{try apply(d, j.Run, run.Retry{j.Stage})}
 	case option.None:
 		Ignored
 	}
@@ -205,7 +205,7 @@ func Work(l Ledger) option.Option[machines.Work[Signal, Runner]] {
 	match l.State {
 	case Busy as b:
 		let j = b.Job
-		option.Some{machines.Attempt[bool, Signal, Offline, Runner](func() bool fails Offline needs Runner { try Runner.Run(j.Run, j.Stage, retry.TryOf(j.Attempt)) }, func(ok bool) Signal needs Runner { Ran{OK: ok} }, func(_) { Ran{OK: false} })}
+		option.Some{machines.Attempt[bool, Signal, Offline, Runner](func() bool fails Offline needs Runner { try Runner.Run(j.Run, j.Stage, retry.TryOf(j.Attempt)) }, func(ok bool) Signal needs Runner { Ran{ok} }, func(_) { Ran{false} })}
 	case Idle, Waiting:
 		option.None
 	}
@@ -217,7 +217,7 @@ func Timer(l Ledger) option.Option[machines.Timeout[Signal]] {
 	case Waiting as w:
 		match retry.Timer(w.Job.Attempt) {
 		case option.Some[machines.Timeout[retry.Signal]] as t:
-			option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: t.Value.In, Signal: Due}}
+			option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: t.Value.In, Signal: Due}}
 		case option.None:
 			option.None
 		}

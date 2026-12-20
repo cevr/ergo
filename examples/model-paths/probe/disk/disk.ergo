@@ -8,7 +8,7 @@ import workflow/file
 
 type Disk { host fs.Host } implements session.Sessions
 
-func New(host fs.Host) Disk { Disk{host: host} }
+func New(host fs.Host) Disk { Disk{host} }
 
 type opened {
 	store    file.Store,
@@ -22,14 +22,14 @@ func Open(d Disk, id int, released sync.Ref[[]int]) session.Session fails sessio
 	let dir = "session-\(id)"
 	d.host.MkdirAllMode(dir, fs.PrivateDir()) catch {
 	case fs.Denied:
-		return session.Fault{Reason: "session directory denied"}
+		return session.Fault{"session directory denied"}
 	case fs.Failed as f:
-		return session.Fault{Reason: f.Reason}
+		return session.Fault{f.Reason}
 	}
 	let store = file.Open(d.host, d.host, "\(dir)/runs.log") catch {
 	case workflow.Failed as f:
 		clean(d.host, dir)
-		return session.Fault{Reason: f.Reason}
+		return session.Fault{f.Reason}
 	}
 	opened{store: store, host: d.host, dir: dir, released: released, id: id}
 }
@@ -37,7 +37,7 @@ func Open(d Disk, id int, released sync.Ref[[]int]) session.Session fails sessio
 func Read(s opened) int fails session.Fault {
 	let loaded = s.store.Load("probe", 0) catch {
 	case workflow.Failed as f:
-		return session.Fault{Reason: f.Reason}
+		return session.Fault{f.Reason}
 	}
 	loaded.Events.Len()
 }
@@ -46,10 +46,10 @@ func Apply(s opened, n int) fails session.Fault | session.Rejected {
 	let now = time.Unix(0, 0)
 	let created = s.store.Create("probe", workflow.Started{Payload: "\(n)", Version: "1", At: now}, now) catch {
 	case workflow.Failed as f:
-		return session.Fault{Reason: f.Reason}
+		return session.Fault{f.Reason}
 	}
 	if !created {
-		return session.Rejected{At: try Read(s)}
+		return session.Rejected{try Read(s)}
 	}
 }
 

@@ -1675,7 +1675,7 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 	}
 	if id == NatStrCut {
 		match strings.Cut(ReadStr(prog.Arena, args[0]), ReadStr(prog.Arena, args[1])) {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			let ht = findPkgTypeByName(prog, "strings", "Halves", []uint32{})
 			if int(ht) < prog.Types.Count.Len() && prog.Types.Count[int(ht)] == uint32(0) {
 				SetRecordFields(&prog.Types, ht, []string{"Before", "After"}, []uint32{TypeString, TypeString})

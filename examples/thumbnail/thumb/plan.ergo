@@ -60,7 +60,7 @@ func FilterNamed(name string) resize.Filter fails UnknownFilter {
 	case "catmullrom":
 		resize.CatmullRom
 	case _:
-		UnknownFilter{Name: name}
+		UnknownFilter{name}
 	}
 }
 
@@ -75,7 +75,7 @@ func FitNamed(name string) Fit fails UnknownFit {
 	case "inside":
 		Inside
 	case _:
-		UnknownFit{Name: name}
+		UnknownFit{name}
 	}
 }
 
@@ -121,7 +121,7 @@ law FillTakesExactBoxAndNamesRejectUnknowns(fw int, fh int, bw int, bh int, unkn
 		return false
 	}
 	let u = "bad-" + unknown
-	let wantFilter = UnknownFilter{Name: u}
+	let wantFilter = UnknownFilter{u}
 	let mut filterUnknown = false
 	let _ = FilterNamed(u) catch {
 	case UnknownFilter as e:
@@ -131,7 +131,7 @@ law FillTakesExactBoxAndNamesRejectUnknowns(fw int, fh int, bw int, bh int, unkn
 		filterUnknown = true
 		resize.Nearest
 	}
-	let wantFit = UnknownFit{Name: u}
+	let wantFit = UnknownFit{u}
 	let mut fitUnknown = false
 	let _ = FitNamed(u) catch {
 	case UnknownFit as e:

@@ -16,7 +16,7 @@ import time
 type Ints { log Log[int] } implements domain.Log[int]
 
 // NewInts is an empty log of int events.
-func NewInts() Ints { Ints{log: New[int]()} }
+func NewInts() Ints { Ints{New[int]()} }
 
 func Append(l Ints, stream string, expected int, id domain.CommandID, events []int) domain.Receipt fails domain.Conflict | domain.Reused | domain.Unkept {
 	try l.log.Append(stream, expected, id, events)
@@ -44,12 +44,12 @@ type Low { Have int, Want int }
 func Decide(s Tally, c Command) []Event fails Low {
 	match c {
 	case Add as a:
-		[]Event{Decided, Added{N: a.N}}
+		[]Event{Decided, Added{a.N}}
 	case Withdraw as w:
 		if w.N > s.Total {
 			return Low{Have: s.Total, Want: w.N}
 		}
-		[]Event{Decided, Withdrawn{N: w.N}}
+		[]Event{Decided, Withdrawn{w.N}}
 	case Note:
 		[]Event{Decided}
 	}
@@ -101,11 +101,11 @@ func Append(c Crashing, stream string, expected int, id domain.CommandID, events
 	let mode = c.armed.Get()
 	c.armed.Set(0)
 	if mode == 1 {
-		return domain.Unkept{Reason: "crash before the write"}
+		return domain.Unkept{"crash before the write"}
 	}
 	let r = try c.inner.Append(stream, expected, id, events)
 	if mode == 2 {
-		return domain.Unkept{Reason: "crash after the write"}
+		return domain.Unkept{"crash after the write"}
 	}
 	r
 }
@@ -122,7 +122,7 @@ func open(store domain.Store[Tally, domain.Envelope[Command], Event]) option.Opt
 	case _:
 		return option.None
 	}
-	option.Some[host]{Value: a}
+	option.Some[host]{a}
 }
 
 // Agrees is whether the host's ledger l is the fold of records, they are
@@ -139,7 +139,7 @@ func Agrees(l domain.Ledger[Tally, Event], records []domain.Recorded[Event], ans
 		s = Fold(s, r.Events)
 	}
 	for id, r in answered {
-		if seen(id) != (option.Some[domain.Receipt]{Value: r}) {
+		if seen(id) != (option.Some[domain.Receipt]{r}) {
 			return false
 		}
 	}
@@ -176,9 +176,9 @@ func Survives(ops []int) bool needs time.Scheduler {
 			let id = domain.CommandID("c\(((x/10)%6 + 6) % 6)")
 			let command = match k % 3 {
 			case 0:
-				Add{N: k + 1}
+				Add{k + 1}
 			case 1:
-				Withdraw{N: k}
+				Withdraw{k}
 			case _:
 				Note
 			}
@@ -260,7 +260,7 @@ func segment(store domain.Store[int, Tick, int], ticks []int) bool needs time.Sc
 		return false
 	}
 	for n in ticks {
-		let _ = a.Ask(Tick{N: n}) catch {
+		let _ = a.Ask(Tick{n}) catch {
 		case _:
 			return false
 		}

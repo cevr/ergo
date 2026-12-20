@@ -13,12 +13,12 @@ import pipeline/run
 type Client { conn rpc.Conn } implements pipeline.Pipeline
 
 // NewClient is the pipeline.Pipeline that conn serves.
-func NewClient(conn rpc.Conn) Client { Client{conn: conn} }
+func NewClient(conn rpc.Conn) Client { Client{conn} }
 
 // SubmitChecked calls pipeline.Pipeline's Submit on the server; the wire's failures are
 // typed failures.
 func SubmitChecked(client Client, c pipeline.SubmitRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable | rpc.Unrepresentable | rpc.Transport {
-	let p = pipelineapi.SubmitRequest{C: c}
+	let p = pipelineapi.SubmitRequest{c}
 	try exactSubmitRequest(p)
 	let text = try rpc.Call(client.conn, "Submit", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
@@ -44,7 +44,7 @@ func SubmitChecked(client Client, c pipeline.SubmitRun) pipeline.Receipt fails r
 			let e = try rpc.Decode[pipeline.Unavailable]("failure", f.Text)
 			return e
 		case _:
-			return rpc.Transport{Reason: "Submit failed with a failure the contract does not name: \(f.Text)"}
+			return rpc.Transport{"Submit failed with a failure the contract does not name: \(f.Text)"}
 		}
 	}
 	let v = try rpc.Decode[pipeline.Receipt]("value", text)
@@ -66,7 +66,7 @@ func Submit(client Client, c pipeline.SubmitRun) pipeline.Receipt fails run.Wron
 // CancelChecked calls pipeline.Pipeline's Cancel on the server; the wire's failures are
 // typed failures.
 func CancelChecked(client Client, c pipeline.CancelRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable | rpc.Unrepresentable | rpc.Transport {
-	let p = pipelineapi.CancelRequest{C: c}
+	let p = pipelineapi.CancelRequest{c}
 	let text = try rpc.Call(client.conn, "Cancel", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
@@ -91,7 +91,7 @@ func CancelChecked(client Client, c pipeline.CancelRun) pipeline.Receipt fails r
 			let e = try rpc.Decode[pipeline.Unavailable]("failure", f.Text)
 			return e
 		case _:
-			return rpc.Transport{Reason: "Cancel failed with a failure the contract does not name: \(f.Text)"}
+			return rpc.Transport{"Cancel failed with a failure the contract does not name: \(f.Text)"}
 		}
 	}
 	let v = try rpc.Decode[pipeline.Receipt]("value", text)
@@ -113,7 +113,7 @@ func Cancel(client Client, c pipeline.CancelRun) pipeline.Receipt fails run.Wron
 // RetryChecked calls pipeline.Pipeline's Retry on the server; the wire's failures are
 // typed failures.
 func RetryChecked(client Client, c pipeline.RetryRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable | rpc.Unrepresentable | rpc.Transport {
-	let p = pipelineapi.RetryRequest{C: c}
+	let p = pipelineapi.RetryRequest{c}
 	try exactRetryRequest(p)
 	let text = try rpc.Call(client.conn, "Retry", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
@@ -139,7 +139,7 @@ func RetryChecked(client Client, c pipeline.RetryRun) pipeline.Receipt fails run
 			let e = try rpc.Decode[pipeline.Unavailable]("failure", f.Text)
 			return e
 		case _:
-			return rpc.Transport{Reason: "Retry failed with a failure the contract does not name: \(f.Text)"}
+			return rpc.Transport{"Retry failed with a failure the contract does not name: \(f.Text)"}
 		}
 	}
 	let v = try rpc.Decode[pipeline.Receipt]("value", text)
@@ -164,9 +164,9 @@ func BoardChecked(client Client) board.View fails rpc.Transport {
 	let p = pipelineapi.BoardRequest
 	let text = try rpc.Call(client.conn, "Board", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
-		return rpc.Transport{Reason: "Board failed with a failure the contract does not name: \(f.Text)"}
+		return rpc.Transport{"Board failed with a failure the contract does not name: \(f.Text)"}
 	case rpc.Unrepresentable as u:
-		return rpc.Transport{Reason: "Board: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+		return rpc.Transport{"Board: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
 	}
 	let v = try rpc.Decode[board.View]("value", text)
 	v
@@ -184,7 +184,7 @@ func Board(client Client) board.View {
 // RunOfChecked calls pipeline.Pipeline's RunOf on the server; the wire's failures are
 // typed failures.
 func RunOfChecked(client Client, id string) run.Run fails pipeline.NoSuchRun | rpc.Unrepresentable | rpc.Transport {
-	let p = pipelineapi.RunOfRequest{Id: id}
+	let p = pipelineapi.RunOfRequest{id}
 	let text = try rpc.Call(client.conn, "RunOf", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
@@ -192,7 +192,7 @@ func RunOfChecked(client Client, id string) run.Run fails pipeline.NoSuchRun | r
 			let e = try rpc.Decode[pipeline.NoSuchRun]("failure", f.Text)
 			return e
 		case _:
-			return rpc.Transport{Reason: "RunOf failed with a failure the contract does not name: \(f.Text)"}
+			return rpc.Transport{"RunOf failed with a failure the contract does not name: \(f.Text)"}
 		}
 	}
 	let v = try rpc.Decode[run.Run]("value", text)

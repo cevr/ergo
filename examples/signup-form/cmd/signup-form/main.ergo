@@ -24,7 +24,7 @@ let Delay = 300ms
 
 func main() fails os.Exit needs io.Console | os.Ambient {
 	let c = time.NewManual(0)
-	let slow = memory.Slow{Wait: func() { time.Sleep(c, Delay) }}
+	let slow = memory.Slow{func() { time.Sleep(c, Delay) }}
 	let status = with context { io.Stdin: io.NewStdin(), time.Scheduler: c, subscribe.Subscribers: slow } { script.Run(c) }
 	if status != 0 {
 		return os.Exit{Code: 1, Message: "signup-form: the script did not run"}

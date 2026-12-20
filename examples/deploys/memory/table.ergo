@@ -17,7 +17,7 @@ type Table { cell sync.Ref[entries] } implements deploys.Store
 
 // NewTable is an empty Table.
 func NewTable() Table {
-	Table{cell: sync.NewRef[entries](entries{byID: Map[string, deploys.Deploy]{}, order: []string{}})}
+	Table{sync.NewRef[entries](entries{byID: Map[string, deploys.Deploy]{}, order: []string{}})}
 }
 
 // Add keeps o under its ID.
@@ -31,7 +31,7 @@ func Add(l Table, o deploys.Deploy) fails deploys.Taken {
 		(true, entries{byID: byID, order: e.order.Append(o.ID)})
 	})
 	if !added {
-		return deploys.Taken{ID: o.ID}
+		return deploys.Taken{o.ID}
 	}
 }
 
@@ -46,7 +46,7 @@ func Replace(l Table, o deploys.Deploy) fails deploys.NotFound {
 		(true, entries{..e, byID: byID})
 	})
 	if !found {
-		return deploys.NotFound{ID: o.ID}
+		return deploys.NotFound{o.ID}
 	}
 }
 
@@ -56,7 +56,7 @@ func Find(l Table, id string) deploys.Deploy fails deploys.NotFound {
 	case option.Some[deploys.Deploy] as o:
 		o.Value
 	case option.None:
-		deploys.NotFound{ID: id}
+		deploys.NotFound{id}
 	}
 }
 

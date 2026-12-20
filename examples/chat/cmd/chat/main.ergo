@@ -43,10 +43,10 @@ func parseLine(at int, line string) memory.Step fails BadLine {
 		case strconv.OutOfRange:
 			return BadLine{Number: at, Text: line}
 		}
-		return memory.Tick{By: time.Times(1s, secs)}
+		return memory.Tick{time.Times(1s, secs)}
 	}
 	if strings.HasSuffix(line, "!") && !strings.Contains(line, " ") {
-		return memory.HangUp{Client: strings.TrimSuffix(line, "!")}
+		return memory.HangUp{strings.TrimSuffix(line, "!")}
 	}
 	match strings.Cut(line, "> ") {
 	case option.Some[strings.Halves] as h:
@@ -88,7 +88,7 @@ func main() fails os.Exit needs os.Ambient {
 // CODE: MESSAGE".
 func ran(input string) string {
 	let out = io.NewRecorder()
-	with context { io.Stdin: io.Input{Text: input}, io.Stdout: out } {
+	with context { io.Stdin: io.Input{input}, io.Stdout: out } {
 		run() catch {
 		case os.Exit as e:
 			out.Println("exit \(e.Code): \(e.Message)")

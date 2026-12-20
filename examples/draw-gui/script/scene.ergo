@@ -101,17 +101,17 @@ func Act(s canvas.Signal) ui.Act {
 	case canvas.Up as d:
 		ui.PointOn{Label: "picture", Pointer: ui.PointerEvent{Pointer: ui.MousePointer, Phase: ui.Up, X: float64(d.At.X), Y: float64(d.At.Y), Zone: option.None}}
 	case canvas.Pick as k:
-		ui.TapOn{Label: "tool " + canvas.ToolName(k.Tool)}
+		ui.TapOn{"tool " + canvas.ToolName(k.Tool)}
 	case canvas.Delete:
-		ui.TapOn{Label: "delete"}
+		ui.TapOn{"delete"}
 	case canvas.OnLayer as l:
-		ui.TapOn{Label: "layer \(l.N)"}
+		ui.TapOn{"layer \(l.N)"}
 	case canvas.Zoom as z:
-		ui.TapOn{Label: "zoom \(z.Percent)"}
+		ui.TapOn{"zoom \(z.Percent)"}
 	case canvas.Pan as p:
-		ui.TapOn{Label: "pan \(p.By.X) \(p.By.Y)"}
+		ui.TapOn{"pan \(p.By.X) \(p.By.Y)"}
 	case canvas.Escape:
-		ui.KeyIn{Press: ui.KeyPress{Name: "Escape", Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
+		ui.KeyIn{ui.KeyPress{Name: "Escape", Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
 	}
 }
 

@@ -89,7 +89,7 @@ func Read(m Memory) option.Option[string] fails ReadFailed {
 			end = cuts[next]
 			next = next + 1
 		}
-		(option.Some[string]{Value: text[p.at:end]}, place{at: end, next: next})
+		(option.Some[string]{text[p.at:end]}, place{at: end, next: next})
 	})
 }
 
@@ -120,7 +120,7 @@ func Read(_ In) option.Option[string] fails ReadFailed {
 // than DefaultChunk) is Some, and "" is None.
 func sourceReadIn(read func(int) string fails ReadFailed) option.Option[string] fails ReadFailed {
 	let chunk = try read(DefaultChunk)
-	if chunk == "" { option.None } else { option.Some[string]{Value: chunk} }
+	if chunk == "" { option.None } else { option.Some[string]{chunk} }
 }
 
 // ChunksJoinToInput: the chunks of a Memory, read until None, are not
@@ -185,7 +185,7 @@ func readBody(max int) string fails ReadFailed needs Ambient { try readWith(func
 func readWith(raw func(int) (string, int), max int) string fails ReadFailed {
 	let (chunk, e) = raw(max)
 	if e != 0 {
-		fail ReadFailed{Reason: os.ErrnoText(e)}
+		fail ReadFailed{os.ErrnoText(e)}
 	}
 	chunk
 }

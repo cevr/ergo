@@ -193,7 +193,7 @@ func FoundationSlug(f Foundation) string {
 func ParseComponent(s string) option.Option[Component] {
 	for c in Components() {
 		if Slug(c) == s {
-			return option.Some[Component]{Value: c}
+			return option.Some[Component]{c}
 		}
 	}
 	option.None
@@ -203,7 +203,7 @@ func ParseComponent(s string) option.Option[Component] {
 func ParseFoundation(s string) option.Option[Foundation] {
 	for f in Foundations() {
 		if FoundationSlug(f) == s {
-			return option.Some[Foundation]{Value: f}
+			return option.Some[Foundation]{f}
 		}
 	}
 	option.None
@@ -212,12 +212,12 @@ func ParseFoundation(s string) option.Option[Foundation] {
 // SlugParses: every component's slug parses back to it, so no two share a
 // slug and the list holds every component.
 law SlugParses(c Component) {
-	ParseComponent(Slug(c)) == option.Some[Component]{Value: c}
+	ParseComponent(Slug(c)) == option.Some[Component]{c}
 }
 
 // FoundationSlugParses: the same for the foundation pages.
 law FoundationSlugParses(f Foundation) {
-	ParseFoundation(FoundationSlug(f)) == option.Some[Foundation]{Value: f}
+	ParseFoundation(FoundationSlug(f)) == option.Some[Foundation]{f}
 }
 
 // ListedOnce: the list names each component once, so a page per entry

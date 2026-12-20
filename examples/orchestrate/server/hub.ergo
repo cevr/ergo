@@ -148,12 +148,12 @@ func resolvedProject(svc orchestrate.Service) option.Option[string] {
 	option.Some[string]{key}
 }
 
-let allProjectsProperty = json.Member{Key: "allProjects", Value: json.Object{Members: []json.Member{
+let allProjectsProperty = json.Member{Key: "allProjects", Value: json.Object{[]json.Member{
 	json.Member{Key: "type", Value: json.Str{"boolean"}},
 	json.Member{Key: "description", Value: json.Str{"Reads show every project, not only the call's."}},
 }}}
 
-let cwdProperty = json.Member{Key: "cwd", Value: json.Object{Members: []json.Member{
+let cwdProperty = json.Member{Key: "cwd", Value: json.Object{[]json.Member{
 	json.Member{Key: "type", Value: json.Str{"string"}},
 	json.Member{Key: "description", Value: json.Str{"The directory whose git origin remote names the project of the call; the server's working directory when absent."}},
 }}}
@@ -168,7 +168,7 @@ func withCwdProperty(schema json.Value) json.Value {
 				has = true
 				match m.Value {
 				case json.Object as p:
-					members = members.Append(json.Member{Key: "properties", Value: json.Object{Members: p.Members.Append(cwdProperty).Append(allProjectsProperty)}})
+					members = members.Append(json.Member{Key: "properties", Value: json.Object{p.Members.Append(cwdProperty).Append(allProjectsProperty)}})
 				case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 					members = members.Append(m)
 				}
@@ -177,9 +177,9 @@ func withCwdProperty(schema json.Value) json.Value {
 			}
 		}
 		if !has {
-			members = members.Append(json.Member{Key: "properties", Value: json.Object{Members: []json.Member{cwdProperty, allProjectsProperty}}})
+			members = members.Append(json.Member{Key: "properties", Value: json.Object{[]json.Member{cwdProperty, allProjectsProperty}}})
 		}
-		json.Object{Members: members}
+		json.Object{members}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		schema
 	}
@@ -210,7 +210,7 @@ func takeCwd(arguments json.Value) (option.Option[string], bool, json.Value) {
 				rest = rest.Append(m)
 			}
 		}
-		(cwd, all, json.Object{Members: rest})
+		(cwd, all, json.Object{rest})
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		(option.None, false, arguments)
 	}
@@ -218,13 +218,13 @@ func takeCwd(arguments json.Value) (option.Option[string], bool, json.Value) {
 
 // WithCwdPropertyAndTakeCwdStripControlFields: takeCwd takes cwd and allProjects out of an object's arguments and keeps every other member, and withCwdProperty adds both to a schema's properties.
 law WithCwdPropertyAndTakeCwdStripControlFields(dir string, all bool, keep string) {
-	let arguments = json.Object{Members: []json.Member{
+	let arguments = json.Object{[]json.Member{
 		json.Member{Key: "cwd", Value: json.Str{dir}},
 		json.Member{Key: "allProjects", Value: json.Boolean{all}},
 		json.Member{Key: "unit", Value: json.Str{keep}},
 	}}
 	let (cwd, gotAll, rest) = takeCwd(arguments)
-	let schema = withCwdProperty(json.Object{Members: []json.Member{
+	let schema = withCwdProperty(json.Object{[]json.Member{
 		json.Member{Key: "type", Value: json.Str{"object"}},
 	}})
 	let props = match mcp.Field(schema, "properties") {
@@ -366,14 +366,14 @@ func pushSSE(hub ControlHub, push StreamPush) {
 func encodeLedgerLogData(entry orchestrate.EventStreamEntry) json.Value {
 	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[orchestrate.EventStreamEntry]{MaxBytes: 0, MaxDepth: 0}, entry)) catch {
 	case json.Malformed, codec.WireMissingField, codec.WireUnknownTag, codec.WireWrongKind:
-		json.Str{Value: entry.Summary}
+		json.Str{entry.Summary}
 	}
 }
 
 func encodeReadinessEdgeData(edge orchestrate.ReadinessChanged) json.Value {
 	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[orchestrate.ReadinessChanged]{MaxBytes: 0, MaxDepth: 0}, edge)) catch {
 	case json.Malformed, codec.WireMissingField, codec.WireUnknownTag, codec.WireWrongKind:
-		json.Str{Value: edge.Reason}
+		json.Str{edge.Reason}
 	}
 }
 
@@ -520,7 +520,7 @@ func PublishReadinessEdge(hub ControlHub, edge orchestrate.ReadinessChanged) opt
 	let uris = []string{"orchestrate://host/readiness", "orchestrate://host/status"}
 	let logs = []mcp.Notification{mcp.LogMessage(level, "orchestrate.readiness", encodeReadinessEdgeData(edge))}
 	emitNotificationsAsync(hub, uris, logs, fresh)
-	option.Some[orchestrate.ReadinessChanged]{Value: edge}
+	option.Some[orchestrate.ReadinessChanged]{edge}
 }
 
 // PollLedgerAndNotify advances ledger cursor and broadcasts notifications across active HTTP sessions, stdio notifier, and SSE clients.

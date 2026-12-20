@@ -21,11 +21,11 @@ type OpenMeteo { net http.Network } implements weather.Forecast
 
 // NewOpenMeteo is the forecast over the Network given; a test gives an
 // http.InMemoryNetwork that routes by origin and path.
-func NewOpenMeteo(net http.Network) OpenMeteo { OpenMeteo{net: net} }
+func NewOpenMeteo(net http.Network) OpenMeteo { OpenMeteo{net} }
 
 // Services is the origin policy of the forecast: the two services, and no
 // other origin.
-let Services = http.Origins{Values: []string{GeocodingOrigin, ForecastOrigin}}
+let Services = http.Origins{[]string{GeocodingOrigin, ForecastOrigin}}
 
 // Budget is the limits of the forecast's answers: a few kilobytes.
 let Budget = http.Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
@@ -55,7 +55,7 @@ type conditions { Current now }
 func Fetch(o OpenMeteo, zip string) weather.Report fails weather.NotFound | weather.Unavailable {
 	let found = try ask(o.net, GeocodingOrigin, "/v1/search", []http.Field{field("name", zip), field("count", "1"), field("language", "en"), field("format", "json")})
 	if found.Status != 200 {
-		return weather.NotFound{Zip: zip}
+		return weather.NotFound{zip}
 	}
 	let ps = json.Decode(json.Codec[places]{MaxBytes: 0, MaxDepth: 0}, found.Body) catch {
 	case json.Malformed, codec.WireWrongKind, codec.WireMissingField, codec.WireUnknownTag:
@@ -64,11 +64,11 @@ func Fetch(o OpenMeteo, zip string) weather.Report fails weather.NotFound | weat
 	let p = match ps.Results {
 	case json.Present[[]place] as rs:
 		if rs.Value.Len() == 0 {
-			return weather.NotFound{Zip: zip}
+			return weather.NotFound{zip}
 		}
 		rs.Value[0]
 	case json.Absent:
-		return weather.NotFound{Zip: zip}
+		return weather.NotFound{zip}
 	}
 	let answer = try ask(o.net, ForecastOrigin, "/v1/forecast", []http.Field{
 		field("latitude", strconv.FormatFloat(p.Latitude, 'f', -1)),
@@ -78,7 +78,7 @@ func Fetch(o OpenMeteo, zip string) weather.Report fails weather.NotFound | weat
 		field("wind_speed_unit", "mph"),
 	})
 	if answer.Status != 200 {
-		return weather.Unavailable{Reason: "the forecast answered \(answer.Status)"}
+		return weather.Unavailable{"the forecast answered \(answer.Status)"}
 	}
 	let c = json.Decode(json.Codec[conditions]{MaxBytes: 0, MaxDepth: 0}, answer.Body) catch {
 	case json.Malformed, codec.WireWrongKind, codec.WireMissingField:
@@ -232,18 +232,18 @@ func ask(n http.Network, origin string, path string, query []http.Field) http.Re
 	let url = origin + path + "?" + http.EncodeQuery(query)
 	n.SendURL(http.URLRequest{URL: url, Method: "GET", Header: []http.Field{}, Credentials: []http.Credential{}, Body: ""}) catch {
 	case http.RequestFailed as f:
-		return weather.Unavailable{Reason: reason(f.Cause)}
+		return weather.Unavailable{reason(f.Cause)}
 	case http.OriginRefused as r:
-		return weather.Unavailable{Reason: "the origin \(r.Origin) is not one of the services"}
+		return weather.Unavailable{"the origin \(r.Origin) is not one of the services"}
 	case http.Denied as r:
-		return weather.Unavailable{Reason: "the origin \(r.Origin) is outside test loopback"}
+		return weather.Unavailable{"the origin \(r.Origin) is outside test loopback"}
 	case http.RedirectLimit as l:
-		return weather.Unavailable{Reason: "\(l.URL) redirects"}
+		return weather.Unavailable{"\(l.URL) redirects"}
 	}
 }
 
 // unreadable is an answer that does not decode.
-let unreadable = weather.Unavailable{Reason: "the answer could not be read"}
+let unreadable = weather.Unavailable{"the answer could not be read"}
 
 func reason(c http.Cause) string {
 	match c {

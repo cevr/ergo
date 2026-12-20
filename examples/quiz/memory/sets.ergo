@@ -14,7 +14,7 @@ func Set(_ Shelf, name string) quiz.Set fails quiz.NoSuchSet {
 	case "teas":
 		teas()
 	case _:
-		quiz.NoSuchSet{Name: name}
+		quiz.NoSuchSet{name}
 	}
 }
 

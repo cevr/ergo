@@ -82,7 +82,7 @@ func GetRegistry(registry uint32) wire.Message {
 func Bind(registry uint32, name uint32, iface string, version uint32, id uint32) wire.Message fails wire.BadString | wire.ArgMismatch {
 	let e = try codec.EncodeArgs(
 		[]wire.ArgKind{wire.UintKind, wire.UntypedNewIdKind},
-		[]wire.Arg{wire.UintArg{V: name}, wire.UntypedNewIdArg{Iface: iface, Version: version, Id: id}},
+		[]wire.Arg{wire.UintArg{name}, wire.UntypedNewIdArg{Iface: iface, Version: version, Id: id}},
 	)
 	wire.Message{Object: registry, Opcode: OpRegistryBind, Payload: e.Bytes}
 }
@@ -124,7 +124,7 @@ func ParseDisplayEvent(m wire.Message) DisplayEvent fails UnknownEvent | wire.Tr
 	}
 	if m.Opcode == EvDisplayDeleteId {
 		let a = try decode(m, []wire.ArgKind{wire.UintKind}, 0)
-		return DeleteId{Id: uintAt(a, 0)}
+		return DeleteId{uintAt(a, 0)}
 	}
 	UnknownEvent{Object: m.Object, Opcode: m.Opcode}
 }
@@ -137,7 +137,7 @@ func ParseRegistryEvent(m wire.Message) RegistryEvent fails UnknownEvent | wire.
 	}
 	if m.Opcode == EvRegistryGlobalRemove {
 		let a = try decode(m, []wire.ArgKind{wire.UintKind}, 0)
-		return GlobalRemove{Name: uintAt(a, 0)}
+		return GlobalRemove{uintAt(a, 0)}
 	}
 	UnknownEvent{Object: m.Object, Opcode: m.Opcode}
 }
@@ -148,7 +148,7 @@ func ParseCallbackEvent(m wire.Message) CallbackDone fails UnknownEvent | wire.T
 		return UnknownEvent{Object: m.Object, Opcode: m.Opcode}
 	}
 	let a = try decode(m, []wire.ArgKind{wire.UintKind}, 0)
-	CallbackDone{Data: uintAt(a, 0)}
+	CallbackDone{uintAt(a, 0)}
 }
 
 // ParseSurfaceEvent reads an event a wl_surface sent.
@@ -158,9 +158,9 @@ func ParseSurfaceEvent(m wire.Message) SurfaceEvent fails UnknownEvent | wire.Tr
 	}
 	let a = try decode(m, []wire.ArgKind{wire.ObjectKind}, 0)
 	if m.Opcode == EvSurfaceEnter {
-		SurfaceEnter{Output: uintAt(a, 0)}
+		SurfaceEnter{uintAt(a, 0)}
 	} else {
-		SurfaceLeave{Output: uintAt(a, 0)}
+		SurfaceLeave{uintAt(a, 0)}
 	}
 }
 
@@ -216,7 +216,7 @@ func fixedAt(a []wire.Arg, i int) wire.Fixed {
 	case wire.FixedArg as v:
 		v.V
 	case _:
-		wire.Fixed{Raw: int32(0)}
+		wire.Fixed{int32(0)}
 	}
 }
 

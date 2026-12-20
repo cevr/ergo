@@ -448,7 +448,7 @@ type TraceBridgeSink {
 
 // NewTraceBridgeSink constructs a TraceBridgeSink forwarding to inner.
 func NewTraceBridgeSink(inner Sink) TraceBridgeSink {
-	TraceBridgeSink{Inner: inner}
+	TraceBridgeSink{inner}
 }
 
 // Enabled reports Inner.Enabled on TraceBridgeSink.

@@ -52,29 +52,29 @@ func applyDomAct(log Log[int], act domPathAct) domPathOut fails domPathDriveErr 
 	case DomActAppend as a:
 		let r = log.Append("s", a.Expected, domain.CommandID(a.ID), []int{a.Ev}) catch {
 		case domain.Conflict as c:
-			return DomOutConflict{Actual: c.Actual}
+			return DomOutConflict{c.Actual}
 		case domain.Reused:
 			return DomOutReused
 		case domain.Unkept as u:
-			return domPathDriveErr{Message: u.Reason}
+			return domPathDriveErr{u.Reason}
 		}
-		DomOutReceipt{Pos: r.Position}
+		DomOutReceipt{r.Position}
 	case DomActRead as a:
-		DomOutReadCount{Count: log.Read("s", a.From).Len()}
+		DomOutReadCount{log.Read("s", a.From).Len()}
 	}
 }
 
 func Read(s domPathSession) explore.Observed[domPathObs, domPathOut, core.Never] fails domPathDriveErr {
-	explore.InitialRead[domPathObs]{State: readDomObs(s.log)}
+	explore.InitialRead[domPathObs]{readDomObs(s.log)}
 }
 
 func Apply(s domPathSession, act domPathAct) explore.Observed[domPathObs, domPathOut, core.Never] fails domPathDriveErr {
 	let out = try applyDomAct(s.log, act)
 	let obs = readDomObs(s.log)
 	explore.StepResult[domPathObs, domPathOut, core.Never]{
-		Step: explore.StepObs[domPathObs, domPathOut, core.Never]{
+		explore.StepObs[domPathObs, domPathOut, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[domPathObs]{Value: obs},
+			State:    option.Some[domPathObs]{obs},
 			Outputs:  []domPathOut{out},
 			Error:    option.None,
 			Terminal: false,
@@ -94,8 +94,8 @@ let domPathSignals = []domPathAct{
 	DomActAppend{Expected: 0, ID: "c1", Ev: 1},
 	DomActAppend{Expected: 1, ID: "c2", Ev: 2},
 	DomActAppend{Expected: 0, ID: "c1", Ev: 9},
-	DomActRead{From: 0},
-	DomActRead{From: 1},
+	DomActRead{0},
+	DomActRead{1},
 }
 
 func domPathStep(st domPathState, act domPathAct) (domPathState, domPathOut) {
@@ -103,28 +103,28 @@ func domPathStep(st domPathState, act domPathAct) (domPathState, domPathOut) {
 	case DomActAppend as a:
 		if a.ID == "c1" && st.C1 > 0 {
 			if a.Ev == st.C1Ev {
-				return (st, DomOutReceipt{Pos: st.C1})
+				return (st, DomOutReceipt{st.C1})
 			}
 			return (st, DomOutReused)
 		}
 		if a.ID == "c2" && st.C2 > 0 {
 			if a.Ev == st.C2Ev {
-				return (st, DomOutReceipt{Pos: st.C2})
+				return (st, DomOutReceipt{st.C2})
 			}
 			return (st, DomOutReused)
 		}
 		if a.Expected != st.Pos {
-			return (st, DomOutConflict{Actual: st.Pos})
+			return (st, DomOutConflict{st.Pos})
 		}
 		let nextPos = st.Pos + 1
 		if a.ID == "c1" {
-			(domPathState{..st, Pos: nextPos, C1: nextPos, C1Ev: a.Ev}, DomOutReceipt{Pos: nextPos})
+			(domPathState{..st, Pos: nextPos, C1: nextPos, C1Ev: a.Ev}, DomOutReceipt{nextPos})
 		} else {
-			(domPathState{..st, Pos: nextPos, C2: nextPos, C2Ev: a.Ev}, DomOutReceipt{Pos: nextPos})
+			(domPathState{..st, Pos: nextPos, C2: nextPos, C2Ev: a.Ev}, DomOutReceipt{nextPos})
 		}
 	case DomActRead as a:
 		let cnt = if st.Pos > a.From { st.Pos - a.From } else { 0 }
-		(st, DomOutReadCount{Count: cnt})
+		(st, DomOutReadCount{cnt})
 	}
 }
 
@@ -140,7 +140,7 @@ func domPathModel() explore.PathModel[domPathState, domPathAct, domPathObs, domP
 				Next: next,
 				Obs:  explore.StepObs[domPathObs, domPathOut, core.Never]{
 					Kind:     explore.DisEmit,
-					State:    option.Some[domPathObs]{Value: domPathProject(next)},
+					State:    option.Some[domPathObs]{domPathProject(next)},
 					Outputs:  []domPathOut{out},
 					Error:    option.None,
 					Terminal: false,
@@ -159,7 +159,7 @@ type DomainMemoryPaths {
 		let bounds = explore.PathBounds{MaxStates: 64, MaxEdges: 512, MaxPaths: 512, MaxSteps: 2048, MaxWork: 50000, MaxBytes: 4194304}
 		let res = explore.CheckPathsWithSink(
 			domPathModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			bounds,
 			func(start domPathState) explore.PathSession[domPathAct, explore.Observed[domPathObs, domPathOut, core.Never], domPathDriveErr] fails domPathOpenErr {
 				try OpenSession(start)
@@ -179,7 +179,7 @@ type memDomPaths {} implements DomainMemoryPaths
 
 func OpenSession(_ memDomPaths, start domPathState) domPathSession fails domPathOpenErr {
 	let _ = start
-	domPathSession{log: New[int]()}
+	domPathSession{New[int]()}
 }
 
 // SourcedLogFaultsRecoverCleanly wraps domain.Log with testing.Faulty under
@@ -199,7 +199,7 @@ law SourcedLogFaultsRecoverCleanly() {
 				return false
 			}
 			let faultsBefore = faulty.Append.Faults().Len()
-			let env = domain.Envelope[Command]{ID: domain.CommandID("k1"), By: "t", At: time.Unix(0, 0), Command: Add{N: 5}}
+			let env = domain.Envelope[Command]{ID: domain.CommandID("k1"), By: "t", At: time.Unix(0, 0), Command: Add{5}}
 			let mut stopped = false
 			let _ = domain.Send(a, env) catch {
 			case Low:
@@ -278,7 +278,7 @@ func newTallyStage() tallyStage fails testing.Refused {
 		case option.Some[host] as x:
 			tallyStage{host: x.Value, log: log}
 		case option.None:
-			return testing.Refused{Why: "the tally host did not start"}
+			return testing.Refused{"the tally host did not start"}
 		}
 	}
 }
@@ -295,16 +295,16 @@ func Do(st tallyStage, act tallyAct) fails testing.Refused {
 	}
 	let cmd Command = match act {
 	case TallyAdd as a:
-		Add{N: a.N}
+		Add{a.N}
 	case TallyWithdraw as w:
-		Withdraw{N: w.N}
+		Withdraw{w.N}
 	}
 	let env = domain.Envelope[Command]{ID: id, By: "m", At: time.Unix(0, 0), Command: cmd}
 	let _ = domain.Send(st.host, env) catch {
 	case Low:
 		domain.Receipt{ID: id, Stream: "", Position: 0}
 	case actor.Stopped:
-		return testing.Refused{Why: "actor stopped"}
+		return testing.Refused{"actor stopped"}
 	}
 }
 

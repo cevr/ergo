@@ -32,7 +32,7 @@ func Leaves(l Route, s Service, d civil.Date) (time.Time, Leaving) {
 	case tz.Unique as u:
 		(u.At, OnTime)
 	case tz.Gap as g:
-		(g.Start, Skipped{Wall: s.Leaves})
+		(g.Start, Skipped{s.Leaves})
 	case tz.Overlap as o:
 		(o.Earlier, Twice)
 	}

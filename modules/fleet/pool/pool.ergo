@@ -60,7 +60,7 @@ func Look(p Pool, store objstore.Store) (Pool, Decision, []Member) fails infra.F
 		case NoLoad:
 			option.None
 		case Has as h:
-			option.Some[Load]{Value: h.L}
+			option.Some[Load]{h.L}
 		}
 		seen = seen.Append(Seen{Node: m.Node, Load: l, Sealed: m.Sealed})
 	}

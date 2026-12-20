@@ -33,7 +33,7 @@ func FromFlags(v flag.Values) option.Option[plan.Plan] {
 				l = each
 			}
 		}
-		option.Some[plan.Plan]{Value: plan.Plan{Name: n.Value, License: l, Features: chosen, Git: git.Get(v)}}
+		option.Some[plan.Plan]{plan.Plan{Name: n.Value, License: l, Features: chosen, Git: git.Get(v)}}
 	case option.None:
 		option.None
 	}

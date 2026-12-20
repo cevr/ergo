@@ -40,9 +40,9 @@ func Parse(text string) Grid fails BadLength | BadCell {
 		}
 	}
 	if n != 81 {
-		return BadLength{Cells: n}
+		return BadLength{n}
 	}
-	Grid{cells: cells}
+	Grid{cells}
 }
 
 // ParsesLayout: layout bytes between the cells of a line are skipped and
@@ -91,7 +91,7 @@ func At(g Grid, i int) int { g.cells[i] }
 func With(g Grid, i int, v int) Grid {
 	let mut cells = g.cells
 	cells[i] = v
-	Grid{cells: cells}
+	Grid{cells}
 }
 
 // OfCells is the grid of 81 values, each 0 to 9. A solver of another
@@ -99,7 +99,7 @@ func With(g Grid, i int, v int) Grid {
 // Parse does when cells are not 81 values from 0 to 9.
 func OfCells(cells []int) Grid fails BadLength | BadCell {
 	if cells.Len() != 81 {
-		return BadLength{Cells: cells.Len()}
+		return BadLength{cells.Len()}
 	}
 	let mut out [81]int
 	for i, c in cells {
@@ -108,7 +108,7 @@ func OfCells(cells []int) Grid fails BadLength | BadCell {
 		}
 		out[i] = c
 	}
-	Grid{cells: out}
+	Grid{out}
 }
 
 // Cells is the 81 values of g, in a new slice: a slice of an array is a

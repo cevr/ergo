@@ -244,33 +244,33 @@ func appendNodeOffer[E](m mut Mirror[E], counts mirrorCounts, n Node[E], a Acces
 	case PressableNode[E]:
 		let raw = WithRole{Role: Button, Name: a.Name}
 		let nMatch = roleMatchCount(counts, Button, a.Name)
-		let playLoc = if nMatch > 1 { First{At: raw} } else { raw }
-		out.Append(Offer{Kind: PressOffer, Label: a.Name, Weight: 4, Act: ClickOn{At: playLoc}, Keyboard: option.None, Locator: option.Some[Locator]{Value: raw}, Matches: nMatch})
+		let playLoc = if nMatch > 1 { First{raw} } else { raw }
+		out.Append(Offer{Kind: PressOffer, Label: a.Name, Weight: 4, Act: ClickOn{playLoc}, Keyboard: option.None, Locator: option.Some[Locator]{raw}, Matches: nMatch})
 	case CheckNode[E]:
 		let raw = WithRole{Role: Checkbox, Name: a.Name}
 		let nMatch = roleMatchCount(counts, Checkbox, a.Name)
-		let playLoc = if nMatch > 1 { First{At: raw} } else { raw }
-		out.Append(Offer{Kind: PressOffer, Label: a.Name, Weight: 3, Act: ClickOn{At: playLoc}, Keyboard: option.None, Locator: option.Some[Locator]{Value: raw}, Matches: nMatch})
+		let playLoc = if nMatch > 1 { First{raw} } else { raw }
+		out.Append(Offer{Kind: PressOffer, Label: a.Name, Weight: 3, Act: ClickOn{playLoc}, Keyboard: option.None, Locator: option.Some[Locator]{raw}, Matches: nMatch})
 	case ToggleNode:
 		let raw = WithRole{Role: Switch, Name: a.Name}
 		let nMatch = roleMatchCount(counts, Switch, a.Name)
-		let playLoc = if nMatch > 1 { First{At: raw} } else { raw }
-		out.Append(Offer{Kind: PressOffer, Label: a.Name, Weight: 3, Act: ClickOn{At: playLoc}, Keyboard: option.None, Locator: option.Some[Locator]{Value: raw}, Matches: nMatch})
+		let playLoc = if nMatch > 1 { First{raw} } else { raw }
+		out.Append(Offer{Kind: PressOffer, Label: a.Name, Weight: 3, Act: ClickOn{playLoc}, Keyboard: option.None, Locator: option.Some[Locator]{raw}, Matches: nMatch})
 	case SemanticNode[E] as x:
 		match x.On {
 		case option.Some[E]:
 			let raw = WithRole{Role: a.Role, Name: a.Name}
 			let nMatch = roleMatchCount(counts, a.Role, a.Name)
-			let playLoc = if nMatch > 1 { First{At: raw} } else { raw }
-			out.Append(Offer{Kind: PressOffer, Label: a.Name, Weight: 3, Act: ClickOn{At: playLoc}, Keyboard: option.None, Locator: option.Some[Locator]{Value: raw}, Matches: nMatch})
+			let playLoc = if nMatch > 1 { First{raw} } else { raw }
+			out.Append(Offer{Kind: PressOffer, Label: a.Name, Weight: 3, Act: ClickOn{playLoc}, Keyboard: option.None, Locator: option.Some[Locator]{raw}, Matches: nMatch})
 		case option.None:
 			out
 		}
 	case InputNode as x:
 		let raw = WithRole{Role: TextBox, Name: a.Name}
 		let nMatch = roleMatchCount(counts, TextBox, a.Name)
-		let playLoc = if nMatch > 1 { First{At: raw} } else { raw }
-		out.Append(Offer{Kind: InputOffer, Label: a.Name, Weight: 3, Act: FillIn{At: playLoc, Text: ""}, Keyboard: option.Some[Keyboard]{Value: x.Hints.Keyboard}, Locator: option.Some[Locator]{Value: raw}, Matches: nMatch})
+		let playLoc = if nMatch > 1 { First{raw} } else { raw }
+		out.Append(Offer{Kind: InputOffer, Label: a.Name, Weight: 3, Act: FillIn{At: playLoc, Text: ""}, Keyboard: option.Some[Keyboard]{x.Hints.Keyboard}, Locator: option.Some[Locator]{raw}, Matches: nMatch})
 	case RowsNode as x:
 		if x.Label == "" {
 			return out
@@ -279,7 +279,7 @@ func appendNodeOffer[E](m mut Mirror[E], counts mirrorCounts, n Node[E], a Acces
 		let step = if x.RowHeight > Length(0.0) { x.RowHeight } else { Length(10.0) }
 		let nextOff = x.Offset + step
 		let vh = step * Length(4.0)
-		out.Append(Offer{Kind: ScrollOffer, Label: x.Label, Weight: 2, Act: ScrollOn{Label: x.Label, Offset: nextOff, Height: vh}, Keyboard: option.None, Locator: option.Some[Locator]{Value: WithRole{Role: List, Name: x.Label}}, Matches: nMatch})
+		out.Append(Offer{Kind: ScrollOffer, Label: x.Label, Weight: 2, Act: ScrollOn{Label: x.Label, Offset: nextOff, Height: vh}, Keyboard: option.None, Locator: option.Some[Locator]{WithRole{Role: List, Name: x.Label}}, Matches: nMatch})
 	case _:
 		out
 	}
@@ -304,11 +304,11 @@ func offersWithAdvance[S, E, D, F](h mut TestHost[S, E, D, F], adv duration) []O
 			if !AccessOf(&h.mirror, fid.Value).Disabled {
 				match e.Value.node {
 				case InputNode, PressableNode[E], CheckNode[E], ToggleNode:
-					out = out.Append(Offer{Kind: KeyOffer, Label: "key:Enter", Weight: 1, Act: KeyIn{Press: KeyPress{Name: "Enter", Mods: plainMods()}}, Keyboard: option.None, Locator: option.None, Matches: 1})
+					out = out.Append(Offer{Kind: KeyOffer, Label: "key:Enter", Weight: 1, Act: KeyIn{KeyPress{Name: "Enter", Mods: plainMods()}}, Keyboard: option.None, Locator: option.None, Matches: 1})
 				case SemanticNode[E] as sx:
 					match sx.On {
 					case option.Some[E]:
-						out = out.Append(Offer{Kind: KeyOffer, Label: "key:Enter", Weight: 1, Act: KeyIn{Press: KeyPress{Name: "Enter", Mods: plainMods()}}, Keyboard: option.None, Locator: option.None, Matches: 1})
+						out = out.Append(Offer{Kind: KeyOffer, Label: "key:Enter", Weight: 1, Act: KeyIn{KeyPress{Name: "Enter", Mods: plainMods()}}, Keyboard: option.None, Locator: option.None, Matches: 1})
 					case option.None:
 					}
 				case _:
@@ -319,14 +319,14 @@ func offersWithAdvance[S, E, D, F](h mut TestHost[S, E, D, F], adv duration) []O
 	case option.None:
 	}
 	if h.session.frame.nkeys > 0 {
-		out = out.Append(Offer{Kind: KeyOffer, Label: "key:Tab", Weight: 1, Act: KeyIn{Press: KeyPress{Name: "Tab", Mods: plainMods()}}, Keyboard: option.None, Locator: option.None, Matches: 1})
+		out = out.Append(Offer{Kind: KeyOffer, Label: "key:Tab", Weight: 1, Act: KeyIn{KeyPress{Name: "Tab", Mods: plainMods()}}, Keyboard: option.None, Locator: option.None, Matches: 1})
 	}
 	if Depth(History(h)) > 0 {
 		out = out.Append(Offer{Kind: BackOffer, Label: "back", Weight: 3, Act: GoBack, Keyboard: option.None, Locator: option.None, Matches: 1})
 	}
 	if time.Sleepers(h.clock) > 0 || WantsFrames(h) {
 		let by = if WantsFrames(h) && time.Sleepers(h.clock) == 0 { h.period } else if adv > 0ns { adv } else { 500ms }
-		out = out.Append(Offer{Kind: TimeOffer, Label: "advance", Weight: 3, Act: AdvanceBy{By: by}, Keyboard: option.None, Locator: option.None, Matches: 1})
+		out = out.Append(Offer{Kind: TimeOffer, Label: "advance", Weight: 3, Act: AdvanceBy{by}, Keyboard: option.None, Locator: option.None, Matches: 1})
 	}
 	out
 }
@@ -523,7 +523,7 @@ func stepResiduals[S, E](rs []temporal.Residual[ExploreSnapshot[S, E]], snap Exp
 		if violation == option.None && temporal.Decided[ExploreSnapshot[S, E]](r2) {
 			match temporal.Stop[ExploreSnapshot[S, E]](r2, temporal.Cut) {
 			case temporal.Violated as v:
-				violation = option.Some[string]{Value: temporal.FormatVerdict(v)}
+				violation = option.Some[string]{temporal.FormatVerdict(v)}
 			case _:
 			}
 		}
@@ -535,7 +535,7 @@ func stopResiduals[S, E](rs []temporal.Residual[ExploreSnapshot[S, E]], end temp
 	for r in rs {
 		match temporal.Stop[ExploreSnapshot[S, E]](r, end) {
 		case temporal.Violated as v:
-			return option.Some[string]{Value: temporal.FormatVerdict(v)}
+			return option.Some[string]{temporal.FormatVerdict(v)}
 		case _:
 		}
 	}
@@ -1032,7 +1032,7 @@ func noteMachine() machines.Machine[noteState, noteSignal, int] {
 func noteView(f mut Frame[noteSignal], s noteState) {
 	Column(f, Plain()) {
 		Text(f, "clicks \(s.clicks)")
-		LabelledInput(f, FieldLabel{Text: "Note", Description: "", Invalid: false}, s.text, "note", func(t string) noteSignal { noteTyped{text: t} })
+		LabelledInput(f, FieldLabel{Text: "Note", Description: "", Invalid: false}, s.text, "note", func(t string) noteSignal { noteTyped{t} })
 		Pressable(f, "Count", noteClick) {
 			Text(f, "Count")
 		}
@@ -1112,7 +1112,7 @@ func settleWork(s settleState) option.Option[func(send func(e int))] {
 	if !s.loading {
 		return option.None
 	}
-	option.Some{Value: func(send func(e int)) {
+	option.Some{func(send func(e int)) {
 		let mut x = 1
 		for i in 0..2000000 {
 			x = (x*31 + i) % 1000003
@@ -1176,12 +1176,12 @@ law ExploreSettlesBeforeChecking() {
 type termState { finished bool }
 
 func termStep(s termState, e int) machines.Decision[termState, int] {
-	machines.Enter[termState]{Next: termState{finished: true}}
+	machines.Enter[termState]{Next: termState{true}}
 }
 
 func termMachine() machines.Machine[termState, int, int] {
 	machines.Machine[termState, int, int]{
-		Initial: termState{finished: false},
+		Initial: termState{false},
 		Step:    termStep,
 		After:   func(s termState) option.Option[machines.Timeout[int]] { option.None },
 		Work:    func(s termState) option.Option[func(send func(e int))] { option.None },

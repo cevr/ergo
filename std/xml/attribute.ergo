@@ -13,7 +13,7 @@
 // Go's encoding/xml.)
 type Attribute { Value string }
 
-func ParseAttribute(v string) Attribute { Attribute{Value: v} }
+func ParseAttribute(v string) Attribute { Attribute{v} }
 
 func Wire(a Attribute) string { a.Value }
 

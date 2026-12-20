@@ -113,7 +113,7 @@ type itemList { Values []string }
 // ListValuesAreItemElements: a list's values are <item> elements, whatever
 // the values are.
 law ListValuesAreItemElements(first string) {
-	let written = Encode(Codec[itemList]{Root: "items", MaxBytes: 0, MaxDepth: 0}, itemList{Values: []string{first, first}})
+	let written = Encode(Codec[itemList]{Root: "items", MaxBytes: 0, MaxDepth: 0}, itemList{[]string{first, first}})
 	strings.Contains(written, "<item>")
 }
 

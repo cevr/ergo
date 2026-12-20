@@ -167,7 +167,7 @@ func IsEmpty(r Range) bool {
 	}
 }
 
-func broke(reason string) Verdict { Broke{Reason: reason} }
+func broke(reason string) Verdict { Broke{reason} }
 
 // quote is s for a reason: quoted, its first 40 bytes.
 func quote(s string) string {

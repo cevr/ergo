@@ -66,10 +66,10 @@ let tasksStatusOverSteps = 4
 // a kept decide answers each member defect, a wait >= 0 reruns the body.
 func tasksSetPolicyOf(kind int, limit int) (int, int, bool) fails Defect {
 	if limit < 0 {
-		fail Defect{Msg: "panic: tasks.Restart: a negative limit"}
+		fail Defect{"panic: tasks.Restart: a negative limit"}
 	}
 	if kind < 0 || kind > 2 {
-		fail Defect{Msg: setPolicyDefect}
+		fail Defect{setPolicyDefect}
 	}
 	(kind, limit, kind == tasksPolicyRestart && limit != 0)
 }
@@ -520,7 +520,7 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_set_new" {
 		let kind = args[1].N
 		if kind < 0 || kind > 2 {
-			fail Defect{Msg: setPolicyDefect}
+			fail Defect{setPolicyDefect}
 		}
 		let limit = if args.Len() > 2 { args[2].N } else { 0 }
 		let decide = if args.Len() > 3 { args[3] } else { unit() }
@@ -543,7 +543,7 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 		let outcome = tasksPlainSetOutcome(m, c)
 		if outcome == 2 {
 			let rec = tasksPlainSetDefectRecord(m, c)
-			fail Defect{Msg: rec.reason}
+			fail Defect{rec.reason}
 		}
 		return if outcome == 1 { pair(1, tasksPlainSetFailureValue(m, c)) } else { pair(0, unit()) }
 	}
@@ -573,12 +573,12 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_task_value" {
 		let k = m.cells[c]
 		if k.N != tasksStatusValue || k.F != 0.0 {
-			fail Defect{Msg: taskValueDefect}
+			fail Defect{taskValueDefect}
 		}
 		m.cells[c] = V{..k, F: 1.0}
 		return xsOf(k)[0]
 	}
-	fail Defect{Msg: "nb2 interp: no task operation " + name}
+	fail Defect{"nb2 interp: no task operation " + name}
 }
 
 // taskExternRC is the task runtime's operations under reference counting
@@ -610,7 +610,7 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 	if name == "ergo_set_new" {
 		let kind = args[1].n
 		if kind < 0 || kind > 2 {
-			fail Defect{Msg: setPolicyDefect}
+			fail Defect{setPolicyDefect}
 		}
 		let limit = if args.Len() > 2 { args[2].n } else { 0 }
 		let decide = if args.Len() > 3 { args[3] } else { rvZero() }
@@ -623,7 +623,7 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindSet && h.cells[id].kind != rcKindTask {
-		fail Defect{Msg: "nb2 interp: \(name) of no task cell"}
+		fail Defect{"nb2 interp: \(name) of no task cell"}
 	}
 	let c = h.cells[id]
 	if name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_task_stop_join" || name == "ergo_set_stop_members" {
@@ -633,7 +633,7 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 		let outcome = tasksSetOutcomeRC(*h, id)
 		if outcome == 2 {
 			let rec = tasksSetDefectRecordRC(*h, c)
-			fail Defect{Msg: rec.reason}
+			fail Defect{rec.reason}
 		}
 		if outcome == 1 {
 			return pair(1, dupVal(h, c.elemTy, c.elems[0], name))
@@ -661,12 +661,12 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 	}
 	if name == "ergo_task_value" {
 		if c.elemTy != tasksStatusValue || c.elems.Len() == 0 {
-			fail Defect{Msg: taskValueDefect}
+			fail Defect{taskValueDefect}
 		}
 		h.cells[id] = rcCell{..c, elems: []rv{}, capTys: []int{}}
 		return c.elems[0]
 	}
-	fail Defect{Msg: "nb2 interp: no task operation " + name}
+	fail Defect{"nb2 interp: no task operation " + name}
 }
 
 // tasksDie is a defect ergo_die_raise raised that no Task cell holds
@@ -696,7 +696,7 @@ func tasksArity(name string, n int) fails Defect {
 		n
 	}
 	if n != want {
-		fail Defect{Msg: "nb2 interp: \(name) with \(n) operands"}
+		fail Defect{"nb2 interp: \(name) with \(n) operands"}
 	}
 }
 
@@ -734,12 +734,12 @@ func tasksDieRaise(m mut Machine, args []V) V fails Defect {
 	try tasksArity("ergo_die_raise", args.Len())
 	let r = args[2]
 	if r.N < 0 || r.N >= m.slots.Len() || m.slotGens[r.N] != r.Cap {
-		fail Defect{Msg: refOutlived}
+		fail Defect{refOutlived}
 	}
 	let msg = "panic: " + args[0].S
 	let at = tasksDieAt(args[0].S, if args.Len() > 4 { args[4].S } else { "" })
 	m.dies = m.dies.Append(tasksDie{msg: msg, at: at, ty: args[1].N, payload: m.slots[r.N]})
-	fail Defect{Msg: msg}
+	fail Defect{msg}
 }
 
 // tasksDieRaiseRC is tasksDieRaise under reference counting: the kept
@@ -748,7 +748,7 @@ func tasksDieRaiseRC(h mut rcHeap, args []rv) rv fails Defect {
 	try tasksArity("ergo_die_raise", args.Len())
 	let r = args[2]
 	if r.n < 0 || r.n >= h.slots.Len() || h.slotGens[r.n] != r.slen {
-		fail Defect{Msg: refOutlived}
+		fail Defect{refOutlived}
 	}
 	let text = strOfRC(h, args[0], "ext:ergo_die_raise")
 	let msg = "panic: " + text
@@ -756,7 +756,7 @@ func tasksDieRaiseRC(h mut rcHeap, args []rv) rv fails Defect {
 	let ty = args[1].n
 	let pay = dupVal(h, ty, h.slots[r.n], "ext:ergo_die_raise")
 	h.dies = h.dies.Append(tasksDieRC{msg: msg, at: at, ty: ty, payload: pay})
-	fail Defect{Msg: msg}
+	fail Defect{msg}
 }
 
 // tasksPlainTakeDie is rec with the payload and site of the latest
@@ -845,12 +845,12 @@ func tasksDefectExtern(m mut Machine, name string, args []V) V fails Defect {
 		}
 		let r = args[0]
 		if r.N < 0 || r.N >= m.slots.Len() || m.slotGens[r.N] != r.Cap {
-			fail Defect{Msg: refOutlived}
+			fail Defect{refOutlived}
 		}
 		m.slots[r.N] = rec.payload
 		IntV(1)
 	case _:
-		fail Defect{Msg: "nb2 interp: no defect operation " + name}
+		fail Defect{"nb2 interp: no defect operation " + name}
 	}
 }
 
@@ -860,7 +860,7 @@ func tasksDefectExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	try tasksArity(name, args.Len())
 	let id = args[if name == "ergo_defect_as" { 1 } else { 0 }].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindTask {
-		fail Defect{Msg: "nb2 interp: \(name) of no task cell"}
+		fail Defect{"nb2 interp: \(name) of no task cell"}
 	}
 	let c = h.cells[id]
 	let rec = if c.elemTy == tasksStatusDefect { tasksTaskDefectRecordRC(*h, c) } else { tasksNoRCDefectRecord() }
@@ -885,14 +885,14 @@ func tasksDefectExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		}
 		let r = args[0]
 		if r.n < 0 || r.n >= h.slots.Len() || h.slotGens[r.n] != r.slen {
-			fail Defect{Msg: refOutlived}
+			fail Defect{refOutlived}
 		}
 		let pay = dupVal(h, rec.payloadType, rec.payload, name)
 		dropVal(h, h.slotTys[r.n], h.slots[r.n], name)
 		h.slots[r.n] = pay
 		rvInt(1)
 	case _:
-		fail Defect{Msg: "nb2 interp: no defect operation " + name}
+		fail Defect{"nb2 interp: no defect operation " + name}
 	}
 }
 

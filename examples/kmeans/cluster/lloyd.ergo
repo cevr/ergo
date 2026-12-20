@@ -23,9 +23,9 @@ func LloydStep(l Lloyd, r Round) machines.Decision[Lloyd, Ending] {
 	match (l, r) {
 	case (Iterating as it, Stepped as s):
 		if !s.Moved {
-			machines.Done[Ending]{Output: Converged{Rounds: it.Round}}
+			machines.Done[Ending]{Output: Converged{it.Round}}
 		} else if it.Round >= it.Max {
-			machines.Done[Ending]{Output: Stopped{Rounds: it.Round}}
+			machines.Done[Ending]{Output: Stopped{it.Round}}
 		} else {
 			machines.Stay[Lloyd]{Next: Iterating{Round: it.Round + 1, Max: it.Max}}
 		}
@@ -53,7 +53,7 @@ type Iteration machine[Lloyd, Round] {
 		}
 		match o {
 		case machines.Finished[Lloyd, Ending] as f:
-			f.Output == Stopped{Rounds: n}
+			f.Output == Stopped{n}
 		case machines.Running[Lloyd, Ending]:
 			false
 		}
@@ -75,7 +75,7 @@ type Iteration machine[Lloyd, Round] {
 		}
 		match o {
 		case machines.Finished[Lloyd, Ending] as f:
-			f.Output == Converged{Rounds: m + 1}
+			f.Output == Converged{m + 1}
 		case machines.Running[Lloyd, Ending]:
 			false
 		}

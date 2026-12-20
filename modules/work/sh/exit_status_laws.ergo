@@ -8,7 +8,7 @@ import github.com/cevr/ergo/modules/work/work
 // scriptedRunner is a Runner whose only command answers status.
 func scriptedRunner(status int) exec.Script {
 	let c = exec.New("sh", []string{"-c", "cmd"}).WithDir("/w")
-	exec.Script{Results: Map[string, exec.Result]{exec.Key(c): exec.Result{Status: status, Stdout: "", Stderr: "err"}}}
+	exec.Script{Map[string, exec.Result]{exec.Key(c): exec.Result{Status: status, Stdout: "", Stderr: "err"}}}
 }
 
 func failsWithStatus(status int) bool {

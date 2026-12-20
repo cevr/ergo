@@ -333,7 +333,7 @@ func externcaRun(sig externcSig, seed int) bool {
 	c.regs = archRegs(objfmt.ArchARM64)
 	let mut homes = []Home{}
 	for v in 0..p.Funcs[0].Locals.Len() {
-		homes = homes.Append(Stack{Off: 32 * (v + 1)})
+		homes = homes.Append(Stack{32 * (v + 1)})
 	}
 	c.homes = homes
 	let mut a = objfmt.NewArm64Asm()

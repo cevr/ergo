@@ -42,10 +42,10 @@ func minDay() int64 { -719162 }
 func maxDay() int64 { 2932896 }
 
 // MinDate is 0001-01-01, the first Date.
-func MinDate() Date { Date{day: int32(minDay())} }
+func MinDate() Date { Date{int32(minDay())} }
 
 // MaxDate is 9999-12-31, the last Date.
-func MaxDate() Date { Date{day: int32(maxDay())} }
+func MaxDate() Date { Date{int32(maxDay())} }
 
 // FromUnixDays is the date n days after 1970-01-01, saturated at MinDate
 // and MaxDate.
@@ -55,7 +55,7 @@ func FromUnixDays(n int64) Date {
 	} else if n > maxDay() {
 		MaxDate()
 	} else {
-		Date{day: int32(n)}
+		Date{int32(n)}
 	}
 }
 
@@ -68,7 +68,7 @@ func NewDate(year int, month time.Month, day int) Date fails NoSuchDate {
 	if year < 1 || year > 9999 || day < 1 || day > DaysIn(year, month) {
 		return NoSuchDate{Year: year, Month: time.MonthNumber(month), Day: day}
 	}
-	Date{day: int32(daysFromCivil(int64(year), int64(time.MonthNumber(month)), int64(day)))}
+	Date{int32(daysFromCivil(int64(year), int64(time.MonthNumber(month)), int64(day)))}
 }
 
 // DateOf is the date of t in UTC, saturated at MinDate and MaxDate.
@@ -268,7 +268,7 @@ law WeekdayStepsByDay(n int64) {
 law ISOWeekIsThursdays(n int64) {
 	let d = anyDay(n)
 	let w = ISOWeek(d)
-	let thursday = AddDays(StartOf(d, Weeks{First: time.Monday}), 3)
+	let thursday = AddDays(StartOf(d, Weeks{time.Monday}), 3)
 	w.Year == Year(thursday) && w.Week == (YearDay(thursday)+6)/7 && w.Week >= 1 && w.Week <= 53 && Weekday(thursday) == time.Thursday
 }
 

@@ -57,10 +57,10 @@ func ValidateRefName(name string) bool {
 // not a safe valid Git reference name.
 func ValidateReadName(name string) fails InvalidRefName | PathEscape {
 	if IsPathEscape(name) {
-		return PathEscape{Name: name}
+		return PathEscape{name}
 	}
 	if !ValidateRefName(name) {
-		return InvalidRefName{Name: name}
+		return InvalidRefName{name}
 	}
 }
 

@@ -119,7 +119,7 @@ func Decode(_ Recorded, data []byte) []byte fails Refused {
 			return try readFixture(e.name + ".rgba")
 		}
 	}
-	return Refused{Reason: "data is not a recorded PNG"}
+	return Refused{"data is not a recorded PNG"}
 }
 
 // Scale implements Reference.Scale on Recorded.
@@ -140,7 +140,7 @@ func Scale(_ Recorded, img raster.Image, from raster.Rect, width int, height int
 			}
 		}
 	}
-	return Refused{Reason: "no recorded scale for image, rectangle, size and filter"}
+	return Refused{"no recorded scale for image, rectangle, size and filter"}
 }
 
 type decodeEntry {
@@ -165,7 +165,7 @@ type scaleEntry {
 func readFixture(rel string) []byte fails Refused {
 	let s = recordedFS.ReadFile("testdata/recorded/" + rel) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return Refused{Reason: "missing recorded fixture " + rel}
+		return Refused{"missing recorded fixture " + rel}
 	}
 	s.Bytes()
 }
@@ -173,7 +173,7 @@ func readFixture(rel string) []byte fails Refused {
 func readManifest(rel string) []string fails Refused {
 	let s = recordedFS.ReadFile("testdata/recorded/" + rel) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return Refused{Reason: "missing recorded manifest " + rel}
+		return Refused{"missing recorded manifest " + rel}
 	}
 	strings.Split(s, "\n")
 }
@@ -181,7 +181,7 @@ func readManifest(rel string) []string fails Refused {
 func parseIntField(s string) int fails Refused {
 	strconv.Atoi(s) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return Refused{Reason: "invalid manifest integer " + s}
+		return Refused{"invalid manifest integer " + s}
 	}
 }
 
@@ -195,7 +195,7 @@ func decodeEntries() []decodeEntry fails Refused {
 		}
 		let cols = strings.Split(line, "\t")
 		if cols.Len() != 4 {
-			return Refused{Reason: "bad decode.tsv row"}
+			return Refused{"bad decode.tsv row"}
 		}
 		out = out.Append(decodeEntry{
 			name:       cols[0],
@@ -217,7 +217,7 @@ func scaleEntries() []scaleEntry fails Refused {
 		}
 		let cols = strings.Split(line, "\t")
 		if cols.Len() != 9 {
-			return Refused{Reason: "bad scale.tsv row"}
+			return Refused{"bad scale.tsv row"}
 		}
 		out = out.Append(scaleEntry{
 			name:   cols[0],

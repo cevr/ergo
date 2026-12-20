@@ -20,7 +20,7 @@ import totp
 type Store { state sync.Ref[proof.State] } implements proof.Store
 
 // New is an empty store.
-func New() Store { Store{state: sync.NewRef(proof.Empty())} }
+func New() Store { Store{sync.NewRef(proof.Empty())} }
 
 // fresh is the context proof.Store's laws run Store under (types.md,
 // Laws 10): each case starts from an empty store.
@@ -60,7 +60,7 @@ func Redeem(s Store, id string, d proof.Digest, now time.Time) fails proof.Unkno
 	case proof.RedeemExhausted:
 		return proof.TooManyAttempts
 	case proof.RedeemWrong as w:
-		return proof.Wrong{Left: w.Left}
+		return proof.Wrong{w.Left}
 	}
 }
 
@@ -96,7 +96,7 @@ law SentCodeRedeems() {
 				return false
 			}
 			gen.Draws.Show("code", out[0].Code)
-			proof.RedeemCode(s, proof.Challenge{ID: out[0].Code}, "confirm", out[0].Code) catch {
+			proof.RedeemCode(s, proof.Challenge{out[0].Code}, "confirm", out[0].Code) catch {
 			case proof.Unknown:
 			case proof.Expired, proof.Spent, proof.TooManyAttempts, proof.Wrong, proof.Failed:
 				return false

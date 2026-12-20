@@ -28,7 +28,7 @@ func Screen(f mut ui.Frame[rows.Signal], r rows.Rows) {
 			ui.Same(f, ui.ByText("\(x.Key)=\(x.Counter.N)")) {
 				ui.Semantic(f, group(rows.Name(x.Key)), option.None, ui.Plain()) {
 					counter.View(f, x.Counter, func(s counter.Signal) rows.Signal { rows.At{Key: x.Key, Sig: s} })
-					ui.Pressable(f, RemoveLabel, rows.Remove{Key: x.Key}) {
+					ui.Pressable(f, RemoveLabel, rows.Remove{x.Key}) {
 						ui.Text(f, RemoveLabel)
 					}
 				}

@@ -194,7 +194,7 @@ law LayersDismissFromTheTop(seed int, steps int) {
 			let topS = layerTop(open, kinds, parents, scrims)
 			let act = draw(&r, 4)
 			if act == 0 {
-				Play(&h, []Act{KeyIn{Press: KeyPress{Name: "Escape", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}}) catch {
+				Play(&h, []Act{KeyIn{KeyPress{Name: "Escape", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}}) catch {
 				case _:
 					return false
 				}
@@ -219,7 +219,7 @@ law LayersDismissFromTheTop(seed int, steps int) {
 				if act == 3 {
 					// A key's press: no pointer, so no dismissal; a scrim
 					// stops it outside its layer.
-					let ids = Locate(&h, WithLabel{Label: label})
+					let ids = Locate(&h, WithLabel{label})
 					if ids.Len() != 1 {
 						return false
 					}
@@ -231,7 +231,7 @@ law LayersDismissFromTheTop(seed int, steps int) {
 						log = log + if at < 0 { "\(100 + j)," } else { "\(200 + at)," }
 					}
 				} else {
-					Play(&h, []Act{TapOn{Label: label}}) catch {
+					Play(&h, []Act{TapOn{label}}) catch {
 					case _:
 						return false
 					}
@@ -256,7 +256,7 @@ law LayersDismissFromTheTop(seed int, steps int) {
 						if k >= ids.Len() {
 							return false
 						}
-						let held = Locate(&h, WithLabel{Label: "l\(i)"})
+						let held = Locate(&h, WithLabel{"l\(i)"})
 						if held.Len() != 1 || !isUnderId(&h, ids[k], held[0]) {
 							return false
 						}
@@ -306,8 +306,8 @@ func layerBody(f mut Frame[int], s layerApp, i int, kinds []int, scrims []bool, 
 	if s.open&(1<<i) == 0 {
 		return
 	}
-	let d = if dismiss[i] { option.Some{Value: 10 + i} } else { option.None }
-	Layer(f, Layered[int]{Z: layerKind(kinds[i]), Anchor: option.Some{Value: ByInt(0)}, Place: Place{Side: SideBottom, Align: AlignStart, Gap: 0}, Scrim: scrims[i], Dismiss: d}, Plain()) {
+	let d = if dismiss[i] { option.Some{10 + i} } else { option.None }
+	Layer(f, Layered[int]{Z: layerKind(kinds[i]), Anchor: option.Some{ByInt(0)}, Place: Place{Side: SideBottom, Align: AlignStart, Gap: 0}, Scrim: scrims[i], Dismiss: d}, Plain()) {
 		Pressable(f, "l\(i)", 200+i) {
 			Text(f, "x")
 		}
@@ -323,7 +323,7 @@ func layerBody(f mut Frame[int], s layerApp, i int, kinds []int, scrims []bool, 
 // nodes their identity. (a law's helper)
 func layerScreen(f mut Frame[int], s layerApp, kinds []int, scrims []bool, dismiss []bool, parents []int) {
 	OnKey(f, func(k KeyPress) option.Option[int] {
-		if k.Name == "Escape" { option.Some{Value: 900} } else { option.None }
+		if k.Name == "Escape" { option.Some{900} } else { option.None }
 	})
 	Zone(f, ByInt(0), Plain()) {
 		for j in 0..3 {
@@ -619,9 +619,9 @@ func crossScreen(f mut Frame[int], n int) {
 			Area(f, "a\(i)", Plain(), func(p PointerEvent) option.Option[int] {
 				match p.Phase {
 				case PointerEnter:
-					option.Some{Value: 10*i + 1}
+					option.Some{10*i + 1}
 				case PointerLeave:
-					option.Some{Value: 10*i + 2}
+					option.Some{10*i + 2}
 				case _:
 					option.None
 				}
@@ -682,7 +682,7 @@ law FocusFollowsTheRing(seed int, steps int) {
 				// nothing to click
 			} else if act == 6 {
 				let l = labels[draw(&r, labels.Len())]
-				Play(&h, []Act{ClickOn{At: WithLabel{Label: l}}}) catch {
+				Play(&h, []Act{ClickOn{WithLabel{l}}}) catch {
 				case _:
 					return false
 				}
@@ -792,7 +792,7 @@ func ringScreen(f mut Frame[int], s int, kinds []int, sizes []int) {
 
 // keyIn presses the key name, with Shift when shift. (a law's helper)
 func keyIn(name string, shift bool) Act {
-	KeyIn{Press: KeyPress{Name: name, Mods: Mods{Shift: shift, Ctrl: false, Alt: false, Meta: false}}}
+	KeyIn{KeyPress{Name: name, Mods: Mods{Shift: shift, Ctrl: false, Alt: false, Meta: false}}}
 }
 
 // focusName is the name of the node the focus is on, "" for none. (a
@@ -829,7 +829,7 @@ law FocusStaysInScope(seed int, steps int) {
 		case BadPatch:
 			return false
 		}
-		Play(&h, []Act{ClickOn{At: WithLabel{Label: "o\(draw(&r, outs))"}}}) catch {
+		Play(&h, []Act{ClickOn{WithLabel{"o\(draw(&r, outs))"}}}) catch {
 		case _:
 			return false
 		}
@@ -867,7 +867,7 @@ law FocusStaysInScope(seed int, steps int) {
 // anywhere. (a law's helper)
 func scopeScreen(f mut Frame[int], s int, outs int, ins int) {
 	OnKey(f, func(k KeyPress) option.Option[int] {
-		if k.Name == "Escape" { option.Some{Value: 0} } else { option.None }
+		if k.Name == "Escape" { option.Some{0} } else { option.None }
 	})
 	Column(f, Plain()) {
 		for i in 0..outs {
@@ -911,7 +911,7 @@ law FocusReturnsOnEnd(seed int) {
 		for _ in 0..draw(&r, 3)+1 {
 			let opener = draw(&r, outs)
 			let mut want = "o\(opener)"
-			Play(&h, []Act{ClickOn{At: WithLabel{Label: want}}}) catch {
+			Play(&h, []Act{ClickOn{WithLabel{want}}}) catch {
 			case _:
 				return false
 			}
@@ -924,13 +924,13 @@ law FocusReturnsOnEnd(seed int) {
 			let out = draw(&r, 2) == 0
 			if out {
 				want = "o\(draw(&r, outs))"
-				Play(&h, []Act{ClickOn{At: WithLabel{Label: want}}}) catch {
+				Play(&h, []Act{ClickOn{WithLabel{want}}}) catch {
 				case _:
 					return false
 				}
 			}
 			let escape = out || draw(&r, 2) == 0
-			let close = if escape { keyIn("Escape", false) } else { ClickOn{At: WithLabel{Label: "close"}} }
+			let close = if escape { keyIn("Escape", false) } else { ClickOn{WithLabel{"close"}} }
 			Play(&h, []Act{close}) catch {
 			case _:
 				return false
@@ -1021,12 +1021,12 @@ func cancelStops(steps int, m time.Manual) bool needs time.Scheduler {
 	}
 	for _ in 0..(steps%8+8)%8+1 {
 		let old = StateOf(&h).key
-		Play(&h, []Act{TapOn{Label: "next"}}) catch {
+		Play(&h, []Act{TapOn{"next"}}) catch {
 		case _:
 			return false
 		}
 		let s = StateOf(&h)
-		if ended.Poll() != (option.Some{Value: old}) || Fetching(&h) != 1 || s.ready != -1 {
+		if ended.Poll() != (option.Some{old}) || Fetching(&h) != 1 || s.ready != -1 {
 			return false
 		}
 		let now = started.Pop() catch {
@@ -1044,7 +1044,7 @@ func cancelStops(steps int, m time.Manual) bool needs time.Scheduler {
 	if Fetching(&h) != 1 || waiting.Len() != 1 || !strings.HasSuffix(waiting[0], "; waiting on the clock: 1") {
 		return false
 	}
-	Play(&h, []Act{AdvanceBy{By: 1h}, SettleAll}) catch {
+	Play(&h, []Act{AdvanceBy{1h}, SettleAll}) catch {
 	case _:
 		return false
 	}
@@ -1135,7 +1135,7 @@ func offClock(steps int, m time.Manual) bool needs time.Scheduler {
 	}
 	let mut held = true
 	for i in 0..(steps%4+4)%4+1 {
-		let script = if i == 0 { []Act{SettleAll} } else { []Act{TapOn{Label: "next"}, SettleAll} }
+		let script = if i == 0 { []Act{SettleAll} } else { []Act{TapOn{"next"}, SettleAll} }
 		testing.At("ui.settle.waits", func() {
 			release.Push(i) catch {
 			case queue.Closed:
@@ -1192,7 +1192,7 @@ func versionedHolds(n int, m time.Manual) bool needs time.Scheduler {
 			return
 		}
 	})
-	Play(&h, []Act{TapOn{Label: "set"}, SettleAll}) catch {
+	Play(&h, []Act{TapOn{"set"}, SettleAll}) catch {
 	case _:
 		return false
 	}
@@ -1269,7 +1269,7 @@ func cursorKept(seed int, steps int, m time.Manual) bool needs time.Scheduler {
 		OnKey(f, func(k KeyPress) option.Option[int] {
 			for i in 0..n+1 {
 				if k.Name == "\(i)" {
-					return option.Some{Value: i}
+					return option.Some{i}
 				}
 			}
 			option.None
@@ -1293,7 +1293,7 @@ func cursorKept(seed int, steps int, m time.Manual) bool needs time.Scheduler {
 			act = ScrollOn{Label: "list", Offset: Length(off), Height: Length(height)}
 		} else {
 			let k = draw(&r, n+1)
-			act = KeyIn{Press: KeyPress{Name: "\(k)", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
+			act = KeyIn{KeyPress{Name: "\(k)", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
 			if k != StateOf(&h) && k < n {
 				off = keptOffset(k, rh, off, height)
 			}
@@ -1344,7 +1344,7 @@ func pointerOnly(base int, p PointerEvent) option.Option[int] {
 	case PointerEnter, PointerLeave:
 		option.None
 	case _:
-		option.Some{Value: base + phaseCode(p.Phase)}
+		option.Some{base + phaseCode(p.Phase)}
 	}
 }
 
@@ -1370,7 +1370,7 @@ func phaseCode(p Phase) int {
 func captureFollows(seed int, steps int, m time.Manual) bool needs time.Scheduler {
 	let mut r = seeded(seed)
 	let view = func(f mut Frame[int], s int) {
-		OnKey(f, func(k KeyPress) option.Option[int] { if k.Name == "h" { option.Some{Value: 99} } else { option.None } })
+		OnKey(f, func(k KeyPress) option.Option[int] { if k.Name == "h" { option.Some{99} } else { option.None } })
 		Pressable(f, "tap", 98) {
 			Text(f, "tap")
 		}
@@ -1417,7 +1417,7 @@ func captureFollows(seed int, steps int, m time.Manual) bool needs time.Schedule
 			// pointer. The opening's tap, after a Down on b, is on the Text,
 			// whose press sends nothing.
 			let onText = i == 5 || (i >= 9 && draw(&r, 2) == 0)
-			Play(&h, []Act{TapOn{Label: if onText { "top" } else { "tap" }}}) catch {
+			Play(&h, []Act{TapOn{if onText { "top" } else { "tap" }}}) catch {
 			case _:
 				return false
 			}
@@ -1521,7 +1521,7 @@ func postedOrder(seed int, m time.Manual) bool needs time.Scheduler {
 	let n = draw(&r, 4) + 3
 	let view = func(f mut Frame[int], s int) {
 		OnSlow(f, Budget{Signals: 0, Written: 0, Committed: 0, Ops: 0, Painted: 0, Fetches: 2}, func(x Slow) int { 2 })
-		OnKey(f, func(k KeyPress) option.Option[int] { if s == 0 { option.Some{Value: 1} } else { option.None } })
+		OnKey(f, func(k KeyPress) option.Option[int] { if s == 0 { option.Some{1} } else { option.None } })
 		Text(f, "s\(s)")
 		if s == 1 {
 			for i in 0..n {
@@ -1537,7 +1537,7 @@ func postedOrder(seed int, m time.Manual) bool needs time.Scheduler {
 		}
 	})
 	let mut session = s
-	let _ = Step(&session, KeyDown{Press: KeyPress{Name: "k", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}) catch {
+	let _ = Step(&session, KeyDown{KeyPress{Name: "k", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}) catch {
 	case actor.Stopped:
 		return false
 	}
@@ -1695,7 +1695,7 @@ type Op[E] = Insert{Id Id[E], Parent Id[E], Before option.Option[Id[E]], Node No
 // NewFrame is a composer whose tree has only its root.
 func NewFrame[E]() Frame[E] {
 	let mut nodes = arena.New[node[E]]()
-	let root = nodes.Put(fresh[E](BoxNode{Style: Plain()}, ident{site: nowhere, each: nowhere, key: NoKey, n: 0}, option.None, option.None, option.None, false))
+	let root = nodes.Put(fresh[E](BoxNode{Plain()}, ident{site: nowhere, each: nowhere, key: NoKey, n: 0}, option.None, option.None, option.None, false))
 	Frame[E]{nodes: nodes, root: root, specs: []spec[E]{}, nspecs: 0, first: -1, last: -1, nroot: 0, pass: 0, pending: []pendingCounts{}, npending: 0, rootPending: false, unplaced: 0, cells: []cellSpec{}, ncells: 0, loads: []loadSpec[E]{}, nloads: 0, seen: Map[int, tally]{}, seenWide: Map[slotOf, tally]{}, seenLog: []slotOf{}, nseen: 0, index: Map[kid[E], arena.Ref[node[E]]]{}, indexed: Map[arena.Ref[node[E]], bool]{}, held: Map[arena.Ref[node[E]], bool]{}, stopped: Map[int, bool]{}, parent: -1, each: nowhere, key: NoKey, epoch: 0, ops: []Op[E]{}, jobs: []Job[E]{}, keys: []func(k KeyPress) option.Option[E]{}, nkeys: 0, urls: []func(u URL) option.Option[E]{}, nurls: 0, anims: []func(at duration) E{}, nanims: 0, rowRuns: 0, skips: 0, written: 0, stops: []core.CallSite{}, nstops: 0, slow: option.None, args: newArgs(), kept: Map[groupKey[E], int]{}, keptList: []keptGroup[E]{}, free: []int{}, nfree: 0, keptPasses: 0, nheld: 0, swept: 0, groups: []groupRec[E]{}, ngroups: 0, nested: false, group: -1, groupSeen: Map[int, tally]{}, groupWide: Map[slotOf, tally]{}, groupRuns: 0, sameSkips: 0, sames: 0, keptSames: 0, compared: 0, lowered: 0, visits: 0, now: duration(int64(0)), tickAt: option.None, passes: 0, moving: false, focus: arena.Null[node[E]](), down: arena.Null[node[E]](), lookList: defaultTable(), lookIds: defaultIds(), lookSent: defaultTable().Len(), hover: arena.Null[node[E]](), over: []arena.Ref[node[E]]{}, crossed: []E{}, visible: false, want: option.None, wanted: option.None, openers: []opener[E]{}, roved: Map[arena.Ref[node[E]], arena.Ref[node[E]]]{}, paint: Paint{ops: []PaintOp{}, segs: []Seg{}, ends: []int{}}, readouts: []Readout{}, nreadouts: 0}
 }
 
@@ -1850,7 +1850,7 @@ func render(f mut Frame[int], p prog, s []int, row int) fails Missing | Pending 
 			return Pending
 		}
 		if v%3 == 2 {
-			return Missing{V: v}
+			return Missing{v}
 		}
 	}
 }
@@ -1859,7 +1859,7 @@ func render(f mut Frame[int], p prog, s []int, row int) fails Missing | Pending 
 // Toggle of its own, a Box with a Toggle (a cell its Same does not own),
 // and its kids.
 func sameBody(f mut Frame[int], kids []prog, s []int, row int, dig int) fails Missing | Pending {
-	OnKey(f, func(k KeyPress) option.Option[int] { option.Some{Value: dig} })
+	OnKey(f, func(k KeyPress) option.Option[int] { option.Some{dig} })
 	let fl = NewFlag(f, false)
 	Toggle(f, fl, "same")
 	Box(f, Plain()) {
@@ -2033,7 +2033,7 @@ law KeyedIdentity(seed int, count int) {
 			return false
 		}
 		for x, ids in before {
-			if after.Get(x) != (option.Some{Value: ids}) {
+			if after.Get(x) != (option.Some{ids}) {
 				return false
 			}
 		}
@@ -2527,7 +2527,7 @@ func frameFindToggle(f mut Frame[int], id Id[int]) option.Option[Id[int]] {
 	case option.Some[Node[int]] as n:
 		match n.Value {
 		case ToggleNode:
-			return option.Some{Value: id}
+			return option.Some{id}
 		case _:
 		}
 	case option.None:
@@ -2535,7 +2535,7 @@ func frameFindToggle(f mut Frame[int], id Id[int]) option.Option[Id[int]] {
 	for k in Kids(f, id) {
 		match frameFindToggle(f, k) {
 		case option.Some[Id[int]] as found:
-			return option.Some{Value: found.Value}
+			return option.Some{found.Value}
 		case option.None:
 		}
 	}
@@ -2547,7 +2547,7 @@ func frameFindToggle(f mut Frame[int], id Id[int]) option.Option[Id[int]] {
 func framePressToggle(f mut Frame[int]) bool {
 	match frameFindToggle(f, Root(f)) {
 	case option.Some[Id[int]] as id:
-		Handle(f, Press[int]{Id: id.Value}).Changed
+		Handle(f, Press[int]{id.Value}).Changed
 	case option.None:
 		false
 	}
@@ -2559,7 +2559,7 @@ func frameFindPressable(f mut Frame[int], id Id[int]) option.Option[Id[int]] {
 	case option.Some[Node[int]] as n:
 		match n.Value {
 		case PressableNode[int]:
-			return option.Some{Value: id}
+			return option.Some{id}
 		case _:
 		}
 	case option.None:
@@ -2567,7 +2567,7 @@ func frameFindPressable(f mut Frame[int], id Id[int]) option.Option[Id[int]] {
 	for k in Kids(f, id) {
 		match frameFindPressable(f, k) {
 		case option.Some[Id[int]] as found:
-			return option.Some{Value: found.Value}
+			return option.Some{found.Value}
 		case option.None:
 		}
 	}
@@ -2579,9 +2579,9 @@ func frameFindPressable(f mut Frame[int], id Id[int]) option.Option[Id[int]] {
 func framePressPressable(f mut Frame[int]) option.Option[int] {
 	match frameFindPressable(f, Root(f)) {
 	case option.Some[Id[int]] as id:
-		Handle(f, Press[int]{Id: id.Value}).Signal
+		Handle(f, Press[int]{id.Value}).Signal
 	case option.None:
-		option.Some{Value: -1}
+		option.Some{-1}
 	}
 }
 
@@ -2786,7 +2786,7 @@ law GroupKeyedRowsKeepIdentity(seed int, count int) {
 			return false
 		}
 		for x, id in before {
-			if after.Get(x) != (option.Some{Value: id}) {
+			if after.Get(x) != (option.Some{id}) {
 				return false
 			}
 		}
@@ -2863,11 +2863,11 @@ func cellShape(keys []int, rows Map[int, row]) []Shape[int] {
 		let r = rowOf(rows, k)
 		kids = kids.Append(leaf(InputNode{Value: r.a, Placeholder: "a", Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: 1, Caret: r.a.Len(), Anchor: r.a.Len()}))
 		kids = kids.Append(leaf(TextNode{Value: r.a, Style: Plain()}))
-		kids = kids.Append(Shape[int]{Node: RowNode{Style: Plain()}, Kids: []Shape[int]{leaf(InputNode{Value: r.b, Placeholder: "b", Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: 1, Caret: r.b.Len(), Anchor: r.b.Len()})}})
+		kids = kids.Append(Shape[int]{Node: RowNode{Plain()}, Kids: []Shape[int]{leaf(InputNode{Value: r.b, Placeholder: "b", Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: 1, Caret: r.b.Len(), Anchor: r.b.Len()})}})
 		kids = kids.Append(leaf(ToggleNode{Label: "t", On: r.on}))
 		kids = kids.Append(Shape[int]{Node: PressableNode{Label: "send", On: k, Style: PressStyle()}, Kids: []Shape[int]{leaf(TextNode{Value: "send", Style: Plain()})}})
 	}
-	[]Shape[int]{Shape[int]{Node: ColumnNode{Style: Plain()}, Kids: kids}}
+	[]Shape[int]{Shape[int]{Node: ColumnNode{Plain()}, Kids: kids}}
 }
 
 // rowOf is the model row of k: a fresh row (each cell at init) when k has
@@ -2932,10 +2932,10 @@ func cellsFollowModel(seed int, steps int, unmount bool) bool {
 				done = Handle(&f, Type[int]{Id: part(&f, at, 2), Text: now.b})
 			case 3:
 				now.on = !old.on
-				done = Handle(&f, Press[int]{Id: part(&f, at, 3)})
+				done = Handle(&f, Press[int]{part(&f, at, 3)})
 			case _:
 				now.a = ""
-				done = Handle(&f, Press[int]{Id: part(&f, at, 4)})
+				done = Handle(&f, Press[int]{part(&f, at, 4)})
 				if sent(done.Signal) != k {
 					return false
 				}
@@ -3134,7 +3134,7 @@ func keyBits(k Key) int {
 law SlotKeyKeepsSiteIdentity(seed int) {
 	let mut r = seeded(seed)
 	let hi = core.CallSite{File: "", Line: 0, Column: 0, Pkg: 127, Id: 8191}
-	let mut s = slotOf{parent: 2046, b: base{site: hi, each: hi, key: IntKey{Value: 4094}}}
+	let mut s = slotOf{parent: 2046, b: base{site: hi, each: hi, key: IntKey{4094}}}
 	let top = slotKey(&s)
 	if top < 0 {
 		return false
@@ -3159,7 +3159,7 @@ law SlotKeyKeepsSiteIdentity(seed int) {
 		}
 	}
 	let mut badParent = slotOf{..s, parent: 2047}
-	let mut badKey = slotOf{..s, b: base{..s.b, key: IntKey{Value: 4095}}}
+	let mut badKey = slotOf{..s, b: base{..s.b, key: IntKey{4095}}}
 	slotKey(&badParent) < 0 && slotKey(&badKey) < 0
 }
 
@@ -3246,7 +3246,7 @@ func frameViewNeedsCap(f mut Frame[int], s int) needs capA {
 // inside the with that provides the capability.
 test RenderTakesAViewWithNeeds {
 	let mut f = NewFrame[int]()
-	with context { capA: aIs{v: 1} } {
+	with context { capA: aIs{1} } {
 		let ops = Render(&f, frameViewNeedsCap, 0)
 		assert ops.Len() > 0
 	}
@@ -3503,22 +3503,22 @@ func disables[E](n Node[E]) bool {
 
 // Box is a container that stacks its children.
 func Box[E, F, R](f mut Frame[E], style Style, body func() fails F needs R, at core.CallSite) fails F needs R {
-	try open(f, BoxNode{Style: style}, body, at)
+	try open(f, BoxNode{style}, body, at)
 }
 
 // Row lays its children out left to right.
 func Row[E, F, R](f mut Frame[E], style Style, body func() fails F needs R, at core.CallSite) fails F needs R {
-	try open(f, RowNode{Style: style}, body, at)
+	try open(f, RowNode{style}, body, at)
 }
 
 // Column lays its children out top to bottom.
 func Column[E, F, R](f mut Frame[E], style Style, body func() fails F needs R, at core.CallSite) fails F needs R {
-	try open(f, ColumnNode{Style: style}, body, at)
+	try open(f, ColumnNode{style}, body, at)
 }
 
 // Scroll shows its children in a scrolled viewport.
 func Scroll[E, F, R](f mut Frame[E], style Style, body func() fails F needs R, at core.CallSite) fails F needs R {
-	try open(f, ScrollNode{Style: style}, body, at)
+	try open(f, ScrollNode{style}, body, at)
 }
 
 // Pressable sends on when the host presses it; body is what it shows. Its
@@ -3554,7 +3554,7 @@ func Check[E](f mut Frame[E], label string, checked bool, on E, at core.CallSite
 // Input shows a text field with value; a text the host takes in it sends
 // onText(text). The program owns the value (in its machine state).
 func Input[E](f mut Frame[E], value string, placeholder string, onText own func(t string) E, at core.CallSite) {
-	let _ = put(f, InputNode{Value: value, Placeholder: placeholder, Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: 1, Caret: 0, Anchor: 0}, option.Some{Value: onText}, option.None, at)
+	let _ = put(f, InputNode{Value: value, Placeholder: placeholder, Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: 1, Caret: 0, Anchor: 0}, option.Some{onText}, option.None, at)
 }
 
 // FieldLabel is what a labelled Input says of itself (FK3-g5, FK5-g3), as
@@ -3569,7 +3569,7 @@ type FieldLabel { Text string, Description string, Invalid bool }
 // LabelledInput is an Input that says what it is (FieldLabel): a locator
 // finds it by its label (WithLabel) and a script names it by it.
 func LabelledInput[E](f mut Frame[E], label FieldLabel, value string, placeholder string, onText own func(t string) E, at core.CallSite) {
-	let _ = put(f, InputNode{Value: value, Placeholder: placeholder, Label: label.Text, Description: label.Description, Invalid: label.Invalid, Hints: PlainHints, Lines: 1, Caret: 0, Anchor: 0}, option.Some{Value: onText}, option.None, at)
+	let _ = put(f, InputNode{Value: value, Placeholder: placeholder, Label: label.Text, Description: label.Description, Invalid: label.Invalid, Hints: PlainHints, Lines: 1, Caret: 0, Anchor: 0}, option.Some{onText}, option.None, at)
 }
 
 // InputLines is an Input of lines lines (OpenTUI gap 2): a box that many
@@ -3577,14 +3577,14 @@ func LabelledInput[E](f mut Frame[E], label FieldLabel, value string, placeholde
 // caret moves by line (Up, Down). Its caret and selection are the
 // model's, as every Input's are (edit.ergo).
 func InputLines[E](f mut Frame[E], value string, placeholder string, lines int, onText own func(t string) E, at core.CallSite) {
-	let _ = put(f, InputNode{Value: value, Placeholder: placeholder, Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: lines, Caret: 0, Anchor: 0}, option.Some{Value: onText}, option.None, at)
+	let _ = put(f, InputNode{Value: value, Placeholder: placeholder, Label: "", Description: "", Invalid: false, Hints: PlainHints, Lines: lines, Caret: 0, Anchor: 0}, option.Some{onText}, option.None, at)
 }
 
 // HintedInput is a LabelledInput that tells a phone's keyboard what it
 // takes (Hints, MB5): an email field asks for EmailKeys, a search field
 // for ReturnSearch.
 func HintedInput[E](f mut Frame[E], label FieldLabel, hints Hints, value string, placeholder string, onText own func(t string) E, at core.CallSite) {
-	let _ = put(f, InputNode{Value: value, Placeholder: placeholder, Label: label.Text, Description: label.Description, Invalid: label.Invalid, Hints: hints, Lines: 1, Caret: 0, Anchor: 0}, option.Some{Value: onText}, option.None, at)
+	let _ = put(f, InputNode{Value: value, Placeholder: placeholder, Label: label.Text, Description: label.Description, Invalid: label.Invalid, Hints: hints, Lines: 1, Caret: 0, Anchor: 0}, option.Some{onText}, option.None, at)
 }
 
 // Each writes row(x) for each x of xs. The nodes a row writes take the
@@ -3633,7 +3633,7 @@ func nodeAt[E](f mut Frame[E], r arena.Ref[node[E]]) option.Option[node[E]] {
 	case arena.Stale:
 		return option.None
 	}
-	option.Some{Value: n}
+	option.Some{n}
 }
 
 // The readers of one field of a retained node read it in place, through
@@ -3773,7 +3773,7 @@ func reconcile[E comparable](f mut Frame[E], p int, pr arena.Ref[node[E]]) {
 	let mut parked = []arena.Ref[node[E]]{}
 	for i, r in old {
 		if !used[i] {
-			emit(f, Remove{Id: Id[E]{ref: r}})
+			emit(f, Remove{Id[E]{r}})
 			if park {
 				parked = parked.Append(r)
 			} else {
@@ -3812,15 +3812,15 @@ func reconcile[E comparable](f mut Frame[E], p int, pr arena.Ref[node[E]]) {
 		n.kids = refs
 		n.parked = parked
 	})
-	let parent = Id[E]{ref: pr}
+	let parent = Id[E]{pr}
 	for k in 0..want.Len() {
 		let j = want.Len() - 1 - k
 		let mut before option.Option[Id[E]] = option.None
 		if j+1 < refs.Len() {
-			before = option.Some{Value: Id[E]{ref: refs[j+1]}}
+			before = option.Some{Id[E]{refs[j+1]}}
 		}
 		let sp = kidSpec(f, ks, j)
-		let id = Id[E]{ref: refs[j]}
+		let id = Id[E]{refs[j]}
 		if src[j] < 0 {
 			f.compared = f.compared + 1
 			emit(f, Insert{Id: id, Parent: parent, Before: before, Node: lower(f, sp.node)})
@@ -3903,7 +3903,7 @@ func update[E comparable](f mut Frame[E], s int, r arena.Ref[node[E]]) {
 	f.compared = f.compared + 1
 	let sp = f.specs[s]
 	if !shows(f, r, sp.node) {
-		emit(f, Set{Id: Id[E]{ref: r}, Node: lower(f, sp.node)})
+		emit(f, Set{Id: Id[E]{r}, Node: lower(f, sp.node)})
 	}
 	change(f, r, func(n mut node[E]) {
 		n.node = sp.node
@@ -3929,7 +3929,7 @@ func drop[E](f mut Frame[E], r arena.Ref[node[E]]) {
 		drop[E](f, k)
 	}
 	for _, l in n.loads {
-		f.jobs = f.jobs.Append(Cancel{Epoch: l.epoch})
+		f.jobs = f.jobs.Append(Cancel{l.epoch})
 	}
 	let _ = f.nodes.Free(r) catch {
 	case arena.Stale:
@@ -4029,7 +4029,7 @@ func kindOf[E](n Node[E]) int {
 }
 
 // Root is the Id of the root, the parent of what a view writes at its top.
-func Root[E](f mut Frame[E]) Id[E] { Id[E]{ref: f.root} }
+func Root[E](f mut Frame[E]) Id[E] { Id[E]{f.root} }
 
 // Len is the number of nodes in f's tree, the root included. A parked
 // node is not in the tree.
@@ -4062,7 +4062,7 @@ func Kids[E](f mut Frame[E], id Id[E]) []Id[E] {
 	}
 	let mut out = []Id[E]{}
 	for r in n.kids {
-		out = out.Append(Id[E]{ref: r})
+		out = out.Append(Id[E]{r})
 	}
 	out
 }
@@ -4073,7 +4073,7 @@ func NodeOf[E](f mut Frame[E], id Id[E]) option.Option[Node[E]] {
 	case arena.Stale:
 		return option.None
 	}
-	option.Some{Value: n.node}
+	option.Some{n.node}
 }
 
 // BlockSpecCountsEveryTop: a kept group's block spec stands for every top

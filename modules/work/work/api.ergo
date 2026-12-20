@@ -343,7 +343,7 @@ type Api {
 			return true
 		}
 		let path = made.Path
-		let all = List(ListOptions{Status: false}) catch {
+		let all = List(ListOptions{false}) catch {
 		case NoBase | Unkept:
 			return false
 		}
@@ -497,7 +497,7 @@ func now(t Tool) int64 { t.clock.Now().UnixSeconds() }
 func initialized(t Tool) fails NoBase {
 	let _ = t.files.Stat(RegistryFile(t.home)) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return NoBase{Path: t.base}
+		return NoBase{t.base}
 	}
 }
 
@@ -535,7 +535,7 @@ func live(t Tool, name string) option.Option[Workspace] fails Unkept {
 			case Trashed:
 				return option.None
 			case Creating | Active | Landing | Landed | Abandoned:
-				return option.Some[Workspace]{Value: w}
+				return option.Some[Workspace]{w}
 			}
 		}
 	}
@@ -827,7 +827,7 @@ func Clone(t Tool, src string, dst string, o CloneOptions) TreeCloned fails BadC
 	// The parent must be there: making it would write outside dst.
 	let parent = filepath.Dir(to)
 	if !t.copier.Has(parent) {
-		return Missing{Path: parent}
+		return Missing{parent}
 	}
 	let start = t.clock.Now()
 	let (by, copied) = cloned(t, from, to, true, true) catch {
@@ -892,10 +892,10 @@ func Adopt(t Tool, dir string, o AdoptOptions) Workspace fails NoBase | BadName 
 	}
 	try CheckName(name)
 	if try taken(t, name) {
-		return NameTaken{Name: name}
+		return NameTaken{name}
 	}
 	if !t.copier.Has(folder) {
-		return Missing{Path: folder}
+		return Missing{folder}
 	}
 	let w = Workspace{Name: name, Id: idOf(t, name, folder), Path: folder, Parent: t.base, Branch: try t.vcs.Branch(folder), Cloner: "adopted", State: Active, Since: now(t), Base: try t.vcs.Head(folder), Latest: "", Deps: "", Token: "", Moving: "", Pinned: false, Until: 0}
 	try put(t, w)
@@ -927,7 +927,7 @@ func pinned(t Tool, name string, on bool) Workspace fails NoBase | NoWorkspace |
 		Workspace{..found.Value, Pinned: on}
 	case option.None:
 		t.lock.Release("")
-		return NoWorkspace{Name: name}
+		return NoWorkspace{name}
 	}
 	t.registry.Put(w) catch {
 	case Unkept as e:
@@ -961,7 +961,7 @@ func chosen(t Tool, name option.Option[string]) Workspace fails NoWorkspace | No
 		case option.Some[Workspace] as w:
 			w.Value
 		case option.None:
-			NoWorkspace{Name: n.Value}
+			NoWorkspace{n.Value}
 		}
 	case option.None:
 		for w in try t.registry.All() {
@@ -974,7 +974,7 @@ func chosen(t Tool, name option.Option[string]) Workspace fails NoWorkspace | No
 				return w
 			}
 		}
-		NotHere{Path: t.here}
+		NotHere{t.here}
 	}
 }
 
@@ -994,7 +994,7 @@ func Ready(t Tool, o ReadyOptions) Handed fails NoBase | NotHere | NoWorkspace |
 	let w = try active(try chosen(t, o.Name))
 	let branch = try t.vcs.Branch(w.Path)
 	if branch == "" {
-		return Detached{Path: w.Path}
+		return Detached{w.Path}
 	}
 	let request = try requestOf(t, o.Request)
 	let tree = try t.vcs.Snapshot(w.Path)
@@ -1004,7 +1004,7 @@ func Ready(t Tool, o ReadyOptions) Handed fails NoBase | NotHere | NoWorkspace |
 	try t.vcs.Push(w.Path, w.Parent, refs)
 	let held = t.vcs.Resolve(w.Parent, "refs/heads/"+branch) catch {
 	case NoRevision:
-		return VcsFailed{Reason: "\(w.Parent) has no \(branch) after the push"}
+		return VcsFailed{"\(w.Parent) has no \(branch) after the push"}
 	case VcsFailed as e:
 		return e
 	}
@@ -1023,11 +1023,11 @@ func Sync(t Tool, o SyncOptions) Synced fails NoBase | BadConfig | NotHere | NoW
 	let c = try config(t)
 	let w = try active(try chosen(t, o.Name))
 	if !try t.vcs.Clean(w.Path) {
-		return Dirty{Name: w.Name}
+		return Dirty{w.Name}
 	}
 	let branch = try t.vcs.Branch(w.Parent)
 	if branch == "" {
-		return Detached{Path: w.Parent}
+		return Detached{w.Parent}
 	}
 	let theirs = try t.vcs.Merge(w.Path, w.Parent, branch)
 	let synced = Workspace{..w, Base: theirs, Since: now(t)}

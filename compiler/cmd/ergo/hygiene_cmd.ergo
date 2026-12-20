@@ -68,7 +68,7 @@ func runVerifyHygiene(args []string, workDir string) int needs exec.Runner | fs.
 		return 2
 	}
 	let found = if rootSet {
-		option.Some[string]{Value: root}
+		option.Some[string]{root}
 	} else {
 		hygieneRepoRoot(workDir)
 	}
@@ -118,7 +118,7 @@ func hygieneRepoRoot(start string) option.Option[string] needs fs.Files {
 	let mut dir = filepath.Clean(start)
 	for _ in 0..256 {
 		if hygieneIsRepoRoot(dir) {
-			return option.Some[string]{Value: dir}
+			return option.Some[string]{dir}
 		}
 		let parent = filepath.Dir(dir)
 		if parent == dir {
@@ -152,7 +152,7 @@ func hygieneMaybe(path string) option.Option[string] needs fs.Files {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return option.None
 	}
-	option.Some[string]{Value: text}
+	option.Some[string]{text}
 }
 
 // hygieneAppendAll appends every finding of more to out.
@@ -535,7 +535,7 @@ func hygieneQuoted(s string, prefix string) string {
 func hygieneDodFloor(root string, compilerFiles [](string, string), whole bool, out mut []string) needs fs.Files {
 	match hygieneNeed(root, "compiler/ergo.mod", whole, out) {
 	case option.None:
-	case option.Some{Value: mod}:
+	case option.Some{mod}:
 		if compilerFiles.Len() == 0 {
 			*out = (*out).Append("no .ergo file below compiler/")
 			return
@@ -580,7 +580,7 @@ func hygieneDocList(root string, tracked []string, out mut []string) needs fs.Fi
 	for line in hygieneLines(text) {
 		if !strings.HasPrefix(line, "#") {
 			match strings.Cut(line, "\t") {
-			case option.Some{Value: c}:
+			case option.Some{c}:
 				if gone.Get(c.Before) != option.None {
 					continue
 				}
@@ -642,7 +642,7 @@ func hygieneFastTier(root string, ledgers [](string, string), fix bool, out mut 
 	let rel = "scripts/examples/fast-tier.txt"
 	match hygieneMaybe(hygieneAt(root, rel)) {
 	case option.None:
-	case option.Some{Value: text}:
+	case option.Some{text}:
 		let mut defaults = Map[string, bool]{}
 		for prog in hygieneDirNames(root, "examples") {
 			let tags = hygieneRead(hygieneAt(root, "examples/"+prog+"/tags"))
@@ -662,7 +662,7 @@ func hygieneFastTier(root string, ledgers [](string, string), fix bool, out mut 
 				drop[hygieneQuoted(f, "fast-tier.txt lists ")] = true
 			} else if strings.HasPrefix(f, "ledger rows [") {
 				match strings.Cut(f, "] name the default example ") {
-				case option.Some{Value: c}:
+				case option.Some{c}:
 					added = added.Append(hygieneQuoted(c.After, ""))
 				case option.None:
 				}
@@ -704,7 +704,7 @@ func hygieneLedgerRule(root string, tracked []string, ledgers [](string, string)
 	let mut shared = Map[string, []string]{}
 	match hygieneMaybe(hygieneAt(root, "scripts/mutants/commands.json")) {
 	case option.None:
-	case option.Some{Value: text}:
+	case option.Some{text}:
 		let (cmds, bad) = hygiene.LedgerSharedCommands(text)
 		if bad != "" {
 			*out = (*out).Append(bad)
@@ -719,7 +719,7 @@ func hygieneLedgerRule(root string, tracked []string, ledgers [](string, string)
 			let v = strings.TrimLeft(piece, " \t\n")
 			if strings.HasPrefix(v, "\"") {
 				match strings.Cut(v[1:], "\"") {
-				case option.Some{Value: f}:
+				case option.Some{f}:
 					named[f.Before] = true
 				case option.None:
 				}
@@ -756,7 +756,7 @@ func hygieneLedgerRule(root string, tracked []string, ledgers [](string, string)
 	let driftText = match hygieneNeed(root, hygieneLedgerDrift, whole, out) {
 	case option.None:
 		""
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		t
 	}
 	let mut held = Map[string, bool]{}
@@ -803,7 +803,7 @@ func hygieneLedgerRule(root string, tracked []string, ledgers [](string, string)
 func hygieneMovedRule(root string, whole bool, out mut []string) needs exec.Runner | fs.Files {
 	match hygieneNeed(root, "downstream/moved", whole, out) {
 	case option.None:
-	case option.Some{Value: text}:
+	case option.Some{text}:
 		let (lines, problems) = hygiene.ParseMoved(text)
 		let mut trees = Map[string, string]{}
 		if problems.Len() == 0 && hygieneMovedAt != "" {
@@ -882,7 +882,7 @@ func hygieneTextScans(root string, tracked []string, whole bool, fix bool, out m
 	}
 	match rowAllow {
 	case option.None:
-	case option.Some{Value: allowText}:
+	case option.Some{allowText}:
 		let found = hygiene.RowResidueFindings(rowFiles, allowText, rowRel)
 		if !fix {
 			hygieneAppendAll(out, found)
@@ -909,7 +909,7 @@ func hygieneTextScans(root string, tracked []string, whole bool, fix bool, out m
 			}
 		}
 	}
-	let (linksText, tagsText, _, haveIssue) = hygieneTriple(linksAllow, tags, option.Some[string]{Value: ""})
+	let (linksText, tagsText, _, haveIssue) = hygieneTriple(linksAllow, tags, option.Some[string]{""})
 	if haveIssue {
 		if whole && issueFiles.Len() < 1000 {
 			*out = (*out).Append("read " + strconv.Itoa(issueFiles.Len()) + " tracked files; the listing is broken")
@@ -940,7 +940,7 @@ func hygieneSymlinks(root string) Map[string, bool] needs exec.Runner {
 	for line in strings.Split(res.Stdout, "\n") {
 		if strings.HasPrefix(line, "120000 ") {
 			match strings.Cut(line, "\t") {
-			case option.Some{Value: c}:
+			case option.Some{c}:
 				out[c.After] = true
 			case option.None:
 			}
@@ -993,7 +993,7 @@ func hygieneLowerTags(tagsText string, found []string) string {
 					if strings.HasPrefix(f, head) && strings.Contains(f, " item tags, its row says "+cols[1]+"; set the row to ") {
 						let count = strings.TrimPrefix(f, head)
 						match strings.Cut(count, " ") {
-						case option.Some{Value: c}:
+						case option.Some{c}:
 							let got = strconv.Atoi(c.Before) catch {
 							case strconv.Malformed | strconv.OutOfRange:
 								want
@@ -1049,14 +1049,14 @@ func hygieneSpecCiteRules(root string, tracked []string, whole bool, out mut []s
 	}
 	match hygieneNeed(root, citesRel, whole, out) {
 	case option.None:
-	case option.Some{Value: allowText}:
+	case option.Some{allowText}:
 		let (allow, problems) = hygiene.ParseSpecCitationAllow(citesRel, allowText)
 		hygieneAppendAll(out, problems)
 		hygieneAppendAll(out, hygiene.SpecCitationFindings(srcNames, srcTexts, specs, allow, citesRel))
 	}
 	match hygieneNeed(root, uncitedRel, whole, out) {
 	case option.None:
-	case option.Some{Value: uncitedText}:
+	case option.Some{uncitedText}:
 		hygieneAppendAll(out, hygiene.SpecItemsCitedFindings(srcNames, srcTexts, specs, uncitedText))
 	}
 }
@@ -1100,7 +1100,7 @@ func hygieneSpecStatusRule(root string, specNames []string, specTexts []string, 
 	let allowRel = hygieneTestdata + "spec-status-allow.txt"
 	match hygieneNeed(root, "docs/spec/status.json", whole, out) {
 	case option.None:
-	case option.Some{Value: statusJSON}:
+	case option.Some{statusJSON}:
 		let (allow, problems) = hygiene.ParseSpecAllow(allowRel, hygieneRead(hygieneAt(root, allowRel)))
 		hygieneAppendAll(out, problems)
 		let witnesses = hygieneTestFuncs(root, tracked)
@@ -1156,7 +1156,7 @@ func hygieneSpecFiles(root string) ([]string, []string, string) needs fs.Files {
 func hygieneGitScript(trackedOut string) exec.Script {
 	let mut results = Map[string, exec.Result]{}
 	results = results.Put(exec.Key(exec.New("git", hygieneListArgs)), exec.Result{Status: 0, Stdout: trackedOut, Stderr: ""})
-	exec.Script{Results: results}
+	exec.Script{results}
 }
 
 // hygieneRun is one `ergo verify hygiene` run over mem.

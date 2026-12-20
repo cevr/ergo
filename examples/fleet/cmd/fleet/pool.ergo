@@ -174,7 +174,7 @@ func seal(net http.Remote, addr string) option.Option[string] {
 	case http.RequestFailed, http.OriginRefused, http.Denied, http.RedirectLimit:
 		return option.None
 	}
-	if resp.Status != 200 { option.None } else { option.Some[string]{Value: resp.Body} }
+	if resp.Status != 200 { option.None } else { option.Some[string]{resp.Body} }
 }
 
 // driven is the pool's loop as the case runs it: the case's pool, the

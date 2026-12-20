@@ -34,7 +34,7 @@ func PlanOf(paths []string, imports [][]string) Plan {
 		let mut out = []int{}
 		for path in imports[i] {
 			match first.Get(path) {
-			case option.Some{Value: j}:
+			case option.Some{j}:
 				if j != i && !slices.Contains(out, j) {
 					out = out.Append(j)
 				}
@@ -44,7 +44,7 @@ func PlanOf(paths []string, imports [][]string) Plan {
 		if !isBootstrapStd(p) {
 			for path in []string{"prelude", "option", "collections", "core"} {
 				match first.Get(path) {
-				case option.Some{Value: j}:
+				case option.Some{j}:
 					if j != i && !slices.Contains(out, j) {
 						out = out.Append(j)
 					}
@@ -128,7 +128,7 @@ type Stepped { T Typed, A option.Option[Art] }
 func Step(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, threads int, keep bool) Stepped {
 	let l = loadOne(u, arts, have0, threads)
 	let deps = depsOf(typingPaths(u.Path, store.ImportPaths(l.s)), arts)
-	let a = if keep { option.Some[Art]{Value: artOf(u, l)} } else { option.None }
+	let a = if keep { option.Some[Art]{artOf(u, l)} } else { option.None }
 	let mut ts = l.s
 	// And the packages below its imports (their closure), as TypeAt
 	// reads them; Plan keeps their Arts to this wave.
@@ -227,9 +227,9 @@ func frozenOf(paths []string, arts Map[string, option.Option[Art]]) []store.Froz
 	let mut acc = []store.Frozen{}
 	for path in paths {
 		match arts.Get(path) {
-		case option.Some{Value: inner}:
+		case option.Some{inner}:
 			match inner {
-			case option.Some{Value: a}:
+			case option.Some{a}:
 				acc = acc.Append(a.Frozen)
 			case option.None:
 				acc = acc.Append(store.Freeze(store.New(path, []string{})))
@@ -254,9 +254,9 @@ func artIface(path string, arts Map[string, option.Option[Art]], have0 []types.I
 		}
 	}
 	match arts.Get(path) {
-	case option.Some{Value: inner}:
+	case option.Some{inner}:
 		match inner {
-		case option.Some{Value: a}:
+		case option.Some{a}:
 			a.Iface
 		case option.None:
 			types.EmptyIface(path)
@@ -270,9 +270,9 @@ func depsOf(paths []string, arts Map[string, option.Option[Art]]) []expr.Dep {
 	let mut acc = []expr.Dep{}
 	for path in paths {
 		match arts.Get(path) {
-		case option.Some{Value: inner}:
+		case option.Some{inner}:
 			match inner {
-			case option.Some{Value: a}:
+			case option.Some{a}:
 				acc = acc.Append(a.Dep)
 			case option.None:
 			}
@@ -359,7 +359,7 @@ func planOrdered(picks []int) bool {
 		let mut reads = []int{}
 		for imp in imports[i] {
 			match first.Get(imp) {
-			case option.Some{Value: j}:
+			case option.Some{j}:
 				if j != i && !slices.Contains(reads, j) {
 					reads = reads.Append(j)
 				}
@@ -369,7 +369,7 @@ func planOrdered(picks []int) bool {
 		if !isBootstrapStd(p) {
 			for b in []string{"prelude", "option", "collections", "core"} {
 				match first.Get(b) {
-				case option.Some{Value: j}:
+				case option.Some{j}:
 					if j != i && !slices.Contains(reads, j) {
 						reads = reads.Append(j)
 					}
@@ -540,7 +540,7 @@ func streamMatches(picks []int, n int) bool {
 			let mut nextArts = []option.Option[Art]{}
 			for idx in wave {
 				let r = Step(units[idx], arts, []types.Iface{}, threads, plan.Last[idx] >= 0)
-				got[idx] = option.Some[Typed]{Value: r.T}
+				got[idx] = option.Some[Typed]{r.T}
 				nextArts = nextArts.Append(r.A)
 			}
 			for k, idx in wave {
@@ -565,7 +565,7 @@ func streamMatches(picks []int, n int) bool {
 			}
 			let want = TypeAt(prog, pos)
 			match got[i] {
-			case option.Some{Value: d}:
+			case option.Some{d}:
 				if !typedEqual(d, want, u.Path) {
 					return false
 				}

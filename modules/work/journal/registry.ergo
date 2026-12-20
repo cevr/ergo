@@ -90,11 +90,11 @@ func Compact(r Registry, since int64) fails work.Unkept {
 func replace(r Registry, text string) fails work.Unkept {
 	r.writes.WriteFile(r.path, text) catch {
 	case fs.NotFound:
-		return work.Unkept{Reason: "\(r.path): its folder is not there; run work init"}
+		return work.Unkept{"\(r.path): its folder is not there; run work init"}
 	case fs.Denied:
-		return work.Unkept{Reason: "\(r.path): permission denied"}
+		return work.Unkept{"\(r.path): permission denied"}
 	case fs.Failed as f:
-		return work.Unkept{Reason: "\(r.path): \(f.Reason)"}
+		return work.Unkept{"\(r.path): \(f.Reason)"}
 	}
 }
 
@@ -108,9 +108,9 @@ func load(r Registry) string fails work.Unkept {
 	case fs.NotFound:
 		""
 	case fs.Denied:
-		return work.Unkept{Reason: "\(r.path): permission denied"}
+		return work.Unkept{"\(r.path): permission denied"}
 	case fs.Failed as f:
-		return work.Unkept{Reason: "\(r.path): \(f.Reason)"}
+		return work.Unkept{"\(r.path): \(f.Reason)"}
 	}
 }
 
@@ -135,11 +135,11 @@ func appendChecked(r Registry, text string, versioned bool, line string) fails w
 	}
 	r.writes.AppendFile(r.path, line) catch {
 	case fs.NotFound:
-		return work.Unkept{Reason: "\(r.path): its folder is not there; run work init"}
+		return work.Unkept{"\(r.path): its folder is not there; run work init"}
 	case fs.Denied:
-		return work.Unkept{Reason: "\(r.path): permission denied"}
+		return work.Unkept{"\(r.path): permission denied"}
 	case fs.Failed as f:
-		return work.Unkept{Reason: "\(r.path): \(f.Reason)"}
+		return work.Unkept{"\(r.path): \(f.Reason)"}
 	}
 }
 
@@ -162,7 +162,7 @@ func checkFormat(text string) bool fails work.Unkept {
 	}
 	let writer = try field(0, fields[2])
 	if fields[1] != RegistryFormat {
-		return work.Unkept{Reason: "registry format \(fields[1]) was written by \(writer); use Work from that build or a newer build that supports registry format \(fields[1]); do not edit the header"}
+		return work.Unkept{"registry format \(fields[1]) was written by \(writer); use Work from that build or a newer build that supports registry format \(fields[1]); do not edit the header"}
 	}
 	true
 }
@@ -268,7 +268,7 @@ func field(i int, text string) string fails work.Unkept {
 	}
 }
 
-func bad(i int, why string) work.Unkept { work.Unkept{Reason: "registry line \(i + 1): \(why)"} }
+func bad(i int, why string) work.Unkept { work.Unkept{"registry line \(i + 1): \(why)"} }
 
 // RegistryFormatFencesEveryOperation checks the version before replaying
 // rows, and refuses every mutation without changing an unsupported file.

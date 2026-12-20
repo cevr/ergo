@@ -121,7 +121,7 @@ func planHoist(inp Input, ws Workspace, g Duplicate) hoistPlan {
 	case IntoPackage as p:
 		p.Pkg
 	case _:
-		return HoistRefused{Why: DestinationText(ws, g.Dest)}
+		return HoistRefused{DestinationText(ws, g.Dest)}
 	}
 	let dest = ws.Packages[d]
 	let name = g.Members[0].d.Name
@@ -135,17 +135,17 @@ func planHoist(inp Input, ws Workspace, g Duplicate) hoistPlan {
 		let f = memberFile(inp, ws, m)
 		match dense.Unpack(syntax.FuncDeclOf(f.Parsed.Tree, m.d.Row).Recv) {
 		case option.Some:
-			return HoistRefused{Why: "\(name) is a method"}
+			return HoistRefused{"\(name) is a method"}
 		case option.None:
 		}
 	}
 	let destFiles = inp.Units[dest.Unit].Files
 	if destFiles.Len() == 0 || slices.Any(destFiles, func(f FileInput) bool { f.Parsed.Failed }) {
-		return HoistRefused{Why: "the destination \(dest.Path) has no file that parses"}
+		return HoistRefused{"the destination \(dest.Path) has no file that parses"}
 	}
 	let destDecls = semhash.Of(slices.Transform(destFiles, func(f FileInput) bind.File { bind.File{Name: f.Rel, Parsed: f.Parsed} })).Decls
 	if slices.Any(destDecls, func(x semhash.Decl) bool { x.Name == exported }) {
-		return HoistRefused{Why: "the destination \(dest.Path) already declares \(exported)"}
+		return HoistRefused{"the destination \(dest.Path) already declares \(exported)"}
 	}
 	let alias = lastPathElem(dest.Path)
 	let first = g.Members[0]
@@ -164,7 +164,7 @@ func planHoist(inp Input, ws Workspace, g Duplicate) hoistPlan {
 			let path = s.Text[0:strings.LastIndex(s.Text, ".")]
 			let local = boundName(firstImports, path)
 			if local != lastPathElem(path) {
-				return HoistRefused{Why: "\(name) imports \(path) as \(local)"}
+				return HoistRefused{"\(name) imports \(path) as \(local)"}
 			}
 			if path == dest.Path {
 				inner = inner.Append((s.At - start, local.Len() + 1, ""))
@@ -172,7 +172,7 @@ func planHoist(inp Input, ws Workspace, g Duplicate) hoistPlan {
 			}
 			let bound = pathBound(target.imports, local)
 			if bound != "" && bound != path {
-				return HoistRefused{Why: "\(dest.Path) binds \(local) to \(bound)"}
+				return HoistRefused{"\(dest.Path) binds \(local) to \(bound)"}
 			}
 			if bound == "" && !slices.Contains(target.adds, path) {
 				target.adds = target.adds.Append(path)
@@ -208,7 +208,7 @@ func planHoist(inp Input, ws Workspace, g Duplicate) hoistPlan {
 				let mut ue = maps.GetOr(byFile, upath, newFileEdits(upath, uf))
 				let bound = pathBound(ue.imports, alias)
 				if bound != "" && bound != dest.Path {
-					return HoistRefused{Why: "\(upath) binds \(alias) to \(bound)"}
+					return HoistRefused{"\(upath) binds \(alias) to \(bound)"}
 				}
 				if bound == "" && !slices.Contains(ue.adds, dest.Path) {
 					ue.adds = ue.adds.Append(dest.Path)
@@ -244,7 +244,7 @@ func planHoist(inp Input, ws Workspace, g Duplicate) hoistPlan {
 			edits = edits.Append(Edit{File: k, Fix: fx})
 		}
 	}
-	HoistPlanned{H: Hoist{Name: exported, Dest: dest.Path, Edits: edits}}
+	HoistPlanned{Hoist{Name: exported, Dest: dest.Path, Edits: edits}}
 }
 
 func newFileEdits(path string, f FileInput) fileEdits {

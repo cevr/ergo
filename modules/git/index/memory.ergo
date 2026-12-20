@@ -18,7 +18,7 @@ func NewMemoryIndex(raw []Entry) MemoryIndex {
 			dedup = dedup.Append(e)
 		}
 	}
-	MemoryIndex{entries: dedup}
+	MemoryIndex{dedup}
 }
 
 // Entries implements IndexReader.Entries on MemoryIndex.
@@ -37,7 +37,7 @@ func Lookup(m MemoryIndex, path string, stage int) option.Option[Entry] {
 		let mid = lo + (hi-lo)/2
 		let cmp = comparePathStage(m.entries[mid].Path, m.entries[mid].Stage, path, stage)
 		if cmp == 0 {
-			return option.Some[Entry]{Value: m.entries[mid]}
+			return option.Some[Entry]{m.entries[mid]}
 		}
 		if cmp < 0 {
 			lo = mid + 1

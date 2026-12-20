@@ -114,7 +114,7 @@ law FramedAnswerStreamsExitLines(payload string) {
 	let heldPayload = Encode("held:" + payload)
 	let echoPayload = Encode(payload)
 	let batch = request("0", "Hold", heldPayload) + "\n" + request("1", "Echo", echoPayload) + "\n"
-	let r = http.Request{Method: "POST", Path: "/rpc/", RawPath: "/rpc/", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/x-ndjson"}}, Body: http.Buffered{Text: batch}}
+	let r = http.Request{Method: "POST", Path: "/rpc/", RawPath: "/rpc/", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/x-ndjson"}}, Body: http.Buffered{batch}}
 	let response = with context { http.Streaming: http.NewRecorder() } {
 		Answer(r, "/rpc", func(tag string, p string) string fails Failed { p }) catch {
 		case http.Started:
@@ -137,7 +137,7 @@ law FramedAnswerStreamsExitLines(payload string) {
 // message is a Defect, in the body's framing: an array for json, a line
 // for ndjson (FD1-g2).
 law AnswerRefusesWhatIsNotACall(text string) {
-	let get = http.Request{Method: "GET", Path: "/rpc", RawPath: "/rpc", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}
+	let get = http.Request{Method: "GET", Path: "/rpc", RawPath: "/rpc", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{""}}
 	let refused = with context { http.Streaming: http.NewRecorder() } {
 		Answer(get, "/rpc", func(tag string, p string) string fails Failed { p }) catch {
 		case http.Started:
@@ -145,14 +145,14 @@ law AnswerRefusesWhatIsNotACall(text string) {
 		}
 	}
 	let bad = "{\"_tag\":\"Request\"," + Encode(text) + ","
-	let jsonReq = http.Request{Method: "POST", Path: "/rpc", RawPath: "/rpc", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: http.Buffered{Text: bad}}
+	let jsonReq = http.Request{Method: "POST", Path: "/rpc", RawPath: "/rpc", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: http.Buffered{bad}}
 	let jsonResp = with context { http.Streaming: http.NewRecorder() } {
 		Answer(jsonReq, "/rpc", func(tag string, p string) string fails Failed { p }) catch {
 		case http.Started:
 			http.Response{Status: 0, Header: []http.Field{}, Body: "started"}
 		}
 	}
-	let ndjsonReq = http.Request{Method: "POST", Path: "/rpc/", RawPath: "/rpc/", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/x-ndjson"}}, Body: http.Buffered{Text: bad}}
+	let ndjsonReq = http.Request{Method: "POST", Path: "/rpc/", RawPath: "/rpc/", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/x-ndjson"}}, Body: http.Buffered{bad}}
 	let ndjsonResp = with context { http.Streaming: http.NewRecorder() } {
 		Answer(ndjsonReq, "/rpc", func(tag string, p string) string fails Failed { p }) catch {
 		case http.Started:
@@ -226,7 +226,7 @@ func Dial(url string) Conn needs os.Ambient { DialWith(url, []http.Field{}) }
 // Content-Type is the protocol's, and is not sent).
 func DialWith(url string, header []http.Field) Conn needs os.Ambient {
 	let sent = requestHeader(header)
-	Conn{post: func(tag string, payload string) string fails Failed | Unrepresentable | Transport { try call(url, sent, tag, payload) }}
+	Conn{func(tag string, payload string) string fails Failed | Unrepresentable | Transport { try call(url, sent, tag, payload) }}
 }
 
 // requestHeader is header without a field named Content-Type, which the
@@ -265,13 +265,13 @@ law RequestHeaderDropsOnlyContentType(names []bool, values []string) {
 // ran. A test binds the generated Client of a contract over a Loopback of
 // its server, so the contract's laws hold through the wire.
 func Loopback(handle own func(tag string, payload string) string fails Failed) Conn {
-	Conn{post: func(tag string, payload string) string fails Failed | Unrepresentable | Transport {
+	Conn{func(tag string, payload string) string fails Failed | Unrepresentable | Transport {
 		let id = nextID()
-		let r = http.Request{Method: "POST", Path: "/rpc/", RawPath: "/rpc/", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: http.Buffered{Text: request(id, tag, payload)}}
+		let r = http.Request{Method: "POST", Path: "/rpc/", RawPath: "/rpc/", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: http.Buffered{request(id, tag, payload)}}
 		let answer = with context { http.Streaming: http.NewRecorder() } {
 			Answer(r, "/rpc", handle) catch {
 			case http.Started:
-				fail Transport{Reason: "the loopback answered one request twice"}
+				fail Transport{"the loopback answered one request twice"}
 			}
 		}
 		let contentType = match http.Header(answer.Header, "Content-Type") {
@@ -357,6 +357,6 @@ func Encode[T wire](v T) string needs wired[T] {
 func Decode[T wire](what string, text string) T fails Transport needs wired[T] {
 	json.Decode(json.Codec[T]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case _:
-		return Transport{Reason: "the \(what) is not the contract's: \(text)"}
+		return Transport{"the \(what) is not the contract's: \(text)"}
 	}
 }

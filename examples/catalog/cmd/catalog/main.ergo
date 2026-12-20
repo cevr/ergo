@@ -40,9 +40,9 @@ func Parse(args []string) Command fails os.Exit {
 	}
 	match args[0] {
 	case "feed":
-		Feed{N: n}
+		Feed{n}
 	case "receipt":
-		Receipt{N: n}
+		Receipt{n}
 	case _:
 		os.Exit{Code: 2, Message: Usage}
 	}

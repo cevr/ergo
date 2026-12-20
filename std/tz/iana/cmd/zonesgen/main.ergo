@@ -62,7 +62,7 @@ func sortZones(zones []ZoneEntry) []ZoneEntry {
 func walkDir(dir string, rel string) []ZoneEntry fails ZonesGenError needs fs.Files {
 	let names = fs.Files.ReadDir(dir) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		fail ZonesGenError{Message: dir + ": cannot be read"}
+		fail ZonesGenError{dir + ": cannot be read"}
 	}
 	let mut zones = []ZoneEntry{}
 	for name in names {
@@ -70,7 +70,7 @@ func walkDir(dir string, rel string) []ZoneEntry fails ZonesGenError needs fs.Fi
 		let child = dir + "/" + name
 		let info = fs.Files.Stat(child) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			fail ZonesGenError{Message: child + ": cannot be read"}
+			fail ZonesGenError{child + ": cannot be read"}
 		}
 		if info.Dir {
 			for z in try walkDir(child, childRel) {
@@ -79,7 +79,7 @@ func walkDir(dir string, rel string) []ZoneEntry fails ZonesGenError needs fs.Fi
 		} else {
 			let data = fs.Files.ReadFile(child) catch {
 			case fs.NotFound, fs.Denied, fs.Failed:
-				fail ZonesGenError{Message: child + ": cannot be read"}
+				fail ZonesGenError{child + ": cannot be read"}
 			}
 			zones = zones.Append(ZoneEntry{Name: childRel, Data: data})
 		}
@@ -94,7 +94,7 @@ func walkDir(dir string, rel string) []ZoneEntry fails ZonesGenError needs fs.Fi
 func ReadZicSource(from string) ([]ZoneEntry, string) fails ZonesGenError needs fs.Files {
 	let info = fs.Files.Stat(from) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		fail ZonesGenError{Message: from + ": cannot be read"}
+		fail ZonesGenError{from + ": cannot be read"}
 	}
 	if info.Dir {
 		let zones = sortZones(try walkDir(from, ""))
@@ -107,11 +107,11 @@ func ReadZicSource(from string) ([]ZoneEntry, string) fails ZonesGenError needs 
 	}
 	let raw = fs.Files.ReadFile(from) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		fail ZonesGenError{Message: from + ": cannot be read"}
+		fail ZonesGenError{from + ": cannot be read"}
 	}
 	let a = archive.Read(raw.Bytes(), zipLimit) catch {
 	case archive.Unsafe, archive.UnsafeLink, archive.ThroughLink, archive.Malformed, archive.Truncated, archive.Unsupported, archive.BadChecksum, archive.LimitExceeded:
-		fail ZonesGenError{Message: from + ": is not a readable zip"}
+		fail ZonesGenError{from + ": is not a readable zip"}
 	}
 	let mut zones = []ZoneEntry{}
 	for i, e in archive.Entries(a) {
@@ -191,7 +191,7 @@ func parseArgs(args []string) (zonesOptions, string) {
 func readOut(path string) string fails ZonesGenError needs fs.Files {
 	fs.Files.ReadFile(path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		fail ZonesGenError{Message: path + ": cannot be read"}
+		fail ZonesGenError{path + ": cannot be read"}
 	}
 }
 
@@ -199,7 +199,7 @@ func readOut(path string) string fails ZonesGenError needs fs.Files {
 func writeOut(path string, text string) fails ZonesGenError needs fs.Writes {
 	fs.Writes.WriteFile(path, text) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		fail ZonesGenError{Message: path + ": cannot be written"}
+		fail ZonesGenError{path + ": cannot be written"}
 	}
 }
 
@@ -207,10 +207,10 @@ func writeOut(path string, text string) fails ZonesGenError needs fs.Writes {
 // compared with what would be written and refused when either differs.
 func runJob(opts zonesOptions) fails ZonesGenError needs fs.Files | fs.Writes {
 	if opts.from == "" {
-		fail ZonesGenError{Message: "-from is required: pass a zic output directory or zip"}
+		fail ZonesGenError{"-from is required: pass a zic output directory or zip"}
 	}
 	if opts.version == "" {
-		fail ZonesGenError{Message: "-version is required: name the IANA release of -from"}
+		fail ZonesGenError{"-version is required: name the IANA release of -from"}
 	}
 	let (zones, digest) = try ReadZicSource(opts.from)
 	let bin = try EncodeZonesBin(opts.version, digest, zones)
@@ -220,7 +220,7 @@ func runJob(opts zonesOptions) fails ZonesGenError needs fs.Files | fs.Writes {
 			let path = if want == bin { opts.out } else { opts.ergo }
 			let old = try readOut(path)
 			if old != want {
-				fail ZonesGenError{Message: path + " is not what " + opts.from + " gives (" + ZonesHeader(old) + ")"}
+				fail ZonesGenError{path + " is not what " + opts.from + " gives (" + ZonesHeader(old) + ")"}
 			}
 		}
 		return
@@ -417,7 +417,7 @@ law ZonesGenDirectoryAndCheckLaw(seed uint64) {
 		case archive.Unsafe, archive.ThroughLink:
 			return false
 		}
-		let raw = archive.Write(a, archive.Zip{Level: 0}) catch {
+		let raw = archive.Write(a, archive.Zip{0}) catch {
 		case archive.TooLarge, archive.Unsupported:
 			return false
 		}

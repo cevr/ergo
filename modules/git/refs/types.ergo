@@ -146,25 +146,25 @@ type RefReader {
 		let _ = ReadRef("../escape") catch {
 		case PathEscape:
 			sawEsc = true
-			Ref{Name: "", Target: Symbolic{Target: ""}, Peeled: option.None}
+			Ref{Name: "", Target: Symbolic{""}, Peeled: option.None}
 		case NotFound, InvalidRefName, CorruptRef, IOFailed:
-			Ref{Name: "", Target: Symbolic{Target: ""}, Peeled: option.None}
+			Ref{Name: "", Target: Symbolic{""}, Peeled: option.None}
 		}
 		let mut sawDotDot = false
 		let _ = ReadRef("refs/heads/" + tag + "..bad") catch {
 		case InvalidRefName, PathEscape:
 			sawDotDot = true
-			Ref{Name: "", Target: Symbolic{Target: ""}, Peeled: option.None}
+			Ref{Name: "", Target: Symbolic{""}, Peeled: option.None}
 		case NotFound, CorruptRef, IOFailed:
-			Ref{Name: "", Target: Symbolic{Target: ""}, Peeled: option.None}
+			Ref{Name: "", Target: Symbolic{""}, Peeled: option.None}
 		}
 		let mut sawLock = false
 		let _ = ReadRef("refs/heads/x.lock") catch {
 		case InvalidRefName:
 			sawLock = true
-			Ref{Name: "", Target: Symbolic{Target: ""}, Peeled: option.None}
+			Ref{Name: "", Target: Symbolic{""}, Peeled: option.None}
 		case NotFound, CorruptRef, PathEscape, IOFailed:
-			Ref{Name: "", Target: Symbolic{Target: ""}, Peeled: option.None}
+			Ref{Name: "", Target: Symbolic{""}, Peeled: option.None}
 		}
 		sawEsc && sawDotDot && sawLock
 	},

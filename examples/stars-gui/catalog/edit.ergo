@@ -40,7 +40,7 @@ func ParseCell(c Column, text string) Cell fails Refused {
 		if strings.Contains(text, "\t") || strings.Contains(text, "\n") || strings.Contains(text, "\r") {
 			return Refused{Column: c, Text: text, Reason: Separator}
 		}
-		Text{Value: text}
+		Text{text}
 	case Magnitude:
 		Fixed{Value: try fixedIn(c, text, 2, -3000, 3000), Places: 2}
 	case Distance:
@@ -66,7 +66,7 @@ func ParseCell(c Column, text string) Cell fails Refused {
 		if h > 23 || m > 59 {
 			return Refused{Column: c, Text: text, Reason: OutOfRange{Low: "00h00m", High: "23h59m"}}
 		}
-		Hours{Minutes: h*60 + m}
+		Hours{h*60 + m}
 	case Planets:
 		let n = match parseDigits(text, 4) {
 		case option.Some[int] as v:
@@ -77,7 +77,7 @@ func ParseCell(c Column, text string) Cell fails Refused {
 		if n > 999 {
 			return Refused{Column: c, Text: text, Reason: OutOfRange{Low: "0", High: "999"}}
 		}
-		Count{Value: n}
+		Count{n}
 	}
 }
 
@@ -145,7 +145,7 @@ func parseDigits(text string, maxLen int) option.Option[int] {
 		}
 		n = n*10 + int(c-'0')
 	}
-	option.Some[int]{Value: n}
+	option.Some[int]{n}
 }
 
 // Set is s with column c holding cell. A cell of another column's variant
@@ -212,7 +212,7 @@ law PlanetsTakeAtMost999(n int) {
 	case Refused:
 		return false
 	}
-	let want = Count{Value: 999}
+	let want = Count{999}
 	if top != want {
 		return false
 	}
@@ -239,7 +239,7 @@ func normal(s Star) Star {
 	for c in []Column{Name, Constellation, Class} {
 		let _ = ParseCell(c, CellText(CellOf(out, c))) catch {
 		case Refused:
-			out = Set(out, c, Text{Value: "x"})
+			out = Set(out, c, Text{"x"})
 			continue
 		}
 	}

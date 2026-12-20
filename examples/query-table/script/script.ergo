@@ -155,7 +155,7 @@ func run(h mut Host, site Site, gone queue.Queue[[]explorer.Command]) []string f
 			case explorer.Replace as r:
 				asks = asks.Append("replace \(r.Path)")
 				ui.Replace(ui.History(h), ui.ParseURL(r.Path))
-				let _ = try site.Ask(explorer.OnTable{Signal: table.Navigated{Path: r.Path}})
+				let _ = try site.Ask(explorer.OnTable{table.Navigated{r.Path}})
 				try ui.Settle(h)
 			case explorer.Push as p:
 				asks = asks.Append("push \(p.Path)")
@@ -174,19 +174,19 @@ func actsOf(line string) []ui.Act fails Bad {
 	let rest = strings.TrimSpace(strings.TrimPrefix(line, words[0]))
 	match words[0] {
 	case "visit":
-		[]ui.Act{ui.NavigateTo{Href: rest}}
+		[]ui.Act{ui.NavigateTo{rest}}
 	case "search":
-		[]ui.Act{ui.FillIn{At: ui.WithPlaceholder{Text: screen.SearchPlaceholder}, Text: rest}}
+		[]ui.Act{ui.FillIn{At: ui.WithPlaceholder{screen.SearchPlaceholder}, Text: rest}}
 	case "sort":
 		for c in query.Columns {
 			if query.ColumnName(c) == rest {
-				return []ui.Act{ui.ClickOn{At: ui.Within{In: ui.WithRole{Role: ui.TableCell, Name: screen.Label(c)}, At: ui.WithRole{Role: ui.Button, Name: ""}}}}
+				return []ui.Act{ui.ClickOn{ui.Within{In: ui.WithRole{Role: ui.TableCell, Name: screen.Label(c)}, At: ui.WithRole{Role: ui.Button, Name: ""}}}}
 			}
 		}
-		Bad{Why: "a column is Name, Period, Diet, Length or Weight"}
+		Bad{"a column is Name, Period, Diet, Length or Weight"}
 	case "diet", "period":
 		let name = if words[0] == "diet" { "Diet" } else { "Period" }
-		[]ui.Act{press(name), ui.ClickOn{At: ui.Within{In: ui.WithRole{Role: ui.Menu, Name: name}, At: ui.WithRole{Role: ui.MenuItem, Name: rest}}}}
+		[]ui.Act{press(name), ui.ClickOn{ui.Within{In: ui.WithRole{Role: ui.Menu, Name: name}, At: ui.WithRole{Role: ui.MenuItem, Name: rest}}}}
 	case "press":
 		match rest {
 		case "diet":
@@ -194,27 +194,27 @@ func actsOf(line string) []ui.Act fails Bad {
 		case "period":
 			[]ui.Act{press("Period")}
 		case _:
-			Bad{Why: "press diet or press period"}
+			Bad{"press diet or press period"}
 		}
 	case "choose":
-		[]ui.Act{ui.ClickOn{At: ui.WithRole{Role: ui.MenuItem, Name: rest}}}
+		[]ui.Act{ui.ClickOn{ui.WithRole{Role: ui.MenuItem, Name: rest}}}
 	case "key":
 		let name = if rest == "Space" { " " } else { rest }
-		[]ui.Act{ui.KeyIn{Press: ui.KeyPress{Name: name, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}}
+		[]ui.Act{ui.KeyIn{ui.KeyPress{Name: name, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}}
 	case "link":
-		[]ui.Act{ui.ClickOn{At: ui.WithRole{Role: ui.Link, Name: rest}}}
+		[]ui.Act{ui.ClickOn{ui.WithRole{Role: ui.Link, Name: rest}}}
 	case "back":
 		[]ui.Act{ui.GoBack}
 	case "start":
-		Bad{Why: "start is the first line only"}
+		Bad{"start is the first line only"}
 	case _:
-		Bad{Why: "unknown word \(words[0])"}
+		Bad{"unknown word \(words[0])"}
 	}
 }
 
 // press clicks the button of the list box named name.
 func press(name string) ui.Act {
-	ui.ClickOn{At: ui.Within{In: ui.WithRole{Role: ui.Group, Name: name}, At: ui.WithRole{Role: ui.Button, Name: ""}}}
+	ui.ClickOn{ui.Within{In: ui.WithRole{Role: ui.Group, Name: name}, At: ui.WithRole{Role: ui.Button, Name: ""}}}
 }
 
 // seen is what the screen shows, read part by part.
@@ -269,7 +269,7 @@ func walk(x ui.Shape[explorer.Signal], s seen, within string) seen {
 		}
 		s
 	case ui.InputNode as i:
-		seen{..s, Search: option.Some[string]{Value: i.Value}}
+		seen{..s, Search: option.Some[string]{i.Value}}
 	case ui.SemanticNode as g:
 		let a = g.Access
 		if a.Role == ui.Heading {

@@ -76,7 +76,7 @@ law WorkRunsTheWorkProgramWithItsStatus(status uint8) {
 	ran = ran.Put(exec.Key(exec.New("work", []string{"list"})), exec.Result{Status: drawn, Stdout: "one workspace\n", Stderr: ""})
 	let rec = io.NewRecorder()
 	let code = with context {
-		exec.Runner: exec.Script{Results: ran},
+		exec.Runner: exec.Script{ran},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,
@@ -89,7 +89,7 @@ law WorkRunsTheWorkProgramWithItsStatus(status uint8) {
 
 	let absent = io.NewRecorder()
 	let missing = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   absent,

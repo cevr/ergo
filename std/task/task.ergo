@@ -58,7 +58,7 @@ type Defected { Reason string, Defect Defect }
 // type T. Foreign faults and payloads of any other type return None.
 func ReasonOf[T](d Defect) option.Option[T] {
 	if defectHas[T](d) {
-		option.Some[T]{Value: defectAs[T](d)}
+		option.Some[T]{defectAs[T](d)}
 	} else {
 		option.None
 	}
@@ -97,7 +97,7 @@ func ExitOf[T own, E](t own Task[T, E]) Exit[T, E] {
 	let k = exitOf(t) catch {
 	case err:
 		let _ = exitReason(t)
-		return Failed[E]{Error: err}
+		return Failed[E]{err}
 	}
 	if k == 2 {
 		let d = exitDefect(t)
@@ -107,7 +107,7 @@ func ExitOf[T own, E](t own Task[T, E]) Exit[T, E] {
 		let _ = exitReason(t)
 		return Stopped
 	}
-	Done[T]{Value: exitValue(t)}
+	Done[T]{exitValue(t)}
 }
 
 // OutcomeOf waits for t as ExitOf does and distinguishes a stop caused by
@@ -116,7 +116,7 @@ func OutcomeOf[T own, E](t own Task[T, E]) Outcome[T, E] {
 	let k = exitOf(t) catch {
 	case err:
 		let _ = exitReason(t)
-		return Failed[E]{Error: err}
+		return Failed[E]{err}
 	}
 	if k == 2 {
 		let d = exitDefect(t)
@@ -130,12 +130,12 @@ func OutcomeOf[T own, E](t own Task[T, E]) Outcome[T, E] {
 		let _ = exitReason(t)
 		return Stopped
 	}
-	Done[T]{Value: exitValue(t)}
+	Done[T]{exitValue(t)}
 }
 
 func outcomeOfBody(x int, fail bool) int fails odd {
 	if fail {
-		return odd{N: x}
+		return odd{x}
 	}
 	x
 }
@@ -173,7 +173,7 @@ func holdDeep(n int, k int, xs []int, s string, m Map[string, int], f func() int
 		return r + ys.Len() + t.Len() + mm.Len() + g()
 	}
 	if k == 0 {
-		die deepFault{Depth: ys.Len()}
+		die deepFault{ys.Len()}
 	}
 	if k == 1 {
 		return ys[ys.Len()]
@@ -189,7 +189,7 @@ func holdDeep(n int, k int, xs []int, s string, m Map[string, int], f func() int
 // at depth d: the die's payload, or the text Go's runtime gives the fault.
 func deepReasonFits(k int, d int, x Defected) bool {
 	if k == 0 {
-		return ReasonAs[deepFault](x) == option.Some[deepFault]{Value: deepFault{Depth: 4 + d}}
+		return ReasonAs[deepFault](x) == option.Some[deepFault]{deepFault{4 + d}}
 	}
 	if k == 1 {
 		return strings.Contains(x.Reason, "index out of range") && ReasonAs[deepFault](x) == option.None
@@ -227,7 +227,7 @@ law DefectContainedDropsEveryLiveCell(depth uint8, kind uint8) {
 	case _:
 		false
 	}
-	contained && sibling.Wait() == 6 && shared.Len() == 3 && shared[2] == 3 && base.Get("root") == option.Some[int]{Value: d}
+	contained && sibling.Wait() == 6 && shared.Len() == 3 && shared[2] == 3 && base.Get("root") == option.Some[int]{d}
 }
 
 // lifoMark is a resource whose release pushes its id to a queue.
@@ -248,7 +248,7 @@ type lifoFault { N int }
 // index past the end) after its push. The deepest frame raises lifoFault.
 func lifoBody(i int, n int, second bool, marks queue.Queue[int]) int defects {
 	if i == n {
-		die lifoFault{N: n}
+		die lifoFault{n}
 	}
 	if i%2 == 0 {
 		let r = lifoMark{marks: marks, id: i}
@@ -286,10 +286,10 @@ law DefectUnwindsClosersAndExitsLIFO(n uint8, secondFault uint8) {
 	case Defected as x:
 		let mut ok = marks.Len() == k
 		for i in 0..k {
-			ok = ok && marks.Poll() == option.Some[int]{Value: k - 1 - i}
+			ok = ok && marks.Poll() == option.Some[int]{k - 1 - i}
 		}
 		let defects = if second { 2 } else { 1 }
-		ok && ReasonAs[lifoFault](x) == option.Some[lifoFault]{Value: lifoFault{N: k}} && x.Defect.DefectCount() == defects && x.Reason == x.Defect.Text()
+		ok && ReasonAs[lifoFault](x) == option.Some[lifoFault]{lifoFault{k}} && x.Defect.DefectCount() == defects && x.Reason == x.Defect.Text()
 	case _:
 		false
 	}
@@ -315,7 +315,7 @@ law DefectReasonAsPreservesDiePayload(code int, tag string) {
 	let t = Go() { raisePayload(code, tag) }
 	match OutcomeOf(t) {
 	case Defected as x:
-		ReasonAs[faultPayload](x) == option.Some[faultPayload]{Value: faultPayload{Code: code, Tag: tag}} && ReasonAs[otherPayload](x) == option.None && ReasonOf[faultPayload](x.Defect) == option.Some[faultPayload]{Value: faultPayload{Code: code, Tag: tag}} && x.Defect.DefectCount() == 1
+		ReasonAs[faultPayload](x) == option.Some[faultPayload]{faultPayload{Code: code, Tag: tag}} && ReasonAs[otherPayload](x) == option.None && ReasonOf[faultPayload](x.Defect) == option.Some[faultPayload]{faultPayload{Code: code, Tag: tag}} && x.Defect.DefectCount() == 1
 	case _:
 		false
 	}
@@ -533,7 +533,7 @@ law DefectIsObservedOnce(n int) {
 	let t = Go() { try ended(k, n) }
 	match ExitOf(t) {
 	case Defected as d:
-		k == 0 && ReasonAs[simulatedTaskCrash](d) == option.Some[simulatedTaskCrash]{Value: simulatedTaskCrash{N: n}} && strings.HasPrefix(d.Reason, "die at ")
+		k == 0 && ReasonAs[simulatedTaskCrash](d) == option.Some[simulatedTaskCrash]{simulatedTaskCrash{n}} && strings.HasPrefix(d.Reason, "die at ")
 	case Failed[odd] as f:
 		k == 1 && f.Error.N == n
 	case Done[int] as v:
@@ -551,10 +551,10 @@ type cleanupStimulus { Actions int }
 
 func ended(k int, n int) int fails odd defects {
 	if k == 0 {
-		die simulatedTaskCrash{N: n}
+		die simulatedTaskCrash{n}
 	}
 	if k == 1 {
-		return odd{N: n}
+		return odd{n}
 	}
 	n
 }
@@ -567,7 +567,7 @@ func crashed(k int, marks queue.Queue[int]) int defects {
 			}
 		}
 	}
-	die cleanupStimulus{Actions: k}
+	die cleanupStimulus{k}
 }
 
 // ExitOfWaitsForCleanup: the exit actions of a task that a defect ended
@@ -578,7 +578,7 @@ law ExitOfWaitsForCleanup(n int) {
 	let t = Go() { crashed(k, marks) }
 	match ExitOf(t) {
 	case Defected as d:
-		marks.Len() == k && ReasonAs[cleanupStimulus](d) == option.Some[cleanupStimulus]{Value: cleanupStimulus{Actions: k}}
+		marks.Len() == k && ReasonAs[cleanupStimulus](d) == option.Some[cleanupStimulus]{cleanupStimulus{k}}
 	case _:
 		false
 	}

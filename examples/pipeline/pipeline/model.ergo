@@ -56,7 +56,7 @@ law CloseStopsTheActor(c SubmitRun) {
 			return false
 		}
 		m.Close()
-		let _ = desk.Ask(Ask{Env: Envelope{ID: c.ID, Run: c.Run, Command: run.Submit{Stages: 1}}}) catch {
+		let _ = desk.Ask(Ask{Envelope{ID: c.ID, Run: c.Run, Command: run.Submit{1}}}) catch {
 		case actor.Stopped:
 			return true
 		case run.WrongState, run.WrongStage, run.Closed, run.BadLength, NoSuchRun:
@@ -68,7 +68,7 @@ law CloseStopsTheActor(c SubmitRun) {
 
 // send asks the desk to take env, and is the receipt of env's ID.
 func send(m Model, env Envelope) Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | NoSuchRun | Unavailable {
-	let _ = m.desk.Ask(Ask{Env: env}) catch {
+	let _ = m.desk.Ask(Ask{env}) catch {
 	case actor.Stopped:
 		return Unavailable
 	case run.WrongState as e:
@@ -91,15 +91,15 @@ func send(m Model, env Envelope) Receipt fails run.WrongState | run.WrongStage |
 }
 
 func Submit(m Model, c SubmitRun) Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | NoSuchRun | Unavailable {
-	try send(m, Envelope{ID: c.ID, Run: c.Run, Command: run.Submit{Stages: c.Stages}})
+	try send(m, Envelope{ID: c.ID, Run: c.Run, Command: run.Submit{c.Stages}})
 }
 
 func Cancel(m Model, c CancelRun) Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | NoSuchRun | Unavailable {
-	try send(m, Envelope{ID: c.ID, Run: c.Run, Command: run.Cancel{Why: c.Why}})
+	try send(m, Envelope{ID: c.ID, Run: c.Run, Command: run.Cancel{c.Why}})
 }
 
 func Retry(m Model, c RetryRun) Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | NoSuchRun | Unavailable {
-	try send(m, Envelope{ID: c.ID, Run: c.Run, Command: run.Retry{Stage: c.Stage}})
+	try send(m, Envelope{ID: c.ID, Run: c.Run, Command: run.Retry{c.Stage}})
 }
 
 // Board is the board after every record of the log: its follower takes
@@ -111,7 +111,7 @@ func RunOf(m Model, id string) run.Run fails NoSuchRun {
 	case option.Some[run.Run] as r:
 		r.Value
 	case option.None:
-		NoSuchRun{Run: id}
+		NoSuchRun{id}
 	}
 }
 

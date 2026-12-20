@@ -135,7 +135,7 @@ func ParseNowEnv(raw option.Option[string]) option.Option[int64] fails ConfigErr
 		if parsed < int64(0) {
 			return ConfigError{Field: "ATLAS_NOW", Reason: "timestamp must be non-negative"}
 		}
-		option.Some[int64]{Value: parsed}
+		option.Some[int64]{parsed}
 	}
 }
 
@@ -155,22 +155,22 @@ func ParseStaticHostStatus(raw option.Option[string]) option.Option[host.Status]
 			case json.Malformed, codec.WireMissingField, codec.WireWrongKind:
 				return ConfigError{Field: "ATLAS_HOST_STATIC", Reason: "invalid host status JSON"}
 			}
-			return option.Some[host.Status]{Value: direct}
+			return option.Some[host.Status]{direct}
 		}
 		if wrapped.Status.Cores > 0 {
-			return option.Some[host.Status]{Value: wrapped.Status}
+			return option.Some[host.Status]{wrapped.Status}
 		}
 		let direct = json.Decode(json.Codec[host.Status]{MaxBytes: 0, MaxDepth: 0}, trimmed) catch {
 		case json.Malformed, codec.WireMissingField, codec.WireWrongKind:
 			return ConfigError{Field: "ATLAS_HOST_STATIC", Reason: "invalid host status JSON"}
 		}
-		option.Some[host.Status]{Value: direct}
+		option.Some[host.Status]{direct}
 	}
 }
 
 // BuildCapacityFromStatic builds a deterministic HostCapacity provider from raw ATLAS_HOST_STATIC JSON.
 func BuildCapacityFromStatic(raw string) api.HostCapacity fails ConfigError {
-	let parsed = try ParseStaticHostStatus(option.Some[string]{Value: raw})
+	let parsed = try ParseStaticHostStatus(option.Some[string]{raw})
 	match parsed {
 	case option.Some[host.Status] as st:
 		let built = api.NewStaticHostCapacity(st.Value) catch {

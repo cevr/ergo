@@ -93,7 +93,7 @@ func HeadObject(a Api, r HeadObjectRequest) HeadObjectOutput fails NotFound | aw
 	aws.PutInt(&q, "partNumber", r.PartNumber)
 	aws.PutText(&h, "x-amz-expected-bucket-owner", r.ExpectedBucketOwner)
 	aws.PutBy(&h, "x-amz-checksum-mode", r.ChecksumMode, checksumModeWire)
-	let req = http.Request{Method: "HEAD", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + wire.Label(r.Bucket, false) + "/" + wire.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: ""}}
+	let req = http.Request{Method: "HEAD", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + wire.Label(r.Bucket, false) + "/" + wire.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{""}}
 	let resp = try a.net.Send(a.signer.Sign(req))
 	if resp.Status < 200 || resp.Status > 299 {
 		return try headObjectFailed(resp.Status, resp.Body)
@@ -185,7 +185,7 @@ func GetObject(a Api, r GetObjectRequest, put func(part string) fails http.SinkF
 	aws.PutInt(&q, "partNumber", r.PartNumber)
 	aws.PutText(&h, "x-amz-expected-bucket-owner", r.ExpectedBucketOwner)
 	aws.PutBy(&h, "x-amz-checksum-mode", r.ChecksumMode, checksumModeWire)
-	let req = http.Request{Method: "GET", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + wire.Label(r.Bucket, false) + "/" + wire.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: ""}}
+	let req = http.Request{Method: "GET", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + wire.Label(r.Bucket, false) + "/" + wire.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{""}}
 	let resp = try a.net.SendInto(a.signer.Sign(req), http.AnySuccess, put) catch { case http.StatusRefused as s: return try getObjectFailed(s.Status, s.Prefix) }
 	try getObjectOutput(resp.Header)
 }
@@ -302,7 +302,7 @@ func PutObject(a Api, r PutObjectRequest) PutObjectOutput fails EncryptionTypeMi
 	aws.PutInt(&h, "x-amz-object-lock-event-hold-duration-days", r.ObjectLockEventHoldDurationDays)
 	aws.PutInt(&h, "x-amz-object-lock-event-hold-duration-years", r.ObjectLockEventHoldDurationYears)
 	aws.PutText(&h, "x-amz-expected-bucket-owner", r.ExpectedBucketOwner)
-	let req = http.Request{Method: "PUT", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + wire.Label(r.Bucket, false) + "/" + wire.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: r.Body}}
+	let req = http.Request{Method: "PUT", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + wire.Label(r.Bucket, false) + "/" + wire.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{r.Body}}
 	let resp = try a.net.Send(a.signer.Sign(req))
 	if resp.Status < 200 || resp.Status > 299 {
 		return try putObjectFailed(resp.Status, resp.Body)
@@ -365,7 +365,7 @@ func DeleteObject(a Api, r DeleteObjectRequest) DeleteObjectOutput fails aws.Fai
 	aws.PutText(&h, "If-Match", r.IfMatch)
 	aws.PutTime(&h, "x-amz-if-match-last-modified-time", r.IfMatchLastModifiedTime, aws.HTTPDate)
 	aws.PutInt(&h, "x-amz-if-match-size", r.IfMatchSize)
-	let req = http.Request{Method: "DELETE", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + wire.Label(r.Bucket, false) + "/" + wire.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{Text: ""}}
+	let req = http.Request{Method: "DELETE", Path: "/" + r.Bucket + "/" + r.Key, RawPath: "/" + wire.Label(r.Bucket, false) + "/" + wire.Label(r.Key, true), Query: q, Header: h, Body: http.Buffered{""}}
 	let resp = try a.net.Send(a.signer.Sign(req))
 	if resp.Status < 200 || resp.Status > 299 {
 		return try deleteObjectFailed(resp.Status, resp.Body)
@@ -400,7 +400,7 @@ func ListObjectsV2(a Api, r ListObjectsV2Request) ListObjectsV2Output fails NoSu
 	aws.PutBy(&h, "x-amz-request-payer", r.RequestPayer, requestPayerWire)
 	aws.PutText(&h, "x-amz-expected-bucket-owner", r.ExpectedBucketOwner)
 	aws.PutList(&h, "x-amz-optional-object-attributes", r.OptionalObjectAttributes, optionalObjectAttributesWire)
-	let req = http.Request{Method: "GET", Path: "/" + r.Bucket, RawPath: "/" + wire.Label(r.Bucket, false), Query: q, Header: h, Body: http.Buffered{Text: ""}}
+	let req = http.Request{Method: "GET", Path: "/" + r.Bucket, RawPath: "/" + wire.Label(r.Bucket, false), Query: q, Header: h, Body: http.Buffered{""}}
 	let resp = try a.net.Send(a.signer.Sign(req))
 	if resp.Status < 200 || resp.Status > 299 {
 		return try listObjectsV2Failed(resp.Status, resp.Body)
@@ -1095,7 +1095,7 @@ type CommonPrefix {
 
 func readCommonPrefix(n aws.Node) CommonPrefix fails aws.Malformed {
 	CommonPrefix{
-		Prefix: try aws.Read(n, "Prefix", aws.TextOf),
+		try aws.Read(n, "Prefix", aws.TextOf),
 	}
 }
 
@@ -1244,7 +1244,7 @@ func archiveStatusOf(s string) ArchiveStatus {
 	case "DEEP_ARCHIVE_ACCESS":
 		ArchiveStatusDeepArchiveAccess
 	case _:
-		ArchiveStatusOther{Value: s}
+		ArchiveStatusOther{s}
 	}
 }
 
@@ -1270,7 +1270,7 @@ func checksumTypeOf(s string) ChecksumType {
 	case "FULL_OBJECT":
 		ChecksumTypeFullObject
 	case _:
-		ChecksumTypeOther{Value: s}
+		ChecksumTypeOther{s}
 	}
 }
 
@@ -1308,7 +1308,7 @@ func serverSideEncryptionOf(s string) ServerSideEncryption {
 	case "aws:kms:dsse":
 		ServerSideEncryptionAwsKmsDsse
 	case _:
-		ServerSideEncryptionOther{Value: s}
+		ServerSideEncryptionOther{s}
 	}
 }
 
@@ -1386,7 +1386,7 @@ func storageClassOf(s string) StorageClass {
 	case "AWS_BACKUP_LOW_COST_WARM":
 		StorageClassAwsBackupLowCostWarm
 	case _:
-		StorageClassOther{Value: s}
+		StorageClassOther{s}
 	}
 }
 
@@ -1400,7 +1400,7 @@ func requestChargedOf(s string) RequestCharged {
 	case "requester":
 		RequestChargedRequester
 	case _:
-		RequestChargedOther{Value: s}
+		RequestChargedOther{s}
 	}
 }
 
@@ -1421,7 +1421,7 @@ func replicationStatusOf(s string) ReplicationStatus {
 	case "COMPLETED":
 		ReplicationStatusCompleted
 	case _:
-		ReplicationStatusOther{Value: s}
+		ReplicationStatusOther{s}
 	}
 }
 
@@ -1447,7 +1447,7 @@ func objectLockModeOf(s string) ObjectLockMode {
 	case "COMPLIANCE":
 		ObjectLockModeCompliance
 	case _:
-		ObjectLockModeOther{Value: s}
+		ObjectLockModeOther{s}
 	}
 }
 
@@ -1473,7 +1473,7 @@ func objectLockLegalHoldStatusOf(s string) ObjectLockLegalHoldStatus {
 	case "OFF":
 		ObjectLockLegalHoldStatusOff
 	case _:
-		ObjectLockLegalHoldStatusOther{Value: s}
+		ObjectLockLegalHoldStatusOther{s}
 	}
 }
 
@@ -1499,7 +1499,7 @@ func objectLockEventHoldOf(s string) ObjectLockEventHold {
 	case "OFF":
 		ObjectLockEventHoldOff
 	case _:
-		ObjectLockEventHoldOther{Value: s}
+		ObjectLockEventHoldOther{s}
 	}
 }
 
@@ -1582,7 +1582,7 @@ func checksumAlgorithmOf(s string) ChecksumAlgorithm {
 	case "XXHASH128":
 		ChecksumAlgorithmXxhash128
 	case _:
-		ChecksumAlgorithmOther{Value: s}
+		ChecksumAlgorithmOther{s}
 	}
 }
 
@@ -1604,7 +1604,7 @@ func encodingTypeOf(s string) EncodingType {
 	case "url":
 		EncodingTypeUrl
 	case _:
-		EncodingTypeOther{Value: s}
+		EncodingTypeOther{s}
 	}
 }
 
@@ -1695,7 +1695,7 @@ func objectStorageClassOf(s string) ObjectStorageClass {
 	case "AWS_BACKUP_LOW_COST_WARM":
 		ObjectStorageClassAwsBackupLowCostWarm
 	case _:
-		ObjectStorageClassOther{Value: s}
+		ObjectStorageClassOther{s}
 	}
 }
 
@@ -1710,6 +1710,6 @@ func intelligentTieringAccessTierOf(s string) IntelligentTieringAccessTier {
 	case "DEEP_ARCHIVE_ACCESS":
 		IntelligentTieringAccessTierDeepArchiveAccess
 	case _:
-		IntelligentTieringAccessTierOther{Value: s}
+		IntelligentTieringAccessTierOther{s}
 	}
 }

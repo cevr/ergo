@@ -133,7 +133,7 @@ type RefWriter {
 			return false
 		}
 		let mut sawStale = false
-		UpdateDirect(refName, id3, option.Some[oid.OID]{Value: id2}) catch {
+		UpdateDirect(refName, id3, option.Some[oid.OID]{id2}) catch {
 		case StaleExpected:
 			sawStale = true
 		case InvalidRefName, PathEscape, ObjectMissing, DirectoryFileConflict, LockHeld, LockFailed, IOFailed:

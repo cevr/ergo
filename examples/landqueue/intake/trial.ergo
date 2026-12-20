@@ -52,7 +52,7 @@ func Rebuild(c Config, name string, base string, heads []Head, held []string, wa
 	case option.Some[queue.LockToken] as t:
 		t.Value
 	case option.None:
-		return queue.GitFailed{Reason: "trial.lock is held"}
+		return queue.GitFailed{"trial.lock is held"}
 	}
 	let ws = queue.Lanes.Create(name, base) catch {
 	case queue.GitFailed as f:

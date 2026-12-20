@@ -26,7 +26,7 @@ type BadName { Reason string }
 func Name(l Lineage) string fails BadName {
 	for t in []string{l.Root, l.Parent, l.Session} {
 		if !boxesToken(t) {
-			return BadName{Reason: "not 1 to 16 lowercase letters and digits: " + t}
+			return BadName{"not 1 to 16 lowercase letters and digits: " + t}
 		}
 	}
 	"atlas-" + l.Root + "-" + l.Parent + "-" + l.Session
@@ -39,7 +39,7 @@ func LineageOf(name string) option.Option[Lineage] {
 	if parts.Len() != 4 || parts[0] != "atlas" || !boxesToken(parts[1]) || !boxesToken(parts[2]) || !boxesToken(parts[3]) {
 		return option.None
 	}
-	option.Some[Lineage]{Value: Lineage{Root: parts[1], Parent: parts[2], Session: parts[3]}}
+	option.Some[Lineage]{Lineage{Root: parts[1], Parent: parts[2], Session: parts[3]}}
 }
 
 // boxesToken tells whether t is 1 to 16 lowercase letters and digits.
@@ -139,18 +139,18 @@ func CreateBox[R](p Policy, starter Starter, session string, role Role, secrets 
 	case InBox as b:
 		match b.Role {
 		case Worker:
-			return Refused{Reason: "a worker box starts nothing"}
+			return Refused{"a worker box starts nothing"}
 		case Orchestrator:
 		}
 		(Lineage{Root: b.Lineage.Root, Parent: b.Lineage.Session, Session: session}, b.Depth + 1)
 	}
 	if depth > p.Depth {
-		return Refused{Reason: "depth " + boxesItoa(depth) + " passes " + boxesItoa(p.Depth)}
+		return Refused{"depth " + boxesItoa(depth) + " passes " + boxesItoa(p.Depth)}
 	}
 	let name = try Name(lineage)
 	let listed = try Service.List()
 	if listed.Len() >= p.Cap {
-		return Refused{Reason: "the org holds " + boxesItoa(listed.Len()) + " boxes, the cap"}
+		return Refused{"the org holds " + boxesItoa(listed.Len()) + " boxes, the cap"}
 	}
 	let mut given = []string{}
 	for s in secrets {
@@ -188,7 +188,7 @@ type NotChecked { Name string }
 // removed (RemovedMeansRemoved). A check that fails removes nothing.
 func RemoveBox[R](name string, check func() bool needs R) fails NotChecked | ServiceFailed needs Service | R {
 	if !check() {
-		return NotChecked{Name: name}
+		return NotChecked{name}
 	}
 	try Service.Remove(name)
 }
@@ -234,7 +234,7 @@ func boxesStart(m Memory, p Policy, starter Starter, session string, role Role, 
 		case Refused, BadName, RecordFailed, ServiceFailed:
 			return option.None
 		}
-		option.Some[Box]{Value: b}
+		option.Some[Box]{b}
 	}
 }
 
@@ -249,7 +249,7 @@ law RecordBeforeCreate(k int) {
 	let m = NewMemory()
 	let n = 1 + (if k < 0 { 0 - k } else { k })%4
 	for i in 0..n {
-		let _ = boxesStart(m, boxesPolicy(8, 3), Home{Root: "h"}, "s"+boxesItoa(i), Worker, []string{})
+		let _ = boxesStart(m, boxesPolicy(8, 3), Home{"h"}, "s"+boxesItoa(i), Worker, []string{})
 	}
 	m.Unrecorded() == 0 && m.Recorded() == n
 }
@@ -260,7 +260,7 @@ law RecordBeforeCreate(k int) {
 law OrgCapHolds(k int) {
 	let m = NewMemory()
 	let p = boxesPolicy(3, 3)
-	let mut starters = []Starter{Home{Root: "h"}}
+	let mut starters = []Starter{Home{"h"}}
 	for i in 0..(6 + (if k < 0 { 0 - k } else { k })%4) {
 		let starter = starters[i%starters.Len()]
 		match boxesStart(m, p, starter, "s"+boxesItoa(i), Orchestrator, []string{}) {
@@ -285,7 +285,7 @@ law HeldStartsHoldNoBox(k int) {
 	let m = NewMemory()
 	let p = boxesPolicy(2, 3)
 	for i in 0..(3 + (if k < 0 { 0 - k } else { k })%4) {
-		let _ = boxesStart(m, p, Home{Root: "h"}, "s"+boxesItoa(i), Worker, []string{})
+		let _ = boxesStart(m, p, Home{"h"}, "s"+boxesItoa(i), Worker, []string{})
 		let names = m.Names()
 		let records = m.RecordNames()
 		if names.Len() != records.Len() {
@@ -305,7 +305,7 @@ law HeldStartsHoldNoBox(k int) {
 law DepthHolds(k int) {
 	let depth = 1 + (if k < 0 { 0 - k } else { k })%3
 	let m = NewMemory()
-	let mut starter Starter = Home{Root: "h"}
+	let mut starter Starter = Home{"h"}
 	let mut made = 0
 	for i in 0..6 {
 		match boxesStart(m, boxesPolicy(16, depth), starter, "s"+boxesItoa(i), Orchestrator, []string{}) {
@@ -328,8 +328,8 @@ law LeafStartsNothing(secret string) {
 	let m = NewMemory()
 	let p = boxesPolicy(8, 3)
 	let asked = []string{p.CreateSecret, secret}
-	let w = boxesStart(m, p, Home{Root: "h"}, "w", Worker, asked)
-	let o = boxesStart(m, p, Home{Root: "h"}, "o", Orchestrator, []string{})
+	let w = boxesStart(m, p, Home{"h"}, "w", Worker, asked)
+	let o = boxesStart(m, p, Home{"h"}, "o", Orchestrator, []string{})
 	match w {
 	case option.Some[Box] as wb:
 		if slices.Contains(m.SecretsOf(wb.Value.Name), p.CreateSecret) {
@@ -356,7 +356,7 @@ law LeafStartsNothing(secret string) {
 // BoxPerSubagent, mutant removeUnchecked).
 law RemovedMeansRemoved(checked bool) {
 	let m = NewMemory()
-	match boxesStart(m, boxesPolicy(8, 3), Home{Root: "h"}, "s", Worker, []string{}) {
+	match boxesStart(m, boxesPolicy(8, 3), Home{"h"}, "s", Worker, []string{}) {
 	case option.Some[Box] as b:
 		with context { Service: m } {
 			RemoveBox(b.Value.Name, func() bool { checked }) catch {
@@ -396,7 +396,7 @@ law LineageNames(r int, p int, s int) {
 law SubtreeRemoved(k int) {
 	let m = NewMemory()
 	let p = boxesPolicy(16, 4)
-	let home = Home{Root: "h"}
+	let home = Home{"h"}
 	let made = func(o option.Option[Box]) Box {
 		match o {
 		case option.Some[Box] as b:

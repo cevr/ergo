@@ -88,9 +88,9 @@ func numeral(b mut builder) Value fails text.Malformed {
 		b.pos = i + 3
 		let negative = b.src[start] == '-'
 		if strings.HasPrefix(rest, "nan") {
-			return Float{F: math.NaN()}
+			return Float{math.NaN()}
 		}
-		return Float{F: math.Inf(if negative { -1 } else { 1 })}
+		return Float{math.Inf(if negative { -1 } else { 1 })}
 	}
 	if i == start && strings.HasPrefix(rest, "0") && rest.Len() > 1 && (rest[1] == 'x' || rest[1] == 'o' || rest[1] == 'b') {
 		let base = match rest[1] {
@@ -108,7 +108,7 @@ func numeral(b mut builder) Value fails text.Malformed {
 		case strconv.Malformed, strconv.OutOfRange:
 			return fail(b, start, "an integer out of range")
 		}
-		return Int{N: n}
+		return Int{n}
 	}
 	let whole = i
 	i = try run(b, i, 10, &out)
@@ -139,13 +139,13 @@ func numeral(b mut builder) Value fails text.Malformed {
 		case strconv.Malformed, strconv.OutOfRange:
 			return fail(b, start, "a float out of range")
 		}
-		return Float{F: f}
+		return Float{f}
 	}
 	let n = strconv.ParseInt(text, 10, 64) catch {
 	case strconv.Malformed, strconv.OutOfRange:
 		return fail(b, start, "an integer out of range")
 	}
-	Int{N: n}
+	Int{n}
 }
 
 // LeadingZeroIsRefused: a decimal integer has no leading zero.

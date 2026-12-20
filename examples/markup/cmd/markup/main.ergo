@@ -18,9 +18,9 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 	}
 	let mut doc = []render.Block{}
 	for i in 0..n {
-		doc = doc.Append(render.Heading{Level: 1 + i%3, Text: "Section \(i)"}).Append(render.Para{Text: "Body of \(i)."})
+		doc = doc.Append(render.Heading{Level: 1 + i%3, Text: "Section \(i)"}).Append(render.Para{"Body of \(i)."})
 		if i%3 == 2 {
-			doc = doc.Append(render.Quote{Lines: []string{"said \(i)", "again"}}).Append(render.Rule)
+			doc = doc.Append(render.Quote{[]string{"said \(i)", "again"}}).Append(render.Rule)
 		}
 	}
 	let lines = render.Tagged(render.Lines(doc), "doc")

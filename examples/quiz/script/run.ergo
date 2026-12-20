@@ -22,25 +22,25 @@ func Parse(line string) option.Option[quiz.Signal] fails BadLine {
 	if words.Len() == 1 {
 		match words[0] {
 		case "back":
-			return option.Some[quiz.Signal]{Value: quiz.Back}
+			return option.Some[quiz.Signal]{quiz.Back}
 		case "restart":
-			return option.Some[quiz.Signal]{Value: quiz.Restart}
+			return option.Some[quiz.Signal]{quiz.Restart}
 		case _:
-			return option.Some[quiz.Signal]{Value: quiz.Choose{Choice: try intOf(text, words[0])}}
+			return option.Some[quiz.Signal]{quiz.Choose{try intOf(text, words[0])}}
 		}
 	}
 	if words.Len() == 2 && words[0] == "pick" {
-		return option.Some[quiz.Signal]{Value: quiz.Pick{Item: try intOf(text, words[1])}}
+		return option.Some[quiz.Signal]{quiz.Pick{try intOf(text, words[1])}}
 	}
-	BadLine{Text: text}
+	BadLine{text}
 }
 
 func intOf(text string, word string) int fails BadLine {
 	strconv.Atoi(word) catch {
 	case strconv.Malformed:
-		return BadLine{Text: text}
+		return BadLine{text}
 	case strconv.OutOfRange:
-		return BadLine{Text: text}
+		return BadLine{text}
 	}
 }
 

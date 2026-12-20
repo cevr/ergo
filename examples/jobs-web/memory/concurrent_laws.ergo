@@ -41,18 +41,18 @@ func jwStoryStep(st jwStory, a jwAct) (jwStory, jwRes) {
 		let id = st.last + 1
 		let mut next = st.runs
 		next[id] = job.Open(spec)
-		(jwStory{runs: next, last: id}, JWSubmitted{ID: id})
+		(jwStory{runs: next, last: id}, JWSubmitted{id})
 	case JWCancel as x:
 		let r = match st.runs.Get(x.ID) {
 		case option.Some[job.Run] as s:
 			s.Value
 		case option.None:
-			return (st, JWNoSuch{ID: x.ID})
+			return (st, JWNoSuch{x.ID})
 		}
 		let d = job.Step(r, job.Cancel)
 		match d {
 		case machines.Reject:
-			(st, JWAlreadyDone{ID: x.ID})
+			(st, JWAlreadyDone{x.ID})
 		case machines.Emit[job.Run, jobs.State], machines.Tell[job.Run, jobs.State], machines.Enter[job.Run], machines.Stay[job.Run], machines.Ignore, machines.Done[jobs.State]:
 			let mut next = st.runs
 			next[x.ID] = machines.Next(r, d)
@@ -88,7 +88,7 @@ func jwStoryStep(st jwStory, a jwAct) (jwStory, jwRes) {
 			case option.None:
 			}
 		}
-		(st, JWListVal{Summary: jobs.Summary(out)})
+		(st, JWListVal{jobs.Summary(out)})
 	}
 }
 
@@ -99,13 +99,13 @@ func runJWAct(m Memory, a jwAct) jwRes {
 		case jobs.Rejected:
 			return JWRejected
 		}
-		JWSubmitted{ID: id}
+		JWSubmitted{id}
 	case JWCancel as x:
 		m.Cancel(x.ID) catch {
 		case jobs.NoSuchJob as e:
-			return JWNoSuch{ID: e.ID}
+			return JWNoSuch{e.ID}
 		case jobs.AlreadyDone as e:
-			return JWAlreadyDone{ID: e.ID}
+			return JWAlreadyDone{e.ID}
 		}
 		JWCancelled
 	case JWWork as x:
@@ -119,7 +119,7 @@ func runJWAct(m Memory, a jwAct) jwRes {
 			JWStatusVal{Found: false, Name: ""}
 		}
 	case JWList:
-		JWListVal{Summary: jobs.Summary(m.List())}
+		JWListVal{jobs.Summary(m.List())}
 	}
 }
 
@@ -163,9 +163,9 @@ test JobsWebMemoryConcurrentLinearizable {
 	let m = New()
 	let start = jwStory{runs: Map[int, job.Run]{}, last: 0}
 	let plans = [][]jwAct{
-		[]jwAct{JWSubmit{Name: "a", Steps: 2}, JWCancel{ID: 1}, JWList},
-		[]jwAct{JWSubmit{Name: "b", Steps: 2}, JWStatus{ID: 1}, JWList},
-		[]jwAct{JWSubmit{Name: "c", Steps: 1}, JWCancel{ID: 2}, JWList},
+		[]jwAct{JWSubmit{Name: "a", Steps: 2}, JWCancel{1}, JWList},
+		[]jwAct{JWSubmit{Name: "b", Steps: 2}, JWStatus{1}, JWList},
+		[]jwAct{JWSubmit{Name: "c", Steps: 1}, JWCancel{2}, JWList},
 	}
 	testing.AgreesConcurrent(start, jwStoryStep, plans, func(a jwAct) jwRes {
 		runJWAct(m, a)

@@ -7,7 +7,7 @@
 import machines
 import option
 
-func ready() Mode { Ready{Engine: Engine{ID: "engine-1"}, Computed: 2, Last: option.None} }
+func ready() Mode { Ready{Engine: Engine{"engine-1"}, Computed: 2, Last: option.None} }
 
 test StartEntersBooting {
 	// ClickedStartEngine requests the engine by entering Booting.
@@ -17,7 +17,7 @@ test StartEntersBooting {
 test StartedIsReadyWithItsId {
 	// StartedEngine marks the engine ready with its id. A Stay: the boot's
 	// entry, which holds the lease, lasts through Ready.
-	assert Step(Booting, Started{Engine: Engine{ID: "engine-7"}}) == machines.Stay[Mode]{Next: Ready{Engine: Engine{ID: "engine-7"}, Computed: 0, Last: option.None}}
+	assert Step(Booting, Started{Engine{"engine-7"}}) == machines.Stay[Mode]{Next: Ready{Engine: Engine{"engine-7"}, Computed: 0, Last: option.None}}
 }
 
 test StopEntersOff {
@@ -28,11 +28,11 @@ test StopEntersOff {
 
 test RefusedRecordsWhy {
 	// FailedStartEngine records the failure reason.
-	assert Step(Booting, Refused{Why: "boot timeout"}) == machines.Enter[Mode]{Next: Failed{Why: "boot timeout"}}
+	assert Step(Booting, Refused{"boot timeout"}) == machines.Enter[Mode]{Next: Failed{"boot timeout"}}
 }
 
 test ComputeCountsAndSquares {
 	// ClickedCompute increments the counter and fires Compute with the next
 	// value; the result is 9.
-	assert Step(ready(), Compute) == machines.Stay[Mode]{Next: Ready{Engine: Engine{ID: "engine-1"}, Computed: 3, Last: option.Some{9}}}
+	assert Step(ready(), Compute) == machines.Stay[Mode]{Next: Ready{Engine: Engine{"engine-1"}, Computed: 3, Last: option.Some{9}}}
 }

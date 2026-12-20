@@ -9,7 +9,7 @@ func Run() Ending needs io.Console | io.Stdin {
 	io.Console.Println(Intro)
 	tell(Describe(GameOf(s)))
 	for line in io.Stdin.Lines() {
-		let d = Advance(s, Said{Line: line}) catch {
+		let d = Advance(s, Said{line}) catch {
 		case Refusal as r:
 			io.Console.Println(Failure(r))
 			continue

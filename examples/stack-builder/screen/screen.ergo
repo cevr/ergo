@@ -31,46 +31,46 @@ func index(word string) option.Option[int] {
 func Parse(unit string) Command {
 	let words = strings.Fields(unit)
 	if words.Len() == 0 {
-		return Unknown{Line: unit}
+		return Unknown{unit}
 	}
 	let arg = if words.Len() > 1 { words[1] } else { "" }
 	match words[0] {
 	case "next":
-		ToHub{S: stack.Next}
+		ToHub{stack.Next}
 	case "prev":
-		ToHub{S: stack.Prev}
+		ToHub{stack.Prev}
 	case "search":
-		ToHub{S: stack.Search}
+		ToHub{stack.Search}
 	case "type":
-		ToHub{S: stack.Type{Text: arg}}
+		ToHub{stack.Type{arg}}
 	case "close":
-		ToHub{S: stack.Close}
+		ToHub{stack.Close}
 	case "deploy":
-		ToHub{S: stack.Deploy}
+		ToHub{stack.Deploy}
 	case "open":
 		match index(arg) {
 		case option.Some[int] as i:
-			ToHub{S: stack.Open{Index: i.Value}}
+			ToHub{stack.Open{i.Value}}
 		case option.None:
-			Unknown{Line: unit}
+			Unknown{unit}
 		}
 	case "choose":
 		match index(arg) {
 		case option.Some[int] as i:
-			ToEditor{S: stack.Choose{Index: i.Value}}
+			ToEditor{stack.Choose{i.Value}}
 		case option.None:
-			Unknown{Line: unit}
+			Unknown{unit}
 		}
 	case "more":
-		ToEditor{S: stack.More}
+		ToEditor{stack.More}
 	case "less":
-		ToEditor{S: stack.Less}
+		ToEditor{stack.Less}
 	case "add":
-		ToEditor{S: stack.Add}
+		ToEditor{stack.Add}
 	case "back":
-		ToEditor{S: stack.Back}
+		ToEditor{stack.Back}
 	case _:
-		Unknown{Line: unit}
+		Unknown{unit}
 	}
 }
 
@@ -79,19 +79,19 @@ func Parse(unit string) Command {
 law ParseReadsEachHubWordAsItsOwnSignal(pick uint8) {
 	match pick {
 	case 0:
-		Parse("next") == ToHub{S: stack.Next}
+		Parse("next") == ToHub{stack.Next}
 	case 1:
-		Parse("prev") == ToHub{S: stack.Prev}
+		Parse("prev") == ToHub{stack.Prev}
 	case 2:
-		Parse("search") == ToHub{S: stack.Search}
+		Parse("search") == ToHub{stack.Search}
 	case 3:
-		Parse("close") == ToHub{S: stack.Close}
+		Parse("close") == ToHub{stack.Close}
 	case 4:
-		Parse("deploy") == ToHub{S: stack.Deploy}
+		Parse("deploy") == ToHub{stack.Deploy}
 	case 5:
-		Parse("type abc") == ToHub{S: stack.Type{Text: "abc"}}
+		Parse("type abc") == ToHub{stack.Type{"abc"}}
 	case 6, _:
-		Parse("") == Unknown{Line: ""}
+		Parse("") == Unknown{""}
 	}
 }
 

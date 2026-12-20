@@ -47,7 +47,7 @@ func install(t Tool, w Workspace, c Config) (Workspace, DepsRun) fails Unkept | 
 	}
 	let digest = lockDigest(t, w.Path, c)
 	if digest == w.Deps {
-		return (w, Unchanged{Digest: digest})
+		return (w, Unchanged{digest})
 	}
 	if !trusted(t, c) {
 		return (w, untrusted(c))
@@ -63,7 +63,7 @@ func install(t Tool, w Workspace, c Config) (Workspace, DepsRun) fails Unkept | 
 	}
 	let done = Workspace{..w, Deps: digest, Token: "", Moving: ""}
 	try put(t, done)
-	(done, Installed{Digest: digest})
+	(done, Installed{digest})
 }
 
 // Deps installs the workspace's packages when its lock changed since the

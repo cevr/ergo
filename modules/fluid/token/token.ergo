@@ -34,9 +34,9 @@ type Hue = Gray{} | Red{} | Orange{} | Amber{} | Yellow{} | Lime{} | Green{} | E
 func Refs() []Ref {
 	let mut out = []Ref{Page, Ink, Muted, Edge, EdgeFocus, Line, Selected, CodeFill, Track, Knob, Strong, StrongHover, StrongPress, OnStrong, Soft, SoftHover, SoftPress, Danger, DangerInk, DangerFill, DangerHover, DangerPress, Accent}
 	for h in Hues() {
-		out = out.Append(Tint{H: h})
-		out = out.Append(TintFill{H: h})
-		out = out.Append(TintDot{H: h})
+		out = out.Append(Tint{h})
+		out = out.Append(TintFill{h})
+		out = out.Append(TintDot{h})
 	}
 	out
 }
@@ -202,71 +202,71 @@ let n900 = 0x171717ff
 type Theme { Color func(r Ref) Color }
 
 // Default is the original's theme.
-let Default = Theme{Color: defaultColor}
+let Default = Theme{defaultColor}
 
 func defaultColor(r Ref) Color {
 	match r {
 	case Page:
-		Pair{Light: Rgba{V: n50}, Dark: Rgba{V: n900}}
+		Pair{Light: Rgba{n50}, Dark: Rgba{n900}}
 	case Ink:
-		Pair{Light: Rgba{V: n900}, Dark: Rgba{V: n100}}
+		Pair{Light: Rgba{n900}, Dark: Rgba{n100}}
 	case Muted:
-		Pair{Light: Rgba{V: n500}, Dark: Rgba{V: n400}}
+		Pair{Light: Rgba{n500}, Dark: Rgba{n400}}
 	case Edge:
-		Fixed{V: Mix{A: Ink, Percent: 7.2, Toward: Clear, Space: Oklab}}
+		Fixed{Mix{A: Ink, Percent: 7.2, Toward: Clear, Space: Oklab}}
 	case EdgeFocus:
-		Fixed{V: Mix{A: Ink, Percent: 40.0, Toward: Clear, Space: Oklab}}
+		Fixed{Mix{A: Ink, Percent: 40.0, Toward: Clear, Space: Oklab}}
 	case Line:
-		Fixed{V: Mix{A: Ink, Percent: 12.0, Toward: Clear, Space: Oklab}}
+		Fixed{Mix{A: Ink, Percent: 12.0, Toward: Clear, Space: Oklab}}
 	case CodeFill:
-		Pair{Light: Rgba{V: 0xebebedff}, Dark: Rgba{V: 0x262626ff}}
+		Pair{Light: Rgba{0xebebedff}, Dark: Rgba{0x262626ff}}
 	case Selected:
-		Pair{Light: Rgba{V: 0x00000012}, Dark: Rgba{V: 0xffffff1a}}
+		Pair{Light: Rgba{0x00000012}, Dark: Rgba{0xffffff1a}}
 	case Track:
-		Pair{Light: Rgba{V: n200}, Dark: Rgba{V: n600}}
+		Pair{Light: Rgba{n200}, Dark: Rgba{n600}}
 	case Knob:
-		Fixed{V: Rgba{V: 0xffffffff}}
+		Fixed{Rgba{0xffffffff}}
 	case Strong:
-		Pair{Light: Rgba{V: n900}, Dark: Rgba{V: n100}}
+		Pair{Light: Rgba{n900}, Dark: Rgba{n100}}
 	case StrongHover:
-		Fixed{V: Mix{A: Strong, Percent: 90.0, Toward: Into{B: OnStrong}, Space: Oklab}}
+		Fixed{Mix{A: Strong, Percent: 90.0, Toward: Into{OnStrong}, Space: Oklab}}
 	case StrongPress:
-		Fixed{V: Mix{A: Strong, Percent: 80.0, Toward: Into{B: OnStrong}, Space: Oklab}}
+		Fixed{Mix{A: Strong, Percent: 80.0, Toward: Into{OnStrong}, Space: Oklab}}
 	case SoftHover:
-		Pair{Light: Rgba{V: 0x0000001f}, Dark: Rgba{V: 0xffffff4d}}
+		Pair{Light: Rgba{0x0000001f}, Dark: Rgba{0xffffff4d}}
 	case SoftPress:
-		Pair{Light: Rgba{V: 0x00000029}, Dark: Rgba{V: 0xffffff59}}
+		Pair{Light: Rgba{0x00000029}, Dark: Rgba{0xffffff59}}
 	case DangerHover:
 		Pair{Light: Mix{A: Danger, Percent: 20.0, Toward: Clear, Space: Oklab}, Dark: Mix{A: Danger, Percent: 25.0, Toward: Clear, Space: Oklab}}
 	case DangerPress:
 		Pair{Light: Mix{A: Danger, Percent: 25.0, Toward: Clear, Space: Oklab}, Dark: Mix{A: Danger, Percent: 30.0, Toward: Clear, Space: Oklab}}
 	case OnStrong:
-		Pair{Light: Rgba{V: n50}, Dark: Rgba{V: n900}}
+		Pair{Light: Rgba{n50}, Dark: Rgba{n900}}
 	case Soft:
-		Pair{Light: Rgba{V: 0x00000014}, Dark: Rgba{V: 0xffffff40}}
+		Pair{Light: Rgba{0x00000014}, Dark: Rgba{0xffffff40}}
 	case Danger:
-		Fixed{V: Oklch{L: 63.7, C: 0.237, H: 25.331}}
+		Fixed{Oklch{L: 63.7, C: 0.237, H: 25.331}}
 	case DangerInk:
 		Pair{Light: Oklch{L: 50.5, C: 0.213, H: 27.518}, Dark: Oklch{L: 70.4, C: 0.191, H: 22.216}}
 	case DangerFill:
 		Pair{Light: Mix{A: Danger, Percent: 15.0, Toward: Clear, Space: Oklab}, Dark: Mix{A: Danger, Percent: 20.0, Toward: Clear, Space: Oklab}}
 	case Accent:
-		Fixed{V: Rgba{V: 0x6b97ffff}}
+		Fixed{Rgba{0x6b97ffff}}
 	case Tint as h:
-		Fixed{V: Rgba{V: hueValue(h.H)}}
+		Fixed{Rgba{hueValue(h.H)}}
 	case TintFill as h:
 		match h.H {
 		case Gray:
-			Pair{Light: Rgba{V: n200}, Dark: Rgba{V: 0x525252ff}}
+			Pair{Light: Rgba{n200}, Dark: Rgba{0x525252ff}}
 		case Red, Orange, Amber, Yellow, Lime, Green, Emerald, Teal, Cyan, Blue, Indigo, Violet, Purple, Fuchsia, Pink, Rose, AccentHue:
-			Fixed{V: Mix{A: Tint{H: h.H}, Percent: 15.0, Toward: Into{B: Page}, Space: Srgb}}
+			Fixed{Mix{A: Tint{h.H}, Percent: 15.0, Toward: Into{Page}, Space: Srgb}}
 		}
 	case TintDot as h:
 		match h.H {
 		case Gray:
-			Pair{Light: Rgba{V: n500}, Dark: Rgba{V: n400}}
+			Pair{Light: Rgba{n500}, Dark: Rgba{n400}}
 		case Red, Orange, Amber, Yellow, Lime, Green, Emerald, Teal, Cyan, Blue, Indigo, Violet, Purple, Fuchsia, Pink, Rose, AccentHue:
-			Fixed{V: Rgba{V: hueValue(h.H)}}
+			Fixed{Rgba{hueValue(h.H)}}
 		}
 	}
 }
@@ -277,7 +277,7 @@ type Override { Ref Ref, Color Color }
 // With is base with the tokens over names replaced; a token over does not name keeps base's
 // value (createTheme's partial record). A later override of the same token wins.
 func With(base Theme, over []Override) Theme {
-	Theme{Color: func(r Ref) Color {
+	Theme{func(r Ref) Color {
 		let mut out = base.Color(r)
 		for o in over {
 			if o.Ref == r {
@@ -636,7 +636,7 @@ law EveryTokenHasBothSchemes(r Ref) {
 // ThemeIsTotal: every token has a value in both schemes, under the default theme and under a
 // theme that overrides it, and a token the override does not name keeps the base's value.
 law ThemeIsTotal(r Ref, o Ref, dark bool) {
-	let over = With(Default, []Override{Override{Ref: o, Color: Fixed{V: Rgba{V: 0x000000ff}}}})
+	let over = With(Default, []Override{Override{Ref: o, Color: Fixed{Rgba{0x000000ff}}}})
 	let base = Value(Default.Color(r))
 	let changed = Value(over.Color(r))
 	base != "" && changed != "" && (r == o || changed == base) && (r != o || changed == "#000000") && schemeValue(Default.Color(r), dark) != ""

@@ -50,14 +50,14 @@ func SocketPath(display option.Option[string], runtimeDir option.Option[string])
 		"wayland-0"
 	}
 	if name.Len() > 0 && name.Slice(0, 1) == "/" {
-		return option.Some[string]{Value: name}
+		return option.Some[string]{name}
 	}
 	match runtimeDir {
 	case option.Some[string] as r:
 		if r.Value == "" {
 			option.None
 		} else {
-			option.Some[string]{Value: r.Value + "/" + name}
+			option.Some[string]{r.Value + "/" + name}
 		}
 	case option.None:
 		option.None
@@ -72,13 +72,13 @@ func DialDisplay() Transport fails NoCompositor needs os.Ambient {
 	case option.Some[string] as p:
 		p.Value
 	case option.None:
-		return NoCompositor{Reason: "WAYLAND_DISPLAY is relative and XDG_RUNTIME_DIR is not set"}
+		return NoCompositor{"WAYLAND_DISPLAY is relative and XDG_RUNTIME_DIR is not set"}
 	}
 	let h = net.NewHost()
 	let files = fs.NewHost()
 	let conn = h.DialUnix(path) catch {
 	case net.DialFailed, net.Denied, net.Unsupported:
-		return NoCompositor{Reason: "nothing listens at " + path}
+		return NoCompositor{"nothing listens at " + path}
 	}
 	let t = NewSocketTransport(conn, files, h)
 	t
@@ -101,20 +101,20 @@ func Send(t SocketTransport, bytes []byte, fds []net.FD) fails TransportClosed |
 	let text = bytes.Text()
 	let n = t.conn.SendMsg(text, fds) catch {
 	case net.Failed as e:
-		return TransportFailed{Reason: e.Reason}
+		return TransportFailed{e.Reason}
 	case net.Unsupported:
-		return TransportFailed{Reason: "unix sockets are not supported here"}
+		return TransportFailed{"unix sockets are not supported here"}
 	}
 	let mut rest = text.Slice(n, text.Len())
 	for rest.Len() > 0 {
 		let more = t.conn.SendMsg(rest, []net.FD{}) catch {
 		case net.Failed as e:
-			return TransportFailed{Reason: e.Reason}
+			return TransportFailed{e.Reason}
 		case net.Unsupported:
-			return TransportFailed{Reason: "unix sockets are not supported here"}
+			return TransportFailed{"unix sockets are not supported here"}
 		}
 		if more <= 0 {
-			return TransportFailed{Reason: "the socket took no bytes"}
+			return TransportFailed{"the socket took no bytes"}
 		}
 		rest = rest.Slice(more, rest.Len())
 	}
@@ -128,9 +128,9 @@ func Recv(t SocketTransport, maxBytes int, maxFDs int) Packet fails TransportClo
 	}
 	let got = t.conn.RecvMsg(maxBytes, maxFDs) catch {
 	case net.Failed as e:
-		return TransportFailed{Reason: e.Reason}
+		return TransportFailed{e.Reason}
 	case net.Unsupported:
-		return TransportFailed{Reason: "unix sockets are not supported here"}
+		return TransportFailed{"unix sockets are not supported here"}
 	}
 	match got {
 	case net.ReceivedFDs{Data: data, FDs: fds}:
@@ -144,11 +144,11 @@ func Recv(t SocketTransport, maxBytes int, maxFDs int) Packet fails TransportClo
 // CreateShm implements Transport.CreateShm: an fs.Shm of size bytes.
 func CreateShm(t SocketTransport, size int) ShmBuffer fails ShmFailed {
 	if t.closed.Get() {
-		return ShmFailed{Reason: "transport closed"}
+		return ShmFailed{"transport closed"}
 	}
 	let shm = t.files.CreateShmOnHost("wayland-shm", size) catch {
 	case fs.ShmFailed as e:
-		return ShmFailed{Reason: e.Reason}
+		return ShmFailed{e.Reason}
 	}
 	let hosts = t.net
 	let closed = sync.NewRef(false)
@@ -179,11 +179,11 @@ func DupFD(b SocketShm) net.FD fails ShmFailed {
 	try b.socketOpen()
 	let raw = b.shm.DupFD() catch {
 	case fs.ShmFailed as e:
-		return ShmFailed{Reason: e.Reason}
+		return ShmFailed{e.Reason}
 	}
 	b.net.AdoptFD(raw) catch {
 	case net.Failed, net.Denied, net.Unsupported:
-		return ShmFailed{Reason: "the net host cannot adopt the shared memory's descriptor"}
+		return ShmFailed{"the net host cannot adopt the shared memory's descriptor"}
 	}
 }
 
@@ -192,7 +192,7 @@ func Resize(b SocketShm, size int) fails ShmFailed {
 	try b.socketOpen()
 	b.shm.Resize(size) catch {
 	case fs.ShmFailed as e:
-		return ShmFailed{Reason: e.Reason}
+		return ShmFailed{e.Reason}
 	}
 }
 
@@ -205,11 +205,11 @@ func WriteBGRA(b SocketShm, offset int, stride int, frame raster.Frame, area sce
 	}
 	let origin = offset - area.Y0*stride - area.X0*4
 	if origin < 0 {
-		return ShmFailed{Reason: "write area before the memory's start"}
+		return ShmFailed{"write area before the memory's start"}
 	}
 	b.shm.WriteBGRA(origin, stride, frame.Pix.Text(), frame.W, area.X0, area.Y0, area.X1, area.Y1) catch {
 	case fs.ShmFailed as e:
-		return ShmFailed{Reason: e.Reason}
+		return ShmFailed{e.Reason}
 	}
 }
 
@@ -218,7 +218,7 @@ func Read(b SocketShm, offset int, n int) []byte fails ShmFailed {
 	try b.socketOpen()
 	let text = b.shm.Read(offset, n) catch {
 	case fs.ShmFailed as e:
-		return ShmFailed{Reason: e.Reason}
+		return ShmFailed{e.Reason}
 	}
 	text.Bytes()
 }
@@ -233,6 +233,6 @@ func Close(b SocketShm) {
 // socketOpen fails once b is closed.
 func socketOpen(b SocketShm) fails ShmFailed {
 	if b.closed.Get() {
-		return ShmFailed{Reason: "shm closed"}
+		return ShmFailed{"shm closed"}
 	}
 }

@@ -18,7 +18,7 @@ type Usage { Text string }
 func main() fails Usage | fs.NotFound | fs.Denied | fs.Failed | http.ListenFailed | http.InvalidLimits needs io.Console | os.Ambient {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	if args.Len() < 1 || args.Len() > 2 {
-		return Usage{Text: "usage: fluid-gallery-web FONT-FOLDER [ADDR]"}
+		return Usage{"usage: fluid-gallery-web FONT-FOLDER [ADDR]"}
 	}
 	let addr = if args.Len() == 2 { args[1] } else { "127.0.0.1:0" }
 	let fonts = try fs.OpenRoot(args[0])
