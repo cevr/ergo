@@ -48,5 +48,5 @@ law CappedStaysInRange(want int, most int) {
 // order, and only the last one has a canary.
 test StagesKeepTheDocuments {
 	let s = Stages()
-	assert s.Len() == stages.Value.Len() && s[0].Name == "dev" && s[0].Canary == None && s[2].Canary == Some{Value: 10}
+	assert s.Len() == stages.Value.Len() && s[0].Name == "dev" && s[0].Canary == None && s[2].Canary == Some{10}
 }
