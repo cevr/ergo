@@ -403,14 +403,25 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 // stack (closerExit), so a defect or a stop that unwinds the frame closes it.
 
 // closerCall is where a Closer type's release lives: the Close function
-// fn of package pkg.
-type closerCall { pkg int, fn int }
+// fn of package pkg, or, when op is not empty, the operation op of an
+// operation type's value (an interface call; pkg and fn are -1).
+type closerCall { pkg int, fn int, op string }
 
 // closerClose is the Close that makes t an Ergo resource (R1: a record
-// type that declares Close(t), as handles.closerType reads it), none for
-// any other type.
+// type that declares Close(t), as handles.closerType reads it, or an
+// operation type that includes core.Closer, whose value's own Close
+// releases it: stage 0's types.CloserTypes, "through an included
+// operation type too"), none for any other type.
 func closerClose(pb mut Pb, t int) option.Option[closerCall] fails Refused {
 	let tt = pb.tab.Types[t]
+	if tt.Kind == mir.KCap {
+		for f in tt.Fields {
+			if f.Name == "Close" && pb.tab.Types[f.T].Kind == mir.KFunc && pb.tab.Types[f.T].Params.Len() == 0 {
+				return option.Some{Value: closerCall{pkg: -1, fn: -1, op: "Close"}}
+			}
+		}
+		return option.None
+	}
 	if tt.Kind != mir.KRecord {
 		return option.None
 	}
@@ -432,7 +443,7 @@ func closerClose(pb mut Pb, t int) option.Option[closerCall] fails Refused {
 		if f.Close {
 			let ops = store.OperandsOf(d.S, f.Sig)
 			if ops.Len() > 0 && store.KindOfType(d.S, ops[0]) == store.KNamed && store.TypeNameText(d.S, store.ArgOf(d.S, ops[0])) == name {
-				return option.Some{Value: closerCall{pkg: at, fn: i}}
+				return option.Some{Value: closerCall{pkg: at, fn: i, op: ""}}
 			}
 		}
 	}
@@ -777,11 +788,109 @@ func readOnlyUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refus
 	match syntax.ViewOf(tr, gp) {
 	case syntax.CallExpr as ce:
 		if ce.Fun == par {
-			return false
+			return try controlLendCall(pb, fb, x, gp, try text(pb, fb, se.Sel))
 		}
 	case _:
 	}
 	true
+}
+
+// controlLendCall is whether the call c of the method name on the local
+// x lends x, as stage 0's ownership walk reads a receiver
+// (internal/stage0/check/ownership.go: a call whose callee does not take
+// its receiver borrows it, and the owner still releases it): the
+// callee's receiver is not taken (no own, no takes clause, no Close of
+// the R1 shape; expr.Fn Takes and Close), or, for an operation of an
+// operation type's value, the operation is not own (Close is). A use in
+// a function literal or a call's trailing block is no lend here: stage 0
+// moves a capture into a literal that escapes (lend.go literalCaptures),
+// which this walk cannot tell from one that does not.
+func controlLendCall(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], c dense.ID[syntax.Node], name string) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut child = c
+	for true {
+		let p = match try parentOf(pb, fb, child) {
+		case option.Some as q:
+			q.Value
+		case option.None:
+			break
+		}
+		match syntax.ViewOf(tr, p) {
+		case syntax.FuncLit:
+			return false
+		case syntax.FuncDecl:
+			break
+		case syntax.CallExpr as ce:
+			match dense.Unpack(ce.Trailing) {
+			case option.Some as b:
+				if b.Value == child {
+					return false
+				}
+			case option.None:
+			}
+		case _:
+		}
+		child = p
+	}
+	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, c))
+	if ix > 0 {
+		let f = (try typedOf(pb, fb)).T.Calls[ix-1].Callee
+		return !f.Close && !(f.Takes.Len() > 0 && f.Takes[0])
+	}
+	let rt = try optType(pb, fb, x)
+	if rt < 0 || pb.tab.Types[rt].Kind != mir.KCap || name == "Close" {
+		return false
+	}
+	!(try controlOpOwn(pb, try capRefOf(pb, rt), name))
+}
+
+// controlOpOwn is whether the operation op of the operation type c, or of
+// a type it includes, is declared own (own Stop() int).
+func controlOpOwn(pb mut Pb, c capRef, op string) bool fails Refused {
+	if c.name == "" || c.at < 0 {
+		return false
+	}
+	let d = try typedAt(pb, c.at)
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		for decl in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, decl) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, decl)
+			if syntax.NameText(p, td.Name) != c.name {
+				continue
+			}
+			let sp = match dense.Unpack(td.Spec) {
+			case option.Some as s:
+				s.Value
+			case option.None:
+				continue
+			}
+			if syntax.KindOf(p.Tree, sp) != syntax.KInterfaceType {
+				continue
+			}
+			let it = syntax.InterfaceTypeOf(p.Tree, sp)
+			for j in 0..syntax.Len(it.Members) {
+				let m = syntax.Item(p.Tree, it.Members, j)
+				if syntax.KindOf(p.Tree, m) != syntax.KField {
+					continue
+				}
+				let fd = syntax.FieldOf(p.Tree, m)
+				if syntax.Len(fd.Names) == 1 && syntax.NameText(p, syntax.Item(p.Tree, fd.Names, 0)) == op {
+					return fd.Own >= 0
+				}
+			}
+		}
+	}
+	for inc in try includes(pb, c) {
+		if try controlOpOwn(pb, inc, op) {
+			return true
+		}
+	}
+	false
 }
 
 // closeOwned emits the Close of each Closer local block still owns, last
@@ -959,6 +1068,9 @@ func closerExit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 // closeAction is a func() closure over the local l and the capabilities
 // c's Close needs that calls that Close: an exit action (closerExit).
 func closeAction(pb mut Pb, fb mut Fb, c closerCall, l int) int fails Refused {
+	if c.op != "" {
+		return try controlIfaceCloseAction(pb, fb, c, l)
+	}
 	let r = try funcRef(pb, c.pkg, c.fn, []int{})
 	let cd = try typedAt(pb, c.pkg)
 	let ops = store.OperandsOf(cd.S, cd.K.Fns[c.fn].Sig)
@@ -998,8 +1110,43 @@ func closeAction(pb mut Pb, fb mut Fb, c closerCall, l int) int fails Refused {
 	a
 }
 
+// controlIfaceCloseAction is closeAction for an operation type's value:
+// a func() closure over l that calls its operation c.op.
+func controlIfaceCloseAction(pb mut Pb, fb mut Fb, c closerCall, l int) int fails Refused {
+	let t = fb.locals[l]
+	let key = "nb2.closeAction[" + pb.tab.Types[t].Key + "\t" + c.op + "]"
+	try callOp(pb, pb.tab.Types[t].Key+"\t"+c.op)
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let mut af = try newFb(pb, fb.pkg, 0, []int{}, 1)
+		af.pos = fb.pos
+		let p = newLocal(&af, t)
+		af.result = mir.TUnit
+		let u = newLocal(&af, mir.TUnit)
+		emit(&af, mir.Ins{..ins(mir.OIfaceCall, u, p, -1, -1), Xs: []int{}, S: c.op})
+		emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, af.locals, mir.TUnit, []int{}, af.code, af.labels), MutArgs: []bool{false}, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let a = newLocal(fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{l}})
+	a
+}
+
 // callClose emits c's Close of the local l; its needs are the caller's (R5).
 func callClose(pb mut Pb, fb mut Fb, c closerCall, l int) fails Refused {
+	if c.op != "" {
+		// An operation type's value: its own Close, by an interface call.
+		try callOp(pb, pb.tab.Types[fb.locals[l]].Key+"\t"+c.op)
+		let u = newLocal(fb, mir.TUnit)
+		emit(fb, mir.Ins{..ins(mir.OIfaceCall, u, l, -1, -1), Xs: []int{}, S: c.op})
+		return
+	}
 	let r = try funcRef(pb, c.pkg, c.fn, []int{})
 	let cd = try typedAt(pb, c.pkg)
 	let ops = store.OperandsOf(cd.S, cd.K.Fns[c.fn].Sig)
@@ -2894,4 +3041,72 @@ law FromcheckDefectUnwindsClosersAndPreservesDiePayload() {
 	}
 	assert raised
 	true
+}
+
+// OwnedLetsCloseOnceAsTheGoRoute: a let of a record that declares Close,
+// or of an operation type that includes core.Closer, closes exactly once,
+// as the Go route's release plan closes it (stage 0's ownership walk,
+// internal/stage0/check/ownership.go releases; lower/release.go
+// releaseAt), whatever its fate: only field reads, or a field read in a
+// function literal called in the block (its block's end), a lend method
+// call (its block's end), a call that takes it (an own receiver, or a
+// Close by hand: there, not at the end), an early return and a break past
+// it (there). Its value always comes from a helper that returns it, which
+// closes nothing. A second owned let declared before it closes after it.
+// Close folds its id into a Ref (base 100, digit 10+id), and a marker
+// (digit 99) after the fate's statement times each close.
+law OwnedLetsCloseOnceAsTheGoRoute(fate uint8, iface bool) {
+	let f = int(fate) % 6
+	if iface && (f == 0 || f == 3) {
+		return true // an operation type's value has no field to read
+	}
+	let mk = if iface { "mkS(log)" } else { "mk(log)" }
+	let use = if f == 0 { "let _ = x.Id" } else if f == 3 { "let g = func() int { x.Id }\n\tlet _ = g()" } else if f == 2 { if iface { "x.Close()" } else { "let _ = x.Finish()" } } else { "let _ = x.Peek()" }
+	let mark = "\tlog.Update(func(n int) int { n*100 + 99 })\n"
+	let body = if f == 4 {
+		"\tlet x = \(mk)\n\t\(use)\n\tif k > 0 {\n\t\treturn 7\n\t}\n" + mark
+	} else if f == 5 {
+		"\tfor i in 0..2 {\n\t\tlet x = \(mk)\n\t\t\(use)\n\t\tif i == 0 {\n\t\t\tbreak\n\t\t}\n\t}\n" + mark
+	} else {
+		"\tlet x = \(mk)\n\t\(use)\n" + mark
+	}
+	let src = "import core\nimport sync\n\ntype Sess {\n\t..core.Closer,\n\tPeek() int,\n}\n\ntype Probe { Id int, N sync.Ref[int] } implements Sess\n\nfunc Close(p Probe) {\n\tp.N.Update(func(n int) int { n*100 + 10 + p.Id })\n}\n\nfunc Peek(p Probe) int { p.Id }\n\nfunc Finish(p own Probe) int { p.Id }\n\nfunc mk(log sync.Ref[int]) Probe {\n\tlet p = Probe{Id: 2, N: log}\n\tp\n}\n\nfunc mkS(log sync.Ref[int]) Sess { Probe{Id: 2, N: log} }\n\nfunc run(log sync.Ref[int], k int) int {\n\tlet w = Probe{Id: 1, N: log}\n\tlet _ = w.Id\n" + body + "\t0\n}\n\nfunc Main(k int) int {\n\tlet log = sync.NewRef(0)\n\tlet _ = run(log, k)\n\tlog.Get()\n}\n"
+	// The Go route's sequence: at the end, the subject then the witness;
+	// a take closes the subject at the take, a return and a break at once.
+	let want = if f == 4 { 12*100 + 11 } else if f == 2 || f == 5 { (12*100+99)*100 + 11 } else { (99*100+12)*100 + 11 }
+	let (got, st) = controlRunMain(src)
+	assert st == "ok"
+	got == want
+}
+
+// controlRunMain lowers src, a package m with the prelude's Closer (core's
+// alias of it) and std/sync's Ref, with fromcheck and runs its Main(1) on the interpreter.
+func controlRunMain(src string) (int, string) {
+	let sync = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tSet(v T),\n\tUpdate(f func(v T) T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n"
+	let rows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\ngithub.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\ngithub.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\ngithub.com/cevr/ergo/runtime/v1.Ref.Update\tc\tergo_ref_update\th,func(T)T\t\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write src") }
+	mem.MkdirAll("/std/sync") catch { case fs.Denied | fs.Failed: return (-1, "mkdir std") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write prelude") }
+	mem.WriteFile("/std/sync/sync.ergo", sync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write sync") }
+	mem.MkdirAll("/std/core") catch { case fs.Denied | fs.Failed: return (-1, "mkdir core") }
+	mem.WriteFile("/std/core/types.ergo", "// ergo:alias Closer\ntype Closer {}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "write core") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		if !r.Checked {
+			return (-1, "diag: \(r.Diagnostics[0].Message)")
+		}
+		let table = Rows(rows) catch { case Refused as rf: return (-1, "rows: \(rf.Why)") }
+		let prog = Program(p, "m", "Main", table) catch { case Refused as rf: return (-1, "refused: \(rf.Why)") }
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return (-1, "interp kind \(res.Kind): \(res.Msg)")
+		}
+		(res.V.N, "ok")
+	}
 }
