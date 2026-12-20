@@ -1,0 +1,19 @@
+// A record that holds an escaping callback keeps it (resources R31): the
+// record's type implements Closer, it is bound after the borrowed
+// parameter set and only read, so it is released before set's borrow
+// ends at the return. Both checkers admit it, as std/http's serveConnection.
+
+import tasks
+
+type NoFail {}
+
+type keeper { f func() int } implements Closer
+
+func Close(k own keeper) {}
+
+func use(set tasks.Set[NoFail]) int {
+	let k = keeper{f: func() int { set.Len() }}
+	k.f()
+}
+
+func main() {}
