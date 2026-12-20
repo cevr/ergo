@@ -1858,8 +1858,11 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			}
 			let tpi = argN + 1
 			let tWant = if uint32(tpi) < fnMeta.ParamCount { substTypeArgsInBuilder(prog, prog.ParamTypes[int(fnMeta.ParamStart)+tpi], targs) } else { TypeVoid }
-			let tn = compileExprTrailing(prog, ctx, fb, id, tWant)
-			compileExprEmitFnCall(prog, *fb, uint32(resolvedCallee), uint32(argN+1)+tn, targRun, id)
+			if compileExprTrailing(prog, ctx, fb, id, tWant) > uint32(0) {
+				compileExprEmitFnCall(prog, *fb, uint32(resolvedCallee), uint32(argN+2), targRun, id)
+				return
+			}
+			compileExprEmitFnCall(prog, *fb, uint32(resolvedCallee), uint32(argN+1), targRun, id)
 			return
 		}
 		CompileExprNode(prog, ctx, fb, se.X, recvT, false)
