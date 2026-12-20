@@ -401,6 +401,101 @@ func unsupportedParamCause(tab mir.Table, refs Map[string, RefinedType], ty int,
 	""
 }
 
+// domainRecordPkg is the path of the package that declares the record t,
+// read from its key (the package path, a dot and the name, its type
+// arguments after; "exit:" ahead of a failure that ends the program),
+// "" for a type that is no record or whose key names no package.
+func domainRecordPkg(t mir.Type) string {
+	if t.Kind != mir.KRecord || t.Name == "" {
+		return ""
+	}
+	let mut key = strings.TrimPrefix(t.Key, "exit:")
+	let at = strings.Index(key, "[")
+	if at >= 0 {
+		key = key[0:at]
+	}
+	if !strings.HasSuffix(key, "."+t.Name) {
+		return ""
+	}
+	key[0 : key.Len()-t.Name.Len()-1]
+}
+
+// domainSealedRecord is the first record ty holds by value, at any depth
+// (a field, a tuple's element, a slice's element, a Map's key or value, a
+// union's variant), that a package other than from declares with an
+// unexported field, as its package path and name; ("", "") when ty holds
+// none. Only its own package builds such a record (types.md, Zero values
+// 6), so a value drawn with from's authority has no generator for it: the
+// Go route's ungeneratableFrom (internal/stage0/check/tests.go) refuses it
+// through literalAuthority. The Go route still draws such a record by a
+// New<T> its package declares; this generator draws a record only from
+// its fields, so it draws none of them.
+func domainSealedRecord(tab mir.Table, ty int, from string, depth int) (string, string) {
+	if depth <= 0 || ty < 0 || ty >= tab.Types.Len() {
+		return ("", "")
+	}
+	let t = tab.Types[ty]
+	let k = t.Kind
+	if k == mir.KRecord {
+		let pkg = domainRecordPkg(t)
+		if pkg != "" && pkg != from && slices.Any(t.Fields, func(f mir.Field) bool { !domainExported(f.Name) }) {
+			return (pkg, t.Name)
+		}
+	}
+	let mut parts = []int{}
+	if k == mir.KRecord || k == mir.KTuple {
+		for f in t.Fields {
+			parts = parts.Append(f.T)
+		}
+	} else if k == mir.KUnion {
+		parts = t.Variants
+	} else if k == mir.KSlice {
+		parts = []int{t.Elem}
+	} else if k == mir.KMap {
+		parts = []int{t.Elem, t.Value}
+	}
+	for p in parts {
+		let (pkg, name) = domainSealedRecord(tab, p, from, depth-1)
+		if pkg != "" {
+			return (pkg, name)
+		}
+	}
+	("", "")
+}
+
+// domainExported reports whether name begins with an upper-case letter.
+func domainExported(name string) bool { name.Len() > 0 && name[0] >= 'A' && name[0] <= 'Z' }
+
+// domainFieldName is a field name, exported or not.
+func domainFieldName(exported bool) string { if exported { "V" } else { "v" } }
+
+// domainShapeAgrees reports whether the generator refuses a provider
+// record of package a of one small shape exactly when the construction
+// authority rule refuses it (types.md, Zero values 6: a record of another
+// package with an unexported field, at any depth). The provider's field
+// holds a record In of package a or b (innerForeign) whose field is
+// exported or not, directly (wrap 0), through a record Mid of package a
+// (1) or b (2), or as a slice's element (3).
+func domainShapeAgrees(innerForeign bool, innerExported bool, wrap int, middleExported bool, outerExported bool) bool {
+	let mut tab = mir.NewTable()
+	let innerPkg = if innerForeign { "b" } else { "a" }
+	let inner = mir.Intern(&tab, mir.Type{..tab.Types[mir.TUnit], Kind: mir.KRecord, Name: "In", Fields: []mir.Field{mir.Field{Name: domainFieldName(innerExported), T: mir.TInt, Off: 0}}, Key: innerPkg + ".In"})
+	let held = if wrap == 1 || wrap == 2 {
+		let mp = if wrap == 2 { "b" } else { "a" }
+		mir.Intern(&tab, mir.Type{..tab.Types[mir.TUnit], Kind: mir.KRecord, Name: "Mid", Fields: []mir.Field{mir.Field{Name: domainFieldName(middleExported), T: inner, Off: 0}}, Key: mp + ".Mid"})
+	} else if wrap == 3 {
+		mir.SliceOf(&tab, inner)
+	} else {
+		inner
+	}
+	let outer = mir.Intern(&tab, mir.Type{..tab.Types[mir.TUnit], Kind: mir.KRecord, Name: "P", Fields: []mir.Field{mir.Field{Name: domainFieldName(outerExported), T: held, Off: 0}}, Key: "a.P"})
+	let (got, _) = domainSealedRecord(tab, outer, "a", 8)
+	// The rule as the spec states it: a record built outside its package
+	// with an unexported field.
+	let want = innerForeign && !innerExported || wrap == 2 && !middleExported
+	(got != "") == want
+}
+
 // HandleInputsAreRefusedByName: an input that holds a handle, bare, as a
 // record's field, in a union's variant or a slice's element, is refused
 // with the handle's name, so no generated case hands the interpreter a
