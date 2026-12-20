@@ -1,0 +1,1022 @@
+// The runtime's stream sockets (std/native.externs' ergo_net_socket to
+// ergo_net_kind, compiler/nativert/ergo_net.c) as the interpreter's host
+// answers them: an in-memory model of the sockets of one host run, never
+// a host socket. The interpreter runs one fiber at a time and std net has
+// no readiness call, so a host accept or read would stop the whole run
+// while the peer that would answer it is another fiber of the same case;
+// the model holds both ends instead, and a call that would wait parks its
+// fiber (hostsockPark) until a socket changes.
+//
+// What it holds, in Linux's answers (the C makes one system call each and
+// gives its errno; ergo_net.c is Linux only):
+//   - stream sockets of AF_UNIX (1), AF_INET (2) and AF_INET6 (10); any
+//     other family or type is a refusal that names it;
+//   - addresses: 127.0.0.1 and ::1 (no scope), and a Unix path in the run's
+//     test folder (any path when the run has none). A raw bind or connect
+//     anywhere else is a refusal that names the call and the address: on
+//     both routes std net's providers answer Denied before any socket
+//     (net.ergo's Listen and Dial, unix.ergo's ListenUnix and DialUnix), so
+//     a raw call outside is std's own, and the model never makes up the
+//     kernel's answer to it;
+//   - one descriptor table with hostfd.ergo's files (the lowest free number
+//     from 3); a socket call on a file's descriptor is ENOTSOCK, except read
+//     (ergo_net_read is read(2): the C reads the file), which is a refusal;
+//     std fs's read of a socket's /dev/fd/N is a refusal too;
+//   - a Unix name stays bound after its socket's last close, as the
+//     kernel's socket file does (bind EADDRINUSE, connect ECONNREFUSED),
+//     until ergo_fs_remove unlinks it; a TCP port is free again at the
+//     close;
+//   - SCM_RIGHTS: a descriptor in flight holds its socket open; a recvmsg
+//     takes the descriptors of the first message it reads and stops at a
+//     message that carries some, as unix_stream_read_generic does, with
+//     room for (maxfds, at least one, rounded up to 8 bytes) descriptors,
+//     the rest closed and MSG_CTRUNC set; a read(2) closes those it passes.
+// The state is a field of the run's hostState: a case's sockets end with
+// its run and the next case starts with none.
+
+import fs
+import fstest
+import option
+
+// hostsockWaitOp is the answer's name of a socket call that would wait:
+// driveHost parks its fiber and asks again once another fiber ran.
+let hostsockWaitOp = "nb2_hostsock_wait"
+
+// hostsockFresh .. hostsockReleased are an end's states: made, bound,
+// listening, connected, and closed for good (no descriptor or message
+// holds it).
+let hostsockFresh = 0
+
+let hostsockBound = 1
+
+let hostsockListening = 2
+
+let hostsockConnected = 3
+
+let hostsockReleased = 4
+
+// hostsockRef is a descriptor in flight: a socket's end, or (sock -1) a
+// file's path.
+type hostsockRef { sock int, path string }
+
+// hostsockSeg is one message in a receive queue: its bytes left and the
+// descriptors it carries.
+type hostsockSeg { data string, fds []hostsockRef }
+
+// hostsockEnd is one socket: its family, state, local sockaddr, the name
+// it holds in names (""), its peer's end (-1), its receive queue, whether
+// the peer closed (eof) or closed with bytes unread (reset), the
+// connections a listener has not accepted yet, and how many descriptors
+// and messages in flight hold it.
+type hostsockEnd { family int, state int, local string, name string, peer int, rx []hostsockSeg, eof bool, reset bool, backlog []int, refs int }
+
+// hostsockState is a host run's sockets: the ends, the descriptors that
+// name one, the bound names (a TCP address, a Unix path) and their end,
+// the count of changes (epoch), each waiting fiber's epoch at its wait,
+// and the next ephemeral port.
+type hostsockState { ends []hostsockEnd, fds Map[int, int], names Map[string, int], epoch int, blocked Map[int, int], port int }
+
+func hostsockNewState() hostsockState {
+	hostsockState{ends: []hostsockEnd{}, fds: Map[int, int]{}, names: Map[string, int]{}, epoch: 0, blocked: Map[int, int]{}, port: 32768}
+}
+
+// hostsockIsOp reports whether name is a socket call of the host tape
+// (ergo_net_close is hostfd's, and a socket's when it names one).
+func hostsockIsOp(name string) bool {
+	match name {
+	case "ergo_net_socket" | "ergo_net_setsockopt" | "ergo_net_bind" | "ergo_net_listen" | "ergo_net_accept" | "ergo_net_connect" | "ergo_net_read" | "ergo_net_write" | "ergo_net_sockname" | "ergo_net_peername" | "ergo_net_send_fds" | "ergo_net_recv_fds" | "ergo_net_dup" | "ergo_net_kind":
+		true
+	case _:
+		false
+	}
+}
+
+// hostsockShape is hostArgShape of a socket call.
+func hostsockShape(name string) string {
+	match name {
+	case "ergo_net_socket" | "ergo_net_listen" | "ergo_net_read":
+		"nn"
+	case "ergo_net_setsockopt":
+		"nnnn"
+	case "ergo_net_bind" | "ergo_net_connect" | "ergo_net_write":
+		"ns"
+	case "ergo_net_send_fds":
+		"nss"
+	case "ergo_net_recv_fds":
+		"nnn"
+	case _:
+		"n"
+	}
+}
+
+// hostsockValue is hostValue of a socket call's answer, in
+// std/native.externs' result layout: Ints the scalars, Str the text,
+// Strs[0] recv_fds's descriptors.
+func hostsockValue(op HostOp) V {
+	match op.Op {
+	case "ergo_net_setsockopt" | "ergo_net_bind" | "ergo_net_listen" | "ergo_net_connect":
+		IntV(op.Ints[0])
+	case "ergo_net_read" | "ergo_net_sockname" | "ergo_net_peername":
+		V{..unit(), Xs: []V{V{..unit(), S: op.Str}, IntV(op.Ints[0])}}
+	case "ergo_net_recv_fds":
+		V{..unit(), Xs: []V{V{..unit(), S: op.Str}, V{..unit(), S: op.Strs[0]}, IntV(op.Ints[0]), IntV(op.Ints[1])}}
+	case _:
+		V{..unit(), Xs: []V{IntV(op.Ints[0]), IntV(op.Ints[1])}}
+	}
+}
+
+// hostsockValueRC is hostsockValue in the counted interpreter's rv.
+func hostsockValueRC(h mut rcHeap, op HostOp) rv {
+	match op.Op {
+	case "ergo_net_setsockopt" | "ergo_net_bind" | "ergo_net_listen" | "ergo_net_connect":
+		rvInt(op.Ints[0])
+	case "ergo_net_read" | "ergo_net_sockname" | "ergo_net_peername":
+		rv{..rvZero(), xs: []rv{allocStr(h, op.Str), rvInt(op.Ints[0])}}
+	case "ergo_net_recv_fds":
+		rv{..rvZero(), xs: []rv{allocStr(h, op.Str), allocStr(h, op.Strs[0]), rvInt(op.Ints[0]), rvInt(op.Ints[1])}}
+	case _:
+		rv{..rvZero(), xs: []rv{rvInt(op.Ints[0]), rvInt(op.Ints[1])}}
+	}
+}
+
+// hostsockRefusal is the run's refusal of what the model does not hold.
+func hostsockRefusal(at string, what string) HostOp {
+	HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: "nb2 interp: the socket model holds only loopback and the test folder: " + what, Strs: []string{}}
+}
+
+// hostsockTakes reports whether the run of st answers op of raw by its
+// sockets: a socket call, a close or a /dev/fd/N read of a descriptor
+// that names a socket.
+func hostsockTakes(st hostState, op string, raw []V) bool {
+	if hostsockIsOp(op) {
+		return true
+	}
+	if op == "ergo_net_close" {
+		return st.socks.hostsockEndOf(raw[0].N) >= 0
+	}
+	op == "ergo_fs_open_bounded" && hostsockDevFD(st, raw[0].S) >= 0
+}
+
+// hostsockDevFD is the socket's descriptor N that path /dev/fd/N names in
+// the run of st, else -1.
+func hostsockDevFD(st hostState, path string) int {
+	if path.Len() <= hostfdDevPrefix.Len() || path.Slice(0, hostfdDevPrefix.Len()) != hostfdDevPrefix {
+		return -1
+	}
+	let mut n = 0
+	for i in hostfdDevPrefix.Len()..path.Len() {
+		let b = path[i]
+		if b < byte('0') || b > byte('9') || n > 1000000 {
+			return -1
+		}
+		n = n*10 + int(b-byte('0'))
+	}
+	if st.socks.hostsockEndOf(n) >= 0 { n } else { -1 }
+}
+
+// hostsockAsk is the socket model's answer to op of raw (at its tape
+// text) in the run of st, whose working directory is cwd: what
+// hostsockTakes takes, and an ergo_fs_remove of a bound Unix name, which
+// unlinks it; None for every other operation.
+func hostsockAsk(st mut hostState, op string, raw []V, at string, cwd string) option.Option[HostOp] needs fs.Files | fs.Entries {
+	if op == "ergo_fs_remove" {
+		let (p, ok) = confineHost((*st).folder, raw[0].S, true, cwd)
+		if !ok {
+			return option.None
+		}
+		let key = "u " + absUnder(cwd, p)
+		let mut s = (*st).socks
+		match s.names.Get(key) {
+		case option.Some:
+			s.names = s.names.Delete(key)
+			s.epoch = s.epoch + 1
+			(*st).socks = s
+			return option.Some{HostOp{Op: op, Args: at, Ints: []int{0}, Str: "", Strs: []string{}}}
+		case option.None:
+			return option.None
+		}
+	}
+	if !hostsockTakes(*st, op, raw) {
+		return option.None
+	}
+	if op == "ergo_fs_open_bounded" {
+		return option.Some{hostsockRefusal(at, "a read of a socket's descriptor as a file: "+raw[0].S)}
+	}
+	let mut s = (*st).socks
+	let mut files = (*st).fds
+	let out = s.hostsockDo(&files, (*st).folder, op, raw, at, cwd)
+	(*st).socks = s
+	(*st).fds = files
+	option.Some{out}
+}
+
+// hostsockEndOf is the end the descriptor fd names, else -1.
+func hostsockEndOf(s hostsockState, fd int) int {
+	match s.fds.Get(fd) {
+	case option.Some as e:
+		e.Value
+	case option.None:
+		-1
+	}
+}
+
+// hostsockBad is the errno of a socket call on fd, which names no socket:
+// ENOTSOCK for a file's descriptor, else EBADF.
+func hostsockBad(files Map[int, string], fd int) int {
+	match files.Get(fd) {
+	case option.Some:
+		88
+	case option.None:
+		9
+	}
+}
+
+// hostsockFree is the lowest descriptor from 3 that names neither a
+// socket nor a file.
+func hostsockFree(s hostsockState, files Map[int, string]) int {
+	let mut fd = 3
+	for s.hostsockEndOf(fd) >= 0 || hostsockBad(files, fd) == 88 {
+		fd = fd + 1
+	}
+	fd
+}
+
+// hostsockOpen gives end e a new descriptor, which holds it.
+func hostsockOpen(s mut hostsockState, files Map[int, string], e int) int {
+	let fd = (*s).hostsockFree(files)
+	s.fds = s.fds.Put(fd, e)
+	s.ends[e] = hostsockEnd{..s.ends[e], refs: s.ends[e].refs + 1}
+	fd
+}
+
+// hostsockUnnamed is the sockaddr getsockname gives a socket of family
+// that has no name: the family and zeros.
+func hostsockUnnamed(family int) string {
+	let n = if family == 1 { 2 } else if family == 2 { 16 } else { 28 }
+	let mut b = []byte{byte(family), byte(0)}
+	for b.Len() < n {
+		b = b.Append(byte(0))
+	}
+	b.Text()
+}
+
+// hostsockInet is the loopback sockaddr of family at port: 127.0.0.1, or
+// ::1.
+func hostsockInet(family int, port int) string {
+	let mut b = []byte{byte(family), byte(0), byte(port / 256 % 256), byte(port % 256)}
+	if family == 2 {
+		b = b.Append(byte(127)).Append(byte(0)).Append(byte(0)).Append(byte(1))
+		for b.Len() < 16 {
+			b = b.Append(byte(0))
+		}
+		return b.Text()
+	}
+	for b.Len() < 23 {
+		b = b.Append(byte(0))
+	}
+	b = b.Append(byte(1))
+	for b.Len() < 28 {
+		b = b.Append(byte(0))
+	}
+	b.Text()
+}
+
+// hostsockAddr is a sockaddr a bind or connect names: its key in names
+// (its port 0 for a TCP one asking for a free port), the port, the Unix
+// path confined, and the errno or the refusal that answers it instead.
+type hostsockAddr { key string, port int, path string, errno int, refusal string }
+
+// hostsockParse reads sockaddr sa of a socket of family, as op of the
+// run in folder (none: "") whose working directory is cwd.
+func hostsockParse(family int, sa string, op string, folder string, cwd string) hostsockAddr needs fs.Entries {
+	let bad = func(e int) hostsockAddr { hostsockAddr{key: "", port: 0, path: "", errno: e, refusal: ""} }
+	if sa.Len() < 2 {
+		return bad(22)
+	}
+	let f = int(sa[0]) + int(sa[1])*256
+	if f != family {
+		return bad(if family == 1 { 22 } else { 97 })
+	}
+	if family == 1 {
+		let mut path = ""
+		for i in 2..sa.Len() {
+			if sa[i] == byte(0) {
+				break
+			}
+			path = path + sa.Slice(i, i+1)
+		}
+		if path == "" {
+			return hostsockAddr{..bad(0), refusal: op + " of an unnamed or abstract Unix address"}
+		}
+		let (p, ok) = confineHost(folder, path, true, cwd)
+		if !ok {
+			return hostsockAddr{..bad(0), refusal: op + " " + path}
+		}
+		let abs = absUnder(cwd, p)
+		return hostsockAddr{key: "u " + abs, port: 0, path: abs, errno: 0, refusal: ""}
+	}
+	let n = if family == 2 { 16 } else { 28 }
+	if sa.Len() < n {
+		return bad(22)
+	}
+	let port = int(sa[2])*256 + int(sa[3])
+	if sa != hostsockInet(family, port) {
+		return hostsockAddr{..bad(0), refusal: op + " " + hostsockAddrText(family, sa)}
+	}
+	hostsockAddr{key: "\(family) \(port)", port: port, path: "", errno: 0, refusal: ""}
+}
+
+// hostsockAddrText is an inet sockaddr's bytes as the refusal names them.
+func hostsockAddrText(family int, sa string) string {
+	let mut out = "family \(family)"
+	for i in 2..sa.Len() {
+		out = out + " \(int(sa[i]))"
+	}
+	out
+}
+
+// hostsockPort is a free ephemeral port of the run, taken.
+func hostsockPort(s mut hostsockState) int {
+	let mut p = s.port
+	for (*s).hostsockNamed("2 \(p)") || (*s).hostsockNamed("10 \(p)") {
+		p = if p >= 60999 { 32768 } else { p + 1 }
+	}
+	s.port = if p >= 60999 { 32768 } else { p + 1 }
+	p
+}
+
+// hostsockNamed reports whether key is a bound name of s.
+func hostsockNamed(s hostsockState, key string) bool {
+	match s.names.Get(key) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+// hostsockBindAt binds end e to an ephemeral loopback port of its family.
+func hostsockBindAt(s mut hostsockState, e int) {
+	let fam = s.ends[e].family
+	let p = s.hostsockPort()
+	let key = "\(fam) \(p)"
+	s.names = s.names.Put(key, e)
+	s.ends[e] = hostsockEnd{..s.ends[e], state: hostsockBound, local: hostsockInet(fam, p), name: key}
+}
+
+// hostsockDo performs the socket call op of a in the model, its answer
+// in the C runtime's layout (ergo_net.c; hostsockValue).
+func hostsockDo(s mut hostsockState, files mut Map[int, string], folder string, op string, a []V, at string, cwd string) HostOp needs fs.Files | fs.Entries {
+	let ans = func(ints []int) HostOp { HostOp{Op: op, Args: at, Ints: ints, Str: "", Strs: []string{}} }
+	let text = func(t string, e int) HostOp { HostOp{Op: op, Args: at, Ints: []int{e}, Str: t, Strs: []string{}} }
+	let wait = HostOp{Op: hostsockWaitOp, Args: at, Ints: []int{}, Str: "", Strs: []string{}}
+	if op == "ergo_net_socket" {
+		let fam = a[0].N
+		let typ = a[1].N
+		if fam != 1 && fam != 2 && fam != 10 {
+			return hostsockRefusal(at, "socket of family \(fam)")
+		}
+		if typ != 1 && typ != 524289 {
+			return hostsockRefusal(at, "socket of type \(typ)")
+		}
+		let e = s.ends.Len()
+		s.ends = s.ends.Append(hostsockEnd{family: fam, state: hostsockFresh, local: hostsockUnnamed(fam), name: "", peer: -1, rx: []hostsockSeg{}, eof: false, reset: false, backlog: []int{}, refs: 0})
+		s.epoch = s.epoch + 1
+		return ans([]int{s.hostsockOpen(*files, e), 0})
+	}
+	let fd = a[0].N
+	let e = (*s).hostsockEndOf(fd)
+	if op == "ergo_net_dup" {
+		if e >= 0 {
+			return ans([]int{s.hostsockOpen(*files, e), 0})
+		}
+		match (*files).Get(fd) {
+		case option.Some as p:
+			let n = (*s).hostsockFree(*files)
+			*files = (*files).Put(n, p.Value)
+			return ans([]int{n, 0})
+		case option.None:
+			return ans([]int{-1, 9})
+		}
+	}
+	if e < 0 {
+		let bad = hostsockBad(*files, fd)
+		match op {
+		case "ergo_net_read":
+			if bad == 88 {
+				return hostsockRefusal(at, "a read of a file's descriptor as a socket's")
+			}
+			return text("", bad)
+		case "ergo_net_sockname" | "ergo_net_peername":
+			return text("", bad)
+		case "ergo_net_recv_fds":
+			return HostOp{Op: op, Args: at, Ints: []int{0, bad}, Str: "", Strs: []string{""}}
+		case "ergo_net_setsockopt" | "ergo_net_bind" | "ergo_net_listen" | "ergo_net_connect" | "ergo_net_close":
+			return ans([]int{bad})
+		case "ergo_net_kind":
+			return ans([]int{0, bad})
+		case _:
+			return ans([]int{-1, bad})
+		}
+	}
+	let end = s.ends[e]
+	match op {
+	case "ergo_net_close":
+		s.fds = s.fds.Delete(fd)
+		s.hostsockDrop(files, hostsockRef{sock: e, path: ""})
+		ans([]int{0})
+	case "ergo_net_kind":
+		ans([]int{1, 0})
+	case "ergo_net_setsockopt":
+		let lv = a[1].N
+		let o = a[2].N
+		if lv == 1 && (o == 2 || o == 9) {
+			return ans([]int{0})
+		}
+		if lv == 6 && (o == 1 || o == 4 || o == 5 || o == 6) {
+			return ans([]int{if end.family == 1 { 95 } else { 0 }})
+		}
+		if lv == 41 && o == 26 {
+			return ans([]int{if end.family == 10 { 0 } else if end.family == 1 { 95 } else { 92 }})
+		}
+		hostsockRefusal(at, "the socket option \(lv) \(o)")
+	case "ergo_net_sockname":
+		text(end.local, 0)
+	case "ergo_net_peername":
+		if end.state != hostsockConnected || end.family != 1 && s.ends[end.peer].state == hostsockReleased {
+			return text("", 107)
+		}
+		text(s.ends[end.peer].local, 0)
+	case "ergo_net_bind":
+		let ad = hostsockParse(end.family, a[1].S, op, folder, cwd)
+		if ad.refusal != "" {
+			return hostsockRefusal(at, ad.refusal)
+		}
+		if ad.errno != 0 {
+			return ans([]int{ad.errno})
+		}
+		if end.state != hostsockFresh {
+			return ans([]int{22})
+		}
+		if end.family != 1 && ad.port == 0 {
+			s.hostsockBindAt(e)
+			s.epoch = s.epoch + 1
+			return ans([]int{0})
+		}
+		match s.names.Get(ad.key) {
+		case option.Some:
+			return ans([]int{98})
+		case option.None:
+		}
+		if end.family == 1 && statInts(ad.path, false)[4] == 0 {
+			return ans([]int{98})
+		}
+		s.names = s.names.Put(ad.key, e)
+		s.ends[e] = hostsockEnd{..end, state: hostsockBound, local: if end.family == 1 { a[1].S } else { hostsockInet(end.family, ad.port) }, name: ad.key}
+		s.epoch = s.epoch + 1
+		ans([]int{0})
+	case "ergo_net_listen":
+		if end.state == hostsockConnected || end.state == hostsockFresh && end.family == 1 {
+			return ans([]int{22})
+		}
+		if end.state == hostsockFresh {
+			s.hostsockBindAt(e)
+		}
+		s.ends[e] = hostsockEnd{..s.ends[e], state: hostsockListening}
+		s.epoch = s.epoch + 1
+		ans([]int{0})
+	case "ergo_net_accept":
+		if end.state != hostsockListening {
+			return ans([]int{-1, 22})
+		}
+		if end.backlog.Len() == 0 {
+			return wait
+		}
+		let c = end.backlog[0]
+		s.ends[e] = hostsockEnd{..end, backlog: end.backlog[1:end.backlog.Len()]}
+		s.epoch = s.epoch + 1
+		ans([]int{s.hostsockOpen(*files, c), 0})
+	case "ergo_net_connect":
+		let ad = hostsockParse(end.family, a[1].S, op, folder, cwd)
+		if ad.refusal != "" {
+			return hostsockRefusal(at, ad.refusal)
+		}
+		if ad.errno != 0 {
+			return ans([]int{ad.errno})
+		}
+		if end.state == hostsockConnected {
+			return ans([]int{106})
+		}
+		if end.state == hostsockListening {
+			return ans([]int{22})
+		}
+		let t = match s.names.Get(ad.key) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			-1
+		}
+		if t < 0 {
+			return ans([]int{if end.family == 1 && statInts(ad.path, false)[4] != 0 { 2 } else { 111 }})
+		}
+		if s.ends[t].state != hostsockListening {
+			return ans([]int{111})
+		}
+		if end.state == hostsockFresh && end.family != 1 {
+			s.hostsockBindAt(e)
+		}
+		let srv = s.ends.Len()
+		s.ends = s.ends.Append(hostsockEnd{family: end.family, state: hostsockConnected, local: s.ends[t].local, name: "", peer: e, rx: []hostsockSeg{}, eof: false, reset: false, backlog: []int{}, refs: 0})
+		s.ends[e] = hostsockEnd{..s.ends[e], state: hostsockConnected, peer: srv}
+		s.ends[t] = hostsockEnd{..s.ends[t], backlog: s.ends[t].backlog.Append(srv)}
+		s.epoch = s.epoch + 1
+		ans([]int{0})
+	case "ergo_net_read":
+		let max = a[1].N
+		if max <= 0 || max > 65536 {
+			return text("", 22)
+		}
+		if end.state != hostsockConnected {
+			return text("", if end.state == hostsockListening { 22 } else { 107 })
+		}
+		if end.rx.Len() == 0 {
+			if end.reset {
+				return text("", 104)
+			}
+			return if end.eof { text("", 0) } else { wait }
+		}
+		let (data, got) = s.hostsockTake(e, max)
+		for r in got {
+			s.hostsockDrop(files, r)
+		}
+		text(data, 0)
+	case "ergo_net_recv_fds":
+		let max = a[1].N
+		let maxfds = a[2].N
+		let none = func(errno int) HostOp { HostOp{Op: op, Args: at, Ints: []int{0, errno}, Str: "", Strs: []string{""}} }
+		if max <= 0 || max > 65536 || maxfds < 0 || maxfds > 64 {
+			return none(22)
+		}
+		if end.state != hostsockConnected {
+			return none(if end.state == hostsockListening { 22 } else { 107 })
+		}
+		if end.rx.Len() == 0 {
+			if end.reset {
+				return none(104)
+			}
+			return if end.eof { none(0) } else { wait }
+		}
+		let (data, got) = s.hostsockTake(e, max)
+		let room = ((if maxfds > 0 { maxfds } else { 1 })*4 + 7) / 8 * 2
+		let mut packed = []byte{}
+		let mut flags = 0
+		for i, r in got {
+			if i >= room {
+				flags = 8
+				s.hostsockDrop(files, r)
+				continue
+			}
+			let n = (*s).hostsockFree(*files)
+			if r.sock >= 0 {
+				s.fds = s.fds.Put(n, r.sock)
+			} else {
+				*files = (*files).Put(n, r.path)
+			}
+			packed = packed.Append(byte(n % 256)).Append(byte(n / 256 % 256)).Append(byte(n / 65536 % 256)).Append(byte(n / 16777216 % 256))
+		}
+		HostOp{Op: op, Args: at, Ints: []int{flags, 0}, Str: data, Strs: []string{packed.Text()}}
+	case "ergo_net_write" | "ergo_net_send_fds":
+		let data = a[1].S
+		let mut refs = []hostsockRef{}
+		if op == "ergo_net_send_fds" {
+			let raw = a[2].S
+			if raw.Len()%4 != 0 || raw.Len()/4 > 64 {
+				return ans([]int{-1, 22})
+			}
+			let mut i = 0
+			for i+4 <= raw.Len() {
+				let n = int(raw[i]) + int(raw[i+1])*256 + int(raw[i+2])*65536 + int(raw[i+3])*16777216
+				let x = (*s).hostsockEndOf(n)
+				if x >= 0 {
+					refs = refs.Append(hostsockRef{sock: x, path: ""})
+				} else {
+					match (*files).Get(n) {
+					case option.Some as p:
+						refs = refs.Append(hostsockRef{sock: -1, path: p.Value})
+					case option.None:
+						return ans([]int{-1, 9})
+					}
+				}
+				i = i + 4
+			}
+			if refs.Len() > 0 && end.family != 1 {
+				return ans([]int{-1, 22})
+			}
+		}
+		if end.state != hostsockConnected {
+			return ans([]int{-1, if end.family == 1 { 107 } else { 32 }})
+		}
+		let p = end.peer
+		if s.ends[p].state == hostsockReleased || end.reset {
+			return ans([]int{-1, 32})
+		}
+		if data == "" {
+			return ans([]int{0, 0})
+		}
+		for r in refs {
+			if r.sock >= 0 {
+				s.ends[r.sock] = hostsockEnd{..s.ends[r.sock], refs: s.ends[r.sock].refs + 1}
+			}
+		}
+		let rx = s.ends[p].rx
+		let last = rx.Len() - 1
+		let joined = if refs.Len() == 0 && last >= 0 && rx[last].fds.Len() == 0 {
+			let mut r2 = rx
+			r2[last] = hostsockSeg{data: rx[last].data + data, fds: []hostsockRef{}}
+			r2
+		} else {
+			rx.Append(hostsockSeg{data: data, fds: refs})
+		}
+		s.ends[p] = hostsockEnd{..s.ends[p], rx: joined}
+		s.epoch = s.epoch + 1
+		ans([]int{data.Len(), 0})
+	case _:
+		hostsockRefusal(at, op)
+	}
+}
+
+// hostsockTake reads at most max bytes of end e's receive queue: from its
+// first message, the descriptors it carries and no message after it; or
+// the bytes of the messages before the next that carries some.
+func hostsockTake(s mut hostsockState, e int, max int) (string, []hostsockRef) {
+	let mut rx = s.ends[e].rx
+	let mut out = ""
+	let mut got = []hostsockRef{}
+	for rx.Len() > 0 && out.Len() < max {
+		let seg = rx[0]
+		if seg.fds.Len() > 0 {
+			if out != "" {
+				break
+			}
+			got = seg.fds
+		}
+		let n = if max-out.Len() < seg.data.Len() { max - out.Len() } else { seg.data.Len() }
+		out = out + seg.data.Slice(0, n)
+		if n == seg.data.Len() {
+			rx = rx[1:rx.Len()]
+		} else {
+			rx[0] = hostsockSeg{data: seg.data.Slice(n, seg.data.Len()), fds: []hostsockRef{}}
+		}
+		if got.Len() > 0 {
+			break
+		}
+	}
+	s.ends[e] = hostsockEnd{..s.ends[e], rx: rx}
+	s.epoch = s.epoch + 1
+	(out, got)
+}
+
+// hostsockDrop lets go of one hold r has (a descriptor's or a message's):
+// a socket no hold is left on is closed for good (hostsockRelease).
+func hostsockDrop(s mut hostsockState, files mut Map[int, string], r hostsockRef) {
+	if r.sock < 0 {
+		return
+	}
+	let left = s.ends[r.sock].refs - 1
+	s.ends[r.sock] = hostsockEnd{..s.ends[r.sock], refs: left}
+	if left <= 0 {
+		s.hostsockRelease(files, r.sock)
+	}
+}
+
+// hostsockRelease closes end e for good: a listener's unaccepted
+// connections are reset, its TCP name is free again (a Unix name stays
+// bound), a connected peer reads the end after its bytes, or ECONNRESET
+// when e had bytes unread, and the descriptors e's messages carry are let
+// go of.
+func hostsockRelease(s mut hostsockState, files mut Map[int, string], e int) {
+	let end = s.ends[e]
+	if end.state == hostsockReleased {
+		return
+	}
+	s.ends[e] = hostsockEnd{..end, state: hostsockReleased, rx: []hostsockSeg{}, backlog: []int{}}
+	s.epoch = s.epoch + 1
+	if end.family != 1 && end.name != "" {
+		s.names = s.names.Delete(end.name)
+	}
+	for c in end.backlog {
+		s.ends[c] = hostsockEnd{..s.ends[c], rx: []hostsockSeg{}, refs: 1}
+		let p = s.ends[c].peer
+		s.ends[p] = hostsockEnd{..s.ends[p], reset: true}
+		s.hostsockDrop(files, hostsockRef{sock: c, path: ""})
+	}
+	if end.state == hostsockConnected && end.peer >= 0 && s.ends[end.peer].state != hostsockReleased {
+		s.ends[end.peer] = hostsockEnd{..s.ends[end.peer], eof: true, reset: s.ends[end.peer].reset || end.rx.Len() > 0}
+	}
+	for seg in end.rx {
+		for r in seg.fds {
+			s.hostsockDrop(files, r)
+		}
+	}
+}
+
+// hostsockWaitWhy is the refusal of a case whose every fiber waits on a
+// socket call (op the last one asked) with no timer left to wake one.
+func hostsockWaitWhy(op string) string {
+	"law: every task waits: " + if op == "ergo_net_accept" { "an accept on a listener no task can dial" } else { "a read on a socket no task can write" }
+}
+
+// hostsockAsleep records that the head of m's queue waits on a socket in
+// the run of st, and reports whether every fiber of the queue now waits
+// on one with no socket changed since its wait: the run's deadlock.
+func hostsockAsleep(m Machine, st mut hostState) bool {
+	let mut s = (*st).socks
+	s.blocked = s.blocked.Put(m.queue[0].id, s.epoch)
+	(*st).socks = s
+	for fb in m.queue {
+		match s.blocked.Get(fb.id) {
+		case option.Some as at:
+			if at.Value != s.epoch {
+				return false
+			}
+		case option.None:
+			return false
+		}
+	}
+	true
+}
+
+// hostsockPark puts the head of m's queue, parked at a socket call that
+// waits, at the queue's end, to make the call again (kRetry: a step each
+// time) on its next turn.
+func hostsockPark(m mut Machine) {
+	let mut fb = m.queue[0]
+	let top = fb.st.at[fb.st.top-1]
+	fb.st.at[fb.st.top-1] = frame{..top, pc: top.pc - 1, k: then{..thenOf(kRetry), c: -1}}
+	m.queue = m.queue[1:m.queue.Len()].Append(fb)
+	m.resumed = false
+}
+
+// hostsockCall is one call of a law's run st (working directory /): the
+// model's answer, or an answer named "none" for an operation it does not
+// take.
+func hostsockCall(st mut hostState, op string, args []V) HostOp needs fs.Files | fs.Entries {
+	match hostsockAsk(st, op, args, hostArgsText(op, args), "/") {
+	case option.Some as a:
+		a.Value
+	case option.None:
+		HostOp{Op: "none", Args: "", Ints: []int{}, Str: "", Strs: []string{}}
+	}
+}
+
+func hostsockS(s string) V { V{..unit(), S: s} }
+
+// hostsockUnixAddr is the sockaddr_un std net writes for path on Linux.
+func hostsockUnixAddr(path string) string { "\x01\x00" + path + "\x00" }
+
+// hostsockSocket is a new stream socket of the law's run: a Unix one, or
+// a TCP one over IPv4.
+func hostsockSocket(st mut hostState, unix bool) int needs fs.Files | fs.Entries {
+	hostsockCall(st, "ergo_net_socket", []V{IntV(if unix { 1 } else { 2 }), IntV(524289)}).Ints[0]
+}
+
+// hostsockListenAt is a listener of the law's run (on 127.0.0.1:0, or at
+// the Unix path) and the name it is bound to; -1 when a step failed.
+func hostsockListenAt(st mut hostState, unix bool, path string) (int, string) needs fs.Files | fs.Entries {
+	let fd = hostsockSocket(st, unix)
+	let sa = if unix { hostsockUnixAddr(path) } else { hostsockInet(2, 0) }
+	let b = hostsockCall(st, "ergo_net_bind", []V{IntV(fd), hostsockS(sa)}).Ints
+	let l = hostsockCall(st, "ergo_net_listen", []V{IntV(fd), IntV(65535)}).Ints
+	if b != []int{0} || l != []int{0} {
+		return (-1, "")
+	}
+	(fd, hostsockCall(st, "ergo_net_sockname", []V{IntV(fd)}).Str)
+}
+
+// hostsockDialTo is a socket of the law's run connected to sa, or -1.
+func hostsockDialTo(st mut hostState, unix bool, sa string) int needs fs.Files | fs.Entries {
+	let fd = hostsockSocket(st, unix)
+	if hostsockCall(st, "ergo_net_connect", []V{IntV(fd), hostsockS(sa)}).Ints != []int{0} {
+		return -1
+	}
+	fd
+}
+
+// hostsockPieces is data cut before each index i whose bit (i mod 32) of
+// cuts is set.
+func hostsockPieces(data string, cuts uint32) []string {
+	let mut out = []string{}
+	let mut from = 0
+	for i in 1..data.Len() {
+		if (cuts>>uint32(i%32))&1 == 1 {
+			out = out.Append(data.Slice(from, i))
+			from = i
+		}
+	}
+	if from < data.Len() {
+		out = out.Append(data.Slice(from, data.Len()))
+	}
+	out
+}
+
+// hostsockCarries is ALoopbackPairCarriesItsBytes in the test folder /t
+// of the capabilities in force.
+func hostsockCarries(data string, cuts uint32, sched uint32, unix bool) bool needs fs.Files | fs.Writes | fs.Entries {
+	let _ = performHostFsOp("ergo_fs_mkdir", []V{hostsockS("/t"), IntV(493)}, "", "/", option.None)
+	let mut st = hostState{..newHostState(), folder: "/t"}
+	let (l, addr) = hostsockListenAt(&st, unix, "s.sock")
+	let a = hostsockDialTo(&st, unix, addr)
+	let b = hostsockDialTo(&st, unix, addr)
+	if l != 3 || a != 4 || b != 5 {
+		return false
+	}
+	// The first accept is the first dial's connection.
+	let x = hostsockCall(&st, "ergo_net_accept", []V{IntV(l)}).Ints[0]
+	let pieces = hostsockPieces(data, cuts)
+	let mut wrote = 0
+	let mut got = ""
+	let mut turn = 0
+	let mut ended = false
+	let mut waited = false
+	for !ended {
+		turn = turn + 1
+		if turn > 4*data.Len()+64 {
+			return false
+		}
+		if (waited || (sched>>uint32(turn%32))&1 == 1) && wrote <= pieces.Len() {
+			waited = false
+			if wrote == pieces.Len() {
+				if hostsockCall(&st, "ergo_net_close", []V{IntV(a)}).Ints != []int{0} {
+					return false
+				}
+			} else if hostsockCall(&st, "ergo_net_write", []V{IntV(a), hostsockS(pieces[wrote])}).Ints != []int{pieces[wrote].Len(), 0} {
+				return false
+			}
+			wrote = wrote + 1
+			continue
+		}
+		let r = hostsockCall(&st, "ergo_net_read", []V{IntV(x), IntV(1 + turn%7)})
+		if r.Op == hostsockWaitOp {
+			// It waits only while the writer may still write.
+			if wrote > pieces.Len() {
+				return false
+			}
+			waited = true
+			continue
+		}
+		if r.Ints != []int{0} {
+			return false
+		}
+		if r.Str == "" {
+			// The end comes after the last byte, once the writer closed.
+			ended = wrote > pieces.Len()
+			if !ended {
+				return false
+			}
+		}
+		got = got + r.Str
+	}
+	if got != data || hostsockCall(&st, "ergo_net_read", []V{IntV(x), IntV(8)}).Ints != []int{0} {
+		return false
+	}
+	// The second accept is the second dial's, and the reply reaches it.
+	let y = hostsockCall(&st, "ergo_net_accept", []V{IntV(l)}).Ints[0]
+	let _ = hostsockCall(&st, "ergo_net_write", []V{IntV(y), hostsockS("b")})
+	if hostsockCall(&st, "ergo_net_read", []V{IntV(b), IntV(8)}).Str != "b" {
+		return false
+	}
+	// A reader whose peer is open and wrote nothing waits: no end is made
+	// up for it.
+	if hostsockCall(&st, "ergo_net_read", []V{IntV(y), IntV(8)}).Op != hostsockWaitOp {
+		return false
+	}
+	// A closed descriptor is the next one given: the accept took the
+	// writer's number.
+	if y != a {
+		return false
+	}
+	let n = hostsockSocket(&st, unix)
+	// Descriptors sent ride their own message: a recvmsg stops before it,
+	// and the next takes the message and the descriptor.
+	let mut held = -1
+	if unix {
+		let _ = hostsockCall(&st, "ergo_net_write", []V{IntV(b), hostsockS("m0")})
+		let _ = hostsockCall(&st, "ergo_net_send_fds", []V{IntV(b), hostsockS("m1"), hostsockS("\x03\x00\x00\x00")})
+		let r0 = hostsockCall(&st, "ergo_net_recv_fds", []V{IntV(y), IntV(64), IntV(4)})
+		let r1 = hostsockCall(&st, "ergo_net_recv_fds", []V{IntV(y), IntV(64), IntV(4)})
+		if r0.Str != "m0" || r0.Strs != []string{""} || r1.Str != "m1" || r1.Strs[0].Len() != 4 || r1.Ints != []int{0, 0} {
+			return false
+		}
+		held = int(r1.Strs[0][0])
+	}
+	// A closed listener takes no dial; its TCP port binds again, its Unix
+	// name stays bound until it is removed.
+	let _ = hostsockCall(&st, "ergo_net_close", []V{IntV(l)})
+	if held >= 0 {
+		// The listener sent is the same socket: its last close is this.
+		let _ = hostsockCall(&st, "ergo_net_close", []V{IntV(held)})
+	}
+	if hostsockCall(&st, "ergo_net_connect", []V{IntV(n), hostsockS(addr)}).Ints != []int{111} {
+		return false
+	}
+	let again = hostsockSocket(&st, unix)
+	if unix {
+		if hostsockCall(&st, "ergo_net_bind", []V{IntV(again), hostsockS(addr)}).Ints != []int{98} {
+			return false
+		}
+		if hostsockCall(&st, "ergo_fs_remove", []V{hostsockS("s.sock")}).Ints != []int{0} {
+			return false
+		}
+		if hostsockCall(&st, "ergo_net_connect", []V{IntV(n), hostsockS(addr)}).Ints != []int{2} {
+			return false
+		}
+	}
+	if hostsockCall(&st, "ergo_net_bind", []V{IntV(again), hostsockS(addr)}).Ints != []int{0} {
+		return false
+	}
+	// Another case's run holds none of these sockets.
+	let mut other = hostState{..newHostState(), folder: "/t"}
+	let o = hostsockSocket(&other, unix)
+	o == 3 && hostsockCall(&other, "ergo_net_connect", []V{IntV(o), hostsockS(addr)}).Ints == []int{if unix { 2 } else { 111 }}
+}
+
+// ALoopbackPairCarriesItsBytes: over TCP on 127.0.0.1 and over a Unix
+// socket in the test folder, what one end writes, in drawn pieces, the
+// other reads in order and once, in reads of drawn sizes interleaved with
+// the writes by a drawn schedule (a read with nothing to read waits); the
+// writer's close gives the reader the end after the last byte, as
+// ergo_net_read's ("", 0). Two dials are accepted in their order, a closed
+// descriptor is the next socket's number, a message carrying descriptors
+// is read apart from the bytes before it, a closed listener's dial is
+// ECONNREFUSED (its Unix name bound until removed, then ENOENT), and
+// another case's run sees none of it.
+law ALoopbackPairCarriesItsBytes(data string, cuts uint32, sched uint32, unix bool) {
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } { hostsockCarries(data, cuts, sched, unix) }
+}
+
+// hostsockRefuses is ASocketOutsideTheConfinementIsRefused in the test
+// folder /t of the capabilities in force.
+func hostsockRefuses(ip []int, six bool, port int, leaf string) bool needs fs.Files | fs.Writes | fs.Entries {
+	let _ = performHostFsOp("ergo_fs_mkdir", []V{hostsockS("/t"), IntV(493)}, "", "/", option.None)
+	let _ = performHostFsOp("ergo_fs_mkdir", []V{hostsockS("/o"), IntV(493)}, "", "/", option.None)
+	let mut st = hostState{..newHostState(), folder: "/t"}
+	let fam = if six { 10 } else { 2 }
+	let mut b = []byte{byte(fam), byte(0), byte(port / 256), byte(port % 256)}
+	if six {
+		b = b.Append(byte(0)).Append(byte(0)).Append(byte(0)).Append(byte(0))
+	}
+	let mut loop = true
+	for i in 0..(if six { 16 } else { 4 }) {
+		let v = if i < ip.Len() { ip[i] } else { 0 }
+		b = b.Append(byte(v))
+		let want = if six { if i == 15 { 1 } else { 0 } } else { []int{127, 0, 0, 1}[i] }
+		loop = loop && v == want
+	}
+	for b.Len() < (if six { 28 } else { 16 }) {
+		b = b.Append(byte(0))
+	}
+	let sa = b.Text()
+	for lo in []string{hostsockInet(2, 0), hostsockInet(10, 0)} {
+		let fd = hostsockCall(&st, "ergo_net_socket", []V{IntV(int(lo[0])), IntV(524289)}).Ints[0]
+		if hostsockCall(&st, "ergo_net_bind", []V{IntV(fd), hostsockS(lo)}).Ints != []int{0} {
+			return false
+		}
+	}
+	for op in []string{"ergo_net_bind", "ergo_net_connect"} {
+		let fd = hostsockCall(&st, "ergo_net_socket", []V{IntV(fam), IntV(524289)}).Ints[0]
+		let r = hostsockCall(&st, op, []V{IntV(fd), hostsockS(sa)})
+		if (r.Op == testfolderRefusedOp) == loop {
+			return false
+		}
+	}
+	let mut name = "x"
+	for i in 0..leaf.Len() {
+		if leaf[i] != byte('/') && leaf[i] != byte(0) {
+			name = name + leaf.Slice(i, i+1)
+		}
+	}
+	for path in []string{"/o/" + name, "../o/" + name, "/t/" + name, name} {
+		let inside = path == "/t/"+name || path == name
+		for op in []string{"ergo_net_bind", "ergo_net_connect"} {
+			let fd = hostsockSocket(&st, true)
+			let r = hostsockCall(&st, op, []V{IntV(fd), hostsockS(hostsockUnixAddr(path))})
+			if (r.Op == testfolderRefusedOp) == inside {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// ASocketOutsideTheConfinementIsRefused: a raw bind or connect to an
+// address other than 127.0.0.1 and ::1 (drawn bytes, either family), or
+// to a Unix path out of the test folder (absolute elsewhere, or by ..), is
+// the run's refusal, never a kernel answer the model made up (std net's
+// providers answer Denied before any socket on both routes); the
+// loopback addresses and a path in the folder are taken.
+law ASocketOutsideTheConfinementIsRefused(a uint8, b uint8, c uint8, d uint8, six bool, port uint16, leaf string) {
+	let mem = fstest.NewMemory()
+	let ip = if six { []int{int(a), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, int(d)} } else { []int{int(a), int(b), int(c), int(d)} }
+	with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } { hostsockRefuses(ip, six, int(port), leaf) }
+}

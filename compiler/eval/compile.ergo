@@ -98,6 +98,12 @@ type CompileUnitCtx {
 	// values the checker converted, each the Machine or InputMachine type
 	// it converted to (its MachineConvs; compileMachineValue).
 	MachineTo Map[int, uint32],
+	// CellAt is the package nodes (by index) of the values the checker
+	// converted to an operation type one of whose methods takes a pointer
+	// (its Convs rows with Cell): each moves into a cell where it is
+	// converted (CompileExprNode), so every copy of the op value shares
+	// its writes, as the Go route's pointer in the interface does.
+	CellAt Map[int, bool],
 	// Shared is K's files and type tables, the one entry 0: the compile walk
 	// reads them through sharedOf and never writes them.
 	Shared Map[int, unitShared],
@@ -363,6 +369,12 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 	for c in d.T.MachineConvs {
 		machineTo = machineTo.Put(dense.Index(c.At), ImportStoreType(prog, &tctx, c.To, []uint32{}))
 	}
+	let mut cellAt = Map[int, bool]{}
+	for c in d.T.Convs {
+		if c.Cell {
+			cellAt = cellAt.Put(dense.Index(c.At), true)
+		}
+	}
 	CompileUnitCtx{
 		PkgIdx:          pkgIdx,
 		PkgPath:         pkgPath,
@@ -378,6 +390,7 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 		Checked:         checked,
 		Bits:            bitsAt,
 		MachineTo:       machineTo,
+		CellAt:          cellAt,
 		Shared:          Map[int, unitShared]{}.Put(0, unitShared{Parsed: kSlim.Parsed, Kinds: kSlim.Kinds, Ext: kSlim.Ext, Foreign: kSlim.Foreign, Ifaces: kSlim.Ifaces}),
 	}
 }

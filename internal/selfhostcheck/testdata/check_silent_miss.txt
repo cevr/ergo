@@ -657,7 +657,6 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg calls seed 17: p.ergo 2:18+13: S108 gq5 takes 1 type arguments, not 2
 2026-11-30 silent miss: S108 missing in neg calls seed 6: p.ergo 2:18+13: S108 gq1 takes 1 type arguments, not 2
-2026-11-30 silent miss: S108 missing in neg declarations seed 15: p.ergo 2:12+15: S108 Bq4ox takes 1 type arguments, not 2
 
 # == S108 decl.go:1136 "type parameter %s is declared twice": 3 sites; smallest program, neg declarations seed 4:
 #   type Bq1ox[T, T] { V T }
@@ -1154,8 +1153,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg machines seed 18: p.ergo 10:11+3: S108 the after tq5 of machine Mq5 must have the type func(Sq5) Option[Timeout[Eq5]], or Option[machines.Every[Eq5]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)
-2026-11-30 silent miss: S108 missing in neg machines seed 2: p.ergo 10:11+3: S108 the after tq8 of machine Mq8 must have the type func(Sq8) Option[Timeout[Eq8]], or Option[machines.Every[Eq8]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)
 
 # == S108 exit.go:28 "the exit %sof machine %s must have the type %s, with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)": 2 sites; smallest program, neg machines seed 4:
 #   import machines
@@ -1171,8 +1168,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg machines seed 17: p.ergo 17:11+4: S108 the exit tq12 of machine Mq12 must have the type func(Sq12) Option[func() needs R], with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)
-2026-11-30 silent miss: S108 missing in neg machines seed 4: p.ergo 10:11+3: S108 the exit tq1 of machine Mq1 must have the type func(Sq1) Option[func() needs R], with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)
 
 # == S108 expr.go:1409 "a method value of %s %s; write the closure func(…) { %s.%s(…) } (types.md, Methods 2)": 2 sites; smallest program, neg methods seed 3:
 #   type Box { N int }

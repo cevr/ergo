@@ -371,10 +371,73 @@ func bareOwnerOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Ca
 	}
 	let name = try text(pb, fb, ce.Fun)
 	let c = try capOf(pb, fb.pkg, owner)
+	// The checker reads a bare name in a member law as the owner's
+	// operation only when the owner has a member of that name (check/expr
+	// call, roleMember); any other unresolved call (a conversion, a
+	// builtin, a function value) is lowered as it is outside a law.
+	let mut member = false
+	for o in try capOps(pb, c) {
+		member = member || o.Name == name
+	}
+	if !member {
+		return option.None
+	}
 	if fb.caps.Get(c.key) == option.None {
 		return refuse("call: unresolved \(name): the law's owner \(c.name) is bound neither as Self nor by its context")
 	}
 	option.Some{Value: try capCall(pb, fb, n, ce, owner, name)}
+}
+
+// BareCallInAContextLawIsTheOwnersOnlyByName: in a member law run under
+// a named context, a bare call lowers as the owner's operation only when
+// the owner has an operation of that name, as the checker reads it; a
+// conversion (basic or named), a builtin, a package function, a generic
+// one (inferred or written) and the operation itself, drawn and nested
+// in the law's body, give the value they give outside a law. The expected value is the drawn body's
+// own arithmetic, the one the Go route computes.
+//
+// Kills mutant 'fromcheck-bare-context-call-is-always-the-owners' (every
+// bare call is the owner's operation: "capability: m.Counter has no
+// operation int").
+law BareCallInAContextLawIsTheOwnersOnlyByName(k int) {
+	let (body, want) = barelawsDrawnCallee(k)
+	let src = "type Counter {\n\tNext() int,\n\n\tlaw Above(k int) { Next() - 10 + \(body) == \(want) },\n}\n\ntype Fixed { base int } implements Counter\n\nfunc Next(f Fixed) int { f.base + 1 }\n\nfunc open(b int) Fixed { Fixed{base: b} }\n\nlet onFixed = context { Counter: open(9) }\n\ntype Celsius int\n\nfunc helper(x int) int { x + 1 }\n\nfunc ident[T](x T) T { x }\n\nfunc Main(argc int) int { argc }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let parsed = syntax.Parse(src)
+	if parsed.Failed {
+		return false
+	}
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: parsed}}}}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let res = modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false)
+		let r = lawcontextRun(res.Prog, "onFixed", k) catch { case Refused: return false }
+		r.Kind == interp.RValue && r.V.N != 0
+	}
+}
+
+// barelawsDrawnCallee is a drawn expression over the law's k of one
+// callee kind, nested in arithmetic, and its value.
+func barelawsDrawnCallee(k int) (string, int) {
+	let m = ((k % 100) + 100) % 100
+	match ((k % 7) + 7) % 7 {
+	case 0:
+		("int(byte((k % 100 + 100) % 100 + 100))", m + 100)
+	case 1:
+		("int(uint32((k % 100 + 100) % 100)) + int(uint64(3)) + int(int64(duration(int64(2))))", m + 5)
+	case 2:
+		("int(Celsius((k % 100 + 100) % 100)) * 2", m * 2)
+	case 3:
+		("len(\"abc\") + (k % 100 + 100) % 100", 3 + m)
+	case 4:
+		("helper((k % 100 + 100) % 100) + Next()", m + 1 + 10)
+	case 5:
+		("ident((k % 100 + 100) % 100) + ident[int](4)", m + 4)
+	case _:
+		("helper(int(byte((k % 100 + 100) % 100)))", m + 1)
+	}
 }
 
 // barelawsOwnerOf is the owner (SelfRole) of the member law fb lowers,

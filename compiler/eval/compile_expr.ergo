@@ -536,8 +536,24 @@ func findRecordTypeFromNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 	wantType
 }
 
-// CompileExprNode compiles expression id into bytecode leaving 1 result value on the stack.
+// CompileExprNode compiles expression id into bytecode leaving 1 result
+// value on the stack. A value the checker converted to an operation type
+// with a pointer method (its Conv row with Cell, ctx.CellAt, keyed by the
+// package node of the unparenthesised value: a paren node recurses here
+// with its inner node, and the package node names the file) moves into a
+// cell there, whatever the position (a let, an argument, a return, a
+// field): every copy of the op value then shares its writes, as the Go
+// route's pointer in the interface does. OpIntoCell keeps a cell as it is.
 func CompileExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32, isTail bool) {
+	if ctx.CellAt.Len() > 0 && ctx.CellAt.Get(dense.Index(bind.PNodeOf(ctx.K.Ps, int(fb.File), id))) != option.None {
+		compileExprNodeBody(prog, ctx, fb, id, wantType, false)
+		EmitOp(prog, OpIntoCell, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		return
+	}
+	compileExprNodeBody(prog, ctx, fb, id, wantType, isTail)
+}
+
+func compileExprNodeBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32, isTail bool) {
 	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
 	let kd = syntax.KindOf(tr, id)
@@ -631,6 +647,53 @@ func CompileExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 		return
 	}
 	EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+}
+
+// compileExprCellDecls is a package whose record box implements a sealed
+// operation type Counter by a mut method (so a conversion of box to
+// Counter moves box into a cell) and whose helpers move a value through
+// an argument.
+let compileExprCellDecls = "type Counter {\n\tmut seal(),\n\tmut Add(n int),\n\tTotal() int,\n}\n\ntype box { n int } implements Counter\n\nfunc Add(b mut box, n int) { b.n = b.n + n }\n\nfunc Total(b box) int { b.n }\n\nfunc seal(b mut box) { b.n = b.n + 0 }\n\ntype holder { c Counter }\n\nfunc pass(c Counter) Counter { c }\n\n"
+
+// compileExprCellStage is the lines that bind v<i> to the value e moved
+// through position p as a Counter: a written let, a function literal's
+// result, a record field, a slice element, a tuple component, an if
+// arm's result or an argument.
+func compileExprCellStage(p uint8, i int, e string) string {
+	let v = "v\(i)"
+	match p % 7 {
+	case 0:
+		"\tlet \(v) Counter = \(e)\n"
+	case 1:
+		"\tlet f\(i) = func() Counter { \(e) }\n\tlet \(v) = f\(i)()\n"
+	case 2:
+		"\tlet h\(i) = holder{c: \(e)}\n\tlet \(v) = h\(i).c\n"
+	case 3:
+		"\tlet s\(i) = []Counter{\(e)}\n\tlet \(v) = s\(i)[0]\n"
+	case 4:
+		"\tlet t\(i) = func() (Counter, int) { (\(e), 1) }\n\tlet (\(v), _) = t\(i)()\n"
+	case 5:
+		"\tlet \(v) Counter = if flag { \(e) } else { \(e) }\n"
+	case _:
+		"\tlet \(v) = pass(\(e))\n"
+	}
+}
+
+// ConvertedValueSharesItsCell: a box that becomes a Counter through one
+// drawn position, then passes as that Counter through a second, is one
+// op value: an Add through the last alias reads back through the first,
+// while the box it was converted from keeps its own value (the Go route:
+// the conversion's cell is a pointer to a copy, and copying an interface
+// copies the pointer). The checker's Conv row with Cell decides; the
+// evaluator cells there (CompileExprNode) and never twice. Before the fix
+// only a let with the operation type written out made the cell, so a
+// write through a returned or passed op value went to a copy (std/json's
+// NewText: compiler/mutants' ledger laws).
+// Mutant: eval-a-conversion-the-checker-marks-cell-keeps-no-cell.
+law ConvertedValueSharesItsCell(first uint8, second uint8, k uint8) {
+	let n = 1 + int(k%uint8(50))
+	let src = compileExprCellDecls + "test T {\n\tlet flag = Total(box{n: 0}) == 0\n\tlet x = box{n: 0}\n" + compileExprCellStage(first, 1, "x") + compileExprCellStage(second, 2, "v1") + "\tv2.Add(\(n))\n\tassert v1.Total() == \(n) && v2.Total() == \(n) && x.n == 0\n}\n"
+	verdictLinesOf(src) == []string{"ok T"}
 }
 
 func compileBasicLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
@@ -2166,7 +2229,89 @@ func isTypeConversionTarget(prog Program, ctx CompileUnitCtx, fb FnBuilder, fun 
 			}
 		}
 	}
+	if fk == syntax.KIndexExpr {
+		return compileExprIsTypeInstance(prog, ctx, fb, fun)
+	}
 	false
+}
+
+// compileExprIsTypeInstance is whether the index expression at fun is a
+// generic type at its type arguments (Box[int], pkg.Kind[P, A]), as the
+// checker's isTypeExpr decides it: its X names a type and is no local
+// value (a local that shadows a type's name indexes the local), and its
+// indices are type syntax. An index of a value (xs[n], pkg.Table[i])
+// stays an index.
+func compileExprIsTypeInstance(prog Program, ctx CompileUnitCtx, fb FnBuilder, fun dense.ID[syntax.Node]) bool {
+	let p = ctx.K.Parsed[int(fb.File)]
+	let tr = p.Tree
+	let ie = syntax.IndexExprOf(tr, fun)
+	let x = unparenNode(tr, ie.X)
+	if syntax.KindOf(tr, x) == syntax.KIdent {
+		match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(fb.File), x)) {
+		case bind.Declared as d:
+			let lk = LocalDefKey(d.At)
+			if isSomeU32Map(fb.LocalByDef, lk) || isSomeU32Map(fb.CapByDef, lk) {
+				return false
+			}
+		case _:
+		}
+	}
+	isTypeConversionTarget(prog, ctx, fb, x) && isTypeSyntaxArgList(prog, ctx, fb, ie.Indices)
+}
+
+// compileExprGcapSrc is the program OperationOnAGenericCapabilityAtItsTypeArgumentsIsCalled
+// runs: generic operation types of one and two parameters, providers of
+// their instances at ty (a literal lit of it), and the value-index forms'
+// record rec.
+func compileExprGcapSrc(ty string) string {
+	"type Box[T comparable] {\n\tGet() T,\n}\n\ntype Pair[A comparable, B comparable] {\n\tJoin(a A) B fails Bad,\n}\n\ntype Bad {}\n\ntype Cell[T comparable] { V T }\n\ntype oneP { v " + ty + " } implements Box[" + ty + "]\n\nfunc Get(b oneP) " + ty + " { b.v }\n\ntype cellP { v int } implements Box[Cell[int]]\n\nfunc Get(b cellP) Cell[int] { Cell[int]{V: b.v} }\n\ntype twoP { s string } implements Pair[" + ty + ", string]\n\nfunc Join(j twoP, a " + ty + ") string fails Bad { \"\\(a)\" + j.s }\n\ntype rec { n int }\n\nfunc Name(r rec) int { r.n + 100 }\n\nfunc viaNeeds() " + ty + " needs Box[" + ty + "] { Box[" + ty + "].Get() }\n\nfunc joinExpr(a " + ty + ") string fails Bad needs Pair[" + ty + ", string] {\n\tlet s = try Pair[" + ty + ", string].Join(a)\n\ts\n}\n\nfunc joinStmt(a " + ty + ") string fails Bad needs Pair[" + ty + ", string] {\n\ttry Pair[" + ty + ", string].Join(a)\n\ttry Pair[" + ty + ", string].Join(a)\n}\n\n"
+}
+
+// OperationOnAGenericCapabilityAtItsTypeArgumentsIsCalled: an operation
+// called on a generic operation type named at its type arguments
+// (Box[int].Get(), Pair[string, string].Join(x), Box[Cell[int]].Get(),
+// lib.Box[bool].Get()), in a with binding that instance, in expression
+// and statement position, under try and through a needs, calls the bound
+// provider; and an index of a value whose names look like types (a slice,
+// an array, a local shadowing a type's name indexed by a local shadowing
+// another, a package's value) calls the element's method. Before the fix
+// the evaluator compiled Box[int] as an index of the unit value of Box
+// ("cannot index value (tag 0, type 0 ())", modules/infra/memory
+// laws.ergo:47). Mutants: eval-generic-cap-index-not-a-type,
+// eval-generic-cap-local-head-taken-for-a-type.
+law OperationOnAGenericCapabilityAtItsTypeArgumentsIsCalled(form uint8, which uint8, v uint8) {
+	let n = int(v)%50 + 1
+	let k = int(which) % 3
+	let ty = if k == 0 { "int" } else if k == 1 { "string" } else { "bool" }
+	let lit = if k == 0 { "\(n)" } else if k == 1 { "\"s\(n)\"" } else if n%2 == 0 { "true" } else { "false" }
+	let src = compileExprGcapSrc(ty)
+	let bind1 = "with context { Box[" + ty + "]: oneP{v: " + lit + "} } "
+	let bind2 = "with context { Pair[" + ty + ", string]: twoP{s: \"!\"} } "
+	let shown = if k == 1 { "s\(n)" } else { lit }
+	let f = int(form) % 9
+	if f == 7 {
+		let lib = "type Box[T comparable] {\n\tGet() T,\n}\n\ntype P { v " + ty + " } implements Box[" + ty + "]\n\nfunc Get(b P) " + ty + " { b.v }\n\ntype Rec { N int }\n\nfunc Name(r Rec) int { r.N * 2 }\n\nlet Table = []Rec{Rec{N: 1}, Rec{N: \(n)}}\n"
+		let main = "import lib\n\ntest T {\n\twith context { lib.Box[" + ty + "]: lib.P{v: " + lit + "} } {\n\t\tassert lib.Box[" + ty + "].Get() == " + lit + "\n\t}\n}\n\ntest V {\n\tlet i = 1\n\tassert lib.Table[i].Name() == \(n * 2)\n}\n"
+		return verdictLinesOf2(lib, main) == []string{"ok T", "ok V"}
+	}
+	let body = if f == 0 {
+		"\t" + bind1 + "{\n\t\tassert Box[" + ty + "].Get() == " + lit + "\n\t}\n"
+	} else if f == 1 {
+		"\t" + bind1 + "{\n\t\tassert viaNeeds() == " + lit + "\n\t}\n"
+	} else if f == 2 {
+		"\twith context { Box[Cell[int]]: cellP{v: \(n)} } {\n\t\tassert Box[Cell[int]].Get().V == \(n)\n\t}\n"
+	} else if f == 3 {
+		"\tlet r = " + bind2 + "{\n\t\tjoinExpr(" + lit + ") catch {\n\t\tcase Bad:\n\t\t\t\"bad\"\n\t\t}\n\t}\n\tassert r == \"" + shown + "!\"\n"
+	} else if f == 4 {
+		"\tlet r = " + bind2 + "{\n\t\tjoinStmt(" + lit + ") catch {\n\t\tcase Bad:\n\t\t\t\"bad\"\n\t\t}\n\t}\n\tassert r == \"" + shown + "!\"\n"
+	} else if f == 5 {
+		"\tlet xs = []rec{rec{n: 0}, rec{n: \(n)}}\n\tlet i = 1\n\tassert xs[i].Name() == \(n + 100)\n"
+	} else if f == 6 {
+		"\tlet a = [2]rec{rec{n: 0}, rec{n: \(n)}}\n\tlet i = 1\n\tassert a[i].Name() == \(n + 100)\n"
+	} else {
+		"\tlet Box = []rec{rec{n: 0}, rec{n: \(n)}}\n\tlet Cell = 1\n\tassert Box[Cell].Name() == \(n + 100)\n"
+	}
+	verdictLinesOf(src+"test T {\n"+body+"}\n") == []string{"ok T"}
 }
 
 func emitDirectFnCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, fnIdx uint32, argsList syntax.List, targRun uint32, callNode dense.ID[syntax.Node]) {
