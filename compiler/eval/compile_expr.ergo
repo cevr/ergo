@@ -1687,7 +1687,13 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let tr = p.Tree
 	let ce = syntax.CallExprOf(tr, id)
 	let mut fun = unparenNode(tr, ce.Fun)
+	if compileStmtWithContext(prog, ctx, fb, id, fun, wantType) {
+		return
+	}
 	if wireCompileCall(prog, ctx, fb, id, fun) {
+		return
+	}
+	if embeddedCompileCall(prog, ctx, fb, id, wantType) {
 		return
 	}
 	let mut targs = LookupInstTypeArgs(*ctx, fb.File, id)
@@ -1742,7 +1748,8 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 				for i in 0..argN {
 					CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 				}
-				EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN), targRun, fb.File, id)
+				let tn = compileExprTrailing(prog, ctx, fb, id, compileExprParamOf(*prog, ResolveExprType(prog, ctx, fb, fun, TypeVoid), argN))
+				EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN)+tn, targRun, fb.File, id)
 				return
 			}
 			match prog.FnByDefNode.Get(DefNodeKey(ctx.PkgIdx, d.At)) {
@@ -1798,6 +1805,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 				return
 			}
 		}
+		if compileStmtOpCall(prog, ctx, fb, id, fun, targRun) {
+			return
+		}
 		let recvT = ResolveExprType(prog, ctx, fb, se.X, TypeVoid)
 		let fi = FieldIndexByName(prog.Types, recvT, selName)
 		if fi >= 0 {
@@ -1806,7 +1816,8 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			for i in 0..argN {
 				CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 			}
-			EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN), targRun, fb.File, id)
+			let tn = compileExprTrailing(prog, ctx, fb, id, compileExprParamOf(*prog, ResolveExprType(prog, ctx, fb, fun, TypeVoid), argN))
+			EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN)+tn, targRun, fb.File, id)
 			return
 		}
 		let natMethod = resolveMethodCompileTime(*prog, *ctx, *fb, recvT, selName)
@@ -1818,10 +1829,11 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			for i in 0..argN {
 				CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 			}
-			EmitOp(prog, OpCallNative, uint8(0), natMethod, uint32(argN+1), targRun, fb.File, id)
+			let tn = compileExprTrailing(prog, ctx, fb, id, TypeVoid)
+			EmitOp(prog, OpCallNative, uint8(0), natMethod, uint32(argN+1)+tn, targRun, fb.File, id)
 			return
 		}
-		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, recvT, selName)
+		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, compileExprReceiverType(prog, ctx, fb, se.X, recvT), selName)
 		if resolvedCallee >= 0 {
 			let fnMeta = prog.Fns[resolvedCallee]
 			// A mut first parameter (ParamMut, set for "mut T" by
@@ -1853,6 +1865,12 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 					CompileExprNode(prog, ctx, fb, arg, wantA, false)
 				}
 			}
+			let tpi = argN + 1
+			let tWant = if uint32(tpi) < fnMeta.ParamCount { substTypeArgsInBuilder(prog, prog.ParamTypes[int(fnMeta.ParamStart)+tpi], targs) } else { TypeVoid }
+			if compileExprTrailing(prog, ctx, fb, id, tWant) > uint32(0) {
+				compileExprEmitFnCall(prog, *fb, uint32(resolvedCallee), uint32(argN+2), targRun, id)
+				return
+			}
 			compileExprEmitFnCall(prog, *fb, uint32(resolvedCallee), uint32(argN+1), targRun, id)
 			return
 		}
@@ -1860,15 +1878,17 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		for i in 0..argN {
 			CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 		}
+		let tn = compileExprTrailing(prog, ctx, fb, id, TypeVoid)
 		let mStr = AllocStrVal(&prog.Arena, TypeString, selName).Aux
-		EmitOp(prog, OpCallMethod, uint8(0), mStr, uint32(argN), targRun, fb.File, id)
+		EmitOp(prog, OpCallMethod, uint8(0), mStr, uint32(argN)+tn, targRun, fb.File, id)
 		return
 	}
 	CompileExprNode(prog, ctx, fb, ce.Fun, TypeVoid, false)
 	for i in 0..argN {
 		CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 	}
-	EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN), targRun, fb.File, id)
+	let tn = compileExprTrailing(prog, ctx, fb, id, compileExprParamOf(*prog, ResolveExprType(prog, ctx, fb, ce.Fun, TypeVoid), argN))
+	EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN)+tn, targRun, fb.File, id)
 }
 
 func isTypeSyntaxArgList(prog Program, ctx CompileUnitCtx, fb FnBuilder, list syntax.List) bool {
@@ -2078,7 +2098,9 @@ func emitDirectFnCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 			CompileExprNode(prog, ctx, fb, arg, wantA, false)
 		}
 	}
-	compileExprEmitFnCall(prog, *fb, fnIdx, uint32(n), targRun, callNode)
+	let tWant = if uint32(n) < fnMeta.ParamCount { substTypeArgsInBuilder(prog, prog.ParamTypes[int(fnMeta.ParamStart)+n], targs) } else { TypeVoid }
+	let tn = compileExprTrailing(prog, ctx, fb, callNode, tWant)
+	compileExprEmitFnCall(prog, *fb, fnIdx, uint32(n)+tn, targRun, callNode)
 }
 
 // compileExprEmitFnCall emits the call of the function at fnIdx on the n
@@ -2169,7 +2191,8 @@ func compileNativeArgsAndCall(prog mut Program, ctx mut CompileUnitCtx, fb mut F
 		}
 		CompileExprNode(prog, ctx, fb, arg, wantA, false)
 	}
-	EmitOp(prog, OpCallNative, uint8(0), nat, uint32(n), targRun, fb.File, callNode)
+	let tn = compileExprTrailing(prog, ctx, fb, callNode, TypeVoid)
+	EmitOp(prog, OpCallNative, uint8(0), nat, uint32(n)+tn, targRun, fb.File, callNode)
 }
 
 func resolveMethodCompileTime(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT uint32, methodName string) uint32 {
@@ -2284,23 +2307,97 @@ func findMethodOrUFCSFn(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT ui
 			return int(fnIdx)
 		case option.None:
 		}
-		match prog.FnByKey.Get("\(rPkg):\(methodName)") {
-		case option.Some{Value: fnIdx}:
-			if fnFirstParamMatches(prog, fnIdx, recvT) {
-				return int(fnIdx)
-			}
-		case option.None:
+		let inRecvPkg = compileExprFnTakingRecv(prog, rPkg, recvT, methodName)
+		if inRecvPkg >= 0 {
+			return inRecvPkg
 		}
 	}
-	match prog.FnByKey.Get("\(ctx.PkgIdx):\(methodName)") {
+	let _ = fb
+	compileExprFnTakingRecv(prog, ctx.PkgIdx, recvT, methodName)
+}
+
+// compileExprReceiverType is the type a method call's receiver x binds
+// by: t, its type, unless that is unknown and x is itself a method call
+// (xs.Map(f).Map(g)), whose type the checker leaves unrecorded when its
+// name is declared twice; then the result type of the function x binds.
+func compileExprReceiverType(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, x dense.ID[syntax.Node], t uint32) uint32 {
+	if t != TypeVoid {
+		return t
+	}
+	let tr = parsedAt(ctx, fb.File).Tree
+	let call = unparenNode(tr, x)
+	if syntax.KindOf(tr, call) != syntax.KCallExpr {
+		return t
+	}
+	let fun = unparenNode(tr, syntax.CallExprOf(tr, call).Fun)
+	if syntax.KindOf(tr, fun) != syntax.KSelectorExpr {
+		return t
+	}
+	let se = syntax.SelectorExprOf(tr, fun)
+	let (isPkg, _, _) = isImportNamespaceExpr(*ctx, fb.File, se.X)
+	if isPkg {
+		return t
+	}
+	let inner = compileExprReceiverType(prog, ctx, fb, se.X, ResolveExprType(prog, ctx, fb, se.X, TypeVoid))
+	if inner == TypeVoid {
+		return t
+	}
+	let fnIdx = findMethodOrUFCSFn(*prog, *ctx, *fb, inner, textOfNameNode(parsedAt(ctx, fb.File), se.Sel))
+	if fnIdx < 0 {
+		return t
+	}
+	prog.Fns[fnIdx].ReturnType
+}
+
+// compileExprFnTakingRecv is the function methodName of package pkg whose
+// first parameter takes a receiver of type recvT, -1 when none does.
+// FnByKey's "PKG:NAME" holds one function of a name (the last declared);
+// when a package declares the name again over another first parameter
+// (std/collections' Map over []T and over Seq[T]), the receiver binds the
+// declaration that takes it, as the checker's resolution does.
+func compileExprFnTakingRecv(prog Program, pkg uint32, recvT uint32, methodName string) int {
+	match prog.FnByKey.Get("\(pkg):\(methodName)") {
 	case option.Some{Value: fnIdx}:
 		if fnFirstParamMatches(prog, fnIdx, recvT) {
 			return int(fnIdx)
 		}
+		for i in 0..prog.Fns.Len() {
+			let fm = prog.Fns[i]
+			if uint32(i) != fnIdx && fm.Pkg == pkg && !fm.IsMethod && fm.Name == methodName && fnFirstParamMatches(prog, uint32(i), recvT) {
+				return i
+			}
+		}
 	case option.None:
 	}
-	let _ = fb
 	-1
+}
+
+// MethodCallOnASliceBindsTheSliceFunction: of two functions of one name,
+// one over []T and one over a generic record, xs.Map(f) on a slice, of a
+// type parameter or of int and on the result of another Map, calls the
+// slice's, whichever is declared last, and b.Map(f) on the record calls
+// the record's. The smallest repro of
+// std/slices' Transform ("xs.Map(f)") under bin/ergo-self (wf10
+// EVAL-A-METHOD-CALL-ON-A-SLICE-CALLS-THE-SLICE-FUNCTION-NOT-ITS-SEQ-NAMESAKE):
+// the call took the package's last Map, collections' Map over Seq[T], and
+// gave a Seq closure where a slice was due.
+// Mutants: eval-method-call-on-a-slice-binds-the-last-of-its-name,
+// eval-slice-of-a-type-parameter-takes-only-its-own-slice,
+// eval-chained-method-call-binds-by-name-alone.
+law MethodCallOnASliceBindsTheSliceFunction(flip bool, size uint8) {
+	let n = int(size) % 4
+	let mut elems = ""
+	for j in 0..n {
+		let sep = if j == 0 { "" } else { ", " }
+		elems = elems + sep + "\(j)"
+	}
+	let overSlice = "func Map[T, U](xs []T, f func(x T) U) []U {\n\tlet mut out = []U{}\n\tfor x in xs {\n\t\tout = out.Append(f(x))\n\t}\n\tout\n}\n\n"
+	let overBox = "func Map[T, U](b Box[T], f func(x T) U) Box[U] { Box[U]{v: f(b.v)} }\n\n"
+	let decls = if flip { overSlice + overBox } else { overBox + overSlice }
+	let via = "func bump[T](xs []T, f func(x T) T) []T { xs.Map(f) }\n\n"
+	let body = "\tlet ys = bump([]int{" + elems + "}, func(x int) int { x + 1 })\n\tlet zs = ys.Map(func(x int) int { x * 2 }).Map(func(x int) int { x - 1 })\n\tassert ys.Len() == \(n) && zs.Len() == \(n) && Box[int]{v: 3}.Map(func(x int) int { x + 1 }).v == 4\n"
+	let src = "type Box[T] { v T }\n\n" + decls + via + "test Maps {\n" + body + "}\n"
+	verdictLinesOf(src) == []string{"ok Maps"}
 }
 
 func fnFirstParamMatches(prog Program, fnIdx uint32, recvT uint32) bool {
@@ -2314,7 +2411,14 @@ func fnFirstParamMatches(prog Program, fnIdx uint32, recvT uint32) bool {
 	let named = nativesRandReceiverNamed(prog, recvT)
 	let recvName, _ = strings.CutOrAll(prog.Types.Name[int(named)], "[")
 	let p0 = nativesRandReceiverNamed(prog, prog.ParamTypes[int(fm.ParamStart)])
-	p0 == named || UnderlyingKind(prog.Types, p0) == KindParam || MatchesType(prog.Types, named, p0) || prog.Types.Name[int(p0)] == recvName
+	p0 == named || UnderlyingKind(prog.Types, p0) == KindParam || MatchesType(prog.Types, named, p0) || prog.Types.Name[int(p0)] == recvName || compileExprSliceOfParam(prog, p0, named)
+}
+
+// compileExprSliceOfParam is whether p, a slice of a type parameter ([]T),
+// takes a receiver of type r, a slice of any element: []int, or []U of
+// another generic declaration.
+func compileExprSliceOfParam(prog Program, p uint32, r uint32) bool {
+	prog.Types.Kind[int(p)] == KindSlice && prog.Types.Kind[int(r)] == KindSlice && UnderlyingKind(prog.Types, prog.Types.Elem[int(p)]) == KindParam
 }
 
 // MutMethodCallBorrowsItsReceiver: a method call whose first parameter is
@@ -2424,6 +2528,146 @@ func compileFuncLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 	// them in order and OpMakeClosure resolves each against the frame
 	// (run 0, none, outside a generic function).
 	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, AddTypeArgRun(prog, fb.TypeParamID), fb.File, id)
+}
+
+// compileExprParamOf is parameter i of the function type fnT, or TypeVoid
+// when fnT is no function type or has no parameter i.
+func compileExprParamOf(prog Program, fnT uint32, i int) uint32 {
+	if fnT == TypeVoid || int(fnT) >= prog.Types.Kind.Len() || prog.Types.Kind[int(fnT)] != KindFunc {
+		return TypeVoid
+	}
+	if i >= int(prog.Types.Count[int(fnT)]) {
+		return TypeVoid
+	}
+	prog.Types.FieldType[int(prog.Types.Aux[int(fnT)])+i]
+}
+
+// compileExprTrailing pushes the trailing block of the call at callNode, if
+// it has one, as the call's last argument: f(a) { body } is
+// f(a, func() T { body }) (grammar.md, Expressions 3; stage 0's eval passes
+// it as a closure over the frame around it). want is the callee's parameter
+// type there, when the caller knows it. It is the count of values pushed:
+// 1 for a block, 0 for none.
+func compileExprTrailing(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, callNode dense.ID[syntax.Node], want uint32) uint32 {
+	let tr = parsedAt(ctx, fb.File).Tree
+	if syntax.KindOf(tr, callNode) != syntax.KCallExpr {
+		return uint32(0)
+	}
+	match dense.Unpack(syntax.CallExprOf(tr, callNode).Trailing) {
+	case option.Some{Value: blk}:
+		compileExprBlockClosure(prog, ctx, fb, blk, want)
+		uint32(1)
+	case option.None:
+		uint32(0)
+	}
+}
+
+// compileExprBlockClosure emits a closure of no parameters whose body is
+// the block blk: it captures the enclosing variables a func literal would
+// (by reference), and its value is the block's last expression. Its
+// result and failure types are the checker's for the block, else want's,
+// else the type of a last expression statement.
+func compileExprBlockClosure(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, blk dense.ID[syntax.Node], want uint32) {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let checked0 = LookupNodeType(*ctx, fb.File, blk)
+	let checked = if checked0 != TypeVoid { substTypeArgsInBuilder(prog, checked0, fb.TypeParamID) } else { TypeVoid }
+	let sigT = if checked != TypeVoid && int(checked) < prog.Types.Kind.Len() && prog.Types.Kind[int(checked)] == KindFunc { checked } else { want }
+	let mut resT = TypeVoid
+	let mut failsT = TypeVoid
+	if sigT != TypeVoid && int(sigT) < prog.Types.Kind.Len() && prog.Types.Kind[int(sigT)] == KindFunc {
+		resT = prog.Types.Elem[int(sigT)]
+		failsT = prog.Types.Fails[int(sigT)]
+	}
+	if resT == TypeVoid {
+		let list = syntax.BlockStmtOf(tr, blk).List
+		let n = syntax.Len(list)
+		if n > 0 && syntax.KindOf(tr, syntax.Item(tr, list, n-1)) == syntax.KExprStmt {
+			resT = ResolveExprType(prog, ctx, fb, syntax.ExprStmtOf(tr, syntax.Item(tr, list, n-1)).X, TypeVoid)
+		}
+	}
+	let capStart = uint32(prog.CapRefs.Len())
+	let mut col = capCollector{
+		Seen:     Map[string, bool]{},
+		CapDefs:  []dense.ID[store.PNode]{},
+		CapTypes: []uint32{},
+		CapIsRef: []bool{},
+	}
+	collectFreeVarsInNode(ctx, fb, blk, &col, prog)
+	let tplIdx = uint32(prog.ClosureTpls.Len())
+	prog.ClosureTpls = prog.ClosureTpls.Append(RunSpan{Start: capStart, Len: uint32(col.CapDefs.Len())})
+	let fnIdx = uint32(prog.Fns.Len())
+	let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, fb.File, p, blk)
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "block@\(ln):\(cl)",
+		Pkg:        ctx.PkgIdx,
+		Kind:       FnKindClosure,
+		TypeIdx:    InternFunc(&prog.Types, []uint32{}, resT, failsT),
+		ParamCount: uint32(0),
+		ParamStart: uint32(prog.ParamTypes.Len()),
+		CapCount:   uint32(col.CapDefs.Len()),
+		SlotCount:  uint32(0),
+		CodeStart:  uint32(0),
+		CodeLen:    uint32(0),
+		FailsType:  failsT,
+		ReturnType: resT,
+		File:       fb.File,
+		Node:       uint32(dense.Index(blk)),
+		Line:       ln,
+		Col:        cl,
+		FileName:   fname,
+		IsNative:   false,
+		NativeID:   NatNone,
+		IsMethod:   false,
+		RecvName:   "",
+		IsEqLaw:    false,
+		GuardNode:  uint32(0),
+		HasGuard:   false,
+		HasParams:  false,
+	})
+	ctx.PendingClosures = ctx.PendingClosures.Append(PendingClosure{
+		FnIdx:       fnIdx,
+		File:        fb.File,
+		NodeIdx:     uint32(dense.Index(blk)),
+		CapDefs:     col.CapDefs,
+		CapTypes:    col.CapTypes,
+		CapIsRef:    col.CapIsRef,
+		TypeParams:  fb.TypeParams,
+		TypeParamID: fb.TypeParamID,
+		Synth:       uint8(0),
+		Callee:      uint32(0),
+		NoneT:       TypeVoid,
+		SomeT:       TypeVoid,
+		Why:         uint32(0),
+	})
+	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, AddTypeArgRun(prog, fb.TypeParamID), fb.File, blk)
+}
+
+// TrailingBlockIsTheCallsLastArgument: a call's trailing block reaches its
+// callee as the last argument, a function of no parameters whose value is
+// the block's last expression, after the written arguments (twice(1) { … })
+// and alone (just() { … }); stage 0 passes the same program. Before the fix
+// the evaluator dropped the block, so std's task.Go() { … } and
+// scope.OnExit() { … } called no body (wf10
+// EVAL-COMPILES-A-CALLS-TRAILING-BLOCK).
+// Mutant: eval-trailing-block-dropped.
+law TrailingBlockIsTheCallsLastArgument(a uint8) {
+	let av = strconv.Itoa(int(a))
+	let src = "func twice(n int, f func() int) int { n + f() + f() }\n\nfunc just(f func() int) int { f() }\n\ntest Passes {\n\tlet x = twice(1) {\n\t\tlet k = " + av + "\n\t\tk + 2\n\t}\n\tlet y = just() { " + av + " * 3 }\n\tassert x == 1+2*(" + av + "+2) && y == " + av + "*3\n}\n"
+	verdictLinesOf(src) == []string{"ok Passes"}
+}
+
+// TrailingBlockClosesOverItsScope: a trailing block reads and writes the
+// enclosing function's variables by reference, as a func literal does
+// (stage 0's closure over the frame's vars), and a failure inside it (a
+// try of a failing call: a fail statement cannot leave a block) reaches the
+// caller's catch through the callee's try. Stage 0 passes the same
+// program (wf10 EVAL-COMPILES-A-CALLS-TRAILING-BLOCK).
+// Mutant: eval-trailing-block-without-captures.
+law TrailingBlockClosesOverItsScope(a uint8) {
+	let av = strconv.Itoa(int(a))
+	let src = "type Bad { N int }\n\nfunc each(f func()) {\n\tf()\n\tf()\n}\n\nfunc run(f func() int fails Bad) int fails Bad {\n\tlet v = try f()\n\tv + 1\n}\n\nfunc count(a int) int {\n\tlet mut n = a\n\teach() { n = n + 1 }\n\tn\n}\n\nfunc check(a int, hit bool) int fails Bad {\n\tif hit {\n\t\tfail Bad{N: a}\n\t}\n\ta\n}\n\nfunc boom(a int, hit bool) int fails Bad {\n\tlet mut seen = 0\n\tlet v = try run() {\n\t\tseen = try check(a, hit)\n\t\tseen * 2\n\t}\n\tv + seen\n}\n\ntest Closes {\n\tlet a = " + av + "\n\tlet kept = boom(a, false) catch {\n\tcase Bad as b:\n\t\t0 - b.N\n\t}\n\tlet caught = boom(a, true) catch {\n\tcase Bad as b:\n\t\t0 - b.N - 1\n\t}\n\tassert count(a) == a+2 && kept == a*3+1 && caught == 0-a-1\n}\n"
+	verdictLinesOf(src) == []string{"ok Closes"}
 }
 
 type capCollector {

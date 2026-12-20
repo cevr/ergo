@@ -473,6 +473,32 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		args(s, k, t, c, []dense.ID[store.TKey]{})
 		return option.None
 	}
+	// A bare embedded[T](pattern) is the builtin embed.File stands for
+	// (stage 0 embed.go embedCall): the call is recorded for the loader,
+	// which reads its asset (load.ReadUnitAssets), and its value is a T.
+	if isBuiltin(k, *t, fun, "embedded") {
+		match dense.Unpack(c.Trailing) {
+		case option.Some{Value: trailing}:
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: trailing, Code: "S108", Message: "embedded takes no block"})
+			args(s, k, t, c, []dense.ID[store.TKey]{})
+			return option.None
+		case option.None:
+		}
+		let et = if indexed && written.Len() == 1 && n == 1 { option.Some{types.Resolve(s, envOf(*s, k, *t), written[0])} } else { option.None }
+		match et {
+		case option.Some{Value: e}:
+			if !isInvalidT(*s, e) {
+				t.Builtins = t.Builtins.Append(BuiltinCall{Call: pnode(k, t.file, x), Name: "embedded", Args: []dense.ID[store.TKey]{e}})
+				embedCheck(s, k, t, x, []dense.ID[store.TKey]{e})
+				args(s, k, t, c, []dense.ID[store.TKey]{store.TBasic(s, bString)})
+				return some(e)
+			}
+		case option.None:
+		}
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "embedded takes one type and one path pattern: embedded[string](\"help.txt\")"})
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		return option.None
+	}
 	if isBuiltin(k, *t, fun, "decode") {
 		if c.Trailing != dense.NoID[syntax.Node]() || !indexed || written.Len() != 1 {
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "decode takes the type it builds: decode[T](r) (types.md, Codecs)"})

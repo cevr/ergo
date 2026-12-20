@@ -1370,8 +1370,8 @@
       "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
       "decl": "testCmdRun",
-      "from": "\t\t\tlet ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names)) catch {\n",
-      "to": "\t\t\tlet ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), \"\") catch {\n",
+      "from": "\t\t\tlet ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names), testCmdCacheRoot(environ), effSeed) catch {\n",
+      "to": "\t\t\tlet ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), \"\", testCmdCacheRoot(environ), effSeed) catch {\n",
       "rule": "the nb2 runner is asked only for the obligations the evaluator left undecided, so an obligation the evaluator decided is printed once, not again by the runner.",
       "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
     },

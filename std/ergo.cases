@@ -1,9 +1,14 @@
 property github.com/cevr/ergo/std/actor.HoldPinAndDepthAgreeWithGo tape h1:OSZxD27duA1sDXj2wJ9oyZmAKTMZABVIAhtqTxijGuQ= -
+property github.com/cevr/ergo/std/csv.CommaDelimiterIsReadAll tape h1:QI2JZ+33zE/ADfNKkqOZRIAscJW+SGzAkVWUf2S5yF0= 4,0,0,0,0,0,0,2,0,4
+property github.com/cevr/ergo/std/datafile.CSVMapsAsTheJSONListOfItsRecords tape h1:GKdxehkYXdj6GxFdvFp2nkFZfnod/PjtpkkJMSoDGSM= 3,4,0,ff,1
+property github.com/cevr/ergo/std/datafile.TSVMapsAsCSVWithTabs tape h1:1nvkQw6tpH4LsblhcsRDBLTqS0eGTZvg3EwB5/TJzUA= 2,3c,a,1
 property github.com/cevr/ergo/std/exec.MemPTYProcsAgreeWithGo tape h1:JPnbhtCQE7SltdMSvRHE2dshAdXUQ3ZdfUHWLamG6dw= -
 property github.com/cevr/ergo/std/exec.MemTerminalsAndPipesAgreeWithGo tape h1:ky6E3LMiimgi8Gv7REA4gQDgjiUEBS4P/Rr3z009Kmw= -
 property github.com/cevr/ergo/std/exec.WaitForViaAgreesWithGoUnderVirtualClock tape h1:Zm5XQl7/cgCimoU0oYRAHcxkZTZ++6zCEUwoZ3ocsNg= -
 property github.com/cevr/ergo/std/fs.LinkMakesOneFile tape h1:IJp3Rkvtn3tsz2v14JUHfqz4ougANDYLOOxjhBa7vh4= -
 property github.com/cevr/ergo/std/fs.LinkMakesOneFile tape h1:FHXscIUlW7Lazq+AIyJdhaxUSvwzPVk3oW/PgdoWED8= -
+property github.com/cevr/ergo/std/json.JSON5PrintedFormsReadBack tape h1:yDshXzHGBAV9gpCFEj+oa2X80t9AXjTI7hxnUiv0o/8= 2,1,1
+property github.com/cevr/ergo/std/json.JSON5PrintedFormsReadBack tape h1:2zeVL5dnHqbXNNPuWEP+2OxKxg1BtcWD2UWZnndEhuQ= 5,1,0,0,0,0,0,4,0,0,0,84b8,0,0,8,0,1,7f476
 property github.com/cevr/ergo/std/net.UnixBodiesCarryBytesAndDescriptorsAsGo tape h1:5hGLCEuOkqvld9HfHuhd0TjarT7fmJAT626kfycNL0Y= -
 property github.com/cevr/ergo/std/rpc.callCheck.CallAgreesWithGoOnAScriptedAnswer/under/onCallCheck tape h1:ahzdPZ7/3T3s2cm53l75eNettXz6jaCwmrO3zWb6sOY= 8
 property github.com/cevr/ergo/std/strconv.ParseAgreesWithGo tape h1:v0bdYmnng5kdCERCE1fFVHP4wTfbSH2ZFo0zvcARs/w= 1a,0,0,0,0,0,0,1,1

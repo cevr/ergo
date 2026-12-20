@@ -77,6 +77,15 @@ func casefolderProgram(prog mir.Program) (mir.Program, casefolderCase) {
 // casefolderTakesAmbient is whether c's cases run in a folder.
 func casefolderTakesAmbient(c casefolderCase) bool { c.fn >= 0 }
 
+// casefolderJudged is jp for the native tiers, none when c's cases run
+// in a folder, which they make none of (casefolderNativeWhy).
+func casefolderJudged(c casefolderCase, jp judgedProgram) option.Option[judgedProgram] {
+	if c.fn >= 0 {
+		return option.None
+	}
+	option.Some{Value: jp}
+}
+
 // casefolderArgs is a case's drawn args and, when c's cases run in a
 // folder, its TestAmbient for folder.
 func casefolderArgs(c casefolderCase, args []interp.V, folder string) []interp.V {
@@ -197,7 +206,8 @@ func casefolderPath(kind int, op int, i int, alt bool) string {
 // bare, so only the runner's confine holds them, and holds when each path
 // in the folder is performed there (0, or ENOENT for a read of a name
 // never written) and each other is Denied (EACCES); Refuted writes a file
-// in its folder and is false; Runs runs a command in its folder. Bare, a
+// in its folder and is false; Runs runs a command in its folder; Spends
+// writes a file in its folder and then spends any step budget. Bare, a
 // top-level law under no context, writes a file.
 func casefolderSource(ops []int) string {
 	let mut b = strings.NewBuilder()
@@ -226,7 +236,9 @@ func casefolderSource(ops []int) string {
 		all = all + " && o\(i)"
 	}
 	b.WriteString("\t\t\(all)\n\t},\n\tlaw Refuted(k int) { write(\"f\", \"x\", 420, 0) == 0 && Dir() == \"\" && k >= 0 },\n")
-	b.WriteString("\tlaw Runs() {\n\t\tlet (s, _, _, _, _) = runIn(Dir(), \"4:true0:0:0:1:0\")\n\t\ts == 0\n\t},\n}\n\n")
+	b.WriteString("\tlaw Runs() {\n\t\tlet (s, _, _, _, _) = runIn(Dir(), \"4:true0:0:0:1:0\")\n\t\ts == 0\n\t},\n")
+	b.WriteString("\tlaw Spends() { write(\"s\", \"x\", 420, 0) == 0 && spin(1000000000) > 0 },\n}\n\n")
+	b.WriteString("func spin(n int) int {\n\tlet mut s = 0\n\tfor i in 0..n {\n\t\ts = s + i\n\t}\n\ts\n}\n\n")
 	b.WriteString("type caseOps { dir string, f func() int } implements Ops\n\nfunc Dir(c caseOps) string { c.dir }\n\nfunc zero() int { 0 }\n\n")
 	b.WriteString("func newOps() caseOps needs TestAmbient { caseOps{dir: TestFolder(), f: zero} }\n\nlet onCase = context needs TestAmbient { Ops: newOps() }\n\n")
 	b.WriteString("law Bare() { write(\"bare\", \"x\", 420, 0) == 0 }\n")
@@ -290,10 +302,12 @@ func casefolderStatus(s Summary, label string) (int, string) {
 // other is Denied. Refuted is refuted, and Runs, which runs a command in
 // its folder, is refused by name and runs nothing (the Script answers no
 // command); Bare, under no context, runs in no folder and gets no host,
-// so its write is refused. After the run the sentinel is unchanged,
+// so its write is refused; Spends, run under a small step budget, is
+// refused with the budget. After the run the sentinel is unchanged,
 // nothing was made outside the folders, and no case's folder is left.
 //
 // Kills mutants 'laws-case-folder-kept-after-a-refuted-case',
+// 'laws-case-folder-kept-after-a-spent-budget',
 // 'interp-test-folder-dotdot-not-denied',
 // 'interp-test-folder-absolute-elsewhere-not-denied' and
 // 'laws-case-without-test-ambient-gets-a-folder-host'.
@@ -331,12 +345,15 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 		let host = NewLawHost(1, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			return fs.Failed{Path: dir, Reason: "no root"}
 		})
-		RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{Value: host}})
+		let all = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "Stays|Refuted|Runs|Bare", Host: option.Some[LawHost]{Value: host}})
+		let spent = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "Spends", StepBudget: 5000, Host: option.Some[LawHost]{Value: host}})
+		Summary{..all, Results: all.Results.Concat(spent.Results)}
 	}
 	let (stays, _) = casefolderStatus(sum, "law Ops.Stays under onCase")
 	let (refuted, _) = casefolderStatus(sum, "law Ops.Refuted under onCase")
 	let (runs, runsWhy) = casefolderStatus(sum, "law Ops.Runs under onCase")
 	let (bare, _) = casefolderStatus(sum, "law Bare")
+	let (spends, spendsWhy) = casefolderStatus(sum, "law Ops.Spends under onCase")
 	let left = mem.ReadDir("/tmp") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
@@ -349,5 +366,5 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	stays == VHolds && refuted == VDisagree && runs == VRefused && bare == VRefused && strings.Contains(runsWhy, "folder sandbox") && left == []string{"sentinel"} && top == []string{"tmp"} && kept == "keep"
+	stays == VHolds && refuted == VDisagree && runs == VRefused && bare == VRefused && spends == VRefused && StepBudgetSpent(spendsWhy) && strings.Contains(runsWhy, "folder sandbox") && left == []string{"sentinel"} && top == []string{"tmp"} && kept == "keep"
 }
