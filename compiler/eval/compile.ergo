@@ -281,6 +281,7 @@ func countPackagePNodes(k expr.Pkg) int {
 }
 
 func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed, pkgMap Map[string, uint32]) CompileUnitCtx {
+	releaseRecordPackage(prog, pkgIdx, pkgPath, d)
 	let n = countPackagePNodes(d.K)
 	let kSlim = expr.WithReachDeps(expr.WithDeps(d.K, []expr.Dep{}), []expr.Dep{})
 	let mut exprTypes = []uint32{}
