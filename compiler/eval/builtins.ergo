@@ -806,6 +806,11 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "NewOpen" { return NatQueueNewOpen }
 		return NatNone
 	}
+	if normPkg == "tz" {
+		if name == "ianaNames" { return NatTzIanaNames }
+		if name == "ianaZone" { return NatTzIanaZone }
+		return NatNone
+	}
 	let r2 = ResolveRound2PureNativeID(basePkg + "." + name)
 	if r2 != NatNone {
 		return r2
@@ -1113,6 +1118,9 @@ func InvokePureNativeWithEnv(prog mut Program, na mut NativeObjArena, inFold boo
 	}
 	if id == NatConfigNewRedacted {
 		return nativesConfigNewRedacted(prog, na, args)
+	}
+	if id == NatTzIanaNames || id == NatTzIanaZone {
+		return nativesTzInvoke(prog, id, args)
 	}
 	if id >= uint32(240) {
 		return InvokeRound2PureNative(prog, na, inFold, id, targs, args)
