@@ -299,40 +299,42 @@ func limitInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8) {
 	e.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff))
 }
 
-// frameHostedBlockInto loads the running thread's block into dst in a
-// hosted Linux image (Ctx.hosted; compiler/nativeabi/thread.ergo, the
-// hosted Linux form), with tmp clobbered: the thread pointer's value (the
-// word at %fs:0, the x86-64 TLS ABI's self pointer), plus the slot offset
-// ergo_rt_init published (nativeabi.HostedLinuxThreadBlockSymbol), is the
-// slot's address (nativeabi.HostedLinuxSlotOf), and the slot holds the
-// block. Four loads and an add where the freestanding form reads %fs
-// directly; the entry refuses a hosted image on any other target, so this
-// is amd64's form.
-func frameHostedBlockInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8, tmp uint8) {
-	e.LoadThread(dst, int(nativeabi.ThreadBlockSelfOff))
-	e.AddrSym(tmp, rtSym(c, nativeabi.HostedLinuxThreadBlockSymbol), uint64(0))
+// frameHostedSchedInto loads into dst the address of the running
+// thread's scheduler words in a hosted Linux image (Ctx.hosted;
+// compiler/nativeabi/thread.ergo, the hosted Linux form), with tmp
+// clobbered: the thread pointer's value (the word at %fs:0, the x86-64 TLS
+// ABI's self pointer) plus the offset the hosted main published
+// (nativeabi.HostedLinuxSchedSlotSymbol) is the runtime's initial-exec
+// ergo_sched_tls (nativeabi.HostedLinuxSlotOf). sched.h's
+// %fs:ergo_sched_tls@tpoff with the offset loaded in place of the
+// relocation; the entry refuses a hosted image on any other target, so
+// this is amd64's form.
+func frameHostedSchedInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8, tmp uint8) {
+	e.LoadThread(dst, 0)
+	e.AddrSym(tmp, rtSym(c, nativeabi.HostedLinuxSchedSlotSymbol), uint64(0))
 	e.Load(tmp, tmp, 0, 8, false)
 	e.Arith(objfmt.ArithAdd, dst, tmp)
-	e.Load(dst, dst, 0, 8, false)
 }
 
-// frameHostedLimitInto is limitInto in a hosted Linux image: the stack
-// limit of the block frameHostedBlockInto reaches, with tmp clobbered.
+// frameHostedLimitInto is limitInto in a hosted Linux image: the
+// stack_limit word frameHostedSchedInto reaches, with tmp clobbered.
+// Three loads (%fs:0, the offset word, the limit) where the freestanding
+// form makes one (%fs:16).
 func frameHostedLimitInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8, tmp uint8) {
-	frameHostedBlockInto(c, e, dst, tmp)
-	e.Load(dst, dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff), 8, false)
+	frameHostedSchedInto(c, e, dst, tmp)
+	e.Load(dst, dst, int(nativeabi.HostedLinuxSchedStackLimitOff), 8, false)
 }
 
-// frameHostedCountStep is countStep in a hosted Linux image: the block's
-// steps_remaining, reached through the slot in scratch 1, loses 1 in
-// scratch 0, and below zero the trap runs as in CountStep. Scratch 0 and
-// 1 hold nothing where a count stands (a prologue after its guard, a
-// back-edge after its compare), and the flags are clobbered as there.
+// frameHostedCountStep is countStep in a hosted Linux image: the
+// steps_remaining word, reached in scratch 1, loses 1 in scratch 0, and
+// below zero the trap runs as in CountStep. Scratch 0 and 1 hold nothing
+// where a count stands (a prologue after its guard, a back-edge after its
+// compare), and the flags are clobbered as there.
 func frameHostedCountStep[E objfmt.Emitter](c mut Ctx, e mut E) {
 	let t0 = scratch(*c, 0)
 	let t1 = scratch(*c, 1)
-	let off = int(nativeabi.ThreadBlockSchedOff + nativeabi.SchedTLSStepsOff)
-	frameHostedBlockInto(c, e, t1, t0)
+	let off = int(nativeabi.HostedLinuxSchedStepsOff)
+	frameHostedSchedInto(c, e, t1, t0)
 	e.Load(t0, t1, off, 8, true)
 	e.ArithImm(objfmt.ArithSub, t0, 1)
 	e.Store(t0, t1, off, 8)

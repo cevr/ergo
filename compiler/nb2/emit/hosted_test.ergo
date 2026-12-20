@@ -6,10 +6,11 @@ import strings
 // hostedHas is whether hay holds needle's bytes as one run.
 func hostedHas(hay []byte, needle []byte) bool { needle.Len() > 0 && strings.Contains(hay.Text(), needle.Text()) }
 
-// hostedRun is the bytes the x86-64 assembler gives for the hosted block
-// read into r11 through r10 (the slot offset's lea carries a relocation, so
-// its displacement is 0 here), followed by the stack limit's load when
-// limit, else the steps word's count down to its compare.
+// hostedRun is the bytes the x86-64 assembler gives for the hosted read
+// of the scheduler words' address into r11 through r10 (the offset word's
+// lea carries a relocation, so its displacement is 0 here), followed by
+// the stack limit's load when limit, else the steps word's count down to
+// its compare.
 func hostedRun(limit bool) []byte {
 	let mut a = objfmt.NewAmd64Asm()
 	let t0 = objfmt.X64R10
@@ -18,11 +19,10 @@ func hostedRun(limit bool) []byte {
 	a.AddrSym(t0, uint32(1), uint64(0))
 	a.Load(t0, t0, 0, 8, false)
 	a.Arith(objfmt.ArithAdd, t1, t0)
-	a.Load(t1, t1, 0, 8, false)
 	if limit {
-		a.Load(t1, t1, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff), 8, false)
+		a.Load(t1, t1, int(nativeabi.HostedLinuxSchedStackLimitOff), 8, false)
 	} else {
-		let off = int(nativeabi.ThreadBlockSchedOff + nativeabi.SchedTLSStepsOff)
+		let off = int(nativeabi.HostedLinuxSchedStepsOff)
 		a.Load(t0, t1, off, 8, true)
 		a.ArithImm(objfmt.ArithSub, t0, 1)
 		a.Store(t0, t1, off, 8)
@@ -35,15 +35,15 @@ func hostedRun(limit bool) []byte {
 	code
 }
 
-// HostedLinuxPrologueReadsTheBlockThroughTls: a spawning program's
+// HostedLinuxPrologueReadsTheSchedWordsThroughTls: a spawning program's
 // linux/amd64 object with Ctx.hosted off is the object the existing path
 // emits, reading its stack limit at %fs:16 and counting steps at %fs:8;
 // with it on (HostedObjectFor's form) no routine reads %fs:8 or %fs:16:
 // each guard and count reads the thread pointer at %fs:0, adds the
-// published slot offset (an undefined ergo_linux_tb_offset), loads the
-// block from the slot and then its word, and the entry is ergo_main, not
+// published offset (an undefined ergo_linux_sched_offset) and reads the
+// word at its ErgoSchedTLS offset there, and the entry is ergo_main, not
 // main. linux/arm64 and darwin/arm64 refuse a hosted object by name.
-law HostedLinuxPrologueReadsTheBlockThroughTls() {
+law HostedLinuxPrologueReadsTheSchedWordsThroughTls() {
 	let p = darwinStepProgram()
 	let free = objectWithUnique(LinuxAmd64, p, objfmt.NewAmd64Asm, true, false, false, false) catch {
 	case NotEmitted:
@@ -61,19 +61,10 @@ law HostedLinuxPrologueReadsTheBlockThroughTls() {
 	let fsLimit = []byte{0x25, 0x10, 0x00, 0x00, 0x00}
 	let names = on.Text()
 	let nul = []byte{0}.Text()
-		off.Text() == free.Text() && hostedHas(free, fsSteps) && !hostedHas(free, hostedRun(true)) &&
+	off.Text() == free.Text() && hostedHas(free, fsSteps) && !hostedHas(free, hostedRun(true)) &&
 		hostedHas(on, hostedRun(true)) && hostedHas(on, hostedRun(false)) && !hostedHas(on, fsSteps) && !hostedFsLimit(on, fsLimit) && hostedFsLimit(free, fsLimit) &&
-		strings.Contains(names, nul+nativeabi.HostedLinuxThreadBlockSymbol+nul) && strings.Contains(names, nul+nativeabi.HostedEntrySymbol+nul) && !strings.Contains(names, nul+"main"+nul) &&
+		strings.Contains(names, nul+nativeabi.HostedLinuxSchedSlotSymbol+nul) && strings.Contains(names, nul+nativeabi.HostedEntrySymbol+nul) && !strings.Contains(names, nul+"main"+nul) &&
 		strings.Contains(hostedRefusal(LinuxArm64, p), "hosted linux/arm64") && strings.Contains(hostedRefusal(DarwinArm64, p), "hosted is Linux's")
-}
-
-// hostedRefusal is why HostedObjectFor refuses p for t, or "".
-func hostedRefusal(t Target, p mir.Program) string {
-	let _ = HostedObjectFor(t, p) catch {
-	case NotEmitted as n:
-		return n.Why
-	}
-	""
 }
 
 // hostedFsLimit is whether code holds a %fs-prefixed load (64, a REX.W
@@ -85,4 +76,13 @@ func hostedFsLimit(code []byte, tail []byte) bool {
 		}
 	}
 	false
+}
+
+// hostedRefusal is why HostedObjectFor refuses p for t, or "".
+func hostedRefusal(t Target, p mir.Program) string {
+	let _ = HostedObjectFor(t, p) catch {
+	case NotEmitted as n:
+		return n.Why
+	}
+	""
 }
