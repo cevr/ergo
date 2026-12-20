@@ -11,6 +11,25 @@ let LicenceDraws = uint32(1000)
 // LicenceSizes bounds the structural generator size during drawn licence cases.
 let LicenceSizes = uint32(26)
 
+// licenceBudget is ergo test's budget of one licence run, bin/ergo's
+// (internal/stage0/eval.LicenceBudget): a hundred times an editor
+// evaluation's steps and four times its 64 MiB, for the classes, their
+// pairs and the drawn cases. It is the run's own: no part of the package's
+// pool of steps, which the tests and property runs share.
+func licenceBudget() Budget {
+	Budget{Steps: uint64(100000000), Depth: uint32(1024), Bytes: uint64(268435456), CaseLimit: uint32(100)}
+}
+
+// licenceLeft is what budget leaves a case once a run has spent used of
+// its steps: the budget bounds the whole run, as bin/ergo's does, not each
+// case. A spent budget leaves one step, never zero (no bound).
+func licenceLeft(budget Budget, used uint64) Budget {
+	if budget.Steps == uint64(0) {
+		return budget
+	}
+	Budget{..budget, Steps: if budget.Steps > used { budget.Steps - used } else { uint64(1) }}
+}
+
 // LicenceClassCount records one named edge class and the count of held cases reaching it.
 type LicenceClassCount {
 	Name  string,
@@ -500,7 +519,7 @@ func execLicenceOneCase(prog mut Program, fnIdx uint32, budget Budget, vals []Va
 	let mut fusedWhy = ""
 	for amb in ambs {
 		let _ = amb.Index
-		let mut vm = NewVM(*prog, budget)
+		let mut vm = NewVM(*prog, licenceLeft(budget, *totalSteps))
 		let fm = prog.Fns[int(fnIdx)]
 		let mut ret = UnitVal()
 		if pushFnFrame(*prog, &vm, fnIdx, vals, targs, uint32(0), false, fm.File, fm.Node) {
@@ -509,7 +528,7 @@ func execLicenceOneCase(prog mut Program, fnIdx uint32, budget Budget, vals []Va
 		}
 		*totalSteps = *totalSteps + vm.StepsUsed
 		if fused && vm.Ctl == CtlDefect {
-			let (fusedOk, why, fusedSteps) = licencefuncsFusedCase(prog, budget, fnIdx, vals, targs)
+			let (fusedOk, why, fusedSteps) = licencefuncsFusedCase(prog, licenceLeft(budget, *totalSteps), fnIdx, vals, targs)
 			*totalSteps = *totalSteps + fusedSteps
 			if fusedOk {
 				vm.Ctl = CtlNone
