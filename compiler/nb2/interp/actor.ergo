@@ -92,7 +92,7 @@ func actorZero(m mut Machine, c int, k int) V { zeroVal(m.P.Types, actorN(m, c, 
 // its ticket, which its answer is kept under.
 func actorQueue(m mut Machine, c int, k int, e V) int {
 	let t = actorN(m, c, actorKTicket)
-	actorPut(m, c, actorKTicket, IntV(t + 1))
+	actorPut(m, c, actorKTicket, IntV(t+1))
 	actorPut(m, c, actorKInbox, V{..unit(), Xs: actorInbox(m, c).Append(V{..unit(), N: k, Xs: []V{e, IntV(t)}})})
 	t
 }
@@ -241,7 +241,7 @@ func actorExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_actor_m_answer" {
 		let cur = actorGet(m, c, actorKCur)
 		if cur.N == actorAsk {
-			actorPut(m, c, actorKAnswer + cur.Xs[1].N, actorPair(0, args[1]))
+			actorPut(m, c, actorKAnswer+cur.Xs[1].N, actorPair(0, args[1]))
 		}
 		return unit()
 	}
@@ -278,13 +278,13 @@ func actorTake(m mut Machine, c int) V fails Defect {
 		actorPut(m, c, actorKInbox, V{..unit(), Xs: q[1:q.Len()]})
 		let t = env.Xs[1].N
 		if env.N == actorRead {
-			actorPut(m, c, actorKAnswer + t, actorGet(m, c, actorKState))
+			actorPut(m, c, actorKAnswer+t, actorGet(m, c, actorKState))
 		} else if env.N == actorLive {
-			actorPut(m, c, actorKAnswer + t, actorPair(0, actorGet(m, c, actorKState)))
+			actorPut(m, c, actorKAnswer+t, actorPair(0, actorGet(m, c, actorKState)))
 		} else {
 			if env.N == actorSend {
 				// A rendezvous Send returns once its signal is taken.
-				actorPut(m, c, actorKAnswer + t, IntV(0))
+				actorPut(m, c, actorKAnswer+t, IntV(0))
 			}
 			actorPut(m, c, actorKCur, env)
 			return IntV(env.N)
@@ -299,7 +299,7 @@ func actorReads(m mut Machine, c int) {
 	let mut q = actorInbox(m, c)
 	for q.Len() > 0 && (q[0].N == actorRead || q[0].N == actorLive) {
 		let t = q[0].Xs[1].N
-		actorPut(m, c, actorKAnswer + t, if q[0].N == actorRead { actorGet(m, c, actorKState) } else { actorPair(0, actorGet(m, c, actorKState)) })
+		actorPut(m, c, actorKAnswer+t, if q[0].N == actorRead { actorGet(m, c, actorKState) } else { actorPair(0, actorGet(m, c, actorKState)) })
 		q = q[1:q.Len()]
 		actorPut(m, c, actorKInbox, V{..unit(), Xs: q})
 	}
@@ -312,7 +312,7 @@ func actorEnd(m mut Machine, c int) {
 	for env in actorInbox(m, c) {
 		let t = env.Xs[1].N
 		let a = if env.N == actorRead { actorGet(m, c, actorKState) } else if env.N == actorLive { actorPair(1, actorZero(m, c, actorKDescS)) } else if env.N == actorAsk { actorPair(1, actorZero(m, c, actorKDescD)) } else { IntV(1) }
-		actorPut(m, c, actorKAnswer + t, a)
+		actorPut(m, c, actorKAnswer+t, a)
 	}
 	actorPut(m, c, actorKInbox, unit())
 	actorPut(m, c, actorKPhase, IntV(actorEnded))
