@@ -479,6 +479,22 @@ int64_t ergo_deadline_take_fired(void *h) {
     return 0;
 }
 
+/* PopBefore(q, dl) (timeout's ergo_deadline_pop): a value there, then
+   Closed, then a fire already due, else the blocking Pop. It keeps the
+   compiled tier's behaviour of the lowering it replaces; nothing wakes the
+   Pop at the fire yet (NATIVERT-DEADLINE-POP-WAKES-AT-ITS-DEADLINE). */
+void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off) {
+    ergo_queue_poll(out, q, t_off);
+    if (*(int64_t *)out == 0 || ergo_qended(q) != 0) {
+        return;
+    }
+    if (ergo_deadline_take_fired(h) != 0) {
+        *(int64_t *)out = 2;
+        return;
+    }
+    ergo_queue_pop(out, q, t_off);
+}
+
 /* ---- std/machines' firing mark (runtime/v1 MachineFiringOn/Off): the
    runner's mark while it calls a state's After for a firing timer. One
    task runs on this runtime, so one word holds the mark where Go's

@@ -879,7 +879,7 @@ func defectArity(s string) int {
 
 // byAddress is whether extern row s is a handle's (a cell, a queue,
 // a secret), whose T values cross by address (handleCall).
-func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" || strings.HasPrefix(s, "ergo_timeline_") || strings.HasPrefix(s, "ergo_slots_") }
+func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" || strings.HasPrefix(s, "ergo_timeline_") || strings.HasPrefix(s, "ergo_slots_") || s == "ergo_deadline_pop" }
 
 // handleCall calls a handle's row. Redacted is a Ref nothing writes: new
 // and reveal are the Ref's new and get.
@@ -955,7 +955,7 @@ func queueCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 	let s = ins.S
 	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
 	let one = s == "ergo_queue_pop" || s == "ergo_queue_poll" || s == "ergo_queue_end" || s == "ergo_queue_cap" || s == "ergo_queue_len" || s == "ergo_queue_drain"
-	let two = s == "ergo_queue_new" || s == "ergo_queue_push" || s == "ergo_queue_offer" || s == "ergo_queue_slide"
+	let two = s == "ergo_queue_new" || s == "ergo_queue_push" || s == "ergo_queue_offer" || s == "ergo_queue_slide" || s == "ergo_deadline_pop"
 	if !(one && x.Len() == 1 || two && x.Len() == 2) {
 		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
 	}
@@ -986,6 +986,9 @@ func queueCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 		}
 		if s == "ergo_queue_slide" {
 			try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), ArgAddr{V: x[1]}, ArgK{K: off}}, NoResult)
+		} else if s == "ergo_deadline_pop" {
+			// timeout's PopBefore: the deadline and the queue as words.
+			try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgK{K: off}}, NoResult)
 		} else {
 			try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), ArgK{K: off}}, NoResult)
 		}
