@@ -2324,7 +2324,11 @@ func compileFuncLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 		SomeT:       TypeVoid,
 		Why:         uint32(0),
 	})
-	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, uint32(0), fb.File, id)
+	// The literal is closed with the enclosing call's type arguments: its
+	// body was compiled under the same type parameters, so the run names
+	// them in order and OpMakeClosure resolves each against the frame
+	// (run 0, none, outside a generic function).
+	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, AddTypeArgRun(prog, fb.TypeParamID), fb.File, id)
 }
 
 type capCollector {

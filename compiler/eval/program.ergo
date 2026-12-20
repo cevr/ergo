@@ -1,3 +1,4 @@
+import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/store
@@ -829,6 +830,11 @@ func substRuntimeTypeWith(tp mut TypePool, t uint32, args []uint32, seen mut Map
 		if !mentionsSubstParam(*tp, t, args.Len(), &visited) {
 			return t
 		}
+		let canon = programCanonicalInstance(tp, t, args, seen)
+		if canon != TypeVoid {
+			(*seen)[t] = canon
+			return canon
+		}
 		let nt = AllocNamedType(tp, KindRecord, tp.Pkg[int(t)], tp.Name[int(t)], uint32(0))
 		(*seen)[t] = nt
 		let mut names = []string{}
@@ -843,72 +849,250 @@ func substRuntimeTypeWith(tp mut TypePool, t uint32, args []uint32, seen mut Map
 	t
 }
 
+// programCanonicalInstance is the interned instance of the generic
+// declaration t instantiates, at t's type arguments with args substituted
+// for the parameters they name: Enter[S] under S = int is the Enter[int] a
+// value of that type carries (the type DeclToType holds under its
+// declaration's key, made by instantiateNamedType the first time), never a
+// fresh copy under t's name. It recovers t's arguments by matching the
+// declaration's own fields against t's; TypeVoid when t is no instance of
+// a declaration or an argument does not show in its fields (a phantom).
+func programCanonicalInstance(tp mut TypePool, t uint32, args []uint32, seen mut Map[uint32, uint32]) uint32 {
+	let nm = tp.Name[int(t)]
+	let base, _ = strings.CutOrAll(nm, "[")
+	if base == nm {
+		return TypeVoid
+	}
+	let pkg = tp.Pkg[int(t)]
+	let baseIdx = LookupTypeByKey(*tp, LookupDeclKey(pkg, base, []uint32{}))
+	if baseIdx == TypeVoid || baseIdx == t || tp.Kind[int(baseIdx)] != tp.Kind[int(t)] {
+		return TypeVoid
+	}
+	let mut got = []uint32{}
+	let mut visited = Map[uint32, bool]{}
+	if !programInferArgs(*tp, baseIdx, t, &got, &visited) || got.Len() != programArity(nm) {
+		return TypeVoid
+	}
+	let mut newArgs = []uint32{}
+	for g in got {
+		if g == TypeVoid {
+			return TypeVoid
+		}
+		newArgs = newArgs.Append(substRuntimeTypeWith(tp, g, args, seen))
+	}
+	let key = LookupDeclKey(pkg, base, newArgs)
+	let existing = LookupTypeByKey(*tp, key)
+	if existing != TypeVoid {
+		return existing
+	}
+	let inst = programInstantiateIn(tp, pkg, base, newArgs, baseIdx)
+	tp.DeclToType[key] = inst
+	inst
+}
+
+// programArity counts the type arguments a display name such as
+// "Emit[S, Box[int, O]]" writes: the commas at the first bracket depth,
+// plus one.
+func programArity(nm string) int {
+	let mut depth = 0
+	let mut n = 0
+	for i in 0..nm.Len() {
+		let c = nm[i]
+		if c == byte('[') {
+			depth = depth + 1
+			if depth == 1 {
+				n = 1
+			}
+		} else if c == byte(']') {
+			depth = depth - 1
+		} else if c == byte(',') && depth == 1 {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// programInferArgs matches the declaration's type b against the instance's
+// type x and records in got, by parameter position, the type each of b's
+// parameters stands for; false when the two do not have one shape or a
+// parameter stands for two types.
+func programInferArgs(tp TypePool, b uint32, x uint32, got mut []uint32, visited mut Map[uint32, bool]) bool {
+	if int(b) >= tp.Kind.Len() || int(x) >= tp.Kind.Len() {
+		return false
+	}
+	let k = tp.Kind[int(b)]
+	if k == KindParam {
+		let pos = int(tp.Aux[int(b)])
+		for (*got).Len() <= pos {
+			*got = (*got).Append(TypeVoid)
+		}
+		if (*got)[pos] == TypeVoid {
+			(*got)[pos] = x
+			return true
+		}
+		return (*got)[pos] == x
+	}
+	if b == x {
+		return true
+	}
+	if tp.Kind[int(x)] != k {
+		return false
+	}
+	if k == KindSlice || k == KindPointer {
+		return programInferArgs(tp, tp.Elem[int(b)], tp.Elem[int(x)], got, visited)
+	}
+	if k == KindArray {
+		return tp.Aux[int(b)] == tp.Aux[int(x)] && programInferArgs(tp, tp.Elem[int(b)], tp.Elem[int(x)], got, visited)
+	}
+	if k == KindMap {
+		return programInferArgs(tp, tp.Elem[int(b)], tp.Elem[int(x)], got, visited) && programInferArgs(tp, tp.Aux[int(b)], tp.Aux[int(x)], got, visited)
+	}
+	if k == KindTuple || k == KindRecord || k == KindUnion {
+		if (*visited).Get(b) != option.None {
+			return true
+		}
+		(*visited)[b] = true
+		let cnt = int(tp.Count[int(b)])
+		if cnt != int(tp.Count[int(x)]) {
+			return false
+		}
+		let bs = int(tp.Aux[int(b)])
+		let xs = int(tp.Aux[int(x)])
+		for i in 0..cnt {
+			if !programInferArgs(tp, tp.FieldType[bs+i], tp.FieldType[xs+i], got, visited) {
+				return false
+			}
+		}
+		return true
+	}
+	false
+}
+
+// PatternOverAGenericCompositeMatchesItsInstance: in a generic function,
+// a case whose type names a type parameter inside a composite
+// (machines.Enter[S]) takes a value of the instance the call made
+// (machines.Enter[int]), as stage 0 does, in the function's body and in a
+// literal inside it, for each variant: the pattern's type is substituted
+// at run time to the interned instance the value carries. Before the fix
+// the substitution was a fresh copy under the name Enter[S], and the
+// bare-variant fallback compared packages (machines against the prelude
+// its alias names), so no case matched (wf10 REDS-572: std/explore Taken
+// under ergo-self conform on examples/deploys, "match failed: no matching
+// case").
+// Mutant: eval-pattern-generic-composite-fresh-copy.
+law PatternOverAGenericCompositeMatchesItsInstance(form uint8, arg uint8, variant uint8, v int) {
+	let k = if v < 0 { 0 - (v % 1000) } else { v % 1000 }
+	let tys = []string{"int", "string", "bool", "St"}
+	let vals = []string{"\(k)", "\"s\(k)\"", if k%2 == 0 { "true" } else { "false" }, "St{N: \(k)}"}
+	let a = int(arg) % 4
+	let ty = tys[a]
+	let val = vals[a]
+	let w = int(variant) % 3
+	let dec = if w == 0 { "machines.Enter[" + ty + "]{Next: " + val + "}" } else if w == 1 { "machines.Stay[" + ty + "]{Next: " + val + "}" } else { "machines.Done[int]{Output: \(k)}" }
+	let fname = if form%2 == 0 { "pick" } else { "pickLit" }
+	let main = "import machines\n\ntype St { N int }\n\n" + programPatternPick + "test T {\n\tassert " + fname + "[" + ty + "](" + dec + ") == \(w + 1)\n}\n"
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(machineLawPrelude)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let unit = func(path string, src string) load.Unit {
+		load.Unit{
+			Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: path, PkgPath: path},
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let units = []load.Unit{prelude, unit("machines", programMachinesAliases), unit("main", main)}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll(units, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}
+
+// programMachinesAliases is std/machines' aliases of the prelude's
+// decisions, for PatternOverAGenericCompositeMatchesItsInstance.
+let programMachinesAliases = "// ergo:alias Enter\ntype Enter {}\n\n// ergo:alias Stay\ntype Stay {}\n\n// ergo:alias Emit\ntype Emit {}\n\n// ergo:alias Ignore\ntype Ignore {}\n\n// ergo:alias Reject\ntype Reject {}\n\n// ergo:alias Done\ntype Done {}\n\n// ergo:alias Tell\ntype Tell {}\n\n// ergo:alias Decision\ntype Decision {}\n"
+
+// programPatternPick is the generic readers of
+// PatternOverAGenericCompositeMatchesItsInstance: a match on a decision's
+// variant at the call's S, in the function and in a literal inside it.
+let programPatternPick = "func pick[S](d machines.Decision[S, int]) int {\n\tmatch d {\n\tcase machines.Enter[S]:\n\t\t1\n\tcase machines.Stay[S]:\n\t\t2\n\tcase _:\n\t\t3\n\t}\n}\n\nfunc pickLit[S](d machines.Decision[S, int]) int {\n\tlet g = func() int {\n\t\tmatch d {\n\t\tcase machines.Enter[S]:\n\t\t\t1\n\t\tcase machines.Stay[S]:\n\t\t\t2\n\t\tcase _:\n\t\t\t3\n\t\t}\n\t}\n\tg()\n}\n\n"
+
 func instantiateNamedType(prog mut Program, pkg uint32, name string, args []uint32, baseIdx uint32) uint32 {
+	programInstantiateIn(&prog.Types, pkg, name, args, baseIdx)
+}
+
+// programInstantiateIn is instantiateNamedType on the type pool alone.
+func programInstantiateIn(tp mut TypePool, pkg uint32, name string, args []uint32, baseIdx uint32) uint32 {
 	let mut argNames = []string{}
 	for a in args {
-		argNames = argNames.Append(prog.Types.Name[int(a)])
+		argNames = argNames.Append(tp.Name[int(a)])
 	}
 	let disp = if args.Len() == 0 { name } else { name + "[" + strings.Join(argNames, ", ") + "]" }
-	if baseIdx == TypeVoid || int(baseIdx) >= prog.Types.Kind.Len() {
-		return AllocNamedType(&prog.Types, KindRecord, pkg, disp, uint32(0))
+	if baseIdx == TypeVoid || int(baseIdx) >= tp.Kind.Len() {
+		return AllocNamedType(tp, KindRecord, pkg, disp, uint32(0))
 	}
-	let bk = prog.Types.Kind[int(baseIdx)]
+	let bk = tp.Kind[int(baseIdx)]
 	if bk == KindRecord {
-		let nt = AllocNamedType(&prog.Types, KindRecord, pkg, disp, uint32(0))
-		let start = int(prog.Types.Aux[int(baseIdx)])
-		let cnt = int(prog.Types.Count[int(baseIdx)])
+		let nt = AllocNamedType(tp, KindRecord, pkg, disp, uint32(0))
+		let start = int(tp.Aux[int(baseIdx)])
+		let cnt = int(tp.Count[int(baseIdx)])
 		let mut names = []string{}
 		let mut fts = []uint32{}
 		for i in 0..cnt {
-			names = names.Append(prog.Types.FieldName[start+i])
-			fts = fts.Append(substGenericRuntimeType(&prog.Types, prog.Types.FieldType[start+i], args))
+			names = names.Append(tp.FieldName[start+i])
+			fts = fts.Append(substGenericRuntimeType(tp, tp.FieldType[start+i], args))
 		}
-		SetRecordFields(&prog.Types, nt, names, fts)
+		SetRecordFields(tp, nt, names, fts)
 		return nt
 	}
 	if bk == KindUnion {
-		let nt = AllocNamedType(&prog.Types, KindUnion, pkg, disp, uint32(0))
-		let start = int(prog.Types.Aux[int(baseIdx)])
-		let cnt = int(prog.Types.Count[int(baseIdx)])
+		let nt = AllocNamedType(tp, KindUnion, pkg, disp, uint32(0))
+		let start = int(tp.Aux[int(baseIdx)])
+		let cnt = int(tp.Count[int(baseIdx)])
 		let mut vs = []uint32{}
 		for i in 0..cnt {
-			let vt = prog.Types.FieldType[start+i]
-			let vname = prog.Types.Name[int(vt)]
+			let vt = tp.FieldType[start+i]
+			let vname = tp.Name[int(vt)]
 			if vname != "" {
-				let vpkg = prog.Types.Pkg[int(vt)]
+				let vpkg = tp.Pkg[int(vt)]
 				let baseVname, _ = strings.CutOrAll(vname, "[")
 				let vkey = LookupDeclKey(vpkg, baseVname, args)
-				let existingV = LookupTypeByKey(prog.Types, vkey)
+				let existingV = LookupTypeByKey(*tp, vkey)
 				if existingV != TypeVoid {
 					vs = vs.Append(existingV)
 					continue
 				}
 				if baseVname != vname {
-					let baseV = LookupTypeByKey(prog.Types, LookupDeclKey(vpkg, baseVname, []uint32{}))
+					let baseV = LookupTypeByKey(*tp, LookupDeclKey(vpkg, baseVname, []uint32{}))
 					if baseV != TypeVoid {
-						let instV = instantiateNamedType(prog, vpkg, baseVname, args, baseV)
-						prog.Types.DeclToType[vkey] = instV
+						let instV = programInstantiateIn(tp, vpkg, baseVname, args, baseV)
+						tp.DeclToType[vkey] = instV
 						vs = vs.Append(instV)
 						continue
 					}
 				}
 				let vkey0 = LookupDeclKey(vpkg, vname, args)
-				let existingV0 = LookupTypeByKey(prog.Types, vkey0)
+				let existingV0 = LookupTypeByKey(*tp, vkey0)
 				if existingV0 != TypeVoid {
 					vs = vs.Append(existingV0)
 					continue
 				}
 			}
-			vs = vs.Append(substGenericRuntimeType(&prog.Types, vt, args))
+			vs = vs.Append(substGenericRuntimeType(tp, vt, args))
 		}
-		SetUnionVariants(&prog.Types, nt, vs)
+		SetUnionVariants(tp, nt, vs)
 		return nt
 	}
 	if bk == KindDefined {
-		let under = substGenericRuntimeType(&prog.Types, prog.Types.Elem[int(baseIdx)], args)
-		return AllocNamedType(&prog.Types, KindDefined, pkg, disp, under)
+		let under = substGenericRuntimeType(tp, tp.Elem[int(baseIdx)], args)
+		return AllocNamedType(tp, KindDefined, pkg, disp, under)
 	}
-	AllocNamedType(&prog.Types, bk, pkg, disp, uint32(0))
+	AllocNamedType(tp, bk, pkg, disp, uint32(0))
 }
 
 // GenericUnionVariantSharesTheVariantInstance: instantiating a generic union
