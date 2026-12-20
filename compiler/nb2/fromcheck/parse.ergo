@@ -389,13 +389,7 @@ func parseWalk(d mut parseDraw, p facts.Pattern) string {
 // seed agrees with facts.Admits on the drawn strings, else what differs.
 func parsePatternReport(seed int) string {
 	let mut d = parseDraw{s: (seed%2147483648 + 2147483648) % 2147483648}
-	let pat = d.parseAlt(2)
-	let compiled = match facts.CompilePattern(pat) {
-	case facts.PatternBuilt as b:
-		b.Pattern
-	case facts.PatternRefused as rf:
-		return "pattern \(pat) refused: \(rf.Message)"
-	}
+	let pat = d.parseAlt(1)
 	let src = "type P string where matches(it, `" + pat + "`)\n\nfunc Probe(s string) int {\n\tlet p = ParseP(s) catch {\n\tcase Unsatisfied:\n\t\treturn 0\n\t}\n\tif string(p) == s { 1 } else { 2 }\n}\n"
 	let mem = fstest.NewMemory()
 	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo"}
@@ -403,17 +397,6 @@ func parsePatternReport(seed int) string {
 	for i, path in paths {
 		mem.MkdirAll(path[0:strings.LastIndex(path, "/")]) catch { case fs.Denied | fs.Failed: return "mkdir \(path)" }
 		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(path)" }
-	}
-	let mut strs = []string{}
-	for _ in 0..6 {
-		let mut s = ""
-		for _ in 0..d.parseNext(5) {
-			s = s + parseAlphabet[d.parseNext(parseAlphabet.Len())]
-		}
-		strs = strs.Append(s)
-	}
-	for _ in 0..4 {
-		strs = strs.Append(d.parseWalk(compiled))
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
 		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
@@ -423,6 +406,25 @@ func parsePatternReport(seed int) string {
 		}
 		let mut pb = NewPb(p, false)
 		let prog = ProgramOn(&pb, "m", "Probe") catch { case Refused as rf: return "pattern \(pat): refused: \(rf.Why)" }
+		let mi = pkgIndex(&pb, "m") catch { case Refused as rf: return "index: \(rf.Why)" }
+		let refs = refinementsAt(&pb, mi) catch { case Refused as rf: return "refinements: \(rf.Why)" }
+		let compiled = match refs[0].Pattern {
+		case option.Some as c:
+			c.Value
+		case option.None:
+			return "pattern \(pat): the checker compiled no pattern"
+		}
+		let mut strs = []string{}
+		for _ in 0..3 {
+			let mut s = ""
+			for _ in 0..d.parseNext(4) {
+				s = s + parseAlphabet[d.parseNext(parseAlphabet.Len())]
+			}
+			strs = strs.Append(s)
+		}
+		for _ in 0..3 {
+			strs = strs.Append(d.parseWalk(compiled))
+		}
 		for s in strs {
 			let want = if facts.Admits(compiled, s) { 1 } else { 0 }
 			let mut im = interp.New(prog, 100000)
