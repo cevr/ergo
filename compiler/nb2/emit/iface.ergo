@@ -484,11 +484,23 @@ func emitIfaceMakeOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 		meths = meths.Append(try ifaceMethodThunk(c, srcTy, opTyIdx, fi, opFails))
 	}
 	try EmitIfaceMake[E](c, e, ins.D, ins.A, meths)
+	if ifaceAllMethodRefsStatic(c.P.Funcs[c.fn], ins.Xs) {
+		return
+	}
 	if c.rcMode {
 		for x in ins.Xs {
 			try rcEmitDropAt(c, e, x, c.P.Funcs[c.fn].Locals[x], 0)
 		}
 	}
+}
+
+func ifaceAllMethodRefsStatic(f mir.Func, xs []int) bool {
+	for x in xs {
+		if !callIfaceOnlyFuncRef(f, x) {
+			return false
+		}
+	}
+	true
 }
 
 func tdIntsEqual(a []int, b []int) bool {
@@ -690,4 +702,88 @@ law IfaceOpsValidateAndRefuseInvalid(negIdx int) {
 		refusedUnhandled = true
 	}
 	refusedNeg && refusedMissingOp && refusedNonIface && refusedUnhandled
+}
+
+func ifaceCountTextRelocs(o objfmt.Object, name string) int {
+	let mut n = 0
+	for i in 0..o.RelocSec.Len() {
+		if o.RelocSec[i] == objfmt.SecText && o.SymName(o.RelocSym[i]) == name {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// IfaceMakeEmitsNoMethodClosureAlloc: emitting a function that builds an
+// operation-type value (OIfaceMake) with 1..4 OFuncRef method operands emits
+// zero ergo_rc_alloc and zero ergo_rc_drop calls for those method operands
+// (only 1 ergo_rc_alloc when the concrete provider is non-zero-sized, plus 1
+// when a separate OFuncRef is actually called as a runtime closure). Kills
+// emit-ifacemake-method-ofuncref-allocates-closure.
+law IfaceMakeEmitsNoMethodClosureAlloc(nMethods int where 1 <= nMethods && nMethods <= 4, boxed bool, withLiveClo bool) {
+	let mut t = mir.NewTable()
+	let opSig = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let recFields = if boxed {
+		[]mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TInt, Off: 8}}
+	} else {
+		[]mir.Field{}
+	}
+	let recT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Prov", Size: if boxed { 16 } else { 0 }, Align: if boxed { 8 } else { 1 }, Width: 0, Fields: recFields, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: if boxed { "p.ProvBox" } else { "p.ProvZero" }})
+	let cloSig = mir.FuncOf(&t, []int{recT, mir.TInt}, mir.TInt, false)
+	let mut opFields = []mir.Field{}
+	let mut funcs = []mir.Func{}
+	let mut locals = []int{mir.TInt, recT}
+	let mut code = []mir.Ins{}
+	if boxed {
+		code = code.Append(mir.Ins{Op: mir.ORec, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 0}, S: ""})
+	} else {
+		code = code.Append(mir.Ins{Op: mir.OZero, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	}
+	let mut methLocs = []int{}
+	for k in 0..nMethods {
+		opFields = opFields.Append(mir.Field{Name: "M\(k)", T: opSig, Off: 0})
+		let loc = locals.Len()
+		locals = locals.Append(opSig)
+		methLocs = methLocs.Append(loc)
+		code = code.Append(mir.Ins{Op: mir.OFuncRef, D: loc, A: 1 + k, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	}
+	let ifaceT = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Ops", Size: 16, Align: 8, Width: 0, Fields: opFields, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:p.Ops"})
+	let dstLoc = locals.Len()
+	locals = locals.Append(ifaceT)
+	code = code.Append(mir.Ins{Op: mir.OIfaceMake, D: dstLoc, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: methLocs, S: ""})
+	let mut retLoc = 0
+	if withLiveClo {
+		let cloLoc = locals.Len()
+		locals = locals.Append(cloSig)
+		let resLoc = locals.Len()
+		locals = locals.Append(mir.TInt)
+		code = code.Append(mir.Ins{Op: mir.OFuncRef, D: cloLoc, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.OCallClo, D: resLoc, A: cloLoc, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 0}, S: ""})
+		retLoc = resLoc
+	}
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: retLoc, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let fMain = mir.Func{..mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	funcs = funcs.Append(fMain)
+	for k in 0..nMethods {
+		let mFn = mir.Func{..mir.NewFunc("M\(k)", 2, []int{recT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0), MutArgs: []bool{false, false}}
+		funcs = funcs.Append(mFn)
+	}
+	let mut c = newCtx(mir.Program{Types: t, Funcs: funcs, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.rcMode = true
+	let nF = funcs.Len()
+	let mut syms = []uint32{}
+	for i in 0..nF {
+		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(funcs[i].Name)", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
+	}
+	for i in 0..nF {
+		syms = syms.Append(c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.\(i).\(funcs[i].Name).clo", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)}))
+	}
+	c.fnSyms = syms
+	let mut a = objfmt.NewAmd64Asm()
+	emitFunc(&c, &a, 0) catch { case NotEmitted: return false }
+	place(&c, &a, syms[0]) catch { case NotEmitted: return false }
+	let allocs = ifaceCountTextRelocs(c.Obj, "ergo_rc_alloc")
+	let drops = ifaceCountTextRelocs(c.Obj, "ergo_rc_drop")
+	let wantAllocs = (if boxed { 1 } else { 0 }) + (if withLiveClo { 1 } else { 0 })
+	allocs == wantAllocs && drops == 0
 }
