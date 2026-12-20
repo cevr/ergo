@@ -113,6 +113,9 @@ let NatCrc32Checksum = uint32(362)
 // string, charged once per 64 bytes.
 let NatCrc32UpdateText = uint32(363)
 
+// NatRpcTagged implements std/rpc's Tagged: object text with _tag first.
+let NatRpcTagged = uint32(364)
+
 // NatFilepathJoin joins path segments.
 let NatFilepathJoin = uint32(287)
 // NatFilepathRel computes a relative path or fails NotRelative.
@@ -1412,6 +1415,7 @@ func ResolveRound2PureNativeID(fullName string) uint32 {
 	if fullName == "json.open" { return NatJsonOpen }
 	if fullName == "json.openChecked" { return NatJsonOpenChecked }
 	if fullName == "json.settleText" { return NatJsonSettleText }
+	if fullName == "rpc.Tagged" { return NatRpcTagged }
 	if fullName == "toml.parse" { return NatTomlParse }
 	if fullName == "csv.ReadAll" { return NatCsvReadAll }
 	if fullName == "csv.Format" { return NatCsvFormat }
@@ -1639,6 +1643,18 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		let s = ReadStr(prog.Arena, args[1])
 		let next = crc32.Update(uint32(args[0].Data), s)
 		return (MakeIntVal(prog.Types, TypeUint32, uint64(next)), UnitVal(), "", nativesPureBlockCost(s.Len(), 64))
+	}
+	if id == NatRpcTagged {
+		let tag = ReadStr(prog.Arena, args[0])
+		let object = ReadStr(prog.Arena, args[1])
+		let rest = strings.TrimSpace(object)
+		if rest.Len() < 2 || rest[0] != byte('{') {
+			return (UnitVal(), UnitVal(), "RpcError: rpc.Tagged: not an object: " + object, uint64(1 + tag.Len() + object.Len()))
+		}
+		let inner = strings.TrimSpace(rest[1:rest.Len()])
+		let tail = if inner == "}" { "}" } else { "," + inner }
+		let text = "{\"_tag\":" + JsonQuote(tag, false) + tail
+		return (AllocStrVal(&prog.Arena, TypeString, text), UnitVal(), "", uint64(1 + tag.Len() + object.Len()))
 	}
 	if id == NatSha256Sum256 {
 		let (bs, _, ok) = readBytesFromSlice(prog.Arena, args[0])
@@ -2131,5 +2147,56 @@ law PureNativesJsonFloatBase64AndDurationDivideAgree(a int, b int) {
 		let (cq, cdef) = pureNativeDivide(&prog, &na, cid, int64(a), int64(b))
 		assert cdef == "" && cq == expected
 	}
+	true
+}
+
+func rpcTaggedOutcome(prog mut Program, na mut NativeObjArena, id uint32, tag string, object string) string {
+	let tagV = AllocStrVal(&prog.Arena, TypeString, tag)
+	let objV = AllocStrVal(&prog.Arena, TypeString, object)
+	let (res, fl, defect, _) = InvokePureNativeWithEnv(prog, na, false, id, []uint32{}, []Val{tagV, objV})
+	if defect != "" {
+		return "defect:" + defect
+	}
+	if fl.Tag != TagUnit {
+		return "fail"
+	}
+	"ok:" + ReadStr(prog.Arena, res)
+}
+
+func rpcTaggedSpec(tag string, object string) string {
+	let rest = strings.TrimSpace(object)
+	if rest.Len() < 2 || rest[0] != byte('{') {
+		return "defect:RpcError: rpc.Tagged: not an object: " + object
+	}
+	let inner = strings.TrimSpace(rest[1:rest.Len()])
+	let tail = if inner == "}" { "}" } else { "," + inner }
+	"ok:{\"_tag\":" + JsonQuote(tag, false) + tail
+}
+
+// EvalRpcTaggedNativeAgreesWithGo: the evaluator resolves std/rpc's
+// extern Tagged by its std name and runs the native with runtime/v1's
+// RPCTagged semantics std/rpc's own laws state: "_tag" is the first
+// member with tag quoted as a JSON string, object's outer space is
+// trimmed, its members follow the tag separated by a comma, an empty
+// object has no comma, and a text that is not an object is the RpcError
+// defect naming the object.
+law EvalRpcTaggedNativeAgreesWithGo(tag string, object string, k int) {
+	let mut prog = NewProgram()
+	let mut na = NewNativeObjArena()
+	let id = ResolveStdNativeID("rpc", "Tagged")
+	assert id == NatRpcTagged
+	assert ResolveStdNativeID("std/rpc", "Tagged") == NatRpcTagged
+	assert ResolveStdNativeID("github.com/cevr/ergo/std/rpc", "Tagged") == NatRpcTagged
+	let objects = []string{"{}", " { } ", "{\"a\":1}", "\t{\"a\":1,\"b\":[2]}\n", "{ \"x\" : null }"}
+	let o = objects[((k%objects.Len())+objects.Len())%objects.Len()]
+	let odd = tag + "\"\\\n\u0001é"
+	assert rpcTaggedOutcome(&prog, &na, id, tag, o) == rpcTaggedSpec(tag, o)
+	assert rpcTaggedOutcome(&prog, &na, id, odd, o) == rpcTaggedSpec(odd, o)
+	assert rpcTaggedOutcome(&prog, &na, id, tag, object) == rpcTaggedSpec(tag, object)
+	assert rpcTaggedOutcome(&prog, &na, id, tag, "{}") == "ok:{\"_tag\":"+JsonQuote(tag, false)+"}"
+	assert rpcTaggedOutcome(&prog, &na, id, tag, "[]") == "defect:RpcError: rpc.Tagged: not an object: []"
+	assert rpcTaggedOutcome(&prog, &na, id, tag, "null") == "defect:RpcError: rpc.Tagged: not an object: null"
+	assert rpcTaggedOutcome(&prog, &na, id, tag, "{") == "defect:RpcError: rpc.Tagged: not an object: {"
+	assert rpcTaggedOutcome(&prog, &na, id, tag, "") == "defect:RpcError: rpc.Tagged: not an object: "
 	true
 }
