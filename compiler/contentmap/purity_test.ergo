@@ -62,7 +62,7 @@ type purityStd {
 					if want == "" {
 						admitted = admitted + 1
 					}
-					assert path + "." + name + " " + purityExternVerdict(pkg, uint32(i)) == path + "." + name + " " + want
+					assert path+"."+name+" "+purityExternVerdict(pkg, uint32(i)) == path+"."+name+" "+want
 				case _:
 				}
 			}
