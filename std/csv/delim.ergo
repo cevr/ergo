@@ -1,0 +1,227 @@
+// The delimiter forms of csv's reader and writer: ReadAllWith and
+// FormatWith take one ASCII delimiter byte, so a .tsv reads by the same
+// rules as a .csv (docs/spec/stdlib.md, csv). The bodies are pure Ergo
+// over the reader and writer beside them, with no Go extern, so a
+// content mapper can call them at check time.
+
+import option
+import strings
+
+// BadDelimiter is the failure of ReadAllWith and FormatWith for a
+// delimiter that is NUL, the quote, CR, LF or not ASCII.
+type BadDelimiter {}
+
+// delimValid reports whether d is a delimiter: ASCII, not NUL, and not
+// the quote, CR or LF.
+func delimValid(d byte) bool {
+	d != byte(0) && d < byte(0x80) && d != byte('"') && d != byte('\r') && d != byte('\n')
+}
+
+// ReadAllWith is ReadAll with delim as Go's csv.Reader.Comma: every
+// record of text, fields separated by delim, or the first ParseError, as
+// Go's csv.NewReader(strings.NewReader(text)) with Comma set to delim
+// reads it. A delimiter that is NUL, the quote, CR, LF or not ASCII
+// fails BadDelimiter before reading.
+func ReadAllWith(text string, delim byte) [][]string fails ParseError | BadDelimiter {
+	if !delimValid(delim) {
+		fail BadDelimiter
+	}
+	try delimReadAll(text, delim)
+}
+
+// delimReadAll is ReadAll's body with delim.
+func delimReadAll(text string, delim byte) [][]string fails ParseError {
+	let mut rows = [][]string{}
+	let mut at = 0
+	let mut line = 0
+	let mut per = -1
+	for {
+		let rec = try readRecord(text, at, line, per, delim)
+		match rec {
+		case option.None:
+			break
+		case option.Some as s:
+			rows = rows.Append(s.Value.Fields)
+			at = s.Value.Next
+			line = s.Value.Line
+			per = s.Value.Per
+		}
+	}
+	rows
+}
+
+// FormatWith is Format with delim as Go's csv.Writer.Comma: fields joined
+// by delim, each row ended by a line feed, a field quoted when it holds
+// delim, a quote, a CR or a LF, is Go's \. guard or starts with a space,
+// and its quotes written twice; a row of one empty field is "". A
+// delimiter that is NUL, the quote, CR, LF or not ASCII fails
+// BadDelimiter before writing.
+func FormatWith(rows [][]string, delim byte) string fails BadDelimiter {
+	if !delimValid(delim) {
+		fail BadDelimiter
+	}
+	delimFormat(rows, delim)
+}
+
+// delimFormat is Format's body with delim.
+func delimFormat(rows [][]string, delim byte) string {
+	let mut b = []byte{}
+	for rec in rows {
+		if rec.Len() == 1 && rec[0] == "" {
+			b = b.AppendString("\"\"\n")
+			continue
+		}
+		for i, field in rec {
+			if i > 0 {
+				b = b.Append(delim)
+			}
+			if !fieldNeedsQuotes(field, delim) {
+				b = b.AppendString(field)
+				continue
+			}
+			b = b.Append(byte('"'))
+			for j in 0..field.Len() {
+				let c = field[j]
+				if c == byte('"') {
+					b = b.AppendString("\"\"")
+				} else {
+					b = b.Append(c)
+				}
+			}
+			b = b.Append(byte('"'))
+		}
+		b = b.Append(byte('\n'))
+	}
+	b.Text()
+}
+
+// delimDrawn is a valid delimiter drawn from pick: any ASCII byte except
+// NUL, the quote, CR and LF, with every other draw mapped to a tab.
+func delimDrawn(pick int) byte {
+	let i = ((pick % 128) + 128) % 128
+	let d = byte(i)
+	if delimValid(d) {
+		return d
+	}
+	byte('\t')
+}
+
+// delimRows is rows with every record at least two fields (or a lone
+// empty field when pick chooses), a field holding delim and a quote, and
+// the row's other fields drawn from the rows, delimiter and quotes in
+// them included.
+func delimRows(rows [][]string, delim byte, pick int) [][]string {
+	if ((pick%5)+5)%5 == 0 {
+		return [][]string{[]string{""}}
+	}
+	let one = strings.FromByte(delim)
+	let kept = sample(rows)
+	if kept.Len() == 0 {
+		return [][]string{[]string{one, "\"q\""}}
+	}
+	let width = if kept[0].Len() < 2 { 2 } else { kept[0].Len() }
+	let mut out = [][]string{}
+	let mut row = 0
+	for fields in kept {
+		let mut next = []string{}
+		for i in 0..width {
+			let f = if i < fields.Len() { fields[i] } else { "" }
+			if i == 0 {
+				next = next.Append(f)
+			} else if i == 1 {
+				next = next.Append(f + one + "\"")
+			} else if ((row+i)%2+2)%2 == 0 {
+				next = next.Append(f)
+			} else {
+				next = next.Append("\"" + f + one)
+			}
+		}
+		out = out.Append(next)
+		row = row + 1
+	}
+	out
+}
+
+// FormatWithReadsBackUnderItsDelimiter: rows of any fields, including
+// the delimiter and quotes inside them, formatted with a drawn valid
+// delimiter read back as the same rows under that delimiter. A row of
+// one empty field reads back too.
+law FormatWithReadsBackUnderItsDelimiter(rows [][]string, pick int) {
+	let delim = delimDrawn(pick)
+	let kept = delimRows(rows, delim, pick)
+	let text = FormatWith(kept, delim) catch {
+	case BadDelimiter:
+		return false
+	}
+	let back = ReadAllWith(text, delim) catch {
+	case ParseError:
+		return false
+	case BadDelimiter:
+		return false
+	}
+	same(back, kept)
+}
+
+// delimCommaAgrees: ReadAllWith(t, ',') gives ReadAll(t)'s rows, or
+// fails with ReadAll's ParseError.
+func delimCommaAgrees(t string) bool {
+	let mut withFailed = false
+	let mut withErr = ParseError{Line: 0, Column: 0, Reason: "", Message: ""}
+	let withRows = ReadAllWith(t, byte(',')) catch {
+	case ParseError as e:
+		withFailed = true
+		withErr = e
+		[][]string{}
+	case BadDelimiter:
+		return false
+	}
+	let mut baseFailed = false
+	let mut baseErr = ParseError{Line: 0, Column: 0, Reason: "", Message: ""}
+	let baseRows = ReadAll(t) catch {
+	case ParseError as e:
+		baseFailed = true
+		baseErr = e
+		[][]string{}
+	}
+	withFailed == baseFailed && (if baseFailed { withErr == baseErr } else { same(withRows, baseRows) })
+}
+
+// CommaDelimiterIsReadAll: ReadAllWith(t, ',') gives ReadAll(t)'s rows,
+// or fails with ReadAll's ParseError, for a text drawn from text, and
+// for that text with a bare quote after it.
+law CommaDelimiterIsReadAll(text string) {
+	let t = Format(sample([][]string{[]string{text, text}, []string{text}}))
+	delimCommaAgrees(t) && delimCommaAgrees(t+"x\"y\n")
+}
+
+// BadDelimiterIsRefused: NUL, the quote, CR, LF and every non-ASCII byte
+// are BadDelimiter for ReadAllWith and FormatWith, and every other byte
+// is accepted.
+law BadDelimiterIsRefused() {
+	let rows = [][]string{[]string{"a", "b"}}
+	for i in 0..256 {
+		let d = byte(i)
+		let ok = i > 0 && i < 128 && d != byte('"') && d != byte('\r') && d != byte('\n')
+		let mut readBad = false
+		let _ = ReadAllWith("a,b\n", d) catch {
+		case BadDelimiter:
+			readBad = true
+			[][]string{}
+		case ParseError:
+			return false
+		}
+		if readBad == ok {
+			return false
+		}
+		let mut formatBad = false
+		let _ = FormatWith(rows, d) catch {
+		case BadDelimiter:
+			formatBad = true
+			""
+		}
+		if formatBad == ok {
+			return false
+		}
+	}
+	true
+}
