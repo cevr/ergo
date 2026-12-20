@@ -148,7 +148,7 @@ func licencefuncsCall(prog mut Program, vm mut VM, code uint32, args []Val, file
 		} else if x%int64(2) != int64(0) {
 			setVMFault(vm, CtlDefect, "odd \(x)", file, node)
 		} else {
-			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, ((xb >> uint64(1)) | (xb & u64SignBit))))
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, ((xb>>uint64(1))|(xb&u64SignBit))))
 		}
 		return
 	}
@@ -166,7 +166,7 @@ func licencefuncsCall(prog mut Program, vm mut VM, code uint32, args []Val, file
 		} else if x%int64(2) != int64(0) {
 			setVMFault(vm, CtlDefect, "odd \(x)", file, node)
 		} else {
-			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, ab+((xb >> uint64(1)) | (xb & u64SignBit))))
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, ab+((xb>>uint64(1))|(xb&u64SignBit))))
 		}
 		return
 	}
