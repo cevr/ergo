@@ -1,0 +1,16 @@
+import strings
+
+// ExternMethodNames is the names of the functions that may implement
+// method op of an extern type: method M of an extern type a native.externs
+// row maps to an Ergo type is the package's own function named M or
+// lowerFirst(M) whose first parameter is that type or mut that type
+// (docs/specs/native-backend/std-externs.md, "The rule"; sha256.Hasher's
+// Write is sha256's write(st mut hasher, s string)). The names come in the
+// order a reader prefers them: op itself, then op with its first letter
+// lowered when that differs. Both tiers read the rule here: the native
+// route's nb2/fromcheck ergoMethodOf and the evaluator's
+// execDynamicMethodCall; each tests the first parameter with its own types.
+func ExternMethodNames(op string) []string {
+	let lower = if op.Len() > 0 { strings.ToLower(op[0:1]) + op[1:op.Len()] } else { op }
+	if lower == op { []string{op} } else { []string{op, lower} }
+}

@@ -1,3 +1,4 @@
+import compiler/check/types
 import compiler/driver
 import compiler/syntax
 import dense
@@ -47,6 +48,12 @@ func ObligationFlagHasParams() uint32 {
 // ObligationFlagGeneric marks type-parameterized generic laws.
 func ObligationFlagGeneric() uint32 {
 	uint32(32)
+}
+
+// ObligationFlagClaimed marks a member law of an operation type that
+// mentions Self (discoverClaimedFlag): a generic provider binds it.
+func ObligationFlagClaimed() uint32 {
+	uint32(64)
 }
 
 // SourceFile pairs an Ergo source path with its raw file contents.
@@ -333,12 +340,393 @@ type rawImplClaim {
 	Provider string,
 	Iface    string,
 	Qual     string,
+	Generic  bool,
+}
+
+// discoverProviderBinds reports whether the implements claim im makes its
+// type a provider of the member law l, as stage 0 binds one: a provider
+// binds a law iff it has no type parameters (lawProvider,
+// internal/stage0/check/laws.go:735) or the law's operation type is
+// claimed, its laws or operations mentioning Self (ConstraintOnly,
+// internal/stage0/check/decl.go:1369), whose laws bind every claim, a
+// generic one included (claimBindings,
+// internal/stage0/check/claimlaws.go:182).
+func discoverProviderBinds(im rawImplClaim, l rawLawItem) bool {
+	!im.Generic || (l.Flags&ObligationFlagClaimed()) != uint32(0)
+}
+
+// discoverCarried reports whether a context claim of ctxs for the
+// operation type subject (of the package qual, "" for the package's own)
+// carries provider's run (ContextCarries): its "for provider" run is then
+// not listed, as stage 0 drops the binding (builtByContext).
+func discoverCarried(files []syntax.Parsed, ctxs []rawContextClaim, qual string, subject string, provider string) bool {
+	for cx in ctxs {
+		if cx.Qual == qual && cx.Iface == subject && ContextCarries(files, provider, cx.Entry) {
+			return true
+		}
+	}
+	false
+}
+
+// ContextCarries reports whether a named context's entry of type
+// entryType (ContextEntryType) carries the run of a member law for the
+// provider type provider of the package whose files are files, so that no
+// run "for provider" is listed, as stage 0 decides it
+// (internal/stage0/check/lawcontexts.go:235, builtByContext, over
+// laws.go:850, builtOnlyBy): the entry is a value of provider; provider is
+// a record with a field private to its package; no New<provider> is a
+// constructor a case calls (planConstructor, tests.go:541: one result, no
+// type parameters, no fails or needs row); and some function of the
+// package, of any name, builds one: its one result is provider, with no
+// type parameters and no parameter of type provider. Read from syntax for
+// both tiers: discovery and compiler/nb2/laws (selflawsUnderContexts) call
+// it alike. A New<provider> whose parameters no case draws is a
+// constructor here (stage 0's ungeneratableFrom is a typed fact).
+func ContextCarries(files []syntax.Parsed, provider string, entryType string) bool {
+	if provider == "" || entryType != provider || !discoverHasPrivateField(files, provider) {
+		return false
+	}
+	let mut builder = false
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.FuncDecl as fd:
+				let sh = discoverFuncShapeOf(p, fd)
+				if sh.result != provider || sh.generic {
+					continue
+				}
+				if sh.name == "New"+provider && !sh.failing && !sh.needing {
+					return false
+				}
+				if !slices.Contains(sh.params, provider) {
+					builder = true
+				}
+			case _:
+			}
+		}
+	}
+	builder
+}
+
+// ContextEntryType is the name of the type the context entry value of
+// files[file] builds, read from syntax: a record literal P{…}, a call f(…)
+// of a function the files declare whose one result is written as a type
+// name, and try of either; "" for any other entry (a name, a qualified or
+// method call), whose type only the checker knows.
+func ContextEntryType(files []syntax.Parsed, file int, value dense.ID[syntax.Node]) string {
+	if file < 0 || file >= files.Len() {
+		return ""
+	}
+	let p = files[file]
+	match syntax.ViewOf(p.Tree, syntax.Unparen(p, value)) {
+	case syntax.TryExpr as t:
+		ContextEntryType(files, file, t.X)
+	case syntax.CompositeLit as cl:
+		match dense.Unpack(cl.Type) {
+		case option.Some[dense.ID[syntax.Node]] as ty:
+			syntax.NameText(p, ty.Value)
+		case option.None:
+			""
+		}
+	case syntax.CallExpr as ce:
+		let callee = syntax.NameText(p, syntax.Unparen(p, ce.Fun))
+		if callee == "" {
+			return ""
+		}
+		for q in files {
+			if q.Failed {
+				continue
+			}
+			for dn in syntax.TopDecls(q) {
+				match syntax.ViewOf(q.Tree, dn) {
+				case syntax.FuncDecl as fd:
+					let sh = discoverFuncShapeOf(q, fd)
+					if sh.name == callee && !sh.generic {
+						return sh.result
+					}
+				case _:
+				}
+			}
+		}
+		""
+	case _:
+		""
+	}
+}
+
+// discoverFuncShape is what ContextCarries reads of a function: its name,
+// its one result type's name ("" for none, several, or one that is not a
+// plain name), whether it has a fails or a needs row or type parameters,
+// and its parameters' type names (written as they are, "mut " and "own "
+// aside).
+type discoverFuncShape {
+	name    string,
+	result  string,
+	failing bool,
+	needing bool,
+	generic bool,
+	params  []string,
+}
+
+func discoverFuncShapeOf(p syntax.Parsed, fd syntax.FuncDecl) discoverFuncShape {
+	let mut sh = discoverFuncShape{name: syntax.NameText(p, fd.Name), result: "", failing: false, needing: false, generic: dense.Unpack(fd.TypeParams) != option.None || dense.Unpack(fd.Recv) != option.None, params: []string{}}
+	for t in syntax.ParamTypeNodes(p, fd.Type) {
+		let text = syntax.SourceOf(p)[syntax.NodePos(p, t):syntax.NodeEnd(p, t)]
+		sh.params = sh.params.Append(strings.TrimPrefix(strings.TrimPrefix(text, "mut "), "own "))
+	}
+	match syntax.ViewOf(p.Tree, fd.Type) {
+	case syntax.FuncType as ft:
+		sh.needing = dense.Unpack(ft.Needs) != option.None
+		sh.generic = sh.generic || dense.Unpack(ft.TypeParams) != option.None
+		match dense.Unpack(ft.Results) {
+		case option.Some[dense.ID[syntax.Node]] as rs:
+			let mut types = []dense.ID[syntax.Node]{}
+			match syntax.ViewOf(p.Tree, rs.Value) {
+			case syntax.FieldList as fl:
+				for i in 0..syntax.Len(fl.List) {
+					match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+					case syntax.Field as f:
+						match dense.Unpack(f.Type) {
+						case option.Some[dense.ID[syntax.Node]] as ty:
+							types = types.Append(ty.Value)
+						case option.None:
+						}
+					case _:
+					}
+				}
+			case _:
+				types = types.Append(rs.Value)
+			}
+			let mut kept = []dense.ID[syntax.Node]{}
+			for ty in types {
+				match syntax.ViewOf(p.Tree, ty) {
+				case syntax.ErrorRow:
+					sh.failing = true
+				case _:
+					kept = kept.Append(ty)
+				}
+			}
+			if kept.Len() == 1 {
+				sh.result = syntax.NameText(p, syntax.Unparen(p, kept[0]))
+			}
+		case option.None:
+		}
+	case _:
+	}
+	sh
+}
+
+// discoverHasPrivateField reports whether the files declare the record
+// type name, with no type parameters, holding a field whose name starts
+// with a lower-case letter or an underscore.
+func discoverHasPrivateField(files []syntax.Parsed, name string) bool {
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.TypeDecl as td:
+				if syntax.NameText(p, td.Name) != name || dense.Unpack(td.TypeParams) != option.None {
+					continue
+				}
+				let spec = match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as s:
+					s.Value
+				case option.None:
+					return false
+				}
+				let fields = match syntax.ViewOf(p.Tree, spec) {
+				case syntax.StructType as stt:
+					stt.Fields
+				case _:
+					return false
+				}
+				match syntax.ViewOf(p.Tree, fields) {
+				case syntax.FieldList as fl:
+					for i in 0..syntax.Len(fl.List) {
+						match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+						case syntax.Field as f:
+							for k in 0..syntax.Len(f.Names) {
+								let n = syntax.NameText(p, syntax.Item(p.Tree, f.Names, k))
+								if n.Len() > 0 && (n[0] == '_' || (n[0] >= 'a' && n[0] <= 'z')) {
+									return true
+								}
+							}
+						case _:
+						}
+					}
+				case _:
+				}
+				return false
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// ContextCarriesListsAsStageZero: over the cells of stage 0's rule (the
+// Go route's listing of each, run on the cell's package, is quoted in
+// NB2-LAWS-RUN-A-PROVIDER-WHOSE-CONSTRUCTOR-NEEDS-A-CAPABILITY-AS-THE-GO-ROUTE
+// round 2), with the operation type in the package or imported, discovery
+// lists "for P" exactly where the table says:
+//
+//	cell  P's field  functions that return P       context entry   for P
+//	0     private    NewP() needs                  P{…}            no
+//	1     private    NewP() needs                  none            yes (**)
+//	2     private    NewP() fails                  P{…}            no
+//	3     private    NewP[T]()                     P{…}            yes
+//	4     private    NewP()                        P{…}            yes
+//	5     exported   NewP() needs                  P{…}            yes
+//	6     private    mkP() needs                   P{…}            no
+//	7     private    mkP(q P)                      P{…}            yes
+//	8     private    mkP[T]()                      P{…}            yes
+//	9     private    NewP() needs, testP() needs   testP()         no
+//	10    private    NewP() needs, madeP() fails   try madeP()     no
+//	11    private    NewP() needs                  a let's name    yes (*)
+//	12    private    none                          P{…}            yes
+//
+// (*) stage 0 types the entry and lists no "for P"; syntax reads no type
+// from a name, so the run stays listed on both tiers and compiler/nb2/laws
+// refuses it naming the entry (selflawsUnreadEntry).
+// (**) no context carries P: the run stays listed and is refused by name.
+// In std, a module, stage 0 leaves such a binding out of the package's runs
+// by another rule (lawmodule.go: an unfed binding is judged over its
+// module), which this decision does not take.
+//
+// Kills mutant 'testexec-context-carries-whatever-new-needs'.
+law ContextCarriesListsAsStageZero() {
+	for c in 0..13 {
+		for imported in []bool{false, true} {
+			let carried = c == 0 || c == 2 || c == 6 || c == 9 || c == 10
+			if discoverCellListed(c, imported) != (option.Some{Value: !carried}) {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// discoverCellListed is whether discovery lists "for P" in the package of
+// ContextCarriesListsAsStageZero's cell c, its operation type imported or
+// its own; None when the package does not parse.
+func discoverCellListed(c int, imported bool) option.Option[bool] {
+	let field = if c == 5 { "Ok" } else { "ok" }
+	let lit = "P{" + field + ": true}"
+	let mut fns = ""
+	if c == 0 || c == 1 || c == 5 || c == 9 || c == 10 || c == 11 {
+		fns = "func NewP() P needs os.Ambient { " + lit + " }\n\n"
+	} else if c == 2 {
+		fns = "type Bad {}\n\nfunc NewP() P fails Bad { " + lit + " }\n\n"
+	} else if c == 3 {
+		fns = "func NewP[T]() P { " + lit + " }\n\n"
+	} else if c == 4 {
+		fns = "func NewP() P { " + lit + " }\n\n"
+	} else if c == 6 {
+		fns = "func mkP() P needs os.Ambient { " + lit + " }\n\n"
+	} else if c == 7 {
+		fns = "func mkP(q P) P { q }\n\n"
+	} else if c == 8 {
+		fns = "func mkP[T]() P { " + lit + " }\n\n"
+	}
+	let key = if imported { "dep.Ops" } else { "Ops" }
+	let mut ctx = "let onP = context { " + key + ": " + lit + " }\n"
+	if c == 1 {
+		ctx = ""
+	} else if c == 9 {
+		ctx = "func testP() P needs os.TestAmbient { " + lit + " }\n\nlet onP = context needs os.TestAmbient { " + key + ": testP() }\n"
+	} else if c == 10 {
+		ctx = "type Gone {}\n\nfunc madeP() P fails Gone { " + lit + " }\n\nlet onP = context fails Gone { " + key + ": try madeP() }\n"
+	} else if c == 11 {
+		ctx = "let made = " + lit + "\n\nlet onP = context { " + key + ": made }\n"
+	}
+	let opSrc = "type Ops {\n\tPut() bool,\n\n\tlaw Holds() { Put() },\n}\n"
+	let prov = "type P { " + field + " bool } implements " + key + "\n\nfunc Put(p P) bool { true }\n\n" + fns + ctx
+	let (pkgs, title) = if imported {
+		(
+			[]SourcePackage{
+				SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: opSrc}}},
+				SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: "import app/dep\nimport os\n\n" + prov}}},
+			},
+			"law dep.Ops.Holds for P",
+		)
+	} else {
+		(
+			[]SourcePackage{
+				SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: "type Unused {}\n"}}},
+				SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: "import os\n\n" + opSrc + "\n" + prov}}},
+			},
+			"law Ops.Holds for P",
+		)
+	}
+	let st = DiscoverObligations(pkgs) catch {
+	case ParseFailure:
+		return option.None
+	}
+	let mut labels = []string{}
+	for id in PackageObligationIDs(st, uint32(1)) {
+		labels = labels.Append(LabelAt(st, id))
+	}
+	option.Some{Value: slices.Contains(labels, title)}
+}
+
+// discoverClaimedFlag is ObligationFlagClaimed for the member laws of the
+// operation type iface when it mentions Self, by the checker's count
+// (types.SelfSites), else 0.
+func discoverClaimedFlag(p syntax.Parsed, iface dense.ID[syntax.Node]) uint32 {
+	if types.SelfSites(p, iface) != 0 { ObligationFlagClaimed() } else { uint32(0) }
+}
+
+// GenericProvidersBindOnlyClaimedLaws: discovery lists a member law for a
+// provider, local or imported, exactly when the provider has no type
+// parameters or the operation type mentions Self, in a law or in an
+// operation (stage 0's lawProvider and claimBindings).
+// Mutants: testexec-generic-providers-always-bind,
+// testexec-generic-providers-never-bind.
+law GenericProvidersBindOnlyClaimedLaws(generic bool, selfLaw bool, selfOp bool, imported bool) {
+	let op = if selfOp { "\tSame(o Self) bool,\n" } else { "\tGet() int,\n" }
+	let lawSrc = if selfLaw { "\tlaw L(x Self) { true },\n" } else { "\tlaw L() { true },\n" }
+	let opSrc = "type Op {\n" + op + "\n" + lawSrc + "}\n"
+	let prov = if generic { "type P[T] {}" } else { "type P {}" }
+	let (pkgs, title) = if imported {
+		(
+			[]SourcePackage{
+				SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: opSrc}}},
+				SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: "import app/dep\n\n" + prov + " implements dep.Op\n"}}},
+			},
+			"law dep.Op.L for P",
+		)
+	} else {
+		(
+			[]SourcePackage{
+				SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: "type Unused {}\n"}}},
+				SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: opSrc + "\n" + prov + " implements Op\n"}}},
+			},
+			"law Op.L for P",
+		)
+	}
+	let st = DiscoverObligations(pkgs) catch {
+	case ParseFailure:
+		return false
+	}
+	let mut labels = []string{}
+	for id in PackageObligationIDs(st, uint32(1)) {
+		labels = labels.Append(LabelAt(st, id))
+	}
+	slices.Contains(labels, title) == (!generic || selfLaw || selfOp)
 }
 
 type rawContextClaim {
 	Harness string,
 	Iface   string,
 	Qual    string,
+	// Entry is the type the claim's entry builds as ContextEntryType reads
+	// it, "" when it reads none.
+	Entry string,
 }
 
 func nodeTextName(p syntax.Parsed, id dense.ID[syntax.Node]) string {
@@ -525,6 +913,9 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 	let mut embeds = Map[string, []string]{}
 	let mut impls = []rawImplClaim{}
 	let mut ctxs = []rawContextClaim{}
+	let mut parsedAll = []syntax.Parsed{}
+	let mut ctxValues = []dense.Opt[syntax.Node]{}
+	let mut ctxFiles = []int{}
 
 	for f in sortedFiles {
 		let parsed = syntax.Parse(f.Content)
@@ -593,7 +984,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 					let full = nodeTextName(parsed, syntax.Item(parsed.Tree, td.Implements, k))
 					let capName = strings.AfterLast(full, ".")
 					if capName != "" {
-						impls = impls.Append(rawImplClaim{Provider: tName, Iface: capName, Qual: claimQualifier(imports, full)})
+						impls = impls.Append(rawImplClaim{Provider: tName, Iface: capName, Qual: claimQualifier(imports, full), Generic: dense.Unpack(td.TypeParams) != option.None})
 					}
 				}
 				match dense.Unpack(td.Spec) {
@@ -602,6 +993,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 					case syntax.InterfaceType as iface:
 						ifaces = ifaces.Put(tName, true)
 						embeds = embeds.Put(tName, discoverEmbedsOf(parsed, iface))
+						let claimed = discoverClaimedFlag(parsed, sp.Value)
 						for m in 0..syntax.Len(iface.Members) {
 							match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, iface.Members, m)) {
 							case syntax.LawDecl as ml:
@@ -610,7 +1002,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 								let (flags, pCaps, pNames) = lawFlagsFromDecl(parsed, ml)
 								laws = laws.Append(rawLawItem{
 									Kind:       uint8(2),
-									Flags:      flags,
+									Flags:      flags | claimed,
 									Name:       mName,
 									Title:      tName + "." + mName,
 									Subject:    tName,
@@ -660,7 +1052,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 					let recvs = syntax.ParamTypeNodes(parsed, fd.Type)
 					if !strings.Contains(full, ".") && full != "" && recvs.Len() > 0 {
 						let recv = f.Content[syntax.NodePos(parsed, recvs[0]):syntax.NodeEnd(parsed, recvs[0])]
-						impls = impls.Append(rawImplClaim{Provider: recv, Iface: full, Qual: ""})
+						impls = impls.Append(rawImplClaim{Provider: recv, Iface: full, Qual: "", Generic: false})
 					}
 				case option.None:
 				}
@@ -668,7 +1060,17 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 			}
 		}
 		for cl in ContextClaimsOf(parsed) {
-			ctxs = ctxs.Append(rawContextClaim{Harness: cl.Harness, Iface: cl.Type, Qual: cl.Path})
+			ctxs = ctxs.Append(rawContextClaim{Harness: cl.Harness, Iface: cl.Type, Qual: cl.Path, Entry: ""})
+			ctxValues = ctxValues.Append(cl.Value)
+			ctxFiles = ctxFiles.Append(parsedAll.Len())
+		}
+		parsedAll = parsedAll.Append(parsed)
+	}
+	for i in 0..ctxs.Len() {
+		match dense.Unpack(ctxValues[i]) {
+		case option.Some[dense.ID[syntax.Node]] as v:
+			ctxs[i] = rawContextClaim{..ctxs[i], Entry: ContextEntryType(parsedAll, ctxFiles[i], v.Value)}
+		case option.None:
 		}
 	}
 
@@ -690,7 +1092,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 			let mut matched = false
 			let mut bound = []string{}
 			for im in impls {
-				if im.Qual == "" && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(embeds, im.Iface), l.Subject) {
+				if im.Qual == "" && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(embeds, im.Iface), l.Subject) && discoverProviderBinds(im, l) && !discoverCarried(parsedAll, ctxs, "", l.Subject, im.Provider) {
 					matched = true
 					bound = bound.Append(im.Provider)
 					let lbl = "law " + l.Title + " for " + im.Provider
@@ -777,7 +1179,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 			let title = pkgName + "." + l.Title
 			let mut bound = []string{}
 			for im in impls {
-				if im.Qual == dp && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(dEmbeds, im.Iface), l.Subject) {
+				if im.Qual == dp && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(dEmbeds, im.Iface), l.Subject) && discoverProviderBinds(im, l) && !discoverCarried(parsedAll, ctxs, dp, l.Subject, im.Provider) {
 					bound = bound.Append(im.Provider)
 					appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, title, "law "+title+" for "+im.Provider, "law "+title, pkgName+"."+l.Subject, im.Provider, "", l.File, l.Line, l.Col)
 				}
@@ -928,6 +1330,7 @@ func opMemberLaws(pkg SourcePackage) []rawLawItem fails ParseFailure {
 				case option.Some[dense.ID[syntax.Node]] as sp:
 					match syntax.ViewOf(parsed.Tree, sp.Value) {
 					case syntax.InterfaceType as iface:
+						let claimed = discoverClaimedFlag(parsed, sp.Value)
 						for m in 0..syntax.Len(iface.Members) {
 							match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, iface.Members, m)) {
 							case syntax.LawDecl as ml:
@@ -936,7 +1339,7 @@ func opMemberLaws(pkg SourcePackage) []rawLawItem fails ParseFailure {
 								let (flags, pCaps, pNames) = lawFlagsFromDecl(parsed, ml)
 								laws = laws.Append(rawLawItem{
 									Kind:       uint8(2),
-									Flags:      flags,
+									Flags:      flags | claimed,
 									Name:       mName,
 									Title:      tName + "." + mName,
 									Subject:    tName,
