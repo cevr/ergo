@@ -236,6 +236,7 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 			return false
 		} else if n < fb.stopAt {
 			fb.stopAt = n
+			fiberStopWithdraws(m, c)
 			r = endFrame(m, fb, c.fi, c.mark, c.em, defect(stopped))
 		} else {
 			let fi = c.fi
@@ -850,6 +851,60 @@ law TaskStopUnwindsAParkedFiber(k uint8, kind uint8) {
 	r.Kind == RValue && r.V.N == n
 }
 
+// fiberWithdrawProg builds Main: a queue of one holding a; a task
+// that pushes a + 1 into it, which parks in line as the queue is full;
+// Main stops the task, then Polls twice and gives local pick: 10 the
+// first Poll's status, 11 its value, 12 the second Poll's status (0 a
+// value, 1 none).
+func fiberWithdrawProg(a int, pick int) mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.NewFunc("Main", 1, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 1, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		tasksExt("ergo_queue_new", 3, []int{1, 2}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, a, []int{}),
+		tasksExt("ergo_queue_push", 5, []int{3, 4}),
+		tasksIns(mir.OClosure, 6, 1, -1, -1, 0, []int{3}),
+		tasksIns(mir.OConst, 9, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_spawn", 7, []int{6, 9, 9}),
+		tasksExt("ergo_task_stop_join", -1, []int{7}),
+		tasksExt("ergo_queue_poll", 8, []int{3}),
+		tasksExt("ergo_queue_poll", 9, []int{3}),
+		tasksIns(mir.OField, 10, 8, 0, -1, 0, []int{}),
+		tasksIns(mir.OField, 11, 8, 1, -1, 0, []int{}),
+		tasksIns(mir.OField, 12, 9, 0, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, pick, -1, -1, 0, []int{}),
+	}, 0)
+	let pusher = mir.NewFunc("pusher", 1, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 1, -1, -1, -1, a+1, []int{}),
+		tasksExt("ergo_queue_push", 2, []int{0, 1}),
+		tasksIns(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, pusher}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// StoppedPushLeavesTheQueue: a task stopped while its Push waits in line
+// on a full queue takes its value back (fiberStopWithdraws), as Go's
+// interrupted send and ergo_queue.c's stopped pusher do: after the Stop,
+// the first Poll gives the value that was there and the second gives
+// none (std/sync's ReleaseOnInterrupt: a task stopped while it waits for
+// a permit takes none).
+//
+// Kills 'interp-stopped-push-stays-in-line' (the stop leaves the waiting
+// value in line: the second Poll gives a + 1).
+law StoppedPushLeavesTheQueue(a int) {
+	let mut got = []int{}
+	for pick in []int{10, 11, 12} {
+		let mut m = New(fiberWithdrawProg(a, pick), 1000000)
+		let r = Run(&m, []V{IntV(0)})
+		if r.Kind != RValue {
+			return false
+		}
+		got = got.Append(r.V.N)
+	}
+	got[0] == 0 && got[1] == a && got[2] == 1
+}
+
 // fiberStopDrains is whether frame c of a stopped fiber waits before it
 // unwinds: parked in a join (Wait's, ExitOf's or a Stop's) of a task that
 // still runs, it stops that task (fiberStopTask) and drains it, as
@@ -869,6 +924,32 @@ func fiberStopDrains(m mut Machine, c frame) bool {
 		return false
 	}
 	fiberStopTask(m, cell)
+}
+
+// fiberStopWithdraws takes back the waiting Push of frame c of a stopped
+// fiber: parked in line on a full queue (a sender with its ticket), its
+// value leaves the line and the Push is refused, so no later Pop or Poll
+// takes it, as Go's interrupted send leaves the channel and
+// ergo_queue.c's stopped pusher unlinks itself from the queue's waiters.
+func fiberStopWithdraws(m mut Machine, c frame) {
+	if c.k.k != kRetry || c.k.c < 0 || c.pc >= m.P.Funcs[c.fi].Code.Len() {
+		return
+	}
+	let ins = m.P.Funcs[c.fi].Code[c.pc]
+	let t = c.k.c
+	if ins.Op != mir.OExt || ins.S != "ergo_queue_push" || t >= m.sent.Len() || m.sent[t] != sentWaiting {
+		return
+	}
+	m.sent[t] = sentRefused
+	for q in 0..m.senders.Len() {
+		let mut kept = []V{}
+		for s in m.senders[q] {
+			if s.N != t {
+				kept = kept.Append(s)
+			}
+		}
+		m.senders[q] = kept
+	}
 }
 
 // fiberStopsItself is whether a Stop of task handle h on fiber fb stops
