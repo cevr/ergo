@@ -1,0 +1,10 @@
+type E {}
+
+func f(n int) int fails E {
+	if n < 0 {
+		return E
+	}
+	n
+}
+
+let x = try f(1) // want S101 "escapes the initializer of x, whose error row {} does not list it"

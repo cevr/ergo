@@ -1,0 +1,9 @@
+type Clock {
+	Now() int,
+}
+
+func now() int needs Clock {
+	Clock.Now()
+}
+
+let z = now() // want S102 "which is not in the capability row of the initializer of z"

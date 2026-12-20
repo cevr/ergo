@@ -1,0 +1,14 @@
+// A package let's initializer has an empty error row: a failure nothing
+// handles there is S105 (internal/stage0/check checkPkgVar). Ledger row
+// rows-package-let-failure-admitted names this fixture as its killer.
+
+type E {}
+
+func f(n int) int fails E {
+	if n < 0 {
+		return E
+	}
+	n
+}
+
+let x = f(1) // want S105 "the failure {E} of this expression is not handled"
