@@ -484,11 +484,23 @@ func emitIfaceMakeOp[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails No
 		meths = meths.Append(try ifaceMethodThunk(c, srcTy, opTyIdx, fi, opFails))
 	}
 	try EmitIfaceMake[E](c, e, ins.D, ins.A, meths)
+	if ifaceAllMethodRefsStatic(c.P.Funcs[c.fn], ins.Xs) {
+		return
+	}
 	if c.rcMode {
 		for x in ins.Xs {
 			try rcEmitDropAt(c, e, x, c.P.Funcs[c.fn].Locals[x], 0)
 		}
 	}
+}
+
+func ifaceAllMethodRefsStatic(f mir.Func, xs []int) bool {
+	for x in xs {
+		if !callIfaceOnlyFuncRef(f, x) {
+			return false
+		}
+	}
+	true
 }
 
 func tdIntsEqual(a []int, b []int) bool {
