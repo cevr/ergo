@@ -629,40 +629,21 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 		}
 		let a = testexec.EvaluatePackageStates(&evalProg, pkgPath, want, evalSel, pkgPats, effSeed, source, stored, opts.States) catch {
 		case testexec.Undecided as u:
-			let names = secondTierNames(u)
-			if names.Len() == 0 {
+			if secondTierNames(u).Len() == 0 {
 				outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
 				continue
 			}
 			let (nativeProg, nativeRoot) = nativeTestProgram(loaded, pkgPath, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]), stdDir)
-			let ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names), testCmdCacheRoot(environ), effSeed) catch {
-			case backend.Refused as r:
-				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, r.Why))
-				continue
-			}
-			let unreported = secondTierUnreported(names, ran.Output)
-			if unreported.Len() > 0 {
-				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, "it reports no verdict for "+strings.Join(unreported, ", ")))
-				continue
-			}
-			let body = secondTierMerge(u.Decided, ran.Output)
-			let (passed, failed, skipped) = secondTierCounts(body)
-			let stdout = body + secondTierSummary(passed, failed, skipped) + "\n"
-			let stderr = if failed > 0 {
-				"error: " + strconv.Itoa(failed) + " of " + strconv.Itoa(passed+failed) + " tests failed\n"
-			} else {
-				""
-			}
-			let exit = if failed > 0 { 1 } else { 0 }
-			if receiptPath != "" {
-				let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(stdout))
+			let tiered = secondTierPackage(label, tKey, u, host, nativeProg, nativeRoot, nativeExterns(stdDir), testCmdCacheRoot(environ), effSeed)
+			if receiptPath != "" && tiered.ExitCode != 2 {
+				let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(tiered.Stdout))
 				let writeFailed = writeReceipt(receiptPath, text)
 				if writeFailed != "" {
 					emitTestError(opts.Json, 2, writeFailed)
 					return 2
 				}
 			}
-			outcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, stdout, stderr, exit, int64(0)))
+			outcomes = outcomes.Append(tiered)
 			continue
 		}
 		if opts.Reach {
@@ -708,17 +689,18 @@ type testCmdEmitError { Message string }
 // testCmdSecondTier is the second tier's run of the obligations the
 // evaluator left: the direct backend's judge with laws.NativeRunner, or, on
 // the host route, the same judge whose laws ask host for the host
-// operations their cases reach (laws.JudgeOnHost), printed as the backend
-// prints. A law the interpreter refuses for its step budget is judged next
-// by its native run (testCmdPastTheBudget).
-func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root string, externs string, filter string, cacheRoot string, seed uint64) backend.Tested fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
+// operations their cases reach (laws.JudgeOnHost). It selects the obligations
+// by names, each matched as a whole string (laws.JudgeNames), never by one -k
+// pattern, which the pattern's size can refuse. A law the interpreter refuses
+// for its step budget is judged next by its native run (testCmdPastTheBudget).
+func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root string, externs string, names []string, cacheRoot string, seed uint64) []backend.TestCase fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
 	let cases = match host {
 	case option.Some as h:
-		try laws.JudgeOnHost(h.Value, prog, root, externs, filter)
+		try laws.JudgeOnHost(h.Value, prog, root, externs, names)
 	case option.None:
-		try laws.Judge(laws.NativeRunner, prog, root, externs, filter)
+		try laws.JudgeNames(prog, root, externs, names)
 	}
-	try testCmdCasesOutput(testCmdPastTheBudget(cases, host, prog, root, externs, cacheRoot, seed), filter)
+	testCmdPastTheBudget(cases, host, prog, root, externs, cacheRoot, seed)
 }
 
 // testCmdPastTheBudget is cases whose laws the interpreter refused for its
@@ -749,7 +731,7 @@ func testCmdPastTheBudget(cases []backend.TestCase, host option.Option[laws.LawH
 		return cases
 	}
 	let runner = laws.NativeImageRunner{NativeDir: dir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host}
-	let native = laws.JudgeNative(runner, prog, root, externs, secondTierFilter(spent)) catch {
+	let native = laws.JudgeNative(runner, prog, root, externs, spent) catch {
 	case backend.Refused:
 		testCmdRemoveWork(dir, false)
 		return cases
@@ -769,27 +751,20 @@ func testCmdPastTheBudget(cases []backend.TestCase, host option.Option[laws.LawH
 }
 
 // testCmdCasesOutput prints a package's judged cases as backend.Direct.Test
-// does: filter keeps names matching the -k pattern, each case prints its ok,
-// FAIL, REFUSED or DISAGREE line, and the PASS or FAIL summary follows. A
+// does: each case prints its ok, FAIL, REFUSED or DISAGREE line, and the
+// PASS or FAIL summary follows. A
 // refused case with no failed case is itself a refusal. It mirrors the direct
 // backend's printer because its TestRunner interface carries a law over
 // implementer values, which a precomputed-case wrapper cannot satisfy, and
 // the native judge needs ambient fs and exec rows that the interface's Judge
 // signature has no row for.
-func testCmdCasesOutput(cases []backend.TestCase, filter string) backend.Tested fails backend.Refused {
-	let keep = testplan.CompileRegex("-k", filter) catch {
-	case testplan.PatternError as e:
-		return backend.Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
-	}
+func testCmdCasesOutput(cases []backend.TestCase) backend.Tested fails backend.Refused {
 	let mut lines = []string{}
 	let mut total = 0
 	let mut passed = 0
 	let mut failed = 0
 	let mut refused = 0
 	for c in cases {
-		if filter != "" && !testplan.MatchRegex(keep, c.Name) && !testplan.MatchRegex(keep, c.Label) {
-			continue
-		}
 		total = total + 1
 		match c.Outcome {
 		case backend.CasePass as p:
@@ -884,13 +859,12 @@ func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkg
 	}
 	let externs = nativeExterns(stdDir)
 	let runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host}
-	let filter = if want.Len() == 0 { "" } else { secondTierFilter(want) }
-	let cases = laws.JudgeNative(runner, loaded, pkgPath, externs, filter) catch {
+	let cases = laws.JudgeNative(runner, loaded, pkgPath, externs, want) catch {
 	case backend.Refused as r:
 		testCmdRemoveWork(imageDir, opts.Work)
 		return testCmdImageRefused(label, timingKey, r.Why)
 	}
-	let ran = testCmdCasesOutput(cases, filter) catch {
+	let ran = testCmdCasesOutput(cases) catch {
 	case backend.Refused as r:
 		testCmdRemoveWork(imageDir, opts.Work)
 		return testCmdImageRefused(label, timingKey, r.Why)
@@ -1256,141 +1230,6 @@ func storedCasesFor(m Map[string, []eval.StoredCase], w string) []eval.StoredCas
 		list
 	case option.None:
 		[]eval.StoredCase{}
-	}
-}
-
-// secondTierNames is the verdict line names of the obligations u leaves
-// undecided: u.Name and the name before ": " in each of u.Others.
-func secondTierNames(u testexec.Undecided) []string {
-	let mut out = []string{}
-	if u.Name != "" {
-		out = out.Append(u.Name)
-	}
-	for o in u.Others {
-		match strings.Cut(o, ": ") {
-		case option.Some[strings.Halves] as h:
-			if h.Value.Before != "" {
-				out = out.Append(h.Value.Before)
-			}
-		case option.None:
-			out = out.Append(o)
-		}
-	}
-	out
-}
-
-// secondTierFilter is the -k pattern that selects exactly names.
-func secondTierFilter(names []string) string {
-	let mut parts = []string{}
-	for n in names {
-		parts = parts.Append(secondTierEscape(n))
-	}
-	"^(?:" + strings.Join(parts, "|") + ")$"
-}
-
-// secondTierEscape escapes the regular-expression metacharacters of s.
-func secondTierEscape(s string) string {
-	let special = "\\\\.+*?()|[]{}^$"
-	let mut b = strings.NewBuilder()
-	for i in 0..s.Len() {
-		let c = s[i : i+1]
-		if strings.Contains(special, c) {
-			b.WriteString("\\")
-		}
-		b.WriteString(c)
-	}
-	b.String()
-}
-
-// secondTierMerge is the evaluated decided lines followed by the runner's
-// verdict lines, without the runner's own summary line.
-func secondTierMerge(decided string, runnerOut string) string {
-	let trimmed = strings.TrimSuffix(runnerOut, "\n")
-	let lines = strings.Split(trimmed, "\n")
-	let last = if lines.Len() > 0 { lines[lines.Len()-1] } else { "" }
-	let hasSummary = strings.HasPrefix(last, "PASS (") || strings.HasPrefix(last, "FAIL (")
-	let n = if hasSummary { lines.Len() - 1 } else { lines.Len() }
-	let mut out = decided
-	for i in 0..n {
-		out = out + lines[i] + "\n"
-	}
-	out
-}
-
-// secondTierUnreported is each of names the nb2 runner's output out has no
-// verdict line for: an obligation it was given and did not run is refused by
-// name, never dropped from the count (a provider of std's cmp.Order whose
-// law the runner does not reach is not a pass).
-func secondTierUnreported(names []string, out string) []string {
-	let lines = strings.Split(out, "\n")
-	let mut missing = []string{}
-	for n in names {
-		let mut found = false
-		for line in lines {
-			for prefix in []string{"ok ", "FAIL ", "DISAGREE ", "REFUSED ", "skip "} {
-				if strings.HasPrefix(line, prefix+n) {
-					let rest = line[prefix.Len()+n.Len() : line.Len()]
-					if rest == "" || strings.HasPrefix(rest, " ") || strings.HasPrefix(rest, ":") {
-						found = true
-					}
-				}
-			}
-		}
-		if !found {
-			missing = missing.Append(n)
-		}
-	}
-	missing
-}
-
-// secondTierCounts counts the passed, failed (including refused or
-// disagreeing) and skipped verdict lines of body.
-func secondTierCounts(body string) (int, int, int) {
-	let mut passed = 0
-	let mut failed = 0
-	let mut skipped = 0
-	for line in strings.Split(body, "\n") {
-		if strings.HasPrefix(line, "ok ") {
-			passed = passed + 1
-		} else if strings.HasPrefix(line, "FAIL ") || strings.HasPrefix(line, "DISAGREE ") || strings.HasPrefix(line, "REFUSED ") {
-			failed = failed + 1
-		} else if strings.HasPrefix(line, "skip law ") {
-			skipped = skipped + 1
-		}
-	}
-	(passed, failed, skipped)
-}
-
-// secondTierSummary is the run's PASS or FAIL summary line.
-func secondTierSummary(passed int, failed int, skipped int) string {
-	let total = passed + failed
-	let skipSuffix = if skipped > 0 { ", " + strconv.Itoa(skipped) + " skipped" } else { "" }
-	if failed > 0 {
-		"FAIL (" + strconv.Itoa(failed) + " of " + strconv.Itoa(total) + " tests" + skipSuffix + ")"
-	} else {
-		"PASS (" + strconv.Itoa(total) + " tests" + skipSuffix + ")"
-	}
-}
-
-// secondTierRefusedOutcome is the refusal of a package the evaluator left
-// undecided and the nb2 runner refused too, with the runner's reason.
-func secondTierRefusedOutcome(label string, timingKey string, u testexec.Undecided, why string) testexec.PackageOutcome {
-	let what = if u.Name != "" { u.Name + ": " } else { "" }
-	let mut more = ""
-	for o in u.Others {
-		more = more + "ergo test: " + label + ": refused: " + o + "\n"
-	}
-	testexec.PackageOutcome{
-		Label:      label,
-		TimingKey:  timingKey,
-		Passed:     0,
-		Failed:     0,
-		Skipped:    0,
-		ExitCode:   2,
-		DurationMs: int64(0),
-		Replays:    []string{},
-		Stdout:     u.Decided,
-		Stderr:     "ergo test: " + label + ": refused: " + what + u.Reason + "; the nb2 runner also refused: " + why + "\n" + more,
 	}
 }
 
