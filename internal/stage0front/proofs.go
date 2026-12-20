@@ -132,15 +132,38 @@ func (a Analysis) ProofPlan(admitted string) ([]Obligation, string) {
 	for _, t := range lower.RunTargets(pkg) {
 		out = append(out, Obligation{Kind: "law", Label: t.Label, Line: t.Label, Native: t.Law.Title(pkg), Proof: t.Proof(memo, pkg, foreign)})
 	}
-	if len(out) != len(plan.Names) {
-		return nil, "its obligations are not its run's lines"
+	return proofsPairLines(out, plan.Names)
+}
+
+// proofsPairLines is out in the order of names, the run's verdict lines,
+// each obligation paired with its line by name (the names are unique: a
+// plain plan has no two runs of one label). RunTargets lists the law runs
+// in the checker's order and the runner prints them in canonical order,
+// so the two orders differ while every obligation runs; only a name on
+// one side and not the other refuses the split, and the reason names it.
+func proofsPairLines(out []Obligation, names []string) ([]Obligation, string) {
+	byLine := make(map[string]Obligation, len(out))
+	for _, o := range out {
+		byLine[o.Line] = o
 	}
-	for i, o := range out {
-		if o.Line != plan.Names[i] {
-			return nil, "its obligations are not its run's lines"
+	paired := make([]Obligation, 0, len(names))
+	for _, name := range names {
+		o, ok := byLine[name]
+		if !ok {
+			return nil, "its run prints " + strconv.Quote(name) + ", which no obligation names"
+		}
+		delete(byLine, name)
+		paired = append(paired, o)
+	}
+	for _, o := range out {
+		if _, ok := byLine[o.Line]; ok {
+			return nil, "its obligation " + strconv.Quote(o.Line) + " is no line of its run"
 		}
 	}
-	return out, ""
+	if len(paired) != len(out) {
+		return nil, "two of its obligations name one line"
+	}
+	return paired, ""
 }
 
 // Proof is a stored pass: the inputs it was kept at and the verdict line
