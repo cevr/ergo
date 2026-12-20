@@ -5,6 +5,6 @@ func read() int fails Transport { return Transport{Code: 1} }
 func bad() int defects {
 	read() catch {
 	case Transport as e:
-		die Lost{Code: e.Code}
+		die Lost{Code: e.Code} // want S108 "cannot escalate a typed failure into a defect"
 	}
 }

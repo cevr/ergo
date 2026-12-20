@@ -17,16 +17,16 @@ func Use(_ RB) {}
 
 type Box { r RB, n int }
 
-func Take(x own Box) {}
+func Take(x own Box) {} // want S102 S102 "is not in the capability row of function Take"
 
 func Update() {
-	let b = Box{r: RB{id: 1}, n: 1}
-	let c = Box{..b, r: RB{id: 2}}
+	let b = Box{r: RB{id: 1}, n: 1} // want S102 S102 "is not in the capability row of function Update"
+	let c = Box{..b, r: RB{id: 2}}  // want S102 S102 S102 S102 "is not in the capability row of function Update"
 	Take(c)
 }
 
 func Built() {
-	with context { C: RB{id: 3} } { C.Use() }
+	with context { C: RB{id: 3} } { C.Use() } // want S102 S102 "is not in the capability row of function Built"
 }
 
 type Bad { Text string }
@@ -40,5 +40,5 @@ func Wire(l Lv) string needs B { l.name }
 func roundTrip[T wire](v T) T needs wired[T] { v }
 
 func Trip() Lv {
-	roundTrip(Lv{name: "x"})
+	roundTrip(Lv{name: "x"}) // want S102 "is not in the capability row of function Trip"
 }

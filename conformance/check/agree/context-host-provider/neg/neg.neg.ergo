@@ -3,5 +3,5 @@
 func g() int needs Ambient { 1 }
 
 func Rebind(a Ambient) int {
-	with context { Ambient: a } { g() }
+	with context { Ambient: a } { g() } // want S106 "no context binds Ambient"
 }

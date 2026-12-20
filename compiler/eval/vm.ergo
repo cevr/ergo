@@ -59,6 +59,9 @@ type CatchEntry {
 	HandlerPC  uint32,
 	StackDepth uint32,
 	FrameIdx   uint32,
+	// OwnMark is VM.Owned's length when the catch was entered: a failure
+	// it catches releases the entries after it (release.ergo).
+	OwnMark uint32,
 }
 
 // IterState tracks state for an active for..in loop iterator.
@@ -93,6 +96,7 @@ type VM {
 	FaultNode      uint32,
 	StepsUsed      uint64,
 	BytesUsed      uint64,
+	ArenaMark      uint64,
 	BuiltinsHit    uint64,
 	Budget         Budget,
 	SometimesHit   bool,
@@ -124,6 +128,14 @@ type VM {
 	CtxFrameHead   []uint32,
 	CtxFrameSerial []uint32,
 	CtxSerial      uint32,
+	// Owned is the owned bindings of the live frames, oldest first
+	// (release.ergo).
+	Owned []releaseEntry,
+	// TaskCells holds the task.Task and tasks.Set handles (natives_tasks).
+	TaskCells []nativesTasksCell,
+	// TaskExits holds the scope.OnExit actions of the live frames, the
+	// innermost frame's last (natives_tasks).
+	TaskExits []nativesTasksExit,
 }
 
 // vmCtxEntry is one binding of a `with` block: the operation type, the
@@ -164,6 +176,7 @@ func NewVM(prog Program, budget Budget) VM {
 		FaultNode:      uint32(0),
 		StepsUsed:      uint64(0),
 		BytesUsed:      uint64(0),
+		ArenaMark:      ArenaBytes(prog.Arena),
 		BuiltinsHit:    uint64(0),
 		Budget:         budget,
 		SometimesHit:   false,
@@ -188,6 +201,9 @@ func NewVM(prog Program, budget Budget) VM {
 		CtxFrameHead:   []uint32{},
 		CtxFrameSerial: []uint32{},
 		CtxSerial:      uint32(0),
+		Owned:          []releaseEntry{},
+		TaskCells:      []nativesTasksCell{},
+		TaskExits:      []nativesTasksExit{},
 	}
 }
 
@@ -203,6 +219,11 @@ func chargeSteps(vm mut VM, cost uint64, file uint32, node uint32) bool {
 	true
 }
 
+// chargeAllocBytes spends bytes of the byte budget; past it the run ends
+// incomplete, as stage 0's allocate ends it (internal/stage0/eval
+// interp.go), never by the kernel. runVMLoop charges the arena's growth
+// after each instruction (ArenaBytes, past VM.ArenaMark), so every allocation pays, a native's
+// and an extern's too.
 func chargeAllocBytes(vm mut VM, bytes uint64, file uint32, node uint32) bool {
 	if vm.Budget.Bytes > uint64(0) && vm.BytesUsed+bytes > vm.Budget.Bytes {
 		vm.Ctl = CtlIncomplete
@@ -213,6 +234,25 @@ func chargeAllocBytes(vm mut VM, bytes uint64, file uint32, node uint32) bool {
 	}
 	vm.BytesUsed = vm.BytesUsed + bytes
 	true
+}
+
+// ARunPastItsByteBudgetEndsIncomplete: a law that doubles a slice ends
+// incomplete on the byte budget at a small budget, well before its step
+// budget, and what the VM charged is what the arena grew by, within the one
+// allocation that crossed the budget. Mutant: eval-arena-growth-is-not-charged.
+law ARunPastItsByteBudgetEndsIncomplete(k uint8) {
+	let src = "law Doubles() {\n\tlet mut xs = []int{1, 2, 3, 4}\n\tfor _ in 0..40 {\n\t\tlet n = xs.Len()\n\t\tfor i in 0..n {\n\t\t\txs = xs.Append(i)\n\t\t}\n\t}\n\txs.Len() > 0\n}\n"
+	let budget = Budget{..DefaultBudget(), Bytes: uint64(4096) * (uint64(1) + uint64(k%uint8(8)))}
+	let (prog0, fnIdx) = law_runnerLawProgram(src, "Doubles")
+	let mut prog = prog0
+	let cfg = LawRunConfig{..DefaultLawRunConfig(budget, uint64(1)), Budget: budget}
+	let v = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
+	assert v.Status == StatusIncomplete && v.Reason == "memory budget exceeded"
+	let before = ArenaBytes(prog.Arena)
+	let mut vm = NewVM(prog, budget)
+	let _ = ExecuteFunction(&prog, &vm, fnIdx, []Val{})
+	let grown = ArenaBytes(prog.Arena) - before
+	vm.Ctl == CtlIncomplete && vm.BytesUsed <= budget.Bytes && grown >= vm.BytesUsed && grown <= uint64(4)*budget.Bytes
 }
 
 // derefForRead is v, or for a borrow the value it refers to (retained), so a
@@ -348,6 +388,9 @@ func pushFnFrame(prog Program, vm mut VM, fnIdx uint32, args []Val, targs []uint
 }
 
 func popTopFrame(prog mut Program, vm mut VM) {
+	if vm.TaskExits.Len() > 0 && int(vm.TaskExits[vm.TaskExits.Len()-1].Depth) >= vm.Frames.Len() && !nativesTasksRunExits(prog, vm) {
+		return
+	}
 	let fIdx = vm.Frames.Len() - 1
 	let fr = vm.Frames[fIdx]
 	for vm.Stack.Len() > int(fr.StackBase) {
@@ -404,13 +447,30 @@ func runVMLoop(prog mut Program, vm mut VM, stopFrames int) {
 			return
 		}
 		execOneInsn(prog, vm, fIdx, insn)
+		let now = ArenaBytes(prog.Arena)
+		if now > vm.ArenaMark {
+			let grown = now - vm.ArenaMark
+			vm.ArenaMark = now
+			if vm.Ctl != CtlIncomplete && !chargeAllocBytes(vm, grown, insn.File, insn.Node) {
+				return
+			}
+		}
 	}
 }
 
 func handleVMControl(prog mut Program, vm mut VM, stopFrames int) bool {
 	if vm.Ctl == CtlReturn {
+		if releasePending(*vm, vm.Frames.Len()-1) {
+			releaseFrom(prog, vm, vm.Frames.Len()-1, 0, uint32(0), uint32(0))
+			if vm.Ctl != CtlReturn {
+				return false
+			}
+		}
 		let ret = vm.RetVal
 		popTopFrame(prog, vm)
+		if vm.Ctl != CtlReturn {
+			return false
+		}
 		vm.Ctl = CtlNone
 		if vm.Frames.Len() > stopFrames {
 			pushVMVal(vm, ret)
@@ -431,10 +491,22 @@ func handleVMControl(prog mut Program, vm mut VM, stopFrames int) bool {
 			for vm.Stack.Len() > int(ce.StackDepth) {
 				ReleaseVal(&prog.Arena, popVMVal(vm))
 			}
+			if releasePending(*vm, fIdx) {
+				releaseFrom(prog, vm, fIdx, int(ce.OwnMark), uint32(0), uint32(0))
+				if vm.Ctl != CtlFail {
+					return false
+				}
+			}
 			vm.vmCtxUnwind(uint32(cTop))
 			vm.Frames[fIdx].PC = ce.HandlerPC
 			vm.Ctl = CtlNone
 			return true
+		}
+		if releasePending(*vm, fIdx) {
+			releaseFrom(prog, vm, fIdx, 0, uint32(0), uint32(0))
+			if vm.Ctl != CtlFail {
+				return false
+			}
 		}
 		popTopFrame(prog, vm)
 		if vm.Frames.Len() == 0 {
@@ -444,12 +516,21 @@ func handleVMControl(prog mut Program, vm mut VM, stopFrames int) bool {
 		}
 		return true
 	}
+	if vm.Ctl == CtlEscape && releasePending(*vm, vm.Frames.Len()-1) {
+		releaseFrom(prog, vm, vm.Frames.Len()-1, 0, uint32(0), uint32(0))
+		if vm.Ctl != CtlEscape {
+			return false
+		}
+	}
 	if vm.Ctl == CtlEscape {
 		let fr = vm.Frames[vm.Frames.Len()-1]
 		popTopFrame(prog, vm)
 		if vm.Frames.Len() == 0 {
 			let fm = prog.Fns[int(fr.FnIdx)]
 			setVMFault(vm, CtlFail, "a failure escaped: "+DescribeVal(prog.Types, prog.Arena, vm.ErrVal), fm.File, fm.Node)
+			return false
+		}
+		if vm.Ctl != CtlEscape {
 			return false
 		}
 		vm.Ctl = CtlFail
@@ -682,7 +763,6 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		}
 		vm.Stack = vm.Stack[0:base]
 		let out = b.String()
-		let _ = chargeAllocBytes(vm, uint64(out.Len()), insn.File, insn.Node)
 		pushVMVal(vm, AllocStrVal(&prog.Arena, TypeString, out))
 		return
 	}
@@ -1129,11 +1209,11 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	}
 	if op == OpPushCatch {
 		let kind = if insn.Aux != uint8(0) { catchPartial } else { catchTotal }
-		vm.Catches = vm.Catches.Append(CatchEntry{Kind: kind, HandlerPC: insn.A, StackDepth: uint32(vm.Stack.Len()), FrameIdx: uint32(fIdx)})
+		vm.Catches = vm.Catches.Append(CatchEntry{Kind: kind, HandlerPC: insn.A, StackDepth: uint32(vm.Stack.Len()), FrameIdx: uint32(fIdx), OwnMark: uint32(vm.Owned.Len())})
 		return
 	}
 	if op == OpPushTryBarrier {
-		vm.Catches = vm.Catches.Append(CatchEntry{Kind: catchBarrier, HandlerPC: uint32(0), StackDepth: uint32(vm.Stack.Len()), FrameIdx: uint32(fIdx)})
+		vm.Catches = vm.Catches.Append(CatchEntry{Kind: catchBarrier, HandlerPC: uint32(0), StackDepth: uint32(vm.Stack.Len()), FrameIdx: uint32(fIdx), OwnMark: uint32(vm.Owned.Len())})
 		return
 	}
 	if op == OpPopCatch {
@@ -1202,6 +1282,10 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	}
 	if op == OpCtxPush || op == OpCtxPop || op == OpCtxCall {
 		vmCtxExec(prog, vm, insn)
+		return
+	}
+	if op == OpOwn || op == OpDisown || op == OpRelease {
+		releaseExec(prog, vm, fIdx, insn)
 		return
 	}
 	if op == OpCheckEq {
@@ -1795,6 +1879,10 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		nativesTimeTimelineCall(prog, vm, recv, methodName, args, file, node)
 		return
 	}
+	if recv.Tag == TagNativeObj && (recv.Data == NativeObjTestingLine || recv.Data == NativeObjTestingAlarmClock) {
+		nativesTestingLineCall(prog, vm, recv, methodName, args, file, node)
+		return
+	}
 	if recv.Tag == TagNativeObj {
 		let (res, ok) = InvokeNativeObjMethod(prog, &vm.NativeObjs, recv, methodName, args)
 		ReleaseVal(&prog.Arena, recv)
@@ -1820,6 +1908,11 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 	}
 	if recv.Tag == TagQueue || recv.Tag == TagQueueOpen {
 		nativesQueueMethod(prog, vm, recv, methodName, args, file, node)
+		return
+	}
+	if recv.Tag == TagTask || recv.Tag == TagTaskSet {
+		ReleaseVal(&prog.Arena, recv)
+		nativesTasksMethod(prog, vm, recv, methodName, args, file, node)
 		return
 	}
 	if recv.Tag == TagOperation {
@@ -1885,13 +1978,15 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		let base, _ = strings.CutOrAll(prog.Types.Name[int(recv.Type)], "[")
 		match prog.FnByKey.Get("\(rPkg):\(base).\(methodName)") {
 		case option.Some{Value: fnIdx}:
-			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, resolveTypeArgsForFrame(prog, *vm, targRunIdx), uint32(0), false, file, node)
+			let targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
+			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, targs, uint32(0), false, file, node)
 			return
 		case option.None:
 		}
 		match prog.FnByKey.Get("\(rPkg):\(methodName)") {
 		case option.Some{Value: fnIdx}:
-			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, resolveTypeArgsForFrame(prog, *vm, targRunIdx), uint32(0), false, file, node)
+			let targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
+			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, targs, uint32(0), false, file, node)
 			return
 		case option.None:
 		}
@@ -2226,6 +2321,10 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 	}
 	if (id >= NatCbOptionMap && id <= NatCbStrTrimFunc) || id == NatCbCsvScan {
 		execCallbackNative(prog, vm, id, targs, args, file, node)
+		return
+	}
+	if id >= NatTasksTransform && id <= NatTasksRace {
+		nativesTasksExec(prog, vm, id, targs, args, file, node)
 		return
 	}
 	let (res, errVal, defect, extraWork) = InvokePureNativeWithEnv(prog, &vm.NativeObjs, vm.InFold, id, targs, args)

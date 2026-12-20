@@ -55,7 +55,7 @@ func invalidate() {
 	let mut e = Entry{n: 10}
 	with context { Cell: &e } {
 		e.WithMutR(func(v mut int) needs Cell {
-			Cell.Set(23)
+			Cell.Set(23) // want S108 "e is borrowed by this call, so the callback cannot also access Cell.Set"
 			*v = 7
 		})
 	}

@@ -1,0 +1,3 @@
+DEPLOY_REGISTRY=registry.example
+DEPLOY_TOKEN=a
+DEPLOY_TOKEN=b

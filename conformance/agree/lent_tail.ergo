@@ -1,0 +1,13 @@
+// A slice lent to a callee that returns its tail (s[1:]) and then updated in
+// place at an index the tail shares: the tail keeps 2. Main returns
+// r[0]*10 + a[1]: 29.
+func lentTail(s []int) []int {
+	s[1:]
+}
+
+func Main(argc int) int {
+	let mut a = []int{1, 2, 3}
+	let r = lentTail(a)
+	a[1] = 9
+	r[0]*10 + a[1]
+}

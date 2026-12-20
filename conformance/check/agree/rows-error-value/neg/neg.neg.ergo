@@ -4,7 +4,7 @@
 // 1), and a function with no result has no success value to take it.
 type Fault {}
 
-func Identity(v Fault) int { return v }
+func Identity(v Fault) int { return v } // want S101 "whose error row {} does not list it"
 
 let _ = func() fails Fault { return Fault }
 
@@ -12,4 +12,4 @@ type Bang {}
 
 func mark() fails Bang { return Bang }
 
-func f() { return Bang }
+func f() { return Bang } // want S101 "whose error row {} does not list it"

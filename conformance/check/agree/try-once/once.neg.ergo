@@ -8,7 +8,7 @@ func failA() int fails A { A }
 func idt[T](x T) T fails A { x }
 
 // X: a mistyped try is reported once, at the try, not again at its call.
-func X() string fails A { try failA() }
+func X() string fails A { try failA() } // want S108 "cannot use int as string"
 
 // Y: so is a generic call's.
-func Y() string fails A { try idt(1) }
+func Y() string fails A { try idt(1) } // want S108 "cannot use int as string"

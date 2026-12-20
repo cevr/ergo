@@ -1,0 +1,120 @@
+# case	--want at the head	package checks (stage 0, ergo-self) on a copy: same = only markers missing, different = a checker cause	stage 0 sites	ergo-self sites
+alias-loop-neg	fails	same	stage0 [S108@al.neg.ergo:2 ]	ergo-self [S108@al.neg.ergo:2 ]
+bare-generic-neg	fails	same	stage0 [S104@use.neg.ergo:12 S104@use.neg.ergo:12 S104@use.neg.ergo:16 S104@use.neg.ergo:16 S108@use.neg.ergo:8 ]	ergo-self [S104@use.neg.ergo:12 S104@use.neg.ergo:12 S104@use.neg.ergo:16 S104@use.neg.ergo:16 S108@use.neg.ergo:8 ]
+bare-machine	pass	-	-	-
+bare-machine-neg	fails	same	stage0 [S108@use.neg.ergo:5 ]	ergo-self [S108@use.neg.ergo:5 ]
+bare-row-generics	pass	-	-	-
+block-row	fails	same	stage0 [S105@retry.neg.ergo:13 S108@retry.neg.ergo:13 ]	ergo-self [S105@retry.neg.ergo:13 S108@retry.neg.ergo:13 ]
+borrows2-invalidate-aliased-non-borrowing-closure-param	fails	same	stage0 [S108@main.neg.ergo:57 ]	ergo-self [S108@main.neg.ergo:57 ]
+borrows2-invalidate-borrow-alias	fails	same	stage0 [S108@main.neg.ergo:58 ]	ergo-self [S108@main.neg.ergo:58 ]
+borrows2-invalidate-borrow-alias-pattern	fails	same	stage0 [S108@main.neg.ergo:58 ]	ergo-self [S108@main.neg.ergo:58 ]
+borrows2-invalidate-borrow-converted-op-inside	fails	same	stage0 [S108@main.neg.ergo:58 ]	ergo-self [S108@main.neg.ergo:58 ]
+borrows2-invalidate-borrow-converted-op-recv	fails	same	stage0 [S108@main.neg.ergo:58 ]	ergo-self [S108@main.neg.ergo:58 ]
+borrows2-invalidate-callee-provided-cap	fails	same	stage0 [S108@main.neg.ergo:57 ]	ergo-self [S108@main.neg.ergo:57 ]
+borrows2-invalidate-callee-provided-cap-trailing	fails	same	stage0 [S108@main.neg.ergo:57 ]	ergo-self [S108@main.neg.ergo:57 ]
+borrows2-invalidate-direct-call-inline-lit	fails	same	stage0 [S108@main.neg.ergo:57 ]	ergo-self [S108@main.neg.ergo:57 ]
+borrows2-invalidate-direct-call-local-frame	fails	same	stage0 [S108@main.neg.ergo:60 ]	ergo-self [S108@main.neg.ergo:60 ]
+borrows2-invalidate-direct-let-mut	fails	same	stage0 [S108@main.neg.ergo:57 ]	ergo-self [S108@main.neg.ergo:57 ]
+borrows2-invalidate-direct-mut-param	fails	same	stage0 [S108@main.neg.ergo:56 ]	ergo-self [S108@main.neg.ergo:56 ]
+borrows2-invalidate-explicit-amp	fails	same	stage0 [S108@main.neg.ergo:57 ]	ergo-self [S108@main.neg.ergo:57 ]
+borrows2-invalidate-local-frame-arg	fails	same	stage0 [S108@main.neg.ergo:59 ]	ergo-self [S108@main.neg.ergo:59 ]
+borrows2-invalidate-local-frame-called-inside	fails	same	stage0 [S108@main.neg.ergo:59 ]	ergo-self [S108@main.neg.ergo:59 ]
+borrows2-invalidate-nested-closure	fails	same	stage0 [S108@main.neg.ergo:57 ]	ergo-self [S108@main.neg.ergo:57 ]
+borrows2-invalidate-opaque-non-borrowing-closure-param	fails	same	stage0 [S108@main.neg.ergo:56 ]	ergo-self [S108@main.neg.ergo:56 ]
+borrows2-invalidate-outer-frame-non-borrowing-closure-param	fails	same	stage0 [S108@main.neg.ergo:62 ]	ergo-self [S108@main.neg.ergo:62 ]
+borrows2-invalidate-prefix-slice-append	fails	same	stage0 [S108@main.neg.ergo:57 ]	ergo-self [S108@main.neg.ergo:57 ]
+borrows2-invalidate-unguarded-dynamic-index	fails	same	stage0 [S108@main.neg.ergo:57 ]	ergo-self [S108@main.neg.ergo:57 ]
+borrows2-invalidate-with-context-borrow-provider	fails	same	stage0 [S108@main.neg.ergo:58 ]	ergo-self [S108@main.neg.ergo:58 ]
+borrows2-mutalias1	fails	same	stage0 [S108@main.neg.ergo:11 ]	ergo-self [S108@main.neg.ergo:11 ]
+borrows2-valid-arg-evaluated-before-call	pass	-	-	-
+borrows2-valid-borrowing-callback-relay	pass	-	-	-
+borrows2-valid-disjoint-const-indexes	pass	-	-	-
+borrows2-valid-disjoint-fields	pass	-	-	-
+borrows2-valid-disjoint-root	pass	-	-	-
+borrows2-valid-distinct-local-inside-callback	pass	-	-	-
+borrows2-valid-guarded-dynamic-indexes	pass	-	-	-
+borrows2-valid-local-frame-reused-on-disjoint-lender	pass	-	-	-
+borrows2-valid-local-lender-with-param-closure	pass	-	-	-
+borrows2-valid-reentrant-non-borrowing-callback	pass	-	-	-
+capital-binder-neg	fails	same	stage0 [S110@use.neg.ergo:6 ]	ergo-self [S110@use.neg.ergo:6 ]
+case-bar	pass	-	-	-
+case-bar-neg	fails	same	stage0 [S103@use.neg.ergo:8 ]	ergo-self [S103@use.neg.ergo:8 ]
+catch-arm-neg	fails	same	stage0 [S107@ca.neg.ergo:8 ]	ergo-self [S107@ca.neg.ergo:8 ]
+claim-laws	fails	same	stage0 [S108@bare.neg.ergo:4 ]	ergo-self [S108@bare.neg.ergo:4 ]
+claim-lookup	fails	same	stage0 [S104@b.neg.ergo:2 S104@use.neg.ergo:2 S104@use.neg.ergo:5 S108@use.neg.ergo:5 ]	ergo-self [S104@b.neg.ergo:2 S104@use.neg.ergo:2 S104@use.neg.ergo:5 S108@use.neg.ergo:5 ]
+compact-catch	pass	-	-	-
+compact-catch-neg	fails	same	stage0 [S103@use.neg.ergo:16 S108@use.neg.ergo:16 ]	ergo-self [S103@use.neg.ergo:16 S108@use.neg.ergo:16 ]
+const-index	pass	-	-	-
+const-index-neg	fails	same	stage0 [S108@ci.neg.ergo:2 ]	ergo-self [S108@ci.neg.ergo:2 ]
+context-builds-neg	fails	same	stage0 [S101@use.neg.ergo:23 S101@use.neg.ergo:29 S105@use.neg.ergo:16 S108@use.neg.ergo:35 S109@use.neg.ergo:42 ]	ergo-self [S101@use.neg.ergo:23 S101@use.neg.ergo:29 S105@use.neg.ergo:16 S108@use.neg.ergo:35 S109@use.neg.ergo:42 ]
+context-embed-collisions	fails	same	stage0 [S111@neg.neg.ergo:14 S111@neg.neg.ergo:16 ]	ergo-self [S111@neg.neg.ergo:14 S111@neg.neg.ergo:16 ]
+context-entry-keys	fails	same	stage0 [S111@neg.neg.ergo:9 ]	ergo-self [S111@neg.neg.ergo:9 ]
+context-fails-import	pass	-	-	-
+context-host-provider	fails	same	stage0 [S106@neg.neg.ergo:6 ]	ergo-self [S106@neg.neg.ergo:6 ]
+context-needs-neg	fails	same	stage0 [S102@use.neg.ergo:18 S108@use.neg.ergo:15 S108@use.neg.ergo:22 S108@use.neg.ergo:29 ]	ergo-self [S102@use.neg.ergo:18 S108@use.neg.ergo:15 S108@use.neg.ergo:22 S108@use.neg.ergo:29 ]
+conv-literal	pass	-	-	-
+conv-literal-neg	fails	same	stage0 [S108@cl.neg.ergo:4 ]	ergo-self [S108@cl.neg.ergo:4 ]
+defined-assign	pass	-	-	-
+defined-assign-neg	fails	same	stage0 [S108@da.neg.ergo:4 ]	ergo-self [S108@da.neg.ergo:4 ]
+defined-base	pass	-	-	-
+defined-base-neg	fails	same	stage0 [S108@db.neg.ergo:3 S108@db.neg.ergo:4 ]	ergo-self [S108@db.neg.ergo:3 S108@db.neg.ergo:4 ]
+die-borrowed-ref-neg	fails	same	stage0 [S108@d.neg.ergo:3 ]	ergo-self [S108@d.neg.ergo:3 ]
+die-capability-neg	fails	same	stage0 [S108@d.neg.ergo:3 ]	ergo-self [S108@d.neg.ergo:3 ]
+die-catch-direct-neg	fails	same	stage0 [S108@d.neg.ergo:8 ]	ergo-self [S108@d.neg.ergo:8 ]
+die-catch-helper-neg	fails	same	stage0 [S108@d.neg.ergo:9 ]	ergo-self [S108@d.neg.ergo:9 ]
+die-catch-nested-neg	fails	same	stage0 [S108@d.neg.ergo:9 ]	ergo-self [S108@d.neg.ergo:9 ]
+die-closure-neg	fails	same	stage0 [S108@d.neg.ergo:4 ]	ergo-self [S108@d.neg.ergo:4 ]
+die-custom-codec-neg	fails	same	stage0 [S108@d.neg.ergo:6 ]	ergo-self [S108@d.neg.ergo:6 ]
+die-extern-go-neg	fails	same	stage0 [S108@d.neg.ergo:2 ]	ergo-self [S108@d.neg.ergo:2 ]
+die-generic-identity-neg	fails	same	stage0 [S108@d.neg.ergo:9 ]	ergo-self [S108@d.neg.ergo:9 ]
+die-go-any-neg	fails	same	stage0 [S108@d.neg.ergo:3 ]	ergo-self [S108@d.neg.ergo:3 ]
+die-resource-handle-neg	fails	same	stage0 [S108@d.neg.ergo:7 ]	ergo-self [S108@d.neg.ergo:7 ]
+entry-needs-neg	fails	same	stage0 [S109@main.neg.ergo:6 S109@main.neg.ergo:6 ]	ergo-self [S109@main.neg.ergo:6 S109@main.neg.ergo:6 ]
+func-claim	fails	same	stage0 [S106@claim.neg.ergo:14 S106@claim.neg.ergo:3 S106@claim.neg.ergo:3 S106@claim.neg.ergo:4 S106@claim.neg.ergo:4 S106@claim.neg.ergo:4 S106@claim.neg.ergo:5 S106@claim.neg.ergo:5 S108@claim.neg.ergo:3 S108@claim.neg.ergo:3 S108@claim.neg.ergo:4 ]	ergo-self [S106@claim.neg.ergo:14 S106@claim.neg.ergo:3 S106@claim.neg.ergo:3 S106@claim.neg.ergo:4 S106@claim.neg.ergo:4 S106@claim.neg.ergo:4 S106@claim.neg.ergo:5 S106@claim.neg.ergo:5 S108@claim.neg.ergo:3 S108@claim.neg.ergo:3 S108@claim.neg.ergo:4 ]
+go-alias-import	pass	-	-	-
+import-names	fails	same	stage0 [S108@clash.neg.ergo:1 S108@clash.neg.ergo:2 S108@clash.neg.ergo:3 S108@clash.neg.ergo:4 S108@clash.neg.ergo:5 S108@twice.neg.ergo:2 S110@twice.neg.ergo:3 ]	ergo-self [S108@clash.neg.ergo:1 S108@clash.neg.ergo:2 S108@clash.neg.ergo:3 S108@clash.neg.ergo:4 S108@clash.neg.ergo:5 S108@twice.neg.ergo:2 S110@twice.neg.ergo:3 ]
+imported-resource	pass	-	-	-
+include-non-record	pass	-	-	-
+include-non-record-neg	fails	same	stage0 [S108@ir.neg.ergo:5 ]	ergo-self [S108@ir.neg.ergo:5 ]
+inst-cycle	pass	-	-	-
+inst-cycle-neg	fails	same	stage0 [S108@ic.neg.ergo:2 ]	ergo-self [S108@ic.neg.ergo:2 ]
+keyed-literal	pass	-	-	-
+keyed-literal-neg	fails	same	stage0 [S108@use.neg.ergo:5 ]	ergo-self [S108@use.neg.ergo:5 ]
+len-method	pass	-	-	-
+let-bar	pass	-	-	-
+let-bar-neg	fails	same	stage0 [S103@use.neg.ergo:13 S103@use.neg.ergo:7 S108@use.neg.ergo:20 S108@use.neg.ergo:20 S108@use.neg.ergo:7 S108@use.neg.ergo:7 S110@use.neg.ergo:30 ]	ergo-self [S103@use.neg.ergo:13 S103@use.neg.ergo:7 S108@use.neg.ergo:20 S108@use.neg.ergo:20 S108@use.neg.ergo:7 S108@use.neg.ergo:7 S110@use.neg.ergo:30 ]
+lit-infallible	fails	same	stage0 [S108@lit.neg.ergo:15 ]	ergo-self [S108@lit.neg.ergo:15 ]
+literal-row	fails	same	stage0 [S108@rows.neg.ergo:15 S108@rows.neg.ergo:17 S108@rows.neg.ergo:19 S108@rows.neg.ergo:21 S108@serve.ergo:11 S108@tries.ergo:19 S108@tries.ergo:25 ]	ergo-self [S108@rows.neg.ergo:15 S108@rows.neg.ergo:17 S108@rows.neg.ergo:19 S108@rows.neg.ergo:21 S108@serve.ergo:11 S108@tries.ergo:19 S108@tries.ergo:25 ]
+literal-widen	pass	-	-	-
+main-value	pass	-	-	-
+main-value-neg	fails	same	stage0 [S113@mv.neg.ergo:5 ]	ergo-self [S113@mv.neg.ergo:5 ]
+map-key-twice	pass	-	-	-
+map-key-twice-neg	fails	same	stage0 [S108@mk.neg.ergo:2 ]	ergo-self [S108@mk.neg.ergo:2 ]
+neg-cross	fails	different	stage0 [S104@miss.neg.ergo:1 S104@use.neg.ergo:11 S104@use.neg.ergo:18 S104@use.neg.ergo:20 S104@use.neg.ergo:23 S104@use.neg.ergo:27 S104@use.neg.ergo:3 S104@use.neg.ergo:30 S104@use.neg.ergo:33 S104@use.neg.ergo:7 S108@use.neg.ergo:37 S114@use.neg.ergo:7 ]	ergo-self [S104@miss.neg.ergo:1 S104@use.neg.ergo:11 S104@use.neg.ergo:18 S104@use.neg.ergo:20 S104@use.neg.ergo:23 S104@use.neg.ergo:27 S104@use.neg.ergo:3 S104@use.neg.ergo:7 S108@use.neg.ergo:37 S110@use.neg.ergo:33 S114@use.neg.ergo:7 ]
+plain-call	pass	-	-	-
+provider-empty-row	fails	same	stage0 [S106@wider.neg.ergo:7 ]	ergo-self [S106@wider.neg.ergo:7 ]
+reexport-claim	pass	-	-	-
+reexported-claim	pass	-	-	-
+release-needs	fails	same	stage0 [S102@neg.neg.ergo:20 S102@neg.neg.ergo:20 S102@neg.neg.ergo:23 S102@neg.neg.ergo:23 S102@neg.neg.ergo:24 S102@neg.neg.ergo:24 S102@neg.neg.ergo:24 S102@neg.neg.ergo:24 S102@neg.neg.ergo:29 S102@neg.neg.ergo:29 S102@neg.neg.ergo:43 ]	ergo-self [S102@neg.neg.ergo:20 S102@neg.neg.ergo:20 S102@neg.neg.ergo:23 S102@neg.neg.ergo:23 S102@neg.neg.ergo:24 S102@neg.neg.ergo:24 S102@neg.neg.ergo:24 S102@neg.neg.ergo:24 S102@neg.neg.ergo:29 S102@neg.neg.ergo:29 S102@neg.neg.ergo:43 ]
+row-set	pass	-	-	-
+rows-error-value	fails	same	stage0 [S101@neg.neg.ergo:15 S101@neg.neg.ergo:7 ]	ergo-self [S101@neg.neg.ergo:15 S101@neg.neg.ergo:7 ]
+rows-law-unhandled	fails	same	stage0 [S105@neg.neg.ergo:8 ]	ergo-self [S105@neg.neg.ergo:8 ]
+rows-row-param-charge	fails	same	stage0 [S102@neg.neg.ergo:8 ]	ergo-self [S102@neg.neg.ergo:8 ]
+s102-unimported-cap	fails	same	stage0 [S102@use.neg.ergo:6 ]	ergo-self [S102@use.neg.ergo:6 ]
+s104-authority	pass	-	-	-
+s104-authority-neg	fails	same	stage0 [S102@app.neg.ergo:14 S104@app.neg.ergo:11 S104@app.neg.ergo:7 S104@app.neg.ergo:9 S106@app.neg.ergo:18 S108@app.neg.ergo:5 ]	ergo-self [S102@app.neg.ergo:14 S104@app.neg.ergo:11 S104@app.neg.ergo:7 S104@app.neg.ergo:9 S106@app.neg.ergo:18 S108@app.neg.ergo:5 ]
+s108-alias-function-type	pass	-	-	-
+s110-tail-error-imported	pass	-	-	-
+self-imports	fails	same	stage0 [S106@claim.neg.ergo:3 S106@claim.neg.ergo:5 ]	ergo-self [S106@claim.neg.ergo:3 S106@claim.neg.ergo:5 ]
+self-include	pass	-	-	-
+self_type	pass	-	-	-
+slice-bound-neg	fails	same	stage0 [S108@sb.neg.ergo:3 ]	ergo-self [S108@sb.neg.ergo:3 ]
+std-roles	pass	-	-	-
+task-held	pass	-	-	-
+test-only-neg	fails	same	stage0 [S104@use.neg.ergo:10 S104@use.neg.ergo:10 S104@use.neg.ergo:9 ]	ergo-self [S104@use.neg.ergo:10 S104@use.neg.ergo:10 S104@use.neg.ergo:9 ]
+try-once	fails	same	stage0 [S108@once.neg.ergo:11 S108@once.neg.ergo:14 ]	ergo-self [S108@once.neg.ergo:11 S108@once.neg.ergo:14 ]
+type-qualifier	pass	-	-	-
+value-branch	pass	-	-	-
+value-branch-neg	fails	same	stage0 [S107@vb.neg.ergo:4 ]	ergo-self [S107@vb.neg.ergo:4 ]
+value-cycle	pass	-	-	-
+value-cycle-neg	fails	same	stage0 [S108@vc.neg.ergo:2 S108@vc.neg.ergo:3 ]	ergo-self [S108@vc.neg.ergo:2 S108@vc.neg.ergo:3 ]

@@ -1,0 +1,17 @@
+// A slice lent to a callee that lends it on to a second callee that
+// returns its prefix, then updated in place: the prefix keeps 1. Main
+// returns r[0]*10 + a[0]: 19.
+func lentPrefix(s []int) []int {
+	s[:2]
+}
+
+func lentOn(s []int) []int {
+	lentPrefix(s)
+}
+
+func Main(argc int) int {
+	let mut a = []int{1, 2, 3}
+	let r = lentOn(a)
+	a[0] = 9
+	r[0]*10 + a[0]
+}

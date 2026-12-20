@@ -887,6 +887,15 @@ func seqMapsEqualRC(h mut rcHeap, keyTy int, valTy int, a rv, b rv) bool {
 	true
 }
 
+// seqPlainEq is the plain tier's == of a and b of type ty (interpEqTyped);
+// a defect is no equality.
+func seqPlainEq(p mir.Program, ty int, a V, b V) bool {
+	interpEqTyped(p.Types, ty, a, b) catch {
+	case Defect:
+		false
+	}
+}
+
 // MapEqualityIsByKeyAndValue: on both tiers, two Maps of the same
 // drawn entries are == whatever the order they were put in and whatever
 // tombstones they hold, and one changed value, one missing key or one
@@ -925,7 +934,7 @@ law MapEqualityIsByKeyAndValue(keys []uint8, vals []int8, change uint8) {
 	let same = deepEqRC(&h, mt, allocMap(&h, mir.TInt, mir.TInt, fwd), allocMap(&h, mir.TInt, mir.TInt, back))
 	let empty = rvZero()
 	let one = allocMap(&h, mir.TInt, mir.TInt, []rcMapEntry{rcMapEntry{k: rvInt(0), v: rvInt(0), live: true}})
-	if !same || deepEqRC(&h, mt, empty, one) || deepEqRC(&h, mt, one, empty) || interpMapsEqual(fromRV(&h, mt, empty), fromRV(&h, mt, one)) {
+	if !same || deepEqRC(&h, mt, empty, one) || deepEqRC(&h, mt, one, empty) || seqPlainEq(p, mt, fromRV(&h, mt, empty), fromRV(&h, mt, one)) {
 		return false
 	}
 	if ks.Len() == 0 {
@@ -944,10 +953,10 @@ law MapEqualityIsByKeyAndValue(keys []uint8, vals []int8, change uint8) {
 	let other = allocMap(&h, mir.TInt, mir.TInt, differ)
 	let rf = allocMap(&h, mir.TInt, mir.TInt, fwd)
 	let rb = allocMap(&h, mir.TInt, mir.TInt, back)
-	// The plain tier's == (interpMapsEqual) on the same Maps, as fromRV
+	// The plain tier's == (interpEqTyped) on the same Maps, as fromRV
 	// hands them to it.
 	let (pf, pb, po) = (fromRV(&h, mt, rf), fromRV(&h, mt, rb), fromRV(&h, mt, other))
-	!deepEqRC(&h, mt, rf, other) && !deepEqRC(&h, mt, other, rb) && interpMapsEqual(pf, pb) && !interpMapsEqual(pf, po) && !interpMapsEqual(po, pb)
+	!deepEqRC(&h, mt, rf, other) && !deepEqRC(&h, mt, other, rb) && seqPlainEq(p, mt, pf, pb) && !seqPlainEq(p, mt, pf, po) && !seqPlainEq(p, mt, po, pb)
 }
 
 func toRV(h mut rcHeap, ty int, v V) rv {

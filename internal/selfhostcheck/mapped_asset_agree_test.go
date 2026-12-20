@@ -16,7 +16,7 @@ import (
 // (companiondiag), and an inline derive whose mapper refuses a token of
 // a literal with an escape before it (inlineliteral) or of a companion
 // (inlinecompanion).
-var mappedAssetFixtures = []string{"clean", "unusedasset", "assetdiag", "companiondiag", "inlineliteral", "inlinecompanion"}
+var mappedAssetFixtures = []string{"clean", "unusedasset", "assetdiag", "companiondiag", "inlineliteral", "inlinecompanion", "../mapped_datafile/jsonc", "../mapped_datafile/json5"}
 
 // TestCheckAgreesOnAMappedAsset checks each mapped_asset program as
 // `ergo check` does on both sides: Stage 0 (`ergo check --json`) and
