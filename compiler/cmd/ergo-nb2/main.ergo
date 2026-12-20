@@ -543,6 +543,30 @@ func runBuild(args []string, workDir string, home Home) int needs fs.Files | fs.
 	if targets.Len() > 1 {
 		return usage()
 	}
+	let cacheRoot = if fresh { "" } else { nb2CacheRoot(home.Env) }
+	let compilerID = if cacheRoot != "" { nb2CompilerID(home.Exe, cacheRoot) } else { "" }
+	if cacheRoot != "" && compilerID != "" {
+		let res = pkgcacheBuild(targets, workDir, home, cacheRoot, compilerID, "linux/amd64", false, nb2CacheMaxBytes(home.Env)) catch {
+		case Unchecked as u:
+			io.Stderr.Eprintln("ergo-nb2 build: " + u.Message)
+			return u.Code
+		}
+		if !res.Report.Checked {
+			reported(checked{Report: res.Report, Program: load.EmptyProgram(), Root: res.Root, StdDir: ""})
+			return 1
+		}
+		if res.Refusal != "" {
+			io.Stderr.Eprintln("ergo-nb2 build: counted native: " + res.Refusal)
+			return 1
+		}
+		let path = if out != "" { out } else { filepath.Join([]string{workDir, filepath.Base(res.Root)}) }
+		fs.Writes.WriteFileMode(path, res.Image, exeMode) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			io.Stderr.Eprintln("ergo-nb2 build: cannot write " + path)
+			return 2
+		}
+		return 0
+	}
 	let c = checkOf(targets, workDir, home) catch {
 	case Unchecked as u:
 		io.Stderr.Eprintln("ergo-nb2 build: " + u.Message)
@@ -553,22 +577,10 @@ func runBuild(args []string, workDir string, home Home) int needs fs.Files | fs.
 		return 1
 	}
 	let externsText = readExterns(c.StdDir)
-	let cacheRoot = if fresh { "" } else { nb2CacheRoot(home.Env) }
-	let compilerID = if cacheRoot != "" { nb2CompilerID(home.Exe, cacheRoot) } else { "" }
-	let image = if cacheRoot != "" && compilerID != "" {
-		let opts = emit.FuncCacheOpts{Root: cacheRoot, CompilerID: compilerID, Target: "linux/amd64", MaxBytes: nb2CacheMaxBytes(home.Env)}
-		let (img, _) = backend.BuildCached(c.Program, c.Root, externsText, opts) catch {
-		case backend.Refused as r:
-			io.Stderr.Eprintln("ergo-nb2 build: counted native: " + r.Why)
-			return 1
-		}
-		img
-	} else {
-		backend.Backend.Build(c.Program, c.Root, externsText) catch {
-		case backend.Refused as r:
-			io.Stderr.Eprintln("ergo-nb2 build: counted native: " + r.Why)
-			return 1
-		}
+	let image = backend.Backend.Build(c.Program, c.Root, externsText) catch {
+	case backend.Refused as r:
+		io.Stderr.Eprintln("ergo-nb2 build: counted native: " + r.Why)
+		return 1
 	}
 	let path = if out != "" { out } else { filepath.Join([]string{workDir, filepath.Base(c.Root)}) }
 	fs.Writes.WriteFileMode(path, image, exeMode) catch {
