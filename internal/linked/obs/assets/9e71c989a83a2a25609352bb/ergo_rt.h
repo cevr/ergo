@@ -12,6 +12,25 @@
 extern "C" {
 #endif
 
+/* ERGO_TSAN: built under ThreadSanitizer. GCC names it by macro; clang
+   (macOS's cc) by __has_feature, and some clang releases define no
+   __SANITIZE_THREAD__: without this the macOS TSan build told TSan of no
+   fiber switch, so every fiber ran on its worker's TSan state and that
+   shadow stack overflowed (NB-5A r6). fiber.h and ergo_rc.c read it. */
+#if defined(__SANITIZE_THREAD__)
+#define ERGO_TSAN 1
+#endif
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer) && !defined(ERGO_TSAN)
+#define ERGO_TSAN 1
+#endif
+#endif
+/* The Makefile's TSan targets say so: a build that asks for TSan and is
+   not seen as one stops here, not as a crash inside TSan. */
+#if defined(ERGO_WANT_TSAN) && !defined(ERGO_TSAN)
+#error "built with -fsanitize=thread, but ergo_rt.h does not see TSan"
+#endif
+
 _Static_assert(sizeof(void *) == 8, "Ergo native runtime requires 64-bit pointers");
 _Static_assert(sizeof(size_t) == 8, "Ergo native runtime requires 64-bit size_t");
 _Static_assert(sizeof(bool) == 1 && _Alignof(bool) == 1, "bool must be 1 byte");
@@ -453,6 +472,7 @@ void ergo_deadline_arm(void *h, int64_t d);
 int64_t ergo_deadline_armed(void *h);
 void ergo_deadline_stop(void *h);
 int64_t ergo_deadline_take_fired(void *h);
+void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off);
 void ergo_machine_firing_on(void);
 void ergo_machine_firing_off(void);
 int64_t ergo_machine_firing_now(void);

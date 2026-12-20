@@ -542,7 +542,7 @@ void ergo_yield(void) {
     switch_to_worker(f, AFTER_YIELD);
 }
 
-ErgoFiberResult ergo_join(ErgoFiber *f) {
+ErgoFiberResult ergo_join_wait(ErgoFiber *f) {
     ErgoFiber *self = tls_now()->fiber;
     uintptr_t none = ERGO_JOIN_NONE;
     if (atomic_compare_exchange_strong_explicit(&f->joiner, &none, (uintptr_t)self, memory_order_seq_cst, memory_order_seq_cst)) {
@@ -550,8 +550,16 @@ ErgoFiberResult ergo_join(ErgoFiber *f) {
             ergo_park();
         }
     }
-    ErgoFiberResult r = f->result;
+    return f->result;
+}
+
+void ergo_join_release(ErgoFiber *f) {
     free_fiber(tls_now()->worker, f);
+}
+
+ErgoFiberResult ergo_join(ErgoFiber *f) {
+    ErgoFiberResult r = ergo_join_wait(f);
+    ergo_join_release(f);
     return r;
 }
 
