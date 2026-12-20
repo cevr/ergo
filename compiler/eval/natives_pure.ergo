@@ -85,14 +85,7 @@ let NatHmacSum256 = uint32(275)
 let NatHmacSum512 = uint32(276)
 // NatHmacEqual performs constant-time HMAC tag equality.
 let NatHmacEqual = uint32(277)
-// NatHmacKeyState prepares inner/outer HMAC pads.
-let NatHmacKeyState = uint32(278)
-// NatHmacKeyedSum resumes keyed HMAC pads for a message.
-let NatHmacKeyedSum = uint32(279)
-// NatTotpKeyState prepares SHA-1 inner/outer HMAC pads for TOTP.
-let NatTotpKeyState = uint32(280)
-// NatTotpHotpNumber computes an RFC 4226 truncated HOTP integer.
-let NatTotpHotpNumber = uint32(281)
+// Ids 278 to 281 (hmac.keyState, keyedSum, totp.keyState, hotpNumber) are free: those externs run their std/native.externs Ergo bodies.
 // NatBase64DecodeStd decodes padded standard base64 or fails Malformed.
 let NatBase64DecodeStd = uint32(282)
 // NatBase64DecodeURL decodes padded URL base64 or fails Malformed.
@@ -959,10 +952,6 @@ func ResolveRound2PureNativeID(fullName string) uint32 {
 	if fullName == "hmac.sum256" { return NatHmacSum256 }
 	if fullName == "hmac.sum512" { return NatHmacSum512 }
 	if fullName == "hmac.Equal" { return NatHmacEqual }
-	if fullName == "hmac.keyState" { return NatHmacKeyState }
-	if fullName == "hmac.keyedSum" { return NatHmacKeyedSum }
-	if fullName == "totp.keyState" { return NatTotpKeyState }
-	if fullName == "totp.hotpNumber" { return NatTotpHotpNumber }
 	if fullName == "base64.decodeStd" { return NatBase64DecodeStd }
 	if fullName == "base64.decodeURL" { return NatBase64DecodeURL }
 	if fullName == "base64.goEncodeStd" { return NatBase64GoEncodeStd }
@@ -1263,44 +1252,6 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		let a = ReadStr(prog.Arena, args[0])
 		let b = ReadStr(prog.Arena, args[1])
 		return (BoolVal(TypeBool, hmacEqualStrings(a, b)), UnitVal(), "", uint64(1 + a.Len()))
-	}
-	if id == NatHmacKeyState {
-		let alg = Int64FromBits(args[0].Data)
-		let key = ReadStr(prog.Arena, args[1])
-		let block = if alg == int64(512) { 128 } else { 64 }
-		let ipad = AllocStrVal(&prog.Arena, TypeString, makePadBlock(alg, key, block, byte(0x36)))
-		let opad = AllocStrVal(&prog.Arena, TypeString, makePadBlock(alg, key, block, byte(0x5c)))
-		return (MakeTupleVal(&prog.Arena, TypeVoid, []Val{ipad, opad}), UnitVal(), "", uint64(1 + key.Len()))
-	}
-	if id == NatHmacKeyedSum {
-		let alg = Int64FromBits(args[0].Data)
-		let ipad = ReadStr(prog.Arena, args[1])
-		let opad = ReadStr(prog.Arena, args[2])
-		let msg = ReadStr(prog.Arena, args[3])
-		let out = computeKeyedPadsSum(alg, strings.Bytes(ipad), strings.Bytes(opad), strings.Bytes(msg))
-		return (AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(out)), UnitVal(), "", uint64(1 + msg.Len()))
-	}
-	if id == NatTotpKeyState {
-		let key = ReadStr(prog.Arena, args[0])
-		let ipad = makeBytesSlice(prog, strings.Bytes(makePadBlock(int64(1), key, 64, byte(0x36))))
-		let opad = makeBytesSlice(prog, strings.Bytes(makePadBlock(int64(1), key, 64, byte(0x5c))))
-		return (MakeTupleVal(&prog.Arena, TypeVoid, []Val{ipad, opad}), UnitVal(), "", uint64(1 + key.Len()))
-	}
-	if id == NatTotpHotpNumber {
-		let (ip, _, ok1) = readBytesFromSlice(prog.Arena, args[0])
-		let (op, _, ok2) = readBytesFromSlice(prog.Arena, args[1])
-		if !ok1 || !ok2 {
-			return (UnitVal(), UnitVal(), "totp: a key state that totp.KeyOf did not give", uint64(1))
-		}
-		let step = args[2].Data
-		let msg = []byte{
-			byte(step >> 56), byte(step >> 48 & 0xff), byte(step >> 40 & 0xff), byte(step >> 32 & 0xff),
-			byte(step >> 24 & 0xff), byte(step >> 16 & 0xff), byte(step >> 8 & 0xff), byte(step & 0xff),
-		}
-		let h = computeKeyedPadsSum(int64(1), ip, op, msg)
-		let off = int(h[h.Len()-1] & byte(15))
-		let code = ((uint32(h[off]) & uint32(0x7f)) << 24) | (uint32(h[off+1]) << 16) | (uint32(h[off+2]) << 8) | uint32(h[off+3])
-		return (MakeIntVal(prog.Types, TypeInt, uint64(code)), UnitVal(), "", uint64(1))
 	}
 	if id == NatBase64DecodeStd {
 		let s = ReadStr(prog.Arena, args[0])
