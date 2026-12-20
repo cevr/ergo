@@ -837,7 +837,7 @@ func runInterpCase(m mut interp.Machine, inited mut bool, reuseInits bool, args 
 // it reaches (the host's interp.CallHost, bound where the host was made,
 // recorded on m.Tape for the SSA machine to replay), or as runInterpCase
 // does when there is no host.
-func lawsHostCase(m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int, host option.Option[LawHost]) interp.Result {
+func lawsHostCase(m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int, host option.Option[LawHost], folder string) interp.Result {
 	let h = match host {
 	case option.Some as hv:
 		hv.Value
@@ -848,7 +848,7 @@ func lawsHostCase(m mut interp.Machine, inited mut bool, reuseInits bool, args [
 	m.Out = strings.NewBuilder()
 	m.SometimesHits = []int{}
 	let fresh = !(*inited) || !reuseInits
-	let r = h.run(m, m.P.Entry, args, fresh)
+	let r = h.run(m, m.P.Entry, args, fresh, folder)
 	if fresh && reuseInits && r.Kind == interp.RValue {
 		*inited = true
 	}
@@ -1129,7 +1129,7 @@ func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Prog
 	}
 	let entry = prog.Funcs[prog.Entry]
 	let mut paramTypes = []int{}
-	for pi in 0..entry.Params {
+	for pi in 0..casefolderInputs(prog) {
 		paramTypes = paramTypes.Append(entry.Locals[pi])
 	}
 	(base, option.Some{Value: loweredLaw{prog: prog, paramTypes: paramTypes}})
@@ -1162,7 +1162,8 @@ func planLaw(lp loweredLaw, refs Map[string, RefinedType], cand candidate, opts 
 // SSA), returning the judged program its native tiers share when it holds.
 func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
 	let base = lawBase(cand)
-	let probed = caseProbeProg(prog)
+	let (judged, folders) = casefolderProgram(prog)
+	let probed = caseProbeProg(judged)
 	let ssa = mir.ProgramToSSA(probed)
 	for fi in 0..ssa.Funcs.Len() {
 		let errs = mir.Verify(ssa, fi)
@@ -1175,17 +1176,16 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 	let mut preSometimes = NewSometimesTracker(cand.sometimesSites)
 	let mut ssaSometimes = NewSometimesTracker(cand.sometimesSites)
 	let reuseInits = canReuseMachineInits(prog)
-	// The case's test folder: no law case runs under a context that needs
-	// TestAmbient yet, so none has one, and none is given the host
-	// (runnerCaseHost).
-	let caseHost = runnerCaseHost(runnerCase{Folder: ""}, opts.Host)
+	// The folder of the case that ran last (casefolderRun): the SSA machine
+	// replays that case with it.
+	let mut folder = ""
 	let mut mPre = interp.New(probed, steps)
 	let mut mSsa = interp.New(ssa, steps)
 	let mut preInited = false
 	let mut ssaInited = false
 	for args in plan.Cases {
 		ran = ran + 1
-		let r = lawsHostCase(&mPre, &preInited, reuseInits, args, steps, caseHost)
+		let r = folders.casefolderRun(&mPre, &preInited, reuseInits, args, steps, opts.Host, &folder)
 		if isInterpRefusal(r) {
 			let k = CauseKey(r.Msg)
 			let ln = LaneOfCause(r.Msg)
@@ -1193,9 +1193,9 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		}
 		if isInterpDisagree(r) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
-				isInterpDisagree(lawsHostCase(&mPre, &preInited, reuseInits, trial, steps, caseHost))
+				isInterpDisagree(folders.casefolderRun(&mPre, &preInited, reuseInits, trial, steps, opts.Host, &folder))
 			})
-			let smallR = lawsHostCase(&mPre, &preInited, reuseInits, small, steps, caseHost)
+			let smallR = folders.casefolderRun(&mPre, &preInited, reuseInits, small, steps, opts.Host, &folder)
 			return (
 				LawResult{
 					..base,
@@ -1216,7 +1216,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		let endWhy = caseEndWhy(&mPre, steps)
 		if endWhy != "" {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
-				let tr = lawsHostCase(&mPre, &preInited, reuseInits, trial, steps, caseHost)
+				let tr = folders.casefolderRun(&mPre, &preInited, reuseInits, trial, steps, opts.Host, &folder)
 				if isInterpDisagree(tr) {
 					return true
 				}
@@ -1241,10 +1241,10 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		// The SSA machine replays the pre-SSA machine's tape: the host
 		// operations of this case are asked once, by the pre-SSA run.
 		mSsa.Tape = mPre.Tape
-		let rs = runInterpCase(&mSsa, &ssaInited, reuseInits, args, steps)
+		let rs = runInterpCase(&mSsa, &ssaInited, reuseInits, folders.casefolderArgs(args, folder), steps)
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
-				let tr = runInterpCase(&mSsa, &ssaInited, reuseInits, trial, steps)
+				let tr = runInterpCase(&mSsa, &ssaInited, reuseInits, folders.casefolderArgs(trial, folder), steps)
 				isInterpDisagree(tr) || isInterpRefusal(tr)
 			})
 			return (
@@ -1267,7 +1267,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		let ssaEndWhy = caseEndWhy(&mSsa, steps)
 		if ssaEndWhy != "" {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
-				let tr = runInterpCase(&mSsa, &ssaInited, reuseInits, trial, steps)
+				let tr = runInterpCase(&mSsa, &ssaInited, reuseInits, folders.casefolderArgs(trial, folder), steps)
 				if isInterpDisagree(tr) || isInterpRefusal(tr) {
 					return isInterpDisagree(tr)
 				}
@@ -1323,6 +1323,10 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 			},
 			option.None,
 		)
+	}
+	if folders.casefolderTakesAmbient() {
+		let w = casefolderNativeWhy
+		return (LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VHolds, NativeWhy: w, NativeLane: LaneOfCause(w), RCWhy: w, RCLane: LaneOfCause(w)}, option.None)
 	}
 	(
 		LawResult{
