@@ -1,0 +1,17 @@
+import io
+
+type Label string where matches(it, `[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?`)
+
+func show(s string) string {
+	let l = ParseLabel(s) catch {
+	case Unsatisfied:
+		return "no"
+	}
+	"yes " + string(l)
+}
+
+func main() needs io.Console {
+	for s in []string{"a", "-", "ab-1", "ab-", "", "Ab", "é", "a-b-c"} {
+		io.Console.Println("\(s): \(show(s))")
+	}
+}
