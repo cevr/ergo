@@ -106,12 +106,12 @@ type Host[S, E, D, F] {
 	hasLayoutFullKids bool,
 	fieldsetDirty     bool,
 	ctxPass           int,
-	damage            []Rect,
+	damage            []grid.Rect,
 	ndamage           int,
-	prevDamage        []Rect,
+	prevDamage        []grid.Rect,
 	nprevDamage       int,
 	prevFull          bool,
-	removedDamage     []Rect,
+	removedDamage     []grid.Rect,
 	nremovedDamage    int,
 	frameDamage       grid.Damage,
 	// waker wakes the live loop's poll when a fetch posts (RunLive sets
@@ -125,9 +125,9 @@ type hostDrawnEntry {
 	pass           int,
 	laidBox        layout.Box,
 	dy             int,
-	clip           Rect,
+	clip           grid.Rect,
 	fenceOff       bool,
-	paint          Rect,
+	paint          grid.Rect,
 	paintSimple    bool,
 	lookState      ui.LookState,
 	pen            grid.Pen,
@@ -143,7 +143,7 @@ type hostDrawnEntry {
 	layoutFullPass int,
 	ctxPass        int,
 	childDy        int,
-	childClip      Rect,
+	childClip      grid.Rect,
 	childFenceOff  bool,
 }
 
@@ -152,12 +152,12 @@ type hostWrappedLines { text string, maxW float32, lines []string }
 // spot is a node that takes input or scrolls: its laid-out box in points
 // (its Scrolls' offsets taken off) and the cells its Scrolls leave
 // visible, in paint order. The hit test projects the box itself (Span).
-type spot[E] { id ui.Id[E], node ui.Node[E], box layout.Box, clip Rect }
+type spot[E] { id ui.Id[E], node ui.Node[E], box layout.Box, clip grid.Rect }
 
 // drawnAt is where a node was drawn: its cells, the part of them visible,
 // and the cell its name begins in with the text drawn there (C < 0 when
 // its name was not drawn), and the row a Semantic node's marks are on.
-type drawnAt { at Rect, vis Rect, nameC int, nameR int, name string, markR int }
+type drawnAt { at grid.Rect, vis grid.Rect, nameC int, nameR int, name string, markR int }
 
 // New shows view of a's state on a terminal of cols by rows cells that
 // shows no colour (NewAtDepth at term.Uncolored). room is how many fetch
@@ -258,12 +258,12 @@ func NewAtDepth[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], cols int, r
 		hasLayoutFullKids: false,
 		fieldsetDirty:     false,
 		ctxPass:           1,
-		damage:            []Rect{},
+		damage:            []grid.Rect{},
 		ndamage:           0,
-		prevDamage:        []Rect{},
+		prevDamage:        []grid.Rect{},
 		nprevDamage:       0,
 		prevFull:          true,
-		removedDamage:     []Rect{},
+		removedDamage:     []grid.Rect{},
 		nremovedDamage:    0,
 		frameDamage:       grid.NoDamage(),
 		waker:             waker,
@@ -403,13 +403,13 @@ func hostKeepLists[E comparable, S, D, F](h mut Host[S, E, D, F]) {
 
 func hostEmptySlot() hostDrawnEntry {
 	hostDrawnEntry{
-		at:             drawnAt{at: Rect{C: 0, R: 0, W: 0, H: 0}, vis: Rect{C: 0, R: 0, W: 0, H: 0}, nameC: -1, nameR: -1, name: "", markR: 0},
+		at:             drawnAt{at: grid.Rect{C: 0, R: 0, W: 0, H: 0}, vis: grid.Rect{C: 0, R: 0, W: 0, H: 0}, nameC: -1, nameR: -1, name: "", markR: 0},
 		pass:           0,
 		laidBox:        layout.Box{X: 0, Y: 0, W: 0, H: 0},
 		dy:             0,
-		clip:           Rect{C: 0, R: 0, W: 0, H: 0},
+		clip:           grid.Rect{C: 0, R: 0, W: 0, H: 0},
 		fenceOff:       false,
-		paint:          Rect{C: 0, R: 0, W: 0, H: 0},
+		paint:          grid.Rect{C: 0, R: 0, W: 0, H: 0},
 		paintSimple:    false,
 		lookState:      ui.Rest,
 		pen:            grid.Normal,
@@ -425,7 +425,7 @@ func hostEmptySlot() hostDrawnEntry {
 		layoutFullPass: 0,
 		ctxPass:        0,
 		childDy:        0,
-		childClip:      Rect{C: 0, R: 0, W: 0, H: 0},
+		childClip:      grid.Rect{C: 0, R: 0, W: 0, H: 0},
 		childFenceOff:  false,
 	}
 }
@@ -642,20 +642,20 @@ func hostSetDepth[S, E, D, F](h mut Host[S, E, D, F], depth term.Depth) {
 	redraw(h)
 }
 
-func hostRectEmpty(r Rect) bool { r.W <= 0 || r.H <= 0 }
+func hostRectEmpty(r grid.Rect) bool { r.W <= 0 || r.H <= 0 }
 
-func hostRectIntersects(a Rect, b Rect) bool {
+func hostRectIntersects(a grid.Rect, b grid.Rect) bool {
 	!hostRectEmpty(a) && !hostRectEmpty(b) && a.C < b.C+b.W && b.C < a.C+a.W && a.R < b.R+b.H && b.R < a.R+a.H
 }
 
-func hostRectContains(outer Rect, inner Rect) bool {
+func hostRectContains(outer grid.Rect, inner grid.Rect) bool {
 	if hostRectEmpty(inner) {
 		return true
 	}
 	!hostRectEmpty(outer) && inner.C >= outer.C && inner.R >= outer.R && inner.C+inner.W <= outer.C+outer.W && inner.R+inner.H <= outer.R+outer.H
 }
 
-func hostRectUnion(a Rect, b Rect) Rect {
+func hostRectUnion(a grid.Rect, b grid.Rect) grid.Rect {
 	if hostRectEmpty(a) {
 		return b
 	}
@@ -666,7 +666,7 @@ func hostRectUnion(a Rect, b Rect) Rect {
 	let r = if a.R < b.R { a.R } else { b.R }
 	let e = if a.C+a.W > b.C+b.W { a.C + a.W } else { b.C + b.W }
 	let f = if a.R+a.H > b.R+b.H { a.R + a.H } else { b.R + b.H }
-	Rect{C: c, R: r, W: e - c, H: f - r}
+	grid.Rect{C: c, R: r, W: e - c, H: f - r}
 }
 
 func hostTouchSetOnly[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
@@ -754,7 +754,7 @@ func hostSimpleSet[E](old ui.Node[E], next ui.Node[E]) bool {
 	}
 }
 
-func hostPushDamage[S, E, D, F](h mut Host[S, E, D, F], rect Rect) {
+func hostPushDamage[S, E, D, F](h mut Host[S, E, D, F], rect grid.Rect) {
 	if hostRectEmpty(rect) {
 		return
 	}
@@ -777,7 +777,7 @@ func hostPushDamage[S, E, D, F](h mut Host[S, E, D, F], rect Rect) {
 	h.ndamage = h.ndamage + 1
 }
 
-func hostPushRemovedDamage[S, E, D, F](h mut Host[S, E, D, F], rect Rect) {
+func hostPushRemovedDamage[S, E, D, F](h mut Host[S, E, D, F], rect grid.Rect) {
 	if hostRectEmpty(rect) {
 		return
 	}
@@ -1509,7 +1509,7 @@ func hostSteadySampleMatchesRef(seed int) bool needs time.Scheduler {
 func hostRefGrid[S, E, D, F](h mut Host[S, E, D, F]) grid.Grid {
 	let mut g = grid.New(h.cols, h.rows)
 	let looks = ui.MirrorLooks(&h.mirror)
-	let full = Rect{C: 0, R: 0, W: h.cols, H: h.rows}
+	let full = grid.Rect{C: 0, R: 0, W: h.cols, H: h.rows}
 	let rootKids = hostKidCount(h, h.root)
 	for i in 0..rootKids {
 		hostRefDrawNode(h, &g, looks, hostKidAt(h, h.root, i), 0, full, false)
@@ -1517,7 +1517,7 @@ func hostRefGrid[S, E, D, F](h mut Host[S, E, D, F]) grid.Grid {
 	g
 }
 
-func hostRefDrawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, looks []ui.Looks, id own ui.Id[E], dy int, clip Rect, fenceOff bool) {
+func hostRefDrawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, looks []ui.Looks, id own ui.Id[E], dy int, clip grid.Rect, fenceOff bool) {
 	let n = match h.nodes.Get(id) {
 	case option.Some[ui.Node[E]] as x:
 		x.Value
@@ -1594,7 +1594,7 @@ func hostRefDrawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, looks 
 	case ui.InputNode as x:
 		let _ = write(g, m.Open, at.C, at.R, vis, pen)
 		let _ = write(g, m.Close, at.C+at.W-1, at.R, vis, pen)
-		let inner = cut(vis, Rect{C: at.C + 1, R: at.R, W: at.W - 2, H: at.H})
+		let inner = cut(vis, grid.Rect{C: at.C + 1, R: at.R, W: at.W - 2, H: at.H})
 		if x.Value == "" {
 			let _ = write(g, x.Placeholder, at.C+1, at.R, inner, grid.Faint)
 		} else {
@@ -1630,7 +1630,7 @@ func hostRefDrawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, looks 
 	}
 }
 
-func hostRefDrawKids[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, looks []ui.Looks, id ui.Id[E], dy int, clip Rect, fenceOff bool) {
+func hostRefDrawKids[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, looks []ui.Looks, id ui.Id[E], dy int, clip grid.Rect, fenceOff bool) {
 	let nkids = hostKidCount(h, id)
 	for i in 0..nkids {
 		hostRefDrawNode(h, g, looks, hostKidAt(h, id, i), dy, clip, fenceOff)
@@ -2038,7 +2038,7 @@ func columnsAlign(cells []string, cols int) bool needs time.Scheduler {
 	case ui.BadPatch:
 		return false
 	}
-	let mut first = Map[int, Rect]{}
+	let mut first = Map[int, grid.Rect]{}
 	for table in kidsOf(&h, h.root) {
 		for row in kidsOf(&h, table) {
 			for j, c in kidsOf(&h, row) {
@@ -2049,7 +2049,7 @@ func columnsAlign(cells []string, cols int) bool needs time.Scheduler {
 					return false
 				}
 				match first.Get(j) {
-				case option.Some[Rect] as was:
+				case option.Some[grid.Rect] as was:
 					if was.Value.C != at.C || was.Value.W != at.W {
 						return false
 					}
@@ -2071,7 +2071,7 @@ func boxOf(t mut layout.Tree, id layout.Id) layout.Box {
 
 // write puts text's runes from column c of row r in pen, in the cells of
 // vis; it is how many runes it put.
-func write(g mut grid.Grid, text string, c int, r int, vis Rect, pen grid.Pen) int {
+func write(g mut grid.Grid, text string, c int, r int, vis grid.Rect, pen grid.Pen) int {
 	if r < vis.R || r >= vis.R+vis.H {
 		return 0
 	}
@@ -2114,7 +2114,7 @@ func hostNodeDisabled[E](n ui.Node[E], fenceOff bool) bool {
 
 // hostWriteRow puts text's runes from column c of row r in pen, inside vis.
 // It returns (cellsPut, startCol, endCol, spilledPastVis).
-func hostWriteRow(g mut grid.Grid, text string, c int, r int, vis Rect, pen grid.Pen) (int, int, int, bool) {
+func hostWriteRow(g mut grid.Grid, text string, c int, r int, vis grid.Rect, pen grid.Pen) (int, int, int, bool) {
 	if r < vis.R || r >= vis.R+vis.H || vis.W <= 0 {
 		return (0, 0, 0, false)
 	}
@@ -2172,11 +2172,11 @@ func hostBlankRow[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, c0 int, c
 		}
 	}
 	if any {
-		hostPushDamage(h, Rect{C: start, R: r, W: end - start, H: 1})
+		hostPushDamage(h, grid.Rect{C: start, R: r, W: end - start, H: 1})
 	}
 }
 
-func hostBlankRect[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, rect Rect) {
+func hostBlankRect[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, rect grid.Rect) {
 	if hostRectEmpty(rect) {
 		return
 	}
@@ -2200,7 +2200,7 @@ func hostBlankRect[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, rect Rec
 		}
 	}
 	if any {
-		hostPushDamage(h, Rect{C: c0, R: r0, W: c1 - c0, H: r1 - r0})
+		hostPushDamage(h, grid.Rect{C: c0, R: r0, W: c1 - c0, H: r1 - r0})
 	}
 }
 
@@ -2232,10 +2232,10 @@ func hostSyncBackGrid[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid) {
 	}
 }
 
-func hostContextOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) (int, Rect, bool) {
+func hostContextOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) (int, grid.Rect, bool) {
 	match hostParentOf(h, id) {
 	case option.None:
-		(0, Rect{C: 0, R: 0, W: h.cols, H: h.rows}, false)
+		(0, grid.Rect{C: 0, R: 0, W: h.cols, H: h.rows}, false)
 	case option.Some[ui.Id[E]] as p:
 		let pidx = hostSlot(h, p.Value)
 		if h.slots[pidx].ctxPass == h.ctxPass {
@@ -2271,7 +2271,7 @@ func hostContextOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) (int, Rect, 
 	}
 }
 
-func hostCheckContainerDisjoint[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E], parentAt Rect, parentVis Rect) {
+func hostCheckContainerDisjoint[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E], parentAt grid.Rect, parentVis grid.Rect) {
 	if !h.disjoint {
 		return
 	}
@@ -2285,14 +2285,14 @@ func hostCheckContainerDisjoint[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E], 
 				horizontal = true
 			case ui.PressableNode[E]:
 				horizontal = true
-				innerVis = cut(parentVis, Rect{C: parentAt.C + 1, R: parentAt.R, W: parentAt.W - 2, H: parentAt.H})
+				innerVis = cut(parentVis, grid.Rect{C: parentAt.C + 1, R: parentAt.R, W: parentAt.W - 2, H: parentAt.H})
 			case ui.SemanticNode[E] as x:
 				if flowOf(x.Access.Role) == (option.Some[layout.Direction]{Value: layout.Row}) {
 					horizontal = true
 				}
 				let preW = cellsOf(Before(x.Access))
 				let postW = cellsOf(After(x.Access))
-				innerVis = cut(parentVis, Rect{C: parentAt.C + preW, R: parentAt.R, W: parentAt.W - preW - postW, H: parentAt.H})
+				innerVis = cut(parentVis, grid.Rect{C: parentAt.C + preW, R: parentAt.R, W: parentAt.W - preW - postW, H: parentAt.H})
 			case _:
 			}
 		case option.None:
@@ -2300,7 +2300,7 @@ func hostCheckContainerDisjoint[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E], 
 	}
 	let nkids = hostKidCount(h, p)
 	let mut hasPrev = false
-	let mut prevVis = Rect{C: 0, R: 0, W: 0, H: 0}
+	let mut prevVis = grid.Rect{C: 0, R: 0, W: 0, H: 0}
 	for i in 0..nkids {
 		let k = hostKidAt(h, p, i)
 		let idx = hostSlotIf(h, k)
@@ -2335,7 +2335,7 @@ func hostCheckFreshDisjoint[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E]) {
 	if !h.disjoint {
 		return
 	}
-	let full = Rect{C: 0, R: 0, W: h.cols, H: h.rows}
+	let full = grid.Rect{C: 0, R: 0, W: h.cols, H: h.rows}
 	let mut parentAt = full
 	let mut parentVis = full
 	let mut childDy = 0
@@ -2366,14 +2366,14 @@ func hostCheckFreshDisjoint[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E]) {
 				childClip = parentVis
 			case ui.PressableNode[E]:
 				horizontal = true
-				innerVis = cut(parentVis, Rect{C: parentAt.C + 1, R: parentAt.R, W: parentAt.W - 2, H: parentAt.H})
+				innerVis = cut(parentVis, grid.Rect{C: parentAt.C + 1, R: parentAt.R, W: parentAt.W - 2, H: parentAt.H})
 			case ui.SemanticNode[E] as x:
 				if flowOf(x.Access.Role) == (option.Some[layout.Direction]{Value: layout.Row}) {
 					horizontal = true
 				}
 				let preW = cellsOf(Before(x.Access))
 				let postW = cellsOf(After(x.Access))
-				innerVis = cut(parentVis, Rect{C: parentAt.C + preW, R: parentAt.R, W: parentAt.W - preW - postW, H: parentAt.H})
+				innerVis = cut(parentVis, grid.Rect{C: parentAt.C + preW, R: parentAt.R, W: parentAt.W - preW - postW, H: parentAt.H})
 			case _:
 			}
 		case option.None:
@@ -2381,7 +2381,7 @@ func hostCheckFreshDisjoint[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E]) {
 	}
 	let nkids = hostKidCount(h, p)
 	let mut hasPrev = false
-	let mut prevVis = Rect{C: 0, R: 0, W: 0, H: 0}
+	let mut prevVis = grid.Rect{C: 0, R: 0, W: 0, H: 0}
 	for i in 0..nkids {
 		let k = hostKidAt(h, p, i)
 		match h.lids.Get(k) {
@@ -2443,7 +2443,7 @@ func hostDrawFull[S, E, D, F](h mut Host[S, E, D, F]) {
 	if h.stateLooks.Len() > 0 {
 		h.stateLooks = h.stateLooks[0:0]
 	}
-	let full = Rect{C: 0, R: 0, W: h.cols, H: h.rows}
+	let full = grid.Rect{C: 0, R: 0, W: h.cols, H: h.rows}
 	let rootKids = hostKidCount(h, h.root)
 	for i in 0..rootKids {
 		hostPaintNode(h, &g, hostKidAt(h, h.root, i), 0, full, false, true, true)
@@ -2955,7 +2955,7 @@ func hostDrawIncremental[S, E, D, F](h mut Host[S, E, D, F], layoutWork int) {
 		for i in 0..blankCount {
 			hostBlankRectNoPush(h, &g, h.damage[i])
 		}
-		let full = Rect{C: 0, R: 0, W: h.cols, H: h.rows}
+		let full = grid.Rect{C: 0, R: 0, W: h.cols, H: h.rows}
 		let rootKids = hostKidCount(h, h.root)
 		for i in 0..rootKids {
 			hostDrawOverlapNode(h, &g, hostKidAt(h, h.root, i), 0, full, false, blankCount)
@@ -2991,7 +2991,7 @@ func hostDrawIncremental[S, E, D, F](h mut Host[S, E, D, F], layoutWork int) {
 	h.back = was
 }
 
-func hostBlankRectNoPush[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, rect Rect) {
+func hostBlankRectNoPush[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, rect grid.Rect) {
 	if hostRectEmpty(rect) {
 		return
 	}
@@ -3014,7 +3014,7 @@ func hostBlankRectNoPush[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, re
 	}
 }
 
-func hostHitsDamage[S, E, D, F](h mut Host[S, E, D, F], vis Rect, count int) bool {
+func hostHitsDamage[S, E, D, F](h mut Host[S, E, D, F], vis grid.Rect, count int) bool {
 	if hostRectEmpty(vis) {
 		return false
 	}
@@ -3026,7 +3026,7 @@ func hostHitsDamage[S, E, D, F](h mut Host[S, E, D, F], vis Rect, count int) boo
 	false
 }
 
-func hostDrawOverlapNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[E], dy int, clip Rect, fenceOff bool, dmgCount int) {
+func hostDrawOverlapNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[E], dy int, clip grid.Rect, fenceOff bool, dmgCount int) {
 	let n = match h.nodes.Get(id) {
 	case option.Some[ui.Node[E]] as x:
 		x.Value
@@ -3211,7 +3211,7 @@ func hostPaintLeafInPlace[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, i
 	}
 	let pen = looked(if off { grid.Faint } else { grid.Normal }, look, h.depth)
 	let oldPaint = old.paint
-	let mut newPaint = Rect{C: 0, R: 0, W: 0, H: 0}
+	let mut newPaint = grid.Rect{C: 0, R: 0, W: 0, H: 0}
 	let mut paintSimple = false
 	let mut reading = ""
 	match n {
@@ -3230,7 +3230,7 @@ func hostPaintLeafInPlace[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, i
 				d = drawnAt{..d, nameC: c.C, nameR: c.R, name: x.Value}
 			}
 			if written > 0 {
-				newPaint = Rect{C: startC, R: c.R, W: endC - startC, H: 1}
+				newPaint = grid.Rect{C: startC, R: c.R, W: endC - startC, H: 1}
 				paintSimple = true
 			}
 			hostBlankOutsideSingle(h, g, oldPaint, newPaint)
@@ -3247,7 +3247,7 @@ func hostPaintLeafInPlace[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, i
 					d = drawnAt{..d, nameC: c.C, nameR: c.R, name: line}
 				}
 				if written > 0 {
-					newPaint = hostRectUnion(newPaint, Rect{C: startC, R: r, W: endC - startC, H: 1})
+					newPaint = hostRectUnion(newPaint, grid.Rect{C: startC, R: r, W: endC - startC, H: 1})
 				}
 				if !hostRectEmpty(oldPaint) && r >= oldPaint.R && r < oldPaint.R+oldPaint.H {
 					if written == 0 {
@@ -3276,7 +3276,7 @@ func hostPaintLeafInPlace[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, i
 			d = drawnAt{..d, nameC: at.C, nameR: at.R, name: x.Text}
 		}
 		if written > 0 {
-			newPaint = Rect{C: startC, R: at.R, W: endC - startC, H: 1}
+			newPaint = grid.Rect{C: startC, R: at.R, W: endC - startC, H: 1}
 			paintSimple = true
 		}
 		hostBlankOutsideSingle(h, g, oldPaint, newPaint)
@@ -3296,7 +3296,7 @@ func hostPaintLeafInPlace[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, i
 			d = drawnAt{..d, nameC: at.C, nameR: at.R, name: reading}
 		}
 		if written > 0 {
-			newPaint = Rect{C: startC, R: at.R, W: endC - startC, H: 1}
+			newPaint = grid.Rect{C: startC, R: at.R, W: endC - startC, H: 1}
 			paintSimple = true
 		}
 		hostBlankOutsideSingle(h, g, oldPaint, newPaint)
@@ -3325,7 +3325,7 @@ func hostLinesCached[S, E, D, F](h mut Host[S, E, D, F], slotIdx int, text strin
 	lines
 }
 
-func hostBlankOutsideSingle[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, oldPaint Rect, newPaint Rect) {
+func hostBlankOutsideSingle[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, oldPaint grid.Rect, newPaint grid.Rect) {
 	if hostRectEmpty(oldPaint) {
 		return
 	}
@@ -3358,7 +3358,7 @@ func hostBlankOutsideSingle[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid,
 
 // hostPaintNode draws id into g, updates its retained hostDrawnEntry and
 // spot, and recurses into children when drawKidsNow is true.
-func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[E], dy int, clip Rect, fenceOff bool, full bool, drawKidsNow bool) {
+func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[E], dy int, clip grid.Rect, fenceOff bool, full bool, drawKidsNow bool) {
 	let n = match h.nodes.Get(id) {
 	case option.Some[ui.Node[E]] as x:
 		x.Value
@@ -3399,7 +3399,7 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 	let pen = looked(if off { grid.Faint } else { grid.Normal }, look, h.depth)
 	let m = TheMarks
 	let mut spotIdx = oldSpotIdx
-	let mut paint = Rect{C: 0, R: 0, W: 0, H: 0}
+	let mut paint = grid.Rect{C: 0, R: 0, W: 0, H: 0}
 	let mut paintSimple = false
 	let mut nodeOpens = false
 	let mut drawnScroll = 0
@@ -3475,7 +3475,7 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 				d = drawnAt{..d, nameC: at.C, nameR: at.R, name: x.Label}
 			}
 			if written > 0 {
-				paint = Rect{C: startC, R: at.R, W: endC - startC, H: 1}
+				paint = grid.Rect{C: startC, R: at.R, W: endC - startC, H: 1}
 			}
 		} else {
 			if vis == at {
@@ -3527,7 +3527,7 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 				d = drawnAt{..d, nameC: c.C, nameR: c.R, name: x.Value}
 			}
 			if written > 0 {
-				paint = Rect{C: startC, R: c.R, W: endC - startC, H: 1}
+				paint = grid.Rect{C: startC, R: c.R, W: endC - startC, H: 1}
 				paintSimple = true
 			}
 		} else {
@@ -3543,7 +3543,7 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 					d = drawnAt{..d, nameC: c.C, nameR: c.R, name: line}
 				}
 				if written > 0 {
-					paint = hostRectUnion(paint, Rect{C: startC, R: r, W: endC - startC, H: 1})
+					paint = hostRectUnion(paint, grid.Rect{C: startC, R: r, W: endC - startC, H: 1})
 				}
 			}
 		}
@@ -3562,10 +3562,10 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 		}
 		h.cellsPut = h.cellsPut + w1 + w2
 		if w1 > 0 {
-			paint = hostRectUnion(paint, Rect{C: s1, R: mid, W: e1 - s1, H: 1})
+			paint = hostRectUnion(paint, grid.Rect{C: s1, R: mid, W: e1 - s1, H: 1})
 		}
 		if w2 > 0 {
-			paint = hostRectUnion(paint, Rect{C: s2, R: mid, W: e2 - s2, H: 1})
+			paint = hostRectUnion(paint, grid.Rect{C: s2, R: mid, W: e2 - s2, H: 1})
 		}
 		nodeOpens = holdsText(h, id)
 		if nodeOpens {
@@ -3577,8 +3577,8 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 			d = named(g, x.Label, at.C+1, mid, d, pen)
 			let lw = cellsOf(x.Label)
 			if lw > 0 {
-				let labelRect = cut(vis, Rect{C: at.C + 1, R: mid, W: lw + 1, H: 1})
-				h.cellsPut = h.cellsPut + cut(vis, Rect{C: at.C + 1, R: mid, W: lw, H: 1}).W
+				let labelRect = cut(vis, grid.Rect{C: at.C + 1, R: mid, W: lw + 1, H: 1})
+				h.cellsPut = h.cellsPut + cut(vis, grid.Rect{C: at.C + 1, R: mid, W: lw, H: 1}).W
 				paint = hostRectUnion(paint, labelRect)
 			}
 		}
@@ -3599,10 +3599,10 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 			d = drawnAt{..d, nameC: at.C + markW, nameR: at.R, name: x.Label}
 		}
 		if w1 > 0 {
-			paint = hostRectUnion(paint, Rect{C: s1, R: at.R, W: e1 - s1, H: 1})
+			paint = hostRectUnion(paint, grid.Rect{C: s1, R: at.R, W: e1 - s1, H: 1})
 		}
 		if w2 > 0 {
-			paint = hostRectUnion(paint, Rect{C: s2, R: at.R, W: e2 - s2, H: 1})
+			paint = hostRectUnion(paint, grid.Rect{C: s2, R: at.R, W: e2 - s2, H: 1})
 		}
 	case ui.ToggleNode as x:
 		if full {
@@ -3621,10 +3621,10 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 			d = drawnAt{..d, nameC: at.C + markW, nameR: at.R, name: x.Label}
 		}
 		if w1 > 0 {
-			paint = hostRectUnion(paint, Rect{C: s1, R: at.R, W: e1 - s1, H: 1})
+			paint = hostRectUnion(paint, grid.Rect{C: s1, R: at.R, W: e1 - s1, H: 1})
 		}
 		if w2 > 0 {
-			paint = hostRectUnion(paint, Rect{C: s2, R: at.R, W: e2 - s2, H: 1})
+			paint = hostRectUnion(paint, grid.Rect{C: s2, R: at.R, W: e2 - s2, H: 1})
 		}
 	case ui.InputNode as x:
 		if full {
@@ -3640,12 +3640,12 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 		}
 		h.cellsPut = h.cellsPut + w1 + w2
 		if w1 > 0 {
-			paint = hostRectUnion(paint, Rect{C: s1, R: at.R, W: e1 - s1, H: 1})
+			paint = hostRectUnion(paint, grid.Rect{C: s1, R: at.R, W: e1 - s1, H: 1})
 		}
 		if w2 > 0 {
-			paint = hostRectUnion(paint, Rect{C: s2, R: at.R, W: e2 - s2, H: 1})
+			paint = hostRectUnion(paint, grid.Rect{C: s2, R: at.R, W: e2 - s2, H: 1})
 		}
-		let inner = cut(vis, Rect{C: at.C + 1, R: at.R, W: at.W - 2, H: at.H})
+		let inner = cut(vis, grid.Rect{C: at.C + 1, R: at.R, W: at.W - 2, H: at.H})
 		if x.Value == "" {
 			let (w3, s3, e3, sp3) = hostWriteRow(g, x.Placeholder, at.C+1, at.R, inner, grid.Faint)
 			if sp3 {
@@ -3656,7 +3656,7 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 				d = drawnAt{..d, nameC: at.C + 1, nameR: at.R, name: x.Placeholder}
 			}
 			if w3 > 0 {
-				paint = hostRectUnion(paint, Rect{C: s3, R: at.R, W: e3 - s3, H: 1})
+				paint = hostRectUnion(paint, grid.Rect{C: s3, R: at.R, W: e3 - s3, H: 1})
 			}
 		} else {
 			for i, line in strings.Split(x.Value, "\n") {
@@ -3667,7 +3667,7 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 				}
 				h.cellsPut = h.cellsPut + w3
 				if w3 > 0 {
-					paint = hostRectUnion(paint, Rect{C: s3, R: r, W: e3 - s3, H: 1})
+					paint = hostRectUnion(paint, grid.Rect{C: s3, R: r, W: e3 - s3, H: 1})
 				}
 			}
 		}
@@ -3702,7 +3702,7 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 			d = drawnAt{..d, nameC: at.C, nameR: at.R, name: x.Text}
 		}
 		if written > 0 {
-			paint = Rect{C: startC, R: at.R, W: endC - startC, H: 1}
+			paint = grid.Rect{C: startC, R: at.R, W: endC - startC, H: 1}
 			paintSimple = true
 		}
 	case ui.ReadoutNode as x:
@@ -3721,7 +3721,7 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 			d = drawnAt{..d, nameC: at.C, nameR: at.R, name: reading}
 		}
 		if written > 0 {
-			paint = Rect{C: startC, R: at.R, W: endC - startC, H: 1}
+			paint = grid.Rect{C: startC, R: at.R, W: endC - startC, H: 1}
 			paintSimple = true
 		}
 	case ui.SemanticNode[E] as x:
@@ -3744,10 +3744,10 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 		}
 		h.cellsPut = h.cellsPut + w1 + w2
 		if w1 > 0 {
-			paint = hostRectUnion(paint, Rect{C: s1, R: mid, W: e1 - s1, H: 1})
+			paint = hostRectUnion(paint, grid.Rect{C: s1, R: mid, W: e1 - s1, H: 1})
 		}
 		if w2 > 0 {
-			paint = hostRectUnion(paint, Rect{C: s2, R: mid, W: e2 - s2, H: 1})
+			paint = hostRectUnion(paint, grid.Rect{C: s2, R: mid, W: e2 - s2, H: 1})
 		}
 		d.markR = mid
 		nodeOpens = opens(h, id)
@@ -3766,7 +3766,7 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 				d = drawnAt{..d, nameC: at.C + cellsOf(pre), nameR: mid, name: x.Access.Name}
 			}
 			if w3 > 0 {
-				paint = hostRectUnion(paint, Rect{C: s3, R: mid, W: e3 - s3, H: 1})
+				paint = hostRectUnion(paint, grid.Rect{C: s3, R: mid, W: e3 - s3, H: 1})
 			}
 		}
 	}
@@ -3802,14 +3802,14 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 	}
 }
 
-func hostPaintKids[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id ui.Id[E], dy int, clip Rect, fenceOff bool, full bool) {
+func hostPaintKids[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id ui.Id[E], dy int, clip grid.Rect, fenceOff bool, full bool) {
 	let nkids = hostKidCount(h, id)
 	for i in 0..nkids {
 		hostPaintNode[S, E, D, F](h, g, hostKidAt(h, id, i), dy, clip, fenceOff, full, true)
 	}
 }
 
-func hostInverse(g mut grid.Grid, vis Rect) int {
+func hostInverse(g mut grid.Grid, vis grid.Rect) int {
 	if vis.W <= 0 || vis.H <= 0 {
 		return 0
 	}
@@ -3825,7 +3825,7 @@ func hostInverse(g mut grid.Grid, vis Rect) int {
 }
 
 // inverse shows the cells of vis in reverse video: the focused control.
-func inverse(g mut grid.Grid, vis Rect) {
+func inverse(g mut grid.Grid, vis grid.Rect) {
 	for r in vis.R..vis.R+vis.H {
 		for c in vis.C..vis.C+vis.W {
 			let cell = grid.At(*g, c, r)
