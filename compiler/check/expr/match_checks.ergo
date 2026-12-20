@@ -656,7 +656,7 @@ func checkRangeHeader(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, rs syn
 // of a function or literal with a result, ending at Rbrace (Totality 3);
 // a value if or match (D-C1); or an arm of a catch whose value, of the
 // type ValueType, is used (Catch 7). A law's body (Law) ends in a bool
-// (types.md, Laws 5): a path without a value is S108, as stage 0's lawBody.
+// (types.md, Laws 8): a path without a value is S108, as stage 0's lawBody.
 type tailWhy = tailBody{Rbrace int, Label string, Law bool} | tailBranch{} | tailArm{ValueType string}
 
 // LawTailWithoutValueIsS108: a law whose body ends in a statement is S108
