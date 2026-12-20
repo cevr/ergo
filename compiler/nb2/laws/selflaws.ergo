@@ -656,7 +656,9 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 // field. Kind 0 gives P a NewP that takes a sealr.Root, a record of
 // another package with an unexported field (as fs.Host is to std/fs/mapped),
 // and whose Put writes in the root's folder; kind 1 a NewP that takes an
-// int and writes nothing; kind 2 no NewP. Bit 0 of ctxs adds onPure, a
+// int and writes nothing; kind 2 no NewP; kind 3 a NewP that needs a
+// capability (as std/os's NewHost needs Ambient) and writes nothing, and
+// its onTest builds P by a call (as std/os's onTestHost calls NewTestHost). Bit 0 of ctxs adds onPure, a
 // context that builds a P that writes nothing; bit 1 onTest, a context that
 // needs TestAmbient and builds a P that writes in the case's folder.
 func selflawsCtorSource(kind int, ctxs int) string {
@@ -667,11 +669,15 @@ func selflawsCtorSource(kind int, ctxs int) string {
 		b.WriteString("func NewP(r sealr.Root) P { P{put: func() bool { write(sealr.Dir(r)+\"f\", \"x\", 420, 0) == 0 }} }\n\n")
 	} else if kind == 1 {
 		b.WriteString("func NewP(n int) P { P{put: func() bool { n == n }} }\n\n")
+	} else if kind == 3 {
+		b.WriteString("func NewP() P needs TestAmbient { P{put: func() bool { true }} }\n\nfunc testP() P needs TestAmbient { P{put: func() bool { write(\"f\", \"x\", 420, 0) == 0 }} }\n\n")
 	}
 	if ctxs&1 != 0 {
 		b.WriteString("let onPure = context { Ops: P{put: func() bool { true }} }\n\n")
 	}
-	if ctxs&2 != 0 {
+	if ctxs&2 != 0 && kind == 3 {
+		b.WriteString("let onTest = context needs TestAmbient { Ops: testP() }\n")
+	} else if ctxs&2 != 0 {
 		b.WriteString("let onTest = context needs TestAmbient { Ops: P{put: func() bool { write(\"f\", \"x\", 420, 0) == 0 }} }\n")
 	}
 	b.String()
@@ -770,7 +776,8 @@ func selflawsCtorWant(kind int, ctxs int) []string {
 
 // AConstructorIsTakenOnlyWhereACaseDrawsItsParameters: over every shape of
 // a provider P that holds a function field (a NewP whose parameter is a
-// record another package seals, one whose parameter is drawn, none) and of
+// record another package seals, one whose parameter is drawn, none, one
+// that needs a capability) and of
 // the contexts that build a P (none, one, one that needs TestAmbient,
 // both), the runs of P's member law are the Go route's
 // (selflawsCtorWant): a run for P only where its NewP is a constructor or
@@ -779,9 +786,12 @@ func selflawsCtorWant(kind int, ctxs int) []string {
 // and no file is left on it.
 //
 // Kills mutant 'laws-ctor-taken-whatever-its-parameters' (NewP is called
-// on a drawn sealr.Root: the run for P stays and writes outside a folder).
+// on a drawn sealr.Root: the run for P stays and writes outside a folder)
+// and 'laws-ctor-needing-a-capability-keeps-its-refused-run' (the run for
+// a P whose NewP needs TestAmbient stays listed, refused, beside the
+// context that builds P, where testexec.ContextCarries leaves it out).
 law AConstructorIsTakenOnlyWhereACaseDrawsItsParameters() {
-	for kind in 0..3 {
+	for kind in 0..4 {
 		for ctxs in 0..4 {
 			let run = match selflawsCtorRuns(kind, ctxs) {
 			case option.Some as got:
@@ -1954,6 +1964,9 @@ type selflawsCtxEntry {
 	lawPkg   string,
 	owner    string,
 	provided option.Option[dense.ID[store.TKey]],
+	// written is the entry's type as discovery reads it
+	// (testexec.ContextEntryType), "" when syntax reads none.
+	written string,
 }
 
 // selflawsUnderContexts adds to cands the runs under the named contexts of
@@ -2002,12 +2015,50 @@ func selflawsUnderContexts(loaded Loaded, byPath Map[string, int], refs mut Map[
 	for c in cands {
 		match c.member {
 		case option.Some as mb:
-			out = out.Append(candidate{..c, member: option.Some{Value: selflawsNoGenerator(d, mb.Value)}})
+			let (carried, unread) = selflawsCarried(d, entries, mb.Value)
+			if carried {
+				continue
+			}
+			let kept = if unread != "" { memberBinding{..mb.Value, unrun: unread} } else { selflawsNoGenerator(d, mb.Value) }
+			out = out.Append(candidate{..c, member: option.Some{Value: kept}})
 		case option.None:
 			out = out.Append(c)
 		}
 	}
 	out.Concat(under)
+}
+
+// selflawsCarried is whether a named context of the package carries the
+// run "for P" of mb (P its provider), by discovery's decision
+// (testexec.ContextCarries over the entry's written type): the run is then
+// not listed, on either tier. Else, where the checker types an entry as a
+// P that decision would carry but syntax reads no type from it, the run
+// stays listed and is refused naming the entry (selflawsUnreadEntry).
+func selflawsCarried(d load.Typed, entries []selflawsCtxEntry, mb memberBinding) (bool, string) {
+	if mb.underCtx != "" || mb.providerDecl == "" {
+		return (false, "")
+	}
+	let p = mb.providerDecl
+	let mut unread = ""
+	for e in entries {
+		if e.lawPkg != mb.lawPkgPath || e.owner != mb.ownerName {
+			continue
+		}
+		if testexec.ContextCarries(d.K.Parsed, p, e.written) {
+			return (true, "")
+		}
+		if unread == "" && e.written != p && selflawsLocalName(d, e.provided) == p && testexec.ContextCarries(d.K.Parsed, p, p) {
+			unread = selflawsUnreadEntry(e.ctx, e.owner, p)
+		}
+	}
+	(false, unread)
+}
+
+// selflawsUnreadEntry is the refusal of the run "for p" that the context
+// ctx carries, by its entry for owner, where discovery reads no type from
+// that entry.
+func selflawsUnreadEntry(ctx string, owner string, p string) string {
+	"law: context \(ctx) builds \(p) by its entry \(owner), whose type discovery does not read: it reads an entry's type only from \(p){…}, a call of a function of this package or try of one; write the entry so"
 }
 
 // selflawsDropBuilt is results, judged for selected in order, without each
@@ -2043,7 +2094,8 @@ func selflawsCannotBuild(c candidate, r LawResult) bool {
 			return false
 		}
 		if mb.Value.unrun != "" {
-			return r.InterpWhy == CauseKey(mb.Value.unrun)
+			// A run refused for an entry discovery cannot read stays listed.
+			return !strings.HasPrefix(mb.Value.unrun, "law: context ") && r.InterpWhy == CauseKey(mb.Value.unrun)
 		}
 		r.CasesRun == 0 && (strings.HasPrefix(r.InterpWhy, "input: ") || strings.HasPrefix(r.InterpWhy, "its values have no generator: ") || r.InterpWhy == CauseKey(selflawsBuiltOnly(mb.Value.providerDecl)))
 	case option.None:
@@ -2161,14 +2213,14 @@ func selflawsCtxEntries(byPath Map[string, int], d load.Typed, pkgPath string) [
 			continue
 		}
 		for cl in testexec.ContextClaimsOf(p) {
-			let provided = match dense.Unpack(cl.Value) {
+			let (provided, written) = match dense.Unpack(cl.Value) {
 			case option.Some as v:
-				selflawsTypeOf(d, file, v.Value)
+				(selflawsTypeOf(d, file, v.Value), testexec.ContextEntryType(d.K.Parsed, file, v.Value))
 			case option.None:
 				continue
 			}
 			let lawPkg = if cl.Path == "" { pkgPath } else { selflawsImportPath(d, byPath, cl.Path, cl.Type) }
-			out = selflawsInsertByCtx(out, selflawsCtxEntry{ctx: cl.Harness, lawPkg: lawPkg, owner: cl.Type, provided: provided})
+			out = selflawsInsertByCtx(out, selflawsCtxEntry{ctx: cl.Harness, lawPkg: lawPkg, owner: cl.Type, provided: provided, written: written})
 		}
 	}
 	out
