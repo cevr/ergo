@@ -1264,7 +1264,9 @@ static uint32_t push_reserved(ErgoActor *a, uint32_t kind, void *msg, uint32_t e
    and the sender parks until the runner takes it (OK) or admission's
    close turns it away (Stopped, the message still the sender's). A
    sender stopped while parked gives up the same way unless the take came
-   first. It counts among the senders waiting meanwhile. */
+   first. It counts among the senders waiting until the runner reaches
+   its node (the runner lowers the count: once the take is seen, the
+   actor may be gone, so the sender touches only v). */
 static uint32_t rdv_push(ErgoActor *a, uint32_t kind, void *msg, uint32_t epoch) {
     Rdv *v = (Rdv *)pool_zget(CLS_SMALL);
     v->w.f = ergo_fiber_self();
@@ -1272,6 +1274,7 @@ static uint32_t rdv_push(ErgoActor *a, uint32_t kind, void *msg, uint32_t epoch)
     atomic_fetch_add_explicit(&a->waiters_n, 1u, memory_order_seq_cst);
     uint32_t r = ERGO_SEND_STOPPED;
     if (push_reserved(a, kind | K_RDV, v, epoch) != ERGO_SEND_OK) {
+        atomic_fetch_sub_explicit(&a->waiters_n, 1u, memory_order_seq_cst);
         pool_put(CLS_SMALL, v);
     } else if (!waiter_park_stoppable(&v->w)) {
         spin_lock(&v->w.lk);
@@ -1288,15 +1291,15 @@ static uint32_t rdv_push(ErgoActor *a, uint32_t kind, void *msg, uint32_t epoch)
         r = v->w.granted != 0u ? ERGO_SEND_OK : ERGO_SEND_STOPPED;
         pool_put(CLS_SMALL, v);
     }
-    atomic_fetch_sub_explicit(&a->waiters_n, 1u, memory_order_seq_cst);
     return r;
 }
 
 /* The runner reached a rendezvous node: nd becomes the plain node of the
    message and its sender learns OK (take) or Stopped (!take). false: the
    message is not the runner's (turned away, or its sender gave up). */
-static bool rdv_settle(Node *nd, bool take) {
+static bool rdv_settle(ErgoActor *a, Node *nd, bool take) {
     Rdv *v = (Rdv *)nd->msg;
+    atomic_fetch_sub_explicit(&a->waiters_n, 1u, memory_order_seq_cst);
     spin_lock(&v->w.lk);
     if (v->gone != 0u) {
         spin_unlock(&v->w.lk);
@@ -1778,7 +1781,7 @@ static void finish(ErgoActor *a, uint32_t kind, void *value, uint32_t reason) {
     while (take(a, &nd)) {
         if ((nd.kind & K_RDV) != 0u) {
             /* A rendezvous send never taken: Stopped, its message its own. */
-            (void)rdv_settle(&nd, false);
+            (void)rdv_settle(a, &nd, false);
             continue;
         }
         switch (nd.kind) {
@@ -1919,7 +1922,7 @@ static bool crash(ErgoActor *a, void *value, uint32_t reason) {
                        the next incarnation, behind what came after the
                        crash, as a waiting Push of Go's mailbox does. */
                     if (push_reserved(a, nd.kind, nd.msg, nd.epoch) != ERGO_SEND_OK) {
-                        (void)rdv_settle(&nd, false);
+                        (void)rdv_settle(a, &nd, false);
                     }
                     break;
                 }
@@ -1975,7 +1978,7 @@ static bool handle(ErgoActor *a, Node *nd) {
     const ErgoActorSpec *sp = a->spec;
     Reply *r = NULL;
     if ((nd->kind & K_RDV) != 0u &&
-        !rdv_settle(nd, (atomic_load_explicit(&a->gate, memory_order_acquire) & GATE_CLOSED) == 0u)) {
+        !rdv_settle(a, nd, (atomic_load_explicit(&a->gate, memory_order_acquire) & GATE_CLOSED) == 0u)) {
         /* Turned away by admission's close (a Drain), or given up. */
         return false;
     }
