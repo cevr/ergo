@@ -307,14 +307,9 @@ func limitInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8) {
 // hosted main published (nativeabi.HostedLinuxSchedSlotSymbol) is the
 // runtime's initial-exec ergo_sched_tls (nativeabi.HostedLinuxSlotOf).
 // sched.h's %fs:ergo_sched_tls@tpoff with the offset loaded in place of
-// the relocation. Six instructions on arm64 (mrs, adrp, add, ldr, add,
-// ldr for the limit) against the freestanding form's two (mrs, ldr).
+// the relocation.
 func frameHostedSchedInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8, tmp uint8) {
-	if c.arch == objfmt.ArchARM64 {
-		objfmt.ThreadPointer(e, dst)
-	} else {
-		e.LoadThread(dst, 0)
-	}
+	e.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff))
 	e.AddrSym(tmp, rtSym(c, nativeabi.HostedLinuxSchedSlotSymbol), uint64(0))
 	e.Load(tmp, tmp, 0, 8, false)
 	e.Arith(objfmt.ArithAdd, dst, tmp)
@@ -447,14 +442,73 @@ func le32(b []byte, at int) uint32 {
 	uint32(b[at]) | uint32(b[at+1])<<8 | uint32(b[at+2])<<16 | uint32(b[at+3])<<24
 }
 
+// frameTpRun runs code, the hosted limit read frameHostedLimitInto emitted
+// for arm64 with its relocations rels, on a thread whose tpidr_el0 is tp,
+// with the published offset word pub at address sym (the symbol want that
+// rels name): it is the address the last load read, and false when an
+// instruction is outside the forms such a read encodes to, or when a load
+// before the last read anything but the published word (the dtv at
+// [tp+0] among them).
+func frameTpRun(code []byte, rels []objfmt.AsmReloc, want uint32, tp uint64, pub uint64, sym uint64) (uint64, bool) {
+	let mut x = []uint64{}
+	for k in 0..32 {
+		x = x.Append(uint64(0x5eed0000) + uint64(k))
+	}
+	let mut last = uint64(0)
+	let mut loads = 0
+	let mut pc = 0
+	for pc+4 <= code.Len() {
+		let w = objfmt.ReadU32At(code, pc) catch {
+		case objfmt.Short:
+			return (uint64(0), false)
+		}
+		let mut rel = -1
+		for k, r in rels {
+			if int(r.Off) == pc && r.Sym == want {
+				rel = k
+			}
+		}
+		if (w & ^uint32(31)) == uint32(0xD53BD040) {
+			x[int(w&uint32(31))] = tp
+		} else {
+			let i = objfmt.DecodeA64(w) catch {
+			case objfmt.NotA64:
+				return (uint64(0), false)
+			}
+			if i.Rd == uint8(31) || i.Rn == uint8(31) {
+				return (uint64(0), false)
+			}
+			if i.Form == objfmt.A64Adrp && rel >= 0 && rels[rel].Kind == objfmt.RelocArm64Page21 {
+				x[int(i.Rd)] = sym & ^uint64(0xfff)
+			} else if i.Form == objfmt.A64AddImm && rel >= 0 && rels[rel].Kind == objfmt.RelocArm64PageOff12 {
+				x[int(i.Rd)] = x[int(i.Rn)] + (sym & uint64(0xfff))
+			} else if i.Form == objfmt.A64AddImm && rel < 0 && i.Imm2 == 0 {
+				x[int(i.Rd)] = x[int(i.Rn)] + uint64(i.Imm)
+			} else if i.Form == objfmt.A64AddReg && rel < 0 {
+				x[int(i.Rd)] = x[int(i.Rn)] + x[int(i.Rm)]
+			} else if i.Form == objfmt.A64LdrOff && rel < 0 && i.Imm2 == 3 {
+				if loads > 0 && last != sym {
+					return (uint64(0), false)
+				}
+				last = x[int(i.Rn)] + uint64(i.Imm)
+				loads = loads + 1
+				x[int(i.Rd)] = if last == sym { pub } else { uint64(0xd7) << uint64(40) }
+			} else {
+				return (uint64(0), false)
+			}
+		}
+		pc = pc + 4
+	}
+	(last, loads > 0)
+}
+
 // FrameHostedArm64ReadsTheSchedWordsThroughTls: a linux/arm64 hosted
-// prologue reads the thread pointer's value with mrs tpidr_el0 (not a
-// load of [tp+0], which glibc's aarch64 TLS keeps as the dtv), adds the
-// published slot offset (ergo_linux_sched_offset) and loads the stack
-// limit there: six instructions (mrs, adrp, add, ldr, add, ldr) against
-// the freestanding form's two (mrs, ldr), and the adrp/add pair names
-// the published word with page and low-12 relocations.
-law FrameHostedArm64ReadsTheSchedWordsThroughTls() {
+// prologue's stack-limit read, run on a thread of any tpidr_el0 value
+// with any published slot offset (ergo_linux_sched_offset), loads the
+// limit from tp + that offset + the hosted sched block's stack_limit
+// offset, and reads nothing else but the published word on the way:
+// not [tp+0], which glibc's aarch64 TLS keeps as the dtv.
+law FrameHostedArm64ReadsTheSchedWordsThroughTls(seed int) {
 	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
 	let mut c = newCtx(p)
 	c.arch = objfmt.ArchARM64
@@ -470,88 +524,10 @@ law FrameHostedArm64ReadsTheSchedWordsThroughTls() {
 	case objfmt.Unencodable:
 		return false
 	}
-	let mut f = newCtx(p)
-	f.arch = objfmt.ArchARM64
-	f.regs = archRegs(objfmt.ArchARM64)
-	f.target = LinuxArm64
-	f.hosted = false
-	let mut b = objfmt.NewArm64Asm()
-	limitInto(&f, &b, objfmt.A64X0)
-	let (free, _) = b.Finish() catch {
-	case objfmt.UndefinedLabel:
-		return false
-	case objfmt.Unencodable:
-		return false
-	}
-	if code.Len() != 24 || free.Len() != 8 || rels.Len() != 2 {
-		return false
-	}
-	if rels[0].Kind != objfmt.RelocArm64Page21 || rels[1].Kind != objfmt.RelocArm64PageOff12 || rels[0].Sym != want || rels[1].Sym != want {
-		return false
-	}
-	let w0 = objfmt.ReadU32At(code, 0) catch {
-	case objfmt.Short:
-		return false
-	}
-	let w1 = objfmt.ReadU32At(code, 4) catch {
-	case objfmt.Short:
-		return false
-	}
-	let w2 = objfmt.ReadU32At(code, 8) catch {
-	case objfmt.Short:
-		return false
-	}
-	let w3 = objfmt.ReadU32At(code, 12) catch {
-	case objfmt.Short:
-		return false
-	}
-	let w4 = objfmt.ReadU32At(code, 16) catch {
-	case objfmt.Short:
-		return false
-	}
-	let w5 = objfmt.ReadU32At(code, 20) catch {
-	case objfmt.Short:
-		return false
-	}
-	let fw0 = objfmt.ReadU32At(free, 0) catch {
-	case objfmt.Short:
-		return false
-	}
-	let fw1 = objfmt.ReadU32At(free, 4) catch {
-	case objfmt.Short:
-		return false
-	}
-	let i1 = objfmt.DecodeA64(w1) catch {
-	case objfmt.NotA64:
-		return false
-	}
-	let i2 = objfmt.DecodeA64(w2) catch {
-	case objfmt.NotA64:
-		return false
-	}
-	let i3 = objfmt.DecodeA64(w3) catch {
-	case objfmt.NotA64:
-		return false
-	}
-	let i4 = objfmt.DecodeA64(w4) catch {
-	case objfmt.NotA64:
-		return false
-	}
-	let i5 = objfmt.DecodeA64(w5) catch {
-	case objfmt.NotA64:
-		return false
-	}
-	let fi1 = objfmt.DecodeA64(fw1) catch {
-	case objfmt.NotA64:
-		return false
-	}
-	let limitOff = int(nativeabi.HostedLinuxSchedStackLimitOff)
-	let freeOff = int(nativeabi.ThreadBlockSchedOff + nativeabi.SchedTLSStackLimitOff)
-		w0 == uint32(0xD53BD040) && fw0 == uint32(0xD53BD040) &&
-		i1.Form == objfmt.A64Adrp && i1.Rd == objfmt.A64X9 &&
-		i2.Form == objfmt.A64AddImm && i2.Rd == objfmt.A64X9 && i2.Rn == objfmt.A64X9 && i2.Imm == 0 &&
-		i3.Form == objfmt.A64LdrOff && i3.Rd == objfmt.A64X9 && i3.Rn == objfmt.A64X9 && i3.Imm == 0 && i3.Imm2 == 3 &&
-		i4.Form == objfmt.A64AddReg && i4.Rd == objfmt.A64X0 && i4.Rn == objfmt.A64X0 && i4.Rm == objfmt.A64X9 &&
-		i5.Form == objfmt.A64LdrOff && i5.Rd == objfmt.A64X0 && i5.Rn == objfmt.A64X0 && i5.Imm == limitOff && i5.Imm2 == 3 &&
-		fi1.Form == objfmt.A64LdrOff && fi1.Rd == objfmt.A64X0 && fi1.Rn == objfmt.A64X0 && fi1.Imm == freeOff && fi1.Imm2 == 3
+	let s = uint64(bits.Unsigned64(int64(seed)))
+	let tp = (uint64(0x7f00) << uint64(32)) | ((s * uint64(2654435761)) & uint64(0xfffffff0))
+	let pub = ((s>>uint64(7))&uint64(0xfff))*uint64(16) + uint64(16)
+	let sym = uint64(0x4a0000) + ((s >> uint64(3)) & uint64(0xff8))
+	let (last, ok) = frameTpRun(code, rels, want, tp, pub, sym)
+	ok && last == tp+pub+uint64(nativeabi.HostedLinuxSchedStackLimitOff)
 }

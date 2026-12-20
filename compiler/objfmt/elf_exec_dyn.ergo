@@ -885,56 +885,6 @@ func elfExecDynStartObject(mach uint32, entry string) []byte fails NotLinked {
 	}
 }
 
-func elfExecDynPatchAdrp(w mut Buf, at int, pAddr uint64, target uint64, input int, r int, name string) fails NotLinked {
-	let word = ReadU32At(w.b, at) catch {
-	case Short:
-		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
-	}
-	if (word & uint32(0x9f000000)) != uint32(0x90000000) {
-		return linkRefuse("reloc", "input \(input): relocation \(r) does not patch an ADRP instruction")
-	}
-	let pageDelta = bits.Signed64((target & ^uint64(0xfff)) - (pAddr & ^uint64(0xfff)))
-	if pageDelta < -0x100000000 || pageDelta >= 0x100000000 {
-		return linkRefuse("reloc", "input \(input): relocation \(r) to \(name) is out of ADRP page range")
-	}
-	let pg = pageDelta >> 12
-	let immlo = uint32(pg & int64(3))
-	let immhi = uint32((pg >> 2) & int64(0x7ffff))
-	w.Put32(at, (word & ^uint32(0x60ffffe0))|(immhi<<uint32(5))|(immlo<<uint32(29)))
-}
-
-func elfExecDynPatchAddLo12(w mut Buf, at int, target uint64, input int, r int) fails NotLinked {
-	let word = ReadU32At(w.b, at) catch {
-	case Short:
-		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
-	}
-	let top = word & uint32(0xff800000)
-	if top != uint32(0x91000000) && top != uint32(0x11000000) {
-		return linkRefuse("reloc", "input \(input): relocation \(r) does not patch an ADD immediate instruction")
-	}
-	if ((word >> uint32(22)) & uint32(1)) != uint32(0) {
-		return linkRefuse("reloc", "input \(input): relocation \(r) patches a shifted ADD immediate")
-	}
-	w.Put32(at, (word & ^(uint32(0xfff)<<uint32(10)))|(uint32(target&uint64(0xfff))<<uint32(10)))
-}
-
-func elfExecDynPatchLdst(w mut Buf, at int, target uint64, t uint32, input int, r int, name string) fails NotLinked {
-	let word = ReadU32At(w.b, at) catch {
-	case Short:
-		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
-	}
-	let shift = ea64LdstShift(t)
-	let bytes = 1 << shift
-	if (word&uint32(0x3b000000)) != uint32(0x39000000) || ea64LdstScale(word) != shift {
-		return linkRefuse("reloc", "input \(input): relocation \(r) does not patch a \(bytes)-byte load or store with an unsigned offset")
-	}
-	let lo12 = target & uint64(0xfff)
-	if lo12%uint64(bytes) != uint64(0) {
-		return linkRefuse("reloc", "input \(input): relocation \(r) to \(name) is not \(bytes)-byte aligned")
-	}
-	w.Put32(at, (word&^(uint32(0xfff)<<uint32(10)))|(uint32(lo12>>uint64(shift))<<uint32(10)))
-}
-
 func elfExecDynPatchGotLd(w mut Buf, at int, slotAddr uint64, input int, r int) fails NotLinked {
 	let word = ReadU32At(w.b, at) catch {
 	case Short:
@@ -948,20 +898,6 @@ func elfExecDynPatchGotLd(w mut Buf, at int, slotAddr uint64, input int, r int) 
 		return linkRefuse("reloc", "input \(input): GOT slot for relocation \(r) is not 8-byte aligned")
 	}
 	w.Put32(at, (word&^(uint32(0xfff)<<uint32(10)))|(uint32(lo12>>uint64(3))<<uint32(10)))
-}
-
-func elfExecDynPatchBranch(w mut Buf, at int, target uint64, pAddr uint64, kind uint8, input int, r int, name string) fails NotLinked {
-	let word = ReadU32At(w.b, at) catch {
-	case Short:
-		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
-	}
-	let patched = A64Resolve(kind, word, target, pAddr) catch {
-	case Unencodable:
-		return linkRefuse("reloc", "input \(input): relocation \(r) to \(name) is out of branch range")
-	case NotA64:
-		return linkRefuse("reloc", "input \(input): relocation \(r) does not patch a branch instruction")
-	}
-	w.Put32(at, patched)
 }
 
 // LinkHostedExecutable links the relocatable objects objs hosted on
@@ -1349,14 +1285,13 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 					w.Put32(at, uint32(v&uint64(0xffffffff)))
 				} else if t == RAArch64Call26 || t == RAArch64Jump26 {
 					let target = if isImport && impIdx >= 0 { elfExecDynBase + lay.pltOff + uint64(16*impIdx) } else { sv }
-					let kind = if t == RAArch64Call26 { RelocCall } else { RelocJump }
-					try elfExecDynPatchBranch(&w, at, target+add, pAddr, kind, i, r, name)
+					try ea64PatchBranch(&w, at, target+add, pAddr, t, i, r, name)
 				} else if t == RAArch64AdrPrelPgHi21 {
-					try elfExecDynPatchAdrp(&w, at, pAddr, sv+add, i, r, name)
+					try ea64PatchAdrp(&w, at, pAddr, sv+add, i, r, name)
 				} else if t == RAArch64AddAbsLo12Nc {
-					try elfExecDynPatchAddLo12(&w, at, sv+add, i, r)
+					try ea64PatchAddLo12(&w, at, sv+add, i, r)
 				} else if t == RAArch64Ldst8AbsLo12Nc || t == RAArch64Ldst16AbsLo12Nc || t == RAArch64Ldst32AbsLo12Nc || t == RAArch64Ldst64AbsLo12Nc || t == RAArch64Ldst128AbsLo12Nc {
-					try elfExecDynPatchLdst(&w, at, sv+add, t, i, r, name)
+					try ea64PatchLdst(&w, at, sv+add, t, i, r, name)
 				} else if t == RAArch64AdrGotPage {
 					if slot < 0 {
 						return linkRefuse("reloc", "input \(i): ADR_GOT_PAGE relocation \(r) has no slot")
@@ -1366,7 +1301,7 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 					} else {
 						w.Put64(slotFile, sv)
 					}
-					try elfExecDynPatchAdrp(&w, at, pAddr, slotAddr+add, i, r, name)
+					try ea64PatchAdrp(&w, at, pAddr, slotAddr+add, i, r, name)
 				} else if t == RAArch64Ld64GotLo12Nc {
 					if slot < 0 {
 						return linkRefuse("reloc", "input \(i): LD64_GOT_LO12_NC relocation \(r) has no slot")
@@ -1386,7 +1321,7 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 					}
 					w.Put64(slotFile, elfExecDynArm64TpOff(sv, lay))
 					if t == elfExecDynArm64TlsIeAdrGotTpRelPage21 {
-						try elfExecDynPatchAdrp(&w, at, pAddr, slotAddr+add, i, r, name)
+						try ea64PatchAdrp(&w, at, pAddr, slotAddr+add, i, r, name)
 					} else {
 						try elfExecDynPatchGotLd(&w, at, slotAddr+add, i, r)
 					}
