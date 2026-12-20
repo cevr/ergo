@@ -1,0 +1,15 @@
+type Clock {
+	Now() int,
+}
+
+type Fixed {} implements Clock
+
+func Now(_ Fixed) int {
+	7
+}
+
+let Real = context {
+	Clock: Fixed,
+}
+
+let y = with Real { Clock.Now() }

@@ -1,0 +1,5 @@
+type Clock {
+	Now() int,
+}
+
+let h = func() int needs Clock { Clock.Now() }
