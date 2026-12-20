@@ -25,7 +25,10 @@ import strings
 //   ergo_task_spawn and ergo_set_spawn: ergo_task_go's and ergo_set_go's
 //   words, the body on a fiber of its own; ergo_task_join(h) and
 //   ergo_set_join(h) wait for it on the run queue (waitOn) and do
-//   nothing here, where every body has ended.
+//   nothing here, where every body has ended; so do Stop's
+//   ergo_task_stop_join(h), which first stops the task's fiber
+//   (fiberStopTask), and ergo_set_stop_members(h), which stops the Set's
+//   queued members (fiberStopSet).
 //   ergo_task_exit(h) (int, E)       ergo_task_value(h) T
 //   ergo_task_exit_contained(h) (int, E): ergo_task_exit's answer
 //   ergo_task_defect(h) d: the Defect handle, the Task's own cell
@@ -529,7 +532,11 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 		return tasksNewSetCellPlain(m, args[0].N, kind, limit, if keep { args[3] } else { unit() }, keep)
 	}
 	let c = try handleRefCell(m, args[0], name)
-	if name == "ergo_task_join" || name == "ergo_set_join" {
+	if name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_task_stop_join" {
+		return unit()
+	}
+	if name == "ergo_set_stop_members" {
+		fiberStopSet(m, c)
 		return unit()
 	}
 	if name == "ergo_set_wait" {
@@ -619,7 +626,7 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 		fail Defect{Msg: "nb2 interp: \(name) of no task cell"}
 	}
 	let c = h.cells[id]
-	if name == "ergo_task_join" || name == "ergo_set_join" {
+	if name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_task_stop_join" || name == "ergo_set_stop_members" {
 		return rvZero()
 	}
 	if name == "ergo_set_wait" {
