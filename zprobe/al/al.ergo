@@ -1,0 +1,106 @@
+import core
+import machines
+import option
+
+type S = A{} | B{}
+
+func name(s S) string {
+	match s {
+	case A:
+		"a"
+	case B:
+		"b"
+	}
+}
+
+func kind(d Decision[S, int]) string {
+	match d {
+	case machines.Reject:
+		"reject"
+	case machines.Ignore:
+		"ignore"
+	case machines.Enter[S] as e:
+		"enter " + name(e.Next)
+	case machines.Emit[S, int] as m:
+		"emit \(m.Output)"
+	case _:
+		"other"
+	}
+}
+
+func bare(d machines.Decision[S, int]) string {
+	match d {
+	case Reject:
+		"reject"
+	case Ignore:
+		"ignore"
+	case Enter[S] as e:
+		"enter " + name(e.Next)
+	case Emit[S, int] as m:
+		"emit \(m.Output)"
+	case _:
+		"other"
+	}
+}
+
+func miss(m NoMatch) string { m.Type + "\(m.At)" }
+
+test BareValueThroughNext {
+	assert name(machines.Next[S, int](B, machines.Reject)) == "b"
+}
+
+test QualifiedPatternOnPreludeValue {
+	assert kind(Reject) == "reject" && kind(Ignore) == "ignore"
+}
+
+test BarePatternOnAliasValue {
+	assert bare(machines.Reject) == "reject" && bare(machines.Ignore) == "ignore"
+}
+
+test RecordWithFieldsLiteral {
+	let n = core.NoMatch{Type: "t", At: 3}
+	assert miss(n) == "t3"
+	assert n == NoMatch{Type: "t", At: 3}
+}
+
+test VariantWithPayload {
+	assert bare(machines.Emit[S, int]{Next: A, Output: 4}) == "emit 4"
+	assert kind(Emit[S, int]{Next: A, Output: 5}) == "emit 5"
+	assert bare(machines.Enter[S]{Next: B}) == "enter b"
+}
+
+test EqualityOfTwoSpellings {
+	let x machines.Decision[S, int] = machines.Reject
+	let y Decision[S, int] = Reject
+	assert bare(x) == bare(y)
+	assert machines.Reject == Reject
+}
+
+test InTupleSliceOption {
+	let t = (machines.Reject, 1)
+	let (d, _) = t
+	assert bare(d) == "reject"
+	let xs = []machines.Decision[S, int]{machines.Ignore, machines.Reject}
+	assert bare(xs[0]) == "ignore" && bare(xs[1]) == "reject"
+	let o option.Option[machines.Decision[S, int]] = option.Some[machines.Decision[S, int]]{Value: machines.Ignore}
+	let got = match o {
+	case option.Some as s:
+		bare(s.Value)
+	case option.None:
+		"none"
+	}
+	assert got == "ignore"
+}
+
+test GenericAliasAtAnInstance {
+	let s core.Seq[int] = func(yield func(v int) bool) {
+		let _ = yield(1) && yield(2)
+	}
+	let mut sum = 0
+	for v in s {
+		sum = sum + v
+	}
+	assert sum == 3
+	let r = core.Range[int]{Start: 1, End: 4}
+	assert r.End - r.Start == 3
+}
