@@ -875,10 +875,27 @@ func instantiateNamedType(prog mut Program, pkg uint32, name string, args []uint
 			let vt = prog.Types.FieldType[start+i]
 			let vname = prog.Types.Name[int(vt)]
 			if vname != "" {
-				let vkey = LookupDeclKey(prog.Types.Pkg[int(vt)], vname, args)
+				let vpkg = prog.Types.Pkg[int(vt)]
+				let baseVname, _ = strings.CutOrAll(vname, "[")
+				let vkey = LookupDeclKey(vpkg, baseVname, args)
 				let existingV = LookupTypeByKey(prog.Types, vkey)
 				if existingV != TypeVoid {
 					vs = vs.Append(existingV)
+					continue
+				}
+				if baseVname != vname {
+					let baseV = LookupTypeByKey(prog.Types, LookupDeclKey(vpkg, baseVname, []uint32{}))
+					if baseV != TypeVoid {
+						let instV = instantiateNamedType(prog, vpkg, baseVname, args, baseV)
+						prog.Types.DeclToType[vkey] = instV
+						vs = vs.Append(instV)
+						continue
+					}
+				}
+				let vkey0 = LookupDeclKey(vpkg, vname, args)
+				let existingV0 = LookupTypeByKey(prog.Types, vkey0)
+				if existingV0 != TypeVoid {
+					vs = vs.Append(existingV0)
 					continue
 				}
 			}
@@ -892,6 +909,32 @@ func instantiateNamedType(prog mut Program, pkg uint32, name string, args []uint
 		return AllocNamedType(&prog.Types, KindDefined, pkg, disp, under)
 	}
 	AllocNamedType(&prog.Types, bk, pkg, disp, uint32(0))
+}
+
+// GenericUnionVariantSharesTheVariantInstance: instantiating a generic union
+// resolves a generic variant against the variant's own instantiation, so
+// Option[int]'s Some variant is the same type as Some[int], not a fresh copy
+// named after the uninstantiated parameter. Mutant:
+// eval-generic-union-variant-keeps-param-name.
+law GenericUnionVariantSharesTheVariantInstance() {
+	let mut p = NewProgram()
+	let t0 = InternParam(&p.Types, uint32(0))
+	let pkg = uint32(1)
+	let boxBase = AllocNamedType(&p.Types, KindRecord, pkg, "Box", uint32(0))
+	SetRecordFields(&p.Types, boxBase, []string{"Value"}, []uint32{t0})
+	p.Types.DeclToType[LookupDeclKey(pkg, "Box", []uint32{})] = boxBase
+	let boxT0 = instantiateNamedType(&p, pkg, "Box", []uint32{t0}, boxBase)
+	p.Types.DeclToType[LookupDeclKey(pkg, "Box", []uint32{t0})] = boxT0
+	let direct = instantiateNamedType(&p, pkg, "Box", []uint32{TypeInt}, boxBase)
+	p.Types.DeclToType[LookupDeclKey(pkg, "Box", []uint32{TypeInt})] = direct
+	let uBase = AllocNamedType(&p.Types, KindUnion, pkg, "Opt", uint32(0))
+	SetUnionVariants(&p.Types, uBase, []uint32{boxT0})
+	p.Types.DeclToType[LookupDeclKey(pkg, "Opt", []uint32{})] = uBase
+	let uInt = instantiateNamedType(&p, pkg, "Opt", []uint32{TypeInt}, uBase)
+	p.Types.DeclToType[LookupDeclKey(pkg, "Opt", []uint32{TypeInt})] = uInt
+	let vu = UnwrapType(p.Types, uInt)
+	let variant = p.Types.FieldType[int(p.Types.Aux[int(vu)])]
+	variant == direct
 }
 
 func registerPreludeOptionTypes(prog mut Program, ctx TypeImportCtx) {

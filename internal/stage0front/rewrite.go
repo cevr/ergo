@@ -319,15 +319,25 @@ func (s ledgerSource) find(name string) (*check.Package, bool) {
 // StdLedgerHeader is the first line of the std ledger.
 const StdLedgerHeader = "# std law ledger (runtime.md, Tests 10). Written by go run ./scripts/stdlaws; do not edit.\n"
 
+// rewriteLawDeclHeader is the first line of the std declaration-only
+// digest record written beside std/ergo.laws.
+const rewriteLawDeclHeader = "# std law declaration-only digests (runtime.md, Tests 10). Written by go run ./scripts/stdlaws; deleted with scripts/stdlaws at the cut-over; do not edit.\n"
+
 // FreshStdLedger is the std ledger a fresh run gives: the entries of the
 // check runs of every std package with a rewrite law that a provider's run
 // checks, each package checked as the root of its own unit, as a module's
 // ergo test writes them. A package with no such law runs nothing, so a std
 // with none needs no Go tool. host are the guard lines of the reviewed
 // tables in runtime/v1 (internal/gofacts/hostguard.Entries, LAWFFI LF2d),
-// which the caller runs: the compiler does not link their guards.
-func FreshStdLedger(req BuildRequest, host []gofacts.Entry) (string, error) {
+// which the caller runs: the compiler does not link their guards. It also
+// returns the declaration-only digest record beside the ledger: one line
+// per law line, `law <ledger key> h1:<digest>`, where the digest is Go's
+// lawDigest or funcLawDigest with nil foreign keys (the closed tag and
+// the instance kept).
+func FreshStdLedger(req BuildRequest, host []gofacts.Entry) (string, string, error) {
 	entries := map[string]lower.LedgerEntry{}
+	declDigests := map[string]string{}
+	recordKeys := lower.ForeignKeys(nil)
 	for _, path := range stdlib.Packages() {
 		texts, _ := stdlib.Package(path)
 		names := make([]string, 0, len(texts))
@@ -341,7 +351,7 @@ func FreshStdLedger(req BuildRequest, host []gofacts.Entry) (string, error) {
 		for _, n := range names {
 			f, err := syntax.Parse(texts[n])
 			if err != nil {
-				return "", fmt.Errorf("std %s/%s: %w", path, n, err)
+				return "", "", fmt.Errorf("std %s/%s: %w", path, n, err)
 			}
 			f.Name = n
 			files = append(files, f)
@@ -354,7 +364,7 @@ func FreshStdLedger(req BuildRequest, host []gofacts.Entry) (string, error) {
 		}
 		pkg, err := check.Std.Import(path)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		// A top-level rewrite law's licence run is the evaluator's, so
 		// it needs no Go tool (licenceEntries): a std Go body runs by its
@@ -362,13 +372,27 @@ func FreshStdLedger(req BuildRequest, host []gofacts.Entry) (string, error) {
 		// test does not (AC10), so a skip fails the fresh ledger.
 		lic, skipped, err := licenceEntries(pkg, nil, nil, lower.ShippedForeignKeys(), req.Stderr, nil, build.Toolchain{}, nil)
 		if err != nil {
-			return "", fmt.Errorf("std %s: %w", path, err)
+			return "", "", fmt.Errorf("std %s: %w", path, err)
 		}
 		if len(skipped) > 0 {
-			return "", fmt.Errorf("std %s: %w", path, &LicenceSkippedError{Skipped: skipped})
+			return "", "", fmt.Errorf("std %s: %w", path, &LicenceSkippedError{Skipped: skipped})
 		}
 		for _, e := range lic {
 			entries[e.Key()] = e
+		}
+		for _, law := range pkg.FunctionRewrites() {
+			rec := lower.FuncLawEntry(law, nil, "", recordKeys)
+			found := false
+			for _, e := range lic {
+				if e.Law == rec.Law && e.Provider == rec.Provider {
+					declDigests[e.Key()] = rec.Digest
+					found = true
+					break
+				}
+			}
+			if !found {
+				return "", "", fmt.Errorf("std %s: no licence entry for law %s", path, rec.Law)
+			}
 		}
 		if !rewrites {
 			continue
@@ -386,10 +410,19 @@ func FreshStdLedger(req BuildRequest, host []gofacts.Entry) (string, error) {
 		input := func() (build.Input, error) { return unitInput(unit, stdDependencies(), test) }
 		ev, err := lower.RewriteChecksCached(unit, lawChecks(req, input), req.Laws)
 		if err != nil {
-			return "", fmt.Errorf("std %s: %w", path, err)
+			return "", "", fmt.Errorf("std %s: %w", path, err)
 		}
-		for _, e := range lower.LedgerEntries(unit, nil, ev, lower.ShippedForeignKeys()) {
+		real := lower.LedgerEntries(unit, nil, ev, lower.ShippedForeignKeys())
+		for _, e := range real {
 			entries[e.Key()] = e
+		}
+		for _, e := range lower.LedgerEntries(unit, nil, ev, recordKeys) {
+			for _, r := range real {
+				if r.Law == e.Law && r.Provider == e.Provider && r.Instance == e.Instance {
+					declDigests[r.Key()] = e.Digest
+					break
+				}
+			}
 		}
 	}
 	for _, e := range GuardFactEntries() {
@@ -399,7 +432,16 @@ func FreshStdLedger(req BuildRequest, host []gofacts.Entry) (string, error) {
 		e := lower.LedgerEntry{Fact: h.Key, Verdict: h.Verdict, By: h.By, With: h.With, Digest: h.Digest}
 		entries[e.Key()] = e
 	}
-	return StdLedgerHeader + lower.FormatLedger(entries), nil
+	var declRows []string
+	for key, digest := range declDigests {
+		declRows = append(declRows, "law "+key+" "+digest)
+	}
+	sort.Strings(declRows)
+	decl := ""
+	if len(declRows) > 0 {
+		decl = rewriteLawDeclHeader + strings.Join(declRows, "\n") + "\n"
+	}
+	return StdLedgerHeader + lower.FormatLedger(entries), decl, nil
 }
 
 // GuardFactEntries runs the guard of every row of the reviewed fact table

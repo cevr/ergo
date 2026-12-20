@@ -452,6 +452,32 @@ void ergo_set_join(void *h) {
     }
 }
 
+/* A join in flight: the fiber that waits and the task fiber it waits
+   for, on the waiter's stack, listed while it waits (one worker: a plain
+   list), so a stop of the waiter reaches the task it waits for
+   (task_stop_tree). */
+typedef struct TaskJoin {
+    ErgoFiber *waiter;
+    ErgoFiber *joined;
+    struct TaskJoin *next;
+} TaskJoin;
+
+static TaskJoin *task_joins;
+
+/* Stops f and, when f waits in a join, the task it waits for, and so on
+   down: runtime/rt's interrupted Wait stops and drains the task it waits
+   for (docs/spec/runtime.md, tasks 9), so the stopped waiter's join ends
+   once that task has, and the waiter sees its stop at its next
+   interruption point. */
+static void task_stop_tree(ErgoFiber *f) {
+    ergo_fiber_stop(f);
+    for (TaskJoin *j = task_joins; j != NULL; j = j->next) {
+        if (j->waiter == f && atomic_load(&j->joined->state) != ERGO_FIBER_ENDED) {
+            task_stop_tree(j->joined);
+        }
+    }
+}
+
 void ergo_task_join(void *h) {
     void **w = ergo_task_fiber_word(h);
     ErgoFiber *f = (ErgoFiber *)*w;
@@ -464,7 +490,18 @@ void ergo_task_join(void *h) {
     }
     *w = NULL;
     TaskRun *r = (TaskRun *)f->arg;
+    TaskJoin me = { ergo_fiber_self(), f, task_joins };
+    task_joins = &me;
+    if (ergo_fiber_stopping()) {
+        task_stop_tree(f);
+    }
     ErgoFiberResult res = ergo_join(f);
+    for (TaskJoin **at = &task_joins; *at != NULL; at = &(*at)->next) {
+        if (*at == &me) {
+            *at = me.next;
+            break;
+        }
+    }
     if (res.status == ERGO_FIBER_STACK_OVERFLOW) {
         ergo_stack_overflow();
     }
@@ -485,6 +522,30 @@ void ergo_task_join(void *h) {
         ergo_task_set_status(h, 3);
     }
 }
+
+/* Task.Stop and Close (runtime/rt's Handle.StopBy: Interrupt, then an
+   uninterruptible join): a task still on its fiber is stopped (it sees
+   the stop at its next interruption point; one parked in a wait is woken
+   with it, its exit actions run), then joined, so Stop returns after its
+   end. A task that ended, ran inline or was joined is only joined (once:
+   a second Stop returns at once). A task that stops itself is stopped
+   and not joined: Go's join of itself never returns; here the stop is
+   seen at its next interruption point. */
+void ergo_task_stop_join(void *h) {
+    ErgoFiber *f = (ErgoFiber *)*ergo_task_fiber_word(h);
+    if (f != NULL && atomic_load(&f->state) != ERGO_FIBER_ENDED) {
+        task_stop_tree(f);
+        if (f == ergo_fiber_self()) {
+            return;
+        }
+    }
+    ergo_task_join(h);
+}
+
+/* A Set's Stop and Close, after ergo_set_stop closed its admission: every
+   member still on its fiber is stopped (runtime/v1's Set.Stop); the
+   caller then joins the Set. */
+void ergo_set_stop_members(void *h) { set_stop_members(h); }
 
 /* ---- tasks.Transform at its limit (runtime/v1's TasksTransform over
    rt.MapSpan): f of each element, each call on a fiber of its own, at

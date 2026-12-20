@@ -1,0 +1,127 @@
+// A member law of an operation type no provider in the package or its
+// imports binds is no obligation of any tier: the Go route prints one line
+// for it, in its place, and counts it as nothing (types.md, Laws 10).
+
+import compiler/eval
+import compiler/syntax
+import option
+import strings
+
+// ProviderlessLine is the line the Go route prints for the member law title
+// ("Type.Law") of the operation type subject when no provider of subject is
+// in the package or its imports: no verdict, since no case can run it.
+func ProviderlessLine(title string, subject string) string {
+	"law " + title + " runs where " + subject + " has a provider: none is in this package or its imports"
+}
+
+// providerlessOf is ProviderlessLine of each member law of an operation type
+// the package pkgIdx of prog declares, by its bare label ("law Type.Law"):
+// the label discovery gives such a law only when no provider and no context
+// of the package binds it (discoverOnePackage), so a wanted bare label found
+// here is a provider-less law.
+func providerlessOf(prog eval.Program, pkgIdx uint32) Map[string, string] {
+	let mut out = Map[string, string]{}
+	let at = int(pkgIdx)
+	if at >= prog.FileParsed.Len() {
+		return out
+	}
+	let names = if at < prog.FileNames.Len() { prog.FileNames[at] } else { []string{} }
+	let mut files = []SourceFile{}
+	for i, p in prog.FileParsed[at] {
+		let name = if i < names.Len() { names[i] } else { "file\(i).ergo" }
+		files = files.Append(SourceFile{Path: name, Content: syntax.SourceOf(p)})
+	}
+	let items = opMemberLaws(SourcePackage{Label: "", Path: "", Dir: "", Files: files}) catch {
+	case ParseFailure:
+		return out
+	}
+	for it in items {
+		out = out.Put("law "+it.Title, ProviderlessLine(it.Title, it.Subject))
+	}
+	out
+}
+
+// providerlessWeave is text, a run's verdict lines, with the line of each
+// label of noted (in want's order) placed where want, the Go route's order,
+// puts it: before the first verdict line of a later label, else before the
+// summary line, else at the end.
+func providerlessWeave(text string, want []string, noted []string, lines Map[string, string]) string {
+	if noted.Len() == 0 {
+		return text
+	}
+	let trimmed = strings.TrimSuffix(text, "\n")
+	let body = if trimmed == "" { []string{} } else { strings.Split(trimmed, "\n") }
+	let mut b = strings.NewBuilder()
+	let mut next = 0
+	for line in body {
+		let rank = providerlessRank(line, want)
+		for next < noted.Len() && rank >= 0 && providerlessIndex(want, noted[next]) < rank {
+			b.WriteString(providerlessLineOf(lines, noted[next]) + "\n")
+			next = next + 1
+		}
+		b.WriteString(line + "\n")
+	}
+	for next < noted.Len() {
+		b.WriteString(providerlessLineOf(lines, noted[next]) + "\n")
+		next = next + 1
+	}
+	b.String()
+}
+
+// providerlessRank is the index in want of the label the verdict line line
+// names (the longest that fits), want's length for a summary line, and -1
+// for any other line (a failure's detail).
+func providerlessRank(line string, want []string) int {
+	if strings.HasPrefix(line, "PASS (") || strings.HasPrefix(line, "FAIL (") {
+		return want.Len()
+	}
+	let mut best = -1
+	let mut bestLen = 0
+	for prefix in []string{"ok ", "FAIL ", "DISAGREE ", "REFUSED ", "skip "} {
+		if !strings.HasPrefix(line, prefix) {
+			continue
+		}
+		let rest = line[prefix.Len():line.Len()]
+		for i, w in want {
+			if w.Len() > bestLen && strings.HasPrefix(rest, w) {
+				let after = rest[w.Len():rest.Len()]
+				if after == "" || strings.HasPrefix(after, " ") || strings.HasPrefix(after, ":") {
+					best = i
+					bestLen = w.Len()
+				}
+			}
+		}
+	}
+	best
+}
+
+func providerlessIndex(want []string, w string) int {
+	for i, x in want {
+		if x == w {
+			return i
+		}
+	}
+	want.Len()
+}
+
+func providerlessLineOf(lines Map[string, string], w string) string {
+	match lines.Get(w) {
+	case option.Some[string] as l:
+		l.Value
+	case option.None:
+		w
+	}
+}
+
+// ProviderlessMemberLawIsALineNotAnObligation: a member law of an operation
+// type no provider of the package binds prints the Go route's line in its
+// place, counts as nothing and is never undecided, so no second tier is
+// asked for it. Mutant: testexec-providerless-law-left-undecided.
+law ProviderlessMemberLawIsALineNotAnObligation() {
+	let src = "type Free {\n\tF() int,\n\n\tlaw Pos() { F() >= 0 },\n}\n\nlaw Plain(a int) { a == a }\n"
+	let a = evaluateSource(src, []string{"law Free.Pos", "law Plain"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided:
+		return false
+	}
+	strings.HasPrefix(a.Stdout, ProviderlessLine("Free.Pos", "Free")+"\nok law Plain ") && strings.HasSuffix(a.Stdout, "PASS (1 tests)\n") && a.Exit == 0
+}
