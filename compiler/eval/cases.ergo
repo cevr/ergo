@@ -1312,11 +1312,14 @@ func EvalFinVal(prog mut Program, pool FinPool, id uint32) Val {
 }
 
 // LawPlan describes the finite or random case schedule for one test or law target.
+// InputWhereRef is, per parameter, the refinement table entry its where
+// bounds its draws to (0xffffffff: none, drawn over its type).
 type LawPlan {
 	InputName        []string,
 	InputType        []uint32,
 	InputParam       []int,
 	InputHasWhere    []bool,
+	InputWhereRef    []uint32,
 	InputIsCallback  []bool,
 	InputCallbackRes []uint32,
 	InputIsProvider  []bool,
@@ -1451,6 +1454,7 @@ func MakeLawPlan(prog Program, tab RefinementTable, paramNames []string, paramTy
 		InputType:        paramTypes,
 		InputParam:       inParams,
 		InputHasWhere:    hasWhere,
+		InputWhereRef:    casesNoWhereRefs(paramTypes.Len()),
 		InputIsCallback:  isCb,
 		InputCallbackRes: cbRes,
 		InputIsProvider:  isProv,
@@ -1468,6 +1472,17 @@ func MakeLawPlan(prog Program, tab RefinementTable, paramNames []string, paramTy
 		NativeName:       "",
 		Pool:             pool,
 	}
+}
+
+// casesNoWhereRefs is n parameters' where refinements before the law's
+// witness row fills them: none (0xffffffff), each drawn over its type.
+func casesNoWhereRefs(n int) []uint32 {
+	let mut out = slices.WithCapacity[uint32](n)
+	for i in 0..n {
+		let _ = i
+		out = out.Append(uint32(0xffffffff))
+	}
+	out
 }
 
 // boundPlanSource declares the parameter lists the bounded plan laws plan.
