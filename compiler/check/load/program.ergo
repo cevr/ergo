@@ -218,12 +218,13 @@ law WithOutsideBindsOutsideArts() {
 }
 
 // Program is a run's units bound and loaded: each loaded package (Loaded),
-// the unit it is (Units), and any single-file embed.File assets resolved
-// for those units (Assets).
-type Program { Loaded []expr.Dep, Units []int, Assets []EmbeddedAsset }
+// the unit it is (Units), any single-file embed.File assets resolved
+// for those units (Assets), and the rows of std's native.externs an
+// evaluator runs an extern with no native by (ExternRows, FillExternRows).
+type Program { Loaded []expr.Dep, Units []int, Assets []EmbeddedAsset, ExternRows Map[string, ExternBody] }
 
 // EmptyProgram is a run with no loaded package, unit or asset.
-func EmptyProgram() Program { Program{Loaded: []expr.Dep{}, Units: []int{}, Assets: []EmbeddedAsset{}} }
+func EmptyProgram() Program { Program{Loaded: []expr.Dep{}, Units: []int{}, Assets: []EmbeddedAsset{}, ExternRows: Map[string, ExternBody]{}} }
 
 // EmptyProgramIsEmpty: the empty program stays empty.
 law EmptyProgramIsEmpty() {
@@ -302,7 +303,7 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 	// A Transform, not appends to a let mut, so each package's Pkg (its
 	// Ifaces shared with its importers' by loadDeps) is not copied.
 	let loaded = slices.Transform(of, func(i int) expr.Dep { expr.Dep{Path: checked[i].Path, S: out[i].s, K: out[i].k} })
-	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}}
+	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}, ExternRows: Map[string, ExternBody]{}}
 }
 
 // LoadAllNamesOwnPathAndReadsImportersIface: a unit whose tables
@@ -473,7 +474,7 @@ func loadAllSerial(units []Unit, have0 []types.Iface) Program {
 		case option.None:
 		}
 	}
-	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}}
+	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}, ExternRows: Map[string, ExternBody]{}}
 }
 
 func hasDep(deps []expr.Dep, path string) bool {

@@ -577,7 +577,7 @@ func memberlawProgram(lp load.Program) (load.Program, []memberlawBound) {
 		}
 		let mut loaded = out.Loaded
 		loaded[i] = again.Loaded[0]
-		let next = load.Program{Loaded: loaded, Units: out.Units, Assets: out.Assets}
+		let next = load.Program{Loaded: loaded, Units: out.Units, Assets: out.Assets, ExternRows: out.ExternRows}
 		if memberlawDiags(next, i) != memberlawDiags(out, i) {
 			continue
 		}

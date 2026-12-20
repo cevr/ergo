@@ -1387,12 +1387,15 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 	}
 }
 
-// CompileProgram compiles all packages in loadProg into a self-contained executable Program.
+// CompileProgram compiles all packages in loadProg into a self-contained
+// executable Program; a call of an extern with no native runs the body
+// its row in loadProg.ExternRows names (load.FillExternRows).
 func CompileProgram(loadProg load.Program) (Program, []EvalError) {
 	CompileProgramRows(loadProg, Map[string, ExternBody]{})
 }
 
-func compileProgramTracked(loadProg0 load.Program, rows Map[string, ExternBody]) (Program, []EvalError, int) {
+func compileProgramTracked(loadProg0 load.Program, passed Map[string, ExternBody]) (Program, []EvalError, int) {
+	let rows = externrowsOf(loadProg0, passed)
 	let (loadProg, memberBound) = memberlawProgram(loadProg0)
 	let mut prog = NewProgram()
 	prog.ExternRows = rows
