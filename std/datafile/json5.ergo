@@ -432,5 +432,5 @@ law JSON5FindsASingleQuotedKey(drawn []uint8) {
 		key = key + pieces[int(b)%pieces.Len()]
 	}
 	let token = json5SingleQuotes(json.AppendQuoted([]byte{}, key, false).Text())
-	json5LocateKey("{" + token + ": 1}", key) == content.NewSpan(uint32(1), uint32(1+token.Len()))
+	json5LocateKey("{"+token+": 1}", key) == content.NewSpan(uint32(1), uint32(1+token.Len()))
 }
