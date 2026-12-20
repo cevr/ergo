@@ -1,7 +1,7 @@
 import bits
 
 // NatConfigNewRedacted implements config.NewRedacted.
-let NatConfigNewRedacted = uint32(345)
+let NatConfigNewRedacted = uint32(365)
 
 // NativeObjRedacted identifies a config.Redacted native object handle in
 // NativeObjArena.RedactedVals.
