@@ -749,7 +749,6 @@ law WarmCheckedPackageCacheMatchesFreshOutput(a bool, b bool, c bool) {
 	ok2 && r2.Report.Checked && !r2.Stats.BuildHit && r2.Stats.PkgMisses >= 2 && r2.Image == freshImg
 }
 
-
 func nb2TestDepSummary(fnName string, resBasic uint32, bodyTokEnd uint32, inlineCost uint32) summary.Summary {
 	let mut s = summary.EmptySummary("sample/dep", "dep")
 	let sym = summary.InternSym(&s.Check.Syms, fnName)
