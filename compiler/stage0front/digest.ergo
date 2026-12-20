@@ -89,27 +89,259 @@ let preludePaths = []string{"prelude", "option", "collections"}
 // operation type that provider ("pkg.Type") claims. pkgs are std's
 // sources by package path; a walk that reaches a package not in pkgs
 // asks for it (LawNeedsPackages), so a caller gives what it names and
-// asks again. instance is empty for every law of these forms (the
-// licence run's entry has none).
+// asks again. A law of an operation type with runtime operations (no
+// Self, no generic operation) run on a provider type is a provider run
+// (lower's lawDigest): its digest adds the provider's conversion table,
+// its constructor, the closed-or-open tag ("c") and the instance ("i",
+// "" for the entry with none). instance is empty for every other form
+// (the licence run's entry has none).
 func LawDeclDigest(pkgs Map[string, []LawSource], lawName string, provider string, instance string) LawDigestOutcome {
-	if instance != "" {
-		return LawUndigestable{Why: "a site instance belongs to a provider's law run, not a top-level law's entry"}
-	}
 	let (paths, files, missing) = digestClosure(pkgs, digestRoots(lawName, provider))
 	if missing.Len() > 0 {
 		return LawNeedsPackages{Paths: slices.Sort(missing)}
 	}
 	let mut w = digestWalk{srcs: pkgs, prog: digestProgram(paths, files), pkgs: Map[string, digestPkg]{}, seen: Map[string, bool]{}, added: Map[string, bool]{}, decls: []string{}, missing: []string{}}
-	let why = if provider == "" { plainLaw(&w, lawName) } else { claimLaw(&w, lawName, provider) }
+	let mut why = ""
+	let mut tag = ""
+	if provider == "" {
+		why = plainLaw(&w, lawName)
+	} else if w.digestProviderRuns(lawName) {
+		let (y, t) = w.digestProviderRun(lawName, provider)
+		why = y
+		tag = t
+	} else {
+		why = claimLaw(&w, lawName, provider)
+	}
 	if w.missing.Len() > 0 {
 		return LawNeedsPackages{Paths: slices.Sort(w.missing)}
+	}
+	if why == "" && tag == "" && instance != "" {
+		why = "a site instance belongs to a provider's law run, not a top-level law's entry"
 	}
 	if why != "" {
 		return LawUndigestable{Why: why}
 	}
 	let sorted = slices.Sort(w.decls)
+	let checks = if tag == "" { []string{} } else { []string{tag} }
+	let insts = if tag == "" { []string{} } else { []string{instance} }
 	let mut sc = lawledger.NewScratch()
-	LawDigested{Digest: lawledger.LawDigest(sorted, []string{}, []string{}, []string{}, &sc), Decls: sorted}
+	LawDigested{Digest: lawledger.LawDigest(sorted, checks, insts, []string{}, &sc), Decls: sorted}
+}
+
+// digestProviderRuns is whether the member law pkg.Owner.Name runs on a
+// provider (check's Law.Claimed is false): its owner and every operation
+// type it includes name no Self and declare no generic operation
+// (types.ConstraintOnlyRole). A walk not given the owner's package says
+// false and names it missing.
+func digestProviderRuns(w mut digestWalk, lawName string) bool {
+	let (ownerQ, _) = splitLast(lawName)
+	let (opath, owner) = splitLast(ownerQ)
+	match pkgOf(w, opath) {
+	case option.Some{Value: pk}:
+		match typeNamed(pk, owner) {
+		case option.Some{Value: d}:
+			!w.digestConstraintOnly(pk, d, 0)
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// digestConstraintOnly is whether the operation type d of pk, or one it
+// includes, names Self or declares a generic operation.
+func digestConstraintOnly(w mut digestWalk, pk digestPkg, d topDecl, depth int) bool {
+	if depth > 16 {
+		return false
+	}
+	let p = pk.files[d.file].Parsed
+	let from = syntax.NodePos(p, d.node)
+	let to = syntax.NodeEnd(p, d.node)
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		let pos = syntax.NodePos(p, x)
+		if pos < from || pos >= to {
+			continue
+		}
+		if syntax.KindOf(p.Tree, x) == syntax.KIdent && syntax.NameText(p, x) == "Self" {
+			return true
+		}
+	}
+	match interfaceMembers(pk, d) {
+	case option.Some{Value: members}:
+		for i in 0..syntax.Len(members) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, members, i)) {
+			case syntax.Field as fl:
+				match dense.Unpack(fl.Type) {
+				case option.Some{Value: t}:
+					match syntax.ViewOf(p.Tree, t) {
+					case syntax.FuncType as ft:
+						if option.IsSome(dense.Unpack(ft.TypeParams)) {
+							return true
+						}
+					case _:
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	case option.None:
+	}
+	for inc in included(pk, d, Map[string, string]{}) {
+		match pkgOf(w, inc.path) {
+		case option.Some{Value: ipk}:
+			match typeNamed(ipk, inc.name) {
+			case option.Some{Value: id}:
+				if w.digestConstraintOnly(ipk, id, depth+1) {
+					return true
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	false
+}
+
+// digestProviderRun adds what a provider run of the member law reads
+// (lower's lawDigest): the owner's declaration, the provider's type, and
+// each function of the conversion table (the provider's function of each
+// operation name, sorted), each walked at any depth. It is why the line
+// cannot be digested ("" when it can) and the closed-or-open tag.
+func digestProviderRun(w mut digestWalk, lawName string, provider string) (string, string) {
+	let (ownerQ, short) = splitLast(lawName)
+	let (opath, owner) = splitLast(ownerQ)
+	let (ppath, prov) = splitLast(provider)
+	let opk = match pkgOf(w, opath) {
+	case option.Some{Value: pk}:
+		pk
+	case option.None:
+		return ("", "")
+	}
+	let ppk = match pkgOf(w, ppath) {
+	case option.Some{Value: pk}:
+		pk
+	case option.None:
+		return ("", "")
+	}
+	let ownerDecl = match typeNamed(opk, owner) {
+	case option.Some{Value: d}:
+		d
+	case option.None:
+		return ("no operation type " + ownerQ, "")
+	}
+	if !option.IsSome(lawIn(opk, ownerDecl, short)) {
+		return ("no law " + lawName, "")
+	}
+	let provDecl = match typeNamed(ppk, prov) {
+	case option.Some{Value: d}:
+		d
+	case option.None:
+		return ("no provider type " + provider, "")
+	}
+	addTop(w, opk, ownerDecl)
+	addTop(w, ppk, provDecl)
+	let ops = slices.Sort(opNames(w, opk, ownerDecl))
+	let mut last = ""
+	for op in ops {
+		if op == last {
+			continue
+		}
+		last = op
+		match ppk.digestTableFunc(prov, op) {
+		case option.Some{Value: d}:
+			addTop(w, ppk, d)
+		case option.None:
+			return (provider + " has no function " + op + " for " + ownerQ, "")
+		}
+	}
+	match ppk.digestConstructor(provDecl, prov) {
+	case option.Some{Value: _}:
+		// constructionOpen's rules past its first guard are not ported: a
+		// provider with a constructor is refused by name, never guessed.
+		(provider + "'s construction: open-or-closed is not ported: LAWDIGEST-CONSTRUCTION-OPEN-AGREES-WITH-GO-ON-RECORDED-PROVIDERS", "")
+	case option.None:
+		("", "closed")
+	}
+}
+
+// digestTableFunc is the provider's function for the operation op: the
+// function of that name of the provider's package whose first parameter
+// is the provider (by value, mut or pointer).
+func digestTableFunc(pk digestPkg, prov string, op string) option.Option[topDecl] {
+	for d in topNamed(pk, op) {
+		if d.kind == "func" && pk.digestFirstParamIs(d, prov) {
+			return option.Some{Value: d}
+		}
+	}
+	option.None
+}
+
+// digestFirstParamIs is whether the function d's first parameter's type
+// is name, with no pointer or mut before it.
+func digestFirstParamIs(pk digestPkg, d topDecl, name string) bool {
+	match digestFuncReceiverNode(pk, d) {
+	case option.Some{Value: recv}:
+		let p = pk.files[d.file].Parsed
+		let text = strings.TrimSpace(syntax.NodeText(p, recv))
+		strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(text, "mut "), "*")) == name
+	case option.None:
+		false
+	}
+}
+
+// digestConstructor is the provider's constructor (check's
+// planConstructor and nativeConstructor; constructionOpen's first guard):
+// the function New<P> (new<P> for a lower-case P) of its package, with no
+// type parameters and one result, P, when P is a record with no type
+// parameters; none otherwise, and then the construction is closed.
+func digestConstructor(pk digestPkg, provDecl topDecl, prov string) option.Option[topDecl] {
+	let p = pk.files[provDecl.file].Parsed
+	match syntax.ViewOf(p.Tree, provDecl.node) {
+	case syntax.TypeDecl as td:
+		if option.IsSome(dense.Unpack(td.TypeParams)) {
+			return option.None
+		}
+		match dense.Unpack(td.Spec) {
+		case option.Some{Value: s}:
+			if syntax.KindOf(p.Tree, s) != syntax.KStructType {
+				return option.None
+			}
+		case option.None:
+			return option.None
+		}
+	case _:
+		return option.None
+	}
+	let first = prov[0:1]
+	let name = if first == strings.ToUpper(first) { "New" + prov } else { "new" + strings.ToUpper(first) + prov[1:prov.Len()] }
+	for d in topNamed(pk, name) {
+		if d.kind != "func" {
+			continue
+		}
+		let fp = pk.files[d.file].Parsed
+		match syntax.ViewOf(fp.Tree, d.node) {
+		case syntax.FuncDecl as fd:
+			if option.IsSome(dense.Unpack(fd.TypeParams)) {
+				continue
+			}
+			match syntax.ViewOf(fp.Tree, fd.Type) {
+			case syntax.FuncType as ft:
+				match dense.Unpack(ft.Results) {
+				case option.Some{Value: r}:
+					if strings.TrimSpace(syntax.NodeText(fp, r)) == prov {
+						return option.Some{Value: d}
+					}
+				case option.None:
+				}
+			case _:
+			}
+		case _:
+		}
+	}
+	option.None
 }
 
 // splitLast is s cut at its last ".": a qualified name's package path and
@@ -159,7 +391,12 @@ func topDecls(pk digestPkg) []topDecl {
 					out = out.Append(topDecl{file: f, node: d, kind: "func", name: syntax.NameText(p, fd.Name)})
 				}
 			case syntax.TypeDecl as td:
-				out = out.Append(topDecl{file: f, node: d, kind: "type", name: syntax.NameText(p, td.Name)})
+				// An ergo:alias re-export declares nothing (bind.Aliased):
+				// a qualified name of it reaches no declaration, as Go's
+				// digester reads it.
+				if !bind.Aliased(p, d) {
+					out = out.Append(topDecl{file: f, node: d, kind: "type", name: syntax.NameText(p, td.Name)})
+				}
 			case syntax.LawDecl as ld:
 				out = out.Append(topDecl{file: f, node: d, kind: "law", name: syntax.NameText(p, ld.Name)})
 			case syntax.VarDecl as vd:
@@ -1215,11 +1452,52 @@ func opNames(w mut digestWalk, pk digestPkg, d topDecl) []string {
 			case option.Some{Value: id}:
 				out = out.Concat(opNames(w, ipk, id))
 			case option.None:
+				// An ergo:alias re-export includes the prelude type it names.
+				match ipk.digestAliasOf(inc.name) {
+				case option.Some{Value: target}:
+					match pkgOf(w, "prelude") {
+					case option.Some{Value: ppk}:
+						match typeNamed(ppk, target) {
+						case option.Some{Value: id}:
+							out = out.Concat(opNames(w, ppk, id))
+						case option.None:
+						}
+					case option.None:
+					}
+				case option.None:
+				}
 			}
 		case option.None:
 		}
 	}
 	out
+}
+
+// digestAliasOf is the prelude type the package's ergo:alias re-export
+// named name stands for (the directive's argument), if it has one.
+func digestAliasOf(pk digestPkg, name string) option.Option[string] {
+	for file in pk.files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				if syntax.NameText(p, td.Name) == name {
+					match syntax.DirectiveAbove(p, syntax.NodePos(p, d), "ergo:alias") {
+					case option.Some{Value: a}:
+						if a != "" {
+							return option.Some{Value: a}
+						}
+					case option.None:
+					}
+				}
+			case _:
+			}
+		}
+	}
+	option.None
 }
 
 // refOf is the named type the expression x of file f of pk writes (Name,

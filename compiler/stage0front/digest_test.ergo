@@ -6,7 +6,6 @@
 import embed
 import fs
 import hex
-import option
 import os
 import sha256
 import slices
@@ -26,9 +25,8 @@ type lawDigestStd {
 	// LawDeclDigestEqualsTheRecord: in a folder that is std (its ergo.mod
 	// names std's module), every line of Go's declaration-only digest
 	// record (testdata/lawdecl.txt) is LawDeclDigest of its law, provider
-	// and instance over std's sources, but the lines lawDeclDeferred names;
-	// a line it does not match, a deferred name that names no line, or a
-	// record with no line to compare fails, naming the line. A folder that
+	// and instance over std's sources; a line it does not match, or a
+	// record with no line to compare, fails, naming the line. A folder that
 	// is no std (a generated provider's empty one) states nothing.
 	law LawDeclDigestEqualsTheRecord() {
 		if !strings.HasPrefix(Read("ergo.mod"), "module github.com/cevr/ergo/std\n") {
@@ -38,6 +36,30 @@ type lawDigestStd {
 		assert report == ""
 		true
 	},
+
+	// ProviderWithAConstructorIsRefused: a provider run whose provider has
+	// a constructor (newCounter) is refused by name, since the open rules
+	// of Go's constructionOpen past its first guard are not ported; the
+	// same provider with no constructor digests (closed).
+	law ProviderWithAConstructorIsRefused() {
+		if !strings.HasPrefix(Read("ergo.mod"), "module github.com/cevr/ergo/std\n") {
+			return true
+		}
+		let sources = func(path string) []LawSource { Sources(path) }
+		let refused = match digestFixtureRun(true, sources) {
+		case LawUndigestable as u:
+			strings.Contains(u.Why, "LAWDIGEST-CONSTRUCTION-OPEN-AGREES-WITH-GO-ON-RECORDED-PROVIDERS")
+		case _:
+			false
+		}
+		let digested = match digestFixtureRun(false, sources) {
+		case LawDigested:
+			true
+		case _:
+			false
+		}
+		refused && digested
+	},
 }
 
 // digestRecord is Go's declaration-only digest of each std law line
@@ -45,36 +67,15 @@ type lawDigestStd {
 // it at the cut-over): "law <ledger key> h1:<digest>".
 let digestRecord = embed.File[string]("testdata/lawdecl.txt")
 
-// lawDeclDeferred are the record's lines the walk does not digest yet, by
-// law and provider (each covers its instance lines): the provider-run
-// lines, whose walk (the conversion table, the constructor, the open or
-// closed tag) the units that follow add; each deletes its entries.
-let lawDeclDeferred = []string{
-	"json.Text.PlainIsRaw for json.text",
-	"json.Text.RawJoins for json.text",
-	"json.Text.SepAfterSet for json.text",
-	"json.Text.SetCommaLast for json.text",
-	"json.Text.SetCommaSets for json.text",
-	"json.Text.SetCommaSinks for json.text",
-	"json.Text.SetCommaSinksBool for json.text",
-	"json.Text.SetCommaSinksFloat for json.text",
-	"json.Text.SetCommaSinksInt for json.text",
-	"json.Text.SetCommaSinksString for json.text",
-	"json.Text.SetCommaSinksUint for json.text",
-	"xml.Text.RawJoins for xml.text",
-}
-
 // lawDigestReport is each line of the record text whose digest is not
-// LawDeclDigest's, one per line with what the walk reached, and each
-// deferred name that names no line; "" when every line not deferred
-// matches and there is at least one.
+// LawDeclDigest's, one per line with what the walk reached; "" when every
+// line matches and there is at least one.
 func lawDigestReport(text string, sources func(path string) []LawSource) string {
 	let mut out = []string{}
 	let mut srcs = Map[string, []LawSource]{}
 	for path in preludePaths {
 		srcs = srcs.Put(path, sources(path))
 	}
-	let mut used = Map[string, bool]{}
 	let mut compared = 0
 	for line in strings.Split(text, "\n") {
 		if !strings.HasPrefix(line, "law ") {
@@ -89,10 +90,6 @@ func lawDigestReport(text string, sources func(path string) []LawSource) string 
 		let want = line[at+1 : line.Len()]
 		let ai = strings.Index(key, " at ")
 		let (head, instance) = if ai < 0 { (key, "") } else { (key[0:ai], key[ai+4 : key.Len()]) }
-		if slices.Contains(lawDeclDeferred, head) {
-			used = used.Put(head, true)
-			continue
-		}
 		let fi = strings.Index(head, " for ")
 		let (lawName, provider) = if fi < 0 { (head, "") } else { (head[0:fi], head[fi+5 : head.Len()]) }
 		compared = compared + 1
@@ -118,15 +115,36 @@ func lawDigestReport(text string, sources func(path string) []LawSource) string 
 			out = out.Append(line + ": digest " + got + " over " + strings.Join(heads, "; "))
 		}
 	}
-	for name in lawDeclDeferred {
-		if !option.IsSome(used.Get(name)) {
-			out = out.Append("deferred " + name + " names no line of the record")
-		}
-	}
 	if compared == 0 {
 		out = out.Append("no record line to compare")
 	}
 	strings.Join(out, "\n")
+}
+
+// digestFixtureCounter is a package with one operation type, Counter, its
+// provider counter and, after it, counter's constructor.
+let digestFixtureCounter = "type Counter {\n\tmut add(n int),\n\tmut total() int,\n\n\tlaw AddTwice(n int) { add(n); add(n) } == { add(n + n) },\n}\n\ntype counter { sum int } implements Counter\n\nfunc add(c mut counter, n int) { c.sum = c.sum + n }\n\nfunc total(c mut counter) int { c.sum }\n"
+
+// digestFixtureRun is LawDeclDigest of Counter.AddTwice for counter in
+// the fixture package, with counter's constructor when withCtor, std's
+// packages from sources.
+func digestFixtureRun(withCtor bool, sources func(path string) []LawSource) LawDigestOutcome {
+	let text = if withCtor { digestFixtureCounter + "\nfunc newCounter() counter { counter{sum: 0} }\n" } else { digestFixtureCounter }
+	let mut srcs = Map[string, []LawSource]{}
+	srcs = srcs.Put("digestfix", []LawSource{LawSource{Name: "counter.ergo", Text: text}})
+	for _ in 0..64 {
+		match LawDeclDigest(srcs, "digestfix.Counter.AddTwice", "digestfix.counter", "") {
+		case LawNeedsPackages as n:
+			for path in n.Paths {
+				srcs = srcs.Put(path, sources(path))
+			}
+		case LawDigested as d:
+			return d
+		case LawUndigestable as u:
+			return u
+		}
+	}
+	LawUndigestable{Why: "the walk kept asking for packages"}
 }
 
 // lawDigestHead is a reached declaration's key, its first line, with a
