@@ -891,6 +891,7 @@ Package `datafile` types a data file at check time: a content mapper reads the f
 | `func FieldName(key string) string` | A key's exported field name: kebab, snake and spaces to CamelCase, `F` before a leading digit. |
 | `func Emit(target string, t Tree) content.MappedErgo`, `let CollisionCode` | The Ergo source of a value for the file stem `target`; two keys that give one field name are an Error of code `CollisionCode`. |
 | `func JSON(input content.ContentInput) content.MappedErgo` | The mapper of a `.json` file (`map *.json datafile.JSON`): std json's Reader, `TreeOf`, `Emit`; a syntax error is one Error at the reader's byte. |
+| `func JSONC`, `func JSON5`, `func TOML`, `func YAML`, `func CSV`, `func TSV`, `func TXT`, `func Markdown`, `func Env` (each `(input content.ContentInput) content.MappedErgo`) | The mappers of `.jsonc`, `.json5`, `.toml`, `.yaml`, `.csv`, `.tsv`, `.txt`, `.md` and `.env` files: the table of what each reads and declares is [content-mappers.md, Data files](content-mappers.md#data-files). |
 | `type Nothing` | The type of a value with no kind: an always-empty list's element, a key only ever null. |
 
 1. **Laws.** `ShapeJoinIsIdempotentCommutativeAndAssociative` (Join is a semilattice up to field order, the bottom its identity), `EveryValueFitsItsShape` (and Emit maps every value, null and `[]` included), `FitsSurvivesAJoin` and `FieldNamesAreDistinctIdentifiers` (every key gives an exported identifier, and Emit reports a collision exactly when two keys share one) ([Std laws](#std-laws)).
