@@ -1,0 +1,9 @@
+type Celsius int
+
+type Name string
+
+law DefinedIntAdds(a Celsius) { a + Celsius(1) - Celsius(1) == a }
+
+law DefinedIntRem(a Celsius) { a % Celsius(7) == a - (a / Celsius(7)) * Celsius(7) }
+
+law DefinedStringLess(a Name) { !(a < a) }

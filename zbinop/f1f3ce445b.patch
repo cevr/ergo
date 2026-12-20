@@ -1,0 +1,292 @@
+diff --git a/compiler/check/load/externrows.ergo b/compiler/check/load/externrows.ergo
+new file mode 100644
+index 0000000000..5d3f7d2f6a
+--- /dev/null
++++ b/compiler/check/load/externrows.ergo
+@@ -0,0 +1,73 @@
++import compiler/nativeabi/externs
++import filepath
++import fs
++import option
++
++// ExternBody is the Ergo function an Ergo row of a native.externs table
++// names as an extern's body (docs/specs/native-backend/std-externs.md,
++// "The rule", form (a)): the function Function of the package Package.
++type ExternBody { Package string, Function string }
++
++// ExternRowsOf is the rows of an ExternsFile's text an evaluator can run,
++// by the extern's PATH.NAME: each Ergo row with no acquire column (a c
++// row and a t row name the runtime's, and an acquire row a handle the
++// caller's exit releases, which only the native route keeps).
++func ExternRowsOf(text string) Map[string, ExternBody] fails externs.Malformed {
++	let mut out = Map[string, ExternBody]{}
++	for r in try externs.Parse(text) {
++		match r.Shape {
++		case externs.ErgoRow as e:
++			if e.Acquire == "" {
++				out[r.Path+"."+r.Name] = ExternBody{Package: e.Package, Function: e.Function}
++			}
++		case externs.CRow | externs.TRow:
++		}
++	}
++	out
++}
++
++// FillExternRows is prog holding the rows of the ExternsFile text an
++// evaluator runs (ExternRowsOf): every compile of prog reads them there.
++func FillExternRows(prog Program, text string) Program fails externs.Malformed {
++	Program{..prog, ExternRows: try ExternRowsOf(text)}
++}
++
++// FillStdExternRows is prog holding the rows of std's native.externs
++// (the table in the folder std, read where the check reads std's
++// packages): none when std is "", holds no table, or holds one that does
++// not parse, so that every call of an extern with no native stays the
++// evaluator's refusal naming it (the native route reports the malformed
++// line by number).
++func FillStdExternRows(prog Program, std string) Program needs fs.Files {
++	if std == "" {
++		return prog
++	}
++	let text = fs.Files.ReadFile(filepath.Join([]string{std, externs.File})) catch {
++	case fs.NotFound | fs.Denied | fs.Failed:
++		return prog
++	}
++	FillExternRows(prog, text) catch {
++	case externs.Malformed:
++		prog
++	}
++}
++
++// Of a table's rows only the Ergo rows with no acquire column reach the
++// program: a c row, a t row and an acquire row are dropped, and an Ergo
++// row keeps its package and function.
++// Mutant: load-externrows-keep-every-row.
++test ExternRowsKeepOnlyErgoRows {
++	let text = "# c\na/b.F\tpkg\tfBody\na/b.G\tc\tergo_std_g\tint\tint\na/b.T\tt\th\na/b.H\tpkg\thBody\tacquire ergo_std_close\n"
++	let prog = FillExternRows(EmptyProgram(), text) catch {
++	case externs.Malformed:
++		assert false
++		return
++	}
++	assert prog.ExternRows.Len() == 1
++	match prog.ExternRows.Get("a/b.F") {
++	case option.Some as b:
++		assert b.Value.Package == "pkg" && b.Value.Function == "fBody"
++	case option.None:
++		assert false
++	}
++}
+diff --git a/compiler/check/load/program.ergo b/compiler/check/load/program.ergo
+index ae3e6da935..683dcfbabb 100644
+--- a/compiler/check/load/program.ergo
++++ b/compiler/check/load/program.ergo
+@@ -218,12 +218,13 @@ law WithOutsideBindsOutsideArts() {
+ }
+ 
+ // Program is a run's units bound and loaded: each loaded package (Loaded),
+-// the unit it is (Units), and any single-file embed.File assets resolved
+-// for those units (Assets).
+-type Program { Loaded []expr.Dep, Units []int, Assets []EmbeddedAsset }
++// the unit it is (Units), any single-file embed.File assets resolved
++// for those units (Assets), and the rows of std's native.externs an
++// evaluator runs an extern with no native by (ExternRows, FillExternRows).
++type Program { Loaded []expr.Dep, Units []int, Assets []EmbeddedAsset, ExternRows Map[string, ExternBody] }
+ 
+ // EmptyProgram is a run with no loaded package, unit or asset.
+-func EmptyProgram() Program { Program{Loaded: []expr.Dep{}, Units: []int{}, Assets: []EmbeddedAsset{}} }
++func EmptyProgram() Program { Program{Loaded: []expr.Dep{}, Units: []int{}, Assets: []EmbeddedAsset{}, ExternRows: Map[string, ExternBody]{}} }
+ 
+ // EmptyProgramIsEmpty: the empty program stays empty.
+ law EmptyProgramIsEmpty() {
+@@ -302,7 +303,7 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
+ 	// A Transform, not appends to a let mut, so each package's Pkg (its
+ 	// Ifaces shared with its importers' by loadDeps) is not copied.
+ 	let loaded = slices.Transform(of, func(i int) expr.Dep { expr.Dep{Path: checked[i].Path, S: out[i].s, K: out[i].k} })
+-	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}}
++	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}, ExternRows: Map[string, ExternBody]{}}
+ }
+ 
+ // LoadAllNamesOwnPathAndReadsImportersIface: a unit whose tables
+@@ -473,7 +474,7 @@ func loadAllSerial(units []Unit, have0 []types.Iface) Program {
+ 		case option.None:
+ 		}
+ 	}
+-	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}}
++	Program{Loaded: loaded, Units: of, Assets: []EmbeddedAsset{}, ExternRows: Map[string, ExternBody]{}}
+ }
+ 
+ func hasDep(deps []expr.Dep, path string) bool {
+diff --git a/compiler/check/modcheck/check.ergo b/compiler/check/modcheck/check.ergo
+index 8fa1646dc8..525b4a0359 100644
+--- a/compiler/check/modcheck/check.ergo
++++ b/compiler/check/modcheck/check.ergo
+@@ -372,7 +372,7 @@ func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, th
+ 		let pos = if f >= 0 && f < x.Srcs.Len() { syntax.PositionOf(syntax.LinesOf(x.Srcs[f]), off) } else { syntax.Position{Line: 1, Column: 1} }
+ 		per[pi] = per[pi].Append(Finding{Code: "S108", File: disp, Line: pos.Line, Column: pos.Column, Length: m, Message: msg})
+ 	}
+-	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts, Prog: filledProg}
++	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts, Prog: load.FillStdExternRows(filledProg, stdDir)}
+ }
+ 
+ // ImportedPackagesEmbedIntoTheProgram: CheckLoaded of a module's package
+@@ -423,6 +423,50 @@ law ImportedPackagesEmbedIntoTheProgram(top string, sub string) {
+ 	held == 2
+ }
+ 
++// The program a check loads holds the Ergo rows of std's native.externs,
++// read where the check reads std, so a compile of it runs an extern with
++// no native by its row's body (eval.CompileProgram); the table's c row
++// reaches no extern.
++// Mutant: modcheck-check-drops-std-extern-rows.
++test CheckedProgramHoldsStdsExternRows {
++	let mem = fstest.NewMemory()
++	for d in []string{"/std", "/ws/app"} {
++		mem.MkdirAll(d) catch {
++		case fs.Denied | fs.Failed:
++			assert false
++			return
++		}
++	}
++	let paths = []string{"/ws/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/native.externs", "/ws/app/a.ergo"}
++	let texts = []string{"module sample\n", "", "", "# rows\nexample.com/x.Dbl\ttime\tdblBody\nexample.com/x.G\tc\tergo_g\tint\tint\n", "func F() int { 1 }\n"}
++	for i, path in paths {
++		mem.WriteFile(path, texts[i]) catch {
++		case fs.NotFound | fs.Denied | fs.Failed:
++			assert false
++			return
++		}
++	}
++	let (_, p) = with context { fs.Files: mem, Expander: NoDerives } {
++		let st = driver.Discover("/ws", []string{"./app"}) catch {
++		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
++			assert false
++			return
++		}
++		CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
++		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
++			assert false
++			return
++		}
++	}
++	assert p.ExternRows.Len() == 1
++	match p.ExternRows.Get("example.com/x.Dbl") {
++	case option.Some as b:
++		assert b.Value.Package == "time" && b.Value.Function == "dblBody"
++	case option.None:
++		assert false
++	}
++}
++
+ // CallsFirst is u for the first pass of a call derive (patterns.md, Call
+ // derives 8), its stub file last: the derive's companions (expr.CallsStub)
+ // when u declares one, nothing of its own (expr.CallsImporterStub) when u
+diff --git a/compiler/eval/compile.ergo b/compiler/eval/compile.ergo
+index 88ac3381b7..6af5e352bf 100644
+--- a/compiler/eval/compile.ergo
++++ b/compiler/eval/compile.ergo
+@@ -1387,12 +1387,15 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
+ 	}
+ }
+ 
+-// CompileProgram compiles all packages in loadProg into a self-contained executable Program.
++// CompileProgram compiles all packages in loadProg into a self-contained
++// executable Program; a call of an extern with no native runs the body
++// its row in loadProg.ExternRows names (load.FillExternRows).
+ func CompileProgram(loadProg load.Program) (Program, []EvalError) {
+ 	CompileProgramRows(loadProg, Map[string, ExternBody]{})
+ }
+ 
+-func compileProgramTracked(loadProg0 load.Program, rows Map[string, ExternBody]) (Program, []EvalError, int) {
++func compileProgramTracked(loadProg0 load.Program, passed Map[string, ExternBody]) (Program, []EvalError, int) {
++	let rows = externrowsOf(loadProg0, passed)
+ 	let (loadProg, memberBound) = memberlawProgram(loadProg0)
+ 	let mut prog = NewProgram()
+ 	prog.ExternRows = rows
+diff --git a/compiler/eval/externrows.ergo b/compiler/eval/externrows.ergo
+index 5aef34d24c..21a321c587 100644
+--- a/compiler/eval/externrows.ergo
++++ b/compiler/eval/externrows.ergo
+@@ -1,6 +1,7 @@
+ import compiler/check/bind
+ import compiler/check/load
+ import compiler/check/types
++import compiler/nativeabi/externs
+ import compiler/syntax
+ import dense
+ import option
+@@ -15,9 +16,10 @@ type ExternBody { Package string, Function string }
+ 
+ // CompileProgramRows compiles loadProg as CompileProgram does, and runs a
+ // call of an extern the evaluator has no native for by the Ergo function
+-// its native.externs row names: rows maps an extern's PATH.NAME to that
+-// row's package and function (the three-field rows of nativert.ParseRows,
+-// the table the native route lowers the same calls by). An extern with a
++// its native.externs row names: the rows loadProg holds
++// (load.FillExternRows, the rows of the table the native route lowers the
++// same calls by), and over them rows, a table a law passes by hand (an
++// extern's PATH.NAME to its row's package and function). An extern with a
+ // native keeps it; one whose row is missing or whose function does not
+ // resolve stays the refusal naming it.
+ func CompileProgramRows(loadProg load.Program, rows Map[string, ExternBody]) (Program, []EvalError) {
+@@ -25,6 +27,19 @@ func CompileProgramRows(loadProg load.Program, rows Map[string, ExternBody]) (Pr
+ 	(prog, errs)
+ }
+ 
++// externrowsOf is the rows a compile of lp runs externs by: lp's own,
++// each replaced by the row passed names for the same extern.
++func externrowsOf(lp load.Program, passed Map[string, ExternBody]) Map[string, ExternBody] {
++	let mut out = Map[string, ExternBody]{}
++	for k, b in lp.ExternRows {
++		out[k] = ExternBody{Package: b.Package, Function: b.Function}
++	}
++	for k, b in passed {
++		out[k] = b
++	}
++	out
++}
++
+ // externrowsTarget is the PATH.NAME a Go-bound extern names (ext, the
+ // declaration's extern clause), none for an extern c.
+ func externrowsTarget(p syntax.Parsed, ext dense.Opt[syntax.Node]) option.Option[string] {
+@@ -165,6 +180,27 @@ law ExternRunsARowsBodyInAnotherPackage(a int16) {
+ 	externrowsAllOk(externrowsVerdicts("func twice(a int) int { a*2 + 1 }\n", src, rows), 1)
+ }
+ 
++// A program holding a table's rows (load.FillExternRows) runs an extern
++// with no native by its row's body under CompileProgram, which is passed
++// no table: the table's c, t and acquire rows reach no extern, and the
++// package with a member rewrite law (which memberlawProgram checks again
++// and rebuilds the program around) keeps the rows.
++// Mutant: eval-compileprogram-empty-row-table.
++// Mutant: eval-memberlaw-program-drops-extern-rows.
++law ARowOnlyExternRunsUnderEveryCompile(a int16) {
++	let src = memberlawLawSrc + "\nextern go example.com/x.Dbl func dbl(a int) int\n\nfunc dblBody(a int) int { a*2 + 1 }\n\ntest Dbl {\n\tassert dbl(\(a)) == \(int(a)*2 + 1)\n}\n"
++	let unit = load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}
++	let table = "# rows\nexample.com/x.Dbl\tmain\tdblBody\nexample.com/x.G\tc\tergo_g\tint\tint\nexample.com/x.T\tt\tcell\nexample.com/x.H\tmain\thBody\tacquire ergo_close\n"
++	let lp = load.FillExternRows(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1), table) catch {
++	case externs.Malformed:
++		return false
++	}
++	let (prog0, errs) = CompileProgram(lp)
++	let mut prog = prog0
++	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
++	errs.Len() == 0 && slices.Any(vs, func(v LawVerdict) bool { strings.HasPrefix(v.VerdictLine, "ok ") && strings.Contains(v.VerdictLine, "Dbl") }) && !slices.Any(vs, func(v LawVerdict) bool { strings.Contains(v.VerdictLine, "Dbl") && !strings.HasPrefix(v.VerdictLine, "ok ") })
++}
++
+ // An extern no row serves stays the refusal naming it, word for word: no
+ // row, a row whose function is missing, one whose package is not loaded,
+ // and one whose function takes other parameters.
+diff --git a/compiler/eval/memberlaw.ergo b/compiler/eval/memberlaw.ergo
+index 730d9d08ba..190646000d 100644
+--- a/compiler/eval/memberlaw.ergo
++++ b/compiler/eval/memberlaw.ergo
+@@ -577,7 +577,7 @@ func memberlawProgram(lp load.Program) (load.Program, []memberlawBound) {
+ 		}
+ 		let mut loaded = out.Loaded
+ 		loaded[i] = again.Loaded[0]
+-		let next = load.Program{Loaded: loaded, Units: out.Units, Assets: out.Assets}
++		let next = load.Program{Loaded: loaded, Units: out.Units, Assets: out.Assets, ExternRows: out.ExternRows}
+ 		if memberlawDiags(next, i) != memberlawDiags(out, i) {
+ 			continue
+ 		}

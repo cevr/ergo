@@ -1,0 +1,269 @@
+diff --git a/compiler/check/facts/refine.ergo b/compiler/check/facts/refine.ergo
+index b25c89f40f..c2aa6145ad 100644
+--- a/compiler/check/facts/refine.ergo
++++ b/compiler/check/facts/refine.ergo
+@@ -884,6 +884,17 @@ func names(p syntax.Parsed, x dense.ID[syntax.Node], among []string) bool {
+ 	false
+ }
+ 
++// LawParamWhere is the refinement decide gives the where wh on the law
++// parameter name, of type t, in file f of k (done names the package's
++// refined types, as Diags gives them to ParamWheres): the set a case
++// draws the parameter from (the Go checker's Law.Where). None where it
++// gives none: a where it refuses. An admission (a where over earlier
++// parameters) is no refinement; the caller does not ask for one.
++func LawParamWhere(s mut store.Store, k expr.Pkg, f int, wh dense.ID[syntax.Node], name string, t dense.ID[store.TKey], done []string) option.Option[Refinement] {
++	let (r, _) = decide(s, whereOf{k: k, f: f, where: wh, subject: name, what: name, done: done}, t)
++	r
++}
++
+ // Diags is the refinement diagnostics of the package k.
+ func Diags(s mut store.Store, k expr.Pkg) []diag.Diag {
+ 	let mut out = []diag.Diag{}
+diff --git a/compiler/eval/cases.ergo b/compiler/eval/cases.ergo
+index 0e2c285123..136b6ba84b 100644
+--- a/compiler/eval/cases.ergo
++++ b/compiler/eval/cases.ergo
+@@ -1312,11 +1312,14 @@ func EvalFinVal(prog mut Program, pool FinPool, id uint32) Val {
+ }
+ 
+ // LawPlan describes the finite or random case schedule for one test or law target.
++// InputWhereRef is, per parameter, the refinement table entry its where
++// bounds its draws to (0xffffffff: none, drawn over its type).
+ type LawPlan {
+ 	InputName        []string,
+ 	InputType        []uint32,
+ 	InputParam       []int,
+ 	InputHasWhere    []bool,
++	InputWhereRef    []uint32,
+ 	InputIsCallback  []bool,
+ 	InputCallbackRes []uint32,
+ 	InputIsProvider  []bool,
+@@ -1451,6 +1454,7 @@ func MakeLawPlan(prog Program, tab RefinementTable, paramNames []string, paramTy
+ 		InputType:        paramTypes,
+ 		InputParam:       inParams,
+ 		InputHasWhere:    hasWhere,
++		InputWhereRef:    casesNoWhereRefs(paramTypes.Len()),
+ 		InputIsCallback:  isCb,
+ 		InputCallbackRes: cbRes,
+ 		InputIsProvider:  isProv,
+@@ -1470,6 +1474,17 @@ func MakeLawPlan(prog Program, tab RefinementTable, paramNames []string, paramTy
+ 	}
+ }
+ 
++// casesNoWhereRefs is n parameters' where refinements before the law's
++// witness row fills them: none (0xffffffff), each drawn over its type.
++func casesNoWhereRefs(n int) []uint32 {
++	let mut out = slices.WithCapacity[uint32](n)
++	for i in 0..n {
++		let _ = i
++		out = out.Append(uint32(0xffffffff))
++	}
++	out
++}
++
+ // boundPlanSource declares the parameter lists the bounded plan laws plan.
+ let boundPlanSource = "law P(xs []int, x int) {\n\ttrue\n}\n\nlaw C(xs []int, f func(x int) int) {\n\ttrue\n}\n\nlaw Q(a bool, c bool) {\n\ttrue\n}\n\nlaw O(xs []int, ys []int, x int) {\n\ttrue\n}\n"
+ 
+diff --git a/compiler/eval/law_runner.ergo b/compiler/eval/law_runner.ergo
+index 7e86752ef4..3a8b219f61 100644
+--- a/compiler/eval/law_runner.ergo
++++ b/compiler/eval/law_runner.ergo
+@@ -371,6 +371,14 @@ func drawLawCaseArgs(prog mut Program, plan LawPlan, refTab RefinementTable, r m
+ 				return ([]Val{}, false)
+ 			}
+ 			args = args.Append(AddSyntheticCallback(prog, uint32(variant), a, b, paramTypes[i]))
++		} else if i < plan.InputWhereRef.Len() && plan.InputWhereRef[i] != uint32(0xffffffff) {
++			// A where the checker decided: drawn from its set, as stage 0
++			// draws input.Where (eval/cases.go genRefined).
++			let (wv, okW) = generateRefinedVal(prog, refTab, plan.InputWhereRef[i], r, paramTypes[i], TestGenDepth)
++			if !okW {
++				return ([]Val{}, false)
++			}
++			args = args.Append(wv)
+ 		} else {
+ 			let (gv, okG) = GenerateVal(prog, refTab, r, paramTypes[i], TestGenDepth)
+ 			if !okG {
+@@ -382,6 +390,98 @@ func drawLawCaseArgs(prog mut Program, plan LawPlan, refTab RefinementTable, r m
+ 	(args, true)
+ }
+ 
++// law_runnerWhereRun is the verdict of the law name of the one-file
++// package src, run by the evaluator at seed 1.
++func law_runnerWhereRun(src string, name string) LawVerdict {
++	let unit = load.Unit{
++		Tab:   load.TablesOf("", ""),
++		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
++		Paths: []string{"p.ergo"},
++		Path:  "main",
++		Dir:   ".",
++	}
++	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
++	let mut prog = prog0
++	let mut fnIdx = uint32(0xffffffff)
++	for i, fm in prog.Fns {
++		if fm.Kind == FnKindLaw && fm.Name == name {
++			fnIdx = uint32(i)
++		}
++	}
++	RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
++}
++
++// WhereParameterDrawsOnlyValuesThatSatisfyIt: a law parameter's where
++// bounds its draws, as stage 0 draws input.Where (eval/cases.go
++// genRefined): over drawn bounds lo <= hi, a law whose body is its
++// parameter's where holds on every case drawn, at int8, int, uint16 and a
++// string's length; a where over an earlier parameter is skipped with
++// stage 0's AdmissionVerdict, never drawn over its whole type.
++law WhereParameterDrawsOnlyValuesThatSatisfyIt(x uint8, y uint8, k uint8) {
++	let kind = int(k % 4)
++	let span = if kind == 3 { 24 } else if kind == 2 { 200 } else { 100 }
++	let shift = if kind >= 2 { 0 } else { 50 }
++	let a = int(x)%span - shift
++	let b = int(y)%span - shift
++	let lo = if a < b { a } else { b }
++	let hi = if a < b { b } else { a }
++	let typ = if kind == 0 { "int8" } else if kind == 1 { "int" } else { "uint16" }
++	let clause = if kind == 3 { "\(lo) <= len(a) && len(a) <= \(hi)" } else { "\(lo) <= a && a <= \(hi)" }
++	let decl = if kind == 3 { "a string" } else { "a " + typ }
++	let src = "law W(\(decl) where \(clause)) {\n\t\(clause)\n}\n\nlaw R(a int where \(lo) <= a && a <= \(hi), b int where b < a) {\n\tb < a\n}\n"
++	let w = law_runnerWhereRun(src, "W")
++	assert w.Status == StatusPassed
++	assert w.CasesRun == w.TotalCases && w.CasesRun > uint32(0)
++	let r = law_runnerWhereRun(src, "R")
++	r.Status == StatusSkipped && r.Reason == "a where over earlier parameters: ergo test runs it" && r.CasesRun == uint32(0)
++}
++
++// law_runnerBoundWheres is plan with the where rows of the law lidx of wt
++// read in: each parameter whose where the checker decided is drawn from
++// its set, and neither ties nor is tied to (a repeated value need not hold
++// the other's where); a parameter with a where over earlier parameters
++// ties to none (stage 0's check.ties and Law.Admit).
++func law_runnerBoundWheres(plan LawPlan, wt WitnessTable, lidx uint32) LawPlan {
++	let n = plan.InputType.Len()
++	let mut refs = plan.InputWhereRef
++	let mut admit = slices.WithCapacity[bool](n)
++	for i in 0..n {
++		let _ = i
++		admit = admit.Append(false)
++	}
++	let ws = int(wt.LawParamWhereStart[int(lidx)])
++	for wi in 0..int(wt.LawParamWhereCount[int(lidx)]) {
++		let pIdx = int(wt.WhereParamIdx[ws+wi])
++		if pIdx >= n {
++			continue
++		}
++		if wt.WhereIsAdmit[ws+wi] {
++			admit[pIdx] = true
++		} else {
++			refs[pIdx] = wt.WhereRefIdx[ws+wi]
++		}
++	}
++	let mut flat = []int{}
++	let mut starts = slices.WithCapacity[uint32](n)
++	let mut counts = slices.WithCapacity[uint32](n)
++	for i in 0..n {
++		starts = starts.Append(uint32(flat.Len()))
++		let mut c = uint32(0)
++		if refs[i] == uint32(0xffffffff) && !admit[i] {
++			let s = int(plan.TieStart[i])
++			for k in 0..int(plan.TieCount[i]) {
++				let j = plan.TiesFlat[s+k]
++				if j >= 0 && j < n && refs[j] == uint32(0xffffffff) {
++					flat = flat.Append(j)
++					c = c + uint32(1)
++				}
++			}
++		}
++		counts = counts.Append(c)
++	}
++	LawPlan{..plan, InputWhereRef: refs, TiesFlat: flat, TieStart: starts, TieCount: counts}
++}
++
+ // law_runnerLicenceWord is the verdict word a licence run reports for its evidence word.
+ func law_runnerLicenceWord(l LicenceVerdict) string {
+ 	if l.Verdict == "refuted" {
+@@ -575,7 +675,8 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
+ 			}
+ 		}
+ 	}
+-	let plan = MakeLawPlan(*prog, refTab, paramNames, paramTypes, hasWhere, cfg.CaseLimit, cfg.Bound)
++	let plan0 = MakeLawPlan(*prog, refTab, paramNames, paramTypes, hasWhere, cfg.CaseLimit, cfg.Bound)
++	let plan = if hasLawMeta && wt.LawHasWhere[int(lidx)] { law_runnerBoundWheres(plan0, wt, lidx) } else { plan0 }
+ 	out.TotalCases = plan.Count
+ 	if plan.Reason != "" {
+ 		out.Status = StatusSkipped
+diff --git a/compiler/eval/witness.ergo b/compiler/eval/witness.ergo
+index a1a2e34bf2..7517602c92 100644
+--- a/compiler/eval/witness.ergo
++++ b/compiler/eval/witness.ergo
+@@ -2,6 +2,7 @@ import compiler/check/expr
+ import compiler/check/facts
+ import compiler/check/footprint
+ import compiler/check/load
++import compiler/check/store
+ import compiler/check/types
+ import compiler/syntax
+ import dense
+@@ -537,6 +538,35 @@ func collectSometimesInNode(prog Program, pkgIdx uint32, file int, p syntax.Pars
+ 	}
+ }
+ 
++// witnessWhereRef is the refinement table entry of the where wh on the law
++// parameter name (index pIdx of the law fnIdx, its field fld of file f):
++// the set the checker decides for it (facts.LawParamWhere), the set its
++// cases are drawn from; 0xffffffff where the checker decides none. The
++// entry's TypeIdx is 0xffffffff, so no type finds it: it bounds the
++// parameter, not its type.
++func witnessWhereRef(prog Program, k expr.Pkg, s mut store.Store, f int, p syntax.Parsed, fld syntax.Field, wh dense.ID[syntax.Node], name string, fnIdx uint32, pIdx uint32, refTab mut RefinementTable, done []string) uint32 {
++	let tx = match dense.Unpack(fld.Type) {
++	case option.Some{Value: v}:
++		v
++	case option.None:
++		return uint32(0xffffffff)
++	}
++	let fm = prog.Fns[int(fnIdx)]
++	let at = int(fm.ParamStart) + int(pIdx)
++	if int(pIdx) >= int(fm.ParamCount) || at >= prog.ParamTypes.Len() {
++		return uint32(0xffffffff)
++	}
++	let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
++	let t = types.Resolve(s, env, tx)
++	match facts.LawParamWhere(s, k, f, wh, name, t, done) {
++	case option.Some{Value: r}:
++		let pt = prog.ParamTypes[at]
++		AddRefinement(refTab, uint32(0xffffffff), pt, r)
++	case option.None:
++		uint32(0xffffffff)
++	}
++}
++
+ // ExtractWitnessMetadata populates WitnessTable and RefinementTable from a checked load.Program.
+ func ExtractWitnessMetadata(prog Program, loaded load.Program, wt mut WitnessTable, refTab mut RefinementTable) {
+ 	for i in 0..prog.Fns.Len() {
+@@ -548,6 +578,16 @@ func ExtractWitnessMetadata(prog Program, loaded load.Program, wt mut WitnessTab
+ 		let pkgIdx = uint32(uIdx)
+ 		let mut sCopy = typed.S
+ 		let refs = facts.Refinements(&sCopy, typed.K)
++		// The package's refined types, as facts.Diags hands them to a law
++		// parameter's where (a base refined already is refused).
++		let mut refinedNames = []string{}
++		for rf in refs {
++			match rf.R {
++			case option.Some:
++				refinedNames = refinedNames.Append(types.NameText(typed.K.Parsed[rf.File], rf.Name))
++			case option.None:
++			}
++		}
+ 		for rf in refs {
+ 			match rf.R {
+ 			case option.Some{Value: ref}:
+@@ -697,7 +737,7 @@ func ExtractWitnessMetadata(prog Program, loaded load.Program, wt mut WitnessTab
+ 										wt.WhereExprNode = wt.WhereExprNode.Append(uint32(dense.Index(wExpr)))
+ 										wt.WhereFile = wt.WhereFile.Append(uint32(f))
+ 										wt.WhereIsAdmit = wt.WhereIsAdmit.Append(isAdmit)
+-										wt.WhereRefIdx = wt.WhereRefIdx.Append(uint32(0xffffffff))
++										wt.WhereRefIdx = wt.WhereRefIdx.Append(if isAdmit { uint32(0xffffffff) } else { witnessWhereRef(prog, typed.K, &sCopy, f, p, fld, wExpr, groupNames[gi], fnIdx, pIdx, refTab, refinedNames) })
+ 										wCount = wCount + uint32(1)
+ 									}
+ 									true

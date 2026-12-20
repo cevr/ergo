@@ -1,0 +1,17 @@
+import math
+import semver
+import time
+
+type Req { Addr string, At time.Time, N int }
+
+type Need { Pkg int, From semver.Version, Caret bool }
+
+law TimeInRecord(r Req) { time.UnixSeconds(r.At) + int64(1) == time.UnixSeconds(r.At) + int64(1) }
+
+law TimeAlone(t time.Time) { time.UnixSeconds(t) + int64(1) == time.UnixSeconds(t) + int64(1) }
+
+law VersionInRecord(n Need) { math.FloorMod(n.From.Major, 3) >= 0 }
+
+law VersionAlone(v semver.Version) { math.FloorMod(v.Major, 3) >= 0 }
+
+law VersionsInSlice(ns []Need) { ns.Len() == 0 || math.FloorMod(ns[0].From.Major, 3) >= 0 }

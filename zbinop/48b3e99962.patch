@@ -1,0 +1,186 @@
+diff --git a/compiler/eval/compile.ergo b/compiler/eval/compile.ergo
+index 88ac3381b7..58196b201e 100644
+--- a/compiler/eval/compile.ergo
++++ b/compiler/eval/compile.ergo
+@@ -1415,10 +1415,14 @@ func compileProgramTracked(loadProg0 load.Program, rows Map[string, ExternBody])
+ 		prog.FileParsed = prog.FileParsed.Append(dep.K.Parsed)
+ 	}
+ 	let pkgMap = BuildPkgPathMap(prog)
++	for i in 0..nPkgs {
++		registerDepTypeNames(&prog, uint32(i), loadProg.Loaded[i].K)
++	}
+ 	for i in 0..nPkgs {
+ 		let dep = loadProg.Loaded[i]
+ 		registerDepTypes(&prog, uint32(i), prog.PkgPaths[i], dep.S, dep.K, pkgMap)
+ 	}
++	fillEarlyInstances(&prog.Types)
+ 	let mut liveCtxs = 0
+ 	let mut peakLiveCtxs = 0
+ 	let mut allVars = [][]uint32{}
+@@ -1516,10 +1520,14 @@ func compileCtxRetainingRef(loadProg load.Program) Program {
+ 		prog.FileParsed = prog.FileParsed.Append(d.K.Parsed)
+ 	}
+ 	let pkgMap = BuildPkgPathMap(prog)
++	for i in 0..nPkgs {
++		registerDepTypeNames(&prog, uint32(i), loadProg.Loaded[i].K)
++	}
+ 	for i in 0..nPkgs {
+ 		let d = load.TypeAt(loadProg, i)
+ 		RegisterPackageTypes(&prog, uint32(i), prog.PkgPaths[i], d, pkgMap)
+ 	}
++	fillEarlyInstances(&prog.Types)
+ 	let mut ctxs = []CompileUnitCtx{}
+ 	let mut allVars = [][]uint32{}
+ 	let mut allFns = [][]uint32{}
+diff --git a/compiler/eval/places.ergo b/compiler/eval/places.ergo
+new file mode 100644
+index 0000000000..6588d49780
+--- /dev/null
++++ b/compiler/eval/places.ergo
+@@ -0,0 +1,69 @@
++import compiler/check/bind
++import compiler/check/load
++import compiler/check/types
++import compiler/syntax
++import strconv
++import strings
++
++// placesVerdictLines is the verdict lines EvalPackageLaws reports for
++// the package main (its source mainSrc) and, when libSrc is not empty,
++// the package lib it imports.
++func placesVerdictLines(libSrc string, mainSrc string) []string {
++	let mut units = []load.Unit{}
++	if libSrc != "" {
++		units = units.Append(placesUnit("lib", libSrc))
++	}
++	units = units.Append(placesUnit("main", mainSrc))
++	let (prog0, _) = CompileProgram(load.LoadAll(units, []types.Iface{}, 1))
++	let mut prog = prog0
++	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
++	let mut out = []string{}
++	for v in vs {
++		out = out.Append(v.VerdictLine)
++	}
++	out
++}
++
++// placesUnit is the package at path (main: the root, in .) of one file.
++func placesUnit(path string, src string) load.Unit {
++	let name = if path == "main" { "p.ergo" } else { path + ".ergo" }
++	load.Unit{
++		Tab:   load.TablesOf("", ""),
++		Files: []bind.File{bind.File{Name: name, Parsed: syntax.Parse(src)}},
++		Paths: []string{name},
++		Path:  path,
++		Dir:   if path == "main" { "." } else { path },
++	}
++}
++
++// AFieldWriteThroughAMutParameterReachesTheCallersRecord: c.n = c.n + 1
++// (or c.n += 1) through c mut Count[...] writes the caller's record, as
++// Swift's inout and the Go route's *Count do: after k calls the count is
++// k. Drawn: generic or not, one or two type parameters, the field first
++// or last, the write's form, the count of calls, the declaration in the
++// caller's package or in a package lib it imports. The caller's record
++// Holder holds an instance of Count, and in the caller's package Holder
++// is declared before Count, so the instance is made before Count's
++// fields are registered, as a package bin/ergo-self test loads before
++// its dependency (std/dense Next, called from compiler/syntax) made it.
++// Before the fix the instance kept no fields and the write refused
++// "missing record field in assignment".
++// Mutant: eval-generic-instance-before-its-declaration-has-no-fields.
++law AFieldWriteThroughAMutParameterReachesTheCallersRecord(generic bool, two bool, last bool, plusEq bool, calls uint8, imported bool) {
++	let k = int(calls % uint8(4))
++	let params = if !generic { "" } else if two { "[K, V]" } else { "[K]" }
++	let args = if !generic { "" } else if two { "[int, string]" } else { "[int]" }
++	let fields = if last { "pad int, n uint32" } else { "n uint32, pad int" }
++	let lit = if last { "pad: 7, n: uint32(0)" } else { "n: uint32(0), pad: 7" }
++	let write = if plusEq { "c.n += 1" } else { "c.n = c.n + 1" }
++	let decl = "type Count" + params + " { " + fields + " }\n\nfunc NewCount" + params + "() Count" + params + " { Count" + params + "{" + lit + "} }\n\nfunc Next" + params + "(c mut Count" + params + ") {\n\t" + write + "\n}\n\nfunc Total" + params + "(c Count" + params + ") int { int(c.n) + c.pad - 7 }\n"
++	let n = strconv.Itoa(k)
++	let lines = if imported {
++		let main = "import lib\n\ntype Holder { H lib.Count" + args + " }\n\ntest P {\n\tlet mut hd = Holder{H: lib.NewCount" + args + "()}\n\tfor _ in 0.." + n + " {\n\t\tlib.Next" + args + "(&hd.H)\n\t}\n\tassert lib.Total" + args + "(hd.H) == " + n + "\n}\n"
++		placesVerdictLines(decl, main)
++	} else {
++		let main = "type Holder { H Count" + args + " }\n\n" + decl + "\ntest P {\n\tlet mut hd = Holder{H: NewCount" + args + "()}\n\tfor _ in 0.." + n + " {\n\t\tNext" + args + "(&hd.H)\n\t}\n\tassert Total" + args + "(hd.H) == " + n + "\n}\n"
++		placesVerdictLines("", main)
++	}
++	strings.Join(lines, "|") == "ok P"
++}
+diff --git a/compiler/eval/program.ergo b/compiler/eval/program.ergo
+index 379fca7b36..498d9304d9 100644
+--- a/compiler/eval/program.ergo
++++ b/compiler/eval/program.ergo
+@@ -1299,16 +1299,9 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
+ 	registerDepTypes(prog, pkgIdx, pkgPath, d.S, d.K, pkgMap)
+ }
+ 
+-func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.Store, k expr.Pkg, pkgMap Map[string, uint32]) {
+-	let mut ctx = TypeImportCtx{
+-		PkgIdx:  pkgIdx,
+-		PkgPath: pkgPath,
+-		S:       s,
+-		K:       k,
+-		Visited: Map[string, uint32]{},
+-		PkgMap:  pkgMap,
+-	}
+-	registerPreludeOptionTypes(prog, ctx)
++// registerDepTypeNames allocates each type declaration of package pkgIdx
++// under its key, with no fields yet, unless the key is taken.
++func registerDepTypeNames(prog mut Program, pkgIdx uint32, k expr.Pkg) {
+ 	for f in 0..k.Parsed.Len() {
+ 		let p = k.Parsed[f]
+ 		if p.Failed {
+@@ -1368,6 +1361,52 @@ func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.S
+ 			}
+ 		}
+ 	}
++}
++
++// fillEarlyInstances gives each record instance made before its
++// declaration's fields were set (an importer registered before its
++// dependency, a record whose field names an instance declared after it)
++// the declaration's fields at its type arguments.
++func fillEarlyInstances(tp mut TypePool) {
++	let n = tp.Kind.Len()
++	for i in 0..n {
++		let t = uint32(i)
++		if tp.Kind[i] != KindRecord || tp.Count[i] != uint32(0) {
++			continue
++		}
++		let args = match tp.InstArgs.Get(t) {
++		case option.Some{Value: a}:
++			a
++		case option.None:
++			continue
++		}
++		let base, _ = strings.CutOrAll(tp.Name[int(t)], "[")
++		let baseIdx = LookupTypeByKey(*tp, LookupDeclKey(tp.Pkg[int(t)], base, []uint32{}))
++		if baseIdx == TypeVoid || baseIdx == t || tp.Kind[int(baseIdx)] != KindRecord || tp.Count[int(baseIdx)] == uint32(0) {
++			continue
++		}
++		let start = int(tp.Aux[int(baseIdx)])
++		let mut names = []string{}
++		let mut fts = []uint32{}
++		for j in 0..int(tp.Count[int(baseIdx)]) {
++			names = names.Append(tp.FieldName[start+j])
++			fts = fts.Append(substGenericRuntimeType(tp, tp.FieldType[start+j], args))
++		}
++		SetRecordFields(tp, t, names, fts)
++	}
++}
++
++func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.Store, k expr.Pkg, pkgMap Map[string, uint32]) {
++	let mut ctx = TypeImportCtx{
++		PkgIdx:  pkgIdx,
++		PkgPath: pkgPath,
++		S:       s,
++		K:       k,
++		Visited: Map[string, uint32]{},
++		PkgMap:  pkgMap,
++	}
++	registerPreludeOptionTypes(prog, ctx)
++	registerDepTypeNames(prog, pkgIdx, k)
+ 	for r in k.Recs {
+ 		let key = LookupDeclKey(pkgIdx, r.Name, []uint32{})
+ 		let mut rt = LookupTypeByKey(prog.Types, key)

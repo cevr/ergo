@@ -1,0 +1,194 @@
+diff --git a/compiler/eval/value.ergo b/compiler/eval/value.ergo
+index 4bf6e14388..d4d2a22d0e 100644
+--- a/compiler/eval/value.ergo
++++ b/compiler/eval/value.ergo
+@@ -158,6 +158,8 @@ type ValArena {
+ 	ClosureTypeArgs []uint32,
+ 	Closures        []ClosureObj,
+ 	Builders        []string,
++	// StrBytes is the bytes of the strings interned in Strs (ArenaBytes).
++	StrBytes uint64,
+ }
+ 
+ // NewValArena constructs an initialized flat value arena with interned empty string at index 0.
+@@ -180,6 +182,7 @@ func NewValArena() ValArena {
+ 		ClosureTypeArgs: []uint32{},
+ 		Closures:        []ClosureObj{},
+ 		Builders:        []string{},
++		StrBytes:        uint64(0),
+ 	}
+ }
+ 
+@@ -255,6 +258,7 @@ func AllocStrVal(arena mut ValArena, typeIdx uint32, s string) Val {
+ 		let next = uint32(arena.Strs.Len())
+ 		arena.Strs = arena.Strs.Append(s)
+ 		arena.StrIndex[s] = next
++		arena.StrBytes = arena.StrBytes + uint64(s.Len())
+ 		next
+ 	}
+ 	Val{Tag: TagStr, Type: t, Aux: id, Data: uint64(s.Len())}
+@@ -325,6 +329,19 @@ func retainKeyValPairs(arena mut ValArena, keys []Val, vals []Val) {
+ 	}
+ }
+ 
++// ArenaBytes is what arena's values cost of a byte budget, as stage 0
++// charges them (internal/stage0/eval interp.go build: 16 bytes a slot, a
++// string its bytes): every slot of SliceElems (MakeSliceVal, MakeArrayVal,
++// SubSliceVal's copy, the copies of AppendSliceValCOW, ReserveSliceVal,
++// CloneSliceVal and WriteSliceElemCOW), of MapKeys and MapVals (the map
++// makers and their copies), of PackElems (MakeTupleVal, MakeRecordVal) and
++// of ClosureCaps, and the bytes of each interned string (AllocStrVal). The
++// arena only grows, so the VM charges its growth (runVMLoop).
++func ArenaBytes(arena ValArena) uint64 {
++	let slots = arena.SliceElems.Len() + arena.MapKeys.Len() + arena.MapVals.Len() + arena.PackElems.Len() + arena.ClosureCaps.Len()
++	uint64(slots)*uint64(16) + arena.StrBytes
++}
++
+ // MakeSliceVal allocates a new slice in arena holding elems with given initial capacity.
+ func MakeSliceVal(arena mut ValArena, typeIdx uint32, elems []Val, minCap uint32) Val {
+ 	let n = uint32(elems.Len())
+@@ -429,12 +446,20 @@ func WriteSliceElemCOW(arena mut ValArena, v Val, idx uint32, elem Val) Val {
+ 	MakeSliceVal(arena, v.Type, elems, uint32(elems.Len()))
+ }
+ 
+-// AppendSliceValCOW appends elem to v in place when unshared with spare capacity, else clones.
++// AppendSliceValCOW appends elem to v in place when v ends where its
++// backing's used part ends and the backing has room, else clones. The slot
++// it writes is past every view's end, so no other value sees it, however
++// many share the backing: stage 0's appendTo grows a store in place on the
++// same test (internal/stage0/eval coll.go). A shared count is no reason to
++// copy: an extern's argument (collections.appendElem) and a chain of
++// appends that keeps its heads (appendTextToBytesSlice, the wire encoder's
++// and strings.Builder's bytes) both share v, and a copy at each append made
++// n appends cost n squared slots.
+ func AppendSliceValCOW(arena mut ValArena, v Val, elem Val) Val {
+ 	let h = arena.SliceHeads[int(v.Aux)]
+ 	let bi = int(h.Back)
+ 	let b = arena.SliceBacks[bi]
+-	if b.Refs <= uint32(1) && h.Off+h.Len == b.Len && b.Len < b.Cap {
++	if h.Off+h.Len == b.Len && b.Len < b.Cap {
+ 		let slot = int(b.Start + b.Len)
+ 		RetainVal(arena, elem)
+ 		arena.SliceElems[slot] = elem
+@@ -452,6 +477,40 @@ func AppendSliceValCOW(arena mut ValArena, v Val, elem Val) Val {
+ 	MakeSliceVal(arena, v.Type, elems, nextCap)
+ }
+ 
++// AnExternAppendOfAnUnsharedSliceAppendsInPlace: n appends to one slice
++// fill the arena with slots linear in n (the doubling stores sum to under
++// 6n), on both shapes that share the slice at each append: an extern's
++// argument beside the caller's variable (out = appendElem(out, x),
++// std/collections' Map), and a chain that keeps each head it passes
++// (appendTextToBytesSlice: wire encoding, json's AppendQuoted, a
++// strings.Builder). Each append still leaves the old value as it was.
++// Mutant: eval-append-copies-a-shared-slice.
++law AnExternAppendOfAnUnsharedSliceAppendsInPlace(n uint8, chain bool) {
++	let count = 16 + int(n)
++	let mut arena = NewValArena()
++	let mut xs = MakeSliceVal(&arena, TypeBytes, []Val{}, uint32(0))
++	let mut first = xs
++	for i in 0..count {
++		let e = BoolVal(TypeBool, i%2 == 0)
++		if chain {
++			xs = AppendSliceValCOW(&arena, xs, e)
++		} else {
++			RetainVal(&arena, xs)
++			let next = AppendSliceValCOW(&arena, xs, e)
++			ReleaseVal(&arena, xs)
++			ReleaseVal(&arena, xs)
++			xs = next
++		}
++		if i == 0 {
++			first = xs
++		}
++	}
++	assert ReadSliceLen(arena, first) == uint32(1) && ReadSliceLen(arena, xs) == uint32(count)
++	let lastBit = if (count-1)%2 == 0 { uint64(1) } else { uint64(0) }
++	assert ReadSliceElem(arena, xs, uint32(count-1)).Data == lastBit
++	arena.SliceElems.Len() <= 6*count
++}
++
+ // ReserveSliceVal ensures slice v has room for at least extra more elements.
+ func ReserveSliceVal(arena mut ValArena, v Val, extra uint32) Val {
+ 	let h = arena.SliceHeads[int(v.Aux)]
+diff --git a/compiler/eval/vm.ergo b/compiler/eval/vm.ergo
+index d789f9a9f2..d9119c9ff1 100644
+--- a/compiler/eval/vm.ergo
++++ b/compiler/eval/vm.ergo
+@@ -93,6 +93,7 @@ type VM {
+ 	FaultNode      uint32,
+ 	StepsUsed      uint64,
+ 	BytesUsed      uint64,
++	ArenaMark      uint64,
+ 	BuiltinsHit    uint64,
+ 	Budget         Budget,
+ 	SometimesHit   bool,
+@@ -169,6 +170,7 @@ func NewVM(prog Program, budget Budget) VM {
+ 		FaultNode:      uint32(0),
+ 		StepsUsed:      uint64(0),
+ 		BytesUsed:      uint64(0),
++		ArenaMark:      ArenaBytes(prog.Arena),
+ 		BuiltinsHit:    uint64(0),
+ 		Budget:         budget,
+ 		SometimesHit:   false,
+@@ -210,6 +212,11 @@ func chargeSteps(vm mut VM, cost uint64, file uint32, node uint32) bool {
+ 	true
+ }
+ 
++// chargeAllocBytes spends bytes of the byte budget; past it the run ends
++// incomplete, as stage 0's allocate ends it (internal/stage0/eval
++// interp.go), never by the kernel. runVMLoop charges the arena's growth
++// after each instruction (ArenaBytes, past VM.ArenaMark), so every allocation pays, a native's
++// and an extern's too.
+ func chargeAllocBytes(vm mut VM, bytes uint64, file uint32, node uint32) bool {
+ 	if vm.Budget.Bytes > uint64(0) && vm.BytesUsed+bytes > vm.Budget.Bytes {
+ 		vm.Ctl = CtlIncomplete
+@@ -222,6 +229,25 @@ func chargeAllocBytes(vm mut VM, bytes uint64, file uint32, node uint32) bool {
+ 	true
+ }
+ 
++// ARunPastItsByteBudgetEndsIncomplete: a law that doubles a slice ends
++// incomplete on the byte budget at a small budget, well before its step
++// budget, and what the VM charged is what the arena grew by, within the one
++// allocation that crossed the budget. Mutant: eval-arena-growth-is-not-charged.
++law ARunPastItsByteBudgetEndsIncomplete(k uint8) {
++	let src = "law Doubles() {\n\tlet mut xs = []int{1, 2, 3, 4}\n\tfor _ in 0..40 {\n\t\tlet n = xs.Len()\n\t\tfor i in 0..n {\n\t\t\txs = xs.Append(i)\n\t\t}\n\t}\n\txs.Len() > 0\n}\n"
++	let budget = Budget{..DefaultBudget(), Bytes: uint64(4096) * (uint64(1) + uint64(k%uint8(8)))}
++	let (prog0, fnIdx) = law_runnerLawProgram(src, "Doubles")
++	let mut prog = prog0
++	let cfg = LawRunConfig{..DefaultLawRunConfig(budget, uint64(1)), Budget: budget}
++	let v = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
++	assert v.Status == StatusIncomplete && v.Reason == "memory budget exceeded"
++	let before = ArenaBytes(prog.Arena)
++	let mut vm = NewVM(prog, budget)
++	let _ = ExecuteFunction(&prog, &vm, fnIdx, []Val{})
++	let grown = ArenaBytes(prog.Arena) - before
++	vm.Ctl == CtlIncomplete && vm.BytesUsed <= budget.Bytes && grown >= vm.BytesUsed && grown <= uint64(4)*budget.Bytes
++}
++
+ // derefForRead is v, or for a borrow the value it refers to (retained), so a
+ // field or an index reads through a `mut` parameter as through the value.
+ func derefForRead(prog mut Program, vm VM, v Val) Val {
+@@ -414,6 +440,14 @@ func runVMLoop(prog mut Program, vm mut VM, stopFrames int) {
+ 			return
+ 		}
+ 		execOneInsn(prog, vm, fIdx, insn)
++		let now = ArenaBytes(prog.Arena)
++		if now > vm.ArenaMark {
++			let grown = now - vm.ArenaMark
++			vm.ArenaMark = now
++			if vm.Ctl != CtlIncomplete && !chargeAllocBytes(vm, grown, insn.File, insn.Node) {
++				return
++			}
++		}
+ 	}
+ }
+ 
+@@ -698,7 +732,6 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
+ 		}
+ 		vm.Stack = vm.Stack[0:base]
+ 		let out = b.String()
+-		let _ = chargeAllocBytes(vm, uint64(out.Len()), insn.File, insn.Node)
+ 		pushVMVal(vm, AllocStrVal(&prog.Arena, TypeString, out))
+ 		return
+ 	}
