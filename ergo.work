@@ -70,6 +70,7 @@ after gate gate-examples
 after gate gate-ergo-fmt-check
 after gate gate-gen-check
 after gate gate-site-snippets
+after gate gate-checker-corpus
 
 task gate-full gate
 after gate-full gate-downstream
@@ -117,6 +118,10 @@ task gate-effect-conformance-mapping go run ./scripts/conformance check
 // verify hygiene (gate-hygiene-rules).
 task gate-residue-rules go run ./scripts/residue
 task gate-hygiene-rules sh -c `./bin/ergo-self verify hygiene`
+// The checker's recorded oracle: each conformance/check fixture's want
+// markers against the Ergo checker (it replaced the lander's Go-against-Ergo
+// check agreement ratchet, check_agree.sites).
+task gate-checker-corpus ./bin/ergo-self check --want conformance/check
 // Stage 0 until DOWNSTREAM-CHECK-RUNS-WITHOUT-GO swaps it.
 task gate-downstream ./bin/ergo run ./compiler/cmd/downstream
 task gate-ergo-fmt-check ./bin/ergo fmt --check examples/editions/sketch/main.ergo models/baton/baton.ergo conformance/check/accept/fixtures/migrated/checkout.ergo conformance/check/accept/fixtures/migrated/data.ergo conformance/check/accept/fixtures/migrated/lifecycle.ergo conformance/check/accept/fixtures/migrated/machine-breaker.ergo conformance/check/accept/fixtures/migrated/main.ergo models/children/children.ergo models/durable/durable.ergo models/workflow/workflow.ergo models/free/free.ergo models/host/host.ergo models/region/region.ergo models/replica/replica.ergo models/runner/runner.ergo models/supervise/supervise.ergo models/infra/infra.ergo examples/gent/cmd/gent/main.ergo examples/objstore/cmd/objstore/main.ergo models/fleet/fleet.ergo examples/fleet/cmd/fleet/main.ergo
@@ -157,6 +162,7 @@ task gate-ergo-tests-compiler go run ./scripts/ergotests ./compiler/...
 // Go until ERGOTESTS-STEPS-RUN-ERGO-TEST swaps it.
 task gate-std-laws-in-place go run ./scripts/ergotests -std
 
+memory gate-checker-corpus 16G
 memory gate-model-apply 16G
 memory gate-model-baton 16G
 memory gate-model-checkinc 16G
