@@ -1051,9 +1051,9 @@ func ergoReturnHandleType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], rt int,
 
 // ergoMutCallOp builds a wrapper function for a fallible mutating
 // method on an Ergo-bodied handle so ergo_ref_set writes the state back
-// on both normal return and failure. It takes the capabilities its callee
-// needs (caps, their types; externRowCapArgs read them from the caller)
-// after ps, and passes them on.
+// on both normal return and failure. It takes the capabilities of its
+// callee's row (caps, their types; externRowCapArgs read them from the
+// caller) after ps, and passes them on.
 func ergoMutCallOp(pb mut Pb, pos mir.Pos, rt int, hd handleDecl, at int, fi int, targs []int, ps []int, result int, failset []int, caps []int) int fails Refused {
 	let key = "nb2.ergoMut." + hd.target + "." + syntax.NameText((try typedAt(pb, at)).K.Parsed[(try typedAt(pb, at)).K.Fns[fi].File], (try typedAt(pb, at)).K.Fns[fi].Name) + "[" + pb.tab.Types[rt].Key + "]"
 	match pb.byKey.Get(key) {
