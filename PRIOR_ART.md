@@ -368,6 +368,10 @@ The owner named Vite+ on 2026-11-29 as prior art for a command line that "works 
 
 Open after this read: whether Vite+'s task runner selects by a change at all (the pages read describe only cache hits), and Nx's and Bazel's current eviction defaults, which were not re-read.
 
+### Motherload: data files as typed imports, 2026-12-20
+
+[Motherload](https://github.com/colinhacks/motherload) (read at `46ef67e`, MIT; README.md and DESIGN.md) types data files (TOML, YAML, JSONC, JSON5, CSV, Markdown, .env) through TypeScript 7.1's content mappers. **Taken** (`std/datafile`, [content-mappers, Data files](docs/spec/content-mappers.md#data-files)): a data import parsed at check time into typed declarations; a syntax error placed at the data file's position in UTF-8 bytes, a range at the end of the file empty. **Differs:** Ergo has no literal types, so a value's type is a record of closed types (`string`, `int`, `float64`, slices, `Option`, generated unions), not an `as const` literal type; a failed file gives no source, where Motherload types it `any`; .env values are never inlined. Bun v1.5.0 (`src/parsers/json5.rs`, `toml.rs`, `yaml.rs`, `src/format/toml/tree.rs`) parses every format into one expression tree with keys in source order, the model of `datafile.Tree` and `TreeOf`; it reads every number as f64, which Ergo does not take, as an int past 2^53 would lose digits.
+
 ### Parcel v2, the v3 rewrite and Atlaspack, 2026-11-30
 
 The owner asked on 2026-11-30 what Parcel, "especially the v3 branch", teaches about speed and memory. Read in the code on 2026-11-30; nothing of Parcel was built or run. The full rows and measurements are in the run's research report (PARCEL-V3). Each row is labelled (S) for read in the source at the pin, (M) for counted or measured here, (I) for inferred, or (P) for read only in a PR body.

@@ -67,6 +67,7 @@ import "embed"
 //go:embed metric/*.ergo
 //go:embed content/*.ergo
 //go:embed regex/*.ergo
+//go:embed datafile/*.ergo
 //go:embed lsp/*.ergo
 //go:embed profile/*.ergo profile/memory/*.ergo
 var Sources embed.FS

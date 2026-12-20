@@ -82,6 +82,86 @@
       "killers": [
         "fixture:conformance/check/reject/std/config-redacted-is-sealed.ergo"
       ]
+    },
+    {
+      "name": "config-envfile-format-drops-name",
+      "origin": "CONFIG-PARSES-AN-ENV-FILE r1",
+      "file": "std/config/envfile.ergo",
+      "from": "\t\tout = out.AppendString(e.Name)\n",
+      "to": "\t\tout = out.AppendString(\"\")\n",
+      "rule": "stdlib.md config 8: FormatEnvFile writes entries that ParseEnvFile reads back with the same names and values in order (law FormatEnvFileReadsBack).",
+      "anchor": {
+        "tests": [
+          "std/config:law:FormatEnvFileReadsBack"
+        ]
+      },
+      "killers": [
+        "std/config:law:FormatEnvFileReadsBack"
+      ]
+    },
+    {
+      "name": "config-envfile-comment-not-skipped",
+      "origin": "CONFIG-PARSES-AN-ENV-FILE r1",
+      "file": "std/config/envfile.ergo",
+      "from": "\t\t} else if text[p] == byte('#') {\n",
+      "to": "\t\t} else if text[p] == byte('!') {\n",
+      "rule": "stdlib.md config 8: a line whose first non-space is # is skipped (law EnvFileIgnoresCommentsAndBlankLines).",
+      "anchor": {
+        "tests": [
+          "std/config:law:EnvFileIgnoresCommentsAndBlankLines"
+        ]
+      },
+      "killers": [
+        "std/config:law:EnvFileIgnoresCommentsAndBlankLines"
+      ]
+    },
+    {
+      "name": "config-envfile-bad-line-column-off",
+      "origin": "CONFIG-PARSES-AN-ENV-FILE r1",
+      "file": "std/config/envfile.ergo",
+      "from": "\t\t\t\treturn envfileBad(text, p, \"expected '=' after name\")\n",
+      "to": "\t\t\t\treturn envfileBad(text, p + 1, \"expected '=' after name\")\n",
+      "rule": "stdlib.md config 8: a line that is neither blank, a comment nor NAME=... is EnvMalformed at its line and first non-space column (test EnvFileRefusesBadLine).",
+      "anchor": {
+        "tests": [
+          "std/config:EnvFileRefusesBadLine"
+        ]
+      },
+      "killers": [
+        "std/config:EnvFileRefusesBadLine"
+      ]
+    },
+    {
+      "name": "config-envfile-unclosed-quote-column-off",
+      "origin": "CONFIG-PARSES-AN-ENV-FILE r1",
+      "file": "std/config/envfile.ergo",
+      "from": "\treturn envfileBad(text, at, \"unterminated quoted value\")\n",
+      "to": "\treturn envfileBad(text, at + 1, \"unterminated quoted value\")\n",
+      "rule": "stdlib.md config 8: an unclosed quote is EnvMalformed at the quote's line and column (test EnvFileRefusesUnclosedQuote).",
+      "anchor": {
+        "tests": [
+          "std/config:EnvFileRefusesUnclosedQuote"
+        ]
+      },
+      "killers": [
+        "std/config:EnvFileRefusesUnclosedQuote"
+      ]
+    },
+    {
+      "name": "config-envfile-duplicate-accepted",
+      "origin": "CONFIG-PARSES-AN-ENV-FILE r1",
+      "file": "std/config/envfile.ergo",
+      "from": "\t\t\tif envfileSeen(entries, name) {\n",
+      "to": "\t\t\tif false && envfileSeen(entries, name) {\n",
+      "rule": "stdlib.md config 8: a name declared twice in one text is EnvMalformed at the second declaration (test EnvFileRefusesDuplicate).",
+      "anchor": {
+        "tests": [
+          "std/config:EnvFileRefusesDuplicate"
+        ]
+      },
+      "killers": [
+        "std/config:EnvFileRefusesDuplicate"
+      ]
     }
   ]
 }

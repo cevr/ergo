@@ -54,6 +54,7 @@ import compiler/nb2/laws
 import compiler/nb2/mir
 import compiler/syntax
 import compiler/nativert
+import compiler/objfmt
 import compiler/nb2/rc
 import dense
 import exec
@@ -137,13 +138,18 @@ func checkSources(root string, std string, pkgs []Source, file string) load.Prog
 // lowered is the program pkgs checked and lowered from its root "prog"'s
 // Main for an int or string result, its func main otherwise; the root
 // package's source is the file named file.
-func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
+func loweredWithProgram(root string, std string, pkgs []Source, result string, file string) (load.Program, mir.Program) fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
 	let p = try checkSources(root, std, pkgs, file)
 	let rows = try fromcheck.Rows(fs.Files.ReadFile(std + "/native.externs") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot read \(std)/native.externs"}
 	})
-	try fromcheck.Program(p, "prog", if result == "main" { "main" } else { "Main" }, rows)
+	(p, try fromcheck.Program(p, "prog", if result == "main" { "main" } else { "Main" }, rows))
+}
+
+func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
+	let (_, prog) = try loweredWithProgram(root, std, pkgs, result, file)
+	prog
 }
 
 // observe is the interpreter's observation of prog (Main(1) for an int or
@@ -1040,13 +1046,47 @@ func build(args []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Ex
 		return os.Exit{Code: 1, Message: "nb2: cannot read \(args[4])"}
 	}
 	let result = if strings.Contains(src, "func main()") { "main" } else { agreegen.ResultOf(src) }
-	let prog = lowered(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result, filepath.Base(args[4])) catch {
+	let (loaded, prog) = loweredWithProgram(out+".src", args[3], []Source{Source{Path: "prog", Text: src}}, result, filepath.Base(args[4])) catch {
 	case nb2.CheckFailed as c:
 		return os.Exit{Code: 1, Message: checkerLines(c)}
 	case fromcheck.Refused as r:
 		return os.Exit{Code: 1, Message: "nb2: refused: " + r.Why}
 	}
-	if !try nativeDefault(out, prog, nativert.PrebuiltLinuxAmd64(), checkUniqueEnv()) {
+	let plan = backend.HostedPlanFor(loaded, "prog", []driver.CLink{})
+	if plan.Hosted {
+		let objOpt = backend.EmitHosted(nativeTarget, prog, plan) catch {
+		case emit.NotEmitted as n:
+			try drop(out)
+			try write(out+".why", "refused \(n.Func): \(n.Op): \(n.Why)\n")
+			return os.Exit{Code: 1, Message: "nb2: counted native: emit refused it: see \(out).why"}
+		}
+		let mut obj = []byte{}
+		match objOpt {
+		case option.Some as o:
+			obj = o.Value
+		case option.None:
+			return os.Exit{Code: 1, Message: "nb2: hosted emit produced no object"}
+		}
+		let rt = nativert.PrebuiltLinuxAmd64Hosted()
+		let img = backend.HostedImage([][]byte{obj}.Concat(rt), "main", plan, [][]byte{}) catch {
+		case objfmt.NotLinked as n:
+			try drop(out)
+			try write(out+".why", "refused link: \(n.Op): \(n.Reason)\n")
+			return os.Exit{Code: 1, Message: "nb2: counted native: link refused it: see \(out).why"}
+		}
+		match img {
+		case option.Some as image:
+			try drop(out + ".why")
+			fs.Writes.WriteFileMode(out, image.Value.Text(), exeMode) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return os.Exit{Code: 1, Message: "nb2: cannot write \(out)"}
+			}
+			return
+		case option.None:
+			return os.Exit{Code: 1, Message: "nb2: hosted link produced no image"}
+		}
+	}
+	if !try nativeDefault(out, backend.EmitReady(prog), nativert.PrebuiltLinuxAmd64(), checkUniqueEnv()) {
 		return os.Exit{Code: 1, Message: "nb2: counted native: emit refused it: see \(out).why"}
 	}
 }

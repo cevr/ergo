@@ -137,6 +137,54 @@
       "killers": [
         "std/csv:law:FormatAgreesWithGo"
       ]
+    },
+    {
+      "name": "csv-delim-read-uses-comma",
+      "origin": "CSV-READS-AND-FORMATS-WITH-A-DELIMITER r1",
+      "file": "std/csv/native.ergo",
+      "decl": "readRecord",
+      "from": "\t\t\tlet comma = strings.IndexByte(rest, delim)\n",
+      "to": "\t\t\tlet comma = strings.IndexByte(rest, byte(','))\n",
+      "rule": "ReadAllWith splits an unquoted field on the chosen delimiter, not always a comma.",
+      "killers": [
+        "std/csv:law:FormatWithReadsBackUnderItsDelimiter"
+      ]
+    },
+    {
+      "name": "csv-delim-format-uses-comma",
+      "origin": "CSV-READS-AND-FORMATS-WITH-A-DELIMITER r1",
+      "file": "std/csv/delim.ergo",
+      "decl": "delimFormat",
+      "from": "\t\t\t\tb = b.Append(delim)\n",
+      "to": "\t\t\t\tb = b.Append(byte(','))\n",
+      "rule": "FormatWith joins fields with the chosen delimiter, not always a comma.",
+      "killers": [
+        "std/csv:law:FormatWithReadsBackUnderItsDelimiter"
+      ]
+    },
+    {
+      "name": "csv-delim-readall-with-changes-text",
+      "origin": "CSV-READS-AND-FORMATS-WITH-A-DELIMITER r1",
+      "file": "std/csv/delim.ergo",
+      "decl": "ReadAllWith",
+      "from": "\ttry delimReadAll(text, delim)\n",
+      "to": "\ttry delimReadAll(\"x\" + text, delim)\n",
+      "rule": "ReadAllWith reads the text it is given, so with a comma it gives ReadAll's rows or its ParseError.",
+      "killers": [
+        "std/csv:law:CommaDelimiterIsReadAll"
+      ]
+    },
+    {
+      "name": "csv-delim-accepts-bad-delim",
+      "origin": "CSV-READS-AND-FORMATS-WITH-A-DELIMITER r1",
+      "file": "std/csv/delim.ergo",
+      "decl": "delimValid",
+      "from": "\td != byte(0) && d < byte(0x80) && d != byte('\"') && d != byte('\\r') && d != byte('\\n')\n",
+      "to": "\ttrue\n",
+      "rule": "A delimiter that is NUL, a quote, CR, LF or not ASCII fails BadDelimiter in both functions.",
+      "killers": [
+        "std/csv:law:BadDelimiterIsRefused"
+      ]
     }
   ]
 }

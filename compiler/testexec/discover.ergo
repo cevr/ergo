@@ -508,7 +508,7 @@ func sortSourceFiles(files []SourceFile) []SourceFile {
 	})
 }
 
-func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[string, []rawLawItem]) fails ParseFailure {
+func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[string, []rawLawItem], depEmbeds Map[string, Map[string, []string]]) fails ParseFailure {
 	let pkgID = (*st).PkgCount
 	(*st).PkgCount = pkgID + uint32(1)
 	(*st).PkgLabels = (*st).PkgLabels.Append(pkg.Label)
@@ -521,6 +521,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 	let mut tests = []rawTestItem{}
 	let mut laws = []rawLawItem{}
 	let mut ifaces Map[string, bool] = Map[string, bool]{}
+	let mut embeds = Map[string, []string]{}
 	let mut impls = []rawImplClaim{}
 	let mut ctxs = []rawContextClaim{}
 
@@ -599,6 +600,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 					match syntax.ViewOf(parsed.Tree, sp.Value) {
 					case syntax.InterfaceType as iface:
 						ifaces = ifaces.Put(tName, true)
+						embeds = embeds.Put(tName, discoverEmbedsOf(parsed, iface))
 						for m in 0..syntax.Len(iface.Members) {
 							match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, iface.Members, m)) {
 							case syntax.LawDecl as ml:
@@ -643,6 +645,21 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 							}
 						}
 					case _:
+					}
+				case option.None:
+				}
+			case syntax.FuncDecl as fd:
+				// A function's implements clause makes its receiver (its
+				// first parameter's type) a provider of an operation type
+				// the package declares (stage 0's claimBindings,
+				// functionClaims: one imported binds nothing here).
+				match dense.Unpack(fd.Implements) {
+				case option.Some[dense.ID[syntax.Node]] as im:
+					let full = nodeTextName(parsed, im.Value)
+					let recvs = syntax.ParamTypeNodes(parsed, fd.Type)
+					if !strings.Contains(full, ".") && full != "" && recvs.Len() > 0 {
+						let recv = f.Content[syntax.NodePos(parsed, recvs[0]):syntax.NodeEnd(parsed, recvs[0])]
+						impls = impls.Append(rawImplClaim{Provider: recv, Iface: full, Qual: ""})
 					}
 				case option.None:
 				}
@@ -691,9 +708,11 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 		}
 		if l.Kind == uint8(2) {
 			let mut matched = false
+			let mut bound = []string{}
 			for im in impls {
-				if im.Qual == "" && im.Iface == l.Subject {
+				if im.Qual == "" && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(embeds, im.Iface), l.Subject) {
 					matched = true
+					bound = bound.Append(im.Provider)
 					let lbl = "law " + l.Title + " for " + im.Provider
 					appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, l.Title, lbl, "law "+l.Title, l.Subject, im.Provider, "", l.File, l.Line, l.Col)
 				}
@@ -761,10 +780,18 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 			continue
 		}
 		let pkgName = strings.AfterLast(dp, "/")
+		let dEmbeds = match depEmbeds.Get(dp) {
+		case option.Some[Map[string, []string]] as hit:
+			hit.Value
+		case option.None:
+			Map[string, []string]{}
+		}
 		for l in dl {
 			let title = pkgName + "." + l.Title
+			let mut bound = []string{}
 			for im in impls {
-				if im.Qual == dp && im.Iface == l.Subject {
+				if im.Qual == dp && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(dEmbeds, im.Iface), l.Subject) {
+					bound = bound.Append(im.Provider)
 					appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, title, "law "+title+" for "+im.Provider, "law "+title, pkgName+"."+l.Subject, im.Provider, "", l.File, l.Line, l.Col)
 				}
 			}
@@ -793,16 +820,18 @@ func DiscoverObligationsWith(pkgs []SourcePackage, deps []SourcePackage) Obligat
 		}
 	}
 	let mut depLaws = Map[string, []rawLawItem]{}
+	let mut depEmbeds = Map[string, Map[string, []string]]{}
 	for group in [][]SourcePackage{pkgs, deps} {
 		for pkg in group {
 			if slices.Contains(needed, pkg.Path) && depLaws.Get(pkg.Path) == option.None {
 				depLaws = depLaws.Put(pkg.Path, try opMemberLaws(pkg))
+				depEmbeds = depEmbeds.Put(pkg.Path, try opEmbeds(pkg))
 			}
 		}
 	}
 	let mut st = NewObligationStore()
 	for pkg in pkgs {
-		try discoverOnePackage(&st, pkg, depLaws)
+		try discoverOnePackage(&st, pkg, depLaws, depEmbeds)
 	}
 	st
 }
@@ -930,6 +959,84 @@ func opMemberLaws(pkg SourcePackage) []rawLawItem fails ParseFailure {
 		}
 	}
 	slices.SortFunc(laws, compareLawItems)
+}
+
+// discoverEmbedsOf is the operation types the operation type iface embeds
+// (its ..Op[T] members), by name.
+func discoverEmbedsOf(parsed syntax.Parsed, iface syntax.InterfaceType) []string {
+	let mut out = []string{}
+	for m in 0..syntax.Len(iface.Members) {
+		match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, iface.Members, m)) {
+		case syntax.Field as fld:
+			if fld.Dots >= 0 {
+				match dense.Unpack(fld.Type) {
+				case option.Some[dense.ID[syntax.Node]] as ty:
+					let name = strings.AfterLast(nodeTextName(parsed, ty.Value), ".")
+					if name != "" {
+						out = out.Append(name)
+					}
+				case option.None:
+				}
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// discoverRolesOf is iface and every operation type it embeds, through
+// embeds, transitively: a provider of iface provides each (stage 0's
+// declaredOps), so each one's member laws bind at it.
+func discoverRolesOf(embeds Map[string, []string], iface string) []string {
+	let mut out = []string{iface}
+	let mut at = 0
+	for at < out.Len() {
+		let cur = out[at]
+		at = at + 1
+		match embeds.Get(cur) {
+		case option.Some[[]string] as hit:
+			for e in hit.Value {
+				if !slices.Contains(out, e) {
+					out = out.Append(e)
+				}
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// opEmbeds is the operation types each operation type of pkg embeds, by name.
+func opEmbeds(pkg SourcePackage) Map[string, []string] fails ParseFailure {
+	let mut out = Map[string, []string]{}
+	for f in pkg.Files {
+		if strings.HasSuffix(f.Path, "_test.ergo") || !strings.Contains(f.Content, "..") {
+			continue
+		}
+		let parsed = try parseSource(f)
+		let decls = match syntax.ViewOf(parsed.Tree, syntax.Root(parsed.Tree)) {
+		case syntax.File as pf:
+			pf.Decls
+		case _:
+			continue
+		}
+		for i in 0..syntax.Len(decls) {
+			match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, decls, i)) {
+			case syntax.TypeDecl as td:
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as sp:
+					match syntax.ViewOf(parsed.Tree, sp.Value) {
+					case syntax.InterfaceType as iface:
+						out = out.Put(nodeTextName(parsed, td.Name), discoverEmbedsOf(parsed, iface))
+					case _:
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	out
 }
 
 func parseSource(f SourceFile) syntax.Parsed fails ParseFailure {
@@ -1123,6 +1230,34 @@ law ImportedOperationTypeLawsRunOverALocalProvider() {
 	let byK = EvalPatterns{Filter: "^dep[.]Store[.]Holds$", Skip: "", SkipLaw: ""}
 	let all = EvalSelection{Law: "", Run: ""}
 	slices.Equal(labels, want) && SelectsLine(byLaw, NoEvalPatterns(), want[0]) && SelectsLine(byLaw, NoEvalPatterns(), want[1]) && SelectsLine(all, byK, want[0]) && SelectsLine(all, byK, want[1])
+}
+
+// FunctionClaimsAndEmbeddingsBindMemberLaws: as stage 0's claimBindings
+// binds them, a function's implements clause makes its receiver a provider
+// of an operation type its package declares, and a provider of an operation
+// type provides each one it embeds, here and across an import, so their
+// member laws are obligations at it, by the names the Go-built runner
+// prints. Mutants: testexec-function-claims-bind-member-laws,
+// testexec-embedded-operation-types-bind-member-laws.
+law FunctionClaimsAndEmbeddingsBindMemberLaws() {
+	let dep = "type Mappable[T own] {\n\tMap[U](f func(x T) U) Self[U],\n\tlaw MapIdentity(x Self) { x.Map(func(v T) T { v }) == x },\n}\n\ntype Outer[T own] {\n\t..Mappable[T],\n\tSize() int,\n}\n\nfunc Map[T, U](xs []T, f func(x T) U) []U implements Mappable[T] { []U{} }\n\ntype Box[T own] { V T } implements Outer[T]\n"
+	let app = "import app/dep\n\ntype Opt[T own] { V T } implements dep.Outer[T]\n"
+	let st = DiscoverObligations([]SourcePackage{
+		SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: dep}}},
+		SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: app}}},
+	}) catch {
+	case ParseFailure:
+		return false
+	}
+	let mut own = []string{}
+	for id in PackageObligationIDs(st, uint32(0)) {
+		own = own.Append(LabelAt(st, id))
+	}
+	let mut imported = []string{}
+	for id in PackageObligationIDs(st, uint32(1)) {
+		imported = imported.Append(LabelAt(st, id))
+	}
+	slices.Contains(own, "law Mappable.MapIdentity for Box") && slices.Contains(own, "law Mappable.MapIdentity for []T") && slices.Equal(imported, []string{"law dep.Mappable.MapIdentity for Opt"})
 }
 
 test DiscoverExtractsTestsLawsMembersHarnessesAndMachines {

@@ -50,9 +50,12 @@ Sources: the riffs' proposals file (folded in whole), the daily and weekly riffs
 | Dec 18 daily #1 | Login affinity on resume plus 1 h from the first write for ≥80k subagents (Dec 17 #1 and #2 together) | built on main (`a4782223`, `284933d3`), awaiting `pair-1219a` install | filed Dec 18 (6.47M sub-hour expiry writes across three hosts) |
 | Dec 18 daily #2 | Refresh the box snapshot after every land; size boxes by purpose (lines 4/8, compiling rows 16/32) | partly (per-land snapshot refresh live across `g581..g588`; `10m` lane VM auto-suspend added; sizing still 8c/16G) | filed Dec 18 (32/52 rows missed the snapshot, about 200 s each; batch median CPU 17%, 1.8 GB) |
 | Dec 18 daily #3 | Track every riff proposal to its land as a commitment the riff reads | not built | filed Dec 18 (0 of 3 Dec 17 proposals built in 24 h) |
-| Dec 19 daily #1 | Quiet wakes respect Sabbath rest and the 1-hour cache TTL (pause synthetic wakes/compactions on Sabbath; tick staleness at 52 m only when digest changed) | not built | filed Dec 19 (112 Sabbath wakes + 27 Mac auto-compactions = 171 idle turns, 2.89M writes, 21 Mac breaks at 60.1–60.5 m) |
-| Dec 19 daily #2 | Spread post-hold burst resumes across logins by counting just-admitted cold resumes against login load | not built | filed Dec 19 (4 simultaneous post-Sabbath resumes piled onto one login and rebalanced 4 s later; 654k login rewrites in 7 min) |
+| Dec 19 daily #1 | Quiet wakes respect Sabbath rest and the 1-hour cache TTL (pause synthetic wakes/compactions on Sabbath; tick staleness at 52 m only when digest changed) | built and installed (pair-1220b, Dec 20) | filed Dec 19 (112 Sabbath wakes + 27 Mac auto-compactions = 171 idle turns, 2.89M writes, 21 Mac breaks at 60.1–60.5 m) |
+| Dec 19 daily #2 | Spread post-hold burst resumes across logins by counting just-admitted cold resumes against login load | built and installed (pair-1220b, Dec 20) | filed Dec 19 (4 simultaneous post-Sabbath resumes piled onto one login and rebalanced 4 s later; 654k login rewrites in 7 min) |
 | Dec 19 daily #3 | Size boxes by purpose (`4c/8G/20G` default, `16c/32G` fixpoint/judge), match newest ancestor snapshot from `KEEP=6`, and warm `ergo-nb2` + CLI tools | not built | filed Dec 19 ($55.14 month spend vs $45.87 allowance; 52/53 Fri + 1/1 Sat row-workers missed `own_base` at 217–237 s; `ergo-nb2` cost 96 s) |
+| Dec 20 daily #1 | One TTL for every breakpoint of a 1-hour request; ledger records the previous TTL | not built | filed Dec 20 (1.47M writes after 13–45 min gaps under 1 h, system block only read) |
+| Dec 20 daily #2 | 1 h TTL for every implementor with pending work, not only ≥80k | not built | filed Dec 20 (1.08M rewrites after 5–60 min gaps on 5 min) |
+| Dec 20 daily #3 | Page the owner when a planner or pool sign-in expires | not built | filed Dec 20 (Ultra and Antigravity sign-ins lapsed; two riffs fell back) |
 
 ## For Atlas
 

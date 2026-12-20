@@ -39,6 +39,10 @@ type NativeObjArena {
 	RandStreams []rand.PCG,
 	// RedactedVals holds the config.Redacted values (natives_config.ergo).
 	RedactedVals []Val,
+	// Timelines holds the time.Timeline handles (natives_time.ergo).
+	Timelines []nativesTimeCell,
+	// TestLines holds the testing.VirtualClock line handles (natives_testing.ergo).
+	TestLines []nativesTestingLine,
 }
 
 // NewNativeObjArena constructs an initialized flat arena for native operation objects.
@@ -66,6 +70,8 @@ func NewNativeObjArena() NativeObjArena {
 		JsonFrameParent:    []uint32{},
 		RandStreams:        []rand.PCG{},
 		RedactedVals:       []Val{},
+		Timelines:          []nativesTimeCell{},
+		TestLines:          []nativesTestingLine{},
 	}
 }
 
