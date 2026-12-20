@@ -230,11 +230,11 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 		fb.st.top = n
 		if c.k.k == kUnwind {
 			r = unwindStep(m, fb, c, r)
-		} else if n < fb.stopAt && fiberStopDrains(m, c) {
+		} else if n < fb.stopAt && !fiberMasked(*fb, n) && fiberStopDrains(m, c) {
 			fb.st.top = n + 1
 			fb.r = noResult()
 			return false
-		} else if n < fb.stopAt {
+		} else if n < fb.stopAt && !fiberMasked(*fb, n) {
 			fb.stopAt = n
 			fiberStopWithdraws(m, c)
 			r = endFrame(m, fb, c.fi, c.mark, c.em, defect(stopped))
@@ -905,6 +905,54 @@ law StoppedPushLeavesTheQueue(a int) {
 	got[0] == 0 && got[1] == a && got[2] == 1
 }
 
+// fiberMaskProg builds Main: a Ref of 0 and an empty queue of one (the
+// gate); a task Updates the Ref with a function that Pops the gate, so
+// it parks inside the Update; Main pushes to the gate, stops the task
+// and gives the Ref's value.
+func fiberMaskProg(delta int) mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_ref_new", 2, []int{1, 1}),
+		tasksIns(mir.OConst, 3, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		tasksExt("ergo_queue_new", 5, []int{3, 4}),
+		tasksIns(mir.OClosure, 6, 2, -1, -1, 0, []int{5}),
+		tasksIns(mir.OClosure, 7, 1, -1, -1, 0, []int{2, 6}),
+		tasksExt("ergo_task_spawn", 8, []int{7, 1, 1}),
+		tasksExt("ergo_queue_push", 9, []int{5, 4}),
+		tasksExt("ergo_task_stop_join", -1, []int{8}),
+		tasksExt("ergo_ref_get", 10, []int{2}),
+		tasksIns(mir.ORet, -1, 10, -1, -1, 0, []int{}),
+	}, 0)
+	let body = mir.NewFunc("body", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksExt("ergo_ref_update", -1, []int{0, 1}),
+		tasksIns(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}, 0)
+	let f = mir.NewFunc("f", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksExt("ergo_queue_pop", 2, []int{0}),
+		tasksIns(mir.OConst, 3, -1, -1, -1, delta, []int{}),
+		tasksIns(mir.OBin, 4, 1, 3, mir.BAdd, 0, []int{}),
+		tasksIns(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, body, f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// StopWaitsForARefUpdate: a stop that reaches a task while its Ref
+// Update waits inside its function lands when the Update returns
+// (fiberMasked; ergo_ref.c's REF-MASK): the function runs to its end and
+// the Ref holds the whole new value, not poisoned (std/sync's
+// DefectInMaskNeverCutsCleanupAndUnlocksRef).
+//
+// Kills 'interp-stop-cuts-a-masked-ref-update' (the stop unwinds the
+// Update's frames: the Ref keeps 0).
+law StopWaitsForARefUpdate(delta int) {
+	let mut m = New(fiberMaskProg(delta), 1000000)
+	let r = Run(&m, []V{})
+	r.Kind == RValue && r.V.N == delta
+}
+
 // fiberStopDrains is whether frame c of a stopped fiber waits before it
 // unwinds: parked in a join (Wait's, ExitOf's or a Stop's) of a task that
 // still runs, it stops that task (fiberStopTask) and drains it, as
@@ -924,6 +972,20 @@ func fiberStopDrains(m mut Machine, c frame) bool {
 		return false
 	}
 	fiberStopTask(m, cell)
+}
+
+// fiberMasked is whether frame n of fb runs masked: a Ref's Update or
+// Modify (a kRef frame) is at or below it, so a stop waits until that
+// Update returns, as ergo_ref.c masks the fiber across the lock and its
+// function (REF-MASK): the Update's function runs to its end, the Ref
+// stores its value, and the frames below unwind.
+func fiberMasked(fb fiber, n int) bool {
+	for i in 0..n+1 {
+		if fb.st.at[i].k.k == kRef {
+			return true
+		}
+	}
+	false
 }
 
 // fiberStopWithdraws takes back the waiting Push of frame c of a stopped
