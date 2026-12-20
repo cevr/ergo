@@ -2137,7 +2137,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		// deferred one does (call.go untypedFixed, funcArg).
 		let fixedLit = hasOmittedFuncParams(tr, unparen(tr, a)) && !isFree(want)
 		if fixedLit {
-			t.inferring = option.Some{Value: false}
+			t.inferring = option.Some{false}
 		}
 		let atRes = if litArg || partialWant {
 			let deferHere = t.deferBranchHint
@@ -2169,7 +2169,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 					at.Value
 				}
 				match callNotError(s, k, *t, f, frame, params[i+m], argForInfer, 0) {
-				case option.Some{Value: ne}:
+				case option.Some{ne}:
 					callNotErrorDiag(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value, ne)
 					ok = false
 				case option.None:
@@ -2727,7 +2727,7 @@ func callNotError(s mut store.Store, k Pkg, t Typer, f Fn, frame infer.Call, p0 
 	}
 	for i, po in pops {
 		match callNotError(s, k, t, f, frame, po, aops[i], depth+1) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			return some(n)
 		case option.None:
 		}
@@ -2740,7 +2740,7 @@ func callNotError(s mut store.Store, k Pkg, t Typer, f Fn, frame infer.Call, p0 
 // collectBodyErrorRows; types.md, Error types 1, Catch 2).
 func callCaught(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	let want = match lookupTypeDeclRef(*s, k, ty) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		r
 	case option.None:
 		return false
@@ -2765,7 +2765,7 @@ func callCaught(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 				}
 				let et = types.Resolve(s, env, x)
 				match lookupTypeDeclRef(*s, k, infer.Unmarked(*s, et)) {
-				case option.Some{Value: r}:
+				case option.Some{r}:
 					if r.Import == want.Import && r.Decl == want.Decl {
 						return true
 					}
@@ -2784,7 +2784,7 @@ func callNotErrorDiag(s mut store.Store, k Pkg, t mut Typer, f Fn, frame infer.C
 	let mut substArgs = []dense.ID[store.TKey]{}
 	for pi in 0..f.Params.Len() {
 		match infer.Binding(t.frame, frame, pi) {
-		case option.Some{Value: bt}:
+		case option.Some{bt}:
 			substArgs = substArgs.Append(bt)
 		case option.None:
 			substArgs = substArgs.Append(store.TParam(s, pi))

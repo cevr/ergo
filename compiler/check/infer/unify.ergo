@@ -399,26 +399,26 @@ law RowParametersMetAsTypesBindTheirRow(picks []int) {
 	let p = if shape == 0 { ep } else { store.TSig(&s, []dense.ID[store.TKey]{ep, ep}, boolT, none, none) }
 	let a = if shape == 0 { y } else { store.TSig(&s, []dense.ID[store.TKey]{y, y}, boolT, none, none) }
 	let (params, args) = if shape == 2 {
-		([]dense.ID[store.TKey]{callP}, []Arg{Typed{T: callA}})
+		([]dense.ID[store.TKey]{callP}, []Arg{Typed{callA}})
 	} else if first {
-		([]dense.ID[store.TKey]{p, callP}, []Arg{Typed{T: a}, Typed{T: callA}})
+		([]dense.ID[store.TKey]{p, callP}, []Arg{Typed{a}, Typed{callA}})
 	} else {
-		([]dense.ID[store.TKey]{callP, p}, []Arg{Typed{T: callA}, Typed{T: a}})
+		([]dense.ID[store.TKey]{callP, p}, []Arg{Typed{callA}, Typed{a}})
 	}
 	let got = Infer(&s, &f, NoUnions(), Callee{Params: params, Rows: rows, Base: base}, []dense.ID[store.TKey]{}, args)
 	let want = if shape == 2 {
-		option.Some{Value: store.TRow(&s, []dense.ID[store.TKey]{failed})}
+		option.Some{store.TRow(&s, []dense.ID[store.TKey]{failed})}
 	} else if pick == 0 {
-		option.Some{Value: store.TRow(&s, union(s, []dense.ID[store.TKey]{e1}, []dense.ID[store.TKey]{failed}))}
+		option.Some{store.TRow(&s, union(s, []dense.ID[store.TKey]{e1}, []dense.ID[store.TKey]{failed}))}
 	} else if pick == 1 {
-		option.Some{Value: store.TRow(&s, both)}
+		option.Some{store.TRow(&s, both)}
 	} else {
 		option.None
 	}
 	let agrees = match want {
-	case option.Some{Value: w}:
+	case option.Some{w}:
 		match got {
-		case option.Some{Value: ts}:
+		case option.Some{ts}:
 			ts.Len() == 2 && ts[0] == boolT && ts[1] == w
 		case option.None:
 			false
