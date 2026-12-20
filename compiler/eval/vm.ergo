@@ -100,6 +100,8 @@ type VM {
 	MapIterated    bool,
 	SyncRefs       []Val,
 	SyncRefPoison  []bool,
+	AtomicInt64s   []uint64,
+	AtomicBools    []bool,
 	NativeObjs     NativeObjArena,
 	OpCells        OpArena,
 	InFold         bool,
@@ -148,6 +150,8 @@ func NewVM(prog Program, budget Budget) VM {
 		MapIterated:    false,
 		SyncRefs:       []Val{},
 		SyncRefPoison:  []bool{},
+		AtomicInt64s:   []uint64{},
+		AtomicBools:    []bool{},
 		NativeObjs:     NewNativeObjArena(),
 		OpCells:        NewOpArena(),
 		InFold:         false,
@@ -1657,6 +1661,14 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		execSyncRefMethod(prog, vm, recv, methodName, args, file, node)
 		return
 	}
+	if recv.Tag == TagAtomicInt64 {
+		execAtomicInt64Method(prog, vm, recv, methodName, args, file, node)
+		return
+	}
+	if recv.Tag == TagAtomicBool {
+		execAtomicBoolMethod(prog, vm, recv, methodName, args, file, node)
+		return
+	}
 	if recv.Tag == TagOperation {
 		let (provVal, provType, claimIdx, okCell) = ReadOperationCell(vm.OpCells, recv.Aux)
 		if okCell {
@@ -1878,10 +1890,152 @@ func execSyncNative(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 	pushVMVal(vm, answer)
 }
 
+func releaseAtomicArgs(prog mut Program, recv Val, args []Val) {
+	ReleaseVal(&prog.Arena, recv)
+	for a in args { ReleaseVal(&prog.Arena, a) }
+}
+
+// execAtomicInt64Method runs Load, Store, Add, Swap and CompareAndSwap on an
+// atomic.Int64 handle: the cell is shared by every copy of the handle, Add
+// returns the new value with int64 wraparound, Swap returns the replaced
+// value, and CompareAndSwap stores only when the cell holds old.
+func execAtomicInt64Method(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, file uint32, node uint32) {
+	if recv.Tag != TagAtomicInt64 || int(recv.Aux) >= vm.AtomicInt64s.Len() {
+		releaseAtomicArgs(prog, recv, args)
+		setVMFault(vm, CtlDefect, "atomic.Int64: invalid receiver", file, node)
+		return
+	}
+	let idx = int(recv.Aux)
+	let cur = vm.AtomicInt64s[idx]
+	if methodName == "Load" {
+		let res = MakeIntVal(prog.Types, TypeInt64, cur)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	if methodName == "Store" {
+		let nv = if args.Len() > 0 { args[0].Data } else { uint64(0) }
+		vm.AtomicInt64s[idx] = nv
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	if methodName == "Add" {
+		let d = if args.Len() > 0 { args[0].Data } else { uint64(0) }
+		let sum = cur + d
+		vm.AtomicInt64s[idx] = sum
+		let res = MakeIntVal(prog.Types, TypeInt64, sum)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	if methodName == "Swap" {
+		let nv = if args.Len() > 0 { args[0].Data } else { uint64(0) }
+		vm.AtomicInt64s[idx] = nv
+		let res = MakeIntVal(prog.Types, TypeInt64, cur)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	if methodName == "CompareAndSwap" {
+		let old = if args.Len() > 0 { args[0].Data } else { uint64(0) }
+		let nv = if args.Len() > 1 { args[1].Data } else { uint64(0) }
+		let same = cur == old
+		if same {
+			vm.AtomicInt64s[idx] = nv
+		}
+		let res = BoolVal(TypeBool, same)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	releaseAtomicArgs(prog, recv, args)
+	setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// execAtomicBoolMethod runs Load, Store, Swap and CompareAndSwap on an
+// atomic.Bool handle: the flag is shared by every copy of the handle, Swap
+// returns the replaced flag, and CompareAndSwap stores only when the cell
+// holds old.
+func execAtomicBoolMethod(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, file uint32, node uint32) {
+	if recv.Tag != TagAtomicBool || int(recv.Aux) >= vm.AtomicBools.Len() {
+		releaseAtomicArgs(prog, recv, args)
+		setVMFault(vm, CtlDefect, "atomic.Bool: invalid receiver", file, node)
+		return
+	}
+	let idx = int(recv.Aux)
+	let cur = vm.AtomicBools[idx]
+	if methodName == "Load" {
+		let res = BoolVal(TypeBool, cur)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	if methodName == "Store" {
+		let nv = args.Len() > 0 && args[0].Data != uint64(0)
+		vm.AtomicBools[idx] = nv
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	if methodName == "Swap" {
+		let nv = args.Len() > 0 && args[0].Data != uint64(0)
+		vm.AtomicBools[idx] = nv
+		let res = BoolVal(TypeBool, cur)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	if methodName == "CompareAndSwap" {
+		let old = args.Len() > 0 && args[0].Data != uint64(0)
+		let nv = args.Len() > 1 && args[1].Data != uint64(0)
+		let same = cur == old
+		if same {
+			vm.AtomicBools[idx] = nv
+		}
+		let res = BoolVal(TypeBool, same)
+		releaseAtomicArgs(prog, recv, args)
+		pushVMVal(vm, res)
+		return
+	}
+	releaseAtomicArgs(prog, recv, args)
+	setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// execAtomicNative runs atomic.NewInt64 and atomic.NewBool: a new cell
+// holding the value it was given, as runtime/v1's constructors do.
+func execAtomicNative(prog mut Program, vm mut VM, id uint32, targs []uint32, args []Val, file uint32, node uint32) {
+	let _ = targs
+	if id == NatAtomicNewInt64 {
+		let initV = if args.Len() > 0 { args[0].Data } else { uint64(0) }
+		let idx = uint32(vm.AtomicInt64s.Len())
+		vm.AtomicInt64s = vm.AtomicInt64s.Append(initV)
+		let ty = findPkgTypeByName(prog, "atomic", "Int64", []uint32{})
+		for a in args { ReleaseVal(&prog.Arena, a) }
+		pushVMVal(vm, Val{Tag: TagAtomicInt64, Type: ty, Aux: idx, Data: uint64(0)})
+		return
+	}
+	if id == NatAtomicNewBool {
+		let initB = args.Len() > 0 && args[0].Data != uint64(0)
+		let idx = uint32(vm.AtomicBools.Len())
+		vm.AtomicBools = vm.AtomicBools.Append(initB)
+		let ty = findPkgTypeByName(prog, "atomic", "Bool", []uint32{})
+		for a in args { ReleaseVal(&prog.Arena, a) }
+		pushVMVal(vm, Val{Tag: TagAtomicBool, Type: ty, Aux: idx, Data: uint64(0)})
+		return
+	}
+	for a in args { ReleaseVal(&prog.Arena, a) }
+	setVMFault(vm, CtlDefect, "atomic: unknown native", file, node)
+}
+
 func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args []Val, file uint32, node uint32) {
 	vm.BuiltinsHit = vm.BuiltinsHit + uint64(1)
 	if id == NatSyncNewRef || id == NatSyncModify {
 		execSyncNative(prog, vm, id, targs, args, file, node)
+		return
+	}
+	if id == NatAtomicNewInt64 || id == NatAtomicNewBool {
+		execAtomicNative(prog, vm, id, targs, args, file, node)
 		return
 	}
 	if id == NatWireEncode || id == NatWireDecode {
