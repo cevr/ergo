@@ -642,10 +642,54 @@ func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], inst []dense.ID[sto
 		case option.Some as l:
 			out = out.Append(l.Value)
 		case option.None:
-			return refuse("capability: \(c.key) is not in scope")
+			out = out.Append(try capsRunnerGrant(pb, fb, c))
 		}
 	}
 	out
+}
+
+// capsRunnerGrant is the frame's value of the capability c, which no
+// parameter or with of the frame binds: the runner's TestLoopback, a
+// sealed token (prelude.TestLoopback's one operation, loopbackOnly, is
+// unexported and nothing calls it). The checker lets only the runner
+// grant it, to a context whose header row lists it (S106, rows.md, Test
+// loopback), and the Go route builds it at that context's with as
+// $TestLoopback{}, a value of no state (lower/ir_with.go); here the frame
+// mints the same token where it first needs it and keeps it for the
+// frame's later calls. Any other capability out of scope stays refused.
+func capsRunnerGrant(pb mut Pb, fb mut Fb, c capRef) int fails Refused {
+	if c.key != "prelude.TestLoopback" {
+		return refuse("capability: \(c.key) is not in scope")
+	}
+	let l = newLocal(fb, try capType(pb, c))
+	emit(fb, ins(mir.OZero, l, -1, -1, -1))
+	fb.caps = fb.caps.Put(c.key, l)
+	l
+}
+
+// ContextNeedingTestLoopbackRunsItsLaw: a member law under a named
+// context whose header row lists TestLoopback, and whose entry is built
+// by a function that needs it, runs as on the Go route: the provider is
+// built with the runner's token and the law holds or fails by its body.
+//
+// Kills mutant 'fromcheck-test-loopback-grant-not-minted' (capArgs
+// refuses "capability: prelude.TestLoopback is not in scope" again).
+law ContextNeedingTestLoopbackRunsItsLaw(k int) {
+	let src = "type Counter {\n\tNext() int,\n\n\tlaw Above(k int) { Next() > k },\n}\n\ntype Fixed { base int } implements Counter\n\nfunc Next(f Fixed) int { f.base + 1 }\n\nfunc open(b int) Fixed needs TestLoopback { Fixed{base: b} }\n\nlet onLoop = context needs TestLoopback { Counter: open(9) }\n\nfunc Main(argc int) int { argc }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "type TestLoopback {\n\tloopbackOnly(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let parsed = syntax.Parse(src)
+	if parsed.Failed {
+		return false
+	}
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: parsed}}}}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let res = modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false)
+		let r = lawcontextRun(res.Prog, "onLoop", k) catch { case Refused: return false }
+		r.Kind == interp.RValue && (r.V.N != 0) == (10 > k)
+	}
 }
 
 // instMember is the needs-row member t of a generic callee's signature
@@ -683,7 +727,7 @@ func capCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, 
 	case option.Some as x:
 		x.Value
 	case option.None:
-		return refuse("capability: \(c.key) is not in scope")
+		try capsRunnerGrant(pb, fb, c)
 	}
 	let ops = try capOps(pb, c)
 	let mut k = -1
