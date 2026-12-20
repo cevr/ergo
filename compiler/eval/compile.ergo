@@ -485,9 +485,12 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 		let fl = syntax.FieldListOf(p.Tree, f.Params).List
 		for i in 0..syntax.Len(fl) {
 			let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl, i))
-			let isMut = fd.Mut >= 0
+			let mut isMut = fd.Mut >= 0
 			let ty = match dense.Unpack(fd.Type) {
 			case option.Some{Value: tn}:
+				if syntax.KindOf(p.Tree, tn) == syntax.KStarExpr && syntax.TokKind(p, syntax.StarExprOf(p.Tree, tn).Star) == syntax.Mut {
+					isMut = true
+				}
 				let tk = types.Resolve(&ctx.TypeCtx.S, env, tn)
 				ImportStoreType(prog, &ctx.TypeCtx, tk, tparamIDs)
 			case option.None:
