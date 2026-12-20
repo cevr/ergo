@@ -72,6 +72,12 @@ let TagAtomicInt64 = uint8(17)
 // TagAtomicBool identifies an atomic.Bool cell handle in VM.AtomicBools at index Aux.
 let TagAtomicBool = uint8(18)
 
+// TagQueue identifies a queue.Queue handle in VM.Queues at index Aux.
+let TagQueue = uint8(19)
+
+// TagQueueOpen identifies a queue.OpenQueue handle in VM.Queues at index Aux.
+let TagQueueOpen = uint8(20)
+
 // Val is a flat, pointer-free runtime value cell stored across registers, locals, and the VM stack.
 type Val {
 	Tag  uint8,

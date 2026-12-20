@@ -102,6 +102,7 @@ type VM {
 	SyncRefPoison  []bool,
 	AtomicInt64s   []uint64,
 	AtomicBools    []bool,
+	Queues         []nativesQueueCell,
 	NativeObjs     NativeObjArena,
 	OpCells        OpArena,
 	InFold         bool,
@@ -152,6 +153,7 @@ func NewVM(prog Program, budget Budget) VM {
 		SyncRefPoison:  []bool{},
 		AtomicInt64s:   []uint64{},
 		AtomicBools:    []bool{},
+		Queues:         []nativesQueueCell{},
 		NativeObjs:     NewNativeObjArena(),
 		OpCells:        NewOpArena(),
 		InFold:         false,
@@ -1673,6 +1675,10 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		execAtomicBoolMethod(prog, vm, recv, methodName, args, file, node)
 		return
 	}
+	if recv.Tag == TagQueue || recv.Tag == TagQueueOpen {
+		nativesQueueMethod(prog, vm, recv, methodName, args, file, node)
+		return
+	}
 	if recv.Tag == TagOperation {
 		let (provVal, provType, claimIdx, okCell) = ReadOperationCell(vm.OpCells, recv.Aux)
 		if okCell {
@@ -2040,6 +2046,10 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 	}
 	if id == NatAtomicNewInt64 || id == NatAtomicNewBool {
 		execAtomicNative(prog, vm, id, targs, args, file, node)
+		return
+	}
+	if id == NatQueueNew || id == NatQueueNewOpen {
+		nativesQueueNew(prog, vm, id, targs, args, file, node)
 		return
 	}
 	if id == NatWireEncode || id == NatWireDecode {
