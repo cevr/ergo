@@ -1,4 +1,3 @@
-import arena
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/modcheck
@@ -382,28 +381,16 @@ func selfLawFn(pb mut Pb, at int, name string) int fails Refused {
 // not type the body's Self operation calls.
 func ClearSelfRole(pb mut Pb, at int, lawFn int) bool {
 	let _ = typedAt(pb, at) catch { case Refused: return false }
-	match pb.typed.Get(at) {
-	case option.Some as d:
-		let v = d.Value
-		let mut f = v.K.Fns[lawFn]
-		f.SelfRole = dense.NoID[store.TKey]()
-		selflawsWriteFn(v.K.Fns, lawFn, f)
+	let (got, rest) = pb.typed.Take(at)
+	pb.typed = rest
+	match got {
+	case option.Some as e:
+		let mut v = e.Value
+		v.K.Fns[lawFn].SelfRole = dense.NoID[store.TKey]()
+		pb.typed = pb.typed.Put(at, v)
 		true
 	case option.None:
 		false
-	}
-}
-
-func selflawsWriteFn(fns []expr.Fn, lawFn int, f expr.Fn) {
-	let mut slots = arena.New[[]expr.Fn]()
-	let r = arena.Put(&slots, fns)
-	for _ in 0..1 {
-		arena.Update(&slots, r, func(fs mut []expr.Fn) {
-			(*fs)[lawFn] = f
-		}) catch {
-		case arena.Stale:
-			return
-		}
 	}
 }
 
