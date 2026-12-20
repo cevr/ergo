@@ -7,7 +7,7 @@
 # An entry leaves this list when it passes.
 conformance/check/accept/check/classf	conformance/check/accept/check/classf/admission-cycle-services.ergo: want [S108@5 S108@6 S108@7 S108@8], got [S102@5 S102@6 S102@7 S102@8]
 conformance/check/accept/check/filesplit	conformance/check/accept/check/filesplit/capabilityCloses.ergo: want [], got [S104@4 S104@4]
-conformance/check/accept/check/fixtures/laws-top	conformance/check/accept/check/fixtures/laws-top/a-capability-operation-outside-a-with.ergo: want [S102@30], got []
+conformance/check/accept/check/fixtures/laws-top	conformance/check/accept/check/fixtures/laws-top/a-capabilitys-Close-in-a-law.ergo: want [S108@21], got [S104@19 S104@21]
 conformance/check/accept/check/fixtures/positive	extern go binding check (stage 0 extern.go externAdapter): the self-hosted checker has none; extern go leaves with Go
 conformance/check/accept/check/totality	conformance/check/accept/check/totality/permutation-original.ergo: want [], got [S103@5]
 conformance/check/accept/fixtures/migrated	conformance/check/accept/fixtures/migrated/checkout.ergo: want [], got [S106@56 S106@57]
