@@ -1,0 +1,73 @@
+import compiler/nativeabi/externs
+import filepath
+import fs
+import option
+
+// ExternBody is the Ergo function an Ergo row of a native.externs table
+// names as an extern's body (docs/specs/native-backend/std-externs.md,
+// "The rule", form (a)): the function Function of the package Package.
+type ExternBody { Package string, Function string }
+
+// ExternRowsOf is the rows of an ExternsFile's text an evaluator can run,
+// by the extern's PATH.NAME: each Ergo row with no acquire column (a c
+// row and a t row name the runtime's, and an acquire row a handle the
+// caller's exit releases, which only the native route keeps).
+func ExternRowsOf(text string) Map[string, ExternBody] fails externs.Malformed {
+	let mut out = Map[string, ExternBody]{}
+	for r in try externs.Parse(text) {
+		match r.Shape {
+		case externs.ErgoRow as e:
+			if e.Acquire == "" {
+				out[r.Path+"."+r.Name] = ExternBody{Package: e.Package, Function: e.Function}
+			}
+		case externs.CRow | externs.TRow:
+		}
+	}
+	out
+}
+
+// FillExternRows is prog holding the rows of the ExternsFile text an
+// evaluator runs (ExternRowsOf): every compile of prog reads them there.
+func FillExternRows(prog Program, text string) Program fails externs.Malformed {
+	Program{..prog, ExternRows: try ExternRowsOf(text)}
+}
+
+// FillStdExternRows is prog holding the rows of std's native.externs
+// (the table in the folder std, read where the check reads std's
+// packages): none when std is "", holds no table, or holds one that does
+// not parse, so that every call of an extern with no native stays the
+// evaluator's refusal naming it (the native route reports the malformed
+// line by number).
+func FillStdExternRows(prog Program, std string) Program needs fs.Files {
+	if std == "" {
+		return prog
+	}
+	let text = fs.Files.ReadFile(filepath.Join([]string{std, externs.File})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return prog
+	}
+	FillExternRows(prog, text) catch {
+	case externs.Malformed:
+		prog
+	}
+}
+
+// Of a table's rows only the Ergo rows with no acquire column reach the
+// program: a c row, a t row and an acquire row are dropped, and an Ergo
+// row keeps its package and function.
+// Mutant: load-externrows-keep-every-row.
+test ExternRowsKeepOnlyErgoRows {
+	let text = "# c\na/b.F\tpkg\tfBody\na/b.G\tc\tergo_std_g\tint\tint\na/b.T\tt\th\na/b.H\tpkg\thBody\tacquire ergo_std_close\n"
+	let prog = FillExternRows(EmptyProgram(), text) catch {
+	case externs.Malformed:
+		assert false
+		return
+	}
+	assert prog.ExternRows.Len() == 1
+	match prog.ExternRows.Get("a/b.F") {
+	case option.Some as b:
+		assert b.Value.Package == "pkg" && b.Value.Function == "fBody"
+	case option.None:
+		assert false
+	}
+}

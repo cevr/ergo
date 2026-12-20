@@ -342,6 +342,82 @@ func ArenaBytes(arena ValArena) uint64 {
 	uint64(slots)*uint64(16) + arena.StrBytes
 }
 
+// ValArenaMark is a ValArena's size at one point, with a copy of the
+// backings it held then: a value made after the mark may retain one of
+// them (an OpConst retains its constant) or append in place past its used
+// length, so RewindValArena puts their counts and lengths back.
+type ValArenaMark {
+	Strs            int,
+	SliceElems      int,
+	SliceBacks      []SliceBack,
+	SliceHeads      int,
+	MapKeys         int,
+	MapVals         int,
+	MapBacks        []MapBack,
+	MapHeads        int,
+	PackElems       int,
+	PackHeads       int,
+	ClosureCaps     int,
+	ClosureTypeArgs int,
+	Closures        int,
+	Builders        int,
+	StrBytes        uint64,
+}
+
+// MarkValArena is arena's mark now (RewindValArena).
+func MarkValArena(arena ValArena) ValArenaMark {
+	ValArenaMark{
+		Strs:            arena.Strs.Len(),
+		SliceElems:      arena.SliceElems.Len(),
+		SliceBacks:      arena.SliceBacks.Clone(),
+		SliceHeads:      arena.SliceHeads.Len(),
+		MapKeys:         arena.MapKeys.Len(),
+		MapVals:         arena.MapVals.Len(),
+		MapBacks:        arena.MapBacks.Clone(),
+		MapHeads:        arena.MapHeads.Len(),
+		PackElems:       arena.PackElems.Len(),
+		PackHeads:       arena.PackHeads.Len(),
+		ClosureCaps:     arena.ClosureCaps.Len(),
+		ClosureTypeArgs: arena.ClosureTypeArgs.Len(),
+		Closures:        arena.Closures.Len(),
+		Builders:        arena.Builders.Len(),
+		StrBytes:        arena.StrBytes,
+	}
+}
+
+// RewindValArena drops every value arena made after m, as stage 0's
+// collector drops a law case's values when the case ends (internal/stage0/eval
+// runs each case in its own interpreter): no value made before m refers to
+// one made after it, so only the caller, who knows that nothing it keeps
+// was made after m, rewinds.
+func RewindValArena(arena mut ValArena, m ValArenaMark) {
+	for i in m.Strs..arena.Strs.Len() {
+		let s = arena.Strs[i]
+		match arena.StrIndex.Get(s) {
+		case option.Some{at}:
+			if int(at) == i {
+				arena.StrIndex = arena.StrIndex.Delete(s)
+			}
+		case option.None:
+		}
+	}
+	arena.Strs = arena.Strs[0:m.Strs]
+	arena.SliceElems = arena.SliceElems[0:m.SliceElems]
+	arena.SliceBacks = m.SliceBacks.Clone()
+	arena.SliceHeads = arena.SliceHeads[0:m.SliceHeads]
+	arena.MapKeys = arena.MapKeys[0:m.MapKeys]
+	arena.MapVals = arena.MapVals[0:m.MapVals]
+	arena.MapBacks = m.MapBacks.Clone()
+	arena.MapHeads = arena.MapHeads[0:m.MapHeads]
+	arena.PackElems = arena.PackElems[0:m.PackElems]
+	arena.PackHeads = arena.PackHeads[0:m.PackHeads]
+	arena.ClosureCaps = arena.ClosureCaps[0:m.ClosureCaps]
+	arena.ClosureTypeArgs = arena.ClosureTypeArgs[0:m.ClosureTypeArgs]
+	arena.Closures = arena.Closures[0:m.Closures]
+	arena.Builders = arena.Builders[0:m.Builders]
+	arena.StrBytes = m.StrBytes
+}
+
 // MakeSliceVal allocates a new slice in arena holding elems with given initial capacity.
 func MakeSliceVal(arena mut ValArena, typeIdx uint32, elems []Val, minCap uint32) Val {
 	let n = uint32(elems.Len())

@@ -5,6 +5,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import os
 import slices
 import strconv
 import strings
@@ -1412,6 +1413,15 @@ func compileSelectorExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 		EmitOp(prog, OpMakeMethodVal, uint8(0), sIdx, uint32(0), uint32(0), fb.File, id)
 		return
 	}
+	// A name of an imported package the evaluator has no value for is its
+	// own gap, named, as an extern with no native is: never a by-name
+	// field read of the namespace, which gave a silent unit.
+	if isPkg {
+		let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, ownGapValuePrefix+pkgPath+"."+selName))
+		EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), fb.File, id)
+		EmitOp(prog, OpDie, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		return
+	}
 	EmitOp(prog, OpGetField, uint8(1), uint32(0), sIdx, uint32(0), fb.File, id)
 }
 
@@ -1549,6 +1559,13 @@ func compileImportedSymbolValue(prog mut Program, pkgNum uint32, pkgPath string,
 		EmitOp(prog, OpMakeRecord, uint8(0), wt, uint32(0), uint32(0), file, id)
 		return true
 	}
+	if pkgPath == "runtime" && (symName == "GOOS" || symName == "GOARCH") {
+		let host = os.Current()
+		let text = if symName == "GOOS" { host.OS } else { host.Arch }
+		let cIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, text))
+		EmitOp(prog, OpConst, uint8(0), cIdx, uint32(0), uint32(0), file, id)
+		return true
+	}
 	if pkgPath == "encoding/base64" && (symName == "StdEncoding" || symName == "URLEncoding" || symName == "RawStdEncoding" || symName == "RawURLEncoding") {
 		let cIdx = AddConst(prog, GoReadOnlyVarVal(&prog.Arena, pkgPath+"."+symName))
 		EmitOp(prog, OpConst, uint8(0), cIdx, uint32(0), uint32(0), file, id)
@@ -1565,6 +1582,33 @@ func compileImportedSymbolValue(prog mut Program, pkgNum uint32, pkgPath string,
 		return true
 	}
 	false
+}
+
+// AGoValueIsTheHostsOrANamedGap: a program reading a name of an "import go"
+// package gets the host's value when the evaluator holds it (runtime.GOOS
+// and runtime.GOARCH, as Go's are the toolchain's), and ends as the
+// evaluator's own gap naming pkg.name when it does not: never a unit, which
+// made host.OS + "/" a defect at an operator (wf10
+// EVAL-HOST-OS-AND-ARCH-HOLD-THEIR-TEXT: compiler/testexec's
+// DefaultPlatform). Mutants: eval-go-value-falls-through-to-a-field-read,
+// eval-go-value-gap-is-not-an-own-gap.
+law AGoValueIsTheHostsOrANamedGap(pick uint8) {
+	let names = []string{"GOOS", "GOARCH", "Compiler", "MemProfileRate"}
+	let name = names[int(pick)%names.Len()]
+	let host = os.Current()
+	let known = name == "GOOS" || name == "GOARCH"
+	let want = if name == "GOOS" { host.OS } else if name == "GOARCH" { host.Arch } else { "" }
+	let src = "import go runtime\n\nfunc v() string {\n\truntime." + name + "\n}\n\ntest Reads {\n\tassert v() == \"" + want + "\"\n}\n"
+	let vs = lawVerdictsOf(src)
+	assert vs.Len() == 1
+	if known {
+		assert vs[0].VerdictLine == "ok Reads"
+	} else {
+		let text = if vs[0].Reason != "" { vs[0].Reason } else { vs[0].Message }
+		assert text == ownGapValuePrefix+"runtime."+name
+		assert OwnGap(vs[0])
+	}
+	true
 }
 
 // compileIndexedPkgSymbol compiles a package symbol written with index type

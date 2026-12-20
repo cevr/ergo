@@ -91,6 +91,11 @@ let ownGapExternPrefix = "the evaluator has no native for extern "
 // provider call the evaluator does not implement yet.
 let ownGapContextPrefix = "the evaluator does not support with context: "
 
+// ownGapValuePrefix is the VM fault reason prefix for a name of an imported
+// package the evaluator has no value for (a Go package's variable it does
+// not model).
+let ownGapValuePrefix = "the evaluator has no value for "
+
 // OutcomeStopsRun is DefectStopsRun for a plain run's Outcome: a run out of
 // budget, or a defect raised while the package initialized (initFault, from
 // before an obligation's body ran) stops the package's run. A defect in a
@@ -128,7 +133,7 @@ func NoNativeExternDefectPrefix() string {
 // rather than a defect in the tested body.
 func OwnGap(r LawVerdict) bool {
 	let text = if r.Reason != "" { r.Reason } else { r.Message }
-	r.Status == StatusDefect && !DefectStopsRun(r) && (text == NonFuncCallDefectReason() || strings.HasPrefix(text, NoNativeExternDefectPrefix()) || strings.HasPrefix(text, ownGapContextPrefix))
+	r.Status == StatusDefect && !DefectStopsRun(r) && (text == NonFuncCallDefectReason() || strings.HasPrefix(text, NoNativeExternDefectPrefix()) || strings.HasPrefix(text, ownGapValuePrefix) || strings.HasPrefix(text, ownGapContextPrefix))
 }
 
 // OwnGap holds exclusively for non-init body defects carrying one of the two

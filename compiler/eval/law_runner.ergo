@@ -722,7 +722,14 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	// which keep their numbers and their draws: a pin draws nothing.
 	let pinCases = if isExistential { [][]uint32{} } else { casesPinFns(*prog, fnIdx, paramNames.Len()) }
 	out.Pins = uint32(pinCases.Len())
+	// Each case's values die when the next case starts, as in stage 0, where
+	// each case runs in its own interpreter: the case loops below rewind the
+	// arena to caseMark first. A case that ends the run (a refutation, a
+	// witness, the shrinker's drawn case) returns before the next case, so
+	// its values stay for its verdict.
+	let caseMark = MarkValArena(prog.Arena)
 	for pi, pinFns in pinCases {
+		RewindValArena(&prog.Arena, caseMark)
 		let (pvm, ppass, pesc, pbf, preason, pmsg, psite, pinit, pvals) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, []Val{}, pinFns, isLaw, false)
 		totalSteps = totalSteps + pvm.StepsUsed
 		for sNode in pvm.SometimesNodes {
@@ -758,6 +765,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		match cfg.StoredCases.Get(qualName) {
 		case option.Some{tapes}:
 			for si, sc in tapes {
+				RewindValArena(&prog.Arena, caseMark)
 				StreamStart(&r, uint32(0))
 				StreamReplay(&r, sc.Tape)
 				let (svals, okS) = drawLawCaseArgs(prog, plan, refTab, &r, paramTypes)
@@ -810,6 +818,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		}
 	}
 	for k in uint32(0)..plan.Count {
+		RewindValArena(&prog.Arena, caseMark)
 		let mut vals = []Val{}
 		if plan.Listed || plan.Bounded {
 			vals = PlanAt(prog, plan, k)
@@ -876,7 +885,9 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 				let drawnTape = StreamTape(r)
 				out.ShrunkTape = drawnTape
 				let mut sit = NewShrinkIter(drawnTape, ShrinkBudget)
+				let shrinkMark = MarkValArena(prog.Arena)
 				for {
+					RewindValArena(&prog.Arena, shrinkMark)
 					let (cand, more) = NextShrinkCandidate(&sit)
 					if !more {
 						break
@@ -970,6 +981,34 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	let (line, _) = FormatVerdictLine(out, cfg.Source)
 	out.VerdictLine = line
 	out
+}
+
+// law_runnerArenaGrowth is how much the arena grows (ArenaBytes) over a
+// run of cases cases of the law name of src, and whether the run passed.
+func law_runnerArenaGrowth(src string, name string, cases uint32) (uint64, bool) {
+	let (prog0, fnIdx) = law_runnerLawProgram(src, name)
+	let mut prog = prog0
+	let before = ArenaBytes(prog.Arena)
+	let cfg = LawRunConfig{..DefaultLawRunConfig(DefaultBudget(), uint64(1)), CaseLimit: cases}
+	let v = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
+	(ArenaBytes(prog.Arena) - before, v.Status == StatusPassed)
+}
+
+// The arena does not grow across the cases of a law run: a case's values
+// die when the next case starts (stage 0 runs each case in its own
+// interpreter), so after any number of cases of Grows, which appends a
+// drawn number of elements under 200 and builds a global table, the arena
+// holds no more than one run of Largest, its biggest case. Before, every
+// case's values stayed to the end of the run: std/strconv's laws grew by
+// its tables, about 24,000 slots, each case.
+// Mutant: eval-the-arena-is-not-released-between-cases.
+law TheArenaDoesNotGrowAcrossCases(k int) {
+	let src = "let table = []int{1, 2, 3, 4, 5, 6, 7, 8}\n\nfunc fill(m int) bool {\n\tlet mut xs = []int{}\n\tfor i in 0..m {\n\t\txs = xs.Append(i + table[i%8])\n\t}\n\txs.Len() == m\n}\n\nlaw Grows(n int) { fill(((n%200)+200)%200) }\n\nlaw Largest() { fill(199) }\n"
+	let cases = uint32(2) + uint32(((k%24)+24)%24)
+	let (grown, grewOk) = law_runnerArenaGrowth(src, "Grows", cases)
+	let (largest, largestOk) = law_runnerArenaGrowth(src, "Largest", uint32(1))
+	assert grewOk && largestOk
+	grown <= largest
 }
 
 // boundRunOf compiles src and runs its law name with Bound b.

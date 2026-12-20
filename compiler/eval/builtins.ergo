@@ -2022,6 +2022,63 @@ law StdDigestNativesAreBoundByNameAtBlockCost(s string, k uint8) {
 	named && clean && same && used <= uint64(3*(n/64+1))
 }
 
+// builtinsBuilderThroughBorrow is args with a borrow in first place whose
+// value is a strings.Builder handle replaced by the handle (retained) and
+// the borrow released: a native whose first argument is a Builder (the
+// strings natives, any added later) writes the arena's builder the handle
+// names, never the builder at the borrow's cell number. Which natives take
+// a Builder is read from the argument's value, so no list of native ids
+// has to follow the natives. Other arguments pass unchanged.
+func builtinsBuilderThroughBorrow(prog mut Program, vm VM, args []Val) []Val {
+	if args.Len() == 0 || args[0].Tag != TagRef {
+		return args
+	}
+	let target = derefForRead(prog, vm, args[0])
+	if target.Tag != TagBuilder {
+		if target.Tag != TagRef {
+			ReleaseVal(&prog.Arena, target)
+		}
+		return args
+	}
+	ReleaseVal(&prog.Arena, args[0])
+	let mut out = slices.WithCapacity[Val](args.Len())
+	out = out.Append(target)
+	for i in 1..args.Len() {
+		out = out.Append(args[i])
+	}
+	out
+}
+
+// builtinsBorrowedBuilderSrc is a main package whose helper takes b mut
+// strings.Builder and writes c to it n times in the free form
+// (strings.WriteByte(&b, c)), and whose test, after pad plain locals (so
+// a cell number is not a builder's number), reads it against a local
+// builder written c+1 in the free form and one written c+2 in the method
+// form, each against its own bytes.
+func builtinsBorrowedBuilderSrc(n int, c int, pad int) string {
+	let ns = strconv.Itoa(n)
+	let mut pads = ""
+	for i in 0..pad {
+		pads = pads + "\tlet p" + strconv.Itoa(i) + " = " + strconv.Itoa(i) + "\n\tassert p" + strconv.Itoa(i) + " >= 0\n"
+	}
+	let cb = "byte(" + strconv.Itoa(c) + ")"
+	let cl = "byte(" + strconv.Itoa((c+1)%256) + ")"
+	let cm = "byte(" + strconv.Itoa((c+2)%256) + ")"
+	"import strings\n\nfunc put(b mut strings.Builder, n int, c byte) {\n\tfor _ in 0..n {\n\t\tstrings.WriteByte(&b, c)\n\t}\n}\n\ntest Borrowed {\n" + pads + "\tlet mut b = strings.NewBuilder()\n\tlet mut l = strings.NewBuilder()\n\tlet mut m = strings.NewBuilder()\n\tput(&b, " + ns + ", " + cb + ")\n\tlet mut wb = []byte{}\n\tlet mut wl = []byte{}\n\tlet mut wm = []byte{}\n\tfor _ in 0.." + ns + " {\n\t\tstrings.WriteByte(&l, " + cl + ")\n\t\tm.WriteByte(" + cm + ")\n\t\twb = wb.Append(" + cb + ")\n\t\twl = wl.Append(" + cl + ")\n\t\twm = wm.Append(" + cm + ")\n\t}\n\tassert strings.String(b) == wb.Text() && strings.String(l) == wl.Text() && m.String() == wm.Text() && strings.Len(b) == " + ns + "\n}\n"
+}
+
+// BuilderWrittenThroughABorrowIsTheBuilder: a helper taking b mut
+// strings.Builder that calls strings.WriteByte(&b, c) n times leaves the n
+// bytes in the caller's builder, as a local builder and the method form
+// do, under the evaluator. Before the fix the native got the borrow and
+// indexed the arena's builders with its cell number: a wrong "" in a small
+// package, "index out of range" in compiler/toolchain, gobind and
+// cmd/bindcdump (wf10 EVAL-A-BUILDER-WRITE-FINDS-ITS-BUILDER-IN-EVERY-RUN-OF-A-PACKAGE).
+// Mutant: eval-builder-native-gets-the-borrow.
+law BuilderWrittenThroughABorrowIsTheBuilder(n uint8, c uint8, pad uint8) {
+	compileExprVerdictsAt("strings", compileExprBuilderDecl, builtinsBorrowedBuilderSrc(int(n%uint8(17)), int(c), int(pad%uint8(5)))) == []string{"ok Borrowed"}
+}
+
 // BuiltinsAppendFromAgreesWithGo: []byte.AppendFrom(start, n) in a
 // program this package runs gives the bytes Go's StringsBuilderAppendFrom
 // gives on the Go route: n bytes added, byte k of them the byte at

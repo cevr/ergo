@@ -2327,8 +2327,11 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 		nativesTasksExec(prog, vm, id, targs, args, file, node)
 		return
 	}
-	let (res, errVal, defect, extraWork) = InvokePureNativeWithEnv(prog, &vm.NativeObjs, vm.InFold, id, targs, args)
-	for a in args { ReleaseVal(&prog.Arena, a) }
+	// A builder reached through a borrow (strings.WriteByte(&b, c) on a
+	// mut strings.Builder parameter) is the builder, not the borrow's cell.
+	let nargs = builtinsBuilderThroughBorrow(prog, *vm, args)
+	let (res, errVal, defect, extraWork) = InvokePureNativeWithEnv(prog, &vm.NativeObjs, vm.InFold, id, targs, nargs)
+	for a in nargs { ReleaseVal(&prog.Arena, a) }
 	if extraWork > uint64(1) {
 		if !chargeSteps(vm, extraWork-uint64(1), file, node) {
 			return

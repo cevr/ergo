@@ -492,6 +492,11 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 					return x
 				}
 				x.V
+			} else if ins.S == "concat" {
+				// append(a, b...): a's capacity when it holds b, else grown
+				// (cap.ergo capAppended), as ergo_slice_append.
+				let es = xsOf(vs[0]).Concat(xsOf(vs[1]))
+				sharedV(es, capAppended(vs[0].Cap, xsOf(vs[0]).Len(), xsOf(vs[1]).Len(), m.P.Types.Types[m.P.Types.Types[f.Locals[ins.Xs[0]]].Elem].Size))
 			} else {
 				external(m, ins.S, vs) catch {
 				case Defect as d:
@@ -568,7 +573,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 		} else if op == mir.OAppend {
 			let xs = xsOf(ls[ins.A])
 			m.Copied = m.Copied + xs.Len()
-			ls[ins.D] = sharedV(xs.Append(ls[ins.B]), grownCap(ls[ins.A].Cap, xs.Len()))
+			ls[ins.D] = sharedV(xs.Append(ls[ins.B]), grownCap(ls[ins.A].Cap, xs.Len(), m.P.Types.Types[m.P.Types.Types[f.Locals[ins.A]].Elem].Size))
 		} else if op == mir.OCap {
 			ls[ins.D] = IntV(capOf(ls[ins.A].Cap, xsOf(ls[ins.A]).Len()))
 		} else if op == mir.OSub {
