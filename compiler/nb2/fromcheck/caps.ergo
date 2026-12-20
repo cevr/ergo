@@ -1122,8 +1122,8 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let pkgs = try providerPkgs(pb, fb, c, pt)
 	let mut fs = []int{}
 	for k, op in ops {
-		let (at, fi) = try methodOf(pb, pkgs, op.Name, pt)
-		let r = try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi)
+		let (at, fi, targs) = try methodOf(pb, pkgs, op.Name, pt)
+		let r = if targs.Len() > 0 { try funcRef(pb, at, fi, targs) } else { try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi) }
 		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
 		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
 		fs = fs.Append(f)
@@ -1404,8 +1404,20 @@ func provideOps(pb mut Pb, fb mut Fb, c capRef, prov int, ops Map[string, OpImpl
 }
 
 // methodOf is the function name of the first of pkgs whose first
-// parameter is of type pt.
-func methodOf(pb mut Pb, pkgs []int, name string, pt int) (int, int) fails Refused {
+// parameter is of type pt, and its type arguments. A generic function is
+// taken at an instance pt of a generic provider (Append[S, E](j
+// Journal[S, E], …) at Journal[int, int]) when its first parameter binds
+// every one of its type parameters to pt's arguments (receiverArgs, by
+// position, so Get[E, S](p Pair[S, E]) binds S and E by name) and,
+// instantiated, is pt; one its first parameter leaves unbound is not an
+// operation of pt.
+func methodOf(pb mut Pb, pkgs []int, name string, pt int) (int, int, []int) fails Refused {
+	let ptArgs = match pb.instArgs.Get(pt) {
+	case option.Some as a:
+		a.Value
+	case option.None:
+		[]int{}
+	}
 	for at in pkgs {
 		let d = try typedAt(pb, at)
 		for i, f in d.K.Fns {
@@ -1413,19 +1425,62 @@ func methodOf(pb mut Pb, pkgs []int, name string, pt int) (int, int) fails Refus
 				continue
 			}
 			let ops = store.OperandsOf(d.S, f.Sig)
-			if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 4 || typeParamCount(d, f) > 0 {
+			if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 4 {
 				continue
 			}
-			let first = typeIn(pb, at, ops[0], []int{}) catch {
+			let n = typeParamCount(d, f)
+			let mut node = ops[0]
+			let mut targs = []int{}
+			if n > 0 {
+				match receiverArgs(d.S, ops[0], ptArgs, n) {
+				case option.Some as fa:
+					node = fa.Value.Node
+					targs = fa.Value.Args
+				case option.None:
+					continue
+				}
+			}
+			let first = typeIn(pb, at, node, targs) catch {
 			case Refused:
 				continue
 			}
 			if first == pt {
-				return (at, i)
+				return (at, i, targs)
 			}
 		}
 	}
 	refuse("capability: no function \(name) of \(pb.tab.Types[pt].Name)")
+}
+
+// GenericProviderBindsItsOperationsAtItsInstance: a generic provider bound
+// as a capability (std/journal/memory's Journal[S, E], whose operations are
+// Append[S, E](j Journal[S, E], …)) lowers and runs its operations at the
+// instance it was given: Box[A] and Box[B] in one program each call their
+// own T's Tag, and Get[E, S](p Pair[S, E]) binds S and E by position in
+// Pair, not in its own declaration order. A function whose first parameter
+// leaves a type parameter unbound is no operation of the provider: the
+// program is refused, never run with a guessed type argument.
+// Mutant: fromcheck-methodof-skips-generic-provider.
+law GenericProviderBindsItsOperationsAtItsInstance(k uint8) {
+	let tagger = "type Tagger {\n\tTag() int,\n}\n\ntype A {\n\tn int,\n} implements Tagger\n\ntype B {\n\tn int,\n} implements Tagger\n\nfunc Tag(_ A) int { 1 }\n\nfunc Tag(_ B) int { 2 }\n\ntype Cap {\n\tGet() int,\n}\n\n"
+	let box = "type Box[T Tagger] {\n\tv T,\n} implements Cap\n\nfunc Get[T Tagger](b Box[T]) int { b.v.Tag() }\n\ntype Pair[S Tagger, E Tagger] {\n\ts S,\n\te E,\n} implements Cap\n\nfunc Get[E Tagger, S Tagger](p Pair[S, E]) int { p.s.Tag()*10 + p.e.Tag() }\n\n"
+	let first = if k%2 == 0 { "Box[A]{v: A{n: 0}}" } else { "Box[B]{v: B{n: 0}}" }
+	let second = if k%2 == 0 { "Box[B]{v: B{n: 0}}" } else { "Box[A]{v: A{n: 0}}" }
+	let want = if k%2 == 0 { 1212 } else { 2112 }
+	let main = "func Main() int {\n\tlet a = with context { Cap: " + first + " } {\n\t\tCap.Get()\n\t}\n\tlet b = with context { Cap: " + second + " } {\n\t\tCap.Get()\n\t}\n\tlet p = with context { Cap: Pair[A, B]{s: A{n: 0}, e: B{n: 0}} } {\n\t\tCap.Get()\n\t}\n\ta*1000 + b*100 + p\n}\n"
+	let (mp, err) = contextIncludeProg(tagger + box + main)
+	assert err == ""
+	let ran = match mp {
+	case option.Some as p:
+		let mut m = interp.New(p.Value, 100000)
+		let r = interp.Call(&m, p.Value.Entry, []interp.V{})
+		r.Kind == interp.RValue && r.V.N == want
+	case option.None:
+		false
+	}
+	let unbound = "type Bag[T] {\n\tn int,\n} implements Cap\n\nfunc Get[T, U](b Bag[T]) int { b.n }\n\nfunc Main() int {\n\twith context { Cap: Bag[int]{n: 3} } {\n\t\tCap.Get()\n\t}\n}\n"
+	let (_, uerr) = contextIncludeProg(tagger + unbound)
+	ran && uerr != ""
 }
 
 // capRefOf is the capability (operation type) of the interface type t.
