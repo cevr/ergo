@@ -67,6 +67,8 @@ func taskPlan(work stage0front.WorkDecl, name string, order []int) ([]planned, e
 		}
 		for _, s := range t.Steps {
 			switch {
+			case s.Command != nil:
+				return nil, fmt.Errorf("task %s: step %q (%s:%d) is a command step; a command step runs under bin/ergo-self task", name, strings.Join(s.Words, " "), stage0front.WorkFile, s.Line)
 			case s.Task != "":
 				indexes, err := expand(s.Task, after)
 				if err != nil {

@@ -1,0 +1,567 @@
+import bits
+import compiler/nb2/mir
+import compiler/objfmt
+import compiler/objfmt/amd64model
+import strings
+
+// externcArgRegs is System V AMD64's integer argument registers, in order.
+let externcArgRegs = []uint8{objfmt.X64Rdi, objfmt.X64Rsi, objfmt.X64Rdx, objfmt.X64Rcx, objfmt.X64R8, objfmt.X64R9}
+
+// externcCallerSaved is what a System V callee may leave changed.
+let externcCallerSaved = []uint8{objfmt.X64Rax, objfmt.X64Rcx, objfmt.X64Rdx, objfmt.X64Rsi, objfmt.X64Rdi, objfmt.X64R8, objfmt.X64R9, objfmt.X64R10, objfmt.X64R11}
+
+// The run's frame register, the bytes of memory below it, the stack
+// register before the call sequence and where symbol i of the object
+// sits (externcSymBase + i*0x1000).
+let externcRbp = uint64(0x7ff000010000)
+let externcBelow = 2048
+let externcRsp0 = uint64(0x7ff00000fc00)
+let externcSymBase = uint64(0x10000000)
+
+// externcOnes is every bit of a word; externcSign its sign bit.
+let externcOnes uint64 = 0xffffffffffffffff
+let externcSign uint64 = 0x8000000000000000
+
+// externcSig is one drawn C signature: the arguments' classes, which
+// (ptr, len) arguments are empty (a null pointer), the result's class and
+// the size of the local it goes to.
+type externcSig {
+	args    []mir.CArgClass,
+	empties []bool,
+	res     mir.CArgClass,
+	resSize int,
+}
+
+// externcNext is the next state of the drawing's linear congruence.
+func externcNext(s int) int { (s*1103515245 + 12345) % 2147483648 }
+
+// externcDraw is signature k of seed: k 0 is eight integer words of every
+// width and sign and a narrow signed result into an 8-byte local (the
+// seventh word on the stack, the result's upper bits the callee's), every
+// other k up to eleven arguments of every class, at most eight of them
+// floats.
+func externcDraw(seed int, k int) externcSig {
+	let widths = []int{1, 2, 4, 8}
+	if k == 0 {
+		let mut args = []mir.CArgClass{}
+		let mut empties = []bool{}
+		for i in 0..8 {
+			args = args.Append(mir.CWord{Width: widths[i%4], Signed: i < 4})
+			empties = empties.Append(false)
+		}
+		return externcSig{args: args, empties: empties, res: mir.CWord{Width: 4, Signed: true}, resSize: 8}
+	}
+	let mut s = externcNext(((seed % 2147483648) + 2147483648 + k*7919) % 2147483648)
+	s = externcNext(s)
+	let n = 1 + s%11
+	let mut args = []mir.CArgClass{}
+	let mut empties = []bool{}
+	let mut floats = 0
+	for _ in 0..n {
+		s = externcNext(s)
+		let pick = (s >> 8) % 8
+		let signed = (s>>4)%2 == 0
+		let mut empty = false
+		if pick < 4 {
+			args = args.Append(mir.CWord{Width: widths[pick], Signed: signed})
+		} else if pick < 6 && floats < 8 {
+			args = args.Append(mir.CFloat{Width: if pick == 4 { 4 } else { 8 }})
+			floats = floats + 1
+		} else if pick == 6 {
+			args = args.Append(mir.CPtrLen)
+			empty = (s>>12)%3 == 0
+		} else if pick == 7 {
+			args = args.Append(mir.COut)
+		} else {
+			args = args.Append(mir.CWord{Width: 8, Signed: signed})
+		}
+		empties = empties.Append(empty)
+	}
+	s = externcNext(s)
+	let rk = (s >> 8) % 3
+	let w = widths[(s>>12)%4]
+	if rk == 0 {
+		return externcSig{args: args, empties: empties, res: mir.CNone, resSize: 0}
+	}
+	if rk == 1 {
+		let size = widths[(s>>16)%4]
+		return externcSig{args: args, empties: empties, res: mir.CWord{Width: w, Signed: (s>>20)%2 == 0}, resSize: if size < w { w } else { size }}
+	}
+	let fw = if (s>>16)%2 == 0 { 4 } else { 8 }
+	externcSig{args: args, empties: empties, res: mir.CFloat{Width: fw}, resSize: fw}
+}
+
+// externcProgram is one function whose locals are sig's arguments (local
+// i argument i) and its result (the local after them), and the OCCall
+// of sym on them.
+func externcProgram(sig externcSig, sym string) (mir.Program, mir.Ins) {
+	let mut t = mir.NewTable()
+	let mut locals = []int{}
+	let mut xs = []int{}
+	for i, a in sig.args {
+		match a {
+		case mir.CWord as w:
+			locals = locals.Append(mir.Int(&t, w.Width, w.Signed))
+		case mir.CFloat as f:
+			locals = locals.Append(mir.Float(&t, f.Width))
+		case mir.CPtrLen:
+			locals = locals.Append(if i%2 == 0 { mir.TString } else { mir.SliceOf(&t, mir.Int(&t, 1, false)) })
+		case mir.COut:
+			locals = locals.Append(mir.Int(&t, 4, true))
+		case mir.CCString | mir.CNone:
+			locals = locals.Append(mir.TInt)
+		}
+		xs = xs.Append(i)
+	}
+	let d = match sig.res {
+	case mir.CWord as w:
+		locals = locals.Append(mir.Int(&t, sig.resSize, w.Signed))
+		locals.Len() - 1
+	case mir.CFloat as f:
+		locals = locals.Append(mir.Float(&t, f.Width))
+		locals.Len() - 1
+	case _:
+		-1
+	}
+	let ins = mir.CCallIns(d, sym, sig.args, xs, sig.res)
+	let f = mir.Func{..mir.NewFunc("externc_probe", 0, locals, mir.TUnit, []int{}, []mir.Ins{ins}, 0), MutArgs: []bool{}}
+	(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}, ins)
+}
+
+// externcSlot is the address of local v's slot: 32 bytes each, below the
+// frame register.
+func externcSlot(v int) uint64 { externcRbp - uint64(32*(v+1)) }
+
+// externcExt is the low w bytes of v extended to 64 bits, by sign when
+// signed.
+func externcExt(v uint64, w int, signed bool) uint64 {
+	if w >= 8 {
+		return v
+	}
+	let mask = (uint64(1) << uint64(8*w)) - uint64(1)
+	let low = v & mask
+	if signed && (low>>uint64(8*w-1))&uint64(1) == uint64(1) {
+		return low | (mask ^ externcOnes)
+	}
+	low
+}
+
+// externcCpu is the run's state: the integer and float registers, the
+// memory from externcRbp - externcBelow up to externcRbp, the last
+// compare's operands and whether the run left what it models.
+type externcCpu {
+	r   []uint64,
+	x   []uint64,
+	mem []byte,
+	cl  uint64,
+	cr  uint64,
+	cw  int,
+	bad bool,
+}
+
+func externcRead(m mut externcCpu, addr uint64, w int) uint64 {
+	let lo = externcRbp - uint64(externcBelow)
+	if addr < lo || addr+uint64(w) > externcRbp {
+		m.bad = true
+		return uint64(0)
+	}
+	let at = int(addr - lo)
+	let mut v = uint64(0)
+	for k in 0..w {
+		v = v | (uint64(m.mem[at+k]) << uint64(8*k))
+	}
+	v
+}
+
+func externcWrite(m mut externcCpu, addr uint64, w int, v uint64) {
+	let lo = externcRbp - uint64(externcBelow)
+	if addr < lo || addr+uint64(w) > externcRbp {
+		m.bad = true
+		return
+	}
+	let at = int(addr - lo)
+	for k in 0..w {
+		m.mem[at+k] = byte((v >> uint64(8*k)) & uint64(0xff))
+	}
+}
+
+// externcSet writes v to register r at width w as x86-64 does: a 32-bit
+// write zero-extends, a 16- or 8-bit one keeps the bits above it.
+func externcSet(m mut externcCpu, r uint8, w int, v uint64) {
+	if w == 8 {
+		m.r[int(r)] = v
+	} else if w == 4 {
+		m.r[int(r)] = v & uint64(0xffffffff)
+	} else {
+		let mask = (uint64(1) << uint64(8*w)) - uint64(1)
+		m.r[int(r)] = (m.r[int(r)] & (mask ^ externcOnes)) | (v & mask)
+	}
+}
+
+// externcEa is a memory operand's address.
+func externcEa(m externcCpu, i amd64model.Amd64Inst) uint64 {
+	let mut a = m.r[int(i.Rm)] + bits.Unsigned64(int64(i.Disp))
+	if i.Index < uint8(16) {
+		a = a + m.r[int(i.Index)]*i.Scale
+	}
+	a
+}
+
+// externcHolds is whether condition code cc holds of the last compare.
+func externcHolds(m externcCpu, cc int) bool {
+	let flip = if m.cw == 8 { externcSign } else { uint64(0x80000000) }
+	let mask = if m.cw == 8 { externcOnes } else { uint64(0xffffffff) }
+	let l = m.cl & mask
+	let r = m.cr & mask
+	let sl = l ^ flip
+	let sr = r ^ flip
+	if cc == 2 { l < r } else if cc == 3 { l >= r } else if cc == 4 { l == r } else if cc == 5 { l != r } else if cc == 6 { l <= r } else if cc == 7 { l > r } else if cc == 0xC { sl < sr } else if cc == 0xD { sl >= sr } else if cc == 0xE { sl <= sr } else if cc == 0xF { sl > sr } else { false }
+}
+
+// externcStep runs one decoded instruction of the forms a call sequence
+// encodes to and is the offset of the next, or -1 for any other form.
+func externcStep(m mut externcCpu, i amd64model.Amd64Inst, pc int) int {
+	let next = pc + i.Len
+	let op = i.Op
+	let w = if i.W { 8 } else if i.Pfx == 0x66 { 2 } else { 4 }
+	let rg = i.Reg
+	if op == 0x89 || op == 0x88 {
+		let ww = if op == 0x88 { 1 } else { w }
+		if i.Direct {
+			m.externcSet(i.Rm, ww, m.r[int(rg)])
+		} else {
+			m.externcWrite(m.externcEa(i), ww, m.r[int(rg)])
+		}
+	} else if op == 0x8B {
+		let v = if i.Direct { m.r[int(i.Rm)] } else { m.externcRead(m.externcEa(i), w) }
+		m.externcSet(rg, w, v)
+	} else if op == 0x63 {
+		let v = if i.Direct { m.r[int(i.Rm)] } else { m.externcRead(m.externcEa(i), 4) }
+		m.externcSet(rg, 8, externcExt(v, 4, true))
+	} else if op == 0x0FB6 || op == 0x0FB7 || op == 0x0FBE || op == 0x0FBF {
+		let sw = if op == 0x0FB6 || op == 0x0FBE { 1 } else { 2 }
+		let v = if i.Direct { m.r[int(i.Rm)] } else { m.externcRead(m.externcEa(i), sw) }
+		m.externcSet(rg, if i.W { 8 } else { 4 }, externcExt(v, sw, op >= 0x0FBE))
+	} else if op == 0x8D && !i.Direct {
+		m.externcSet(rg, 8, m.externcEa(i))
+	} else if op >= 0xB8 && op <= 0xBF {
+		m.externcSet(rg, if i.W { 8 } else { 4 }, i.Imm)
+	} else if op == 0xC7 {
+		if i.Direct {
+			m.externcSet(i.Rm, w, i.Imm)
+		} else {
+			m.externcWrite(m.externcEa(i), w, i.Imm)
+		}
+	} else if op == 0x31 && i.Direct {
+		m.externcSet(i.Rm, w, m.r[int(i.Rm)]^m.r[int(rg)])
+	} else if (op == 0x81 || op == 0x83) && i.Direct {
+		let ext = int(rg) % 8
+		let v = m.r[int(i.Rm)]
+		if ext == 0 {
+			m.externcSet(i.Rm, w, v+i.Imm)
+		} else if ext == 5 {
+			m.externcSet(i.Rm, w, v-i.Imm)
+		} else if ext == 7 {
+			m.cl = v
+			m.cr = i.Imm
+			m.cw = w
+		} else {
+			return -1
+		}
+	} else if op == 0x39 {
+		m.cl = if i.Direct { m.r[int(i.Rm)] } else { m.externcRead(m.externcEa(i), w) }
+		m.cr = m.r[int(rg)]
+		m.cw = w
+	} else if op >= 0x0F80 && op <= 0x0F8F {
+		if m.externcHolds(op & 0xF) {
+			return next + int(bits.Signed64(i.Imm))
+		}
+	} else if op == 0xE9 {
+		return next + int(bits.Signed64(i.Imm))
+	} else if op == 0x0F6E && i.Pfx == 0x66 {
+		let v = if i.Direct { m.r[int(i.Rm)] } else { m.externcRead(m.externcEa(i), if i.W { 8 } else { 4 }) }
+		m.x[int(rg)%16] = if i.W { v } else { v & uint64(0xffffffff) }
+	} else if op == 0x0F7E && i.Pfx == 0x66 {
+		let v = if i.W { m.x[int(rg)%16] } else { m.x[int(rg)%16] & uint64(0xffffffff) }
+		if i.Direct {
+			m.externcSet(i.Rm, 8, v)
+		} else {
+			m.externcWrite(m.externcEa(i), if i.W { 8 } else { 4 }, v)
+		}
+	} else {
+		return -1
+	}
+	next
+}
+
+// externcRelocAt is the index of the decoded relocation of section sec
+// at byte off, or -1.
+func externcRelocAt(d objfmt.DecodedELF, sec uint32, off int) int {
+	for j, o in d.RelocOffs {
+		if d.RelocSecIdx[j] == sec && o == uint64(off) {
+			return j
+		}
+	}
+	-1
+}
+
+// externcSymValue is the address the run gives decoded symbol s.
+func externcSymValue(s uint32) uint64 { externcSymBase + uint64(s)*uint64(0x1000) }
+
+// externcZeroByte is whether address a is a byte 0 of the object's
+// .rodata, through the run's symbol addresses.
+func externcZeroByte(raw []byte, d objfmt.DecodedELF, a uint64) bool {
+	if a < externcSymBase {
+		return false
+	}
+	let s = int((a - externcSymBase) / uint64(0x1000))
+	let off = (a - externcSymBase) % uint64(0x1000)
+	let (ro, has) = objfmt.ELFSectionByName(d, ".rodata")
+	if !has || s >= d.SymShndx.Len() || d.SymShndx[s] != ro {
+		return false
+	}
+	let bytes = objfmt.ELFSectionBytes(raw, d, ro)
+	let at = int(d.SymValues[s] + off)
+	at < bytes.Len() && bytes[at] == byte(0)
+}
+
+// externcRun emits the OCCall of sig through emitCall into an object,
+// writes it as ELF and decodes it, runs the call sequence's x86-64 on a
+// frame of drawn bytes up to the call and checks System V's placement
+// (externcPlaced), answers the call with drawn result registers and
+// checks the result's local and that nothing else of the frame changed.
+func externcRun(sig externcSig, seed int) bool {
+	let sym = "abs"
+	let (p, ins) = externcProgram(sig, sym)
+	let mut c = newCtx(p)
+	c.fn = 0
+	c.arch = objfmt.ArchX86_64
+	c.regs = archRegs(objfmt.ArchX86_64)
+	let mut homes = []Home{}
+	for v in 0..p.Funcs[0].Locals.Len() {
+		homes = homes.Append(Stack{Off: 32 * (v + 1)})
+	}
+	c.homes = homes
+	let mut a = objfmt.NewAmd64Asm()
+	emitCall(&c, &a, ins) catch {
+	case NotEmitted:
+		return false
+	}
+	let _ = objfmt.EmitAmd64Func(&c.Obj, "externc_probe", objfmt.BindGlobal, &a) catch {
+	case objfmt.UndefinedLabel:
+		return false
+	}
+	let raw = objfmt.WriteELF64(c.Obj) catch {
+	case objfmt.ObjError:
+		return false
+	}
+	let d = objfmt.DecodeELF64(raw) catch {
+	case objfmt.DecodeError:
+		return false
+	}
+	let (text, hasText) = objfmt.ELFSectionByName(d, ".text")
+	let (fnSym, hasFn) = objfmt.ELFSymbolIndex(d, "externc_probe")
+	if !hasText || !hasFn {
+		return false
+	}
+	let code = objfmt.ELFSectionBytes(raw, d, text)
+	let start = int(d.SymValues[int(fnSym)])
+	let end = start + int(d.SymSizes[int(fnSym)])
+	let mut r = []uint64{}
+	let mut x = []uint64{}
+	let mut s = externcNext(((seed % 2147483648) + 2147483648) % 2147483648)
+	for k in 0..16 {
+		s = externcNext(s)
+		r = r.Append((uint64(0xdead) << uint64(48)) | uint64(s) | (uint64(k) << uint64(40)))
+		x = x.Append((uint64(0xbeef) << uint64(48)) | uint64(s) | (uint64(k) << uint64(40)))
+	}
+	r[int(objfmt.X64Rbp)] = externcRbp
+	r[int(objfmt.X64Rsp)] = externcRsp0
+	let mut mem = []byte{}
+	for _ in 0..externcBelow {
+		s = externcNext(s)
+		mem = mem.Append(byte((s >> 16) & 0xff))
+	}
+	let mut m = externcCpu{r: r, x: x, mem: mem, cl: uint64(0), cr: uint64(0), cw: 8, bad: false}
+	for i, e in sig.empties {
+		if e {
+			m.externcWrite(externcSlot(i), 8, uint64(0))
+		}
+	}
+	let mem0 = m.mem.Clone()
+	s = externcNext(s)
+	let ret0 = uint64(0x7766554433221100) ^ (uint64(s) << uint64(7))
+	let mut calls = 0
+	let mut pc = start
+	let mut steps = 0
+	for pc < end {
+		steps = steps + 1
+		if steps > 10000 {
+			return false
+		}
+		if pc+6 < code.Len() && code[pc]&byte(0xF0) == byte(0x40) && code[pc+1] == byte(0x8D) && code[pc+2]&byte(0xC7) == byte(0x05) {
+			// A RIP-relative LEA (AddrSym): its target through its relocation.
+			let j = externcRelocAt(d, text, pc+3)
+			if j < 0 {
+				return false
+			}
+			let reg = uint8(((int(code[pc+2]) >> 3) & 7) | (((int(code[pc]) >> 2) & 1) << 3))
+			m.externcSet(reg, 8, externcSymValue(d.RelocSyms[j])+d.RelocAdds[j]+uint64(4))
+			pc = pc + 7
+			continue
+		}
+		let i = amd64model.DecodeAmd64(code, pc) catch {
+		case amd64model.Undecodable:
+			return false
+		}
+		if i.Op == 0xE8 {
+			calls = calls + 1
+			let j = externcRelocAt(d, text, pc+1)
+			if j < 0 || d.RelocTypes[j] != objfmt.RX86_64_PLT32 {
+				return false
+			}
+			let cs = int(d.RelocSyms[j])
+			if d.SymNames[cs] != sym || d.SymShndx[cs] != uint32(0) || !m.externcPlaced(sig, raw, d) {
+				return false
+			}
+			for reg in externcCallerSaved {
+				m.r[int(reg)] = (uint64(0xc1088e7ed0) << uint64(24)) | uint64(reg)
+			}
+			for k in 0..16 {
+				m.x[k] = (uint64(0xc1088e7ed1) << uint64(24)) | uint64(k)
+			}
+			m.r[int(objfmt.X64Rax)] = ret0
+			m.x[0] = ret0 ^ uint64(0x5555555555555555)
+			pc = pc + i.Len
+			continue
+		}
+		pc = m.externcStep(i, pc)
+		if pc < 0 || m.bad {
+			return false
+		}
+	}
+	if calls != 1 || pc != end || m.r[int(objfmt.X64Rsp)] != externcRsp0 || m.r[int(objfmt.X64Rbp)] != externcRbp {
+		return false
+	}
+	let dv = p.Funcs[0].Locals.Len() - 1
+	let (dLo, dHi) = match sig.res {
+	case mir.CWord as w:
+		let got = m.externcRead(externcSlot(dv), sig.resSize)
+		if got != externcExt(externcExt(ret0, w.Width, w.Signed), sig.resSize, false) {
+			return false
+		}
+		(externcSlot(dv), externcSlot(dv) + uint64(sig.resSize))
+	case mir.CFloat as f:
+		let got = m.externcRead(externcSlot(dv), f.Width)
+		if got != externcExt(ret0^uint64(0x5555555555555555), f.Width, false) {
+			return false
+		}
+		(externcSlot(dv), externcSlot(dv) + uint64(f.Width))
+	case _:
+		(uint64(0), uint64(0))
+	}
+	// Nothing of the frame but the result's bytes changed.
+	let lo = externcRbp - uint64(externcBelow)
+	for k in 0..externcBelow {
+		let addr = lo + uint64(k)
+		if addr >= externcRsp0 && (addr < dLo || addr >= dHi) && m.mem[k] != mem0[k] {
+			return false
+		}
+	}
+	!m.bad
+}
+
+// externcPlaced is whether, at the call, each argument of sig is where
+// System V AMD64 puts it (the spec's table, docs/spec/interop.md, Calls on
+// each ABI): integer words in rdi, rsi, rdx, rcx, r8, r9, then 8-byte stack
+// slots from the stack register up in argument order; floats in xmm0 to
+// xmm7. A narrow word is its slot's low bytes extended by its sign to 64
+// bits; a (ptr, len) pair its two words, a null pointer a .rodata zero
+// byte's address; an out slot its local's address. The stack is 16-byte
+// aligned.
+func externcPlaced(m mut externcCpu, sig externcSig, raw []byte, d objfmt.DecodedELF) bool {
+	let sp = m.r[int(objfmt.X64Rsp)]
+	if sp%uint64(16) != uint64(0) {
+		return false
+	}
+	let mut ints = 0
+	let mut floats = 0
+	let mut slots = 0
+	let mut words = []uint64{}
+	let mut zeros = []bool{}
+	for i, a in sig.args {
+		let at = externcSlot(i)
+		match a {
+		case mir.CWord as w:
+			words = words.Append(externcExt(m.externcRead(at, w.Width), w.Width, w.Signed))
+			zeros = zeros.Append(false)
+		case mir.CFloat as f:
+			let want = m.externcRead(at, f.Width)
+			if floats >= 8 || externcExt(m.x[floats], f.Width, false) != want {
+				return false
+			}
+			floats = floats + 1
+		case mir.CPtrLen:
+			let ptr = m.externcRead(at, 8)
+			words = words.Append(ptr)
+			zeros = zeros.Append(ptr == uint64(0))
+			words = words.Append(m.externcRead(at+uint64(8), 8))
+			zeros = zeros.Append(false)
+		case mir.COut:
+			words = words.Append(at)
+			zeros = zeros.Append(false)
+		case mir.CCString | mir.CNone:
+			return false
+		}
+	}
+	for k, want in words {
+		let got = if ints < externcArgRegs.Len() { m.r[int(externcArgRegs[ints])] } else { m.externcRead(sp+uint64(8*slots), 8) }
+		if ints < externcArgRegs.Len() {
+			ints = ints + 1
+		} else {
+			slots = slots + 1
+		}
+		let ok = if zeros[k] { externcZeroByte(raw, d, got) } else { got == want }
+		if !ok {
+			return false
+		}
+	}
+	!m.bad
+}
+
+// ExternCCallMatchesSysVClassesAmd64: an OCCall emitted for x86-64, written
+// into an ELF object and run instruction by instruction from the decoded
+// bytes, calls the C symbol by its own name, undefined in the object,
+// once, with each argument where System V AMD64 puts it (integer words in
+// rdi to r9 then the stack, floats in xmm0 to xmm7, narrow words extended
+// by their sign, an empty (ptr, len) pair's pointer a zero byte), and
+// stores the result re-extended from its declared width whatever the
+// callee left above it, changing no other byte of the frame.
+law ExternCCallMatchesSysVClassesAmd64(seed int) {
+	let mut ok = true
+	for k in 0..4 {
+		ok = ok && externcRun(externcDraw(seed, k), seed+k)
+	}
+	ok
+}
+
+// A CCall on arm64 is not this row's (AAPCS64): it stays refused by name.
+test ExternCCallOnArm64StaysRefused {
+	let (p, ins) = externcProgram(externcDraw(1, 0), "abs")
+	let mut c = newCtx(p)
+	c.fn = 0
+	c.arch = objfmt.ArchARM64
+	c.regs = archRegs(objfmt.ArchARM64)
+	let mut homes = []Home{}
+	for v in 0..p.Funcs[0].Locals.Len() {
+		homes = homes.Append(Stack{Off: 32 * (v + 1)})
+	}
+	c.homes = homes
+	let mut a = objfmt.NewArm64Asm()
+	let mut refused = false
+	emitCall(&c, &a, ins) catch {
+	case NotEmitted as n:
+		refused = strings.Contains(n.Op, "ccall")
+	}
+	assert refused
+}

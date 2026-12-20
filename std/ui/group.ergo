@@ -511,3 +511,114 @@ func framesHoldKeptGroups(drawn int) bool {
 
 // nanArgs is a group's arguments that hold a float.
 type nanArgs { x float64, n int }
+
+// groupNestState is GroupsKeptThroughOuterAndSweepNone's pass state: the
+// outer and inner group arguments, whether the outer writes the inner, and
+// whether a sibling group is written.
+type groupNestState { a int, b int, innerOn bool, extra bool }
+
+func groupNestInnerText(f mut Frame[int], v int) {
+	Text(f, "i\(v)")
+}
+
+func groupNestView(f mut Frame[int], s groupNestState) {
+	writeGroup(f, s.a, func() {
+		Text(f, "o\(s.a)")
+		if s.innerOn {
+			writeGroup(f, s.b, func() {
+				groupNestInnerText(f, s.b)
+				groupNestInnerText(f, s.b)
+			})
+		}
+	})
+	if s.extra {
+		writeGroup(f, 99, func() {
+			Text(f, "x")
+		})
+	}
+}
+
+// GroupsKeptThroughOuterAndSweepNone: a group written again keeps the
+// groups inside it for the next pass through its entry, keeps every top
+// of a block written again inside it, and a pass that keeps every held
+// group walks no kept entry (Swept 0). A group its outer no longer writes
+// is freed; the count of held entries follows each free, so a later pass
+// that keeps every held group still walks none.
+law GroupsKeptThroughOuterAndSweepNone() {
+	let mut f = NewFrame[int]()
+	let on = groupNestState{a: 0, b: 0, innerOn: true, extra: true}
+	let _ = Render(&f, groupNestView, on)
+	let _ = Render(&f, groupNestView, on)
+	if Swept(&f) != 0 || GroupsKept(&f) != 3 {
+		return false
+	}
+	let off = groupNestState{a: 0, b: 0, innerOn: true, extra: false}
+	let _ = Render(&f, groupNestView, off)
+	if GroupsKept(&f) != 2 || GroupRuns(&f) != 0 {
+		return false
+	}
+	let _ = Render(&f, groupNestView, off)
+	if Swept(&f) != 0 || GroupsKept(&f) != 2 {
+		return false
+	}
+	let changed = groupNestState{a: 1, b: 0, innerOn: true, extra: false}
+	let _ = Render(&f, groupNestView, changed)
+	if GroupRuns(&f) != 1 || GroupsKept(&f) != 2 {
+		return false
+	}
+	let _ = Render(&f, groupNestView, changed)
+	if GroupRuns(&f) != 0 || Swept(&f) != 0 || GroupsKept(&f) != 2 || Kids(&f, Root(&f)).Len() != 3 {
+		return false
+	}
+	let final = groupNestState{a: 2, b: 0, innerOn: false, extra: false}
+	let _ = Render(&f, groupNestView, final)
+	GroupsKept(&f) == 1 && GroupRuns(&f) == 1
+}
+
+// groupPendingState is GroupPendingCountsAndCutBack's view state: whether
+// a text the group's top also writes comes before the group, and the
+// group's argument.
+type groupPendingState { before bool, arg int }
+
+func groupPendingText(f mut Frame[int], v int) {
+	Text(f, "t\(v)")
+}
+
+func groupPendingView(f mut Frame[int], s groupPendingState) {
+	if s.before {
+		groupPendingText(f, 9)
+	}
+	writeGroup(f, s.arg, func() {
+		groupPendingText(f, s.arg)
+	})
+}
+
+// GroupPendingCountsAndCutBack: a group whose top came after a sibling at
+// its identity site is not deferred when the sibling goes, and a cut
+// gives back the counts a deferred group it takes back had taken: after a
+// boundary body that wrote a kept group again, took its deferred counts
+// and stopped, the count of the group's top under the parent is 0.
+law GroupPendingCountsAndCutBack() {
+	let mut f = NewFrame[int]()
+	let _ = Render(&f, groupPendingView, groupPendingState{before: true, arg: 0})
+	let _ = Render(&f, groupPendingView, groupPendingState{before: false, arg: 0})
+	if GroupRuns(&f) != 1 {
+		return false
+	}
+	let mut g = NewFrame[int]()
+	let _ = Render(&g, boundaryCutPendingView, boundaryCutArgs{fail: false, arg: 2, arm: 3})
+	let mut top option.Option[ident] = option.None
+	for e in g.keptList {
+		if e.held && e.tops.Len() > 0 {
+			top = option.Some{Value: e.tops[0].id}
+		}
+	}
+	let _ = Render(&g, boundaryCutPendingView, boundaryCutArgs{fail: true, arg: 2, arm: 3})
+	match top {
+	case option.Some[ident] as t:
+		let mut s = slotOf{parent: 0, b: base{site: t.Value.site, each: t.Value.each, key: t.Value.key}}
+		count(&g, &s, 0) == 0
+	case option.None:
+		false
+	}
+}

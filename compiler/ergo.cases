@@ -33,6 +33,7 @@ property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape 
 property compiler/nb2/fromcheck.ClosuresInASliceOverARowVariableRun tape h1:o98CGi/2TZWaDGbg3PGACa27MW2V0L0b2jV/flDMS5E= -
 property compiler/nb2/fromcheck.ContextLiteralWithNeedsHeaderConvertsToValue tape h1:BDL3wF4nfCJUf/TydBaD/zHf9f+xJzDzLxclQG8cH+U= -
 property compiler/nb2/fromcheck.FuncRangeInLawBodyPropagatesTriedFailure tape h1:pOImDEdpx7IsUMFNQbctNMA656EToS8PYiCWbQ/ypuE= 1,8000000000000000
+property compiler/nb2/fromcheck.GenericProviderBindsItsOperationsAtItsInstance tape h1:KFMiPayI38EYl6pEKs9gZMERpju0XvPmGBYB2mljFpU= -
 property compiler/nb2/fromcheck.ImportedMachineInitialValueLowersAndRuns tape h1:BlCzkMNGPToTaBCs9XNN4X5uaIa7WF6p0s6o5JEza3w= -
 property compiler/nb2/fromcheck.NestedPartialCatchHandlesRemainingFailures tape h1:HiDzLGuKLc/vE1Lm3ejkdsbhU2zMh4VB/5MzlXlcy6Q= -
 property compiler/nb2/fromcheck.TaskAlarmCancelsAndFiresAfterSettled tape h1:VW77dYsFHjJahSRN7+6jnbKPvMQTh88n9mwcBLKD/ek= -
@@ -46,6 +47,7 @@ property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence
 property compiler/objfmt.PrebuiltArm64RuntimeLinks tape h1:2Dh2PsdkJc86+wJdIfzWz+W1iBIbJ9o4IHlKXcq2Qq8= -
 property compiler/syntax.SkipStartsOnlyBeforeALiteral tape h1:754QjGkO248RgCvf1Z6FDkXqyZ2PCgo5QxUvn2Mhl/s= 1,2
 property compiler/syntax.TryWrapsItsOperand tape h1:vL6cYGIbOTik0Awd3rxvJ1ZVT4jfezLvd5TcjKK1ry0= -
+property compiler/task.RunInCopyCopiesAsCpAndGitAnswers tape h1:2yZuADfRP06yaep+SmB1tt2RRHqL/PbrwOjWiP3oNoM= 0,1
 property main.A64FormsMatchArchitecturalWords tape h1:US11ASb9tF7Wv3rczk1vc8u7RgvFw0RSVoiqJzhCa+Q= -
 property main.A64FormsMatchArchitecturalWords tape h1:1WOYIU0a4hOjZvqyHm961Kj/1Y29a4QlqngmYWEs8Uc= -
 property main.AliasesHaveTheirUnderlyings tape h1:9W1cZHZxHcUKvgXkOVnprY5+uPFxViH/pfLBOD9UxO4= -

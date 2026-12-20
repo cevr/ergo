@@ -789,8 +789,9 @@ func countSource(seed uint64) string {
 	return fmt.Sprintf("type Counter {\n\tAdd(n int),\n\tRead() int,\n\tlaw Joins(a int, b int) { Add(a); Add(b) } == { Add(a + b) },\n}\n\nlet Base = %d\n\nfunc Zero() int { 0 }\n", seed%10)
 }
 
-// TestStdLedgerFresh: the embedded std ledger is the one a fresh run
-// writes (go run ./scripts/stdlaws); std has no other evidence path.
+// TestStdLedgerFresh: the embedded std ledger and the declaration-only
+// digest record beside it are the ones a fresh run writes
+// (go run ./scripts/stdlaws); std has no other evidence path.
 //
 // It builds Go because a ledger verdict is the output of the law check
 // build: a law the symbolic run cannot prove is tested by running the
@@ -804,11 +805,88 @@ func TestStdLedgerFresh(t *testing.T) {
 	compilerIdentity = func() (string, error) { return "test", nil }
 	defer func() { compilerIdentity = saved }()
 	root := t.TempDir()
-	fresh, err := FreshStdLedger(BuildRequest{Cache: build.Cache{Root: root}, Toolchain: build.HostToolchain()}, hostguard.Entries(toolchain.Version))
+	fresh, decl, err := FreshStdLedger(BuildRequest{Cache: build.Cache{Root: root}, Toolchain: build.HostToolchain()}, hostguard.Entries(toolchain.Version))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if fresh != stdlib.Ledger() {
 		t.Fatalf("std/ergo.laws is not a fresh run's: run go run ./scripts/stdlaws\nfresh:\n%s\nfile:\n%s", fresh, stdlib.Ledger())
+	}
+	record, err := os.ReadFile(filepath.Join("..", "..", "compiler", "stage0front", "testdata", "lawdecl.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decl != string(record) {
+		t.Fatalf("compiler/stage0front/testdata/lawdecl.txt is not a fresh run's: run go run ./scripts/stdlaws\nfresh:\n%s\nfile:\n%s", decl, record)
+	}
+}
+
+// TestLawDeclRecordIsTheLedgerWithoutItsKeys: the declaration-only digest
+// record beside std/ergo.laws (compiler/stage0front/testdata/lawdecl.txt)
+// has one row per law line of std/ergo.laws, with the same keys in the
+// same order; a row whose ledger line names no foreign key (no with
+// field) equals that line's h1, and a row whose line names one differs
+// from it, because the record's digest is Go's lawDigest or
+// funcLawDigest with nil keys (the closed tag and the instance kept) and
+// the ledger's mixes its foreign keys in. It is a Go test because it
+// compares the Go writer's record with the ledger it writes together;
+// the Ergo law over the record is the next unit's
+// (LawDeclDigestEqualsTheRecord).
+func TestLawDeclRecordIsTheLedgerWithoutItsKeys(t *testing.T) {
+	if testing.Short() {
+		t.Skip("full tier: builds std's law checks")
+	}
+	saved := compilerIdentity
+	compilerIdentity = func() (string, error) { return "test", nil }
+	defer func() { compilerIdentity = saved }()
+	root := t.TempDir()
+	_, record, err := FreshStdLedger(BuildRequest{Cache: build.Cache{Root: root}, Toolchain: build.HostToolchain()}, hostguard.Entries(toolchain.Version))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recordRows []string
+	for _, line := range strings.Split(record, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		recordRows = append(recordRows, line)
+	}
+	var ledgerLines []string
+	for _, line := range strings.Split(stdlib.Ledger(), "\n") {
+		if strings.HasPrefix(line, "law ") {
+			ledgerLines = append(ledgerLines, line)
+		}
+	}
+	if len(recordRows) != len(ledgerLines) {
+		t.Fatalf("lawdecl.txt has %d rows, std/ergo.laws has %d law lines", len(recordRows), len(ledgerLines))
+	}
+	for i, line := range ledgerLines {
+		entries, err := lower.ParseLedger(line)
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("std/ergo.laws line %d: %v (%d entries)", i+1, err, len(entries))
+		}
+		var e lower.LedgerEntry
+		for _, x := range entries {
+			e = x
+		}
+		row := recordRows[i]
+		sp := strings.LastIndex(row, " ")
+		if sp < 0 {
+			t.Fatalf("lawdecl.txt row %d has no digest: %q", i+1, row)
+		}
+		key, digest := row[:sp], row[sp+1:]
+		if want := "law " + e.Key(); key != want {
+			t.Fatalf("lawdecl.txt row %d names %q, std/ergo.laws names %q", i+1, key, want)
+		}
+		if !strings.HasPrefix(digest, "h1:") {
+			t.Fatalf("lawdecl.txt row %d digest %q is no h1", i+1, digest)
+		}
+		if e.With == "" {
+			if digest != e.Digest {
+				t.Fatalf("lawdecl.txt row %d (%s) has %s, want the ledger's %s where it names no foreign key", i+1, key, digest, e.Digest)
+			}
+		} else if digest == e.Digest {
+			t.Fatalf("lawdecl.txt row %d (%s) has %s, the ledger's h1 with foreign keys %s; want the declaration-only digest", i+1, key, digest, e.With)
+		}
 	}
 }

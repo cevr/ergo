@@ -282,6 +282,16 @@
       "to": "if im.Qual == \"\" && !slices.Contains(depPaths, im.Qual) {",
       "rule": "A provider of an operation type another package declares (std's or a dependency's) binds that type's member laws, named law PKG.Type.Law for Provider; discovery that binds only the package's own operation types drops them, and ergo test passes a package whose provider such a law refutes.",
       "killers": ["compiler/testexec:law:ImportedOperationTypeLawsRunOverALocalProvider"]
+    },
+    {
+      "name": "testexec-providerless-law-left-undecided",
+      "origin": "wf10 ERGO-TEST-NB2-TIER-GIVES-A-VERDICT-FOR-EVERY-LAW-IT-IS-HANDED r1",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackage",
+      "from": "if pless.Get(w) != option.None {",
+      "to": "if false {",
+      "rule": "A member law of an operation type no provider or context of the package binds is no obligation (types.md, Laws 10): the evaluator prints the Go route's line for it, counts it as nothing and never leaves it undecided; left undecided, the whole package is refused and the second tier is asked for a law no tier can run.",
+      "killers": ["compiler/testexec:law:ProviderlessMemberLawIsALineNotAnObligation"]
     }
   ]
 }

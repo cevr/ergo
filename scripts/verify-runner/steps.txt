@@ -4,8 +4,10 @@
 # NAME has no spaces; TIMEOUT is seconds; MEMORY is the step's systemd MemoryMax; COMMAND runs
 # under sh -c from the checkout's root, with SCRATCH (a scratch folder for this hash), HASH and BASE
 # (the last verified main, empty when none was) set. coverage.sh beside this file audits the list.
-# The runner calls no Go itself: the Ergo route is ergo task gate (every workspace member's check,
-# fmt, lint and test, only what a diff since BASE reaches), the mutant ledgers of the files that
+# The runner calls no Go itself: the Ergo route is ergo task gate (the root ergo.work's task gate:
+# the gate's steps that are not go test, each one command step with scripts/gate's argv; no
+# member's check, fmt, lint or test runs on the Ergo route yet: GATE-PASSES-WITH-NO-GO-ON-PATH
+# brings them), the mutant ledgers of the files that
 # diff touched (ergo verify mutants --check-touched) and the nb2 agreement runs; the Go oracle runs
 # where it lives, in the full gate (scripts/gate.sh --full: the Go packages, residue, the sizes
 # receipt, internal/selfhostcheck's agreement tests) and bin/ergo's build (scripts/build-ergo.sh).

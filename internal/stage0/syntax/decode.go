@@ -105,7 +105,10 @@ func ParseFiles(srcs []string) (files []*File, errs []error) {
 // and kAlwaysStmt (66) and kSometimesStmt (67) are added.
 // 10: a function type ends its fixed row with TypeParams (word 8) so its
 // variable items hold FactClauses, and kFactClause (68) is added.
-const ColumnsVersion = 10
+// 11: a law's fixed row ends with six words for its clauses (needs, over,
+// table, source, pin, the pin's closing brace; 16 in all) and its items
+// are its pin cases.
+const ColumnsVersion = 11
 
 // PreviousColumnsVersion is the layout before ColumnsVersion, which this
 // decoder still reads: the linked parser writes it until scripts/linked
@@ -113,7 +116,7 @@ const ColumnsVersion = 10
 // bootstrapped in two stages (go run ./scripts/linked -bootstrap): stage 1
 // regenerates with the linked parser one layout behind, stage 2 with the
 // parser stage 1 wrote.
-const PreviousColumnsVersion = 9
+const PreviousColumnsVersion = 10
 
 // LayoutError is a parse whose rows have a layout this decoder cannot
 // read: the linked parser is more than one layout behind or ahead.
@@ -404,13 +407,33 @@ func (d *rowDecoder) node(r uint32) Node {
 		x.Body = opt[*BlockStmt](d, d.fixed(r, 4, 3))
 		return x
 	case kLawDecl:
-		w, s := 10, 1
+		// Layout 11 ends the row with the clauses' six words (needs, over,
+		// table, source, pin, the pin's closing brace) and holds the pin
+		// cases as its items; layout 10 has none of them.
+		w, s := 16, 1
+		if d.layout == PreviousColumnsVersion {
+			w = 10
+		}
 		l := &LawDecl{Doc: d.doc(d.fixed(r, w, 0)), Law: d.pos(t), Name: one[*Ident](d, d.fixed(r, w, 1)), Params: opt[*FieldList](d, d.fixed(r, w, 2+s)), Body: opt[*BlockStmt](d, d.fixed(r, w, 3+s)), Reach: opt[*LawReach](d, d.fixed(r, w, 4+s))}
 		l.TypeParams = opt[*FieldList](d, d.fixed(r, w, 2))
-		if w == 10 {
-			if q := d.fixed(r, w, 9); q != 0 {
-				l.QuantPos = d.pos(q - 1)
-				l.Quant = d.text(q - 1)
+		if q := d.fixed(r, w, 9); q != 0 {
+			l.QuantPos = d.pos(q - 1)
+			l.Quant = d.text(q - 1)
+		}
+		if w == 16 {
+			// The Go route carries the clauses' positions only: its checker
+			// refuses each (S108), so no Go-built runner sees a clause.
+			if n := d.fixed(r, w, 10); n != 0 {
+				l.NeedsPos = d.pos(d.tok(n - 1))
+			}
+			if o := d.fixed(r, w, 11); o != 0 {
+				l.OverPos = d.pos(o - 1)
+			}
+			if pn := d.fixed(r, w, 14); pn != 0 {
+				l.PinPos = d.pos(pn - 1)
+			}
+			if rb := d.fixed(r, w, 15); rb != 0 {
+				l.PinEnd = d.pos(rb-1) + 1
 			}
 		}
 		switch d.fixed(r, w, 5+s) {
@@ -548,25 +571,15 @@ func (d *rowDecoder) node(r uint32) Node {
 		return x
 	case kFuncType:
 		w := 9
-		if d.layout == PreviousColumnsVersion {
-			w = 8
-		}
 		x := &FuncType{EntryPos: d.zpos(d.fixed(r, w, 1)), Func: d.opos(d.fixed(r, w, 2)), Params: one[*FieldList](d, d.fixed(r, w, 3)), Results: opt[*FieldList](d, d.fixed(r, w, 4)), Needs: opt[*NeedsClause](d, d.fixed(r, w, 5))}
 		x.Entry = d.fixed(r, w, 1) != 0
 		x.Defects = d.fixed(r, w, 7) != 0
 		x.DefectsPos = d.zpos(d.fixed(r, w, 7))
-		if d.layout == PreviousColumnsVersion {
-			if d.items(r, w) == 1 {
-				// An operation's own type parameters (GENERIC-OP).
-				x.TypeParams = one[*FieldList](d, d.item(r, 0))
-			}
-		} else {
-			x.TypeParams = opt[*FieldList](d, d.fixed(r, w, 8))
-			if n := d.items(r, w); n > 0 {
-				x.Facts = make([]*FactClause, n)
-				for i := 0; i < n; i++ {
-					x.Facts[i] = one[*FactClause](d, d.item(r, i))
-				}
+		x.TypeParams = opt[*FieldList](d, d.fixed(r, w, 8))
+		if n := d.items(r, w); n > 0 {
+			x.Facts = make([]*FactClause, n)
+			for i := 0; i < n; i++ {
+				x.Facts[i] = one[*FactClause](d, d.item(r, i))
 			}
 		}
 		return x

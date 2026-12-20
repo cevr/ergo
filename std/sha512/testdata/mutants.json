@@ -24,6 +24,18 @@
       "killers": [
         "std/sha512:law:SumAgreesWithGo"
       ]
+    },
+    {
+      "name": "sha512-recorded-block-bound",
+      "origin": "STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1",
+      "file": "std/sha512/native.ergo",
+      "decl": "sum512",
+      "from": "\tfor at < m.Len() {",
+      "to": "\tfor at < (if m.Len() < 256 { m.Len() } else { 256 }) {",
+      "rule": "SHA-512 sums every padded 128-byte block; the six inline vectors fit in at most two blocks, while a message over 256 padded bytes needs the third block the recorded lengths catch",
+      "killers": [
+        "std/sha512:law:AgreesWithRecordedGo"
+      ]
     }
   ]
 }
