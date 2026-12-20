@@ -27,7 +27,7 @@ func Routes() []Route {
 	for r in config.Value.Routes {
 		let up = match r.Upstream {
 		case Some as s:
-			Named{Name: s.Value}
+			Named{s.Value}
 		case None:
 			Dropped
 		}
@@ -56,7 +56,7 @@ func RetryOf(items []config.ConfigRetryItem) Retry {
 			times = n.Value
 		}
 	}
-	if word == "fixed" && times > 0 { Fixed{Times: times} } else { Never }
+	if word == "fixed" && times > 0 { Fixed{times} } else { Never }
 }
 
 // RetryReadsTheWordAndTheCount: "fixed" with a positive count is Fixed,
@@ -64,7 +64,7 @@ func RetryOf(items []config.ConfigRetryItem) Retry {
 law RetryReadsTheWordAndTheCount(n int) {
 	let word = config.ConfigRetryItemText{Value: "fixed"}
 	let count = config.ConfigRetryItemInt{Value: n}
-	let want = if n > 0 { Fixed{Times: n} } else { Never }
+	let want = if n > 0 { Fixed{n} } else { Never }
 	RetryOf([]config.ConfigRetryItem{word, count}) == want && RetryOf([]config.ConfigRetryItem{count, word}) == want
 }
 
