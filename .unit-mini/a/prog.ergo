@@ -1,0 +1,17 @@
+type E { N int }
+
+func f(v int) int fails E {
+	if v > 3 {
+		return E{v}
+	}
+	v
+}
+
+func g(v int) int fails E { try f(v) }
+
+func Main(argc int) int {
+	g(argc + 5) catch {
+	case E as e:
+		e.N
+	}
+}

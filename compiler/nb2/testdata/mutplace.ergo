@@ -100,13 +100,27 @@ func again(b mut []int) { *b = (*b).Append((*b)[0]) }
 
 func addTry(b mut []int, v int) fails Grew { *b = (*b).Append(try pickGrow(v)) }
 
-// selfupd is the whole-place self-update shapes at argc.
+type Grid { xs []int, n int }
+
+func tick(g mut Grid) int {
+	g.n = g.n + 1
+	g.n
+}
+
+func grow(g mut Grid) { g.xs = g.xs.Append(tick(g)) }
+
+// selfupd is the whole-place self-update shapes at argc, then a field
+// self-update through a mut parameter whose operand writes another
+// field of the same record (kept).
 func selfupd(argc int) string {
 	let mut ys = []int{argc + 1}
 	again(&ys)
 	addTry(&ys, 2) catch { case Grew: }
 	addTry(&ys, 7) catch { case Grew as g: ys = ys.Append(g.N * 10) }
-	"\(ys.Len()) \(ys[0]) \(ys[1]) \(ys[2]) \(ys[3])"
+	let mut g = Grid{xs: []int{}, n: argc + 1}
+	grow(&g)
+	grow(&g)
+	"\(ys.Len()) \(ys[0]) \(ys[1]) \(ys[2]) \(ys[3]) \(g.n) \(g.xs[0]) \(g.xs[1])"
 }
 
 func Main(argc int) string {
