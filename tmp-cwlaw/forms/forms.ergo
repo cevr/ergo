@@ -1,0 +1,61 @@
+type Meter {
+	Get() int,
+}
+
+type Clock {
+	Now() int,
+	law NowStable() { Clock.Now() == Clock.Now() },
+	law UsesMeter() { Meter.Get() == 1 },
+	law CallsTick() { tick() == 2 },
+	law CallsMeterFn() { meter() == 1 },
+}
+
+type Good {} implements Meter
+
+func Get(_ Good) int { 1 }
+
+type Tick {} implements Clock
+
+func Now(_ Tick) int { 2 }
+
+func tick() int needs Clock { Clock.Now() }
+
+func meter() int needs Meter { Meter.Get() }
+
+func call(f func() bool needs Meter) bool { true }
+
+func holds(f func() bool needs Meter) bool { with context { Meter: Good } { f() } }
+
+func maker() func() bool needs Meter { func() bool needs Meter { Meter.Get() == 1 } }
+
+type Box { f func() bool needs Meter }
+
+func boxed() Box { Box{func() bool needs Meter { Meter.Get() == 1 }} }
+
+law Direct() { Meter.Get() == 1 }
+
+law Charged() { meter() == 1 }
+
+law Unbound() { call(func() bool needs Meter { Meter.Get() == 1 }) }
+
+law Returned() { holds(maker()) }
+
+law Argument() { holds(func() bool needs Meter { Meter.Get() == 1 }) }
+
+law Field() { holds(boxed().f) }
+
+law InWith() {
+	let f = maker()
+	with context { Meter: Good } { f() }
+}
+
+law LitBad() { holds(func() bool needs Meter { Clock.Now() == 2 }) }
+
+func mk() Good needs Clock { Good{} }
+
+law LocalCtx() {
+	let c = context { Meter: mk() }
+	with c { Meter.Get() == 1 }
+}
+
+law WithOp() { with context { Meter: Good } { Meter.Get() == 1 } }
