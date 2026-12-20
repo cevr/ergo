@@ -1,0 +1,11 @@
+type Named {
+	Name() string,
+}
+
+func same[T comparable](a T, b T) bool { a == b }
+
+type D[A, P Named] {
+	Get() int,
+
+	law L[Q](x Self, a P, b P, q Q) { same(a, b) },
+}

@@ -1,0 +1,5 @@
+type Codec[T] {
+	Encode(v T) string,
+
+	law RoundTrips(v T) { Encode(v) == Encode(v) },
+}

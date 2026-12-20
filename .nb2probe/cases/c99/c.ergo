@@ -1,0 +1,5 @@
+type D {
+	Get() int,
+
+	law L(a int) { a == "x" },
+}
