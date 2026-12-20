@@ -5,6 +5,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // packageLetsRows is the rows' diagnostics of each package-level let's
 // initializer (the Go checker's checkPkgVar, rows.go): it runs once, at
@@ -106,3 +107,16 @@ func packageLetsValue(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32, nam
 	out
 }
 
+
+// PackageLetRowsAreEmpty: a package let's initializer has empty rows, so
+// a failure nothing handles is S105 and a capability is S102 there, named
+// for the initializer; a catch handles the one and a with of a package
+// context provides the other (packageLetsRows).
+test PackageLetRowsAreEmpty {
+	let head = "type E {}\nfunc f(n int) int fails E { n }\ntype Clock { Now() int }\ntype Fixed {} implements Clock\nfunc Now(_ Fixed) int { 7 }\nlet Real = context { Clock: Fixed }\n"
+	let failing = head + "let x = f(1)\n"
+	assert rowsLines(failing) == []string{"\(strings.Index(failing, "f(1)\n")) S105 the failure {E} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"}
+	let charging = head + "let y = Clock.Now()\n"
+	assert rowsLines(charging) == []string{"\(strings.Index(charging, "Clock.Now()\n")) S102 this call requires Clock, which is not in the capability row of the initializer of y and no with provides it"}
+	assert rowsLines(head + "let x = f(1) catch { case E: 0 }\nlet y = with Real { Clock.Now() }\n").Len() == 0
+}
