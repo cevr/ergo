@@ -1,6 +1,7 @@
 import compiler/check/bind
 import compiler/check/load
 import compiler/check/types
+import compiler/nativeabi/externs
 import compiler/syntax
 import dense
 import option
@@ -15,14 +16,28 @@ type ExternBody { Package string, Function string }
 
 // CompileProgramRows compiles loadProg as CompileProgram does, and runs a
 // call of an extern the evaluator has no native for by the Ergo function
-// its native.externs row names: rows maps an extern's PATH.NAME to that
-// row's package and function (the three-field rows of nativert.ParseRows,
-// the table the native route lowers the same calls by). An extern with a
+// its native.externs row names: the rows loadProg holds
+// (load.FillExternRows, the rows of the table the native route lowers the
+// same calls by), and over them rows, a table a law passes by hand (an
+// extern's PATH.NAME to its row's package and function). An extern with a
 // native keeps it; one whose row is missing or whose function does not
 // resolve stays the refusal naming it.
 func CompileProgramRows(loadProg load.Program, rows Map[string, ExternBody]) (Program, []EvalError) {
 	let (prog, errs, _) = compileProgramTracked(loadProg, rows)
 	(prog, errs)
+}
+
+// externrowsOf is the rows a compile of lp runs externs by: lp's own,
+// each replaced by the row passed names for the same extern.
+func externrowsOf(lp load.Program, passed Map[string, ExternBody]) Map[string, ExternBody] {
+	let mut out = Map[string, ExternBody]{}
+	for k, b in lp.ExternRows {
+		out[k] = ExternBody{Package: b.Package, Function: b.Function}
+	}
+	for k, b in passed {
+		out[k] = b
+	}
+	out
 }
 
 // externrowsTarget is the PATH.NAME a Go-bound extern names (ext, the
@@ -163,6 +178,27 @@ law ExternRunsARowsBodyInAnotherPackage(a int16) {
 	let src = "extern go example.com/x.Dbl func dbl(a int) int\n\ntest Dbl {\n\tassert dbl(\(a)) == \(int(a)*2 + 1)\n}\n"
 	let rows = Map[string, ExternBody]{"example.com/x.Dbl": ExternBody{Package: "main", Function: "twice"}}
 	externrowsAllOk(externrowsVerdicts("func twice(a int) int { a*2 + 1 }\n", src, rows), 1)
+}
+
+// A program holding a table's rows (load.FillExternRows) runs an extern
+// with no native by its row's body under CompileProgram, which is passed
+// no table: the table's c, t and acquire rows reach no extern, and the
+// package with a member rewrite law (which memberlawProgram checks again
+// and rebuilds the program around) keeps the rows.
+// Mutant: eval-compileprogram-empty-row-table.
+// Mutant: eval-memberlaw-program-drops-extern-rows.
+law ARowOnlyExternRunsUnderEveryCompile(a int16) {
+	let src = memberlawLawSrc + "\nextern go example.com/x.Dbl func dbl(a int) int\n\nfunc dblBody(a int) int { a*2 + 1 }\n\ntest Dbl {\n\tassert dbl(\(a)) == \(int(a)*2 + 1)\n}\n"
+	let unit = load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}
+	let table = "# rows\nexample.com/x.Dbl\tmain\tdblBody\nexample.com/x.G\tc\tergo_g\tint\tint\nexample.com/x.T\tt\tcell\nexample.com/x.H\tmain\thBody\tacquire ergo_close\n"
+	let lp = load.FillExternRows(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1), table) catch {
+	case externs.Malformed:
+		return false
+	}
+	let (prog0, errs) = CompileProgram(lp)
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	errs.Len() == 0 && slices.Any(vs, func(v LawVerdict) bool { strings.HasPrefix(v.VerdictLine, "ok ") && strings.Contains(v.VerdictLine, "Dbl") }) && !slices.Any(vs, func(v LawVerdict) bool { strings.Contains(v.VerdictLine, "Dbl") && !strings.HasPrefix(v.VerdictLine, "ok ") })
 }
 
 // An extern no row serves stays the refusal naming it, word for word: no

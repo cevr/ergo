@@ -204,7 +204,7 @@ func formatFoldOutcomeJSON(f eval.FoldOutcome) string {
 
 func evalLoadedUnits(units []load.Unit, std string, budget eval.Budget, entryName string, stats bool, lawsMode bool, licenceMode bool, foldName string, seed uint64, source string) string needs fs.Files {
 	let outside = if std != "" { load.Outside(units, std) } else { []types.Iface{} }
-	let lp = load.LoadAll(units, outside, 1)
+	let lp = load.FillStdExternRows(load.LoadAll(units, outside, 1), std)
 	let (progVal, errs) = eval.CompileProgram(lp)
 	let mut prog = progVal
 	let mut b = strings.NewBuilder()

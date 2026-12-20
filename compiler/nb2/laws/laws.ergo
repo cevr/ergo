@@ -1118,7 +1118,7 @@ func trimProgram(loaded Loaded, rootPath string) load.Program {
 			units = units.Append(if i < p.Units.Len() { p.Units[i] } else { i })
 		}
 	}
-	load.Program{Loaded: deps, Units: units, Assets: []load.EmbeddedAsset{}}
+	load.Program{Loaded: deps, Units: units, Assets: []load.EmbeddedAsset{}, ExternRows: Map[string, load.ExternBody]{}}
 }
 
 // lawBase is the refusal skeleton of cand's result: interp refused, and the
