@@ -525,6 +525,8 @@ github.com/cevr/ergo/runtime/v1.AllocsPerRun	c	ergo_std_allocs_per_run	int,func(
 github.com/cevr/ergo/runtime/v1.ActorNoTimer	actor	noTimerBody
 github.com/cevr/ergo/runtime/v1.ActorHoldPin	actor	pinBody
 github.com/cevr/ergo/runtime/v1.ActorHoldDepth	actor	holdDepthBody
+github.com/cevr/ergo/runtime/v1.ActorKeep	actor	keepBody
+github.com/cevr/ergo/runtime/v1.ActorHeld	actor	gatedBody
 github.com/cevr/ergo/runtime/v1.HookAt	testing	atBody
 github.com/cevr/ergo/runtime/v1.HookPoint	testing	pointBody
 github.com/cevr/ergo/runtime/v1.RecordCaseEvidence	testing	recordBody
