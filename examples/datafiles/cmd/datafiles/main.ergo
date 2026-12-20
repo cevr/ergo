@@ -1,13 +1,20 @@
-// datafiles prints the relay's settings, which data/config.json holds
-// and the check typed (std datafile):
+// datafiles prints the relay's settings and the deploy's plan, which the
+// files of data/ hold and the check typed (std datafile), one file of
+// each format the module maps:
 //
 //	datafiles
-//	datafiles check < FILE.json
+//	datafiles check FORMAT < FILE
 //
-// With check it maps standard input as the check maps a .json file and
-// prints "ok", or each Error at its line and column with status 1.
+// With check it maps standard input as the check maps a file of FORMAT
+// (json, toml, yaml, csv, tsv, txt, md or env) and prints "ok", or each
+// Error at its line and byte column with status 1. This binary binds the
+// environment the .env file's names are read from (os.Process).
 
 import ../../data/config.json
+import ../../data/secrets.env
+import datafiles/deploy
+import datafiles/fleet
+import datafiles/notes
 import datafiles/relay
 import content
 import datafile
@@ -48,32 +55,133 @@ func Show() needs io.Console {
 	io.Console.Println("notes: \(config.Value.Notes.Len())")
 }
 
-// Check maps text as the check maps a .json file named stdin.json.
-func Check(text string) fails os.Exit needs io.Console {
-	let input = content.ContentInput{Target: "stdin", Origin: content.FileAsset{Path: "stdin.json", Package: "stdin"}, MediaKind: "json", Bytes: text.Bytes(), Companions: []content.CompanionAsset{}}
-	let mapped = datafile.JSON(input)
+// Plan prints the deploy's plan: the service, its secrets' names (never
+// their values), the steps, the stages, the hosts and the release notes.
+func Plan() fails os.Exit needs io.Console | os.Process {
+	let (name, image, ports) = deploy.Service()
+	io.Console.Println("service: \(name) \(image) in \(deploy.Region()) ports \(strings.Join(ports, ", "))")
+	let env = secrets.Load() catch {
+	case secrets.Missing as m:
+		return os.Exit{Code: 1, Message: "datafiles: the environment does not set \(strings.Join(m.Names, ", "))"}
+	}
+	io.Console.Println("registry: \(env.DEPLOYREGISTRY)")
+	io.Console.Println("secrets: \(strings.Join(secrets.Names, ", ")) set (\(env.DEPLOYTOKEN.Len()) bytes of token)")
+	let steps = deploy.Steps()
+	for s in steps {
+		let line = match s {
+		case deploy.Named as n:
+			n.Name
+		case deploy.Command as c:
+			"run \"\(c.Run)\" for at most \(c.TimeoutS) s"
+		}
+		io.Console.Println("step: \(line)")
+	}
+	io.Console.Println("budget: \(deploy.Budget(steps)) s")
+	for st in deploy.Stages() {
+		let canary = match st.Canary {
+		case Some as c:
+			" canary \(c.Value)%"
+		case None:
+			""
+		}
+		io.Console.Println("stage \(st.Name): \(st.Replicas) replicas\(canary)")
+	}
+	for p in fleet.Placements() {
+		io.Console.Println("host \(p.Host): \(p.Zone) weight \(p.Weight) owned by \(p.Team) (\(fleet.Pager(p.Zone)))")
+	}
+	io.Console.Println("release: \(notes.Headline()): \(notes.BodyTitle())")
+	for h in notes.Highlights() {
+		io.Console.Println("- \(h)")
+	}
+	for line in notes.Motd() {
+		io.Console.Println("motd: \(line)")
+	}
+}
+
+// Mapper is the std datafile mapper the module maps a file of format
+// with, and whether there is one.
+func Mapper(format string) (func(content.ContentInput) content.MappedErgo, bool) {
+	match format {
+	case "json":
+		(datafile.JSON, true)
+	case "toml":
+		(datafile.TOML, true)
+	case "yaml":
+		(datafile.YAML, true)
+	case "csv":
+		(datafile.CSV, true)
+	case "tsv":
+		(datafile.TSV, true)
+	case "txt":
+		(datafile.TXT, true)
+	case "md":
+		(datafile.Markdown, true)
+	case "env":
+		(datafile.Env, true)
+	case _:
+		(datafile.JSON, false)
+	}
+}
+
+// Place is the line and byte column, both from 1, of offset at in bs.
+func Place(bs []byte, at int) (int, int) {
+	let mut line = 1
+	let mut start = 0
+	let mut i = 0
+	for i < at && i < bs.Len() {
+		if bs[i] == byte('\n') {
+			line = line + 1
+			start = i + 1
+		}
+		i = i + 1
+	}
+	(line, at - start + 1)
+}
+
+// PlaceCountsLinesAndBytes: an offset after k newlines is on line k+1, at
+// the byte column after the last newline.
+law PlaceCountsLinesAndBytes(k uint8, col uint8) {
+	let lines = int(k) % 8
+	let cols = int(col) % 8
+	let text = strings.Repeat("ab\n", lines) + strings.Repeat("x", cols)
+	Place(text.Bytes(), text.Len()) == (lines + 1, cols + 1)
+}
+
+// Check maps text as the check maps a file of format named stdin.FORMAT.
+func Check(format string, text string) fails os.Exit needs io.Console {
+	let (mapper, known) = Mapper(format)
+	if !known {
+		return os.Exit{Code: 2, Message: "datafiles: no mapper for \"\(format)\""}
+	}
+	let file = "stdin.\(format)"
+	let input = content.ContentInput{Target: "stdin", Origin: content.FileAsset{Path: file, Package: "stdin"}, MediaKind: format, Bytes: text.Bytes(), Companions: []content.CompanionAsset{}}
+	let mapped = mapper(input)
 	if mapped.Diags.Len() == 0 {
 		io.Console.Println("ok")
 		return
 	}
 	for d in mapped.Diags {
-		io.Console.Println("stdin.json: \(d.Message)")
+		let (line, col) = Place(input.Bytes, int(d.Span.Start))
+		io.Console.Println("\(file):\(line):\(col): \(d.Code): \(d.Message)")
 	}
 	return os.Exit{Code: 1, Message: "datafiles: \(mapped.Diags.Len()) error(s)"}
 }
 
 func main() fails os.Exit needs io.Console | os.Ambient {
-	let args = os.NewHost().Args()
-	if args.Len() == 0 {
-		Show()
-		return
+	with context { os.Process: os.NewHost() } {
+		let args = os.Process.Args()
+		if args.Len() == 0 {
+			Show()
+			try Plan()
+			return
+		}
+		if args.Len() != 2 || args[0] != "check" {
+			return os.Exit{Code: 2, Message: "usage: datafiles [check FORMAT < FILE]"}
+		}
+		let text = io.NewStdin().ReadAll() catch {
+		case io.ReadFailed as r:
+			return os.Exit{Code: 1, Message: "datafiles: \(r.Reason)"}
+		}
+		try Check(args[1], text)
 	}
-	if args.Len() != 1 || args[0] != "check" {
-		return os.Exit{Code: 2, Message: "usage: datafiles [check < FILE.json]"}
-	}
-	let text = io.NewStdin().ReadAll() catch {
-	case io.ReadFailed as r:
-		return os.Exit{Code: 1, Message: "datafiles: \(r.Reason)"}
-	}
-	try Check(text)
 }

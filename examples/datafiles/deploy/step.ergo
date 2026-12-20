@@ -1,0 +1,71 @@
+// Package deploy is the deploy's plan, read at check time from three data
+// files (std datafile): the service (data/service.toml), the steps of the
+// pipeline (data/pipeline.yaml) and the stages a deploy rolls through
+// (data/stages.yaml, a file of three YAML documents).
+
+import ../data/pipeline.yaml
+
+// Step is one step of the pipeline: a named step the tooling knows, or a
+// command run with a timeout in seconds.
+type Step = Named{Name string} | Command{Run string, TimeoutS int}
+
+// StepOf is the step an element of the pipeline's list spells. The list
+// holds words and mappings, so the mapper typed each element as the union
+// of the two, and the match is over both of its variants.
+func StepOf(item pipeline.PipelineStepsItem) Step {
+	match item {
+	case pipeline.PipelineStepsItemText as t:
+		Named{t.Value}
+	case pipeline.PipelineStepsItemObject as o:
+		Command{Run: o.Run, TimeoutS: o.Timeout}
+	}
+}
+
+// StepOfKeepsWhatTheFileSays: a word is the step of that name, a mapping
+// the command with its run and timeout.
+law StepOfKeepsWhatTheFileSays(name string, run string, timeout int) {
+	StepOf(pipeline.PipelineStepsItemText{Value: name}) == Named{name} && StepOf(pipeline.PipelineStepsItemObject{Run: run, Timeout: timeout}) == Command{Run: run, TimeoutS: timeout}
+}
+
+// Steps is the pipeline's steps, in file order.
+func Steps() []Step {
+	let mut out = []Step{}
+	for item in pipeline.Value.Steps {
+		out = out.Append(StepOf(item))
+	}
+	out
+}
+
+// Budget is the seconds the steps with a timeout may take together.
+func Budget(steps []Step) int {
+	let mut total = 0
+	for s in steps {
+		match s {
+		case Named:
+		case Command as c:
+			total = total + c.TimeoutS
+		}
+	}
+	total
+}
+
+// BudgetAddsUp: the budget of two lists of steps one after the other is
+// the sum of their budgets, and a named step adds nothing.
+law BudgetAddsUp(names []string, a []int, b []int) {
+	let xs = stepLawSteps(names, a)
+	let ys = stepLawSteps([]string{}, b)
+	Budget(xs.Concat(ys)) == Budget(xs)+Budget(ys) && Budget(stepLawSteps(names, []int{})) == 0
+}
+
+// stepLawSteps is a named step per word of names and a command per
+// timeout of timeouts, mod 1000 seconds.
+func stepLawSteps(names []string, timeouts []int) []Step {
+	let mut out = []Step{}
+	for n in names {
+		out = out.Append(Named{n})
+	}
+	for t in timeouts {
+		out = out.Append(Command{Run: "run", TimeoutS: t % 1000})
+	}
+	out
+}

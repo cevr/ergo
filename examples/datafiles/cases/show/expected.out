@@ -9,3 +9,23 @@ route /api: api weight 1.5 timeout 2500 ms
 route /health: dropped weight 1 timeout none
 retry: fixed 3 times
 notes: 0
+service: relay registry.example/relay:1.4.2 in eu-west ports http:8080, metrics:9100
+registry: registry.example
+secrets: DEPLOY_REGISTRY, DEPLOY_TOKEN set (12 bytes of token)
+step: build
+step: test
+step: run "migrate --to latest" for at most 120 s
+step: push
+step: run "smoke /health" for at most 30 s
+budget: 150 s
+stage dev: 1 replicas
+stage staging: 2 replicas
+stage prod: 3 replicas canary 10%
+host edge-1: eu-west-1a weight 3 owned by net (+31 20 555 0101)
+host edge-2: eu-west-1b weight 3 owned by net (+31 20 555 0101)
+host edge-3, spare: eu-west-1c weight 1 owned by platform (+31 20 555 0199)
+release: 1.4.2 (2026-12-20): relay 1.4.2
+- routes reload without a restart
+- retry reads its word and its count
+motd: Deploys freeze on Fridays after 15:00.
+motd: Ask #platform before you skip the canary.

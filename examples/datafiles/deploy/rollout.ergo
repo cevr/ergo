@@ -1,0 +1,52 @@
+import ../data/service.toml
+import ../data/stages.yaml
+
+// Stage is one stage a deploy rolls through: its name, how many replicas
+// it runs, and the share of traffic its canary takes, when it has one.
+type Stage { Name string, Replicas int, Canary Option[int] }
+
+// Service is the service's name, image reference and ports, name:port.
+func Service() (string, string, []string) {
+	let s = service.Value
+	let mut ports = []string{}
+	for p in s.Ports {
+		ports = ports.Append("\(p.Name):\(p.Port)")
+	}
+	(s.Name, "\(s.Image.Repo):\(s.Image.Tag)", ports)
+}
+
+// Region is where the service runs.
+func Region() string { service.Value.Region }
+
+// Stages is the stages of data/stages.yaml, one per document in file
+// order, each run at no more replicas than the service declares.
+func Stages() []Stage {
+	let mut out = []Stage{}
+	for s in stages.Value {
+		out = out.Append(Stage{Name: s.Stage, Replicas: Capped(s.Replicas, service.Value.Replicas), Canary: s.Canary})
+	}
+	out
+}
+
+// Capped is want replicas, at least 1 and at most most.
+func Capped(want int, most int) int {
+	if want > most {
+		return most
+	}
+	if want < 1 { 1 } else { want }
+}
+
+// CappedStaysInRange: for a positive bound, the capped count is between
+// 1 and the bound, and a count already in range is kept.
+law CappedStaysInRange(want int, most int) {
+	let m = if most < 1 { 1 } else { most }
+	let c = Capped(want, m)
+	c >= 1 && c <= m && (want < 1 || want > m || c == want)
+}
+
+// StagesKeepTheDocuments: every document of the file is a stage, in its
+// order, and only the last one has a canary.
+test StagesKeepTheDocuments {
+	let s = Stages()
+	assert s.Len() == stages.Value.Len() && s[0].Name == "dev" && s[0].Canary == None && s[2].Canary == Some{Value: 10}
+}

@@ -1,0 +1,17 @@
+// Package notes is what a deploy shows its operator: the message of the
+// day (data/motd.txt) and the release's notes (data/release.md, YAML
+// frontmatter and a Markdown body).
+
+import ../data/motd.txt
+import strings
+
+// Motd is the message of the day, one line per element, blank lines out.
+func Motd() []string {
+	let mut out = []string{}
+	for line in strings.Split(motd.Value, "\n") {
+		if strings.TrimSpace(line) != "" {
+			out = out.Append(line)
+		}
+	}
+	out
+}
