@@ -741,14 +741,8 @@ func discoverSkipsBelowStart(store PkgStore, dir string, start string) bool {
 	if !store.HasWork {
 		return false
 	}
-	let relStart = filepath.Rel(store.Root, start) catch {
-	case filepath.NotRelative:
-		return false
-	}
-	let relDir = filepath.Rel(store.Root, dir) catch {
-	case filepath.NotRelative:
-		return false
-	}
+	let relStart = filepath.Rel(store.Root, start) catch { case filepath.NotRelative: return false }
+	let relDir = filepath.Rel(store.Root, dir) catch { case filepath.NotRelative: return false }
 	if relDir == "." || strings.HasPrefix(relDir, "..") || strings.HasPrefix(relStart, "..") {
 		return false
 	}
