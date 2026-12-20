@@ -230,6 +230,15 @@ let OpCtxPop = uint8(88)
 // arguments C).
 let OpCtxCall = uint8(89)
 
+// OpOwn registers local slot A as owned by its frame (release.ergo).
+let OpOwn = uint8(90)
+
+// OpDisown marks the newest owned entry of local slot A handed off.
+let OpDisown = uint8(91)
+
+// OpRelease releases the newest owned entry of local slot A, if still owned.
+let OpRelease = uint8(92)
+
 // FnKindFunc marks an ordinary function or method.
 let FnKindFunc = uint8(1)
 
@@ -432,6 +441,9 @@ type Program {
 	// by "package:PNode" (embedded.ergo).
 	Embeds  []load.EmbeddedAsset,
 	EmbedAt Map[string, uint32],
+	// Releases is the ownership flow's release record and the compile's
+	// open blocks (release.ergo).
+	Releases releaseTable,
 }
 
 // NewProgram constructs an empty compiled bytecode program container.
@@ -485,6 +497,7 @@ func NewProgram() Program {
 		EqLawSides:         Map[uint32, RunSpan]{},
 		Embeds:             []load.EmbeddedAsset{},
 		EmbedAt:            Map[string, uint32]{},
+		Releases:           releaseNewTable(),
 	}
 }
 

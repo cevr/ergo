@@ -49,20 +49,24 @@ func CompileStmtList(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
 	let n = syntax.Len(list)
+	releaseOpen(prog, fb, syntax.Root(tr))
 	if n == 0 {
 		if wantsVal {
 			EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, syntax.Root(tr))
 		}
+		releaseClose(prog, fb, syntax.Root(tr))
 		return
 	}
 	for i in 0..n {
 		let st = syntax.Item(tr, list, i)
+		releaseDisown(prog, ctx, fb, st)
 		if i == n-1 && wantsVal {
 			CompileTailStmtNode(prog, ctx, fb, st, wantType)
 		} else {
 			CompileStmtNode(prog, ctx, fb, st)
 		}
 	}
+	releaseClose(prog, fb, syntax.Item(tr, list, n-1))
 }
 
 // CompileBlockStmtNode compiles a BlockStmt, optionally preserving its final value.
@@ -315,6 +319,7 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			EmitOp(prog, OpZero, uint8(0), varT, uint32(0), uint32(0), fb.File, nmNode)
 		}
 		EmitOp(prog, OpStoreLocal, uint8(0), slot, uint32(0), uint32(0), fb.File, declNode)
+		releaseOwnLet(prog, ctx, fb, nmNode, slot)
 		return
 	}
 	let mut elemTs = []uint32{}
@@ -990,6 +995,7 @@ func compileBranchStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 	}
 	let lpIdx = fb.Loops.Len() - 1
 	let lp = fb.Loops[lpIdx]
+	releaseBranch(prog, fb, id)
 	if lp.IsSeq {
 		let keep = if tk == syntax.Break { uint32(0) } else { uint32(1) }
 		EmitOp(prog, OpBool, uint8(0), keep, uint32(0), uint32(0), fb.File, id)

@@ -3,6 +3,7 @@ import compiler/check/bind
 import compiler/check/load
 import compiler/check/types
 import compiler/syntax
+import option
 
 // NatQueueNew implements queue.New.
 let NatQueueNew = uint32(366)
@@ -40,6 +41,28 @@ func nativesQueueFail(prog mut Program, vm mut VM, recv Val, args []Val, errName
 	vm.Ctl = CtlFail
 }
 
+// nativesQueueRefuse ends a rejected admission (Push or Offer) with the
+// typed failure errName: the value it took is released first, in the
+// call's step (runtime.md, Queues 7 and 11; release.ergo).
+func nativesQueueRefuse(prog mut Program, vm mut VM, recv Val, args []Val, errName string, file uint32, node uint32) {
+	if args.Len() > 0 {
+		match releaseQueueElem(*prog, recv.Type) {
+		case option.Some{Value: e}:
+			if releaseHolds(*prog, e, 0) {
+				releaseValue(prog, vm, args[0], e, file, node, 0)
+				if vm.Ctl != CtlNone {
+					nativesQueueRelease(prog, recv, args[1:args.Len()])
+					return
+				}
+				nativesQueueFail(prog, vm, recv, args[1:args.Len()], errName)
+				return
+			}
+		case option.None:
+		}
+	}
+	nativesQueueFail(prog, vm, recv, args, errName)
+}
+
 // nativesQueueNew runs queue.New and queue.NewOpen: an open, empty queue
 // holding up to arg 0 values, of type Queue[T] or OpenQueue[T] for T the
 // call's type argument. A negative capacity is a defect.
@@ -57,6 +80,10 @@ func nativesQueueNew(prog mut Program, vm mut VM, id uint32, targs []uint32, arg
 		findPkgTypeByName(prog, "queue", "Queue", []uint32{elemT})
 	} else {
 		findPkgTypeByName(prog, "queue", "OpenQueue", []uint32{elemT})
+	}
+	if ty != TypeVoid && prog.Types.InstArgs.Get(ty) == option.None {
+		// The element type a release reads (release.ergo releaseQueueElem).
+		prog.Types.InstArgs[ty] = []uint32{elemT}
 	}
 	let idx = uint32(vm.Queues.Len())
 	vm.Queues = vm.Queues.Append(nativesQueueCell{Cap: int(capN), Closed: false, Buf: []Val{}})
@@ -102,7 +129,7 @@ func nativesQueueMethod(prog mut Program, vm mut VM, recv Val, methodName string
 	}
 	if methodName == "Push" {
 		if !open && q.Closed {
-			nativesQueueFail(prog, vm, recv, args, "Closed")
+			nativesQueueRefuse(prog, vm, recv, args, "Closed", file, node)
 			return
 		}
 		if q.Buf.Len() >= q.Cap {
@@ -156,11 +183,11 @@ func nativesQueueMethod(prog mut Program, vm mut VM, recv Val, methodName string
 	}
 	if methodName == "Offer" {
 		if !open && q.Closed {
-			nativesQueueFail(prog, vm, recv, args, "Closed")
+			nativesQueueRefuse(prog, vm, recv, args, "Closed", file, node)
 			return
 		}
 		if q.Buf.Len() >= q.Cap {
-			nativesQueueFail(prog, vm, recv, args, "Full")
+			nativesQueueRefuse(prog, vm, recv, args, "Full", file, node)
 			return
 		}
 		let mut nq = q
@@ -198,7 +225,7 @@ func nativesQueueMethod(prog mut Program, vm mut VM, recv Val, methodName string
 			return
 		}
 		if !open && q.Closed {
-			nativesQueueFail(prog, vm, recv, args, "Closed")
+			nativesQueueRefuse(prog, vm, recv, args, "Closed", file, node)
 			return
 		}
 		let mut nq = q

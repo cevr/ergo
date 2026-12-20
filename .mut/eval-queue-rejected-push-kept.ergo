@@ -1,0 +1,577 @@
+import bits
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import option
+
+// NatQueueNew implements queue.New.
+let NatQueueNew = uint32(366)
+
+// NatQueueNewOpen implements queue.NewOpen.
+let NatQueueNewOpen = uint32(367)
+
+// nativesQueueCell is one queue handle's state in VM.Queues: its capacity,
+// whether admission ended, and its untaken values oldest first.
+type nativesQueueCell {
+	Cap    int,
+	Closed bool,
+	Buf    []Val,
+}
+
+// nativesQueueRelease drops the receiver and args of one queue method call.
+func nativesQueueRelease(prog mut Program, recv Val, args []Val) {
+	ReleaseVal(&prog.Arena, recv)
+	for a in args {
+		ReleaseVal(&prog.Arena, a)
+	}
+}
+
+// nativesQueueAbort ends a queue operation as a defect naming msg.
+func nativesQueueAbort(prog mut Program, vm mut VM, recv Val, args []Val, msg string, file uint32, node uint32) {
+	nativesQueueRelease(prog, recv, args)
+	setVMFault(vm, CtlDefect, msg, file, node)
+}
+
+// nativesQueueFail ends a queue operation with the typed failure errName
+// of package queue: Closed or Full.
+func nativesQueueFail(prog mut Program, vm mut VM, recv Val, args []Val, errName string) {
+	nativesQueueRelease(prog, recv, args)
+	vm.ErrVal = makeStdErr(prog, "queue", errName, []string{}, []uint32{}, []Val{})
+	vm.Ctl = CtlFail
+}
+
+// nativesQueueRefuse ends a rejected admission (Push or Offer) with the
+// typed failure errName: the value it took is released first, in the
+// call's step (runtime.md, Queues 7 and 11; release.ergo).
+func nativesQueueRefuse(prog mut Program, vm mut VM, recv Val, args []Val, errName string, file uint32, node uint32) {
+	if args.Len() > 0 {
+		match releaseQueueElem(*prog, recv.Type) {
+		case option.Some{Value: e}:
+			if releaseHolds(*prog, e, 0) {
+				let _ = e
+				if vm.Ctl != CtlNone {
+					nativesQueueRelease(prog, recv, args[1:args.Len()])
+					return
+				}
+				nativesQueueFail(prog, vm, recv, args[1:args.Len()], errName)
+				return
+			}
+		case option.None:
+		}
+	}
+	nativesQueueFail(prog, vm, recv, args, errName)
+}
+
+// nativesQueueNew runs queue.New and queue.NewOpen: an open, empty queue
+// holding up to arg 0 values, of type Queue[T] or OpenQueue[T] for T the
+// call's type argument. A negative capacity is a defect.
+func nativesQueueNew(prog mut Program, vm mut VM, id uint32, targs []uint32, args []Val, file uint32, node uint32) {
+	let capN = if args.Len() > 0 { Int64FromBits(args[0].Data) } else { int64(0) }
+	if capN < int64(0) {
+		for a in args {
+			ReleaseVal(&prog.Arena, a)
+		}
+		setVMFault(vm, CtlDefect, "panic: queue.New: negative capacity", file, node)
+		return
+	}
+	let elemT = if targs.Len() > 0 { targs[0] } else { TypeInt }
+	let ty = if id == NatQueueNew {
+		findPkgTypeByName(prog, "queue", "Queue", []uint32{elemT})
+	} else {
+		findPkgTypeByName(prog, "queue", "OpenQueue", []uint32{elemT})
+	}
+	if ty != TypeVoid && prog.Types.InstArgs.Get(ty) == option.None {
+		// The element type a release reads (release.ergo releaseQueueElem).
+		prog.Types.InstArgs[ty] = []uint32{elemT}
+	}
+	let idx = uint32(vm.Queues.Len())
+	vm.Queues = vm.Queues.Append(nativesQueueCell{Cap: int(capN), Closed: false, Buf: []Val{}})
+	for a in args {
+		ReleaseVal(&prog.Arena, a)
+	}
+	let tag = if id == NatQueueNew { TagQueue } else { TagQueueOpen }
+	pushVMVal(vm, Val{Tag: tag, Type: ty, Aux: idx, Data: uint64(0)})
+}
+
+// nativesQueueMethod runs a method of a queue.Queue or queue.OpenQueue
+// handle: Push, Pop, End, Poll, Offer, Slide, Cap and Len. The queue holds
+// at most its capacity untaken values; Push and Pop wait on a full or open
+// empty queue, which a single-task evaluator cannot wake, so each is a
+// defect; Slide evicts the oldest value when full; Offer fails Full when
+// full; End stops admission and keeps the values; Poll takes the oldest
+// when present. Values is not covered.
+func nativesQueueMethod(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, file uint32, node uint32) {
+	let open = recv.Tag == TagQueueOpen
+	let idx = int(recv.Aux)
+	if (recv.Tag != TagQueue && recv.Tag != TagQueueOpen) || idx < 0 || idx >= vm.Queues.Len() {
+		nativesQueueAbort(prog, vm, recv, args, "queue: invalid receiver", file, node)
+		return
+	}
+	let q = vm.Queues[idx]
+	if methodName == "Cap" {
+		nativesQueueRelease(prog, recv, args)
+		pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(q.Cap))))
+		return
+	}
+	if methodName == "Len" {
+		nativesQueueRelease(prog, recv, args)
+		pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(q.Buf.Len()))))
+		return
+	}
+	if methodName == "End" {
+		let mut nq = q
+		nq.Closed = true
+		vm.Queues[idx] = nq
+		nativesQueueRelease(prog, recv, args)
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	if methodName == "Push" {
+		if !open && q.Closed {
+			nativesQueueRefuse(prog, vm, recv, args, "Closed", file, node)
+			return
+		}
+		if q.Buf.Len() >= q.Cap {
+			nativesQueueAbort(prog, vm, recv, args, "fatal error: all goroutines are asleep - deadlock! (queue.Push on a full queue)", file, node)
+			return
+		}
+		let mut nq = q
+		let v = if args.Len() > 0 { args[0] } else { UnitVal() }
+		nq.Buf = nq.Buf.Append(v)
+		vm.Queues[idx] = nq
+		ReleaseVal(&prog.Arena, recv)
+		for i in 1..args.Len() {
+			ReleaseVal(&prog.Arena, args[i])
+		}
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	if methodName == "Pop" {
+		if q.Buf.Len() > 0 {
+			let v = q.Buf[0]
+			let mut nq = q
+			nq.Buf = q.Buf[1:q.Buf.Len()]
+			vm.Queues[idx] = nq
+			nativesQueueRelease(prog, recv, args)
+			pushVMVal(vm, v)
+			return
+		}
+		if !open && q.Closed {
+			nativesQueueFail(prog, vm, recv, args, "Closed")
+			return
+		}
+		nativesQueueAbort(prog, vm, recv, args, "fatal error: all goroutines are asleep - deadlock! (queue.Pop on an open empty queue)", file, node)
+		return
+	}
+	if methodName == "Poll" {
+		let mut nq = q
+		if q.Buf.Len() > 0 {
+			let v = q.Buf[0]
+			nq.Buf = q.Buf[1:q.Buf.Len()]
+			vm.Queues[idx] = nq
+			let opt = makeOptionSome(prog, v.Type, v)
+			ReleaseVal(&prog.Arena, v)
+			nativesQueueRelease(prog, recv, args)
+			pushVMVal(vm, opt)
+			return
+		}
+		let opt = makeOptionNone(prog)
+		nativesQueueRelease(prog, recv, args)
+		pushVMVal(vm, opt)
+		return
+	}
+	if methodName == "Offer" {
+		if !open && q.Closed {
+			nativesQueueRefuse(prog, vm, recv, args, "Closed", file, node)
+			return
+		}
+		if q.Buf.Len() >= q.Cap {
+			nativesQueueRefuse(prog, vm, recv, args, "Full", file, node)
+			return
+		}
+		let mut nq = q
+		let v = if args.Len() > 0 { args[0] } else { UnitVal() }
+		nq.Buf = nq.Buf.Append(v)
+		vm.Queues[idx] = nq
+		ReleaseVal(&prog.Arena, recv)
+		for i in 1..args.Len() {
+			ReleaseVal(&prog.Arena, args[i])
+		}
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	if methodName == "Values" {
+		let clIdx = uint32(prog.Arena.Closures.Len())
+		prog.Arena.Closures = prog.Arena.Closures.Append(ClosureObj{
+			FnIdx:        uint32(0),
+			CapStart:     uint32(0),
+			CapCount:     uint32(0),
+			TypeArgStart: uint32(0),
+			TypeArgCount: uint32(0),
+			BoundRecv:    uint32(idx),
+			HasRecv:      true,
+			NativeName:   "__queue_values",
+			IsNative:     true,
+			IsMethodVal:  false,
+		})
+		nativesQueueRelease(prog, recv, args)
+		pushVMVal(vm, Val{Tag: TagFunc, Type: TypeVoid, Aux: clIdx, Data: uint64(0)})
+		return
+	}
+	if methodName == "Slide" {
+		if q.Cap == 0 {
+			nativesQueueAbort(prog, vm, recv, args, "panic: queue.Slide: a queue of capacity 0 has no room to slide into", file, node)
+			return
+		}
+		if !open && q.Closed {
+			nativesQueueRefuse(prog, vm, recv, args, "Closed", file, node)
+			return
+		}
+		let mut nq = q
+		let v = if args.Len() > 0 { args[0] } else { UnitVal() }
+		let full = q.Buf.Len() >= q.Cap
+		if full {
+			let old = q.Buf[0]
+			nq.Buf = q.Buf[1:q.Buf.Len()].Append(v)
+			vm.Queues[idx] = nq
+			let opt = makeOptionSome(prog, old.Type, old)
+			ReleaseVal(&prog.Arena, old)
+			ReleaseVal(&prog.Arena, recv)
+			for i in 1..args.Len() {
+				ReleaseVal(&prog.Arena, args[i])
+			}
+			pushVMVal(vm, opt)
+			return
+		}
+		nq.Buf = q.Buf.Append(v)
+		vm.Queues[idx] = nq
+		let opt = makeOptionNone(prog)
+		ReleaseVal(&prog.Arena, recv)
+		for i in 1..args.Len() {
+			ReleaseVal(&prog.Arena, args[i])
+		}
+		pushVMVal(vm, opt)
+		return
+	}
+	nativesQueueAbort(prog, vm, recv, args, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// nativesQueueValuesCall runs the Seq a call of queue.Queue.Values gives:
+// it pops each value in turn, passes it to the yield function, stops when
+// yield returns false, and stops on a closed empty queue; an open empty
+// queue would wait, which a single-task evaluator cannot wake.
+func nativesQueueValuesCall(prog mut Program, vm mut VM, idx uint32, args []Val, file uint32, node uint32) {
+	let yield = if args.Len() > 0 { args[0] } else { UnitVal() }
+	for i in 1..args.Len() {
+		ReleaseVal(&prog.Arena, args[i])
+	}
+	if int(idx) >= vm.Queues.Len() {
+		ReleaseVal(&prog.Arena, yield)
+		setVMFault(vm, CtlDefect, "queue: invalid receiver", file, node)
+		return
+	}
+	for true {
+		let q = vm.Queues[int(idx)]
+		if q.Buf.Len() > 0 {
+			let v = q.Buf[0]
+			let mut nq = q
+			nq.Buf = q.Buf[1:q.Buf.Len()]
+			vm.Queues[int(idx)] = nq
+			let (res, ok) = invokeCallbackSync(prog, vm, yield, []Val{v}, file, node)
+			if !ok {
+				ReleaseVal(&prog.Arena, yield)
+				return
+			}
+			if res.Tag != TagBool || res.Data == uint64(0) {
+				ReleaseVal(&prog.Arena, yield)
+				pushVMVal(vm, UnitVal())
+				return
+			}
+		} else if q.Closed {
+			ReleaseVal(&prog.Arena, yield)
+			pushVMVal(vm, UnitVal())
+			return
+		} else {
+			ReleaseVal(&prog.Arena, yield)
+			setVMFault(vm, CtlDefect, "fatal error: all goroutines are asleep - deadlock! (queue.Values on an open empty queue)", file, node)
+			return
+		}
+	}
+}
+
+func nativesQueueTestClosure(prog mut Program, fnIdx uint32) Val {
+	let clIdx = uint32(prog.Arena.Closures.Len())
+	prog.Arena.Closures = prog.Arena.Closures.Append(ClosureObj{
+		FnIdx:        fnIdx,
+		CapStart:     uint32(0),
+		CapCount:     uint32(0),
+		TypeArgStart: uint32(0),
+		TypeArgCount: uint32(0),
+		BoundRecv:    uint32(0),
+		HasRecv:      false,
+		NativeName:   "",
+		IsNative:     false,
+		IsMethodVal:  false,
+	})
+	Val{Tag: TagFunc, Type: TypeVoid, Aux: clIdx, Data: uint64(0)}
+}
+
+// QueueExternsRunTheStdQueueLaws: the evaluator has natives for queue's
+// extern New, NewOpen, Queue's Push, Pop, End, Poll, Offer, Slide, Cap and
+// Len and OpenQueue's Push, Pop, Poll, Offer, Cap and Len, with the
+// semantics std/queue's laws state: at most capacity untaken values stay
+// in the order they entered, Slide evicts the oldest when full, End keeps
+// the values for Pop and fails a later Push with Closed, Offer fails Full
+// when the queue is full, and Poll takes the oldest when present. Values
+// yields the queued values in order until yield returns false or the
+// queue is closed and empty.
+// Mutant: eval-queue-slide-ignores-capacity.
+law QueueExternsRunTheStdQueueLaws(xs []int, c int) {
+	assert ResolveStdNativeID("queue", "New") == NatQueueNew
+	assert ResolveStdNativeID("std/queue", "NewOpen") == NatQueueNewOpen
+	assert ResolveStdNativeID("github.com/cevr/ergo/std/queue", "New") == NatQueueNew
+	let capacity = 1 + ((c%4)+4)%4
+	let mut prog = NewProgram()
+	let mut vm = NewVM(prog, DefaultBudget())
+	execNativeCall(&prog, &vm, NatQueueNew, []uint32{TypeInt}, []Val{MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(capacity)))}, uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let q = popVMVal(&vm)
+	let mut model = []int{}
+	for x in xs {
+		let xv = MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(x)))
+		if model.Len() < capacity {
+			execDynamicMethodCall(&prog, &vm, q, "Push", []Val{xv}, uint32(0), uint32(0), uint32(0))
+			if vm.Ctl != CtlNone {
+				return false
+			}
+			let _ = popVMVal(&vm)
+			model = model.Append(x)
+		} else {
+			execDynamicMethodCall(&prog, &vm, q, "Slide", []Val{xv}, uint32(0), uint32(0), uint32(0))
+			if vm.Ctl != CtlNone {
+				return false
+			}
+			let slid = popVMVal(&vm)
+			let old = model[0]
+			let evicted = slid.Tag == TagRecord && PackLen(prog.Arena, slid) == uint32(1) && ReadPackElem(prog.Arena, slid, uint32(0)).Tag == TagInt && ReadPackElem(prog.Arena, slid, uint32(0)).Data == bits.Unsigned64(int64(old))
+			if !evicted {
+				return false
+			}
+			model = model[1:model.Len()].Append(x)
+		}
+		execDynamicMethodCall(&prog, &vm, q, "Len", []Val{}, uint32(0), uint32(0), uint32(0))
+		if vm.Ctl != CtlNone {
+			return false
+		}
+		let lenV = popVMVal(&vm)
+		execDynamicMethodCall(&prog, &vm, q, "Cap", []Val{}, uint32(0), uint32(0), uint32(0))
+		if vm.Ctl != CtlNone {
+			return false
+		}
+		let capGot = popVMVal(&vm)
+		if lenV.Tag != TagInt || Int64FromBits(lenV.Data) != int64(model.Len()) || capGot.Tag != TagInt || Int64FromBits(capGot.Data) != int64(capacity) {
+			return false
+		}
+	}
+	execDynamicMethodCall(&prog, &vm, q, "End", []Val{}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let endVal = popVMVal(&vm)
+	if endVal.Tag != TagUnit {
+		return false
+	}
+	for want in model {
+		execDynamicMethodCall(&prog, &vm, q, "Pop", []Val{}, uint32(0), uint32(0), uint32(0))
+		if vm.Ctl != CtlNone {
+			return false
+		}
+		let got = popVMVal(&vm)
+		if got.Tag != TagInt || Int64FromBits(got.Data) != int64(want) {
+			return false
+		}
+	}
+	execDynamicMethodCall(&prog, &vm, q, "Poll", []Val{}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let polled = popVMVal(&vm)
+	if polled.Tag != TagRecord || PackLen(prog.Arena, polled) != uint32(0) {
+		return false
+	}
+	execDynamicMethodCall(&prog, &vm, q, "Pop", []Val{}, uint32(0), uint32(0), uint32(0))
+	let closedT = findPkgTypeByName(&prog, "queue", "Closed", []uint32{})
+	if vm.Ctl != CtlFail || vm.ErrVal.Tag != TagRecord || vm.ErrVal.Type != closedT {
+		return false
+	}
+	vm.Ctl = CtlNone
+	vm.ErrVal = UnitVal()
+	execDynamicMethodCall(&prog, &vm, q, "Push", []Val{MakeIntVal(prog.Types, TypeInt, uint64(99))}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlFail || vm.ErrVal.Tag != TagRecord || vm.ErrVal.Type != closedT {
+		return false
+	}
+	vm.Ctl = CtlNone
+	vm.ErrVal = UnitVal()
+	execDynamicMethodCall(&prog, &vm, q, "Offer", []Val{MakeIntVal(prog.Types, TypeInt, uint64(1))}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlFail || vm.ErrVal.Tag != TagRecord || vm.ErrVal.Type != closedT {
+		return false
+	}
+	vm.Ctl = CtlNone
+	vm.ErrVal = UnitVal()
+	execNativeCall(&prog, &vm, NatQueueNewOpen, []uint32{TypeInt}, []Val{MakeIntVal(prog.Types, TypeInt, uint64(2))}, uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let oq = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, oq, "Push", []Val{MakeIntVal(prog.Types, TypeInt, uint64(5))}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let _ = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, oq, "Push", []Val{MakeIntVal(prog.Types, TypeInt, uint64(6))}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let _ = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, oq, "Offer", []Val{MakeIntVal(prog.Types, TypeInt, uint64(7))}, uint32(0), uint32(0), uint32(0))
+	let fullT = findPkgTypeByName(&prog, "queue", "Full", []uint32{})
+	if vm.Ctl != CtlFail || vm.ErrVal.Tag != TagRecord || vm.ErrVal.Type != fullT {
+		return false
+	}
+	vm.Ctl = CtlNone
+	vm.ErrVal = UnitVal()
+	execDynamicMethodCall(&prog, &vm, oq, "Pop", []Val{}, uint32(0), uint32(0), uint32(0))
+	let p1 = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, oq, "Pop", []Val{}, uint32(0), uint32(0), uint32(0))
+	let p2 = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, oq, "Poll", []Val{}, uint32(0), uint32(0), uint32(0))
+	let oEmpty = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, oq, "Cap", []Val{}, uint32(0), uint32(0), uint32(0))
+	let oCap = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, oq, "Len", []Val{}, uint32(0), uint32(0), uint32(0))
+	let oLen = popVMVal(&vm)
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	Int64FromBits(p1.Data) == int64(5) && Int64FromBits(p2.Data) == int64(6) && oEmpty.Tag == TagRecord && PackLen(prog.Arena, oEmpty) == uint32(0) && Int64FromBits(oCap.Data) == int64(2) && Int64FromBits(oLen.Data) == int64(0)
+}
+
+// QueueExternsValuesYieldsInOrder: Values yields the queue's untaken values
+// oldest first, pops each before yielding it, stops when yield returns
+// false leaving later values in the queue, and drains a closed queue. Before
+// the fix Values was an unknown method.
+// Mutant: eval-queue-values-drops-first-or-order.
+law QueueExternsValuesYieldsInOrder() {
+	let src = "func keep(v int) bool { true }\n\nfunc stop(v int) bool { false }\n\ntest Ok {\n\tassert keep(1) && !stop(2)\n}\n"
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, errs) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	if errs.Len() != 0 {
+		return false
+	}
+	let mut prog = prog0
+	let mut keepIdx = uint32(0xffffffff)
+	let mut stopIdx = uint32(0xffffffff)
+	for i, fm in prog.Fns {
+		if fm.Name == "keep" { keepIdx = uint32(i) }
+		if fm.Name == "stop" { stopIdx = uint32(i) }
+	}
+	if keepIdx == uint32(0xffffffff) || stopIdx == uint32(0xffffffff) {
+		return false
+	}
+	let keepClosure = nativesQueueTestClosure(&prog, keepIdx)
+	let stopClosure = nativesQueueTestClosure(&prog, stopIdx)
+	let mut vm = NewVM(prog, DefaultBudget())
+	execNativeCall(&prog, &vm, NatQueueNew, []uint32{TypeInt}, []Val{MakeIntVal(prog.Types, TypeInt, uint64(4))}, uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let q = popVMVal(&vm)
+	for x in []int{1, 2, 3} {
+		execDynamicMethodCall(&prog, &vm, q, "Push", []Val{MakeIntVal(prog.Types, TypeInt, uint64(x))}, uint32(0), uint32(0), uint32(0))
+		if vm.Ctl != CtlNone {
+			return false
+		}
+		let _ = popVMVal(&vm)
+	}
+	execDynamicMethodCall(&prog, &vm, q, "End", []Val{}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let _ = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, q, "Values", []Val{}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let seq = popVMVal(&vm)
+	if seq.Tag != TagFunc {
+		return false
+	}
+	execCallVal(&prog, &vm, seq, []Val{stopClosure}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let _ = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, q, "Pop", []Val{}, uint32(0), uint32(0), uint32(0))
+	let second = popVMVal(&vm)
+	if vm.Ctl != CtlNone || second.Tag != TagInt || Int64FromBits(second.Data) != int64(2) {
+		return false
+	}
+	execDynamicMethodCall(&prog, &vm, q, "Pop", []Val{}, uint32(0), uint32(0), uint32(0))
+	let third = popVMVal(&vm)
+	if vm.Ctl != CtlNone || third.Tag != TagInt || Int64FromBits(third.Data) != int64(3) {
+		return false
+	}
+	execNativeCall(&prog, &vm, NatQueueNew, []uint32{TypeInt}, []Val{MakeIntVal(prog.Types, TypeInt, uint64(4))}, uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let q2 = popVMVal(&vm)
+	for x in []int{4, 5} {
+		execDynamicMethodCall(&prog, &vm, q2, "Push", []Val{MakeIntVal(prog.Types, TypeInt, uint64(x))}, uint32(0), uint32(0), uint32(0))
+		if vm.Ctl != CtlNone {
+			return false
+		}
+		let _ = popVMVal(&vm)
+	}
+	execDynamicMethodCall(&prog, &vm, q2, "End", []Val{}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let _ = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, q2, "Values", []Val{}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let seq2 = popVMVal(&vm)
+	execCallVal(&prog, &vm, seq2, []Val{keepClosure}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let _ = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, q2, "Len", []Val{}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let lenV = popVMVal(&vm)
+	lenV.Tag == TagInt && Int64FromBits(lenV.Data) == int64(0)
+}
+
+// GenericNativeFunctionValueCallsItsNative: a function value of a generic
+// native function (Len[int], or the queue.New[Never] latch makes) calls
+// its native when called, never an empty body that gives unit. Before the
+// fix queue.New[Never](0) returned unit and the latch's gate.End faulted
+// unknown method End.
+// Mutant: eval-native-function-value-calls-empty-body.
+law GenericNativeFunctionValueCallsItsNative() {
+	let src = "extern go example.Len func Len[T](xs []T) int\n\ntest Counts {\n\tlet f = Len[int]\n\tassert f([]int{1, 2}) == 2\n}\n"
+	verdictLinesOf(src) == []string{"ok Counts"}
+}
