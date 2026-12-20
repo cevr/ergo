@@ -13,6 +13,8 @@ let hostedMainC = embed.File[[]byte]("hosted_main.c")
 // thread-local (nativeabi.HostedLinuxSchedSlotSymbol), runs ergo_rt_init
 // and then the program's entry,
 // nativeabi.HostedEntrySymbol. Threads are pthreads (ergo_thread_start).
+// Its linux/amd64 objects, in this order, are PrebuiltLinuxAmd64Hosted()
+// (prebuilt.sh --target linux/amd64-hosted).
 func HostedLinux() []Source {
 	let mut out = []Source{}
 	for s in Freestanding() {
