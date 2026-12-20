@@ -1060,22 +1060,6 @@ func programInstantiateIn(tp mut TypePool, pkg uint32, name string, args []uint3
 			let vname = tp.Name[int(vt)]
 			if vname != "" {
 				let vpkg = tp.Pkg[int(vt)]
-				let baseVname, _ = strings.CutOrAll(vname, "[")
-				let vkey = LookupDeclKey(vpkg, baseVname, args)
-				let existingV = LookupTypeByKey(*tp, vkey)
-				if existingV != TypeVoid {
-					vs = vs.Append(existingV)
-					continue
-				}
-				if baseVname != vname {
-					let baseV = LookupTypeByKey(*tp, LookupDeclKey(vpkg, baseVname, []uint32{}))
-					if baseV != TypeVoid {
-						let instV = programInstantiateIn(tp, vpkg, baseVname, args, baseV)
-						tp.DeclToType[vkey] = instV
-						vs = vs.Append(instV)
-						continue
-					}
-				}
 				let vkey0 = LookupDeclKey(vpkg, vname, args)
 				let existingV0 = LookupTypeByKey(*tp, vkey0)
 				if existingV0 != TypeVoid {
@@ -1098,8 +1082,12 @@ func programInstantiateIn(tp mut TypePool, pkg uint32, name string, args []uint3
 // GenericUnionVariantSharesTheVariantInstance: instantiating a generic union
 // resolves a generic variant against the variant's own instantiation, so
 // Option[int]'s Some variant is the same type as Some[int], not a fresh copy
-// named after the uninstantiated parameter. Mutant:
-// eval-generic-union-variant-keeps-param-name.
+// named after the uninstantiated parameter; a variant that takes the
+// union's second parameter only (Right[B] in Pair[A, B]) is the instance at
+// that argument, Right[string] in Pair[int, string], not one at the union's
+// arguments in the union's order. Mutants:
+// eval-pattern-generic-composite-fresh-copy,
+// eval-union-variant-takes-the-unions-arguments.
 law GenericUnionVariantSharesTheVariantInstance() {
 	let mut p = NewProgram()
 	let t0 = InternParam(&p.Types, uint32(0))
@@ -1118,7 +1106,21 @@ law GenericUnionVariantSharesTheVariantInstance() {
 	p.Types.DeclToType[LookupDeclKey(pkg, "Opt", []uint32{TypeInt})] = uInt
 	let vu = UnwrapType(p.Types, uInt)
 	let variant = p.Types.FieldType[int(p.Types.Aux[int(vu)])]
-	variant == direct
+	let rightBase = AllocNamedType(&p.Types, KindRecord, pkg, "Right", uint32(0))
+	SetRecordFields(&p.Types, rightBase, []string{"V"}, []uint32{t0})
+	p.Types.DeclToType[LookupDeclKey(pkg, "Right", []uint32{})] = rightBase
+	let t1 = InternParam(&p.Types, uint32(1))
+	let rightT1 = instantiateNamedType(&p, pkg, "Right", []uint32{t1}, rightBase)
+	p.Types.DeclToType[LookupDeclKey(pkg, "Right", []uint32{t1})] = rightT1
+	let rightStr = instantiateNamedType(&p, pkg, "Right", []uint32{TypeString}, rightBase)
+	p.Types.DeclToType[LookupDeclKey(pkg, "Right", []uint32{TypeString})] = rightStr
+	let pairBase = AllocNamedType(&p.Types, KindUnion, pkg, "Pair", uint32(0))
+	SetUnionVariants(&p.Types, pairBase, []uint32{boxT0, rightT1})
+	p.Types.DeclToType[LookupDeclKey(pkg, "Pair", []uint32{})] = pairBase
+	let pairInt = instantiateNamedType(&p, pkg, "Pair", []uint32{TypeInt, TypeString}, pairBase)
+	let pu = UnwrapType(p.Types, pairInt)
+	let second = p.Types.FieldType[int(p.Types.Aux[int(pu)])+1]
+	variant == direct && second == rightStr
 }
 
 func registerPreludeOptionTypes(prog mut Program, ctx TypeImportCtx) {
