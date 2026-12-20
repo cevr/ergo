@@ -1,0 +1,36 @@
+import io
+
+type Box { v int, log string }
+
+func twice(body func()) {
+	body()
+	body()
+}
+
+func each(body func()) { body() }
+
+func plain(b mut Box, body func()) {
+	b.v = b.v + 1
+	body()
+	b.v = b.v * 2
+}
+
+func site(body func(), at CallSite) {
+	let _ = at
+	body()
+}
+
+func viaSite(b mut Box) {
+	site() {
+		b.v = b.v + 1
+	}
+	b.v = b.v * 2
+}
+
+func Main(argc int) string {
+	let mut x = Box{v: argc, log: ""}
+	viaSite(&x)
+	"\(x.v)"
+}
+
+func main() needs io.Console { io.Console.Println(Main(1)) }
