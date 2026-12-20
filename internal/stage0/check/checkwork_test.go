@@ -56,7 +56,11 @@ func TestCheckWorkGrowsWithImports(t *testing.T) {
 	files := int64(0)
 	for _, p := range closure {
 		srcs, _ := stdlib.Package(p)
-		files += int64(len(srcs))
+		for name := range srcs {
+			if !isTestFileName(name) {
+				files++
+			}
+		}
 	}
 	want := Work{StdFilesParsed: files, StdPackagesChecked: int64(len(closure))}
 	if got := imp.done(); got != want {
