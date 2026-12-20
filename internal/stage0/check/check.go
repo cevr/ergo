@@ -1353,6 +1353,10 @@ func (s *stdImporter) count(files, packages int64) {
 	s.mu.Unlock()
 }
 
+// IsTestFileName reports whether a std package file named name is a test
+// file: an import checks a package's build files and skips its test files.
+func IsTestFileName(name string) bool { return isTestFileName(name) }
+
 // load checks the std package at path.
 func (s *stdImporter) load(path string) (*Package, error) {
 	read := s.sources
