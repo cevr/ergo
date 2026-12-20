@@ -119,7 +119,7 @@ func countPackage(pkgPath string, prog load.Program, at int, std string) Counts 
 			if w.Targs.Len() == 0 {
 				claimed = claimed.Put(w.Fn, true)
 			}
-			let f = fromcheck.Func(&pb, w.Pkg, w.Fn, w.Targs) catch {
+			let f = fromcheck.LowerPending(&pb, w) catch {
 			case fromcheck.Refused as r:
 				io.Stderr.Eprint("nb2rccost: " + pkgPath + ": refused: " + r.Why + "\n")
 				continue

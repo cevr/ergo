@@ -1355,17 +1355,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	let entryFn = if mb.equation { try fromcheck.MemberEquationFunc(&pb, lawPkg, mb.lawFnIdx, lawTargs) } else { try fromcheck.Func(&pb, lawPkg, mb.lawFnIdx, lawTargs) }
 	fromcheck.BindSelf(&pb, -1, Map[string, fromcheck.OpImpl]{})
 
-	let mut lowered = Map[int, mir.Func]{}
-	for true {
-		let pend = fromcheck.DrainPending(&pb)
-		if pend.Len() == 0 {
-			break
-		}
-		for w in pend {
-			let cf = try fromcheck.Func(&pb, w.Pkg, w.Fn, w.Targs)
-			lowered = lowered.Put(w.At, cf)
-		}
-	}
+	let lowered = try fromcheck.LowerAllPending(&pb)
 	let snap = try fromcheck.SnapshotWithInits(&pb)
 	let mut funcs = snap.Funcs
 	for fi in 0..funcs.Len() {
@@ -1423,6 +1413,79 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	let entryIdx = funcs.Len()
 	funcs = funcs.Append(entryFn)
 	mir.Program{..snap, Funcs: funcs, Entry: entryIdx}
+}
+
+// MemberAndContextLawsVerifyALayoutSharedBody: a member law "for Box",
+// a context law "under onCounter", or both, whose operations reach,
+// through a function of an imported package, one generic constructor of a
+// third package at two layout-equal type arguments (a named type of that
+// package beside one of its own, two slices, two nested instances, two
+// defined types over int: one body shared by layout) hold on mir-interp:
+// the member-law and the context-law programs lower each queued slot with
+// its ByLayout (fromcheck.LowerAllPending), so mir.Verify reads the shared
+// body up to layout and no verdict is "ssa invalid".
+law MemberAndContextLawsVerifyALayoutSharedBody(s1 bool, s2 bool, member bool, under bool) {
+	let shape = (if s1 { 1 } else { 0 }) + (if s2 { 2 } else { 0 })
+	let runMember = member || !under
+	let runUnder = under || !member
+	let mem = fstest.NewMemory()
+	for dir in []string{"/ws/demo/c", "/ws/demo/q"} {
+		mem.MkdirAll(dir) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let (decls, a, b) = selflawsLayoutPair(shape)
+	let c = "type Count[K] { n uint32 }\n\ntype T { v int }\n\nfunc NewCount[K]() Count[K] { Count[K]{n: uint32(0)} }\n\nfunc Rows[K](k Count[K]) int { int(k.n) }\n"
+	let q = "import demo/demo/c\n\n" + decls + "func Sum() int {\n\tlet a = c.NewCount[" + a + "]()\n\tlet b = c.NewCount[" + b + "]()\n\tc.Rows(a) + c.Rows(b)\n}\n"
+	let mut src = "import demo/demo/q\n"
+	if runMember {
+		src = src + "\ntype Sized {\n\tSize() int,\n\n\tlaw SizeIsZero(x Self) { x.Size() == 0 },\n}\n\ntype Box { N int } implements Sized\n\nfunc Size(b Box) int { q.Sum() }\n"
+	}
+	if runUnder {
+		src = src + "\ntype Counter {\n\tBump() int,\n\n\tlaw IsZero(k int) { Bump() == 0 },\n}\n\ntype Tally { n int, f func() int } implements Counter\n\nfunc Bump(t Tally) int { q.Sum() + t.n }\n\nfunc zero() int { 0 }\n\nfunc open() Tally { Tally{n: 0, f: zero} }\n\nlet onCounter = context { Counter: open() }\n"
+	}
+	for f in []string{"/ws/ergo.mod", "/ws/demo/c/c.ergo", "/ws/demo/q/q.ergo", "/ws/demo/demo.ergo"} {
+		let text = if f == "/ws/ergo.mod" { "module demo\n" } else if f == "/ws/demo/c/c.ergo" { c } else if f == "/ws/demo/q/q.ergo" { q } else { src }
+		mem.WriteFile(f, text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo", "./demo/q", "./demo/c"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	let mut sized = !runMember
+	let mut counted = !runUnder
+	for r in sum.Results {
+		assert !strings.HasPrefix(r.InterpWhy, "ssa invalid")
+		if r.Label == "law Sized.SizeIsZero for Box" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			sized = true
+		}
+		if r.Label == "law Counter.IsZero under onCounter" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			counted = true
+		}
+	}
+	sized && counted
+}
+
+// selflawsLayoutPair is package q's declarations and the two layout-equal
+// type arguments of shape k, over package c's Count and T.
+func selflawsLayoutPair(k int) (string, string, string) {
+	if k == 0 {
+		return ("type L { v int }\n\n", "c.T", "L")
+	}
+	if k == 1 {
+		return ("type X { v int }\n\ntype Y { v int }\n\n", "[]X", "[]Y")
+	}
+	if k == 2 {
+		return ("type X { v int }\n\ntype Y { v int }\n\n", "c.Count[X]", "c.Count[Y]")
+	}
+	("type U int\n\ntype V int\n\n", "U", "V")
 }
 
 // selflawsCtorWhy is the Go route's reason a provider of type selfTy has
@@ -2293,16 +2356,7 @@ func selflawsContextProgram(trimmed load.Program, rows []nativert.Row, mb member
 	fromcheck.SetRows(&pb, rows)
 	let lawFn = try fromcheck.Func(&pb, lawPkg, mb.lawFnIdx, []int{})
 	let entryFn = try fromcheck.ContextLawFunc(&pb, runPkg, mb.underCtx, lawPkg, mb.lawFnIdx, lawFn.Fails)
-	let mut lowered = Map[int, mir.Func]{}
-	for true {
-		let pend = fromcheck.DrainPending(&pb)
-		if pend.Len() == 0 {
-			break
-		}
-		for w in pend {
-			lowered = lowered.Put(w.At, try fromcheck.Func(&pb, w.Pkg, w.Fn, w.Targs))
-		}
-	}
+	let lowered = try fromcheck.LowerAllPending(&pb)
 	let snap = try fromcheck.SnapshotWithInits(&pb)
 	let mut funcs = snap.Funcs
 	for fi in 0..funcs.Len() {
