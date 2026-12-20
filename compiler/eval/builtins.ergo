@@ -1092,7 +1092,7 @@ func InvokePureNativeWithEnv(prog mut Program, na mut NativeObjArena, inFold boo
 		return nativesRandNewStream(prog, na, args)
 	}
 	if id >= uint32(240) {
-		return InvokeRound2PureNative(prog, na, inFold, id, args)
+		return InvokeRound2PureNative(prog, na, inFold, id, targs, args)
 	}
 	InvokePureNative(prog, id, targs, args)
 }
