@@ -1,0 +1,350 @@
+../bin/ergo-self
+./nb2/laws: no diagnostics
+already formatted nb2/laws/ambient.ergo
+already formatted nb2/laws/asserts.ergo
+already formatted nb2/laws/casefolder.ergo
+already formatted nb2/laws/domain.ergo
+already formatted nb2/laws/fs_durable_bench_test.ergo
+already formatted nb2/laws/fs_durable_root_bench_test.ergo
+already formatted nb2/laws/genericlaws.ergo
+already formatted nb2/laws/genericlaws_test.ergo
+already formatted nb2/laws/laws.ergo
+already formatted nb2/laws/laws_test.ergo
+already formatted nb2/laws/leftout.ergo
+already formatted nb2/laws/load.ergo
+already formatted nb2/laws/load_assets_test.ergo
+already formatted nb2/laws/native.ergo
+already formatted nb2/laws/native_test.ergo
+already formatted nb2/laws/overlay_test.ergo
+already formatted nb2/laws/paramwhere.ergo
+already formatted nb2/laws/runner.ergo
+already formatted nb2/laws/selflaws.ergo
+already formatted nb2/laws/sometimes.ergo
+ok NativeDurableAllocAndSyscallFloor
+ok NativeFileHandleSequenceAllocatesNoMethodClosure
+ok NativeDurableMatchesOrBeatsGoFloor
+ok NativeRootWriteAllocatesNothingOnSuccess
+ok GenericTopLevelLawsLowerAndRun
+ok CapabilityMemberLawRunsPerProviderNatively
+ok ContextBoundGenericAndMemberLawsRun
+ok NativeRouteExecutesAndCatchesFalse
+ok NativeCaseUnlinksBinary
+ok NativeRouteRunsMemberLawOverSelf
+ok NativeRouteChecksSometimesSites
+ok NativeRCRunsAndCatchesLeak
+ok SlotProviderCloserRunsEveryCase
+ok ALawPastTheStepBudgetIsJudgedByItsNativeRun
+ok SometimesLoweringEmitsItsSiteAndCondition
+ok DurationOperandWritesTheGoLiteral
+ok law TestBodyHasItsAmbientFolder (100 cases, 2 extra case(s): digest changed)
+ok law FailingAssertReportsFailLine (proved: 1 case)
+ok law NativeAssertRunnerBindsAndRemovesCaseFolder (100 cases)
+ok law HarnessedTestDrawsAndShrinksFailure (100 cases, 1 extra case(s): digest changed)
+ok law UncaughtTryAndCustomHarnessFailureReportCleanly (100 cases)
+ok law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved (100 cases)
+ok law HandleInputsAreRefusedByName (proved: 1 case)
+ok law ShrinkInputShrinksHighUint64 (100 cases)
+ok law FiniteDomainEnumeratesExhaustively (proved: 1 case)
+ok law smallByteWhere (proved: all 16 cases)
+ok law SmallRefinedByteIsInBounds (proved: all 16 cases)
+ok law RefinedDomainDrawsOnlyInsideWhere (proved: 1 case)
+ok law FixedArrayDomainKeepsExactLength (proved: 1 case)
+ok law DrawnStringsReachPastAHundredBytes (100 cases)
+ok law AStepBudgetGivesAVerdictOrARefusalNeverADisagreement (proved: 1 case)
+ok law EveryDeclaredLawIsRunOrRefusedByName (100 cases)
+ok law ALawBindingItsOwnContextIsRun (100 cases)
+ok law ARefinementsLawIsListedAndJudged (100 cases)
+ok law WarmLawVerdictsAgreeWithFresh (proved: 1 case)
+ok law FalseLawReportsDisagreeWithInput (proved: 1 case)
+ok law RefinedParamExtractedFromCheckedType (proved: 1 case)
+ok law ByCauseAttributesLanesAndSplitsNativeOnly (proved: 1 case)
+ok law ReusedInterpMachineMatchesFreshAndKeepsGlobals (proved: 1 case)
+ok law LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence (100 cases, 2 extra case(s): digest changed)
+ok law FixtureWithStdRunsAmbientAssert (100 cases)
+ok law EveryDiscoveredLawHasOneLine (proved: 1 case)
+ok law TargetOfNamesTheLoadedPackage (100 cases)
+ok law ReadsAssetsWithoutImportingEmbed (100 cases)
+ok law LoadedProgramHoldsTargetAndImportedAssets (100 cases)
+ok law JudgeNodesSplitsLikeOneRun (100 cases)
+ok law WrapForNativeMatchesInterpAndVerifies (proved: 1 case)
+ok law ClassifyEmitRefusalReportsNoLink (proved: 1 case)
+ok law ParamWhereBoundsTopLevelAndMemberLaws (proved: 1 case)
+ok law UnsupportedParamWhereStaysRefused (proved: 1 case)
+ok law DurationAndRuneParamWhereLawsHold (100 cases)
+ok law ACaseGetsTheHostOnlyInATestFolder (100 cases)
+ok law ACaseOutsideATestFolderGetsNoHost (proved: 1 case)
+ok law NativeVerdictLevelsEqualTheLedgers (proved: all 16 cases)
+ok law FilteredJudgeRunsOnlyTheSelectedObligations (100 cases)
+ok law EquationalMemberLawHoldsAndRefutesBrokenProvider (proved: 1 case)
+ok law AConstructorIsTakenOnlyWhereACaseDrawsItsParameters (proved: 1 case)
+ok law ProviderIsGeneratedOnlyWhereItsPackageCouldBuildIt (proved: 1 case)
+ok law MemberLawRunsOnTypeClaimProvider (proved: 1 case)
+ok law MemberLawReadingPackageGlobalHolds (100 cases)
+ok law MemberLawRunsOnFunctionClaimProviders (proved: 1 case)
+ok law BareOpMemberLawRunsUnderEachProvider (proved: 1 case)
+ok law CapabilityMemberLawRunsPerProvider (proved: 1 case)
+ok law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider (proved: 1 case)
+ok law SometimesPassesWhenEverySiteHolds (proved: 1 case)
+ok law SometimesRefutesWhenSiteNeverHolds (proved: 1 case)
+ok law SometimesCollectsSitesInSourceOrder (proved: 1 case)
+ok law SometimesSiteIndexChoosesTheCollectedSite (proved: 1 case)
+ok law backend.TestRunner.ReportsEachCaseOnceWithItsOutcome for NativeRunner (proved: 1 case)
+ok law backend.TestRunner.JudgeReturnsOnlyTheCasesTheFilterSelects for NativeRunner (proved: 1 case)
+ok law bench.Meter.ReadsEverySeries under onBenchHost (100 cases)
+ok law fs.Files.LstatDirIsStatDir for casefolderDisk (100 cases)
+ok law fs.Files.LstatDirIsStatDir for stdBenchOverlay (100 cases)
+ok law fs.Files.LstatDirIsStatDir under onBenchHost (100 cases)
+ok law fs.Files.LstatDirIsStatDir under onUnlinkHost (100 cases)
+ok law fs.Files.LstatDirIsStatDir under overTwoMemories (100 cases)
+ok law fs.Files.ReadIsRepeatable for casefolderDisk (100 cases)
+ok law fs.Files.ReadIsRepeatable for stdBenchOverlay (100 cases)
+ok law fs.Files.ReadIsRepeatable under onBenchHost (100 cases)
+ok law fs.Files.ReadIsRepeatable under onUnlinkHost (100 cases)
+ok law fs.Files.ReadIsRepeatable under overTwoMemories (100 cases)
+ok law fs.Entries.EntryAgreesWithLstat for casefolderDisk (100 cases)
+ok law os.Process.GetenvIsStable for runnerProc (100 cases)
+ok law os.Process.EnvironAgreesWithGetenv for runnerProc (100 cases)
+ok law os.Process.GetwdIsStable for runnerProc (proved: 1 case)
+ok law os.Process.GetwdIsAbsolute for runnerProc (proved: 1 case)
+ok law os.Self.PidIsPositive for runnerProc (proved: 1 case)
+ok law os.Self.PidIsPositive under fsDurableRootBenchHost (proved: 1 case)
+ok law os.Self.PidIsPositive under onBenchHost (proved: 1 case)
+ok law os.Self.PidIsPositive under onNativeHost (proved: 1 case)
+ok law os.Self.PidIsPositive under onUnlinkHost (proved: 1 case)
+ok law os.Self.PidIsPositive under runnerBudgetHost (proved: 1 case)
+ok law os.Self.DirsAreAbsolute for runnerProc (proved: 1 case)
+ok law os.Self.DirsAreAbsolute under fsDurableRootBenchHost (proved: 1 case)
+ok law os.Self.DirsAreAbsolute under onBenchHost (proved: 1 case)
+ok law os.Self.DirsAreAbsolute under onNativeHost (proved: 1 case)
+ok law os.Self.DirsAreAbsolute under onUnlinkHost (proved: 1 case)
+ok law os.Self.DirsAreAbsolute under runnerBudgetHost (proved: 1 case)
+ok law exec.Runner.StartAgreesWithRun under fsDurableRootBenchHost (100 cases)
+ok law exec.Runner.StartAgreesWithRun under onBenchHost (100 cases)
+ok law exec.Runner.StartAgreesWithRun under onNativeHost (100 cases)
+ok law exec.Runner.StartAgreesWithRun under onUnlinkHost (100 cases)
+ok law exec.Runner.StartAgreesWithRun under runnerBudgetHost (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under fsDurableRootBenchHost (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under onBenchHost (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under onNativeHost (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under onUnlinkHost (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under runnerBudgetHost (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under fsDurableRootBenchHost (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under onBenchHost (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under onNativeHost (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under onUnlinkHost (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under runnerBudgetHost (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under fsDurableRootBenchHost (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under onBenchHost (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under onNativeHost (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under onUnlinkHost (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under runnerBudgetHost (100 cases)
+ok law exec.Runner.EnvIsExact under fsDurableRootBenchHost (100 cases)
+ok law exec.Runner.EnvIsExact under onBenchHost (100 cases)
+ok law exec.Runner.EnvIsExact under onNativeHost (100 cases)
+ok law exec.Runner.EnvIsExact under onUnlinkHost (100 cases)
+ok law exec.Runner.EnvIsExact under runnerBudgetHost (100 cases)
+ok law exec.Runner.LookupUsesChildPath under fsDurableRootBenchHost (proved: 1 case)
+ok law exec.Runner.LookupUsesChildPath under onBenchHost (proved: 1 case)
+ok law exec.Runner.LookupUsesChildPath under onNativeHost (proved: 1 case)
+ok law exec.Runner.LookupUsesChildPath under onUnlinkHost (proved: 1 case)
+ok law exec.Runner.LookupUsesChildPath under runnerBudgetHost (proved: 1 case)
+ok law exec.Runner.LostTransportIsFailed under fsDurableRootBenchHost (100 cases)
+ok law exec.Runner.LostTransportIsFailed under onBenchHost (100 cases)
+ok law exec.Runner.LostTransportIsFailed under onNativeHost (100 cases)
+ok law exec.Runner.LostTransportIsFailed under onUnlinkHost (100 cases)
+ok law exec.Runner.LostTransportIsFailed under runnerBudgetHost (100 cases)
+ok law fs.Writes.MkdirThenExists under fsDurableRootBenchHost (100 cases)
+ok law fs.Writes.MkdirThenExists under onBenchHost (100 cases)
+ok law fs.Writes.MkdirThenExists under onNativeHost (100 cases)
+ok law fs.Writes.MkdirThenExists under onUnlinkHost (100 cases)
+ok law fs.Writes.MkdirThenExists under runnerBudgetHost (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under fsDurableRootBenchHost (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under onBenchHost (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under onNativeHost (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under onUnlinkHost (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under runnerBudgetHost (100 cases)
+ok law fs.Writes.RemoveThenNotFound under fsDurableRootBenchHost (100 cases)
+ok law fs.Writes.RemoveThenNotFound under onBenchHost (100 cases)
+ok law fs.Writes.RemoveThenNotFound under onNativeHost (100 cases)
+ok law fs.Writes.RemoveThenNotFound under onUnlinkHost (100 cases)
+ok law fs.Writes.RemoveThenNotFound under runnerBudgetHost (100 cases)
+ok law fs.Writes.RenameMoves under fsDurableRootBenchHost (100 cases)
+ok law fs.Writes.RenameMoves under onBenchHost (100 cases)
+ok law fs.Writes.RenameMoves under onNativeHost (100 cases)
+ok law fs.Writes.RenameMoves under onUnlinkHost (100 cases)
+ok law fs.Writes.RenameMoves under runnerBudgetHost (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under fsDurableRootBenchHost (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under onBenchHost (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under onNativeHost (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under onUnlinkHost (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under runnerBudgetHost (100 cases)
+ok law fs.Writes.LostTransportIsFailed under fsDurableRootBenchHost (100 cases)
+ok law fs.Writes.LostTransportIsFailed under onBenchHost (100 cases)
+ok law fs.Writes.LostTransportIsFailed under onNativeHost (100 cases)
+ok law fs.Writes.LostTransportIsFailed under onUnlinkHost (100 cases)
+ok law fs.Writes.LostTransportIsFailed under runnerBudgetHost (100 cases)
+PASS (163 tests)
+ergo test: compiler/nb2/laws: 0 of 163 obligations proved and skipped, 163 run
+ergo test: compiler/nb2/laws: test NativeDurableAllocAndSyscallFloor: runs: --fresh
+ergo test: compiler/nb2/laws: test NativeFileHandleSequenceAllocatesNoMethodClosure: runs: --fresh
+ergo test: compiler/nb2/laws: test NativeDurableMatchesOrBeatsGoFloor: runs: --fresh
+ergo test: compiler/nb2/laws: test NativeRootWriteAllocatesNothingOnSuccess: runs: --fresh
+ergo test: compiler/nb2/laws: test GenericTopLevelLawsLowerAndRun: runs: --fresh
+ergo test: compiler/nb2/laws: test CapabilityMemberLawRunsPerProviderNatively: runs: --fresh
+ergo test: compiler/nb2/laws: test ContextBoundGenericAndMemberLawsRun: runs: --fresh
+ergo test: compiler/nb2/laws: test NativeRouteExecutesAndCatchesFalse: runs: --fresh
+ergo test: compiler/nb2/laws: test NativeCaseUnlinksBinary: runs: --fresh
+ergo test: compiler/nb2/laws: test NativeRouteRunsMemberLawOverSelf: runs: --fresh
+ergo test: compiler/nb2/laws: test NativeRouteChecksSometimesSites: runs: --fresh
+ergo test: compiler/nb2/laws: test NativeRCRunsAndCatchesLeak: runs: --fresh
+ergo test: compiler/nb2/laws: test SlotProviderCloserRunsEveryCase: runs: --fresh
+ergo test: compiler/nb2/laws: test ALawPastTheStepBudgetIsJudgedByItsNativeRun: runs: --fresh
+ergo test: compiler/nb2/laws: test SometimesLoweringEmitsItsSiteAndCondition: runs: --fresh
+ergo test: compiler/nb2/laws: test DurationOperandWritesTheGoLiteral: runs: --fresh
+ergo test: compiler/nb2/laws: law TestBodyHasItsAmbientFolder: runs: --fresh
+ergo test: compiler/nb2/laws: law FailingAssertReportsFailLine: runs: --fresh
+ergo test: compiler/nb2/laws: law NativeAssertRunnerBindsAndRemovesCaseFolder: runs: --fresh
+ergo test: compiler/nb2/laws: law HarnessedTestDrawsAndShrinksFailure: runs: --fresh
+ergo test: compiler/nb2/laws: law UncaughtTryAndCustomHarnessFailureReportCleanly: runs: --fresh
+ergo test: compiler/nb2/laws: law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved: runs: --fresh
+ergo test: compiler/nb2/laws: law HandleInputsAreRefusedByName: runs: --fresh
+ergo test: compiler/nb2/laws: law ShrinkInputShrinksHighUint64: runs: --fresh
+ergo test: compiler/nb2/laws: law FiniteDomainEnumeratesExhaustively: runs: --fresh
+ergo test: compiler/nb2/laws: law smallByteWhere: runs: --fresh
+ergo test: compiler/nb2/laws: law SmallRefinedByteIsInBounds: runs: --fresh
+ergo test: compiler/nb2/laws: law RefinedDomainDrawsOnlyInsideWhere: runs: --fresh
+ergo test: compiler/nb2/laws: law FixedArrayDomainKeepsExactLength: runs: --fresh
+ergo test: compiler/nb2/laws: law DrawnStringsReachPastAHundredBytes: runs: --fresh
+ergo test: compiler/nb2/laws: law AStepBudgetGivesAVerdictOrARefusalNeverADisagreement: runs: --fresh
+ergo test: compiler/nb2/laws: law EveryDeclaredLawIsRunOrRefusedByName: runs: --fresh
+ergo test: compiler/nb2/laws: law ALawBindingItsOwnContextIsRun: runs: --fresh
+ergo test: compiler/nb2/laws: law ARefinementsLawIsListedAndJudged: runs: --fresh
+ergo test: compiler/nb2/laws: law WarmLawVerdictsAgreeWithFresh: runs: --fresh
+ergo test: compiler/nb2/laws: law FalseLawReportsDisagreeWithInput: runs: --fresh
+ergo test: compiler/nb2/laws: law RefinedParamExtractedFromCheckedType: runs: --fresh
+ergo test: compiler/nb2/laws: law ByCauseAttributesLanesAndSplitsNativeOnly: runs: --fresh
+ergo test: compiler/nb2/laws: law ReusedInterpMachineMatchesFreshAndKeepsGlobals: runs: --fresh
+ergo test: compiler/nb2/laws: law LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence: runs: --fresh
+ergo test: compiler/nb2/laws: law FixtureWithStdRunsAmbientAssert: runs: --fresh
+ergo test: compiler/nb2/laws: law EveryDiscoveredLawHasOneLine: runs: --fresh
+ergo test: compiler/nb2/laws: law TargetOfNamesTheLoadedPackage: runs: --fresh
+ergo test: compiler/nb2/laws: law ReadsAssetsWithoutImportingEmbed: runs: --fresh
+ergo test: compiler/nb2/laws: law LoadedProgramHoldsTargetAndImportedAssets: runs: --fresh
+ergo test: compiler/nb2/laws: law JudgeNodesSplitsLikeOneRun: runs: --fresh
+ergo test: compiler/nb2/laws: law WrapForNativeMatchesInterpAndVerifies: runs: --fresh
+ergo test: compiler/nb2/laws: law ClassifyEmitRefusalReportsNoLink: runs: --fresh
+ergo test: compiler/nb2/laws: law ParamWhereBoundsTopLevelAndMemberLaws: runs: --fresh
+ergo test: compiler/nb2/laws: law UnsupportedParamWhereStaysRefused: runs: --fresh
+ergo test: compiler/nb2/laws: law DurationAndRuneParamWhereLawsHold: runs: --fresh
+ergo test: compiler/nb2/laws: law ACaseGetsTheHostOnlyInATestFolder: runs: --fresh
+ergo test: compiler/nb2/laws: law ACaseOutsideATestFolderGetsNoHost: runs: --fresh
+ergo test: compiler/nb2/laws: law NativeVerdictLevelsEqualTheLedgers: runs: --fresh
+ergo test: compiler/nb2/laws: law FilteredJudgeRunsOnlyTheSelectedObligations: runs: --fresh
+ergo test: compiler/nb2/laws: law EquationalMemberLawHoldsAndRefutesBrokenProvider: runs: --fresh
+ergo test: compiler/nb2/laws: law AConstructorIsTakenOnlyWhereACaseDrawsItsParameters: runs: --fresh
+ergo test: compiler/nb2/laws: law ProviderIsGeneratedOnlyWhereItsPackageCouldBuildIt: runs: --fresh
+ergo test: compiler/nb2/laws: law MemberLawRunsOnTypeClaimProvider: runs: --fresh
+ergo test: compiler/nb2/laws: law MemberLawReadingPackageGlobalHolds: runs: --fresh
+ergo test: compiler/nb2/laws: law MemberLawRunsOnFunctionClaimProviders: runs: --fresh
+ergo test: compiler/nb2/laws: law BareOpMemberLawRunsUnderEachProvider: runs: --fresh
+ergo test: compiler/nb2/laws: law CapabilityMemberLawRunsPerProvider: runs: --fresh
+ergo test: compiler/nb2/laws: law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider: runs: --fresh
+ergo test: compiler/nb2/laws: law SometimesPassesWhenEverySiteHolds: runs: --fresh
+ergo test: compiler/nb2/laws: law SometimesRefutesWhenSiteNeverHolds: runs: --fresh
+ergo test: compiler/nb2/laws: law SometimesCollectsSitesInSourceOrder: runs: --fresh
+ergo test: compiler/nb2/laws: law SometimesSiteIndexChoosesTheCollectedSite: runs: --fresh
+ergo test: compiler/nb2/laws: law backend.TestRunner.ReportsEachCaseOnceWithItsOutcome for NativeRunner: runs: --fresh
+ergo test: compiler/nb2/laws: law backend.TestRunner.JudgeReturnsOnlyTheCasesTheFilterSelects for NativeRunner: runs: --fresh
+ergo test: compiler/nb2/laws: law bench.Meter.ReadsEverySeries under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Files.LstatDirIsStatDir for casefolderDisk: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Files.LstatDirIsStatDir for stdBenchOverlay: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Files.LstatDirIsStatDir under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Files.LstatDirIsStatDir under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Files.LstatDirIsStatDir under overTwoMemories: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Files.ReadIsRepeatable for casefolderDisk: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Files.ReadIsRepeatable for stdBenchOverlay: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Files.ReadIsRepeatable under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Files.ReadIsRepeatable under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Files.ReadIsRepeatable under overTwoMemories: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Entries.EntryAgreesWithLstat for casefolderDisk: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Process.GetenvIsStable for runnerProc: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Process.EnvironAgreesWithGetenv for runnerProc: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Process.GetwdIsStable for runnerProc: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Process.GetwdIsAbsolute for runnerProc: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Self.PidIsPositive for runnerProc: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Self.PidIsPositive under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Self.PidIsPositive under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Self.PidIsPositive under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Self.PidIsPositive under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Self.PidIsPositive under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Self.DirsAreAbsolute for runnerProc: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Self.DirsAreAbsolute under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Self.DirsAreAbsolute under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Self.DirsAreAbsolute under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Self.DirsAreAbsolute under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law os.Self.DirsAreAbsolute under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.StartAgreesWithRun under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.StartAgreesWithRun under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.StartAgreesWithRun under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.StartAgreesWithRun under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.StartAgreesWithRun under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.StartMergedInterleavesRun under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.StartMergedInterleavesRun under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.StartMergedInterleavesRun under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.StartMergedInterleavesRun under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.StartMergedInterleavesRun under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.ShellRunsAsWritten under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.ShellRunsAsWritten under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.ShellRunsAsWritten under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.ShellRunsAsWritten under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.ShellRunsAsWritten under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.NotFoundNamesTheProgram under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.NotFoundNamesTheProgram under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.NotFoundNamesTheProgram under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.NotFoundNamesTheProgram under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.NotFoundNamesTheProgram under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.EnvIsExact under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.EnvIsExact under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.EnvIsExact under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.EnvIsExact under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.EnvIsExact under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.LookupUsesChildPath under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.LookupUsesChildPath under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.LookupUsesChildPath under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.LookupUsesChildPath under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.LookupUsesChildPath under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.LostTransportIsFailed under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.LostTransportIsFailed under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.LostTransportIsFailed under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.LostTransportIsFailed under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law exec.Runner.LostTransportIsFailed under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.MkdirThenExists under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.MkdirThenExists under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.MkdirThenExists under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.MkdirThenExists under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.MkdirThenExists under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.MkdirAllIsIdempotent under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.MkdirAllIsIdempotent under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.MkdirAllIsIdempotent under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.MkdirAllIsIdempotent under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.MkdirAllIsIdempotent under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.RemoveThenNotFound under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.RemoveThenNotFound under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.RemoveThenNotFound under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.RemoveThenNotFound under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.RemoveThenNotFound under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.RenameMoves under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.RenameMoves under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.RenameMoves under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.RenameMoves under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.RenameMoves under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.CrossDeviceMovesNothing under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.CrossDeviceMovesNothing under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.CrossDeviceMovesNothing under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.CrossDeviceMovesNothing under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.CrossDeviceMovesNothing under runnerBudgetHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.LostTransportIsFailed under fsDurableRootBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.LostTransportIsFailed under onBenchHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.LostTransportIsFailed under onNativeHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.LostTransportIsFailed under onUnlinkHost: runs: --fresh
+ergo test: compiler/nb2/laws: law fs.Writes.LostTransportIsFailed under runnerBudgetHost: runs: --fresh

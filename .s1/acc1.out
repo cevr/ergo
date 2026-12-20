@@ -1,0 +1,144 @@
+../bin/ergo-self
+./nb2/interp: no diagnostics
+ergo fmt: 21 of 21 files proved formatted and skipped (--fresh formats every one)
+already formatted nb2/interp/alarms_rc_test.ergo
+already formatted nb2/interp/cap.ergo
+already formatted nb2/interp/core.ergo
+already formatted nb2/interp/exits.ergo
+already formatted nb2/interp/fiber.ergo
+already formatted nb2/interp/fibers_test.ergo
+already formatted nb2/interp/floatbits.ergo
+already formatted nb2/interp/handle.ergo
+already formatted nb2/interp/host.ergo
+already formatted nb2/interp/hostfd.ergo
+already formatted nb2/interp/hostsock.ergo
+already formatted nb2/interp/interp.ergo
+already formatted nb2/interp/mapped.ergo
+already formatted nb2/interp/poly.ergo
+already formatted nb2/interp/rcfiber.ergo
+already formatted nb2/interp/seq.ergo
+already formatted nb2/interp/slots.ergo
+already formatted nb2/interp/tasks.ergo
+already formatted nb2/interp/testfolder.ergo
+already formatted nb2/interp/timeline.ergo
+already formatted nb2/interp/tokens.ergo
+ok DeepRecursionPastHostBound
+ok CountedUnwindPastHostBound
+ok law AlarmsAndDeadlineCellsReleaseTheirPayloadsInRC (100 cases)
+ok law AppendGrowsAsGrowslice (100 cases)
+ok law TaskStopUnwindsAParkedFiber (100 cases)
+ok law StoppedPushLeavesTheQueue (100 cases)
+ok law StopWaitsForARefUpdate (100 cases)
+ok law LimitStepsEndsOverStepsAtItsBudget (100 cases)
+ok law RunExploredFindsTheLostUpdate (proved: 1 case)
+ok law RunExploredNamesEachPoint (proved: 1 case)
+ok law FiberFIFOAndDropUnwind (proved: 1 case)
+ok law TasksOnTheRunQueueInterleaveAsGo (100 cases)
+ok law QueuesAreFirstInFirstOut (100 cases)
+ok law RedactedRevealsTheValue (100 cases)
+ok law HandleCopiesShareTheCell (100 cases)
+ok law AtomicCellsShareAndSwap (100 cases)
+ok law AtomicCellsShareAndSwapRC (100 cases)
+ok law ScriptOpsRecordHoldReleaseRC (100 cases)
+ok law ExecRunInRunsNothing (100 cases)
+ok law HostOpsRunOnceInOrder (proved: 1 case)
+ok law HostTapeReplaysRandAndExecRunInRC (100 cases)
+ok law HostFsWritesStatAndOpenBoundedRecordOnce (100 cases)
+ok law hostFsCloneProbe.HostFsCloneAnswersTheHostPrimitive under onCloneDisk (proved: 1 case)
+ok law HostRootLifecycleAndTapeReplayMatchPlainAndRC (100 cases)
+ok law AnOpenedFileDescriptorReadsItsFile (100 cases)
+ok law ALoopbackPairCarriesItsBytes (100 cases)
+ok law ASocketOutsideTheConfinementIsRefused (100 cases)
+ok law RecursionPastTheBoundIsRefused (proved: 1 case)
+ok law MapEqualityIsOrderFreeAndValueSensitive (100 cases)
+ok law PassingASliceCopiesOneLink (proved: all 4 cases)
+ok law AWriteOfAParameterStaysInTheCallee (100 cases)
+ok law FloatsConvertToIntegersAsErgoDoes (proved: 1 case)
+ok law DeadlineAndVirtualTimelineMatchPlainAndRC (100 cases)
+ok law MappedSizeIsItsBytes (100 cases)
+ok law MappedOfPreservesIdAndPhysicalPathInRC (100 cases)
+ok law RefFieldWritesThePlace (100 cases)
+ok law EmptyCapabilityCallIsADefect (100 cases)
+ok law AssertFailedIsADefectWithThePanicHead (100 cases)
+ok law SignalNumberExternMatchesRuntimeCodesInRC (100 cases)
+ok law RcfiberSpillKeepsSSAEdges (proved: 1 case)
+ok law MapEqualityIsByKeyAndValue (100 cases)
+ok law AStepCopiesNoTypeTable (proved: 1 case)
+ok law LentArgumentStaysTheCallers (proved: 1 case)
+ok law MapOpsPreserveOrderAndValueSemantics (proved: 1 case)
+ok law SeqOpsMatchSemantics (proved: 1 case)
+ok law SlotsInterpBalancesRCAndReusesLIFO (100 cases, 2 extra case(s): digest changed)
+ok law InterpContainsFiberDefectWithZeroRCLeak (100 cases)
+ok law InterpAnswersContainedExitDefectAndDieRaise (proved: 1 case)
+ok law InterpModelsSetPolicyAndRefPoisonAsTheRuntime (100 cases)
+ok law TransformRunsLimitAtOnce (100 cases)
+ok law DeadlinePopTakesInGosOrder (100 cases)
+ok law ManualOnScheduledFibers (100 cases)
+ok law ManualAdvanceSettlesEachInstant (100 cases)
+ok law AdvanceRunsTheWokenFibersAtEachInstant (100 cases)
+ok law DeadlineAndVirtualTimelineCellsAgree (100 cases)
+ok law TimelineReadsItsStart (100 cases)
+ok law PopBeforeWakesAtItsDeadline (100 cases)
+ok law AfterEndsAParkedBodyAtItsDeadline (100 cases)
+ok law VirtualSleepsOverlap (100 cases)
+PASS (59 tests)
+ergo test: compiler/nb2/interp: 0 of 59 obligations proved and skipped, 59 run
+ergo test: compiler/nb2/interp: test DeepRecursionPastHostBound: runs: --fresh
+ergo test: compiler/nb2/interp: test CountedUnwindPastHostBound: runs: --fresh
+ergo test: compiler/nb2/interp: law AlarmsAndDeadlineCellsReleaseTheirPayloadsInRC: runs: --fresh
+ergo test: compiler/nb2/interp: law AppendGrowsAsGrowslice: runs: --fresh
+ergo test: compiler/nb2/interp: law TaskStopUnwindsAParkedFiber: runs: --fresh
+ergo test: compiler/nb2/interp: law StoppedPushLeavesTheQueue: runs: --fresh
+ergo test: compiler/nb2/interp: law StopWaitsForARefUpdate: runs: --fresh
+ergo test: compiler/nb2/interp: law LimitStepsEndsOverStepsAtItsBudget: runs: --fresh
+ergo test: compiler/nb2/interp: law RunExploredFindsTheLostUpdate: runs: --fresh
+ergo test: compiler/nb2/interp: law RunExploredNamesEachPoint: runs: --fresh
+ergo test: compiler/nb2/interp: law FiberFIFOAndDropUnwind: runs: --fresh
+ergo test: compiler/nb2/interp: law TasksOnTheRunQueueInterleaveAsGo: runs: --fresh
+ergo test: compiler/nb2/interp: law QueuesAreFirstInFirstOut: runs: --fresh
+ergo test: compiler/nb2/interp: law RedactedRevealsTheValue: runs: --fresh
+ergo test: compiler/nb2/interp: law HandleCopiesShareTheCell: runs: --fresh
+ergo test: compiler/nb2/interp: law AtomicCellsShareAndSwap: runs: --fresh
+ergo test: compiler/nb2/interp: law AtomicCellsShareAndSwapRC: runs: --fresh
+ergo test: compiler/nb2/interp: law ScriptOpsRecordHoldReleaseRC: runs: --fresh
+ergo test: compiler/nb2/interp: law ExecRunInRunsNothing: runs: --fresh
+ergo test: compiler/nb2/interp: law HostOpsRunOnceInOrder: runs: --fresh
+ergo test: compiler/nb2/interp: law HostTapeReplaysRandAndExecRunInRC: runs: --fresh
+ergo test: compiler/nb2/interp: law HostFsWritesStatAndOpenBoundedRecordOnce: runs: --fresh
+ergo test: compiler/nb2/interp: law hostFsCloneProbe.HostFsCloneAnswersTheHostPrimitive under onCloneDisk: runs: --fresh
+ergo test: compiler/nb2/interp: law HostRootLifecycleAndTapeReplayMatchPlainAndRC: runs: --fresh
+ergo test: compiler/nb2/interp: law AnOpenedFileDescriptorReadsItsFile: runs: --fresh
+ergo test: compiler/nb2/interp: law ALoopbackPairCarriesItsBytes: runs: --fresh
+ergo test: compiler/nb2/interp: law ASocketOutsideTheConfinementIsRefused: runs: --fresh
+ergo test: compiler/nb2/interp: law RecursionPastTheBoundIsRefused: runs: --fresh
+ergo test: compiler/nb2/interp: law MapEqualityIsOrderFreeAndValueSensitive: runs: --fresh
+ergo test: compiler/nb2/interp: law PassingASliceCopiesOneLink: runs: --fresh
+ergo test: compiler/nb2/interp: law AWriteOfAParameterStaysInTheCallee: runs: --fresh
+ergo test: compiler/nb2/interp: law FloatsConvertToIntegersAsErgoDoes: runs: --fresh
+ergo test: compiler/nb2/interp: law DeadlineAndVirtualTimelineMatchPlainAndRC: runs: --fresh
+ergo test: compiler/nb2/interp: law MappedSizeIsItsBytes: runs: --fresh
+ergo test: compiler/nb2/interp: law MappedOfPreservesIdAndPhysicalPathInRC: runs: --fresh
+ergo test: compiler/nb2/interp: law RefFieldWritesThePlace: runs: --fresh
+ergo test: compiler/nb2/interp: law EmptyCapabilityCallIsADefect: runs: --fresh
+ergo test: compiler/nb2/interp: law AssertFailedIsADefectWithThePanicHead: runs: --fresh
+ergo test: compiler/nb2/interp: law SignalNumberExternMatchesRuntimeCodesInRC: runs: --fresh
+ergo test: compiler/nb2/interp: law RcfiberSpillKeepsSSAEdges: runs: --fresh
+ergo test: compiler/nb2/interp: law MapEqualityIsByKeyAndValue: runs: --fresh
+ergo test: compiler/nb2/interp: law AStepCopiesNoTypeTable: runs: --fresh
+ergo test: compiler/nb2/interp: law LentArgumentStaysTheCallers: runs: --fresh
+ergo test: compiler/nb2/interp: law MapOpsPreserveOrderAndValueSemantics: runs: --fresh
+ergo test: compiler/nb2/interp: law SeqOpsMatchSemantics: runs: --fresh
+ergo test: compiler/nb2/interp: law SlotsInterpBalancesRCAndReusesLIFO: runs: --fresh
+ergo test: compiler/nb2/interp: law InterpContainsFiberDefectWithZeroRCLeak: runs: --fresh
+ergo test: compiler/nb2/interp: law InterpAnswersContainedExitDefectAndDieRaise: runs: --fresh
+ergo test: compiler/nb2/interp: law InterpModelsSetPolicyAndRefPoisonAsTheRuntime: runs: --fresh
+ergo test: compiler/nb2/interp: law TransformRunsLimitAtOnce: runs: --fresh
+ergo test: compiler/nb2/interp: law DeadlinePopTakesInGosOrder: runs: --fresh
+ergo test: compiler/nb2/interp: law ManualOnScheduledFibers: runs: --fresh
+ergo test: compiler/nb2/interp: law ManualAdvanceSettlesEachInstant: runs: --fresh
+ergo test: compiler/nb2/interp: law AdvanceRunsTheWokenFibersAtEachInstant: runs: --fresh
+ergo test: compiler/nb2/interp: law DeadlineAndVirtualTimelineCellsAgree: runs: --fresh
+ergo test: compiler/nb2/interp: law TimelineReadsItsStart: runs: --fresh
+ergo test: compiler/nb2/interp: law PopBeforeWakesAtItsDeadline: runs: --fresh
+ergo test: compiler/nb2/interp: law AfterEndsAParkedBodyAtItsDeadline: runs: --fresh
+ergo test: compiler/nb2/interp: law VirtualSleepsOverlap: runs: --fresh

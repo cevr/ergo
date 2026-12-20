@@ -76,7 +76,7 @@ REFUSED law remoteCheck.RemoteStreamKeepsRedirectPolicy under onRemoteCheck: ext
 REFUSED law remoteCheck.RemoteStreamUsesThe2xxRule under onRemoteCheck: extern: github.com/cevr/ergo/runtime/vN/http.HTTPIntoFile arg
 REFUSED law remoteCheck.RemoteFetchFileWritesEveryPart under onRemoteCheck: extern: github.com/cevr/ergo/runtime/vN/http.HTTPIntoFile arg
 REFUSED law remoteCheck.RemoteSendsEachCredentialToItsOwner under onRemoteCheck: extern: github.com/cevr/ergo/runtime/vN/http.HTTPIntoFile arg
-REFUSED law sendCheck.SendAgreesWithGoOverLoopback under onSendCheck: fatal error: all goroutines are asleep - deadlock!
+REFUSED law sendCheck.SendAgreesWithGoOverLoopback under onSendCheck: law: every task waits: a read on a socket no task can write
 REFUSED law sendIntoCheck.SendIntoAgreesWithGoOverLoopback under onSendIntoCheck: capability: http.sendIntoCheck has no operation int
 REFUSED law time.Clock.NowNeverFalls under onServeCheck: capability: prelude.Scheduler is not in scope
 REFUSED law time.Clock.ElapsedIsNowSub under onServeCheck: capability: prelude.Scheduler is not in scope
