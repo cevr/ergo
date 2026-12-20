@@ -40,6 +40,8 @@ type WorkTaskTable {
 	EnvCount []uint32,
 	// EnvNames flattens declared env keys across all tasks.
 	EnvNames []string,
+	// Memory holds each task's memory line size word ("16G"), "" with none.
+	Memory []string,
 	// ByName maps task name to dense task index.
 	ByName Map[string, uint32],
 }
@@ -55,6 +57,7 @@ func NewWorkTaskTable() WorkTaskTable {
 		EnvStart:   []uint32{},
 		EnvCount:   []uint32{},
 		EnvNames:   []string{},
+		Memory:     []string{},
 		ByName:     Map[string, uint32]{},
 	}
 }
@@ -76,6 +79,7 @@ func AddWorkTask(t mut WorkTaskTable, name string, cmd string, after []string, e
 	t.AfterCount = t.AfterCount.Append(uint32(after.Len()))
 	t.EnvStart = t.EnvStart.Append(envStart)
 	t.EnvCount = t.EnvCount.Append(uint32(env.Len()))
+	t.Memory = t.Memory.Append("")
 	t.ByName[name] = id
 	id
 }
@@ -175,7 +179,46 @@ func detectTaskCycle(t WorkTaskTable) bool {
 	false
 }
 
-// ParseWorkFile parses ergo.work directives (version, skip, gen, reads, task, after, env).
+// workMemoryLine is a memory line read before the tasks are all known.
+type workMemoryLine {
+	Name string,
+	Size string,
+	Off  uint32,
+	Len  uint32,
+	Line uint32,
+}
+
+// workTaskArgs are an after or env line's arguments: the words after its
+// key, less the first when it names the task above (the line's spelled
+// form, "after NAME TASK...", as compiler/driver and stage 0 read it).
+func workTaskArgs(words []string, task string) []string {
+	if words.Len() >= 2 && words[1] == task {
+		return words[2:]
+	}
+	words[1:]
+}
+
+// workSizeWord reports whether s is a memory line's size: a number with
+// no leading zero and one unit letter, K, M, G or T ("512M", "16G").
+func workSizeWord(s string) bool {
+	let n = s.Len()
+	if n < 2 || s[0] < 49 || s[0] > 57 {
+		return false
+	}
+	let unit = s.Slice(n-1, n)
+	if unit != "K" && unit != "M" && unit != "G" && unit != "T" {
+		return false
+	}
+	for i in 1..(n - 1) {
+		if s[i] < 48 || s[i] > 57 {
+			return false
+		}
+	}
+	true
+}
+
+// ParseWorkFile parses ergo.work directives (version, skip, gen, reads,
+// task, after, env, memory).
 func ParseWorkFile(src string, file string) WorkFile {
 	let mut out = WorkFile{
 		Version: uint32(0),
@@ -191,6 +234,7 @@ func ParseWorkFile(src string, file string) WorkFile {
 	let mut curTaskCmd = ""
 	let mut curTaskAfter = []string{}
 	let mut curTaskEnv = []string{}
+	let mut memLines = []workMemoryLine{}
 	let mut pos = 0
 	let mut lineNum = uint32(1)
 	let rawLines = strings.Split(src, "\n")
@@ -273,7 +317,7 @@ func ParseWorkFile(src string, file string) WorkFile {
 			if !inTask {
 				out.Diags = out.Diags.Append(makeWorkDiag(file, "workfile-syntax", "after must appear under a task", lineOff, lineLen, lineNum))
 			} else {
-				for dep in words[1:] {
+				for dep in workTaskArgs(words, curTaskName) {
 					curTaskAfter = curTaskAfter.Append(dep)
 				}
 			}
@@ -281,9 +325,15 @@ func ParseWorkFile(src string, file string) WorkFile {
 			if !inTask {
 				out.Diags = out.Diags.Append(makeWorkDiag(file, "workfile-syntax", "env must appear under a task", lineOff, lineLen, lineNum))
 			} else {
-				for key in words[1:] {
+				for key in workTaskArgs(words, curTaskName) {
 					curTaskEnv = curTaskEnv.Append(key)
 				}
+			}
+		} else if kw == "memory" {
+			if words.Len() != 3 || !workSizeWord(words[2]) {
+				out.Diags = out.Diags.Append(makeWorkDiag(file, "workfile-syntax", "memory expects a task name and one size (digits and K, M, G or T)", lineOff, lineLen, lineNum))
+			} else {
+				memLines = memLines.Append(workMemoryLine{Name: words[1], Size: words[2], Off: lineOff, Len: lineLen, Line: lineNum})
 			}
 		} else {
 			out.Diags = out.Diags.Append(makeWorkDiag(file, "workfile-unknown", "unknown ergo.work directive '\(kw)'", lineOff, lineLen, lineNum))
@@ -292,6 +342,18 @@ func ParseWorkFile(src string, file string) WorkFile {
 	}
 	if inTask {
 		let _ = AddWorkTask(&out.Tasks, curTaskName, curTaskCmd, curTaskAfter, curTaskEnv)
+	}
+	for m in memLines {
+		match out.Tasks.ByName.Get(m.Name) {
+		case option.Some[uint32] as id:
+			if out.Tasks.Memory[int(id.Value)] != "" {
+				out.Diags = out.Diags.Append(makeWorkDiag(file, "workfile-duplicate-memory", "duplicate memory line for task '\(m.Name)'", m.Off, m.Len, m.Line))
+			} else {
+				out.Tasks.Memory[int(id.Value)] = m.Size
+			}
+		case option.None:
+			out.Diags = out.Diags.Append(makeWorkDiag(file, "workfile-syntax", "memory names no task: '\(m.Name)'", m.Off, m.Len, m.Line))
+		}
 	}
 	if detectTaskCycle(out.Tasks) {
 		out.Diags = out.Diags.Append(makeWorkDiag(file, "workfile-task-cycle", "task dependency cycle in ergo.work", uint32(0), uint32(0), uint32(1)))
@@ -665,6 +727,20 @@ law WorkspaceOrderVisitsDepsInMemberOrder(reversed bool) {
 		Diags:       []FrontDiag{},
 	}
 	WorkspaceOrder(ws) == []uint32{uint32(1), uint32(2), uint32(0)}
+}
+
+// WorkFileMemoryLine: a memory line gives a declared task one size; a
+// line naming no task, a size that is none, or a second line is a
+// diagnostic. The fixtures are compiler/driver's ParseWorkFileMemoryLine's
+// and stage 0's (TestWorkFileRefusesWhatItCannotRead), which refuse the same.
+test WorkFileMemoryLine {
+	let ok = ParseWorkFile("version 3\ntask vet go vet ./...\nmemory vet 16G\n", "ergo.work")
+	assert ok.Diags.Len() == 0 && ok.Tasks.Memory == []string{"16G"}
+	for text in []string{"version 3\nmemory ghost 8G\n", "version 3\ntask vet go vet\nmemory vet 08G\n", "version 3\ntask vet go vet\nmemory vet 16\n", "version 3\ntask vet go vet\nmemory vet 8G\nmemory vet 8G\n"} {
+		assert ParseWorkFile(text, "ergo.work").Diags.Len() == 1
+	}
+	let named = ParseWorkFile("version 3\ntask gate echo a\nafter gate b\ntask b echo b\n", "ergo.work")
+	assert named.Diags.Len() == 0 && WorkTaskAfter(named.Tasks, uint32(0)) == []string{"b"}
 }
 
 test WorkspaceDiscoveryEdgesSkipAndTasks {

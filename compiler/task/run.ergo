@@ -246,44 +246,135 @@ func CopyTree(src string, dst string) fails RunFailure needs fs.Files | fs.Write
 	}
 }
 
-// RunInCopy copies root into a scratch folder, runs argv there through
-// exec.Runner with env, removes the copy and answers whether the child
-// passed and its output. It fails when there is no command, the copy
-// cannot be made or the child cannot start.
+// CopyCommand is the command that copies the tree at root into the empty
+// folder scratch as the host's cp -a does (POSIX cp, -a on GNU and BSD):
+// every entry of root but .git and a scratch copy, a symbolic link as a
+// link with its target, each file with its mode, so a command step reads
+// in the copy what lstat reads in the tree. Answers no command (an empty
+// name) when root has no entry to copy.
+func CopyCommand(root string, names []string, scratch string) exec.Command {
+	let mut args = []string{"-a"}
+	for n in slices.Sort(names) {
+		if n == ".git" || strings.HasPrefix(n, ScratchPrefix) {
+			continue
+		}
+		args = args.Append(filepath.Join([]string{root, n}))
+	}
+	if args.Len() == 1 {
+		return exec.New("", []string{})
+	}
+	exec.New("cp", args.Append(scratch))
+}
+
+// CopyChild is the child command of argv in the copy scratch of root:
+// ChildCommand, and when root has a .git folder, GIT_DIR and GIT_WORK_TREE
+// naming it and the copy, so git answers in the copy as it does in the
+// tree (the copy holds no .git). Neither is in the step's key: the copy's
+// folder is new on each run.
+func CopyChild(root string, hasGit bool, scratch string, argv []string, env ChildEnv) exec.Command {
+	let cmd = ChildCommand(scratch, argv, env)
+	if !hasGit {
+		return cmd
+	}
+	cmd.WithEnv("GIT_DIR", filepath.Join([]string{root, ".git"})).WithEnv("GIT_WORK_TREE", scratch)
+}
+
+// runDrop removes the scratch copy, as every exit of RunInCopy does.
+func runDrop(scratch string) needs fs.Files | fs.Writes {
+	fs.RemoveAll(scratch) catch {
+	case fs.Denied | fs.Failed:
+	}
+}
+
+// RunInCopy copies root into a scratch folder (CopyCommand), runs argv
+// there through exec.Runner with env (CopyChild), removes the copy and
+// answers whether the child passed and its output. A step runs in a copy
+// so that what it writes never reaches the tree and its verdict is of the
+// tree as it was keyed. It fails when there is no command, the copy cannot
+// be made or the child cannot start.
 func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) fails RunFailure needs fs.Files | fs.Writes | exec.Runner {
 	if argv.Len() == 0 {
 		return RunFailure{Message: "no command"}
 	}
-	let scratch = try RunScratchDir(root)
-	CopyTree(root, scratch) catch {
-	case RunFailure as f:
-		fs.RemoveAll(scratch) catch {
-		case fs.Denied | fs.Failed:
-		}
-		return f
+	let names = fs.Files.ReadDir(root) catch {
+	case fs.NotFound as nf:
+		return RunFailure{Message: nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return RunFailure{Message: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return RunFailure{Message: ff.Path + ": " + ff.Reason}
 	}
-	let cmd = ChildCommand(scratch, argv, env)
-	let res = exec.Runner.Run(cmd) catch {
-	case exec.NotFound as nf:
-		fs.RemoveAll(scratch) catch {
-		case fs.Denied | fs.Failed:
+	let hasGit = runHasGit(root)
+	let scratch = try RunScratchDir(root)
+	let copy = CopyCommand(root, names, scratch)
+	if copy.Name != "" {
+		let copied = exec.Runner.Run(copy) catch {
+		case exec.NotFound as nf:
+			runDrop(scratch)
+			return RunFailure{Message: "exec: " + nf.Name + ": not found"}
+		case exec.Denied as dn:
+			runDrop(scratch)
+			return RunFailure{Message: "exec: " + dn.Name + ": permission denied"}
+		case exec.Failed as ff:
+			runDrop(scratch)
+			return RunFailure{Message: "exec: " + ff.Name + ": " + ff.Reason}
 		}
+		if copied.Status != 0 {
+			runDrop(scratch)
+			return RunFailure{Message: "copy of " + root + ": cp exit " + strconv.Itoa(copied.Status) + ": " + strings.TrimSpace(copied.Stderr)}
+		}
+	}
+	let res = exec.Runner.Run(CopyChild(root, hasGit, scratch, argv, env)) catch {
+	case exec.NotFound as nf:
+		runDrop(scratch)
 		return RunFailure{Message: "exec: " + nf.Name + ": not found"}
 	case exec.Denied as dn:
-		fs.RemoveAll(scratch) catch {
-		case fs.Denied | fs.Failed:
-		}
+		runDrop(scratch)
 		return RunFailure{Message: "exec: " + dn.Name + ": permission denied"}
 	case exec.Failed as ff:
-		fs.RemoveAll(scratch) catch {
-		case fs.Denied | fs.Failed:
-		}
+		runDrop(scratch)
 		return RunFailure{Message: "exec: " + ff.Name + ": " + ff.Reason}
 	}
-	fs.RemoveAll(scratch) catch {
-	case fs.Denied | fs.Failed:
-	}
+	runDrop(scratch)
 	(res.Status == 0, res.Stdout + res.Stderr)
+}
+
+// RunInCopyCopiesAsCpAndGitAnswers: the copy is one cp -a of every entry
+// of the tree but .git and scratch copies, into the scratch folder the
+// child then runs in, and the child gets GIT_DIR (the tree's .git) and
+// GIT_WORK_TREE (the copy) when the tree has a .git, none without one.
+law RunInCopyCopiesAsCpAndGitAnswers(names []string, withGit bool) {
+	let root = "/ws"
+	let scratch = "/ws/.git/" + ScratchPrefix + "1"
+	let mut all = []string{}
+	for n in names {
+		if n != "" && !strings.Contains(n, "/") && n != "." && n != ".." {
+			all = all.Append(n)
+		}
+	}
+	if withGit {
+		all = all.Append(".git")
+	}
+	all = all.Append(ScratchPrefix + "old")
+	let copy = CopyCommand(root, all, scratch)
+	let mut kept = []string{}
+	for n in slices.Sort(all) {
+		if n != ".git" && !strings.HasPrefix(n, ScratchPrefix) {
+			kept = kept.Append("/ws/" + n)
+		}
+	}
+	let copyOk = if kept.Len() == 0 {
+		copy.Name == ""
+	} else {
+		copy.Name == "cp" && copy.Args == slices.AppendAll([]string{"-a"}, kept).Append(scratch)
+	}
+	let child = CopyChild(root, withGit, scratch, []string{"git", "ls-files"}, ChildEnv{Entries: []string{"PATH=/bin"}})
+	let gitOk = if withGit {
+		child.Env.Get("GIT_DIR") == (option.Some[string]{Value: "/ws/.git"}) && child.Env.Get("GIT_WORK_TREE") == (option.Some[string]{Value: scratch})
+	} else {
+		child.Env.Get("GIT_DIR") == option.None && child.Env.Get("GIT_WORK_TREE") == option.None
+	}
+	copyOk && gitOk && child.Dir == scratch && child.Name == "git"
 }
 
 // runFirstLine is the first line of log, trimmed, or "" when it has none.

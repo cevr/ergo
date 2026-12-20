@@ -1860,6 +1860,16 @@
       "to": "\tif true {\n",
       "rule": "ergo code diff BASE reads a BASE that is no folder as a git revision (its tree, through git archive): read as a folder, a revision is not found and the diff fails with status 1, as before the revision was read.",
       "killers": ["compiler/cmd/ergo:law:CodeDiffReadsARevisionAsItsTree"]
+    },
+    {
+      "name": "mutants-command-killer-judged-as-a-test",
+      "origin": "MUTANTS-ERGO-JUDGES-A-ROW-BY-ITS-COMMAND-KILLER r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantKillerAttempt",
+      "from": "\tlet failed = if isCommand { b.mutantCommandFailed(res) } else { killed }\n",
+      "to": "\tlet failed = if isCommand { killed } else { killed }\n",
+      "rule": "A command killer (command:NAME) is judged by its status alone, as scripts/mutants judges a command: any failing status but the deadline, a run that could not start, a signal or the memory bound kills the row; never ergo test's verdict, under which a status-2 run with no FAIL line is a refusal.",
+      "killers": ["compiler/cmd/ergo:law:CommandKillerVerdictIsItsStatus"]
     }
   ]
 }

@@ -1033,12 +1033,21 @@ func failureFieldText(tp TypePool, arena ValArena, v Val) string {
 	}
 	if v.Tag == TagNativeObj || v.Tag == TagOperation {
 		let tname = if int(v.Type) < tp.Name.Len() && tp.Name[int(v.Type)] != "" { tp.Name[int(v.Type)] } else { "native" }
+		if isRedactedTypeName(tname) {
+			return "<Redacted>"
+		}
 		return "<" + tname + ">"
 	}
 	if v.Tag == TagFunc {
 		return "<func>"
 	}
 	DescribeVal(tp, arena, v)
+}
+
+// isRedactedTypeName reports whether a type name is config.Redacted or one
+// of its instances: the secret's text is its type's name, never its value.
+func isRedactedTypeName(name string) bool {
+	name == "Redacted" || strings.HasPrefix(name, "Redacted[")
 }
 
 // DescribeVal formats a runtime value for diagnostics, diffs, and inspect output.
@@ -1113,6 +1122,9 @@ func DescribeVal(tp TypePool, arena ValArena, v Val) string {
 	}
 	if v.Tag == TagNativeObj || v.Tag == TagOperation {
 		let tname = if int(v.Type) < tp.Name.Len() && tp.Name[int(v.Type)] != "" { tp.Name[int(v.Type)] } else { "<native>" }
+		if isRedactedTypeName(tname) {
+			return "<Redacted>"
+		}
 		return tname
 	}
 	"<func>"
