@@ -532,7 +532,7 @@ func timelineSleepers(m mut Machine, c int) int {
 // of the parked waits' deadlines and the armed task alarms' fires, it
 // moves the time there, wakes the waits due by then in the order they
 // slept, and then settles that instant's alarms (taskAlarmSettle: a task
-// it woke counts as one that runs on). It leaves the time at now + d. The
+// it woke counts as one that runs on); the last instant is now + d. The
 // woken fibers run once Advance has returned, where the runtime yields
 // to them at each instant: a fiber woken twice within one Advance is the
 // interim gap.
@@ -560,9 +560,6 @@ func timelineAdvanceOn(m mut Machine, c int, d int) fails Defect {
 				}
 			}
 		}
-		if !have {
-			break
-		}
 		if at > xsOf(m.cells[c])[1].N {
 			m.cells[c] = timelineAt(m.cells[c], at)
 		}
@@ -574,9 +571,10 @@ func timelineAdvanceOn(m mut Machine, c int, d int) fails Defect {
 		}
 		m.moved = true
 		try taskAlarmSettle(m, c)
+		if !have {
+			break
+		}
 	}
-	m.cells[c] = timelineAt(m.cells[c], target)
-	try taskAlarmSettle(m, c)
 }
 
 // timelineWake is the virtual time's move when every fiber on the queue
