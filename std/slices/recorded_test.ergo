@@ -1,0 +1,85 @@
+// Go's sort.SearchInts answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1,
+// whose text is in that unit's round request. The lists are authored
+// ascending lists with duplicates and the keys absent or repeated edges.
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+func recordedInt(s string) int {
+	let neg = s.Len() > 0 && s[0] == '-'
+	let mut i = if neg { 1 } else { 0 }
+	let mut v = 0
+	for i < s.Len() {
+		v = v*10 + int(s[i]-'0')
+		i = i + 1
+	}
+	if neg { -v } else { v }
+}
+
+func recordedInts(s string) []int {
+	if s == "-" {
+		return []int{}
+	}
+	let mut out = []int{}
+	let mut from = 0
+	for i in 0..s.Len()+1 {
+		if i == s.Len() || s[i] == ',' {
+			out = out.Append(recordedInt(s[from:i]))
+			from = i + 1
+		}
+	}
+	out
+}
+
+// recordedFields is the text's non-comment lines, each cut at its
+// tabs.
+func recordedFields(text string) [][]string {
+	let mut out = [][]string{}
+	let mut start = 0
+	for i in 0..text.Len()+1 {
+		if i == text.Len() || text[i] == '\n' {
+			let line = text[start:i]
+			if line.Len() > 0 && line[0] != '#' {
+				let mut f = []string{}
+				let mut from = 0
+				for j in 0..line.Len()+1 {
+					if j == line.Len() || line[j] == '\t' {
+						f = f.Append(line[from:j])
+						from = j + 1
+					}
+				}
+				out = out.Append(f)
+			}
+			start = i + 1
+		}
+	}
+	out
+}
+
+// recordedLineHolds: searchInts answers the recorded line f as Go's
+// sort.SearchInts did.
+func recordedLineHolds(f []string) bool {
+	if f[0] != "q" {
+		return false
+	}
+	let xs = recordedInts(f[1])
+	let x = recordedInt(f[2])
+	searchInts(xs, x) == recordedInt(f[3])
+}
+
+// AgreesWithRecordedGo: searchInts answers as Go's sort.SearchInts did on
+// every recorded ascending list with duplicates and absent or repeated
+// keys.
+law AgreesWithRecordedGo() {
+	let rows = recordedFields(recordedAnswers)
+	let mut seen = 0
+	for f in rows {
+		assert recordedLineHolds(f)
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}
