@@ -501,6 +501,25 @@ static void task_stop_tree(ErgoFiber *f) {
     ergo_unlock(&task_joins_mu);
 }
 
+/* ergo_tokens.c's alarm fire on task cell h, from any worker: under
+   task_joins_mu, the fiber the cell's word names is stopped unless the
+   word is NULL (the task ran inline or a join took it), the fiber ended,
+   or it is the caller's own (the task whose end runs the settle has
+   ended: Done). task_joins_mu and not ergo_tokens.c's task_alarms_mu:
+   the join writes the word under this one already, a stop under it is
+   task_stop_tree's form, and task_alarms_mu is innermost (no stop runs
+   while it is held). Lock order: the caller holds neither task_alarms_mu
+   nor a timeline's lock (a settle fires after releasing both), and
+   ergo_fiber_stop under task_joins_mu takes only a worker's inbox lock. */
+void ergo_task_stop_unless_ended(void *h) {
+    ergo_lock(&task_joins_mu);
+    ErgoFiber *f = (ErgoFiber *)*ergo_task_fiber_word(h);
+    if (f != NULL && atomic_load(&f->state) != ERGO_FIBER_ENDED && f != ergo_fiber_self()) {
+        ergo_fiber_stop(f);
+    }
+    ergo_unlock(&task_joins_mu);
+}
+
 void ergo_task_join(void *h) {
     void **w = ergo_task_fiber_word(h);
     ErgoFiber *f = (ErgoFiber *)*w;
@@ -511,10 +530,15 @@ void ergo_task_join(void *h) {
         static const uint8_t text[] = "fatal error: nb2: a task spawned on a fiber is joined outside the scheduler\n";
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
-    *w = NULL;
     TaskRun *r = (TaskRun *)f->arg;
     TaskJoin me = { ergo_fiber_self(), f, NULL };
+    /* Cleared under the lock: an alarm on another worker reads the word
+       and stops its fiber under it (ergo_task_stop_unless_ended), so it
+       never stops f after ergo_join_release below freed it for another
+       spawn. The owner's own read above needs no lock: only this join
+       writes the word once the spawn returned. */
     ergo_lock(&task_joins_mu);
+    *w = NULL;
     me.next = task_joins;
     task_joins = &me;
     ergo_unlock(&task_joins_mu);
