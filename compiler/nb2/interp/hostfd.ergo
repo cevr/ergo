@@ -89,8 +89,12 @@ func hostfdPerform(st mut hostState, op string, args []V, at string, cwd string)
 	HostOp{..none, Ints: []int{fd, 0, if s[1]&61440 == 32768 { 1 } else { 0 }}}
 }
 
-// hostfdHeld reports whether the run of st holds the descriptor fd.
+// hostfdHeld reports whether the run of st holds the descriptor fd, a
+// file's or a socket's (hostsock.ergo: one table).
 func hostfdHeld(st hostState, fd int) bool {
+	if st.socks.hostsockEndOf(fd) >= 0 {
+		return true
+	}
 	match st.fds.Get(fd) {
 	case option.Some:
 		true
