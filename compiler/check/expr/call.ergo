@@ -345,7 +345,7 @@ law NamesValueDecidesAsStageZero(n int) {
 		[]string{"v.Show[string](", "func(func(int) string) string|string|"},
 		[]string{"r.gone[0](1)", "||S104"},
 	}
-	let c = cases[(n%cases.Len() + cases.Len()) % cases.Len()]
+	let c = cases[(n%cases.Len()+cases.Len())%cases.Len()]
 	namesValueProbe(c[0]) == c[1]
 }
 
@@ -391,7 +391,7 @@ func namesValueProbe(marker string) string {
 	let mut codes = ""
 	for d in t.LookupDiags {
 		let pos = syntax.NodePos(p, d.At)
-		if pos >= at && pos < at + marker.Len() {
+		if pos >= at && pos < at+marker.Len() {
 			codes = codes + d.Code
 		}
 	}
@@ -403,7 +403,6 @@ func namesValueProbe(marker string) string {
 func namesValueMain() string {
 	"import lib\n\ntype R {\n\tfs []func(x int) int,\n\tm  Map[string, func(x int) int],\n}\n\ntype Q { r R }\n\ntype F[E] { fs []func(x int) E }\n\ntype V { n int }\n\nfunc Show[T](v V, f func(n int) T) T { f(v.n) }\n\nfunc id[T](x T) T { x }\n\nfunc pair[A, B](a A, b B) A { a }\n\nfunc local() int {\n\tlet fs = []func(x int) int{func(x int) int { x }}\n\tfs[0](1)\n}\n\nfunc field(r R) int { r.fs[0](1) }\n\nfunc nested(q Q) int { q.r.fs[0](1) }\n\nfunc mutField[E](f mut F[E]) E { f.fs[0](1) }\n\nfunc pkgLet() int { lib.Fs[0](1) }\n\nfunc mapped(r R) int { r.m[\"a\"](1) }\n\nfunc gen1() int { id[int](1) }\n\nfunc gen2() int { pair[int, string](1, \"s\") }\n\nfunc pkgGen() int { lib.Id[int](1) }\n\nfunc pkgGen2() int { lib.Pair[int, string](1, \"s\") }\n\nfunc onType(v V) string { v.Show[string](func(n int) string { \"x\" }) }\n\nfunc neither(r R) int { r.gone[0](1) }\n"
 }
-
 
 // SitelessSignatureDropsItsSite: a signature whose final parameter is
 // the prelude's CallSite is left out by a call passing one fewer
