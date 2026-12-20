@@ -37,6 +37,7 @@ property compiler/nb2/emit.NativeForLinuxArm64IsAWellFormedImage tape h1:qKHr1as
 property compiler/nb2/fromcheck.AnOrPatternOfVariantsInsideATupleMatchesAsTheGoRoute tape h1:r0xmSMWFGUyQTYsMlRhVBANAhwmuGSm9ZZKP1Z36q50= -
 property compiler/nb2/fromcheck.AnOrPatternOfVariantsInsideATupleMatchesAsTheGoRoute tape h1:c4T8Mm+F6NNy2QSlOelxuOXO5Va/p/tjNVw1mQHpi7c= -
 property compiler/nb2/fromcheck.AnOrPatternOfVariantsInsideATupleMatchesAsTheGoRoute tape h1:gHCmgIxVb0lHVOqke0ryJwP2TWykjOm3kZkpjIip0ew= -
+property compiler/nb2/fromcheck.AnOrPatternOfVariantsInsideATupleMatchesAsTheGoRoute tape h1:GalsjZ9CHbOMpLb9vidTtr/QUSQ+nEv1qSNdj08J9ms= -
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:Y3m0YKuqkYIbF3vzJrjIheQGoa6oqhu4fGQU5uLSkAw= -
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:pn3N3qUi8ELi8YdShRymk5t+3DiYqOGCS+HI34EDgNE= -
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:8iecQbJZ8uSglTJHWu9mrvHhCfLPrWZSJHBhvrJlzfQ= -
