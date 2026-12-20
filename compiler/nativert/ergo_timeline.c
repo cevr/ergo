@@ -424,9 +424,10 @@ int64_t ergo_timeline_sleepers(void *h) {
    on that token's origin, and whether it is armed. Arm reads the token
    now and adds d (wrapping as Go's int64 sum does); a fire PopBefore
    has not taken keeps it armed, as Go's Armed reports. The cell owns
-   its token reference. No alarm is armed on the token: on this runtime
-   nothing parks on the deadline, so Sleepers counts no alarm for it
-   (the count is 0 as above). */
+   its token reference. No alarm is armed on the token: only a PopBefore
+   parked on a timeline's deadline puts a waiter in the timeline's heap,
+   and Sleepers counts it while it is parked (Go counts an armed
+   Deadline). */
 
 typedef struct ErgoDeadline {
     ErgoDropFn drop;
@@ -479,10 +480,38 @@ int64_t ergo_deadline_take_fired(void *h) {
     return 0;
 }
 
-/* PopBefore(q, dl) (timeout's ergo_deadline_pop): a value there, then
-   Closed, then a fire already due, else the blocking Pop. It keeps the
-   compiled tier's behaviour of the lowering it replaces; nothing wakes the
-   Pop at the fire yet (NATIVERT-DEADLINE-POP-WAKES-AT-ITS-DEADLINE). */
+/* The AlarmClock token's head (ergo_tokens.c): drop, its timeline or NULL. */
+typedef struct TimelineAlarmsHead {
+    ErgoDropFn drop;
+    void *tl;
+} TimelineAlarmsHead;
+
+/* A parked PopBefore's waiter in the timeline heap, read by the queue's
+   watched wait (ergo_queue_pop_or) with the queue's lock held. */
+typedef struct TimelinePopWatch {
+    ErgoTimeline *l;
+    TimelineWaiter *w;
+} TimelinePopWatch;
+
+/* 1 once Advance (or a VirtualClock's settle) took the waiter: its fire. */
+static int64_t timeline_pop_fired(void *ctx) {
+    TimelinePopWatch *pw = (TimelinePopWatch *)ctx;
+    ergo_lock(&pw->l->lock);
+    int64_t fired = pw->w->state != TIMELINE_WAITING ? 1 : 0;
+    ergo_unlock(&pw->l->lock);
+    return fired;
+}
+
+/* PopBefore(q, dl) (timeout's ergo_deadline_pop), in Go's order
+   (runtime/v1 popBefore): a value there, then Closed, then a fire already
+   due (taking it), else it waits for the first of a Push, an End, the fire
+   and a stop. Armed on a timeline and on a fiber, the wait is a taker on
+   the queue (ergo_queue_pop_or) and a waiter in the timeline's heap at the
+   fire, which Advance (a VirtualClock's settle) takes and wakes like a
+   Wait's; whichever side wins, the waiter leaves the heap under the
+   timeline's lock before the frame returns, and a fire Advance took is
+   counted settled. A stopped taker takes nothing (1, zero). Unarmed, over
+   the host's timers or off a fiber, the wait is Pop's. */
 void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off) {
     ergo_queue_poll(out, q, t_off);
     if (*(int64_t *)out == 0 || ergo_qended(q) != 0) {
@@ -492,7 +521,50 @@ void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off) {
         *(int64_t *)out = 2;
         return;
     }
-    ergo_queue_pop(out, q, t_off);
+    ErgoDeadline *dl = (ErgoDeadline *)h;
+    ErgoTimeline *l = dl->alarms == NULL ? NULL : (ErgoTimeline *)((TimelineAlarmsHead *)dl->alarms)->tl;
+    ErgoFiber *f = ergo_fiber_self != NULL ? ergo_fiber_self() : NULL;
+    if (dl->armed == 0u || l == NULL || f == NULL) {
+        ergo_queue_pop(out, q, t_off);
+        return;
+    }
+    TimelineWaiter pw;
+    pw.fiber = f;
+    pw.index = (uint32_t)-1;
+    ergo_lock(&l->lock);
+    pw.wake_at = (int64_t)((uint64_t)l->start + (uint64_t)dl->fire);
+    pw.seq = l->next_seq++;
+    pw.state = TIMELINE_DUE;
+    bool parked = pw.wake_at > l->now;
+    if (parked) {
+        pw.state = TIMELINE_WAITING;
+        timeline_heap_push(l, &pw);
+    }
+    ergo_unlock(&l->lock);
+    if (parked && l->virtual != 0u) {
+        timeline_arm_settle(l);
+    }
+    TimelinePopWatch watch = { l, &pw };
+    ergo_queue_pop_or(out, q, t_off, timeline_pop_fired, &watch);
+    TimelineTimer *gone = NULL;
+    ergo_lock(&l->lock);
+    if (pw.state == TIMELINE_WAITING) {
+        timeline_heap_remove(l, &pw);
+        if (l->nwaiters == 0u && l->settle != NULL && ergo_timer_disarm_idle != NULL && ergo_timer_disarm_idle((ErgoIoOp *)(void *)l->settle->op)) {
+            gone = l->settle;
+            l->settle = NULL;
+        }
+    } else if (pw.state == TIMELINE_ADVANCE) {
+        l->settle_count++;
+    }
+    ergo_unlock(&l->lock);
+    if (gone != NULL) {
+        ergo_handle_drop(gone->tl);
+        ergo_free(gone);
+    }
+    if (*(int64_t *)out == 2) {
+        dl->armed = 0u;
+    }
 }
 
 /* ---- std/machines' firing mark (runtime/v1 MachineFiringOn/Off): the
