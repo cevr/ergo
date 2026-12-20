@@ -1,9 +1,0 @@
-type Rec { n int }
-
-func Conv[U](r Rec, u U) U { u }
-
-func Use() int {
-	let r = Rec{n: 1}
-	let _ = r.Conv[int](4)
-	r.n
-}
