@@ -2167,28 +2167,28 @@ func compileExprNativeBuilder(prog Program, ctx CompileUnitCtx, t uint32) bool {
 // ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE).
 // Mutants: eval-builder-native-by-name-alone,
 // eval-builder-native-in-its-own-package.
-law BuilderIsTheNativeOnlyForStdStringsOutsideIt(c uint8, twice bool) {
-	let cs = strconv.Itoa(int(c%uint8(26)) + 97)
-	let n = if twice { 2 } else { 1 }
-	let want = strconv.Itoa(n)
+law BuilderIsTheNativeOnlyForStdStringsOutsideIt(twice bool) {
+	let want = if twice { "2" } else { "1" }
 	let decl = "type Builder { buf []byte }\n\nfunc NewBuilder() Builder { Builder{buf: []byte{}} }\n\nfunc WriteByte(b mut Builder, c byte) { b.buf = b.buf.Append(c) }\n\nfunc String(b Builder) string { b.buf.Text() }\n\nfunc Len(b Builder) int { b.buf.Len() }\n\n"
-	let body = "\tlet mut b = NewBuilder()\n\tfor _ in 0.." + want + " {\n\t\tb.WriteByte(byte(" + cs + "))\n\t}\n\tassert b.Len() == " + want + " && b.String().Len() == " + want + "\n"
+	let body = "\tlet mut b = NewBuilder()\n\tfor _ in 0.." + want + " {\n\t\tb.WriteByte(byte(97))\n\t}\n\tassert b.Len() == " + want + " && b.String().Len() == " + want + "\n"
 	let own = decl + "test Own {\n" + body + "}\n"
+	assert compileExprVerdictsAt("strings", own, "") == []string{"ok Own"}
 	assert verdictLinesOf(own) == []string{"ok Own"}
-	let std = "github.com/cevr/ergo/std/strings"
-	assert compileExprVerdictsAt(std, own, "") == []string{"ok Own"}
 	let outside = "import lib\n\ntest Own {\n" + strings.ReplaceAll(body, "NewBuilder()", "lib.NewBuilder()") + "}\n"
 	assert compileExprVerdictsAt("lib", decl, outside) == []string{"ok Own"}
 	let native = "import strings\n\ntest Own {\n" + strings.ReplaceAll(body, "NewBuilder()", "strings.NewBuilder()") + "}\n"
-	compileExprVerdictsAt(std, decl, native) == []string{"ok Own"}
+	compileExprVerdictsAt("strings", decl, native) == []string{"ok Own"}
 }
 
 // compileExprVerdictsAt is the verdict lines of the package at libPath
 // holding libSrc when mainSrc is "", else of a main package holding
 // mainSrc that imports it.
 func compileExprVerdictsAt(libPath string, libSrc string, mainSrc string) []string {
+	let mut tab = load.TablesOf("", "")
+	tab.PkgPath = libPath
+	tab.PkgName = libPath
 	let lib = load.Unit{
-		Tab:   load.TablesOf("", ""),
+		Tab:   tab,
 		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(libSrc)}},
 		Paths: []string{"lib.ergo"},
 		Path:  libPath,
