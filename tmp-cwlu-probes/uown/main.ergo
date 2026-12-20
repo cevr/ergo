@@ -1,0 +1,5 @@
+type R1 { V int }
+
+type Box[T] { V T }
+
+type U = R1 | Box[int] | X1{}

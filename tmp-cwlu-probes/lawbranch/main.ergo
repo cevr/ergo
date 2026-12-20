@@ -1,0 +1,5 @@
+law Br(n int) {
+	if n > 0 {
+		return true
+	}
+}
