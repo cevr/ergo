@@ -217,6 +217,19 @@ let OpCheckEq = uint8(85)
 // a borrow or an operation value it pushes back as it is.
 let OpIntoCell = uint8(86)
 
+// OpCtxPush pops a provider (a borrow of its cell) and binds it under the
+// operation type A for the rest of its `with` block (vm.ergo, vmCtx); Aux 1
+// is a with form the evaluator refuses, its reason the string B.
+let OpCtxPush = uint8(87)
+
+// OpCtxPop ends a `with` block: it unbinds the A bindings its pushes made.
+let OpCtxPop = uint8(88)
+
+// OpCtxCall pops Aux arguments and calls the operation named by the string
+// B on the provider bound innermost for the operation type A (type
+// arguments C).
+let OpCtxCall = uint8(89)
+
 // FnKindFunc marks an ordinary function or method.
 let FnKindFunc = uint8(1)
 
