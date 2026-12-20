@@ -1690,6 +1690,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	if wireCompileCall(prog, ctx, fb, id, fun) {
 		return
 	}
+	if embeddedCompileCall(prog, ctx, fb, id, wantType) {
+		return
+	}
 	let mut targs = LookupInstTypeArgs(*ctx, fb.File, id)
 	if syntax.KindOf(tr, fun) == syntax.KIndexExpr {
 		let ie = syntax.IndexExprOf(tr, fun)
