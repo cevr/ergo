@@ -250,9 +250,8 @@ func externCByteSlice(s store.Store, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) != store.KSlice {
 		return false
 	}
-	let mut sm = s
 	let e = store.OperandsOf(s, t)[0]
-	store.KindOfType(s, e) == store.KBasic && store.BasicOrdinal(&sm, e) == 9
+	store.KindOfType(s, e) == store.KBasic && store.ArgOf(s, e) == 9
 }
 
 // externCScalarClass is the C argument class of a basic scalar ordinal.
@@ -306,18 +305,30 @@ func externCScalarClass(o int) mir.CArgClass {
 // or Option of one.
 func externCArgClass(pb mut Pb, pkg int, t dense.ID[store.TKey]) mir.CArgClass fails Refused {
 	let d = try typedAt(pb, pkg)
-	let mut s = d.S
-	let k = store.KindOfType(s, t)
-	if k == store.KPointer || k == store.KOwn || k == store.KEntry {
-		let inner = store.OperandsOf(s, t)[0]
-		if store.KindOfType(s, inner) == store.KSlice {
-			if externCByteSlice(s, inner) {
+	let st = d.S
+	let kind = store.KindOfType(st, t)
+	if kind == store.KPointer || kind == store.KOwn || kind == store.KEntry {
+		let inner = store.OperandsOf(st, t)[0]
+		if store.KindOfType(st, inner) == store.KSlice {
+			if externCByteSlice(st, inner) {
 				return mir.CPtrLen
 			}
 			return refuse("extern c: a mut slice argument is not []byte")
 		}
 		return mir.COut
 	}
+	let mut s = store.New("", []string{})
+	if kind == store.KBasic {
+		let idx = dense.Index(t)
+		let ord = store.ArgOf(st, t)
+		let mut j = 0
+		for j < idx {
+			let _ = store.TBasic(&s, 1000000+j)
+			j = j + 1
+		}
+		let _ = store.TBasic(&s, ord)
+	}
+	let k = kind
 	if k == store.KBasic {
 		let o = store.BasicOrdinal(&s, t)
 		if o == 2 {
@@ -333,14 +344,14 @@ func externCArgClass(pb mut Pb, pkg int, t dense.ID[store.TKey]) mir.CArgClass f
 		}
 		return c
 	}
-	if k == store.KSlice {
-		if externCByteSlice(s, t) {
+	if kind == store.KSlice {
+		if externCByteSlice(st, t) {
 			return mir.CPtrLen
 		}
 		return refuse("extern c: a slice argument is not []byte")
 	}
-	if k == store.KForeign || k == store.KInstance {
-		let (path, name, targs) = expr.ImportedRec(s, d.K, t)
+	if kind == store.KForeign || kind == store.KInstance {
+		let (path, name, targs) = expr.ImportedRec(st, d.K, t)
 		if path == "c" {
 			if name == "CString" && targs.Len() == 0 {
 				return mir.CCString
@@ -351,12 +362,12 @@ func externCArgClass(pb mut Pb, pkg int, t dense.ID[store.TKey]) mir.CArgClass f
 			return mir.CWord{Width: 8, Signed: false}
 		}
 	}
-	if k == store.KNamed {
+	if kind == store.KNamed {
 		if try externCTypeWord(pb, pkg, t) {
 			return mir.CWord{Width: 8, Signed: false}
 		}
 	}
-	refuse("extern c: a parameter of type kind \(k) has no C class")
+	refuse("extern c: a parameter of type kind \(kind) has no C class")
 }
 
 // externCResultClass is one extern c result's C ABI class: a scalar
@@ -367,10 +378,10 @@ func externCResultClass(pb mut Pb, pkg int, t dense.ID[store.TKey], rt int) mir.
 		return mir.CNone
 	}
 	let d = try typedAt(pb, pkg)
-	let mut s = d.S
+	let s = d.S
 	let k = store.KindOfType(s, t)
 	if k == store.KBasic {
-		let o = store.BasicOrdinal(&s, t)
+		let o = store.ArgOf(s, t)
 		if o == 2 {
 			return refuse("extern c: a string is no C result")
 		}

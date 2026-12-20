@@ -1,3 +1,4 @@
+import arena
 import compiler/check/expr
 import compiler/check/load
 import compiler/check/modcheck
@@ -380,21 +381,30 @@ func selfLawFn(pb mut Pb, at int, name string) int fails Refused {
 // selfOpCall still sees KSelf. Cleared before typing, the checker could
 // not type the body's Self operation calls.
 func ClearSelfRole(pb mut Pb, at int, lawFn int) bool {
-	let d = typedAt(pb, at) catch { case Refused: return false }
-	let mut fns = []expr.Fn{}
-	for i, f0 in d.K.Fns {
-		if i == lawFn {
-			let mut f = f0
-			f.SelfRole = dense.NoID[store.TKey]()
-			fns = fns.Append(f)
-		} else {
-			fns = fns.Append(f0)
+	let _ = typedAt(pb, at) catch { case Refused: return false }
+	match pb.typed.Get(at) {
+	case option.Some as d:
+		let v = d.Value
+		let mut f = v.K.Fns[lawFn]
+		f.SelfRole = dense.NoID[store.TKey]()
+		selflawsWriteFn(v.K.Fns, lawFn, f)
+		true
+	case option.None:
+		false
+	}
+}
+
+func selflawsWriteFn(fns []expr.Fn, lawFn int, f expr.Fn) {
+	let mut slots = arena.New[[]expr.Fn]()
+	let r = arena.Put(&slots, fns)
+	for _ in 0..1 {
+		arena.Update(&slots, r, func(fs mut []expr.Fn) {
+			(*fs)[lawFn] = f
+		}) catch {
+		case arena.Stale:
+			return
 		}
 	}
-	let mut k = d.K
-	k.Fns = fns
-	pb.typed[at] = load.Typed{S: d.S, K: k, T: d.T}
-	true
 }
 
 // selfLawEval lowers every pending callee, appends the lowered law to the
