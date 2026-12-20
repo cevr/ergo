@@ -1,0 +1,5 @@
+import probe/dep
+
+type Text {} implements dep.Codec[string]
+
+func Encode(_ Text, v string) string { v }
