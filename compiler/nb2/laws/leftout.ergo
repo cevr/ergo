@@ -1,0 +1,126 @@
+// The runner answers every law discovery names for its targets: a
+// candidate's verdict, or a leftOut with the runner's reason. A label no
+// candidate carries is never dropped (a -k filter naming it would print
+// nothing for it, and ergo test's second tier would have no verdict).
+
+import compiler/check/expr
+import compiler/syntax
+import compiler/testexec
+import option
+import slices
+import strings
+
+// leftoutUnseen is a leftOut for each law obligation testexec's discovery
+// names in the targets of loaded that no candidate of cands and no leftOut
+// of left carries, with its reason: a provider-less member law the Go
+// route's line (testexec.ProviderlessLine), a law under a named context the
+// runner's refusal of it, any other the label no candidate carries.
+func leftoutUnseen(loaded Loaded, cands []candidate, left []leftOut) []leftOut {
+	let mut targets = []testexec.SourcePackage{}
+	let mut deps = []testexec.SourcePackage{}
+	let mut paths = []string{}
+	for dep in loaded.Program.Loaded {
+		if slices.Contains(loaded.Targets, dep.Path) {
+			if !slices.Contains(paths, dep.Path) {
+				paths = paths.Append(dep.Path)
+				targets = targets.Append(leftoutSource(dep))
+			}
+		} else {
+			deps = deps.Append(leftoutSource(dep))
+		}
+	}
+	let mut out = []leftOut{}
+	if targets.Len() == 0 {
+		return out
+	}
+	let st = testexec.DiscoverObligationsWith(targets, deps) catch {
+	case testexec.ParseFailure as pf:
+		for p in paths {
+			out = out.Append(leftOut{pkg: p, name: p, cause: "law: discovery cannot parse " + pf.File + ": " + pf.Message})
+		}
+		return out
+	}
+	for pi, p in paths {
+		for id in testexec.PackageObligationIDs(st, uint32(pi)) {
+			if !testexec.IsLawAt(st, id) {
+				continue
+			}
+			let label = testexec.LabelAt(st, id)
+			if leftoutCarried(p, label, cands, left) {
+				continue
+			}
+			out = out.Append(leftOut{pkg: p, name: strings.TrimPrefix(label, "law "), cause: leftoutCause(st, id, label)})
+		}
+	}
+	out
+}
+
+// leftoutSource is dep's files as discovery reads them.
+func leftoutSource(dep expr.Dep) testexec.SourcePackage {
+	let mut files = []testexec.SourceFile{}
+	for f in dep.K.Files {
+		files = files.Append(testexec.SourceFile{Path: f.Name, Content: syntax.SourceOf(f.Parsed)})
+	}
+	testexec.SourcePackage{Label: dep.Path, Path: dep.Path, Dir: "", Files: files}
+}
+
+// leftoutCarried reports whether a candidate or a leftOut of pkg carries
+// label: the same label, or one of the same run that names more or less of
+// it ("law T.L for Box at Box[int]" carries "law T.L for Box"; a law
+// refused by its title, "law L", carries "law L with p = Box").
+func leftoutCarried(pkg string, label string, cands []candidate, left []leftOut) bool {
+	for c in cands {
+		if c.pkg == pkg && leftoutSameRun(c.label, label) {
+			return true
+		}
+	}
+	for lo in left {
+		if lo.pkg == pkg && leftoutSameRun("law "+lo.name, label) {
+			return true
+		}
+	}
+	false
+}
+
+func leftoutSameRun(a string, b string) bool {
+	a == b || strings.HasPrefix(a, b+" ") || strings.HasPrefix(b, a+" ")
+}
+
+// leftoutCause is the runner's reason for the obligation id of st, labelled
+// label, that no candidate carries.
+func leftoutCause(st testexec.ObligationStore, id uint32, label string) string {
+	match testexec.KindAt(st, id) {
+	case testexec.KindContextLaw:
+		"law: the runner does not run a member law under a named context: " + label
+	case testexec.KindMemberLaw:
+		if testexec.ProviderAt(st, id) == "" && testexec.HarnessAt(st, id) == "" {
+			testexec.ProviderlessLine(testexec.TitleAt(st, id), testexec.SubjectAt(st, id))
+		} else {
+			"law: no candidate carries " + label
+		}
+	case _:
+		"law: no candidate carries " + label
+	}
+}
+
+// EveryDiscoveredLawHasOneLine: over a package holding a function law, a
+// member law with a provider, a member law under a named context and a
+// provider-less member law, the runner answers each label discovery names
+// exactly once, a verdict or a refusal with its reason, and no other.
+// Mutant: nb2-laws-runner-drops-a-label-no-candidate-carries.
+law EveryDiscoveredLawHasOneLine() {
+	let src = "type Cell {\n\tGet() int,\n\n\tlaw NonNeg() { Get() >= 0 },\n}\n\ntype Free {\n\tF() int,\n\n\tlaw Pos() { F() >= 0 },\n}\n\ntype box { n int } implements Cell\n\nfunc Get(b box) int { b.n }\n\nlet fresh = context { Cell: box{n: 3} }\n\nlaw Plain(a int) { a == a }\n"
+	let loaded = match demoModule(src) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		return false
+	}
+	let s = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: ""})
+	let want = []string{"law Cell.NonNeg for box", "law Cell.NonNeg under fresh", "law Free.Pos", "law Plain"}
+	let mut got = []string{}
+	for r in s.Results {
+		got = got.Append(r.Label)
+	}
+	slices.Equal(slices.Sort(got), want)
+}

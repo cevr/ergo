@@ -221,8 +221,14 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 		nextSkip = nextSkip + 1
 	}
 	let mut decided = []machinelawsOutcome{}
+	let pless = providerlessOf(*prog, pkgIdx)
+	let mut noted = []string{}
 	for w in want {
 		if seen.Get(w) == option.None && !undecidedNamed(undecided, w) {
+			if pless.Get(w) != option.None {
+				noted = noted.Append(w)
+				continue
+			}
 			// A machine's law is decided on its graph (machinelaws.ergo).
 			let m = machinelawsDecide(prog, pkgIdx, w, source, budget, machinelawsStates, seed)
 			if m.Decided {
@@ -237,7 +243,7 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 		}
 	}
 	if results.Len() == 0 && decided.Len() == 0 && undecided.Len() > 0 {
-		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: ""}
+		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: providerlessWeave("", want, noted, pless)}
 	}
 	let (lines0, stderr0, exit0, ok) = if results.Len() == 0 && skipLines.Len() > 0 && decided.Len() == 0 {
 		([]string{"PASS (0 tests)"}, "", 0, true)
@@ -281,9 +287,9 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 		}
 	}
 	if undecided.Len() > 0 {
-		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: b.String()}
+		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: providerlessWeave(b.String(), want, noted, pless)}
 	}
-	EvalAnswer{Stdout: b.String(), Stderr: if stderr != "" { stderr + "\n" } else { "" }, Exit: exit, Ran: ran + decided.Len(), Reported: results.Len() + decided.Len(), Reach: ReachLines(pkgPath, results)}
+	EvalAnswer{Stdout: providerlessWeave(b.String(), want, noted, pless), Stderr: if stderr != "" { stderr + "\n" } else { "" }, Exit: exit, Ran: ran + decided.Len(), Reported: results.Len() + decided.Len(), Reach: ReachLines(pkgPath, results)}
 }
 
 // ReachLines is one line for each law of results that ran a case: "reach
