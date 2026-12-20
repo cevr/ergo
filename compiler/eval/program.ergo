@@ -776,6 +776,15 @@ func mentionsSubstParam(tp TypePool, t uint32, n int, visited mut Map[uint32, bo
 				return false
 			}
 			(*visited)[t] = true
+			match tp.InstArgs.Get(t) {
+			case option.Some{Value: ia}:
+				for a in ia {
+					if mentionsSubstParam(tp, a, n, visited) {
+						return true
+					}
+				}
+			case option.None:
+			}
 		}
 		let start = int(tp.Aux[int(t)])
 		for i in 0..int(tp.Count[int(t)]) {
@@ -823,7 +832,7 @@ func substRuntimeTypeWith(tp mut TypePool, t uint32, args []uint32, seen mut Map
 	if k == KindRecord {
 		let start = int(tp.Aux[int(t)])
 		let cnt = int(tp.Count[int(t)])
-		if cnt == 0 {
+		if cnt == 0 && tp.InstArgs.Get(t) == option.None {
 			return t
 		}
 		match (*seen).Get(t) {
@@ -923,6 +932,26 @@ func programCanonicalInstance(tp mut TypePool, t uint32, args []uint32, seen mut
 	}
 	let pkg = tp.Pkg[int(t)]
 	let baseIdx = LookupTypeByKey(*tp, LookupDeclKey(pkg, base, []uint32{}))
+	// An instance programInstantiateIn made is its declaration at the
+	// arguments it recorded: a phantom argument has no field to recover.
+	match tp.InstArgs.Get(t) {
+	case option.Some{Value: ia}:
+		let mut recArgs = []uint32{}
+		for a in ia {
+			recArgs = recArgs.Append(substRuntimeTypeWith(tp, a, args, seen))
+		}
+		let rkey = LookupDeclKey(pkg, base, recArgs)
+		let found = LookupTypeByKey(*tp, rkey)
+		if found != TypeVoid {
+			return found
+		}
+		if baseIdx != TypeVoid && baseIdx != t && tp.Kind[int(baseIdx)] == tp.Kind[int(t)] {
+			let rinst = programInstantiateIn(tp, pkg, base, recArgs, baseIdx)
+			tp.DeclToType[rkey] = rinst
+			return rinst
+		}
+	case option.None:
+	}
 	if baseIdx == TypeVoid || baseIdx == t || tp.Kind[int(baseIdx)] != tp.Kind[int(t)] {
 		return TypeVoid
 	}
@@ -1097,6 +1126,12 @@ func programInstantiateIn(tp mut TypePool, pkg uint32, name string, args []uint3
 	let bk = tp.Kind[int(baseIdx)]
 	if bk == KindRecord {
 		let nt = AllocNamedType(tp, KindRecord, pkg, disp, uint32(0))
+		if args.Len() > 0 {
+			// Recorded and keyed before its fields: a field that names
+			// this instance again (a recursive type) finds it.
+			tp.InstArgs[nt] = args
+			tp.DeclToType[LookupDeclKey(pkg, name, args)] = nt
+		}
 		let start = int(tp.Aux[int(baseIdx)])
 		let cnt = int(tp.Count[int(baseIdx)])
 		let mut names = []string{}
@@ -1110,6 +1145,12 @@ func programInstantiateIn(tp mut TypePool, pkg uint32, name string, args []uint3
 	}
 	if bk == KindUnion {
 		let nt = AllocNamedType(tp, KindUnion, pkg, disp, uint32(0))
+		if args.Len() > 0 {
+			// Recorded and keyed before its fields: a field that names
+			// this instance again (a recursive type) finds it.
+			tp.InstArgs[nt] = args
+			tp.DeclToType[LookupDeclKey(pkg, name, args)] = nt
+		}
 		let start = int(tp.Aux[int(baseIdx)])
 		let cnt = int(tp.Count[int(baseIdx)])
 		let mut vs = []uint32{}
@@ -1132,7 +1173,11 @@ func programInstantiateIn(tp mut TypePool, pkg uint32, name string, args []uint3
 	}
 	if bk == KindDefined {
 		let under = substGenericRuntimeType(tp, tp.Elem[int(baseIdx)], args)
-		return AllocNamedType(tp, KindDefined, pkg, disp, under)
+		let dt = AllocNamedType(tp, KindDefined, pkg, disp, under)
+		if args.Len() > 0 {
+			tp.InstArgs[dt] = args
+		}
+		return dt
 	}
 	AllocNamedType(tp, bk, pkg, disp, uint32(0))
 }
