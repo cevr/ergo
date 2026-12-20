@@ -11,8 +11,11 @@ import strings
 // Spawn. ergo_actor_spawn takes the machine's spec, which the lowering
 // emits once and which outlives its actors (the step, the drop of an
 // unstepped message and of an unclaimed output, the mailbox capacity (0:
-// unbounded), a heap limit, and the After, Work, fresh and decide hooks),
-// and two state words. It starts nothing: an idle actor is its record of
+// a rendezvous, Go's: a send waits until the runner takes it), its flags
+// word in the place of the old padding (ActorSpecUnbounded: no bound,
+// which nothing in std sets; sizeof(ErgoActorSpec) and its field order
+// are unchanged), a heap limit, and the After, Work, fresh and decide
+// hooks), and two state words. It starts nothing: an idle actor is its record of
 // ActorRecordBytes (state, mailbox header, heap header) and holds no
 // stack. The handle it returns is one reference (retain and release). An
 // actor with a work, a source or supervision takes ActorExtBytes more at
@@ -33,7 +36,10 @@ import strings
 // joined and its timer goes stale by the entry's epoch; then the spec's
 // after arms a timer that holds no fiber (ergo_timer_arm) and its
 // work_of starts the entry's work on a fiber of its own, which sends with
-// ergo_actor_work_send. A stale timer's or work's signal is dropped.
+// ergo_actor_work_send. A stale timer's or work's signal is dropped and
+// counted (ergo_actor_dropped, Dropped). An after that answers
+// ActorTimerDefect opens nothing and ends the actor Defected with its
+// defect, at the spawn or at the step that entered.
 // Feed (rule 14) starts a source on a fiber of its own when its envelope
 // is stepped; the sources stop last at the end.
 //
@@ -201,6 +207,15 @@ let ActorSendFailed = uint32(3)
 // ActorNoTimer is an After that arms no timer.
 let ActorNoTimer = int64(-1)
 
+// ActorTimerDefect is an After whose delay is not positive
+// (MachineTimerNotPositive): its signal word is the defect, and the actor
+// ends Defected with it (runtime/v1 actor.go, arm).
+let ActorTimerDefect = int64(-2)
+
+// ActorSpecUnbounded is the spec's flag for an unbounded mailbox; nothing
+// in std sets it (the runtime's supervisor, sup.c, does).
+let ActorSpecUnbounded = uint32(1)
+
 // A supervisor's child restarts (std actor's Restart).
 let SupPermanent = uint32(0)
 let SupTransient = uint32(1)
@@ -241,6 +256,7 @@ func ActorCalls() []ActorCall {
 		ActorCall{Symbol: "ergo_actor_state", Signature: "void(ErgoActor *a, uint64_t out[2])", Parks: false},
 		ActorCall{Symbol: "ergo_actor_restarts", Signature: "uint32_t(ErgoActor *a)", Parks: false},
 		ActorCall{Symbol: "ergo_actor_senders_waiting", Signature: "uint32_t(const ErgoActor *a)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_dropped", Signature: "uint64_t(const ErgoActor *a)", Parks: false},
 		ActorCall{Symbol: "ergo_actor_monitor", Signature: "ErgoActorMonitor *(ErgoActor *a, ErgoActorNotify notify, void *ctx)", Parks: false},
 		ActorCall{Symbol: "ergo_actor_demonitor", Signature: "bool(ErgoActor *a, ErgoActorMonitor *m)", Parks: false},
 		ActorCall{Symbol: "ergo_actor_link", Signature: "ErgoActorLink *(ErgoActor *a, ErgoActor *b)", Parks: false},
@@ -323,6 +339,7 @@ law ActorWordsAreDistinct() {
 	let reasons = []uint32{ActorReasonNone, ActorReasonLinked, ActorReasonWork, ActorReasonFresh, ActorReasonChild}
 		ok && ActorStepFinished == ActorExitFinished && ActorStepFailed == ActorExitFailed && ActorStepDefected == ActorExitDefected &&
 		distinct(steps) && distinct(sends) && distinct(reasons) && ActorSendFailed == ActorStepFailed && ActorNoTimer < int64(0) &&
+		ActorTimerDefect < int64(0) && ActorTimerDefect != ActorNoTimer &&
 		distinct([]uint32{SupPermanent, SupTransient, SupTemporary}) && distinct([]uint32{SupOneForOne, SupAllForOne, SupRestForOne}) &&
 		SupGaveUp != ActorExitNone
 }

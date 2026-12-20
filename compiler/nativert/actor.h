@@ -63,6 +63,13 @@ enum {
 
     /* An After that arms no timer. */
     ERGO_NO_TIMER = -1,
+    /* An After whose delay is not positive (MachineTimerNotPositive):
+       *signal is the defect, which ends the actor Defected. */
+    ERGO_TIMER_DEFECT = -2,
+
+    /* ErgoActorSpec.flags: an unbounded mailbox, whatever the capacity.
+       Nothing in std sets it; the runtime's own supervisor (sup.c) does. */
+    ERGO_ACTOR_UNBOUNDED = 1,
 
     /* The bytes of an actor record, its mailbox and heap headers in it. */
     ERGO_ACTOR_RECORD_BYTES = 192,
@@ -83,7 +90,11 @@ typedef void (*ErgoActorDrop)(void *msg);
    ended it (or at once on the monitoring fiber when it had ended). */
 typedef void (*ErgoActorNotify)(void *ctx, ErgoActor *ended, uint32_t kind, void *value);
 /* The entry's timer (a machine's After): the delay in nanoseconds and,
-   in *signal, the message the timer delivers. ERGO_NO_TIMER: none. */
+   in *signal, the message the timer delivers. ERGO_NO_TIMER: none.
+   ERGO_TIMER_DEFECT: a delay that is not positive, with the defect in
+   *signal: the entry does not open (no timer, no work) and the actor
+   ends Defected with that defect as its exit value, as a step's defect
+   does (a supervised actor crashes; runtime/v1 actor.go, arm). */
 typedef int64_t (*ErgoActorAfter)(const uint64_t state[2], void **signal);
 /* The entry's work (a machine's Work): its environment, or NULL for none.
    It runs on the runner, so it must not park. */
@@ -112,10 +123,14 @@ typedef void *(*ErgoActorToParent)(const void *out);
 typedef struct ErgoActorSpec {
     ErgoActorStep step;
     ErgoActorDrop drop;
-    /* 0: unbounded; else a send waits while this many are queued, and
-       the waiting senders are served first come, first served. */
+    /* 0: a rendezvous (Go's capacity 0): a send waits until the runner
+       takes its message, and admission's close turns the waiting sends
+       away Stopped. Else a send waits while this many are queued, and the
+       waiting senders are served first come, first served. A timer's
+       signal, a source's start and a child's output never wait at 0. */
     uint32_t capacity;
-    uint32_t _pad;
+    /* ERGO_ACTOR_UNBOUNDED: no send waits, and capacity is not read. */
+    uint32_t flags;
     /* 0: no limit on the actor's heap. */
     uint64_t limit_bytes;
     ErgoActorDrop drop_out;
@@ -198,6 +213,9 @@ void ergo_actor_state(ErgoActor *a, uint64_t out[2]);
 uint32_t ergo_actor_restarts(ErgoActor *a);
 /* The senders parked on a's full mailbox, now (for observers). */
 uint32_t ergo_actor_senders_waiting(const ErgoActor *a);
+/* a.Dropped(): the signals of ended entries a dropped (a stale timer's
+   or work's signal); 0 for an actor that never held them. */
+uint64_t ergo_actor_dropped(const ErgoActor *a);
 /* Notify runs exactly once, unless a demonitor that returns true comes
    first; m is the runtime's until then. */
 ErgoActorMonitor *ergo_actor_monitor(ErgoActor *a, ErgoActorNotify notify, void *ctx);
