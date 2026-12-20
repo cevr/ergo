@@ -1,0 +1,13 @@
+import url
+
+law ZzZonedOriginIsEscaped() {
+	let u = url.Parse("http://[::1%25lo]:0/p") catch {
+	case url.Malformed:
+		return false
+	}
+	let bound = parseOrigin("http://[::1%25lo]:0") catch {
+	case InvalidClient:
+		return false
+	}
+	fetchRemoteOriginOf(u) == "http://[::1%25lo]:0" && bound == fetchRemoteOriginOf(u)
+}
