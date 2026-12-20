@@ -1119,63 +1119,77 @@ func closureLoopRun(src string) string { closuresRunIn(src, "") }
 // closuresRunIn is closureLoopRun under a std root holding prelude as
 // its prelude.ergo; prelude "" is no std root.
 func closuresRunIn(src string, prelude string) string {
+	let (lowered, why) = closuresLowered(src, prelude)
+	let prog = match lowered {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return why
+	}
+	let ssa = mir.ProgramToSSA(prog)
+	for fi in 0..ssa.Funcs.Len() {
+		let errs = mir.Verify(ssa, fi)
+		if errs.Len() > 0 {
+			return "verify: " + errs[0]
+		}
+	}
+	let mut m = interp.New(prog, 1000000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+	if res.Kind != interp.RValue {
+		return "run: " + res.Msg
+	}
+	res.V.S
+}
+
+// closuresLowered is src's program lowered with Main as its entry under
+// a std root holding prelude (closuresRunIn), or why it is not.
+func closuresLowered(src string, prelude string) (option.Option[mir.Program], string) {
+	let none option.Option[mir.Program] = option.None
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch {
 	case fs.Denied, fs.Failed:
-		return "fs: mkdir"
+		return (none, "fs: mkdir")
 	}
 	let std = if prelude == "" { "" } else { "/std" }
 	if prelude != "" {
 		mem.MkdirAll("/std") catch {
 		case fs.Denied, fs.Failed:
-			return "fs: mkdir std"
+			return (none, "fs: mkdir std")
 		}
 		mem.WriteFile("/std/builtin.ergo", "") catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return "fs: builtin.ergo"
+			return (none, "fs: builtin.ergo")
 		}
 		mem.WriteFile("/std/prelude.ergo", prelude) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return "fs: prelude.ergo"
+			return (none, "fs: prelude.ergo")
 		}
 	}
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return "fs: ergo.mod"
+		return (none, "fs: ergo.mod")
 	}
 	mem.WriteFile("/m/p.ergo", src) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return "fs: p.ergo"
+		return (none, "fs: p.ergo")
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
 		let st = driver.Discover("/m", []string{"."}) catch {
 		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
-			return "discover"
+			return (none, "discover")
 		}
 		let (r, p) = modcheck.CheckLoaded(st, "/m", std, false, []string{}, 1) catch {
 		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
-			return "check: loaded"
+			return (none, "check: loaded")
 		}
 		if !r.Checked {
-			return "check: " + r.Diagnostics[0].Message
+			return (none, "check: " + r.Diagnostics[0].Message)
 		}
 		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
 		case Refused as rf:
-			return "refused: " + rf.Why
+			return (none, "refused: " + rf.Why)
 		}
-		let ssa = mir.ProgramToSSA(prog)
-		for fi in 0..ssa.Funcs.Len() {
-			let errs = mir.Verify(ssa, fi)
-			if errs.Len() > 0 {
-				return "verify: " + errs[0]
-			}
-		}
-		let mut m = interp.New(prog, 1000000)
-		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
-		if res.Kind != interp.RValue {
-			return "run: " + res.Msg
-		}
-		res.V.S
+		(option.Some{Value: prog}, "")
 	}
 }
 

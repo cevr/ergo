@@ -65,12 +65,25 @@ test WritesAfterCaptureShareASlot {
 		let mut got = []string{}
 		for fi, f in d.K.Fns {
 			let name = syntax.NameText(d.K.Parsed[f.File], f.Name)
-			let mf = Func(&pb, at, fi, []int{}) catch {
+			let entry = Func(&pb, at, fi, []int{}) catch {
 			case Refused as e:
 				if strings.HasPrefix(e.Why, "closure: ") {
 					got = got.Append(name + " " + e.Why[9:e.Why.Len()])
 				}
 				continue
+			}
+			// A function with a mut parameter lowers its body into its
+			// by-place twin (placeKey).
+			let key = refKey(&pb, at, fi, []int{}) catch {
+			case Refused:
+				assert false
+				return
+			}
+			let mf = match pb.byKey.Get(placeKey(key)) {
+			case option.Some as i:
+				pb.funcs[i.Value]
+			case option.None:
+				entry
 			}
 			for x in mf.Code {
 				if x.Op == mir.OLocalRef {
@@ -89,7 +102,7 @@ test WritesAfterCaptureShareASlot {
 				}
 			}
 		}
-		assert strings.Join(got, "; ") == "afterOut slot; afterOut shares; inside slot; inside shares; loop slot; loop shares; mutArg slot; mutArg shares; mutRecv slot; mutRecv shares; viaParam slot; viaParam shares; leaves slot; leaves shares"
+		assert strings.Join(got, "; ") == "afterOut slot; afterOut shares; inside slot; inside shares; loop slot; loop shares; mutArg slot; mutArg shares; mutRecv slot; mutRecv shares; viaParam shares; leaves slot; leaves shares"
 	}
 }
 

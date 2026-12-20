@@ -1974,7 +1974,9 @@ func lendSlot(pb mut Pb, fb mut Fb, l int) int {
 // callee by its field, an element place (copied into a slot and stored
 // back), and a provider's mut receiver reached through an interface
 // value (the copy-out entry over the by-place twin, copyOutEntry). Each
-// equals Go's arithmetic on the drawn values. Kills
+// equals Go's arithmetic on the drawn values, and each by-place twin of
+// the lowered program lends no argument to copy back. Kills
+// fromcheck-place-twin-placeholder-lends-its-mut-arguments,
 // fromcheck-mutplace-field-ref-of-a-copy,
 // fromcheck-mutplace-index-copy-not-written-back and
 // fromcheck-mutplace-shim-does-not-copy-back.
@@ -1984,6 +1986,24 @@ law MutArgumentIsItsPlace(x int, y int, z int, w int) {
 	let k = 1 + (z%9+9)%9
 	let i = (w%3 + 3) % 3
 	assert closureLoopRun(mutPlaceSrc(a, b, k, i)) == mutPlaceWant(a, b, k, i)
+	// Every by-place twin takes its mut parameters as refs and lends
+	// nothing to copy back (MutArgs all false).
+	let (lowered, why) = closuresLowered(mutPlaceSrc(a, b, k, i), "")
+	assert why == ""
+	match lowered {
+	case option.Some as p:
+		let mut twins = 0
+		for f in p.Value.Funcs {
+			if isPlaceTwin(f.Name) {
+				twins = twins + 1
+				for m in f.MutArgs {
+					assert !m
+				}
+			}
+		}
+		assert twins > 0
+	case option.None:
+	}
 	true
 }
 
@@ -2573,6 +2593,25 @@ func emitBacks(fb mut Fb, bs []back) {
 			emit(fb, ins(mir.OSetIndex, b.into, b.from, b.index, -1))
 		}
 	}
+}
+
+// entryCall emits the call i of a function the lowering makes (a
+// copy-out entry or a by-place twin over an extern, fromcheck.ergo),
+// whose callee fails with failset, as fallibleCall does a call of the
+// source: the mut arguments' places stored at both exits (afterCall,
+// from mark), each failure passed on as the function's own. It names no
+// source node: no try or catch of the source is around it.
+func entryCall(pb mut Pb, fb mut Fb, i mir.Ins, failset []int, mark int) fails Refused {
+	releaseFields(fb, mark, i.Xs)
+	if failset.Len() == 0 {
+		emit(fb, i)
+		afterCall(fb, mark)
+		return
+	}
+	let h = handler{node: -1, label: newLabel(fb), local: newLocal(fb, failUnion(pb, failset)), failset: failset, viaWith: false}
+	emit(fb, mir.Ins{..i, B: h.label, C: h.local})
+	afterCall(fb, mark)
+	try passOn(pb, fb, h, option.None)
 }
 
 // afterCall stores the places of the mut arguments of the call just

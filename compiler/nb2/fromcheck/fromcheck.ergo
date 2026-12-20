@@ -627,6 +627,10 @@ func refKey(pb mut Pb, pkg int, fn int, targs []int) string fails Refused {
 // copy-out key is left, the entry goes and the twin takes the key.
 func placeKey(key string) string { key + "#place" }
 
+// isPlaceTwin is whether name is a by-place twin's key or name
+// (placeKey).
+func isPlaceTwin(name string) bool { strings.HasSuffix(name, placeKey("")) }
+
 // placeAt is the index of the by-place twin of the function whose key is
 // key, its slot made (unlowered) when new; Func fills it when it lowers
 // the function.
@@ -736,7 +740,9 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		let em = try sigMuts(pb, pkg, fn)
 		if anyMut(em) {
 			let k = try funcRef(pb, pkg, fn, targs)
-			pb.funcs[placeAt(pb, pb.keys[k], targs.Len() > 0)] = try placeOverCopy(pb, pkg, f.File, f.Decl, targs, ef, em, k)
+			let at = placeAt(pb, pb.keys[k], targs.Len() > 0)
+			let twin = try placeOverCopy(pb, pkg, f.File, targs, ef, em, k)
+			pb.funcs[at] = twin
 		}
 		return ef
 	}
@@ -809,7 +815,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	// copy-out entry over it.
 	let at = placeAt(pb, try refKey(pb, pkg, fn, targs), targs.Len() > 0)
 	pb.funcs[at] = mir.Func{..lowered, Name: placeKey(name), ByLayout: targs.Len() > 0}
-	try copyOutEntry(pb, pkg, f.File, f.Decl, targs, lowered, muts, at)
+	try copyOutEntry(pb, pkg, f.File, targs, lowered, muts, at)
 }
 
 // copyOutEntry is the copy-out entry of the function whose by-place twin
@@ -818,7 +824,7 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 // is called with the slot's ref, and the slot is read back into the
 // parameter at both exits of the call (a lendBack, lendSlot). A stage:
 // see placeKey.
-func copyOutEntry(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], targs []int, body mir.Func, muts []bool, twin int) mir.Func fails Refused {
+func copyOutEntry(pb mut Pb, pkg int, file int, targs []int, body mir.Func, muts []bool, twin int) mir.Func fails Refused {
 	let mut fb = try newFb(pb, pkg, file, targs, body.Params)
 	fb.pos = body.Pos
 	fb.result = body.Result
@@ -837,7 +843,7 @@ func copyOutEntry(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], targ
 		args = args.Append(lendSlot(pb, &fb, i))
 	}
 	let d = newLocal(&fb, body.Result)
-	try fallibleCall(pb, &fb, decl, mir.Ins{..ins(mir.OCall, d, twin, -1, -1), Xs: args}, body.Fails, mark)
+	try entryCall(pb, &fb, mir.Ins{..ins(mir.OCall, d, twin, -1, -1), Xs: args}, body.Fails, mark)
 	emit(&fb, ins(mir.ORet, -1, if body.Result == mir.TUnit { -1 } else { d }, -1, -1))
 	mir.Func{..mir.NewFunc(body.Name, body.Params, fb.locals, body.Result, body.Fails, fb.code, fb.labels), MutArgs: muts, Pos: body.Pos, CodePos: fb.codePos}
 }
@@ -847,7 +853,7 @@ func copyOutEntry(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], targ
 // read into a local the extern is called with (copy-out, its MutArgs)
 // and stored back through the ref at both exits of the call. The extern
 // keeps the convention its runtime side has.
-func placeOverCopy(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], targs []int, ef mir.Func, muts []bool, k int) mir.Func fails Refused {
+func placeOverCopy(pb mut Pb, pkg int, file int, targs []int, ef mir.Func, muts []bool, k int) mir.Func fails Refused {
 	let mut fb = try newFb(pb, pkg, file, targs, ef.Params)
 	fb.pos = ef.Pos
 	fb.result = ef.Result
@@ -875,7 +881,7 @@ func placeOverCopy(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], tar
 		args = args.Append(v)
 	}
 	let d = newLocal(&fb, ef.Result)
-	try fallibleCall(pb, &fb, decl, mir.Ins{..ins(mir.OCall, d, k, -1, -1), Xs: args}, ef.Fails, mark)
+	try entryCall(pb, &fb, mir.Ins{..ins(mir.OCall, d, k, -1, -1), Xs: args}, ef.Fails, mark)
 	emit(&fb, ins(mir.ORet, -1, if ef.Result == mir.TUnit { -1 } else { d }, -1, -1))
 	let mut lent = []bool{}
 	for _ in 0..ef.Params {
