@@ -1,0 +1,22 @@
+import strings
+
+test ScratchExternBodyCapsClosure {
+	let src = "import ext\n\ntype IL { v int } implements ext.Lt\n\nfunc L(x IL) int { x.v }\n\nfunc use() string needs ext.Lt {\n\tlet b = ext.New()\n\tlet f = func() int { b.Get(1) }\n\t\"\\(f())\"\n}\n\nfunc Main(argc int) string {\n\twith context { ext.Lt: IL{v: 10} } {\n\t\tuse()\n\t}\n}\n"
+	let r = handlesTypeRun(externsRowCapStd("Lt", "Lt.L()"), "example.com/ext.Box\text\tbox\nexample.com/ext.NewBox\text\tnewBox\n", src)
+	assert strings.Contains(r, "callee needs capabilities")
+	assert strings.Contains(r, "ext.get needs ext.Lt")
+	assert r == "refused: call: callee needs capabilities: ext.get needs ext.Lt, which m.use does not bind (the lowering lost it)"
+}
+
+test ScratchExternBodyCapsPlainCallerNoRow {
+	let src = "import ext\n\nfunc Main(argc int) string {\n\tlet b = ext.New()\n\t\"\\(b.Get(1))\"\n}\n"
+	let r = handlesTypeRun(externsRowCapStd("Lt", "Lt.L()"), "example.com/ext.Box\text\tbox\nexample.com/ext.NewBox\text\tnewBox\n", src)
+	assert strings.Contains(r, "callee needs capabilities")
+	assert strings.Contains(r, "ext.get needs ext.Lt")
+	assert r == "refused: call: callee needs capabilities: ext.get needs ext.Lt, which m.Main does not bind (the lowering lost it)"
+}
+
+test ScratchExternBodyCapsPlainCallerWithRow {
+	let src = "import ext\n\ntype IL { v int } implements ext.Lt\n\nfunc L(x IL) int { x.v }\n\nfunc use() string needs ext.Lt {\n\tlet b = ext.New()\n\t\"\\(b.Get(1))\"\n}\n\nfunc Main(argc int) string {\n\twith context { ext.Lt: IL{v: 10} } {\n\t\tuse()\n\t}\n}\n"
+	assert handlesTypeRun(externsRowCapStd("Lt", "Lt.L()"), "example.com/ext.Box\text\tbox\nexample.com/ext.NewBox\text\tnewBox\n", src) == "11"
+}
