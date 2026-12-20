@@ -267,9 +267,9 @@
       "name": "interp-full-append-grows-to-len",
       "origin": "wf10 NB2-SPIKE r11 (OCap)",
       "file": "compiler/nb2/interp/cap.ergo",
-      "decl": "grownCap",
-      "from": "if n < cur { cur } else { mir.Grown(cur, n+1) }",
-      "to": "if n < cur { cur } else { mir.Grown(cur, n) }",
+      "decl": "capAppended",
+      "from": "\t\tmir.Grown(cur, n+m)\n",
+      "to": "\t\tmir.Grown(cur, n)\n",
       "rule": "Append to a full slice grows it to hold len+1 by mir.Grown.",
       "killers": [
         "compiler/nb2/rc:law:CapacityIsOnePolicy"
