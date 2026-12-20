@@ -13078,15 +13078,15 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "IsDirectiveText", File: "syntax/comments.ergo", Line: 53, End: 55},
 	{Name: "tokenNames", File: "syntax/diag.ergo", Line: 6, End: 19},
 	{Name: "tokenName", File: "syntax/diag.ergo", Line: 202, End: 202},
-	{Name: "isReserved", File: "syntax/diag.ergo", Line: 205, End: 205},
-	{Name: "isKeyword", File: "syntax/diag.ergo", Line: 208, End: 208},
-	{Name: "precAt", File: "syntax/diag.ergo", Line: 213, End: 215},
-	{Name: "isAssignOp", File: "syntax/diag.ergo", Line: 220, End: 220},
-	{Name: "habitMessages", File: "syntax/diag.ergo", Line: 254, End: 284},
-	{Name: "tokenHabit", File: "syntax/diag.ergo", Line: 288, End: 347},
-	{Name: "localDeclMessage", File: "syntax/diag.ergo", Line: 354, End: 373},
-	{Name: "quote", File: "syntax/diag.ergo", Line: 376, End: 376},
-	{Name: "itoa", File: "syntax/diag.ergo", Line: 379, End: 379},
+	{Name: "isReserved", File: "syntax/diag.ergo", Line: 210, End: 210},
+	{Name: "isKeyword", File: "syntax/diag.ergo", Line: 213, End: 213},
+	{Name: "precAt", File: "syntax/diag.ergo", Line: 218, End: 220},
+	{Name: "isAssignOp", File: "syntax/diag.ergo", Line: 225, End: 225},
+	{Name: "habitMessages", File: "syntax/diag.ergo", Line: 259, End: 289},
+	{Name: "tokenHabit", File: "syntax/diag.ergo", Line: 293, End: 352},
+	{Name: "localDeclMessage", File: "syntax/diag.ergo", Line: 359, End: 378},
+	{Name: "quote", File: "syntax/diag.ergo", Line: 381, End: 381},
+	{Name: "itoa", File: "syntax/diag.ergo", Line: 384, End: 384},
 	{Name: "LinesOf", File: "syntax/lines.ergo", Line: 9, End: 24},
 	{Name: "Lines.NumLines", File: "syntax/lines.ergo", Line: 27, End: 27},
 	{Name: "Lines.LineStart", File: "syntax/lines.ergo", Line: 30, End: 30},
@@ -25088,8 +25088,8 @@ var ergoInlines = [...]struct {
 	{Key: "syntax/comments.ergo@26.2", Call: 20722, Parent: ""},
 	{Key: "syntax/comments.ergo@30.36", Call: 20723, Parent: ""},
 	{Key: "syntax/comments.ergo@33.51", Call: 20724, Parent: ""},
-	{Key: "syntax/diag.ergo@376.31", Call: 20734, Parent: ""},
-	{Key: "syntax/diag.ergo@379.27", Call: 20735, Parent: ""},
+	{Key: "syntax/diag.ergo@381.31", Call: 20734, Parent: ""},
+	{Key: "syntax/diag.ergo@384.27", Call: 20735, Parent: ""},
 	{Key: "syntax/dump/columns.ergo@21.10", Call: 23668, Parent: ""},
 	{Key: "syntax/dump/columns.ergo@21.10>syntax/token.ergo@138.28", Call: 23383, Parent: "syntax/dump/columns.ergo@21.10"},
 	{Key: "syntax/dump/columns.ergo@22.16", Call: 23669, Parent: ""},
@@ -25247,9 +25247,9 @@ var ergoInlines = [...]struct {
 	{Key: "syntax/parse.ergo@781.4>syntax/parse.ergo@908.3>syntax/parse.ergo@914.55", Call: 20833, Parent: "syntax/parse.ergo@781.4>syntax/parse.ergo@908.3"},
 	{Key: "syntax/parse.ergo@781.4>syntax/parse.ergo@911.2", Call: 20830, Parent: "syntax/parse.ergo@781.4"},
 	{Key: "syntax/parse.ergo@817.10", Call: 20816, Parent: ""},
-	{Key: "syntax/parse.ergo@817.10>syntax/diag.ergo@376.31", Call: 20734, Parent: "syntax/parse.ergo@817.10"},
+	{Key: "syntax/parse.ergo@817.10>syntax/diag.ergo@381.31", Call: 20734, Parent: "syntax/parse.ergo@817.10"},
 	{Key: "syntax/parse.ergo@819.2", Call: 20818, Parent: ""},
-	{Key: "syntax/parse.ergo@819.2>syntax/diag.ergo@376.31", Call: 20734, Parent: "syntax/parse.ergo@819.2"},
+	{Key: "syntax/parse.ergo@819.2>syntax/diag.ergo@381.31", Call: 20734, Parent: "syntax/parse.ergo@819.2"},
 	{Key: "syntax/parse.ergo@894.3", Call: 20823, Parent: ""},
 	{Key: "syntax/parse.ergo@894.3>syntax/parse.ergo@908.3", Call: 20827, Parent: "syntax/parse.ergo@894.3"},
 	{Key: "syntax/parse.ergo@894.3>syntax/parse.ergo@908.3>syntax/parse.ergo@914.55", Call: 20833, Parent: "syntax/parse.ergo@894.3>syntax/parse.ergo@908.3"},
@@ -48346,10 +48346,10 @@ var ergoCalls = [...]ergoCall{
 	{Func: 4363, Callee: 115, File: 4356, Line: 54, Column: 2},
 	{Func: 4363, Callee: 115, File: 4356, Line: 54, Column: 41},
 	{Func: 4363, Callee: 115, File: 4356, Line: 54, Column: 102},
-	{Func: 4364, Callee: 39, File: 4365, Line: 358, Column: 14},
-	{Func: 4364, Callee: 39, File: 4365, Line: 364, Column: 5},
-	{Func: 4366, Callee: 1085, File: 4365, Line: 376, Column: 31},
-	{Func: 4367, Callee: 3829, File: 4365, Line: 379, Column: 27},
+	{Func: 4364, Callee: 39, File: 4365, Line: 363, Column: 14},
+	{Func: 4364, Callee: 39, File: 4365, Line: 369, Column: 5},
+	{Func: 4366, Callee: 1085, File: 4365, Line: 381, Column: 31},
+	{Func: 4367, Callee: 3829, File: 4365, Line: 384, Column: 27},
 	{Func: 4368, Callee: 67, File: 4369, Line: 11, Column: 19},
 	{Func: 4368, Callee: 39, File: 4369, Line: 11, Column: 47},
 	{Func: 4368, Callee: 356, File: 4369, Line: 12, Column: 11},
@@ -90212,14 +90212,14 @@ func (p *compiler_ssyntax__parser) tpos(j int) int {
 
 //line syntax/parse.ergo:713
 
-//line syntax/diag.ergo:376:1
+//line syntax/diag.ergo:381:1
 func compiler_ssyntax__quote(s string) string {
-	/*line syntax/diag.ergo:376:30*/ {
-		/*line syntax/diag.ergo:376:30*/ return strconv__quote(s)
+	/*line syntax/diag.ergo:381:30*/ {
+		/*line syntax/diag.ergo:381:30*/ return strconv__quote(s)
 	}
 }
 
-//line syntax/diag.ergo:377
+//line syntax/diag.ergo:382
 
 //line syntax/parse.ergo:1336:1
 func compiler_ssyntax__some(x uint32) uint32 {
@@ -95696,55 +95696,55 @@ func (t *compiler_ssyntax__Tree) mkVarDecl(m int, doc uint32, ext uint32, varTok
 
 //line syntax/view.ergo:593
 
-//line syntax/diag.ergo:288:1
+//line syntax/diag.ergo:293:1
 func compiler_ssyntax__tokenHabit(k uint8) int {
-	/*line syntax/diag.ergo:289:1*/ switch k {
+	/*line syntax/diag.ergo:294:1*/ switch k {
 	case uint8(93):
-		/*line syntax/diag.ergo:290:2*/ return 20
+		/*line syntax/diag.ergo:295:2*/ return 20
 	case uint8(94):
-		/*line syntax/diag.ergo:293:2*/ return 5
+		/*line syntax/diag.ergo:298:2*/ return 5
 	case uint8(95):
-		/*line syntax/diag.ergo:296:2*/ return 13
+		/*line syntax/diag.ergo:301:2*/ return 13
 	case uint8(96):
-		/*line syntax/diag.ergo:299:2*/ return 19
+		/*line syntax/diag.ergo:304:2*/ return 19
 	case uint8(97):
-		/*line syntax/diag.ergo:302:2*/ return 28
+		/*line syntax/diag.ergo:307:2*/ return 28
 	case uint8(98):
-		/*line syntax/diag.ergo:305:2*/ return 18
+		/*line syntax/diag.ergo:310:2*/ return 18
 	case uint8(99):
-		/*line syntax/diag.ergo:308:2*/ return 27
+		/*line syntax/diag.ergo:313:2*/ return 27
 	case uint8(100):
-		/*line syntax/diag.ergo:311:2*/ return 15
+		/*line syntax/diag.ergo:316:2*/ return 15
 	case uint8(101):
-		/*line syntax/diag.ergo:314:2*/ return 23
+		/*line syntax/diag.ergo:319:2*/ return 23
 	case uint8(102):
-		/*line syntax/diag.ergo:317:2*/ return 0
+		/*line syntax/diag.ergo:322:2*/ return 0
 	case uint8(103):
-		/*line syntax/diag.ergo:320:2*/ return 9
+		/*line syntax/diag.ergo:325:2*/ return 9
 	case uint8(104):
-		/*line syntax/diag.ergo:323:2*/ return 22
+		/*line syntax/diag.ergo:328:2*/ return 22
 	case uint8(105):
-		/*line syntax/diag.ergo:326:2*/ return 14
+		/*line syntax/diag.ergo:331:2*/ return 14
 	case uint8(106):
-		/*line syntax/diag.ergo:329:2*/ return 10
+		/*line syntax/diag.ergo:334:2*/ return 10
 	case uint8(107):
-		/*line syntax/diag.ergo:332:2*/ return 4
+		/*line syntax/diag.ergo:337:2*/ return 4
 	case uint8(49):
-		/*line syntax/diag.ergo:335:2*/ return 3
+		/*line syntax/diag.ergo:340:2*/ return 3
 	}
-	/*line syntax/diag.ergo:337:1*/ if k == uint8(38) || k == uint8(39) {
-		/*line syntax/diag.ergo:338:2*/ return 7
+	/*line syntax/diag.ergo:342:1*/ if k == uint8(38) || k == uint8(39) {
+		/*line syntax/diag.ergo:343:2*/ return 7
 	}
-	/*line syntax/diag.ergo:340:1*/ switch k {
+	/*line syntax/diag.ergo:345:1*/ switch k {
 	case uint8(37):
-		/*line syntax/diag.ergo:341:2*/ return 21
+		/*line syntax/diag.ergo:346:2*/ return 21
 	case uint8(50):
-		/*line syntax/diag.ergo:344:2*/ return 24
+		/*line syntax/diag.ergo:349:2*/ return 24
 	}
-	/*line syntax/diag.ergo:346:1*/ return (-1)
+	/*line syntax/diag.ergo:351:1*/ return (-1)
 }
 
-//line syntax/diag.ergo:289
+//line syntax/diag.ergo:294
 
 //line syntax/parse.ergo:720:1
 func (p *compiler_ssyntax__parser) tokLen() int {
@@ -95779,14 +95779,14 @@ func (p *compiler_ssyntax__parser) found() string {
 		/*line syntax/parse.ergo:817:2*/ {
 			/*line syntax/parse.ergo:817:15*/ p0_inl0 := p.lit(p.i)
 			/*line syntax/parse.ergo:817:2*/ {
-				/*line syntax/diag.ergo#ergo-inline-syntax/parse.ergo@817.10:376:30*/ return strconv__quote(p0_inl0)
+				/*line syntax/diag.ergo#ergo-inline-syntax/parse.ergo@817.10:381:30*/ return strconv__quote(p0_inl0)
 			}
 		}
 	}
 	/*line syntax/parse.ergo:819:1*/ {
 		/*line syntax/parse.ergo:819:7*/ p0_inl2 := compiler_ssyntax__tokenName(k)
 		/*line syntax/parse.ergo:819:1*/ {
-			/*line syntax/diag.ergo#ergo-inline-syntax/parse.ergo@819.2:376:30*/ return strconv__quote(p0_inl2)
+			/*line syntax/diag.ergo#ergo-inline-syntax/parse.ergo@819.2:381:30*/ return strconv__quote(p0_inl2)
 		}
 	}
 }
@@ -122027,7 +122027,7 @@ func compiler_ssyntax__tokenName(k uint8) string {
 
 //line syntax/diag.ergo:203
 
-//line syntax/diag.ergo:254:5
+//line syntax/diag.ergo:259:5
 var compiler_ssyntax__habitMessages []string = []string{"Ergo has no package clause; the directory names the package", "write one import per line: `import net/http`", "an import path is unquoted: `import net/http`", "Ergo declares names with `let x = e`, or `let mut x = e` for a name that is reassigned", "Ergo has no var; declare with `let x = e`, `let x T = e` or `let mut x = e`", "Ergo has no const; declare with `let x = e`: a literal takes the type its context expects", "an if or match header has no init statement; write `let x = f()` on the line before", "Ergo has no ++ or --; write `x += 1` or `x -= 1`", "Ergo has no three-clause for; write `for i in 0..n`", "Ergo has no range; write `for x in xs` or `for i, x in xs`", "Ergo has no switch; write `match x { case p: … }`", "Ergo has no type switch; write `match x { case T as t: … }`", "Ergo has no type assertions; write `match x { case T as t: … }`", "write `case _:` for the arm that matches the rest", "Ergo has no struct keyword; declare a record with `type Name { fields }`", "Ergo has no interface keyword; declare operations with `type Name { operations }` and a union with `type Name = A | B`", "Ergo has no receivers; make the receiver the first parameter: `func M(r T, …)`", "Ergo writes failures after the result: `func F(…) T fails E`", "Ergo has no go statement; start a task with `task.Go() { f() }`", "Ergo has no defer; register cleanup with `scope.OnExit`", "Ergo has no channels; use a typed queue", "Ergo has no channel operator; use a typed queue", "Ergo has no select; race tasks with `task.Race`", "Ergo has no map keyword; write `Map[K, V]`", "Ergo has no variadic parameters; take a slice `[]T`", "Ergo has no array of unknown length; write its length, `[N]T`, or use a slice `[]T`", "Ergo has no labels; break and continue act on the innermost for", "goto is not part of the language; use structured control flow", "fallthrough is not part of the language; list the patterns in one case"}
 
 //line syntax/parse.ergo:826:1
@@ -154889,12 +154889,12 @@ func (p *compiler_ssyntax__parser) refuseSingleton() {
 
 //line syntax/parse_decl.ergo:842
 
-//line syntax/diag.ergo:208:1
+//line syntax/diag.ergo:213:1
 func compiler_ssyntax__isKeyword(k uint8) bool {
-	/*line syntax/diag.ergo:208:31*/ return k >= uint8(62) && k <= uint8(90)
+	/*line syntax/diag.ergo:213:31*/ return k >= uint8(62) && k <= uint8(90)
 }
 
-//line syntax/diag.ergo:209
+//line syntax/diag.ergo:214
 
 //line syntax/parse_type.ergo:751:1
 func compiler_ssyntax__typeStarts(k uint8) bool {
@@ -155490,16 +155490,16 @@ func (p *compiler_ssyntax__parser) parsePattern() uint32 {
 
 //line syntax/parse_expr.ergo:1494
 
-//line syntax/diag.ergo:379:1
+//line syntax/diag.ergo:384:1
 func compiler_ssyntax__itoa(n int) string {
-	/*line syntax/diag.ergo:379:26*/ {
-		/*line syntax/diag.ergo:379:26*/ {
-			/*line syntax/diag.ergo:379:26*/ return strconv__formatDecimal(strconv__magnitude(int64(n)), n < 0)
+	/*line syntax/diag.ergo:384:26*/ {
+		/*line syntax/diag.ergo:384:26*/ {
+			/*line syntax/diag.ergo:384:26*/ return strconv__formatDecimal(strconv__magnitude(int64(n)), n < 0)
 		}
 	}
 }
 
-//line syntax/diag.ergo:380
+//line syntax/diag.ergo:385
 
 //line syntax/parse_type.ergo:291:1
 func (p *compiler_ssyntax__parser) parseRow(what string) {
@@ -212348,16 +212348,16 @@ func (p *compiler_ssyntax__parser) height(saved int) int {
 
 //line syntax/parse.ergo:956
 
-//line syntax/diag.ergo:213:1
+//line syntax/diag.ergo:218:1
 func compiler_ssyntax__precAt(k int) int {
-	/*line syntax/diag.ergo:214:1*/ if k >= 0 && k <= 48 {
-		/*line syntax/diag.ergo:214:24*/ return int("\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x04\x04\x05\x05\x05\x05\x04\x04\x05\x05\x05\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x01\x00\x00\x00\x00\x03\x03\x03\x00\x00\x03\x03\x03"[k])
+	/*line syntax/diag.ergo:219:1*/ if k >= 0 && k <= 48 {
+		/*line syntax/diag.ergo:219:24*/ return int("\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x04\x04\x05\x05\x05\x05\x04\x04\x05\x05\x05\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x01\x00\x00\x00\x00\x03\x03\x03\x00\x00\x03\x03\x03"[k])
 	} else {
-		/*line syntax/diag.ergo:214:51*/ return 0
+		/*line syntax/diag.ergo:219:51*/ return 0
 	}
 }
 
-//line syntax/diag.ergo:214
+//line syntax/diag.ergo:219
 
 //line syntax/parse.ergo:963:1
 func compiler_ssyntax__maxInt(a int, b int) int {
@@ -214259,19 +214259,19 @@ func (p *compiler_ssyntax__parser) localDecl(h int) {
 
 //line syntax/parse_expr.ergo:1198
 
-//line syntax/diag.ergo:205:1
+//line syntax/diag.ergo:210:1
 func compiler_ssyntax__isReserved(k uint8) bool {
-	/*line syntax/diag.ergo:205:32*/ return k >= uint8(93) && k <= uint8(107)
+	/*line syntax/diag.ergo:210:32*/ return k >= uint8(93) && k <= uint8(107)
 }
 
-//line syntax/diag.ergo:206
+//line syntax/diag.ergo:211
 
-//line syntax/diag.ergo:220:1
+//line syntax/diag.ergo:225:1
 func compiler_ssyntax__isAssignOp(k uint8) bool {
-	/*line syntax/diag.ergo:220:32*/ return k == uint8(44) || k >= uint8(24) && k <= uint8(34)
+	/*line syntax/diag.ergo:225:32*/ return k == uint8(44) || k >= uint8(24) && k <= uint8(34)
 }
 
-//line syntax/diag.ergo:221
+//line syntax/diag.ergo:226
 
 //line syntax/parse_expr.ergo:1562:1
 func (p *compiler_ssyntax__parser) parseRecordPattern(typ uint32) uint32 {
@@ -237704,34 +237704,34 @@ func (p *compiler_ssyntax__parser) errorFix(at int, length int, message string, 
 
 //line syntax/parse.ergo:921
 
-//line syntax/diag.ergo:354:1
+//line syntax/diag.ergo:359:1
 func compiler_ssyntax__localDeclMessage(h int, shown string, name string, reassigned bool) string {
-	/*line syntax/diag.ergo:355:1*/ s := shown
-	/*line syntax/diag.ergo:358:1*/ r := ergo__Range[int]{Start: 0, End: len(s)}
-	/*line syntax/diag.ergo:358:1*/ for i := r.Start; i < r.End; i++ {
-		/*line syntax/diag.ergo:359:2*/ if s[i] == uint8(10) {
-			/*line syntax/diag.ergo:360:3*/ s = s[:i] + "…"
-			/*line syntax/diag.ergo:361:3*/ break
+	/*line syntax/diag.ergo:360:1*/ s := shown
+	/*line syntax/diag.ergo:363:1*/ r := ergo__Range[int]{Start: 0, End: len(s)}
+	/*line syntax/diag.ergo:363:1*/ for i := r.Start; i < r.End; i++ {
+		/*line syntax/diag.ergo:364:2*/ if s[i] == uint8(10) {
+			/*line syntax/diag.ergo:365:3*/ s = s[:i] + "…"
+			/*line syntax/diag.ergo:366:3*/ break
 		}
 	}
-	/*line syntax/diag.ergo:364:1*/ if len(s) > 48 {
-		/*line syntax/diag.ergo:365:2*/ n := 47
-		/*line syntax/diag.ergo:366:2*/ for n > 0 && s[n]&uint8(192) == uint8(128) {
-			/*line syntax/diag.ergo:367:3*/ n = n - 1
+	/*line syntax/diag.ergo:369:1*/ if len(s) > 48 {
+		/*line syntax/diag.ergo:370:2*/ n := 47
+		/*line syntax/diag.ergo:371:2*/ for n > 0 && s[n]&uint8(192) == uint8(128) {
+			/*line syntax/diag.ergo:372:3*/ n = n - 1
 		}
-		/*line syntax/diag.ergo:369:2*/ s = s[:n] + "…"
+		/*line syntax/diag.ergo:374:2*/ s = s[:n] + "…"
 	}
-	/*line syntax/diag.ergo:371:11*/ var if8 string
-	/*line syntax/diag.ergo:371:11*/ if reassigned {
-		/*line syntax/diag.ergo:371:27*/ if8 = name + " is reassigned"
+	/*line syntax/diag.ergo:376:11*/ var if8 string
+	/*line syntax/diag.ergo:376:11*/ if reassigned {
+		/*line syntax/diag.ergo:376:27*/ if8 = name + " is reassigned"
 	} else {
-		/*line syntax/diag.ergo:371:60*/ if8 = name + " is never reassigned"
+		/*line syntax/diag.ergo:376:60*/ if8 = name + " is never reassigned"
 	}
-	/*line syntax/diag.ergo:371:1*/ why := if8
-	/*line syntax/diag.ergo:372:1*/ return compiler_ssyntax__habitMessages[h] + "; here `" + s + "`, since " + why
+	/*line syntax/diag.ergo:376:1*/ why := if8
+	/*line syntax/diag.ergo:377:1*/ return compiler_ssyntax__habitMessages[h] + "; here `" + s + "`, since " + why
 }
 
-//line syntax/diag.ergo:355
+//line syntax/diag.ergo:360
 
 //line syntax/view.ergo:726:1
 func (t *compiler_ssyntax__Tree) mkCompositeLit(m int, typ uint32, lbrace int, dotdot uint32, base uint32, rbrace int) uint32 {

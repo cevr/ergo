@@ -43,7 +43,11 @@ All from the daily riffs (session database), measured.
 - **Wall-clock timing in tests**: a law was failed at 5,001 ms against a 5,000 ms limit (riff Dec 11). Timing waits in scenarios were replaced by law checks (`970c2142`).
 - **Caps**: the 20-pending-entries cap per session was hit 29 times on the Linux box (riff Dec 11). No commit lifting it was found.
 
+- **A 60-minute staleness timer misses a 60-minute cache every hour** (riff Dec 19, measured): periodic queue staleness checks, orchestrate briefs, and monitors did not pause during the 23-hour Sabbath (112 synthetic wakes, 171 turns, 2.89M cache writes, 24.08M reads), and a 60.0-minute check period plus turn execution lands at 60.1–60.5 minutes — 6 to 30 seconds past the 1-hour cache lifetime on 21 consecutive Mac root wakes.
+
 ## 5. Still open
+
+- Pause periodic synthetic wakes (queue staleness checks, idle orchestrate briefs, non-urgent monitors) and idle auto-compactions during Sabbath rest (with one coalesced check after rest ends); outside rest, gate staleness wakes on a changed queue/commitments digest and tick at 52 minutes instead of 60 minutes (proposed Dec 19).
 
 - `IDLE`-padded bare sleeps (`sleep 90; echo waited`, `sleep 120; date`) and `timeout`-wrapped `gh --watch` commands escaped `b4094e7c` for 68 turns / 10.70M prompt tokens after install on Dec 16 (proposed Dec 16).
 - Background `while kill -0 / ps / pgrep … sleep` watcher shells burned 18.77M prompt tokens across 106 turns on Dec 16 (proposed Dec 15 and 16).

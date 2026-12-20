@@ -47,7 +47,8 @@ func StatusName(s uint8) string {
 
 // AttemptOutcome records the execution outcome of one obligation on one
 // mutant. Why is why a run judged nothing (a refusal, a signal, the memory
-// bound or the deadline; its TimedOut is set), "" when it judged.
+// bound or the deadline), "" when it judged; TimedOut is set only for the
+// deadline. Either one leaves the attempt unjudged.
 type AttemptOutcome {
 	Killer     string,
 	Failed     bool,
@@ -193,9 +194,13 @@ func JudgeEvaluation(ev MutantEvaluation) ReportRow {
 	let mut actual = []string{}
 	let mut seenKillers = dense.NewStrings()
 	let mut anyTimeout = false
+	let mut unjudgedWhy = ""
 	for a in ev.Attempts {
-		if a.TimedOut {
-			anyTimeout = true
+		if a.TimedOut || a.Why != "" {
+			anyTimeout = anyTimeout || a.TimedOut
+			if unjudgedWhy == "" {
+				unjudgedWhy = if a.TimedOut { "timeout" } else { a.Why }
+			}
 			continue
 		}
 		if a.Failed && !a.Skipped && a.Killer != "" {
@@ -225,7 +230,7 @@ func JudgeEvaluation(ev MutantEvaluation) ReportRow {
 			UniqueKiller: uniq,
 		}
 	}
-	if anyTimeout {
+	if unjudgedWhy != "" {
 		return ReportRow{
 			Name:         ev.Name,
 			Origin:       ev.Origin,
@@ -236,9 +241,9 @@ func JudgeEvaluation(ev MutantEvaluation) ReportRow {
 			Killers:      []string{},
 			Rule:         ev.Rule,
 			Op:           ev.Op,
-			Note:         "timeout",
+			Note:         if anyTimeout { "timeout" } else { unjudgedWhy },
 			Cached:       ev.Cached,
-			TimedOut:     true,
+			TimedOut:     anyTimeout,
 			UniqueKiller: "",
 		}
 	}

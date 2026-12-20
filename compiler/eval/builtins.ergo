@@ -1,8 +1,11 @@
 import bits
 import compiler/syntax
+import crc32
 import hex
 import math
 import option
+import sha256
+import sha512
 import slices
 import strconv
 import strings
@@ -757,6 +760,19 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "appendSlice" { return NatConcat }
 		if name == "sliceLen" { return NatLen }
 		return NatNone
+	}
+	if normPkg == "sha256" {
+		if name == "Sum" { return NatSha256Sum }
+	}
+	if normPkg == "sha512" {
+		if name == "Sum" { return NatSha512Sum }
+	}
+	if normPkg == "sha1" {
+		if name == "Sum" { return NatSha1Sum }
+	}
+	if normPkg == "crc32" {
+		if name == "Checksum" { return NatCrc32Checksum }
+		if name == "Update" { return NatCrc32UpdateText }
 	}
 	if normPkg == "builtin" {
 		if name == "MakeSlice" { return NatMakeSlice }
@@ -1904,6 +1920,36 @@ func invokeBitsNative(prog mut Program, id uint32, args []Val) (Val, Val, string
 
 law StdNativeLookupRecognizesCoreAndStdlib() {
 	ResolveStdNativeID("strings", "Split") == NatStrSplit && ResolveStdNativeID("slices", "Sort") == NatSlicesSort && ResolveStdNativeID("math", "Sqrt") == NatMathSqrt && ResolveStdNativeID("strconv", "Atoi") == NatStrconvAtoi && ResolveStdNativeID("option", "Map") == NatCbOptionMap && ResolveStdNativeID("core", "Append") == NatAppend && ResolveStdNativeID("strings", "FromBytes") == NatText
+}
+
+// StdDigestNativesAreBoundByNameAtBlockCost: std sha256.Sum, sha512.Sum,
+// sha1.Sum, crc32.Checksum and crc32.Update resolve to the evaluator's
+// natives by their std names, whatever the std body is (a call from
+// another package binds through ResolveStdNativeID, emitPkgOrNativeCall),
+// and on s repeated to n bytes the sha256, sha512 and crc32 natives give
+// std's own results, read the string with no []byte materialised and are
+// charged once per block they compress: at most 3*(n/64+1) steps in all.
+// Mutants: eval-sha256-sum-not-bound-by-name.
+law StdDigestNativesAreBoundByNameAtBlockCost(s string, k uint8) {
+	let n = 64 * (int(k)%64 + 1)
+	let unit = if s == "" { "a" } else { s }
+	let text = strings.Repeat(unit, n/unit.Len()+1)[:n]
+	let named = ResolveStdNativeID("std/sha1", "Sum") == NatSha1Sum && ResolveStdNativeID("crc32", "Update") == NatCrc32UpdateText
+	let ids = []uint32{ResolveStdNativeID("github.com/cevr/ergo/std/sha256", "Sum"), ResolveStdNativeID("std/sha512", "Sum"), ResolveStdNativeID("crc32", "Checksum")}
+	let mut prog = NewProgram()
+	let mut na = NewNativeObjArena()
+	let arg = AllocStrVal(&prog.Arena, TypeString, text)
+	let mut got = []Val{}
+	let mut used = uint64(0)
+	let mut clean = true
+	for id in ids {
+		let (v, _, defect, work) = InvokePureNativeWithEnv(&prog, &na, false, id, []uint32{}, []Val{arg})
+		got = got.Append(v)
+		used = used + work
+		clean = clean && defect == ""
+	}
+	let same = got[0].Tag == TagStr && ReadStr(prog.Arena, got[0]) == sha256.Sum(text) && got[1].Tag == TagStr && ReadStr(prog.Arena, got[1]) == sha512.Sum(text) && uint32(got[2].Data) == crc32.Checksum(text)
+	named && clean && same && used <= uint64(3*(n/64+1))
 }
 
 // BuiltinExternsStrconvCmpAndMakeSliceAgree: the evaluator resolves and runs

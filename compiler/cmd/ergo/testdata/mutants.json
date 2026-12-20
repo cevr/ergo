@@ -956,9 +956,9 @@
       "name": "cmd-ergo-mutants-refused-nonzero-kills",
       "origin": "wf10 GOFREE-MUTANTS-REFUSED-KILLER-IS-NOT-A-KILL",
       "file": "compiler/cmd/ergo/mutants_cmd.ergo",
-      "decl": "evaluateOneMutation",
-      "from": "\t\tlet killed = runRes.Status == 1\n",
-      "to": "\t\tlet killed = runRes.Status != 0\n",
+      "decl": "mutantKillerAttempt",
+      "from": "\tlet killed = res.Status == 1 || (res.Status == 2 && mutantKillerFailedIn(name, res.Stdout))\n",
+      "to": "\tlet killed = res.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
     },
@@ -1838,6 +1838,28 @@
       "killers": [
         "compiler/cmd/ergo:law:MutantRefuteVerdictKillsWhenTheLawStopsRefuting"
       ]
+    },
+    {
+      "name": "mutants-killer-failed-defect-is-refusal",
+      "origin": "MUTANTS-ERGO-JUDGES-A-KILLER-THAT-FAILS-UNDER-THE-MUTANT-AS-A-KILL r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantKillerAttempt",
+      "from": "\tlet killed = res.Status == 1 || (res.Status == 2 && mutantKillerFailedIn(name, res.Stdout))\n",
+      "to": "\tlet killed = res.Status == 1 || (res.Status == 2 && mutantKillerFailedIn(name, res.Stdout) && false)\n",
+      "rule": "A killer whose own test or law defects under the mutant (ergo test exits 2 with its FAIL line and the FAIL summary, docs/spec/runtime.md Tests 3) kills the row; only a status-2 run that decided no verdict for the killer is ergo test's refusal.",
+      "killers": [
+        "compiler/cmd/ergo:law:KillerThatFailsUnderTheMutantIsAKill"
+      ]
+    },
+    {
+      "name": "code-diff-revision-read-as-folder",
+      "origin": "wf10 ERGO-CODE-DIFF-READS-GIT-REVISIONS r1",
+      "file": "compiler/cmd/ergo/code_cmd.ergo",
+      "decl": "codeTablesAtBase",
+      "from": "\tif isFolder {\n",
+      "to": "\tif true {\n",
+      "rule": "ergo code diff BASE reads a BASE that is no folder as a git revision (its tree, through git archive): read as a folder, a revision is not found and the diff fails with status 1, as before the revision was read.",
+      "killers": ["compiler/cmd/ergo:law:CodeDiffReadsARevisionAsItsTree"]
     }
   ]
 }

@@ -103,6 +103,15 @@ let NatBase64EncodeToString = uint32(284)
 let NatCrc32Update = uint32(285)
 // NatCrc32ChecksumIEEE computes IEEE CRC-32 over []byte.
 let NatCrc32ChecksumIEEE = uint32(286)
+// NatSha256Sum is std sha256.Sum: the SHA-256 digest of a string, as a
+// string, charged once per 64-byte block.
+let NatSha256Sum = uint32(361)
+// NatCrc32Checksum is std crc32.Checksum: the IEEE CRC-32 of a string,
+// charged once per 64 bytes.
+let NatCrc32Checksum = uint32(362)
+// NatCrc32UpdateText is std crc32.Update: an IEEE CRC-32 carried over a
+// string, charged once per 64 bytes.
+let NatCrc32UpdateText = uint32(363)
 
 // NatFilepathJoin joins path segments.
 let NatFilepathJoin = uint32(287)
@@ -1111,6 +1120,11 @@ func crc32ChecksumBytes(bs []byte) uint32 {
 	crc32.ChecksumBytes(bs)
 }
 
+// nativesPureBlockCost is the steps a digest native charges for n bytes:
+// one, and one per block of the given size it compresses, as a native
+// cannot loop.
+func nativesPureBlockCost(n int, block int) uint64 { uint64(1 + n/block) }
+
 // EvalDigestNativesAgreeWithStd: the evaluator's digest helpers agree with
 // the std digests they wrap, on generated text and starting checksums.
 law EvalDigestNativesAgreeWithStd(s string, crc uint32) {
@@ -1606,12 +1620,25 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 	if id == NatSha1Sum {
 		let s = ReadStr(prog.Arena, args[0])
 		let sum = sha1SumBytes(strings.Bytes(s))
-		return (AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(sum)), UnitVal(), "", uint64(1 + s.Len()))
+		return (AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(sum)), UnitVal(), "", nativesPureBlockCost(s.Len(), 64))
 	}
 	if id == NatSha512Sum {
 		let s = ReadStr(prog.Arena, args[0])
 		let sum = sha512SumBytes(strings.Bytes(s))
-		return (AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(sum)), UnitVal(), "", uint64(1 + s.Len()))
+		return (AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(sum)), UnitVal(), "", nativesPureBlockCost(s.Len(), 128))
+	}
+	if id == NatSha256Sum {
+		let s = ReadStr(prog.Arena, args[0])
+		return (AllocStrVal(&prog.Arena, TypeString, sha256.Sum(s)), UnitVal(), "", nativesPureBlockCost(s.Len(), 64))
+	}
+	if id == NatCrc32Checksum {
+		let s = ReadStr(prog.Arena, args[0])
+		return (MakeIntVal(prog.Types, TypeUint32, uint64(crc32.Checksum(s))), UnitVal(), "", nativesPureBlockCost(s.Len(), 64))
+	}
+	if id == NatCrc32UpdateText {
+		let s = ReadStr(prog.Arena, args[1])
+		let next = crc32.Update(uint32(args[0].Data), s)
+		return (MakeIntVal(prog.Types, TypeUint32, uint64(next)), UnitVal(), "", nativesPureBlockCost(s.Len(), 64))
 	}
 	if id == NatSha256Sum256 {
 		let (bs, _, ok) = readBytesFromSlice(prog.Arena, args[0])
@@ -1623,7 +1650,7 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		for i in 0..32 {
 			elems = elems.Append(MakeIntVal(prog.Types, TypeUint8, uint64(arr[i])))
 		}
-		return (MakeArrayVal(&prog.Arena, TypeBytes, elems), UnitVal(), "", uint64(1 + bs.Len()))
+		return (MakeArrayVal(&prog.Arena, TypeBytes, elems), UnitVal(), "", nativesPureBlockCost(bs.Len(), 64))
 	}
 	if id == NatHmacSum1 || id == NatHmacSum256 || id == NatHmacSum512 {
 		let alg = if id == NatHmacSum256 { int64(256) } else if id == NatHmacSum512 { int64(512) } else { int64(1) }
@@ -1711,14 +1738,14 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 			return (UnitVal(), UnitVal(), "hash/crc32.Update of unsupported table or bytes", uint64(1))
 		}
 		let next = crc32UpdateBytes(crc, bs)
-		return (MakeIntVal(prog.Types, TypeUint32, uint64(next)), UnitVal(), "", uint64(1 + bs.Len()))
+		return (MakeIntVal(prog.Types, TypeUint32, uint64(next)), UnitVal(), "", nativesPureBlockCost(bs.Len(), 64))
 	}
 	if id == NatCrc32ChecksumIEEE {
 		let (bs, _, ok) = readBytesFromSlice(prog.Arena, args[0])
 		if !ok {
 			return (UnitVal(), UnitVal(), "hash/crc32.ChecksumIEEE of unsupported bytes", uint64(1))
 		}
-		return (MakeIntVal(prog.Types, TypeUint32, uint64(crc32ChecksumBytes(bs))), UnitVal(), "", uint64(1 + bs.Len()))
+		return (MakeIntVal(prog.Types, TypeUint32, uint64(crc32ChecksumBytes(bs))), UnitVal(), "", nativesPureBlockCost(bs.Len(), 64))
 	}
 	if id == NatFilepathJoin {
 		let n = int(ReadSliceLen(prog.Arena, args[0]))
