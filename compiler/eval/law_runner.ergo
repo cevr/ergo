@@ -391,8 +391,9 @@ func drawLawCaseArgs(prog mut Program, plan LawPlan, refTab RefinementTable, r m
 }
 
 // law_runnerWhereRun is the verdict of the law name of the one-file
-// package src, run by the evaluator at seed 1.
-func law_runnerWhereRun(src string, name string) LawVerdict {
+// package src, run by the evaluator at seed 1 (and --bound bound when it
+// is not 0).
+func law_runnerWhereRun(src string, name string, bound uint32) LawVerdict {
 	let unit = load.Unit{
 		Tab:   load.TablesOf("", ""),
 		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
@@ -408,14 +409,15 @@ func law_runnerWhereRun(src string, name string) LawVerdict {
 			fnIdx = uint32(i)
 		}
 	}
-	RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, LawRunConfig{..DefaultLawRunConfig(DefaultBudget(), uint64(1)), Bound: bound})
 }
 
 // WhereParameterDrawsOnlyValuesThatSatisfyIt: a law parameter's where
 // bounds its draws, as stage 0 draws input.Where (eval/cases.go
 // genRefined): over drawn bounds lo <= hi, a law whose body is its
 // parameter's where holds on every case drawn, at int8, int, uint16 and a
-// string's length; a where over an earlier parameter is skipped with
+// string's length, and under --bound too (a where parameter has no
+// series: the run draws); a where over an earlier parameter is skipped with
 // stage 0's AdmissionVerdict, never drawn over its whole type.
 law WhereParameterDrawsOnlyValuesThatSatisfyIt(x uint8, y uint8, k uint8) {
 	let kind = int(k % 4)
@@ -429,10 +431,12 @@ law WhereParameterDrawsOnlyValuesThatSatisfyIt(x uint8, y uint8, k uint8) {
 	let clause = if kind == 3 { "\(lo) <= len(a) && len(a) <= \(hi)" } else { "\(lo) <= a && a <= \(hi)" }
 	let decl = if kind == 3 { "a string" } else { "a " + typ }
 	let src = "law W(\(decl) where \(clause)) {\n\t\(clause)\n}\n\nlaw R(a int where \(lo) <= a && a <= \(hi), b int where b < a) {\n\tb < a\n}\n"
-	let w = law_runnerWhereRun(src, "W")
-	assert w.Status == StatusPassed
-	assert w.CasesRun == w.TotalCases && w.CasesRun > uint32(0)
-	let r = law_runnerWhereRun(src, "R")
+	for bound in []uint32{uint32(0), uint32(3)} {
+		let w = law_runnerWhereRun(src, "W", bound)
+		assert w.Status == StatusPassed
+		assert w.CasesRun == w.TotalCases && w.CasesRun > uint32(0)
+	}
+	let r = law_runnerWhereRun(src, "R", uint32(0))
 	r.Status == StatusSkipped && r.Reason == "a where over earlier parameters: ergo test runs it" && r.CasesRun == uint32(0)
 }
 
