@@ -678,72 +678,16 @@ func ea64Patch(w mut Buf, ins []ea64In, lay ea64Layout) int fails NotLinked {
 			let target = sAddr + d.RelocAdds[r]
 			let t = d.RelocTypes[r]
 			if t == RAArch64Call26 || t == RAArch64Jump26 {
-				let word = ReadU32At(w.b, at) catch {
-				case Short:
-					return linkRefuse("reloc", "input \(i): relocation \(r) is past its section")
-				}
-				let want = if t == RAArch64Call26 { uint32(0x25) } else { uint32(0x05) }
-				if (word >> uint32(26)) != want {
-					return linkRefuse("reloc", "input \(i): relocation \(r) does not patch a branch instruction")
-				}
-				let delta = bits.Signed64(target - p)
-				if delta%4 != 0 {
-					return linkRefuse("reloc", "input \(i): relocation \(r) to \(d.SymNames[sym]) is not instruction aligned")
-				}
-				if delta < -0x8000000 || delta >= 0x8000000 {
-					return linkRefuse("reloc", "input \(i): relocation \(r) to \(d.SymNames[sym]) is out of branch range")
-				}
-				let imm26 = uint32(bits.Unsigned64(delta/int64(4)) & uint64(0x3ffffff))
-				w.Put32(at, (word & ^uint32(0x3ffffff))|imm26)
+				try ea64PatchBranch(w, at, target, p, t, i, r, d.SymNames[sym])
 			} else if t == RAArch64AdrPrelPgHi21 || t == RAArch64AdrGotPage {
 				// A GOT page is relaxed to S's own page: every symbol is
 				// defined in the image (ea64Resolve), and LD64_GOT_LO12_NC
 				// becomes the ADD that completes S's address.
-				let word = ReadU32At(w.b, at) catch {
-				case Short:
-					return linkRefuse("reloc", "input \(i): relocation \(r) is past its section")
-				}
-				if (word & uint32(0x9f000000)) != uint32(0x90000000) {
-					return linkRefuse("reloc", "input \(i): relocation \(r) does not patch an ADRP instruction")
-				}
-				let pageDelta = bits.Signed64((target & ^uint64(0xfff)) - (p & ^uint64(0xfff)))
-				if pageDelta < -0x100000000 || pageDelta >= 0x100000000 {
-					return linkRefuse("reloc", "input \(i): relocation \(r) to \(d.SymNames[sym]) is out of ADRP page range")
-				}
-				let pg = pageDelta >> 12
-				let immlo = uint32(pg & int64(3))
-				let immhi = uint32((pg >> 2) & int64(0x7ffff))
-				w.Put32(at, (word & ^uint32(0x60ffffe0))|(immhi<<uint32(5))|(immlo<<uint32(29)))
+				try ea64PatchAdrp(w, at, p, target, i, r, d.SymNames[sym])
 			} else if t == RAArch64AddAbsLo12Nc {
-				let word = ReadU32At(w.b, at) catch {
-				case Short:
-					return linkRefuse("reloc", "input \(i): relocation \(r) is past its section")
-				}
-				let top = word & uint32(0xff800000)
-				if top != uint32(0x91000000) && top != uint32(0x11000000) {
-					return linkRefuse("reloc", "input \(i): relocation \(r) does not patch an ADD immediate instruction")
-				}
-				if ((word >> uint32(22)) & uint32(1)) != uint32(0) {
-					return linkRefuse("reloc", "input \(i): relocation \(r) patches a shifted ADD immediate")
-				}
-				let lo12 = target & uint64(0xfff)
-				let patched = (word & ^(uint32(0xfff) << uint32(10))) | (uint32(lo12) << uint32(10))
-				w.Put32(at, patched)
+				try ea64PatchAddLo12(w, at, target, i, r)
 			} else if t == RAArch64Ldst8AbsLo12Nc || t == RAArch64Ldst16AbsLo12Nc || t == RAArch64Ldst32AbsLo12Nc || t == RAArch64Ldst64AbsLo12Nc || t == RAArch64Ldst128AbsLo12Nc {
-				let word = ReadU32At(w.b, at) catch {
-				case Short:
-					return linkRefuse("reloc", "input \(i): relocation \(r) is past its section")
-				}
-				let shift = ea64LdstShift(t)
-				let bytes = 1 << shift
-				if (word&uint32(0x3b000000)) != uint32(0x39000000) || ea64LdstScale(word) != shift {
-					return linkRefuse("reloc", "input \(i): relocation \(r) does not patch a \(bytes)-byte load or store with an unsigned offset")
-				}
-				let lo12 = target & uint64(0xfff)
-				if lo12%uint64(bytes) != uint64(0) {
-					return linkRefuse("reloc", "input \(i): relocation \(r) to \(d.SymNames[sym]) is not \(bytes)-byte aligned")
-				}
-				w.Put32(at, (word & ^(uint32(0xfff)<<uint32(10)))|(uint32(lo12>>uint64(shift))<<uint32(10)))
+				try ea64PatchLdst(w, at, target, t, i, r, d.SymNames[sym])
 			} else if t == RAArch64Ld64GotLo12Nc {
 				// Relaxed as a static linker does: LDR Xt, [Xn, GOT lo12]
 				// becomes ADD Xt, Xn, #lo12(S), after the ADRP to S's page.
@@ -776,6 +720,84 @@ func ea64Patch(w mut Buf, ins []ea64In, lay ea64Layout) int fails NotLinked {
 		}
 	}
 	applied
+}
+
+// ea64PatchBranch patches the B or BL (CALL26 or JUMP26, type t) at file
+// offset at, placed at p, to reach target.
+func ea64PatchBranch(w mut Buf, at int, target uint64, p uint64, t uint32, input int, r int, name string) fails NotLinked {
+	let word = ReadU32At(w.b, at) catch {
+	case Short:
+		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
+	}
+	let want = if t == RAArch64Call26 { uint32(0x25) } else { uint32(0x05) }
+	if (word >> uint32(26)) != want {
+		return linkRefuse("reloc", "input \(input): relocation \(r) does not patch a branch instruction")
+	}
+	let delta = bits.Signed64(target - p)
+	if delta%4 != 0 {
+		return linkRefuse("reloc", "input \(input): relocation \(r) to \(name) is not instruction aligned")
+	}
+	if delta < -0x8000000 || delta >= 0x8000000 {
+		return linkRefuse("reloc", "input \(input): relocation \(r) to \(name) is out of branch range")
+	}
+	let imm26 = uint32(bits.Unsigned64(delta/int64(4)) & uint64(0x3ffffff))
+	w.Put32(at, (word & ^uint32(0x3ffffff))|imm26)
+}
+
+// ea64PatchAdrp patches the ADRP at file offset at, placed at p, to
+// target's 4 KiB page.
+func ea64PatchAdrp(w mut Buf, at int, p uint64, target uint64, input int, r int, name string) fails NotLinked {
+	let word = ReadU32At(w.b, at) catch {
+	case Short:
+		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
+	}
+	if (word & uint32(0x9f000000)) != uint32(0x90000000) {
+		return linkRefuse("reloc", "input \(input): relocation \(r) does not patch an ADRP instruction")
+	}
+	let pageDelta = bits.Signed64((target & ^uint64(0xfff)) - (p & ^uint64(0xfff)))
+	if pageDelta < -0x100000000 || pageDelta >= 0x100000000 {
+		return linkRefuse("reloc", "input \(input): relocation \(r) to \(name) is out of ADRP page range")
+	}
+	let pg = pageDelta >> 12
+	let immlo = uint32(pg & int64(3))
+	let immhi = uint32((pg >> 2) & int64(0x7ffff))
+	w.Put32(at, (word & ^uint32(0x60ffffe0))|(immhi<<uint32(5))|(immlo<<uint32(29)))
+}
+
+// ea64PatchAddLo12 patches the unshifted ADD immediate at file offset at
+// to add target's low 12 bits.
+func ea64PatchAddLo12(w mut Buf, at int, target uint64, input int, r int) fails NotLinked {
+	let word = ReadU32At(w.b, at) catch {
+	case Short:
+		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
+	}
+	let top = word & uint32(0xff800000)
+	if top != uint32(0x91000000) && top != uint32(0x11000000) {
+		return linkRefuse("reloc", "input \(input): relocation \(r) does not patch an ADD immediate instruction")
+	}
+	if ((word >> uint32(22)) & uint32(1)) != uint32(0) {
+		return linkRefuse("reloc", "input \(input): relocation \(r) patches a shifted ADD immediate")
+	}
+	w.Put32(at, (word & ^(uint32(0xfff)<<uint32(10)))|(uint32(target&uint64(0xfff))<<uint32(10)))
+}
+
+// ea64PatchLdst patches the unsigned-offset load or store at file offset
+// at (LDSTn_ABS_LO12_NC, type t) to target's low 12 bits, scaled.
+func ea64PatchLdst(w mut Buf, at int, target uint64, t uint32, input int, r int, name string) fails NotLinked {
+	let word = ReadU32At(w.b, at) catch {
+	case Short:
+		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
+	}
+	let shift = ea64LdstShift(t)
+	let bytes = 1 << shift
+	if (word&uint32(0x3b000000)) != uint32(0x39000000) || ea64LdstScale(word) != shift {
+		return linkRefuse("reloc", "input \(input): relocation \(r) does not patch a \(bytes)-byte load or store with an unsigned offset")
+	}
+	let lo12 = target & uint64(0xfff)
+	if lo12%uint64(bytes) != uint64(0) {
+		return linkRefuse("reloc", "input \(input): relocation \(r) to \(name) is not \(bytes)-byte aligned")
+	}
+	w.Put32(at, (word & ^(uint32(0xfff)<<uint32(10)))|(uint32(lo12>>uint64(shift))<<uint32(10)))
 }
 
 // ea64LdstShift is log2 of the access size an LDSTn_ABS_LO12_NC
