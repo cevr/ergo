@@ -1795,6 +1795,10 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		nativesTimeTimelineCall(prog, vm, recv, methodName, args, file, node)
 		return
 	}
+	if recv.Tag == TagNativeObj && (recv.Data == NativeObjTestingLine || recv.Data == NativeObjTestingAlarmClock) {
+		nativesTestingLineCall(prog, vm, recv, methodName, args, file, node)
+		return
+	}
 	if recv.Tag == TagNativeObj {
 		let (res, ok) = InvokeNativeObjMethod(prog, &vm.NativeObjs, recv, methodName, args)
 		ReleaseVal(&prog.Arena, recv)
