@@ -128,6 +128,20 @@ func deadlineExtern(m mut Machine, name string, args []V) V fails Defect {
 	if c < 0 || c >= m.cells.Len() || xsOf(m.cells[c]).Len() != 3 {
 		return Defect{Msg: "nb2 interp: \(name) of no deadline cell"}
 	}
+	if name == "ergo_deadline_pop" {
+		// PopBefore(q, dl) in Go's order: a value there, then Closed (Poll's
+		// status 1 on an ended queue), then the deadline's taken fire
+		// (status 2); else the Pop, which off a fiber is the would-park
+		// defect (on a fiber timelinePopWaitOn parks it first).
+		let r = try queueExtern(m, "ergo_queue_poll", []V{args[1]})
+		if xsOf(r)[0].N == 0 || (try queueExtern(m, "ergo_qended", []V{args[1]})).N != 0 {
+			return r
+		}
+		if (try deadlineExtern(m, "ergo_deadline_take_fired", []V{args[0]})).N != 0 {
+			return V{..r, Xs: []V{IntV(2), xsOf(r)[1]}}
+		}
+		return try queueExtern(m, "ergo_queue_pop", []V{args[1]})
+	}
 	let dl = xsOf(m.cells[c])
 	if name == "ergo_deadline_arm" {
 		let now = try alarmsNow(m, dl[0])
@@ -164,6 +178,17 @@ func deadlineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindDeadline {
 		return Defect{Msg: "nb2 interp: \(name) of no deadline cell"}
 	}
+	if name == "ergo_deadline_pop" {
+		// As deadlineExtern's: value, Closed, the taken fire, else the Pop.
+		let r = try queueExternRC(h, "ergo_queue_poll", []rv{args[1]})
+		if r.xs[0].n == 0 || (try queueExternRC(h, "ergo_qended", []rv{args[1]})).n != 0 {
+			return r
+		}
+		if (try deadlineExternRC(h, "ergo_deadline_take_fired", []rv{args[0]})).n != 0 {
+			return rv{..r, xs: []rv{rvInt(2), r.xs[1]}}
+		}
+		return try queueExternRC(h, "ergo_queue_pop", []rv{args[1]})
+	}
 	let dl = h.cells[id]
 	if name == "ergo_deadline_arm" {
 		let now = try alarmsNowRC(h, dl.elems[0])
@@ -188,6 +213,54 @@ func deadlineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		return rvInt(0)
 	}
 	Defect{Msg: "nb2 interp: no deadline operation " + name}
+}
+
+// DeadlinePopTakesInGosOrder: ergo_deadline_pop, plain and counted,
+// takes what is there in Go's order (runtime/v1 popBefore): a value in
+// the queue (pushed, ended or not, fired or not), then Closed on an
+// ended, empty queue, then Expired when the deadline armed for d has
+// fired (a virtual timeline advanced x >= d), taking the fire; with none
+// of them, the Pop's would-park defect.
+//
+// Kills 'interp-deadline-pop-fire-before-closed' (an ended, empty queue
+// with a fired deadline fails Expired) and
+// 'interp-deadline-pop-fire-before-value' (the value polled is dropped).
+law DeadlinePopTakesInGosOrder(pushed bool, ended bool, a uint8, b uint8) {
+	let d = 1 + int(a%8)
+	let x = int(b % 16)
+	let want = if pushed { 7 } else if ended { 1000 } else if x >= d { 2000 } else { -99 }
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let q = queueExtern(&m, "ergo_queue_new", []V{IntV(mir.TInt), IntV(1)}) catch { case Defect: return false }
+	if pushed {
+		let _ = queueExtern(&m, "ergo_queue_push", []V{q, IntV(7)}) catch { case Defect: return false }
+	}
+	if ended {
+		let _ = queueExtern(&m, "ergo_queue_end", []V{q}) catch { case Defect: return false }
+	}
+	let tl = timelineExtern(&m, "ergo_vtimeline_new", []V{IntV(0), IntV(0)}) catch { case Defect: return false }
+	let al = timelineExtern(&m, "ergo_timeline_alarms", []V{tl}) catch { case Defect: return false }
+	let dl = deadlineExtern(&m, "ergo_deadline_new", []V{al}) catch { case Defect: return false }
+	let _ = deadlineExtern(&m, "ergo_deadline_arm", []V{dl, IntV(d)}) catch { case Defect: return false }
+	let _ = timelineExtern(&m, "ergo_timeline_advance", []V{tl, IntV(x)}) catch { case Defect: return false }
+	let r = deadlineExtern(&m, "ergo_deadline_pop", []V{dl, q}) catch { case Defect: IntV(-99) }
+	let got = if r.N == -99 { -99 } else { 1000*xsOf(r)[0].N + xsOf(r)[1].N }
+	let mut h = newRCHeap(p, 1000)
+	let rq = queueExternRC(&h, "ergo_queue_new", []rv{rvInt(mir.TInt), rvInt(1)}) catch { case Defect: return false }
+	if pushed {
+		let _ = queueExternRC(&h, "ergo_queue_push", []rv{rq, rvInt(7)}) catch { case Defect: return false }
+	}
+	if ended {
+		let _ = queueExternRC(&h, "ergo_queue_end", []rv{rq}) catch { case Defect: return false }
+	}
+	let rtl = timelineExternRC(&h, "ergo_vtimeline_new", []rv{rvInt(0), rvInt(0)}) catch { case Defect: return false }
+	let ral = timelineExternRC(&h, "ergo_timeline_alarms", []rv{rtl}) catch { case Defect: return false }
+	let rdl = deadlineExternRC(&h, "ergo_deadline_new", []rv{ral}) catch { case Defect: return false }
+	let _ = deadlineExternRC(&h, "ergo_deadline_arm", []rv{rdl, rvInt(d)}) catch { case Defect: return false }
+	let _ = timelineExternRC(&h, "ergo_timeline_advance", []rv{rtl, rvInt(x)}) catch { case Defect: return false }
+	let rr = deadlineExternRC(&h, "ergo_deadline_pop", []rv{rdl, rq}) catch { case Defect: rvInt(-99) }
+	let rgot = if rr.n == -99 && rr.xs.Len() == 0 { -99 } else { 1000*rr.xs[0].n + rr.xs[1].n }
+	got == want && rgot == want
 }
 
 // timelineAt is timeline cell v at the time now, its start, kind and
@@ -556,6 +629,169 @@ func timelineWaitOn(m mut Machine, args []V, ticket int) Result {
 	m.sleeps = m.sleeps.Append(timelineSleep{ticket: t, cell: c, deadline: xsOf(m.cells[c])[1].N + args[1].N})
 	m.moved = true
 	Result{..kindOnly(rParked), Fail: t}
+}
+
+// timelinePopWaitOn is waitOn of ergo_deadline_pop(dl, q) on a scheduled
+// fiber, Go's popBefore loop: a value in q or a Push waiting in line, an
+// ended q, or dl's fire come (armed, and its AlarmClock's now at or past
+// it) runs the pop now (rNone: deadlineExtern takes them in Go's order).
+// Else the fiber parks, taking nothing, so a Stop of it leaves q and dl
+// as they were. Armed on a timeline's AlarmClock, it parks with a sleep
+// at the fire (a timelineSleep), so Advance stops at that instant and
+// wakes it (timelineAdvanceStep), a virtual timeline moves there
+// (timelineWake); a Push or an End wakes it at its next turn, as a Pop's
+// wait is. A deadline that is not armed waits as Pop does.
+func timelinePopWaitOn(m mut Machine, args []V, ticket int) Result fails Defect {
+	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
+	let qc = try handleRefCell(m, args[1], "ergo_deadline_pop")
+	let q = m.cells[qc]
+	if q.F != 0.0 || xsOf(q).Len() > 0 || sendersOf(m, qc).Len() > 0 {
+		return noResult()
+	}
+	let c = args[0].N - 1
+	if c < 0 || c >= m.cells.Len() || xsOf(m.cells[c]).Len() != 3 {
+		return noResult()
+	}
+	let dl = xsOf(m.cells[c])
+	if dl[2].N == 0 {
+		return parked(-1)
+	}
+	if (try alarmsNow(m, dl[0])) >= dl[1].N {
+		return noResult()
+	}
+	if ticket >= 0 && ticket < m.sent.Len() && m.sent[ticket] == sentWaiting {
+		return parked(ticket)
+	}
+	let a = dl[0].N - 1
+	let tl = if a >= 0 && a < m.cells.Len() { m.cells[a].N - 1 } else { -1 }
+	if tl < 0 || tl >= m.cells.Len() {
+		return parked(-1)
+	}
+	let t = m.sent.Len()
+	m.sent = m.sent.Append(sentWaiting)
+	m.sleeps = m.sleeps.Append(timelineSleep{ticket: t, cell: tl, deadline: xsOf(m.cells[tl])[0].N + dl[1].N})
+	m.moved = true
+	parked(t)
+}
+
+// timelinePopProgram builds Main(g, d, s) on a Manual: a deadline on its
+// AlarmClock (armed for d when armed), a producer task that sleeps g and
+// pushes 7 to a queue of one, a consumer task in ergo_deadline_pop on
+// that queue and deadline, which pushes status*1000 + the time it
+// returned to a result queue, and a task alarm that stops the consumer
+// at s. Main advances 100, joins both and gives exit*1000000 +
+// left*100000 + res*10000 + value: the consumer's exit status, the
+// queue's Poll status after the run (0: the 7 is still there), the
+// result queue's Poll status and its value.
+func timelinePopProgram(armed bool) mir.Program {
+	let mut t = mir.NewTable()
+	let lineTy = mir.Handle(&t, "timeline", mir.TUnit)
+	let alarmsTy = mir.Handle(&t, "alarms", mir.TUnit)
+	let alarmTy = mir.Handle(&t, "taskalarm", mir.TUnit)
+	let dlTy = mir.Handle(&t, "deadline", mir.TUnit)
+	let queueTy = mir.Handle(&t, "queue", mir.TInt)
+	let bodyTy = mir.FuncOf(&t, []int{}, mir.TInt, false)
+	let taskTy = mir.Handle(&t, "task", mir.TInt)
+	let readTy = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt})
+	let popTy = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let exitTy = mir.TupleOf(&t, []int{mir.TInt, mir.TUnit})
+	let ins = func(op uint8, d int, a int, b int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: -1, K: 0, F: 0.0, Xs: xs, S: ""} }
+	let ext = func(name string, d int, xs []int) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name} }
+	let k = func(d int, v int) mir.Ins { mir.Ins{..ins(mir.OConst, d, -1, -1, []int{}), K: v} }
+	let bin = func(d int, a int, b int, op int) mir.Ins { mir.Ins{..ins(mir.OBin, d, a, b, []int{}), C: op} }
+	let producer = mir.NewFunc("producer", 3, []int{lineTy, queueTy, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		ext("ergo_timeline_wait", -1, []int{0, 2}),
+		k(3, 7),
+		ext("ergo_queue_push", 4, []int{1, 3}),
+		ins(mir.ORet, -1, 4, -1, []int{}),
+	}, 0)
+	let consumer = mir.NewFunc("consumer", 4, []int{lineTy, queueTy, dlTy, queueTy, popTy, mir.TInt, readTy, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		ext("ergo_deadline_pop", 4, []int{2, 1}),
+		ins(mir.OField, 5, 4, 0, []int{}),
+		ext("ergo_timeline_read", 6, []int{0}),
+		ins(mir.OField, 7, 6, 2, []int{}),
+		k(8, 1000),
+		bin(9, 5, 8, mir.BMul),
+		bin(10, 9, 7, mir.BAdd),
+		ext("ergo_queue_push", 11, []int{3, 10}),
+		ins(mir.ORet, -1, 10, -1, []int{}),
+	}, 0)
+	let mut code = []mir.Ins{
+		k(3, 0),
+		ext("ergo_timeline_new", 4, []int{3, 3}),
+		k(5, mir.TInt),
+		k(6, 1),
+		ext("ergo_queue_new", 7, []int{5, 6}),
+		ext("ergo_queue_new", 8, []int{5, 6}),
+		ext("ergo_timeline_alarms", 9, []int{4}),
+		ext("ergo_deadline_new", 10, []int{9}),
+	}
+	if armed {
+		code = code.Append(ext("ergo_deadline_arm", -1, []int{10, 1}))
+	}
+	code = code.Concat([]mir.Ins{
+		mir.Ins{..ins(mir.OTypeDesc, 11, -1, -1, []int{}), K: mir.TInt},
+		ins(mir.OClosure, 12, 0, -1, []int{4, 7, 0}),
+		ext("ergo_task_spawn", 13, []int{12, 11, 11}),
+		ins(mir.OClosure, 14, 1, -1, []int{4, 7, 10, 8}),
+		ext("ergo_task_spawn", 15, []int{14, 11, 11}),
+		ext("ergo_task_alarm_arm", 16, []int{9, 15, 2}),
+		k(17, 100),
+		ext("ergo_timeline_advance", -1, []int{4, 17}),
+		ext("ergo_task_join", -1, []int{13}),
+		ext("ergo_task_join", -1, []int{15}),
+		ext("ergo_task_exit", 18, []int{15}),
+		ins(mir.OField, 19, 18, 0, []int{}),
+		ext("ergo_queue_poll", 20, []int{8}),
+		ins(mir.OField, 21, 20, 0, []int{}),
+		ins(mir.OField, 22, 20, 1, []int{}),
+		ext("ergo_queue_poll", 23, []int{7}),
+		ins(mir.OField, 24, 23, 0, []int{}),
+		k(25, 1000000),
+		k(26, 100000),
+		k(27, 10000),
+		bin(28, 19, 25, mir.BMul),
+		bin(29, 24, 26, mir.BMul),
+		bin(30, 21, 27, mir.BMul),
+		bin(31, 28, 29, mir.BAdd),
+		bin(32, 31, 30, mir.BAdd),
+		bin(33, 32, 22, mir.BAdd),
+		ins(mir.ORet, -1, 33, -1, []int{}),
+	})
+	let mut locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, lineTy, mir.TInt, mir.TInt, queueTy, queueTy, alarmsTy, dlTy, mir.TInt, bodyTy, taskTy, bodyTy, taskTy, alarmTy, mir.TInt, exitTy, mir.TInt, popTy, mir.TInt, mir.TInt, popTy, mir.TInt}
+	for _ in 25..34 {
+		locals = locals.Append(mir.TInt)
+	}
+	let main = mir.NewFunc("Main", 3, locals, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{producer, consumer, main}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// PopBeforeWakesAtItsDeadline: a task parked in ergo_deadline_pop on a
+// Manual (timelinePopWaitOn) ends at the first of the push at g, the
+// fire at d (when armed) and a stop at s, the three at distinct
+// instants, as Go's popBefore does: the value at g; Expired at d, the 7
+// pushed later left in the queue; Stopped at s, having taken nothing, so
+// the 7 is still there. A deadline that is not armed waits as Pop does.
+//
+// Kills 'interp-deadline-pop-unarmed-does-not-wait' (the Pop runs at
+// once: its would-park defect) and 'interp-deadline-pop-parks-with-no-sleep'
+// (no Advance instant at the fire: the push at g wakes it with the value).
+law PopBeforeWakesAtItsDeadline(a uint8, b uint8, c uint8, armed bool) {
+	let g = 1 + 3*int(a%30)
+	let d = 2 + 3*int(b%30)
+	let s = 3 + 3*int(c%30)
+	let fires = armed && d < g && d < s
+	let want = if s < g && !(armed && d < s) {
+		tasksStatusStopped*1000000 + 10000
+	} else if fires {
+		2000 + d
+	} else {
+		100000 + g
+	}
+	let prog = timelinePopProgram(armed)
+	let mut m = New(prog, 1000000)
+	let r = Call(&m, prog.Entry, []V{IntV(g), IntV(d), IntV(s)})
+	r.Kind == RValue && r.V.N == want
 }
 
 // timelineLive is the tickets the waiting instructions of the queued

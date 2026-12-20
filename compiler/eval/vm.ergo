@@ -59,6 +59,9 @@ type CatchEntry {
 	HandlerPC  uint32,
 	StackDepth uint32,
 	FrameIdx   uint32,
+	// OwnMark is VM.Owned's length when the catch was entered: a failure
+	// it catches releases the entries after it (release.ergo).
+	OwnMark uint32,
 }
 
 // IterState tracks state for an active for..in loop iterator.
@@ -124,6 +127,9 @@ type VM {
 	CtxFrameHead   []uint32,
 	CtxFrameSerial []uint32,
 	CtxSerial      uint32,
+	// Owned is the owned bindings of the live frames, oldest first
+	// (release.ergo).
+	Owned []releaseEntry,
 	// TaskCells holds the task.Task and tasks.Set handles (natives_tasks).
 	TaskCells []nativesTasksCell,
 	// TaskExits holds the scope.OnExit actions of the live frames, the
@@ -193,6 +199,7 @@ func NewVM(prog Program, budget Budget) VM {
 		CtxFrameHead:   []uint32{},
 		CtxFrameSerial: []uint32{},
 		CtxSerial:      uint32(0),
+		Owned:          []releaseEntry{},
 		TaskCells:      []nativesTasksCell{},
 		TaskExits:      []nativesTasksExit{},
 	}
@@ -419,6 +426,12 @@ func runVMLoop(prog mut Program, vm mut VM, stopFrames int) {
 
 func handleVMControl(prog mut Program, vm mut VM, stopFrames int) bool {
 	if vm.Ctl == CtlReturn {
+		if releasePending(*vm, vm.Frames.Len()-1) {
+			releaseFrom(prog, vm, vm.Frames.Len()-1, 0, uint32(0), uint32(0))
+			if vm.Ctl != CtlReturn {
+				return false
+			}
+		}
 		let ret = vm.RetVal
 		popTopFrame(prog, vm)
 		if vm.Ctl != CtlReturn {
@@ -444,10 +457,22 @@ func handleVMControl(prog mut Program, vm mut VM, stopFrames int) bool {
 			for vm.Stack.Len() > int(ce.StackDepth) {
 				ReleaseVal(&prog.Arena, popVMVal(vm))
 			}
+			if releasePending(*vm, fIdx) {
+				releaseFrom(prog, vm, fIdx, int(ce.OwnMark), uint32(0), uint32(0))
+				if vm.Ctl != CtlFail {
+					return false
+				}
+			}
 			vm.vmCtxUnwind(uint32(cTop))
 			vm.Frames[fIdx].PC = ce.HandlerPC
 			vm.Ctl = CtlNone
 			return true
+		}
+		if releasePending(*vm, fIdx) {
+			releaseFrom(prog, vm, fIdx, 0, uint32(0), uint32(0))
+			if vm.Ctl != CtlFail {
+				return false
+			}
 		}
 		popTopFrame(prog, vm)
 		if vm.Frames.Len() == 0 {
@@ -456,6 +481,12 @@ func handleVMControl(prog mut Program, vm mut VM, stopFrames int) bool {
 			return false
 		}
 		return true
+	}
+	if vm.Ctl == CtlEscape && releasePending(*vm, vm.Frames.Len()-1) {
+		releaseFrom(prog, vm, vm.Frames.Len()-1, 0, uint32(0), uint32(0))
+		if vm.Ctl != CtlEscape {
+			return false
+		}
 	}
 	if vm.Ctl == CtlEscape {
 		let fr = vm.Frames[vm.Frames.Len()-1]
@@ -1145,11 +1176,11 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	}
 	if op == OpPushCatch {
 		let kind = if insn.Aux != uint8(0) { catchPartial } else { catchTotal }
-		vm.Catches = vm.Catches.Append(CatchEntry{Kind: kind, HandlerPC: insn.A, StackDepth: uint32(vm.Stack.Len()), FrameIdx: uint32(fIdx)})
+		vm.Catches = vm.Catches.Append(CatchEntry{Kind: kind, HandlerPC: insn.A, StackDepth: uint32(vm.Stack.Len()), FrameIdx: uint32(fIdx), OwnMark: uint32(vm.Owned.Len())})
 		return
 	}
 	if op == OpPushTryBarrier {
-		vm.Catches = vm.Catches.Append(CatchEntry{Kind: catchBarrier, HandlerPC: uint32(0), StackDepth: uint32(vm.Stack.Len()), FrameIdx: uint32(fIdx)})
+		vm.Catches = vm.Catches.Append(CatchEntry{Kind: catchBarrier, HandlerPC: uint32(0), StackDepth: uint32(vm.Stack.Len()), FrameIdx: uint32(fIdx), OwnMark: uint32(vm.Owned.Len())})
 		return
 	}
 	if op == OpPopCatch {
@@ -1218,6 +1249,10 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	}
 	if op == OpCtxPush || op == OpCtxPop || op == OpCtxCall {
 		vmCtxExec(prog, vm, insn)
+		return
+	}
+	if op == OpOwn || op == OpDisown || op == OpRelease {
+		releaseExec(prog, vm, fIdx, insn)
 		return
 	}
 	if op == OpCheckEq {
@@ -1910,13 +1945,15 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		let base, _ = strings.CutOrAll(prog.Types.Name[int(recv.Type)], "[")
 		match prog.FnByKey.Get("\(rPkg):\(base).\(methodName)") {
 		case option.Some{Value: fnIdx}:
-			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, resolveTypeArgsForFrame(prog, *vm, targRunIdx), uint32(0), false, file, node)
+			let targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
+			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, targs, uint32(0), false, file, node)
 			return
 		case option.None:
 		}
 		match prog.FnByKey.Get("\(rPkg):\(methodName)") {
 		case option.Some{Value: fnIdx}:
-			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, resolveTypeArgsForFrame(prog, *vm, targRunIdx), uint32(0), false, file, node)
+			let targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
+			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, targs, uint32(0), false, file, node)
 			return
 		case option.None:
 		}

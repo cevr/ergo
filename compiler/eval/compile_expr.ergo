@@ -1379,7 +1379,7 @@ func compileSelectorExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 		if compileMachineValue(prog, ctx, fb, id, targetPkg, symName) {
 			return
 		}
-		if compileImportedSymbolValue(prog, targetPkg, targetPath, symName, fb.File, id, wantType) {
+		if compileImportedSymbolValue(prog, targetPkg, targetPath, symName, fb.File, id, wantType, LookupNodeType(*ctx, fb.File, id)) {
 			return
 		}
 	case _:
@@ -1389,7 +1389,7 @@ func compileSelectorExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 		if compileMachineValue(prog, ctx, fb, id, pkgNum, selName) {
 			return
 		}
-		if compileImportedSymbolValue(prog, pkgNum, pkgPath, selName, fb.File, id, wantType) {
+		if compileImportedSymbolValue(prog, pkgNum, pkgPath, selName, fb.File, id, wantType, LookupNodeType(*ctx, fb.File, id)) {
 			return
 		}
 	}
@@ -1519,8 +1519,18 @@ law EvalNestedSpreadKeepsEachFieldList(niSeed uint8, noSeed uint8, oiSeed uint8,
 	true
 }
 
-func compileImportedSymbolValue(prog mut Program, pkgNum uint32, pkgPath string, symName string, file uint32, id dense.ID[syntax.Node], wantType uint32) bool {
+func compileImportedSymbolValue(prog mut Program, pkgNum uint32, pkgPath string, symName string, file uint32, id dense.ID[syntax.Node], wantType uint32, checkedT uint32) bool {
 	let key = "\(pkgNum):\(symName)"
+	let t = LookupTypeByKey(prog.Types, LookupDeclKey(pkgNum, symName, []uint32{}))
+	// A package may export a type and a function of one name (std/json's
+	// type Null and member func Null on text). The checker's type of this
+	// expression decides which one it is: a record value skips the function
+	// table, while a function type uses it even when a type shares the name.
+	if checkedT != TypeVoid && UnderlyingKind(prog.Types, checkedT) == KindRecord && t != TypeVoid && UnderlyingKind(prog.Types, t) == KindRecord {
+		let wt = instantiateWithWant(prog, pkgNum, symName, t, wantType)
+		EmitOp(prog, OpMakeRecord, uint8(0), wt, uint32(0), uint32(0), file, id)
+		return true
+	}
 	match prog.FnByKey.Get(key) {
 	case option.Some{Value: fnIdx}:
 		let tplIdx = allocEmptyClosureTpl(prog)
@@ -1534,7 +1544,6 @@ func compileImportedSymbolValue(prog mut Program, pkgNum uint32, pkgPath string,
 			return true
 		}
 	}
-	let t = LookupTypeByKey(prog.Types, LookupDeclKey(pkgNum, symName, []uint32{}))
 	if t != TypeVoid && UnderlyingKind(prog.Types, t) == KindRecord {
 		let wt = instantiateWithWant(prog, pkgNum, symName, t, wantType)
 		EmitOp(prog, OpMakeRecord, uint8(0), wt, uint32(0), uint32(0), file, id)
@@ -1779,7 +1788,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 				for i in 0..argN {
 					CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 				}
-				let tn = compileExprTrailing(prog, ctx, fb, id, compileExprParamOf(*prog, ResolveExprType(prog, ctx, fb, fun, TypeVoid), argN))
+				let trailFnT = ResolveExprType(prog, ctx, fb, fun, TypeVoid)
+				let trailWant = compileExprParamOf(*prog, trailFnT, argN)
+				let tn = compileExprTrailing(prog, ctx, fb, id, trailWant)
 				EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN)+tn, targRun, fb.File, id)
 				return
 			}
@@ -1847,7 +1858,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			for i in 0..argN {
 				CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 			}
-			let tn = compileExprTrailing(prog, ctx, fb, id, compileExprParamOf(*prog, ResolveExprType(prog, ctx, fb, fun, TypeVoid), argN))
+			let trailFnT = ResolveExprType(prog, ctx, fb, fun, TypeVoid)
+			let trailWant = compileExprParamOf(*prog, trailFnT, argN)
+			let tn = compileExprTrailing(prog, ctx, fb, id, trailWant)
 			EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN)+tn, targRun, fb.File, id)
 			return
 		}
@@ -1864,7 +1877,8 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			EmitOp(prog, OpCallNative, uint8(0), natMethod, uint32(argN+1)+tn, targRun, fb.File, id)
 			return
 		}
-		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, compileExprReceiverType(prog, ctx, fb, se.X, recvT), selName)
+		let boundRecvT = compileExprReceiverType(prog, ctx, fb, se.X, recvT)
+		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, boundRecvT, selName)
 		if resolvedCallee >= 0 {
 			let fnMeta = prog.Fns[resolvedCallee]
 			// A mut first parameter (ParamMut, set for "mut T" by
@@ -1918,7 +1932,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	for i in 0..argN {
 		CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 	}
-	let tn = compileExprTrailing(prog, ctx, fb, id, compileExprParamOf(*prog, ResolveExprType(prog, ctx, fb, ce.Fun, TypeVoid), argN))
+	let trailFnT = ResolveExprType(prog, ctx, fb, ce.Fun, TypeVoid)
+	let trailWant = compileExprParamOf(*prog, trailFnT, argN)
+	let tn = compileExprTrailing(prog, ctx, fb, id, trailWant)
 	EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN)+tn, targRun, fb.File, id)
 }
 

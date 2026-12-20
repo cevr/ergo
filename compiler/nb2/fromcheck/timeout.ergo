@@ -18,10 +18,9 @@ import strings
 // runs inline to completion, so After gives its value or failure (the
 // Go route's race outcome for every body that does not park; a body
 // that would park is the runtime's would-park defect, as a queue Pop
-// on an open, empty queue is). PopWithin and PopBefore take a value
-// that is there, fail Closed on a closed, empty queue and Expired on a
-// fired deadline (a d of zero or less for PopWithin), in Go's order,
-// and otherwise Pop, whose park is that same defect. A Deadline is a
+// on an open, empty queue is). PopWithin and PopBefore wait as Go's
+// do (timeoutPop): a value, then Closed, then Expired at the deadline's
+// fire, which wakes the wait (ergo_deadline_pop). A Deadline is a
 // runtime handle (the deadline t row); NewDeadline reads the bound
 // Scheduler's AlarmClock and its cell does the rest in C
 // (ergo_timeline.c). std/task's StopAfter lowers here too: it reads the
@@ -121,7 +120,7 @@ func timeoutFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name 
 		emit(&fb, mir.Ins{..ins(mir.OExt, a, -1, -1, -1), Xs: []int{tok, 0, 1}, S: "ergo_task_alarm_arm"})
 		emit(&fb, ins(mir.ORet, -1, a, -1, -1))
 	} else if target == taskV1+"PopWithin" || target == taskV1+"PopBefore" {
-		try timeoutPop(pb, &fb, decl, target == taskV1+"PopWithin", ps, result, failset)
+		try timeoutPop(pb, &fb, pkg, capsRow, decl, target == taskV1+"PopWithin", ps, result, failset)
 	} else {
 		fail refuse("timeout: \(target) has no lowering here")
 	}
@@ -154,10 +153,14 @@ func schedAlarms(pb mut Pb, fb mut Fb, pkg int, capsRow dense.ID[store.TKey], wh
 }
 
 // timeoutPop emits PopWithin (within) or PopBefore in fb (params: q, d
-// or dl): Poll's value first, then Closed on a closed queue, then (for
-// PopWithin) Expired at d of zero or less, (for PopBefore) Expired on
-// the deadline's taken fire, else Pop.
-func timeoutPop(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], within bool, ps []int, result int, failset []int) bool fails Refused {
+// or dl), as Go's runtime/v1 deadline.go does: Poll's value first; then,
+// for PopWithin, Closed on a closed queue, Expired at d of zero or less,
+// and else a Deadline of its own (NewDeadline on the bound Scheduler's
+// AlarmClock) armed for d; then ergo_deadline_pop(dl, q), which takes a
+// value, fails Closed, or fails Expired on the deadline's fire, in that
+// order, waiting until one comes. PopWithin stops its deadline before it
+// returns or fails (an interrupted wait leaves it unreachable).
+func timeoutPop(pb mut Pb, fb mut Fb, pkg int, capsRow dense.ID[store.TKey], decl dense.ID[syntax.Node], within bool, ps []int, result int, failset []int) bool fails Refused {
 	let q = 0
 	let qt = ps[0]
 	let e = pb.tab.Types[qt].Elem
@@ -191,14 +194,15 @@ func timeoutPop(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], within bool, p
 	if closedT < 0 || expiredT < 0 {
 		fail refuse("timeout: a pop row without Closed and Expired")
 	}
-	// Closed before the fire, as Go's popBefore orders them.
-	let ended = newLocal(fb, mir.TInt)
-	emit(fb, mir.Ins{..ins(mir.OExt, ended, -1, -1, -1), Xs: []int{q}, S: "ergo_qended"})
-	let cont = newLabel(fb)
-	statusIs(fb, ended, 1, cont)
-	failWith(fb, closedT, timeoutFailIndex(failset, closedT))
-	label(fb, cont)
+	let mut dl = 1
 	if within {
+		// Closed before d's check, as Go's PopWithin orders them.
+		let ended = newLocal(fb, mir.TInt)
+		emit(fb, mir.Ins{..ins(mir.OExt, ended, -1, -1, -1), Xs: []int{q}, S: "ergo_qended"})
+		let cont = newLabel(fb)
+		statusIs(fb, ended, 1, cont)
+		failWith(fb, closedT, timeoutFailIndex(failset, closedT))
+		label(fb, cont)
 		let zero = constInt(fb, ps[1], 0)
 		let c = newLocal(fb, mir.TBool)
 		emit(fb, ins(mir.OBin, c, 1, zero, mir.BLe))
@@ -208,19 +212,35 @@ func timeoutPop(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], within bool, p
 		label(fb, yes)
 		failWith(fb, expiredT, timeoutFailIndex(failset, expiredT))
 		label(fb, cont2)
-	} else {
-		let fired = newLocal(fb, mir.TInt)
-		emit(fb, mir.Ins{..ins(mir.OExt, fired, -1, -1, -1), Xs: []int{1}, S: "ergo_deadline_take_fired"})
-		let cont2 = newLabel(fb)
-		statusIs(fb, fired, 1, cont2)
-		failWith(fb, expiredT, timeoutFailIndex(failset, expiredT))
-		label(fb, cont2)
+		let tok = try schedAlarms(pb, fb, pkg, capsRow, "PopWithin")
+		let dt = match try handleTypeOf(pb, pkg, "Deadline", []int{}) {
+		case option.Some as t:
+			t.Value
+		case option.None:
+			fail refuse("timeout: std/timeout has no Deadline handle type")
+		}
+		dl = newLocal(fb, dt)
+		emit(fb, mir.Ins{..ins(mir.OExt, dl, -1, -1, -1), Xs: []int{tok}, S: "ergo_deadline_new"})
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{dl, 1}, S: "ergo_deadline_arm"})
 	}
-	let (_, popRow) = try handleRow(pb, qt, "Pop")
-	let popFi = try statusOp(pb, fb.pos, popRow, qt, 1, e, []int{closedT})
+	let r = newLocal(fb, mir.TupleOf(&pb.tab, []int{mir.TInt, e}))
+	emit(fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: []int{dl, q}, S: "ergo_deadline_pop"})
+	let st = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OField, st, r, 0, -1))
+	if within {
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{dl}, S: "ergo_deadline_stop"})
+	}
+	let notVal = newLabel(fb)
+	statusIs(fb, st, 0, notVal)
 	let pv = newLocal(fb, e)
-	try fallibleCall(pb, fb, decl, mir.Ins{..ins(mir.OCall, pv, popFi, -1, -1), Xs: []int{q}}, []int{closedT}, 0)
+	emit(fb, ins(mir.OField, pv, r, 1, -1))
 	emit(fb, ins(mir.ORet, -1, pv, -1, -1))
+	label(fb, notVal)
+	let expired = newLabel(fb)
+	statusIs(fb, st, 1, expired)
+	failWith(fb, closedT, timeoutFailIndex(failset, closedT))
+	label(fb, expired)
+	failWith(fb, expiredT, timeoutFailIndex(failset, expiredT))
 	true
 }
 

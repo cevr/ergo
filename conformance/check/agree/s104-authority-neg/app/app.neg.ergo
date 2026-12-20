@@ -2,18 +2,18 @@ import s104authorityneg/lib
 
 let onDisk = context needs TestAmbient {}
 
-let embeds = context { onDisk }
+let embeds = context { onDisk } // want S108 "context onDisk needs TestAmbient and is not embedded"
 
-func readField(q lib.Q) int { q.units }
+func readField(q lib.Q) int { q.units } // want S104 "units is not an exported field of lib.Q"
 
-func callHidden(v lib.Impl) int { v.inner() }
+func callHidden(v lib.Impl) int { v.inner() } // want S104 "has no field or method inner"
 
-func callHiddenOp(o lib.Ops) int { o.inner() }
+func callHiddenOp(o lib.Ops) int { o.inner() } // want S104 "inner is not an exported operation of lib.Ops"
 
 func outsideTest() {
-	with onDisk {}
+	with onDisk {} // want S102 "context onDisk needs TestAmbient"
 }
 
 test Forged {
-	with context { TestAmbient: lib.Impl } {}
+	with context { TestAmbient: lib.Impl } {} // want S106 "no context binds TestAmbient"
 }

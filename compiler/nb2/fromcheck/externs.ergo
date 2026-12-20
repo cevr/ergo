@@ -250,9 +250,8 @@ func externCByteSlice(s store.Store, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) != store.KSlice {
 		return false
 	}
-	let mut sm = s
 	let e = store.OperandsOf(s, t)[0]
-	store.KindOfType(s, e) == store.KBasic && store.BasicOrdinal(&sm, e) == 9
+	store.KindOfType(s, e) == store.KBasic && store.ArgOf(s, e) == 9
 }
 
 // externCScalarClass is the C argument class of a basic scalar ordinal.
@@ -306,7 +305,7 @@ func externCScalarClass(o int) mir.CArgClass {
 // or Option of one.
 func externCArgClass(pb mut Pb, pkg int, t dense.ID[store.TKey]) mir.CArgClass fails Refused {
 	let d = try typedAt(pb, pkg)
-	let mut s = d.S
+	let s = d.S
 	let k = store.KindOfType(s, t)
 	if k == store.KPointer || k == store.KOwn || k == store.KEntry {
 		let inner = store.OperandsOf(s, t)[0]
@@ -319,7 +318,7 @@ func externCArgClass(pb mut Pb, pkg int, t dense.ID[store.TKey]) mir.CArgClass f
 		return mir.COut
 	}
 	if k == store.KBasic {
-		let o = store.BasicOrdinal(&s, t)
+		let o = store.ArgOf(s, t)
 		if o == 2 {
 			return mir.CPtrLen
 		}
@@ -367,10 +366,10 @@ func externCResultClass(pb mut Pb, pkg int, t dense.ID[store.TKey], rt int) mir.
 		return mir.CNone
 	}
 	let d = try typedAt(pb, pkg)
-	let mut s = d.S
+	let s = d.S
 	let k = store.KindOfType(s, t)
 	if k == store.KBasic {
-		let o = store.BasicOrdinal(&s, t)
+		let o = store.ArgOf(s, t)
 		if o == 2 {
 			return refuse("extern c: a string is no C result")
 		}

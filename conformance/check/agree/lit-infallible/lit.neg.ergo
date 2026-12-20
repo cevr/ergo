@@ -12,4 +12,4 @@ func Z() int fails A { try keep(func() int { try failA() }) }
 
 // W: the literal raises nothing, so keep's row is empty and the try
 // cannot fail (rows.md, Error rows 6).
-func W() int fails A { try keep(func() int { 3 }) }
+func W() int fails A { try keep(func() int { 3 }) } // want S108 "try on an expression that cannot fail"

@@ -6,6 +6,6 @@ type Box { n int }
 
 // Use reads a type, a function and a method of the test file.
 func Use(b Box) int {
-	let w = Fact{n: b.n}
-	helper(w.n) + b.Twice()
+	let w = Fact{n: b.n}    // want S104 "a test file, which the build without tests does not read"
+	helper(w.n) + b.Twice() // want S104 S104 "a test file, which the build without tests does not read"
 }

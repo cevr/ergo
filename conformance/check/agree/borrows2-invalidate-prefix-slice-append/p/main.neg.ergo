@@ -54,7 +54,7 @@ func WithCell(e mut Entry, f func() needs Cell) {
 func invalidate() {
 	let mut xs = []Box{Box{n: 1}, Box{n: 2}}
 	xs[0].Update(func(v mut int) {
-		xs = xs.Append(Box{n: 3})
+		xs = xs.Append(Box{n: 3}) // want S108 "xs[0] is borrowed by this call, so the callback cannot also access xs"
 		*v = 7
 	})
 }

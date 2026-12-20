@@ -1,0 +1,3 @@
+name = "relay"
+max-conns = 512
+max_conns = 256

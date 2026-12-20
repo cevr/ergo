@@ -121,11 +121,9 @@ func compileMachineValue(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	if int(u) >= prog.Types.Kind.Len() || prog.Types.Kind[int(u)] != KindRecord {
 		return false
 	}
-	let p = prog.FileParsed[int(pkg)][md.File]
-	let members = syntax.MachineTypeOf(p.Tree, md.Spec).Members
 	let start = int(prog.Types.Aux[int(u)])
 	let cnt = int(prog.Types.Count[int(u)])
-	let why = machineRefusal(*prog, *ctx, pkg, name, p, members, u)
+	let why = machineFileWhy(*prog, *ctx, pkg, name, md, u)
 	if why != "" {
 		let cIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, why))
 		EmitOp(prog, OpSkip, uint8(0), cIdx, uint32(0), uint32(0), fb.File, id)
@@ -135,12 +133,12 @@ func compileMachineValue(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	for i in 0..cnt {
 		let field = prog.Types.FieldName[start+i]
 		let ft = prog.Types.FieldType[start+i]
-		match machineClause(p, members, machineClauseName(field)) {
+		match machineFileClause(*prog, pkg, md, machineClauseName(field)) {
 		case option.Some{Value: v}:
 			if field == "Initial" {
-				compileMachineInitial(prog, ctx, fb, pkg, uint32(md.File), p, v, ft)
+				compileMachineInitial(prog, ctx, fb, pkg, uint32(md.File), md, v, ft)
 			} else {
-				let fnIdx = machineClauseFn(*prog, pkg, p, v)
+				let fnIdx = machineFileFn(*prog, pkg, md, v)
 				if field == "Start" && prog.Fns[fnIdx].ParamCount > uint32(1) {
 					compileMachineSynth(prog, ctx, fb, ft, id, synthStartTuple, uint32(fnIdx), "")
 				} else if field == "Work" {
@@ -163,6 +161,38 @@ func compileMachineValue(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 // Machine's (or InputMachine's) field reads.
 func machineClauseName(field string) string {
 	if field == "Start" { "initial" } else { strings.ToLower(field) }
+}
+
+// compileMachineValue reads its declaration's file only through
+// machineFileWhy, machineFileClause, machineFileFn and machineFileName: each
+// reads the file where it lies in the Program and changes no Program, so it
+// is read in place, never copied (compileMachineValue changes prog, so a
+// let of the file there copied its whole tree at each machine value
+// compiled). parsedAt does not serve them: it reads ctx's own package, and
+// a machine's declaration may be in another.
+
+// machineFileWhy is machineRefusal of the machine md of package pkg.
+func machineFileWhy(prog Program, ctx CompileUnitCtx, pkg uint32, name string, md machineDecl, u uint32) string {
+	let p = prog.FileParsed[int(pkg)][md.File]
+	machineRefusal(prog, ctx, pkg, name, p, syntax.MachineTypeOf(p.Tree, md.Spec).Members, u)
+}
+
+// machineFileClause is machineClause of the machine md of package pkg.
+func machineFileClause(prog Program, pkg uint32, md machineDecl, clause string) option.Option[dense.ID[syntax.Node]] {
+	let p = prog.FileParsed[int(pkg)][md.File]
+	machineClause(p, syntax.MachineTypeOf(p.Tree, md.Spec).Members, clause)
+}
+
+// machineFileFn is machineClauseFn of the clause v of the machine md of
+// package pkg.
+func machineFileFn(prog Program, pkg uint32, md machineDecl, v dense.ID[syntax.Node]) int {
+	machineClauseFn(prog, pkg, prog.FileParsed[int(pkg)][md.File], v)
+}
+
+// machineFileName is the name the clause v of the machine md of package
+// pkg gives.
+func machineFileName(prog Program, pkg uint32, md machineDecl, v dense.ID[syntax.Node]) string {
+	textOfNameNode(prog.FileParsed[int(pkg)][md.File], v)
 }
 
 // machineRefusal is why the evaluator does not build the value of the
@@ -247,8 +277,8 @@ func afterIsEvery(prog Program, fnIdx uint32) bool {
 // machine declaration, so a clause of the package compiles in its own
 // file against want, and one of another package, a bare variant of no
 // fields (initial: Pending, the one form machineRefusal admits), is that
-// variant's record.
-func compileMachineInitial(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, pkg uint32, file uint32, p syntax.Parsed, v dense.ID[syntax.Node], want uint32) {
+// variant's record (md is the machine, v read in its file).
+func compileMachineInitial(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, pkg uint32, file uint32, md machineDecl, v dense.ID[syntax.Node], want uint32) {
 	if pkg == ctx.PkgIdx {
 		let prev = fb.File
 		fb.File = file
@@ -256,7 +286,7 @@ func compileMachineInitial(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 		fb.File = prev
 		return
 	}
-	let nm = textOfNameNode(p, v)
+	let nm = machineFileName(*prog, pkg, md, v)
 	let t = LookupTypeByKey(prog.Types, LookupDeclKey(pkg, nm, []uint32{}))
 	EmitOp(prog, OpMakeRecord, uint8(0), instantiateWithWant(prog, pkg, nm, t, want), uint32(0), uint32(0), fb.File, v)
 }

@@ -1698,6 +1698,8 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 		opt(b, d.Body)
 		opt(b, d.Reach)
 		leave(b, m)
+		// A pin case is a value of the package, outside the law's parameters.
+		each(b, d.Pins)
 	case syntax.TestDecl as d:
 		let m = enter(b)
 		params(b, d.Params)

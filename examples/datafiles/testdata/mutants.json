@@ -1,0 +1,41 @@
+{
+  "about": "Mutants of the datafiles example, each killed by a law beside the code it changes. The cases (examples:datafiles) kill the mutants that change what the program prints; these rows are the ones the cases do not see.",
+  "mutants": [
+    {
+      "name": "datafiles-owner-of-no-row-is-empty",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT",
+      "file": "examples/datafiles/fleet/placement.ergo",
+      "decl": "Owner",
+      "from": "\t\"nobody\"\n",
+      "to": "\t\"\"\n",
+      "rule": "A zone no row of owners.tsv names is owned by nobody, said so; every host of the file has an owner, so only the law sees it.",
+      "killers": [
+        "examples/datafiles/fleet:law:OwnerFindsTheZone"
+      ]
+    },
+    {
+      "name": "datafiles-weight-of-text-is-one",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT",
+      "file": "examples/datafiles/fleet/placement.ergo",
+      "decl": "Weight",
+      "from": "\t\treturn 0\n",
+      "to": "\t\treturn 1\n",
+      "rule": "A CSV weight that is not a number is weight 0, no traffic; every weight of hosts.csv is a number, so only the law sees it.",
+      "killers": [
+        "examples/datafiles/fleet:law:WeightReadsTheNumber"
+      ]
+    },
+    {
+      "name": "datafiles-place-first-line-from-one",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT",
+      "file": "examples/datafiles/cmd/datafiles/main.ergo",
+      "decl": "Place",
+      "from": "\tlet mut start = 0\n",
+      "to": "\tlet mut start = 1\n",
+      "rule": "A byte of the first line is at its column counting from 1; every case's Error is past line 1, so only the law sees an off-by-one there.",
+      "killers": [
+        "examples/datafiles/cmd/datafiles:law:PlaceCountsLinesAndBytes"
+      ]
+    }
+  ]
+}

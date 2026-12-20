@@ -1,0 +1,14 @@
+// A slice lent to a callee that stores its prefix in a record field, then
+// updated in place: the field keeps 1. Main returns b.Xs[0]*10 + a[0]: 19.
+type LentBox { Xs []int }
+
+func lentWrap(s []int, n int) LentBox {
+	LentBox{Xs: s[:n]}
+}
+
+func Main(argc int) int {
+	let mut a = []int{1, 2, 3}
+	let b = lentWrap(a, 2)
+	a[0] = 9
+	b.Xs[0]*10 + a[0]
+}

@@ -178,7 +178,24 @@ Both run the identical evaluator: `regex.Pattern` emits `Date`, `ParseDate`, `Fi
 5. **No kind.** Null alone and the empty list have no element type: they are `datafile.Nothing`, a unit-like record (a key only ever null is `Option[datafile.Nothing]`, `[]` is `[]datafile.Nothing`), and the generated source imports `datafile` only then. An Error was the other choice; it would refuse `"tags": []`, which a config holds every day, so every value maps (`EveryValueFitsItsShape`, which also holds that every value fits its own shape; `FitsSurvivesAJoin` that it fits any join of it).
 6. **Syntax errors.** A text that is not one JSON value is one Error (code `datafile-syntax`) whose span starts at the byte where std json's reader failed, a byte long or empty at the end of the file, with the line and the byte column in its message (`not JSON at line 3, column 14: no comma or closing bracket`), and `MappedErgo.Source` is empty. A UTF-8 byte order mark is passed over.
 7. **Spans.** The generated source maps as one entry onto the whole file; a declaration is not yet mapped to its key.
-8. **Cost.** Mapping is check-time evaluation under the mapper budget of 1,000,000 steps. Measured on the Go route on 2026-12-20 (`ergo inspect mappers --json`, a cache miss): `examples/datafiles/data/config.json` (15 lines) takes 39,502 steps and a generated 200-line file of 39 objects 274,442.
+8. **Cost.** Mapping is check-time evaluation under the mapper budget of 1,000,000 steps. Measured on the Go route on 2026-12-20 (`ERGO_LAWCACHE=off ergo inspect mappers`, a cache miss), the files of `examples/datafiles/testdata`: `config.json` (15 lines) 39,460 steps, `secrets.env` (4 lines, 2 names) 19,405, `service.toml` (16 lines) 15,687, `pipeline.yaml` (10 lines) 32,175, `stages.yaml` (3 documents, 9 lines) 25,399, `hosts.csv` (4 rows) 10,268, `owners.tsv` (4 rows) 10,847, `motd.txt` (2 lines) 1,489, `release.md` (frontmatter of 7 lines) 25,604; a generated 200-line JSON file of 39 objects 274,442.
+
+The formats and their mappers, each bound by a map line `map *.EXT datafile.MAPPER` (`examples/datafiles/ergo.mod` has one of each):
+
+| Extension | Mapper | Read by | The mapped package declares |
+| --- | --- | --- | --- |
+| `.json` | `datafile.JSON` | std json's Reader | `Value`, the whole file, and a record per object shape (items 1 to 5) |
+| `.jsonc` | `datafile.JSONC` | std json's `ParseJSONC` (comments, trailing commas) to strict JSON | as `.json` |
+| `.json5` | `datafile.JSON5` | std json's `ParseJSON5` to strict JSON | as `.json`; `Infinity`, `-Infinity` and `NaN` are the strings std json writes for them |
+| `.toml` | `datafile.TOML` | std toml's Reader | as `.json`; a table's keys in the reader's sorted order, a date or time the string std toml writes |
+| `.yaml` | `datafile.YAML` | std yaml's Reader | as `.json`; a file of several documents is the list of them, a stream of none `Null` |
+| `.csv` | `datafile.CSV` | std csv's `ReadAllWith`, a comma | `Value`, a slice of one record whose fields are the header's names, each a `string`; a row of another field count than the header's is one Error at its first byte |
+| `.tsv` | `datafile.TSV` | as `.csv`, a tab | as `.csv` |
+| `.txt` | `datafile.TXT` | the bytes as written | `Value`, the whole text as one `string` |
+| `.md` | `datafile.Markdown` | std markdown's `SplitFrontmatter`, the frontmatter by `datafile.YAML` | `Md`, the body as one `string`, and `Frontmatter`, typed as YAML, when the file has frontmatter |
+| `.env` | `datafile.Env` | std config's `ParseEnvFile` | the record of the names (one `string` field each, in file order), `Names`, `Missing` and `Load() … fails Missing needs os.Process`, which reads each name from the environment; no value of the file |
+
+Where Ergo differs from [Motherload](https://github.com/colinhacks/motherload): Ergo has no literal types, so a value is a record of closed types, not an `as const` literal type (item 2); a multi-document YAML file is a list of its documents' joined shape, where Motherload gives a tuple (Ergo has no tuple type of a file's length); a `.env` import in Motherload loads the file's values into `process.env` at run time, where Ergo's values never reach the generated source, which names the variables and reads them from the process's environment through `os.Process` (a `.env` file holds secrets), and a name repeated in the file is refused; JSON5's non-finite numbers are strings, since a JSON number and `float64` text cannot spell them.
 
 ## Required laws and verification properties
 

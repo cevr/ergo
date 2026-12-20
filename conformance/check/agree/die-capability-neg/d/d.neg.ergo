@@ -1,4 +1,4 @@
 // A die payload is no capability.
 func f(c Console) int defects {
-	die c
+	die c // want S108 "die payload Console is not snapshot-safe"
 }

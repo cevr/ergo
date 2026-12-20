@@ -1,4 +1,4 @@
 // A die payload is no borrowed reference.
 func f(x mut int) int defects {
-	die x
+	die x // want S108 "die payload mut int is not snapshot-safe"
 }
