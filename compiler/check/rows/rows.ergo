@@ -640,6 +640,11 @@ func checkBody(env rowEnv, w mut walker, s store.Store, k expr.Pkg, item declIte
 							if st.kind == kUses || st.kind == kUsesAt {
 								ds = ds.Append(rowsOwnedSite(s, lnames, w.caughtBy, p, f.File, st, lowner))
 							}
+							// The law's own error row is the runner's, so a
+							// kErrors site is a literal's, whose row it writes.
+							if st.kind == kErrors {
+								ds = ds.Append(rowsOwnedSite(s, lnames, w.caughtBy, p, f.File, st, lowner))
+							}
 						}
 					}
 				}
@@ -804,6 +809,18 @@ func rowsOwnedSite(s store.Store, names types.Names, caughtBy Map[int, dense.ID[
 	let who = if st.lit { litName(st) } else { owner }
 	let plain = if st.kind == kUsesAt { "this expression" } else { "this call" }
 	diag.Diag{File: file, Offset: at, Length: length, Code: "S102", Message: "\(chargeSubject(st, plain)) requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(who) and no with provides it"}
+}
+
+// LawLiteralsCheckTheirRows: a function literal in a law body owns the
+// error row it writes, as in a function's (rowsOwnedSite; laws.md): a
+// failure it tries that its row does not list is S101, one it lists none.
+law LawLiteralsCheckTheirRows(n int) {
+	let listed = (n%2+2)%2 == 1
+	let src = "type Bad {}\ntype Oops {}\nfunc boom(n int) int fails Bad { n }\nlaw Lit() {\n\tlet f = func() int fails \(if listed { "Bad" } else { "Oops" }) {\n\t\ttry boom(1)\n\t}\n\t_ = f\n\ttrue\n}\n"
+	if listed {
+		return rowLines(src).Len() == 0
+	}
+	rowLines(src) == []string{"\(strings.Index(src, "try boom")) S101 {Bad} escapes this function literal, whose error row {Oops} does not list it"}
 }
 
 func prepareRow(w mut walker, s store.Store, row []dense.ID[store.TKey]) (bool, []uint32) {
@@ -1588,15 +1605,18 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		if !instanced && writesWired(s, row) {
 			return
 		}
+		// A row parameter of a generic callee's error row that no function
+		// argument binds is the row its instance gives it (Job[Oops] binds
+		// F of exec[F](j Job[F]) fails Bad | F; machines.Run's F), with or
+		// without a with around the call (rows.md, Error rows 3).
+		let errs = rowsInstUses(env, s, n, boundRow(env, w, s, k, x, ops, row))
 		match esc {
 		case option.Some[dense.ID[syntax.Node]] as at:
-			let errs = boundRow(env, w, s, k, x, ops, row)
 			w.escaped = errs
 			if checkSimple(w, s, errs) {
 				escape(w, at.Value, errs)
 			}
 		case option.None:
-			let errs = boundRow(env, w, s, k, x, ops, row)
 			if caught {
 				w.catchFails = errs.Len() > 0
 			} else if w.quiet == 0 && errs.Len() > 0 && checkSimple(w, s, errs) {
@@ -1605,6 +1625,34 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		}
 	case option.None:
 	}
+}
+
+// GenericErrorRowsAreTheInstances: a row parameter F of a generic
+// callee's error row that no function argument binds fails the row its
+// instance gives it, beside the row's own elements: unhandled it is S105
+// outside a with as inside one, escaping a function that does not list it
+// S101 (at the try, at the call in a with's block as stage 0 puts it), and a catch of every element or a listing row reports nothing (call).
+law GenericErrorRowsAreTheInstances(n int) {
+	let m = (n%6 + 6) % 6
+	let head = "type Bad {}\ntype Oops {}\ntype Store { Get() int }\ntype Memory {} implements Store\nfunc Get(_ Memory) int { 1 }\nlet Live = context { Store: Memory }\ntype Job[F] { Run func() int fails F }\nfunc exec[F](j Job[F]) int fails Bad | F { 1 }\nfunc work() int fails Oops { 1 }\n"
+	let unhandled = "S105 the failure {Bad | Oops} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"
+	let escapes = "S101 {Bad | Oops} escapes function G, whose error row {} does not list it; write: func G() int fails Bad | Oops"
+	if m == 0 {
+		let src = head + "func G() {\n\tlet a = exec(Job[Oops]{Run: work})\n\t_ = a\n}\n"
+		return rowLines(src) == []string{"\(strings.Index(src, "exec(Job[")) \(unhandled)"}
+	} else if m == 1 {
+		let src = head + "func G() {\n\tlet a = with Live { exec(Job[Oops]{Run: work}) + Store.Get() }\n\t_ = a\n}\n"
+		return rowLines(src) == []string{"\(strings.Index(src, "exec(Job[")) \(unhandled)"}
+	} else if m == 2 {
+		let src = head + "func G() int {\n\ttry exec(Job[Oops]{Run: work})\n}\n"
+		return rowLines(src) == []string{"\(strings.Index(src, "try exec")) \(escapes)"}
+	} else if m == 3 {
+		let src = head + "func G() int {\n\twith Live {\n\t\ttry exec(Job[Oops]{Run: work}) + Store.Get()\n\t}\n}\n"
+		return rowLines(src) == []string{"\(strings.Index(src, "exec(Job[")) \(escapes)"}
+	} else if m == 4 {
+		return rowLines(head+"func G() {\n\tlet a = exec(Job[Oops]{Run: work}) catch {\n\tcase Bad: 0\n\tcase Oops: 0\n\t}\n\t_ = a\n}\n").Len() == 0
+	}
+	rowLines(head+"func G() int fails Bad | Oops {\n\ttry exec(Job[Oops]{Run: work})\n}\n").Len() == 0
 }
 
 // rowLinesWire is rowLines with the prelude's WireWrongKind among the
