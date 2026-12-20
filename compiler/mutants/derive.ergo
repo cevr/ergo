@@ -406,7 +406,7 @@ func collectDiagKeys(s mut store.Store, k expr.Pkg, t expr.Typer, srcs []string)
 	for g in diag.UnusedValues(k.Parsed) {
 		ds = ds.Append(g)
 	}
-	for g in diag.EscapingParams(k.Files, k.U, k.Ps) {
+	for g in diag.EscapingParams(k.Files, k.U, k.Ps, *s, t.Calls) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Shadowed(k.Files, k.U, k.Ps) {
