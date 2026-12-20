@@ -3,10 +3,13 @@
 // candidate carries is never dropped (a -k filter naming it would print
 // nothing for it, and ergo test's second tier would have no verdict).
 
+import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
+import compiler/check/types
+import compiler/nativert
 import compiler/syntax
 import compiler/testexec
-import option
 import slices
 import strings
 
@@ -110,12 +113,8 @@ func leftoutCause(st testexec.ObligationStore, id uint32, label string) string {
 // Mutant: nb2-laws-runner-drops-a-label-no-candidate-carries.
 law EveryDiscoveredLawHasOneLine() {
 	let src = "type Cell {\n\tGet() int,\n\n\tlaw NonNeg() { Get() >= 0 },\n}\n\ntype Free {\n\tF() int,\n\n\tlaw Pos() { F() >= 0 },\n}\n\ntype box { n int } implements Cell\n\nfunc Get(b box) int { b.n }\n\nlet fresh = context { Cell: box{n: 3} }\n\nlaw Plain(a int) { a == a }\n"
-	let loaded = match demoModule(src) {
-	case option.Some as l:
-		l.Value
-	case option.None:
-		return false
-	}
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let loaded = Loaded{Program: load.LoadAll([]load.Unit{u}, []types.Iface{}, 1), Targets: []string{"p"}, Rows: []nativert.Row{}, StdDir: ""}
 	let s = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: ""})
 	let want = []string{"law Cell.NonNeg for box", "law Cell.NonNeg under fresh", "law Free.Pos", "law Plain"}
 	let mut got = []string{}
