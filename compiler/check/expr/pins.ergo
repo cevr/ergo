@@ -1,0 +1,169 @@
+// The checks of a law's pin clause (types.md, Laws 16): a law that takes
+// pins, each case's arity, each value typed as the law's argument, and no
+// case twice.
+
+import compiler/check/infer
+import compiler/check/store
+import compiler/syntax
+import dense
+import strings
+
+// pinsCheck types the pin cases of the law f, outside its parameters (the
+// binder resolves a pin's names in the package): a case of another arity
+// than the law's is S108 at the case, each value of a case of the right
+// arity is typed against its parameter as a call's argument is (call.ergo
+// args), so a wrong value gets the call's own message, and a case whose
+// text repeats an earlier case's is S108 at the later one. A sometimes law
+// and a law with no parameter take no pin: S108 at the word. A rewrite
+// law's pin is the parser's S001 (grammar.md, Declarations 11). A member
+// law's pin is diag's LawClausesUnchecked S108 alone, as on the Go route:
+// it is not typed until a tier runs it.
+func pinsCheck(s mut store.Store, k Pkg, t mut Typer, f Fn) {
+	let p = k.Parsed[f.File]
+	if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KLawDecl {
+		return
+	}
+	let x = syntax.LawDeclOf(p.Tree, f.Decl)
+	if x.Pin < 0 || !pinsTopLevel(p, f.Decl) {
+		return
+	}
+	let name = syntax.NodeText(p, x.Name)
+	let ops = store.OperandsOf(*s, f.Sig)
+	let n = if ops.Len() >= 3 { ops.Len() - 3 } else { 0 }
+	let word = ExactDiag{File: f.File, Offset: syntax.TokPos(p, x.Pin), Length: 3, Code: "S108", Message: ""}
+	if x.Quant >= 0 && syntax.TokText(p, x.Quant) == "sometimes" {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{..word, Message: "a sometimes law takes no pin: law \(name) holds when one case holds, and a pin is a case it must hold for"})
+		return
+	}
+	if n == 0 {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{..word, Message: "a law with no parameter takes no pin: law \(name) has no case to fix"})
+		return
+	}
+	let total = syntax.Len(x.Pins)
+	let mut seen = []string{}
+	for i in 0..total {
+		let c = syntax.Item(p.Tree, x.Pins, i)
+		let elts = syntax.TupleExprOf(p.Tree, c).Elts
+		let m = syntax.Len(elts)
+		let fits = m == n
+		if !fits {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: f.File, At: c, Code: "S108", Message: "pin \(i + 1) of law \(name) has \(pinsValues(m)); \(name) takes \(n)"})
+		}
+		for j in 0..m {
+			let v = syntax.Item(p.Tree, elts, j)
+			let prevWhat = t.what
+			t.what = "argument"
+			if fits {
+				expr(s, k, t, v, Exactly{T: infer.Unmarked(*s, ops[j])})
+			} else {
+				expr(s, k, t, v, Unsure)
+			}
+			t.what = prevWhat
+		}
+		let text = pinsCaseText(p, c)
+		let earlier = pinsIndex(seen, text)
+		if earlier >= 0 {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: f.File, At: c, Code: "S108", Message: "pin \(i + 1) of law \(name) repeats pin \(earlier + 1)"})
+		}
+		seen = seen.Append(text)
+	}
+}
+
+// pinsTopLevel is whether the law decl is a declaration of its file, not a
+// member of an operation type or a machine.
+func pinsTopLevel(p syntax.Parsed, decl dense.ID[syntax.Node]) bool {
+	for d in syntax.TopDecls(p) {
+		if d == decl {
+			return true
+		}
+	}
+	false
+}
+
+// pinsValues is "1 value" or "n values".
+func pinsValues(m int) string {
+	if m == 1 { "1 value" } else { "\(m) values" }
+}
+
+// pinsIndex is the index of text in seen, -1 when it is not there.
+func pinsIndex(seen []string, text string) int {
+	for i, x in seen {
+		if x == text {
+			return i
+		}
+	}
+	-1
+}
+
+// pinsCaseText is a case's text as the formatter prints it, its tokens
+// one space apart and no comma before its closing parenthesis: two cases
+// are equal when their texts are (a comment or a line break does not
+// tell them apart; 1 and 0x1 do).
+func pinsCaseText(p syntax.Parsed, c dense.ID[syntax.Node]) string {
+	let end = syntax.NodeEnd(p, c)
+	let mut parts = []string{}
+	let mut j = syntax.TokAtOrAfter(p, syntax.NodePos(p, c))
+	for syntax.TokPos(p, j) < end {
+		let w = syntax.TokText(p, j)
+		if w != "" {
+			parts = parts.Append(w)
+		}
+		j = j + 1
+	}
+	if parts.Len() >= 2 && parts[parts.Len()-2] == "," {
+		parts = parts[:parts.Len()-2].Append(parts[parts.Len()-1])
+	}
+	strings.Join(parts, " ")
+}
+
+// PinIsTypedByItsLaw: a pin case of m values of a law of n parameters
+// (int and Pt, alternating) is S108 at the case when m != n; when m == n a
+// value of the wrong type (the string "s") gets, at that value, the
+// message a call of a function of those parameters gives for that
+// argument; a pin's names are the package's (a package let, a record of
+// a declared type), so a case that names the law's parameter is S104
+// "unknown name p0"; and a case that fits is clean.
+// Mutants: expr-pin-arity-not-checked, expr-pin-value-type-not-checked,
+// bind-law-pins-not-walked, bind-law-pins-walked-inside-the-parameter-scope.
+law PinIsTypedByItsLaw(nn uint8, mm uint8, ww uint8, named bool, param bool) {
+	let n = int(nn%4) + 1
+	let m = int(mm%5) + 1
+	let w = int(ww) % (m + 1)
+	let mut ps = []string{}
+	let mut vs = []string{}
+	for i in 0..n {
+		ps = ps.Append("p\(i) \(if i%2 == 0 { "int" } else { "Pt" })")
+	}
+	for i in 0..m {
+		let v = if i == w {
+			"\"s\""
+		} else if i == 0 && param && m == n && w == m {
+			"p0"
+		} else if i%2 == 0 {
+			if named { "seven" } else { "\(i + 1)" }
+		} else if named {
+			"origin"
+		} else {
+			"Pt{X: \(i)}"
+		}
+		vs = vs.Append(v)
+	}
+	let args = strings.Join(vs, ", ")
+	let head = "type Pt { X int }\n\nlet seven = 7\n\nlet origin = Pt{X: 0}\n\n"
+	let src = head + "law L(\(strings.Join(ps, ", "))) {\n\tp0 == p0\n} pin {\n\t(\(args)),\n}\n"
+	let got = typerDiags(src)
+	let caseAt = strings.LastIndex(src, "(\(args))")
+	if m != n {
+		return got == "\(caseAt) S108 pin 1 of law L has \(pinsValues(m)); L takes \(n)"
+	}
+	if w < m {
+		let call = typerDiags(head + "func g(\(strings.Join(ps, ", "))) bool { true }\n\nfunc use() bool { g(\(args)) }\n")
+		let callMsg = call[strings.Index(call, " ")+1:]
+		let at = caseAt + 1 + strings.Index(args, "\"s\"")
+		return call != "" && !strings.Contains(call, "\n") && got == "\(at) \(callMsg)"
+	}
+	if param {
+		return got == "\(caseAt + 1) S104 unknown name p0"
+	}
+	got == ""
+}
