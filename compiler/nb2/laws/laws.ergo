@@ -1784,6 +1784,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 			}
 			results = results.Append(r)
 		}
+		results = selflawsDropBuilt(selected, results)
 	}
 	for lo in left {
 		if !lawsMatchesFilter(rx, lo.name, "law "+lo.name) {
@@ -1823,6 +1824,7 @@ func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 			let (r, _) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, false)
 			results = results.Append(r)
 		}
+		results = selflawsDropBuilt(selected, results)
 	}
 	for lo in left {
 		if !lawsMatchesFilter(rx, lo.name, "law "+lo.name) {
