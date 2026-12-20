@@ -1692,15 +1692,26 @@ func dropUncalled(pb mut Pb) fails Refused {
 		}
 	}
 	for fi, f in pb.funcs {
+		let dropped = capsDroppedMethodRefs(f, keep)
 		let mut code = []mir.Ins{}
-		for i in f.Code {
-			if i.Op == mir.OFuncRef && i.A <= -2 {
-				match try slotFunc(pb, i.A) {
-				case option.Some as g:
-					code = code.Append(mir.Ins{..i, A: g.Value})
-				case option.None:
+		let hasPos = f.CodePos.Len() == f.Code.Len()
+		let mut codePos = []mir.Pos{}
+		for at, i in f.Code {
+			if i.Op == mir.OFuncRef {
+				if i.A <= -2 {
+					match try slotFunc(pb, i.A) {
+					case option.Some as g:
+						code = code.Append(mir.Ins{..i, A: g.Value})
+						if hasPos {
+							codePos = codePos.Append(f.CodePos[at])
+						}
+					case option.None:
+					}
+					continue
 				}
-				continue
+				if dropped.Get(i.D) != option.None {
+					continue
+				}
 			}
 			if i.Op == mir.OIfaceMake {
 				match keep.Get(f.Locals[i.D]) {
@@ -1710,14 +1721,79 @@ func dropUncalled(pb mut Pb) fails Refused {
 						xs = xs.Append(i.Xs[k])
 					}
 					code = code.Append(mir.Ins{..i, Xs: xs})
+					if hasPos {
+						codePos = codePos.Append(f.CodePos[at])
+					}
 					continue
 				case option.None:
 				}
 			}
 			code = code.Append(i)
+			if hasPos {
+				codePos = codePos.Append(f.CodePos[at])
+			}
 		}
-		pb.funcs[fi] = mir.Func{..f, Code: code}
+		if hasPos {
+			pb.funcs[fi] = mir.Func{..f, Code: code, CodePos: codePos}
+		} else {
+			pb.funcs[fi] = mir.Func{..f, Code: code}
+		}
 	}
+}
+
+// capsDroppedMethodRefs returns the locals removed from OIfaceMake.Xs by keep
+// that no surviving instruction in f still reads, so dropUncalled also drops
+// dead OFuncRef instructions emitted by non-slotRef providers (generic, handle,
+// narrowed, or derived).
+func capsDroppedMethodRefs(f mir.Func, keep Map[int, []int]) Map[int, bool] {
+	let mut dropped = Map[int, bool]{}
+	for i in f.Code {
+		if i.Op == mir.OIfaceMake {
+			match keep.Get(f.Locals[i.D]) {
+			case option.Some as ks:
+				for k, x in i.Xs {
+					if !slices.Contains(ks.Value, k) {
+						dropped = dropped.Put(x, true)
+					}
+				}
+			case option.None:
+			}
+		}
+	}
+	if dropped.Len() == 0 {
+		return dropped
+	}
+	for i in f.Code {
+		if i.Op == mir.OIfaceMake {
+			if i.A >= 0 && dropped.Get(i.A) != option.None {
+				dropped = dropped.Delete(i.A)
+			}
+			match keep.Get(f.Locals[i.D]) {
+			case option.Some as ks:
+				for k in ks.Value {
+					if dropped.Get(i.Xs[k]) != option.None {
+						dropped = dropped.Delete(i.Xs[k])
+					}
+				}
+			case option.None:
+				for x in i.Xs {
+					if dropped.Get(x) != option.None {
+						dropped = dropped.Delete(x)
+					}
+				}
+			}
+			continue
+		}
+		if i.Op == mir.OLocalRef && dropped.Get(i.A) != option.None {
+			dropped = dropped.Delete(i.A)
+		}
+		for u in mir.Uses(i) {
+			if dropped.Get(u) != option.None {
+				dropped = dropped.Delete(u)
+			}
+		}
+	}
+	dropped
 }
 
 // includes is the operation types the declaration of c includes (..T, or
