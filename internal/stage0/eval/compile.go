@@ -245,7 +245,7 @@ func (in *interp) compileCall(fr *frame, x *syntax.CallExpr, f *facts) fastExpr 
 	if c == nil || c.Kind != check.CallFunc || c.Site != nil || f.unreachable || x.Trailing != nil {
 		return nil
 	}
-	p := in.planAt(f, c.Func)
+	p := in.callerPlan(fr, in.planAt(f, c.Func))
 	if p.takes || p.collection || p.appendsString {
 		return nil
 	}
