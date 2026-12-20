@@ -1,0 +1,66 @@
+import ../testdata/backoff.json5
+import strconv
+
+// Backoff is how long a deploy waits between the tries of a step: the
+// first wait, the factor each later wait grows by, how many tries, and the
+// longest wait, when there is one (testdata/backoff.json5: a JSON5 file
+// whose ceiling is Infinity, which the mapper types as a string).
+type Backoff { BaseMs int, Factor int, Tries int, CeilingMs Option[int] }
+
+// Retries is the file's backoff.
+func Retries() Backoff {
+	let b = backoff.Value
+	Backoff{BaseMs: b.BaseMs, Factor: b.Factor, Tries: b.Tries, CeilingMs: backoffCeiling(b.Ceiling)}
+}
+
+// backoffCeiling is the ceiling text: "Infinity" is none, any other text
+// the number it spells, or none when it spells none.
+func backoffCeiling(text string) Option[int] {
+	if text == "Infinity" {
+		return None
+	}
+	let n = strconv.Atoi(text) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return None
+	}
+	Some{n}
+}
+
+// Waits is each wait of b, one before each try after the first: BaseMs,
+// then each times Factor, held under the ceiling.
+func Waits(b Backoff) []int {
+	let mut out = []int{}
+	let mut w = b.BaseMs
+	let mut i = 1
+	for i < b.Tries {
+		let held = match b.CeilingMs {
+		case Some as c:
+			if w > c.Value { c.Value } else { w }
+		case None:
+			w
+		}
+		out = out.Append(held)
+		w = w * b.Factor
+		i = i + 1
+	}
+	out
+}
+
+// WaitsGrowUnderTheCeiling: a backoff of n tries waits n-1 times, each
+// wait at least the one before and none above the ceiling.
+law WaitsGrowUnderTheCeiling(base uint8, factor uint8, tries uint8, ceiling uint16) {
+	let b = Backoff{BaseMs: int(base), Factor: int(factor)%4 + 1, Tries: int(tries) % 8, CeilingMs: Some{int(ceiling)}}
+	let ws = Waits(b)
+	let mut ok = ws.Len() == (if b.Tries > 1 { b.Tries - 1 } else { 0 })
+	for i, w in ws {
+		ok = ok && w <= int(ceiling) && (i == 0 || w >= ws[i-1])
+	}
+	ok
+}
+
+// RetriesTryMoreThanOnce: the file's backoff retries, and its first wait
+// is a positive time.
+test RetriesTryMoreThanOnce {
+	let b = Retries()
+	assert b.Tries > 1 && b.BaseMs > 0 && b.Factor >= 1
+}

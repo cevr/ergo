@@ -36,6 +36,54 @@
       "killers": [
         "examples/datafiles/cmd/datafiles:law:PlaceCountsLinesAndBytes"
       ]
+    },
+    {
+      "name": "datafiles-capped-floor-is-zero",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT r2",
+      "file": "examples/datafiles/deploy/rollout.ergo",
+      "decl": "Capped",
+      "from": "\tif want < 1 { 1 } else { want }\n",
+      "to": "\tif want < 1 { 0 } else { want }\n",
+      "rule": "A stage runs at least one replica; every stage of stages.yaml asks for one or more, so only the law sees a floor of 0.",
+      "killers": [
+        "examples/datafiles/deploy:law:CappedStaysInRange"
+      ]
+    },
+    {
+      "name": "datafiles-title-of-no-heading-is-untitled",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT r2",
+      "file": "examples/datafiles/notes/release.ergo",
+      "decl": "Title",
+      "from": "\t\t}\n\t}\n\t\"\"\n",
+      "to": "\t\t}\n\t}\n\t\"untitled\"\n",
+      "rule": "A body with no heading has no title; release.md has one, so only the law sees what a body without one gives.",
+      "killers": [
+        "examples/datafiles/notes:law:TitleReadsTheFirstHeading"
+      ]
+    },
+    {
+      "name": "datafiles-down-after-pins-the-interval",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT r2",
+      "file": "examples/datafiles/deploy/health.ergo",
+      "decl": "DownAfter",
+      "from": "\t(p.Misses - 1) * p.EveryS\n",
+      "to": "\t(p.Misses - 1) * 5\n",
+      "rule": "The time misses take to fail a stage scales with the probe's interval; health.jsonc's interval is 5, so only the law sees a pinned one.",
+      "killers": [
+        "examples/datafiles/deploy:law:DownAfterCountsTheGaps"
+      ]
+    },
+    {
+      "name": "datafiles-waits-ignore-the-ceiling",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT r2",
+      "file": "examples/datafiles/deploy/backoff.ergo",
+      "decl": "Waits",
+      "from": "\t\t\tif w > c.Value { c.Value } else { w }\n",
+      "to": "\t\t\tw\n",
+      "rule": "A wait is held under the backoff's ceiling; backoff.json5's ceiling is Infinity, so only the law sees a finite one.",
+      "killers": [
+        "examples/datafiles/deploy:law:WaitsGrowUnderTheCeiling"
+      ]
     }
   ]
 }
