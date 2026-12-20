@@ -1,0 +1,17 @@
+func a(names []string) string {
+	"^(?:" + strings.Join(names, "|") + ")$"
+}
+
+func b(s lawsSelection, name string, label string) bool {
+	if s.names.Len() > 0 && !lawsMatchesFilter(lawsCompileFilter("^(?:" + strings.Join(s.names, "|") + ")$"), name, label) {
+		return false
+	}
+	true
+}
+
+func c() {
+	let cases = match host {
+	case option.None:
+		try laws.Judge(laws.NativeRunner, prog, root, externs, "^(?:" + strings.Join(names, "|") + ")$")
+	}
+}
