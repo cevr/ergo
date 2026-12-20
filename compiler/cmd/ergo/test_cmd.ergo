@@ -150,11 +150,6 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 				i = i + 1
 				continue
 			}
-			if arg == "--tapes" {
-				opts.Tapes = true
-				i = i + 1
-				continue
-			}
 			if arg == "--eval-kinds" {
 				opts.EvalKinds = true
 				i = i + 1
@@ -167,7 +162,7 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 			}
 			let valNames = []string{
 				"-k", "--filter", "--skip", "--std", "--law", "--skip-law", "--run",
-				"-j", "--jobs", "--seed", "--states", "--receipt", "--schedule", "--explore", "--schedules",
+				"-j", "--jobs", "--seed", "--states", "--tapes", "--receipt", "--schedule", "--explore", "--schedules",
 			}
 			let valOpt = try consumeFlagValue(args, &i, arg, valNames)
 			match valOpt {
@@ -192,6 +187,9 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 					opts.Seed = try parseNonNegativeFlagInt("test", name, val)
 				} else if name == "--states" {
 					opts.States = try parsePositiveFlagInt("test", name, val)
+				} else if name == "--tapes" {
+					// --tapes FILE is the compiled test runner's internal flag; the self-hosted runner replays ergo.cases itself, so accept and ignore it.
+					opts.Tapes = true
 				} else if name == "--receipt" {
 					opts.Receipt = val
 				} else if name == "--schedule" {
@@ -624,7 +622,7 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", badStored)))
 			continue
 		}
-		let a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, pkgPats, effSeed, source, stored) catch {
+		let a = testexec.EvaluatePackageStates(&evalProg, pkgPath, want, evalSel, pkgPats, effSeed, source, stored, opts.States) catch {
 		case testexec.Undecided as u:
 			let names = secondTierNames(u)
 			if names.Len() == 0 {
@@ -1054,14 +1052,8 @@ law TestReceiptRecordsTheRunsVerdicts(fail bool, held uint8) {
 // with its compiled test binary (cmd/ergo/evaluated.go evaluatedTestRun),
 // or "".
 func compiledTierFlag(opts TestOptions) string {
-	if opts.States > 0 {
-		return "--states"
-	}
 	if opts.Trace {
 		return "--trace"
-	}
-	if opts.Tapes {
-		return "--tapes"
 	}
 	""
 }
@@ -1630,15 +1622,51 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 	assert strings.Contains(outStored, "FAIL law Small (case 0, stored case: x = 250)")
 	assert errStored == "error: 1 of 1 tests failed\n"
 
-	let (codeStates, _, errStates) = runTestIn(mem, []string{"./pkg", "--states", "2"})
-	assert codeStates == 2
-	assert strings.Contains(errStates, "--states needs the compiled test runner")
-
 	let (codeBadFilter, _, _) = runTestIn(mem, []string{"./pkg", "-k", "[invalid"})
 	assert codeBadFilter == 2
 
 	let (codeUnmatched, _, _) = runTestIn(mem, []string{"./pkg", "--filter", "Nope"})
 	assert codeUnmatched == 1
+}
+
+// StatesTraceAndTapesReachTheirRun: a machine law's search is bounded by
+// --states, --tapes FILE is accepted and ignored, and --trace stays
+// refused by name. On a ring of k+1 states, an always law that holds is
+// "not proved" when the budget is the k states short of the whole graph
+// and proved on the k+1 states; the same run with and without --tapes x
+// has the same output and exit; --trace exits 2 with its refusal.
+law StatesTraceAndTapesReachTheirRun(n uint8) {
+	let k = int(n)%4 + 1
+	let size = k + 1
+	let kText = strconv.Itoa(k)
+	let src = "type Tick = Inc{}\n\ntype Pos { N uint8 }\n\ntype Decision = Enter{Next Pos} | Ignore{}\n\nfunc step(s Pos, e Tick) Decision {\n\tEnter{Next: Pos{N: if s.N >= uint8(" + kText + ") { uint8(0) } else { s.N + uint8(1) }}}\n}\n\n" +
+		"func holds(s Pos) bool { s.N <= uint8(" + kText + ") }\n\n" +
+		"type Ring machine[Pos, Tick] {\n\tinitial: Pos{N: 0},\n\tstep:    step,\n\n\tlaw Holds always holds,\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/pkg/p.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let small = strconv.Itoa(k)
+	let big = strconv.Itoa(size)
+	let underLine = "ok law Ring.Holds (no counterexample in runs of at most " + strconv.Itoa(k-1) + " signals; " + small + " states; 100 runs; not proved)\n"
+	let provedLine = "ok law Ring.Holds (proved: " + big + " states, " + big + " edges, longest shortest run " + small + ")\n"
+	let (codeUnder, outUnder, errUnder) = runTestIn(mem, []string{"./pkg", "--states", small})
+	let (codeProved, outProved, errProved) = runTestIn(mem, []string{"./pkg", "--states", big})
+	let (codeTapes, outTapes, errTapes) = runTestIn(mem, []string{"./pkg", "--states", small, "--tapes", "x"})
+	let (codeTrace, _, errTrace) = runTestIn(mem, []string{"./pkg", "--states", small, "--trace"})
+		codeUnder == 0 && errUnder == "" && strings.Contains(outUnder, underLine) && !strings.Contains(outUnder, "proved: ") &&
+		codeProved == 0 && errProved == "" && strings.Contains(outProved, provedLine) && outUnder != outProved &&
+		codeTapes == codeUnder && outTapes == outUnder && errTapes == errUnder &&
+		codeTrace == 2 && strings.Contains(errTrace, "--trace needs the compiled test runner")
 }
 
 let testCmdImageHost = context needs os.TestAmbient {

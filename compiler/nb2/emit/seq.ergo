@@ -272,11 +272,12 @@ func emitBufAppendNum[E objfmt.Emitter](c mut Ctx, e mut E, fp uint8, dstSlotOff
 //	idx < 0: "panic: runtime error: index out of range [idx]\n"
 //	idx >= 0: "panic: runtime error: index out of range [idx] with length len\n"
 func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
+	let rec = recEnter(c)
 	let prev = tdLookup(*c, ".L.nb2.index_oob")
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActSimple(actIndexOob), uint32(prev))
 	}
-	match c.arch {
+	let sym = match c.arch {
 	case objfmt.ArchX86_64:
 		let mut a = objfmt.NewAmd64Asm()
 		try ensureIndexOobSymIn(c, &a)
@@ -284,6 +285,7 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 		let mut a = objfmt.NewArm64Asm()
 		try ensureIndexOobSymIn(c, &a)
 	}
+	recFinishOnce(c, rec, makeActSimple(actIndexOob), sym)
 }
 
 // ensureIndexOobSymIn is ensureIndexOobSym's code, emitted through a (the assembler of c.arch).

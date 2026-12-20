@@ -1481,7 +1481,7 @@ func mathConvChecked(prog mut Program, f float64, width int, signed bool, target
 }
 
 // InvokeRound2PureNative dispatches Round 2 pure stdlib and Go natives cleanly.
-func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool, id uint32, args []Val) (Val, Val, string, uint64) {
+func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool, id uint32, targs []uint32, args []Val) (Val, Val, string, uint64) {
 	if id >= NatMathToInt8 && id <= NatMathToUintptr && args.Len() > 0 {
 		let f = Float64FromBits(args[0].Data)
 		let (bits, signed, tt) = if id == NatMathToInt8 {
@@ -1600,7 +1600,8 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		if n < int64(0) {
 			return (UnitVal(), UnitVal(), "runtime error: makeslice: cap out of range", uint64(1))
 		}
-		return (MakeSliceVal(&prog.Arena, TypeVoid, []Val{}, uint32(0)), UnitVal(), "", uint64(1))
+		let st = if targs.Len() > 0 { InternSlice(&prog.Types, targs[0]) } else { InternSlice(&prog.Types, TypeInt) }
+		return (MakeSliceVal(&prog.Arena, st, []Val{}, uint32(n)), UnitVal(), "", uint64(n) + uint64(1))
 	}
 	if id == NatArenaGrow {
 		return (AppendSliceValCOW(&prog.Arena, args[0], args[1]), UnitVal(), "", uint64(1))
@@ -2199,4 +2200,21 @@ law EvalRpcTaggedNativeAgreesWithGo(tag string, object string, k int) {
 	assert rpcTaggedOutcome(&prog, &na, id, tag, "{") == "defect:RpcError: rpc.Tagged: not an object: {"
 	assert rpcTaggedOutcome(&prog, &na, id, tag, "") == "defect:RpcError: rpc.Tagged: not an object: "
 	true
+}
+
+// WithCapacityNativeKeepsTypeAndCap: the slices.WithCapacity native makes
+// an empty slice of the asked element type with room for n, as the Go
+// route's make([]T, 0, n) does; a void type or no room breaks
+// slices.Equal with an empty literal and dense.WithCap.
+law WithCapacityNativeKeepsTypeAndCap(k int) {
+	let n = (k%64 + 64) % 64
+	let mut prog = NewProgram()
+	let mut na = NewNativeObjArena()
+	let id = ResolveStdNativeID("slices", "WithCapacity")
+	let nVal = MakeIntVal(prog.Types, TypeInt, uint64(n))
+	let (vi, fli, defI, _) = InvokePureNativeWithEnv(&prog, &na, false, id, []uint32{TypeInt}, []Val{nVal})
+	let (vs, fls, defS, _) = InvokePureNativeWithEnv(&prog, &na, false, id, []uint32{TypeString}, []Val{nVal})
+	let wantI = InternSlice(&prog.Types, TypeInt)
+	let wantS = InternSlice(&prog.Types, TypeString)
+	vi.Tag == TagSlice && fli.Tag == TagUnit && defI == "" && vi.Type == wantI && ReadSliceLen(prog.Arena, vi) == uint32(0) && ReadSliceCap(prog.Arena, vi) == uint32(n) && vs.Tag == TagSlice && fls.Tag == TagUnit && defS == "" && vs.Type == wantS && ReadSliceLen(prog.Arena, vs) == uint32(0) && ReadSliceCap(prog.Arena, vs) == uint32(n)
 }
