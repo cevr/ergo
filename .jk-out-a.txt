@@ -1,0 +1,23 @@
+== combined 3 rows
+INVALID:
+  INVALID cmd-ergo-mutants-refused-nonzero-kills: killer compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill does not hold unmutated: exit 2: fatal error: runtime: out of memory
+killed only by:
+  compiler/cmd/ergo:law:KillerThatFailsUnderTheMutantIsAKill: 1
+  compiler/cmd/ergo:law:MutantScratchStagesTheTestdataOfItsPackages: 1
+summary: 2 killed, 0 survived, 1 invalid, 0 unjudged, 0 gap, 0 skipped
+== exit 1 (921s)
+== head eval-reach-counts-early-true
+killed only by:
+  compiler/eval:law:ReachCountIsExact: 1
+summary: 1 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped
+== exit 0 (1283s)
+== head fromcheck-lit-duration-least-value
+INVALID:
+  INVALID fromcheck-lit-duration-least-value: killer compiler/nb2/laws:DurationOperandWritesTheGoLiteral does not hold unmutated: exit 2: ergo test: compiler/nb2/laws: refused: DurationOperandWritesTheGoLiteral: defect: the evaluator does not support with context: runtime error: attempt to call non-
+summary: 0 killed, 0 survived, 1 invalid, 0 unjudged, 0 gap, 0 skipped
+== exit 1 (149s)
+== head nb2-laws-paramwhere-duration-scale-off
+INVALID:
+  INVALID nb2-laws-paramwhere-duration-scale-off: killer compiler/nb2/laws:law:DurationAndRuneParamWhereLawsHold does not hold unmutated: DISAGREE law DurationAndRuneParamWhereLawsHold: ssa differs from pre-ssa: interp defect: nb2 interp: step budget spent
+summary: 0 killed, 0 survived, 1 invalid, 0 unjudged, 0 gap, 1 skipped
+== exit 1 (139s)

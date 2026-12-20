@@ -1,0 +1,20 @@
+== cmd/ergo first 20 rows
+INVALID:
+  INVALID std-resolve-ignores-exe-sibling: target file not in package: compiler/cmd/ergo/stdroot/stdroot.ergo
+  INVALID std-resolve-accepts-unmarked-std-dir: target file not in package: compiler/cmd/ergo/stdroot/stdroot.ergo
+  INVALID std-resolve-missing-keeps-unknown-packages: killer compiler/cmd/ergo:law:StdResolutionFindsInstalledAndEnvOutsideRepo does not hold unmutated: exit 2: ergo test: compiler/cmd/ergo: refused: law StdResolutionFindsInstalledAndEnvOutsideRepo: skipped: calls effectful function RunCheckWith at 
+  INVALID check-all-in-one-lint-checked-skips-the-check: killer compiler/cmd/ergo:law:LintSaysCheckedOnlyWithTheCheck does not hold unmutated: exit 2: ergo test: compiler/cmd/ergo: refused: law LintSaysCheckedOnlyWithTheCheck: skipped: calls effectful function executeCheck at cmd/ergo/lint_cmd.ergo:
+  INVALID driver-cli-dispatch-omits-default-discovery: killer compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs does not hold unmutated: exit 2: ergo test: compiler/cmd/ergo: refused: DispatchRoutesFmtCheckHelpAndStubs: defect: runtime error: cannot index value (tag 0, type 0 ()) in File at embed
+  INVALID driver-cli-check-cycle-silent: killer compiler/cmd/ergo:CheckCmdChecksValidAndInvalidAndCycle does not hold unmutated: exit 2: ergo test: compiler/cmd/ergo: refused: CheckCmdChecksValidAndInvalidAndCycle: defect: runtime error: cannot index value (tag 0, type 0 ()) in File at embed.ergo:27
+  INVALID selfhost-test-runner-cmd-test-unmatched-filter-passes: killer compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier does not hold unmutated: exit 2: ergo test: compiler/cmd/ergo: refused: TestCmdRunsBodiesAndRefusesTheCompiledTier: defect: runtime error: cannot index value (tag 0, t
+  INVALID testexec-runs-bodies-cmd-no-std-checks-as-is: killer compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier does not hold unmutated: exit 2: ergo test: compiler/cmd/ergo: refused: TestCmdRunsBodiesAndRefusesTheCompiledTier: defect: runtime error: cannot index value (tag 0, type 0 ())
+  INVALID selfhost-test-runner-cmd-stored-name-keeps-law-prefix: killer compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier does not hold unmutated: exit 2: ergo test: compiler/cmd/ergo: refused: TestCmdRunsBodiesAndRefusesTheCompiledTier: defect: runtime error: cannot index value (tag 0, t
+  INVALID testexec-runs-bodies-cmd-no-law-stderr-dropped: killer compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier does not hold unmutated: exit 2: ergo test: compiler/cmd/ergo: refused: TestCmdRunsBodiesAndRefusesTheCompiledTier: defect: runtime error: cannot index value (tag 0, type 0 (
+killed only by:
+  compiler/cmd/ergo:FmtCmdCheckStdinAndWrite: 1
+  compiler/cmd/ergo:HelpGroupedNoGoLeakage: 1
+  compiler/cmd/ergo:law:RetiredLeakageFlagsRejected: 1
+  compiler/cmd/ergo:law:StoredTapesBelongToTheirObligation: 1
+  compiler/cmd/ergo:law:UnreadableStoredCasesRefuse: 1
+summary: 8 killed, 0 survived, 10 invalid, 0 unjudged, 0 gap, 1 skipped
+== exit 1 (4122s)

@@ -1,0 +1,21 @@
+== base fromcheck-lit-duration-least-value
+NOT JUDGED:
+  UNJUDGED fromcheck-lit-duration-least-value: refused: ergo test: compiler/nb2/laws: refused: DurationOperandWritesTheGoLiteral: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at nb2/laws/sometimes.ergo:522:2; the nb2 runner also refused: REFU
+summary: 0 killed, 0 survived, 0 invalid, 1 unjudged, 0 gap, 0 skipped
+unjudged fromcheck-lit-duration-least-value: compiler/nb2/laws:DurationOperandWritesTheGoLiteral: refused: ergo test: compiler/nb2/laws: refused: DurationOperandWritesTheGoLiteral: defect: the evaluator does not support with context: runtime error: attempt to call non-function value at nb2/laws/some
+== exit 2 (145s)
+== base nb2-laws-paramwhere-duration-scale-off
+killed only by:
+  compiler/nb2/laws:law:DurationAndRuneParamWhereLawsHold: 1
+summary: 1 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 1 skipped
+== exit 0 (128s)
+== base mutants-killer-failed-defect-is-refusal
+killed only by:
+  compiler/cmd/ergo:law:KillerThatFailsUnderTheMutantIsAKill: 1
+summary: 1 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped
+== exit 0 (102s)
+== base eval-reach-counts-early-true
+killed only by:
+  compiler/eval:law:ReachCountIsExact: 1
+summary: 1 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped
+== exit 0 (51s)
