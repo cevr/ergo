@@ -417,6 +417,7 @@ void *ergo_queue_new(const ErgoTypeDesc *desc, int64_t cap);
 int64_t ergo_queue_push(void *h, const void *v);
 int64_t ergo_queue_offer(void *h, const void *v);
 void ergo_queue_pop(void *out, void *h, uint64_t t_off);
+void ergo_queue_pop_or(void *out, void *h, uint64_t t_off, int64_t (*fired)(void *ctx), void *ctx);
 void ergo_queue_poll(void *out, void *h, uint64_t t_off);
 void ergo_queue_slide(void *out, void *h, const void *v, uint64_t t_off);
 void ergo_queue_end(void *h);

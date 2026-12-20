@@ -7,14 +7,8 @@
 # An entry leaves this list when it passes.
 conformance/check/accept/check/classf	conformance/check/accept/check/classf/admission-cycle-services.ergo: want [S108@5 S108@6 S108@7 S108@8], got [S102@5 S102@6 S102@7 S102@8]
 conformance/check/accept/check/filesplit	conformance/check/accept/check/filesplit/capabilityCloses.ergo: want [], got [S104@4 S104@4]
-conformance/check/accept/check/fixtures/elided-rows	conformance/check/accept/check/fixtures/elided-rows/left-out-row-before-written.ergo: want [S108@3], got []
-conformance/check/accept/check/fixtures/every-row	conformance/check/accept/check/fixtures/every-row/every-after-row-refused.ergo: want [S108@25], got []
-conformance/check/accept/check/fixtures/fold-row	conformance/check/accept/check/fixtures/fold-row/runner-needs-work-row.ergo: want [S102@33], got []
-conformance/check/accept/check/fixtures/laws-top	conformance/check/accept/check/fixtures/laws-top/a-body-ending-in-a-statement.ergo: want [S108@32], got [S107@32]
-conformance/check/accept/check/fixtures/machine-expr	conformance/check/accept/check/fixtures/machine-expr/computed-needs.ergo: want [S102@18], got []
-conformance/check/accept/check/fixtures/positive	conformance/check/accept/check/fixtures/positive/bodiless-declarations-keep-rows.ergo: want [S104@4 S108@6], got []
-conformance/check/accept/check/fixtures/row-args	conformance/check/accept/check/fixtures/row-args/row-for-a-type.ergo: want [S104@10], got []
-conformance/check/accept/check/fixtures/union-flat	conformance/check/accept/check/fixtures/union-flat/refused.ergo: want [S103@27 S108@18 S108@4 S108@44 S108@49 S108@60 S108@7 S108@8], got [S103@27 S108@18 S108@44 S108@49 S108@60]
+conformance/check/accept/check/fixtures/laws-top	conformance/check/accept/check/fixtures/laws-top/a-capability-operation-outside-a-with.ergo: want [S102@30], got []
+conformance/check/accept/check/fixtures/positive	extern go binding check (stage 0 extern.go externAdapter): the self-hosted checker has none; extern go leaves with Go
 conformance/check/accept/check/totality	conformance/check/accept/check/totality/permutation-original.ergo: want [], got [S103@5]
 conformance/check/accept/fixtures/migrated	conformance/check/accept/fixtures/migrated/checkout.ergo: want [], got [S106@56 S106@57]
 conformance/check/accept/lint/narration/holdout/files	conformance/check/accept/lint/narration/holdout/files/examples__cron__schedule__expr.ergo: want [], got [S104@23 S104@24]
