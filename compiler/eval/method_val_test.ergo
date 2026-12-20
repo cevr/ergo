@@ -1,36 +1,5 @@
-import compiler/check/bind
-import compiler/check/load
-import compiler/check/types
-import compiler/syntax
 import strconv
 import strings
-
-// verdictLinesOf2 is verdictLinesOf for a two-unit program (lib, main):
-// the verdict lines EvalPackageLaws reports for the root package.
-func verdictLinesOf2(libSrc string, mainSrc string) []string {
-	let lib = load.Unit{
-		Tab:   load.TablesOf("", ""),
-		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(libSrc)}},
-		Paths: []string{"lib.ergo"},
-		Path:  "lib",
-		Dir:   "lib",
-	}
-	let main = load.Unit{
-		Tab:   load.TablesOf("", ""),
-		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(mainSrc)}},
-		Paths: []string{"p.ergo"},
-		Path:  "main",
-		Dir:   ".",
-	}
-	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{lib, main}, []types.Iface{}, 1))
-	let mut prog = prog0
-	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
-	let mut out = []string{}
-	for v in vs {
-		out = out.Append(v.VerdictLine)
-	}
-	out
-}
 
 // Binding a method value (let f = x.M, or x.M passed as a func argument)
 // calls the method with x bound as receiver, exactly as x.M(...) does,
