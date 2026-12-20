@@ -34,14 +34,15 @@ let floatRegs = 8
 // rtSym is the symbol of the C function name, undefined in the object
 // until the link resolves it (compiler/nativert's entries start "ergo_").
 func rtSym(c mut Ctx, name string) uint32 {
+	let rec = recEnter(c)
 	match c.rtSyms.Get(name) {
 	case option.Some as s:
-		return s.Value
+		return recFinishOnce(c, rec, makeActRt(name), s.Value)
 	case option.None:
 	}
 	let sym = c.Obj.EnsureUndefSym(name)
 	c.rtSyms = c.rtSyms.Put(name, sym)
-	sym
+	recFinishOnce(c, rec, makeActRt(name), sym)
 }
 
 // cAbi is what the C calling convention of an architecture decides
@@ -306,7 +307,13 @@ func boolText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
 	let t = scratch(*c, 0)
 	let n = scratch(*c, 1)
 	let yes = staticText(c, ".L.true\(c.Obj.Rodata.Len())", "true")
+	if c.recActive && c.recDepth == 0 {
+		recAdd(c, makeActStaticText(".L.true", "true"), yes)
+	}
 	let no = staticText(c, ".L.false\(c.Obj.Rodata.Len())", "false")
+	if c.recActive && c.recDepth == 0 {
+		recAdd(c, makeActStaticText(".L.false", "false"), no)
+	}
 	let other = e.Label()
 	let done = e.Label()
 	loadTo(*c, e, t, ins.Xs[0], 0, 1, false)
@@ -326,7 +333,11 @@ func boolText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) {
 // rodataText is a local symbol over text s in .rodata.
 func rodataText(c mut Ctx, s string) uint32 {
 	let off = c.Obj.AppendRodataBytes(s.Bytes(), uint32(1))
-	c.Obj.AddLocalRodata(".L.t\(off)", uint64(off), uint64(s.Len()))
+	let sym = c.Obj.AddLocalRodata(".L.t\(off)", uint64(off), uint64(s.Len()))
+	if c.recActive && c.recDepth == 0 {
+		recAdd(c, makeActRodataRaw(".L.t", s), sym)
+	}
+	sym
 }
 
 // stackOf is e's stack register, read through a non-mut e.
@@ -779,6 +790,9 @@ func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, s string) fails 
 		}
 		let tt = typeOf(*c, x[0]).Elem
 		let rt = c.P.Funcs[c.fn].Locals[ins.D]
+		if c.recActive && c.recDepth == 0 {
+			recAdd(c, makeActTupleOf(c.P.Types, []int{rt, tt}), uint32(0))
+		}
 		let pair = c.P.Types.Types[mir.TupleOf(&c.P.Types, []int{rt, tt})]
 		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgK{K: c.P.Types.Types[rt].Size}, ArgK{K: pair.Fields[1].Off}, ArgK{K: pair.Size}}, NoResult)
 	}
