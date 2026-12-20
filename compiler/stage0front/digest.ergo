@@ -27,7 +27,9 @@ import compiler/check/types
 import compiler/lawledger
 import compiler/syntax
 import dense
+import hex
 import option
+import sha256
 import slices
 import strconv
 import strings
@@ -37,9 +39,12 @@ type LawSource { Name string, Text string }
 
 // LawDigestOutcome is a law line's digest and the declaration keys it
 // covers; or the std packages the walk reached and was not given; or why
-// the line cannot be digested.
+// the line cannot be digested. In the native mode (LawNativeDigest) With
+// is the line's with field ("nativert@<12 hex>", "" when the walk reached
+// no c or t row) and Intrinsics are the extern functions it reached that
+// have no row; both are empty in the declaration-only mode.
 type LawDigestOutcome =
-	| LawDigested{Digest string, Decls []string}
+	| LawDigested{Digest string, Decls []string, With string, Intrinsics []string}
 	| LawNeedsPackages{Paths []string}
 	| LawUndigestable{Why string}
 
@@ -66,13 +71,22 @@ type digestCallee { path string, file string, row int, name string }
 // the declarations met, the keys added (in order of adding), and the
 // packages the walk reached and was not given.
 type digestWalk {
-	srcs    Map[string, []LawSource],
-	prog    load.Program,
-	pkgs    Map[string, digestPkg],
-	seen    Map[string, bool],
-	added   Map[string, bool],
-	decls   []string,
-	missing []string,
+	// native is whether the walk follows std/native.externs (rows, by
+	// extern target), and nkey the runtime's key (NativeRuntimeKey).
+	native bool,
+	rows   Map[string, digestRow],
+	nkey   string,
+	// foreign are the f strings of the c and t rows reached ("<target>
+	// native <key>"), intrinsics the extern targets reached with no row.
+	foreign    []string,
+	intrinsics []string,
+	srcs       Map[string, []LawSource],
+	prog       load.Program,
+	pkgs       Map[string, digestPkg],
+	seen       Map[string, bool],
+	added      Map[string, bool],
+	decls      []string,
+	missing    []string,
 }
 
 // The universe's types: a use of one is "type <name>", as it has no
@@ -96,11 +110,84 @@ let preludePaths = []string{"prelude", "option", "collections"}
 // "" for the entry with none). instance is empty for every other form
 // (the licence run's entry has none).
 func LawDeclDigest(pkgs Map[string, []LawSource], lawName string, provider string, instance string) LawDigestOutcome {
+	digestLine(pkgs, option.None, lawName, provider, instance)
+}
+
+// LawNativeRuntime is what the native mode of the digest reads besides
+// std's sources: std/native.externs' text and the native runtime's key
+// (NativeRuntimeKey of compiler/nativert's sources).
+type LawNativeRuntime { Externs string, Key string }
+
+// LawNativeDigest is LawDeclDigest's line keyed for the native route
+// (ergo-laws/2, PLAN R3; docs/spec/facts.md, Evidence 3): the walk
+// follows each extern declaration it reaches by its row of
+// rt.Externs. An Ergo row's function is walked as a declaration of its
+// package, so its tokens are in the declaration part; a c or t row adds
+// "<target> native <rt.Key>" to the f part; an extern with no row (an
+// intrinsic the lowering writes inline) adds nothing. The outcome's With
+// is "nativert@" and the first 12 hex of the sha256 over the f strings,
+// each written "<len>:<text>", sorted; "" when there is none.
+func LawNativeDigest(pkgs Map[string, []LawSource], rt LawNativeRuntime, lawName string, provider string, instance string) LawDigestOutcome {
+	digestLine(pkgs, option.Some{Value: rt}, lawName, provider, instance)
+}
+
+// NativeRuntimeKey is the native runtime's key N: the hex sha256 over
+// every source the runtime archive is built from, the .c and .h files of
+// sources but the *_test.c ones, each written "<len(name)>:<name><len(text)>:<text>",
+// in name order.
+func NativeRuntimeKey(sources []LawSource) string {
+	let mut names = []string{}
+	let mut texts = Map[string, string]{}
+	for s in sources {
+		if strings.HasSuffix(s.Name, "_test.c") || !strings.HasSuffix(s.Name, ".c") && !strings.HasSuffix(s.Name, ".h") {
+			continue
+		}
+		names = names.Append(s.Name)
+		texts = texts.Put(s.Name, s.Text)
+	}
+	let mut b = strings.NewBuilder()
+	for name in slices.Sort(names) {
+		let text = option.GetOr(texts.Get(name), "")
+		b.WriteString(strconv.Itoa(name.Len()) + ":" + name + strconv.Itoa(text.Len()) + ":" + text)
+	}
+	hex.Encode(sha256.Sum(b.String()))
+}
+
+// digestRow is a row of native.externs as the native mode reads it: its
+// second field (a std package's path, or "c" or "t") and its third (the
+// function of that package, or the runtime symbol).
+type digestRow { pkg string, fn string }
+
+// digestRows are native.externs' rows by their extern target: each line
+// that is not blank or a comment, its tab-separated fields.
+func digestRows(text string) Map[string, digestRow] {
+	let mut out = Map[string, digestRow]{}
+	for line in strings.Split(text, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let fs = strings.Split(line, "\t")
+		if fs.Len() >= 3 {
+			out = out.Put(fs[0], digestRow{pkg: fs[1], fn: fs[2]})
+		}
+	}
+	out
+}
+
+// digestLine is the line's digest, in the native mode when rt is some.
+func digestLine(pkgs Map[string, []LawSource], rt option.Option[LawNativeRuntime], lawName string, provider string, instance string) LawDigestOutcome {
 	let (paths, files, missing) = digestClosure(pkgs, digestRoots(lawName, provider))
 	if missing.Len() > 0 {
 		return LawNeedsPackages{Paths: slices.Sort(missing)}
 	}
-	let mut w = digestWalk{srcs: pkgs, prog: digestProgram(paths, files), pkgs: Map[string, digestPkg]{}, seen: Map[string, bool]{}, added: Map[string, bool]{}, decls: []string{}, missing: []string{}}
+	let mut w = digestWalk{native: false, rows: Map[string, digestRow]{}, nkey: "", foreign: []string{}, intrinsics: []string{}, srcs: pkgs, prog: digestProgram(paths, files), pkgs: Map[string, digestPkg]{}, seen: Map[string, bool]{}, added: Map[string, bool]{}, decls: []string{}, missing: []string{}}
+	match rt {
+	case option.Some{Value: r}:
+		w.native = true
+		w.rows = digestRows(r.Externs)
+		w.nkey = r.Key
+	case option.None:
+	}
 	let mut why = ""
 	let mut tag = ""
 	if provider == "" {
@@ -124,9 +211,69 @@ func LawDeclDigest(pkgs Map[string, []LawSource], lawName string, provider strin
 	let sorted = slices.Sort(w.decls)
 	let checks = if tag == "" { []string{} } else { []string{tag} }
 	let insts = if tag == "" { []string{} } else { []string{instance} }
+	let foreign = slices.Sort(w.foreign)
 	let mut sc = lawledger.NewScratch()
-	LawDigested{Digest: lawledger.LawDigest(sorted, checks, insts, []string{}, &sc), Decls: sorted}
+	LawDigested{Digest: lawledger.LawDigest(sorted, checks, insts, foreign, &sc), Decls: sorted, With: digestWith(foreign), Intrinsics: slices.Sort(w.intrinsics)}
 }
+
+// digestWith is the with field of a line whose f strings are foreign:
+// the one runtime group's key, "" for none.
+func digestWith(foreign []string) string {
+	if foreign.Len() == 0 {
+		return ""
+	}
+	let mut b = strings.NewBuilder()
+	for s in foreign {
+		b.WriteString(strconv.Itoa(s.Len()) + ":" + s)
+	}
+	"nativert@" + hex.Encode(sha256.Sum(b.String()))[0:12]
+}
+
+// digestExtern follows the extern declaration node of file f of pk by
+// its row of native.externs (the native mode): an Ergo row into its
+// function, a c or t row to its f string, a function with no row to the
+// intrinsics (the lowering writes it inline). A type or let with no row
+// (a record the native route lays out itself), an extern c declaration
+// and a declaration that is no extern add nothing.
+func digestExtern(w mut digestWalk, pk digestPkg, f int, node dense.ID[syntax.Node]) {
+	let p = pk.files[f].Parsed
+	let mut ext option.Option[dense.ID[syntax.Node]] = option.None
+	let mut isFunc = false
+	match syntax.ViewOf(p.Tree, node) {
+	case syntax.FuncDecl as d:
+		ext = dense.Unpack(d.Extern)
+		isFunc = true
+	case syntax.TypeDecl as d:
+		ext = dense.Unpack(d.Extern)
+	case syntax.VarDecl as d:
+		ext = dense.Unpack(d.Extern)
+	case _:
+	}
+	match ext {
+	case option.Some{Value: spec}:
+		let x = syntax.ExternSpecOf(p.Tree, spec)
+		if x.C {
+			return
+		}
+		let target = syntax.NodeText(p, x.Target)
+		match w.rows.Get(target) {
+		case option.Some{Value: row}:
+			if row.pkg == "c" || row.pkg == "t" {
+				w.foreign = digestOnce(w.foreign, target+" native "+w.nkey)
+			} else {
+				member(w, row.pkg, row.fn)
+			}
+		case option.None:
+			if isFunc {
+				w.intrinsics = digestOnce(w.intrinsics, target)
+			}
+		}
+	case option.None:
+	}
+}
+
+// digestOnce is xs with s appended when it does not hold it.
+func digestOnce(xs []string, s string) []string { if slices.Contains(xs, s) { xs } else { xs.Append(s) } }
 
 // digestProviderRuns is whether the member law pkg.Owner.Name runs on a
 // provider (check's Law.Claimed is false): its owner and every operation
@@ -658,6 +805,9 @@ func addDecl(w mut digestWalk, pk digestPkg, f int, node dense.ID[syntax.Node], 
 	let src = syntax.SourceOf(p)
 	addKey(w, key+"\n"+declTokenText(src[syntax.NodePos(p, node):syntax.NodeEnd(p, node)]))
 	walkDecl(w, pk, f, node)
+	if w.native {
+		w.digestExtern(pk, f, node)
+	}
 }
 
 // addTop adds the top-level declaration d of pk by its kind.
