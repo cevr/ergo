@@ -2,10 +2,14 @@ import compiler/check/load
 import compiler/check/modcheck
 import compiler/nb2
 import compiler/nb2/backend
+import compiler/nb2/emit
+import compiler/nb2/mir
 import filepath
 import fs
 import fstest
+import hex
 import io
+import sha256
 import strconv
 import strings
 
@@ -66,6 +70,8 @@ func nb2TestRunIn(m fstest.Memory, b nb2TestFakeBackend, args []string, workDir 
 	let code = with context {
 		fs.Files:          m,
 		fs.Writes:         m,
+		fs.Entries:        m,
+		fs.Scans:          m,
 		io.Stdout:         outRec,
 		io.Stderr:         errRec,
 		backend.Backend:   b,
@@ -329,6 +335,8 @@ test ATestReachesARowPackageItDoesNotImport {
 	let code = with context {
 		fs.Files:          m,
 		fs.Writes:         m,
+		fs.Entries:        m,
+		fs.Scans:          m,
 		io.Stdout:         outRec,
 		io.Stderr:         errRec,
 		backend.Backend:   backend.Direct,
@@ -353,6 +361,8 @@ test TestNativeRunnerJudgesARealPackage {
 	let code = with context {
 		fs.Files:          m,
 		fs.Writes:         m,
+		fs.Entries:        m,
+		fs.Scans:          m,
 		io.Stdout:         outRec,
 		io.Stderr:         errRec,
 		backend.Backend:   backend.Direct,
@@ -363,4 +373,102 @@ test TestNativeRunnerJudgesARealPackage {
 	assert errRec.Text() == ""
 	assert outRec.Text() == "ok Passes\nFAIL law Wrong (b=false): the law is false\nFAIL (1 of 2 tests)\n"
 	assert code == 1
+}
+
+func nb2TestPutU16(b mut []byte, off int, v int) {
+	(*b)[off] = byte(v & 0xff)
+	(*b)[off+1] = byte((v >> 8) & 0xff)
+}
+
+func nb2TestPutU32(b mut []byte, off int, v uint32) {
+	(*b)[off] = byte(v & uint32(0xff))
+	(*b)[off+1] = byte((v >> uint32(8)) & uint32(0xff))
+	(*b)[off+2] = byte((v >> uint32(16)) & uint32(0xff))
+	(*b)[off+3] = byte((v >> uint32(24)) & uint32(0xff))
+}
+
+func nb2TestPutU64(b mut []byte, off int, v int) {
+	nb2TestPutU32(b, off, uint32(v))
+	nb2TestPutU32(b, off+4, uint32(0))
+}
+
+func nb2TestFakeElf(buildID string) string {
+	// Minimal ELF64 little-endian file with one SHT_NOTE section at offset 64
+	// (36 bytes: GNU build-id header + 20-byte digest) and 2 section headers at 104.
+	let noteOff = 64
+	let shoff = 104
+	let mut b = []byte{byte(0)}.Repeat(shoff + 2*64)
+	b[0] = byte(0x7f)
+	b[1] = byte('E')
+	b[2] = byte('L')
+	b[3] = byte('F')
+	b[4] = byte(2)
+	b[5] = byte(1)
+	nb2TestPutU64(&b, 40, shoff)
+	nb2TestPutU16(&b, 58, 64)
+	nb2TestPutU16(&b, 60, 2)
+	nb2TestPutU32(&b, noteOff, uint32(4))
+	nb2TestPutU32(&b, noteOff+4, uint32(20))
+	nb2TestPutU32(&b, noteOff+8, uint32(3))
+	b[noteOff+12] = byte('G')
+	b[noteOff+13] = byte('N')
+	b[noteOff+14] = byte('U')
+	b[noteOff+15] = byte(0)
+	for i in 0..20 {
+		b[noteOff+16+i] = buildID[i]
+	}
+	// Section header 1: SHT_NOTE (type 7) at noteOff, size 36.
+	let h1 = shoff + 64
+	nb2TestPutU32(&b, h1+4, uint32(7))
+	nb2TestPutU64(&b, h1+24, noteOff)
+	nb2TestPutU64(&b, h1+32, 36)
+	b.Text()
+}
+
+// CompilerIDDistinguishesElfBuildIDs: nb2CompilerID reads the embedded
+// NT_GNU_BUILD_ID of ELF64 executables, yields distinct cache keys for two
+// distinct build IDs, reuses the sidecar on repeat calls, and falls back to
+// full-file SHA-256 when no ELF build-id note is present.
+law CompilerIDDistinguishesElfBuildIDs(seed int) {
+	let mut s = seed % 1000003
+	if s < 0 {
+		s = -s
+	}
+	let bid1 = sha256.Sum("ergo-nb2-build-a-\(s)")[0:20]
+	let bid2 = sha256.Sum("ergo-nb2-build-b-\(s)")[0:20]
+	let elf1 = nb2TestFakeElf(bid1)
+	let elf2 = nb2TestFakeElf(bid2)
+	let plain = "plain-binary-payload-\(s)"
+	let m = fstest.NewMemory()
+	let okWrite = with context { fs.Writes: m } {
+		fs.Writes.MkdirAll("/bin") catch { case fs.Denied | fs.Failed: return false }
+		fs.Writes.WriteFile("/bin/s1", elf1) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		fs.Writes.WriteFile("/bin/s2", elf2) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		fs.Writes.WriteFile("/bin/plain", plain) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		true
+	}
+	if !okWrite {
+		return false
+	}
+	let (id1, id1Again, id2, idPlain) = with context { fs.Files: m, fs.Writes: m, fs.Entries: m } {
+		let a = nb2CompilerID("/bin/s1", "/cache1")
+		let a2 = nb2CompilerID("/bin/s1", "/cache1")
+		let b = nb2CompilerID("/bin/s2", "/cache2")
+		let p = nb2CompilerID("/bin/plain", "/cache3")
+		(a, a2, b, p)
+	}
+	let want1 = "elf-build-id:" + hex.Encode(bid1)
+	let want2 = "elf-build-id:" + hex.Encode(bid2)
+	let wantPlain = hex.Encode(sha256.Sum(plain))
+	if id1 != want1 || id1Again != want1 || id2 != want2 || id1 == id2 || idPlain != wantPlain {
+		return false
+	}
+	let f = mir.NewFunc("Main", 0, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 0, A: -1, B: -1, C: -1, K: s, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let prog = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let fl1 = emit.FuncKeyFlags{CompilerID: id1, Target: "linux/amd64", WithRt: true, RCMode: true, CheckUnique: false, Guard: true, Steps: false}
+	let fl2 = emit.FuncKeyFlags{..fl1, CompilerID: id2}
+	emit.FuncCacheKey(prog, 0, fl1) != emit.FuncCacheKey(prog, 0, fl2)
 }

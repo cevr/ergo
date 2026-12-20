@@ -787,6 +787,10 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 	if normPkg == "rand" && name == "newStream" {
 		return NatRandNewStream
 	}
+	if normPkg == "config" {
+		if name == "NewRedacted" { return NatConfigNewRedacted }
+		return NatNone
+	}
 	if normPkg == "sync" {
 		if name == "NewRef" { return NatSyncNewRef }
 		if name == "Modify" { return NatSyncModify }
@@ -795,6 +799,11 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 	if normPkg == "atomic" {
 		if name == "NewInt64" { return NatAtomicNewInt64 }
 		if name == "NewBool" { return NatAtomicNewBool }
+		return NatNone
+	}
+	if normPkg == "queue" {
+		if name == "New" { return NatQueueNew }
+		if name == "NewOpen" { return NatQueueNewOpen }
 		return NatNone
 	}
 	let r2 = ResolveRound2PureNativeID(basePkg + "." + name)
@@ -1102,8 +1111,11 @@ func InvokePureNativeWithEnv(prog mut Program, na mut NativeObjArena, inFold boo
 	if id == NatRandNewStream {
 		return nativesRandNewStream(prog, na, args)
 	}
+	if id == NatConfigNewRedacted {
+		return nativesConfigNewRedacted(prog, na, args)
+	}
 	if id >= uint32(240) {
-		return InvokeRound2PureNative(prog, na, inFold, id, args)
+		return InvokeRound2PureNative(prog, na, inFold, id, targs, args)
 	}
 	InvokePureNative(prog, id, targs, args)
 }

@@ -54,6 +54,11 @@ type Ctx {
 	arch        objfmt.Arch,
 	target      Target, // the build target: darwin/arm64 reads the thread block through its TSD slot, never TPIDR_EL0
 	hosted      bool,   // a hosted Linux image (HostedObjectFor): libc owns the thread pointer, the block is behind the published slot offset
+	recActive   bool,
+	recDepth    int,
+	recPoison   bool,
+	recActions  []cacheAction,
+	recSyms     []uint32,
 }
 
 func newCtx(p mir.Program) Ctx {
@@ -71,7 +76,7 @@ func newCtx(p mir.Program) Ctx {
 	case NotEmitted:
 		[]uint32{}
 	}
-	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: archRegs(objfmt.ArchX86_64), pinned: []int{}, guard: false, steps: false, placed: []bool{}, arch: objfmt.ArchX86_64, target: LinuxAmd64, hosted: false}
+	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: archRegs(objfmt.ArchX86_64), pinned: []int{}, guard: false, steps: false, placed: []bool{}, arch: objfmt.ArchX86_64, target: LinuxAmd64, hosted: false, recActive: false, recDepth: 0, recPoison: false, recActions: []cacheAction{}, recSyms: []uint32{}}
 }
 
 func tdLookup(c Ctx, name string) int {
@@ -272,6 +277,9 @@ func defect[E objfmt.Emitter](c mut Ctx, e mut E, msg string) {
 	let text = msg + "\n"
 	let off = c.Obj.AppendRodataBytes(text.Bytes(), uint32(1))
 	let sym = c.Obj.AddLocalRodata(".L.d\(off)", uint64(off), uint64(text.Len()))
+	if c.recActive && c.recDepth == 0 {
+		recAdd(c, makeActRodataRaw(".L.d", text), sym)
+	}
 	e.AddrSym(c.regs.args[0], sym, uint64(0))
 	e.MoveImm(c.regs.args[1], uint64(text.Len()))
 	e.Call(c.defectAt)

@@ -118,6 +118,59 @@ func TestNames(k []syntax.Parsed) []Diag {
 	out
 }
 
+// LawClausesUnchecked is S108 at each clause of a law, top-level or a
+// member, that no unit checks and runs yet (grammar.md, Declarations 11),
+// at its word, in the order needs, over and pin (the Go checker's
+// refuseLawClauses, internal/stage0/check/tests.go).
+// A runner that saw a pinned law would run it without its pins.
+func LawClausesUnchecked(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let d = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, d) != syntax.KLawDecl {
+				continue
+			}
+			let x = syntax.LawDeclOf(p.Tree, d)
+			match dense.Unpack(x.Needs) {
+			case option.Some{Value: u}:
+				out = out.Append(Diag{File: f, Offset: syntax.NodePos(p, u), Length: 5, Code: CodeType, Message: "a law's needs clause is not checked yet"})
+			case option.None:
+			}
+			if x.Over >= 0 {
+				out = out.Append(Diag{File: f, Offset: syntax.TokPos(p, x.Over), Length: 4, Code: CodeType, Message: "an over clause is not checked yet"})
+			}
+			if x.Pin >= 0 {
+				out = out.Append(Diag{File: f, Offset: syntax.TokPos(p, x.Pin), Length: 3, Code: CodeType, Message: "a pin clause is not checked yet"})
+			}
+		}
+	}
+	out
+}
+
+// LawClausesAreRefusedUntilChecked: seed n's law carries a pin clause (its
+// case naming the law's own parameter), an over clause or a needs clause,
+// top-level or (a pin) a member: LawClausesUnchecked reports S108 at the
+// clause's word, once, and nothing for the same law without it.
+law LawClausesAreRefusedUntilChecked(n int) {
+	let pick = (n%4 + 4) % 4
+	let (src, word, msg) = if pick == 0 {
+		("law L(x int) { x == x } pin {\n\t(x),\n}\n", "pin", "a pin clause is not checked yet")
+	} else if pick == 1 {
+		("type Ops {\n\tGo() int,\n\n\tlaw L(x int) { x == x } pin {\n\t\t(1),\n\t},\n}\n", "pin", "a pin clause is not checked yet")
+	} else if pick == 2 {
+		("law L(v int) over rows source \"RFC 1\" { v == v }\n", "over", "an over clause is not checked yet")
+	} else {
+		("law L() needs gen.Draws { true }\n", "needs", "a law's needs clause is not checked yet")
+	}
+	let bare = syntax.Parse("law L(x int) { x == x }\n")
+	let p = syntax.Parse(src)
+	!p.Failed && LawClausesUnchecked([]syntax.Parsed{p}) == []Diag{diag9Span(src, word, CodeType, msg)} && LawClausesUnchecked([]syntax.Parsed{bare}) == []Diag{}
+}
+
 // TestAndLawNamesShareOneNamespace: seed n's second declaration of Add (a
 // test after a test, a law after a test, a test after a law) is S108 at
 // its name, in one namespace, declaration order.

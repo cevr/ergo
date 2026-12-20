@@ -48,6 +48,9 @@ type Options {
 	Store       option.Option[lawcache.Store],
 	Fresh       bool,
 	Filter      string,
+	// Host answers the host operations a law's case reaches (ergo test's
+	// host route); None refuses such a case (lawsHostless).
+	Host option.Option[LawHost],
 }
 
 // DefaultOptions returns the standard deterministic law oracle options.
@@ -62,6 +65,7 @@ func DefaultOptions(nativeDir string) Options {
 		Store:       option.None,
 		Fresh:       false,
 		Filter:      "",
+		Host:        option.None,
 	}
 }
 
@@ -735,6 +739,9 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType], []
 			unrun = unrun.Append(lo)
 		}
 	}
+	for lo in leftoutUnseen(loaded, cands, unrun) {
+		unrun = unrun.Append(lo)
+	}
 	(cands, refs, unrun)
 }
 
@@ -809,6 +816,9 @@ func canReuseMachineInits(p mir.Program) bool {
 	true
 }
 
+// runInterpCase runs one case on m with no host: a case that reaches a
+// host operation on a machine with no tape is refused by name
+// (lawsHostless).
 func runInterpCase(m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int) interp.Result {
 	m.Steps = steps
 	m.Out = strings.NewBuilder()
@@ -818,9 +828,49 @@ func runInterpCase(m mut interp.Machine, inited mut bool, reuseInits bool, args 
 		if reuseInits && r.Kind == interp.RValue {
 			*inited = true
 		}
+		return lawsHostless(m.Tape.Len(), r)
+	}
+	lawsHostless(m.Tape.Len(), interp.Call(m, m.P.Entry, args))
+}
+
+// lawsHostCase runs one case on m with host answering each host operation
+// it reaches (the host's interp.CallHost, bound where the host was made,
+// recorded on m.Tape for the SSA machine to replay), or as runInterpCase
+// does when there is no host.
+func lawsHostCase(m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int, host option.Option[LawHost]) interp.Result {
+	let h = match host {
+	case option.Some as hv:
+		hv.Value
+	case option.None:
+		return runInterpCase(m, inited, reuseInits, args, steps)
+	}
+	m.Steps = steps
+	m.Out = strings.NewBuilder()
+	m.SometimesHits = []int{}
+	let fresh = !(*inited) || !reuseInits
+	let r = h.run(m, m.P.Entry, args, fresh)
+	if fresh && reuseInits && r.Kind == interp.RValue {
+		*inited = true
+	}
+	r
+}
+
+// lawsHostMissing is the interpreter's refusal of a host operation its
+// tape has no entry for (interp's hostMissing).
+let lawsHostMissing = "nb2 interp: missing host tape entry for "
+
+// lawsHostless is r, with the refusal of a machine that never had a tape
+// (taped is its tape's length: 0 for a run with no host) said as what it
+// is: a host operation of a case that runs in no test folder
+// (runnerOutsideFolder).
+func lawsHostless(taped int, r interp.Result) interp.Result {
+	if taped > 0 || r.Kind != interp.RDefect || !strings.HasPrefix(r.Msg, lawsHostMissing) {
 		return r
 	}
-	interp.Call(m, m.P.Entry, args)
+	let rest = r.Msg[lawsHostMissing.Len():r.Msg.Len()]
+	let sp = strings.Index(rest, " ")
+	let op = if sp >= 0 { rest[0:sp] } else { rest }
+	interp.Result{..r, Msg: runnerOutsideFolder(op)}
 }
 
 // caseProbeProg is prog with the runner's case-end script probe appended:
@@ -1125,13 +1175,17 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 	let mut preSometimes = NewSometimesTracker(cand.sometimesSites)
 	let mut ssaSometimes = NewSometimesTracker(cand.sometimesSites)
 	let reuseInits = canReuseMachineInits(prog)
+	// The case's test folder: no law case runs under a context that needs
+	// TestAmbient yet, so none has one, and none is given the host
+	// (runnerCaseHost).
+	let caseHost = runnerCaseHost(runnerCase{Folder: ""}, opts.Host)
 	let mut mPre = interp.New(probed, steps)
 	let mut mSsa = interp.New(ssa, steps)
 	let mut preInited = false
 	let mut ssaInited = false
 	for args in plan.Cases {
 		ran = ran + 1
-		let r = runInterpCase(&mPre, &preInited, reuseInits, args, steps)
+		let r = lawsHostCase(&mPre, &preInited, reuseInits, args, steps, caseHost)
 		if isInterpRefusal(r) {
 			let k = CauseKey(r.Msg)
 			let ln = LaneOfCause(r.Msg)
@@ -1139,9 +1193,9 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		}
 		if isInterpDisagree(r) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
-				isInterpDisagree(runInterpCase(&mPre, &preInited, reuseInits, trial, steps))
+				isInterpDisagree(lawsHostCase(&mPre, &preInited, reuseInits, trial, steps, caseHost))
 			})
-			let smallR = runInterpCase(&mPre, &preInited, reuseInits, small, steps)
+			let smallR = lawsHostCase(&mPre, &preInited, reuseInits, small, steps, caseHost)
 			return (
 				LawResult{
 					..base,
@@ -1162,7 +1216,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		let endWhy = caseEndWhy(&mPre, steps)
 		if endWhy != "" {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
-				let tr = runInterpCase(&mPre, &preInited, reuseInits, trial, steps)
+				let tr = lawsHostCase(&mPre, &preInited, reuseInits, trial, steps, caseHost)
 				if isInterpDisagree(tr) {
 					return true
 				}
@@ -1184,6 +1238,9 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 				option.None,
 			)
 		}
+		// The SSA machine replays the pre-SSA machine's tape: the host
+		// operations of this case are asked once, by the pre-SSA run.
+		mSsa.Tape = mPre.Tape
 		let rs = runInterpCase(&mSsa, &ssaInited, reuseInits, args, steps)
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {

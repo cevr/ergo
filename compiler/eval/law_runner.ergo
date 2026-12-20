@@ -240,6 +240,96 @@ func drawLawCaseArgs(prog mut Program, plan LawPlan, refTab RefinementTable, r m
 	(args, true)
 }
 
+// law_runnerLicenceWord is the verdict word a licence run reports for its evidence word.
+func law_runnerLicenceWord(l LicenceVerdict) string {
+	if l.Verdict == "refuted" {
+		"refuted"
+	} else if l.Verdict == "validated" {
+		"validated"
+	} else if l.Verdict == "skipped" {
+		"skipped"
+	} else {
+		l.Verdict
+	}
+}
+
+// law_runnerLicenceBy is the run that gave a licence verdict word: eval, but none for skipped.
+func law_runnerLicenceBy(word string) string {
+	if word == "skipped" {
+		return ""
+	}
+	"eval"
+}
+
+// law_runnerLicenceStatus maps a licence verdict word to a law verdict status.
+func law_runnerLicenceStatus(word string) uint8 {
+	if word == "validated" {
+		return StatusPassed
+	}
+	if word == "refuted" {
+		return StatusRefuted
+	}
+	if word == "skipped" {
+		return StatusSkipped
+	}
+	StatusIncomplete
+}
+
+// law_runnerLicenceRun runs the licence run of a small one-file source's law, through RunPropertyTarget.
+func law_runnerLicenceRun(src string, name string) LawVerdict {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let mut fnIdx = uint32(0)
+	for i, fm in prog.Fns {
+		if fm.Kind == FnKindLaw && fm.Name == name {
+			fnIdx = uint32(i)
+		}
+	}
+	RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+}
+
+// law_runnerLicenceWordsReport runs a rewrite law that holds and one that does not through RunPropertyTarget and
+// reads a skipped licence verdict: each must report its own word and its run (eval; none for skipped).
+func law_runnerLicenceWordsReport() string {
+	let okSrc = "func twice(x int) int { x + x }\n\nlaw TwiceIsAdd() { twice(0) } == { 0 + 0 }\n"
+	let badSrc = "func twice(x int) int { x + x }\n\nlaw BadTwice() { twice(0) } == { 0 + 1 }\n"
+	let okV = law_runnerLicenceRun(okSrc, "TwiceIsAdd")
+	let badV = law_runnerLicenceRun(badSrc, "BadTwice")
+	let skipped = LicenceVerdict{
+		Name:      "law Skipped",
+		Verdict:   "skipped",
+		Reason:    "",
+		Cases:     uint32(0),
+		Classes:   []LicenceClassCount{},
+		Missed:    []string{},
+		Arguments: []LawArg{},
+		CaseText:  "",
+		Replayed:  uint32(0),
+		Site:      Site{File: "", Line: uint32(0), Col: uint32(0)},
+		Steps:     uint64(0),
+		LineText:  "",
+	}
+	let skipWord = law_runnerLicenceWord(skipped)
+	let mut problems = []string{}
+	if okV.Evidence != "validated" || law_runnerLicenceBy(okV.Evidence) != "eval" || okV.Status != StatusPassed {
+		problems = problems.Append("valid licence run reported " + okV.Evidence + " by " + law_runnerLicenceBy(okV.Evidence))
+	}
+	if badV.Evidence != "refuted" || law_runnerLicenceBy(badV.Evidence) != "eval" || badV.Status != StatusRefuted {
+		problems = problems.Append("refuted licence run reported " + badV.Evidence + " by " + law_runnerLicenceBy(badV.Evidence))
+	}
+	if skipWord != "skipped" || law_runnerLicenceBy(skipWord) != "" {
+		problems = problems.Append("skipped licence run reported " + skipWord + " by " + law_runnerLicenceBy(skipWord))
+	}
+	strings.Join(problems, "\n")
+}
+
 // RunPropertyTarget executes one test or law function under deterministic case planning, shrinking, and verdict reporting.
 func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable, fnIdx uint32, cfg LawRunConfig) LawVerdict {
 	let fm = prog.Fns[int(fnIdx)]
@@ -255,12 +345,10 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	if hasLawMeta {
 		lawMetaIdx = lidx
 		qualName = wt.LawQualified[int(lidx)]
-		isRewrite = wt.LawIsRewrite[int(lidx)]
+		isRewrite = isRewrite || wt.LawIsRewrite[int(lidx)]
 		isExistential = wt.LawIsSometimes[int(lidx)]
 		if wt.LawUnrun[int(lidx)] != "" {
 			skipWhy = wt.LawUnrun[int(lidx)]
-		} else if isRewrite && !cfg.RunRewrites {
-			skipWhy = "a rewrite law: ergo test runs its licence check"
 		} else if wt.LawHasAdmit[int(lidx)] && !cfg.RunAdmit {
 			skipWhy = "a where over earlier parameters: ergo test runs it"
 		}
@@ -295,6 +383,22 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		BodyFalse:       false,
 		InitFault:       false,
 		Bound:           uint32(0),
+	}
+	if isRewrite {
+		let lic = RunLicenceEq(prog, wt, refTab, fnIdx, cfg.Budget, cfg.Seed, []string{})
+		let word = law_runnerLicenceWord(lic)
+		out.Evidence = word
+		out.Status = law_runnerLicenceStatus(word)
+		out.Reason = lic.Reason
+		out.Message = if word == "refuted" { lic.Reason } else { "" }
+		out.CasesRun = lic.Cases
+		out.TotalCases = lic.Cases
+		out.Steps = lic.Steps
+		out.Site = lic.Site
+		out.DeclSite = declSite
+		out.Form = if word == "refuted" { CaseFormDrawn } else { CaseFormSingle }
+		out.VerdictLine = "licence " + out.Name + ": " + word + (if law_runnerLicenceBy(word) != "" { " by " + law_runnerLicenceBy(word) } else { "" })
+		return out
 	}
 	if skipWhy != "" {
 		out.Status = StatusSkipped
@@ -720,6 +824,17 @@ test RefutedAndEscapedLinesNameBinErgosSites {
 	assert lines.Len() == 2
 	assert lines[0] == "FAIL Escapes: a failure escaped the test at p.ergo:7:1: Boom{Code:1 Why:a b Fs:[1.5 2]}"
 	assert strings.HasSuffix(lines[1], ": law refuted at p.ergo:13:2: the law is false\n\tlaw declared at p.ergo:11:1\n\treplay: ergo test p.ergo --law False")
+}
+
+// LicenceRunReportsItsVerdictWord: a rewrite law's licence run reports
+// "validated" by eval when it holds, "refuted" by eval when it does not, and
+// "skipped" by no run when the evaluator skipped it. Whether std's own
+// rewrite laws validate is not this law's: std/ergo.laws is checked against
+// the run of ergo test over std, not against a copy of the ledger here.
+law LicenceRunReportsItsVerdictWord() {
+	let report = law_runnerLicenceWordsReport()
+	assert report == ""
+	true
 }
 
 // reachLawSource is a law over x int whose claim x == x always holds; mode 0

@@ -133,6 +133,7 @@ func decl(p mut Printer, d dense.ID[syntax.Node]) {
 			p.fieldList(the(x.TypeParams), "[", "]")
 		}
 		p.fieldList(the(x.Params), "(", ")")
+		p.nodesLawClauses(x)
 		p.space()
 		if x.Rewrite {
 			let list = syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List
@@ -145,7 +146,45 @@ func decl(p mut Printer, d dense.ID[syntax.Node]) {
 			return
 		}
 		p.block(the(x.Body), true)
+		p.nodesLawPins(x)
 	}
+}
+
+// nodesLawClauses prints a law's needs and over clauses after its
+// parameters: ` needs D`, ` over TABLE source "…"`.
+func nodesLawClauses(p mut Printer, x syntax.LawDecl) {
+	if some(x.Needs) {
+		p.space()
+		p.needsClause(the(x.Needs))
+	}
+	if x.Over >= 0 {
+		p.space()
+		p.token(p.tp(x.Over), "over")
+		p.space()
+		p.ident(the(x.Table))
+		p.space()
+		p.synth("source")
+		p.space()
+		p.basicLit(the(x.Source))
+	}
+}
+
+// nodesLawPins prints a law's pin clause after its block, a case a line
+// and a comma after each: ` pin {\n\t(a, b),\n}`.
+func nodesLawPins(p mut Printer, x syntax.LawDecl) {
+	if x.Pin < 0 {
+		return
+	}
+	p.space()
+	p.token(p.tp(x.Pin), "pin")
+	p.space()
+	p.openBody(p.tp(x.Pin + 1))
+	for i in 0..syntax.Len(x.Pins) {
+		p.bodyLine(i)
+		p.expr(p.nth(x.Pins, i))
+		p.synth(",")
+	}
+	p.closeBody(p.tp(x.PinRbrace), "}")
 }
 
 // TypeParamsRoundTrip: a generic function's and a generic rewrite law's
@@ -1062,6 +1101,7 @@ func memberLaw(p mut Printer, l dense.ID[syntax.Node]) {
 		p.fieldList(the(x.TypeParams), "[", "]")
 	}
 	p.fieldList(the(x.Params), "(", ")")
+	p.nodesLawClauses(x)
 	p.space()
 	if x.Rewrite {
 		let stmts = syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List
@@ -1080,6 +1120,7 @@ func memberLaw(p mut Printer, l dense.ID[syntax.Node]) {
 		return
 	}
 	p.lawBody(the(x.Body))
+	p.nodesLawPins(x)
 }
 
 // MemberLawGuardRoundTrips: a member rewrite law prints its when guard and

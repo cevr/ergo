@@ -119,12 +119,13 @@ func constBits(lt mir.Type, ins mir.Ins) uint64 {
 // drop leave it be. A string's pointer is the symbol plus 16; "" has no
 // block and a null pointer.
 func strSym(c mut Ctx, i int) uint32 {
+	let rec = recEnter(c)
 	if c.strSyms[i] >= 0 {
-		return uint32(c.strSyms[i])
+		return recFinishStr(c, rec, i, uint32(c.strSyms[i]))
 	}
 	let sym = staticText(c, ".L.s\(i)", c.P.Strs[i])
 	c.strSyms[i] = int(sym)
-	sym
+	recFinishStr(c, rec, i, sym)
 }
 
 // staticText is a local symbol name over s as a static block in .rodata

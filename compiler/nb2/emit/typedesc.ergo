@@ -377,11 +377,12 @@ func tdCloneDescWithMethods(c mut Ctx, hex string, srcOff uint32, methods []uint
 // ensureZeroBuf returns a local .rodata symbol of size zero bytes (aligned 8),
 // used when hashing or comparing a NULL box pointer as the held type's zero.
 func ensureZeroBuf(c mut Ctx, size int) uint32 {
+	let rec = recEnter(c)
 	let n = if size > 0 { size } else { 1 }
 	let name = ".L.nb2.zero.\(n)"
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActZeroBuf(size), uint32(prev))
 	}
 	let mut bs = []byte{}
 	for _ in 0..n {
@@ -390,7 +391,7 @@ func ensureZeroBuf(c mut Ctx, size int) uint32 {
 	let off = c.Obj.AppendRodataBytes(bs, uint32(8))
 	let sym = c.Obj.AddLocalRodata(name, uint64(off), uint64(n))
 	tdRemember(c, name, sym)
-	sym
+	recFinishOnce(c, rec, makeActZeroBuf(size), sym)
 }
 
 // BoxDescSym emits (once per object per held type) a weak 8-byte ErgoTypeDesc
@@ -400,12 +401,13 @@ func BoxDescSym(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 	if heldTy < 0 || heldTy >= c.P.Types.Types.Len() {
 		return refuse(*c, "typedesc", "box type index \(heldTy) out of range")
 	}
+	let rec = recEnter(c)
 	let lt = c.P.Types.Types[heldTy]
 	let hex = tdHex64(lt.Desc.Hash)
 	let name = "ergo.boxdesc." + hex
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActTypeKey(actBoxDesc, c.P.Types, heldTy), uint32(prev))
 	}
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindWeak, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(0), Size: ErgoTypeDescSize})
 	tdRemember(c, name, sym)
@@ -429,7 +431,7 @@ func BoxDescSym(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 		let off = c.Obj.AppendRodataBytes(body, uint32(8))
 		c.Obj.SymSec[int(sym)] = objfmt.SecRodata
 		c.Obj.SymValue[int(sym)] = uint64(off)
-		return sym
+		return recFinishOnce(c, rec, makeActTypeKey(actBoxDesc, c.P.Types, heldTy), sym)
 	}
 	let rk = if lt.Desc.Drop { RefElems } else { RefCell }
 	let mut refBytes = []byte{}
@@ -445,7 +447,7 @@ func BoxDescSym(c mut Ctx, heldTy int) uint32 fails NotEmitted {
 	c.Obj.SymSec[int(sym)] = objfmt.SecData
 	c.Obj.SymValue[int(sym)] = uint64(descOff)
 	c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: descOff + uint32(24), Kind: objfmt.RelocAbs64, Sym: refsSym, Addend: uint64(0)})
-	sym
+	recFinishOnce(c, rec, makeActTypeKey(actBoxDesc, c.P.Types, heldTy), sym)
 }
 
 func tdEmitHashField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, boxed bool) fails NotEmitted {
@@ -715,11 +717,13 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 	if ty < 0 || ty >= c.P.Types.Types.Len() {
 		return refuse(*c, "typedesc", "type index \(ty) out of range")
 	}
+	let rec = recEnter(c)
 	let lt = c.P.Types.Types[ty]
 	if methods.Len() == 0 {
 		let rt = tdRuntimeSym(lt)
 		if rt != "" {
-			return rtSym(c, rt)
+			let s = rtSym(c, rt)
+			return recFinishTypeDesc(c, rec, ty, methods, s)
 		}
 	}
 	let hex = tdHex64(lt.Desc.Hash)
@@ -740,10 +744,11 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 				let mSym = tdEmitMethodsTable(c, methods)
 				c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: curOff + uint32(48), Kind: objfmt.RelocAbs64, Sym: mSym, Addend: uint64(0)})
 			} else if !tdMethodsMatch(c.Obj, curOff, methods) {
-				return tdCloneDescWithMethods(c, hex, curOff, methods)
+				let cloneSym = tdCloneDescWithMethods(c, hex, curOff, methods)
+				return recFinishTypeDesc(c, rec, ty, methods, cloneSym)
 			}
 		}
-		return sym
+		return recFinishTypeDesc(c, rec, ty, methods, sym)
 	}
 	// Reserve the weak symbol before recursing into element/field descriptors
 	// so recursive types (e.g. Node holding []Node) terminate cleanly.
@@ -785,7 +790,7 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 		let off = c.Obj.AppendRodataBytes(body, uint32(8))
 		c.Obj.SymSec[int(sym)] = objfmt.SecRodata
 		c.Obj.SymValue[int(sym)] = uint64(off)
-		return sym
+		return recFinishTypeDesc(c, rec, ty, methods, sym)
 	}
 	let mut refsSym = uint32(0)
 	if refs.Len() > 0 {
@@ -822,7 +827,7 @@ func TypeDescSymWithMethods(c mut Ctx, ty int, methods []uint32) uint32 fails No
 	if methods.Len() > 0 {
 		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: descOff + uint32(48), Kind: objfmt.RelocAbs64, Sym: methSym, Addend: uint64(0)})
 	}
-	sym
+	recFinishTypeDesc(c, rec, ty, methods, sym)
 }
 
 func tdReadU32(bs []byte, off int) uint32 {

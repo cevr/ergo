@@ -550,18 +550,25 @@ func LawDeclOf(t Tree, id dense.ID[Node]) LawDecl {
 	let i = uint32(dense.Index(id))
 	let tok = t.tok[int(i)]
 	return LawDecl{
-		Doc:        otok(fixed(t, i, 10, 0)),
+		Doc:        otok(fixed(t, i, 16, 0)),
 		Law:        int(tok),
-		Name:       nid(t, fixed(t, i, 10, 1)),
-		TypeParams: onid(t, fixed(t, i, 10, 2)),
-		Params:     onid(t, fixed(t, i, 10, 3)),
-		Body:       onid(t, fixed(t, i, 10, 4)),
-		Reach:      onid(t, fixed(t, i, 10, 5)),
-		Rewrite:    flag(fixed(t, i, 10, 6)),
-		Equation:   fixed(t, i, 10, 6) == uint32(2),
-		When:       otok(fixed(t, i, 10, 7)),
-		Eq:         otok(fixed(t, i, 10, 8)),
-		Quant:      otok(fixed(t, i, 10, 9)),
+		Name:       nid(t, fixed(t, i, 16, 1)),
+		TypeParams: onid(t, fixed(t, i, 16, 2)),
+		Params:     onid(t, fixed(t, i, 16, 3)),
+		Body:       onid(t, fixed(t, i, 16, 4)),
+		Reach:      onid(t, fixed(t, i, 16, 5)),
+		Rewrite:    flag(fixed(t, i, 16, 6)),
+		Equation:   fixed(t, i, 16, 6) == uint32(2),
+		When:       otok(fixed(t, i, 16, 7)),
+		Eq:         otok(fixed(t, i, 16, 8)),
+		Quant:      otok(fixed(t, i, 16, 9)),
+		Needs:      onid(t, fixed(t, i, 16, 10)),
+		Over:       otok(fixed(t, i, 16, 11)),
+		Table:      onid(t, fixed(t, i, 16, 12)),
+		Source:     onid(t, fixed(t, i, 16, 13)),
+		Pin:        otok(fixed(t, i, 16, 14)),
+		Pins:       listAt(t, i, 0, items(t, i, 16)),
+		PinRbrace:  otok(fixed(t, i, 16, 15)),
 	}
 }
 
