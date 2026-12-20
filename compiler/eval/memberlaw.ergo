@@ -503,6 +503,22 @@ func memberlawSources(ops []memberlawOp, path string, claims []memberlawClaim, f
 	(texts, labels)
 }
 
+// memberlawParsed is the syntax of the package i of lp when one of its
+// files holds word, else none: a loaded package's own trees are read
+// through load.TypeAt, as the compile reads them.
+func memberlawParsed(lp load.Program, i int, word string) []syntax.Parsed {
+	let mut holds = false
+	for p in lp.Loaded[i].K.Parsed {
+		if strings.Contains(syntax.SourceOf(p), word) {
+			holds = true
+		}
+	}
+	if !holds {
+		return []syntax.Parsed{}
+	}
+	load.TypeAt(lp, i).K.Parsed
+}
+
 // memberlawDiags is the count of the type checker's findings in the
 // package i of lp.
 func memberlawDiags(lp load.Program, i int) int {
@@ -517,8 +533,8 @@ func memberlawDiags(lp load.Program, i int) int {
 // run.
 func memberlawProgram(lp load.Program) (load.Program, []memberlawBound) {
 	let mut ops = []memberlawOp{}
-	for dep in lp.Loaded {
-		for op in memberlawOpsOf(dep.Path, dep.K.Parsed) {
+	for i, dep in lp.Loaded {
+		for op in memberlawOpsOf(dep.Path, memberlawParsed(lp, i, "law")) {
 			if op.Laws.Len() > 0 || op.Embeds.Len() > 0 {
 				ops = ops.Append(op)
 			}
@@ -531,7 +547,7 @@ func memberlawProgram(lp load.Program) (load.Program, []memberlawBound) {
 	let mut out = lp
 	for i in 0..lp.Loaded.Len() {
 		let dep = lp.Loaded[i]
-		let claims = memberlawClaimsOf(dep.K.Parsed)
+		let claims = memberlawClaimsOf(memberlawParsed(lp, i, "implements"))
 		if claims.Len() == 0 {
 			continue
 		}
@@ -543,18 +559,19 @@ func memberlawProgram(lp load.Program) (load.Program, []memberlawBound) {
 		if parsed.Failed {
 			continue
 		}
+		let typed = load.TypeAt(lp, i).K
 		let mut paths = []string{}
-		for f in dep.K.Files {
+		for f in typed.Files {
 			paths = paths.Append(f.Name)
 		}
 		let unit = load.Unit{
-			Tab:   load.Tables{Ext: dep.K.Ext, Foreign: dep.K.Foreign, PkgName: strings.AfterLast(dep.Path, "/"), PkgPath: store.PathOf(dep.S)},
-			Files: dep.K.Files.Append(bind.File{Name: memberlawFile, Parsed: parsed}),
+			Tab:   load.Tables{Ext: typed.Ext, Foreign: typed.Foreign, PkgName: strings.AfterLast(dep.Path, "/"), PkgPath: store.PathOf(dep.S)},
+			Files: typed.Files.Append(bind.File{Name: memberlawFile, Parsed: parsed}),
 			Paths: paths.Append(memberlawFile),
 			Path:  dep.Path,
 			Dir:   ".",
 		}
-		let again = load.LoadAll([]load.Unit{unit}, dep.K.Ifaces, 1)
+		let again = load.LoadAll([]load.Unit{unit}, typed.Ifaces, 1)
 		if again.Loaded.Len() != 1 {
 			continue
 		}
