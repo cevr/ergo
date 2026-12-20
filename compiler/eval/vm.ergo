@@ -124,6 +124,11 @@ type VM {
 	CtxFrameHead   []uint32,
 	CtxFrameSerial []uint32,
 	CtxSerial      uint32,
+	// TaskCells holds the task.Task and tasks.Set handles (natives_tasks).
+	TaskCells []nativesTasksCell,
+	// TaskExits holds the scope.OnExit actions of the live frames, the
+	// innermost frame's last (natives_tasks).
+	TaskExits []nativesTasksExit,
 }
 
 // vmCtxEntry is one binding of a `with` block: the operation type, the
@@ -135,11 +140,6 @@ type vmCtxEntry {
 	Prev   uint32,
 	Serial uint32,
 	Catch  uint32,
-	// TaskCells holds the task.Task and tasks.Set handles (natives_tasks).
-	TaskCells []nativesTasksCell,
-	// TaskExits holds the scope.OnExit actions of the live frames, the
-	// innermost frame's last (natives_tasks).
-	TaskExits []nativesTasksExit,
 }
 
 // NewVM initializes a clean VM configured with budget and global slots matching prog.
