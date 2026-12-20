@@ -266,17 +266,69 @@ func CopyCommand(root string, names []string, scratch string) exec.Command {
 	exec.New("cp", args.Append(scratch))
 }
 
+// runIndexPath is where the child's private copy of the tree's index
+// lives inside scratch: under .git so git does not read it as a file of
+// the working tree.
+func runIndexPath(scratch string) string {
+	filepath.Join([]string{scratch, ".git", "index"})
+}
+
+// runHasIndex reports whether root has a .git/index file.
+func runHasIndex(root string) bool needs fs.Files {
+	let st = fs.Files.Stat(filepath.Join([]string{root, ".git", "index"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	!st.Dir
+}
+
+// runCopyIndex copies root's index to runIndexPath inside scratch, so a
+// command step's git refreshes and locks a private copy, not the tree's.
+func runCopyIndex(root string, scratch string) fails RunFailure needs fs.Files | fs.Writes {
+	let src = filepath.Join([]string{root, ".git", "index"})
+	let text = fs.Files.ReadFile(src) catch {
+	case fs.NotFound as nf:
+		return RunFailure{Message: nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return RunFailure{Message: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+	}
+	fs.Writes.MkdirAll(filepath.Join([]string{scratch, ".git"})) catch {
+	case fs.Denied as dn:
+		return RunFailure{Message: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+	}
+	fs.Writes.WriteFile(runIndexPath(scratch), text) catch {
+	case fs.NotFound as nf:
+		return RunFailure{Message: nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return RunFailure{Message: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return RunFailure{Message: ff.Path + ": " + ff.Reason}
+	}
+}
+
 // CopyChild is the child command of argv in the copy scratch of root:
-// ChildCommand, and when root has a .git folder, GIT_DIR and GIT_WORK_TREE
-// naming it and the copy, so git answers in the copy as it does in the
-// tree (the copy holds no .git). Neither is in the step's key: the copy's
-// folder is new on each run.
-func CopyChild(root string, hasGit bool, scratch string, argv []string, env ChildEnv) exec.Command {
-	let cmd = ChildCommand(scratch, argv, env)
+// ChildCommand with GIT_OPTIONAL_LOCKS off, and when root has a .git
+// folder, GIT_DIR and GIT_WORK_TREE naming it and the copy, so git reads
+// the tree's history in the copy. GIT_INDEX_FILE names the private copy
+// of the tree's index inside scratch when the tree has one, so the child
+// never writes the tree's index; a ref update still reaches the tree's
+// .git, as git has no setting that refuses one without another
+// repository. None of these is in the step's key: the copy's folder is
+// new on each run.
+func CopyChild(root string, hasGit bool, hasIndex bool, scratch string, argv []string, env ChildEnv) exec.Command {
+	let cmd = ChildCommand(scratch, argv, env).WithEnv("GIT_OPTIONAL_LOCKS", "0")
 	if !hasGit {
 		return cmd
 	}
-	cmd.WithEnv("GIT_DIR", filepath.Join([]string{root, ".git"})).WithEnv("GIT_WORK_TREE", scratch)
+	let named = cmd.WithEnv("GIT_DIR", filepath.Join([]string{root, ".git"})).WithEnv("GIT_WORK_TREE", scratch)
+	if hasIndex {
+		return named.WithEnv("GIT_INDEX_FILE", runIndexPath(scratch))
+	}
+	named
 }
 
 // runDrop removes the scratch copy, as every exit of RunInCopy does.
@@ -305,6 +357,7 @@ func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) fails Ru
 		return RunFailure{Message: ff.Path + ": " + ff.Reason}
 	}
 	let hasGit = runHasGit(root)
+	let hasIndex = runHasIndex(root)
 	let scratch = try RunScratchDir(root)
 	let copy = CopyCommand(root, names, scratch)
 	if copy.Name != "" {
@@ -324,7 +377,14 @@ func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) fails Ru
 			return RunFailure{Message: "copy of " + root + ": cp exit " + strconv.Itoa(copied.Status) + ": " + strings.TrimSpace(copied.Stderr)}
 		}
 	}
-	let res = exec.Runner.Run(CopyChild(root, hasGit, scratch, argv, env)) catch {
+	if hasIndex {
+		runCopyIndex(root, scratch) catch {
+		case RunFailure as f:
+			runDrop(scratch)
+			return f
+		}
+	}
+	let res = exec.Runner.Run(CopyChild(root, hasGit, hasIndex, scratch, argv, env)) catch {
 	case exec.NotFound as nf:
 		runDrop(scratch)
 		return RunFailure{Message: "exec: " + nf.Name + ": not found"}
@@ -341,8 +401,10 @@ func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) fails Ru
 
 // RunInCopyCopiesAsCpAndGitAnswers: the copy is one cp -a of every entry
 // of the tree but .git and scratch copies, into the scratch folder the
-// child then runs in, and the child gets GIT_DIR (the tree's .git) and
-// GIT_WORK_TREE (the copy) when the tree has a .git, none without one.
+// child then runs in, and the child gets GIT_OPTIONAL_LOCKS off; when the
+// tree has a .git, GIT_DIR (the tree's .git) and GIT_WORK_TREE (the copy),
+// and GIT_INDEX_FILE (a private copy of the tree's index inside the copy)
+// exactly when it has an index; none of them without a .git.
 law RunInCopyCopiesAsCpAndGitAnswers(names []string, withGit bool) {
 	let root = "/ws"
 	let scratch = "/ws/.git/" + ScratchPrefix + "1"
@@ -368,13 +430,22 @@ law RunInCopyCopiesAsCpAndGitAnswers(names []string, withGit bool) {
 	} else {
 		copy.Name == "cp" && copy.Args == slices.AppendAll([]string{"-a"}, kept).Append(scratch)
 	}
-	let child = CopyChild(root, withGit, scratch, []string{"git", "ls-files"}, ChildEnv{Entries: []string{"PATH=/bin"}})
+	let argv = []string{"git", "ls-files"}
+	let env = ChildEnv{Entries: []string{"PATH=/bin"}}
+	let child = CopyChild(root, withGit, true, scratch, argv, env)
+	let bare = CopyChild(root, withGit, false, scratch, argv, env)
 	let gitOk = if withGit {
-		child.Env.Get("GIT_DIR") == (option.Some[string]{Value: "/ws/.git"}) && child.Env.Get("GIT_WORK_TREE") == (option.Some[string]{Value: scratch})
+		child.Env.Get("GIT_DIR") == (option.Some[string]{Value: "/ws/.git"}) && child.Env.Get("GIT_WORK_TREE") == (option.Some[string]{Value: scratch}) && child.Env.Get("GIT_INDEX_FILE") == (option.Some[string]{Value: scratch + "/.git/index"})
 	} else {
-		child.Env.Get("GIT_DIR") == option.None && child.Env.Get("GIT_WORK_TREE") == option.None
+		child.Env.Get("GIT_DIR") == option.None && child.Env.Get("GIT_WORK_TREE") == option.None && child.Env.Get("GIT_INDEX_FILE") == option.None
 	}
-	copyOk && gitOk && child.Dir == scratch && child.Name == "git"
+	let indexOk = bare.Env.Get("GIT_INDEX_FILE") == option.None && child.Env.Get("GIT_OPTIONAL_LOCKS") == (option.Some[string]{Value: "0"}) && bare.Env.Get("GIT_OPTIONAL_LOCKS") == (option.Some[string]{Value: "0"})
+	let bareOk = if withGit {
+		bare.Env.Get("GIT_DIR") == (option.Some[string]{Value: "/ws/.git"}) && bare.Env.Get("GIT_WORK_TREE") == (option.Some[string]{Value: scratch})
+	} else {
+		bare.Env.Get("GIT_DIR") == option.None && bare.Env.Get("GIT_WORK_TREE") == option.None
+	}
+	copyOk && gitOk && indexOk && bareOk && child.Dir == scratch && child.Name == "git"
 }
 
 // runFirstLine is the first line of log, trimmed, or "" when it has none.

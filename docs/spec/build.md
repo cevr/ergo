@@ -515,9 +515,15 @@ workspace at `DIR` (default `.`; `cmd/ergo/task.go`, `taskgate.go`,
   generator runs, writing), `gen` (every generator runs, writing), or
   another task's name (that task's steps); any other words are a
   command step, its words its argv, which `bin/ergo-self task` runs in a
-  copy of the tree; `bin/ergo task` reads it and refuses to run it (`a
-  command step runs under bin/ergo-self task`). No task is named `gen`, nor after a
-  `gen` line.
+  copy of the tree. In a copy of a tree with a `.git`, the child's git
+  reads the tree's history through `GIT_DIR` (the tree's `.git`) and
+  `GIT_WORK_TREE` (the copy), with its index a private copy inside the
+  copy (`GIT_INDEX_FILE`) when the tree has one and `GIT_OPTIONAL_LOCKS=0`,
+  so it writes neither the tree's index nor its lock; a ref update (a
+  commit) still reaches the tree's `.git`, as git has no setting that
+  refuses one without another repository. `bin/ergo task` reads a
+  command step and refuses to run it (`a command step runs under
+  bin/ergo-self task`). No task is named `gen`, nor after a `gen` line.
 - `after NAME TASK...` starts `NAME` once each `TASK` has passed: for an
   order no file shows.
 - `env NAME VAR...` names host variables `NAME`'s steps read; their
