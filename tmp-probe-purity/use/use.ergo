@@ -1,0 +1,4 @@
+import ../data/names.txt
+
+// Count is the size.
+func Count() int { names.Size() }

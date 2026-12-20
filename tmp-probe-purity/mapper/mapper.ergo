@@ -1,0 +1,14 @@
+import content
+import json
+
+// Map declares Size.
+func Map(input content.ContentInput) content.MappedErgo {
+	let n = mapperApply("k", func(s string) int { mapperQuoted(s).Len() })
+	content.MappedErgo{Source: "// Size is n.\nfunc Size() int { \(n) }\n", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}
+
+func mapperApply(s string, f func(s string) int) int { f(s) }
+
+func mapperQuoted(s string) string {
+	json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s)
+}

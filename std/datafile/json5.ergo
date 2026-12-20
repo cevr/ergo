@@ -135,7 +135,7 @@ func json5IdentByte(c byte, first bool) bool {
 // key: a single- or double-quoted string or an unquoted identifier before
 // a colon.
 func json5LocateKey(whole string, key string) content.SourceSpan {
-	let want = json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, key)
+	let want = json.AppendQuoted([]byte{}, key, false).Text()
 	let mut i = json5Space(whole, 0)
 	for i < whole.Len() {
 		let start = i
@@ -418,4 +418,19 @@ law JSON5MapsAsTheJSONOfItsValue(g datafileGen, seed int) {
 	}
 	let bom = JSON5(json5Input("\uFEFF" + canonical))
 	json5SameOutcome(bom, want)
+}
+
+// JSON5FindsASingleQuotedKey: a drawn key written as a single-quoted
+// JSON5 key is found at its token, since json5LocateKey's quoting of the
+// key is the strict text ParseJSON5 gives the token: Encode's quoting of
+// a string (no HTML escapes), with an HTML byte, a quote, a backslash, a
+// control byte and a byte past ASCII among the key's bytes.
+law JSON5FindsASingleQuotedKey(drawn []uint8) {
+	let pieces = []string{"a", "<", ">", "&", "é", "'", "\"", "\\", "\n", " "}
+	let mut key = "<"
+	for b in drawn {
+		key = key + pieces[int(b)%pieces.Len()]
+	}
+	let token = json5SingleQuotes(json.AppendQuoted([]byte{}, key, false).Text())
+	json5LocateKey("{" + token + ": 1}", key) == content.NewSpan(uint32(1), uint32(1+token.Len()))
 }
