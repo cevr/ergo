@@ -57,7 +57,7 @@ type Engine {
 	// and it holds it for ever.
 	law GetAfterSet(key string, value string, t int) {
 		let now = At(t)
-		Put(key, value, Always, option.None, now) && Lookup(key, now) == option.Some[string]{Value: value} && Left(key, now) == option.Some[Expiry]{Value: Forever}
+		Put(key, value, Always, option.None, now) && Lookup(key, now) == option.Some[string]{value} && Left(key, now) == option.Some[Expiry]{Forever}
 	},
 
 	// SetNXKeepsTheFirst: IfPresent on a key that holds nothing is Kept
@@ -65,7 +65,7 @@ type Engine {
 	// and changes nothing.
 	law SetNXKeepsTheFirst(key string, first string, second string, t int) {
 		let now = At(t)
-		!Put(key, first, IfPresent, option.None, now) && Lookup(key, now) == option.None && Put(key, first, IfAbsent, option.None, now) && !Put(key, second, IfAbsent, option.None, now) && Lookup(key, now) == option.Some[string]{Value: first}
+		!Put(key, first, IfPresent, option.None, now) && Lookup(key, now) == option.None && Put(key, first, IfAbsent, option.None, now) && !Put(key, second, IfAbsent, option.None, now) && Lookup(key, now) == option.Some[string]{first}
 	},
 
 	// ExpiredIsMissing: a key set until a time holds its value before it,
@@ -76,7 +76,7 @@ type Engine {
 		let until = now.Add(Span(ttl))
 		let before = until.Add(-1ms)
 		let after = until.Add(Gap(later))
-		Put(key, value, Always, option.Some[time.Time]{Value: until}, now) && Lookup(key, before) == option.Some[string]{Value: value} && Left(key, before) == option.Some[Expiry]{Value: Until{At: until}} && Lookup(key, until) == option.None && Lookup(key, after) == option.None && Left(key, after) == option.None && !Remove(key, after) && Put(key, value, IfAbsent, option.None, after)
+		Put(key, value, Always, option.Some[time.Time]{until}, now) && Lookup(key, before) == option.Some[string]{value} && Left(key, before) == option.Some[Expiry]{Until{until}} && Lookup(key, until) == option.None && Lookup(key, after) == option.None && Left(key, after) == option.None && !Remove(key, after) && Put(key, value, IfAbsent, option.None, after)
 	},
 
 	// SetClearsTheExpiry: a Set without a time keeps the value for ever,
@@ -84,22 +84,22 @@ type Engine {
 	// the value.
 	law SetClearsTheExpiry(key string, a string, b string, t int, ttl int) {
 		let now = At(t)
-		let until = option.Some[time.Time]{Value: now.Add(Span(ttl))}
-		if !Put(key, a, Always, until, now) || !Put(key, b, Always, option.None, now) || Left(key, now) != (option.Some[Expiry]{Value: Forever}) {
+		let until = option.Some[time.Time]{now.Add(Span(ttl))}
+		if !Put(key, a, Always, until, now) || !Put(key, b, Always, option.None, now) || Left(key, now) != (option.Some[Expiry]{Forever}) {
 			return false
 		}
 		Engine.Expire(key, until, now) catch {
 		case Missing:
 			return false
 		}
-		if Left(key, now) != (option.Some[Expiry]{Value: Until{At: until.Value}}) {
+		if Left(key, now) != (option.Some[Expiry]{Until{until.Value}}) {
 			return false
 		}
 		Engine.Expire(key, option.None, now) catch {
 		case Missing:
 			return false
 		}
-		Left(key, now) == option.Some[Expiry]{Value: Forever} && Lookup(key, now) == option.Some[string]{Value: b}
+		Left(key, now) == option.Some[Expiry]{Forever} && Lookup(key, now) == option.Some[string]{b}
 	},
 
 	// ExpireInThePastDeletes: Expire to now or before removes the key.
@@ -108,7 +108,7 @@ type Engine {
 		if !Put(key, value, Always, option.None, now) {
 			return false
 		}
-		Engine.Expire(key, option.Some[time.Time]{Value: now.Add(-Gap(back))}, now) catch {
+		Engine.Expire(key, option.Some[time.Time]{now.Add(-Gap(back))}, now) catch {
 		case Missing:
 			return false
 		}
@@ -127,7 +127,7 @@ type Engine {
 			return true
 		}
 		let now = At(t)
-		Put(other, a, Always, option.None, now) && Put(key, b, Always, option.None, now) && Remove(key, now) && Lookup(other, now) == option.Some[string]{Value: a}
+		Put(other, a, Always, option.None, now) && Put(key, b, Always, option.None, now) && Remove(key, now) && Lookup(other, now) == option.Some[string]{a}
 	},
 
 	// IncrAdds: Incr of a missing key starts from 0, a second Incr adds
@@ -137,7 +137,7 @@ type Engine {
 		let now = At(t)
 		let x = int64(a % 1000000)
 		let y = int64(b % 1000000)
-		let until = option.Some[time.Time]{Value: now.Add(Span(ttl))}
+		let until = option.Some[time.Time]{now.Add(Span(ttl))}
 		let first = Engine.Incr(key, x, now) catch {
 		case NotInteger, Overflow:
 			return false
@@ -150,7 +150,7 @@ type Engine {
 		case NotInteger, Overflow:
 			return false
 		}
-		first == x && second == x+y && Lookup(key, now) == option.Some[string]{Value: "\(x + y)"} && Left(key, now) == option.Some[Expiry]{Value: Until{At: until.Value}}
+		first == x && second == x+y && Lookup(key, now) == option.Some[string]{"\(x + y)"} && Left(key, now) == option.Some[Expiry]{Until{until.Value}}
 	},
 
 	// IncrRefusesText: Incr of a value that is not a decimal int64 is
@@ -160,7 +160,7 @@ type Engine {
 		let now = At(t)
 		let text = "v" + word
 		let top = "9223372036854775807"
-		Put(key, text, Always, option.None, now) && Bump(key, now) == "not an integer" && Lookup(key, now) == option.Some[string]{Value: text} && Put(key, top, Always, option.None, now) && Bump(key, now) == "overflow" && Lookup(key, now) == option.Some[string]{Value: top}
+		Put(key, text, Always, option.None, now) && Bump(key, now) == "not an integer" && Lookup(key, now) == option.Some[string]{text} && Put(key, top, Always, option.None, now) && Bump(key, now) == "overflow" && Lookup(key, now) == option.Some[string]{top}
 	},
 }
 
@@ -170,7 +170,7 @@ func Lookup(key string, now time.Time) option.Option[string] needs Engine {
 	case Missing:
 		return option.None
 	}
-	option.Some[string]{Value: v}
+	option.Some[string]{v}
 }
 
 // Left is the expiry of key at now, or None when it holds no value.
@@ -179,7 +179,7 @@ func Left(key string, now time.Time) option.Option[Expiry] needs Engine {
 	case Missing:
 		return option.None
 	}
-	option.Some[Expiry]{Value: e}
+	option.Some[Expiry]{e}
 }
 
 // Put is whether a Set changed key: false when it was Kept.

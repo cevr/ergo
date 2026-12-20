@@ -48,7 +48,7 @@ func markdownRename(source string, name string, what string) string {
 // markdownMd is the Md declaration of body, Emit's string at the root
 // with the binding named Md.
 func markdownMd(body string) string {
-	let emitted = emitTree("md", Text{Value: body}, emitNowhere)
+	let emitted = emitTree("md", Text{body}, emitNowhere)
 	markdownRename(emitted.Source, "Md", "the Markdown body")
 }
 
@@ -60,7 +60,7 @@ func markdownMapped(input content.ContentInput, source string) content.MappedErg
 		Source:    content.NewSpan(uint32(0), uint32(input.Bytes.Len())),
 		Label:     input.Target,
 	}
-	content.MappedErgo{Source: source, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{whole}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+	content.MappedErgo{Source: source, Spans: content.SourceSpanMap{[]content.SpanMapping{whole}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
 }
 
 // markdownUnclosed is the mapping of a text whose frontmatter fence has
@@ -69,7 +69,7 @@ func markdownUnclosed(bs []byte) content.MappedErgo {
 	let end = if bs.Len() > 0 { 1 } else { 0 }
 	let message = "not Markdown at line 1, column 1: frontmatter has no closing fence"
 	let diag = content.ErrorDiag(uint32(0), uint32(end), "datafile-syntax", message, "close the frontmatter with --- or ...")
-	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{diag}, Digest: []byte{}}
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{diag}, Digest: []byte{}}
 }
 
 // markdownYamlFailed moves YAML's diagnostics in the frontmatter to their
@@ -82,7 +82,7 @@ func markdownYamlFailed(bs []byte, offset int, yamlMapped content.MappedErgo) co
 		let message = markdownYamlMessage(d, bs, start)
 		diags = diags.Append(content.MapperDiag{..d, Span: content.NewSpan(uint32(start), uint32(end)), Message: message})
 	}
-	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: diags, Digest: []byte{}}
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: diags, Digest: []byte{}}
 }
 
 // markdownYamlMessage is d's message with a YAML syntax error's line and

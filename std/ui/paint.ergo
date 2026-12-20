@@ -24,7 +24,7 @@ type Path { Segs []Seg }
 
 // RectPath is the closed path of the rectangle at x, y of w by h.
 func RectPath(x float64, y float64, w float64, h float64) Path {
-	Path{Segs: []Seg{MoveTo{X: x, Y: y}, LineTo{X: x + w, Y: y}, LineTo{X: x + w, Y: y + h}, LineTo{X: x, Y: y + h}, ClosePath}}
+	Path{[]Seg{MoveTo{X: x, Y: y}, LineTo{X: x + w, Y: y}, LineTo{X: x + w, Y: y + h}, LineTo{X: x, Y: y + h}, ClosePath}}
 }
 
 // Color is a colour with straight alpha, a byte each.
@@ -92,7 +92,7 @@ func tone(s int, k int) Color { Color{R: uint8((s + k) % 256), G: uint8(k % 256)
 // tri is the path of op k at state s: a move, a line, a quad, a cubic and
 // a close.
 func tri(s int, k int) Path {
-	Path{Segs: []Seg{MoveTo{X: num(s, k, 0), Y: num(s, k, 1)}, LineTo{X: num(s, k, 2), Y: num(s, k, 3)}, QuadTo{CX: num(s, k, 4), CY: num(s, k, 5), X: num(s, k, 6), Y: num(s, k, 7)}, CubicTo{C1X: num(s, k, 8), C1Y: num(s, k, 9), C2X: num(s, k, 10), C2Y: num(s, k, 11), X: num(s, k, 12), Y: num(s, k, 13)}, ClosePath}}
+	Path{[]Seg{MoveTo{X: num(s, k, 0), Y: num(s, k, 1)}, LineTo{X: num(s, k, 2), Y: num(s, k, 3)}, QuadTo{CX: num(s, k, 4), CY: num(s, k, 5), X: num(s, k, 6), Y: num(s, k, 7)}, CubicTo{C1X: num(s, k, 8), C1Y: num(s, k, 9), C2X: num(s, k, 10), C2Y: num(s, k, 11), X: num(s, k, 12), Y: num(s, k, 13)}, ClosePath}}
 }
 
 // paintProg paints prog at s through the package's painting functions.
@@ -137,14 +137,14 @@ func paintModel(prog []pp, s int) []PaintOp {
 			let ry = num(s, x.k, 1)
 			let rw = num(s, x.k, 2)
 			let rh = num(s, x.k, 3)
-			let corners = Path{Segs: []Seg{MoveTo{X: rx, Y: ry}, LineTo{X: rx + rw, Y: ry}, LineTo{X: rx + rw, Y: ry + rh}, LineTo{X: rx, Y: ry + rh}, ClosePath}}
+			let corners = Path{[]Seg{MoveTo{X: rx, Y: ry}, LineTo{X: rx + rw, Y: ry}, LineTo{X: rx + rw, Y: ry + rh}, LineTo{X: rx, Y: ry + rh}, ClosePath}}
 			out = out.Append(FillOp{Path: corners, Color: tone(s, x.k)})
 		case ppImage as x:
 			out = out.Append(ImageOp{Src: "img\(x.k % 3).png", Part: WholeImage, X: num(s, x.k, 0), Y: num(s, x.k, 1), W: num(s, x.k, 2), H: num(s, x.k, 3)})
 		case ppSprite as x:
 			out = out.Append(ImageOp{Src: "atlas.png", Part: ImageRegion{X: num(s, x.k, 4), Y: num(s, x.k, 5), W: num(s, x.k, 6), H: num(s, x.k, 7)}, X: num(s, x.k, 0), Y: num(s, x.k, 1), W: num(s, x.k, 2), H: num(s, x.k, 3)})
 		case ppMove as x:
-			out = out.Append(PushTransform{M: Affine{A: num(s, x.k, 0), B: 0.0, C: 0.0, D: num(s, x.k, 1), E: num(s, x.k, 2), F: num(s, x.k, 3)}})
+			out = out.Append(PushTransform{Affine{A: num(s, x.k, 0), B: 0.0, C: 0.0, D: num(s, x.k, 1), E: num(s, x.k, 2), F: num(s, x.k, 3)}})
 			for o in paintModel(x.kids, s) {
 				out = out.Append(o)
 			}
@@ -199,7 +199,7 @@ func paintFollows(seed int, steps int, m time.Manual) bool needs time.Scheduler 
 		return false
 	}
 	for _ in 0..(steps%12+12)%12+1 {
-		Play(&h, []Act{TapOn{Label: "next"}}) catch {
+		Play(&h, []Act{TapOn{"next"}}) catch {
 		case _:
 			return false
 		}
@@ -226,13 +226,13 @@ func paintFollows(seed int, steps int, m time.Manual) bool needs time.Scheduler 
 // Fill fills path with c.
 func Fill(p mut Paint, path Path, c Color) {
 	p.segs = slices.AppendAll(p.segs, path.Segs)
-	add(p, FillOp{Path: Path{Segs: []Seg{}}, Color: c})
+	add(p, FillOp{Path: Path{[]Seg{}}, Color: c})
 }
 
 // Stroke strokes path with c, width wide.
 func Stroke(p mut Paint, path Path, c Color, width float64) {
 	p.segs = slices.AppendAll(p.segs, path.Segs)
-	add(p, StrokeOp{Path: Path{Segs: []Seg{}}, Color: c, Width: width})
+	add(p, StrokeOp{Path: Path{[]Seg{}}, Color: c, Width: width})
 }
 
 // add writes op, whose path is the segments added since the last op.
@@ -257,7 +257,7 @@ func DrawSprite(p mut Paint, src string, part ImageRegion, x float64, y float64,
 // Transformed paints body under m, composed with the transforms around
 // it.
 func Transformed(p mut Paint, m Affine, body func()) {
-	add(p, PushTransform{M: m})
+	add(p, PushTransform{m})
 	body()
 	add(p, PopPaint)
 }
@@ -294,11 +294,11 @@ func paintList(p mut Paint, from int, segsFrom int) []PaintOp {
 		let end = p.ends[i] - segsFrom
 		match p.ops[i] {
 		case FillOp as x:
-			out = out.Append(FillOp{Path: Path{Segs: segs[at:end]}, Color: x.Color})
+			out = out.Append(FillOp{Path: Path{segs[at:end]}, Color: x.Color})
 		case StrokeOp as x:
-			out = out.Append(StrokeOp{Path: Path{Segs: segs[at:end]}, Color: x.Color, Width: x.Width})
+			out = out.Append(StrokeOp{Path: Path{segs[at:end]}, Color: x.Color, Width: x.Width})
 		case PushTransform as x:
-			out = out.Append(PushTransform{M: x.M})
+			out = out.Append(PushTransform{x.M})
 		case PushClip as x:
 			out = out.Append(PushClip{X: x.X, Y: x.Y, W: x.W, H: x.H})
 		case PopPaint:
@@ -320,18 +320,18 @@ func paintList(p mut Paint, from int, segsFrom int) []PaintOp {
 // before.
 law PaintListIsTheCanvasOwn() {
 	let first = MoveTo{X: 1.0, Y: 2.0}
-	let prior = FillOp{Path: Path{Segs: []Seg{first}}, Color: Rgb(0x010203)}
+	let prior = FillOp{Path: Path{[]Seg{first}}, Color: Rgb(0x010203)}
 	let mut p = Paint{ops: []PaintOp{prior}, segs: []Seg{first}, ends: []int{1}}
 	let from = p.ops.Len()
 	let segsFrom = p.segs.Len()
 	let a = MoveTo{X: 3.0, Y: 4.0}
-	Fill(&p, Path{Segs: []Seg{a}}, Rgb(0x040506))
+	Fill(&p, Path{[]Seg{a}}, Rgb(0x040506))
 	let b = LineTo{X: 5.0, Y: 6.0}
 	let c = LineTo{X: 7.0, Y: 8.0}
-	Fill(&p, Path{Segs: []Seg{b, c}}, Rgb(0x070809))
+	Fill(&p, Path{[]Seg{b, c}}, Rgb(0x070809))
 	let got = paintList(&p, from, segsFrom)
-	let w1 = FillOp{Path: Path{Segs: []Seg{a}}, Color: Rgb(0x040506)}
-	let w2 = FillOp{Path: Path{Segs: []Seg{b, c}}, Color: Rgb(0x070809)}
+	let w1 = FillOp{Path: Path{[]Seg{a}}, Color: Rgb(0x040506)}
+	let w2 = FillOp{Path: Path{[]Seg{b, c}}, Color: Rgb(0x070809)}
 	let kept = p.ops.Len() == from && p.segs.Len() == segsFrom && p.ends.Len() == from
 	got.Len() == 2 && got[0] == w1 && got[1] == w2 && kept
 }

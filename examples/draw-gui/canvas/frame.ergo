@@ -36,7 +36,7 @@ law FrameShowsOnlyOnScreen(shapes []Shape, layers []int, pan Point, zoomPick int
 	let view = View{Pan: at, Zoom: zoom}
 	let (offLeft, _) = Add(base, 0, Rect{At: Point{X: at.X - 1000, Y: at.Y}, W: 10, H: 10})
 	let (pic, _) = Add(offLeft, 0, Rect{At: at, W: 10, H: 10})
-	let state = Idle{C: Canvas{Pic: pic, View: view, Tool: PenTool, Layer: 0, Selected: []int{}}}
+	let state = Idle{Canvas{Pic: pic, View: view, Tool: PenTool, Layer: 0, Selected: []int{}}}
 	Frame(state) == frameWant(state)
 }
 
@@ -115,7 +115,7 @@ func ToolName(k Kind) string {
 func ToolNamed(name string) option.Option[Kind] {
 	for k in []Kind{PenTool, RectTool, EllipseTool, LineTool, SelectTool} {
 		if ToolName(k) == name {
-			return option.Some[Kind]{Value: k}
+			return option.Some[Kind]{k}
 		}
 	}
 	option.None

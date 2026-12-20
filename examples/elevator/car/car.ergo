@@ -48,7 +48,7 @@ func Step(s State, sig Signal) machines.Decision[State, Stopped] fails floors.Fu
 		machines.Done[Stopped]{Output: Stopped{At: AtOf(s), Served: ServedOf(s)}}
 	case (_, Call as c):
 		if c.Floor < 0 || c.Floor > Top {
-			return NoFloor{Floor: c.Floor}
+			return NoFloor{c.Floor}
 		}
 		try called(s, c.Floor)
 	case (Idle as i, Tick):
@@ -180,7 +180,7 @@ func SignalsOf(ns []int) []Signal {
 	for n in ns {
 		let m = if n < 0 { -(n + 1) } else { n }
 		if m%2 == 0 {
-			out = out.Append(Call{Floor: m / 2 % 10})
+			out = out.Append(Call{m / 2 % 10})
 		} else {
 			out = out.Append(Tick)
 		}
@@ -237,7 +237,7 @@ law StepKeepsTheOldState(ns []int, f int) {
 	let seen = Run(SignalsOf(ns))
 	let s = seen[seen.Len()-1]
 	let before = slices.Clone(floors.Floors(CallsOf(s)))
-	let _ = Step(s, Call{Floor: (if f < 0 { -(f + 1) } else { f }) % 10}) catch {
+	let _ = Step(s, Call{(if f < 0 { -(f + 1) } else { f }) % 10}) catch {
 	case floors.Full, NoFloor:
 		machines.Reject
 	}

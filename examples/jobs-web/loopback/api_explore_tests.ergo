@@ -33,40 +33,40 @@ func jwFoldStep(st jwApiState, req jobsapi.Request) (jwApiState, jobsapi.Outcome
 	case jobsapi.SubmitRequest as x:
 		let spec = x.Spec
 		if spec.Name == "" {
-			return (st, jobsapi.Rejected{Failure: jobsapi.RejectedFailure{E: jobs.Rejected{Reason: "a job needs a name"}}})
+			return (st, jobsapi.Rejected{jobsapi.RejectedFailure{jobs.Rejected{"a job needs a name"}}})
 		}
 		if spec.Steps < 1 || spec.Steps > 100 {
-			return (st, jobsapi.Rejected{Failure: jobsapi.RejectedFailure{E: jobs.Rejected{Reason: "a job runs 1 to 100 steps, not \(spec.Steps)"}}})
+			return (st, jobsapi.Rejected{jobsapi.RejectedFailure{jobs.Rejected{"a job runs 1 to 100 steps, not \(spec.Steps)"}}})
 		}
 		if spec.FailAt < 0 || spec.FailAt > spec.Steps {
-			return (st, jobsapi.Rejected{Failure: jobsapi.RejectedFailure{E: jobs.Rejected{Reason: "step \(spec.FailAt) is not one of the job's \(spec.Steps)"}}})
+			return (st, jobsapi.Rejected{jobsapi.RejectedFailure{jobs.Rejected{"step \(spec.FailAt) is not one of the job's \(spec.Steps)"}}})
 		}
 		let id = st.last + 1
 		let mut next = st.runs
 		next[id] = job.Open(spec)
-		(jwApiState{runs: next, last: id}, jobsapi.Done{Reply: jobsapi.SubmitReply{Value: id}})
+		(jwApiState{runs: next, last: id}, jobsapi.Done{jobsapi.SubmitReply{id}})
 	case jobsapi.CancelRequest as x:
 		let r = match st.runs.Get(x.Id) {
 		case option.Some[job.Run] as s:
 			s.Value
 		case option.None:
-			return (st, jobsapi.Rejected{Failure: jobsapi.NoSuchJob{E: jobs.NoSuchJob{ID: x.Id}}})
+			return (st, jobsapi.Rejected{jobsapi.NoSuchJob{jobs.NoSuchJob{x.Id}}})
 		}
 		let d = job.Step(r, job.Cancel)
 		match d {
 		case machines.Reject:
-			(st, jobsapi.Rejected{Failure: jobsapi.AlreadyDone{E: jobs.AlreadyDone{ID: x.Id, State: r.State}}})
+			(st, jobsapi.Rejected{jobsapi.AlreadyDone{jobs.AlreadyDone{ID: x.Id, State: r.State}}})
 		case machines.Emit[job.Run, jobs.State], machines.Tell[job.Run, jobs.State], machines.Enter[job.Run], machines.Stay[job.Run], machines.Ignore, machines.Done[jobs.State]:
 			let mut next = st.runs
 			next[x.Id] = machines.Next(r, d)
-			(jwApiState{runs: next, last: st.last}, jobsapi.Done{Reply: jobsapi.CancelReply})
+			(jwApiState{runs: next, last: st.last}, jobsapi.Done{jobsapi.CancelReply})
 		}
 	case jobsapi.StatusRequest as x:
 		match st.runs.Get(x.Id) {
 		case option.Some[job.Run] as s:
-			(st, jobsapi.Done{Reply: jobsapi.StatusReply{Value: option.Some[jobs.Job]{Value: job.View(x.Id, s.Value)}}})
+			(st, jobsapi.Done{jobsapi.StatusReply{option.Some[jobs.Job]{job.View(x.Id, s.Value)}}})
 		case option.None:
-			(st, jobsapi.Done{Reply: jobsapi.StatusReply{Value: option.None}})
+			(st, jobsapi.Done{jobsapi.StatusReply{option.None}})
 		}
 	case jobsapi.ListRequest:
 		let mut out = []jobs.Job{}
@@ -77,7 +77,7 @@ func jwFoldStep(st jwApiState, req jobsapi.Request) (jwApiState, jobsapi.Outcome
 			case option.None:
 			}
 		}
-		(st, jobsapi.Done{Reply: jobsapi.ListReply{Value: out}})
+		(st, jobsapi.Done{jobsapi.ListReply{out}})
 	case jobsapi.WorkRequest as x:
 		let mut rs = st.runs
 		for _ in 0..x.Ticks {
@@ -91,7 +91,7 @@ func jwFoldStep(st jwApiState, req jobsapi.Request) (jwApiState, jobsapi.Outcome
 			}
 			rs = next
 		}
-		(jwApiState{runs: rs, last: st.last}, jobsapi.Done{Reply: jobsapi.WorkReply})
+		(jwApiState{runs: rs, last: st.last}, jobsapi.Done{jobsapi.WorkReply})
 	}
 }
 
@@ -103,15 +103,15 @@ func drawJWRequest() jobsapi.Request needs gen.Draws {
 		let name = gen.OneOf(jwNames)
 		let steps = gen.IntIn(0, 4)
 		let failAt = gen.IntIn(0, 3)
-		jobsapi.SubmitRequest{Spec: jobs.Spec{Name: name, Steps: steps, FailAt: failAt}}
+		jobsapi.SubmitRequest{jobs.Spec{Name: name, Steps: steps, FailAt: failAt}}
 	case 1:
-		jobsapi.CancelRequest{Id: gen.IntIn(1, 3)}
+		jobsapi.CancelRequest{gen.IntIn(1, 3)}
 	case 2:
-		jobsapi.StatusRequest{Id: gen.IntIn(1, 3)}
+		jobsapi.StatusRequest{gen.IntIn(1, 3)}
 	case 3:
 		jobsapi.ListRequest
 	case _:
-		jobsapi.WorkRequest{Ticks: gen.IntIn(0, 3)}
+		jobsapi.WorkRequest{gen.IntIn(0, 3)}
 	}
 }
 

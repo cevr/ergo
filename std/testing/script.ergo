@@ -111,7 +111,7 @@ law ScriptRecordsEachCall(ks []string, n int) {
 law ScriptAnswersByTheLastAnswer(k string, a int, b int) {
 	let s = Script[probe]{}
 	s.Size.Answer(func() int { a })
-	s.Get.Answer(func(key string) int fails Absent { Absent{Key: key} })
+	s.Get.Answer(func(key string) int fails Absent { Absent{key} })
 	with context { probe: s } {
 		let first = probe.Size()
 		s.Size.Answer(func() int { b })

@@ -9,7 +9,7 @@ import github.com/cevr/ergo/modules/work/work
 type Hooks { run exec.Runner } implements work.Hooks
 
 // NewHooks is the Hooks of a Runner.
-func NewHooks(run exec.Runner) Hooks { Hooks{run: run} }
+func NewHooks(run exec.Runner) Hooks { Hooks{run} }
 
 func Run(h Hooks, hook string, command string, dir string, env []work.Setting) fails work.HookFailed {
 	let mut c = exec.New("sh", []string{"-c", command}).WithDir(dir)

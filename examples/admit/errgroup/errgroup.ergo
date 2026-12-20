@@ -16,9 +16,9 @@ type Checker { limit int } implements jobs.Checker
 // New is a Checker that runs at most limit checks at once (at least one).
 func New(limit int) Checker {
 	if limit < 1 {
-		return Checker{limit: 1}
+		return Checker{1}
 	}
-	Checker{limit: limit}
+	Checker{limit}
 }
 
 // checkOne fails with the job when its payload has a problem

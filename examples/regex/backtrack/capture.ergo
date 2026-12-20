@@ -15,13 +15,13 @@ type ended { End int, H syntax.History }
 func ParseCaptures(p syntax.Pattern, text string) option.Option[[]syntax.Event] {
 	let r = trace(p.Tree(), text, 0, syntax.Start, func(j int, h syntax.History) option.Option[ended] {
 		if j == text.Len() {
-			return option.Some{Value: ended{End: j, H: h}}
+			return option.Some{ended{End: j, H: h}}
 		}
 		option.None
 	})
 	match r {
 	case option.Some[ended] as s:
-		option.Some{Value: syntax.Events(s.Value.H)}
+		option.Some{syntax.Events(s.Value.H)}
 	case option.None:
 		option.None
 	}
@@ -32,11 +32,11 @@ func ParseCaptures(p syntax.Pattern, text string) option.Option[[]syntax.Event] 
 func FindCaptures(p syntax.Pattern, text string) option.Option[syntax.Found] {
 	for start in 0..text.Len()+1 {
 		let r = trace(p.Tree(), text, start, syntax.Start, func(j int, h syntax.History) option.Option[ended] {
-			option.Some{Value: ended{End: j, H: h}}
+			option.Some{ended{End: j, H: h}}
 		})
 		match r {
 		case option.Some[ended] as s:
-			return option.Some{Value: syntax.Found{Start: start, End: s.Value.End, Events: syntax.Events(s.Value.H)}}
+			return option.Some{syntax.Found{Start: start, End: s.Value.End, Events: syntax.Events(s.Value.H)}}
 		case option.None:
 		}
 	}

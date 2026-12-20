@@ -77,13 +77,13 @@ func hexNibble(b byte) (int, bool) {
 
 func readHex4(c mut jsonCursor) int fails BadConfig {
 	if c.pos+4 > c.src.Len() {
-		return BadConfig{Message: "unexpected EOF in \\u escape"}
+		return BadConfig{"unexpected EOF in \\u escape"}
 	}
 	let mut v = 0
 	for i in 0..4 {
 		let (d, ok) = hexNibble(c.src[c.pos+i])
 		if !ok {
-			return BadConfig{Message: "invalid hex digit in \\u escape"}
+			return BadConfig{"invalid hex digit in \\u escape"}
 		}
 		v = (v << 4) | d
 	}
@@ -93,7 +93,7 @@ func readHex4(c mut jsonCursor) int fails BadConfig {
 
 func writeJSONEscape(c mut jsonCursor, b mut strings.Builder) fails BadConfig {
 	if c.pos >= c.src.Len() {
-		return BadConfig{Message: "unexpected EOF in string escape"}
+		return BadConfig{"unexpected EOF in string escape"}
 	}
 	let esc = c.src[c.pos]
 	c.pos += 1
@@ -139,12 +139,12 @@ func writeJSONEscape(c mut jsonCursor, b mut strings.Builder) fails BadConfig {
 		b.WriteString(utf8.RuneText(rune(r1)))
 		return
 	}
-	BadConfig{Message: "invalid escape sequence in JSON string"}
+	BadConfig{"invalid escape sequence in JSON string"}
 }
 
 func parseJSONString(c mut jsonCursor) string fails BadConfig {
 	if c.pos >= c.src.Len() || c.src[c.pos] != '"' {
-		return BadConfig{Message: "expected JSON string"}
+		return BadConfig{"expected JSON string"}
 	}
 	c.pos += 1
 	let fastStart = c.pos
@@ -161,10 +161,10 @@ func parseJSONString(c mut jsonCursor) string fails BadConfig {
 		c.pos += 1
 	}
 	if c.pos >= c.src.Len() {
-		return BadConfig{Message: "unterminated JSON string"}
+		return BadConfig{"unterminated JSON string"}
 	}
 	if c.src[c.pos] < 0x20 {
-		return BadConfig{Message: "control byte in JSON string"}
+		return BadConfig{"control byte in JSON string"}
 	}
 	let mut b = strings.NewBuilder()
 	b.WriteString(c.src[fastStart:c.pos])
@@ -175,7 +175,7 @@ func parseJSONString(c mut jsonCursor) string fails BadConfig {
 			return b.String()
 		}
 		if ch < 0x20 {
-			return BadConfig{Message: "control byte in JSON string"}
+			return BadConfig{"control byte in JSON string"}
 		}
 		if ch == '\\' {
 			c.pos += 1
@@ -185,7 +185,7 @@ func parseJSONString(c mut jsonCursor) string fails BadConfig {
 		b.WriteByte(ch)
 		c.pos += 1
 	}
-	BadConfig{Message: "unterminated JSON string"}
+	BadConfig{"unterminated JSON string"}
 }
 
 func parseJSONNumber(c mut jsonCursor) string fails BadConfig {
@@ -194,7 +194,7 @@ func parseJSONNumber(c mut jsonCursor) string fails BadConfig {
 		c.pos += 1
 	}
 	if c.pos >= c.src.Len() || (ByteMask(c.src[c.pos])&ByteDigit) == 0 {
-		return BadConfig{Message: "invalid JSON number"}
+		return BadConfig{"invalid JSON number"}
 	}
 	if c.src[c.pos] == '0' {
 		c.pos += 1
@@ -206,7 +206,7 @@ func parseJSONNumber(c mut jsonCursor) string fails BadConfig {
 	if c.pos < c.src.Len() && c.src[c.pos] == '.' {
 		c.pos += 1
 		if c.pos >= c.src.Len() || (ByteMask(c.src[c.pos])&ByteDigit) == 0 {
-			return BadConfig{Message: "invalid fraction in JSON number"}
+			return BadConfig{"invalid fraction in JSON number"}
 		}
 		for c.pos < c.src.Len() && (ByteMask(c.src[c.pos])&ByteDigit) != 0 {
 			c.pos += 1
@@ -218,7 +218,7 @@ func parseJSONNumber(c mut jsonCursor) string fails BadConfig {
 			c.pos += 1
 		}
 		if c.pos >= c.src.Len() || (ByteMask(c.src[c.pos])&ByteDigit) == 0 {
-			return BadConfig{Message: "invalid exponent in JSON number"}
+			return BadConfig{"invalid exponent in JSON number"}
 		}
 		for c.pos < c.src.Len() && (ByteMask(c.src[c.pos])&ByteDigit) != 0 {
 			c.pos += 1
@@ -233,24 +233,24 @@ func parseJSONArray(c mut jsonCursor, depth int) JVal fails BadConfig {
 	let mut items = []JVal{}
 	if c.pos < c.src.Len() && c.src[c.pos] == ']' {
 		c.pos += 1
-		return JArr{Items: items}
+		return JArr{items}
 	}
 	for {
 		items = items.Append(try parseJSONVal(c, depth+1))
 		skipJSONSpace(c)
 		if c.pos >= c.src.Len() {
-			return BadConfig{Message: "unexpected EOF in JSON array"}
+			return BadConfig{"unexpected EOF in JSON array"}
 		}
 		if c.src[c.pos] == ']' {
 			c.pos += 1
-			return JArr{Items: items}
+			return JArr{items}
 		}
 		if c.src[c.pos] != ',' {
-			return BadConfig{Message: "expected ',' or ']' in JSON array"}
+			return BadConfig{"expected ',' or ']' in JSON array"}
 		}
 		c.pos += 1
 	}
-	JArr{Items: items}
+	JArr{items}
 }
 
 func parseJSONObject(c mut jsonCursor, depth int) JVal fails BadConfig {
@@ -260,47 +260,47 @@ func parseJSONObject(c mut jsonCursor, depth int) JVal fails BadConfig {
 	let mut seen = Map[string, bool]{}
 	if c.pos < c.src.Len() && c.src[c.pos] == '}' {
 		c.pos += 1
-		return JObj{Members: members}
+		return JObj{members}
 	}
 	for {
 		skipJSONSpace(c)
 		let key = try parseJSONString(c)
 		match seen.Get(key) {
 		case option.Some:
-			return BadConfig{Message: "key \(strconv.Quote(key)) is stated twice"}
+			return BadConfig{"key \(strconv.Quote(key)) is stated twice"}
 		case option.None:
 			seen[key] = true
 		}
 		skipJSONSpace(c)
 		if c.pos >= c.src.Len() || c.src[c.pos] != ':' {
-			return BadConfig{Message: "expected ':' after JSON object key"}
+			return BadConfig{"expected ':' after JSON object key"}
 		}
 		c.pos += 1
 		let val = try parseJSONVal(c, depth+1)
 		members = members.Append(JMember{Key: key, Value: val})
 		skipJSONSpace(c)
 		if c.pos >= c.src.Len() {
-			return BadConfig{Message: "unexpected EOF in JSON object"}
+			return BadConfig{"unexpected EOF in JSON object"}
 		}
 		if c.src[c.pos] == '}' {
 			c.pos += 1
-			return JObj{Members: members}
+			return JObj{members}
 		}
 		if c.src[c.pos] != ',' {
-			return BadConfig{Message: "expected ',' or '}' in JSON object"}
+			return BadConfig{"expected ',' or '}' in JSON object"}
 		}
 		c.pos += 1
 	}
-	JObj{Members: members}
+	JObj{members}
 }
 
 func parseJSONVal(c mut jsonCursor, depth int) JVal fails BadConfig {
 	if depth > 256 {
-		return BadConfig{Message: "JSON nesting exceeds maximum depth"}
+		return BadConfig{"JSON nesting exceeds maximum depth"}
 	}
 	skipJSONSpace(c)
 	if c.pos >= c.src.Len() {
-		return BadConfig{Message: "unexpected end of JSON input"}
+		return BadConfig{"unexpected end of JSON input"}
 	}
 	let ch = c.src[c.pos]
 	if ch == '{' {
@@ -310,24 +310,24 @@ func parseJSONVal(c mut jsonCursor, depth int) JVal fails BadConfig {
 		return try parseJSONArray(c, depth)
 	}
 	if ch == '"' {
-		return JStr{V: try parseJSONString(c)}
+		return JStr{try parseJSONString(c)}
 	}
 	if ch == 't' && c.pos+4 <= c.src.Len() && c.src[c.pos:c.pos+4] == "true" {
 		c.pos += 4
-		return JBool{V: true}
+		return JBool{true}
 	}
 	if ch == 'f' && c.pos+5 <= c.src.Len() && c.src[c.pos:c.pos+5] == "false" {
 		c.pos += 5
-		return JBool{V: false}
+		return JBool{false}
 	}
 	if ch == 'n' && c.pos+4 <= c.src.Len() && c.src[c.pos:c.pos+4] == "null" {
 		c.pos += 4
 		return JNull
 	}
 	if ch == '-' || (ByteMask(ch)&ByteDigit) != 0 {
-		return JNum{Raw: try parseJSONNumber(c)}
+		return JNum{try parseJSONNumber(c)}
 	}
-	BadConfig{Message: "unexpected character in JSON input"}
+	BadConfig{"unexpected character in JSON input"}
 }
 
 // ParseStrictJSON parses exactly one JSON value, refusing duplicate object keys and trailing tokens.
@@ -336,7 +336,7 @@ func ParseStrictJSON(text string) JVal fails BadConfig {
 	let v = try parseJSONVal(&c, 0)
 	skipJSONSpace(&c)
 	if c.pos < c.src.Len() {
-		return BadConfig{Message: "data after the JSON value"}
+		return BadConfig{"data after the JSON value"}
 	}
 	v
 }

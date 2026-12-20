@@ -57,7 +57,7 @@ func DefaultTrust() TrustPolicy {
 // alternates, and includes cannot escape root.
 func ConfinedTrust(root string) TrustPolicy {
 	TrustPolicy{
-		TrustedRoot:       option.Some[string]{Value: filepath.Clean(root)},
+		TrustedRoot:       option.Some[string]{filepath.Clean(root)},
 		AllowIncludes:     false,
 		StrictIncludes:    false,
 		NoFollowSymlinks:  true,

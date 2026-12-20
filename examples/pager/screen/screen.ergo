@@ -35,7 +35,7 @@ func Mark(s mut Screen, from int, to int) Marked {
 		return OutOfRange
 	}
 	s.marks = s.marks.Append(slices.Slice(s.lines, from, to))
-	Page{Index: s.marks.Len() - 1}
+	Page{s.marks.Len() - 1}
 }
 
 // MarkKeepsThePast: a page shows the lines as they were when it was

@@ -37,11 +37,11 @@ law EditClearsThatFieldsError(f Form, k int, n int, generated string) {
 func edit(k int, text string) Signal {
 	let r = ((k % 3) + 3) % 3
 	if r == 0 {
-		NameEdited{Text: text}
+		NameEdited{text}
 	} else if r == 1 {
-		EmailEdited{Text: text}
+		EmailEdited{text}
 	} else {
-		NoteEdited{Text: text}
+		NoteEdited{text}
 	}
 }
 
@@ -77,7 +77,7 @@ law StaleCheckIsDropped(f Form, k int, text string, taken bool) {
 	case Checking[Email]:
 		true
 	case Unchecked, Valid[Email], Invalid[EmailWhy]:
-		Step(f, Checked{Taken: taken}) == machines.Ignore
+		Step(f, Checked{taken}) == machines.Ignore
 	}
 	entry && stray
 }
@@ -117,7 +117,7 @@ func Step(f Form, s Signal) machines.Decision[Form, core.Never] {
 	case (_, Checked as c):
 		match f.Email.Verdict {
 		case Checking[Email] as k:
-			let v Verdict[Email, EmailWhy] = if c.Taken { Invalid[EmailWhy]{Why: Taken} } else { Valid[Email]{Value: k.Value} }
+			let v Verdict[Email, EmailWhy] = if c.Taken { Invalid[EmailWhy]{Taken} } else { Valid[Email]{k.Value} }
 			machines.Enter[Form]{Next: Form{..f, Email: Field[Email, EmailWhy]{Text: f.Email.Text, Verdict: v}}}
 		case Unchecked, Valid[Email], Invalid[EmailWhy]:
 			machines.Ignore
@@ -129,7 +129,7 @@ func Step(f Form, s Signal) machines.Decision[Form, core.Never] {
 			machines.Ignore
 		}
 	case (Sending, Joined):
-		machines.Enter[Form]{Next: Form{..f, Stage: Sent{Text: Welcome(f.Name.Text)}}}
+		machines.Enter[Form]{Next: Form{..f, Stage: Sent{Welcome(f.Name.Text)}}}
 	case (Sending, JoinFailed):
 		machines.Enter[Form]{Next: Form{..f, Stage: Refused}}
 	case (_, Joined), (_, JoinFailed):
@@ -144,17 +144,17 @@ func Step(f Form, s Signal) machines.Decision[Form, core.Never] {
 law StaleCheckedSignalIsIgnoredWhenNotChecking(name string, taken bool) {
 	let base = Form{..Initial(), Name: NameField(name)}
 	let checking = Form{..base, Email: EmailField("ada@ergo.dev")}
-	let answer = Step(checking, Checked{Taken: taken})
+	let answer = Step(checking, Checked{taken})
 	let checked = match checking.Email.Verdict {
 	case Checking[Email] as k:
-		let v Verdict[Email, EmailWhy] = if taken { Invalid[EmailWhy]{Why: Taken} } else { Valid[Email]{Value: k.Value} }
+		let v Verdict[Email, EmailWhy] = if taken { Invalid[EmailWhy]{Taken} } else { Valid[Email]{k.Value} }
 		Form{..checking, Email: Field[Email, EmailWhy]{Text: checking.Email.Text, Verdict: v}}
 	case Unchecked, Valid[Email], Invalid[EmailWhy]:
 		checking
 	}
 	let enters = answer == machines.Enter[Form]{Next: checked}
 	let invalid = Form{..base, Email: EmailField("nope")}
-	let ignored = Step(base, Checked{Taken: taken}) == machines.Ignore && Step(invalid, Checked{Taken: taken}) == machines.Ignore && Step(checked, Checked{Taken: taken}) == machines.Ignore
+	let ignored = Step(base, Checked{taken}) == machines.Ignore && Step(invalid, Checked{taken}) == machines.Ignore && Step(checked, Checked{taken}) == machines.Ignore
 	enters && ignored
 }
 
@@ -179,9 +179,9 @@ law SubmitOnlyWhenAllValid(n int, name string, e int, email string, settled bool
 func formOf(name string, email string, settled bool, taken bool, stage int) Form {
 	let mut f = Form{..Initial(), Name: NameField(name), Email: EmailField(email)}
 	if settled {
-		f = machines.Next(f, Step(f, Checked{Taken: taken}))
+		f = machines.Next(f, Step(f, Checked{taken}))
 	}
-	let stages = []Stage{Editing, Sending, Sent{Text: Welcome(name)}, Refused}
+	let stages = []Stage{Editing, Sending, Sent{Welcome(name)}, Refused}
 	Form{..f, Stage: stages[((stage%4)+4)%4]}
 }
 
@@ -234,7 +234,7 @@ func work(f Form) option.Option[machines.Work[Signal, Subscribers]] {
 	case (Sending, _):
 		option.None
 	case (_, Checking[Email] as k):
-		option.Some{machines.Do(func() Signal needs Subscribers { Checked{Taken: Subscribers.Taken(k.Value)} })}
+		option.Some{machines.Do(func() Signal needs Subscribers { Checked{Subscribers.Taken(k.Value)} })}
 	case (_, _):
 		option.None
 	}

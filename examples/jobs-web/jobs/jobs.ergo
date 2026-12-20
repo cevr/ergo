@@ -90,7 +90,7 @@ func small(steps int, failAt int) Spec {
 func stateOf(id int) option.Option[State] needs Jobs {
 	match Jobs.Status(id) {
 	case option.Some[Job] as j:
-		option.Some[State]{Value: j.Value.State}
+		option.Some[State]{j.Value.State}
 	case option.None:
 		option.None
 	}
@@ -115,7 +115,7 @@ func CancelOfTerminalFails(steps int, failAt int) bool needs Jobs {
 	}
 	Jobs.Cancel(id) catch {
 	case AlreadyDone as a:
-		return a.State == ended && a.ID == id && stateOf(id) == option.Some[State]{Value: ended}
+		return a.State == ended && a.ID == id && stateOf(id) == option.Some[State]{ended}
 	case NoSuchJob:
 		return false
 	}

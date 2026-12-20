@@ -48,7 +48,7 @@ func runVia(name string, args []string, env Map[string, string], dir string, std
 // runtime/v1/exec's ExecCommand fails them.
 func hostRequest(name string, args []string, env Map[string, string], dir string, stdin string) string fails NotFound | Failed {
 	if name == "" {
-		fail NotFound{Name: name}
+		fail NotFound{name}
 	}
 	let mut keys = []string{}
 	for k, v in env {
@@ -87,10 +87,10 @@ func hostRequest(name string, args []string, env Map[string, string], dir string
 // Kind 0 is no failure.
 func commandFailed(name string, dir string, kind int, e int) fails NotFound | Denied | Failed {
 	if kind == 1 {
-		fail NotFound{Name: name}
+		fail NotFound{name}
 	}
 	if kind == 2 {
-		fail Denied{Name: name}
+		fail Denied{name}
 	}
 	if kind == 3 {
 		let why = if e == 0 { "not a directory" } else { os.ErrnoText(e) }
@@ -98,10 +98,10 @@ func commandFailed(name string, dir string, kind int, e int) fails NotFound | De
 	}
 	if kind == 4 {
 		if e == 2 {
-			fail NotFound{Name: name}
+			fail NotFound{name}
 		}
 		if e == 1 || e == 13 {
-			fail Denied{Name: name}
+			fail Denied{name}
 		}
 		fail Failed{Name: name, Reason: os.ErrnoText(e)}
 	}
@@ -428,12 +428,12 @@ func confineBody(root string, dir string, args []string) string fails Denied nee
 func confineVia(root string, dir string, args []string, confine func(string, string) (string, bool)) string fails Denied {
 	let (d, ok) = confine(root, if dir == "" { root } else { dir })
 	if !ok {
-		fail Denied{Name: dir}
+		fail Denied{dir}
 	}
 	for a in args {
 		let (_, inside) = confine(root, if strings.HasPrefix(a, "/") { a } else { d + "/" + a })
 		if !inside {
-			fail Denied{Name: a}
+			fail Denied{a}
 		}
 	}
 	d
@@ -452,7 +452,7 @@ func confineSinkVia(root string, path string, confine func(string, string) (stri
 	}
 	let (p, ok) = confine(root, path)
 	if !ok {
-		fail Denied{Name: path}
+		fail Denied{path}
 	}
 	p
 }

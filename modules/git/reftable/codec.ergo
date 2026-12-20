@@ -9,7 +9,7 @@ func HeaderSize(version int) int fails UnsupportedVersion {
 	} else if version == 2 {
 		28
 	} else {
-		return UnsupportedVersion{Version: version}
+		return UnsupportedVersion{version}
 	}
 }
 
@@ -33,7 +33,7 @@ func formatEqual(a oid.Format, b oid.Format) bool {
 
 func readU16BE(data []byte, pos int) uint16 fails TruncatedTable {
 	if pos < 0 || pos+2 > data.Len() {
-		return TruncatedTable{Detail: "truncated uint16"}
+		return TruncatedTable{"truncated uint16"}
 	}
 	(uint16(data[pos]) << uint16(8)) | uint16(data[pos+1])
 }
@@ -45,21 +45,21 @@ func readI16BE(data []byte, pos int) int fails TruncatedTable {
 
 func readU24BE(data []byte, pos int) int fails TruncatedTable {
 	if pos < 0 || pos+3 > data.Len() {
-		return TruncatedTable{Detail: "truncated uint24"}
+		return TruncatedTable{"truncated uint24"}
 	}
 	(int(data[pos]) << 16) | (int(data[pos+1]) << 8) | int(data[pos+2])
 }
 
 func readU32BE(data []byte, pos int) uint32 fails TruncatedTable {
 	if pos < 0 || pos+4 > data.Len() {
-		return TruncatedTable{Detail: "truncated uint32"}
+		return TruncatedTable{"truncated uint32"}
 	}
 	(uint32(data[pos]) << uint32(24)) | (uint32(data[pos+1]) << uint32(16)) | (uint32(data[pos+2]) << uint32(8)) | uint32(data[pos+3])
 }
 
 func readU64BE(data []byte, pos int) uint64 fails TruncatedTable {
 	if pos < 0 || pos+8 > data.Len() {
-		return TruncatedTable{Detail: "truncated uint64"}
+		return TruncatedTable{"truncated uint64"}
 	}
 	(uint64(data[pos]) << uint64(56)) | (uint64(data[pos+1]) << uint64(48)) | (uint64(data[pos+2]) << uint64(40)) | (uint64(data[pos+3]) << uint64(32)) | (uint64(data[pos+4]) << uint64(24)) | (uint64(data[pos+5]) << uint64(16)) | (uint64(data[pos+6]) << uint64(8)) | uint64(data[pos+7])
 }
@@ -131,7 +131,7 @@ func PutVarInt(val uint64) []byte {
 // returning the decoded uint64 value and the next byte offset.
 func GetVarInt(data []byte, pos int) (uint64, int) fails TruncatedTable | CorruptRecord {
 	if pos < 0 || pos >= data.Len() {
-		return TruncatedTable{Detail: "truncated varint"}
+		return TruncatedTable{"truncated varint"}
 	}
 	let mut p = pos
 	let mut b = data[p]
@@ -141,10 +141,10 @@ func GetVarInt(data []byte, pos int) (uint64, int) fails TruncatedTable | Corrup
 	for (b & byte(128)) != byte(0) {
 		steps = steps + 1
 		if steps > 10 {
-			return CorruptRecord{Detail: "varint overflow"}
+			return CorruptRecord{"varint overflow"}
 		}
 		if p >= data.Len() {
-			return TruncatedTable{Detail: "truncated varint continuation"}
+			return TruncatedTable{"truncated varint continuation"}
 		}
 		val = val + uint64(1)
 		b = data[p]
@@ -158,16 +158,16 @@ func GetVarInt(data []byte, pos int) (uint64, int) fails TruncatedTable | Corrup
 // binary Git reftable header.
 func EncodeHeader(h Header) []byte fails UnsupportedVersion | HashFormatMismatch | InvalidUpdateIndex {
 	if h.Version != 1 && h.Version != 2 {
-		return UnsupportedVersion{Version: h.Version}
+		return UnsupportedVersion{h.Version}
 	}
 	if h.Version == 1 && !formatEqual(h.Format, oid.Sha1) {
 		return HashFormatMismatch{Expected: "sha1", Got: formatName(h.Format)}
 	}
 	if h.MinUpdateIndex > h.MaxUpdateIndex {
-		return InvalidUpdateIndex{Detail: "min_update_index exceeds max_update_index"}
+		return InvalidUpdateIndex{"min_update_index exceeds max_update_index"}
 	}
 	if h.BlockSize < 0 || h.BlockSize > 16777215 {
-		return InvalidUpdateIndex{Detail: "block_size out of uint24 range"}
+		return InvalidUpdateIndex{"block_size out of uint24 range"}
 	}
 	let hlen = try HeaderSize(h.Version)
 	let mut out = slices.WithCapacity[byte](hlen)
@@ -186,25 +186,25 @@ func EncodeHeader(h Header) []byte fails UnsupportedVersion | HashFormatMismatch
 // of data.
 func ParseHeader(data []byte) Header fails BadMagic | UnsupportedVersion | HashFormatMismatch | TruncatedTable | InvalidUpdateIndex {
 	if data.Len() < 24 {
-		return TruncatedTable{Detail: "reftable header shorter than 24 bytes"}
+		return TruncatedTable{"reftable header shorter than 24 bytes"}
 	}
 	let magic = data[:4].Text()
 	if magic != "REFT" {
-		return BadMagic{Got: magic}
+		return BadMagic{magic}
 	}
 	let ver = int(data[4])
 	if ver != 1 && ver != 2 {
-		return UnsupportedVersion{Version: ver}
+		return UnsupportedVersion{ver}
 	}
 	let hlen = try HeaderSize(ver)
 	if data.Len() < hlen {
-		return TruncatedTable{Detail: "reftable v2 header shorter than 28 bytes"}
+		return TruncatedTable{"reftable v2 header shorter than 28 bytes"}
 	}
 	let bsize = try readU24BE(data, 5)
 	let minU = try readU64BE(data, 8)
 	let maxU = try readU64BE(data, 16)
 	if minU > maxU {
-		return InvalidUpdateIndex{Detail: "header min_update_index exceeds max_update_index"}
+		return InvalidUpdateIndex{"header min_update_index exceeds max_update_index"}
 	}
 	let fmt = if ver == 1 {
 		oid.Sha1
@@ -249,7 +249,7 @@ func ParseFooter(raw []byte, header Header) Footer fails BadMagic | UnsupportedV
 	let hlen = try HeaderSize(header.Version)
 	let flen = try FooterSize(header.Version)
 	if raw.Len() < hlen+flen {
-		return TruncatedTable{Detail: "reftable shorter than header plus footer"}
+		return TruncatedTable{"reftable shorter than header plus footer"}
 	}
 	let footerStart = raw.Len() - flen
 	let footerSlice = raw[footerStart:]
@@ -261,7 +261,7 @@ func ParseFooter(raw []byte, header Header) Footer fails BadMagic | UnsupportedV
 	}
 	let footerHdr = try ParseHeader(footerSlice[:hlen])
 	if !slices.Equal(raw[:hlen], footerSlice[:hlen]) {
-		return HeaderFooterMismatch{Detail: "footer header copy differs from file header"}
+		return HeaderFooterMismatch{"footer header copy differs from file header"}
 	}
 	let refIndexPos = try readU64BE(footerSlice, hlen)
 	let objCombined = try readU64BE(footerSlice, hlen+8)

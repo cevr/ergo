@@ -10,7 +10,7 @@ test MalformedStringsRejected {
 	assert stringDecodeRefused(missingNul)
 	let innerNul = le32(uint32(4)).Append(byte('a')).Append(byte(0)).Append(byte('b')).Append(byte(0))
 	assert stringDecodeRefused(innerNul)
-	assert stringEncodeRefused(StrArg{V: "a\x00b"})
+	assert stringEncodeRefused(StrArg{"a\x00b"})
 }
 
 // stringDecodeRefused reports whether DecodeArgs refuses payload as one string.

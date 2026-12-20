@@ -153,7 +153,7 @@ func Get(s Store, key objstore.Key, r objstore.Range) objstore.Object fails objs
 		let (tag, bytes) = v
 		objstore.Object{Bytes: objstore.Cut(bytes, r), Tag: tag}
 	case option.None:
-		objstore.NotFound{Key: key}
+		objstore.NotFound{key}
 	}
 }
 
@@ -161,7 +161,7 @@ func CreateIfAbsent(s Store, key objstore.Key, bytes string) objstore.Tag fails 
 	let file = pathOf(s, key)
 	try held(s, func() objstore.Tag fails objstore.Exists | objstore.Unavailable {
 		if try read(s, file) != option.None {
-			return objstore.Exists{Key: key}
+			return objstore.Exists{key}
 		}
 		let tag = try nextTag(s)
 		try mkdirs(s, s.root+"/.tmp")
@@ -173,7 +173,7 @@ func CreateIfAbsent(s Store, key objstore.Key, bytes string) objstore.Tag fails 
 			s.host.Remove(tmp) catch {
 			case fs.Failed | fs.NotFound | fs.Denied:
 			}
-			return objstore.Exists{Key: key}
+			return objstore.Exists{key}
 		case fs.NotFound as e:
 			return unavailable(s, "link", "no "+e.Path)
 		case fs.Denied as e:
@@ -195,10 +195,10 @@ func PutIfMatch(s Store, key objstore.Key, bytes string, tag objstore.Tag) objst
 		case option.Some{v}:
 			let (now, _) = v
 			if now != tag {
-				return objstore.Stale{Key: key}
+				return objstore.Stale{key}
 			}
 		case option.None:
-			return objstore.Stale{Key: key}
+			return objstore.Stale{key}
 		}
 		let next = try nextTag(s)
 		try write(s, file, string(next)+"\n"+bytes)

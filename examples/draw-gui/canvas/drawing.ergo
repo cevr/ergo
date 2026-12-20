@@ -12,7 +12,7 @@ let Layers = 4
 type Picture { Shapes Map[int, Placed], Next int, Grid Grid }
 
 // Empty is a drawing with no shapes.
-func Empty() Picture { Picture{Shapes: Map[int, Placed]{}, Next: 1, Grid: Grid{Cells: Map[int, []int]{}}} }
+func Empty() Picture { Picture{Shapes: Map[int, Placed]{}, Next: 1, Grid: Grid{Map[int, []int]{}}} }
 
 // Add is d with s on layer, and the id it took.
 func Add(d Picture, layer int, s Shape) (Picture, int) {
@@ -101,7 +101,7 @@ law MovedShapeIsFoundWhereItNowIs(move Point) {
 	let step = Point{X: 100 + ((move.X%100)+100)%100, Y: 100 + ((move.Y%100)+100)%100}
 	let (pic, id) = Add(Empty(), 0, Rect{At: Point{X: 0, Y: 0}, W: 10, H: 10})
 	let moved = Move(pic, []int{id}, step)
-	Top(moved, Point{X: step.X + 5, Y: step.Y + 5}) == option.Some[int]{Value: id} && Top(moved, Point{X: 5, Y: 5}) == option.None
+	Top(moved, Point{X: step.X + 5, Y: step.Y + 5}) == option.Some[int]{id} && Top(moved, Point{X: 5, Y: 5}) == option.None
 }
 
 // cellSets is g's cells with each cell's ids in order.
@@ -137,9 +137,9 @@ func topOf(d Picture, ids []int, p Point) option.Option[int] {
 			if Hits(s.Value.Shape, p) {
 				best = match best {
 				case option.Some[Placed] as b:
-					if above(s.Value, b.Value) { option.Some[Placed]{Value: s.Value} } else { best }
+					if above(s.Value, b.Value) { option.Some[Placed]{s.Value} } else { best }
 				case option.None:
-					option.Some[Placed]{Value: s.Value}
+					option.Some[Placed]{s.Value}
 				}
 			}
 		case option.None:
@@ -147,7 +147,7 @@ func topOf(d Picture, ids []int, p Point) option.Option[int] {
 	}
 	match best {
 	case option.Some[Placed] as b:
-		option.Some[int]{Value: b.Value.Id}
+		option.Some[int]{b.Value.Id}
 	case option.None:
 		option.None
 	}
@@ -159,7 +159,7 @@ law LaterShapeOnSameLayerIsOnTop(layer int) {
 	let l = ((layer % Layers) + Layers) % Layers
 	let (one, _) = Add(Empty(), l, Rect{At: Point{X: 0, Y: 0}, W: 10, H: 10})
 	let (pic, later) = Add(one, l, Rect{At: Point{X: 0, Y: 0}, W: 10, H: 10})
-	Top(pic, Point{X: 5, Y: 5}) == option.Some[int]{Value: later}
+	Top(pic, Point{X: 5, Y: 5}) == option.Some[int]{later}
 }
 
 // Order is the shapes in paint order: by layer, then by id.

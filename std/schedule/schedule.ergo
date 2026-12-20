@@ -47,10 +47,10 @@ type Stop {}
 
 // Spaced continues forever, every d after the run before ends (Effect
 // spaced). A d below zero is zero, as Go's time.Sleep reads it.
-func Spaced(d duration) Schedule { spaced{every: atLeastZero(d)} }
+func Spaced(d duration) Schedule { spaced{atLeastZero(d)} }
 
 // Forever continues forever with no delay (Effect forever).
-func Forever() Schedule { spaced{every: 0s} }
+func Forever() Schedule { spaced{0s} }
 
 // Exponential continues forever; the delay after run n is base times
 // factor to the power n-1, and never more than cap (Effect exponential,
@@ -77,7 +77,7 @@ law ExponentialUnderCap(base int64, cap int64, factor int64, runs int64) {
 
 // Recurs continues n times with no delay, then stops (Effect recurs): a
 // retry by it runs at most n+1 times. An n below zero is zero.
-func Recurs(n int) Schedule { recurs{times: if n > 0 { n } else { 0 }} }
+func Recurs(n int) Schedule { recurs{if n > 0 { n } else { 0 }} }
 
 // RecursStopsAfter: Recurs(k) continues with no delay after runs 1 to k
 // and stops after run k+1, at any elapsed time.
@@ -87,7 +87,7 @@ law RecursStopsAfter(n int64, at int64) {
 	let s = Recurs(k)
 	let mut ok = Decide(s, k+1, e) == Stop
 	for runs in 1..k+1 {
-		ok = ok && Decide(s, runs, e) == Continue{After: 0s}
+		ok = ok && Decide(s, runs, e) == Continue{0s}
 	}
 	ok
 }
@@ -264,7 +264,7 @@ law AndIsMaxOrIsMin() {
 		case (Continue as p, Continue as q):
 			let long = if p.After >= q.After { p.After } else { q.After }
 			let short = if p.After <= q.After { p.After } else { q.After }
-			both == Continue{After: long} && either == Continue{After: short}
+			both == Continue{long} && either == Continue{short}
 		case (Continue as p, Stop):
 			both == Stop && either == p
 		case (Stop, Continue as q):
@@ -286,12 +286,12 @@ func Or(a Schedule, b Schedule) Schedule { either{first: a, second: b} }
 func Decide(s Schedule, runs int, elapsed duration) Next {
 	match s {
 	case spaced as p:
-		Continue{After: p.every}
+		Continue{p.every}
 	case exponential as e:
-		Continue{After: grow(e.base, e.factor, e.cap, runs)}
+		Continue{grow(e.base, e.factor, e.cap, runs)}
 	case recurs as r:
 		if runs <= r.times {
-			return Continue{After: 0s}
+			return Continue{0s}
 		}
 		Stop
 	case upTo as u:
@@ -311,7 +311,7 @@ func Decide(s Schedule, runs int, elapsed duration) Next {
 			// No product is added to in float64, so no Go target can
 			// fuse a multiply-add and round it another way.
 			let span = j.high - j.low
-			Continue{After: scale(c.After, j.low) + scale(c.After, span*unit(j.seed, runs))}
+			Continue{scale(c.After, j.low) + scale(c.After, span*unit(j.seed, runs))}
 		case Stop:
 			Stop
 		}
@@ -326,7 +326,7 @@ func Decide(s Schedule, runs int, elapsed duration) Next {
 		let now = time.Add(c.start, elapsed)
 		match cron.Next(c.expr, c.zone, now) {
 		case option.Some[time.Time] as n:
-			Continue{After: time.Sub(n.Value, now)}
+			Continue{time.Sub(n.Value, now)}
 		case option.None:
 			Stop
 		}

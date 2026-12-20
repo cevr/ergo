@@ -114,8 +114,8 @@ func ShapeBindings(s mut Store, g ClaimHead, receiver dense.ID[TKey]) option.Opt
 // the receiver-bound type-set bounds.
 func ClaimMatch(s mut Store, g ClaimHead, receiver dense.ID[TKey]) option.Option[[]dense.ID[TKey]] {
 	match shapeBindings(&s.pool, g, receiver) {
-	case option.Some{Value: args}:
-		if claimBoundsFit(s.pool, g, args) { option.Some{Value: args} } else { option.None }
+	case option.Some{args}:
+		if claimBoundsFit(s.pool, g, args) { option.Some{args} } else { option.None }
 	case option.None:
 		option.None
 	}
@@ -132,7 +132,7 @@ func shapeBindings(p mut Pool, g ClaimHead, receiver dense.ID[TKey]) option.Opti
 	let mut seen = []bool{}
 	for _ in g.Binds { seen = seen.Append(false) }
 	if shapeBind(*p, g.Receiver, actual, g.Binds, &args, &seen) {
-		option.Some{Value: args}
+		option.Some{args}
 	} else {
 		option.None
 	}
@@ -275,8 +275,8 @@ func intersect(p Pool, a dense.ID[TKey], b dense.ID[TKey], bindings mut []dense.
 // receiver pattern. Reapplication uses the same row as provision checks.
 func FunctionClaimBindings(s mut Store, role dense.ID[TKey], ref XRef, receiver dense.ID[TKey]) option.Option[ClaimHead] {
 	match selectFunctionClaim(&s.pool, role, ref, receiver) {
-	case option.Some{Value: (g, _)}:
-		option.Some{Value: g}
+	case option.Some{(g, _)}:
+		option.Some{g}
 	case option.None:
 		option.None
 	}
@@ -288,14 +288,14 @@ func selectFunctionClaim(p mut Pool, role dense.ID[TKey], ref XRef, receiver den
 	for id in dense.SideOf(p.functionClaims.byRole, key) {
 		let g = functionClaimOf(p.functionClaims, id)
 		match shapeBindings(p, g, receiver) {
-		case option.Some{Value: args}:
+		case option.Some{args}:
 			let read = Subst(p, g.Role, args)
 			if !sameClaimRole(*p, read, role) || !claimBoundsFit(*p, g, args) { continue }
 			match selected {
-			case option.Some{Value: (prior, _)}:
+			case option.Some{(prior, _)}:
 				if !slices.Equal(prior.Members, g.Members) { return option.None }
 			case option.None:
-				selected = option.Some{Value: (g, args)}
+				selected = option.Some{(g, args)}
 			}
 		case option.None:
 		}
@@ -311,12 +311,12 @@ func sameClaimRole(p Pool, a dense.ID[TKey], b dense.ID[TKey]) bool {
 func reapplyFunctionClaim(p mut Pool, recv dense.ID[TKey], op dense.ID[TKey], args []dense.ID[TKey]) option.Option[dense.ID[TKey]] {
 	if int(Key(*p, op).k) != tInstance { return option.None }
 	match selectFunctionClaim(p, op, OriginOf(*p, op), recv) {
-	case option.Some{Value: (g, slots)}:
+	case option.Some{(g, slots)}:
 		if g.Positions.Len() != args.Len() { return option.None }
 		let mut to = slices.Clone(slots)
 		for i, at in g.Positions { to[at] = args[i] }
-		if !claimBoundsFit(*p, g, to) { return option.Some{Value: Basic(p, 0)} }
-		option.Some{Value: Subst(p, g.Receiver, to)}
+		if !claimBoundsFit(*p, g, to) { return option.Some{Basic(p, 0)} }
+		option.Some{Subst(p, g.Receiver, to)}
 	case option.None:
 		option.None
 	}

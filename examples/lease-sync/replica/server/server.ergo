@@ -102,7 +102,7 @@ func Decide[S wire, C comparable, E comparable, F comparable, R](src replica.Sou
 		}
 		match b.Log.Receipts.Get(m.ID) {
 		case option.Some[domain.Receipt] as r:
-			return (Again{Receipt: r.Value}, b)
+			return (Again{r.Value}, b)
 		case option.None:
 			return (Clash, b)
 		}
@@ -112,7 +112,7 @@ func Decide[S wire, C comparable, E comparable, F comparable, R](src replica.Sou
 	let records = memory.RecordsOf(b.Log, stream)
 	let expected = LastSeq(records, origin) + 1
 	if replica.SeqOf(m.ID, origin) != expected {
-		return (Ahead{Expected: expected}, b)
+		return (Ahead{expected}, b)
 	}
 	let facts = decide(b.State, m)
 	let mut state = b.State
@@ -126,9 +126,9 @@ func Decide[S wire, C comparable, E comparable, F comparable, R](src replica.Sou
 	let (o, log) = memory.Admit(b.Log, stream, records.Len(), m.ID, facts)
 	match o {
 	case memory.Kept as k:
-		(Kept{Receipt: k.Receipt}, Book[S, C, E, F]{Log: log, State: state, Commands: b.Commands.Put(m.ID, m.Command)})
+		(Kept{k.Receipt}, Book[S, C, E, F]{Log: log, State: state, Commands: b.Commands.Put(m.ID, m.Command)})
 	case memory.Resent as r:
-		(Again{Receipt: r.Receipt}, b)
+		(Again{r.Receipt}, b)
 	case memory.Stale, memory.Taken:
 		(Clash, b)
 	}
@@ -146,9 +146,9 @@ func Push[S wire, C comparable, E comparable, F comparable, R](s Server[S, C, E,
 	case Again as g:
 		g.Receipt
 	case Ahead as h:
-		replica.OutOfOrder{Expected: h.Expected}
+		replica.OutOfOrder{h.Expected}
 	case Clash:
-		replica.IDConflict{ID: m.ID}
+		replica.IDConflict{m.ID}
 	}
 }
 
@@ -252,7 +252,7 @@ func pushAll(ops []int, tail int) Server[lease.Pool, lease.Cmd, lease.Event, lea
 			continue
 		}
 		let name = "n\((x / 6) % 3)"
-		let cmd = if (x/18)%2 == 0 { lease.Take{Name: name} } else { lease.Give{Name: name} }
+		let cmd = if (x/18)%2 == 0 { lease.Take{name} } else { lease.Give{name} }
 		let _ = Push(s, domain.Envelope[lease.Cmd]{ID: replica.IDOf(origin, seq), By: string(origin), At: at, Command: cmd}, at) catch {
 		case replica.OutOfOrder, replica.IDConflict:
 			continue
@@ -340,11 +340,11 @@ law DeltaIsTheTail(ops []int, from int) {
 func Facts(p lease.Pool, c domain.Envelope[lease.Cmd]) []replica.Fact[lease.Event, lease.Refusal] {
 	let events = lease.Decide(p, c) catch {
 	case lease.Refusal as why:
-		return []replica.Fact[lease.Event, lease.Refusal]{replica.Refused[lease.Refusal]{Why: why}}
+		return []replica.Fact[lease.Event, lease.Refusal]{replica.Refused[lease.Refusal]{why}}
 	}
 	let mut out = []replica.Fact[lease.Event, lease.Refusal]{}
 	for e in events {
-		out = out.Append(replica.Did[lease.Event]{Event: e})
+		out = out.Append(replica.Did[lease.Event]{e})
 	}
 	out
 }

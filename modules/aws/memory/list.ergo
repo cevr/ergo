@@ -81,7 +81,7 @@ func ListObjectsV2(m Memory, r s3.ListObjectsV2Request) s3.ListObjectsV2Output f
 			case option.None:
 			}
 		} else {
-			prefixes = prefixes.Append(s3.CommonPrefix{Prefix: option.Some[string]{shown(entry)}})
+			prefixes = prefixes.Append(s3.CommonPrefix{option.Some[string]{shown(entry)}})
 		}
 		last = entry
 		taken = taken + 1
@@ -132,7 +132,7 @@ law ListingRoundTrips(keys []int, sizes []int, seconds []int, truncated bool, to
 		case 1:
 			s3.ObjectStorageClassGlacier
 		case 2:
-			s3.ObjectStorageClassOther{Value: "FUTURE&<\(n)>"}
+			s3.ObjectStorageClassOther{"FUTURE&<\(n)>"}
 		case _:
 			s3.ObjectStorageClassDeepArchive
 		}
@@ -152,7 +152,7 @@ law ListingRoundTrips(keys []int, sizes []int, seconds []int, truncated bool, to
 	}
 	let mut prefixes = []s3.CommonPrefix{}
 	for s in sizes {
-		prefixes = prefixes.Append(s3.CommonPrefix{Prefix: option.Some[string]{"p\(s)/"}})
+		prefixes = prefixes.Append(s3.CommonPrefix{option.Some[string]{"p\(s)/"}})
 	}
 	let listing = s3.ListObjectsV2Output{
 		..s3.NewListObjectsV2Output(),

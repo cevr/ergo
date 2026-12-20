@@ -53,13 +53,13 @@ func Acquire(targetPath string, mode Durability) LockFile fails LockHeld | PathI
 func Write(l mut LockFile, data string) fails NotHeld | AlreadyPublished | PathInvalid needs LockOps {
 	match l.phase {
 	case PhasePublished, PhaseDurable, PhaseUncertain:
-		return AlreadyPublished{Path: l.TargetPath}
+		return AlreadyPublished{l.TargetPath}
 	case PhaseHeld, PhaseWritten:
 		if !l.owned {
-			return NotHeld{Path: l.LockPath}
+			return NotHeld{l.LockPath}
 		}
 	case PhaseIdle, PhaseSynced, PhaseAborted:
-		return NotHeld{Path: l.LockPath}
+		return NotHeld{l.LockPath}
 	}
 	try LockOps.WriteLock(l.LockPath, data)
 	l.phase = PhaseWritten
@@ -69,13 +69,13 @@ func Write(l mut LockFile, data string) fails NotHeld | AlreadyPublished | PathI
 func Sync(l mut LockFile) fails NotHeld | AlreadyPublished | SyncFailed needs LockOps {
 	match l.phase {
 	case PhasePublished, PhaseDurable, PhaseUncertain:
-		return AlreadyPublished{Path: l.TargetPath}
+		return AlreadyPublished{l.TargetPath}
 	case PhaseWritten, PhaseSynced:
 		if !l.owned {
-			return NotHeld{Path: l.LockPath}
+			return NotHeld{l.LockPath}
 		}
 	case PhaseIdle, PhaseHeld, PhaseAborted:
-		return NotHeld{Path: l.LockPath}
+		return NotHeld{l.LockPath}
 	}
 	try LockOps.SyncFile(l.LockPath)
 	l.phase = PhaseSynced
@@ -89,13 +89,13 @@ func Sync(l mut LockFile) fails NotHeld | AlreadyPublished | SyncFailed needs Lo
 func Commit(l mut LockFile) fails NotHeld | AlreadyPublished | SyncFailed | PublishFailed | DirSyncUncertain needs LockOps {
 	match l.phase {
 	case PhasePublished, PhaseDurable, PhaseUncertain:
-		return AlreadyPublished{Path: l.TargetPath}
+		return AlreadyPublished{l.TargetPath}
 	case PhaseWritten, PhaseSynced:
 		if !l.owned {
-			return NotHeld{Path: l.LockPath}
+			return NotHeld{l.LockPath}
 		}
 	case PhaseIdle, PhaseHeld, PhaseAborted:
-		return NotHeld{Path: l.LockPath}
+		return NotHeld{l.LockPath}
 	}
 	match l.Mode {
 	case Durable:

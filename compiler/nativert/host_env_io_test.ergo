@@ -65,7 +65,7 @@ func compileOrWriteHostBin() string fails fs.NotFound | fs.Denied | fs.Failed | 
 		return "cc host_test.c status \(r.Status): \(r.Stderr)"
 	}
 	let bin = try fs.Files.ReadFile("host_test_bin")
-	compiledHostBin.Set(option.Some[string]{Value: bin})
+	compiledHostBin.Set(option.Some[string]{bin})
 	""
 }
 
@@ -107,13 +107,13 @@ func checkEnvironFirstWins(out string) string {
 			}
 		}
 	}
-	if first.Get("A") != (option.Some[string]{Value: "1"}) {
+	if first.Get("A") != (option.Some[string]{"1"}) {
 		return "environ first-wins for A failed"
 	}
-	if first.Get("B") != (option.Some[string]{Value: ""}) {
+	if first.Get("B") != (option.Some[string]{""}) {
 		return "environ first-wins for B failed"
 	}
-	if first.Get("C") != (option.Some[string]{Value: "=x"}) {
+	if first.Get("C") != (option.Some[string]{"=x"}) {
 		return "environ first-wins for C failed"
 	}
 	""

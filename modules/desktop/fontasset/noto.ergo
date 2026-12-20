@@ -67,7 +67,7 @@ func notoCountSteadyPaint(h notoAllocHost, runs int, fr mut raster.Frame, sc sce
 }
 
 func notoNewAllocHost() notoAllocHost needs os.TestAmbient {
-	notoAllocHost{allocs: testing.NewAllocCounter()}
+	notoAllocHost{testing.NewAllocCounter()}
 }
 
 let notoOnAllocs = context needs os.TestAmbient { notoSteadyAllocs: notoNewAllocHost() }

@@ -25,7 +25,7 @@ func Run(m Mode, ks []keys.Key) Outcome {
 		case machines.Reject:
 			rejected = rejected + 1
 		case machines.Done[Choice] as e:
-			return Outcome{Frames: frames, Rejected: rejected, Choice: option.Some[Choice]{Value: e.Output}}
+			return Outcome{Frames: frames, Rejected: rejected, Choice: option.Some[Choice]{e.Output}}
 		}
 	}
 	Outcome{Frames: frames, Rejected: rejected, Choice: option.None}
@@ -42,7 +42,7 @@ let langs = []string{"Gleam", "ReScript", "Elixir", "Elm"}
 
 // narrow is keys that move down and then narrow the list under the
 // cursor.
-let narrow = []keys.Key{keys.Down, keys.Down, keys.Down, keys.Char{Text: "/"}, keys.Char{Text: "m"}}
+let narrow = []keys.Key{keys.Down, keys.Down, keys.Down, keys.Char{"/"}, keys.Char{"m"}}
 
 // cursorStays checks CursorStaysOnTheList for one run.
 func cursorStays(items []string, ks []keys.Key) bool {

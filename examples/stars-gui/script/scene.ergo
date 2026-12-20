@@ -103,7 +103,7 @@ func found[D, F](h mut ui.TestHost[catalog.State, screen.Signal, D, F], label st
 	case option.Some[ui.Id[screen.Signal]] as id:
 		id.Value
 	case option.None:
-		ui.BadPatch{Why: "stars-gui: the window has no " + label}
+		ui.BadPatch{"stars-gui: the window has no " + label}
 	}
 }
 
@@ -125,9 +125,9 @@ func Acts(sig catalog.Signal, text string) []ui.Act {
 	case catalog.End:
 		[]ui.Act{key("End")}
 	case catalog.SortBy as k:
-		[]ui.Act{ui.TapOn{Label: "sort " + catalog.ColumnName(k.Column)}}
+		[]ui.Act{ui.TapOn{"sort " + catalog.ColumnName(k.Column)}}
 	case catalog.StartFilter:
-		[]ui.Act{ui.TapOn{Label: "filter"}}
+		[]ui.Act{ui.TapOn{"filter"}}
 	case catalog.Type as t:
 		[]ui.Act{ui.TypeInto{Label: "text", Text: text + t.Text}}
 	case catalog.Backspace:
@@ -137,16 +137,16 @@ func Acts(sig catalog.Signal, text string) []ui.Act {
 	case catalog.Cancel:
 		[]ui.Act{key("Escape")}
 	case catalog.Mark:
-		[]ui.Act{ui.TapOn{Label: "mark"}}
+		[]ui.Act{ui.TapOn{"mark"}}
 	case catalog.Extend:
-		[]ui.Act{ui.TapOn{Label: "extend"}}
+		[]ui.Act{ui.TapOn{"extend"}}
 	case catalog.Edit as e:
-		[]ui.Act{ui.TapOn{Label: "edit " + catalog.ColumnName(e.Column)}}
+		[]ui.Act{ui.TapOn{"edit " + catalog.ColumnName(e.Column)}}
 	}
 }
 
 func key(name string) ui.Act {
-	ui.KeyIn{Press: ui.KeyPress{Name: name, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
+	ui.KeyIn{ui.KeyPress{Name: name, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
 }
 
 // field is the text of the screen's text field.

@@ -136,7 +136,7 @@ func RulingQuestionOf(run string, steps []UnitStep) option.Option[turn.RequestID
 	if at < 0 {
 		return option.None
 	}
-	option.Some[turn.RequestID]{Value: turn.RequestID(RulingQuestionId(run, round))}
+	option.Some[turn.RequestID]{turn.RequestID(RulingQuestionId(run, round))}
 }
 
 // rulingAdmits reports whether step may follow run's steps, which hold a hand-back: only when the last hand-back blocked the run after verifier round r and s holds the ruling question of round r answered with a ruling other than RulingStands, and then only the one round that ruling opens: the verifier's turn of round r+1, then its hand-back.
@@ -193,7 +193,7 @@ func decideHoldCmd(s State, env Envelope) []Event fails Refusal {
 		case option.Some[OwnerHold]:
 			[]Event{}
 		case option.None:
-			[]Event{EvHoldSet{Hold: OwnerHold{Who: c.Who, Why: c.Why, SinceMs: env.AtMs}}}
+			[]Event{EvHoldSet{OwnerHold{Who: c.Who, Why: c.Why, SinceMs: env.AtMs}}}
 		}
 	case CmdReleaseHold as c:
 		if c.Who != OwnerRole() {
@@ -289,9 +289,9 @@ func rlCommand(run string, steps []UnitStep, r int) Command {
 	case 4:
 		UnitCheckExited{Name: "done", Round: 1, Exit: 0, SpillPath: ""}
 	case 5:
-		UnitHandedBack{Outcome: UnitBlocked{Refusal: "no"}}
+		UnitHandedBack{UnitBlocked{"no"}}
 	case 6:
-		UnitHandedBack{Outcome: UnitReady{Head: "h", Checks: []string{"done"}}}
+		UnitHandedBack{UnitReady{Head: "h", Checks: []string{"done"}}}
 	case 7:
 		let id = RulingQuestionId(run, round)
 		return CmdAskUserAsync{ID: turn.RequestID(id), ThreadID: handle.ThreadID(run), HandleID: handle.HandleID("h-\(id)"), Owner: handle.OwnerID{ServerID: "atlas", Location: "unitrun", Epoch: 1}, Session: handle.SessionID("s"), Header: "ruling", Prompt: "rule", Assumption: RulingStands(), Options: []string{}, TargetRole: subagent.RoleVerifier}
@@ -324,7 +324,7 @@ func rlPrefix(x int) []int {
 func rlStepOf(cmd Command) option.Option[CmdRecordUnitStep] {
 	match cmd {
 	case CmdRecordUnitStep as c:
-		option.Some[CmdRecordUnitStep]{Value: c}
+		option.Some[CmdRecordUnitStep]{c}
 	case _:
 		option.None
 	}
@@ -439,7 +439,7 @@ func checkRulingOpensOneVerifierRound(seed int) bool {
 // ARulingOpensOneVerifierRound: on seeded command sequences of one run, against the rule before rulings (decideUnitStepBeforeRulings): every step the old rule admits the new one admits with the same events; with no ruling answered other than that the hand-back stands, the two agree step for step; and a step only the new rule admits follows a blocked hand-back whose verifier round's ruling is answered otherwise, is first the verifier's turn of the next round and then its hand-back, and one answer opens no more than those two (never an implementor step, never after a ready hand-back).
 law ARulingOpensOneVerifierRound(seed int) { checkRulingOpensOneVerifierRound(seed) }
 
-func applyHoldSet(s State, e EvHoldSet) State { State{..s, OwnerHold: option.Some[OwnerHold]{Value: e.Hold}} }
+func applyHoldSet(s State, e EvHoldSet) State { State{..s, OwnerHold: option.Some[OwnerHold]{e.Hold}} }
 
 func applyHoldReleased(s State) State { State{..s, OwnerHold: option.None} }
 

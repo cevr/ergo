@@ -25,7 +25,7 @@ func Read(text string) Model fails json.Malformed | NotSmithy {
 	}
 	let top = try object(v, "")
 	let mut version = ""
-	let mut meta json.Value = json.Object{Members: []json.Member{}}
+	let mut meta json.Value = json.Object{[]json.Member{}}
 	let mut shapes = []Shape{}
 	for m in top.Members {
 		if m.Key == "smithy" {
@@ -96,23 +96,23 @@ func shapeOf(id string, v json.Value) Shape fails NotSmithy {
 func kindOf(t string, o json.Object, path string) Kind fails NotSmithy {
 	match scalarOf(t) {
 	case option.Some[Scalar] as s:
-		return Simple{Of: s.Value}
+		return Simple{s.Value}
 	case option.None:
 	}
 	if t == "enum" {
-		return Enum{Members: try membersIn(o, path)}
+		return Enum{try membersIn(o, path)}
 	}
 	if t == "intEnum" {
-		return IntEnum{Members: try membersIn(o, path)}
+		return IntEnum{try membersIn(o, path)}
 	}
 	if t == "structure" {
-		return Structure{Members: try membersIn(o, path)}
+		return Structure{try membersIn(o, path)}
 	}
 	if t == "union" {
-		return Union{Members: try membersIn(o, path)}
+		return Union{try membersIn(o, path)}
 	}
 	if t == "list" {
-		return List{Member: try memberOf("member", try field(o, "member", path), path+"/member")}
+		return List{try memberOf("member", try field(o, "member", path), path+"/member")}
 	}
 	if t == "map" {
 		return Mapping{Key: try memberOf("key", try field(o, "key", path), path+"/key"), Value: try memberOf("value", try field(o, "value", path), path+"/value")}
@@ -127,7 +127,7 @@ func kindOf(t string, o json.Object, path string) Kind fails NotSmithy {
 			version = try str(v.Value, path+"/version")
 		case option.None:
 		}
-		let mut rename json.Value = json.Object{Members: []json.Member{}}
+		let mut rename json.Value = json.Object{[]json.Member{}}
 		match get(o, "rename") {
 		case option.Some[json.Value] as r:
 			rename = r.Value
@@ -189,7 +189,7 @@ func scalarOf(t string) option.Option[Scalar] {
 	} else {
 		return option.None
 	}
-	option.Some[Scalar]{Value: s}
+	option.Some[Scalar]{s}
 }
 
 func scalarName(s Scalar) string {
@@ -274,7 +274,7 @@ func targetOf(v json.Value, path string) string fails NotSmithy {
 func targetAt(o json.Object, key string, path string) option.Option[string] fails NotSmithy {
 	match get(o, key) {
 	case option.Some[json.Value] as v:
-		option.Some[string]{Value: try targetOf(v.Value, path+"/"+key)}
+		option.Some[string]{try targetOf(v.Value, path+"/"+key)}
 	case option.None:
 		option.None
 	}
@@ -300,7 +300,7 @@ func targetsAt(o json.Object, key string, path string) []string fails NotSmithy 
 func get(o json.Object, key string) option.Option[json.Value] {
 	for m in o.Members {
 		if m.Key == key {
-			return option.Some[json.Value]{Value: m.Value}
+			return option.Some[json.Value]{m.Value}
 		}
 	}
 	option.None
@@ -414,7 +414,7 @@ func Write(m Model) string {
 	for s in m.Shapes {
 		shapes = shapes.Append(json.Member{Key: s.Id, Value: shapeValue(s)})
 	}
-	let top json.Value = json.Object{Members: []json.Member{json.Member{Key: "smithy", Value: jstr(m.Version)}, json.Member{Key: "metadata", Value: m.Metadata}, json.Member{Key: "shapes", Value: jobj(shapes)}}}
+	let top json.Value = json.Object{[]json.Member{json.Member{Key: "smithy", Value: jstr(m.Version)}, json.Member{Key: "metadata", Value: m.Metadata}, json.Member{Key: "shapes", Value: jobj(shapes)}}}
 	json.Encode(valueCodec, top)
 }
 
@@ -503,16 +503,16 @@ func targets(ids []string) json.Value {
 	for id in ids {
 		items = items.Append(target(id))
 	}
-	let v json.Value = json.Array{Items: items}
+	let v json.Value = json.Array{items}
 	v
 }
 
 func jstr(s string) json.Value {
-	let v json.Value = json.Str{Value: s}
+	let v json.Value = json.Str{s}
 	v
 }
 
 func jobj(ms []json.Member) json.Value {
-	let v json.Value = json.Object{Members: ms}
+	let v json.Value = json.Object{ms}
 	v
 }

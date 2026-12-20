@@ -19,11 +19,11 @@ type Trouble = Unavailable | Unauthorized | OutOfOrder | IDConflict
 func ConnOf(t Trouble, attempt int) Conn {
 	match t {
 	case Unavailable:
-		Offline{Attempt: attempt}
+		Offline{attempt}
 	case Unauthorized:
 		NeedsAuth
 	case IDConflict as x:
-		Broken{Why: "the command \(x.ID) was taken with another command"}
+		Broken{"the command \(x.ID) was taken with another command"}
 	case OutOfOrder:
 		Live
 	}

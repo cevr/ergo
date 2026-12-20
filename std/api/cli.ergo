@@ -137,8 +137,8 @@ func Refused(f flag.Failure) Output {
 // RefusedAsksOnlyHelpToSucceed: the help ends with status 0 and its text,
 // every other refusal with status 2 and its description.
 law RefusedAsksOnlyHelpToSucceed(text string, name string) {
-	let help = Refused(flag.Help{Text: text})
-	let unknown = flag.Unknown{Name: name}
+	let help = Refused(flag.Help{text})
+	let unknown = flag.Unknown{name}
 	let other = Refused(unknown)
 	help == Output{Out: text, Err: "", Code: 0} && other == Output{Out: "", Err: flag.Describe(unknown) + "\n", Code: 2}
 }

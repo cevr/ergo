@@ -85,8 +85,8 @@ func answer(r mut resp.Reader, s mut command.Session) Answers needs store.Engine
 		case resp.Incomplete:
 			return Answers{Out: out, Broken: option.None}
 		case resp.Malformed as m:
-			let reply = resp.Fault{Text: "ERR Protocol error: " + m.Reason}
-			return Answers{Out: resp.Append(out, reply, s.Protocol), Broken: option.Some[resp.Malformed]{Value: m}}
+			let reply = resp.Fault{"ERR Protocol error: " + m.Reason}
+			return Answers{Out: resp.Append(out, reply, s.Protocol), Broken: option.Some[resp.Malformed]{m}}
 		}
 		out = command.Answer(out, s, command.Parse(v))
 	}

@@ -8,7 +8,7 @@ import github.com/cevr/ergo/examples/starsgui/catalog
 type Disk { host fs.Host } implements catalog.Shelf
 
 // New is the provider over the host's files.
-func New(host fs.Host) Disk { Disk{host: host} }
+func New(host fs.Host) Disk { Disk{host} }
 
 // Text is the whole text of the file at name.
 func Text(d Disk, name string) string fails catalog.Unreadable {

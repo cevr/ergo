@@ -45,7 +45,7 @@ type localPathSession {
 
 func ensureLocalStack(hasDir bool, text string) fails infra.Failed needs infra.Kind[DirProps, Dir] | infra.Kind[FileProps, File] {
 	if hasDir {
-		let _ = try infra.Kind[DirProps, Dir].Ensure("d0", DirProps{Path: "etc"})
+		let _ = try infra.Kind[DirProps, Dir].Ensure("d0", DirProps{"etc"})
 	}
 	if text != "" {
 		let _ = try infra.Kind[FileProps, File].Ensure("f0", FileProps{Dir: "etc", Name: "app.conf", Text: text, Mode: fs.Shared()})
@@ -55,7 +55,7 @@ func ensureLocalStack(hasDir bool, text string) fails infra.Failed needs infra.K
 func readLocalObs(w localWorld) localPathObs fails localPathDriveErr {
 	let dirThere = match w.dirs.Read("d0") catch {
 	case infra.Failed:
-		return localPathDriveErr{Message: "read dir failed"}
+		return localPathDriveErr{"read dir failed"}
 	} {
 	case option.Some[Dir]:
 		true
@@ -66,7 +66,7 @@ func readLocalObs(w localWorld) localPathObs fails localPathDriveErr {
 	case fs.NotFound:
 		""
 	case fs.Denied, fs.Failed:
-		return localPathDriveErr{Message: "read file failed"}
+		return localPathDriveErr{"read file failed"}
 	}
 	localPathObs{
 		DirOnDisk:  dirThere,
@@ -85,32 +85,32 @@ func applyLocalAct(w localWorld, act localPathAct) localPathOut fails localPathD
 	case LocalActApply as a:
 		infra.Begin(pass, w.lock, "r1", sweepers) catch {
 		case infra.Held:
-			return localPathDriveErr{Message: "lock held"}
+			return localPathDriveErr{"lock held"}
 		}
 		with context { infra.Kind[DirProps, Dir]: dEng, infra.Kind[FileProps, File]: fEng } {
 			ensureLocalStack(a.HasDir, a.Text)
 		} catch {
 		case infra.Failed as e:
-			return localPathDriveErr{Message: e.Reason}
+			return localPathDriveErr{e.Reason}
 		}
 		infra.Finish(pass, w.lock, "r1", sweepers) catch {
 		case infra.Failed as e:
-			return localPathDriveErr{Message: e.Reason}
+			return localPathDriveErr{e.Reason}
 		}
-		LocalOutOk{Steps: infra.Steps(pass).Len()}
+		LocalOutOk{infra.Steps(pass).Len()}
 	case LocalActDestroy:
 		infra.Destroy(pass, w.lock, "r1", sweepers) catch {
 		case infra.Held:
-			return localPathDriveErr{Message: "lock held"}
+			return localPathDriveErr{"lock held"}
 		case infra.Failed as e:
-			return localPathDriveErr{Message: e.Reason}
+			return localPathDriveErr{e.Reason}
 		}
-		LocalOutOk{Steps: infra.Steps(pass).Len()}
+		LocalOutOk{infra.Steps(pass).Len()}
 	}
 }
 
 func Read(s localPathSession) explore.Observed[localPathObs, localPathOut, core.Never] fails localPathDriveErr {
-	explore.InitialRead[localPathObs]{State: try readLocalObs(s.world.Get())}
+	explore.InitialRead[localPathObs]{try readLocalObs(s.world.Get())}
 }
 
 func Apply(s localPathSession, act localPathAct) explore.Observed[localPathObs, localPathOut, core.Never] fails localPathDriveErr {
@@ -118,9 +118,9 @@ func Apply(s localPathSession, act localPathAct) explore.Observed[localPathObs, 
 	let out = try applyLocalAct(w, act)
 	let obs = try readLocalObs(w)
 	explore.StepResult[localPathObs, localPathOut, core.Never]{
-		Step: explore.StepObs[localPathObs, localPathOut, core.Never]{
+		explore.StepObs[localPathObs, localPathOut, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[localPathObs]{Value: obs},
+			State:    option.Some[localPathObs]{obs},
 			Outputs:  []localPathOut{out},
 			Error:    option.None,
 			Terminal: false,
@@ -160,7 +160,7 @@ func localPathStep(st localPathState, act localPathAct) (localPathState, localPa
 		if st.FileText != a.Text {
 			steps = steps + 1
 		}
-		(localPathState{HasDir: a.HasDir, FileText: a.Text}, LocalOutOk{Steps: steps})
+		(localPathState{HasDir: a.HasDir, FileText: a.Text}, LocalOutOk{steps})
 	case LocalActDestroy:
 		let mut steps = 0
 		if st.HasDir {
@@ -169,7 +169,7 @@ func localPathStep(st localPathState, act localPathAct) (localPathState, localPa
 		if st.FileText != "" {
 			steps = steps + 1
 		}
-		(localPathState{HasDir: false, FileText: ""}, LocalOutOk{Steps: steps})
+		(localPathState{HasDir: false, FileText: ""}, LocalOutOk{steps})
 	}
 }
 
@@ -185,7 +185,7 @@ func localPathModel() explore.PathModel[localPathState, localPathAct, localPathO
 				Next: next,
 				Obs:  explore.StepObs[localPathObs, localPathOut, core.Never]{
 					Kind:     explore.DisEmit,
-					State:    option.Some[localPathObs]{Value: localPathProject(next)},
+					State:    option.Some[localPathObs]{localPathProject(next)},
 					Outputs:  []localPathOut{out},
 					Error:    option.None,
 					Terminal: false,
@@ -205,7 +205,7 @@ type LocalInfraPaths {
 		let bounds = explore.PathBounds{MaxStates: 64, MaxEdges: 512, MaxPaths: 512, MaxSteps: 2048, MaxWork: 50000, MaxBytes: 4194304}
 		let res = explore.CheckPathsWithSink(
 			localPathModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			bounds,
 			func(start localPathState) explore.PathSession[localPathAct, explore.Observed[localPathObs, localPathOut, core.Never], localPathDriveErr] fails localPathOpenErr {
 				try OpenSession(start)
@@ -234,7 +234,7 @@ func OpenSession(_ memLocalInfraPaths, start localPathState) localPathSession fa
 		fileState: FileRowsOn(disk, disk, "/state/files"),
 		lock:      LockOn(disk, disk, "/state/lock"),
 	}
-	localPathSession{world: sync.NewRef(w)}
+	localPathSession{sync.NewRef(w)}
 }
 
 func tryLocalApply(drv Files) bool {
@@ -288,7 +288,7 @@ law LocalFilesWriteFaultsFailClosed() {
 			return false
 		}
 		let rows = RowsOn[int](disk, faultyWrites, "/state/rows", func(p int) string { "v" }, func(text string) option.Option[int] {
-			if text == "v" { option.Some[int]{Value: 1} } else { option.None }
+			if text == "v" { option.Some[int]{1} } else { option.None }
 		})
 		let mBefore = faultyWrites.MkdirAll.Faults().Len()
 		let wBefore = faultyWrites.WriteFile.Faults().Len()
@@ -302,7 +302,7 @@ law LocalFilesWriteFaultsFailClosed() {
 			return false
 		}
 		sometimes rowOk
-		rows.Get("r0") == (option.Some[infra.Row[int]]{Value: infra.Row[int]{ID: "r0", Status: infra.Live, Props: 1, Seq: 1}})
+		rows.Get("r0") == (option.Some[infra.Row[int]]{infra.Row[int]{ID: "r0", Status: infra.Live, Props: 1, Seq: 1}})
 	})
 	match outcome {
 	case gen.Held:

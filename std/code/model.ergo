@@ -669,33 +669,33 @@ func Program(seed int) prog {
 			owners[id] = strings.Slice(id, 0, last)
 		}
 	}
-	let op = func(id string) []tok { []tok{tword{Text: "op"}, tuse{Symbol: id}} }
-	let field = func(id string) []tok { []tok{tword{Text: "field"}, tuse{Symbol: id}} }
-	let keep = [][]tok{[]tok{tword{Text: "keep"}}}
+	let op = func(id string) []tok { []tok{tword{"op"}, tuse{id}} }
+	let field = func(id string) []tok { []tok{tword{"field"}, tuse{id}} }
+	let keep = [][]tok{[]tok{tword{"keep"}}}
 	let lib = pfile{Path: "dep/lib/lib.ergo", Imports: []string{}, Decls: []pdecl{
 		pdecl{Symbol: "dep/lib.Store", Lines: [][]tok{op("dep/lib.Store.Get"), op("dep/lib.Store.Put")}},
 		pdecl{Symbol: "dep/lib.Helper", Lines: keep},
 	}}
 	let mut types0 = []pdecl{
 		pdecl{Symbol: "gen/p0.Files", Lines: [][]tok{op("gen/p0.Files.Read"), op("gen/p0.Files.Write")}},
-		pdecl{Symbol: "gen/p0.Mem", Lines: [][]tok{field("gen/p0.Mem.Path"), []tok{tword{Text: "provides"}, tuse{Symbol: "gen/p0.Files"}}}},
-		pdecl{Symbol: "gen/p0.Mem.Read", Lines: [][]tok{[]tok{tword{Text: "get"}, tmember{Symbol: "gen/p0.Mem.Path"}}}},
+		pdecl{Symbol: "gen/p0.Mem", Lines: [][]tok{field("gen/p0.Mem.Path"), []tok{tword{"provides"}, tuse{"gen/p0.Files"}}}},
+		pdecl{Symbol: "gen/p0.Mem.Read", Lines: [][]tok{[]tok{tword{"get"}, tmember{"gen/p0.Mem.Path"}}}},
 		pdecl{Symbol: "gen/p0.Mem.Write", Lines: keep},
 		pdecl{Symbol: "gen/p0.Disk", Lines: if sized { [][]tok{field("gen/p0.Disk.Path"), field("gen/p0.Disk.Size")} } else { [][]tok{field("gen/p0.Disk.Path")} }},
 	}
 	if cached {
-		types0 = types0.Append(pdecl{Symbol: "gen/p0.Cache", Lines: [][]tok{[]tok{tword{Text: "provides"}, tqual{Prefix: "lib", Symbol: "dep/lib.Store"}}}})
+		types0 = types0.Append(pdecl{Symbol: "gen/p0.Cache", Lines: [][]tok{[]tok{tword{"provides"}, tqual{Prefix: "lib", Symbol: "dep/lib.Store"}}}})
 		types0 = types0.Append(pdecl{Symbol: "gen/p0.Cache.Get", Lines: keep})
-		types0 = types0.Append(pdecl{Symbol: "gen/p0.Cache.Put", Lines: [][]tok{[]tok{tword{Text: "call"}, tqual{Prefix: "lib", Symbol: "dep/lib.Helper"}}}})
+		types0 = types0.Append(pdecl{Symbol: "gen/p0.Cache.Put", Lines: [][]tok{[]tok{tword{"call"}, tqual{Prefix: "lib", Symbol: "dep/lib.Helper"}}}})
 	}
 	let mut funcs0 = []pdecl{}
 	for k, id in f0 {
 		funcs0 = funcs0.Append(pdecl{Symbol: id, Lines: bodyOf(seed, 100+k*17, f0, k, "p1", f1, []string{"gen/p0.Disk.Path", "gen/p0.Files.Read", "gen/p0.Mem.Write"}, "gen/p0.Disk.Path", names)})
 	}
 	let types1 = []pdecl{
-		pdecl{Symbol: "gen/p1.Fake", Lines: [][]tok{[]tok{tword{Text: "provides"}, tqual{Prefix: pre, Symbol: "gen/p0.Files"}}}},
+		pdecl{Symbol: "gen/p1.Fake", Lines: [][]tok{[]tok{tword{"provides"}, tqual{Prefix: pre, Symbol: "gen/p0.Files"}}}},
 		pdecl{Symbol: "gen/p1.Fake.Read", Lines: keep},
-		pdecl{Symbol: "gen/p1.Fake.Write", Lines: [][]tok{[]tok{tword{Text: "get"}, tmember{Symbol: "gen/p1.Node.Kind"}}}},
+		pdecl{Symbol: "gen/p1.Fake.Write", Lines: [][]tok{[]tok{tword{"get"}, tmember{"gen/p1.Node.Kind"}}}},
 		pdecl{Symbol: "gen/p1.Node", Lines: [][]tok{field("gen/p1.Node.Kind")}},
 	}
 	let mut funcs1 = []pdecl{}
@@ -722,47 +722,47 @@ func bodyOf(seed int, salt int, mine []string, k int, theirs string, other []str
 	let mut lines = [][]tok{}
 	let local = roll(seed, salt, 3) == 0
 	if local {
-		lines = lines.Append([]tok{tword{Text: "let"}, tword{Text: "Tmp"}})
+		lines = lines.Append([]tok{tword{"let"}, tword{"Tmp"}})
 	}
 	for j in 0..mine.Len() {
 		if j != k && roll(seed, salt+1+j, 2) == 0 {
-			let mut line = []tok{tword{Text: "use"}, tuse{Symbol: mine[j]}}
+			let mut line = []tok{tword{"use"}, tuse{mine[j]}}
 			if roll(seed, salt+5+j, 2) == 0 {
-				line = line.Append(tword{Text: "// " + maps.GetOr(names, mine[j], "") + " runs first"})
+				line = line.Append(tword{"// " + maps.GetOr(names, mine[j], "") + " runs first"})
 			}
 			lines = lines.Append(line)
 		}
 	}
 	if other.Len() > 0 {
 		let id = other[roll(seed, salt+9, other.Len())]
-		let mut line = []tok{tword{Text: "call"}, tqual{Prefix: theirs, Symbol: id}}
+		let mut line = []tok{tword{"call"}, tqual{Prefix: theirs, Symbol: id}}
 		if roll(seed, salt+10, 3) == 0 {
-			line = line.Append(tword{Text: "// see \(theirs).\(maps.GetOr(names, id, ""))"})
+			line = line.Append(tword{"// see \(theirs).\(maps.GetOr(names, id, ""))"})
 		}
 		lines = lines.Append(line)
 	}
 	for j, m in members {
 		if roll(seed, salt+11+j, 2) == 0 {
-			lines = lines.Append([]tok{tword{Text: "get"}, tmember{Symbol: m}})
+			lines = lines.Append([]tok{tword{"get"}, tmember{m}})
 		}
 	}
 	if roll(seed, salt+14, 2) == 0 {
-		lines = lines.Append([]tok{tword{Text: "make"}, tkey{Symbol: key}})
+		lines = lines.Append([]tok{tword{"make"}, tkey{key}})
 	}
 	if local {
-		lines = lines.Append([]tok{tword{Text: "use"}, tword{Text: "Tmp"}})
+		lines = lines.Append([]tok{tword{"use"}, tword{"Tmp"}})
 	}
 	if roll(seed, salt+15, 3) == 0 {
-		lines = lines.Append([]tok{tword{Text: "note"}, tword{Text: "Zap"}})
+		lines = lines.Append([]tok{tword{"note"}, tword{"Zap"}})
 	}
 	if roll(seed, salt+16, 3) == 0 {
-		lines = lines.Append([]tok{tword{Text: "// Run, Path and Read are names here"}})
+		lines = lines.Append([]tok{tword{"// Run, Path and Read are names here"}})
 	}
 	if roll(seed, salt+17, 3) == 0 {
-		lines = lines.Append([]tok{tword{Text: "call"}, tqual{Prefix: "lib", Symbol: "dep/lib.Helper"}})
+		lines = lines.Append([]tok{tword{"call"}, tqual{Prefix: "lib", Symbol: "dep/lib.Helper"}})
 	}
 	if lines.Len() == 0 {
-		lines = lines.Append([]tok{tword{Text: "keep"}})
+		lines = lines.Append([]tok{tword{"keep"}})
 	}
 	lines
 }

@@ -51,11 +51,11 @@ func Parse(line string) Command fails BadLine {
 		let n = try count(line, words[1])
 		match words[0] {
 		case "run":
-			Run{Frames: n}
+			Run{n}
 		case "pause":
-			Pause{Panel: n}
+			Pause{n}
 		case _:
-			Resume{Panel: n}
+			Resume{n}
 		}
 	case "policy":
 		if args != 2 {
@@ -241,7 +241,7 @@ law PlayPacesEachFrame(seed int, a int, b int, h int) {
 	let hold = (h%50+50)%50 - 5
 	let c = pace.NewCounting()
 	let lines = []string{"run \(x)", "show", "pause 1", "run \(y)", "drops"}
-	with context { feed.Sensors: synth.Bank{Seed: seed}, io.Stdout: io.NewRecorder(), pace.Pacing: c } {
+	with context { feed.Sensors: synth.Bank{seed}, io.Stdout: io.NewRecorder(), pace.Pacing: c } {
 		Play(slices.Values(lines), hold) catch {
 		case queue.Closed, tasks.Closed:
 			return false

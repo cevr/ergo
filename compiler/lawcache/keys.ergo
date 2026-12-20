@@ -227,11 +227,11 @@ func buildSymlinkProbe() symlinkProbe needs os.TestAmbient {
 	let h = fs.NewTestHost()
 	fs.MkdirAll(h, "real") catch {
 	case fs.Denied, fs.Failed:
-		return realSymlinkProbe{ok: false}
+		return realSymlinkProbe{false}
 	}
 	fs.Symlink(h, "real", "link") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return realSymlinkProbe{ok: false}
+		return realSymlinkProbe{false}
 	}
 	let realPath = filepath.Join([]string{folder, "real"})
 	let linkPath = filepath.Join([]string{folder, "link"})
@@ -239,7 +239,7 @@ func buildSymlinkProbe() symlinkProbe needs os.TestAmbient {
 	let ok2 = NamesInFolder(h, folder, "at "+realPath+"/x.ergo", linkPath)
 	let ok3 = !NamesInFolder(h, folder, "at @/x.ergo", linkPath)
 	let ok4 = !Names(h, "anything", "")
-	realSymlinkProbe{ok: ok1 && ok2 && ok3 && ok4}
+	realSymlinkProbe{ok1 && ok2 && ok3 && ok4}
 }
 
 let onSymlinkProbe = context needs os.TestAmbient {

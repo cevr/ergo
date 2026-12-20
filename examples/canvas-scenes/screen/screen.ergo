@@ -23,7 +23,7 @@ let SliderWidth = 200.0
 // Screen is the page for p.
 func Screen(f mut ui.Frame[app.Signal], p app.Program) {
 	if app.Running(p.Scene) {
-		ui.Animate(f, func(at duration) app.Signal { app.Framed{At: float64(int64(at)) / 1000000.0} })
+		ui.Animate(f, func(at duration) app.Signal { app.Framed{float64(int64(at)) / 1000000.0} })
 	}
 	ui.Column(f, ui.Plain()) {
 		ui.Semantic(f, named(ui.Group, "Scenes"), option.None, ui.Plain()) {
@@ -45,7 +45,7 @@ func ballsView(f mut ui.Frame[app.Signal], b scene.Balls) {
 	ui.Area(f, "Canvas", ui.Plain(), func(e ui.PointerEvent) option.Option[app.Signal] {
 		match e.Phase {
 		case ui.Down:
-			option.Some[app.Signal]{Value: app.On{Signal: scene.Pressed{X: e.X, Y: e.Y}}}
+			option.Some[app.Signal]{app.On{scene.Pressed{X: e.X, Y: e.Y}}}
 		case ui.Moved, ui.Drag, ui.Up, ui.Wheel, ui.PointerEnter, ui.PointerLeave:
 			option.None
 		}
@@ -70,9 +70,9 @@ func flowView(f mut ui.Frame[app.Signal], fl flow.Field) {
 	ui.Area(f, "Canvas", ui.Plain(), func(e ui.PointerEvent) option.Option[app.Signal] {
 		match e.Phase {
 		case ui.Down:
-			option.Some[app.Signal]{Value: app.On{Signal: scene.Pressed{X: e.X, Y: e.Y}}}
+			option.Some[app.Signal]{app.On{scene.Pressed{X: e.X, Y: e.Y}}}
 		case ui.Moved, ui.Drag:
-			option.Some[app.Signal]{Value: app.On{Signal: scene.Moved{X: e.X, Y: e.Y}}}
+			option.Some[app.Signal]{app.On{scene.Moved{X: e.X, Y: e.Y}}}
 		case ui.Up, ui.Wheel, ui.PointerEnter, ui.PointerLeave:
 			option.None
 		}
@@ -86,8 +86,8 @@ func flowView(f mut ui.Frame[app.Signal], fl flow.Field) {
 		button(f, "Reset", scene.Cleared)
 		ui.Text(f, "\(fl.Particles.Len()) particles")
 	}
-	slider(f, "Turbulence", fl.Strength, flow.StrengthMin, flow.StrengthMax, func(v float64) scene.Signal { scene.SetStrength{Value: v} })
-	slider(f, "Noise scale", fl.Scale, flow.ScaleMin, flow.ScaleMax, func(v float64) scene.Signal { scene.SetScale{Value: v} })
+	slider(f, "Turbulence", fl.Strength, flow.StrengthMin, flow.StrengthMax, func(v float64) scene.Signal { scene.SetStrength{v} })
+	slider(f, "Noise scale", fl.Scale, flow.ScaleMin, flow.ScaleMax, func(v float64) scene.Signal { scene.SetScale{v} })
 }
 
 // slider is a labelled track that shows its value: an Area named label,
@@ -98,7 +98,7 @@ func slider(f mut ui.Frame[app.Signal], label string, value float64, lo float64,
 	ui.Area(f, label, ui.Plain(), func(e ui.PointerEvent) option.Option[app.Signal] {
 		match e.Phase {
 		case ui.Down:
-			option.Some[app.Signal]{Value: app.On{Signal: set(lo + (hi-lo)*e.X/SliderWidth)}}
+			option.Some[app.Signal]{app.On{set(lo + (hi-lo)*e.X/SliderWidth)}}
 		case ui.Moved, ui.Drag, ui.Up, ui.Wheel, ui.PointerEnter, ui.PointerLeave:
 			option.None
 		}
@@ -203,7 +203,7 @@ func trail(points []flow.Point) ui.Path {
 	for i in 1..points.Len() {
 		segs = segs.Append(ui.LineTo{X: points[i].X, Y: points[i].Y})
 	}
-	ui.Path{Segs: segs}
+	ui.Path{segs}
 }
 
 // kappa places a cubic's control points on a quarter circle.
@@ -212,7 +212,7 @@ let kappa = 0.5522847498307936
 // Circle is the path of a circle of radius r at (x, y): four cubics.
 func Circle(x float64, y float64, r float64) ui.Path {
 	let k = kappa * r
-	ui.Path{Segs: []ui.Seg{
+	ui.Path{[]ui.Seg{
 		ui.MoveTo{X: x + r, Y: y},
 		ui.CubicTo{C1X: x + r, C1Y: y + k, C2X: x + k, C2Y: y + r, X: x, Y: y + r},
 		ui.CubicTo{C1X: x - k, C1Y: y + r, C2X: x - r, C2Y: y + k, X: x - r, Y: y},
@@ -246,13 +246,13 @@ func hsla(h float64, s float64, l float64, a float64) ui.Color {
 }
 
 func button(f mut ui.Frame[app.Signal], label string, sig scene.Signal) {
-	ui.Semantic(f, named(ui.Button, label), option.Some[app.Signal]{Value: app.On{Signal: sig}}, ui.Plain()) {
+	ui.Semantic(f, named(ui.Button, label), option.Some[app.Signal]{app.On{sig}}, ui.Plain()) {
 		ui.Text(f, label)
 	}
 }
 
 func heading(f mut ui.Frame[app.Signal], text string) {
-	ui.Semantic(f, ui.Access{..named(ui.Heading, text), Level: option.Some[int]{Value: 1}}, option.None, ui.Plain()) {
+	ui.Semantic(f, ui.Access{..named(ui.Heading, text), Level: option.Some[int]{1}}, option.None, ui.Plain()) {
 		ui.Text(f, text)
 	}
 }

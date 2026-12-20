@@ -6,7 +6,7 @@ import github.com/cevr/ergo/modules/git/pack
 func parseInt64Decimal(s string) int64 fails CorruptSignature {
 	let bs = s.Bytes()
 	if bs.Len() == 0 {
-		return CorruptSignature{Reason: "empty epoch timestamp"}
+		return CorruptSignature{"empty epoch timestamp"}
 	}
 	let mut start = 0
 	let mut neg = false
@@ -15,13 +15,13 @@ func parseInt64Decimal(s string) int64 fails CorruptSignature {
 		start = 1
 	}
 	if start >= bs.Len() {
-		return CorruptSignature{Reason: "missing digits in epoch timestamp"}
+		return CorruptSignature{"missing digits in epoch timestamp"}
 	}
 	let mut acc = int64(0)
 	for i in start..bs.Len() {
 		let b = bs[i]
 		if b < byte('0') || b > byte('9') {
-			return CorruptSignature{Reason: "non-digit in epoch timestamp"}
+			return CorruptSignature{"non-digit in epoch timestamp"}
 		}
 		acc = acc*int64(10) + int64(b-byte('0'))
 	}
@@ -52,7 +52,7 @@ func ParseSignature(raw string) Signature fails CorruptSignature {
 	let mut gt = -1
 	for i in 0..bs.Len() {
 		if bs[i] == byte('\n') || bs[i] == byte(0) {
-			return CorruptSignature{Reason: "invalid control byte in signature"}
+			return CorruptSignature{"invalid control byte in signature"}
 		}
 		if bs[i] == byte('<') {
 			lt = i
@@ -61,19 +61,19 @@ func ParseSignature(raw string) Signature fails CorruptSignature {
 		}
 	}
 	if lt <= 0 || gt <= lt || bs[lt-1] != byte(' ') {
-		return CorruptSignature{Reason: "malformed name/email in signature"}
+		return CorruptSignature{"malformed name/email in signature"}
 	}
 	let name = raw[:lt-1]
 	let email = raw[lt+1 : gt]
 	let tail = strings.TrimSpace(raw[gt+1:])
 	let parts = strings.Fields(tail)
 	if parts.Len() != 2 {
-		return CorruptSignature{Reason: "expected epoch and timezone after email"}
+		return CorruptSignature{"expected epoch and timezone after email"}
 	}
 	let epoch = try parseInt64Decimal(parts[0])
 	let tz = parts[1]
 	if !isValidTimezone(tz) {
-		return CorruptSignature{Reason: "invalid timezone offset: " + tz}
+		return CorruptSignature{"invalid timezone offset: " + tz}
 	}
 	Signature{
 		Name:   name,
@@ -119,7 +119,7 @@ func splitHeadersAndMessage(raw string) ([]Header, string) {
 // headers, encoding, and message body.
 func ParseCommit(format oid.Format, raw []byte) Commit fails CorruptCommit | CorruptSignature {
 	if raw.Len() == 0 {
-		return CorruptCommit{Reason: "empty commit object"}
+		return CorruptCommit{"empty commit object"}
 	}
 	let (headers, msg) = splitHeadersAndMessage(raw.Text())
 	let mut hasTree = false
@@ -134,17 +134,17 @@ func ParseCommit(format oid.Format, raw []byte) Commit fails CorruptCommit | Cor
 	for h in headers {
 		if h.Key == "tree" {
 			if hasTree {
-				return CorruptCommit{Reason: "duplicate tree header"}
+				return CorruptCommit{"duplicate tree header"}
 			}
 			treeOid = oid.ParseHex(format, h.Value) catch {
 			case oid.BadHex, oid.WrongLength:
-				return CorruptCommit{Reason: "invalid tree OID in commit"}
+				return CorruptCommit{"invalid tree OID in commit"}
 			}
 			hasTree = true
 		} else if h.Key == "parent" {
 			let p = oid.ParseHex(format, h.Value) catch {
 			case oid.BadHex, oid.WrongLength:
-				return CorruptCommit{Reason: "invalid parent OID in commit"}
+				return CorruptCommit{"invalid parent OID in commit"}
 			}
 			parents = parents.Append(p)
 		} else if h.Key == "author" {
@@ -158,13 +158,13 @@ func ParseCommit(format oid.Format, raw []byte) Commit fails CorruptCommit | Cor
 		}
 	}
 	if !hasTree {
-		return CorruptCommit{Reason: "missing tree header in commit"}
+		return CorruptCommit{"missing tree header in commit"}
 	}
 	if !hasAuthor {
-		return CorruptCommit{Reason: "missing author header in commit"}
+		return CorruptCommit{"missing author header in commit"}
 	}
 	if !hasCommitter {
-		return CorruptCommit{Reason: "missing committer header in commit"}
+		return CorruptCommit{"missing committer header in commit"}
 	}
 	Commit{
 		Tree:      treeOid,
@@ -180,7 +180,7 @@ func ParseCommit(format oid.Format, raw []byte) Commit fails CorruptCommit | Cor
 // ParseTag parses a raw Git annotated tag object payload of the given OID format.
 func ParseTag(format oid.Format, raw []byte) Tag fails CorruptTag | CorruptSignature {
 	if raw.Len() == 0 {
-		return CorruptTag{Reason: "empty tag object"}
+		return CorruptTag{"empty tag object"}
 	}
 	let (headers, msg) = splitHeadersAndMessage(raw.Text())
 	let mut hasObj = false
@@ -195,34 +195,34 @@ func ParseTag(format oid.Format, raw []byte) Tag fails CorruptTag | CorruptSigna
 		if h.Key == "object" {
 			target = oid.ParseHex(format, h.Value) catch {
 			case oid.BadHex, oid.WrongLength:
-				return CorruptTag{Reason: "invalid object OID in tag"}
+				return CorruptTag{"invalid object OID in tag"}
 			}
 			hasObj = true
 		} else if h.Key == "type" {
 			targetKind = oid.ParseKind(h.Value) catch {
 			case oid.EmptyKind, oid.BadHeader:
-				return CorruptTag{Reason: "invalid target type in tag"}
+				return CorruptTag{"invalid target type in tag"}
 			}
 			hasType = true
 		} else if h.Key == "tag" {
 			if h.Value == "" {
-				return CorruptTag{Reason: "empty tag name"}
+				return CorruptTag{"empty tag name"}
 			}
 			tagName = h.Value
 			hasName = true
 		} else if h.Key == "tagger" {
 			let sig = try ParseSignature(h.Value)
-			tagger = option.Some[Signature]{Value: sig}
+			tagger = option.Some[Signature]{sig}
 		}
 	}
 	if !hasObj {
-		return CorruptTag{Reason: "missing object header in tag"}
+		return CorruptTag{"missing object header in tag"}
 	}
 	if !hasType {
-		return CorruptTag{Reason: "missing type header in tag"}
+		return CorruptTag{"missing type header in tag"}
 	}
 	if !hasName {
-		return CorruptTag{Reason: "missing tag name header in tag"}
+		return CorruptTag{"missing tag name header in tag"}
 	}
 	Tag{
 		Target:     target,
@@ -236,19 +236,19 @@ func ParseTag(format oid.Format, raw []byte) Tag fails CorruptTag | CorruptSigna
 func readStoreObject(id oid.OID, maxBytes int) pack.Object fails MissingObject | StoreError needs pack.ObjectStore {
 	pack.ObjectStore.Read(id, maxBytes) catch {
 	case pack.Missing as e:
-		return MissingObject{OID: e.OID}
+		return MissingObject{e.OID}
 	case pack.Corrupt as e:
-		return StoreError{Detail: e.Why}
+		return StoreError{e.Why}
 	case pack.MismatchedPair as e:
-		return StoreError{Detail: "mismatched pack pair: " + e.PackPath}
+		return StoreError{"mismatched pack pair: " + e.PackPath}
 	case pack.Collision as e:
-		return StoreError{Detail: "sha1 collision: " + e.Digest}
+		return StoreError{"sha1 collision: " + e.Digest}
 	case pack.LimitExceeded:
-		return StoreError{Detail: "object exceeds byte limit"}
+		return StoreError{"object exceeds byte limit"}
 	case pack.DepthExceeded:
-		return StoreError{Detail: "delta chain depth exceeded"}
+		return StoreError{"delta chain depth exceeded"}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Op + ": " + e.Detail}
+		return StoreError{e.Op + ": " + e.Detail}
 	}
 }
 
@@ -264,7 +264,7 @@ func PeelToCommit(format oid.Format, start oid.OID, maxDepth int, maxBytes int) 
 			return (cur, c)
 		case oid.Tag:
 			if step >= maxDepth {
-				return DepthExceeded{MaxDepth: maxDepth}
+				return DepthExceeded{maxDepth}
 			}
 			let t = try ParseTag(format, obj.Data)
 			cur = t.Target
@@ -272,7 +272,7 @@ func PeelToCommit(format oid.Format, start oid.OID, maxDepth int, maxBytes int) 
 			return WrongKind{Expected: "commit", Got: oid.KindName(obj.Kind)}
 		}
 	}
-	return DepthExceeded{MaxDepth: maxDepth}
+	return DepthExceeded{maxDepth}
 }
 
 // PeelToTree peels annotated tags and/or a commit starting at start until
@@ -287,13 +287,13 @@ func PeelToTree(format oid.Format, start oid.OID, maxDepth int, maxBytes int) (o
 			return (cur, entries)
 		case oid.Commit:
 			if step >= maxDepth {
-				return DepthExceeded{MaxDepth: maxDepth}
+				return DepthExceeded{maxDepth}
 			}
 			let c = try ParseCommit(format, obj.Data)
 			cur = c.Tree
 		case oid.Tag:
 			if step >= maxDepth {
-				return DepthExceeded{MaxDepth: maxDepth}
+				return DepthExceeded{maxDepth}
 			}
 			let t = try ParseTag(format, obj.Data)
 			cur = t.Target
@@ -301,5 +301,5 @@ func PeelToTree(format oid.Format, start oid.OID, maxDepth int, maxBytes int) (o
 			return WrongKind{Expected: "tree", Got: "blob"}
 		}
 	}
-	return DepthExceeded{MaxDepth: maxDepth}
+	return DepthExceeded{maxDepth}
 }

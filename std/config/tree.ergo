@@ -135,12 +135,12 @@ func putNode(w treeWriter, v node) {
 	w.state.Update(func(st buildState) buildState {
 		let n = st.frames.Len()
 		if n == 0 {
-			return buildState{frames: st.frames, root: option.Some[node]{Value: v}}
+			return buildState{frames: st.frames, root: option.Some[node]{v}}
 		}
 		let mut frames = st.frames
 		match frames[n-1] {
 		case listBuild as l:
-			frames[n-1] = listBuild{elems: l.elems.Append(v)}
+			frames[n-1] = listBuild{l.elems.Append(v)}
 		case objectBuild as o:
 			match o.key {
 			case option.Some as k:
@@ -161,14 +161,14 @@ func pushFrame(w treeWriter, f buildFrame) {
 func numNode(w treeWriter, text string) node {
 	let n = json.ParseNum(text) catch {
 	case json.Malformed:
-		return scalar{Value: json.Str{Value: text}, From: w.from}
+		return scalar{Value: json.Str{text}, From: w.from}
 	}
 	scalar{Value: n, From: w.from}
 }
 
 func Null(w treeWriter)                { putNode(w, scalar{Value: json.Null, From: w.from}) }
 func Number(w treeWriter, text string) { putNode(w, numNode(w, text)) }
-func Bool(w treeWriter, b bool)        { putNode(w, scalar{Value: json.Boolean{Value: b}, From: w.from}) }
+func Bool(w treeWriter, b bool)        { putNode(w, scalar{Value: json.Boolean{b}, From: w.from}) }
 func Int(w treeWriter, n int64)        { putNode(w, scalar{Value: json.IntNumber(n), From: w.from}) }
 
 func Uint(w treeWriter, n uint64) {
@@ -180,9 +180,9 @@ func Uint(w treeWriter, n uint64) {
 }
 
 func Float(w treeWriter, f float64)      { putNode(w, numNode(w, floatText(f))) }
-func String(w treeWriter, s string)      { putNode(w, scalar{Value: json.Str{Value: s}, From: w.from}) }
-func StringBytes(w treeWriter, b []byte) { putNode(w, scalar{Value: json.Str{Value: utf8.String(b)}, From: w.from}) }
-func BeginList(w treeWriter, n int)      { pushFrame(w, listBuild{elems: []node{}}) }
+func String(w treeWriter, s string)      { putNode(w, scalar{Value: json.Str{s}, From: w.from}) }
+func StringBytes(w treeWriter, b []byte) { putNode(w, scalar{Value: json.Str{utf8.String(b)}, From: w.from}) }
+func BeginList(w treeWriter, n int)      { pushFrame(w, listBuild{[]node{}}) }
 
 func EndList(w treeWriter) {
 	let done = sync.Modify(w.state, func(st buildState) (option.Option[node], buildState) {
@@ -192,7 +192,7 @@ func EndList(w treeWriter) {
 		}
 		match st.frames[n-1] {
 		case listBuild as l:
-			(option.Some[node]{Value: items{Elems: l.elems, From: w.from}}, buildState{frames: st.frames[:n-1], root: st.root})
+			(option.Some[node]{items{Elems: l.elems, From: w.from}}, buildState{frames: st.frames[:n-1], root: st.root})
 		case objectBuild:
 			(option.None, st)
 		}
@@ -215,7 +215,7 @@ func Tag(w treeWriter, name string) {
 		let mut frames = st.frames
 		match frames[n-1] {
 		case objectBuild as o:
-			frames[n-1] = objectBuild{members: o.members.Append(member{Key: "_tag", Value: scalar{Value: json.Str{Value: name}, From: w.from}}), key: o.key}
+			frames[n-1] = objectBuild{members: o.members.Append(member{Key: "_tag", Value: scalar{Value: json.Str{name}, From: w.from}}), key: o.key}
 		case listBuild:
 		}
 		buildState{frames: frames, root: st.root}
@@ -231,7 +231,7 @@ func Key(w treeWriter, k string) {
 		let mut frames = st.frames
 		match frames[n-1] {
 		case objectBuild as o:
-			frames[n-1] = objectBuild{members: o.members, key: option.Some[string]{Value: k}}
+			frames[n-1] = objectBuild{members: o.members, key: option.Some[string]{k}}
 		case listBuild:
 		}
 		buildState{frames: frames, root: st.root}
@@ -246,7 +246,7 @@ func EndObject(w treeWriter) {
 		}
 		match st.frames[n-1] {
 		case objectBuild as o:
-			(option.Some[node]{Value: branch{Members: o.members, From: w.from}}, buildState{frames: st.frames[:n-1], root: st.root})
+			(option.Some[node]{branch{Members: o.members, From: w.from}}, buildState{frames: st.frames[:n-1], root: st.root})
 		case listBuild:
 			(option.None, st)
 		}
@@ -276,10 +276,10 @@ func floatText(f float64) string {
 // fromFlags is the tree of the given flags: each flag's name is its key
 // (ConfigFlagKey), and its texts are its value.
 func fromFlags(given []flag.Given) node {
-	let mut t = empty(FromFlag{Name: ""})
+	let mut t = empty(FromFlag{""})
 	for g in given {
 		let key = flagKey(g.Name)
-		t = put(t, strings.Split(key, "."), texts{Items: g.Texts, From: FromFlag{Name: g.Name}})
+		t = put(t, strings.Split(key, "."), texts{Items: g.Texts, From: FromFlag{g.Name}})
 	}
 	t
 }
@@ -287,11 +287,11 @@ func fromFlags(given []flag.Given) node {
 // fromEnv is the tree of the variables that start with prefix and "_":
 // each name's rest is its key (ConfigEnvKey).
 func fromEnv(vars []Variable, prefix string) node {
-	let mut t = empty(FromEnv{Name: ""})
+	let mut t = empty(FromEnv{""})
 	for v in vars {
 		let rest = strings.TrimPrefix(v.Name, prefix+"_")
 		if rest != "" {
-			t = put(t, strings.Split(envKey(rest), "."), texts{Items: []string{v.Text}, From: FromEnv{Name: v.Name}})
+			t = put(t, strings.Split(envKey(rest), "."), texts{Items: []string{v.Text}, From: FromEnv{v.Name}})
 		}
 	}
 	t

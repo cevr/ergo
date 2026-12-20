@@ -72,7 +72,7 @@ func fakeClient(driver adapter.DriverKind, model string, login string, nowMs int
 		PathOverride:     option.None,
 		ExtraHeaders:     []http.Field{},
 		EnvVars:          []direct.EnvEntry{},
-		ChatGPTAccountID: if driver == adapter.CodexDirect { option.Some[string]{Value: "org_fake"} } else { option.None },
+		ChatGPTAccountID: if driver == adapter.CodexDirect { option.Some[string]{"org_fake"} } else { option.None },
 		NowMs:            nowMs,
 	}
 	let handler = if driver == adapter.CodexDirect { fakeCodex } else { fakeAnthropic }
@@ -92,7 +92,7 @@ func fakeAccount(driver adapter.DriverKind, login string, models []string, nowMs
 	}
 	pool.AccountEntry{
 		Config: pool.AccountConfig{ID: session.AccountID(login), Provider: name, Model: models[0], Label: login, Priority: 1, Healthy: true, PaceWithheld: false, SupportedScopes: []string{}},
-		Limits: option.Some[pool.LimitsModel]{Value: pool.LimitsModel{
+		Limits: option.Some[pool.LimitsModel]{pool.LimitsModel{
 			Primary5h:    pool.WinReported{UsedPpm: int64(100000), ResetAtMs: nowMs + int64(3600000)},
 			Weekly7d:     pool.WinReported{UsedPpm: int64(50000), ResetAtMs: nowMs + int64(86400000)},
 			ModelWindows: wins,

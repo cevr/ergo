@@ -14,48 +14,48 @@ let SchemaVersion = 4
 func execTx(stmt string, args []sql.Value) fails board.StoreFailed needs sql.Tx {
 	let _ = sql.Tx.Exec(stmt, args) catch {
 	case sql.Unique as e:
-		return board.StoreFailed{Reason: "unique constraint: \(e.Constraint)"}
+		return board.StoreFailed{"unique constraint: \(e.Constraint)"}
 	case sql.Serialization as e:
-		return board.StoreFailed{Reason: "serialization: \(e.Message)"}
+		return board.StoreFailed{"serialization: \(e.Message)"}
 	case sql.Deadlock as e:
-		return board.StoreFailed{Reason: "deadlock: \(e.Message)"}
+		return board.StoreFailed{"deadlock: \(e.Message)"}
 	case sql.Timeout as e:
-		return board.StoreFailed{Reason: "timeout: \(e.Message)"}
+		return board.StoreFailed{"timeout: \(e.Message)"}
 	case sql.Closed as e:
-		return board.StoreFailed{Reason: "closed: \(e.Message)"}
+		return board.StoreFailed{"closed: \(e.Message)"}
 	case sql.Other as e:
-		return board.StoreFailed{Reason: "sql error (\(e.Code)): \(e.Message)"}
+		return board.StoreFailed{"sql error (\(e.Code)): \(e.Message)"}
 	}
 }
 
 func queryTx(stmt string, args []sql.Value) []sql.Row fails board.StoreFailed needs sql.Tx {
 	sql.Tx.Query(stmt, args) catch {
 	case sql.Unique as e:
-		return board.StoreFailed{Reason: "unique constraint: \(e.Constraint)"}
+		return board.StoreFailed{"unique constraint: \(e.Constraint)"}
 	case sql.Serialization as e:
-		return board.StoreFailed{Reason: "serialization: \(e.Message)"}
+		return board.StoreFailed{"serialization: \(e.Message)"}
 	case sql.Deadlock as e:
-		return board.StoreFailed{Reason: "deadlock: \(e.Message)"}
+		return board.StoreFailed{"deadlock: \(e.Message)"}
 	case sql.Timeout as e:
-		return board.StoreFailed{Reason: "timeout: \(e.Message)"}
+		return board.StoreFailed{"timeout: \(e.Message)"}
 	case sql.Closed as e:
-		return board.StoreFailed{Reason: "closed: \(e.Message)"}
+		return board.StoreFailed{"closed: \(e.Message)"}
 	case sql.Other as e:
-		return board.StoreFailed{Reason: "sql error (\(e.Code)): \(e.Message)"}
+		return board.StoreFailed{"sql error (\(e.Code)): \(e.Message)"}
 	}
 }
 
 func rowText(r sql.Row, i int) string fails board.StoreFailed {
 	sql.TextAt(r, i) catch {
 	case sql.Mismatch as m:
-		return board.StoreFailed{Reason: "column \(m.Column): want \(m.Want)"}
+		return board.StoreFailed{"column \(m.Column): want \(m.Want)"}
 	}
 }
 
 func rowInt(r sql.Row, i int) int fails board.StoreFailed {
 	let v = sql.IntAt(r, i) catch {
 	case sql.Mismatch as m:
-		return board.StoreFailed{Reason: "column \(m.Column): want \(m.Want)"}
+		return board.StoreFailed{"column \(m.Column): want \(m.Want)"}
 	}
 	int(v)
 }
@@ -88,7 +88,7 @@ func createTablesTx() fails board.StoreFailed needs sql.Tx {
 func seedInitialStateTx(init board.State) fails board.StoreFailed needs sql.Tx {
 	try execTx(
 		"INSERT INTO counters(id, next_board_num, next_message_num, next_grant_num) VALUES (1, ?, ?, ?)",
-		[]sql.Value{sql.Int{N: int64(init.NextBoardNum)}, sql.Int{N: int64(init.NextMessageNum)}, sql.Int{N: int64(init.NextGrantNum)}},
+		[]sql.Value{sql.Int{int64(init.NextBoardNum)}, sql.Int{int64(init.NextMessageNum)}, sql.Int{int64(init.NextGrantNum)}},
 	)
 	for name in slices.Sorted(maps.Keys(init.Boards)) {
 		match init.Boards.Get(name) {
@@ -97,12 +97,12 @@ func seedInitialStateTx(init board.State) fails board.StoreFailed needs sql.Tx {
 			try execTx(
 				"INSERT INTO boards(name, id, created_at, created_by, archived, head) VALUES (?, ?, ?, ?, ?, ?)",
 				[]sql.Value{
-					sql.Text{S: b.Name},
-					sql.Text{S: b.ID},
-					sql.Int{N: int64(b.CreatedAt)},
-					sql.Text{S: b.CreatedBy},
-					sql.Int{N: if b.Archived { 1 } else { 0 }},
-					sql.Int{N: int64(b.Head)},
+					sql.Text{b.Name},
+					sql.Text{b.ID},
+					sql.Int{int64(b.CreatedAt)},
+					sql.Text{b.CreatedBy},
+					sql.Int{if b.Archived { 1 } else { 0 }},
+					sql.Int{int64(b.Head)},
 				},
 			)
 		case option.None:
@@ -114,7 +114,7 @@ func seedInitialStateTx(init board.State) fails board.StoreFailed needs sql.Tx {
 		case option.Some[board.Principal] as pr:
 			try execTx(
 				"INSERT INTO principals(id, data_json) VALUES (?, ?)",
-				[]sql.Value{sql.Text{S: id}, sql.Text{S: json.Encode(prinCodec, pr.Value)}},
+				[]sql.Value{sql.Text{id}, sql.Text{json.Encode(prinCodec, pr.Value)}},
 			)
 		case option.None:
 		}
@@ -126,7 +126,7 @@ func seedInitialStateTx(init board.State) fails board.StoreFailed needs sql.Tx {
 			for i, g in gs.Value {
 				try execTx(
 					"INSERT INTO grants(board, id, ord, data_json) VALUES (?, ?, ?, ?)",
-					[]sql.Value{sql.Text{S: bName}, sql.Text{S: g.ID}, sql.Int{N: int64(i + 1)}, sql.Text{S: json.Encode(grantCodec, g)}},
+					[]sql.Value{sql.Text{bName}, sql.Text{g.ID}, sql.Int{int64(i + 1)}, sql.Text{json.Encode(grantCodec, g)}},
 				)
 			}
 		case option.None:
@@ -137,10 +137,10 @@ func seedInitialStateTx(init board.State) fails board.StoreFailed needs sql.Tx {
 func checkSchemaVersion(raw string) fails board.StoreFailed {
 	let v = strconv.Atoi(raw) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return board.StoreFailed{Reason: "malformed schema_version: \(raw)"}
+		return board.StoreFailed{"malformed schema_version: \(raw)"}
 	}
 	if v != SchemaVersion {
-		return board.StoreFailed{Reason: "unsupported schema_version: \(v), want \(SchemaVersion)"}
+		return board.StoreFailed{"unsupported schema_version: \(v), want \(SchemaVersion)"}
 	}
 }
 
@@ -153,7 +153,7 @@ func ensureSchemaTx(admins []board.Principal, now board.Timestamp) fails board.S
 		return
 	}
 	try createTablesTx()
-	try execTx("INSERT INTO schema_meta(key, value) VALUES ('schema_version', ?)", []sql.Value{sql.Text{S: strconv.Itoa(SchemaVersion)}})
+	try execTx("INSERT INTO schema_meta(key, value) VALUES ('schema_version', ?)", []sql.Value{sql.Text{strconv.Itoa(SchemaVersion)}})
 	let init = board.InitialState(admins, now)
 	try seedInitialStateTx(init)
 }

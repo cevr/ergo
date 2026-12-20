@@ -64,11 +64,11 @@ func signalOf(n int, words []string) search.Signal fails testing.BadLine {
 		if arg == "" {
 			return testing.BadLine{Line: n, Why: "key takes the text it types"}
 		}
-		search.Key{Text: arg}
+		search.Key{arg}
 	case "clear":
 		search.Clear
 	case "pin":
-		search.Pin{Hit: try testing.LineInt(n, arg)}
+		search.Pin{try testing.LineInt(n, arg)}
 	case "back":
 		search.Back
 	case "open":

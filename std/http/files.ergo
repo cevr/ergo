@@ -61,8 +61,8 @@ law FilesAsksBeneath(steps []int, prefixed bool) {
 	}
 	let path = if prefixed { "/static/" + rest } else { "/" + rest }
 	let method = if steps.Len()%2 == 0 { "GET" } else { "HEAD" }
-	let root = filesProbe{paths: sync.NewRef[[]string]([]string{})}
-	let response = Files(root, "/static/", Request{Method: method, Path: path, RawPath: path, Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}})
+	let root = filesProbe{sync.NewRef[[]string]([]string{})}
+	let response = Files(root, "/static/", Request{Method: method, Path: path, RawPath: path, Query: []Field{}, Header: []Field{}, Body: Buffered{""}})
 	let asked = root.paths.Get()
 	if asked.Len() > 1 || (dotdot || !prefixed) && asked.Len() != 0 {
 		return false
@@ -87,13 +87,13 @@ law FilesAnswersByTheRule(steps []int, prefixed bool, verb int) {
 	let root = filesTable
 	let method = filesVerb(verb)
 	let path = if prefixed { "/files/" + filesJoined(steps) } else { "/f/" + filesJoined(steps) }
-	let req = Request{Method: method, Path: path, RawPath: path, Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}
+	let req = Request{Method: method, Path: path, RawPath: path, Query: []Field{}, Header: []Field{}, Body: Buffered{""}}
 	if Files(root, "/files/", req) != filesExpected(method, path) {
 		return false
 	}
 	for name in filesTableNames {
 		let one = "/files/" + name
-		let r = Request{Method: method, Path: one, RawPath: one, Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}
+		let r = Request{Method: method, Path: one, RawPath: one, Query: []Field{}, Header: []Field{}, Body: Buffered{""}}
 		if Files(root, "/files/", r) != filesExpected(method, one) {
 			return false
 		}
@@ -108,30 +108,30 @@ type filesTable {} implements fs.Root
 func Name(_ filesTable) string { "table" }
 
 func ReadFile(_ filesTable, path string) string fails fs.NotFound | fs.Denied | fs.Escapes | fs.Failed {
-	if filesTableEscapes(path) { return fs.Escapes{Path: path} }
+	if filesTableEscapes(path) { return fs.Escapes{path} }
 	if path == "a.txt" { return "alpha" }
 	if path == "PAGE.HTML" { return "<p>page</p>" }
 	if path == "empty.txt" { return "" }
 	if path == "style.CSS" { return "body{}" }
 	if path == "data" { return "raw" }
 	if path == "sub/b.TxT" { return "beta" }
-	if path == "denied" { return fs.Denied{Path: path} }
-	if path == "escapes" { return fs.Escapes{Path: path} }
+	if path == "denied" { return fs.Denied{path} }
+	if path == "escapes" { return fs.Escapes{path} }
 	if path == "dir" { return fs.Failed{Path: path, Reason: "is a directory"} }
-	fs.NotFound{Path: path}
+	fs.NotFound{path}
 }
 
 func ReadDir(_ filesTable, path string) []string fails fs.NotFound | fs.Escapes {
-	if filesTableEscapes(path) { return fs.Escapes{Path: path} }
-	fs.NotFound{Path: path}
+	if filesTableEscapes(path) { return fs.Escapes{path} }
+	fs.NotFound{path}
 }
 func Stat(_ filesTable, path string) fs.Info fails fs.NotFound | fs.Escapes {
-	if filesTableEscapes(path) { return fs.Escapes{Path: path} }
-	fs.NotFound{Path: path}
+	if filesTableEscapes(path) { return fs.Escapes{path} }
+	fs.NotFound{path}
 }
 func Lstat(_ filesTable, path string) fs.Info fails fs.NotFound | fs.Escapes {
-	if filesTableEscapes(path) { return fs.Escapes{Path: path} }
-	fs.NotFound{Path: path}
+	if filesTableEscapes(path) { return fs.Escapes{path} }
+	fs.NotFound{path}
 }
 
 func filesTableEscapes(path string) bool {
@@ -196,22 +196,22 @@ func Name(_ filesProbe) string { "probe" }
 
 func ReadFile(p filesProbe, path string) string fails fs.Escapes {
 	noteFilePath(p, path)
-	fs.Escapes{Path: path}
+	fs.Escapes{path}
 }
 
 func ReadDir(p filesProbe, path string) []string fails fs.Escapes {
 	noteFilePath(p, path)
-	fs.Escapes{Path: path}
+	fs.Escapes{path}
 }
 
 func Stat(p filesProbe, path string) fs.Info fails fs.Escapes {
 	noteFilePath(p, path)
-	fs.Escapes{Path: path}
+	fs.Escapes{path}
 }
 
 func Lstat(p filesProbe, path string) fs.Info fails fs.Escapes {
 	noteFilePath(p, path)
-	fs.Escapes{Path: path}
+	fs.Escapes{path}
 }
 
 // fileSegment is the request path element that step picks: names, links,
@@ -249,7 +249,7 @@ func fileName(prefix string, path string) lexical {
 		}
 		name = if name == "" { e } else { name + "/" + e }
 	}
-	if name == "" { unserved } else { named{Path: name} }
+	if name == "" { unserved } else { named{name} }
 }
 
 // ContentType is the media type of a file by the extension of name,

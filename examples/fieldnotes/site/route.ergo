@@ -35,16 +35,16 @@ func Href(_ Map, r Route) ui.URL {
 func Parse(_ Map, u ui.URL) option.Option[Route] {
 	let s = ui.Segments(u)
 	if s.Len() == 0 {
-		return option.Some[Route]{Value: Index}
+		return option.Some[Route]{Index}
 	}
 	if s.Len() == 1 && s[0] == "feed.xml" {
-		return option.Some[Route]{Value: Feed}
+		return option.Some[Route]{Feed}
 	}
 	if s.Len() == 1 && s[0] == "entries" {
-		return option.Some[Route]{Value: Entry{Slug: ""}}
+		return option.Some[Route]{Entry{""}}
 	}
 	if s.Len() == 2 && s[0] == "entries" {
-		return option.Some[Route]{Value: Entry{Slug: s[1]}}
+		return option.Some[Route]{Entry{s[1]}}
 	}
 	option.None
 }

@@ -335,3 +335,14 @@ func TopDecls(p Parsed) []dense.ID[Node] {
 	}
 	out
 }
+
+func DirectiveForms(m int, dirs []string, decl string) []Parsed {
+	let lead = if m/64%2 == 1 { "let Z = 1\n\n" } else { "" }
+	let below = strings.Join(dirs, "\n") + (if dirs.Len() > 0 { "\n" } else { "" }) + decl
+	[]Parsed{Parse(lead + "// Prose.\n" + (if m/128%2 == 1 { "//\n" } else { "" }) + below), Parse(lead + "/// Prose.\n" + below)}
+}
+
+func LastDecl(p Parsed) dense.ID[Node] {
+	let ds = TopDecls(p)
+	ds[ds.Len()-1]
+}

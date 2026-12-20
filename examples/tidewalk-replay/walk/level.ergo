@@ -46,7 +46,7 @@ func Blocked(p Pos) bool {
 	return ground[p.Y][p.X] == '#'
 }
 
-law BlockedIsRejected(w Walk, m Move) { !Blocked(target(w.At, m)) || rejected(Step(Playing{W: w}, m)) }
+law BlockedIsRejected(w Walk, m Move) { !Blocked(target(w.At, m)) || rejected(Step(Playing{w}, m)) }
 
 func rejected(d machines.Decision[Game, core.Never]) bool {
 	return Word(d) == "reject"

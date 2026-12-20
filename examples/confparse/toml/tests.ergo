@@ -6,18 +6,18 @@ let sample = "# a service\nname = \"edge\"  # its name\ntags = ['a', \"b\\tc\", 
 test ReadsEachForm {
 	let d = try Parse(sample)
 	assert d.Root.Entries.Len() == 2
-	assert d.Root.Entries[0].Key == "name" && Same(d.Root.Entries[0].Value, Str{S: "edge"})
+	assert d.Root.Entries[0].Key == "name" && Same(d.Root.Entries[0].Value, Str{"edge"})
 	assert d.Root.Entries[1].At == Pos{Line: 3, Column: 8}
-	assert Same(d.Root.Entries[1].Value, Arr{Items: []Item{
-		Item{Value: Str{S: "a"}, At: Pos{Line: 0, Column: 0}},
-		Item{Value: Str{S: "b\tc"}, At: Pos{Line: 0, Column: 0}},
-		Item{Value: Arr{Items: []Item{Item{Value: Int{N: 1}, At: Pos{Line: 0, Column: 0}}, Item{Value: Int{N: -2000}, At: Pos{Line: 0, Column: 0}}}}, At: Pos{Line: 0, Column: 0}},
-		Item{Value: Bool{B: true}, At: Pos{Line: 0, Column: 0}},
+	assert Same(d.Root.Entries[1].Value, Arr{[]Item{
+		Item{Value: Str{"a"}, At: Pos{Line: 0, Column: 0}},
+		Item{Value: Str{"b\tc"}, At: Pos{Line: 0, Column: 0}},
+		Item{Value: Arr{[]Item{Item{Value: Int{1}, At: Pos{Line: 0, Column: 0}}, Item{Value: Int{-2000}, At: Pos{Line: 0, Column: 0}}}}, At: Pos{Line: 0, Column: 0}},
+		Item{Value: Bool{true}, At: Pos{Line: 0, Column: 0}},
 	}})
 	assert d.Tables.Len() == 3
 	assert d.Tables[0].Name == "listen" && !d.Tables[0].Many && d.Tables[0].At == Pos{Line: 5, Column: 1}
 	assert Named(d, "upstream").Len() == 2
-	assert Same(Named(d, "upstream")[1].Entries[0].Value, Str{S: "y"})
+	assert Same(Named(d, "upstream")[1].Entries[0].Value, Str{"y"})
 }
 
 // where is the position and the text of the failure of Parse of text,

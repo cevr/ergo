@@ -71,13 +71,13 @@ func setOf(items []int, questions []int) Set {
 func signalOf(n int) Signal {
 	let k = pick(n, 10)
 	if k < 6 {
-		return Choose{Choice: pick(n/10, 4) + 1}
+		return Choose{pick(n/10, 4) + 1}
 	}
 	if k < 8 {
 		return Back
 	}
 	if k < 9 {
-		return Pick{Item: pick(n/10, 3) + 1}
+		return Pick{pick(n/10, 3) + 1}
 	}
 	Restart
 }
@@ -144,7 +144,7 @@ type Picker machine[Quiz, Signal] {
 	law BackUndoes(items []int, questions []int, steps []int, c int) {
 		let set = setOf(items, questions)
 		let q = walk(set, steps)
-		let d = Tried(q, Choose{Choice: pick(c, 4) + 1})
+		let d = Tried(q, Choose{pick(c, 4) + 1})
 		match d {
 		case machines.Enter[Quiz] as e:
 			Key(machines.Next(e.Next, Tried(e.Next, Back))) == Key(q)
@@ -204,7 +204,7 @@ type Picker machine[Quiz, Signal] {
 			return false
 		}
 		for c in 1..5 {
-			match Tried(q, Choose{Choice: c}) {
+			match Tried(q, Choose{c}) {
 			case machines.Enter[Quiz] as e:
 				if LeftOf(e.Next).Len() == 0 {
 					return false
@@ -229,7 +229,7 @@ type Picker machine[Quiz, Signal] {
 		let set = setOf(items, questions)
 		let q = walk(set, steps)
 		let n = pick(i, 3) + 1
-		match Tried(q, Pick{Item: n}) {
+		match Tried(q, Pick{n}) {
 		case machines.Done[Picked] as d:
 			d.Output.Name == LeftOf(q)[n-1].Name && strings.Join(d.Output.Answers, ",") == strings.Join(Labels(set, AnswersOf(q)), ",") && d.Output.Answers.Len() == AnswersOf(q).Len()
 		case machines.Enter[Quiz]:

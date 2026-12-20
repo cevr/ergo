@@ -65,7 +65,7 @@ func releaseRecordPackage(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 	let mut reach = res.Len() > 0
 	for dep in d.K.Deps {
 		match prog.Releases.Res.Get(dep.Path) {
-		case option.Some{Value: m}:
+		case option.Some{m}:
 			reach = reach || m.Len() > 0
 		case option.None:
 		}
@@ -88,13 +88,13 @@ func releasePoints(t releaseTable, pkg uint32) option.Option[diag.ReleasePoints]
 	if r.Owned.Len() == 0 {
 		return option.None
 	}
-	option.Some{Value: r}
+	option.Some{r}
 }
 
 // releaseOwns is whether r says the frame owns the binding declared at row.
 func releaseOwns(r diag.ReleasePoints, row int) bool {
 	match r.Owned.Get(row) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		b
 	case option.None:
 		false
@@ -111,7 +111,7 @@ func releaseOpen(prog mut Program, fb mut FnBuilder, node dense.ID[syntax.Node])
 	let mut slots = []uint32{}
 	if first {
 		match releasePoints(prog.Releases, fb.PkgIdx) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			for key, slot in fb.LocalByDef {
 				if slot < fb.ParamCount {
 					let row = strconv.Atoi(key) catch {
@@ -173,7 +173,7 @@ func releaseBranch(prog mut Program, fb mut FnBuilder, node dense.ID[syntax.Node
 // flow says the frame owns it.
 func releaseOwnLet(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, nm dense.ID[syntax.Node], slot uint32) {
 	match releasePoints(prog.Releases, fb.PkgIdx) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		if !releaseOwns(r, dense.Index(bind.PNodeOf(ctx.K.Ps, int(fb.File), nm))) {
 			return
 		}
@@ -193,7 +193,7 @@ func releaseOwnLet(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, n
 // statements say theirs).
 func releaseDisown(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, st dense.ID[syntax.Node]) {
 	let r = match releasePoints(prog.Releases, fb.PkgIdx) {
-	case option.Some{Value: x}:
+	case option.Some{x}:
 		x
 	case option.None:
 		return
@@ -213,9 +213,9 @@ func releaseDisown(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, s
 		}
 		if kd == syntax.KIdent {
 			match r.Hands.Get(dense.Index(bind.PNodeOf(ctx.K.Ps, int(fb.File), x))) {
-			case option.Some{Value: decl}:
+			case option.Some{decl}:
 				match fb.LocalByDef.Get("\(decl)") {
-				case option.Some{Value: slot}:
+				case option.Some{slot}:
 					slots = slots.Append(slot)
 				case option.None:
 				}
@@ -307,9 +307,9 @@ func releaseQueueElem(prog Program, t uint32) option.Option[uint32] {
 		return option.None
 	}
 	match prog.Types.InstArgs.Get(t) {
-	case option.Some{Value: args}:
+	case option.Some{args}:
 		if args.Len() == 1 {
-			return option.Some{Value: args[0]}
+			return option.Some{args[0]}
 		}
 	case option.None:
 	}
@@ -326,7 +326,7 @@ func releaseHolds(prog Program, t uint32, depth int) bool {
 		return true
 	}
 	match releaseQueueElem(prog, t) {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		return releaseHolds(prog, e, depth+1)
 	case option.None:
 	}
@@ -352,14 +352,14 @@ func releaseValue(prog mut Program, vm mut VM, v Val, t uint32, file uint32, nod
 		return
 	}
 	match releaseCloseOf(*prog, t) {
-	case option.Some{Value: fnIdx}:
+	case option.Some{fnIdx}:
 		RetainVal(&prog.Arena, v)
 		releaseCall(prog, vm, fnIdx, v, file, node)
 	case option.None:
 	}
 	if (v.Tag == TagQueue || v.Tag == TagQueueOpen) && int(v.Aux) < vm.Queues.Len() {
 		match releaseQueueElem(*prog, t) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			if releaseHolds(*prog, e, 0) {
 				let mut q = vm.Queues[int(v.Aux)]
 				let left = q.Buf
@@ -403,7 +403,7 @@ func releaseCall(prog mut Program, vm mut VM, fnIdx uint32, v Val, file uint32, 
 	let savedRet = vm.RetVal
 	vm.Ctl = CtlNone
 	let targs = match prog.Types.InstArgs.Get(v.Type) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		a
 	case option.None:
 		[]uint32{}

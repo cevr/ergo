@@ -52,7 +52,7 @@ func ParseFault(name string) Fault fails UnknownFault {
 			return f
 		}
 	}
-	UnknownFault{Name: name}
+	UnknownFault{name}
 }
 
 // NamesRoundTrip: each fault's name parses as the fault.

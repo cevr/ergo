@@ -45,7 +45,7 @@ func Step(s State, sig Signal) machines.Decision[State, Event] {
 	case (Quiet as q, Breach as b):
 		let sent = recent(q.Sent, b.At, q.Policy.Window)
 		if sent.Len() >= q.Policy.Limit {
-			machines.Emit[State, Event]{Next: Quiet{..q, Sent: sent, Muted: q.Muted + 1}, Output: Muted{At: b.At}}
+			machines.Emit[State, Event]{Next: Quiet{..q, Sent: sent, Muted: q.Muted + 1}, Output: Muted{b.At}}
 		} else {
 			machines.Emit[State, Event]{Next: Firing{Policy: q.Policy, Since: b.At, Sent: sent.Append(b.At), Muted: q.Muted}, Output: Alerted{At: b.At, Value: b.Value}}
 		}
@@ -180,7 +180,7 @@ func signals(seed int, count int) []Signal {
 		x = (x*1103515245 + 12345) % 2147483648
 		at += int64((x / 65536) % 20001)
 		if (x/8)%3 == 0 {
-			out = out.Append(Calm{At: at})
+			out = out.Append(Calm{at})
 		} else {
 			out = out.Append(Breach{At: at, Value: float64(i)})
 		}

@@ -25,7 +25,7 @@ func ParsePackedRefs(format oid.Format, content string) []Ref fails CorruptRef {
 			out[out.Len()-1] = Ref{
 				Name:   last.Name,
 				Target: last.Target,
-				Peeled: option.Some[oid.OID]{Value: peeledOID},
+				Peeled: option.Some[oid.OID]{peeledOID},
 			}
 			continue
 		}
@@ -44,7 +44,7 @@ func ParsePackedRefs(format oid.Format, content string) []Ref fails CorruptRef {
 		}
 		out = out.Append(Ref{
 			Name:   namePart,
-			Target: Direct{OID: id},
+			Target: Direct{id},
 			Peeled: option.None,
 		})
 	}

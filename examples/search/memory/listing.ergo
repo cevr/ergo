@@ -48,7 +48,7 @@ func All(_ Listing) []search.Entry {
 
 func Find(s Listing, query string) []search.Entry fails search.IndexDown {
 	if strings.TrimSpace(query).Len() > 12 {
-		return search.IndexDown{Query: query}
+		return search.IndexDown{query}
 	}
 	let mut hits = []search.Entry{}
 	for it in All(s) {
@@ -96,7 +96,7 @@ func typed(gaps []int) script.Script {
 		if i > 0 {
 			at = at + gap(g)
 		}
-		trace = trace.Append(machines.Timed[search.Signal]{At: millis(at), Signal: search.Key{Text: strings.Slice(word, i, i+1)}})
+		trace = trace.Append(machines.Timed[search.Signal]{At: millis(at), Signal: search.Key{strings.Slice(word, i, i+1)}})
 	}
 	script.Script{Trace: trace, End: millis(at + 1000)}
 }

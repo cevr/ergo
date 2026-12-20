@@ -80,15 +80,15 @@ func fillLog(store board.Store, from int, n int) bool {
 func asAlice(r boardapi.Request) http.Request { withHeaders(mcpRequestOf(r), []http.Field{loginHeader("alice@example.com")}) }
 
 func readReq() boardapi.Request {
-	boardapi.ReadRequest{board.ReadInput{Board: option.None, Channel: option.Some[string]{Value: "dev"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.Some[int]{Value: 5}}}
+	boardapi.ReadRequest{board.ReadInput{Board: option.None, Channel: option.Some[string]{"dev"}, ID: option.None, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.Some[int]{5}}}
 }
 
 func readThreadReq() boardapi.Request {
-	boardapi.ReadRequest{board.ReadInput{Board: option.None, Channel: option.None, ID: option.Some[string]{Value: "msg_1"}, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}}
+	boardapi.ReadRequest{board.ReadInput{Board: option.None, Channel: option.None, ID: option.Some[string]{"msg_1"}, By: option.None, Mentions: option.None, Label: []string{}, Text: option.None, After: option.None, Limit: option.None}}
 }
 
 func searchReq(q string) boardapi.Request {
-	boardapi.SearchRequest{board.SearchInput{Board: option.None, Query: q, Channel: option.None, Limit: option.Some[int]{Value: 3}}}
+	boardapi.SearchRequest{board.SearchInput{Board: option.None, Query: q, Channel: option.None, Limit: option.Some[int]{3}}}
 }
 
 // fitsSteps reports whether req answers within limit steps (no 429).

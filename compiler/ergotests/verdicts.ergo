@@ -107,7 +107,7 @@ func isPreludePath(p string) bool {
 func appendGot(b mut VerdictBook, key string, status VerdictStatus) {
 	let mut sts = []VerdictStatus{}
 	match b.got.Get(key) {
-	case option.Some{Value: have}:
+	case option.Some{have}:
 		sts = have
 	case option.None:
 	}
@@ -166,7 +166,7 @@ func CreditPreludeUnqualified(b mut VerdictBook, pkg string, title string, statu
 		return false
 	}
 	match b.unqualified.Get(title) {
-	case option.Some{Value: decl}:
+	case option.Some{decl}:
 		appendGot(b, decl+" "+title, status)
 		true
 	case option.None:
@@ -177,7 +177,7 @@ func CreditPreludeUnqualified(b mut VerdictBook, pkg string, title string, statu
 // gotOf is key's verdicts in b, empty when no result gave one.
 func gotOf(b VerdictBook, key string) []VerdictStatus {
 	match b.got.Get(key) {
-	case option.Some{Value: st}:
+	case option.Some{st}:
 		st
 	case option.None:
 		[]VerdictStatus{}

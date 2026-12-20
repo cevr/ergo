@@ -136,7 +136,7 @@ law TrackIsTheClipSpring(b int, from int, to int) {
 	let x0 = float64(pick(from, 1001) - 500)
 	let x1 = float64(pick(to, 1001) - 500)
 	let k = Retarget(Still(s, x0), 0ns, x1)
-	let c = Clip{From: x0, To: x1, Curve: Sprung{Spring: s}, Over: 200ms, Delay: 0ns, Repeat: false}
+	let c = Clip{From: x0, To: x1, Curve: Sprung{s}, Over: 200ms, Delay: 0ns, Repeat: false}
 	let mut ok = true
 	for i in 0..20 {
 		let at = duration(int64(i) * 10000000)

@@ -142,7 +142,7 @@ func contextOperandOf(pb mut Pb, fb mut Fb, arg dense.ID[syntax.Node]) option.Op
 		case option.None:
 			return option.None
 		}
-		return option.Some{Value: contextOperand{v: try lowerExpr(pb, fb, arg, try typeIn(pb, fb.pkg, t.Value, fb.subst)), p: p}}
+		return option.Some{contextOperand{v: try lowerExpr(pb, fb, arg, try typeIn(pb, fb.pkg, t.Value, fb.subst)), p: p}}
 	case option.None:
 	}
 	let p0 = try parsedOf(pb, fb)
@@ -215,7 +215,7 @@ func contextOperandOf(pb mut Pb, fb mut Fb, arg dense.ID[syntax.Node]) option.Op
 	}
 	let v = newLocal(fb, rt)
 	emit(fb, mir.Ins{..ins(mir.OCall, v, try funcRef(pb, fat, fi, []int{}), -1, -1), Xs: xs})
-	option.Some{Value: contextOperand{v: v, p: p}}
+	option.Some{contextOperand{v: v, p: p}}
 }
 
 // contextTypeOf is the package and name of the named type t of package
@@ -224,7 +224,7 @@ func contextTypeOf(pb mut Pb, at int, t dense.ID[store.TKey]) option.Option[(int
 	let d = try typedAt(pb, at)
 	let k = store.KindOfType(d.S, t)
 	if k == store.KNamed {
-		return option.Some{Value: (at, store.TypeNameText(d.S, store.ArgOf(d.S, t)))}
+		return option.Some{(at, store.TypeNameText(d.S, store.ArgOf(d.S, t)))}
 	}
 	if k == store.KInstance || k == store.KForeign {
 		let (path, n, targs) = instanceOf(pb, at, d, t)
@@ -235,7 +235,7 @@ func contextTypeOf(pb mut Pb, at int, t dense.ID[store.TKey]) option.Option[(int
 		case Refused:
 			return option.None
 		}
-		return option.Some{Value: (tat, n)}
+		return option.Some{(tat, n)}
 	}
 	option.None
 }
@@ -267,7 +267,7 @@ func contextProtocolIn(pb mut Pb, at int, name string) option.Option[contextProt
 	if key < 0 || txt < 0 {
 		return option.None
 	}
-	option.Some{Value: contextProtocol{at: at, key: key, text: txt}}
+	option.Some{contextProtocol{at: at, key: key, text: txt}}
 }
 
 // contextCall is the protocol function fi of package at called on v: a
@@ -331,7 +331,7 @@ func withContextValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], arg dense.I
 			label(fb, end)
 		}
 	}
-	option.Some{Value: r}
+	option.Some{r}
 }
 
 // contextWithEnd restores the chain a with saved when block is its block:

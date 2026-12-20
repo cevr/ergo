@@ -31,7 +31,7 @@ func Step(m Mode, s Signal) machines.Decision[Mode, core.Never] {
 	case (Booting, Started as st):
 		machines.Stay[Mode]{Next: Ready{Engine: st.Engine, Computed: 0, Last: option.None}}
 	case (Booting, Refused as r):
-		machines.Enter[Mode]{Next: Failed{Why: r.Why}}
+		machines.Enter[Mode]{Next: Failed{r.Why}}
 	case (Booting, Stop), (Ready, Stop):
 		machines.Enter[Mode]{Next: Off}
 	case (Ready as r, Compute):
@@ -48,13 +48,13 @@ func Step(m Mode, s Signal) machines.Decision[Mode, core.Never] {
 func hold(m Mode) option.Option[machines.Work[Signal, Engines]] {
 	match m {
 	case Booting:
-		option.Some{machines.Work[Signal, Engines]{Start: func(send entry func(s Signal)) needs Engines {
+		option.Some{machines.Work[Signal, Engines]{func(send entry func(s Signal)) needs Engines {
 			let lease = Engines.Boot() catch {
 			case BootFailed as b:
-				send(Refused{Why: b.Why})
+				send(Refused{b.Why})
 				return
 			}
-			send(Started{Engine: lease.Engine})
+			send(Started{lease.Engine})
 			let until = queue.New[int](0)
 			let _ = until.Pop() catch {
 			case queue.Closed:
@@ -88,7 +88,7 @@ type Panel machine[Mode, Signal] {
 	// OnlyBootingTakesAnEngine: a Started out of turn changes nothing: an
 	// engine is taken only while booting, and it starts with no computes.
 	law OnlyBootingTakesAnEngine(m Mode, e Engine) {
-		let n = machines.Next(m, Step(m, Started{Engine: e}))
+		let n = machines.Next(m, Step(m, Started{e}))
 		match m {
 		case Booting:
 			n == Ready{Engine: e, Computed: 0, Last: option.None}

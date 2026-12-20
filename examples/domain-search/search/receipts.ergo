@@ -39,7 +39,7 @@ law ASessionIsBounded(capacity int where 1 <= capacity && capacity <= 6) {
 	let mut m = Sim{..opened, S: Search{..opened.S, Cache: cache.New[string, []domains.Listing](Freshness(), capacity)}}
 	let mut full = m
 	for i in 0..n {
-		m = Settle(Feed(m, Typed{Text: "q\(i)"}))
+		m = Settle(Feed(m, Typed{"q\(i)"}))
 		if i == capacity-1 {
 			full = m
 		}
@@ -52,8 +52,8 @@ law ASessionIsBounded(capacity int where 1 <= capacity && capacity <= 6) {
 // n * ceil(log2 n) comparisons. The index then lists the available
 // listings by price, then the taken.
 law ChoosingAnOrderMakesOneRequestAndOneSort(label int, up bool) {
-	let acme = Settle(Feed(page(), Typed{Text: pick([]string{"acme", "beta", "foldkit", "q0", "zz-top"}, label)}))
-	let chosen = Feed(acme, Ordered{Order: if up { route.PriceAscending } else { route.PriceDescending }})
+	let acme = Settle(Feed(page(), Typed{pick([]string{"acme", "beta", "foldkit", "q0", "zz-top"}, label)}))
+	let chosen = Feed(acme, Ordered{if up { route.PriceAscending } else { route.PriceDescending }})
 	let done = Settle(chosen)
 	let n = domains.Catalog.Len()
 	if acme.S.Comparisons != 0 || chosen.Fetches.Len() != 3 || !fetched(chosen, 2, LabelOf(acme.S.Phase), 0, n) || chosen.S.Comparisons != 0 {

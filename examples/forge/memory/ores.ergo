@@ -19,7 +19,7 @@ func NewOres(values Map[string, int]) Ores {
 			taken[name] = worth
 		}
 	}
-	Ores{values: taken}
+	Ores{taken}
 }
 
 // Standard is the ores of the standard table that the machine takes.
@@ -32,6 +32,6 @@ func Value(c Ores, ore string) int fails forge.Slag {
 	case option.Some[int] as v:
 		v.Value
 	case option.None:
-		forge.Slag{Name: ore}
+		forge.Slag{ore}
 	}
 }

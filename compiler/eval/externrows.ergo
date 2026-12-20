@@ -44,7 +44,7 @@ func externrowsOf(lp load.Program, passed Map[string, ExternBody]) Map[string, E
 // declaration's extern clause), none for an extern c.
 func externrowsTarget(p syntax.Parsed, ext dense.Opt[syntax.Node]) option.Option[string] {
 	match dense.Unpack(ext) {
-	case option.Some{Value: ex}:
+	case option.Some{ex}:
 		let spec = syntax.ExternSpecOf(p.Tree, ex)
 		if spec.C {
 			return option.None

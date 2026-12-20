@@ -89,7 +89,7 @@ func StartOnPool(c DirectClient, start PoolStart, state PoolStateSnapshot, nowMs
 		case refusal.AnswerHeld:
 			"held"
 		}
-		return (state, PoolStartNotRun{Reason: reason})
+		return (state, PoolStartNotRun{reason})
 	}
 	let adm = AdmitPinnedSessionTurn(PinnedAdmissionSpec{
 		ThreadID:         handle.ThreadID(start.Session),
@@ -108,12 +108,12 @@ func StartOnPool(c DirectClient, start PoolStart, state PoolStateSnapshot, nowMs
 		Orchestrator:     start.Orchestrator,
 	}) catch {
 	case TurnHeldByPoolError as h:
-		return (state, PoolStartNotRun{Reason: "held by the pool until \(h.RetryAtMs)"})
+		return (state, PoolStartNotRun{"held by the pool until \(h.RetryAtMs)"})
 	case AntigravityDirectGatedError, NotDirectDriverError, ProxyOrSpoofRefusedError, AccountRotationRefusedError, MissingCredentialError, CapabilityUnsupportedError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
-		return (state, PoolStartNotRun{Reason: "not admitted"})
+		return (state, PoolStartNotRun{"not admitted"})
 	}
 	let inFlight = PoolStateSnapshot{Registry: state.Registry, Ledger: adm.Ledger, Desk: state.Desk}
-	let req = llm.Request{System: "", Messages: []llm.Message{llm.User{Text: start.Prompt}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+	let req = llm.Request{System: "", Messages: []llm.Message{llm.User{start.Prompt}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
 	let turn = Generate(c, req) catch {
 	case llm.Failure as f:
 		let settled = SettlePoolOnFailure(inFlight, PoolFailureSettle{
@@ -126,7 +126,7 @@ func StartOnPool(c DirectClient, start PoolStart, state PoolStateSnapshot, nowMs
 			RateLimit:    c.lastRate.Get(),
 			NowMs:        nowMs,
 		})
-		return (settled, PoolStartNotRun{Reason: failureText(f)})
+		return (settled, PoolStartNotRun{failureText(f)})
 	}
 	let settled = SettlePoolOnSuccess(inFlight, PoolSuccessSettle{
 		AccountID: adm.AccountID,
@@ -144,7 +144,7 @@ law StartRunsOnTheModelItNames() {
 	let desk = refusal.NewDesk()
 	let calls = sync.NewRef(0)
 	let mk = func(model string) DirectClient fails DirectProviderError | http.InvalidClient {
-		try makeInMemLawClient(adapter.AnthropicDirect, model, "L1", BearerAuth{Token: config.NewRedacted("sk-ant-oat-law")}, func(req http.Request) http.Response needs http.Streaming {
+		try makeInMemLawClient(adapter.AnthropicDirect, model, "L1", BearerAuth{config.NewRedacted("sk-ant-oat-law")}, func(req http.Request) http.Response needs http.Streaming {
 			calls.Update(func(n int) int { n + 1 })
 			lawMockResponseForAnthropic(req)
 		})

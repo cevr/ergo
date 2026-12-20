@@ -149,7 +149,7 @@ func OnWorker(s HostState, f worker.Frame) (HostState, []Act) {
 		}
 		let why = if n.Cutting != "" { n.Cutting } else { "the worker cut it" }
 		let kept = keep(n, f.Cell)
-		done(kept, CellEnd{Cell: f.Cell, Ok: false, Value: json.Null, Kind: "cut", Message: "the cell was cut: " + why, Output: n.Output, Bindings: []string{}, Cut: option.Some[kernel.CutReport]{Value: TallyCut(kept, f.Cell, why)}})
+		done(kept, CellEnd{Cell: f.Cell, Ok: false, Value: json.Null, Kind: "cut", Message: "the cell was cut: " + why, Output: n.Output, Bindings: []string{}, Cut: option.Some[kernel.CutReport]{TallyCut(kept, f.Cell, why)}})
 	case worker.Ended as e:
 		if !mine {
 			return (n, []Act{})
@@ -204,11 +204,11 @@ func OnAnswer(s HostState, call string, a kernel.CallAnswer) (HostState, []Act) 
 		}
 		let (n, acts) = match a {
 		case kernel.Answered as v:
-			(HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallAnswered})}, []Act{SendFrame{Frame: worker.ResultFrame{Call: call, Ok: true, Value: v.Value, Error: "", Handle: ""}}})
+			(HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallAnswered})}, []Act{SendFrame{worker.ResultFrame{Call: call, Ok: true, Value: v.Value, Error: "", Handle: ""}}})
 		case kernel.Failed as f:
-			(HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallAnswered})}, []Act{SendFrame{Frame: worker.ResultFrame{Call: call, Ok: false, Value: json.Null, Error: f.Message, Handle: ""}}})
+			(HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallAnswered})}, []Act{SendFrame{worker.ResultFrame{Call: call, Ok: false, Value: json.Null, Error: f.Message, Handle: ""}}})
 		case kernel.Held as h:
-			(HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallHeld{Handle: h.Handle}})}, []Act{SendFrame{Frame: worker.ResultFrame{Call: call, Ok: false, Value: json.Null, Error: StillRunningText(c.Tool, h.Handle), Handle: h.Handle}}})
+			(HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallHeld{h.Handle}})}, []Act{SendFrame{worker.ResultFrame{Call: call, Ok: false, Value: json.Null, Error: StillRunningText(c.Tool, h.Handle), Handle: h.Handle}}})
 		}
 		(HostState{..n, Unsettled: n.Unsettled + acts.Len()}, acts)
 	}
@@ -227,7 +227,7 @@ func OnCut(s HostState, cell string, why string) (HostState, []Act) {
 	if s.Killed != "" || cell == "" || cell != s.Cell || s.Cutting != "" {
 		return (s, []Act{})
 	}
-	(HostState{..s, Cutting: why}, []Act{SendFrame{Frame: worker.CutFrame{Cell: cell, Reason: why}}})
+	(HostState{..s, Cutting: why}, []Act{SendFrame{worker.CutFrame{Cell: cell, Reason: why}}})
 }
 
 // KeptHandle is the handle a call of cell that a cut kept goes on as.
@@ -241,7 +241,7 @@ func keep(s HostState, cell string) HostState {
 		match s.Calls.Get(id) {
 		case option.Some[HostCall] as c:
 			if c.Value.Cell == cell && isPending(c.Value.State) {
-				calls = calls.Put(id, HostCall{..c.Value, State: CallKept{Handle: KeptHandle(cell, id)}})
+				calls = calls.Put(id, HostCall{..c.Value, State: CallKept{KeptHandle(cell, id)}})
 			}
 		case option.None:
 		}
@@ -386,11 +386,11 @@ func isPending(c CallState) bool {
 }
 
 func kill(s HostState, why string) (HostState, []Act) {
-	(HostState{..s, Killed: why}, []Act{KillWorker{Reason: why}})
+	(HostState{..s, Killed: why}, []Act{KillWorker{why}})
 }
 
 func done(s HostState, end CellEnd) (HostState, []Act) {
-	(HostState{..s, Cell: "", Cutting: "", Output: []string{}}, []Act{CellDone{End: end}})
+	(HostState{..s, Cell: "", Cutting: "", Output: []string{}}, []Act{CellDone{end}})
 }
 
 func textOf(v json.Value) string {
@@ -467,12 +467,12 @@ func Restart(s HostState) (HostState, worker.HostFrame) {
 	}
 	let mut frames = []worker.HostFrame{OpenOf(s.Session)}
 	if s.Stored.Len() > 0 {
-		frames = frames.Append(worker.RestoreFrame{Bindings: s.Stored})
+		frames = frames.Append(worker.RestoreFrame{s.Stored})
 	}
 	for l in log {
 		frames = frames.Append(l.Frame)
 	}
-	(HostState{..NewHostState(), Session: s.Session, Log: log, Stored: s.Stored, Bound: s.Bound, Named: s.Named - s.Base - deadCalls}, worker.ReplayFrame{Frames: frames})
+	(HostState{..NewHostState(), Session: s.Session, Log: log, Stored: s.Stored, Bound: s.Bound, Named: s.Named - s.Base - deadCalls}, worker.ReplayFrame{frames})
 }
 
 // Unbegun is whether s's worker died with a cell open that had not begun:
@@ -537,9 +537,9 @@ func drawnEvent(p int) worker.Event {
 	case 1:
 		worker.Output{Text: "o" + strconv.Itoa(p), Omitted: 0}
 	case 2:
-		worker.Settled{ID: "k1"}
+		worker.Settled{"k1"}
 	case 3:
-		worker.Yielded{Open: []string{"k1"}}
+		worker.Yielded{[]string{"k1"}}
 	case _:
 		worker.Ended{Ok: true, Value: json.IntNumber(int64(p)), Values: []json.Value{}, Bindings: []string{}, Lost: []string{}, Attached: []string{}}
 	}

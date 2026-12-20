@@ -63,7 +63,7 @@ func embedLetInitializer(k Pkg, file int, x dense.ID[syntax.Node]) bool {
 			continue
 		}
 		match dense.Unpack(vs.Value) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			if v == x {
 				return true
 			}

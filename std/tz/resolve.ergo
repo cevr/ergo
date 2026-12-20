@@ -36,7 +36,7 @@ func Resolve(z Zone, dt civil.DateTime) Resolved {
 	let (u, ns) = wallSeconds(dt)
 	let (found, first, last) = showings(z, u)
 	if found == 1 {
-		return Unique{At: time.Unix(first, ns)}
+		return Unique{time.Unix(first, ns)}
 	}
 	if found > 1 {
 		return Overlap{Earlier: time.Unix(first, ns), Later: time.Unix(last, ns)}

@@ -52,9 +52,9 @@ func Step(w Window, e Signal) machines.Decision[Window, Note] {
 		case machines.Emit[edit.State, edit.Output] as x:
 			match x.Output {
 			case edit.Write as t:
-				machines.Stay[Window]{Next: Window{..w, Ed: x.Next, Writing: option.Some{Value: t.Text}, Saves: w.Saves + 1}}
+				machines.Stay[Window]{Next: Window{..w, Ed: x.Next, Writing: option.Some{t.Text}, Saves: w.Saves + 1}}
 			case edit.Copied as c:
-				machines.Stay[Window]{Next: Window{..w, Ed: x.Next, Clipping: option.Some{Value: Put{Text: c.Text}}, Clips: w.Clips + 1}}
+				machines.Stay[Window]{Next: Window{..w, Ed: x.Next, Clipping: option.Some{Put{c.Text}}, Clips: w.Clips + 1}}
 			}
 		case machines.Ignore, machines.Tell[edit.State, edit.Output]:
 			machines.Ignore
@@ -66,9 +66,9 @@ func Step(w Window, e Signal) machines.Decision[Window, Note] {
 	case WriteFailed as x:
 		machines.Emit[Window, Note]{Next: Window{..w, Writing: option.None}, Output: CannotSave{Name: w.Name, Reason: x.Reason}}
 	case AskPaste:
-		machines.Stay[Window]{Next: Window{..w, Clipping: option.Some{Value: Take}, Clips: w.Clips + 1}}
+		machines.Stay[Window]{Next: Window{..w, Clipping: option.Some{Take}, Clips: w.Clips + 1}}
 	case Clipped as c:
-		machines.Stay[Window]{Next: Window{..w, Ed: edit.After(w.Ed, edit.Type{Text: c.Text}), Clipping: option.None}}
+		machines.Stay[Window]{Next: Window{..w, Ed: edit.After(w.Ed, edit.Type{c.Text}), Clipping: option.None}}
 	case ClipWritten:
 		machines.Stay[Window]{Next: Window{..w, Clipping: option.None}}
 	}
@@ -107,31 +107,31 @@ type App machine[Window, Signal] {
 	// WroteIsSaved: an edit, a save and its end leave the document saved,
 	// with no write in flight.
 	law WroteIsSaved(o Opening, typed string) {
-		let w = After(After(After(Begin(o), Do{Signal: edit.Type{Text: typed + "x"}}), Do{Signal: edit.Save}), Wrote{Bytes: 0})
+		let w = After(After(After(Begin(o), Do{edit.Type{typed + "x"}}), Do{edit.Save}), Wrote{0})
 		!edit.DocOf(w.Ed).Dirty && w.Writing == option.None
 	},
 
 	// FailedSaveKeepsEdits: a save that fails leaves the edits unsaved,
 	// with no write in flight.
 	law FailedSaveKeepsEdits(o Opening, typed string, reason string) {
-		let w = After(After(After(Begin(o), Do{Signal: edit.Type{Text: typed + "x"}}), Do{Signal: edit.Save}), WriteFailed{Reason: reason})
+		let w = After(After(After(Begin(o), Do{edit.Type{typed + "x"}}), Do{edit.Save}), WriteFailed{reason})
 		edit.DocOf(w.Ed).Dirty && w.Writing == option.None
 	},
 
 	// CopyPutsTheSelection: a copy of a selection asks the host to put
 	// the selected text on the clipboard, and its end leaves no task.
 	law CopyPutsTheSelection(o Opening, n int) {
-		let w = After(After(After(Begin(o), Do{Signal: edit.Select}), Do{Signal: edit.Right{N: n % 64}}), Do{Signal: edit.Copy})
+		let w = After(After(After(Begin(o), Do{edit.Select}), Do{edit.Right{n % 64}}), Do{edit.Copy})
 		let d = edit.DocOf(w.Ed)
-		w.Clipping == option.Some{Value: Put{Text: edit.Text(d)[0:d.Caret]}} && After(w, ClipWritten).Clipping == option.None
+		w.Clipping == option.Some{Put{edit.Text(d)[0:d.Caret]}} && After(w, ClipWritten).Clipping == option.None
 	},
 
 	// PasteTypesTheClipboard: a paste asks the host for the clipboard,
 	// and the text it reads is typed at the caret, as one change.
 	law PasteTypesTheClipboard(o Opening, clip string) {
-		let w = After(After(Begin(o), AskPaste), Clipped{Text: clip})
+		let w = After(After(Begin(o), AskPaste), Clipped{clip})
 		let d = edit.DocOf(w.Ed)
 		let undos = if clip == "" { 0 } else { 1 }
-		After(Begin(o), AskPaste).Clipping == option.Some{Value: Take} && w.Clipping == option.None && edit.Text(d) == clip+o.Text && d.Undo.Len() == undos
+		After(Begin(o), AskPaste).Clipping == option.Some{Take} && w.Clipping == option.None && edit.Text(d) == clip+o.Text && d.Undo.Len() == undos
 	},
 }

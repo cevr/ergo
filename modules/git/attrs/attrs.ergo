@@ -100,14 +100,14 @@ func parseAttrToken(tok string) option.Option[AttrAssignment] {
 		if name == "" {
 			return option.None
 		}
-		return option.Some[AttrAssignment]{Value: AttrAssignment{Name: name, State: AttrUnspecified}}
+		return option.Some[AttrAssignment]{AttrAssignment{Name: name, State: AttrUnspecified}}
 	}
 	if strings.HasPrefix(tok, "-") {
 		let name = tok[1:]
 		if name == "" {
 			return option.None
 		}
-		return option.Some[AttrAssignment]{Value: AttrAssignment{Name: name, State: AttrUnset}}
+		return option.Some[AttrAssignment]{AttrAssignment{Name: name, State: AttrUnset}}
 	}
 	let eq = strings.Index(tok, "=")
 	if eq >= 0 {
@@ -116,9 +116,9 @@ func parseAttrToken(tok string) option.Option[AttrAssignment] {
 		if name == "" {
 			return option.None
 		}
-		return option.Some[AttrAssignment]{Value: AttrAssignment{Name: name, State: AttrValue{Val: val}}}
+		return option.Some[AttrAssignment]{AttrAssignment{Name: name, State: AttrValue{val}}}
 	}
-	option.Some[AttrAssignment]{Value: AttrAssignment{Name: tok, State: AttrSet}}
+	option.Some[AttrAssignment]{AttrAssignment{Name: tok, State: AttrSet}}
 }
 
 // ParseAttributes parses a `.gitattributes` or `.git/info/attributes` file
@@ -331,9 +331,9 @@ func ResolveMergeDriver(attrs Map[string, AttrState], policy DriverPolicy) Merge
 				DriverUnion
 			} else {
 				if !isExternalDriverAuthorized(v.Val, policy) {
-					return UntrustedDriver{Name: v.Val}
+					return UntrustedDriver{v.Val}
 				}
-				DriverExternal{Name: v.Val}
+				DriverExternal{v.Val}
 			}
 		}
 	}
@@ -459,7 +459,7 @@ type RepoAttrs {
 
 // NewRepoAttrs creates a RepoAttrs provider initialized with baseRules.
 func NewRepoAttrs(baseRules []AttrRule) RepoAttrs {
-	RepoAttrs{baseRules: baseRules}
+	RepoAttrs{baseRules}
 }
 
 // Eval implements AttrReader.Eval on RepoAttrs.

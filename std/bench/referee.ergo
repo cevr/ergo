@@ -39,14 +39,14 @@ law LoneSecondaryKeepsItsWord() {
 // asks p <= 5% / m of the smallest, all say Unclear.
 func oneFamily(m int) bool needs gen.Draws {
 	let s0 = gen.Below(uint64(0))
-	let s = Series{Name: "s", Kind: Counted, Claim: Change{Bound: 0.02}}
+	let s = Series{Name: "s", Kind: Counted, Claim: Change{0.02}}
 	let mut rest = []Series{}
 	let mut effects = []float64{-0.3}
 	for _ in 0..m {
 		rest = rest.Append(s)
 		effects = effects.Append(-0.3)
 	}
-	let p = Plan{Primary: s, Secondaries: rest, Design: Fixed{Pairs: 6}}
+	let p = Plan{Primary: s, Secondaries: rest, Design: Fixed{6}}
 	let meter = Scripted{Seed: s0, Scale: 1000.0, Effects: effects, Noise: 0.01, Warm: 50.0, Lose: []Planted{}}
 	let r = with context { Meter: meter } { Judge(p) }
 	for w in r.Secondaries {
@@ -113,7 +113,7 @@ type Meter {
 	law ReadsEverySeries(at int, warm bool, n int) {
 		let mut series = []Series{}
 		for _ in 0..(if n < 0 { -n % 5 } else { n % 5 }) {
-			series = series.Append(Series{Name: "s", Kind: Counted, Claim: Change{Bound: 0.02}})
+			series = series.Append(Series{Name: "s", Kind: Counted, Claim: Change{0.02}})
 		}
 		Measure(Block{Side: Head, Number: at, Warm: warm}, series).Len() == series.Len()
 	},
@@ -146,10 +146,10 @@ func reference(p Plan, m Scripted) Result {
 		none = none.Append(option.None)
 	}
 	if end < MinPairs() {
-		return Result{Primary: Refused{Why: FewPairs{Pairs: end}}, Secondaries: none, Blocks: 0, Pairs: 0}
+		return Result{Primary: Refused{FewPairs{end}}, Secondaries: none, Blocks: 0, Pairs: 0}
 	}
 	if end > MaxPairs() {
-		return Result{Primary: Refused{Why: TooManyPairs{Pairs: end}}, Secondaries: none, Blocks: 0, Pairs: 0}
+		return Result{Primary: Refused{TooManyPairs{end}}, Secondaries: none, Blocks: 0, Pairs: 0}
 	}
 	// at[i] is series i's word with the pair count it came at, given that
 	// the series may be judged from look from on and the run lasts until
@@ -159,7 +159,7 @@ func reference(p Plan, m Scripted) Result {
 	case option.Some[(Verdict, int)] as w:
 		w.Value
 	case option.None:
-		(Refused{Why: FewPairs{Pairs: 0}}, end)
+		(Refused{FewPairs{0}}, end)
 	}
 	let refused = match pw {
 	case Refused:
@@ -185,13 +185,13 @@ func reference(p Plan, m Scripted) Result {
 			}
 		}
 	}
-	let mut words = []option.Option[Verdict]{option.Some[Verdict]{Value: pw}}
+	let mut words = []option.Option[Verdict]{option.Some[Verdict]{pw}}
 	for i in 1..all.Len() {
 		let from = if refused { stop + 1 } else { pat }
 		match wordUntil(p, m, all, i, from, stop) {
 		case option.Some[(Verdict, int)] as w:
 			let (v, _) = w.Value
-			words = words.Append(option.Some[Verdict]{Value: v})
+			words = words.Append(option.Some[Verdict]{v})
 		case option.None:
 			words = words.Append(option.None)
 		}
@@ -225,7 +225,7 @@ func reference(p Plan, m Scripted) Result {
 		let mut w = words[i]
 		for j, k in at {
 			if k == i && !rejected[j] {
-				w = option.Some[Verdict]{Value: Unclear{Of: differenceOf(w), Needed: option.None}}
+				w = option.Some[Verdict]{Unclear{Of: differenceOf(w), Needed: option.None}}
 			}
 		}
 		rest = rest.Append(w)
@@ -242,10 +242,10 @@ func referenceWord(v Verdict, pairs []Pair, c Claim, d Design, final bool) optio
 	case Unclear as x:
 		x
 	case Better, Worse, Same, NoWorse, Underpowered, Refused:
-		return option.Some[Verdict]{Value: v}
+		return option.Some[Verdict]{v}
 	}
 	if final {
-		return option.Some[Verdict]{Value: v}
+		return option.Some[Verdict]{v}
 	}
 	match d {
 	case Fixed:
@@ -263,7 +263,7 @@ func referenceWord(v Verdict, pairs []Pair, c Claim, d Design, final bool) optio
 	}
 	match likely {
 	case option.Some[int] as n:
-		if n.Value > last(d) { option.Some[Verdict]{Value: Underpowered{Of: u.Of, Needed: n.Value}} } else { option.None }
+		if n.Value > last(d) { option.Some[Verdict]{Underpowered{Of: u.Of, Needed: n.Value}} } else { option.None }
 	case option.None:
 		option.None
 	}
@@ -285,9 +285,9 @@ func wordUntil(p Plan, m Scripted, all []Series, i int, from int, stop int) opti
 		let second = if k%2 == 0 { h } else { b }
 		match (first, second) {
 		case (Lost as l, _):
-			return option.Some[(Verdict, int)]{Value: (Refused{Why: l.Why}, k + 1)}
+			return option.Some[(Verdict, int)]{(Refused{l.Why}, k + 1)}
 		case (Got, Lost as l):
-			return option.Some[(Verdict, int)]{Value: (Refused{Why: l.Why}, k + 1)}
+			return option.Some[(Verdict, int)]{(Refused{l.Why}, k + 1)}
 		case (Got as x, Got as y):
 			pairs = pairs.Append(if k%2 == 0 { Pair{Base: x.Value, Head: y.Value} } else { Pair{Base: y.Value, Head: x.Value} })
 		}
@@ -295,7 +295,7 @@ func wordUntil(p Plan, m Scripted, all []Series, i int, from int, stop int) opti
 		if n >= from && IsLook(d, n) {
 			match referenceWord(Decide(pairs, all[i].Kind, all[i].Claim, Level(d)), pairs, all[i].Claim, d, n >= last(d)) {
 			case option.Some[Verdict] as w:
-				return option.Some[(Verdict, int)]{Value: (w.Value, n)}
+				return option.Some[(Verdict, int)]{(w.Value, n)}
 			case option.None:
 			}
 		}
@@ -321,7 +321,7 @@ func showScript(m Scripted) string {
 }
 
 func drawSeries() Series needs gen.Draws {
-	let c = gen.OneOf([]Claim{Change{Bound: 0.02}, Change{Bound: 0.5}, NoWorseThan{Margin: 0.0}, NoWorseThan{Margin: 0.1}})
+	let c = gen.OneOf([]Claim{Change{0.02}, Change{0.5}, NoWorseThan{0.0}, NoWorseThan{0.1}})
 	Series{Name: "s", Kind: drawKind(), Claim: c}
 }
 
@@ -339,11 +339,11 @@ func planOf() Plan needs gen.Draws {
 	case 0, 1:
 		Planned
 	case 2:
-		Fixed{Pairs: gen.IntIn(3, 30)}
+		Fixed{gen.IntIn(3, 30)}
 	case 3:
-		Fixed{Pairs: 6}
+		Fixed{6}
 	case _:
-		Fixed{Pairs: 401}
+		Fixed{401}
 	}
 	Plan{Primary: primary, Secondaries: secondaries, Design: d}
 }
@@ -397,11 +397,11 @@ func lawPlanOf() Plan needs gen.Draws {
 	let secondaries = if gen.Bool() { []Series{drawSeries()} } else { []Series{} }
 	let d = match gen.IntIn(0, 2) {
 	case 0:
-		Fixed{Pairs: gen.IntIn(3, 6)}
+		Fixed{gen.IntIn(3, 6)}
 	case 1:
-		Fixed{Pairs: 6}
+		Fixed{6}
 	case _:
-		Fixed{Pairs: 401}
+		Fixed{401}
 	}
 	Plan{Primary: primary, Secondaries: secondaries, Design: d}
 }
@@ -550,10 +550,10 @@ func Start(p Plan) Judging {
 	let s = Judging{Plan: p, Blocks: 0, First: []Sample{}, Pairs: pairs, Words: words, Stopped: false}
 	let end = last(p.Design)
 	if end < MinPairs() {
-		return refuse(s, 0, FewPairs{Pairs: end})
+		return refuse(s, 0, FewPairs{end})
 	}
 	if end > MaxPairs() {
-		return refuse(s, 0, TooManyPairs{Pairs: end})
+		return refuse(s, 0, TooManyPairs{end})
 	}
 	s
 }
@@ -606,15 +606,15 @@ func isBase(s Side) bool {
 // even and head first when it is odd.
 func Next(s Judging) Step {
 	if s.Stopped {
-		return Finished{Result: result(s)}
+		return Finished{result(s)}
 	}
 	let n = s.Blocks
 	if n < 2 {
-		return Run{Block: Block{Side: if n == 0 { Base } else { Head }, Number: n, Warm: true}}
+		return Run{Block{Side: if n == 0 { Base } else { Head }, Number: n, Warm: true}}
 	}
 	let even = ((n-2)/2)%2 == 0
 	let first = (n-2)%2 == 0
-	Run{Block: Block{Side: if even == first { Base } else { Head }, Number: n, Warm: false}}
+	Run{Block{Side: if even == first { Base } else { Head }, Number: n, Warm: false}}
 }
 
 // Record takes the samples of the block Next asked for. A warm block is
@@ -644,9 +644,9 @@ func Record(s Judging, samples []Sample) Judging {
 		let b = sampleOf(samples, i)
 		match (a, b) {
 		case (Lost as l, _):
-			words[i] = option.Some[Verdict]{Value: Refused{Why: l.Why}}
+			words[i] = option.Some[Verdict]{Refused{l.Why}}
 		case (Got, Lost as l):
-			words[i] = option.Some[Verdict]{Value: Refused{Why: l.Why}}
+			words[i] = option.Some[Verdict]{Refused{l.Why}}
 		case (Got as x, Got as y):
 			pairs[i] = pairs[i].Append(if baseFirst { Pair{Base: x.Value, Head: y.Value} } else { Pair{Base: y.Value, Head: x.Value} })
 		}
@@ -694,7 +694,7 @@ func word(v Verdict, pairs []Pair, c Claim, level float64, d Design, final bool)
 	match v {
 	case Unclear as u:
 		if final {
-			return option.Some[Verdict]{Value: v}
+			return option.Some[Verdict]{v}
 		}
 		match d {
 		case Fixed:
@@ -712,7 +712,7 @@ func word(v Verdict, pairs []Pair, c Claim, level float64, d Design, final bool)
 			match likely {
 			case option.Some[int] as n:
 				if n.Value > last(d) {
-					return option.Some[Verdict]{Value: Underpowered{Of: u.Of, Needed: n.Value}}
+					return option.Some[Verdict]{Underpowered{Of: u.Of, Needed: n.Value}}
 				}
 				option.None
 			case option.None:
@@ -720,7 +720,7 @@ func word(v Verdict, pairs []Pair, c Claim, level float64, d Design, final bool)
 			}
 		}
 	case Better, Worse, Same, NoWorse, Underpowered, Refused:
-		option.Some[Verdict]{Value: v}
+		option.Some[Verdict]{v}
 	}
 }
 
@@ -752,14 +752,14 @@ func result(s Judging) Result {
 	let mut words = s.Words
 	for j, rejected in Holm(ps, 0.05) {
 		if !rejected {
-			words[at[j]] = option.Some[Verdict]{Value: Unclear{Of: differenceOf(words[at[j]]), Needed: option.None}}
+			words[at[j]] = option.Some[Verdict]{Unclear{Of: differenceOf(words[at[j]]), Needed: option.None}}
 		}
 	}
 	let primary = match words[0] {
 	case option.Some[Verdict] as w:
 		w.Value
 	case option.None:
-		Refused{Why: FewPairs{Pairs: s.Pairs[0].Len()}}
+		Refused{FewPairs{s.Pairs[0].Len()}}
 	}
 	let mut rest = []option.Option[Verdict]{}
 	for i in 1..words.Len() {
@@ -798,7 +798,7 @@ func differenceOf(w option.Option[Verdict]) Difference {
 // refuse ends the run before block n with the primary refused.
 func refuse(s Judging, n int, why Refusal) Judging {
 	let mut words = s.Words
-	words[0] = option.Some[Verdict]{Value: Refused{Why: why}}
+	words[0] = option.Some[Verdict]{Refused{why}}
 	Judging{..s, Blocks: n, Words: words, Stopped: true}
 }
 
@@ -807,7 +807,7 @@ func sampleOf(samples []Sample, i int) Sample {
 	if i < samples.Len() {
 		return samples[i]
 	}
-	Lost{Why: NoMetric}
+	Lost{NoMetric}
 }
 
 // seriesOf is the plan's series, the primary first.
@@ -856,7 +856,7 @@ func Measure(m Scripted, b Block, series []Series) []Sample {
 			}
 		}
 		if lost {
-			out = out.Append(Lost{Why: why})
+			out = out.Append(Lost{why})
 			continue
 		}
 		let effect = if i < m.Effects.Len() { m.Effects[i] } else { 0.0 }
@@ -873,7 +873,7 @@ func Measure(m Scripted, b Block, series []Series) []Sample {
 			m.Noise * (2.0*unitOf(m.Seed, b.Number, i) - 1.0)
 		}
 		let warm = if b.Warm { m.Warm } else { 1.0 }
-		out = out.Append(Got{Value: m.Scale * float64(1+i) * math.Exp(head+noise) * warm})
+		out = out.Append(Got{m.Scale * float64(1+i) * math.Exp(head+noise) * warm})
 	}
 	out
 }

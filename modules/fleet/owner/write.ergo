@@ -29,7 +29,7 @@ type proof { acked Acked } implements Durable
 
 // sealedProof is the context the laws of Durable run in; no code of the
 // package uses it.
-let sealedProof = context { Durable: proof{acked: Acked{W: Write{Id: "", Bytes: ""}, Epoch: 0}} }
+let sealedProof = context { Durable: proof{Acked{W: Write{Id: "", Bytes: ""}, Epoch: 0}} }
 
 func ackRepliesOnce(id string, epoch int) bool fails NotServing {
 	let cell = ParseCell("c") catch {
@@ -38,7 +38,7 @@ func ackRepliesOnce(id string, epoch int) bool fails NotServing {
 	}
 	let w = Write{Id: id, Bytes: ""}
 	let a = Acked{W: w, Epoch: epoch}
-	let held = Held{Epoch: epoch, Restored: true, Seq: 1, Phase: Confirmed{W: w, by: proof{acked: a}}, Base: State{Ids: []string{}, Pages: NoPages()}}
+	let held = Held{Epoch: epoch, Restored: true, Seq: 1, Phase: Confirmed{W: w, by: proof{a}}, Base: State{Ids: []string{}, Pages: NoPages()}}
 	let h = Holder{Name: "n", Inc: 0, Config: Config{TTL: 1s, Skew: 0s}, Lease: Leased{Lease: Lease{Inc: 0, Until: 0}, Tag: ""}, Seen: Map[Cell, Stamped]{}, Cells: Map[Cell, Held]{}.Put(cell, held)}
 	let (after, got) = try Ack(h, cell, func() Acked { Durable.Covered() })
 	let (_, again) = Ack(after, cell, func() bool { true }) catch {
@@ -70,7 +70,7 @@ func heldOf(h Holder, cell Cell) Held fails NotServing {
 	case option.Some{x}:
 		x
 	case option.None:
-		NotServing{Cell: cell}
+		NotServing{cell}
 	}
 }
 
@@ -82,9 +82,9 @@ func withHeld(h Holder, cell Cell, x Held) Holder { Holder{..h, Cells: h.Cells.P
 func Accept(h Holder, cell Cell, w Write) Holder fails NotServing {
 	let x = try heldOf(h, cell)
 	if !x.Restored || x.Phase != Idle {
-		return NotServing{Cell: cell}
+		return NotServing{cell}
 	}
-	withHeld(h, cell, Held{..x, Phase: Applied{W: w}})
+	withHeld(h, cell, Held{..x, Phase: Applied{w}})
 }
 
 // Put replicates the applied write into the next free segment slot of
@@ -97,9 +97,9 @@ func Put(h Holder, cell Cell) Holder fails NotServing | objstore.Unavailable nee
 		for !try Ownership.PutSegment(cell, x.Epoch, seq, a.W) {
 			seq = seq + 1
 		}
-		withHeld(h, cell, Held{..x, Seq: seq, Phase: Proved{W: a.W}})
+		withHeld(h, cell, Held{..x, Seq: seq, Phase: Proved{a.W}})
 	case Idle, Proved, Confirmed:
-		NotServing{Cell: cell}
+		NotServing{cell}
 	}
 }
 
@@ -112,11 +112,11 @@ func Reread(h Holder, cell Cell) (Holder, Stamped) fails NotServing | objstore.U
 	case Proved as p:
 		let s = try Ownership.Record(cell)
 		if mine(h, cell, s) {
-			return (withHeld(h, cell, Held{..x, Phase: Confirmed{W: p.W, by: proof{acked: Acked{W: p.W, Epoch: x.Epoch}}}}), s)
+			return (withHeld(h, cell, Held{..x, Phase: Confirmed{W: p.W, by: proof{Acked{W: p.W, Epoch: x.Epoch}}}}), s)
 		}
 		(Holder{..h, Cells: h.Cells.Delete(cell)}, s)
 	case Idle, Applied, Confirmed:
-		NotServing{Cell: cell}
+		NotServing{cell}
 	}
 }
 
@@ -131,7 +131,7 @@ func Ack[T, E, R](h Holder, cell Cell, reply func() T fails E needs R | Durable)
 		}
 		(withHeld(h, cell, Held{..x, Phase: Idle}), out)
 	case Idle, Applied, Proved:
-		NotServing{Cell: cell}
+		NotServing{cell}
 	}
 }
 
@@ -145,5 +145,5 @@ func Commit[T, E, R](h Holder, cell Cell, w Write, reply func() T fails E needs 
 		return (h2, Fenced{W: w, Record: s})
 	}
 	let (h3, out) = try Ack(h2, cell, reply)
-	(h3, Answered[T]{Reply: out})
+	(h3, Answered[T]{out})
 }

@@ -87,16 +87,16 @@ func applyCatLive(ref sync.Ref[Status], act catAct) catOut {
 }
 
 func Read(s catSession) explore.Observed[catObs, catOut, core.Never] fails catDriveErr {
-	explore.InitialRead[catObs]{State: observeCat(s.status.Get())}
+	explore.InitialRead[catObs]{observeCat(s.status.Get())}
 }
 
 func Apply(s catSession, act catAct) explore.Observed[catObs, catOut, core.Never] fails catDriveErr {
 	let out = applyCatLive(s.status, act)
 	let obs = observeCat(s.status.Get())
 	explore.StepResult[catObs, catOut, core.Never]{
-		Step: explore.StepObs[catObs, catOut, core.Never]{
+		explore.StepObs[catObs, catOut, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[catObs]{Value: obs},
+			State:    option.Some[catObs]{obs},
 			Outputs:  []catOut{out},
 			Error:    option.None,
 			Terminal: false,
@@ -123,27 +123,27 @@ func catStep(st catState, act catAct) (catState, catOut) {
 	if st.Status == "draft" {
 		match act {
 		case CatPublish:
-			(catState{Status: "listed"}, CatOutEntered)
+			(catState{"listed"}, CatOutEntered)
 		case CatRetire:
-			(catState{Status: "retired"}, CatOutEntered)
+			(catState{"retired"}, CatOutEntered)
 		case CatSellOut, CatRestock:
 			(st, CatOutRejected)
 		}
 	} else if st.Status == "listed" {
 		match act {
 		case CatSellOut:
-			(catState{Status: "sold out"}, CatOutEntered)
+			(catState{"sold out"}, CatOutEntered)
 		case CatRetire:
-			(catState{Status: "retired"}, CatOutEntered)
+			(catState{"retired"}, CatOutEntered)
 		case CatPublish, CatRestock:
 			(st, CatOutIgnored)
 		}
 	} else if st.Status == "sold out" {
 		match act {
 		case CatRestock:
-			(catState{Status: "listed"}, CatOutEntered)
+			(catState{"listed"}, CatOutEntered)
 		case CatRetire:
-			(catState{Status: "retired"}, CatOutEntered)
+			(catState{"retired"}, CatOutEntered)
 		case CatSellOut:
 			(st, CatOutIgnored)
 		case CatPublish:
@@ -156,7 +156,7 @@ func catStep(st catState, act catAct) (catState, catOut) {
 
 func catModel() explore.PathModel[catState, catAct, catObs, catOut, core.Never] {
 	explore.PathModelProjected[catState, catAct, catObs, catOut, core.Never](
-		[]catState{catState{Status: "draft"}},
+		[]catState{catState{"draft"}},
 		catSignals,
 		"catalog.listing",
 		catProject,
@@ -166,7 +166,7 @@ func catModel() explore.PathModel[catState, catAct, catObs, catOut, core.Never] 
 				Next: next,
 				Obs:  explore.StepObs[catObs, catOut, core.Never]{
 					Kind:     explore.DisEmit,
-					State:    option.Some[catObs]{Value: catProject(next)},
+					State:    option.Some[catObs]{catProject(next)},
 					Outputs:  []catOut{out},
 					Error:    option.None,
 					Terminal: false,
@@ -185,7 +185,7 @@ type CatalogListingPaths {
 		let bounds = explore.PathBounds{MaxStates: 64, MaxEdges: 512, MaxPaths: 512, MaxSteps: 2048, MaxWork: 50000, MaxBytes: 4194304}
 		let res = explore.CheckPathsWithSink(
 			catModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			bounds,
 			func(start catState) explore.PathSession[catAct, explore.Observed[catObs, catOut, core.Never], catDriveErr] fails catOpenErr {
 				try OpenSession(start)
@@ -205,7 +205,7 @@ type memCatPaths {} implements CatalogListingPaths
 
 func OpenSession(_ memCatPaths, start catState) catSession fails catOpenErr {
 	let _ = start
-	catSession{status: sync.NewRef(machines.Initial(Listing))}
+	catSession{sync.NewRef(machines.Initial(Listing))}
 }
 
 type catModelStage {
@@ -232,7 +232,7 @@ func Show(st catModelStage) catObs {
 // model and satisfies Always(retired -> Always(retired)) and Always(final <-> retired).
 law CatalogListingModelTemporal() {
 	let m = testing.Model[catState, catAct, catObs]{
-		Start: catState{Status: "draft"},
+		Start: catState{"draft"},
 		Offer: func(st catState) catAct needs gen.Draws {
 			let _ = st
 			gen.OneOf(catSignals)
@@ -248,7 +248,7 @@ law CatalogListingModelTemporal() {
 		temporal.Always(finalMatches),
 		temporal.Always(temporal.Implies(isRetired, temporal.Always(isRetired))),
 	}
-	let d = testing.FirstDivergenceAnd(m, func() testing.Stage[catAct, catObs] { catModelStage{status: sync.NewRef(machines.Initial(Listing))} }, 12, formulas, gen.Defaults(), pathsModelTestsShowAct, pathsModelTestsShowVal)
+	let d = testing.FirstDivergenceAnd(m, func() testing.Stage[catAct, catObs] { catModelStage{sync.NewRef(machines.Initial(Listing))} }, 12, formulas, gen.Defaults(), pathsModelTestsShowAct, pathsModelTestsShowVal)
 	match d {
 	case option.Some[string] as t:
 		assert t.Value == ""

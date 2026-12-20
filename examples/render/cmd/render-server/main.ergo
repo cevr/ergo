@@ -71,7 +71,7 @@ law RouteServesTheTree(d api.Draw) {
 			return false
 		}
 		let body = "{\"_tag\":\"Request\",\"id\":\"0\",\"tag\":\"Tree\",\"payload\":{\"draw\":" + rpc.Encode(small) + "},\"headers\":[]}"
-		let r = http.Request{Method: "POST", Path: "/rpc", RawPath: "/rpc", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: http.Buffered{Text: body}}
+		let r = http.Request{Method: "POST", Path: "/rpc", RawPath: "/rpc", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: http.Buffered{body}}
 		let answer = with context { http.Streaming: http.NewRecorder() } {
 			Route(r) catch {
 			case http.Started:

@@ -423,17 +423,17 @@ func scanModelIsDir(k EntryKind) bool {
 
 func scanModelNodeOf(m scanModel, path string) scanModelNode fails NotFound {
 	match m.nodes.Get(path) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		n
 	case option.None:
-		return NotFound{Path: path}
+		return NotFound{path}
 	}
 }
 
 func ReadFile(m scanModel, path string) string fails NotFound | Denied | Failed {
 	let n = try scanModelNodeOf(m, path)
 	if n.denied {
-		return Denied{Path: path}
+		return Denied{path}
 	}
 	if scanModelIsDir(n.entry.Kind) {
 		return Failed{Path: path, Reason: "is a directory"}
@@ -458,7 +458,7 @@ func ReadEntry(m scanModel, path string) Entry fails NotFound | Denied | Failed 
 func ReadDir(m scanModel, path string) []string fails NotFound | Denied | Failed {
 	let n = try scanModelNodeOf(m, path)
 	if n.denied {
-		return Denied{Path: path}
+		return Denied{path}
 	}
 	if !scanModelIsDir(n.entry.Kind) {
 		return Failed{Path: path, Reason: "not a directory"}
@@ -469,7 +469,7 @@ func ReadDir(m scanModel, path string) []string fails NotFound | Denied | Failed
 func ReadDirEntries(m scanModel, path string) []DirChild fails NotFound | Denied | Failed {
 	let n = try scanModelNodeOf(m, path)
 	if n.denied {
-		return Denied{Path: path}
+		return Denied{path}
 	}
 	if !scanModelIsDir(n.entry.Kind) {
 		return Failed{Path: path, Reason: "not a directory"}
@@ -507,7 +507,7 @@ func scanMakeModel() scanModel {
 	nodes = scanAddNode(nodes, "prune/hidden.txt", "hidden.txt", FileEntry, 6, 512, 1, uint64(1), uint64(11), false, []string{})
 	nodes = scanAddNode(nodes, "skip", "skip", DirEntry, 0, 0, 1, uint64(1), uint64(12), false, []string{"gone.txt"})
 	nodes = scanAddNode(nodes, "skip/gone.txt", "gone.txt", FileEntry, 4, 512, 1, uint64(1), uint64(13), false, []string{})
-	scanModel{nodes: nodes}
+	scanModel{nodes}
 }
 
 // scanModelFresh is the context the laws of Files, Entries and Scans run

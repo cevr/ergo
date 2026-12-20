@@ -20,7 +20,7 @@ func keyOf(n int) Key {
 	if n < 0 {
 		Erase
 	} else {
-		Digit{D: n % 12}
+		Digit{n % 12}
 	}
 }
 
@@ -50,7 +50,7 @@ type Key = Digit{D int} | Erase{}
 law EraseUndoesDigit(max int, presses []int, d int) {
 	let p = fill(max, presses)
 	let digit = if d < 0 { -d % 10 } else { d % 10 }
-	Full(p) || Press(Press(p, Digit{D: digit}), Erase) == p
+	Full(p) || Press(Press(p, Digit{digit}), Erase) == p
 }
 
 // Empty is a pad with no digits that takes max of them.

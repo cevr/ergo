@@ -49,7 +49,7 @@ func read(args []string) option.Option[Options] fails os.Exit needs io.Stdout {
 		return os.Exit{Code: 2, Message: "jobq: -workers, -attempts and -burst are at least 1, the times are not negative, and -max-ms is at least -backoff-ms"}
 	}
 	let c = sched.Config{Workers: Workers.Get(v), Policy: jobs.Policy{Attempts: Attempts.Get(v), Base: time.Times(1ms, BackoffMs.Get(v)), Max: time.Times(1ms, MaxMs.Get(v))}, Burst: Burst.Get(v), Every: time.Times(1ms, EveryMs.Get(v))}
-	option.Some[Options]{Value: Options{C: c, Live: Live.Get(v)}}
+	option.Some[Options]{Options{C: c, Live: Live.Get(v)}}
 }
 
 // BadJob is a line of input that is not a job.
@@ -183,7 +183,7 @@ func Reports(js []jobs.Job, rs []pool.Report) []string {
 // sleeps that end at once, or the exit it ends with.
 func session(args []string, input string) string {
 	let out = io.NewRecorder()
-	with context { io.Stdout: out, io.Stdin: io.Input{Text: input}, jobs.Worker: jobs.Script, time.Scheduler: testing.NewVirtualClock(0) } { run(args) } catch {
+	with context { io.Stdout: out, io.Stdin: io.Input{input}, jobs.Worker: jobs.Script, time.Scheduler: testing.NewVirtualClock(0) } { run(args) } catch {
 	case os.Exit as e:
 		return out.Text() + "exit \(e.Code): \(e.Message)"
 	}

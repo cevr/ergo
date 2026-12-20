@@ -42,7 +42,7 @@ func read(args []string) option.Option[Options] fails os.Exit needs io.Stdout {
 	if o.Stock < 0 {
 		return os.Exit{Code: 2, Message: "forge: a stock of \(o.Stock) is less than none"}
 	}
-	option.Some[Options]{Value: o}
+	option.Some[Options]{o}
 }
 
 func main() fails os.Exit needs os.Ambient {

@@ -284,7 +284,7 @@ func scrollDown(s mut Screen, n int) {
 
 // Save keeps the cursor and the pen.
 func Save(s mut Screen) {
-	s.saved = option.Some{Value: Saved{Row: s.cur.Row, Col: s.cur.Col, Pen: s.pen, Origin: s.cur.Origin, Pending: s.cur.Pending}}
+	s.saved = option.Some{Saved{Row: s.cur.Row, Col: s.cur.Col, Pen: s.pen, Origin: s.cur.Origin, Pending: s.cur.Pending}}
 }
 
 // Restore brings back what Save kept.

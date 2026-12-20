@@ -37,9 +37,9 @@ type Outcome = Done{} | Missing{Label string} | Unclear{Count int} | Refused{} |
 func onTest[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], act ui.Act) Outcome {
 	ui.Play(h, []ui.Act{act}) catch {
 	case ui.NoNode as n:
-		return Missing{Label: n.Label}
+		return Missing{n.Label}
 	case ui.Ambiguous as x:
-		return Unclear{Count: x.Count}
+		return Unclear{x.Count}
 	case ui.Mismatch:
 		return Refused
 	case ui.BadPatch | actor.Stopped:
@@ -52,9 +52,9 @@ func onTest[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], act ui.Act) Ou
 func onCells[E comparable, S, D, F](h mut host.Host[S, E, D, F], act ui.Act) Outcome {
 	host.Play(h, []ui.Act{act}) catch {
 	case ui.NoNode as n:
-		return Missing{Label: n.Label}
+		return Missing{n.Label}
 	case ui.Ambiguous as x:
-		return Unclear{Count: x.Count}
+		return Unclear{x.Count}
 	case ui.Mismatch:
 		return Refused
 	case ui.BadPatch | actor.Stopped | ui.Closed:
@@ -183,9 +183,9 @@ func dashActs(seed int) []ui.Act {
 	for _ in 0..8 {
 		let i = r.IntN(3)
 		let label = if r.IntN(2) == 0 { "toggle \(i)" } else { "policy \(i)" }
-		acts = acts.Append(ui.TapOn{Label: label})
+		acts = acts.Append(ui.TapOn{label})
 	}
-	acts.Append(ui.TapOn{Label: "nothing"})
+	acts.Append(ui.TapOn{"nothing"})
 }
 
 // starsAgrees compares the star table's view on both hosts for a seeded
@@ -228,21 +228,21 @@ func starsActs(seed int) []ui.Act {
 	let mut acts = []ui.Act{}
 	acts = acts.Append(ui.ScrollOn{Label: "stars", Offset: 0.0, Height: starsscreen.RowHeight * ui.Length(float64(Rows))})
 	acts = acts.Append(starKey("ArrowDown"))
-	acts = acts.Append(ui.TapOn{Label: "sort name"})
-	acts = acts.Append(ui.TapOn{Label: "sort " + columns[r.IntN(columns.Len())]})
+	acts = acts.Append(ui.TapOn{"sort name"})
+	acts = acts.Append(ui.TapOn{"sort " + columns[r.IntN(columns.Len())]})
 	acts = acts.Append(starKey("PageDown"))
 	acts = acts.Append(starKey("Home"))
-	acts = acts.Append(ui.TapOn{Label: "edit " + c})
+	acts = acts.Append(ui.TapOn{"edit " + c})
 	acts = acts.Append(ui.TypeInto{Label: "text", Text: "1.5"})
 	acts = acts.Append(starKey("Enter"))
-	acts = acts.Append(ui.TapOn{Label: "filter"})
+	acts = acts.Append(ui.TapOn{"filter"})
 	acts = acts.Append(ui.TypeInto{Label: "text", Text: "a"})
-	acts = acts.Append(ui.TapOn{Label: "mark"})
-	acts = acts.Append(ui.TapOn{Label: "extend"})
-	acts.Append(ui.TapOn{Label: "nothing"})
+	acts = acts.Append(ui.TapOn{"mark"})
+	acts = acts.Append(ui.TapOn{"extend"})
+	acts.Append(ui.TapOn{"nothing"})
 }
 
 // starKey is a named key with no modifiers, as a terminal sends it.
 func starKey(name string) ui.Act {
-	ui.KeyIn{Press: ui.KeyPress{Name: name, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
+	ui.KeyIn{ui.KeyPress{Name: name, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
 }

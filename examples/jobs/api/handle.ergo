@@ -49,7 +49,7 @@ func answer(r http.Request) http.Response fails http.NotFound | WrongMethod | ht
 	case http.NotFound as n:
 		return n
 	case http.MethodNotAllowed as m:
-		return WrongMethod{Allow: strings.Join(m.Allow, ", ")}
+		return WrongMethod{strings.Join(m.Allow, ", ")}
 	case http.Found as f:
 		match f.Route.Value {
 		case endpoint.ListJobs:
@@ -79,10 +79,10 @@ func idOf(f http.Found[Endpoint]) int fails BadId {
 	}
 	let id = strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return BadId{Text: text}
+		return BadId{text}
 	}
 	if id < 1 || strconv.Itoa(id) != text {
-		return BadId{Text: text}
+		return BadId{text}
 	}
 	id
 }
@@ -102,7 +102,7 @@ func Respond(status int, text string) http.Response {
 	http.Response{Status: status, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: text}
 }
 
-func Refuse(status int, message string) http.Response { Respond(status, ProblemText(Problem{Error: message})) }
+func Refuse(status int, message string) http.Response { Respond(status, ProblemText(Problem{message})) }
 
 func WithSite(site fs.Root, r http.Request) http.Response fails http.Started needs Jobs | http.Streaming {
 	if r.Path == "/jobs" || strings.HasPrefix(r.Path, "/jobs/") {

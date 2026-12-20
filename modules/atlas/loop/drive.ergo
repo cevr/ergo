@@ -32,7 +32,7 @@ type Rig {
 	Now    func() int64,
 }
 
-func failed(why string) LoopFailed { LoopFailed{Reason: why} }
+func failed(why string) LoopFailed { LoopFailed{why} }
 
 func record(r Rig, plan string, index int, step memory.PlanStep) fails LoopFailed {
 	let _ = r.Store.Execute(memory.Envelope{ID: memory.CommandID("\(plan)-plan-\(index)"), Actor: "loop", AtMs: r.Now(), LeaseFence: option.None, Command: memory.CmdRecordPlanStep{Plan: plan, Index: index, Step: step, Lander: r.Me}}) catch {
@@ -164,7 +164,7 @@ func openOr(steps []memory.PlanStep) OpenBatch {
 }
 
 func release(r Rig, plan string, index int) fails LoopFailed {
-	let _ = try lease(r, memory.CmdReleaseLandLease{Holder: r.Me}, "\(plan)-release-\(index)")
+	let _ = try lease(r, memory.CmdReleaseLandLease{r.Me}, "\(plan)-release-\(index)")
 }
 
 func discard(r Rig, name string) fails LoopFailed {
@@ -178,7 +178,7 @@ func discard(r Rig, name string) fails LoopFailed {
 func sourceOf(plan Plan, steps []memory.PlanStep, seen Seen, unit string, round int) land.Source fails LoopFailed needs fs.Files {
 	let ws = workspaceOf(stepsOf(seen.Runs, RunName(plan.Plan, unit, round)))
 	if WorkspaceOf(plan) == "lanework" {
-		return land.FromLane{Dir: ws}
+		return land.FromLane{ws}
 	}
 	let tree = land.ReadTree(ws) catch {
 	case land.LandFailed as f:
@@ -219,9 +219,9 @@ func DoAct(r Rig, plan Plan, planPath string, caller string, steps []memory.Plan
 	case DoAdvance as s:
 		match try advance(r, plan, planPath, steps, seen, s.Unit, s.Round) {
 		case unitrun.RunHeld as h:
-			return Left{State: LoopHeld{Hold: h.Hold, Next: "\(s.Unit) round \(s.Round): \(h.Next)"}}
+			return Left{LoopHeld{Hold: h.Hold, Next: "\(s.Unit) round \(s.Round): \(h.Next)"}}
 		case unitrun.RunWaiting as w:
-			return Left{State: LoopWaiting{Why: "\(s.Unit) round \(s.Round): \(w.Why)", UntilMs: int64(0)}}
+			return Left{LoopWaiting{Why: "\(s.Unit) round \(s.Round): \(w.Why)", UntilMs: int64(0)}}
 		case unitrun.RunEnded | unitrun.RunStopped:
 		}
 	case DoEnd as s:
@@ -230,7 +230,7 @@ func DoAct(r Rig, plan Plan, planPath string, caller string, steps []memory.Plan
 		let run = RunName(plan.Plan, s.Unit, s.Round)
 		let rs = stepsOf(seen.Runs, run)
 		let spent = unitrun.SpentOf(rs)
-		unitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: memory.SpendBoundReached{Head: unitrun.LastHead(rs), Input: spent.Input, Output: spent.Output}}, r.Now()) catch {
+		unitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{memory.SpendBoundReached{Head: unitrun.LastHead(rs), Input: spent.Input, Output: spent.Output}}, r.Now()) catch {
 		case unitrun.UnitFailed as f:
 			return failed(f.Reason)
 		}
@@ -238,7 +238,7 @@ func DoAct(r Rig, plan Plan, planPath string, caller string, steps []memory.Plan
 		try record(r, plan.Plan, at, memory.PlanBoundReached{Input: s.Input, Output: s.Output})
 	case DoTakeLease:
 		if !(try lease(r, memory.CmdTakeLandLease{Holder: r.Me, TtlMs: LeaseOf(plan)}, "\(plan.Plan)-lease-\(at)-\(r.Me)-\(seen.NowMs)")) {
-			return Left{State: LoopWaiting{Why: "the land lease is another lander's", UntilMs: leaseUntil(seen)}}
+			return Left{LoopWaiting{Why: "the land lease is another lander's", UntilMs: leaseUntil(seen)}}
 		}
 	case DoMerge as s:
 		let u = try unitOf(plan, s.Unit)
@@ -312,7 +312,7 @@ func DoAct(r Rig, plan Plan, planPath string, caller string, steps []memory.Plan
 	case DoStuck as s:
 		try record(r, plan.Plan, at, memory.UnitStuck{Unit: s.Unit, Rounds: s.Rounds})
 	case DoWait as s:
-		return Left{State: LoopWaiting{Why: s.Why, UntilMs: s.UntilMs}}
+		return Left{LoopWaiting{Why: s.Why, UntilMs: s.UntilMs}}
 	case DoPlanEnd as s:
 		try record(r, plan.Plan, at, memory.PlanEnded{Landed: s.Landed, Stuck: s.Stuck, Waiting: s.Waiting})
 	case Finished:
@@ -335,7 +335,7 @@ func advance(r Rig, plan Plan, planPath string, steps []memory.PlanStep, seen Se
 func endOf(steps []memory.PlanStep) LoopState fails LoopFailed {
 	match steps[steps.Len()-1] {
 	case memory.PlanEnded as e:
-		PlanDone{End: e}
+		PlanDone{e}
 	case _:
 		failed("the plan ended without its end")
 	}
@@ -363,7 +363,7 @@ func Drive(r Rig, plan Plan, planPath string, caller string, budget int) LoopSta
 			return failed(f.Reason)
 		}
 		if done >= budget {
-			return LoopStopped{Next: ActName(act)}
+			return LoopStopped{ActName(act)}
 		}
 		done = done + 1
 		match try DoAct(r, plan, planPath, caller, steps, seen, act) {
@@ -396,7 +396,7 @@ func lawPlan(name string, bound int) Plan {
 	let unit = func(n string, requires []string, check string) PlanUnit {
 		PlanUnit{Unit: n, Requires: requires, Writes: []string{"src/\(n)"}, Prompt: "write src/\(n)", Implementor: impl, Verifier: []unitrun.ThreadBrief{}, Checks: []LandCheck{LandCheck{Name: check, Argv: []string{"true"}, Surfaces: []string{"src/\(n)"}}}, Spend: unitrun.SpendBound{Input: 0, Output: 0}}
 	}
-	Plan{Plan: name, Repo: "/base", Max: 2, Rounds: 2, FamilyCaps: []FamilyCap{}, Spend: unitrun.SpendBound{Input: bound, Output: 0}, LeaseMs: 1000, E2e: []LandCheck{LandCheck{Name: "e2e", Argv: []string{"true"}, Surfaces: []string{}}}, Tiers: json.Present[[]Tier]{Value: []Tier{Tier{Name: "full", Argv: []string{"true"}, Owed: true}}}, Workspace: json.Absent, Units: []PlanUnit{unit("a", []string{}, "a-ok"), unit("b", []string{"a"}, "b-ok"), unit("c", []string{}, "c-ok"), unit("d", []string{}, "d-fails")}}
+	Plan{Plan: name, Repo: "/base", Max: 2, Rounds: 2, FamilyCaps: []FamilyCap{}, Spend: unitrun.SpendBound{Input: bound, Output: 0}, LeaseMs: 1000, E2e: []LandCheck{LandCheck{Name: "e2e", Argv: []string{"true"}, Surfaces: []string{}}}, Tiers: json.Present[[]Tier]{[]Tier{Tier{Name: "full", Argv: []string{"true"}, Owed: true}}}, Workspace: json.Absent, Units: []PlanUnit{unit("a", []string{}, "a-ok"), unit("b", []string{"a"}, "b-ok"), unit("c", []string{}, "c-ok"), unit("d", []string{}, "d-fails")}}
 }
 
 // lawWorld is a plan's world that outlives its processes: the ledger, the files (the base, the workspaces), the base's lander, the clock, counters of the turns and checks the hands did (and of the owed tier run, which must stay 0), each unit's turns in flight and the most of one unit's turns ever in flight at once.
@@ -430,11 +430,11 @@ func lawTurn(w lawWorld, a unitrun.TurnAsk, wait func()) unitrun.TurnDone fails 
 	w.inflight.Update(func(m Map[string, int]) Map[string, int] { m.Put(a.Unit, maps.GetOr(m, a.Unit, 1)-1) })
 	fs.Writes.MkdirAll(a.Workspace + "/src/" + a.Unit) catch {
 	case fs.Denied | fs.Failed:
-		return unitrun.UnitFailed{Reason: "mkdir"}
+		return unitrun.UnitFailed{"mkdir"}
 	}
 	fs.Writes.WriteFile(a.Workspace+"/src/"+a.Unit+"/f.txt", "\(a.Unit) round \(a.Round)\n") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return unitrun.UnitFailed{Reason: "write"}
+		return unitrun.UnitFailed{"write"}
 	}
 	unitrun.TurnDone{Text: "done", Input: 100, Output: 10, Bounded: false, Asked: questions.NewBook(), Meter: unitrun.NoTurnMeter()}
 }
@@ -467,9 +467,9 @@ func lawDriveWith(w lawWorld, plan Plan, me string, budget int, parallel bool, h
 	with context {
 		fs.Files:         w.mem,
 		fs.Writes:        w.mem,
-		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner:      exec.Script{Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
-		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		tools.KernelPort: tools.ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 	} {
 		if parallel {
 			try Parallel(rig, plan, "/plan/\(plan.Plan).json", "owner", StopAfterActs(budget))
@@ -497,7 +497,7 @@ func lawLines(w lawWorld, plan string) []string fails LoopFailed {
 func lawRun(budgets []int, bound int, red bool, parallel bool) (lawWorld, []string, LoopState) fails LoopFailed {
 	let w = newLawWorld(red)
 	let plan = lawPlan("p", bound)
-	let mut state LoopState = LoopStopped{Next: ""}
+	let mut state LoopState = LoopStopped{""}
 	for _, b in budgets {
 		state = try lawDriveWith(w, plan, "p", b, parallel, lawHands(w))
 	}
@@ -521,9 +521,9 @@ law AnAskOfAPlanRunsNothing(seed int) {
 	let _ = with context {
 		fs.Files:         w.mem,
 		fs.Writes:        w.mem,
-		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner:      exec.Script{Map[string, exec.Result]{}},
 		tools.Approver:   tools.AlwaysApprove,
-		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		tools.KernelPort: tools.ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 	} {
 		Ask(rig, plan, "/plan/p.json", "owner")
 	} catch {
@@ -616,7 +616,7 @@ func mostAtOnce(steps []memory.PlanStep) int {
 }
 
 func lawAccount(w lawWorld, id string, limitedUntil int64) bool {
-	let _ = w.store.Execute(memory.Envelope{ID: memory.CommandID("pool-" + id), Actor: "law", AtMs: int64(1), LeaseFence: option.None, Command: memory.CmdUpsertPoolAccount{Pool: memory.PoolAccount{ID: session.AccountID(id), Provider: "anthropic", Priority: 1, Healthy: true, Window5hUsedPct: 0, Window5hResetMs: int64(0), Window7dUsedPct: 0, Window7dResetMs: int64(0), ModelWindows: []memory.ModelWindowUsage{}, InflightStarts: 0, LimitedUntilMs: limitedUntil, UpdatedAtMs: int64(1)}}}) catch {
+	let _ = w.store.Execute(memory.Envelope{ID: memory.CommandID("pool-" + id), Actor: "law", AtMs: int64(1), LeaseFence: option.None, Command: memory.CmdUpsertPoolAccount{memory.PoolAccount{ID: session.AccountID(id), Provider: "anthropic", Priority: 1, Healthy: true, Window5hUsedPct: 0, Window5hResetMs: int64(0), Window7dUsedPct: 0, Window7dResetMs: int64(0), ModelWindows: []memory.ModelWindowUsage{}, InflightStarts: 0, LimitedUntilMs: limitedUntil, UpdatedAtMs: int64(1)}}}) catch {
 	case memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed:
 		return false
 	}
@@ -821,17 +821,17 @@ law ABatchLandsTheGreenAndDropsTheRest(seed int) {
 	for _, n in names {
 		units = units.Append(unit(n, if n == "clash" { "src" } else { "src/\(n)" }))
 	}
-	let plan = Plan{..lawPlan("p", 0), Max: 3, Rounds: 1, E2e: []LandCheck{}, Tiers: json.Present[[]Tier]{Value: []Tier{Tier{Name: "gate", Argv: []string{"true"}, Owed: false}, Tier{Name: "full", Argv: []string{"true"}, Owed: true}}}, Units: units}
+	let plan = Plan{..lawPlan("p", 0), Max: 3, Rounds: 1, E2e: []LandCheck{}, Tiers: json.Present[[]Tier]{[]Tier{Tier{Name: "gate", Argv: []string{"true"}, Owed: false}, Tier{Name: "full", Argv: []string{"true"}, Owed: true}}}, Units: units}
 	let hands = unitrun.Hands{
 		Turn: func(a unitrun.TurnAsk) unitrun.TurnDone fails unitrun.UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 			let path = if a.Unit == "clash" { "/src/clean/f.txt" } else { "/src/\(a.Unit)/f.txt" }
 			fs.Writes.MkdirAll(unitrun.DirOf(a.Workspace + path)) catch {
 			case fs.Denied | fs.Failed:
-				return unitrun.UnitFailed{Reason: "mkdir"}
+				return unitrun.UnitFailed{"mkdir"}
 			}
 			fs.Writes.WriteFile(a.Workspace+path, "\(a.Unit)\n") catch {
 			case fs.NotFound | fs.Denied | fs.Failed:
-				return unitrun.UnitFailed{Reason: "write"}
+				return unitrun.UnitFailed{"write"}
 			}
 			unitrun.TurnDone{Text: "done", Input: 1, Output: 1, Bounded: false, Asked: questions.NewBook(), Meter: unitrun.NoTurnMeter()}
 		},
@@ -889,7 +889,7 @@ law ABatchLandsTheGreenAndDropsTheRest(seed int) {
 	case land.LandFailed:
 		return false
 	}
-	landed && strings.Contains(Findings(steps, "clash", 1), "conflicts") && strings.Contains(Findings(steps, "red", 1), "gate failed") && countWith(lines, "tier full owed") == 1 && w.owedRuns.Get() == 0 && tree.Get("src/red/f.txt") == option.None && tree.Get("src/clean/f.txt") == option.Some[string]{Value: "clean\n"} && land.Forwards(w.lander) == 1
+	landed && strings.Contains(Findings(steps, "clash", 1), "conflicts") && strings.Contains(Findings(steps, "red", 1), "gate failed") && countWith(lines, "tier full owed") == 1 && w.owedRuns.Get() == 0 && tree.Get("src/red/f.txt") == option.None && tree.Get("src/clean/f.txt") == option.Some[string]{"clean\n"} && land.Forwards(w.lander) == 1
 }
 
 // lawLease has holder take the land lease for ttl milliseconds at the world's time.

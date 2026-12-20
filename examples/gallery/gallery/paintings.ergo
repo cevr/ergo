@@ -18,7 +18,7 @@ let Paintings = []Work{
 func Find(id int) option.Option[Work] {
 	for w in Paintings {
 		if w.ID == id {
-			return option.Some[Work]{Value: w}
+			return option.Some[Work]{w}
 		}
 	}
 	option.None

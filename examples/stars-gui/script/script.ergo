@@ -36,45 +36,45 @@ func Parse(line string) Command fails BadLine {
 		try bare(line, rest)
 		Show
 	case "down":
-		Send{Signal: catalog.Move{By: try count(line, rest)}}
+		Send{catalog.Move{try count(line, rest)}}
 	case "up":
-		Send{Signal: catalog.Move{By: -(try count(line, rest))}}
+		Send{catalog.Move{-(try count(line, rest))}}
 	case "pagedown":
 		try bare(line, rest)
-		Send{Signal: catalog.Page{Down: true}}
+		Send{catalog.Page{true}}
 	case "pageup":
 		try bare(line, rest)
-		Send{Signal: catalog.Page{Down: false}}
+		Send{catalog.Page{false}}
 	case "home":
 		try bare(line, rest)
-		Send{Signal: catalog.Home}
+		Send{catalog.Home}
 	case "end":
 		try bare(line, rest)
-		Send{Signal: catalog.End}
+		Send{catalog.End}
 	case "sort":
-		Send{Signal: catalog.SortBy{Column: try column(line, rest)}}
+		Send{catalog.SortBy{try column(line, rest)}}
 	case "filter":
 		try bare(line, rest)
-		Send{Signal: catalog.StartFilter}
+		Send{catalog.StartFilter}
 	case "type":
-		Send{Signal: catalog.Type{Text: rest}}
+		Send{catalog.Type{rest}}
 	case "backspace":
 		try bare(line, rest)
-		Send{Signal: catalog.Backspace}
+		Send{catalog.Backspace}
 	case "enter":
 		try bare(line, rest)
-		Send{Signal: catalog.Commit}
+		Send{catalog.Commit}
 	case "escape":
 		try bare(line, rest)
-		Send{Signal: catalog.Cancel}
+		Send{catalog.Cancel}
 	case "mark":
 		try bare(line, rest)
-		Send{Signal: catalog.Mark}
+		Send{catalog.Mark}
 	case "extend":
 		try bare(line, rest)
-		Send{Signal: catalog.Extend}
+		Send{catalog.Extend}
 	case "edit":
-		Send{Signal: catalog.Edit{Column: try column(line, rest)}}
+		Send{catalog.Edit{try column(line, rest)}}
 	case _:
 		BadLine{Text: line, Want: "a command: show down up pagedown pageup home end sort filter type backspace enter escape mark extend edit"}
 	}

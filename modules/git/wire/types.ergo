@@ -151,9 +151,9 @@ type WireCodec {
 		sometimes bs.Len() == 0
 		sometimes bs.Len() > 0
 		let input = []Packet{
-			Data{Payload: bs},
+			Data{bs},
 			Delim,
-			Data{Payload: "wire-line\n".Bytes()},
+			Data{"wire-line\n".Bytes()},
 			ResponseEnd,
 			Flush,
 		}
@@ -182,9 +182,9 @@ type WireCodec {
 		let band3 = slices.AppendAll([]byte{byte(3)}, (errText + "\n").Bytes())
 		let mut sawRemote = false
 		let _ = Demux([]Packet{
-			Data{Payload: band1},
-			Data{Payload: band2},
-			Data{Payload: band3},
+			Data{band1},
+			Data{band2},
+			Data{band3},
 		}) catch {
 		case RemoteError as r:
 			sawRemote = r.Message == wantMsg
@@ -206,7 +206,7 @@ type WireCodec {
 			big = big.Append(byte('x'))
 		}
 		let mut refused = false
-		let _ = Encode([]Packet{Data{Payload: big}}) catch {
+		let _ = Encode([]Packet{Data{big}}) catch {
 		case PacketTooLarge as e:
 			refused = e.Size == size && e.Max == MaxPktPayload
 			[]byte{}

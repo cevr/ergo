@@ -11,7 +11,7 @@ type Notice = Passed{ID string} | GaveUp{ID string, Stage int} | Cancelled{ID st
 func React(id string, e run.Event) []Notice {
 	match e {
 	case run.Finished:
-		[]Notice{Passed{ID: id}}
+		[]Notice{Passed{id}}
 	case run.Abandoned as a:
 		[]Notice{GaveUp{ID: id, Stage: a.Stage}}
 	case run.Stopped as s:
@@ -28,7 +28,7 @@ law OneNoticePerEnd(stages int, oks []bool, cancelAt int) {
 	let mut s run.Run = run.Unsubmitted
 	let mut notices = 0
 	for i, ok in oks {
-		let c = if i == cancelAt { run.Cancel{Why: "stop"} } else { run.Forward(s, ok, stages) }
+		let c = if i == cancelAt { run.Cancel{"stop"} } else { run.Forward(s, ok, stages) }
 		let es = run.Decide(s, c) catch {
 		case run.WrongState, run.WrongStage, run.Closed, run.BadLength:
 			[]run.Event{}

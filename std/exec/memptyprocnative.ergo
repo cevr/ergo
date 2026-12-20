@@ -46,7 +46,7 @@ type memPTYProcRunning { Pid int, Start int64 }
 // newMemPTYProcStore is an empty store recognizing programs, numbering
 // descriptors from 100 and pids from 1000 as ExecNewMemSessions does.
 func newMemPTYProcStore(programs []string) memPTYProcStore {
-	memPTYProcStore{state: sync.NewRef[memPTYProcState](memPTYProcState{Programs: programs, NextFD: 100, NextPid: 1000, Fds: Map[int, memPTYProcFD]{}, Ptys: []memPTYProcPTY{}, Procs: Map[int, memPTYProcEntry]{}})}
+	memPTYProcStore{sync.NewRef[memPTYProcState](memPTYProcState{Programs: programs, NextFD: 100, NextPid: 1000, Fds: Map[int, memPTYProcFD]{}, Ptys: []memPTYProcPTY{}, Procs: Map[int, memPTYProcEntry]{}})}
 }
 
 // memPTYProcOpenPTY allocates a virtual PTY 24 columns by 80 rows and
@@ -95,7 +95,7 @@ func memPTYProcClosePTY(s memPTYProcStore, fd int) {
 func memPTYProcAttach(s memPTYProcStore, c Command, fd int) (int, int64) fails NotFound | Failed {
 	let st = s.state.Get()
 	if c.Name == "" || !slices.Contains(st.Programs, c.Name) {
-		return NotFound{Name: c.Name}
+		return NotFound{c.Name}
 	}
 	if c.Stdin != "" {
 		return Failed{Name: c.Name, Reason: "PTY command cannot specify buffered Stdin; write to PTY directly"}
@@ -291,7 +291,7 @@ func memPTYProcStartOutcomeCode(s memPTYProcStore, c Command, fd int) (string, o
 	case Failed as f:
 		return ("Failed|" + f.Name + "|" + f.Reason, option.None)
 	}
-	("ok|\(r.Pid)|\(r.Start)", option.Some[memPTYProcRunning]{Value: r})
+	("ok|\(r.Pid)|\(r.Start)", option.Some[memPTYProcRunning]{r})
 }
 
 // memPTYProcStartProbeCodeOn starts c and, on success, kills it so the
@@ -334,7 +334,7 @@ func memPTYProcSpawnOutcomeCode(s memPTYProcStore, c Command, fd int) (string, o
 	case Failed as f:
 		return ("Failed|" + f.Name + "|" + f.Reason, option.None)
 	}
-	("ok|\(d.Pid)|\(d.Start)|\(d.Name)", option.Some[Detached]{Value: d})
+	("ok|\(d.Pid)|\(d.Start)|\(d.Name)", option.Some[Detached]{d})
 }
 
 // goPTYProcSpawnOutcomeCode runs Go's SpawnWithPTY and encodes its answer
@@ -350,7 +350,7 @@ func goPTYProcSpawnOutcomeCode(m MemorySessions, c Command, p PTY) (string, opti
 	case Unsupported:
 		return ("other", option.None)
 	}
-	("ok|\(d.Pid)|\(d.Start)|\(d.Name)", option.Some[Detached]{Value: d})
+	("ok|\(d.Pid)|\(d.Start)|\(d.Name)", option.Some[Detached]{d})
 }
 
 // memPTYProcWriteCode writes data on the pure store and encodes the result.
@@ -429,10 +429,10 @@ func goPTYProcPollCode(m MemorySessions, d Detached) string {
 // returns it with the two encoded answers.
 func memPTYProcStartProbeStep(cur own option.Option[PTY], m MemorySessions, s memPTYProcStore, cmd Command, fd int) (option.Option[PTY], string, string) {
 	match cur {
-	case option.Some[PTY]{Value: h}:
+	case option.Some[PTY]{h}:
 		let pc = memPTYProcStartProbeCodeOn(s, cmd, fd)
 		let gc = goPTYProcStartProbeCode(m, cmd, h)
-		(option.Some[PTY]{Value: h}, pc, gc)
+		(option.Some[PTY]{h}, pc, gc)
 	case option.None:
 		(option.None, "none", "none")
 	}
@@ -442,10 +442,10 @@ func memPTYProcStartProbeStep(cur own option.Option[PTY], m MemorySessions, s me
 // with the two encoded answers and, on success, the detached processes.
 func memPTYProcSpawnStep(cur own option.Option[PTY], m MemorySessions, s memPTYProcStore, cmd Command, fd int) (option.Option[PTY], string, string, option.Option[Detached], option.Option[Detached]) {
 	match cur {
-	case option.Some[PTY]{Value: h}:
+	case option.Some[PTY]{h}:
 		let (pc, po) = memPTYProcSpawnOutcomeCode(s, cmd, fd)
 		let (gc, goo) = goPTYProcSpawnOutcomeCode(m, cmd, h)
-		(option.Some[PTY]{Value: h}, pc, gc, po, goo)
+		(option.Some[PTY]{h}, pc, gc, po, goo)
 	case option.None:
 		(option.None, "none", "none", option.None, option.None)
 	}
@@ -455,9 +455,9 @@ func memPTYProcSpawnStep(cur own option.Option[PTY], m MemorySessions, s memPTYP
 // with the encoded answer.
 func memPTYProcWriteStep(cur own option.Option[PTY], data string) (option.Option[PTY], string) {
 	match cur {
-	case option.Some[PTY]{Value: h}:
+	case option.Some[PTY]{h}:
 		let c = goPTYProcWriteCode(h, data)
-		(option.Some[PTY]{Value: h}, c)
+		(option.Some[PTY]{h}, c)
 	case option.None:
 		(option.None, "none")
 	}
@@ -467,9 +467,9 @@ func memPTYProcWriteStep(cur own option.Option[PTY], data string) (option.Option
 // with the encoded answer.
 func memPTYProcReadStep(cur own option.Option[PTY]) (option.Option[PTY], string) {
 	match cur {
-	case option.Some[PTY]{Value: h}:
+	case option.Some[PTY]{h}:
 		let c = goPTYProcReadCode(h)
-		(option.Some[PTY]{Value: h}, c)
+		(option.Some[PTY]{h}, c)
 	case option.None:
 		(option.None, "none")
 	}
@@ -699,7 +699,7 @@ law MemPTYProcsAgreeWithGo(ops []uint8) {
 		p2.Close()
 		return false
 	}
-	let mut curP Option[PTY] = option.Some[PTY]{Value: p2}
+	let mut curP Option[PTY] = option.Some[PTY]{p2}
 	let mut curFd = fd2
 	let mut pureDets = []Detached{}
 	let mut goDets = []Detached{}
@@ -711,7 +711,7 @@ law MemPTYProcsAgreeWithGo(ops []uint8) {
 		let pick = n / 10
 		if kind == 0 {
 			match curP {
-			case option.Some[PTY]{Value: h}:
+			case option.Some[PTY]{h}:
 				h.Close()
 				memPTYProcClosePTY(pure, curFd)
 			case option.None:
@@ -728,12 +728,12 @@ law MemPTYProcsAgreeWithGo(ops []uint8) {
 				memPTYProcClosePTY(pure, pfd)
 				return false
 			}
-			curP = option.Some[PTY]{Value: gp}
+			curP = option.Some[PTY]{gp}
 			curFd = pfd
 		}
 		if kind == 1 {
 			match curP {
-			case option.Some[PTY]{Value: h}:
+			case option.Some[PTY]{h}:
 				h.Close()
 				memPTYProcClosePTY(pure, curFd)
 			case option.None:
@@ -888,7 +888,7 @@ law MemPTYProcsAgreeWithGo(ops []uint8) {
 		}
 	}
 	match curP {
-	case option.Some[PTY]{Value: h}:
+	case option.Some[PTY]{h}:
 		h.Close()
 	case option.None:
 	}

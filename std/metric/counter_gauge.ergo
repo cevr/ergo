@@ -190,12 +190,12 @@ law CounterMonotonic(aRaw int64, bRaw int64, fRaw int) {
 			return false
 		}
 		always sawNegInt && sawNegFloat && sawNaN
-		always mid == option.Some[CounterData]{Value: CounterData{IntTotal: a, FloatTotal: 0.0, HasFloat: false}}
-		always afterInt == option.Some[CounterData]{Value: CounterData{IntTotal: a + b, FloatTotal: 0.0, HasFloat: false}}
+		always mid == option.Some[CounterData]{CounterData{IntTotal: a, FloatTotal: 0.0, HasFloat: false}}
+		always afterInt == option.Some[CounterData]{CounterData{IntTotal: a + b, FloatTotal: 0.0, HasFloat: false}}
 		always rec.CounterTotal(c, lbls) == afterInt
 		c.AddFloat(fh, lbls)
 		let finalData = rec.CounterTotal(c, lbls)
-		always finalData == option.Some[CounterData]{Value: CounterData{IntTotal: a + b, FloatTotal: fh, HasFloat: true}}
+		always finalData == option.Some[CounterData]{CounterData{IntTotal: a + b, FloatTotal: fh, HasFloat: true}}
 		always rec.Stats().RejectedDeltas == int64(4)
 	}
 	true
@@ -219,7 +219,7 @@ law GaugeTracksDelta(initRaw int, addRaw int, subRaw int, resetRaw int) {
 		g.Set(v0, lbls)
 		g.Add(d1, lbls)
 		g.Sub(d2, lbls)
-		always rec.GaugeValue(g, lbls) == option.Some[float64]{Value: v0 + d1 - d2}
+		always rec.GaugeValue(g, lbls) == option.Some[float64]{v0 + d1 - d2}
 		let mut rejectedNaN = false
 		TryAdd(g, math.NaN(), lbls) catch {
 		case InvalidDelta:
@@ -235,14 +235,14 @@ law GaugeTracksDelta(initRaw int, addRaw int, subRaw int, resetRaw int) {
 			return false
 		}
 		always rejectedNaN && rejectedInf
-		always rec.GaugeValue(g, lbls) == option.Some[float64]{Value: v0 + d1 - d2}
+		always rec.GaugeValue(g, lbls) == option.Some[float64]{v0 + d1 - d2}
 		TrySub(g, 1.5, lbls) catch {
 		case InvalidDelta, BudgetExceeded:
 			return false
 		}
-		always rec.GaugeValue(g, lbls) == option.Some[float64]{Value: v0 + d1 - d2 - 1.5}
+		always rec.GaugeValue(g, lbls) == option.Some[float64]{v0 + d1 - d2 - 1.5}
 		g.Set(vReset, lbls)
-		always rec.GaugeValue(g, lbls) == option.Some[float64]{Value: vReset}
+		always rec.GaugeValue(g, lbls) == option.Some[float64]{vReset}
 	}
 	true
 }

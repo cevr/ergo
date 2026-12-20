@@ -37,14 +37,14 @@ func ParseLooseRef(format oid.Format, name string, raw string) Ref fails Corrupt
 	if strings.HasPrefix(trimmed, "ref:") {
 		let target = strings.TrimLeft(strings.TrimPrefix(trimmed, "ref:"), " \t")
 		if IsPathEscape(target) {
-			return PathEscape{Name: target}
+			return PathEscape{target}
 		}
 		if !ValidateRefName(target) {
 			return CorruptRef{Name: name, Why: "invalid symref target"}
 		}
 		return Ref{
 			Name:   name,
-			Target: Symbolic{Target: target},
+			Target: Symbolic{target},
 			Peeled: option.None,
 		}
 	}
@@ -54,7 +54,7 @@ func ParseLooseRef(format oid.Format, name string, raw string) Ref fails Corrupt
 	}
 	Ref{
 		Name:   name,
-		Target: Direct{OID: id},
+		Target: Direct{id},
 		Peeled: option.None,
 	}
 }
@@ -80,7 +80,7 @@ func readLooseRef(store Store, name string) option.Option[Ref] fails CorruptRef 
 	case fs.Failed as e:
 		return IOFailed{Op: "read-ref", Detail: e.Reason}
 	}
-	option.Some[Ref]{Value: try ParseLooseRef(store.Format, name, raw)}
+	option.Some[Ref]{try ParseLooseRef(store.Format, name, raw)}
 }
 
 func loadAllPackedRefs(store Store) []Ref fails CorruptRef | IOFailed needs fs.Files {
@@ -103,7 +103,7 @@ func readPackedRef(store Store, name string) option.Option[Ref] fails CorruptRef
 	let all = try loadAllPackedRefs(store)
 	for r in all {
 		if r.Name == name {
-			return option.Some[Ref]{Value: r}
+			return option.Some[Ref]{r}
 		}
 	}
 	option.None
@@ -122,7 +122,7 @@ func ReadRef(store Store, name string) Ref fails NotFound | InvalidRefName | Cor
 	case option.Some[Ref] as r:
 		return r.Value
 	case option.None:
-		return NotFound{Name: name}
+		return NotFound{name}
 	}
 }
 
@@ -134,7 +134,7 @@ func Resolve(store Store, name string) Resolved fails NotFound | InvalidRefName 
 	for _ in 0..MaxSymrefDepth {
 		if slices.Contains(chain, cur) {
 			chain = chain.Append(cur)
-			return CyclicSymref{Chain: chain}
+			return CyclicSymref{chain}
 		}
 		let r = try store.ReadRef(cur)
 		chain = chain.Append(cur)
@@ -151,7 +151,7 @@ func Resolve(store Store, name string) Resolved fails NotFound | InvalidRefName 
 		}
 	}
 	chain = chain.Append(cur)
-	return CyclicSymref{Chain: chain}
+	return CyclicSymref{chain}
 }
 
 func collectLooseUnder(store Store, dir string, relPrefix string, skipPerWorktree bool, acc Map[string, Ref]) Map[string, Ref] fails CorruptRef | PathEscape | IOFailed needs fs.Files {
@@ -220,7 +220,7 @@ func ListRefs(store Store, prefix string) []Ref fails InvalidRefName | CorruptRe
 		if trimmedPrefix != "" {
 			try ValidateReadName(trimmedPrefix)
 		} else {
-			return PathEscape{Name: prefix}
+			return PathEscape{prefix}
 		}
 	}
 	let mut merged = Map[string, Ref]{}

@@ -75,15 +75,15 @@ type SnapshotFailed { Reason string }
 func DecodeSnapshot(text string) Snapshot fails SnapshotFailed {
 	let w = json.Decode(json.Codec[wireSnapshot]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case json.Malformed as m:
-		return SnapshotFailed{Reason: "malformed at byte \(m.Offset): \(m.Reason)"}
+		return SnapshotFailed{"malformed at byte \(m.Offset): \(m.Reason)"}
 	case codec.WireMissingField as m:
-		return SnapshotFailed{Reason: "missing \(at(m.Path, m.Field))"}
+		return SnapshotFailed{"missing \(at(m.Path, m.Field))"}
 	case codec.WireWrongKind as k:
-		return SnapshotFailed{Reason: "\(at(k.Path, "")) is not \(k.Want)"}
+		return SnapshotFailed{"\(at(k.Path, "")) is not \(k.Want)"}
 	case codec.WireUnknownTag as u:
-		return SnapshotFailed{Reason: "\(at(u.Path, "")) has no variant \(u.Tag)"}
+		return SnapshotFailed{"\(at(u.Path, "")) has no variant \(u.Tag)"}
 	case UnknownKind as u:
-		return SnapshotFailed{Reason: "unknown \(u.Of) \(strconv.Quote(u.Name))"}
+		return SnapshotFailed{"unknown \(u.Of) \(strconv.Quote(u.Name))"}
 	}
 	fromWire(w)
 }
@@ -136,13 +136,13 @@ func someList[T](xs []T) json.Optional[[]T] {
 	if xs.Len() == 0 {
 		json.Absent
 	} else {
-		json.Present{Value: xs}
+		json.Present{xs}
 	}
 }
 
 func someFlag(b bool) json.Optional[bool] {
 	if b {
-		json.Present{Value: true}
+		json.Present{true}
 	} else {
 		json.Absent
 	}
@@ -152,7 +152,7 @@ func someText(s string) json.Optional[string] {
 	if s == "" {
 		json.Absent
 	} else {
-		json.Present{Value: s}
+		json.Present{s}
 	}
 }
 
@@ -161,7 +161,7 @@ func entryOf(w wireEntry) ContextEntry {
 	case json.Absent:
 		option.None
 	case json.Present[Span] as p:
-		option.Some{Value: p.Value}
+		option.Some{p.Value}
 	}
 	ContextEntry{Capability: w.Capability, Provider: w.Provider, Converts: flag(w.Converts), Span: span}
 }
@@ -171,7 +171,7 @@ func wireOfEntry(e ContextEntry) wireEntry {
 	case option.None:
 		json.Absent
 	case option.Some[Span] as s:
-		json.Present{Value: s.Value}
+		json.Present{s.Value}
 	}
 	wireEntry{Capability: e.Capability, Provider: e.Provider, Converts: someFlag(e.Converts), Span: span}
 }
@@ -180,7 +180,7 @@ func wireOfEntry(e ContextEntry) wireEntry {
 // the wire form: wireOfEntry writes the span present and entryOf reads it
 // back, with the entry's capability, provider and flag.
 law EntrySpanRoundTrips(s Span) {
-	let e = ContextEntry{Capability: "c", Provider: "p", Converts: false, Span: option.Some[Span]{Value: s}}
+	let e = ContextEntry{Capability: "c", Provider: "p", Converts: false, Span: option.Some[Span]{s}}
 	entryOf(wireOfEntry(e)) == e
 }
 
@@ -243,7 +243,7 @@ func fromWire(w wireSnapshot) Snapshot {
 		case json.Absent:
 			option.None
 		case json.Present[string] as p:
-			option.Some{Value: p.Value}
+			option.Some{p.Value}
 		}
 		calls = calls.Append(Call{Caller: c.Caller, Callee: callee, Kind: c.Kind, Span: c.Span, Fails: list(c.Fails)})
 	}
@@ -315,7 +315,7 @@ func toWire(s Snapshot) wireSnapshot {
 		case option.None:
 			json.Absent
 		case option.Some[string] as v:
-			json.Present{Value: v.Value}
+			json.Present{v.Value}
 		}
 		calls = calls.Append(wireCall{Caller: c.Caller, Callee: callee, Kind: c.Kind, Span: c.Span, Fails: someList(c.Fails)})
 	}
@@ -348,7 +348,7 @@ func toWire(s Snapshot) wireSnapshot {
 // wire form: toWire writes the callee present and fromWire reads it back,
 // with the call's caller, kind, span and fails.
 law CallCalleeRoundTrips(callee string) {
-	let c = Call{Caller: "caller", Callee: option.Some[string]{Value: callee}, Kind: FunctionCall, Span: Span{File: "a.ergo", Offset: 0, Length: 0, Line: 1, Column: 1}, Fails: []string{}}
+	let c = Call{Caller: "caller", Callee: option.Some[string]{callee}, Kind: FunctionCall, Span: Span{File: "a.ergo", Offset: 0, Length: 0, Line: 1, Column: 1}, Fails: []string{}}
 	let s = Snapshot{
 		Schema:      Schema{Name: SchemaName, Version: SchemaVersion},
 		Semantic:    Semantic{Revision: "r", Target: "go", Producer: "", ReuseScope: ""},

@@ -129,7 +129,7 @@ func MatchRefspec(rs Refspec, refName string) option.Option[string] {
 	}
 	if !rs.Wildcard {
 		if refName == rs.Src {
-			return option.Some[string]{Value: rs.Dst}
+			return option.Some[string]{rs.Dst}
 		}
 		return option.None
 	}
@@ -149,26 +149,26 @@ func MatchRefspec(rs Refspec, refName string) option.Option[string] {
 	}
 	let dstPre = rs.Dst[:dstStar]
 	let dstSuf = rs.Dst[dstStar+1:]
-	option.Some[string]{Value: dstPre + mid + dstSuf}
+	option.Some[string]{dstPre + mid + dstSuf}
 }
 
 func resolveSourceRefName(src string, srcRefs Map[string, oid.OID]) option.Option[(string, oid.OID)] {
 	match srcRefs.Get(src) {
 	case option.Some[oid.OID] as id:
-		return option.Some[(string, oid.OID)]{Value: (src, id.Value)}
+		return option.Some[(string, oid.OID)]{(src, id.Value)}
 	case option.None:
 	}
 	if !strings.HasPrefix(src, "refs/") {
 		let headCand = "refs/heads/" + src
 		match srcRefs.Get(headCand) {
 		case option.Some[oid.OID] as id:
-			return option.Some[(string, oid.OID)]{Value: (headCand, id.Value)}
+			return option.Some[(string, oid.OID)]{(headCand, id.Value)}
 		case option.None:
 		}
 		let tagCand = "refs/tags/" + src
 		match srcRefs.Get(tagCand) {
 		case option.Some[oid.OID] as id:
-			return option.Some[(string, oid.OID)]{Value: (tagCand, id.Value)}
+			return option.Some[(string, oid.OID)]{(tagCand, id.Value)}
 		case option.None:
 		}
 	}
@@ -225,7 +225,7 @@ func ExpandRefspecs(specs []Refspec, srcRefs Map[string, oid.OID], dstRefs Map[s
 							SrcRef: name,
 							DstRef: mapped.Value,
 							OldOID: dstRefs.Get(mapped.Value),
-							NewOID: option.Some[oid.OID]{Value: id.Value},
+							NewOID: option.Some[oid.OID]{id.Value},
 							Force:  effForce,
 							Delete: false,
 						}
@@ -237,7 +237,7 @@ func ExpandRefspecs(specs []Refspec, srcRefs Map[string, oid.OID], dstRefs Map[s
 		} else {
 			match resolveSourceRefName(rs.Src, srcRefs) {
 			case option.None:
-				return MissingRef{Ref: rs.Src}
+				return MissingRef{rs.Src}
 			case option.Some[(string, oid.OID)] as found:
 				let (matchedSrc, id) = found.Value
 				let dstName = normalizeDstRefName(rs.Dst, matchedSrc)
@@ -245,7 +245,7 @@ func ExpandRefspecs(specs []Refspec, srcRefs Map[string, oid.OID], dstRefs Map[s
 					SrcRef: matchedSrc,
 					DstRef: dstName,
 					OldOID: dstRefs.Get(dstName),
-					NewOID: option.Some[oid.OID]{Value: id},
+					NewOID: option.Some[oid.OID]{id},
 					Force:  effForce,
 					Delete: false,
 				}

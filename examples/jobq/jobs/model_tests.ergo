@@ -63,9 +63,9 @@ func offerJobAct(s jobModelState) jobAct needs gen.Draws {
 		case 0:
 			Ok
 		case 1:
-			Fatal{Reason: "bad"}
+			Fatal{"bad"}
 		case _:
-			Transient{Reason: "busy"}
+			Transient{"busy"}
 		}
 		actFinish{At: at, Res: res}
 	}
@@ -115,7 +115,7 @@ func stepJobModel(s jobModelState, a jobAct) (jobModelState, jobObs) {
 func jobActorStage(p Policy) (testing.Stage[jobAct, jobObs], actor.Actor[Phase, Signal, machines.Decision[Phase, Outcome]]) needs time.Scheduler {
 	let doneRef = sync.NewRef[option.Option[Outcome]](option.None)
 	let app = actor.StartMachine(Life, 16, func(o Outcome) {
-		doneRef.Set(option.Some[Outcome]{Value: o})
+		doneRef.Set(option.Some[Outcome]{o})
 	})
 	let attemptOf = func(ph Phase) int {
 		match ph {

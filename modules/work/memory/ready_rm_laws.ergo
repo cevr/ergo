@@ -20,7 +20,7 @@ law ReadySnapshotPermitsRemove(edit string) {
 	if !Write(w.trees, a.Path, "edit.ergo", "// \(edit)\n") {
 		return false
 	}
-	let handedA = w.tool.Ready(work.ReadyOptions{Name: option.Some[string]{Value: "a"}, Request: option.None}) catch {
+	let handedA = w.tool.Ready(work.ReadyOptions{Name: option.Some[string]{"a"}, Request: option.None}) catch {
 	case work.Unkept | work.VcsFailed | work.Moved | work.NotFastForward | work.NoBase | work.BadRequest | work.NoWorkspace | work.Locked | work.Busy | work.NotHere | work.Detached:
 		return false
 	}
@@ -34,7 +34,7 @@ law ReadySnapshotPermitsRemove(edit string) {
 	if !Write(w.trees, b.Path, "edit.ergo", "// \(edit)\n") {
 		return false
 	}
-	let handedB = w.tool.Ready(work.ReadyOptions{Name: option.Some[string]{Value: "b"}, Request: option.None}) catch {
+	let handedB = w.tool.Ready(work.ReadyOptions{Name: option.Some[string]{"b"}, Request: option.None}) catch {
 	case work.Unkept | work.VcsFailed | work.Moved | work.NotFastForward | work.NoBase | work.BadRequest | work.NoWorkspace | work.Locked | work.Busy | work.NotHere | work.Detached:
 		return false
 	}

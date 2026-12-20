@@ -10,20 +10,20 @@ type MemoryODB {
 
 // NewMemoryODB creates an empty MemoryODB for format.
 func NewMemoryODB(format oid.Format) MemoryODB {
-	MemoryODB{store: loose.NewMemoryStore(format)}
+	MemoryODB{loose.NewMemoryStore(format)}
 }
 
 // Read implements ObjectStore.Read on MemoryODB.
 func Read(m MemoryODB, id oid.OID, maxBytes int) Object fails Missing | Corrupt | MismatchedPair | Collision | LimitExceeded | DepthExceeded | IOFailed {
 	let obj = m.store.Read(id, maxBytes) catch {
 	case loose.Missing as e:
-		return Missing{OID: e.OID}
+		return Missing{e.OID}
 	case loose.Corrupt as e:
 		return Corrupt{OID: e.OID, Why: e.Why}
 	case loose.Collision as e:
 		return Collision{OID: e.OID, Digest: e.Digest}
 	case loose.LimitExceeded as e:
-		return LimitExceeded{MaxBytes: e.MaxBytes}
+		return LimitExceeded{e.MaxBytes}
 	case loose.IOFailed as e:
 		return IOFailed{Op: e.Op, Detail: e.Detail}
 	}

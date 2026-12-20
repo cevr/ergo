@@ -181,15 +181,15 @@ type attempt = made{Plan Planned} | refused{Reason string}
 func attempted(c Change) attempt needs Planner {
 	let p = Planner.Plan(c) catch {
 	case BadChange as x:
-		return refused{Reason: "BadChange " + x.Reason}
+		return refused{"BadChange " + x.Reason}
 	case NameTaken as x:
-		return refused{Reason: "NameTaken \(x.Handle) \(x.To) \(x.By)"}
+		return refused{"NameTaken \(x.Handle) \(x.To) \(x.By)"}
 	case OutsideWorkspace as x:
-		return refused{Reason: "OutsideWorkspace " + x.Handle}
+		return refused{"OutsideWorkspace " + x.Handle}
 	case Capture as x:
-		return refused{Reason: "Capture \(x.Handle) \(x.To) " + strings.Join(x.Rows, "; ")}
+		return refused{"Capture \(x.Handle) \(x.To) " + strings.Join(x.Rows, "; ")}
 	}
-	made{Plan: p}
+	made{p}
 }
 
 func planOfIsThePlan(pick int, word int) bool needs Planner {
@@ -211,7 +211,7 @@ type Store { plans sync.Ref[[]Planned] }
 let MaxPlans = 64
 
 // NewStore is an empty store.
-func NewStore() Store { Store{plans: sync.NewRef([]Planned{})} }
+func NewStore() Store { Store{sync.NewRef([]Planned{})} }
 
 func keep(s Store, p Planned) {
 	s.plans.Update(func(ps []Planned) []Planned {
@@ -232,7 +232,7 @@ func lookup(s Store, id string) Planned fails NoPlan {
 			return p
 		}
 	}
-	NoPlan{ID: id}
+	NoPlan{id}
 }
 
 // Session is the Planner over a workspace's sources, a Checker and the
@@ -275,14 +275,14 @@ func revisionOf(sources []Source) string {
 func checkWith(checker Checker, sources []Source) Report fails BadChange {
 	checker.Check(sources) catch {
 	case CheckFailed as f:
-		return BadChange{Reason: "the check did not run: " + f.Reason}
+		return BadChange{"the check did not run: " + f.Reason}
 	}
 }
 
 func formatWith(checker Checker, text string) string fails BadChange {
 	checker.Format(text) catch {
 	case CheckFailed as f:
-		return BadChange{Reason: "the text does not format: " + f.Reason}
+		return BadChange{"the text does not format: " + f.Reason}
 	}
 }
 
@@ -324,7 +324,7 @@ func planChange(sources []Source, c Change, checker Checker) Planned fails BadCh
 // same files in the same order, else BadChange.
 func Rewritten(what string, before []Source, after []Source) Planned fails BadChange {
 	if before.Len() != after.Len() {
-		return BadChange{Reason: "a rewrite names \(before.Len()) files before and \(after.Len()) after"}
+		return BadChange{"a rewrite names \(before.Len()) files before and \(after.Len()) after"}
 	}
 	let mut reads = []FileRead{}
 	let mut files = []FileChange{}
@@ -332,7 +332,7 @@ func Rewritten(what string, before []Source, after []Source) Planned fails BadCh
 	let mut key = what
 	for i, s in before {
 		if after[i].File != s.File {
-			return BadChange{Reason: "a rewrite names \(s.File) before and \(after[i].File) after"}
+			return BadChange{"a rewrite names \(s.File) before and \(after[i].File) after"}
 		}
 		reads = reads.Append(FileRead{File: s.File, Revision: revision(s.Text)})
 		key = key + "\n" + s.File + " " + revision(s.Text)
@@ -342,7 +342,7 @@ func Rewritten(what string, before []Source, after []Source) Planned fails BadCh
 			patch = patch + diff(s.File, s.Text, t)
 		}
 	}
-	Planned{ID: revision(key), Change: what, Reads: reads, Files: files, Patch: patch, Verdict: Ready{Proof: Checked}, Impact: []ApiChange{}}
+	Planned{ID: revision(key), Change: what, Reads: reads, Files: files, Patch: patch, Verdict: Ready{Checked}, Impact: []ApiChange{}}
 }
 
 // verdictOf: Blocked by each diagnostic the overlay adds (by code and
@@ -365,12 +365,12 @@ func verdictOf(base Report, after Report) Verdict {
 		}
 	}
 	if added.Len() > 0 {
-		return Blocked{Diagnostics: added}
+		return Blocked{added}
 	}
 	if base.Diagnostics.Len() > 0 {
-		return Ready{Proof: Checked}
+		return Ready{Checked}
 	}
-	if after.Code == base.Code { Ready{Proof: SameCode} } else { Ready{Proof: Checked} }
+	if after.Code == base.Code { Ready{SameCode} } else { Ready{Checked} }
 }
 
 // changed is sources after c, with report their check.
@@ -395,7 +395,7 @@ func changed(sources []Source, report Report, c Change, checker Checker) []Sourc
 			}
 		}
 		if left > 0 {
-			return BadChange{Reason: "\(e.Handle) has \(left) references left"}
+			return BadChange{"\(e.Handle) has \(left) references left"}
 		}
 		try edited(sources, []Edit{deletion(sources, e)})
 	case Fixes as f:
@@ -405,7 +405,7 @@ func changed(sources []Source, report Report, c Change, checker Checker) []Sourc
 			let r = if round == 0 { report } else { try checkWith(checker, cur) }
 			let at = revisionOf(cur)
 			if has(seen, at) {
-				return BadChange{Reason: "the fixes reach no fixed point: round \(round) gives the sources of an earlier one"}
+				return BadChange{"the fixes reach no fixed point: round \(round) gives the sources of an earlier one"}
 			}
 			seen = seen.Append(at)
 			let mut edits = []Edit{}
@@ -421,7 +421,7 @@ func changed(sources []Source, report Report, c Change, checker Checker) []Sourc
 			}
 			cur = try edited(cur, edits)
 		}
-		BadChange{Reason: "the fixes reach no fixed point in \(MaxFixRounds) rounds"}
+		BadChange{"the fixes reach no fixed point in \(MaxFixRounds) rounds"}
 	case Script as s:
 		let mut cur = sources
 		for i, step in s.Steps {
@@ -460,7 +460,7 @@ func extentAt(report Report, a string) Extent fails BadChange {
 			return e
 		}
 	}
-	BadChange{Reason: "\(d.Handle) has no extent the check gave"}
+	BadChange{"\(d.Handle) has no extent the check gave"}
 }
 
 // edited is sources with edits applied. Edits that are equal are one
@@ -495,7 +495,7 @@ func edited(sources []Source, edits []Edit) []Source fails BadChange {
 			let b = sorted[i]
 			let inserts = a.Start == a.End && b.Start == b.End
 			if b.Start < a.End || b.Start == a.Start && !inserts {
-				return BadChange{Reason: "edits overlap in \(s.File): \(a.Start)..\(a.End) and \(b.Start)..\(b.End)"}
+				return BadChange{"edits overlap in \(s.File): \(a.Start)..\(a.End) and \(b.Start)..\(b.End)"}
 			}
 		}
 		let mut text = s.Text
@@ -503,7 +503,7 @@ func edited(sources []Source, edits []Edit) []Source fails BadChange {
 		for k >= 0 {
 			let e = sorted[k]
 			if e.Start < 0 || e.End > text.Len() || e.Start > e.End {
-				return BadChange{Reason: "an edit of \(s.File) lies outside it: \(e.Start)..\(e.End)"}
+				return BadChange{"an edit of \(s.File) lies outside it: \(e.Start)..\(e.End)"}
 			}
 			text = strings.Slice(text, 0, e.Start) + e.Text + strings.Slice(text, e.End, text.Len())
 			k = k - 1
@@ -511,7 +511,7 @@ func edited(sources []Source, edits []Edit) []Source fails BadChange {
 		out = out.Append(Source{File: s.File, Text: text})
 	}
 	if done != edits.Len() {
-		return BadChange{Reason: "an edit names a file the workspace does not have"}
+		return BadChange{"an edit names a file the workspace does not have"}
 	}
 	out
 }
@@ -578,11 +578,11 @@ func SampleChange(pick int, word int) Change {
 	case 1:
 		Insert{After: h, Text: "func Extra\(slot(word, 9))\n\tuse \(w)\n" + sig}
 	case 2:
-		Delete{Of: h}
+		Delete{h}
 	case 3:
-		Fixes{Rules: if slot(word, 2) == 0 { []string{} } else { []string{"M1"} }}
+		Fixes{if slot(word, 2) == 0 { []string{} } else { []string{"M1"} }}
 	case 4:
-		Script{Steps: []Change{Fixes{Rules: []string{"M1"}}, Replace{Of: h, Text: body}}}
+		Script{[]Change{Fixes{[]string{"M1"}}, Replace{Of: h, Text: body}}}
 	case 5:
 		Rename{Of: h, To: if slot(word, 2) == 0 { "Fresh\(slot(word, 5))" } else { names[slot(word/2, names.Len())] }}
 	case _:
@@ -611,7 +611,7 @@ func quoted(text string) string {
 func ParseChange(text string) Change fails BadChange {
 	let (c, rest) = try changeAt(text)
 	if rest != "" {
-		return BadChange{Reason: "the change has text after its end: " + quoted(rest)}
+		return BadChange{"the change has text after its end: " + quoted(rest)}
 	}
 	c
 }
@@ -630,12 +630,12 @@ func changeAt(s string) (Change, string) fails BadChange {
 	}
 	if strings.HasPrefix(s, "delete ") {
 		let (of, rest) = try wordAt(strings.TrimPrefix(s, "delete "))
-		return (Delete{Of: of}, rest)
+		return (Delete{of}, rest)
 	}
 	if strings.HasPrefix(s, "rename ") {
 		let (of, rest) = try wordAt(strings.TrimPrefix(s, "rename "))
 		if !strings.HasPrefix(rest, "to ") {
-			return BadChange{Reason: "a rename is written rename ADDRESS to \"NAME\""}
+			return BadChange{"a rename is written rename ADDRESS to \"NAME\""}
 		}
 		let (to, more) = try quotedAt(strings.TrimPrefix(rest, "to "))
 		return (Rename{Of: of, To: to}, more)
@@ -644,17 +644,17 @@ func changeAt(s string) (Change, string) fails BadChange {
 		let rest = strings.TrimPrefix(s, "fixes [")
 		let end = strings.Index(rest, "]")
 		if end < 0 {
-			return BadChange{Reason: "a fixes list has no ]"}
+			return BadChange{"a fixes list has no ]"}
 		}
 		let inner = strings.Slice(rest, 0, end)
 		let rules = if inner == "" { []string{} } else { strings.Split(inner, " ") }
-		return (Fixes{Rules: rules}, strings.Slice(rest, end+1, rest.Len()))
+		return (Fixes{rules}, strings.Slice(rest, end+1, rest.Len()))
 	}
 	if strings.HasPrefix(s, "script (") {
 		let mut rest = strings.TrimPrefix(s, "script (")
 		let mut steps = []Change{}
 		if strings.HasPrefix(rest, ")") {
-			return (Script{Steps: steps}, strings.TrimPrefix(rest, ")"))
+			return (Script{steps}, strings.TrimPrefix(rest, ")"))
 		}
 		for {
 			let (step, more) = try changeAt(rest)
@@ -662,13 +662,13 @@ func changeAt(s string) (Change, string) fails BadChange {
 			if strings.HasPrefix(more, "; ") {
 				rest = strings.TrimPrefix(more, "; ")
 			} else if strings.HasPrefix(more, ")") {
-				return (Script{Steps: steps}, strings.TrimPrefix(more, ")"))
+				return (Script{steps}, strings.TrimPrefix(more, ")"))
 			} else {
-				return BadChange{Reason: "a script's steps are separated by ; and end with )"}
+				return BadChange{"a script's steps are separated by ; and end with )"}
 			}
 		}
 	}
-	BadChange{Reason: "a change starts with replace, insert after, delete, fixes, script or rename: " + quoted(s)}
+	BadChange{"a change starts with replace, insert after, delete, fixes, script or rename: " + quoted(s)}
 }
 
 // wordAt is the address at the start of s, which ends at a space, a ;,
@@ -683,7 +683,7 @@ func wordAt(s string) (string, string) fails BadChange {
 		i = i + 1
 	}
 	if i == 0 {
-		return BadChange{Reason: "an address is missing"}
+		return BadChange{"an address is missing"}
 	}
 	let rest = strings.Slice(s, i, s.Len())
 	(strings.Slice(s, 0, i), strings.TrimPrefix(rest, " "))
@@ -693,7 +693,7 @@ func wordAt(s string) (string, string) fails BadChange {
 // after its closing quote.
 func quotedAt(s string) (string, string) fails BadChange {
 	if !strings.HasPrefix(s, "\"") {
-		return BadChange{Reason: "a text is written in double quotes"}
+		return BadChange{"a text is written in double quotes"}
 	}
 	let mut out = ""
 	let mut i = 1
@@ -711,7 +711,7 @@ func quotedAt(s string) (string, string) fails BadChange {
 		out = out + c
 		i = i + 1
 	}
-	BadChange{Reason: "a quoted text has no closing quote"}
+	BadChange{"a quoted text has no closing quote"}
 }
 
 // DescribeParsesBack: the text of a change parses back to the change,
@@ -721,7 +721,7 @@ law DescribeParsesBack(pick int, word int, text string) { describeParsesBack(pic
 func describeParsesBack(pick int, word int, text string) bool {
 	let drawn = SampleChange(pick, word)
 	let mut ok = true
-	for c in []Change{drawn, Replace{Of: "p.F", Text: text}, Script{Steps: []Change{drawn, Insert{After: "p.F", Text: text}}}} {
+	for c in []Change{drawn, Replace{Of: "p.F", Text: text}, Script{[]Change{drawn, Insert{After: "p.F", Text: text}}}} {
 		let back = ParseChange(describe(c)) catch {
 		case BadChange:
 			return false
@@ -783,7 +783,7 @@ type Trial {
 // trialOf plans c over sources with the Model checker.
 func trialOf(sources []Source, c Change) Trial {
 	let store = NewStore()
-	let empty = Planned{ID: "", Change: "", Reads: []FileRead{}, Files: []FileChange{}, Patch: "", Verdict: Ready{Proof: Checked}, Impact: []ApiChange{}}
+	let empty = Planned{ID: "", Change: "", Reads: []FileRead{}, Files: []FileChange{}, Patch: "", Verdict: Ready{Checked}, Impact: []ApiChange{}}
 	let p = Plan(Open(sources, Model, store), c) catch {
 	case _:
 		return Trial{Ok: false, Sources: sources, Store: store, Plan: empty}
@@ -825,7 +825,7 @@ law OverlapIsRefused(seed int) { overlapIsRefused(seed) }
 
 func overlapIsRefused(seed int) bool {
 	let sources = Sample(seed).Append(Source{File: "gen/p0/z.ergo", Text: "func Zed\n\tshout !a ?b\n"})
-	let t = trialOf(sources, Fixes{Rules: []string{}})
+	let t = trialOf(sources, Fixes{[]string{}})
 	!t.Ok
 }
 
@@ -836,7 +836,7 @@ law FixesCycleIsRefused(seed int) { fixesCycleIsRefused(seed) }
 
 func fixesCycleIsRefused(seed int) bool {
 	let sources = []Source{Source{File: "gen/p0/a.ergo", Text: "a\(seed)\n"}}
-	let _ = Plan(Open(sources, flip, NewStore()), Fixes{Rules: []string{}}) catch {
+	let _ = Plan(Open(sources, flip, NewStore()), Fixes{[]string{}}) catch {
 	case BadChange as b:
 		return strings.Contains(b.Reason, "round 2 gives the sources of an earlier one")
 	case _:
@@ -990,7 +990,7 @@ func untouchedKeepsBytes(seed int, pick int, word int) bool {
 	let mut ok = true
 	for e in before.Extents {
 		if e.Handle != resolved.Handle {
-			ok = ok && texts.Get(e.Handle) == option.Some[string]{Value: strings.Slice(textOf(sources, e.File), e.Start, e.End)}
+			ok = ok && texts.Get(e.Handle) == option.Some[string]{strings.Slice(textOf(sources, e.File), e.Start, e.End)}
 		}
 	}
 	ok
@@ -1012,7 +1012,7 @@ func reformatIsSameCode(seed int, pick int) bool {
 	let e = report.Extents[slot(pick, report.Extents.Len())]
 	let own = strings.Slice(textOf(sources, e.File), e.Start, e.End)
 	let t = trialOf(sources, Replace{Of: e.Handle, Text: strings.ReplaceAll(own, "\t", "    ") + "\n\n"})
-	t.Ok && t.Plan.Verdict == Ready{Proof: SameCode}
+	t.Ok && t.Plan.Verdict == Ready{SameCode}
 }
 
 // Clean is Sample(seed) without the lines that make a diagnostic.

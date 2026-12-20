@@ -61,7 +61,7 @@ func Want(p Policy, rs []Seen, now int64) int {
 func Decide(p Policy, rs []Seen, now int64) Decision {
 	for r in rs {
 		if r.Sealed {
-			return StopOne{Node: r.Node}
+			return StopOne{r.Node}
 		}
 	}
 	let active = activeOf(rs)
@@ -75,7 +75,7 @@ func Decide(p Policy, rs []Seen, now int64) Decision {
 		match r.Load {
 		case option.Some{l}:
 			if Idle(p, l, now) {
-				return SealOne{Node: r.Node}
+				return SealOne{r.Node}
 			}
 		case option.None:
 		}

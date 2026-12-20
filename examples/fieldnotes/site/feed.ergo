@@ -12,7 +12,7 @@ func FeedText(origin string, entries []journal.Entry) string {
 	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\"><channel>")
 	b.WriteString("<title>Field notes</title><link>" + xmlText(origin+"/") + "</link><description>A field journal</description>")
 	for e in entries {
-		let at = xmlText(origin + ui.Href(Href(Map, Entry{Slug: e.Slug})))
+		let at = xmlText(origin + ui.Href(Href(Map, Entry{e.Slug})))
 		b.WriteString("<item><title>" + xmlText(e.Title) + "</title><link>" + at + "</link><guid>" + at + "</guid>")
 		if e.Body.Len() > 0 {
 			b.WriteString("<description>" + xmlText(e.Body[0]) + "</description>")

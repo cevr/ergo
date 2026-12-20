@@ -149,7 +149,7 @@ type Pack { Namespace string, Version string, Description string, FactVersions [
 func RuleNamed(p Pack, name string) option.Option[Rule] {
 	for r in p.Rules {
 		if r.Name == name {
-			return option.Some{Value: r}
+			return option.Some{r}
 		}
 	}
 	option.None
@@ -164,9 +164,9 @@ func OptionsOf[T wire](options json.Value) T fails RuleFailed needs wired[T] {
 	let text = json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, options)
 	json.Decode(json.Codec[T]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case json.Malformed as m:
-		return RuleFailed{Reason: "options: " + m.Reason}
+		return RuleFailed{"options: " + m.Reason}
 	case _:
-		return RuleFailed{Reason: "options: they are not of the rule's form"}
+		return RuleFailed{"options: they are not of the rule's form"}
 	}
 }
 
@@ -215,7 +215,7 @@ func present[T](o option.Option[T]) json.Optional[T] {
 	case option.None:
 		json.Absent
 	case option.Some[T] as s:
-		json.Present{Value: s.Value}
+		json.Present{s.Value}
 	}
 }
 
@@ -252,7 +252,7 @@ func Manifest(p Pack, executable string) string {
 		for name, c in preset.Rules {
 			settings[name] = wireRuleConfig{Severity: present(c.Severity), Options: present(c.Options)}
 		}
-		let set json.Optional[Map[string, wireRuleConfig]] = if settings.Len() == 0 { json.Absent } else { json.Present{Value: settings} }
+		let set json.Optional[Map[string, wireRuleConfig]] = if settings.Len() == 0 { json.Absent } else { json.Present{settings} }
 		presets = presets.Append(wirePreset{Name: preset.Name, Description: someText(preset.Description), Rules: set})
 	}
 	let m = wireManifest{
@@ -261,7 +261,7 @@ func Manifest(p Pack, executable string) string {
 		Version:         p.Version,
 		Description:     someText(p.Description),
 		FactSchema:      wireFactSchema{Name: SchemaName, Versions: p.FactVersions},
-		Executable:      wireExecutable{Path: executable},
+		Executable:      wireExecutable{executable},
 		Rules:           rules,
 		Presets:         someList(presets),
 	}

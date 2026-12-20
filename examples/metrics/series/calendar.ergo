@@ -69,7 +69,7 @@ law CalendarTilesTheSpan(seed int, n int, k int) {
 	case 0:
 		civil.Days
 	case 1:
-		civil.Weeks{First: time.Monday}
+		civil.Weeks{time.Monday}
 	case _:
 		civil.Months
 	}

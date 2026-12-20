@@ -344,7 +344,7 @@ func ParseRange(text string) Range fails BadSemver {
 	if sets.Len() == 0 {
 		return BadSemver{Text: text, Reason: "an empty range"}
 	}
-	Range{Sets: sets}
+	Range{sets}
 }
 
 func holds(c Comparator, v Version) bool {

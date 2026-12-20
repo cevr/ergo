@@ -54,7 +54,7 @@ type gposTable {
 	lookups []gposLookup,
 }
 
-func emptyGPOS() gposTable { gposTable{lookups: []gposLookup{}} }
+func emptyGPOS() gposTable { gposTable{[]gposLookup{}} }
 
 func popCount8(mask int) int {
 	let mut m = mask & 255
@@ -71,7 +71,7 @@ func valueRecordSize(fmt uint16) int { popCount8(int(fmt)) * 2 }
 func readValueXAdvance(b []byte, off int, fmt uint16) int fails FontMissing {
 	let sz = valueRecordSize(fmt)
 	if off < 0 || off+sz > b.Len() {
-		fail FontMissing{Reason: "truncated GPOS ValueRecord"}
+		fail FontMissing{"truncated GPOS ValueRecord"}
 	}
 	let m = int(fmt)
 	if (m & 4) == 0 {
@@ -83,13 +83,13 @@ func readValueXAdvance(b []byte, off int, fmt uint16) int fails FontMissing {
 
 func parseCoverage(b []byte, off int) coverageTable fails FontMissing {
 	if off < 0 || off+4 > b.Len() {
-		fail FontMissing{Reason: "truncated GPOS Coverage"}
+		fail FontMissing{"truncated GPOS Coverage"}
 	}
 	let fmt = try readU16(b, off)
 	if fmt == uint16(1) {
 		let count = int(try readU16(b, off+2))
 		if off+4+count*2 > b.Len() {
-			fail FontMissing{Reason: "truncated GPOS Coverage format 1"}
+			fail FontMissing{"truncated GPOS Coverage format 1"}
 		}
 		let mut glyphs = []uint16{}
 		for i in 0..count {
@@ -100,7 +100,7 @@ func parseCoverage(b []byte, off int) coverageTable fails FontMissing {
 	if fmt == uint16(2) {
 		let count = int(try readU16(b, off+2))
 		if off+4+count*6 > b.Len() {
-			fail FontMissing{Reason: "truncated GPOS Coverage format 2"}
+			fail FontMissing{"truncated GPOS Coverage format 2"}
 		}
 		let mut ranges = []covRange{}
 		for i in 0..count {
@@ -113,7 +113,7 @@ func parseCoverage(b []byte, off int) coverageTable fails FontMissing {
 		}
 		return coverageTable{format: fmt, glyphs: []uint16{}, ranges: ranges}
 	}
-	fail FontMissing{Reason: "unsupported GPOS Coverage format"}
+	fail FontMissing{"unsupported GPOS Coverage format"}
 }
 
 func lookupCoverage(cov coverageTable, gid uint16) (int, bool) {
@@ -153,17 +153,17 @@ func lookupCoverage(cov coverageTable, gid uint16) (int, bool) {
 
 func parseClassDef(b []byte, off int) classDef fails FontMissing {
 	if off < 0 || off+4 > b.Len() {
-		fail FontMissing{Reason: "truncated GPOS ClassDef"}
+		fail FontMissing{"truncated GPOS ClassDef"}
 	}
 	let fmt = try readU16(b, off)
 	if fmt == uint16(1) {
 		if off+6 > b.Len() {
-			fail FontMissing{Reason: "truncated GPOS ClassDef format 1"}
+			fail FontMissing{"truncated GPOS ClassDef format 1"}
 		}
 		let start = try readU16(b, off+2)
 		let count = int(try readU16(b, off+4))
 		if off+6+count*2 > b.Len() {
-			fail FontMissing{Reason: "truncated GPOS ClassDef format 1 array"}
+			fail FontMissing{"truncated GPOS ClassDef format 1 array"}
 		}
 		let mut vals = []uint16{}
 		for i in 0..count {
@@ -174,7 +174,7 @@ func parseClassDef(b []byte, off int) classDef fails FontMissing {
 	if fmt == uint16(2) {
 		let count = int(try readU16(b, off+2))
 		if off+4+count*6 > b.Len() {
-			fail FontMissing{Reason: "truncated GPOS ClassDef format 2"}
+			fail FontMissing{"truncated GPOS ClassDef format 2"}
 		}
 		let mut ranges = []classRange{}
 		for i in 0..count {
@@ -187,7 +187,7 @@ func parseClassDef(b []byte, off int) classDef fails FontMissing {
 		}
 		return classDef{format: fmt, startGlyph: uint16(0), values: []uint16{}, ranges: ranges}
 	}
-	fail FontMissing{Reason: "unsupported GPOS ClassDef format"}
+	fail FontMissing{"unsupported GPOS ClassDef format"}
 }
 
 func lookupClass(cd classDef, gid uint16) int {
@@ -221,7 +221,7 @@ func lookupClass(cd classDef, gid uint16) int {
 
 func parsePairPos(b []byte, subOff int) pairPosSub fails FontMissing {
 	if subOff < 0 || subOff+10 > b.Len() {
-		fail FontMissing{Reason: "truncated GPOS PairPos subtable"}
+		fail FontMissing{"truncated GPOS PairPos subtable"}
 	}
 	let fmt = try readU16(b, subOff)
 	let covRel = int(try readU16(b, subOff+2))
@@ -233,19 +233,19 @@ func parsePairPos(b []byte, subOff int) pairPosSub fails FontMissing {
 	if fmt == uint16(1) {
 		let pairSetCount = int(try readU16(b, subOff+8))
 		if subOff+10+pairSetCount*2 > b.Len() {
-			fail FontMissing{Reason: "truncated GPOS PairPos format 1"}
+			fail FontMissing{"truncated GPOS PairPos format 1"}
 		}
 		let mut sets = []pairSet{}
 		for i in 0..pairSetCount {
 			let psRel = int(try readU16(b, subOff+10+i*2))
 			let psOff = subOff + psRel
 			if psOff+2 > b.Len() {
-				fail FontMissing{Reason: "truncated GPOS PairSet"}
+				fail FontMissing{"truncated GPOS PairSet"}
 			}
 			let pvCount = int(try readU16(b, psOff))
 			let stride = 2 + vsz1 + vsz2
 			if psOff+2+pvCount*stride > b.Len() {
-				fail FontMissing{Reason: "truncated GPOS PairValueRecords"}
+				fail FontMissing{"truncated GPOS PairValueRecords"}
 			}
 			let mut pairs = []pairValue{}
 			for j in 0..pvCount {
@@ -255,7 +255,7 @@ func parsePairPos(b []byte, subOff int) pairPosSub fails FontMissing {
 				let x2 = try readValueXAdvance(b, rec+2+vsz1, vf2)
 				pairs = pairs.Append(pairValue{second: second, xAdv: x1 + x2})
 			}
-			sets = sets.Append(pairSet{pairs: pairs})
+			sets = sets.Append(pairSet{pairs})
 		}
 		return pairPosSub{
 			format:      fmt,
@@ -270,7 +270,7 @@ func parsePairPos(b []byte, subOff int) pairPosSub fails FontMissing {
 	}
 	if fmt == uint16(2) {
 		if subOff+16 > b.Len() {
-			fail FontMissing{Reason: "truncated GPOS PairPos format 2 header"}
+			fail FontMissing{"truncated GPOS PairPos format 2 header"}
 		}
 		let c1Rel = int(try readU16(b, subOff+8))
 		let c2Rel = int(try readU16(b, subOff+10))
@@ -281,7 +281,7 @@ func parsePairPos(b []byte, subOff int) pairPosSub fails FontMissing {
 		let stride = vsz1 + vsz2
 		let total = c1Count * c2Count
 		if subOff+16+total*stride > b.Len() {
-			fail FontMissing{Reason: "truncated GPOS PairPos format 2 matrix"}
+			fail FontMissing{"truncated GPOS PairPos format 2 matrix"}
 		}
 		let mut mat = []int{}
 		for idx in 0..total {
@@ -301,25 +301,25 @@ func parsePairPos(b []byte, subOff int) pairPosSub fails FontMissing {
 			classMatrix: mat,
 		}
 	}
-	fail FontMissing{Reason: "unsupported GPOS PairPos format"}
+	fail FontMissing{"unsupported GPOS PairPos format"}
 }
 
 func parseGPOS(gpos []byte, numGlyphs int) gposTable fails FontMissing {
 	if gpos.Len() < 10 {
-		fail FontMissing{Reason: "truncated GPOS header"}
+		fail FontMissing{"truncated GPOS header"}
 	}
 	let featOff = int(try readU16(gpos, 6))
 	let lookupListOff = int(try readU16(gpos, 8))
 	if featOff+2 > gpos.Len() || lookupListOff+2 > gpos.Len() {
-		fail FontMissing{Reason: "GPOS list offset out of bounds"}
+		fail FontMissing{"GPOS list offset out of bounds"}
 	}
 	let featCount = int(try readU16(gpos, featOff))
 	if featOff+2+featCount*6 > gpos.Len() {
-		fail FontMissing{Reason: "truncated GPOS FeatureList"}
+		fail FontMissing{"truncated GPOS FeatureList"}
 	}
 	let lookupCount = int(try readU16(gpos, lookupListOff))
 	if lookupListOff+2+lookupCount*2 > gpos.Len() {
-		fail FontMissing{Reason: "truncated GPOS LookupList"}
+		fail FontMissing{"truncated GPOS LookupList"}
 	}
 	let kernTag = makeTag('k', 'e', 'r', 'n')
 	let mut wanted = []bool{false}.Repeat(lookupCount)
@@ -330,16 +330,16 @@ func parseGPOS(gpos []byte, numGlyphs int) gposTable fails FontMissing {
 			let fRel = int(try readU16(gpos, rec+4))
 			let fOff = featOff + fRel
 			if fOff+4 > gpos.Len() {
-				fail FontMissing{Reason: "truncated GPOS kern feature"}
+				fail FontMissing{"truncated GPOS kern feature"}
 			}
 			let idxCount = int(try readU16(gpos, fOff+2))
 			if fOff+4+idxCount*2 > gpos.Len() {
-				fail FontMissing{Reason: "truncated GPOS kern feature indices"}
+				fail FontMissing{"truncated GPOS kern feature indices"}
 			}
 			for j in 0..idxCount {
 				let li = int(try readU16(gpos, fOff+4+j*2))
 				if li >= lookupCount {
-					fail FontMissing{Reason: "GPOS lookup index out of range"}
+					fail FontMissing{"GPOS lookup index out of range"}
 				}
 				wanted[li] = true
 			}
@@ -353,12 +353,12 @@ func parseGPOS(gpos []byte, numGlyphs int) gposTable fails FontMissing {
 		let lRel = int(try readU16(gpos, lookupListOff+2+li*2))
 		let lOff = lookupListOff + lRel
 		if lOff+6 > gpos.Len() {
-			fail FontMissing{Reason: "truncated GPOS Lookup"}
+			fail FontMissing{"truncated GPOS Lookup"}
 		}
 		let lType = int(try readU16(gpos, lOff))
 		let subCount = int(try readU16(gpos, lOff+4))
 		if lOff+6+subCount*2 > gpos.Len() {
-			fail FontMissing{Reason: "truncated GPOS Lookup subtables"}
+			fail FontMissing{"truncated GPOS Lookup subtables"}
 		}
 		let mut subs = []pairPosSub{}
 		if lType == 2 {
@@ -371,7 +371,7 @@ func parseGPOS(gpos []byte, numGlyphs int) gposTable fails FontMissing {
 				let sRel = int(try readU16(gpos, lOff+6+s*2))
 				let extOff = lOff + sRel
 				if extOff+8 > gpos.Len() {
-					fail FontMissing{Reason: "truncated GPOS Extension subtable"}
+					fail FontMissing{"truncated GPOS Extension subtable"}
 				}
 				let extType = int(try readU16(gpos, extOff+2))
 				if extType == 2 {
@@ -381,11 +381,11 @@ func parseGPOS(gpos []byte, numGlyphs int) gposTable fails FontMissing {
 			}
 		}
 		if subs.Len() > 0 {
-			lookups = lookups.Append(gposLookup{subs: subs})
+			lookups = lookups.Append(gposLookup{subs})
 		}
 	}
 	let _ = numGlyphs
-	gposTable{lookups: lookups}
+	gposTable{lookups}
 }
 
 func lookupPairPos(sub pairPosSub, left uint16, right uint16) (int, bool) {

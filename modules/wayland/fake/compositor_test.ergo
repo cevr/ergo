@@ -144,7 +144,7 @@ func globalOf(m wire.Message) option.Option[proto.RegistryEvent] {
 	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
 		return option.None
 	}
-	option.Some[proto.RegistryEvent]{Value: e}
+	option.Some[proto.RegistryEvent]{e}
 }
 
 // formatOf parses a wl_shm.format.
@@ -153,7 +153,7 @@ func formatOf(m wire.Message) option.Option[proto.ShmFormat] {
 	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
 		return option.None
 	}
-	option.Some[proto.ShmFormat]{Value: e}
+	option.Some[proto.ShmFormat]{e}
 }
 
 // seatOf parses a wl_seat event.
@@ -162,7 +162,7 @@ func seatOf(m wire.Message) option.Option[proto.SeatEvent] {
 	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
 		return option.None
 	}
-	option.Some[proto.SeatEvent]{Value: e}
+	option.Some[proto.SeatEvent]{e}
 }
 
 // displayOf parses a wl_display event.
@@ -171,7 +171,7 @@ func displayOf(m wire.Message) option.Option[proto.DisplayEvent] {
 	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
 		return option.None
 	}
-	option.Some[proto.DisplayEvent]{Value: e}
+	option.Some[proto.DisplayEvent]{e}
 }
 
 // callbackOf parses a wl_callback.done.
@@ -180,7 +180,7 @@ func callbackOf(m wire.Message) option.Option[proto.CallbackDone] {
 	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
 		return option.None
 	}
-	option.Some[proto.CallbackDone]{Value: e}
+	option.Some[proto.CallbackDone]{e}
 }
 
 // pingOf parses an xdg_wm_base.ping.
@@ -189,7 +189,7 @@ func pingOf(m wire.Message) option.Option[proto.WmPing] {
 	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
 		return option.None
 	}
-	option.Some[proto.WmPing]{Value: e}
+	option.Some[proto.WmPing]{e}
 }
 
 // xdgOf parses an xdg_surface.configure.
@@ -198,7 +198,7 @@ func xdgOf(m wire.Message) option.Option[proto.XdgConfigure] {
 	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
 		return option.None
 	}
-	option.Some[proto.XdgConfigure]{Value: e}
+	option.Some[proto.XdgConfigure]{e}
 }
 
 // topOf parses an xdg_toplevel event.
@@ -207,7 +207,7 @@ func topOf(m wire.Message) option.Option[proto.ToplevelEvent] {
 	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
 		return option.None
 	}
-	option.Some[proto.ToplevelEvent]{Value: e}
+	option.Some[proto.ToplevelEvent]{e}
 }
 
 // pointerOf parses a wl_pointer event.
@@ -216,7 +216,7 @@ func pointerOf(m wire.Message) option.Option[proto.PointerEvent] {
 	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
 		return option.None
 	}
-	option.Some[proto.PointerEvent]{Value: e}
+	option.Some[proto.PointerEvent]{e}
 }
 
 // keyboardOf parses a wl_keyboard event.
@@ -225,7 +225,7 @@ func keyboardOf(m wire.Message) option.Option[proto.KeyboardEvent] {
 	case proto.UnknownEvent, wire.Truncated, wire.BadString, wire.MissingFD, wire.TrailingBytes:
 		return option.None
 	}
-	option.Some[proto.KeyboardEvent]{Value: e}
+	option.Some[proto.KeyboardEvent]{e}
 }
 
 // handshakeRes is a handshake's outcome: whether every reply was the
@@ -244,7 +244,7 @@ func handshake(r rig) handshakeRes {
 	if syncReplies.Len() != 2 {
 		return fail
 	}
-	if callbackOf(syncReplies[0]) != (option.Some[proto.CallbackDone]{Value: proto.CallbackDone{Data: uint32(0)}}) {
+	if callbackOf(syncReplies[0]) != (option.Some[proto.CallbackDone]{proto.CallbackDone{uint32(0)}}) {
 		return fail
 	}
 	match displayOf(syncReplies[1]) {
@@ -296,10 +296,10 @@ func handshake(r rig) handshakeRes {
 	if formats.Len() != 2 {
 		return fail
 	}
-	if formatOf(formats[0]) != (option.Some[proto.ShmFormat]{Value: proto.ShmFormat{Format: uint32(0)}}) {
+	if formatOf(formats[0]) != (option.Some[proto.ShmFormat]{proto.ShmFormat{uint32(0)}}) {
 		return fail
 	}
-	if formatOf(formats[1]) != (option.Some[proto.ShmFormat]{Value: proto.ShmFormat{Format: uint32(1)}}) {
+	if formatOf(formats[1]) != (option.Some[proto.ShmFormat]{proto.ShmFormat{uint32(1)}}) {
 		return fail
 	}
 	if !bindOK(r, uint32(3), "xdg_wm_base", uint32(2), wmId) {
@@ -406,11 +406,11 @@ test PingPongAlwaysReplies {
 	assert hs.Ok
 	let surf = proto.NewSurfaceMachine()
 	for serial in []uint32{uint32(0), uint32(1), uint32(7), uint32(123456), uint32(4294967295)} {
-		Script(r.f, []Scripted{Ping{Serial: serial}})
+		Script(r.f, []Scripted{Ping{serial}})
 		let msgs = drain(r.c)
 		assert msgs.Len() == 1
 		if msgs.Len() == 1 {
-			assert pingOf(msgs[0]) == option.Some[proto.WmPing]{Value: proto.WmPing{Serial: serial}}
+			assert pingOf(msgs[0]) == option.Some[proto.WmPing]{proto.WmPing{serial}}
 		}
 		let pong = proto.Ping(surf, serial)
 		assert sendMsg(r.c, proto.PongRequest(wmId, pong))
@@ -810,8 +810,8 @@ test AllDeclaredRequestsAccepted {
 	assert flagsOf(r.f) == []bool{false, false, true}
 	assert sendMsg(r.c, rawWords(wmId, uint16(1), []uint32{uint32(40)}))
 	assert sendMsg(r.c, proto.GetXdgSurface(wmId, uint32(41), surfId))
-	Script(r.f, []Scripted{Ping{Serial: uint32(42)}})
-	assert sendMsg(r.c, proto.PongRequest(wmId, proto.Pong{Serial: uint32(42)}))
+	Script(r.f, []Scripted{Ping{uint32(42)}})
+	assert sendMsg(r.c, proto.PongRequest(wmId, proto.Pong{uint32(42)}))
 	Step(r.f)
 	assert noViolation(r.f)
 	assert sendMsg(r.c, rawWords(wmId, uint16(0), []uint32{}))

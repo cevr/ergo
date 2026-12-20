@@ -260,7 +260,7 @@ func RunCode(args []string, workDir string, environ []string, tooling Tooling) i
 				io.Stderr.Eprintln("ergo code api: unexpected argument " + f.pos[0])
 				return 2
 			}
-			let v = code.Reader.Api(code.ApiQuery{Package: codeFlagStr(f, "package")}) catch {
+			let v = code.Reader.Api(code.ApiQuery{codeFlagStr(f, "package")}) catch {
 			case code.NoPackage as e:
 				return codeFailPrint("NoPackage", rpc.Encode(e), asJSON)
 			}
@@ -521,17 +521,17 @@ func codeLoaded(l codeLoader, dir string) lintLoadOutcome fails code.CheckFailed
 	let opts = LintOptions{Paths: []string{}, Presets: []string{}, LintConfig: "", LintConfigSet: false, Rules: []string{}, Gate: 0.0, GateSet: false, Strict: false, Json: false, Fresh: false, Jobs: 1, StdDir: "", Help: false, HelpAll: false, SelfExe: l.tooling.Self.Exe}
 	loadLintWorkspace(opts, dir, l.environ, Map[string, string]{}, true, false, false, copystore.None(), Map[string, lintPackageRead]{}) catch {
 	case driver.DiscoverError as de:
-		return code.CheckFailed{Reason: de.Path + ": " + de.Reason}
+		return code.CheckFailed{de.Path + ": " + de.Reason}
 	case driver.ParseError as pe:
-		return code.CheckFailed{Reason: driver.FormatParseError(pe)}
+		return code.CheckFailed{driver.FormatParseError(pe)}
 	case driver.CycleError as ce:
-		return code.CheckFailed{Reason: driver.FormatCycle(ce)}
+		return code.CheckFailed{driver.FormatCycle(ce)}
 	case fs.NotFound as nf:
-		return code.CheckFailed{Reason: nf.Path + ": not found"}
+		return code.CheckFailed{nf.Path + ": not found"}
 	case fs.Denied as dn:
-		return code.CheckFailed{Reason: dn.Path + ": permission denied"}
+		return code.CheckFailed{dn.Path + ": permission denied"}
 	case fs.Failed as ff:
-		return code.CheckFailed{Reason: ff.Path + ": " + ff.Reason}
+		return code.CheckFailed{ff.Path + ": " + ff.Reason}
 	}
 }
 
@@ -739,13 +739,13 @@ func codeTablesAtRevision(dir string, base string, tmpRoot string, environ []str
 	}
 	let a = archive.Read(tarText.Bytes(), 1<<40) catch {
 	case _:
-		return codeRevisionFailure{Reason: "git archive " + base + ": not a tar archive"}
+		return codeRevisionFailure{"git archive " + base + ": not a tar archive"}
 	}
 	let tmp = try fs.MkdirTemp(tmpRoot, "ergo-code-diff-base-")
 	let _ = archive.Extract(a, tmp) catch {
 	case archive.LinkOnDisk as l:
 		codeRemoveScratch(tmp)
-		return codeRevisionFailure{Reason: "git archive " + base + ": " + l.Path + ": a link on disk"}
+		return codeRevisionFailure{"git archive " + base + ": " + l.Path + ": a link on disk"}
 	case fs.NotFound as e:
 		codeRemoveScratch(tmp)
 		return e
@@ -786,7 +786,7 @@ func codeTablesAtRevision(dir string, base string, tmpRoot string, environ []str
 func codeDiffRun(mem fstest.Memory, results Map[string, exec.Result], args []string) (int, string) {
 	let rec = io.NewRecorder()
 	let rc = with context {
-		exec.Runner: exec.Script{Results: results},
+		exec.Runner: exec.Script{results},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,
@@ -856,12 +856,12 @@ func codeRemoveScratch(tmp string) needs fs.Files | fs.Writes {
 func codeGit(dir string, args []string) string fails codeRevisionFailure needs exec.Runner {
 	let r = exec.Runner.Run(exec.New("git", slices.Concat([]string{"--no-optional-locks"}, args)).WithDir(dir)) catch {
 	case exec.NotFound | exec.Denied:
-		return codeRevisionFailure{Reason: "git " + strings.Join(args, " ") + ": git cannot run"}
+		return codeRevisionFailure{"git " + strings.Join(args, " ") + ": git cannot run"}
 	case exec.Failed as f:
-		return codeRevisionFailure{Reason: "git " + strings.Join(args, " ") + ": " + f.Reason}
+		return codeRevisionFailure{"git " + strings.Join(args, " ") + ": " + f.Reason}
 	}
 	if r.Status != 0 {
-		return codeRevisionFailure{Reason: "git " + strings.Join(args, " ") + ": exit status " + strconv.Itoa(r.Status) + ": " + strings.TrimSpace(r.Stderr)}
+		return codeRevisionFailure{"git " + strings.Join(args, " ") + ": exit status " + strconv.Itoa(r.Status) + ": " + strings.TrimSpace(r.Stderr)}
 	}
 	r.Stdout
 }
@@ -873,12 +873,12 @@ func codeGitArchive(top string, base string, paths []string) string fails codeRe
 	let args = slices.Concat([]string{"--no-optional-locks", "archive", "--format=tar", "--end-of-options", base}, paths)
 	let r = exec.Runner.Run(exec.New("git", args).WithDir(top)) catch {
 	case exec.NotFound | exec.Denied:
-		return codeRevisionFailure{Reason: "git archive " + base + ": git cannot run"}
+		return codeRevisionFailure{"git archive " + base + ": git cannot run"}
 	case exec.Failed as f:
-		return codeRevisionFailure{Reason: "git archive " + base + ": " + f.Reason}
+		return codeRevisionFailure{"git archive " + base + ": " + f.Reason}
 	}
 	if r.Status != 0 {
-		return codeRevisionFailure{Reason: "git archive " + base + ": exit status " + strconv.Itoa(r.Status) + ": " + strings.TrimSpace(r.Stderr)}
+		return codeRevisionFailure{"git archive " + base + ": exit status " + strconv.Itoa(r.Status) + ": " + strings.TrimSpace(r.Stderr)}
 	}
 	r.Stdout
 }
@@ -1271,14 +1271,14 @@ func codeAtoi(s string) option.Option[int] {
 	case _:
 		return option.None
 	}
-	option.Some[int]{Value: n}
+	option.Some[int]{n}
 }
 
 // codeFlagStr is flag name's string value as an option.
 func codeFlagStr(f codeFlags, name string) option.Option[string] {
 	match f.strs.Get(name) {
 	case option.Some[string] as s:
-		option.Some[string]{Value: s.Value}
+		option.Some[string]{s.Value}
 	case option.None:
 		option.None
 	}
@@ -1298,7 +1298,7 @@ func codeFlagList(f codeFlags, name string) []string {
 func codeFlagInt(f codeFlags, name string) option.Option[int] {
 	match f.ints.Get(name) {
 	case option.Some[int] as s:
-		option.Some[int]{Value: s.Value}
+		option.Some[int]{s.Value}
 	case option.None:
 		option.None
 	}

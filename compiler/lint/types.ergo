@@ -143,7 +143,7 @@ func ParseSeverity(word string) uint8 fails BadConfig {
 	if word == "error" {
 		return SeverityError
 	}
-	BadConfig{Message: "unknown lint severity \(word)"}
+	BadConfig{"unknown lint severity \(word)"}
 }
 
 // BadConfig is a typed failure returned when a configuration document or setting is invalid.

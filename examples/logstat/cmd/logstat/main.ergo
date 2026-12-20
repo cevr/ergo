@@ -64,7 +64,7 @@ func readFile(path string) Batch fails os.Exit needs fs.Files | io.Stderr {
 	case fs.Failed as e:
 		return os.Exit{Code: 1, Message: "logstat: cannot read \(path): \(e.Reason)"}
 	}
-	with context { io.Stdin: io.Input{Text: text} } {
+	with context { io.Stdin: io.Input{text} } {
 		read(path)
 	}
 }
@@ -121,7 +121,7 @@ func ran(args []string, input string) string fails fs.NotFound | fs.Denied | fs.
 	try disk.WriteFile("b.log", "10.0.0.2 - - [08/Nov/2026:10:00:01 +0000] \"GET /x HTTP/1.1\" 500 - 0.500\nnot a line\n")
 	try disk.MkdirAll("logs")
 	let out = io.NewRecorder()
-	with context { io.Stdout: out, io.Stderr: out, io.Stdin: io.Input{Text: input}, fs.Files: disk } {
+	with context { io.Stdout: out, io.Stderr: out, io.Stdin: io.Input{input}, fs.Files: disk } {
 		run(args) catch {
 		case os.Exit as e:
 			out.Println("exit \(e.Code): \(e.Message)")

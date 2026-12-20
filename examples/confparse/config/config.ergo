@@ -79,7 +79,7 @@ func ParseLevel(name string) Level fails UnknownLevel {
 	case "error":
 		Error
 	case _:
-		UnknownLevel{Name: name}
+		UnknownLevel{name}
 	}
 }
 

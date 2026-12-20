@@ -38,7 +38,7 @@ func GoModels() []GoModel {
 func GoModelOf(id string) option.Option[GoModel] {
 	for _, m in GoModels() {
 		if m.ID == id {
-			return option.Some[GoModel]{Value: m}
+			return option.Some[GoModel]{m}
 		}
 	}
 	option.None
@@ -127,7 +127,7 @@ func ParseGoCatalog(body string) []GoModel fails llm.InvalidResponse {
 	let obj = try DecodeJSONObject(body)
 	let mut out = []GoModel{}
 	for _, item in JSONArrayField(obj, "data") {
-		if JSONStringField(item, "type") != (option.Some[string]{Value: "chat"}) {
+		if JSONStringField(item, "type") != (option.Some[string]{"chat"}) {
 			continue
 		}
 		let id = match JSONStringField(item, "id") {
@@ -222,7 +222,7 @@ func ParseISOMillis(text string) option.Option[int64] {
 	let doy = (153*mp+2)/5 + d - 1
 	let doe = yoe*365 + yoe/4 - yoe/100 + doy
 	let days = int64(era*146097 + doe - 719468)
-	option.Some[int64]{Value: ((days*int64(24)+int64(h))*int64(60)+int64(mi))*int64(60000) + int64(s)*int64(1000)}
+	option.Some[int64]{((days*int64(24)+int64(h))*int64(60)+int64(mi))*int64(60000) + int64(s)*int64(1000)}
 }
 
 func goLimitName(body string) string {
@@ -268,7 +268,7 @@ func ClassifyOpenCodeFailure(status int, headers []http.Field, body string, nowM
 				nowMs + GoWindowMs()
 			}
 		}
-		return HTTPFailureMapping{LLM: llm.Refused{Reason: QuotaSpentReason(goLimitName(body))}, Turn: turn.FailureUsageLimit{ResetAtMs: reset}, RateLimit: rate}
+		return HTTPFailureMapping{LLM: llm.Refused{QuotaSpentReason(goLimitName(body))}, Turn: turn.FailureUsageLimit{reset}, RateLimit: rate}
 	}
 	ClassifyHTTPFailure(status, headers, body, nowMs)
 }
@@ -345,14 +345,14 @@ func posMod(x int, m int) int { ((x % m) + m) % m }
 func goLawReply() GoShape { GoReply{Text: "ok-go", Calls: []llm.Call{}, Input: 8, Output: 3, CacheRead: 0} }
 
 func goLawClient(shapes []GoShape) DirectClient fails DirectProviderError | http.InvalidClient {
-	try makeInMemLawClient(adapter.OpenCodeGoDirect, "kimi-k3.1-pro", "acc-go", BearerAuth{Token: config.NewRedacted("sk-oc-go")}, GoFake(shapes))
+	try makeInMemLawClient(adapter.OpenCodeGoDirect, "kimi-k3.1-pro", "acc-go", BearerAuth{config.NewRedacted("sk-oc-go")}, GoFake(shapes))
 }
 
 // GoShapesClassify: each error shape of the gateway reaches the turn as OpenCode's own client reads it: a bad key and a key with no subscription are unauthorized, a rate limit is retried after its retry-after (one minute without one), and a spent quota is refused, never retried, until its retry-after, else its resetsAt, else one Go window.
 law GoShapesClassify(sec int) {
 	let s = 1 + posMod(sec, 3600)
 	let now = int64(1795000000000)
-	let req = http.Request{Method: "POST", Path: "/", RawPath: "/", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: `{"stream":false}`}}
+	let req = http.Request{Method: "POST", Path: "/", RawPath: "/", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{`{"stream":false}`}}
 	let rec = http.NewRecorder()
 	let mapOf = func(shape GoShape) HTTPFailureMapping {
 		let resp = with context { http.Streaming: rec } { GoResponse(req, shape) }
@@ -360,17 +360,17 @@ law GoShapesClassify(sec int) {
 	}
 	let bad = mapOf(GoBadKey)
 	let noSub = mapOf(GoNoSubscription)
-	let rate = mapOf(GoRateLimited{RetryAfterSec: s})
-	let rateBare = mapOf(GoRateLimited{RetryAfterSec: 0})
+	let rate = mapOf(GoRateLimited{s})
+	let rateBare = mapOf(GoRateLimited{0})
 	let spent = mapOf(GoQuotaSpent{Limit: "5 hour", RetryAfterSec: s, ResetsAt: "2026-11-21T15:00:00.000Z"})
 	let spentAt = mapOf(GoQuotaSpent{Limit: "weekly", RetryAfterSec: 0, ResetsAt: "2026-11-23T00:00:00.000Z"})
 	let spentBare = mapOf(GoQuotaSpent{Limit: "monthly", RetryAfterSec: 0, ResetsAt: ""})
 		bad.LLM == llm.Unauthorized && noSub.LLM == llm.Unauthorized &&
-		rate.LLM == llm.RateLimited{After: option.Some[int]{Value: s * 1000}} && rate.Turn == turn.FailureUsageLimit{ResetAtMs: now + int64(s*1000)} &&
-		rateBare.Turn == turn.FailureUsageLimit{ResetAtMs: now + int64(60000)} &&
-		spent.LLM == llm.Refused{Reason: QuotaSpentReason("5 hour")} && spent.Turn == turn.FailureUsageLimit{ResetAtMs: now + int64(s*1000)} &&
-		spentAt.LLM == llm.Refused{Reason: QuotaSpentReason("weekly")} && spentAt.Turn == turn.FailureUsageLimit{ResetAtMs: int64(1795392000000)} &&
-		spentBare.Turn == turn.FailureUsageLimit{ResetAtMs: now + GoWindowMs()}
+		rate.LLM == llm.RateLimited{option.Some[int]{s * 1000}} && rate.Turn == turn.FailureUsageLimit{now + int64(s*1000)} &&
+		rateBare.Turn == turn.FailureUsageLimit{now + int64(60000)} &&
+		spent.LLM == llm.Refused{QuotaSpentReason("5 hour")} && spent.Turn == turn.FailureUsageLimit{now + int64(s*1000)} &&
+		spentAt.LLM == llm.Refused{QuotaSpentReason("weekly")} && spentAt.Turn == turn.FailureUsageLimit{int64(1795392000000)} &&
+		spentBare.Turn == turn.FailureUsageLimit{now + GoWindowMs()}
 }
 
 // GoUsageIsTheGatewaysTokens: a Go reply's usage is the tokens the gateway billed (opencode.tokens: input without cache reads, output, cache reads), buffered or streamed, and its spend and list cost follow from them.
@@ -383,7 +383,7 @@ law GoUsageIsTheGatewaysTokens(a int, b int, c int) {
 	case AccountRotationRefusedError | AntigravityDirectGatedError | NotDirectDriverError | ProxyOrSpoofRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError | http.InvalidClient:
 		return false
 	}
-	let r = llm.Request{System: "s", Messages: []llm.Message{llm.User{Text: "hi"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
+	let r = llm.Request{System: "s", Messages: []llm.Message{llm.User{"hi"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
 	let t = client.Generate(r) catch {
 	case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema:
 		return false
@@ -415,7 +415,7 @@ law GoToolCallsRoundTrip(n int) {
 		calls = calls.Append(llm.Call{Id: "call_\(i)", Name: "read", Arguments: "{\"path\":\"f\(i).md\"}"})
 	}
 	let shape = GoReply{Text: "", Calls: calls, Input: 5, Output: 2, CacheRead: 0}
-	let r = llm.Request{System: "s", Messages: []llm.Message{llm.User{Text: "hi"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
+	let r = llm.Request{System: "s", Messages: []llm.Message{llm.User{"hi"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
 	let bc = goLawClient([]GoShape{shape}) catch {
 	case AccountRotationRefusedError | AntigravityDirectGatedError | NotDirectDriverError | ProxyOrSpoofRefusedError | MissingCredentialError | CapabilityUnsupportedError | TurnHeldByPoolError | AbortedAfterFirstDeltaError | ConcurrentTurnRefusedError | InvalidProviderConfigError | ProviderWireError | DirectLoopIntegrationError | http.InvalidClient:
 		return false
@@ -444,7 +444,7 @@ law TheCatalogIsTheGatewaysList() {
 	}
 	let mut ok = parsed.Len() == 3
 	for _, m in parsed {
-		ok = ok && GoModelOf(m.ID) == option.Some[GoModel]{Value: m}
+		ok = ok && GoModelOf(m.ID) == option.Some[GoModel]{m}
 	}
 	ok
 }

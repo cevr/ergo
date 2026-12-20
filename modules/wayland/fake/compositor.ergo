@@ -257,7 +257,7 @@ func queuePacketFDs(c FakeCompositor, fds own []net.FD) {
 	for cur.Len() > 0 {
 		let (fd, rest) = slices.Take(cur, 0)
 		cur = rest
-		cells = cells.Append(fdCell{fd: fd})
+		cells = cells.Append(fdCell{fd})
 	}
 	offerCells(c, cells, 0)
 }
@@ -304,7 +304,7 @@ func NewFakeCompositor(link own client.FakeTransport) FakeCompositor {
 func Violation(c FakeCompositor) option.Option[ProtocolViolation] {
 	let s = c.st.Get()
 	if s.failed {
-		return option.Some[ProtocolViolation]{Value: ProtocolViolation{Object: s.vObject, Code: s.vCode, Message: s.vMessage}}
+		return option.Some[ProtocolViolation]{ProtocolViolation{Object: s.vObject, Code: s.vCode, Message: s.vMessage}}
 	}
 	option.None
 }
@@ -319,7 +319,7 @@ func LastCommit(c FakeCompositor) option.Option[Committed] {
 	for r in s.committed.Damage {
 		dmg = dmg.Append(r)
 	}
-	option.Some[Committed]{Value: Committed{Width: s.committed.Width, Height: s.committed.Height, Pixels: []byte{}.AppendBytes(s.committed.Pixels), Damage: dmg}}
+	option.Some[Committed]{Committed{Width: s.committed.Width, Height: s.committed.Height, Pixels: []byte{}.AppendBytes(s.committed.Pixels), Damage: dmg}}
 }
 
 // Released is every buffer wl_buffer.release was sent for, in order.
@@ -353,7 +353,7 @@ func Step(c FakeCompositor) {
 			return
 		}
 		match got {
-		case option.Some[client.Packet]{Value: pkt}:
+		case option.Some[client.Packet]{pkt}:
 			c.st.Update(func(x fakeState) fakeState {
 				fakeState{..x, inbox: x.inbox.AppendBytes(pkt.Bytes)}
 			})
@@ -385,7 +385,7 @@ func pump(c FakeCompositor) bool {
 	let m = stream.Messages[0]
 	if c.front.Len() == 0 {
 		match c.fds.Poll() {
-		case option.Some[fdCell]{Value: cell}:
+		case option.Some[fdCell]{cell}:
 			offerCells(c, []fdCell{}.Append(cell), 1)
 		case option.None:
 		}
@@ -394,7 +394,7 @@ func pump(c FakeCompositor) bool {
 	let mut firstFd = 0
 	let mut avail = c.fds.Len()
 	match c.front.Poll() {
-	case option.Some[fdCell]{Value: cell}:
+	case option.Some[fdCell]{cell}:
 		firstFd = cell.fd.Fd()
 		avail = avail + 1
 		stash = stash.Append(cell)
@@ -441,7 +441,7 @@ func violate(s fakeState, object uint32, code uint32, message string) (fakeState
 // the replies to send, and how many queued descriptors it took.
 func handle(s fakeState, m wire.Message, fdCount int, firstFd int) (fakeState, []wire.Message, int) {
 	match findObj(s, m.Object) {
-	case option.Some[fakeObject]{Value: name}:
+	case option.Some[fakeObject]{name}:
 		return onKind(s, name, m, fdCount, firstFd)
 	case option.None:
 		let (s2, replies) = violate(s, m.Object, errInvalidObject, "unbound object")
@@ -1279,7 +1279,7 @@ func surfaceOf(s fakeState) uint32 {
 func findObj(s fakeState, id uint32) option.Option[fakeObject] {
 	for o in s.objs {
 		if o.id == id {
-			return option.Some[fakeObject]{Value: o}
+			return option.Some[fakeObject]{o}
 		}
 	}
 	option.None
@@ -1289,7 +1289,7 @@ func findObj(s fakeState, id uint32) option.Option[fakeObject] {
 func findKind(s fakeState, kind int) option.Option[fakeObject] {
 	for o in s.objs {
 		if o.kind == kind {
-			return option.Some[fakeObject]{Value: o}
+			return option.Some[fakeObject]{o}
 		}
 	}
 	option.None
@@ -1299,7 +1299,7 @@ func findKind(s fakeState, kind int) option.Option[fakeObject] {
 func findXdgFor(s fakeState, surf uint32) option.Option[fakeObject] {
 	for o in s.objs {
 		if o.kind == kXdgSurface && o.surf == surf {
-			return option.Some[fakeObject]{Value: o}
+			return option.Some[fakeObject]{o}
 		}
 	}
 	option.None
@@ -1388,7 +1388,7 @@ func evWords(object uint32, opcode uint16, ws []uint32) wire.Message {
 
 // evString is a message whose one argument is a string.
 func evString(object uint32, opcode uint16, text string) wire.Message {
-	let e = codec.EncodeArgs([]wire.ArgKind{wire.StringKind}, []wire.Arg{wire.StrArg{V: text}}) catch {
+	let e = codec.EncodeArgs([]wire.ArgKind{wire.StringKind}, []wire.Arg{wire.StrArg{text}}) catch {
 	case wire.BadString, wire.ArgMismatch:
 		return wire.Message{Object: object, Opcode: opcode, Payload: []byte{}}
 	}
@@ -1397,7 +1397,7 @@ func evString(object uint32, opcode uint16, text string) wire.Message {
 
 // evGlobal is a wl_registry.global of one advertised global.
 func evGlobal(registry uint32, g globalDef) wire.Message {
-	let e = codec.EncodeArgs([]wire.ArgKind{wire.UintKind, wire.StringKind, wire.UintKind}, []wire.Arg{wire.UintArg{V: g.Name}, wire.StrArg{V: g.Iface}, wire.UintArg{V: g.Version}}) catch {
+	let e = codec.EncodeArgs([]wire.ArgKind{wire.UintKind, wire.StringKind, wire.UintKind}, []wire.Arg{wire.UintArg{g.Name}, wire.StrArg{g.Iface}, wire.UintArg{g.Version}}) catch {
 	case wire.BadString, wire.ArgMismatch:
 		return wire.Message{Object: registry, Opcode: evRegistryGlobal, Payload: []byte{}}
 	}
@@ -1406,7 +1406,7 @@ func evGlobal(registry uint32, g globalDef) wire.Message {
 
 // evError is wl_display.error of object with code and message.
 func evError(object uint32, code uint32, message string) wire.Message {
-	let e = codec.EncodeArgs([]wire.ArgKind{wire.ObjectKind, wire.UintKind, wire.StringKind}, []wire.Arg{wire.ObjArg{Id: object}, wire.UintArg{V: code}, wire.StrArg{V: message}}) catch {
+	let e = codec.EncodeArgs([]wire.ArgKind{wire.ObjectKind, wire.UintKind, wire.StringKind}, []wire.Arg{wire.ObjArg{object}, wire.UintArg{code}, wire.StrArg{message}}) catch {
 	case wire.BadString, wire.ArgMismatch:
 		return wire.Message{Object: displayId, Opcode: evDisplayError, Payload: []byte{}}
 	}
@@ -1425,7 +1425,7 @@ func evDone(callback uint32, data uint32) wire.Message {
 
 // evTopConfigure is an xdg_toplevel.configure of w by h, no states.
 func evTopConfigure(top uint32, w int, h int) wire.Message {
-	let e = codec.EncodeArgs([]wire.ArgKind{wire.IntKind, wire.IntKind, wire.ArrayKind}, []wire.Arg{wire.IntArg{V: int32(w)}, wire.IntArg{V: int32(h)}, wire.ArrayArg{V: []byte{}}}) catch {
+	let e = codec.EncodeArgs([]wire.ArgKind{wire.IntKind, wire.IntKind, wire.ArrayKind}, []wire.Arg{wire.IntArg{int32(w)}, wire.IntArg{int32(h)}, wire.ArrayArg{[]byte{}}}) catch {
 	case wire.BadString, wire.ArgMismatch:
 		return wire.Message{Object: top, Opcode: evToplevelConfigure, Payload: []byte{}}
 	}

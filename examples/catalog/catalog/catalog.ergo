@@ -133,7 +133,7 @@ func Sample(n int) Catalog {
 			0
 		}
 		products = products.Append(Product{
-			Sku:    xml.Attribute{Value: "SKU-" + strconv.Itoa(1000+i)},
+			Sku:    xml.Attribute{"SKU-" + strconv.Itoa(1000+i)},
 			Title:  if i%3 == 0 { "Mug & saucer <set of " + strconv.Itoa(2+i%4) + ">" } else { "Notebook no. " + strconv.Itoa(i) },
 			Cents:  int64(250 + i*37%9000),
 			Status: status,

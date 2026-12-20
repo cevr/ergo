@@ -108,21 +108,21 @@ func fold(e ast.Expr, k Consts) ast.Expr {
 		let x = fold(n.X, k)
 		match x {
 		case ast.Num as m:
-			ast.Num{V: -m.V}
+			ast.Num{-m.V}
 		case ast.Neg as inner:
 			inner.X
 		case ast.BoolLit, ast.Var, ast.Not, ast.Bin, ast.If, ast.Let:
-			ast.Neg{X: x}
+			ast.Neg{x}
 		}
 	case ast.Not as n:
 		let x = fold(n.X, k)
 		match x {
 		case ast.BoolLit as b:
-			ast.BoolLit{V: !b.V}
+			ast.BoolLit{!b.V}
 		case ast.Not as inner:
 			inner.X
 		case ast.Num, ast.Var, ast.Neg, ast.Bin, ast.If, ast.Let:
-			ast.Not{X: x}
+			ast.Not{x}
 		}
 	case ast.Bin as b:
 		foldBin(b.Op, fold(b.L, k), fold(b.R, k))
@@ -137,7 +137,7 @@ func fold(e ast.Expr, k Consts) ast.Expr {
 	case ast.Let as l:
 		let v = fold(l.Val, k)
 		if ast.IsLiteral(v) {
-			return fold(l.Body, Known{Name: l.Name, Lit: option.Some{Value: v}, Outer: k})
+			return fold(l.Body, Known{Name: l.Name, Lit: option.Some{v}, Outer: k})
 		}
 		ast.Let{Name: l.Name, Val: v, Body: fold(l.Body, Known{Name: l.Name, Lit: option.None, Outer: k})}
 	}
@@ -146,15 +146,15 @@ func fold(e ast.Expr, k Consts) ast.Expr {
 // foldBin is the operator op on the folded operands l and r.
 func foldBin(op ast.Op, l ast.Expr, r ast.Expr) ast.Expr {
 	match (op, l, r) {
-	case (ast.And, ast.BoolLit{V: true}, _), (ast.Or, ast.BoolLit{V: false}, _):
+	case (ast.And, ast.BoolLit{true}, _), (ast.Or, ast.BoolLit{false}, _):
 		r
-	case (ast.And, ast.BoolLit{V: false}, _), (ast.Or, ast.BoolLit{V: true}, _):
+	case (ast.And, ast.BoolLit{false}, _), (ast.Or, ast.BoolLit{true}, _):
 		l
-	case (ast.And, _, ast.BoolLit{V: true}), (ast.Or, _, ast.BoolLit{V: false}):
+	case (ast.And, _, ast.BoolLit{true}), (ast.Or, _, ast.BoolLit{false}):
 		l
-	case (ast.Add, _, ast.Num{V: 0}), (ast.Sub, _, ast.Num{V: 0}), (ast.Mul, _, ast.Num{V: 1}):
+	case (ast.Add, _, ast.Num{0}), (ast.Sub, _, ast.Num{0}), (ast.Mul, _, ast.Num{1}):
 		l
-	case (ast.Add, ast.Num{V: 0}, _), (ast.Mul, ast.Num{V: 1}, _):
+	case (ast.Add, ast.Num{0}, _), (ast.Mul, ast.Num{1}, _):
 		r
 	case _:
 		constant(op, l, r)
@@ -181,9 +181,9 @@ func constant(op ast.Op, l ast.Expr, r ast.Expr) ast.Expr {
 func valueOf(e ast.Expr) option.Option[eval.Value] {
 	match e {
 	case ast.Num as n:
-		option.Some{Value: eval.IntV{N: n.V}}
+		option.Some{eval.IntV{n.V}}
 	case ast.BoolLit as b:
-		option.Some{Value: eval.BoolV{B: b.V}}
+		option.Some{eval.BoolV{b.V}}
 	case ast.Var, ast.Neg, ast.Not, ast.Bin, ast.If, ast.Let:
 		option.None
 	}
@@ -193,9 +193,9 @@ func valueOf(e ast.Expr) option.Option[eval.Value] {
 func literal(v eval.Value) ast.Expr {
 	match v {
 	case eval.IntV as i:
-		ast.Num{V: i.N}
+		ast.Num{i.N}
 	case eval.BoolV as b:
-		ast.BoolLit{V: b.B}
+		ast.BoolLit{b.B}
 	}
 }
 
@@ -219,49 +219,49 @@ func known(k Consts, name string) option.Option[ast.Expr] {
 // literal folds to its branch, a let of a literal substitutes it, and
 // double negation folds away.
 law FoldsConstants(e ast.Expr, seed int, a int, b int) {
-	let x = ast.Num{V: a}
-	let y = ast.Num{V: b}
-	if Fold(ast.Bin{Op: ast.Add, L: x, R: y}) != (ast.Num{V: a + b}) {
+	let x = ast.Num{a}
+	let y = ast.Num{b}
+	if Fold(ast.Bin{Op: ast.Add, L: x, R: y}) != (ast.Num{a + b}) {
 		return false
 	}
-	if Fold(ast.Bin{Op: ast.Sub, L: x, R: y}) != (ast.Num{V: a - b}) {
+	if Fold(ast.Bin{Op: ast.Sub, L: x, R: y}) != (ast.Num{a - b}) {
 		return false
 	}
-	if Fold(ast.Bin{Op: ast.Mul, L: x, R: y}) != (ast.Num{V: a * b}) {
+	if Fold(ast.Bin{Op: ast.Mul, L: x, R: y}) != (ast.Num{a * b}) {
 		return false
 	}
-	if Fold(ast.Bin{Op: ast.Lt, L: x, R: y}) != (ast.BoolLit{V: a < b}) {
+	if Fold(ast.Bin{Op: ast.Lt, L: x, R: y}) != (ast.BoolLit{a < b}) {
 		return false
 	}
-	if Fold(ast.Bin{Op: ast.Eq, L: x, R: y}) != (ast.BoolLit{V: a == b}) {
+	if Fold(ast.Bin{Op: ast.Eq, L: x, R: y}) != (ast.BoolLit{a == b}) {
 		return false
 	}
 	if b != 0 {
-		if Fold(ast.Bin{Op: ast.Div, L: x, R: y}) != (ast.Num{V: a / b}) {
+		if Fold(ast.Bin{Op: ast.Div, L: x, R: y}) != (ast.Num{a / b}) {
 			return false
 		}
-		if Fold(ast.Bin{Op: ast.Mod, L: x, R: y}) != (ast.Num{V: a % b}) {
+		if Fold(ast.Bin{Op: ast.Mod, L: x, R: y}) != (ast.Num{a % b}) {
 			return false
 		}
 	}
-	let chosen = ast.Num{V: if a < b { a } else { b }}
+	let chosen = ast.Num{if a < b { a } else { b }}
 	if Fold(ast.If{Cond: ast.Bin{Op: ast.Lt, L: x, R: y}, Then: x, Else: y}) != chosen {
 		return false
 	}
-	if Fold(ast.Let{Name: "k", Val: x, Body: ast.Var{Name: "k"}}) != (ast.Num{V: a}) {
+	if Fold(ast.Let{Name: "k", Val: x, Body: ast.Var{"k"}}) != (ast.Num{a}) {
 		return false
 	}
 	for s in ast.Samples(e, seed) {
-		if Fold(ast.Neg{X: ast.Neg{X: s}}) != Fold(s) {
+		if Fold(ast.Neg{ast.Neg{s}}) != Fold(s) {
 			return false
 		}
-		if Fold(ast.Not{X: ast.Not{X: s}}) != Fold(s) {
+		if Fold(ast.Not{ast.Not{s}}) != Fold(s) {
 			return false
 		}
-		if Fold(ast.If{Cond: ast.BoolLit{V: true}, Then: s, Else: ast.Num{V: 0}}) != Fold(s) {
+		if Fold(ast.If{Cond: ast.BoolLit{true}, Then: s, Else: ast.Num{0}}) != Fold(s) {
 			return false
 		}
-		if Fold(ast.If{Cond: ast.BoolLit{V: false}, Then: ast.Num{V: 0}, Else: s}) != Fold(s) {
+		if Fold(ast.If{Cond: ast.BoolLit{false}, Then: ast.Num{0}, Else: s}) != Fold(s) {
 			return false
 		}
 	}
@@ -273,37 +273,37 @@ law FoldsConstants(e ast.Expr, seed int, a int, b int) {
 law FoldsIdentities(e ast.Expr, seed int) {
 	for x in ast.Samples(e, seed) {
 		let fx = Fold(x)
-		if Fold(ast.Bin{Op: ast.Add, L: x, R: ast.Num{V: 0}}) != fx {
+		if Fold(ast.Bin{Op: ast.Add, L: x, R: ast.Num{0}}) != fx {
 			return false
 		}
-		if Fold(ast.Bin{Op: ast.Add, L: ast.Num{V: 0}, R: x}) != fx {
+		if Fold(ast.Bin{Op: ast.Add, L: ast.Num{0}, R: x}) != fx {
 			return false
 		}
-		if Fold(ast.Bin{Op: ast.Sub, L: x, R: ast.Num{V: 0}}) != fx {
+		if Fold(ast.Bin{Op: ast.Sub, L: x, R: ast.Num{0}}) != fx {
 			return false
 		}
-		if Fold(ast.Bin{Op: ast.Mul, L: x, R: ast.Num{V: 1}}) != fx {
+		if Fold(ast.Bin{Op: ast.Mul, L: x, R: ast.Num{1}}) != fx {
 			return false
 		}
-		if Fold(ast.Bin{Op: ast.Mul, L: ast.Num{V: 1}, R: x}) != fx {
+		if Fold(ast.Bin{Op: ast.Mul, L: ast.Num{1}, R: x}) != fx {
 			return false
 		}
-		if Fold(ast.Bin{Op: ast.And, L: ast.BoolLit{V: true}, R: x}) != fx {
+		if Fold(ast.Bin{Op: ast.And, L: ast.BoolLit{true}, R: x}) != fx {
 			return false
 		}
-		if Fold(ast.Bin{Op: ast.And, L: x, R: ast.BoolLit{V: true}}) != fx {
+		if Fold(ast.Bin{Op: ast.And, L: x, R: ast.BoolLit{true}}) != fx {
 			return false
 		}
-		if Fold(ast.Bin{Op: ast.Or, L: ast.BoolLit{V: false}, R: x}) != fx {
+		if Fold(ast.Bin{Op: ast.Or, L: ast.BoolLit{false}, R: x}) != fx {
 			return false
 		}
-		if Fold(ast.Bin{Op: ast.Or, L: x, R: ast.BoolLit{V: false}}) != fx {
+		if Fold(ast.Bin{Op: ast.Or, L: x, R: ast.BoolLit{false}}) != fx {
 			return false
 		}
-		if Fold(ast.Bin{Op: ast.And, L: ast.BoolLit{V: false}, R: x}) != (ast.BoolLit{V: false}) {
+		if Fold(ast.Bin{Op: ast.And, L: ast.BoolLit{false}, R: x}) != (ast.BoolLit{false}) {
 			return false
 		}
-		if Fold(ast.Bin{Op: ast.Or, L: ast.BoolLit{V: true}, R: x}) != (ast.BoolLit{V: true}) {
+		if Fold(ast.Bin{Op: ast.Or, L: ast.BoolLit{true}, R: x}) != (ast.BoolLit{true}) {
 			return false
 		}
 	}
@@ -314,14 +314,14 @@ law FoldsIdentities(e ast.Expr, seed int) {
 // constant of the name it binds, in its body or after it.
 law ShadowingHidesAConstant(e ast.Expr, seed int) {
 	for x in ast.Samples(e, seed) {
-		let inner = ast.Let{Name: "k", Val: x, Body: ast.Var{Name: "k"}}
-		let outer = ast.Let{Name: "k", Val: ast.Num{V: 1}, Body: inner}
+		let inner = ast.Let{Name: "k", Val: x, Body: ast.Var{"k"}}
+		let outer = ast.Let{Name: "k", Val: ast.Num{1}, Body: inner}
 		if Fold(outer) != Fold(inner) {
 			return false
 		}
-		let sibling = ast.Bin{Op: ast.Add, L: inner, R: ast.Var{Name: "k"}}
-		let apart = ast.Bin{Op: ast.Add, L: inner, R: ast.Num{V: 1}}
-		if Fold(ast.Let{Name: "k", Val: ast.Num{V: 1}, Body: sibling}) != Fold(apart) {
+		let sibling = ast.Bin{Op: ast.Add, L: inner, R: ast.Var{"k"}}
+		let apart = ast.Bin{Op: ast.Add, L: inner, R: ast.Num{1}}
+		if Fold(ast.Let{Name: "k", Val: ast.Num{1}, Body: sibling}) != Fold(apart) {
 			return false
 		}
 	}

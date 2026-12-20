@@ -801,7 +801,7 @@ law ConformanceCliDispatchLaw(seed uint64) {
 	results[trackedKey] = runScriptResult(0, "alpha/one_test.go\npkg/ergo.mod\npkg/thing.ergo\n", "")
 	results[goKey] = runScriptResult(0, "{\"Action\":\"output\",\"Output\":\"=== RUN   TestOne/effect.alpha\\n\"}\n{\"Action\":\"pass\",\"Test\":\"TestOne/effect.alpha\"}\n", "")
 	results[ergoKey] = runScriptResult(0, "ok law Thing.ThingCheck\n", "")
-	let script = exec.Script{Results: results}
+	let script = exec.Script{results}
 	let reps = 1 + int(seed%uint64(2))
 	for _ in 0..reps {
 		let rec = io.NewRecorder()

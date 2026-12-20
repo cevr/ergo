@@ -45,7 +45,7 @@ func Load(text string) []Reading fails csv.ParseError | MissingColumn | BadNumbe
 		}
 	}
 	if at.Len() == 0 {
-		return MissingColumn{Name: columns[0]}
+		return MissingColumn{columns[0]}
 	}
 	out
 }
@@ -104,7 +104,7 @@ func header(fields []string) []int fails MissingColumn {
 			}
 		}
 		if found < 0 {
-			return MissingColumn{Name: name}
+			return MissingColumn{name}
 		}
 		at = at.Append(found)
 	}

@@ -79,7 +79,7 @@ func rootRemoveAll(r HostRoot, path string) fails Denied | Failed | Escapes {
 // for a step out of the root, else rawFails's.
 func rootFails(path string, e int, reason string) fails NotFound | Denied | Failed | Escapes {
 	if e == -1 && reason == "path escapes from parent" {
-		return Escapes{Path: path}
+		return Escapes{path}
 	}
 	try rawFails(path, e, reason)
 }
@@ -156,13 +156,13 @@ func checkRootAgreement() rootVerdict fails NotFound | Denied | Failed | Escapes
 		viaGo = viaGo + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes {
 			// Go's failure as rootErr gives it (rootFailure's e and reason).
 			if oe == 2 {
-				return NotFound{Path: dir}
+				return NotFound{dir}
 			}
 			if oe == 13 {
-				return Denied{Path: dir}
+				return Denied{dir}
 			}
 			if oe != 0 && reason == "path escapes from parent" {
-				return Escapes{Path: dir}
+				return Escapes{dir}
 			}
 			if oe != 0 {
 				return Failed{Path: dir, Reason: reason}

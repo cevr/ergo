@@ -30,7 +30,7 @@ let Blank = Desk{Stage: permit.Start, Log: []Entry{}, Next: 0, Code: ""}
 law LogKeepsTheNewest(n int where 0 <= n && n <= 60) {
 	let mut d = Blank
 	for i in 0..n {
-		d = machines.Next(d, Track(d, Do{Signal: permit.Chose{Overnight: i%2 == 0}}))
+		d = machines.Next(d, Track(d, Do{permit.Chose{i%2 == 0}}))
 	}
 	let kept = if n < LogLimit { n } else { LogLimit }
 	if d.Log.Len() != kept || d.Next != n {
@@ -139,7 +139,7 @@ func Track(d0 Desk, s Signal) machines.Decision[Desk, core.Never] {
 law IgnoredIsAStay(s permit.Stage, sig permit.Signal) {
 	match permit.Step(s, sig) {
 	case machines.Ignore, machines.Reject:
-		match Track(Desk{..Blank, Stage: s}, Do{Signal: sig}) {
+		match Track(Desk{..Blank, Stage: s}, Do{sig}) {
 		case machines.Stay[Desk]:
 			true
 		case machines.Enter[Desk], machines.Ignore, machines.Reject:
@@ -154,7 +154,7 @@ law IgnoredIsAStay(s permit.Stage, sig permit.Signal) {
 func Timer(d Desk) option.Option[machines.Timeout[Signal]] {
 	match permit.Timer(d.Stage) {
 	case option.Some[machines.Timeout[permit.Signal]] as t:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: t.Value.In, Signal: Do{Signal: t.Value.Signal}}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: t.Value.In, Signal: Do{t.Value.Signal}}}
 	case option.None:
 		option.None
 	}

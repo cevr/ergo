@@ -476,7 +476,7 @@ func inlineTarget(q mut inlines) option.Option[Target] {
 		spnl(q)
 		if peek(q) == ')' {
 			q.pos += 1
-			return option.Some[Target]{Value: Target{Dest: d.Value, Title: title}}
+			return option.Some[Target]{Target{Dest: d.Value, Title: title}}
 		}
 	case option.None:
 	}
@@ -509,7 +509,7 @@ func closeBracket(q mut inlines, root int) {
 		if label != "" {
 			match q.refs.Get(NormalizeLabel(label)) {
 			case option.Some as r:
-				target = option.Some[Target]{Value: Target{Dest: r.Value.Dest, Title: r.Value.Title}}
+				target = option.Some[Target]{Target{Dest: r.Value.Dest, Title: r.Value.Title}}
 			case option.None:
 			}
 		}
@@ -573,7 +573,7 @@ func linkDestination(q mut inlines) option.Option[string] {
 			if c == '>' {
 				let d = NormalizeURI(UnescapeString(strings.Slice(s, q.pos+1, i)))
 				q.pos = i + 1
-				return option.Some[string]{Value: d}
+				return option.Some[string]{d}
 			}
 			if c == '<' || c == '\n' {
 				return option.None
@@ -610,7 +610,7 @@ func linkDestination(q mut inlines) option.Option[string] {
 		q.pos = start
 		return option.None
 	}
-	option.Some[string]{Value: NormalizeURI(UnescapeString(strings.Slice(s, start, q.pos)))}
+	option.Some[string]{NormalizeURI(UnescapeString(strings.Slice(s, start, q.pos)))}
 }
 
 // linkTitle reads a link title in "", '' or ().
@@ -634,7 +634,7 @@ func linkTitle(q mut inlines) option.Option[string] {
 		if c == closing {
 			let t = UnescapeString(strings.Slice(s, q.pos+1, i))
 			q.pos = i + 1
-			return option.Some[string]{Value: t}
+			return option.Some[string]{t}
 		}
 		if opening == '(' && c == '(' {
 			return option.None
@@ -924,7 +924,7 @@ func ParseReference(s string) option.Option[Def] {
 		case option.None:
 			""
 		}
-		option.Some[Def]{Value: Def{Len: q.pos, Key: key, Ref: Ref{Dest: d.Value, Title: t}}}
+		option.Some[Def]{Def{Len: q.pos, Key: key, Ref: Ref{Dest: d.Value, Title: t}}}
 	}
 }
 

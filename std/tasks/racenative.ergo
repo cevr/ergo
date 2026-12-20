@@ -48,7 +48,7 @@ func raceBody[T own, E, R](blocks []func() T fails E needs R) T fails E needs R 
 	let signals = queue.New[raceSignal](n)
 	let flags = sync.NewRef[[]int](raceZeroFlags(n))
 	match raceChain[T, E, R](blocks, n-1, signals, flags) {
-	case raceDone[T]{Value: v}:
+	case raceDone[T]{v}:
 		return v
 	case raceFailed[E] as f:
 		fail f.Error
@@ -116,10 +116,10 @@ func raceStart[T own, E, R](blocks []func() T fails E needs R, idx int, signals 
 // Failed[E], so no private runtime binding is needed to read it.
 func raceTake[T own, E](t own Task[T, E]) raceEnd[T, E] defects {
 	match task.ExitOf(t) {
-	case task.Done[T]{Value: v}:
-		raceDone[T]{Value: v}
+	case task.Done[T]{v}:
+		raceDone[T]{v}
 	case task.Failed[E] as f:
-		raceFailed[E]{Error: f.Error}
+		raceFailed[E]{f.Error}
 	case task.Defected as d:
 		die d.Reason
 	case task.Stopped:
@@ -147,14 +147,14 @@ func raceChain[T own, E, R](blocks []func() T fails E needs R, at int, signals q
 	let end = raceChain[T, E, R](blocks, at-1, signals, flags)
 	let flag = flags.Get()[idx]
 	match end {
-	case raceDone[T]{Value: v}:
+	case raceDone[T]{v}:
 		mine.Stop()
 		mine.Close()
-		raceDone[T]{Value: v}
+		raceDone[T]{v}
 	case raceFailed[E] as f:
 		mine.Stop()
 		mine.Close()
-		raceFailed[E]{Error: f.Error}
+		raceFailed[E]{f.Error}
 	case raceNone:
 		if flag == 1 || flag == 2 {
 			raceTake[T, E](mine)
@@ -212,7 +212,7 @@ func raceBlocks(sleeps []int, failing []bool, start time.Time, ends sync.Ref[[]d
 			}
 			time.Scheduler.Sleep(d)
 			if bad {
-				fail raceOdd{N: idx}
+				fail raceOdd{idx}
 			}
 			idx + 100
 		})
@@ -261,7 +261,7 @@ func raceOn(route own func() raceResult needs time.Scheduler | time.Clock defect
 	let t = task.Go(func() raceResult fails raceOdd needs time.Scheduler | time.Clock defects { route() })
 	match task.ExitOf(t) {
 	case task.Done[raceResult] as d:
-		option.Some[raceResult]{Value: d.Value}
+		option.Some[raceResult]{d.Value}
 	case task.Failed[raceOdd]:
 		option.None
 	case task.Defected:

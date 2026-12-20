@@ -889,7 +889,7 @@ func ptynativeOpenPipe() (ptynativePipeBody, ptynativePipeBody) fails Failed | U
 	case Unsupported:
 		let _ = ptynativeRawClose(wfd)
 		let _ = ptynativeRawClose(rfd)
-		fail Unsupported{Reason: "pipe is unsupported"}
+		fail Unsupported{"pipe is unsupported"}
 	}
 	let w = ptynativeReattachPipe(wfd) catch {
 	case Failed as f:
@@ -901,7 +901,7 @@ func ptynativeOpenPipe() (ptynativePipeBody, ptynativePipeBody) fails Failed | U
 		r.Close()
 		let _ = ptynativeRawClose(wfd)
 		let _ = ptynativeRawClose(rfd)
-		fail Unsupported{Reason: "pipe is unsupported"}
+		fail Unsupported{"pipe is unsupported"}
 	}
 	let _ = ptynativeRawClose(rfd)
 	let _ = ptynativeRawClose(wfd)

@@ -21,7 +21,7 @@ func ParseProcStatusPPid(statusText string) option.Option[int] {
 		case strconv.Malformed, strconv.OutOfRange:
 			return option.None
 		}
-		return option.Some{Value: ppid}
+		return option.Some{ppid}
 	}
 	option.None
 }
@@ -65,7 +65,7 @@ func UnderGoTest(startPid int) bool needs fs.Files {
 			return false
 		}
 		let next = match ParseProcStatusPPid(st) {
-		case option.Some{Value: p}:
+		case option.Some{p}:
 			p
 		case option.None:
 			return false

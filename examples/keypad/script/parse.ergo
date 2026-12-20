@@ -34,23 +34,23 @@ func Parse(line string) Line fails BadLine {
 		if words.Len() != 2 {
 			return BadLine{Text: text, Why: "key takes one character"}
 		}
-		Press{Key: keypad.Char{Cap: words[1]}}
+		Press{keypad.Char{words[1]}}
 	case "space":
-		Press{Key: keypad.Char{Cap: " "}}
+		Press{keypad.Char{" "}}
 	case "back":
-		Press{Key: keypad.Backspace}
+		Press{keypad.Backspace}
 	case "shift":
-		Press{Key: keypad.Shift}
+		Press{keypad.Shift}
 	case "return":
-		Press{Key: keypad.Return}
+		Press{keypad.Return}
 	case "wait":
-		Wait{For: try millis(text, words)}
+		Wait{try millis(text, words)}
 	case "focus":
-		Other{Signal: keypad.Focus{ID: try one(text, words)}}
+		Other{keypad.Focus{try one(text, words)}}
 	case "remove":
-		Other{Signal: keypad.Remove{ID: try one(text, words)}}
+		Other{keypad.Remove{try one(text, words)}}
 	case "close":
-		Other{Signal: keypad.Close}
+		Other{keypad.Close}
 	case "add":
 		if words.Len() != 5 {
 			return BadLine{Text: text, Why: "add takes ID LAYOUT MIN MAX"}
@@ -58,7 +58,7 @@ func Parse(line string) Line fails BadLine {
 		let layout = try layoutOf(text, words[2])
 		let min = try intOf(text, words[3])
 		let max = try intOf(text, words[4])
-		Other{Signal: keypad.Add{Spec: keypad.Spec{ID: words[1], Layout: layout, Min: min, Max: max}}}
+		Other{keypad.Add{keypad.Spec{ID: words[1], Layout: layout, Min: min, Max: max}}}
 	case _:
 		BadLine{Text: text, Why: "unknown word \(w)"}
 	}

@@ -26,7 +26,7 @@ test NearestRank {
 }
 
 test MeanRoundsDown {
-	assert Mean([]int{1, 2}) == option.Some[int]{Value: 1}
+	assert Mean([]int{1, 2}) == option.Some[int]{1}
 	assert Mean([]int{}) == option.None
 }
 

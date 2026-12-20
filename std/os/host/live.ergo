@@ -174,7 +174,7 @@ func readOneProcess(r hostReads, dir string) option.Option[Process] fails Unavai
 		}
 		return Unavailable{Target: cmdPath, Reason: err.Reason}
 	}
-	option.Some[Process]{Value: Process{
+	option.Some[Process]{Process{
 		PID:        st.PID,
 		PPID:       st.PPID,
 		State:      st.State,
@@ -222,7 +222,7 @@ func probeMountVolume(r hostReads, mountPoint string) option.Option[Volume] fail
 	if info.Total == int64(0) {
 		return noVolume()
 	}
-	option.Some[Volume]{Value: Volume{
+	option.Some[Volume]{Volume{
 		Path:           mountPoint,
 		TotalBytes:     info.Total,
 		FreeBytes:      info.Free,
@@ -251,7 +251,7 @@ func readDarwinMounts(r hostReads) []Mount fails Unavailable | Malformed {
 			return Malformed{Source: "getfsstat:" + mp, Reason: "filesystem free or available bytes exceed total"}
 		}
 		let vol = if entry.Total > int64(0) {
-			option.Some[Volume]{Value: Volume{
+			option.Some[Volume]{Volume{
 				Path:           mp,
 				TotalBytes:     entry.Total,
 				FreeBytes:      entry.Free,
@@ -391,14 +391,14 @@ func liveFixtureReadFile(path string) string fails fs.NotFound | fs.Denied | fs.
 	if path == "/proc/self/mountinfo" {
 		return "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
 	}
-	return fs.NotFound{Path: path}
+	return fs.NotFound{path}
 }
 
 func liveFixtureReadDir(path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
 	if path == "/proc" {
 		return []string{"1", "self"}
 	}
-	return fs.NotFound{Path: path}
+	return fs.NotFound{path}
 }
 
 func liveFixtureStatfs(_ string) statfsInfo fails Unavailable {

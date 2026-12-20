@@ -52,7 +52,7 @@ func ExtractSpecCitations(line string) []SpecCitation {
 	let mut i = 0
 	for i < n {
 		match matchSpecCitationAt(visible, i) {
-		case option.Some{Value: m}:
+		case option.Some{m}:
 			for num in expandSpecItemList(m.List) {
 				out = out.Append(SpecCitation{Full: m.Spec + ".md, " + m.Heading + " " + num, Spec: m.Spec, Heading: m.Heading, Number: num})
 			}
@@ -90,7 +90,7 @@ func matchSpecCitationAt(s string, i int) option.Option[specCitationMatch] {
 		if e < n && s[e] == ' ' {
 			let end = matchSpecItemList(s, e+1)
 			if end >= 0 {
-				found = option.Some[specCitationMatch]{Value: specCitationMatch{Spec: s[i:g], Heading: s[p:e], List: s[e+1 : end], End: end}}
+				found = option.Some[specCitationMatch]{specCitationMatch{Spec: s[i:g], Heading: s[p:e], List: s[e+1 : end], End: end}}
 			}
 		}
 		if found != option.None {
@@ -312,7 +312,7 @@ func specSections(text string) []specSection {
 			continue
 		}
 		match specItemNumber(line) {
-		case option.Some{Value: num}:
+		case option.Some{num}:
 			for idx in stack {
 				out[idx].Numbers = out[idx].Numbers.Append(num)
 			}
@@ -389,7 +389,7 @@ func specItemNumber(line string) option.Option[string] {
 	if i == 0 || i+1 >= n || line[i] != '.' || line[i+1] != ' ' {
 		return option.None
 	}
-	option.Some[string]{Value: line[0:i]}
+	option.Some[string]{line[0:i]}
 }
 
 // isSpecNameByte is a spec name's class [a-z0-9-].
@@ -441,7 +441,7 @@ func SpecCitationFindings(files []string, texts []string, specs Map[string, stri
 				}
 				let mut items = []specSection{}
 				match sections.Get(c.Spec) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					items = v
 				case option.None:
 				}
@@ -455,7 +455,7 @@ func SpecCitationFindings(files []string, texts []string, specs Map[string, stri
 	for key, _ in dangling {
 		if allow.Get(key) == option.None {
 			match strings.Cut(key, "\t") {
-			case option.Some{Value: h}:
+			case option.Some{h}:
 				out = out.Append(h.Before + ": " + strconv.Quote(h.After) + " names no item of docs/spec: cite the item that states the rule")
 			case option.None:
 			}
@@ -471,7 +471,7 @@ func SpecCitationFindings(files []string, texts []string, specs Map[string, stri
 		}
 		let mut owner = ""
 		match allow.Get(key) {
-		case option.Some{Value: o}:
+		case option.Some{o}:
 			owner = o
 		case option.None:
 		}
@@ -577,8 +577,8 @@ func specCitationFixedCases() bool {
 	let parseOK =
 			slices.Equal(pProblems, []string{"allow.txt:2: want `file<TAB>citation<TAB>owner`, got " + strconv.Quote("bad-row"), "allow.txt:3: want `file<TAB>citation<TAB>owner`, got " + strconv.Quote("b.go\tzrows.md, Entry 4\t   ")}) &&
 			pAllow.Len() == 2 &&
-			pAllow.Get("a.go\tzrows.md, Entry 4") == option.Some[string]{Value: "U"} &&
-			pAllow.Get("c.go\tzrows.md, Entry 4") == option.Some[string]{Value: " V "}
+			pAllow.Get("a.go\tzrows.md, Entry 4") == option.Some[string]{"U"} &&
+			pAllow.Get("c.go\tzrows.md, Entry 4") == option.Some[string]{" V "}
 	readOK && ruleOK && allowOK && parseOK
 }
 

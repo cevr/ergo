@@ -1300,7 +1300,7 @@ func tomlFloatText(s string) bool {
 	let mut exp = ""
 	let mut hasExp = false
 	match strings.Cut(lower, "e") {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		mant = h.Before
 		exp = h.After
 		hasExp = true
@@ -1313,7 +1313,7 @@ func tomlFloatText(s string) bool {
 	let mut frac = ""
 	let mut hasFrac = false
 	match strings.Cut(mant, ".") {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		whole = h.Before
 		frac = h.After
 		hasFrac = true

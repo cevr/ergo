@@ -87,10 +87,10 @@ func TurnOf(v Vec) Turn {
 	let ax = abs(v.X)
 	let ay = abs(v.Y)
 	if ax > ay {
-		return Turned{To: if v.X < 0 { Left } else { Right }}
+		return Turned{if v.X < 0 { Left } else { Right }}
 	}
 	if ay > ax {
-		return Turned{To: if v.Y < 0 { Up } else { Down }}
+		return Turned{if v.Y < 0 { Up } else { Down }}
 	}
 	Steady
 }

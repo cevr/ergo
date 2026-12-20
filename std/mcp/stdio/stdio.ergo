@@ -42,12 +42,12 @@ law DeliversConcurrentNotifications(kinds []int, key string) {
 	let emitTool = mcp.Tool{
 		Name:        "emit",
 		Description: "emits resource and log notifications",
-		Input:       json.Object{Members: []json.Member{}},
+		Input:       json.Object{[]json.Member{}},
 		Call:        func(arguments json.Value) json.Value fails mcp.ToolError {
 			let _ = mcp.NotifyResourceUpdated(notifier, target)
 			let _ = mcp.NotifyResourceUpdated(notifier, other)
-			let _ = mcp.Notify(notifier, mcp.LogMessage("info", "stdio", json.Str{Value: key}))
-			json.Str{Value: "ok"}
+			let _ = mcp.Notify(notifier, mcp.LogMessage("info", "stdio", json.Str{key}))
+			json.Str{"ok"}
 		},
 	}
 	let rs = mcp.StaticResources([]mcp.Resource{
@@ -56,7 +56,7 @@ law DeliversConcurrentNotifications(kinds []int, key string) {
 		if uri == target {
 			return []mcp.ResourceContents{mcp.TextContents(uri, "text/plain", "stdio-body")}
 		}
-		mcp.ResourceNotFound{URI: uri}
+		mcp.ResourceNotFound{uri}
 	})
 	let full = mcp.WithResources(mcp.Server{Name: "stdio-law", Version: "1", Tools: []mcp.Tool{emitTool}}, rs)
 

@@ -75,7 +75,7 @@ func ListCommitments(state State, status option.Option[CommitmentStatus], owner 
 		}
 		let ownerMatch = match owner {
 		case option.Some[string] as want:
-			c.Owner == option.Some[string]{Value: want.Value}
+			c.Owner == option.Some[string]{want.Value}
 		case option.None:
 			true
 		}
@@ -230,8 +230,8 @@ func QueryRunSummary(state State, repo string, run string, landingsLimit int) Ru
 		[]LandingSummary{}
 	} else {
 		let page = QueryLandingList(state, LandingFilter{
-			Repo:   option.Some[string]{Value: repo},
-			Run:    option.Some[string]{Value: run},
+			Repo:   option.Some[string]{repo},
+			Run:    option.Some[string]{run},
 			Limit:  landingsLimit,
 			Offset: 0,
 		})
@@ -333,7 +333,7 @@ func QueryDecisionList(state State, filter DecisionFilter) DecisionPage {
 		let scopeOK = matchOptEq(filter.Scope, d.Scope)
 		let unitOK = match filter.UnitID {
 		case option.Some[string] as want:
-			d.UnitID == (option.Some[string]{Value: want.Value})
+			d.UnitID == (option.Some[string]{want.Value})
 		case option.None:
 			true
 		}
@@ -434,7 +434,7 @@ func eventFieldsMatch(ev LedgerEvent, repo option.Option[string], run option.Opt
 	let actorOK = matchOptEq(actor, ev.Actor)
 	let unitOK = match unitID {
 	case option.Some[string] as want:
-		ev.UnitID == (option.Some[string]{Value: want.Value})
+		ev.UnitID == (option.Some[string]{want.Value})
 	case option.None:
 		true
 	}
@@ -480,9 +480,9 @@ law UnitListPaginationAndFilterLaw(tag int) {
 			}
 		}
 	}
-	let p1 = QueryUnitList(s, UnitFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "r-\(tag)"}, Status: option.None, Limit: 2, Offset: 0})
-	let p2 = QueryUnitList(s, UnitFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "r-\(tag)"}, Status: option.None, Limit: 2, Offset: 2})
-	let acc = QueryUnitList(s, UnitFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "r-\(tag)"}, Status: option.Some[UnitStatus]{Value: UnitAccepted}, Limit: 10, Offset: 0})
+	let p1 = QueryUnitList(s, UnitFilter{Repo: option.Some[string]{"repo"}, Run: option.Some[string]{"r-\(tag)"}, Status: option.None, Limit: 2, Offset: 0})
+	let p2 = QueryUnitList(s, UnitFilter{Repo: option.Some[string]{"repo"}, Run: option.Some[string]{"r-\(tag)"}, Status: option.None, Limit: 2, Offset: 2})
+	let acc = QueryUnitList(s, UnitFilter{Repo: option.Some[string]{"repo"}, Run: option.Some[string]{"r-\(tag)"}, Status: option.Some[UnitStatus]{UnitAccepted}, Limit: 10, Offset: 0})
 	let sum = QueryRunSummary(s, "repo", "r-\(tag)", 5)
 		p1.Total == 3 && p1.Items.Len() == 2 && p1.HasMore && p1.Items[0].ReceiptCount == 0 && p1.Items[1].ReceiptCount == 1 &&
 		p2.Total == 3 && p2.Items.Len() == 1 && !p2.HasMore && p2.Items[0].Key.ID == "u3" &&

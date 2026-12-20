@@ -25,13 +25,13 @@ func gen(d mut rand.SplitMix64, depth int) Expr {
 	let k = if depth <= 0 { 0 } else { d.IntN(8) }
 	match k {
 	case 0, 1:
-		Lit{N: d.IntN(9) - 3}
+		Lit{d.IntN(9) - 3}
 	case 2:
-		Neg{X: gen(d, depth-1)}
+		Neg{gen(d, depth-1)}
 	case 3:
 		IfZero{Cond: gen(d, depth-1), Then: gen(d, depth-1), Else: gen(d, depth-1)}
 	case 4:
-		Square{X: gen(d, depth-1)}
+		Square{gen(d, depth-1)}
 	case _:
 		let ops = []Op{Plus, Minus, Times, Quot, Rem, Below, Equal}
 		Bin{Op: ops[d.IntN(ops.Len())], L: gen(d, depth-1), R: gen(d, depth-1)}
@@ -118,7 +118,7 @@ type builder { code []vm.Instr }
 // Compile is a vm program that leaves the value of e on the stack and
 // halts. A Square calls a subroutine after the Halt.
 func Compile(e Expr) []vm.Instr {
-	let mut b = builder{code: []vm.Instr{}}
+	let mut b = builder{[]vm.Instr{}}
 	emit(&b, e)
 	b.code = b.code.Append(vm.Halt)
 	let square = b.code.Len()
@@ -128,7 +128,7 @@ func Compile(e Expr) []vm.Instr {
 	for n, i in b.code {
 		match i {
 		case vm.Call:
-			b.code[n] = vm.Call{To: square}
+			b.code[n] = vm.Call{square}
 		case vm.Push, vm.Pop, vm.Dup, vm.Swap, vm.Over, vm.Add, vm.Sub, vm.Mul, vm.Div, vm.Mod, vm.Less, vm.Same, vm.Not, vm.Jump, vm.JumpIf, vm.JumpIfNot, vm.Ret, vm.Print, vm.Halt:
 		}
 	}
@@ -139,9 +139,9 @@ func Compile(e Expr) []vm.Instr {
 func emit(b mut builder, e Expr) {
 	match e {
 	case Lit as l:
-		b.code = b.code.Append(vm.Push{N: l.N})
+		b.code = b.code.Append(vm.Push{l.N})
 	case Neg as n:
-		b.code = b.code.Append(vm.Push{N: 0})
+		b.code = b.code.Append(vm.Push{0})
 		emit(b, n.X)
 		b.code = b.code.Append(vm.Sub)
 	case Bin as o:
@@ -166,15 +166,15 @@ func emit(b mut builder, e Expr) {
 	case IfZero as i:
 		emit(b, i.Cond)
 		let toElse = b.code.Len()
-		b.code = b.code.Append(vm.JumpIf{To: 0})
+		b.code = b.code.Append(vm.JumpIf{0})
 		emit(b, i.Then)
 		let toEnd = b.code.Len()
-		b.code = b.code.Append(vm.Jump{To: 0})
-		b.code[toElse] = vm.JumpIf{To: b.code.Len()}
+		b.code = b.code.Append(vm.Jump{0})
+		b.code[toElse] = vm.JumpIf{b.code.Len()}
 		emit(b, i.Else)
-		b.code[toEnd] = vm.Jump{To: b.code.Len()}
+		b.code[toEnd] = vm.Jump{b.code.Len()}
 	case Square as s:
 		emit(b, s.X)
-		b.code = b.code.Append(vm.Call{To: 0})
+		b.code = b.code.Append(vm.Call{0})
 	}
 }

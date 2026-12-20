@@ -126,7 +126,7 @@ func sampleBindings(seed int, members int) []worker.Binding {
 	for i in 0..members {
 		ms = ms.Append(json.Member{Key: "k" + strconv.Itoa(seed) + "_" + strconv.Itoa(i), Value: json.IntNumber(int64(i))})
 	}
-	[]worker.Binding{worker.Binding{Name: "v", Value: json.ParseRaw(json.Object{Members: ms})}}
+	[]worker.Binding{worker.Binding{Name: "v", Value: json.ParseRaw(json.Object{ms})}}
 }
 
 // ReadSnapshot is the snapshot the ABI's JSON text reports; a text it cannot
@@ -156,13 +156,13 @@ type omittedText { Name string, Reason string }
 func object(body string) json.Object {
 	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
 	case _:
-		return json.Object{Members: []json.Member{}}
+		return json.Object{[]json.Member{}}
 	}
 	match v {
 	case json.Object as o:
 		o
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		json.Object{Members: []json.Member{}}
+		json.Object{[]json.Member{}}
 	}
 }
 
@@ -179,7 +179,7 @@ func items(v json.Value) []json.Value {
 func ReadStop(body string) worker.Stop {
 	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
 	case _:
-		return worker.Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: worker.StopFault{State: "unreadable"}}
+		return worker.Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: worker.StopFault{"unreadable"}}
 	}
 	match v {
 	case json.Object as o:
@@ -190,7 +190,7 @@ func ReadStop(body string) worker.Stop {
 		let omitted = number(member(o, "omitted"))
 		let at = number(member(o, "omittedAt"))
 		if state == "waiting" {
-			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopWaiting{Calls: callsOf(member(o, "calls"))}}
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopWaiting{callsOf(member(o, "calls"))}}
 		}
 		if state == "ended" && text(member(o, "status")) == "ok" {
 			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopEnded{Values: items(member(o, "values")), Bindings: bound, Attached: attached}}
@@ -201,9 +201,9 @@ func ReadStop(body string) worker.Stop {
 		if state == "interrupted" {
 			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopInterrupted}
 		}
-		worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopFault{State: state}}
+		worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopFault{state}}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		worker.Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: worker.StopFault{State: "unreadable"}}
+		worker.Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: worker.StopFault{"unreadable"}}
 	}
 }
 

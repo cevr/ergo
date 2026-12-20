@@ -78,7 +78,7 @@ type Face {
 
 func readU16(b []byte, off int) uint16 fails FontMissing {
 	if off < 0 || off+2 > b.Len() {
-		fail FontMissing{Reason: "unexpected end of font"}
+		fail FontMissing{"unexpected end of font"}
 	}
 	(uint16(b[off]) << uint16(8)) | uint16(b[off+1])
 }
@@ -94,7 +94,7 @@ func readI16(b []byte, off int) int fails FontMissing {
 
 func readI8(b []byte, off int) int fails FontMissing {
 	if off < 0 || off+1 > b.Len() {
-		fail FontMissing{Reason: "unexpected end of font"}
+		fail FontMissing{"unexpected end of font"}
 	}
 	let v = int(b[off])
 	if v >= 128 {
@@ -106,7 +106,7 @@ func readI8(b []byte, off int) int fails FontMissing {
 
 func readU32(b []byte, off int) uint32 fails FontMissing {
 	if off < 0 || off+4 > b.Len() {
-		fail FontMissing{Reason: "unexpected end of font"}
+		fail FontMissing{"unexpected end of font"}
 	}
 	(uint32(b[off]) << uint32(24)) | (uint32(b[off+1]) << uint32(16)) | (uint32(b[off+2]) << uint32(8)) | uint32(b[off+3])
 }
@@ -118,18 +118,18 @@ func makeTag(a byte, b byte, c byte, d byte) uint32 {
 // Parse reads TrueType/OpenType font bytes into a Face.
 func Parse(data []byte) Face fails FontMissing | OutlinesUnsupported {
 	if data.Len() < 12 {
-		fail FontMissing{Reason: "truncated sfnt header"}
+		fail FontMissing{"truncated sfnt header"}
 	}
 	let sfnt = try readU32(data, 0)
 	if sfnt == makeTag('O', 'T', 'T', 'O') {
-		fail OutlinesUnsupported{Format: "CFF"}
+		fail OutlinesUnsupported{"CFF"}
 	}
 	if sfnt != uint32(0x00010000) && sfnt != makeTag('t', 'r', 'u', 'e') {
-		fail FontMissing{Reason: "unsupported sfnt version"}
+		fail FontMissing{"unsupported sfnt version"}
 	}
 	let numTables = int(try readU16(data, 4))
 	if numTables <= 0 || data.Len() < 12+numTables*16 {
-		fail FontMissing{Reason: "truncated table directory"}
+		fail FontMissing{"truncated table directory"}
 	}
 	let mut hasHead = false
 	let mut headOff = 0
@@ -177,7 +177,7 @@ func Parse(data []byte) Face fails FontMissing | OutlinesUnsupported {
 		let off = int(offU)
 		let ln = int(lenU)
 		if off < 0 || ln < 0 || off > data.Len() || ln > data.Len()-off {
-			fail FontMissing{Reason: "table out of bounds"}
+			fail FontMissing{"table out of bounds"}
 		}
 		if t == tagHead {
 			hasHead = true
@@ -219,47 +219,47 @@ func Parse(data []byte) Face fails FontMissing | OutlinesUnsupported {
 	}
 	if !hasGlyf {
 		if hasCFF2 {
-			fail OutlinesUnsupported{Format: "CFF2"}
+			fail OutlinesUnsupported{"CFF2"}
 		}
 		if hasCFF {
-			fail OutlinesUnsupported{Format: "CFF"}
+			fail OutlinesUnsupported{"CFF"}
 		}
-		fail FontMissing{Reason: "missing glyf table"}
+		fail FontMissing{"missing glyf table"}
 	}
 	if !hasHead || !hasMaxp || !hasHhea || !hasHmtx || !hasLoca || !hasCmap {
-		fail FontMissing{Reason: "missing required TrueType table"}
+		fail FontMissing{"missing required TrueType table"}
 	}
 	if headLen < 54 {
-		fail FontMissing{Reason: "truncated head table"}
+		fail FontMissing{"truncated head table"}
 	}
 	let unitsPerEm = int(try readU16(data, headOff+18))
 	if unitsPerEm <= 0 {
-		fail FontMissing{Reason: "invalid unitsPerEm"}
+		fail FontMissing{"invalid unitsPerEm"}
 	}
 	let locaFmt = try readI16(data, headOff+50)
 	if locaFmt != 0 && locaFmt != 1 {
-		fail FontMissing{Reason: "invalid indexToLocFormat"}
+		fail FontMissing{"invalid indexToLocFormat"}
 	}
 	if maxpLen < 6 {
-		fail FontMissing{Reason: "truncated maxp table"}
+		fail FontMissing{"truncated maxp table"}
 	}
 	let numGlyphs = int(try readU16(data, maxpOff+4))
 	if numGlyphs <= 0 {
-		fail FontMissing{Reason: "invalid numGlyphs"}
+		fail FontMissing{"invalid numGlyphs"}
 	}
 	if hheaLen < 36 {
-		fail FontMissing{Reason: "truncated hhea table"}
+		fail FontMissing{"truncated hhea table"}
 	}
 	let ascent = try readI16(data, hheaOff+4)
 	let descent = try readI16(data, hheaOff+6)
 	let lineGap = try readI16(data, hheaOff+8)
 	let numHMetrics = int(try readU16(data, hheaOff+34))
 	if numHMetrics <= 0 || numHMetrics > numGlyphs {
-		fail FontMissing{Reason: "invalid numberOfHMetrics"}
+		fail FontMissing{"invalid numberOfHMetrics"}
 	}
 	let needHmtx = numHMetrics*4 + (numGlyphs-numHMetrics)*2
 	if hmtxLen < needHmtx {
-		fail FontMissing{Reason: "truncated hmtx table"}
+		fail FontMissing{"truncated hmtx table"}
 	}
 	let mut advances = []uint16{}
 	let mut lsbs = []int{}
@@ -276,14 +276,14 @@ func Parse(data []byte) Face fails FontMissing | OutlinesUnsupported {
 	let mut loca = []uint32{}
 	if locaFmt == 0 {
 		if locaLen < (numGlyphs+1)*2 {
-			fail FontMissing{Reason: "truncated short loca table"}
+			fail FontMissing{"truncated short loca table"}
 		}
 		for g in 0..numGlyphs+1 {
 			loca = loca.Append(uint32(try readU16(data, locaOff+g*2)) * uint32(2))
 		}
 	} else {
 		if locaLen < (numGlyphs+1)*4 {
-			fail FontMissing{Reason: "truncated long loca table"}
+			fail FontMissing{"truncated long loca table"}
 		}
 		for g in 0..numGlyphs+1 {
 			loca = loca.Append(try readU32(data, locaOff+g*4))
@@ -291,7 +291,7 @@ func Parse(data []byte) Face fails FontMissing | OutlinesUnsupported {
 	}
 	for g in 0..numGlyphs {
 		if loca[g] > loca[g+1] || int(loca[g+1]) > glyfLen {
-			fail FontMissing{Reason: "loca offset out of glyf bounds"}
+			fail FontMissing{"loca offset out of glyf bounds"}
 		}
 	}
 	let cmapSlice = data[cmapOff : cmapOff+cmapLen]
@@ -322,11 +322,11 @@ func Parse(data []byte) Face fails FontMissing | OutlinesUnsupported {
 
 func parseCmap(cmap []byte) ([]cmap4Seg, int, []cmap12Group) fails FontMissing {
 	if cmap.Len() < 4 {
-		fail FontMissing{Reason: "truncated cmap table"}
+		fail FontMissing{"truncated cmap table"}
 	}
 	let numSub = int(try readU16(cmap, 2))
 	if cmap.Len() < 4+numSub*8 {
-		fail FontMissing{Reason: "truncated cmap directory"}
+		fail FontMissing{"truncated cmap directory"}
 	}
 	let mut off4 = -1
 	let mut prio4 = -1
@@ -372,7 +372,7 @@ func parseCmap(cmap []byte) ([]cmap4Seg, int, []cmap12Group) fails FontMissing {
 		}
 	}
 	if off4 < 0 && off12 < 0 {
-		fail FontMissing{Reason: "no cmap format 4 or 12 Unicode subtable"}
+		fail FontMissing{"no cmap format 4 or 12 Unicode subtable"}
 	}
 	let mut segs = []cmap4Seg{}
 	let mut c4End = 0
@@ -390,16 +390,16 @@ func parseCmap(cmap []byte) ([]cmap4Seg, int, []cmap12Group) fails FontMissing {
 
 func parseCmap4(cmap []byte, off int) ([]cmap4Seg, int) fails FontMissing {
 	if off+14 > cmap.Len() {
-		fail FontMissing{Reason: "truncated cmap format 4 header"}
+		fail FontMissing{"truncated cmap format 4 header"}
 	}
 	let length = int(try readU16(cmap, off+2))
 	let end = off + length
 	if length < 16 || end > cmap.Len() {
-		fail FontMissing{Reason: "invalid cmap format 4 length"}
+		fail FontMissing{"invalid cmap format 4 length"}
 	}
 	let segCountX2 = int(try readU16(cmap, off+6))
 	if segCountX2 < 2 || segCountX2%2 != 0 {
-		fail FontMissing{Reason: "invalid cmap format 4 segCountX2"}
+		fail FontMissing{"invalid cmap format 4 segCountX2"}
 	}
 	let segCount = segCountX2 / 2
 	let endCodesOff = off + 14
@@ -407,7 +407,7 @@ func parseCmap4(cmap []byte, off int) ([]cmap4Seg, int) fails FontMissing {
 	let idDeltaOff = startCodesOff + segCount*2
 	let idRangeOff = idDeltaOff + segCount*2
 	if idRangeOff+segCount*2 > end {
-		fail FontMissing{Reason: "truncated cmap format 4 arrays"}
+		fail FontMissing{"truncated cmap format 4 arrays"}
 	}
 	let mut segs = []cmap4Seg{}
 	for i in 0..segCount {
@@ -429,16 +429,16 @@ func parseCmap4(cmap []byte, off int) ([]cmap4Seg, int) fails FontMissing {
 
 func parseCmap12(cmap []byte, off int) []cmap12Group fails FontMissing {
 	if off+16 > cmap.Len() {
-		fail FontMissing{Reason: "truncated cmap format 12 header"}
+		fail FontMissing{"truncated cmap format 12 header"}
 	}
 	let length = int(try readU32(cmap, off+4))
 	let end = off + length
 	if length < 16 || end > cmap.Len() {
-		fail FontMissing{Reason: "invalid cmap format 12 length"}
+		fail FontMissing{"invalid cmap format 12 length"}
 	}
 	let numGroups = int(try readU32(cmap, off+12))
 	if numGroups < 0 || off+16+numGroups*12 > end {
-		fail FontMissing{Reason: "truncated cmap format 12 groups"}
+		fail FontMissing{"truncated cmap format 12 groups"}
 	}
 	let mut groups = []cmap12Group{}
 	for i in 0..numGroups {
@@ -696,10 +696,10 @@ func appendSimpleContourSegments(segs mut []Segment, pts []rawPoint) {
 
 func loadGlyphSegments(f Face, gid uint16, depth int) ([]Segment, []rawPoint, int, int, int, int) fails FontMissing {
 	if depth > 16 {
-		fail FontMissing{Reason: "composite glyph nesting too deep"}
+		fail FontMissing{"composite glyph nesting too deep"}
 	}
 	if int(gid) >= f.NumGlyphs {
-		fail FontMissing{Reason: "glyph index out of range"}
+		fail FontMissing{"glyph index out of range"}
 	}
 	let off = int(f.loca[int(gid)])
 	let end = int(f.loca[int(gid)+1])
@@ -707,7 +707,7 @@ func loadGlyphSegments(f Face, gid uint16, depth int) ([]Segment, []rawPoint, in
 		return ([]Segment{}, []rawPoint{}, 0, 0, 0, 0)
 	}
 	if end-off < 10 {
-		fail FontMissing{Reason: "truncated glyph header"}
+		fail FontMissing{"truncated glyph header"}
 	}
 	let g = f.glyf[off:end]
 	let nContours = try readI16(g, 0)
@@ -721,14 +721,14 @@ func loadGlyphSegments(f Face, gid uint16, depth int) ([]Segment, []rawPoint, in
 	if nContours > 0 {
 		let mut pos = 10
 		if pos+nContours*2+2 > g.Len() {
-			fail FontMissing{Reason: "truncated simple glyph contours"}
+			fail FontMissing{"truncated simple glyph contours"}
 		}
 		let mut ends = []int{}
 		let mut prevEnd = -1
 		for _ in 0..nContours {
 			let e = int(try readU16(g, pos))
 			if e < prevEnd {
-				fail FontMissing{Reason: "non-monotonic contour end"}
+				fail FontMissing{"non-monotonic contour end"}
 			}
 			ends = ends.Append(e)
 			prevEnd = e
@@ -738,24 +738,24 @@ func loadGlyphSegments(f Face, gid uint16, depth int) ([]Segment, []rawPoint, in
 		let instrLen = int(try readU16(g, pos))
 		pos = pos + 2 + instrLen
 		if pos > g.Len() {
-			fail FontMissing{Reason: "truncated glyph instructions"}
+			fail FontMissing{"truncated glyph instructions"}
 		}
 		let mut flags = []byte{}
 		for flags.Len() < numPts {
 			if pos >= g.Len() {
-				fail FontMissing{Reason: "truncated glyph flags"}
+				fail FontMissing{"truncated glyph flags"}
 			}
 			let fl = g[pos]
 			pos = pos + 1
 			flags = flags.Append(fl)
 			if (fl & byte(0x08)) != byte(0) {
 				if pos >= g.Len() {
-					fail FontMissing{Reason: "truncated glyph flag repeat"}
+					fail FontMissing{"truncated glyph flag repeat"}
 				}
 				let rep = int(g[pos])
 				pos = pos + 1
 				if flags.Len()+rep > numPts {
-					fail FontMissing{Reason: "glyph flag repeat overflow"}
+					fail FontMissing{"glyph flag repeat overflow"}
 				}
 				for _ in 0..rep {
 					flags = flags.Append(fl)
@@ -768,7 +768,7 @@ func loadGlyphSegments(f Face, gid uint16, depth int) ([]Segment, []rawPoint, in
 			let fl = flags[i]
 			if (fl & byte(0x02)) != byte(0) {
 				if pos >= g.Len() {
-					fail FontMissing{Reason: "truncated glyph x coordinate"}
+					fail FontMissing{"truncated glyph x coordinate"}
 				}
 				let d = int(g[pos])
 				pos = pos + 1
@@ -789,7 +789,7 @@ func loadGlyphSegments(f Face, gid uint16, depth int) ([]Segment, []rawPoint, in
 			let fl = flags[i]
 			if (fl & byte(0x04)) != byte(0) {
 				if pos >= g.Len() {
-					fail FontMissing{Reason: "truncated glyph y coordinate"}
+					fail FontMissing{"truncated glyph y coordinate"}
 				}
 				let d = int(g[pos])
 				pos = pos + 1
@@ -850,7 +850,7 @@ func loadGlyphSegments(f Face, gid uint16, depth int) ([]Segment, []rawPoint, in
 				arg2 = try readI8(g, pos+1)
 			} else {
 				if pos+2 > g.Len() {
-					fail FontMissing{Reason: "truncated composite args"}
+					fail FontMissing{"truncated composite args"}
 				}
 				arg1 = int(g[pos])
 				arg2 = int(g[pos+1])
@@ -897,7 +897,7 @@ func loadGlyphSegments(f Face, gid uint16, depth int) ([]Segment, []rawPoint, in
 			dx = pp.x - (a*cp.x + c*cp.y)
 			dy = pp.y - (b*cp.x + d*cp.y)
 		} else {
-			fail FontMissing{Reason: "composite point index out of range"}
+			fail FontMissing{"composite point index out of range"}
 		}
 		for s in cSegs {
 			outSegs = outSegs.Append(Segment{
@@ -925,7 +925,7 @@ func loadGlyphSegments(f Face, gid uint16, depth int) ([]Segment, []rawPoint, in
 // Outline returns the glyph outline and horizontal metrics for gid.
 func Outline(f Face, gid uint16) GlyphOutline fails FontMissing {
 	if int(gid) >= f.NumGlyphs {
-		fail FontMissing{Reason: "glyph index out of range"}
+		fail FontMissing{"glyph index out of range"}
 	}
 	let (segs, _, xMin, yMin, xMax, yMax) = try loadGlyphSegments(f, gid, 0)
 	GlyphOutline{

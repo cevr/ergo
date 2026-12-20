@@ -49,9 +49,9 @@ func drawCommand(id string, s State) Command needs rand.Random {
 	case 3:
 		Store{Backup: id, Size: dueOf(s) + int64(rand.Random.IntN(3)) - 1}
 	case 4:
-		Verify{Backup: id}
+		Verify{id}
 	case 5:
-		Verify{Backup: id}
+		Verify{id}
 	case _:
 		Abort{Backup: id, Reason: "no longer needed"}
 	}

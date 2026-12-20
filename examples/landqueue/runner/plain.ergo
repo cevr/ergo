@@ -21,16 +21,16 @@ func NewPlain(programs exec.Runner, sched time.Scheduler, grace duration) Plain 
 // Run runs argv in dir under bounds' deadline, its output in bounds' log.
 func Run(r Plain, dir string, argv []string, bounds queue.Bounds) queue.RunResult fails queue.GitFailed {
 	if argv.Len() == 0 {
-		return queue.GitFailed{Reason: "no program to run"}
+		return queue.GitFailed{"no program to run"}
 	}
 	let c = exec.New(argv[0], argv.Slice(1, argv.Len())).WithDir(dir).WithGrace(r.grace)
 	let p = r.programs.Start(c, exec.Streams{Stdout: exec.ToFile{Path: bounds.LogPath, Append: false}, Stderr: exec.ToStdout}) catch {
 	case exec.NotFound as n:
-		return queue.GitFailed{Reason: "no program " + n.Name}
+		return queue.GitFailed{"no program " + n.Name}
 	case exec.Denied as d:
-		return queue.GitFailed{Reason: "may not run " + d.Name}
+		return queue.GitFailed{"may not run " + d.Name}
 	case exec.Failed as f:
-		return queue.GitFailed{Reason: f.Name + ": " + f.Reason}
+		return queue.GitFailed{f.Name + ": " + f.Reason}
 	}
 	let (status, timedOut) = plainEnded(r, p, bounds.Deadline)
 	queue.RunResult{Status: status, TimedOut: timedOut, LogPath: bounds.LogPath}

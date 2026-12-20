@@ -23,13 +23,13 @@ func Keys(line string) []game.Signal {
 		if c == 'b' {
 			out = out.Append(game.Begin)
 		} else if c == 'w' {
-			out = out.Append(game.Turn{To: game.Up})
+			out = out.Append(game.Turn{game.Up})
 		} else if c == 'a' {
-			out = out.Append(game.Turn{To: game.Left})
+			out = out.Append(game.Turn{game.Left})
 		} else if c == 's' {
-			out = out.Append(game.Turn{To: game.Down})
+			out = out.Append(game.Turn{game.Down})
 		} else if c == 'd' {
-			out = out.Append(game.Turn{To: game.Right})
+			out = out.Append(game.Turn{game.Right})
 		} else if c == 'p' {
 			out = out.Append(game.Pause)
 		} else if c == 'q' {

@@ -61,43 +61,43 @@ func parseWaitCommand(args []string) (orchestrate.ReadinessPolicy, duration, boo
 		}
 		if matchesFlag(a, "volume") {
 			let (v, next) = try flagValue(args, i, "volume", "orchestrate wait")
-			vol = json.Present[string]{Value: v}
+			vol = json.Present[string]{v}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "max-load") {
 			let (v, next) = try flagValue(args, i, "max-load", "orchestrate wait")
-			maxLoad = json.Present[string]{Value: v}
+			maxLoad = json.Present[string]{v}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "recovery-max-load") {
 			let (v, next) = try flagValue(args, i, "recovery-max-load", "orchestrate wait")
-			recLoad = json.Present[string]{Value: v}
+			recLoad = json.Present[string]{v}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "min-mem-gib") {
 			let (v, next) = try flagValue(args, i, "min-mem-gib", "orchestrate wait")
-			minMem = json.Present[string]{Value: v}
+			minMem = json.Present[string]{v}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "recovery-min-mem-gib") {
 			let (v, next) = try flagValue(args, i, "recovery-min-mem-gib", "orchestrate wait")
-			recMem = json.Present[string]{Value: v}
+			recMem = json.Present[string]{v}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "max-disk-pct") {
 			let (v, next) = try flagValue(args, i, "max-disk-pct", "orchestrate wait")
-			maxDisk = json.Present[string]{Value: v}
+			maxDisk = json.Present[string]{v}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "recovery-max-disk-pct") {
 			let (v, next) = try flagValue(args, i, "recovery-max-disk-pct", "orchestrate wait")
-			recDisk = json.Present[string]{Value: v}
+			recDisk = json.Present[string]{v}
 			i = next
 			continue
 		}
@@ -178,25 +178,25 @@ func parseEventsCommand(args []string) eventsCmdOptions fails os.Exit {
 		}
 		if matchesFlag(a, "repo") {
 			let (v, next) = try flagValue(args, i, "repo", "orchestrate events")
-			repo = json.Present[string]{Value: v}
+			repo = json.Present[string]{v}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "run") {
 			let (v, next) = try flagValue(args, i, "run", "orchestrate events")
-			run = json.Present[string]{Value: v}
+			run = json.Present[string]{v}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "kind") {
 			let (v, next) = try flagValue(args, i, "kind", "orchestrate events")
-			kind = json.Present[string]{Value: v}
+			kind = json.Present[string]{v}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "unit-id") {
 			let (v, next) = try flagValue(args, i, "unit-id", "orchestrate events")
-			unitID = json.Present[string]{Value: v}
+			unitID = json.Present[string]{v}
 			i = next
 			continue
 		}
@@ -206,7 +206,7 @@ func parseEventsCommand(args []string) eventsCmdOptions fails os.Exit {
 			case strconv.Malformed, strconv.OutOfRange:
 				return os.Exit{Code: 2, Message: "orchestrate events: --since must be a non-negative integer"}
 			}
-			since = json.Present[int]{Value: n}
+			since = json.Present[int]{n}
 			i = next
 			continue
 		}
@@ -216,13 +216,13 @@ func parseEventsCommand(args []string) eventsCmdOptions fails os.Exit {
 			case strconv.Malformed, strconv.OutOfRange:
 				return os.Exit{Code: 2, Message: "orchestrate events: --limit must be an integer"}
 			}
-			limit = json.Present[int]{Value: n}
+			limit = json.Present[int]{n}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "source") {
 			let (v, next) = try flagValue(args, i, "source", "orchestrate events")
-			source = json.Present[string]{Value: v}
+			source = json.Present[string]{v}
 			i = next
 			continue
 		}
@@ -269,25 +269,25 @@ func parseServeCommand(args []string) (string, orchestrate.ReadinessPolicy, dura
 		}
 		if matchesFlag(a, "volume") {
 			let (v, next) = try flagValue(args, i, "volume", "orchestrate serve")
-			vol = json.Present[string]{Value: v}
+			vol = json.Present[string]{v}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "max-load") {
 			let (v, next) = try flagValue(args, i, "max-load", "orchestrate serve")
-			maxLoad = json.Present[string]{Value: v}
+			maxLoad = json.Present[string]{v}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "min-mem-gib") {
 			let (v, next) = try flagValue(args, i, "min-mem-gib", "orchestrate serve")
-			minMem = json.Present[string]{Value: v}
+			minMem = json.Present[string]{v}
 			i = next
 			continue
 		}
 		if matchesFlag(a, "max-disk-pct") {
 			let (v, next) = try flagValue(args, i, "max-disk-pct", "orchestrate serve")
-			maxDisk = json.Present[string]{Value: v}
+			maxDisk = json.Present[string]{v}
 			i = next
 			continue
 		}

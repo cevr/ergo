@@ -90,19 +90,19 @@ func item(n int, raw string, at duration, words []string) Item fails BadLine {
 	case "select":
 		Key{At: at, Slot: arg}
 	case "cancel":
-		CancelKey{At: at}
+		CancelKey{at}
 	case "douse":
-		DouseKey{At: at}
+		DouseKey{at}
 	case "kindle":
-		KindleKey{At: at}
+		KindleKey{at}
 	case "button":
-		Press{At: at}
+		Press{at}
 	case "fault":
-		Break{At: at}
+		Break{at}
 	case "repair":
-		Fix{At: at}
+		Fix{at}
 	case "end":
-		End{At: at}
+		End{at}
 	case _:
 		BadLine{Line: n, Text: raw, Reason: "no word \(verb)"}
 	}
@@ -125,10 +125,10 @@ func Duration(text string) duration fails BadDuration {
 		}
 		let n = strconv.Atoi(digits) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			return BadDuration{Text: text}
+			return BadDuration{text}
 		}
 		if n < 0 || strings.HasPrefix(digits, "+") {
-			return BadDuration{Text: text}
+			return BadDuration{text}
 		}
 		let per = match unit {
 		case "ms":
@@ -142,5 +142,5 @@ func Duration(text string) duration fails BadDuration {
 		}
 		return time.Times(per, n)
 	}
-	BadDuration{Text: text}
+	BadDuration{text}
 }

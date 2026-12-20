@@ -95,7 +95,7 @@ type AlwaysDeny {
 } implements Approver
 
 // Approve denies confirmation with the configured reason.
-func Approve(d AlwaysDeny, _ ApprovalRequest) ApprovalOutcome { DenyApproval{Reason: d.Reason} }
+func Approve(d AlwaysDeny, _ ApprovalRequest) ApprovalOutcome { DenyApproval{d.Reason} }
 
 // PolicyAllow indicates a call is cleared to execute (after guard checks).
 type PolicyAllow {}
@@ -128,10 +128,10 @@ func DefaultToolContext(workspace string, mode adapter.PermissionMode, caps adap
 		HomeDir:          "/home/tester",
 		WorkRoots:        []string{"/workspaces/.work", "/workspaces/.rifts"},
 		DefaultEnv:       Map[string, string]{"HOME": "/home/tester"},
-		Repos:            guard.ReposKnown{Roots: []string{workspace}},
-		Checkouts:        guard.CheckoutsKnown{Entries: []guard.CheckoutEntry{guard.CheckoutEntry{Path: workspace, FsType: "btrfs", HasWarmBase: true}}},
+		Repos:            guard.ReposKnown{[]string{workspace}},
+		Checkouts:        guard.CheckoutsKnown{[]guard.CheckoutEntry{guard.CheckoutEntry{Path: workspace, FsType: "btrfs", HasWarmBase: true}}},
 		Processes:        guard.ProcsKnown{ServerPIDs: []int{4242}, Procs: []guard.ProcInfo{guard.ProcInfo{PID: 4242, Name: "atlas-serve", Cmdline: "atlas serve", Protected: true}}},
-		Reservations:     guard.ResKnown{Creating: []string{}},
+		Reservations:     guard.ResKnown{[]string{}},
 		RefuseBareWorkGc: true,
 		Scripts:          Map[string, string]{},
 	}
@@ -168,13 +168,13 @@ func checkShellWithGuard(command string, cwdArg string, bg bool, ctx ToolContext
 		Actor:      guard.ActorFromSubagentRole(ctx.Role),
 	}) catch {
 	case guard.GuardError as ge:
-		return GuardBlockedError{Cause: ge}
+		return GuardBlockedError{ge}
 	}
 	match effMode {
 	case adapter.ModeYolo:
 		PolicyAllow
 	case adapter.ModeAsk, adapter.ModeAutoEdit, adapter.ModeSupervised:
-		PolicyNeedsApproval{Request: ApprovalRequest{
+		PolicyNeedsApproval{ApprovalRequest{
 			Tool:       if bg { "shell (background)" } else { "shell" },
 			Summary:    "execute shell command",
 			TargetPath: effCwd,
@@ -187,7 +187,7 @@ func checkShellWithGuard(command string, cwdArg string, bg bool, ctx ToolContext
 func checkEditPolicy(args EditArgs, ctx ToolContext, effMode adapter.PermissionMode) PolicyDecision fails ToolError {
 	let resolved = resolveToolPath(ctx, args.Path)
 	if targetsGitMetadata(resolved) {
-		return GuardBlockedError{Cause: guard.Destructive{Rule: guard.RuleDestructiveRm, Reason: "refusing edit inside .git metadata"}}
+		return GuardBlockedError{guard.Destructive{Rule: guard.RuleDestructiveRm, Reason: "refusing edit inside .git metadata"}}
 	}
 	let inWorkspace = guard.PosixWithin(resolved, ctx.WorkspaceRoot)
 	if ctx.ConfineWorkspace && !inWorkspace {
@@ -200,7 +200,7 @@ func checkEditPolicy(args EditArgs, ctx ToolContext, effMode adapter.PermissionM
 		if inWorkspace {
 			return PolicyAllow
 		}
-		PolicyNeedsApproval{Request: ApprovalRequest{
+		PolicyNeedsApproval{ApprovalRequest{
 			Tool:       "edit",
 			Summary:    "edit file outside workspace",
 			TargetPath: resolved,
@@ -208,7 +208,7 @@ func checkEditPolicy(args EditArgs, ctx ToolContext, effMode adapter.PermissionM
 			Mode:       effMode,
 		}}
 	case adapter.ModeAsk, adapter.ModeSupervised:
-		PolicyNeedsApproval{Request: ApprovalRequest{
+		PolicyNeedsApproval{ApprovalRequest{
 			Tool:       "edit",
 			Summary:    "edit workspace file",
 			TargetPath: resolved,
@@ -226,7 +226,7 @@ func checkControlWritePolicy(toolName string, summary string, ctx ToolContext, e
 	if approved {
 		return PolicyAllow
 	}
-	PolicyNeedsApproval{Request: ApprovalRequest{
+	PolicyNeedsApproval{ApprovalRequest{
 		Tool:       toolName,
 		Summary:    summary,
 		TargetPath: ctx.WorkspaceRoot,
@@ -257,7 +257,7 @@ func EvaluatePolicy(call ParsedToolCall, ctx ToolContext) PolicyDecision fails T
 				Actor:      guard.ActorFromSubagentRole(ctx.Role),
 			}) catch {
 			case guard.GuardError as ge:
-				return GuardBlockedError{Cause: ge}
+				return GuardBlockedError{ge}
 			}
 		}
 		checkControlWritePolicy("job", "job "+jb.Args.Action, ctx, effMode)
@@ -290,9 +290,9 @@ law PermissionModesEnforceGuardAndGatesLaw() {
 	let ctxAuto = DefaultToolContext("/repo", adapter.ModeAutoEdit, caps)
 	let ctxYolo = DefaultToolContext("/repo", adapter.ModeYolo, caps)
 
-	let editCall = ParsedEdit{Args: EditArgs{Path: "a.txt", OldString: "x", NewString: "y", ReplaceAll: false, Create: false}}
-	let safeShell = ParsedShell{Args: ShellArgs{Command: "echo hi", Cwd: "/repo", Background: false}}
-	let badShell = ParsedShell{Args: ShellArgs{Command: "rm -rf /", Cwd: "/repo", Background: false}}
+	let editCall = ParsedEdit{EditArgs{Path: "a.txt", OldString: "x", NewString: "y", ReplaceAll: false, Create: false}}
+	let safeShell = ParsedShell{ShellArgs{Command: "echo hi", Cwd: "/repo", Background: false}}
+	let badShell = ParsedShell{ShellArgs{Command: "rm -rf /", Cwd: "/repo", Background: false}}
 
 	let askEdit = match (EvaluatePolicy(editCall, ctxAsk) catch {
 	case ToolError:

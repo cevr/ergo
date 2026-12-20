@@ -9,7 +9,7 @@ import vt/width
 type Unhandled { counts Map[string, int] }
 
 // NewUnhandled is an empty count.
-func NewUnhandled() Unhandled { Unhandled{counts: Map[string, int]{}} }
+func NewUnhandled() Unhandled { Unhandled{Map[string, int]{}} }
 
 // note counts one more of what.
 func note(u mut Unhandled, what string) { u.counts = u.counts.Put(what, maps.GetOr(u.counts, what, 0)+1) }

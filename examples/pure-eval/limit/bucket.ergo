@@ -141,9 +141,9 @@ func Decide(b Bucket, c Cost) Verdict {
 		return Refused
 	}
 	if n <= b.Tokens {
-		return Allowed{Left: b.Tokens - n}
+		return Allowed{b.Tokens - n}
 	}
-	Delayed{Ticks: (n - b.Tokens + b.Rate - 1) / b.Rate}
+	Delayed{(n - b.Tokens + b.Rate - 1) / b.Rate}
 }
 
 // Apply is b after the verdict v: an allowed request takes its tokens; a
@@ -218,15 +218,15 @@ law MachineDebitsOnlyAllowedAndCapsRefills(c int, t int, r int, moves []int) {
 func bucketSignal(m int) Signal {
 	let k = pick(m, 0, 7)
 	if k == 0 {
-		return Request{Cost: Light}
+		return Request{Light}
 	}
 	if k == 1 {
-		return Request{Cost: Heavy}
+		return Request{Heavy}
 	}
 	if k == 2 {
-		return Request{Cost: Bulk}
+		return Request{Bulk}
 	}
-	Elapsed{Ticks: k - 3}
+	Elapsed{k - 3}
 }
 
 // bucketMoveKept is whether the step from prev on s, deciding d and

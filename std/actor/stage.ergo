@@ -24,7 +24,7 @@ func NewStage[S, E comparable, D, F](a Actor[S, E, D, F], clock time.Manual) Sta
 func Do[S, E comparable, D, F](st Stage[S, E, D, F], e E) fails testing.Refused {
 	st.a.Send(e) catch {
 	case Stopped:
-		return testing.Refused{Why: "the actor has ended"}
+		return testing.Refused{"the actor has ended"}
 	}
 }
 

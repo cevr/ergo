@@ -109,7 +109,7 @@ func Last(events []Event, name string) option.Option[Occurrence] {
 	if all.Len() == 0 {
 		return option.None
 	}
-	option.Some{Value: all[all.Len()-1]}
+	option.Some{all[all.Len()-1]}
 }
 
 // The failures of Check: a tree whose captures are not defined. Each
@@ -165,7 +165,7 @@ func Check(n Node) Pattern fails CaptureError {
 			}
 		}
 	}
-	Pattern{tree: n}
+	Pattern{n}
 }
 
 // plus is a, then b.
@@ -218,7 +218,7 @@ func checkNode(n Node) fails CaptureError {
 			}
 		}
 		if !some {
-			return EmptyClass{Text: Print(k)}
+			return EmptyClass{Print(k)}
 		}
 	case Cat as c:
 		for p in c.Parts {
@@ -237,7 +237,7 @@ func checkNode(n Node) fails CaptureError {
 		let copies = if c.Max == -1 { c.Min + 1 } else { c.Max }
 		let counts = 0 <= c.Min && c.Min <= maxRepeat && (c.Max == -1 || (c.Min <= c.Max && c.Max <= maxRepeat))
 		if !counts || Size(c.Of)*copies > maxNodes || c.As != Counted(c.Of, c.Min, c.Max) {
-			return BadCount{Text: Print(n)}
+			return BadCount{Print(n)}
 		}
 		try repeated(n, c.Of, c.Max == -1 || c.Max > 1)
 	case Group as g:
@@ -250,7 +250,7 @@ func checkNode(n Node) fails CaptureError {
 // unbounded), so that of's groups give slices.
 func repeated(n Node, of Node, many bool) fails CaptureError {
 	if Nullable(of) {
-		return NullableRepeat{Text: Print(n)}
+		return NullableRepeat{Print(n)}
 	}
 	let top = Outer(of)
 	if many && top.Len() >= 2 {

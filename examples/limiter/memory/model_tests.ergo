@@ -34,18 +34,18 @@ func levelTag(l limits.Level) string {
 
 func offerLimAct(b bucket.Bucket) limAct needs gen.Draws {
 	if b.Tokens == 0 && gen.IntIn(0, 2) > 0 {
-		return limAdvance{Ms: gen.OneOf([]int{25, 50, 100, 200})}
+		return limAdvance{gen.OneOf([]int{25, 50, 100, 200})}
 	}
 	if gen.IntIn(0, 3) == 0 {
-		return limAdvance{Ms: gen.OneOf([]int{0, 25, 50, 200})}
+		return limAdvance{gen.OneOf([]int{0, 25, 50, 200})}
 	}
-	limTake{Cost: gen.IntIn(0, b.Capacity+1)}
+	limTake{gen.IntIn(0, b.Capacity+1)}
 }
 
 func stepLimModel(b bucket.Bucket, a limAct) (bucket.Bucket, limObs) {
 	match a {
 	case limAdvance as adv:
-		let next = machines.Next(b, bucket.Step(b, bucket.Elapse{Ms: adv.Ms}))
+		let next = machines.Next(b, bucket.Step(b, bucket.Elapse{adv.Ms}))
 		(next, limObs{
 			Kind:         "advance",
 			Granted:      false,
@@ -56,7 +56,7 @@ func stepLimModel(b bucket.Bucket, a limAct) (bucket.Bucket, limObs) {
 			FullWindow:   adv.Ms >= b.Capacity*b.RefillMs,
 		})
 	case limTake as tk:
-		let d = bucket.Step(b, bucket.Spend{Cost: tk.Cost})
+		let d = bucket.Step(b, bucket.Spend{tk.Cost})
 		let next = machines.Next(b, d)
 		match d {
 		case machines.Emit[bucket.Bucket, bucket.Told] as e:
@@ -107,7 +107,7 @@ func limStage(m Memory, spec bucket.Spec) testing.Stage[limAct, limObs] {
 			case option.Some[limits.Level] as l:
 				levelTag(l.Value)
 			case option.None:
-				return testing.Refused{Why: "missing bucket"}
+				return testing.Refused{"missing bucket"}
 			}
 			limObs{
 				Kind:         "advance",
@@ -127,13 +127,13 @@ func limStage(m Memory, spec bucket.Spec) testing.Stage[limAct, limObs] {
 			case limits.Limited as l:
 				granted = false
 				retry = l.RetryAfterMs
-				limits.Grant{Remaining: 0}
+				limits.Grant{0}
 			case limits.BadCost:
 				granted = false
 				bad = true
-				limits.Grant{Remaining: 0}
+				limits.Grant{0}
 			case limits.UnknownBucket:
-				return testing.Refused{Why: "unknown bucket"}
+				return testing.Refused{"unknown bucket"}
 			}
 			if granted {
 				rem = g.Remaining
@@ -142,7 +142,7 @@ func limStage(m Memory, spec bucket.Spec) testing.Stage[limAct, limObs] {
 			case option.Some[limits.Level] as l:
 				levelTag(l.Value)
 			case option.None:
-				return testing.Refused{Why: "missing bucket"}
+				return testing.Refused{"missing bucket"}
 			}
 			limObs{
 				Kind:         "take",

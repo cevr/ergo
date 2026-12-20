@@ -58,21 +58,21 @@ func commandOf(n int, w []string) Command fails testing.BadLine {
 		if w.Len() != 4 {
 			return testing.BadLine{Line: n, Why: "route is route ID TOPIC DEST"}
 		}
-		Send{Signal: route.Submit{Request: route.Request{ID: try testing.LineInt(n, w[1]), Change: route.Add{Topic: w[2], Dest: w[3]}}}}
+		Send{route.Submit{route.Request{ID: try testing.LineInt(n, w[1]), Change: route.Add{Topic: w[2], Dest: w[3]}}}}
 	case "remove":
 		if w.Len() != 3 {
 			return testing.BadLine{Line: n, Why: "remove is remove ID TOPIC"}
 		}
-		Send{Signal: route.Submit{Request: route.Request{ID: try testing.LineInt(n, w[1]), Change: route.Remove{Topic: w[2]}}}}
+		Send{route.Submit{route.Request{ID: try testing.LineInt(n, w[1]), Change: route.Remove{w[2]}}}}
 	case "abort":
 		if w.Len() != 2 {
 			return testing.BadLine{Line: n, Why: "abort takes the ID"}
 		}
-		Send{Signal: route.Abort{ID: try testing.LineInt(n, w[1])}}
+		Send{route.Abort{try testing.LineInt(n, w[1])}}
 	case "yes":
-		Send{Signal: route.Reply{Yes: true}}
+		Send{route.Reply{true}}
 	case "no":
-		Send{Signal: route.Reply{Yes: false}}
+		Send{route.Reply{false}}
 	case "send":
 		if w.Len() != 3 {
 			return testing.BadLine{Line: n, Why: "send is send TOPIC BODY"}
@@ -102,13 +102,13 @@ func Recover(j journal.Journal[route.Router, route.Signal]) route.Router fails j
 	}
 	let o = machines.From(route.Routing, from, log.Signals) catch {
 	case machines.Rejected as r:
-		return journal.Failed{Reason: "signal \(r.At) of the journal is rejected"}
+		return journal.Failed{"signal \(r.At) of the journal is rejected"}
 	}
 	match o {
 	case machines.Running[route.Router, route.Output] as r:
 		r.State
 	case machines.Finished[route.Router, route.Output]:
-		journal.Failed{Reason: "the journal ends the router"}
+		journal.Failed{"the journal ends the router"}
 	}
 }
 
@@ -127,13 +127,13 @@ func Open(j journal.Journal[route.Router, route.Signal], sink own func(o route.O
 func OpenLive(j journal.Journal[route.Router, route.Signal], sink own func(o route.Output), beforeCheck own func() defects) actor.Actor[route.Router, route.Signal, machines.Decision[route.Router, route.Output]] fails journal.Failed needs route.Registry | time.Scheduler {
 	let kept = sync.NewRef(0)
 	let live = actor.LiveWithWork(route.Routing, route.LiveWork(beforeCheck))
-	try actor.SuperviseDurableLive(live, 8, sink, tasks.Restart{Limit: Budget}, func() option.Option[route.Router] fails journal.Failed {
+	try actor.SuperviseDurableLive(live, 8, sink, tasks.Restart{Budget}, func() option.Option[route.Router] fails journal.Failed {
 		kept.Set((try j.Load()).Signals.Len())
-		option.Some[route.Router]{Value: try Recover(j)}
+		option.Some[route.Router]{try Recover(j)}
 	}, func(prev route.Router, next route.Router, sig route.Signal) fails journal.Failed {
 		j.Append(sig, kept.Get()) catch {
 		case journal.Stale as s:
-			return journal.Failed{Reason: "another router kept signals: \(s.Expected) expected, \(s.Actual) kept"}
+			return journal.Failed{"another router kept signals: \(s.Expected) expected, \(s.Actual) kept"}
 		case journal.Failed as f:
 			return f
 		}
@@ -260,7 +260,7 @@ func PlayWith(cmds []Command, j journal.Journal[route.Router, route.Signal], dro
 			return
 		}
 		let before = actor.Restarts(a)
-		courier.Ask(route.Message{Body: body}) catch {
+		courier.Ask(route.Message{body}) catch {
 		case actor.Stopped:
 			let _ = actor.WaitFor(a, func(s route.Router) bool { actor.Restarts(a) > before }) catch {
 			case actor.Stopped:

@@ -19,7 +19,7 @@ func NewTree(files Map[string, string]) Tree {
 	for i, key in slices.Sorted(maps.Keys(files)) {
 		out[if i%2 == 1 { "sub/" + key } else { key }] = maps.GetOr(files, key, "")
 	}
-	Tree{Files: out}
+	Tree{out}
 }
 
 // Clean is path as names from the tree's root: "." and empty names are
@@ -27,7 +27,7 @@ func NewTree(files Map[string, string]) Tree {
 // that goes up out of the tree, fails Escapes.
 func Clean(path string) []string fails agent.Escapes {
 	if strings.HasPrefix(path, "/") {
-		return agent.Escapes{Path: path}
+		return agent.Escapes{path}
 	}
 	let mut names = []string{}
 	for name in strings.Split(path, "/") {
@@ -36,7 +36,7 @@ func Clean(path string) []string fails agent.Escapes {
 		}
 		if name == ".." {
 			if names.Len() == 0 {
-				return agent.Escapes{Path: path}
+				return agent.Escapes{path}
 			}
 			names = names[0 : names.Len()-1]
 			continue
@@ -68,9 +68,9 @@ func Read(t Tree, path string) string fails agent.NotFound | agent.Denied | agen
 		text.Value
 	case option.None:
 		if children(t, names).Len() > 0 {
-			return agent.Unreadable{Reason: path + " is a directory"}
+			return agent.Unreadable{path + " is a directory"}
 		}
-		agent.NotFound{Path: path}
+		agent.NotFound{path}
 	}
 }
 
@@ -80,9 +80,9 @@ func List(t Tree, dir string) []string fails agent.NotFound | agent.Denied | age
 	if shown.Len() == 0 && names.Len() > 0 {
 		match files(t).Get(strings.Join(names, "/")) {
 		case option.Some[string]:
-			return agent.Unreadable{Reason: dir + " is not a directory"}
+			return agent.Unreadable{dir + " is not a directory"}
 		case option.None:
-			return agent.NotFound{Path: dir}
+			return agent.NotFound{dir}
 		}
 	}
 	shown

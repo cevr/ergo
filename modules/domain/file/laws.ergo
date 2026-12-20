@@ -18,7 +18,7 @@ func Encode(_ Decimal, v int) string { strconv.Itoa(v) }
 func Decode(_ Decimal, text string) int fails journal.Failed {
 	strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return journal.Failed{Reason: "\(strconv.Quote(text)) is not an int"}
+		return journal.Failed{"\(strconv.Quote(text)) is not an int"}
 	}
 }
 
@@ -39,7 +39,7 @@ func NewInts() Ints {
 			book:   sync.NewRef(memory.Book[int]{Streams: Map[string, []domain.Recorded[int]]{}, Receipts: Map[domain.CommandID, domain.Receipt]{}}),
 		}
 	}
-	Ints{log: l}
+	Ints{l}
 }
 
 func Append(l Ints, stream string, expected int, id domain.CommandID, events []int) domain.Receipt fails domain.Conflict | domain.Reused | domain.Unkept {
@@ -102,5 +102,5 @@ law ReopenedLogReads(batches [][]int, torn int) {
 	case domain.Unkept:
 		return false
 	}
-	again.Seen(domain.CommandID("after")) == (option.Some[domain.Receipt]{Value: r}) && again.Read("s0", 0) == back.Read("s0", 0)
+	again.Seen(domain.CommandID("after")) == (option.Some[domain.Receipt]{r}) && again.Read("s0", 0) == back.Read("s0", 0)
 }

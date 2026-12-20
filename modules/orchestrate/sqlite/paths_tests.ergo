@@ -68,34 +68,34 @@ func osEnvelope(cmd osCmd, step int) orchestrate.Envelope {
 func osApplyModel(st orchestrate.State, seq int, cmd osCmd, step int) (orchestrate.State, int, osReply) {
 	match cmd {
 	case osReopen:
-		return (st, seq, osReopened{Seq: seq})
+		return (st, seq, osReopened{seq})
 	case osOpenUnit, osReuseConflict, osGreen, osAccept, osImportPlan:
 		let env = osEnvelope(cmd, step)
 		let evts = orchestrate.Decide(st, env) catch {
 		case orchestrate.NotFound:
-			return (st, seq, osRefused{Kind: "not_found"})
+			return (st, seq, osRefused{"not_found"})
 		case orchestrate.AlreadyExists:
-			return (st, seq, osRefused{Kind: "already_exists"})
+			return (st, seq, osRefused{"already_exists"})
 		case orchestrate.InvalidTransition:
-			return (st, seq, osRefused{Kind: "invalid_transition"})
+			return (st, seq, osRefused{"invalid_transition"})
 		case orchestrate.Unverified:
-			return (st, seq, osRefused{Kind: "unverified"})
+			return (st, seq, osRefused{"unverified"})
 		case orchestrate.CommandReused:
-			return (st, seq, osRefused{Kind: "command_reused"})
+			return (st, seq, osRefused{"command_reused"})
 		case orchestrate.NotAcceptedHead:
-			return (st, seq, osRefused{Kind: "not_accepted_head"})
+			return (st, seq, osRefused{"not_accepted_head"})
 		case orchestrate.LaneHeld:
-			return (st, seq, osRefused{Kind: "lane_held"})
+			return (st, seq, osRefused{"lane_held"})
 		case orchestrate.NotOwner:
-			return (st, seq, osRefused{Kind: "not_owner"})
+			return (st, seq, osRefused{"not_owner"})
 		case orchestrate.LandingBusy:
-			return (st, seq, osRefused{Kind: "landing_busy"})
+			return (st, seq, osRefused{"landing_busy"})
 		case orchestrate.StaleHead:
-			return (st, seq, osRefused{Kind: "stale_head"})
+			return (st, seq, osRefused{"stale_head"})
 		case orchestrate.NoLease:
-			return (st, seq, osRefused{Kind: "no_lease"})
+			return (st, seq, osRefused{"no_lease"})
 		case orchestrate.InvalidInput:
-			return (st, seq, osRefused{Kind: "invalid_input"})
+			return (st, seq, osRefused{"invalid_input"})
 		}
 		if evts.Len() == 0 {
 			return (st, seq, osExecuted{Seq: seq, Duplicate: true, EvCount: 0})
@@ -119,14 +119,14 @@ func osFold(ops []osCmd) (orchestrate.State, int) {
 
 func osObsOf(st orchestrate.State, seq int) orchestrate.Observed {
 	let sum = orchestrate.QueryRunSummary(st, "repo", "sql-paths", 5)
-	let evs = orchestrate.QueryEventLog(st, orchestrate.EventLogFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "sql-paths"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 50, Offset: 0})
+	let evs = orchestrate.QueryEventLog(st, orchestrate.EventLogFilter{Repo: option.Some[string]{"repo"}, Run: option.Some[string]{"sql-paths"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 50, Offset: 0})
 	orchestrate.ObservedOf(orchestrate.UnitByKey(st, osKey), orchestrate.ReceiptsOf(st, osKey).Len(), seq, sum, evs.Total)
 }
 
 func osModel() explore.PathModel[osState, osCmd, orchestrate.Observed, osReply, core.Never] {
 	explore.PathModel[osState, osCmd, orchestrate.Observed, osReply, core.Never]{
 		Graph: explore.ConcreteGraph[osState, osCmd, explore.StepObs[orchestrate.Observed, osReply, core.Never]]{
-			Starts:  []osState{osState{Ops: []osCmd{}}},
+			Starts:  []osState{osState{[]osCmd{}}},
 			Signals: []osCmd{osOpenUnit, osReuseConflict, osGreen, osAccept, osImportPlan, osReopen},
 			Step:    func(s osState, cmd osCmd) explore.EdgeOutcome[osState, explore.StepObs[orchestrate.Observed, osReply, core.Never]] {
 				let (curSt, curSeq) = osFold(s.Ops)
@@ -147,10 +147,10 @@ func osModel() explore.PathModel[osState, osCmd, orchestrate.Observed, osReply, 
 					explore.DisReject
 				}
 				explore.Continue[osState, explore.StepObs[orchestrate.Observed, osReply, core.Never]]{
-					Next: osState{Ops: nextOps},
+					Next: osState{nextOps},
 					Obs:  explore.StepObs[orchestrate.Observed, osReply, core.Never]{
 						Kind:     kind,
-						State:    option.Some[orchestrate.Observed]{Value: osObsOf(nextSt, nextSeq)},
+						State:    option.Some[orchestrate.Observed]{osObsOf(nextSt, nextSeq)},
 						Outputs:  []osReply{reply},
 						Error:    option.None,
 						Terminal: false,
@@ -162,7 +162,7 @@ func osModel() explore.PathModel[osState, osCmd, orchestrate.Observed, osReply, 
 			let (st, seq) = osFold(s.Ops)
 			osObsOf(st, seq)
 		},
-		ProjectionName: option.Some[string]{Value: "orchestrate-sqlite-durable-store"},
+		ProjectionName: option.Some[string]{"orchestrate-sqlite-durable-store"},
 	}
 }
 
@@ -189,45 +189,45 @@ func Close(s osSessHandle) { s.close() }
 func osObserveLive(st Store) orchestrate.Observed fails OrchSqlDriveErr needs go.Foreign {
 	let evts = st.Events(0) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchSqlDriveErr{Why: e.Reason}
+		return OrchSqlDriveErr{e.Reason}
 	}
 	for i, item in evts {
 		if item.Seq != i+1 {
-			return OrchSqlDriveErr{Why: "non-dense event sequence"}
+			return OrchSqlDriveErr{"non-dense event sequence"}
 		}
 	}
 	let snap = st.Snapshot() catch {
 	case orchestrate.StoreFailed as e:
-		return OrchSqlDriveErr{Why: e.Reason}
+		return OrchSqlDriveErr{e.Reason}
 	}
 	if orchestrate.Fold(orchestrate.EventList(evts)) != snap {
-		return OrchSqlDriveErr{Why: "fold mismatch with snapshot"}
+		return OrchSqlDriveErr{"fold mismatch with snapshot"}
 	}
 	let u = st.Unit(osKey) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchSqlDriveErr{Why: e.Reason}
+		return OrchSqlDriveErr{e.Reason}
 	}
 	let rs = st.Receipts(osKey) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchSqlDriveErr{Why: e.Reason}
+		return OrchSqlDriveErr{e.Reason}
 	}
 	let sum = st.RunSummary("repo", "sql-paths", 5) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchSqlDriveErr{Why: e.Reason}
+		return OrchSqlDriveErr{e.Reason}
 	}
-	let epage = st.ListEventLog(orchestrate.EventLogFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "sql-paths"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 50, Offset: 0}) catch {
+	let epage = st.ListEventLog(orchestrate.EventLogFilter{Repo: option.Some[string]{"repo"}, Run: option.Some[string]{"sql-paths"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 50, Offset: 0}) catch {
 	case orchestrate.StoreFailed as e:
-		return OrchSqlDriveErr{Why: e.Reason}
+		return OrchSqlDriveErr{e.Reason}
 	}
 	orchestrate.ObservedOf(u, rs.Len(), evts.Len(), sum, epage.Total)
 }
 
 func osRejected(st Store, kind string) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr needs go.Foreign {
 	let obs = try osObserveLive(st)
-	explore.StepResult[orchestrate.Observed, osReply, core.Never]{Step: explore.StepObs[orchestrate.Observed, osReply, core.Never]{
+	explore.StepResult[orchestrate.Observed, osReply, core.Never]{explore.StepObs[orchestrate.Observed, osReply, core.Never]{
 		Kind:     explore.DisReject,
-		State:    option.Some[orchestrate.Observed]{Value: obs},
-		Outputs:  []osReply{osRefused{Kind: kind}},
+		State:    option.Some[orchestrate.Observed]{obs},
+		Outputs:  []osReply{osRefused{kind}},
 		Error:    option.None,
 		Terminal: false,
 	}}
@@ -250,7 +250,7 @@ type OrchSQLitePaths {
 		let (openBefore, closeBefore) = Counts()
 		let res = explore.CheckPathsWithSink(
 			osModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			explore.PathBounds{
 				MaxStates: 512,
 				MaxEdges:  2048,
@@ -316,7 +316,7 @@ type OrchSQLitePathProvider {} implements OrchSQLitePaths
 func OpenSession(_ OrchSQLitePathProvider) int fails OrchSqlOpenErr needs go.Foreign {
 	let dir = freshWALDir() catch {
 	case orchestrate.StoreFailed as e:
-		return OrchSqlOpenErr{Why: e.Reason}
+		return OrchSqlOpenErr{e.Reason}
 	}
 	let name = "orch-paths.db"
 	let cached = sync.Modify(osCachedStore, func(cur option.Option[Store]) (option.Option[Store], option.Option[Store]) {
@@ -326,13 +326,13 @@ func OpenSession(_ OrchSQLitePathProvider) int fails OrchSqlOpenErr needs go.For
 	case option.Some[Store] as existing:
 		resetStoreData(existing.Value) catch {
 		case orchestrate.StoreFailed as e:
-			return OrchSqlOpenErr{Why: e.Reason}
+			return OrchSqlOpenErr{e.Reason}
 		}
 	case option.None:
 		let opened = Open("\(dir)/\(name)") catch {
 		case orchestrate.StoreFailed as e:
 			cleanupVerifyDB(dir, name)
-			return OrchSqlOpenErr{Why: e.Reason}
+			return OrchSqlOpenErr{e.Reason}
 		}
 		resetStoreData(opened) catch {
 		case orchestrate.StoreFailed as e:
@@ -340,7 +340,7 @@ func OpenSession(_ OrchSQLitePathProvider) int fails OrchSqlOpenErr needs go.For
 			case orchestrate.StoreFailed:
 			}
 			cleanupVerifyDB(dir, name)
-			return OrchSqlOpenErr{Why: e.Reason}
+			return OrchSqlOpenErr{e.Reason}
 		}
 	}
 	let id = sync.Modify(osNextID, func(cur int) (int, int) { (cur + 1, cur + 1) })
@@ -361,13 +361,13 @@ func lookupOrchSlot(id int) osLiveSlot fails OrchSqlDriveErr {
 	case option.Some[osLiveSlot] as s:
 		s.Value
 	case option.None:
-		OrchSqlDriveErr{Why: "missing session slot \(id)"}
+		OrchSqlDriveErr{"missing session slot \(id)"}
 	}
 }
 
 func ReadSession(_ OrchSQLitePathProvider, id int) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr needs go.Foreign {
 	let slot = try lookupOrchSlot(id)
-	explore.InitialRead[orchestrate.Observed]{State: try osObserveLive(slot.store.Get())}
+	explore.InitialRead[orchestrate.Observed]{try osObserveLive(slot.store.Get())}
 }
 
 func ApplySession(_ OrchSQLitePathProvider, id int, cmd osCmd) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr needs go.Foreign {
@@ -378,18 +378,18 @@ func ApplySession(_ OrchSQLitePathProvider, id int, cmd osCmd) explore.Observed[
 	case osReopen:
 		slot.store.Get().Close() catch {
 		case orchestrate.StoreFailed as e:
-			return OrchSqlDriveErr{Why: "close before reopen failed: \(e.Reason)"}
+			return OrchSqlDriveErr{"close before reopen failed: \(e.Reason)"}
 		}
 		let reopened = Open("\(slot.dir)/\(slot.name)") catch {
 		case orchestrate.StoreFailed as e:
-			return OrchSqlDriveErr{Why: "reopen failed: \(e.Reason)"}
+			return OrchSqlDriveErr{"reopen failed: \(e.Reason)"}
 		}
 		slot.store.Set(reopened)
 		let obs = try osObserveLive(reopened)
-		explore.StepResult[orchestrate.Observed, osReply, core.Never]{Step: explore.StepObs[orchestrate.Observed, osReply, core.Never]{
+		explore.StepResult[orchestrate.Observed, osReply, core.Never]{explore.StepObs[orchestrate.Observed, osReply, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[orchestrate.Observed]{Value: obs},
-			Outputs:  []osReply{osReopened{Seq: obs.Seq}},
+			State:    option.Some[orchestrate.Observed]{obs},
+			Outputs:  []osReply{osReopened{obs.Seq}},
 			Error:    option.None,
 			Terminal: false,
 		}}
@@ -422,13 +422,13 @@ func ApplySession(_ OrchSQLitePathProvider, id int, cmd osCmd) explore.Observed[
 		case orchestrate.InvalidInput:
 			return try osRejected(st, "invalid_input")
 		case orchestrate.StoreFailed as e:
-			return OrchSqlDriveErr{Why: e.Reason}
+			return OrchSqlDriveErr{e.Reason}
 		}
 		let obs = try osObserveLive(st)
 		let kind = if res.Duplicate { explore.DisIgnore } else { explore.DisEmit }
-		explore.StepResult[orchestrate.Observed, osReply, core.Never]{Step: explore.StepObs[orchestrate.Observed, osReply, core.Never]{
+		explore.StepResult[orchestrate.Observed, osReply, core.Never]{explore.StepObs[orchestrate.Observed, osReply, core.Never]{
 			Kind:     kind,
-			State:    option.Some[orchestrate.Observed]{Value: obs},
+			State:    option.Some[orchestrate.Observed]{obs},
 			Outputs:  []osReply{osExecuted{Seq: res.Seq, Duplicate: res.Duplicate, EvCount: res.Events.Len()}},
 			Error:    option.None,
 			Terminal: false,
@@ -447,7 +447,7 @@ func CloseSession(_ OrchSQLitePathProvider, id int) needs go.Foreign {
 		let kept = sync.Modify(osCachedStore, func(cur option.Option[Store]) (bool, option.Option[Store]) {
 			match cur {
 			case option.None:
-				(true, option.Some[Store]{Value: st})
+				(true, option.Some[Store]{st})
 			case option.Some[Store]:
 				(false, cur)
 			}

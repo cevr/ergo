@@ -139,7 +139,7 @@ func GoLeftShardFindings(tracked []string, left []GoLeftShard, frozen []GoLeftSh
 		let key = r.row.Glob
 		let mut locs = []string{}
 		match dupLocs.Get(key) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			locs = v
 		case option.None:
 		}
@@ -174,7 +174,7 @@ func GoLeftShardFindings(tracked []string, left []GoLeftShard, frozen []GoLeftSh
 		}
 		let mut locs = []string{}
 		match dupLocs.Get(longestGlob) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			locs = v
 		case option.None:
 		}

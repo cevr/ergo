@@ -57,9 +57,9 @@ func Step(s Lab, e Signal) machines.Decision[Lab, core.Never] {
 	case Run as r:
 		match r.Phase {
 		case PatchPhase:
-			machines.Enter[Lab]{Next: Lab{..s, Active: Busy{Phase: r.Phase}, PatchRows: PatchRowCount, PatchRun: s.PatchRun + 1}}
+			machines.Enter[Lab]{Next: Lab{..s, Active: Busy{r.Phase}, PatchRows: PatchRowCount, PatchRun: s.PatchRun + 1}}
 		case UpdatePhase | ViewPhase | DependencyPhase:
-			machines.Enter[Lab]{Next: Lab{..s, Active: Busy{Phase: r.Phase}}}
+			machines.Enter[Lab]{Next: Lab{..s, Active: Busy{r.Phase}}}
 		}
 	case Clear:
 		machines.Enter[Lab]{Next: Lab{..s, Active: Idle, Warnings: []Warning{}}}
@@ -98,8 +98,8 @@ law StepFollowsTheModel(seed int, steps int) {
 		let mut fresh option.Option[Warning] = option.None
 		if k == 0 {
 			let p = phaseOf(r.IntN(4))
-			e = Run{Phase: p}
-			active = Busy{Phase: p}
+			e = Run{p}
+			active = Busy{p}
 			if p == PatchPhase {
 				rows = PatchRowCount
 				run = run + 1
@@ -110,7 +110,7 @@ law StepFollowsTheModel(seed int, steps int) {
 			log = []noted{}
 		} else if k == 2 || k == 3 {
 			let c = r.IntN(counters.Len())
-			e = Recorded{Slow: ui.Slow{Counter: counters[c], Count: 10 + c, Bound: c}}
+			e = Recorded{ui.Slow{Counter: counters[c], Count: 10 + c, Bound: c}}
 			if c < 4 {
 				let p = phaseOf(c)
 				fresh = option.Some{Warning{ID: next, Phase: p, Count: 10 + c, Bound: c, Trigger: Trigger(active), Details: Details(p)}}
@@ -308,13 +308,13 @@ func hostFollows(a actor.Actor[Lab, Signal, machines.Decision[Lab, core.Never]],
 		let k = r.IntN(5)
 		let mut script = []ui.Act{}
 		if k == 4 {
-			script = []ui.Act{ui.TapOn{Label: "Clear"}, ui.SettleAll}
+			script = []ui.Act{ui.TapOn{"Clear"}, ui.SettleAll}
 			log = []noted{}
 		} else {
 			let p = phaseOf(k)
-			script = []ui.Act{ui.TapOn{Label: Button(p)}}
+			script = []ui.Act{ui.TapOn{Button(p)}}
 			if p == UpdatePhase {
-				script = script.Append(ui.AdvanceBy{By: 16ms})
+				script = script.Append(ui.AdvanceBy{16ms})
 			}
 			script = script.Append(ui.SettleAll)
 			log = newest(noted{id: next, phase: p}, log)
@@ -333,12 +333,12 @@ func hostFollows(a actor.Actor[Lab, Signal, machines.Decision[Lab, core.Never]],
 			if w.ID != log[i].id || w.Phase != log[i].phase || w.Bound != Bound(w.Phase) || w.Count <= w.Bound || w.Trigger != Button(w.Phase) {
 				return false
 			}
-			if ui.Locate(&h, ui.WithText{Text: Title(w)}).Len() == 0 {
+			if ui.Locate(&h, ui.WithText{Title(w)}).Len() == 0 {
 				return false
 			}
 		}
-		let empty = ui.Locate(&h, ui.WithText{Text: "Run a workload to record a warning."}).Len() == 1
-		let rows = ui.Locate(&h, ui.WithText{Text: "Patch row 1"}).Len() == 1
+		let empty = ui.Locate(&h, ui.WithText{"Run a workload to record a warning."}).Len() == 1
+		let rows = ui.Locate(&h, ui.WithText{"Patch row 1"}).Len() == 1
 		if empty != (log.Len() == 0) || rows != mounted {
 			return false
 		}

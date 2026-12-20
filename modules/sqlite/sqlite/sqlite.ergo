@@ -71,7 +71,7 @@ func Exec(db DB, stmt string, args []sql.Value) sql.Result fails sql.Unique | sq
 	case go.Error as e:
 		try raiseStatement[driver.Result](classifyGoError(e))
 	}
-	sql.Result{Affected: r.Affected}
+	sql.Result{r.Affected}
 }
 
 // Query executes a query returning rows on db.
@@ -120,7 +120,7 @@ func Exec(t Tx, stmt string, args []sql.Value) sql.Result fails sql.Unique | sql
 	case go.Error as e:
 		try raiseStatement[driver.Result](classifyGoError(e))
 	}
-	sql.Result{Affected: r.Affected}
+	sql.Result{r.Affected}
 }
 
 // Query executes a query returning rows inside t.
@@ -277,17 +277,17 @@ func fromDriverResult(r driver.Result) []sql.Row {
 func fromDriverArg(h driver.Arg) sql.Value {
 	match h.Kind {
 	case 1:
-		sql.Int{N: h.N}
+		sql.Int{h.N}
 	case 2:
-		sql.Float{F: h.F}
+		sql.Float{h.F}
 	case 3:
-		sql.Bool{B: h.B}
+		sql.Bool{h.B}
 	case 4:
-		sql.Text{S: h.S}
+		sql.Text{h.S}
 	case 5:
-		sql.Bytes{B: h.Data}
+		sql.Bytes{h.Data}
 	case 6:
-		sql.Stamp{At: time.Unix(h.Sec, h.Nsec)}
+		sql.Stamp{time.Unix(h.Sec, h.Nsec)}
 	case _:
 		sql.Null
 	}

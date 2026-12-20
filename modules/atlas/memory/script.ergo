@@ -43,17 +43,17 @@ func scriptedThreadOrSubagentCmd(slot int, prefix string) Command {
 	case 1:
 		CmdCreateThread{Spec: makeThreadSpec(string(rootTID), option.None, adapter.ClaudeMeta, thread.OriginLocal), EdgeLabel: "root"}
 	case 2:
-		CmdCreateThread{Spec: makeThreadSpec(string(childTID), option.Some[handle.ThreadID]{Value: rootTID}, adapter.CodexDirect, thread.OriginSubagentChild{ParentID: rootTID}), EdgeLabel: "spawn"}
+		CmdCreateThread{Spec: makeThreadSpec(string(childTID), option.Some[handle.ThreadID]{rootTID}, adapter.CodexDirect, thread.OriginSubagentChild{rootTID}), EdgeLabel: "spawn"}
 	case 3:
 		CmdEnqueuePrompt{ThreadID: rootTID, Prompt: thread.QueuedPrompt{ID: "\(prefix)-p1", Body: "follow-up", RequestedMode: adapter.ModeAutoEdit}}
 	case 4:
-		CmdDequeuePrompt{TargetThreadID: rootTID}
+		CmdDequeuePrompt{rootTID}
 	case 5:
 		CmdStartTurn{ThreadID: rootTID, TurnID: turn.TurnID("\(prefix)-t1")}
 	case 6:
 		CmdStepTurn{ThreadID: rootTID, Action: turn.ActionReceiveDelta}
 	case 7:
-		CmdStepTurn{ThreadID: rootTID, Action: turn.ActionFinishTurn{Outcome: turn.OutcomeCompleted}}
+		CmdStepTurn{ThreadID: rootTID, Action: turn.ActionFinishTurn{turn.OutcomeCompleted}}
 	case 8:
 		CmdSwitchDriver{
 			ThreadID: rootTID,
@@ -67,9 +67,9 @@ func scriptedThreadOrSubagentCmd(slot int, prefix string) Command {
 	case 10:
 		CmdSpawnSubagent{RootID: rootTID, ParentID: rootTID, ChildID: childTID, Role: subagent.RoleImplementor}
 	case 11:
-		CmdOpenHandle{Spec: handle.OpenHandleSpec{ID: callHID, Kind: handle.KindCall, Owner: ownerOne(), Session: sessID, Summary: "call work"}, SubagentRoot: option.Some[handle.ThreadID]{Value: rootTID}, NodeID: option.Some[handle.ThreadID]{Value: childTID}}
+		CmdOpenHandle{Spec: handle.OpenHandleSpec{ID: callHID, Kind: handle.KindCall, Owner: ownerOne(), Session: sessID, Summary: "call work"}, SubagentRoot: option.Some[handle.ThreadID]{rootTID}, NodeID: option.Some[handle.ThreadID]{childTID}}
 	case 12:
-		CmdSettleHandle{ID: callHID, Disposition: handle.DispSucceeded, Summary: "done", SubagentRoot: option.Some[handle.ThreadID]{Value: rootTID}, NodeID: option.Some[handle.ThreadID]{Value: childTID}}
+		CmdSettleHandle{ID: callHID, Disposition: handle.DispSucceeded, Summary: "done", SubagentRoot: option.Some[handle.ThreadID]{rootTID}, NodeID: option.Some[handle.ThreadID]{childTID}}
 	case 13:
 		CmdSubagentHandBack{RootID: rootTID, NodeID: childTID}
 	case 14:
@@ -94,19 +94,19 @@ func scriptedRuntimeCmd(slot int, prefix string) Command {
 	case 17:
 		CmdAnswerAsyncQuestion{ID: qID, Answer: "yes", By: turn.ResponderPrimary}
 	case 18:
-		CmdUpsertPoolAccount{Pool: PoolAccount{ID: accID, Provider: "codex", Priority: 1, Healthy: true, Window5hUsedPct: 40, Window5hResetMs: int64(2000000), Window7dUsedPct: 20, Window7dResetMs: int64(9000000), ModelWindows: []ModelWindowUsage{ModelWindowUsage{Model: "gpt-5", UsedPct: 35, ResetAtMs: int64(2000000)}}, InflightStarts: 1, LimitedUntilMs: int64(0), UpdatedAtMs: int64(1000)}}
+		CmdUpsertPoolAccount{PoolAccount{ID: accID, Provider: "codex", Priority: 1, Healthy: true, Window5hUsedPct: 40, Window5hResetMs: int64(2000000), Window7dUsedPct: 20, Window7dResetMs: int64(9000000), ModelWindows: []ModelWindowUsage{ModelWindowUsage{Model: "gpt-5", UsedPct: 35, ResetAtMs: int64(2000000)}}, InflightStarts: 1, LimitedUntilMs: int64(0), UpdatedAtMs: int64(1000)}}
 	case 19:
 		CmdAdjustPoolInflight{AccountID: accID, Delta: -1}
 	case 20:
 		CmdClaimResetDispatch{AccountID: accID, WindowKind: LimitWindow5h, PeriodKey: "p-1", ClaimedBy: "host-1"}
 	case 21:
-		CmdSetOwnerPush{Reserve: OwnerPush{PushID: "\(prefix)-push-1", Scope: PushAccount{Account: accID}, ExtraPct: 20, StartsAtMs: int64(1000), EndsAtMs: int64(500000), Cancelled: false, UpdatedMs: int64(1000)}}
+		CmdSetOwnerPush{OwnerPush{PushID: "\(prefix)-push-1", Scope: PushAccount{accID}, ExtraPct: 20, StartsAtMs: int64(1000), EndsAtMs: int64(500000), Cancelled: false, UpdatedMs: int64(1000)}}
 	case 22:
 		CmdOpenPoolHold{HoldKey: holdKey, ThreadID: rootTID, AccountID: accID, RetryAtMs: int64(5000), ParentNotified: true}
 	case 23:
 		CmdTransitionHold{HoldKey: holdKey, Action: HoldActionWake}
 	case 24:
-		CmdMarkWakeDelivered{WakeDeliveryID: handle.HoldWakeDeliveryID(rootTID, int64(5000))}
+		CmdMarkWakeDelivered{handle.HoldWakeDeliveryID(rootTID, int64(5000))}
 	case 25:
 		CmdSaveKernelSnapshot{SessionID: sessID, ThreadID: rootTID, RootThreadID: rootTID, BindingsJSON: "{\"x\":42}", SnapshotBytes: 8, LostNotice: ""}
 	case 26:
@@ -118,11 +118,11 @@ func scriptedRuntimeCmd(slot int, prefix string) Command {
 	case 29:
 		CmdStepLeaseCutover{LeaseID: leaseID, NewOwner: option.None, Action: cutover.ActStageTransfer}
 	case 30:
-		CmdStepLeaseCutover{LeaseID: leaseID, NewOwner: option.Some[handle.OwnerID]{Value: ownerTwo()}, Action: cutover.ActCommitPersisted}
+		CmdStepLeaseCutover{LeaseID: leaseID, NewOwner: option.Some[handle.OwnerID]{ownerTwo()}, Action: cutover.ActCommitPersisted}
 	case 31:
 		CmdStepLeaseCutover{LeaseID: leaseID, NewOwner: option.None, Action: cutover.ActFinishOldDrain}
 	case 32:
-		CmdApplyBootReconcile{RootID: option.Some[handle.ThreadID]{Value: rootTID}, BootingOwner: ownerOne(), LiveForeignOwners: []handle.OwnerID{ownerTwo()}, PendingRequestsSurviveBoot: true}
+		CmdApplyBootReconcile{RootID: option.Some[handle.ThreadID]{rootTID}, BootingOwner: ownerOne(), LiveForeignOwners: []handle.OwnerID{ownerTwo()}, PendingRequestsSurviveBoot: true}
 	case 33:
 		CmdRecordExperiment{Unit: "\(prefix)-exp", Index: 0, Record: ExpSegment{V: ExpVersion(), Segment: 1, Measure: "measure.sh", MeasureHash: "h1", Checks: "checks.sh", Metric: "ms", Unit: "ms", Direction: ExpLower, Margin: 0.5, Bar: 2.0, Floor: 0.25, Host: "host-1", Load: "quiet", Budget: ExpBudget{Runs: 5, WallMs: int64(0), Tokens: 0, DiscardsInARow: 3}, AtMs: int64(1000)}}
 	case 34:
@@ -130,7 +130,7 @@ func scriptedRuntimeCmd(slot int, prefix string) Command {
 	case 35:
 		CmdGiveMeasureSlot{Host: "host-1", Holder: "\(prefix)-exp"}
 	case _:
-		CmdArchiveThread{ID: childTID}
+		CmdArchiveThread{childTID}
 	}
 }
 

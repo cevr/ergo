@@ -45,7 +45,7 @@ func column(f mut ui.Frame[kanban.Signal], b kanban.Board, c board.Column) {
 		let drop = dropAt(b.Drag.State, c.ID)
 		let mut shown = 0
 		for i, card in c.Cards {
-			if drop == (option.Some{Value: shown}) && !held(b.Drag.State, card.ID) {
+			if drop == (option.Some{shown}) && !held(b.Drag.State, card.ID) {
 				placeholder(f)
 			}
 			if !held(b.Drag.State, card.ID) {
@@ -53,7 +53,7 @@ func column(f mut ui.Frame[kanban.Signal], b kanban.Board, c board.Column) {
 			}
 			cardView(f, b, c, card, i)
 		}
-		if drop == (option.Some{Value: shown}) {
+		if drop == (option.Some{shown}) {
 			placeholder(f)
 		}
 		match b.Adding {
@@ -80,7 +80,7 @@ func cardView(f mut ui.Frame[kanban.Signal], b kanban.Board, c board.Column, car
 	let mark = markOf(b.Drag.State, card.ID)
 	ui.Zone(f, ui.ByText(card.ID), ui.Plain()) {
 		ui.Same(f, ui.ByText("\(c.ID)\n\(at)\n\(card.Title)\n\(card.Description)\n\(mark)")) {
-			ui.Pressable(f, card.Title, kanban.Dragging{Signal: drag.Activated{Item: card.ID, Container: c.ID, Index: at}}) {
+			ui.Pressable(f, card.Title, kanban.Dragging{drag.Activated{Item: card.ID, Container: c.ID, Index: at}}) {
 				ui.Text(f, card.Title)
 				if card.Description != "" {
 					ui.Text(f, card.Description)
@@ -109,14 +109,14 @@ func markOf(s drag.State, id string) string {
 func placeholder(f mut ui.Frame[kanban.Signal]) { ui.Text(f, "(drop here)") }
 
 func addButton(f mut ui.Frame[kanban.Signal], c board.Column) {
-	ui.Pressable(f, AddLabel, kanban.AddClicked{Column: c.ID}) {
+	ui.Pressable(f, AddLabel, kanban.AddClicked{c.ID}) {
 		ui.Text(f, AddLabel)
 	}
 }
 
 // form is the add-card form: the title, Cancel and Add.
 func form(f mut ui.Frame[kanban.Signal], b kanban.Board) {
-	ui.Input(f, b.Title, TitleLabel, func(t string) kanban.Signal { kanban.Typed{Text: t} })
+	ui.Input(f, b.Title, TitleLabel, func(t string) kanban.Signal { kanban.Typed{t} })
 	ui.Pressable(f, "Cancel", kanban.Cancelled) {
 		ui.Text(f, "Cancel")
 	}
@@ -143,7 +143,7 @@ func dropAt(s drag.State, col string) option.Option[int] {
 		match g.Target {
 		case option.Some[drag.Target] as t:
 			if t.Value.Container == col {
-				return option.Some{Value: t.Value.Index}
+				return option.Some{t.Value.Index}
 			}
 			option.None
 		case option.None:
@@ -167,7 +167,7 @@ func pointer(b kanban.Board) func(p ui.PointerEvent) option.Option[kanban.Signal
 			case option.Some[Over] as o:
 				match o.Value.Card {
 				case option.Some[string] as card:
-					option.Some{Value: kanban.Dragging{Signal: drag.Pressed{Item: card.Value, Container: o.Value.Column, Index: o.Value.Index, Screen: at}}}
+					option.Some{kanban.Dragging{drag.Pressed{Item: card.Value, Container: o.Value.Column, Index: o.Value.Index, Screen: at}}}
 				case option.None:
 					option.None
 				}
@@ -179,18 +179,18 @@ func pointer(b kanban.Board) func(p ui.PointerEvent) option.Option[kanban.Signal
 			case option.Some[string] as item:
 				let target = match spotOf(b, p.Zone, item.Value) {
 				case option.Some[Over] as o:
-					option.Some{Value: drag.Target{Container: o.Value.Column, Index: o.Value.Index}}
+					option.Some{drag.Target{Container: o.Value.Column, Index: o.Value.Index}}
 				case option.None:
 					option.None
 				}
-				option.Some{Value: kanban.Dragging{Signal: drag.Moved{Screen: at, Client: at, Target: target}}}
+				option.Some{kanban.Dragging{drag.Moved{Screen: at, Client: at, Target: target}}}
 			case option.None:
 				option.None
 			}
 		case ui.Up:
 			match b.Drag.State {
 			case drag.Pending, drag.Dragging:
-				option.Some{Value: kanban.Dragging{Signal: drag.Released}}
+				option.Some{kanban.Dragging{drag.Released}}
 			case drag.Idle, drag.Lifted:
 				option.None
 			}
@@ -225,13 +225,13 @@ func spotOf(b kanban.Board, z option.Option[ui.ZoneHit], item string) option.Opt
 		for i, card in c.Cards {
 			if hit.Path.Len() > 1 && ui.ByText(card.ID) == hit.Path[1] {
 				let lower = if card.ID != item && hit.Y >= float64(hit.Box.H)/2.0 { 1 } else { 0 }
-				return option.Some{Value: Over{Column: c.ID, Index: if item == "" { i } else { before + lower }, Card: option.Some{Value: card.ID}}}
+				return option.Some{Over{Column: c.ID, Index: if item == "" { i } else { before + lower }, Card: option.Some{card.ID}}}
 			}
 			if card.ID != item {
 				before = before + 1
 			}
 		}
-		return option.Some{Value: Over{Column: c.ID, Index: before, Card: option.None}}
+		return option.Some{Over{Column: c.ID, Index: before, Card: option.None}}
 	}
 	option.None
 }
@@ -243,37 +243,37 @@ func spotOf(b kanban.Board, z option.Option[ui.ZoneHit], item string) option.Opt
 func keys(b kanban.Board) func(k ui.KeyPress) option.Option[kanban.Signal] {
 	func(k ui.KeyPress) option.Option[kanban.Signal] {
 		if b.Adding != option.None && k.Name == "Escape" {
-			return option.Some{Value: kanban.Cancelled}
+			return option.Some{kanban.Cancelled}
 		}
 		match b.Drag.State {
 		case drag.Lifted:
 			let sig option.Option[drag.Signal] = match k.Name {
 			case "ArrowUp":
-				option.Some{Value: drag.Arrow{Way: drag.Up}}
+				option.Some{drag.Arrow{drag.Up}}
 			case "ArrowDown":
-				option.Some{Value: drag.Arrow{Way: drag.Down}}
+				option.Some{drag.Arrow{drag.Down}}
 			case "ArrowLeft":
-				option.Some{Value: drag.Arrow{Way: drag.Left}}
+				option.Some{drag.Arrow{drag.Left}}
 			case "ArrowRight":
-				option.Some{Value: drag.Arrow{Way: drag.Right}}
+				option.Some{drag.Arrow{drag.Right}}
 			case "Tab":
-				option.Some{Value: drag.Arrow{Way: if k.Mods.Shift { drag.PreviousContainer } else { drag.NextContainer }}}
+				option.Some{drag.Arrow{if k.Mods.Shift { drag.PreviousContainer } else { drag.NextContainer }}}
 			case " ", "Enter":
-				option.Some{Value: drag.Confirmed}
+				option.Some{drag.Confirmed}
 			case "Escape":
-				option.Some{Value: drag.Cancel}
+				option.Some{drag.Cancel}
 			case _:
 				option.None
 			}
 			match sig {
 			case option.Some[drag.Signal] as s:
-				option.Some{Value: kanban.Dragging{Signal: s.Value}}
+				option.Some{kanban.Dragging{s.Value}}
 			case option.None:
 				option.None
 			}
 		case drag.Pending, drag.Dragging:
 			if k.Name == "Escape" {
-				return option.Some{Value: kanban.Dragging{Signal: drag.Cancel}}
+				return option.Some{kanban.Dragging{drag.Cancel}}
 			}
 			option.None
 		case drag.Idle:

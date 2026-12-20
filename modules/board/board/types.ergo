@@ -448,7 +448,7 @@ func InitialState(admins []Principal, now Timestamp) State {
 	for a in admins {
 		principals = principals.Put(a.ID, a)
 		if a.Kind == Person && a.Email != "" {
-			adminMatches = adminMatches.Append(MatchEmail{Email: a.Email})
+			adminMatches = adminMatches.Append(MatchEmail{a.Email})
 		}
 	}
 	let g1 = Grant{

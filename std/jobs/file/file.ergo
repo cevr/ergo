@@ -56,15 +56,15 @@ type Queue[J] {
 func Open[J](files fs.Files, writes fs.Writes, path string, p jobs.Policy, codec journal.Codec[J]) Queue[J] fails jobs.Failed {
 	let policy = jobs.Check(p) catch {
 	case jobs.BadPolicy as b:
-		return jobs.Failed{Reason: b.Reason}
+		return jobs.Failed{b.Reason}
 	}
 	let text = files.ReadFile(path) catch {
 	case fs.NotFound:
 		""
 	case fs.Denied:
-		return jobs.Failed{Reason: "\(path): permission denied"}
+		return jobs.Failed{"\(path): permission denied"}
 	case fs.Failed as f:
-		return jobs.Failed{Reason: "\(path): \(f.Reason)"}
+		return jobs.Failed{"\(path): \(f.Reason)"}
 	}
 	let mut s = jobs.Empty[J]()
 	let mut n = 0
@@ -82,11 +82,11 @@ func Open[J](files fs.Files, writes fs.Writes, path string, p jobs.Policy, codec
 	if whole < text.Len() {
 		writes.WriteFile(path, strings.Slice(text, 0, whole)) catch {
 		case fs.NotFound:
-			return jobs.Failed{Reason: "\(path): no such directory"}
+			return jobs.Failed{"\(path): no such directory"}
 		case fs.Denied:
-			return jobs.Failed{Reason: "\(path): permission denied"}
+			return jobs.Failed{"\(path): permission denied"}
 		case fs.Failed as f:
-			return jobs.Failed{Reason: "\(path): \(f.Reason)"}
+			return jobs.Failed{"\(path): \(f.Reason)"}
 		}
 	}
 	Queue[J]{path: path, files: files, writes: writes, codec: codec, policy: policy, state: sync.NewRef(s), broken: sync.NewRef(false), lock: sync.NewSemaphore(1)}
@@ -105,7 +105,7 @@ func applyOp[J](q Queue[J], op jobs.Op[J]) jobs.Outcome[J] fails jobs.Failed {
 
 func stepWith[J, R](q Queue[J], line string, fn func(s jobs.State[J]) (R, jobs.State[J], bool)) R fails jobs.Failed {
 	if q.broken.Get() {
-		return jobs.Failed{Reason: "\(q.path): a write failed; open the queue again"}
+		return jobs.Failed{"\(q.path): a write failed; open the queue again"}
 	}
 	let (o, changed) = sync.Modify(q.state, func(s jobs.State[J]) ((R, bool), jobs.State[J]) {
 		let (o, next, changed) = fn(s)
@@ -115,13 +115,13 @@ func stepWith[J, R](q Queue[J], line string, fn func(s jobs.State[J]) (R, jobs.S
 		q.writes.AppendFile(q.path, line) catch {
 		case fs.NotFound:
 			q.broken.Set(true)
-			return jobs.Failed{Reason: "\(q.path): no such directory"}
+			return jobs.Failed{"\(q.path): no such directory"}
 		case fs.Denied:
 			q.broken.Set(true)
-			return jobs.Failed{Reason: "\(q.path): permission denied"}
+			return jobs.Failed{"\(q.path): permission denied"}
 		case fs.Failed as f:
 			q.broken.Set(true)
-			return jobs.Failed{Reason: "\(q.path): \(f.Reason)"}
+			return jobs.Failed{"\(q.path): \(f.Reason)"}
 		}
 	}
 	o
@@ -137,7 +137,7 @@ func EnqueueAt[J](q Queue[J], job J, at time.Time) int fails jobs.Failed {
 
 func ReserveAt[J](q Queue[J], now time.Time) option.Option[jobs.Lease[J]] fails jobs.Failed {
 	let p = q.policy
-	let line = lineOf(jobs.Reserve{Now: now}, q.codec)
+	let line = lineOf(jobs.Reserve{now}, q.codec)
 	try apply(q, line, func(s jobs.State[J]) (option.Option[jobs.Lease[J]], jobs.State[J], bool) {
 		jobs.ApplyReserve(p, s, now)
 	})
@@ -145,21 +145,12 @@ func ReserveAt[J](q Queue[J], now time.Time) option.Option[jobs.Lease[J]] fails 
 
 // AckAt ends the lease of t as done.
 func AckAt[J](q Queue[J], t jobs.Ticket, now time.Time) fails jobs.Unknown | jobs.Failed {
-	settle(try applyOp(q, jobs.Ack{Ticket: t, Now: now}))
+	jobs.Settle(try applyOp(q, jobs.Ack{Ticket: t, Now: now}))
 }
 
 // FailAt ends the lease of t as a failure.
 func FailAt[J](q Queue[J], t jobs.Ticket, why string, now time.Time) fails jobs.Unknown | jobs.Failed {
-	settle(try applyOp(q, jobs.Fail{Ticket: t, Why: why, Now: now}))
-}
-
-// settle is the failure of an ack's or a fail's outcome.
-func settle[J](o jobs.Outcome[J]) fails jobs.Unknown {
-	match o {
-	case jobs.NotLeased as n:
-		return jobs.Unknown{Ticket: n.Ticket}
-	case _:
-	}
+	jobs.Settle(try applyOp(q, jobs.Fail{Ticket: t, Why: why, Now: now}))
 }
 
 // DeadLetters is the dead letters.
@@ -301,7 +292,7 @@ func lineOf[J](op jobs.Op[J], codec journal.Codec[J]) string {
 // opOf is the operation of line, the n-th of the log at path.
 func opOf[J](path string, n int, line string, codec journal.Codec[J]) jobs.Op[J] fails jobs.Failed {
 	let f = strings.Split(line, "\t")
-	let bad = jobs.Failed{Reason: "\(path):\(n): not an operation"}
+	let bad = jobs.Failed{"\(path):\(n): not an operation"}
 	match (f[0], f.Len()) {
 	case ("enq", 4):
 		let text = try unquote(f[3], bad)
@@ -311,7 +302,7 @@ func opOf[J](path string, n int, line string, codec journal.Codec[J]) jobs.Op[J]
 		}
 		jobs.Enqueue[J]{Job: job, At: try timeOf(f[1], f[2], bad)}
 	case ("res", 3):
-		jobs.Reserve{Now: try timeOf(f[1], f[2], bad)}
+		jobs.Reserve{try timeOf(f[1], f[2], bad)}
 	case ("ack", 5):
 		jobs.Ack{Ticket: jobs.Ticket{ID: try intOf(f[1], bad), Attempt: try intOf(f[2], bad)}, Now: try timeOf(f[3], f[4], bad)}
 	case ("fail", 6):

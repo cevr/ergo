@@ -1,3 +1,4 @@
+import time
 import option
 import strings
 
@@ -411,4 +412,9 @@ type Store {
 		}
 		after == s
 	},
+}
+
+func Stamped(event ResultEvent, detail string) string needs time.Clock {
+	let t = time.Calendar(time.Clock.Now())
+	FormatResult(ResultLine{At: Clock{Hour: t.Hour, Minute: t.Minute}, Event: event, Detail: detail})
 }

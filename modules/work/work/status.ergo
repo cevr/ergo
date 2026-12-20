@@ -85,7 +85,7 @@ func ListWithin(t Tool, o ListOptions, bound int) []Listed fails NoBase | Unkept
 	for w in all {
 		let status json.Optional[LaneStatus] = match parents.Get(w.Parent) {
 		case option.Some[Parentage] as p:
-			if w.State == Active { json.Present[LaneStatus]{Value: laneStatus(t, w, p.Value, bound)} } else { json.Absent }
+			if w.State == Active { json.Present[LaneStatus]{laneStatus(t, w, p.Value, bound)} } else { json.Absent }
 		case option.None:
 			json.Absent
 		}
@@ -113,15 +113,15 @@ func laneStatus(t Tool, w Workspace, p Parentage, bound int) LaneStatus {
 		return LaneStatus{..empty, Error: unread(FolderGone)}
 	}
 	if p.Why != "" {
-		return LaneStatus{..empty, Error: unread(GitFailed{Reason: p.Why})}
+		return LaneStatus{..empty, Error: unread(GitFailed{p.Why})}
 	}
 	let tip = t.vcs.TipOf(w.Path) catch {
 	case VcsFailed as e:
-		return LaneStatus{..empty, Error: unread(GitFailed{Reason: e.Reason})}
+		return LaneStatus{..empty, Error: unread(GitFailed{e.Reason})}
 	}
 	let clean = t.vcs.Clean(w.Path) catch {
 	case VcsFailed as e:
-		return LaneStatus{..empty, Head: tip.Commit, Branch: tip.Branch, LastCommit: tip.Time, Error: unread(GitFailed{Reason: e.Reason})}
+		return LaneStatus{..empty, Head: tip.Commit, Branch: tip.Branch, LastCommit: tip.Time, Error: unread(GitFailed{e.Reason})}
 	}
 	let read = LaneStatus{..empty, Head: tip.Commit, Branch: tip.Branch, LastCommit: tip.Time, Dirty: !clean}
 	if tip.Commit == "" {
@@ -134,7 +134,7 @@ func laneStatus(t Tool, w Workspace, p Parentage, bound int) LaneStatus {
 	}
 	let apart = t.vcs.Counts(w.Path, p.At.Objects, base, tip.Commit) catch {
 	case VcsFailed as e:
-		return LaneStatus{..read, DefaultCommit: base, Error: unread(GitFailed{Reason: e.Reason})}
+		return LaneStatus{..read, DefaultCommit: base, Error: unread(GitFailed{e.Reason})}
 	}
 	let counted = LaneStatus{..read, DefaultCommit: base, Ahead: apart.Ahead, Behind: apart.Behind}
 	if p.At.Ref == "" || apart.Ahead == 0 || apart.Ahead+apart.Behind > bound {
@@ -142,12 +142,12 @@ func laneStatus(t Tool, w Workspace, p Parentage, bound int) LaneStatus {
 	}
 	let ahead = t.vcs.Unpicked(w.Path, p.At.Objects, base, tip.Commit) catch {
 	case VcsFailed as e:
-		return LaneStatus{..counted, Error: unread(GitFailed{Reason: e.Reason})}
+		return LaneStatus{..counted, Error: unread(GitFailed{e.Reason})}
 	}
 	LaneStatus{..counted, Ahead: ahead, By: ByPatch}
 }
 
-func unread(u Unread) json.Optional[Unread] { json.Present[Unread]{Value: u} }
+func unread(u Unread) json.Optional[Unread] { json.Present[Unread]{u} }
 
 // Records is a list's workspaces as the registry keeps them.
 func Records(ls []Listed) []Workspace {

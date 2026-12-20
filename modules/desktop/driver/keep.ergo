@@ -128,7 +128,7 @@ func listOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], p ui.Id[E]) o
 	case option.Some[held[E]] as h:
 		match h.Value.node {
 		case ui.RowsNode as x:
-			option.Some{Value: x}
+			option.Some{x}
 		case _:
 			option.None
 		}
@@ -147,8 +147,8 @@ func styleIn[E](list option.Option[ui.RowsNode], i int, node ui.Node[E], line fl
 	case option.Some[ui.RowsNode] as l:
 		let rh = dips(l.Value.RowHeight)
 		st.Position = layout.Absolute{Left: 0, Top: float32(l.Value.First+i) * rh}
-		st.Width = layout.Percent{Value: 100}
-		st.Height = layout.Px{Value: rh}
+		st.Width = layout.Percent{100}
+		st.Height = layout.Px{rh}
 	case option.None:
 	}
 	// A layer is out of the flow, at its own size, where placeLayers
@@ -165,7 +165,7 @@ func layerBase[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], l ui.Id[E]
 	case (option.Some[ui.Id[E]] as p, option.Some[held[E]] as h):
 		for i, k in kidsOf(d, p.Value) {
 			if k == l {
-				return option.Some{Value: styleIn(listOf(d, p.Value), i, h.Value.node, line)}
+				return option.Some{styleIn(listOf(d, p.Value), i, h.Value.node, line)}
 			}
 		}
 		option.None
@@ -244,12 +244,12 @@ func giveRoom(t mut layout.Tree, l layout.Id, height float32, row float32) optio
 		return option.None
 	}
 	let mut s = base
-	s.Height = layout.Px{Value: fmax(height-b.Y, row)}
+	s.Height = layout.Px{fmax(height-b.Y, row)}
 	s.Shrink = 0
 	layout.SetStyle(t, l, s) catch {
 	case arena.Stale:
 	}
-	option.Some{Value: base}
+	option.Some{base}
 }
 
 // keepTouch marks id and its ancestors dirty: a change at id restyles its

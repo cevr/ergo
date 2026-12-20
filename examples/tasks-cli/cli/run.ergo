@@ -44,7 +44,7 @@ func exec(c Cmd) fails tasks.NotFound | tasks.AlreadyClosed | tasks.Broken | Dec
 		if !d.Yes {
 			let t = try find(d.ID)
 			if !Confirm("close #\(t.ID) " + t.Title + "?") {
-				return Declined{ID: d.ID}
+				return Declined{d.ID}
 			}
 		}
 		let t = try tasks.Board.Close(d.ID)
@@ -62,5 +62,5 @@ func find(id int) tasks.Task fails tasks.NotFound | tasks.Broken needs tasks.Boa
 			return t
 		}
 	}
-	tasks.NotFound{ID: id}
+	tasks.NotFound{id}
 }

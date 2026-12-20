@@ -80,7 +80,7 @@ type TerminalPeer {
 		Resize(b)
 		let first = TakeWinch()
 		let second = TakeWinch()
-		first == option.Some[term.Window]{Value: b} && second == option.None && Snapshot().Size == b
+		first == option.Some[term.Window]{b} && second == option.None && Snapshot().Size == b
 	},
 
 	// MouseAndKittyKeysRoundTrip: a key a person can press reads back as
@@ -95,7 +95,7 @@ type TerminalPeer {
 		let keyBytes = Input()
 		Mouse(m)
 		let mouseBytes = Input()
-		term.Decode(keyBytes) == k && parseSgr(mouseBytes) == option.Some[MouseReport]{Value: m}
+		term.Decode(keyBytes) == k && parseSgr(mouseBytes) == option.Some[MouseReport]{m}
 	},
 }
 
@@ -166,7 +166,7 @@ func parseSgr(bytes string) option.Option[MouseReport] {
 		term.MouseDown
 	}
 	let reported = if b&64 != 0 || button == 3 { 0 } else { button }
-	option.Some[MouseReport]{Value: MouseReport{Action: action, Button: reported, Col: col, Row: row, Mods: mods}}
+	option.Some[MouseReport]{MouseReport{Action: action, Button: reported, Col: col, Row: row, Mods: mods}}
 }
 
 // number is the decimal value of s, at most five digits; -1 when s is

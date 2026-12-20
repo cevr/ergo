@@ -36,9 +36,9 @@ type workPathDriveErr { Message string }
 type workPathSession { tool work.Tool } implements explore.PathSession[workPathAct, explore.Observed[workPathObs, workPathOut, core.Never], workPathDriveErr]
 
 func readWorkObs(tool work.Tool) workPathObs fails workPathDriveErr {
-	let listed = tool.List(work.ListOptions{Status: false}) catch {
+	let listed = tool.List(work.ListOptions{false}) catch {
 	case work.Unkept | work.NoBase:
-		return workPathDriveErr{Message: "list failed"}
+		return workPathDriveErr{"list failed"}
 	}
 	let mut alphaA = false
 	let mut alphaP = false
@@ -63,7 +63,7 @@ func applyWorkAct(tool work.Tool, act workPathAct) workPathOut fails workPathDri
 		case work.NameTaken:
 			return WorkOutTaken
 		case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.Diverged | work.CopyRefused | work.Busy:
-			return workPathDriveErr{Message: "new failed"}
+			return workPathDriveErr{"new failed"}
 		}
 		WorkOutOk
 	case WorkActPin as a:
@@ -71,7 +71,7 @@ func applyWorkAct(tool work.Tool, act workPathAct) workPathOut fails workPathDri
 		case work.NoWorkspace:
 			return WorkOutMissing
 		case work.Unkept | work.NoBase | work.Locked:
-			return workPathDriveErr{Message: "pin failed"}
+			return workPathDriveErr{"pin failed"}
 		}
 		WorkOutOk
 	case WorkActUnpin as a:
@@ -79,7 +79,7 @@ func applyWorkAct(tool work.Tool, act workPathAct) workPathOut fails workPathDri
 		case work.NoWorkspace:
 			return WorkOutMissing
 		case work.Unkept | work.NoBase | work.Locked:
-			return workPathDriveErr{Message: "unpin failed"}
+			return workPathDriveErr{"unpin failed"}
 		}
 		WorkOutOk
 	case WorkActRm as a:
@@ -87,23 +87,23 @@ func applyWorkAct(tool work.Tool, act workPathAct) workPathOut fails workPathDri
 		case work.NoWorkspace:
 			return WorkOutMissing
 		case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.Locked | work.Busy | work.NotHeld | work.IdMismatch | work.HasDescendants:
-			return workPathDriveErr{Message: "rm failed"}
+			return workPathDriveErr{"rm failed"}
 		}
 		WorkOutOk
 	}
 }
 
 func Read(s workPathSession) explore.Observed[workPathObs, workPathOut, core.Never] fails workPathDriveErr {
-	explore.InitialRead[workPathObs]{State: try readWorkObs(s.tool)}
+	explore.InitialRead[workPathObs]{try readWorkObs(s.tool)}
 }
 
 func Apply(s workPathSession, act workPathAct) explore.Observed[workPathObs, workPathOut, core.Never] fails workPathDriveErr {
 	let out = try applyWorkAct(s.tool, act)
 	let obs = try readWorkObs(s.tool)
 	explore.StepResult[workPathObs, workPathOut, core.Never]{
-		Step: explore.StepObs[workPathObs, workPathOut, core.Never]{
+		explore.StepObs[workPathObs, workPathOut, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[workPathObs]{Value: obs},
+			State:    option.Some[workPathObs]{obs},
 			Outputs:  []workPathOut{out},
 			Error:    option.None,
 			Terminal: false,
@@ -134,12 +134,12 @@ func workPathProject(st workPathState) workPathObs {
 }
 
 let workPathSignals = []workPathAct{
-	WorkActNew{Name: "alpha"},
-	WorkActNew{Name: "beta"},
-	WorkActPin{Name: "alpha"},
-	WorkActUnpin{Name: "alpha"},
-	WorkActRm{Name: "alpha"},
-	WorkActRm{Name: "beta"},
+	WorkActNew{"alpha"},
+	WorkActNew{"beta"},
+	WorkActPin{"alpha"},
+	WorkActUnpin{"alpha"},
+	WorkActRm{"alpha"},
+	WorkActRm{"beta"},
 }
 
 func workPathStep(st workPathState, act workPathAct) (workPathState, workPathOut) {
@@ -207,7 +207,7 @@ func workPathModel() explore.PathModel[workPathState, workPathAct, workPathObs, 
 				Next: next,
 				Obs:  explore.StepObs[workPathObs, workPathOut, core.Never]{
 					Kind:     explore.DisEmit,
-					State:    option.Some[workPathObs]{Value: workPathProject(next)},
+					State:    option.Some[workPathObs]{workPathProject(next)},
 					Outputs:  []workPathOut{out},
 					Error:    option.None,
 					Terminal: false,
@@ -226,7 +226,7 @@ type WorkPaths {
 		let bounds = explore.PathBounds{MaxStates: 64, MaxEdges: 512, MaxPaths: 512, MaxSteps: 2048, MaxWork: 50000, MaxBytes: 4194304}
 		let res = explore.CheckPathsWithSink(
 			workPathModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			bounds,
 			func(start workPathState) explore.PathSession[workPathAct, explore.Observed[workPathObs, workPathOut, core.Never], workPathDriveErr] fails workPathOpenErr {
 				try OpenSession(start)
@@ -249,7 +249,7 @@ func OpenSession(_ memoryWorkPaths, start workPathState) workPathSession fails w
 	let tool = lawTool()
 	let _ = tool.Init() catch {
 	case work.Unkept | fs.Denied | fs.Failed | work.BadConfig:
-		return workPathOpenErr{Message: "init failed"}
+		return workPathOpenErr{"init failed"}
 	}
-	workPathSession{tool: tool}
+	workPathSession{tool}
 }

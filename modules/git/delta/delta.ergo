@@ -6,14 +6,14 @@ import github.com/cevr/ergo/modules/git/oid
 func DecodeSizeVarint(src []byte, start int) (int, int) fails Truncated | CorruptDelta {
 	let n = src.Len()
 	if start < 0 || start >= n {
-		return Truncated{Offset: n}
+		return Truncated{n}
 	}
 	let mut pos = start
 	let mut val = uint64(0)
 	let mut shift = uint64(0)
 	for {
 		if pos >= n {
-			return Truncated{Offset: n}
+			return Truncated{n}
 		}
 		let b = src[pos]
 		pos = pos + 1
@@ -87,49 +87,49 @@ func Apply(base []byte, delta []byte, maxTargetBytes int) []byte fails Truncated
 			let mut copySize = 0
 			if (cmd & byte(0x01)) != byte(0) {
 				if pos >= dlen {
-					return Truncated{Offset: dlen}
+					return Truncated{dlen}
 				}
 				copyOff = copyOff | int(delta[pos])
 				pos = pos + 1
 			}
 			if (cmd & byte(0x02)) != byte(0) {
 				if pos >= dlen {
-					return Truncated{Offset: dlen}
+					return Truncated{dlen}
 				}
 				copyOff = copyOff | (int(delta[pos]) << 8)
 				pos = pos + 1
 			}
 			if (cmd & byte(0x04)) != byte(0) {
 				if pos >= dlen {
-					return Truncated{Offset: dlen}
+					return Truncated{dlen}
 				}
 				copyOff = copyOff | (int(delta[pos]) << 16)
 				pos = pos + 1
 			}
 			if (cmd & byte(0x08)) != byte(0) {
 				if pos >= dlen {
-					return Truncated{Offset: dlen}
+					return Truncated{dlen}
 				}
 				copyOff = copyOff | (int(delta[pos]) << 24)
 				pos = pos + 1
 			}
 			if (cmd & byte(0x10)) != byte(0) {
 				if pos >= dlen {
-					return Truncated{Offset: dlen}
+					return Truncated{dlen}
 				}
 				copySize = copySize | int(delta[pos])
 				pos = pos + 1
 			}
 			if (cmd & byte(0x20)) != byte(0) {
 				if pos >= dlen {
-					return Truncated{Offset: dlen}
+					return Truncated{dlen}
 				}
 				copySize = copySize | (int(delta[pos]) << 8)
 				pos = pos + 1
 			}
 			if (cmd & byte(0x40)) != byte(0) {
 				if pos >= dlen {
-					return Truncated{Offset: dlen}
+					return Truncated{dlen}
 				}
 				copySize = copySize | (int(delta[pos]) << 16)
 				pos = pos + 1
@@ -147,7 +147,7 @@ func Apply(base []byte, delta []byte, maxTargetBytes int) []byte fails Truncated
 		} else if cmd != byte(0) {
 			let litLen = int(cmd)
 			if pos+litLen > dlen {
-				return Truncated{Offset: dlen}
+				return Truncated{dlen}
 			}
 			if out.Len()+litLen > targetSize {
 				return TargetSizeMismatch{Expected: targetSize, Got: out.Len() + litLen}
@@ -187,25 +187,25 @@ func EncodeLiteralDelta(baseLen int, target []byte) []byte {
 func ParsePackEntryHeader(src []byte, start int) PackEntryHeader fails Truncated | BadPackHeader {
 	let n = src.Len()
 	if start < 0 || start >= n {
-		return Truncated{Offset: n}
+		return Truncated{n}
 	}
 	let b0 = src[start]
 	let typeNum = int((b0 >> byte(4)) & byte(0x07))
 	let kind PackEntryKind = match typeNum {
 	case 1:
-		BaseObject{Kind: oid.Commit}
+		BaseObject{oid.Commit}
 	case 2:
-		BaseObject{Kind: oid.Tree}
+		BaseObject{oid.Tree}
 	case 3:
-		BaseObject{Kind: oid.Blob}
+		BaseObject{oid.Blob}
 	case 4:
-		BaseObject{Kind: oid.Tag}
+		BaseObject{oid.Tag}
 	case 6:
 		OfsDelta
 	case 7:
 		RefDelta
 	case _:
-		return BadPackHeader{Reason: "invalid pack entry type"}
+		return BadPackHeader{"invalid pack entry type"}
 	}
 	let mut size = uint64(b0 & byte(0x0f))
 	let mut pos = start + 1
@@ -213,20 +213,20 @@ func ParsePackEntryHeader(src []byte, start int) PackEntryHeader fails Truncated
 	let mut cont = (b0 & byte(0x80)) != byte(0)
 	for cont {
 		if pos >= n {
-			return Truncated{Offset: n}
+			return Truncated{n}
 		}
 		let b = src[pos]
 		pos = pos + 1
 		let part = uint64(b & byte(0x7f))
 		if shift >= uint64(63) || (shift == uint64(60) && part > uint64(0x07)) {
-			return BadPackHeader{Reason: "pack entry size overflow"}
+			return BadPackHeader{"pack entry size overflow"}
 		}
 		size = size | (part << shift)
 		cont = (b & byte(0x80)) != byte(0)
 		shift = shift + uint64(7)
 	}
 	if size > uint64(9223372036854775807) {
-		return BadPackHeader{Reason: "pack entry size exceeds int"}
+		return BadPackHeader{"pack entry size exceeds int"}
 	}
 	PackEntryHeader{Kind: kind, Size: int(size), Consumed: pos - start}
 }
@@ -236,7 +236,7 @@ func ParsePackEntryHeader(src []byte, start int) PackEntryHeader fails Truncated
 func ParseOfsDistance(src []byte, start int, entryOffset int) (uint64, int) fails Truncated | BadOfsDistance {
 	let n = src.Len()
 	if start < 0 || start >= n {
-		return Truncated{Offset: n}
+		return Truncated{n}
 	}
 	let mut b = src[start]
 	let mut pos = start + 1
@@ -244,7 +244,7 @@ func ParseOfsDistance(src []byte, start int, entryOffset int) (uint64, int) fail
 	let maxBeforeShift = (uint64(1) << uint64(57)) - uint64(1)
 	for (b & byte(0x80)) != byte(0) {
 		if pos >= n {
-			return Truncated{Offset: n}
+			return Truncated{n}
 		}
 		if dist >= maxBeforeShift {
 			return BadOfsDistance{EntryOffset: entryOffset, Distance: dist}

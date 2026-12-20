@@ -204,7 +204,7 @@ func PlanCheckout(hasHead bool, headMap Map[string, TreeEntry], indexEntries []i
 	for e in indexEntries {
 		if e.Stage != 0 {
 			if !opts.Force {
-				return UnmergedIndex{Path: e.Path}
+				return UnmergedIndex{e.Path}
 			}
 			continue
 		}
@@ -240,7 +240,7 @@ func PlanCheckout(hasHead bool, headMap Map[string, TreeEntry], indexEntries []i
 		let isWtDirty = worktreeDirty.Get(path) != option.None
 		let isStagedDirty = stagedDirty.Get(path) != option.None
 		if !opts.Force && (isWtDirty || isStagedDirty) {
-			return DirtyOverwrite{Path: path}
+			return DirtyOverwrite{path}
 		}
 		deletes = deletes.Append(PlanAction{
 			Path: path,
@@ -260,45 +260,45 @@ func PlanCheckout(hasHead bool, headMap Map[string, TreeEntry], indexEntries []i
 			let cur = curWrap.Value
 			if !entryMatchesIndex(t, cur) {
 				if !opts.Force && (isWtDirty || isStagedDirty) {
-					return DirtyOverwrite{Path: t.Path}
+					return DirtyOverwrite{t.Path}
 				}
 				writes = writes.Append(PlanAction{
 					Path: t.Path,
 					Kind: Update,
-					Mode: option.Some[tree.Mode]{Value: t.Mode},
-					OID:  option.Some[oid.OID]{Value: t.OID},
+					Mode: option.Some[tree.Mode]{t.Mode},
+					OID:  option.Some[oid.OID]{t.OID},
 				})
 			} else if isStagedDirty && !opts.Force {
-				return DirtyOverwrite{Path: t.Path}
+				return DirtyOverwrite{t.Path}
 			} else if opts.Force && (isWtDirty || worktreeExists.Get(t.Path) == option.None) {
 				writes = writes.Append(PlanAction{
 					Path: t.Path,
 					Kind: Update,
-					Mode: option.Some[tree.Mode]{Value: t.Mode},
-					OID:  option.Some[oid.OID]{Value: t.OID},
+					Mode: option.Some[tree.Mode]{t.Mode},
+					OID:  option.Some[oid.OID]{t.OID},
 				})
 			} else {
 				unchanged = unchanged + 1
 			}
 		case option.None:
 			if !opts.Force && isStagedDirty {
-				return DirtyOverwrite{Path: t.Path}
+				return DirtyOverwrite{t.Path}
 			}
 			if !opts.Force {
 				match blockingUntracked.Get(t.Path) {
 				case option.Some[string] as blocker:
-					return UntrackedOverwrite{Path: blocker.Value}
+					return UntrackedOverwrite{blocker.Value}
 				case option.None:
 				}
 				if worktreeExists.Get(t.Path) != option.None {
-					return UntrackedOverwrite{Path: t.Path}
+					return UntrackedOverwrite{t.Path}
 				}
 			}
 			writes = writes.Append(PlanAction{
 				Path: t.Path,
 				Kind: Create,
-				Mode: option.Some[tree.Mode]{Value: t.Mode},
-				OID:  option.Some[oid.OID]{Value: t.OID},
+				Mode: option.Some[tree.Mode]{t.Mode},
+				OID:  option.Some[oid.OID]{t.OID},
 			})
 		}
 	}

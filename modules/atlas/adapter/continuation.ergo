@@ -64,7 +64,7 @@ law ClaudeConfigDirsStayIsolated(a string, b string) {
 
 // CodexShadowHomesShareContinuation verifies Codex instances on one shared home continue natively whatever their own config dirs, a Codex instance without a shared home continues there only when its config dir is that home, and two Antigravity instances continue natively only when they are the same instance.
 law CodexShadowHomesShareContinuation(a string, b string, home string, ia string, ib string) {
-	let shared = option.Some[string]{Value: home}
+	let shared = option.Some[string]{home}
 	let k1 = MakeContinuationKey(CodexMeta, InstanceID(ia), a, shared)
 	let k2 = MakeContinuationKey(CodexDirect, InstanceID(ib), b, shared)
 	let k3 = MakeContinuationKey(CodexMeta, InstanceID(ib), b, option.None)

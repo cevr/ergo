@@ -11,7 +11,7 @@ type readerState { t table, pos int, rootEnd int, colls []int, ends []int, resum
 type reader { st sync.Ref[readerState] } implements codec.Reader
 
 func readerAt(t table, root int) reader {
-	reader{st: sync.NewRef[readerState](readerState{t: t, pos: root, rootEnd: t.next[root], colls: []int{}, ends: []int{}, resumes: []int{}, froms: []int{}})}
+	reader{sync.NewRef[readerState](readerState{t: t, pos: root, rootEnd: t.next[root], colls: []int{}, ends: []int{}, resumes: []int{}, froms: []int{}})}
 }
 
 func deref(t table, i int) int { if t.kind[i] == kindAlias { t.target[i] } else { i } }

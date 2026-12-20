@@ -451,7 +451,7 @@ func InspectMappersFromRecords(recs []contentmap.MapperRecord) InspectMappersRes
 		}
 		cmp.Compare(a.Target, b.Target)
 	})
-	InspectMappersResult{Records: sorted}
+	InspectMappersResult{sorted}
 }
 
 // RewritesTextIncludesAllSites verifies RewritesText emits one line per input site.

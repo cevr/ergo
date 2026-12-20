@@ -32,7 +32,7 @@ func NewWorkdir(files Map[string, string]) Workdir {
 		let path = if i%2 == 1 { "sub/" + name } else { name }
 		nodes = nodes.Append(fstest.File{Path: path, Text: maps.GetOr(files, key, "")})
 	}
-	Workdir{Root: fstest.NewTree(nodes)}
+	Workdir{fstest.NewTree(nodes)}
 }
 
 // clean is key's letters and digits: a name with no "/", "." or "..", as
@@ -54,7 +54,7 @@ func clean(key string) string {
 // is told the path leaves the directory whatever the tree holds.
 func rooted(path string) string fails agent.Escapes {
 	if strings.HasPrefix(path, "/") {
-		return agent.Escapes{Path: path}
+		return agent.Escapes{path}
 	}
 	let mut depth = 0
 	for name in strings.Split(path, "/") {
@@ -64,7 +64,7 @@ func rooted(path string) string fails agent.Escapes {
 			depth = depth + 1
 		}
 		if depth < 0 {
-			return agent.Escapes{Path: path}
+			return agent.Escapes{path}
 		}
 	}
 	if path == "" { "." } else { path }
@@ -73,26 +73,26 @@ func rooted(path string) string fails agent.Escapes {
 func Read(w Workdir, path string) string fails agent.NotFound | agent.Denied | agent.Escapes | agent.Unreadable {
 	w.Root.ReadFile(try rooted(path)) catch {
 	case fs.NotFound:
-		return agent.NotFound{Path: path}
+		return agent.NotFound{path}
 	case fs.Denied:
-		return agent.Denied{Path: path}
+		return agent.Denied{path}
 	case fs.Escapes:
-		return agent.Escapes{Path: path}
+		return agent.Escapes{path}
 	case fs.Failed as f:
-		return agent.Unreadable{Reason: f.Reason}
+		return agent.Unreadable{f.Reason}
 	}
 }
 
 func List(w Workdir, dir string) []string fails agent.NotFound | agent.Denied | agent.Escapes | agent.Unreadable {
 	let names = w.Root.ReadDir(try rooted(dir)) catch {
 	case fs.NotFound:
-		return agent.NotFound{Path: dir}
+		return agent.NotFound{dir}
 	case fs.Denied:
-		return agent.Denied{Path: dir}
+		return agent.Denied{dir}
 	case fs.Escapes:
-		return agent.Escapes{Path: dir}
+		return agent.Escapes{dir}
 	case fs.Failed as f:
-		return agent.Unreadable{Reason: f.Reason}
+		return agent.Unreadable{f.Reason}
 	}
 	let mut out = []string{}
 	for name in names {

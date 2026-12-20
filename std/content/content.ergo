@@ -144,7 +144,7 @@ func VerifySpans(genLen uint32, assetLen uint32, compLens []uint32, entries []Sp
 		let srcLimit = match e.Companion {
 		case None:
 			assetLen
-		case Some{Value: idx}:
+		case Some{idx}:
 			if int(idx) >= compLens.Len() {
 				return false
 			}

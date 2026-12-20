@@ -42,7 +42,7 @@ func computeDigest(format oid.Format, data []byte) ([]byte, oid.OID) fails Colli
 	case oid.Sha1:
 		let d = sha1dc.Sum(data) catch {
 		case sha1dc.CollisionDetected as c:
-			return Collision{Digest: hex.Encode(c.Digest)}
+			return Collision{hex.Encode(c.Digest)}
 		}
 		let mut out = slices.WithCapacity[byte](20)
 		for i in 0..20 {
@@ -254,7 +254,7 @@ func dedupPackObjects(format oid.Format, objects []PackObject) ([]hashedPackObj,
 	for i, obj in objects {
 		let id = oid.HashObject(format, obj.Kind, obj.Data) catch {
 		case oid.Collision as c:
-			return Collision{Digest: c.Digest}
+			return Collision{c.Digest}
 		}
 		let h = oid.Hex(id)
 		origToHex[i] = h

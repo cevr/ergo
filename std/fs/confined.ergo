@@ -13,7 +13,7 @@ import strings
 // real disk, for a test. It needs the test's ambient, which only the test
 // runner provides, to a context that states it:
 // `context needs TestAmbient { fs.Files: fs.NewTestHost() }`.
-func NewTestHost() Host needs TestAmbient { Host{root: TestFolder()} }
+func NewTestHost() Host needs TestAmbient { Host{TestFolder()} }
 
 // at is path as the host's body gets it: itself for the host's own Host,
 // and resolved in the folder, or Denied, for a test's.
@@ -38,7 +38,7 @@ func confineHost(root string, path string) string fails Denied needs os.Ambient 
 // path p, or Denied naming path as written.
 func confinedOf(path string, p string, ok bool) string fails Denied {
 	if !ok {
-		return Denied{Path: path}
+		return Denied{path}
 	}
 	p
 }
@@ -112,7 +112,7 @@ func openTestRootHost(folder TestDirectory, dir string) HostRoot fails NotFound 
 	try openRootOf(dir, base, be, breason)
 	let (sub, oe, oreason) = rawRootOpenRoot(base, dir)
 	if oe == -1 && oreason == "path escapes from parent" {
-		return Denied{Path: dir}
+		return Denied{dir}
 	}
 	try openRootOf(dir, sub, oe, oreason)
 }
@@ -148,7 +148,7 @@ func checkOutsideOpening() openingVerdict fails NotFound | Denied | Failed | Esc
 	let entries = try inside.ReadDir(".")
 	let empty = entries.Len() == 0
 	try Symlink(NewTestHost(), "..", "to-parent")
-	openingVerdict{denied: empty && openingDenied(folder, "..") && openingDenied(folder, "to-parent") && openingDenied(folder, TestFolder())}
+	openingVerdict{empty && openingDenied(folder, "..") && openingDenied(folder, "to-parent") && openingDenied(folder, TestFolder())}
 }
 
 let outsideTestRoot = context fails NotFound | Denied | Failed | Escapes needs TestAmbient {
@@ -169,7 +169,7 @@ let outsideTestRoot = context fails NotFound | Denied | Failed | Escapes needs T
 // `context needs TestAmbient { fs.Files: fs.NewTestStd() }`.
 func NewTestStd() Files needs TestAmbient {
 	let found = testStdAbove()
-	Host{root: if found == "" { TestFolder() } else { found }}
+	Host{if found == "" { TestFolder() } else { found }}
 }
 
 // testStdAbove is the nearest std at or above the source folder the test
@@ -285,7 +285,7 @@ func checkTestStd() testStdVerdict needs TestAmbient {
 	for p in escapes {
 		denied = denied && testStdDenies(s, p)
 	}
-	testStdVerdict{confined: testStdReads(s) && denied}
+	testStdVerdict{testStdReads(s) && denied}
 }
 
 let onTestStd = context needs TestAmbient {
@@ -315,9 +315,9 @@ type relativeRoot { agrees func(k int) bool } implements relativeRootCheck
 
 func newRelativeRoot() relativeRoot needs TestAmbient {
 	let abs = TestFolder()
-	let a = Host{root: abs}
-	let z = Host{root: fromWorkDir(abs)}
-	relativeRoot{agrees: func(k int) bool { compareRelativeRoots(a, z, k) }}
+	let a = Host{abs}
+	let z = Host{fromWorkDir(abs)}
+	relativeRoot{func(k int) bool { compareRelativeRoots(a, z, k) }}
 }
 
 // fromWorkDir is abs, an absolute path, spelled from the work directory:

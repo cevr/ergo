@@ -231,7 +231,7 @@ func mapsFD(fd net.FD, limit int) option.Option[string] needs Maps {
 	}
 	let text = fs.Clone(m.Text())
 	m.Close()
-	if same { option.Some[string]{Value: text} } else { option.None }
+	if same { option.Some[string]{text} } else { option.None }
 }
 
 func descriptorMapsTheFile(text string) bool needs Maps {
@@ -247,7 +247,7 @@ func descriptorMapsTheFile(text string) bool needs Maps {
 	let again = mapsFD(fd, text.Len())
 	let over = overIsTooLarge(fd, text)
 	fd.Close()
-	over && first == (option.Some[string]{Value: text}) && again == first
+	over && first == (option.Some[string]{text}) && again == first
 }
 
 func overIsTooLarge(fd net.FD, text string) bool needs Maps {

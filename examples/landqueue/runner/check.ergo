@@ -25,7 +25,7 @@ let AtCandidate = "test \"$(git rev-parse HEAD)\" = \"$1\" || test \"$(git write
 func Check(l LineCheck, lane string, candidate string) queue.CheckEnd {
 	let at = lineEnd(l, lane, []string{"sh", "-c", AtCandidate, "lq-check", candidate}, 0, "the workspace is at "+candidate)
 	if at != "" {
-		return queue.CheckEnd{Failed: []string{at}}
+		return queue.CheckEnd{[]string{at}}
 	}
 	let mut failed = []string{}
 	for i, line in l.lines {
@@ -34,7 +34,7 @@ func Check(l LineCheck, lane string, candidate string) queue.CheckEnd {
 			failed = failed.Append(end)
 		}
 	}
-	queue.CheckEnd{Failed: failed}
+	queue.CheckEnd{failed}
 }
 
 // lineEnd is "" for a run of argv that passed, else the failed line: its

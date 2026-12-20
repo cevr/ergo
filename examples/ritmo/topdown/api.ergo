@@ -84,16 +84,16 @@ func Handle(s mut Session, r Request) Reply fails TooFar | Missing | Broken need
 		Stepped
 	case Save as sv:
 		try Saves.Put(sv.Slot, s.worlds[s.last])
-		Saved{Slot: sv.Slot}
+		Saved{sv.Slot}
 	case Load as l:
 		let w = try Saves.Get(l.Slot)
 		s.worlds = []World{w}
 		s.last = 0
 		s.kept = 0
-		Restored{Slot: l.Slot}
+		Restored{l.Slot}
 	case Rewind as rw:
 		try Back(s, rw.Ticks)
-		Rewound{Ticks: rw.Ticks}
+		Rewound{rw.Ticks}
 	case Look:
 		Seen
 	}

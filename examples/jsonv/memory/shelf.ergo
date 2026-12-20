@@ -15,13 +15,13 @@ func Read(s Shelf, name string) string fails app.NoDocument {
 	let mut found option.Option[string] = option.None
 	for d in s.Docs {
 		if d.Name == name {
-			found = option.Some[string]{Value: d.Text}
+			found = option.Some[string]{d.Text}
 		}
 	}
 	match found {
 	case option.Some[string] as t:
 		t.Value
 	case option.None:
-		app.NoDocument{Name: name}
+		app.NoDocument{name}
 	}
 }

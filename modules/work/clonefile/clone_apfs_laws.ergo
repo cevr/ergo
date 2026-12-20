@@ -33,7 +33,7 @@ func Run(r cloneRunner, c exec.Command) exec.Result fails exec.NotFound {
 	if c.Name == "cp" {
 		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
 	}
-	exec.NotFound{Name: c.Name}
+	exec.NotFound{c.Name}
 }
 
 func Start(r cloneRunner, c exec.Command, streams exec.Streams) exec.Running fails exec.NotFound { exec.Ended(try r.Run(c), streams) }

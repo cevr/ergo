@@ -38,7 +38,7 @@ func CheckPushPolicy(dstRef string, oldOID option.Option[oid.OID], newOID option
 	match checkedOutBranch {
 	case option.Some[string] as cur:
 		if !allowUpdateCurrent && cur.Value == dstRef {
-			return ReceiveCurrentBranch{Ref: dstRef}
+			return ReceiveCurrentBranch{dstRef}
 		}
 	case option.None:
 	}
@@ -128,7 +128,7 @@ func readCheckedOutBranch(layout root.Layout, store refs.Store, host fs.Host) op
 	}
 	match headRef.Target {
 	case refs.Symbolic as s:
-		option.Some[string]{Value: s.Target}
+		option.Some[string]{s.Target}
 	case refs.Direct:
 		option.None
 	}
@@ -143,7 +143,7 @@ func checkIsFastForwardInDAG(dag revisions.StoreDAG, oldOID oid.OID, newOID oid.
 		case revisions.NotFound, revisions.NotACommit:
 			false
 		case revisions.StoreError as e:
-			return TransferFailed{Detail: e.Detail}
+			return TransferFailed{e.Detail}
 		}
 	}
 }
@@ -165,7 +165,7 @@ func commitRefUpdates(dstStore refs.Store, dstDisk pack.DiskODB, updates []Plann
 			case option.Some[oid.OID] as oldId:
 				batchOps = batchOps.Append(wref.BatchOp{
 					RefName: u.DstRef,
-					Kind:    wref.DeleteDirect{Expected: oldId.Value},
+					Kind:    wref.DeleteDirect{oldId.Value},
 					Log:     reflog,
 				})
 			}
@@ -190,27 +190,27 @@ func commitRefUpdates(dstStore refs.Store, dstDisk pack.DiskODB, updates []Plann
 	with context { pack.ObjectStore: dstDisk, fs.Files: host, fs.Writes: host } {
 		let mut prepared = wref.PrepareBatch(dstStore, batchOps, mode) catch {
 		case wref.InvalidRefName as e:
-			return RefUpdateFailed{Detail: "invalid ref: " + e.Name}
+			return RefUpdateFailed{"invalid ref: " + e.Name}
 		case wref.PathEscape as e:
-			return RefUpdateFailed{Detail: "ref path escape: " + e.Name}
+			return RefUpdateFailed{"ref path escape: " + e.Name}
 		case wref.StaleExpected as e:
-			return RefUpdateFailed{Detail: "stale expected for " + e.Ref}
+			return RefUpdateFailed{"stale expected for " + e.Ref}
 		case wref.ObjectMissing as e:
-			return MissingObject{OID: e.OID}
+			return MissingObject{e.OID}
 		case wref.DirectoryFileConflict as e:
-			return RefUpdateFailed{Detail: "D/F conflict: " + e.Conflicting}
+			return RefUpdateFailed{"D/F conflict: " + e.Conflicting}
 		case wref.LockHeld as e:
-			return RefUpdateFailed{Detail: "lock held: " + e.Path}
+			return RefUpdateFailed{"lock held: " + e.Path}
 		case wref.LockFailed as e:
-			return RefUpdateFailed{Detail: e.Detail}
+			return RefUpdateFailed{e.Detail}
 		case wref.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}
 		prepared.CommitBatch() catch {
 		case wref.LockHeld as e:
-			return RefUpdateFailed{Detail: "lock held: " + e.Path}
+			return RefUpdateFailed{"lock held: " + e.Path}
 		case wref.LockFailed as e:
-			return RefUpdateFailed{Detail: e.Detail}
+			return RefUpdateFailed{e.Detail}
 		case wref.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}
@@ -224,19 +224,19 @@ func publishPackObjects(format oid.Format, dstLayout root.Layout, objects []wpac
 	with context { fs.Files: host, fs.Writes: host } {
 		let (_, published) = wpack.PublishQuarantinedPack(format, dstLayout.ObjectsDir, dstLayout.Alternates, objects, wpack.FaultNone) catch {
 		case wpack.Collision as e:
-			return TransferFailed{Detail: "sha1 collision: " + e.Digest}
+			return TransferFailed{"sha1 collision: " + e.Digest}
 		case wpack.DanglingObject as e:
 			return DanglingObject{From: e.From, Missing: e.Missing}
 		case wpack.CorruptObject as e:
-			return TransferFailed{Detail: e.Reason}
+			return TransferFailed{e.Reason}
 		case wpack.InvalidPack as e:
-			return TransferFailed{Detail: e.Reason}
+			return TransferFailed{e.Reason}
 		case wpack.FaultInjected as e:
-			return TransferFailed{Detail: e.Stage}
+			return TransferFailed{e.Stage}
 		case wpack.IOFailed as e:
 			return IOFailed{Op: e.Op, Detail: e.Detail}
 		}
-		option.Some[oid.OID]{Value: published.PackChecksum}
+		option.Some[oid.OID]{published.PackChecksum}
 	}
 }
 
@@ -376,14 +376,14 @@ func runUploadPackV2(repoDir string, args []string, stdin string, pathEnv Map[st
 	}
 	let res = exec.Runner.Run(cmd) catch {
 	case exec.NotFound as e:
-		return WireFailed{Detail: "git not found: " + e.Name}
+		return WireFailed{"git not found: " + e.Name}
 	case exec.Denied as e:
-		return WireFailed{Detail: "git denied: " + e.Name}
+		return WireFailed{"git denied: " + e.Name}
 	case exec.Failed as e:
-		return WireFailed{Detail: e.Reason}
+		return WireFailed{e.Reason}
 	}
 	if res.Status != 0 {
-		return WireFailed{Detail: "git upload-pack failed: " + res.Stderr}
+		return WireFailed{"git upload-pack failed: " + res.Stderr}
 	}
 	res.Stdout.Bytes()
 }
@@ -399,13 +399,13 @@ func FetchOverWireV2(srcRepoDir string, dstLayout root.Layout, refspecStrings []
 	let advRaw = try runUploadPackV2(srcRepoDir, []string{"upload-pack", "--stateless-rpc", "--advertise-refs", srcRepoDir}, "", pathEnv)
 	let advPkts = wire.DecodePkts(advRaw) catch {
 	case wire.InvalidPktLine as e:
-		return WireFailed{Detail: e.Reason}
+		return WireFailed{e.Reason}
 	case wire.UnexpectedEOF:
-		return WireFailed{Detail: "truncated upload-pack advertisement"}
+		return WireFailed{"truncated upload-pack advertisement"}
 	}
 	let caps = wire.ParseServerCaps(advPkts) catch {
 	case wire.ProtocolError as e:
-		return WireFailed{Detail: e.Reason}
+		return WireFailed{e.Reason}
 	}
 	let srcFormat = match caps.ObjectFormat {
 	case option.Some[string] as f:
@@ -426,18 +426,18 @@ func FetchOverWireV2(srcRepoDir string, dstLayout root.Layout, refspecStrings []
 		RefPrefixes:  []string{},
 	}) catch {
 	case wire.PacketTooLarge:
-		return WireFailed{Detail: "ls-refs request too large"}
+		return WireFailed{"ls-refs request too large"}
 	}
 	let lsRaw = try runUploadPackV2(srcRepoDir, []string{"upload-pack", "--stateless-rpc", srcRepoDir}, lsReq.Text(), pathEnv)
 	let lsPkts = wire.DecodePkts(lsRaw) catch {
 	case wire.InvalidPktLine as e:
-		return WireFailed{Detail: e.Reason}
+		return WireFailed{e.Reason}
 	case wire.UnexpectedEOF:
-		return WireFailed{Detail: "truncated ls-refs response"}
+		return WireFailed{"truncated ls-refs response"}
 	}
 	let refEntries = wire.ParseLsRefsResponse(format, lsPkts) catch {
 	case wire.ProtocolError as e:
-		return WireFailed{Detail: e.Reason}
+		return WireFailed{e.Reason}
 	}
 	let mut srcRefs = Map[string, oid.OID]{}
 	for entry in refEntries {
@@ -481,30 +481,30 @@ func FetchOverWireV2(srcRepoDir string, dstLayout root.Layout, refspecStrings []
 			Done:         true,
 		}) catch {
 		case wire.PacketTooLarge:
-			return WireFailed{Detail: "fetch request too large"}
+			return WireFailed{"fetch request too large"}
 		}
 		let fetchRaw = try runUploadPackV2(srcRepoDir, []string{"upload-pack", "--stateless-rpc", srcRepoDir}, fetchReq.Text(), pathEnv)
 		let fetchPkts = wire.DecodePkts(fetchRaw) catch {
 		case wire.InvalidPktLine as e:
-			return WireFailed{Detail: e.Reason}
+			return WireFailed{e.Reason}
 		case wire.UnexpectedEOF:
-			return WireFailed{Detail: "truncated fetch response"}
+			return WireFailed{"truncated fetch response"}
 		}
 		let fetchResp = wire.ParseFetchResponse(format, fetchPkts) catch {
 		case wire.ProtocolError as e:
-			return WireFailed{Detail: e.Reason}
+			return WireFailed{e.Reason}
 		case wire.InvalidSidebandChannel:
-			return WireFailed{Detail: "invalid sideband channel in fetch response"}
+			return WireFailed{"invalid sideband channel in fetch response"}
 		case wire.RemoteError as e:
-			return WireFailed{Detail: "remote error: " + e.Message}
+			return WireFailed{"remote error: " + e.Message}
 		}
 		if !fetchResp.HasPackfile {
-			return WireFailed{Detail: "upload-pack fetch response missing packfile section"}
+			return WireFailed{"upload-pack fetch response missing packfile section"}
 		}
 		let materialized = with context { delta.BaseSource: delta.EmptyBases } {
 			delta.MaterializePack(fetchResp.PackData, format, delta.DefaultLimits()) catch {
 			case delta.Truncated, delta.CorruptDelta, delta.BaseSizeMismatch, delta.TargetSizeMismatch, delta.LimitExceeded, delta.BadOfsDistance, delta.BadPackHeader, delta.DepthExceeded, delta.MissingBase, delta.ZlibFailed:
-				return TransferFailed{Detail: "failed to materialize wire packfile"}
+				return TransferFailed{"failed to materialize wire packfile"}
 			}
 		}
 		for po in materialized {

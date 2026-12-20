@@ -22,7 +22,7 @@ func Read(s Store, name string) string fails frame.Missing {
 // bytes and unknown names fail Missing.
 law ReadAnswersAHeldStreamAndRefusesAnyOther(pick uint8) {
 	let _ = pick
-	let s = Store{Streams: Map[string, string]{"a": "x"}}
+	let s = Store{Map[string, string]{"a": "x"}}
 	let answers = (s.Read("a") catch {
 	case frame.Missing:
 		""

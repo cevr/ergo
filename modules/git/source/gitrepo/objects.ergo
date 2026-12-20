@@ -11,7 +11,7 @@ import github.com/cevr/ergo/modules/git/tree
 func changeOID(s Store, id source.ChangeID) oid.OID fails source.Unknown {
 	oid.ParseHex(s.policy.Format, string(id)) catch {
 	case oid.BadHex, oid.WrongLength:
-		return source.Unknown{ID: id}
+		return source.Unknown{id}
 	}
 }
 
@@ -20,28 +20,28 @@ func changeOID(s Store, id source.ChangeID) oid.OID fails source.Unknown {
 func commitAt(s Store, id oid.OID) tree.Commit fails source.Unknown | source.StoreFailed {
 	let obj = s.objects.Read(id, maxObjectBytes) catch {
 	case pack.Missing:
-		return source.Unknown{ID: source.ChangeID(oid.Hex(id))}
+		return source.Unknown{source.ChangeID(oid.Hex(id))}
 	case pack.Corrupt as e:
-		return source.StoreFailed{Why: "object " + oid.Hex(id) + ": " + e.Why}
+		return source.StoreFailed{"object " + oid.Hex(id) + ": " + e.Why}
 	case pack.MismatchedPair as e:
-		return source.StoreFailed{Why: "mismatched pack pair " + e.PackPath}
+		return source.StoreFailed{"mismatched pack pair " + e.PackPath}
 	case pack.Collision as e:
-		return source.StoreFailed{Why: "sha1 collision " + e.Digest}
+		return source.StoreFailed{"sha1 collision " + e.Digest}
 	case pack.LimitExceeded:
-		return source.StoreFailed{Why: "object " + oid.Hex(id) + " exceeds the read limit"}
+		return source.StoreFailed{"object " + oid.Hex(id) + " exceeds the read limit"}
 	case pack.DepthExceeded:
-		return source.StoreFailed{Why: "object " + oid.Hex(id) + " exceeds the delta depth"}
+		return source.StoreFailed{"object " + oid.Hex(id) + " exceeds the delta depth"}
 	case pack.IOFailed as e:
-		return source.StoreFailed{Why: e.Op + ": " + e.Detail}
+		return source.StoreFailed{e.Op + ": " + e.Detail}
 	}
 	if obj.Kind != oid.Commit {
-		return source.Unknown{ID: source.ChangeID(oid.Hex(id))}
+		return source.Unknown{source.ChangeID(oid.Hex(id))}
 	}
 	tree.ParseCommit(s.policy.Format, obj.Data) catch {
 	case tree.CorruptCommit as e:
-		return source.StoreFailed{Why: "commit " + oid.Hex(id) + ": " + e.Reason}
+		return source.StoreFailed{"commit " + oid.Hex(id) + ": " + e.Reason}
 	case tree.CorruptSignature as e:
-		return source.StoreFailed{Why: "commit " + oid.Hex(id) + ": " + e.Reason}
+		return source.StoreFailed{"commit " + oid.Hex(id) + ": " + e.Reason}
 	}
 }
 
@@ -63,32 +63,32 @@ func filesAt(s Store, root oid.OID) Map[string, file] fails source.StoreFailed {
 		next = next + 1
 		let obj = s.objects.Read(id, maxObjectBytes) catch {
 		case pack.Missing:
-			return source.StoreFailed{Why: "tree " + oid.Hex(id) + " is not stored"}
+			return source.StoreFailed{"tree " + oid.Hex(id) + " is not stored"}
 		case pack.Corrupt as e:
-			return source.StoreFailed{Why: "tree " + oid.Hex(id) + ": " + e.Why}
+			return source.StoreFailed{"tree " + oid.Hex(id) + ": " + e.Why}
 		case pack.MismatchedPair as e:
-			return source.StoreFailed{Why: "mismatched pack pair " + e.PackPath}
+			return source.StoreFailed{"mismatched pack pair " + e.PackPath}
 		case pack.Collision as e:
-			return source.StoreFailed{Why: "sha1 collision " + e.Digest}
+			return source.StoreFailed{"sha1 collision " + e.Digest}
 		case pack.LimitExceeded:
-			return source.StoreFailed{Why: "tree " + oid.Hex(id) + " exceeds the read limit"}
+			return source.StoreFailed{"tree " + oid.Hex(id) + " exceeds the read limit"}
 		case pack.DepthExceeded:
-			return source.StoreFailed{Why: "tree " + oid.Hex(id) + " exceeds the delta depth"}
+			return source.StoreFailed{"tree " + oid.Hex(id) + " exceeds the delta depth"}
 		case pack.IOFailed as e:
-			return source.StoreFailed{Why: e.Op + ": " + e.Detail}
+			return source.StoreFailed{e.Op + ": " + e.Detail}
 		}
 		if obj.Kind != oid.Tree {
-			return source.StoreFailed{Why: oid.Hex(id) + " is not a tree"}
+			return source.StoreFailed{oid.Hex(id) + " is not a tree"}
 		}
 		let entries = tree.ParseTree(s.policy.Format, obj.Data) catch {
 		case tree.CorruptTree as e:
-			return source.StoreFailed{Why: "tree " + oid.Hex(id) + ": " + e.Reason}
+			return source.StoreFailed{"tree " + oid.Hex(id) + ": " + e.Reason}
 		case tree.InvalidEntryName as e:
-			return source.StoreFailed{Why: "tree " + oid.Hex(id) + ": " + e.Reason}
+			return source.StoreFailed{"tree " + oid.Hex(id) + ": " + e.Reason}
 		case tree.UnsortedTree:
-			return source.StoreFailed{Why: "tree " + oid.Hex(id) + " is unsorted"}
+			return source.StoreFailed{"tree " + oid.Hex(id) + " is unsorted"}
 		case tree.DuplicateEntry as e:
-			return source.StoreFailed{Why: "tree " + oid.Hex(id) + " repeats " + e.Name}
+			return source.StoreFailed{"tree " + oid.Hex(id) + " repeats " + e.Name}
 		}
 		for e in entries {
 			let path = prefix + e.Name
@@ -102,7 +102,7 @@ func filesAt(s Store, root oid.OID) Map[string, file] fails source.StoreFailed {
 			case tree.ModeSymlink:
 				out[path] = file{blob: e.OID, mode: source.Symlink}
 			case tree.ModeGitlink:
-				return source.StoreFailed{Why: "gitlink at " + path}
+				return source.StoreFailed{"gitlink at " + path}
 			}
 		}
 	}
@@ -129,7 +129,7 @@ func diffFiles(base Map[string, file], files Map[string, file]) []source.FileCha
 				out = out.Append(source.Put{Path: path, Blob: f.Value.blob, Mode: f.Value.mode})
 			}
 		case option.None:
-			out = out.Append(source.Delete{Path: path})
+			out = out.Append(source.Delete{path})
 		}
 	}
 	out
@@ -173,7 +173,7 @@ func writeTree(s Store, files Map[string, file], prefix string) oid.OID fails so
 			let rest = path.Slice(prefix.Len(), path.Len())
 			let slash = strings.Index(rest, "/")
 			if slash < 0 {
-				entries = entries.Append(tree.Entry{Mode: treeMode(f.mode), Name: rest, OID: f.blob})
+				entries = entries.Append(tree.Entry{Mode: source.TreeMode(f.mode), Name: rest, OID: f.blob})
 			} else {
 				let name = rest.Slice(0, slash)
 				if !slices.Contains(folders, name) {
@@ -188,15 +188,15 @@ func writeTree(s Store, files Map[string, file], prefix string) oid.OID fails so
 	}
 	let data = tree.EncodeTree(s.policy.Format, entries) catch {
 	case tree.InvalidEntryName as e:
-		return source.StoreFailed{Why: e.Reason}
+		return source.StoreFailed{e.Reason}
 	case tree.DuplicateEntry as e:
-		return source.StoreFailed{Why: "duplicate tree entry " + e.Name}
+		return source.StoreFailed{"duplicate tree entry " + e.Name}
 	}
 	s.objects.Install(oid.Tree, data) catch {
 	case pack.Collision as e:
-		return source.StoreFailed{Why: "tree collides: " + e.Digest}
+		return source.StoreFailed{"tree collides: " + e.Digest}
 	case pack.IOFailed as e:
-		return source.StoreFailed{Why: e.Op + ": " + e.Detail}
+		return source.StoreFailed{e.Op + ": " + e.Detail}
 	}
 }
 
@@ -219,60 +219,6 @@ func identityOf(sig tree.Signature) source.Identity {
 	source.Identity{Name: sig.Name, Email: sig.Email, When: sig.Epoch, Zone: sig.Offset}
 }
 
-func treeMode(m source.Mode) tree.Mode {
-	match m {
-	case source.Regular:
-		tree.ModeRegular
-	case source.Executable:
-		tree.ModeExecutable
-	case source.Symlink:
-		tree.ModeSymlink
-	}
-}
-
-func pathOf(c source.FileChange) string {
-	match c {
-	case source.Put as p:
-		p.Path
-	case source.Delete as d:
-		d.Path
-	}
-}
-
 func clash(a string, b string) bool {
 	a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
-}
-
-func checkPath(path string) fails source.Invalid {
-	if path == "" || strings.HasPrefix(path, "/") || strings.HasSuffix(path, "/") {
-		return source.Invalid{Why: "path \(path) is not a relative file path"}
-	}
-	for part in strings.Split(path, "/") {
-		tree.ValidateEntryName(part) catch {
-		case tree.InvalidEntryName as e:
-			return source.Invalid{Why: "path \(path): " + e.Reason}
-		}
-	}
-}
-
-func checkIdentity(who source.Identity) fails source.Invalid {
-	for text in []string{who.Name, who.Email} {
-		if strings.IndexAny(text, "<>\n") >= 0 {
-			return source.Invalid{Why: "identity \(text) holds <, > or a line break"}
-		}
-	}
-	let zone = who.Zone.Bytes()
-	if zone.Len() != 5 || (zone[0] != byte('+') && zone[0] != byte('-')) {
-		return source.Invalid{Why: "zone \(who.Zone) is not +hhmm"}
-	}
-	for i in 1..5 {
-		if zone[i] < byte('0') || zone[i] > byte('9') {
-			return source.Invalid{Why: "zone \(who.Zone) is not +hhmm"}
-		}
-	}
-}
-
-func checkMeta(meta source.Meta) fails source.Invalid {
-	try checkIdentity(meta.Author)
-	try checkIdentity(meta.Committer)
 }

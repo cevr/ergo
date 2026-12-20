@@ -63,7 +63,7 @@ type Memory { state sync.Ref[memState], mounts []string } implements fs.Files, f
 func ReadOwnership(m Memory, path string) fs.Ownership fails fs.NotFound | fs.Denied | fs.Failed {
 	match m.read(path) {
 	case NoParent, Free:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case UnderFile:
 		return fs.Failed{Path: path, Reason: "not a directory"}
 	case Taken as p:
@@ -105,7 +105,7 @@ func Reflink(m Memory, from string, to string) fails fs.NotFound | fs.Denied | f
 func reflinking(s memState, from string, to string) (outcome, memState) {
 	let source = match find(s.tree, from) {
 	case NoParent, Free:
-		return (Missing{Path: from}, s)
+		return (Missing{from}, s)
 	case UnderFile:
 		return (Broken{Path: from, Reason: "not a directory"}, s)
 	case Taken as p:
@@ -121,7 +121,7 @@ func reflinking(s memState, from string, to string) (outcome, memState) {
 	let mut st = s
 	match find(s.tree, to) {
 	case NoParent:
-		return (Missing{Path: to}, s)
+		return (Missing{to}, s)
 	case UnderFile:
 		return (Broken{Path: to, Reason: "not a directory"}, s)
 	case Taken as d:
@@ -258,7 +258,7 @@ func ReadDirPage(m Memory, path string, from fs.DirCursor, limit int) fs.DirPage
 		let entry = try m.ReadEntry(filepath.Join([]string{path, name}))
 		out = out.Append(fs.DirChild{Name: name, Entry: entry})
 	}
-	fs.DirPage{Children: out, Next: if end < names.Len() { option.Some[fs.DirCursor]{Value: fs.NewDirCursor(int64(end))} } else { option.None }}
+	fs.DirPage{Children: out, Next: if end < names.Len() { option.Some[fs.DirCursor]{fs.NewDirCursor(int64(end))} } else { option.None }}
 }
 
 // memState is the tree and its counters. shares maps the inode of each
@@ -511,7 +511,7 @@ func volumeOf(mounts []string, c string) string {
 func ReadFile(m Memory, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
 	match m.read(path) {
 	case NoParent, Free:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case UnderFile:
 		return fs.Failed{Path: path, Reason: "not a directory"}
 	case Taken as p:
@@ -529,7 +529,7 @@ func ReadDir(m Memory, path string) []string fails fs.NotFound | fs.Denied | fs.
 		match find(s.tree, path) {
 		case Taken as p:
 			if p.At.Dir {
-				return (option.Some[[]string]{Value: children(s.tree, filepath.Clean(path))}, s)
+				return (option.Some[[]string]{children(s.tree, filepath.Clean(path))}, s)
 			}
 			(option.None, s)
 		case NoParent, UnderFile, Free:
@@ -543,7 +543,7 @@ func ReadDir(m Memory, path string) []string fails fs.NotFound | fs.Denied | fs.
 	}
 	match m.look(path) {
 	case NoParent, Free:
-		fs.NotFound{Path: path}
+		fs.NotFound{path}
 	case UnderFile, Taken:
 		fs.Failed{Path: path, Reason: "not a directory"}
 	}
@@ -555,7 +555,7 @@ func ReadDir(m Memory, path string) []string fails fs.NotFound | fs.Denied | fs.
 func Stat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
 	match m.read(path) {
 	case NoParent, Free:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case UnderFile:
 		return fs.Failed{Path: path, Reason: "not a directory"}
 	case Taken as p:
@@ -584,7 +584,7 @@ func Lstat(m Memory, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Fai
 func ReadEntry(m Memory, path string) fs.Entry fails fs.NotFound | fs.Denied | fs.Failed {
 	match m.read(path) {
 	case NoParent, Free:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case UnderFile:
 		return fs.Failed{Path: path, Reason: "not a directory"}
 	case Taken as p:
@@ -761,11 +761,11 @@ func creatingNew(s memState, path string, perm int) (openResult, memState) {
 	let c = filepath.Clean(path)
 	match find(s.tree, path) {
 	case NoParent:
-		return (OpenMissing{Path: path}, s)
+		return (OpenMissing{path}, s)
 	case UnderFile:
 		return (OpenBroken{Path: path, Reason: "not a directory"}, s)
 	case Taken:
-		return (OpenExists{Path: path}, s)
+		return (OpenExists{path}, s)
 	case Free:
 		let ino = s.nextIno
 		let mut u = s.tree
@@ -774,7 +774,7 @@ func creatingNew(s memState, path string, perm int) (openResult, memState) {
 		di[ino] = durableInode{Dir: false, Text: "", Perm: perm}
 		let st = memState{..s, tree: u, nextIno: ino + uint64(1), tick: s.tick + int64(1), durableInodes: di}
 		let (fd, out) = st.openingNewHandle(ino, path)
-		return (Opened{FD: fd}, out)
+		return (Opened{fd}, out)
 	}
 }
 
@@ -783,7 +783,7 @@ func openingExisting(s memState, path string) (openResult, memState) {
 	let c = filepath.Clean(path)
 	match find(s.tree, path) {
 	case NoParent, Free:
-		return (OpenMissing{Path: path}, s)
+		return (OpenMissing{path}, s)
 	case UnderFile:
 		return (OpenBroken{Path: path, Reason: "not a directory"}, s)
 	case Taken as p:
@@ -794,7 +794,7 @@ func openingExisting(s memState, path string) (openResult, memState) {
 		u[c] = entry{Dir: false, Text: "", More: NoParts, Perm: p.At.Perm, Ino: p.At.Ino, ModSec: s.tick, AccessSec: p.At.AccessSec}
 		let st = memState{..s, tree: u, tick: s.tick + int64(1)}
 		let (fd, out) = st.openingNewHandle(p.At.Ino, path)
-		return (Opened{FD: fd}, out)
+		return (Opened{fd}, out)
 	}
 }
 
@@ -803,7 +803,7 @@ func openingAppend(s memState, path string, perm int) (openResult, memState) {
 	let c = filepath.Clean(path)
 	match find(s.tree, path) {
 	case NoParent:
-		return (OpenMissing{Path: path}, s)
+		return (OpenMissing{path}, s)
 	case UnderFile:
 		return (OpenBroken{Path: path, Reason: "not a directory"}, s)
 	case Taken as p:
@@ -811,7 +811,7 @@ func openingAppend(s memState, path string, perm int) (openResult, memState) {
 			return (OpenBroken{Path: path, Reason: "is a directory"}, s)
 		}
 		let (fd, out) = s.openingNewHandle(p.At.Ino, path)
-		return (Opened{FD: fd}, out)
+		return (Opened{fd}, out)
 	case Free:
 		let ino = s.nextIno
 		let mut u = s.tree
@@ -820,7 +820,7 @@ func openingAppend(s memState, path string, perm int) (openResult, memState) {
 		di[ino] = durableInode{Dir: false, Text: "", Perm: perm}
 		let st = memState{..s, tree: u, nextIno: ino + uint64(1), tick: s.tick + int64(1), durableInodes: di}
 		let (fd, out) = st.openingNewHandle(ino, path)
-		return (Opened{FD: fd}, out)
+		return (Opened{fd}, out)
 	}
 }
 
@@ -832,11 +832,11 @@ func CreateNew(m Memory, path string, mode fs.Mode) fs.File fails fs.NotFound | 
 	case Opened as o:
 		return memFile{state: m.state, id: o.FD}
 	case OpenMissing as x:
-		return fs.NotFound{Path: x.Path}
+		return fs.NotFound{x.Path}
 	case OpenBroken as b:
 		return fs.Failed{Path: b.Path, Reason: b.Reason}
 	case OpenExists as e:
-		return fs.Exists{Path: e.Path}
+		return fs.Exists{e.Path}
 	}
 }
 
@@ -847,7 +847,7 @@ func OpenExisting(m Memory, path string) fs.File fails fs.NotFound | fs.Denied |
 	case Opened as o:
 		return memFile{state: m.state, id: o.FD}
 	case OpenMissing as x:
-		return fs.NotFound{Path: x.Path}
+		return fs.NotFound{x.Path}
 	case OpenBroken as b:
 		return fs.Failed{Path: b.Path, Reason: b.Reason}
 	case OpenExists as e:
@@ -863,7 +863,7 @@ func OpenAppend(m Memory, path string, mode fs.Mode) fs.File fails fs.NotFound |
 	case Opened as o:
 		return memFile{state: m.state, id: o.FD}
 	case OpenMissing as x:
-		return fs.NotFound{Path: x.Path}
+		return fs.NotFound{x.Path}
 	case OpenBroken as b:
 		return fs.Failed{Path: b.Path, Reason: b.Reason}
 	case OpenExists as e:
@@ -879,11 +879,11 @@ func writingNewFile(s memState, path string, text string, perm int) (newFileResu
 	let c = filepath.Clean(path)
 	match find(s.tree, path) {
 	case NoParent:
-		return (NewFileMissing{Path: path}, s)
+		return (NewFileMissing{path}, s)
 	case UnderFile:
 		return (NewFileBroken{Path: path, Reason: "not a directory"}, s)
 	case Taken:
-		return (NewFileExists{Path: path}, s)
+		return (NewFileExists{path}, s)
 	case Free:
 		let ino = s.nextIno
 		let mut u = s.tree
@@ -904,11 +904,11 @@ func WriteNewFile(m Memory, path string, text string, mode fs.Mode) fails fs.Not
 	case NewFileMade:
 		return
 	case NewFileMissing as x:
-		return fs.NotFound{Path: x.Path}
+		return fs.NotFound{x.Path}
 	case NewFileBroken as b:
 		return fs.Failed{Path: b.Path, Reason: b.Reason}
 	case NewFileExists as e:
-		return fs.Exists{Path: e.Path}
+		return fs.Exists{e.Path}
 	}
 }
 
@@ -945,7 +945,7 @@ func SyncFile(m Memory, path string) fails fs.NotFound | fs.Denied | fs.Failed {
 		let c = filepath.Clean(path)
 		match find(s.tree, path) {
 		case NoParent, Free:
-			(Missing{Path: path}, s)
+			(Missing{path}, s)
 		case UnderFile:
 			(Broken{Path: path, Reason: "not a directory"}, s)
 		case Taken as p:
@@ -964,7 +964,7 @@ func SyncDir(m Memory, path string) fails fs.NotFound | fs.Denied | fs.Failed {
 		let c = filepath.Clean(path)
 		match find(s.tree, path) {
 		case NoParent, Free:
-			(Missing{Path: path}, s)
+			(Missing{path}, s)
 		case UnderFile:
 			(Broken{Path: path, Reason: "not a directory"}, s)
 		case Taken as p:
@@ -983,7 +983,7 @@ func SyncDir(m Memory, path string) fails fs.NotFound | fs.Denied | fs.Failed {
 
 // badFileDescriptor is an invalid or crashed open file handle.
 func badFileDescriptor(path string) option.Option[fs.Failed] {
-	option.Some[fs.Failed]{Value: fs.Failed{Path: path, Reason: "bad file descriptor"}}
+	option.Some[fs.Failed]{fs.Failed{Path: path, Reason: "bad file descriptor"}}
 }
 
 // Write writes text at the end of f's file.
@@ -1063,7 +1063,7 @@ func Mkdir(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | 
 		let mut u = s.tree
 		match find(s.tree, path) {
 		case NoParent:
-			(Missing{Path: path}, s)
+			(Missing{path}, s)
 		case UnderFile:
 			(Broken{Path: path, Reason: "not a directory"}, s)
 		case Taken:
@@ -1079,7 +1079,7 @@ func Mkdir(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | 
 	match made {
 	case Broken as b:
 		if b.Reason == "file exists" {
-			return fs.Exists{Path: path}
+			return fs.Exists{path}
 		}
 	case Changed, Missing:
 	}
@@ -1108,7 +1108,7 @@ func Chmod(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | 
 		let mut u = s.tree
 		match at {
 		case NoParent, Free:
-			(Missing{Path: path}, s)
+			(Missing{path}, s)
 		case UnderFile:
 			(Broken{Path: path, Reason: "not a directory"}, s)
 		case Taken as p:
@@ -1126,7 +1126,7 @@ func Remove(m Memory, path string) fails fs.NotFound | fs.Denied | fs.Failed {
 		let mut u = s.tree
 		match at {
 		case NoParent, Free:
-			(Missing{Path: path}, s)
+			(Missing{path}, s)
 		case UnderFile:
 			(Broken{Path: path, Reason: "not a directory"}, s)
 		case Taken as p:
@@ -1685,7 +1685,7 @@ func read(m Memory, path string) place {
 			}
 			let whole = entry{Dir: false, Text: joined(p.At.Text, p.At.More), More: NoParts, Perm: p.At.Perm, Ino: p.At.Ino, ModSec: p.At.ModSec, AccessSec: p.At.AccessSec}
 			u[filepath.Clean(path)] = whole
-			(Taken{At: whole}, memState{..s, tree: u, nextIno: s.nextIno, tick: s.tick})
+			(Taken{whole}, memState{..s, tree: u, nextIno: s.nextIno, tick: s.tick})
 		case NoParent, UnderFile, Free:
 			(at, s)
 		}
@@ -1721,7 +1721,7 @@ func raise(o outcome) fails fs.NotFound | fs.Failed {
 	match o {
 	case Changed:
 	case Missing as x:
-		return fs.NotFound{Path: x.Path}
+		return fs.NotFound{x.Path}
 	case Broken as b:
 		return fs.Failed{Path: b.Path, Reason: b.Reason}
 	}
@@ -1762,7 +1762,7 @@ func find(t Map[string, entry], path string) place {
 	let c = filepath.Clean(path)
 	match t.Get(c) {
 	case option.Some[entry] as e:
-		return Taken{At: e.Value}
+		return Taken{e.Value}
 	case option.None:
 	}
 	for a in ancestors(c) {
@@ -1798,7 +1798,7 @@ func write(s memState, path string, text string, perm int, add bool) (outcome, m
 	let mut u = s.tree
 	match at {
 	case NoParent:
-		(Missing{Path: path}, s)
+		(Missing{path}, s)
 	case UnderFile:
 		(Broken{Path: path, Reason: "not a directory"}, s)
 	case Free:
@@ -1849,7 +1849,7 @@ func mkdirAll(s memState, path string, perm int) (outcome, memState) {
 	let at = find(s.tree, path)
 	let mut u = s.tree
 	if path == "" {
-		return (Missing{Path: path}, s)
+		return (Missing{path}, s)
 	}
 	let c = filepath.Clean(path)
 	match at {
@@ -1894,7 +1894,7 @@ func renaming(t Map[string, entry], from string, to string) outcome {
 		if d.At.Dir {
 			match source {
 			case NoParent, Free:
-				return Missing{Path: from}
+				return Missing{from}
 			case UnderFile:
 				return Broken{Path: from, Reason: "not a directory"}
 			case Taken:
@@ -1910,7 +1910,7 @@ func renaming(t Map[string, entry], from string, to string) outcome {
 	// itself.
 	match source {
 	case NoParent:
-		return Missing{Path: from}
+		return Missing{from}
 	case UnderFile:
 		return Broken{Path: from, Reason: "not a directory"}
 	case Free, Taken:
@@ -1919,9 +1919,9 @@ func renaming(t Map[string, entry], from string, to string) outcome {
 	case NoParent:
 		match source {
 		case Taken:
-			return Missing{Path: to}
+			return Missing{to}
 		case NoParent, UnderFile, Free:
-			return Missing{Path: from}
+			return Missing{from}
 		}
 	case UnderFile:
 		return Broken{Path: from, Reason: "not a directory"}
@@ -1947,7 +1947,7 @@ func renaming(t Map[string, entry], from string, to string) outcome {
 		}
 		Changed
 	case NoParent, UnderFile, Free:
-		Missing{Path: from}
+		Missing{from}
 	}
 }
 

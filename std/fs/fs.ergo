@@ -756,10 +756,10 @@ type Owns {
 type DirCursor { at int64 }
 
 // DirStart is the cursor of a folder's first child.
-func DirStart() DirCursor { DirCursor{at: 0} }
+func DirStart() DirCursor { DirCursor{0} }
 
 // NewDirCursor is a provider's cursor at its own position at.
-func NewDirCursor(at int64) DirCursor { DirCursor{at: at} }
+func NewDirCursor(at int64) DirCursor { DirCursor{at} }
 
 // CursorAt is the provider's position c holds.
 func CursorAt(c DirCursor) int64 { c.at }
@@ -865,7 +865,7 @@ type Host { root string } implements Files, Writes, Entries, Scans, Owns, Pages,
 
 // NewHost is the host's Files and Writes provider. It needs Ambient: only
 // code whose row holds the authority to choose the host makes one.
-func NewHost() Host needs os.Ambient { Host{root: ""} }
+func NewHost() Host needs os.Ambient { Host{""} }
 
 // ReadDirEntries returns all direct children of path with non-following Lstat
 // metadata, ordered by Name, using a batched host directory scan.
@@ -890,7 +890,7 @@ func ReadDirPage(h Host, path string, from DirCursor, limit int) DirPage fails N
 	for r in raw.Children {
 		out = out.Append(DirChild{Name: r.Name, Entry: rawEntryToEntry(r.Entry)})
 	}
-	DirPage{Children: out, Next: if raw.More { option.Some[DirCursor]{Value: DirCursor{at: raw.Next}} } else { option.None }}
+	DirPage{Children: out, Next: if raw.More { option.Some[DirCursor]{DirCursor{raw.Next}} } else { option.None }}
 }
 
 // ReadFile is the whole text of the file at path.
@@ -1062,7 +1062,7 @@ func mapBoundedHost(path string, limit int) Mapped fails NotFound | Denied | Fai
 func boundedOf(path string, limit int, t string, size int, mode int, dev int, ino int, phys string, e int) Mapped fails NotFound | Denied | Failed | NotRegular | TooLarge {
 	try errnoFails(path, e)
 	if (mode & 0xF000) != 0x8000 {
-		fail NotRegular{Path: path}
+		fail NotRegular{path}
 	}
 	if size > limit {
 		fail TooLarge{Path: path, Size: size, Limit: limit}
@@ -1190,7 +1190,7 @@ func fsCheckEntryKinds(p fsEntryKindProbe, k int) string { p.check(k) }
 
 func fsNewEntryKindProbe() fsEntryKindProbe needs TestAmbient {
 	let h = NewTestHost()
-	fsEntryKindProbe{check: func(k int) string { fsEntryKindsOn(h, k) }}
+	fsEntryKindProbe{func(k int) string { fsEntryKindsOn(h, k) }}
 }
 
 func fsEntryKindsOn(h Host, k int) string {
@@ -1388,7 +1388,7 @@ func clauses(v linkVerdict, text string) string { v.clausesOf(text) }
 // newLinkVerdict is the disk of a case: the test's Host in its folder.
 func newLinkVerdict() linkVerdict needs TestAmbient {
 	let h = NewTestHost()
-	linkVerdict{clausesOf: func(text string) string { clausesOn(h, text) }}
+	linkVerdict{func(text string) string { clausesOn(h, text) }}
 }
 
 // clausesOn runs LinkMakesOneFile's clauses for text on h, in order, and
@@ -1751,7 +1751,7 @@ func LockFile(h Host, path string, wait duration) option.Option[FileLock] fails 
 	if fd < 0 {
 		return option.None
 	}
-	option.Some[FileLock]{Value: FileLock{fd: fd}}
+	option.Some[FileLock]{FileLock{fd}}
 }
 
 // UnlockFile gives back the lock l. A second UnlockFile of l does
@@ -1774,10 +1774,10 @@ func readFileOf(path string, text string, e int) string fails NotFound | Denied 
 
 func errnoFails(path string, e int) fails NotFound | Denied | Failed {
 	if e == 2 {
-		return NotFound{Path: path}
+		return NotFound{path}
 	}
 	if e == 1 || e == 13 {
-		return Denied{Path: path}
+		return Denied{path}
 	}
 	if e != 0 {
 		return Failed{Path: path, Reason: os.ErrnoText(e)}

@@ -436,16 +436,16 @@ func genOrProgram(seed int) orProgram {
 	let record = g.roll(2) == 0
 	let mut arms = []orArm{}
 	// Alternatives in the first element: a tuple element or a record field.
-	arms = arms.Append(orArm{pats: []orPat{orPat{x: orCell{vs: g.orCellOf(3), group: false}, y: orCell{vs: []uint8{}, group: false}}}})
+	arms = arms.Append(orArm{[]orPat{orPat{x: orCell{vs: g.orCellOf(3), group: false}, y: orCell{vs: []uint8{}, group: false}}}})
 	// Alternatives in the second.
-	arms = arms.Append(orArm{pats: []orPat{orPat{x: orCell{vs: []uint8{}, group: false}, y: orCell{vs: g.orCellOf(2), group: false}}}})
+	arms = arms.Append(orArm{[]orPat{orPat{x: orCell{vs: []uint8{}, group: false}, y: orCell{vs: g.orCellOf(2), group: false}}}})
 	// A parenthesised group's alternatives, bound with as.
-	arms = arms.Append(orArm{pats: []orPat{orPat{x: orCell{vs: g.orCellOf(3), group: true}, y: orCell{vs: []uint8{}, group: false}}}})
+	arms = arms.Append(orArm{[]orPat{orPat{x: orCell{vs: g.orCellOf(3), group: true}, y: orCell{vs: []uint8{}, group: false}}}})
 	if g.roll(2) == 0 {
 		// A case of two patterns, so the combined subject matches either.
 		let x1 = g.orCellOf(3)
 		let y1 = uint8(g.roll(2))
-		arms = arms.Append(orArm{pats: []orPat{
+		arms = arms.Append(orArm{[]orPat{
 			orPat{x: orCell{vs: x1, group: false}, y: orCell{vs: []uint8{y1}, group: false}},
 			orPat{x: orCell{vs: []uint8{uint8((int(x1[0]) + 1 + g.roll(2)) % 3)}, group: false}, y: orCell{vs: g.orCellOf(2), group: false}},
 		}})

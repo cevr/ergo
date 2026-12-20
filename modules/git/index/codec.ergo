@@ -129,11 +129,11 @@ func Parse(format oid.Format, raw []byte) Index fails BadMagic | UnsupportedVers
 		return Truncated{Expected: 12, Got: raw.Len()}
 	}
 	if raw[0] != byte('D') || raw[1] != byte('I') || raw[2] != byte('R') || raw[3] != byte('C') {
-		return BadMagic{Reason: "missing DIRC index signature"}
+		return BadMagic{"missing DIRC index signature"}
 	}
 	let ver = bits.Uint32BE(raw, 4)
 	if ver != uint32(2) && ver != uint32(3) && ver != uint32(4) {
-		return UnsupportedVersion{Version: ver}
+		return UnsupportedVersion{ver}
 	}
 	let checksum = try verifyIndexChecksum(format, raw)
 	let bodyEnd = raw.Len() - hashLen
@@ -271,10 +271,10 @@ func Parse(format oid.Format, raw []byte) Index fails BadMagic | UnsupportedVers
 
 		if isMandatorySignature(sig) {
 			if sig == "link" {
-				splitLink = option.Some[SplitLink]{Value: try parseSplitLink(format, payload)}
+				splitLink = option.Some[SplitLink]{try parseSplitLink(format, payload)}
 			} else if sig == "sdir" {
 			} else {
-				return UnsupportedMandatoryExtension{Signature: sig}
+				return UnsupportedMandatoryExtension{sig}
 			}
 		}
 		extensions = extensions.Append(Extension{Signature: sig, Size: extLen})
@@ -447,7 +447,7 @@ func Lookup(idx Index, path string, stage int) option.Option[Entry] {
 		let mid = lo + (hi-lo)/2
 		let cmp = comparePathStage(idx.entries[mid].Path, idx.entries[mid].Stage, path, stage)
 		if cmp == 0 {
-			return option.Some[Entry]{Value: idx.entries[mid]}
+			return option.Some[Entry]{idx.entries[mid]}
 		}
 		if cmp < 0 {
 			lo = mid + 1

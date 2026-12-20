@@ -126,7 +126,7 @@ func tokenSecret(threadID handle.ThreadID, gen int) string {
 func NewSession(id handle.SessionID, threadID handle.ThreadID, driver adapter.DriverKind, caps adapter.Capabilities) SessionRecord fails SessionRefusal {
 	let _ = adapter.CanStartDriver(driver, caps) catch {
 	case e:
-		return SessionDriverBlocked{Cause: e}
+		return SessionDriverBlocked{e}
 	}
 	SessionRecord{
 		ID:            id,
@@ -232,7 +232,7 @@ func StepSession(s SessionRecord, act SessionAction) SessionRecord fails Session
 			SessionRecord{
 				..s,
 				Phase:      SessionInTurn,
-				ActiveTurn: option.Some[turn.TurnID]{Value: bt.TurnID},
+				ActiveTurn: option.Some[turn.TurnID]{bt.TurnID},
 				Token:      nextTok,
 			}
 		case SessionFresh | SessionStarting | SessionInTurn | SessionReleased | SessionFailed:
@@ -253,16 +253,16 @@ func StepSession(s SessionRecord, act SessionAction) SessionRecord fails Session
 
 	case ActAuthenticateMcp as call:
 		if !IsSessionLive(s) || !s.Token.Live {
-			return McpAuthDenied{Reason: "session_not_live"}
+			return McpAuthDenied{"session_not_live"}
 		}
 		if call.PresentedGen != s.Gen || call.PresentedGen != s.Token.Gen {
-			return McpAuthDenied{Reason: "stale_generation"}
+			return McpAuthDenied{"stale_generation"}
 		}
 		if call.PresentedSecret != s.Token.Secret {
-			return McpAuthDenied{Reason: "secret_mismatch"}
+			return McpAuthDenied{"secret_mismatch"}
 		}
 		if IsTokenExpiredAt(s.Token, call.NowMs) {
-			return McpAuthDenied{Reason: "idle_expired"}
+			return McpAuthDenied{"idle_expired"}
 		}
 		SessionRecord{
 			..s,
@@ -306,7 +306,7 @@ func StepSession(s SessionRecord, act SessionAction) SessionRecord fails Session
 		}
 
 	case ActReviveExpiredAttempt:
-		McpAuthDenied{Reason: "only_turn_execution_touches_token"}
+		McpAuthDenied{"only_turn_execution_touches_token"}
 	}
 }
 
@@ -401,9 +401,9 @@ func stepSessionRecord(s SessionRecord, a SessionAct) machines.Decision[SessionR
 	let beforeTouch = s.Token.LastTouchedMs
 	let act = match a {
 	case ActSessStart:
-		ActStartSession{NowMs: 1000}
+		ActStartSession{1000}
 	case ActSessAttach:
-		ActAttachSession{NowMs: 1000}
+		ActAttachSession{1000}
 	case ActSessBeginTurn:
 		ActBeginTurn{TurnID: turn.TurnID("turn-1"), NowMs: 2000}
 	case ActSessEndTurn:
@@ -480,8 +480,8 @@ type SessionLifecycle machine[SessionRecord, SessionAct] {
 test SessionTokenNeverExtendedByMcpCallsAndExpiresAt24h {
 	let caps = adapter.CapabilitiesFor(adapter.ClaudeMeta, false)
 	let s0 = try NewSession(handle.SessionID("s-tok"), handle.ThreadID("th-tok"), adapter.ClaudeMeta, caps)
-	let s1 = try StepSession(s0, ActStartSession{NowMs: 100})
-	let s2 = try StepSession(s1, ActAttachSession{NowMs: 100})
+	let s1 = try StepSession(s0, ActStartSession{100})
+	let s2 = try StepSession(s1, ActAttachSession{100})
 	let s3 = try StepSession(s2, ActAuthenticateMcp{PresentedSecret: s2.Token.Secret, PresentedGen: s2.Gen, NowMs: 5000})
 	assert s3.LastMcpAccepted
 	assert s3.Token.LastTouchedMs == 100

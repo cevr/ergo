@@ -23,10 +23,10 @@ law MergeRightWins(a Map[string, int], b Map[string, int]) {
 	let m = Merge(a, b)
 	let mut ok = true
 	for k, v in a {
-		ok = ok && m.Get(k) == (if b.Get(k) == option.None { option.Some[int]{Value: v} } else { b.Get(k) })
+		ok = ok && m.Get(k) == (if b.Get(k) == option.None { option.Some[int]{v} } else { b.Get(k) })
 	}
 	for k, v in b {
-		ok = ok && m.Get(k) == option.Some[int]{Value: v}
+		ok = ok && m.Get(k) == option.Some[int]{v}
 	}
 	for k, _ in m {
 		ok = ok && (a.Get(k) != option.None || b.Get(k) != option.None)
@@ -65,7 +65,7 @@ law FilterAndTransformKeepKeys(m Map[string, int]) {
 	let doubled = TransformValues(m, func(v int) int { v * 2 })
 	let mut ok = doubled.Len() == m.Len()
 	for k, v in m {
-		ok = ok && kept.Get(k) == (if v%2 == 0 { option.Some[int]{Value: v} } else { option.None }) && doubled.Get(k) == option.Some[int]{Value: v * 2}
+		ok = ok && kept.Get(k) == (if v%2 == 0 { option.Some[int]{v} } else { option.None }) && doubled.Get(k) == option.Some[int]{v * 2}
 	}
 	ok
 }
@@ -93,7 +93,7 @@ law EntriesAreSorted(m Map[string, int]) {
 	let mut ok = es.Len() == m.Len()
 	for i, e in es {
 		let (k, v) = e
-		ok = ok && m.Get(k) == option.Some[int]{Value: v}
+		ok = ok && m.Get(k) == option.Some[int]{v}
 		if i > 0 {
 			let (before, _) = es[i-1]
 			ok = ok && before < k

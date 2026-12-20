@@ -107,7 +107,7 @@ type RotationAction = ActPoolOpenSession | ActPoolStartTurn | ActPoolEndTurn | A
 func findAccount(accounts []AccountSlot, id AccountID) option.Option[AccountSlot] {
 	for _, slot in accounts {
 		if slot.ID == id {
-			return option.Some[AccountSlot]{Value: slot}
+			return option.Some[AccountSlot]{slot}
 		}
 	}
 	option.None
@@ -152,16 +152,16 @@ func SelectHealthyAccount(accounts []AccountSlot, exclude option.Option[AccountI
 		}
 		match best {
 		case option.None:
-			best = option.Some[AccountSlot]{Value: slot}
+			best = option.Some[AccountSlot]{slot}
 		case option.Some[AccountSlot] as cur:
 			if slot.Priority < cur.Value.Priority {
-				best = option.Some[AccountSlot]{Value: slot}
+				best = option.Some[AccountSlot]{slot}
 			}
 		}
 	}
 	match best {
 	case option.Some[AccountSlot] as picked:
-		option.Some[AccountID]{Value: picked.Value.ID}
+		option.Some[AccountID]{picked.Value.ID}
 	case option.None:
 		option.None
 	}
@@ -191,10 +191,10 @@ func validateSlotHealthy(accounts []AccountSlot, id AccountID) AccountSlot fails
 	case option.Some[AccountSlot] as found:
 		found.Value
 	case option.None:
-		return NoEligibleHealthyAccount{Requested: option.Some[AccountID]{Value: id}}
+		return NoEligibleHealthyAccount{option.Some[AccountID]{id}}
 	}
 	if !isAccountHealthy(slot) {
-		return NoEligibleHealthyAccount{Requested: option.Some[AccountID]{Value: id}}
+		return NoEligibleHealthyAccount{option.Some[AccountID]{id}}
 	}
 	slot
 }
@@ -208,7 +208,7 @@ func stepOpenSession(s RotationState, op ActPoolOpenSession) RotationState fails
 		match s.FixedAccount {
 		case option.Some[AccountID] as pinned:
 			if op.Account != pinned.Value {
-				return FixedAccountPolicyRefusal{Pinned: pinned.Value}
+				return FixedAccountPolicyRefusal{pinned.Value}
 			}
 		case option.None:
 		}
@@ -221,7 +221,7 @@ func stepOpenSession(s RotationState, op ActPoolOpenSession) RotationState fails
 	case option.None:
 		match s.Policy {
 		case RotationFixed:
-			option.Some[AccountID]{Value: op.Account}
+			option.Some[AccountID]{op.Account}
 		case RotationPooled:
 			option.None
 		}
@@ -229,7 +229,7 @@ func stepOpenSession(s RotationState, op ActPoolOpenSession) RotationState fails
 	RotationState{
 		..s,
 		FixedAccount:         fixedAcc,
-		ActiveAccount:        option.Some[AccountID]{Value: op.Account},
+		ActiveAccount:        option.Some[AccountID]{op.Account},
 		HasOpenSession:       true,
 		SessionGen:           s.SessionGen + 1,
 		SessionCountOnThread: 1,
@@ -249,7 +249,7 @@ func stepSwitchAccount(s RotationState, sw ActPoolSwitchAccount) RotationState f
 			sw.Target
 		}
 		if sw.Target != pinned {
-			return FixedAccountPolicyRefusal{Pinned: pinned}
+			return FixedAccountPolicyRefusal{pinned}
 		}
 	case RotationPooled:
 	}
@@ -265,7 +265,7 @@ func stepSwitchAccount(s RotationState, sw ActPoolSwitchAccount) RotationState f
 	}
 	RotationState{
 		..s,
-		ActiveAccount:        option.Some[AccountID]{Value: sw.Target},
+		ActiveAccount:        option.Some[AccountID]{sw.Target},
 		HasOpenSession:       true,
 		SessionGen:           s.SessionGen + 1,
 		SessionCountOnThread: 1,
@@ -295,7 +295,7 @@ func StepRotation(s RotationState, act RotationAction) RotationState fails Rotat
 		RotationState{..s, InTurn: false}
 
 	case ActPoolMarkLimited as ml:
-		RotationState{..s, Accounts: updateAccountStatus(s.Accounts, ml.Account, AccountLimited{ResetAtMs: ml.ResetAtMs})}
+		RotationState{..s, Accounts: updateAccountStatus(s.Accounts, ml.Account, AccountLimited{ml.ResetAtMs})}
 
 	case ActPoolMarkHealthy as mh:
 		RotationState{..s, Accounts: updateAccountStatus(s.Accounts, mh.Account, AccountHealthy)}
@@ -351,10 +351,10 @@ func turnHasSession(s RotationState) bool {
 
 law SelectHealthySkipsLimited(reset int64) {
 	let slots = []AccountSlot{
-		AccountSlot{ID: AccountID("acc-a"), Priority: 1, Status: AccountLimited{ResetAtMs: reset}},
+		AccountSlot{ID: AccountID("acc-a"), Priority: 1, Status: AccountLimited{reset}},
 		AccountSlot{ID: AccountID("acc-b"), Priority: 2, Status: AccountHealthy},
 	}
-	SelectHealthyAccount(slots, option.None) == option.Some[AccountID]{Value: AccountID("acc-b")}
+	SelectHealthyAccount(slots, option.None) == option.Some[AccountID]{AccountID("acc-b")}
 }
 
 type ActRotInitFixed {}
@@ -393,7 +393,7 @@ func baseSlots() []AccountSlot {
 func firstRotationWorld() RotationWorld {
 	RotationWorld{
 		Initialized:         false,
-		State:               NewRotationState(handle.ThreadID("th-rot"), RotationFixed, baseSlots(), option.Some[AccountID]{Value: AccountID("acc-a")}),
+		State:               NewRotationState(handle.ThreadID("th-rot"), RotationFixed, baseSlots(), option.Some[AccountID]{AccountID("acc-a")}),
 		TurnDeniedNoSession: false,
 		MidTurnBlocked:      false,
 		FixedSwitchBlocked:  false,
@@ -406,7 +406,7 @@ func stepRotationWorld(w RotationWorld, a RotationAct) machines.Decision[Rotatio
 		if w.Initialized {
 			return machines.Ignore
 		}
-		let st = NewRotationState(handle.ThreadID("th-fixed"), RotationFixed, baseSlots(), option.Some[AccountID]{Value: AccountID("acc-a")})
+		let st = NewRotationState(handle.ThreadID("th-fixed"), RotationFixed, baseSlots(), option.Some[AccountID]{AccountID("acc-a")})
 		return machines.Enter[RotationWorld]{Next: RotationWorld{..w, Initialized: true, State: st}}
 	case ActRotInitPooled:
 		if w.Initialized {
@@ -423,7 +423,7 @@ func stepRotationWorld(w RotationWorld, a RotationAct) machines.Decision[Rotatio
 
 	let act = match a {
 	case ActRotOpenA:
-		ActPoolOpenSession{Account: AccountID("acc-a")}
+		ActPoolOpenSession{AccountID("acc-a")}
 	case ActRotStartTurn:
 		ActPoolStartTurn
 	case ActRotLimitA:
@@ -432,7 +432,7 @@ func stepRotationWorld(w RotationWorld, a RotationAct) machines.Decision[Rotatio
 		if w.State.Switches >= 1 {
 			return machines.Ignore
 		}
-		ActPoolSwitchAccount{Target: AccountID("acc-b")}
+		ActPoolSwitchAccount{AccountID("acc-b")}
 	case ActRotClose:
 		ActPoolCloseSession
 	case ActRotInitFixed, ActRotInitPooled, ActRotEndTurn:
@@ -490,11 +490,11 @@ func worldNeverPlacedOnLimited(w RotationWorld) bool { !w.Initialized || neverPl
 func worldTurnHasSession(w RotationWorld) bool { !w.Initialized || turnHasSession(w.State) }
 
 func pooledSwitchedAwayFromLimited(w RotationWorld) bool {
-	w.Initialized && w.State.Policy == RotationPooled && w.State.Switches > 0 && w.State.ActiveAccount == option.Some[AccountID]{Value: AccountID("acc-b")}
+	w.Initialized && w.State.Policy == RotationPooled && w.State.Switches > 0 && w.State.ActiveAccount == option.Some[AccountID]{AccountID("acc-b")}
 }
 
 func fixedStayedOnAccount(w RotationWorld) bool {
-	w.Initialized && w.State.Policy == RotationFixed && w.FixedSwitchBlocked && w.State.ActiveAccount == option.Some[AccountID]{Value: AccountID("acc-a")}
+	w.Initialized && w.State.Policy == RotationFixed && w.FixedSwitchBlocked && w.State.ActiveAccount == option.Some[AccountID]{AccountID("acc-a")}
 }
 
 func turnRejectedWithoutSession(w RotationWorld) bool {
@@ -519,12 +519,12 @@ type RotationLifecycle machine[RotationWorld, RotationAct] {
 
 test RotationNeverPlacesOnLimitedAndNeverSwitchesMidTurn {
 	let slots = []AccountSlot{
-		AccountSlot{ID: AccountID("acc-a"), Priority: 1, Status: AccountLimited{ResetAtMs: 9000}},
+		AccountSlot{ID: AccountID("acc-a"), Priority: 1, Status: AccountLimited{9000}},
 		AccountSlot{ID: AccountID("acc-b"), Priority: 2, Status: AccountHealthy},
 	}
 	let s0 = NewRotationState(handle.ThreadID("th-test"), RotationPooled, slots, option.None)
 	let mut blockedLimited = false
-	let _ = StepRotation(s0, ActPoolOpenSession{Account: AccountID("acc-a")}) catch {
+	let _ = StepRotation(s0, ActPoolOpenSession{AccountID("acc-a")}) catch {
 	case NoEligibleHealthyAccount:
 		blockedLimited = true
 		s0
@@ -533,10 +533,10 @@ test RotationNeverPlacesOnLimitedAndNeverSwitchesMidTurn {
 	}
 	assert blockedLimited
 
-	let s1 = try StepRotation(s0, ActPoolOpenSession{Account: AccountID("acc-b")})
+	let s1 = try StepRotation(s0, ActPoolOpenSession{AccountID("acc-b")})
 	let s2 = try StepRotation(s1, ActPoolStartTurn)
 	let mut blockedMidTurn = false
-	let _ = StepRotation(s2, ActPoolSwitchAccount{Target: AccountID("acc-a")}) catch {
+	let _ = StepRotation(s2, ActPoolSwitchAccount{AccountID("acc-a")}) catch {
 	case RotationBlockedMidTurn:
 		blockedMidTurn = true
 		s2

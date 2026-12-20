@@ -138,11 +138,11 @@ func EventName(e Event) string {
 func EventNamed(name string) option.Option[Event] {
 	match name {
 	case "approve":
-		option.Some[Event]{Value: Approve}
+		option.Some[Event]{Approve}
 	case "release":
-		option.Some[Event]{Value: Release}
+		option.Some[Event]{Release}
 	case "cancel":
-		option.Some[Event]{Value: Cancel}
+		option.Some[Event]{Cancel}
 	case _:
 		option.None
 	}
@@ -151,7 +151,7 @@ func EventNamed(name string) option.Option[Event] {
 // EventNamesRoundTrip: the external name of every event names that
 // event back, so a path's last element reaches each event (RouteOf).
 law EventNamesRoundTrip(e Event) {
-	EventNamed(EventName(e)) == option.Some[Event]{Value: e}
+	EventNamed(EventName(e)) == option.Some[Event]{e}
 }
 
 // Final reports whether s takes no event.

@@ -26,14 +26,14 @@ func summarizeFromReadings(path string, workers int) option.Option[[]Station] ne
 		return option.None
 	}
 	m.Close()
-	option.Some[[]Station]{Value: got}
+	option.Some[[]Station]{got}
 }
 
 // OpenReadingsFaultsPropagate wraps weather.Readings in testing.Faulty and proves
 // injected Unreadable faults surface cleanly while clean reads summarize accurately.
 law OpenReadingsFaultsPropagate() {
 	let cfg = gen.Config{Seed: uint64(1), Cases: 48, Shrinks: 0, MaxDraws: 1024, MaxRejected: 10}
-	let base = stubWeatherReadings{Text: "Hamburg;12.0\nBulawayo;8.9\nHamburg;14.0\n"}
+	let base = stubWeatherReadings{"Hamburg;12.0\nBulawayo;8.9\nHamburg;14.0\n"}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		let faulty = testing.Faulty[Readings](base)
 		let f0 = faulty.Open.Faults().Len()

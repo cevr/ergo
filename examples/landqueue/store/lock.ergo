@@ -39,18 +39,18 @@ func Acquire(l Lock, key string, wait duration) option.Option[queue.LockToken] f
 	let file = LockPath(l.home, key)
 	let taken = l.take(file, wait) catch {
 	case fs.NotFound:
-		return queue.GitFailed{Reason: "\(file): its folder is not there"}
+		return queue.GitFailed{"\(file): its folder is not there"}
 	case fs.Denied:
-		return queue.GitFailed{Reason: "\(file): permission denied"}
+		return queue.GitFailed{"\(file): permission denied"}
 	case fs.Failed as f:
-		return queue.GitFailed{Reason: "\(file): \(f.Reason)"}
+		return queue.GitFailed{"\(file): \(f.Reason)"}
 	}
 	match taken {
 	case option.Some[fs.FileLock] as k:
 		let mut next = l.held.Get()
 		next[key] = k.Value
 		l.held.Set(next)
-		option.Some{Value: queue.LockToken{Key: key, Holder: l.holder}}
+		option.Some{queue.LockToken{Key: key, Holder: l.holder}}
 	case option.None:
 		option.None
 	}

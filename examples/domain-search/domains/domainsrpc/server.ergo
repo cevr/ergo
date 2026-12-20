@@ -40,7 +40,7 @@ func handle[R](tag string, payload string, answer func(r Request) domainsapi.Out
 		match rejected.Failure {
 		case domainsapi.Down as failure:
 			let e = failure.E
-			return rpc.Failed{Text: rpc.Tagged("Down", rpc.Encode(e))}
+			return rpc.Failed{rpc.Tagged("Down", rpc.Encode(e))}
 		}
 	}
 }

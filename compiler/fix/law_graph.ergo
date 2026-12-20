@@ -272,7 +272,7 @@ func classifyTopDecl(p syntax.Parsed, d dense.ID[syntax.Node]) topDeclMeta {
 		let nm = firstIdentText(p, td.Name)
 		let mut isMachine = false
 		match dense.Unpack(td.Spec) {
-		case option.Some{Value: sp}:
+		case option.Some{sp}:
 			isMachine = syntax.KindOf(tr, sp) == syntax.KMachineType
 		case option.None:
 		}
@@ -360,7 +360,7 @@ func collectMemberLaws(g mut LawGraph, fi int, tdNode dense.ID[syntax.Node], own
 	let td = syntax.TypeDeclOf(tr, tdNode)
 	let p = (*g).FileParsed[fi]
 	match dense.Unpack(td.Spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		if syntax.KindOf(tr, sp) == syntax.KInterfaceType {
 			let ms = syntax.InterfaceTypeOf(tr, sp).Members
 			for j in 0..syntax.Len(ms) {
@@ -426,13 +426,13 @@ func linkMethodOwners(g mut LawGraph) {
 		let p = (*g).FileParsed[fi]
 		let fd = syntax.FuncDeclOf(p.Tree, syntax.NodeAt(p.Tree, int((*g).DeclNode[d])))
 		match dense.Unpack(fd.Recv) {
-		case option.Some{Value: fl}:
+		case option.Some{fl}:
 			if syntax.KindOf(p.Tree, fl) == syntax.KFieldList {
 				let list = syntax.FieldListOf(p.Tree, fl).List
 				if syntax.Len(list) > 0 {
 					let fld = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, list, 0))
 					match dense.Unpack(fld.Type) {
-					case option.Some{Value: ty}:
+					case option.Some{ty}:
 						let recvName = baseTypeIdentOfField(p, ty)
 						if recvName != "" {
 							for td in 0..nDecls {

@@ -96,7 +96,7 @@ type liveOnly {}
 // NewLiveScheduler is the host's Scheduler provider. It needs Ambient: only
 // code whose row holds the authority to choose the host makes one. A test
 // binds time.Manual instead.
-func NewLiveScheduler() LiveScheduler needs Ambient { LiveScheduler{live: liveOnly} }
+func NewLiveScheduler() LiveScheduler needs Ambient { LiveScheduler{liveOnly} }
 
 // Sleep suspends the calling task for d on the host's clock.
 extern go github.com/cevr/ergo/runtime/rt.Sleep func Sleep(s LiveScheduler, d duration)
@@ -437,7 +437,7 @@ func Get[K comparable, H Hashing[K], V](m hashTable[K, H, V], k K) Option[V] {
 	if m.by.NormalForm() {
 		return match m.norm.Get(m.by.NormalKey(k)) {
 		case Some{Value}:
-			Some[V]{Value: Value.val}
+			Some[V]{Value.val}
 		case None:
 			None
 		}
@@ -451,7 +451,7 @@ func Get[K comparable, H Hashing[K], V](m hashTable[K, H, V], k K) Option[V] {
 	}
 	match m.slots[j] {
 	case Some{Value}:
-		Some[V]{Value: Value.val}
+		Some[V]{Value.val}
 	case None:
 		None
 	}
@@ -480,7 +480,7 @@ func Put[K comparable, H Hashing[K], V](m hashTable[K, H, V], k K, v V) hashTabl
 	case None:
 		k
 	}
-	t.slots[j] = Some[keyEntry[K, V]]{Value: keyEntry[K, V]{key: first, val: v}}
+	t.slots[j] = Some[keyEntry[K, V]]{keyEntry[K, V]{key: first, val: v}}
 	if !found {
 		t.count = t.count + 1
 	}

@@ -37,15 +37,15 @@ let RefusedText = "Sorry, the list could not take the subscription. Please try a
 func Screen(f mut ui.Frame[subscribe.Signal], s subscribe.Form) {
 	let sending = s.Stage == subscribe.Sending
 	ui.OnKey(f, func(k ui.KeyPress) option.Option[subscribe.Signal] {
-		if k.Name == "Enter" { option.Some{Value: subscribe.Submitted} } else { option.None }
+		if k.Name == "Enter" { option.Some{subscribe.Submitted} } else { option.None }
 	})
 	ui.Column(f, ui.Plain()) {
-		ui.Semantic(f, named(ui.Heading, Title, option.Some{Value: 1}), option.None, ui.Plain()) {
+		ui.Semantic(f, named(ui.Heading, Title, option.Some{1}), option.None, ui.Plain()) {
 			ui.Text(f, Title)
 		}
-		field(f, NameLabel, s.Name.Text, NameSaid(s.Name.Verdict), func(t string) subscribe.Signal { subscribe.NameEdited{Text: t} })
-		field(f, EmailLabel, s.Email.Text, EmailSaid(s.Email.Verdict), func(t string) subscribe.Signal { subscribe.EmailEdited{Text: t} })
-		field(f, NoteLabel, s.Note, "", func(t string) subscribe.Signal { subscribe.NoteEdited{Text: t} })
+		field(f, NameLabel, s.Name.Text, NameSaid(s.Name.Verdict), func(t string) subscribe.Signal { subscribe.NameEdited{t} })
+		field(f, EmailLabel, s.Email.Text, EmailSaid(s.Email.Verdict), func(t string) subscribe.Signal { subscribe.EmailEdited{t} })
+		field(f, NoteLabel, s.Note, "", func(t string) subscribe.Signal { subscribe.NoteEdited{t} })
 		let label = if sending { SendingLabel } else { SubmitLabel }
 		ui.Fieldset(f, sending || !subscribe.Ready(s), "") {
 			ui.Pressable(f, label, subscribe.Submitted) {

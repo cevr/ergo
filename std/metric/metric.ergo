@@ -482,6 +482,6 @@ law TeeSinkDeliversToBoth(n int64) {
 		c.AddInt(d, []Label{LabelOf("env", "prod")})
 	}
 	always r1.Collect() == r2.Collect()
-	always r1.CounterTotal(c, []Label{LabelOf("env", "prod")}) == option.Some[CounterData]{Value: CounterData{IntTotal: d, FloatTotal: 0.0, HasFloat: false}}
+	always r1.CounterTotal(c, []Label{LabelOf("env", "prod")}) == option.Some[CounterData]{CounterData{IntTotal: d, FloatTotal: 0.0, HasFloat: false}}
 	true
 }

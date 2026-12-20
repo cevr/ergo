@@ -186,20 +186,20 @@ type Step = Every{Period duration} | Do{Act ui.Act}
 func amount(word string, what string) float64 fails Bad {
 	strconv.ParseFloat(word) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return Bad{Why: "\(what) is a number, not \(word)"}
+		return Bad{"\(what) is a number, not \(word)"}
 	}
 }
 
 func count(word string) int fails Bad {
 	if !strings.HasPrefix(word, "x") {
-		return Bad{Why: "a repeat is xK"}
+		return Bad{"a repeat is xK"}
 	}
 	let k = strconv.Atoi(strings.TrimPrefix(word, "x")) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return Bad{Why: "a repeat is xK"}
+		return Bad{"a repeat is xK"}
 	}
 	if k < 1 || k > 10000 {
-		return Bad{Why: "a repeat is 1 to 10000"}
+		return Bad{"a repeat is 1 to 10000"}
 	}
 	k
 }
@@ -211,9 +211,9 @@ func ms(v float64) duration { duration(int64(math.Round(v * 1000000.0))) }
 // the clock moved by K of them.
 func frames(period float64, k int) []Step fails Bad {
 	if period < 1.0 || period > 10000.0 {
-		return Bad{Why: "a frame is 1 to 10000 ms"}
+		return Bad{"a frame is 1 to 10000 ms"}
 	}
-	[]Step{Every{Period: ms(period)}, Do{Act: ui.AdvanceBy{By: ms(period * float64(k))}}}
+	[]Step{Every{ms(period)}, Do{ui.AdvanceBy{ms(period * float64(k))}}}
 }
 
 // pointer is a pointer event of phase at (x, y), over no zone.
@@ -223,7 +223,7 @@ func pointer(phase ui.Phase, x float64, y float64) ui.PointerEvent {
 
 // pressAt presses the Area label at (x, y) and lets go there.
 func pressAt(label string, x float64, y float64) []Step {
-	[]Step{Do{Act: ui.PointOn{Label: label, Pointer: pointer(ui.Down, x, y)}}, Do{Act: ui.PointOn{Label: label, Pointer: pointer(ui.Up, x, y)}}}
+	[]Step{Do{ui.PointOn{Label: label, Pointer: pointer(ui.Down, x, y)}}, Do{ui.PointOn{Label: label, Pointer: pointer(ui.Up, x, y)}}}
 }
 
 // along is where on a slider's track of range lo to hi it reads v.
@@ -241,36 +241,36 @@ func actsOf(line string) []Step fails Bad {
 		if want(3) {
 			return try frames(try amount(words[1], "a frame"), try count(words[2]))
 		}
-		Bad{Why: "frame MS [xK]"}
+		Bad{"frame MS [xK]"}
 	case "press", "move":
 		if !want(3) {
-			return Bad{Why: "\(words[0]) X Y"}
+			return Bad{"\(words[0]) X Y"}
 		}
 		let x = try amount(words[1], "X")
 		let y = try amount(words[2], "Y")
 		if words[0] == "press" {
 			return pressAt("Canvas", x, y)
 		}
-		[]Step{Do{Act: ui.PointOn{Label: "Canvas", Pointer: pointer(ui.Moved, x, y)}}}
+		[]Step{Do{ui.PointOn{Label: "Canvas", Pointer: pointer(ui.Moved, x, y)}}}
 	case "click":
 		if !want(2) {
-			return Bad{Why: "click NAME"}
+			return Bad{"click NAME"}
 		}
-		[]Step{Do{Act: ui.ClickOn{At: ui.WithRole{Role: ui.Button, Name: words[1]}}}}
+		[]Step{Do{ui.ClickOn{ui.WithRole{Role: ui.Button, Name: words[1]}}}}
 	case "strength":
 		if !want(2) {
-			return Bad{Why: "strength V"}
+			return Bad{"strength V"}
 		}
 		pressAt("Turbulence", along(try amount(words[1], "a strength"), flow.StrengthMin, flow.StrengthMax), 4.0)
 	case "scale":
 		if !want(2) {
-			return Bad{Why: "scale V"}
+			return Bad{"scale V"}
 		}
 		pressAt("Noise scale", along(try amount(words[1], "a scale"), flow.ScaleMin, flow.ScaleMax), 4.0)
 	case "seed":
-		Bad{Why: "seed is the first line only"}
+		Bad{"seed is the first line only"}
 	case _:
-		Bad{Why: "unknown word \(words[0])"}
+		Bad{"unknown word \(words[0])"}
 	}
 }
 

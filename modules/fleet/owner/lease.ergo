@@ -92,11 +92,11 @@ func Renew(h Holder) Holder fails LeaseExpired | objstore.Unavailable needs Owne
 func RenewLease(name Name, inc int, c Config, cur Leased) Leased fails LeaseExpired | objstore.Unavailable needs Ownership | time.Clock {
 	let now = nowMs()
 	if now >= cur.Lease.Until {
-		return LeaseExpired{Name: name}
+		return LeaseExpired{name}
 	}
 	match try Ownership.PutLease(name, Lease{Inc: inc, Until: now + ms(c.TTL)}, cur) {
 	case NoLease:
-		LeaseExpired{Name: name}
+		LeaseExpired{name}
 	case Leased as l:
 		l
 	}

@@ -280,7 +280,7 @@ func Setting(m Machine, path string) Option[string] {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return None
 	}
-	Some[string]{Value: strings.TrimSpace(text)}
+	Some[string]{strings.TrimSpace(text)}
 }
 
 func Env(m Machine, key string) Option[string] { m.process.Getenv(key) }

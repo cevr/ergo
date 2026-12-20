@@ -64,50 +64,50 @@ func documentValue(doc Document) JsonValue {
 		issues = issues.Append(issueValue(issue))
 	}
 	JsonObject{Fields: []JsonField{
-		JsonField{Key: "schema", Value: JsonString{Value: schemaID}},
-		JsonField{Key: "repository", Value: JsonString{Value: doc.Repository}},
-		JsonField{Key: "map", Value: JsonInt{Value: doc.Map}},
+		JsonField{Key: "schema", Value: JsonString{schemaID}},
+		JsonField{Key: "repository", Value: JsonString{doc.Repository}},
+		JsonField{Key: "map", Value: JsonInt{doc.Map}},
 		JsonField{Key: "mapReferences", Value: intArrayValue(doc.MapReferences)},
-		JsonField{Key: "issues", Value: JsonArray{Items: issues}},
+		JsonField{Key: "issues", Value: JsonArray{issues}},
 	}, AlwaysSort: false}
 }
 
 func issueValue(issue Issue) JsonValue {
 	JsonObject{Fields: []JsonField{
-		JsonField{Key: "number", Value: JsonInt{Value: issue.Number}},
-		JsonField{Key: "title", Value: JsonString{Value: issue.Title}},
-		JsonField{Key: "state", Value: JsonString{Value: issue.State}},
+		JsonField{Key: "number", Value: JsonInt{issue.Number}},
+		JsonField{Key: "title", Value: JsonString{issue.Title}},
+		JsonField{Key: "state", Value: JsonString{issue.State}},
 		JsonField{Key: "stateReason", Value: optionStringValue(issue.StateReason)},
 		JsonField{Key: "labels", Value: stringArrayValue(issue.Labels)},
 		JsonField{Key: "assignees", Value: stringArrayValue(issue.Assignees)},
 		JsonField{Key: "parent", Value: optionIntValue(issue.Parent)},
 		JsonField{Key: "blockedBy", Value: intArrayValue(issue.BlockedBy)},
-		JsonField{Key: "url", Value: JsonString{Value: issue.URL}},
-		JsonField{Key: "updatedAt", Value: JsonString{Value: issue.UpdatedAt}},
-		JsonField{Key: "bodySha256", Value: JsonString{Value: issue.BodySHA256}},
+		JsonField{Key: "url", Value: JsonString{issue.URL}},
+		JsonField{Key: "updatedAt", Value: JsonString{issue.UpdatedAt}},
+		JsonField{Key: "bodySha256", Value: JsonString{issue.BodySHA256}},
 	}, AlwaysSort: false}
 }
 
 func stringArrayValue(values []string) JsonValue {
 	let mut items = []JsonValue{}
 	for value in values {
-		items = items.Append(JsonString{Value: value})
+		items = items.Append(JsonString{value})
 	}
-	JsonArray{Items: items}
+	JsonArray{items}
 }
 
 func intArrayValue(values []int) JsonValue {
 	let mut items = []JsonValue{}
 	for value in values {
-		items = items.Append(JsonInt{Value: value})
+		items = items.Append(JsonInt{value})
 	}
-	JsonArray{Items: items}
+	JsonArray{items}
 }
 
 func optionStringValue(value option.Option[string]) JsonValue {
 	match value {
-	case option.Some{Value: s}:
-		JsonString{Value: s}
+	case option.Some{s}:
+		JsonString{s}
 	case option.None:
 		JsonNull
 	}
@@ -115,8 +115,8 @@ func optionStringValue(value option.Option[string]) JsonValue {
 
 func optionIntValue(value option.Option[int]) JsonValue {
 	match value {
-	case option.Some{Value: n}:
-		JsonInt{Value: n}
+	case option.Some{n}:
+		JsonInt{n}
 	case option.None:
 		JsonNull
 	}
@@ -184,7 +184,7 @@ func SchemaErrors(val JsonValue) []string {
 			continue
 		}
 		let number = match asIntOpt(fieldValue(issueFields, "number")) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			n
 		case option.None:
 			problems = problems.Append("issues[" + strconv.Itoa(position) + "] numbers must be positive, unique and ascending")
@@ -298,17 +298,17 @@ func jsonValueFromJSON(value json.Value) JsonValue {
 	case json.Null:
 		JsonNull
 	case json.Boolean as b:
-		JsonBool{Value: b.Value}
+		JsonBool{b.Value}
 	case json.Num as n:
-		JsonNumber{Text: n.Wire()}
+		JsonNumber{n.Wire()}
 	case json.Str as s:
-		JsonString{Value: s.Value}
+		JsonString{s.Value}
 	case json.Array as a:
 		let mut items = []JsonValue{}
 		for item in a.Items {
 			items = items.Append(jsonValueFromJSON(item))
 		}
-		JsonArray{Items: items}
+		JsonArray{items}
 	case json.Object as o:
 		let mut fields = []JsonField{}
 		for member in o.Members {
@@ -352,7 +352,7 @@ func decodeDocumentValue(val JsonValue) Document {
 func decodeIssueValue(fields []JsonField) Issue {
 	let reason = match fieldValue(fields, "stateReason") {
 	case JsonString as s:
-		option.Some{Value: s.Value}
+		option.Some{s.Value}
 	case _:
 		option.None
 	}
@@ -395,7 +395,7 @@ func snapshotString(value JsonValue) string {
 func asIntOpt(value JsonValue) option.Option[int] {
 	match value {
 	case JsonInt as n:
-		option.Some{Value: n.Value}
+		option.Some{n.Value}
 	case JsonNumber as n:
 		if !isIntegerText(n.Text) {
 			return option.None
@@ -404,7 +404,7 @@ func asIntOpt(value JsonValue) option.Option[int] {
 		case _:
 			return option.None
 		}
-		option.Some{Value: parsed}
+		option.Some{parsed}
 	case _:
 		option.None
 	}
@@ -412,7 +412,7 @@ func asIntOpt(value JsonValue) option.Option[int] {
 
 func intOrZero(value option.Option[int]) int {
 	match value {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		n
 	case option.None:
 		0
@@ -467,7 +467,7 @@ func isSortedIntsValue(value JsonValue) bool {
 		let mut previous = 0
 		for index, item in a.Items {
 			let n = match asIntOpt(item) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				return false
@@ -691,9 +691,9 @@ func issueEquals(a Issue, b Issue) bool {
 		return false
 	}
 	match a.ForeignParent {
-	case option.Some{Value: fa}:
+	case option.Some{fa}:
 		match b.ForeignParent {
-		case option.Some{Value: fb}:
+		case option.Some{fb}:
 			if fa.Name != fb.Name || fa.Open != fb.Open {
 				return false
 			}
@@ -748,9 +748,9 @@ func equalStrings(a []string, b []string) bool {
 
 func equalOptStrings(a option.Option[string], b option.Option[string]) bool {
 	match a {
-	case option.Some{Value: x}:
+	case option.Some{x}:
 		match b {
-		case option.Some{Value: y}:
+		case option.Some{y}:
 			x == y
 		case option.None:
 			false
@@ -767,9 +767,9 @@ func equalOptStrings(a option.Option[string], b option.Option[string]) bool {
 
 func equalOptInts(a option.Option[int], b option.Option[int]) bool {
 	match a {
-	case option.Some{Value: x}:
+	case option.Some{x}:
 		match b {
-		case option.Some{Value: y}:
+		case option.Some{y}:
 			x == y
 		case option.None:
 			false
@@ -843,12 +843,12 @@ func drawDocument(r mut rand.SplitMix64) Document {
 		let _ = i
 		number = number + 1 + r.IntN(20)
 		let reason = if r.IntN(2) == 0 {
-			option.Some{Value: reasons[r.IntN(reasons.Len())]}
+			option.Some{reasons[r.IntN(reasons.Len())]}
 		} else {
 			option.None
 		}
 		let parent = if r.IntN(2) == 0 {
-			option.Some{Value: 1 + r.IntN(number)}
+			option.Some{1 + r.IntN(number)}
 		} else {
 			option.None
 		}
@@ -929,7 +929,7 @@ func withSnapshotIssue(doc JsonValue, index int, issue JsonValue) JsonValue {
 			replaced = replaced.Append(item)
 		}
 	}
-	replaceSnapshotField(doc, "issues", JsonArray{Items: replaced})
+	replaceSnapshotField(doc, "issues", JsonArray{replaced})
 }
 
 func issueAt(doc JsonValue, index int) JsonValue {
@@ -977,29 +977,29 @@ law WayfinderSnapshotSchemaLaw(seed uint64) {
 	let n1 = doc.Issues[1].Number
 	let prefix = "#" + strconv.Itoa(n0) + " "
 	let keysMessage = "snapshot keys must be exactly " + PyList(documentKeys)
-	if !containsMessage(SchemaErrors(appendSnapshotField(base, "extra", JsonInt{Value: 1})), keysMessage) {
+	if !containsMessage(SchemaErrors(appendSnapshotField(base, "extra", JsonInt{1})), keysMessage) {
 		return false
 	}
 	if !containsMessage(SchemaErrors(removeSnapshotField(base, "schema")), keysMessage) {
 		return false
 	}
 	let issue0 = issueAt(base, 0)
-	let unsortedLabels = JsonArray{Items: []JsonValue{JsonString{Value: "b"}, JsonString{Value: "a"}}}
+	let unsortedLabels = JsonArray{[]JsonValue{JsonString{"b"}, JsonString{"a"}}}
 	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 0, replaceSnapshotField(issue0, "labels", unsortedLabels))), prefix+"labels must be sorted unique strings") {
 		return false
 	}
-	let unsortedBlocked = JsonArray{Items: []JsonValue{JsonInt{Value: n1}, JsonInt{Value: 1}}}
+	let unsortedBlocked = JsonArray{[]JsonValue{JsonInt{n1}, JsonInt{1}}}
 	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 0, replaceSnapshotField(issue0, "blockedBy", unsortedBlocked))), prefix+"blockedBy must be sorted unique issue numbers") {
 		return false
 	}
 	let issue1 = issueAt(base, 1)
-	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 1, replaceSnapshotField(issue1, "number", JsonInt{Value: n0}))), "issues[1] numbers must be positive, unique and ascending") {
+	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 1, replaceSnapshotField(issue1, "number", JsonInt{n0}))), "issues[1] numbers must be positive, unique and ascending") {
 		return false
 	}
-	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 0, replaceSnapshotField(issue0, "updatedAt", JsonString{Value: "2024-01-02 03:04:05"}))), prefix+"updatedAt must be an ISO-8601 UTC timestamp") {
+	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 0, replaceSnapshotField(issue0, "updatedAt", JsonString{"2024-01-02 03:04:05"}))), prefix+"updatedAt must be an ISO-8601 UTC timestamp") {
 		return false
 	}
-	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 0, replaceSnapshotField(issue0, "bodySha256", JsonString{Value: "not-a-sha"}))), prefix+"bodySha256 must be a lowercase SHA-256 digest") {
+	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 0, replaceSnapshotField(issue0, "bodySha256", JsonString{"not-a-sha"}))), prefix+"bodySha256 must be a lowercase SHA-256 digest") {
 		return false
 	}
 	true

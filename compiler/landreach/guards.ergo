@@ -45,10 +45,10 @@ func ParseGuards(file string, text string) []Guard fails BadGuard {
 		}
 		let fields = strings.Split(line, "\t")
 		if fields.Len() != 2 || strings.TrimSpace(fields[0]) == "" || strings.TrimSpace(fields[1]) == "" {
-			return BadGuard{Message: "\(file):\(n): want GLOB\tCOMMAND"}
+			return BadGuard{"\(file):\(n): want GLOB\tCOMMAND"}
 		}
 		if strings.Contains(fields[1], "{1}") && !globCaptures(fields[0]) {
-			return BadGuard{Message: "\(file):\(n): command names {1} but \(strconv.Quote(fields[0])) captures nothing"}
+			return BadGuard{"\(file):\(n): command names {1} but \(strconv.Quote(fields[0])) captures nothing"}
 		}
 		out = out.Append(Guard{Glob: fields[0], Cmd: fields[1]})
 	}

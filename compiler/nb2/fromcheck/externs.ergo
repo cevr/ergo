@@ -212,13 +212,13 @@ func externCInteriorNulType(pb mut Pb) int {
 func externCForeignType(pb mut Pb, name string) option.Option[int] {
 	match name {
 	case "CString":
-		option.Some{Value: mir.TString}
+		option.Some{mir.TString}
 	case "Chars":
-		option.Some{Value: mir.Int(&pb.tab, 8, false)}
+		option.Some{mir.Int(&pb.tab, 8, false)}
 	case "Status":
-		option.Some{Value: externCStatusType(pb)}
+		option.Some{externCStatusType(pb)}
 	case "InteriorNul":
-		option.Some{Value: externCInteriorNulType(pb)}
+		option.Some{externCInteriorNulType(pb)}
 	case _:
 		option.None
 	}
@@ -290,10 +290,10 @@ func externCScalarClass(o int) mir.CArgClass {
 		return mir.CWord{Width: 8, Signed: false}
 	}
 	if o == 14 {
-		return mir.CFloat{Width: 4}
+		return mir.CFloat{4}
 	}
 	if o == 15 {
-		return mir.CFloat{Width: 8}
+		return mir.CFloat{8}
 	}
 	mir.CWord{Width: 0, Signed: false}
 }
@@ -1047,7 +1047,7 @@ func goValue(pb mut Pb, fb mut Fb, se syntax.SelectorExpr) option.Option[int] fa
 	let v = if target == "runtime.GOOS" { host.OS } else if target == "runtime.GOARCH" { host.Arch } else { return refuse("extern: the Go value \(target)") }
 	let d = newLocal(fb, mir.TString)
 	emit(fb, ins(mir.OStr, d, strIndex(pb, v), -1, -1))
-	option.Some{Value: d}
+	option.Some{d}
 }
 
 // goCall is a call of a function of a Go import (import go strings;
@@ -1078,7 +1078,7 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 		let rt = try cResult(pb, row)
 		let d = if rt == mir.TUnit { -1 } else { newLocal(fb, rt) }
 		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: cargs, S: row.Extern.Symbol})
-		return option.Some{Value: if d < 0 { unitLocal(fb) } else { d }}
+		return option.Some{if d < 0 { unitLocal(fb) } else { d }}
 	}
 	let (at, name) = try rowOf(pb, row)
 	let fi = try fnNamed(pb, at, name)
@@ -1099,7 +1099,7 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 	args = args.Concat(try externRowCapArgs(pb, fb, at, fi, false))
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, cfails, fb.backs.Len())
-	option.Some{Value: d}
+	option.Some{d}
 }
 
 // lenFunc is an extern of Go's len or cap (extern go len func Len(xs []T)

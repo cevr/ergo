@@ -39,11 +39,11 @@ type HeadTooLarge { Limit int }
 func readRequestHead(read func() string, limit int) Head fails HeadTooLarge | Malformed {
 	let lines = try readHeadLines(read, limit)
 	if lines.Len() == 0 {
-		return Malformed{Reason: "an empty request head"}
+		return Malformed{"an empty request head"}
 	}
 	let parts = strings.Split(lines[0], " ")
 	if parts.Len() != 3 || !validToken(parts[0]) || parts[1] == "" || !isHTTP1Version(parts[2]) {
-		return Malformed{Reason: "a request head whose start line is not a method, a target and a version: " + lines[0]}
+		return Malformed{"a request head whose start line is not a method, a target and a version: " + lines[0]}
 	}
 	Head{Method: parts[0], Target: parts[1], Status: 0, Fields: try parseHeadFields(lines)}
 }
@@ -56,15 +56,15 @@ func readRequestHead(read func() string, limit int) Head fails HeadTooLarge | Ma
 func readResponseHead(read func() string, limit int) Head fails HeadTooLarge | Malformed {
 	let lines = try readHeadLines(read, limit)
 	if lines.Len() == 0 {
-		return Malformed{Reason: "an empty response head"}
+		return Malformed{"an empty response head"}
 	}
 	let parts = strings.SplitN(lines[0], " ", 3)
 	if parts.Len() < 2 || !isHTTP1Version(parts[0]) || !validStatus(parts[1]) {
-		return Malformed{Reason: "a response head whose start line is not a version and a status: " + lines[0]}
+		return Malformed{"a response head whose start line is not a version and a status: " + lines[0]}
 	}
 	let status = strconv.Atoi(parts[1]) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return Malformed{Reason: "a response head whose status is not a number: " + lines[0]}
+		return Malformed{"a response head whose status is not a number: " + lines[0]}
 	}
 	Head{Method: "", Target: "", Status: status, Fields: try parseHeadFields(lines)}
 }
@@ -99,11 +99,11 @@ func readHeadLines(read func() string, limit int) []string fails HeadTooLarge | 
 	for {
 		let raw = read()
 		if raw == "" {
-			return Malformed{Reason: "the input ended inside a head, before its blank line"}
+			return Malformed{"the input ended inside a head, before its blank line"}
 		}
 		total = total + raw.Len()
 		if total > limit {
-			return HeadTooLarge{Limit: limit}
+			return HeadTooLarge{limit}
 		}
 		let line = trimLineEnding(raw)
 		if line == "" {
@@ -123,11 +123,11 @@ func parseHeadFields(lines []string) []Field fails Malformed {
 		let line = lines[i]
 		let colon = strings.IndexByte(line, byte(':'))
 		if colon <= 0 {
-			return Malformed{Reason: "a head field with no name before its colon: " + line}
+			return Malformed{"a head field with no name before its colon: " + line}
 		}
 		let rawName = line[0:colon]
 		if !validToken(rawName) {
-			return Malformed{Reason: "a head field whose name is not a token: " + line}
+			return Malformed{"a head field whose name is not a token: " + line}
 		}
 		let value = trimFieldValue(line[colon+1:])
 		fields = fields.Append(Field{Name: canonicalHeadName(rawName), Value: value})

@@ -14,12 +14,12 @@ import github.com/cevr/ergo/modules/render/raster
 type Client { conn rpc.Conn } implements api.Api
 
 // NewClient is the api.Api that conn serves.
-func NewClient(conn rpc.Conn) Client { Client{conn: conn} }
+func NewClient(conn rpc.Conn) Client { Client{conn} }
 
 // FrameChecked calls api.Api's Frame on the server; the wire's failures are
 // typed failures.
 func FrameChecked(client Client, draw api.Draw) api.Picture fails raster.InvalidSize | rpc.Unrepresentable | rpc.Transport {
-	let p = apiapi.FrameRequest{Draw: draw}
+	let p = apiapi.FrameRequest{draw}
 	try exactFrameRequest(p)
 	let text = try rpc.Call(client.conn, "Frame", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
@@ -29,7 +29,7 @@ func FrameChecked(client Client, draw api.Draw) api.Picture fails raster.Invalid
 			try exactRasterInvalidSize(e)
 			return e
 		case _:
-			return rpc.Transport{Reason: "Frame failed with a failure the contract does not name: \(f.Text)"}
+			return rpc.Transport{"Frame failed with a failure the contract does not name: \(f.Text)"}
 		}
 	}
 	let v = try rpc.Decode[api.Picture]("value", text)
@@ -51,7 +51,7 @@ func Frame(client Client, draw api.Draw) api.Picture fails raster.InvalidSize {
 // HitTestChecked calls api.Api's HitTest on the server; the wire's failures are
 // typed failures.
 func HitTestChecked(client Client, pixel api.Pixel) option.Option[query.Hit] fails raster.InvalidSize | rpc.Unrepresentable | rpc.Transport {
-	let p = apiapi.HitTestRequest{Pixel: pixel}
+	let p = apiapi.HitTestRequest{pixel}
 	try exactHitTestRequest(p)
 	let text = try rpc.Call(client.conn, "HitTest", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
@@ -61,7 +61,7 @@ func HitTestChecked(client Client, pixel api.Pixel) option.Option[query.Hit] fai
 			try exactRasterInvalidSize(e)
 			return e
 		case _:
-			return rpc.Transport{Reason: "HitTest failed with a failure the contract does not name: \(f.Text)"}
+			return rpc.Transport{"HitTest failed with a failure the contract does not name: \(f.Text)"}
 		}
 	}
 	let v = try rpc.Decode[option.Option[query.Hit]]("value", text)
@@ -83,7 +83,7 @@ func HitTest(client Client, pixel api.Pixel) option.Option[query.Hit] fails rast
 // TreeChecked calls api.Api's Tree on the server; the wire's failures are
 // typed failures.
 func TreeChecked(client Client, draw api.Draw) []api.Shown fails raster.InvalidSize | rpc.Unrepresentable | rpc.Transport {
-	let p = apiapi.TreeRequest{Draw: draw}
+	let p = apiapi.TreeRequest{draw}
 	try exactTreeRequest(p)
 	let text = try rpc.Call(client.conn, "Tree", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
@@ -93,7 +93,7 @@ func TreeChecked(client Client, draw api.Draw) []api.Shown fails raster.InvalidS
 			try exactRasterInvalidSize(e)
 			return e
 		case _:
-			return rpc.Transport{Reason: "Tree failed with a failure the contract does not name: \(f.Text)"}
+			return rpc.Transport{"Tree failed with a failure the contract does not name: \(f.Text)"}
 		}
 	}
 	let v = try rpc.Decode[[]api.Shown]("value", text)

@@ -40,15 +40,15 @@ func failed(line string) Outcome { Outcome{Out: "", Err: "tomlparse: " + line, S
 func Load(path string) toml.Value fails Failed needs Documents {
 	let src = Documents.Read(path) catch {
 	case Unreadable as u:
-		return Failed{Line: u.Path + ": " + u.Reason}
+		return Failed{u.Path + ": " + u.Reason}
 	}
 	toml.Parse(src) catch {
 	case text.Malformed as m:
-		return Failed{Line: path + ":\(m.Line):\(m.Col): " + m.Reason}
+		return Failed{path + ":\(m.Line):\(m.Col): " + m.Reason}
 	case toml.Duplicate as d:
-		return Failed{Line: path + ":\(d.Line):\(d.Col): key " + d.Key + " is defined twice"}
+		return Failed{path + ":\(d.Line):\(d.Col): key " + d.Key + " is defined twice"}
 	case toml.Clash as c:
-		return Failed{Line: path + ":\(c.Line):\(c.Col): key " + c.Key + " " + c.Why}
+		return Failed{path + ":\(c.Line):\(c.Col): key " + c.Key + " " + c.Why}
 	}
 }
 

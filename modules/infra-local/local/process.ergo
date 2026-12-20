@@ -90,7 +90,7 @@ func Read(pr Programs, id string) option.Option[Process] fails infra.Failed {
 		if !pr.spawner.Alive(r.Value.Detached) {
 			return option.None
 		}
-		option.Some[Process]{Value: Process{URL: urlOf(r.Value.Port), Pidfile: entryPath(pr.ledger, "process", id)}}
+		option.Some[Process]{Process{URL: urlOf(r.Value.Port), Pidfile: entryPath(pr.ledger, "process", id)}}
 	}
 }
 
@@ -132,7 +132,7 @@ func find(pr Programs, id string) option.Option[Running] fails infra.Failed {
 		case strconv.Malformed, strconv.OutOfRange:
 			return infra.Failed{ID: id, Reason: "the ledger's port for \(id) is not a number"}
 		}
-		option.Some[Running]{Value: Running{Detached: exec.Detached{Pid: pid, Start: start, Name: f[2]}, Key: f[3], Port: port}}
+		option.Some[Running]{Running{Detached: exec.Detached{Pid: pid, Start: start, Name: f[2]}, Key: f[3], Port: port}}
 	}
 }
 
@@ -216,7 +216,7 @@ law ChangedProgramRestarts(args string, port int) {
 	}
 	let now = try pr.Apply("api", server(args, port+1))
 	let read = try pr.Read("api")
-	!spawner.Alive(old.Detached) && read == option.Some[Process]{Value: now}
+	!spawner.Alive(old.Detached) && read == option.Some[Process]{now}
 }
 
 // UnansweredLeavesNothing: a program that does not answer its health check
@@ -241,6 +241,6 @@ func ProcessRowsOn(files fs.Files, writes fs.Writes, root string) Rows[ProcessPr
 		case _:
 			return option.None
 		}
-		option.Some[ProcessProps]{Value: p}
+		option.Some[ProcessProps]{p}
 	})
 }

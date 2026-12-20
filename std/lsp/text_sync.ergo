@@ -100,7 +100,7 @@ func ApplyChanges(text string, encoding PositionEncoding, changes []ContentChang
 func jsonField(obj json.Object, key string) option.Option[json.Value] {
 	for m in obj.Members {
 		if m.Key == key {
-			return option.Some{Value: m.Value}
+			return option.Some{m.Value}
 		}
 	}
 	option.None
@@ -111,14 +111,14 @@ func jsonObject(v json.Value, ctx string) json.Object fails MalformedParams {
 	case json.Object as o:
 		o
 	case _:
-		return MalformedParams{Detail: ctx + " must be a JSON object"}
+		return MalformedParams{ctx + " must be a JSON object"}
 	}
 }
 
 func jsonStringField(obj json.Object, key string, ctx string) string fails MalformedParams {
 	let raw = match jsonField(obj, key) {
 	case option.None:
-		return MalformedParams{Detail: ctx + " missing field " + key}
+		return MalformedParams{ctx + " missing field " + key}
 	case option.Some as v:
 		v.Value
 	}
@@ -126,7 +126,7 @@ func jsonStringField(obj json.Object, key string, ctx string) string fails Malfo
 	case json.Str as s:
 		s.Value
 	case _:
-		return MalformedParams{Detail: ctx + "." + key + " must be a string"}
+		return MalformedParams{ctx + "." + key + " must be a string"}
 	}
 }
 
@@ -136,17 +136,17 @@ func jsonIntValue(v json.Value, ctx string) int fails MalformedParams {
 		let raw = n.Wire()
 		strconv.Atoi(raw) catch {
 		case _:
-			return MalformedParams{Detail: ctx + " must be an integer"}
+			return MalformedParams{ctx + " must be an integer"}
 		}
 	case _:
-		return MalformedParams{Detail: ctx + " must be an integer"}
+		return MalformedParams{ctx + " must be an integer"}
 	}
 }
 
 func jsonIntField(obj json.Object, key string, ctx string) int fails MalformedParams {
 	let raw = match jsonField(obj, key) {
 	case option.None:
-		return MalformedParams{Detail: ctx + " missing field " + key}
+		return MalformedParams{ctx + " missing field " + key}
 	case option.Some as v:
 		v.Value
 	}
@@ -164,13 +164,13 @@ func jsonRange(v json.Value, ctx string) Range fails MalformedParams {
 	let obj = try jsonObject(v, ctx)
 	let startRaw = match jsonField(obj, "start") {
 	case option.None:
-		return MalformedParams{Detail: ctx + " missing field start"}
+		return MalformedParams{ctx + " missing field start"}
 	case option.Some as s:
 		s.Value
 	}
 	let endRaw = match jsonField(obj, "end") {
 	case option.None:
-		return MalformedParams{Detail: ctx + " missing field end"}
+		return MalformedParams{ctx + " missing field end"}
 	case option.Some as e:
 		e.Value
 	}
@@ -184,7 +184,7 @@ func DecodeDidOpenParams(v json.Value) DidOpenParams fails MalformedParams {
 	let root = try jsonObject(v, "didOpen.params")
 	let tdVal = match jsonField(root, "textDocument") {
 	case option.None:
-		return MalformedParams{Detail: "didOpen.params missing textDocument"}
+		return MalformedParams{"didOpen.params missing textDocument"}
 	case option.Some as s:
 		s.Value
 	}
@@ -198,12 +198,12 @@ func DecodeDidOpenParams(v json.Value) DidOpenParams fails MalformedParams {
 		case json.Str as s:
 			s.Value
 		case _:
-			return MalformedParams{Detail: "textDocument.languageId must be a string"}
+			return MalformedParams{"textDocument.languageId must be a string"}
 		}
 	}
 	let version = try jsonIntField(td, "version", "textDocument")
 	let text = try jsonStringField(td, "text", "textDocument")
-	DidOpenParams{TextDocument: TextDocumentItem{URI: uri, LanguageID: lang, Version: version, Text: text}}
+	DidOpenParams{TextDocumentItem{URI: uri, LanguageID: lang, Version: version, Text: text}}
 }
 
 // DecodeDidChangeParams decodes LSP textDocument/didChange notification params from v.
@@ -211,7 +211,7 @@ func DecodeDidChangeParams(v json.Value) DidChangeParams fails MalformedParams {
 	let root = try jsonObject(v, "didChange.params")
 	let tdVal = match jsonField(root, "textDocument") {
 	case option.None:
-		return MalformedParams{Detail: "didChange.params missing textDocument"}
+		return MalformedParams{"didChange.params missing textDocument"}
 	case option.Some as s:
 		s.Value
 	}
@@ -220,7 +220,7 @@ func DecodeDidChangeParams(v json.Value) DidChangeParams fails MalformedParams {
 	let version = try jsonIntField(td, "version", "textDocument")
 	let changesVal = match jsonField(root, "contentChanges") {
 	case option.None:
-		return MalformedParams{Detail: "didChange.params missing contentChanges"}
+		return MalformedParams{"didChange.params missing contentChanges"}
 	case option.Some as s:
 		s.Value
 	}
@@ -228,7 +228,7 @@ func DecodeDidChangeParams(v json.Value) DidChangeParams fails MalformedParams {
 	case json.Array as arr:
 		arr.Items
 	case _:
-		return MalformedParams{Detail: "didChange.params.contentChanges must be an array"}
+		return MalformedParams{"didChange.params.contentChanges must be an array"}
 	}
 	let mut changes = []ContentChange{}
 	for item in items {
@@ -241,7 +241,7 @@ func DecodeDidChangeParams(v json.Value) DidChangeParams fails MalformedParams {
 			case json.Null:
 				option.None
 			case _:
-				option.Some{Value: try jsonRange(r.Value, "contentChange.range")}
+				option.Some{try jsonRange(r.Value, "contentChange.range")}
 			}
 		}
 		let rngLen = match jsonField(chObj, "rangeLength") {
@@ -252,7 +252,7 @@ func DecodeDidChangeParams(v json.Value) DidChangeParams fails MalformedParams {
 			case json.Null:
 				option.None
 			case _:
-				option.Some{Value: try jsonIntValue(rl.Value, "contentChange.rangeLength")}
+				option.Some{try jsonIntValue(rl.Value, "contentChange.rangeLength")}
 			}
 		}
 		let text = try jsonStringField(chObj, "text", "contentChange")
@@ -269,13 +269,13 @@ func DecodeDidCloseParams(v json.Value) DidCloseParams fails MalformedParams {
 	let root = try jsonObject(v, "didClose.params")
 	let tdVal = match jsonField(root, "textDocument") {
 	case option.None:
-		return MalformedParams{Detail: "didClose.params missing textDocument"}
+		return MalformedParams{"didClose.params missing textDocument"}
 	case option.Some as s:
 		s.Value
 	}
 	let td = try jsonObject(tdVal, "didClose.params.textDocument")
 	let uri = try jsonStringField(td, "uri", "textDocument")
-	DidCloseParams{TextDocument: TextDocumentIdentifier{URI: uri}}
+	DidCloseParams{TextDocumentIdentifier{uri}}
 }
 
 type overlayState { revision int, encoding PositionEncoding, docs Map[string, Document] }
@@ -291,7 +291,7 @@ func NewOverlay() Overlay {
 // NewOverlayWithEncoding creates an empty Overlay configured with encoding.
 func NewOverlayWithEncoding(encoding PositionEncoding) Overlay {
 	Overlay{
-		state: sync.NewRef(overlayState{
+		sync.NewRef(overlayState{
 			revision: 0,
 			encoding: encoding,
 			docs:     Map[string, Document]{},
@@ -321,7 +321,7 @@ func DidOpen(o Overlay, doc TextDocumentItem) fails DocumentAlreadyOpen {
 	let res = sync.Modify[overlayState, option.Option[DocumentAlreadyOpen]](o.state, func(st overlayState) (option.Option[DocumentAlreadyOpen], overlayState) {
 		match st.docs.Get(doc.URI) {
 		case option.Some:
-			(option.Some{Value: DocumentAlreadyOpen{URI: doc.URI}}, st)
+			(option.Some{DocumentAlreadyOpen{doc.URI}}, st)
 		case option.None:
 			let nextRev = st.revision + 1
 			let nextDocs = st.docs.Put(doc.URI, Document{
@@ -356,7 +356,7 @@ func DidChange(o Overlay, doc VersionedTextDocumentIdentifier, changes []Content
 	let res = sync.Modify[overlayState, changeOutcome](o.state, func(st overlayState) (changeOutcome, overlayState) {
 		let cur = match st.docs.Get(doc.URI) {
 		case option.None:
-			return (changeNotOpen{uri: doc.URI}, st)
+			return (changeNotOpen{doc.URI}, st)
 		case option.Some as found:
 			found.Value
 		}
@@ -365,7 +365,7 @@ func DidChange(o Overlay, doc VersionedTextDocumentIdentifier, changes []Content
 		}
 		let nextText = ApplyChanges(cur.Text, st.encoding, changes) catch {
 		case InvalidRange as r:
-			return (changeBadRange{err: r}, st)
+			return (changeBadRange{r}, st)
 		}
 		let nextRev = st.revision + 1
 		let updated = Document{
@@ -381,7 +381,7 @@ func DidChange(o Overlay, doc VersionedTextDocumentIdentifier, changes []Content
 	match res {
 	case changeOK:
 	case changeNotOpen as e:
-		return DocumentNotOpen{URI: e.uri}
+		return DocumentNotOpen{e.uri}
 	case changeStale as e:
 		return StaleVersion{URI: e.uri, Current: e.cur, Received: e.rec}
 	case changeBadRange as e:
@@ -394,7 +394,7 @@ func DidClose(o Overlay, uri string) fails DocumentNotOpen {
 	let res = sync.Modify[overlayState, option.Option[DocumentNotOpen]](o.state, func(st overlayState) (option.Option[DocumentNotOpen], overlayState) {
 		match st.docs.Get(uri) {
 		case option.None:
-			(option.Some{Value: DocumentNotOpen{URI: uri}}, st)
+			(option.Some{DocumentNotOpen{uri}}, st)
 		case option.Some:
 			let nextRev = st.revision + 1
 			let nextDocs = st.docs.Delete(uri)
@@ -419,7 +419,7 @@ func Text(o Overlay, uri string) option.Option[string] {
 	case option.None:
 		option.None
 	case option.Some as doc:
-		option.Some{Value: doc.Value.Text}
+		option.Some{doc.Value.Text}
 	}
 }
 
@@ -478,7 +478,7 @@ law EditsGiveTheModelText(insert string, replace string, useUTF8 bool) {
 		return false
 	}
 	let c1 = ContentChange{
-		Range: option.Some{Value: Range{
+		Range: option.Some{Range{
 			Start: Position{Line: 0, Character: 4},
 			End:   Position{Line: 0, Character: 5},
 		}},
@@ -486,7 +486,7 @@ law EditsGiveTheModelText(insert string, replace string, useUTF8 bool) {
 		Text:        seg + "é",
 	}
 	let c2 = ContentChange{
-		Range: option.Some{Value: Range{
+		Range: option.Some{Range{
 			Start: Position{Line: 1, Character: 1},
 			End:   Position{Line: 1, Character: 3},
 		}},
@@ -507,7 +507,7 @@ law EditsGiveTheModelText(insert string, replace string, useUTF8 bool) {
 		}
 	case EncodingUTF8:
 		let c1utf8 = ContentChange{
-			Range: option.Some{Value: Range{
+			Range: option.Some{Range{
 				Start: Position{Line: 0, Character: 6},
 				End:   Position{Line: 0, Character: 7},
 			}},
@@ -529,7 +529,7 @@ law EditsGiveTheModelText(insert string, replace string, useUTF8 bool) {
 		return false
 	}
 	let splitEdit = ContentChange{
-		Range: option.Some{Value: Range{
+		Range: option.Some{Range{
 			Start: Position{Line: 0, Character: 1},
 			End:   Position{Line: 0, Character: 1},
 		}},
@@ -537,7 +537,7 @@ law EditsGiveTheModelText(insert string, replace string, useUTF8 bool) {
 		Text:        "\nSPLIT\r\n",
 	}
 	let afterSplitEdit = ContentChange{
-		Range: option.Some{Value: Range{
+		Range: option.Some{Range{
 			Start: Position{Line: 1, Character: 0},
 			End:   Position{Line: 1, Character: 5},
 		}},
@@ -604,12 +604,12 @@ law RejectsStaleVersionsAndInvalidEdits(text string) {
 		olderVersionRejected = false
 	}
 	let goodEdit = ContentChange{
-		Range:       option.Some{Value: Range{Start: Position{Line: 0, Character: 0}, End: Position{Line: 0, Character: 1}}},
+		Range:       option.Some{Range{Start: Position{Line: 0, Character: 0}, End: Position{Line: 0, Character: 1}}},
 		RangeLength: option.None,
 		Text:        "X",
 	}
 	let badEdit = ContentChange{
-		Range:       option.Some{Value: Range{Start: Position{Line: 1, Character: 2}, End: Position{Line: 0, Character: 0}}},
+		Range:       option.Some{Range{Start: Position{Line: 1, Character: 2}, End: Position{Line: 0, Character: 0}}},
 		RangeLength: option.None,
 		Text:        "Y",
 	}

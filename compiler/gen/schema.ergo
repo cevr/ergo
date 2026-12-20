@@ -126,7 +126,7 @@ func schemaOfType(tp TypePool, ft FieldTable, tid uint32, seen []string, d mut s
 		let elem = try schemaOfType(tp, ft, tp.ElemType[tid], seen, d, scopeName, where, true)
 		return "{\"type\":\"object\",\"additionalProperties\":" + elem + "}"
 	}
-	GenError{Reason: scopeName + "." + where + ": " + where + " has the type " + tp.PrintText[tid] + ", which has no JSON schema here"}
+	GenError{scopeName + "." + where + ": " + where + " has the type " + tp.PrintText[tid] + ", which has no JSON schema here"}
 }
 
 func typesBasicSchema(ord uint8) string {
@@ -263,10 +263,10 @@ func schemaOfBody(tp TypePool, ft FieldTable, tid uint32, nextSeen []string, d m
 		for vi in vSt..vEn {
 			let vid = tp.VariantItems[vi]
 			if tp.TypeName[vid] == "" {
-				return GenError{Reason: scopeName + "." + where + ": a variant of " + name + " is not a record"}
+				return GenError{scopeName + "." + where + ": a variant of " + name + " is not a record"}
 			}
 			if tp.Kind[vid] != TypeStruct {
-				return GenError{Reason: scopeName + "." + where + ": the variant " + tp.PrintText[vid] + " of " + name + " is not a record"}
+				return GenError{scopeName + "." + where + ": the variant " + tp.PrintText[vid] + " of " + name + " is not a record"}
 			}
 			vs = vs.Append(schemaWithDescription(try schemaOfRecord(tp, ft, vid, tp.TypeName[vid], nextSeen, d, scopeName, where), tp.Doc[vid]))
 		}
@@ -284,7 +284,7 @@ func schemaOfBody(tp TypePool, ft FieldTable, tid uint32, nextSeen []string, d m
 			return try schemaOfType(tp, ft, bt, nextSeen, d, scopeName, where, false)
 		}
 	}
-	GenError{Reason: scopeName + "." + where + ": " + where + " has the type " + name + ", which has no JSON schema here"}
+	GenError{scopeName + "." + where + ": " + where + " has the type " + name + ", which has no JSON schema here"}
 }
 
 func schemaOfRecord(tp TypePool, ft FieldTable, tid uint32, tag string, seen []string, d mut schemaDefs, scopeName string, where string) string fails GenError {
@@ -373,7 +373,7 @@ func FailureSchema(tp TypePool, ft FieldTable, st SpecTable, sid uint32, ftid ui
 	if tp.Kind[ftid] == TypeUnion {
 		return schemaDocument(try schemaOfNamed(tp, ft, ftid, []string{}, &d, scopeName, where, true), d)
 	}
-	GenError{Reason: scopeName + "." + where + ": the failure " + name + " is not a record or a union of records"}
+	GenError{scopeName + "." + where + ": the failure " + name + " is not a record or a union of records"}
 }
 
 // SchemaDefsFieldDocAndFailureTagHold: a recursive type's "$defs" entry is
@@ -520,14 +520,14 @@ func skipWS(src string, pos0 int) int {
 
 func parseJsonStr(src string, pos0 int) (string, int) fails GenError {
 	if pos0 >= src.Len() || src[pos0] != '"' {
-		return GenError{Reason: "schema json: expected string"}
+		return GenError{"schema json: expected string"}
 	}
 	let mut i = pos0 + 1
 	for i < src.Len() {
 		let c = src[i]
 		if c == '\\' {
 			if i+1 >= src.Len() {
-				return GenError{Reason: "schema json: unterminated escape"}
+				return GenError{"schema json: unterminated escape"}
 			}
 			i = i + 2
 			continue
@@ -536,19 +536,19 @@ func parseJsonStr(src string, pos0 int) (string, int) fails GenError {
 			let raw = src[pos0 : i+1]
 			let val = strconv.Unquote(raw) catch {
 			case strconv.Malformed:
-				return GenError{Reason: "schema json: invalid string literal"}
+				return GenError{"schema json: invalid string literal"}
 			}
 			return (val, i + 1)
 		}
 		i = i + 1
 	}
-	GenError{Reason: "schema json: unterminated string"}
+	GenError{"schema json: unterminated string"}
 }
 
 func parseJsonValue(src string, pos0 int, p mut jsonPool) (uint32, int) fails GenError {
 	let pos = skipWS(src, pos0)
 	if pos >= src.Len() {
-		return GenError{Reason: "schema json: unexpected EOF"}
+		return GenError{"schema json: unexpected EOF"}
 	}
 	let c = src[pos]
 	if c == '{' {
@@ -564,7 +564,7 @@ func parseJsonValue(src string, pos0 int, p mut jsonPool) (uint32, int) fails Ge
 			let (k, afterK) = try parseJsonStr(src, at)
 			at = skipWS(src, afterK)
 			if at >= src.Len() || src[at] != ':' {
-				return GenError{Reason: "schema json: expected ':'"}
+				return GenError{"schema json: expected ':'"}
 			}
 			let (vID, afterV) = try parseJsonValue(src, at+1, p)
 			keys = keys.Append(k)
@@ -578,7 +578,7 @@ func parseJsonValue(src string, pos0 int, p mut jsonPool) (uint32, int) fails Ge
 				at = at + 1
 				break
 			}
-			return GenError{Reason: "schema json: expected ',' or '}'"}
+			return GenError{"schema json: expected ',' or '}'"}
 		}
 		let id = addJsonNode(p, jObj, "")
 		let mSt = uint32(p.MemberKeys.Len())
@@ -609,7 +609,7 @@ func parseJsonValue(src string, pos0 int, p mut jsonPool) (uint32, int) fails Ge
 				at = at + 1
 				break
 			}
-			return GenError{Reason: "schema json: expected ',' or ']'"}
+			return GenError{"schema json: expected ',' or ']'"}
 		}
 		let id = addJsonNode(p, jArr, "")
 		let aSt = uint32(p.ArrItems.Len())
@@ -650,7 +650,7 @@ func parseJsonValue(src string, pos0 int, p mut jsonPool) (uint32, int) fails Ge
 		let id = addJsonNode(p, jNum, src[pos:at])
 		return (id, at)
 	}
-	GenError{Reason: "schema json: unexpected token"}
+	GenError{"schema json: unexpected token"}
 }
 
 func objGet(p jsonPool, oid uint32, key string) option.Option[uint32] {
@@ -658,7 +658,7 @@ func objGet(p jsonPool, oid uint32, key string) option.Option[uint32] {
 	let ln = int(p.ItemLen[oid])
 	for i in st..(st + ln) {
 		if p.MemberKeys[i] == key {
-			return option.Some[uint32]{Value: p.MemberVals[i]}
+			return option.Some[uint32]{p.MemberVals[i]}
 		}
 	}
 	option.None
@@ -666,7 +666,7 @@ func objGet(p jsonPool, oid uint32, key string) option.Option[uint32] {
 
 func nodeToSchemaExpr(p jsonPool, nid uint32) string fails GenError {
 	if p.Kind[nid] != jObj {
-		return GenError{Reason: "schema must be a JSON object"}
+		return GenError{"schema must be a JSON object"}
 	}
 	let nKeys = int(p.ItemLen[nid])
 	if nKeys == 0 {
@@ -674,17 +674,17 @@ func nodeToSchemaExpr(p jsonPool, nid uint32) string fails GenError {
 	}
 	if nKeys == 1 {
 		match objGet(p, nid, "const") {
-		case option.Some{Value: cid}:
+		case option.Some{cid}:
 			if p.Kind[cid] != jStr {
-				return GenError{Reason: "const must be a string"}
+				return GenError{"const must be a string"}
 			}
 			return "jsonschema.ConstString(" + Lit(p.Text[cid]) + ")"
 		case option.None:
 		}
 		match objGet(p, nid, "anyOf") {
-		case option.Some{Value: aid}:
+		case option.Some{aid}:
 			if p.Kind[aid] != jArr || p.ItemLen[aid] == uint32(0) {
-				return GenError{Reason: "anyOf must be a non-empty array"}
+				return GenError{"anyOf must be a non-empty array"}
 			}
 			let st = int(p.ItemStart[aid])
 			let ln = int(p.ItemLen[aid])
@@ -698,13 +698,13 @@ func nodeToSchemaExpr(p jsonPool, nid uint32) string fails GenError {
 		}
 	}
 	let typID = match objGet(p, nid, "type") {
-	case option.Some{Value: tid}:
+	case option.Some{tid}:
 		tid
 	case option.None:
-		return GenError{Reason: "unsupported schema object keys"}
+		return GenError{"unsupported schema object keys"}
 	}
 	if p.Kind[typID] != jStr {
-		return GenError{Reason: "schema type must be a string"}
+		return GenError{"schema type must be a string"}
 	}
 	let typ = p.Text[typID]
 	if typ == "null" && nKeys == 1 {
@@ -724,16 +724,16 @@ func nodeToSchemaExpr(p jsonPool, nid uint32) string fails GenError {
 	}
 	if typ == "array" {
 		match objGet(p, nid, "items") {
-		case option.Some{Value: itemsID}:
+		case option.Some{itemsID}:
 			let elem = try nodeToSchemaExpr(p, itemsID)
 			if nKeys == 2 {
 				return "jsonschema.Array(" + elem + ")"
 			}
 			if nKeys == 4 {
 				match objGet(p, nid, "minItems") {
-				case option.Some{Value: minID}:
+				case option.Some{minID}:
 					match objGet(p, nid, "maxItems") {
-					case option.Some{Value: maxID}:
+					case option.Some{maxID}:
 						if p.Kind[minID] == jNum && p.Kind[maxID] == jNum {
 							let minN = strconv.Atoi(p.Text[minID]) catch {
 							case strconv.Malformed, strconv.OutOfRange:
@@ -755,10 +755,10 @@ func nodeToSchemaExpr(p jsonPool, nid uint32) string fails GenError {
 		case option.None:
 		}
 		match objGet(p, nid, "prefixItems") {
-		case option.Some{Value: prefID}:
+		case option.Some{prefID}:
 			if nKeys == 2 {
 				if p.Kind[prefID] != jArr {
-					return GenError{Reason: "prefixItems must be an array"}
+					return GenError{"prefixItems must be an array"}
 				}
 				let st = int(p.ItemStart[prefID])
 				let ln = int(p.ItemLen[prefID])
@@ -776,7 +776,7 @@ func nodeToSchemaExpr(p jsonPool, nid uint32) string fails GenError {
 			return "jsonschema.ObjectAny()"
 		}
 		match objGet(p, nid, "additionalProperties") {
-		case option.Some{Value: addID}:
+		case option.Some{addID}:
 			if nKeys == 2 {
 				let add = try nodeToSchemaExpr(p, addID)
 				return "jsonschema.Record(" + add + ")"
@@ -784,9 +784,9 @@ func nodeToSchemaExpr(p jsonPool, nid uint32) string fails GenError {
 		case option.None:
 		}
 		match objGet(p, nid, "properties") {
-		case option.Some{Value: propsID}:
+		case option.Some{propsID}:
 			if p.Kind[propsID] != jObj {
-				return GenError{Reason: "properties must be an object"}
+				return GenError{"properties must be an object"}
 			}
 			let pSt = int(p.ItemStart[propsID])
 			let pLn = int(p.ItemLen[propsID])
@@ -797,32 +797,32 @@ func nodeToSchemaExpr(p jsonPool, nid uint32) string fails GenError {
 			}
 			let mut req = []string{}
 			match objGet(p, nid, "required") {
-			case option.Some{Value: reqID}:
+			case option.Some{reqID}:
 				if nKeys != 3 {
-					return GenError{Reason: "unexpected extra keys in object schema"}
+					return GenError{"unexpected extra keys in object schema"}
 				}
 				if p.Kind[reqID] != jArr {
-					return GenError{Reason: "required must be an array"}
+					return GenError{"required must be an array"}
 				}
 				let rSt = int(p.ItemStart[reqID])
 				let rLn = int(p.ItemLen[reqID])
 				for i in rSt..(rSt + rLn) {
 					let rid = p.ArrItems[i]
 					if p.Kind[rid] != jStr {
-						return GenError{Reason: "required entry must be a string"}
+						return GenError{"required entry must be a string"}
 					}
 					req = req.Append(Lit(p.Text[rid]))
 				}
 			case option.None:
 				if nKeys != 2 {
-					return GenError{Reason: "unexpected extra keys in object schema"}
+					return GenError{"unexpected extra keys in object schema"}
 				}
 			}
 			return "jsonschema.Object([]jsonschema.Prop{" + strings.Join(props, ", ") + "}, []string{" + strings.Join(req, ", ") + "})"
 		case option.None:
 		}
 	}
-	GenError{Reason: "unsupported schema shape for type " + strconv.Quote(typ)}
+	GenError{"unsupported schema shape for type " + strconv.Quote(typ)}
 }
 
 // SchemaExpr converts a JSON Schema string into a typed jsonschema.Schema
@@ -832,7 +832,7 @@ func SchemaExpr(text string) string fails GenError {
 	let (root, after) = try parseJsonValue(text, 0, &p)
 	let rest = skipWS(text, after)
 	if rest < text.Len() {
-		return GenError{Reason: "schema json: trailing tokens"}
+		return GenError{"schema json: trailing tokens"}
 	}
 	if p.Kind[root] == jObj && (objGet(p, root, "$defs") != option.None || nodeHasDescription(p, root)) {
 		// A recursive type's schema refers to its "$defs" by "$ref", which no
@@ -939,15 +939,15 @@ func GenerateSchemas(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, d
 	let markerDir = dir + "/" + out.Dir
 	let (marker, ok) = ReadMarker(markerDir) catch {
 	case MarkerIOError as e:
-		return GenError{Reason: e.Reason}
+		return GenError{e.Reason}
 	case BadMarker as e:
-		return GenError{Reason: e.Reason}
+		return GenError{e.Reason}
 	}
 	if ok && marker.Kind == "schema" {
 		for subject in marker.Subjects {
 			let (from, other, splitOK) = SplitSubject(subject)
 			if !splitOK || from != lp.PkgPath {
-				return GenError{Reason: out.Dir + ": schema subject " + strconv.Quote(subject) + " is not from " + lp.PkgPath}
+				return GenError{out.Dir + ": schema subject " + strconv.Quote(subject) + " is not from " + lp.PkgPath}
 			}
 			if slices.Contains(out.Marker.Subjects, subject) {
 				continue
@@ -956,7 +956,7 @@ func GenerateSchemas(lp mut LoadedProgram, tp mut TypePool, ft mut FieldTable, d
 			for i in 0..next.FileNames.Len() {
 				let fn = next.FileNames[i]
 				if slices.Contains(out.FileNames, fn) {
-					return GenError{Reason: out.Dir + ": " + typeName + " and " + other + " generate the same file " + fn}
+					return GenError{out.Dir + ": " + typeName + " and " + other + " generate the same file " + fn}
 				}
 				out.FileNames = out.FileNames.Append(fn)
 				out.FileTexts = out.FileTexts.Append(next.FileTexts[i])

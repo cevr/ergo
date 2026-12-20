@@ -61,14 +61,14 @@ func EncodeZonesBin(release string, digest string, zones []ZoneEntry) string fai
 	for i in 0..sorted.Len() {
 		let z = sorted[i]
 		if i > 0 && sorted[i-1].Name == z.Name {
-			fail ZonesGenError{Message: "zone " + z.Name + " twice"}
+			fail ZonesGenError{"zone " + z.Name + " twice"}
 		}
 		if z.Name.Len() == 0 || z.Name.Len() > 0xffff || z.Data.Len() > maxZoneData {
-			fail ZonesGenError{Message: "zone " + z.Name + ": bad name or size"}
+			fail ZonesGenError{"zone " + z.Name + ": bad name or size"}
 		}
 		let _ = tz.FromTZif(z.Name, z.Data) catch {
 		case tz.BadData as e:
-			fail ZonesGenError{Message: "zone " + z.Name + " is not TZif: " + e.Reason}
+			fail ZonesGenError{"zone " + z.Name + " is not TZif: " + e.Reason}
 		}
 		let n = z.Name.Len()
 		b.WriteByte(byte((n >> 8) & 0xff))
@@ -178,7 +178,7 @@ func hexValue(c byte) int {
 // canonical one for its byte.
 func unescapeZones(source string) string fails ZonesGenError {
 	if !strings.HasPrefix(source, ergoSourceHead) || source.Len() < ergoSourceHead.Len()+2 || source.Slice(source.Len()-2, source.Len()) != "\"\n" {
-		fail ZonesGenError{Message: "zones.ergo has no literal"}
+		fail ZonesGenError{"zones.ergo has no literal"}
 	}
 	let body = source.Slice(ergoSourceHead.Len(), source.Len()-2)
 	let mut out = strings.NewBuilder()
@@ -187,14 +187,14 @@ func unescapeZones(source string) string fails ZonesGenError {
 		let c = body[i]
 		if c != byte('\\') {
 			if c < byte(0x20) || c > byte(0x7e) || c == byte('"') {
-				fail ZonesGenError{Message: "zones.ergo has a raw byte"}
+				fail ZonesGenError{"zones.ergo has a raw byte"}
 			}
 			out.WriteByte(c)
 			i = i + 1
 		} else {
 			i = i + 1
 			if i >= body.Len() {
-				fail ZonesGenError{Message: "zones.ergo has a cut escape"}
+				fail ZonesGenError{"zones.ergo has a cut escape"}
 			}
 			let e = body[i]
 			if e == byte('"') {
@@ -214,21 +214,21 @@ func unescapeZones(source string) string fails ZonesGenError {
 				i = i + 1
 			} else if e == byte('x') {
 				if i+2 >= body.Len() {
-					fail ZonesGenError{Message: "zones.ergo has a cut hex escape"}
+					fail ZonesGenError{"zones.ergo has a cut hex escape"}
 				}
 				let hi = hexValue(body[i+1])
 				let lo = hexValue(body[i+2])
 				if hi < 0 || lo < 0 {
-					fail ZonesGenError{Message: "zones.ergo has a bad hex escape"}
+					fail ZonesGenError{"zones.ergo has a bad hex escape"}
 				}
 				let v = byte(hi*16 + lo)
 				if v >= byte(0x20) && v <= byte(0x7e) {
-					fail ZonesGenError{Message: "zones.ergo has a needless hex escape"}
+					fail ZonesGenError{"zones.ergo has a needless hex escape"}
 				}
 				out.WriteByte(v)
 				i = i + 3
 			} else {
-				fail ZonesGenError{Message: "zones.ergo has an unknown escape"}
+				fail ZonesGenError{"zones.ergo has an unknown escape"}
 			}
 		}
 	}

@@ -48,7 +48,7 @@ func Write(img Image, path string) fails fs.NotFound | fs.Denied | fs.Failed nee
 type Host { files fs.Host } implements Images
 
 // NewHost is the Images of the host file system h.
-func NewHost(h fs.Host) Host { Host{files: h} }
+func NewHost(h fs.Host) Host { Host{h} }
 
 // NewTestHost is the Images of the case's folder.
 func NewTestHost() Host needs os.TestAmbient { NewHost(fs.NewTestHost()) }

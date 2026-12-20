@@ -71,7 +71,7 @@ law S3ClientWireLaws(seed int) {
 		case aws.Failed | aws.Malformed | http.RequestFailed | http.SinkFailed | s3.InvalidObjectState | s3.NoSuchKey:
 			return false
 		}
-		let wantClass = option.Some[s3.StorageClass]{s3.StorageClassOther{Value: tier}}
+		let wantClass = option.Some[s3.StorageClass]{s3.StorageClassOther{tier}}
 		let roundTripped = headOut.ETag == putOut.ETag &&
 			headOut.ContentType == req.ContentType &&
 			headOut.ContentLength == option.Some[int]{req.Body.Len()} &&

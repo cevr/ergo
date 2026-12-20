@@ -22,7 +22,7 @@ func defectText(f own func() defects) option.Option[string] {
 	})
 	match task.ExitOf(t) {
 	case task.Defected as d:
-		option.Some[string]{Value: d.Reason}
+		option.Some[string]{d.Reason}
 	case _:
 		option.None
 	}

@@ -36,14 +36,14 @@ func ReadFile(f unwindCostFiles, path string) string fails fs.NotFound | fs.Deni
 	if path == "/ws/prog.ergo" {
 		return f.progText
 	}
-	fail fs.NotFound{Path: path}
+	fail fs.NotFound{path}
 }
 
 func ReadDir(f unwindCostFiles, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
 	if path == "/ws" || path == "/ws/" {
 		return []string{"ergo.mod", "prog.ergo"}
 	}
-	fail fs.NotFound{Path: path}
+	fail fs.NotFound{path}
 }
 
 func Stat(f unwindCostFiles, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
@@ -56,7 +56,7 @@ func Stat(f unwindCostFiles, path string) fs.Info fails fs.NotFound | fs.Denied 
 	if path == "/ws/prog.ergo" {
 		return fs.Info{Name: "prog.ergo", Size: f.progText.Len(), Dir: false, Perm: 420}
 	}
-	fail fs.NotFound{Path: path}
+	fail fs.NotFound{path}
 }
 
 func Lstat(f unwindCostFiles, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {

@@ -83,7 +83,7 @@ type SurfaceProtocol {
 			return false
 		}
 		try Commit(buffer)
-		State() == Presented{Serial: serial, Width: w, Height: h, Buffer: buffer} && Ping(ping) == Pong{Serial: ping}
+		State() == Presented{Serial: serial, Width: w, Height: h, Buffer: buffer} && Ping(ping) == Pong{ping}
 	},
 }
 

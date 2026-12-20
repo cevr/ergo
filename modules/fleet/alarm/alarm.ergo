@@ -169,11 +169,11 @@ func deleteAlarm(store objstore.Store, a Alarm) fails objstore.Unavailable {
 func fence(h owner.Holder, cell owner.Cell) int fails Deposed | NotOwner | objstore.Unavailable needs owner.Ownership {
 	let epoch = owner.EpochOf(h, cell)
 	if epoch == 0 {
-		return NotOwner{Cell: cell}
+		return NotOwner{cell}
 	}
 	match try owner.Ownership.Record(cell) {
 	case owner.Absent:
-		NotOwner{Cell: cell}
+		NotOwner{cell}
 	case owner.Present as p:
 		if p.Record.Owner == h.Name && p.Record.Inc == h.Inc && p.Record.Epoch == epoch {
 			epoch

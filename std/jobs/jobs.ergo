@@ -60,7 +60,7 @@ type Policy { Retry schedule.Schedule, Lease duration }
 // Check is p when a queue can keep it, or BadPolicy.
 func Check(p Policy) Policy fails BadPolicy {
 	if p.Lease <= 0ns {
-		return BadPolicy{Reason: "the lease is not above zero"}
+		return BadPolicy{"the lease is not above zero"}
 	}
 	p
 }
@@ -214,20 +214,20 @@ func Apply[J](p Policy, s own State[J], op Op[J]) (Outcome[J], State[J], bool) {
 	match op {
 	case Enqueue[J] as e:
 		let (id, next) = ApplyEnqueue(st, e.Job, e.At)
-		(Enqueued{ID: id}, next, true)
+		(Enqueued{id}, next, true)
 	case Reserve as r:
 		let (lease, next, changed) = ApplyReserve(p, st, r.Now)
-		(Reserved[J]{Lease: lease}, next, changed)
+		(Reserved[J]{lease}, next, changed)
 	case Ack as a:
 		if !isHeld(st, a.Ticket, a.Now) {
-			return (NotLeased{Ticket: a.Ticket}, st, false)
+			return (NotLeased{a.Ticket}, st, false)
 		}
 		st.entries = st.entries.Delete(a.Ticket.ID)
 		st.done = st.done + 1
 		(Settled, st, true)
 	case Fail as f:
 		if !isHeld(st, f.Ticket, f.Now) {
-			return (NotLeased{Ticket: f.Ticket}, st, false)
+			return (NotLeased{f.Ticket}, st, false)
 		}
 		(Settled, failed(p, st, f.Ticket.ID, f.Why, f.Now), true)
 	}
@@ -258,7 +258,7 @@ law NoneLost(steps []step) {
 			Enqueue[int]{Job: enqueued * 7, At: now}
 		case reserveStep as r:
 			now = now.Add(msOf(r.Wait))
-			Reserve{Now: now}
+			Reserve{now}
 		case ackStep as a:
 			now = now.Add(msOf(a.Wait))
 			let t = if tickets.Len() == 0 { Ticket{ID: 0, Attempt: 0} } else { tickets[((a.Pick%tickets.Len())+tickets.Len())%tickets.Len()] }
@@ -316,7 +316,7 @@ law AttemptsFollowTheSchedule(base int, retries int, limit int) {
 	let mut s = s0
 	let mut at = start
 	for attempt in 1..n+2 {
-		let (o, s1, _) = Apply(p, s, Reserve{Now: at})
+		let (o, s1, _) = Apply(p, s, Reserve{at})
 		s = s1
 		let t = match o {
 		case Reserved[string] as r:
@@ -338,9 +338,9 @@ law AttemptsFollowTheSchedule(base int, retries int, limit int) {
 		match schedule.Decide(p.Retry, attempt, failedAt.Sub(start)) {
 		case schedule.Continue as c:
 			at = failedAt.Add(c.After)
-			let (early, s3, _) = Apply(p, s, Reserve{Now: at.Add(-1ns)})
+			let (early, s3, _) = Apply(p, s, Reserve{at.Add(-1ns)})
 			s = s3
-			if early != (Reserved[string]{Lease: option.None}) {
+			if early != (Reserved[string]{option.None}) {
 				return false
 			}
 		case schedule.Stop:
@@ -359,7 +359,7 @@ law LeaseEndIsAFailure(sec int64, ms int) {
 	let p = Policy{Retry: schedule.Forever(), Lease: time.Times(1ms, 1+((ms%100)+100)%100)}
 	let now = time.Unix(sec%1000000, 0)
 	let (_, s0, _) = Apply(p, Empty[int](), Enqueue[int]{Job: 1, At: now})
-	let (o1, s1, _) = Apply(p, s0, Reserve{Now: now})
+	let (o1, s1, _) = Apply(p, s0, Reserve{now})
 	let first = match o1 {
 	case Reserved[int] as r:
 		match r.Lease {
@@ -372,16 +372,16 @@ law LeaseEndIsAFailure(sec int64, ms int) {
 		return false
 	}
 	let (late, _, _) = Apply(p, s1, Ack{Ticket: first.Ticket, Now: first.Until})
-	if first.Until != now.Add(p.Lease) || late != (NotLeased{Ticket: first.Ticket}) {
+	if first.Until != now.Add(p.Lease) || late != (NotLeased{first.Ticket}) {
 		return false
 	}
-	let (o2, s2, _) = Apply(p, s1, Reserve{Now: first.Until})
+	let (o2, s2, _) = Apply(p, s1, Reserve{first.Until})
 	let (o3, _, _) = Apply(p, s2, Ack{Ticket: first.Ticket, Now: first.Until})
 	match o2 {
 	case Reserved[int] as r:
 		match r.Lease {
 		case option.Some[Lease[int]] as l:
-			l.Value.Ticket == Ticket{ID: first.Ticket.ID, Attempt: 2} && o3 == NotLeased{Ticket: first.Ticket}
+			l.Value.Ticket == Ticket{ID: first.Ticket.ID, Attempt: 2} && o3 == NotLeased{first.Ticket}
 		case option.None:
 			false
 		}
@@ -404,7 +404,7 @@ law EarliestFirst(offsets []int) {
 	let mut prevAt = start
 	let mut prevID = 0
 	for _ in offsets {
-		let (o, next, _) = Apply(p, s, Reserve{Now: start.Add(10ms)})
+		let (o, next, _) = Apply(p, s, Reserve{start.Add(10ms)})
 		s = next
 		let l = match o {
 		case Reserved[int] as r:
@@ -456,7 +456,7 @@ func reserve[J](p Policy, s own State[J], now time.Time, expired bool) (option.O
 			st.entries[at.id] = entry[J]{job: e.job, attempts: attempt, first: first, leased: true, until: until}
 			st.leases = place(st.leases, st.lhead, slot{at: until, id: at.id, attempt: attempt})
 			let t = Ticket{ID: at.id, Attempt: attempt}
-			return (option.Some[Lease[J]]{Value: Lease[J]{Ticket: t, Job: e.job, Until: until}}, st, true)
+			return (option.Some[Lease[J]]{Lease[J]{Ticket: t, Job: e.job, Until: until}}, st, true)
 		case option.None:
 		}
 	}
@@ -568,4 +568,12 @@ func place(xs []slot, head int, x slot) []slot {
 func later(a slot, b slot) bool {
 	let c = a.at.Compare(b.at)
 	c > 0 || (c == 0 && a.id > b.id)
+}
+
+func Settle[J](o Outcome[J]) fails Unknown {
+	match o {
+	case NotLeased as n:
+		return Unknown{n.Ticket}
+	case _:
+	}
 }

@@ -15,7 +15,7 @@ func Lookup(s Scope, name string) option.Option[Type] {
 			return option.None
 		case Bound as b:
 			if b.Name == name {
-				return option.Some{Value: b.T}
+				return option.Some{b.T}
 			}
 			at = b.Outer
 		}
@@ -54,7 +54,7 @@ law ScopesShadow(s Scope, name string, other string, t Type, u Type, v Type) {
 		return false
 	}
 	let shadowed = Bound{Name: name, T: u, Outer: Bound{Name: name, T: v, Outer: s}}
-	if Lookup(shadowed, name) != (option.Some{Value: u}) {
+	if Lookup(shadowed, name) != (option.Some{u}) {
 		return false
 	}
 	if name != other {

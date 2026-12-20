@@ -214,12 +214,12 @@ func callsAreSteps(pick int, depth int, inbound bool) bool needs Reader {
 		if !callable(d.Value.Kind) {
 			return true
 		}
-		let dir = option.Some[string]{Value: if inbound { "in" } else { "out" }}
-		let short = Reader.Calls(CallQuery{Of: d.Value.Handle, Direction: dir, Depth: option.Some[int]{Value: n}, Offset: option.None, Limit: option.Some[int]{Value: MaxLimit}}) catch {
+		let dir = option.Some[string]{if inbound { "in" } else { "out" }}
+		let short = Reader.Calls(CallQuery{Of: d.Value.Handle, Direction: dir, Depth: option.Some[int]{n}, Offset: option.None, Limit: option.Some[int]{MaxLimit}}) catch {
 		case _:
 			return false
 		}
-		let long = Reader.Calls(CallQuery{Of: d.Value.Handle, Direction: dir, Depth: option.Some[int]{Value: n + 1}, Offset: option.None, Limit: option.Some[int]{Value: MaxLimit}}) catch {
+		let long = Reader.Calls(CallQuery{Of: d.Value.Handle, Direction: dir, Depth: option.Some[int]{n + 1}, Offset: option.None, Limit: option.Some[int]{MaxLimit}}) catch {
 		case _:
 			return false
 		}
@@ -273,7 +273,7 @@ func reachChainsAreCalls(pick int) bool needs Reader {
 	case option.None:
 		true
 	case option.Some[Decl] as d:
-		let page = Reader.Reach(ReachQuery{Of: d.Value.Handle, Offset: option.None, Limit: option.Some[int]{Value: MaxLimit}}) catch {
+		let page = Reader.Reach(ReachQuery{Of: d.Value.Handle, Offset: option.None, Limit: option.Some[int]{MaxLimit}}) catch {
 		case _:
 			return false
 		}
@@ -303,7 +303,7 @@ func reachChainsAreCalls(pick int) bool needs Reader {
 
 // bringsFurther is whether a call of the declaration at h brings x.
 func bringsFurther(h string, x string) bool needs Reader {
-	let page = Reader.Calls(CallQuery{Of: h, Direction: option.None, Depth: option.None, Offset: option.None, Limit: option.Some[int]{Value: MaxLimit}}) catch {
+	let page = Reader.Calls(CallQuery{Of: h, Direction: option.None, Depth: option.None, Offset: option.None, Limit: option.Some[int]{MaxLimit}}) catch {
 	case _:
 		return false
 	}
@@ -326,7 +326,7 @@ func Every() []Decl needs Reader {
 	let mut out = []Decl{}
 	let mut at = 0
 	for at >= 0 {
-		let page = Reader.Symbols(SymbolQuery{Name: option.None, Match: option.None, Kind: option.None, Package: option.None, Offset: option.Some[int]{Value: at}, Limit: option.Some[int]{Value: MaxLimit}})
+		let page = Reader.Symbols(SymbolQuery{Name: option.None, Match: option.None, Kind: option.None, Package: option.None, Offset: option.Some[int]{at}, Limit: option.Some[int]{MaxLimit}})
 		for d in page.Decls {
 			out = out.Append(d)
 		}
@@ -342,7 +342,7 @@ func All(a string, kinds []string, size int) SitePage fails NoSymbol | Ambiguous
 	let mut at = 0
 	let mut last = SitePage{Revision: "", Complete: true, Sites: []Site{}, Total: 0, Next: -1}
 	for at >= 0 {
-		last = try Reader.References(RefQuery{Of: a, Kinds: kinds, Offset: option.Some[int]{Value: at}, Limit: option.Some[int]{Value: size}})
+		last = try Reader.References(RefQuery{Of: a, Kinds: kinds, Offset: option.Some[int]{at}, Limit: option.Some[int]{size}})
 		for s in last.Sites {
 			out = out.Append(s)
 		}
@@ -357,7 +357,7 @@ func picked(pick int) option.Option[Decl] needs Reader {
 	if all.Len() == 0 {
 		return option.None
 	}
-	option.Some[Decl]{Value: all[slot(pick, all.Len())]}
+	option.Some[Decl]{all[slot(pick, all.Len())]}
 }
 
 func handleRoundTrips(pick int) bool needs Reader {
@@ -413,7 +413,7 @@ func pagesPartition(pick int, size int) bool needs Reader {
 	case option.None:
 		true
 	case option.Some[Decl] as d:
-		let whole = Reader.References(RefQuery{Of: d.Value.Handle, Kinds: []string{}, Offset: option.None, Limit: option.Some[int]{Value: MaxLimit}}) catch {
+		let whole = Reader.References(RefQuery{Of: d.Value.Handle, Kinds: []string{}, Offset: option.None, Limit: option.Some[int]{MaxLimit}}) catch {
 		case NoSymbol:
 			return false
 		case Ambiguous:
@@ -452,16 +452,6 @@ func or(o option.Option[int], d int) int {
 	}
 }
 
-// text is the value of o, or "" when it has none.
-func text(o option.Option[string]) string {
-	match o {
-	case option.Some[string] as v:
-		v.Value
-	case option.None:
-		""
-	}
-}
-
 // window is the window of n rows that offset and limit ask for: its start,
 // its end and the next page's offset (-1 after the last). No limit, or one
 // of 0 or less, is DefaultLimit, and none is more than MaxLimit.
@@ -476,19 +466,19 @@ func window(n int, offset option.Option[int], limit option.Option[int]) (int, in
 
 // fits is whether the declaration d fits the query q.
 func fits(q SymbolQuery, d Decl) bool {
-	let kind = text(q.Kind)
+	let kind = option.Text(q.Kind)
 	if kind != "" && d.Kind != kind {
 		return false
 	}
-	let pkg = text(q.Package)
+	let pkg = option.Text(q.Package)
 	if pkg != "" && d.Package != pkg {
 		return false
 	}
-	let name = text(q.Name)
+	let name = option.Text(q.Name)
 	if name == "" {
 		return true
 	}
-	match text(q.Match) {
+	match option.Text(q.Match) {
 	case "prefix":
 		strings.HasPrefix(d.Name, name)
 	case "part":

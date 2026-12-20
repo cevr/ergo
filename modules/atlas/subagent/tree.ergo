@@ -155,7 +155,7 @@ func HasOpenHandles(node SubagentNode) bool {
 
 // IsDescendant reports whether candidate is within ancestor's subtree (including ancestor itself).
 func IsDescendant(tree Tree, ancestor handle.ThreadID, candidate handle.ThreadID) bool {
-	let mut cur option.Option[handle.ThreadID] = option.Some[handle.ThreadID]{Value: candidate}
+	let mut cur option.Option[handle.ThreadID] = option.Some[handle.ThreadID]{candidate}
 	let mut steps = 0
 	let maxSteps = tree.Order.Len() + 1
 	for steps < maxSteps {
@@ -179,7 +179,7 @@ func IsDescendant(tree Tree, ancestor handle.ThreadID, candidate handle.ThreadID
 		case option.None:
 			return false
 		case option.Some[handle.ThreadID] as p:
-			cur = option.Some[handle.ThreadID]{Value: p.Value}
+			cur = option.Some[handle.ThreadID]{p.Value}
 		}
 	}
 	false
@@ -227,7 +227,7 @@ func ThreadMatchesParent(tree Tree, t thread.Thread) bool {
 func SpawnChild(tree Tree, parentID handle.ThreadID, childID handle.ThreadID, role AgentRole) Tree fails SubagentRefusal {
 	let parent = match tree.Nodes.Get(parentID) {
 	case option.None:
-		return ParentNodeNotFound{ID: parentID}
+		return ParentNodeNotFound{parentID}
 	case option.Some[SubagentNode] as n:
 		n.Value
 	}
@@ -236,7 +236,7 @@ func SpawnChild(tree Tree, parentID handle.ThreadID, childID handle.ThreadID, ro
 	}
 	match tree.Nodes.Get(childID) {
 	case option.Some[SubagentNode]:
-		return DuplicateSubagentID{ID: childID}
+		return DuplicateSubagentID{childID}
 	case option.None:
 	}
 	let nextDepth = parent.Depth + 1
@@ -258,7 +258,7 @@ func SpawnChild(tree Tree, parentID handle.ThreadID, childID handle.ThreadID, ro
 	}
 	let child = SubagentNode{
 		ThreadID:                  childID,
-		ParentThreadID:            option.Some[handle.ThreadID]{Value: parentID},
+		ParentThreadID:            option.Some[handle.ThreadID]{parentID},
 		Role:                      role,
 		Depth:                     nextDepth,
 		State:                     NodeRunning,
@@ -300,7 +300,7 @@ func removeHandle(hs []handle.HandleID, hid handle.HandleID) []handle.HandleID {
 func OpenHandleOnNode(tree Tree, nodeID handle.ThreadID, hid handle.HandleID) Tree fails SubagentRefusal {
 	let node = match tree.Nodes.Get(nodeID) {
 	case option.None:
-		return NodeNotFound{ID: nodeID}
+		return NodeNotFound{nodeID}
 	case option.Some[SubagentNode] as n:
 		n.Value
 	}
@@ -332,7 +332,7 @@ func maybeWakeNode(tree Tree, node SubagentNode) SubagentNode {
 func SettleHandleOnNode(tree Tree, nodeID handle.ThreadID, hid handle.HandleID) Tree fails SubagentRefusal {
 	let node = match tree.Nodes.Get(nodeID) {
 	case option.None:
-		return NodeNotFound{ID: nodeID}
+		return NodeNotFound{nodeID}
 	case option.Some[SubagentNode] as n:
 		n.Value
 	}
@@ -350,7 +350,7 @@ func SettleHandleOnNode(tree Tree, nodeID handle.ThreadID, hid handle.HandleID) 
 func CanFinalizeHandBack(tree Tree, nodeID handle.ThreadID) bool fails SubagentRefusal {
 	let node = match tree.Nodes.Get(nodeID) {
 	case option.None:
-		return NodeNotFound{ID: nodeID}
+		return NodeNotFound{nodeID}
 	case option.Some[SubagentNode] as n:
 		n.Value
 	}
@@ -366,7 +366,7 @@ func CanFinalizeHandBack(tree Tree, nodeID handle.ThreadID) bool fails SubagentR
 		return OpenHandlesBlockHandBack{ID: nodeID, Count: node.OpenHandles.Len()}
 	}
 	if HasActiveDescendant(tree, nodeID) {
-		return ActiveChildBlocksHandBack{ID: nodeID}
+		return ActiveChildBlocksHandBack{nodeID}
 	}
 	true
 }
@@ -378,7 +378,7 @@ func FinalizeHandBack(tree Tree, nodeID handle.ThreadID) Tree fails SubagentRefu
 	case option.Some[SubagentNode] as n:
 		n.Value
 	case option.None:
-		return NodeNotFound{ID: nodeID}
+		return NodeNotFound{nodeID}
 	}
 	let hadOpenHandles = HasOpenHandles(child)
 	let hadActiveChild = HasActiveDescendant(tree, nodeID)

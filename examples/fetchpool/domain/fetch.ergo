@@ -57,7 +57,7 @@ type Signal = Start{} | Loaded{Body string} | Rejected{Reason string}
 func Step(s State, sig Signal) machines.Decision[State, int] {
 	match (s, sig) {
 	case (Queued as q, Start):
-		machines.Enter[State]{Next: Fetching{ID: q.ID}}
+		machines.Enter[State]{Next: Fetching{q.ID}}
 	case (Fetching as f, Loaded as l):
 		machines.Enter[State]{Next: Done{ID: f.ID, Body: l.Body}}
 	case (Fetching as f, Rejected as r):
@@ -68,19 +68,19 @@ func Step(s State, sig Signal) machines.Decision[State, int] {
 }
 
 type Download machine[State, Signal] {
-	initial: Queued{ID: 0},
+	initial: Queued{0},
 	step:    Step,
 }
 
 func Fetch(c Conn) State {
 	let id = c.Number()
-	let queued State = Queued{ID: id}
+	let queued State = Queued{id}
 	let active = machines.Next(queued, Step(queued, Start))
 	let body = c.Read() catch {
 	case ReadFailed as f:
-		return machines.Next(active, Step(active, Rejected{Reason: f.Reason}))
+		return machines.Next(active, Step(active, Rejected{f.Reason}))
 	}
-	machines.Next(active, Step(active, Loaded{Body: body}))
+	machines.Next(active, Step(active, Loaded{body}))
 }
 
 func Number(s State) int {
@@ -110,6 +110,6 @@ func Render(s State) string {
 }
 
 law StartKeepsNumber(id int) {
-	let q State = Queued{ID: id}
+	let q State = Queued{id}
 	Number(machines.Next(q, Step(q, Start))) == id
 }

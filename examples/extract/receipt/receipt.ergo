@@ -50,7 +50,7 @@ func Check(r Receipt) []Problem {
 law CheckFindsTheTotal(r Receipt, off int) {
 	let fixed = Receipt{Merchant: r.Merchant, Items: r.Items, Total: Sum(r.Items), Paid: r.Paid, Note: r.Note}
 	let moved = Receipt{Merchant: r.Merchant, Items: r.Items, Total: Sum(r.Items) + off, Paid: r.Paid, Note: r.Note}
-	mismatch(Check(fixed)) == option.None && (off == 0 || mismatch(Check(moved)) == option.Some{Value: TotalMismatch{Total: Sum(r.Items) + off, Sum: Sum(r.Items)}})
+	mismatch(Check(fixed)) == option.None && (off == 0 || mismatch(Check(moved)) == option.Some{TotalMismatch{Total: Sum(r.Items) + off, Sum: Sum(r.Items)}})
 }
 
 // mismatch is the total mismatch among ps, if any.
@@ -58,7 +58,7 @@ func mismatch(ps []Problem) option.Option[TotalMismatch] {
 	for p in ps {
 		match p {
 		case TotalMismatch as m:
-			return option.Some{Value: m}
+			return option.Some{m}
 		case NoItems:
 		}
 	}

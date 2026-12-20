@@ -71,13 +71,13 @@ func bsApplyModel(st board.State, head int, cmd bsCmd, step int) (board.State, i
 	case bsStaleCommit:
 		(st, head, bsStale{Expected: head + 3, Actual: head})
 	case bsReopen:
-		(st, head, bsReopened{Head: head})
+		(st, head, bsReopened{head})
 	case bsPostAlpha | bsDeleteFirst:
 		let evts = board.Decide(st, bsCmdToBoard(cmd, step), now) catch {
 		case board.NotFound:
-			return (st, head, bsRefused{Kind: "not_found"})
+			return (st, head, bsRefused{"not_found"})
 		case board.Unauthenticated | board.Forbidden | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
-			return (st, head, bsRefused{Kind: "refused"})
+			return (st, head, bsRefused{"refused"})
 		}
 		let mut nextSt = st
 		let mut nextHead = head
@@ -86,7 +86,7 @@ func bsApplyModel(st board.State, head int, cmd bsCmd, step int) (board.State, i
 			let stamped = board.Event{..e, Seq: nextHead, Pos: nextHead, Board: board.DefaultBoard}
 			nextSt = board.Apply(nextSt, stamped)
 		}
-		(nextSt, nextHead, bsCommitted{Head: nextHead})
+		(nextSt, nextHead, bsCommitted{nextHead})
 	}
 }
 
@@ -112,7 +112,7 @@ func bsObsOf(st board.State, head int) bsObs {
 func bsModel() explore.PathModel[bsState, bsCmd, bsObs, bsReply, core.Never] {
 	explore.PathModel[bsState, bsCmd, bsObs, bsReply, core.Never]{
 		Graph: explore.ConcreteGraph[bsState, bsCmd, explore.StepObs[bsObs, bsReply, core.Never]]{
-			Starts:  []bsState{bsState{Ops: []bsCmd{}}},
+			Starts:  []bsState{bsState{[]bsCmd{}}},
 			Signals: []bsCmd{bsPostAlpha, bsStaleCommit, bsDeleteFirst, bsReopen},
 			Step:    func(s bsState, cmd bsCmd) explore.EdgeOutcome[bsState, explore.StepObs[bsObs, bsReply, core.Never]] {
 				let (curSt, curHead) = bsFold(s.Ops)
@@ -131,10 +131,10 @@ func bsModel() explore.PathModel[bsState, bsCmd, bsObs, bsReply, core.Never] {
 					explore.DisReject
 				}
 				explore.Continue[bsState, explore.StepObs[bsObs, bsReply, core.Never]]{
-					Next: bsState{Ops: nextOps},
+					Next: bsState{nextOps},
 					Obs:  explore.StepObs[bsObs, bsReply, core.Never]{
 						Kind:     kind,
-						State:    option.Some[bsObs]{Value: bsObsOf(nextSt, nextHead)},
+						State:    option.Some[bsObs]{bsObsOf(nextSt, nextHead)},
 						Outputs:  []bsReply{reply},
 						Error:    option.None,
 						Terminal: false,
@@ -146,7 +146,7 @@ func bsModel() explore.PathModel[bsState, bsCmd, bsObs, bsReply, core.Never] {
 			let (st, head) = bsFold(s.Ops)
 			bsObsOf(st, head)
 		},
-		ProjectionName: option.Some[string]{Value: "board-sqlite-durable-store"},
+		ProjectionName: option.Some[string]{"board-sqlite-durable-store"},
 	}
 }
 
@@ -172,20 +172,20 @@ func Close(s bsSessHandle) { s.close() }
 func bsObserveLive(st Store) bsObs fails BoardSqlDriveErr {
 	let evts = ReadEvents(st, board.DefaultBoard, 0) catch {
 	case board.StoreFailed as e:
-		return BoardSqlDriveErr{Why: e.Reason}
+		return BoardSqlDriveErr{e.Reason}
 	}
 	for i, e in evts {
 		if e.Seq != i+1 {
-			return BoardSqlDriveErr{Why: "non-dense event sequence"}
+			return BoardSqlDriveErr{"non-dense event sequence"}
 		}
 	}
 	let snap = Snapshot(st) catch {
 	case board.StoreFailed as e:
-		return BoardSqlDriveErr{Why: e.Reason}
+		return BoardSqlDriveErr{e.Reason}
 	}
 	let alpha = Search(st, bsAlphaQuery()) catch {
 	case board.StoreFailed as e:
-		return BoardSqlDriveErr{Why: e.Reason}
+		return BoardSqlDriveErr{e.Reason}
 	}
 	bsObs{
 		Head:       evts.Len(),
@@ -210,7 +210,7 @@ type BoardSQLitePaths {
 		let (openBefore, closeBefore) = Counts()
 		let res = explore.CheckPathsWithSink(
 			bsModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			explore.PathBounds{
 				MaxStates: 256,
 				MaxEdges:  1024,
@@ -259,7 +259,7 @@ func OpenSession(_ BoardSQLitePathProvider) int fails BoardSqlOpenErr needs go.F
 	let st = OpenAt(suite, "paths", []board.Principal{board.SampleAdmin()}, 0) catch {
 	case board.StoreFailed as e:
 		CleanUp(suite)
-		return BoardSqlOpenErr{Why: e.Reason}
+		return BoardSqlOpenErr{e.Reason}
 	}
 	let id = sync.Modify(bsNextID, func(cur int) (int, int) { (cur + 1, cur + 1) })
 	bsOpens.Update(func(cur int) int { cur + 1 })
@@ -278,13 +278,13 @@ func lookupBoardSlot(id int) bsLiveSlot fails BoardSqlDriveErr {
 	case option.Some[bsLiveSlot] as s:
 		s.Value
 	case option.None:
-		BoardSqlDriveErr{Why: "missing session slot \(id)"}
+		BoardSqlDriveErr{"missing session slot \(id)"}
 	}
 }
 
 func ReadSession(_ BoardSQLitePathProvider, id int) explore.Observed[bsObs, bsReply, core.Never] fails BoardSqlDriveErr {
 	let slot = try lookupBoardSlot(id)
-	explore.InitialRead[bsObs]{State: try bsObserveLive(slot.store.Get())}
+	explore.InitialRead[bsObs]{try bsObserveLive(slot.store.Get())}
 }
 
 func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed[bsObs, bsReply, core.Never] fails BoardSqlDriveErr needs go.Foreign {
@@ -297,14 +297,14 @@ func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed
 		CloseHandles(slot.suite)
 		let reopened = OpenAt(slot.suite, "paths", []board.Principal{board.SampleAdmin()}, 0) catch {
 		case board.StoreFailed as e:
-			return BoardSqlDriveErr{Why: "reopen failed: \(e.Reason)"}
+			return BoardSqlDriveErr{"reopen failed: \(e.Reason)"}
 		}
 		slot.store.Set(reopened)
 		let obs = try bsObserveLive(reopened)
-		explore.StepResult[bsObs, bsReply, core.Never]{Step: explore.StepObs[bsObs, bsReply, core.Never]{
+		explore.StepResult[bsObs, bsReply, core.Never]{explore.StepObs[bsObs, bsReply, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[bsObs]{Value: obs},
-			Outputs:  []bsReply{bsReopened{Head: obs.Head}},
+			State:    option.Some[bsObs]{obs},
+			Outputs:  []bsReply{bsReopened{obs.Head}},
 			Error:    option.None,
 			Terminal: false,
 		}}
@@ -312,13 +312,13 @@ func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed
 		let st = slot.store.Get()
 		let snap = Snapshot(st) catch {
 		case board.StoreFailed as e:
-			return BoardSqlDriveErr{Why: e.Reason}
+			return BoardSqlDriveErr{e.Reason}
 		}
 		let planned = board.Decide(snap, bsCmdToBoard(cmd, n), now) catch {
 		case board.Unauthenticated | board.Forbidden | board.NotFound | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
-			return BoardSqlDriveErr{Why: "decide for stale commit failed"}
+			return BoardSqlDriveErr{"decide for stale commit failed"}
 		}
-		let mut reply bsReply = bsRefused{Kind: "unexpected"}
+		let mut reply bsReply = bsRefused{"unexpected"}
 		let mut sawStale = false
 		let _ = st.Commit(snap.Version+3, planned) catch {
 		case board.StalePosition as sp:
@@ -326,15 +326,15 @@ func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed
 			sawStale = true
 			[]board.Event{}
 		case board.StoreFailed as e:
-			return BoardSqlDriveErr{Why: e.Reason}
+			return BoardSqlDriveErr{e.Reason}
 		}
 		if !sawStale {
-			return BoardSqlDriveErr{Why: "stale commit unexpectedly succeeded"}
+			return BoardSqlDriveErr{"stale commit unexpectedly succeeded"}
 		}
 		let obs = try bsObserveLive(st)
-		explore.StepResult[bsObs, bsReply, core.Never]{Step: explore.StepObs[bsObs, bsReply, core.Never]{
+		explore.StepResult[bsObs, bsReply, core.Never]{explore.StepObs[bsObs, bsReply, core.Never]{
 			Kind:     explore.DisReject,
-			State:    option.Some[bsObs]{Value: obs},
+			State:    option.Some[bsObs]{obs},
 			Outputs:  []bsReply{reply},
 			Error:    option.None,
 			Terminal: false,
@@ -343,44 +343,44 @@ func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed
 		let st = slot.store.Get()
 		let snap = Snapshot(st) catch {
 		case board.StoreFailed as e:
-			return BoardSqlDriveErr{Why: e.Reason}
+			return BoardSqlDriveErr{e.Reason}
 		}
 		let curEvts = ReadEvents(st, board.DefaultBoard, 0) catch {
 		case board.StoreFailed as e:
-			return BoardSqlDriveErr{Why: e.Reason}
+			return BoardSqlDriveErr{e.Reason}
 		}
 		let decided = board.Decide(snap, bsCmdToBoard(cmd, n), now) catch {
 		case board.NotFound:
 			let obs = try bsObserveLive(st)
-			return explore.StepResult[bsObs, bsReply, core.Never]{Step: explore.StepObs[bsObs, bsReply, core.Never]{
+			return explore.StepResult[bsObs, bsReply, core.Never]{explore.StepObs[bsObs, bsReply, core.Never]{
 				Kind:     explore.DisReject,
-				State:    option.Some[bsObs]{Value: obs},
-				Outputs:  []bsReply{bsRefused{Kind: "not_found"}},
+				State:    option.Some[bsObs]{obs},
+				Outputs:  []bsReply{bsRefused{"not_found"}},
 				Error:    option.None,
 				Terminal: false,
 			}}
 		case board.Unauthenticated | board.Forbidden | board.Invalid | board.Gone | board.TooLarge | board.SecretDetected | board.IdempotencyConflict | board.NewerMessage | board.RevisionConflict | board.LabelConflict | board.NotAuthor | board.NotAsker | board.ReservedLabel | board.AskClosed | board.ChannelExists | board.ChannelGranted | board.BoardNameTaken | board.BoardNotFound | board.BoardArchived | board.TaskClaimedRefusal | board.TaskAssignedRefusal | board.TaskWaitingRefusal | board.TaskBlockedRefusal | board.TaskFinished | board.AlreadyTask | board.NotBlocked | board.NotFailed | board.TaskNotOwned | board.TaskOwnerUntrusted | board.ClaimLost | board.InvalidNeeds | board.PlanTooLarge | board.NothingReady:
 			let obs = try bsObserveLive(st)
-			return explore.StepResult[bsObs, bsReply, core.Never]{Step: explore.StepObs[bsObs, bsReply, core.Never]{
+			return explore.StepResult[bsObs, bsReply, core.Never]{explore.StepObs[bsObs, bsReply, core.Never]{
 				Kind:     explore.DisReject,
-				State:    option.Some[bsObs]{Value: obs},
-				Outputs:  []bsReply{bsRefused{Kind: "refused"}},
+				State:    option.Some[bsObs]{obs},
+				Outputs:  []bsReply{bsRefused{"refused"}},
 				Error:    option.None,
 				Terminal: false,
 			}}
 		}
 		let stampedNow = st.Commit(snap.Version, decided) catch {
 		case board.StalePosition as sp:
-			return BoardSqlDriveErr{Why: "unexpected stale: \(sp.Expected) vs \(sp.Actual)"}
+			return BoardSqlDriveErr{"unexpected stale: \(sp.Expected) vs \(sp.Actual)"}
 		case board.StoreFailed as e:
-			return BoardSqlDriveErr{Why: e.Reason}
+			return BoardSqlDriveErr{e.Reason}
 		}
 		let newHead = if stampedNow.Len() > 0 { stampedNow[stampedNow.Len()-1].Seq } else { curEvts.Len() }
 		let obs = try bsObserveLive(st)
-		explore.StepResult[bsObs, bsReply, core.Never]{Step: explore.StepObs[bsObs, bsReply, core.Never]{
+		explore.StepResult[bsObs, bsReply, core.Never]{explore.StepObs[bsObs, bsReply, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[bsObs]{Value: obs},
-			Outputs:  []bsReply{bsCommitted{Head: newHead}},
+			State:    option.Some[bsObs]{obs},
+			Outputs:  []bsReply{bsCommitted{newHead}},
 			Error:    option.None,
 			Terminal: false,
 		}}

@@ -107,16 +107,16 @@ func hasID(items []QueuedItem, id string) bool {
 // Enqueue adds prompt in FIFO order within its priority tier (steer ahead of normal).
 func Enqueue(q ThreadQueue, prompt thread.QueuedPrompt, prio PromptPriority, nowMs int) ThreadQueue fails QueueError {
 	if q.Archived {
-		return ThreadArchivedError{ThreadID: q.ThreadID}
+		return ThreadArchivedError{q.ThreadID}
 	}
 	if strings.TrimSpace(prompt.ID) == "" {
-		return InvalidPrompt{Reason: "prompt id must be non-empty"}
+		return InvalidPrompt{"prompt id must be non-empty"}
 	}
 	if strings.TrimSpace(prompt.Body) == "" {
-		return InvalidPrompt{Reason: "prompt body must be non-empty"}
+		return InvalidPrompt{"prompt body must be non-empty"}
 	}
 	if hasID(q.Items, prompt.ID) || slices.Contains(q.CancelledIDs, prompt.ID) || slices.Contains(q.SeenIDs, prompt.ID) {
-		return DuplicatePrompt{ID: prompt.ID}
+		return DuplicatePrompt{prompt.ID}
 	}
 	let entry = QueuedItem{
 		Prompt:       prompt,
@@ -151,23 +151,23 @@ func Enqueue(q ThreadQueue, prompt thread.QueuedPrompt, prio PromptPriority, now
 // Dequeue pops the next prompt respecting FIFO order, steer priority, idle gating, and archive rules.
 func Dequeue(q ThreadQueue, threadIdle bool, consumeSteerWhileBusy bool) (ThreadQueue, option.Option[QueuedItem]) fails QueueError {
 	if q.Archived {
-		return ThreadArchivedError{ThreadID: q.ThreadID}
+		return ThreadArchivedError{q.ThreadID}
 	}
 	if q.Items.Len() == 0 {
 		return (q, option.None)
 	}
 	let head = q.Items[0]
 	if !threadIdle && !(isSteer(head.Priority) && consumeSteerWhileBusy) {
-		return ThreadBusyError{ThreadID: q.ThreadID}
+		return ThreadBusyError{q.ThreadID}
 	}
 	let tail = q.Items.Slice(1, q.Items.Len())
-	(ThreadQueue{..q, Items: tail}, option.Some[QueuedItem]{Value: head})
+	(ThreadQueue{..q, Items: tail}, option.Some[QueuedItem]{head})
 }
 
 // Cancel removes promptID from pending items while preserving the relative FIFO order of remaining prompts.
 func Cancel(q ThreadQueue, promptID string) (ThreadQueue, bool) fails QueueError {
 	if q.Archived {
-		return ThreadArchivedError{ThreadID: q.ThreadID}
+		return ThreadArchivedError{q.ThreadID}
 	}
 	let mut nextItems = []QueuedItem{}
 	let mut found = false
@@ -190,7 +190,7 @@ func Peek(q ThreadQueue) option.Option[QueuedItem] {
 	if q.Items.Len() == 0 {
 		option.None
 	} else {
-		option.Some[QueuedItem]{Value: q.Items[0]}
+		option.Some[QueuedItem]{q.Items[0]}
 	}
 }
 
@@ -272,9 +272,9 @@ func EncodeQueueJSON(q ThreadQueue) string {
 func DecodeQueueJSON(raw string) ThreadQueue fails QueueError {
 	let snap = json.Decode(json.Codec[QueueWireSnapshot]{MaxBytes: memory.MaxKernelSnapshotBytes(), MaxDepth: 16}, raw) catch {
 	case json.Malformed as m:
-		return QueueStoreError{Message: m.Reason}
+		return QueueStoreError{m.Reason}
 	case codec.WireMissingField, codec.WireWrongKind:
-		return QueueStoreError{Message: "wire format mismatch"}
+		return QueueStoreError{"wire format mismatch"}
 	}
 	let mut items = []QueuedItem{}
 	for wi in snap.Items {
@@ -333,7 +333,7 @@ func stepQEnqueue(s QMachineState, id string, prio PromptPriority) Decision[QMac
 	case QueueError:
 		return Ignore
 	}
-	Stay[QMachineState]{Next: QMachineState{..s, Queue: nextQ, PersistedJSON: EncodeQueueJSON(nextQ)}}
+	Stay[QMachineState]{QMachineState{..s, Queue: nextQ, PersistedJSON: EncodeQueueJSON(nextQ)}}
 }
 
 func stepQMachine(s QMachineState, a QMachineAction) Decision[QMachineState, int] {
@@ -351,7 +351,7 @@ func stepQMachine(s QMachineState, a QMachineAction) Decision[QMachineState, int
 		}
 		match popped {
 		case option.Some[QueuedItem] as it:
-			Stay[QMachineState]{Next: QMachineState{
+			Stay[QMachineState]{QMachineState{
 				..s,
 				Queue:              nextQ,
 				DequeuedSeqs:       s.DequeuedSeqs.Append(it.Value.Seq),
@@ -370,14 +370,14 @@ func stepQMachine(s QMachineState, a QMachineAction) Decision[QMachineState, int
 		if !removed {
 			return Ignore
 		}
-		Stay[QMachineState]{Next: QMachineState{..s, Queue: nextQ, PersistedJSON: EncodeQueueJSON(nextQ)}}
+		Stay[QMachineState]{QMachineState{..s, Queue: nextQ, PersistedJSON: EncodeQueueJSON(nextQ)}}
 	case QCrash:
 		if s.Crashes < 1 {
 			let reopened = DecodeQueueJSON(s.PersistedJSON) catch {
 			case QueueError:
 				return Ignore
 			}
-			Stay[QMachineState]{Next: QMachineState{..s, Queue: reopened, Crashes: s.Crashes + 1}}
+			Stay[QMachineState]{QMachineState{..s, Queue: reopened, Crashes: s.Crashes + 1}}
 		} else {
 			Ignore
 		}
@@ -454,7 +454,7 @@ type PromptQueueLifecycle machine[QMachineState, QMachineAction] {
 func wrapQueueExec[R](run func() memory.ExecuteResult fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed needs R) memory.ExecuteResult fails QueueError needs R {
 	run() catch {
 	case memory.NotFound, memory.AlreadyExists, memory.InvalidTransition, memory.CommandReused, memory.InvalidInput, memory.LeaseFenced, memory.ThreadDomainErr, memory.SubagentDomainErr, memory.HandleDomainErr, memory.LimitDomainErr, memory.RequestDomainErr, memory.CutoverDomainErr, memory.StoreFailed:
-		return QueueStoreError{Message: "queue store execute failed"}
+		return QueueStoreError{"queue store execute failed"}
 	}
 }
 
@@ -477,7 +477,7 @@ func QueueSnapshotSession(threadID handle.ThreadID) handle.SessionID {
 func StorePersistQueue[R](execFn func(env memory.Envelope) memory.ExecuteResult fails QueueError needs R, seq int, nowMs int, rootThreadID handle.ThreadID, q ThreadQueue) fails QueueError needs R {
 	let encoded = EncodeQueueJSON(q)
 	if encoded.Len() > memory.MaxKernelSnapshotBytes() {
-		return QueueStoreError{Message: "serialized queue exceeds snapshot limit"}
+		return QueueStoreError{"serialized queue exceeds snapshot limit"}
 	}
 	let _ = try execFn(queueEnvelope(seq, nowMs, memory.CmdSaveKernelSnapshot{
 		SessionID:     QueueSnapshotSession(q.ThreadID),
@@ -532,13 +532,13 @@ func CheckParity(_ goQueueStoreChecks, _ int) bool needs go.Foreign {
 		func(sess handle.SessionID) memory.KernelView fails QueueError {
 			mem.GetKernelView(sess) catch {
 			case memory.StoreFailed:
-				return QueueStoreError{Message: "kernel view failed"}
+				return QueueStoreError{"kernel view failed"}
 			}
 		},
 		func(id handle.ThreadID) option.Option[memory.ThreadView] fails QueueError {
 			mem.GetThreadView(id) catch {
 			case memory.StoreFailed:
-				return QueueStoreError{Message: "thread view failed"}
+				return QueueStoreError{"thread view failed"}
 			}
 		},
 	)
@@ -551,13 +551,13 @@ func CheckParity(_ goQueueStoreChecks, _ int) bool needs go.Foreign {
 		func(sess handle.SessionID) memory.KernelView fails QueueError needs go.Foreign {
 			wal.GetKernelView(sess) catch {
 			case memory.StoreFailed:
-				return QueueStoreError{Message: "kernel view failed"}
+				return QueueStoreError{"kernel view failed"}
 			}
 		},
 		func(id handle.ThreadID) option.Option[memory.ThreadView] fails QueueError needs go.Foreign {
 			wal.GetThreadView(id) catch {
 			case memory.StoreFailed:
-				return QueueStoreError{Message: "thread view failed"}
+				return QueueStoreError{"thread view failed"}
 			}
 		},
 	)
@@ -678,13 +678,13 @@ law MemoryQueueStoreParity() {
 		func(sess handle.SessionID) memory.KernelView fails QueueError {
 			mem.GetKernelView(sess) catch {
 			case memory.StoreFailed:
-				return QueueStoreError{Message: "kernel view failed"}
+				return QueueStoreError{"kernel view failed"}
 			}
 		},
 		func(id handle.ThreadID) option.Option[memory.ThreadView] fails QueueError {
 			mem.GetThreadView(id) catch {
 			case memory.StoreFailed:
-				return QueueStoreError{Message: "thread view failed"}
+				return QueueStoreError{"thread view failed"}
 			}
 		},
 	)

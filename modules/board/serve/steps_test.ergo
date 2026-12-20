@@ -6,7 +6,7 @@ type MemorySteps {
 	store memory.Store,
 } implements StepsFixture
 
-func memoryStepsOf(admins []board.Principal) MemorySteps { MemorySteps{store: memory.NewWithAdmins(admins, 100)} }
+func memoryStepsOf(admins []board.Principal) MemorySteps { MemorySteps{memory.NewWithAdmins(admins, 100)} }
 
 func Store(m MemorySteps) board.Store { m.store }
 

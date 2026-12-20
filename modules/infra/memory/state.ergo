@@ -37,7 +37,7 @@ func List[P comparable](s State[P]) []infra.Row[P] {
 type Lock { holder sync.Ref[option.Option[string]] } implements infra.Lock
 
 // NewLock is a free lock.
-func NewLock() Lock { Lock{holder: sync.NewRef[option.Option[string]](option.None)} }
+func NewLock() Lock { Lock{sync.NewRef[option.Option[string]](option.None)} }
 
 func Acquire(l Lock, holder string) fails infra.Held {
 	let taken = sync.Modify(l.holder, func(h option.Option[string]) (option.Option[string], option.Option[string]) {
@@ -48,18 +48,18 @@ func Acquire(l Lock, holder string) fails infra.Held {
 			}
 		case option.None:
 		}
-		(option.None, option.Some[string]{Value: holder})
+		(option.None, option.Some[string]{holder})
 	})
 	match taken {
 	case option.Some[string] as other:
-		infra.Held{Holder: other.Value}
+		infra.Held{other.Value}
 	case option.None:
 	}
 }
 
 func Release(l Lock, holder string) {
 	l.holder.Update(func(h option.Option[string]) option.Option[string] {
-		if h == (option.Some[string]{Value: holder}) {
+		if h == (option.Some[string]{holder}) {
 			return option.None
 		}
 		h
@@ -68,14 +68,14 @@ func Release(l Lock, holder string) {
 
 func Break(l Lock, holder string) fails infra.Held {
 	let other = sync.Modify(l.holder, func(h option.Option[string]) (option.Option[string], option.Option[string]) {
-		if h == (option.Some[string]{Value: holder}) {
+		if h == (option.Some[string]{holder}) {
 			return (option.None, option.None)
 		}
 		(h, h)
 	})
 	match other {
 	case option.Some[string] as o:
-		infra.Held{Holder: o.Value}
+		infra.Held{o.Value}
 	case option.None:
 	}
 }
@@ -88,7 +88,7 @@ func Holder(l Lock) option.Option[string] { l.holder.Get() }
 type IntRows { s State[int] } implements infra.State[int]
 
 // NewIntRows is an empty store of int props with an unarmed fuse.
-func NewIntRows() IntRows { IntRows{s: NewState[int](testing.NewFuse())} }
+func NewIntRows() IntRows { IntRows{NewState[int](testing.NewFuse())} }
 
 func Get(r IntRows, id string) option.Option[infra.Row[int]] { r.s.Get(id) }
 

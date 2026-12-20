@@ -67,7 +67,7 @@ type BadCapacity { Capacity int }
 // New is an empty cache of capacity entries.
 func New[K comparable, V](capacity int) Cache[K, V] fails BadCapacity {
 	if capacity < 1 {
-		return BadCapacity{Capacity: capacity}
+		return BadCapacity{capacity}
 	}
 	let none = arena.Null[node[K, V]]()
 	Cache[K, V]{capacity: capacity, index: Map[K, arena.Ref[node[K, V]]]{}, nodes: arena.New[node[K, V]](), head: none, tail: none}

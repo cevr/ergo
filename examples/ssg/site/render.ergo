@@ -23,10 +23,10 @@ law VariablesAreEscaped(s string) {
 func scopeOf(text string, items []string) Scope {
 	let mut xs = []Value{}
 	for it in items {
-		xs = xs.Append(Text{S: it})
+		xs = xs.Append(Text{it})
 	}
-	let r = Map[string, Value]{"a": Text{S: text}, "b": Text{S: "2"}, "c": Text{S: "3"}, "d": Text{S: "4"}}
-	Top{Vars: Map[string, Value]{"v": Text{S: text}, "xs": List{Items: xs}, "r": Record{Fields: r}}}
+	let r = Map[string, Value]{"a": Text{text}, "b": Text{"2"}, "c": Text{"3"}, "d": Text{"4"}}
+	Top{Map[string, Value]{"v": Text{text}, "xs": List{xs}, "r": Record{r}}}
 }
 
 // outcome is the text of source rendered over scope with no includes, or
@@ -40,7 +40,7 @@ func outcome(source string, scope Scope) string {
 	case BadTag:
 		return "BadTag"
 	}
-	Render(Library{Templates: Map[string, Template]{}}, t, scope) catch {
+	Render(Library{Map[string, Template]{}}, t, scope) catch {
 	case Unbound:
 		"Unbound"
 	case NotAList:
@@ -120,7 +120,7 @@ func nodes(lib Library, chain []string, ns []Node, scope Scope) string fails Unb
 			// call (rows.md, Catch 5; G-ex-g-1).
 			let found = lookup(name, w.Line, scope, w.Path) catch {
 			case Unbound:
-				Text{S: ""}
+				Text{""}
 			}
 			if truthy(found) {
 				parts = parts.Append(try nodes(lib, chain, w.Body, scope))
@@ -128,7 +128,7 @@ func nodes(lib Library, chain []string, ns []Node, scope Scope) string fails Unb
 		case Include as inc:
 			for c in chain {
 				if c == inc.Name {
-					return IncludeCycle{Chain: chain.Append(inc.Name)}
+					return IncludeCycle{chain.Append(inc.Name)}
 				}
 			}
 			let t = match lib.Templates.Get(inc.Name) {
@@ -266,7 +266,7 @@ law IncludeCycleNamesTheChain(items []string) {
 // where t is text and xs an empty list, with the templates lib, as its
 // name and the line it names, or "ok".
 func renderFailure(lib Map[string, string], source string) string {
-	let vars = Map[string, Value]{"t": Text{S: "T"}, "xs": List{Items: []Value{}}}
+	let vars = Map[string, Value]{"t": Text{"T"}, "xs": List{[]Value{}}}
 	let _ = renderLib(lib, source, vars) catch {
 	case Unclosed as u:
 		return "Unclosed \(u.Template):\(u.Line) \(u.Tag)"
@@ -295,5 +295,5 @@ func renderLib(lib Map[string, string], source string, vars Map[string, Value]) 
 	for name, text in lib {
 		ts[name] = try Parse(name, text)
 	}
-	try Render(Library{Templates: ts}, try Parse("main", source), Top{Vars: vars})
+	try Render(Library{ts}, try Parse("main", source), Top{vars})
 }

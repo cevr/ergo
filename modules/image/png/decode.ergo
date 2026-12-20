@@ -77,17 +77,17 @@ func readHeader(data []byte) header fails NotPNG | BadHeader | BadChunk | BadCRC
 	try checkSignature(data)
 	let n = try chunkAt(data, 8)
 	if be32(data, 12) != kindIHDR {
-		return BadHeader{Reason: "the first chunk is not IHDR"}
+		return BadHeader{"the first chunk is not IHDR"}
 	}
 	if n != 13 {
-		return BadHeader{Reason: "IHDR is not 13 bytes"}
+		return BadHeader{"IHDR is not 13 bytes"}
 	}
 	let h = header{width: be32(data, 16), height: be32(data, 20), bitDepth: int(data[24]), colorType: int(data[25]), interlace: int(data[28])}
 	if h.width == 0 || h.height == 0 || h.width > maxChunk || h.height > maxChunk {
-		return BadHeader{Reason: "a side is zero or over 2^31-1"}
+		return BadHeader{"a side is zero or over 2^31-1"}
 	}
 	if data[26] != 0 || data[27] != 0 || h.interlace > 1 {
-		return BadHeader{Reason: "unknown compression, filter or interlace method"}
+		return BadHeader{"unknown compression, filter or interlace method"}
 	}
 	let d = h.bitDepth
 	let ok = match h.colorType {
@@ -101,7 +101,7 @@ func readHeader(data []byte) header fails NotPNG | BadHeader | BadChunk | BadCRC
 		false
 	}
 	if !ok {
-		return BadHeader{Reason: "the colour type does not allow the bit depth"}
+		return BadHeader{"the colour type does not allow the bit depth"}
 	}
 	h
 }
@@ -182,7 +182,7 @@ func scan(data []byte) parsed fails NotPNG | BadHeader | BadChunk | BadCRC | Mis
 				return BadChunk{Kind: "PLTE", Offset: at, Reason: "PLTE in a greyscale image"}
 			}
 			if n%3 != 0 || n == 0 || n/3 > 256 || (h.colorType == 3 && n/3 > (1<<h.bitDepth)) {
-				return BadPalette{Reason: "PLTE's length is not 3 to 768 bytes in threes, or indexes past the bit depth"}
+				return BadPalette{"PLTE's length is not 3 to 768 bytes in threes, or indexes past the bit depth"}
 			}
 			palette = data[body : body+n]
 		} else if kind == kindTRNS {
@@ -200,7 +200,7 @@ func scan(data []byte) parsed fails NotPNG | BadHeader | BadChunk | BadCRC | Mis
 				false
 			}
 			if !fits {
-				return BadPalette{Reason: "tRNS's length does not fit the colour type or the palette"}
+				return BadPalette{"tRNS's length does not fit the colour type or the palette"}
 			}
 			trns = data[body : body+n]
 		} else if (data[at+4] & 0x20) == 0 {
@@ -209,10 +209,10 @@ func scan(data []byte) parsed fails NotPNG | BadHeader | BadChunk | BadCRC | Mis
 		at = body + n + 4
 	}
 	if first < 0 {
-		return MissingChunk{Kind: "IDAT"}
+		return MissingChunk{"IDAT"}
 	}
 	if h.colorType == 3 && palette.Len() == 0 {
-		return MissingChunk{Kind: "PLTE"}
+		return MissingChunk{"PLTE"}
 	}
 	let idat = if spans.Len() == 2 { data[first : first+total] } else { joined(data, spans, total) }
 	parsed{hdr: h, palette: palette, trns: trns, idat: idat}
@@ -263,23 +263,23 @@ func Read(data []byte, lim raster.Limits) raster.Image fails NotPNG | BadHeader 
 	let want = rawSize(h)
 	let raw = zlib.Inflate(p.idat, want) catch {
 	case zlib.BadHeader as e:
-		return BadData{Cause: e}
+		return BadData{e}
 	case zlib.UnsupportedDict as e:
-		return BadData{Cause: e}
+		return BadData{e}
 	case zlib.BadBlock as e:
-		return BadData{Cause: e}
+		return BadData{e}
 	case zlib.BadDistance as e:
-		return BadData{Cause: e}
+		return BadData{e}
 	case zlib.BadHuffman as e:
-		return BadData{Cause: e}
+		return BadData{e}
 	case zlib.BadChecksum as e:
-		return BadData{Cause: e}
+		return BadData{e}
 	case zlib.Truncated as e:
-		return BadData{Cause: e}
+		return BadData{e}
 	case zlib.TrailingData as e:
-		return BadData{Cause: e}
+		return BadData{e}
 	case zlib.LimitExceeded as e:
-		return BadData{Cause: e}
+		return BadData{e}
 	}
 	if raw.Len() != want {
 		return Short{Want: want, Got: raw.Len()}
@@ -426,7 +426,7 @@ func expanded(raw []byte, p parsed, layout raster.Layout, depth raster.Depth) []
 				unfilterInto(&cur, o, up, y > 0, raw, at+1, rb, bpp, f)
 				let bad = expandRow(&pix, cur, o, p, ps, pw, ps.y0+y*ps.dy, obpp)
 				if bad {
-					return BadPalette{Reason: "a pixel's palette index has no entry"}
+					return BadPalette{"a pixel's palette index has no entry"}
 				}
 				at = at + 1 + rb
 				row = row + 1

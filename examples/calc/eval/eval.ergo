@@ -50,33 +50,33 @@ func Eval(e ast.Expr) Value fails DivByZero | Stuck | Unset { try In(e, Empty) }
 func In(e ast.Expr, env Env) Value fails DivByZero | Stuck | Unset {
 	match e {
 	case ast.Num as n:
-		IntV{N: n.V}
+		IntV{n.V}
 	case ast.BoolLit as b:
-		BoolV{B: b.V}
+		BoolV{b.V}
 	case ast.Var as v:
 		try lookup(env, v.Name)
 	case ast.Neg as n:
-		IntV{N: -try intIn(n.X, env)}
+		IntV{-try intIn(n.X, env)}
 	case ast.Not as n:
-		BoolV{B: !try boolIn(n.X, env)}
+		BoolV{!try boolIn(n.X, env)}
 	case ast.Bin as b:
 		match b.Op {
 		case ast.And:
 			if !try boolIn(b.L, env) {
-				return BoolV{B: false}
+				return BoolV{false}
 			}
-			BoolV{B: try boolIn(b.R, env)}
+			BoolV{try boolIn(b.R, env)}
 		case ast.Or:
 			if try boolIn(b.L, env) {
-				return BoolV{B: true}
+				return BoolV{true}
 			}
-			BoolV{B: try boolIn(b.R, env)}
+			BoolV{try boolIn(b.R, env)}
 		case ast.Add, ast.Sub, ast.Mul, ast.Div, ast.Mod, ast.Lt, ast.Eq:
 			let l = try In(b.L, env)
 			let r = try In(b.R, env)
 			try Apply(b.Op, l, r) catch {
 			case DivByZero:
-				return DivByZero{Where: ast.Print(e)}
+				return DivByZero{ast.Print(e)}
 			}
 		}
 	case ast.If as i:
@@ -99,41 +99,41 @@ func Apply(op ast.Op, l Value, r Value) Value fails DivByZero | Stuck {
 	case (IntV as a, IntV as b):
 		match op {
 		case ast.Add:
-			IntV{N: a.N + b.N}
+			IntV{a.N + b.N}
 		case ast.Sub:
-			IntV{N: a.N - b.N}
+			IntV{a.N - b.N}
 		case ast.Mul:
-			IntV{N: a.N * b.N}
+			IntV{a.N * b.N}
 		case ast.Div:
 			if b.N == 0 {
-				return DivByZero{Where: ""}
+				return DivByZero{""}
 			}
-			IntV{N: a.N / b.N}
+			IntV{a.N / b.N}
 		case ast.Mod:
 			if b.N == 0 {
-				return DivByZero{Where: ""}
+				return DivByZero{""}
 			}
-			IntV{N: a.N % b.N}
+			IntV{a.N % b.N}
 		case ast.Lt:
-			BoolV{B: a.N < b.N}
+			BoolV{a.N < b.N}
 		case ast.Eq:
-			BoolV{B: a.N == b.N}
+			BoolV{a.N == b.N}
 		case ast.And, ast.Or:
-			Stuck{Reason: ast.Symbol(op) + " needs bool operands"}
+			Stuck{ast.Symbol(op) + " needs bool operands"}
 		}
 	case (BoolV as a, BoolV as b):
 		match op {
 		case ast.Eq:
-			BoolV{B: a.B == b.B}
+			BoolV{a.B == b.B}
 		case ast.And:
-			BoolV{B: a.B && b.B}
+			BoolV{a.B && b.B}
 		case ast.Or:
-			BoolV{B: a.B || b.B}
+			BoolV{a.B || b.B}
 		case ast.Add, ast.Sub, ast.Mul, ast.Div, ast.Mod, ast.Lt:
-			Stuck{Reason: ast.Symbol(op) + " needs int operands"}
+			Stuck{ast.Symbol(op) + " needs int operands"}
 		}
 	case (IntV, BoolV), (BoolV, IntV):
-		Stuck{Reason: ast.Symbol(op) + " on an int and a bool"}
+		Stuck{ast.Symbol(op) + " on an int and a bool"}
 	}
 }
 
@@ -142,7 +142,7 @@ func intIn(e ast.Expr, env Env) int fails DivByZero | Stuck | Unset {
 	case IntV as i:
 		i.N
 	case BoolV:
-		Stuck{Reason: "an int is needed, not a bool"}
+		Stuck{"an int is needed, not a bool"}
 	}
 }
 
@@ -151,7 +151,7 @@ func boolIn(e ast.Expr, env Env) bool fails DivByZero | Stuck | Unset {
 	case BoolV as b:
 		b.B
 	case IntV:
-		Stuck{Reason: "a bool is needed, not an int"}
+		Stuck{"a bool is needed, not an int"}
 	}
 }
 
@@ -160,7 +160,7 @@ func lookup(env Env, name string) Value fails Unset {
 	for {
 		match at {
 		case Empty:
-			return Unset{Name: name}
+			return Unset{name}
 		case Def as d:
 			if d.Name == name {
 				return d.V
@@ -178,13 +178,13 @@ type Outcome = Ok{V Value} | Failed{Kind string}
 func Run(e ast.Expr) Outcome {
 	let v = Eval(e) catch {
 	case DivByZero:
-		return Failed{Kind: "division by zero"}
+		return Failed{"division by zero"}
 	case Stuck:
-		return Failed{Kind: "stuck"}
+		return Failed{"stuck"}
 	case Unset:
-		return Failed{Kind: "unset"}
+		return Failed{"unset"}
 	}
-	Ok{V: v}
+	Ok{v}
 }
 
 // evalIntIs reports whether Eval(e) is the int want.
@@ -241,8 +241,8 @@ func evalUnsetIs(e ast.Expr, want string) bool {
 // Arithmetic: Eval's arithmetic is the host's int arithmetic, for every
 // pair of ints: +, -, *, unary -, / and % (a division by zero fails).
 law Arithmetic(a int, b int) {
-	let x = ast.Num{V: a}
-	let y = ast.Num{V: b}
+	let x = ast.Num{a}
+	let y = ast.Num{b}
 	if !evalIntIs(ast.Bin{Op: ast.Add, L: x, R: y}, a+b) {
 		return false
 	}
@@ -252,7 +252,7 @@ law Arithmetic(a int, b int) {
 	if !evalIntIs(ast.Bin{Op: ast.Mul, L: x, R: y}, a*b) {
 		return false
 	}
-	if !evalIntIs(ast.Neg{X: x}, -a) {
+	if !evalIntIs(ast.Neg{x}, -a) {
 		return false
 	}
 	if !evalBoolIs(ast.Bin{Op: ast.Lt, L: x, R: y}, a < b) {
@@ -277,29 +277,29 @@ law Arithmetic(a int, b int) {
 law IntWraps(k int) {
 	let min = -9223372036854775807 - 1
 	let max = 9223372036854775807
-	let x = ast.Num{V: k}
-	if !evalIntIs(ast.Bin{Op: ast.Add, L: x, R: ast.Num{V: 1}}, k+1) {
+	let x = ast.Num{k}
+	if !evalIntIs(ast.Bin{Op: ast.Add, L: x, R: ast.Num{1}}, k+1) {
 		return false
 	}
-	if !evalIntIs(ast.Bin{Op: ast.Sub, L: x, R: ast.Num{V: 1}}, k-1) {
+	if !evalIntIs(ast.Bin{Op: ast.Sub, L: x, R: ast.Num{1}}, k-1) {
 		return false
 	}
-	if !evalIntIs(ast.Bin{Op: ast.Mul, L: x, R: ast.Num{V: 2}}, k*2) {
+	if !evalIntIs(ast.Bin{Op: ast.Mul, L: x, R: ast.Num{2}}, k*2) {
 		return false
 	}
-	if !evalIntIs(ast.Neg{X: x}, -k) {
+	if !evalIntIs(ast.Neg{x}, -k) {
 		return false
 	}
-	if !evalIntIs(ast.Neg{X: ast.Num{V: min}}, min) {
+	if !evalIntIs(ast.Neg{ast.Num{min}}, min) {
 		return false
 	}
-	if !evalIntIs(ast.Bin{Op: ast.Add, L: ast.Num{V: max}, R: ast.Num{V: 1}}, min) {
+	if !evalIntIs(ast.Bin{Op: ast.Add, L: ast.Num{max}, R: ast.Num{1}}, min) {
 		return false
 	}
-	if !evalIntIs(ast.Bin{Op: ast.Div, L: ast.Num{V: min}, R: ast.Num{V: -1}}, min) {
+	if !evalIntIs(ast.Bin{Op: ast.Div, L: ast.Num{min}, R: ast.Num{-1}}, min) {
 		return false
 	}
-	if !evalIntIs(ast.Bin{Op: ast.Mod, L: ast.Num{V: min}, R: ast.Num{V: -1}}, 0) {
+	if !evalIntIs(ast.Bin{Op: ast.Mod, L: ast.Num{min}, R: ast.Num{-1}}, 0) {
 		return false
 	}
 	true
@@ -307,9 +307,9 @@ law IntWraps(k int) {
 
 // ShortCircuits: &&, || and if evaluate only the operands they need.
 law ShortCircuits(cond bool, x int) {
-	let c = ast.BoolLit{V: cond}
-	let boom = ast.Bin{Op: ast.Div, L: ast.Num{V: 1}, R: ast.Num{V: 0}}
-	let value = ast.Num{V: x}
+	let c = ast.BoolLit{cond}
+	let boom = ast.Bin{Op: ast.Div, L: ast.Num{1}, R: ast.Num{0}}
+	let value = ast.Num{x}
 	if cond {
 		if !evalFailsKind(ast.Bin{Op: ast.And, L: c, R: boom}, "division by zero") {
 			return false
@@ -339,29 +339,29 @@ law ShortCircuits(cond bool, x int) {
 law LetShadows(a int, b int) {
 	let nested = ast.Let{
 		Name: "x",
-		Val:  ast.Num{V: a},
+		Val:  ast.Num{a},
 		Body: ast.Let{
 			Name: "x",
-			Val:  ast.Bin{Op: ast.Add, L: ast.Var{Name: "x"}, R: ast.Num{V: b}},
-			Body: ast.Var{Name: "x"},
+			Val:  ast.Bin{Op: ast.Add, L: ast.Var{"x"}, R: ast.Num{b}},
+			Body: ast.Var{"x"},
 		},
 	}
 	if !evalIntIs(nested, a+b) {
 		return false
 	}
-	let outer = ast.Let{Name: "x", Val: ast.Num{V: a}, Body: ast.Let{Name: "y", Val: ast.Num{V: b}, Body: ast.Var{Name: "x"}}}
+	let outer = ast.Let{Name: "x", Val: ast.Num{a}, Body: ast.Let{Name: "y", Val: ast.Num{b}, Body: ast.Var{"x"}}}
 	if !evalIntIs(outer, a) {
 		return false
 	}
-	let self = ast.Let{Name: "x", Val: ast.Var{Name: "x"}, Body: ast.Num{V: 1}}
+	let self = ast.Let{Name: "x", Val: ast.Var{"x"}, Body: ast.Num{1}}
 	if !evalUnsetIs(self, "x") {
 		return false
 	}
-	let wrong = ast.Let{Name: "x", Val: ast.Num{V: a}, Body: ast.Var{Name: "y"}}
+	let wrong = ast.Let{Name: "x", Val: ast.Num{a}, Body: ast.Var{"y"}}
 	if !evalUnsetIs(wrong, "y") {
 		return false
 	}
-	if !evalUnsetIs(ast.Var{Name: "missing"}, "missing") {
+	if !evalUnsetIs(ast.Var{"missing"}, "missing") {
 		return false
 	}
 	true

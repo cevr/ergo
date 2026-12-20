@@ -96,7 +96,7 @@ law SnapshotIsTheFiles(files Map[string, string], changed string, added string) 
 		return false
 	}
 	let want = Working(Files(v.trees, "r"))
-	edited && got == want && got.Get("a.txt") == option.Some[string]{Value: changed} && got.Get("new/untracked.txt") == option.Some[string]{Value: added} && got.Get("out/build") == option.None
+	edited && got == want && got.Get("a.txt") == option.Some[string]{changed} && got.Get("new/untracked.txt") == option.Some[string]{added} && got.Get("out/build") == option.None
 }
 
 // tracked is files without the paths the law writes itself, with a
@@ -120,7 +120,7 @@ func Read(v Vcs, root string, tree string) Map[string, string] fails work.VcsFai
 	case option.Some[Map[string, string]] as t:
 		t.Value
 	case option.None:
-		work.VcsFailed{Reason: "\(root): no tree \(tree)"}
+		work.VcsFailed{"\(root): no tree \(tree)"}
 	}
 }
 
@@ -128,7 +128,7 @@ func Keep(v Vcs, root string, tree string) string fails work.VcsFailed {
 	let head = try Head(v, root)
 	let s = v.store.Get()
 	if s.trees.Get(tree) == option.None {
-		return work.VcsFailed{Reason: "\(root): no tree \(tree)"}
+		return work.VcsFailed{"\(root): no tree \(tree)"}
 	}
 	committed(v, "k", Node{Tree: tree, Parents: []string{head}})
 }
@@ -146,7 +146,7 @@ func SetRef(v Vcs, root string, ref string, old string, value string) fails work
 		return work.Moved{Ref: ref, Want: old, Have: have}
 	}
 	if !known(v.store.Get(), value) {
-		return work.VcsFailed{Reason: "\(root): no object \(value)"}
+		return work.VcsFailed{"\(root): no object \(value)"}
 	}
 	let _ = Write(v.trees, root, ".git/"+ref, value)
 }
@@ -166,7 +166,7 @@ func Resolve(v Vcs, root string, rev string) string fails work.NoRevision | work
 		case option.None:
 		}
 	}
-	work.NoRevision{Rev: rev}
+	work.NoRevision{rev}
 }
 
 func Contains(v Vcs, root string, commit string, ancestor string) bool fails work.VcsFailed {
@@ -176,7 +176,7 @@ func Contains(v Vcs, root string, commit string, ancestor string) bool fails wor
 
 func Start(v Vcs, root string, branch string, commit string) fails work.VcsFailed {
 	let files = try checkout(v, root)
-	if files.Get(".git/HEAD") == (option.Some[string]{Value: commit}) {
+	if files.Get(".git/HEAD") == (option.Some[string]{commit}) {
 		// At the head: two ref writes, the index as it is.
 		let _ = Write(v.trees, root, ".git/branch", branch) && Write(v.trees, root, ".git/refs/heads/"+branch, commit)
 		return
@@ -190,8 +190,8 @@ func Start(v Vcs, root string, branch string, commit string) fails work.VcsFaile
 	} else {
 		if working != index {
 			for path, text in working {
-				if index.Get(path) != (option.Some[string]{Value: text}) {
-					return work.VcsFailed{Reason: "\(root): \(path) has a change a switch to \(commit) would lose"}
+				if index.Get(path) != (option.Some[string]{text}) {
+					return work.VcsFailed{"\(root): \(path) has a change a switch to \(commit) would lose"}
 				}
 			}
 		}
@@ -212,7 +212,7 @@ func PushesGuarded(v Vcs, root string) bool fails work.VcsFailed { (try Guarded(
 
 // Guarded is origin when its push URL is Guard.
 func Guarded(v Vcs, root string) []string fails work.VcsFailed {
-	if (try checkout(v, root)).Get(".git/config/remote.origin.pushurl") == (option.Some[string]{Value: Guard}) { []string{"origin"} } else { []string{} }
+	if (try checkout(v, root)).Get(".git/config/remote.origin.pushurl") == (option.Some[string]{Guard}) { []string{"origin"} } else { []string{} }
 }
 
 // Unguard drops origin's push URL when it is Guard.
@@ -317,10 +317,10 @@ func Push(v Vcs, root string, parent string, refs []work.Pushed) fails work.NotF
 	for p in refs {
 		let value = if s.commits.Get(p.From) != option.None { p.From } else { try Ref(v, root, p.From) }
 		if value == "" {
-			return work.VcsFailed{Reason: "\(root): no ref \(p.From)"}
+			return work.VcsFailed{"\(root): no ref \(p.From)"}
 		}
 		if p.To == "refs/heads/"+maps.GetOr(theirs, ".git/branch", "") {
-			return work.VcsFailed{Reason: "\(parent): \(p.To) is checked out there"}
+			return work.VcsFailed{"\(parent): \(p.To) is checked out there"}
 		}
 		let have = maps.GetOr(theirs, ".git/"+p.To, "")
 		if !p.Force && have != "" && !reaches(s, value, have) {
@@ -336,12 +336,12 @@ func Push(v Vcs, root string, parent string, refs []work.Pushed) fails work.NotF
 func Merge(v Vcs, root string, parent string, branch string) string fails work.Conflicted | work.VcsFailed {
 	let theirs = Resolve(v, parent, "refs/heads/"+branch) catch {
 	case work.NoRevision:
-		return work.VcsFailed{Reason: "\(parent): no branch \(branch)"}
+		return work.VcsFailed{"\(parent): no branch \(branch)"}
 	case work.VcsFailed as e:
 		return e
 	}
 	if !try Clean(v, root) {
-		return work.VcsFailed{Reason: "\(root): uncommitted changes; commit them first"}
+		return work.VcsFailed{"\(root): uncommitted changes; commit them first"}
 	}
 	let ours = try Head(v, root)
 	let s = v.store.Get()
@@ -443,7 +443,7 @@ func threeWay(base Map[string, string], ours Map[string, string], theirs Map[str
 				if merged.Conflicts.Len() > 0 {
 					conflicts = conflicts.Append(p)
 				}
-				option.Some[string]{Value: merged.Text}
+				option.Some[string]{merged.Text}
 			case _:
 				conflicts = conflicts.Append(p)
 				o
@@ -456,7 +456,7 @@ func threeWay(base Map[string, string], ours Map[string, string], theirs Map[str
 		}
 	}
 	if conflicts.Len() > 0 {
-		return work.Conflicted{Files: conflicts}
+		return work.Conflicted{conflicts}
 	}
 	out
 }
@@ -521,7 +521,7 @@ func treeOf(v Vcs, root string, commit string) Map[string, string] fails work.Vc
 	case option.Some[Node] as found:
 		maps.GetOr(s.trees, found.Value.Tree, Map[string, string]{})
 	case option.None:
-		work.VcsFailed{Reason: "\(root): no commit \(commit)"}
+		work.VcsFailed{"\(root): no commit \(commit)"}
 	}
 }
 
@@ -538,12 +538,12 @@ func checkOut(v Vcs, root string, files Map[string, string], index Map[string, s
 		}
 	}
 	for path, text in files {
-		if have.Get(path) != (option.Some[string]{Value: text}) {
+		if have.Get(path) != (option.Some[string]{text}) {
 			let _ = Write(v.trees, root, path, text)
 		}
 	}
 	for path, text in index {
-		if have.Get(".git/index/"+path) != (option.Some[string]{Value: text}) {
+		if have.Get(".git/index/"+path) != (option.Some[string]{text}) {
 			let _ = Write(v.trees, root, ".git/index/"+path, text)
 		}
 	}
@@ -574,7 +574,7 @@ func TreeOf(v Vcs, root string, commit string) string fails work.NoRevision | wo
 	case option.Some[Node] as n:
 		n.Value.Tree
 	case option.None:
-		work.NoRevision{Rev: commit}
+		work.NoRevision{commit}
 	}
 }
 
@@ -583,7 +583,7 @@ func Note(v Vcs, root string, commit string) string fails work.VcsFailed { maps.
 func SetNote(v Vcs, root string, commit string, text string) fails work.VcsFailed {
 	let _ = try checkout(v, root)
 	if v.store.Get().commits.Get(commit) == option.None {
-		return work.VcsFailed{Reason: "\(root): no commit \(commit)"}
+		return work.VcsFailed{"\(root): no commit \(commit)"}
 	}
 	let _ = Write(v.trees, root, notesFolder+commit, text)
 }
@@ -680,11 +680,11 @@ func indexOf(files Map[string, string]) Map[string, string] {
 func checkout(v Vcs, root string) Map[string, string] fails work.VcsFailed {
 	v.calls.Update(func(n int) int { n + 1 })
 	if !v.trees.Has(root) {
-		return work.VcsFailed{Reason: "\(root): no checkout"}
+		return work.VcsFailed{"\(root): no checkout"}
 	}
 	let files = Files(v.trees, root)
 	if files.Get(".git/branch") == option.None {
-		return work.VcsFailed{Reason: "\(root): not a git checkout"}
+		return work.VcsFailed{"\(root): not a git checkout"}
 	}
 	files
 }
@@ -694,7 +694,7 @@ func at(v Vcs, root string, path string) string fails work.VcsFailed {
 	case option.Some[string] as s:
 		s.Value
 	case option.None:
-		work.VcsFailed{Reason: "\(root): no \(path)"}
+		work.VcsFailed{"\(root): no \(path)"}
 	}
 }
 
@@ -838,7 +838,7 @@ func Unpicked(v Vcs, root string, objects string, base string, head string) int 
 // commitIn fails unless the store has commit.
 func commitIn(s Store, root string, commit string) fails work.VcsFailed {
 	if s.commits.Get(commit) == option.None {
-		return work.VcsFailed{Reason: "\(root): no commit \(commit)"}
+		return work.VcsFailed{"\(root): no commit \(commit)"}
 	}
 }
 

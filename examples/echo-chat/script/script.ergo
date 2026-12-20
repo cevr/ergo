@@ -123,14 +123,14 @@ func act(h mut Host, chat Chat, echo memory.Echo, clock time.Manual, line string
 	match w[0] {
 	case "connect":
 		let label = if ui.Find(h, screen.TryAgainLabel) == option.None { screen.ConnectLabel } else { screen.TryAgainLabel }
-		try on(h, ui.ClickOn{At: button(label)})
+		try on(h, ui.ClickOn{button(label)})
 	case "type":
-		try on(h, ui.FillIn{At: ui.WithPlaceholder{Text: screen.FieldLabel}, Text: rest})
+		try on(h, ui.FillIn{At: ui.WithPlaceholder{screen.FieldLabel}, Text: rest})
 	case "submit":
-		try on(h, ui.ClickOn{At: button(screen.SendLabel)})
+		try on(h, ui.ClickOn{button(screen.SendLabel)})
 		try send(h, chat, echo, clock)
 	case "enter":
-		try on(h, ui.KeyIn{Press: ui.KeyPress{Name: "Enter", Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}})
+		try on(h, ui.KeyIn{ui.KeyPress{Name: "Enter", Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}})
 		try send(h, chat, echo, clock)
 	case "push":
 		memory.Push(echo, rest) catch {
@@ -159,9 +159,9 @@ func act(h mut Host, chat Chat, echo memory.Echo, clock time.Manual, line string
 	case "wait":
 		let ms = strconv.Atoi(rest) catch {
 		case strconv.Malformed | strconv.OutOfRange:
-			return Bad{Why: "wait takes milliseconds: \(rest)"}
+			return Bad{"wait takes milliseconds: \(rest)"}
 		}
-		try on(h, ui.AdvanceBy{By: time.Times(1ms, ms)})
+		try on(h, ui.AdvanceBy{time.Times(1ms, ms)})
 	case "held":
 		io.Console.Println("  lines held: \(memory.Held(echo)); dialed: \(memory.Dialed(echo))")
 		return false
@@ -171,7 +171,7 @@ func act(h mut Host, chat Chat, echo memory.Echo, clock time.Manual, line string
 	case "quiet":
 		return false
 	case _:
-		return Bad{Why: "unknown word \(w[0])"}
+		return Bad{"unknown word \(w[0])"}
 	}
 	true
 }
@@ -199,7 +199,7 @@ func send(h mut Host, chat Chat, echo memory.Echo, clock time.Manual) fails acto
 	for text in talk.Outbox(chat.State()) {
 		memory.Send(echo, text) catch {
 		case talk.Unavailable:
-			ask(chat, talk.Unsent{Why: "Socket unavailable"})
+			ask(chat, talk.Unsent{"Socket unavailable"})
 			try ui.Settle(h)
 			return
 		}

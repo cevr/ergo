@@ -47,33 +47,33 @@ func closeSafe(s Store) needs go.Foreign {
 func execOutcomeTag(s memory.Store, env memory.Envelope) agreeOutcome fails memory.StoreFailed {
 	let res = s.Execute(env) catch {
 	case memory.NotFound:
-		return agreeRefused{Tag: "NotFound"}
+		return agreeRefused{"NotFound"}
 	case memory.AlreadyExists:
-		return agreeRefused{Tag: "AlreadyExists"}
+		return agreeRefused{"AlreadyExists"}
 	case memory.InvalidTransition:
-		return agreeRefused{Tag: "InvalidTransition"}
+		return agreeRefused{"InvalidTransition"}
 	case memory.CommandReused:
-		return agreeRefused{Tag: "CommandReused"}
+		return agreeRefused{"CommandReused"}
 	case memory.InvalidInput:
-		return agreeRefused{Tag: "InvalidInput"}
+		return agreeRefused{"InvalidInput"}
 	case memory.LeaseFenced:
-		return agreeRefused{Tag: "LeaseFenced"}
+		return agreeRefused{"LeaseFenced"}
 	case memory.ThreadDomainErr:
-		return agreeRefused{Tag: "ThreadDomainErr"}
+		return agreeRefused{"ThreadDomainErr"}
 	case memory.SubagentDomainErr:
-		return agreeRefused{Tag: "SubagentDomainErr"}
+		return agreeRefused{"SubagentDomainErr"}
 	case memory.HandleDomainErr:
-		return agreeRefused{Tag: "HandleDomainErr"}
+		return agreeRefused{"HandleDomainErr"}
 	case memory.LimitDomainErr:
-		return agreeRefused{Tag: "LimitDomainErr"}
+		return agreeRefused{"LimitDomainErr"}
 	case memory.RequestDomainErr:
-		return agreeRefused{Tag: "RequestDomainErr"}
+		return agreeRefused{"RequestDomainErr"}
 	case memory.CutoverDomainErr:
-		return agreeRefused{Tag: "CutoverDomainErr"}
+		return agreeRefused{"CutoverDomainErr"}
 	case memory.StoreFailed as e:
 		return e
 	}
-	agreeOK{Res: res}
+	agreeOK{res}
 }
 
 func verifyAllBackendsEqual(mem memory.MemStore, sqlStore Store, prefix string) bool fails memory.StoreFailed needs go.Foreign {
@@ -81,7 +81,7 @@ func verifyAllBackendsEqual(mem memory.MemStore, sqlStore Store, prefix string) 
 	let hf = memory.HandleFilter{Session: option.None, Owner: option.None, OpenOnly: false}
 	let qf = memory.QuestionFilter{ThreadID: option.None, Status: option.None}
 	let bq = memory.BootQuery{
-		RootID:                     option.Some[handle.ThreadID]{Value: rootID},
+		RootID:                     option.Some[handle.ThreadID]{rootID},
 		BootingOwner:               handle.OwnerID{ServerID: "srv-a", Location: "loc-1", Epoch: 1},
 		LiveForeignOwners:          []handle.OwnerID{handle.OwnerID{ServerID: "srv-b", Location: "loc-1", Epoch: 2}},
 		PendingRequestsSurviveBoot: true,
@@ -143,7 +143,7 @@ func agreeRuling(run string, j int, other bool) memory.Command {
 	case 2:
 		memory.CmdRecordUnitStep{Run: run, Index: 2, Step: turnOf("verifier", 1)}
 	case 3:
-		memory.CmdRecordUnitStep{Run: run, Index: 3, Step: memory.UnitHandedBack{Outcome: memory.UnitBlocked{Refusal: "no"}}}
+		memory.CmdRecordUnitStep{Run: run, Index: 3, Step: memory.UnitHandedBack{memory.UnitBlocked{"no"}}}
 	case 4:
 		memory.CmdAskUserAsync{ID: id, ThreadID: handle.ThreadID(run), HandleID: handle.HandleID("h-\(run)"), Owner: handle.OwnerID{ServerID: "atlas", Location: "unitrun", Epoch: 1}, Session: handle.SessionID("s"), Header: "ruling", Prompt: "rule", Assumption: memory.RulingStands(), Options: []string{}, TargetRole: subagent.RoleVerifier}
 	case 5:
@@ -151,7 +151,7 @@ func agreeRuling(run string, j int, other bool) memory.Command {
 	case 6:
 		memory.CmdRecordUnitStep{Run: run, Index: 4, Step: turnOf("verifier", 2)}
 	case 7:
-		memory.CmdRecordUnitStep{Run: run, Index: 5, Step: memory.UnitHandedBack{Outcome: memory.UnitReady{Head: "h", Checks: []string{}}}}
+		memory.CmdRecordUnitStep{Run: run, Index: 5, Step: memory.UnitHandedBack{memory.UnitReady{Head: "h", Checks: []string{}}}}
 	case _:
 		memory.CmdRecordUnitStep{Run: run, Index: 6, Step: turnOf("implementor", 1)}
 	}
@@ -188,7 +188,7 @@ func runAgreesWithMemory(steps []int) bool fails memory.StoreFailed needs go.For
 		Actor:      "harness",
 		AtMs:       int64(9000),
 		LeaseFence: option.None,
-		Command:    memory.CmdCreateThreadWithEnvironment{Spec: agreeEnvThreadSpec(envThread), Environment: option.Some[thread.Environment]{Value: thread.Memory{Seed: "seed-\(draw)"}}, EdgeLabel: "env"},
+		Command:    memory.CmdCreateThreadWithEnvironment{Spec: agreeEnvThreadSpec(envThread), Environment: option.Some[thread.Environment]{thread.Memory{"seed-\(draw)"}}, EdgeLabel: "env"},
 	}
 	let memStart = execOutcomeTag(mem, envStart) catch {
 	case e:
@@ -265,15 +265,15 @@ func seedCrashCommands(tag int, rootID handle.ThreadID, childID handle.ThreadID)
 		memory.Envelope{ID: memory.CommandID("c2-\(tag)"), Actor: "sys", AtMs: int64(110), LeaseFence: option.None, Command: memory.CmdStepLeaseCutover{LeaseID: leaseID, NewOwner: option.None, Action: cutover.ActBeginQuiesce}},
 		memory.Envelope{ID: memory.CommandID("c3-\(tag)"), Actor: "sys", AtMs: int64(120), LeaseFence: option.None, Command: memory.CmdStepLeaseCutover{LeaseID: leaseID, NewOwner: option.None, Action: cutover.ActOpenCutoverHandle{ID: handle.HandleID("h1-\(tag)"), Kind: handle.KindLand}}},
 		memory.Envelope{ID: memory.CommandID("c4-\(tag)"), Actor: "sys", AtMs: int64(130), LeaseFence: option.None, Command: memory.CmdStepLeaseCutover{LeaseID: leaseID, NewOwner: option.None, Action: cutover.ActStageTransfer}},
-		memory.Envelope{ID: memory.CommandID("c5-\(tag)"), Actor: "sys", AtMs: int64(140), LeaseFence: option.None, Command: memory.CmdStepLeaseCutover{LeaseID: leaseID, NewOwner: option.Some[handle.OwnerID]{Value: o2}, Action: cutover.ActCommitPersisted}},
+		memory.Envelope{ID: memory.CommandID("c5-\(tag)"), Actor: "sys", AtMs: int64(140), LeaseFence: option.None, Command: memory.CmdStepLeaseCutover{LeaseID: leaseID, NewOwner: option.Some[handle.OwnerID]{o2}, Action: cutover.ActCommitPersisted}},
 		memory.Envelope{ID: memory.CommandID("c6-\(tag)"), Actor: "op", AtMs: int64(200), LeaseFence: option.None, Command: memory.CmdCreateThread{Spec: crashThreadSpec(rootID, option.None), EdgeLabel: "root"}},
-		memory.Envelope{ID: memory.CommandID("c7-\(tag)"), Actor: "op", AtMs: int64(210), LeaseFence: option.None, Command: memory.CmdCreateThread{Spec: crashThreadSpec(childID, option.Some[handle.ThreadID]{Value: rootID}), EdgeLabel: "child"}},
+		memory.Envelope{ID: memory.CommandID("c7-\(tag)"), Actor: "op", AtMs: int64(210), LeaseFence: option.None, Command: memory.CmdCreateThread{Spec: crashThreadSpec(childID, option.Some[handle.ThreadID]{rootID}), EdgeLabel: "child"}},
 		memory.Envelope{ID: memory.CommandID("c8-\(tag)"), Actor: "op", AtMs: int64(220), LeaseFence: option.None, Command: memory.CmdStartTurn{ThreadID: rootID, TurnID: turn.TurnID("t-open-\(tag)")}},
 		memory.Envelope{ID: memory.CommandID("c9-\(tag)"), Actor: "op", AtMs: int64(230), LeaseFence: option.None, Command: memory.CmdStepTurn{ThreadID: rootID, Action: turn.ActionReceiveDelta}},
 		memory.Envelope{ID: memory.CommandID("c10-\(tag)"), Actor: "op", AtMs: int64(240), LeaseFence: option.None, Command: memory.CmdEnqueuePrompt{ThreadID: rootID, Prompt: thread.QueuedPrompt{ID: "pq1", Body: "after", RequestedMode: adapter.ModeAutoEdit}}},
 		memory.Envelope{ID: memory.CommandID("c11-\(tag)"), Actor: "op", AtMs: int64(250), LeaseFence: option.None, Command: memory.CmdInitSubagentTree{RootID: rootID, Bounds: subagent.TreeBounds{MaxDepth: 3, MaxFanOut: 4, MaxBudget: 8}}},
 		memory.Envelope{ID: memory.CommandID("c12-\(tag)"), Actor: "op", AtMs: int64(260), LeaseFence: option.None, Command: memory.CmdSpawnSubagent{RootID: rootID, ParentID: rootID, ChildID: childID, Role: subagent.RoleImplementor}},
-		memory.Envelope{ID: memory.CommandID("c13-\(tag)"), Actor: "op", AtMs: int64(270), LeaseFence: option.None, Command: memory.CmdOpenHandle{Spec: handle.OpenHandleSpec{ID: handle.HandleID("dead-call-\(tag)"), Kind: handle.KindCall, Owner: o1, Session: sessID, Summary: "lost call"}, SubagentRoot: option.Some[handle.ThreadID]{Value: rootID}, NodeID: option.Some[handle.ThreadID]{Value: childID}}},
+		memory.Envelope{ID: memory.CommandID("c13-\(tag)"), Actor: "op", AtMs: int64(270), LeaseFence: option.None, Command: memory.CmdOpenHandle{Spec: handle.OpenHandleSpec{ID: handle.HandleID("dead-call-\(tag)"), Kind: handle.KindCall, Owner: o1, Session: sessID, Summary: "lost call"}, SubagentRoot: option.Some[handle.ThreadID]{rootID}, NodeID: option.Some[handle.ThreadID]{childID}}},
 		memory.Envelope{ID: memory.CommandID("c14-\(tag)"), Actor: "op", AtMs: int64(280), LeaseFence: option.None, Command: memory.CmdOpenHandle{Spec: handle.OpenHandleSpec{ID: handle.HandleID("durable-land-\(tag)"), Kind: handle.KindLand, Owner: o1, Session: sessID, Summary: "durable"}, SubagentRoot: option.None, NodeID: option.None}},
 		memory.Envelope{ID: memory.CommandID("c15-\(tag)"), Actor: "op", AtMs: int64(290), LeaseFence: option.None, Command: memory.CmdOpenPoolHold{HoldKey: holdKey, ThreadID: rootID, AccountID: accID, RetryAtMs: int64(5000), ParentNotified: true}},
 		memory.Envelope{ID: memory.CommandID("c16-\(tag)"), Actor: "op", AtMs: int64(300), LeaseFence: option.None, Command: memory.CmdAskUserAsync{ID: qID, ThreadID: rootID, HandleID: handle.HandleID("qh-\(tag)"), Owner: o2, Session: sessID, Header: "H", Prompt: "Q?", Assumption: "yes", Options: []string{"yes", "no"}, TargetRole: subagent.RoleRoot}},
@@ -297,7 +297,7 @@ func verifyCrashReopenPostBoot(s3 Store, rootID handle.ThreadID, leaseID string,
 	let kview = try s3.GetKernelView(handle.SessionID("sess"))
 	let tv = try s3.GetThreadView(rootID)
 	let hv = try s3.GetHandleView(memory.HandleFilter{Session: option.None, Owner: option.None, OpenOnly: false})
-	let qs = try s3.GetQuestions(memory.QuestionFilter{ThreadID: option.Some[handle.ThreadID]{Value: rootID}, Status: option.None})
+	let qs = try s3.GetQuestions(memory.QuestionFilter{ThreadID: option.Some[handle.ThreadID]{rootID}, Status: option.None})
 	let noticeOK = match kview.Snapshot {
 	case option.Some[memory.KernelSnapshot] as sn:
 		sn.Value.LostNotice != ""
@@ -360,7 +360,7 @@ func runCrashReopenChecks(tag int) bool fails memory.StoreFailed needs go.Foreig
 		ID:         memory.CommandID("stale-\(tag)"),
 		Actor:      "old",
 		AtMs:       int64(400),
-		LeaseFence: option.Some[memory.LeaseFenceCheck]{Value: memory.LeaseFenceCheck{LeaseID: leaseID, ExpectedOwner: o1, ExpectedEpoch: 1, MinFencingToken: int64(1)}},
+		LeaseFence: option.Some[memory.LeaseFenceCheck]{memory.LeaseFenceCheck{LeaseID: leaseID, ExpectedOwner: o1, ExpectedEpoch: 1, MinFencingToken: int64(1)}},
 		Command:    memory.CmdEnqueuePrompt{ThreadID: rootID, Prompt: thread.QueuedPrompt{ID: "bad", Body: "fenced", RequestedMode: adapter.ModeAsk}},
 	}) catch {
 	case memory.LeaseFenced:
@@ -372,7 +372,7 @@ func runCrashReopenChecks(tag int) bool fails memory.StoreFailed needs go.Foreig
 		return false
 	}
 	let bootCmd = memory.CmdApplyBootReconcile{
-		RootID:                     option.Some[handle.ThreadID]{Value: rootID},
+		RootID:                     option.Some[handle.ThreadID]{rootID},
 		BootingOwner:               o1,
 		LiveForeignOwners:          []handle.OwnerID{o2},
 		PendingRequestsSurviveBoot: true,
@@ -503,7 +503,7 @@ func runSchemaVersionFence(tag int) bool fails memory.StoreFailed needs go.Forei
 	}
 	let _ = with context { sql.DB: raw2 } {
 		sqlite.WriteTransaction() {
-			let _ = try execTx("UPDATE schema_meta SET schema_version = ? WHERE id = 1", []sql.Value{sql.Int{N: int64(CurrentSchemaVersion())}})
+			let _ = try execTx("UPDATE schema_meta SET schema_version = ? WHERE id = 1", []sql.Value{sql.Int{int64(CurrentSchemaVersion())}})
 			let _ = try execTx("PRAGMA user_version = "+strconv.Itoa(CurrentSchemaVersion()), []sql.Value{})
 			true
 		}
@@ -542,7 +542,7 @@ func runRollbackAtomicity(tag int) bool fails memory.StoreFailed needs go.Foreig
 	let mut gotReuse = false
 	let _ = s.Execute(memory.Envelope{
 		ID:      memory.CommandID("rb1-\(tag)"), Actor: "op", AtMs: int64(110), LeaseFence: option.None,
-		Command: memory.CmdArchiveThread{ID: tid},
+		Command: memory.CmdArchiveThread{tid},
 	}) catch {
 	case memory.CommandReused:
 		gotReuse = true
@@ -558,11 +558,11 @@ func runRollbackAtomicity(tag int) bool fails memory.StoreFailed needs go.Foreig
 		sqlite.WriteTransaction() {
 			let _ = try execTx(
 				"INSERT INTO commands (command_id, actor, at_ms, payload_json, payload_digest) VALUES (?, 'abort', 120, '{}', 'd')",
-				[]sql.Value{sql.Text{S: "rb-abort-\(tag)"}},
+				[]sql.Value{sql.Text{"rb-abort-\(tag)"}},
 			)
 			let _ = try execTx(
 				"INSERT INTO events (seq, command_id, payload_digest, event_json) VALUES (999999, ?, 'd', '{}')",
-				[]sql.Value{sql.Text{S: "rb-abort-\(tag)"}},
+				[]sql.Value{sql.Text{"rb-abort-\(tag)"}},
 			)
 			try failMidTx()
 		}
@@ -602,7 +602,7 @@ func runConcurrentMultiWriterWAL() bool fails memory.StoreFailed needs go.Foreig
 	let _ = w1.Execute(memory.Envelope{
 		ID:      memory.CommandID("seed-1"), Actor: "init", AtMs: int64(100), LeaseFence: option.None,
 		Command: memory.CmdUpsertPoolAccount{
-			Pool: memory.PoolAccount{
+			memory.PoolAccount{
 				ID:              accID, Provider: "codex", Priority: 1, Healthy: true,
 				Window5hUsedPct: 95, Window5hResetMs: int64(2000),
 				Window7dUsedPct: 10, Window7dResetMs: int64(9000),
@@ -933,9 +933,9 @@ func runCommands(tag int) []memory.Envelope {
 		case 0:
 			memory.CmdEndRun{Session: session, SpillDir: "/ws/.atlas/spill/\(session)", Retain: (x+i)%2 == 0}
 		case 1:
-			memory.CmdRemoveRun{Session: session}
+			memory.CmdRemoveRun{session}
 		case 2:
-			memory.CmdRunRemoved{Session: session}
+			memory.CmdRunRemoved{session}
 		case _:
 			memory.CmdEndRun{Session: session, SpillDir: "/ws/.atlas/spill/\(session)", Retain: false}
 		}
@@ -994,7 +994,7 @@ func runLivesSurviveReopen(tag int) bool fails memory.StoreFailed needs go.Forei
 }
 
 func refusalEnv(id string, e memory.RefusalEntry) memory.Envelope {
-	memory.Envelope{ID: memory.CommandID(id), Actor: "refusal", AtMs: int64(100), LeaseFence: option.None, Command: memory.CmdRecordRefusal{Entry: e}}
+	memory.Envelope{ID: memory.CommandID(id), Actor: "refusal", AtMs: int64(100), LeaseFence: option.None, Command: memory.CmdRecordRefusal{e}}
 }
 
 func runOldStoreOpens(tag int) bool fails memory.StoreFailed needs go.Foreign {

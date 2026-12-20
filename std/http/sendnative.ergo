@@ -201,7 +201,7 @@ func readResponse(c own net.Conn, limits Limits, method string) Response fails S
 // Content-Length, or the bytes until the connection closes.
 func readResponseBody(head Head, method string, limits Limits, read func() string) Body fails SendFailed {
 	if method == "HEAD" || head.Status >= 100 && head.Status < 200 || head.Status == 204 || head.Status == 304 {
-		return Buffered{Text: ""}
+		return Buffered{""}
 	}
 	match Header(head.Fields, "Transfer-Encoding") {
 	case option.Some as te:
@@ -233,14 +233,14 @@ func readCloseDelimited(read func() string, max int) Body {
 	for {
 		let part = read()
 		if part == "" {
-			return Buffered{Text: b.String()}
+			return Buffered{b.String()}
 		}
 		if b.Len()+part.Len() > max {
-			return BodyTooLarge{Limit: max}
+			return BodyTooLarge{max}
 		}
 		b.WriteString(part)
 	}
-	Buffered{Text: b.String()}
+	Buffered{b.String()}
 }
 
 // responseFields is head's fields as Go's Response.Header gives them:
@@ -279,7 +279,7 @@ func SendsAgree(v sendVerdict, status uint16, body string, big bool) bool {
 
 func newSendVerdict() sendVerdict needs os.TestAmbient | os.TestLoopback {
 	let h = net.NewTestHost()
-	sendVerdict{agreesOf: func(status uint16, body string, big bool) bool {
+	sendVerdict{func(status uint16, body string, big bool) bool {
 		sendAgreesOn(h, status, body, big)
 	}}
 }

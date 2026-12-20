@@ -37,7 +37,7 @@ type infraPathDriveErr { Message string }
 type infraPathSession { world World } implements explore.PathSession[infraPathAct, explore.Observed[infraPathObs, infraPathOut, core.Never], infraPathDriveErr]
 
 func infraWantOf(st infraPathState) Want {
-	Want{Of: []int{st.D0, st.D1, 0, st.F0, 0, 0}}
+	Want{[]int{st.D0, st.D1, 0, st.F0, 0, 0}}
 }
 
 func infraDirVer(w World, id string) int {
@@ -81,45 +81,45 @@ func readInfraObs(w World) infraPathObs {
 func applyInfraAct(w World, act infraPathAct) infraPathOut fails infraPathDriveErr {
 	match act {
 	case InfraActApply as a:
-		let want = Want{Of: []int{a.D0, a.D1, 0, a.F0, 0, 0}}
+		let want = Want{[]int{a.D0, a.D1, 0, a.F0, 0, 0}}
 		match run(w, infra.Applying, "r1", want) {
 		case Finished as f:
 			if !converged(w, want) {
-				return infraPathDriveErr{Message: "apply did not converge"}
+				return infraPathDriveErr{"apply did not converge"}
 			}
-			InfraOutApplied{Steps: f.Steps.Len()}
+			InfraOutApplied{f.Steps.Len()}
 		case Crashed, Locked:
-			infraPathDriveErr{Message: "apply failed"}
+			infraPathDriveErr{"apply failed"}
 		}
 	case InfraActPlanSame:
 		let cur = infraPathState{D0: infraDirVer(w, "d0"), D1: infraDirVer(w, "d1"), F0: infraFileVer(w, "f0")}
 		match run(w, infra.Planning, "r1", infraWantOf(cur)) {
 		case Finished as f:
-			InfraOutPlanned{Steps: f.Steps.Len()}
+			InfraOutPlanned{f.Steps.Len()}
 		case Crashed, Locked:
-			infraPathDriveErr{Message: "plan failed"}
+			infraPathDriveErr{"plan failed"}
 		}
 	case InfraActDestroy:
 		match destroy(w, "r1") {
 		case Finished as f:
-			InfraOutDestroyed{Steps: f.Steps.Len()}
+			InfraOutDestroyed{f.Steps.Len()}
 		case Crashed, Locked:
-			infraPathDriveErr{Message: "destroy failed"}
+			infraPathDriveErr{"destroy failed"}
 		}
 	}
 }
 
 func Read(s infraPathSession) explore.Observed[infraPathObs, infraPathOut, core.Never] fails infraPathDriveErr {
-	explore.InitialRead[infraPathObs]{State: readInfraObs(s.world)}
+	explore.InitialRead[infraPathObs]{readInfraObs(s.world)}
 }
 
 func Apply(s infraPathSession, act infraPathAct) explore.Observed[infraPathObs, infraPathOut, core.Never] fails infraPathDriveErr {
 	let out = try applyInfraAct(s.world, act)
 	let obs = readInfraObs(s.world)
 	explore.StepResult[infraPathObs, infraPathOut, core.Never]{
-		Step: explore.StepObs[infraPathObs, infraPathOut, core.Never]{
+		explore.StepObs[infraPathObs, infraPathOut, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[infraPathObs]{Value: obs},
+			State:    option.Some[infraPathObs]{obs},
 			Outputs:  []infraPathOut{out},
 			Error:    option.None,
 			Terminal: false,
@@ -183,11 +183,11 @@ func infraPathStep(st infraPathState, act infraPathAct) (infraPathState, infraPa
 	match act {
 	case InfraActApply as a:
 		let nxt = infraPathState{D0: a.D0, D1: a.D1, F0: a.F0}
-		(nxt, InfraOutApplied{Steps: infraDiffSteps(st, nxt)})
+		(nxt, InfraOutApplied{infraDiffSteps(st, nxt)})
 	case InfraActPlanSame:
-		(st, InfraOutPlanned{Steps: 0})
+		(st, InfraOutPlanned{0})
 	case InfraActDestroy:
-		(infraPathState{D0: 0, D1: 0, F0: 0}, InfraOutDestroyed{Steps: infraLiveCount(st)})
+		(infraPathState{D0: 0, D1: 0, F0: 0}, InfraOutDestroyed{infraLiveCount(st)})
 	}
 }
 
@@ -203,7 +203,7 @@ func infraPathModel() explore.PathModel[infraPathState, infraPathAct, infraPathO
 				Next: next,
 				Obs:  explore.StepObs[infraPathObs, infraPathOut, core.Never]{
 					Kind:     explore.DisEmit,
-					State:    option.Some[infraPathObs]{Value: infraPathProject(next)},
+					State:    option.Some[infraPathObs]{infraPathProject(next)},
 					Outputs:  []infraPathOut{out},
 					Error:    option.None,
 					Terminal: false,
@@ -222,7 +222,7 @@ type InfraPaths {
 		let bounds = explore.PathBounds{MaxStates: 64, MaxEdges: 512, MaxPaths: 512, MaxSteps: 2048, MaxWork: 50000, MaxBytes: 4194304}
 		let res = explore.CheckPathsWithSink(
 			infraPathModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			bounds,
 			func(start infraPathState) explore.PathSession[infraPathAct, explore.Observed[infraPathObs, infraPathOut, core.Never], infraPathDriveErr] fails infraPathOpenErr {
 				try OpenSession(start)
@@ -242,5 +242,5 @@ type memoryInfraPaths {} implements InfraPaths
 
 func OpenSession(_ memoryInfraPaths, start infraPathState) infraPathSession fails infraPathOpenErr {
 	let _ = start
-	infraPathSession{world: newWorld()}
+	infraPathSession{newWorld()}
 }

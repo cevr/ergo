@@ -129,10 +129,10 @@ func RenewDue(n Node) fails owner.LeaseExpired | objstore.Unavailable needs owne
 	let cur = n.lease.Get()
 	let h = n.state.Get().H
 	if n.lock.skewed.Load() {
-		return owner.LeaseExpired{Name: h.Name}
+		return owner.LeaseExpired{h.Name}
 	}
 	if watchdogStalled(n) {
-		return owner.LeaseExpired{Name: h.Name}
+		return owner.LeaseExpired{h.Name}
 	}
 	n.lease.Set(try owner.RenewLease(h.Name, h.Inc, h.Config, cur))
 }

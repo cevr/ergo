@@ -29,7 +29,7 @@ func tryWorkPin(tool work.Tool, name string) int {
 }
 
 func tryWorkList(tool work.Tool) int {
-	let _ = tool.List(work.ListOptions{Status: false}) catch {
+	let _ = tool.List(work.ListOptions{false}) catch {
 	case work.Unkept:
 		return 1
 	case work.NoBase:
@@ -256,8 +256,8 @@ law WorkLockAndRegistryConcurrentLinearizable() {
 		let n1 = gen.OneOf([]string{"a", "b"})
 		let n2 = gen.OneOf([]string{"a", "b"})
 		let regPlans = [][]workRegAct{
-			[]workRegAct{RegPut{Name: n1, Id: "id1"}, RegHas{Name: n1}, RegDrop{Name: n1}},
-			[]workRegAct{RegPut{Name: n2, Id: "id2"}, RegHas{Name: n2}, RegHas{Name: n1}},
+			[]workRegAct{RegPut{Name: n1, Id: "id1"}, RegHas{n1}, RegDrop{n1}},
+			[]workRegAct{RegPut{Name: n2, Id: "id2"}, RegHas{n2}, RegHas{n1}},
 		}
 		testing.AgreesConcurrent(Map[string, string]{}, workRegStep, regPlans, func(act workRegAct) string {
 			match act {

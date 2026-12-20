@@ -115,7 +115,7 @@ func genDecodeRecord(text string) option.Option[genRecord] {
 			return option.None
 		}
 	}
-	option.Some[genRecord]{Value: genRecord{Env: env, Files: files, Dirs: dirs, FileSums: fileSums, DirSums: dirSums, Outs: outs}}
+	option.Some[genRecord]{genRecord{Env: env, Files: files, Dirs: dirs, FileSums: fileSums, DirSums: dirSums, Outs: outs}}
 }
 
 func genSortedUnique(items []string) []string {
@@ -408,7 +408,7 @@ type genStoreState {
 }
 
 func genStoreNew(cache string) genStore {
-	genStore{Cache: cache, State: sync.NewRef(genStoreState{Entries: Map[string, string]{}})}
+	genStore{Cache: cache, State: sync.NewRef(genStoreState{Map[string, string]{}})}
 }
 
 func genStoreGet(s genStore, key string) option.Option[string] needs fs.Files {
@@ -433,7 +433,7 @@ func genStoreGet(s genStore, key string) option.Option[string] needs fs.Files {
 		u.Entries = u.Entries.Put(key, text)
 		u
 	})
-	option.Some[string]{Value: text}
+	option.Some[string]{text}
 }
 
 func genStorePut(s genStore, key string, text string) needs fs.Files | fs.Writes {

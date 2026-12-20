@@ -11,7 +11,7 @@ func ListJobs(q Queue) Listing {
 	with context { jobs.Store: q.store, time.Clock: q.clock } {
 		let mut views = []View{}
 		for j in jobs.List() { views = views.Append(ViewOf(j)) }
-		Listing{Jobs: views}
+		Listing{views}
 	}
 }
 

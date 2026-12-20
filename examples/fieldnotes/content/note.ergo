@@ -40,7 +40,7 @@ type Reader machine[Part, Signal] {
 }
 
 func start(slug string) Part {
-	Head{E: journal.Entry{Slug: slug, Title: "", Day: "", Body: []string{}, Related: []string{}}}
+	Head{journal.Entry{Slug: slug, Title: "", Day: "", Body: []string{}, Related: []string{}}}
 }
 
 // Step reads one line. A blank line after a complete head opens the
@@ -53,7 +53,7 @@ func Step(p Part, l Line) Part fails BadLine {
 			try headDone(h.E, l.No)
 			return Body{E: h.E, Lines: []string{}}
 		}
-		Head{E: try field(h.E, l)}
+		Head{try field(h.E, l)}
 	case Body as b:
 		if text == "" {
 			return Body{E: paragraph(b.E, b.Lines), Lines: []string{}}

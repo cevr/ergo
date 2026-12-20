@@ -96,11 +96,11 @@ func databases(files fs.Host, dir string, asks queue.Queue[dbAsk]) fails queue.C
 			let opened = installed(files, path, x.Base)
 			match opened {
 			case option.Some{why}:
-				try x.Reply.Push(dbFailed{Reason: why})
+				try x.Reply.Push(dbFailed{why})
 			case option.None:
 				let db = local.Open(files, path) catch {
 				case local.Failed as f:
-					try x.Reply.Push(dbFailed{Reason: f.Reason})
+					try x.Reply.Push(dbFailed{f.Reason})
 					continue
 				}
 				try pool.Push(openDb{cell: x.Cell, db: db})
@@ -112,13 +112,13 @@ func databases(files fs.Host, dir string, asks queue.Queue[dbAsk]) fails queue.C
 			cells = next
 			match use {
 			case route.Superseded as s:
-				try x.Reply.Push(dbStale{Epoch: s.Epoch})
+				try x.Reply.Push(dbStale{s.Epoch})
 				continue
 			case route.OpenFile as o:
 				try dropEvicted(pool, o.Evict)
 				let db = local.Open(files, dir+"/"+string(x.Cell)) catch {
 				case local.Failed as f:
-					try x.Reply.Push(dbFailed{Reason: f.Reason})
+					try x.Reply.Push(dbFailed{f.Reason})
 					continue
 				}
 				try pool.Push(openDb{cell: x.Cell, db: db})
@@ -126,7 +126,7 @@ func databases(files fs.Host, dir string, asks queue.Queue[dbAsk]) fails queue.C
 			case route.Reuse:
 			}
 			let from = cursorOf(at, x.Cell)
-			let mut answer dbAnswer = dbFailed{Reason: "no open database of " + string(x.Cell)}
+			let mut answer dbAnswer = dbFailed{"no open database of " + string(x.Cell)}
 			for _ in 0..pool.Len() {
 				let o = try pool.Pop()
 				if o.cell == x.Cell {
@@ -147,7 +147,7 @@ func databases(files fs.Host, dir string, asks queue.Queue[dbAsk]) fails queue.C
 					if o.cell == x.Cell {
 						local.Checkpoint(o.db) catch {
 						case local.Failed as f:
-							answer = dbFailed{Reason: f.Reason}
+							answer = dbFailed{f.Reason}
 						}
 					}
 					try pool.Push(o)
@@ -165,9 +165,9 @@ func databases(files fs.Host, dir string, asks queue.Queue[dbAsk]) fails queue.C
 func commitOn(db local.DB, from wal.Cursor, id string) (dbAnswer, wal.Cursor) needs go.Foreign {
 	let (w, end) = local.Put(db, from, id) catch {
 	case local.Failed as f:
-		return (dbFailed{Reason: f.Reason}, from)
+		return (dbFailed{f.Reason}, from)
 	}
-	(dbWrote{W: w}, end)
+	(dbWrote{w}, end)
 }
 
 func cursorOf(at Map[owner.Cell, wal.Cursor], cell owner.Cell) wal.Cursor {
@@ -285,13 +285,13 @@ func decide(n ingress, cell owner.Cell, id string, idem bool) decided fails os.E
 		match way {
 		case route.Local:
 			let (s2, a) = try applyHeld(n, routed, cell, id, idem)
-			(s2, Here{A: a})
+			(s2, Here{a})
 		case route.Claimed as c:
 			let s1 = try install(n, routed, cell, c.Base)
 			let (s2, a) = try applyHeld(n, s1, cell, id, idem)
-			(s2, Here{A: a})
+			(s2, Here{a})
 		case route.Via as v:
-			(routed, There{V: v})
+			(routed, There{v})
 		case route.NoOwner:
 			(routed, Nobody)
 		}

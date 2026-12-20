@@ -53,21 +53,21 @@ func CallHostIn(m mut Machine, fi int, args []V, inits bool, cores int, folder s
 // With no folder it performs args as they are.
 func testfolderGate(folder string, op string, args []V, at string, cwd string) testfolderVerdict needs fs.Entries {
 	if folder == "" {
-		return testfolderPaths{Args: args}
+		return testfolderPaths{args}
 	}
 	if op == "ergo_exec_run" || op == "ergo_exec_run_in" {
-		return testfolderAnswered{Answer: HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: testfolderExecRefusal, Strs: []string{}}}
+		return testfolderAnswered{HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: testfolderExecRefusal, Strs: []string{}}}
 	}
 	let mut out = args
 	for a in testfolderPathArgs(op) {
 		let path = args[a.at].S
 		let (p, ok) = confineHost(folder, path, a.last, cwd)
 		if !ok {
-			return testfolderAnswered{Answer: fsFailedHost(op, at, 13)}
+			return testfolderAnswered{fsFailedHost(op, at, 13)}
 		}
 		out[a.at] = V{..args[a.at], S: p}
 	}
-	testfolderPaths{Args: out}
+	testfolderPaths{out}
 }
 
 // testfolderHolds is whether path lies in the test folder folder (any

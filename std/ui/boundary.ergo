@@ -237,7 +237,7 @@ func failIf(b bool) fails Pending {
 
 func failMissing(b bool) fails Missing {
 	if b {
-		return Missing{V: 0}
+		return Missing{0}
 	}
 }
 
@@ -255,7 +255,7 @@ func labelled(f mut Frame[int], name string) {
 }
 
 func labelShape(vals Map[string, string], n string) Shape[int] {
-	Shape[int]{Node: RowNode{Style: Plain()}, Kids: []Shape[int]{input(vals, n, n)}}
+	Shape[int]{Node: RowNode{Plain()}, Kids: []Shape[int]{input(vals, n, n)}}
 }
 
 func bview(f mut Frame[int], s bstate) {
@@ -344,21 +344,21 @@ func bshape(s bstate, vals Map[string, string]) []Shape[int] {
 			for k in s.keys {
 				row = row.Append(input(vals, "r\(k)", "r"))
 			}
-			box = box.Append(Shape[int]{Node: RowNode{Style: Plain()}, Kids: row})
+			box = box.Append(Shape[int]{Node: RowNode{Plain()}, Kids: row})
 		} else if s.fail <= 4 {
 			box = box.Append(leaf(TextNode{Value: "wait", Style: Plain()}))
 			box = box.Append(labelShape(vals, "arm"))
 		}
-		kids = kids.Append(Shape[int]{Node: BoxNode{Style: Plain()}, Kids: box})
+		kids = kids.Append(Shape[int]{Node: BoxNode{Plain()}, Kids: box})
 	}
 	let mut deep = "deep"
 	if deepStops(s) {
 		deep = "deeparm"
 	}
-	kids = kids.Append(Shape[int]{Node: RowNode{Style: Plain()}, Kids: []Shape[int]{labelShape(vals, deep)}})
+	kids = kids.Append(Shape[int]{Node: RowNode{Plain()}, Kids: []Shape[int]{labelShape(vals, deep)}})
 	kids = kids.Append(labelShape(vals, "tail"))
 	kids = kids.Append(input(vals, "after", "after"))
-	[]Shape[int]{Shape[int]{Node: ColumnNode{Style: Plain()}, Kids: kids}}
+	[]Shape[int]{Shape[int]{Node: ColumnNode{Plain()}, Kids: kids}}
 }
 
 // deepStops is whether the Row group after the Box stops at s: then the
@@ -476,7 +476,7 @@ func liveLoad[E](f mut Frame[E], r arena.Ref[node[E]], id ident, key Key) option
 	match loadAt(f, r, id) {
 	case option.Some[slot] as s:
 		if s.Value.key == key {
-			return option.Some{Value: s.Value}
+			return option.Some{s.Value}
 		}
 		option.None
 	case option.None:

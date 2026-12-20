@@ -77,9 +77,9 @@ func DispatchJSON(raw string) string fails runErr {
 	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 	let root = json.Decode(codec, raw) catch {
 	case json.Malformed as e:
-		return runErr{msg: e.Reason}
+		return runErr{e.Reason}
 	case _:
-		return runErr{msg: "bad json"}
+		return runErr{"bad json"}
 	}
 	let obj = try asObj(root)
 	let mut kind = ""
@@ -109,7 +109,7 @@ func DispatchJSON(raw string) string fails runErr {
 	if kind == "mvs" {
 		return try handleMVS(obj)
 	}
-	runErr{msg: "unknown op \(kind)"}
+	runErr{"unknown op \(kind)"}
 }
 
 func handleProclimit(obj json.Object) string fails runErr {
@@ -230,11 +230,11 @@ func handleBudget(obj json.Object) string fails runErr {
 	}
 	let peaks = budget.DecodePeaksJSON(peaksRaw) catch {
 	case budget.BudgetError as e:
-		return runErr{msg: e.Message}
+		return runErr{e.Message}
 	}
 	let mut st = budget.DecodeStateJSON(stateRaw) catch {
 	case budget.BudgetError as e:
-		return runErr{msg: e.Message}
+		return runErr{e.Message}
 	}
 	let rules = budget.Rules{Cores: cores, Memory: mem, Share: share, Backfill: backfill, HasPeaks: true, Peaks: peaks, Default: dflt}
 
@@ -245,7 +245,7 @@ func handleBudget(obj json.Object) string fails runErr {
 			let entryRaw = try strField(opObj, "entry_json")
 			let est = budget.DecodeStateJSON("{\"holders\":[],\"waiters\":[\(entryRaw)],\"next_ticket\":0}") catch {
 			case budget.BudgetError as e:
-				return runErr{msg: e.Message}
+				return runErr{e.Message}
 			}
 			let m = budget.Join(&st, rules, est.Waiters[0])
 			stepMoves = stepMoves.Append(m)
@@ -375,7 +375,7 @@ func handleProducer(obj json.Object) string fails runErr {
 	let info = producer.BuildInfo{GoVersion: goVer, MainPath: mainPath, MainVersion: mainVer, Settings: settings}
 	let imgStr = base64.Decode(base64.StdEncoding, imgB64) catch {
 	case base64.Malformed:
-		return runErr{msg: "bad base64 image"}
+		return runErr{"bad base64 image"}
 	}
 	let mut memo = producer.ParseMemo(memoText)
 	let id = producer.AcquireFromImage(openErr, imgStr.Bytes(), readErr, true, info, nonce, &memo, imgKey, hasKey)
@@ -386,11 +386,11 @@ func handleProducer(obj json.Object) string fails runErr {
 	if machoB64 != "" {
 		let mStr = base64.Decode(base64.StdEncoding, machoB64) catch {
 		case base64.Malformed:
-			return runErr{msg: "bad base64 macho"}
+			return runErr{"bad base64 macho"}
 		}
 		let cStr = base64.Decode(base64.StdEncoding, cdhashB64) catch {
 		case base64.Malformed:
-			return runErr{msg: "bad base64 cdhash"}
+			return runErr{"bad base64 cdhash"}
 		}
 		let authed = producer.VerifyCodeSignature(mStr.Bytes(), cStr.Bytes()) catch {
 		case producer.VerifyError as e:
@@ -490,7 +490,7 @@ func handleToolchain(obj json.Object) string fails runErr {
 	if zipB64 != "" {
 		let zStr = base64.Decode(base64.StdEncoding, zipB64) catch {
 		case base64.Malformed:
-			return runErr{msg: "bad base64 zip"}
+			return runErr{"bad base64 zip"}
 		}
 		zipHash = toolchain.HashZipBytes(zStr.Bytes()) catch {
 		case toolchain.ToolchainError as e:
@@ -505,7 +505,7 @@ func handleToolchain(obj json.Object) string fails runErr {
 	if pinLockText != "" {
 		let pl = toolchain.ParsePinLock(pinLockText) catch {
 		case toolchain.ToolchainError as e:
-			return runErr{msg: e.Message}
+			return runErr{e.Message}
 		}
 		pinGo = pl.Go
 		pinPatch = pl.Patch
@@ -660,7 +660,7 @@ func handleMVS(obj json.Object) string fails runErr {
 	let reqs = try modReqsField(obj, "reqs")
 	let selected = toolchain.ResolveMVS(roots, reqs) catch {
 	case toolchain.ToolchainError as e:
-		return runErr{msg: e.Message}
+		return runErr{e.Message}
 	}
 	let mut lines = []string{}
 	for mv in selected {
@@ -689,7 +689,7 @@ func modReqsField(obj json.Object, key string) Map[string, []toolchain.ModVer] f
 	for s in raw {
 		let eq = strings.Index(s, "=")
 		if eq <= 0 {
-			return runErr{msg: key + ": want path@version=req@version,..."}
+			return runErr{key + ": want path@version=req@version,..."}
 		}
 		let from = try parseModVer(s[0:eq])
 		let mut rs = []toolchain.ModVer{}
@@ -707,7 +707,7 @@ func modReqsField(obj json.Object, key string) Map[string, []toolchain.ModVer] f
 func parseModVer(s string) toolchain.ModVer fails runErr {
 	let at = strings.LastIndex(s, "@")
 	if at <= 0 || at == s.Len()-1 {
-		return runErr{msg: "want path@version, got " + s}
+		return runErr{"want path@version, got " + s}
 	}
 	toolchain.ModVer{Path: s[0:at], Version: s[at+1 : s.Len()]}
 }
@@ -730,7 +730,7 @@ func encodeStrMap(t json.Text, m Map[string, string]) {
 	for k in keys {
 		t.Key(k)
 		match m.Get(k) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			t.String(v)
 		case option.None:
 			t.String("")
@@ -744,7 +744,7 @@ func asObj(v json.Value) json.Object fails runErr {
 	case json.Object as o:
 		o
 	case _:
-		return runErr{msg: "expected json object"}
+		return runErr{"expected json object"}
 	}
 }
 
@@ -753,14 +753,14 @@ func asStr(v json.Value) string fails runErr {
 	case json.Str as s:
 		s.Value
 	case _:
-		return runErr{msg: "expected json string"}
+		return runErr{"expected json string"}
 	}
 }
 
 func findField(obj json.Object, key string) option.Option[json.Value] {
 	for m in obj.Members {
 		if m.Key == key {
-			return option.Some{Value: m.Value}
+			return option.Some{m.Value}
 		}
 	}
 	option.None
@@ -768,7 +768,7 @@ func findField(obj json.Object, key string) option.Option[json.Value] {
 
 func strField(obj json.Object, key string) string fails runErr {
 	match findField(obj, key) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		try asStr(v)
 	case option.None:
 		""
@@ -777,12 +777,12 @@ func strField(obj json.Object, key string) string fails runErr {
 
 func boolField(obj json.Object, key string) bool fails runErr {
 	match findField(obj, key) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		match v {
 		case json.Boolean as b:
 			b.Value
 		case _:
-			return runErr{msg: "expected bool"}
+			return runErr{"expected bool"}
 		}
 	case option.None:
 		false
@@ -791,7 +791,7 @@ func boolField(obj json.Object, key string) bool fails runErr {
 
 func u64Field(obj json.Object, key string) uint64 fails runErr {
 	match findField(obj, key) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		match v {
 		case json.Num:
 			let raw = json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v)
@@ -799,13 +799,13 @@ func u64Field(obj json.Object, key string) uint64 fails runErr {
 			for i in 0..raw.Len() {
 				let c = raw[i]
 				if c < byte('0') || c > byte('9') {
-					return runErr{msg: "bad uint64"}
+					return runErr{"bad uint64"}
 				}
 				acc = acc*uint64(10) + uint64(c-byte('0'))
 			}
 			return acc
 		case _:
-			return runErr{msg: "expected number"}
+			return runErr{"expected number"}
 		}
 	case option.None:
 		uint64(0)
@@ -814,7 +814,7 @@ func u64Field(obj json.Object, key string) uint64 fails runErr {
 
 func strListField(obj json.Object, key string) []string fails runErr {
 	match findField(obj, key) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		match v {
 		case json.Null:
 			[]string{}
@@ -825,7 +825,7 @@ func strListField(obj json.Object, key string) []string fails runErr {
 			}
 			out
 		case _:
-			return runErr{msg: "expected array"}
+			return runErr{"expected array"}
 		}
 	case option.None:
 		[]string{}
@@ -834,7 +834,7 @@ func strListField(obj json.Object, key string) []string fails runErr {
 
 func objListField(obj json.Object, key string) []json.Object fails runErr {
 	match findField(obj, key) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		match v {
 		case json.Null:
 			[]json.Object{}
@@ -845,7 +845,7 @@ func objListField(obj json.Object, key string) []json.Object fails runErr {
 			}
 			out
 		case _:
-			return runErr{msg: "expected array of objects"}
+			return runErr{"expected array of objects"}
 		}
 	case option.None:
 		[]json.Object{}
@@ -854,7 +854,7 @@ func objListField(obj json.Object, key string) []json.Object fails runErr {
 
 func strMapField(obj json.Object, key string) Map[string, string] fails runErr {
 	match findField(obj, key) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		match v {
 		case json.Null:
 			Map[string, string]{}
@@ -865,7 +865,7 @@ func strMapField(obj json.Object, key string) Map[string, string] fails runErr {
 			}
 			out
 		case _:
-			return runErr{msg: "expected string map"}
+			return runErr{"expected string map"}
 		}
 	case option.None:
 		Map[string, string]{}

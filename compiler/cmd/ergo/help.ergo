@@ -144,13 +144,13 @@ func LookupCommand(args []string) option.Option[CommandDesc] {
 		let two = args[0] + " " + args[1]
 		for c in cmds {
 			if c.Name == two {
-				return option.Some[CommandDesc]{Value: c}
+				return option.Some[CommandDesc]{c}
 			}
 		}
 	}
 	for c in cmds {
 		if c.Name == args[0] {
-			return option.Some[CommandDesc]{Value: c}
+			return option.Some[CommandDesc]{c}
 		}
 	}
 	option.None

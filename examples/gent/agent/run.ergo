@@ -49,7 +49,7 @@ func Resume(l Limits, j journal.Journal[State, Signal]) Session fails journal.Fa
 	for e in try Recover(l, log.Signals) {
 		j.Append(e, kept) catch {
 		case journal.Stale as s:
-			return journal.Failed{Reason: "another session kept signals: \(s.Expected) expected, \(s.Actual) kept"}
+			return journal.Failed{"another session kept signals: \(s.Expected) expected, \(s.Actual) kept"}
 		case journal.Failed as f:
 			return f
 		}
@@ -71,7 +71,7 @@ func RecordOf(s Session) Recorded {
 // Say sends text to s and waits until the turn it starts waits for the
 // person: the state it is in then, Idle at its end or Approving. A text
 // of spaces starts no turn.
-func Say(s Session, text string) State { tell(s, Submit{Text: text}) }
+func Say(s Session, text string) State { tell(s, Submit{text}) }
 
 // tell sends e to s and waits until the state has changed and waits for
 // the person, or has ended.

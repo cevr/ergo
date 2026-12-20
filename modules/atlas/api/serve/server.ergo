@@ -123,11 +123,11 @@ type bodyOutcome = bodyText{text string} | bodyFailed{resp http.Response}
 func readJSONBodyText(req http.Request) bodyOutcome {
 	match req.Body {
 	case http.Buffered as b:
-		bodyText{text: b.Text}
+		bodyText{b.Text}
 	case http.BodyTooLarge:
-		bodyFailed{resp: http.JSON(413, "{\"error\":\"request body too large\"}")}
+		bodyFailed{http.JSON(413, "{\"error\":\"request body too large\"}")}
 	case http.BodyReadFailed as rf:
-		bodyFailed{resp: http.JSON(400, "{\"error\":\"\(rf.Reason)\"}")}
+		bodyFailed{http.JSON(400, "{\"error\":\"\(rf.Reason)\"}")}
 	}
 }
 
@@ -162,23 +162,23 @@ func ResourcesOf(srv AtlasServer) mcp.ResourceSet {
 		case "atlas://threads":
 			let threads = srv.Service.ThreadList(api.ThreadListInput{IncludeArchived: true, Limit: json.Absent, Offset: json.Absent}) catch {
 			case memory.InvalidInput as e:
-				return mcp.ResourceError{Message: e.Reason}
+				return mcp.ResourceError{e.Reason}
 			case memory.StoreFailed as e:
-				return mcp.ResourceError{Message: e.Reason}
+				return mcp.ResourceError{e.Reason}
 			}
 			let txt = json.Encode(json.Codec[api.ThreadListOutput]{MaxBytes: 0, MaxDepth: 0}, threads)
 			[]mcp.ResourceContents{mcp.TextContents(uri, "application/json", txt)}
 		case "atlas://pool":
-			let pv = srv.Service.PoolView(api.PoolViewInput{NowMs: srv.Now()}) catch {
+			let pv = srv.Service.PoolView(api.PoolViewInput{srv.Now()}) catch {
 			case memory.InvalidInput as e:
-				return mcp.ResourceError{Message: e.Reason}
+				return mcp.ResourceError{e.Reason}
 			case memory.StoreFailed as e:
-				return mcp.ResourceError{Message: e.Reason}
+				return mcp.ResourceError{e.Reason}
 			}
 			let txt = json.Encode(json.Codec[api.PoolViewOutput]{MaxBytes: 0, MaxDepth: 0}, pv)
 			[]mcp.ResourceContents{mcp.TextContents(uri, "application/json", txt)}
 		case _:
-			mcp.ResourceNotFound{URI: uri}
+			mcp.ResourceNotFound{uri}
 		}
 	})
 }
@@ -219,7 +219,7 @@ func handleWellnessHTTP(srv AtlasServer) http.Response {
 }
 
 func handleCapacityHTTP(srv AtlasServer) http.Response {
-	let rep = srv.Service.HostCapacityGet(api.HostCapacityInput{Volumes: srv.Policy.Volumes}) catch {
+	let rep = srv.Service.HostCapacityGet(api.HostCapacityInput{srv.Policy.Volumes}) catch {
 	case memory.InvalidInput as e:
 		return http.JSON(400, "{\"error\":\"\(e.Reason)\"}")
 	case api.HostCapacityFailed as e:
@@ -279,7 +279,7 @@ func HandleHTTP(srv AtlasServer, req http.Request) http.Response fails http.Star
 		let opts = httpmcp.Options{
 			AllowedOrigins: []string{},
 			MaxBodyBytes:   1048576,
-			Sessions:       httpmcp.Stateful{Store: srv.Sessions},
+			Sessions:       httpmcp.Stateful{srv.Sessions},
 		}
 		let ep = api.NewMcpEndpoint(srv.Auth, api.StoreOf(srv.Service), opts, srv.Now, func(caller api.AuthenticatedCaller) mcp.FullServer {
 			BuildMcpServer(srv, caller)

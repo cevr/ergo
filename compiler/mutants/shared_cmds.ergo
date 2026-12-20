@@ -16,9 +16,9 @@ func ParseSharedCommands(text string) []NamedCommand fails LedgerError {
 	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 	let root = json.Decode(codec, text) catch {
 	case json.Malformed as e:
-		return MalformedJSON{Reason: e.Reason}
+		return MalformedJSON{e.Reason}
 	case _:
-		return MalformedJSON{Reason: "failed to decode json value"}
+		return MalformedJSON{"failed to decode json value"}
 	}
 	let cmds = try parseCommands(root, "$")
 	for c in cmds {

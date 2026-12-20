@@ -92,8 +92,8 @@ type Todo machine[List, Op] {
 	// and the open count as they were.
 	law AddThenRemoveRestores(seed int, text string) {
 		let l = built(seed)
-		let added = after(l, Add{Text: "x" + text})
-		let back = after(added, Remove{Id: l.Next})
+		let added = after(l, Add{"x" + text})
+		let back = after(added, Remove{l.Next})
 		sameItems(back.Items, l.Items) && back.Left == l.Left
 	},
 
@@ -121,7 +121,7 @@ type Todo machine[List, Op] {
 	law BlankAddsNothing(seed int, spaces int) {
 		let l = built(seed)
 		let blank = strings.Repeat(" ", below(spaces, 4))
-		after(l, Add{Text: blank}).Items.Len() == l.Items.Len()
+		after(l, Add{blank}).Items.Len() == l.Items.Len()
 	},
 }
 
@@ -135,15 +135,15 @@ func opOf(l List, k int) Op {
 	let id = below(k/7, l.Next+1)
 	match below(k, 7) {
 	case 0, 1:
-		Add{Text: "item \(below(k/3, 9))"}
+		Add{"item \(below(k/3, 9))"}
 	case 2, 3:
-		Flip{Id: id}
+		Flip{id}
 	case 4:
-		Remove{Id: id}
+		Remove{id}
 	case 5:
 		ClearDone
 	case _:
-		ShowOnly{Show: Open}
+		ShowOnly{Open}
 	}
 }
 

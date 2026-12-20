@@ -24,7 +24,7 @@ func bellStep(l Ledger[int, int], s Bell) machines.Decision[Ledger[int, int], Re
 
 // bellTimer rings 10s after the entry opens.
 func bellTimer(l Ledger[int, int]) option.Option[machines.Timeout[Bell]] {
-	option.Some[machines.Timeout[Bell]]{Value: machines.Timeout[Bell]{In: 10s, Signal: Ring}}
+	option.Some[machines.Timeout[Bell]]{machines.Timeout[Bell]{In: 10s, Signal: Ring}}
 }
 
 // Bells is the law's machine.
@@ -70,10 +70,10 @@ law KeepKeepsTheTimer(notes []int) {
 		if i >= 9 {
 			break
 		}
-		trace = trace.Append(machines.Timed[Bell]{At: duration(int64(i+1) * int64(1s)), Signal: Note{N: n}})
+		trace = trace.Append(machines.Timed[Bell]{At: duration(int64(i+1) * int64(1s)), Signal: Note{n}})
 	}
 	let before = trace.Len()
-	trace = trace.Append(machines.Timed[Bell]{At: 10s + 500ms, Signal: Note{N: 1}})
+	trace = trace.Append(machines.Timed[Bell]{At: 10s + 500ms, Signal: Note{1}})
 	let c = testing.NewVirtualClock(0)
 	let at = with context { time.Scheduler: c, time.Clock: c } { rung(trace, 60s) }
 	at == before

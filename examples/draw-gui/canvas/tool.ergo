@@ -70,7 +70,7 @@ func Start() State { Open(Empty()) }
 
 // Open is the tool on the picture p.
 func Open(p Picture) State {
-	Idle{C: Canvas{Pic: p, View: View{Pan: Point{X: 0, Y: 0}, Zoom: 100}, Tool: PenTool, Layer: 0, Selected: []int{}}}
+	Idle{Canvas{Pic: p, View: View{Pan: Point{X: 0, Y: 0}, Zoom: 100}, Tool: PenTool, Layer: 0, Selected: []int{}}}
 }
 
 // CanvasOf is the canvas of any mode.
@@ -121,7 +121,7 @@ func idle(c Canvas, sig Signal) machines.Decision[State, Output] {
 	case Drag, Up:
 		machines.Ignore
 	case Pick as p:
-		machines.Stay[State]{Next: Idle{C: Canvas{..c, Tool: p.Tool}}}
+		machines.Stay[State]{Next: Idle{Canvas{..c, Tool: p.Tool}}}
 	case Delete:
 		if c.Selected.Len() == 0 {
 			return machines.Reject
@@ -130,25 +130,25 @@ func idle(c Canvas, sig Signal) machines.Decision[State, Output] {
 		for id in c.Selected {
 			pic = Remove(pic, id)
 		}
-		machines.Emit[State, Output]{Next: Idle{C: Canvas{..c, Pic: pic, Selected: []int{}}}, Output: Removed{Ids: c.Selected}}
+		machines.Emit[State, Output]{Next: Idle{Canvas{..c, Pic: pic, Selected: []int{}}}, Output: Removed{c.Selected}}
 	case OnLayer as l:
 		if l.N < 0 || l.N >= Layers {
 			return machines.Reject
 		}
-		machines.Stay[State]{Next: Idle{C: Canvas{..c, Layer: l.N}}}
+		machines.Stay[State]{Next: Idle{Canvas{..c, Layer: l.N}}}
 	case Pan as p:
 		let at = Point{X: math.Clamp(c.View.Pan.X+p.By.X, -Limit, Limit), Y: math.Clamp(c.View.Pan.Y+p.By.Y, -Limit, Limit)}
-		machines.Stay[State]{Next: Idle{C: Canvas{..c, View: View{..c.View, Pan: at}}}}
+		machines.Stay[State]{Next: Idle{Canvas{..c, View: View{..c.View, Pan: at}}}}
 	case Zoom as z:
 		if z.Percent < 25 || z.Percent > 400 {
 			return machines.Reject
 		}
-		machines.Stay[State]{Next: Idle{C: Canvas{..c, View: View{..c.View, Zoom: z.Percent}}}}
+		machines.Stay[State]{Next: Idle{Canvas{..c, View: View{..c.View, Zoom: z.Percent}}}}
 	case Escape:
 		if c.Selected.Len() == 0 {
 			return machines.Reject
 		}
-		machines.Stay[State]{Next: Idle{C: Canvas{..c, Selected: []int{}}}}
+		machines.Stay[State]{Next: Idle{Canvas{..c, Selected: []int{}}}}
 	}
 }
 
@@ -162,12 +162,12 @@ func drawing(d Drawing, sig Signal) machines.Decision[State, Output] {
 		match Finish(c.Tool, points) {
 		case option.Some[Shape] as s:
 			let (pic, id) = Add(c.Pic, c.Layer, s.Value)
-			machines.Emit[State, Output]{Next: Idle{C: Canvas{..c, Pic: pic}}, Output: Added{Id: id}}
+			machines.Emit[State, Output]{Next: Idle{Canvas{..c, Pic: pic}}, Output: Added{id}}
 		case option.None:
-			machines.Enter[State]{Next: Idle{C: c}}
+			machines.Enter[State]{Next: Idle{c}}
 		}
 	case Escape:
-		machines.Enter[State]{Next: Idle{C: c}}
+		machines.Enter[State]{Next: Idle{c}}
 	case Down, Pick, Delete, OnLayer, Pan, Zoom:
 		machines.Reject
 	}
@@ -193,12 +193,12 @@ func Finish(tool Kind, points []Point) option.Option[Shape] {
 	let b = points[points.Len()-1]
 	match tool {
 	case PenTool:
-		option.Some[Shape]{Value: Stroke{Points: Simplify(points)}}
+		option.Some[Shape]{Stroke{Simplify(points)}}
 	case RectTool:
 		if a == b {
 			return option.None
 		}
-		option.Some[Shape]{Value: Rect{At: Point{X: least(a.X, b.X), Y: least(a.Y, b.Y)}, W: abs(b.X - a.X), H: abs(b.Y - a.Y)}}
+		option.Some[Shape]{Rect{At: Point{X: least(a.X, b.X), Y: least(a.Y, b.Y)}, W: abs(b.X - a.X), H: abs(b.Y - a.Y)}}
 	case EllipseTool:
 		if a == b {
 			return option.None
@@ -207,12 +207,12 @@ func Finish(tool Kind, points []Point) option.Option[Shape] {
 		// of the world.
 		let rx = least(abs(b.X-a.X), Limit-abs(a.X))
 		let ry = least(abs(b.Y-a.Y), Limit-abs(a.Y))
-		option.Some[Shape]{Value: Ellipse{Center: a, RX: rx, RY: ry}}
+		option.Some[Shape]{Ellipse{Center: a, RX: rx, RY: ry}}
 	case LineTool:
 		if a == b {
 			return option.None
 		}
-		option.Some[Shape]{Value: Line{From: a, To: b}}
+		option.Some[Shape]{Line{From: a, To: b}}
 	case SelectTool:
 		option.None
 	}
@@ -243,10 +243,10 @@ func dragging(g Dragging, sig Signal) machines.Decision[State, Output] {
 		machines.Stay[State]{Next: dragTo(g, World(c.View, m.At))}
 	case Up as u:
 		let moved = dragTo(g, World(c.View, u.At))
-		machines.Enter[State]{Next: Idle{C: moved.C}}
+		machines.Enter[State]{Next: Idle{moved.C}}
 	case Escape:
 		let back = Point{X: -g.Moved.X, Y: -g.Moved.Y}
-		machines.Enter[State]{Next: Idle{C: Canvas{..c, Pic: Move(c.Pic, c.Selected, back)}}}
+		machines.Enter[State]{Next: Idle{Canvas{..c, Pic: Move(c.Pic, c.Selected, back)}}}
 	case Down, Pick, Delete, OnLayer, Pan, Zoom:
 		machines.Reject
 	}
@@ -272,9 +272,9 @@ func selecting(l Selecting, sig Signal) machines.Decision[State, Output] {
 		machines.Stay[State]{Next: Selecting{C: c, From: l.From, To: World(c.View, m.At)}}
 	case Up as u:
 		let to = World(c.View, u.At)
-		machines.Enter[State]{Next: Idle{C: Canvas{..c, Selected: Within(c.Pic, BoxBetween(l.From, to))}}}
+		machines.Enter[State]{Next: Idle{Canvas{..c, Selected: Within(c.Pic, BoxBetween(l.From, to))}}}
 	case Escape:
-		machines.Enter[State]{Next: Idle{C: c}}
+		machines.Enter[State]{Next: Idle{c}}
 	case Down, Pick, Delete, OnLayer, Pan, Zoom:
 		machines.Reject
 	}

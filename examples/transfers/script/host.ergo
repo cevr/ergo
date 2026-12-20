@@ -48,7 +48,7 @@ func played[R](app actor.Actor[desk.Desk, desk.Signal, machines.Decision[desk.De
 		try ui.Advance(&h, l.At-now)
 		try ui.Settle(&h)
 		now = l.At
-		ui.Play(&h, []ui.Act{ui.ClickOn{At: ui.WithRole{Role: ui.Button, Name: Label(l.Press)}}, ui.SettleAll}) catch {
+		ui.Play(&h, []ui.Act{ui.ClickOn{ui.WithRole{Role: ui.Button, Name: Label(l.Press)}}, ui.SettleAll}) catch {
 		case ui.NoNode, ui.Ambiguous, ui.Mismatch:
 		case actor.Stopped as s:
 			return s

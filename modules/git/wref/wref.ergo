@@ -26,19 +26,19 @@ func reflogFilePath(store refs.Store, name string) string {
 
 func validateTargetRefName(name string, allowHead bool) fails InvalidRefName | PathEscape {
 	if refs.IsPathEscape(name) {
-		return PathEscape{Name: name}
+		return PathEscape{name}
 	}
 	if allowHead && name == "HEAD" {
 		return
 	}
 	if !refs.ValidateRefName(name) {
-		return InvalidRefName{Name: name}
+		return InvalidRefName{name}
 	}
 }
 
 func verifyTargetExists(id oid.OID) fails ObjectMissing needs pack.ObjectStore {
 	if !pack.ObjectStore.Contains(id) {
-		return ObjectMissing{OID: id}
+		return ObjectMissing{id}
 	}
 }
 
@@ -47,9 +47,9 @@ func readCurrentDirectOID(store refs.Store, refName string) option.Option[oid.OI
 	case refs.NotFound:
 		return option.None
 	case refs.InvalidRefName as e:
-		return InvalidRefName{Name: e.Name}
+		return InvalidRefName{e.Name}
 	case refs.PathEscape as e:
-		return PathEscape{Name: e.Name}
+		return PathEscape{e.Name}
 	case refs.CorruptRef as e:
 		return IOFailed{Op: "read-ref", Detail: e.Why}
 	case refs.IOFailed as e:
@@ -57,15 +57,15 @@ func readCurrentDirectOID(store refs.Store, refName string) option.Option[oid.OI
 	}
 	match r.Target {
 	case refs.Direct as d:
-		option.Some[oid.OID]{Value: d.OID}
+		option.Some[oid.OID]{d.OID}
 	case refs.Symbolic:
 		let resolved = store.Resolve(refName) catch {
 		case refs.NotFound:
 			return option.None
 		case refs.InvalidRefName as e:
-			return InvalidRefName{Name: e.Name}
+			return InvalidRefName{e.Name}
 		case refs.PathEscape as e:
-			return PathEscape{Name: e.Name}
+			return PathEscape{e.Name}
 		case refs.CyclicSymref:
 			return IOFailed{Op: "resolve-ref", Detail: "cyclic symref"}
 		case refs.CorruptRef as e:
@@ -73,7 +73,7 @@ func readCurrentDirectOID(store refs.Store, refName string) option.Option[oid.OI
 		case refs.IOFailed as e:
 			return IOFailed{Op: "resolve-ref", Detail: e.Detail}
 		}
-		option.Some[oid.OID]{Value: resolved.OID}
+		option.Some[oid.OID]{resolved.OID}
 	}
 }
 
@@ -236,19 +236,19 @@ func prunePackedRefs(commonDir string, deleteSet Map[string, bool], mode locks.D
 	let nextContent = if kept.Len() == 0 { "" } else { strings.Join(kept, "\n") + "\n" }
 	locks.CommitBytes(packedPath, nextContent, mode) catch {
 	case locks.LockHeld as e:
-		return LockHeld{Path: e.Path}
+		return LockHeld{e.Path}
 	case locks.NotHeld as e:
-		return LockFailed{Detail: e.Path}
+		return LockFailed{e.Path}
 	case locks.AlreadyPublished as e:
-		return LockFailed{Detail: e.Path}
+		return LockFailed{e.Path}
 	case locks.SyncFailed as e:
-		return LockFailed{Detail: e.Reason}
+		return LockFailed{e.Reason}
 	case locks.PublishFailed as e:
-		return LockFailed{Detail: e.Reason}
+		return LockFailed{e.Reason}
 	case locks.DirSyncUncertain as e:
-		return LockFailed{Detail: e.Reason}
+		return LockFailed{e.Reason}
 	case locks.PathInvalid as e:
-		return LockFailed{Detail: e.Reason}
+		return LockFailed{e.Reason}
 	}
 }
 
@@ -302,10 +302,10 @@ func PrepareBatch(store refs.Store, ops []BatchOp, mode locks.Durability) Prepar
 		let mut lf = locks.Acquire(targetPath, mode) catch {
 		case locks.LockHeld as e:
 			abortAllEntries(prepared)
-			return LockHeld{Path: e.Path}
+			return LockHeld{e.Path}
 		case locks.PathInvalid as e:
 			abortAllEntries(prepared)
-			return LockFailed{Detail: e.Reason}
+			return LockFailed{e.Reason}
 		}
 
 		let curOID = readCurrentDirectOID(store, op.RefName) catch {
@@ -336,21 +336,21 @@ func PrepareBatch(store refs.Store, ops []BatchOp, mode locks.Durability) Prepar
 			case locks.NotHeld as e:
 				lf.Abort()
 				abortAllEntries(prepared)
-				return LockFailed{Detail: e.Path}
+				return LockFailed{e.Path}
 			case locks.AlreadyPublished as e:
 				lf.Abort()
 				abortAllEntries(prepared)
-				return LockFailed{Detail: e.Path}
+				return LockFailed{e.Path}
 			case locks.PathInvalid as e:
 				lf.Abort()
 				abortAllEntries(prepared)
-				return LockFailed{Detail: e.Reason}
+				return LockFailed{e.Reason}
 			}
 			let logOpt option.Option[(string, string)] = match op.Log {
 			case option.None:
 				option.None
 			case option.Some[ReflogSpec] as spec:
-				option.Some[(string, string)]{Value: (reflogFilePath(store, op.RefName), formatReflogLine(store.Format, curOID, option.Some[oid.OID]{Value: sd.NewOID}, spec.Value))}
+				option.Some[(string, string)]{(reflogFilePath(store, op.RefName), formatReflogLine(store.Format, curOID, option.Some[oid.OID]{sd.NewOID}, spec.Value))}
 			}
 			prepared = prepared.Append(preparedEntry{
 				refName:    op.RefName,
@@ -360,7 +360,7 @@ func PrepareBatch(store refs.Store, ops []BatchOp, mode locks.Durability) Prepar
 				reflogLine: logOpt,
 			})
 		case DeleteDirect as dd:
-			checkExpectedOID(store.Format, op.RefName, curOID, option.Some[oid.OID]{Value: dd.Expected}) catch {
+			checkExpectedOID(store.Format, op.RefName, curOID, option.Some[oid.OID]{dd.Expected}) catch {
 			case StaleExpected as e:
 				lf.Abort()
 				abortAllEntries(prepared)
@@ -380,15 +380,15 @@ func PrepareBatch(store refs.Store, ops []BatchOp, mode locks.Durability) Prepar
 			case locks.NotHeld as e:
 				lf.Abort()
 				abortAllEntries(prepared)
-				return LockFailed{Detail: e.Path}
+				return LockFailed{e.Path}
 			case locks.AlreadyPublished as e:
 				lf.Abort()
 				abortAllEntries(prepared)
-				return LockFailed{Detail: e.Path}
+				return LockFailed{e.Path}
 			case locks.PathInvalid as e:
 				lf.Abort()
 				abortAllEntries(prepared)
-				return LockFailed{Detail: e.Reason}
+				return LockFailed{e.Reason}
 			}
 			let newTargetOID = readCurrentDirectOID(store, ss.Target) catch {
 			case InvalidRefName, PathEscape, IOFailed:
@@ -398,7 +398,7 @@ func PrepareBatch(store refs.Store, ops []BatchOp, mode locks.Durability) Prepar
 			case option.None:
 				option.None
 			case option.Some[ReflogSpec] as spec:
-				option.Some[(string, string)]{Value: (reflogFilePath(store, op.RefName), formatReflogLine(store.Format, curOID, newTargetOID, spec.Value))}
+				option.Some[(string, string)]{(reflogFilePath(store, op.RefName), formatReflogLine(store.Format, curOID, newTargetOID, spec.Value))}
 			}
 			prepared = prepared.Append(preparedEntry{
 				refName:    op.RefName,
@@ -462,17 +462,17 @@ func CommitBatch(batch mut PreparedBatch) fails LockHeld | LockFailed | IOFailed
 			lf.Commit() catch {
 			case locks.NotHeld as err:
 				lf.Abort()
-				return LockFailed{Detail: err.Path}
+				return LockFailed{err.Path}
 			case locks.AlreadyPublished as err:
-				return LockFailed{Detail: err.Path}
+				return LockFailed{err.Path}
 			case locks.SyncFailed as err:
 				lf.Abort()
-				return LockFailed{Detail: err.Reason}
+				return LockFailed{err.Reason}
 			case locks.PublishFailed as err:
 				lf.Abort()
-				return LockFailed{Detail: err.Reason}
+				return LockFailed{err.Reason}
 			case locks.DirSyncUncertain as err:
-				return LockFailed{Detail: err.Reason}
+				return LockFailed{err.Reason}
 			}
 			match e.reflogLine {
 			case option.Some[(string, string)] as rl:
@@ -517,7 +517,7 @@ func UpdateRef(store refs.Store, refName string, newOID oid.OID, expected option
 // after verifying its current value equals expected while holding `<ref>.lock`.
 func DeleteRef(store refs.Store, refName string, expected oid.OID, mode locks.Durability) fails InvalidRefName | PathEscape | StaleExpected | ObjectMissing | DirectoryFileConflict | LockHeld | LockFailed | IOFailed needs locks.LockOps | pack.ObjectStore | fs.Files | fs.Writes {
 	let mut batch = try PrepareBatch(store, []BatchOp{
-		BatchOp{RefName: refName, Kind: DeleteDirect{Expected: expected}, Log: option.None},
+		BatchOp{RefName: refName, Kind: DeleteDirect{expected}, Log: option.None},
 	}, mode)
 	try batch.CommitBatch()
 }
@@ -526,7 +526,7 @@ func DeleteRef(store refs.Store, refName string, expected oid.OID, mode locks.Du
 // `HEAD`) using `<refName>.lock` and optionally appends a reflog entry.
 func UpdateSymbolicRef(store refs.Store, refName string, targetRef string, log option.Option[ReflogSpec], mode locks.Durability) fails InvalidRefName | PathEscape | StaleExpected | ObjectMissing | DirectoryFileConflict | LockHeld | LockFailed | IOFailed needs locks.LockOps | pack.ObjectStore | fs.Files | fs.Writes {
 	let mut batch = try PrepareBatch(store, []BatchOp{
-		BatchOp{RefName: refName, Kind: SetSymbolic{Target: targetRef}, Log: log},
+		BatchOp{RefName: refName, Kind: SetSymbolic{targetRef}, Log: log},
 	}, mode)
 	try batch.CommitBatch()
 }

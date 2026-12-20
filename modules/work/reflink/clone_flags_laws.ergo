@@ -29,12 +29,12 @@ func Run(r ScriptedRunner, c exec.Command) exec.Result fails exec.NotFound | exe
 		let right = c.Args.Len() == 5 && c.Args[0] == "-a" && c.Args[1] == "--reflink=always" && c.Args[2] == "--" && c.Args[3] == r.from && c.Args[4] == r.to
 		return exec.Result{Status: if right { 0 } else { 1 }, Stdout: "", Stderr: ""}
 	}
-	return exec.NotFound{Name: c.Name}
+	return exec.NotFound{c.Name}
 }
 
 func Start(r ScriptedRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
 	let result = try r.Run(c)
-	try exec.Script{Results: Map[string, exec.Result]{exec.Key(c): result}}.Start(c, s)
+	try exec.Script{Map[string, exec.Result]{exec.Key(c): result}}.Start(c, s)
 }
 
 // ReflinkClonePassesReflinkAlwaysFlag: a reflink clone calls cp with -a,

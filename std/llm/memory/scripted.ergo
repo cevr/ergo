@@ -37,17 +37,17 @@ type Scripted { Replies []Reply } implements llm.Model
 func NewScripted(first []string, tools []string, cut bool, rest []Reply) Scripted {
 	let mut ds = []llm.Delta{}
 	for p in first {
-		ds = ds.Append(llm.Text{Text: p})
+		ds = ds.Append(llm.Text{p})
 	}
 	for i, name in tools {
-		ds = ds.Append(llm.CallStart{Index: i, Id: "call-" + name, Name: name}).Append(llm.CallArgs{Index: i, Text: "{\"n\":"}).Append(llm.CallArgs{Index: i, Text: "\(i)}"}).Append(llm.CallEnd{Index: i})
+		ds = ds.Append(llm.CallStart{Index: i, Id: "call-" + name, Name: name}).Append(llm.CallArgs{Index: i, Text: "{\"n\":"}).Append(llm.CallArgs{Index: i, Text: "\(i)}"}).Append(llm.CallEnd{i})
 	}
 	let stop llm.Stop = if tools.Len() > 0 { llm.ToolUse } else { llm.Ended }
 	let mut head Reply = Says{Deltas: ds, Stop: stop, Usage: llm.Usage{Input: first.Len(), Output: ds.Len(), CacheRead: 0, CacheWrite: 0}}
 	if cut {
-		head = Cuts{Deltas: ds}
+		head = Cuts{ds}
 	}
-	Scripted{Replies: []Reply{head}.Concat(rest)}
+	Scripted{[]Reply{head}.Concat(rest)}
 }
 
 // CutIsTruncated: a reply cut before its end is never a turn: Stream and
@@ -55,7 +55,7 @@ func NewScripted(first []string, tools []string, cut bool, rest []Reply) Scripte
 law CutIsTruncated(first []string, tools []string) {
 	let s = NewScripted(first, tools, true, []Reply{})
 	let r = llm.Request{System: "", Messages: []llm.Message{}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
-	let want = llm.Truncated{Text: strings.Join(first, "")}
+	let want = llm.Truncated{strings.Join(first, "")}
 	let _ = s.Generate(r) catch {
 	case llm.Truncated as t:
 		let _ = s.Stream(r, func(d llm.Delta) fails llm.SinkFailed {}) catch {
@@ -83,8 +83,8 @@ func entry(s Scripted, r llm.Request) Reply {
 		}
 	}
 	if n >= s.Replies.Len() {
-		let out llm.Failure = llm.InvalidResponse{Reason: "the script has no reply \(n + 1)"}
-		return Fails{Failure: out}
+		let out llm.Failure = llm.InvalidResponse{"the script has no reply \(n + 1)"}
+		return Fails{out}
 	}
 	s.Replies[n]
 }
@@ -106,7 +106,7 @@ func generated(x Reply) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Un
 	case Says as y:
 		try turn(y)
 	case Cuts as y:
-		llm.Truncated{Text: llm.Fold(y.Deltas).Text}
+		llm.Truncated{llm.Fold(y.Deltas).Text}
 	case Breaks as y:
 		try llm.Raise(broken(y))
 	case Fails as y:
@@ -133,7 +133,7 @@ func streamed[E](x Reply, put func(d llm.Delta) fails E) llm.Turn fails llm.Rate
 		match y.Failure {
 		case llm.Truncated as t:
 			if t.Text != "" {
-				try put(llm.Text{Text: t.Text})
+				try put(llm.Text{t.Text})
 			}
 		case llm.RateLimited, llm.Overloaded, llm.Unauthorized, llm.Refused, llm.Transport, llm.InvalidRequest, llm.InvalidResponse, llm.UnsupportedSchema:
 		}
@@ -146,7 +146,7 @@ func streamed[E](x Reply, put func(d llm.Delta) fails E) llm.Turn fails llm.Rate
 func broken(x Breaks) llm.Failure {
 	match x.Failure {
 	case llm.Truncated:
-		llm.Truncated{Text: llm.Fold(x.Deltas).Text}
+		llm.Truncated{llm.Fold(x.Deltas).Text}
 	case llm.RateLimited, llm.Overloaded, llm.Unauthorized, llm.Refused, llm.Transport, llm.InvalidRequest, llm.InvalidResponse, llm.UnsupportedSchema:
 		x.Failure
 	}
@@ -157,12 +157,12 @@ func broken(x Breaks) llm.Failure {
 func turn(x Says) llm.Turn fails llm.InvalidResponse {
 	let d = llm.Fold(x.Deltas)
 	if d.Open.Len() > 0 {
-		return llm.InvalidResponse{Reason: "the reply ended with call \(d.Calls.Len()) open"}
+		return llm.InvalidResponse{"the reply ended with call \(d.Calls.Len()) open"}
 	}
 	for i, a in d.Calls {
 		for b in d.Calls[i+1:] {
 			if a.Id == b.Id {
-				return llm.InvalidResponse{Reason: "two calls have the id " + a.Id}
+				return llm.InvalidResponse{"two calls have the id " + a.Id}
 			}
 		}
 	}

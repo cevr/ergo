@@ -42,7 +42,7 @@ func Nth(i int) Event {
 	case 1, 2:
 		Sent{ID: id, Bytes: (i * 7919) % 65536}
 	case _:
-		if id%10 == 0 { Failed{ID: id, Reason: "reset by peer"} } else { Closed{ID: id} }
+		if id%10 == 0 { Failed{ID: id, Reason: "reset by peer"} } else { Closed{id} }
 	}
 }
 

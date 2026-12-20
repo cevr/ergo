@@ -41,7 +41,7 @@ func side(text string) int fails os.Exit {
 // Parse is the command of args.
 func Parse(args []string) Command fails os.Exit {
 	if args.Len() == 2 && args[0] == "info" {
-		return Info{File: args[1]}
+		return Info{args[1]}
 	}
 	if args.Len() < 5 || args.Len() > 7 || args[0] != "resize" {
 		return usage()

@@ -123,7 +123,7 @@ func Sourced[S, Sig any, E comparable](log Log[E], stream string, initial S, evo
 				}
 				l = Ledger[S, E]{..l, State: s, Position: r.Position, Receipts: l.Receipts.Put(r.ID, Receipt{ID: r.ID, Stream: stream, Position: r.Position}), Last: r}
 			}
-			option.Some[Ledger[S, E]]{Value: l}
+			option.Some[Ledger[S, E]]{l}
 		},
 		Save: func(prev Ledger[S, E], next Ledger[S, E], sig Sig) fails Conflict | Reused | Unkept {
 			if next.Position == prev.Position {
@@ -131,7 +131,7 @@ func Sourced[S, Sig any, E comparable](log Log[E], stream string, initial S, evo
 			}
 			let r = try log.Append(stream, prev.Position, next.Last.ID, next.Last.Events)
 			if r.Position != next.Position {
-				return Unkept{Reason: "the log kept \(next.Last.ID) at \(r.Position), the step at \(next.Position)"}
+				return Unkept{"the log kept \(next.Last.ID) at \(r.Position), the step at \(next.Position)"}
 			}
 		},
 	}

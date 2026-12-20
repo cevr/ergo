@@ -32,7 +32,7 @@ func read(args []string) option.Option[string] fails os.Exit needs io.Stdout {
 		try flag.Exit(err, flag.UsageText(set))
 		return option.None
 	}
-	option.Some[string]{Value: Journal.Get(v)}
+	option.Some[string]{Journal.Get(v)}
 }
 
 func main() fails os.Exit needs os.Ambient {
@@ -77,7 +77,7 @@ func serve(cs []console.Command) fails quota.Unavailable needs quota.Store | io.
 // host's file system, or the exit it ends with.
 func session(args []string, input string, disk fstest.Memory) string {
 	let out = io.NewRecorder()
-	with context { io.Stdout: out, io.Stdin: io.Input{Text: input} } { run(args, disk, disk) } catch {
+	with context { io.Stdout: out, io.Stdin: io.Input{input} } { run(args, disk, disk) } catch {
 	case os.Exit as e:
 		return out.Text() + "exit \(e.Code): \(e.Message)"
 	}

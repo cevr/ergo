@@ -47,7 +47,7 @@ func EnvironmentName(e Environment) string {
 
 // WithEnvironment returns t with env as its stored environment data.
 func WithEnvironment(t Thread, env Environment) Thread {
-	Thread{..t, Environment: json.Present[Environment]{Value: env}}
+	Thread{..t, Environment: json.Present[Environment]{env}}
 }
 
 func environmentDataWorkingDirectory(t Thread) string {
@@ -67,7 +67,7 @@ func EnvironmentOf(t Thread) Environment {
 	case json.Present[Environment] as e:
 		e.Value
 	case json.Absent:
-		Local{Root: environmentDataWorkingDirectory(t)}
+		Local{environmentDataWorkingDirectory(t)}
 	}
 }
 
@@ -104,10 +104,10 @@ law OldThreadReadsAsLocal() {
 	case json.Malformed | WireMissingField | WireUnknownTag | WireWrongKind:
 		return false
 	}
-	let stored = WithEnvironment(t, Memory{Seed: "remembered"})
+	let stored = WithEnvironment(t, Memory{"remembered"})
 	let storedBack = json.Decode(codec, json.Encode(codec, stored)) catch {
 	case json.Malformed | WireMissingField | WireUnknownTag | WireWrongKind:
 		return false
 	}
-	EnvironmentOf(oldBack) == Local{Root: "/work/legacy"} && EnvironmentOf(bareBack) == Local{Root: ""} && EnvironmentOf(storedBack) == Memory{Seed: "remembered"} && oldRecord.Environment == json.Absent && stored.Environment == json.Present[Environment]{Value: Memory{Seed: "remembered"}}
+	EnvironmentOf(oldBack) == Local{"/work/legacy"} && EnvironmentOf(bareBack) == Local{""} && EnvironmentOf(storedBack) == Memory{"remembered"} && oldRecord.Environment == json.Absent && stored.Environment == json.Present[Environment]{Memory{"remembered"}}
 }

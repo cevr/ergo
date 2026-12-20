@@ -40,7 +40,7 @@ func Find(entries []Entry, path []string) option.Option[Entry] {
 			continue
 		}
 		if path.Len() == 1 {
-			return option.Some[Entry]{Value: e}
+			return option.Some[Entry]{e}
 		}
 		match e {
 		case Dir as d:

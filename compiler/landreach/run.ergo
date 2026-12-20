@@ -445,7 +445,7 @@ func lrGitScript(outputs Map[string, string]) exec.Script {
 		let cmd = exec.New("git", []string{"--no-optional-locks", "-C", "/ws", "diff", "--name-only", "--no-renames", rng})
 		results[exec.Key(cmd)] = exec.Result{Status: 0, Stdout: out, Stderr: ""}
 	}
-	exec.Script{Results: results}
+	exec.Script{results}
 }
 
 // lrRun binds Run to mem, script and one Recorder over both streams and

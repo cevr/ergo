@@ -31,22 +31,22 @@ type Verb = VMove{To Point} | VLine{To Point} | VQuad{C Point, To Point} | VCubi
 type Path2D { Verbs []Verb }
 
 // New is the empty path.
-func New() Path2D { Path2D{Verbs: []Verb{}} }
+func New() Path2D { Path2D{[]Verb{}} }
 
 // MoveTo is p begun again at to.
-func MoveTo(p Path2D, to Point) Path2D { Path2D{Verbs: p.Verbs.Append(VMove{To: to})} }
+func MoveTo(p Path2D, to Point) Path2D { Path2D{p.Verbs.Append(VMove{to})} }
 
 // LineTo is p drawn straight to to.
-func LineTo(p Path2D, to Point) Path2D { Path2D{Verbs: p.Verbs.Append(VLine{To: to})} }
+func LineTo(p Path2D, to Point) Path2D { Path2D{p.Verbs.Append(VLine{to})} }
 
 // QuadTo is p drawn through control c to to.
-func QuadTo(p Path2D, c Point, to Point) Path2D { Path2D{Verbs: p.Verbs.Append(VQuad{C: c, To: to})} }
+func QuadTo(p Path2D, c Point, to Point) Path2D { Path2D{p.Verbs.Append(VQuad{C: c, To: to})} }
 
 // CubicTo is p drawn through controls c1 and c2 to to.
-func CubicTo(p Path2D, c1 Point, c2 Point, to Point) Path2D { Path2D{Verbs: p.Verbs.Append(VCubic{C1: c1, C2: c2, To: to})} }
+func CubicTo(p Path2D, c1 Point, c2 Point, to Point) Path2D { Path2D{p.Verbs.Append(VCubic{C1: c1, C2: c2, To: to})} }
 
 // Close is p closed back to the start of its subpath.
-func Close(p Path2D) Path2D { Path2D{Verbs: p.Verbs.Append(VClose)} }
+func Close(p Path2D) Path2D { Path2D{p.Verbs.Append(VClose)} }
 
 // AppendVerbs is p followed by q's verbs: subpaths laid over subpaths.
 func AppendVerbs(p Path2D, q Path2D) Path2D {
@@ -54,7 +54,7 @@ func AppendVerbs(p Path2D, q Path2D) Path2D {
 	for v in q.Verbs {
 		verbs = verbs.Append(v)
 	}
-	Path2D{Verbs: verbs}
+	Path2D{verbs}
 }
 
 // Contour is one flattened subpath: its points in order, Closed when

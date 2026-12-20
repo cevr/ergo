@@ -20,18 +20,18 @@ import pipeline/board
 // SubmitOf, CancelOf, RetryOf and ShowOf are the requests of the form: what
 // the buttons "submit", "cancel", "retry" and "show" ask.
 func SubmitOf(f screen.Form) screen.Request {
-	pipelineapi.SubmitRequest{C: pipeline.SubmitRun{ID: f.ID, Run: f.Run, Stages: screen.Number(f)}}
+	pipelineapi.SubmitRequest{pipeline.SubmitRun{ID: f.ID, Run: f.Run, Stages: screen.Number(f)}}
 }
 
 func CancelOf(f screen.Form) screen.Request {
-	pipelineapi.CancelRequest{C: pipeline.CancelRun{ID: f.ID, Run: f.Run, Why: f.Why}}
+	pipelineapi.CancelRequest{pipeline.CancelRun{ID: f.ID, Run: f.Run, Why: f.Why}}
 }
 
 func RetryOf(f screen.Form) screen.Request {
-	pipelineapi.RetryRequest{C: pipeline.RetryRun{ID: f.ID, Run: f.Run, Stage: screen.Number(f)}}
+	pipelineapi.RetryRequest{pipeline.RetryRun{ID: f.ID, Run: f.Run, Stage: screen.Number(f)}}
 }
 
-func ShowOf(f screen.Form) screen.Request { pipelineapi.RunOfRequest{Id: f.Run} }
+func ShowOf(f screen.Form) screen.Request { pipelineapi.RunOfRequest{f.Run} }
 
 // Call is the reply of api to the command r. A read is not a command: its
 // reply is Unavailable (the step never sends one).
@@ -44,22 +44,22 @@ func Call(r screen.Request) screen.Reply needs pipeline.Pipeline {
 	case pipelineapi.RetryRequest as x:
 		pipeline.Pipeline.Retry(x.C)
 	case pipelineapi.BoardRequest | pipelineapi.RunOfRequest:
-		return screen.Refused{Why: screen.Unavailable{Cause: pipeline.Unavailable}}
+		return screen.Refused{screen.Unavailable{pipeline.Unavailable}}
 	} catch {
 	case run.WrongState as e:
-		return screen.Refused{Why: screen.WrongState{Cause: e}}
+		return screen.Refused{screen.WrongState{e}}
 	case run.WrongStage as e:
-		return screen.Refused{Why: screen.WrongStage{Cause: e}}
+		return screen.Refused{screen.WrongStage{e}}
 	case run.Closed as e:
-		return screen.Refused{Why: screen.Closed{Cause: e}}
+		return screen.Refused{screen.Closed{e}}
 	case run.BadLength as e:
-		return screen.Refused{Why: screen.BadLength{Cause: e}}
+		return screen.Refused{screen.BadLength{e}}
 	case pipeline.NoSuchRun as e:
-		return screen.Refused{Why: screen.NoSuchRun{Cause: e}}
+		return screen.Refused{screen.NoSuchRun{e}}
 	case pipeline.Unavailable as e:
-		return screen.Refused{Why: screen.Unavailable{Cause: e}}
+		return screen.Refused{screen.Unavailable{e}}
 	}
-	screen.Took{Receipt: receipt}
+	screen.Took{receipt}
 }
 
 // Describe is the line the screen shows for a notice.
@@ -155,7 +155,7 @@ func View(f mut ui.Frame[screen.Signal], s screen.Screen) needs pipeline.Pipelin
 // the reason for a rejection.
 law ReplyIsShown(reply screen.Reply) {
 	let api = testing.Script[pipeline.Pipeline]{}
-	let s = screen.Showing{Shown: screen.Shown{..screen.ShownOf(screen.Fresh), Notice: screen.Said{Reply: reply}}}
+	let s = screen.Showing{screen.Shown{..screen.ShownOf(screen.Fresh), Notice: screen.Said{reply}}}
 	let mut f = ui.NewFrame[screen.Signal]()
 	let _ = with context { pipeline.Pipeline: api } { ui.Render(&f, View, s) }
 	for line in texts(ui.FrameShape(&f)) {
@@ -209,7 +209,7 @@ law HeldTryShowsRunningThenPassed(pick int) {
 			case ui.BadPatch:
 				return false
 			}
-			ui.Play(&h, []ui.Act{ui.SettleAll, ui.TypeInto{Label: "id", Text: "c1"}, ui.TypeInto{Label: "run", Text: name}, ui.TypeInto{Label: "number", Text: "1"}, ui.TapOn{Label: "submit"}, ui.SettleAll}) catch {
+			ui.Play(&h, []ui.Act{ui.SettleAll, ui.TypeInto{Label: "id", Text: "c1"}, ui.TypeInto{Label: "run", Text: name}, ui.TypeInto{Label: "number", Text: "1"}, ui.TapOn{"submit"}, ui.SettleAll}) catch {
 			case ui.BadPatch | actor.Stopped | ui.NoNode | ui.Ambiguous | ui.Mismatch:
 				return false
 			}
@@ -219,7 +219,7 @@ law HeldTryShowsRunningThenPassed(pick int) {
 			case pipeline.Unavailable:
 				return false
 			}
-			ui.Play(&h, []ui.Act{ui.TapOn{Label: "refresh"}, ui.SettleAll}) catch {
+			ui.Play(&h, []ui.Act{ui.TapOn{"refresh"}, ui.SettleAll}) catch {
 			case ui.BadPatch | actor.Stopped | ui.NoNode | ui.Ambiguous | ui.Mismatch:
 				return false
 			}
@@ -257,7 +257,7 @@ law HeldAskShowsSendingThenReceipt(id string, at int) {
 		case ui.BadPatch:
 			return false
 		}
-		ui.Play(&h, []ui.Act{ui.SettleAll, ui.TypeInto{Label: "id", Text: id}, ui.TypeInto{Label: "run", Text: "build"}, ui.TypeInto{Label: "number", Text: "2"}, ui.TapOn{Label: "submit"}}) catch {
+		ui.Play(&h, []ui.Act{ui.SettleAll, ui.TypeInto{Label: "id", Text: id}, ui.TypeInto{Label: "run", Text: "build"}, ui.TypeInto{Label: "number", Text: "2"}, ui.TapOn{"submit"}}) catch {
 		case ui.BadPatch | actor.Stopped | ui.NoNode | ui.Ambiguous | ui.Mismatch:
 			return false
 		}
@@ -284,23 +284,23 @@ law HeldAskShowsSendingThenReceipt(id string, at int) {
 // whose fetch calls the Api, keyed by the version it was sent at.
 func Board(f mut ui.Frame[screen.Signal], s screen.Screen) needs pipeline.Pipeline {
 	let sh = screen.ShownOf(s)
-	ui.Load(f, ui.ByInt(sh.Version), func() screen.Signal { screen.Loaded{Board: screen.LinesOf(pipeline.Pipeline.Board())} })
+	ui.Load(f, ui.ByInt(sh.Version), func() screen.Signal { screen.Loaded{screen.LinesOf(pipeline.Pipeline.Board())} })
 	match sh.Picked {
 	case option.Some[string] as p:
 		let id = p.Value
 		ui.Load(f, ui.ByText("\(id)@\(sh.Version)"), func() screen.Signal {
 			let r = pipeline.Pipeline.RunOf(id) catch {
 			case pipeline.NoSuchRun as e:
-				return screen.RunMissing{Err: e}
+				return screen.RunMissing{e}
 			}
-			screen.RunLoaded{Run: r}
+			screen.RunLoaded{r}
 		})
 	case option.None:
 	}
 	let status = match s {
 	case screen.Asking as a:
 		let req = a.Req
-		ui.Load(f, ui.ByText("ask@\(sh.Version)"), func() screen.Signal { screen.Replied{Reply: Call(req)} })
+		ui.Load(f, ui.ByText("ask@\(sh.Version)"), func() screen.Signal { screen.Replied{Call(req)} })
 		Sending(req)
 	case screen.Showing:
 		Describe(sh.Notice)
@@ -341,7 +341,7 @@ func Board(f mut ui.Frame[screen.Signal], s screen.Screen) needs pipeline.Pipeli
 
 // button is a button labelled label that asks r.
 func button(f mut ui.Frame[screen.Signal], label string, r screen.Request) {
-	ui.Pressable(f, label, screen.Ask{Req: r}) {
+	ui.Pressable(f, label, screen.Ask{r}) {
 		ui.Text(f, label)
 	}
 }

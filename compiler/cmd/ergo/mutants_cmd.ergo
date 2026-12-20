@@ -1034,7 +1034,7 @@ func mutantLedgerPackages(dir string) []string needs fs.Files {
 
 // RunMutants executes `ergo mutants` with an empty scripted runner context.
 func RunMutants(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
-	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
+	with context { exec.Runner: exec.Script{Map[string, exec.Result]{}} } {
 		RunMutantsExec(args, workDir, environ, "")
 	}
 }
@@ -1242,7 +1242,7 @@ func mutantCheckInputs(store driver.PkgStore, workDir string, stdDir string, thr
 				continue
 			}
 			match modcheck.BootstrapUnit(stdDir, bPath) {
-			case option.Some{Value: bu}:
+			case option.Some{bu}:
 				boot = boot.Append(bu)
 			case option.None:
 			}
@@ -1266,7 +1266,7 @@ func mutantCheckInputs(store driver.PkgStore, workDir string, stdDir string, thr
 		for i in wave {
 			let stepped = load.Step(units[i], arts, []types.Iface{}, threads, true)
 			match stepped.A {
-			case option.Some{Value: a}:
+			case option.Some{a}:
 				arts[units[i].Path] = option.Some[load.Art]{a}
 			case option.None:
 			}
@@ -1284,7 +1284,7 @@ func mutantCheckInputs(store driver.PkgStore, workDir string, stdDir string, thr
 		let mut deps = []expr.Dep{}
 		for path in load.TypingPaths(u.Path, imps0) {
 			match mutantArtOf(path, arts) {
-			case option.Some{Value: a}:
+			case option.Some{a}:
 				deps = deps.Append(a.Dep)
 			case option.None:
 			}
@@ -1306,7 +1306,7 @@ func mutantCheckInputs(store driver.PkgStore, workDir string, stdDir string, thr
 // plan placed none (an import outside the run, or a package on a cycle).
 func mutantArtOf(path string, arts Map[string, option.Option[load.Art]]) option.Option[load.Art] {
 	match arts.Get(path) {
-	case option.Some{Value: inner}:
+	case option.Some{inner}:
 		inner
 	case option.None:
 		option.None
@@ -1317,7 +1317,7 @@ func mutantArtOf(path string, arts Map[string, option.Option[load.Art]]) option.
 // reads: the import's, or an empty one.
 func mutantArtFrozen(path string, arts Map[string, option.Option[load.Art]]) store.Frozen {
 	match mutantArtOf(path, arts) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		a.Frozen
 	case option.None:
 		store.Freeze(store.New(path, []string{}))
@@ -1328,7 +1328,7 @@ func mutantArtFrozen(path string, arts Map[string, option.Option[load.Art]]) sto
 // import's, or an empty one.
 func mutantArtIface(path string, arts Map[string, option.Option[load.Art]]) types.Iface {
 	match mutantArtOf(path, arts) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		a.Iface
 	case option.None:
 		types.EmptyIface(path)
@@ -1467,7 +1467,7 @@ law MutantsNonErgoRowsAreSkippedForTheGoRunner(seed int) {
 	let mem = sharedCmdFixture("", mixedText)
 	let recList = io.NewRecorder()
 	let codeList = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   recList,
@@ -1482,7 +1482,7 @@ law MutantsNonErgoRowsAreSkippedForTheGoRunner(seed int) {
 	}
 	let recRun = io.NewRecorder()
 	let codeRun = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   recRun,
@@ -1497,7 +1497,7 @@ law MutantsNonErgoRowsAreSkippedForTheGoRunner(seed int) {
 	}
 	let recApply = io.NewRecorder()
 	let codeApply = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   recApply,
@@ -1512,7 +1512,7 @@ law MutantsNonErgoRowsAreSkippedForTheGoRunner(seed int) {
 	gitResults = gitResults.Put(exec.Key(gitCmd), exec.Result{Status: 0, Stdout: goFile + "\n", Stderr: ""})
 	let recTouched = io.NewRecorder()
 	let codeTouched = with context {
-		exec.Runner: exec.Script{Results: gitResults},
+		exec.Runner: exec.Script{gitResults},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   recTouched,
@@ -1980,14 +1980,14 @@ func executeMutantPlan(
 	for grp in plan.Groups {
 		let lpOpt = pkgByRel.Get(grp.Pkg)
 		let lpIdx = match lpOpt {
-		case option.Some{Value: idx}:
+		case option.Some{idx}:
 			idx
 		case option.None:
 			continue
 		}
 		let lp = loadedPkgs[lpIdx]
 		let moduleAbs = match driver.FindModuleDir(lp.PkgDir) {
-		case option.Some{Value: md}:
+		case option.Some{md}:
 			md
 		case option.None:
 			lp.PkgDir
@@ -2020,7 +2020,7 @@ func executeMutantPlan(
 			let mut evalOpt option.Option[mutants.MutantEvaluation] = option.None
 			if item.Origin == mutants.OriginHand {
 				match handRows.Get(item.ID) {
-				case option.Some{Value: row}:
+				case option.Some{row}:
 					let ev = evaluateOneMutation(
 						item,
 						"hand",
@@ -2046,12 +2046,12 @@ func executeMutantPlan(
 						}
 						return mf
 					}
-					evalOpt = option.Some[mutants.MutantEvaluation]{Value: ev}
+					evalOpt = option.Some[mutants.MutantEvaluation]{ev}
 				case option.None:
 				}
 			} else {
 				match derivedRows.Get(item.ID) {
-				case option.Some{Value: dm}:
+				case option.Some{dm}:
 					let ev = evaluateOneMutation(
 						item,
 						"derived",
@@ -2077,12 +2077,12 @@ func executeMutantPlan(
 						}
 						return mf
 					}
-					evalOpt = option.Some[mutants.MutantEvaluation]{Value: ev}
+					evalOpt = option.Some[mutants.MutantEvaluation]{ev}
 				case option.None:
 				}
 			}
 			match evalOpt {
-			case option.Some{Value: ev}:
+			case option.Some{ev}:
 				evals = evals.Append(ev)
 			case option.None:
 			}
@@ -2147,7 +2147,7 @@ func evaluateOneMutation(
 	}
 	let fileIdxOpt = findMutantFileIndex(lp.FileRels, relFile)
 	let fileIdx = match fileIdxOpt {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		idx
 	case option.None:
 		return mutants.MutantEvaluation{
@@ -2763,7 +2763,7 @@ func mutantsHoldingKillers(killers []string, prefix string, whys Map[string, str
 	let mut first = ""
 	for k in killers {
 		let why = match whys.Get(prefix + k) {
-		case option.Some{Value: w}:
+		case option.Some{w}:
 			w
 		case option.None:
 			""
@@ -3133,7 +3133,7 @@ func findMutantFileIndex(fileRels []string, target string) option.Option[int] {
 	for i, r in fileRels {
 		let slashR = toSlashPath(r)
 		if slashR == cleanTarget || strings.HasSuffix("/"+slashR, "/"+cleanTarget) || strings.HasSuffix("/"+cleanTarget, "/"+slashR) {
-			return option.Some[int]{Value: i}
+			return option.Some[int]{i}
 		}
 	}
 	option.None
@@ -3314,7 +3314,7 @@ test MutantsCmdListAndScriptedKillAndSurvive {
 	survMap = survMap.Put(exec.Key(cmd), held)
 	let recSurv = io.NewRecorder()
 	let codeSurv = with context {
-		exec.Runner: exec.Script{Results: survMap},
+		exec.Runner: exec.Script{survMap},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   recSurv,
@@ -3382,7 +3382,7 @@ test MutantsRunTheRunningExecutable {
 	byPath = byPath.Put(pathKey, exec.Result{Status: 1, Stdout: "FAIL CheckPositive\n", Stderr: ""})
 	let recPath = io.NewRecorder()
 	let codePath = with context {
-		exec.Runner: exec.Script{Results: byPath},
+		exec.Runner: exec.Script{byPath},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   recPath,
@@ -3600,7 +3600,7 @@ law MutantExamplesKillerRunsTheRecordedCases(seed int) {
 	if variant == 11 {
 		let rec = io.NewRecorder()
 		let code = with context {
-			exec.Runner: exec.Script{Results: results},
+			exec.Runner: exec.Script{results},
 			fs.Files:    mem,
 			fs.Writes:   mem,
 			io.Stdout:   rec,
@@ -3682,21 +3682,21 @@ func Run(r mutantRecordingRunner, c exec.Command) exec.Result fails exec.NotFoun
 	}
 	if !strings.Contains(ran, mark) {
 		match r.Results.Get(mutantsUnmutatedKey(c)) {
-		case option.Some{Value: res}:
+		case option.Some{res}:
 			return res
 		case option.None:
 		}
 	}
 	match r.Results.Get(exec.Key(c)) {
-	case option.Some{Value: res}:
+	case option.Some{res}:
 		res
 	case option.None:
-		return exec.NotFound{Name: c.Name}
+		return exec.NotFound{c.Name}
 	}
 }
 
 func Start(_ mutantRecordingRunner, c exec.Command, _ exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
-	exec.NotFound{Name: c.Name}
+	exec.NotFound{c.Name}
 }
 
 func Env(_ mutantRecordingRunner) Map[string, string] { Map[string, string]{} }
@@ -4072,7 +4072,7 @@ law MutantsCheckApplyNamesEachRowThatDoesNotApply(seed int) {
 	let expected = checkApplySorted(checkApplyModel(files, rows))
 	let rec = io.NewRecorder()
 	let code = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,

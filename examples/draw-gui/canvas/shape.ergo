@@ -118,7 +118,7 @@ func Shift(s Shape, d Point) Shape {
 		for p in k.Points {
 			out = out.Append(add(p, d))
 		}
-		Stroke{Points: out}
+		Stroke{out}
 	case Rect as r:
 		Rect{..r, At: add(r.At, d)}
 	case Ellipse as e:
@@ -150,7 +150,7 @@ func shiftModel(s Shape, d Point) Shape {
 		for p in k.Points {
 			points = points.Append(Point{X: p.X + d.X, Y: p.Y + d.Y})
 		}
-		Stroke{Points: points}
+		Stroke{points}
 	case Rect as r:
 		Rect{At: Point{X: r.At.X + d.X, Y: r.At.Y + d.Y}, W: r.W, H: r.H}
 	case Ellipse as e:

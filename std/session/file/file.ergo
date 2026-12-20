@@ -52,9 +52,9 @@ func Open(files fs.Files, writes fs.Writes, path string, p session.Policy) Store
 	case fs.NotFound:
 		""
 	case fs.Denied:
-		return session.Failed{Reason: "\(path): permission denied"}
+		return session.Failed{"\(path): permission denied"}
 	case fs.Failed as f:
-		return session.Failed{Reason: "\(path): \(f.Reason)"}
+		return session.Failed{"\(path): \(f.Reason)"}
 	}
 	let mut s = session.Empty()
 	let mut n = 0
@@ -72,11 +72,11 @@ func Open(files fs.Files, writes fs.Writes, path string, p session.Policy) Store
 	if whole < text.Len() {
 		writes.WriteFile(path, strings.Slice(text, 0, whole)) catch {
 		case fs.NotFound:
-			return session.Failed{Reason: "\(path): no such directory"}
+			return session.Failed{"\(path): no such directory"}
 		case fs.Denied:
-			return session.Failed{Reason: "\(path): permission denied"}
+			return session.Failed{"\(path): permission denied"}
 		case fs.Failed as f:
-			return session.Failed{Reason: "\(path): \(f.Reason)"}
+			return session.Failed{"\(path): \(f.Reason)"}
 		}
 	}
 	Store{path: path, files: files, writes: writes, policy: p, state: sync.NewRef(s), broken: sync.NewRef(false), lock: sync.NewSemaphore(1)}
@@ -97,7 +97,7 @@ func apply(s Store, op session.Op) session.Outcome fails session.Failed {
 // step is apply's work, under the lock.
 func step(s Store, op session.Op) session.Outcome fails session.Failed {
 	if s.broken.Get() {
-		return session.Failed{Reason: "\(s.path): a write failed; open the store again"}
+		return session.Failed{"\(s.path): a write failed; open the store again"}
 	}
 	let p = s.policy
 	let (o, changed) = sync.Modify(s.state, func(st session.State) ((session.Outcome, bool), session.State) {
@@ -108,13 +108,13 @@ func step(s Store, op session.Op) session.Outcome fails session.Failed {
 		s.writes.AppendFile(s.path, lineOf(op)) catch {
 		case fs.NotFound:
 			s.broken.Set(true)
-			return session.Failed{Reason: "\(s.path): no such directory"}
+			return session.Failed{"\(s.path): no such directory"}
 		case fs.Denied:
 			s.broken.Set(true)
-			return session.Failed{Reason: "\(s.path): permission denied"}
+			return session.Failed{"\(s.path): permission denied"}
 		case fs.Failed as f:
 			s.broken.Set(true)
-			return session.Failed{Reason: "\(s.path): \(f.Reason)"}
+			return session.Failed{"\(s.path): \(f.Reason)"}
 		}
 	}
 	o
@@ -132,7 +132,7 @@ func Establish(s Store, d session.Digest, subject string, revision int, now time
 // Verify is the verdict on the session under d at now.
 func Verify(s Store, d session.Digest, now time.Time) session.Verdict fails session.Failed {
 	if s.broken.Get() {
-		return session.Failed{Reason: "\(s.path): a write failed; open the store again"}
+		return session.Failed{"\(s.path): a write failed; open the store again"}
 	}
 	let p = s.policy
 	sync.Modify(s.state, func(st session.State) (session.Verdict, session.State) { (session.VerifyIn(p, st, d, now), st) })
@@ -150,7 +150,7 @@ func Rotate(s Store, old session.Digest, new session.Digest, now time.Time) sess
 
 // Revoke ends the session under d.
 func Revoke(s Store, d session.Digest) bool fails session.Failed {
-	match try apply(s, session.RevokeOp{Digest: d}) {
+	match try apply(s, session.RevokeOp{d}) {
 	case session.Ended as e:
 		e.Held
 	case _:
@@ -256,7 +256,7 @@ func rotated(s session.Store, old session.Digest, new session.Digest, now time.T
 	case session.Conflict:
 		return option.None
 	}
-	option.Some[session.Record]{Value: r}
+	option.Some[session.Record]{r}
 }
 
 // OpenRefusesABrokenLine: a whole line that is not a change, after good
@@ -319,14 +319,14 @@ func lineOf(op session.Op) string {
 // opOf is the change of line, the n-th of the log at path.
 func opOf(path string, n int, line string) session.Op fails session.Failed {
 	let f = strings.Split(line, "\t")
-	let bad = session.Failed{Reason: "\(path):\(n): not a change"}
+	let bad = session.Failed{"\(path):\(n): not a change"}
 	match (f[0], f.Len()) {
 	case ("est", 6):
 		session.EstablishOp{Digest: try digestOf(f[1], bad), Subject: try unquote(f[2], bad), Revision: try intOf(f[3], bad), Now: try timeOf(f[4], f[5], bad)}
 	case ("rot", 5):
 		session.RotateOp{Old: try digestOf(f[1], bad), New: try digestOf(f[2], bad), Now: try timeOf(f[3], f[4], bad)}
 	case ("rev", 2):
-		session.RevokeOp{Digest: try digestOf(f[1], bad)}
+		session.RevokeOp{try digestOf(f[1], bad)}
 	case ("all", 3):
 		session.RevokeAllOp{Subject: try unquote(f[1], bad), Revision: try intOf(f[2], bad)}
 	case (_, _):

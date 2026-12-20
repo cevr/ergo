@@ -306,11 +306,11 @@ law RenameIsOneChange(units Map[int, int], which int, to int) {
 func RowsChanges(file string, before string, after string) []RecordChange {
 	let b = classes.KeyedRows(before) catch {
 	case classes.Unreadable:
-		return fileChange(file, option.Some[string]{Value: before}, option.Some[string]{Value: after})
+		return fileChange(file, option.Some[string]{before}, option.Some[string]{after})
 	}
 	let a = classes.KeyedRows(after) catch {
 	case classes.Unreadable:
-		return fileChange(file, option.Some[string]{Value: before}, option.Some[string]{Value: after})
+		return fileChange(file, option.Some[string]{before}, option.Some[string]{after})
 	}
 	keyedChanges(file, "row:", b, a)
 }
@@ -512,7 +512,7 @@ func FileChanges(s Splitter, i Indexer, file string, before option.Option[string
 	case Unanswered as u:
 		return u
 	}
-	UnitChanges(file, b, a, option.Some[[]Change]{Value: indexed})
+	UnitChanges(file, b, a, option.Some[[]Change]{indexed})
 }
 
 func unitsOfSide(s Splitter, file string, text option.Option[string]) []Unit fails Unreadable | Unanswered {
@@ -652,7 +652,7 @@ func blockOf(path string, text string) option.Option[RecordBlock] fails BadReque
 	case _:
 		return BadRequest{Path: path, Why: "its work-record block is not a record block"}
 	}
-	option.Some[RecordBlock]{Value: b}
+	option.Some[RecordBlock]{b}
 }
 
 // Recorded is the record of a tip: its unit, branch, base and On, and the
@@ -700,7 +700,7 @@ law RequestWithoutABlockIsItsFirstLine(first string, rest string, units Map[int,
 	let body = strings.ReplaceAll(rest, "```", "'''")
 	let text = "# " + line + "\n\n" + body
 	let changes = UnitChanges("f", []Unit{}, unitsOf(units, false), option.None)
-	let r = Recorded("u", "b", "t", "s", []OnTip{}, changes, option.Some[RequestText]{Value: RequestText{Path: "r.md", Text: text}}) catch {
+	let r = Recorded("u", "b", "t", "s", []OnTip{}, changes, option.Some[RequestText]{RequestText{Path: "r.md", Text: text}}) catch {
 	case BadRequest:
 		return false
 	}
@@ -735,7 +735,7 @@ func requestOf(t Tool, path option.Option[string]) option.Option[RequestText] fa
 	}
 	let req = RequestText{Path: p, Text: text}
 	let _ = try blockOf(p, text)
-	option.Some[RequestText]{Value: req}
+	option.Some[RequestText]{req}
 }
 
 // recordOf is the record of the tip ready handed back for w: the change
@@ -760,7 +760,7 @@ func recordOf(t Tool, w Workspace, branch string, tip string, request option.Opt
 	}
 	let tipTree = t.vcs.TreeOf(w.Path, tip) catch {
 	case NoRevision:
-		return VcsFailed{Reason: "\(w.Path) has no commit \(tip)"}
+		return VcsFailed{"\(w.Path) has no commit \(tip)"}
 	case VcsFailed as e:
 		return e
 	}
@@ -835,9 +835,9 @@ func Record(t Tool, tip string) LaneRecord fails NoBase | NoRevision | NoRecord 
 		}
 	}
 	if known == "" {
-		return NoRevision{Rev: tip}
+		return NoRevision{tip}
 	}
-	NoRecord{Tip: known}
+	NoRecord{known}
 }
 
 func optional[T](o json.Optional[T], otherwise T) T {

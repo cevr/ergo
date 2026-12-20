@@ -26,7 +26,7 @@ test SessionIsLogged {
 		Speak{Client: "a", Line: "ada"},
 		Speak{Client: "b", Line: "bob"},
 		Speak{Client: "a", Line: "hello"},
-		Tick{By: 65s},
+		Tick{65s},
 		Speak{Client: "b", Line: "hi ada"},
 		Speak{Client: "b", Line: "/quit"},
 		Speak{Client: "a", Line: "bye"},
@@ -45,7 +45,7 @@ test RefusalsGoToTheSender {
 		Speak{Client: "e", Line: "I am ada"},
 		Speak{Client: "a", Line: "/shut"},
 		Speak{Client: "a", Line: "anyone?"},
-		HangUp{Client: "e"},
+		HangUp{"e"},
 	})
 	assert slices.Equal(s.Log, []string{"* ada joined", "! the name ada is taken", "! you are not ada", "* ada closed the room", "! the room is closed", "! you are not ada", "! the room is closed"})
 	assert slices.Equal(s.Received[1], []string{"name?", "! the name ada is taken", "! you are not ada"})

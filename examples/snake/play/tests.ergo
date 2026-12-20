@@ -10,7 +10,7 @@ import snake/game
 // 4 with the seed.
 func scripted(input string, seed int) game.Mode {
 	let out = io.NewRecorder()
-	with context { io.Stdin: io.Input{Text: input}, io.Stdout: out, rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
+	with context { io.Stdin: io.Input{input}, io.Stdout: out, rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		Script(game.Title{Width: 6, Height: 4})
 	}
 }

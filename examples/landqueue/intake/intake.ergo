@@ -119,7 +119,7 @@ func Classify(c Config, h Head) Outcome needs queue.Git | queue.Ancestry | queue
 	}
 	match queue.IntakeOnMembership(queue.Git.IsAncestor(c.Trial, h.Commit, "HEAD")) {
 	case queue.IntakeHandled:
-		return AlreadyIn{Head: h}
+		return AlreadyIn{h}
 	case queue.IntakeRetry:
 		return Later{Head: h, Why: "the trial cannot answer whether it holds \(h.Commit)"}
 	case queue.IntakeMerge:
@@ -220,7 +220,7 @@ law IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip(baseRed bool, addedRed bo
 	}
 	let c = Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: ws.Dir, Hold: []string{}, BaselineReds: baseline, Derived: []string{}, Commands: []string{}, CheckTrial: true}
 	let heads = []Head{Head{Branch: "h", Commit: "h", Paths: []string{}}}
-	let outs = with context { queue.Git: g, queue.Ancestry: intakeAncestry{base: "b"}, queue.Lock: lock, queue.MergeCheck: check } {
+	let outs = with context { queue.Git: g, queue.Ancestry: intakeAncestry{"b"}, queue.Lock: lock, queue.MergeCheck: check } {
 		Admit(c, heads, 0s)
 	}
 	let tip = g.Head(ws.Dir) catch {

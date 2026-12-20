@@ -65,7 +65,7 @@ func ModuleOf(d string) option.Option[Module] needs fs.Files {
 		for line in strings.Split(text, "\n") {
 			let l = strings.TrimSpace(line)
 			if strings.HasPrefix(l, "module ") {
-				return option.Some[Module]{Value: Module{Path: strings.TrimSpace(l[7:l.Len()]), Dir: at, Replaces: replacesOf(at)}}
+				return option.Some[Module]{Module{Path: strings.TrimSpace(l[7:l.Len()]), Dir: at, Replaces: replacesOf(at)}}
 			}
 		}
 		if at == "/" || at == "." || at == "" {
@@ -108,7 +108,7 @@ func FolderOf(path string, m option.Option[Module], std string) string {
 // naming no prelude still reads its names (types.md,
 // Methods 7).
 law FolderOfPreludeIsStd() {
-	FolderOf("prelude", option.None, "stdroot") == "stdroot" && FolderOf("prelude", option.Some[Module]{Value: Module{Path: "m", Dir: "mdir", Replaces: []Replace{}}}, "stdroot") == "stdroot"
+	FolderOf("prelude", option.None, "stdroot") == "stdroot" && FolderOf("prelude", option.Some[Module]{Module{Path: "m", Dir: "mdir", Replaces: []Replace{}}}, "stdroot") == "stdroot"
 }
 
 // LoadDir is the package at import path in folder d, its .ergo files in
@@ -132,7 +132,7 @@ func LoadDir(path string, d string) option.Option[task.Package] needs fs.Files {
 	if files.Len() == 0 {
 		return option.None
 	}
-	option.Some[task.Package]{Value: task.Package{Path: path, Files: files}}
+	option.Some[task.Package]{task.Package{Path: path, Files: files}}
 }
 
 // Imported is every package the import paths queue reach, transitively,

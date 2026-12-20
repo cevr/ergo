@@ -151,7 +151,7 @@ func whoID(w AdmitWho) int {
 	}
 }
 
-func firstLine() AdmitLine { AdmitLine{Waiting: []int{}} }
+func firstLine() AdmitLine { AdmitLine{[]int{}} }
 
 // StepLine is one signal under fault: a start that is not waiting joins the back of the line; an admit event lets go the batch AdmitBatch picks by position (oldest first under AdmitSound) and is disabled on an empty line.
 func StepLine(l AdmitLine, sig LineSignal, fault AdmitFault) machines.Decision[AdmitLine, string] {
@@ -161,7 +161,7 @@ func StepLine(l AdmitLine, sig LineSignal, fault AdmitFault) machines.Decision[A
 		if slices.Contains(l.Waiting, id) {
 			return machines.Ignore
 		}
-		machines.Enter[AdmitLine]{Next: AdmitLine{Waiting: l.Waiting.Append(id)}}
+		machines.Enter[AdmitLine]{Next: AdmitLine{l.Waiting.Append(id)}}
 	case LineAdmits:
 		if l.Waiting.Len() == 0 {
 			return machines.Ignore
@@ -177,7 +177,7 @@ func StepLine(l AdmitLine, sig LineSignal, fault AdmitFault) machines.Decision[A
 				rest = rest.Append(id)
 			}
 		}
-		machines.Enter[AdmitLine]{Next: AdmitLine{Waiting: rest}}
+		machines.Enter[AdmitLine]{Next: AdmitLine{rest}}
 	}
 }
 
@@ -226,19 +226,19 @@ law AdmitsFewAtATime(seed int) {
 		i = i + 1
 	}
 	let order = HeldIDs(d)
-	let early = AdmitEnded(d, AdmitRate{PerEvent: k}, now).Len() == 0
+	let early = AdmitEnded(d, AdmitRate{k}, now).Len() == 0
 	let later = now + int64(100000)
 	let mut gone = []string{}
 	let mut events = 0
 	let mut few = true
 	for HeldIDs(d).Len() > 0 && events <= n {
-		let batch = AdmitEnded(d, AdmitRate{PerEvent: k}, later)
+		let batch = AdmitEnded(d, AdmitRate{k}, later)
 		few = few && batch.Len() <= k && batch.Len() > 0
 		for _, id in batch {
 			gone = gone.Append(id)
 		}
 		events = events + 1
 	}
-	let none = AdmitEnded(NewDesk(), AdmitRate{PerEvent: k}, later).Len() == 0
+	let none = AdmitEnded(NewDesk(), AdmitRate{k}, later).Len() == 0
 	few && none && gone == order && events == (n+k-1)/k && early
 }

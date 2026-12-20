@@ -52,7 +52,7 @@ func length(s ui.Size) layout.Length {
 	case ui.Auto:
 		layout.Auto
 	case ui.Fixed as f:
-		layout.Px{Value: dips(f.Value)}
+		layout.Px{dips(f.Value)}
 	}
 }
 
@@ -136,12 +136,12 @@ func styleOf[E](n ui.Node[E], line float32) layout.Style {
 		// list no taller than 0 the window's room below its top.
 		let mut s = plainStyle()
 		s.Grow = 1
-		s.Self = option.Some{Value: layout.Stretch}
+		s.Self = option.Some{layout.Stretch}
 		s
 	case ui.CanvasNode as x:
 		let mut s = plainStyle()
-		s.Width = layout.Px{Value: dips(x.Width)}
-		s.Height = layout.Px{Value: dips(x.Height)}
+		s.Width = layout.Px{dips(x.Width)}
+		s.Height = layout.Px{dips(x.Height)}
 		s.Shrink = 0
 		s
 	case ui.TextNode as x:
@@ -176,8 +176,8 @@ func styleOf[E](n ui.Node[E], line float32) layout.Style {
 		// The field is Lines lines high (OpenTUI gap 2); a label above the
 		// field and a description under it take a line each.
 		let mut s = plainStyle()
-		s.Width = layout.Px{Value: fieldW}
-		s.Height = layout.Px{Value: float32(x.Lines)*line + 12 + labelRoom(x, line) + describeRoom(x, line)}
+		s.Width = layout.Px{fieldW}
+		s.Height = layout.Px{float32(x.Lines)*line + 12 + labelRoom(x, line) + describeRoom(x, line)}
 		s.Padding = [4]float32{6, 8, 6, 8}
 		s
 	}
@@ -207,21 +207,21 @@ func textOf[E](n ui.Node[E]) string {
 func labelOf[E](n ui.Node[E]) option.Option[string] {
 	match n {
 	case ui.PressableNode[E] as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ui.CanvasNode as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ui.RowsNode as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ui.CheckNode[E] as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ui.ToggleNode as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ui.AreaNode as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ui.TextNode as x:
-		option.Some{Value: x.Value}
+		option.Some{x.Value}
 	case ui.InputNode as x:
-		option.Some{Value: fieldName(x)}
+		option.Some{fieldName(x)}
 	case _:
 		option.None
 	}
@@ -326,7 +326,7 @@ func paint[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) {
 			drawAll(d, line, soiled, true)
 			if d.differ == option.None {
 				if !sameSpots(full, d.spots) || !sameSpots(canvases, d.canvases) {
-					d.differ = option.Some{Value: "the damage paint's spots differ from the full one's (paint \(d.painted))"}
+					d.differ = option.Some{"the damage paint's spots differ from the full one's (paint \(d.painted))"}
 				}
 			}
 		} else {
@@ -355,7 +355,7 @@ func drawAll[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], line float32
 	d.inks = []InkAt{}
 	d.covers = []cover{}
 	d.semantics = []ui.Id[E]{}
-	d.under = option.Some{Value: paper}
+	d.under = option.Some{paper}
 	d.shadowed = false
 	let full = layout.Box{X: 0, Y: 0, W: d.width, H: d.height}
 	drawKids(d, d.root, 0, 0, full, line, soiled, again)
@@ -378,7 +378,7 @@ func spread[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) Map[ui.Id[E],
 		case option.Some[held[E]] as h:
 			match h.Value.node {
 			case ui.TrackNode as x:
-				if d.trackShown.Get(id) != (option.Some{Value: trackedNow(d, id, x.Target)}) {
+				if d.trackShown.Get(id) != (option.Some{trackedNow(d, id, x.Target)}) {
 					seeds = seeds.Append(id)
 				}
 			case _:
@@ -396,7 +396,7 @@ func spread[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) Map[ui.Id[E],
 		}
 	}
 	for s in seeds {
-		let mut at option.Option[ui.Id[E]] = option.Some{Value: s}
+		let mut at option.Option[ui.Id[E]] = option.Some{s}
 		for {
 			match at {
 			case option.Some[ui.Id[E]] as id:
@@ -448,8 +448,8 @@ func keyOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) i
 // inside the insets (MB4).
 func rootStyle[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) layout.Style {
 	let mut rs = plainStyle()
-	rs.Width = layout.Px{Value: d.width}
-	rs.Height = layout.Px{Value: d.height}
+	rs.Width = layout.Px{d.width}
+	rs.Height = layout.Px{d.height}
 	rs.Padding = [4]float32{float32(float64(d.insets.Top)), float32(float64(d.insets.Right)), float32(float64(d.insets.Bottom)), float32(float64(d.insets.Left))}
 	rs
 }
@@ -515,7 +515,7 @@ func checkKept[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], line float
 	let (t, _, ids) = rebuilt(d, line)
 	let mut ref = t
 	if ids.Len() != d.lids.Len() {
-		d.differ = option.Some{Value: "the kept tree has \(d.lids.Len()) boxes, the reference \(ids.Len()) (paint \(d.painted))"}
+		d.differ = option.Some{"the kept tree has \(d.lids.Len()) boxes, the reference \(ids.Len()) (paint \(d.painted))"}
 		return
 	}
 	for k, l in ids {
@@ -535,11 +535,11 @@ func checkKept[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], line float
 				case option.None:
 					"a box"
 				}
-				d.differ = option.Some{Value: "\(what): kept \(got.X),\(got.Y) \(got.W)x\(got.H), reference \(want.X),\(want.Y) \(want.W)x\(want.H) (paint \(d.painted))"}
+				d.differ = option.Some{"\(what): kept \(got.X),\(got.Y) \(got.W)x\(got.H), reference \(want.X),\(want.Y) \(want.W)x\(want.H) (paint \(d.painted))"}
 				return
 			}
 		case option.None:
-			d.differ = option.Some{Value: "a node has no kept box (paint \(d.painted))"}
+			d.differ = option.Some{"a node has no kept box (paint \(d.painted))"}
 			return
 		}
 	}
@@ -650,7 +650,7 @@ func drawNode[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]
 		return
 	}
 	d.boxes[id] = b
-	let focus = ui.SessionFocus(&d.session) == (option.Some{Value: id})
+	let focus = ui.SessionFocus(&d.session) == (option.Some{id})
 	let s = spot[E]{id: id, node: n, box: b, clip: clip}
 	let look = paintLook(d, id, n, b, clip, line, focus)
 	match n {
@@ -1022,7 +1022,7 @@ func paintLook[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E
 	// What shows under the children: the fill, when it is opaque and
 	// nothing else of the look paints over it there; else unknown.
 	if l.Fill.A == 255 && line == 0 && !inset && l.Opacity == 1.0 {
-		d.under = option.Some{Value: rgba(l.Fill)}
+		d.under = option.Some{rgba(l.Fill)}
 	} else if l.Fill.A != 0 || line > 0 || inset {
 		d.under = option.None
 	}
@@ -1159,7 +1159,7 @@ func layerNodeIn[E](nodes Map[ui.Id[E], held[E]], id ui.Id[E]) option.Option[ui.
 	case option.Some[held[E]] as h:
 		match h.Value.node {
 		case ui.LayerNode[E] as l:
-			option.Some{Value: l}
+			option.Some{l}
 		case _:
 			option.None
 		}
@@ -1243,11 +1243,11 @@ func upFrom[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], at ui.Id[E], 
 	}
 	for k in kidsOf(d, at) {
 		if k == id {
-			return option.Some{Value: own}
+			return option.Some{own}
 		}
 		match upFrom[W, S, E, D, F](d, k, id) {
 		case option.Some[float32] as l:
-			return option.Some{Value: own + l.Value}
+			return option.Some{own + l.Value}
 		case option.None:
 		}
 	}
@@ -1278,7 +1278,7 @@ func placeLayers[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], t mut la
 						// Where the anchor shows: lifted by the offsets of the
 						// Scrolls and lists it is in, as draw lifts it.
 						let laid = boxOf(t, ai.Value)
-						anchor = option.Some{Value: rectOf(layout.Box{X: laid.X, Y: laid.Y - liftOf(d, d.root, a.Value), W: laid.W, H: laid.H})}
+						anchor = option.Some{rectOf(layout.Box{X: laid.X, Y: laid.Y - liftOf(d, d.root, a.Value), W: laid.W, H: laid.H})}
 					case option.None:
 					}
 				case option.None:
@@ -1301,8 +1301,8 @@ func placeLayers[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], t mut la
 				let mut s = was
 				s.Position = at
 				// The layer keeps the size it was laid out at.
-				s.Width = layout.Px{Value: b.W}
-				s.Height = layout.Px{Value: b.H}
+				s.Width = layout.Px{b.W}
+				s.Height = layout.Px{b.H}
 				layout.SetStyle(t, li.Value, s) catch {
 				case arena.Stale:
 				}
@@ -1646,7 +1646,7 @@ func canvasProbe(ops []ui.PaintOp, b layout.Box) option.Option[shown] {
 				let cs = flatten(x.Path, m)
 				if cs.Len() > 0 {
 					let (lo, hi) = bounds(cs)
-					last = option.Some{Value: shown{at: pt{X: (lo.X + hi.X) / 2, Y: (lo.Y + hi.Y) / 2}, color: colorOf(x.Color)}}
+					last = option.Some{shown{at: pt{X: (lo.X + hi.X) / 2, Y: (lo.Y + hi.Y) / 2}, color: colorOf(x.Color)}}
 				}
 			}
 		case ui.StrokeOp, ui.ImageOp:
@@ -1733,7 +1733,7 @@ func trackFrame[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) {
 type Metrics { f font.Face } implements layout.Measure
 
 // NewMetrics is m over f.
-func NewMetrics(f font.Face) Metrics { Metrics{f: f} }
+func NewMetrics(f font.Face) Metrics { Metrics{f} }
 
 func fmax(a float32, b float32) float32 { if a > b { a } else { b } }
 

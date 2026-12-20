@@ -35,7 +35,7 @@ func site(root fs.Root, r http.Request) http.Response fails http.Started needs j
 func main() fails Usage | fs.NotFound | fs.Denied | fs.Failed | http.ListenFailed | http.InvalidLimits needs io.Console | os.Ambient {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	if args.Len() != 1 {
-		return Usage{Text: "usage: jobs-web PAGE-FOLDER"}
+		return Usage{"usage: jobs-web PAGE-FOLDER"}
 	}
 	let root = try fs.OpenRoot(args[0])
 	let l = try http.Listen("127.0.0.1:0")

@@ -46,7 +46,7 @@ func VersionOf(hasInfo bool, info BuildInfo) string {
 	case time.ParseError:
 		return Devel
 	}
-	let mut v = "v0.0.0-" + time.Format(at, time.Custom{Text: "20060102150405"}) + "-" + revision[0:12]
+	let mut v = "v0.0.0-" + time.Format(at, time.Custom{"20060102150405"}) + "-" + revision[0:12]
 	if modified == "true" {
 		v = v + "+dirty"
 	}

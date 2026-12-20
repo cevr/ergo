@@ -15,13 +15,13 @@ func request(url string) http.URLRequest {
 func Read(d Remote, url string) string fails domain.Denied | domain.Failed {
 	let response = d.net.SendURL(request(url)) catch {
 	case http.OriginRefused as o:
-		return domain.Denied{Origin: o.Origin}
+		return domain.Denied{o.Origin}
 	case http.Denied as o:
-		return domain.Denied{Origin: o.Origin}
+		return domain.Denied{o.Origin}
 	case http.RedirectLimit as l:
-		return domain.Failed{Reason: "redirect limit " + strconv.Itoa(l.Limit)}
+		return domain.Failed{"redirect limit " + strconv.Itoa(l.Limit)}
 	case http.RequestFailed as f:
-		return domain.Failed{Reason: reason(f.Cause)}
+		return domain.Failed{reason(f.Cause)}
 	}
 	response.Body
 }
@@ -31,19 +31,19 @@ func Read(d Remote, url string) string fails domain.Denied | domain.Failed {
 func Save(d Remote, url string, path string) fails domain.Denied | domain.Failed {
 	let _ = with context { http.Network: d.net } { http.FetchFile(d.root, path, request(url)) } catch {
 	case http.OriginRefused as o:
-		return domain.Denied{Origin: o.Origin}
+		return domain.Denied{o.Origin}
 	case http.Denied as o:
-		return domain.Denied{Origin: o.Origin}
+		return domain.Denied{o.Origin}
 	case http.RedirectLimit as l:
-		return domain.Failed{Reason: "redirect limit " + strconv.Itoa(l.Limit)}
+		return domain.Failed{"redirect limit " + strconv.Itoa(l.Limit)}
 	case http.RequestFailed as f:
-		return domain.Failed{Reason: reason(f.Cause)}
+		return domain.Failed{reason(f.Cause)}
 	case http.StatusRefused as s:
-		return domain.Failed{Reason: "status " + strconv.Itoa(s.Status)}
+		return domain.Failed{"status " + strconv.Itoa(s.Status)}
 	case http.SinkFailed as s:
-		return domain.Failed{Reason: "write failed: " + s.Reason}
+		return domain.Failed{"write failed: " + s.Reason}
 	case fs.NotFound, fs.Denied, fs.Failed, fs.Escapes:
-		return domain.Failed{Reason: "cannot write " + path}
+		return domain.Failed{"cannot write " + path}
 	}
 }
 

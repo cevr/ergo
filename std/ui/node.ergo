@@ -102,7 +102,7 @@ type Key = NoKey | IntKey{Value int} | TextKey{Value string}
 type NoKey {}
 
 // ByInt is the Key of an integer.
-func ByInt(n int) Key { IntKey{Value: n} }
+func ByInt(n int) Key { IntKey{n} }
 
 // ByText is the Key of a string.
-func ByText(s string) Key { TextKey{Value: s} }
+func ByText(s string) Key { TextKey{s} }

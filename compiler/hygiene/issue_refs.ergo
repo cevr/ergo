@@ -105,7 +105,7 @@ func ParseIssueTagsAllow(allowPath string, text string) (Map[string, int], Map[s
 	for name in slices.Sort(names) {
 		let mut rest = ""
 		match rows.Get(name) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			rest = v
 		case option.None:
 		}
@@ -130,7 +130,7 @@ func ParseIssueTagsAllow(allowPath string, text string) (Map[string, int], Map[s
 func issueIsMirrored(mirrored Map[string, bool], name string) bool {
 	let mut yes = false
 	match mirrored.Get(name) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		yes = v
 	case option.None:
 	}
@@ -305,7 +305,7 @@ func IssueRefFindings(files [](string, string), linksAllowText string, tagsAllow
 	for name in slices.Sort(names) {
 		let mut f = issueRefFacts{Links: []string{}, Code: []string{}, Tags: 0}
 		match factsByName.Get(name) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			f = v
 		case option.None:
 		}
@@ -328,7 +328,7 @@ func IssueRefFindings(files [](string, string), linksAllowText string, tagsAllow
 			}
 		}
 		match tags.Get(name) {
-		case option.Some{Value: want}:
+		case option.Some{want}:
 			seenTags[name] = true
 			if f.Tags != want {
 				problems = problems.Append("\(issueTagsAllowPath): \(name) has \(f.Tags) item tags, its row says \(want); set the row to \(f.Tags) (0: remove it)")
@@ -411,9 +411,9 @@ law NoIssueRefsLaw(seed uint64) {
 	let tagAtEndOK = slices.Equal(IssueRefFindings([](string, string){("t.md", "word (" + tagA)}, "", "", Map[string, bool]{}), []string{"t.md has 1 item tags of the v1 goal (its number and a letter); name the rule in words"})
 	let admittedOK = slices.Equal(IssueRefFindings([](string, string){("a.md", aText)}, "a.md\tU\n", "", Map[string, bool]{}), []string{}) && slices.Equal(IssueRefFindings([](string, string){("a.md", "plain words\n")}, "", "", Map[string, bool]{}), []string{})
 	let (pLinks, pLinksProblems) = ParseIssueLinksAllow(issueLinksAllowPath, "# note\n\na.md\tU\nbad-row\nb.md\t\n\town\ndup.md\tone\ndup.md\ttwo\n")
-	let linksParseOK = slices.Equal(pLinksProblems, []string{"testdata/issue-links-allow.txt:4: want 2 tab-separated columns, got \"bad-row\"", "testdata/issue-links-allow.txt:5: want 2 tab-separated columns, got \"b.md\\t\"", "testdata/issue-links-allow.txt:6: want 2 tab-separated columns, got \"\\town\"", "testdata/issue-links-allow.txt:8: a second row for dup.md"}) && pLinks.Len() == 2 && pLinks.Get("a.md") == option.Some{Value: "U"} && pLinks.Get("dup.md") == option.Some{Value: "two"} && pLinks.Get("b.md") == option.None
+	let linksParseOK = slices.Equal(pLinksProblems, []string{"testdata/issue-links-allow.txt:4: want 2 tab-separated columns, got \"bad-row\"", "testdata/issue-links-allow.txt:5: want 2 tab-separated columns, got \"b.md\\t\"", "testdata/issue-links-allow.txt:6: want 2 tab-separated columns, got \"\\town\"", "testdata/issue-links-allow.txt:8: a second row for dup.md"}) && pLinks.Len() == 2 && pLinks.Get("a.md") == option.Some{"U"} && pLinks.Get("dup.md") == option.Some{"two"} && pLinks.Get("b.md") == option.None
 	let (pCounts, pMirrored, pTagsProblems) = ParseIssueTagsAllow(issueTagsAllowPath, "a.md\t2\tU\nb.md\tx\tU\nc.go\t0\tU\nd.go\t-1\tSTD-REGEN note\ne.go\t3\tpre STD-REGEN\nbad-row\n")
-	let tagsParseOK = slices.Equal(pTagsProblems, []string{"testdata/issue-tags-allow.txt:6: want 3 tab-separated columns, got \"bad-row\"", "testdata/issue-tags-allow.txt: row b.md: the count \"x\\tU\" is not a positive number", "testdata/issue-tags-allow.txt: row c.go: the count \"0\\tU\" is not a positive number", "testdata/issue-tags-allow.txt: row d.go: the count \"-1\\tSTD-REGEN note\" is not a positive number"}) && pCounts.Len() == 5 && pCounts.Get("a.md") == option.Some{Value: 2} && pCounts.Get("b.md") == option.Some{Value: 0} && pCounts.Get("d.go") == option.Some{Value: -1} && pCounts.Get("e.go") == option.Some{Value: 3} && pMirrored.Get("d.go") == option.Some{Value: true} && pMirrored.Get("a.md") == option.Some{Value: false} && pMirrored.Get("e.go") == option.Some{Value: false}
+	let tagsParseOK = slices.Equal(pTagsProblems, []string{"testdata/issue-tags-allow.txt:6: want 3 tab-separated columns, got \"bad-row\"", "testdata/issue-tags-allow.txt: row b.md: the count \"x\\tU\" is not a positive number", "testdata/issue-tags-allow.txt: row c.go: the count \"0\\tU\" is not a positive number", "testdata/issue-tags-allow.txt: row d.go: the count \"-1\\tSTD-REGEN note\" is not a positive number"}) && pCounts.Len() == 5 && pCounts.Get("a.md") == option.Some{2} && pCounts.Get("b.md") == option.Some{0} && pCounts.Get("d.go") == option.Some{-1} && pCounts.Get("e.go") == option.Some{3} && pMirrored.Get("d.go") == option.Some{true} && pMirrored.Get("a.md") == option.Some{false} && pMirrored.Get("e.go") == option.Some{false}
 	let r = rand.Seeded(seed)
 	let mut seedLinksText = ""
 	let mut seedTagsText = ""

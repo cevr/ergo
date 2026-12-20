@@ -197,11 +197,11 @@ func resolveAlternatesRec(odb string, trust TrustPolicy, stack []string, depth i
 		try checkPathTrust(resolved, trust)
 		for seen in stack {
 			if seen == resolved {
-				return AlternateCycle{Path: resolved}
+				return AlternateCycle{resolved}
 			}
 		}
 		if depth+1 > trust.MaxAlternateDepth {
-			return AlternateDepthExceeded{Depth: depth + 1}
+			return AlternateDepthExceeded{depth + 1}
 		}
 		out = out.Append(resolved)
 		let nested = try resolveAlternatesRec(resolved, trust, stack.Append(resolved), depth+1)
@@ -230,7 +230,7 @@ func inspectRepoFormat(cfg Config) (int, string, string, bool) fails Unsupported
 		0
 	}
 	if ver < 0 || ver > 1 {
-		return UnsupportedVersion{Version: ver}
+		return UnsupportedVersion{ver}
 	}
 	let mut objFmt = "sha1"
 	let mut refStore = "files"
@@ -239,7 +239,7 @@ func inspectRepoFormat(cfg Config) (int, string, string, bool) fails Unsupported
 		for e in cfg.Entries {
 			if e.Section == "extensions" && sameSubsection(e.Subsection, option.None) {
 				if !isKnownExtension(e.Key) {
-					return UnsupportedExtension{Name: e.Key}
+					return UnsupportedExtension{e.Key}
 				}
 			}
 		}
@@ -247,7 +247,7 @@ func inspectRepoFormat(cfg Config) (int, string, string, bool) fails Unsupported
 		case option.Some[string] as f:
 			let lower = toLowerAscii(f.Value)
 			if lower != "sha1" && lower != "sha256" {
-				return UnsupportedExtension{Name: "objectformat=" + f.Value}
+				return UnsupportedExtension{"objectformat=" + f.Value}
 			}
 			objFmt = lower
 		case option.None:
@@ -256,7 +256,7 @@ func inspectRepoFormat(cfg Config) (int, string, string, bool) fails Unsupported
 		case option.Some[string] as r:
 			let lower = toLowerAscii(r.Value)
 			if lower != "files" && lower != "reftable" {
-				return UnsupportedExtension{Name: "refstorage=" + r.Value}
+				return UnsupportedExtension{"refstorage=" + r.Value}
 			}
 			refStore = lower
 		case option.None:
@@ -292,7 +292,7 @@ func Discover(startDir string, opts DiscoverOptions) Layout fails NotARepository
 		if lRes.Name != "" {
 			if lRes.Dir {
 				gitDir = dotGit
-				workTree = option.Some[string]{Value: cur}
+				workTree = option.Some[string]{cur}
 				found = true
 			} else {
 				if opts.Trust.NoFollowSymlinks {
@@ -305,7 +305,7 @@ func Discover(startDir string, opts DiscoverOptions) Layout fails NotARepository
 					return BadGitDirFile{Path: dotGit, Reason: "gitdir target is not a valid git directory"}
 				}
 				gitDir = resolved
-				workTree = option.Some[string]{Value: cur}
+				workTree = option.Some[string]{cur}
 				found = true
 			}
 		} else if isGitDir(cur) {
@@ -315,7 +315,7 @@ func Discover(startDir string, opts DiscoverOptions) Layout fails NotARepository
 		} else {
 			let parent = filepath.Dir(cur)
 			if parent == cur || isCeiling(parent, opts.CeilingDirs) {
-				return NotARepository{StartDir: start}
+				return NotARepository{start}
 			}
 			cur = parent
 		}
@@ -351,7 +351,7 @@ func Discover(startDir string, opts DiscoverOptions) Layout fails NotARepository
 	if wtCfgEnabled {
 		let p = filepath.Join([]string{gitDir, "config.worktree"})
 		if fileExists(p) {
-			wtCfgPath = option.Some[string]{Value: p}
+			wtCfgPath = option.Some[string]{p}
 		}
 	}
 

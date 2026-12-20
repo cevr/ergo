@@ -52,7 +52,7 @@ func ReadRef(m MemoryRefs, name string) Ref fails NotFound | InvalidRefName | Co
 	case option.Some[Ref] as r:
 		return r.Value
 	case option.None:
-		return NotFound{Name: name}
+		return NotFound{name}
 	}
 }
 
@@ -63,7 +63,7 @@ func Resolve(m MemoryRefs, name string) Resolved fails NotFound | InvalidRefName
 	for _ in 0..MaxSymrefDepth {
 		if slices.Contains(chain, cur) {
 			chain = chain.Append(cur)
-			return CyclicSymref{Chain: chain}
+			return CyclicSymref{chain}
 		}
 		let r = try m.ReadRef(cur)
 		chain = chain.Append(cur)
@@ -80,7 +80,7 @@ func Resolve(m MemoryRefs, name string) Resolved fails NotFound | InvalidRefName
 		}
 	}
 	chain = chain.Append(cur)
-	return CyclicSymref{Chain: chain}
+	return CyclicSymref{chain}
 }
 
 // ListRefs implements RefReader.ListRefs on MemoryRefs.
@@ -90,7 +90,7 @@ func ListRefs(m MemoryRefs, prefix string) []Ref fails InvalidRefName | CorruptR
 		if trimmedPrefix != "" {
 			try ValidateReadName(trimmedPrefix)
 		} else {
-			return PathEscape{Name: prefix}
+			return PathEscape{prefix}
 		}
 	}
 	let mut merged = Map[string, Ref]{}
@@ -120,6 +120,6 @@ func ReadReflog(m MemoryRefs, name string) []ReflogEntry fails NotFound | Invali
 	case option.Some[[]ReflogEntry] as e:
 		e.Value
 	case option.None:
-		return NotFound{Name: name}
+		return NotFound{name}
 	}
 }

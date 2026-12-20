@@ -45,9 +45,9 @@ func Parse(args []string) Command fails os.Exit {
 	case ("code", 1):
 		Code
 	case ("bench", 2):
-		Bench{Rounds: try Count(args[1])}
+		Bench{try Count(args[1])}
 	case ("fib", 2):
-		Fib{Rounds: try Count(args[1])}
+		Fib{try Count(args[1])}
 	case (_, _):
 		os.Exit{Code: 2, Message: Usage}
 	}
@@ -61,7 +61,7 @@ law ParseReadsEachCommand(pick int, rounds int, more int) {
 	let p = if pick < 0 { -(pick + 1) } else { pick }
 	let m = if more < 0 { -(more + 1) } else { more }
 	let word = []string{"run", "dis", "code", "bench", "fib"}[p%5]
-	let want = []Command{Exec, Dis, Code, Bench{Rounds: rounds}, Fib{Rounds: rounds}}[p%5]
+	let want = []Command{Exec, Dis, Code, Bench{rounds}, Fib{rounds}}[p%5]
 	let takes = if p%5 >= 3 { 2 } else { 1 }
 	let right = if takes == 2 { []string{word, "\(rounds)"} } else { []string{word} }
 	let got = Parse(right) catch {
@@ -125,7 +125,7 @@ func BenchProgram(rounds int) []vm.Instr {
 	case asm.Bad:
 		return []vm.Instr{}
 	}
-	let mut program = []vm.Instr{vm.Push{N: rounds}}
+	let mut program = []vm.Instr{vm.Push{rounds}}
 	for i in loop {
 		program = program.Append(vm.Retarget(i, match vm.Target(i) {
 		case option.Some[int] as t:
@@ -142,10 +142,10 @@ func BenchProgram(rounds int) []vm.Instr {
 // (testdata/fib/workload), which runs on vm.Exec's call loop.
 func FibProgram(rounds int) []vm.Instr {
 	[]vm.Instr{
-		vm.Push{N: 0}, vm.Push{N: rounds},
-		vm.Dup, vm.JumpIfNot{To: 12}, vm.Swap, vm.Push{N: 15}, vm.Call{To: 15}, vm.Add, vm.Swap, vm.Push{N: 1}, vm.Sub, vm.Jump{To: 2},
+		vm.Push{0}, vm.Push{rounds},
+		vm.Dup, vm.JumpIfNot{12}, vm.Swap, vm.Push{15}, vm.Call{15}, vm.Add, vm.Swap, vm.Push{1}, vm.Sub, vm.Jump{2},
 		vm.Pop, vm.Print, vm.Halt,
-		vm.Dup, vm.Push{N: 2}, vm.Less, vm.JumpIf{To: 28}, vm.Dup, vm.Push{N: 1}, vm.Sub, vm.Call{To: 15}, vm.Swap, vm.Push{N: 2}, vm.Sub, vm.Call{To: 15}, vm.Add, vm.Ret,
+		vm.Dup, vm.Push{2}, vm.Less, vm.JumpIf{28}, vm.Dup, vm.Push{1}, vm.Sub, vm.Call{15}, vm.Swap, vm.Push{2}, vm.Sub, vm.Call{15}, vm.Add, vm.Ret,
 	}
 }
 

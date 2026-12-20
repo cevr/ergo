@@ -50,17 +50,17 @@ type Note = WentStale{Frame int} | CameBack{Frame int}
 func Open(k Kind, alarm int) State {
 	let v = match k {
 	case Chart:
-		ChartView{Samples: NewRing[int](ChartLen)}
+		ChartView{NewRing[int](ChartLen)}
 	case Spark:
-		SparkView{Samples: NewRing[int](SparkLen)}
+		SparkView{NewRing[int](SparkLen)}
 	case Gauge:
 		GaugeView{From: 0, To: 0, Start: 0}
 	case Strip:
-		StripView{Samples: NewRing[int](HeatLen)}
+		StripView{NewRing[int](HeatLen)}
 	case Log:
-		LogView{Entries: NewRing[Entry](LogLen)}
+		LogView{NewRing[Entry](LogLen)}
 	}
-	Live{P: Panel{View: v, Seen: 0, Got: 0, Alarm: alarm}}
+	Live{Panel{View: v, Seen: 0, Got: 0, Alarm: alarm}}
 }
 
 // PanelOf is the panel of any mode.
@@ -86,14 +86,14 @@ func Step(s State, e Event) machines.Decision[State, Note] {
 			if m.Values.Len() == 0 {
 				return machines.Ignore
 			}
-			machines.Stay[State]{Next: Live{P: take(l.P, m)}}
+			machines.Stay[State]{Next: Live{take(l.P, m)}}
 		case Tick as t:
 			if t.Frame-l.P.Seen > StaleAfter {
-				return machines.Emit[State, Note]{Next: Stale{P: l.P}, Output: WentStale{Frame: t.Frame}}
+				return machines.Emit[State, Note]{Next: Stale{l.P}, Output: WentStale{t.Frame}}
 			}
 			machines.Ignore
 		case Pause:
-			machines.Enter[State]{Next: Paused{P: l.P}}
+			machines.Enter[State]{Next: Paused{l.P}}
 		case Resume:
 			machines.Reject
 		}
@@ -103,11 +103,11 @@ func Step(s State, e Event) machines.Decision[State, Note] {
 			if m.Values.Len() == 0 {
 				return machines.Ignore
 			}
-			machines.Emit[State, Note]{Next: Live{P: take(t.P, m)}, Output: CameBack{Frame: m.Frame}}
+			machines.Emit[State, Note]{Next: Live{take(t.P, m)}, Output: CameBack{m.Frame}}
 		case Tick:
 			machines.Ignore
 		case Pause:
-			machines.Enter[State]{Next: Paused{P: t.P}}
+			machines.Enter[State]{Next: Paused{t.P}}
 		case Resume:
 			machines.Reject
 		}
@@ -116,7 +116,7 @@ func Step(s State, e Event) machines.Decision[State, Note] {
 		case Samples, Tick:
 			machines.Ignore
 		case Resume:
-			machines.Enter[State]{Next: Live{P: p.P}}
+			machines.Enter[State]{Next: Live{p.P}}
 		case Pause:
 			machines.Reject
 		}
@@ -130,13 +130,13 @@ func take(p Panel, m Samples) Panel {
 	}
 	let v = match p.View {
 	case ChartView as c:
-		ChartView{Samples: pushAll(c.Samples, m.Values)}
+		ChartView{pushAll(c.Samples, m.Values)}
 	case SparkView as s:
-		SparkView{Samples: pushAll(s.Samples, m.Values)}
+		SparkView{pushAll(s.Samples, m.Values)}
 	case GaugeView as g:
 		GaugeView{From: Shown(g, m.Frame), To: m.Values[m.Values.Len()-1], Start: m.Frame}
 	case StripView as h:
-		StripView{Samples: pushAll(h.Samples, m.Values)}
+		StripView{pushAll(h.Samples, m.Values)}
 	case LogView as l:
 		let mut r = l.Entries
 		for x in m.Values {
@@ -144,7 +144,7 @@ func take(p Panel, m Samples) Panel {
 				r = Push(r, Entry{Frame: m.Frame, Value: x})
 			}
 		}
-		LogView{Entries: r}
+		LogView{r}
 	}
 	Panel{..p, View: v, Seen: m.Frame, Got: p.Got + m.Values.Len()}
 }
@@ -185,8 +185,8 @@ type Feed machine[State, Event] {
 		case Live as l:
 			let seen = l.P.Seen
 			let k = ((gap % StaleAfter) + StaleAfter) % StaleAfter
-			let quiet = After(s, Tick{Frame: seen + 1 + k})
-			let late = After(quiet, Tick{Frame: seen + StaleAfter + 1})
+			let quiet = After(s, Tick{seen + 1 + k})
+			let late = After(quiet, Tick{seen + StaleAfter + 1})
 			match (quiet, late) {
 			case (Live, Stale):
 				true
@@ -243,8 +243,8 @@ type Feed machine[State, Event] {
 		let f = 100 + ((seed%1000)+1000)%1000
 		let late = StaleAfter + 1 + ((over%3)+3)%3
 		let s = After(Begin(0), Samples{Frame: f, Values: []int{42}})
-		let quiet = After(s, Tick{Frame: f + StaleAfter})
-		let stale = After(quiet, Tick{Frame: f + late})
+		let quiet = After(s, Tick{f + StaleAfter})
+		let stale = After(quiet, Tick{f + late})
 		let paused = After(stale, Pause)
 		match (quiet, stale, paused) {
 		case (Live, Stale, Paused):

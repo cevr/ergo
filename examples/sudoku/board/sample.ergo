@@ -30,7 +30,7 @@ func Solution(seed int) Grid {
 			cells[r*9+c] = label[int(base[i]-'0')]
 		}
 	}
-	Grid{cells: cells}
+	Grid{cells}
 }
 
 // order is a permutation of 0..8 that keeps each band of three together:

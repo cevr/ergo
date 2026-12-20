@@ -59,16 +59,16 @@ func intakeParseArgs(args []string) intakeCmd fails usageError {
 		if strings.HasPrefix(a, "-") && a != "-" {
 			let name = intakeFlagName(a)
 			if name == "" {
-				return usageError{why: "unexpected " + a}
+				return usageError{"unexpected " + a}
 			}
 			if i+1 >= args.Len() {
-				return usageError{why: a + " needs a value"}
+				return usageError{a + " needs a value"}
 			}
 			let v = args[i+1]
 			if name == "check" {
 				checks = checks.Append(v)
 			} else if one.Get(name) != option.None {
-				return usageError{why: a + " given twice"}
+				return usageError{a + " given twice"}
 			} else {
 				one[name] = v
 			}
@@ -77,7 +77,7 @@ func intakeParseArgs(args []string) intakeCmd fails usageError {
 		}
 		let at = strings.Index(a, "=")
 		if at <= 0 || at >= a.Len()-1 {
-			return usageError{why: "a head is ID=HASH, not " + a}
+			return usageError{"a head is ID=HASH, not " + a}
 		}
 		let id = strings.Slice(a, 0, at)
 		let hash = strings.Slice(a, at+1, a.Len())
@@ -86,28 +86,28 @@ func intakeParseArgs(args []string) intakeCmd fails usageError {
 	}
 	for k, _ in one {
 		if k != "hub" && k != "store" && k != "lanes" && k != "trial" && k != "baseline-reds" && k != "list" {
-			return usageError{why: "intake takes no -" + k}
+			return usageError{"intake takes no -" + k}
 		}
 	}
 	let hub = valueOr(one, "hub", "")
 	if hub == "" {
-		return usageError{why: "intake needs -hub"}
+		return usageError{"intake needs -hub"}
 	}
 	let storePath = valueOr(one, "store", "")
 	if storePath == "" {
-		return usageError{why: "intake needs -store"}
+		return usageError{"intake needs -store"}
 	}
 	let trial = valueOr(one, "trial", "")
 	let lanes = valueOr(one, "lanes", "")
 	if trial == "" && lanes == "" {
-		return usageError{why: "intake needs -trial or -lanes"}
+		return usageError{"intake needs -trial or -lanes"}
 	}
 	let list = valueOr(one, "list", "")
 	if list != "" && heads.Len() > 0 {
-		return usageError{why: "give heads by ID=HASH or --list, not both"}
+		return usageError{"give heads by ID=HASH or --list, not both"}
 	}
 	if list == "" && heads.Len() == 0 {
-		return usageError{why: "intake needs heads: ID=HASH or --list FILE"}
+		return usageError{"intake needs heads: ID=HASH or --list FILE"}
 	}
 	intakeCmd{
 		hub:          hub,
@@ -140,13 +140,13 @@ func intakeRecordOf(h intake.Head) queue.HeadRecord {
 func intakeStore(w queue.StoreWrite, cmd queue.Command, wait duration) fails queue.StoreFailed needs queue.Lock | queue.Store {
 	let got = queue.Lock.Acquire(queue.StoreKey, wait) catch {
 	case queue.GitFailed as f:
-		return queue.StoreFailed{Reason: "the store's lock: " + f.Reason}
+		return queue.StoreFailed{"the store's lock: " + f.Reason}
 	}
 	let token = match got {
 	case option.Some[queue.LockToken] as t:
 		t.Value
 	case option.None:
-		return queue.StoreFailed{Reason: "the store's lock is held"}
+		return queue.StoreFailed{"the store's lock is held"}
 	}
 	let now = queue.Store.Load() catch {
 	case queue.StoreFailed as f:
@@ -157,7 +157,7 @@ func intakeStore(w queue.StoreWrite, cmd queue.Command, wait duration) fails que
 	queue.Store.Write(token, w, queue.ApplyAll(now, facts)) catch {
 	case queue.Unlocked:
 		queue.Lock.Release(token)
-		return queue.StoreFailed{Reason: "the store refused the write: unlocked"}
+		return queue.StoreFailed{"the store refused the write: unlocked"}
 	case queue.StoreFailed as f:
 		queue.Lock.Release(token)
 		return f
@@ -184,7 +184,7 @@ func intakeRunCommand(c intake.Config, heads []intake.Head, wait duration) intak
 			try intakeStore(queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo, Record: intakeRecordOf(k.Head)}, wait)
 		case intake.AlreadyIn as a:
 			lines = lines.Append("IN " + a.Head.Branch + " " + a.Head.Commit)
-			try intakeStore(queue.WriteIntake, queue.IntakeHead{Head: a.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberYes{Commit: a.Head.Commit}, Record: intakeRecordOf(a.Head)}, wait)
+			try intakeStore(queue.WriteIntake, queue.IntakeHead{Head: a.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberYes{a.Head.Commit}, Record: intakeRecordOf(a.Head)}, wait)
 		case intake.Later as l:
 			allIn = false
 			lines = lines.Append("REFUSED " + l.Head.Branch + " " + l.Head.Commit + ": " + l.Why)
@@ -336,7 +336,7 @@ func intakeWorldOf(listPick int, trialHeld bool, dirty bool, held bool, checkPic
 		heads = []intake.Head{intake.Head{Branch: "b", Commit: "h1", Paths: []string{}}}
 	}
 	let config = intake.Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: trialWs.Dir, Hold: if held { []string{"a"} } else { []string{} }, BaselineReds: baseline, Derived: []string{}, Commands: []string{}, CheckTrial: checkTrial}
-	option.Some[intakeLawWorld]{Value: intakeLawWorld{git: g, lanes: lanes, lock: lock, store: memory.NewStore(lock), check: check, remote: remote, runner: runner, trial: trialWs.Dir, config: config, heads: heads}}
+	option.Some[intakeLawWorld]{intakeLawWorld{git: g, lanes: lanes, lock: lock, store: memory.NewStore(lock), check: check, remote: remote, runner: runner, trial: trialWs.Dir, config: config, heads: heads}}
 }
 
 // IntakeCommandTakesHeadsAndRunsNoBatchOrLanding: over any list of heads
@@ -364,10 +364,10 @@ law IntakeCommandTakesHeadsAndRunsNoBatchOrLanding(listPick int, trialHeld bool,
 	case option.None:
 		return false
 	}
-	let outs = with context { queue.Git: w1.git, queue.Ancestry: intakeLawAncestry{base: "b"}, queue.Lock: w1.lock, queue.MergeCheck: w1.check } {
+	let outs = with context { queue.Git: w1.git, queue.Ancestry: intakeLawAncestry{"b"}, queue.Lock: w1.lock, queue.MergeCheck: w1.check } {
 		intake.Admit(w1.config, w1.heads, 0s)
 	}
-	let res = with context { queue.Git: w2.git, queue.Ancestry: intakeLawAncestry{base: "b"}, queue.Lock: w2.lock, queue.Store: w2.store, queue.MergeCheck: w2.check, queue.Lanes: w2.lanes, queue.BoundedRunner: w2.runner, queue.Remote: w2.remote } {
+	let res = with context { queue.Git: w2.git, queue.Ancestry: intakeLawAncestry{"b"}, queue.Lock: w2.lock, queue.Store: w2.store, queue.MergeCheck: w2.check, queue.Lanes: w2.lanes, queue.BoundedRunner: w2.runner, queue.Remote: w2.remote } {
 		intakeRunCommand(w2.config, w2.heads, 0s) catch {
 		case queue.StoreFailed:
 			return false
@@ -388,7 +388,7 @@ law IntakeCommandTakesHeadsAndRunsNoBatchOrLanding(listPick int, trialHeld bool,
 			expected = queue.ApplyAll(expected, queue.Decide(expected, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo, Record: queue.HeadRecord{Unit: k.Head.Branch, Branch: k.Head.Branch, Paths: k.Head.Paths}}))
 		case intake.AlreadyIn as a:
 			wantLines = wantLines.Append("IN " + a.Head.Branch + " " + a.Head.Commit)
-			expected = queue.ApplyAll(expected, queue.Decide(expected, queue.IntakeHead{Head: a.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberYes{Commit: a.Head.Commit}, Record: queue.HeadRecord{Unit: a.Head.Branch, Branch: a.Head.Branch, Paths: a.Head.Paths}}))
+			expected = queue.ApplyAll(expected, queue.Decide(expected, queue.IntakeHead{Head: a.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberYes{a.Head.Commit}, Record: queue.HeadRecord{Unit: a.Head.Branch, Branch: a.Head.Branch, Paths: a.Head.Paths}}))
 		case intake.Later as l:
 			wantAllIn = false
 			wantLines = wantLines.Append("REFUSED " + l.Head.Branch + " " + l.Head.Commit + ": " + l.Why)

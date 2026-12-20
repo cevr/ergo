@@ -105,11 +105,11 @@ func SetCursor(pointer uint32, serial uint32, surface uint32, hotspotX int32, ho
 func ParseSeatEvent(m wire.Message) SeatEvent fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
 	if m.Opcode == EvSeatCapabilities {
 		let a = try decode(m, []wire.ArgKind{wire.UintKind}, 0)
-		return SeatCapabilities{Capabilities: uintAt(a, 0)}
+		return SeatCapabilities{uintAt(a, 0)}
 	}
 	if m.Opcode == EvSeatName {
 		let a = try decode(m, []wire.ArgKind{wire.StringKind}, 0)
-		return SeatName{Name: strAt(a, 0)}
+		return SeatName{strAt(a, 0)}
 	}
 	UnknownEvent{Object: m.Object, Opcode: m.Opcode}
 }
@@ -146,7 +146,7 @@ func ParsePointerEvent(m wire.Message) PointerEvent fails UnknownEvent | wire.Tr
 	}
 	if m.Opcode == EvPointerAxisSource {
 		let a = try decode(m, []wire.ArgKind{u}, 0)
-		return PointerAxisSource{Source: uintAt(a, 0)}
+		return PointerAxisSource{uintAt(a, 0)}
 	}
 	if m.Opcode == EvPointerAxisStop {
 		let a = try decode(m, []wire.ArgKind{u, u}, 0)
@@ -227,10 +227,10 @@ type FrameCoalescer {
 }
 
 // NewFrameCoalescer is a coalescer with the pointer over no surface.
-func NewFrameCoalescer() FrameCoalescer { FrameCoalescer{acc: sync.NewRef(idleInput(uint32(0), zeroFixed, zeroFixed))} }
+func NewFrameCoalescer() FrameCoalescer { FrameCoalescer{sync.NewRef(idleInput(uint32(0), zeroFixed, zeroFixed))} }
 
 // zeroFixed is the 24.8 zero.
-let zeroFixed = wire.Fixed{Raw: int32(0)}
+let zeroFixed = wire.Fixed{int32(0)}
 
 // idleInput is a frame with no event yet, the pointer over surface at x, y.
 func idleInput(surface uint32, x wire.Fixed, y wire.Fixed) PointerInput {
@@ -265,9 +265,9 @@ func Feed(c FrameCoalescer, e PointerEvent) []PointerInput {
 			([]PointerInput{}, PointerInput{..p, Buttons: p.Buttons.Append(ButtonChange{Button: v.Button, Pressed: v.Pressed, Serial: v.Serial})})
 		case PointerAxis as v:
 			if v.Axis == AxisHorizontal {
-				([]PointerInput{}, PointerInput{..p, ScrollX: wire.Fixed{Raw: p.ScrollX.Raw + v.Value.Raw}})
+				([]PointerInput{}, PointerInput{..p, ScrollX: wire.Fixed{p.ScrollX.Raw + v.Value.Raw}})
 			} else {
-				([]PointerInput{}, PointerInput{..p, ScrollY: wire.Fixed{Raw: p.ScrollY.Raw + v.Value.Raw}})
+				([]PointerInput{}, PointerInput{..p, ScrollY: wire.Fixed{p.ScrollY.Raw + v.Value.Raw}})
 			}
 		case PointerAxisSource, PointerAxisStop, PointerAxisDiscrete, PointerAxisValue120, PointerAxisDirection:
 			([]PointerInput{}, p)

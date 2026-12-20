@@ -466,7 +466,7 @@ func importOf(p syntax.Parsed, is syntax.ImportSpec) (string, string) {
 		name = name[0:dot]
 	}
 	let alias = match dense.Unpack(is.Name) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, n)))
 	case option.None:
 		""
@@ -483,7 +483,7 @@ func topAbove(ps bind.Parents, topAt []uint32, pn dense.ID[store.PNode]) uint32 
 	let mut at = dense.OptOf(pn)
 	for {
 		match dense.Unpack(at) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			let tt = topAt[dense.Index(n)]
 			if tt != noTop {
 				return tt
@@ -516,7 +516,7 @@ func DeclName(p syntax.Parsed, n dense.ID[syntax.Node]) string {
 		dense.NoID[syntax.Node]()
 	}
 	match dense.Unpack(id) {
-	case option.Some{Value: x}:
+	case option.Some{x}:
 		let j = syntax.TokStartingAt(p, syntax.NodePos(p, x))
 		if j < 0 { "_" } else { syntax.TokText(p, j) }
 	case option.None:

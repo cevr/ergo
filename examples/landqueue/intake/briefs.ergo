@@ -36,7 +36,7 @@ func Section(text string, head string) option.Option[string] {
 	if !inside {
 		return option.None
 	}
-	option.Some[string]{Value: strings.Join(out, "\n")}
+	option.Some[string]{strings.Join(out, "\n")}
 }
 
 // DoneBlock is the one fenced block of the Done section, byte for byte.
@@ -45,7 +45,7 @@ func DoneBlock(text string) string fails BriefRefused {
 	case option.Some[string] as x:
 		x.Value
 	case option.None:
-		return BriefRefused{Reason: "no \"## Done (the law)\" section"}
+		return BriefRefused{"no \"## Done (the law)\" section"}
 	}
 	let lines = strings.Split(s, "\n")
 	let mut blocks = []string{}
@@ -64,7 +64,7 @@ func DoneBlock(text string) string fails BriefRefused {
 		i = i + 1
 	}
 	if blocks.Len() != 1 {
-		return BriefRefused{Reason: "the Done section has \(blocks.Len()) fenced blocks, not 1"}
+		return BriefRefused{"the Done section has \(blocks.Len()) fenced blocks, not 1"}
 	}
 	blocks[0]
 }
@@ -78,7 +78,7 @@ func items(text string) []item fails BriefRefused {
 	case option.Some[string] as x:
 		x.Value
 	case option.None:
-		return BriefRefused{Reason: "no \"## Also green before you hand back\" section"}
+		return BriefRefused{"no \"## Also green before you hand back\" section"}
 	}
 	let mut out = []item{}
 	let mut open = false
@@ -95,7 +95,7 @@ func items(text string) []item fails BriefRefused {
 		}
 	}
 	if out.Len() == 0 {
-		return BriefRefused{Reason: "\"Also green\" has no numbered item"}
+		return BriefRefused{"\"Also green\" has no numbered item"}
 	}
 	out
 }
@@ -185,7 +185,7 @@ func operators(cmd string) option.Option[[]op] {
 		}
 		i = i + 1
 	}
-	if q != "" { option.None } else { option.Some[[]op]{Value: out} }
+	if q != "" { option.None } else { option.Some[[]op]{out} }
 }
 
 // AcceptLinesOf is cmd as accept lines: wrapped whole; a list of commands
@@ -194,13 +194,13 @@ func operators(cmd string) option.Option[[]op] {
 // does not fit.
 func AcceptLinesOf(cmd string) []string fails BriefRefused {
 	if strings.Contains(cmd, "\n") {
-		return BriefRefused{Reason: "a command holds a newline; the batch reads one per line"}
+		return BriefRefused{"a command holds a newline; the batch reads one per line"}
 	}
 	let ops = match operators(cmd) {
 	case option.Some[[]op] as o:
 		o.Value
 	case option.None:
-		return BriefRefused{Reason: "unbalanced quotes: " + cmd}
+		return BriefRefused{"unbalanced quotes: " + cmd}
 	}
 	if ops.Len() == 0 {
 		return []string{Wrap + cmd}
@@ -258,14 +258,14 @@ func ReadBrief(text string) Brief fails BriefRefused {
 				}
 				let kept = strings.ReplaceAll(strings.ReplaceAll(l, "|TestStdLawLedger", ""), "TestStdLawLedger|", "")
 				if strings.Contains(kept, "$"+"{") || strings.Contains(kept, "$$") {
-					return BriefRefused{Reason: "item \(it.N) holds a braced or double dollar, which systemd-run rewrites"}
+					return BriefRefused{"item \(it.N) holds a braced or double dollar, which systemd-run rewrites"}
 				}
 				accept = accept.Append(kept)
 			}
 		}
 	}
 	if accept.Len() == 0 {
-		return BriefRefused{Reason: "no accept lines"}
+		return BriefRefused{"no accept lines"}
 	}
 	Brief{Done: done, Accept: accept, Skipped: skipped}
 }

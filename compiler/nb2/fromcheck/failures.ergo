@@ -116,7 +116,7 @@ func fallibleCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], i mir.Ins, fail
 		if w >= 0 && fb.handlers[w].viaWith {
 			try forward(pb, fb, h, w)
 		} else {
-			try passOn(pb, fb, h, option.Some{Value: n})
+			try passOn(pb, fb, h, option.Some{n})
 		}
 	}
 }
@@ -208,7 +208,7 @@ func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, w
 	if h.local < 0 {
 		return v
 	}
-	try passOn(pb, fb, h, option.Some{Value: n})
+	try passOn(pb, fb, h, option.Some{n})
 	v
 }
 
@@ -384,7 +384,7 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 			continue
 		}
 		if w < 0 {
-			try raise(pb, fb, h, tag, i, option.Some{Value: n})
+			try raise(pb, fb, h, tag, i, option.Some{n})
 			continue
 		}
 		let ft = h.failset[i]
@@ -878,7 +878,7 @@ func reexportKey(pb mut Pb, fb mut Fb, se syntax.SelectorExpr, name string) opti
 			}
 			for f in d.K.Foreign {
 				if f.Qual == "-" && f.Name == r.Target {
-					return option.Some{Value: f.Path + "." + r.Target}
+					return option.Some{f.Path + "." + r.Target}
 				}
 			}
 		}
@@ -1035,7 +1035,7 @@ func genericCallFailset(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], concrete 
 	}
 	let sigOpt = match try checkedType(pb, fb, ce.Fun) {
 	case option.Some as t:
-		option.Some{Value: t.Value}
+		option.Some{t.Value}
 	case option.None:
 		match syntax.ViewOf(tr, ce.Fun) {
 		case syntax.IndexExpr as idx:
@@ -1093,10 +1093,10 @@ func findDeclaredFail(pb mut Pb, decl []int, key string, want int) option.Option
 	for f in decl {
 		if want >= 0 {
 			if f == want {
-				return option.Some{Value: f}
+				return option.Some{f}
 			}
 		} else if keyMatches(key, failKey(pb, f)) {
-			return option.Some{Value: f}
+			return option.Some{f}
 		}
 	}
 	option.None

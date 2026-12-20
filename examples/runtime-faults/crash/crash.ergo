@@ -30,7 +30,7 @@ func Step(s Calm, e Signal) machines.Decision[Calm, core.Never] {
 // crash. A Reload never reaches it: while the crash view shows, the
 // session takes the crash view's signal as the reload (ui.StartLiveApp).
 func LiveStep(s Calm, e Signal) machines.Decision[Calm, core.Never] defects {
-	die SimulatedCrash{Message: "This is a simulated crash!"}
+	die SimulatedCrash{"This is a simulated crash!"}
 }
 
 // App is the crash app as a pure machine. It starts Calm.
@@ -79,7 +79,7 @@ func crashCycles(n int, m time.Manual) bool needs time.Scheduler {
 	}
 	let first = ui.Screenshot(&h)
 	for i in 0..n {
-		ui.Play(&h, []ui.Act{ui.TapOn{Label: "Crash"}}) catch {
+		ui.Play(&h, []ui.Act{ui.TapOn{"Crash"}}) catch {
 		case ui.BadPatch | actor.Stopped | ui.NoNode | ui.Ambiguous | ui.Mismatch:
 			return false
 		}
@@ -89,7 +89,7 @@ func crashCycles(n int, m time.Manual) bool needs time.Scheduler {
 		if !strings.HasPrefix(reason, "die at ") || !strings.Contains(reason, "This is a simulated crash!") || State(ui.CrashOf(&h)) != "crashed: a defect" || shot != "text \"Something went wrong\"\ntext \"\(reason)\"\nbutton \"Reload\"\n  text \"Reload\"\n" || log.Len() != i+1 || log[i] != "crash report: a defect on ClickedCrash in Calm: \(reason)" {
 			return false
 		}
-		ui.Play(&h, []ui.Act{ui.TapOn{Label: "Reload"}}) catch {
+		ui.Play(&h, []ui.Act{ui.TapOn{"Reload"}}) catch {
 		case ui.BadPatch | actor.Stopped | ui.NoNode | ui.Ambiguous | ui.Mismatch:
 			return false
 		}
@@ -135,7 +135,7 @@ func CrashView[F](f mut ui.Frame[Signal], c ui.Crash[Calm, Signal, F]) {
 type Reports { log sync.Ref[[]string] }
 
 // NewReports is an empty report log.
-func NewReports() Reports { Reports{log: sync.NewRef([]string{})} }
+func NewReports() Reports { Reports{sync.NewRef([]string{})} }
 
 // Logged is the report's lines, oldest first.
 func Logged(r Reports) []string { r.log.Get() }

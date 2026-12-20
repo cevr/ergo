@@ -55,7 +55,7 @@ func fetchnativePrepare(hops int, method string, rawURL string, header []Field, 
 func fetchnativeHopAt(origins []string, anyOrigin bool, current fetchURL, bound []string, header []Field, credentials []Field) fetchnativeHop fails SendFailed | OriginRefused {
 	let origin = try fetchCanonicalOrigin(current.origin)
 	if !fetchAllowedOrigin(origin, origins, anyOrigin) {
-		return OriginRefused{Origin: origin}
+		return OriginRefused{origin}
 	}
 	let mut fields = []Field{}
 	for f in header {
@@ -202,7 +202,7 @@ func fetchnativeIntoGoOutcome(n Local, r URLRequest, accept Accept, sinkFails bo
 	let sink = sync.NewRef[string]("")
 	let put = func(part string) fails SinkFailed {
 		if sinkFails {
-			return SinkFailed{Reason: "into-sink"}
+			return SinkFailed{"into-sink"}
 		}
 		sink.Update(func(s string) string { s + part })
 	}
@@ -227,7 +227,7 @@ func fetchnativeIntoOutcome(origins []string, anyOrigin bool, limits Limits, hop
 	let sink = sync.NewRef[string]("")
 	let put = func(part string) fails SinkFailed {
 		if sinkFails {
-			return SinkFailed{Reason: "into-sink"}
+			return SinkFailed{"into-sink"}
 		}
 		sink.Update(func(s string) string { s + part })
 	}
@@ -320,19 +320,19 @@ law FetchPolicyAgreesWithGoOnTheLocalNetwork(codePick uint8, crossOrigin bool, m
 	let userReq = URLRequest{URL: "http://u@a.test/echo", Method: "GET", Header: plain, Credentials: marked, Body: ""}
 	let badMethodReq = URLRequest{URL: first + "/echo", Method: "GE T", Header: plain, Credentials: marked, Body: ""}
 	let mut ok = true
-	if !fetchnativeSendCase(AnyOrigin, []string{}, true, generous, 3, Follow{MaxHops: 3}, startReq, owners, creds, status, finalBody, code, target) {
+	if !fetchnativeSendCase(AnyOrigin, []string{}, true, generous, 3, Follow{3}, startReq, owners, creds, status, finalBody, code, target) {
 		ok = false
 	}
-	if !fetchnativeSendCase(AnyOrigin, []string{}, true, generous, 3, Follow{MaxHops: 3}, startReq, owners, creds, status, finalBody, code, second+"/echo") {
+	if !fetchnativeSendCase(AnyOrigin, []string{}, true, generous, 3, Follow{3}, startReq, owners, creds, status, finalBody, code, second+"/echo") {
 		ok = false
 	}
-	if !fetchnativeSendCase(Origins{Values: []string{first}}, []string{first}, false, generous, 3, Follow{MaxHops: 3}, startReq, owners, creds, status, finalBody, code, target) {
+	if !fetchnativeSendCase(Origins{[]string{first}}, []string{first}, false, generous, 3, Follow{3}, startReq, owners, creds, status, finalBody, code, target) {
 		ok = false
 	}
-	if !fetchnativeSendCase(Origins{Values: []string{second}}, []string{second}, false, generous, 3, Follow{MaxHops: 3}, echoReq, owners, creds, status, finalBody, code, target) {
+	if !fetchnativeSendCase(Origins{[]string{second}}, []string{second}, false, generous, 3, Follow{3}, echoReq, owners, creds, status, finalBody, code, target) {
 		ok = false
 	}
-	if !fetchnativeSendCase(AnyOrigin, []string{}, true, generous, hopsCap, Follow{MaxHops: hopsCap}, loopReq, owners, creds, status, finalBody, code, target) {
+	if !fetchnativeSendCase(AnyOrigin, []string{}, true, generous, hopsCap, Follow{hopsCap}, loopReq, owners, creds, status, finalBody, code, target) {
 		ok = false
 	}
 	if !fetchnativeSendCase(AnyOrigin, []string{}, true, generous, -1, NoRedirects, startReq, owners, creds, status, finalBody, code, target) {
@@ -360,10 +360,10 @@ law FetchPolicyAgreesWithGoOnTheLocalNetwork(codePick uint8, crossOrigin bool, m
 	if !fetchnativeIntoCase(AnyOrigin, []string{}, true, generous, -1, NoRedirects, finalReq, owners, creds, AnySuccess, false, status, finalBody, code, target) {
 		ok = false
 	}
-	if !fetchnativeIntoCase(AnyOrigin, []string{}, true, generous, 5, Follow{MaxHops: 5}, startReq, owners, creds, AnySuccess, false, status, finalBody, code, second+"/echo") {
+	if !fetchnativeIntoCase(AnyOrigin, []string{}, true, generous, 5, Follow{5}, startReq, owners, creds, AnySuccess, false, status, finalBody, code, second+"/echo") {
 		ok = false
 	}
-	if !fetchnativeIntoCase(AnyOrigin, []string{}, true, generous, -1, NoRedirects, noContentReq, owners, creds, Statuses{Values: []int{200}}, false, status, finalBody, code, target) {
+	if !fetchnativeIntoCase(AnyOrigin, []string{}, true, generous, -1, NoRedirects, noContentReq, owners, creds, Statuses{[]int{200}}, false, status, finalBody, code, target) {
 		ok = false
 	}
 	if !fetchnativeIntoCase(AnyOrigin, []string{}, true, small, -1, NoRedirects, bigReq, owners, creds, AnySuccess, false, status, finalBody, code, target) {
@@ -372,17 +372,17 @@ law FetchPolicyAgreesWithGoOnTheLocalNetwork(codePick uint8, crossOrigin bool, m
 	if !fetchnativeIntoCase(AnyOrigin, []string{}, true, generous, -1, NoRedirects, finalReq, owners, creds, AnySuccess, true, status, finalBody, code, target) {
 		ok = false
 	}
-	if !fetchnativeIntoCase(Origins{Values: []string{second}}, []string{second}, false, generous, -1, NoRedirects, echoReq, owners, creds, AnySuccess, false, status, finalBody, code, target) {
+	if !fetchnativeIntoCase(Origins{[]string{second}}, []string{second}, false, generous, -1, NoRedirects, echoReq, owners, creds, AnySuccess, false, status, finalBody, code, target) {
 		ok = false
 	}
-	if !fetchnativeIntoCase(AnyOrigin, []string{}, true, generous, hopsCap, Follow{MaxHops: hopsCap}, loopReq, owners, creds, AnySuccess, false, status, finalBody, code, target) {
+	if !fetchnativeIntoCase(AnyOrigin, []string{}, true, generous, hopsCap, Follow{hopsCap}, loopReq, owners, creds, AnySuccess, false, status, finalBody, code, target) {
 		ok = false
 	}
 	let intoPath = if redirect { "/start" } else { "/final" }
 	let intoTarget = if crossOrigin { second + "/final" } else { "/final" }
 	let intoReq = URLRequest{URL: first + intoPath, Method: "GET", Header: plain, Credentials: marked, Body: ""}
 	if redirect {
-		if !fetchnativeIntoCase(AnyOrigin, []string{}, true, generous, hopsCap, Follow{MaxHops: hopsCap}, intoReq, owners, creds, AnySuccess, false, status, finalBody, code, intoTarget) {
+		if !fetchnativeIntoCase(AnyOrigin, []string{}, true, generous, hopsCap, Follow{hopsCap}, intoReq, owners, creds, AnySuccess, false, status, finalBody, code, intoTarget) {
 			ok = false
 		}
 	} else {

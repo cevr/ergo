@@ -26,23 +26,23 @@ type Unknown { Line string }
 func Parse(line string) []topdown.Request fails Unknown {
 	let words = strings.Fields(line)
 	if words.Len() == 2 && words[0] == "save" {
-		return []topdown.Request{topdown.Save{Slot: words[1]}}
+		return []topdown.Request{topdown.Save{words[1]}}
 	}
 	if words.Len() == 2 && words[0] == "load" {
-		return []topdown.Request{topdown.Load{Slot: words[1]}}
+		return []topdown.Request{topdown.Load{words[1]}}
 	}
 	if words.Len() == 2 && words[0] == "rewind" {
 		let n = strconv.Atoi(words[1]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			return Unknown{Line: line}
+			return Unknown{line}
 		}
-		return []topdown.Request{topdown.Rewind{Ticks: n}}
+		return []topdown.Request{topdown.Rewind{n}}
 	}
 	if words.Len() == 1 && words[0] == "look" {
 		return []topdown.Request{topdown.Look}
 	}
 	if words.Len() != 1 {
-		return Unknown{Line: line}
+		return Unknown{line}
 	}
 	let (keys, times) = match strings.Cut(words[0], "*") {
 	case option.None:
@@ -50,17 +50,17 @@ func Parse(line string) []topdown.Request fails Unknown {
 	case option.Some[strings.Halves] as h:
 		let n = strconv.Atoi(h.Value.After) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			return Unknown{Line: line}
+			return Unknown{line}
 		}
 		(h.Value.Before, n)
 	}
 	if times < 1 || times > 10000 {
-		return Unknown{Line: line}
+		return Unknown{line}
 	}
 	let c = try Bind(keys, line)
 	let mut out = []topdown.Request{}
 	for _ in 0..times {
-		out = out.Append(topdown.Step{C: c})
+		out = out.Append(topdown.Step{c})
 	}
 	out
 }
@@ -81,7 +81,7 @@ func Bind(keys string, line string) topdown.Controls fails Unknown {
 		} else if k == 'e' {
 			c = topdown.Controls{..c, Interact: true}
 		} else if k != '.' {
-			return Unknown{Line: line}
+			return Unknown{line}
 		}
 	}
 	topdown.Controls{..c, DX: sign(c.DX), DY: sign(c.DY)}

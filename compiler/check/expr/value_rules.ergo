@@ -40,7 +40,7 @@ func litAuthOf(s mut store.Store, k Pkg, ty0 dense.ID[store.TKey], via bool) opt
 						} else if ways.Len() > 1 {
 							text = text + "; use \(strings.Join(ways[0:ways.Len()-1], ", ")) or \(ways[ways.Len()-1])"
 						}
-						return option.Some{Value: litAuth{qual: "\(pkgName).\(declName)", text: text, viaDefined: via}}
+						return option.Some{litAuth{qual: "\(pkgName).\(declName)", text: text, viaDefined: via}}
 					}
 				}
 			}
@@ -70,7 +70,7 @@ func depConstructors(s store.Store, dk Pkg, pkgName string, recName string) []st
 			continue
 		}
 		match sigResult(s, f.Sig) {
-		case option.Some{Value: res}:
+		case option.Some{res}:
 			let rkind = store.KindOfType(s, res)
 			let mut matched = false
 			if rkind == store.KNamed {
@@ -102,7 +102,7 @@ func depConstructors(s store.Store, dk Pkg, pkgName string, recName string) []st
 
 func literalAuthorityMessage(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey], update bool) string {
 	match litAuthOf(s, k, ty, false) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		let verb = if update { "a record update of " } else { "a literal of " }
 		let mut what = verb + typePrint(*s, k, t, ty)
 		if a.viaDefined {
@@ -121,7 +121,7 @@ func zeroAuthorityText(s mut store.Store, k Pkg, ty0 dense.ID[store.TKey], seen 
 	}
 	*seen = (*seen).Append(ty)
 	match litAuthOf(s, k, ty, false) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		return (a.qual, a.text)
 	case option.None:
 	}
@@ -182,7 +182,7 @@ func hasZeroValue(s mut store.Store, k Pkg, ty0 dense.ID[store.TKey], seen mut [
 	}
 	if kind == store.KNamed {
 		match store.Lookup(*s, store.TypeNameText(*s, store.ArgOf(*s, ty))) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			let di = dense.Index(d)
 			if di >= 0 && di < k.facts.decls.Len() {
 				let df = k.facts.decls[di]
@@ -208,7 +208,7 @@ func hasZeroValue(s mut store.Store, k Pkg, ty0 dense.ID[store.TKey], seen mut [
 			let di = depIdxForPath(k, k.Ifaces[idx].Path)
 			if di >= 0 {
 				match store.Lookup(k.Deps[di].S, declName) {
-				case option.Some{Value: dd}:
+				case option.Some{dd}:
 					let ddi = dense.Index(dd)
 					if ddi >= 0 && ddi < k.Deps[di].K.facts.decls.Len() {
 						let df = k.Deps[di].K.facts.decls[ddi]
@@ -285,14 +285,14 @@ func hasDepConstructorParams(s mut store.Store, k Pkg, di int, declName string, 
 			continue
 		}
 		match sigResult(ds, f.Sig) {
-		case option.Some{Value: res}:
+		case option.Some{res}:
 			if ctorMatchesNamed(ds, res, declName) {
 				let pops = store.OperandsOf(ds, f.Sig)
 				let n = pops.Len()
 				let np = if n >= 3 { n - 3 } else { n }
 				for pi in 0..np {
 					match port(s, k, k.Deps[di], pops[pi]) {
-					case option.Some{Value: pt}:
+					case option.Some{pt}:
 						let why = PropertyParamWhy(s, k, pt, seen)
 						if why != "" {
 							return (true, why)
@@ -366,7 +366,7 @@ func PropertyParamWhy(s mut store.Store, k Pkg, ty0 dense.ID[store.TKey], seen m
 		}
 	}
 	match litAuthOf(s, k, ty, false) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		return a.text
 	case option.None:
 	}
@@ -439,7 +439,7 @@ func fnReturnsContextAst(k Pkg, t Typer) bool {
 		return false
 	}
 	match dense.Unpack(syntax.FuncTypeOf(p.Tree, ft).Results) {
-	case option.Some{Value: rn0}:
+	case option.Some{rn0}:
 		let mut rn = rn0
 		if syntax.KindOf(p.Tree, rn) == syntax.KFieldList {
 			let fl = syntax.FieldListOf(p.Tree, rn).List
@@ -451,7 +451,7 @@ func fnReturnsContextAst(k Pkg, t Typer) bool {
 				return false
 			}
 			match dense.Unpack(syntax.FieldOf(p.Tree, fld).Type) {
-			case option.Some{Value: ft0}:
+			case option.Some{ft0}:
 				rn = ft0
 			case option.None:
 				return false

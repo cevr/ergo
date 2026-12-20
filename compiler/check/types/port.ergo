@@ -16,21 +16,21 @@ func portForeign(foreign []Foreign, path string, name string) int {
 func portNamed(s mut store.Store, deps []Iface, foreign []Foreign, path string, name string, args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	if path == store.PathOf(*s) {
 		match store.Lookup(*s, name) {
-		case option.Some{Value: id}:
-			return option.Some{Value: if args.Len() == 0 { store.TNamed(s, id) } else { store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(id))}, args) }}
+		case option.Some{id}:
+			return option.Some{if args.Len() == 0 { store.TNamed(s, id) } else { store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(id))}, args) }}
 		case option.None:
 		}
 	}
 	match ImportRef(*s, deps, path, name) {
-	case option.Some{Value: ref}:
-		return option.Some{Value: store.TInstance(s, ref, args)}
+	case option.Some{ref}:
+		return option.Some{store.TInstance(s, ref, args)}
 	case option.None:
 	}
 	let f = portForeign(foreign, path, name)
 	if f < 0 || path == "-" {
 		return option.None
 	}
-	option.Some{Value: if args.Len() == 0 { store.TForeign(s, f) } else { store.TInstance(s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(f)}, args) }}
+	option.Some{if args.Len() == 0 { store.TForeign(s, f) } else { store.TInstance(s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(f)}, args) }}
 }
 
 // Port transplants dt from a dependency's pool. A symbolic Self uses
@@ -39,10 +39,10 @@ func portNamed(s mut store.Store, deps []Iface, foreign []Foreign, path string, 
 func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, path string, lookup func(ref store.XRef) option.Option[DeclIdentity], sourceForeign []Foreign, dt dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	let kind = store.KindOfType(ds, dt)
 	if kind == store.KBasic {
-		return option.Some{Value: store.TBasic(s, store.ArgOf(ds, dt))}
+		return option.Some{store.TBasic(s, store.ArgOf(ds, dt))}
 	}
 	if kind == store.KParam {
-		return option.Some{Value: store.TParam(s, store.ArgOf(ds, dt))}
+		return option.Some{store.TParam(s, store.ArgOf(ds, dt))}
 	}
 	if kind == store.KNamed {
 		return portNamed(s, deps, foreign, path, store.TypeNameText(ds, store.ArgOf(ds, dt)), []dense.ID[store.TKey]{})
@@ -62,51 +62,51 @@ func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, pa
 	let mut ops = []dense.ID[store.TKey]{}
 	for o in store.OperandsOf(ds, dt) {
 		match Port(s, deps, foreign, ds, path, lookup, sourceForeign, o) {
-		case option.Some{Value: moved}:
+		case option.Some{moved}:
 			ops = ops.Append(moved)
 		case option.None:
 			return option.None
 		}
 	}
 	if kind == store.KArray {
-		return option.Some{Value: store.TArray(s, store.ArrayLen(ds, dt), ops[1])}
+		return option.Some{store.TArray(s, store.ArrayLen(ds, dt), ops[1])}
 	}
 	if kind == store.KSlice {
-		return option.Some{Value: store.TSlice(s, ops[0])}
+		return option.Some{store.TSlice(s, ops[0])}
 	}
 	if kind == store.KMap {
-		return option.Some{Value: store.TMap(s, ops[0], ops[1])}
+		return option.Some{store.TMap(s, ops[0], ops[1])}
 	}
 	if kind == store.KPointer {
-		return option.Some{Value: store.TPointer(s, ops[0])}
+		return option.Some{store.TPointer(s, ops[0])}
 	}
 	if kind == store.KTuple {
-		return option.Some{Value: store.TTuple(s, ops)}
+		return option.Some{store.TTuple(s, ops)}
 	}
 	if kind == store.KRow {
-		return option.Some{Value: store.TRow(s, ops)}
+		return option.Some{store.TRow(s, ops)}
 	}
 	if kind == store.KOwn {
-		return option.Some{Value: store.TOwn(s, ops[0])}
+		return option.Some{store.TOwn(s, ops[0])}
 	}
 	// wired[T] in a row (codec.Decode's fails wired[T] needs wired[T]):
 	// T is the function's parameter, so the importer's instance
 	// expands it as the declaring package's does.
 	if kind == store.KWired || kind == store.KWiredNeeds {
-		return option.Some{Value: store.TWired(s, ops[0], kind == store.KWiredNeeds)}
+		return option.Some{store.TWired(s, ops[0], kind == store.KWiredNeeds)}
 	}
 	if kind == store.KEntry {
-		return option.Some{Value: store.TEntry(s, ops[0])}
+		return option.Some{store.TEntry(s, ops[0])}
 	}
 	if kind == store.KSig {
 		let n = ops.Len()
-		return option.Some{Value: store.TSigWith(s, ops[0:n-3], ops[n-3], ops[n-2], ops[n-1], store.SigDefects(ds, dt))}
+		return option.Some{store.TSigWith(s, ops[0:n-3], ops[n-3], ops[n-2], ops[n-1], store.SigDefects(ds, dt))}
 	}
 	if kind == store.KSelf {
-		return option.Some{Value: store.TSelf(s, ops)}
+		return option.Some{store.TSelf(s, ops)}
 	}
 	if kind == store.KReapplied {
-		return option.Some{Value: store.TReapplied(s, ops[0], ops[1], ops[2:ops.Len()])}
+		return option.Some{store.TReapplied(s, ops[0], ops[1], ops[2:ops.Len()])}
 	}
 	if kind == store.KInstance {
 		let o = store.OriginOfType(ds, dt)
@@ -121,7 +121,7 @@ func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, pa
 			return portNamed(s, deps, foreign, path, store.DeclText(ds, int(o.Decl)), ops)
 		}
 		match lookup(o) {
-		case option.Some{Value: id}:
+		case option.Some{id}:
 			return portNamed(s, deps, foreign, id.Path, id.Name, ops)
 		case option.None:
 		}
@@ -153,8 +153,8 @@ law PortOfAForeignOutsideItsTableIsNone(n int, size int) {
 	} else {
 		let want = store.TForeign(&s, i)
 		let wantInst = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(i)}, []dense.ID[store.TKey]{store.TBasic(&s, 1)})
-		assert plain == option.Some{Value: want}
-		assert inst == option.Some{Value: wantInst}
+		assert plain == option.Some{want}
+		assert inst == option.Some{wantInst}
 	}
 	true
 }
@@ -172,7 +172,7 @@ law ImportedReappliedSelfKeepsItsShape() {
 	let dt = store.TReapplied(&ds, recv, op, []dense.ID[store.TKey]{arg})
 	let mut s = store.New("main", []string{"dep"})
 	match Port(&s, []Iface{}, []Foreign{}, ds, "dep", func(ref store.XRef) option.Option[DeclIdentity] { option.None }, []Foreign{}, dt) {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		assert store.KindOfType(s, t) == store.KReapplied
 		let ops = store.OperandsOf(s, t)
 		assert ops.Len() == 3
@@ -186,7 +186,7 @@ law ImportedReappliedSelfKeepsItsShape() {
 func DepIdentity(deps []Iface, ref store.XRef) option.Option[DeclIdentity] {
 	let i = int(ref.Import) - 1
 	if i >= 0 && i < deps.Len() && int(ref.Decl) < deps[i].Decls.Len() {
-		return option.Some{Value: DeclIdentity{Path: deps[i].Path, Name: deps[i].Decls[int(ref.Decl)].Name}}
+		return option.Some{DeclIdentity{Path: deps[i].Path, Name: deps[i].Decls[int(ref.Decl)].Name}}
 	}
 	option.None
 }

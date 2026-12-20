@@ -232,7 +232,7 @@ func cogIfChain(p syntax.Parsed, id dense.ID[syntax.Node], nesting int, sc mut M
 		total += cogNode(p, s.Cond, nesting, sc)
 		total += cogBlock(p, s.Body, nesting+1, sc)
 		match dense.Unpack(s.Else) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			let ek = syntax.KindOf(p.Tree, e)
 			if ek == syntax.KIfStmt {
 				cur = e
@@ -312,7 +312,7 @@ func cogNode(p syntax.Parsed, root dense.ID[syntax.Node], nesting int, sc mut Me
 			total += 1 + nesting
 			let fs = syntax.ForStmtOf(t, id)
 			match dense.Unpack(fs.Cond) {
-			case option.Some{Value: c}:
+			case option.Some{c}:
 				total += cogNode(p, c, nesting, sc)
 			case option.None:
 			}
@@ -396,7 +396,7 @@ func pushHalsteadChildren(p syntax.Parsed, id dense.ID[syntax.Node], k uint8, sc
 	if k == syntax.KMapType {
 		let m = syntax.MapTypeOf(t, id)
 		match dense.Unpack(m.Hashing) {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			sc.stack = sc.stack.Append(uint32(dense.Index(h)))
 		case option.None:
 		}
@@ -407,17 +407,17 @@ func pushHalsteadChildren(p syntax.Parsed, id dense.ID[syntax.Node], k uint8, sc
 	if k == syntax.KField {
 		let f = syntax.FieldOf(t, id)
 		match dense.Unpack(f.Where) {
-		case option.Some{Value: w}:
+		case option.Some{w}:
 			sc.stack = sc.stack.Append(uint32(dense.Index(w)))
 		case option.None:
 		}
 		match dense.Unpack(f.Key) {
-		case option.Some{Value: ky}:
+		case option.Some{ky}:
 			sc.stack = sc.stack.Append(uint32(dense.Index(ky)))
 		case option.None:
 		}
 		match dense.Unpack(f.Type) {
-		case option.Some{Value: ty}:
+		case option.Some{ty}:
 			sc.stack = sc.stack.Append(uint32(dense.Index(ty)))
 		case option.None:
 		}
@@ -487,7 +487,7 @@ func DeclaredBindings(p syntax.Parsed, b Bindings, fd syntax.FuncDecl) Map[int, 
 		roots = roots.Append(syntax.FuncTypeOf(t, fd.Type).Params)
 	}
 	match dense.Unpack(fd.Body) {
-	case option.Some{Value: body}:
+	case option.Some{body}:
 		roots = roots.Append(body)
 	case option.None:
 	}
@@ -549,7 +549,7 @@ func HalsteadWith(p syntax.Parsed, body dense.ID[syntax.Node], declared Map[int,
 		let k = syntax.KindOf(t, id)
 		if k == syntax.KIdent {
 			match declared.Get(int(cur)) {
-			case option.Some{Value: row}:
+			case option.Some{row}:
 				bindings[row] = true
 			case option.None:
 				let nm = syntax.NameOf(t, id)
@@ -628,7 +628,7 @@ func importNameOf(p syntax.Parsed, is syntax.ImportSpec) string {
 	let path = strings.TrimRight(strings.TrimLeft(syntax.NodeText(p, is.Path), "\""), "\"")
 	let base = path[strings.LastIndex(path, "/")+1 : path.Len()]
 	match dense.Unpack(is.Name) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		let alias = syntax.NodeText(p, n)
 		if alias == "go" {
 			base
@@ -715,7 +715,7 @@ func stmtNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut body
 	if k == syntax.KForStmt {
 		let fs = syntax.ForStmtOf(t, id)
 		let cond = match dense.Unpack(fs.Cond) {
-		case option.Some{Value: c}:
+		case option.Some{c}:
 			condNPath(p, c, depth, sc)
 		case option.None:
 			uint64(1)
@@ -730,7 +730,7 @@ func stmtNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut body
 	if k == syntax.KReturnStmt {
 		sc.exits = sc.exits + 1
 		match dense.Unpack(syntax.ReturnStmtOf(t, id).Result) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			scanExpr(p, r, depth, sc)
 		case option.None:
 		}
@@ -750,7 +750,7 @@ func ifNPath(p syntax.Parsed, id dense.ID[syntax.Node], depth int, sc mut bodySc
 	let then = nestBlock(p, s.Body, depth+1, sc)
 	let mut total = then + cond
 	match dense.Unpack(s.Else) {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		let ek = syntax.KindOf(t, e)
 		let els = if ek == syntax.KIfStmt {
 			ifNPath(p, e, depth, sc)
@@ -914,7 +914,7 @@ func bodyOfSource(src string) bodySource {
 		}
 		let fd = syntax.FuncDeclOf(p.Tree, syntax.NodeAt(p.Tree, int(dr.Node)))
 		match dense.Unpack(fd.Body) {
-		case option.Some{Value: body}:
+		case option.Some{body}:
 			let mut sc = NewMetricsScratch()
 			let m = AnalyzeBodyWith(p, fi, NoBindings(), body, &sc)
 			return bodySource{npath: m.NPath, nest: m.MaxNesting}
@@ -1006,7 +1006,7 @@ func CheckComplexity(p syntax.Parsed, b Bindings, fi FileIndex, rel string, rule
 		let fid = syntax.NodeAt(t, int(dr.Node))
 		let fd = syntax.FuncDeclOf(t, fid)
 		match dense.Unpack(fd.Body) {
-		case option.Some{Value: body}:
+		case option.Some{body}:
 			let val = if rule == "halstead-difficulty" {
 				HalsteadWith(p, body, DeclaredBindings(p, b, fd), &sc)
 			} else {
@@ -1027,7 +1027,7 @@ let bodyMetricRules = []string{"cognitive-complexity", "cyclomatic-complexity", 
 // configured max, else the rule's default cap.
 func RuleThreshold(conf Configuration, rule string) float64 {
 	match RuleIndex(rule) {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		match conf.Options[idx] {
 		case OptMax as m:
 			return m.V.Max
@@ -1046,7 +1046,7 @@ func CheckBodyMetrics(conf Configuration, p syntax.Parsed, b Bindings, fi FileIn
 	let mut maxes = []float64{}
 	for rule in bodyMetricRules {
 		match RuleIndex(rule) {
-		case option.Some{Value: idx}:
+		case option.Some{idx}:
 			if conf.Severities[idx] != SeverityOff {
 				active = active.Append(rule)
 				maxes = maxes.Append(RuleThreshold(conf, rule))
@@ -1065,7 +1065,7 @@ func CheckBodyMetrics(conf Configuration, p syntax.Parsed, b Bindings, fi FileIn
 		}
 		let fd = syntax.FuncDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
 		match dense.Unpack(fd.Body) {
-		case option.Some{Value: body}:
+		case option.Some{body}:
 			let m = AnalyzeBodyWith(p, fi, b, body, &sc)
 			let site = metricSite{p: p, fi: fi, rel: rel, fd: fd}
 			let pos = syntax.PositionOf(fi.Lines, syntax.NodePos(p, fd.Name))
@@ -1093,7 +1093,7 @@ law CyclomaticAtLeastOne(src string) {
 		if dr.Kind == syntax.KFuncDecl {
 			let fd = syntax.FuncDeclOf(p.Tree, syntax.NodeAt(p.Tree, int(dr.Node)))
 			match dense.Unpack(fd.Body) {
-			case option.Some{Value: b}:
+			case option.Some{b}:
 				ok = ok && Cyclomatic(p, b) >= 1 && Cognitive(p, b) >= 0 && Halstead(p, b) >= 0.0
 			case option.None:
 			}
@@ -1108,7 +1108,7 @@ test MetricsMatchKnownBodies {
 	assert !p.Failed
 	let fd = syntax.FuncDeclOf(p.Tree, syntax.NodeAt(p.Tree, int(BuildFileIndex(p).Decls[0].Node)))
 	match dense.Unpack(fd.Body) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		assert Cyclomatic(p, b) == 6
 		assert Cognitive(p, b) == 8
 		assert Halstead(p, b) > 0.0

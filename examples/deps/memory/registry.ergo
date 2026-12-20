@@ -35,7 +35,7 @@ func NewRegistry(releases []resolve.Release) Registry {
 	for name, rs in byName {
 		sorted[name] = slices.SortFunc(rs, func(a resolve.Release, b resolve.Release) int { semver.Compare(b.V, a.V) })
 	}
-	Registry{byName: sorted}
+	Registry{sorted}
 }
 
 // ResolvesAsTable: a Registry resolves every generated root as
@@ -60,7 +60,7 @@ func releases(r Registry, name string) []resolve.Release fails resolve.UnknownPa
 	case option.Some[[]resolve.Release] as rs:
 		rs.Value
 	case option.None:
-		resolve.UnknownPackage{Name: name}
+		resolve.UnknownPackage{name}
 	}
 }
 

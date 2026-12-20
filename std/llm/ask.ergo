@@ -23,7 +23,7 @@ type NoFit { Reply string, Path string, Reason string }
 func WithSchema(r Request, s jsonschema.Encoded) Request {
 	let note = "Reply with one JSON value that fits this JSON schema, and nothing else:\n" + jsonschema.TextOf(s)
 	let system = if r.System == "" { note } else { r.System + "\n\n" + note }
-	Request{System: system, Messages: r.Messages, Tools: r.Tools, Choice: r.Choice, Format: JSON{Schema: jsonschema.TextOf(s)}, MaxTokens: r.MaxTokens}
+	Request{System: system, Messages: r.Messages, Tools: r.Tools, Choice: r.Choice, Format: JSON{jsonschema.TextOf(s)}, MaxTokens: r.MaxTokens}
 }
 
 // Parse is the T that reply writes, read by json.DecodeLoose with c's
@@ -98,7 +98,7 @@ law FormatAgreesWithCodec(v askProbe) {
 // FormatKeepsTheRequest: Format changes only the system text, which ends
 // with the schema's text, and the reply's form, which is JSON of it.
 law FormatKeepsTheRequest(system string, max int) {
-	let r = Request{System: system, Messages: []Message{User{Text: "hi"}}, Tools: []ToolSpec{}, Choice: Auto, Format: Prose, MaxTokens: max}
+	let r = Request{System: system, Messages: []Message{User{"hi"}}, Tools: []ToolSpec{}, Choice: Auto, Format: Prose, MaxTokens: max}
 	let f = WithSchema(r, askProbeSchema())
 	let text = jsonschema.TextOf(askProbeSchema())
 	let form = match f.Format {

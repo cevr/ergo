@@ -37,14 +37,14 @@ func Parse(text string) Table fails BadRow {
 			continue
 		}
 		if fields.Len() != 2 {
-			return BadRow{Line: line}
+			return BadRow{line}
 		}
 		let port = strconv.Atoi(fields[1]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			return BadRow{Line: line}
+			return BadRow{line}
 		}
 		if port < 0 {
-			return BadRow{Line: line}
+			return BadRow{line}
 		}
 		ports[fields[0]] = port
 	}
@@ -85,7 +85,7 @@ func Port(t Table, name string) int fails registry.Unknown {
 	case option.Some[int] as p:
 		p.Value
 	case option.None:
-		registry.Unknown{Name: name}
+		registry.Unknown{name}
 	}
 }
 

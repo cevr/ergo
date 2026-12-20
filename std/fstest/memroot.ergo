@@ -46,7 +46,7 @@ func locate(r MemoryRoot, path string) located fails fs.NotFound | fs.Failed | f
 		return fs.Failed{Path: path, Reason: "empty path"}
 	}
 	if strings.HasPrefix(path, "/") {
-		return fs.Escapes{Path: path}
+		return fs.Escapes{path}
 	}
 	let first = split(path, false)
 	let mut names = first.Names
@@ -59,7 +59,7 @@ func locate(r MemoryRoot, path string) located fails fs.NotFound | fs.Failed | f
 			}
 			let count = end - i
 			if count > i {
-				return fs.Escapes{Path: path}
+				return fs.Escapes{path}
 			}
 			names = slices.Concat(slices.Slice(names, 0, i-count), slices.Slice(names, end, names.Len()))
 			if names.Len() == 0 {
@@ -73,7 +73,7 @@ func locate(r MemoryRoot, path string) located fails fs.NotFound | fs.Failed | f
 		}
 		let info = r.m.Stat(full(r, keyOf(slices.Slice(names, 0, i+1)))) catch {
 		case fs.NotFound, fs.Denied:
-			return fs.NotFound{Path: path}
+			return fs.NotFound{path}
 		case fs.Failed:
 			return fs.Failed{Path: path, Reason: "not a directory"}
 		}
@@ -89,7 +89,7 @@ func locate(r MemoryRoot, path string) located fails fs.NotFound | fs.Failed | f
 func at(r MemoryRoot, path string, l located) fs.Info fails fs.NotFound | fs.Failed {
 	let info = r.m.Stat(full(r, l.Key)) catch {
 	case fs.NotFound, fs.Denied:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Failed:
 		return fs.Failed{Path: path, Reason: "not a directory"}
 	}
@@ -108,7 +108,7 @@ func ReadFile(r MemoryRoot, path string) string fails fs.NotFound | fs.Denied | 
 	}
 	r.m.ReadFile(full(r, l.Key)) catch {
 	case fs.NotFound, fs.Denied:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Failed as f:
 		return fs.Failed{Path: path, Reason: f.Reason}
 	}
@@ -124,7 +124,7 @@ func ReadDir(r MemoryRoot, path string) []string fails fs.NotFound | fs.Denied |
 	}
 	r.m.ReadDir(full(r, l.Key)) catch {
 	case fs.NotFound, fs.Denied:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Failed as f:
 		return fs.Failed{Path: path, Reason: f.Reason}
 	}
@@ -151,7 +151,7 @@ func Remove(r MemoryRoot, path string) fails fs.NotFound | fs.Denied | fs.Failed
 	}
 	r.m.Remove(full(r, l.Key)) catch {
 	case fs.NotFound, fs.Denied:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Failed as f:
 		return fs.Failed{Path: path, Reason: f.Reason}
 	}
@@ -176,7 +176,7 @@ func RemoveAll(r MemoryRoot, path string) fails fs.Denied | fs.Failed | fs.Escap
 	case fs.Failed as f:
 		return fs.Failed{Path: path, Reason: f.Reason}
 	case fs.Escapes:
-		return fs.Escapes{Path: path}
+		return fs.Escapes{path}
 	}
 	let target = full(r, l.Key)
 	let info = r.m.Stat(target) catch {
@@ -237,11 +237,11 @@ func renameRoot(r MemoryRoot, from string, to string) fails fs.NotFound | fs.Den
 	r.m.Rename(f, t) catch {
 	case fs.NotFound as x:
 		if x.Path == f {
-			return fs.NotFound{Path: from}
+			return fs.NotFound{from}
 		}
-		return fs.NotFound{Path: to}
+		return fs.NotFound{to}
 	case fs.Denied:
-		return fs.Denied{Path: from}
+		return fs.Denied{from}
 	case fs.Failed as x:
 		return fs.Failed{Path: from, Reason: x.Reason}
 	case fs.CrossDevice:
@@ -259,13 +259,13 @@ func CreateNew(r MemoryRoot, path string, mode fs.Mode) fs.File fails fs.NotFoun
 	let l = try locate(r, path)
 	r.m.CreateNew(full(r, l.Key), mode) catch {
 	case fs.NotFound:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as x:
 		return fs.Failed{Path: path, Reason: x.Reason}
 	case fs.Exists:
-		return fs.Exists{Path: path}
+		return fs.Exists{path}
 	}
 }
 
@@ -274,9 +274,9 @@ func OpenExisting(r MemoryRoot, path string) fs.File fails fs.NotFound | fs.Deni
 	let l = try locate(r, path)
 	r.m.OpenExisting(full(r, l.Key)) catch {
 	case fs.NotFound:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as x:
 		return fs.Failed{Path: path, Reason: x.Reason}
 	}
@@ -287,9 +287,9 @@ func OpenAppend(r MemoryRoot, path string, mode fs.Mode) fs.File fails fs.NotFou
 	let l = try locate(r, path)
 	r.m.OpenAppend(full(r, l.Key), mode) catch {
 	case fs.NotFound:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as x:
 		return fs.Failed{Path: path, Reason: x.Reason}
 	}
@@ -300,13 +300,13 @@ func WriteNewFile(r MemoryRoot, path string, text string, mode fs.Mode) fails fs
 	let l = try locate(r, path)
 	r.m.WriteNewFile(full(r, l.Key), text, mode) catch {
 	case fs.NotFound:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as x:
 		return fs.Failed{Path: path, Reason: x.Reason}
 	case fs.Exists:
-		return fs.Exists{Path: path}
+		return fs.Exists{path}
 	}
 }
 
@@ -315,9 +315,9 @@ func WriteDurable(r MemoryRoot, path string, text string) fails fs.NotFound | fs
 	let l = try locate(r, path)
 	r.m.WriteDurable(full(r, l.Key), text) catch {
 	case fs.NotFound:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as x:
 		return fs.Failed{Path: path, Reason: x.Reason}
 	}
@@ -328,9 +328,9 @@ func WriteDurableMode(r MemoryRoot, path string, text string, mode fs.Mode) fail
 	let l = try locate(r, path)
 	r.m.WriteDurableMode(full(r, l.Key), text, mode) catch {
 	case fs.NotFound:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as x:
 		return fs.Failed{Path: path, Reason: x.Reason}
 	}
@@ -341,9 +341,9 @@ func SyncFile(r MemoryRoot, path string) fails fs.NotFound | fs.Denied | fs.Fail
 	let l = try locate(r, path)
 	r.m.SyncFile(full(r, l.Key)) catch {
 	case fs.NotFound:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as x:
 		return fs.Failed{Path: path, Reason: x.Reason}
 	}
@@ -354,9 +354,9 @@ func SyncDir(r MemoryRoot, path string) fails fs.NotFound | fs.Denied | fs.Faile
 	let l = try locate(r, path)
 	r.m.SyncDir(full(r, l.Key)) catch {
 	case fs.NotFound:
-		return fs.NotFound{Path: path}
+		return fs.NotFound{path}
 	case fs.Denied:
-		return fs.Denied{Path: path}
+		return fs.Denied{path}
 	case fs.Failed as x:
 		return fs.Failed{Path: path, Reason: x.Reason}
 	}

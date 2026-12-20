@@ -40,13 +40,13 @@ law PinsHoldRoom(n int) {
 		pins = pins.Append(Entry{Name: "x\(i)", Size: i})
 	}
 	let hits = []Entry{Entry{Name: "Pear.md", Size: 150}}
-	let d = Step(Showing{Query: "pe", Hits: hits, Pins: pins}, Pin{Hit: 1}) catch {
+	let d = Step(Showing{Query: "pe", Hits: hits, Pins: pins}, Pin{1}) catch {
 	case NoSuchHit:
 		return false
 	}
 	match d {
 	case machines.Emit[Search, Output] as e:
-		have < Room && PinsOf(e.Next).Len() == have+1 && e.Output == Pinned{Name: "Pear.md"}
+		have < Room && PinsOf(e.Next).Len() == have+1 && e.Output == Pinned{"Pear.md"}
 	case machines.Enter[Search] as en:
 		match en.Next {
 		case Problem as p:
@@ -75,7 +75,7 @@ func find(s Search) option.Option[machines.Work[Signal, Index | time.Scheduler]]
 		option.Some{machines.Attempt(func() []Entry fails IndexDown needs Index | time.Scheduler {
 			time.Scheduler.Sleep(Latency)
 			try Index.Find(q.Query)
-		}, func(hits []Entry) Signal { Found{Hits: hits} }, func(failure) {
+		}, func(hits []Entry) Signal { Found{hits} }, func(failure) {
 			let down Signal = failure
 			down
 		})}
@@ -94,7 +94,7 @@ func find(s Search) option.Option[machines.Work[Signal, Index | time.Scheduler]]
 func Timer(s Search) option.Option[machines.Timeout[Signal]] {
 	match s {
 	case Typing:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: Pause, Signal: Paused}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: Pause, Signal: Paused}}
 	case Idle:
 		option.None
 	case Searching:
@@ -174,12 +174,12 @@ func pinned(w Showing, c Pin) machines.Decision[Search, Output] fails NoSuchHit 
 		return enter(Problem{Query: w.Query, Hits: w.Hits, Pins: w.Pins, Message: "the pins are full"})
 	}
 	let entry = w.Hits[c.Hit-1]
-	machines.Emit[Search, Output]{Next: Showing{..w, Pins: w.Pins.Append(entry)}, Output: Pinned{Name: entry.Name}}
+	machines.Emit[Search, Output]{Next: Showing{..w, Pins: w.Pins.Append(entry)}, Output: Pinned{entry.Name}}
 }
 
 // Start is the machine's start function: the pins it begins with are its
 // input (V4).
-func Start(pins []Entry) Search { Idle{Pins: pins} }
+func Start(pins []Entry) Search { Idle{pins} }
 
 // Step is the search's transition. A key types; Clear goes back to Idle;
 // a pause searches; the search's result shows; Pin adds a hit;
@@ -196,16 +196,16 @@ func Step(s Search, sig Signal) machines.Decision[Search, Output] fails NoSuchHi
 		case Idle:
 			machines.Ignore
 		case Typing:
-			enter(Idle{Pins: pins})
+			enter(Idle{pins})
 		case Searching:
-			enter(Idle{Pins: pins})
+			enter(Idle{pins})
 		case Showing:
-			enter(Idle{Pins: pins})
+			enter(Idle{pins})
 		case Problem:
-			enter(Idle{Pins: pins})
+			enter(Idle{pins})
 		}
 	case Open:
-		machines.Done[Output]{Output: Opened{Entries: pins}}
+		machines.Done[Output]{Output: Opened{pins}}
 	case Paused:
 		match s {
 		case Typing as t:
@@ -284,7 +284,7 @@ law KeyWhileSearchingEntersTypingPreservingPins(q string, next string, count uin
 		pins = pins.Append(Entry{Name: "x\(i)", Size: i})
 	}
 	let text = if next == "" { "a" } else { next }
-	let d = Step(Searching{Query: q, Pins: pins}, Key{Text: text}) catch {
+	let d = Step(Searching{Query: q, Pins: pins}, Key{text}) catch {
 	case NoSuchHit:
 		return false
 	}

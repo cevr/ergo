@@ -33,7 +33,7 @@ func parseCheckAttrZ(raw string) Map[string, AttrState] {
 		} else if val == "unset" {
 			out = out.Put(name, AttrUnset)
 		} else if val != "unspecified" {
-			out = out.Put(name, AttrValue{Val: val})
+			out = out.Put(name, AttrValue{val})
 		}
 		i = i + 3
 	}

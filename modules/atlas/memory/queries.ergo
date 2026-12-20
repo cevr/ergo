@@ -19,7 +19,7 @@ func StateThreadView(s State, id handle.ThreadID) option.Option[ThreadView] {
 			edges = edges.Append(e)
 		}
 	}
-	option.Some[ThreadView]{Value: ThreadView{Thread: t, Edges: edges, PromptQueue: t.PromptQueue}}
+	option.Some[ThreadView]{ThreadView{Thread: t, Edges: edges, PromptQueue: t.PromptQueue}}
 }
 
 // StateSubagentTree returns the projected subagent.Tree rooted at rootID.

@@ -4,7 +4,7 @@ import machines
 // Wheel owns its state as an ordinary value. It has no shared runtime cell.
 type Wheel { at counter.Digit } implements counter.Counter
 
-func NewWheel() Wheel                  { Wheel{at: 0} }
+func NewWheel() Wheel                  { Wheel{0} }
 func Add(w mut Wheel, n counter.Digit) { w.at = counter.Plus(w.at, n) }
 func Total(w Wheel) counter.Digit      { w.at }
 
@@ -16,7 +16,7 @@ type Signal = Advance{By counter.Digit} | Reset{}
 func Step(w Wheel, s Signal) machines.Decision[Wheel, counter.Digit] {
 	match s {
 	case Advance as a:
-		let next = Wheel{at: counter.Plus(w.at, a.By)}
+		let next = Wheel{counter.Plus(w.at, a.By)}
 		machines.Emit[Wheel, counter.Digit]{Next: next, Output: next.at}
 	case Reset:
 		machines.Enter[Wheel]{Next: NewWheel()}
@@ -36,12 +36,12 @@ law DialAdvancesModuloTenAndResetsToZero(digits []counter.Digit, after counter.D
 	let mut w = NewWheel()
 	let mut want counter.Digit = 0
 	for d in digits {
-		w = machines.Next(w, w.Step(Advance{By: d}))
+		w = machines.Next(w, w.Step(Advance{d}))
 		want = counter.Plus(want, d)
 	}
 	let advanced = w.Total() == want
 	let reset = machines.Next(w, w.Step(Reset))
 	let cleared = reset.Total() == 0
-	let next = machines.Next(reset, reset.Step(Advance{By: after}))
+	let next = machines.Next(reset, reset.Step(Advance{after}))
 	advanced && cleared && next.Total() == after
 }

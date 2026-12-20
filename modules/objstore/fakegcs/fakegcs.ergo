@@ -27,7 +27,7 @@ type state { objects Map[string, object], writes int }
 type Fake { state sync.Ref[state] }
 
 // New is an empty store.
-func New() Fake { Fake{state: sync.NewRef(state{objects: Map[string, object]{}, writes: 0})} }
+func New() Fake { Fake{sync.NewRef(state{objects: Map[string, object]{}, writes: 0})} }
 
 // Handler is f served as Cloud Storage: give it to http.InMemory.
 func Handler(f Fake) func(http.Request) http.Response needs http.Streaming {
@@ -181,8 +181,8 @@ func list(f Fake, r http.Request) http.Response {
 	let sorted = slices.SortFunc(found, func(a item, b item) int { strings.Compare(a.Name, b.Name) })
 	let start = if from > sorted.Len() { sorted.Len() } else { from }
 	let end = if start+pageSize > sorted.Len() { sorted.Len() } else { start + pageSize }
-	let items = if end > start { json.Present{Value: sorted[start:end]} } else { json.Absent }
-	let next = if end < sorted.Len() { json.Present{Value: "\(end)"} } else { json.Absent }
+	let items = if end > start { json.Present{sorted[start:end]} } else { json.Absent }
+	let next = if end < sorted.Len() { json.Present{"\(end)"} } else { json.Absent }
 	let body = json.Encode(json.Codec[page]{MaxBytes: 0, MaxDepth: 0}, page{Kind: "storage#objects", Items: items, NextPageToken: next})
 	http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: body}
 }

@@ -504,7 +504,7 @@ func SuccessorOnImage(r ImageRead) HandoverAct {
 // ARefusedImageKeepsTheOldServing: a successor that refuses the image before the commit leaves, and the old daemon owns and serves everything again; after the commit a refusal changes nothing.
 law ARefusedImageKeepsTheOldServing(seed int, reason string) {
 	let w = seededHandoverWorld(seed)
-	let n = nextHandover(w, SuccessorOnImage(ImageRefused{Reason: reason}))
+	let n = nextHandover(w, SuccessorOnImage(ImageRefused{reason}))
 	if w.NewLive && w.Phase != cutover.CutoverOld && !w.CommitPersisted {
 		return n.OldLive && !n.NewLive && n.Phase == cutover.CutoverOld && allOld(n)
 	}

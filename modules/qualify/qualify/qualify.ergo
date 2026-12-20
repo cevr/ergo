@@ -64,7 +64,7 @@ type Law { Name string, Cases int, notes Notes, body func(n Notes) bool fails ge
 
 // NewLaw is the law name over cases cases of body.
 func NewLaw(name string, cases int, body own func(n Notes) bool fails gen.Rejected needs gen.Draws) Law {
-	Law{Name: name, Cases: cases, notes: Notes{why: sync.NewRef("")}, body: body}
+	Law{Name: name, Cases: cases, notes: Notes{sync.NewRef("")}, body: body}
 }
 
 // Suite is a contract's laws and facts over one provider.
@@ -140,9 +140,9 @@ func runLaw(l Law, cases int) Outcome {
 	let o = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws { try body(notes) })
 	match o {
 	case gen.Held as h:
-		Held{Cases: h.Cases}
+		Held{h.Cases}
 	case gen.GaveUp as g:
-		NotRunnable{Reason: "\(g.Rejected) cases could not run: \(notes.why.Get())"}
+		NotRunnable{"\(g.Rejected) cases could not run: \(notes.why.Get())"}
 	case gen.Refuted as r:
 		let mut values = []Value{}
 		let mut reason = "the smallest case held when it was run again: the provider answers it differently each time"
@@ -206,7 +206,7 @@ func New(open own func(contract string, address string) Suite fails Unknown, cas
 func Qualify(t Tool, contract string, address string) Report fails Unknown | Unqualified {
 	let r = Run(try t.open(contract, address), t.cases)
 	if !Supported(r) {
-		return Unqualified{Report: r}
+		return Unqualified{r}
 	}
 	r
 }
@@ -254,7 +254,7 @@ law FailedIsTheSmallestCase() {
 // reason, never held.
 law HeldCountsItsCases(cases int) {
 	let n = if cases < 1 { 1 } else if cases > 50 { 50 } else { cases }
-	let held = Run(toy("toy", "bb"), n).Laws[0].Outcome == Held{Cases: n}
+	let held = Run(toy("toy", "bb"), n).Laws[0].Outcome == Held{n}
 	let skipped = match Run(toy("toy", "skip"), n).Laws[0].Outcome {
 	case NotRunnable as u:
 		strings.HasSuffix(u.Reason, "the toy does not answer")

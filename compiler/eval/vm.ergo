@@ -1976,14 +1976,14 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 	}
 	if recv.Type != TypeVoid && int(recv.Type) < prog.Types.Name.Len() {
 		match vmReceiverMethod(*prog, vmReceiverType(*prog, *vm, recv), methodName) {
-		case option.Some{Value: m}:
+		case option.Some{m}:
 			vmRunReceiverMethod(prog, vm, recv, args, m, resolveTypeArgsForFrame(prog, *vm, targRunIdx), file, node)
 			return
 		case option.None:
 		}
 		let rPkg = prog.Types.Pkg[int(recv.Type)]
 		match prog.FnByKey.Get("\(rPkg):\(methodName)") {
-		case option.Some{Value: fnIdx}:
+		case option.Some{fnIdx}:
 			let targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
 			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, targs, uint32(0), false, file, node)
 			return
@@ -2036,7 +2036,7 @@ func vmReceiverMethod(prog Program, t uint32, name string) option.Option[vmMetho
 	let pkg = prog.Types.Pkg[int(lt)]
 	let base, _ = strings.CutOrAll(prog.Types.Name[int(lt)], "[")
 	match prog.FnByKey.Get("\(pkg):\(base).\(name)") {
-	case option.Some{Value: fi}:
+	case option.Some{fi}:
 		return option.Some{vmMethod{Fn: fi, Row: false}}
 	case option.None:
 	}
@@ -2045,7 +2045,7 @@ func vmReceiverMethod(prog Program, t uint32, name string) option.Option[vmMetho
 	}
 	for n in expr.ExternMethodNames(name) {
 		match prog.FnByKey.Get("\(pkg):\(base).\(n)") {
-		case option.Some{Value: fi}:
+		case option.Some{fi}:
 			return option.Some{vmMethod{Fn: fi, Row: true}}
 		case option.None:
 		}
@@ -2828,7 +2828,7 @@ func vmCtxFind(vm VM, types TypePool, head uint32, key uint32) option.Option[Val
 	for h != uint32(0) {
 		let e = vm.CtxEntries[int(h)-1]
 		if e.Key == key {
-			return option.Some[Val]{Value: e.Val}
+			return option.Some[Val]{e.Val}
 		}
 		h = e.Prev
 	}
@@ -2836,7 +2836,7 @@ func vmCtxFind(vm VM, types TypePool, head uint32, key uint32) option.Option[Val
 	for h != uint32(0) {
 		let e = vm.CtxEntries[int(h)-1]
 		if int(e.Key) < types.Pkg.Len() && int(key) < types.Pkg.Len() && types.Pkg[int(e.Key)] == types.Pkg[int(key)] && vmCtxBaseName(types, e.Key) == vmCtxBaseName(types, key) {
-			return option.Some[Val]{Value: e.Val}
+			return option.Some[Val]{e.Val}
 		}
 		h = e.Prev
 	}
@@ -2890,7 +2890,7 @@ func vmCtxExec(prog mut Program, vm mut VM, insn Insn) {
 	vm.Stack = vm.Stack[0:base]
 	let name = prog.Arena.Strs[int(insn.B)]
 	match vmCtxFind(*vm, prog.Types, vm.CtxHead, insn.A) {
-	case option.Some{Value: op}:
+	case option.Some{op}:
 		RetainVal(&prog.Arena, op)
 		execDynamicMethodCall(prog, vm, op, name, args, insn.C, insn.File, insn.Node)
 	case option.None:

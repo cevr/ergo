@@ -105,13 +105,13 @@ extern go github.com/cevr/ergo/runtime/v1/http.HTTPBadEscape type BadEscape { Ra
 func Serve[R](l net.Listener, limits Limits, handle own func(Request) Response fails Started needs R | Streaming) fails InvalidLimits needs R | time.Scheduler {
 	return serve(l, limits, func(x Exchange, method string, path string, rawPath string, query []Field, header []Field, text string, tooLarge bool, readError string) Response needs R {
 		let body Body = if tooLarge {
-			BodyTooLarge{Limit: limits.MaxBodyBytes}
+			BodyTooLarge{limits.MaxBodyBytes}
 		} else if readError != "" {
-			BodyReadFailed{Reason: readError}
+			BodyReadFailed{readError}
 		} else {
-			Buffered{Text: text}
+			Buffered{text}
 		}
-		with context { Streaming: live{x: x} } {
+		with context { Streaming: live{x} } {
 			handle(Request{Method: method, Path: path, RawPath: rawPath, Query: query, Header: header, Body: body}) catch {
 			case Started:
 				// The response the handler started stands; Serve sends
@@ -160,7 +160,7 @@ func checkServeParts(h net.Host) serveVerdict fails net.ListenFailed | net.Denie
 	for s in serveSamples {
 		reached = reached.Append(try serves(h, s))
 	}
-	serveVerdict{reached: reached}
+	serveVerdict{reached}
 }
 
 // onServeCheck is the law's verdict per case: the loopback exchanges run
@@ -199,7 +199,7 @@ func serves(h net.Host, s serveSample) bool fails net.ListenFailed | net.Denied 
 	for i in 0..s.count {
 		query = query.Append(Field{Name: "q" + queryNames[i], Value: "v"})
 	}
-	let answer = c.Send(Request{Method: "POST", Path: s.path, RawPath: s.raw, Query: query, Header: []Field{}, Body: Buffered{Text: s.body}}) catch {
+	let answer = c.Send(Request{Method: "POST", Path: s.path, RawPath: s.raw, Query: query, Header: []Field{}, Body: Buffered{s.body}}) catch {
 	case RequestFailed:
 		server.Stop()
 		return false
@@ -357,7 +357,7 @@ type live { x Exchange } implements Streaming
 
 func open(l live, status int, header []Field) BodyWriter fails Started {
 	try l.x.Begin(status, header)
-	BodyWriter{put: func(text string) fails WriteFailed { try l.x.Write(text) }}
+	BodyWriter{func(text string) fails WriteFailed { try l.x.Write(text) }}
 }
 
 func close(l live) string {
@@ -384,9 +384,9 @@ func open(r Recorder, status int, header []Field) BodyWriter fails Started {
 		fail Started
 	}
 	r.state.Set(1)
-	BodyWriter{put: func(text string) fails WriteFailed {
+	BodyWriter{func(text string) fails WriteFailed {
 		if r.state.Get() != 1 {
-			return WriteFailed{Reason: "the stream has ended"}
+			return WriteFailed{"the stream has ended"}
 		}
 		r.text.Update(func(s string) string { s + text })
 	}}

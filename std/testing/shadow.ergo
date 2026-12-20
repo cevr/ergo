@@ -101,7 +101,7 @@ func CompareRedacted(step string, piece int, baseline []byte, candidate []byte, 
 	for i in 0..minLen {
 		if baseline[i] != candidate[i] {
 			return option.Some[DiffFingerprint]{
-				Value: DiffFingerprint{
+				DiffFingerprint{
 					Step:            step,
 					Piece:           piece,
 					FirstDiffOffset: i,
@@ -114,7 +114,7 @@ func CompareRedacted(step string, piece int, baseline []byte, candidate []byte, 
 	}
 	if bLen != cLen {
 		return option.Some[DiffFingerprint]{
-			Value: DiffFingerprint{
+			DiffFingerprint{
 				Step:            step,
 				Piece:           piece,
 				FirstDiffOffset: minLen,
@@ -308,7 +308,7 @@ func CohortCompare(before []DiffFingerprint, after []DiffFingerprint, requiredTa
 
 // NewCheckpointLog creates an empty CheckpointLog.
 func NewCheckpointLog() CheckpointLog {
-	CheckpointLog{entries: sync.NewRef([]Checkpoint{})}
+	CheckpointLog{sync.NewRef([]Checkpoint{})}
 }
 
 func cloneBytes(src []byte) []byte {
@@ -348,7 +348,7 @@ func CompareCheckpoints(baseline []Checkpoint, candidate []Checkpoint, tags []st
 		let cc = candidate[i]
 		if bc.Step != cc.Step || bc.Piece != cc.Piece {
 			return option.Some[DiffFingerprint]{
-				Value: DiffFingerprint{
+				DiffFingerprint{
 					Step:            bc.Step,
 					Piece:           bc.Piece,
 					FirstDiffOffset: -1,
@@ -361,14 +361,14 @@ func CompareCheckpoints(baseline []Checkpoint, candidate []Checkpoint, tags []st
 		let diffOpt = CompareRedacted(bc.Step, bc.Piece, bc.Payload, cc.Payload, tags)
 		match diffOpt {
 		case option.Some[DiffFingerprint] as fp:
-			return option.Some[DiffFingerprint]{Value: fp.Value}
+			return option.Some[DiffFingerprint]{fp.Value}
 		case option.None:
 		}
 	}
 	if bLen > cLen {
 		let extra = baseline[minLen]
 		return option.Some[DiffFingerprint]{
-			Value: DiffFingerprint{
+			DiffFingerprint{
 				Step:            extra.Step,
 				Piece:           extra.Piece,
 				FirstDiffOffset: -1,
@@ -381,7 +381,7 @@ func CompareCheckpoints(baseline []Checkpoint, candidate []Checkpoint, tags []st
 	if cLen > bLen {
 		let extra = candidate[minLen]
 		return option.Some[DiffFingerprint]{
-			Value: DiffFingerprint{
+			DiffFingerprint{
 				Step:            extra.Step,
 				Piece:           extra.Piece,
 				FirstDiffOffset: -1,

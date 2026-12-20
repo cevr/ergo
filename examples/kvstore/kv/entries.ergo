@@ -10,7 +10,7 @@ func Snapshot() []Entry fails Broken needs Store {
 	for k in try Store.Keys() {
 		let v = try Store.Get(k) catch {
 		case Missing as m:
-			return Broken{Reason: "the key " + m.Key + " is listed and has no value"}
+			return Broken{"the key " + m.Key + " is listed and has no value"}
 		}
 		out = out.Append(Entry{Key: k, Value: v})
 	}
@@ -19,7 +19,7 @@ func Snapshot() []Entry fails Broken needs Store {
 
 // Lookup is the value of key in the Store, or None when it holds none.
 func Lookup(key string) option.Option[string] fails Broken needs Store {
-	option.Some[string]{Value: try Store.Get(key) catch {
+	option.Some[string]{try Store.Get(key) catch {
 	case Missing:
 		return option.None
 	}}

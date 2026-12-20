@@ -61,13 +61,13 @@ func ParseLine(line string, n int) Star fails Malformed {
 	let cells = strings.Split(line, "\t")
 	let all = Columns()
 	if cells.Len() != all.Len() {
-		return Malformed{Line: n, Problem: CellCount{Got: cells.Len()}}
+		return Malformed{Line: n, Problem: CellCount{cells.Len()}}
 	}
 	let mut s = Star{Name: "", Constellation: "", Magnitude: 0, Distance: 0, Class: "", Ascension: 0, Declination: 0, Planets: 0}
 	for i, c in all {
 		let cell = ParseCell(c, cells[i]) catch {
 		case Refused as r:
-			return Malformed{Line: n, Problem: BadCell{Refused: r}}
+			return Malformed{Line: n, Problem: BadCell{r}}
 		}
 		s = Set(s, c, cell)
 	}

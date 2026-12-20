@@ -12,7 +12,7 @@ import tasks
 // before it returns. A returned report holds no resource.
 func execute(ids []int, workers int, budget int, log sync.Ref[[]string]) []domain.State fails queue.Closed | tasks.Closed {
 	let limiter domain.Limiter = memory.NewLimit(budget, log)
-	with context { domain.Fetcher: memory.Recording{Log: log} } {
+	with context { domain.Fetcher: memory.Recording{log} } {
 		pool.Run(ids, workers, limiter)
 	}
 }

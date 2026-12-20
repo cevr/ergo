@@ -24,7 +24,7 @@ type Jobs {
 	// DraftOf already refuses an empty name before Handle calls Jobs, so the
 	// HTTP model cannot catch a provider that forgets this validation.
 	law EmptyNameIsBadBody(priority int) {
-		SubmitJob(Draft{Name: "", Priority: json.Present[int]{Value: priority}}) catch {
+		SubmitJob(Draft{Name: "", Priority: json.Present[int]{priority}}) catch {
 		case BadBody as bad:
 			return bad.Field == "name"
 		}
@@ -60,10 +60,10 @@ func viewOf(id int, e Entry, now int64) View {
 	let v = View{Id: id, Name: e.Name, Priority: e.Priority, State: "queued", Created: stampAt(e.Created), Ended: json.Null}
 	match e.Cancelled {
 	case option.Some[int64] as c:
-		View{..v, State: "cancelled", Ended: json.NonNull{Value: stampAt(c.Value)}}
+		View{..v, State: "cancelled", Ended: json.NonNull{stampAt(c.Value)}}
 	case option.None:
 		if age >= finished {
-			View{..v, State: "done", Ended: json.NonNull{Value: stampAt(e.Created + finished)}}
+			View{..v, State: "done", Ended: json.NonNull{stampAt(e.Created + finished)}}
 		} else if age >= started {
 			View{..v, State: "running"}
 		} else {
@@ -98,7 +98,7 @@ func AnswerText(a Answer) string {
 
 func plain(status int, body string) Answer { Answer{Status: status, Body: body, Location: option.None, Allow: option.None} }
 
-func refusal(status int, message string) Answer { plain(status, ProblemText(Problem{Error: message})) }
+func refusal(status int, message string) Answer { plain(status, ProblemText(Problem{message})) }
 
 func failed(status int, f contractFailure) Answer {
 	plain(status, json.Encode(json.Codec[BadBody | jobs.NotFound | jobs.Conflict]{MaxBytes: 0, MaxDepth: 0}, f.Error))
@@ -125,7 +125,7 @@ func badAnswer(i int) Answer {
 }
 
 func request(method string, path string, body string) http.Request {
-	http.Request{Method: method, Path: path, RawPath: path, Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: body}}
+	http.Request{Method: method, Path: path, RawPath: path, Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{body}}
 }
 
 // AskOf is the step a generated number m names, against model.
@@ -134,28 +134,28 @@ func AskOf(model Model, m int) Ask {
 	let id = pick(arg, model.Last+2)
 	match pick(m, 10) {
 	case 0:
-		Send{Request: request("POST", "/jobs", DraftText(Draft{Name: "job\(arg)", Priority: json.Present{Value: arg % 5}}))}
+		Send{request("POST", "/jobs", DraftText(Draft{Name: "job\(arg)", Priority: json.Present{arg % 5}}))}
 	case 1:
-		Send{Request: request("POST", "/jobs", DraftText(Draft{Name: "job\(arg)", Priority: json.Absent}))}
+		Send{request("POST", "/jobs", DraftText(Draft{Name: "job\(arg)", Priority: json.Absent}))}
 	case 2:
 		if arg%5 == 4 {
-			Send{Request: http.Request{..request("POST", "/jobs", ""), Body: http.BodyTooLarge{Limit: MaxBody}}}
+			Send{http.Request{..request("POST", "/jobs", ""), Body: http.BodyTooLarge{MaxBody}}}
 		} else {
-			Send{Request: request("POST", "/jobs", bad[arg%5])}
+			Send{request("POST", "/jobs", bad[arg%5])}
 		}
 	case 3:
-		Send{Request: request("GET", "/jobs", "")}
+		Send{request("GET", "/jobs", "")}
 	case 4:
-		Send{Request: request("GET", "/jobs/\(id)", "")}
+		Send{request("GET", "/jobs/\(id)", "")}
 	case 5:
-		Send{Request: request("POST", "/jobs/\(id)/cancel", "")}
+		Send{request("POST", "/jobs/\(id)/cancel", "")}
 	case 6:
-		Send{Request: request("DELETE", "/jobs/\(id)", "")}
+		Send{request("DELETE", "/jobs/\(id)", "")}
 	case 7 | 8:
-		Wait{Ms: int64(arg%4+1) * 700}
+		Wait{int64(arg%4+1) * 700}
 	case _:
 		let odd = []http.Request{request("PUT", "/jobs", ""), request("GET", "/nope", ""), request("GET", "/jobs/x", ""), request("POST", "/jobs/1", ""), request("HEAD", "/jobs", "")}
-		Send{Request: odd[arg%odd.Len()]}
+		Send{odd[arg%odd.Len()]}
 	}
 }
 
@@ -173,7 +173,7 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 				case option.None:
 				}
 			}
-			return (plain(200, ListingText(Listing{Jobs: views})), model)
+			return (plain(200, ListingText(Listing{views})), model)
 		case "POST":
 			let text = match r.Body {
 			case http.Buffered as b:
@@ -228,7 +228,7 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 	case option.Some[Entry] as found:
 		found.Value
 	case option.None:
-		return (failed(404, contractFailure{Error: jobs.NotFound{Id: id}}), model)
+		return (failed(404, contractFailure{Error: jobs.NotFound{id}}), model)
 	}
 	let v = viewOf(id, e, model.Now)
 	let ended = v.State == "done" || v.State == "cancelled"

@@ -47,16 +47,16 @@ func parseArgs(args []string) Options fails BadUsage {
 		} else if flags && a == "-g" {
 			o.Groups = true
 		} else if flags && a.Len() > 1 && a[0] == '-' {
-			return BadUsage{Reason: "unknown flag " + a}
+			return BadUsage{"unknown flag " + a}
 		} else {
 			rest = rest.Append(a)
 		}
 	}
 	if rest.Len() != 1 {
-		return BadUsage{Reason: "want one pattern, have \(rest.Len())"}
+		return BadUsage{"want one pattern, have \(rest.Len())"}
 	}
 	if o.Count && o.Groups {
-		return BadUsage{Reason: "-c counts lines and -g prints groups: choose one"}
+		return BadUsage{"-c counts lines and -g prints groups: choose one"}
 	}
 	Options{..o, Pattern: rest[0]}
 }
@@ -110,7 +110,7 @@ func capture(o Options, c nfa.Capturing, p syntax.Pattern, line string) option.O
 		let r = if o.UseReference { backtrack.ParseCaptures(p, line) } else { c.ParseCaptures(line) }
 		match r {
 		case option.Some[[]syntax.Event] as s:
-			option.Some{Value: syntax.Found{Start: 0, End: line.Len(), Events: s.Value}}
+			option.Some{syntax.Found{Start: 0, End: line.Len(), Events: s.Value}}
 		case option.None:
 			option.None
 		}
@@ -192,7 +192,7 @@ func main() fails os.Exit needs os.Ambient {
 // as "exit CODE: MESSAGE".
 func ran(args []string, input string) string {
 	let out = io.NewRecorder()
-	with context { io.Stdin: io.Input{Text: input}, io.Stdout: out } {
+	with context { io.Stdin: io.Input{input}, io.Stdout: out } {
 		run(args) catch {
 		case os.Exit as e:
 			out.Println("exit \(e.Code): \(e.Message)")

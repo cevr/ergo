@@ -18,15 +18,15 @@ type Raw { text string }
 // RawOf is the Raw text spells: one JSON value, white space around it
 // cut; a text that is not one is Malformed, as Open fails it.
 func RawOf(text string) Raw fails Malformed {
-	let r = Reader{c: try open(text, 0, 0)}
-	Raw{text: r.c.SkipText()}
+	let r = Reader{try open(text, 0, 0)}
+	Raw{r.c.SkipText()}
 }
 
 // String is the value's text.
 func String(x Raw) string { x.text }
 
 // ParseRaw is the Raw of v's text: Wire's other half.
-func ParseRaw(v Value) Raw { Raw{text: Encode(c[Value](), v)} }
+func ParseRaw(v Value) Raw { Raw{Encode(c[Value](), v)} }
 
 // WireRead reads the value r is at as its text (types.md, Codecs 11):
 // the cursor passes the value once and hands back the span it passed.
@@ -89,7 +89,7 @@ law RawReadsOneValue(x Raw) {
 	case _:
 		return true
 	}
-	let r = Reader{c: open("[7,"+v.text+",7]", 0, 0) catch {
+	let r = Reader{open("[7,"+v.text+",7]", 0, 0) catch {
 	case _:
 		return false
 	}}

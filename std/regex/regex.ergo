@@ -16,7 +16,7 @@ func MapPattern(input content.ContentInput) content.MappedErgo {
 	if !isValidIdent(input.Target) {
 		return content.MappedErgo{
 			Source: "",
-			Spans:  content.SourceSpanMap{Entries: []content.SpanMapping{}},
+			Spans:  content.SourceSpanMap{[]content.SpanMapping{}},
 			Diags:  []content.MapperDiag{content.ErrorDiag(uint32(0), uint32(input.Bytes.Len()), "R004", "invalid derived type name '"+input.Target+"'", "")},
 			Digest: []byte{},
 		}
@@ -25,7 +25,7 @@ func MapPattern(input content.ContentInput) content.MappedErgo {
 	if ast.diags.Len() > 0 {
 		return content.MappedErgo{
 			Source: "",
-			Spans:  content.SourceSpanMap{Entries: []content.SpanMapping{}},
+			Spans:  content.SourceSpanMap{[]content.SpanMapping{}},
 			Diags:  ast.diags,
 			Digest: []byte{},
 		}
@@ -34,7 +34,7 @@ func MapPattern(input content.ContentInput) content.MappedErgo {
 	if shape.diags.Len() > 0 {
 		return content.MappedErgo{
 			Source: "",
-			Spans:  content.SourceSpanMap{Entries: []content.SpanMapping{}},
+			Spans:  content.SourceSpanMap{[]content.SpanMapping{}},
 			Diags:  shape.diags,
 			Digest: []byte{},
 		}
@@ -43,7 +43,7 @@ func MapPattern(input content.ContentInput) content.MappedErgo {
 	if nfa.diags.Len() > 0 {
 		return content.MappedErgo{
 			Source: "",
-			Spans:  content.SourceSpanMap{Entries: []content.SpanMapping{}},
+			Spans:  content.SourceSpanMap{[]content.SpanMapping{}},
 			Diags:  nfa.diags,
 			Digest: []byte{},
 		}

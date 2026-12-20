@@ -58,6 +58,6 @@ test CorruptIsUnavailable {
 	assert why(on(try fstest.MemoryWith(Map[string, string]{"quota.journal": "post\t\"k\"\t\"pool\"\t\"a\"\t5\n"}))) == "quota.journal:1: the move k does not post"
 	assert why(on(try fstest.MemoryWith(Map[string, string]{"quota.journal": "open\thome\t0\n"}))) == "quota.journal:1: home is not a quoted word"
 	assert why(on(try fstest.MemoryWith(Map[string, string]{"quota.journal": "close\t\"a\"\n"}))) == "quota.journal:1: not an open or a post line"
-	assert why(At("quota.journal", Broken{reason: "disk on fire"}, Broken{reason: "disk on fire"})) == "quota.journal: disk on fire"
+	assert why(At("quota.journal", Broken{"disk on fire"}, Broken{"disk on fire"})) == "quota.journal: disk on fire"
 	assert why(on(fstest.NewMemory())) == "ok"
 }

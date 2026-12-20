@@ -56,7 +56,7 @@ func ReadReflog(store Store, name string) []ReflogEntry fails NotFound | Invalid
 	let logPath = filepath.Join([]string{base, "logs", name})
 	let raw = fs.Files.ReadFile(logPath) catch {
 	case fs.NotFound:
-		return NotFound{Name: name}
+		return NotFound{name}
 	case fs.Denied as e:
 		return IOFailed{Op: "read-reflog", Detail: e.Path}
 	case fs.Failed as e:

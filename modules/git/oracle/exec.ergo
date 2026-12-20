@@ -16,7 +16,7 @@ type Mismatch { Reason string }
 // Check is a Mismatch saying msg when cond does not hold.
 func Check(cond bool, msg string) fails Mismatch {
 	if !cond {
-		return Mismatch{Reason: msg}
+		return Mismatch{msg}
 	}
 }
 
@@ -81,7 +81,7 @@ func RunGitOkWith(dir string, args []string, stdin string, pathEnv Map[string, s
 	let cmd = if stdin == "" { base } else { exec.WithStdin(base, stdin) }
 	let res = try exec.Runner.Run(cmd)
 	if res.Status != 0 {
-		return Mismatch{Reason: "git failed: " + res.Stderr}
+		return Mismatch{"git failed: " + res.Stderr}
 	}
 	res.Stdout
 }
@@ -284,9 +284,9 @@ func execOp(repoDir string, bare bool, op Op, pathEnv Map[string, string], epoch
 		let full = filepath.Join([]string{repoDir, d.Path})
 		fs.Writes.Remove(full) catch {
 		case fs.NotFound:
-			return Failed{Err: Missing{Target: d.Path}}
+			return Failed{Missing{d.Path}}
 		case fs.Denied, fs.Failed:
-			return Failed{Err: CommandFailed{Op: "delete", Status: 1}}
+			return Failed{CommandFailed{Op: "delete", Status: 1}}
 		}
 		OkVoid
 	case RenameFile as rn:
@@ -295,37 +295,37 @@ func execOp(repoDir string, bare bool, op Op, pathEnv Map[string, string], epoch
 		try ensureParent(dst)
 		fs.Writes.Rename(src, dst) catch {
 		case fs.NotFound:
-			return Failed{Err: Missing{Target: rn.From}}
+			return Failed{Missing{rn.From}}
 		case fs.Denied, fs.Failed, fs.CrossDevice:
-			return Failed{Err: CommandFailed{Op: "rename", Status: 1}}
+			return Failed{CommandFailed{Op: "rename", Status: 1}}
 		}
 		OkVoid
 	case StageAll:
 		let r = try runGit(repoDir, []string{"add", "-A"}, pathEnv, epoch)
 		if r.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("add", ".", r.Status, r.Stderr)}
+			return Failed{ClassifyGitFailure("add", ".", r.Status, r.Stderr)}
 		}
 		OkVoid
 	case Commit as cm:
 		let r = try runGit(repoDir, []string{"commit", "-q", "--allow-empty", "-m", cm.Message}, pathEnv, epoch)
 		if r.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("commit", cm.Message, r.Status, r.Stderr)}
+			return Failed{ClassifyGitFailure("commit", cm.Message, r.Status, r.Stderr)}
 		}
 		let hr = try runGit(repoDir, []string{"rev-parse", "--verify", "HEAD"}, pathEnv, epoch)
 		if hr.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("rev-parse", "HEAD", hr.Status, hr.Stderr)}
+			return Failed{ClassifyGitFailure("rev-parse", "HEAD", hr.Status, hr.Stderr)}
 		}
-		OkOid{Oid: strings.TrimSpace(hr.Stdout)}
+		OkOid{strings.TrimSpace(hr.Stdout)}
 	case CreateBranch as cb:
 		let r = try runGit(repoDir, []string{"branch", cb.Name}, pathEnv, epoch)
 		if r.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("branch", cb.Name, r.Status, r.Stderr)}
+			return Failed{ClassifyGitFailure("branch", cb.Name, r.Status, r.Stderr)}
 		}
 		OkVoid
 	case SwitchBranch as sb:
 		let r = try runGit(repoDir, []string{"switch", "-q", sb.Name}, pathEnv, epoch)
 		if r.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("switch", sb.Name, r.Status, r.Stderr)}
+			return Failed{ClassifyGitFailure("switch", sb.Name, r.Status, r.Stderr)}
 		}
 		OkVoid
 	case CreateTag as tg:
@@ -336,24 +336,24 @@ func execOp(repoDir string, bare bool, op Op, pathEnv Map[string, string], epoch
 		}
 		let r = try runGit(repoDir, args, pathEnv, epoch)
 		if r.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("tag", tg.Name, r.Status, r.Stderr)}
+			return Failed{ClassifyGitFailure("tag", tg.Name, r.Status, r.Stderr)}
 		}
 		let tr = try runGit(repoDir, []string{"rev-parse", "--verify", "refs/tags/" + tg.Name}, pathEnv, epoch)
 		if tr.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("rev-parse", tg.Name, tr.Status, tr.Stderr)}
+			return Failed{ClassifyGitFailure("rev-parse", tg.Name, tr.Status, tr.Stderr)}
 		}
-		OkOid{Oid: strings.TrimSpace(tr.Stdout)}
+		OkOid{strings.TrimSpace(tr.Stdout)}
 	case MergeBranch as mb:
 		let r = try runGit(repoDir, []string{"merge", "-q", "--no-ff", "-m", mb.Message, mb.Branch}, pathEnv, epoch)
 		if r.Status != 0 {
 			let _ = try runGit(repoDir, []string{"merge", "--abort"}, pathEnv, epoch)
-			return Failed{Err: ClassifyGitFailure("merge", mb.Branch, r.Status, r.Stderr+"\n"+r.Stdout)}
+			return Failed{ClassifyGitFailure("merge", mb.Branch, r.Status, r.Stderr+"\n"+r.Stdout)}
 		}
 		let hr = try runGit(repoDir, []string{"rev-parse", "--verify", "HEAD"}, pathEnv, epoch)
 		if hr.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("rev-parse", "HEAD", hr.Status, hr.Stderr)}
+			return Failed{ClassifyGitFailure("rev-parse", "HEAD", hr.Status, hr.Stderr)}
 		}
-		OkOid{Oid: strings.TrimSpace(hr.Stdout)}
+		OkOid{strings.TrimSpace(hr.Stdout)}
 	case OctopusMerge as om:
 		let mut args = []string{"merge", "-q", "-m", om.Message}
 		for br in om.Branches {
@@ -362,13 +362,13 @@ func execOp(repoDir string, bare bool, op Op, pathEnv Map[string, string], epoch
 		let r = try runGit(repoDir, args, pathEnv, epoch)
 		if r.Status != 0 {
 			let _ = try runGit(repoDir, []string{"merge", "--abort"}, pathEnv, epoch)
-			return Failed{Err: ClassifyGitFailure("octopus-merge", strings.Join(om.Branches, ","), r.Status, r.Stderr+"\n"+r.Stdout)}
+			return Failed{ClassifyGitFailure("octopus-merge", strings.Join(om.Branches, ","), r.Status, r.Stderr+"\n"+r.Stdout)}
 		}
 		let hr = try runGit(repoDir, []string{"rev-parse", "--verify", "HEAD"}, pathEnv, epoch)
 		if hr.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("rev-parse", "HEAD", hr.Status, hr.Stderr)}
+			return Failed{ClassifyGitFailure("rev-parse", "HEAD", hr.Status, hr.Stderr)}
 		}
-		OkOid{Oid: strings.TrimSpace(hr.Stdout)}
+		OkOid{strings.TrimSpace(hr.Stdout)}
 	case Repack as rp:
 		let args = if rp.Aggressive {
 			[]string{"gc", "--aggressive", "--quiet"}
@@ -377,30 +377,30 @@ func execOp(repoDir string, bare bool, op Op, pathEnv Map[string, string], epoch
 		}
 		let r = try runGit(repoDir, args, pathEnv, epoch)
 		if r.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("repack", ".", r.Status, r.Stderr)}
+			return Failed{ClassifyGitFailure("repack", ".", r.Status, r.Stderr)}
 		}
 		OkVoid
 	case QueryRevParse as qr:
 		let r = try runGit(repoDir, []string{"rev-parse", "--verify", qr.Spec}, pathEnv, epoch)
 		if r.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("rev-parse", qr.Spec, r.Status, r.Stderr)}
+			return Failed{ClassifyGitFailure("rev-parse", qr.Spec, r.Status, r.Stderr)}
 		}
-		OkOid{Oid: strings.TrimSpace(r.Stdout)}
+		OkOid{strings.TrimSpace(r.Stdout)}
 	case QueryCatFile as qc:
 		let tr = try runGit(repoDir, []string{"cat-file", "-t", qc.Spec}, pathEnv, epoch)
 		if tr.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("cat-file", qc.Spec, tr.Status, tr.Stderr)}
+			return Failed{ClassifyGitFailure("cat-file", qc.Spec, tr.Status, tr.Stderr)}
 		}
 		let kind = strings.TrimSpace(tr.Stdout)
 		let dr = try runGit(repoDir, []string{"cat-file", kind, qc.Spec}, pathEnv, epoch)
 		if dr.Status != 0 {
-			return Failed{Err: ClassifyGitFailure("cat-file", qc.Spec, dr.Status, dr.Stderr)}
+			return Failed{ClassifyGitFailure("cat-file", qc.Spec, dr.Status, dr.Stderr)}
 		}
 		let data = dr.Stdout.Bytes()
 		OkObject{Kind: kind, Size: data.Len(), Data: data}
 	case QuerySnapshot:
 		let snap = try SnapshotRepo(repoDir, bare, pathEnv, epoch)
-		OkSnapshot{Snap: snap}
+		OkSnapshot{snap}
 	}
 }
 

@@ -17,7 +17,7 @@ type MemoryLockOps {
 // NewMemory creates a MemoryLockOps pre-populated with initial committed target files.
 func NewMemory(initial Map[string, string]) MemoryLockOps {
 	MemoryLockOps{
-		state: sync.NewRef(memState{
+		sync.NewRef(memState{
 			targets: initial,
 			locks:   Map[string, string]{},
 			events:  []OpEvent{},
@@ -29,7 +29,7 @@ func NewMemory(initial Map[string, string]) MemoryLockOps {
 // NewMemoryWithFault creates a MemoryLockOps that injects a failure on fault.
 func NewMemoryWithFault(initial Map[string, string], fault FaultEdge) MemoryLockOps {
 	MemoryLockOps{
-		state: sync.NewRef(memState{
+		sync.NewRef(memState{
 			targets: initial,
 			locks:   Map[string, string]{},
 			events:  []OpEvent{},
@@ -58,7 +58,7 @@ func CreateExclusive(m MemoryLockOps, lockPath string) fails LockHeld | PathInva
 	case _:
 	}
 	if st.locks.Get(lockPath) != option.None {
-		return LockHeld{Path: lockPath}
+		return LockHeld{lockPath}
 	}
 	m.state.Set(memState{
 		targets: st.targets,
@@ -77,7 +77,7 @@ func WriteLock(m MemoryLockOps, lockPath string, data string) fails NotHeld | Pa
 	case _:
 	}
 	if st.locks.Get(lockPath) == option.None {
-		return NotHeld{Path: lockPath}
+		return NotHeld{lockPath}
 	}
 	m.state.Set(memState{
 		targets: st.targets,
@@ -131,7 +131,7 @@ func RenamePublish(m MemoryLockOps, lockPath string, targetPath string) fails Pu
 func RemoveLock(m MemoryLockOps, lockPath string) fails NotHeld {
 	let st = m.state.Get()
 	if st.locks.Get(lockPath) == option.None {
-		return NotHeld{Path: lockPath}
+		return NotHeld{lockPath}
 	}
 	m.state.Set(memState{
 		targets: st.targets,

@@ -29,7 +29,7 @@ func Step(r Run, s Signal) machines.Decision[Run, jobs.State] {
 		case jobs.Running as g:
 			let next = g.Step + 1
 			if next == r.Spec.FailAt {
-				return end(r, jobs.Failed{Why: "step \(next) of \(g.Of) failed"})
+				return end(r, jobs.Failed{"step \(next) of \(g.Of) failed"})
 			}
 			if next >= g.Of {
 				return end(r, jobs.Finished)

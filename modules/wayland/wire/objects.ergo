@@ -19,7 +19,7 @@ let maxClientId = uint32(0xFEFFFFFF)
 
 // NewClientIdAlloc returns a fresh allocator.
 func NewClientIdAlloc() ClientIdAlloc {
-	ClientIdAlloc{state: sync.NewRef(clientIdState{next: uint32(1), retired: []uint32{}, free: []uint32{}})}
+	ClientIdAlloc{sync.NewRef(clientIdState{next: uint32(1), retired: []uint32{}, free: []uint32{}})}
 }
 
 // Alloc implements IdAlloc.Alloc.

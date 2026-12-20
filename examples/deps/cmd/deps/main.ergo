@@ -33,7 +33,7 @@ let commands = []flag.Command[Cmd]{
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "print each package and its version, in the order to build them",
 		Set:      flag.Set{Name: "deps resolve", Usage: "", Flags: []flag.Flag{fileFlag}, Args: []flag.ArgSpec{}},
-		Build:    func(v flag.Values) Cmd { Resolve{File: fileFlag.Get(v)} },
+		Build:    func(v flag.Values) Cmd { Resolve{fileFlag.Get(v)} },
 	},
 	flag.Command[Cmd]{
 		Name:     "why",
@@ -47,7 +47,7 @@ let commands = []flag.Command[Cmd]{
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "print each need between the chosen packages",
 		Set:      flag.Set{Name: "deps graph", Usage: "", Flags: []flag.Flag{fileFlag}, Args: []flag.ArgSpec{}},
-		Build:    func(v flag.Values) Cmd { Graph{File: fileFlag.Get(v)} },
+		Build:    func(v flag.Values) Cmd { Graph{fileFlag.Get(v)} },
 	},
 }
 
@@ -89,7 +89,7 @@ func answer(c Cmd, m manifest.Manifest) string fails resolve.NoVersion | resolve
 			}
 			strings.Join(parts, " -> ")
 		case option.None:
-			NotReached{Name: w.Name}
+			NotReached{w.Name}
 		}
 	case Graph:
 		let mut versions = Map[string, string]{}

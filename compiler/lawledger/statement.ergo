@@ -249,18 +249,18 @@ func matchLawDeclRange(src string, lawPos int, targetName string) option.Option[
 					j = j + 1
 				}
 			}
-			return option.Some[cutPair]{Value: cutPair{ok: true, before: src[nameStart:j], after: ""}}
+			return option.Some[cutPair]{cutPair{ok: true, before: src[nameStart:j], after: ""}}
 		} else if paren == 0 && (c == '\n' || c == ';') {
 			let peek = skipSpacesAndComments(src, j+1)
 			if peek < n && (src[peek] == 'f' || src[peek] == 't' || src[peek] == 'l') {
-				return option.Some[cutPair]{Value: cutPair{ok: true, before: src[nameStart:j], after: ""}}
+				return option.Some[cutPair]{cutPair{ok: true, before: src[nameStart:j], after: ""}}
 			}
 			j = j + 1
 		} else {
 			j = j + 1
 		}
 	}
-	option.Some[cutPair]{Value: cutPair{ok: true, before: src[nameStart:n], after: ""}}
+	option.Some[cutPair]{cutPair{ok: true, before: src[nameStart:n], after: ""}}
 }
 
 func stripCommentsForNormalize(src string) string {
@@ -367,7 +367,7 @@ func Statement(src string, name string, sc mut Scratch) option.Option[string] {
 			if atBoundary {
 				match matchLawDeclRange(src, i, name) {
 				case option.Some[cutPair] as rng:
-					return option.Some[string]{Value: NormalizeWhitespace(rng.Value.before, sc)}
+					return option.Some[string]{NormalizeWhitespace(rng.Value.before, sc)}
 				case option.None:
 				}
 			}

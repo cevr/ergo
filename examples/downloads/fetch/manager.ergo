@@ -72,13 +72,13 @@ law AddsRunInOrder(moves []int) {
 func order(m int, i int, s Manager) Order {
 	let k = pick(m, 4)
 	if k == 0 {
-		return Add{Url: "f\(i)"}
+		return Add{"f\(i)"}
 	}
 	if k == 1 {
-		return Add{Url: "f\(i)"}
+		return Add{"f\(i)"}
 	}
 	if k == 2 {
-		return Ended{End: Saved{Url: runningUrl(s), Bytes: i}}
+		return Ended{Saved{Url: runningUrl(s), Bytes: i}}
 	}
 	Drain
 }
@@ -109,7 +109,7 @@ type ManagerTrace {
 
 // foldManager steps a new manager over the orders of moves, until its end.
 func foldManager(moves []int) ManagerTrace {
-	let mut s Manager = Idle{Ends: []End{}}
+	let mut s Manager = Idle{[]End{}}
 	let mut t = ManagerTrace{Took: []string{}, LateTook: 0, Started: []string{}, Sent: []End{}, Drained: false, Last: s, Report: option.None}
 	for i, m in moves {
 		let o = order(m, i, s)
@@ -129,7 +129,7 @@ func foldManager(moves []int) ManagerTrace {
 		}
 		match d {
 		case machines.Done[Report] as r:
-			return ManagerTrace{..t, Last: s, Report: option.Some[Report]{Value: r.Output}}
+			return ManagerTrace{..t, Last: s, Report: option.Some[Report]{r.Output}}
 		case machines.Enter[Manager] as e:
 			s = e.Next
 			let u = runningUrl(s)
@@ -171,11 +171,11 @@ func StepManager(m Manager, o Order) machines.Decision[Manager, Report] fails Cl
 		machines.Enter[Manager]{Next: running(a.Url, []string{}, i.Ends, true)}
 	case (Running as r, Add as a):
 		if !r.Open {
-			return Closed{Url: a.Url}
+			return Closed{a.Url}
 		}
 		machines.Stay[Manager]{Next: Running{..r, Queue: r.Queue.Append(a.Url)}}
 	case (Idle as i, Drain):
-		machines.Done[Report]{Output: Report{Ends: i.Ends}}
+		machines.Done[Report]{Output: Report{i.Ends}}
 	case (Running as r, Drain):
 		machines.Stay[Manager]{Next: Running{..r, Open: false}}
 	case (Running as r, Ended as e):
@@ -183,9 +183,9 @@ func StepManager(m Manager, o Order) machines.Decision[Manager, Report] fails Cl
 		if r.Queue.Len() > 0 {
 			machines.Enter[Manager]{Next: running(r.Queue[0], r.Queue[1:], ends, r.Open)}
 		} else if r.Open {
-			machines.Enter[Manager]{Next: Idle{Ends: ends}}
+			machines.Enter[Manager]{Next: Idle{ends}}
 		} else {
-			machines.Done[Report]{Output: Report{Ends: ends}}
+			machines.Done[Report]{Output: Report{ends}}
 		}
 	case (Idle, Ended):
 		machines.Ignore
@@ -193,7 +193,7 @@ func StepManager(m Manager, o Order) machines.Decision[Manager, Report] fails Cl
 }
 
 // ended is a file's end as the manager's order.
-func ended(e End) Order { Ended{End: e} }
+func ended(e End) Order { Ended{e} }
 
 // hosting is the work of each state: Running starts its file as a child
 // of the entry, in the entry's host. The child needs the Source, and
@@ -201,7 +201,7 @@ func ended(e End) Order { Ended{End: e} }
 func hosting(m Manager) option.Option[machines.Work[Order, Source | time.Scheduler]] {
 	match m {
 	case Running as r:
-		option.Some{machines.Work{Start: func(send entry func(o Order)) needs Source | time.Scheduler {
+		option.Some{machines.Work{func(send entry func(o Order)) needs Source | time.Scheduler {
 			let _ = actor.ChildIn(send, r.File, machines.Start(Download, r.Url), 4, ended)
 		}}}
 	case Idle:
@@ -209,7 +209,7 @@ func hosting(m Manager) option.Option[machines.Work[Order, Source | time.Schedul
 	}
 }
 
-func idle(ends []End) Manager { Idle{Ends: ends} }
+func idle(ends []End) Manager { Idle{ends} }
 
 // Downloader is the manager as a machine: its input is the ends it starts
 // with (none, for a new manager).

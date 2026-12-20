@@ -65,7 +65,7 @@ func awsObserveKey(s awsPathSession, key string) string fails awsPathDriveErr {
 	case s3.NotFound:
 		return "none"
 	case aws.Failed | aws.Malformed | http.RequestFailed:
-		return awsPathDriveErr{Message: "head failed"}
+		return awsPathDriveErr{"head failed"}
 	}
 	let n = match head.ContentLength {
 	case option.Some[int] as v:
@@ -95,13 +95,13 @@ func applyAwsAct(s awsPathSession, act awsPathAct) awsPathOut fails awsPathDrive
 	case AwsActPutStd as a:
 		let _ = s.put(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", a.Key), Body: a.Body}) catch {
 		case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
-			return awsPathDriveErr{Message: "put std failed"}
+			return awsPathDriveErr{"put std failed"}
 		}
 		AwsOutPutOk
 	case AwsActPutGlacier as a:
 		let _ = s.put(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", a.Key), Body: a.Body, StorageClass: option.Some[s3.StorageClass]{s3.StorageClassGlacier}}) catch {
 		case aws.Failed | aws.Malformed | http.RequestFailed | s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts:
-			return awsPathDriveErr{Message: "put glacier failed"}
+			return awsPathDriveErr{"put glacier failed"}
 		}
 		AwsOutPutOk
 	case AwsActHead as a:
@@ -109,7 +109,7 @@ func applyAwsAct(s awsPathSession, act awsPathAct) awsPathOut fails awsPathDrive
 		case s3.NotFound:
 			return AwsOutNotFound
 		case aws.Failed | aws.Malformed | http.RequestFailed:
-			return awsPathDriveErr{Message: "head failed"}
+			return awsPathDriveErr{"head failed"}
 		}
 		let n = match out.ContentLength {
 		case option.Some[int] as v:
@@ -134,29 +134,29 @@ func applyAwsAct(s awsPathSession, act awsPathAct) awsPathOut fails awsPathDrive
 		case s3.InvalidObjectState:
 			return AwsOutInvalidState
 		case aws.Failed | aws.Malformed | http.RequestFailed | http.SinkFailed:
-			return awsPathDriveErr{Message: "get failed"}
+			return awsPathDriveErr{"get failed"}
 		}
-		AwsOutGet{Body: got.Get()}
+		AwsOutGet{got.Get()}
 	case AwsActDel as a:
 		let _ = s.del(s3.NewDeleteObjectRequest("bk", a.Key)) catch {
 		case aws.Failed | aws.Malformed | http.RequestFailed:
-			return awsPathDriveErr{Message: "delete failed"}
+			return awsPathDriveErr{"delete failed"}
 		}
 		AwsOutDelOk
 	}
 }
 
 func Read(s awsPathSession) explore.Observed[awsPathObs, awsPathOut, core.Never] fails awsPathDriveErr {
-	explore.InitialRead[awsPathObs]{State: try readAwsObs(s)}
+	explore.InitialRead[awsPathObs]{try readAwsObs(s)}
 }
 
 func Apply(s awsPathSession, act awsPathAct) explore.Observed[awsPathObs, awsPathOut, core.Never] fails awsPathDriveErr {
 	let out = try applyAwsAct(s, act)
 	let obs = try readAwsObs(s)
 	explore.StepResult[awsPathObs, awsPathOut, core.Never]{
-		Step: explore.StepObs[awsPathObs, awsPathOut, core.Never]{
+		explore.StepObs[awsPathObs, awsPathOut, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[awsPathObs]{Value: obs},
+			State:    option.Some[awsPathObs]{obs},
 			Outputs:  []awsPathOut{out},
 			Error:    option.None,
 			Terminal: false,
@@ -175,22 +175,22 @@ func awsPathProject(st awsPathState) awsPathObs {
 let awsPathSignals = []awsPathAct{
 	AwsActPutStd{Key: "k1", Body: "hello"},
 	AwsActPutGlacier{Key: "k1", Body: "cold"},
-	AwsActHead{Key: "k1"},
-	AwsActGet{Key: "k1"},
-	AwsActDel{Key: "k1"},
+	AwsActHead{"k1"},
+	AwsActGet{"k1"},
+	AwsActDel{"k1"},
 }
 
 func awsPathStep(st awsPathState, act awsPathAct) (awsPathState, awsPathOut) {
 	match act {
 	case AwsActPutStd as a:
-		let slot awsSlot = AwsStd{Body: a.Body}
+		let slot awsSlot = AwsStd{a.Body}
 		if a.Key == "k1" {
 			(awsPathState{..st, K1: slot}, AwsOutPutOk)
 		} else {
 			(awsPathState{..st, K2: slot}, AwsOutPutOk)
 		}
 	case AwsActPutGlacier as a:
-		let slot awsSlot = AwsGlacier{Body: a.Body}
+		let slot awsSlot = AwsGlacier{a.Body}
 		if a.Key == "k1" {
 			(awsPathState{..st, K1: slot}, AwsOutPutOk)
 		} else {
@@ -212,7 +212,7 @@ func awsPathStep(st awsPathState, act awsPathAct) (awsPathState, awsPathOut) {
 		case AwsAbsent:
 			(st, AwsOutNoSuchKey)
 		case AwsStd as s:
-			(st, AwsOutGet{Body: s.Body})
+			(st, AwsOutGet{s.Body})
 		case AwsGlacier:
 			(st, AwsOutInvalidState)
 		}
@@ -237,7 +237,7 @@ func awsPathModel() explore.PathModel[awsPathState, awsPathAct, awsPathObs, awsP
 				Next: next,
 				Obs:  explore.StepObs[awsPathObs, awsPathOut, core.Never]{
 					Kind:     explore.DisEmit,
-					State:    option.Some[awsPathObs]{Value: awsPathProject(next)},
+					State:    option.Some[awsPathObs]{awsPathProject(next)},
 					Outputs:  []awsPathOut{out},
 					Error:    option.None,
 					Terminal: false,
@@ -273,7 +273,7 @@ type AwsPaths {
 		let bounds = explore.PathBounds{MaxStates: 64, MaxEdges: 512, MaxPaths: 512, MaxSteps: 2048, MaxWork: 50000, MaxBytes: 4194304}
 		let res = explore.CheckPathsWithSink(
 			awsPathModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			bounds,
 			func(start awsPathState) explore.PathSession[awsPathAct, explore.Observed[awsPathObs, awsPathOut, core.Never], awsPathDriveErr] fails awsPathOpenErr {
 				try OpenSession(start)

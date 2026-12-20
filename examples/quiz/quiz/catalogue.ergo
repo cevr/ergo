@@ -45,7 +45,7 @@ func ChoiceOf(set Set, a Answer) option.Option[Choice] {
 	if a.Choice < 0 || a.Choice >= q.Choices.Len() {
 		return option.None
 	}
-	option.Some[Choice]{Value: q.Choices[a.Choice]}
+	option.Some[Choice]{q.Choices[a.Choice]}
 }
 
 // Left is the items of set that every answer keeps, in catalogue order.

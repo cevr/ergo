@@ -155,7 +155,7 @@ func NewRequest(id RequestID, kind RequestKind) RequestState {
 func OpenRequestWithStatus(id RequestID, kind RequestKind, sessionStatus SessionStatus) RequestState fails RequestRefusal {
 	match sessionStatus {
 	case SessionOffline:
-		RequestRequiresLiveSession{ID: id}
+		RequestRequiresLiveSession{id}
 	case SessionOnline:
 		NewRequest(id, kind)
 	}
@@ -166,7 +166,7 @@ func StepRequest(s RequestState, act RequestAction) RequestState fails RequestRe
 	match act {
 	case ReqDispatch:
 		if !s.SessionAlive {
-			return RequestRequiresLiveSession{ID: s.ID}
+			return RequestRequiresLiveSession{s.ID}
 		}
 		match s.Status {
 		case RequestQueued:
@@ -179,7 +179,7 @@ func StepRequest(s RequestState, act RequestAction) RequestState fails RequestRe
 		match s.Status {
 		case RequestDispatched:
 			if s.AnswersRecorded >= 1 {
-				return RequestAlreadyAnswered{ID: s.ID}
+				return RequestAlreadyAnswered{s.ID}
 			}
 			RequestState{
 				..s,
@@ -187,7 +187,7 @@ func StepRequest(s RequestState, act RequestAction) RequestState fails RequestRe
 				Status:          RequestAnswered{Answer: ans.Answer, By: ans.By},
 			}
 		case RequestAnswered, RequestDelivered:
-			RequestAlreadyAnswered{ID: s.ID}
+			RequestAlreadyAnswered{s.ID}
 		case RequestQueued, RequestExpired:
 			InvalidRequestTransition{ID: s.ID, Action: "answer"}
 		}
@@ -196,10 +196,10 @@ func StepRequest(s RequestState, act RequestAction) RequestState fails RequestRe
 		match s.Status {
 		case RequestAnswered as ans:
 			if !s.SessionAlive {
-				return RequestRequiresLiveSession{ID: s.ID}
+				return RequestRequiresLiveSession{s.ID}
 			}
 			if s.Deliveries >= 1 {
-				return RequestAlreadyDelivered{ID: s.ID}
+				return RequestAlreadyDelivered{s.ID}
 			}
 			RequestState{
 				..s,
@@ -207,7 +207,7 @@ func StepRequest(s RequestState, act RequestAction) RequestState fails RequestRe
 				Status:     RequestDelivered{Answer: ans.Answer, By: ans.By},
 			}
 		case RequestDelivered:
-			RequestAlreadyDelivered{ID: s.ID}
+			RequestAlreadyDelivered{s.ID}
 		case RequestQueued, RequestDispatched, RequestExpired:
 			InvalidRequestTransition{ID: s.ID, Action: "deliver"}
 		}

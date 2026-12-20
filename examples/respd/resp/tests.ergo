@@ -6,6 +6,6 @@
 import strings
 
 test Resp2WritesOnlyItsOwnTypes {
-	let text = strings.FromBytes(Encode(Array{Items: []Value{Null, Boolean{Truth: true}, Dict{Pairs: []Pair{Pair{Key: Bulk{Data: "k"}, Value: Set{Items: []Value{Integer{N: 2}}}}}}}}, Resp2))
+	let text = strings.FromBytes(Encode(Array{[]Value{Null, Boolean{true}, Dict{[]Pair{Pair{Key: Bulk{"k"}, Value: Set{[]Value{Integer{2}}}}}}}}, Resp2))
 	assert text == "*3\r\n$-1\r\n:1\r\n*2\r\n$1\r\nk\r\n*1\r\n:2\r\n"
 }

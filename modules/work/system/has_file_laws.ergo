@@ -5,7 +5,7 @@ import exec
 
 law HasChecksExistenceNotOnlyFolders(k int where 0 <= k && k <= 5) {
 	let file = "/repo/.rift\(k)"
-	let run = exec.Script{Results: Map[string, exec.Result]{
+	let run = exec.Script{Map[string, exec.Result]{
 		exec.Key(exec.New("test", []string{"-e", file})): exec.Result{Status: 0, Stdout: "", Stderr: ""},
 		exec.Key(exec.New("test", []string{"-d", file})): exec.Result{Status: 1, Stdout: "", Stderr: ""},
 	}}

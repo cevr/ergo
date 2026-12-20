@@ -12,7 +12,7 @@ import slices
 type Set[K comparable] { items Map[K, bool] }
 
 // New is the empty Set.
-func New[K comparable]() Set[K] { Set[K]{items: Map[K, bool]{}} }
+func New[K comparable]() Set[K] { Set[K]{Map[K, bool]{}} }
 
 // Of is the Set of the elements of xs, each once (Effect HashSet.fromIterable).
 func Of[K comparable](xs []K) Set[K] {
@@ -20,18 +20,18 @@ func Of[K comparable](xs []K) Set[K] {
 	for x in xs {
 		items[x] = true
 	}
-	Set[K]{items: items}
+	Set[K]{items}
 }
 
 // Add is s with k (Effect HashSet.add).
 func Add[K comparable](s Set[K], k K) Set[K] {
 	let mut items = s.items
 	items[k] = true
-	Set[K]{items: items}
+	Set[K]{items}
 }
 
 // Remove is s without k (Effect HashSet.remove).
-func Remove[K comparable](s Set[K], k K) Set[K] { Set[K]{items: s.items.Delete(k)} }
+func Remove[K comparable](s Set[K], k K) Set[K] { Set[K]{s.items.Delete(k)} }
 
 // Has reports whether s holds k (Effect HashSet.has).
 func Has[K comparable](s Set[K], k K) bool { s.items.Get(k) != option.None }
@@ -92,7 +92,7 @@ func Union[K comparable](a Set[K], b Set[K]) Set[K] {
 	for k, _ in b.items {
 		items[k] = true
 	}
-	Set[K]{items: items}
+	Set[K]{items}
 }
 
 // Intersection is the keys in both a and b (Effect HashSet.intersection).
@@ -103,7 +103,7 @@ func Intersection[K comparable](a Set[K], b Set[K]) Set[K] {
 			items[k] = true
 		}
 	}
-	Set[K]{items: items}
+	Set[K]{items}
 }
 
 // Difference is the keys in a and not in b (Effect HashSet.difference).
@@ -114,7 +114,7 @@ func Difference[K comparable](a Set[K], b Set[K]) Set[K] {
 			items[k] = true
 		}
 	}
-	Set[K]{items: items}
+	Set[K]{items}
 }
 
 // IsSubset reports whether every key of a is in b (Effect

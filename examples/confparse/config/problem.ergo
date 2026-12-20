@@ -8,19 +8,19 @@ type Problem = MissingKey | WrongType | OutOfRange | UnknownKey | UnknownTable |
 func Where(p Problem) Origin {
 	match p {
 	case MissingKey as m:
-		InFile{At: m.At}
+		InFile{m.At}
 	case WrongType as w:
 		w.From
 	case OutOfRange as o:
 		o.From
 	case UnknownKey as u:
-		InFile{At: u.At}
+		InFile{u.At}
 	case UnknownTable as u:
-		InFile{At: u.At}
+		InFile{u.At}
 	case BadChoice as b:
 		b.From
 	case Clash as c:
-		InFile{At: c.At}
+		InFile{c.At}
 	}
 }
 

@@ -18,7 +18,7 @@ type Shelf { Jobs Map[int, jobs.Job], Last int }
 type Table { shelf sync.Ref[Shelf] } implements jobs.Store
 
 // NewTable is an empty Table.
-func NewTable() Table { Table{shelf: sync.NewRef[Shelf](Shelf{Jobs: Map[int, jobs.Job]{}, Last: 0})} }
+func NewTable() Table { Table{sync.NewRef[Shelf](Shelf{Jobs: Map[int, jobs.Job]{}, Last: 0})} }
 
 // Add keeps a new queued job under the next id.
 func Add(t Table, name string, priority int, at time.Time) jobs.Job {
@@ -36,7 +36,7 @@ func Get(t Table, id int) jobs.Job fails jobs.NotFound {
 	case option.Some[jobs.Job] as j:
 		j.Value
 	case option.None:
-		jobs.NotFound{Id: id}
+		jobs.NotFound{id}
 	}
 }
 
@@ -104,8 +104,8 @@ func refused(h Held, id int) fails jobs.NotFound | jobs.Stale {
 	match h {
 	case Same:
 	case Other:
-		return jobs.Stale{Id: id}
+		return jobs.Stale{id}
 	case Gone:
-		return jobs.NotFound{Id: id}
+		return jobs.NotFound{id}
 	}
 }

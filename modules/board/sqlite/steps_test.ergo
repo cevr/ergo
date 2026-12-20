@@ -11,9 +11,9 @@ type SqliteSteps {
 func sqliteStepsOf(admins []board.Principal) SqliteSteps needs go.Foreign {
 	let (st, _) = OpenWithAdmins(":memory:", admins, 100) catch {
 	case board.StoreFailed:
-		return SqliteSteps{store: NewStore()}
+		return SqliteSteps{NewStore()}
 	}
-	SqliteSteps{store: st}
+	SqliteSteps{st}
 }
 
 func Store(s SqliteSteps) board.Store { s.store }

@@ -14,7 +14,7 @@ type List { items []Item }
 type NoSuchItem { At int, Count int }
 
 // Empty is the list with no items.
-func Empty() List { List{items: []Item{}} }
+func Empty() List { List{[]Item{}} }
 
 // Of is the list of texts, each an open item with no note, in order.
 func Of(texts []string) List {
@@ -44,7 +44,7 @@ func AddNote(l List, text string, note string) List {
 	for it in l.items {
 		items = items.Append(it)
 	}
-	List{items: items.Append(Item{Text: text, Note: note, Done: false})}
+	List{items.Append(Item{Text: text, Note: note, Done: false})}
 }
 
 // Complete is l with item at done. An item already done stays done.
@@ -88,7 +88,7 @@ func mark(l List, at int, done bool) List fails NoSuchItem {
 	for i, it in l.items {
 		items = items.Append(if i+1 == at { Item{..it, Done: done} } else { it })
 	}
-	List{items: items}
+	List{items}
 }
 
 // Drop is l without item at; the items after it move up one number.
@@ -100,7 +100,7 @@ func Drop(l List, at int) List fails NoSuchItem {
 			items = items.Append(it)
 		}
 	}
-	List{items: items}
+	List{items}
 }
 
 // DropRemovesOne: dropping an item keeps every other item, in order.

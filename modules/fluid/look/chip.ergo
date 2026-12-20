@@ -7,11 +7,11 @@ type Chip { Root Look, Dot Look, Label Look }
 // ChipLook is a chip of hue h: filled with a tint of the hue, or outlined with a dot of it.
 func ChipLook(h token.Hue, outline bool, d token.Density) Chip {
 	let t = token.TextPx(token.Caption, d)
-	let mut root = []Decl{Display{V: InlineFlex}, Items{V: Center}, Shrink{V: 0}, Height{V: Px{N: t.Line + 8}}, PadLeft{V: token.P8}, PadRight{V: token.P8}, FontPx{V: t.Size}, LinePx{V: t.Line}, Nowrap}
+	let mut root = []Decl{Display{InlineFlex}, Items{Center}, Shrink{0}, Height{Px{t.Line + 8}}, PadLeft{token.P8}, PadRight{token.P8}, FontPx{t.Size}, LinePx{t.Line}, Nowrap}
 	for x in Gap(token.P4) {
 		root = root.Append(x)
 	}
-	for x in Round(Outer{R: token.Medium}) {
+	for x in Round(Outer{token.Medium}) {
 		root = root.Append(x)
 	}
 	if outline {
@@ -19,9 +19,9 @@ func ChipLook(h token.Hue, outline bool, d token.Density) Chip {
 			root = root.Append(x)
 		}
 	} else {
-		root = root.Append(Fill{V: token.TintFill{H: h}})
+		root = root.Append(Fill{token.TintFill{h}})
 	}
-	let mut dot = []Decl{Width{V: Px{N: 7}}, Height{V: Px{N: 7}}, Shrink{V: 0}, Fill{V: token.TintDot{H: h}}}
+	let mut dot = []Decl{Width{Px{7}}, Height{Px{7}}, Shrink{0}, Fill{token.TintDot{h}}}
 	for x in Round(Circle) {
 		dot = dot.Append(x)
 	}

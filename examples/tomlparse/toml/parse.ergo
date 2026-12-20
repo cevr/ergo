@@ -60,7 +60,7 @@ func Parse(src string) Value fails text.Malformed | Duplicate | Clash {
 	if strings.HasPrefix(src, "\uFEFF") {
 		b.pos = 3
 	}
-	b.nodes = b.nodes.Append(node{parent: -1, name: "", shape: Header, form: Keys, val: Bool{B: false}, last: 0})
+	b.nodes = b.nodes.Append(node{parent: -1, name: "", shape: Header, form: Keys, val: Bool{false}, last: 0})
 	for {
 		blank(&b)
 		if b.pos >= b.src.Len() {
@@ -241,7 +241,7 @@ func joined(path string, name string) string {
 
 // add puts a node below parent and is its id.
 func add(b mut builder, parent int, name string, shape Shape, form Form) int {
-	b.nodes = b.nodes.Append(node{parent: parent, name: name, shape: shape, form: form, val: Bool{B: false}, last: 0})
+	b.nodes = b.nodes.Append(node{parent: parent, name: name, shape: shape, form: form, val: Bool{false}, last: 0})
 	b.nodes.Len() - 1
 }
 
@@ -348,19 +348,19 @@ func value(b mut builder, id int, shown string) fails text.Malformed | Duplicate
 	let c = b.src[b.pos]
 	match c {
 	case '"':
-		leaf(b, id, Str{S: try basic(b)})
+		leaf(b, id, Str{try basic(b)})
 	case '\'':
-		leaf(b, id, Str{S: try literal(b)})
+		leaf(b, id, Str{try literal(b)})
 	case '[':
 		try array(b, id, shown)
 	case '{':
 		try inline(b, id, shown)
 	case 't':
 		try word(b, "true")
-		leaf(b, id, Bool{B: true})
+		leaf(b, id, Bool{true})
 	case 'f':
 		try word(b, "false")
-		leaf(b, id, Bool{B: false})
+		leaf(b, id, Bool{false})
 	case _:
 		if c == '+' || c == '-' || c == 'i' || c == 'n' || (c >= '0' && c <= '9') {
 			leaf(b, id, try scalar(b))
@@ -514,12 +514,12 @@ func build(b mut builder, first []int, kids []int, id int) Value {
 		for k in first[id]..first[id+1] {
 			items = items.Append(build(b, first, kids, kids[k]))
 		}
-		Array{Items: items}
+		Array{items}
 	case Keys:
 		let mut members = []Member{}
 		for k in first[id]..first[id+1] {
 			members = members.Append(Member{Key: b.nodes[kids[k]].name, Val: build(b, first, kids, kids[k])})
 		}
-		Table{Members: members}
+		Table{members}
 	}
 }

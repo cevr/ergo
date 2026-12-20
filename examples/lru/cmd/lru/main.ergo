@@ -33,15 +33,15 @@ type Command = Lookup{Capacity int} | Bench{Ops int}
 // Parse is the command of args, or os.Exit with the usage.
 func Parse(args []string) Command fails os.Exit {
 	if args.Len() == 0 {
-		return Lookup{Capacity: 2}
+		return Lookup{2}
 	}
 	match (args[0], args.Len()) {
 	case ("lookup", 1):
-		Lookup{Capacity: 2}
+		Lookup{2}
 	case ("lookup", 2):
-		Lookup{Capacity: try count(args[1])}
+		Lookup{try count(args[1])}
 	case ("bench", 2):
-		Bench{Ops: try count(args[1])}
+		Bench{try count(args[1])}
 	case (_, _):
 		os.Exit{Code: 2, Message: Usage}
 	}
@@ -130,9 +130,9 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 }
 
 test ParseReadsEachCommand {
-	assert try Parse([]string{}) == Lookup{Capacity: 2}
-	assert try Parse([]string{"lookup", "5"}) == Lookup{Capacity: 5}
-	assert try Parse([]string{"bench", "10"}) == Bench{Ops: 10}
+	assert try Parse([]string{}) == Lookup{2}
+	assert try Parse([]string{"lookup", "5"}) == Lookup{5}
+	assert try Parse([]string{"bench", "10"}) == Bench{10}
 }
 
 // exitOf is the status that Parse(args) exits with, or 0.

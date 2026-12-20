@@ -28,12 +28,12 @@ func Run(r windowRunner, c exec.Command) exec.Result fails exec.NotFound | exec.
 		}
 		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
 	}
-	return exec.NotFound{Name: c.Name}
+	return exec.NotFound{c.Name}
 }
 
 func Start(r windowRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
 	let out = try r.Run(c)
-	try exec.Script{Results: Map[string, exec.Result]{exec.Key(c): out}}.Start(c, s)
+	try exec.Script{Map[string, exec.Result]{exec.Key(c): out}}.Start(c, s)
 }
 
 // IdleWindowMeasuresFromClockNotRecordTime: a clean workspace recorded
@@ -54,9 +54,9 @@ law IdleWindowMeasuresFromClockNotRecordTime(k int where 0 <= k && k <= 3) {
 		return false
 	}
 	w.clock.Advance(time.Times(1s, int(now-record)))
-	let p = work.Providers{Cloners: w.p.Cloners, Copier: w.p.Copier, Registry: w.p.Registry, Lock: w.p.Lock, Hooks: w.p.Hooks, Vcs: w.p.Vcs, Files: w.p.Files, Writes: w.p.Writes, Runner: windowRunner{changed: Map[string, string]{a.Path: work.Stamp(mod)}}, Clock: w.p.Clock}
+	let p = work.Providers{Cloners: w.p.Cloners, Copier: w.p.Copier, Registry: w.p.Registry, Lock: w.p.Lock, Hooks: w.p.Hooks, Vcs: w.p.Vcs, Files: w.p.Files, Writes: w.p.Writes, Runner: windowRunner{Map[string, string]{a.Path: work.Stamp(mod)}}, Clock: w.p.Clock}
 	let tool = work.NewTool(theBase, work.Home(theBase, ""), "/data", p, "/")
-	let out = tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{Value: "200s"}, Id: option.None, Archive: false, Dry: false}) catch {
+	let out = tool.Gc(work.GcOptions{Older: option.None, Idle: option.Some[string]{"200s"}, Id: option.None, Archive: false, Dry: false}) catch {
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 		return false
 	}

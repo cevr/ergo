@@ -130,14 +130,14 @@ func Feed(p mut Stream, input string) {
 			if int(b) < p.text.lower || int(b) > p.text.upper {
 				// Not a continuation: the character is bad, and b is read
 				// again from the start.
-				p.emit(Glyph{C: Replacement})
+				p.emit(Glyph{Replacement})
 				p.Tally.BadText += 1
 				p.text = idle
 				continue
 			}
 			p.text = utf{need: p.text.need, seen: p.text.seen + 1, cp: p.text.cp*64 + int(b&0x3f), lower: 0x80, upper: 0xbf}
 			if p.text.seen == p.text.need {
-				p.emit(Glyph{C: rune(p.text.cp)})
+				p.emit(Glyph{rune(p.text.cp)})
 				p.text = idle
 			}
 			i += 1
@@ -162,7 +162,7 @@ func Feed(p mut Stream, input string) {
 				for j < n && input[j] >= 0x20 && input[j] < 0x7f {
 					j += 1
 				}
-				p.emit(Text{Run: input[i:j]})
+				p.emit(Text{input[i:j]})
 				i = j
 				continue
 			}
@@ -238,7 +238,7 @@ func Finish(p mut Stream) {
 	if p.text.need > 0 {
 		p.text = idle
 		p.Tally.BadText += 1
-		p.emit(Glyph{C: Replacement})
+		p.emit(Glyph{Replacement})
 	}
 }
 
@@ -265,7 +265,7 @@ func lead(p mut Stream, b byte) {
 		p.text = utf{need: 3, seen: 0, cp: int(b & 0x07), lower: if b == 0xf0 { 0x90 } else { 0x80 }, upper: if b == 0xf4 { 0x8f } else { 0xbf }}
 	} else {
 		p.Tally.BadText += 1
-		p.emit(Glyph{C: Replacement})
+		p.emit(Glyph{Replacement})
 	}
 }
 
@@ -305,11 +305,11 @@ func step(p mut Stream, b byte) {
 func exit(p mut Stream, s State) {
 	match s {
 	case OscString:
-		p.emit(Osc{Data: p.osc})
+		p.emit(Osc{p.osc})
 	case DcsPassthrough:
-		p.emit(Unhook{Len: p.length})
+		p.emit(Unhook{p.length})
 	case SosPmApcString:
-		p.emit(Apc{Len: p.length})
+		p.emit(Apc{p.length})
 	case Ground, Escape, EscapeIntermediate, CsiEntry, CsiIntermediate, CsiParam, CsiIgnore, DcsEntry, DcsParam, DcsIntermediate, DcsIgnore:
 	}
 }
@@ -319,9 +319,9 @@ func exit(p mut Stream, s State) {
 func act(p mut Stream, a Act, b byte, k Counts) {
 	match a {
 	case PrintByte:
-		p.emit(Text{Run: strings.FromByte(b)})
+		p.emit(Text{strings.FromByte(b)})
 	case ExecuteByte:
-		p.emit(Control{C: b})
+		p.emit(Control{b})
 	case CollectByte:
 		if k.Inter < MaxIntermediates {
 			p.inter = p.inter + strings.FromByte(b)

@@ -92,7 +92,7 @@ func Open(specs []Spec) Pad fails NoFields | Duplicate | BadSpec {
 
 func checkSpec(b Board, s Spec) fails Duplicate | BadSpec {
 	if slices.IndexFunc(b.Fields, func(f Field) bool { f.Spec.ID == s.ID }) >= 0 {
-		return Duplicate{ID: s.ID}
+		return Duplicate{s.ID}
 	}
 	if s.Min < 0 || s.Max < 0 || (s.Max > 0 && s.Min > s.Max) {
 		return BadSpec{ID: s.ID, Min: s.Min, Max: s.Max}
@@ -161,7 +161,7 @@ func Step(p Pad, s Signal) machines.Decision[Pad, Output] fails NoSuchField | La
 		try press(b, k.Key, k.At)
 	case Focus as f:
 		if slices.IndexFunc(b.Fields, func(g Field) bool { g.Spec.ID == f.ID }) < 0 {
-			return NoSuchField{ID: f.ID}
+			return NoSuchField{f.ID}
 		}
 		if f.ID == b.Focus {
 			return machines.Ignore
@@ -173,10 +173,10 @@ func Step(p Pad, s Signal) machines.Decision[Pad, Output] fails NoSuchField | La
 	case Remove as r:
 		let at = slices.IndexFunc(b.Fields, func(f Field) bool { f.Spec.ID == r.ID })
 		if at < 0 {
-			return NoSuchField{ID: r.ID}
+			return NoSuchField{r.ID}
 		}
 		if b.Fields.Len() == 1 {
-			return LastField{ID: r.ID}
+			return LastField{r.ID}
 		}
 		let rest = slices.Delete(b.Fields, at, at+1)
 		if r.ID != b.Focus {
@@ -187,7 +187,7 @@ func Step(p Pad, s Signal) machines.Decision[Pad, Output] fails NoSuchField | La
 		let next = if at < rest.Len() { rest[at].Spec.ID } else { rest[at-1].Spec.ID }
 		machines.Enter[Pad]{Next: Board{..b, Fields: rest, Focus: next}}
 	case Close:
-		machines.Done[Output]{Output: Closed{Fields: b.Fields}}
+		machines.Done[Output]{Output: Closed{b.Fields}}
 	}
 }
 
@@ -211,7 +211,7 @@ func press(b Board, k Key, at duration) machines.Decision[Pad, Output] fails Too
 		let erased = Field{..f, Chars: slices.Delete(f.Chars, f.Chars.Len()-1, f.Chars.Len())}
 		machines.Emit[Pad, Output]{Next: Board{..b, Fields: replaced(b.Fields, erased)}, Output: Published{ID: f.Spec.ID, Text: Text(erased)}}
 	case Shift:
-		machines.Stay[Pad]{Next: Board{..b, Mode: machines.Next(b.Mode, ShiftStep(b.Mode, ShiftTap{At: at}))}}
+		machines.Stay[Pad]{Next: Board{..b, Mode: machines.Next(b.Mode, ShiftStep(b.Mode, ShiftTap{at}))}}
 	case Return:
 		if f.Chars.Len() < f.Spec.Min {
 			return TooShort{ID: f.Spec.ID, Need: f.Spec.Min, Has: f.Chars.Len()}

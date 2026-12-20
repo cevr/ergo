@@ -50,7 +50,7 @@ law ResetIsInitial(gaps []int, words []int) {
 // StopThenStartKeepsElapsed: a stopped watch started and stopped again at
 // one instant shows the same time.
 law StopThenStartKeepsElapsed(e int) {
-	let w = Stopped{Elapsed: time.Times(1ms, pick(e, 86400000))}
+	let w = Stopped{time.Times(1ms, pick(e, 86400000))}
 	let running = machines.Next(w, Step(w, Pressed{Button: Start, At: reading(0s)}))
 	machines.Next(running, Step(running, Pressed{Button: Stop, At: reading(0s)})) == w
 }
@@ -62,7 +62,7 @@ law StopThenStartKeepsElapsed(e int) {
 type Signal = Clicked{Button Button} | Pressed{Button Button, At time.Time} | Ticked{At time.Time}
 
 // Initial is a stopped watch at zero.
-func Initial() Watch { Stopped{Elapsed: 0s} }
+func Initial() Watch { Stopped{0s} }
 
 // ShownIsClockElapsed: after every press and every tick, late or bunched,
 // the watch shows the clock's elapsed time while it ran (up to its last
@@ -145,7 +145,7 @@ func signalOf(n int, at time.Time) Signal {
 	case 2:
 		Pressed{Button: Reset, At: at}
 	case _:
-		Ticked{At: at}
+		Ticked{at}
 	}
 }
 
@@ -230,7 +230,7 @@ law ClickThenWorkIsThePress(gaps []int, words []int, button int, after int where
 	}
 	let clock = time.NewManual(0)
 	clock.Advance(time.Times(1ms, after))
-	let clicked = machines.Next(w, Step(w, Clicked{Button: b}))
+	let clicked = machines.Next(w, Step(w, Clicked{b}))
 	let pressed = machines.Next(w, Step(w, Pressed{Button: b, At: clock.Now()}))
 	match pressing(clicked) {
 	case option.Some[Button] as p:
@@ -247,7 +247,7 @@ law ClickThenWorkIsThePress(gaps []int, words []int, button int, after int where
 func click(w Watch, b Button) machines.Decision[Watch, core.Never] {
 	match (w, b) {
 	case (Stopped as st, Start):
-		machines.Enter[Watch]{Next: Starting{Elapsed: st.Elapsed}}
+		machines.Enter[Watch]{Next: Starting{st.Elapsed}}
 	case (Running as r, Stop):
 		machines.Enter[Watch]{Next: Stopping{Before: r.Before, Since: r.Since, Elapsed: r.Elapsed}}
 	case (_, Reset):
@@ -266,9 +266,9 @@ func press(w Watch, b Button, at time.Time) machines.Decision[Watch, core.Never]
 	case (Starting as st, Start):
 		machines.Enter[Watch]{Next: Running{Before: st.Elapsed, Since: at, Elapsed: st.Elapsed}}
 	case (Running as r, Stop):
-		machines.Enter[Watch]{Next: Stopped{Elapsed: r.Before + at.Sub(r.Since)}}
+		machines.Enter[Watch]{Next: Stopped{r.Before + at.Sub(r.Since)}}
 	case (Stopping as r, Stop):
-		machines.Enter[Watch]{Next: Stopped{Elapsed: r.Before + at.Sub(r.Since)}}
+		machines.Enter[Watch]{Next: Stopped{r.Before + at.Sub(r.Since)}}
 	case (_, Reset):
 		machines.Enter[Watch]{Next: Initial()}
 	case (Running, Start), (Stopped, Stop), (Starting, Stop), (Stopping, Start):
@@ -302,7 +302,7 @@ func pressing(w Watch) option.Option[Button] {
 
 // pressNow is the work that sends the press of b at the clock's reading.
 func pressNow(b Button) machines.Work[Signal, time.Clock] {
-	machines.Work[Signal, time.Clock]{Start: func(send entry func(s Signal)) needs time.Clock {
+	machines.Work[Signal, time.Clock]{func(send entry func(s Signal)) needs time.Clock {
 		send(pressAt(b))
 	}}
 }
@@ -323,7 +323,7 @@ func tick(w Watch) option.Option[machines.Every[Signal]] {
 }
 
 // tickedAt is the tick at the reading at.
-func tickedAt(at time.Time) Signal { Ticked{At: at} }
+func tickedAt(at time.Time) Signal { Ticked{at} }
 
 // Stopwatch is the watch as a machine.
 type Stopwatch machine[Watch, Signal] { initial: Initial(), step: Step, after: tick, work: read }

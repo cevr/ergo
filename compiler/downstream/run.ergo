@@ -90,9 +90,9 @@ func BuildLegs(dir string, bin string) []Leg fails PinError needs fs.Files {
 	case fs.NotFound:
 		[]string{}
 	case fs.Denied as e:
-		return PinError{Message: e.Path + ": permission denied"}
+		return PinError{e.Path + ": permission denied"}
 	case fs.Failed as e:
-		return PinError{Message: e.Path + ": " + e.Reason}
+		return PinError{e.Path + ": " + e.Reason}
 	}
 	for name in names {
 		if !dsIsDir(filepath.Join([]string{dir, "cmd", name})) {
@@ -661,7 +661,7 @@ func dsLegScript(ergoBin string, binDir string, testOut string, casesStatus int,
 	results[exec.Key(exec.New(ergoBin, []string{"build", "./cmd/fx", "-o", filepath.Join([]string{binDir, "fx"})}))] = exec.Result{Status: 0, Stdout: "", Stderr: ""}
 	results[exec.Key(exec.New(ergoBin, []string{"test", "./cmd/fx", "--cases", "cmd/fx/cases"}))] = exec.Result{Status: casesStatus, Stdout: "", Stderr: casesErr}
 	results[exec.Key(exec.New(ergoBin, []string{"build", "./cmd/plain", "-o", filepath.Join([]string{binDir, "plain"})}))] = exec.Result{Status: 0, Stdout: "", Stderr: ""}
-	exec.Script{Results: results}
+	exec.Script{results}
 }
 
 // dsFixture is one downstream world in mem: a root at /ws pinning fx at
@@ -740,7 +740,7 @@ law DownstreamRunnerHoldsCacheAndLegsLaw(seed uint64) {
 	if !dsPut(zero, "/ws/downstream/pins", "# none\n") || !dsPut(zero, "/ws/downstream/moved", "# none yet\n") {
 		return false
 	}
-	let (zeroCode, zeroOut) = dsRun(checkArgs, env, zero, exec.Script{Results: Map[string, exec.Result]{}})
+	let (zeroCode, zeroOut) = dsRun(checkArgs, env, zero, exec.Script{Map[string, exec.Result]{}})
 	if zeroCode != 0 || zeroOut != "downstream: 0 pins\n" {
 		return false
 	}
@@ -749,13 +749,13 @@ law DownstreamRunnerHoldsCacheAndLegsLaw(seed uint64) {
 	if !dsPut(moved, "/ws/downstream/pins", "# none\n") || !dsPut(moved, "/ws/downstream/moved", "modules/work "+movedCommit+" cevr/work\n") {
 		return false
 	}
-	let (movedCode, movedOut) = dsRun(checkArgs, env, moved, exec.Script{Results: Map[string, exec.Result]{}})
+	let (movedCode, movedOut) = dsRun(checkArgs, env, moved, exec.Script{Map[string, exec.Result]{}})
 	let movedWant = "FAIL downstream: 0 pins, but downstream/moved holds 1 moved paths: pin the repositories they moved to\n"
 	if movedCode != 1 || movedOut != movedWant {
 		return false
 	}
 	let fetchArgs = []string{"-root", "/ws", "-cache", "/cache", "fetch"}
-	let (fetchCode, fetchOut) = dsRun(fetchArgs, env, happy, exec.Script{Results: Map[string, exec.Result]{}})
+	let (fetchCode, fetchOut) = dsRun(fetchArgs, env, happy, exec.Script{Map[string, exec.Result]{}})
 	if fetchCode != 0 || fetchOut != "cached fx "+commit+"\n" {
 		return false
 	}

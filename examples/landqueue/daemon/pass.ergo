@@ -43,7 +43,7 @@ func Pass(c Config, heads []intake.Head, read own func(path string) string) Repo
 			facts = facts.Concat(try decide(c, queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo, Record: recordOf(k.Head)}, []string{}))
 		case intake.AlreadyIn as a:
 			lines = lines.Append("INTAKE \(a.Head.Branch) \(a.Head.Commit) ALREADY IN")
-			facts = facts.Concat(try decide(c, queue.WriteIntake, queue.IntakeHead{Head: a.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberYes{Commit: a.Head.Commit}, Record: recordOf(a.Head)}, []string{}))
+			facts = facts.Concat(try decide(c, queue.WriteIntake, queue.IntakeHead{Head: a.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberYes{a.Head.Commit}, Record: recordOf(a.Head)}, []string{}))
 		case intake.Later as l:
 			lines = lines.Append("INTAKE \(l.Head.Branch) \(l.Head.Commit) LATER: \(l.Why)")
 		}
@@ -116,15 +116,15 @@ func batchOf(c Config, heads []intake.Head, read own func(path string) string) (
 	case queue.GitFailed as f:
 		return ([]string{"BATCH q\(n) not started: the hub's main: " + f.Reason}, []queue.Fact{})
 	}
-	let started = stamped(queue.BatchStartedLine{Batch: n}, "")
+	let started = queue.Stamped(queue.BatchStartedLine{n}, "")
 	let mut lines = []string{started}
-	let mut facts = try decide(c, queue.WriteDequeue, queue.StartBatch{Heads: commits}, []string{started})
+	let mut facts = try decide(c, queue.WriteDequeue, queue.StartBatch{commits}, []string{started})
 	let p = batch.Plan{..c.Batch, Name: "q\(n)", Base: base, Heads: taken}
 	let report = batch.Verify(p, read) catch {
 	case batch.NotRun as r:
 		let why = "BATCH q\(n) not run: " + r.Reason
 		lines = lines.Append(why)
-		facts = facts.Concat(try decide(c, queue.WriteDequeue, queue.AbortBatch{Heads: commits}, []string{}))
+		facts = facts.Concat(try decide(c, queue.WriteDequeue, queue.AbortBatch{commits}, []string{}))
 		return (lines, facts)
 	}
 	lines = lines.Concat(report.Lines)
@@ -144,12 +144,12 @@ func batchOf(c Config, heads []intake.Head, read own func(path string) string) (
 	for l in report.Left {
 		left = left.Append(l.Head.Commit)
 	}
-	facts = facts.Concat(try decide(c, queue.WriteResults, queue.EndBatch{Verdicts: verdicts}, unitLines(report.Lines)))
+	facts = facts.Concat(try decide(c, queue.WriteResults, queue.EndBatch{verdicts}, unitLines(report.Lines)))
 	for h in held {
-		facts = facts.Concat(try decide(c, queue.WriteResults, queue.PlaceHold{Head: h}, []string{}))
+		facts = facts.Concat(try decide(c, queue.WriteResults, queue.PlaceHold{h}, []string{}))
 	}
 	if left.Len() > 0 {
-		facts = facts.Concat(try decide(c, queue.WriteDequeue, queue.AbortBatch{Heads: left}, []string{}))
+		facts = facts.Concat(try decide(c, queue.WriteDequeue, queue.AbortBatch{left}, []string{}))
 	}
 	(lines, facts)
 }
@@ -170,13 +170,13 @@ func unitLines(lines []string) []string {
 func decide(c Config, w queue.StoreWrite, cmd queue.Command, results []string) []queue.Fact fails queue.StoreFailed needs queue.Lock | queue.Store {
 	let got = queue.Lock.Acquire(queue.StoreKey, c.Wait) catch {
 	case queue.GitFailed as f:
-		return queue.StoreFailed{Reason: "the store's lock: " + f.Reason}
+		return queue.StoreFailed{"the store's lock: " + f.Reason}
 	}
 	let token = match got {
 	case option.Some[queue.LockToken] as t:
 		t.Value
 	case option.None:
-		return queue.StoreFailed{Reason: "the store's lock is held"}
+		return queue.StoreFailed{"the store's lock is held"}
 	}
 	let facts = written(token, w, cmd, results) catch {
 	case queue.StoreFailed as f:
@@ -192,25 +192,19 @@ func written(token queue.LockToken, w queue.StoreWrite, cmd queue.Command, resul
 	let facts = queue.Decide(now, cmd)
 	queue.Store.Write(token, w, queue.ApplyAll(now, facts)) catch {
 	case queue.Unlocked:
-		return queue.StoreFailed{Reason: "the store refused the write: unlocked"}
+		return queue.StoreFailed{"the store refused the write: unlocked"}
 	case queue.StoreFailed as f:
 		return f
 	}
 	for l in results {
 		queue.Store.AppendResult(token, l) catch {
 		case queue.Unlocked:
-			return queue.StoreFailed{Reason: "the store refused " + l + ": unlocked"}
+			return queue.StoreFailed{"the store refused " + l + ": unlocked"}
 		case queue.StoreFailed as f:
 			return f
 		}
 	}
 	facts
-}
-
-// stamped is a results.txt line of event at the clock's minute.
-func stamped(event queue.ResultEvent, detail string) string needs time.Clock {
-	let t = time.Calendar(time.Clock.Now())
-	queue.FormatResult(queue.ResultLine{At: queue.Clock{Hour: t.Hour, Minute: t.Minute}, Event: event, Detail: detail})
 }
 
 func className(k queue.IntakeClass) string {
@@ -275,7 +269,7 @@ func worldOf(trialHeld bool, red bool, checkFails bool) Option[passWorld] {
 	script[memory.RunKey(dir, []string{"sh", "done-u0"})] = queue.RunResult{Status: 0, TimedOut: false, LogPath: ""}
 	script[memory.RunKey(dir, []string{"sh", "done-u1"})] = queue.RunResult{Status: if red { 1 } else { 0 }, TimedOut: false, LogPath: ""}
 	let check = memory.NewCheck(g, Map[string, []string]{}, if checkFails { []string{"go vet ./..."} } else { []string{} })
-	option.Some[passWorld]{Value: passWorld{git: g, lanes: lanes, lock: lock, store: memory.NewStore(lock), runner: memory.NewRunner(script), remote: memory.NewRemote(g, "/hub", ""), check: check, trial: trial.Dir}}
+	option.Some[passWorld]{passWorld{git: g, lanes: lanes, lock: lock, store: memory.NewStore(lock), runner: memory.NewRunner(script), remote: memory.NewRemote(g, "/hub", ""), check: check, trial: trial.Dir}}
 }
 
 // configOf is a pass's settings in w: u0 on the hold list when held, the
@@ -296,7 +290,7 @@ func configOf(w passWorld, held bool, hub string) Config {
 // failure.
 func passIn(w passWorld, c Config, heads []intake.Head) (Report, queue.Snapshot, bool) {
 	let read = func(path string) string { "" }
-	with context { queue.Git: w.git, queue.Ancestry: fixedBase{base: "b"}, queue.Lanes: w.lanes, queue.BoundedRunner: w.runner, queue.Lock: w.lock, queue.Store: w.store, queue.Remote: w.remote, queue.MergeCheck: w.check, time.Clock: time.NewManual(0) } {
+	with context { queue.Git: w.git, queue.Ancestry: fixedBase{"b"}, queue.Lanes: w.lanes, queue.BoundedRunner: w.runner, queue.Lock: w.lock, queue.Store: w.store, queue.Remote: w.remote, queue.MergeCheck: w.check, time.Clock: time.NewManual(0) } {
 		let r = Pass(c, heads, read) catch {
 		case queue.StoreFailed:
 			return (Report{Lines: []string{}, Facts: []queue.Fact{}, Snapshot: queue.Fresh()}, queue.Fresh(), false)
@@ -336,7 +330,7 @@ law RestartPassBatchesStoredInTrialHeads(red bool) {
 	let (_, second, ok2) = passIn(w, configOf(w, false, "/hub"), []intake.Head{})
 	let mut ok = ok1 && ok2
 	for h in passHeads() {
-		ok = ok && queue.HeadOf(first, h.Commit) == queue.InTrial && first.Records.Get(h.Commit) == option.Some[queue.HeadRecord]{Value: recordOf(h)}
+		ok = ok && queue.HeadOf(first, h.Commit) == queue.InTrial && first.Records.Get(h.Commit) == option.Some[queue.HeadRecord]{recordOf(h)}
 	}
 	ok && queue.HeadOf(second, "h0") == queue.Landed && queue.HeadOf(second, "h1") == (if red { queue.Refused } else { queue.Landed })
 }

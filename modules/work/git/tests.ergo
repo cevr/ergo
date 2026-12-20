@@ -33,7 +33,7 @@ test CommandsRunInTheFolder {
 		let folder = try os.Process.Getwd()
 		let r = try exec.Runner.Run(exec.New("sh", []string{"-c", "printf '%s|%s|%s' \"$PWD\" \"$HOME\" \"$TMPDIR\""}))
 		assert r.Stdout == "\(folder)|\(folder)|\(folder)"
-		assert os.Process.Getenv("HOME") == option.Some[string]{Value: folder}
+		assert os.Process.Getenv("HOME") == option.Some[string]{folder}
 	}
 }
 

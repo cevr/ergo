@@ -161,7 +161,7 @@ func shapeOf(line string, n int, layer int) Placed fails BadSvg {
 				return BadSvg{Line: n, Want: "points X,Y"}
 			}
 		}
-		Placed{Id: try whole(values[0], n), Layer: layer, Shape: Stroke{Points: pts}}
+		Placed{Id: try whole(values[0], n), Layer: layer, Shape: Stroke{pts}}
 	case "<rect":
 		try want(names, []string{"data-id", "x", "y", "width", "height"}, n)
 		let at = Point{X: try coord(values[1], n), Y: try coord(values[2], n)}

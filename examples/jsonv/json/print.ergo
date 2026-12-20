@@ -10,7 +10,7 @@ func put(w mut writer, s string) { w.parts = w.parts.Append(s) }
 
 // Compact is v with no white space.
 func Compact(v json.Value) string {
-	let mut w = writer{parts: []string{}}
+	let mut w = writer{[]string{}}
 	compact(&w, v)
 	strings.Join(w.parts, "")
 }
@@ -67,25 +67,25 @@ func Lawful(t Tree) json.Value fails json.Malformed {
 	case TreeNull:
 		json.Null
 	case TreeBool as b:
-		json.Boolean{Value: b.V}
+		json.Boolean{b.V}
 	case TreeInt as n:
 		json.IntNumber(n.V)
 	case TreeDigits as d:
 		try json.ParseNum(spelled(d))
 	case TreeText as s:
-		json.Str{Value: strings.ToValidUTF8(s.V, "\ufffd")}
+		json.Str{strings.ToValidUTF8(s.V, "\ufffd")}
 	case TreeArray as a:
 		let mut items = []json.Value{}
 		for item in a.Items {
 			items = items.Append(try Lawful(item))
 		}
-		json.Array{Items: items}
+		json.Array{items}
 	case TreeObject as o:
 		let mut members = []json.Member{}
 		for m in o.Members {
 			members = members.Append(json.Member{Key: strings.ToValidUTF8(m.Key, "\ufffd"), Value: try Lawful(m.V)})
 		}
-		json.Object{Members: members}
+		json.Object{members}
 	}
 }
 
@@ -100,7 +100,7 @@ law CompactIgnoresLayout(t Tree) {
 // one more indent, and an empty array or object as [] or {}, with
 // indent "  ". The text has no final line feed.
 func Indent(v json.Value, indent string) string {
-	let mut w = writer{parts: []string{}}
+	let mut w = writer{[]string{}}
 	pretty(&w, v, indent, "\n")
 	strings.Join(w.parts, "")
 }
@@ -184,12 +184,12 @@ func pretty(w mut writer, v json.Value, indent string, newline string) {
 // and a scalar print on one line, the same compact and indented, and an
 // indented non-empty object parses back to it.
 law PrettyEmptyContainersAndScalarsEqualCompact(s string, b bool) {
-	let emptyArray = json.Array{Items: []json.Value{}}
-	let emptyObject = json.Object{Members: []json.Member{}}
+	let emptyArray = json.Array{[]json.Value{}}
+	let emptyObject = json.Object{[]json.Member{}}
 	let values = []json.Value{
 		json.Null,
-		json.Boolean{Value: b},
-		json.Str{Value: s},
+		json.Boolean{b},
+		json.Str{s},
 		emptyArray,
 		emptyObject,
 	}
@@ -198,7 +198,7 @@ law PrettyEmptyContainersAndScalarsEqualCompact(s string, b bool) {
 		let text = Indent(v, "  ")
 		ok = ok && text == Compact(v) && !strings.Contains(text, "\n")
 	}
-	let obj = json.Object{Members: []json.Member{json.Member{Key: "k", Value: json.Null}}}
+	let obj = json.Object{[]json.Member{json.Member{Key: "k", Value: json.Null}}}
 	ok && (try Parse(Indent(obj, "  ")) == obj)
 }
 
@@ -276,7 +276,7 @@ func Spelling(n json.Num) string { n.Wire() }
 
 // Quoted is s as a JSON string literal.
 func Quoted(s string) string {
-	let mut w = writer{parts: []string{}}
+	let mut w = writer{[]string{}}
 	quote(&w, s)
 	strings.Join(w.parts, "")
 }

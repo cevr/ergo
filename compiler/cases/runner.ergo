@@ -114,7 +114,7 @@ func FormatSize(n uint64) string {
 
 func parseDecUint64(s string) uint64 fails ParseLimitFailure {
 	if s.Len() == 0 {
-		return ParseLimitFailure{Message: "not a size: use bytes, KiB, MiB or GiB, or 0 for no limit"}
+		return ParseLimitFailure{"not a size: use bytes, KiB, MiB or GiB, or 0 for no limit"}
 	}
 	let mut acc = uint64(0)
 	let maxDiv10 = ((uint64(0xffffffff) << uint64(32)) | uint64(0xffffffff)) / uint64(10)
@@ -122,11 +122,11 @@ func parseDecUint64(s string) uint64 fails ParseLimitFailure {
 	for i in 0..s.Len() {
 		let b = s[i]
 		if b < byte(48) || b > byte(57) {
-			return ParseLimitFailure{Message: "not a size: use bytes, KiB, MiB or GiB, or 0 for no limit"}
+			return ParseLimitFailure{"not a size: use bytes, KiB, MiB or GiB, or 0 for no limit"}
 		}
 		let d = uint64(b - byte(48))
 		if acc > maxDiv10 || (acc == maxDiv10 && d > maxMod10) {
-			return ParseLimitFailure{Message: "size out of range"}
+			return ParseLimitFailure{"size out of range"}
 		}
 		acc = acc*uint64(10) + d
 	}
@@ -153,7 +153,7 @@ func ParseSize(raw string) uint64 fails ParseLimitFailure {
 	let n = try parseDecUint64(strings.TrimSpace(s))
 	let maxU64 = (uint64(0xffffffff) << uint64(32)) | uint64(0xffffffff)
 	if n > (maxU64 >> shift) {
-		return ParseLimitFailure{Message: "size out of range"}
+		return ParseLimitFailure{"size out of range"}
 	}
 	n << shift
 }
@@ -173,7 +173,7 @@ func LimitFromEnv(env []string, def uint64) uint64 fails ParseLimitFailure {
 	}
 	ParseSize(value) catch {
 	case ParseLimitFailure as e:
-		return ParseLimitFailure{Message: "\(MemoryVariable)=\"\(value)\": \(e.Message)"}
+		return ParseLimitFailure{"\(MemoryVariable)=\"\(value)\": \(e.Message)"}
 	}
 }
 
@@ -370,7 +370,7 @@ func LoadCaseDir(dir string, cwd string, name string, record bool) (Case, []stri
 	}
 	let has = func(file string) bool {
 		match present.Get(file) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			false

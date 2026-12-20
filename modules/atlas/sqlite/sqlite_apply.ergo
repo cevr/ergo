@@ -12,35 +12,35 @@ import sql
 func upsertThreadSQL(t thread.Thread, seq int) fails memory.StoreFailed needs sql.Tx {
 	let parentVal = match t.ParentThreadID {
 	case option.Some[handle.ThreadID] as p:
-		sql.Text{S: string(p.Value)}
+		sql.Text{string(p.Value)}
 	case option.None:
 		sql.Null
 	}
 	let _ = try execTx(
 		"INSERT OR REPLACE INTO threads (thread_id, seq_order, parent_thread_id, archived, mode, driver, in_turn, thread_json) VALUES (?, COALESCE((SELECT seq_order FROM threads WHERE thread_id = ?), ?), ?, ?, ?, ?, ?, ?)",
 		[]sql.Value{
-			sql.Text{S: string(t.ID)},
-			sql.Text{S: string(t.ID)},
-			sql.Int{N: int64(seq)},
+			sql.Text{string(t.ID)},
+			sql.Text{string(t.ID)},
+			sql.Int{int64(seq)},
 			parentVal,
 			boolIntVal(t.Archived),
-			sql.Text{S: adapter.ExecutionPathName(t.Mode)},
-			sql.Text{S: adapter.DriverName(t.Driver)},
+			sql.Text{adapter.ExecutionPathName(t.Mode)},
+			sql.Text{adapter.DriverName(t.Driver)},
 			boolIntVal(thread.IsThreadInTurn(t)),
-			sql.Text{S: encodeWire(t)},
+			sql.Text{encodeWire(t)},
 		},
 	)
-	let _ = try execTx("DELETE FROM prompt_queue WHERE thread_id = ?", []sql.Value{sql.Text{S: string(t.ID)}})
+	let _ = try execTx("DELETE FROM prompt_queue WHERE thread_id = ?", []sql.Value{sql.Text{string(t.ID)}})
 	for pos, p in t.PromptQueue {
 		let _ = try execTx(
 			"INSERT INTO prompt_queue (thread_id, pos, prompt_id, body, requested_mode, prompt_json) VALUES (?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: string(t.ID)},
-				sql.Int{N: int64(pos)},
-				sql.Text{S: p.ID},
-				sql.Text{S: p.Body},
-				sql.Text{S: adapter.PermissionModeName(p.RequestedMode)},
-				sql.Text{S: encodeWire(p)},
+				sql.Text{string(t.ID)},
+				sql.Int{int64(pos)},
+				sql.Text{p.ID},
+				sql.Text{p.Body},
+				sql.Text{adapter.PermissionModeName(p.RequestedMode)},
+				sql.Text{encodeWire(p)},
 			},
 		)
 	}
@@ -50,14 +50,14 @@ func upsertEdgeSQL(e memory.BranchEdge, seq int) fails memory.StoreFailed needs 
 	let _ = try execTx(
 		"INSERT OR REPLACE INTO thread_edges (parent_thread_id, child_thread_id, kind, label, created_at_ms, seq_order) VALUES (?, ?, ?, ?, ?, COALESCE((SELECT seq_order FROM thread_edges WHERE parent_thread_id = ? AND child_thread_id = ?), ?))",
 		[]sql.Value{
-			sql.Text{S: string(e.ParentThreadID)},
-			sql.Text{S: string(e.ChildThreadID)},
-			sql.Text{S: memory.BranchKindName(e.Kind)},
-			sql.Text{S: e.Label},
-			sql.Int{N: e.CreatedAtMs},
-			sql.Text{S: string(e.ParentThreadID)},
-			sql.Text{S: string(e.ChildThreadID)},
-			sql.Int{N: int64(seq)},
+			sql.Text{string(e.ParentThreadID)},
+			sql.Text{string(e.ChildThreadID)},
+			sql.Text{memory.BranchKindName(e.Kind)},
+			sql.Text{e.Label},
+			sql.Int{e.CreatedAtMs},
+			sql.Text{string(e.ParentThreadID)},
+			sql.Text{string(e.ChildThreadID)},
+			sql.Int{int64(seq)},
 		},
 	)
 }
@@ -66,33 +66,33 @@ func upsertSubagentTreeSQL(snap memory.SubagentTreeSnapshot, seq int) fails memo
 	let _ = try execTx(
 		"INSERT OR REPLACE INTO subagent_trees (root_id, seq_order, budget_used, out_of_subtree_violation, bounds_json, order_json) VALUES (?, COALESCE((SELECT seq_order FROM subagent_trees WHERE root_id = ?), ?), ?, ?, ?, ?)",
 		[]sql.Value{
-			sql.Text{S: string(snap.RootID)},
-			sql.Text{S: string(snap.RootID)},
-			sql.Int{N: int64(seq)},
-			sql.Int{N: int64(snap.BudgetUsed)},
+			sql.Text{string(snap.RootID)},
+			sql.Text{string(snap.RootID)},
+			sql.Int{int64(seq)},
+			sql.Int{int64(snap.BudgetUsed)},
 			boolIntVal(snap.OutOfSubtreeViolation),
-			sql.Text{S: encodeWire(snap.Bounds)},
-			sql.Text{S: encodeWire(snap.Order)},
+			sql.Text{encodeWire(snap.Bounds)},
+			sql.Text{encodeWire(snap.Order)},
 		},
 	)
-	let _ = try execTx("DELETE FROM subagent_nodes WHERE root_id = ?", []sql.Value{sql.Text{S: string(snap.RootID)}})
+	let _ = try execTx("DELETE FROM subagent_nodes WHERE root_id = ?", []sql.Value{sql.Text{string(snap.RootID)}})
 	for _, n in snap.Nodes {
 		let parentVal = match n.ParentThreadID {
 		case option.Some[handle.ThreadID] as p:
-			sql.Text{S: string(p.Value)}
+			sql.Text{string(p.Value)}
 		case option.None:
 			sql.Null
 		}
 		let _ = try execTx(
 			"INSERT INTO subagent_nodes (root_id, thread_id, parent_thread_id, depth, state, hand_back_count, node_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: string(snap.RootID)},
-				sql.Text{S: string(n.ThreadID)},
+				sql.Text{string(snap.RootID)},
+				sql.Text{string(n.ThreadID)},
 				parentVal,
-				sql.Int{N: int64(n.Depth)},
-				sql.Text{S: subagent.StateName(n.State)},
-				sql.Int{N: int64(n.HandBackCount)},
-				sql.Text{S: encodeWire(n)},
+				sql.Int{int64(n.Depth)},
+				sql.Text{subagent.StateName(n.State)},
+				sql.Int{int64(n.HandBackCount)},
+				sql.Text{encodeWire(n)},
 			},
 		)
 	}
@@ -102,19 +102,19 @@ func upsertHandleSQL(h handle.WakeHandle, wakeCount int, seq int) fails memory.S
 	let _ = try execTx(
 		"INSERT OR REPLACE INTO handles (handle_id, seq_order, kind, deliverer, disposition, session_id, server_id, location, epoch, wake_emitted, wake_letter_count, handle_json) VALUES (?, COALESCE((SELECT seq_order FROM handles WHERE handle_id = ?), ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		[]sql.Value{
-			sql.Text{S: string(h.ID)},
-			sql.Text{S: string(h.ID)},
-			sql.Int{N: int64(seq)},
-			sql.Text{S: handle.HandleKindName(h.Kind)},
-			sql.Text{S: handle.DelivererName(h.Deliverer)},
-			sql.Text{S: handle.DispositionName(h.Disposition)},
-			sql.Text{S: string(h.Session)},
-			sql.Text{S: h.Owner.ServerID},
-			sql.Text{S: h.Owner.Location},
-			sql.Int{N: int64(h.Owner.Epoch)},
+			sql.Text{string(h.ID)},
+			sql.Text{string(h.ID)},
+			sql.Int{int64(seq)},
+			sql.Text{handle.HandleKindName(h.Kind)},
+			sql.Text{handle.DelivererName(h.Deliverer)},
+			sql.Text{handle.DispositionName(h.Disposition)},
+			sql.Text{string(h.Session)},
+			sql.Text{h.Owner.ServerID},
+			sql.Text{h.Owner.Location},
+			sql.Int{int64(h.Owner.Epoch)},
 			boolIntVal(h.WakeEmitted),
-			sql.Int{N: int64(wakeCount)},
-			sql.Text{S: encodeWire(h)},
+			sql.Int{int64(wakeCount)},
+			sql.Text{encodeWire(h)},
 		},
 	)
 }
@@ -122,7 +122,7 @@ func upsertHandleSQL(h handle.WakeHandle, wakeCount int, seq int) fails memory.S
 func settleHandleSQL(id handle.HandleID, disp handle.Disposition, emitWake bool) fails memory.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		"SELECT wake_letter_count, handle_json FROM handles WHERE handle_id = ?",
-		[]sql.Value{sql.Text{S: string(id)}},
+		[]sql.Value{sql.Text{string(id)}},
 	)
 	if rows.Len() == 0 {
 		return
@@ -142,11 +142,11 @@ func settleHandleSQL(id handle.HandleID, disp handle.Disposition, emitWake bool)
 	let _ = try execTx(
 		"UPDATE handles SET disposition = ?, wake_emitted = ?, wake_letter_count = ?, handle_json = ? WHERE handle_id = ?",
 		[]sql.Value{
-			sql.Text{S: handle.DispositionName(disp)},
+			sql.Text{handle.DispositionName(disp)},
 			boolIntVal(nextHandle.WakeEmitted),
-			sql.Int{N: int64(nextCount)},
-			sql.Text{S: encodeWire(nextHandle)},
-			sql.Text{S: string(id)},
+			sql.Int{int64(nextCount)},
+			sql.Text{encodeWire(nextHandle)},
+			sql.Text{string(id)},
 		},
 	)
 }
@@ -155,12 +155,12 @@ func upsertWakeSQL(w reconcile.WakeRecord, seq int) fails memory.StoreFailed nee
 	let _ = try execTx(
 		"INSERT OR REPLACE INTO wakes (delivery_id, seq_order, handle_id, delivered, payload_summary) VALUES (?, COALESCE((SELECT seq_order FROM wakes WHERE delivery_id = ?), ?), ?, ?, ?)",
 		[]sql.Value{
-			sql.Text{S: w.DeliveryID},
-			sql.Text{S: w.DeliveryID},
-			sql.Int{N: int64(seq)},
-			sql.Text{S: string(w.HandleID)},
+			sql.Text{w.DeliveryID},
+			sql.Text{w.DeliveryID},
+			sql.Int{int64(seq)},
+			sql.Text{string(w.HandleID)},
 			boolIntVal(w.Delivered),
-			sql.Text{S: w.PayloadSummary},
+			sql.Text{w.PayloadSummary},
 		},
 	)
 }
@@ -184,23 +184,23 @@ func upsertQuestionSQL(q memory.AsyncQuestion, r turn.RequestState, seq int) fai
 	let _ = try execTx(
 		"INSERT OR REPLACE INTO questions (question_id, seq_order, thread_id, handle_id, status, question_json) VALUES (?, COALESCE((SELECT seq_order FROM questions WHERE question_id = ?), ?), ?, ?, ?, ?)",
 		[]sql.Value{
-			sql.Text{S: string(q.ID)},
-			sql.Text{S: string(q.ID)},
-			sql.Int{N: int64(seq)},
-			sql.Text{S: string(q.ThreadID)},
-			sql.Text{S: string(q.HandleID)},
-			sql.Text{S: memory.QuestionStatusName(q.Status)},
-			sql.Text{S: encodeWire(q)},
+			sql.Text{string(q.ID)},
+			sql.Text{string(q.ID)},
+			sql.Int{int64(seq)},
+			sql.Text{string(q.ThreadID)},
+			sql.Text{string(q.HandleID)},
+			sql.Text{memory.QuestionStatusName(q.Status)},
+			sql.Text{encodeWire(q)},
 		},
 	)
 	let _ = try execTx(
 		"INSERT OR REPLACE INTO requests (request_id, seq_order, status, request_json) VALUES (?, COALESCE((SELECT seq_order FROM requests WHERE request_id = ?), ?), ?, ?)",
 		[]sql.Value{
-			sql.Text{S: string(r.ID)},
-			sql.Text{S: string(r.ID)},
-			sql.Int{N: int64(seq)},
-			sql.Text{S: requestStatusName(r.Status)},
-			sql.Text{S: encodeWire(r)},
+			sql.Text{string(r.ID)},
+			sql.Text{string(r.ID)},
+			sql.Int{int64(seq)},
+			sql.Text{requestStatusName(r.Status)},
+			sql.Text{encodeWire(r)},
 		},
 	)
 }
@@ -224,7 +224,7 @@ func applyBootTurnSQL(reconciledTurns []turn.TurnState, seq int) fails memory.St
 func applyBootSQL(e memory.EvBootReconciled, seq int) fails memory.StoreFailed needs sql.Tx {
 	let mut lostSessions = Map[handle.SessionID, bool]{}
 	for _, hid in e.LostCallIDs {
-		let hRows = try queryTx("SELECT session_id FROM handles WHERE handle_id = ?", []sql.Value{sql.Text{S: string(hid)}})
+		let hRows = try queryTx("SELECT session_id FROM handles WHERE handle_id = ?", []sql.Value{sql.Text{string(hid)}})
 		if hRows.Len() > 0 {
 			let sid = handle.SessionID(try textAt(hRows[0], 0))
 			lostSessions = lostSessions.Put(sid, true)
@@ -239,11 +239,11 @@ func applyBootSQL(e memory.EvBootReconciled, seq int) fails memory.StoreFailed n
 		let _ = try execTx(
 			"INSERT OR REPLACE INTO requests (request_id, seq_order, status, request_json) VALUES (?, COALESCE((SELECT seq_order FROM requests WHERE request_id = ?), ?), ?, ?)",
 			[]sql.Value{
-				sql.Text{S: string(r.ID)},
-				sql.Text{S: string(r.ID)},
-				sql.Int{N: int64(seq)},
-				sql.Text{S: requestStatusName(r.Status)},
-				sql.Text{S: encodeWire(r)},
+				sql.Text{string(r.ID)},
+				sql.Text{string(r.ID)},
+				sql.Int{int64(seq)},
+				sql.Text{requestStatusName(r.Status)},
+				sql.Text{encodeWire(r)},
 			},
 		)
 	}
@@ -257,7 +257,7 @@ func applyBootSQL(e memory.EvBootReconciled, seq int) fails memory.StoreFailed n
 				let nextSn = memory.KernelSnapshot{..sn, LostNotice: e.LostNotice}
 				let _ = try execTx(
 					"UPDATE kernel_snapshots SET snapshot_json = ? WHERE session_id = ?",
-					[]sql.Value{sql.Text{S: encodeWire(nextSn)}, sql.Text{S: string(sid)}},
+					[]sql.Value{sql.Text{encodeWire(nextSn)}, sql.Text{string(sid)}},
 				)
 			case option.None:
 			}
@@ -276,7 +276,7 @@ func applyThreadAndHandleEventSQL(ev memory.Event, seq int) fails memory.StoreFa
 		let pJSON = encodeWire(e.Command)
 		let _ = try execTx(
 			"INSERT INTO commands (command_id, actor, at_ms, payload_json, payload_digest) VALUES (?, ?, ?, ?, ?)",
-			[]sql.Value{sql.Text{S: string(e.ID)}, sql.Text{S: e.Actor}, sql.Int{N: e.AtMs}, sql.Text{S: pJSON}, sql.Text{S: commandDigest(pJSON)}},
+			[]sql.Value{sql.Text{string(e.ID)}, sql.Text{e.Actor}, sql.Int{e.AtMs}, sql.Text{pJSON}, sql.Text{commandDigest(pJSON)}},
 		)
 	case memory.EvThreadUpserted as e:
 		try upsertThreadSQL(e.Thread, seq)
@@ -292,11 +292,11 @@ func applyThreadAndHandleEventSQL(ev memory.Event, seq int) fails memory.StoreFa
 	case memory.EvHandleOpened as e:
 		try upsertHandleSQL(e.Handle, 0, seq)
 	case memory.EvHandleHanded as e:
-		let rows = try queryTx("SELECT wake_letter_count, handle_json FROM handles WHERE handle_id = ?", []sql.Value{sql.Text{S: string(e.CallID)}})
+		let rows = try queryTx("SELECT wake_letter_count, handle_json FROM handles WHERE handle_id = ?", []sql.Value{sql.Text{string(e.CallID)}})
 		if rows.Len() > 0 {
 			let cnt = try intAt(rows[0], 0)
 			let h = try decodeWakeHandle(try textAt(rows[0], 1))
-			let handed = handle.WakeHandle{..h, Disposition: handle.DispHanded, StartedID: option.Some[handle.HandleID]{Value: e.SpawnedID}, WakeEmitted: false}
+			let handed = handle.WakeHandle{..h, Disposition: handle.DispHanded, StartedID: option.Some[handle.HandleID]{e.SpawnedID}, WakeEmitted: false}
 			try upsertHandleSQL(handed, cnt, seq)
 		}
 	case memory.EvHandleSettled as e:
@@ -308,7 +308,7 @@ func applyThreadAndHandleEventSQL(ev memory.Event, seq int) fails memory.StoreFa
 	case memory.EvSessionHandlesCancelled as e:
 		let rows = try queryTx(
 			"SELECT handle_id FROM handles WHERE session_id = ? AND disposition = 'open' ORDER BY seq_order ASC",
-			[]sql.Value{sql.Text{S: string(e.Session)}},
+			[]sql.Value{sql.Text{string(e.Session)}},
 		)
 		for _, row in rows {
 			try settleHandleSQL(handle.HandleID(try textAt(row, 0)), handle.DispCancelled, false)
@@ -323,15 +323,15 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 	case memory.EvWakeUpserted as e:
 		try upsertWakeSQL(e.Record, seq)
 	case memory.EvWakeDelivered as e:
-		let _ = try execTx("UPDATE wakes SET delivered = 1 WHERE delivery_id = ?", []sql.Value{sql.Text{S: e.DeliveryID}})
+		let _ = try execTx("UPDATE wakes SET delivered = 1 WHERE delivery_id = ?", []sql.Value{sql.Text{e.DeliveryID}})
 	case memory.EvHoldUpserted as e:
 		let h = e.Hold
 		let _ = try execTx(
 			"INSERT OR REPLACE INTO holds (hold_key, seq_order, thread_id, account_id, retry_at_ms, delivery_id, status, parent_notified, hold_json) VALUES (?, COALESCE((SELECT seq_order FROM holds WHERE hold_key = ?), ?), ?, ?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: h.HoldKey}, sql.Text{S: h.HoldKey}, sql.Int{N: int64(seq)},
-				sql.Text{S: string(h.ThreadID)}, sql.Text{S: string(h.AccountID)}, sql.Int{N: h.RetryAtMs},
-				sql.Text{S: h.DeliveryID}, sql.Text{S: memory.HoldStatusName(h.Status)}, boolIntVal(h.ParentNotified), sql.Text{S: encodeWire(h)},
+				sql.Text{h.HoldKey}, sql.Text{h.HoldKey}, sql.Int{int64(seq)},
+				sql.Text{string(h.ThreadID)}, sql.Text{string(h.AccountID)}, sql.Int{h.RetryAtMs},
+				sql.Text{h.DeliveryID}, sql.Text{memory.HoldStatusName(h.Status)}, boolIntVal(h.ParentNotified), sql.Text{encodeWire(h)},
 			},
 		)
 	case memory.EvQuestionSaved as e:
@@ -341,8 +341,8 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 		let _ = try execTx(
 			"INSERT OR REPLACE INTO pool_accounts (account_id, seq_order, provider, priority, healthy, inflight_starts, account_json) VALUES (?, COALESCE((SELECT seq_order FROM pool_accounts WHERE account_id = ?), ?), ?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: string(a.ID)}, sql.Text{S: string(a.ID)}, sql.Int{N: int64(seq)},
-				sql.Text{S: a.Provider}, sql.Int{N: int64(a.Priority)}, boolIntVal(a.Healthy), sql.Int{N: int64(a.InflightStarts)}, sql.Text{S: encodeWire(a)},
+				sql.Text{string(a.ID)}, sql.Text{string(a.ID)}, sql.Int{int64(seq)},
+				sql.Text{a.Provider}, sql.Int{int64(a.Priority)}, boolIntVal(a.Healthy), sql.Int{int64(a.InflightStarts)}, sql.Text{encodeWire(a)},
 			},
 		)
 	case memory.EvResetClaimed as e:
@@ -350,8 +350,8 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 		let _ = try execTx(
 			"INSERT OR REPLACE INTO pool_resets (claim_key, seq_order, account_id, period_key, claimed_by, claimed_at_ms, claim_json) VALUES (?, COALESCE((SELECT seq_order FROM pool_resets WHERE claim_key = ?), ?), ?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: c.ClaimKey}, sql.Text{S: c.ClaimKey}, sql.Int{N: int64(seq)},
-				sql.Text{S: string(c.AccountID)}, sql.Text{S: c.PeriodKey}, sql.Text{S: c.ClaimedBy}, sql.Int{N: c.ClaimedAtMs}, sql.Text{S: encodeWire(c)},
+				sql.Text{c.ClaimKey}, sql.Text{c.ClaimKey}, sql.Int{int64(seq)},
+				sql.Text{string(c.AccountID)}, sql.Text{c.PeriodKey}, sql.Text{c.ClaimedBy}, sql.Int{c.ClaimedAtMs}, sql.Text{encodeWire(c)},
 			},
 		)
 	case memory.EvOwnerPushSaved as e:
@@ -359,22 +359,22 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 		let _ = try execTx(
 			"INSERT OR REPLACE INTO pool_pushes (push_id, seq_order, starts_at_ms, ends_at_ms, cancelled, push_json) VALUES (?, COALESCE((SELECT seq_order FROM pool_pushes WHERE push_id = ?), ?), ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: p.PushID}, sql.Text{S: p.PushID}, sql.Int{N: int64(seq)},
-				sql.Int{N: p.StartsAtMs}, sql.Int{N: p.EndsAtMs}, boolIntVal(p.Cancelled), sql.Text{S: encodeWire(p)},
+				sql.Text{p.PushID}, sql.Text{p.PushID}, sql.Int{int64(seq)},
+				sql.Int{p.StartsAtMs}, sql.Int{p.EndsAtMs}, boolIntVal(p.Cancelled), sql.Text{encodeWire(p)},
 			},
 		)
 	case memory.EvLimitSaved as e:
 		let _ = try execTx(
 			"INSERT OR REPLACE INTO limit_states (limit_key, seq_order, limit_json) VALUES (?, COALESCE((SELECT seq_order FROM limit_states WHERE limit_key = ?), ?), ?)",
-			[]sql.Value{sql.Text{S: e.LimitKey}, sql.Text{S: e.LimitKey}, sql.Int{N: int64(seq)}, sql.Text{S: encodeWire(e.Limit)}},
+			[]sql.Value{sql.Text{e.LimitKey}, sql.Text{e.LimitKey}, sql.Int{int64(seq)}, sql.Text{encodeWire(e.Limit)}},
 		)
 	case memory.EvKernelSnapshotSaved as e:
 		let sn = e.Snapshot
 		let _ = try execTx(
 			"INSERT OR REPLACE INTO kernel_snapshots (session_id, seq_order, thread_id, root_thread_id, snapshot_seq, snapshot_bytes, updated_at_ms, snapshot_json) VALUES (?, COALESCE((SELECT seq_order FROM kernel_snapshots WHERE session_id = ?), ?), ?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: string(sn.SessionID)}, sql.Text{S: string(sn.SessionID)}, sql.Int{N: int64(seq)},
-				sql.Text{S: string(sn.ThreadID)}, sql.Text{S: string(sn.RootThreadID)}, sql.Int{N: int64(sn.SnapshotSeq)}, sql.Int{N: int64(sn.SnapshotBytes)}, sql.Int{N: sn.UpdatedAtMs}, sql.Text{S: encodeWire(sn)},
+				sql.Text{string(sn.SessionID)}, sql.Text{string(sn.SessionID)}, sql.Int{int64(seq)},
+				sql.Text{string(sn.ThreadID)}, sql.Text{string(sn.RootThreadID)}, sql.Int{int64(sn.SnapshotSeq)}, sql.Int{int64(sn.SnapshotBytes)}, sql.Int{sn.UpdatedAtMs}, sql.Text{encodeWire(sn)},
 			},
 		)
 	case memory.EvKernelCutRecorded as e:
@@ -382,17 +382,17 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 		let _ = try execTx(
 			"INSERT OR REPLACE INTO kernel_journals (cut_id, seq_order, session_id, thread_id, root_thread_id, started_at_ms, ended_at_ms, root_share_exceeded, journal_json) VALUES (?, COALESCE((SELECT seq_order FROM kernel_journals WHERE cut_id = ?), ?), ?, ?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: j.CutID}, sql.Text{S: j.CutID}, sql.Int{N: int64(seq)},
-				sql.Text{S: string(j.SessionID)}, sql.Text{S: string(j.ThreadID)}, sql.Text{S: string(j.RootThreadID)},
-				sql.Int{N: j.StartedAtMs}, sql.Int{N: j.EndedAtMs}, boolIntVal(j.RootShareExceeded), sql.Text{S: encodeWire(j)},
+				sql.Text{j.CutID}, sql.Text{j.CutID}, sql.Int{int64(seq)},
+				sql.Text{string(j.SessionID)}, sql.Text{string(j.ThreadID)}, sql.Text{string(j.RootThreadID)},
+				sql.Int{j.StartedAtMs}, sql.Int{j.EndedAtMs}, boolIntVal(j.RootShareExceeded), sql.Text{encodeWire(j)},
 			},
 		)
 		let u = e.RootUsage
 		let _ = try execTx(
 			"INSERT OR REPLACE INTO kernel_root_usage (root_thread_id, seq_order, active_cell_ms, window_start_ms, last_updated_ms, flagged) VALUES (?, COALESCE((SELECT seq_order FROM kernel_root_usage WHERE root_thread_id = ?), ?), ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: string(u.RootThreadID)}, sql.Text{S: string(u.RootThreadID)}, sql.Int{N: int64(seq)},
-				sql.Int{N: u.ActiveCellMs}, sql.Int{N: u.WindowStartMs}, sql.Int{N: u.LastUpdatedMs}, boolIntVal(u.Flagged),
+				sql.Text{string(u.RootThreadID)}, sql.Text{string(u.RootThreadID)}, sql.Int{int64(seq)},
+				sql.Int{u.ActiveCellMs}, sql.Int{u.WindowStartMs}, sql.Int{u.LastUpdatedMs}, boolIntVal(u.Flagged),
 			},
 		)
 	case memory.EvLeaseSaved as e:
@@ -400,44 +400,44 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 		let _ = try execTx(
 			"INSERT OR REPLACE INTO leases (lease_id, seq_order, owner_server, owner_location, owner_epoch, fencing_token, cutover_phase, active_owner, commit_persisted, lease_json) VALUES (?, COALESCE((SELECT seq_order FROM leases WHERE lease_id = ?), ?), ?, ?, ?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Text{S: l.LeaseID}, sql.Text{S: l.LeaseID}, sql.Int{N: int64(seq)},
-				sql.Text{S: l.Owner.ServerID}, sql.Text{S: l.Owner.Location}, sql.Int{N: int64(l.Epoch)},
-				sql.Int{N: l.FencingToken}, sql.Text{S: cutover.PhaseName(l.Phase)}, sql.Text{S: cutover.OwnerName(l.ActiveOwner)},
-				boolIntVal(l.CommitPersisted), sql.Text{S: encodeWire(l)},
+				sql.Text{l.LeaseID}, sql.Text{l.LeaseID}, sql.Int{int64(seq)},
+				sql.Text{l.Owner.ServerID}, sql.Text{l.Owner.Location}, sql.Int{int64(l.Epoch)},
+				sql.Int{l.FencingToken}, sql.Text{cutover.PhaseName(l.Phase)}, sql.Text{cutover.OwnerName(l.ActiveOwner)},
+				boolIntVal(l.CommitPersisted), sql.Text{encodeWire(l)},
 			},
 		)
 	case memory.EvBootReconciled as e:
 		try applyBootSQL(e, seq)
 	case memory.EvMeterRecorded as e:
 		let (unit, session) = memory.MeterEntrySession(e.Entry)
-		let _ = try execTx("INSERT INTO meter_lines (seq, unit, session, entry_json) VALUES (?, ?, ?, ?)", []sql.Value{sql.Int{N: int64(seq)}, sql.Text{S: unit}, sql.Text{S: session}, sql.Text{S: encodeWire(e.Entry)}})
+		let _ = try execTx("INSERT INTO meter_lines (seq, unit, session, entry_json) VALUES (?, ?, ?, ?)", []sql.Value{sql.Int{int64(seq)}, sql.Text{unit}, sql.Text{session}, sql.Text{encodeWire(e.Entry)}})
 		let idx = try queryMeterIndexTx(session)
 		let next = memory.NextMeterIndex(idx, e.Entry, e.Hashes)
-		let _ = try execTx("INSERT OR REPLACE INTO meter_sessions (session, index_json) VALUES (?, ?)", []sql.Value{sql.Text{S: session}, sql.Text{S: encodeWire(next)}})
+		let _ = try execTx("INSERT OR REPLACE INTO meter_sessions (session, index_json) VALUES (?, ?)", []sql.Value{sql.Text{session}, sql.Text{encodeWire(next)}})
 	case memory.EvHoldSet as e:
-		let _ = try execTx("INSERT OR REPLACE INTO owner_hold (id, hold_json) VALUES (1, ?)", []sql.Value{sql.Text{S: encodeWire(e.Hold)}})
+		let _ = try execTx("INSERT OR REPLACE INTO owner_hold (id, hold_json) VALUES (1, ?)", []sql.Value{sql.Text{encodeWire(e.Hold)}})
 	case memory.EvHoldReleased:
 		let _ = try execTx("DELETE FROM owner_hold WHERE id = 1", []sql.Value{})
 	case memory.EvUnitStepped as e:
-		let _ = try execTx("INSERT INTO unit_steps (run, idx, step_json) VALUES (?, ?, ?)", []sql.Value{sql.Text{S: e.Run}, sql.Int{N: int64(e.Index)}, sql.Text{S: encodeWire(e.Step)}})
+		let _ = try execTx("INSERT INTO unit_steps (run, idx, step_json) VALUES (?, ?, ?)", []sql.Value{sql.Text{e.Run}, sql.Int{int64(e.Index)}, sql.Text{encodeWire(e.Step)}})
 	case memory.EvPlanStepped as e:
-		let _ = try execTx("INSERT INTO plan_steps (plan, idx, step_json) VALUES (?, ?, ?)", []sql.Value{sql.Text{S: e.Plan}, sql.Int{N: int64(e.Index)}, sql.Text{S: encodeWire(e.Step)}})
+		let _ = try execTx("INSERT INTO plan_steps (plan, idx, step_json) VALUES (?, ?, ?)", []sql.Value{sql.Text{e.Plan}, sql.Int{int64(e.Index)}, sql.Text{encodeWire(e.Step)}})
 	case memory.EvLandLeased as e:
-		let _ = try execTx("INSERT OR REPLACE INTO land_lease (id, lease_json, token) VALUES (1, ?, ?)", []sql.Value{sql.Text{S: encodeWire(e.Lease)}, sql.Int{N: int64(e.Lease.Token)}})
+		let _ = try execTx("INSERT OR REPLACE INTO land_lease (id, lease_json, token) VALUES (1, ?, ?)", []sql.Value{sql.Text{encodeWire(e.Lease)}, sql.Int{int64(e.Lease.Token)}})
 	case memory.EvLandLeaseReleased:
 		let _ = try execTx("UPDATE land_lease SET lease_json = '' WHERE id = 1", []sql.Value{})
 	case memory.EvRunEnded as e:
-		let _ = try execTx("INSERT OR REPLACE INTO run_lives (session, life_json) VALUES (?, ?)", []sql.Value{sql.Text{S: e.Life.Session}, sql.Text{S: encodeWire(e.Life)}})
+		let _ = try execTx("INSERT OR REPLACE INTO run_lives (session, life_json) VALUES (?, ?)", []sql.Value{sql.Text{e.Life.Session}, sql.Text{encodeWire(e.Life)}})
 	case memory.EvRunPhase as e:
 		let s = try loadOneRunTx(memory.InitialState(), e.Session)
 		for _, l in memory.RunLivesOf(s) {
-			let _ = try execTx("INSERT OR REPLACE INTO run_lives (session, life_json) VALUES (?, ?)", []sql.Value{sql.Text{S: l.Session}, sql.Text{S: encodeWire(memory.RunLife{..l, Phase: e.Phase})}})
+			let _ = try execTx("INSERT OR REPLACE INTO run_lives (session, life_json) VALUES (?, ?)", []sql.Value{sql.Text{l.Session}, sql.Text{encodeWire(memory.RunLife{..l, Phase: e.Phase})}})
 		}
 	case memory.EvRefusalRecorded as e:
 		let key = memory.RefusalEntryKey(e.Entry)
 		let _ = try execTx(
 			"INSERT OR REPLACE INTO refusal_ledger (entry_key, seq_order, entry_json) VALUES (?, COALESCE((SELECT seq_order FROM refusal_ledger WHERE entry_key = ?), ?), ?)",
-			[]sql.Value{sql.Text{S: key}, sql.Text{S: key}, sql.Int{N: int64(seq)}, sql.Text{S: encodeWire(e.Entry)}},
+			[]sql.Value{sql.Text{key}, sql.Text{key}, sql.Int{int64(seq)}, sql.Text{encodeWire(e.Entry)}},
 		)
 	case _:
 	}

@@ -19,7 +19,7 @@ type Invalid { Violations []Violation }
 func Check(s Schema, v stdjson.Value) fails Invalid {
 	let found = Validate(s, v)
 	if found.Len() > 0 {
-		return Invalid{Violations: found}
+		return Invalid{found}
 	}
 }
 
@@ -27,7 +27,7 @@ func Check(s Schema, v stdjson.Value) fails Invalid {
 // members in the order of its properties, then the members it may not
 // have, then the required members it lacks.
 func Validate(s Schema, v stdjson.Value) []Violation {
-	let mut w = report{found: []Violation{}}
+	let mut w = report{[]Violation{}}
 	validate(&w, s, v, "$")
 	w.found
 }
@@ -66,11 +66,11 @@ law PathsAreRooted(a json.Tree, b json.Tree) {
 law MissingAndBounds(n int, name string) {
 	let k = n % 1000000
 	let v = stdjson.IntNumber(int64(k))
-	let at = option.Some[float64]{Value: float64(k)}
+	let at = option.Some[float64]{float64(k)}
 	let keeps = Validate(IsNumber{Integer: true, Min: at, Max: at}, v).Len() == 0
-	let below = Validate(IsNumber{Integer: true, Min: option.Some[float64]{Value: float64(k + 1)}, Max: option.None}, v)
-	let above = Validate(IsNumber{Integer: true, Min: option.None, Max: option.Some[float64]{Value: float64(k - 1)}}, v)
-	let missing = Validate(IsObject{Props: []Prop{}, Required: []string{name}, Closed: false}, stdjson.Object{Members: []stdjson.Member{}})
+	let below = Validate(IsNumber{Integer: true, Min: option.Some[float64]{float64(k + 1)}, Max: option.None}, v)
+	let above = Validate(IsNumber{Integer: true, Min: option.None, Max: option.Some[float64]{float64(k - 1)}}, v)
+	let missing = Validate(IsObject{Props: []Prop{}, Required: []string{name}, Closed: false}, stdjson.Object{[]stdjson.Member{}})
 	keeps && below.Len() == 1 && Describe(below[0]) == "$: \(k) is less than the minimum \(k + 1)" && above.Len() == 1 && Describe(above[0]) == "$: \(k) is more than the maximum \(k - 1)" && missing.Len() == 1 && PathOf(missing[0]) == "$"
 }
 

@@ -142,7 +142,7 @@ type EmptyBases {} implements BaseSource
 
 // Lookup always fails MissingBase for EmptyBases.
 func Lookup(_ EmptyBases, id oid.OID) Materialized fails MissingBase {
-	MissingBase{BaseHex: oid.Hex(id)}
+	MissingBase{oid.Hex(id)}
 }
 
 // MapBases is an in-memory BaseSource keyed by canonical lowercase OID hex.
@@ -152,12 +152,12 @@ type MapBases {
 
 // NewMapBases returns an empty MapBases provider.
 func NewMapBases() MapBases {
-	MapBases{entries: Map[string, Materialized]{}}
+	MapBases{Map[string, Materialized]{}}
 }
 
 // WithBase returns a MapBases containing id mapped to obj.
 func WithBase(m MapBases, id oid.OID, obj Materialized) MapBases {
-	MapBases{entries: m.entries.Put(oid.Hex(id), obj)}
+	MapBases{m.entries.Put(oid.Hex(id), obj)}
 }
 
 // Lookup returns the stored base for id or fails MissingBase.
@@ -167,6 +167,6 @@ func Lookup(m MapBases, id oid.OID) Materialized fails MissingBase {
 	case option.Some[Materialized] as found:
 		found.Value
 	case option.None:
-		MissingBase{BaseHex: key}
+		MissingBase{key}
 	}
 }

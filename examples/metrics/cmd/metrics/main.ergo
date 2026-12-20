@@ -44,15 +44,15 @@ func Parse(args []string) Command fails os.Exit {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "metrics: \(strconv.Quote(args[1])) is not a width\n\(Usage)"}
 		}
-		Report{Width: w}
+		Report{w}
 	case "calendar":
 		match args[1] {
 		case "day":
-			Calendar{Unit: civil.Days}
+			Calendar{civil.Days}
 		case "week":
-			Calendar{Unit: civil.Weeks{First: time.Monday}}
+			Calendar{civil.Weeks{time.Monday}}
 		case "month":
-			Calendar{Unit: civil.Months}
+			Calendar{civil.Months}
 		case _:
 			return os.Exit{Code: 2, Message: "metrics: \(strconv.Quote(args[1])) is not day, week or month\n\(Usage)"}
 		}
@@ -61,7 +61,7 @@ func Parse(args []string) Command fails os.Exit {
 		case strconv.Malformed, strconv.OutOfRange:
 			return os.Exit{Code: 2, Message: "metrics: \(strconv.Quote(args[1])) is not a threshold\n\(Usage)"}
 		}
-		Alert{Threshold: t}
+		Alert{t}
 	case _:
 		os.Exit{Code: 2, Message: Usage}
 	}
@@ -118,7 +118,7 @@ func Checks(samples []series.Sample, threshold float64) []alert.Signal {
 		if mean > threshold {
 			out = out.Append(alert.Breach{At: s.At, Value: mean})
 		} else {
-			out = out.Append(alert.Calm{At: s.At})
+			out = out.Append(alert.Calm{s.At})
 		}
 	}
 	out
@@ -178,9 +178,9 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 }
 
 test ParseReadsEachCommand {
-	assert try Parse([]string{"report", "1000"}) == Report{Width: 1000}
-	assert try Parse([]string{"alert", "2.5"}) == Alert{Threshold: 2.5}
-	assert try Parse([]string{"calendar", "month"}) == Calendar{Unit: civil.Months}
+	assert try Parse([]string{"report", "1000"}) == Report{1000}
+	assert try Parse([]string{"alert", "2.5"}) == Alert{2.5}
+	assert try Parse([]string{"calendar", "month"}) == Calendar{civil.Months}
 }
 
 // A live feed under a virtual clock: a value every 2 s, stamped from a

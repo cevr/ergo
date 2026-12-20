@@ -99,7 +99,7 @@ func scriptOf(codes []int) []Command {
 func played(script []Command) State {
 	let mut s = machines.Initial(Play)
 	for c in script {
-		let d = Step(s, Said{Line: Text(c)}) catch {
+		let d = Step(s, Said{Text(c)}) catch {
 		case Refusal:
 			machines.Reject
 		}
@@ -148,7 +148,7 @@ law GoingBackReturns(codes []int, way int) {
 // moves you made, in either state.
 law EndIsStopped(codes []int, asking bool) {
 	let g = GameOf(played(scriptOf(codes)))
-	let s = if asking { Asking{G: g} } else { Exploring{G: g} }
+	let s = if asking { Asking{g} } else { Exploring{g} }
 	let d = Step(s, Ended) catch {
 	case Refusal:
 		return false
@@ -164,7 +164,7 @@ law EndIsStopped(codes []int, asking bool) {
 // Play is the adventure as a machine: it starts at the castle's gate and
 // moves by Step until the goal, a quit, or the end of the input.
 type Play machine[State, Signal] {
-	initial: Exploring{G: New(world.Castle())},
+	initial: Exploring{New(world.Castle())},
 	step:    Step,
 }
 
@@ -174,12 +174,12 @@ func Advance(s State, sig Signal) Transition fails Refusal {
 	let g = GameOf(s)
 	match (s, sig) {
 	case (_, Ended):
-		Finished{Output: Stopped{Moves: g.Moves, At: g.At}}
+		Finished{Stopped{Moves: g.Moves, At: g.At}}
 	case (Asking, Said as said):
 		if IsYes(said.Line) {
-			return Finished{Output: Stopped{Moves: g.Moves, At: g.At}}
+			return Finished{Stopped{Moves: g.Moves, At: g.At}}
 		}
-		Entered{Next: Exploring{G: g}}
+		Entered{Exploring{g}}
 	case (Exploring, Said as said):
 		try explore(g, try Parse(said.Line))
 	}
@@ -206,23 +206,23 @@ func explore(g Game, c Command) Transition fails NoExit | Barred | NotHere | Not
 	case Go as m:
 		let next = try Moved(g, m.Way)
 		if next.At == g.World.Goal {
-			return Finished{Output: Won{Moves: next.Moves}}
+			return Finished{Won{next.Moves}}
 		}
-		Entered{Next: Exploring{G: next}}
+		Entered{Exploring{next}}
 	case Take as t:
 		if Where(g, t.Item) != g.At {
-			return NotHere{Item: t.Item}
+			return NotHere{t.Item}
 		}
-		Stayed{Next: Exploring{G: Placed(g, t.Item, world.Carried)}}
+		Stayed{Exploring{Placed(g, t.Item, world.Carried)}}
 	case Drop as d:
 		if Where(g, d.Item) != world.Carried {
-			return NotCarried{Item: d.Item}
+			return NotCarried{d.Item}
 		}
-		Stayed{Next: Exploring{G: Placed(g, d.Item, g.At)}}
+		Stayed{Exploring{Placed(g, d.Item, g.At)}}
 	case Quit:
-		Entered{Next: Asking{G: g}}
+		Entered{Asking{g}}
 	case Look, Inventory, Help, Blank:
-		Stayed{Next: Exploring{G: g}}
+		Stayed{Exploring{g}}
 	}
 }
 
@@ -236,7 +236,7 @@ func Moved(g Game, way world.Dir) Game fails NoExit | Barred {
 		}
 		Game{..g, At: exit.To, Moves: g.Moves + 1}
 	case option.None:
-		NoExit{Way: way}
+		NoExit{way}
 	}
 }
 

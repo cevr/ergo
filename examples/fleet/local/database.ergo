@@ -39,7 +39,7 @@ func failed(what string, f sql.Failure) Failed {
 	case sql.Other as o:
 		o.Code + " " + o.Message
 	}
-	Failed{Reason: what + ": " + why}
+	Failed{what + ": " + why}
 }
 
 // Install makes base the database in dir: the file is its image, and no
@@ -48,13 +48,13 @@ func failed(what string, f sql.Failure) Failed {
 func Install(files fs.Host, dir string, base owner.State) fails Failed {
 	files.MkdirAll(dir) catch {
 	case fs.Denied, fs.Failed:
-		return Failed{Reason: "cannot make " + dir}
+		return Failed{"cannot make " + dir}
 	}
 	for f in []string{file(dir), file(dir) + "-wal", file(dir) + "-shm"} {
 		files.Remove(f) catch {
 		case fs.NotFound:
 		case fs.Denied, fs.Failed:
-			return Failed{Reason: "cannot remove " + f}
+			return Failed{"cannot remove " + f}
 		}
 	}
 	if base.Pages.Size == 0 {
@@ -62,11 +62,11 @@ func Install(files fs.Host, dir string, base owner.State) fails Failed {
 	}
 	let image = owner.Image(base.Pages) catch {
 	case owner.BadPages as b:
-		return Failed{Reason: "the base is no database: " + b.Reason}
+		return Failed{"the base is no database: " + b.Reason}
 	}
 	files.WriteFile(file(dir), image) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return Failed{Reason: "cannot write " + file(dir)}
+		return Failed{"cannot write " + file(dir)}
 	}
 }
 
@@ -105,7 +105,7 @@ func mapped(db sqlite.DB, files fs.Host, dir string) DB fails Failed needs go.Fo
 	}
 	let index = wal.MapIndex(files, file(dir)) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return Failed{Reason: "cannot map the index of " + file(dir)}
+		return Failed{"cannot map the index of " + file(dir)}
 	}
 	DB{db: db, files: files, path: file(dir), index: index}
 }
@@ -126,7 +126,7 @@ func Exec(d DB, id string) fails Failed needs go.Foreign {
 	let (stmt, args) = if id == "schema" {
 		(schema, []sql.Value{})
 	} else {
-		("INSERT INTO writes(id, bytes) VALUES (?, ?)", []sql.Value{sql.Text{S: id}, sql.Text{S: "bytes of " + id}})
+		("INSERT INTO writes(id, bytes) VALUES (?, ?)", []sql.Value{sql.Text{id}, sql.Text{"bytes of " + id}})
 	}
 	let _ = d.db.Exec(stmt, args) catch {
 	case f:
@@ -155,13 +155,13 @@ func PutAfterCheckpoint(d DB, at wal.Cursor, id string) (owner.Write, wal.Cursor
 func tail(d DB, at wal.Cursor, id string) (owner.Write, wal.Cursor) fails Failed {
 	let (t, end) = wal.Tail(d.files, d.path, d.index.Text(), at) catch {
 	case wal.NoCommit as n:
-		return Failed{Reason: "the commit of " + id + " left no frame in " + n.Path}
+		return Failed{"the commit of " + id + " left no frame in " + n.Path}
 	case wal.BadLog as b:
-		return Failed{Reason: b.Path + ": " + b.Reason}
+		return Failed{b.Path + ": " + b.Reason}
 	case wal.Restarted as r:
-		return Failed{Reason: r.Path + " restarted past the shipped cursor: the commit of " + id + " and any before it not shipped were checkpointed unshipped"}
+		return Failed{r.Path + " restarted past the shipped cursor: the commit of " + id + " and any before it not shipped were checkpointed unshipped"}
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return Failed{Reason: "cannot read the log of " + d.path}
+		return Failed{"cannot read the log of " + d.path}
 	}
 	(owner.Write{Id: id, Bytes: t.Pages}, end)
 }

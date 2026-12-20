@@ -25,7 +25,7 @@ test EachFailureHasItsStatus {
 		assert line(call("GET", "/users", "")) == "404 {\"error\":\"no route GET /users\"}"
 		let wrong = call("DELETE", "/deploys", "")
 		assert line(wrong) == "405 {\"error\":\"DELETE is not allowed here\"}"
-		assert HeaderOf(wrong.Headers, "Allow") == option.Some[string]{Value: "GET, POST"}
+		assert HeaderOf(wrong.Headers, "Allow") == option.Some[string]{"GET, POST"}
 		let text = Handle(Request{Method: "POST", Path: "/deploys", Headers: []Header{Header{Name: "content-type", Value: "text/plain"}}, Body: "{}"})
 		assert line(text) == "415 {\"error\":\"the body is text/plain, not application/json\"}"
 		let _ = call("POST", "/deploys", "{\"service\":\"web\",\"units\":[{\"image\":\"app\",\"replicas\":1,\"mem\":1}]}")

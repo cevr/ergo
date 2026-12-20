@@ -87,7 +87,7 @@ func SpillResult(text string, cap ResultCap, dir string, root string, callID str
 		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillNotNeeded}
 	}
 	if dir == "" {
-		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillUnwritable{Reason: "no spill directory"}}
+		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillUnwritable{"no spill directory"}}
 	}
 	if used+text.Len() > budget {
 		let b = capWith(text, n, func(cut int) string { budgetNote(cut, text.Len(), used, budget) })
@@ -95,11 +95,11 @@ func SpillResult(text string, cap ResultCap, dir string, root string, callID str
 	}
 	fs.Writes.MkdirAll(dir) catch {
 	case fs.Denied | fs.Failed:
-		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillUnwritable{Reason: "the spill directory cannot be made"}}
+		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillUnwritable{"the spill directory cannot be made"}}
 	}
 	fs.Writes.WriteFile(path, text) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillUnwritable{Reason: "the spill file cannot be written"}}
+		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillUnwritable{"the spill file cannot be written"}}
 	}
 	SpillDelivery{Text: c.Delivered, FullBytes: text.Len(), SpillPath: path, Outcome: SpillWritten}
 }
@@ -130,7 +130,7 @@ func spilledOnDisk(text string, capBytes int) bool {
 	}
 	let mem = fstest.MemoryOf(fix)
 	with context { fs.Files: mem, fs.Writes: mem } {
-		let d = SpillResult(text, CapBytes{N: capBytes}, "/run/spill", "/run", "c/1", 0, RunSpillBudget())
+		let d = SpillResult(text, CapBytes{capBytes}, "/run/spill", "/run", "c/1", 0, RunSpillBudget())
 		if d.SpillPath == "" {
 			return text.Len() <= capBytes && d.Text == text && d.FullBytes == text.Len()
 		}
@@ -171,7 +171,7 @@ func toolBytes(n int) string {
 func shellOf(out string) (tools.ToolResult, int) {
 	let cmd = exec.WithDir(exec.New("sh", []string{"-c", "produce"}), "/run")
 	let ctx = tools.DefaultToolContext("/run", adapter.ModeYolo, adapter.CapabilitiesFor(adapter.AnthropicDirect, false))
-	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{exec.Key(cmd): exec.Result{Status: 0, Stdout: out, Stderr: ""}}} } {
+	with context { exec.Runner: exec.Script{Map[string, exec.Result]{exec.Key(cmd): exec.Result{Status: 0, Stdout: out, Stderr: ""}}} } {
 		let (_, res) = tools.RunShell(tools.ShellArgs{Command: "produce", Cwd: "", Background: false}, tools.NewToolState("t", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0), ctx) catch {
 		case tools.ResultOverCeiling as o:
 			return (tools.ToolResult{Text: "", Failed: true}, o.Bytes)
@@ -201,7 +201,7 @@ law TheSpillHoldsEveryByteTheToolProduced(seed int) {
 	}
 	let mem = fstest.MemoryOf(fix)
 	with context { fs.Files: mem, fs.Writes: mem } {
-		let d = SpillResult(res.Text, CapBytes{N: 8192}, "/run/spill", "/run", "c1", 0, RunSpillBudget())
+		let d = SpillResult(res.Text, CapBytes{8192}, "/run/spill", "/run", "c1", 0, RunSpillBudget())
 		if d.SpillPath == "" {
 			return n <= 8192 && d.Text == out
 		}
@@ -229,7 +229,7 @@ law TheSpillBudgetBoundsARun(seed int) {
 	with context { fs.Files: mem, fs.Writes: mem } {
 		for i < 3+x%6 {
 			let text = toolBytes(300 + (x*(i+1))%1500)
-			let d = SpillResult(text, CapBytes{N: 256}, "/run/spill", "/run", "c\(i)", used, budget)
+			let d = SpillResult(text, CapBytes{256}, "/run/spill", "/run", "c\(i)", used, budget)
 			match d.Outcome {
 			case SpillWritten:
 				let back = fs.Files.ReadFile(d.SpillPath) catch {
@@ -267,7 +267,7 @@ func loopSpillsWithinBudget() bool {
 		memory.ScriptReply{Text: "done", Reasoning: "", ToolCalls: []llm.Call{}, Stop: llm.Ended, Usage: u},
 	})
 	let base = DefaultDirectConfig("/repo", adapter.AnthropicDirect, false, adapter.ModeAutoEdit)
-	let cfg = DirectConfig{..base, ResultCap: CapBytes{N: 1024}, SpillDir: "/repo/.spill", SpillBudget: big.Len() + big.Len()/2}
+	let cfg = DirectConfig{..base, ResultCap: CapBytes{1024}, SpillDir: "/repo/.spill", SpillBudget: big.Len() + big.Len()/2}
 	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: model, time.Clock: NewStepClock(int64(0), int64(100)) } {
 		fs.Writes.WriteFile("/repo/big.txt", big) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:

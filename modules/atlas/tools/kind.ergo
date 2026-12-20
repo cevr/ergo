@@ -85,22 +85,22 @@ type AskedRange = LinesAsked{Path string, First int, Last int} | NoLinesAsked{Wh
 // AskedRangeOf is the lines the call of tool name with arguments rawJSON asked to read.
 func AskedRangeOf(name string, rawJSON string) AskedRange {
 	if name != "read" {
-		return NoLinesAsked{Why: "not a read"}
+		return NoLinesAsked{"not a read"}
 	}
 	let m = decodeJSONObject(name, rawJSON) catch {
 	case UnknownToolError | BadToolArgs | BlockingQuestionError | GuardBlockedError | ApprovalDeniedError | ToolIoError | ResultOverCeiling | ToolKernelError | ToolSubagentError | ToolHandleError | ToolQuestionError:
-		return NoLinesAsked{Why: "the read's arguments do not parse"}
+		return NoLinesAsked{"the read's arguments do not parse"}
 	}
 	match parseReadArgs(m) catch {
 	case UnknownToolError | BadToolArgs | BlockingQuestionError | GuardBlockedError | ApprovalDeniedError | ToolIoError | ResultOverCeiling | ToolKernelError | ToolSubagentError | ToolHandleError | ToolQuestionError:
-		return NoLinesAsked{Why: "the read's arguments do not parse"}
+		return NoLinesAsked{"the read's arguments do not parse"}
 	} {
 	case ParsedRead as r:
 		let first = if r.Args.Offset <= 1 { 1 } else { r.Args.Offset }
 		let limit = if r.Args.Limit <= 0 { MaxReadLines() } else { r.Args.Limit }
 		LinesAsked{Path: r.Args.Path, First: first, Last: first + limit - 1}
 	case _:
-		NoLinesAsked{Why: "the read's arguments do not parse"}
+		NoLinesAsked{"the read's arguments do not parse"}
 	}
 }
 

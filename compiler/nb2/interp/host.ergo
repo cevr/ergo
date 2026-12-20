@@ -1166,17 +1166,17 @@ func statInfo(path string, follow bool) fs.Info fails fs.NotFound | fs.Denied | 
 func accessOf(b int) option.Option[fs.Access] {
 	match b {
 	case 0:
-		option.Some[fs.Access]{Value: fs.NoAccess}
+		option.Some[fs.Access]{fs.NoAccess}
 	case 1:
-		option.Some[fs.Access]{Value: fs.Execute}
+		option.Some[fs.Access]{fs.Execute}
 	case 4:
-		option.Some[fs.Access]{Value: fs.ReadOnly}
+		option.Some[fs.Access]{fs.ReadOnly}
 	case 5:
-		option.Some[fs.Access]{Value: fs.ReadExecute}
+		option.Some[fs.Access]{fs.ReadExecute}
 	case 6:
-		option.Some[fs.Access]{Value: fs.ReadWrite}
+		option.Some[fs.Access]{fs.ReadWrite}
 	case 7:
-		option.Some[fs.Access]{Value: fs.ReadWriteExecute}
+		option.Some[fs.Access]{fs.ReadWriteExecute}
 	case _:
 		option.None
 	}
@@ -1190,7 +1190,7 @@ func modeOf(perm int) option.Option[fs.Mode] {
 	}
 	match (accessOf(perm / 64), accessOf(perm / 8 % 8), accessOf(perm % 8)) {
 	case (option.Some as o, option.Some as g, option.Some as x):
-		option.Some[fs.Mode]{Value: fs.Mode{Owner: o.Value, Group: g.Value, Other: x.Value}}
+		option.Some[fs.Mode]{fs.Mode{Owner: o.Value, Group: g.Value, Other: x.Value}}
 	case _:
 		option.None
 	}
@@ -1385,7 +1385,7 @@ func execHostOp(op string, args []V, at string) HostOp needs exec.Runner {
 law ExecRunInRunsNothing(root string, t string) {
 	let req = "4:true0:0:0:1:1" + "\(t.Len()):" + t
 	let c = exec.New("true", []string{t})
-	let script = exec.Script{Results: Map[string, exec.Result]{exec.Key(c): exec.Result{Status: 7, Stdout: "o", Stderr: "e"}}}
+	let script = exec.Script{Map[string, exec.Result]{exec.Key(c): exec.Result{Status: 7, Stdout: "o", Stderr: "e"}}}
 	with context { exec.Runner: script } {
 		let at = hostArgsFromStrings([]string{root, req})
 		let inRoot = execHostOp("ergo_exec_run_in", []V{V{..unit(), S: root}, V{..unit(), S: req}}, at)
@@ -1789,9 +1789,9 @@ func newCloneProbeAnswer() cloneProbeAnswer needs TestAmbient {
 	let to = TestFolder() + "/clone-to"
 	let mem = fstest.NewMemory()
 	let op = with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } {
-		performHostFsOp("ergo_fs_clone", []V{V{..unit(), S: from}, V{..unit(), S: to}}, hostArgsFromStrings([]string{from, to}), "/", option.Some[fs.Host]{Value: h})
+		performHostFsOp("ergo_fs_clone", []V{V{..unit(), S: from}, V{..unit(), S: to}}, hostArgsFromStrings([]string{from, to}), "/", option.Some[fs.Host]{h})
 	}
-	cloneProbeAnswer{answer: op.Ints}
+	cloneProbeAnswer{op.Ints}
 }
 
 // rootLifecycleProgram opens the root dir, reads path f through it,

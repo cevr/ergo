@@ -59,9 +59,9 @@ type BadPlan { Reason string }
 func ParsePlan(text string) Plan fails BadPlan {
 	json.Decode(json.Codec[Plan]{MaxBytes: 1048576, MaxDepth: 16}, text) catch {
 	case json.Malformed as e:
-		return BadPlan{Reason: "the plan is not JSON: \(e.Reason)"}
+		return BadPlan{"the plan is not JSON: \(e.Reason)"}
 	case _:
-		return BadPlan{Reason: "the plan is not a plan"}
+		return BadPlan{"the plan is not a plan"}
 	}
 }
 
@@ -69,12 +69,12 @@ func ParsePlan(text string) Plan fails BadPlan {
 func ReadPlan(path string) Plan fails BadPlan needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return BadPlan{Reason: "cannot read the plan \(path)"}
+		return BadPlan{"cannot read the plan \(path)"}
 	}
 	let p = try ParsePlan(text)
 	let why = PlanRefusal(p)
 	if why != "" {
-		return BadPlan{Reason: why}
+		return BadPlan{why}
 	}
 	p
 }

@@ -11,12 +11,12 @@ func Unpack(packed string) string fails Corrupt {
 	let mut d = Decoder{win: [65536]byte{}, out: strings.NewBuilder(), total: 0, at: 0}
 	d.out.Grow(3 * packed.Len())
 	let ok = packed.Len() >= Magic.Len() && strings.Slice(packed, 0, Magic.Len()) == Magic
-	let mut b = openFrame(Opened{Ok: ok}) catch {
+	let mut b = openFrame(Opened{ok}) catch {
 	case r:
 		return Corrupt{Offset: 0, Reason: r}
 	}
 	d.at = Magic.Len()
-	let mut end = Ended{Total: 0}
+	let mut end = Ended{0}
 	for {
 		let h = d.at
 		let n = try d.uvarint(packed)
@@ -24,7 +24,7 @@ func Unpack(packed string) string fails Corrupt {
 			end = closeFrame(b)
 			break
 		}
-		b = stepBlock(b, Block{Raw: n}) catch {
+		b = stepBlock(b, Block{n}) catch {
 		case r:
 			return Corrupt{Offset: h, Reason: r}
 		}

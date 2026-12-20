@@ -165,7 +165,7 @@ func SketchBuildFindings(files [](string, string), allowText string, allowPath s
 				name = syntax.NodeText(p, td.Name)
 				doc = td.Doc
 				match dense.Unpack(td.Body) {
-				case option.Some{Value: body}:
+				case option.Some{body}:
 					at = sketchGoExecCallOffset(p, body)
 				case option.None:
 				}
@@ -173,7 +173,7 @@ func SketchBuildFindings(files [](string, string), allowText string, allowPath s
 				name = syntax.NodeText(p, ld.Name)
 				doc = ld.Doc
 				match dense.Unpack(ld.Body) {
-				case option.Some{Value: body}:
+				case option.Some{body}:
 					at = sketchGoExecCallOffset(p, body)
 				case option.None:
 				}
@@ -206,7 +206,7 @@ func sketchStringLit(p syntax.Parsed, id dense.ID[syntax.Node]) option.Option[st
 	case syntax.BasicLit:
 		let raw = syntax.NodeText(p, id)
 		if raw.Len() >= 2 && (strings.HasPrefix(raw, "\"") && strings.HasSuffix(raw, "\"") || strings.HasPrefix(raw, "`") && strings.HasSuffix(raw, "`")) {
-			option.Some{Value: raw[1 : raw.Len()-1]}
+			option.Some{raw[1 : raw.Len()-1]}
 		} else {
 			option.None
 		}
@@ -272,7 +272,7 @@ func sketchSplitName(p syntax.Parsed, cl syntax.CompositeLit, owner string) stri
 			let key = sketchFieldName(p, kv.Key)
 			if key == "Name" || key == "name" {
 				match sketchStringLit(p, kv.Value) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					name = v
 				case option.None:
 				}
@@ -290,7 +290,7 @@ func sketchSplitPinsInNode(p syntax.Parsed, id dense.ID[syntax.Node], owner stri
 	match syntax.ViewOf(p.Tree, id) {
 	case syntax.CompositeLit as cl:
 		match dense.Unpack(cl.Type) {
-		case option.Some{Value: ty}:
+		case option.Some{ty}:
 			if sketchIsSplitType(p, ty) {
 				let split = sketchSplitName(p, cl, owner)
 				for i in 0..syntax.Len(cl.Elts) {

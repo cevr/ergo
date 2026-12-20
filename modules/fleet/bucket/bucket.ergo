@@ -26,7 +26,7 @@ import strings
 type Bucket { store objstore.Store } implements owner.Ownership
 
 // New is the bucket on store.
-func New(store objstore.Store) Bucket { Bucket{store: store} }
+func New(store objstore.Store) Bucket { Bucket{store} }
 
 func malformed(what string, key objstore.Key) objstore.Unavailable {
 	objstore.Unavailable{Store: "fleet", Reason: "the " + what + " at " + string(key) + " is malformed"}

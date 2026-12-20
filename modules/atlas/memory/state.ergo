@@ -39,11 +39,11 @@ func BranchKindName(k BranchKind) string {
 func ParseBranchKind(text string) option.Option[BranchKind] {
 	match text {
 	case "fork":
-		option.Some[BranchKind]{Value: BranchFork}
+		option.Some[BranchKind]{BranchFork}
 	case "subagent":
-		option.Some[BranchKind]{Value: BranchSubagent}
+		option.Some[BranchKind]{BranchSubagent}
 	case "handoff":
-		option.Some[BranchKind]{Value: BranchHandoff}
+		option.Some[BranchKind]{BranchHandoff}
 	case _:
 		option.None
 	}
@@ -51,7 +51,7 @@ func ParseBranchKind(text string) option.Option[BranchKind] {
 
 // BranchKindNameRoundTrips verifies that every BranchKind survives name formatting and parsing.
 law BranchKindNameRoundTrips(k BranchKind) {
-	ParseBranchKind(BranchKindName(k)) == option.Some[BranchKind]{Value: k}
+	ParseBranchKind(BranchKindName(k)) == option.Some[BranchKind]{k}
 }
 
 // BranchEdge records one durable directed parent-to-child thread relationship.
@@ -91,11 +91,11 @@ func HoldStatusName(s HoldStatus) string {
 func ParseHoldStatus(text string) option.Option[HoldStatus] {
 	match text {
 	case "waiting":
-		option.Some[HoldStatus]{Value: HoldWaiting}
+		option.Some[HoldStatus]{HoldWaiting}
 	case "woken":
-		option.Some[HoldStatus]{Value: HoldWoken}
+		option.Some[HoldStatus]{HoldWoken}
 	case "cancelled":
-		option.Some[HoldStatus]{Value: HoldCancelled}
+		option.Some[HoldStatus]{HoldCancelled}
 	case _:
 		option.None
 	}
@@ -103,7 +103,7 @@ func ParseHoldStatus(text string) option.Option[HoldStatus] {
 
 // HoldStatusNameRoundTrips verifies that every HoldStatus survives name formatting and parsing.
 law HoldStatusNameRoundTrips(s HoldStatus) {
-	ParseHoldStatus(HoldStatusName(s)) == option.Some[HoldStatus]{Value: s}
+	ParseHoldStatus(HoldStatusName(s)) == option.Some[HoldStatus]{s}
 }
 
 // PoolHold tracks one waiting capacity hold keyed by HoldKey with canonical HoldWakeDeliveryID.
@@ -149,11 +149,11 @@ func QuestionStatusName(s QuestionStatus) string {
 func ParseQuestionStatus(text string) option.Option[QuestionStatus] {
 	match text {
 	case "open":
-		option.Some[QuestionStatus]{Value: QuestionOpen}
+		option.Some[QuestionStatus]{QuestionOpen}
 	case "answered":
-		option.Some[QuestionStatus]{Value: QuestionAnswered}
+		option.Some[QuestionStatus]{QuestionAnswered}
 	case "withdrawn":
-		option.Some[QuestionStatus]{Value: QuestionWithdrawn}
+		option.Some[QuestionStatus]{QuestionWithdrawn}
 	case _:
 		option.None
 	}
@@ -161,7 +161,7 @@ func ParseQuestionStatus(text string) option.Option[QuestionStatus] {
 
 // QuestionStatusNameRoundTrips verifies that every QuestionStatus survives name formatting and parsing.
 law QuestionStatusNameRoundTrips(s QuestionStatus) {
-	ParseQuestionStatus(QuestionStatusName(s)) == option.Some[QuestionStatus]{Value: s}
+	ParseQuestionStatus(QuestionStatusName(s)) == option.Some[QuestionStatus]{s}
 }
 
 // AsyncQuestion stores one durable ask_user_async entry correlated with its KindQuestion handle and RequestState.

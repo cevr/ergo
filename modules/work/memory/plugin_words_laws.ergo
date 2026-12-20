@@ -13,8 +13,8 @@ law PluginCommandSplitsWhitespaceWords(k int where 1 <= k && k <= 4) {
 	let flag = "--flag-" + strconv.Itoa(k)
 	let command = "plugin" + separators[k-1] + flag
 	let expected = exec.New("plugin", []string{flag})
-	let answer = json.Encode(json.Codec[work.Answer]{MaxBytes: 1 << 20, MaxDepth: 8}, work.CommentIs{Text: "ok"}) + "\n"
-	let runner = exec.Script{Results: Map[string, exec.Result]{exec.Key(expected): exec.Result{Status: 0, Stdout: answer, Stderr: ""}}}
+	let answer = json.Encode(json.Codec[work.Answer]{MaxBytes: 1 << 20, MaxDepth: 8}, work.CommentIs{"ok"}) + "\n"
+	let runner = exec.Script{Map[string, exec.Result]{exec.Key(expected): exec.Result{Status: 0, Stdout: answer, Stderr: ""}}}
 	let p = work.PluginOf(runner, command, "/")
 	let note = p.Comment("n") catch {
 	case work.Unanswered:

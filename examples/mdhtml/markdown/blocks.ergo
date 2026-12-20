@@ -714,7 +714,7 @@ func listMarker(p mut parser, container int) option.Option[listData] {
 	} else {
 		data.padding = n + spaces
 	}
-	option.Some[listData]{Value: data}
+	option.Some[listData]{data}
 }
 
 // blankFrom says whether s holds only spaces and tabs from i on.

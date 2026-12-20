@@ -25,18 +25,18 @@ func limStoryStep(bs Map[string, bucket.Bucket], a limConcAct) (Map[string, buck
 		case option.Some[bucket.Bucket] as s:
 			s.Value
 		case option.None:
-			return (bs, LimUnknown{Key: x.Key})
+			return (bs, LimUnknown{x.Key})
 		}
-		let d = bucket.Step(b, bucket.Spend{Cost: x.Cost})
+		let d = bucket.Step(b, bucket.Spend{x.Cost})
 		let mut next = bs
 		next[x.Key] = machines.Next(b, d)
 		match d {
 		case machines.Emit[bucket.Bucket, bucket.Told] as e:
 			match e.Output {
 			case bucket.Granted as g:
-				(next, LimGranted{Remaining: g.Remaining})
+				(next, LimGranted{g.Remaining})
 			case bucket.Short as s:
-				(next, LimLimited{RetryAfterMs: s.RetryAfterMs})
+				(next, LimLimited{s.RetryAfterMs})
 			}
 		case machines.Enter[bucket.Bucket], machines.Stay[bucket.Bucket], machines.Tell[bucket.Bucket, bucket.Told], machines.Ignore, machines.Reject, machines.Done[bucket.Told]:
 			(bs, LimBadCost{Cost: x.Cost, Capacity: b.Capacity})
@@ -44,15 +44,15 @@ func limStoryStep(bs Map[string, bucket.Bucket], a limConcAct) (Map[string, buck
 	case LimPeek as x:
 		match bs.Get(x.Key) {
 		case option.Some[bucket.Bucket] as s:
-			(bs, LimLevel{Level: option.Some[limits.Level]{Value: bucket.LevelOf(s.Value)}})
+			(bs, LimLevel{option.Some[limits.Level]{bucket.LevelOf(s.Value)}})
 		case option.None:
-			(bs, LimLevel{Level: option.None})
+			(bs, LimLevel{option.None})
 		}
 	case LimAdvance as x:
 		let mut next = bs
 		for k in maps.Keys(bs) {
 			let b = maps.GetOr(bs, k, bucket.Open(bucket.Spec{Capacity: 1, RefillMs: 1}))
-			next[k] = machines.Next(b, bucket.Step(b, bucket.Elapse{Ms: x.Ms}))
+			next[k] = machines.Next(b, bucket.Step(b, bucket.Elapse{x.Ms}))
 		}
 		(next, LimAdvanced)
 	}
@@ -63,15 +63,15 @@ func runLimAct(m Memory, a limConcAct) limRes {
 	case LimTake as x:
 		let g = m.Take(x.Key, x.Cost) catch {
 		case limits.Limited as l:
-			return LimLimited{RetryAfterMs: l.RetryAfterMs}
+			return LimLimited{l.RetryAfterMs}
 		case limits.UnknownBucket as u:
-			return LimUnknown{Key: u.Key}
+			return LimUnknown{u.Key}
 		case limits.BadCost as b:
 			return LimBadCost{Cost: b.Cost, Capacity: b.Capacity}
 		}
-		LimGranted{Remaining: g.Remaining}
+		LimGranted{g.Remaining}
 	case LimPeek as x:
-		LimLevel{Level: m.Peek(x.Key)}
+		LimLevel{m.Peek(x.Key)}
 	case LimAdvance as x:
 		m.Advance(x.Ms)
 		LimAdvanced
@@ -109,9 +109,9 @@ func showLimRes(r limRes) string {
 test LimiterConcurrentLinearizable {
 	let m = NewMemory()
 	let plans = [][]limConcAct{
-		[]limConcAct{LimTake{Key: "fast", Cost: 2}, LimPeek{Key: "fast"}, LimTake{Key: "slow", Cost: 2}},
-		[]limConcAct{LimTake{Key: "fast", Cost: 2}, LimAdvance{Ms: 7}, LimTake{Key: "fast", Cost: 1}},
-		[]limConcAct{LimTake{Key: "slow", Cost: 3}, LimPeek{Key: "slow"}, LimPeek{Key: "fast"}},
+		[]limConcAct{LimTake{Key: "fast", Cost: 2}, LimPeek{"fast"}, LimTake{Key: "slow", Cost: 2}},
+		[]limConcAct{LimTake{Key: "fast", Cost: 2}, LimAdvance{7}, LimTake{Key: "fast", Cost: 1}},
+		[]limConcAct{LimTake{Key: "slow", Cost: 3}, LimPeek{"slow"}, LimPeek{"fast"}},
 	}
 	testing.AgreesConcurrent(SmallBuckets(), limStoryStep, plans, func(a limConcAct) limRes {
 		runLimAct(m, a)

@@ -55,7 +55,7 @@ type PathClaims {
 		case PathConflict as c:
 			claimHolder = c.Holder
 		}
-		let stillA = Holder(path) == option.Some[string]{Value: ua} && Holder(extra) == option.Some[string]{Value: ua}
+		let stillA = Holder(path) == option.Some[string]{ua} && Holder(extra) == option.Some[string]{ua}
 		let refusedTookNothing = Holder("src/new.ergo") == option.None
 		Release(ua)
 		let freed = Holder(path) == option.None
@@ -63,7 +63,7 @@ type PathClaims {
 		case PathConflict:
 			return false
 		}
-		ua != ub && expanded.Unit == ua && expanded.Path == extra && expanded.Paths == []string{extra, path} && refusedExpand.Unit == "" && expandHolder == ua && claimHolder == ua && stillA && refusedTookNothing && freed && Holder(path) == option.Some[string]{Value: ub}
+		ua != ub && expanded.Unit == ua && expanded.Path == extra && expanded.Paths == []string{extra, path} && refusedExpand.Unit == "" && expandHolder == ua && claimHolder == ua && stillA && refusedTookNothing && freed && Holder(path) == option.Some[string]{ub}
 	},
 }
 
@@ -74,7 +74,7 @@ type MemoryClaims {
 
 // NewMemoryClaims is an empty path-claims table.
 func NewMemoryClaims() MemoryClaims {
-	MemoryClaims{held: sync.NewRef(Map[string, string]{})}
+	MemoryClaims{sync.NewRef(Map[string, string]{})}
 }
 
 func conflictOf(held Map[string, string], unit string, path string) option.Option[PathConflict] {
@@ -83,7 +83,7 @@ func conflictOf(held Map[string, string], unit string, path string) option.Optio
 		if h.Value == unit {
 			option.None
 		} else {
-			option.Some[PathConflict]{Value: PathConflict{Path: path, Holder: h.Value, Requester: unit}}
+			option.Some[PathConflict]{PathConflict{Path: path, Holder: h.Value, Requester: unit}}
 		}
 	case option.None:
 		option.None

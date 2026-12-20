@@ -38,7 +38,7 @@ func DietAt(i int) option.Option[dino.Diet] {
 	if i <= 0 || i > dino.Diets.Len() {
 		return option.None
 	}
-	option.Some[dino.Diet]{Value: dino.Diets[i-1]}
+	option.Some[dino.Diet]{dino.Diets[i-1]}
 }
 
 // PeriodAt is the period of the period list's item i, as DietAt.
@@ -46,7 +46,7 @@ func PeriodAt(i int) option.Option[dino.Period] {
 	if i <= 0 || i > dino.Periods.Len() {
 		return option.None
 	}
-	option.Some[dino.Period]{Value: dino.Periods[i-1]}
+	option.Some[dino.Period]{dino.Periods[i-1]}
 }
 
 // DietIndex is the item of the diet list that d is.
@@ -120,15 +120,15 @@ func Step(p Page, sig Signal) machines.Decision[Page, []Command] {
 			case listbox.Selected as s:
 				let chose = match l.Filter {
 				case DietFilter:
-					table.ChoseDiet{Diet: DietAt(s.Index)}
+					table.ChoseDiet{DietAt(s.Index)}
 				case PeriodFilter:
-					table.ChosePeriod{Period: PeriodAt(s.Index)}
+					table.ChosePeriod{PeriodAt(s.Index)}
 				}
 				for c in commandsOf(table.Step(at.Route, chose)) {
 					out = out.Append(c)
 				}
 			case listbox.Focus:
-				out = out.Append(Focus{Filter: l.Filter})
+				out = out.Append(Focus{l.Filter})
 			}
 		}
 		if out.Len() == 0 {
@@ -136,7 +136,7 @@ func Step(p Page, sig Signal) machines.Decision[Page, []Command] {
 		}
 		machines.Emit[Page, []Command]{Next: at, Output: out}
 	case Followed as f:
-		machines.Emit[Page, []Command]{Next: p, Output: []Command{Push{Path: f.Path}}}
+		machines.Emit[Page, []Command]{Next: p, Output: []Command{Push{f.Path}}}
 	}
 }
 
@@ -146,14 +146,14 @@ func fromTable(p Page, a table.Action) machines.Decision[Page, []Command] {
 	case table.AddressChanged as e:
 		machines.Enter[Page]{Next: Page{..p, Route: e.Next}}
 	case table.Replace as e:
-		machines.Emit[Page, []Command]{Next: p, Output: []Command{Replace{Path: e.Path}}}
+		machines.Emit[Page, []Command]{Next: p, Output: []Command{Replace{e.Path}}}
 	}
 }
 
 func commandsOf(a table.Action) []Command {
 	match a {
 	case table.Replace as e:
-		[]Command{Replace{Path: e.Path}}
+		[]Command{Replace{e.Path}}
 	case table.AddressChanged:
 		[]Command{}
 	}
@@ -185,16 +185,16 @@ func Commands(d machines.Decision[Page, []Command]) []Command {
 // list box's button and replaces the URL).
 law AListChoiceIsTheTableChoice(q query.Query, diet bool, i int where 0 <= i && i <= 3) {
 	let f Filter = if diet { DietFilter } else { PeriodFilter }
-	let p = Page{..Open("/"), Route: query.Browse{Query: q}}
-	let opened = match Step(p, OnList{Filter: f, Signal: listbox.Pressed{Selected: 0}}) {
+	let p = Page{..Open("/"), Route: query.Browse{q}}
+	let opened = match Step(p, OnList{Filter: f, Signal: listbox.Pressed{0}}) {
 	case machines.Stay[Page] as s:
 		s.Next
 	case machines.Emit[Page, []Command], machines.Enter[Page], machines.Tell[Page, []Command], machines.Ignore, machines.Reject, machines.Done[[]Command]:
 		return false
 	}
-	let d = Step(opened, OnList{Filter: f, Signal: listbox.Picked{Index: i}})
-	let direct = if diet { table.Step(p.Route, table.ChoseDiet{Diet: DietAt(i)}) } else { table.Step(p.Route, table.ChosePeriod{Period: PeriodAt(i)}) }
-	let want = commandsOf(direct).Append(Focus{Filter: f})
+	let d = Step(opened, OnList{Filter: f, Signal: listbox.Picked{i}})
+	let direct = if diet { table.Step(p.Route, table.ChoseDiet{DietAt(i)}) } else { table.Step(p.Route, table.ChosePeriod{PeriodAt(i)}) }
+	let want = commandsOf(direct).Append(Focus{f})
 	let after = match d {
 	case machines.Emit[Page, []Command] as e:
 		e.Next

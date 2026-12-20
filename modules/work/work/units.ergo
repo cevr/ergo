@@ -129,7 +129,7 @@ func inOrder(base []Unit, ours []Unit, theirs []Unit, parent string) seq {
 		if o.Get(u.Key) == option.None {
 			order = placed(order, after, u.Key, func(k string) bool { b.Get(k) == option.None && t.Get(k) == option.None })
 		}
-		after = option.Some[string]{Value: u.Key}
+		after = option.Some[string]{u.Key}
 	}
 	let mut texts = []string{}
 	let mut conflicts = []string{}
@@ -221,7 +221,7 @@ func placed(order []string, after option.Option[string], key string, oursOnly fu
 func textOfUnit(u option.Option[Unit]) option.Option[string] {
 	match u {
 	case option.Some[Unit] as x:
-		option.Some[string]{Value: x.Value.Text}
+		option.Some[string]{x.Value.Text}
 	case option.None:
 		option.None
 	}
@@ -286,7 +286,7 @@ func shellOf(u Unit) option.Option[shell] {
 	if at < 0 {
 		return option.None
 	}
-	option.Some[shell]{Value: shell{Before: u.Text[0:at], After: u.Text[at+run.Len():]}}
+	option.Some[shell]{shell{Before: u.Text[0:at], After: u.Text[at+run.Len():]}}
 }
 
 // mergedMembers merges a unit both sides changed by its members, when
@@ -318,13 +318,13 @@ func mergedMembers(base Unit, ours Unit, theirs Unit, name string) option.Option
 		}
 		o
 	}
-	let before = match classes.Choose(option.Some[string]{Value: b.Before}, option.Some[string]{Value: o.Before}, option.Some[string]{Value: t.Before}, func(x string, y string) bool { x == y }) {
+	let before = match classes.Choose(option.Some[string]{b.Before}, option.Some[string]{o.Before}, option.Some[string]{t.Before}, func(x string, y string) bool { x == y }) {
 	case classes.Take as k:
 		option.GetOr(k.Value, "")
 	case classes.Clash:
 		return option.None
 	}
-	let after = match classes.Choose(option.Some[string]{Value: b.After}, option.Some[string]{Value: o.After}, option.Some[string]{Value: t.After}, func(x string, y string) bool { x == y }) {
+	let after = match classes.Choose(option.Some[string]{b.After}, option.Some[string]{o.After}, option.Some[string]{t.After}, func(x string, y string) bool { x == y }) {
 	case classes.Take as k:
 		option.GetOr(k.Value, "")
 	case classes.Clash:
@@ -332,7 +332,7 @@ func mergedMembers(base Unit, ours Unit, theirs Unit, name string) option.Option
 	}
 	let m = mergedSeq(base.Members, ours.Members, theirs.Members, name)
 	if m.Conflicts.Len() > 0 {
-		return option.Some[seq]{Value: seq{Text: classes.Marked(ours.Text, theirs.Text) + "\n", Conflicts: m.Conflicts}}
+		return option.Some[seq]{seq{Text: classes.Marked(ours.Text, theirs.Text) + "\n", Conflicts: m.Conflicts}}
 	}
-	option.Some[seq]{Value: seq{Text: before + m.Text + after, Conflicts: []string{}}}
+	option.Some[seq]{seq{Text: before + m.Text + after, Conflicts: []string{}}}
 }

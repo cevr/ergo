@@ -47,13 +47,13 @@ func PriorityName(p Priority) string {
 func PriorityNamed(name string) option.Option[Priority] {
 	match name {
 	case "low":
-		option.Some[Priority]{Value: Low}
+		option.Some[Priority]{Low}
 	case "medium":
-		option.Some[Priority]{Value: Medium}
+		option.Some[Priority]{Medium}
 	case "high":
-		option.Some[Priority]{Value: High}
+		option.Some[Priority]{High}
 	case "urgent":
-		option.Some[Priority]{Value: Urgent}
+		option.Some[Priority]{Urgent}
 	case _:
 		option.None
 	}
@@ -69,7 +69,7 @@ law PriorityNamesRoundTrip(p Priority, name string) {
 	case option.None:
 		true
 	}
-	read && PriorityNamed(PriorityName(p)) == option.Some[Priority]{Value: p}
+	read && PriorityNamed(PriorityName(p)) == option.Some[Priority]{p}
 }
 
 // Priorities is every priority, least urgent first.

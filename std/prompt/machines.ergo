@@ -79,7 +79,7 @@ law SelectStaysInRange(n int, codes []int) {
 func KeyOf(code int) term.Key {
 	let c = if code < 0 { -(code % 40) } else { code % 40 }
 	if c < 12 {
-		term.Char{Text: charOf(c)}
+		term.Char{charOf(c)}
 	} else if c < 18 {
 		term.Up
 	} else if c < 24 {
@@ -99,7 +99,7 @@ func KeyOf(code int) term.Key {
 	} else if c == 37 {
 		term.EndOfInput
 	} else {
-		term.Other{Bytes: "\x1b[5~"}
+		term.Other{"\x1b[5~"}
 	}
 }
 
@@ -169,7 +169,7 @@ func TypingStep(s Typing, k term.Key) machines.Decision[Typing, option.Option[st
 		}
 		machines.Stay[Typing]{Next: Typing{Ask: s.Ask, Typed: dropLast(s.Typed)}}
 	case term.Return:
-		machines.Done[option.Option[string]]{Output: option.Some[string]{Value: if s.Typed == "" { s.Ask.Default } else { s.Typed }}}
+		machines.Done[option.Option[string]]{Output: option.Some[string]{if s.Typed == "" { s.Ask.Default } else { s.Typed }}}
 	case term.Escape, term.Interrupt, term.EndOfInput:
 		machines.Done[option.Option[string]]{Output: option.None}
 	case term.Tab, term.Up, term.Down, term.Left, term.Right, term.Home, term.End, term.Insert, term.Delete, term.PageUp, term.PageDown, term.F, term.Chord, term.Wheel, term.Resized, term.Other:
@@ -228,7 +228,7 @@ func PickingStep(s Picking, k term.Key) machines.Decision[Picking, option.Option
 		if n == 0 {
 			return machines.Reject
 		}
-		machines.Done[option.Option[int]]{Output: option.Some[int]{Value: s.At}}
+		machines.Done[option.Option[int]]{Output: option.Some[int]{s.At}}
 	case term.Escape, term.Interrupt, term.EndOfInput:
 		machines.Done[option.Option[int]]{Output: option.None}
 	case term.Char, term.Backspace, term.Left, term.Right, term.Paste, term.Home, term.End, term.Insert, term.Delete, term.PageUp, term.PageDown, term.F, term.Chord, term.Wheel, term.Resized, term.Other:
@@ -287,7 +287,7 @@ func MarkingStep(s Marking, k term.Key) machines.Decision[Marking, option.Option
 				chosen = chosen.Append(i)
 			}
 		}
-		machines.Done[option.Option[[]int]]{Output: option.Some[[]int]{Value: chosen}}
+		machines.Done[option.Option[[]int]]{Output: option.Some[[]int]{chosen}}
 	case term.Escape, term.Interrupt, term.EndOfInput:
 		machines.Done[option.Option[[]int]]{Output: option.None}
 	case term.Backspace, term.Left, term.Right, term.Paste, term.Home, term.End, term.Insert, term.Delete, term.PageUp, term.PageDown, term.F, term.Chord, term.Wheel, term.Resized, term.Other:
@@ -300,7 +300,7 @@ func MarkingStep(s Marking, k term.Key) machines.Decision[Marking, option.Option
 test SpaceTogglesTheOptionUnderTheCursorAlone {
 	let choice = Choice{Message: "mark", Options: []string{"a", "b", "c"}}
 	let s = Marking{Ask: choice, At: 1, Marked: []bool{false, false, false}}
-	let got = match MarkingStep(s, term.Char{Text: " "}) {
+	let got = match MarkingStep(s, term.Char{" "}) {
 	case machines.Stay[Marking] as st:
 		st.Next.Marked
 	case _:
@@ -340,14 +340,14 @@ func AskingStep(s Asking, k term.Key) machines.Decision[Asking, option.Option[bo
 	match k {
 	case term.Char as c:
 		if c.Text == "y" || c.Text == "Y" {
-			return machines.Done[option.Option[bool]]{Output: option.Some[bool]{Value: true}}
+			return machines.Done[option.Option[bool]]{Output: option.Some[bool]{true}}
 		}
 		if c.Text == "n" || c.Text == "N" {
-			return machines.Done[option.Option[bool]]{Output: option.Some[bool]{Value: false}}
+			return machines.Done[option.Option[bool]]{Output: option.Some[bool]{false}}
 		}
 		machines.Ignore
 	case term.Return:
-		machines.Done[option.Option[bool]]{Output: option.Some[bool]{Value: s.Ask.Default}}
+		machines.Done[option.Option[bool]]{Output: option.Some[bool]{s.Ask.Default}}
 	case term.Escape, term.Interrupt, term.EndOfInput:
 		machines.Done[option.Option[bool]]{Output: option.None}
 	case term.Backspace, term.Tab, term.Up, term.Down, term.Left, term.Right, term.Paste, term.Home, term.End, term.Insert, term.Delete, term.PageUp, term.PageDown, term.F, term.Chord, term.Wheel, term.Resized, term.Other:
@@ -357,9 +357,9 @@ func AskingStep(s Asking, k term.Key) machines.Decision[Asking, option.Option[bo
 
 // ConfirmUpperYAnswersYes: Y answers yes, as y does.
 test ConfirmUpperYAnswersYes {
-	let yes = match AskingStep(startAsking(Question{Message: "ok", Default: false}), term.Char{Text: "Y"}) {
+	let yes = match AskingStep(startAsking(Question{Message: "ok", Default: false}), term.Char{"Y"}) {
 	case machines.Done[option.Option[bool]] as d:
-		d.Output == option.Some[bool]{Value: true}
+		d.Output == option.Some[bool]{true}
 	case _:
 		false
 	}
@@ -371,13 +371,13 @@ test ConfirmUpperYAnswersYes {
 law ReturnAnswersTheDefault(yes bool, fallback string) {
 	let confirmed = match AskingStep(startAsking(Question{Message: "ok", Default: yes}), term.Return) {
 	case machines.Done[option.Option[bool]] as d:
-		d.Output == option.Some[bool]{Value: yes}
+		d.Output == option.Some[bool]{yes}
 	case _:
 		false
 	}
 	let typed = match TypingStep(startTyping(Text{Message: "name", Default: fallback, Masked: false}), term.Return) {
 	case machines.Done[option.Option[string]] as d:
-		d.Output == option.Some[string]{Value: fallback}
+		d.Output == option.Some[string]{fallback}
 	case _:
 		false
 	}
@@ -396,7 +396,7 @@ type Asker machine[Asking, term.Key] {
 	step:    AskingStep,
 }
 
-func startAsking(q Question) Asking { Asking{Ask: q} }
+func startAsking(q Question) Asking { Asking{q} }
 
 // dropLast is s without its last rune.
 func dropLast(s string) string {

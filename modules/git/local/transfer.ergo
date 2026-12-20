@@ -7,19 +7,19 @@ import github.com/cevr/ergo/modules/git/wpack
 func readObjectChecked(id oid.OID, maxBytes int) pack.Object fails MissingObject | TransferFailed needs pack.ObjectStore {
 	pack.ObjectStore.Read(id, maxBytes) catch {
 	case pack.Missing as e:
-		return MissingObject{OID: e.OID}
+		return MissingObject{e.OID}
 	case pack.Corrupt as e:
-		return TransferFailed{Detail: e.Why}
+		return TransferFailed{e.Why}
 	case pack.MismatchedPair as e:
-		return TransferFailed{Detail: "mismatched pack pair: " + e.PackPath}
+		return TransferFailed{"mismatched pack pair: " + e.PackPath}
 	case pack.Collision as e:
-		return TransferFailed{Detail: "sha1 collision: " + e.Digest}
+		return TransferFailed{"sha1 collision: " + e.Digest}
 	case pack.LimitExceeded:
-		return TransferFailed{Detail: "object exceeds byte limit"}
+		return TransferFailed{"object exceeds byte limit"}
 	case pack.DepthExceeded:
-		return TransferFailed{Detail: "delta chain depth exceeded"}
+		return TransferFailed{"delta chain depth exceeded"}
 	case pack.IOFailed as e:
-		return TransferFailed{Detail: e.Op + ": " + e.Detail}
+		return TransferFailed{e.Op + ": " + e.Detail}
 	}
 }
 
@@ -30,9 +30,9 @@ func childOIDsOfObject(format oid.Format, obj pack.Object) []oid.OID fails Trans
 	case oid.Commit:
 		let parsed = tree.ParseCommit(format, obj.Data) catch {
 		case tree.CorruptCommit as e:
-			return TransferFailed{Detail: e.Reason}
+			return TransferFailed{e.Reason}
 		case tree.CorruptSignature as e:
-			return TransferFailed{Detail: e.Reason}
+			return TransferFailed{e.Reason}
 		}
 		let mut out = []oid.OID{parsed.Tree}
 		for p in parsed.Parents {
@@ -42,13 +42,13 @@ func childOIDsOfObject(format oid.Format, obj pack.Object) []oid.OID fails Trans
 	case oid.Tree:
 		let entries = tree.ParseTree(format, obj.Data) catch {
 		case tree.CorruptTree as e:
-			return TransferFailed{Detail: e.Reason}
+			return TransferFailed{e.Reason}
 		case tree.InvalidEntryName as e:
-			return TransferFailed{Detail: e.Reason}
+			return TransferFailed{e.Reason}
 		case tree.UnsortedTree:
-			return TransferFailed{Detail: "unsorted tree"}
+			return TransferFailed{"unsorted tree"}
 		case tree.DuplicateEntry as e:
-			return TransferFailed{Detail: "duplicate tree entry: " + e.Name}
+			return TransferFailed{"duplicate tree entry: " + e.Name}
 		}
 		let mut out = []oid.OID{}
 		for e in entries {
@@ -60,9 +60,9 @@ func childOIDsOfObject(format oid.Format, obj pack.Object) []oid.OID fails Trans
 	case oid.Tag:
 		let parsed = tree.ParseTag(format, obj.Data) catch {
 		case tree.CorruptTag as e:
-			return TransferFailed{Detail: e.Reason}
+			return TransferFailed{e.Reason}
 		case tree.CorruptSignature as e:
-			return TransferFailed{Detail: e.Reason}
+			return TransferFailed{e.Reason}
 		}
 		[]oid.OID{parsed.Target}
 	}

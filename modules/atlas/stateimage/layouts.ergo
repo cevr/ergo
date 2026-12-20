@@ -193,7 +193,7 @@ func getLimit(v View, c mut Cursor) turn.LimitState fails BadField {
 	case 2:
 		turn.LimitResumed
 	case _:
-		turn.LimitCancelled{Reason: reason}
+		turn.LimitCancelled{reason}
 	}
 	turn.LimitState{
 		Key:                key,

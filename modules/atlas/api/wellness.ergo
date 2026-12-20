@@ -37,11 +37,11 @@ func WellnessStatusName(s WellnessStatus) string {
 func ParseWellnessStatus(raw string) option.Option[WellnessStatus] {
 	match raw {
 	case "healthy":
-		option.Some[WellnessStatus]{Value: WellnessHealthy}
+		option.Some[WellnessStatus]{WellnessHealthy}
 	case "degraded":
-		option.Some[WellnessStatus]{Value: WellnessDegraded}
+		option.Some[WellnessStatus]{WellnessDegraded}
 	case "unhealthy":
-		option.Some[WellnessStatus]{Value: WellnessUnhealthy}
+		option.Some[WellnessStatus]{WellnessUnhealthy}
 	case _:
 		option.None
 	}
@@ -49,7 +49,7 @@ func ParseWellnessStatus(raw string) option.Option[WellnessStatus] {
 
 // WellnessStatusNameRoundTrips verifies every WellnessStatus survives formatting and parsing.
 law WellnessStatusNameRoundTrips(s WellnessStatus) {
-	ParseWellnessStatus(WellnessStatusName(s)) == option.Some[WellnessStatus]{Value: s}
+	ParseWellnessStatus(WellnessStatusName(s)) == option.Some[WellnessStatus]{s}
 }
 
 // SeverityInfo classifies an informational wellness observation.
@@ -80,11 +80,11 @@ func WellnessSeverityName(s WellnessSeverity) string {
 func ParseWellnessSeverity(raw string) option.Option[WellnessSeverity] {
 	match raw {
 	case "info":
-		option.Some[WellnessSeverity]{Value: SeverityInfo}
+		option.Some[WellnessSeverity]{SeverityInfo}
 	case "warn":
-		option.Some[WellnessSeverity]{Value: SeverityWarn}
+		option.Some[WellnessSeverity]{SeverityWarn}
 	case "critical":
-		option.Some[WellnessSeverity]{Value: SeverityCritical}
+		option.Some[WellnessSeverity]{SeverityCritical}
 	case _:
 		option.None
 	}
@@ -92,7 +92,7 @@ func ParseWellnessSeverity(raw string) option.Option[WellnessSeverity] {
 
 // WellnessSeverityNameRoundTrips verifies every WellnessSeverity round-trips via its name.
 law WellnessSeverityNameRoundTrips(s WellnessSeverity) {
-	ParseWellnessSeverity(WellnessSeverityName(s)) == option.Some[WellnessSeverity]{Value: s}
+	ParseWellnessSeverity(WellnessSeverityName(s)) == option.Some[WellnessSeverity]{s}
 }
 
 // WellnessPolicy parameterizes non-spawning periodic and on-demand wellness checks.
@@ -446,7 +446,7 @@ func EvaluateWellness(store memory.Store, cap HostCapacity, policy WellnessPolic
 		findings = f3
 	case option.None:
 		let errText = measureErrorText(cap, policy.Volumes)
-		hostErr = json.Present[string]{Value: errText}
+		hostErr = json.Present[string]{errText}
 		checks = checks.Append(WellnessCheck{
 			Name:    "host_capacity",
 			Healthy: false,
@@ -495,7 +495,7 @@ func readStoreForWellness(store memory.Store) option.Option[wellnessStoreState] 
 	case memory.StoreFailed:
 		return option.None
 	}
-	option.Some[wellnessStoreState]{Value: wellnessStoreState{snap: snap, eventsCount: evs.Len()}}
+	option.Some[wellnessStoreState]{wellnessStoreState{snap: snap, eventsCount: evs.Len()}}
 }
 
 func measureCapacityForWellness(cap HostCapacity, vols []string) option.Option[HostCapacityReport] {
@@ -503,7 +503,7 @@ func measureCapacityForWellness(cap HostCapacity, vols []string) option.Option[H
 	case HostCapacityFailed:
 		return option.None
 	}
-	option.Some[HostCapacityReport]{Value: rep}
+	option.Some[HostCapacityReport]{rep}
 }
 
 func measureErrorText(cap HostCapacity, vols []string) string {
@@ -587,15 +587,15 @@ func StepWellnessTick(m WellnessMonitor, store memory.Store, cap HostCapacity, n
 type failingStoreStub {} implements memory.Store
 
 func Execute(f failingStoreStub, env memory.Envelope) memory.ExecuteResult fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed {
-	memory.StoreFailed{Reason: "injected store read error"}
+	memory.StoreFailed{"injected store read error"}
 }
 
 func Snapshot(f failingStoreStub) memory.State fails memory.StoreFailed {
-	memory.StoreFailed{Reason: "injected snapshot error"}
+	memory.StoreFailed{"injected snapshot error"}
 }
 
 func Events(f failingStoreStub, fromSeq int) []memory.StoredEvent fails memory.StoreFailed {
-	memory.StoreFailed{Reason: "injected events error"}
+	memory.StoreFailed{"injected events error"}
 }
 
 func GetThreadView(f failingStoreStub, id handle.ThreadID) option.Option[memory.ThreadView] fails memory.StoreFailed {
@@ -623,23 +623,23 @@ func GetKernelView(f failingStoreStub, sessionID handle.SessionID) memory.Kernel
 }
 
 func GetLeaseAndBoot(f failingStoreStub, query memory.BootQuery) memory.BootLeaseView fails memory.StoreFailed {
-	memory.StoreFailed{Reason: "injected boot error"}
+	memory.StoreFailed{"injected boot error"}
 }
 
 func GetOwnerHold(f failingStoreStub) option.Option[memory.OwnerHold] fails memory.StoreFailed {
-	return memory.StoreFailed{Reason: "store unavailable"}
+	return memory.StoreFailed{"store unavailable"}
 }
 
 func GetUnitSteps(f failingStoreStub, run string) []memory.UnitStep fails memory.StoreFailed {
-	return memory.StoreFailed{Reason: "store unavailable"}
+	return memory.StoreFailed{"store unavailable"}
 }
 
 func GetPlanSteps(f failingStoreStub, plan string) []memory.PlanStep fails memory.StoreFailed {
-	return memory.StoreFailed{Reason: "store unavailable"}
+	return memory.StoreFailed{"store unavailable"}
 }
 
 func GetLandLease(f failingStoreStub) option.Option[memory.LandLease] fails memory.StoreFailed {
-	return memory.StoreFailed{Reason: "store unavailable"}
+	return memory.StoreFailed{"store unavailable"}
 }
 
 func GetExperimentLog(f failingStoreStub, unit string) []memory.ExpRecord fails memory.StoreFailed {
@@ -651,15 +651,15 @@ func GetMeasureSlot(f failingStoreStub, host string) option.Option[memory.Measur
 }
 
 func GetOpenWork(f failingStoreStub) memory.OpenWork fails memory.StoreFailed {
-	return memory.StoreFailed{Reason: "store unavailable"}
+	return memory.StoreFailed{"store unavailable"}
 }
 
 func GetRunLives(f failingStoreStub) []memory.RunLife fails memory.StoreFailed {
-	return memory.StoreFailed{Reason: "store unavailable"}
+	return memory.StoreFailed{"store unavailable"}
 }
 
 func GetMeterLines(f failingStoreStub, filter memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed {
-	memory.StoreFailed{Reason: "injected meter error"}
+	memory.StoreFailed{"injected meter error"}
 }
 
 // WellnessDetectsHealthyDegradedAndFailures verifies EvaluateWellness surfaces dead-owner calls, due holds, high load, host failure, and store failures.

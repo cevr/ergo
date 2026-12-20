@@ -54,7 +54,7 @@ func Step(b Box, sig Signal) machines.Decision[Box, []Effect] {
 		if !b.Open || p.Index < 0 || p.Index >= b.Count {
 			return machines.Ignore
 		}
-		machines.Emit[Box, []Effect]{Next: Box{..b, Open: false}, Output: []Effect{Selected{Index: p.Index}, Focus}}
+		machines.Emit[Box, []Effect]{Next: Box{..b, Open: false}, Output: []Effect{Selected{p.Index}, Focus}}
 	case Dismissed:
 		if !b.Open {
 			return machines.Ignore
@@ -99,15 +99,15 @@ func signalOf(op int, count int) Signal {
 	let n = if op < 0 { -(op / 2) } else { op }
 	match n % 6 {
 	case 0:
-		Pressed{Selected: n/6%(count+2) - 1}
+		Pressed{n/6%(count+2) - 1}
 	case 1:
-		Moved{By: n/6%5 - 2}
+		Moved{n/6%5 - 2}
 	case 2:
-		Ended{Last: n/6%2 == 0}
+		Ended{n/6%2 == 0}
 	case 3:
-		Hovered{Index: n/6%(count+2) - 1}
+		Hovered{n/6%(count+2) - 1}
 	case 4:
-		Picked{Index: n/6%(count+2) - 1}
+		Picked{n/6%(count+2) - 1}
 	case _:
 		Dismissed
 	}
@@ -143,7 +143,7 @@ law OnlyAPickSelects(size int where 1 <= size && size <= 6, ops []int) {
 		}
 		let want = match sig {
 		case Picked as p:
-			if b.Open && p.Index >= 0 && p.Index < size { []Effect{Selected{Index: p.Index}, Focus} } else { []Effect{} }
+			if b.Open && p.Index >= 0 && p.Index < size { []Effect{Selected{p.Index}, Focus} } else { []Effect{} }
 		case Dismissed:
 			if b.Open { []Effect{Focus} } else { []Effect{} }
 		case Pressed, Moved, Ended, Hovered:

@@ -154,15 +154,15 @@ func scopeThreadCmd(dst State, src State, cmd Command) State {
 func scopeHandleAndSubagentCmd(dst State, src State, cmd Command) State {
 	match cmd {
 	case CmdInitSubagentTree as c:
-		scopeWithTree(dst, src, option.Some[handle.ThreadID]{Value: c.RootID})
+		scopeWithTree(dst, src, option.Some[handle.ThreadID]{c.RootID})
 	case CmdSpawnSubagent as c:
-		scopeWithTree(dst, src, option.Some[handle.ThreadID]{Value: c.RootID})
+		scopeWithTree(dst, src, option.Some[handle.ThreadID]{c.RootID})
 	case CmdSubagentControlHandle as c:
-		scopeWithTree(dst, src, option.Some[handle.ThreadID]{Value: c.RootID})
+		scopeWithTree(dst, src, option.Some[handle.ThreadID]{c.RootID})
 	case CmdSubagentSettleHandle as c:
-		scopeWithTree(dst, src, option.Some[handle.ThreadID]{Value: c.RootID})
+		scopeWithTree(dst, src, option.Some[handle.ThreadID]{c.RootID})
 	case CmdSubagentHandBack as c:
-		scopeWithTree(dst, src, option.Some[handle.ThreadID]{Value: c.RootID})
+		scopeWithTree(dst, src, option.Some[handle.ThreadID]{c.RootID})
 	case CmdOpenHandle as c:
 		let d1 = scopeWithHandle(dst, src, c.Spec.ID)
 		scopeWithTree(d1, src, c.SubagentRoot)

@@ -13,10 +13,10 @@ import regexengine/syntax
 type Engine {} implements engine.Engine
 
 // Compile is the Matcher of pattern.
-func Compile(_ Engine, pattern syntax.Node) engine.Matcher { Tree{pattern: pattern} }
+func Compile(_ Engine, pattern syntax.Node) engine.Matcher { Tree{pattern} }
 
 // Search deliberately retains the original expansion as the reference.
-func Search(_ Engine, pattern syntax.Node) engine.Matcher { Tree{pattern: syntax.Search(pattern)} }
+func Search(_ Engine, pattern syntax.Node) engine.Matcher { Tree{syntax.Search(pattern)} }
 
 // Tree is a pattern that backtrack matches by walking it.
 type Tree { pattern syntax.Node } implements engine.Matcher

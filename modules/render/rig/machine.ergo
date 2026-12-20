@@ -408,7 +408,7 @@ func startValues(inputs []Input) []Value {
 		case IntInput:
 			out = out.Append(IntValue{Name: inp.Name, Value: 0})
 		case TriggerInput:
-			out = out.Append(TriggerValue{Name: inp.Name})
+			out = out.Append(TriggerValue{inp.Name})
 		}
 	}
 	out
@@ -422,7 +422,7 @@ func applied(vals []Value, sig Signal) []Value {
 	case SetInt as s:
 		changed(vals, IntValue{Name: s.Name, Value: s.Value})
 	case Fire as f:
-		changed(vals, TriggerValue{Name: f.Name})
+		changed(vals, TriggerValue{f.Name})
 	}
 }
 
@@ -510,31 +510,31 @@ func intOf(vals []Value, name string) int {
 func validate(doc Doc) fails BadDoc {
 	let m = doc.Machine
 	if m.States.Len() == 0 {
-		return BadDoc{Reason: "the machine has no states"}
+		return BadDoc{"the machine has no states"}
 	}
 	if !hasState(m, m.Initial) {
-		return BadDoc{Reason: "the initial state \(m.Initial) is not declared"}
+		return BadDoc{"the initial state \(m.Initial) is not declared"}
 	}
 	for tr in m.Transitions {
 		if !hasState(m, tr.From) {
-			return BadDoc{Reason: "a transition leaves \(tr.From), which is not a state"}
+			return BadDoc{"a transition leaves \(tr.From), which is not a state"}
 		}
 		if !hasState(m, tr.To) {
-			return BadDoc{Reason: "a transition enters \(tr.To), which is not a state"}
+			return BadDoc{"a transition enters \(tr.To), which is not a state"}
 		}
 		if !fits(m, tr.When) {
-			return BadDoc{Reason: "a guard names an input of another type or none"}
+			return BadDoc{"a guard names an input of another type or none"}
 		}
 	}
 	for e in doc.Events {
 		if !fitsSignal(m, e.Signal) {
-			return BadDoc{Reason: "an event names an input of another type or none"}
+			return BadDoc{"an event names an input of another type or none"}
 		}
 	}
 	for s in m.States {
 		for tr in s.Tracks {
 			if isColor(tr.Channel) && isClip(doc.Scene.Nodes, tr.Node) {
-				return BadDoc{Reason: "a clip node has no colour channel"}
+				return BadDoc{"a clip node has no colour channel"}
 			}
 		}
 	}
@@ -744,7 +744,7 @@ let rigMachine = RigMachine{Initial: "idle", Inputs: []Input{
 	Transition{From: "idle", To: "walk", When: IsSet{Name: "walk", Value: true}, Blend: blendWalk},
 	Transition{From: "idle", To: "jump", When: AtLeast{Name: "speed", Value: 0}, Blend: blendJump},
 	Transition{From: "idle", To: "walk", When: IsSet{Name: "walk", Value: false}, Blend: blendWalk},
-	Transition{From: "walk", To: "jump", When: Fired{Name: "jump"}, Blend: blendHold},
+	Transition{From: "walk", To: "jump", When: Fired{"jump"}, Blend: blendHold},
 	Transition{From: "jump", To: "idle", When: Always, Blend: blendHold},
 }}
 
@@ -764,7 +764,7 @@ func docOf(a int, b int) Doc {
 	let events = []Event{
 		Event{At: atWalk, Signal: SetBool{Name: "walk", Value: pick(a, 2) == 0}},
 		Event{At: atSpeed, Signal: SetInt{Name: "speed", Value: pick(b, 3) * 10}},
-		Event{At: atJump, Signal: Fire{Name: "jump"}},
+		Event{At: atJump, Signal: Fire{"jump"}},
 	}
 	Doc{Scene: machineScene, Machine: rigMachine, Events: events}
 }

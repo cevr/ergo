@@ -23,7 +23,7 @@ func Remove(c Column, id string) Removed {
 	let mut found option.Option[Card] = option.None
 	for card in c.Cards {
 		if card.ID == id {
-			found = option.Some[Card]{Value: card}
+			found = option.Some[Card]{card}
 		} else {
 			cards = cards.Append(card)
 		}
@@ -36,8 +36,8 @@ func Remove(c Column, id string) Removed {
 // a key made past the end as if the column were empty would not.)
 func Insert(c Column, card Card, at int) Column {
 	let i = if at < 0 { 0 } else if at > c.Cards.Len() { c.Cards.Len() } else { at }
-	let lo option.Option[string] = if i == 0 { option.None } else { option.Some[string]{Value: c.Cards[i-1].Key} }
-	let hi option.Option[string] = if i == c.Cards.Len() { option.None } else { option.Some[string]{Value: c.Cards[i].Key} }
+	let lo option.Option[string] = if i == 0 { option.None } else { option.Some[string]{c.Cards[i-1].Key} }
+	let hi option.Option[string] = if i == c.Cards.Len() { option.None } else { option.Some[string]{c.Cards[i].Key} }
 	let placed = Card{..card, Key: sortkey.Between(lo, hi)}
 	let mut cards = []Card{}
 	for j in 0..c.Cards.Len() {
@@ -223,7 +223,7 @@ func Where(columns []Column, id string) option.Option[Spot] {
 	for c in columns {
 		for i, card in c.Cards {
 			if card.ID == id {
-				return option.Some[Spot]{Value: Spot{Column: c.ID, Index: i}}
+				return option.Some[Spot]{Spot{Column: c.ID, Index: i}}
 			}
 		}
 	}

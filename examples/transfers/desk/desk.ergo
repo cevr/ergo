@@ -67,7 +67,7 @@ func Step(d Desk, s Signal) machines.Decision[Desk, core.Never] {
 			return machines.Ignore
 		}
 		let set = func(r Row) Row {
-			if r.ID == t.ID { Row{ID: r.ID, File: r.File, Transfer: r.Transfer, Run: r.Run, Due: option.Some{Value: t.Due}} } else { r }
+			if r.ID == t.ID { Row{ID: r.ID, File: r.File, Transfer: r.Transfer, Run: r.Run, Due: option.Some{t.Due}} } else { r }
 		}
 		machines.Stay[Desk]{Next: Desk{Rows: slices.Transform(d.Rows, set), Next: d.Next}}
 	case Arrived as a:
@@ -115,7 +115,7 @@ func timing(d Desk) option.Option[machines.Work[Signal, time.Clock | time.Schedu
 	if slices.IndexFunc(d.Rows, sending) < 0 {
 		return option.None
 	}
-	option.Some{machines.Work[Signal, time.Clock | time.Scheduler]{Start: func(send entry func(s Signal)) needs time.Clock | time.Scheduler {
+	option.Some{machines.Work[Signal, time.Clock | time.Scheduler]{func(send entry func(s Signal)) needs time.Clock | time.Scheduler {
 		let now = time.Clock.Now()
 		let mut first option.Option[due] = option.None
 		for r in d.Rows {
@@ -132,9 +132,9 @@ func timing(d Desk) option.Option[machines.Work[Signal, time.Clock | time.Schedu
 			}
 			first = match first {
 			case option.Some[due] as f:
-				if time.Before(at, f.Value.At) { option.Some{Value: due{At: at, ID: r.ID, Run: r.Run}} } else { first }
+				if time.Before(at, f.Value.At) { option.Some{due{At: at, ID: r.ID, Run: r.Run}} } else { first }
 			case option.None:
-				option.Some{Value: due{At: at, ID: r.ID, Run: r.Run}}
+				option.Some{due{At: at, ID: r.ID, Run: r.Run}}
 			}
 		}
 		match first {

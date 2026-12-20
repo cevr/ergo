@@ -17,17 +17,17 @@ type RenderError {
 func valueResultTarget(target string) option.Option[string] {
 	match target {
 	case "os.Stat":
-		option.Some{Value: HostFS + ".Stat"}
+		option.Some{HostFS + ".Stat"}
 	case "os.Lstat":
-		option.Some{Value: HostFS + ".Lstat"}
+		option.Some{HostFS + ".Lstat"}
 	case "os.ReadDir":
-		option.Some{Value: HostFS + ".ReadDir"}
+		option.Some{HostFS + ".ReadDir"}
 	case "os.File.Stat":
-		option.Some{Value: HostFS + ".FileStat"}
+		option.Some{HostFS + ".FileStat"}
 	case "os.File.ReadDir":
-		option.Some{Value: HostFS + ".FileReadDir"}
+		option.Some{HostFS + ".FileReadDir"}
 	case "os.File.Readdir":
-		option.Some{Value: HostFS + ".FileReaddir"}
+		option.Some{HostFS + ".FileReaddir"}
 	case _:
 		option.None
 	}
@@ -64,14 +64,14 @@ func AsMethod(text string, fn string, method string) option.Option[string] {
 		} else if b == ')' {
 			if depth == 0 {
 				if i > 0 {
-					return option.Some{Value: "func (" + rest[0:i] + ") " + method + "()" + rest[i+1:rest.Len()]}
+					return option.Some{"func (" + rest[0:i] + ") " + method + "()" + rest[i+1:rest.Len()]}
 				}
 				return option.None
 			}
 			depth = depth - 1
 		} else if b == ',' && depth == 0 {
 			let after = strings.TrimPrefix(rest[i+1:rest.Len()], " ")
-			return option.Some{Value: "func (" + rest[0:i] + ") " + method + "(" + after}
+			return option.Some{"func (" + rest[0:i] + ") " + method + "(" + after}
 		}
 	}
 	option.None
@@ -86,14 +86,14 @@ func ValueResults(bound string, ctx MapContext, ds []Decl) []Decl {
 			continue
 		}
 		let via = match valueResultTarget(bound + "." + d.Name) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			continue
 		}
 		let (pkgPath, fnName) = splitRef(via)
 		let declIdx = match LookupGoDecl(ctx.GD, pkgPath, fnName) {
-		case option.Some{Value: idx}:
+		case option.Some{idx}:
 			idx
 		case option.None:
 			continue
@@ -104,7 +104,7 @@ func ValueResults(bound string, ctx MapContext, ds []Decl) []Decl {
 		if d.Kind == BindMethod && nd.Refused == "" {
 			let (_, method) = splitRef(d.Name)
 			match AsMethod(nd.Ergo, fnName, method) {
-			case option.Some{Value: text}:
+			case option.Some{text}:
 				nd.Kind = BindMethod
 				nd.Ergo = text
 			case option.None:
@@ -136,7 +136,7 @@ func SameDecl(a Decl, b Decl) bool {
 func findLineByName(di Decl, name string) option.Option[Line] {
 	for l in di.Lines {
 		if l.Name == name {
-			return option.Some{Value: l}
+			return option.Some{l}
 		}
 	}
 	option.None
@@ -191,7 +191,7 @@ func tryMergeStruct(d mut Decl, platforms []Platform, byName []Map[string, Decl]
 		match m.Get(name) {
 		case option.None:
 			return false
-		case option.Some{Value: di}:
+		case option.Some{di}:
 			if di.Kind != BindType || di.Refused != "" || !strings.HasSuffix(di.Go, " struct") {
 				return false
 			}
@@ -227,7 +227,7 @@ func tryMergeStruct(d mut Decl, platforms []Platform, byName []Map[string, Decl]
 				match findLineByName(dj, l.Name) {
 				case option.None:
 					alike = false
-				case option.Some{Value: lj}:
+				case option.Some{lj}:
 					if lj.Text != l.Text || lj.Go != l.Go {
 						alike = false
 					}
@@ -314,7 +314,7 @@ func Merge(platforms []Platform, decls [][]Decl) []Decl {
 		let mut first = emptyDecl(BindFunc, name, "", "")
 		let mut inFirst = false
 		match byName[0].Get(name) {
-		case option.Some{Value: d}:
+		case option.Some{d}:
 			first = d
 			inFirst = true
 		case option.None:
@@ -325,7 +325,7 @@ func Merge(platforms []Platform, decls [][]Decl) []Decl {
 			match byName[i].Get(name) {
 			case option.None:
 				missing = missing.Append(PlatformText(platforms[i]))
-			case option.Some{Value: d}:
+			case option.Some{d}:
 				if !SameDecl(d, first) {
 					differ = differ.Append(PlatformText(platforms[i]))
 				}
@@ -334,7 +334,7 @@ func Merge(platforms []Platform, decls [][]Decl) []Decl {
 		if !inFirst {
 			for i in 0..decls.Len() {
 				match byName[i].Get(name) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					first = d
 					break
 				case option.None:
@@ -413,7 +413,7 @@ func badRefs(refs []string, path string, local Map[string, bool], refused Map[st
 		let (p, name) = splitRef(ref)
 		if p == "" {
 			match local.Get(name) {
-			case option.Some{Value: has}:
+			case option.Some{has}:
 				if has {
 					return "the package declares its own " + name + ", which hides Ergo's " + name + " in the binding"
 				}
@@ -421,7 +421,7 @@ func badRefs(refs []string, path string, local Map[string, bool], refused Map[st
 			}
 		} else if p == path {
 			match refused.Get(name) {
-			case option.Some{Value: isRef}:
+			case option.Some{isRef}:
 				if isRef {
 					return "it names the refused type " + name
 				}
@@ -445,7 +445,7 @@ func Close(path string, decls []Decl, refusedRefs []string) []Decl {
 			return false
 		}
 		match ext.Get(ref) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			false
@@ -495,7 +495,7 @@ func replacePlaceholders(text string, local Map[string, string]) string {
 		}
 		let k = text[keyStart : keyStart+endRel]
 		match local.Get(k) {
-		case option.Some{Value: repl}:
+		case option.Some{repl}:
 			strings.WriteString(&out, repl)
 		case option.None:
 			strings.WriteString(&out, open+k+close)
@@ -578,7 +578,7 @@ func Render(path string, name string, stamp string, module string, decls []Decl)
 	for k in sortedErgo {
 		let trimmed = strings.TrimPrefix(k, "ergo:")
 		let (p, n0) = match strings.Cut(trimmed, " ") {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			(h.Before, h.After)
 		case option.None:
 			(trimmed, "")
@@ -599,7 +599,7 @@ func Render(path string, name string, stamp string, module string, decls []Decl)
 	}
 	for k in sortedGo {
 		let (p, n0) = match strings.Cut(k, " ") {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			(h.Before, h.After)
 		case option.None:
 			(k, "")
@@ -638,7 +638,7 @@ func Render(path string, name string, stamp string, module string, decls []Decl)
 
 func applyCloserDecls(path string, platforms []Platform, perPlat []MapContext, facts FactsTable, ft gofacts.FactTable, done mut Map[string, []Decl]) []Decl {
 	match (*done).Get(path) {
-	case option.Some{Value: ds}:
+	case option.Some{ds}:
 		return ds
 	case option.None:
 	}
@@ -719,7 +719,7 @@ func BindFiles(platforms []Platform, goVersion string, targets []BindManyTarget,
 law AsMethodRewritesReceiver() {
 	let a = AsMethod("func FileStat(f *File) Info fails go.Error", "FileStat", "Stat")
 	let b = AsMethod("func Zero() int", "Zero", "Zero")
-	a == option.Some{Value: "func (f *File) Stat() Info fails go.Error"} && b == option.None
+	a == option.Some{"func (f *File) Stat() Info fails go.Error"} && b == option.None
 }
 
 // MergeCloseAndRender exercises struct merging, refusal propagation, and formatted rendering.

@@ -62,7 +62,7 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 	case ActStartCell:
 		match s.Phase {
 		case CellIdle:
-			Stay[KernelModelState]{Next: KernelModelState{..s, Phase: CellRunning}}
+			Stay[KernelModelState]{KernelModelState{..s, Phase: CellRunning}}
 		case CellRunning, CellTask, CellFinished, CellCancelled:
 			Ignore
 		}
@@ -72,14 +72,14 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 			let nextSteps = s.CallWaitSteps + 1
 			if nextSteps >= MaxCallWaitSteps() {
 				let handedA handle.Disposition = if handle.IsOpen(s.CallADisp) { handle.DispHanded } else { s.CallADisp }
-				Stay[KernelModelState]{Next: KernelModelState{
+				Stay[KernelModelState]{KernelModelState{
 					..s,
 					Phase:         CellTask,
 					CallADisp:     handedA,
 					CallWaitSteps: MaxCallWaitSteps(),
 				}}
 			} else {
-				Stay[KernelModelState]{Next: KernelModelState{..s, CallWaitSteps: nextSteps}}
+				Stay[KernelModelState]{KernelModelState{..s, CallWaitSteps: nextSteps}}
 			}
 		case CellIdle, CellTask, CellFinished, CellCancelled:
 			Ignore
@@ -87,33 +87,33 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 	case ActFinishCell:
 		match s.Phase {
 		case CellRunning, CellTask:
-			Stay[KernelModelState]{Next: KernelModelState{..s, Phase: CellFinished}}
+			Stay[KernelModelState]{KernelModelState{..s, Phase: CellFinished}}
 		case CellIdle, CellFinished, CellCancelled:
 			Ignore
 		}
 	case ActTaskStep:
 		match s.Phase {
 		case CellTask:
-			Stay[KernelModelState]{Next: KernelModelState{..s, TaskRan: true}}
+			Stay[KernelModelState]{KernelModelState{..s, TaskRan: true}}
 		case CellIdle, CellRunning, CellFinished, CellCancelled:
 			Ignore
 		}
 	case ActCancelCell:
 		match s.Phase {
 		case CellRunning, CellTask:
-			Stay[KernelModelState]{Next: KernelModelState{..s, Phase: CellCancelled}}
+			Stay[KernelModelState]{KernelModelState{..s, Phase: CellCancelled}}
 		case CellIdle, CellFinished, CellCancelled:
 			Ignore
 		}
 	case ActHandOffCall:
 		if handle.IsOpen(s.CallADisp) {
-			Stay[KernelModelState]{Next: KernelModelState{..s, CallADisp: handle.DispHanded}}
+			Stay[KernelModelState]{KernelModelState{..s, CallADisp: handle.DispHanded}}
 		} else {
 			Ignore
 		}
 	case ActSettleCallA:
 		if handle.IsOpen(s.CallADisp) && s.CallWakeCount == 0 {
-			Stay[KernelModelState]{Next: KernelModelState{
+			Stay[KernelModelState]{KernelModelState{
 				..s,
 				CallADisp:     handle.DispSucceeded,
 				CallWakeCount: s.CallWakeCount + 1,
@@ -123,7 +123,7 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 		}
 	case ActSettleShell:
 		if s.ShellWakeCount == 0 && s.ShellOwner == handle.DelivererShellHost {
-			Stay[KernelModelState]{Next: KernelModelState{..s, ShellWakeCount: 1}}
+			Stay[KernelModelState]{KernelModelState{..s, ShellWakeCount: 1}}
 		} else {
 			Ignore
 		}
@@ -139,7 +139,7 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 			} else {
 				s.CallWakeCount
 			}
-			Stay[KernelModelState]{Next: KernelModelState{
+			Stay[KernelModelState]{KernelModelState{
 				..s,
 				OwnerAReloaded: true,
 				CallADisp:      nextA,
@@ -151,7 +151,7 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 	case ActReloadOwnerB:
 		if !s.OwnerBReloaded {
 			let nextB handle.Disposition = if handle.IsOpen(s.CallBDisp) { handle.DispLost } else { s.CallBDisp }
-			Stay[KernelModelState]{Next: KernelModelState{
+			Stay[KernelModelState]{KernelModelState{
 				..s,
 				OwnerBReloaded: true,
 				CallBDisp:      nextB,
@@ -162,7 +162,7 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 	case ActRestoreClean:
 		if !s.Restored {
 			let notice = FormatLostBindingsNotice([]string{})
-			Stay[KernelModelState]{Next: KernelModelState{
+			Stay[KernelModelState]{KernelModelState{
 				..s,
 				Restored:          true,
 				BindingsLost:      false,
@@ -175,7 +175,7 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 	case ActRestoreLost:
 		if !s.Restored {
 			let notice = FormatLostBindingsNotice([]string{"fn_cb"})
-			Stay[KernelModelState]{Next: KernelModelState{
+			Stay[KernelModelState]{KernelModelState{
 				..s,
 				Restored:          true,
 				BindingsLost:      true,
@@ -187,7 +187,7 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 		}
 	case ActAcquireWorkerMax:
 		if s.WorkerSlotsUsed < MaxRoleWorkerSlots() {
-			Stay[KernelModelState]{Next: KernelModelState{
+			Stay[KernelModelState]{KernelModelState{
 				..s,
 				WorkerSlotsUsed: MaxRoleWorkerSlots(),
 				WorkerQueued:    true,
@@ -196,7 +196,7 @@ func stepKernelModel(s KernelModelState, a KernelModelAction) Decision[KernelMod
 			Ignore
 		}
 	case ActRunRootCell:
-		Stay[KernelModelState]{Next: KernelModelState{..s, RootQueued: false}}
+		Stay[KernelModelState]{KernelModelState{..s, RootQueued: false}}
 	}
 }
 
@@ -382,35 +382,35 @@ func stepTaskModel(s TaskModelState, a TaskModelAction) Decision[TaskModelState,
 	let live = taskModelLive(s)
 	match a {
 	case TActStart:
-		if s.Phase == CellIdle { Stay[TaskModelState]{Next: TaskModelState{..s, Phase: CellRunning}} } else { Ignore }
+		if s.Phase == CellIdle { Stay[TaskModelState]{TaskModelState{..s, Phase: CellRunning}} } else { Ignore }
 	case TActHold:
-		if s.Phase == CellRunning { Stay[TaskModelState]{Next: TaskModelState{..s, Phase: CellTask, Handed: true}} } else { Ignore }
+		if s.Phase == CellRunning { Stay[TaskModelState]{TaskModelState{..s, Phase: CellTask, Handed: true}} } else { Ignore }
 	case TActIssueCall:
 		if live && s.CallsIssued == s.CallsSettled && s.CallsIssued < 2 {
-			Stay[TaskModelState]{Next: TaskModelState{..s, CallsIssued: s.CallsIssued + 1, HostCalls: s.HostCalls + 1}}
+			Stay[TaskModelState]{TaskModelState{..s, CallsIssued: s.CallsIssued + 1, HostCalls: s.HostCalls + 1}}
 		} else {
 			Ignore
 		}
 	case TActSettleCall:
-		if live && s.CallsIssued > s.CallsSettled { Stay[TaskModelState]{Next: TaskModelState{..s, CallsSettled: s.CallsSettled + 1}} } else { Ignore }
+		if live && s.CallsIssued > s.CallsSettled { Stay[TaskModelState]{TaskModelState{..s, CallsSettled: s.CallsSettled + 1}} } else { Ignore }
 	case TActWriteBinding:
-		if live && !s.BindingWritten { Stay[TaskModelState]{Next: TaskModelState{..s, BindingWritten: true}} } else { Ignore }
+		if live && !s.BindingWritten { Stay[TaskModelState]{TaskModelState{..s, BindingWritten: true}} } else { Ignore }
 	case TActSpawnChild:
-		if live && !s.ChildStarted { Stay[TaskModelState]{Next: TaskModelState{..s, ChildStarted: true, ChildLive: true}} } else { Ignore }
+		if live && !s.ChildStarted { Stay[TaskModelState]{TaskModelState{..s, ChildStarted: true, ChildLive: true}} } else { Ignore }
 	case TActChildEnds:
-		if s.ChildLive { Stay[TaskModelState]{Next: TaskModelState{..s, ChildLive: false}} } else { Ignore }
+		if s.ChildLive { Stay[TaskModelState]{TaskModelState{..s, ChildLive: false}} } else { Ignore }
 	case TActEnd:
 		if live && s.CallsIssued == s.CallsSettled {
-			Stay[TaskModelState]{Next: TaskModelState{..s, Phase: CellFinished, BindingShown: s.BindingWritten, EndPending: s.Handed}}
+			Stay[TaskModelState]{TaskModelState{..s, Phase: CellFinished, BindingShown: s.BindingWritten, EndPending: s.Handed}}
 		} else {
 			Ignore
 		}
 	case TActCancel:
-		if live { Stay[TaskModelState]{Next: TaskModelState{..s, Phase: CellCancelled, ChildLive: false, EndPending: s.Handed}} } else { Ignore }
+		if live { Stay[TaskModelState]{TaskModelState{..s, Phase: CellCancelled, ChildLive: false, EndPending: s.Handed}} } else { Ignore }
 	case TActRestart:
-		if s.Phase == CellTask && !s.Restarted { Stay[TaskModelState]{Next: TaskModelState{..s, Restarted: true}} } else { Ignore }
+		if s.Phase == CellTask && !s.Restarted { Stay[TaskModelState]{TaskModelState{..s, Restarted: true}} } else { Ignore }
 	case TActDeliver:
-		if s.EndPending { Stay[TaskModelState]{Next: TaskModelState{..s, EndPending: false, EndTold: s.EndTold + 1}} } else { Ignore }
+		if s.EndPending { Stay[TaskModelState]{TaskModelState{..s, EndPending: false, EndTold: s.EndTold + 1}} } else { Ignore }
 	}
 }
 
@@ -566,7 +566,7 @@ func ccLiveCount(w CcWorld) int {
 }
 
 func ccSet(w CcWorld, i int, c CcCont) Option[CcWorld] {
-	Some[CcWorld]{Value: CcWorld{..w, Conts: slices.With(w.Conts, i, c)}}
+	Some[CcWorld]{CcWorld{..w, Conts: slices.With(w.Conts, i, c)}}
 }
 
 // ccEndTopLeaving: the top level ends with a call it did not await: a
@@ -595,14 +595,14 @@ func ccRelease(w CcWorld) Option[CcWorld] {
 	if w.Cell != CcHeld || open {
 		return None
 	}
-	Some[CcWorld]{Value: CcWorld{..w, Cell: CcIdle}}
+	Some[CcWorld]{CcWorld{..w, Cell: CcIdle}}
 }
 
 func ccAwait(w CcWorld, i int) Option[CcWorld] {
 	if !w.Up || w.Cell != CcTop || w.Awaiting >= 0 || !ccLive(w.Conts[i]) {
 		return None
 	}
-	Some[CcWorld]{Value: CcWorld{..w, Awaiting: i}}
+	Some[CcWorld]{CcWorld{..w, Awaiting: i}}
 }
 
 func ccSettle(w CcWorld, i int) Option[CcWorld] {
@@ -628,7 +628,7 @@ func ccWrite(f CcFault, w CcWorld, i int) Option[CcWorld] {
 	if !ccHere(w, c) || c.St != CcRunning || w.StrayOut {
 		return None
 	}
-	Some[CcWorld]{Value: CcWorld{..w, StrayOut: f == CcOutputToCell && w.Cell == CcTop}}
+	Some[CcWorld]{CcWorld{..w, StrayOut: f == CcOutputToCell && w.Cell == CcTop}}
 }
 
 func ccAgain(w CcWorld, i int) Option[CcWorld] {
@@ -684,7 +684,7 @@ func ccSave(w CcWorld) Option[CcWorld] {
 	for k in 0..ccConts {
 		cs = slices.With(cs, k, CcCont{..cs[k], Snap: ccLive(cs[k])})
 	}
-	Some[CcWorld]{Value: CcWorld{..w, Conts: cs}}
+	Some[CcWorld]{CcWorld{..w, Conts: cs}}
 }
 
 // ccStop: the worker stops; the open cell goes with it. The calls in flight
@@ -704,7 +704,7 @@ func ccStop(f CcFault, w CcWorld, kill []bool) Option[CcWorld] {
 		let wakes = if dropped { c.Wakes + 1 } else { c.Wakes }
 		cs = slices.With(cs, k, CcCont{..c, Call: call, St: st, Named: c.Named || dropped, Wakes: wakes, OldCopy: f == CcResumeBeforeStop && ccLive(c)})
 	}
-	Some[CcWorld]{Value: CcWorld{..w, Conts: cs, Up: false, Cell: CcIdle, Awaiting: -1, Timers: 0}}
+	Some[CcWorld]{CcWorld{..w, Conts: cs, Up: false, Cell: CcIdle, Awaiting: -1, Timers: 0}}
 }
 
 func ccOldDies(w CcWorld) Option[CcWorld] {
@@ -717,7 +717,7 @@ func ccOldDies(w CcWorld) Option[CcWorld] {
 	if !any {
 		return None
 	}
-	Some[CcWorld]{Value: CcWorld{..w, Conts: cs}}
+	Some[CcWorld]{CcWorld{..w, Conts: cs}}
 }
 
 // ccStart: a new worker restores the snapshot. Back: each saved continuation
@@ -752,21 +752,21 @@ func ccStartWorker(f CcFault, w CcWorld) Option[CcWorld] {
 	let refused = armed > ccLimit()
 	let timers = if refused { ccLimit() } else { armed }
 	let at CcRefusal = if refused { CcRefusedAtRestore } else { w.RefusedAt }
-	Some[CcWorld]{Value: CcWorld{..w, Conts: cs, Timers: timers - lost, RefusedAt: at, Up: true, Gen: w.Gen + 1}}
+	Some[CcWorld]{CcWorld{..w, Conts: cs, Timers: timers - lost, RefusedAt: at, Up: true, Gen: w.Gen + 1}}
 }
 
 func ccNext(f CcFault, w CcWorld, a CcAct) Option[CcWorld] {
 	match a {
 	case CcOpenCell:
-		if w.Up && w.Cell == CcIdle { Some[CcWorld]{Value: CcWorld{..w, Cell: CcTop}} } else { None }
+		if w.Up && w.Cell == CcIdle { Some[CcWorld]{CcWorld{..w, Cell: CcTop}} } else { None }
 	case CcAwait1:
 		ccAwait(w, 0)
 	case CcAwait2:
 		ccAwait(w, 1)
 	case CcAwaitEnds:
-		if w.Awaiting >= 0 && !ccLive(w.Conts[w.Awaiting]) { Some[CcWorld]{Value: CcWorld{..w, Awaiting: -1}} } else { None }
+		if w.Awaiting >= 0 && !ccLive(w.Conts[w.Awaiting]) { Some[CcWorld]{CcWorld{..w, Awaiting: -1}} } else { None }
 	case CcEndTopClean:
-		if w.Up && w.Cell == CcTop && w.Awaiting < 0 { Some[CcWorld]{Value: CcWorld{..w, Cell: CcIdle}} } else { None }
+		if w.Up && w.Cell == CcTop && w.Awaiting < 0 { Some[CcWorld]{CcWorld{..w, Cell: CcIdle}} } else { None }
 	case CcEndTopLeaving:
 		ccEndTopLeaving(f, w)
 	case CcRelease:
@@ -821,7 +821,7 @@ func ccStep(f CcFault, w CcWorld, a CcAct) Decision[CcWorld, int] {
 	case None:
 		Ignore
 	case Some[CcWorld] as n:
-		Enter[CcWorld]{Next: n.Value}
+		Enter[CcWorld]{n.Value}
 	}
 }
 

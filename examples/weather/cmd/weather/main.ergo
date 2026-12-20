@@ -47,7 +47,7 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 			}
 			with context { weather.Forecast: live } { script.Run(c) }
 		} else {
-			with context { weather.Forecast: memory.Slow{Wait: func() { time.Sleep(c, Delay) }} } { script.Run(c) }
+			with context { weather.Forecast: memory.Slow{func() { time.Sleep(c, Delay) }} } { script.Run(c) }
 		}
 	}
 	if status != 0 {

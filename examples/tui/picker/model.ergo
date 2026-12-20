@@ -14,7 +14,7 @@ type View { Items []string, Filter string, Cursor int }
 
 // InterruptCancels: Ctrl-C ends the picker with no item, in every mode.
 law InterruptCancels(v View) {
-	for m in []Mode{Browsing{View: v}, Filtering{View: v}} {
+	for m in []Mode{Browsing{v}, Filtering{v}} {
 		match Step(m, keys.Interrupt) {
 		case machines.Done[Choice] as d:
 			if d.Output != Cancelled {
@@ -37,8 +37,8 @@ type Mode = Browsing{View View} | Filtering{View View}
 // Backspace leave the filter as it was.
 law TypeThenDeleteIsNoChange(items []string, filter string, c string) {
 	let letter = if c.Len() == 0 || c[0] < 32 || c[0] >= 127 { "a" } else { strings.Slice(c, 0, 1) }
-	let start = Filtering{View: View{Items: items, Filter: filter, Cursor: 0}}
-	let o = Run(start, []keys.Key{keys.Char{Text: letter}, keys.Backspace})
+	let start = Filtering{View{Items: items, Filter: filter, Cursor: 0}}
+	let o = Run(start, []keys.Key{keys.Char{letter}, keys.Backspace})
 	ViewOf(Last(o)).Filter == filter
 }
 
@@ -50,7 +50,7 @@ type Choice = Picked{Item string} | Cancelled{}
 let Languages = []string{"Gleam", "ReScript", "Elixir", "Elm", "PureScript", "Fable", "Kotlin/JS", "Scala.js", "ClojureScript", "Haxe", "Nim", "Ergo"}
 
 // Start is the picker of items, browsing, with no filter.
-func Start(items []string) Mode { Browsing{View: View{Items: items, Filter: "", Cursor: 0}} }
+func Start(items []string) Mode { Browsing{View{Items: items, Filter: "", Cursor: 0}} }
 
 // ViewOf is the View of m, in either mode.
 func ViewOf(m Mode) View {
@@ -144,17 +144,17 @@ func Step(m Mode, k keys.Key) machines.Decision[Mode, Choice] {
 		if shown.Len() == 0 {
 			return machines.Reject
 		}
-		machines.Done[Choice]{Output: Picked{Item: shown[b.View.Cursor]}}
+		machines.Done[Choice]{Output: Picked{shown[b.View.Cursor]}}
 	case (Filtering as f, keys.Return):
-		machines.Enter[Mode]{Next: Browsing{View: f.View}}
+		machines.Enter[Mode]{Next: Browsing{f.View}}
 	case (Browsing, keys.Escape), (Browsing, keys.Interrupt), (Filtering, keys.Interrupt):
 		machines.Done[Choice]{Output: Cancelled}
 	case (Filtering as f, keys.Escape):
-		machines.Enter[Mode]{Next: Browsing{View: View{..f.View, Filter: "", Cursor: 0}}}
+		machines.Enter[Mode]{Next: Browsing{View{..f.View, Filter: "", Cursor: 0}}}
 	case (Browsing as b, keys.Char as c):
 		match c.Text {
 		case "/":
-			machines.Enter[Mode]{Next: Filtering{View: b.View}}
+			machines.Enter[Mode]{Next: Filtering{b.View}}
 		case "q":
 			machines.Done[Choice]{Output: Cancelled}
 		case "k":
@@ -165,14 +165,14 @@ func Step(m Mode, k keys.Key) machines.Decision[Mode, Choice] {
 			machines.Ignore
 		}
 	case (Filtering as f, keys.Char as c):
-		machines.Stay[Mode]{Next: Filtering{View: View{..f.View, Filter: f.View.Filter + c.Text, Cursor: 0}}}
+		machines.Stay[Mode]{Next: Filtering{View{..f.View, Filter: f.View.Filter + c.Text, Cursor: 0}}}
 	case (Browsing, keys.Backspace):
 		machines.Ignore
 	case (Filtering as f, keys.Backspace):
 		if f.View.Filter == "" {
 			return machines.Ignore
 		}
-		machines.Stay[Mode]{Next: Filtering{View: View{..f.View, Filter: dropLast(f.View.Filter), Cursor: 0}}}
+		machines.Stay[Mode]{Next: Filtering{View{..f.View, Filter: dropLast(f.View.Filter), Cursor: 0}}}
 	}
 }
 
@@ -186,7 +186,7 @@ law FilterAsYouType(items []string, text string) {
 			typed = typed + strings.Slice(text, i, i+1)
 		}
 	}
-	let filtering = Run(Start(items), slices.Concat([]keys.Key{keys.Char{Text: "/"}}, keys.Typed(typed)))
+	let filtering = Run(Start(items), slices.Concat([]keys.Key{keys.Char{"/"}}, keys.Typed(typed)))
 	let v = ViewOf(Last(filtering))
 	if v.Filter != typed {
 		return false
@@ -208,7 +208,7 @@ type Picker machine[Mode, keys.Key] {
 func browse(v View, by int) machines.Decision[Mode, Choice] {
 	match moved(v, by) {
 	case option.Some[View] as to:
-		machines.Stay[Mode]{Next: Browsing{View: to.Value}}
+		machines.Stay[Mode]{Next: Browsing{to.Value}}
 	case option.None:
 		machines.Ignore
 	}
@@ -218,7 +218,7 @@ func browse(v View, by int) machines.Decision[Mode, Choice] {
 func filter(v View, by int) machines.Decision[Mode, Choice] {
 	match moved(v, by) {
 	case option.Some[View] as to:
-		machines.Stay[Mode]{Next: Filtering{View: to.Value}}
+		machines.Stay[Mode]{Next: Filtering{to.Value}}
 	case option.None:
 		machines.Ignore
 	}
@@ -231,7 +231,7 @@ func moved(v View, by int) option.Option[View] {
 	if to < 0 || to >= Visible(v).Len() {
 		return option.None
 	}
-	option.Some[View]{Value: View{..v, Cursor: to}}
+	option.Some[View]{View{..v, Cursor: to}}
 }
 
 // dropLast is text without its last character.

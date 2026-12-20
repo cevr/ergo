@@ -41,7 +41,7 @@ func Debounced[T](src queue.Queue[T], d duration, out queue.Queue[T]) fails queu
 		}
 		match e {
 		case arrival[T] as a:
-			pending = option.Some[T]{Value: a.Value}
+			pending = option.Some[T]{a.Value}
 			last = time.Clock.Now()
 			if !dl.Armed() {
 				dl.Arm(d)
@@ -208,7 +208,7 @@ func nextOf[T](src queue.Queue[T]) event[T] {
 	case queue.Closed:
 		return ended
 	}
-	arrival[T]{Value: v}
+	arrival[T]{v}
 }
 
 // nextBefore waits for the next value of src until dl fires. A value
@@ -221,5 +221,5 @@ func nextBefore[T](src queue.Queue[T], dl timeout.Deadline) event[T] {
 	case queue.Closed:
 		return ended
 	}
-	arrival[T]{Value: v}
+	arrival[T]{v}
 }

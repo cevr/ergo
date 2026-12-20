@@ -71,7 +71,7 @@ func unquoteShellWord(q string) option.Option[string] {
 			return option.None
 		}
 	}
-	option.Some{Value: b.String()}
+	option.Some{b.String()}
 }
 
 // ShellQuoteProducesSingleWordSafeForPOSIX: ShellQuote(s) is one sh word

@@ -32,7 +32,7 @@ func heldFleet(v fleet) fleet {
 	case option.None:
 		option.None
 	case option.Some[up] as s:
-		option.Some[up]{Value: heldUp(s.Value)}
+		option.Some[up]{heldUp(s.Value)}
 	}
 	let mut meta = Map[string, int]{}
 	for k, n in v.Meta {
@@ -126,15 +126,15 @@ type entry { ID Attribute, Lang Attribute, Title string, Parts []Attribute, Note
 func entryOf(id string, lang string, title string, parts []string, note option.Option[string]) entry {
 	let mut ps = []Attribute{}
 	for x in parts {
-		ps = ps.Append(Attribute{Value: held(x)})
+		ps = ps.Append(Attribute{held(x)})
 	}
 	let n = match note {
 	case option.None:
 		option.None
 	case option.Some[string] as s:
-		option.Some[Attribute]{Value: Attribute{Value: held(s.Value)}}
+		option.Some[Attribute]{Attribute{held(s.Value)}}
 	}
-	entry{ID: Attribute{Value: held(id)}, Lang: Attribute{Value: held(lang)}, Title: held(title), Parts: ps, Note: n, Late: Attribute{Value: held(lang)}}
+	entry{ID: Attribute{held(id)}, Lang: Attribute{held(lang)}, Title: held(title), Parts: ps, Note: n, Late: Attribute{held(lang)}}
 }
 
 func entryCodec() Codec[entry] { Codec[entry]{Root: "entry", MaxBytes: 0, MaxDepth: 0} }

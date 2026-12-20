@@ -74,15 +74,15 @@ func mergeObject(path string, base string, ours string, theirs string, sets []st
 		let p = keyPath(path, m.Key)
 		let bv = member(b, m.Key)
 		let tv = member(t, m.Key)
-		let ov = option.Some[string]{Value: m.Raw}
+		let ov = option.Some[string]{m.Raw}
 		if isObjectText(bv) && isObjectText(ov) && isObjectText(tv) {
 			let (raw, inner) = try mergeObject(p, option.GetOr(bv, ""), m.Raw, option.GetOr(tv, ""), sets)
 			conflicts = slices.Concat(conflicts, inner)
-			values = values.Append(option.Some[string]{Value: raw})
+			values = values.Append(option.Some[string]{raw})
 			continue
 		}
 		if slices.Contains(sets, p) && isListText(bv) && isListText(ov) && isListText(tv) {
-			values = values.Append(option.Some[string]{Value: try mergeSet(option.GetOr(bv, ""), m.Raw, option.GetOr(tv, ""))})
+			values = values.Append(option.Some[string]{try mergeSet(option.GetOr(bv, ""), m.Raw, option.GetOr(tv, ""))})
 			continue
 		}
 		match Choose(bv, ov, tv, sameBare) {
@@ -91,10 +91,10 @@ func mergeObject(path string, base string, ours string, theirs string, sets []st
 		case Clash:
 			let byLines = MergeText(option.GetOr(bv, ""), m.Raw, option.GetOr(tv, ""))
 			if isListText(bv) && isListText(tv) && byLines.Clashes == 0 {
-				values = values.Append(option.Some[string]{Value: Text(byLines)})
+				values = values.Append(option.Some[string]{Text(byLines)})
 			} else {
 				conflicts = conflicts.Append(p)
-				values = values.Append(if tv == option.None { ov } else { option.Some[string]{Value: Marked(m.Raw, option.GetOr(tv, ""))} })
+				values = values.Append(if tv == option.None { ov } else { option.Some[string]{Marked(m.Raw, option.GetOr(tv, ""))} })
 			}
 		}
 	}
@@ -107,11 +107,11 @@ func mergeObject(path string, base string, ours string, theirs string, sets []st
 		let at = slices.IndexFunc(o, func(x Entry) bool { x.Key == m.Key })
 		if at >= 0 {
 			if values[at] != option.None {
-				after = option.Some[string]{Value: m.Key}
+				after = option.Some[string]{m.Key}
 			}
 			continue
 		}
-		match Choose(member(b, m.Key), option.None, option.Some[string]{Value: m.Raw}, sameBare) {
+		match Choose(member(b, m.Key), option.None, option.Some[string]{m.Raw}, sameBare) {
 		case Take as k:
 			match k.Value {
 			case option.Some[string] as v:
@@ -267,7 +267,7 @@ func mergeSet(base string, ours string, theirs string) string fails Unreadable {
 			out = rowInserted(out, after, Row{Key: key, Raw: e.Raw})
 		}
 		if rowNamed(out, key) != option.None {
-			after = option.Some[string]{Value: key}
+			after = option.Some[string]{key}
 		}
 	}
 	if o.Len() == 0 && out.Len() > 0 {
@@ -346,7 +346,7 @@ func manifestRead(text string) option.Option[Read] {
 	for e in els {
 		files = files.Append(e.Raw)
 	}
-	option.Some[Read]{Value: Read{Units: units, Files: files}}
+	option.Some[Read]{Read{Units: units, Files: files}}
 }
 
 // JsonIsTheReference: two edit scripts on a JSONC manifest (each a key
@@ -361,7 +361,7 @@ law JsonIsTheReference(units Map[int, int], ourEdits []Edit, theirEdits []Edit) 
 	let ours = applied(base, ourEdits)
 	let theirs = applied(base, theirEdits)
 	let want = reference(base, ours, theirs)
-	let got = Merge(Json{Sets: []string{"files"}}, manifest(base), manifest(ours), manifest(theirs)) catch {
+	let got = Merge(Json{[]string{"files"}}, manifest(base), manifest(ours), manifest(theirs)) catch {
 	case Unreadable:
 		return false
 	}
@@ -398,7 +398,7 @@ law JsonIsTheReference(units Map[int, int], ourEdits []Edit, theirEdits []Edit) 
 law JsonCarriesAReorder(units Map[int, int], ourEdits []Edit) {
 	let base = applied(units, []Edit{})
 	let ours = applied(base, ourEdits)
-	let got = Merge(Json{Sets: []string{"files"}}, manifest(base), manifest(ours), manifestIn(base, true)) catch {
+	let got = Merge(Json{[]string{"files"}}, manifest(base), manifest(ours), manifestIn(base, true)) catch {
 	case Unreadable:
 		return false
 	}

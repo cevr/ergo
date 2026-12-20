@@ -372,7 +372,7 @@ func hex8(w uint32) string {
 
 // a64FormSamples is six seeded instructions of every A64 form, encoded.
 func a64FormSamples() []uint32 fails Unencodable {
-	let mut r = a64Rng{s: 0x9e3779b97f4a7c15}
+	let mut r = a64Rng{0x9e3779b97f4a7c15}
 	let mut words = []uint32{}
 	for _ in 0..6 {
 		for f in 0..A64Forms {

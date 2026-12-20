@@ -47,9 +47,9 @@ func UpdateDirect(m MemoryRefWriter, refName string, newOID oid.OID, expected op
 	with context { locks.LockOps: m.lockOps } {
 		let mut lf = locks.Acquire(refName, locks.Durable) catch {
 		case locks.LockHeld as e:
-			return LockHeld{Path: e.Path}
+			return LockHeld{e.Path}
 		case locks.PathInvalid as e:
-			return LockFailed{Detail: e.Reason}
+			return LockFailed{e.Reason}
 		}
 		let current = m.entries.Get().Get(refName)
 		checkExpectedOID(m.format, refName, current, expected) catch {
@@ -60,12 +60,12 @@ func UpdateDirect(m MemoryRefWriter, refName string, newOID oid.OID, expected op
 		lf.Write(oid.Hex(newOID) + "\n") catch {
 		case locks.NotHeld, locks.AlreadyPublished, locks.PathInvalid:
 			lf.Abort()
-			return LockFailed{Detail: "memory lock write failed"}
+			return LockFailed{"memory lock write failed"}
 		}
 		lf.Commit() catch {
 		case locks.NotHeld, locks.AlreadyPublished, locks.SyncFailed, locks.PublishFailed, locks.DirSyncUncertain:
 			lf.Abort()
-			return LockFailed{Detail: "memory lock commit failed"}
+			return LockFailed{"memory lock commit failed"}
 		}
 		m.entries.Set(m.entries.Get().Put(refName, newOID))
 	}

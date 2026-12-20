@@ -61,7 +61,7 @@ type SkipVerdict = SkipLine | RunLine
 // name it selects is one of those rows.
 func RunSkip(line string, judged []string) SkipVerdict {
 	if !strings.Contains(line, "scripts/mutants -fresh") {
-		return RunLine{Why: "not a scripts/mutants -fresh line"}
+		return RunLine{"not a scripts/mutants -fresh line"}
 	}
 	let mut pkg = ""
 	for row in judged {
@@ -71,15 +71,15 @@ func RunSkip(line string, judged []string) SkipVerdict {
 		}
 	}
 	if pkg == "" {
-		return RunLine{Why: "its package's new rows were not judged green in the shared step"}
+		return RunLine{"its package's new rows were not judged green in the shared step"}
 	}
 	let re = runArg(line)
 	if re == "" {
-		return RunLine{Why: "no -run: the line judges every row of \(pkg)"}
+		return RunLine{"no -run: the line judges every row of \(pkg)"}
 	}
 	let body = plainNames(re)
 	if body == "" {
-		return RunLine{Why: "its -run \(re) is not a plain list of names"}
+		return RunLine{"its -run \(re) is not a plain list of names"}
 	}
 	let mut old = []string{}
 	for n in strings.Split(body, "|") {
@@ -88,9 +88,9 @@ func RunSkip(line string, judged []string) SkipVerdict {
 		}
 	}
 	if old.Len() > 0 {
-		return RunLine{Why: "it names rows the shared step did not judge (old against the base): \(strings.Join(old, " "))"}
+		return RunLine{"it names rows the shared step did not judge (old against the base): \(strings.Join(old, " "))"}
 	}
-	SkipLine{Why: "every row it names (\(body)) is new against the base and was judged fresh in the shared step"}
+	SkipLine{"every row it names (\(body)) is new against the base and was judged fresh in the shared step"}
 }
 
 // runArg is the word after the line's -run, its quotes and backslashes
@@ -196,11 +196,11 @@ type Fixpoint = FixpointNeeded | FixpointNotNeeded
 func NeedsFixpoint(git queue.Git, repo string, base string, head string) Fixpoint {
 	let changed = git.DiffNames(repo, base, head) catch {
 	case queue.GitFailed as f:
-		return FixpointNeeded{Why: "git could not diff \(base) and \(head) (\(f.Reason)): run on doubt"}
+		return FixpointNeeded{"git could not diff \(base) and \(head) (\(f.Reason)): run on doubt"}
 	}
 	for p in changed {
 		if strings.HasPrefix(p, "compiler/cmd/ergo-nb2/") {
-			return FixpointNeeded{Why: "compiler/cmd/ergo-nb2 changed: " + p}
+			return FixpointNeeded{"compiler/cmd/ergo-nb2 changed: " + p}
 		}
 	}
 	for p in changed {
@@ -218,7 +218,7 @@ func NeedsFixpoint(git queue.Git, repo string, base string, head string) Fixpoin
 		let before = imports(was)
 		for i in imports(now) {
 			if !slices.Contains(before, i) {
-				return FixpointNeeded{Why: "an import added under compiler/nb2: \(p): \(i)"}
+				return FixpointNeeded{"an import added under compiler/nb2: \(p): \(i)"}
 			}
 		}
 	}

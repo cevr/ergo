@@ -45,17 +45,17 @@ func Parse(n int, line string) Step fails BadLine {
 		for i in 3..w.Len() {
 			files = files.Append(try fileOf(n, w[i]))
 		}
-		Do{C: backup.Plan{Backup: w[1], Host: w[2], Files: files}}
+		Do{backup.Plan{Backup: w[1], Host: w[2], Files: files}}
 	case "store":
 		if w.Len() != 3 {
 			return BadLine{Line: n, Reason: "store needs a backup and a size"}
 		}
-		Do{C: backup.Store{Backup: w[1], Size: int64(try whole(n, w[2]))}}
+		Do{backup.Store{Backup: w[1], Size: int64(try whole(n, w[2]))}}
 	case "verify":
 		if w.Len() != 2 {
 			return BadLine{Line: n, Reason: "verify needs a backup"}
 		}
-		Do{C: backup.Verify{Backup: w[1]}}
+		Do{backup.Verify{w[1]}}
 	case "abort":
 		if w.Len() < 3 {
 			return BadLine{Line: n, Reason: "abort needs a backup and a reason"}
@@ -64,12 +64,12 @@ func Parse(n int, line string) Step fails BadLine {
 		for i in 3..w.Len() {
 			reason = reason + " " + w[i]
 		}
-		Do{C: backup.Abort{Backup: w[1], Reason: reason}}
+		Do{backup.Abort{Backup: w[1], Reason: reason}}
 	case "wait":
 		if w.Len() != 2 {
 			return BadLine{Line: n, Reason: "wait needs minutes"}
 		}
-		Wait{Minutes: try whole(n, w[1])}
+		Wait{try whole(n, w[1])}
 	case "usage":
 		Report
 	case _:

@@ -39,7 +39,7 @@ law ClearsATerminal(k int) {
 	let n = if k < 0 { -(k % 5) } else { k % 5 }
 	let tty = io.NewRecorder()
 	let pipe = io.NewRecorder()
-	let a = New(screenTerminal{out: tty})
+	let a = New(screenTerminal{tty})
 	let b = New(pipe)
 	for i in 0..n {
 		a.Show(screenFrame(i))

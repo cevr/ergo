@@ -82,18 +82,18 @@ law TagsHoldNoComma(left string) {
 func Add(marks []Bookmark, b Bookmark) []Bookmark fails Duplicate | NotAWebAddress | BadTag {
 	let words = strings.Fields(b.URL)
 	if words.Len() != 1 || words[0] != b.URL || !(strings.HasPrefix(b.URL, "https://") || strings.HasPrefix(b.URL, "http://")) {
-		return NotAWebAddress{URL: b.URL}
+		return NotAWebAddress{b.URL}
 	}
 	for m in marks {
 		if m.URL == b.URL {
-			return Duplicate{URL: b.URL}
+			return Duplicate{b.URL}
 		}
 	}
 	let mut tags = []string{}
 	for t in b.Tags {
 		let fields = strings.Fields(t)
 		if fields.Len() != 1 || strings.Contains(t, ",") {
-			return BadTag{Tag: t}
+			return BadTag{t}
 		}
 		tags = tags.Append(strings.ToLower(fields[0]))
 	}
@@ -131,7 +131,7 @@ func List(marks []Bookmark, q Query) []Bookmark {
 // tag asked for, newest first.
 law ListKeepsTheQuery(paths []string, tagged bool, limit int) {
 	let marks = shelfOf(paths, []string{}, []string{"a", "b"})
-	let q = Query{Tag: if tagged { option.Some{Value: "a"} } else { option.None }, Limit: limit}
+	let q = Query{Tag: if tagged { option.Some{"a"} } else { option.None }, Limit: limit}
 	let got = List(marks, q)
 	let mut ok = got.Len() <= (if limit < 0 { 0 } else { limit })
 	for i, m in got {

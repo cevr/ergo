@@ -20,7 +20,7 @@ type WALStore {
 } implements memory.Store
 
 func mapSQLOpenErr(prefix string, err sql.Failure) memory.StoreFailed {
-	memory.StoreFailed{Reason: prefix + " " + sqlErrMsg(err)}
+	memory.StoreFailed{prefix + " " + sqlErrMsg(err)}
 }
 
 // Open opens or initializes a file-backed WAL SQLite Atlas Store at path enforcing CurrentSchemaVersion.
@@ -101,7 +101,7 @@ func CloseWAL(w WALStore) fails memory.StoreFailed needs go.Foreign {
 		removeWALDir(w.dir)
 	}
 	if reason != "" {
-		return memory.StoreFailed{Reason: reason}
+		return memory.StoreFailed{reason}
 	}
 }
 
@@ -165,7 +165,7 @@ func openDB(opt option.Option[sqlite.DB], err string) sqlite.DB fails memory.Sto
 	case option.Some[sqlite.DB] as d:
 		d.Value
 	case option.None:
-		memory.StoreFailed{Reason: err}
+		memory.StoreFailed{err}
 	}
 }
 
@@ -198,7 +198,7 @@ func initStore(db sqlite.DB) Store fails memory.StoreFailed needs go.Foreign {
 		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	}
-	Store{db: option.Some[sqlite.DB]{Value: db}, err: ""}
+	Store{db: option.Some[sqlite.DB]{db}, err: ""}
 }
 
 func decideForTx(state memory.State, env memory.Envelope) []memory.Event fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr {
@@ -243,7 +243,7 @@ func executeTx(env memory.Envelope) memory.ExecuteResult fails memory.NotFound |
 	let digest = commandDigest(payloadJSON)
 	let seenRows = try queryTx(
 		"SELECT payload_digest, payload_json FROM commands WHERE command_id = ?",
-		[]sql.Value{sql.Text{S: string(env.ID)}},
+		[]sql.Value{sql.Text{string(env.ID)}},
 	)
 	if seenRows.Len() > 0 {
 		let storedDigest = try textAt(seenRows[0], 0)
@@ -252,7 +252,7 @@ func executeTx(env memory.Envelope) memory.ExecuteResult fails memory.NotFound |
 			let curSeq = try lastSeqTx()
 			return memory.ExecuteResult{Seq: curSeq, Events: []memory.Event{}, Duplicate: true}
 		}
-		return memory.CommandReused{ID: env.ID}
+		return memory.CommandReused{env.ID}
 	}
 	let state = try loadScopeTx(env)
 	let events = try decideForTx(state, env)
@@ -262,10 +262,10 @@ func executeTx(env memory.Envelope) memory.ExecuteResult fails memory.NotFound |
 		let _ = try execTx(
 			"INSERT INTO events (seq, command_id, payload_digest, event_json) VALUES (?, ?, ?, ?)",
 			[]sql.Value{
-				sql.Int{N: int64(seq)},
-				sql.Text{S: string(env.ID)},
-				sql.Text{S: digest},
-				sql.Text{S: encodeWire(ev)},
+				sql.Int{int64(seq)},
+				sql.Text{string(env.ID)},
+				sql.Text{digest},
+				sql.Text{encodeWire(ev)},
 			},
 		)
 		try applyEventSQL(ev, seq)
@@ -530,7 +530,7 @@ func freshWALDir() string fails memory.StoreFailed needs go.Foreign {
 	}
 	let dir = sqlite.TempDir("atlas-sqlite-wal-*") catch {
 	case sql.Other as e:
-		return memory.StoreFailed{Reason: "mkdirtemp: " + e.Message}
+		return memory.StoreFailed{"mkdirtemp: " + e.Message}
 	}
 	lawWALDir.Set(dir)
 	dir

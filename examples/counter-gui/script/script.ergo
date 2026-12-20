@@ -31,9 +31,9 @@ func Parse(text string) []ui.Act fails BadLine {
 		}
 		match verb {
 		case "tap":
-			out = out.Append(ui.TapOn{Label: rest})
+			out = out.Append(ui.TapOn{rest})
 		case "key":
-			out = out.Append(ui.KeyIn{Press: ui.KeyPress{Name: rest, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}})
+			out = out.Append(ui.KeyIn{ui.KeyPress{Name: rest, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}})
 		case "settle":
 			out = out.Append(ui.SettleAll)
 		case _:

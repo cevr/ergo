@@ -262,13 +262,13 @@ type Next = Settled{Balance int} | Retry{} | Reconcile{}
 func deposit(at string, c accountfleet.Client, n int) (Next, string) {
 	let b = c.Deposit(n) catch {
 	case account.Negative as e:
-		return (Settled{Balance: -1}, at + " deposit \(n): refused, negative \(e.N)")
+		return (Settled{-1}, at + " deposit \(n): refused, negative \(e.N)")
 	case remote.PeerUnreachable:
 		return (Retry, at + " deposit \(n): peer unreachable, so not applied: retry")
 	case remote.OutcomeUnknown:
 		return (Reconcile, at + " deposit \(n): outcome unknown, so it may have run: reconcile before a retry")
 	}
-	(Settled{Balance: b}, at + " deposit \(n): answered, balance \(b)")
+	(Settled{b}, at + " deposit \(n): answered, balance \(b)")
 }
 
 // said prints the line of a decision and is the decision.
@@ -386,7 +386,7 @@ func deposits(at accountfleet.Client, calls int, most sync.Ref[int]) fails calle
 	for _ in 0..calls {
 		let v = at.Deposit(1) catch {
 		case account.Negative, remote.PeerUnreachable, remote.OutcomeUnknown:
-			return callerFailed{Reason: "a remote call failed"}
+			return callerFailed{"a remote call failed"}
 		}
 		most.Update(func(m int) int { if v > m { v } else { m } })
 	}

@@ -34,7 +34,7 @@ func asObject(v json.Value) json.Object fails BadInput {
 	case json.Object as o:
 		o
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		return BadInput{Reason: "expected a JSON object"}
+		return BadInput{"expected a JSON object"}
 	}
 }
 
@@ -43,7 +43,7 @@ func asList(v json.Value) []json.Value fails BadInput {
 	case json.Array as a:
 		a.Items
 	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
-		return BadInput{Reason: "expected a JSON array"}
+		return BadInput{"expected a JSON array"}
 	}
 }
 
@@ -52,16 +52,16 @@ func asText(v json.Value) string fails BadInput {
 	case json.Str as s:
 		s.Value
 	case json.Null, json.Boolean, json.Num, json.Array, json.Object:
-		return BadInput{Reason: "expected a JSON string"}
+		return BadInput{"expected a JSON string"}
 	}
 }
 
 func decode(text string) json.Value fails BadInput {
 	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case json.Malformed as m:
-		return BadInput{Reason: m.Reason}
+		return BadInput{m.Reason}
 	case _:
-		return BadInput{Reason: "not JSON"}
+		return BadInput{"not JSON"}
 	}
 }
 
@@ -72,7 +72,7 @@ func optText(v json.Value) string fails BadInput {
 	case json.Str as s:
 		s.Value
 	case json.Boolean, json.Num, json.Array, json.Object:
-		return BadInput{Reason: "expected a JSON string"}
+		return BadInput{"expected a JSON string"}
 	}
 }
 
@@ -81,9 +81,9 @@ func optObject(v json.Value) option.Option[json.Object] fails BadInput {
 	case json.Null:
 		option.None
 	case json.Object as o:
-		option.Some[json.Object]{Value: o}
+		option.Some[json.Object]{o}
 	case json.Boolean, json.Num, json.Str, json.Array:
-		return BadInput{Reason: "expected a JSON object"}
+		return BadInput{"expected a JSON object"}
 	}
 }
 
@@ -97,7 +97,7 @@ func registryOf(text string) npm.MemoryRegistry fails BadInput {
 			let verText = try asText(member(body, "version"))
 			let version = npm.ParseVersion(verText) catch {
 			case npm.BadSemver as b:
-				return BadInput{Reason: b.Reason}
+				return BadInput{b.Reason}
 			}
 			let integrity = try optText(member(body, "integrity"))
 			let mut deps = Map[string, string]{}

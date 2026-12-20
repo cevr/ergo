@@ -17,7 +17,7 @@ func IsTerminal(_ terminal) bool { true }
 
 test PromptsFollowTheMode {
 	let out = io.NewRecorder()
-	with context { io.Stdin: io.Input{Text: "note n\nline\n.\nclear\ny\n"}, io.Console: out, io.Stdout: terminal{out: out} } {
+	with context { io.Stdin: io.Input{"note n\nline\n.\nclear\ny\n"}, io.Console: out, io.Stdout: terminal{out} } {
 		let _ = Run()
 	}
 	let prompts = strings.Count(out.Text(), "todo> ")

@@ -22,7 +22,7 @@ func main() fails os.Exit needs os.Ambient {
 // The tests run app.Run over a memory.Shelf and an io.Recorder, with no
 // host.
 
-let shelf = memory.Shelf{Docs: []memory.Doc{
+let shelf = memory.Shelf{[]memory.Doc{
 	memory.Doc{Name: "s.json", Text: "{\"type\": \"array\", \"items\": {\"type\": \"integer\", \"minimum\": 1}}"},
 	memory.Doc{Name: "-", Text: "[3, 0, 2.5]"},
 	memory.Doc{Name: "d.json", Text: " [1,{\"a\":[]}] "},

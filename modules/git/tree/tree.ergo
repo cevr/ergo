@@ -62,7 +62,7 @@ func parseRawMode(s string) Mode fails CorruptTree {
 	if s == "160000" {
 		return ModeGitlink
 	}
-	return CorruptTree{Reason: "invalid raw tree mode: " + s}
+	return CorruptTree{"invalid raw tree mode: " + s}
 }
 
 // ParseTree decodes a canonical Git binary tree object of the given OID format,
@@ -79,7 +79,7 @@ func ParseTree(format oid.Format, raw []byte) []Entry fails CorruptTree | Invali
 			sp = sp + 1
 		}
 		if sp == pos || sp >= total {
-			return CorruptTree{Reason: "missing space after tree entry mode"}
+			return CorruptTree{"missing space after tree entry mode"}
 		}
 		let modeStr = raw[pos:sp].Text()
 		let mode = try parseRawMode(modeStr)
@@ -89,22 +89,22 @@ func ParseTree(format oid.Format, raw []byte) []Entry fails CorruptTree | Invali
 			nul = nul + 1
 		}
 		if nul >= total {
-			return CorruptTree{Reason: "missing NUL after tree entry name"}
+			return CorruptTree{"missing NUL after tree entry name"}
 		}
 		let name = raw[nameStart:nul].Text()
 		try ValidateEntryName(name)
 		let oidStart = nul + 1
 		if oidStart+hashLen > total {
-			return CorruptTree{Reason: "truncated tree entry OID"}
+			return CorruptTree{"truncated tree entry OID"}
 		}
 		let id = oid.FromBytes(format, raw[oidStart:oidStart+hashLen]) catch {
 		case oid.WrongLength:
-			return CorruptTree{Reason: "wrong OID length in tree entry"}
+			return CorruptTree{"wrong OID length in tree entry"}
 		}
 		if entries.Len() > 0 {
 			let prev = entries[entries.Len()-1]
 			if prev.Name == name {
-				return DuplicateEntry{Name: name}
+				return DuplicateEntry{name}
 			}
 			if CompareEntryNames(prev.Name, IsTree(prev.Mode), name, IsTree(mode)) >= 0 {
 				return UnsortedTree{Prev: prev.Name, Cur: name}
@@ -130,7 +130,7 @@ func EncodeTree(format oid.Format, entries []Entry) []byte fails InvalidEntryNam
 	})
 	for i in 1..sorted.Len() {
 		if sorted[i-1].Name == sorted[i].Name {
-			return DuplicateEntry{Name: sorted[i].Name}
+			return DuplicateEntry{sorted[i].Name}
 		}
 	}
 	let mut out = []byte{}

@@ -71,7 +71,7 @@ func Audit(s mut Screen) bool {
 		}
 	}
 	for id, n in seen {
-		if dense.Uses(s.styles, id) != n || dense.Find(s.styles, dense.Member(s.styles, id)) != (option.Some[dense.ID[vt.Style]]{Value: id}) {
+		if dense.Uses(s.styles, id) != n || dense.Find(s.styles, dense.Member(s.styles, id)) != (option.Some[dense.ID[vt.Style]]{id}) {
 			return false
 		}
 	}

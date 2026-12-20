@@ -128,7 +128,7 @@ func Nearest(t Tree, r Ray, lo float64, hi float64) option.Option[Hit] {
 	if shape < 0 {
 		return option.None
 	}
-	option.Some[Hit]{Value: Hit{T: best, Shape: shape}}
+	option.Some[Hit]{Hit{T: best, Shape: shape}}
 }
 
 // BruteForce is Nearest by testing every shape in order: the reference
@@ -146,7 +146,7 @@ func BruteForce(shapes []Shape, r Ray, lo float64, hi float64) option.Option[Hit
 	if shape < 0 {
 		return option.None
 	}
-	option.Some[Hit]{Value: Hit{T: best, Shape: shape}}
+	option.Some[Hit]{Hit{T: best, Shape: shape}}
 }
 
 // TreeHitEqualsBruteForce: the tree finds the shape every shape in order

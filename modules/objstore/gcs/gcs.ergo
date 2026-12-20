@@ -29,7 +29,7 @@ func unavailable(b Bucket, reason string) objstore.Unavailable { objstore.Unavai
 // objectRequest is a request of the XML API for key.
 func objectRequest(b Bucket, method string, key objstore.Key, header []http.Field, body string) http.Request {
 	let k = string(key)
-	http.Request{Method: method, Path: "/" + b.bucket + "/" + k, RawPath: "/" + url.PathEscape(b.bucket) + "/" + url.PathEscape(k), Query: []http.Field{}, Header: header, Body: http.Buffered{Text: body}}
+	http.Request{Method: method, Path: "/" + b.bucket + "/" + k, RawPath: "/" + url.PathEscape(b.bucket) + "/" + url.PathEscape(k), Query: []http.Field{}, Header: header, Body: http.Buffered{body}}
 }
 
 func send(b Bucket, r http.Request) http.Response fails objstore.Unavailable {
@@ -60,7 +60,7 @@ func Get(b Bucket, key objstore.Key, r objstore.Range) objstore.Object fails obj
 	let header = if span == "" { []http.Field{} } else { []http.Field{http.Field{Name: "Range", Value: span}} }
 	let resp = try send(b, objectRequest(b, "GET", key, header, ""))
 	if resp.Status == 404 {
-		return objstore.NotFound{Key: key}
+		return objstore.NotFound{key}
 	}
 	if resp.Status == 416 {
 		return objstore.Object{Bytes: "", Tag: try head(b, key)}
@@ -74,7 +74,7 @@ func Get(b Bucket, key objstore.Key, r objstore.Range) objstore.Object fails obj
 func head(b Bucket, key objstore.Key) objstore.Tag fails objstore.NotFound | objstore.Unavailable {
 	let resp = try send(b, objectRequest(b, "HEAD", key, []http.Field{}, ""))
 	if resp.Status == 404 {
-		return objstore.NotFound{Key: key}
+		return objstore.NotFound{key}
 	}
 	if resp.Status != 200 {
 		return answered(b, resp)
@@ -100,20 +100,20 @@ func CreateIfAbsent(b Bucket, key objstore.Key, bytes string) objstore.Tag fails
 	case option.Some{t}:
 		t
 	case option.None:
-		objstore.Exists{Key: key}
+		objstore.Exists{key}
 	}
 }
 
 func PutIfMatch(b Bucket, key objstore.Key, bytes string, tag objstore.Tag) objstore.Tag fails objstore.Stale | objstore.Unavailable {
 	if string(tag) == "0" || string(tag) == "" {
 		// Generation 0 asks for no object: it is no object's tag.
-		return objstore.Stale{Key: key}
+		return objstore.Stale{key}
 	}
 	match try put(b, key, bytes, string(tag)) {
 	case option.Some{t}:
 		t
 	case option.None:
-		objstore.Stale{Key: key}
+		objstore.Stale{key}
 	}
 }
 
@@ -141,7 +141,7 @@ func List(b Bucket, prefix string) []objstore.Key fails objstore.Unavailable {
 			query = query.Append(http.Field{Name: "pageToken", Value: token})
 		}
 		let path = "/storage/v1/b/" + b.bucket + "/o"
-		let resp = try send(b, http.Request{Method: "GET", Path: path, RawPath: "/storage/v1/b/" + url.PathEscape(b.bucket) + "/o", Query: query, Header: []http.Field{}, Body: http.Buffered{Text: ""}})
+		let resp = try send(b, http.Request{Method: "GET", Path: path, RawPath: "/storage/v1/b/" + url.PathEscape(b.bucket) + "/o", Query: query, Header: []http.Field{}, Body: http.Buffered{""}})
 		if resp.Status != 200 {
 			return answered(b, resp)
 		}

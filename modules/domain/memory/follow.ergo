@@ -18,7 +18,7 @@ func placeOf(follower string, stream string) Place { Place{Follower: follower, S
 type Cursor { at sync.Ref[Map[Place, int]] } implements domain.Cursor
 
 // NewCursor is a cursor with no follower.
-func NewCursor() Cursor { Cursor{at: sync.NewRef(Map[Place, int]{})} }
+func NewCursor() Cursor { Cursor{sync.NewRef(Map[Place, int]{})} }
 
 func At(c Cursor, follower string, stream string) int {
 	match c.at.Get().Get(placeOf(follower, stream)) {
@@ -42,11 +42,11 @@ func At(s Saves, follower string, stream string) int { s.inner.At(follower, stre
 func Save(s Saves, follower string, stream string, at int) fails domain.Unkept {
 	let crash = s.fuse.Burn()
 	if crash && !s.fuse.After() {
-		return domain.Unkept{Reason: "crash before the save"}
+		return domain.Unkept{"crash before the save"}
 	}
 	try s.inner.Save(follower, stream, at)
 	if crash {
-		return domain.Unkept{Reason: "crash after the save"}
+		return domain.Unkept{"crash after the save"}
 	}
 }
 
@@ -65,18 +65,18 @@ func relay(out Log[int], fuse testing.Fuse, d domain.Delivery[int]) fails domain
 	for i, e in d.Record.Events {
 		let crash = fuse.Burn()
 		if crash && !fuse.After() {
-			return domain.Unkept{Reason: "crash before the send"}
+			return domain.Unkept{"crash before the send"}
 		}
 		let _ = out.Append("out", lastOf(out.Read("out", 0)), domain.SentID(d, i), []int{e}) catch {
 		case domain.Conflict, domain.Unkept:
-			return domain.Unkept{Reason: "the send was not kept"}
+			return domain.Unkept{"the send was not kept"}
 		case domain.Reused:
 			// An id the log kept for another command: this command is
 			// lost, which the law sees.
 			domain.Receipt{ID: domain.SentID(d, i), Stream: "out", Position: 0}
 		}
 		if crash {
-			return domain.Unkept{Reason: "crash after the send"}
+			return domain.Unkept{"crash after the send"}
 		}
 	}
 }

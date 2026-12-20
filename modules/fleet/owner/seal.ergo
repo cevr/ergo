@@ -22,7 +22,7 @@ func Seal(h Holder, cell Cell) Holder fails NotServing | objstore.Unavailable ne
 		h
 	case option.Some{held}:
 		if inFlight(held.Phase) != option.None {
-			return NotServing{Cell: cell}
+			return NotServing{cell}
 		}
 		let s = try Ownership.Record(cell)
 		let dropped = Holder{..h, Seen: h.Seen.Delete(cell), Cells: h.Cells.Delete(cell)}
@@ -39,7 +39,7 @@ func Seal(h Holder, cell Cell) Holder fails NotServing | objstore.Unavailable ne
 func SealAll(h Holder) (Holder, []Cell) fails NotServing | objstore.Unavailable needs Ownership {
 	for cell, held in h.Cells {
 		if inFlight(held.Phase) != option.None {
-			return NotServing{Cell: cell}
+			return NotServing{cell}
 		}
 	}
 	let mut out = h

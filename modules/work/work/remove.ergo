@@ -17,7 +17,7 @@ func Rm(t Tool, name string, o RmOptions) []Removed fails NoBase | BadConfig | N
 	let mut out = []Removed{}
 	if o.Tree {
 		for w in try descendants(t, name) {
-			out = out.Append(try removeLeaf(t, c, w.Name, option.Some[string]{Value: w.Id}, o.Abandon, 0))
+			out = out.Append(try removeLeaf(t, c, w.Name, option.Some[string]{w.Id}, o.Abandon, 0))
 		}
 	}
 	out.Append(try removeLeaf(t, c, name, o.Expect, o.Abandon, 0))
@@ -50,7 +50,7 @@ func forGood(t Tool, r Removed) Removed fails Missing | CloneFailed | Unkept | L
 	if r.Id == "" {
 		return r
 	}
-	let due = try Collect(t, option.Some[string]{Value: r.Id}, 0s)
+	let due = try Collect(t, option.Some[string]{r.Id}, 0s)
 	for w in due {
 		try t.DiscardOf(w)
 	}
@@ -200,7 +200,7 @@ func intend(t Tool, name string, expect option.Option[string], abandon bool, unt
 	case option.Some[Workspace] as found:
 		found.Value
 	case option.None:
-		return NoWorkspace{Name: name}
+		return NoWorkspace{name}
 	}
 	let marker = markerOf(t, w.Path)
 	if marker != "" && w.Id != "" && marker != w.Id {
@@ -276,7 +276,7 @@ func liveIn(all []Workspace, name string) option.Option[Workspace] {
 			case Trashed:
 				return option.None
 			case Creating, Active, Landing, Landed, Abandoned:
-				return option.Some[Workspace]{Value: w}
+				return option.Some[Workspace]{w}
 			}
 		}
 	}
@@ -365,7 +365,7 @@ func Gc(t Tool, o GcOptions) Collected fails NoBase | BadConfig | BadAge | BadRe
 			return BadRequest{Path: "", Why: "gc -dry cannot be combined with -idle or -archive"}
 		}
 		let (preview, kept) = try previewGc(t, o.Id, older)
-		return Collected{Purged: []string{}, Idle: []Idle{}, Preview: json.Present[[]PurgeCandidate]{Value: preview}, Creating: keptField(kept)}
+		return Collected{Purged: []string{}, Idle: []Idle{}, Preview: json.Present[[]PurgeCandidate]{preview}, Creating: keptField(kept)}
 	}
 	try settled(t)
 	let idle = match o.Idle {
@@ -397,11 +397,11 @@ func Gc(t Tool, o GcOptions) Collected fails NoBase | BadConfig | BadAge | BadRe
 	case Unkept as e:
 		for w in removed { releaseCreating(t, w) }
 		if failed.Len() == 0 { return e }
-		return GcFailed{Result: Collected{Purged: []string{}, Idle: idle, Preview: json.Absent, Creating: keptField(kept)}, Failures: failed, Registry: json.Present[GcRegistryFailure]{Value: e}}
+		return GcFailed{Result: Collected{Purged: []string{}, Idle: idle, Preview: json.Absent, Creating: keptField(kept)}, Failures: failed, Registry: json.Present[GcRegistryFailure]{e}}
 	case Locked as e:
 		for w in removed { releaseCreating(t, w) }
 		if failed.Len() == 0 { return e }
-		return GcFailed{Result: Collected{Purged: []string{}, Idle: idle, Preview: json.Absent, Creating: keptField(kept)}, Failures: failed, Registry: json.Present[GcRegistryFailure]{Value: e}}
+		return GcFailed{Result: Collected{Purged: []string{}, Idle: idle, Preview: json.Absent, Creating: keptField(kept)}, Failures: failed, Registry: json.Present[GcRegistryFailure]{e}}
 	}
 	let result = Collected{Purged: purged, Idle: idle, Preview: json.Absent, Creating: keptField(kept)}
 	if failed.Len() > 0 {
@@ -434,7 +434,7 @@ func trashDue(w Workspace, id option.Option[string], older duration, at int64) b
 // keptField is gc's list of the creating workspaces it kept: absent
 // when there is none, so an answer with none reads as before.
 func keptField(kept []KeptCreating) json.Optional[[]KeptCreating] {
-	if kept.Len() == 0 { json.Absent } else { json.Present[[]KeptCreating]{Value: kept} }
+	if kept.Len() == 0 { json.Absent } else { json.Present[[]KeptCreating]{kept} }
 }
 
 // keptCreating is each reservation with a folder at its path, read
@@ -447,7 +447,7 @@ func keptCreating(t Tool) []KeptCreating fails Unkept | Locked {
 		return []KeptCreating{}
 	}
 	if !try t.lock.Hold("") {
-		return Locked{Path: RegistryFile(t.home)}
+		return Locked{RegistryFile(t.home)}
 	}
 	let all = t.registry.All() catch {
 	case Unkept as e:
@@ -502,7 +502,7 @@ func keptOf(t Tool, w Workspace, gone bool) []KeptCreating {
 // would finish interrupted writes and move workspace directories.
 func previewGc(t Tool, id option.Option[string], older duration) ([]PurgeCandidate, []KeptCreating) fails Unkept | Locked {
 	if !try t.lock.Hold("") {
-		return Locked{Path: RegistryFile(t.home)}
+		return Locked{RegistryFile(t.home)}
 	}
 	let all = t.registry.All() catch {
 	case Unkept as e:
@@ -518,7 +518,7 @@ func previewGc(t Tool, id option.Option[string], older duration) ([]PurgeCandida
 			if trashDue(w, id, older, at) {
 				if w.Moving != "" && t.copier.Has(w.Moving) && t.copier.Has(w.Path) {
 					t.lock.Release("")
-					return Unkept{Reason: "\(w.Path) is taken: the move of \(w.Moving) to the trash did not end"}
+					return Unkept{"\(w.Path) is taken: the move of \(w.Moving) to the trash did not end"}
 				}
 				out = out.Append(PurgeCandidate{Name: w.Name, Path: w.Path})
 			}
@@ -565,7 +565,7 @@ func age(text option.Option[string]) duration fails BadAge {
 	case option.Some[string] as s:
 		time.ParseDuration(s.Value) catch {
 		case time.ParseError:
-			return BadAge{Text: s.Value}
+			return BadAge{s.Value}
 		}
 	case option.None:
 		0s
@@ -659,7 +659,7 @@ func keepWork(t Tool, w Workspace) string fails VcsFailed {
 	let commit = try t.vcs.Keep(w.Path, tree)
 	t.vcs.SetRef(w.Path, LatestRef, try t.vcs.Ref(w.Path, LatestRef), commit) catch {
 	case Moved as m:
-		return VcsFailed{Reason: "\(w.Path): \(LatestRef) moved to \(m.Have) while gc kept its work"}
+		return VcsFailed{"\(w.Path): \(LatestRef) moved to \(m.Have) while gc kept its work"}
 	case VcsFailed as e:
 		return e
 	}
@@ -674,7 +674,7 @@ func keepWork(t Tool, w Workspace) string fails VcsFailed {
 	}
 	t.vcs.Push(w.Path, t.base, pushes) catch {
 	case NotFastForward as n:
-		return VcsFailed{Reason: "\(t.base) has \(n.Ref) already"}
+		return VcsFailed{"\(t.base) has \(n.Ref) already"}
 	case VcsFailed as e:
 		return e
 	}
@@ -686,7 +686,7 @@ func keepWork(t Tool, w Workspace) string fails VcsFailed {
 			return e
 		}
 		if have != c {
-			return VcsFailed{Reason: "\(t.base): \(to) does not hold \(c) after the push"}
+			return VcsFailed{"\(t.base): \(to) does not hold \(c) after the push"}
 		}
 	}
 	ref
@@ -695,7 +695,7 @@ func keepWork(t Tool, w Workspace) string fails VcsFailed {
 // rmOnce is rm of the idle w, its trash kept until the second until, ""
 // when removed, else the refusal's name.
 func rmOnce(t Tool, c Config, w Workspace, abandon bool, until int64) string fails NoWorkspace | Exists | Missing | CloneFailed | Unkept | VcsFailed | HookFailed | Locked {
-	let _ = removeLeaf(t, c, w.Name, option.Some[string]{Value: w.Id}, abandon, until) catch {
+	let _ = removeLeaf(t, c, w.Name, option.Some[string]{w.Id}, abandon, until) catch {
 	case NotHeld:
 		return "NotHeld"
 	case HasDescendants:

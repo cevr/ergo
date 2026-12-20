@@ -35,7 +35,7 @@ type Reader {
 func Taps(r Reader) core.Seq[pair.Signal] {
 	core.Seq[pair.Signal](func(yield func(e pair.Signal) bool) {
 		for tag in r.Tags.Values() {
-			if !yield(pair.Tapped{Tag: tag}) {
+			if !yield(pair.Tapped{tag}) {
 				return
 			}
 			r.Beeps.Push(true) catch {
@@ -50,36 +50,36 @@ func Taps(r Reader) core.Seq[pair.Signal] {
 func Parse(line string) Command {
 	let words = strings.Fields(line)
 	if words.Len() == 0 {
-		return Unknown{Line: line}
+		return Unknown{line}
 	}
 	let arg = if words.Len() > 1 { words[1] } else { "" }
 	match words[0] {
 	case "serial":
-		Send{Signals: []pair.Signal{pair.UseSerial}}
+		Send{[]pair.Signal{pair.UseSerial}}
 	case "type":
 		let mut keys = []pair.Signal{}
 		for i in 0..arg.Len() {
 			let d = strconv.Atoi(strings.Slice(arg, i, i+1)) catch {
 			case strconv.Malformed:
-				return Unknown{Line: line}
+				return Unknown{line}
 			case strconv.OutOfRange:
-				return Unknown{Line: line}
+				return Unknown{line}
 			}
-			keys = keys.Append(pair.Press{Key: pad.Digit{D: d}})
+			keys = keys.Append(pair.Press{pad.Digit{d}})
 		}
-		Send{Signals: keys}
+		Send{keys}
 	case "erase":
-		Send{Signals: []pair.Signal{pair.Press{Key: pad.Erase}}}
+		Send{[]pair.Signal{pair.Press{pad.Erase}}}
 	case "submit":
-		Send{Signals: []pair.Signal{pair.Submit}}
+		Send{[]pair.Signal{pair.Submit}}
 	case "tap":
-		Touch{Tag: arg}
+		Touch{arg}
 	case "cancel":
-		Send{Signals: []pair.Signal{pair.Cancel}}
+		Send{[]pair.Signal{pair.Cancel}}
 	case "wait":
 		Wait
 	case _:
-		Unknown{Line: line}
+		Unknown{line}
 	}
 }
 

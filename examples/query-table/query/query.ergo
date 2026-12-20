@@ -17,8 +17,8 @@ law ClicksCycleTheSorting(c Column, other Column) {
 	let a = Next(Unsorted, c)
 	let d = Next(a, c)
 	let u = Next(d, c)
-	let switched = c == other || (Next(a, other) == Ascending{Column: other} && Next(d, other) == Ascending{Column: other})
-	a == Ascending{Column: c} && d == Descending{Column: c} && u == Unsorted && switched
+	let switched = c == other || (Next(a, other) == Ascending{other} && Next(d, other) == Ascending{other})
+	a == Ascending{c} && d == Descending{c} && u == Unsorted && switched
 }
 
 // Sorting is the table's order: as listed, or by a column either way.
@@ -63,7 +63,7 @@ law InvalidParamBecomesDefault(q Query, junk string, which int, near int) {
 	case _:
 		Query{..q, Period: option.None}
 	}
-	Decode(path) == Browse{Query: want}
+	Decode(path) == Browse{want}
 }
 
 // OnlyTheRootIsTheTable: a path other than the root is NotFound and
@@ -71,7 +71,7 @@ law InvalidParamBecomesDefault(q Query, junk string, which int, near int) {
 law OnlyTheRootIsTheTable(segment string, q Query) {
 	let word = if segment == "" { "x" } else { segment }
 	let path = "/" + url.Escape(word) + Encode(q)
-	Decode(path) == NotFound{Path: path}
+	Decode(path) == NotFound{path}
 }
 
 // Route is the address: the table with its controls, or a path the table
@@ -133,7 +133,7 @@ func Encode(q Query) string {
 
 // EncodeDecodeRoundTrips: Decode reads back every query Encode writes.
 law EncodeDecodeRoundTrips(q Query) {
-	Decode(Encode(q)) == Browse{Query: q}
+	Decode(Encode(q)) == Browse{q}
 }
 
 // Decode is the route of path. The table is at "/" only. Each parameter
@@ -149,7 +149,7 @@ func Decode(path string) Route {
 	case option.None:
 	}
 	if at != "/" && at != "" {
-		return NotFound{Path: path}
+		return NotFound{path}
 	}
 	let search = match param(query, "search") {
 	case option.Some[string] as s:
@@ -157,7 +157,7 @@ func Decode(path string) Route {
 	case option.None:
 		""
 	}
-	Browse{Query: Query{Search: search, Sorting: sortingOf(param(query, "sorting")), Diet: dietOf(param(query, "diet")), Period: periodOf(param(query, "period"))}}
+	Browse{Query{Search: search, Sorting: sortingOf(param(query, "sorting")), Diet: dietOf(param(query, "diet")), Period: periodOf(param(query, "period"))}}
 }
 
 // param is the first value of name in query, unescaped, + read as a
@@ -167,7 +167,7 @@ func param(query string, name string) option.Option[string] {
 		match strings.Cut(pair, "=") {
 		case option.Some[strings.Halves] as h:
 			if h.Value.Before == name {
-				return option.Some[string]{Value: url.Unescape(strings.ReplaceAll(h.Value.After, "+", " "))}
+				return option.Some[string]{url.Unescape(strings.ReplaceAll(h.Value.After, "+", " "))}
 			}
 		case option.None:
 		}
@@ -190,9 +190,9 @@ func sortingOf(v option.Option[string]) Sorting {
 		if ColumnName(c) == parts[0] {
 			match parts[1] {
 			case "Ascending":
-				return Ascending{Column: c}
+				return Ascending{c}
 			case "Descending":
-				return Descending{Column: c}
+				return Descending{c}
 			case _:
 				return Unsorted
 			}
@@ -206,7 +206,7 @@ func dietOf(v option.Option[string]) option.Option[dino.Diet] {
 	case option.Some[string] as s:
 		for d in dino.Diets {
 			if dino.DietName(d) == s.Value {
-				return option.Some[dino.Diet]{Value: d}
+				return option.Some[dino.Diet]{d}
 			}
 		}
 		option.None
@@ -220,7 +220,7 @@ func periodOf(v option.Option[string]) option.Option[dino.Period] {
 	case option.Some[string] as s:
 		for p in dino.Periods {
 			if dino.PeriodName(p) == s.Value {
-				return option.Some[dino.Period]{Value: p}
+				return option.Some[dino.Period]{p}
 			}
 		}
 		option.None
@@ -237,15 +237,15 @@ func Next(s Sorting, c Column) Sorting {
 	match s {
 	case Ascending as a:
 		if a.Column == c {
-			return Descending{Column: c}
+			return Descending{c}
 		}
-		Ascending{Column: c}
+		Ascending{c}
 	case Descending as d:
 		if d.Column == c {
 			return Unsorted
 		}
-		Ascending{Column: c}
+		Ascending{c}
 	case Unsorted:
-		Ascending{Column: c}
+		Ascending{c}
 	}
 }

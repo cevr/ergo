@@ -49,12 +49,12 @@ let shmNetRef = sync.NewRef[option.Option[nettest.Pipe]](option.None)
 // number names shared memory on a live display.
 func shmNet() nettest.Pipe {
 	match shmNetRef.Get() {
-	case option.Some[nettest.Pipe]{Value: p}:
+	case option.Some[nettest.Pipe]{p}:
 		return p
 	case option.None:
 	}
 	let p = nettest.NewPipe()
-	shmNetRef.Set(option.Some[nettest.Pipe]{Value: p})
+	shmNetRef.Set(option.Some[nettest.Pipe]{p})
 	p
 }
 
@@ -71,7 +71,7 @@ func regAlias(from int, to int) {
 		return
 	}
 	match shmByFd.Get().Get(from) {
-	case option.Some[shmParts]{Value: name}:
+	case option.Some[shmParts]{name}:
 		regShm(to, name.Mem, name.Closed)
 	case option.None:
 	}
@@ -95,11 +95,11 @@ func ShmForFD(fd net.FD) option.Option[ShmBuffer] {
 // compositor that kept the number a pool arrived with.
 func ShmForFDNum(n int) option.Option[ShmBuffer] {
 	match shmByFd.Get().Get(n) {
-	case option.Some[shmParts]{Value: name}:
+	case option.Some[shmParts]{name}:
 		if name.Closed.Get() {
 			return option.None
 		}
-		return option.Some[ShmBuffer]{Value: MappedShm{mem: name.Mem, closed: name.Closed, fd: n}}
+		return option.Some[ShmBuffer]{MappedShm{mem: name.Mem, closed: name.Closed, fd: n}}
 	case option.None:
 		return option.None
 	}
@@ -120,25 +120,25 @@ type MemoryShmBuffer {
 // NewMemoryShmBuffer is new memory of size zero bytes.
 func NewMemoryShmBuffer(size int) MemoryShmBuffer fails ShmFailed {
 	if size < 0 {
-		return ShmFailed{Reason: "negative shm size"}
+		return ShmFailed{"negative shm size"}
 	}
 	let n = sync.Modify(shmSeq, func(v int) (int, int) { (v + 1, v + 1) })
 	let addr = "wayland-memshm-" + strconv.Itoa(n)
 	let network = shmNet()
 	let ln = network.ListenUnix(addr) catch {
 	case net.ListenFailed:
-		return ShmFailed{Reason: "listen failed"}
+		return ShmFailed{"listen failed"}
 	}
 	let conn = network.DialUnix(addr) catch {
 	case net.DialFailed:
 		ln.Close()
-		return ShmFailed{Reason: "dial failed"}
+		return ShmFailed{"dial failed"}
 	}
 	let keep = conn.DupFD() catch {
 	case net.Failed, net.Unsupported:
 		conn.Close()
 		ln.Close()
-		return ShmFailed{Reason: "dup failed"}
+		return ShmFailed{"dup failed"}
 	}
 	let mem = sync.NewRef([]byte{0}.Repeat(size))
 	let closed = sync.NewRef(false)
@@ -159,11 +159,11 @@ func Size(b MemoryShmBuffer) int { b.mem.Get().Len() }
 // DupFD implements ShmBuffer.DupFD.
 func DupFD(b MemoryShmBuffer) net.FD fails ShmFailed {
 	if b.closed.Get() {
-		return ShmFailed{Reason: "shm closed"}
+		return ShmFailed{"shm closed"}
 	}
 	let fd = b.conn.DupFD() catch {
 	case net.Failed, net.Unsupported:
-		return ShmFailed{Reason: "dup failed"}
+		return ShmFailed{"dup failed"}
 	}
 	regAlias(b.fd, fd.Fd())
 	fd
@@ -172,7 +172,7 @@ func DupFD(b MemoryShmBuffer) net.FD fails ShmFailed {
 // resizeMem is Resize over one memory cell.
 func resizeMem(mem sync.Ref[[]byte], closed sync.Ref[bool], size int) fails ShmFailed {
 	if closed.Get() || size < 0 {
-		return ShmFailed{Reason: "bad resize"}
+		return ShmFailed{"bad resize"}
 	}
 	mem.Update(func(m []byte) []byte {
 		if size == m.Len() {
@@ -195,10 +195,10 @@ func Resize(b MemoryShmBuffer, size int) fails ShmFailed {
 // writeMem is WriteBGRA over one memory cell.
 func writeMem(mem sync.Ref[[]byte], closed sync.Ref[bool], offset int, stride int, frame raster.Frame, area scene.Rect) fails ShmFailed {
 	if closed.Get() {
-		return ShmFailed{Reason: "shm closed"}
+		return ShmFailed{"shm closed"}
 	}
 	if offset < 0 || stride < 0 || area.X0 < 0 || area.Y0 < 0 || area.X1 < area.X0 || area.Y1 < area.Y0 || area.X1 > frame.W || area.Y1 > frame.H {
-		return ShmFailed{Reason: "bad write area"}
+		return ShmFailed{"bad write area"}
 	}
 	let cols = area.X1 - area.X0
 	let rows = area.Y1 - area.Y0
@@ -206,13 +206,13 @@ func writeMem(mem sync.Ref[[]byte], closed sync.Ref[bool], offset int, stride in
 		return
 	}
 	if stride < cols*4 {
-		return ShmFailed{Reason: "stride too small"}
+		return ShmFailed{"stride too small"}
 	}
 	if frame.Pix.Len() < frame.W*frame.H*4 {
-		return ShmFailed{Reason: "short frame"}
+		return ShmFailed{"short frame"}
 	}
 	if offset+stride*(rows-1)+cols*4 > mem.Get().Len() {
-		return ShmFailed{Reason: "write past end"}
+		return ShmFailed{"write past end"}
 	}
 	mem.Update(func(m []byte) []byte {
 		let mut m2 = m
@@ -233,11 +233,11 @@ func writeMem(mem sync.Ref[[]byte], closed sync.Ref[bool], offset int, stride in
 // readMem is Read over one memory cell.
 func readMem(mem sync.Ref[[]byte], closed sync.Ref[bool], offset int, n int) []byte fails ShmFailed {
 	if closed.Get() {
-		return ShmFailed{Reason: "shm closed"}
+		return ShmFailed{"shm closed"}
 	}
 	let m = mem.Get()
 	if offset < 0 || n < 0 || offset+n > m.Len() {
-		return ShmFailed{Reason: "read past end"}
+		return ShmFailed{"read past end"}
 	}
 	[]byte{}.AppendBytes(m[offset : offset+n])
 }
@@ -268,7 +268,7 @@ func Size(s MappedShm) int { s.mem.Get().Len() }
 // DupFD implements ShmBuffer.DupFD for a mapped view: it has no
 // descriptor to duplicate.
 func DupFD(s MappedShm) net.FD fails ShmFailed {
-	ShmFailed{Reason: "mapped shm has no descriptor"}
+	ShmFailed{"mapped shm has no descriptor"}
 }
 
 // Resize implements ShmBuffer.Resize for a mapped view.
@@ -361,13 +361,13 @@ func Send(t FakeTransport, bytes []byte, fds []net.FD) fails TransportClosed | T
 		return TransportClosed
 	}
 	if fds.Len() > 255 {
-		return TransportFailed{Reason: "too many descriptors"}
+		return TransportFailed{"too many descriptors"}
 	}
 	let mut framed = []byte{byte(fds.Len())}
 	for fd in fds {
 		let dup = fd.Dup() catch {
 		case net.Failed, net.Unsupported:
-			return TransportFailed{Reason: "dup failed"}
+			return TransportFailed{"dup failed"}
 		}
 		regAlias(fd.Fd(), dup.Fd())
 		fdTransit.Push(fdCell{num: fd.Fd(), fd: dup}) catch {
@@ -389,7 +389,7 @@ func Recv(t FakeTransport, maxBytes int, maxFDs int) Packet fails TransportClose
 		return TransportClosed
 	}
 	match t.restq.Poll() {
-	case option.Some[Packet]{Value: name}:
+	case option.Some[Packet]{name}:
 		return chunk(t, name, maxBytes, maxFDs)
 	case option.None:
 	}
@@ -421,7 +421,7 @@ func assemble(t FakeTransport, framed []byte) Packet {
 		let num = int(readLE32(framed, at))
 		at = at + 4
 		match takeFd(t, num) {
-		case option.Some[net.FD]{Value: fd}:
+		case option.Some[net.FD]{fd}:
 			fds = fds.Append(fd)
 		case option.None:
 		}
@@ -436,12 +436,12 @@ func takeFd(t FakeTransport, num int) option.Option[net.FD] {
 	let mut stash = []fdCell{}
 	for {
 		match t.pump.cacheFd.Poll() {
-		case option.Some[fdCell]{Value: cell}:
+		case option.Some[fdCell]{cell}:
 			match cell {
 			case fdCell{num: cn, fd: name}:
 				if cn == num {
 					restash(t, stash)
-					return option.Some[net.FD]{Value: name}
+					return option.Some[net.FD]{name}
 				}
 				stash = stash.Append(fdCell{num: cn, fd: name})
 			}
@@ -451,12 +451,12 @@ func takeFd(t FakeTransport, num int) option.Option[net.FD] {
 	}
 	for {
 		match fdTransit.Poll() {
-		case option.Some[fdCell]{Value: cell}:
+		case option.Some[fdCell]{cell}:
 			match cell {
 			case fdCell{num: cn, fd: name}:
 				if cn == num {
 					restash(t, stash)
-					return option.Some[net.FD]{Value: name}
+					return option.Some[net.FD]{name}
 				}
 				stash = stash.Append(fdCell{num: cn, fd: name})
 			}
@@ -499,13 +499,13 @@ func TryRecv(t FakeTransport, maxBytes int, maxFDs int) option.Option[Packet] fa
 		return TransportClosed
 	}
 	match t.restq.Poll() {
-	case option.Some[Packet]{Value: name}:
-		return option.Some[Packet]{Value: chunk(t, name, maxBytes, maxFDs)}
+	case option.Some[Packet]{name}:
+		return option.Some[Packet]{chunk(t, name, maxBytes, maxFDs)}
 	case option.None:
 	}
 	match t.pump.inD.Poll() {
-	case option.Some[[]byte]{Value: framed}:
-		return option.Some[Packet]{Value: chunk(t, assemble(t, framed), maxBytes, maxFDs)}
+	case option.Some[[]byte]{framed}:
+		return option.Some[Packet]{chunk(t, assemble(t, framed), maxBytes, maxFDs)}
 	case option.None:
 		if t.pump.shutIn.Get() {
 			return TransportClosed
@@ -546,7 +546,7 @@ func chunk(t FakeTransport, p own Packet, maxBytes int, maxFDs int) Packet {
 // CreateShm implements Transport.CreateShm.
 func CreateShm(t FakeTransport, size int) ShmBuffer fails ShmFailed {
 	if t.mine.Get() {
-		return ShmFailed{Reason: "transport closed"}
+		return ShmFailed{"transport closed"}
 	}
 	try NewMemoryShmBuffer(size)
 }

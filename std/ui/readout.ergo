@@ -101,7 +101,7 @@ func watchReadouts[S, E, D, F](s mut Session[S, E, D, F]) {
 		let post = s.post
 		let id = r.id
 		r.watch.Update(func(ws []readoutWatch) []readoutWatch {
-			ws.Append(readoutWatch{pending: pending, wake: func() { post(Published{Readout: id}) }})
+			ws.Append(readoutWatch{pending: pending, wake: func() { post(Published{id}) }})
 		})
 		s.readouts[r.id] = watched{readout: r, pending: pending}
 	}
@@ -123,7 +123,7 @@ func taken[S, E, D, F](s mut Session[S, E, D, F], id int) {
 func ReadingIn[S, E, D, F](s mut Session[S, E, D, F], id int) option.Option[string] {
 	match s.readouts.Get(id) {
 	case option.Some[watched] as w:
-		option.Some{Value: Reading(w.Value.readout)}
+		option.Some{Reading(w.Value.readout)}
 	case option.None:
 		option.None
 	}
@@ -333,7 +333,7 @@ law LiveEqualsRerun(seed int, steps int) {
 			OnKey(f, func(k KeyPress) option.Option[int] {
 				for e in 100..100+10*n {
 					if k.Name == "\(e)" {
-						return option.Some{Value: e}
+						return option.Some{e}
 					}
 				}
 				option.None
@@ -353,11 +353,11 @@ law LiveEqualsRerun(seed int, steps int) {
 		let mods = Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}
 		for _ in 0..(steps%20+20)%20+1 {
 			if draw(&r, 3) == 0 {
-				Play(&ha, []Act{TapOn{Label: "next"}, SettleAll}) catch {
+				Play(&ha, []Act{TapOn{"next"}, SettleAll}) catch {
 				case _:
 					return false
 				}
-				Play(&hb, []Act{TapOn{Label: "next"}, SettleAll}) catch {
+				Play(&hb, []Act{TapOn{"next"}, SettleAll}) catch {
 				case _:
 					return false
 				}

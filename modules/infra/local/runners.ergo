@@ -141,7 +141,7 @@ law ExitIsReportedOnce(pool infra.Pool) {
 	case infra.Failed:
 		return false
 	}
-	!slices.Contains(live, n) && infra.Reported(first, n) == option.Some[infra.End]{Value: infra.End{Name: n, Stopped: false}} && infra.Reported(again, n) == option.None
+	!slices.Contains(live, n) && infra.Reported(first, n) == option.Some[infra.End]{infra.End{Name: n, Stopped: false}} && infra.Reported(again, n) == option.None
 }
 
 // StopSignalsOnlyItsOwn: a Stop in pool ends only the process this

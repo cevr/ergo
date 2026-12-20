@@ -22,7 +22,7 @@ func confineUnixBody(root string, path string) string fails Denied needs os.Ambi
 // relative to ("" for the host's own Host).
 func confineUnixVia(root string, path string, files fs.Host, base string) string fails Denied {
 	if strings.HasPrefix(path, "@") || strings.IndexByte(path, 0) >= 0 {
-		fail Denied{Addr: path}
+		fail Denied{path}
 	}
 	if path == "" {
 		return ""
@@ -36,14 +36,14 @@ func confineUnixVia(root string, path string, files fs.Host, base string) string
 	if p == root || !inside {
 		let (resolved, ok) = confineUnixConfine(root, p, files, base)
 		if !ok {
-			fail Denied{Addr: path}
+			fail Denied{path}
 		}
 		return resolved
 	}
 	let dir = filepath.Dir(p)
 	let (resolved, ok) = confineUnixConfine(root, dir, files, base)
 	if !ok {
-		fail Denied{Addr: path}
+		fail Denied{path}
 	}
 	filepath.Join([]string{resolved, filepath.Base(p)})
 }

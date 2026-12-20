@@ -46,13 +46,13 @@ let inputs = []string{"", "   ", "hi", "  Hello there  "}
 
 // linkOf is a link of each kind, drawn by k.
 func linkOf(k int) Link {
-	let links = []Link{Offline, Connecting, Online{Log: []Said{Said{Text: "old", Mine: true, At: at}}, Out: []string{"mine"}}, Broken{Why: "Connection error"}}
+	let links = []Link{Offline, Connecting, Online{Log: []Said{Said{Text: "old", Mine: true, At: at}}, Out: []string{"mine"}}, Broken{"Connection error"}}
 	links[pick(k, links.Len())]
 }
 
 // signalOf is each signal but Typed, drawn by k.
 func signalOf(k int) Signal {
-	let sigs = []Signal{Connect, Submit, Opened, Denied{Why: "Timeout"}, Received{Text: "echo", At: at}, Closed, Failed{Why: "Connection error"}, Sent{Text: "mine", At: at}, Unsent{Why: "Socket unavailable"}, TimedOut}
+	let sigs = []Signal{Connect, Submit, Opened, Denied{"Timeout"}, Received{Text: "echo", At: at}, Closed, Failed{"Connection error"}, Sent{Text: "mine", At: at}, Unsent{"Socket unavailable"}, TimedOut}
 	sigs[pick(k, sigs.Len())]
 }
 
@@ -64,7 +64,7 @@ type Session { Link Link, Input string }
 // news of a line there, a late one of the line that ended included,
 // changes nothing.
 law ReconnectIsAFreshEntry(k int where 0 <= k && k <= 1, g int) {
-	let s = Session{Link: if k == 0 { Offline } else { Broken{Why: "Connection error"} }, Input: "x"}
+	let s = Session{Link: if k == 0 { Offline } else { Broken{"Connection error"} }, Input: "x"}
 	let sig = signalOf(g)
 	let d = Step(s, sig)
 	match sig {
@@ -88,15 +88,15 @@ law DisconnectReleasesTheConnection(g int) {
 	let sig = signalOf(g)
 	match sig {
 	case Denied as d:
-		Step(connecting, sig) == machines.Enter[Session]{Next: Session{..connecting, Link: Broken{Why: d.Why}}}
+		Step(connecting, sig) == machines.Enter[Session]{Next: Session{..connecting, Link: Broken{d.Why}}}
 	case Failed as f:
-		Step(online, sig) == machines.Enter[Session]{Next: Session{..online, Link: Broken{Why: f.Why}}}
+		Step(online, sig) == machines.Enter[Session]{Next: Session{..online, Link: Broken{f.Why}}}
 	case Unsent as u:
-		Step(online, sig) == machines.Enter[Session]{Next: Session{..online, Link: Broken{Why: u.Why}}}
+		Step(online, sig) == machines.Enter[Session]{Next: Session{..online, Link: Broken{u.Why}}}
 	case Closed:
 		Step(online, sig) == machines.Enter[Session]{Next: Session{..online, Link: Offline}}
 	case TimedOut:
-		Step(connecting, sig) == machines.Enter[Session]{Next: Session{..connecting, Link: Broken{Why: TimeoutWhy}}} && Step(online, sig) == machines.Ignore
+		Step(connecting, sig) == machines.Enter[Session]{Next: Session{..connecting, Link: Broken{TimeoutWhy}}} && Step(online, sig) == machines.Ignore
 	case Connect, Submit, Opened, Received, Sent, Typed:
 		true
 	}
@@ -114,7 +114,7 @@ law ConversationKeepsOrder(ops []int) {
 		let mine = pick(o, 2) == 0
 		let text = "t\(pick(o/2, 50))"
 		if mine {
-			s = machines.Next(s, Step(s, Typed{Text: text}))
+			s = machines.Next(s, Step(s, Typed{text}))
 			s = machines.Next(s, Step(s, Submit))
 			s = machines.Next(s, Step(s, Sent{Text: text, At: time.Unix(int64(pick(o, 1000)), 0)}))
 		} else {
@@ -159,9 +159,9 @@ func Step(s Session, sig Signal) machines.Decision[Session, core.Never] {
 	case (Connecting, Opened):
 		machines.Stay[Session]{Next: Session{..s, Link: Online{Log: []Said{}, Out: []string{}}}}
 	case (Connecting, TimedOut):
-		machines.Enter[Session]{Next: Session{..s, Link: Broken{Why: TimeoutWhy}}}
+		machines.Enter[Session]{Next: Session{..s, Link: Broken{TimeoutWhy}}}
 	case (Connecting, Denied as d):
-		machines.Enter[Session]{Next: Session{..s, Link: Broken{Why: d.Why}}}
+		machines.Enter[Session]{Next: Session{..s, Link: Broken{d.Why}}}
 	case (Online as o, Received as r):
 		machines.Stay[Session]{Next: Session{..s, Link: Online{..o, Log: o.Log.Append(Said{Text: r.Text, Mine: false, At: r.At})}}}
 	case (Online as o, Sent as t):
@@ -172,9 +172,9 @@ func Step(s Session, sig Signal) machines.Decision[Session, core.Never] {
 	case (Online, Closed):
 		machines.Enter[Session]{Next: Session{..s, Link: Offline}}
 	case (Online, Failed as f):
-		machines.Enter[Session]{Next: Session{..s, Link: Broken{Why: f.Why}}}
+		machines.Enter[Session]{Next: Session{..s, Link: Broken{f.Why}}}
 	case (Online, Unsent as u):
-		machines.Enter[Session]{Next: Session{..s, Link: Broken{Why: u.Why}}}
+		machines.Enter[Session]{Next: Session{..s, Link: Broken{u.Why}}}
 	case (Online as o, Submit):
 		let text = strings.TrimSpace(s.Input)
 		if text == "" {
@@ -210,10 +210,10 @@ func Outbox(s Session) []string {
 func listen(s Session) option.Option[machines.Work[Signal, Channel | time.Clock]] {
 	match s.Link {
 	case Connecting:
-		option.Some{machines.Work[Signal, Channel | time.Clock]{Start: func(send entry func(sig Signal)) needs Channel | time.Clock {
+		option.Some{machines.Work[Signal, Channel | time.Clock]{func(send entry func(sig Signal)) needs Channel | time.Clock {
 			let line = Channel.Dial() catch {
 			case Refused as r:
-				send(Denied{Why: r.Why})
+				send(Denied{r.Why})
 				return
 			}
 			send(Opened)
@@ -223,7 +223,7 @@ func listen(s Session) option.Option[machines.Work[Signal, Channel | time.Clock]
 					send(Closed)
 					return
 				case Broke as b:
-					send(Failed{Why: b.Why})
+					send(Failed{b.Why})
 					return
 				}
 				send(Received{Text: text, At: time.Clock.Now()})

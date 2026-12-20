@@ -55,16 +55,16 @@ func Evolve(d Desk, e Entry) Desk {
 		let j = jobOf(d, e.Run, r.Stage)
 		Busy{Book: b, Job: Job{..j, Attempt: retry.Trying{P: retry.Standard, Try: retry.TryOf(j.Attempt) + 1}}}
 	case run.Finished, run.Abandoned:
-		Idle{Book: b}
+		Idle{b}
 	case run.Stopped:
 		let left = Book{..b, Queue: slices.Filter(b.Queue, func(x string) bool { x != e.Run })}
 		match d {
 		case Busy as w:
-			if w.Job.Run == e.Run { Idle{Book: left} } else { within(d, left) }
+			if w.Job.Run == e.Run { Idle{left} } else { within(d, left) }
 		case Waiting as w:
-			if w.Job.Run == e.Run { Idle{Book: left} } else { within(d, left) }
+			if w.Job.Run == e.Run { Idle{left} } else { within(d, left) }
 		case Idle:
-			Idle{Book: left}
+			Idle{left}
 		}
 	}
 }
@@ -73,7 +73,7 @@ func Evolve(d Desk, e Entry) Desk {
 func within(d Desk, b Book) Desk {
 	match d {
 	case Idle:
-		Idle{Book: b}
+		Idle{b}
 	case Busy as w:
 		Busy{Book: b, Job: w.Job}
 	case Waiting as w:

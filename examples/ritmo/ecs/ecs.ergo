@@ -26,7 +26,7 @@ func Empty[T]() Column[T] { Column[T]{Ents: []Entity{}, Vals: []T{}} }
 func Get[T](c Column[T], e Entity) option.Option[T] {
 	for i, x in c.Ents {
 		if x == e {
-			return option.Some[T]{Value: c.Vals[i]}
+			return option.Some[T]{c.Vals[i]}
 		}
 	}
 	option.None
@@ -83,7 +83,7 @@ func columnOf(ids []int, vals []int) Column[int] {
 	let mut c = Empty[int]()
 	for i, id in ids {
 		if i < vals.Len() {
-			c = c.Set(Entity{Id: id}, vals[i])
+			c = c.Set(Entity{id}, vals[i])
 		}
 	}
 	c
@@ -91,7 +91,7 @@ func columnOf(ids []int, vals []int) Column[int] {
 
 // GetSeesSet: a value set for an entity is the value its lookup gives.
 law GetSeesSet(ids []int, vals []int, id int, v int) {
-	columnOf(ids, vals).Set(Entity{Id: id}, v).Get(Entity{Id: id}) == option.Some[int]{Value: v}
+	columnOf(ids, vals).Set(Entity{id}, v).Get(Entity{id}) == option.Some[int]{v}
 }
 
 // SetKeepsTheOthers: a set changes no other entity's value.
@@ -100,14 +100,14 @@ law SetKeepsTheOthers(ids []int, vals []int, id int, other int, v int) {
 		return true
 	}
 	let c = columnOf(ids, vals)
-	c.Set(Entity{Id: id}, v).Get(Entity{Id: other}) == c.Get(Entity{Id: other})
+	c.Set(Entity{id}, v).Get(Entity{other}) == c.Get(Entity{other})
 }
 
 // RemoveForgets: a removed entity has no value, and the column is one
 // smaller exactly when it had one.
 law RemoveForgets(ids []int, vals []int, id int) {
 	let c = columnOf(ids, vals)
-	let e = Entity{Id: id}
+	let e = Entity{id}
 	let after = c.Remove(e)
 	after.Get(e) == option.None && !after.Has(e) && after.Size() == c.Size()-(if c.Has(e) { 1 } else { 0 })
 }

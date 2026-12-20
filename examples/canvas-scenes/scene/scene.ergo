@@ -27,7 +27,7 @@ func act(code int) Signal {
 	let y = float64((c / 600) % 400)
 	match c % 14 {
 	case 0, 1, 2, 3, 4:
-		Ticked{Ms: float64(c % 40)}
+		Ticked{float64(c % 40)}
 	case 5, 6:
 		Pressed{X: x, Y: y}
 	case 7:
@@ -37,9 +37,9 @@ func act(code int) Signal {
 	case 9:
 		Cleared
 	case 10:
-		SetStrength{Value: x / 100.0}
+		SetStrength{x / 100.0}
 	case 11:
-		SetScale{Value: y / 100.0}
+		SetScale{y / 100.0}
 	case 12:
 		ShowBalls
 	case _:
@@ -94,7 +94,7 @@ law ActsReachTheShownScene(n uint64, codes []int) {
 	let s = play(n, codes)
 	let ignored = match s {
 	case Balls:
-		[]Signal{Moved{X: 1.0, Y: 1.0}, SetStrength{Value: 1.0}, SetScale{Value: 1.0}, ShowBalls}
+		[]Signal{Moved{X: 1.0, Y: 1.0}, SetStrength{1.0}, SetScale{1.0}, ShowBalls}
 	case Flow:
 		[]Signal{ShowFlow}
 	}
@@ -134,7 +134,7 @@ type Signal = Ticked{Ms float64} | Pressed{X float64, Y float64} | Moved{X float
 // frame of a running one is a step in the same scene.
 law PausedTickIsIdentity(n uint64, codes []int, ms int) {
 	let s = play(n, codes)
-	let frame = Ticked{Ms: float64(((ms % 60) + 60) % 60)}
+	let frame = Ticked{float64(((ms % 60) + 60) % 60)}
 	match Step(s, frame) {
 	case machines.Ignore:
 		!running(s)
@@ -171,7 +171,7 @@ func ballsStep(b Balls, sig Signal) machines.Decision[Scene, core.Never] {
 	case Cleared:
 		machines.Stay[Scene]{Next: Balls{..b, Field: balls.Clear(b.Field)}}
 	case ShowFlow:
-		machines.Enter[Scene]{Next: Flow{Field: flow.New(b.Field.Seed)}}
+		machines.Enter[Scene]{Next: Flow{flow.New(b.Field.Seed)}}
 	case Moved, SetStrength, SetScale, ShowBalls:
 		machines.Ignore
 	}
@@ -183,19 +183,19 @@ func flowStep(f Flow, sig Signal) machines.Decision[Scene, core.Never] {
 		if !f.Field.Running {
 			return machines.Ignore
 		}
-		machines.Stay[Scene]{Next: Flow{Field: flow.Advance(f.Field, t.Ms)}}
+		machines.Stay[Scene]{Next: Flow{flow.Advance(f.Field, t.Ms)}}
 	case Pressed as p:
-		machines.Stay[Scene]{Next: Flow{Field: flow.Burst(f.Field, p.X, p.Y)}}
+		machines.Stay[Scene]{Next: Flow{flow.Burst(f.Field, p.X, p.Y)}}
 	case Moved as m:
-		machines.Stay[Scene]{Next: Flow{Field: flow.PointAt(f.Field, m.X, m.Y)}}
+		machines.Stay[Scene]{Next: Flow{flow.PointAt(f.Field, m.X, m.Y)}}
 	case Toggled:
-		machines.Stay[Scene]{Next: Flow{Field: flow.Toggle(f.Field)}}
+		machines.Stay[Scene]{Next: Flow{flow.Toggle(f.Field)}}
 	case Cleared:
-		machines.Stay[Scene]{Next: Flow{Field: flow.Reset(f.Field)}}
+		machines.Stay[Scene]{Next: Flow{flow.Reset(f.Field)}}
 	case SetStrength as v:
-		machines.Stay[Scene]{Next: Flow{Field: flow.SetStrength(f.Field, v.Value)}}
+		machines.Stay[Scene]{Next: Flow{flow.SetStrength(f.Field, v.Value)}}
 	case SetScale as v:
-		machines.Stay[Scene]{Next: Flow{Field: flow.SetScale(f.Field, v.Value)}}
+		machines.Stay[Scene]{Next: Flow{flow.SetScale(f.Field, v.Value)}}
 	case ShowBalls:
 		machines.Enter[Scene]{Next: Balls{Field: balls.New(f.Field.Seed), Running: true}}
 	case ShowFlow:

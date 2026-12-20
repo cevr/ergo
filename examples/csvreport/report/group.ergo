@@ -108,7 +108,7 @@ func Filter(readings []Reading, k Keep) []Reading { slices.Filter(readings, func
 // FilterKeepsOnly: a filter keeps exactly the readings its Keep keeps, in
 // order.
 law FilterKeepsOnly(readings []Reading, hours int) {
-	let k = AtLeast{Hours: hours}
+	let k = AtLeast{hours}
 	let kept = Filter(readings, k)
 	let mut j = 0
 	for s in readings {

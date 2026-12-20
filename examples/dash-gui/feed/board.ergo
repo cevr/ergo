@@ -91,7 +91,7 @@ func Advance(b Board, w Pipes) Step fails queue.Closed needs Sensors {
 // report.
 law AdvanceCountsEveryDrop(seed int) {
 	let crew = tasks.NewSet[queue.Closed](tasks.FailFast)
-	with context { Sensors: lawBank{Seed: seed} } {
+	with context { Sensors: lawBank{seed} } {
 		let w = Start(Kinds().Len(), crew) catch {
 		case tasks.Closed:
 			return false
@@ -192,7 +192,7 @@ func modelFrame(b Board, f int, policies []Policy) Step needs Sensors {
 			values
 		}
 		let (taken, same) = panelStep(b.Panels[i], panel.Samples{Frame: f, Values: keep}, notes, i)
-		let (settled, then) = panelStep(taken, panel.Tick{Frame: f}, same, i)
+		let (settled, then) = panelStep(taken, panel.Tick{f}, same, i)
 		panels = panels.Append(settled)
 		notes = then
 	}
@@ -261,7 +261,7 @@ law NextFrameKeepsThePolicy(seed int, chosen int) {
 	let newest = ((chosen % Kinds().Len()) + Kinds().Len()) % Kinds().Len()
 	let b = SetPolicy(NewBoard(), newest, DropNewest)
 	let asked = withPolicy(b.Policies, newest, DropNewest)
-	with context { Sensors: lawBank{Seed: seed} } {
+	with context { Sensors: lawBank{seed} } {
 		let mut ok = true
 		let mut x = b
 		for f in 1..4 {
@@ -300,7 +300,7 @@ func Shown(b Board, f int, data [][]int, dropped []int) Step {
 	for i in 0..b.Panels.Len() {
 		let values = data[i]
 		let mut s = b.Panels[i]
-		for e in []panel.Event{panel.Samples{Frame: f, Values: values}, panel.Tick{Frame: f}} {
+		for e in []panel.Event{panel.Samples{Frame: f, Values: values}, panel.Tick{f}} {
 			match panel.Step(s, e) {
 			case machines.Enter[panel.State] as n:
 				s = n.Next

@@ -52,7 +52,7 @@ func TempDirFindings(files [](string, string), allowText string, allowPath strin
 			let (name, body) = tempDirDecl(p, id, kind, testFile)
 			match body {
 			case option.None:
-			case option.Some{Value: bodyID}:
+			case option.Some{bodyID}:
 				let (leakPos, removed) = tempDirScan(p, bodyID)
 				if leakPos < 0 || removed {
 					continue
@@ -60,7 +60,7 @@ func TempDirFindings(files [](string, string), allowText string, allowPath strin
 				let key = path + "\t" + name
 				let mut listed = false
 				match allow.allowed.Get(key) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					listed = v
 				case option.None:
 				}

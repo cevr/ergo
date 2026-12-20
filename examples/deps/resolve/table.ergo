@@ -21,7 +21,7 @@ func Versions(t Table, name string) []semver.Version fails UnknownPackage {
 		}
 	}
 	if vs.Len() == 0 {
-		return UnknownPackage{Name: name}
+		return UnknownPackage{name}
 	}
 	slices.SortFunc(vs, func(a semver.Version, b semver.Version) int { semver.Compare(b, a) })
 }
@@ -44,7 +44,7 @@ func Distinct(t Table) Table {
 			rs = rs.Append(r)
 		}
 	}
-	Table{Releases: rs}
+	Table{rs}
 }
 
 // Needs is what the first release name v needs.
@@ -79,7 +79,7 @@ law ResolutionIsSound(entries []Entry, root []Need) {
 func pinOf(p Plan, name string) option.Option[semver.Version] {
 	for pin in p.Pins {
 		if pin.Name == name {
-			return option.Some[semver.Version]{Value: pin.V}
+			return option.Some[semver.Version]{pin.V}
 		}
 	}
 	option.None
@@ -129,7 +129,7 @@ law ResolutionIsDeterministic(entries []Entry, root []Need) {
 	let a = with context { Index: TableOf(entries) } {
 		Outcome(r)
 	}
-	let b = with context { Index: Table{Releases: slices.Reverse(Distinct(TableOf(entries)).Releases)} } {
+	let b = with context { Index: Table{slices.Reverse(Distinct(TableOf(entries)).Releases)} } {
 		Outcome(r)
 	}
 	a == b
@@ -210,7 +210,7 @@ func TableOf(entries []Entry) Table {
 		}
 		rs = rs.Append(Release{Name: NameOf(e.Pkg), V: Few(e.V), Needs: wanted})
 	}
-	Table{Releases: rs}
+	Table{rs}
 }
 
 // RootOf is the project's requirements: a want of any version of each of

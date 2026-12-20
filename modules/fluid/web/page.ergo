@@ -40,7 +40,7 @@ func Render[S wire, E](p Page[S, E], u ui.URL) html.Node fails ui.QueryShape nee
 		case ui.QueryShape:
 			return Inert
 		}
-		Go{URL: next}
+		Go{next}
 	})
 }
 
@@ -60,7 +60,7 @@ func tabsPage() Page[tabsState, int] {
 			let mut tabs = []part.Node[int]{}
 			for i in 0..s.Count {
 				let off = s.Count > 2 && i == s.Count-1
-				tabs = tabs.Append(part.Press{Sem: part.Sem{..part.Of(part.Tab), Key: part.Join(part.Root("tab"), "\(i)"), States: if off { []part.State{part.Selected{Yes: i == s.Selected}, part.Disabled} } else { []part.State{part.Selected{Yes: i == s.Selected}} }, Reach: part.Roving{Here: i == s.Selected}}, Skin: part.Control{Root: part.Bare(), Plate: part.Bare(), Content: part.Bare()}, On: option.Some[int]{Value: i}, Kids: []part.Node[int]{part.Text{Value: "Tab \(i)", Skin: part.Bare()}}})
+				tabs = tabs.Append(part.Press{Sem: part.Sem{..part.Of(part.Tab), Key: part.Join(part.Root("tab"), "\(i)"), States: if off { []part.State{part.Selected{i == s.Selected}, part.Disabled} } else { []part.State{part.Selected{i == s.Selected}} }, Reach: part.Roving{i == s.Selected}}, Skin: part.Control{Root: part.Bare(), Plate: part.Bare(), Content: part.Bare()}, On: option.Some[int]{i}, Kids: []part.Node[int]{part.Text{Value: "Tab \(i)", Skin: part.Bare()}}})
 			}
 			let next = (s.Selected + 1) % s.Count
 			let prev = (s.Selected + s.Count - 1) % s.Count

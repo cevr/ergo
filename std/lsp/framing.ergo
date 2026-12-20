@@ -72,7 +72,7 @@ func EncodeFrameWithType(payload string, contentType string) string fails Malfor
 		return EncodeFrame(payload)
 	}
 	if strings.Contains(contentType, "\r") || strings.Contains(contentType, "\n") {
-		return MalformedHeader{Detail: "Content-Type contains CR or LF"}
+		return MalformedHeader{"Content-Type contains CR or LF"}
 	}
 	"Content-Length: \(payload.Len())\r\nContent-Type: \(contentType)\r\n\r\n" + payload
 }
@@ -99,39 +99,39 @@ func trimOWS(s string) string {
 func parseContentLengthValue(raw string) int fails InvalidLength {
 	let trimmed = trimOWS(raw)
 	if trimmed == "" {
-		return InvalidLength{Value: raw}
+		return InvalidLength{raw}
 	}
 	let bs = trimmed.Bytes()
 	let mut i = 0
 	for i < bs.Len() {
 		if bs[i] < '0' || bs[i] > '9' {
-			return InvalidLength{Value: trimmed}
+			return InvalidLength{trimmed}
 		}
 		i = i + 1
 	}
 	strconv.Atoi(trimmed) catch {
 	case _:
-		return InvalidLength{Value: trimmed}
+		return InvalidLength{trimmed}
 	}
 }
 
 func parseHeaderBlock(buf string, limits FrameLimits) parsedHeader fails MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge {
 	if limits.MaxHeaderBytes < 0 {
-		return HeaderTooLarge{Size: buf.Len()}
+		return HeaderTooLarge{buf.Len()}
 	}
 	let hdrEnd = strings.Index(buf, "\r\n\r\n")
 	if hdrEnd < 0 {
 		if buf.Len() > limits.MaxHeaderBytes {
-			return HeaderTooLarge{Size: buf.Len()}
+			return HeaderTooLarge{buf.Len()}
 		}
-		return MalformedHeader{Detail: "missing CRLFCRLF header terminator"}
+		return MalformedHeader{"missing CRLFCRLF header terminator"}
 	}
 	if hdrEnd > limits.MaxHeaderBytes {
-		return HeaderTooLarge{Size: hdrEnd}
+		return HeaderTooLarge{hdrEnd}
 	}
 	let hdrText = strings.Slice(buf, 0, hdrEnd)
 	if hdrText == "" {
-		return MalformedHeader{Detail: "empty header block"}
+		return MalformedHeader{"empty header block"}
 	}
 	let lines = strings.Split(hdrText, "\r\n")
 	let mut seenLength = false
@@ -140,44 +140,44 @@ func parseHeaderBlock(buf string, limits FrameLimits) parsedHeader fails Malform
 	let mut contentType = ""
 	for line in lines {
 		if line == "" || strings.Contains(line, "\r") || strings.Contains(line, "\n") {
-			return MalformedHeader{Detail: "invalid line break in header"}
+			return MalformedHeader{"invalid line break in header"}
 		}
 		let kv = match strings.Cut(line, ":") {
 		case option.None:
-			return MalformedHeader{Detail: "header missing colon"}
+			return MalformedHeader{"header missing colon"}
 		case option.Some as h:
 			h.Value
 		}
 		let name = trimOWS(kv.Before)
 		if name == "" {
-			return MalformedHeader{Detail: "empty header name"}
+			return MalformedHeader{"empty header name"}
 		}
 		if strings.Contains(name, " ") || strings.Contains(name, "\t") {
-			return MalformedHeader{Detail: "whitespace inside header name"}
+			return MalformedHeader{"whitespace inside header name"}
 		}
 		if strings.EqualFold(name, "Content-Length") {
 			if seenLength {
-				return MalformedHeader{Detail: "duplicate Content-Length header"}
+				return MalformedHeader{"duplicate Content-Length header"}
 			}
 			seenLength = true
 			contentLength = try parseContentLengthValue(kv.After)
 		} else if strings.EqualFold(name, "Content-Type") {
 			if seenType {
-				return MalformedHeader{Detail: "duplicate Content-Type header"}
+				return MalformedHeader{"duplicate Content-Type header"}
 			}
 			seenType = true
 			let ct = trimOWS(kv.After)
 			if ct == "" {
-				return MalformedHeader{Detail: "empty Content-Type header"}
+				return MalformedHeader{"empty Content-Type header"}
 			}
 			contentType = ct
 		}
 	}
 	if !seenLength {
-		return MalformedHeader{Detail: "missing Content-Length header"}
+		return MalformedHeader{"missing Content-Length header"}
 	}
 	if limits.MaxBodyBytes < 0 || contentLength > limits.MaxBodyBytes {
-		return BodyTooLarge{Size: contentLength}
+		return BodyTooLarge{contentLength}
 	}
 	parsedHeader{contentLength: contentLength, contentType: contentType, bodyStart: hdrEnd + 4}
 }
@@ -201,7 +201,7 @@ func wrapFrameError(fn func() ParsedFrame fails MalformedHeader | InvalidLength 
 func ParseFrame(raw string, limits FrameLimits) ParsedFrame fails FrameError {
 	wrapFrameError(func() ParsedFrame fails MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame {
 		if raw == "" {
-			return MalformedHeader{Detail: "empty frame"}
+			return MalformedHeader{"empty frame"}
 		}
 		let hdr = try parseHeaderBlock(raw, limits)
 		let avail = raw.Len() - hdr.bodyStart
@@ -223,7 +223,7 @@ func ParseFrame(raw string, limits FrameLimits) ParsedFrame fails FrameError {
 func ParseExactFrame(raw string, limits FrameLimits) Frame fails FrameError {
 	let parsed = try ParseFrame(raw, limits)
 	if parsed.Rest != "" {
-		return MalformedHeader{Detail: "unexpected trailing bytes after frame"}
+		return MalformedHeader{"unexpected trailing bytes after frame"}
 	}
 	parsed.Frame
 }
@@ -231,18 +231,18 @@ func ParseExactFrame(raw string, limits FrameLimits) Frame fails FrameError {
 func stepBufferFrame(buf string, eof bool, limits FrameLimits) option.Option[ParsedFrame] fails FrameError {
 	let mut needMore = false
 	if limits.MaxHeaderBytes < 0 {
-		return HeaderTooLarge{Size: buf.Len()}
+		return HeaderTooLarge{buf.Len()}
 	}
 	let hdrEnd = strings.Index(buf, "\r\n\r\n")
 	if hdrEnd < 0 {
 		if buf.Len() > limits.MaxHeaderBytes {
-			return HeaderTooLarge{Size: buf.Len()}
+			return HeaderTooLarge{buf.Len()}
 		}
 		if eof {
 			if buf.Len() == 0 {
 				return option.None
 			}
-			return MalformedHeader{Detail: "truncated frame header at EOF"}
+			return MalformedHeader{"truncated frame header at EOF"}
 		}
 		needMore = true
 	}
@@ -268,7 +268,7 @@ func stepBufferFrame(buf string, eof bool, limits FrameLimits) option.Option[Par
 	}
 	let payloadEnd = hdr.bodyStart + hdr.contentLength
 	option.Some{
-		Value: ParsedFrame{
+		ParsedFrame{
 			Frame: Frame{
 				ContentType: hdr.contentType,
 				Payload:     strings.Slice(buf, hdr.bodyStart, payloadEnd),
@@ -327,7 +327,7 @@ func ReadFrame(r FrameReader) option.Option[Frame] fails FrameError | io.ReadFai
 		match next {
 		case option.Some as parsed:
 			r.state.Set(frameReaderState{buf: parsed.Value.Rest, eof: cur.eof})
-			return option.Some{Value: parsed.Value.Frame}
+			return option.Some{parsed.Value.Frame}
 		case option.None:
 			if cur.eof {
 				return option.None

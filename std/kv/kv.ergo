@@ -42,7 +42,7 @@ type Store {
 		try Put(key, first)
 		let one = try Get(key)
 		try Put(key, second)
-		one == option.Some[string]{Value: first} && try Get(key) == option.Some[string]{Value: second}
+		one == option.Some[string]{first} && try Get(key) == option.Some[string]{second}
 	},
 
 	// PutKeepsOthers: a put or a delete of one key changes no other key.
@@ -54,7 +54,7 @@ type Store {
 		try Put(key, b)
 		let kept = try Get(other)
 		let _ = try Delete(key)
-		kept == option.Some[string]{Value: a} && try Get(other) == option.Some[string]{Value: a}
+		kept == option.Some[string]{a} && try Get(other) == option.Some[string]{a}
 	},
 
 	// DeleteIsAbsent: after a delete of a key that holds a value, Get gives
@@ -97,7 +97,7 @@ type Store {
 			if !strings.HasPrefix(e.Key, prefix) || (i > 0 && got[i-1].Key >= e.Key) {
 				return false
 			}
-			if try Get(e.Key) != (option.Some[string]{Value: e.Value}) {
+			if try Get(e.Key) != (option.Some[string]{e.Value}) {
 				return false
 			}
 		}
@@ -148,14 +148,14 @@ type Store {
 type Values[T wire] { store Store }
 
 // Of is s seen as values of T.
-func Of[T wire](s Store) Values[T] { Values[T]{store: s} }
+func Of[T wire](s Store) Values[T] { Values[T]{s} }
 
 // Get is the value of T key holds, or None. It fails as T's JSON decode
 // fails when the text key holds is not a T's.
 func Get[T wire](v Values[T], key string) option.Option[T] fails Failed | json.Malformed | wired[T] needs wired[T] {
 	match try v.store.Get(key) {
 	case option.Some[string] as s:
-		option.Some[T]{Value: try json.Decode(json.Codec[T]{MaxBytes: 0, MaxDepth: 0}, s.Value)}
+		option.Some[T]{try json.Decode(json.Codec[T]{MaxBytes: 0, MaxDepth: 0}, s.Value)}
 	case option.None:
 		option.None
 	}

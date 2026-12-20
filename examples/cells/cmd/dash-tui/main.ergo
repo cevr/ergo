@@ -147,7 +147,7 @@ func headless(o opts) fails os.Exit needs os.Ambient {
 				}
 			case "tap":
 				let label = strings.TrimPrefix(line, "tap ")
-				host.Play(&h, []ui.Act{ui.TapOn{Label: label}}) catch {
+				host.Play(&h, []ui.Act{ui.TapOn{label}}) catch {
 				case ui.NoNode as x:
 					io.Stdout.Println("? no node " + x.Label)
 				case ui.Mismatch as miss:

@@ -17,7 +17,7 @@ type Record = Set{Key string, Value string} | Unset{Key string}
 // RoundTrip: a record's line decodes to the record, whatever its texts.
 law RoundTrip(key string, value string) {
 	let set = Set{Key: key, Value: value}
-	let unset = Unset{Key: key}
+	let unset = Unset{key}
 	try Decode(1, Encode(set)) == set && try Decode(2, Encode(unset)) == unset
 }
 
@@ -49,7 +49,7 @@ func Decode(at int, line string) Record fails Corrupt {
 	case ("put", 3):
 		Set{Key: try unquote(fields[1], bad), Value: try unquote(fields[2], bad)}
 	case ("del", 2):
-		Unset{Key: try unquote(fields[1], bad)}
+		Unset{try unquote(fields[1], bad)}
 	case (_, _):
 		bad
 	}
@@ -109,7 +109,7 @@ func logOf(puts []string, drops []int) string {
 		out = out + Encode(Set{Key: k, Value: "v " + k}) + "\n"
 	}
 	for d in drops {
-		out = out + Encode(Unset{Key: kv.Pick(puts, d)}) + "\n"
+		out = out + Encode(Unset{kv.Pick(puts, d)}) + "\n"
 	}
 	out
 }

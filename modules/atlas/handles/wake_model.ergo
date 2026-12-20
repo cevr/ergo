@@ -44,9 +44,9 @@ func stepWakeModel(s WakeModelState, a WakeAction) Decision[WakeModelState, int]
 	case WakeArm:
 		match s.Phase {
 		case WakeUnarmed:
-			Stay[WakeModelState]{Next: WakeModelState{
+			Stay[WakeModelState]{WakeModelState{
 				..s,
-				Phase:          WakeArmed{DueMs: s.NowMs + BurstWindowMs()},
+				Phase:          WakeArmed{s.NowMs + BurstWindowMs()},
 				PersistedArmed: true,
 			}}
 		case WakeArmed, WakeFired, WakeCancelled:
@@ -54,7 +54,7 @@ func stepWakeModel(s WakeModelState, a WakeAction) Decision[WakeModelState, int]
 		}
 	case WakeTick:
 		if s.NowMs < 6000 {
-			Stay[WakeModelState]{Next: WakeModelState{..s, NowMs: s.NowMs + 1000}}
+			Stay[WakeModelState]{WakeModelState{..s, NowMs: s.NowMs + 1000}}
 		} else {
 			Ignore
 		}
@@ -62,7 +62,7 @@ func stepWakeModel(s WakeModelState, a WakeAction) Decision[WakeModelState, int]
 		match s.Phase {
 		case WakeArmed as arm:
 			if !s.Cancelled && s.NowMs >= arm.DueMs && s.Runs < MaxWakeModelRuns() && s.DeliveredCount == 0 {
-				Stay[WakeModelState]{Next: WakeModelState{
+				Stay[WakeModelState]{WakeModelState{
 					..s,
 					Phase:          WakeFired{DueMs: arm.DueMs, AtMs: s.NowMs},
 					PersistedArmed: false,
@@ -80,7 +80,7 @@ func stepWakeModel(s WakeModelState, a WakeAction) Decision[WakeModelState, int]
 		match s.Phase {
 		case WakeFired:
 			if !s.Answered {
-				Stay[WakeModelState]{Next: WakeModelState{..s, Answered: true}}
+				Stay[WakeModelState]{WakeModelState{..s, Answered: true}}
 			} else {
 				Ignore
 			}
@@ -91,7 +91,7 @@ func stepWakeModel(s WakeModelState, a WakeAction) Decision[WakeModelState, int]
 		if !s.Cancelled {
 			match s.Phase {
 			case WakeUnarmed, WakeArmed:
-				Stay[WakeModelState]{Next: WakeModelState{
+				Stay[WakeModelState]{WakeModelState{
 					..s,
 					Phase:          WakeCancelled,
 					PersistedArmed: false,
@@ -108,12 +108,12 @@ func stepWakeModel(s WakeModelState, a WakeAction) Decision[WakeModelState, int]
 			match s.Phase {
 			case WakeArmed:
 				if s.PersistedArmed {
-					Stay[WakeModelState]{Next: WakeModelState{..s, Crashes: s.Crashes + 1}}
+					Stay[WakeModelState]{WakeModelState{..s, Crashes: s.Crashes + 1}}
 				} else {
-					Stay[WakeModelState]{Next: WakeModelState{..s, Phase: WakeUnarmed, Crashes: s.Crashes + 1}}
+					Stay[WakeModelState]{WakeModelState{..s, Phase: WakeUnarmed, Crashes: s.Crashes + 1}}
 				}
 			case WakeFired:
-				Stay[WakeModelState]{Next: WakeModelState{..s, Crashes: s.Crashes + 1}}
+				Stay[WakeModelState]{WakeModelState{..s, Crashes: s.Crashes + 1}}
 			case WakeUnarmed, WakeCancelled:
 				Ignore
 			}

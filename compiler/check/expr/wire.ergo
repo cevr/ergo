@@ -86,7 +86,7 @@ func wiredCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], s
 			add(&w, prelude(s, k, "WireWrongKind"))
 			wireEach(s, k, *t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
 		} else {
-			add(&w, option.Some[dense.ID[store.TKey]]{Value: store.TSubst(s, e, targs)})
+			add(&w, option.Some[dense.ID[store.TKey]]{store.TSubst(s, e, targs)})
 		}
 	}
 	if w.ok {
@@ -132,7 +132,7 @@ func wiredNeedsCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Nod
 		if store.KindOfType(*s, e) == store.KWiredNeeds {
 			wireNeedsEach(s, k, *t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
 		} else {
-			add(&w, option.Some[dense.ID[store.TKey]]{Value: store.TSubst(s, e, targs)})
+			add(&w, option.Some[dense.ID[store.TKey]]{store.TSubst(s, e, targs)})
 		}
 	}
 	if w.ok {
@@ -408,7 +408,7 @@ func wireNeedsEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.I
 		return
 	}
 	if kind == store.KParam {
-		add(w, option.Some[dense.ID[store.TKey]]{Value: store.TWired(s, ty, true)})
+		add(w, option.Some[dense.ID[store.TKey]]{store.TWired(s, ty, true)})
 		return
 	}
 	match optionTypeKind(*s, k, ty) {
@@ -451,7 +451,7 @@ func wireNeedsEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.I
 			for f in []int{p.Value.parse, wi} {
 				let ops = store.OperandsOf(*s, k.Fns[f].Sig)
 				for e in store.OperandsOf(*s, ops[ops.Len()-1]) {
-					add(w, option.Some[dense.ID[store.TKey]]{Value: e})
+					add(w, option.Some[dense.ID[store.TKey]]{e})
 				}
 			}
 			wireNeedsEach(s, k, t, w, p.Value.base)
@@ -486,7 +486,7 @@ func wireNeedsEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.I
 func prelude(s mut store.Store, k Pkg, name string) option.Option[dense.ID[store.TKey]] {
 	for i, f in k.Foreign {
 		if f.Qual == "-" && f.Name == name {
-			return option.Some[dense.ID[store.TKey]]{Value: store.TForeign(s, i)}
+			return option.Some[dense.ID[store.TKey]]{store.TForeign(s, i)}
 		}
 	}
 	option.None
@@ -525,7 +525,7 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 		return
 	}
 	if kind == store.KParam {
-		add(w, option.Some[dense.ID[store.TKey]]{Value: store.TWired(s, ty, false)})
+		add(w, option.Some[dense.ID[store.TKey]]{store.TWired(s, ty, false)})
 		return
 	}
 	match optionTypeKind(*s, k, ty) {
@@ -579,7 +579,7 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 			case option.Some[Pair] as p:
 				let ops = store.OperandsOf(*s, k.Fns[p.Value.parse].Sig)
 				for e in store.OperandsOf(*s, ops[ops.Len()-2]) {
-					add(w, option.Some[dense.ID[store.TKey]]{Value: e})
+					add(w, option.Some[dense.ID[store.TKey]]{e})
 				}
 				wireEach(s, k, t, w, p.Value.base)
 			case option.None:
@@ -596,7 +596,7 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 		if ri >= 0 {
 			let ops = store.OperandsOf(*s, k.Fns[ri].Sig)
 			for e in store.OperandsOf(*s, ops[ops.Len()-2]) {
-				add(w, option.Some[dense.ID[store.TKey]]{Value: e})
+				add(w, option.Some[dense.ID[store.TKey]]{e})
 			}
 		}
 	}
@@ -675,12 +675,12 @@ func pairOf(s store.Store, k Pkg, ty dense.ID[store.TKey], pi int, wire int) opt
 		if ws[0] != ty || !isByteSliceT(s, ws[1]) || !isByteSliceT(s, base) || !isByteSliceT(s, ps[0]) {
 			return option.None
 		}
-		return option.Some[Pair]{Value: Pair{parse: pi, base: base}}
+		return option.Some[Pair]{Pair{parse: pi, base: base}}
 	}
 	if ws[0] != ty || ps[0] != base {
 		return option.None
 	}
-	option.Some[Pair]{Value: Pair{parse: pi, base: base}}
+	option.Some[Pair]{Pair{parse: pi, base: base}}
 }
 
 // wiredDecodeReadOf is the index in fk.Fns of the WireRead whose first

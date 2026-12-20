@@ -107,9 +107,9 @@ func recordBody(
 // flags: a refutation wins over incomplete, which wins over complete.
 func statusOf(refuted bool, complete bool, reason string) CaseStatus {
 	if refuted {
-		EvidenceRefuted{Reason: reason}
+		EvidenceRefuted{reason}
 	} else if !complete {
-		EvidenceIncomplete{Reason: reason}
+		EvidenceIncomplete{reason}
 	} else {
 		EvidenceComplete
 	}

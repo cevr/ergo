@@ -104,7 +104,7 @@ type Registry {
 // NewRegistry creates an empty Store registry.
 func NewRegistry() Registry {
 	Registry{
-		state: sync.NewRef(registryState{
+		sync.NewRef(registryState{
 			keys:         dense.NewStrings(),
 			stores:       dense.NewCol[dense.Str, Store](),
 			nextWriterID: uint32(1),
@@ -137,7 +137,7 @@ func OpenIn(reg Registry, files fs.Files, writes fs.Writes, root string, compile
 	let s = sync.Modify(reg.state, func(st registryState) (Store, registryState) {
 		let mut u = st
 		match dense.FindText(u.keys, regKey) {
-		case option.Some{Value: id}:
+		case option.Some{id}:
 			return (dense.Of(u.stores, id), u)
 		case option.None:
 		}
@@ -151,7 +151,7 @@ func OpenIn(reg Registry, files fs.Files, writes fs.Writes, root string, compile
 		dense.SetOf(&u.stores, id, created)
 		(created, u)
 	})
-	option.Some[Store]{Value: s}
+	option.Some[Store]{s}
 }
 
 // Open creates a standalone Store over files and writes, or None when compiler is empty.
@@ -159,7 +159,7 @@ func Open(files fs.Files, writes fs.Writes, root string, compiler string) option
 	if compiler == "" {
 		return option.None
 	}
-	option.Some[Store]{Value: newStore(files, writes, root, compiler, uint32(1))}
+	option.Some[Store]{newStore(files, writes, root, compiler, uint32(1))}
 }
 
 // Memory creates an in-memory Store for compiler with no disk backing.
@@ -193,7 +193,7 @@ func WithMidWrite(s Store, hook own func(string)) Store {
 		writes:   s.writes,
 		writerID: s.writerID,
 		state:    s.state,
-		midWrite: option.Some[func(string)]{Value: hook},
+		midWrite: option.Some[func(string)]{hook},
 		evict:    s.evict,
 	}
 }
@@ -270,7 +270,7 @@ func internLabelLocked(u mut storeState, text string) dense.ID[dense.Str] {
 func ensureEntryLocked(u mut storeState, name string) dense.ID[EntryTag] {
 	let nid = internNameLocked(u, name)
 	match dense.Unpack(dense.Of(u.slotOf, nid)) {
-	case option.Some{Value: eid}:
+	case option.Some{eid}:
 		return eid
 	case option.None:
 	}
@@ -298,13 +298,13 @@ func Get(s Store, key string) option.Option[string] {
 		let name = entryNameInto(&u, s.compiler, key)
 		let mut hit option.Option[string] = option.None
 		match dense.FindText(u.names, name) {
-		case option.Some{Value: nid}:
+		case option.Some{nid}:
 			match dense.Unpack(dense.Of(u.slotOf, nid)) {
-			case option.Some{Value: eid}:
+			case option.Some{eid}:
 				if !dense.Of(u.entryEvict, eid) && dense.Of(u.entryHasVal, eid) {
 					u.seq = u.seq + uint32(1)
 					dense.SetOf(&u.entrySeq, eid, u.seq)
-					hit = option.Some[string]{Value: dense.Of(u.entryText, eid)}
+					hit = option.Some[string]{dense.Of(u.entryText, eid)}
 				}
 			case option.None:
 			}
@@ -338,7 +338,7 @@ func Get(s Store, key string) option.Option[string] {
 		dense.SetOf(&u.entrySeq, eid, u.seq)
 		u
 	})
-	option.Some[string]{Value: data}
+	option.Some[string]{data}
 }
 
 // Put records one law run for key and stores text if it passed.
@@ -389,13 +389,13 @@ func PutLabeled(s Store, label string, digest string, key string, v Verdict) {
 		let _ = EvictStale(s, label, digest)
 	}
 	let existing = match Get(s, key) {
-	case option.Some{Value: raw}:
+	case option.Some{raw}:
 		DecodeVerdict(raw)
 	case option.None:
 		option.None
 	}
 	let shouldWrite = match existing {
-	case option.Some{Value: prev}:
+	case option.Some{prev}:
 		Supersedes(v, prev)
 	case option.None:
 		true
@@ -444,7 +444,7 @@ func EvictStale(s Store, label string, keepDigest string) uint32 {
 	let (evictNames, count) = sync.Modify(s.state, func(st storeState) (([]string, uint32), storeState) {
 		let mut u = st
 		let lid = match dense.FindText(u.labels, label) {
-		case option.Some{Value: x}:
+		case option.Some{x}:
 			x
 		case option.None:
 			return (([]string{}, uint32(0)), u)
@@ -459,7 +459,7 @@ func EvictStale(s Store, label string, keepDigest string) uint32 {
 				continue
 			}
 			let matchesLabel = match dense.Unpack(dense.Of(u.entryLabel, eid)) {
-			case option.Some{Value: l}:
+			case option.Some{l}:
 				l == lid
 			case option.None:
 				false
@@ -468,7 +468,7 @@ func EvictStale(s Store, label string, keepDigest string) uint32 {
 				continue
 			}
 			let sameDigest = match (dense.Unpack(dense.Of(u.entryDigest, eid)), keepID) {
-			case (option.Some{Value: d}, option.Some{Value: kd}):
+			case (option.Some{d}, option.Some{kd}):
 				d == kd
 			case _:
 				false
@@ -590,7 +590,7 @@ func writeAtomic(s Store, path string, text string, seq uint32) bool {
 		return false
 	}
 	match s.midWrite {
-	case option.Some{Value: hook}:
+	case option.Some{hook}:
 		hook(path)
 	case option.None:
 	}
@@ -633,9 +633,9 @@ func Runs(s Store, key string) uint32 {
 	let st = s.state.Get()
 	let name = EntryName(s, key)
 	match dense.FindText(st.names, name) {
-	case option.Some{Value: nid}:
+	case option.Some{nid}:
 		match dense.Unpack(dense.Of(st.slotOf, nid)) {
-		case option.Some{Value: eid}:
+		case option.Some{eid}:
 			dense.Of(st.entryRuns, eid)
 		case option.None:
 			uint32(0)
@@ -665,7 +665,7 @@ law StaleEntryAndFreshSoundness(a string, b string, c string) {
 	let root = "/cache"
 	let compiler = "sha256:soundness-1"
 	let kept = match Open(mem, mem, root, compiler) {
-	case option.Some{Value: st}:
+	case option.Some{st}:
 		st
 	case option.None:
 		return false
@@ -676,7 +676,7 @@ law StaleEntryAndFreshSoundness(a string, b string, c string) {
 	Put(kept, Key([]string{"fail-key"}), "FAIL refuted\n")
 	let keptRejectsFail = Get(kept, Key([]string{"fail-key"})) == option.None && Wrote(kept) == uint32(1)
 	let reader = WithDisk(Memory(compiler), mem, mem, root)
-	let hit = Get(reader, k) == (option.Some[string]{Value: "ok kept\n"})
+	let hit = Get(reader, k) == (option.Some[string]{"ok kept\n"})
 	let failRejected = Get(reader, Key([]string{"fail-key"})) == option.None
 	let changed = Get(reader, Key([]string{a + ":x", b + "\x00", c})) == option.None
 	let joined = Get(reader, Key([]string{a + ":" + b + "\x00", c})) == option.None
@@ -686,7 +686,7 @@ law StaleEntryAndFreshSoundness(a string, b string, c string) {
 	Fresh(fresh)
 	let freshMiss = Get(fresh, k) == option.None
 	Put(fresh, k, "ok again\n")
-	let freshOwn = Get(fresh, k) == (option.Some[string]{Value: "ok again\n"})
+	let freshOwn = Get(fresh, k) == (option.Some[string]{"ok again\n"})
 	keptRejectsFail && hit && failRejected && changed && joined && added && dropped && freshMiss && freshOwn
 }
 
@@ -694,7 +694,7 @@ law StaleEntryAndFreshSoundness(a string, b string, c string) {
 law VerdictSupersedeAndStaleDigestEviction(cases uint32) {
 	let mem = fstest.NewMemory()
 	let s = match Open(mem, mem, "/cache", "sha256:evict-1") {
-	case option.Some{Value: st}:
+	case option.Some{st}:
 		st
 	case option.None:
 		return false
@@ -704,9 +704,9 @@ law VerdictSupersedeAndStaleDigestEviction(cases uint32) {
 	PutLabeled(s, "law L", "d1", k1, Evaluated("proved", uint32(10)))
 	PutLabeled(s, "law L", "d1", k1, Evaluated("tested", cases+uint32(500)))
 	let keptProved = match Get(s, k1) {
-	case option.Some{Value: raw}:
+	case option.Some{raw}:
 		match DecodeVerdict(raw) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v.Evidence == "proved" && v.Cases == uint32(10)
 		case option.None:
 			false
@@ -738,11 +738,11 @@ func VerifyAtomic(p hostAtomicProbe, key string, first string) bool {
 		}
 	})
 	Put(dw, key, first)
-	diskReads.Get() == 1 && midEmpty.Get() && Get(WithDisk(Memory("c3"), h, h, "store"), key) == (option.Some[string]{Value: first})
+	diskReads.Get() == 1 && midEmpty.Get() && Get(WithDisk(Memory("c3"), h, h, "store"), key) == (option.Some[string]{first})
 }
 
 let onDiskAtomicProbe = context needs os.TestAmbient {
-	diskAtomicProbe: hostAtomicProbe{host: fs.NewTestHost()},
+	diskAtomicProbe: hostAtomicProbe{fs.NewTestHost()},
 }
 
 test AtomicPublishWholeAndConcurrentWriters {
@@ -761,7 +761,7 @@ test AtomicPublishWholeAndConcurrentWriters {
 	})
 	Put(w1, key, first)
 	assert reads.Get() == 1 && midEmptyMem.Get()
-	assert Get(WithDisk(Memory("c1"), mem, mem, root), key) == (option.Some[string]{Value: first})
+	assert Get(WithDisk(Memory("c1"), mem, mem, root), key) == (option.Some[string]{first})
 
 	let concurrentStore = WithDisk(Memory("c_task"), fstest.NewMemory(), fstest.NewMemory(), "/conc")
 	let t1 = task.Go() {
@@ -785,14 +785,14 @@ test AtomicPublishWholeAndConcurrentWriters {
 		assert false
 	}
 	let concGot = Get(concurrentStore, key)
-	assert concGot == (option.Some[string]{Value: first}) || concGot == (option.Some[string]{Value: second})
+	assert concGot == (option.Some[string]{first}) || concGot == (option.Some[string]{second})
 
 	let w2 = WithMidWrite(WithDisk(Memory("c2"), mem, mem, root), func(_ string) {
 		Put(WithDisk(Memory("c2"), mem, mem, root), key, second)
 	})
 	Put(w2, key, first)
 	let got = Get(WithDisk(Memory("c2"), mem, mem, root), key)
-	assert got == (option.Some[string]{Value: first}) || got == (option.Some[string]{Value: second})
+	assert got == (option.Some[string]{first}) || got == (option.Some[string]{second})
 
 	with onDiskAtomicProbe {
 		assert diskAtomicProbe.VerifyAtomic(key, first)
@@ -808,21 +808,21 @@ test RegistrySharesMemoryAndTrimEvictsLRU {
 	case option.None:
 	}
 	let s1 = match OpenIn(reg, mem, mem, "/r", "sha256:c") {
-	case option.Some{Value: st}:
+	case option.Some{st}:
 		st
 	case option.None:
 		assert false
 		return
 	}
 	let s2 = match OpenIn(reg, mem, mem, "/r", "sha256:c") {
-	case option.Some{Value: st}:
+	case option.Some{st}:
 		st
 	case option.None:
 		assert false
 		return
 	}
 	let proc = match OpenIn(reg, mem, mem, "/r", "process:run") {
-	case option.Some{Value: st}:
+	case option.Some{st}:
 		st
 	case option.None:
 		assert false
@@ -836,7 +836,7 @@ test RegistrySharesMemoryAndTrimEvictsLRU {
 	Put(s1, k0, "ok 0\n")
 	Put(s1, k1, "ok 1\n")
 	Put(s1, k2, "ok 2\n")
-	assert Get(s2, k0) == (option.Some[string]{Value: "ok 0\n"})
+	assert Get(s2, k0) == (option.Some[string]{"ok 0\n"})
 	assert Puts(s2) == uint32(3)
 	assert Runs(s2, k0) == uint32(1)
 	assert Wrote(s1) == uint32(3)
@@ -851,7 +851,7 @@ test RegistrySharesMemoryAndTrimEvictsLRU {
 	assert removed >= uint32(2)
 	assert EntryCount(s1) == uint32(2)
 	let reader = WithDisk(Memory("sha256:c"), mem, mem, "/r")
-	assert Get(reader, k0) == (option.Some[string]{Value: "ok 0\n"})
+	assert Get(reader, k0) == (option.Some[string]{"ok 0\n"})
 	assert Get(reader, k1) == option.None
-	assert Get(reader, k2) == (option.Some[string]{Value: "ok 2\n"})
+	assert Get(reader, k2) == (option.Some[string]{"ok 2\n"})
 }

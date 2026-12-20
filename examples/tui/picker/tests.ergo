@@ -23,14 +23,14 @@ test ArrowsMoveAndReturnPicks {
 	assert picked([]keys.Key{keys.Down, keys.Down, keys.Return}) == "picked Elixir"
 	assert picked([]keys.Key{keys.Up, keys.Return}) == "picked Gleam"
 	assert picked([]keys.Key{keys.Down, keys.Down, keys.Down, keys.Down, keys.Down, keys.Return}) == "picked Elm"
-	assert picked([]keys.Key{keys.Char{Text: "j"}, keys.Char{Text: "k"}, keys.Char{Text: "j"}, keys.Return}) == "picked ReScript"
+	assert picked([]keys.Key{keys.Char{"j"}, keys.Char{"k"}, keys.Char{"j"}, keys.Return}) == "picked ReScript"
 }
 
 test EndingsAndRejects {
-	assert picked([]keys.Key{keys.Char{Text: "q"}}) == "cancelled"
+	assert picked([]keys.Key{keys.Char{"q"}}) == "cancelled"
 	assert picked([]keys.Key{keys.Escape}) == "cancelled"
 	assert picked([]keys.Key{keys.Down}) == "no choice"
-	let none = []keys.Key{keys.Char{Text: "/"}, keys.Char{Text: "z"}, keys.Return, keys.Return}
+	let none = []keys.Key{keys.Char{"/"}, keys.Char{"z"}, keys.Return, keys.Return}
 	let o = Run(Start(langs), none)
 	assert o.Rejected == 1 && o.Choice == option.None
 	assert o.Frames.Len() == 4

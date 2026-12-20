@@ -118,7 +118,7 @@ func text(r pipelineapi.Reply) option.Option[string] {
 	case pipelineapi.RunOfReply as x:
 		run.StatusOf(x.Value)
 	}
-	option.Some[string]{Value: shown}
+	option.Some[string]{shown}
 }
 
 func receipt(r pipeline.Receipt) string { "taken as \(r.Command) at log position \(r.Position)" }
@@ -160,11 +160,11 @@ func remoteOf(args []string) option.Option[Remote] {
 	}
 	for prefix in []string{"--server=", "-server="} {
 		if strings.HasPrefix(args[0], prefix) {
-			return option.Some[Remote]{Value: Remote{URL: strings.TrimPrefix(args[0], prefix), Command: args[1:]}}
+			return option.Some[Remote]{Remote{URL: strings.TrimPrefix(args[0], prefix), Command: args[1:]}}
 		}
 	}
 	if args.Len() >= 2 && (args[0] == "--server" || args[0] == "-server") {
-		return option.Some[Remote]{Value: Remote{URL: args[1], Command: args[2:]}}
+		return option.Some[Remote]{Remote{URL: args[1], Command: args[2:]}}
 	}
 	option.None
 }

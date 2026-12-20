@@ -10,7 +10,7 @@ import taskscli/tasks
 type Board { items sync.Ref[Map[int, tasks.Task]] } implements tasks.Board
 
 // NewBoard is an empty Board.
-func NewBoard() Board { Board{items: sync.NewRef[Map[int, tasks.Task]](Map[int, tasks.Task]{})} }
+func NewBoard() Board { Board{sync.NewRef[Map[int, tasks.Task]](Map[int, tasks.Task]{})} }
 
 // Create adds an open item of title and p, with the next ID.
 func Create(b Board, title string, p tasks.Priority) tasks.Task fails tasks.Broken {
@@ -37,11 +37,11 @@ func Close(b Board, id int) tasks.Task fails tasks.NotFound | tasks.AlreadyClose
 	match found {
 	case option.Some[tasks.Task] as t:
 		if !tasks.IsOpen(t.Value) {
-			return tasks.AlreadyClosed{ID: id}
+			return tasks.AlreadyClosed{id}
 		}
 		tasks.Task{..t.Value, State: tasks.Closed}
 	case option.None:
-		tasks.NotFound{ID: id}
+		tasks.NotFound{id}
 	}
 }
 

@@ -139,15 +139,15 @@ func patternMatchesProtected(pattern string, snap ProcessSnapshot, exactName boo
 	let pat = strings.ToLower(pattern)
 	match snap {
 	case ProcsUnreadable:
-		option.Some[GuardError]{Value: Destructive{Rule: RuleServerKill, Reason: "process table unreadable; refusing pattern kill fail-closed"}}
+		option.Some[GuardError]{Destructive{Rule: RuleServerKill, Reason: "process table unreadable; refusing pattern kill fail-closed"}}
 	case ProcsKnown as pk:
 		for proc in pk.Procs {
 			if procMatchesPattern(proc, pat, exactName) {
-				return option.Some[GuardError]{Value: Destructive{Rule: RuleServerKill, Reason: "refusing pattern kill targeting protected process " + proc.Name}}
+				return option.Some[GuardError]{Destructive{Rule: RuleServerKill, Reason: "refusing pattern kill targeting protected process " + proc.Name}}
 			}
 		}
 		if !exactName && isReservedServerPattern(pat) {
-			return option.Some[GuardError]{Value: Destructive{Rule: RuleServerKill, Reason: "refusing broad kill pattern matching server/daemon processes"}}
+			return option.Some[GuardError]{Destructive{Rule: RuleServerKill, Reason: "refusing broad kill pattern matching server/daemon processes"}}
 		}
 		option.None
 	}
@@ -157,7 +157,7 @@ func checkPatternsCommand(words []ShellWord, exactName bool, ctx GuardContext) o
 	for p in extractPatternOperands(words, true) {
 		match patternMatchesProtected(p, ctx.Processes, exactName) {
 		case option.Some[GuardError] as ge:
-			return option.Some[GuardError]{Value: ge.Value}
+			return option.Some[GuardError]{ge.Value}
 		case option.None:
 		}
 	}
@@ -166,12 +166,12 @@ func checkPatternsCommand(words []ShellWord, exactName bool, ctx GuardContext) o
 
 func checkKillSingleTarget(tgt string, ctx GuardContext) option.Option[GuardError] {
 	if tgt == "-1" || tgt == "1" {
-		return option.Some[GuardError]{Value: Destructive{Rule: RuleServerKill, Reason: "refusing kill targeting broadcast -1 or PID 1"}}
+		return option.Some[GuardError]{Destructive{Rule: RuleServerKill, Reason: "refusing kill targeting broadcast -1 or PID 1"}}
 	}
 	if strings.Contains(tgt, "$(") || strings.Contains(tgt, "`") {
 		match ctx.Processes {
 		case ProcsUnreadable:
-			return option.Some[GuardError]{Value: Destructive{Rule: RuleServerKill, Reason: "process list unreadable for dynamic kill target; failing closed"}}
+			return option.Some[GuardError]{Destructive{Rule: RuleServerKill, Reason: "process list unreadable for dynamic kill target; failing closed"}}
 		case ProcsKnown:
 			return option.None
 		}
@@ -185,10 +185,10 @@ func checkKillSingleTarget(tgt string, ctx GuardContext) option.Option[GuardErro
 	}
 	let (prot, desc) = isProtectedPid(parsedPid, ctx.Processes) catch {
 	case GuardError as ge:
-		return option.Some[GuardError]{Value: ge}
+		return option.Some[GuardError]{ge}
 	}
 	if prot {
-		return option.Some[GuardError]{Value: Destructive{Rule: RuleServerKill, Reason: "refusing to kill protected " + desc}}
+		return option.Some[GuardError]{Destructive{Rule: RuleServerKill, Reason: "refusing to kill protected " + desc}}
 	}
 	option.None
 }
@@ -201,7 +201,7 @@ func checkDirectKill(cmd PlacedCommand, ctx GuardContext) option.Option[GuardErr
 	for tgt in targets {
 		match checkKillSingleTarget(tgt, ctx) {
 		case option.Some[GuardError] as ge:
-			return option.Some[GuardError]{Value: ge.Value}
+			return option.Some[GuardError]{ge.Value}
 		case option.None:
 		}
 	}
@@ -231,7 +231,7 @@ func checkSingleKillStatement(cmds []PlacedCommand, i int, ctx GuardContext) opt
 	if isKill {
 		match checkKillDispatch(cmds, i, kind, ctx) {
 		case option.Some[GuardError] as ge:
-			return option.Some[GuardError]{Value: ge.Value}
+			return option.Some[GuardError]{ge.Value}
 		case option.None:
 		}
 	}
@@ -247,7 +247,7 @@ func CheckKillCommands(cmds []PlacedCommand, ctx GuardContext) option.Option[Gua
 	for i < cmds.Len() {
 		match checkSingleKillStatement(cmds, i, ctx) {
 		case option.Some[GuardError] as ge:
-			return option.Some[GuardError]{Value: ge.Value}
+			return option.Some[GuardError]{ge.Value}
 		case option.None:
 		}
 		i = i + 1
@@ -261,7 +261,7 @@ func parseDurationOperandMs(raw string) option.Option[int64] {
 		return option.None
 	}
 	if s == "inf" || s == "infinity" {
-		return option.Some[int64]{Value: 86400000}
+		return option.Some[int64]{86400000}
 	}
 	let mut unitMult = int64(1000)
 	let mut numText = s
@@ -284,7 +284,7 @@ func parseDurationOperandMs(raw string) option.Option[int64] {
 	if val < 0.0 {
 		return option.None
 	}
-	option.Some[int64]{Value: int64(val * float64(unitMult))}
+	option.Some[int64]{int64(val * float64(unitMult))}
 }
 
 // CheckSleepCommand enforces the subagent 30-second foreground sleep limit while failing open if actor status is unreadable.
@@ -324,7 +324,7 @@ func CheckSleepCommand(cmd PlacedCommand, call ShellCall, ctx GuardContext) opti
 		i = i + 1
 	}
 	if totalMs >= SubagentSleepLimitMs() {
-		return option.Some[GuardError]{Value: Idle{Rule: RuleSubagentSleep, Reason: "subagent foreground sleep >= 30s wastes turn loop; wait on handles/events instead"}}
+		return option.Some[GuardError]{Idle{Rule: RuleSubagentSleep, Reason: "subagent foreground sleep >= 30s wastes turn loop; wait on handles/events instead"}}
 	}
 	let _ = ctx
 	option.None
@@ -333,15 +333,15 @@ func CheckSleepCommand(cmd PlacedCommand, call ShellCall, ctx GuardContext) opti
 // ProcessAndSleepGuardLaw verifies server PID/pattern kill refusals, fail-closed unreadable procs, and subagent foreground sleep rules.
 law ProcessAndSleepGuardLaw() {
 	let ctx = DefaultTestContext()
-	let k1 = Evaluate(ctx, ShellCall{Command: "kill -9 4242", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let k2 = Evaluate(ctx, ShellCall{Command: "pkill -f atlas-serve", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let kPipe = Evaluate(ctx, ShellCall{Command: "pgrep atlas-serve | xargs kill -9", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let kSub = Evaluate(ctx, ShellCall{Command: "kill $(pgrep atlas-serve)", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let kBroadcast = Evaluate(ctx, ShellCall{Command: "kill -TERM -1", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let kSafe = Evaluate(ctx, ShellCall{Command: "kill -9 99991", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
-	let sSubBad = Evaluate(ctx, ShellCall{Command: "sleep 10 25", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorSubagent}})
-	let sSubBg = Evaluate(ctx, ShellCall{Command: "sleep 60", Cwd: "/repo", Background: true, Actor: ActorKnown{Role: ActorSubagent}})
-	let sRootOk = Evaluate(ctx, ShellCall{Command: "sleep 60", Cwd: "/repo", Background: false, Actor: ActorKnown{Role: ActorRoot}})
+	let k1 = Evaluate(ctx, ShellCall{Command: "kill -9 4242", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let k2 = Evaluate(ctx, ShellCall{Command: "pkill -f atlas-serve", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let kPipe = Evaluate(ctx, ShellCall{Command: "pgrep atlas-serve | xargs kill -9", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let kSub = Evaluate(ctx, ShellCall{Command: "kill $(pgrep atlas-serve)", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let kBroadcast = Evaluate(ctx, ShellCall{Command: "kill -TERM -1", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let kSafe = Evaluate(ctx, ShellCall{Command: "kill -9 99991", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
+	let sSubBad = Evaluate(ctx, ShellCall{Command: "sleep 10 25", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorSubagent}})
+	let sSubBg = Evaluate(ctx, ShellCall{Command: "sleep 60", Cwd: "/repo", Background: true, Actor: ActorKnown{ActorSubagent}})
+	let sRootOk = Evaluate(ctx, ShellCall{Command: "sleep 60", Cwd: "/repo", Background: false, Actor: ActorKnown{ActorRoot}})
 	let sFailOpen = Evaluate(ctx, ShellCall{Command: "sleep 120", Cwd: "/repo", Background: false, Actor: ActorUnreadable})
 	!k1.Allowed && !k2.Allowed && !kPipe.Allowed && !kSub.Allowed && !kBroadcast.Allowed && kSafe.Allowed && !sSubBad.Allowed && sSubBg.Allowed && sRootOk.Allowed && sFailOpen.Allowed
 }

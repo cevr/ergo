@@ -49,7 +49,7 @@ func sqFreshDir() string fails sqPathOpenErr needs go.Foreign {
 	}
 	let dir = sqlite.TempDir("ergo-sqlite-paths-*") catch {
 	case sql.Other as e:
-		return sqPathOpenErr{Message: e.Message}
+		return sqPathOpenErr{e.Message}
 	}
 	sqWalDir.Set(dir)
 	dir
@@ -58,7 +58,7 @@ func sqFreshDir() string fails sqPathOpenErr needs go.Foreign {
 func sqInitSchema(db sqlite.DB) fails sqPathOpenErr needs go.Foreign {
 	let _ = db.Exec("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v INTEGER NOT NULL)", []sql.Value{}) catch {
 	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-		return sqPathOpenErr{Message: "create table failed"}
+		return sqPathOpenErr{"create table failed"}
 	}
 }
 
@@ -75,9 +75,9 @@ func sqCloseAndClean() needs go.Foreign {
 }
 
 func sqReadKey(db sqlite.DB, key string) int fails sqPathDriveErr needs go.Foreign {
-	let rows = db.Query("SELECT v FROM kv WHERE k = ?", []sql.Value{sql.Text{S: key}}) catch {
+	let rows = db.Query("SELECT v FROM kv WHERE k = ?", []sql.Value{sql.Text{key}}) catch {
 	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-		return sqPathDriveErr{Message: "query failed"}
+		return sqPathDriveErr{"query failed"}
 	}
 	if rows.Len() == 0 {
 		return 0
@@ -93,7 +93,7 @@ func sqReadKey(db sqlite.DB, key string) int fails sqPathDriveErr needs go.Forei
 func sqRowCount(db sqlite.DB) int fails sqPathDriveErr needs go.Foreign {
 	let rows = db.Query("SELECT COUNT(*) FROM kv", []sql.Value{}) catch {
 	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-		return sqPathDriveErr{Message: "count failed"}
+		return sqPathDriveErr{"count failed"}
 	}
 	if rows.Len() == 0 {
 		return 0
@@ -138,7 +138,7 @@ func sqStep(st sqPathState, act sqPathAct) (sqPathState, sqPathOut) {
 		if st.B != 0 {
 			n = n + 1
 		}
-		(st, SqOutReopened{Count: n})
+		(st, SqOutReopened{n})
 	}
 }
 
@@ -154,7 +154,7 @@ func sqModel() explore.PathModel[sqPathState, sqPathAct, sqPathObs, sqPathOut, c
 				Next: next,
 				Obs:  explore.StepObs[sqPathObs, sqPathOut, core.Never]{
 					Kind:     explore.DisEmit,
-					State:    option.Some[sqPathObs]{Value: sqProject(next)},
+					State:    option.Some[sqPathObs]{sqProject(next)},
 					Outputs:  []sqPathOut{out},
 					Error:    option.None,
 					Terminal: false,
@@ -218,15 +218,15 @@ type SqliteWALPaths {
 			try OpenSession(start)
 			sqClosureSession{
 				read: func() explore.Observed[sqPathObs, sqPathOut, core.Never] fails sqPathDriveErr {
-					explore.InitialRead[sqPathObs]{State: try ReadSession()}
+					explore.InitialRead[sqPathObs]{try ReadSession()}
 				},
 				apply: func(act sqPathAct) explore.Observed[sqPathObs, sqPathOut, core.Never] fails sqPathDriveErr {
 					let out = try ApplySession(act)
 					let obs = try ReadSession()
 					explore.StepResult[sqPathObs, sqPathOut, core.Never]{
-						Step: explore.StepObs[sqPathObs, sqPathOut, core.Never]{
+						explore.StepObs[sqPathObs, sqPathOut, core.Never]{
 							Kind:     explore.DisEmit,
-							State:    option.Some[sqPathObs]{Value: obs},
+							State:    option.Some[sqPathObs]{obs},
 							Outputs:  []sqPathOut{out},
 							Error:    option.None,
 							Terminal: false,
@@ -238,7 +238,7 @@ type SqliteWALPaths {
 		}
 		let res = explore.CheckPathsWithSink(
 			sqModel(),
-			explore.ToDepth{Depth: 3},
+			explore.ToDepth{3},
 			bounds,
 			openFn,
 			testing.ActiveEvidenceSink(),
@@ -315,10 +315,10 @@ func OpenSession(_ SqliteWALPathProvider, start sqPathState) fails sqPathOpenErr
 	let path = dir + "/wal.db"
 	let db = sqlite.Open(path) catch {
 	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-		return sqPathOpenErr{Message: "open failed"}
+		return sqPathOpenErr{"open failed"}
 	}
 	try sqInitSchema(db)
-	sqCurrent.Set(option.Some[sqHandle]{Value: sqHandle{dir: dir, path: path, db: db}})
+	sqCurrent.Set(option.Some[sqHandle]{sqHandle{dir: dir, path: path, db: db}})
 }
 
 func ReadSession(_ SqliteWALPathProvider) sqPathObs fails sqPathDriveErr needs go.Foreign {
@@ -329,17 +329,17 @@ func ReadSession(_ SqliteWALPathProvider) sqPathObs fails sqPathDriveErr needs g
 			B: try sqReadKey(h.Value.db, "b"),
 		}
 	case option.None:
-		sqPathDriveErr{Message: "no active db"}
+		sqPathDriveErr{"no active db"}
 	}
 }
 
 func runCommitPair(a int, b int) bool fails sqAbort | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
 	try sqlite.WriteTransaction(func() bool fails sqAbort needs sql.Tx | sql.DB {
-		let _ = sql.Tx.Exec("INSERT INTO kv(k, v) VALUES('a', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", []sql.Value{sql.Int{N: int64(a)}}) catch {
+		let _ = sql.Tx.Exec("INSERT INTO kv(k, v) VALUES('a', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", []sql.Value{sql.Int{int64(a)}}) catch {
 		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return sqAbort
 		}
-		let _ = sql.Tx.Exec("INSERT INTO kv(k, v) VALUES('b', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", []sql.Value{sql.Int{N: int64(b)}}) catch {
+		let _ = sql.Tx.Exec("INSERT INTO kv(k, v) VALUES('b', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", []sql.Value{sql.Int{int64(b)}}) catch {
 		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return sqAbort
 		}
@@ -349,11 +349,11 @@ func runCommitPair(a int, b int) bool fails sqAbort | sql.Unique | sql.Serializa
 
 func runRollbackPair(a int, b int) bool fails sqAbort | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
 	try sqlite.WriteTransaction(func() bool fails sqAbort needs sql.Tx | sql.DB {
-		let _ = sql.Tx.Exec("INSERT INTO kv(k, v) VALUES('a', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", []sql.Value{sql.Int{N: int64(a)}}) catch {
+		let _ = sql.Tx.Exec("INSERT INTO kv(k, v) VALUES('a', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", []sql.Value{sql.Int{int64(a)}}) catch {
 		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return sqAbort
 		}
-		let _ = sql.Tx.Exec("INSERT INTO kv(k, v) VALUES('b', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", []sql.Value{sql.Int{N: int64(b)}}) catch {
+		let _ = sql.Tx.Exec("INSERT INTO kv(k, v) VALUES('b', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", []sql.Value{sql.Int{int64(b)}}) catch {
 		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 			return sqAbort
 		}
@@ -366,19 +366,19 @@ func ApplySession(_ SqliteWALPathProvider, act sqPathAct) sqPathOut fails sqPath
 	case option.Some[sqHandle] as cur:
 		cur.Value
 	case option.None:
-		return sqPathDriveErr{Message: "no active db"}
+		return sqPathDriveErr{"no active db"}
 	}
 	match act {
 	case SqActUpsert as u:
-		let _ = h.db.Exec("INSERT INTO kv(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", []sql.Value{sql.Text{S: u.Key}, sql.Int{N: int64(u.Val)}}) catch {
+		let _ = h.db.Exec("INSERT INTO kv(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", []sql.Value{sql.Text{u.Key}, sql.Int{int64(u.Val)}}) catch {
 		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-			return sqPathDriveErr{Message: "upsert failed"}
+			return sqPathDriveErr{"upsert failed"}
 		}
 		SqOutOk
 	case SqActCommitPair as c:
 		let _ = with context { sql.DB: h.db } { runCommitPair(c.A, c.B) } catch {
 		case _:
-			return sqPathDriveErr{Message: "commit pair failed"}
+			return sqPathDriveErr{"commit pair failed"}
 		}
 		SqOutOk
 	case SqActRollbackPair as r:
@@ -386,20 +386,20 @@ func ApplySession(_ SqliteWALPathProvider, act sqPathAct) sqPathOut fails sqPath
 		case sqAbort:
 			return SqOutRolledBack
 		case _:
-			return sqPathDriveErr{Message: "rollback pair failed"}
+			return sqPathDriveErr{"rollback pair failed"}
 		}
 		SqOutRolledBack
 	case SqActReopen:
 		h.db.Close() catch {
 		case sql.Closed | sql.Other:
-			return sqPathDriveErr{Message: "close before reopen failed"}
+			return sqPathDriveErr{"close before reopen failed"}
 		}
 		let db2 = sqlite.Open(h.path) catch {
 		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-			return sqPathDriveErr{Message: "reopen failed"}
+			return sqPathDriveErr{"reopen failed"}
 		}
-		sqCurrent.Set(option.Some[sqHandle]{Value: sqHandle{dir: h.dir, path: h.path, db: db2}})
-		SqOutReopened{Count: try sqRowCount(db2)}
+		sqCurrent.Set(option.Some[sqHandle]{sqHandle{dir: h.dir, path: h.path, db: db2}})
+		SqOutReopened{try sqRowCount(db2)}
 	}
 }
 
@@ -418,16 +418,16 @@ func OpenFaultyMemDB(_ SqliteWALPathProvider) sql.DB fails sqPathOpenErr needs g
 	}
 	let db = sqlite.OpenMemory() catch {
 	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-		return sqPathOpenErr{Message: "open memory failed"}
+		return sqPathOpenErr{"open memory failed"}
 	}
 	let _ = db.Exec("CREATE TABLE items (id INTEGER PRIMARY KEY, val TEXT)", []sql.Value{}) catch {
 	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
 		db.Close() catch {
 		case sql.Closed | sql.Other:
 		}
-		return sqPathOpenErr{Message: "create items failed"}
+		return sqPathOpenErr{"create items failed"}
 	}
-	sqMemCurrent.Set(option.Some[sqlite.DB]{Value: db})
+	sqMemCurrent.Set(option.Some[sqlite.DB]{db})
 	db
 }
 
@@ -436,7 +436,7 @@ func CountFaultyMemItems(_ SqliteWALPathProvider) int fails sqPathDriveErr needs
 	case option.Some[sqlite.DB] as db:
 		let rows = db.Value.Query("SELECT COUNT(*) FROM items", []sql.Value{}) catch {
 		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-			return sqPathDriveErr{Message: "count items failed"}
+			return sqPathDriveErr{"count items failed"}
 		}
 		if rows.Len() == 0 {
 			return 0
@@ -448,7 +448,7 @@ func CountFaultyMemItems(_ SqliteWALPathProvider) int fails sqPathDriveErr needs
 			0
 		}
 	case option.None:
-		sqPathDriveErr{Message: "no mem db"}
+		sqPathDriveErr{"no mem db"}
 	}
 }
 

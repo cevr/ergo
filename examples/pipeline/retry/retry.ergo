@@ -40,9 +40,9 @@ law GivesUpAfterAttempts(gaps []int) {
 	let t = timed(trace, at+1s)
 	let mut want = []Order{}
 	for n in 2..(Standard.Attempts + 1) {
-		want = want.Append(Again{Try: n})
+		want = want.Append(Again{n})
 	}
-	t.Orders == want && t.Last == option.Some[Order]{Value: GiveUp{Tries: Standard.Attempts}}
+	t.Orders == want && t.Last == option.Some[Order]{GiveUp{Standard.Attempts}}
 }
 
 // Told is the end of a timed run of the saga: the orders it gave, the
@@ -65,7 +65,7 @@ func run(trace []machines.Timed[Signal], end duration) Told needs time.Clock | t
 	case machines.Running[Attempt, Order] as r:
 		Told{Orders: r.Emitted, Last: option.None, At: r.State}
 	case machines.Finished[Attempt, Order] as f:
-		Told{Orders: f.Emitted, Last: option.Some[Order]{Value: f.Output}, At: f.State}
+		Told{Orders: f.Emitted, Last: option.Some[Order]{f.Output}, At: f.State}
 	}
 }
 
@@ -78,7 +78,7 @@ law WaitsItsBackoff(early int) {
 	let wait = Delay(Standard, 1)
 	let before = timed(fail, wait-1ms-ms(early))
 	let after = timed(fail, wait)
-	before.Orders.Len() == 0 && after.Orders == []Order{Again{Try: 2}}
+	before.Orders.Len() == 0 && after.Orders == []Order{Again{2}}
 }
 
 // Order is what the saga tells the stage's owner: try again (Again, the
@@ -103,9 +103,9 @@ func OnFailed(a Attempt) FailedOutcome {
 	match a {
 	case Trying as t:
 		if t.Try >= t.P.Attempts {
-			return Exhausted{Order: GiveUp{Tries: t.Try}}
+			return Exhausted{GiveUp{t.Try}}
 		}
-		Wait{Next: Backoff{P: t.P, Try: t.Try}}
+		Wait{Backoff{P: t.P, Try: t.Try}}
 	case Backoff:
 		AlreadyWaiting
 	}
@@ -114,7 +114,7 @@ func OnFailed(a Attempt) FailedOutcome {
 func OnDue(a Attempt) option.Option[Trying] {
 	match a {
 	case Backoff as b:
-		option.Some[Trying]{Value: Trying{P: b.P, Try: b.Try + 1}}
+		option.Some[Trying]{Trying{P: b.P, Try: b.Try + 1}}
 	case Trying:
 		option.None
 	}
@@ -134,7 +134,7 @@ func Step(a Attempt, s Signal) machines.Decision[Attempt, Order] {
 	case Due:
 		match a {
 		case Backoff as b:
-			machines.Emit[Attempt, Order]{Next: Trying{P: b.P, Try: b.Try + 1}, Output: Again{Try: b.Try + 1}}
+			machines.Emit[Attempt, Order]{Next: Trying{P: b.P, Try: b.Try + 1}, Output: Again{b.Try + 1}}
 		case Trying:
 			machines.Ignore
 		}
@@ -145,7 +145,7 @@ func Step(a Attempt, s Signal) machines.Decision[Attempt, Order] {
 func Timer(a Attempt) option.Option[machines.Timeout[Signal]] {
 	match a {
 	case Backoff as b:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: Delay(b.P, b.Try), Signal: Due}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: Delay(b.P, b.Try), Signal: Due}}
 	case Trying:
 		option.None
 	}

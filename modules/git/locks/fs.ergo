@@ -8,14 +8,14 @@ type FSLockOps {
 
 // NewFSLockOps wraps host as a pure-Ergo LockOps provider.
 func NewFSLockOps(host fs.Durable) FSLockOps {
-	FSLockOps{host: host}
+	FSLockOps{host}
 }
 
 // CreateExclusive creates lockPath if absent, failing LockHeld if already present.
 func CreateExclusive(l FSLockOps, lockPath string) fails LockHeld | PathInvalid {
 	let f = l.host.CreateNew(lockPath, fs.Shared()) catch {
 	case fs.Exists:
-		return LockHeld{Path: lockPath}
+		return LockHeld{lockPath}
 	case fs.NotFound as e:
 		return PathInvalid{Path: lockPath, Reason: e.Path}
 	case fs.Denied as e:
@@ -30,7 +30,7 @@ func CreateExclusive(l FSLockOps, lockPath string) fails LockHeld | PathInvalid 
 func WriteLock(l FSLockOps, lockPath string, data string) fails NotHeld | PathInvalid {
 	let f = l.host.OpenExisting(lockPath) catch {
 	case fs.NotFound:
-		return NotHeld{Path: lockPath}
+		return NotHeld{lockPath}
 	case fs.Denied as e:
 		return PathInvalid{Path: lockPath, Reason: e.Path}
 	case fs.Failed as e:
@@ -75,7 +75,7 @@ func RenamePublish(l FSLockOps, lockPath string, targetPath string) fails Publis
 func RemoveLock(l FSLockOps, lockPath string) fails NotHeld {
 	l.host.Remove(lockPath) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return NotHeld{Path: lockPath}
+		return NotHeld{lockPath}
 	}
 }
 
@@ -97,7 +97,7 @@ func ReadTarget(l FSLockOps, targetPath string) option.Option[string] {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return option.None
 	}
-	option.Some[string]{Value: data}
+	option.Some[string]{data}
 }
 
 // LockExists reports whether lockPath exists on disk.

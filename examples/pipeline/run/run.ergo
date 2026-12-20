@@ -69,7 +69,7 @@ func drive(stages int, oks []bool) []Event {
 	let n = 1 + ((stages%3)+3)%3
 	let mut s Run = Unsubmitted
 	let mut log = []Event{}
-	for c in []Command{Submit{Stages: n}, Start} {
+	for c in []Command{Submit{n}, Start} {
 		let es = Decide(s, c) catch {
 		case WrongState, WrongStage, Closed, BadLength:
 			[]Event{}
@@ -82,7 +82,7 @@ func drive(stages int, oks []bool) []Event {
 		case Running as r:
 			Finish{Stage: r.Next, OK: ok}
 		case Failing as f:
-			Retry{Stage: f.Stage}
+			Retry{f.Stage}
 		case Unsubmitted, Queued, Done:
 			break
 		}
@@ -158,12 +158,12 @@ func NameOf(c Command) string {
 func Decide(s Run, c Command) []Event fails WrongState | WrongStage | Closed | BadLength {
 	match (s, c) {
 	case (Done, _):
-		Closed{Status: StatusOf(s)}
+		Closed{StatusOf(s)}
 	case (Unsubmitted, Submit as m):
 		if m.Stages < 1 || m.Stages > MaxStages {
-			return BadLength{Stages: m.Stages}
+			return BadLength{m.Stages}
 		}
-		[]Event{Submitted{Stages: m.Stages}}
+		[]Event{Submitted{m.Stages}}
 	case (Queued, Start):
 		[]Event{Started}
 	case (Running as r, Finish as f):
@@ -171,28 +171,28 @@ func Decide(s Run, c Command) []Event fails WrongState | WrongStage | Closed | B
 			return WrongStage{Expected: r.Next, Got: f.Stage}
 		}
 		if !f.OK {
-			return []Event{StageFailed{Stage: f.Stage}}
+			return []Event{StageFailed{f.Stage}}
 		}
 		if r.Next+1 == r.Stages {
-			return []Event{StagePassed{Stage: f.Stage}, Finished}
+			return []Event{StagePassed{f.Stage}, Finished}
 		}
-		[]Event{StagePassed{Stage: f.Stage}}
+		[]Event{StagePassed{f.Stage}}
 	case (Failing as f, Retry as k):
 		if k.Stage != f.Stage {
 			return WrongStage{Expected: f.Stage, Got: k.Stage}
 		}
-		[]Event{Retried{Stage: k.Stage}}
+		[]Event{Retried{k.Stage}}
 	case (Failing as f, GiveUp as g):
 		if g.Stage != f.Stage {
 			return WrongStage{Expected: f.Stage, Got: g.Stage}
 		}
-		[]Event{Abandoned{Stage: g.Stage}}
+		[]Event{Abandoned{g.Stage}}
 	case (Queued, Cancel as k):
-		[]Event{Stopped{Why: k.Why}}
+		[]Event{Stopped{k.Why}}
 	case (Running, Cancel as k):
-		[]Event{Stopped{Why: k.Why}}
+		[]Event{Stopped{k.Why}}
 	case (Failing, Cancel as k):
-		[]Event{Stopped{Why: k.Why}}
+		[]Event{Stopped{k.Why}}
 	case (_, _):
 		WrongState{Status: StatusOf(s), Command: NameOf(c)}
 	}
@@ -203,7 +203,7 @@ func Decide(s Run, c Command) []Event fails WrongState | WrongStage | Closed | B
 func Evolve(s Run, e Event) Run {
 	match (s, e) {
 	case (Unsubmitted, Submitted as m):
-		Queued{Stages: m.Stages}
+		Queued{m.Stages}
 	case (Queued as q, Started):
 		Running{Stages: q.Stages, Next: 0}
 	case (Running as r, StagePassed):
@@ -213,11 +213,11 @@ func Evolve(s Run, e Event) Run {
 	case (Failing as f, Retried):
 		Running{Stages: f.Stages, Next: f.Stage}
 	case (Running, Finished):
-		Done{Outcome: Passed}
+		Done{Passed}
 	case (Failing, Abandoned as a):
-		Done{Outcome: GaveUp{Stage: a.Stage}}
+		Done{GaveUp{a.Stage}}
 	case (_, Stopped as k):
-		Done{Outcome: Cancelled{Why: k.Why}}
+		Done{Cancelled{k.Why}}
 	case (_, _):
 		s
 	}
@@ -270,15 +270,15 @@ law HandleFoldsItsEvents(stages int, oks []bool) {
 func Forward(s Run, ok bool, stages int) Command {
 	match s {
 	case Unsubmitted:
-		Submit{Stages: 1 + ((stages%3)+3)%3}
+		Submit{1 + ((stages%3)+3)%3}
 	case Queued:
 		Start
 	case Running as r:
 		Finish{Stage: r.Next, OK: ok}
 	case Failing as f:
-		if ok { Retry{Stage: f.Stage} } else { GiveUp{Stage: f.Stage} }
+		if ok { Retry{f.Stage} } else { GiveUp{f.Stage} }
 	case Done:
-		Cancel{Why: "late"}
+		Cancel{"late"}
 	}
 }
 

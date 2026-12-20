@@ -54,7 +54,7 @@ func NewEngine(link kernel.WorkerLink, calls kernel.CallHost) Engine {
 // newRestarting is the engine of the workers workers starts, whose cells'
 // calls calls answers inline, before its first worker is started.
 func newRestarting(workers kernel.WorkerStarter, calls kernel.CallHost) Engine {
-	Engine{workers: workers, link: sync.NewRef[option.Option[kernel.WorkerLink]](option.None), answers: answerInline{calls: calls}, state: sync.NewRef(NewHostState())}
+	Engine{workers: workers, link: sync.NewRef[option.Option[kernel.WorkerLink]](option.None), answers: answerInline{calls}, state: sync.NewRef(NewHostState())}
 }
 
 // NewWiredEngine is the engine of the workers workers starts, whose cells' calls the task that serves wire answers (ServeCalls), before
@@ -125,13 +125,13 @@ func revive(e Engine) string fails kernel.KernelError {
 		return ""
 	}
 	if s.Killed == letGo() {
-		return kernel.EngineFailure{Message: "the worker was let go"}
+		return kernel.EngineFailure{"the worker was let go"}
 	}
 	let link = e.workers.Start() catch {
 	case kernel.WorkerNotStarted as n:
-		return kernel.EngineFailure{Message: "the worker did not start: " + n.Reason}
+		return kernel.EngineFailure{"the worker did not start: " + n.Reason}
 	}
-	e.link.Set(option.Some[kernel.WorkerLink]{Value: link})
+	e.link.Set(option.Some[kernel.WorkerLink]{link})
 	if s.Session == "" {
 		e.state.Set(NewHostState())
 		return ""
@@ -144,13 +144,13 @@ func revive(e Engine) string fails kernel.KernelError {
 		case option.None:
 			e.state.Set(HostState{..e.state.Get(), Killed: "the worker ended in its replay"})
 			link.Close()
-			return kernel.EngineFailure{Message: "the restarted worker ended in its replay"}
+			return kernel.EngineFailure{"the restarted worker ended in its replay"}
 		case option.Some[worker.Frame] as f:
 			let (m, _) = OnWorker(e.state.Get(), f.Value)
 			e.state.Set(m)
 			if m.Killed != "" {
 				link.Close()
-				return kernel.EngineFailure{Message: "the host killed its restarted worker: " + m.Killed}
+				return kernel.EngineFailure{"the host killed its restarted worker: " + m.Killed}
 			}
 		}
 	}
@@ -198,7 +198,7 @@ func evalOnce(e Engine, req kernel.EvalRequest) kernel.EvalResult fails kernel.K
 			match a {
 			case CellDone as d:
 				if d.End.Cell == req.CellID {
-					end = option.Some[CellEnd]{Value: d.End}
+					end = option.Some[CellEnd]{d.End}
 					waiting = false
 				}
 			case SendFrame, AskHost, KillWorker:
@@ -209,7 +209,7 @@ func evalOnce(e Engine, req kernel.EvalRequest) kernel.EvalResult fails kernel.K
 	case option.Some[CellEnd] as c:
 		resultOf(c.Value)
 	case option.None:
-		kernel.EngineFailure{Message: "the cell did not end"}
+		kernel.EngineFailure{"the cell did not end"}
 	}
 }
 
@@ -229,11 +229,11 @@ func open(e Engine, req kernel.EvalRequest, hear func() fails kernel.KernelError
 	let session = req.SessionID
 	let s = e.state.Get()
 	if s.Killed != "" {
-		return kernel.EngineFailure{Message: "the worker was killed: " + s.Killed}
+		return kernel.EngineFailure{"the worker was killed: " + s.Killed}
 	}
 	if s.Ready {
 		if s.Session != string(session) {
-			return kernel.EngineFailure{Message: "this worker holds session " + s.Session + ", not " + string(session)}
+			return kernel.EngineFailure{"this worker holds session " + s.Session + ", not " + string(session)}
 		}
 		return
 	}
@@ -253,7 +253,7 @@ func step(e Engine, req kernel.EvalRequest) []Act fails kernel.KernelError {
 		let why = "the worker ended"
 		e.state.Set(HostState{..e.state.Get(), Killed: why})
 		linkOf(e).Close()
-		kernel.EngineFailure{Message: why}
+		kernel.EngineFailure{why}
 	case option.Some[worker.Frame] as f:
 		let (n, acts) = OnWorker(e.state.Get(), f.Value)
 		e.state.Set(n)
@@ -282,7 +282,7 @@ func act(e Engine, req kernel.EvalRequest, acts []Act) []Act fails kernel.Kernel
 			}
 		case KillWorker as k:
 			linkOf(e).Close()
-			return kernel.EngineFailure{Message: "the host killed its worker: " + k.Reason}
+			return kernel.EngineFailure{"the host killed its worker: " + k.Reason}
 		case CellDone:
 			rest = rest.Append(a)
 		}
@@ -375,7 +375,7 @@ func readOnWant(link kernel.WorkerLink, wants queue.Queue[int], events queue.Que
 	for _ in wants.Values() {
 		match link.Next() {
 		case option.Some[worker.Frame] as f:
-			events.Push(heardFrame{frame: f.Value}) catch {
+			events.Push(heardFrame{f.Value}) catch {
 			case queue.Closed:
 				return
 			}
@@ -401,7 +401,7 @@ func wiredCell(e Engine, w answerWired, p pass, req kernel.EvalRequest) kernel.E
 			match a {
 			case CellDone as d:
 				if d.End.Cell == req.CellID {
-					end = option.Some[CellEnd]{Value: d.End}
+					end = option.Some[CellEnd]{d.End}
 					going = false
 				}
 			case SendFrame, AskHost, KillWorker:
@@ -412,7 +412,7 @@ func wiredCell(e Engine, w answerWired, p pass, req kernel.EvalRequest) kernel.E
 	case option.Some[CellEnd] as c:
 		resultOf(c.Value)
 	case option.None:
-		kernel.EngineFailure{Message: "the cell did not end"}
+		kernel.EngineFailure{"the cell did not end"}
 	}
 }
 
@@ -467,7 +467,7 @@ func wiredStep(e Engine, w answerWired, p pass, req kernel.EvalRequest) []Act fa
 		let why = "the worker ended"
 		e.state.Set(HostState{..cur, Killed: why})
 		linkOf(e).Close()
-		kernel.EngineFailure{Message: why}
+		kernel.EngineFailure{why}
 	}
 }
 
@@ -625,11 +625,11 @@ func lawDo(link InProcess, d lawDriver, acts []Act) lawDriver {
 func lawAnswer(call string, kind int) kernel.CallAnswer {
 	match kind {
 	case 0:
-		kernel.Answered{Value: json.Str{Value: call}}
+		kernel.Answered{json.Str{call}}
 	case 1:
-		kernel.Failed{Message: "failed " + call}
+		kernel.Failed{"failed " + call}
 	case _:
-		kernel.Held{Handle: "h-" + call}
+		kernel.Held{"h-" + call}
 	}
 }
 
@@ -880,7 +880,7 @@ func lawCut(m time.Manual, deaf bool, automation bool, wait int, first int) lawS
 	let e = NewWiredEngine(onlyWorker(link), line, func() int64 { time.Milliseconds(m.Now()) })
 	let dl = deadlineOf(e)
 	let gate = queue.New[int](1)
-	let serving = task.Go() { ServeCalls(line, gatedCalls{gate: gate}) }
+	let serving = task.Go() { ServeCalls(line, gatedCalls{gate}) }
 	let req = kernel.EvalRequest{..lawReq("c", "call never"), ToolNames: []string{"never"}, WaitMs: wait, IsAutomation: automation}
 	let run = task.Go() { try e.Eval(req) }
 	for !dl.Armed() {
@@ -906,7 +906,7 @@ func lawCut(m time.Manual, deaf bool, automation bool, wait int, first int) lawS
 	let mut status = ""
 	match task.ExitOf(run) {
 	case task.Done[kernel.EvalResult] as d:
-		result = option.Some[kernel.EvalResult]{Value: d.Value}
+		result = option.Some[kernel.EvalResult]{d.Value}
 		status = if d.Value.Status == kernel.EvalCut { "cut" } else { "other" }
 	case task.Failed[kernel.KernelError] as f:
 		failure = match f.Error {
@@ -988,7 +988,7 @@ type lawLink {
 func Send(l lawLink, f worker.HostFrame) {
 	l.sent.Update(func(sent []worker.HostFrame) []worker.HostFrame { sent.Append(f) })
 	if isCutFrame(f) {
-		l.wire.events.Push(heardAnswer{call: "k1", answer: kernel.Answered{Value: json.Str{Value: "late"}}}) catch {
+		l.wire.events.Push(heardAnswer{call: "k1", answer: kernel.Answered{json.Str{"late"}}}) catch {
 		case queue.Closed:
 		}
 		if l.deaf {
@@ -1003,7 +1003,7 @@ func Send(l lawLink, f worker.HostFrame) {
 func Next(l lawLink) option.Option[worker.Frame] {
 	match l.inner.Next() {
 	case option.Some[worker.Frame] as f:
-		option.Some[worker.Frame]{Value: f.Value}
+		option.Some[worker.Frame]{f.Value}
 	case option.None:
 		if l.deaf {
 			let _ = l.mute.Pop() catch {
@@ -1032,7 +1032,7 @@ func Answer(h gatedCalls, _ kernel.EvalRequest, call string, _ string, _ json.Va
 	case queue.Closed:
 		0
 	}
-	kernel.Failed{Message: "the gate ended before " + call + " was answered"}
+	kernel.Failed{"the gate ended before " + call + " was answered"}
 }
 
 func completed(r kernel.EvalResult) bool {
@@ -1058,7 +1058,7 @@ func lawReq(cell string, code string) kernel.EvalRequest {
 func Snapshot(e Engine, session handle.SessionID) kernel.SnapshotBlob fails kernel.KernelError {
 	let s = e.state.Get()
 	if s.Session != "" && s.Session != string(session) {
-		return kernel.EngineFailure{Message: "this worker holds session " + s.Session + ", not " + string(session)}
+		return kernel.EngineFailure{"this worker holds session " + s.Session + ", not " + string(session)}
 	}
 	let live = match e.link.Get() {
 	case option.Some[kernel.WorkerLink]:
@@ -1070,7 +1070,7 @@ func Snapshot(e Engine, session handle.SessionID) kernel.SnapshotBlob fails kern
 		return try blobOf(s, []string{})
 	}
 	let link = linkOf(e)
-	link.Send(worker.SnapshotFrame{Since: 0})
+	link.Send(worker.SnapshotFrame{0})
 	let mut lost = []string{}
 	let mut got = false
 	for !got {
@@ -1078,7 +1078,7 @@ func Snapshot(e Engine, session handle.SessionID) kernel.SnapshotBlob fails kern
 		case option.None:
 			e.state.Set(HostState{..e.state.Get(), Killed: "the worker ended"})
 			link.Close()
-			return kernel.EngineFailure{Message: "the worker ended"}
+			return kernel.EngineFailure{"the worker ended"}
 		case option.Some[worker.Frame] as f:
 			match f.Value.Event {
 			case worker.Stored as st:
@@ -1090,7 +1090,7 @@ func Snapshot(e Engine, session handle.SessionID) kernel.SnapshotBlob fails kern
 			e.state.Set(n)
 			if n.Killed != "" {
 				link.Close()
-				return kernel.EngineFailure{Message: "the host killed its worker: " + n.Killed}
+				return kernel.EngineFailure{"the host killed its worker: " + n.Killed}
 			}
 		}
 	}
@@ -1110,7 +1110,7 @@ func blobOf(s HostState, lost []string) kernel.SnapshotBlob fails kernel.KernelE
 	if bindings.Len() > kernel.MaxSnapshotBytes() {
 		return kernel.SnapshotTooLarge{Bytes: bindings.Len(), Limit: kernel.MaxSnapshotBytes()}
 	}
-	let mut lines = []string{strconv.Itoa(s.Named - s.Base), worker.HostLine(worker.RestoreFrame{Bindings: s.Stored})}
+	let mut lines = []string{strconv.Itoa(s.Named - s.Base), worker.HostLine(worker.RestoreFrame{s.Stored})}
 	for l in s.Log {
 		lines = lines.Append(worker.HostLine(l.Frame))
 	}
@@ -1135,21 +1135,21 @@ func Restore(e Engine, session handle.SessionID, blob kernel.SnapshotBlob) kerne
 	}
 	let text = base64.Decode(base64.StdEncoding, blob.EngineBytesBase64) catch {
 	case base64.Malformed:
-		return kernel.EngineFailure{Message: "the snapshot's engine bytes are not this engine's"}
+		return kernel.EngineFailure{"the snapshot's engine bytes are not this engine's"}
 	}
 	let lines = strings.Split(text, "\n")
 	if blob.Engine != "luau-worker" || lines.Len() < 2 {
-		return kernel.EngineFailure{Message: "the snapshot is not the hosted worker's"}
+		return kernel.EngineFailure{"the snapshot is not the hosted worker's"}
 	}
 	let named = strconv.Atoi(lines[0]) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return kernel.EngineFailure{Message: "the snapshot is not the hosted worker's"}
+		return kernel.EngineFailure{"the snapshot is not the hosted worker's"}
 	}
 	let stored = match worker.ReadHost(lines[1]) {
 	case worker.RestoreFrame as r:
 		r.Bindings
 	case worker.OpenFrame, worker.EvalFrame, worker.ResultFrame, worker.CutFrame, worker.ReplayFrame, worker.SnapshotFrame, worker.CloseFrame, worker.BadFrame:
-		return kernel.EngineFailure{Message: "the snapshot is not the hosted worker's"}
+		return kernel.EngineFailure{"the snapshot is not the hosted worker's"}
 	}
 	let mut log = []Logged{}
 	for line in slices.Slice(lines, 2, lines.Len()) {
@@ -1169,7 +1169,7 @@ func Restore(e Engine, session handle.SessionID, blob kernel.SnapshotBlob) kerne
 
 // Cut is not hosted yet.
 func Cut(_ Engine, _ string, _ kernel.CutReason) kernel.CutReport fails kernel.KernelError {
-	kernel.EngineFailure{Message: notHosted("cut")}
+	kernel.EngineFailure{notHosted("cut")}
 }
 
 // Kill ends the worker, and every cell in it.
@@ -1190,7 +1190,7 @@ func Close(e Engine) fails kernel.KernelError {
 
 // Advance is not hosted yet: a cell of this engine is never a task.
 func Advance(_ Engine, taskID string, _ int) kernel.TaskReport fails kernel.KernelError {
-	kernel.EngineFailure{Message: notHosted("task " + taskID)}
+	kernel.EngineFailure{notHosted("task " + taskID)}
 }
 
 // Render is program in the scripted cell language: the worker does not run
@@ -1209,7 +1209,7 @@ type oneWorker { link sync.Ref[option.Option[kernel.WorkerLink]] } implements ke
 
 // onlyWorker is the starter of link alone.
 func onlyWorker(link kernel.WorkerLink) oneWorker {
-	oneWorker{link: sync.NewRef[option.Option[kernel.WorkerLink]](option.Some[kernel.WorkerLink]{Value: link})}
+	oneWorker{sync.NewRef[option.Option[kernel.WorkerLink]](option.Some[kernel.WorkerLink]{link})}
 }
 
 // Start gives the worker the first time and fails after.
@@ -1220,6 +1220,6 @@ func Start(w oneWorker) kernel.WorkerLink fails kernel.WorkerNotStarted {
 	case option.Some[kernel.WorkerLink] as l:
 		l.Value
 	case option.None:
-		kernel.WorkerNotStarted{Reason: "this engine has no other worker"}
+		kernel.WorkerNotStarted{"this engine has no other worker"}
 	}
 }

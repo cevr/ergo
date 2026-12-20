@@ -771,71 +771,71 @@ func CheckDeclarationTangle(inp Input, g ProgramGraph, sev uint8, opts TangleOpt
 // RunGraphLayoutRules runs all graph and deep-module layout rules configured on conf.
 func RunGraphLayoutRules(conf Configuration, inp Input, g ProgramGraph, out mut []Finding) {
 	match RuleIndex("file-cycle") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckFileCycle(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("layer") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let opts = match conf.Options[idx] {
 		case OptLayers as o:
 			o.V
 		case _:
-			LayerOptions{Layers: []string{}}
+			LayerOptions{[]string{}}
 		}
 		CheckLayer(inp, g, conf.Severities[idx], opts, out)
 	case option.None:
 	}
 	match RuleIndex("domain-imports-implementation") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckDomainImportsImplementation(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("hidden-dependency") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckHiddenDependency(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("long-file") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let opts = match conf.Options[idx] {
 		case OptLongFile as o:
 			o.V
 		case _:
-			LongFileOptions{MaxFileLines: 0}
+			LongFileOptions{0}
 		}
 		CheckLongFile(inp, g, conf.Severities[idx], opts, out)
 	case option.None:
 	}
 	match RuleIndex("wide-directory") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let opts = match conf.Options[idx] {
 		case OptWideDir as o:
 			o.V
 		case _:
-			WideDirOptions{MaxDirectoryMembers: 0}
+			WideDirOptions{0}
 		}
 		CheckWideDirectory(inp, g, conf.Severities[idx], opts, out)
 	case option.None:
 	}
 	match RuleIndex("wide-observed-interface") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let opts = match conf.Options[idx] {
 		case OptWideInterface as o:
 			o.V
 		case _:
-			SurfaceOptions{MaxSurfaceList: 0}
+			SurfaceOptions{0}
 		}
 		CheckWideObservedInterface(inp, g, conf.Severities[idx], opts, out)
 	case option.None:
 	}
 	match RuleIndex("foreign-record-field-write") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckForeignRecordFieldWrite(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("production-uses-test-support") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let opts = match conf.Options[idx] {
 		case OptTestSupport as o:
 			o.V
@@ -846,39 +846,39 @@ func RunGraphLayoutRules(conf Configuration, inp Input, g ProgramGraph, out mut 
 	case option.None:
 	}
 	match RuleIndex("seam-entrypoints") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let opts = match conf.Options[idx] {
 		case OptSeams as o:
 			o.V
 		case _:
-			SeamOptions{Seams: []SeamConfig{}}
+			SeamOptions{[]SeamConfig{}}
 		}
 		CheckSeamEntrypoints(inp, g, conf.Severities[idx], opts, out)
 	case option.None:
 	}
 	match RuleIndex("sibling-folder-cycle") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		CheckSiblingFolderCycle(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 	match RuleIndex("declaration-tangle") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let opts = match conf.Options[idx] {
 		case OptTangle as o:
 			o.V
 		case _:
-			TangleOptions{MaxTangleMembers: 0}
+			TangleOptions{0}
 		}
 		CheckDeclarationTangle(inp, g, conf.Severities[idx], opts, out)
 	case option.None:
 	}
 	match RuleIndex("orphan-package") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		let opts = match conf.Options[idx] {
 		case OptOrphanPackage as o:
 			o.V
 		case _:
-			OrphanPackageOptions{Roots: []string{}}
+			OrphanPackageOptions{[]string{}}
 		}
 		CheckOrphanPackage(inp, g, conf.Severities[idx], opts, out)
 	case option.None:
@@ -894,7 +894,7 @@ func CompareGraphLayout(base ProgramGraph, head ProgramGraph, conf Configuration
 	let mut support = []codegraph.SupportEntry{}
 	let mut seams = []codegraph.SeamSpec{}
 	match RuleIndex("wide-observed-interface") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		if conf.Severities[idx] != SeverityOff {
 			match conf.Options[idx] {
 			case OptWideInterface as o:
@@ -905,7 +905,7 @@ func CompareGraphLayout(base ProgramGraph, head ProgramGraph, conf Configuration
 	case option.None:
 	}
 	match RuleIndex("long-file") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		if conf.Severities[idx] != SeverityOff {
 			match conf.Options[idx] {
 			case OptLongFile as o:
@@ -916,7 +916,7 @@ func CompareGraphLayout(base ProgramGraph, head ProgramGraph, conf Configuration
 	case option.None:
 	}
 	match RuleIndex("wide-directory") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		if conf.Severities[idx] != SeverityOff {
 			match conf.Options[idx] {
 			case OptWideDir as o:
@@ -927,7 +927,7 @@ func CompareGraphLayout(base ProgramGraph, head ProgramGraph, conf Configuration
 	case option.None:
 	}
 	match RuleIndex("declaration-tangle") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		if conf.Severities[idx] != SeverityOff {
 			match conf.Options[idx] {
 			case OptTangle as o:
@@ -938,7 +938,7 @@ func CompareGraphLayout(base ProgramGraph, head ProgramGraph, conf Configuration
 	case option.None:
 	}
 	match RuleIndex("production-uses-test-support") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		if conf.Severities[idx] != SeverityOff {
 			match conf.Options[idx] {
 			case OptTestSupport as o:
@@ -956,7 +956,7 @@ func CompareGraphLayout(base ProgramGraph, head ProgramGraph, conf Configuration
 	case option.None:
 	}
 	match RuleIndex("seam-entrypoints") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		if conf.Severities[idx] != SeverityOff {
 			match conf.Options[idx] {
 			case OptSeams as o:
@@ -1014,9 +1014,9 @@ test GraphLayoutCatchesLongFileWideDirFolderCycleAndLayer {
 	}
 	let g = BuildProgramGraph(inp)
 	let mut out = []Finding{}
-	CheckLongFile(inp, g, SeverityHint, LongFileOptions{MaxFileLines: 2}, &out)
-	CheckWideDirectory(inp, g, SeverityHint, WideDirOptions{MaxDirectoryMembers: 1}, &out)
-	CheckLayer(inp, g, SeverityWarning, LayerOptions{Layers: []string{"m/b", "m/a"}}, &out)
+	CheckLongFile(inp, g, SeverityHint, LongFileOptions{2}, &out)
+	CheckWideDirectory(inp, g, SeverityHint, WideDirOptions{1}, &out)
+	CheckLayer(inp, g, SeverityWarning, LayerOptions{[]string{"m/b", "m/a"}}, &out)
 	CheckSiblingFolderCycle(inp, g, SeverityHint, &out)
 	let mut gotLong = false
 	let mut wrongLong = false
@@ -1100,7 +1100,7 @@ test WideObservedInterfaceCountsTypeParamOperationCalls {
 		}},
 	}, true)
 	let mut out = []Finding{}
-	CheckWideObservedInterface(inp, BuildProgramGraph(inp), SeverityHint, SurfaceOptions{MaxSurfaceList: 2}, &out)
+	CheckWideObservedInterface(inp, BuildProgramGraph(inp), SeverityHint, SurfaceOptions{2}, &out)
 	assert out.Len() == 1
 	assert out[0].File == "p/emit.ergo" && out[0].Line == 1
 	assert strings.Contains(out[0].Message, "Emitter has 3 entries")

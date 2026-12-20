@@ -234,9 +234,9 @@ func earliestInflightSettleAt(ledger InflightLedger, nowMs int64, skewMs int64) 
 			if s.StartedAtMs <= nowMs && eff > nowMs {
 				best = match best {
 				case option.None:
-					option.Some[int64]{Value: eff}
+					option.Some[int64]{eff}
 				case option.Some as b:
-					option.Some[int64]{Value: cmp.Min(b.Value, eff)}
+					option.Some[int64]{cmp.Min(b.Value, eff)}
 				}
 			}
 		}
@@ -285,18 +285,18 @@ func weeklyWindowStatus(entry AccountEntry, nowMs int64) (int64, int64) {
 func maxOptTime(a option.Option[int64], candidate int64) option.Option[int64] {
 	match a {
 	case option.None:
-		option.Some[int64]{Value: candidate}
+		option.Some[int64]{candidate}
 	case option.Some as wrap:
-		option.Some[int64]{Value: cmp.Max(wrap.Value, candidate)}
+		option.Some[int64]{cmp.Max(wrap.Value, candidate)}
 	}
 }
 
 func minOptTime(a option.Option[int64], candidate int64) option.Option[int64] {
 	match a {
 	case option.None:
-		option.Some[int64]{Value: candidate}
+		option.Some[int64]{candidate}
 	case option.Some as wrap:
-		option.Some[int64]{Value: cmp.Min(wrap.Value, candidate)}
+		option.Some[int64]{cmp.Min(wrap.Value, candidate)}
 	}
 }
 
@@ -611,7 +611,7 @@ func selectCandidate(
 	case option.Some as pref:
 		for _, r in hardReady {
 			if r.Entry.Config.ID == pref.Value && candidateSoftAdmissible(r, pushes, req, fleetOpen) {
-				return option.Some[RankedAccount]{Value: r}
+				return option.Some[RankedAccount]{r}
 			}
 		}
 	case option.None:
@@ -619,7 +619,7 @@ func selectCandidate(
 	}
 	for _, r in hardReady {
 		if candidateSoftAdmissible(r, pushes, req, fleetOpen) {
-			return option.Some[RankedAccount]{Value: r}
+			return option.Some[RankedAccount]{r}
 		}
 	}
 	option.None
@@ -650,7 +650,7 @@ func Admit(
 	if hardReady.Len() == 0 {
 		let reason = match firstGapReason(ranked, reqScopes, req) {
 		case option.Some as gw:
-			HoldEvidenceGap{Reason: gw.Value}
+			HoldEvidenceGap{gw.Value}
 		case option.None:
 			HoldHardQuotaLimit
 		}
@@ -683,7 +683,7 @@ func Admit(
 		case option.None:
 			option.None
 		case option.Some as pw:
-			option.Some[string]{Value: pw.Value.PushID}
+			option.Some[string]{pw.Value.PushID}
 		}
 		let effSettle = req.NowMs + cmp.Max(int64(1), req.SettleHorizonMs)
 		AdmitAllowed{
@@ -710,7 +710,7 @@ law ClaimNeverLowersPaceLine(
 	let checkAt = rebaseAt + (offsetFromEnd / int64(2))
 	let nat = NaturalPaceLine(resetAtMs, checkAt)
 	let plan = ClaimPaceRebase(option.None, resetAtMs, PctToPpm(claimPct), rebaseAt)
-	let rebased = LineOf(resetAtMs, checkAt, option.Some[PacePlan]{Value: plan})
+	let rebased = LineOf(resetAtMs, checkAt, option.Some[PacePlan]{plan})
 	rebased >= nat && rebased <= WeeklyTargetPpm()
 }
 
@@ -738,7 +738,7 @@ law SoonestResettingUnderLineChosenFirst(nowMs int64 where nowMs >= 10000000 && 
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: int64(100000), ResetAtMs: nowMs + int64(1800000)},
 				Weekly7d:     WinReported{UsedPpm: int64(100000), ResetAtMs: rSoon},
 				ModelWindows: []ModelQuota{},
@@ -760,7 +760,7 @@ law SoonestResettingUnderLineChosenFirst(nowMs int64 where nowMs >= 10000000 && 
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: int64(100000), ResetAtMs: nowMs + int64(1800000)},
 				Weekly7d:     WinReported{UsedPpm: int64(100000), ResetAtMs: rLate},
 				ModelWindows: []ModelQuota{},
@@ -814,7 +814,7 @@ law FleetInflightSpendBlocksConcurrentDoubleSpend(nowMs int64 where nowMs >= 100
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: int64(100000), ResetAtMs: nowMs + int64(1800000)},
 				Weekly7d:     WinReported{UsedPpm: used, ResetAtMs: resetAt},
 				ModelWindows: []ModelQuota{},
@@ -889,7 +889,7 @@ law DoorRefusalAlwaysNamesFutureRetryAt(
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: FiveHourHardCapPpm(), ResetAtMs: nowMs + hardOffset},
 				Weekly7d:     WinReported{UsedPpm: int64(100000), ResetAtMs: nowMs + WeekWindowMs()/int64(2)},
 				ModelWindows: []ModelQuota{},
@@ -946,7 +946,7 @@ test PaceLinePlacementAndInflightIntegration {
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: p20, ResetAtMs: now + hourMs},
 				Weekly7d:     WinReported{UsedPpm: p60, ResetAtMs: resetSoon},
 				ModelWindows: []ModelQuota{},
@@ -968,7 +968,7 @@ test PaceLinePlacementAndInflightIntegration {
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: p10, ResetAtMs: now + hourMs},
 				Weekly7d:     WinReported{UsedPpm: p10, ResetAtMs: resetLater},
 				ModelWindows: []ModelQuota{},
@@ -1020,7 +1020,7 @@ test PaceLinePlacementAndInflightIntegration {
 			SupportedScopes: []string{},
 		},
 		Limits: option.Some[LimitsModel]{
-			Value: LimitsModel{
+			LimitsModel{
 				Primary5h:    WinReported{UsedPpm: p15, ResetAtMs: now + hourMs},
 				Weekly7d:     WinReported{UsedPpm: p96, ResetAtMs: now + WeekWindowMs() - hourMs},
 				ModelWindows: []ModelQuota{},
@@ -1073,7 +1073,7 @@ test PaceLinePlacementAndInflightIntegration {
 	case AdmitHeld:
 		assert false
 	case AdmitAllowed as aw:
-		assert aw.UsedPushID == option.Some[string]{Value: "push-over"}
+		assert aw.UsedPushID == option.Some[string]{"push-over"}
 	}
 	let expiredPushReq = PlacementRequest{
 		Provider:         "openai",

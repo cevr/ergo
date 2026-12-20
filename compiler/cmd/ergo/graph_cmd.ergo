@@ -559,7 +559,7 @@ law GraphExportsCyclesAndWaves(edges []uint8) {
 	let runGraph = func(gargs []string) (int, string) {
 		let rec = io.NewRecorder()
 		let code = with context {
-			exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+			exec.Runner: exec.Script{Map[string, exec.Result]{}},
 			fs.Files:    mem,
 			fs.Writes:   mem,
 			io.Stdout:   rec,

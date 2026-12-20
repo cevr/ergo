@@ -89,11 +89,11 @@ func BuildCodexRequest(policy EndpointPolicy, model adapter.ModelID, r llm.Reque
 	match policy.Driver {
 	case adapter.CodexDirect:
 	case _:
-		return llm.InvalidRequest{Reason: "codex wire builder requires CodexDirect driver"}
+		return llm.InvalidRequest{"codex wire builder requires CodexDirect driver"}
 	}
 	let modelText = strings.TrimSpace(string(model))
 	if modelText == "" {
-		return llm.InvalidRequest{Reason: "model id cannot be empty"}
+		return llm.InvalidRequest{"model id cannot be empty"}
 	}
 	let mut members = []json.Member{
 		json.Member{Key: "model", Value: JSONString(modelText)},
@@ -251,10 +251,10 @@ func emitCodexDelta[E](st CodexStreamParser, d llm.Delta, put func(d llm.Delta) 
 func findCodexTrackedIndex(calls []codexTrackedCall, itemID string, callID string) option.Option[int] {
 	for i, c in calls {
 		if itemID != "" && c.ItemID == itemID {
-			return option.Some[int]{Value: i}
+			return option.Some[int]{i}
 		}
 		if callID != "" && c.CallID == callID {
-			return option.Some[int]{Value: i}
+			return option.Some[int]{i}
 		}
 	}
 	option.None
@@ -358,7 +358,7 @@ func onCodexFunctionCallDone[E](st CodexStreamParser, item json.Value, put func(
 			cur = try emitCodexDelta(cur, llm.CallArgs{Index: prev.Index, Text: fullArgs}, put)
 		}
 		if !prev.Closed {
-			cur = try emitCodexDelta(cur, llm.CallEnd{Index: prev.Index}, put)
+			cur = try emitCodexDelta(cur, llm.CallEnd{prev.Index}, put)
 		}
 		let mut updated = cur.TrackedCalls
 		updated[slotIdx.Value] = codexTrackedCall{
@@ -388,7 +388,7 @@ func onCodexFunctionCallDone[E](st CodexStreamParser, item json.Value, put func(
 		if fullArgs != "" {
 			cur = try emitCodexDelta(cur, llm.CallArgs{Index: idx, Text: fullArgs}, put)
 		}
-		try emitCodexDelta(cur, llm.CallEnd{Index: idx}, put)
+		try emitCodexDelta(cur, llm.CallEnd{idx}, put)
 	}
 }
 
@@ -407,7 +407,7 @@ func onCodexOutputItemDone[E](st CodexStreamParser, payload json.Value, put func
 		let txt = extractCodexMessageText(item)
 		if txt != "" {
 			let marked = CodexStreamParser{..st, SawTextDelta: true}
-			return try emitCodexDelta(marked, llm.Text{Text: txt}, put)
+			return try emitCodexDelta(marked, llm.Text{txt}, put)
 		}
 	}
 	st
@@ -425,19 +425,19 @@ func mapCodexStreamError(payload json.Value) llm.Failure {
 	let details = ExtractErrorDetails(encoded)
 	let codeText = option.GetOr(details.Code, "")
 	if containsAnyKeyword(codeText+" "+details.Message, []string{"rate_limit", "too_many_requests", "usage_limit"}) {
-		return llm.RateLimited{After: option.None}
+		return llm.RateLimited{option.None}
 	}
 	if containsAnyKeyword(codeText+" "+details.Message, []string{"schema", "json_schema"}) {
-		return llm.UnsupportedSchema{Reason: details.Message}
+		return llm.UnsupportedSchema{details.Message}
 	}
 	if containsAnyKeyword(codeText+" "+details.Message, []string{"invalid_request", "invalid_argument"}) {
-		return llm.InvalidRequest{Reason: details.Message}
+		return llm.InvalidRequest{details.Message}
 	}
 	if containsAnyKeyword(codeText+" "+details.Message, []string{"overloaded", "server_error"}) {
 		return llm.Overloaded
 	}
 	if details.Message != "" && details.Message != "empty error response" {
-		return llm.Refused{Reason: details.Message}
+		return llm.Refused{details.Message}
 	}
 	mapped.LLM
 }
@@ -483,14 +483,14 @@ func FeedCodexSSEEvent[E](st CodexStreamParser, ev http.ServerEvent, put func(d 
 		match JSONStringField(payload, "delta") {
 		case option.Some[string] as d:
 			let marked = CodexStreamParser{..st, SawTextDelta: true}
-			try emitCodexDelta(marked, llm.Text{Text: d.Value}, put)
+			try emitCodexDelta(marked, llm.Text{d.Value}, put)
 		case option.None:
 			st
 		}
 	case codexEvReasoningDelta:
 		match JSONStringField(payload, "delta") {
 		case option.Some[string] as d:
-			try emitCodexDelta(st, llm.Reasoning{Text: d.Value}, put)
+			try emitCodexDelta(st, llm.Reasoning{d.Value}, put)
 		case option.None:
 			st
 		}
@@ -505,7 +505,7 @@ func FeedCodexSSEEvent[E](st CodexStreamParser, ev http.ServerEvent, put func(d 
 	case codexEvIncomplete:
 		onCodexTerminalResponse(st, payload, true)
 	case codexEvFailed, codexEvError:
-		CodexStreamParser{..st, Failure: option.Some[llm.Failure]{Value: mapCodexStreamError(payload)}}
+		CodexStreamParser{..st, Failure: option.Some[llm.Failure]{mapCodexStreamError(payload)}}
 	}
 }
 
@@ -537,7 +537,7 @@ func FinishCodexStream(st CodexStreamParser) llm.Turn fails llm.RateLimited | ll
 	case option.None:
 	}
 	if !st.Completed || draft.Open.Len() > 0 {
-		return llm.Truncated{Text: draft.Text}
+		return llm.Truncated{draft.Text}
 	}
 	let stop = NormalizeFinishReason(st.StopHint, draft.Calls.Len() > 0)
 	try ValidateCompletedTurn(llm.Turn{
@@ -655,24 +655,24 @@ test CodexFramingEncodesSystemToolsAndErrors {
 		PathOverride:     option.None,
 		ExtraHeaders:     []http.Field{},
 		EnvVars:          []EnvEntry{},
-		ChatGPTAccountID: option.Some[string]{Value: "org_chatgpt_123"},
+		ChatGPTAccountID: option.Some[string]{"org_chatgpt_123"},
 		Gate:             DefaultOfficialSupportGate(),
 	})
 	let hdrs = CodexHTTPHeaders(pol)
-	assert HeaderFolded(hdrs, "ChatGPT-Account-Id") == option.Some[string]{Value: "org_chatgpt_123"}
-	assert HeaderFolded(hdrs, "OpenAI-Beta") == option.Some[string]{Value: "responses=experimental"}
+	assert HeaderFolded(hdrs, "ChatGPT-Account-Id") == option.Some[string]{"org_chatgpt_123"}
+	assert HeaderFolded(hdrs, "OpenAI-Beta") == option.Some[string]{"responses=experimental"}
 
 	let body = try BuildCodexRequest(pol, adapter.ModelID("gpt-5.4"), llm.Request{
 		System:    "be concise",
-		Messages:  []llm.Message{llm.User{Text: "hi"}},
+		Messages:  []llm.Message{llm.User{"hi"}},
 		Tools:     []llm.ToolSpec{},
 		Choice:    llm.Auto,
 		Format:    llm.Prose,
 		MaxTokens: 0,
 	})
 	let parsed = try DecodeJSONObject(body)
-	assert JSONStringField(parsed, "model") == option.Some[string]{Value: "gpt-5.4"}
-	assert JSONStringField(parsed, "instructions") == option.Some[string]{Value: "be concise"}
-	assert JSONBoolField(parsed, "stream") == option.Some[bool]{Value: true}
-	assert JSONBoolField(parsed, "store") == option.Some[bool]{Value: false}
+	assert JSONStringField(parsed, "model") == option.Some[string]{"gpt-5.4"}
+	assert JSONStringField(parsed, "instructions") == option.Some[string]{"be concise"}
+	assert JSONBoolField(parsed, "stream") == option.Some[bool]{true}
+	assert JSONBoolField(parsed, "store") == option.Some[bool]{false}
 }

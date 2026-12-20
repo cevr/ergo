@@ -66,9 +66,9 @@ func CheckEntryAgainstSnap(format oid.Format, entry index.Entry, snap WorktreeSn
 	}
 	if entry.IntentToAdd {
 		if !snap.Exists {
-			return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "D", ModeWork: option.None}}
+			return option.Some[WorktreeChange]{WorktreeChange{Path: entry.Path, WorkCode: "D", ModeWork: option.None}}
 		}
-		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "A", ModeWork: tree.ModeOfIndex(snap.Mode)}}
+		return option.Some[WorktreeChange]{WorktreeChange{Path: entry.Path, WorkCode: "A", ModeWork: tree.ModeOfIndex(snap.Mode)}}
 	}
 	if entry.Mode == index.ModeGitlink {
 		match subPolicy {
@@ -76,33 +76,33 @@ func CheckEntryAgainstSnap(format oid.Format, entry index.Entry, snap WorktreeSn
 			return option.None
 		case IgnoreSubmodulesNone, IgnoreSubmodulesDirty:
 			if !snap.Exists {
-				return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "D", ModeWork: option.None}}
+				return option.Some[WorktreeChange]{WorktreeChange{Path: entry.Path, WorkCode: "D", ModeWork: option.None}}
 			}
 			if !snap.IsDir {
-				return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "T", ModeWork: tree.ModeOfIndex(snap.Mode)}}
+				return option.Some[WorktreeChange]{WorktreeChange{Path: entry.Path, WorkCode: "T", ModeWork: tree.ModeOfIndex(snap.Mode)}}
 			}
 			return option.None
 		}
 	}
 	if !snap.Exists || snap.IsDir {
-		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "D", ModeWork: option.None}}
+		return option.Some[WorktreeChange]{WorktreeChange{Path: entry.Path, WorkCode: "D", ModeWork: option.None}}
 	}
 	let idxIsSym = entry.Mode == index.ModeSymlink
 	if idxIsSym != snap.IsSymlink {
-		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "T", ModeWork: tree.ModeOfIndex(snap.Mode)}}
+		return option.Some[WorktreeChange]{WorktreeChange{Path: entry.Path, WorkCode: "T", ModeWork: tree.ModeOfIndex(snap.Mode)}}
 	}
 	if IsStatCacheClean(entry, snap, indexMTime) {
 		return option.None
 	}
 	if snap.Mode != entry.Mode {
-		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "M", ModeWork: tree.ModeOfIndex(snap.Mode)}}
+		return option.Some[WorktreeChange]{WorktreeChange{Path: entry.Path, WorkCode: "M", ModeWork: tree.ModeOfIndex(snap.Mode)}}
 	}
 	let wtOid = format.HashObject(oid.Blob, snap.Content) catch {
 	case oid.Collision as c:
 		return StatusError{Op: "hash-worktree", Detail: "sha1 collision: " + c.Digest}
 	}
 	if !wtOid.Equal(entry.OID) {
-		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "M", ModeWork: tree.ModeOfIndex(snap.Mode)}}
+		return option.Some[WorktreeChange]{WorktreeChange{Path: entry.Path, WorkCode: "M", ModeWork: tree.ModeOfIndex(snap.Mode)}}
 	}
 	option.None
 }

@@ -437,9 +437,9 @@ func Plan(g LawGraph) PlanResult fails PlanFailure {
 		if formattedSrc(f.Src) {
 			out = format.Source(out, 0) catch {
 			case format.SyntaxFailure as sf:
-				return PlanFailure{Message: "\(f.Name): the moved text does not format: \(sf.Message)\n\(out)"}
+				return PlanFailure{"\(f.Name): the moved text does not format: \(sf.Message)\n\(out)"}
 			case format.OutputLimit:
-				return PlanFailure{Message: "\(f.Name): the moved text exceeds format limit"}
+				return PlanFailure{"\(f.Name): the moved text exceeds format limit"}
 			}
 		}
 		resFiles[f.Name] = out
@@ -456,7 +456,7 @@ func Plan(g LawGraph) PlanResult fails PlanFailure {
 	let mut renamed = []string{}
 	for fi, f in g.Files {
 		let isGone = match goneNames.Get(f.Name) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			false
@@ -517,7 +517,7 @@ func Plan(g LawGraph) PlanResult fails PlanFailure {
 		}
 		let toName = if filepath.Dir(f.Name) == "." { concept + ".ergo" } else { filepath.Join([]string{filepath.Dir(f.Name), concept + ".ergo"}) }
 		let alreadyTaken = match taken.Get(toName) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			false
@@ -527,7 +527,7 @@ func Plan(g LawGraph) PlanResult fails PlanFailure {
 		}
 		taken[toName] = true
 		let body = match resFiles.Get(f.Name) {
-		case option.Some{Value: txt}:
+		case option.Some{txt}:
 			txt
 		case option.None:
 			f.Src
@@ -553,7 +553,7 @@ func Plan(g LawGraph) PlanResult fails PlanFailure {
 	let mut fileContents = []string{}
 	for fn in fileNames {
 		match resFiles.Get(fn) {
-		case option.Some{Value: txt}:
+		case option.Some{txt}:
 			fileContents = fileContents.Append(txt)
 		case option.None:
 		}
@@ -628,7 +628,7 @@ func Run(pkgName string, dir string, write bool, unexport bool, externalRefs Map
 		for cid in ExportedLawHelpers(g) {
 			let nm = g.DeclName[int(cid)]
 			let ext = match externalRefs.Get(nm) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				false
@@ -652,7 +652,7 @@ func Run(pkgName string, dir string, write bool, unexport bool, externalRefs Map
 					for fn, txt in texts {
 						fs.Writes.WriteFile(filepath.Join([]string{dir, fn}), txt) catch {
 						case fs.NotFound, fs.Denied, fs.Failed:
-							return PlanFailure{Message: "write \(fn) failed"}
+							return PlanFailure{"write \(fn) failed"}
 						}
 					}
 					for rn in renames {
@@ -695,14 +695,14 @@ func Run(pkgName string, dir string, write bool, unexport bool, externalRefs Map
 		for i, fn in res.FileNames {
 			fs.Writes.WriteFile(filepath.Join([]string{dir, fn}), res.FileContents[i]) catch {
 			case fs.NotFound, fs.Denied, fs.Failed:
-				return PlanFailure{Message: "write \(fn) failed"}
+				return PlanFailure{"write \(fn) failed"}
 			}
 		}
 	}
 	for dName in res.Deleted {
 		let full = filepath.Join([]string{dir, dName})
 		let wasRenamed = match renamedFrom.Get(dName) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			false
@@ -713,7 +713,7 @@ func Run(pkgName string, dir string, write bool, unexport bool, externalRefs Map
 		if write {
 			fs.Writes.Remove(full) catch {
 			case fs.NotFound, fs.Denied, fs.Failed:
-				return PlanFailure{Message: "remove \(full) failed"}
+				return PlanFailure{"remove \(full) failed"}
 			}
 		}
 	}

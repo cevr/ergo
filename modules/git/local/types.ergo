@@ -169,8 +169,8 @@ type LocalTransport {
 		let mut refused = false
 		CheckPolicy(
 			"refs/heads/main",
-			option.Some[oid.OID]{Value: oldId},
-			option.Some[oid.OID]{Value: newId},
+			option.Some[oid.OID]{oldId},
+			option.Some[oid.OID]{newId},
 			false,
 			false,
 			Map[string, option.Option[oid.OID]]{},
@@ -186,8 +186,8 @@ type LocalTransport {
 		let mut forceAllowed = true
 		CheckPolicy(
 			"refs/heads/main",
-			option.Some[oid.OID]{Value: oldId},
-			option.Some[oid.OID]{Value: newId},
+			option.Some[oid.OID]{oldId},
+			option.Some[oid.OID]{newId},
 			true,
 			false,
 			Map[string, option.Option[oid.OID]]{},
@@ -222,12 +222,12 @@ type LocalTransport {
 		}
 		let refName = "refs/heads/" + sanitizeLawRefSegment(tag)
 		let mut leases = Map[string, option.Option[oid.OID]]{}
-		leases[refName] = option.Some[oid.OID]{Value: staleId}
+		leases[refName] = option.Some[oid.OID]{staleId}
 		let mut sawLease = false
 		CheckPolicy(
 			refName,
-			option.Some[oid.OID]{Value: curId},
-			option.Some[oid.OID]{Value: nextId},
+			option.Some[oid.OID]{curId},
+			option.Some[oid.OID]{nextId},
 			true,
 			true,
 			leases,
@@ -243,12 +243,12 @@ type LocalTransport {
 		let mut sawCurBranch = false
 		CheckPolicy(
 			refName,
-			option.Some[oid.OID]{Value: curId},
-			option.Some[oid.OID]{Value: nextId},
+			option.Some[oid.OID]{curId},
+			option.Some[oid.OID]{nextId},
 			true,
 			true,
 			Map[string, option.Option[oid.OID]]{},
-			option.Some[string]{Value: refName},
+			option.Some[string]{refName},
 			false,
 		) catch {
 		case ReceiveCurrentBranch as e:

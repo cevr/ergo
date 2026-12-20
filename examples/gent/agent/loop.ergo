@@ -52,7 +52,7 @@ func Step(s State, e Signal) machines.Decision[State, core.Never] {
 		if strings.TrimSpace(m.Text) == "" {
 			return machines.Ignore
 		}
-		machines.Enter[State]{Next: State{..s, Log: s.Log.Append(User{Text: m.Text}), Phase: Asking{Draft: "", Try: 0}, Steps: 1}}
+		machines.Enter[State]{Next: State{..s, Log: s.Log.Append(User{m.Text}), Phase: Asking{Draft: "", Try: 0}, Steps: 1}}
 	case (Asking as a, Delta as d):
 		machines.Stay[State]{Next: State{..s, Phase: Asking{..a, Draft: a.Draft + d.Text}}}
 	case (Asking, Replied as r):
@@ -89,16 +89,16 @@ func Step(s State, e Signal) machines.Decision[State, core.Never] {
 // the turn ends: the model is never asked again for a reply it began.
 func failed(s State, a Asking, f ModelFailure) machines.Decision[State, core.Never] {
 	if a.Draft != "" {
-		return machines.Enter[State]{Next: State{..s, Log: s.Log.Append(Cut{Text: a.Draft}).Append(Note{Text: Explain(f)}), Phase: Idle}}
+		return machines.Enter[State]{Next: State{..s, Log: s.Log.Append(Cut{a.Draft}).Append(Note{Explain(f)}), Phase: Idle}}
 	}
 	match Class(f) {
 	case RetryAfter as r:
 		if a.Try < s.Limits.MaxRetries {
-			return machines.Enter[State]{Next: State{..s, Log: s.Log.Append(Failed{Say: Explain(f) + "; retrying in \(Wait(r.Ms))"}), Phase: Waiting{Try: a.Try + 1, Ms: r.Ms}}}
+			return machines.Enter[State]{Next: State{..s, Log: s.Log.Append(Failed{Explain(f) + "; retrying in \(Wait(r.Ms))"}), Phase: Waiting{Try: a.Try + 1, Ms: r.Ms}}}
 		}
-		machines.Enter[State]{Next: State{..s, Log: s.Log.Append(Failed{Say: Explain(f) + "; no retries left"}), Phase: Idle}}
+		machines.Enter[State]{Next: State{..s, Log: s.Log.Append(Failed{Explain(f) + "; no retries left"}), Phase: Idle}}
 	case GiveUp:
-		machines.Enter[State]{Next: State{..s, Log: s.Log.Append(Failed{Say: Explain(f)}), Phase: Idle}}
+		machines.Enter[State]{Next: State{..s, Log: s.Log.Append(Failed{Explain(f)}), Phase: Idle}}
 	}
 }
 
@@ -126,7 +126,7 @@ func next(s State, uses []Use) machines.Decision[State, core.Never] {
 		}
 	}
 	if s.Steps >= s.Limits.MaxSteps {
-		return machines.Enter[State]{Next: State{..s, Log: log.Append(Note{Text: "stopped after \(s.Steps) steps"}), Phase: Idle}}
+		return machines.Enter[State]{Next: State{..s, Log: log.Append(Note{"stopped after \(s.Steps) steps"}), Phase: Idle}}
 	}
 	machines.Enter[State]{Next: State{..s, Log: log, Phase: Asking{Draft: "", Try: 0}, Steps: s.Steps + 1}}
 }
@@ -139,7 +139,7 @@ func closeTurn(s State, why string) State {
 	match s.Phase {
 	case Asking as a:
 		if a.Draft != "" {
-			log = log.Append(Cut{Text: a.Draft})
+			log = log.Append(Cut{a.Draft})
 		}
 	case Approving as p:
 		log = log.Append(Result{Id: p.Call.Id, Text: Told(stopped), Ok: false})
@@ -156,7 +156,7 @@ func closeTurn(s State, why string) State {
 	if s.Phase == Idle {
 		return s
 	}
-	State{..s, Log: log.Append(Note{Text: why})}
+	State{..s, Log: log.Append(Note{why})}
 }
 
 // Pending is how many calls of the turn wait for a result.
@@ -182,20 +182,20 @@ func ask(s State) option.Option[machines.Work[Signal, Model | Tools | exec.Runne
 	match s.Phase {
 	case Asking:
 		let p = PromptOf(s)
-		option.Some{machines.Work[Signal, Model | Tools | exec.Runner | time.Scheduler]{Start: func(send entry func(e Signal)) needs Model | Tools | exec.Runner | time.Scheduler {
+		option.Some{machines.Work[Signal, Model | Tools | exec.Runner | time.Scheduler]{func(send entry func(e Signal)) needs Model | Tools | exec.Runner | time.Scheduler {
 			let t = Model.Stream(p, func(d Delta) fails SinkFailed { send(d) }) catch {
 			case SinkFailed:
 				return
 			case f:
 				let failure ModelFailure = f
-				send(ModelFailed{Failure: failure})
+				send(ModelFailed{failure})
 				return
 			}
 			send(Replied{Text: t.Text, Uses: Uses(t.Calls)})
 		}}}
 	case Running as r:
 		let req = r.Next
-		option.Some{machines.Work[Signal, Model | Tools | exec.Runner | time.Scheduler]{Start: func(send entry func(e Signal)) needs Model | Tools | exec.Runner | time.Scheduler { send(ToolDone{Outcome: Run(req)}) }}}
+		option.Some{machines.Work[Signal, Model | Tools | exec.Runner | time.Scheduler]{func(send entry func(e Signal)) needs Model | Tools | exec.Runner | time.Scheduler { send(ToolDone{Run(req)}) }}}
 	case Idle, Waiting, Approving, Ended:
 		option.None
 	}
@@ -232,7 +232,7 @@ type Agent machine[State, Signal] {
 			if a.Draft == "" {
 				return true
 			}
-			match machines.Next(s, Step(s, ModelFailed{Failure: f})).Phase {
+			match machines.Next(s, Step(s, ModelFailed{f})).Phase {
 			case Waiting:
 				false
 			case Idle, Asking, Approving, Running, Ended:
@@ -353,7 +353,7 @@ func Recover(l Limits, signals []Signal) []Signal fails journal.Diverged {
 		case machines.Stay[State] as st:
 			s = st.Next
 		case machines.Ignore, machines.Reject:
-			return journal.Diverged{At: i}
+			return journal.Diverged{i}
 		}
 	}
 	match s.Phase {
@@ -405,10 +405,10 @@ func committed(l Limits, run []Signal) []Signal {
 // then for each of answers approves (true) or declines the call waiting,
 // with a result after it, and then takes any signals.
 func answered(uses []Use, answers []bool, signals []Signal) []Signal {
-	let mut run = []Signal{Submit{Text: "go"}, Replied{Text: "", Uses: uses}}
+	let mut run = []Signal{Submit{"go"}, Replied{Text: "", Uses: uses}}
 	for yes in answers {
 		run = run.Append(if yes { Approve } else { Decline })
-		run = run.Append(ToolDone{Outcome: Output{Text: ""}})
+		run = run.Append(ToolDone{Output{""}})
 	}
 	run.Concat(signals)
 }
@@ -443,9 +443,9 @@ func approvedOrNoShell(s State, e Signal, after State) bool {
 // tool results (done), and then takes any signals: it reaches Running
 // with calls after it, which generated signals alone seldom do.
 func steered(uses []Use, done []Outcome, signals []Signal) []Signal {
-	let mut run = []Signal{Submit{Text: "go"}, Replied{Text: "", Uses: uses}}
+	let mut run = []Signal{Submit{"go"}, Replied{Text: "", Uses: uses}}
 	for o in done {
-		run = run.Append(ToolDone{Outcome: o})
+		run = run.Append(ToolDone{o})
 	}
 	run.Concat(signals)
 }

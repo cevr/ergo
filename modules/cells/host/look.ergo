@@ -49,9 +49,9 @@ func ends(r ui.Role) (string, string) {
 func flowOf(r ui.Role) option.Option[layout.Direction] {
 	match r {
 	case ui.Table, ui.Grid, ui.List, ui.Menu, ui.Region, ui.Group, ui.Dialog, ui.TabPanel:
-		option.Some[layout.Direction]{Value: layout.Column}
+		option.Some[layout.Direction]{layout.Column}
 	case ui.TableRow, ui.Navigation, ui.TabList, ui.RadioGroup:
-		option.Some[layout.Direction]{Value: layout.Row}
+		option.Some[layout.Direction]{layout.Row}
 	case _:
 		option.None
 	}
@@ -130,7 +130,7 @@ func drawsTheFields(role int, fields int) bool needs time.Scheduler {
 	if drawn.Len() != fields {
 		return false
 	}
-	let row = flowOf(r) == option.Some[layout.Direction]{Value: layout.Row}
+	let row = flowOf(r) == option.Some[layout.Direction]{layout.Row}
 	for i in 1..fields {
 		let (was, at) = (drawn[i-1], drawn[i])
 		if row && (at.R != was.R || at.C < was.C+was.W) {
@@ -210,7 +210,7 @@ func semanticPen(a ui.Access, off bool) grid.Pen {
 	if off {
 		return grid.Faint
 	}
-	if a.Selected == (option.Some{Value: true}) || strongRole(a.Role) {
+	if a.Selected == (option.Some{true}) || strongRole(a.Role) {
 		return grid.Strong
 	}
 	grid.Normal
@@ -231,7 +231,7 @@ func looked(p grid.Pen, l ui.Look, d term.Depth) grid.Pen {
 	s.Bold = s.Bold || l.Ink.Bold
 	s.Italic = s.Italic || l.Ink.Italic
 	s.Underline = s.Underline || l.Ink.Underline
-	grid.Pen{Style: s}
+	grid.Pen{s}
 }
 
 // cellsOf is how many cells text takes: a rune a cell.
@@ -274,16 +274,16 @@ func LeftOut() []Omission {
 func leftOutName[E](n ui.Node[E], holdsText bool) option.Option[Left] {
 	match n {
 	case ui.AreaNode:
-		option.Some{Value: RegionLabel}
+		option.Some{RegionLabel}
 	case ui.RowsNode:
-		option.Some{Value: ListLabel}
+		option.Some{ListLabel}
 	case ui.PressableNode[E], ui.SemanticNode[E]:
-		if holdsText { option.Some{Value: LabelUnderText} } else { option.None }
+		if holdsText { option.Some{LabelUnderText} } else { option.None }
 	case ui.InputNode as x:
-		if x.Value != "" { option.Some{Value: PlaceholderUnderValue} } else { option.None }
+		if x.Value != "" { option.Some{PlaceholderUnderValue} } else { option.None }
 	case ui.CanvasNode as c:
 		// a canvas that paints shows its pixels in place of its label
-		if c.Paint.Len() > 0 { option.Some{Value: CanvasPaint} } else { option.None }
+		if c.Paint.Len() > 0 { option.Some{CanvasPaint} } else { option.None }
 	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.CheckNode[E], ui.ToggleNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode, ui.ReadoutNode, ui.LayerNode[E], ui.TrackNode:
 		option.None
 	}
@@ -397,7 +397,7 @@ func length(s ui.Size) layout.Length {
 	case ui.Auto:
 		layout.Auto
 	case ui.Fixed as f:
-		layout.Px{Value: dips(f.Value)}
+		layout.Px{dips(f.Value)}
 	}
 }
 
@@ -482,12 +482,12 @@ func styleOf[E](n ui.Node[E], holdsText bool) layout.Style {
 	case ui.RowsNode:
 		let mut s = plainStyle()
 		s.Grow = 1
-		s.Self = option.Some{Value: layout.Stretch}
+		s.Self = option.Some{layout.Stretch}
 		s
 	case ui.CanvasNode as x:
 		let mut s = textOf(plainStyle(), x.Label)
-		s.Width = layout.Px{Value: dips(x.Width)}
-		s.Height = layout.Px{Value: dips(x.Height)}
+		s.Width = layout.Px{dips(x.Width)}
+		s.Height = layout.Px{dips(x.Height)}
 		s.Shrink = 0
 		s
 	case ui.TextNode as x:
@@ -510,8 +510,8 @@ func styleOf[E](n ui.Node[E], holdsText bool) layout.Style {
 	case ui.InputNode as x:
 		// a field of more lines than one is that many rows tall
 		let mut s = plainStyle()
-		s.Width = layout.Px{Value: float32(fieldCells) * CellW}
-		s.Height = layout.Px{Value: if x.Lines > 1 { float32(x.Lines) * CellH } else { CellH }}
+		s.Width = layout.Px{float32(fieldCells) * CellW}
+		s.Height = layout.Px{if x.Lines > 1 { float32(x.Lines) * CellH } else { CellH }}
 		s.Shrink = 0
 		s
 	case ui.ZoneNode as x:
@@ -541,27 +541,27 @@ func styleOf[E](n ui.Node[E], holdsText bool) layout.Style {
 func labelOf[E](n ui.Node[E]) option.Option[string] {
 	match n {
 	case ui.PressableNode[E] as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ui.CanvasNode as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ui.RowsNode as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ui.CheckNode[E] as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ui.ToggleNode as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ui.AreaNode as x:
-		option.Some{Value: x.Label}
+		option.Some{x.Label}
 	case ui.TextNode as x:
-		option.Some{Value: x.Value}
+		option.Some{x.Value}
 	case ui.InputNode as x:
 		// A field's name, as ui.Find names it: its label, else its
 		// placeholder (FK9b's LabelledField).
-		option.Some{Value: if x.Label != "" { x.Label } else { x.Placeholder }}
+		option.Some{if x.Label != "" { x.Label } else { x.Placeholder }}
 	case ui.LiveNode as x:
-		option.Some{Value: x.Text}
+		option.Some{x.Text}
 	case ui.SemanticNode[E] as x:
-		option.Some{Value: x.Access.Name}
+		option.Some{x.Access.Name}
 	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.FieldsetNode, ui.ZoneNode, ui.TransitionNode, ui.ReadoutNode, ui.LayerNode[E], ui.TrackNode:
 		option.None
 	}

@@ -10,7 +10,7 @@ type Lookup { Draft string, Panel Panel }
 // nothing else, and keeps the entry (Stay), so a fetch under way is not
 // restarted by typing.
 law EditOnlyChangesTheDraft(l Lookup, text string) {
-	Step(l, Edited{Text: text}) == machines.Stay[Lookup]{Next: Lookup{..l, Draft: text}}
+	Step(l, Edited{text}) == machines.Stay[Lookup]{Next: Lookup{..l, Draft: text}}
 }
 
 // Panel is what the lookup shows: nothing yet, a fetch of Zip under way,
@@ -53,15 +53,15 @@ law ReadyShowsLatestAsk(moves []int, words []int) {
 		case 0:
 			let text = draftOf(w)
 			draft = text
-			Edited{Text: text}
+			Edited{text}
 		case 1:
 			if !loading {
 				if Empty(draft) {
-					shown = Failed{Why: NoZip}
+					shown = Failed{NoZip}
 				} else {
 					loading = true
 					zip = strings.TrimSpace(draft)
-					shown = Loading{Zip: zip}
+					shown = Loading{zip}
 				}
 			}
 			Submitted
@@ -104,11 +104,11 @@ func draftOf(n int) string {
 func answer(zip string) Signal {
 	let v Signal = match zip {
 	case "90210":
-		Got{Report: beverly}
+		Got{beverly}
 	case "00000":
-		NotFound{Zip: zip}
+		NotFound{zip}
 	case _:
-		Unavailable{Reason: "no station"}
+		Unavailable{"no station"}
 	}
 	v
 }
@@ -117,11 +117,11 @@ func answer(zip string) Signal {
 func panelOf(s Signal) Panel {
 	match s {
 	case Got as g:
-		Ready{Report: g.Report}
+		Ready{g.Report}
 	case NotFound as m:
-		Failed{Why: m}
+		Failed{m}
 	case Unavailable as u:
-		Failed{Why: u}
+		Failed{u}
 	case Edited, Submitted:
 		Blank
 	}
@@ -141,16 +141,16 @@ func Step(l Lookup, s Signal) machines.Decision[Lookup, Never] {
 		machines.Ignore
 	case (_, Submitted):
 		if Empty(l.Draft) {
-			show(l, Failed{Why: NoZip})
+			show(l, Failed{NoZip})
 		} else {
-			show(l, Loading{Zip: strings.TrimSpace(l.Draft)})
+			show(l, Loading{strings.TrimSpace(l.Draft)})
 		}
 	case (Loading, Got as g):
-		show(l, Ready{Report: g.Report})
+		show(l, Ready{g.Report})
 	case (Loading, NotFound as m):
-		show(l, Failed{Why: m})
+		show(l, Failed{m})
 	case (Loading, Unavailable as u):
-		show(l, Failed{Why: u})
+		show(l, Failed{u})
 	case (_, Got), (_, NotFound), (_, Unavailable):
 		machines.Ignore
 	}
@@ -165,7 +165,7 @@ func show(l Lookup, p Panel) machines.Decision[Lookup, Never] { machines.Enter[L
 func fetch(l Lookup) option.Option[machines.Work[Signal, Forecast]] {
 	match l.Panel {
 	case Loading as q:
-		option.Some{machines.Attempt(func() Report fails NotFound | Unavailable needs Forecast { try Forecast.Fetch(q.Zip) }, func(r Report) Signal { Got{Report: r} }, func(failure) {
+		option.Some{machines.Attempt(func() Report fails NotFound | Unavailable needs Forecast { try Forecast.Fetch(q.Zip) }, func(r Report) Signal { Got{r} }, func(failure) {
 			let failed Signal = failure
 			failed
 		})}

@@ -861,13 +861,13 @@ type McpTokenListOutput {
 func ParseAgentRole(raw string) option.Option[subagent.AgentRole] {
 	match raw {
 	case "root":
-		option.Some[subagent.AgentRole]{Value: subagent.RoleRoot}
+		option.Some[subagent.AgentRole]{subagent.RoleRoot}
 	case "implementor":
-		option.Some[subagent.AgentRole]{Value: subagent.RoleImplementor}
+		option.Some[subagent.AgentRole]{subagent.RoleImplementor}
 	case "verifier":
-		option.Some[subagent.AgentRole]{Value: subagent.RoleVerifier}
+		option.Some[subagent.AgentRole]{subagent.RoleVerifier}
 	case "worker":
-		option.Some[subagent.AgentRole]{Value: subagent.RoleWorker}
+		option.Some[subagent.AgentRole]{subagent.RoleWorker}
 	case _:
 		option.None
 	}
@@ -875,7 +875,7 @@ func ParseAgentRole(raw string) option.Option[subagent.AgentRole] {
 
 // AgentRoleNameRoundTrips verifies every AgentRole round-trips via its string name.
 law AgentRoleNameRoundTrips(r subagent.AgentRole) {
-	ParseAgentRole(subagent.RoleName(r)) == option.Some[subagent.AgentRole]{Value: r}
+	ParseAgentRole(subagent.RoleName(r)) == option.Some[subagent.AgentRole]{r}
 }
 
 // FormatLinkOrigin formats a thread.LinkOrigin into a canonical label.
@@ -926,17 +926,17 @@ func FormatTurnOutcome(o turn.TurnOutcome) string {
 func ParseDisposition(raw string) option.Option[handle.Disposition] {
 	match raw {
 	case "succeeded":
-		option.Some[handle.Disposition]{Value: handle.DispSucceeded}
+		option.Some[handle.Disposition]{handle.DispSucceeded}
 	case "failed":
-		option.Some[handle.Disposition]{Value: handle.DispFailed}
+		option.Some[handle.Disposition]{handle.DispFailed}
 	case "lost":
-		option.Some[handle.Disposition]{Value: handle.DispLost}
+		option.Some[handle.Disposition]{handle.DispLost}
 	case "declined":
-		option.Some[handle.Disposition]{Value: handle.DispDeclined}
+		option.Some[handle.Disposition]{handle.DispDeclined}
 	case "cancelled":
-		option.Some[handle.Disposition]{Value: handle.DispCancelled}
+		option.Some[handle.Disposition]{handle.DispCancelled}
 	case "handed":
-		option.Some[handle.Disposition]{Value: handle.DispHanded}
+		option.Some[handle.Disposition]{handle.DispHanded}
 	case _:
 		option.None
 	}

@@ -25,10 +25,10 @@ func EncodingWire(enc PositionEncoding) string {
 // ParseEncoding parses an LSP position encoding wire name if supported.
 func ParseEncoding(name string) option.Option[PositionEncoding] {
 	if name == "utf-8" {
-		return option.Some{Value: EncodingUTF8}
+		return option.Some{EncodingUTF8}
 	}
 	if name == "utf-16" {
-		return option.Some{Value: EncodingUTF16}
+		return option.Some{EncodingUTF16}
 	}
 	option.None
 }
@@ -85,7 +85,7 @@ func objectMember(v json.Value, key string) option.Option[json.Value] {
 	case json.Object as obj:
 		for m in obj.Members {
 			if m.Key == key {
-				return option.Some{Value: m.Value}
+				return option.Some{m.Value}
 			}
 		}
 		option.None
@@ -268,10 +268,10 @@ func PositionToOffset(idx LineIndex, pos Position) int {
 // ValidateRange verifies that r has non-negative coordinates and Start does not follow End.
 func ValidateRange(r Range) fails InvalidRange {
 	if r.Start.Line < 0 || r.Start.Character < 0 || r.End.Line < 0 || r.End.Character < 0 {
-		return InvalidRange{Detail: "negative line or character position"}
+		return InvalidRange{"negative line or character position"}
 	}
 	if ComparePositions(r.Start, r.End) > 0 {
-		return InvalidRange{Detail: "range start follows range end"}
+		return InvalidRange{"range start follows range end"}
 	}
 }
 

@@ -31,7 +31,7 @@ type State[P comparable] {
 				n = n + 1
 			}
 		}
-		Get(row.ID) == (option.Some[Row[P]]{Value: row}) && n == 1
+		Get(row.ID) == (option.Some[Row[P]]{row}) && n == 1
 	},
 	// RemoveThenGet: after a Remove, Get gives None and List does not
 	// hold the id; a second Remove succeeds.
@@ -100,7 +100,7 @@ type Lock {
 		case Held:
 			return false
 		}
-		Holder() == (option.Some[string]{Value: b})
+		Holder() == (option.Some[string]{b})
 	},
 	// BreakNamesTheHolder: a Break that names another than the holder
 	// fails and keeps the lock; one that names the holder frees it.
@@ -117,7 +117,7 @@ type Lock {
 		case Held:
 			refused = true
 		}
-		if !refused || Holder() != (option.Some[string]{Value: a}) {
+		if !refused || Holder() != (option.Some[string]{a}) {
 			return false
 		}
 		Break(a) catch {

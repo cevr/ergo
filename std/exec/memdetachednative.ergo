@@ -36,7 +36,7 @@ type memDetachedTable { state sync.Ref[memDetachedState] }
 // newMemDetachedTable is an empty table recognizing programs, handing
 // out pids from 1000 as ExecNewMemSessions does.
 func newMemDetachedTable(programs []string) memDetachedTable {
-	memDetachedTable{state: sync.NewRef[memDetachedState](memDetachedState{Programs: programs, NextPid: 1000, Procs: Map[int, memDetachedEntry]{}})}
+	memDetachedTable{sync.NewRef[memDetachedState](memDetachedState{Programs: programs, NextPid: 1000, Procs: Map[int, memDetachedEntry]{}})}
 }
 
 // memDetachedSpawn starts a simulated detached process in t, failing
@@ -46,7 +46,7 @@ func newMemDetachedTable(programs []string) memDetachedTable {
 func memDetachedSpawn(t memDetachedTable, c Command, s Streams) Detached fails NotFound | Denied | Failed {
 	let mut st = t.state.Get()
 	if c.Name == "" || !slices.Contains(st.Programs, c.Name) {
-		return NotFound{Name: c.Name}
+		return NotFound{c.Name}
 	}
 	if toCaller(s.Stdout) || toCaller(s.Stderr) {
 		return Failed{Name: c.Name, Reason: "a detached program has no caller to read it (ToCaller)"}
@@ -244,7 +244,7 @@ func goSpawnDetachedCode(m MemorySessions, c Command, s Streams) (string, option
 	case Failed as f:
 		return ("Failed|" + f.Name + "|" + f.Reason, option.None)
 	}
-	(memDetachedCode(d), option.Some[Detached]{Value: d})
+	(memDetachedCode(d), option.Some[Detached]{d})
 }
 
 // memSpawnDetachedCodeOn spawns c in the pure table t and encodes the
@@ -258,7 +258,7 @@ func memSpawnDetachedCodeOn(t memDetachedTable, c Command, s Streams) (string, o
 	case Failed as f:
 		return ("Failed|" + f.Name + "|" + f.Reason, option.None)
 	}
-	(memDetachedCode(d), option.Some[Detached]{Value: d})
+	(memDetachedCode(d), option.Some[Detached]{d})
 }
 
 // MemDetachedOutcomesAgreeWithGo: each drawn step (spawn a known,

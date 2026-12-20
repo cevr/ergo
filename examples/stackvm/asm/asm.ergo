@@ -134,7 +134,7 @@ func Assemble(text string) []vm.Instr fails Bad {
 		case option.Some[strings.Halves] as h:
 			let label = strings.TrimSpace(h.Value.Before)
 			if !isLabel(label) {
-				return Bad{Line: n + 1, Text: raw, Why: BadLabel{Label: label}}
+				return Bad{Line: n + 1, Text: raw, Why: BadLabel{label}}
 			}
 			match where.Get(label) {
 			case option.Some[int] as first:
@@ -209,37 +209,37 @@ func parse(fields []string, n int, raw string) parsed fails Bad {
 	match plain(op) {
 	case option.Some[vm.Instr] as i:
 		if fields.Len() > 1 {
-			return Bad{Line: n, Text: raw, Why: ExtraOperand{Op: op}}
+			return Bad{Line: n, Text: raw, Why: ExtraOperand{op}}
 		}
 		return parsed{instr: i.Value, target: ""}
 	case option.None:
 	}
 	let jump = match op {
 	case "jmp":
-		option.Some[vm.Instr]{vm.Jump{To: 0}}
+		option.Some[vm.Instr]{vm.Jump{0}}
 	case "jif":
-		option.Some[vm.Instr]{vm.JumpIf{To: 0}}
+		option.Some[vm.Instr]{vm.JumpIf{0}}
 	case "jifnot":
-		option.Some[vm.Instr]{vm.JumpIfNot{To: 0}}
+		option.Some[vm.Instr]{vm.JumpIfNot{0}}
 	case "call":
-		option.Some[vm.Instr]{vm.Call{To: 0}}
+		option.Some[vm.Instr]{vm.Call{0}}
 	case _:
 		option.None
 	}
 	if op != "push" && jump == option.None {
-		return Bad{Line: n, Text: raw, Why: UnknownOp{Op: op}}
+		return Bad{Line: n, Text: raw, Why: UnknownOp{op}}
 	}
 	if fields.Len() < 2 {
-		return Bad{Line: n, Text: raw, Why: MissingOperand{Op: op}}
+		return Bad{Line: n, Text: raw, Why: MissingOperand{op}}
 	}
 	if fields.Len() > 2 {
-		return Bad{Line: n, Text: raw, Why: ExtraOperand{Op: op}}
+		return Bad{Line: n, Text: raw, Why: ExtraOperand{op}}
 	}
 	match jump {
 	case option.Some[vm.Instr] as j:
 		parsed{instr: j.Value, target: fields[1]}
 	case option.None:
-		parsed{instr: vm.Push{N: try integer(fields[1], n, raw)}, target: ""}
+		parsed{instr: vm.Push{try integer(fields[1], n, raw)}, target: ""}
 	}
 }
 
@@ -251,7 +251,7 @@ func resolve(labels Map[string, int], l line) int fails Bad {
 		at.Value
 	case option.None:
 		if isLabel(l.target) {
-			return Bad{Line: l.at, Text: l.text, Why: Undefined{Label: l.target}}
+			return Bad{Line: l.at, Text: l.text, Why: Undefined{l.target}}
 		}
 		try integer(l.target, l.at, l.text)
 	}
@@ -261,7 +261,7 @@ func resolve(labels Map[string, int], l line) int fails Bad {
 func integer(text string, n int, raw string) int fails Bad {
 	strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		return Bad{Line: n, Text: raw, Why: NotANumber{Text: text}}
+		return Bad{Line: n, Text: raw, Why: NotANumber{text}}
 	}
 }
 

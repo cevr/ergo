@@ -290,7 +290,7 @@ func AtlasSlot(a mut Atlas, f Face, gid uint16, size float32) AtlasGlyph fails F
 		return slot
 	}
 	if w > AtlasWidth {
-		fail FontMissing{Reason: "glyph wider than 512px atlas"}
+		fail FontMissing{"glyph wider than 512px atlas"}
 	}
 	if a.shelfX+w > AtlasWidth {
 		a.shelfY = a.shelfY + a.shelfH + 1

@@ -97,7 +97,7 @@ func RowResidueFindings(files [](string, string), allowText string, allowPath st
 		}
 		let mut excerpts = []string{}
 		match allow.byPath.Get(path) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			excerpts = v
 		case option.None:
 		}
@@ -153,7 +153,7 @@ func rowResidueParse(allowPath string, allowText string) rowResidueAllow {
 		match strings.Cut(line, "\t") {
 		case option.None:
 			problems = problems.Append("\(allowPath):\(i + 1): want path<TAB>excerpt with a match, or path<TAB>*: \(strconv.Quote(line))")
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			if h.After == "" || h.After != "*" && !rowResidueAnyMatch(h.After) {
 				problems = problems.Append("\(allowPath):\(i + 1): want path<TAB>excerpt with a match, or path<TAB>*: \(strconv.Quote(line))")
 			} else if seen.Get(h.Before+"\t"+h.After) != option.None {
@@ -162,7 +162,7 @@ func rowResidueParse(allowPath string, allowText string) rowResidueAllow {
 				seen[h.Before+"\t"+h.After] = true
 				order = order.Append(rowResidueRow{path: h.Before, excerpt: h.After})
 				match byPath.Get(h.Before) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					byPath[h.Before] = v.Append(h.After)
 				case option.None:
 					byPath[h.Before] = []string{h.After}

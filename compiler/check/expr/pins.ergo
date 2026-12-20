@@ -54,7 +54,7 @@ func pinsCheck(s mut store.Store, k Pkg, t mut Typer, f Fn) {
 			let prevWhat = t.what
 			t.what = "argument"
 			if fits {
-				expr(s, k, t, v, Exactly{T: infer.Unmarked(*s, ops[j])})
+				expr(s, k, t, v, Exactly{infer.Unmarked(*s, ops[j])})
 			} else {
 				expr(s, k, t, v, Unsure)
 			}

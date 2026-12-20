@@ -48,7 +48,7 @@ func OpenDoc(name string) string fails Unreadable | NotText needs Store {
 	}
 	let bad = FirstInvalid(text)
 	if bad >= 0 {
-		return NotText{Offset: bad}
+		return NotText{bad}
 	}
 	text
 }

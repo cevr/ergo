@@ -17,9 +17,9 @@ func ExecutionPathName(p ExecutionPath) string {
 func ParseExecutionPath(text string) option.Option[ExecutionPath] {
 	match text {
 	case "meta":
-		option.Some[ExecutionPath]{Value: MetaPath}
+		option.Some[ExecutionPath]{MetaPath}
 	case "direct":
-		option.Some[ExecutionPath]{Value: DirectPath}
+		option.Some[ExecutionPath]{DirectPath}
 	case _:
 		option.None
 	}
@@ -27,7 +27,7 @@ func ParseExecutionPath(text string) option.Option[ExecutionPath] {
 
 // ExecutionPathNameRoundTrips verifies that every ExecutionPath survives formatting and parsing.
 law ExecutionPathNameRoundTrips(p ExecutionPath) {
-	ParseExecutionPath(ExecutionPathName(p)) == option.Some[ExecutionPath]{Value: p}
+	ParseExecutionPath(ExecutionPathName(p)) == option.Some[ExecutionPath]{p}
 }
 
 // DriverKind identifies the concrete Meta harness or Direct provider driver.
@@ -63,25 +63,25 @@ func DriverName(d DriverKind) string {
 func ParseDriverKind(text string) option.Option[DriverKind] {
 	match text {
 	case "claude-meta":
-		option.Some[DriverKind]{Value: ClaudeMeta}
+		option.Some[DriverKind]{ClaudeMeta}
 	case "codex-meta":
-		option.Some[DriverKind]{Value: CodexMeta}
+		option.Some[DriverKind]{CodexMeta}
 	case "antigravity-meta":
-		option.Some[DriverKind]{Value: AntigravityMeta}
+		option.Some[DriverKind]{AntigravityMeta}
 	case "generic-acp-meta":
-		option.Some[DriverKind]{Value: GenericAcpMeta}
+		option.Some[DriverKind]{GenericAcpMeta}
 	case "pane-fallback-meta":
-		option.Some[DriverKind]{Value: PaneFallbackMeta}
+		option.Some[DriverKind]{PaneFallbackMeta}
 	case "codex-direct":
-		option.Some[DriverKind]{Value: CodexDirect}
+		option.Some[DriverKind]{CodexDirect}
 	case "opencode-console-direct":
-		option.Some[DriverKind]{Value: OpenCodeConsoleDirect}
+		option.Some[DriverKind]{OpenCodeConsoleDirect}
 	case "opencode-go-direct":
-		option.Some[DriverKind]{Value: OpenCodeGoDirect}
+		option.Some[DriverKind]{OpenCodeGoDirect}
 	case "anthropic-direct":
-		option.Some[DriverKind]{Value: AnthropicDirect}
+		option.Some[DriverKind]{AnthropicDirect}
 	case "antigravity-direct":
-		option.Some[DriverKind]{Value: AntigravityDirect}
+		option.Some[DriverKind]{AntigravityDirect}
 	case _:
 		option.None
 	}
@@ -89,7 +89,7 @@ func ParseDriverKind(text string) option.Option[DriverKind] {
 
 // DriverNameRoundTrips verifies that every DriverKind survives formatting and parsing.
 law DriverNameRoundTrips(d DriverKind) {
-	ParseDriverKind(DriverName(d)) == option.Some[DriverKind]{Value: d}
+	ParseDriverKind(DriverName(d)) == option.Some[DriverKind]{d}
 }
 
 // PathOfDriver returns whether a driver runs via Meta or Direct.
@@ -156,13 +156,13 @@ func PermissionModeName(m PermissionMode) string {
 func ParsePermissionMode(text string) option.Option[PermissionMode] {
 	match text {
 	case "ask":
-		option.Some[PermissionMode]{Value: ModeAsk}
+		option.Some[PermissionMode]{ModeAsk}
 	case "auto_edit":
-		option.Some[PermissionMode]{Value: ModeAutoEdit}
+		option.Some[PermissionMode]{ModeAutoEdit}
 	case "yolo":
-		option.Some[PermissionMode]{Value: ModeYolo}
+		option.Some[PermissionMode]{ModeYolo}
 	case "supervised":
-		option.Some[PermissionMode]{Value: ModeSupervised}
+		option.Some[PermissionMode]{ModeSupervised}
 	case _:
 		option.None
 	}
@@ -170,7 +170,7 @@ func ParsePermissionMode(text string) option.Option[PermissionMode] {
 
 // PermissionModeNameRoundTrips verifies that every PermissionMode survives formatting and parsing.
 law PermissionModeNameRoundTrips(m PermissionMode) {
-	ParsePermissionMode(PermissionModeName(m)) == option.Some[PermissionMode]{Value: m}
+	ParsePermissionMode(PermissionModeName(m)) == option.Some[PermissionMode]{m}
 }
 
 // Capabilities declares the static operations supported by an adapter without emulation.
@@ -360,7 +360,7 @@ func ResolvePermissionMode(caps Capabilities, requested PermissionMode) Permissi
 // CanStartDriver checks whether driver may start under caps.
 func CanStartDriver(driver DriverKind, caps Capabilities) bool fails AdapterRefusal {
 	if !caps.OfficiallySupported {
-		return DirectDriverDisabled{Driver: driver}
+		return DirectDriverDisabled{driver}
 	}
 	true
 }

@@ -24,9 +24,9 @@ func toolOf(w World, lock Lock, cloners []work.Cloner) work.Tool {
 	work.NewTool(theBase, work.Home(theBase, ""), "/data", p, "/")
 }
 
-func on(name string) work.NewOptions { work.NewOptions{Copy: false, From: option.None, Branch: option.None, On: option.Some[string]{Value: name}, Token: option.None} }
+func on(name string) work.NewOptions { work.NewOptions{Copy: false, From: option.None, Branch: option.None, On: option.Some[string]{name}, Token: option.None} }
 
-func some(text string) option.Option[string] { option.Some[string]{Value: text} }
+func some(text string) option.Option[string] { option.Some[string]{text} }
 
 // Watching is a Cloner that records whether the registry's lock was held
 // at any clone (the copy runs with no lock but its reservation's), and
@@ -147,7 +147,7 @@ law GcPreviewDoesNotDiscard() {
 	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 		return false
 	}
-	out.Preview == json.Present[[]work.PurgeCandidate]{Value: []work.PurgeCandidate{work.PurgeCandidate{Name: "a", Path: path}}} && out.Purged.Len() == 0 && before == after && watch.calls.Get() == calls+1 && !w.trees.Has(path) && real.Purged == []string{"a"} && w.lock.Holds() == 0
+	out.Preview == json.Present[[]work.PurgeCandidate]{[]work.PurgeCandidate{work.PurgeCandidate{Name: "a", Path: path}}} && out.Purged.Len() == 0 && before == after && watch.calls.Get() == calls+1 && !w.trees.Has(path) && real.Purged == []string{"a"} && w.lock.Holds() == 0
 }
 
 // GcKeepsCreatingFolders: a reservation "a" as every way of making it
@@ -527,14 +527,14 @@ func scheduleHolds(mine []Call, seed int, dies bool) bool {
 func nextSettles(w World, k int) bool {
 	let t = toolOf(w, Sharing(w.lock, 98), []work.Cloner{w.trees})
 	if k == 0 {
-		let _ = t.Gc(work.GcOptions{Older: option.Some[string]{Value: "1h"}, Idle: option.None, Id: option.None, Archive: false, Dry: false}) catch {
+		let _ = t.Gc(work.GcOptions{Older: option.Some[string]{"1h"}, Idle: option.None, Id: option.None, Archive: false, Dry: false}) catch {
 		case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 			return false
 		}
 	} else if k == 1 {
 		let _ = t.New("w", fresh(false)) catch {
 		case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
-			work.Created{Name: "", Id: "", Path: "", Branch: "", Deps: work.NoDeps, Hooks: work.HooksRan{Count: 0}}
+			work.Created{Name: "", Id: "", Path: "", Branch: "", Deps: work.NoDeps, Hooks: work.HooksRan{0}}
 		}
 	} else if k == 2 {
 		let _ = t.Rm("x", work.RmOptions{Abandon: true, Expect: option.None, Tree: false}) catch {
@@ -964,7 +964,7 @@ law SettleNeverTakesALiveMaker(next int) {
 	let other = toolOf(w, Sharing(w.lock, 3), []work.Cloner{w.trees})
 	let k = small(next, 4)
 	if k == 0 {
-		let _ = other.Gc(work.GcOptions{Older: option.Some[string]{Value: "0s"}, Idle: option.None, Id: option.None, Archive: false, Dry: false}) catch {
+		let _ = other.Gc(work.GcOptions{Older: option.Some[string]{"0s"}, Idle: option.None, Id: option.None, Archive: false, Dry: false}) catch {
 		case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
 			return false
 		}

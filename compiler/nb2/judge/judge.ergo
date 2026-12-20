@@ -466,12 +466,12 @@ func Judge(v Outcomes, rows []Row, bound []string, oracle string) Verdict {
 		}
 	}
 	if recDisagree > 0 {
-		return Failed{Report: out}
+		return Failed{out}
 	}
 	if failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0 && staleC == 0 {
-		return Passed{Report: out}
+		return Passed{out}
 	}
-	Failed{Report: out}
+	Failed{out}
 }
 
 // judgeByText parses the four input texts as the Go program's run does
@@ -480,19 +480,19 @@ func Judge(v Outcomes, rows []Row, bound []string, oracle string) Verdict {
 func judgeByText(outcomesData string, wrongData string, knownData string, boundData string, laws bool) Verdict {
 	let v = ParseOutcomes(outcomesData, laws) catch {
 	case BadInput:
-		return Failed{Report: ""}
+		return Failed{""}
 	}
 	let (wrongRows, seen1) = ParseRows("oracle-wrong.txt", wrongData, true, Map[string, bool]{}) catch {
 	case BadRow:
-		return Failed{Report: ""}
+		return Failed{""}
 	}
 	let (knownRows, _) = ParseRows("known-found.txt", knownData, false, seen1) catch {
 	case BadRow:
-		return Failed{Report: ""}
+		return Failed{""}
 	}
 	let boundList = ParseBound("interp-bound.txt", boundData) catch {
 	case BadRow:
-		return Failed{Report: ""}
+		return Failed{""}
 	}
 	let mut allRows = wrongRows
 	for r in knownRows {

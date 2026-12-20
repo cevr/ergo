@@ -194,7 +194,7 @@ func nativeChildEnv(env Map[string, string], target string, limitBytes int) []st
 	let mut merged = Map[string, string]{}
 	for k, v in env {
 		if k == "" || strings.Contains(k, "=") || strings.Contains(k, "\x00") || strings.Contains(v, "\x00") {
-			fail StartFailed{Reason: "invalid environment entry"}
+			fail StartFailed{"invalid environment entry"}
 		}
 		if k != "__ERGO_PROCESS_WRAP" && k != "__ERGO_PROCESS_TARGET" && k != "__ERGO_PROCESS_BYTES" {
 			merged[k] = v
@@ -228,12 +228,12 @@ func nativeChildEnv(env Map[string, string], target string, limitBytes int) []st
 // and stderr tasks start.
 func nativeStartProcVia(name string, args []string, env Map[string, string], dir string, limitBytes int, grace duration, ops nativeStartOps) nativeChildProcBody fails StartFailed {
 	if name == "" {
-		fail StartFailed{Reason: "empty binary"}
+		fail StartFailed{"empty binary"}
 	}
 	if dir != "" {
 		let reason = ops.dirReason(dir)
 		if reason != "" {
-			fail StartFailed{Reason: "dir " + dir + ": " + reason}
+			fail StartFailed{"dir " + dir + ": " + reason}
 		}
 	}
 	let path = match env.Get("PATH") {
@@ -504,7 +504,7 @@ law ChildProcBodyFramesLinesCapsStderrAndExpiresCleanly(chunks []string, errSize
 		let refused = !p.writeLine("y")
 		let st = p.wait()
 		p.close()
-		empty == "empty binary" && !first.Open && open == option.Some[int]{Value: 0} && waited == option.Some[int]{Value: 1000} && nativeSame(lines, want) && wrote && refused && written.Get() == "x\n" && st.Pid == 7 && st.Stderr == wantErr
+		empty == "empty binary" && !first.Open && open == option.Some[int]{0} && waited == option.Some[int]{1000} && nativeSame(lines, want) && wrote && refused && written.Get() == "x\n" && st.Pid == 7 && st.Stderr == wantErr
 	}
 }
 
@@ -582,7 +582,7 @@ func nativePopWrite(cmds queue.Queue[nativeWriteCmd]) option.Option[nativeWriteC
 	case queue.Closed:
 		return option.None
 	}
-	option.Some[nativeWriteCmd]{Value: v}
+	option.Some[nativeWriteCmd]{v}
 }
 
 // nativePopRun is cmds.Pop as an Option, None when the queue closed.
@@ -591,7 +591,7 @@ func nativePopRun(cmds queue.Queue[nativeRunCmd]) option.Option[nativeRunCmd] {
 	case queue.Closed:
 		return option.None
 	}
-	option.Some[nativeRunCmd]{Value: v}
+	option.Some[nativeRunCmd]{v}
 }
 
 // nativePipeWrite is one detached pipe's writer: it owns the stdin pipe
@@ -605,14 +605,14 @@ func nativePipeWrite(p own exec.Pipe, cmds queue.Queue[nativeWriteCmd]) task.Tas
 				let cmd = c.Value
 				if cmd.Close {
 					p.Close()
-					cmd.Reply.Offer(nativeWriteReply{Ok: true}) catch {
+					cmd.Reply.Offer(nativeWriteReply{true}) catch {
 					case queue.Full:
 					case queue.Closed:
 					}
 					break
 				}
 				let ok = nativePipeWriteOne(p, cmd.Data)
-				cmd.Reply.Offer(nativeWriteReply{Ok: ok}) catch {
+				cmd.Reply.Offer(nativeWriteReply{ok}) catch {
 				case queue.Full:
 				case queue.Closed:
 				}
@@ -806,7 +806,7 @@ func nativeConfinedHost(r own exec.Running) nativeChildHost {
 func nativeDetachedHost(r own exec.Running, x nativeExec, grace duration) nativeChildHost fails StartFailed {
 	let dr = r.Detach() catch {
 	case exec.Failed as f:
-		fail StartFailed{Reason: f.Reason}
+		fail StartFailed{f.Reason}
 	}
 	let info = dr.Info()
 	let preOut = dr.BufferedStdout()
@@ -816,22 +816,22 @@ func nativeDetachedHost(r own exec.Running, x nativeExec, grace duration) native
 	let errOpt = dr.TakeStderr()
 	dr.Close()
 	let inP = match inOpt {
-	case option.Some{Value: p}:
+	case option.Some{p}:
 		p
 	case option.None:
-		fail StartFailed{Reason: "no stdin pipe"}
+		fail StartFailed{"no stdin pipe"}
 	}
 	let outP = match outOpt {
-	case option.Some{Value: p}:
+	case option.Some{p}:
 		p
 	case option.None:
-		fail StartFailed{Reason: "no stdout pipe"}
+		fail StartFailed{"no stdout pipe"}
 	}
 	let errP = match errOpt {
-	case option.Some{Value: p}:
+	case option.Some{p}:
 		p
 	case option.None:
-		fail StartFailed{Reason: "no stderr pipe"}
+		fail StartFailed{"no stderr pipe"}
 	}
 	let outQ = queue.New[string](64)
 	let errQ = queue.New[string](64)
@@ -870,7 +870,7 @@ func nativeDetachedHost(r own exec.Running, x nativeExec, grace duration) native
 			}
 			let _ = reply.Pop() catch {
 			case queue.Closed:
-				nativeWriteReply{Ok: false}
+				nativeWriteReply{false}
 			}
 		},
 		readOut: func() string {
@@ -910,11 +910,11 @@ func nativeSpawnReal(name string, cmdArgs []string, entries []string, dir string
 	let cmd = exec.Command{Name: name, Args: cmdArgs, Env: env, Dir: dir, Stdin: "", Grace: grace}
 	let r = x.start(cmd, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToCaller}) catch {
 	case exec.NotFound as nf:
-		fail StartFailed{Reason: nf.Name + ": executable not found"}
+		fail StartFailed{nf.Name + ": executable not found"}
 	case exec.Denied as dn:
-		fail StartFailed{Reason: dn.Name + ": permission denied"}
+		fail StartFailed{dn.Name + ": permission denied"}
 	case exec.Failed as fl:
-		fail StartFailed{Reason: fl.Reason}
+		fail StartFailed{fl.Reason}
 	}
 	if x.detached {
 		try nativeDetachedHost(r, x, grace)
@@ -934,7 +934,7 @@ func nativeStartReal(name string, args []string, env Map[string, string], dir st
 		wrapper:   func() string fails StartFailed {
 			x.exe() catch {
 			case os.NoDir as e:
-				fail StartFailed{Reason: e.Message}
+				fail StartFailed{e.Message}
 			}
 		},
 		spawn: func(n string, cmdArgs []string, entries []string, d string, g duration) nativeChildHost fails StartFailed {

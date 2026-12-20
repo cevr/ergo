@@ -168,7 +168,7 @@ func CanonicalKeyOf[T wire](v T) CanonicalKey fails Keyless needs wired[T] {
 	codec.Encode(v, w)
 	let (ck, ok) = w.sealCanon()
 	if !ok {
-		return Keyless{Reason: "wire representation is empty or unbalanced"}
+		return Keyless{"wire representation is empty or unbalanced"}
 	}
 	ck
 }
@@ -290,15 +290,15 @@ func ConcreteOf[S, E, O](starts []S, signals []E, step own func(s S, e E) machin
 			case machines.Stay[S] as d:
 				Continue[S, MachineObs[O]]{Next: d.Next, Obs: MachineObs[O]{Kind: DisStay, Output: option.None}}
 			case machines.Emit[S, O] as d:
-				Continue[S, MachineObs[O]]{Next: d.Next, Obs: MachineObs[O]{Kind: DisEmit, Output: option.Some[O]{Value: d.Output}}}
+				Continue[S, MachineObs[O]]{Next: d.Next, Obs: MachineObs[O]{Kind: DisEmit, Output: option.Some[O]{d.Output}}}
 			case machines.Tell[S, O] as d:
-				Continue[S, MachineObs[O]]{Next: d.Next, Obs: MachineObs[O]{Kind: DisTell, Output: option.Some[O]{Value: d.Output}}}
+				Continue[S, MachineObs[O]]{Next: d.Next, Obs: MachineObs[O]{Kind: DisTell, Output: option.Some[O]{d.Output}}}
 			case machines.Ignore:
 				Continue[S, MachineObs[O]]{Next: s, Obs: MachineObs[O]{Kind: DisIgnore, Output: option.None}}
 			case machines.Reject:
 				Continue[S, MachineObs[O]]{Next: s, Obs: MachineObs[O]{Kind: DisReject, Output: option.None}}
 			case machines.Done[O] as d:
-				Terminal[MachineObs[O]]{Obs: MachineObs[O]{Kind: DisDone, Output: option.Some[O]{Value: d.Output}}}
+				Terminal[MachineObs[O]]{MachineObs[O]{Kind: DisDone, Output: option.Some[O]{d.Output}}}
 			}
 		},
 	}
@@ -398,14 +398,14 @@ func BuildConcrete[S wire, E wire, O](g ConcreteGraph[S, E, O], bounds ConcreteB
 	let mut sig = []int32{}
 
 	if bounds.MaxStates < 0 || bounds.MaxEdges < 0 || bounds.MaxWork < 0 || bounds.MaxBytes < 0 {
-		return stopConcrete(InvalidBounds{Reason: "bounds must be non-negative"}, st, roots, sigIndex, outStart, edges, parent, sig)
+		return stopConcrete(InvalidBounds{"bounds must be non-negative"}, st, roots, sigIndex, outStart, edges, parent, sig)
 	}
 
 	let mut eventTable = NewKeyTable()
 	for e in 0..g.Signals.Len() {
 		let ck = CanonicalKeyOf(g.Signals[e]) catch {
 		case Keyless as k:
-			return stopConcrete(Unkeyable{Reason: k.Reason}, st, roots, sigIndex, outStart, edges, parent, sig)
+			return stopConcrete(Unkeyable{k.Reason}, st, roots, sigIndex, outStart, edges, parent, sig)
 		}
 		st.Work = satAdd(st.Work, satAdd(1, ck.Words))
 		if st.Work > bounds.MaxWork {
@@ -435,7 +435,7 @@ func BuildConcrete[S wire, E wire, O](g ConcreteGraph[S, E, O], bounds ConcreteB
 		let s = g.Starts[i]
 		let ck = CanonicalKeyOf(s) catch {
 		case Keyless as k:
-			return stopConcrete(Unkeyable{Reason: k.Reason}, st, roots, sigIndex, outStart, edges, parent, sig)
+			return stopConcrete(Unkeyable{k.Reason}, st, roots, sigIndex, outStart, edges, parent, sig)
 		}
 		st.Work = satAdd(st.Work, satAdd(1, ck.Words))
 		if st.Work > bounds.MaxWork {
@@ -500,7 +500,7 @@ func BuildConcrete[S wire, E wire, O](g ConcreteGraph[S, E, O], bounds ConcreteB
 					let t = cont.Next
 					let ck = CanonicalKeyOf(t) catch {
 					case Keyless as k:
-						return stopConcrete(Unkeyable{Reason: k.Reason}, st, roots, sigIndex, outStart, edges, parent, sig)
+						return stopConcrete(Unkeyable{k.Reason}, st, roots, sigIndex, outStart, edges, parent, sig)
 					}
 					st.Work = satAdd(st.Work, ck.Words)
 					if st.Work > bounds.MaxWork {
@@ -523,7 +523,7 @@ func BuildConcrete[S wire, E wire, O](g ConcreteGraph[S, E, O], bounds ConcreteB
 					if edges.Len() >= bounds.MaxEdges {
 						return stopConcrete(OverEdges, st, roots, sigIndex, outStart, edges, parent, sig)
 					}
-					edges = edges.Append(ConcreteEdge[O]{Source: srcID, Signal: eIdx, EventID: evID, Target: ToState{State: dstID}, Obs: cont.Obs})
+					edges = edges.Append(ConcreteEdge[O]{Source: srcID, Signal: eIdx, EventID: evID, Target: ToState{dstID}, Obs: cont.Obs})
 					st.Edges = st.Edges + 1
 					if fresh {
 						parent = parent.Append(int32(srcID))

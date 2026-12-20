@@ -62,7 +62,7 @@ func LaneOf(s Router, topic string) option.Option[Lane] {
 	case Idle as i:
 		for l in i.Lanes {
 			if l.Route.Topic == topic {
-				return option.Some[Lane]{Value: l}
+				return option.Some[Lane]{l}
 			}
 		}
 		option.None

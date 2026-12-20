@@ -19,7 +19,7 @@ func CodeFor(serial string) string {
 
 func Send(_ Devices, serial string) fails pair.DeviceUnreachable {
 	if strings.HasPrefix(serial, "000") {
-		return pair.DeviceUnreachable{Serial: serial}
+		return pair.DeviceUnreachable{serial}
 	}
 }
 

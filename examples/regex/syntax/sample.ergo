@@ -37,17 +37,17 @@ func tree(g mut rand.SplitMix64, depth int) Node {
 	case 8:
 		Group{Name: name(g), Of: tree(g, depth-1)}
 	case 0:
-		Cat{Parts: parts(g, depth-1)}
+		Cat{parts(g, depth-1)}
 	case 1:
-		Cat{Parts: parts(g, depth-1)}
+		Cat{parts(g, depth-1)}
 	case 2:
 		Alt{Left: tree(g, depth-1), Right: tree(g, depth-1)}
 	case 3:
-		Star{Of: tree(g, depth-1)}
+		Star{tree(g, depth-1)}
 	case 4:
-		Plus{Of: tree(g, depth-1)}
+		Plus{tree(g, depth-1)}
 	case 5:
-		Quest{Of: tree(g, depth-1)}
+		Quest{tree(g, depth-1)}
 	case 6:
 		Empty
 	case _:
@@ -82,11 +82,11 @@ func parts(g mut rand.SplitMix64, depth int) []Node {
 func leaf(g mut rand.SplitMix64) Node {
 	match g.IntN(7) {
 	case 0:
-		Lit{C: alphabet[0]}
+		Lit{alphabet[0]}
 	case 1:
-		Lit{C: alphabet[1]}
+		Lit{alphabet[1]}
 	case 2:
-		Lit{C: alphabet[2]}
+		Lit{alphabet[2]}
 	case 3:
 		Any
 	case 4:

@@ -18,12 +18,12 @@ func ParseScope(text string) Scope fails BadScope {
 		return ScopeRun
 	}
 	if strings.HasPrefix(text, "unit:") && text.Len() > 5 {
-		return ScopeUnit{Unit: strings.TrimPrefix(text, "unit:")}
+		return ScopeUnit{strings.TrimPrefix(text, "unit:")}
 	}
 	if strings.HasPrefix(text, "session:") && text.Len() > 8 {
-		return ScopeSession{Session: strings.TrimPrefix(text, "session:")}
+		return ScopeSession{strings.TrimPrefix(text, "session:")}
 	}
-	BadScope{Text: text}
+	BadScope{text}
 }
 
 // ScopeName is s written as ParseScope reads it.
@@ -133,22 +133,22 @@ func pastWindow(t memory.TurnMeterRecord) bool {
 
 func perHour(n int, t Tally, spanMs int64, what string) Rate {
 	if t.Unreported > 0 {
-		return Unmeasured{Why: "\(t.Unreported) turns did not report \(what)"}
+		return Unmeasured{"\(t.Unreported) turns did not report \(what)"}
 	}
 	if spanMs <= int64(0) {
-		return Unmeasured{Why: "the turns span no time"}
+		return Unmeasured{"the turns span no time"}
 	}
-	Measured{Value: int(int64(n) * int64(3600000) / spanMs)}
+	Measured{int(int64(n) * int64(3600000) / spanMs)}
 }
 
 func reuse(cached Tally, uncached Tally) Rate {
 	if cached.Unreported > 0 || uncached.Unreported > 0 {
-		return Unmeasured{Why: "\(cached.Unreported + uncached.Unreported) turn inputs were not reported"}
+		return Unmeasured{"\(cached.Unreported + uncached.Unreported) turn inputs were not reported"}
 	}
 	if uncached.Sum == 0 {
-		return Unmeasured{Why: "no uncached input"}
+		return Unmeasured{"no uncached input"}
 	}
-	Measured{Value: cached.Sum * 100 / uncached.Sum}
+	Measured{cached.Sum * 100 / uncached.Sum}
 }
 
 func repeatShare(kinds []KindBytes) Rate {
@@ -159,9 +159,9 @@ func repeatShare(kinds []KindBytes) Rate {
 		repeat = repeat + k.RepeatBytes
 	}
 	if bytes == 0 {
-		return Unmeasured{Why: "no tool result bytes"}
+		return Unmeasured{"no tool result bytes"}
 	}
-	Measured{Value: repeat * 1000 / bytes}
+	Measured{repeat * 1000 / bytes}
 }
 
 func addKind(kinds []KindBytes, r memory.ToolMeterRecord) []KindBytes {
@@ -426,7 +426,7 @@ law ReportIsTheSumOfItsParts(seed int) {
 		parts = Usage{..parts, Turns: parts.Turns + u.Turns, Cached: sumTally(parts.Cached, u.Cached), Uncached: sumTally(parts.Uncached, u.Uncached), Output: sumTally(parts.Output, u.Output), Resident: sumTally(parts.Resident, u.Resident), ReRead: sumTally(parts.ReRead, u.ReRead), CacheBreaks: parts.CacheBreaks + u.CacheBreaks, CacheUnknown: parts.CacheUnknown + u.CacheUnknown, BreaksPastWindow: parts.BreaksPastWindow + u.BreaksPastWindow, CompactedChars: parts.CompactedChars + u.CompactedChars}
 		let (b, _, _) = kindSums(u.ToolBytes)
 		partBytes = partBytes + b
-		let alone = ReportOf(ScopeSession{Session: u.Session}, entries)
+		let alone = ReportOf(ScopeSession{u.Session}, entries)
 		own = own && alone.Sessions.Len() == 1 && alone.Sessions[0] == u && alone.Total == Usage{..u, Session: ""}
 	}
 	let mut unitReRead = emptyTally()
@@ -451,7 +451,7 @@ law ResidentIsCachedPlusUncached(seed int) {
 		let cached = x * (i + 3) % 900
 		let written = 1 + x*(i+5)%400
 		let plain = x * (i + 7) % 500
-		let usage = ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{N: cached}, CacheWrite: memory.MeterReported{N: written}, Uncached: memory.MeterReported{N: plain}, Output: memory.MeterReported{N: i}, Reasoning: memory.MeterReported{N: 0}, DurationMs: memory.MeterReported{N: 0}, PrevGapMs: memory.MeterReported{N: 0}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}, CacheWritePermille: memory.MeterReported{N: 1250}, SlotID: ""}
+		let usage = ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{cached}, CacheWrite: memory.MeterReported{written}, Uncached: memory.MeterReported{plain}, Output: memory.MeterReported{i}, Reasoning: memory.MeterReported{0}, DurationMs: memory.MeterReported{0}, PrevGapMs: memory.MeterReported{0}, CacheWindowMs: memory.MeterReported{300000}, CacheReadPermille: memory.MeterReported{100}, CacheWritePermille: memory.MeterReported{1250}, SlotID: ""}
 		let _ = RecordTurn(s, "resident-\(i)", TurnSample{Unit: "u", Session: "s", AtMs: int64(1000 + i*1000), Model: "m", Usage: usage}) catch {
 		case memory.StoreFailed | memory.InvalidInput:
 			return false
@@ -474,7 +474,7 @@ law ResidentIsCachedPlusUncached(seed int) {
 }
 
 func anthropicUsage(cached memory.MeterReading, uncached memory.MeterReading) ProviderUsage {
-	ProviderUsage{Provider: "anthropic", Cached: cached, CacheWrite: memory.MeterReported{N: 0}, Uncached: uncached, Output: memory.MeterReported{N: 1}, Reasoning: memory.MeterReported{N: 0}, DurationMs: memory.MeterReported{N: 0}, PrevGapMs: memory.MeterReported{N: 0}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}, CacheWritePermille: memory.MeterReported{N: 1250}, SlotID: ""}
+	ProviderUsage{Provider: "anthropic", Cached: cached, CacheWrite: memory.MeterReported{0}, Uncached: uncached, Output: memory.MeterReported{1}, Reasoning: memory.MeterReported{0}, DurationMs: memory.MeterReported{0}, PrevGapMs: memory.MeterReported{0}, CacheWindowMs: memory.MeterReported{300000}, CacheReadPermille: memory.MeterReported{100}, CacheWritePermille: memory.MeterReported{1250}, SlotID: ""}
 }
 
 // AnUnreportedCountIsNeverZero: a turn whose uncached input its provider did not report leaves the uncached sum as it was, is counted unreported, and leaves the hourly rate and its resident context unmeasured; a turn that reported zero is counted as a reported zero.
@@ -488,9 +488,9 @@ law AnUnreportedCountIsNeverZero(seed int) {
 	case memory.StoreFailed:
 		return false
 	}
-	let usage = anthropicUsage(memory.MeterReported{N: 5}, memory.MeterUnreported{Why: "input_tokens not in the reply"})
+	let usage = anthropicUsage(memory.MeterReported{5}, memory.MeterUnreported{"input_tokens not in the reply"})
 	let t = TurnSample{Unit: "u1", Session: "s0", AtMs: int64(999999999), Model: "m", Usage: usage}
-	let z = TurnSample{..t, Usage: ProviderUsage{..usage, Uncached: memory.MeterReported{N: 0}}}
+	let z = TurnSample{..t, Usage: ProviderUsage{..usage, Uncached: memory.MeterReported{0}}}
 	let _ = RecordTurn(silent, "late", t) catch {
 	case memory.StoreFailed, memory.InvalidInput:
 		return false
@@ -527,14 +527,14 @@ func distinctText(seed int, n int, tag string) string {
 }
 
 func toolOf(session string, id string, text string) ToolSample {
-	ToolSample{Unit: "u", Session: session, CallID: id, Tool: "read", Kind: "read", Bytes: text.Len(), FullBytes: text.Len(), Lines: LinesOf(text), AtMs: int64(1000), Asked: memory.MeterNoSpan{Why: "not a read"}, Decl: memory.MeterNoSpan{Why: "not a read"}, OutsideDecl: memory.MeterUnreported{Why: "not a read"}}
+	ToolSample{Unit: "u", Session: session, CallID: id, Tool: "read", Kind: "read", Bytes: text.Len(), FullBytes: text.Len(), Lines: LinesOf(text), AtMs: int64(1000), Asked: memory.MeterNoSpan{"not a read"}, Decl: memory.MeterNoSpan{"not a read"}, OutsideDecl: memory.MeterUnreported{"not a read"}}
 }
 
 // RepeatShareCountsLinesAlreadyDelivered: a session whose results never repeat a line has a repeat share of zero; a session sent the same result twice has a repeat share of exactly one half (500 per 1000).
 law RepeatShareCountsLinesAlreadyDelivered(seed int) {
 	let x = ((seed % 1000) + 1000) % 1000
 	let s = memory.NewMemStore()
-	let _ = RecordTurn(s, "t-fresh", TurnSample{Unit: "u", Session: "fresh", AtMs: int64(1000), Model: "m", Usage: anthropicUsage(memory.MeterReported{N: 1}, memory.MeterReported{N: 1})}) catch {
+	let _ = RecordTurn(s, "t-fresh", TurnSample{Unit: "u", Session: "fresh", AtMs: int64(1000), Model: "m", Usage: anthropicUsage(memory.MeterReported{1}, memory.MeterReported{1})}) catch {
 	case memory.StoreFailed, memory.InvalidInput:
 		return false
 	}
@@ -555,15 +555,15 @@ law RepeatShareCountsLinesAlreadyDelivered(seed int) {
 	case memory.StoreFailed, memory.InvalidInput:
 		return false
 	}
-	let fresh = ReportFor(s, ScopeSession{Session: "fresh"}) catch {
+	let fresh = ReportFor(s, ScopeSession{"fresh"}) catch {
 	case memory.StoreFailed:
 		return false
 	}
-	let again = ReportFor(s, ScopeSession{Session: "twice"}) catch {
+	let again = ReportFor(s, ScopeSession{"twice"}) catch {
 	case memory.StoreFailed:
 		return false
 	}
-	fresh.Total.RepeatPer1000 == Measured{Value: 0} && again.Total.RepeatPer1000 == Measured{Value: 500}
+	fresh.Total.RepeatPer1000 == Measured{0} && again.Total.RepeatPer1000 == Measured{500}
 }
 
 // countingStore is a memory store that counts the ledger events and the meter lines each read hands out, so a law can count a report's work.
@@ -627,7 +627,7 @@ func GetMeterLines(c countingStore, filter memory.MeterFilter) []memory.MeterEnt
 
 func ledgerOf(others int) countingStore {
 	let c = countingStore{inner: memory.NewMemStore(), events: sync.NewRef(0), lines: sync.NewRef(0)}
-	let usage = anthropicUsage(memory.MeterReported{N: 10}, memory.MeterReported{N: 2})
+	let usage = anthropicUsage(memory.MeterReported{10}, memory.MeterReported{2})
 	let mut i = 0
 	for i < others {
 		let _ = RecordTurn(c, "other-\(i)", TurnSample{Unit: "u", Session: "o\(i % 3)", AtMs: int64(1000 + i), Model: "m", Usage: usage}) catch {
@@ -650,7 +650,7 @@ func ledgerOf(others int) countingStore {
 func workOf(c countingStore) (int, int, int) {
 	c.events.Set(0)
 	c.lines.Set(0)
-	let r = ReportFor(c, ScopeSession{Session: "mine"}) catch {
+	let r = ReportFor(c, ScopeSession{"mine"}) catch {
 	case memory.StoreFailed:
 		return (-1, -1, -1)
 	}

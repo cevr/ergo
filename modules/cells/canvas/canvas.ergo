@@ -119,13 +119,13 @@ func Blit(g mut grid.Grid, col int, row int, cols int, rows int, ops []ui.PaintO
 			let old = grid.At(*g, col+c, row+r)
 			if painted != 15 {
 				let fg = mean(s, painted)
-				grid.Put(g, col+c, row+r, grid.Cell{Text: Quadrants[painted], Pen: grid.Pen{Style: term.Style{..term.Plain, Fg: depth.Quantize(fg), Bg: old.Pen.Style.Bg}}})
+				grid.Put(g, col+c, row+r, grid.Cell{Text: Quadrants[painted], Pen: grid.Pen{term.Style{..term.Plain, Fg: depth.Quantize(fg), Bg: old.Pen.Style.Bg}}})
 				continue
 			}
 			let front = split(s)
 			let bg = mean(s, 15^front)
 			let fg = if front == 0 { bg } else { mean(s, front) }
-			grid.Put(g, col+c, row+r, grid.Cell{Text: Quadrants[front], Pen: grid.Pen{Style: term.Style{..term.Plain, Fg: depth.Quantize(fg), Bg: depth.Quantize(bg)}}})
+			grid.Put(g, col+c, row+r, grid.Cell{Text: Quadrants[front], Pen: grid.Pen{term.Style{..term.Plain, Fg: depth.Quantize(fg), Bg: depth.Quantize(bg)}}})
 		}
 	}
 }
@@ -397,7 +397,7 @@ func paintOps(prog []op) []ui.PaintOp {
 		case 1:
 			ui.PushClip{X: float64(p.x), Y: float64(p.y), W: float64(p.w), H: float64(p.h)}
 		case 2:
-			ui.PushTransform{M: ui.Translate(float64(p.x), float64(p.y))}
+			ui.PushTransform{ui.Translate(float64(p.x), float64(p.y))}
 		case _:
 			ui.PopPaint
 		})
@@ -481,8 +481,8 @@ func backdrop(r mut rand.SplitMix64) (grid.Grid, int, int, term.Depth) {
 	for row in 0..g.Rows {
 		for c in 0..g.Cols {
 			if r.IntN(2) == 0 {
-				let bg term.Color = if r.IntN(2) == 0 { term.Indexed{N: r.IntN(256)} } else { term.DefaultColor }
-				grid.Put(&g, c, row, grid.Cell{Text: []string{"a", "x", "#", "."}[r.IntN(4)], Pen: grid.Pen{Style: term.Style{..term.Plain, Bg: bg, Bold: r.IntN(2) == 0}}})
+				let bg term.Color = if r.IntN(2) == 0 { term.Indexed{r.IntN(256)} } else { term.DefaultColor }
+				grid.Put(&g, c, row, grid.Cell{Text: []string{"a", "x", "#", "."}[r.IntN(4)], Pen: grid.Pen{term.Style{..term.Plain, Bg: bg, Bold: r.IntN(2) == 0}}})
 			}
 		}
 	}

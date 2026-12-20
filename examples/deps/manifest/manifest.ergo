@@ -45,7 +45,7 @@ type Reader machine[Block, Signal] {
 
 // Start is the first block: nothing read yet.
 func Start() Block {
-	Top{M: Manifest{Project: "", Root: []resolve.Requirement{}, Releases: []resolve.Release{}}}
+	Top{Manifest{Project: "", Root: []resolve.Requirement{}, Releases: []resolve.Release{}}}
 }
 
 // ManifestOf is the manifest that b holds.
@@ -105,7 +105,7 @@ func Step(b Block, l Line) (Block, LineAction) fails BadLine {
 		if m.Project != "" {
 			return BadLine{No: l.No, Text: l.Text, Reason: "a second project line"}
 		}
-		(InProject{M: Manifest{..m, Project: words[1]}}, Opened)
+		(InProject{Manifest{..m, Project: words[1]}}, Opened)
 	case ("package", false):
 		if words.Len() != 3 {
 			return BadLine{No: l.No, Text: l.Text, Reason: "write package NAME VERSION"}
@@ -120,7 +120,7 @@ func Step(b Block, l Line) (Block, LineAction) fails BadLine {
 			}
 		}
 		let release = resolve.Release{Name: words[1], V: v, Needs: []resolve.Requirement{}}
-		(InRelease{M: Manifest{..m, Releases: m.Releases.Append(release)}}, Opened)
+		(InRelease{Manifest{..m, Releases: m.Releases.Append(release)}}, Opened)
 	case ("needs", true):
 		if words.Len() < 2 {
 			return BadLine{No: l.No, Text: l.Text, Reason: "write needs NAME [CONSTRAINT]"}
@@ -134,9 +134,9 @@ func Step(b Block, l Line) (Block, LineAction) fails BadLine {
 		case Top:
 			BadLine{No: l.No, Text: l.Text, Reason: "a needs line belongs under a project or package line"}
 		case InProject:
-			(InProject{M: Manifest{..m, Root: m.Root.Append(r)}}, Extended)
+			(InProject{Manifest{..m, Root: m.Root.Append(r)}}, Extended)
 		case InRelease:
-			(InRelease{M: withNeed(m, r)}, Extended)
+			(InRelease{withNeed(m, r)}, Extended)
 		}
 	case (_, true):
 		BadLine{No: l.No, Text: l.Text, Reason: "an indented line is a needs line"}

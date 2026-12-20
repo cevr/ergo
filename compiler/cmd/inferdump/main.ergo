@@ -163,15 +163,15 @@ func literal(s mut store.Store, p syntax.Parsed, x dense.ID[syntax.Node]) option
 		// The basic ordinals of types.BasicName: string 2, int 3, int32
 		// (rune) 6, float64 15, duration 18.
 		if k == syntax.Int {
-			option.Some[dense.ID[store.TKey]]{Value: store.TBasic(s, 3)}
+			option.Some[dense.ID[store.TKey]]{store.TBasic(s, 3)}
 		} else if k == syntax.Float {
-			option.Some[dense.ID[store.TKey]]{Value: store.TBasic(s, 15)}
+			option.Some[dense.ID[store.TKey]]{store.TBasic(s, 15)}
 		} else if k == syntax.String {
-			option.Some[dense.ID[store.TKey]]{Value: store.TBasic(s, 2)}
+			option.Some[dense.ID[store.TKey]]{store.TBasic(s, 2)}
 		} else if k == syntax.Rune {
-			option.Some[dense.ID[store.TKey]]{Value: store.TBasic(s, 6)}
+			option.Some[dense.ID[store.TKey]]{store.TBasic(s, 6)}
 		} else if k == syntax.Duration {
-			option.Some[dense.ID[store.TKey]]{Value: store.TBasic(s, 18)}
+			option.Some[dense.ID[store.TKey]]{store.TBasic(s, 18)}
 		} else {
 			option.None
 		}
@@ -342,13 +342,13 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 					if t < 0 {
 						known = false
 					} else {
-						inArgs = inArgs.Append(infer.Typed{T: infer.Unmarked(s, callerOps[t])})
+						inArgs = inArgs.Append(infer.Typed{infer.Unmarked(s, callerOps[t])})
 					}
 					continue
 				}
 				match literal(&s, p, x) {
 				case option.Some[dense.ID[store.TKey]] as d:
-					inArgs = inArgs.Append(infer.Literal{Default: d.Value})
+					inArgs = inArgs.Append(infer.Literal{d.Value})
 				case option.None:
 					known = false
 				}

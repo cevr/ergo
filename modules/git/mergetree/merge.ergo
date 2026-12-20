@@ -55,21 +55,21 @@ func walkToLeafMap(format oid.Format, rootOpt option.Option[oid.OID], opts Merge
 	case option.Some[oid.OID] as rt:
 		let entries = tree.WalkTree(format, rt.Value, opts.MaxDepth, opts.MaxBytes) catch {
 		case tree.CorruptTree as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.InvalidEntryName as e:
-			return TreeError{Detail: e.Reason}
+			return TreeError{e.Reason}
 		case tree.UnsortedTree:
-			return TreeError{Detail: "unsorted tree"}
+			return TreeError{"unsorted tree"}
 		case tree.DuplicateEntry as e:
-			return TreeError{Detail: "duplicate tree entry: " + e.Name}
+			return TreeError{"duplicate tree entry: " + e.Name}
 		case tree.WrongKind as e:
-			return TreeError{Detail: "expected " + e.Expected + ", got " + e.Got}
+			return TreeError{"expected " + e.Expected + ", got " + e.Got}
 		case tree.DepthExceeded as e:
-			return DepthExceeded{MaxDepth: e.MaxDepth}
+			return DepthExceeded{e.MaxDepth}
 		case tree.MissingObject as e:
-			return MissingObject{OID: e.OID}
+			return MissingObject{e.OID}
 		case tree.StoreError as e:
-			return StoreError{Detail: e.Detail}
+			return StoreError{e.Detail}
 		}
 		for e in entries {
 			out = out.Put(e.Path, StageEntry{Mode: e.Mode, OID: e.OID})
@@ -81,19 +81,19 @@ func walkToLeafMap(format oid.Format, rootOpt option.Option[oid.OID], opts Merge
 func readBlobBytes(id oid.OID, maxBytes int) []byte fails MissingObject | StoreError needs pack.ObjectStore {
 	let obj = pack.ObjectStore.Read(id, maxBytes) catch {
 	case pack.Missing as e:
-		return MissingObject{OID: e.OID}
+		return MissingObject{e.OID}
 	case pack.Corrupt as e:
-		return StoreError{Detail: e.Why}
+		return StoreError{e.Why}
 	case pack.MismatchedPair as e:
-		return StoreError{Detail: "mismatched pack pair: " + e.PackPath}
+		return StoreError{"mismatched pack pair: " + e.PackPath}
 	case pack.Collision as e:
-		return StoreError{Detail: "sha1 collision: " + e.Digest}
+		return StoreError{"sha1 collision: " + e.Digest}
 	case pack.LimitExceeded:
-		return StoreError{Detail: "blob exceeds byte limit"}
+		return StoreError{"blob exceeds byte limit"}
 	case pack.DepthExceeded:
-		return StoreError{Detail: "delta chain depth exceeded"}
+		return StoreError{"delta chain depth exceeded"}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Op + ": " + e.Detail}
+		return StoreError{e.Op + ": " + e.Detail}
 	}
 	obj.Data
 }
@@ -101,14 +101,14 @@ func readBlobBytes(id oid.OID, maxBytes int) []byte fails MissingObject | StoreE
 func installObject(kind oid.Kind, data []byte) oid.OID fails StoreError needs pack.ObjectStore {
 	pack.ObjectStore.Install(kind, data) catch {
 	case pack.Collision as e:
-		return StoreError{Detail: "sha1 collision: " + e.Digest}
+		return StoreError{"sha1 collision: " + e.Digest}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Op + ": " + e.Detail}
+		return StoreError{e.Op + ": " + e.Detail}
 	}
 }
 
 func resolveDriverForPath(format oid.Format, oursTree oid.OID, opts MergeTreeOptions, relPath string) attrs.MergeDriver fails UntrustedDriver needs pack.ObjectStore {
-	let resolved = attrs.LoadTreeAttrs(format, option.Some[oid.OID]{Value: oursTree}, opts.InfoAttributes, relPath, opts.MaxBytes)
+	let resolved = attrs.LoadTreeAttrs(format, option.Some[oid.OID]{oursTree}, opts.InfoAttributes, relPath, opts.MaxBytes)
 	attrs.ResolveMergeDriver(resolved, opts.DriverPolicy) catch {
 	case attrs.UntrustedDriver as u:
 		return UntrustedDriver{Path: relPath, Driver: u.Name}
@@ -178,11 +178,11 @@ func resolveThreeWayFile(format oid.Format, oursTree oid.OID, path string, bOpt 
 			Path:   path,
 			Kind:   ModeConflict,
 			Stage1: bOpt,
-			Stage2: option.Some[StageEntry]{Value: o},
-			Stage3: option.Some[StageEntry]{Value: t},
+			Stage2: option.Some[StageEntry]{o},
+			Stage3: option.Some[StageEntry]{t},
 			Detail: "incompatible file modes: " + tree.ModeOctal(o.Mode) + " vs " + tree.ModeOctal(t.Mode),
 		}
-		return (o, option.Some[Conflict]{Value: conf})
+		return (o, option.Some[Conflict]{conf})
 	}
 
 	match resolvedMode {
@@ -191,21 +191,21 @@ func resolveThreeWayFile(format oid.Format, oursTree oid.OID, path string, bOpt 
 			Path:   path,
 			Kind:   SymlinkConflict,
 			Stage1: bOpt,
-			Stage2: option.Some[StageEntry]{Value: o},
-			Stage3: option.Some[StageEntry]{Value: t},
+			Stage2: option.Some[StageEntry]{o},
+			Stage3: option.Some[StageEntry]{t},
 			Detail: "conflicting symlink targets",
 		}
-		return (StageEntry{Mode: resolvedMode, OID: o.OID}, option.Some[Conflict]{Value: conf})
+		return (StageEntry{Mode: resolvedMode, OID: o.OID}, option.Some[Conflict]{conf})
 	case tree.ModeGitlink:
 		let conf = Conflict{
 			Path:   path,
 			Kind:   GitlinkConflict,
 			Stage1: bOpt,
-			Stage2: option.Some[StageEntry]{Value: o},
-			Stage3: option.Some[StageEntry]{Value: t},
+			Stage2: option.Some[StageEntry]{o},
+			Stage3: option.Some[StageEntry]{t},
 			Detail: "conflicting submodule gitlink commits",
 		}
-		return (StageEntry{Mode: resolvedMode, OID: o.OID}, option.Some[Conflict]{Value: conf})
+		return (StageEntry{Mode: resolvedMode, OID: o.OID}, option.Some[Conflict]{conf})
 	case tree.ModeTree, tree.ModeRegular, tree.ModeExecutable:
 	}
 
@@ -235,12 +235,12 @@ func resolveThreeWayFile(format oid.Format, oursTree oid.OID, path string, bOpt 
 		case filemerge.Clean, filemerge.Conflicted:
 			AddAdd
 		}
-		return (outEntry, option.Some[Conflict]{Value: Conflict{
+		return (outEntry, option.Some[Conflict]{Conflict{
 			Path:   path,
 			Kind:   kind,
 			Stage1: option.None,
-			Stage2: option.Some[StageEntry]{Value: o},
-			Stage3: option.Some[StageEntry]{Value: t},
+			Stage2: option.Some[StageEntry]{o},
+			Stage3: option.Some[StageEntry]{t},
 			Detail: "add/add conflict",
 		}})
 	}
@@ -249,21 +249,21 @@ func resolveThreeWayFile(format oid.Format, oursTree oid.OID, path string, bOpt 
 	case filemerge.Clean:
 		(outEntry, option.None)
 	case filemerge.BinaryConflict:
-		(StageEntry{Mode: resolvedMode, OID: o.OID}, option.Some[Conflict]{Value: Conflict{
+		(StageEntry{Mode: resolvedMode, OID: o.OID}, option.Some[Conflict]{Conflict{
 			Path:   path,
 			Kind:   BinaryConflict,
 			Stage1: bOpt,
-			Stage2: option.Some[StageEntry]{Value: o},
-			Stage3: option.Some[StageEntry]{Value: t},
+			Stage2: option.Some[StageEntry]{o},
+			Stage3: option.Some[StageEntry]{t},
 			Detail: "binary file merge conflict",
 		}})
 	case filemerge.Conflicted:
-		(outEntry, option.Some[Conflict]{Value: Conflict{
+		(outEntry, option.Some[Conflict]{Conflict{
 			Path:   path,
 			Kind:   ContentConflict,
 			Stage1: bOpt,
-			Stage2: option.Some[StageEntry]{Value: o},
-			Stage3: option.Some[StageEntry]{Value: t},
+			Stage2: option.Some[StageEntry]{o},
+			Stage3: option.Some[StageEntry]{t},
 			Detail: "content merge conflict",
 		}})
 	}
@@ -284,13 +284,13 @@ func collectRenames(format oid.Format, baseTree oid.OID, sideTree oid.OID, opts 
 	}
 	let changes = diff.DiffTrees(format, baseTree, sideTree, diffOpts) catch {
 	case diff.TreeError as e:
-		return DiffError{Detail: e.Detail}
+		return DiffError{e.Detail}
 	case diff.MissingObject as e:
-		return MissingObject{OID: e.OID}
+		return MissingObject{e.OID}
 	case diff.StoreError as e:
-		return StoreError{Detail: e.Detail}
+		return StoreError{e.Detail}
 	case diff.DepthExceeded as e:
-		return DepthExceeded{MaxDepth: e.MaxDepth}
+		return DepthExceeded{e.MaxDepth}
 	}
 	let mut out = Map[string, renameInfo]{}
 	for ch in changes {
@@ -412,9 +412,9 @@ func writeTreeRec(format oid.Format, leaves Map[string, StageEntry], prefix stri
 
 	let encoded = tree.EncodeTree(format, direct) catch {
 	case tree.InvalidEntryName as e:
-		return TreeError{Detail: e.Reason}
+		return TreeError{e.Reason}
 	case tree.DuplicateEntry as e:
-		return TreeError{Detail: "duplicate tree entry: " + e.Name}
+		return TreeError{"duplicate tree entry: " + e.Name}
 	}
 	try installObject(oid.Tree, encoded)
 }
@@ -439,8 +439,8 @@ func MergeTrees(format oid.Format, baseTree option.Option[oid.OID], oursTree oid
 	}
 
 	let baseMap = try walkToLeafMap(format, baseTree, opts)
-	let oursMap = try walkToLeafMap(format, option.Some[oid.OID]{Value: oursTree}, opts)
-	let theirsMap = try walkToLeafMap(format, option.Some[oid.OID]{Value: theirsTree}, opts)
+	let oursMap = try walkToLeafMap(format, option.Some[oid.OID]{oursTree}, opts)
+	let theirsMap = try walkToLeafMap(format, option.Some[oid.OID]{theirsTree}, opts)
 
 	let mut oursRenames = Map[string, renameInfo]{}
 	let mut theirsRenames = Map[string, renameInfo]{}
@@ -490,8 +490,8 @@ func MergeTrees(format oid.Format, baseTree option.Option[oid.OID], oursTree oid
 						Path:   oldP,
 						Kind:   RenameRename,
 						Stage1: bOpt,
-						Stage2: option.Some[StageEntry]{Value: oRen.Value.newEntry},
-						Stage3: option.Some[StageEntry]{Value: tRen.Value.newEntry},
+						Stage2: option.Some[StageEntry]{oRen.Value.newEntry},
+						Stage3: option.Some[StageEntry]{tRen.Value.newEntry},
 						Detail: "rename/rename: " + oldP + " -> " + oRen.Value.newPath + " / " + tRen.Value.newPath,
 					})
 				}
@@ -505,7 +505,7 @@ func MergeTrees(format oid.Format, baseTree option.Option[oid.OID], oursTree oid
 						Path:   oRen.Value.newPath,
 						Kind:   RenameDelete,
 						Stage1: bOpt,
-						Stage2: option.Some[StageEntry]{Value: oRen.Value.newEntry},
+						Stage2: option.Some[StageEntry]{oRen.Value.newEntry},
 						Stage3: option.None,
 						Detail: "rename/delete: renamed to " + oRen.Value.newPath + " in ours, deleted in theirs",
 					})
@@ -532,7 +532,7 @@ func MergeTrees(format oid.Format, baseTree option.Option[oid.OID], oursTree oid
 						Kind:   RenameDelete,
 						Stage1: bOpt,
 						Stage2: option.None,
-						Stage3: option.Some[StageEntry]{Value: tRen.Value.newEntry},
+						Stage3: option.Some[StageEntry]{tRen.Value.newEntry},
 						Detail: "rename/delete: deleted in ours, renamed to " + tRen.Value.newPath + " in theirs",
 					})
 				case option.Some[StageEntry] as oOld:
@@ -608,7 +608,7 @@ func MergeTrees(format oid.Format, baseTree option.Option[oid.OID], oursTree oid
 					Kind:   ModifyDelete,
 					Stage1: bOpt,
 					Stage2: option.None,
-					Stage3: option.Some[StageEntry]{Value: tv.Value},
+					Stage3: option.Some[StageEntry]{tv.Value},
 					Detail: "deleted in ours, modified in theirs",
 				})
 			}
@@ -620,7 +620,7 @@ func MergeTrees(format oid.Format, baseTree option.Option[oid.OID], oursTree oid
 					Path:   p,
 					Kind:   ModifyDelete,
 					Stage1: bOpt,
-					Stage2: option.Some[StageEntry]{Value: ov.Value},
+					Stage2: option.Some[StageEntry]{ov.Value},
 					Stage3: option.None,
 					Detail: "modified in ours, deleted in theirs",
 				})
@@ -650,17 +650,17 @@ func MergeTrees(format oid.Format, baseTree option.Option[oid.OID], oursTree oid
 func loadCommitNode(id oid.OID) revisions.CommitNode fails RevError needs revisions.CommitDAG {
 	revisions.CommitDAG.Commit(id) catch {
 	case revisions.NotFound as e:
-		return RevError{Detail: "missing commit: " + e.Spec}
+		return RevError{"missing commit: " + e.Spec}
 	case revisions.NotACommit as e:
-		return RevError{Detail: "not a commit: " + e.GotKind}
+		return RevError{"not a commit: " + e.GotKind}
 	case revisions.StoreError as e:
-		return RevError{Detail: e.Detail}
+		return RevError{e.Detail}
 	}
 }
 
 func mergeCommitsRec(format oid.Format, oursCommit oid.OID, theirsCommit oid.OID, opts MergeTreeOptions, depth int) MergeTreeResult fails TreeError | DiffError | RevError | UntrustedDriver | MissingObject | StoreError | DepthExceeded needs pack.ObjectStore | revisions.CommitDAG {
 	if depth > opts.MaxDepth {
-		return DepthExceeded{MaxDepth: opts.MaxDepth}
+		return DepthExceeded{opts.MaxDepth}
 	}
 	let oursNode = try loadCommitNode(oursCommit)
 	let theirsNode = try loadCommitNode(theirsCommit)
@@ -669,11 +669,11 @@ func mergeCommitsRec(format oid.Format, oursCommit oid.OID, theirsCommit oid.OID
 	}
 	let bases = revisions.MergeBases(oursCommit, theirsCommit) catch {
 	case revisions.NotFound as e:
-		return RevError{Detail: "missing commit: " + e.Spec}
+		return RevError{"missing commit: " + e.Spec}
 	case revisions.NotACommit as e:
-		return RevError{Detail: "not a commit: " + e.GotKind}
+		return RevError{"not a commit: " + e.GotKind}
 	case revisions.StoreError as e:
-		return RevError{Detail: e.Detail}
+		return RevError{e.Detail}
 	}
 	if bases.Len() == 0 {
 		return try MergeTrees(format, option.None, oursNode.Tree, theirsNode.Tree, opts)
@@ -686,14 +686,14 @@ func mergeCommitsRec(format oid.Format, oursCommit oid.OID, theirsCommit oid.OID
 			return MergeTreeResult{TreeOID: oursNode.Tree, Clean: true, Conflicts: []Conflict{}}
 		}
 		let baseNode = try loadCommitNode(bases[0])
-		return try MergeTrees(format, option.Some[oid.OID]{Value: baseNode.Tree}, oursNode.Tree, theirsNode.Tree, opts)
+		return try MergeTrees(format, option.Some[oid.OID]{baseNode.Tree}, oursNode.Tree, theirsNode.Tree, opts)
 	}
 	let mut virtualRes = try mergeCommitsRec(format, bases[0], bases[1], opts, depth+1)
 	for i in 2..bases.Len() {
 		let nextBase = try loadCommitNode(bases[i])
 		virtualRes = try MergeTrees(format, option.None, virtualRes.TreeOID, nextBase.Tree, opts)
 	}
-	try MergeTrees(format, option.Some[oid.OID]{Value: virtualRes.TreeOID}, oursNode.Tree, theirsNode.Tree, opts)
+	try MergeTrees(format, option.Some[oid.OID]{virtualRes.TreeOID}, oursNode.Tree, theirsNode.Tree, opts)
 }
 
 // MergeCommits performs a recursive 3-way commit merge matching
@@ -724,9 +724,9 @@ func Format(m MemoryMerger) oid.Format {
 func InstallBlob(m MemoryMerger, data []byte) oid.OID fails StoreError {
 	m.store.Install(oid.Blob, data) catch {
 	case pack.Collision as e:
-		return StoreError{Detail: e.Digest}
+		return StoreError{e.Digest}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Detail}
+		return StoreError{e.Detail}
 	}
 }
 
@@ -734,15 +734,15 @@ func InstallBlob(m MemoryMerger, data []byte) oid.OID fails StoreError {
 func InstallTree(m MemoryMerger, entries []tree.Entry) oid.OID fails TreeError | StoreError {
 	let raw = tree.EncodeTree(m.format, entries) catch {
 	case tree.InvalidEntryName as e:
-		return TreeError{Detail: e.Reason}
+		return TreeError{e.Reason}
 	case tree.DuplicateEntry as e:
-		return TreeError{Detail: "duplicate tree entry: " + e.Name}
+		return TreeError{"duplicate tree entry: " + e.Name}
 	}
 	m.store.Install(oid.Tree, raw) catch {
 	case pack.Collision as e:
-		return StoreError{Detail: e.Digest}
+		return StoreError{e.Digest}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Detail}
+		return StoreError{e.Detail}
 	}
 }
 
@@ -775,11 +775,11 @@ func openDiskMergerODB(d DiskMerger) pack.DiskODB fails StoreError {
 	let odb = with context { fs.Files: d.host } {
 		pack.Open(d.format, d.objectsDir, d.alternates, delta.DefaultLimits()) catch {
 		case pack.Corrupt as e:
-			return StoreError{Detail: e.Why}
+			return StoreError{e.Why}
 		case pack.MismatchedPair as e:
-			return StoreError{Detail: "mismatched pack pair: " + e.PackPath}
+			return StoreError{"mismatched pack pair: " + e.PackPath}
 		case pack.IOFailed as e:
-			return StoreError{Detail: e.Op + ": " + e.Detail}
+			return StoreError{e.Op + ": " + e.Detail}
 		}
 	}
 	pack.NewDiskODB(odb, d.host)
@@ -795,9 +795,9 @@ func InstallBlob(d DiskMerger, data []byte) oid.OID fails StoreError {
 	let store = try openDiskMergerODB(d)
 	store.Install(oid.Blob, data) catch {
 	case pack.Collision as e:
-		return StoreError{Detail: e.Digest}
+		return StoreError{e.Digest}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Detail}
+		return StoreError{e.Detail}
 	}
 }
 
@@ -805,16 +805,16 @@ func InstallBlob(d DiskMerger, data []byte) oid.OID fails StoreError {
 func InstallTree(d DiskMerger, entries []tree.Entry) oid.OID fails TreeError | StoreError {
 	let raw = tree.EncodeTree(d.format, entries) catch {
 	case tree.InvalidEntryName as e:
-		return TreeError{Detail: e.Reason}
+		return TreeError{e.Reason}
 	case tree.DuplicateEntry as e:
-		return TreeError{Detail: "duplicate tree entry: " + e.Name}
+		return TreeError{"duplicate tree entry: " + e.Name}
 	}
 	let store = try openDiskMergerODB(d)
 	store.Install(oid.Tree, raw) catch {
 	case pack.Collision as e:
-		return StoreError{Detail: e.Digest}
+		return StoreError{e.Digest}
 	case pack.IOFailed as e:
-		return StoreError{Detail: e.Detail}
+		return StoreError{e.Detail}
 	}
 }
 

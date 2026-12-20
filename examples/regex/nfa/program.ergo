@@ -35,7 +35,7 @@ func add(b mut builder, i Inst) int {
 
 // Build is the program of n. (Not Compile: Engine's Compile takes the name, G-ex-e-1.)
 func Build(n syntax.Node) Program {
-	let mut b = builder{insts: []Inst{}}
+	let mut b = builder{[]Inst{}}
 	let accept = b.add(Accept)
 	let start = b.emit(n, accept)
 	Program{insts: b.insts, start: start}
@@ -50,7 +50,7 @@ func emit(b mut builder, n syntax.Node, next int) int {
 	case syntax.Lit as l:
 		b.add(Byte{C: l.C, Next: next})
 	case syntax.Any:
-		b.add(AnyByte{Next: next})
+		b.add(AnyByte{next})
 	case syntax.Class as c:
 		b.add(Set{Class: c, Next: next})
 	case syntax.Cat as c:

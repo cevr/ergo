@@ -27,7 +27,7 @@ type Editor machine[State, Signal] {
 		let s = Run(Open(text), signals)
 		match s {
 		case Editing:
-			After(After(After(s, Find), Type{Text: query}), Escape) == s
+			After(After(After(s, Find), Type{query}), Escape) == s
 		case Selecting, Searching:
 			true
 		}
@@ -52,7 +52,7 @@ type Editor machine[State, Signal] {
 	// text with matches typed, and a search for them a letter at a time,
 	// one taken back ("a" has more matches than "ab" in "aab").
 	law CountIsMatches(text string, signals []Signal, more string) {
-		let tail = []Signal{Escape, Escape, Type{Text: "aab" + more + "ab"}, Find, Type{Text: "a"}, Type{Text: "b"}, Back, Type{Text: "b"}}
+		let tail = []Signal{Escape, Escape, Type{"aab" + more + "ab"}, Find, Type{"a"}, Type{"b"}, Back, Type{"b"}}
 		let mut script = signals
 		for sig in tail {
 			script = script.Append(sig)
@@ -75,7 +75,7 @@ type Editor machine[State, Signal] {
 	// the caret is on a match, or where the search started when the text
 	// holds none.
 	law NextFindsAMatch(text string, query string, n int) {
-		let mut s = After(After(Open(text), Find), Type{Text: query})
+		let mut s = After(After(Open(text), Find), Type{query})
 		for _ in 0..(n % 8) {
 			s = After(s, Next)
 		}
@@ -122,8 +122,8 @@ type Editor machine[State, Signal] {
 			return true
 		}
 		let text = strings.Join(parts, query) + unit + query
-		let s = After(After(Open(text), Find), Type{Text: query})
-		let r = Step(s, Replace{With: by})
+		let s = After(After(Open(text), Find), Type{query})
+		let r = Step(s, Replace{by})
 		match r {
 		case machines.Enter[State] as e:
 			let d = DocOf(e.Next)

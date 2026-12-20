@@ -75,7 +75,7 @@ func decodeLoad(s string) option.Option[Load] {
 	case strconv.Malformed, strconv.OutOfRange:
 		return option.None
 	}
-	option.Some[Load]{Value: Load{Inc: inc, Served: served, Cells: cells, At: at}}
+	option.Some[Load]{Load{Inc: inc, Served: served, Cells: cells, At: at}}
 }
 
 // ReadLoad is node's load record, NoLoad when it has none (or one this

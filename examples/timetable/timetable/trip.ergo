@@ -37,7 +37,7 @@ type Notice = BoardingOpen | LeftFirst | Called | Reached | Late | Withdrawn
 
 // Plan is the trip's first state: scheduled at calls, the instant of each
 // stop, first to last (Calls).
-func Plan(calls []time.Time) Leg { Scheduled{Due: calls} }
+func Plan(calls []time.Time) Leg { Scheduled{calls} }
 
 // Step is the trip. A tick at or after the next instant moves it on, one
 // stop at a time: boarding opens BoardingOpens before it leaves, it
@@ -50,39 +50,39 @@ func Step(l Leg, c Cue) machines.Decision[Leg, Notice] {
 		if time.Before(t.At, time.Add(s.Due[0], -BoardingOpens)) {
 			return machines.Ignore
 		}
-		machines.Emit[Leg, Notice]{Next: Boarding{Due: s.Due}, Output: BoardingOpen{At: time.Add(s.Due[0], -BoardingOpens)}}
+		machines.Emit[Leg, Notice]{Next: Boarding{s.Due}, Output: BoardingOpen{time.Add(s.Due[0], -BoardingOpens)}}
 	case (Boarding as b, Tick as t):
 		if time.Before(t.At, b.Due[0]) {
 			return machines.Ignore
 		}
-		machines.Emit[Leg, Notice]{Next: Running{Next: 1, Due: b.Due[1:]}, Output: LeftFirst{At: b.Due[0]}}
+		machines.Emit[Leg, Notice]{Next: Running{Next: 1, Due: b.Due[1:]}, Output: LeftFirst{b.Due[0]}}
 	case (Running as r, Tick as t):
 		if time.Before(t.At, r.Due[0]) {
 			return machines.Ignore
 		}
 		if r.Due.Len() == 1 {
-			return machines.Emit[Leg, Notice]{Next: Arrived{At: r.Due[0]}, Output: Reached{At: r.Due[0]}}
+			return machines.Emit[Leg, Notice]{Next: Arrived{r.Due[0]}, Output: Reached{r.Due[0]}}
 		}
 		machines.Emit[Leg, Notice]{Next: Running{Next: r.Next + 1, Due: r.Due[1:]}, Output: Called{Stop: r.Next, At: r.Due[0]}}
 	case (Scheduled as s, Delay as d):
 		if d.By <= 0s {
 			return machines.Reject
 		}
-		machines.Emit[Leg, Notice]{Next: Scheduled{Due: later(s.Due, d.By)}, Output: Late{By: d.By}}
+		machines.Emit[Leg, Notice]{Next: Scheduled{later(s.Due, d.By)}, Output: Late{d.By}}
 	case (Boarding as b, Delay as d):
 		if d.By <= 0s {
 			return machines.Reject
 		}
-		machines.Emit[Leg, Notice]{Next: Boarding{Due: later(b.Due, d.By)}, Output: Late{By: d.By}}
+		machines.Emit[Leg, Notice]{Next: Boarding{later(b.Due, d.By)}, Output: Late{d.By}}
 	case (Running as r, Delay as d):
 		if d.By <= 0s {
 			return machines.Reject
 		}
-		machines.Emit[Leg, Notice]{Next: Running{Next: r.Next, Due: later(r.Due, d.By)}, Output: Late{By: d.By}}
+		machines.Emit[Leg, Notice]{Next: Running{Next: r.Next, Due: later(r.Due, d.By)}, Output: Late{d.By}}
 	case (Scheduled, Cancel as x):
-		machines.Emit[Leg, Notice]{Next: Cancelled{Reason: x.Reason}, Output: Withdrawn{Reason: x.Reason}}
+		machines.Emit[Leg, Notice]{Next: Cancelled{x.Reason}, Output: Withdrawn{x.Reason}}
 	case (Boarding, Cancel as x):
-		machines.Emit[Leg, Notice]{Next: Cancelled{Reason: x.Reason}, Output: Withdrawn{Reason: x.Reason}}
+		machines.Emit[Leg, Notice]{Next: Cancelled{x.Reason}, Output: Withdrawn{x.Reason}}
 	case (Running, Cancel):
 		machines.Reject
 	case (Arrived, Tick), (Cancelled, Tick):
@@ -112,11 +112,11 @@ type Trip machine[Leg, Cue] {
 func Waits(l Leg) option.Option[time.Time] {
 	match l {
 	case Scheduled as s:
-		option.Some[time.Time]{Value: time.Add(s.Due[0], -BoardingOpens)}
+		option.Some[time.Time]{time.Add(s.Due[0], -BoardingOpens)}
 	case Boarding as b:
-		option.Some[time.Time]{Value: b.Due[0]}
+		option.Some[time.Time]{b.Due[0]}
 	case Running as r:
-		option.Some[time.Time]{Value: r.Due[0]}
+		option.Some[time.Time]{r.Due[0]}
 	case Arrived, Cancelled:
 		option.None
 	}
@@ -175,11 +175,11 @@ func lawCalls(s int64, legs []int64) []time.Time {
 func lawCue(start time.Time, k int64) Cue {
 	match within(k, 0, 9) {
 	case 0:
-		Delay{By: time.Times(1m, int(within(k/10, 0, 120)))}
+		Delay{time.Times(1m, int(within(k/10, 0, 120)))}
 	case 1:
-		Cancel{Reason: "crew"}
+		Cancel{"crew"}
 	case _:
-		Tick{At: time.Add(start, time.Times(1m, int(within(k/10, -60, 2160))))}
+		Tick{time.Add(start, time.Times(1m, int(within(k/10, -60, 2160))))}
 	}
 }
 
@@ -202,9 +202,9 @@ law NeverGoesBack(s int64, legs []int64, cues []int64) {
 // last instant, with one notice for each.
 law TicksAtEachCallArrive(s int64, legs []int64) {
 	let calls = lawCalls(s, legs)
-	let mut ticks = []Cue{Tick{At: time.Add(calls[0], -BoardingOpens)}}
+	let mut ticks = []Cue{Tick{time.Add(calls[0], -BoardingOpens)}}
 	for t in calls {
-		ticks = ticks.Append(Tick{At: t})
+		ticks = ticks.Append(Tick{t})
 	}
 	let run = machines.Run(machines.Start(Trip, calls), ticks) catch {
 	case machines.Rejected:
@@ -231,9 +231,9 @@ law DelayMovesTheRest(s int64, legs []int64, k int64, m int64) {
 	let mut l = Plan(calls)
 	let ticks = int(within(k, 0, int64(calls.Len())))
 	for i in 0..ticks {
-		l = machines.Next(l, Step(l, Tick{At: calls[i]}))
+		l = machines.Next(l, Step(l, Tick{calls[i]}))
 	}
-	let next = machines.Next(l, Step(l, Delay{By: by}))
+	let next = machines.Next(l, Step(l, Delay{by}))
 	let (before, after) = match (l, next) {
 	case (Scheduled as a, Scheduled as b):
 		(a.Due, b.Due)
@@ -267,9 +267,9 @@ law CancelOnlyBeforeLeaving(s int64, legs []int64, k int64) {
 	let mut l = Plan(calls)
 	let ticks = int(within(k, 0, int64(calls.Len())))
 	for i in 0..ticks {
-		l = machines.Next(l, Step(l, Tick{At: calls[i]}))
+		l = machines.Next(l, Step(l, Tick{calls[i]}))
 	}
-	match (l, Step(l, Cancel{Reason: "crew"})) {
+	match (l, Step(l, Cancel{"crew"})) {
 	case (Scheduled, machines.Emit[Leg, Notice] as e):
 		Name(e.Next) == "cancelled"
 	case (Boarding, machines.Emit[Leg, Notice] as e):

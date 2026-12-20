@@ -203,7 +203,7 @@ law RunPrefixesTheScopeAndKeepsTheExit(width uint32, code int) {
 	let req = Request{Width: w, Crit: false, Lane: "law", Memory: uint64(0), Ceiling: uint64(0), Key: ""}
 	let mem = fstest.NewMemory()
 	with context {
-		exec.Runner: exec.Script{Results: results},
+		exec.Runner: exec.Script{results},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 	} {

@@ -51,12 +51,12 @@ func Step(u Uploads, s Signal) machines.Decision[Uploads, []Command] {
 		let e = Entry{ID: u.Next, File: f, Status: Uploading}
 		machines.Emit[Uploads, []Command]{Next: Uploads{Items: u.Items.Append(e), Next: u.Next + 1}, Output: []Command{StartUpload{ID: e.ID, MB: f.MB}}}
 	case CancelOne as c:
-		machines.Emit[Uploads, []Command]{Next: u, Output: []Command{Interrupt{ID: c.ID}}}
+		machines.Emit[Uploads, []Command]{Next: u, Output: []Command{Interrupt{c.ID}}}
 	case CancelEvery:
 		let mut out = []Command{}
 		for e in u.Items {
 			if e.Status == Uploading {
-				out = out.Append(Interrupt{ID: e.ID})
+				out = out.Append(Interrupt{e.ID})
 			}
 		}
 		if out.Len() == 0 {

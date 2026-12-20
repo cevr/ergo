@@ -35,7 +35,7 @@ func Main(r Remote, remote string) string fails queue.GitFailed {
 		r.start
 	}
 	if m == "" {
-		return queue.GitFailed{Reason: remote + " has no refs/heads/main"}
+		return queue.GitFailed{remote + " has no refs/heads/main"}
 	}
 	m
 }
@@ -48,14 +48,14 @@ func Push(r Remote, remote string, old string, new string) fails queue.PushRefus
 		return queue.PushRefused{Remote: remote, Want: old, Got: at}
 	}
 	if r.refusing.Get() != "" {
-		return queue.GitFailed{Reason: r.refusing.Get()}
+		return queue.GitFailed{r.refusing.Get()}
 	}
 	if new == "" {
-		return queue.GitFailed{Reason: "no commit to push"}
+		return queue.GitFailed{"no commit to push"}
 	}
 	let w = r.w.Get()
 	if !hasCommit(w, r.hub, new) {
-		return queue.GitFailed{Reason: "fatal: bad revision " + new}
+		return queue.GitFailed{"fatal: bad revision " + new}
 	}
 	let mut refs = w.refs
 	refs[MainRef(r, remote)] = new
@@ -78,7 +78,7 @@ func NewCheck(g Git, failed Map[string, []string], others []string) ScriptedChec
 
 // Check is the candidate's end in lane.
 func Check(c ScriptedCheck, lane string, candidate string) queue.CheckEnd {
-	let end = queue.CheckEnd{Failed: scriptedEnd(c, lane, candidate)}
+	let end = queue.CheckEnd{scriptedEnd(c, lane, candidate)}
 	c.ran.Set(c.ran.Get().Append(Checked{Candidate: candidate, End: end}))
 	end
 }

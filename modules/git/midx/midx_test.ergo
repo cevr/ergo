@@ -209,54 +209,54 @@ func verifyMIDXMatchesGitAndODB(repoDir string, odb pack.ODB, c Chain, hexIds []
 			nl = nl + 1
 		}
 		if nl >= totalLen {
-			return oracle.Mismatch{Reason: "unterminated cat-file --batch header"}
+			return oracle.Mismatch{"unterminated cat-file --batch header"}
 		}
 		let hdrLine = batchRaw[pos:nl].Text()
 		let parts = strings.Fields(hdrLine)
 		if parts.Len() != 3 {
-			return oracle.Mismatch{Reason: "unexpected cat-file header: " + hdrLine}
+			return oracle.Mismatch{"unexpected cat-file header: " + hdrLine}
 		}
 		let id = try oid.ParseHex(odb.Format, parts[0])
 		let wantKind = parts[1]
 		let wantSize = strconv.Atoi(parts[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			return oracle.Mismatch{Reason: "bad size in cat-file header"}
+			return oracle.Mismatch{"bad size in cat-file header"}
 		}
 		let bodyStart = nl + 1
 		let bodyEnd = bodyStart + wantSize
 		if bodyEnd >= totalLen {
-			return oracle.Mismatch{Reason: "truncated cat-file body"}
+			return oracle.Mismatch{"truncated cat-file body"}
 		}
 		let wantBody = batchRaw[bodyStart:bodyEnd]
 
 		let loc = match LookupChain(c, id) {
 		case option.None:
-			return oracle.Mismatch{Reason: "LookupChain missed " + parts[0]}
+			return oracle.Mismatch{"LookupChain missed " + parts[0]}
 		case option.Some[Location] as l:
 			l.Value
 		}
 		if !oid.Equal(loc.OID, id) {
-			return oracle.Mismatch{Reason: "Location OID mismatch for " + parts[0]}
+			return oracle.Mismatch{"Location OID mismatch for " + parts[0]}
 		}
 		if int(loc.PackID) >= chainPacks.Len() || chainPacks[int(loc.PackID)] != loc.PackName {
-			return oracle.Mismatch{Reason: "Location PackID/PackName mismatch for " + parts[0]}
+			return oracle.Mismatch{"Location PackID/PackName mismatch for " + parts[0]}
 		}
 
 		let viaMidx = try ReadViaMIDX(odb, c, id, 16777216)
 		let viaPack = try pack.ReadObject(odb, id, 16777216)
 
 		if oid.KindName(viaMidx.Kind) != wantKind || viaMidx.Size != wantSize || !slices.Equal(viaMidx.Data, wantBody) || !oid.Equal(viaMidx.OID, id) {
-			return oracle.Mismatch{Reason: "ReadViaMIDX disagreed with git cat-file for " + parts[0]}
+			return oracle.Mismatch{"ReadViaMIDX disagreed with git cat-file for " + parts[0]}
 		}
 		if oid.KindName(viaMidx.Kind) != oid.KindName(viaPack.Kind) || viaMidx.Size != viaPack.Size || !slices.Equal(viaMidx.Data, viaPack.Data) || !oid.Equal(viaMidx.OID, viaPack.OID) {
-			return oracle.Mismatch{Reason: "ReadViaMIDX disagreed with pack.ReadObject for " + parts[0]}
+			return oracle.Mismatch{"ReadViaMIDX disagreed with pack.ReadObject for " + parts[0]}
 		}
 
 		pos = bodyEnd + 1
 		count = count + 1
 	}
 	if count != hexIds.Len() {
-		return oracle.Mismatch{Reason: "verified object count mismatch"}
+		return oracle.Mismatch{"verified object count mismatch"}
 	}
 }
 

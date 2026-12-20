@@ -74,27 +74,27 @@ func statesOfUI(a ui.Access) []part.State {
 	}
 	match a.Checked {
 	case option.Some as c:
-		out = out.Append(part.Checked{Value: if c.Value { part.On } else { part.Off }})
+		out = out.Append(part.Checked{if c.Value { part.On } else { part.Off }})
 	case option.None:
 	}
 	match a.Selected {
 	case option.Some as c:
-		out = out.Append(part.Selected{Yes: c.Value})
+		out = out.Append(part.Selected{c.Value})
 	case option.None:
 	}
 	match a.Expanded {
 	case option.Some as c:
-		out = out.Append(part.Expanded{Yes: c.Value})
+		out = out.Append(part.Expanded{c.Value})
 	case option.None:
 	}
 	match a.Pressed {
 	case option.Some as c:
-		out = out.Append(part.Pressed{Yes: c.Value})
+		out = out.Append(part.Pressed{c.Value})
 	case option.None:
 	}
 	match a.Current {
 	case option.Some as c:
-		out = out.Append(part.Current{Kind: c.Value})
+		out = out.Append(part.Current{c.Value})
 	case option.None:
 	}
 	out
@@ -104,65 +104,65 @@ func statesOfUI(a ui.Access) []part.State {
 func UIRole(r part.Role) option.Option[ui.Role] {
 	match r {
 	case part.Generic:
-		option.Some[ui.Role]{Value: ui.Generic}
+		option.Some[ui.Role]{ui.Generic}
 	case part.Button:
-		option.Some[ui.Role]{Value: ui.Button}
+		option.Some[ui.Role]{ui.Button}
 	case part.Link:
-		option.Some[ui.Role]{Value: ui.Link}
+		option.Some[ui.Role]{ui.Link}
 	case part.Checkbox:
-		option.Some[ui.Role]{Value: ui.Checkbox}
+		option.Some[ui.Role]{ui.Checkbox}
 	case part.Switch:
-		option.Some[ui.Role]{Value: ui.Switch}
+		option.Some[ui.Role]{ui.Switch}
 	case part.TextBox:
-		option.Some[ui.Role]{Value: ui.TextBox}
+		option.Some[ui.Role]{ui.TextBox}
 	case part.Tab:
-		option.Some[ui.Role]{Value: ui.Tab}
+		option.Some[ui.Role]{ui.Tab}
 	case part.TabList:
-		option.Some[ui.Role]{Value: ui.TabList}
+		option.Some[ui.Role]{ui.TabList}
 	case part.TabPanel:
-		option.Some[ui.Role]{Value: ui.TabPanel}
+		option.Some[ui.Role]{ui.TabPanel}
 	case part.Dialog:
-		option.Some[ui.Role]{Value: ui.Dialog}
+		option.Some[ui.Role]{ui.Dialog}
 	case part.Menu:
-		option.Some[ui.Role]{Value: ui.Menu}
+		option.Some[ui.Role]{ui.Menu}
 	case part.MenuItem:
-		option.Some[ui.Role]{Value: ui.MenuItem}
+		option.Some[ui.Role]{ui.MenuItem}
 	case part.Table:
-		option.Some[ui.Role]{Value: ui.Table}
+		option.Some[ui.Role]{ui.Table}
 	case part.Row:
-		option.Some[ui.Role]{Value: ui.TableRow}
+		option.Some[ui.Role]{ui.TableRow}
 	case part.GridCell:
-		option.Some[ui.Role]{Value: ui.TableCell}
+		option.Some[ui.Role]{ui.TableCell}
 	case part.Group:
-		option.Some[ui.Role]{Value: ui.Group}
+		option.Some[ui.Role]{ui.Group}
 	case part.Region:
-		option.Some[ui.Role]{Value: ui.Region}
+		option.Some[ui.Role]{ui.Region}
 	case part.List:
-		option.Some[ui.Role]{Value: ui.List}
+		option.Some[ui.Role]{ui.List}
 	case part.Status:
-		option.Some[ui.Role]{Value: ui.Status}
+		option.Some[ui.Role]{ui.Status}
 	case part.Alert:
-		option.Some[ui.Role]{Value: ui.Alert}
+		option.Some[ui.Role]{ui.Alert}
 	case part.Image:
-		option.Some[ui.Role]{Value: ui.Image}
+		option.Some[ui.Role]{ui.Image}
 	case part.Heading:
-		option.Some[ui.Role]{Value: ui.Heading}
+		option.Some[ui.Role]{ui.Heading}
 	case part.ColumnHeader:
-		option.Some[ui.Role]{Value: ui.ColumnHeader}
+		option.Some[ui.Role]{ui.ColumnHeader}
 	case part.RowHeader:
-		option.Some[ui.Role]{Value: ui.RowHeader}
+		option.Some[ui.Role]{ui.RowHeader}
 	case part.Navigation:
-		option.Some[ui.Role]{Value: ui.Navigation}
+		option.Some[ui.Role]{ui.Navigation}
 	case part.ListItem:
-		option.Some[ui.Role]{Value: ui.ListItem}
+		option.Some[ui.Role]{ui.ListItem}
 	case part.Separator:
-		option.Some[ui.Role]{Value: ui.Separator}
+		option.Some[ui.Role]{ui.Separator}
 	case part.Grid:
-		option.Some[ui.Role]{Value: ui.Grid}
+		option.Some[ui.Role]{ui.Grid}
 	case part.SearchBox:
-		option.Some[ui.Role]{Value: ui.SearchBox}
+		option.Some[ui.Role]{ui.SearchBox}
 	case part.Tooltip:
-		option.Some[ui.Role]{Value: ui.Tooltip}
+		option.Some[ui.Role]{ui.Tooltip}
 	case _:
 		option.None
 	}
@@ -214,9 +214,9 @@ func roleOfUI(r ui.Role, level option.Option[int]) part.Role {
 	case ui.Heading:
 		match level {
 		case option.Some as l:
-			part.Heading{Level: l.Value}
+			part.Heading{l.Value}
 		case option.None:
-			part.Heading{Level: 2}
+			part.Heading{2}
 		}
 	case ui.RadioGroup:
 		part.RadioGroup

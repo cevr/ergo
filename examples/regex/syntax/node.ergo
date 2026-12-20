@@ -24,10 +24,10 @@ type Node = Empty{} | Lit{C byte} | Any{} | Class{Spans []Span, Negated bool} | 
 func Counted(of Node, min int, max int) Node {
 	let mut rest Node = Empty
 	if max == -1 {
-		rest = Star{Of: of}
+		rest = Star{of}
 	} else {
 		for _ in min..max {
-			rest = Quest{Of: joined(of, rest)}
+			rest = Quest{joined(of, rest)}
 		}
 	}
 	let mut parts = []Node{}
@@ -45,7 +45,7 @@ func Counted(of Node, min int, max int) Node {
 	if parts.Len() == 1 {
 		return parts[0]
 	}
-	Cat{Parts: parts}
+	Cat{parts}
 }
 
 // joined is a then b, or a alone when b is Empty.
@@ -54,7 +54,7 @@ func joined(a Node, b Node) Node {
 	case Empty:
 		a
 	case _:
-		Cat{Parts: []Node{a, b}}
+		Cat{[]Node{a, b}}
 	}
 }
 
@@ -78,13 +78,13 @@ func Literal(text string) Node {
 		return Empty
 	}
 	if text.Len() == 1 {
-		return Lit{C: text[0]}
+		return Lit{text[0]}
 	}
 	let mut parts = []Node{}
 	for i in 0..text.Len() {
-		parts = parts.Append(Lit{C: text[i]})
+		parts = parts.Append(Lit{text[i]})
 	}
-	Cat{Parts: parts}
+	Cat{parts}
 }
 
 // LiteralRoundTrip: the literal of any text, metas included, prints and
@@ -101,7 +101,7 @@ law LiteralRoundTrip(text string) {
 
 // Search is the pattern that matches every text that holds a match of n:
 // .*n.* in the syntax.
-func Search(n Node) Node { Cat{Parts: []Node{Star{Of: Any}, n, Star{Of: Any}}} }
+func Search(n Node) Node { Cat{[]Node{Star{Any}, n, Star{Any}}} }
 
 // Size is the number of nodes of n, a Group counted twice, once for each
 // end of what it captures.

@@ -349,7 +349,7 @@ law EveryControlHasAName(stated string, text string, deep bool, hide bool) {
 		label
 	}
 	let glyph Node[int] = Glyph{Paths: "", Stroked: true, Skin: Bare()}
-	let p Node[int] = Press{Sem: Sem{..Of(Button), Name: stated, Key: "p"}, Skin: Control{Root: Bare(), Plate: Bare(), Content: Bare()}, On: option.Some[int]{Value: 1}, Kids: []Node[int]{glyph, inner}}
+	let p Node[int] = Press{Sem: Sem{..Of(Button), Name: stated, Key: "p"}, Skin: Control{Root: Bare(), Plate: Bare(), Content: Bare()}, On: option.Some[int]{1}, Kids: []Node[int]{glyph, inner}}
 	let seen = if deep && hide { "" } else { text }
 	let want = if stated != "" { stated } else { seen }
 	Name(p) == want && (Nameless(p).Len() == 1) == (want == "") && ControlCount(p) == 1

@@ -94,7 +94,7 @@ func Total(parts []Part) int {
 law SharesCoverExactly(partSizes []int, shareSizes []int, exact bool) {
 	let parts = partsOf(partSizes)
 	let shares = if exact && parts.Len() > 0 { split(Total(parts), shareSizes) } else { sharesOf(shareSizes) }
-	let d = Step(Staging{Parts: parts, Note: ""}, Place{Shares: shares})
+	let d = Step(Staging{Parts: parts, Note: ""}, Place{shares})
 	match moved(d) {
 	case option.Some[Job] as s:
 		match s.Value {
@@ -284,13 +284,13 @@ func signalOf(n int, shareSizes []int, text string) Signal {
 	case 0:
 		Add{Name: text, Size: k % 500}
 	case 1:
-		Place{Shares: sharesOf(shareSizes)}
+		Place{sharesOf(shareSizes)}
 	case 2:
 		Cancel
 	case 3:
 		Touch
 	case 4:
-		SharesWritten{Refs: []Ref{Ref{ID: text, Size: 1}}}
+		SharesWritten{[]Ref{Ref{ID: text, Size: 1}}}
 	case 5:
 		SharesLost{Refs: []Ref{}, Why: text}
 	case 6:
@@ -317,7 +317,7 @@ func timer(s Job) option.Option[machines.Timeout[Signal]] {
 func outcome(o Outcome) Signal {
 	match o {
 	case AllTaken as a:
-		SharesWritten{Refs: a.Refs}
+		SharesWritten{a.Refs}
 	case SomeLost as d:
 		SharesLost{Refs: d.Refs, Why: d.Why}
 	}
@@ -328,7 +328,7 @@ func outcome(o Outcome) Signal {
 func work(s Job) option.Option[machines.Work[Signal, Targets | time.Scheduler]] {
 	match s {
 	case Writing as p:
-		option.Some{machines.Work{Start: func(send entry func(e Signal)) needs Targets | time.Scheduler {
+		option.Some{machines.Work{func(send entry func(e Signal)) needs Targets | time.Scheduler {
 			actor.Child(send, machines.Start(Runner, p.Shares), 1, outcome)
 		}}}
 	case RollingBack as v:

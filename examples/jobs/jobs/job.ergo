@@ -106,9 +106,9 @@ func Step(s State, sig Signal) machines.Decision[State, State] {
 func Timer(s State) option.Option[machines.Timeout[Signal]] {
 	match s {
 	case Queued:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: QueueFor, Signal: Start}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: QueueFor, Signal: Start}}
 	case Running:
-		option.Some[machines.Timeout[Signal]]{Value: machines.Timeout[Signal]{In: RunFor, Signal: Finish}}
+		option.Some[machines.Timeout[Signal]]{machines.Timeout[Signal]{In: RunFor, Signal: Finish}}
 	case Done, Cancelled:
 		option.None
 	}

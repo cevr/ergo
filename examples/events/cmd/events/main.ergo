@@ -47,7 +47,7 @@ func Parse(args []string) Mode fails os.Exit {
 			return os.Exit{Code: 2, Message: "events: N must be a count\n\(Usage)"}
 		}
 		if n >= 0 {
-			return Gen{N: n}
+			return Gen{n}
 		}
 	}
 	os.Exit{Code: 2, Message: Usage}
@@ -112,7 +112,7 @@ law ParseModesAndStreamingTalliesAgree(count uint8, bad string) {
 	case os.Exit:
 		return false
 	}
-	let wantGen = Gen{N: int(count)}
+	let wantGen = Gen{int(count)}
 	if gen != wantGen {
 		return false
 	}
@@ -147,11 +147,11 @@ law ParseModesAndStreamingTalliesAgree(count uint8, bad string) {
 		return false
 	}
 	let log = conn.Generate(int(count % 12))
-	let streamed = Tally(Stream, io.CutAt(log, []int{}), io.Input{Text: log}) catch {
+	let streamed = Tally(Stream, io.CutAt(log, []int{}), io.Input{log}) catch {
 	case os.Exit:
 		return false
 	}
-	let wholeTally = Tally(Whole, io.CutAt(log, []int{}), io.Input{Text: log}) catch {
+	let wholeTally = Tally(Whole, io.CutAt(log, []int{}), io.Input{log}) catch {
 	case os.Exit:
 		return false
 	}

@@ -80,7 +80,7 @@ type lawRefused { Text string }
 // buildRefuse is a Build that fails with its own failure, carrying the
 // value of -s.
 func buildRefuse(v Values) lawCommand fails lawRefused {
-	return lawRefused{Text: lawText.Get(v)}
+	return lawRefused{lawText.Get(v)}
 }
 
 // HelpNamesEveryCommand: a level's help lists every descendant path, each
@@ -118,12 +118,12 @@ type Version { Text string }
 
 func ParseRoot[C, E](root Root[C, E], args []string) C fails E | Version | Help | Unknown | NeedsValue | Invalid | Missing | Extra | UnknownCommand {
 	if args.Len() > 0 && (args[0] == "--help" || args[0] == "-help" || args[0] == "-h") {
-		return Help{Text: RootUsage(root)}
+		return Help{RootUsage(root)}
 	}
 	if args.Len() > 0 && args[0] == "--version" {
 		match root.Version {
 		case option.Some as v:
-			return Version{Text: v.Value}
+			return Version{v.Value}
 		case option.None:
 		}
 	}
@@ -162,7 +162,7 @@ law ParseRootAndUsageAgree(arg string) {
 // with that text and RootUsage lists --version; when Version is None,
 // --version fails UnknownCommand and RootUsage omits it.
 law ParseRootVersion(ver string, hasVersion bool) {
-	let vOpt = if hasVersion { option.Some[string]{Value: ver} } else { option.None }
+	let vOpt = if hasVersion { option.Some[string]{ver} } else { option.None }
 	let root = Root[lawCommand]{Name: "law", Usage: "law", Commands: lawCommands(), Version: vOpt}
 	let usage = RootUsage(root)
 	if hasVersion != strings.Contains(usage, "--version") {
@@ -207,7 +207,7 @@ law RenderParseTreeRoundTrip(n int, text string, num int, items []string, rest [
 	for r in rest { args = args.Append(r) }
 	let v = try ParseCommand("tree", "", commands, args)
 	let again = try ParseCommand("tree", "", commands, RenderCommand(path, v))
-	Equal(v, again) && treeText.Get(again) == option.Some[string]{Value: text} && treeNumber.Get(again) == option.Some[int]{Value: num} && sameStrings(treeItems.Get(again), items) && sameStrings(Rest(again), rest)
+	Equal(v, again) && treeText.Get(again) == option.Some[string]{text} && treeNumber.Get(again) == option.Some[int]{num} && sameStrings(treeItems.Get(again), items) && sameStrings(Rest(again), rest)
 }
 
 let treeText = OptionalString("text", "optional text").WithAlias("t")
@@ -273,7 +273,7 @@ func parseLevel[C, E](name string, usage string, groups []string, commands []Com
 	case option.Some[Command[C, E]] as own:
 		let leaf = own.Value
 		if helpAsked(Set{..leaf.Set, Name: name}, args) {
-			return Help{Text: CommandUsage(name, usage, commands)}
+			return Help{CommandUsage(name, usage, commands)}
 		}
 		if args.Len() == 0 || strings.HasPrefix(first, "-") || leaf.Set.Args.Len() > 0 {
 			let v = try Parse(Set{..leaf.Set, Name: name}, args)
@@ -281,7 +281,7 @@ func parseLevel[C, E](name string, usage string, groups []string, commands []Com
 		}
 	case option.None:
 		if helpAsked(Set{Name: name, Usage: usage, Flags: []Flag{}, Args: []ArgSpec{}}, args) {
-			return Help{Text: CommandUsage(name, usage, commands)}
+			return Help{CommandUsage(name, usage, commands)}
 		}
 	}
 	UnknownCommand{Name: first, Known: commandNames(commands), Group: groups}
@@ -309,7 +309,7 @@ law OwnLeafDispatchesFlagsAndRejectsWords(n int, word string, text string) {
 	let commands = commandBareTree(depth + 1)
 	let groups = treeGroupPath(depth)
 	let v = try ParseCommand("tree", "", commands, groups.Append("-t="+text))
-	if !(treeText.Get(v) == option.Some[string]{Value: text}) {
+	if !(treeText.Get(v) == option.Some[string]{text}) {
 		return false
 	}
 	let bad = if word == "" || word == "read" || word == "group" || strings.HasPrefix(word, "-") { "bogus" } else { word }
@@ -329,7 +329,7 @@ law OwnLeafDispatchesFlagsAndRejectsWords(n int, word string, text string) {
 func ownLeaf[C, E](commands []Command[C, E]) option.Option[Command[C, E]] {
 	for c in commands {
 		if c.Name == "" && c.Commands.Len() == 0 {
-			return option.Some[Command[C, E]]{Value: c}
+			return option.Some[Command[C, E]]{c}
 		}
 	}
 	option.None

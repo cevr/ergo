@@ -19,15 +19,15 @@ func drawPipelineRequest(step int) pipelineapi.Request needs gen.Draws {
 	let name = gen.OneOf(Names)
 	match gen.IntIn(0, 5) {
 	case 0, 1:
-		pipelineapi.SubmitRequest{C: pipeline.SubmitRun{ID: "c\(step)", Run: name, Stages: gen.IntIn(0, 4)}}
+		pipelineapi.SubmitRequest{pipeline.SubmitRun{ID: "c\(step)", Run: name, Stages: gen.IntIn(0, 4)}}
 	case 2:
-		pipelineapi.CancelRequest{C: pipeline.CancelRun{ID: "c\(step)", Run: name, Why: "stop"}}
+		pipelineapi.CancelRequest{pipeline.CancelRun{ID: "c\(step)", Run: name, Why: "stop"}}
 	case 3:
-		pipelineapi.RetryRequest{C: pipeline.RetryRun{ID: "c\(step)", Run: name, Stage: gen.IntIn(0, 2)}}
+		pipelineapi.RetryRequest{pipeline.RetryRun{ID: "c\(step)", Run: name, Stage: gen.IntIn(0, 2)}}
 	case 4:
 		pipelineapi.BoardRequest
 	case _:
-		pipelineapi.RunOfRequest{Id: name}
+		pipelineapi.RunOfRequest{name}
 	}
 }
 
@@ -110,23 +110,23 @@ func apiExploreTestsWithin(run func(e testing.ApiExploration[string, pipelineapi
 	with context { time.Scheduler: clock, pipeline.Runner: runners.New(table) } {
 		let refM = pipeline.Open(memory.New[pipeline.Entry]()) catch {
 		case domain.Conflict, domain.Reused, domain.Unkept:
-			return testing.Refused{Why: "open"}
+			return testing.Refused{"open"}
 		}
 		let hubM = pipeline.Open(memory.New[pipeline.Entry]()) catch {
 		case domain.Conflict, domain.Reused, domain.Unkept:
-			return testing.Refused{Why: "open"}
+			return testing.Refused{"open"}
 		}
 		let cliM = pipeline.Open(memory.New[pipeline.Entry]()) catch {
 		case domain.Conflict, domain.Reused, domain.Unkept:
-			return testing.Refused{Why: "open"}
+			return testing.Refused{"open"}
 		}
 		let mcpM = pipeline.Open(memory.New[pipeline.Entry]()) catch {
 		case domain.Conflict, domain.Reused, domain.Unkept:
-			return testing.Refused{Why: "open"}
+			return testing.Refused{"open"}
 		}
 		let rpcM = pipeline.Open(memory.New[pipeline.Entry]()) catch {
 		case domain.Conflict, domain.Reused, domain.Unkept:
-			return testing.Refused{Why: "open"}
+			return testing.Refused{"open"}
 		}
 		with context { pipeline.Pipeline: refM } {
 			let refCtx = scope.InForce[pipeline.Pipeline]()

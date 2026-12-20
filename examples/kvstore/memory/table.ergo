@@ -19,7 +19,7 @@ import sync
 type Table { entries sync.Ref[Map[string, string]] } implements kv.Store
 
 // NewTable is an empty Table.
-func NewTable() Table { Table{entries: sync.NewRef[Map[string, string]](Map[string, string]{})} }
+func NewTable() Table { Table{sync.NewRef[Map[string, string]](Map[string, string]{})} }
 
 // Get is the value of key.
 func Get(t Table, key string) string fails kv.Missing | kv.Broken {
@@ -27,7 +27,7 @@ func Get(t Table, key string) string fails kv.Missing | kv.Broken {
 	case option.Some[string] as v:
 		v.Value
 	case option.None:
-		kv.Missing{Key: key}
+		kv.Missing{key}
 	}
 }
 
@@ -45,7 +45,7 @@ func Delete(t Table, key string) fails kv.Missing | kv.Broken {
 		(true, entries.Delete(key))
 	}
 	if !found {
-		return kv.Missing{Key: key}
+		return kv.Missing{key}
 	}
 }
 

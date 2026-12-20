@@ -32,7 +32,7 @@ func IsCommitID(s string) bool {
 func Main(r Remote, remote string) string fails queue.GitFailed {
 	let f = strings.Fields(try ok(r.g, r.repo, []string{"ls-remote", remote, "refs/heads/main"}))
 	if f.Len() < 2 || !IsCommitID(f[0]) {
-		return queue.GitFailed{Reason: "\(remote) has no refs/heads/main"}
+		return queue.GitFailed{"\(remote) has no refs/heads/main"}
 	}
 	f[0]
 }
@@ -44,7 +44,7 @@ func Main(r Remote, remote string) string fails queue.GitFailed {
 // Both ids are full commit ids, or the push fails GitFailed.
 func Push(r Remote, remote string, old string, new string) fails queue.PushRefused | queue.GitFailed {
 	if !IsCommitID(old) || !IsCommitID(new) {
-		return queue.GitFailed{Reason: "a push needs two commit ids, not \(old) and \(new)"}
+		return queue.GitFailed{"a push needs two commit ids, not \(old) and \(new)"}
 	}
 	let at = try r.Main(remote)
 	if at != old {

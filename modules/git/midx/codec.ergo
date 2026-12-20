@@ -49,7 +49,7 @@ func verifyChecksum(format oid.Format, raw []byte) oid.OID fails Truncated | Che
 
 func parseChunkTable(raw []byte, chunkCount int, bodyEnd int) []chunkSpan fails Truncated | BadChunkTable {
 	if chunkCount <= 0 {
-		return BadChunkTable{Reason: "chunk count must be positive"}
+		return BadChunkTable{"chunk count must be positive"}
 	}
 	let tableEnd = 12 + (chunkCount+1)*12
 	if tableEnd > bodyEnd {
@@ -62,30 +62,30 @@ func parseChunkTable(raw []byte, chunkCount int, bodyEnd int) []chunkSpan fails 
 		let base = 12 + i*12
 		let idBytes = raw[base : base+4]
 		if idBytes[0] == byte(0) && idBytes[1] == byte(0) && idBytes[2] == byte(0) && idBytes[3] == byte(0) {
-			return BadChunkTable{Reason: "unexpected zero chunk ID before terminator"}
+			return BadChunkTable{"unexpected zero chunk ID before terminator"}
 		}
 		let id = idBytes.Text()
 		if seen.Get(id) != option.None {
-			return BadChunkTable{Reason: "duplicate chunk ID " + id}
+			return BadChunkTable{"duplicate chunk ID " + id}
 		}
 		seen[id] = true
 		let off = readU64BE(raw, base+4)
 		if off < uint64(tableEnd) || off > uint64(bodyEnd) {
-			return BadChunkTable{Reason: "chunk offset out of bounds for " + id}
+			return BadChunkTable{"chunk offset out of bounds for " + id}
 		}
 		if i > 0 && off < offs[i-1] {
-			return BadChunkTable{Reason: "chunk offsets are not ascending"}
+			return BadChunkTable{"chunk offsets are not ascending"}
 		}
 		ids = ids.Append(id)
 		offs = offs.Append(off)
 	}
 	let termBase = 12 + chunkCount*12
 	if raw[termBase] != byte(0) || raw[termBase+1] != byte(0) || raw[termBase+2] != byte(0) || raw[termBase+3] != byte(0) {
-		return BadChunkTable{Reason: "missing terminating zero chunk entry"}
+		return BadChunkTable{"missing terminating zero chunk entry"}
 	}
 	let endOff = readU64BE(raw, termBase+4)
 	if endOff < offs[chunkCount-1] || endOff > uint64(bodyEnd) {
-		return BadChunkTable{Reason: "terminating chunk offset out of bounds"}
+		return BadChunkTable{"terminating chunk offset out of bounds"}
 	}
 	offs = offs.Append(endOff)
 
@@ -109,29 +109,29 @@ func parsePNAM(data []byte, expectedCount int) []string fails CorruptPNAM {
 			nul = nul + 1
 		}
 		if nul >= data.Len() {
-			return CorruptPNAM{Reason: "unterminated pack name in PNAM"}
+			return CorruptPNAM{"unterminated pack name in PNAM"}
 		}
 		if nul == pos {
-			return CorruptPNAM{Reason: "empty pack name in PNAM"}
+			return CorruptPNAM{"empty pack name in PNAM"}
 		}
 		names = names.Append(data[pos:nul].Text())
 		pos = nul + 1
 	}
 	if names.Len() != expectedCount {
-		return CorruptPNAM{Reason: "PNAM pack count does not match header"}
+		return CorruptPNAM{"PNAM pack count does not match header"}
 	}
 	let padLen = data.Len() - pos
 	if padLen >= 4 {
-		return CorruptPNAM{Reason: "excessive trailing padding in PNAM"}
+		return CorruptPNAM{"excessive trailing padding in PNAM"}
 	}
 	for i in pos..data.Len() {
 		if data[i] != byte(0) {
-			return CorruptPNAM{Reason: "non-NUL trailing padding in PNAM"}
+			return CorruptPNAM{"non-NUL trailing padding in PNAM"}
 		}
 	}
 	for i in 1..names.Len() {
 		if names[i-1] >= names[i] {
-			return CorruptPNAM{Reason: "PNAM pack names are not strictly sorted"}
+			return CorruptPNAM{"PNAM pack names are not strictly sorted"}
 		}
 	}
 	names
@@ -156,7 +156,7 @@ func parseOIDF(data []byte) []uint32 fails CorruptFanout {
 
 func parseLOFF(data []byte) []uint64 fails BadChunkTable {
 	if data.Len()%8 != 0 {
-		return BadChunkTable{Reason: "LOFF chunk length is not a multiple of 8"}
+		return BadChunkTable{"LOFF chunk length is not a multiple of 8"}
 	}
 	let count = data.Len() / 8
 	let mut out = slices.WithCapacity[uint64](count)
@@ -188,11 +188,11 @@ func Parse(format oid.Format, raw []byte) MIDX fails Truncated | BadMagic | Unsu
 		return Truncated{Expected: minLen, Got: raw.Len()}
 	}
 	if raw[0] != byte(0x4d) || raw[1] != byte(0x49) || raw[2] != byte(0x44) || raw[3] != byte(0x58) {
-		return BadMagic{Reason: "missing MIDX magic"}
+		return BadMagic{"missing MIDX magic"}
 	}
 	let version = int(raw[4])
 	if version != 1 {
-		return UnsupportedVersion{Version: version}
+		return UnsupportedVersion{version}
 	}
 	let hashVer = int(raw[5])
 	if hashVer != expectedHashVersion(format) {
@@ -208,25 +208,25 @@ func Parse(format oid.Format, raw []byte) MIDX fails Truncated | BadMagic | Unsu
 
 	let pnamSpan = match slices.Find(spans, func(c chunkSpan) bool { c.id == "PNAM" }) {
 	case option.None:
-		return MissingChunk{ChunkID: "PNAM"}
+		return MissingChunk{"PNAM"}
 	case option.Some[chunkSpan] as s:
 		s.Value
 	}
 	let oidfSpan = match slices.Find(spans, func(c chunkSpan) bool { c.id == "OIDF" }) {
 	case option.None:
-		return MissingChunk{ChunkID: "OIDF"}
+		return MissingChunk{"OIDF"}
 	case option.Some[chunkSpan] as s:
 		s.Value
 	}
 	let oidlSpan = match slices.Find(spans, func(c chunkSpan) bool { c.id == "OIDL" }) {
 	case option.None:
-		return MissingChunk{ChunkID: "OIDL"}
+		return MissingChunk{"OIDL"}
 	case option.Some[chunkSpan] as s:
 		s.Value
 	}
 	let ooffSpan = match slices.Find(spans, func(c chunkSpan) bool { c.id == "OOFF" }) {
 	case option.None:
-		return MissingChunk{ChunkID: "OOFF"}
+		return MissingChunk{"OOFF"}
 	case option.Some[chunkSpan] as s:
 		s.Value
 	}
@@ -238,12 +238,12 @@ func Parse(format oid.Format, raw []byte) MIDX fails Truncated | BadMagic | Unsu
 	let wantOidl = n * hashLen
 	let gotOidl = oidlSpan.end - oidlSpan.start
 	if gotOidl != wantOidl {
-		return BadChunkTable{Reason: "OIDL chunk length does not match OIDF count"}
+		return BadChunkTable{"OIDL chunk length does not match OIDF count"}
 	}
 	let wantOoff = n * 8
 	let gotOoff = ooffSpan.end - ooffSpan.start
 	if gotOoff != wantOoff {
-		return BadChunkTable{Reason: "OOFF chunk length does not match OIDF count"}
+		return BadChunkTable{"OOFF chunk length does not match OIDF count"}
 	}
 
 	let loff = match slices.Find(spans, func(c chunkSpan) bool { c.id == "LOFF" }) {
@@ -261,7 +261,7 @@ func Parse(format oid.Format, raw []byte) MIDX fails Truncated | BadMagic | Unsu
 			oid.Zero(format)
 		}
 		if i > 0 && oid.Compare(entries[i-1].OID, id) >= 0 {
-			return UnsortedOIDs{Index: i}
+			return UnsortedOIDs{i}
 		}
 		let b = int(id.Raw[0])
 		let bucketLo = if b == 0 { 0 } else { int(fanout[b-1]) }
@@ -345,7 +345,7 @@ func At(m MIDX, i int) option.Option[Location] {
 	if i < 0 || i >= m.entries.Len() {
 		return option.None
 	}
-	option.Some[Location]{Value: m.entries[i]}
+	option.Some[Location]{m.entries[i]}
 }
 
 // PackNames implements MIDXReader.PackNames on MIDX.
@@ -379,7 +379,7 @@ func Lookup(m MIDX, id oid.OID) option.Option[Location] {
 		let mid = lo + (hi-lo)/2
 		let cmp = oid.Compare(m.entries[mid].OID, id)
 		if cmp == 0 {
-			return option.Some[Location]{Value: m.entries[mid]}
+			return option.Some[Location]{m.entries[mid]}
 		}
 		if cmp < 0 {
 			lo = mid + 1
