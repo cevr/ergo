@@ -2146,7 +2146,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			t.deferBranchHint = deferHere
 			litRes
 		} else {
-			expr(s, k, t, a, if fixedLit { callRowValueParams(s, want) } else { want })
+			expr(s, k, t, a, want)
 		}
 		t.inferring = option.None
 		t.deferLitDiag = prevDefer
@@ -2231,7 +2231,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			// (the litArg path above).
 			let deferHere = t.deferBranchHint
 			t.deferBranchHint = false
-			let got = typed(s, k, t, a, callRowValueParams(s, Exactly{T: expected}))
+			let got = typed(s, k, t, a, Exactly{T: expected})
 			t.deferBranchHint = deferHere
 			t.inferring = option.None
 			t.what = prevWhat
@@ -2695,40 +2695,6 @@ func argMismatch(s mut store.Store, k Pkg, t mut Typer, f Fn, frame infer.Call, 
 	}
 }
 
-// callRowValueParams is w with each parameter of its function type that
-// is a row (an error row parameter's binding, met as a parameter's type:
-// sameErr func(E, E) bool) written as the value type of that row, its one
-// type when it has one (unify.go: the Union of the row): the literal it
-// types declares its parameters with them.
-func callRowValueParams(s mut store.Store, w Want) Want {
-	let sig = match w {
-	case Exactly as e:
-		e.T
-	case _:
-		return w
-	}
-	if store.KindOfType(*s, sig) != store.KSig {
-		return w
-	}
-	let ops = store.OperandsOf(*s, sig)
-	let n = ops.Len()
-	let mut params = []dense.ID[store.TKey]{}
-	let mut changed = false
-	for p in ops[0 : n-3] {
-		let pops = store.OperandsOf(*s, p)
-		if store.KindOfType(*s, p) != store.KRow || pops.Len() == 0 {
-			params = params.Append(p)
-			continue
-		}
-		changed = true
-		params = params.Append(if pops.Len() == 1 { pops[0] } else { store.TRowValue(s, pops) })
-	}
-	if !changed {
-		return w
-	}
-	Exactly{T: store.TSigWith(s, params, ops[n-3], ops[n-2], ops[n-1], store.SigDefects(*s, sig))}
-}
-
 // callNotError is the type that meets a free error row parameter of f
 // in a type position of the parameter type p (walked beside the
 // argument's type a) when it binds none: a named type that is no error
@@ -2929,6 +2895,39 @@ law NonErrorTypesBindNoErrorRow(n int) {
 		return msgs == "" && untyped == 0
 	}
 	strings.HasPrefix(msgs, "S108 the argument has type ") && strings.Contains(msgs, "Plain binds an error row parameter, and no error row or catch arm of this package names Plain") && strings.Count(msgs, "\n") == 1
+}
+
+// RowsGoIntoUnionsOfTheirMembers: a literal's parameter typed by an error
+// row parameter F holds F's binding, the row of k failures its first
+// argument fails with (machines.Attempt's onFailure), and it goes into a
+// declared union exactly when every member of the row is a variant of the
+// union (typeops.go assignability, clause 4: a row value into a union
+// that lists each of its error types).
+law RowsGoIntoUnionsOfTheirMembers(n int) {
+	let k = 1 + n%3
+	let mask = (n / 3) % 8
+	let mut row = []string{}
+	let mut checks = ""
+	for i in 0..k {
+		row = row.Append("E\(i)")
+		checks = checks + "\tif n == \(i) {\n\t\treturn E\(i)\n\t}\n"
+	}
+	let mut members = "Got"
+	let mut admitted = true
+	for i in 0..3 {
+		if (mask>>i)%2 == 1 {
+			members = members + " | E\(i)"
+		} else if i < k {
+			admitted = false
+		}
+	}
+	let failsRow = strings.Join(row, " | ")
+	let src = "type Got {}\ntype E0 {}\ntype E1 {}\ntype E2 {}\ntype Sig = \(members)\nfunc pick(n int) int fails \(failsRow) {\n\(checks)\tn\n}\nfunc attempt[T, F](run func() T fails F, bad func(f F) int) int { 0 }\nfunc g(n int) int {\n\tattempt(func() int fails \(failsRow) { try pick(n) }, func(failure) {\n\t\tlet s Sig = failure\n\t\t_ = s\n\t\t0\n\t})\n}\n"
+	let (msgs, untyped) = callCheckOf(src)
+	if admitted {
+		return msgs == "" && untyped == 0
+	}
+	strings.HasPrefix(msgs, "S108 cannot use ") && strings.Count(msgs, "\n") == 1
 }
 
 // paramsFree is whether any of the parameter types ps mentions a

@@ -2112,7 +2112,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	let unionTarget = if isAliasType(*s, k, uw0) { underW } else { uw0 }
 	let vs = unionVariantsOf(s, k, k.facts, unionTarget)
 	if vs.Len() > 0 {
-		if store.KindOfType(*s, ug0) == store.KRowValue {
+		if store.KindOfType(*s, ug0) == store.KRowValue || store.KindOfType(*s, ug0) == store.KRow {
 			let mut allIn = true
 			for elem in store.OperandsOf(*s, ug0) {
 				let mut inU = false
