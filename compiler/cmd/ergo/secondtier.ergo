@@ -9,6 +9,7 @@ import exec
 import fs
 import fstest
 import option
+import slices
 import strconv
 import strings
 
@@ -205,7 +206,8 @@ func secondTierLineIs(line string, word string, name string) bool {
 // line per obligation with the runner's verdict word (ok, FAIL, or REFUSED
 // for a name it has no case for), never "bad -k pattern", and exits 1 when
 // any failed, else 2 when any is refused, else 0, counting what the lines
-// say.
+// say. The runner judges only the obligations it is handed: no case of
+// another name comes back.
 law TheSecondTierKeepsEachObligationsVerdict(n int where 0 <= n && n <= 400, k int where 1 <= k && k <= 4, mask int where 0 <= mask && mask < 256, shapes int where 0 <= shapes && shapes < 256) {
 	let mut failing = []bool{}
 	let mut named = []bool{}
@@ -237,9 +239,18 @@ law TheSecondTierKeepsEachObligationsVerdict(n int where 0 <= n && n <= 400, k i
 	}
 	let u = testexec.Undecided{Package: "p", Name: names[0], Reason: "the evaluator does not run it", Others: others, Decided: ""}
 	let scratch = fstest.NewMemory()
-	let out = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		secondTierPackage("p", "p", u, option.None, secondTierProgram(k, failing), "p", "", "", uint64(1))
+	let judged = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
+		testCmdSecondTier(option.None, secondTierProgram(k, failing), "p", "", names, "", uint64(1)) catch {
+		case backend.Refused:
+			return false
+		}
 	}
+	for c in judged {
+		if !slices.Contains(names, c.Name) && !slices.Contains(names, c.Label) {
+			return false
+		}
+	}
+	let out = secondTierOutcome("p", "p", u, secondTierNames(u), judged, option.None)
 	if strings.Contains(out.Stdout+out.Stderr, "bad -k pattern") {
 		return false
 	}
