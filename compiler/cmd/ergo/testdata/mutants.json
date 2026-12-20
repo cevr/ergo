@@ -19,7 +19,7 @@
     "test-extern-rows": [
       "sh",
       "-c",
-      "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}/std\nset +e\nERGO_STD={root}/std \"$tmp/self\" test --fresh -j 1 ./toml >\"$tmp/out\" 2>&1\nset -e\n! grep -q 'no native for extern toml.fromJSON' \"$tmp/out\"\n"
+      "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}/std\nset +e\nERGO_STD={root}/std \"$tmp/self\" test --fresh -j 1 ./toml >\"$tmp/out\" 2>&1\nset -e\ngrep -q 'ok law FromJSONAgreesWithGo .*(evaluated)' \"$tmp/out\"\n"
     ]
   },
   "mutants": [
