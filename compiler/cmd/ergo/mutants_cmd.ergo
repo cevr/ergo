@@ -2998,10 +2998,14 @@ func stageMutantModuleDir(scratchModuleDir string, moduleRoot string, dir string
 		return mutantsFail{Code: 2, Message: dir + ": cannot read module directory"}
 	}
 	for name in names {
-		if name == "testdata" || strings.HasPrefix(name, ".") {
+		if strings.HasPrefix(name, ".") {
 			continue
 		}
 		let full = filepath.Join([]string{dir, name})
+		if name == "testdata" {
+			try mutantsStageTestdata(scratchModuleDir, moduleRoot, full)
+			continue
+		}
 		if strings.HasSuffix(name, ".ergo") {
 			let txt = fs.Files.ReadFile(full) catch {
 			case fs.NotFound | fs.Denied | fs.Failed:
@@ -3028,6 +3032,89 @@ func stageMutantModuleDir(scratchModuleDir string, moduleRoot string, dir string
 			}
 			try stageMutantModuleDir(scratchModuleDir, moduleRoot, full)
 		}
+	}
+}
+
+// mutantsStageTestdata copies every file under dir, a testdata folder of
+// the module at moduleRoot, into the scratch module as is (a package's
+// check reads its assets there, and its tests their fixtures), skipping
+// dot-names; a nested ergo.mod there is a fixture's file, copied, never a
+// module the walk skips. A dir that is no folder is left out.
+func mutantsStageTestdata(scratchModuleDir string, moduleRoot string, dir string) fails mutantsFail needs fs.Files | fs.Writes {
+	let st = fs.Files.Stat(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return
+	}
+	if !st.Dir {
+		return
+	}
+	let names = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return mutantsFail{Code: 2, Message: dir + ": cannot read testdata directory"}
+	}
+	for name in names {
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		let full = filepath.Join([]string{dir, name})
+		let fst = fs.Files.Stat(full) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if fst.Dir {
+			try mutantsStageTestdata(scratchModuleDir, moduleRoot, full)
+			continue
+		}
+		let txt = fs.Files.ReadFile(full) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return mutantsFail{Code: 2, Message: full + ": cannot read testdata file"}
+		}
+		let dst = filepath.Join([]string{scratchModuleDir, mutantRelToBase(moduleRoot, moduleRoot, full)})
+		fs.Writes.MkdirAll(filepath.Dir(dst)) catch {
+		case fs.Denied | fs.Failed:
+			return mutantsFail{Code: 2, Message: dst + ": cannot write testdata file"}
+		}
+		fs.Writes.WriteFile(dst, txt) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return mutantsFail{Code: 2, Message: dst + ": cannot write testdata file"}
+		}
+	}
+}
+
+// MutantScratchStagesTheTestdataOfItsPackages: the scratch module a row's
+// killers run in holds every file of each package's testdata folder as is
+// (the asset an embed reads, a fixture module's ergo.mod in it), besides
+// the package's sources, so the package checks there as in the tree; dot
+// names and nested modules stay out.
+law MutantScratchStagesTheTestdataOfItsPackages(asset string) {
+	let mem = fstest.NewMemory()
+	let paths = []string{"/ws/ergo.mod", "/ws/p/a.ergo", "/ws/p/testdata/asset.txt", "/ws/p/testdata/fix/ergo.mod", "/ws/p/testdata/fix/main.ergo", "/ws/p/.hidden/x.ergo", "/ws/sub/ergo.mod", "/ws/sub/b.ergo"}
+	let texts = []string{"module sample\n", "func A() int { 1 }\n", asset, "module fix\n", "func main() {}\n", "func X() {}\n", "module sub\n", "func B() {}\n"}
+	for i, path in paths {
+		mem.MkdirAll(filepath.Dir(path)) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+		mem.WriteFile(path, texts[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let scratch = MutantScratchModuleDir("/ws", "")
+	with context { fs.Files: mem, fs.Writes: mem } {
+		stageMutantModuleScratch(scratch, "/ws") catch {
+		case mutantsFail:
+			return false
+		}
+	}
+	mutantsScratchRead(mem, scratch+"/p/a.ergo") == "func A() int { 1 }\n" && mutantsScratchRead(mem, scratch+"/p/testdata/asset.txt") == asset && mutantsScratchRead(mem, scratch+"/p/testdata/fix/ergo.mod") == "module fix\n" && mutantsScratchRead(mem, scratch+"/p/testdata/fix/main.ergo") == "func main() {}\n" && mutantsScratchRead(mem, scratch+"/p/.hidden/x.ergo") == "<missing>" && mutantsScratchRead(mem, scratch+"/sub/b.ergo") == "<missing>"
+}
+
+// mutantsScratchRead is path's text in mem, or "<missing>".
+func mutantsScratchRead(mem fstest.Memory, path string) string {
+	mem.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		"<missing>"
 	}
 }
 

@@ -957,7 +957,7 @@
       "origin": "wf10 GOFREE-MUTANTS-REFUSED-KILLER-IS-NOT-A-KILL",
       "file": "compiler/cmd/ergo/mutants_cmd.ergo",
       "decl": "mutantKillerAttempt",
-      "from": "\tlet killed = res.Status == 1 || (res.Status == 2 && mutantKillerFailedIn(name, res.Stdout))\n",
+      "from": "\tlet killed = (res.Status == 1 || res.Status == 2) && mutantKillerFailedIn(name, res.Stdout)\n",
       "to": "\tlet killed = res.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
@@ -1844,8 +1844,8 @@
       "origin": "MUTANTS-ERGO-JUDGES-A-KILLER-THAT-FAILS-UNDER-THE-MUTANT-AS-A-KILL r1",
       "file": "compiler/cmd/ergo/mutants_cmd.ergo",
       "decl": "mutantKillerAttempt",
-      "from": "\tlet killed = res.Status == 1 || (res.Status == 2 && mutantKillerFailedIn(name, res.Stdout))\n",
-      "to": "\tlet killed = res.Status == 1 || (res.Status == 2 && mutantKillerFailedIn(name, res.Stdout) && false)\n",
+      "from": "\tlet killed = (res.Status == 1 || res.Status == 2) && mutantKillerFailedIn(name, res.Stdout)\n",
+      "to": "\tlet killed = res.Status == 1 && mutantKillerFailedIn(name, res.Stdout)\n",
       "rule": "A killer whose own test or law defects under the mutant (ergo test exits 2 with its FAIL line and the FAIL summary, docs/spec/runtime.md Tests 3) kills the row; only a status-2 run that decided no verdict for the killer is ergo test's refusal.",
       "killers": [
         "compiler/cmd/ergo:law:KillerThatFailsUnderTheMutantIsAKill"
@@ -1890,6 +1890,16 @@
       "to": "\tlet killed = res.Status == 1 || (res.Status == 2 && mutantKillerFailedIn(name, res.Stdout))\n",
       "rule": "An ergo test killer that exits 1 under the mutant kills only with its own FAIL line; a REFUSED or DISAGREE line, or another test's FAIL, is unjudged with that line as its reason.",
       "killers": ["compiler/cmd/ergo:law:KillerMustHoldUnmutatedAndFailByItsOwnLine"]
+    },
+    {
+      "name": "mutants-scratch-skips-testdata",
+      "origin": "MUTANTS-ERGO-JUDGE-KILLS-ONLY-WHEN-THE-KILLER-HOLDS-UNMUTATED-AND-FAILS-BY-ITS-OWN-LINE r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "stageMutantModuleDir",
+      "from": "\t\t\ttry mutantsStageTestdata(scratchModuleDir, moduleRoot, full)\n",
+      "to": "",
+      "rule": "The scratch module a row's killers run in holds every file of each package's testdata folder as is (an embedded asset, a fixture's ergo.mod), so a package that reads a testdata file checks there; without it every killer of such a package fails unmutated with 'does not check'.",
+      "killers": ["compiler/cmd/ergo:law:MutantScratchStagesTheTestdataOfItsPackages"]
     }
   ]
 }
