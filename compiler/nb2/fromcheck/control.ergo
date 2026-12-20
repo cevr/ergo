@@ -1853,11 +1853,13 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 			return
 		}
 		let mark = fb.backs.Len()
-		try assignLocal(pb, fb, try varOf(pb, fb, lhs), a.Rhs, op)
+		let l = try varOf(pb, fb, lhs)
+		try assignPlace(pb, fb, l, lhs, a.Rhs, op, mark)
 		storeBacks(fb, mark)
 	case syntax.StarExpr:
 		let mark = fb.backs.Len()
-		try assignLocal(pb, fb, try placeRead(pb, fb, lhs), a.Rhs, op)
+		let l = try placeRead(pb, fb, lhs)
+		try assignPlace(pb, fb, l, lhs, a.Rhs, op, mark)
 		storeBacks(fb, mark)
 	case syntax.SelectorExpr as se:
 		let upd = if op == 0 { try selfUpdate(pb, fb, lhs, a.Rhs) } else { -1 }
@@ -2547,6 +2549,12 @@ func samePlace(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], y dense.ID[syntax.
 // readTaken reads a self-update's receiver out of the place the
 // assignment writes (fb.take), the base local placeRead left.
 func readTaken(pb mut Pb, fb mut Fb) int {
+	if fb.take.field < 0 {
+		// A whole place (assignPlace): its local is the receiver.
+		let w = fb.take.base
+		fb.take = take{..fb.take, node: -1, cur: w}
+		return w
+	}
 	let t = newLocal(fb, pb.tab.Types[fb.locals[fb.take.base]].Fields[fb.take.field].T)
 	emit(fb, ins(mir.OField, t, fb.take.base, fb.take.field, -1))
 	fb.take = take{..fb.take, node: -1, cur: t}
@@ -2573,9 +2581,11 @@ func takeOut(fb mut Fb, mark int, v int) {
 	}
 	fb.code = fb.code[0 : fb.code.Len()-1]
 	releaseFields(fb, mark, []int{})
-	let z = newLocal(fb, fb.locals[t.cur])
-	emit(fb, ins(mir.OZero, z, -1, -1, -1))
-	emit(fb, ins(mir.OSetField, t.base, z, t.field, -1))
+	if t.field >= 0 {
+		let z = newLocal(fb, fb.locals[t.cur])
+		emit(fb, ins(mir.OZero, z, -1, -1, -1))
+		emit(fb, ins(mir.OSetField, t.base, z, t.field, -1))
+	}
 	emit(fb, last)
 }
 
@@ -2661,6 +2671,70 @@ func afterCall(fb mut Fb, mark int) {
 }
 
 // assignLocal stores rhs (op it with the old value unless op is 0) in l.
+// assignPlace is assignLocal for the local l a whole place lhs was read
+// into (varOf, placeRead). When the place was read through a ref (a mut
+// parameter of a by-place twin, a shared slot: backs pushed since mark)
+// and the assignment is a self-update of it, *b = (*b).Append(x), the
+// receiver is l itself, and the ref's slot is emptied after every operand
+// is evaluated, right before the update (takeOut): l then holds the
+// value's only count and the update writes it in place where the slot's
+// count would copy it whole on every call.
+func assignPlace(pb mut Pb, fb mut Fb, l int, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node], op int, mark int) fails Refused {
+	if op != 0 || fb.backs.Len() == mark {
+		try assignLocal(pb, fb, l, rhs, op)
+		return
+	}
+	let upd = try wholeSelfUpdate(pb, fb, lhs, rhs)
+	if upd < 0 {
+		try assignLocal(pb, fb, l, rhs, op)
+		return
+	}
+	fb.take = take{node: upd, base: l, field: -1, cur: -1}
+	let v = try exprTo(pb, fb, rhs, fb.locals[l])
+	takeOut(fb, mark, v)
+	emit(fb, ins(mir.OMove, l, v, -1, -1))
+}
+
+// wholeSelfUpdate is the receiver of rhs, as a node index, when lhs = rhs
+// is a self-update p = p.M(args) of a whole place, p a name under
+// parentheses and dereferences (*b, b), else -1.
+func wholeSelfUpdate(pb mut Pb, fb mut Fb, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node]) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ce = match syntax.ViewOf(tr, rhs) {
+	case syntax.CallExpr as c:
+		c
+	case _:
+		return -1
+	}
+	let recv = match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.SelectorExpr as se:
+		se.X
+	case _:
+		return -1
+	}
+	let k = try nameUnder(pb, fb, lhs)
+	if k < 0 || k != (try nameUnder(pb, fb, recv)) {
+		return -1
+	}
+	dense.Index(recv)
+}
+
+// nameUnder is the binding of the name n is under parentheses and
+// dereferences, or -1.
+func nameUnder(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.ParenExpr as pe:
+		try nameUnder(pb, fb, pe.X)
+	case syntax.StarExpr as st:
+		try nameUnder(pb, fb, st.X)
+	case syntax.Name:
+		try bindingOf(pb, fb, n)
+	case _:
+		-1
+	}
+}
+
 func assignLocal(pb mut Pb, fb mut Fb, l int, rhs dense.ID[syntax.Node], op int) fails Refused {
 	let t = fb.locals[l]
 	let v = try exprTo(pb, fb, rhs, if op == mir.BShl || op == mir.BShr { -1 } else { t })
