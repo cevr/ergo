@@ -770,8 +770,8 @@ func mentionsSubstParam(tp TypePool, t uint32, n int, visited mut Map[uint32, bo
 	if k == KindMap {
 		return mentionsSubstParam(tp, tp.Elem[int(t)], n, visited) || mentionsSubstParam(tp, tp.Aux[int(t)], n, visited)
 	}
-	if k == KindTuple || k == KindRecord {
-		if k == KindRecord {
+	if k == KindTuple || k == KindRecord || k == KindUnion {
+		if k == KindRecord || k == KindUnion {
 			if (*visited).Get(t) != option.None {
 				return false
 			}
@@ -850,6 +850,52 @@ func substRuntimeTypeWith(tp mut TypePool, t uint32, args []uint32, seen mut Map
 		}
 		SetRecordFields(tp, nt, names, fts)
 		return nt
+	}
+	if k == KindUnion {
+		// A generic union (Option[T]) at args is the interned instance of its
+		// declaration (Option[int]), as a record's is: the one its variants'
+		// values carry.
+		match (*seen).Get(t) {
+		case option.Some{inst}:
+			return inst
+		case option.None:
+		}
+		let mut visited = Map[uint32, bool]{}
+		if !mentionsSubstParam(*tp, t, args.Len(), &visited) {
+			return t
+		}
+		let canon = programCanonicalInstance(tp, t, args, seen)
+		if canon != TypeVoid {
+			(*seen)[t] = canon
+			return canon
+		}
+		// t names its declaration's own parameters (Opt[T0] in a law over T0,
+		// whose variants are the declaration's, a parameter being one type per
+		// position): an argument its variants do not show is the parameter at
+		// its position, read at args.
+		let nm = tp.Name[int(t)]
+		let base, _ = strings.CutOrAll(nm, "[")
+		let pkg = tp.Pkg[int(t)]
+		let n = programArity(nm)
+		let baseIdx = if base == nm { TypeVoid } else { LookupTypeByKey(*tp, LookupDeclKey(pkg, base, []uint32{})) }
+		let mut got = []uint32{}
+		let mut inferVisited = Map[uint32, bool]{}
+		if baseIdx != TypeVoid && tp.Kind[int(baseIdx)] == k && n <= args.Len() && programInferArgs(*tp, baseIdx, t, &got, &inferVisited) {
+			let mut at = []uint32{}
+			for i in 0..n {
+				at = at.Append(if i < got.Len() && got[i] != TypeVoid { substRuntimeTypeWith(tp, got[i], args, seen) } else { args[i] })
+			}
+			let key = LookupDeclKey(pkg, base, at)
+			let existing = LookupTypeByKey(*tp, key)
+			if existing != TypeVoid {
+				(*seen)[t] = existing
+				return existing
+			}
+			let inst = programInstantiateIn(tp, pkg, base, at, baseIdx)
+			tp.DeclToType[key] = inst
+			(*seen)[t] = inst
+			return inst
+		}
 	}
 	t
 }
