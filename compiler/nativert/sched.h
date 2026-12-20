@@ -185,6 +185,10 @@ ErgoFiber *ergo_spawn(ErgoFiberFn fn, void *arg);
 /* The same, under Limits.Steps: its limit_steps-th reduction is its last. */
 ErgoFiber *ergo_spawn_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps);
 ErgoFiberResult ergo_join(ErgoFiber *f);
+/* ergo_join in two steps: the wait for f's end and its result, then f's
+   slot back to the pool; f stays readable between them. */
+ErgoFiberResult ergo_join_wait(ErgoFiber *f);
+void ergo_join_release(ErgoFiber *f);
 void ergo_detach(ErgoFiber *f);
 /* Parks until a wake; a wake that came first is kept (one permit). */
 void ergo_park(void);

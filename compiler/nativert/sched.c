@@ -9,6 +9,8 @@
 #endif
 #if defined(ERGO_TSAN)
 #include <sanitizer/tsan_interface.h>
+/* TSan's own entry for a 4-byte plain write (free_fiber). */
+void __tsan_write4(void *addr);
 #endif
 
 #if !defined(ERGO_FREESTANDING)
@@ -406,6 +408,11 @@ static void make_ready(ErgoFiber *f) {
 static void free_fiber(ErgoWorker *w, ErgoFiber *f) {
 #if defined(ERGO_TSAN)
     __tsan_destroy_fiber(f->tsan_fiber);
+    /* A spawn on any worker may rewrite the slot's header once it is back
+       in the pool: TSan sees the release as that write, so a read of the
+       fiber not ordered before its release is reported at every run, not
+       only when a reuse happens to race it (testdata/tla/TaskJoins.tla). */
+    __tsan_write4((void *)&f->state);
 #endif
     if (f->slot != f->sched->root_stack) {
         ergo_slot_put(&f->sched->pool, w != NULL ? &w->cache : NULL, f->slot, f->stack_lo);
@@ -542,7 +549,7 @@ void ergo_yield(void) {
     switch_to_worker(f, AFTER_YIELD);
 }
 
-ErgoFiberResult ergo_join(ErgoFiber *f) {
+ErgoFiberResult ergo_join_wait(ErgoFiber *f) {
     ErgoFiber *self = tls_now()->fiber;
     uintptr_t none = ERGO_JOIN_NONE;
     if (atomic_compare_exchange_strong_explicit(&f->joiner, &none, (uintptr_t)self, memory_order_seq_cst, memory_order_seq_cst)) {
@@ -550,8 +557,16 @@ ErgoFiberResult ergo_join(ErgoFiber *f) {
             ergo_park();
         }
     }
-    ErgoFiberResult r = f->result;
+    return f->result;
+}
+
+void ergo_join_release(ErgoFiber *f) {
     free_fiber(tls_now()->worker, f);
+}
+
+ErgoFiberResult ergo_join(ErgoFiber *f) {
+    ErgoFiberResult r = ergo_join_wait(f);
+    ergo_join_release(f);
     return r;
 }
 
