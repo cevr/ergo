@@ -1183,8 +1183,16 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 				prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
 				prog.Fns[int(fnIdx)].SlotCount = fb.SlotCount
 			case option.None:
-				// An extern the evaluator has no native for: a call is a
-				// defect naming it, never a zero result.
+				// An extern the evaluator has no native for runs the Ergo
+				// function its native.externs row names (externrows.ergo);
+				// with none, a call is a defect naming it, never a zero
+				// result.
+				let (_, tpIDs) = extractTypeParamNames(prog, p, fd.TypeParams)
+				if externrowsCompileCall(prog, p, fd.Extern, tpIDs, fnIdx, uint32(f), dc) {
+					prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
+					prog.Fns[int(fnIdx)].SlotCount = fnMeta.ParamCount
+					continue
+				}
 				let msg = NoNativeExternDefectPrefix() + ctx.PkgPath + "." + fnMeta.Name
 				let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, msg))
 				EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), uint32(f), dc)
@@ -1380,13 +1388,13 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 
 // CompileProgram compiles all packages in loadProg into a self-contained executable Program.
 func CompileProgram(loadProg load.Program) (Program, []EvalError) {
-	let (prog, errs, _) = compileProgramTracked(loadProg)
-	(prog, errs)
+	CompileProgramRows(loadProg, Map[string, ExternBody]{})
 }
 
-func compileProgramTracked(loadProg0 load.Program) (Program, []EvalError, int) {
+func compileProgramTracked(loadProg0 load.Program, rows Map[string, ExternBody]) (Program, []EvalError, int) {
 	let (loadProg, memberBound) = memberlawProgram(loadProg0)
 	let mut prog = NewProgram()
+	prog.ExternRows = rows
 	prog.Embeds = loadProg.Assets
 	prog.EmbedAt = embeddedIndex(loadProg.Assets)
 	let errs = []EvalError{}
@@ -1631,7 +1639,7 @@ law CompileProgramLiveUnitContextsDoNotGrowWithPackages(size uint8) {
 	let n = 2 + int(size%uint8(7))
 	let lp2 = load.LoadAll(compileCtxChainUnits(2), []types.Iface{}, 1)
 	let lpn = load.LoadAll(compileCtxChainUnits(n), []types.Iface{}, 1)
-	let (_, errs2, peak2) = compileProgramTracked(lp2)
-	let (pn, errsn, peakN) = compileProgramTracked(lpn)
+	let (_, errs2, peak2) = compileProgramTracked(lp2, Map[string, ExternBody]{})
+	let (pn, errsn, peakN) = compileProgramTracked(lpn, Map[string, ExternBody]{})
 	errs2.Len() == 0 && errsn.Len() == 0 && peak2 == 1 && peakN == peak2 && compileCtxProgramsEqual(pn, compileCtxRetainingRef(lpn))
 }

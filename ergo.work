@@ -121,9 +121,12 @@ task gate-hygiene-rules sh -c `./bin/ergo-self verify hygiene`
 // The checker's recorded oracle (it replaced the lander's Go-against-Ergo
 // check agreement ratchet, check_agree.sites): every folder of
 // conformance/check that holds a fixture, each fixture's diagnostics against
-// its want markers (--want reads a folder's own files, not its subfolders),
-// but the folders scripts/land/check-want-not-yet.txt names.
-task gate-checker-corpus sh -c `./bin/ergo-self check --want conformance/check/reject $(find conformance/check -name '*.ergo' | sed 's|/[^/]*$||' | sort -u | awk -F '\t' 'NR == FNR { skip[$1] = 1; next } $0 != "conformance/check/reject" && !skip[$0]' scripts/land/check-want-not-yet.txt -)`
+// its want markers (--want reads a folder's own files, not its subfolders;
+// a module case, a folder holding an ergo.mod, is one entry checked as its
+// packages), but the entries scripts/land/check-want-not-yet.txt names:
+// scripts/land/check-want-entries.sh lists them and fails when a .ergo file
+// belongs to no entry or to two.
+task gate-checker-corpus sh -c `e=$(sh scripts/land/check-want-entries.sh) && ./bin/ergo-self check --want conformance/check/reject $e`
 // Stage 0 until DOWNSTREAM-CHECK-RUNS-WITHOUT-GO swaps it.
 task gate-downstream ./bin/ergo run ./compiler/cmd/downstream
 task gate-ergo-fmt-check ./bin/ergo fmt --check examples/editions/sketch/main.ergo models/baton/baton.ergo conformance/check/accept/fixtures/migrated/checkout.ergo conformance/check/accept/fixtures/migrated/data.ergo conformance/check/accept/fixtures/migrated/lifecycle.ergo conformance/check/accept/fixtures/migrated/machine-breaker.ergo conformance/check/accept/fixtures/migrated/main.ergo models/children/children.ergo models/durable/durable.ergo models/workflow/workflow.ergo models/free/free.ergo models/host/host.ergo models/region/region.ergo models/replica/replica.ergo models/runner/runner.ergo models/supervise/supervise.ergo models/infra/infra.ergo examples/gent/cmd/gent/main.ergo examples/objstore/cmd/objstore/main.ergo models/fleet/fleet.ergo examples/fleet/cmd/fleet/main.ergo

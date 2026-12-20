@@ -444,6 +444,9 @@ type Program {
 	// Releases is the ownership flow's release record and the compile's
 	// open blocks (release.ergo).
 	Releases releaseTable,
+	// ExternRows is the native.externs rows a call of an extern with no
+	// native runs by (externrows.ergo CompileProgramRows).
+	ExternRows Map[string, ExternBody],
 }
 
 // NewProgram constructs an empty compiled bytecode program container.
@@ -498,6 +501,7 @@ func NewProgram() Program {
 		Embeds:             []load.EmbeddedAsset{},
 		EmbedAt:            Map[string, uint32]{},
 		Releases:           releaseNewTable(),
+		ExternRows:         Map[string, ExternBody]{},
 	}
 }
 

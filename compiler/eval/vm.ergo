@@ -130,6 +130,11 @@ type VM {
 	// Owned is the owned bindings of the live frames, oldest first
 	// (release.ergo).
 	Owned []releaseEntry,
+	// TaskCells holds the task.Task and tasks.Set handles (natives_tasks).
+	TaskCells []nativesTasksCell,
+	// TaskExits holds the scope.OnExit actions of the live frames, the
+	// innermost frame's last (natives_tasks).
+	TaskExits []nativesTasksExit,
 }
 
 // vmCtxEntry is one binding of a `with` block: the operation type, the
@@ -195,6 +200,8 @@ func NewVM(prog Program, budget Budget) VM {
 		CtxFrameSerial: []uint32{},
 		CtxSerial:      uint32(0),
 		Owned:          []releaseEntry{},
+		TaskCells:      []nativesTasksCell{},
+		TaskExits:      []nativesTasksExit{},
 	}
 }
 
@@ -355,6 +362,9 @@ func pushFnFrame(prog Program, vm mut VM, fnIdx uint32, args []Val, targs []uint
 }
 
 func popTopFrame(prog mut Program, vm mut VM) {
+	if vm.TaskExits.Len() > 0 && int(vm.TaskExits[vm.TaskExits.Len()-1].Depth) >= vm.Frames.Len() && !nativesTasksRunExits(prog, vm) {
+		return
+	}
 	let fIdx = vm.Frames.Len() - 1
 	let fr = vm.Frames[fIdx]
 	for vm.Stack.Len() > int(fr.StackBase) {
@@ -424,6 +434,9 @@ func handleVMControl(prog mut Program, vm mut VM, stopFrames int) bool {
 		}
 		let ret = vm.RetVal
 		popTopFrame(prog, vm)
+		if vm.Ctl != CtlReturn {
+			return false
+		}
 		vm.Ctl = CtlNone
 		if vm.Frames.Len() > stopFrames {
 			pushVMVal(vm, ret)
@@ -481,6 +494,9 @@ func handleVMControl(prog mut Program, vm mut VM, stopFrames int) bool {
 		if vm.Frames.Len() == 0 {
 			let fm = prog.Fns[int(fr.FnIdx)]
 			setVMFault(vm, CtlFail, "a failure escaped: "+DescribeVal(prog.Types, prog.Arena, vm.ErrVal), fm.File, fm.Node)
+			return false
+		}
+		if vm.Ctl != CtlEscape {
 			return false
 		}
 		vm.Ctl = CtlFail
@@ -1830,6 +1846,10 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		nativesTimeTimelineCall(prog, vm, recv, methodName, args, file, node)
 		return
 	}
+	if recv.Tag == TagNativeObj && (recv.Data == NativeObjTestingLine || recv.Data == NativeObjTestingAlarmClock) {
+		nativesTestingLineCall(prog, vm, recv, methodName, args, file, node)
+		return
+	}
 	if recv.Tag == TagNativeObj {
 		let (res, ok) = InvokeNativeObjMethod(prog, &vm.NativeObjs, recv, methodName, args)
 		ReleaseVal(&prog.Arena, recv)
@@ -1855,6 +1875,11 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 	}
 	if recv.Tag == TagQueue || recv.Tag == TagQueueOpen {
 		nativesQueueMethod(prog, vm, recv, methodName, args, file, node)
+		return
+	}
+	if recv.Tag == TagTask || recv.Tag == TagTaskSet {
+		ReleaseVal(&prog.Arena, recv)
+		nativesTasksMethod(prog, vm, recv, methodName, args, file, node)
 		return
 	}
 	if recv.Tag == TagOperation {
@@ -1920,13 +1945,15 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		let base, _ = strings.CutOrAll(prog.Types.Name[int(recv.Type)], "[")
 		match prog.FnByKey.Get("\(rPkg):\(base).\(methodName)") {
 		case option.Some{Value: fnIdx}:
-			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, resolveTypeArgsForFrame(prog, *vm, targRunIdx), uint32(0), false, file, node)
+			let targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
+			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, targs, uint32(0), false, file, node)
 			return
 		case option.None:
 		}
 		match prog.FnByKey.Get("\(rPkg):\(methodName)") {
 		case option.Some{Value: fnIdx}:
-			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, resolveTypeArgsForFrame(prog, *vm, targRunIdx), uint32(0), false, file, node)
+			let targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
+			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, targs, uint32(0), false, file, node)
 			return
 		case option.None:
 		}
@@ -2261,6 +2288,10 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 	}
 	if (id >= NatCbOptionMap && id <= NatCbStrTrimFunc) || id == NatCbCsvScan {
 		execCallbackNative(prog, vm, id, targs, args, file, node)
+		return
+	}
+	if id >= NatTasksTransform && id <= NatTasksRace {
+		nativesTasksExec(prog, vm, id, targs, args, file, node)
 		return
 	}
 	let (res, errVal, defect, extraWork) = InvokePureNativeWithEnv(prog, &vm.NativeObjs, vm.InFold, id, targs, args)

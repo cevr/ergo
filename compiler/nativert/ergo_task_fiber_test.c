@@ -694,7 +694,7 @@ static int64_t die_body(void *clo, const void *arg, void *out) {
     (void)arg;
     (void)out;
     int64_t code = 42;
-    static const uint8_t text[] = "panic: die at t.ergo:3:5: 42\n";
+    static const uint8_t text[] = "die at t.ergo:3:5: 42";
     ergo_die_raise(text, (int64_t)(sizeof(text) - 1u), &ergo_desc_int64, &code, (const uint8_t *)"main.Code", 9, (const uint8_t *)"t.ergo:3:5", 10);
 }
 
@@ -748,6 +748,65 @@ static void defect_main(void *arg) {
     ergo_defect_drop(d);
     ergo_defect_drop(dd);
     ergo_handle_drop(dk);
+}
+
+/* A die joined through Wait at Main's top ends the process as the Go
+   route's panic does: status 2 and the report "panic: " + the die's text
+   on standard error, though die hands ergo_die_raise the bare text. */
+static int32_t die_pipe[2];
+static const char die_report[] = "panic: die at t.ergo:3:5: 42\n";
+
+static void die_wait_main(void *arg) {
+    (void)arg;
+    Clo *db = clo_new(die_body, 0, NULL, NULL);
+    void *dk = ergo_task_spawn(db, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(db);
+    ergo_task_join(dk);
+    ExitOut ex = {7, 7};
+    ergo_task_exit(&ex, dk, 8u);
+}
+
+/* 0 when the child ends so, else -1. */
+static int die_wait_child_reports_as_go(void) {
+#if defined(__x86_64__)
+    if (ergo_os_pipe(die_pipe) != 0) {
+        return -1;
+    }
+    int64_t pid = ergo_sys_call6(57, 0, 0, 0, 0, 0, 0);
+    if (pid == 0) {
+        (void)ergo_sys_call6(33, die_pipe[1], 2, 0, 0, 0, 0);
+        ErgoSchedConfig c;
+        __builtin_memset(&c, 0, sizeof c);
+        c.workers = 1u;
+        (void)ergo_sched_run(&c, die_wait_main, NULL, NULL);
+        ergo_sys_exit(1);
+    }
+    (void)ergo_os_close(die_pipe[1]);
+    char b[128];
+    int64_t n = 0;
+    for (;;) {
+        int64_t r = ergo_os_read(die_pipe[0], b + n, (size_t)((int64_t)sizeof b - n));
+        if (r <= 0 || n + r >= (int64_t)sizeof b) {
+            n += r > 0 ? r : 0;
+            break;
+        }
+        n += r;
+    }
+    (void)ergo_os_close(die_pipe[0]);
+    int32_t st = -1;
+    int64_t got = pid > 0 ? ergo_sys_call6(61, pid, (int64_t)(intptr_t)&st, 0, 0, 0, 0) : -1;
+    if (got != pid || (st & 0x7f) != 0 || ((st >> 8) & 0xff) != 2 || n != (int64_t)(sizeof die_report - 1u)) {
+        return -1;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        if (b[i] != die_report[i]) {
+            return -1;
+        }
+    }
+    return 0;
+#else
+    return 0;
+#endif
 }
 
 /* A Set under Restart: member A defects on every run; its decide closure
@@ -934,5 +993,6 @@ int main(int argc, char **argv, char **envp) {
        to the cell; the joins and handle drops the rest. */
     LAW("NoBlockOutlivesTheTasks", ergo_alloc_stats().live_blocks == live);
     LAW("AllAsleepEndsAsGo", asleep_child_ends_as_go() == 0);
+    LAW("DieJoinedThroughWaitEndsAsGosPanic", die_wait_child_reports_as_go() == 0);
     return failures != 0;
 }

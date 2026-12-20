@@ -1,0 +1,225 @@
+import bits
+
+// NatTestingNewLine implements std/testing's extern newLine
+// (runtime/v1.NewVirtualTimeline): a virtual clock's timeline.
+let NatTestingNewLine = uint32(410)
+
+// NativeObjTestingLine identifies a testing.VirtualClock line handle in
+// NativeObjArena.TestLines.
+let NativeObjTestingLine = uint64(410)
+
+// NativeObjTestingAlarmClock identifies the AlarmClock handle Alarms gives
+// for a testing line, at index Aux in NativeObjArena.TestLines.
+let NativeObjTestingAlarmClock = uint64(411)
+
+// nativesTestingLine is one VirtualClock timeline: its start and current
+// time as Unix nanoseconds, shared by every copy of the handle.
+type nativesTestingLine {
+	Start uint64,
+	Now   uint64,
+}
+
+// nativesTestingLineRead is a Reading {Sec, Nsec, Mono} at now since start:
+// split by floor division so Nsec is in 0..999,999,999.
+func nativesTestingLineRead(prog mut Program, l nativesTestingLine) Val {
+	let nowNs = Int64FromBits(l.Now)
+	let sec = nowNs / int64(1000000000)
+	let mut nsec = nowNs % int64(1000000000)
+	let mut sec2 = sec
+	if nsec < int64(0) {
+		sec2 = sec2 - int64(1)
+		nsec = nsec + int64(1000000000)
+	}
+	let mono = Int64FromBits(l.Now - l.Start)
+	makeStdRecordVal(prog, "Reading", []string{"Sec", "Nsec", "Mono"}, []Val{
+		MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(sec2)),
+		MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(nsec)),
+		MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(mono)),
+	})
+}
+
+// nativesTestingNewLine runs testing.newLine: a VirtualClock line starting
+// at time.Unix(sec, nsec), as runtime/v1.NewVirtualTimeline.
+func nativesTestingNewLine(prog mut Program, na mut NativeObjArena, args []Val) (Val, Val, string, uint64) {
+	let sec = if args.Len() > 0 { Int64FromBits(args[0].Data) } else { int64(0) }
+	let nsec = if args.Len() > 1 { Int64FromBits(args[1].Data) } else { int64(0) }
+	let start = bits.Unsigned64(sec)*uint64(1000000000) + bits.Unsigned64(nsec)
+	let idx = uint32(na.TestLines.Len())
+	na.TestLines = na.TestLines.Append(nativesTestingLine{Start: start, Now: start})
+	let t = findPkgTypeByName(prog, "time", "Timeline", []uint32{})
+	(Val{Tag: TagNativeObj, Type: t, Aux: idx, Data: NativeObjTestingLine}, UnitVal(), "", uint64(1))
+}
+
+// nativesTestingLineRelease drops the receiver and arguments of a line
+// method call.
+func nativesTestingLineRelease(prog mut Program, recv Val, args []Val) {
+	ReleaseVal(&prog.Arena, recv)
+	for a in args {
+		ReleaseVal(&prog.Arena, a)
+	}
+}
+
+// nativesTestingLineCall runs a method of a VirtualClock timeline handle:
+// Read, Wait, Advance, Sleepers and Alarms. Off a task (the evaluator runs
+// one task) a Wait of d > 0 moves a VirtualClock by d, the single-task
+// schedule runtime/v1's timeline takes.
+func nativesTestingLineCall(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, file uint32, node uint32) {
+	if recv.Data == NativeObjTestingAlarmClock {
+		nativesTestingLineRelease(prog, recv, args)
+		setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+		return
+	}
+	let idx = int(recv.Aux)
+	if idx < 0 || idx >= vm.NativeObjs.TestLines.Len() {
+		nativesTestingLineRelease(prog, recv, args)
+		setVMFault(vm, CtlDefect, "testing.Timeline: invalid receiver", file, node)
+		return
+	}
+	let l = vm.NativeObjs.TestLines[idx]
+	if methodName == "Read" {
+		let r = nativesTestingLineRead(prog, l)
+		nativesTestingLineRelease(prog, recv, args)
+		pushVMVal(vm, r)
+		return
+	}
+	if methodName == "Wait" {
+		let d = if args.Len() > 0 { Int64FromBits(args[0].Data) } else { int64(0) }
+		if d > int64(0) {
+			let mut nl = l
+			nl.Now = nl.Now + bits.Unsigned64(d)
+			vm.NativeObjs.TestLines[idx] = nl
+		}
+		nativesTestingLineRelease(prog, recv, args)
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	if methodName == "Advance" {
+		let d = if args.Len() > 0 { Int64FromBits(args[0].Data) } else { int64(0) }
+		if d < int64(0) {
+			nativesTestingLineRelease(prog, recv, args)
+			setVMFault(vm, CtlDefect, "time.Manual: Advance by a negative duration", file, node)
+			return
+		}
+		let mut nl = l
+		nl.Now = nl.Now + bits.Unsigned64(d)
+		vm.NativeObjs.TestLines[idx] = nl
+		nativesTestingLineRelease(prog, recv, args)
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	if methodName == "Sleepers" {
+		nativesTestingLineRelease(prog, recv, args)
+		pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, uint64(0)))
+		return
+	}
+	if methodName == "Alarms" {
+		let t = findPkgTypeByName(prog, "time", "AlarmClock", []uint32{})
+		let aux = recv.Aux
+		nativesTestingLineRelease(prog, recv, args)
+		pushVMVal(vm, Val{Tag: TagNativeObj, Type: t, Aux: aux, Data: NativeObjTestingAlarmClock})
+		return
+	}
+	nativesTestingLineRelease(prog, recv, args)
+	setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// nativesTestingLineReadCall runs Read on the line handle.
+func nativesTestingLineReadCall(prog mut Program, vm mut VM, line Val) (Val, bool) {
+	execDynamicMethodCall(prog, vm, line, "Read", []Val{}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return (UnitVal(), false)
+	}
+	(popVMVal(vm), true)
+}
+
+// nativesTestingLineMatches checks a Reading record against the model at
+// now since start.
+func nativesTestingLineMatches(arena ValArena, rec Val, wantNow int64, wantStart int64) bool {
+	if rec.Tag != TagRecord || PackLen(arena, rec) != uint32(3) {
+		return false
+	}
+	let mut wantSec = wantNow / int64(1000000000)
+	let mut wantNsec = wantNow % int64(1000000000)
+	if wantNsec < int64(0) {
+		wantSec = wantSec - int64(1)
+		wantNsec = wantNsec + int64(1000000000)
+	}
+	let wantMono = Int64FromBits(bits.Unsigned64(wantNow) - bits.Unsigned64(wantStart))
+	let a = ReadPackElem(arena, rec, uint32(0))
+	let b = ReadPackElem(arena, rec, uint32(1))
+	let c = ReadPackElem(arena, rec, uint32(2))
+	a.Tag == TagInt && b.Tag == TagInt && c.Tag == TagInt && Int64FromBits(a.Data) == wantSec && Int64FromBits(b.Data) == wantNsec && Int64FromBits(c.Data) == wantMono
+}
+
+// TestingLineExternsModelTheVirtualClock: the evaluator has a native for
+// testing's extern newLine and its Timeline handle's Read, Wait, Advance,
+// Sleepers and Alarms; Read gives the start's Sec, Nsec and a zero Mono,
+// Wait of d > 0 moves the line by d at once (the single-task schedule),
+// Wait of zero or less does not move it, Advance moves it by d and refuses
+// a negative d, and no deadline stays armed.
+// Mutant: eval-testing-line-wait-does-not-advance.
+law TestingLineExternsModelTheVirtualClock(sec int64, nsec int64, d int64) {
+	assert ResolveStdNativeID("testing", "newLine") == NatTestingNewLine
+	assert ResolveStdNativeID("std/testing", "newLine") == NatTestingNewLine
+	assert ResolveStdNativeID("github.com/cevr/ergo/std/testing", "newLine") == NatTestingNewLine
+	let s = sec % int64(9000000000)
+	let n = nsec % int64(1000000000)
+	let step = int64(1) + (d%int64(1099511627775)+int64(1099511627775))%int64(1099511627775)
+	let mut prog = NewProgram()
+	let mut vm = NewVM(prog, DefaultBudget())
+	execNativeCall(&prog, &vm, NatTestingNewLine, []uint32{}, []Val{
+		MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(s)),
+		MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(n)),
+	}, uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let line = popVMVal(&vm)
+	let startNs = Int64FromBits(bits.Unsigned64(s)*uint64(1000000000) + bits.Unsigned64(n))
+	let mut now = startNs
+	let (r0, ok0) = nativesTestingLineReadCall(&prog, &vm, line)
+	if !ok0 || !nativesTestingLineMatches(prog.Arena, r0, now, startNs) {
+		return false
+	}
+	execDynamicMethodCall(&prog, &vm, line, "Wait", []Val{MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(step))}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let _ = popVMVal(&vm)
+	now = now + step
+	let (r1, ok1) = nativesTestingLineReadCall(&prog, &vm, line)
+	if !ok1 || !nativesTestingLineMatches(prog.Arena, r1, now, startNs) {
+		return false
+	}
+	execDynamicMethodCall(&prog, &vm, line, "Wait", []Val{MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(int64(0)))}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let _ = popVMVal(&vm)
+	let (r2, ok2) = nativesTestingLineReadCall(&prog, &vm, line)
+	if !ok2 || !nativesTestingLineMatches(prog.Arena, r2, now, startNs) {
+		return false
+	}
+	execDynamicMethodCall(&prog, &vm, line, "Advance", []Val{MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(step))}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let _ = popVMVal(&vm)
+	now = now + step
+	let (r3, ok3) = nativesTestingLineReadCall(&prog, &vm, line)
+	if !ok3 || !nativesTestingLineMatches(prog.Arena, r3, now, startNs) {
+		return false
+	}
+	execDynamicMethodCall(&prog, &vm, line, "Sleepers", []Val{}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let sleepers = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, line, "Alarms", []Val{}, uint32(0), uint32(0), uint32(0))
+	if vm.Ctl != CtlNone {
+		return false
+	}
+	let alarms = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, line, "Advance", []Val{MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(int64(-1)))}, uint32(0), uint32(0), uint32(0))
+	sleepers.Tag == TagInt && Int64FromBits(sleepers.Data) == int64(0) && alarms.Tag == TagNativeObj && alarms.Data == NativeObjTestingAlarmClock && vm.Ctl == CtlDefect && vm.Reason == "time.Manual: Advance by a negative duration"
+}

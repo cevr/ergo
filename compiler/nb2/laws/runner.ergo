@@ -41,26 +41,42 @@ func Judge(n NativeRunner, prog load.Program, root string, externs string, filte
 // one (ergo test's host route), so the path every runner shares names
 // neither interp.CallHost nor a held context: a binary with no host
 // (ergo-nb2) links no host call. A run with none refuses a case that
-// reaches the host.
+// reaches the host. openFolder makes a case's test folder under the
+// TMPDIR of the providers in force (runtime/v1's TestFolderOpen), and
+// removeFolder removes it with all it holds (TestFolderRemove); run
+// confines each host operation of a case to the folder it is given
+// (interp.CallHostIn).
 type LawHost {
-	run func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result,
+	run          func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result,
+	openFolder   func() string fails fs.NotFound | fs.Denied | fs.Failed,
+	removeFolder func(string) fails fs.Denied | fs.Failed,
 }
 
 // NewLawHost is the host of the providers in force at its call.
 func NewLawHost(cores int, links option.Option[fs.Host], open own func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) LawHost needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	let ctx = InForce[fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner]()
-	LawHost{run: func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result {
-		with ctx {
-			interp.CallHost(m, fi, args, inits, cores, links, open)
-		}
-	}}
+	LawHost{
+		run: func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result {
+			with ctx {
+				interp.CallHostIn(m, fi, args, inits, cores, folder, links, open)
+			}
+		},
+		openFolder: func() string fails fs.NotFound | fs.Denied | fs.Failed {
+			with ctx {
+				try casefolderOpen(links)
+			}
+		},
+		removeFolder: func(dir string) fails fs.Denied | fs.Failed {
+			with ctx {
+				try fs.RemoveAll(dir)
+			}
+		},
+	}
 }
 
 // runnerCase is one law case as the host gate sees it: Folder is the test
-// folder its context made ("" when it runs under no context that needs
-// TestAmbient). No case has one yet: the native route makes no case
-// folder (NB2-LAWS-RUN-A-TESTAMBIENT-CONTEXT-IN-A-CASE-FOLDER-AND-CONFINE-ITS-HOST-OPERATIONS
-// fills it).
+// folder the runner made for it ("" when it runs under no context that
+// needs TestAmbient: casefolder.ergo).
 type runnerCase { Folder string }
 
 // runnerCaseHost is the host a law case may ask: host only for a case
@@ -275,6 +291,94 @@ func runnerLawOutcome(r LawResult) backend.CaseOutcome {
 	}
 	let why = if r.InterpWhy == "interp returned false" { "the law is false" } else { r.InterpWhy }
 	backend.CaseFail{Why: why, At: r.Input}
+}
+
+// runnerKinds are the parameter types NativeVerdictLevelsEqualTheLedgers
+// draws a member law's parameters from, and runnerKindSize each one's
+// number of values by the law's own model of finiteness (types.md, Laws
+// 10: a finite type of at most 256 values is listed; -1 is a type whose
+// values are generated).
+let runnerKinds = []string{"bool", "int8", "string", "int"}
+
+func runnerKindSize(k int) int {
+	if k == 0 { 2 } else if k == 1 { 256 } else { -1 }
+}
+
+// runnerKindOf is the kind two bits pick.
+func runnerKindOf(hi bool, lo bool) int {
+	(if hi { 2 } else { 0 }) + (if lo { 1 } else { 0 })
+}
+
+// runnerModelNote is the note a held run over parameters of kinds prints,
+// by the model: every value listed (each type finite, the product at most
+// 4096 cases) is proved over all of them; otherwise 100 generated cases.
+func runnerModelNote(kinds []int) string {
+	let mut prod = 1
+	for k in kinds {
+		let n = runnerKindSize(k)
+		if n < 0 || prod*n > 4096 {
+			return "100 cases"
+		}
+		prod = prod * n
+	}
+	if prod == 1 { "proved: 1 case" } else { "proved: all \(prod) cases" }
+}
+
+// runnerKindsLaw is the member law name of Cell over parameters of kinds.
+func runnerKindsLaw(name string, kinds []int) string {
+	let names = []string{"x", "y", "z"}
+	let mut params = []string{}
+	let mut uses = "Get() == 1"
+	for i, k in kinds {
+		params = params.Append(names[i] + " " + runnerKinds[k])
+		uses = uses + " && " + names[i] + " == " + names[i]
+	}
+	"\tlaw " + name + "(" + strings.Join(params, ", ") + ") { " + uses + " },\n"
+}
+
+// NativeVerdictLevelsEqualTheLedgers: a member law whose parameters are
+// drawn from finite and generated types (one to three of them) runs
+// through the runner's entry (Judge, the line ergo test prints), and its
+// note is the model's: "proved: " over every value exactly when each
+// type is finite and the product fits, the bare count of generated cases
+// otherwise, as stage 0 words them (eval.VerdictLine), the words the
+// ledger's "proved by native" and "tested by native" are read from.
+// Mutants: nb2-laws-exhaustive-run-reported-as-tested,
+// nb2-laws-drawn-run-reported-as-proved.
+law NativeVerdictLevelsEqualTheLedgers(a1 bool, a2 bool, b1 bool, b2 bool) {
+	let a = runnerKindOf(a1, a2)
+	let b = runnerKindOf(b1, b2)
+	let lists = [][]int{[]int{a}, []int{a, b}, []int{b, a, b}}
+	let mut src = "type Cell {\n\tGet() int,\n\n"
+	for i, kinds in lists {
+		src = src + runnerKindsLaw("L\(i)", kinds)
+	}
+	src = src + "}\n\ntype box {} implements Cell\n\nfunc Get(_ box) int { 1 }\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let runner = NativeRunner
+	let cases = runner.Judge(prog, "p", "", "") catch {
+	case backend.Refused:
+		return false
+	}
+	let mut ok = cases.Len() == lists.Len()
+	for i, kinds in lists {
+		let want = runnerModelNote(kinds)
+		sometimes strings.HasPrefix(want, "proved: ")
+		sometimes !strings.HasPrefix(want, "proved: ")
+		let mut seen = false
+		for c in cases {
+			if c.Label == "law Cell.L\(i) for box" {
+				match c.Outcome {
+				case backend.CasePass as p:
+					seen = p.Note == want
+				case backend.CaseFail | backend.CaseRefused | backend.CaseDisagree:
+				}
+			}
+		}
+		ok = ok && seen
+	}
+	ok
 }
 
 // NativeImageRunner is where and over what a package is judged natively:
