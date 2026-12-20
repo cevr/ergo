@@ -119,14 +119,15 @@ func embeddedTreeCall(prog mut Program, vm mut VM, recv Val, name string, args [
 }
 
 // embeddedProgram is the program of a package whose lets embed a.txt as a
-// string and as a []byte, its assets read from a memory module holding
-// text; after the load a.txt holds other text, which the run never sees.
+// string (through embed.File and bare) and as a []byte, its assets read
+// from a memory module holding text; after the load a.txt holds other
+// text, which the run never sees.
 func embeddedProgram(text string) Program {
 	let m = fstest.NewMemory()
 	m.MkdirAll("/mod/pkg") catch { case fs.Denied | fs.Failed: return NewProgram() }
 	m.WriteFile("/mod/pkg/a.txt", text) catch { case fs.NotFound | fs.Denied | fs.Failed: return NewProgram() }
 	let embedSrc = "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n"
-	let pkgSrc = "import embed\n\nlet text = embed.File[string](\"a.txt\")\n\nlet raw = embed.File[[]byte](\"a.txt\")\n\nfunc Holds(want string, n int) bool { text == want && raw.Len() == n && raw.Text() == want }\n"
+	let pkgSrc = "import embed\n\nlet text = embed.File[string](\"a.txt\")\n\nlet raw = embed.File[[]byte](\"a.txt\")\n\nlet bare = embedded[string](\"a.txt\")\n\nfunc Holds(want string, n int) bool { text == want && bare == want && raw.Len() == n && raw.Text() == want }\n"
 	let embedUnit = load.UnitOf(load.TablesOf("", "@pkg embed embed 1\n"), []bind.File{bind.File{Name: "embed.ergo", Parsed: syntax.Parse(embedSrc)}}, []string{"/std/embed/embed.ergo"})
 	let pkgUnit = load.UnitOf(load.TablesOf("", "@pkg pkg sample/pkg 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(pkgSrc)}}, []string{"/mod/pkg/p.ergo"})
 	let units = []load.Unit{embedUnit, pkgUnit}
@@ -140,10 +141,10 @@ func embeddedProgram(text string) Program {
 	prog
 }
 
-// EmbeddedValueHoldsTheFile: a package-level let of embed.File[string] and
-// one of embed.File[[]byte] hold the file's bytes and length as the loader
-// read them once, before the run (a later write is not seen), on every
-// call.
+// EmbeddedValueHoldsTheFile: a package-level let of embed.File[string], one
+// of the bare builtin embedded[string] and one of embed.File[[]byte] hold
+// the file's bytes and length as the loader read them once, before the run
+// (a later write is not seen), on every call.
 law EmbeddedValueHoldsTheFile(text string) {
 	let mut prog = embeddedProgram(text)
 	let args = []Val{AllocStrVal(&prog.Arena, TypeString, text), MakeIntVal(prog.Types, TypeInt, uint64(text.Len()))}
