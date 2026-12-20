@@ -11,6 +11,25 @@ let LicenceDraws = uint32(1000)
 // LicenceSizes bounds the structural generator size during drawn licence cases.
 let LicenceSizes = uint32(26)
 
+// licenceBudget is ergo test's budget of one licence run, bin/ergo's
+// (internal/stage0/eval.LicenceBudget): a hundred times an editor
+// evaluation's steps and four times its 64 MiB, for the classes, their
+// pairs and the drawn cases. It is the run's own: no part of the package's
+// pool of steps, which the tests and property runs share.
+func licenceBudget() Budget {
+	Budget{Steps: uint64(100000000), Depth: uint32(1024), Bytes: uint64(268435456), CaseLimit: uint32(100)}
+}
+
+// licenceLeft is what budget leaves a case once a run has spent used of
+// its steps: the budget bounds the whole run, as bin/ergo's does, not each
+// case. A spent budget leaves one step, never zero (no bound).
+func licenceLeft(budget Budget, used uint64) Budget {
+	if budget.Steps == uint64(0) {
+		return budget
+	}
+	Budget{..budget, Steps: if budget.Steps > used { budget.Steps - used } else { uint64(1) }}
+}
+
 // LicenceClassCount records one named edge class and the count of held cases reaching it.
 type LicenceClassCount {
 	Name  string,
@@ -490,15 +509,34 @@ func LicenceSideOutcome(prog Program, arena ValArena, status uint8, val Val, err
 	("", status, reason)
 }
 
-func execLicenceOneCase(prog mut Program, fnIdx uint32, budget Budget, vals []Val, paramNames []string, paramTypes []uint32, out mut LicenceVerdict, totalSteps mut uint64) bool {
+// execLicenceOneCase runs one case of law fnIdx over vals, its own type
+// parameters bound to targs; fused, a case whose run raised a defect is
+// decided as v1.FuseOr gives it (licencefuncsFusedCase).
+func execLicenceOneCase(prog mut Program, fnIdx uint32, budget Budget, vals []Val, targs []uint32, fused bool, paramNames []string, paramTypes []uint32, out mut LicenceVerdict, totalSteps mut uint64) bool {
 	let ambs = LicenceAmbients()
 	let mut firstPassed = false
 	let mut firstText = ""
+	let mut fusedWhy = ""
 	for amb in ambs {
 		let _ = amb.Index
-		let mut vm = NewVM(*prog, budget)
-		let ret = ExecuteFunction(prog, &vm, fnIdx, vals)
+		let mut vm = NewVM(*prog, licenceLeft(budget, *totalSteps))
+		let fm = prog.Fns[int(fnIdx)]
+		let mut ret = UnitVal()
+		if pushFnFrame(*prog, &vm, fnIdx, vals, targs, uint32(0), false, fm.File, fm.Node) {
+			runVMLoop(prog, &vm, 0)
+			ret = vm.RetVal
+		}
 		*totalSteps = *totalSteps + vm.StepsUsed
+		if fused && vm.Ctl == CtlDefect {
+			let (fusedOk, why, fusedSteps) = licencefuncsFusedCase(prog, licenceLeft(budget, *totalSteps), fnIdx, vals, targs)
+			*totalSteps = *totalSteps + fusedSteps
+			if fusedOk {
+				vm.Ctl = CtlNone
+				ret = BoolVal(TypeBool, true)
+			} else if why != "" {
+				fusedWhy = why
+			}
+		}
 		if vm.Ctl == CtlSkip {
 			out.Verdict = "skipped"
 			out.Reason = vm.Reason
@@ -532,14 +570,14 @@ func execLicenceOneCase(prog mut Program, fnIdx uint32, budget Budget, vals []Va
 		}
 		if !passed && amb.Index == uint8(0) {
 			out.Verdict = "refuted"
-			out.Reason = if vm.Reason != "" { vm.Reason } else { "the law is false" }
+			out.Reason = if fusedWhy != "" { fusedWhy } else if vm.Reason != "" { vm.Reason } else { "the law is false" }
 			break
 		}
 	}
 	let _ = firstPassed
 	let mut args = slices.WithCapacity[LawArg](paramNames.Len())
 	for i in 0..paramNames.Len() {
-		args = args.Append(LawArg{Name: paramNames[i], Value: FormatArgument(*prog, prog.Arena, paramTypes[i], vals[i])})
+		args = args.Append(LawArg{Name: paramNames[i], Value: licencefuncsArgument(*prog, paramTypes[i], vals[i])})
 	}
 	out.Arguments = args
 	let (enc, okEnc) = EncodeLicenceCase(*prog, prog.Arena, paramTypes, vals)
@@ -575,18 +613,41 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 		return out
 	}
 	let nParams = int(fm.ParamCount)
+	// A law with type parameters of its own runs at int (licencefuncs.ergo).
+	let (targs, noInstance) = licencefuncsAtInt(*prog, fm)
+	if noInstance != "" {
+		out.Reason = noInstance
+		out.LineText = FormatLicenceLine(out)
+		return out
+	}
 	let mut paramTypes = slices.WithCapacity[uint32](nParams)
 	let mut paramNames = slices.WithCapacity[string](nParams)
 	for i in 0..nParams {
-		paramTypes = paramTypes.Append(prog.ParamTypes[int(fm.ParamStart)+i])
+		paramTypes = paramTypes.Append(licencefuncsSubst(&prog.Types, prog.ParamTypes[int(fm.ParamStart)+i], targs.Len()))
 		paramNames = paramNames.Append(prog.ParamNames[int(fm.ParamStart)+i])
+	}
+	let mut fused = targs.Len() > 0
+	for i in 0..nParams {
+		if prog.Types.Kind[int(paramTypes[i])] == KindFunc {
+			let (_, hasFamily) = licencefuncsShapeOf(prog.Types, paramTypes[i])
+			if !hasFamily {
+				out.Reason = "the run has no family of pure functions for " + paramNames[i] + " " + ArgumentTypeName(*prog, paramTypes[i])
+				out.LineText = FormatLicenceLine(out)
+				return out
+			}
+			fused = true
+		}
 	}
 	let mut tables = slices.WithCapacity[[]LicenceClassSpec](nParams)
 	let mut classNames = slices.WithCapacity[[]string](nParams)
 	let mut noClasses = []string{}
 	for i in 0..nParams {
 		let prefix = if nParams > 1 { paramNames[i] } else { "" }
-		let (cs, ok) = BuildLicenceClasses(prog, refTab, paramTypes[i], prefix)
+		let (cs, ok) = if prog.Types.Kind[int(paramTypes[i])] == KindFunc {
+			licencefuncsFamily(prog, paramTypes[i], prefix)
+		} else {
+			BuildLicenceClasses(prog, refTab, paramTypes[i], prefix)
+		}
 		if !ok || cs.Len() == 0 {
 			noClasses = noClasses.Append(ArgumentTypeName(*prog, paramTypes[i]))
 			tables = tables.Append([]LicenceClassSpec{})
@@ -610,7 +671,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 		if !okDec {
 			continue
 		}
-		if !execLicenceOneCase(prog, fnIdx, budget, vals, paramNames, paramTypes, &out, &totalSteps) {
+		if !execLicenceOneCase(prog, fnIdx, budget, vals, targs, fused, paramNames, paramTypes, &out, &totalSteps) {
 			stopFlag = true
 			break
 		}
@@ -628,7 +689,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 				if cidx >= 0 && cidx < tables[i].Len() {
 					vals = vals.Append(tables[i][cidx].Value)
 				} else {
-					let (gv, gok) = GenerateVal(prog, refTab, &r, paramTypes[i], TestGenDepth)
+					let (gv, gok) = licencefuncsGenerate(prog, refTab, &r, paramTypes[i])
 					if !gok {
 						genOk = false
 						break
@@ -642,7 +703,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 				stopFlag = true
 				break
 			}
-			if !execLicenceOneCase(prog, fnIdx, budget, vals, paramNames, paramTypes, &out, &totalSteps) {
+			if !execLicenceOneCase(prog, fnIdx, budget, vals, targs, fused, paramNames, paramTypes, &out, &totalSteps) {
 				stopFlag = true
 				break
 			}
@@ -666,7 +727,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 			let mut vals = slices.WithCapacity[Val](nParams)
 			let mut genOk = true
 			for i in 0..nParams {
-				let (gv, gok) = GenerateVal(prog, refTab, &r, paramTypes[i], TestGenDepth)
+				let (gv, gok) = licencefuncsGenerate(prog, refTab, &r, paramTypes[i])
 				if !gok {
 					genOk = false
 					break
@@ -679,7 +740,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 				stopFlag = true
 				break
 			}
-			if !execLicenceOneCase(prog, fnIdx, budget, vals, paramNames, paramTypes, &out, &totalSteps) {
+			if !execLicenceOneCase(prog, fnIdx, budget, vals, targs, fused, paramNames, paramTypes, &out, &totalSteps) {
 				stopFlag = true
 				break
 			}

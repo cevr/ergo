@@ -180,6 +180,18 @@
       "killers": [
         "compiler/cmd/ergo-nb2:law:CompilerIDDistinguishesElfBuildIDs"
       ]
+    },
+    {
+      "name": "nb2-pkgcache-ignores-import-interface-digest",
+      "origin": "wf10 NB2-BUILD-CACHES-CHECKED-PACKAGES-PART2 r1",
+      "file": "compiler/cmd/ergo-nb2/pkgcache.ergo",
+      "decl": "pkgcacheKey",
+      "from": "\tfor d in sortedDeps {\n\t\tparts = parts.Append(\"dep=\" + d.Path + \":\" + d.IfaceDigest)\n\t}\n",
+      "to": "\tfor d in sortedDeps {\n\t\tparts = parts.Append(\"dep=\" + d.Path)\n\t}\n",
+      "rule": "pkgcacheKey includes each direct import's summary.InterfaceDigest so signature-changing edits of a dependency invalidate importers' cached package entries.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:PkgCacheKeyTracksImportInterfaceDigest"
+      ]
     }
   ]
 }

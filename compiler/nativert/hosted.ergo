@@ -1,0 +1,57 @@
+import compiler/nativeabi
+import embed
+import strings
+
+let hostedMainC = embed.File[[]byte]("hosted_main.c")
+
+// HostedLinux is the runtime of a program linked hosted on Linux
+// (docs/spec/interop.md, C interop: extern c, Linking; the hosted Linux
+// form of compiler/nativeabi/thread.ergo): Freestanding()'s units, in
+// their order, without ergo_mem.c (libc's memory routines serve, as on
+// darwin), compiled with HostedLinuxFlags, then hosted_main.c, the C main
+// libc's start calls: it publishes the offset of the scheduler's
+// thread-local (nativeabi.HostedLinuxSchedSlotSymbol), runs ergo_rt_init
+// and then the program's entry,
+// nativeabi.HostedEntrySymbol. Threads are pthreads (ergo_thread_start).
+func HostedLinux() []Source {
+	let mut out = []Source{}
+	for s in Freestanding() {
+		if s.Name != "ergo_mem.c" {
+			out = out.Append(s)
+		}
+	}
+	out.Append(Source{Name: "hosted_main.c", Bytes: hostedMainC})
+}
+
+// HostedLinuxFlags are the C flags of HostedLinux's units: libc's headers
+// and position-independent code for a dynamic executable, pthreads, and
+// no ERGO_FREESTANDING, so ergo_os.h takes its hosted arm.
+func HostedLinuxFlags() []string {
+	[]string{"-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O2", "-fno-omit-frame-pointer", "-fPIE", "-pthread"}
+}
+
+// HostedLinuxHoldsTheRuntimeAndItsMain: HostedLinux is Freestanding()
+// with ergo_mem.c dropped and hosted_main.c last, every shared unit with
+// the same bytes; the hosted main publishes the scheduler words' offset,
+// then calls ergo_rt_init and then the hosted entry, and the flags never
+// name the freestanding arm.
+law HostedLinuxHoldsTheRuntimeAndItsMain() {
+	let free = Freestanding()
+	let hosted = HostedLinux()
+	let mut ok = hosted.Len() == free.Len() && hosted[hosted.Len()-1].Name == "hosted_main.c"
+	let mut j = 0
+	for s in free {
+		if s.Name == "ergo_mem.c" {
+			continue
+		}
+		ok = ok && j < hosted.Len()-1 && hosted[j].Name == s.Name && hosted[j].Bytes.Text() == s.Bytes.Text()
+		j = j + 1
+	}
+	let main = hostedMainC.Text()
+	let publish = strings.Index(main, "    "+nativeabi.HostedLinuxSchedSlotSymbol+" = ")
+	let init = strings.Index(main, nativeabi.ThreadInitSymbol+"(argc")
+	let entry = strings.Index(main, "return "+nativeabi.HostedEntrySymbol+"(")
+	let flags = strings.Join(HostedLinuxFlags(), " ")
+		ok && publish >= 0 && init > publish && entry > init &&
+		!strings.Contains(flags, "FREESTANDING") && !strings.Contains(flags, "-ffreestanding")
+}

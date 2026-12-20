@@ -1328,7 +1328,7 @@
       "name": "emit-entry-console-thunk-unplaced",
       "origin": "LC-NB2-EMIT-ENTRY-HOST-CONSOLE r1",
       "file": "compiler/nb2/emit/entry.ergo",
-      "decl": "objectWithUnique",
+      "decl": "entryObject",
       "from": "if entryNeedsHostConsole(p) && withRt {",
       "to": "if entryNeedsHostConsole(p) && !withRt {",
       "rule": "With the runtime linked, the host Console thunk is placed before the entry binds it.",
