@@ -1,0 +1,282 @@
+// One file per rule (see prose.ergo): this file is the linked-embeds
+// rule. The ergo binary links Ergo modules as Go that scripts/linked
+// writes (internal/linked/linked.go, linked.Packages): for each row it
+// reads the module's files without its _test.ergo files and without its
+// testdata (memfs.go readModule, embeddable) and checks the row's exports
+// package with every package it imports. A library file of such a
+// package that embeds a path under testdata/ (embedded[T] or
+// embed.File[T], stdlib.md Build-time assets) checks in the test build
+// and fails the linked build with S108 "matches no files", which only the
+// lander runs (landings 602 and 606, 2026-12-20).
+
+import maps
+import rand
+import slices
+import strings
+
+// LinkedEmbedFindings reports each embed of a path under testdata/ in a
+// non-test .ergo file of a package the linked build checks: the packages
+// reached by import from the exports package of each row of
+// linked.Packages in linkedGo (the text of internal/linked/linked.go),
+// within the row's module. files holds (path, source) pairs by path from
+// the repository root and must carry each linked module's ergo.mod; a
+// file outside the reached packages, a _test.ergo file, a comment line
+// and a pattern with no testdata segment never count. A linkedGo with no
+// row, or a row whose module has no ergo.mod in files, is a finding, so a
+// broken pattern is never silent. Findings are in file and line order.
+func LinkedEmbedFindings(linkedGo string, files [](string, string)) []string {
+	let rows = linkedEmbedsRows(linkedGo)
+	if rows.Len() == 0 {
+		return []string{"internal/linked/linked.go names no row of linked.Packages: the linked-embeds rule no longer reads it"}
+	}
+	let mut byDir = Map[string, []int]{}
+	let mut mods = Map[string, string]{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		if strings.HasSuffix(path, "/ergo.mod") {
+			mods[linkedEmbedsDir(path)] = linkedEmbedsModuleName(src)
+			continue
+		}
+		if !strings.HasSuffix(path, ".ergo") || strings.HasSuffix(path, "_test.ergo") {
+			continue
+		}
+		let dir = linkedEmbedsDir(path)
+		byDir[dir] = maps.GetOr(byDir, dir, []int{}).Append(i)
+	}
+	let mut problems = []string{}
+	let mut reached = Map[string, bool]{}
+	for row in rows {
+		let (modDir, root) = row
+		let modName = maps.GetOr(mods, modDir, "")
+		if modName == "" {
+			problems = problems.Append("linked.Packages names the module \(modDir), and \(modDir)/ergo.mod is not in the tree: the linked-embeds rule cannot follow its imports")
+			continue
+		}
+		let mut queue = []string{root}
+		reached[root] = true
+		let mut q = 0
+		for {
+			if q >= queue.Len() {
+				break
+			}
+			let dir = queue[q]
+			q = q + 1
+			for i in maps.GetOr(byDir, dir, []int{}) {
+				let (_, src) = files[i]
+				for ip in linkedEmbedsImports(src) {
+					let mut to = ""
+					if ip == modName {
+						to = modDir
+					} else if strings.HasPrefix(ip, modName+"/") {
+						to = modDir + "/" + strings.TrimPrefix(ip, modName+"/")
+					}
+					if to != "" && !maps.GetOr(reached, to, false) {
+						reached[to] = true
+						queue = queue.Append(to)
+					}
+				}
+			}
+		}
+	}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		if !strings.HasSuffix(path, ".ergo") || strings.HasSuffix(path, "_test.ergo") || !maps.GetOr(reached, linkedEmbedsDir(path), false) {
+			continue
+		}
+		let lines = strings.Split(src, "\n")
+		for n in 0..lines.Len() {
+			for pattern in linkedEmbedsPatterns(lines[n]) {
+				if linkedEmbedsUnderTestdata(pattern) {
+					problems = problems.Append("\(path):\(n + 1): a library file of a linked module embeds \(pattern) under testdata/; the linked build carries no testdata: move the embed to a _test.ergo file")
+				}
+			}
+		}
+	}
+	problems
+}
+
+// linkedEmbedsRows is each row of linked.Packages in linkedGo as its
+// module folder (Source, else internal/linked/<Name>/ergo) and the
+// folder of its exports package, both from the repository root.
+func linkedEmbedsRows(linkedGo string) [](string, string) {
+	let mut out = [](string, string){}
+	let mut inside = false
+	for line in strings.Split(linkedGo, "\n") {
+		if !inside {
+			inside = strings.HasPrefix(line, "var Packages = []Package{")
+			continue
+		}
+		if line == "}" {
+			break
+		}
+		let t = strings.TrimSpace(line)
+		if !strings.HasPrefix(t, "{Name: \"") {
+			continue
+		}
+		let name = linkedEmbedsField(t, "Name")
+		let mut modDir = linkedEmbedsField(t, "Source")
+		if modDir == "" {
+			modDir = "internal/linked/" + name + "/ergo"
+		}
+		let exports = linkedEmbedsField(t, "Exports")
+		let mut root = modDir
+		if exports != "" {
+			root = modDir + "/" + exports
+		}
+		out = out.Append((modDir, root))
+	}
+	out
+}
+
+// linkedEmbedsField is the string value of the field key in one Go
+// composite-literal row ("" when the row does not set it).
+func linkedEmbedsField(row string, key string) string {
+	let open = key + ": \""
+	let at = strings.Index(row, open)
+	if at < 0 {
+		return ""
+	}
+	let rest = row.Slice(at + open.Len(), row.Len())
+	let end = strings.Index(rest, "\"")
+	if end < 0 {
+		return ""
+	}
+	rest.Slice(0, end)
+}
+
+// linkedEmbedsDir is the folder of path ("" for a file at the root).
+func linkedEmbedsDir(path string) string {
+	let at = strings.LastIndex(path, "/")
+	if at < 0 {
+		return ""
+	}
+	path.Slice(0, at)
+}
+
+// linkedEmbedsModuleName is the module path an ergo.mod declares.
+func linkedEmbedsModuleName(text string) string {
+	for line in strings.Split(text, "\n") {
+		let t = strings.TrimSpace(line)
+		if strings.HasPrefix(t, "module ") {
+			return strings.TrimSpace(strings.TrimPrefix(t, "module "))
+		}
+	}
+	""
+}
+
+// linkedEmbedsImports is the Ergo import paths of src (ImportDecl,
+// grammar.md: "import" [ "go" ] [ identifier ] import_path), read up to
+// its first line that is no import, comment or blank; Go imports skip.
+func linkedEmbedsImports(src string) []string {
+	let mut out = []string{}
+	for line in strings.Split(src, "\n") {
+		let t = strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "//") {
+			continue
+		}
+		if !strings.HasPrefix(t, "import ") {
+			break
+		}
+		let words = strings.Fields(t)
+		if words.Len() < 2 || words[1] == "go" {
+			continue
+		}
+		out = out.Append(words[words.Len() - 1])
+	}
+	out
+}
+
+// linkedEmbedsPatterns is the literal pattern of each embedded[T]("p") or
+// embed.File[T]("p") call on line; a comment line has none.
+func linkedEmbedsPatterns(line string) []string {
+	let mut out = []string{}
+	if strings.HasPrefix(strings.TrimSpace(line), "//") {
+		return out
+	}
+	for call in []string{"embedded[", "embed.File["} {
+		let mut rest = line
+		for {
+			let at = strings.Index(rest, call)
+			if at < 0 {
+				break
+			}
+			rest = rest.Slice(at + call.Len(), rest.Len())
+			let open = strings.Index(rest, "](\"")
+			if open < 0 {
+				break
+			}
+			let tail = rest.Slice(open + 3, rest.Len())
+			let end = strings.Index(tail, "\"")
+			if end < 0 {
+				break
+			}
+			out = out.Append(tail.Slice(0, end))
+			rest = tail.Slice(end, tail.Len())
+		}
+	}
+	out
+}
+
+// linkedEmbedsUnderTestdata reports whether an embed pattern names a
+// path with a testdata folder in it (all: marks hidden files only).
+func linkedEmbedsUnderTestdata(pattern string) bool {
+	slices.Contains(strings.Split(strings.TrimPrefix(pattern, "all:"), "/"), "testdata")
+}
+
+// NoLibraryFileOfALinkedModuleEmbedsTestdata: the findings are exactly
+// one per testdata embed in a non-test file of a package reached by
+// import from a row's exports package, in file and line order. The
+// drawn tree has a linked module lib (exports lib/api, which imports
+// lib/a; lib/b is imported only by a _test.ergo file), a linked module
+// at the default folder of row gen, and an unlinked module other; each
+// drawn file is a test or library file of one of their packages with a
+// testdata embed (scalar, tree, nested), an embed of another path, a
+// commented-out testdata embed, or none. The fixed rows: no row, and a
+// row whose module has no ergo.mod.
+law NoLibraryFileOfALinkedModuleEmbedsTestdata(seed uint64) {
+	let linkedGo = "package linked\n\nvar Packages = []Package{\n\t// a comment\n\t{Name: \"lib\", Source: \"lib\", Exports: \"api\", IR: true},\n\t{Name: \"gen\"},\n}\n\nvar Other = []Package{\n\t{Name: \"other\", Source: \"other\"},\n}\n"
+	let fixed = [](string, string){
+		("lib/ergo.mod", "module lib\n"),
+		("internal/linked/gen/ergo/ergo.mod", "module gentool\n"),
+		("other/ergo.mod", "module other\n"),
+		("lib/api/api.ergo", "// api\n\nimport go os\nimport strings\nimport lib/a\n\nfunc F() {}\n"),
+		("lib/api/api_test.ergo", "import lib/b\n"),
+		("lib/a/a.ergo", "import strings\n\nlet s = \"import lib/b\"\n"),
+		("other/x/x.ergo", "import other/y\n"),
+	}
+	let guard = "internal/linked/linked.go names no row of linked.Packages: the linked-embeds rule no longer reads it"
+	let noRowOK = LinkedEmbedFindings("package linked\n", fixed) == []string{guard}
+	let noModOK = LinkedEmbedFindings("var Packages = []Package{\n\t{Name: \"gone\"},\n}\n", fixed) == []string{"linked.Packages names the module internal/linked/gone/ergo, and internal/linked/gone/ergo/ergo.mod is not in the tree: the linked-embeds rule cannot follow its imports"}
+	let cleanOK = LinkedEmbedFindings(linkedGo, fixed) == []string{}
+	let dirs = []string{"lib/api", "lib/a", "lib/b", "internal/linked/gen/ergo", "other/x", "other/y"}
+	let reached = []bool{true, true, false, true, false, false}
+	let embeds = []string{
+		"let t = embedded[string](\"testdata/a.txt\")",
+		"let t = embed.File[[]byte](\"testdata/b.bin\")",
+		"let t = embed.File[embed.FS](\"all:testdata\")",
+		"let t = embed.File[string](\"sub/testdata/c.txt\")",
+		"let t = embed.File[string](\"data/testdata.txt\")",
+		"let t = embedded[string](\"help.txt\")",
+		"// let t = embedded[string](\"testdata/a.txt\")",
+		"func G() {}",
+	}
+	let patterns = []string{"testdata/a.txt", "testdata/b.bin", "all:testdata", "sub/testdata/c.txt", "", "", "", ""}
+	let mut m = rand.SplitMix(seed)
+	let mut files = fixed
+	let mut want = []string{}
+	let n = m.IntN(9)
+	for i in 0..n {
+		let d = m.IntN(dirs.Len())
+		let isTest = m.IntN(3) == 0
+		let mut path = dirs[d] + "/f\(i).ergo"
+		if isTest {
+			path = dirs[d] + "/f\(i)_test.ergo"
+		}
+		let e = m.IntN(embeds.Len())
+		files = files.Append((path, "import strings\n\n" + embeds[e] + "\n"))
+		if reached[d] && !isTest && patterns[e] != "" {
+			want = want.Append("\(path):3: a library file of a linked module embeds \(patterns[e]) under testdata/; the linked build carries no testdata: move the embed to a _test.ergo file")
+		}
+	}
+	noRowOK && noModOK && cleanOK && slices.Equal(LinkedEmbedFindings(linkedGo, files), want)
+}
