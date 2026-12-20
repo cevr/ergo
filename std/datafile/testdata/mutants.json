@@ -48,6 +48,30 @@
       "killers": [
         "std/datafile:law:FieldNamesAreDistinctIdentifiers"
       ]
+    },
+    {
+      "name": "datafile-yaml-single-doc-wrapped-in-list",
+      "origin": "wf10 DATAFILE-MAPS-A-YAML-FILE-AND-ITS-DOCUMENTS",
+      "file": "std/datafile/yaml.ergo",
+      "decl": "YAML",
+      "from": "\tlet t = if trees.Len() == 1 {\n\t\ttrees[0]\n\t} else if trees.Len() > 1 {\n",
+      "to": "\tlet t = if trees.Len() == 1 {\n\t\tList{trees}\n\t} else if trees.Len() > 1 {\n",
+      "rule": "A file of one document maps as that document, not as a one-element list; the YAML mapper and the JSON mapper of the same value differ.",
+      "killers": [
+        "std/datafile:law:YAMLMapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
+      "name": "datafile-yaml-multi-doc-keeps-first",
+      "origin": "wf10 DATAFILE-MAPS-A-YAML-FILE-AND-ITS-DOCUMENTS",
+      "file": "std/datafile/yaml.ergo",
+      "decl": "YAML",
+      "from": "\t} else if trees.Len() > 1 {\n\t\tList{trees}\n\t} else {\n",
+      "to": "\t} else if trees.Len() > 1 {\n\t\ttrees[0]\n\t} else {\n",
+      "rule": "A file of several documents maps as the list of them, not as its first document; the YAML mapper and the JSON mapper of the same values differ.",
+      "killers": [
+        "std/datafile:law:YAMLDocumentsMapAsTheListOfThem"
+      ]
     }
   ]
 }

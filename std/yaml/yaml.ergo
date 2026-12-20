@@ -33,8 +33,34 @@ func Decode[T wire](c json.Codec[T], text string) T fails Malformed | wired[T] n
 	if t.docs.Len() != 1 {
 		return Malformed{Line: 1, Column: 1, Reason: "want one document, the text has " + strconv.Itoa(t.docs.Len()) + "; use DecodeAll"}
 	}
-	let r cursor = readerAt(t, t.docs[0])
+	let r = readerAt(t, t.docs[0])
 	try codec.Decode[T](r)
+}
+
+// Open validates the whole text as one YAML document within the supplied
+// limits (maxBytes and maxDepth, nonpositive for the defaults) and returns
+// a Reader at its start for the prelude's Reader walk; a stream of no
+// document or of more than one fails Malformed (OpenAll reads a stream).
+func Open(text string, maxBytes int, maxDepth int) codec.Reader fails Malformed {
+	let t = try documents(text, maxBytes, maxDepth)
+	if t.docs.Len() != 1 {
+		return Malformed{Line: 1, Column: 1, Reason: "want one document, the text has " + strconv.Itoa(t.docs.Len()) + "; use OpenAll"}
+	}
+	let r = readerAt(t, t.docs[0])
+	r
+}
+
+// OpenAll validates the whole YAML stream within the supplied limits and
+// returns one Reader at the start of each document, in order, for the
+// prelude's Reader walk.
+func OpenAll(text string, maxBytes int, maxDepth int) []codec.Reader fails Malformed {
+	let t = try documents(text, maxBytes, maxDepth)
+	let mut out = []codec.Reader{}
+	for root in t.docs {
+		let r = readerAt(t, root)
+		out = out.Append(r)
+	}
+	out
 }
 
 // DecodeAll reads every document of the stream as a T, in order.
@@ -42,7 +68,7 @@ func DecodeAll[T wire](c json.Codec[T], text string) []T fails Malformed | wired
 	let t = try documents(text, c.MaxBytes, c.MaxDepth)
 	let mut out = []T{}
 	for root in t.docs {
-		let r cursor = readerAt(t, root)
+		let r = readerAt(t, root)
 		out = out.Append(try codec.Decode[T](r))
 	}
 	out
