@@ -335,11 +335,9 @@ func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails Not
 
 // initEmitCtxWith is initEmitCtx for the assemblers fresh makes: the
 // object, the registers and the helpers are those of their architecture.
-// hosted is Ctx.hosted, which only linux/amd64 emits.
+// hosted is Ctx.hosted, which linux/amd64 and linux/arm64 emit; darwin
+// is refused: a darwin image binds libSystem through dyld already.
 func initEmitCtxWith[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool, hosted bool) (Ctx, []int) fails NotEmitted {
-	if hosted && t == LinuxArm64 {
-		return NotEmitted{Func: "", Op: "hosted", Why: "hosted linux/arm64: the emitter has no op for the thread pointer's value"}
-	}
 	if hosted && t == DarwinArm64 {
 		return NotEmitted{Func: "", Op: "hosted", Why: "hosted is Linux's form: a darwin image binds libSystem through dyld already"}
 	}

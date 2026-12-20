@@ -42,7 +42,7 @@ func hostedRun(limit bool) []byte {
 // each guard and count reads the thread pointer at %fs:0, adds the
 // published offset (an undefined ergo_linux_sched_offset) and reads the
 // word at its ErgoSchedTLS offset there, and the entry is ergo_main, not
-// main. linux/arm64 and darwin/arm64 refuse a hosted object by name.
+// main. linux/arm64 emits one; darwin/arm64 refuses by name.
 law HostedLinuxPrologueReadsTheSchedWordsThroughTls() {
 	let p = darwinStepProgram()
 	let free = objectWithUnique(LinuxAmd64, p, objfmt.NewAmd64Asm, true, false, false, false) catch {
@@ -64,7 +64,7 @@ law HostedLinuxPrologueReadsTheSchedWordsThroughTls() {
 		off.Text() == free.Text() && hostedHas(free, fsSteps) && !hostedHas(free, hostedRun(true)) &&
 		hostedHas(on, hostedRun(true)) && hostedHas(on, hostedRun(false)) && !hostedHas(on, fsSteps) && !hostedFsLimit(on, fsLimit) && hostedFsLimit(free, fsLimit) &&
 		strings.Contains(names, nul+nativeabi.HostedLinuxSchedSlotSymbol+nul) && strings.Contains(names, nul+nativeabi.HostedEntrySymbol+nul) && !strings.Contains(names, nul+"main"+nul) &&
-		strings.Contains(hostedRefusal(LinuxArm64, p), "hosted linux/arm64") && strings.Contains(hostedRefusal(DarwinArm64, p), "hosted is Linux's")
+		hostedRefusal(LinuxArm64, p) == "" && strings.Contains(hostedRefusal(DarwinArm64, p), "hosted is Linux's")
 }
 
 // hostedFsLimit is whether code holds a %fs-prefixed load (64, a REX.W

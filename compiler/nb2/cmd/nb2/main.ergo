@@ -1172,7 +1172,7 @@ func mainTargetOf(platform string) emit.Target fails os.Exit {
 // main, for the platform -platform names (as ergo build's --platform:
 // "-platform P" or "-platform=P"; linux/amd64 when absent).
 func build(all []string) fails os.Exit needs fs.Files | fs.Writes | modcheck.Expander | os.Process {
-	let mut t = nativeTarget
+	let mut t emit.Target = nativeTarget
 	let mut args = all
 	if all.Len() >= 2 && all[0] == "-platform" {
 		t = try mainTargetOf(all[1])
