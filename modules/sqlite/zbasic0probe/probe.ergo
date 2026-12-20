@@ -1,0 +1,13 @@
+import go github.com/cevr/ergo/modules/sqlite/driver
+
+type probeH { raw go.Ref[driver.DB] }
+
+func probeRefInt(x go.Ref[int]) int { 0 }
+
+func probeRefDB(x go.Ref[driver.DB]) int { 0 }
+
+func probeHolder(h probeH) int { 0 }
+
+func probeArg(a driver.Arg) int { 0 }
+
+func probeNone() int { 1 }
