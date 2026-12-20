@@ -1,0 +1,17 @@
+// ProbeIsContent: the let holds the file.
+law ProbeIsContent() {
+	assert probeText == "first line\nsecond\n"
+	true
+}
+
+// ProbeIsPath: the let holds the path.
+law ProbeIsPath() {
+	assert probeText == "testdata/probe.txt"
+	true
+}
+
+// ProbeIsEmpty: the let holds nothing.
+law ProbeIsEmpty() {
+	assert probeText == ""
+	true
+}

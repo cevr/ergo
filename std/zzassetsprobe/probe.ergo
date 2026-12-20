@@ -1,0 +1,5 @@
+// probeText is the embedded file.
+let probeText = embedded[string]("testdata/probe.txt")
+
+// Len is the length of the embedded text.
+func Len() int { probeText.Len() }

@@ -1,0 +1,6 @@
+import io
+import zzassetsprobe
+
+func main() needs io.Console {
+	io.Stdout.Println("PROBE-COMPILED len \(zzassetsprobe.Len())")
+}
