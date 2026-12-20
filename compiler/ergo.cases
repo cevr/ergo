@@ -47,6 +47,7 @@ property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence
 property compiler/objfmt.PrebuiltArm64RuntimeLinks tape h1:2Dh2PsdkJc86+wJdIfzWz+W1iBIbJ9o4IHlKXcq2Qq8= -
 property compiler/stage0front.zzProbe.ZZProbe/for/zzStd tape h1:B49racCle0AGh0mRfhVUExqjSm+eRBK8JgRdsm0hLoA= -
 property compiler/stage0front.zzProbe.ZZProbe/for/zzStd tape h1:bFZegZRVDdsVW8eYt5OdN9iHXauRK3yvYy4Zxl3mOPQ= -
+property compiler/stage0front.zzProbe.ZZProbe/for/zzStd tape h1:bXYawB+ZTADlPSFvzAs7FwBRoV78i4wyCbssa84pSP0= -
 property compiler/syntax.SkipStartsOnlyBeforeALiteral tape h1:754QjGkO248RgCvf1Z6FDkXqyZ2PCgo5QxUvn2Mhl/s= 1,2
 property compiler/syntax.TryWrapsItsOperand tape h1:vL6cYGIbOTik0Awd3rxvJ1ZVT4jfezLvd5TcjKK1ry0= -
 property main.A64FormsMatchArchitecturalWords tape h1:US11ASb9tF7Wv3rczk1vc8u7RgvFw0RSVoiqJzhCa+Q= -
