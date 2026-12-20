@@ -1,0 +1,13 @@
+import io
+
+func site(a int, b int, at CallSite) string { "\(a) \(b) \(at.File) \(at.Line) \(at.Column) \(at.Pkg) \(at.Id)" }
+
+func blk(body func() int, at CallSite) string { "\(body()) \(at.Line) \(at.Column) \(at.Pkg) \(at.Id)" }
+
+func main() needs io.Console {
+	let g = "-"
+	let a = site(1, 2)
+	let b = site(3, 4)
+	let c = blk() { 5 }
+	io.Console.Println(a + g + b + "|" + c)
+}
