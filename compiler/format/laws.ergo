@@ -6,6 +6,7 @@
 
 import bits
 import compiler/syntax
+import dense
 import strings
 
 // ---------------------------------------------------------------- source laws
@@ -139,6 +140,91 @@ law WrittenFormsRoundTrip(n int) {
 	}
 	ok
 }
+
+// LawClausesRoundTrip: a law drawn from n with one of its three clauses
+// (a pin clause of drawn cases, an over clause of a drawn table and source
+// text, or a needs clause), top-level or (a pinned one) a member of an
+// operation type, formats to itself by format.Source and by the canonical
+// form, and its parse holds the drawn values (grammar.md, Declarations 11).
+law LawClausesRoundTrip(n int) {
+	let m = if n < 0 { -(n + 1) } else { n }
+	let form = m % 3
+	let member = form == 0 && m/3%2 == 1
+	let arity = 1 + m/6%3
+	let cases = 1 + m/18%3
+	let mut params = []string{}
+	for j in 0..arity {
+		params = params.Append("a\(j) int")
+	}
+	let mut values = []string{}
+	for i in 0..cases {
+		for j in 0..arity {
+			let v = (m/54+7*i+3*j)%41 - 20
+			values = values.Append(if v < 0 { "-\(-v)" } else { "\(v)" })
+		}
+	}
+	let table = "rows\(m / 54 % 7)"
+	let text = "\"RFC \(m % 9000) §\(m % 7)\""
+	let ind = if member { "\t" } else { "" }
+	let mut head = "law L\(m % 97)"
+	let mut tail = ""
+	if form == 0 {
+		head = head + "(" + strings.Join(params, ", ") + ") { a0 == a0 }"
+		tail = " pin {\n"
+		for i in 0..cases {
+			let tuple = "(" + strings.Join(values[i*arity:(i+1)*arity], ", ") + "),"
+			let note = if (m/162+i)%2 == 1 { " // case \(i)" } else { "" }
+			tail = tail + ind + "\t" + tuple + note + "\n"
+		}
+		tail = tail + ind + "}"
+	} else if form == 1 {
+		head = head + "(v row) over " + table + " source " + text + " { v.ok }"
+	} else {
+		head = head + "() needs gen.Draws { true }"
+	}
+	let src = if member { "type Ops {\n\tGo() int,\n\n\t" + head + tail + ",\n}\n" } else { head + tail + "\n" }
+	let p = syntax.Parse(src)
+	let source = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	let canonical = Canonical(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+	!p.Failed && source == src && canonical == src && lawsClausesHeld(p, form, arity, values, table, text)
+}
+
+// lawsClausesHeld reports whether p's one law holds the drawn clause: its
+// pin cases' texts, its over clause's table and source, or its needs
+// clause's capability.
+func lawsClausesHeld(p syntax.Parsed, form int, arity int, values []string, table string, text string) bool {
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, id) != syntax.KLawDecl {
+			continue
+		}
+		let x = syntax.LawDeclOf(p.Tree, id)
+		let pins = syntax.Len(x.Pins)
+		if form == 0 {
+			let mut got = []string{}
+			for c in 0..pins {
+				let t = syntax.TupleExprOf(p.Tree, syntax.Item(p.Tree, x.Pins, c))
+				if syntax.Len(t.Elts) != arity {
+					return false
+				}
+				for j in 0..arity {
+					got = got.Append(syntax.NodeText(p, syntax.Item(p.Tree, t.Elts, j)))
+				}
+			}
+			return x.Pin >= 0 && x.Over < 0 && !some(x.Needs) && got == values
+		}
+		if pins != 0 || x.Pin >= 0 {
+			return false
+		}
+		if form == 1 {
+			return x.Over >= 0 && !some(x.Needs) && lawsText(p, x.Table) == table && lawsText(p, x.Source) == text
+		}
+		return x.Over < 0 && lawsText(p, x.Needs) == "needs gen.Draws"
+	}
+	false
+}
+
+func lawsText(p syntax.Parsed, o dense.Opt[syntax.Node]) string { if some(o) { syntax.NodeText(p, the(o)) } else { "" } }
 
 // DocStringsRoundTrip: on a generated source with comments in every
 // placement a doc string can take (genDocSource), format.Source and the

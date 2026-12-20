@@ -112,6 +112,23 @@ func (c *checker) claimTestName(id *syntax.Ident, kind string) bool {
 	return false
 }
 
+// refuseLawClauses is S108 at each clause of d that no unit checks and runs
+// yet (grammar.md, Declarations 11), at its word: the needs clause, the
+// over clause and the pin clause, in that order, as compiler/check/diag's
+// LawClausesUnchecked reports them. A runner that saw a pinned law would
+// run it without its pins.
+func (c *checker) refuseLawClauses(d *syntax.LawDecl) {
+	if d.NeedsPos > 0 {
+		c.errorIn(d, d.NeedsPos, d.NeedsPos+5, CodeType, "a law's needs clause is not checked yet")
+	}
+	if d.OverPos > 0 {
+		c.errorIn(d, d.OverPos, d.OverPos+4, CodeType, "an over clause is not checked yet")
+	}
+	if d.PinPos > 0 {
+		c.errorIn(d, d.PinPos, d.PinPos+3, CodeType, "a pin clause is not checked yet")
+	}
+}
+
 // strayAsserts reports every assert that stands outside a test body and
 // outside a law body (rule 4). It runs right after collect, over every file
 // declaration, so it sees every statement the parser produced. What decides
@@ -132,6 +149,7 @@ func (c *checker) strayAsserts() {
 				walk(n, true, true, false)
 				return false
 			case *syntax.LawDecl:
+				c.refuseLawClauses(n)
 				// A rewrite law's sides and a reachability law's search are no
 				// run: no skip, always or sometimes ends them (rule 6).
 				lawBody := n.Rewrite == nil && n.Reach == nil && n.Equation == nil
