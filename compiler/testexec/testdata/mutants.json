@@ -28,8 +28,8 @@
       "origin": "wf10 SELFHOST-TEST-RUNNER",
       "file": "compiler/testexec/discover.ergo",
       "decl": "discoverOnePackage",
-      "from": "\t\t\t\t\t\t\t\t\tKind:       uint8(2),\n\t\t\t\t\t\t\t\t\tFlags:      flags,\n\t\t\t\t\t\t\t\t\tName:       mName,\n\t\t\t\t\t\t\t\t\tTitle:      tName + \".\" + mName,\n",
-      "to": "\t\t\t\t\t\t\t\t\tKind:       uint8(1),\n\t\t\t\t\t\t\t\t\tFlags:      flags,\n\t\t\t\t\t\t\t\t\tName:       mName,\n\t\t\t\t\t\t\t\t\tTitle:      mName,\n",
+      "from": "\t\t\t\t\t\t\t\t\tKind:       uint8(2),\n\t\t\t\t\t\t\t\t\tFlags:      flags | claimed,\n\t\t\t\t\t\t\t\t\tName:       mName,\n\t\t\t\t\t\t\t\t\tTitle:      tName + \".\" + mName,\n",
+      "to": "\t\t\t\t\t\t\t\t\tKind:       uint8(1),\n\t\t\t\t\t\t\t\t\tFlags:      flags | claimed,\n\t\t\t\t\t\t\t\t\tName:       mName,\n\t\t\t\t\t\t\t\t\tTitle:      mName,\n",
       "rule": "DiscoverObligations extracts interface member law declarations as Kind 2 with qualified Type.Law titles.",
       "killers": ["compiler/testexec:law:MemberAndContextObligationsExtracted", "compiler/testexec:DiscoverExtractsTestsLawsMembersHarnessesAndMachines"]
     },
