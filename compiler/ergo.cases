@@ -18,6 +18,7 @@ property compiler/eval.FieldReadThroughAMutParameterIsTheField tape h1:jHeQ0PVsN
 property compiler/eval.MachineFormsBuildOrRefuseAsStageZero tape h1:nkl3Ed6CKxeyhvt5UsXb3LCfezqzjR9FLXqsWAmfh+M= 1
 property compiler/eval.OnExitRunsOnceAtItsFunctionsEnd tape h1:THOSXbJCu5lwQtivl0gVHronAx7HmvBPv3lPFvoAEYA= -
 property compiler/eval.OnExitRunsOnceAtItsFunctionsEnd tape h1:ckmfb/dccBi/nVw41M4IpNPGDNZeWafBehZflNDnrp0= 0,1
+property compiler/eval.RaceOfOneBlockIsItsExit tape h1:fkKr5JtUVyEYC/WHeK7/xvysDBOBSwZlpUW3DI1GFdg= 0,0,1
 property compiler/eval.SetEndsAtItsFirstFailure tape h1:qo0vYSM0CsFDggx2I0f0+Ym7Dho7jef3u9xy+vVk0Ks= 55
 property compiler/eval.TaskWaitGivesItsBodysExit tape h1:jHRj3W2Y+Jv7qZYNDb/1Hr185vVD/wmlK6STtUR9/3M= -
 property compiler/eval.TransformIsTheLoopOfItsCalls tape h1:smUC/e+jfVCEvpGuUd4dt2m/Wucc2k9CwSWrp3kH7qk= 3,0,0,0,0,0,0,a6eec4b211311f5,1
