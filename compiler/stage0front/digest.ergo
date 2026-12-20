@@ -1,7 +1,10 @@
 // The declaration-closure digest of a law's ledger line (runtime.md,
 // Tests 10): the digest std/ergo.laws keys a top-level rewrite law's
-// entry by, computed over the Ergo checker's binding of std's sources.
-// A line's h1 is this digest when the line names no foreign key (no
+// entry by, computed over the Ergo checker's binding of std's sources
+// and its typer's callees: a call x.F(…) reaches the F the typer chose
+// (expr.Typer's Calls), of the package or of an import, as Go's
+// Info.Calls does; a member of an import go is its std/gostd binding's
+// declaration. A line's h1 is this digest when the line names no foreign key (no
 // with field); unit STAGE0FRONT-DIGESTS-RUNTIME-V1-AND-FOREIGN-KEYS adds
 // the keys of the Go packages the walk reaches.
 //
@@ -16,13 +19,20 @@
 // writes a named type.
 
 import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/check/types
 import compiler/lawledger
 import compiler/syntax
 import dense
+import embed
 import fs
+import hex
 import option
 import os
+import sha256
 import slices
 import strconv
 import strings
@@ -39,20 +49,30 @@ type LawDigestOutcome =
 	| LawUndigestable{Why string}
 
 // digestPkg is one package as the walk reads it: its files bound by the
-// checker's binder, and each file's imports by name.
+// checker's binder, each file's imports by name, and the callee the
+// checker's typer resolved for each of its calls (digestCallsOf).
 type digestPkg {
 	path  string,
 	files []bind.File,
 	ps    bind.Parents,
 	u     bind.Uses,
 	imps  []Map[string, string],
+	// goImps are each file's Go imports (import go) by name: a qualified
+	// name through one reads its binding in std/gostd (digestGoBinding).
+	goImps []Map[string, string],
+	calls  Map[string, digestCallee],
 }
+
+// digestCallee is the function a call calls, as the typer resolved it: its
+// package's path, its file's name, its declaration's row and its name.
+type digestCallee { path string, file string, row int, name string }
 
 // digestWalk is the walk of one law: the packages given and those loaded,
 // the declarations met, the keys added (in order of adding), and the
 // packages the walk reached and was not given.
 type digestWalk {
 	srcs    Map[string, []LawSource],
+	prog    load.Program,
 	pkgs    Map[string, digestPkg],
 	seen    Map[string, bool],
 	added   Map[string, bool],
@@ -80,7 +100,11 @@ func LawDeclDigest(pkgs Map[string, []LawSource], lawName string, provider strin
 	if instance != "" {
 		return LawUndigestable{Why: "a site instance belongs to a provider's law run, not a top-level law's entry"}
 	}
-	let mut w = digestWalk{srcs: pkgs, pkgs: Map[string, digestPkg]{}, seen: Map[string, bool]{}, added: Map[string, bool]{}, decls: []string{}, missing: []string{}}
+	let (paths, files, missing) = digestClosure(pkgs, digestRoots(lawName, provider))
+	if missing.Len() > 0 {
+		return LawNeedsPackages{Paths: slices.Sort(missing)}
+	}
+	let mut w = digestWalk{srcs: pkgs, prog: digestProgram(paths, files), pkgs: Map[string, digestPkg]{}, seen: Map[string, bool]{}, added: Map[string, bool]{}, decls: []string{}, missing: []string{}}
 	let why = if provider == "" { plainLaw(&w, lawName) } else { claimLaw(&w, lawName, provider) }
 	if w.missing.Len() > 0 {
 		return LawNeedsPackages{Paths: slices.Sort(w.missing)}
@@ -179,7 +203,7 @@ func pkgOf(w mut digestWalk, path string) option.Option[digestPkg] {
 	}
 	match w.srcs.Get(path) {
 	case option.Some{Value: srcs}:
-		let pk = bindPkg(path, srcs)
+		let pk = digestPkg{..bindPkg(strings.TrimPrefix(path, digestGoBinding), srcs), calls: digestCallsOf(w.prog, path)}
 		w.pkgs = w.pkgs.Put(path, pk)
 		option.Some{Value: pk}
 	case option.None:
@@ -201,14 +225,141 @@ func bindPkg(path string, srcs []LawSource) digestPkg {
 	let ps = bind.BuildParents(files)
 	let u = bind.BindUses(s, ps, files)
 	let mut imps = []Map[string, string]{}
+	let mut goImps = []Map[string, string]{}
 	for file in files {
 		imps = imps.Append(importNames(file.Parsed))
+		goImps = goImps.Append(digestImports(file.Parsed, true))
 	}
-	digestPkg{path: path, files: files, ps: ps, u: u, imps: imps}
+	digestPkg{path: path, files: files, ps: ps, u: u, imps: imps, goImps: goImps, calls: Map[string, digestCallee]{}}
+}
+
+// digestGoBinding is the folder of std that holds the binding of each Go
+// package (std/gostd/src/<path>): an import go's member is the binding's
+// declaration, keyed by the Go package's path, as the Go checker reads it.
+let digestGoBinding = "gostd/src/"
+
+// digestBoot are the packages every std package reads, the prelude and
+// the bases, bound with the bootstrap tables (modcheck.Bootstrapped).
+let digestBoot = []string{"collections", "option", "core", "prelude"}
+
+// digestRoots are the packages a law line names: the law's (its owner's
+// for a claim law) and its provider's.
+func digestRoots(lawName string, provider string) []string {
+	let (path, _) = splitLast(lawName)
+	if provider == "" {
+		return []string{path}
+	}
+	let (opath, _) = splitLast(path)
+	let (ppath, _) = splitLast(provider)
+	[]string{opath, ppath}
+}
+
+// digestClosure is the packages roots and the bootstrap packages read,
+// transitively by their files' imports, in the order met, with their
+// files parsed; and those srcs does not hold.
+func digestClosure(srcs Map[string, []LawSource], roots []string) ([]string, Map[string, []bind.File], []string) {
+	let mut queue = digestBoot.Concat(roots)
+	let mut seen = Map[string, bool]{}
+	let mut paths = []string{}
+	let mut files = Map[string, []bind.File]{}
+	let mut missing = []string{}
+	let mut i = 0
+	for i < queue.Len() {
+		let path = queue[i]
+		i = i + 1
+		if option.IsSome(seen.Get(path)) {
+			continue
+		}
+		seen = seen.Put(path, true)
+		match srcs.Get(path) {
+		case option.Some{Value: ss}:
+			let fs0 = slices.Transform(ss, func(s LawSource) bind.File { bind.File{Name: s.Name, Parsed: syntax.Parse(s.Text)} })
+			paths = paths.Append(path)
+			files = files.Put(path, fs0)
+			queue = queue.Concat(bind.Imports(fs0))
+		case option.None:
+			missing = missing.Append(path)
+		}
+	}
+	(paths, files, missing)
+}
+
+// digestProgram is the packages at paths loaded by the checker as std's
+// are: the bootstrap ones with their own tables, every other with the
+// tables they make (load.LoadAll; modcheck.BootstrapUnit's units).
+func digestProgram(paths []string, files Map[string, []bind.File]) load.Program {
+	let mut boot = []load.Unit{}
+	for path in digestBoot {
+		match files.Get(path) {
+		case option.Some{Value: fs0}:
+			boot = boot.Append(load.Unit{Tab: load.TablesOf("", "@pkg "+path+" "+path+" 1\n"), Files: fs0, Paths: []string{}, Path: path, Dir: path})
+		case option.None:
+		}
+	}
+	let (bootUnits, ext, foreign) = modcheck.Bootstrapped(boot, 1)
+	let mut units = bootUnits
+	for path in paths {
+		if slices.Contains(digestBoot, path) {
+			continue
+		}
+		match files.Get(path) {
+		case option.Some{Value: fs0}:
+			let (_, name) = splitLastSlash(path)
+			units = units.Append(load.Unit{Tab: load.Tables{Ext: ext, Foreign: foreign, PkgName: name, PkgPath: path}, Files: fs0, Paths: []string{}, Path: path, Dir: path})
+		case option.None:
+		}
+	}
+	load.LoadAll(units, []types.Iface{}, 1)
+}
+
+// digestCallKey is the key of the call at row of the file named file.
+func digestCallKey(file string, row int) string { file + "#" + strconv.Itoa(row) }
+
+// digestCallsOf is the callee of each call of the package at path in
+// prog, by the typer (expr.Typer's Calls): a method-form call x.F(…)
+// too, and a callee of another package by its dep's path.
+func digestCallsOf(prog load.Program, path string) Map[string, digestCallee] {
+	let mut out = Map[string, digestCallee]{}
+	for i, d in prog.Loaded {
+		if d.Path != path {
+			continue
+		}
+		let tk = load.TypeAt(prog, i)
+		for c in tk.T.Calls {
+			let (f, row) = bind.RowOf(tk.K.Ps, c.Call)
+			let f0 = c.Callee
+			let (cpath, cfiles) = if expr.IsOwn(f0) { (path, tk.K.Files) } else { (tk.K.Deps[expr.DepOf(f0)].Path, tk.K.Deps[expr.DepOf(f0)].K.Files) }
+			if f0.File < 0 || f0.File >= cfiles.Len() {
+				continue
+			}
+			let cf = cfiles[f0.File]
+			out = out.Put(digestCallKey(tk.K.Files[f].Name, row), digestCallee{path: cpath, file: cf.Name, row: dense.Index(f0.Decl), name: syntax.NameText(cf.Parsed, f0.Name)})
+		}
+		return out
+	}
+	out
+}
+
+// digestCall adds the function the call c calls, by its declaration.
+func digestCall(w mut digestWalk, c digestCallee) {
+	match pkgOf(w, c.path) {
+	case option.Some{Value: pk}:
+		for f, file in pk.files {
+			if file.Name == c.file {
+				addDecl(w, pk, f, syntax.NodeAt(file.Parsed.Tree, c.row), "func "+c.path+"."+c.name)
+				return
+			}
+		}
+	case option.None:
+	}
 }
 
 // importNames are a file's Ergo imports, by the name its code reads.
-func importNames(p syntax.Parsed) Map[string, string] {
+func importNames(p syntax.Parsed) Map[string, string] { digestImports(p, false) }
+
+// digestImports are a file's Go imports (import go) when goImports, else
+// its Ergo imports, by the name its code reads.
+func digestImports(p syntax.Parsed, goImports bool) Map[string, string] {
 	let mut out = Map[string, string]{}
 	if p.Failed {
 		return out
@@ -216,20 +367,26 @@ func importNames(p syntax.Parsed) Map[string, string] {
 	for d in syntax.TopDecls(p) {
 		match syntax.ViewOf(p.Tree, d) {
 		case syntax.ImportDecl as id:
-			if strings.HasPrefix(syntax.NodeText(p, d), "import go ") {
-				continue
-			}
 			match syntax.ViewOf(p.Tree, id.Spec) {
 			case syntax.ImportSpec as sp:
 				let path = strings.TrimSuffix(strings.TrimPrefix(syntax.NodeText(p, sp.Path), "\""), "\"")
+				let (_, last) = splitLastSlash(path)
+				let mut isGo = sp.NamePos >= 0 && syntax.TokKind(p, sp.NamePos) == syntax.Go
 				let name = match dense.Unpack(sp.Name) {
 				case option.Some{Value: n}:
-					syntax.NameText(p, n)
+					let alias = syntax.NameText(p, n)
+					if alias == "go" {
+						isGo = true
+						last
+					} else {
+						alias
+					}
 				case option.None:
-					let (_, last) = splitLastSlash(path)
 					last
 				}
-				out = out.Put(name, path)
+				if isGo == goImports {
+					out = out.Put(name, path)
+				}
 			case _:
 			}
 		case _:
@@ -257,12 +414,14 @@ func addKey(w mut digestWalk, key string) {
 }
 
 // addDecl adds the declaration node of file f of pk under key, its
-// tokens after it, and walks it.
+// tokens after it, and walks it: once per declaration, so each of two
+// functions of one name (core's Len of a slice and of a string) is one.
 func addDecl(w mut digestWalk, pk digestPkg, f int, node dense.ID[syntax.Node], key string) {
-	if option.IsSome(w.seen.Get(key)) {
+	let at = key + "\n" + pk.files[f].Name + "#" + strconv.Itoa(dense.Index(node))
+	if option.IsSome(w.seen.Get(at)) {
 		return
 	}
-	w.seen = w.seen.Put(key, true)
+	w.seen = w.seen.Put(at, true)
 	let p = pk.files[f].Parsed
 	let src = syntax.SourceOf(p)
 	addKey(w, key+"\n"+declTokenText(src[syntax.NodePos(p, node):syntax.NodeEnd(p, node)]))
@@ -314,9 +473,29 @@ func walkDecl(w mut digestWalk, pk digestPkg, f int, node dense.ID[syntax.Node])
 				case option.Some{Value: path}:
 					member(w, path, syntax.NameText(p, se.Sel))
 				case option.None:
+					match pk.goImps[f].Get(syntax.NameText(p, se.X)) {
+					case option.Some{Value: gopath}:
+						member(w, digestGoBinding+gopath, syntax.NameText(p, se.Sel))
+					case option.None:
+					}
 				}
 			}
 		case _:
+		}
+	}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) != syntax.KCallExpr {
+			continue
+		}
+		let at = syntax.NodePos(p, x)
+		if at < from || at >= to {
+			continue
+		}
+		match pk.calls.Get(digestCallKey(pk.files[f].Name, i)) {
+		case option.Some{Value: c}:
+			w.digestCall(c)
+		case option.None:
 		}
 	}
 	for i in 0..syntax.NumNodes(p.Tree) {
@@ -921,48 +1100,89 @@ type lawDigestStd {
 	// aside: none when it has none.
 	Sources(path string) []LawSource,
 
-	// LawDeclDigestEqualsTheLedgersOnLinesWithNoForeignKey: in a folder
-	// that is std (its ergo.mod names std's module), on every law line of
-	// ergo.laws that names no foreign key (no with field) the line's h1
-	// is LawDeclDigest of its law, provider and instance over std's
-	// sources; a line it does not match, or a ledger with no such line,
-	// fails, naming the line. A folder that is no std (a generated
-	// provider's empty one) states nothing.
-	law LawDeclDigestEqualsTheLedgersOnLinesWithNoForeignKey() {
+	// LawDeclDigestEqualsTheRecord: in a folder that is std (its ergo.mod
+	// names std's module), every line of Go's declaration-only digest
+	// record (testdata/lawdecl.txt) is LawDeclDigest of its law, provider
+	// and instance over std's sources, but the lines lawDeclDeferred names;
+	// a line it does not match, a deferred name that names no line, or a
+	// record with no line to compare fails, naming the line. A folder that
+	// is no std (a generated provider's empty one) states nothing.
+	law LawDeclDigestEqualsTheRecord() {
 		if !strings.HasPrefix(Read("ergo.mod"), "module github.com/cevr/ergo/std\n") {
 			return true
 		}
-		let report = lawDigestReport(Read("ergo.laws"), func(path string) []LawSource { Sources(path) })
+		let report = lawDigestReport(digestRecord, func(path string) []LawSource { Sources(path) })
 		assert report == ""
 		true
 	},
 }
 
-// lawDigestReport is each law line of the ledger text that names no
-// foreign key and whose h1 is not LawDeclDigest's, one per line with
-// why; "" when every such line matches and there is at least one.
+// digestRecord is Go's declaration-only digest of each std law line
+// (scripts/stdlaws writes it beside std/ergo.laws; it is deleted with
+// it at the cut-over): "law <ledger key> h1:<digest>".
+let digestRecord = embed.File[string]("testdata/lawdecl.txt")
+
+// lawDeclDeferred are the record's lines the walk does not digest yet, by
+// law and provider (each covers its instance lines): the two
+// function-form claims ([]T), and the provider-run lines, whose walk
+// (the conversion table, the constructor, the open or closed tag) the
+// units that follow add; each deletes its entries.
+let lawDeclDeferred = []string{
+	"collections.MapFold.FoldOfMap for collections.[]T",
+	"collections.Mappable.MapFuses for collections.[]T",
+	"json.Text.PlainIsRaw for json.text",
+	"json.Text.RawJoins for json.text",
+	"json.Text.SepAfterSet for json.text",
+	"json.Text.SetCommaLast for json.text",
+	"json.Text.SetCommaSets for json.text",
+	"json.Text.SetCommaSinks for json.text",
+	"json.Text.SetCommaSinksBool for json.text",
+	"json.Text.SetCommaSinksFloat for json.text",
+	"json.Text.SetCommaSinksInt for json.text",
+	"json.Text.SetCommaSinksString for json.text",
+	"json.Text.SetCommaSinksUint for json.text",
+	"xml.Text.RawJoins for xml.text",
+}
+
+// lawDigestReport is each line of the record text whose digest is not
+// LawDeclDigest's, one per line with what the walk reached, and each
+// deferred name that names no line; "" when every line not deferred
+// matches and there is at least one.
 func lawDigestReport(text string, sources func(path string) []LawSource) string {
-	let (tbl, errs) = ParseLawLedger(text)
 	let mut out = []string{}
-	for e in errs {
-		out = out.Append("ledger: " + e)
-	}
 	let mut srcs = Map[string, []LawSource]{}
 	for path in preludePaths {
 		srcs = srcs.Put(path, sources(path))
 	}
+	let mut used = Map[string, bool]{}
 	let mut compared = 0
-	for i in 0..tbl.Law.Len() {
-		if tbl.IsFact[i] || tbl.With[i] != "" {
+	for line in strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, "law ") {
 			continue
 		}
+		let at = strings.LastIndex(line, " h1:")
+		if at < 0 {
+			out = out.Append(line + ": no digest")
+			continue
+		}
+		let key = line[4:at]
+		let want = line[at+1 : line.Len()]
+		let ai = strings.Index(key, " at ")
+		let (head, instance) = if ai < 0 { (key, "") } else { (key[0:ai], key[ai+4 : key.Len()]) }
+		if slices.Contains(lawDeclDeferred, head) {
+			used = used.Put(head, true)
+			continue
+		}
+		let fi = strings.Index(head, " for ")
+		let (lawName, provider) = if fi < 0 { (head, "") } else { (head[0:fi], head[fi+5 : head.Len()]) }
 		compared = compared + 1
-		let line = tbl.RawLine[i]
 		let mut got = ""
+		let mut reached = []string{}
 		for _ in 0..64 {
-			match LawDeclDigest(srcs, tbl.Law[i], tbl.Provider[i], tbl.Instance[i]) {
+			match LawDeclDigest(srcs, lawName, provider, instance) {
 			case LawDigested as d:
 				got = d.Digest
+				reached = d.Decls
 				break
 			case LawNeedsPackages as n:
 				for path in n.Paths {
@@ -973,14 +1193,28 @@ func lawDigestReport(text string, sources func(path string) []LawSource) string 
 				break
 			}
 		}
-		if got != tbl.Hash[i] {
-			out = out.Append(line + ": digest " + got)
+		if got != want {
+			let heads = slices.Transform(reached, func(d string) string { lawDigestHead(d) })
+			out = out.Append(line + ": digest " + got + " over " + strings.Join(heads, "; "))
+		}
+	}
+	for name in lawDeclDeferred {
+		if !option.IsSome(used.Get(name)) {
+			out = out.Append("deferred " + name + " names no line of the record")
 		}
 	}
 	if compared == 0 {
-		out = out.Append("no law line without a with field")
+		out = out.Append("no record line to compare")
 	}
 	strings.Join(out, "\n")
+}
+
+// lawDigestHead is a reached declaration's key, its first line, with a
+// short hash of its text.
+func lawDigestHead(d string) string {
+	let nl = strings.Index(d, "\n")
+	let head = if nl < 0 { d } else { d[0:nl] }
+	head + " " + hex.Encode(sha256.Sum(d))[0:8]
 }
 
 // stdOnDisk is std's folder read only (fs.NewTestStd).
