@@ -1,0 +1,7 @@
+import zzdiag/ops
+
+type box { n int } implements ops.Ops
+
+func Get(b box) int { b.n }
+
+let onBox = context { ops.Ops: box{n: 1} }

@@ -1,0 +1,5 @@
+type Ops {
+	Get() int,
+
+	law Pos(k int) { Get() >= 0 },
+}
