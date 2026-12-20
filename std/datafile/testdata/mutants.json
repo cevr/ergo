@@ -50,6 +50,30 @@
       ]
     },
     {
+      "name": "datafile-toml-reads-at-depth-one",
+      "origin": "wf10 DATAFILE-MAPS-A-TOML-FILE r1",
+      "file": "std/datafile/toml.ergo",
+      "decl": "TOML",
+      "from": "\tlet r = toml.Open(text, 0, 0) catch {\n",
+      "to": "\tlet r = toml.Open(text, 0, 1) catch {\n",
+      "rule": "The TOML mapper reads with std/toml's default limits; a depth of one refuses the nested table of every drawn record, so TOML and JSON disagree.",
+      "killers": [
+        "std/datafile:law:TOMLMapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
+      "name": "datafile-toml-reads-empty-text",
+      "origin": "wf10 DATAFILE-MAPS-A-TOML-FILE r1",
+      "file": "std/datafile/toml.ergo",
+      "decl": "TOML",
+      "from": "\tlet text = whole[skip:]\n",
+      "to": "\tlet text = whole[0:0]\n",
+      "rule": "The TOML mapper reads the file's bytes after the byte order mark; an empty document would map the empty table, not the file's value.",
+      "killers": [
+        "std/datafile:law:TOMLMapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
       "name": "datafile-csv-maps-cell-as-key",
       "origin": "wf10 DATAFILE-MAPS-CSV-AND-TSV-FILES",
       "file": "std/datafile/csv.ergo",
