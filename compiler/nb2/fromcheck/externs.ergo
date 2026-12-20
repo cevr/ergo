@@ -873,7 +873,7 @@ func signatureOf(pb mut Pb, at int, fi int, targs []int) ([]int, int, []int) fai
 // the extern's own wrapper, whose row binds the row variables of fi's row;
 // another caller's row variables are its own, so one of fi's is refused.
 // A capability the caller does not bind and that is no token is refused,
-// by name: the callee would call it, and a checked caller's row holds it.
+// by name: the callee would call it.
 func externRowCapArgs(pb mut Pb, fb mut Fb, at int, fi int, own bool) []int fails Refused {
 	let d = try typedAt(pb, at)
 	let fops = store.OperandsOf(d.S, d.K.Fns[fi].Sig)
@@ -912,9 +912,10 @@ func externRowCapArgs(pb mut Pb, fb mut Fb, at int, fi int, own bool) []int fail
 			if op.Name == "" || op.Name[0] < byte('A') || op.Name[0] > byte('Z') {
 				continue
 			}
-			// After a clean check the caller's row holds it: a lowering
-			// fault, not the program's.
-			return refuse("call: callee needs capabilities: \(callee) needs \(c.key), which \(fb.pos.Def) does not bind (the lowering lost it)")
+			// An extern's operation writes no row (types.md Capabilities
+			// 4), so the checker asks no caller for what its Ergo body
+			// needs: a caller that binds none is refused here.
+			return refuse("call: callee needs capabilities: \(callee) needs \(c.key), which \(fb.pos.Def) does not bind (its extern's operation declares no row)")
 		}
 		let l = newLocal(fb, try capType(pb, c))
 		emit(fb, ins(mir.OZero, l, -1, -1, -1))
