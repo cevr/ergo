@@ -25,7 +25,9 @@ typedef struct ErgoActorWork ErgoActorWork;
 
 enum {
     /* What a step returns. CONTINUE: the state is committed and the entry
-       stays (Stay, Tell, Ignore, Reject). ENTERED: a new entry opens
+       stays (Stay, Tell). KEPT: as CONTINUE, but the state is unchanged
+       and nothing is committed (Ignore, Reject: the version stays, as
+       Go's publish does not run for them). ENTERED: a new entry opens
        (Enter, Emit): the old entry's work is stopped, and its timer
        goes stale; then the new entry arms its timer and starts its work.
        The others end the actor, with *out the exit's value (Finished's
@@ -36,6 +38,7 @@ enum {
     ERGO_STEP_FAILED = 3,
     ERGO_STEP_DEFECTED = 4,
     ERGO_STEP_ENTERED = 5,
+    ERGO_STEP_KEPT = 6,
 
     /* An actor's exit (actor.Exit, numbered as std actor's exitCode):
        none while it runs. */
@@ -80,12 +83,17 @@ enum {
 };
 
 /* A step: one message, the actor's two state words, run to completion.
-   *out is NULL on entry. On CONTINUE or ENTERED it may hold the decision's
-   value: an Ask's answer, which the asker takes, or else spec->drop_out
-   drops it. */
+   *out is NULL on entry. On CONTINUE, KEPT or ENTERED it may hold the
+   decision's value: an Ask's answer, which the asker takes, or else
+   spec->drop_out drops it. A step that replaces state[0] leaves the S it
+   replaced to the runtime, which releases it (spec->drop_state). */
 typedef uint32_t (*ErgoActorStep)(ErgoActor *self, uint64_t *state, void *msg, void **out);
 /* Drops a message the actor never stepped (queued at its end). */
 typedef void (*ErgoActorDrop)(void *msg);
+/* Retains (dup) or releases (drop) the S of state[0]. */
+typedef void (*ErgoActorStateRef)(uint64_t s);
+/* Retains a decision's value (one more reference to *out). */
+typedef void (*ErgoActorDup)(void *out);
 /* A monitor's report: once, when the actor has ended, on the fiber that
    ended it (or at once on the monitoring fiber when it had ended). */
 typedef void (*ErgoActorNotify)(void *ctx, ErgoActor *ended, uint32_t kind, void *value);
@@ -139,6 +147,15 @@ typedef struct ErgoActorSpec {
     ErgoActorWorkRun work_run;
     ErgoActorFresh fresh;
     ErgoActorDecide decide;
+    /* state[0]'s S when it is an RC box (NULL for an inline scalar S). The
+       spawn's s0 is the actor's. A State read gives the reader an S it
+       owns (dup_state; the reader drops it); the commit of a step or of a
+       restart releases the S it replaced, and the record's free the last. */
+    ErgoActorStateRef dup_state;
+    ErgoActorStateRef drop_state;
+    /* The actor keeps the last decision's value (latest, rule 12) with one
+       reference of its own, besides the asker's; NULL: it keeps none. */
+    ErgoActorDup dup_out;
 } ErgoActorSpec;
 
 /* Counted by the runtime, never read from RSS. */
@@ -153,7 +170,8 @@ typedef struct ErgoActorStats {
     /* Runner fibers alive: each holds a stack. */
     uint64_t stacks_held;
     uint64_t activations;
-    /* Armed timers, a work's or a source's state, a supervisor's. */
+    /* Armed timers, and the record a stepped actor takes for its last
+       decision, its version and its stale count. */
     uint64_t extra_bytes;
 } ErgoActorStats;
 
@@ -175,8 +193,21 @@ uint32_t ergo_actor_send(ErgoActor *a, void *msg);
    the actor keeps. */
 uint32_t ergo_actor_ask(ErgoActor *a, void *msg, void **answer);
 /* a.State(): the state after every message admitted before it, in out.
-   STOPPED once the actor ended, with its last state. Words, borrowed. */
+   STOPPED once the actor ended, with its last state. The S is the
+   caller's (spec->dup_state ran for it): it releases it. */
 uint32_t ergo_actor_live_state(ErgoActor *a, uint64_t out[2]);
+/* hasLatest(a): a has stepped a signal (any decision, a Reject and an
+   Ignore included; a failed step, a defect or a dropped signal not). Once
+   true it stays true. */
+bool ergo_actor_has_latest(ErgoActor *a);
+/* latest(a): the last stepped signal's decision value, retained for the
+   caller (it drops it with spec->drop_out); NULL before the first, or for
+   a spec with no dup_out. */
+void *ergo_actor_latest(ErgoActor *a);
+/* The states a showed: 1 for its first, one more for each commit (a Stay,
+   a Tell, an Enter, an Emit, a restart's fresh state; not an Ignore, a
+   Reject or a Done). */
+uint64_t ergo_actor_version(ErgoActor *a);
 /* Feed(a, source): admits the source as a send is admitted; the runner
    starts it on a fiber of its own when it reaches it. STOPPED: env stays
    the caller's. drop_env frees env if the actor ends before the start. */
