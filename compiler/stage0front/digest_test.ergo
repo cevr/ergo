@@ -250,7 +250,7 @@ func digestNativeFixtureReport(sources func(path string) []LawSource) string {
 		let at = "seed " + strconv.Itoa(seed) + ", "
 		out = out.Concat(digestNativeChanged(at+"the Ergo row's body", base, digestNativeKeys(lit, "2", digestNativeRuntime("0", "x", "0"), sources), []bool{true, false, false}))
 		out = out.Concat(digestNativeChanged(at+"an unreached declaration", base, digestNativeKeys("1", lit, digestNativeRuntime("0", "x", "0"), sources), []bool{false, false, false}))
-		let rtEdit = if seed % 2 == 0 { digestNativeRuntime(lit, "x", "0") } else { digestNativeRuntime("0", lit, "0") }
+		let rtEdit = if seed%2 == 0 { digestNativeRuntime(lit, "x", "0") } else { digestNativeRuntime("0", lit, "0") }
 		out = out.Concat(digestNativeChanged(at+"a runtime source", base, digestNativeKeys("1", "2", rtEdit, sources), []bool{false, true, false}))
 		out = out.Concat(digestNativeChanged(at+"a runtime test source", base, digestNativeKeys("1", "2", digestNativeRuntime("0", "x", lit), sources), []bool{false, false, false}))
 	}

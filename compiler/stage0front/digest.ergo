@@ -80,13 +80,13 @@ type digestWalk {
 	// native <key>"), intrinsics the extern targets reached with no row.
 	foreign    []string,
 	intrinsics []string,
-	srcs    Map[string, []LawSource],
-	prog    load.Program,
-	pkgs    Map[string, digestPkg],
-	seen    Map[string, bool],
-	added   Map[string, bool],
-	decls   []string,
-	missing []string,
+	srcs       Map[string, []LawSource],
+	prog       load.Program,
+	pkgs       Map[string, digestPkg],
+	seen       Map[string, bool],
+	added      Map[string, bool],
+	decls      []string,
+	missing    []string,
 }
 
 // The universe's types: a use of one is "type <name>", as it has no
