@@ -1,0 +1,93 @@
+import compiler/nativeabi
+import option
+import strings
+
+// prebuiltHostedIsAmd64Rel reports whether obj is an ELF64 little-endian
+// relocatable object for x86-64 (ET_REL, EM_X86_64).
+func prebuiltHostedIsAmd64Rel(obj []byte) bool {
+	obj.Len() >= 64 && obj[0] == byte(127) && obj[1] == byte(69) && obj[2] == byte(76) && obj[3] == byte(70) &&
+		obj[4] == byte(2) && obj[5] == byte(1) && obj[6] == byte(1) &&
+		elfWord(obj, 16, 2) == uint64(1) && elfWord(obj, 18, 2) == uint64(62)
+}
+
+// prebuiltHostedAbsoluteRelocs counts obj's R_X86_64_32 and R_X86_64_32S
+// relocations: the absolute 32-bit forms position-dependent code uses and
+// a position-independent executable cannot load.
+func prebuiltHostedAbsoluteRelocs(obj []byte) int {
+	let shoff = int(elfWord(obj, 40, 8))
+	let shentsize = int(elfWord(obj, 58, 2))
+	let shnum = int(elfWord(obj, 60, 2))
+	let mut n = 0
+	for i in 0..shnum {
+		let sh = shoff + i*shentsize
+		// SHT_RELA
+		if elfWord(obj, sh+4, 4) != uint64(4) {
+			continue
+		}
+		let off = int(elfWord(obj, sh+24, 8))
+		let size = int(elfWord(obj, sh+32, 8))
+		let ent = int(elfWord(obj, sh+56, 8))
+		let mut at = off
+		for at < off+size {
+			let kind = elfWord(obj, at+8, 4)
+			if kind == uint64(10) || kind == uint64(11) {
+				n = n + 1
+			}
+			at = at + ent
+		}
+	}
+	n
+}
+
+// HostedLinuxTableHoldsItsDeclaredUnits: the hosted linux/amd64 table
+// (prebuilt.sh --target linux/amd64-hosted) holds exactly HostedLinux()'s
+// units in their order, built with HostedLinuxFlags() by the linux/amd64
+// pinned compiler; each object is an x86-64 ELF64 relocatable with no
+// absolute 32-bit relocation (position independent); the table defines
+// no symbol twice, defines the hosted main and the scheduler slot, and
+// what it needs and does not define is libc's: no name the freestanding
+// runtime defines outside ergo_mem.c (whose memcpy and memset libc
+// serves), and no ergo_ name but the program's entry.
+law HostedLinuxTableHoldsItsDeclaredUnits() {
+	let hosted = HostedLinux()
+	let names = PrebuiltLinuxAmd64HostedNames()
+	let objs = PrebuiltLinuxAmd64Hosted()
+	let mut ok = names.Len() == hosted.Len() && objs.Len() == hosted.Len()
+	for i, s in hosted {
+		ok = ok && i < names.Len() && names[i] == s.Name
+	}
+	ok = ok && prebuiltLinuxAmd64HostedFlags == strings.Join(HostedLinuxFlags(), " ")+" -frandom-seed=nativert:<name> -ffile-prefix-map=<dir>=."
+	let mut pinned = ""
+	for p in nativertPinnedCompilers() {
+		if p.Target == "linux/amd64" {
+			pinned = p.Version
+		}
+	}
+	ok = ok && pinned != "" && prebuiltLinuxAmd64HostedCompiler == pinned
+	let mut runtime = Map[string, bool]{}
+	for i, obj in PrebuiltLinuxAmd64() {
+		if PrebuiltLinuxAmd64Names()[i] == "ergo_mem.c" {
+			continue
+		}
+		for n in readElfSymbols(obj).Strong {
+			runtime[n] = true
+		}
+	}
+	let mut defined = Map[string, bool]{}
+	let mut needed = []string{}
+	for obj in objs {
+		ok = ok && prebuiltHostedIsAmd64Rel(obj) && prebuiltHostedAbsoluteRelocs(obj) == 0
+		let syms = readElfSymbols(obj)
+		for n in syms.Strong {
+			ok = ok && defined.Get(n) == option.None
+			defined[n] = true
+		}
+		needed = needed.Concat(syms.Needed)
+	}
+	for n in needed {
+		if defined.Get(n) == option.None {
+			ok = ok && runtime.Get(n) == option.None && (!strings.HasPrefix(n, "ergo_") || n == nativeabi.HostedEntrySymbol)
+		}
+	}
+	ok && defined.Get("main") == option.Some{true} && defined.Get(nativeabi.HostedLinuxSchedSlotSymbol) == option.Some{true}
+}
