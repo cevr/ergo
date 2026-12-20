@@ -1,0 +1,1 @@
+cd compiler && for p in ./eval ./check/expr ./check/rows ./check/bind ./check/diag; do echo "== $p"; ../bin/ergo check $p > /tmp/c.out 2>&1; echo rc=$?; grep -o '"checked":[a-z]*' /tmp/c.out | head -2; grep 'check failed' /tmp/c.out; done

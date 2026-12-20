@@ -1,0 +1,2 @@
+d=$(mktemp -d /tmp/pinbase.XXXXXX) && git archive 82e242c1ec | tar -x -C "$d" && cd "$d" && git init -q && git add -A >/dev/null && git -c user.email=x@x -c user.name=x commit -q -m base && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) >/dev/null && bin/ergo task gen --check 2>&1 | tail -2; echo "base gen-check exit $?"
+for x in /tmp/pinbase.*; do [ -d "$x" ] && rm -r "$x"; done

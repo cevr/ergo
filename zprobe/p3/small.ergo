@@ -1,0 +1,8 @@
+func Small(n int, s string) bool { n < 50 }
+
+// AllSmall is false: a drawn case refutes it.
+law AllSmall(n int, s string) {
+	Small(n, s)
+} pin {
+	(1, "a"),
+}

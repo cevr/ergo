@@ -1,0 +1,334 @@
+../bin/ergo-self
+./check/diag: no diagnostics
+already formatted check/diag/alternatives.ergo
+already formatted check/diag/assigned_only.ergo
+already formatted check/diag/aswritten.ergo
+already formatted check/diag/authority.ergo
+already formatted check/diag/captures.ergo
+already formatted check/diag/context_cycles.ergo
+already formatted check/diag/context_uses.ergo
+already formatted check/diag/contexts.ergo
+already formatted check/diag/diag.ergo
+already formatted check/diag/discard.ergo
+already formatted check/diag/docstrings.ergo
+already formatted check/diag/entry.ergo
+already formatted check/diag/error_methods.ergo
+already formatted check/diag/escaping.ergo
+already formatted check/diag/extern_c.ergo
+already formatted check/diag/extern_values.ergo
+already formatted check/diag/flow.ergo
+already formatted check/diag/harness.ergo
+already formatted check/diag/imported.ergo
+already formatted check/diag/lender.ergo
+already formatted check/diag/lender_test.ergo
+already formatted check/diag/lends.ergo
+already formatted check/diag/literals.ergo
+already formatted check/diag/machine.ergo
+already formatted check/diag/members.ergo
+already formatted check/diag/overlap.ergo
+already formatted check/diag/overloaded.ergo
+already formatted check/diag/own.ergo
+already formatted check/diag/package_lets.ergo
+already formatted check/diag/param_kinds.ergo
+already formatted check/diag/reassigned.ergo
+already formatted check/diag/recursive.ergo
+already formatted check/diag/refine_uses.ergo
+already formatted check/diag/same_names.ergo
+already formatted check/diag/shadow.ergo
+already formatted check/diag/test_only.ergo
+already formatted check/diag/tests.ergo
+already formatted check/diag/type_terms.ergo
+already formatted check/diag/unions.ergo
+already formatted check/diag/unused.ergo
+already formatted check/diag/unused_test.ergo
+already formatted check/diag/unused_values.ergo
+ok BorrowCaptureRefused
+ok CallOperandLiteralStaysLocal
+ok LocalFrameWritesInPlace
+ok AssignmentRootWrites
+ok WriteInsideEscapingRefused
+ok WriteAfterCaptureFollows
+ok LoopWriteBeforeCaptureStays
+ok ContextSelfCycleRefused
+ok ContextCycleThroughFuncRefused
+ok ContextEmbeddingCycleRefused
+ok ContextWithOperandCycleRefused
+ok ContextMayGoWhereContextExpected
+ok ContextOnlyLiteralLetIsContext
+ok ContextNeedsClauseWaits
+ok ContextFailsClauseWaits
+ok ContextHostEntryRefused
+ok ContextOwnAmbientEntryAllowed
+ok ContextSecondEntryRefused
+ok ContextEntryListedTwiceRefused
+ok ContextEntryKeysBindEachName
+ok ContextConstructorEntryRefused
+ok ContextExternEntryNotConstructor
+ok NonEscapingReturnRefused
+ok OwnParamReturnStays
+ok NonEscapingTailRefused
+ok FlowTrackingAndMovesHold
+ok GenericBodyDropsTFreeVariants
+ok FlowLoopRunsToItsFixpoint
+ok FlowForInBindsLentElements
+ok FlowFieldUseAfterTakeIsRefused
+ok FlowFieldTakeTwiceIsRefused
+ok FlowElementHandOffIsRefused
+ok FlowFieldHandOffIsRefused
+ok FlowShortCircuitHandsOffOnOnePath
+ok FlowPackageLetHasNoOwner
+ok FlowDroppedResourceIsRefused
+ok FlowGenericBodyDropsOwnValue
+ok FlowTryFailureReleasesFrame
+ok FlowTryPartialCatchReleases
+ok FlowTryNonFailingCallReleasesNothing
+ok FlowCatchArmRunsFromFailure
+ok FlowConversionMovesResource
+ok FlowWithProviderOfPackageLetIsRefused
+ok FlowWithHandsOffItsProvider
+ok FlowHeldContextCannotBeTheBlockValue
+ok OwnClosureParamIsHandedOffOnce
+ok OwnClosureMemberTakesItsArgument
+ok OwnClosureImportedResourceIsHandedOffOnce
+ok BorrowsTwoCorpus
+ok ResourceCaptureEscapingRefused
+ok KeeperOfBorrowReturnedRefused
+ok LentResourceClosedRefused
+ok LentResourceReportedAtReceiver
+ok OwnMarkedCalleeAdmitsAResource
+ok CloserTypeIsAResourceToAnUnmarkedCallee
+ok CallerOwnParameterIsAResourceToAnUnmarkedCallee
+ok RecordHoldingAResourceIsAResource
+ok UnionVariantHoldingAResourceIsAResource
+ok UnionNamedMemberHoldingAResourceIsAResource
+ok CloserEmbeddingOperationTypeIsAResource
+ok LanguageOptionHoldingAResourceIsAResource
+ok InstanceArgumentHoldingAResourceIsAResource
+ok CompositeHoldingAResourceIsAResource
+ok UnmarkedTypeArgumentRefusesAResource
+ok OwnParameterAsUnmarkedTypeArgumentIsRefused
+ok MapTypeArgumentHoldingAResourceIsAResource
+ok MapKeyHoldingAResourceIsS112
+ok OwnMapKeyWithoutComparableConstraintIsNoS112
+ok UnmarkedGenericUnionTypeArgumentRefusesAResource
+ok UnusedImportedResourceIsHeld
+ok TypeTermsAreRefused
+ok AssetImportsAreNamedByTheirStem
+ok law AlternativesBindTheSameNames (100 cases)
+ok law AsWrittenReportsOnlyMarkedNonIdentities (100 cases)
+ok law AsWrittenReadsAlikeInBothForms (100 cases)
+ok law AuthorityAndFieldVisibilityRefusalsHold (100 cases)
+ok law SealedNameIsNotVisibleOutsideItsPackage (100 cases, 1 extra case(s): digest changed)
+ok law LiteralPassedToAnOwnParameterIsAnEscapingFrame (100 cases)
+ok law DiscardedTailValuesAreRefused (100 cases)
+ok law DiscardedConversionAndNamedValueAreRefused (100 cases)
+ok law DiscardedTailCallInDiscardedListIsRefused (100 cases)
+ok law DiscardedImpureCalleeResultIsKept (100 cases)
+ok law FailedCallDiscardedResultIsNotAlsoRefused (100 cases)
+ok law TailCallThatFailsTheFunctionIsNotDropped (100 cases)
+ok law DocStringsRefuseTheSeven (100 cases)
+ok law MainTakesNoParameters (100 cases)
+ok law MainReturnsNoValue (100 cases)
+ok law MainIsCalledOnlyByTheHost (100 cases)
+ok law MainNeedsOnlyTheHostsCapabilities (100 cases)
+ok law ErrorMethodOnAnErrorTypeIsRefused (100 cases)
+ok law ImportedErrorTailIsAFailure (100 cases, 1 extra case(s): digest changed)
+ok law ExternCRefusesUnmappableTypes (100 cases)
+ok law ExternCProgramIsClean (100 cases)
+ok law AGenericExternOfAnImportIsCallOnly (100 cases)
+ok law ACallArgumentIsNoCallee (100 cases)
+ok law MethodCallWithTypeArgumentsFlowsAsItsOtherForms (100 cases)
+ok law ASecondHarnessOfAnOperationTypeIsRefused (100 cases)
+ok law ARetiredMemberNamesItsReplacement (100 cases)
+ok law LendersMatchTheModel (100 cases)
+ok law EscapingFrameMayNotHoldAResource (100 cases)
+ok law KeeperReleasedBeforeTheBorrowAdmitsTheCapture (100 cases)
+ok law LeadingZeroIntegerIsRefused (100 cases)
+ok law LeadingZeroDurationIsRefused (100 cases)
+ok law InvalidEscapeIsRefused (100 cases)
+ok law DurationOverflowIsRefused (100 cases)
+ok law AnOperationMethodsNeedsRowIsRefused (100 cases)
+ok law AConstraintOnlyOperationSkipsItsMemberNeeds (100 cases)
+ok law ABorrowInARecordFieldIsRefused (100 cases)
+ok law OverlapPlacesAndGuardsHold (100 cases)
+ok law OverloadedNamesReachRight (100 cases)
+ok law OverloadedSparesMemberLawOperations (100 cases)
+ok law PackageLevelLetMutIsRefused (100 cases)
+ok law ANameAfterNeedsIsACapabilityRow (100 cases)
+ok law ATypeAndAnErrorRowJoin (100 cases)
+ok law ParameterKindConflictIsReported (100 cases)
+ok law TopLevelLetMutIsNotNeverReassigned (100 cases)
+ok law ReassigningALocalLetMutIsKept (100 cases)
+ok law DotCallBorrowKeepsLetMut (100 cases)
+ok law RecursiveRecordByValueIsRefused (100 cases)
+ok law RefinedTypeWithoutZeroNeedsAValue (100 cases)
+ok law ConversionIntoARefinedTypeNeedsAConstant (100 cases)
+ok law LiteralOfARefinedTypeIsRefused (100 cases)
+ok law OperatorOnARefinedTypeIsRefused (100 cases)
+ok law SliceOfARefinedTypeIsRefused (100 cases)
+ok law RefinedTailConstantMustHoldWhere (100 cases)
+ok law RefinedTailLiteralIsChecked (100 cases)
+ok law UnnamedRefinedResultIsChecked (100 cases)
+ok law DuplicatePlainFunctionNameIsRefused (100 cases)
+ok law VariantOwnedFunctionsShareAName (100 cases)
+ok law BuiltinOwnedFunctionsShareAName (100 cases)
+ok law InnerBinderShadowingAnEnclosingLocalIsRefused (100 cases)
+ok law BinderInsideItsLetsValueShadowsNothing (100 cases)
+ok law FunctionTypeParameterBindsNothing (100 cases)
+ok law InnerBinderNamedForACapabilityIsRefused (100 cases)
+ok law AProgramReadOfATestFilesNameIsRefused (100 cases)
+ok law AProgramDotCallOfATestFilesMethodIsRefused (100 cases)
+ok law AStrayAssertIsRefusedOutsideTestsAndLaws (100 cases)
+ok law AssertIsAdmittedInALawBody (100 cases)
+ok law LawClausesAreRefusedUntilChecked (100 cases)
+ok law TestAndLawNamesShareOneNamespace (100 cases)
+ok law UnionVariantsRefuseNonRecordsOnly (100 cases)
+ok law CapitalisedArmBindingCarriesTheHint (100 cases)
+ok law LowercaseArmBindingHasNoHint (100 cases)
+ok law UnusedLocalsAndParamsMatchModel (100 cases)
+PASS (144 tests)
+ergo test: compiler/check/diag: 0 of 144 obligations proved and skipped, 144 run
+ergo test: compiler/check/diag: test BorrowCaptureRefused: runs: --fresh
+ergo test: compiler/check/diag: test CallOperandLiteralStaysLocal: runs: --fresh
+ergo test: compiler/check/diag: test LocalFrameWritesInPlace: runs: --fresh
+ergo test: compiler/check/diag: test AssignmentRootWrites: runs: --fresh
+ergo test: compiler/check/diag: test WriteInsideEscapingRefused: runs: --fresh
+ergo test: compiler/check/diag: test WriteAfterCaptureFollows: runs: --fresh
+ergo test: compiler/check/diag: test LoopWriteBeforeCaptureStays: runs: --fresh
+ergo test: compiler/check/diag: test ContextSelfCycleRefused: runs: --fresh
+ergo test: compiler/check/diag: test ContextCycleThroughFuncRefused: runs: --fresh
+ergo test: compiler/check/diag: test ContextEmbeddingCycleRefused: runs: --fresh
+ergo test: compiler/check/diag: test ContextWithOperandCycleRefused: runs: --fresh
+ergo test: compiler/check/diag: test ContextMayGoWhereContextExpected: runs: --fresh
+ergo test: compiler/check/diag: test ContextOnlyLiteralLetIsContext: runs: --fresh
+ergo test: compiler/check/diag: test ContextNeedsClauseWaits: runs: --fresh
+ergo test: compiler/check/diag: test ContextFailsClauseWaits: runs: --fresh
+ergo test: compiler/check/diag: test ContextHostEntryRefused: runs: --fresh
+ergo test: compiler/check/diag: test ContextOwnAmbientEntryAllowed: runs: --fresh
+ergo test: compiler/check/diag: test ContextSecondEntryRefused: runs: --fresh
+ergo test: compiler/check/diag: test ContextEntryListedTwiceRefused: runs: --fresh
+ergo test: compiler/check/diag: test ContextEntryKeysBindEachName: runs: --fresh
+ergo test: compiler/check/diag: test ContextConstructorEntryRefused: runs: --fresh
+ergo test: compiler/check/diag: test ContextExternEntryNotConstructor: runs: --fresh
+ergo test: compiler/check/diag: test NonEscapingReturnRefused: runs: --fresh
+ergo test: compiler/check/diag: test OwnParamReturnStays: runs: --fresh
+ergo test: compiler/check/diag: test NonEscapingTailRefused: runs: --fresh
+ergo test: compiler/check/diag: test FlowTrackingAndMovesHold: runs: --fresh
+ergo test: compiler/check/diag: test GenericBodyDropsTFreeVariants: runs: --fresh
+ergo test: compiler/check/diag: test FlowLoopRunsToItsFixpoint: runs: --fresh
+ergo test: compiler/check/diag: test FlowForInBindsLentElements: runs: --fresh
+ergo test: compiler/check/diag: test FlowFieldUseAfterTakeIsRefused: runs: --fresh
+ergo test: compiler/check/diag: test FlowFieldTakeTwiceIsRefused: runs: --fresh
+ergo test: compiler/check/diag: test FlowElementHandOffIsRefused: runs: --fresh
+ergo test: compiler/check/diag: test FlowFieldHandOffIsRefused: runs: --fresh
+ergo test: compiler/check/diag: test FlowShortCircuitHandsOffOnOnePath: runs: --fresh
+ergo test: compiler/check/diag: test FlowPackageLetHasNoOwner: runs: --fresh
+ergo test: compiler/check/diag: test FlowDroppedResourceIsRefused: runs: --fresh
+ergo test: compiler/check/diag: test FlowGenericBodyDropsOwnValue: runs: --fresh
+ergo test: compiler/check/diag: test FlowTryFailureReleasesFrame: runs: --fresh
+ergo test: compiler/check/diag: test FlowTryPartialCatchReleases: runs: --fresh
+ergo test: compiler/check/diag: test FlowTryNonFailingCallReleasesNothing: runs: --fresh
+ergo test: compiler/check/diag: test FlowCatchArmRunsFromFailure: runs: --fresh
+ergo test: compiler/check/diag: test FlowConversionMovesResource: runs: --fresh
+ergo test: compiler/check/diag: test FlowWithProviderOfPackageLetIsRefused: runs: --fresh
+ergo test: compiler/check/diag: test FlowWithHandsOffItsProvider: runs: --fresh
+ergo test: compiler/check/diag: test FlowHeldContextCannotBeTheBlockValue: runs: --fresh
+ergo test: compiler/check/diag: test OwnClosureParamIsHandedOffOnce: runs: --fresh
+ergo test: compiler/check/diag: test OwnClosureMemberTakesItsArgument: runs: --fresh
+ergo test: compiler/check/diag: test OwnClosureImportedResourceIsHandedOffOnce: runs: --fresh
+ergo test: compiler/check/diag: test BorrowsTwoCorpus: runs: --fresh
+ergo test: compiler/check/diag: test ResourceCaptureEscapingRefused: runs: --fresh
+ergo test: compiler/check/diag: test KeeperOfBorrowReturnedRefused: runs: --fresh
+ergo test: compiler/check/diag: test LentResourceClosedRefused: runs: --fresh
+ergo test: compiler/check/diag: test LentResourceReportedAtReceiver: runs: --fresh
+ergo test: compiler/check/diag: test OwnMarkedCalleeAdmitsAResource: runs: --fresh
+ergo test: compiler/check/diag: test CloserTypeIsAResourceToAnUnmarkedCallee: runs: --fresh
+ergo test: compiler/check/diag: test CallerOwnParameterIsAResourceToAnUnmarkedCallee: runs: --fresh
+ergo test: compiler/check/diag: test RecordHoldingAResourceIsAResource: runs: --fresh
+ergo test: compiler/check/diag: test UnionVariantHoldingAResourceIsAResource: runs: --fresh
+ergo test: compiler/check/diag: test UnionNamedMemberHoldingAResourceIsAResource: runs: --fresh
+ergo test: compiler/check/diag: test CloserEmbeddingOperationTypeIsAResource: runs: --fresh
+ergo test: compiler/check/diag: test LanguageOptionHoldingAResourceIsAResource: runs: --fresh
+ergo test: compiler/check/diag: test InstanceArgumentHoldingAResourceIsAResource: runs: --fresh
+ergo test: compiler/check/diag: test CompositeHoldingAResourceIsAResource: runs: --fresh
+ergo test: compiler/check/diag: test UnmarkedTypeArgumentRefusesAResource: runs: --fresh
+ergo test: compiler/check/diag: test OwnParameterAsUnmarkedTypeArgumentIsRefused: runs: --fresh
+ergo test: compiler/check/diag: test MapTypeArgumentHoldingAResourceIsAResource: runs: --fresh
+ergo test: compiler/check/diag: test MapKeyHoldingAResourceIsS112: runs: --fresh
+ergo test: compiler/check/diag: test OwnMapKeyWithoutComparableConstraintIsNoS112: runs: --fresh
+ergo test: compiler/check/diag: test UnmarkedGenericUnionTypeArgumentRefusesAResource: runs: --fresh
+ergo test: compiler/check/diag: test UnusedImportedResourceIsHeld: runs: --fresh
+ergo test: compiler/check/diag: test TypeTermsAreRefused: runs: --fresh
+ergo test: compiler/check/diag: test AssetImportsAreNamedByTheirStem: runs: --fresh
+ergo test: compiler/check/diag: law AlternativesBindTheSameNames: runs: --fresh
+ergo test: compiler/check/diag: law AsWrittenReportsOnlyMarkedNonIdentities: runs: --fresh
+ergo test: compiler/check/diag: law AsWrittenReadsAlikeInBothForms: runs: --fresh
+ergo test: compiler/check/diag: law AuthorityAndFieldVisibilityRefusalsHold: runs: --fresh
+ergo test: compiler/check/diag: law SealedNameIsNotVisibleOutsideItsPackage: runs: --fresh
+ergo test: compiler/check/diag: law LiteralPassedToAnOwnParameterIsAnEscapingFrame: runs: --fresh
+ergo test: compiler/check/diag: law DiscardedTailValuesAreRefused: runs: --fresh
+ergo test: compiler/check/diag: law DiscardedConversionAndNamedValueAreRefused: runs: --fresh
+ergo test: compiler/check/diag: law DiscardedTailCallInDiscardedListIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law DiscardedImpureCalleeResultIsKept: runs: --fresh
+ergo test: compiler/check/diag: law FailedCallDiscardedResultIsNotAlsoRefused: runs: --fresh
+ergo test: compiler/check/diag: law TailCallThatFailsTheFunctionIsNotDropped: runs: --fresh
+ergo test: compiler/check/diag: law DocStringsRefuseTheSeven: runs: --fresh
+ergo test: compiler/check/diag: law MainTakesNoParameters: runs: --fresh
+ergo test: compiler/check/diag: law MainReturnsNoValue: runs: --fresh
+ergo test: compiler/check/diag: law MainIsCalledOnlyByTheHost: runs: --fresh
+ergo test: compiler/check/diag: law MainNeedsOnlyTheHostsCapabilities: runs: --fresh
+ergo test: compiler/check/diag: law ErrorMethodOnAnErrorTypeIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law ImportedErrorTailIsAFailure: runs: --fresh
+ergo test: compiler/check/diag: law ExternCRefusesUnmappableTypes: runs: --fresh
+ergo test: compiler/check/diag: law ExternCProgramIsClean: runs: --fresh
+ergo test: compiler/check/diag: law AGenericExternOfAnImportIsCallOnly: runs: --fresh
+ergo test: compiler/check/diag: law ACallArgumentIsNoCallee: runs: --fresh
+ergo test: compiler/check/diag: law MethodCallWithTypeArgumentsFlowsAsItsOtherForms: runs: --fresh
+ergo test: compiler/check/diag: law ASecondHarnessOfAnOperationTypeIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law ARetiredMemberNamesItsReplacement: runs: --fresh
+ergo test: compiler/check/diag: law LendersMatchTheModel: runs: --fresh
+ergo test: compiler/check/diag: law EscapingFrameMayNotHoldAResource: runs: --fresh
+ergo test: compiler/check/diag: law KeeperReleasedBeforeTheBorrowAdmitsTheCapture: runs: --fresh
+ergo test: compiler/check/diag: law LeadingZeroIntegerIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law LeadingZeroDurationIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law InvalidEscapeIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law DurationOverflowIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law AnOperationMethodsNeedsRowIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law AConstraintOnlyOperationSkipsItsMemberNeeds: runs: --fresh
+ergo test: compiler/check/diag: law ABorrowInARecordFieldIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law OverlapPlacesAndGuardsHold: runs: --fresh
+ergo test: compiler/check/diag: law OverloadedNamesReachRight: runs: --fresh
+ergo test: compiler/check/diag: law OverloadedSparesMemberLawOperations: runs: --fresh
+ergo test: compiler/check/diag: law PackageLevelLetMutIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law ANameAfterNeedsIsACapabilityRow: runs: --fresh
+ergo test: compiler/check/diag: law ATypeAndAnErrorRowJoin: runs: --fresh
+ergo test: compiler/check/diag: law ParameterKindConflictIsReported: runs: --fresh
+ergo test: compiler/check/diag: law TopLevelLetMutIsNotNeverReassigned: runs: --fresh
+ergo test: compiler/check/diag: law ReassigningALocalLetMutIsKept: runs: --fresh
+ergo test: compiler/check/diag: law DotCallBorrowKeepsLetMut: runs: --fresh
+ergo test: compiler/check/diag: law RecursiveRecordByValueIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law RefinedTypeWithoutZeroNeedsAValue: runs: --fresh
+ergo test: compiler/check/diag: law ConversionIntoARefinedTypeNeedsAConstant: runs: --fresh
+ergo test: compiler/check/diag: law LiteralOfARefinedTypeIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law OperatorOnARefinedTypeIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law SliceOfARefinedTypeIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law RefinedTailConstantMustHoldWhere: runs: --fresh
+ergo test: compiler/check/diag: law RefinedTailLiteralIsChecked: runs: --fresh
+ergo test: compiler/check/diag: law UnnamedRefinedResultIsChecked: runs: --fresh
+ergo test: compiler/check/diag: law DuplicatePlainFunctionNameIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law VariantOwnedFunctionsShareAName: runs: --fresh
+ergo test: compiler/check/diag: law BuiltinOwnedFunctionsShareAName: runs: --fresh
+ergo test: compiler/check/diag: law InnerBinderShadowingAnEnclosingLocalIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law BinderInsideItsLetsValueShadowsNothing: runs: --fresh
+ergo test: compiler/check/diag: law FunctionTypeParameterBindsNothing: runs: --fresh
+ergo test: compiler/check/diag: law InnerBinderNamedForACapabilityIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law AProgramReadOfATestFilesNameIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law AProgramDotCallOfATestFilesMethodIsRefused: runs: --fresh
+ergo test: compiler/check/diag: law AStrayAssertIsRefusedOutsideTestsAndLaws: runs: --fresh
+ergo test: compiler/check/diag: law AssertIsAdmittedInALawBody: runs: --fresh
+ergo test: compiler/check/diag: law LawClausesAreRefusedUntilChecked: runs: --fresh
+ergo test: compiler/check/diag: law TestAndLawNamesShareOneNamespace: runs: --fresh
+ergo test: compiler/check/diag: law UnionVariantsRefuseNonRecordsOnly: runs: --fresh
+ergo test: compiler/check/diag: law CapitalisedArmBindingCarriesTheHint: runs: --fresh
+ergo test: compiler/check/diag: law LowercaseArmBindingHasNoHint: runs: --fresh
+ergo test: compiler/check/diag: law UnusedLocalsAndParamsMatchModel: runs: --fresh

@@ -1,0 +1,9 @@
+func Sub(a uint64, k int) uint64 { a - uint64(k) }
+
+// SubKeeps is false past k = 0: its second pin refutes it.
+law SubKeeps(b uint64, k int) {
+	Sub(b, k) == b
+} pin {
+	(5, 0),
+	(0x5051350791cf9a66, 1),
+}

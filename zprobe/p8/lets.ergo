@@ -1,0 +1,16 @@
+type E { n int }
+
+func f(n int) int fails E {
+	if n > 0 {
+		fail E{n: n}
+	}
+	n
+}
+
+type Clock { Now() int }
+
+let x = f(1)
+
+let y = Clock.Now()
+
+func g() int { x + y }

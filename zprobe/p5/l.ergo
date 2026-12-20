@@ -1,0 +1,6 @@
+law L(a bool, b bool) {
+	!a || b
+} pin {
+	(false, true),
+	(true, true),
+}

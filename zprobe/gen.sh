@@ -1,0 +1,1 @@
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) >/dev/null && bin/ergo task gen 2>&1 | tail -5; bin/ergo task gen --check 2>&1 | tail -3; echo gencheck=$?; git status --short | grep -v zprobe
