@@ -4,5 +4,5 @@ import queue
 type Lost { Q queue.Queue[int] }
 
 func f(q queue.Queue[int]) int defects {
-	die Lost{Q: q}
+	die Lost{Q: q} // want S108 "die payload Lost is not snapshot-safe"
 }

@@ -602,6 +602,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			// checker leaves untyped: the type's wire read (codec.ergo).
 			return try builtinDecode(pb, fb, n, ce)
 		}
+		if syntax.KindOf(tr, ix.X) == syntax.KIdent && try text(pb, fb, ix.X) == "embedded" && (try assetsBareEmbedded(pb, fb, n)) {
+			// The bare builtin embedded[T](pattern): the file's content
+			// the checker read (assets.ergo), never its path converted.
+			return try embedded(pb, fb, n, ce)
+		}
 		if syntax.KindOf(tr, ix.X) == syntax.KIdent && try text(pb, fb, ix.X) == "MakeSlice" {
 			return try makeSliceCall(pb, fb, n, ce, ix)
 		}

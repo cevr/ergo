@@ -376,10 +376,6 @@
 #   type Vq2 = Aq2 | Uq2
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg declarations seed 40: p.ergo 2:18+3: S108 Uq8 lists Vq8, which lists Uq8 again: a union that lists itself has no variants (types.md, Unions 1)
-2026-11-30 silent miss: S108 missing in neg declarations seed 40: p.ergo 3:18+3: S108 Vq8 lists Uq8, which lists Vq8 again: a union that lists itself has no variants (types.md, Unions 1)
-2026-11-30 silent miss: S108 missing in neg declarations seed 7: p.ergo 2:18+3: S108 Uq2 lists Vq2, which lists Uq2 again: a union that lists itself has no variants (types.md, Unions 1)
-2026-11-30 silent miss: S108 missing in neg declarations seed 7: p.ergo 3:18+3: S108 Vq2 lists Uq2, which lists Vq2 again: a union that lists itself has no variants (types.md, Unions 1)
 
 # == S108 decl.go:1916 "%s is not a type": 4 sites; smallest program, neg types seed 12:
 #   import os
@@ -1083,8 +1079,6 @@
 #   type Nq8 {}
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg types seed 18: p.ergo 1:12+11: S108 a union's variants are records of its package; wrap Option[int]: type Mq5 = … | Option{ Cause Option[int] }
-2026-11-30 silent miss: S108 missing in neg types seed 2: p.ergo 1:12+11: S108 a union's variants are records of its package; wrap Option[int]: type Mq8 = … | Option{ Cause Option[int] }
 
 # == S108 decl.go:1505 "variant %s is listed twice": 2 sites; smallest program, neg declarations seed 6:
 #   type Aq1 {}
@@ -1351,8 +1345,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg laws seed 12: p.ergo 1:6+3: S108 Wq7 has laws and no operations; write it as a top-level law: law Lq7(…) { … }
-2026-11-30 silent miss: S108 missing in neg laws seed 1: p.ergo 1:6+3: S108 Wq7 has laws and no operations; write it as a top-level law: law Lq7(…) { … }
 
 # == S108 laws.go:166 "law %s is named like an operation of %s": 2 sites; smallest program, neg laws seed 4:
 #   type Sq1 {
@@ -2891,14 +2883,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S107 extra in neg laws seed 13: p.ergo 3:1+1: S107 law Lq7 can reach the end of its body without returning a value (rows.md, Totality 3)
-2026-11-30 silent miss: S107 extra in neg laws seed 14: p.ergo 3:1+1: S107 law Lq8 can reach the end of its body without returning a value (rows.md, Totality 3)
-2026-11-30 silent miss: S107 extra in neg laws seed 15: p.ergo 3:1+1: S107 law Lq1 can reach the end of its body without returning a value (rows.md, Totality 3)
-2026-11-30 silent miss: S107 extra in neg laws seed 6: p.ergo 3:1+1: S107 law Lq1 can reach the end of its body without returning a value (rows.md, Totality 3)
-2026-11-30 silent miss: S108 missing in neg laws seed 13: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
-2026-11-30 silent miss: S108 missing in neg laws seed 14: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
-2026-11-30 silent miss: S108 missing in neg laws seed 15: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
-2026-11-30 silent miss: S108 missing in neg laws seed 6: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
 
 # == S108 bindings.go:80 "%s is already a parameter of %s": 6 sites; smallest program, neg scopes seed 1:
 #   func fq7(a int) int {

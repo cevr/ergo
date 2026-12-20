@@ -250,9 +250,8 @@ func externCByteSlice(s store.Store, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) != store.KSlice {
 		return false
 	}
-	let mut sm = s
 	let e = store.OperandsOf(s, t)[0]
-	store.KindOfType(s, e) == store.KBasic && store.BasicOrdinal(&sm, e) == 9
+	store.KindOfType(s, e) == store.KBasic && store.ArgOf(s, e) == 9
 }
 
 // externCScalarClass is the C argument class of a basic scalar ordinal.
@@ -306,7 +305,7 @@ func externCScalarClass(o int) mir.CArgClass {
 // or Option of one.
 func externCArgClass(pb mut Pb, pkg int, t dense.ID[store.TKey]) mir.CArgClass fails Refused {
 	let d = try typedAt(pb, pkg)
-	let mut s = d.S
+	let s = d.S
 	let k = store.KindOfType(s, t)
 	if k == store.KPointer || k == store.KOwn || k == store.KEntry {
 		let inner = store.OperandsOf(s, t)[0]
@@ -319,7 +318,7 @@ func externCArgClass(pb mut Pb, pkg int, t dense.ID[store.TKey]) mir.CArgClass f
 		return mir.COut
 	}
 	if k == store.KBasic {
-		let o = store.BasicOrdinal(&s, t)
+		let o = store.ArgOf(s, t)
 		if o == 2 {
 			return mir.CPtrLen
 		}
@@ -367,10 +366,10 @@ func externCResultClass(pb mut Pb, pkg int, t dense.ID[store.TKey], rt int) mir.
 		return mir.CNone
 	}
 	let d = try typedAt(pb, pkg)
-	let mut s = d.S
+	let s = d.S
 	let k = store.KindOfType(s, t)
 	if k == store.KBasic {
-		let o = store.BasicOrdinal(&s, t)
+		let o = store.ArgOf(s, t)
 		if o == 2 {
 			return refuse("extern c: a string is no C result")
 		}
@@ -771,7 +770,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 				callArgs = callArgs.Append(args[i])
 			}
 		}
-		let xs = callArgs.Concat(try externRowCapArgs(pb, &fb, at, fi))
+		let xs = callArgs.Concat(try externRowCapArgs(pb, &fb, at, fi, true))
 		let rres = newLocal(&fb, rt)
 		if cfails.Len() > 0 {
 			try fallibleCall(pb, &fb, f.Decl, mir.Ins{..ins(mir.OCall, rres, r, -1, -1), Xs: xs}, cfails, 0)
@@ -863,58 +862,19 @@ func signatureOf(pb mut Pb, at int, fi int, targs []int) ([]int, int, []int) fai
 	(ps, try typeIn(pb, at, ops[n], targs), try failsOf(pb, at, ops[n+1], targs))
 }
 
-// tokenCaps is the capability type of each member of the needs row of
-// function fi of package at, in its parameters' order (capParams), when
-// each is a token: a capability with no exported operation, which no
-// program calls (an authority such as os.Ambient, whose one operation is
-// unexported and called nowhere, held by whoever may call the extern the
-// row implements). Its value is the zero interface, as the entry passes
-// main's (emit entry.ergo, authorities). Any other member is refused.
-func tokenCaps(pb mut Pb, at int, fi int) []int fails Refused {
-	let d = try typedAt(pb, at)
-	let ops = store.OperandsOf(d.S, d.K.Fns[fi].Sig)
-	let row = ops[ops.Len()-1]
-	let mut out = []int{}
-	if emptyRow(d.S, row) {
-		return out
-	}
-	for t in rowMembers(pb, at, d.S, row) {
-		let k = store.KindOfType(d.S, t)
-		if k == store.KRow || k == store.KParam {
-			return refuse("call: callee needs capabilities")
-		}
-		let c = try capOf(pb, at, t)
-		for op in try capOps(pb, c) {
-			if op.Name == "" || op.Name[0] < byte('A') || op.Name[0] > byte('Z') {
-				continue
-			}
-			return refuse("call: callee needs capabilities")
-		}
-		out = out.Append(try capType(pb, c))
-	}
-	out
-}
-
-// tokenArgs are zero values of the token capabilities toks (tokenCaps).
-func tokenArgs(fb mut Fb, toks []int) []int {
-	let mut out = []int{}
-	for t in toks {
-		let l = newLocal(fb, t)
-		emit(fb, ins(mir.OZero, l, -1, -1, -1))
-		out = out.Append(l)
-	}
-	out
-}
-
-// externRowCapArgs is the arguments an extern wrapper passes to the Ergo
-// row function fi of package at for the capabilities the function needs,
-// in its parameters' order (capParams): each capability or row bundle the
-// extern's own row bound, read from fb, and a zero interface for a token
-// beyond it -- a capability of no exported operation, which no program
-// calls (an authority such as os.Ambient, held by whoever may call the
-// extern the row implements). A capability or row the extern's row did not
-// bind and that is no token is refused: the callee would call it.
-func externRowCapArgs(pb mut Pb, fb mut Fb, at int, fi int) []int fails Refused {
+// externRowCapArgs is the arguments a call of the Ergo row function fi of
+// package at passes for the capabilities the function needs, in its
+// parameters' order (capParams), read from fb, the caller: each capability
+// the caller binds (its own row's, or a with-context's) is passed on, and
+// a token it does not bind -- a capability of no exported operation, which
+// no program calls (an authority such as os.Ambient, held by whoever may
+// call the extern the row implements) -- is the zero interface, as the
+// entry passes main's (emit entry.ergo, authorities). own is whether fb is
+// the extern's own wrapper, whose row binds the row variables of fi's row;
+// another caller's row variables are its own, so one of fi's is refused.
+// A capability the caller does not bind and that is no token is refused,
+// by name: the callee would call it.
+func externRowCapArgs(pb mut Pb, fb mut Fb, at int, fi int, own bool) []int fails Refused {
 	let d = try typedAt(pb, at)
 	let fops = store.OperandsOf(d.S, d.K.Fns[fi].Sig)
 	let row = fops[fops.Len()-1]
@@ -922,12 +882,16 @@ func externRowCapArgs(pb mut Pb, fb mut Fb, at int, fi int) []int fails Refused 
 	if emptyRow(d.S, row) {
 		return out
 	}
+	let callee = "\(pb.paths[at]).\(syntax.NameText(d.K.Parsed[d.K.Fns[fi].File], d.K.Fns[fi].Name))"
 	for t in rowMembers(pb, at, d.S, row) {
 		let k = store.KindOfType(d.S, t)
 		if k == store.KRow {
-			return refuse("call: callee needs capabilities")
+			return refuse("call: callee needs capabilities: \(callee)'s row holds an open row")
 		}
 		let c = try capOf(pb, at, t)
+		if k == store.KParam && !own {
+			return refuse("call: callee needs capabilities: \(callee)'s row variable \(c.key) is bound by no caller of \(fb.pos.Def)")
+		}
 		match fb.caps.Get(c.key) {
 		case option.Some as l:
 			out = out.Append(l.Value)
@@ -936,29 +900,102 @@ func externRowCapArgs(pb mut Pb, fb mut Fb, at int, fi int) []int fails Refused 
 		}
 		if k == store.KParam {
 			// A row variable the extern's own row did not bind.
-			return refuse("call: callee needs capabilities")
+			return refuse("call: callee needs capabilities: \(callee)'s row variable \(c.key) is not bound by its extern's row")
 		}
 		if k == store.KWiredNeeds {
 			if concrete(d.S, store.OperandsOf(d.S, t)[0], fb.subst) {
 				continue
 			}
-			return refuse("call: callee needs capabilities")
+			return refuse("call: callee needs capabilities: \(callee) needs \(c.key), which \(fb.pos.Def) does not bind")
 		}
-		let mut token = true
 		for op in try capOps(pb, c) {
 			if op.Name == "" || op.Name[0] < byte('A') || op.Name[0] > byte('Z') {
 				continue
 			}
-			token = false
-		}
-		if !token {
-			return refuse("call: callee needs capabilities")
+			// An extern's operation writes no row (types.md Capabilities
+			// 4), so the checker asks no caller for what its Ergo body
+			// needs: a caller that binds none is refused here.
+			return refuse("call: callee needs capabilities: \(callee) needs \(c.key), which \(fb.pos.Def) does not bind (its extern's operation declares no row)")
 		}
 		let l = newLocal(fb, try capType(pb, c))
 		emit(fb, ins(mir.OZero, l, -1, -1, -1))
 		out = out.Append(l)
 	}
 	out
+}
+
+// externsRowCapStd is package ext for ExternErgoBodyTakesCallersCapabilities:
+// capabilities Lt and Rt (one exported operation each), the token Seal
+// (none), and the extern handle Box whose methods are Ergo bodies needing
+// row -- a non-mut one (get), a non-mut fallible one (peek), a mut one
+// (bump) and a mut fallible one (step, the wrapper ergoMutCallOp makes).
+// Each body adds sum, the operations of the capabilities row holds.
+func externsRowCapStd(row string, sum string) string {
+	let rowText = if row == "" { "" } else { " needs " + row }
+	"type Lt {\n\tL() int,\n}\n\ntype Rt {\n\tR() int,\n}\n\ntype Seal {\n\tseal(),\n}\n\ntype Bad { n int }\n\nextern go example.com/ext.Box type Box {\n\truntimeOnly(),\n\tGet(k int) int,\n\tPeek(k int) int fails Bad,\n\tBump(k int) int,\n\tStep(k int) int fails Bad,\n}\n\nextern go example.com/ext.NewBox func New() Box\n\ntype box { n int }\n\nfunc newBox() box { box{n: 0} }\n\nfunc get(b box, k int) int" + rowText + " { b.n + k + " + sum + " }\n\nfunc peek(b box, k int) int fails Bad" + rowText + " {\n\tif k < 0 {\n\t\treturn Bad{n: b.n}\n\t}\n\tb.n + k + " + sum + "\n}\n\nfunc bump(b mut box, k int) int" + rowText + " {\n\tb.n = b.n + k\n\tb.n + " + sum + "\n}\n\nfunc step(b mut box, k int) int fails Bad" + rowText + " {\n\tb.n = b.n + k\n\tif k < 0 {\n\t\treturn Bad{n: b.n}\n\t}\n\tb.n + " + sum + "\n}\n"
+}
+
+// externsRowCapCaller is the program that calls each method of ext.Box with
+// the capabilities ext's bodies need bound by a with-context, and either
+// called there (ctx) or through use, whose own row (in the order given)
+// holds them.
+func externsRowCapCaller(ctx bool, order string) string {
+	let calls = "\tlet b = ext.New()\n\tlet p = b.Peek(-1) catch {\n\tcase ext.Bad:\n\t\t-1\n\t}\n\tlet x = b.Get(1)\n\tlet y = b.Bump(2)\n\tlet z = b.Step(3) catch {\n\tcase ext.Bad:\n\t\t-1\n\t}\n\tlet w = b.Step(-1) catch {\n\tcase ext.Bad as e:\n\t\te.n - 100000\n\t}\n\tlet v = b.Peek(0) catch {\n\tcase ext.Bad:\n\t\t-1\n\t}\n\t\"\\(p)|\\(x)|\\(y)|\\(z)|\\(w)|\\(v)\"\n"
+	let head = "import ext\n\ntype IL { v int } implements ext.Lt\n\nfunc L(x IL) int { x.v }\n\ntype IR { v int } implements ext.Rt\n\nfunc R(x IR) int { x.v }\n\n"
+	let bind = "\twith context { ext.Lt: IL{v: 10}, ext.Rt: IR{v: 100} } {\n"
+	if ctx {
+		return head + "func Main(argc int) string {\n" + bind + calls + "\t}\n}\n"
+	}
+	head + "func use() string needs " + order + " {\n" + calls + "}\n\nfunc Main(argc int) string {\n" + bind + "\t\tuse()\n\t}\n}\n"
+}
+
+// ExternErgoBodyTakesCallersCapabilities: a call of an extern method whose
+// Ergo body needs capabilities (std/process's ChildProc.ReadLineWithin,
+// whose body needs time.Scheduler) passes the body the ones its caller
+// binds, by a with-context or its own row in either order, in the body's
+// parameter order, and a zero for a token (Seal) none binds: get, peek,
+// bump and step (the mut fallible wrapper, which takes them as parameters)
+// all run, and Main gives what the Go route's extern gives, a body's sum
+// of the drawn capabilities added to the box's arithmetic.
+//
+// Kills mutants 'fromcheck-extern-body-caps-refused' (a capability the
+// caller binds is refused, as before this unit),
+// 'fromcheck-extern-body-mut-wrapper-zero-caps' (the mut wrapper passes
+// zeros) and 'fromcheck-extern-body-caps-order' (the arguments in the
+// other order).
+law ExternErgoBodyTakesCallersCapabilities(shape int) {
+	let n = ((shape % 32) + 32) % 32
+	let hasL = n%2 == 1
+	let hasR = (n/2)%2 == 1
+	let token = (n/4)%2 == 1
+	let ctx = (n/8)%2 == 1
+	let flip = (n/16)%2 == 1
+	let mut members = []string{}
+	let mut terms = []string{}
+	let mut sum = 0
+	if hasR && flip {
+		members = members.Append("Rt")
+	}
+	if hasL {
+		members = members.Append("Lt")
+		terms = terms.Append("Lt.L()")
+		sum += 10
+	}
+	if hasR {
+		if !flip {
+			members = members.Append("Rt")
+		}
+		terms = terms.Append("Rt.R()")
+		sum += 100
+	}
+	if token {
+		members = members.Append("Seal")
+	}
+	let row = strings.Join(members, " | ")
+	let sumText = if terms.Len() == 0 { "0" } else { strings.Join(terms, " + ") }
+	let order = if flip { "ext.Rt | ext.Lt" } else { "ext.Lt | ext.Rt" }
+	let got = handlesTypeRun(externsRowCapStd(row, sumText), "example.com/ext.Box\text\tbox\nexample.com/ext.NewBox\text\tnewBox\n", externsRowCapCaller(ctx, order))
+	got == "-1|\(1 + sum)|\(2 + sum)|\(5 + sum)|\(4 - 100000)|\(4 + sum)"
 }
 
 // goImport is the Go package path the file binds to name by an import go,
@@ -1059,7 +1096,7 @@ func goCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, s
 		}
 	}
 	let r = try funcRef(pb, at, fi, []int{})
-	args = args.Concat(tokenArgs(fb, try tokenCaps(pb, at, fi)))
+	args = args.Concat(try externRowCapArgs(pb, fb, at, fi, false))
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, cfails, fb.backs.Len())
 	option.Some{Value: d}

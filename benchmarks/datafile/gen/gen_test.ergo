@@ -1,0 +1,52 @@
+import config
+
+// AllFormatsGenerateAndReadCleanly: every format generated at a small size is
+// deterministic and accepted by its std reader with a positive checksum.
+law AllFormatsGenerateAndReadCleanly(seed uint8) {
+	let n = int(seed%2) + 1
+	for format in Formats() {
+		let a = Generate(format, n)
+		let b = Generate(format, n)
+		if a == "" || a != b {
+			return false
+		}
+		if RunOnce(format, a) <= 0 {
+			return false
+		}
+	}
+	true
+}
+
+// EnvGeneratorProducesExactNameCount: GenerateEnv(n) always produces a .env
+// file that config.ParseEnvFile reads into exactly n distinct entries.
+law EnvGeneratorProducesExactNameCount(seed uint8) {
+	let n = int(seed%8) + 1
+	let entries = config.ParseEnvFile(GenerateEnv(n)) catch {
+	case config.EnvMalformed:
+		return false
+	}
+	entries.Len() == n
+}
+
+// UnknownFormatIsRefused: RunOnce returns -1 for an unrecognized format name
+// and DefaultCount returns 0.
+test UnknownFormatIsRefused {
+	assert RunOnce("unknown", "{}") == -1
+	assert DefaultCount("unknown") == 0
+}
+
+// MarkdownHTMLReadsGeneratedDoc: RunMarkdownHTML parses and renders the
+// generated Markdown fixture with frontmatter cleanly.
+test MarkdownHTMLReadsGeneratedDoc {
+	let text = GenerateMarkdown(1)
+	assert RunOnce("markdown-html", text) > text.Len()
+}
+
+// DefaultCountsArePositiveAndEnvIs2000: every benchmarked format has a positive
+// default record count and env uses exactly 2,000 names.
+test DefaultCountsArePositiveAndEnvIs2000 {
+	for format in Formats() {
+		assert DefaultCount(format) > 0
+	}
+	assert DefaultCount("env") == 2000
+}

@@ -1,44 +1,13 @@
-import compiler/check/bind
-import compiler/check/load
-import compiler/check/types
-import compiler/syntax
 import strconv
 import strings
-
-// verdictLinesOf2 is verdictLinesOf for a two-unit program (lib, main):
-// the verdict lines EvalPackageLaws reports for the root package.
-func verdictLinesOf2(libSrc string, mainSrc string) []string {
-	let lib = load.Unit{
-		Tab:   load.TablesOf("", ""),
-		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(libSrc)}},
-		Paths: []string{"lib.ergo"},
-		Path:  "lib",
-		Dir:   "lib",
-	}
-	let main = load.Unit{
-		Tab:   load.TablesOf("", ""),
-		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(mainSrc)}},
-		Paths: []string{"p.ergo"},
-		Path:  "main",
-		Dir:   ".",
-	}
-	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{lib, main}, []types.Iface{}, 1))
-	let mut prog = prog0
-	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
-	let mut out = []string{}
-	for v in vs {
-		out = out.Append(v.VerdictLine)
-	}
-	out
-}
 
 // Binding a method value (let f = x.M, or x.M passed as a func argument)
 // calls the method with x bound as receiver, exactly as x.M(...) does,
 // across a plain record, a generic record, a defined int (in this
-// package and in another), a slice native method, and an operation
-// type. Before the fix the selector fell through to a by-name field
-// read and the call faulted with "attempt to call non-function value".
-// Mutants: eval-method-val-ufcs-name, eval-method-val-defined-pkg-name,
+// package and in another), a plain UFCS function on a slice, a slice
+// native method, and an operation type. Before the fix the selector fell
+// through to a by-name field read and the call faulted with "attempt to
+// call non-function value". Mutants: eval-method-val-ufcs-name,
 // eval-method-val-slice-native.
 law BoundMethodValueAgreesWithDirectCall(zero bool) {
 	let base = if zero { 3 } else { 5 }
@@ -49,6 +18,8 @@ law BoundMethodValueAgreesWithDirectCall(zero bool) {
 	assert strings.Join(verdictLinesOf(gen), "|") == "ok Bound"
 	let def = "type Score int\n\nfunc Scale(s Score, k int) int { int(s) * k }\n\nfunc apply(f func(b int) int, x int) int { f(x) }\n\ntest Bound {\n\tlet s = Score(" + bs + ")\n\tlet f = s.Scale\n\tassert f(4) == s.Scale(4) && apply(s.Scale, 4) == s.Scale(4)\n}\n"
 	assert strings.Join(verdictLinesOf(def), "|") == "ok Bound"
+	let plain = "func Count(xs []int, k int) int { xs[0] * k }\n\nfunc apply(f func(b int) int, x int) int { f(x) }\n\ntest Bound {\n\tlet xs = []int{" + bs + ", 2, 3}\n\tlet f = xs.Count\n\tassert f(4) == xs.Count(4) && apply(xs.Count, 4) == xs.Count(4) && f(4) == 4 * " + bs + "\n}\n"
+	assert strings.Join(verdictLinesOf(plain), "|") == "ok Bound"
 	let sliceSrc = "func applyN(f func() int) int { f() }\n\ntest Bound {\n\tlet xs = []int{1, 2, 3}\n\tlet f = xs.Len\n\tassert f() == xs.Len() && applyN(xs.Len) == 3\n}\n"
 	assert strings.Join(verdictLinesOf(sliceSrc), "|") == "ok Bound"
 	let op = "type Counter { Add(n int) int }\n\ntype Mem { N int } implements Counter\n\nfunc Add(m Mem, n int) int { m.N + n }\n\nfunc apply(f func(b int) int, x int) int { f(x) }\n\nfunc via(c Counter) int {\n\tlet f = c.Add\n\tf(4) + c.Add(4) + apply(c.Add, 4)\n}\n\ntest Bound {\n\tassert via(Mem{N: " + bs + "}) == 3 * (" + bs + " + 4)\n}\n"

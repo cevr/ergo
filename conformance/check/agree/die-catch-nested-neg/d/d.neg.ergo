@@ -6,7 +6,7 @@ func bad(flag bool) int defects {
 	read() catch {
 	case Transport as e:
 		if flag {
-			die Lost{Code: e.Code}
+			die Lost{Code: e.Code} // want S108 "cannot escalate a typed failure into a defect"
 		}
 		0
 	}

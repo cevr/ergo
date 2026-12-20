@@ -54,7 +54,7 @@ func WithCell(e mut Entry, f func() needs Cell) {
 func invalidate() {
 	let mut b = Box{n: 10}
 	Update(&b, func(v mut int) {
-		let _ = Read(b)
+		let _ = Read(b) // want S108 "b is borrowed by this call, so the callback cannot also access b"
 		*v = 7
 	})
 }

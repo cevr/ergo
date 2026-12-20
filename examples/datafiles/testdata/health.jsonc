@@ -1,0 +1,7 @@
+{
+  // The probe the deploy waits on before it moves traffic.
+  "path": "/health",
+  "interval_s": 5,
+  /* three misses in a row fail the stage */
+  "misses": 3,
+}

@@ -27,6 +27,7 @@ import compiler/check/types
 import compiler/driver
 import compiler/nb2/backend
 import compiler/nb2/emit
+import compiler/nb2/laws
 import compiler/syntax
 import filepath
 import fs
@@ -1189,8 +1190,8 @@ func pkgcacheProbeEntry(opts pkgcacheOpts, nd pkgcacheNode, key string) option.O
 
 func pkgcacheFillAssets(prog load.Program, dirByPath Map[string, string]) load.Program needs fs.Files {
 	let mut anyEmbed = false
-	for dep in prog.Loaded {
-		if slices.Contains(store.ImportPaths(dep.S), "embed") {
+	for i in 0..prog.Loaded.Len() {
+		if laws.ReadsAssets(prog, i) {
 			anyEmbed = true
 			break
 		}
@@ -1210,7 +1211,7 @@ func pkgcacheFillAssets(prog load.Program, dirByPath Map[string, string]) load.P
 		if had {
 			continue
 		}
-		if slices.Contains(store.ImportPaths(prog.Loaded[i].S), "embed") {
+		if laws.ReadsAssets(prog, i) {
 			let dir = maps.GetOr(dirByPath, prog.Loaded[i].Path, "")
 			if dir != "" {
 				let ua = load.ReadUnitAssets(i, dir, load.TypeAt(prog, i))

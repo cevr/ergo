@@ -13,33 +13,33 @@ func makeA() M fails Ea { M }
 let failing = context fails Ea { S: try makeA() }
 
 func untried() int {
-	with failing {
+	with failing { // want S105 "context failing can fail with {Ea} while it is built"
 		1
 	}
 }
 
 // S101: the build's failure escapes a function that does not list it.
 func escapes() int {
-	with try failing {
+	with try failing { // want S101 "whose error row {} does not list it"
 		1
 	}
 }
 
 // S101: an entry's failure the header does not list.
-let unlisted = context { S: try makeA() }
+let unlisted = context { S: try makeA() } // want S101 "context unlisted can fail with {Ea} while it is built"
 
 // S108: try on a context whose build cannot fail.
 let plain = context { S: M }
 
 func needless() int {
-	with try plain {
+	with try plain { // want S108 "try on a context whose build cannot fail"
 		1
 	}
 }
 
 // S109: an inline or a local context's fails clause is not checked.
 func localFails() int {
-	let c = context fails S { S: M }
+	let c = context fails S { S: M } // want S109 "an inline or a local context's fails clause is not checked"
 	0
 }
 

@@ -230,6 +230,15 @@ let OpCtxPop = uint8(88)
 // arguments C).
 let OpCtxCall = uint8(89)
 
+// OpOwn registers local slot A as owned by its frame (release.ergo).
+let OpOwn = uint8(90)
+
+// OpDisown marks the newest owned entry of local slot A handed off.
+let OpDisown = uint8(91)
+
+// OpRelease releases the newest owned entry of local slot A, if still owned.
+let OpRelease = uint8(92)
+
 // FnKindFunc marks an ordinary function or method.
 let FnKindFunc = uint8(1)
 
@@ -432,6 +441,12 @@ type Program {
 	// by "package:PNode" (embedded.ergo).
 	Embeds  []load.EmbeddedAsset,
 	EmbedAt Map[string, uint32],
+	// Releases is the ownership flow's release record and the compile's
+	// open blocks (release.ergo).
+	Releases releaseTable,
+	// ExternRows is the native.externs rows a call of an extern with no
+	// native runs by (externrows.ergo CompileProgramRows).
+	ExternRows Map[string, ExternBody],
 }
 
 // NewProgram constructs an empty compiled bytecode program container.
@@ -485,6 +500,8 @@ func NewProgram() Program {
 		EqLawSides:         Map[uint32, RunSpan]{},
 		Embeds:             []load.EmbeddedAsset{},
 		EmbedAt:            Map[string, uint32]{},
+		Releases:           releaseNewTable(),
+		ExternRows:         Map[string, ExternBody]{},
 	}
 }
 
@@ -1282,16 +1299,9 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 	registerDepTypes(prog, pkgIdx, pkgPath, d.S, d.K, pkgMap)
 }
 
-func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.Store, k expr.Pkg, pkgMap Map[string, uint32]) {
-	let mut ctx = TypeImportCtx{
-		PkgIdx:  pkgIdx,
-		PkgPath: pkgPath,
-		S:       s,
-		K:       k,
-		Visited: Map[string, uint32]{},
-		PkgMap:  pkgMap,
-	}
-	registerPreludeOptionTypes(prog, ctx)
+// registerDepTypeNames allocates each type declaration of package pkgIdx
+// under its key, with no fields yet, unless the key is taken.
+func registerDepTypeNames(prog mut Program, pkgIdx uint32, k expr.Pkg) {
 	for f in 0..k.Parsed.Len() {
 		let p = k.Parsed[f]
 		if p.Failed {
@@ -1351,6 +1361,52 @@ func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.S
 			}
 		}
 	}
+}
+
+// fillEarlyInstances gives each record instance made before its
+// declaration's fields were set (an importer registered before its
+// dependency, a record whose field names an instance declared after it)
+// the declaration's fields at its type arguments.
+func fillEarlyInstances(tp mut TypePool) {
+	let n = tp.Kind.Len()
+	for i in 0..n {
+		let t = uint32(i)
+		if tp.Kind[i] != KindRecord || tp.Count[i] != uint32(0) {
+			continue
+		}
+		let args = match tp.InstArgs.Get(t) {
+		case option.Some{Value: a}:
+			a
+		case option.None:
+			continue
+		}
+		let base, _ = strings.CutOrAll(tp.Name[int(t)], "[")
+		let baseIdx = LookupTypeByKey(*tp, LookupDeclKey(tp.Pkg[int(t)], base, []uint32{}))
+		if baseIdx == TypeVoid || baseIdx == t || tp.Kind[int(baseIdx)] != KindRecord || tp.Count[int(baseIdx)] == uint32(0) {
+			continue
+		}
+		let start = int(tp.Aux[int(baseIdx)])
+		let mut names = []string{}
+		let mut fts = []uint32{}
+		for j in 0..int(tp.Count[int(baseIdx)]) {
+			names = names.Append(tp.FieldName[start+j])
+			fts = fts.Append(substGenericRuntimeType(tp, tp.FieldType[start+j], args))
+		}
+		SetRecordFields(tp, t, names, fts)
+	}
+}
+
+func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.Store, k expr.Pkg, pkgMap Map[string, uint32]) {
+	let mut ctx = TypeImportCtx{
+		PkgIdx:  pkgIdx,
+		PkgPath: pkgPath,
+		S:       s,
+		K:       k,
+		Visited: Map[string, uint32]{},
+		PkgMap:  pkgMap,
+	}
+	registerPreludeOptionTypes(prog, ctx)
+	registerDepTypeNames(prog, pkgIdx, k)
 	for r in k.Recs {
 		let key = LookupDeclKey(pkgIdx, r.Name, []uint32{})
 		let mut rt = LookupTypeByKey(prog.Types, key)

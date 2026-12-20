@@ -15,6 +15,11 @@
       "sh",
       "-c",
       "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}\nset +e\n\"$tmp/self\" dev --idle 0s >\"$tmp/out\" 2>&1\nst=$?\nset -e\ntest \"$st\" -eq 2\ngrep -q 'usage: ergo dev' \"$tmp/out\"\n! grep -q 'pending backend cutover' \"$tmp/out\"\n"
+    ],
+    "test-extern-rows": [
+      "sh",
+      "-c",
+      "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}/std\nset +e\nERGO_STD={root}/std \"$tmp/self\" test --fresh -j 1 ./toml >\"$tmp/out\" 2>&1\nset -e\ngrep -q 'ok law FromJSONAgreesWithGo .*(evaluated)' \"$tmp/out\"\n"
     ]
   },
   "mutants": [
@@ -1360,8 +1365,8 @@
       "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
       "decl": "testCmdRun",
-      "from": "\t\t\tif names.Len() == 0 {\n",
-      "to": "\t\t\tif names.Len() >= 0 {\n",
+      "from": "\t\t\tif secondTierNames(u).Len() == 0 {\n",
+      "to": "\t\t\tif secondTierNames(u).Len() >= 0 {\n",
       "rule": "ergo test asks the nb2 runner for the obligations the evaluator leaves undecided and answers them instead of refusing every undecided package, so a member law and a law calling an effectful function hold with exit 0.",
       "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
     },
@@ -1369,11 +1374,11 @@
       "name": "cmd-ergo-test-second-tier-reruns-decided",
       "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
-      "decl": "testCmdRun",
-      "from": "\t\t\tlet ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names), testCmdCacheRoot(environ), effSeed) catch {\n",
-      "to": "\t\t\tlet ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), \"\", testCmdCacheRoot(environ), effSeed) catch {\n",
+      "decl": "testCmdSecondTier",
+      "from": "\t\ttry laws.JudgeNames(prog, root, externs, names)\n",
+      "to": "\t\ttry laws.JudgeNames(prog, root, externs, []string{})\n",
       "rule": "the nb2 runner is asked only for the obligations the evaluator left undecided, so an obligation the evaluator decided is printed once, not again by the runner.",
-      "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
+      "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers", "compiler/cmd/ergo:law:TheSecondTierKeepsEachObligationsVerdict"]
     },
     {
       "name": "cmd-ergo-task-runs-still-a-stub",
@@ -1904,6 +1909,11 @@
       "rule": "The scratch module a row's killers run in holds every file of each package's testdata folder as is (an embedded asset, a fixture's ergo.mod), so a package that reads a testdata file checks there; without it every killer of such a package fails unmutated with 'does not check'.",
       "killers": ["compiler/cmd/ergo:law:MutantScratchStagesTheTestdataOfItsPackages"]
     },
-    {"name":"cmd-ergo-test-tapes-refused","origin":"ERGO-TEST-STATES-TRACE-AND-TAPES-ARE-ANSWERED r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"compiledTierFlag","from":"\tif opts.Trace {\n\t\treturn \"--trace\"\n\t}\n\t\"\"\n","to":"\tif opts.Tapes {\n\t\treturn \"--tapes\"\n\t}\n\tif opts.Trace {\n\t\treturn \"--trace\"\n\t}\n\t\"\"\n","rule":"compiledTierFlag refuses only --trace: --tapes FILE is the compiled runner's internal flag and the self-hosted runner accepts and ignores it, so a run with and without --tapes has the same output and exit.","killers":["compiler/cmd/ergo:law:StatesTraceAndTapesReachTheirRun"]}
+    {"name":"cmd-ergo-test-tapes-refused","origin":"ERGO-TEST-STATES-TRACE-AND-TAPES-ARE-ANSWERED r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"compiledTierFlag","from":"\tif opts.Trace {\n\t\treturn \"--trace\"\n\t}\n\t\"\"\n","to":"\tif opts.Tapes {\n\t\treturn \"--tapes\"\n\t}\n\tif opts.Trace {\n\t\treturn \"--trace\"\n\t}\n\t\"\"\n","rule":"compiledTierFlag refuses only --trace: --tapes FILE is the compiled runner's internal flag and the self-hosted runner accepts and ignores it, so a run with and without --tapes has the same output and exit.","killers":["compiler/cmd/ergo:law:StatesTraceAndTapesReachTheirRun"]},
+    {"name":"cmd-ergo-check-want-reads-a-module-case-file-by-file","origin":"CHECK-WANT-CHECKS-A-MODULE-CASE-AS-ITS-PACKAGES r1","file":"compiler/cmd/ergo/want.ergo","decl":"RunCheckWant","from":"\t\tif wantHolds(abs, \"ergo.mod\") {\n","to":"\t\tif false {\n","rule":"ergo check --want PATH, PATH a folder holding an ergo.mod, checks it as a module (its packages as packages, imports between them resolved) and judges each .ergo file's markers by its own lines; read file by file, a case's folder holds no fixture of its own","killers":["compiler/cmd/ergo:law:CheckWantJudgesAModuleCaseByItsPackages"]},
+    {"name":"cmd-ergo-test-extern-bodies-keep-every-row","origin":"EVAL-RUNS-AN-EXTERNS-ERGO-BODY-BY-ITS-NATIVE-EXTERNS-ROW r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"testCmdExternBodies","from":"\t\tif r.Package != \"\" && r.Kind == \"\" && r.Acquire == \"\" && r.Extern.Symbol == \"\" {\n","to":"\t\tif true {\n","rule":"Only a three-field Ergo row reaches the evaluator: a c row, a t row and an acquire row name no Ergo body it can call, so they stay the refusal.","killers":["compiler/cmd/ergo:TestCmdExternBodiesKeepOnlyErgoRows"]},
+    {"name":"cmd-ergo-test-rows-not-passed","origin":"EVAL-RUNS-AN-EXTERNS-ERGO-BODY-BY-ITS-NATIVE-EXTERNS-ROW r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"testCmdRun","from":"\tlet (evalProg0, compileErrs) = eval.CompileProgramRows(loaded, externRows)\n","to":"\tlet (evalProg0, compileErrs) = eval.CompileProgramRows(loaded, if externRows.Len() < 0 { externRows } else { Map[string, eval.ExternBody]{} })\n","rule":"ergo test compiles the program with std's native.externs rows (the native route's table, nativeExterns), so a std extern with an Ergo body and no evaluator native runs its body instead of refusing.","killers":["command:test-extern-rows"]},
+    {"name":"cmd-ergo-second-tier-names-joined-into-one-pattern","origin":"ERGO-TEST-SECOND-TIER-SELECTS-BY-NAME-AND-KEEPS-EACH-OBLIGATIONS-VERDICT r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"testCmdSecondTier","from":"\t\ttry laws.JudgeNames(prog, root, externs, names)\n","to":"\t\ttry laws.Judge(laws.NativeRunner, prog, root, externs, \"^(?:\"+strings.Join(names, \"|\")+\")$\")\n","rule":"The second tier hands the evaluator's undecided obligations to the nb2 judge as a set of names, never joined into one -k pattern: with 80 or more names the pattern exceeds the regex node limit and the whole package's verdicts are thrown away as \"bad -k pattern\".","killers":["compiler/cmd/ergo:law:TheSecondTierKeepsEachObligationsVerdict"]},
+    {"name":"cmd-ergo-second-tier-one-refused-case-hides-the-passed-ones","origin":"ERGO-TEST-SECOND-TIER-SELECTS-BY-NAME-AND-KEEPS-EACH-OBLIGATIONS-VERDICT r1","file":"compiler/cmd/ergo/secondtier.ergo","decl":"secondTierOutcome","from":"\tlet body = u.Decided + strings.Join(lines, \"\")\n","to":"\tlet body = u.Decided + strings.Join(if strings.Contains(strings.Join(lines, \"\"), \"REFUSED \") { []string{} } else { lines }, \"\")\n","rule":"Each obligation the second tier is handed prints the runner's own verdict line: one refused case never turns the package into a refusal that hides the ok and FAIL lines of the others.","killers":["compiler/cmd/ergo:law:TheSecondTierKeepsEachObligationsVerdict"]}
   ]
 }

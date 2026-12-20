@@ -2,4 +2,4 @@
 // rows 4).
 func main() {}
 
-func F() func() { return main }
+func F() func() { return main } // want S113 "main is called only by the host"

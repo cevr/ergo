@@ -1,2 +1,2 @@
 // An alias that names itself has no type (decl.go aliasOf).
-type A = A
+type A = A // want S108 "the alias A names itself"

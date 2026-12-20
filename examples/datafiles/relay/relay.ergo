@@ -1,9 +1,9 @@
-// Package relay is the relay's settings, read from data/config.json at
+// Package relay is the relay's settings, read from testdata/config.json at
 // check time: the file is a package of typed declarations (std datafile),
 // so a key the code reads that the file lacks, or a value of another kind,
 // is a check error, not a failure at run time.
 
-import ../data/config.json
+import ../testdata/config.json
 
 // Upstream is where a route sends its requests: a named service, or none
 // when the file sets the route's upstream to null.

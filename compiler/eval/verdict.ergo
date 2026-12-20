@@ -62,6 +62,15 @@ type LawVerdict {
 	BodyFalse       bool,
 	InitFault       bool,
 	Bound           uint32,
+	// Pins is how many pin cases of the law ran (types.md, Laws 16), before
+	// its stored and drawn cases; PinIdx is the pin that refuted it, from
+	// 1, or 0 when the refuting case is no pin.
+	Pins   uint32,
+	PinIdx uint32,
+	// Paste is the line "pin (…)," that pins a refuted drawn case, its
+	// values as literals, or "" when a value has no exact literal
+	// (law_runnerPaste).
+	Paste string,
 }
 
 // DefectStopsRun is the one decision of whether r stops its package's run:
@@ -81,6 +90,11 @@ let ownGapExternPrefix = "the evaluator has no native for extern "
 // ownGapContextPrefix is the VM fault reason prefix for a `with context`
 // provider call the evaluator does not implement yet.
 let ownGapContextPrefix = "the evaluator does not support with context: "
+
+// ownGapValuePrefix is the VM fault reason prefix for a name of an imported
+// package the evaluator has no value for (a Go package's variable it does
+// not model).
+let ownGapValuePrefix = "the evaluator has no value for "
 
 // OutcomeStopsRun is DefectStopsRun for a plain run's Outcome: a run out of
 // budget, or a defect raised while the package initialized (initFault, from
@@ -119,7 +133,7 @@ func NoNativeExternDefectPrefix() string {
 // rather than a defect in the tested body.
 func OwnGap(r LawVerdict) bool {
 	let text = if r.Reason != "" { r.Reason } else { r.Message }
-	r.Status == StatusDefect && !DefectStopsRun(r) && (text == NonFuncCallDefectReason() || strings.HasPrefix(text, NoNativeExternDefectPrefix()) || strings.HasPrefix(text, ownGapContextPrefix))
+	r.Status == StatusDefect && !DefectStopsRun(r) && (text == NonFuncCallDefectReason() || strings.HasPrefix(text, NoNativeExternDefectPrefix()) || strings.HasPrefix(text, ownGapValuePrefix) || strings.HasPrefix(text, ownGapContextPrefix))
 }
 
 // OwnGap holds exclusively for non-init body defects carrying one of the two
@@ -188,6 +202,9 @@ law OwnGapSeparatesEvaluatorLimitsFromBodyDefects(which uint8, initFault bool) {
 		BodyFalse:       false,
 		InitFault:       initFault,
 		Bound:           uint32(0),
+		Pins:            uint32(0),
+		PinIdx:          uint32(0),
+		Paste:           "",
 	}
 	assert OwnGap(r) == (!initFault && expect)
 	true
@@ -723,6 +740,18 @@ func provedCaseText(cases uint32) string {
 	"proved: all " + strconv.FormatUint(uint64(cases), 10) + " cases"
 }
 
+// verdictPinsText is ", 1 pin" or ", k pins" after an ok line's case
+// count, "" for a law with no pin.
+func verdictPinsText(k uint32) string {
+	if k == uint32(0) {
+		return ""
+	}
+	if k == uint32(1) {
+		return ", 1 pin"
+	}
+	", " + strconv.FormatUint(uint64(k), 10) + " pins"
+}
+
 // FormatVerdictLine renders one test or law outcome byte-for-byte in native runner format.
 func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 	if r.Form == CaseFormNone {
@@ -733,16 +762,16 @@ func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 			return ("ok " + r.Name, true)
 		}
 		if r.Evidence == "proved" {
-			return ("ok " + r.Name + " (" + provedCaseText(r.CasesRun) + ")", true)
+			return ("ok " + r.Name + " (" + provedCaseText(r.CasesRun) + verdictPinsText(r.Pins) + ")", true)
 		}
 		if r.Evidence == "bounded" {
-			return ("ok " + r.Name + " (" + boundedCaseText(r.Bound, r.CasesRun) + ")", true)
+			return ("ok " + r.Name + " (" + boundedCaseText(r.Bound, r.CasesRun) + verdictPinsText(r.Pins) + ")", true)
 		}
 		if r.Evidence == "tested" {
 			if r.Reason != "" {
-				return ("ok " + r.Name + " (tested: " + r.Reason + ")", true)
+				return ("ok " + r.Name + " (tested: " + r.Reason + verdictPinsText(r.Pins) + ")", true)
 			}
-			let mut text = strconv.FormatUint(uint64(r.CasesRun), 10) + " cases"
+			let mut text = strconv.FormatUint(uint64(r.CasesRun), 10) + " cases" + verdictPinsText(r.Pins)
 			if r.ExtraStaleCases > uint32(0) {
 				text = text + ", " + strconv.FormatUint(uint64(r.ExtraStaleCases), 10) + " extra case(s): digest changed"
 			}
@@ -755,7 +784,9 @@ func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 	}
 	let isLaw = strings.HasPrefix(r.Name, "law ")
 	let mut out = "FAIL " + r.Name
-	if r.Form == CaseFormListed {
+	if r.PinIdx > uint32(0) {
+		out = out + " (pin " + strconv.FormatUint(uint64(r.PinIdx), 10) + " of " + strconv.FormatUint(uint64(r.Pins), 10) + writeLawArgsText(r.Arguments) + ")"
+	} else if r.Form == CaseFormListed {
 		out = out + " (case " + strconv.FormatUint(uint64(r.CaseIdx), 10) + " of " + strconv.FormatUint(uint64(r.TotalCases), 10) + ", every value" + writeLawArgsText(r.Arguments) + ")"
 	} else if r.Form == CaseFormBounded {
 		out = out + " (case " + strconv.FormatUint(uint64(r.CaseIdx), 10) + " of " + strconv.FormatUint(uint64(r.TotalCases), 10) + ", every value to size " + strconv.FormatUint(uint64(r.Bound), 10) + writeLawArgsText(r.Arguments) + ")"
@@ -783,6 +814,9 @@ func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 		}
 	}
 	out = out + ": " + r.Message
+	if r.Paste != "" && r.PinIdx == uint32(0) {
+		out = out + "\n\t" + r.Paste
+	}
 	if isLaw {
 		let file = if source != "" {
 			source
@@ -792,7 +826,7 @@ func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 			if colon >= 0 { ns[:colon] } else { ns }
 		}
 		out = out + "\n\treplay: ergo test " + file + " --law " + r.Title
-		if r.Form == CaseFormDrawn {
+		if r.Form == CaseFormDrawn && r.PinIdx == uint32(0) {
 			out = out + " --seed " + strconv.FormatUint(r.Seed, 10)
 		}
 	}
@@ -882,6 +916,9 @@ test VerdictLineAndSummaryFormatMatchesNativeRunner {
 		BodyFalse:       false,
 		InitFault:       false,
 		Bound:           uint32(0),
+		Pins:            uint32(0),
+		PinIdx:          uint32(0),
+		Paste:           "",
 	}
 	let failDrawn = LawVerdict{
 		Name:            "law Broken",
@@ -912,6 +949,9 @@ test VerdictLineAndSummaryFormatMatchesNativeRunner {
 		BodyFalse:       false,
 		InitFault:       false,
 		Bound:           uint32(0),
+		Pins:            uint32(0),
+		PinIdx:          uint32(0),
+		Paste:           "",
 	}
 	let (l1, ok1) = FormatVerdictLine(passProved, "")
 	assert ok1

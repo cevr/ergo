@@ -1,0 +1,9 @@
+stage: dev
+replicas: 1
+---
+stage: staging
+replicas: 2
+---
+stage: prod
+replicas: 3
+canary: 10

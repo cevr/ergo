@@ -4,6 +4,7 @@ import compiler/cmd/ergo/stdroot
 import compiler/contentmap
 import compiler/driver
 import compiler/eval
+import compiler/nativert
 import compiler/syntax
 import dense
 import explore
@@ -594,7 +595,8 @@ func conformCmdDedupe(xs []string) []string {
 }
 
 // conformCmdSeed is the files the check reads, as plain data: every
-// source file (and ergo.mod, ergo.work and go.mod) of the admitted folders
+// source file (and ergo.mod, ergo.work, go.mod and native.externs, whose
+// Ergo rows the run evaluates an extern with no native by) of the admitted folders
 // of the workspace or module that holds dir, and of the std the check
 // finds, each at its own path, read through the files in force; and the
 // added file at path with text data. The package's folder on disk is never
@@ -617,7 +619,7 @@ func conformCmdSeed(dir string, workDir string, environ []string, exe string, pa
 		for folder in driver.Folders(top) {
 			for name in try fs.Files.ReadDir(folder) {
 				let full = filepath.Join([]string{folder, name})
-				if !driver.AdmitSourceFile(name) && name != "ergo.mod" && name != "ergo.work" && name != "go.mod" || maps.GetOr(files, full, "") != "" {
+				if !driver.AdmitSourceFile(name) && name != "ergo.mod" && name != "ergo.work" && name != "go.mod" && name != nativert.ExternsFile || maps.GetOr(files, full, "") != "" {
 					continue
 				}
 				let info = try fs.Files.Stat(full)

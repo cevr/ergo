@@ -529,6 +529,7 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 	}
 	if !verdict.Refused {
 		out = out.Concat(machineEntries(env, s, k, bodyCap))
+		out = out.Concat(packageLetsRows(env, s, k, bodyCap))
 		out = out.Concat(contextBuilds(env, s, k, bodyCap))
 		out = out.Concat(embedCollisions(env, s, k))
 	}
@@ -632,6 +633,43 @@ func checkBody(env rowEnv, w mut walker, s store.Store, k expr.Pkg, item declIte
 				}
 			case option.None:
 			}
+			// Each pin case is an owner whose error and capability rows are
+			// empty, as a test's capability row is (reportTest): a failure it
+			// does not catch is S105, a capability it charges S102, named
+			// "pin i of law L" (types.md, Laws 16).
+			let ld = syntax.LawDeclOf(p.Tree, f.Decl)
+			let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+			// A member law's pin is refused, not typed (diag's LawClausesUnchecked).
+			let pinned = slices.Contains(syntax.TopDecls(p), f.Decl)
+			for ci in 0..(if pinned { syntax.Len(ld.Pins) } else { 0 }) {
+				if w.meter.Out || !step(w, uint32(1)) {
+					break
+				}
+				w.file = f.File
+				w.errs = []dense.ID[store.TKey]{}
+				w.uses = []dense.ID[store.TKey]{}
+				w.errIDs = []uint32{}
+				w.useIDs = []uint32{}
+				w.known = []bool{false, true}
+				w.tries = 0
+				w.sites = []site{}
+				walk(env, w, s, k, syntax.Item(p.Tree, ld.Pins, ci))
+				let owner = "pin \(ci + 1) of law \(types.NameText(p, f.Name))"
+				for st in w.sites {
+					let at = syntax.NodePos(p, st.at)
+					let length = spanLen(p, at, syntax.NodeEnd(p, st.at))
+					if st.kind == kInfallible {
+						ds = ds.Append(infallible(f.File, at, length))
+					} else if isUnhandled(st.kind) {
+						ds = ds.Append(unhandledSite(s, names, w.caughtBy, p, f.File, at, length, st))
+					} else if st.kind == kErrors {
+						ds = ds.Append(diag.Diag{File: f.File, Offset: at, Length: length, Code: "S101", Message: "\(rowText(s, names, st.extra)) escapes \(litName(st)), whose error row \(rowText(s, names, st.decl)) does not list it"})
+					} else {
+						let who = if st.lit { litName(st) } else { owner }
+						ds = ds.Append(diag.Diag{File: f.File, Offset: at, Length: length, Code: "S102", Message: "this call requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(who) and no with provides it"})
+					}
+				}
+			}
 		} else if syntax.KindOf(p.Tree, f.Decl) == syntax.KFuncDecl {
 			let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
 			match dense.Unpack(f.Body) {
@@ -679,6 +717,33 @@ law TestCapabilityRowIsEmpty(n int) {
 	let src = "type Store { Get() int }\ntype Memory {} implements Store\nfunc Get(_ Memory) int { 1 }\nlet Live = context { Store: Memory }\n\ntest Unwired {\n\tassert Store.Get() == 1\n}\n\ntest Wired {\n\tassert with Live { Store.Get() } == 1\n}\n" + pad
 	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
 	ds.Len() == 1 && ds[0].Code == "S102" && ds[0].Offset == strings.Index(src, "Store.Get() == 1") && strings.Contains(ds[0].Message, "capability row of test Unwired")
+}
+
+// PinCaseRowIsEmpty: a pin case's error and capability rows are empty
+// (checkBody's pin owner): a call that fails outside a catch is S105, a
+// call that needs a capability, or an operation call on one, is S102
+// naming "pin 1 of law L", and a clean call or a failure caught in the
+// case is no finding. Mutant: rows-law-pin-case-not-walked.
+law PinCaseRowIsEmpty(n int) {
+	let pick = (n%5 + 5) % 5
+	let (v, code) = if pick == 0 {
+		("mk(1)", "")
+	} else if pick == 1 {
+		("boom(1)", "S105")
+	} else if pick == 2 {
+		("boom(1) catch {\n\tcase Eg:\n\t\t0\n\t}", "")
+	} else if pick == 3 {
+		("need()", "S102")
+	} else {
+		("Clock.Now()", "S102")
+	}
+	let src = "type Eg {}\n\ntype Clock { Now() int }\n\nfunc mk(n int) int { n }\n\nfunc boom(n int) int fails Eg {\n\tif n > 0 {\n\t\tfail Eg{}\n\t}\n\tn\n}\n\nfunc need() int needs Clock { Clock.Now() }\n\nlaw L(a int) {\n\ta == a\n} pin {\n\t(\(v)),\n}\n"
+	let (_, _, ds, _) = runRowsSrc(src, uint32(4294967295), 1)
+	if code == "" {
+		return ds.Len() == 0
+	}
+	let at = strings.LastIndex(src, v)
+	ds.Len() == 1 && ds[0].Code == code && ds[0].Offset == at && (code == "S105" || strings.Contains(ds[0].Message, "capability row of pin 1 of law L"))
 }
 
 func prepareRow(w mut walker, s store.Store, row []dense.ID[store.TKey]) (bool, []uint32) {

@@ -85,14 +85,7 @@ let NatHmacSum256 = uint32(275)
 let NatHmacSum512 = uint32(276)
 // NatHmacEqual performs constant-time HMAC tag equality.
 let NatHmacEqual = uint32(277)
-// NatHmacKeyState prepares inner/outer HMAC pads.
-let NatHmacKeyState = uint32(278)
-// NatHmacKeyedSum resumes keyed HMAC pads for a message.
-let NatHmacKeyedSum = uint32(279)
-// NatTotpKeyState prepares SHA-1 inner/outer HMAC pads for TOTP.
-let NatTotpKeyState = uint32(280)
-// NatTotpHotpNumber computes an RFC 4226 truncated HOTP integer.
-let NatTotpHotpNumber = uint32(281)
+// Ids 278 to 281 (hmac.keyState, keyedSum, totp.keyState, hotpNumber) are free: those externs run their std/native.externs Ergo bodies.
 // NatBase64DecodeStd decodes padded standard base64 or fails Malformed.
 let NatBase64DecodeStd = uint32(282)
 // NatBase64DecodeURL decodes padded URL base64 or fails Malformed.
@@ -135,24 +128,11 @@ let NatFilepathIsAbs = uint32(294)
 // NatHttpEncodeQuery URL-encodes form query parameters.
 let NatHttpEncodeQuery = uint32(295)
 
-// NatTimeDurationText formats duration nanoseconds.
-let NatTimeDurationText = uint32(296)
-// NatTimeParseDuration parses a Go/Ergo duration string.
-let NatTimeParseDuration = uint32(297)
+// Ids 296, 297 and 300 to 304 (time.DurationText, ParseDuration, truncate, round, appendUTC, format, parse) are free: those externs run their std/native.externs Ergo bodies.
 // NatTimeDurationISO formats a duration in ISO 8601 form.
 let NatTimeDurationISO = uint32(298)
 // NatTimeParseDurationISO parses an ISO 8601 duration string.
 let NatTimeParseDurationISO = uint32(299)
-// NatTimeTruncate truncates a UTC reading to a multiple of d.
-let NatTimeTruncate = uint32(300)
-// NatTimeRound rounds a UTC reading to the nearest multiple of d.
-let NatTimeRound = uint32(301)
-// NatTimeAppendUTC appends UTC-formatted timestamp bytes onto a []byte buffer.
-let NatTimeAppendUTC = uint32(302)
-// NatTimeFormat formats UTC (sec, nsec) using a Go time layout with ISO expanded years.
-let NatTimeFormat = uint32(303)
-// NatTimeParse parses a UTC timestamp using a Go time layout with ISO expanded years.
-let NatTimeParse = uint32(304)
 // NatCivilBuffer allocates an empty byte buffer for civil formatting.
 let NatCivilBuffer = uint32(305)
 // NatCivilBytesText converts a civil buffer to string.
@@ -384,109 +364,6 @@ func DurationText(d int64) string {
 	out + "s"
 }
 
-// ParseDurationText parses a Go duration string such as "1h30m" or "-250ms".
-func ParseDurationText(orig string) (int64, string) {
-	if orig == "" || orig == "+" || orig == "-" {
-		return (int64(0), "time: invalid duration \"" + orig + "\"")
-	}
-	let mut i = 0
-	let mut neg = false
-	if orig[0] == byte('-') || orig[0] == byte('+') {
-		neg = orig[0] == byte('-')
-		i = 1
-	}
-	if orig[i:] == "0" {
-		return (int64(0), "")
-	}
-	if i == orig.Len() {
-		return (int64(0), "time: invalid duration \"" + orig + "\"")
-	}
-	let limit = if neg { uint64(1) << 63 } else { uint64(0x7fffffffffffffff) }
-	let mut total = uint64(0)
-	for i < orig.Len() {
-		let mut v = uint64(0)
-		let mut f = uint64(0)
-		let mut scale = float64(1)
-		let mut overflow = false
-		let hasLead = i < orig.Len() && orig[i] >= byte('0') && orig[i] <= byte('9')
-		let mut hasFrac = false
-		for i < orig.Len() && orig[i] >= byte('0') && orig[i] <= byte('9') {
-			if v > limit/uint64(10) {
-				overflow = true
-			}
-			v = v*uint64(10) + uint64(orig[i]-byte('0'))
-			i = i + 1
-		}
-		if i < orig.Len() && orig[i] == byte('.') {
-			i = i + 1
-			for i < orig.Len() && orig[i] >= byte('0') && orig[i] <= byte('9') {
-				hasFrac = true
-				if !overflow {
-					let nextF = f*uint64(10) + uint64(orig[i]-byte('0'))
-					if nextF < f {
-						overflow = true
-					} else {
-						f = nextF
-						scale = scale * 10.0
-					}
-				}
-				i = i + 1
-			}
-		}
-		if !hasLead && !hasFrac {
-			return (int64(0), "time: invalid duration \"" + orig + "\"")
-		}
-		if overflow {
-			return (int64(0), "time: invalid duration \"" + orig + "\"")
-		}
-		let uStart = i
-		for i < orig.Len() {
-			let c = orig[i]
-			if c == byte('.') || (c >= byte('0') && c <= byte('9')) {
-				break
-			}
-			i = i + 1
-		}
-		let uStr = orig[uStart:i]
-		let mut unit = uint64(0)
-		if uStr == "ns" {
-			unit = uint64(1)
-		} else if uStr == "us" || uStr == "\u00b5s" || uStr == "\u03bcs" {
-			unit = uint64(1000)
-		} else if uStr == "ms" {
-			unit = uint64(1000000)
-		} else if uStr == "s" {
-			unit = uint64(1000000000)
-		} else if uStr == "m" {
-			unit = uint64(60000000000)
-		} else if uStr == "h" {
-			unit = uint64(3600000000000)
-		} else {
-			return (int64(0), "time: unknown unit \"" + uStr + "\" in duration \"" + orig + "\"")
-		}
-		let (hi, part) = bits.Mul64(v, unit)
-		if hi != uint64(0) || part > limit {
-			return (int64(0), "time: invalid duration \"" + orig + "\"")
-		}
-		let mut addVal = part
-		if f > uint64(0) {
-			let fracAdd = uint64(float64(f) * (float64(unit) / scale))
-			if fracAdd > limit-addVal {
-				return (int64(0), "time: invalid duration \"" + orig + "\"")
-			}
-			addVal = addVal + fracAdd
-		}
-		if addVal > limit-total {
-			return (int64(0), "time: invalid duration \"" + orig + "\"")
-		}
-		total = total + addVal
-	}
-	if neg {
-		return (bits.Signed64(uint64(0) - total), "")
-	}
-	(int64(total), "")
-}
-
 // DurationISO formats duration d in ISO 8601 PT... form matching durationISO in nativespure.go.
 func DurationISO(d int64) string {
 	let minI64 = int64(-9223372036854775807) - int64(1)
@@ -620,300 +497,6 @@ func ParseDurationISO(s string) (int64, string) {
 		return (bits.Signed64(uint64(0) - total), "")
 	}
 	(int64(total), "")
-}
-
-func normSecNsec(secIn int64, nsecIn int64) (int64, int64) {
-	let mut sec = secIn + nsecIn/int64(1000000000)
-	let mut nsec = nsecIn % int64(1000000000)
-	if nsec < int64(0) {
-		sec = sec - int64(1)
-		nsec = nsec + int64(1000000000)
-	}
-	(sec, nsec)
-}
-
-func divModDurationUTC(sec int64, nsec int64, d int64) (int64, int64, int64, int64) {
-	if d <= int64(0) {
-		return (sec, nsec, int64(0), int64(0))
-	}
-	let dSec = d / int64(1000000000)
-	let dNsec = d % int64(1000000000)
-	if dNsec == int64(0) {
-		let remS = if sec >= int64(0) { sec % dSec } else { ((sec % dSec) + dSec) % dSec }
-		return (remS, nsec, dSec, int64(0))
-	}
-	if sec < int64(-9000000000) || sec > int64(9000000000) {
-		return (int64(0), int64(0), dSec, dNsec)
-	}
-	let totalNs = sec*int64(1000000000) + nsec
-	let mut r = totalNs % d
-	if r < int64(0) {
-		r = r + d
-	}
-	let (rs, rns) = normSecNsec(r/int64(1000000000), r%int64(1000000000))
-	(rs, rns, dSec, dNsec)
-}
-
-func timeTruncateUTC(secIn int64, nsecIn int64, d int64) (int64, int64) {
-	let (sec, nsec) = normSecNsec(secIn, nsecIn)
-	if d <= int64(0) {
-		return (sec, nsec)
-	}
-	let (rs, rns, _, _) = divModDurationUTC(sec, nsec, d)
-	normSecNsec(sec-rs, nsec-rns)
-}
-
-func timeRoundUTC(secIn int64, nsecIn int64, d int64) (int64, int64) {
-	let (sec, nsec) = normSecNsec(secIn, nsecIn)
-	if d <= int64(0) {
-		return (sec, nsec)
-	}
-	let (rs, rns, _, _) = divModDurationUTC(sec, nsec, d)
-	let rTotal = rs*int64(1000000000) + rns
-	if rTotal+rTotal >= d {
-		let rem = d - rTotal
-		return normSecNsec(sec+rem/int64(1000000000), nsec+rem%int64(1000000000))
-	}
-	normSecNsec(sec-rs, nsec-rns)
-}
-
-func civilFromEpochDays(zIn int64) (int64, int, int) {
-	let z = zIn + int64(719468)
-	let era = if z >= int64(0) { z / int64(146097) } else { (z - int64(146096)) / int64(146097) }
-	let doe = z - era*int64(146097)
-	let yoe = (doe - doe/int64(1460) + doe/int64(36524) - doe/int64(146096)) / int64(365)
-	let y = yoe + era*int64(400)
-	let doy = doe - (int64(365)*yoe + yoe/int64(4) - yoe/int64(100))
-	let mp = (int64(5)*doy + int64(2)) / int64(153)
-	let d = doy - (int64(153)*mp+int64(2))/int64(5) + int64(1)
-	let m = mp + (if mp < int64(10) { int64(3) } else { int64(-9) })
-	let yr = y + (if m <= int64(2) { int64(1) } else { int64(0) })
-	(yr, int(m), int(d))
-}
-
-func epochDaysFromCivil(yIn int64, m int, d int) int64 {
-	let y = yIn - (if m <= 2 { int64(1) } else { int64(0) })
-	let era = if y >= int64(0) { y / int64(400) } else { (y - int64(399)) / int64(400) }
-	let yoe = y - era*int64(400)
-	let mp = m + (if m > 2 { -3 } else { 9 })
-	let doy = (int64(153)*int64(mp)+int64(2))/int64(5) + int64(d) - int64(1)
-	let doe = yoe*int64(365) + yoe/int64(4) - yoe/int64(100) + doy
-	era*int64(146097) + doe - int64(719468)
-}
-
-func padDigits(val uint64, width int) string {
-	let mut s = strconv.FormatUint(val, 10)
-	for s.Len() < width {
-		s = "0" + s
-	}
-	s
-}
-
-func expandedYearText(y int64) string {
-	let neg = y < int64(0)
-	let u = if neg { uint64(0) - bits.Unsigned64(y) } else { uint64(y) }
-	let sign = if neg { "-" } else { "+" }
-	sign + padDigits(u, 6)
-}
-
-func formatTimeUTC(secIn int64, nsecIn int64, layout string) string {
-	let (sec, nsec) = normSecNsec(secIn, nsecIn)
-	let mut days = sec / int64(86400)
-	let mut rem = sec % int64(86400)
-	if rem < int64(0) {
-		days = days - int64(1)
-		rem = rem + int64(86400)
-	}
-	let (yr, mo, dy) = civilFromEpochDays(days)
-	let hr = int(rem / int64(3600))
-	let mn = int((rem % int64(3600)) / int64(60))
-	let sc = int(rem % int64(60))
-	let yearStr = if yr >= int64(0) && yr <= int64(9999) {
-		padDigits(uint64(yr), 4)
-	} else {
-		expandedYearText(yr)
-	}
-	let mut out = ""
-	let mut i = 0
-	for i < layout.Len() {
-		if strings.HasPrefix(layout[i:], "2006") {
-			out = out + yearStr
-			i = i + 4
-		} else if strings.HasPrefix(layout[i:], "01") {
-			out = out + padDigits(uint64(mo), 2)
-			i = i + 2
-		} else if strings.HasPrefix(layout[i:], "02") {
-			out = out + padDigits(uint64(dy), 2)
-			i = i + 2
-		} else if strings.HasPrefix(layout[i:], "15") {
-			out = out + padDigits(uint64(hr), 2)
-			i = i + 2
-		} else if strings.HasPrefix(layout[i:], "04") {
-			out = out + padDigits(uint64(mn), 2)
-			i = i + 2
-		} else if strings.HasPrefix(layout[i:], "05") {
-			out = out + padDigits(uint64(sc), 2)
-			i = i + 2
-		} else if strings.HasPrefix(layout[i:], "Z07:00") || strings.HasPrefix(layout[i:], "Z0700") || strings.HasPrefix(layout[i:], "-07:00") {
-			let step = if strings.HasPrefix(layout[i:], "Z0700") { 5 } else { 6 }
-			out = out + (if strings.HasPrefix(layout[i:], "Z") { "Z" } else { "+00:00" })
-			i = i + step
-		} else if strings.HasPrefix(layout[i:], ".999999999") {
-			if nsec > int64(0) {
-				let frac = strings.TrimRight(padDigits(uint64(nsec), 9), "0")
-				out = out + "." + frac
-			}
-			i = i + 10
-		} else if strings.HasPrefix(layout[i:], ".000000000") {
-			out = out + "." + padDigits(uint64(nsec), 9)
-			i = i + 10
-		} else if strings.HasPrefix(layout[i:], "MST") {
-			out = out + "UTC"
-			i = i + 3
-		} else {
-			out = out + layout[i:(i+1)]
-			i = i + 1
-		}
-	}
-	out
-}
-
-func parseTimeDigits(s string, pos mut int, n int) (int64, bool) {
-	if *pos+n > s.Len() {
-		return (int64(0), false)
-	}
-	let mut v = int64(0)
-	for k in 0..n {
-		let c = s[*pos+k]
-		if c < byte('0') || c > byte('9') {
-			return (int64(0), false)
-		}
-		v = v*int64(10) + int64(c-byte('0'))
-	}
-	*pos = *pos + n
-	(v, true)
-}
-
-func parseTimeUTC(layout string, value string) (int64, int64, string) {
-	let mut yr = int64(0)
-	let mut mo = 1
-	let mut dy = 1
-	let mut hr = 0
-	let mut mn = 0
-	let mut sc = 0
-	let mut ns = int64(0)
-	let mut tzSec = int64(0)
-	let mut li = 0
-	let mut vi = 0
-	for li < layout.Len() {
-		if strings.HasPrefix(layout[li:], "2006") {
-			if vi < value.Len() && (value[vi] == byte('+') || value[vi] == byte('-')) {
-				let start = vi
-				vi = vi + 1
-				for vi < value.Len() && value[vi] >= byte('0') && value[vi] <= byte('9') {
-					vi = vi + 1
-				}
-				let run = value[start:vi]
-				if run.Len() < 7 || (run.Len() > 7 && run[1] == byte('0')) || run.Len() > 13 {
-					return (int64(0), int64(0), "cannot parse expanded year")
-				}
-				let (py, st) = ParseSignedIntBase(run, 10, 64)
-				yr = py
-				if st != uint8(0) || (yr >= int64(0) && yr <= int64(9999)) {
-					return (int64(0), int64(0), "cannot parse expanded year")
-				}
-			} else {
-				let (v, ok) = parseTimeDigits(value, &vi, 4)
-				if !ok {
-					return (int64(0), int64(0), "cannot parse \"" + value[vi:] + "\" as \"2006\"")
-				}
-				yr = v
-			}
-			li = li + 4
-		} else if strings.HasPrefix(layout[li:], "01") {
-			let (v, ok) = parseTimeDigits(value, &vi, 2)
-			if !ok || v < int64(1) || v > int64(12) {
-				return (int64(0), int64(0), "month out of range")
-			}
-			mo = int(v)
-			li = li + 2
-		} else if strings.HasPrefix(layout[li:], "02") {
-			let (v, ok) = parseTimeDigits(value, &vi, 2)
-			if !ok || v < int64(1) || v > int64(31) {
-				return (int64(0), int64(0), "day out of range")
-			}
-			dy = int(v)
-			li = li + 2
-		} else if strings.HasPrefix(layout[li:], "15") {
-			let (v, ok) = parseTimeDigits(value, &vi, 2)
-			if !ok || v > int64(23) {
-				return (int64(0), int64(0), "hour out of range")
-			}
-			hr = int(v)
-			li = li + 2
-		} else if strings.HasPrefix(layout[li:], "04") {
-			let (v, ok) = parseTimeDigits(value, &vi, 2)
-			if !ok || v > int64(59) {
-				return (int64(0), int64(0), "minute out of range")
-			}
-			mn = int(v)
-			li = li + 2
-		} else if strings.HasPrefix(layout[li:], "05") {
-			let (v, ok) = parseTimeDigits(value, &vi, 2)
-			if !ok || v > int64(59) {
-				return (int64(0), int64(0), "second out of range")
-			}
-			sc = int(v)
-			li = li + 2
-		} else if strings.HasPrefix(layout[li:], ".999999999") || strings.HasPrefix(layout[li:], ".000000000") {
-			if vi < value.Len() && value[vi] == byte('.') {
-				vi = vi + 1
-				let mut frac = int64(0)
-				let mut digits = 0
-				for vi < value.Len() && value[vi] >= byte('0') && value[vi] <= byte('9') && digits < 9 {
-					frac = frac*int64(10) + int64(value[vi]-byte('0'))
-					digits = digits + 1
-					vi = vi + 1
-				}
-				for digits < 9 {
-					frac = frac * int64(10)
-					digits = digits + 1
-				}
-				ns = frac
-			}
-			li = li + 10
-		} else if strings.HasPrefix(layout[li:], "Z07:00") || strings.HasPrefix(layout[li:], "-07:00") {
-			if vi < value.Len() && (value[vi] == byte('Z') || value[vi] == byte('z')) {
-				vi = vi + 1
-			} else if vi+6 <= value.Len() && (value[vi] == byte('+') || value[vi] == byte('-')) && value[vi+3] == byte(':') {
-				let tzNeg = value[vi] == byte('-')
-				vi = vi + 1
-				let (th, okH) = parseTimeDigits(value, &vi, 2)
-				vi = vi + 1
-				let (tm, okM) = parseTimeDigits(value, &vi, 2)
-				if !okH || !okM || th > int64(23) || tm > int64(59) {
-					return (int64(0), int64(0), "invalid timezone offset")
-				}
-				let off = th*int64(3600) + tm*int64(60)
-				tzSec = if tzNeg { int64(0) - off } else { off }
-			} else {
-				return (int64(0), int64(0), "cannot parse timezone")
-			}
-			li = li + 6
-		} else {
-			if vi >= value.Len() || value[vi] != layout[li] {
-				return (int64(0), int64(0), "parsing time \"" + value + "\" as \"" + layout + "\"")
-			}
-			vi = vi + 1
-			li = li + 1
-		}
-	}
-	if vi != value.Len() {
-		return (int64(0), int64(0), "extra text: \"" + value[vi:] + "\"")
-	}
-	let days = epochDaysFromCivil(yr, mo, dy)
-	let sec = days*int64(86400) + int64(hr)*int64(3600) + int64(mn)*int64(60) + int64(sc) - tzSec
-	(sec, ns, "")
 }
 
 type csvRowPos {
@@ -1369,10 +952,6 @@ func ResolveRound2PureNativeID(fullName string) uint32 {
 	if fullName == "hmac.sum256" { return NatHmacSum256 }
 	if fullName == "hmac.sum512" { return NatHmacSum512 }
 	if fullName == "hmac.Equal" { return NatHmacEqual }
-	if fullName == "hmac.keyState" { return NatHmacKeyState }
-	if fullName == "hmac.keyedSum" { return NatHmacKeyedSum }
-	if fullName == "totp.keyState" { return NatTotpKeyState }
-	if fullName == "totp.hotpNumber" { return NatTotpHotpNumber }
 	if fullName == "base64.decodeStd" { return NatBase64DecodeStd }
 	if fullName == "base64.decodeURL" { return NatBase64DecodeURL }
 	if fullName == "base64.goEncodeStd" { return NatBase64GoEncodeStd }
@@ -1391,15 +970,8 @@ func ResolveRound2PureNativeID(fullName string) uint32 {
 	if fullName == "path/filepath.Clean" || fullName == "filepath.Clean" { return NatFilepathClean }
 	if fullName == "path/filepath.IsAbs" || fullName == "filepath.IsAbs" { return NatFilepathIsAbs }
 	if fullName == "http.EncodeQuery" { return NatHttpEncodeQuery }
-	if fullName == "time.DurationText" { return NatTimeDurationText }
-	if fullName == "time.ParseDuration" { return NatTimeParseDuration }
 	if fullName == "time.DurationISO" { return NatTimeDurationISO }
 	if fullName == "time.ParseDurationISO" { return NatTimeParseDurationISO }
-	if fullName == "time.truncate" { return NatTimeTruncate }
-	if fullName == "time.round" { return NatTimeRound }
-	if fullName == "time.appendUTC" { return NatTimeAppendUTC }
-	if fullName == "time.format" { return NatTimeFormat }
-	if fullName == "time.parse" { return NatTimeParse }
 	if fullName == "time.Divide" { return NatTimeDivide }
 	if fullName == "time.Count" { return NatTimeCount }
 	if fullName == "civil.buffer" { return NatCivilBuffer }
@@ -1681,44 +1253,6 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		let b = ReadStr(prog.Arena, args[1])
 		return (BoolVal(TypeBool, hmacEqualStrings(a, b)), UnitVal(), "", uint64(1 + a.Len()))
 	}
-	if id == NatHmacKeyState {
-		let alg = Int64FromBits(args[0].Data)
-		let key = ReadStr(prog.Arena, args[1])
-		let block = if alg == int64(512) { 128 } else { 64 }
-		let ipad = AllocStrVal(&prog.Arena, TypeString, makePadBlock(alg, key, block, byte(0x36)))
-		let opad = AllocStrVal(&prog.Arena, TypeString, makePadBlock(alg, key, block, byte(0x5c)))
-		return (MakeTupleVal(&prog.Arena, TypeVoid, []Val{ipad, opad}), UnitVal(), "", uint64(1 + key.Len()))
-	}
-	if id == NatHmacKeyedSum {
-		let alg = Int64FromBits(args[0].Data)
-		let ipad = ReadStr(prog.Arena, args[1])
-		let opad = ReadStr(prog.Arena, args[2])
-		let msg = ReadStr(prog.Arena, args[3])
-		let out = computeKeyedPadsSum(alg, strings.Bytes(ipad), strings.Bytes(opad), strings.Bytes(msg))
-		return (AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(out)), UnitVal(), "", uint64(1 + msg.Len()))
-	}
-	if id == NatTotpKeyState {
-		let key = ReadStr(prog.Arena, args[0])
-		let ipad = makeBytesSlice(prog, strings.Bytes(makePadBlock(int64(1), key, 64, byte(0x36))))
-		let opad = makeBytesSlice(prog, strings.Bytes(makePadBlock(int64(1), key, 64, byte(0x5c))))
-		return (MakeTupleVal(&prog.Arena, TypeVoid, []Val{ipad, opad}), UnitVal(), "", uint64(1 + key.Len()))
-	}
-	if id == NatTotpHotpNumber {
-		let (ip, _, ok1) = readBytesFromSlice(prog.Arena, args[0])
-		let (op, _, ok2) = readBytesFromSlice(prog.Arena, args[1])
-		if !ok1 || !ok2 {
-			return (UnitVal(), UnitVal(), "totp: a key state that totp.KeyOf did not give", uint64(1))
-		}
-		let step = args[2].Data
-		let msg = []byte{
-			byte(step >> 56), byte(step >> 48 & 0xff), byte(step >> 40 & 0xff), byte(step >> 32 & 0xff),
-			byte(step >> 24 & 0xff), byte(step >> 16 & 0xff), byte(step >> 8 & 0xff), byte(step & 0xff),
-		}
-		let h = computeKeyedPadsSum(int64(1), ip, op, msg)
-		let off = int(h[h.Len()-1] & byte(15))
-		let code = ((uint32(h[off]) & uint32(0x7f)) << 24) | (uint32(h[off+1]) << 16) | (uint32(h[off+2]) << 8) | uint32(h[off+3])
-		return (MakeIntVal(prog.Types, TypeInt, uint64(code)), UnitVal(), "", uint64(1))
-	}
 	if id == NatBase64DecodeStd {
 		let s = ReadStr(prog.Arena, args[0])
 		let (v, fl) = base64DecodeChecked(prog, true, s)
@@ -1823,17 +1357,6 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		}
 		return (AllocStrVal(&prog.Arena, TypeString, strings.Join(parts, "&")), UnitVal(), "", uint64(1 + n))
 	}
-	if id == NatTimeDurationText {
-		return (AllocStrVal(&prog.Arena, TypeString, DurationText(Int64FromBits(args[0].Data))), UnitVal(), "", uint64(1))
-	}
-	if id == NatTimeParseDuration {
-		let s = ReadStr(prog.Arena, args[0])
-		let (d, err) = ParseDurationText(s)
-		if err != "" {
-			return (UnitVal(), makeStdRecordVal(prog, "ParseError", []string{"Layout", "Value", "Message"}, []Val{AllocStrVal(&prog.Arena, TypeString, ""), args[0], AllocStrVal(&prog.Arena, TypeString, err)}), "", uint64(1 + s.Len()))
-		}
-		return (MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(d)), UnitVal(), "", uint64(1 + s.Len()))
-	}
 	if id == NatTimeDurationISO {
 		return (AllocStrVal(&prog.Arena, TypeString, DurationISO(Int64FromBits(args[0].Data))), UnitVal(), "", uint64(1))
 	}
@@ -1864,45 +1387,6 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		let minI64 = int64(-9223372036854775807) - int64(1)
 		let q = if unit == int64(-1) && d == minI64 { int64(9223372036854775807) } else { d / unit }
 		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(q)), UnitVal(), "", uint64(1))
-	}
-	if id == NatTimeTruncate || id == NatTimeRound {
-		let s = Int64FromBits(args[0].Data)
-		let ns = Int64FromBits(args[1].Data)
-		let d = Int64FromBits(args[2].Data)
-		let (os, ons) = if id == NatTimeTruncate { timeTruncateUTC(s, ns, d) } else { timeRoundUTC(s, ns, d) }
-		let rec = makeStdRecordVal(prog, "Reading", []string{"Sec", "Nsec", "Mono"}, []Val{
-			MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(os)),
-			MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(ons)),
-			MakeIntVal(prog.Types, TypeInt64, uint64(0)),
-		})
-		return (rec, UnitVal(), "", uint64(1))
-	}
-	if id == NatTimeAppendUTC {
-		let s = Int64FromBits(args[1].Data)
-		let ns = Int64FromBits(args[2].Data)
-		let layout = ReadStr(prog.Arena, args[3])
-		let txt = formatTimeUTC(s, ns, layout)
-		return (appendTextToBytesSlice(prog, args[0], txt), UnitVal(), "", uint64(1 + txt.Len()))
-	}
-	if id == NatTimeFormat {
-		let s = Int64FromBits(args[0].Data)
-		let ns = Int64FromBits(args[1].Data)
-		let layout = ReadStr(prog.Arena, args[2])
-		return (AllocStrVal(&prog.Arena, TypeString, formatTimeUTC(s, ns, layout)), UnitVal(), "", uint64(1 + layout.Len()))
-	}
-	if id == NatTimeParse {
-		let layout = ReadStr(prog.Arena, args[0])
-		let value = ReadStr(prog.Arena, args[1])
-		let (s, ns, msg) = parseTimeUTC(layout, value)
-		if msg != "" {
-			return (UnitVal(), makeStdRecordVal(prog, "ParseError", []string{"Layout", "Value", "Message"}, []Val{args[0], args[1], AllocStrVal(&prog.Arena, TypeString, msg)}), "", uint64(1 + value.Len()))
-		}
-		let rec = makeStdRecordVal(prog, "Reading", []string{"Sec", "Nsec", "Mono"}, []Val{
-			MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(s)),
-			MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(ns)),
-			MakeIntVal(prog.Types, TypeInt64, uint64(0)),
-		})
-		return (rec, UnitVal(), "", uint64(1 + value.Len()))
 	}
 	if id == NatJsonAppendQuoted {
 		let txt = JsonQuote(ReadStr(prog.Arena, args[1]), args[2].Data != uint64(0))
@@ -2017,16 +1501,12 @@ law DurationISORoundtripsNonMin(d int64) {
 	true
 }
 
-test CsvAndTimeFormatParseRoundtrip {
+test CsvParseAndFormatRoundtrip {
 	let (parsed, l, c, rsn, msg) = csvParseAll("a,b\n\"c,d\",e\n")
 	assert msg == "" && rsn == "" && l == 0 && c == 0
 	assert parsed.Fields.Len() == 2
 	assert parsed.Fields[1][0] == "c,d"
 	assert csvFormatAll([][]string{[]string{""}, []string{"a", "b,c"}}) == "\"\"\na,\"b,c\"\n"
-	let formatted = formatTimeUTC(int64(1700000000), int64(123000000), "2006-01-02T15:04:05.999999999Z07:00")
-	let (sec, ns, perr) = parseTimeUTC("2006-01-02T15:04:05.999999999Z07:00", formatted)
-	assert perr == ""
-	assert sec == int64(1700000000) && ns == int64(123000000)
 }
 
 func pureNativeStrOutcome(prog mut Program, na mut NativeObjArena, id uint32, s string) string {

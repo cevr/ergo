@@ -1,0 +1,121 @@
+import compiler/check/diag
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// packageLetsRows is the rows' diagnostics of each package-level let's
+// initializer (the Go checker's checkPkgVar, rows.go): it runs once, at
+// start, in a closed context whose target is "the initializer of NAME",
+// with an empty error row and an empty capability row, so a failure
+// nothing handles is S105, one a try lets escape is S101, and a
+// capability no with provides is S102.
+// A let that binds several names from one value is its first name's.
+func packageLetsRows(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []diag.Diag {
+	let mut out = []diag.Diag{}
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, d) != syntax.KVarDecl {
+				continue
+			}
+			let spec = syntax.VarDeclOf(p.Tree, d).Spec
+			if syntax.KindOf(p.Tree, spec) != syntax.KVarSpec {
+				continue
+			}
+			let vs = syntax.VarSpecOf(p.Tree, spec)
+			match dense.Unpack(vs.Value) {
+			case option.Some{Value: x}:
+				let name = if syntax.Len(vs.Names) > 0 { types.NameText(p, syntax.Item(p.Tree, vs.Names, 0)) } else { "_" }
+				out = out.Concat(packageLetsValue(env, s, k, bodyCap, names, f, x, "the initializer of "+name))
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+// packageLetsValue walks one initializer x of the file f and reports its
+// sites against the target named owner.
+func packageLetsValue(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32, names types.Names, f int, x dense.ID[syntax.Node], owner string) []diag.Diag {
+	let p = k.Parsed[f]
+	let mut w = walker{
+		file:       f,
+		errs:       []dense.ID[store.TKey]{},
+		uses:       []dense.ID[store.TKey]{},
+		errIDs:     []uint32{},
+		useIDs:     []uint32{},
+		known:      []bool{true, true},
+		tries:      0,
+		quiet:      0,
+		sites:      []site{},
+		lit:        false,
+		inLaw:      false,
+		rowParams:  []bool{},
+		block:      false,
+		depth:      0,
+		result:     option.None,
+		meter:      store.NewMeter(bodyCap),
+		declSigs:   true,
+		escaped:    []dense.ID[store.TKey]{},
+		frames:     [][]dense.ID[store.TKey]{},
+		withs:      []WithFact{},
+		catching:   option.None,
+		catchFails: false,
+		caughtBy:   Map[int, dense.ID[syntax.Node]]{},
+		releases:   false,
+	}
+	walk(env, &w, s, k, x)
+	if w.meter.Out {
+		return []diag.Diag{}
+	}
+	let mut out = []diag.Diag{}
+	for st in w.sites {
+		let at = syntax.NodePos(p, st.at)
+		let length = spanLen(p, at, syntax.NodeEnd(p, st.at))
+		if st.kind == kInfallible {
+			out = out.Append(infallible(f, at, length))
+			continue
+		}
+		if isUnhandled(st.kind) {
+			out = out.Append(unhandledSite(s, names, w.caughtBy, p, f, at, length, st))
+			continue
+		}
+		if st.lit && st.kind == kErrors {
+			let msg = "\(rowText(s, names, st.extra)) escapes \(litName(st)), whose error row \(rowText(s, names, st.decl)) does not list it"
+			out = out.Append(diag.Diag{File: f, Offset: at, Length: length, Code: "S101", Message: msg})
+			continue
+		}
+		if st.kind == kErrors {
+			let msg = "\(rowText(s, names, st.extra)) escapes \(owner), whose error row {} does not list it"
+			out = out.Append(diag.Diag{File: f, Offset: at, Length: length, Code: "S101", Message: msg})
+			continue
+		}
+		let plain = if st.kind == kUsesAt { "this expression" } else { "this call" }
+		let target = if st.lit { litName(st) } else { owner }
+		let msg = "\(chargeSubject(st, plain)) requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(target) and no with provides it"
+		out = out.Append(diag.Diag{File: f, Offset: at, Length: length, Code: "S102", Message: msg})
+	}
+	out
+}
+
+// PackageLetRowsAreEmpty: a package let's initializer has empty rows, so
+// a failure nothing handles is S105 and a capability is S102 there, named
+// for the initializer; a catch handles the one and a with of a package
+// context provides the other (packageLetsRows).
+test PackageLetRowsAreEmpty {
+	let head = "type E {}\nfunc f(n int) int fails E { n }\ntype Clock { Now() int }\ntype Fixed {} implements Clock\nfunc Now(_ Fixed) int { 7 }\nlet Real = context { Clock: Fixed }\n"
+	let failing = head + "let x = f(1)\n"
+	assert rowsLines(failing) == []string{"\(strings.Index(failing, "f(1)\n")) S105 the failure {E} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"}
+	let charging = head + "let y = Clock.Now()\n"
+	assert rowsLines(charging) == []string{"\(strings.Index(charging, "Clock.Now()\n")) S102 this call requires Clock, which is not in the capability row of the initializer of y and no with provides it"}
+	assert rowsLines(head+"let x = f(1) catch { case E: 0 }\nlet y = with Real { Clock.Now() }\n").Len() == 0
+}

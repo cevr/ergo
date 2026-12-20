@@ -137,7 +137,9 @@ let RDefect = 2
 // Set cell's members still running. ctx is the running fiber's context
 // word (the chain ergo_task_ctx_get and ergo_task_ctx_set read and
 // write); a scheduled fiber holds its own on its record (swapIn).
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeAt int, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, transforms []tasksTransform, dies []tasksDie }
+// advances holds the Advances in flight on scheduled fibers
+// (timelineAdvancing).
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeAt int, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -159,7 +161,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeAt: 0, hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, transforms: []tasksTransform{}, dies: []tasksDie{}}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeAt: 0, hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}}
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
@@ -417,6 +419,9 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				// The body runs first, on a fiber of its own; this
 				// frame goes on with the start's value behind it.
 				let x = startTask(m, ins.S, vs)
+				if x.Kind == rParked && fb.budget != 0 && m.queue.Len() > 0 {
+					m.queue[0] = fiber{..m.queue[0], budget: fiberChildBudget(fb.budget)}
+				}
 				if x.Kind == rParked {
 					push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kGiven), args: []V{x.V}}})
 					return kindOnly(rParked)
@@ -445,6 +450,13 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				}
 				if ins.D >= 0 {
 					ls[ins.D] = w.V
+				}
+				continue
+			}
+			if ins.S == "ergo_task_limit_steps" {
+				// Off a fiber there is no budget to cap (ergo_task.c).
+				if fb.sched {
+					fiberLimitSteps(fb, vs[0].N)
 				}
 				continue
 			}
@@ -480,6 +492,11 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 					return x
 				}
 				x.V
+			} else if ins.S == "concat" {
+				// append(a, b...): a's capacity when it holds b, else grown
+				// (cap.ergo capAppended), as ergo_slice_append.
+				let es = xsOf(vs[0]).Concat(xsOf(vs[1]))
+				sharedV(es, capAppended(vs[0].Cap, xsOf(vs[0]).Len(), xsOf(vs[1]).Len(), m.P.Types.Types[m.P.Types.Types[f.Locals[ins.Xs[0]]].Elem].Size))
 			} else {
 				external(m, ins.S, vs) catch {
 				case Defect as d:
@@ -556,7 +573,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 		} else if op == mir.OAppend {
 			let xs = xsOf(ls[ins.A])
 			m.Copied = m.Copied + xs.Len()
-			ls[ins.D] = sharedV(xs.Append(ls[ins.B]), grownCap(ls[ins.A].Cap, xs.Len()))
+			ls[ins.D] = sharedV(xs.Append(ls[ins.B]), grownCap(ls[ins.A].Cap, xs.Len(), m.P.Types.Types[m.P.Types.Types[f.Locals[ins.A]].Elem].Size))
 		} else if op == mir.OCap {
 			ls[ins.D] = IntV(capOf(ls[ins.A].Cap, xsOf(ls[ins.A]).Len()))
 		} else if op == mir.OSub {
@@ -574,6 +591,13 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				enter(&ls, &m.Copied, f.LabelParams[ins.A], f.EdgeA[at])
 			}
 			pc = m.labels[fi][ins.A]
+			if pc <= at && fb.stopAt == 0 && fiberSpendStep(fb) {
+				// The step budget ran out at this back-edge (a reduction,
+				// as the native code counts it): the fiber stops here.
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
+				fb.stopAt = fb.st.top
+				return kindOnly(rParked)
+			}
 			if pc <= at && givesWay(m, *fb) {
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
 				return kindOnly(rParked)
@@ -588,6 +612,13 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				}
 			}
 			pc = if yes { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }
+			if pc <= at && fb.stopAt == 0 && fiberSpendStep(fb) {
+				// The step budget ran out at this back-edge (a reduction,
+				// as the native code counts it): the fiber stops here.
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
+				fb.stopAt = fb.st.top
+				return kindOnly(rParked)
+			}
 			if pc <= at && givesWay(m, *fb) {
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
 				return kindOnly(rParked)
@@ -725,9 +756,12 @@ func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
 			boolV(a.F >= b.F)
 		}
 	}
-	// A slice compared is an array (fromcheck's arrayOf): elementwise.
-	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice {
-		return if op == mir.BEq { boolV(deepEq(a, b)) } else { boolV(!deepEq(a, b)) }
+	// A slice compared is an array (fromcheck's arrayOf): elementwise. A
+	// Map, and every value holding one, compares by its declared type
+	// (interpEqTyped).
+	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice || k == mir.KMap {
+		let eq = try interpEqTyped(t, ty, a, b)
+		return if op == mir.BEq { boolV(eq) } else { boolV(!eq) }
 	}
 	let x = a.N
 	let y = b.N
@@ -802,6 +836,174 @@ func intOp(op int, x int, y int) V {
 	} else {
 		boolV(x >= y)
 	}
+}
+
+// interpEqTyped is the language's == on a and b, values of type ty
+// (docs/spec/types.md, Operators 1: equality is generated from declared
+// types, structural over slices, Maps, records, tuples and unions). A Map
+// is equal to another of the same length whose every key (found as the
+// machine's own lookup finds it: deepEq on the key) holds an equal value,
+// in whatever order either was built; a record or tuple field by field,
+// a union by tag and then payload, a slice element by element, each by
+// its own type; any other operand by deepEq (a float's NaN unequal, as
+// Go's). binary passes the instruction's operand type; a type the table
+// does not hold is a defect, never an answer.
+func interpEqTyped(t mir.Table, ty int, a V, b V) bool fails Defect {
+	if ty < 0 || ty >= t.Types.Len() {
+		fail Defect{Msg: "nb2 interp: equality of a value without its type"}
+	}
+	let tt = t.Types[ty]
+	let k = tt.Kind
+	if k == mir.KMap {
+		let ax = xsOf(a)
+		let bx = xsOf(b)
+		if ax.Len() != bx.Len() {
+			return false
+		}
+		for e in ax {
+			let mut found = false
+			for g in bx {
+				if !found && deepEq(xsOf(e)[0], xsOf(g)[0]) {
+					found = true
+					if !(try interpEqTyped(t, tt.Value, xsOf(e)[1], xsOf(g)[1])) {
+						return false
+					}
+				}
+			}
+			if !found {
+				return false
+			}
+		}
+		return true
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		let ax = xsOf(a)
+		let bx = xsOf(b)
+		for i, fld in tt.Fields {
+			let boxed = mir.Boxed(t, ty, i)
+			let x = interpEqPart(t, fld.T, ax, i, boxed)
+			let y = interpEqPart(t, fld.T, bx, i, boxed)
+			if !(try interpEqTyped(t, fld.T, x, y)) {
+				return false
+			}
+		}
+		return true
+	}
+	if k == mir.KUnion {
+		if a.N != b.N {
+			return false
+		}
+		if a.N < 0 || a.N >= tt.Variants.Len() {
+			fail Defect{Msg: "nb2 interp: equality of a union value with no variant \(a.N)"}
+		}
+		let vt = tt.Variants[a.N]
+		let ax = xsOf(a)
+		let bx = xsOf(b)
+		if ax.Len() == 0 && bx.Len() == 0 {
+			return true
+		}
+		let boxed = mir.VariantBoxed(t, ty, a.N)
+		return try interpEqTyped(t, vt, interpEqPart(t, vt, ax, 0, boxed), interpEqPart(t, vt, bx, 0, boxed))
+	}
+	if k == mir.KSlice {
+		let ax = xsOf(a)
+		let bx = xsOf(b)
+		if ax.Len() != bx.Len() {
+			return false
+		}
+		for i, x in ax {
+			if !(try interpEqTyped(t, tt.Elem, x, bx[i])) {
+				return false
+			}
+		}
+		return true
+	}
+	deepEq(a, b)
+}
+
+// interpEqPart is part i of parts, of type ty, unboxed when its edge is
+// boxed; the type's zero when the value holds no such part.
+func interpEqPart(t mir.Table, ty int, parts []V, i int, boxed bool) V {
+	if i >= parts.Len() {
+		return zeroVal(t, ty)
+	}
+	if boxed { unboxV(t, ty, parts[i]) } else { parts[i] }
+}
+
+// interpEqMap is the interpreter's value of m, its entries in m's order,
+// or reversed when back holds: one Map built in two insertion orders.
+func interpEqMap(m Map[string, int], back bool) V {
+	let mut es = []V{}
+	for key, v in m {
+		es = es.Append(V{..unit(), Xs: []V{V{..unit(), S: key}, IntV(v)}})
+	}
+	if !back {
+		return V{..unit(), Xs: es}
+	}
+	let mut rs = []V{}
+	let mut i = es.Len()
+	for i > 0 {
+		i = i - 1
+		rs = rs.Append(es[i])
+	}
+	V{..unit(), Xs: rs}
+}
+
+// interpEqAll is whether binary's == on the Maps x and y, alone and
+// nested in a record, a tuple, an Option's payload and a slice element,
+// is want each time.
+func interpEqAll(x V, y V, want bool) bool {
+	let mut t = mir.NewTable()
+	let m = mir.MapOf(&t, mir.TString, mir.TInt)
+	let rec = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "R", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}, mir.Field{Name: "M", T: m, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "eq.R"})
+	let none = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "None", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "eq.None"})
+	let some = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Some", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Value", T: rec, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "eq.Some"})
+	let opt = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "Option", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{none, some}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "eq.Option"})
+	let tup = mir.TupleOf(&t, []int{mir.TString, m})
+	let sl = mir.SliceOf(&t, opt)
+	let r = func(v V) V { V{..unit(), Xs: []V{IntV(7), v}} }
+	let o = func(v V) V { V{..unit(), N: 1, Xs: []V{V{..unit(), Xs: []V{r(v)}}}} }
+	let tys = []int{m, rec, tup, opt, sl}
+	let xs = []V{x, r(x), V{..unit(), Xs: []V{V{..unit(), S: "k"}, x}}, o(x), V{..unit(), Xs: []V{V{..unit(), N: 0}, o(x)}}}
+	let ys = []V{y, r(y), V{..unit(), Xs: []V{V{..unit(), S: "k"}, y}}, o(y), V{..unit(), Xs: []V{V{..unit(), N: 0}, o(y)}}}
+	for i, ty in tys {
+		let a = xs[i]
+		let b = ys[i]
+		let eq = binary(t, ty, mir.BEq, a, b) catch {
+		case Defect:
+			return false
+		}
+		let ne = binary(t, ty, mir.BNe, a, b) catch {
+		case Defect:
+			return false
+		}
+		if (eq.N == 1) != want || (ne.N == 1) == want {
+			return false
+		}
+	}
+	true
+}
+
+// MapEqualityIsOrderFreeAndValueSensitive: on the interpreter, two Maps
+// are == iff they hold the same keys with equal values (the Go route's ==
+// on a and b is the oracle), whatever order each was built in, alone and
+// inside a record, a tuple, an Option's payload and a slice element (the
+// shapes of std/json's fleet, whose decoded Pairs come back in another
+// order); a Map with one value changed is unequal.
+law MapEqualityIsOrderFreeAndValueSensitive(a Map[string, int], b Map[string, int]) {
+	let ab = interpEqAll(interpEqMap(a, false), interpEqMap(b, true), a == b)
+	let aa = interpEqAll(interpEqMap(a, false), interpEqMap(a, true), true)
+	let two = Map[string, int]{"a": 1, "b": 2}
+	let fixed = interpEqAll(interpEqMap(two, false), interpEqMap(two, true), true) && interpEqAll(interpEqMap(two, false), interpEqMap(two.Put("b", 3), false), false)
+	let mut changed = true
+	let mut first = true
+	for key, v in a {
+		if first {
+			changed = interpEqAll(interpEqMap(a, false), interpEqMap(a.Put(key, v+1), true), false)
+			first = false
+		}
+	}
+	ab && aa && fixed && changed
 }
 
 func deepEq(a V, b V) bool {

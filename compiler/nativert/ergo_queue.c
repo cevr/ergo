@@ -14,6 +14,9 @@
      ergo_queue_pop(out, h, t_off)    0 a value, 1 Closed
      ergo_queue_poll(out, h, t_off)   0 a value, 1 none
      ergo_queue_slide(out, h, v, t_off)  0 none evicted, 1 evicted, 2 Closed
+     ergo_queue_pop_or(out, h, t_off, fired, ctx)
+                                      0 a value, 1 Closed (or stopped),
+                                      2 fired (timeout's deadline pop)
 
    The pair (int, T) is written at out: the status at byte 0, T at t_off
    (T's zero bytes when no value comes out).
@@ -43,8 +46,9 @@ __attribute__((weak)) bool ergo_fiber_stopping(void);
 /* A waiting Push or Pop, on its fiber's stack. val is the Push's value
    (borrowed: the caller's until it is taken) or the Pop's slot (o +
    t_off). state: Q_WAITING, Q_TAKEN (the value moved), Q_CLOSED (End),
-   Q_STOPPED (the waiter was stopped and unlinked before either). */
-enum { Q_WAITING = 0, Q_TAKEN = 1, Q_CLOSED = 2, Q_STOPPED = 3 };
+   Q_STOPPED (the waiter was stopped and unlinked before either), Q_FIRED
+   (a watched Pop's other waker fired and it unlinked itself). */
+enum { Q_WAITING = 0, Q_TAKEN = 1, Q_CLOSED = 2, Q_STOPPED = 3, Q_FIRED = 4 };
 
 typedef struct QWaiter {
     ErgoFiber *fiber;
@@ -369,6 +373,74 @@ static void q_out(void *out, void *h, uint64_t t_off, int poll) {
 }
 
 void ergo_queue_pop(void *out, void *h, uint64_t t_off) { q_out(out, h, t_off, 0); }
+
+/* A watched Pop on an open, empty queue (ergo_queue_pop_or): a taker that
+   a Push (q_hand) or End (q_close) releases as q_pop_wait's is, or that
+   fired(ctx) ends: a deadline's fire, read with the lock held at each
+   wake (fired may take its own lock inside this one; no Push or End
+   takes it). The decision is made under the lock, so the taker is
+   released once: a Push that handed it a value wins over a fire read
+   after it, and a fire or a stop unlinks the taker before it leaves, so
+   no later Push hands a value to a stack frame that is gone (Go's
+   popBefore: a value, then Closed, then the fire, then the stop;
+   testdata/tla/DeadlinePop.tla). Writes the pair at o and unlocks. */
+__attribute__((noinline, cold)) static void q_pop_wait_or(ErgoQueue *q, uint8_t *o, uint64_t t_off, int64_t (*fired)(void *ctx), void *ctx) {
+    ErgoFiber *f = q_fiber();
+    if (f == NULL) {
+        Q_DEFECT(q, q_deadlock);
+    }
+    QWaiter me = { f, o + t_off, NULL, Q_WAITING };
+    q_enlist(&q->takers, &q->takers_tail, &me);
+    while (me.state == Q_WAITING) {
+        if (fired(ctx) != 0) {
+            q_unlink(&q->takers, &q->takers_tail, &me);
+            me.state = Q_FIRED;
+            break;
+        }
+        if (ergo_fiber_stopping != NULL && ergo_fiber_stopping()) {
+            q_unlink(&q->takers, &q->takers_tail, &me);
+            me.state = Q_STOPPED;
+            break;
+        }
+        ergo_unlock(&q->lock);
+        ergo_park();
+        ergo_lock(&q->lock);
+    }
+    if (me.state == Q_TAKEN) {
+        *(int64_t *)o = 0;
+    } else {
+        q_zero(o + t_off, q->desc->size);
+        *(int64_t *)o = me.state == Q_FIRED ? 2 : 1;
+    }
+    ergo_unlock(&q->lock);
+}
+
+/* Pop with a second waker (timeout's ergo_deadline_pop): what is there
+   first, as Pop takes it, else the watched wait above; a stopped taker
+   takes nothing (1, T's zero bytes). */
+void ergo_queue_pop_or(void *out, void *h, uint64_t t_off, int64_t (*fired)(void *ctx), void *ctx) {
+    ErgoQueue *q = (ErgoQueue *)h;
+    uint8_t *o = (uint8_t *)out;
+    ergo_lock(&q->lock);
+    if (q->len > 0) {
+        q_take(q, o + t_off);
+        *(int64_t *)o = 0;
+        if (q->senders != NULL) {
+            q_admit(q);
+            return;
+        }
+    } else if (q->senders != NULL) {
+        q_from_sender(q, o, t_off);
+        return;
+    } else if (q->ended != 0u) {
+        q_zero(o + t_off, q->desc->size);
+        *(int64_t *)o = 1;
+    } else {
+        q_pop_wait_or(q, o, t_off, fired, ctx);
+        return;
+    }
+    ergo_unlock(&q->lock);
+}
 
 void ergo_queue_poll(void *out, void *h, uint64_t t_off) { q_out(out, h, t_off, 1); }
 

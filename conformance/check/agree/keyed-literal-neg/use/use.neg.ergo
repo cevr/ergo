@@ -2,6 +2,6 @@
 type Pair { First int, Second string }
 
 // Positional writes a two-field literal by position.
-func Positional() Pair { Pair{1, "one"} }
+func Positional() Pair { Pair{1, "one"} } // want S108 "a record literal names its fields"
 
 func main() {}

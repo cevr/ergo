@@ -1,0 +1,7 @@
+// How long the deploy waits between tries of a step.
+{
+  base_ms: 0x64,      // 100
+  factor: 2.,
+  tries: +4,
+  ceiling: Infinity,  // no ceiling
+}

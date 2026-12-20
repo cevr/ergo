@@ -53,7 +53,7 @@ func WithCell(e mut Entry, f func() needs Cell) {
 
 func sneaky(b mut Box, side func()) {
 	b.Update(func(v mut int) {
-		side()
+		side() // want S108 "is a non-escaping closure that may also capture it"
 		*v = 7
 	})
 }

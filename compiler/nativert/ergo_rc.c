@@ -53,11 +53,20 @@ bool ergo_rc_release(void *p) {
         return false;
     }
     if ((hdr->flags & ERGO_RC_FLAG_SHARED) != 0) {
+        /* ThreadSanitizer does not model a standalone fence: under it the
+           drop is one acq_rel RMW, the same ordering as release + fence. */
+#if defined(ERGO_TSAN)
+        uint32_t prev = atomic_fetch_sub_explicit(&hdr->rc, 1u, memory_order_acq_rel);
+        if (prev == 1u) {
+            return true;
+        }
+#else
         uint32_t prev = atomic_fetch_sub_explicit(&hdr->rc, 1u, memory_order_release);
         if (prev == 1u) {
             atomic_thread_fence(memory_order_acquire);
             return true;
         }
+#endif
         return false;
     }
     RC_CHECK(hdr, "drop");

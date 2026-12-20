@@ -3,6 +3,6 @@
 // Scheduler are S109 at main; Console and Ambient are not.
 import io
 
-func main() needs Console | Ambient | io.Stdout | Scheduler {
+func main() needs Console | Ambient | io.Stdout | Scheduler { // want S109 S109 "the host provides only Console and Ambient"
 	Console.Println("x")
 }

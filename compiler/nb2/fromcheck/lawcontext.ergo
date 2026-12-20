@@ -18,8 +18,9 @@ import slices
 
 // ContextLawFunc is the law runner's entry to the with-lowering: the
 // function of one case of the member law lawFn of package lawPkg under
-// the named context name of package pkg. It takes the law's drawn inputs,
-// and its body is with name { law(inputs…) }: the context's providers are
+// the named context name of package pkg. It takes the law's drawn inputs
+// and, last, the runner's TestAmbient when the context's header needs it
+// (the case's folder: the runner binds it), and its body is with name { law(inputs…) }: the context's providers are
 // built in the case's own frame as a with of it builds them (provideAll),
 // so a Ref or a manual clock an entry makes has its cell in the Machine
 // that runs the case, and the law reads its owner from the context in
@@ -48,6 +49,12 @@ func ContextLawFunc(pb mut Pb, pkg int, name string, lawPkg int, lawFn int, lawF
 	for i in 0..n {
 		args = args.Append(newLocal(&fb, try typeIn(pb, lawPkg, ops[i], []int{})))
 	}
+	// A context whose header needs TestAmbient builds its providers from
+	// the runner's: the case takes it as one more parameter, last, bound to
+	// its folder (rows.md, Test's ambient 3 and 4), as a test body does.
+	if try contextNeedsTestAmbient(pb, &fb, file, cd) {
+		try bindTestAmbient(pb, &fb)
+	}
 	fb.result = try typeIn(pb, lawPkg, ops[n], []int{})
 	fb.failset = lawFails
 	fb.open = true
@@ -72,7 +79,7 @@ func ContextLawFunc(pb mut Pb, pkg int, name string, lawPkg int, lawFn int, lawF
 		try passOn(pb, &fb, h, option.None)
 	}
 	emit(&fb, ins(mir.ORet, -1, d, -1, -1))
-	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+name+"$law", fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: slices.Repeat([]bool{false}, n), Pos: fb.pos, CodePos: fb.codePos}
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+name+"$law", fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: slices.Repeat([]bool{false}, fb.params), Pos: fb.pos, CodePos: fb.codePos}
 }
 
 // LawUnderANamedContextBuildsItsProvider: a member law's case under a
