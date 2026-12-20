@@ -492,6 +492,11 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 					return x
 				}
 				x.V
+			} else if ins.S == "concat" {
+				// append(a, b...): a's capacity when it holds b, else grown
+				// (cap.ergo capAppended), as ergo_slice_append.
+				let es = xsOf(vs[0]).Concat(xsOf(vs[1]))
+				sharedV(es, capAppended(vs[0].Cap, xsOf(vs[0]).Len(), xsOf(vs[1]).Len(), m.P.Types.Types[m.P.Types.Types[f.Locals[ins.Xs[0]]].Elem].Size))
 			} else {
 				external(m, ins.S, vs) catch {
 				case Defect as d:
@@ -568,7 +573,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 		} else if op == mir.OAppend {
 			let xs = xsOf(ls[ins.A])
 			m.Copied = m.Copied + xs.Len()
-			ls[ins.D] = sharedV(xs.Append(ls[ins.B]), grownCap(ls[ins.A].Cap, xs.Len()))
+			ls[ins.D] = sharedV(xs.Append(ls[ins.B]), grownCap(ls[ins.A].Cap, xs.Len(), m.P.Types.Types[m.P.Types.Types[f.Locals[ins.A]].Elem].Size))
 		} else if op == mir.OCap {
 			ls[ins.D] = IntV(capOf(ls[ins.A].Cap, xsOf(ls[ins.A]).Len()))
 		} else if op == mir.OSub {
@@ -755,6 +760,9 @@ func binary(t mir.Table, ty int, op int, a V, b V) V fails Defect {
 	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice {
 		return if op == mir.BEq { boolV(deepEq(a, b)) } else { boolV(!deepEq(a, b)) }
 	}
+	if k == mir.KMap {
+		return if op == mir.BEq { boolV(interpMapsEqual(a, b)) } else { boolV(!interpMapsEqual(a, b)) }
+	}
 	let x = a.N
 	let y = b.N
 	if isUnsigned64(t, ty) {
@@ -828,6 +836,31 @@ func intOp(op int, x int, y int) V {
 	} else {
 		boolV(x >= y)
 	}
+}
+
+// interpMapsEqual is == of two Maps on the plain tier, as seqMapsEqualRC
+// on the counted one: as many entries in each (a Map's parts are its
+// [key, value] entries), and every entry of a found by key in b with an
+// equal value.
+func interpMapsEqual(a V, b V) bool {
+	let ea = xsOf(a)
+	let eb = xsOf(b)
+	if ea.Len() != eb.Len() {
+		return false
+	}
+	for e in ea {
+		let mut found = false
+		for f in eb {
+			if deepEq(xsOf(f)[0], xsOf(e)[0]) {
+				found = deepEq(xsOf(f)[1], xsOf(e)[1])
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	true
 }
 
 func deepEq(a V, b V) bool {

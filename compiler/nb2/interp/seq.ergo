@@ -839,7 +839,115 @@ func deepEqRC(h mut rcHeap, ty int, a rv, b rv) bool {
 		}
 		return true
 	}
+	if k == mir.KMap {
+		return seqMapsEqualRC(h, tt.Elem, tt.Value, a, b)
+	}
 	a.n == b.n
+}
+
+// seqMapsEqualRC is == of two Maps, structural as types.md (Operators 1:
+// Equatable extends to Maps, "equality is generated"; the Go route's
+// generated equality: the same keys, each with an equal value): as
+// many live entries in each, and every live entry of a found by key in b
+// with an equal value; a tombstone is no entry, and keys and values
+// compare by their types (a Map, slice or record value recurses).
+func seqMapsEqualRC(h mut rcHeap, keyTy int, valTy int, a rv, b rv) bool {
+	let ea = if a.cell != 0 && checkCellLive(h, a.cell, "eq") { h.cells[a.cell].entries } else { []rcMapEntry{} }
+	let eb = if b.cell != 0 && checkCellLive(h, b.cell, "eq") { h.cells[b.cell].entries } else { []rcMapEntry{} }
+	let mut na = 0
+	let mut nb = 0
+	for e in ea {
+		if e.live {
+			na = na + 1
+		}
+	}
+	for e in eb {
+		if e.live {
+			nb = nb + 1
+		}
+	}
+	if na != nb {
+		return false
+	}
+	for e in ea {
+		if !e.live {
+			continue
+		}
+		let mut found = false
+		for f in eb {
+			if f.live && deepEqRC(h, keyTy, f.k, e.k) {
+				found = deepEqRC(h, valTy, f.v, e.v)
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	true
+}
+
+// MapEqualityIsByKeyAndValue: on both tiers, two Maps of the same
+// drawn entries are == whatever the order they were put in and whatever
+// tombstones they hold, and one changed value, one missing key or one
+// extra key makes them differ; {} == {k: 0} is false. The model is the
+// drawn entries themselves (each key once, its last drawn value).
+law MapEqualityIsByKeyAndValue(keys []uint8, vals []int8, change uint8) {
+	let mut t = mir.NewTable()
+	let mt = mir.MapOf(&t, mir.TInt, mir.TInt)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut h = newRCHeap(p, 1000)
+	let mut ks = []int{}
+	let mut vs = []int{}
+	for i, k in keys {
+		let key = int(k) % 16
+		let v = if i < vals.Len() { int(vals[i]) } else { 0 }
+		let mut at = -1
+		for j, x in ks {
+			if x == key {
+				at = j
+			}
+		}
+		if at < 0 {
+			ks = ks.Append(key)
+			vs = vs.Append(v)
+		} else {
+			vs[at] = v
+		}
+	}
+	let mut fwd = []rcMapEntry{}
+	let mut back = []rcMapEntry{}
+	for i in 0..ks.Len() {
+		let j = ks.Len() - 1 - i
+		fwd = fwd.Append(rcMapEntry{k: rvInt(ks[i]), v: rvInt(vs[i]), live: true})
+		back = back.Append(rcMapEntry{k: rvInt(99), v: rvInt(i), live: false}).Append(rcMapEntry{k: rvInt(ks[j]), v: rvInt(vs[j]), live: true})
+	}
+	let same = deepEqRC(&h, mt, allocMap(&h, mir.TInt, mir.TInt, fwd), allocMap(&h, mir.TInt, mir.TInt, back))
+	let empty = rvZero()
+	let one = allocMap(&h, mir.TInt, mir.TInt, []rcMapEntry{rcMapEntry{k: rvInt(0), v: rvInt(0), live: true}})
+	if !same || deepEqRC(&h, mt, empty, one) || deepEqRC(&h, mt, one, empty) || interpMapsEqual(fromRV(&h, mt, empty), fromRV(&h, mt, one)) {
+		return false
+	}
+	if ks.Len() == 0 {
+		return true
+	}
+	let at = int(change) % ks.Len()
+	let mut differ = fwd
+	let kind = int(change) % 3
+	if kind == 0 {
+		differ[at] = rcMapEntry{..differ[at], v: rvInt(differ[at].v.n + 1)}
+	} else if kind == 1 {
+		differ[at] = rcMapEntry{..differ[at], live: false}
+	} else {
+		differ = differ.Append(rcMapEntry{k: rvInt(16 + at), v: rvInt(0), live: true})
+	}
+	let other = allocMap(&h, mir.TInt, mir.TInt, differ)
+	let rf = allocMap(&h, mir.TInt, mir.TInt, fwd)
+	let rb = allocMap(&h, mir.TInt, mir.TInt, back)
+	// The plain tier's == (interpMapsEqual) on the same Maps, as fromRV
+	// hands them to it.
+	let (pf, pb, po) = (fromRV(&h, mt, rf), fromRV(&h, mt, rb), fromRV(&h, mt, other))
+	!deepEqRC(&h, mt, rf, other) && !deepEqRC(&h, mt, other, rb) && interpMapsEqual(pf, pb) && !interpMapsEqual(pf, po) && !interpMapsEqual(po, pb)
 }
 
 func toRV(h mut rcHeap, ty int, v V) rv {
@@ -1359,7 +1467,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 				out = out.Append(dupVal(h, elemTy, h.cells[b.cell].elems[i], "ext:concat"))
 			}
 		}
-		return allocSlice(h, elemTy, out, false)
+		// append(a, b...): a's capacity when it holds b, else grown
+		// (cap.ergo capAppended), as ergo_slice_append.
+		return rv{..allocSlice(h, elemTy, out, false), n: capAppended(a.n, a.slen, b.slen, h.p.Types.Types[elemTy].Size)}
 	}
 	if name == "ergo_unreachable" {
 		return Defect{Msg: "panic: unreachable at " + strOfRC(h, args[1], "ext:ergo_unreachable") + ": " + strOfRC(h, args[0], "ext:ergo_unreachable")}
@@ -2452,7 +2562,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 				}
 			}
 			let elemTy = typeAt(h, f.Locals[ins.D]).Elem
-			let res = rv{..sliceAppendRC(h, ls[ins.A], elemTy, ls[ins.B], ctx), n: grownCap(ls[ins.A].n, ls[ins.A].slen)}
+			let res = rv{..sliceAppendRC(h, ls[ins.A], elemTy, ls[ins.B], ctx), n: grownCap(ls[ins.A].n, ls[ins.A].slen, h.p.Types.Types[elemTy].Size)}
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
