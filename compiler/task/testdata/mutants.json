@@ -96,6 +96,7 @@
       "killers": [
         "compiler/task:law:MemberGenOrdersHubBeforeTransportsAndSkipsNested"
       ]
-    }
+    },
+    {"name":"task-copy-hides-git","origin":"wf10 GATE-ERGO-STEPS-ARE-ONE-TASK-OF-ERGO-WORK r2","file":"compiler/task/run.ergo","decl":"CopyChild","from":"\tif !hasGit {\n\t\treturn cmd\n\t}\n","to":"\tif true {\n\t\treturn cmd\n\t}\n","rule":"A command step runs in a copy of the tree that holds no .git; its child gets GIT_DIR (the tree's .git) and GIT_WORK_TREE (the copy) so git answers there as in the tree (the gate's residue step ran git and exited 128 in the copy).","killers":["compiler/task:law:RunInCopyCopiesAsCpAndGitAnswers"]}
   ]
 }
