@@ -1,0 +1,11 @@
+func zzEqM(a Map[string, int], b Map[string, int]) bool { a == b }
+
+test ZzK1 {
+	let eq = zzEqM(Map[string, int]{"a": 1}, Map[string, int]{"a": 2})
+	assert !eq
+}
+
+test ZzK2 {
+	let eq = zzEqM(Map[string, int]{"a": 1}, Map[string, int]{"a": 1, "b": 2})
+	assert !eq
+}
