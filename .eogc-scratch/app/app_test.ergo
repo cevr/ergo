@@ -1,0 +1,62 @@
+import gcap/lib
+
+test LocalOneArgExpr {
+	with context { Box[int]: intBox{v: 7} } {
+		assert Box[int].Get() == 7
+	}
+}
+
+test LocalViaNeeds {
+	with context { Box[int]: intBox{v: 8} } {
+		assert viaNeeds() == 8
+	}
+}
+
+test LocalNestedArg {
+	with context { Box[Cell[int]]: cellBox{v: 9} } {
+		assert Box[Cell[int]].Get().V == 9
+	}
+}
+
+test LocalTwoArgsTry {
+	let r = with context { Pair[int, string]: joiner{k: 1} } {
+		joinOnce(4) catch {
+		case Bad:
+			"bad"
+		}
+	}
+	assert r == "5"
+}
+
+test LocalTwoArgsStatement {
+	let r = with context { Pair[int, string]: joiner{k: 1} } {
+		joinTwice(2) catch {
+		case Bad:
+			"bad"
+		}
+	}
+	assert r == "3"
+}
+
+test QualifiedOneArg {
+	with context { lib.Box[int]: lib.IntBox{V: 5} } {
+		assert lib.Box[int].Get() == 5
+	}
+}
+
+test IndexOfSlice {
+	let xs = []rec{rec{n: 1}, rec{n: 2}}
+	let n = 1
+	assert xs[n].Name() == 102
+}
+
+test IndexOfArray {
+	let a = [2]rec{rec{n: 3}, rec{n: 5}}
+	let k = 1
+	assert a[k].Name() == 105
+}
+
+test IndexOfQualifiedValue {
+	let i = 2
+	assert lib.Table[i].Name() == 6
+}

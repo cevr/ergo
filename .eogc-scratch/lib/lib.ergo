@@ -1,0 +1,15 @@
+// Package lib holds generic operation types and their providers.
+
+type Box[T comparable] {
+	Get() T,
+}
+
+type IntBox { V int } implements Box[int]
+
+func Get(b IntBox) int { b.V }
+
+type Rec { N int }
+
+func Name(r Rec) int { r.N * 2 }
+
+let Table = []Rec{Rec{N: 1}, Rec{N: 2}, Rec{N: 3}}

@@ -1,0 +1,5 @@
+test IndexOfShadowingLocal {
+	let Pair = []rec{rec{n: 4}}
+	let i = 0
+	assert Pair[i].Name() == 104
+}

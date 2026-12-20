@@ -1,0 +1,46 @@
+// Package app calls operations on generic capabilities at their type arguments.
+
+type Box[T comparable] {
+	Get() T,
+}
+
+type Pair[A comparable, B comparable] {
+	Join(a A) B fails Bad,
+}
+
+type Bad {}
+
+func joinOnce(a int) string fails Bad needs Pair[int, string] {
+	let s = try Pair[int, string].Join(a)
+	s
+}
+
+type Cell[T comparable] { V T }
+
+type intBox { v int } implements Box[int]
+
+func Get(b intBox) int { b.v }
+
+type cellBox { v int } implements Box[Cell[int]]
+
+func Get(b cellBox) Cell[int] { Cell[int]{V: b.v} }
+
+type joiner { k int } implements Pair[int, string]
+
+func Join(j joiner, a int) string fails Bad {
+	if a < 0 {
+		return Bad
+	}
+	"\(a + j.k)"
+}
+
+type rec { n int }
+
+func Name(r rec) int { r.n + 100 }
+
+func viaNeeds() int needs Box[int] { Box[int].Get() }
+
+func joinTwice(a int) string fails Bad needs Pair[int, string] {
+	try Pair[int, string].Join(a)
+	try Pair[int, string].Join(a)
+}
