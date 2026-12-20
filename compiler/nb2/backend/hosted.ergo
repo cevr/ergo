@@ -99,52 +99,13 @@ func HostedPlanFor(prog load.Program, root string, links []driver.CLink) HostedP
 	HostedPlan{Hosted: hosted, Shared: shared, Static: staticPaths}
 }
 
-// hostedPadProgram is p with unused integer locals appended to functions
-// carrying an OCCall: emit's StackUseOf reads an OCCall's Xs as local
-// indices, while an OCCall's Xs also holds class codes, so a small function
-// with a C call needs its local table to cover those codes until the
-// emitter's stack bound handles OCCall itself. The extra locals are never
-// read by emitted code and do not change its values.
-func hostedPadProgram(p mir.Program) mir.Program {
-	let mut fs = []mir.Func{}
-	let mut changed = false
-	for f in p.Funcs {
-		let mut hasC = false
-		for ins in f.Code {
-			if ins.Op == mir.OCCall {
-				hasC = true
-			}
-		}
-		if hasC && f.Locals.Len() < 40 {
-			let mut ls = f.Locals
-			for _ in 0..40-f.Locals.Len() {
-				ls = ls.Append(mir.TInt)
-			}
-			fs = fs.Append(mir.Func{..f, Locals: ls})
-			changed = true
-		} else {
-			fs = fs.Append(f)
-		}
-	}
-	if !changed {
-		return p
-	}
-	mir.Program{..p, Funcs: fs}
-}
-
-// EmitReady is p ready for emit: hostedPadProgram, so any C call in p
-// reaches emit's C-call lowering without the stack bound's index fault.
-func EmitReady(p mir.Program) mir.Program {
-	hostedPadProgram(p)
-}
-
 // EmitHosted is the emit reader of plan: when plan.Hosted it makes p's
 // hosted Linux object through emit.HostedObjectFor, else None.
 func EmitHosted(t emit.Target, p mir.Program, plan HostedPlan) option.Option[[]byte] fails emit.NotEmitted {
 	if !plan.Hosted {
 		return option.None
 	}
-	let obj = try emit.HostedObjectFor(t, hostedPadProgram(p))
+	let obj = try emit.HostedObjectFor(t, p)
 	option.Some{Value: obj}
 }
 
