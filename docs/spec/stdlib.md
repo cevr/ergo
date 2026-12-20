@@ -2798,8 +2798,9 @@ Speed: a conversion is arithmetic on values with no allocation; `Parse` is one p
 | `type Doc`, `Align`, `Element`; `Rows`, `End`, `View`, `Work` | Preorder row reader over `Doc` (`End` gives $O(1)$ subtree skip; `View` returns closed union `Element`; `Work` counts linear parser work). |
 | `ToHTML`, `WriteHTML`, `HTML`, `Safe` | HTML writer (`Bun.markdown.html` output) and untrusted `Safe(d)` returning `html.Node` with raw HTML escaped and URLs checked by `html.ParseURL`. |
 | `type Theme`, `DefaultTheme`, `func ToANSI(d Doc, t Theme) string needs term.Colors` | Terminal writer wrapping at `Theme.Columns`, optional OSC 8 hyperlinks, light/dark palette, and ASCII chrome without escape bytes when `term.Colors` is off. |
+| `type Frontmatter { Meta string, MetaOffset int, Body string, BodyOffset int }`; `type FrontmatterUnclosed { Line int }`; `SplitFrontmatter(text string) Frontmatter fails FrontmatterUnclosed`; `JoinFrontmatter(f Frontmatter) string` | Splits a leading `---` YAML frontmatter from the Markdown body with byte offsets for both, failing `FrontmatterUnclosed` at line 1 when the opening fence has no closing `---` or `...` line; joins it back canonically. It does not parse the YAML. |
 
-Laws (beside their declarations in `emit.ergo`, `html.ergo` and `ansi.ergo`): `ParseIsTotal`, `WorkIsLinear`, `PlainParagraphs`, `EscapedIsLiteral`, `OutputIsBalanced`, `SafeRefusesScripts`, `ColoursOffHasNoEscape`, `WrapFitsColumns`, `NulIsReplaced`, `TagFilterEscapesDisallowed`. Corpus fixtures: CommonMark 0.31.2 `spec.json` (652 cases) and GFM `gfm.json` (24 cases) in `std/markdown/testdata/`.
+Laws (beside their declarations in `emit.ergo`, `html.ergo`, `ansi.ergo` and `frontmatter.ergo`): `ParseIsTotal`, `WorkIsLinear`, `PlainParagraphs`, `EscapedIsLiteral`, `OutputIsBalanced`, `SafeRefusesScripts`, `ColoursOffHasNoEscape`, `WrapFitsColumns`, `NulIsReplaced`, `TagFilterEscapesDisallowed`, `FrontmatterJoinsBack`, `NoOpeningFenceMeansNoFrontmatter`, `FrontmatterUnclosedRefused`. Corpus fixtures: CommonMark 0.31.2 `spec.json` (652 cases) and GFM `gfm.json` (24 cases) in `std/markdown/testdata/`.
 
 ## Host packages
 

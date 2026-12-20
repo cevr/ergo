@@ -34,6 +34,57 @@
       "killers": [
         "std/markdown:law:TagFilterEscapesDisallowed"
       ]
+    },
+    {
+      "name": "markdown-frontmatter-join-meta-dropped",
+      "origin": "STD-MARKDOWN",
+      "file": "std/markdown/frontmatter.ergo",
+      "decl": "JoinFrontmatter",
+      "from": "\t\"---\\n\" + f.Meta + \"---\\n\" + f.Body",
+      "to": "\t\"---\\n---\\n\" + f.Body",
+      "rule": "JoinFrontmatter joins Meta between the fences and Body after them.",
+      "anchor": {
+        "tests": [
+          "std/markdown:law:FrontmatterJoinsBack"
+        ]
+      },
+      "killers": [
+        "std/markdown:law:FrontmatterJoinsBack"
+      ]
+    },
+    {
+      "name": "markdown-frontmatter-no-fence-body-dropped",
+      "origin": "STD-MARKDOWN",
+      "file": "std/markdown/frontmatter.ergo",
+      "decl": "SplitFrontmatter",
+      "from": "\t\treturn Frontmatter{Meta: \"\", MetaOffset: 0, Body: text, BodyOffset: 0}",
+      "to": "\t\treturn Frontmatter{Meta: \"\", MetaOffset: 0, Body: \"\", BodyOffset: 0}",
+      "rule": "A text whose first line is not an opening fence has itself as Body at offset 0.",
+      "anchor": {
+        "tests": [
+          "std/markdown:law:NoOpeningFenceMeansNoFrontmatter"
+        ]
+      },
+      "killers": [
+        "std/markdown:law:NoOpeningFenceMeansNoFrontmatter"
+      ]
+    },
+    {
+      "name": "markdown-frontmatter-unclosed-line-two",
+      "origin": "STD-MARKDOWN",
+      "file": "std/markdown/frontmatter.ergo",
+      "decl": "SplitFrontmatter",
+      "from": "\t\tpos = next\n\t}\n\tfail FrontmatterUnclosed{Line: 1}\n}",
+      "to": "\t\tpos = next\n\t}\n\tfail FrontmatterUnclosed{Line: 2}\n}",
+      "rule": "An opening fence with no closing line fails FrontmatterUnclosed at line 1.",
+      "anchor": {
+        "tests": [
+          "std/markdown:law:FrontmatterUnclosedRefused"
+        ]
+      },
+      "killers": [
+        "std/markdown:law:FrontmatterUnclosedRefused"
+      ]
     }
   ]
 }
