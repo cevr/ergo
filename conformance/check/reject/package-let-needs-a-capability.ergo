@@ -1,7 +1,8 @@
 // A package let's initializer has an empty capability row and no with
 // provides one: a capability it charges is S102 (internal/stage0/check
-// checkPkgVar). Ledger row rows-package-let-capability-admitted names this
-// fixture as its killer.
+// checkPkgVar). The ledger row rows-package-let-capability-admitted is
+// killed in process by compiler/check/rows PackageLetRowsAreEmpty: a
+// fixture judges only a std row.
 
 type Clock {
 	Now() int,

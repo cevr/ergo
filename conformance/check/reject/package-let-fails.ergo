@@ -1,6 +1,7 @@
 // A package let's initializer has an empty error row: a failure nothing
-// handles there is S105 (internal/stage0/check checkPkgVar). Ledger row
-// rows-package-let-failure-admitted names this fixture as its killer.
+// handles there is S105 (internal/stage0/check checkPkgVar). The
+// ledger row rows-package-let-failure-admitted is killed in process by
+// compiler/check/rows PackageLetRowsAreEmpty: a fixture judges only a std row.
 
 type E {}
 
