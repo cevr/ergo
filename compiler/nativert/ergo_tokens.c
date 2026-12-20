@@ -119,15 +119,16 @@ ErgoStr ergo_testdir_name(void *h) {
    program dropped still fires, as Go's timer does. It fires eagerly, at
    the first point that sees its time pass (ergo_task_alarm_settle): a
    timeline's Advance at each instant, after the sleepers of that instant
-   ran to their next wait, a VirtualClock's move, and a task's end (the host's timers: its now read
-   there); Cancel reads it too. On a time.Manual that is exactly Go's:
-   when Advance returns, every alarm due by then has fired, in arming
-   order within an instant. A fire on a task that has ended stops nothing
-   (Go's result); on one that has not, it stops the task's fiber
-   (ergo_fiber_stop), whose ExitOf then gives Stopped. A task has ended
-   when its cell's fiber word is NULL (it ran inline, or a join took it)
-   or names a fiber that ended; the task whose end runs the settle has
-   ended too (its block returned before the stop reached it: Done). */
+   ran to their next wait, a VirtualClock's move, and a task's end (the
+   host's timers: its now read there); Cancel reads it too. On a
+   time.Manual that is exactly Go's: when Advance returns, every alarm due
+   by then has fired, in arming order within an instant. A fire on a task
+   that has ended stops nothing (Go's result); on one that has not, it
+   stops the task's fiber (ergo_fiber_stop), whose ExitOf then gives
+   Stopped. A task has ended when its cell's fiber word is NULL (it ran
+   inline, or a join took it) or names a fiber that ended; the task whose
+   end runs the settle has ended too (its block returned before the stop
+   reached it: Done). */
 
 #include "ergo_os.h"
 #include "fiber.h"
