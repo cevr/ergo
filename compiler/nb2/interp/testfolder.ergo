@@ -86,7 +86,7 @@ func testfolderHolds(folder string, path string, last bool, cwd string) bool nee
 // testfolderHolds of each opening).
 func testfolderPathArgs(op string) []testfolderArg {
 	match op {
-	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_fs_stat" | "ergo_fs_write_file" | "ergo_fs_chmod" | "ergo_fs_open_bounded" | "ergo_fs_dir_page" | "ergo_fs_lock" | "ergo_fs_ownership" | "ergo_fs_resolve" | "ergo_fs_confine" | "ergo_fs_confine_last":
+	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_fs_stat" | "ergo_fs_write_file" | "ergo_fs_chmod" | "ergo_fs_open_bounded" | "ergo_fs_dir_page" | "ergo_fs_lock" | "ergo_fs_ownership" | "ergo_fs_resolve" | "ergo_fs_confine" | "ergo_fs_confine_last" | "ergo_net_open_file":
 		[]testfolderArg{testfolderArg{at: 0, last: false}}
 	case "ergo_fs_lstat" | "ergo_fs_lstat_entry" | "ergo_fs_readlink" | "ergo_fs_remove" | "ergo_fs_mkdir":
 		[]testfolderArg{testfolderArg{at: 0, last: true}}
