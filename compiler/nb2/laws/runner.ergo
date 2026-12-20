@@ -304,6 +304,11 @@ func runnerKindSize(k int) int {
 	if k == 0 { 2 } else if k == 1 { 256 } else { -1 }
 }
 
+// runnerKindOf is the kind two bits pick.
+func runnerKindOf(hi bool, lo bool) int {
+	(if hi { 2 } else { 0 }) + (if lo { 1 } else { 0 })
+}
+
 // runnerModelNote is the note a held run over parameters of kinds prints,
 // by the model: every value listed (each type finite, the product at most
 // 4096 cases) is proved over all of them; otherwise 100 generated cases.
@@ -340,7 +345,9 @@ func runnerKindsLaw(name string, kinds []int) string {
 // ledger's "proved by native" and "tested by native" are read from.
 // Mutants: nb2-laws-exhaustive-run-reported-as-tested,
 // nb2-laws-drawn-run-reported-as-proved.
-law NativeVerdictLevelsEqualTheLedgers(a int where 0 <= a && a < 4, b int where 0 <= b && b < 4) {
+law NativeVerdictLevelsEqualTheLedgers(a1 bool, a2 bool, b1 bool, b2 bool) {
+	let a = runnerKindOf(a1, a2)
+	let b = runnerKindOf(b1, b2)
 	let lists = [][]int{[]int{a}, []int{a, b}, []int{b, a, b}}
 	let mut src = "type Cell {\n\tGet() int,\n\n"
 	for i, kinds in lists {
