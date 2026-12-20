@@ -1,0 +1,26 @@
+type E { N int }
+
+type Ctx { n int }
+
+func f(v int) int fails E {
+	if v > 3 {
+		return E{v}
+	}
+	v
+}
+
+func h(c mut Ctx, v int) int fails E {
+	c.n = c.n + 1
+	try f(v)
+}
+
+func g(c mut Ctx, v int) fails E { let _ = try h(c, v) }
+
+func Main(argc int) int {
+	let mut c = Ctx{n: 0}
+	g(&c, argc + 5) catch {
+	case E as e:
+		return e.N + c.n
+	}
+	c.n
+}

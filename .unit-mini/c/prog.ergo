@@ -1,0 +1,29 @@
+type E { N int }
+
+type Ctx { n int }
+
+type Em { k int }
+
+func f(v int) int fails E {
+	if v > 3 {
+		return E{v}
+	}
+	v
+}
+
+func retWith[T](c mut Ctx, e mut T, v int, tag int) fails E {
+	c.n = c.n + tag
+	let _ = try f(v)
+}
+
+func callRet[T](c mut Ctx, e mut T, v int) fails E { try retWith(c, e, v, 0) }
+
+func Main(argc int) int {
+	let mut c = Ctx{n: 0}
+	let mut e = Em{k: 1}
+	callRet(&c, &e, argc + 5) catch {
+	case E as x:
+		return x.N + c.n + e.k
+	}
+	c.n
+}

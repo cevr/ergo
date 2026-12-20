@@ -1863,6 +1863,21 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		storeBacks(fb, mark)
 	case syntax.SelectorExpr as se:
 		let upd = if op == 0 { try selfUpdate(pb, fb, lhs, a.Rhs) } else { -1 }
+		if upd >= 0 && (try addressable(pb, fb, lhs, true)) {
+			// A self-update of a field rooted in a ref goes through the
+			// field's own ref: the receiver is read out of it, and the
+			// field alone is emptied right before the update (takeOut).
+			// Reading the root whole would store back, after the update,
+			// a copy of the root taken before the operands: a write an
+			// operand makes to another field of the root would be lost.
+			let mark = fb.backs.Len()
+			let r = try placeRef(pb, fb, lhs)
+			fb.take = take{node: upd, base: r, field: refTake, cur: -1}
+			let v = try exprTo(pb, fb, a.Rhs, pb.tab.Types[fb.locals[r]].Elem)
+			takeOut(fb, mark, v)
+			emit(fb, ins(mir.ORefStore, -1, r, v, -1))
+			return
+		}
 		if upd < 0 && (try addressable(pb, fb, lhs, true)) {
 			// A field of a place rooted in a ref is written through its
 			// own ref after the value is evaluated, as Go's p.l.v = e is:
@@ -2031,9 +2046,9 @@ law MutArgumentIsItsPlace(x int, y int, z int, w int) {
 
 // mutPlaceSrc is MutArgumentIsItsPlace's program.
 func mutPlaceSrc(a int, b int, k int, i int) string {
-	let decls = "type Box { v int }\n\ntype Pair { l Box, r Box }\n\ntype Tally {\n\tmut Add(n int),\n\tTotal() int,\n\tsealed(),\n}\n\ntype Acc { sum int } implements Tally\n\nfunc Add(a mut Acc, n int) { a.sum = a.sum*2 + n }\n\nfunc Total(a Acc) int { a.sum }\n\nfunc sealed(a Acc) { let _ = a }\n\nfunc each(body func()) { body() }\n\nfunc two(x mut Box, y mut Box) {\n\tx.v = x.v + 1\n\ty.v = y.v * 2\n\tx.v = x.v + y.v\n}\n\nfunc bump(x mut Box, k int) { x.v = x.v*3 + k }\n\nfunc relend(q mut Pair, k int) {\n\tbump(&q.r, k)\n\tq.l.v = q.l.v + q.r.v\n\tbump(&q.l, 1)\n}\n\n"
+	let decls = "type Box { v int }\n\ntype Pair { l Box, r Box }\n\ntype Tally {\n\tmut Add(n int),\n\tTotal() int,\n\tsealed(),\n}\n\ntype Acc { sum int } implements Tally\n\nfunc Add(a mut Acc, n int) { a.sum = a.sum*2 + n }\n\nfunc Total(a Acc) int { a.sum }\n\nfunc sealed(a Acc) { let _ = a }\n\nfunc each(body func()) { body() }\n\nfunc two(x mut Box, y mut Box) {\n\tx.v = x.v + 1\n\ty.v = y.v * 2\n\tx.v = x.v + y.v\n}\n\nfunc bump(x mut Box, k int) { x.v = x.v*3 + k }\n\nfunc relend(q mut Pair, k int) {\n\tbump(&q.r, k)\n\tq.l.v = q.l.v + q.r.v\n\tbump(&q.l, 1)\n}\n\ntype Grid { xs []int, n int }\n\nfunc tick(g mut Grid) int {\n\tg.n = g.n + 1\n\tg.n\n}\n\nfunc grow(g mut Grid) { g.xs = g.xs.Append(tick(g)) }\n\n"
 	let pair = "Pair{l: Box{v: \(a)}, r: Box{v: \(b)}}"
-	let main = "func Main(argc int) string {\n\tlet _ = argc\n\tlet mut p0 = \(pair)\n\ttwo(&p0.l, &p0.r)\n\tlet mut p2 = \(pair)\n\teach(func() { p2.l.v = p2.l.v + 10 })\n\ttwo(&p2.l, &p2.r)\n\tlet mut p3 = \(pair)\n\trelend(&p3, \(k))\n\tlet mut xs = []Box{Box{v: \(a)}, Box{v: \(b)}, Box{v: \(k)}}\n\tbump(&xs[\(i)], \(k))\n\tlet t Tally = Acc{sum: \(a)}\n\tt.Add(\(k))\n\t\"\\(p0.l.v) \\(p0.r.v)|\\(p2.l.v) \\(p2.r.v)|\\(p3.l.v) \\(p3.r.v)|\\(xs[0].v) \\(xs[1].v) \\(xs[2].v)|\\(t.Total())\"\n}\n"
+	let main = "func Main(argc int) string {\n\tlet _ = argc\n\tlet mut p0 = \(pair)\n\ttwo(&p0.l, &p0.r)\n\tlet mut p2 = \(pair)\n\teach(func() { p2.l.v = p2.l.v + 10 })\n\ttwo(&p2.l, &p2.r)\n\tlet mut p3 = \(pair)\n\trelend(&p3, \(k))\n\tlet mut xs = []Box{Box{v: \(a)}, Box{v: \(b)}, Box{v: \(k)}}\n\tbump(&xs[\(i)], \(k))\n\tlet t Tally = Acc{sum: \(a)}\n\tt.Add(\(k))\n\tlet mut g = Grid{xs: []int{}, n: \(k)}\n\tgrow(&g)\n\tgrow(&g)\n\t\"\\(p0.l.v) \\(p0.r.v)|\\(p2.l.v) \\(p2.r.v)|\\(p3.l.v) \\(p3.r.v)|\\(xs[0].v) \\(xs[1].v) \\(xs[2].v)|\\(t.Total())|\\(g.n) \\(g.xs[0]) \\(g.xs[1])\"\n}\n"
 	decls + main
 }
 
@@ -2042,7 +2057,7 @@ func mutPlaceWant(a int, b int, k int, i int) string {
 	let r3 = b*3 + k
 	let mut xs = []int{a, b, k}
 	xs[i] = xs[i]*3 + k
-	"\(a + 1 + 2*b) \(2 * b)|\(a + 11 + 2*b) \(2 * b)|\(3*(a+r3) + 1) \(r3)|\(xs[0]) \(xs[1]) \(xs[2])|\(2*a + k)"
+	"\(a + 1 + 2*b) \(2 * b)|\(a + 11 + 2*b) \(2 * b)|\(3*(a+r3) + 1) \(r3)|\(xs[0]) \(xs[1]) \(xs[2])|\(2*a + k)|\(k + 2) \(k + 1) \(k + 2)"
 }
 
 // addressable is whether the place n has an address placeRef takes:
@@ -2460,6 +2475,10 @@ type take { node int, base int, field int, cur int }
 
 let noTake = take{node: -1, base: -1, field: -1, cur: -1}
 
+// refTake is a take's field when base is the ref of the place the
+// self-update writes (a field rooted in a ref), not a record local.
+let refTake = -2
+
 // selfUpdate is the receiver of rhs, as a node index, when the assignment
 // lhs = rhs is a self-update p = p.M(args), p a chain of fields from a
 // local or a parameter of this frame, else -1. Its receiver may be taken
@@ -2549,6 +2568,12 @@ func samePlace(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], y dense.ID[syntax.
 // readTaken reads a self-update's receiver out of the place the
 // assignment writes (fb.take), the base local placeRead left.
 func readTaken(pb mut Pb, fb mut Fb) int {
+	if fb.take.field == refTake {
+		let r = newLocal(fb, pb.tab.Types[fb.locals[fb.take.base]].Elem)
+		emit(fb, ins(mir.ORefLoad, r, fb.take.base, -1, -1))
+		fb.take = take{..fb.take, node: -1, cur: r}
+		return r
+	}
 	if fb.take.field < 0 {
 		// A whole place (assignPlace): its local is the receiver.
 		let w = fb.take.base
@@ -2581,6 +2606,11 @@ func takeOut(fb mut Fb, mark int, v int) {
 	}
 	fb.code = fb.code[0 : fb.code.Len()-1]
 	releaseFields(fb, mark, []int{})
+	if t.field == refTake {
+		let z = newLocal(fb, fb.locals[t.cur])
+		emit(fb, ins(mir.OZero, z, -1, -1, -1))
+		emit(fb, ins(mir.ORefStore, -1, t.base, z, -1))
+	}
 	if t.field >= 0 {
 		let z = newLocal(fb, fb.locals[t.cur])
 		emit(fb, ins(mir.OZero, z, -1, -1, -1))
