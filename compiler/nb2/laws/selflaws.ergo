@@ -622,11 +622,9 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 		let mut pnames = []string{}
 		let mut prefs = []ParamRef{}
 		let mut hasOp = false
-		let mut unbuilt = false
 		for pi in 0..n {
 			if isOpParam(d, ops[pi]) {
 				hasOp = true
-				unbuilt = unbuilt || selflawsNoBuilder(byPath, d, pkgPath, ops[pi])
 				continue
 			}
 			if hasOp {
@@ -648,14 +646,12 @@ func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, R
 		}
 		if hasOp {
 			if recordHasUnexportedField(d, typeName) {
-				// An operation parameter with no builder has no generator
-				// (ungeneratableFrom), so New<P> is no constructor and P,
-				// whose fields are private, is built only by it
-				// (builtOnlyBy, noGenerator): in a package of a module the
-				// run for P leaves the package's runs (reportUnfedProviders,
-				// check/laws.go:1012). One with a builder is the Go route's
-				// constructor; this runner draws no operation value yet.
-				return option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: -1, pnames: []string{}, refs: []ParamRef{}, unrun: "law: provider \(typeName) constructor \(ctorName) takes an operation parameter", leaves: unbuilt}}
+				// Where an operation parameter has no builder the run for P
+				// leaves the package's runs, as discovery leaves it out
+				// (testexec.UnbuiltConstructor). One with a builder is the
+				// Go route's constructor; this runner draws no operation
+				// value yet.
+				return option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: -1, pnames: []string{}, refs: []ParamRef{}, unrun: "law: provider \(typeName) constructor \(ctorName) takes an operation parameter", leaves: testexec.UnbuiltConstructor(d.K.Parsed, typeName)}}
 			}
 			return option.None
 		}
@@ -673,110 +669,6 @@ func selflawsCtorLeaves(ctor option.Option[providerCtor]) bool {
 	case option.None:
 		false
 	}
-}
-
-// selflawsNoBuilder reports whether the operation type t, of d's package
-// pkgPath, surely has no builder on the Go route
-// (internal/stage0/check/builders.go, rules 1 and 2): no New<T> of the
-// package with no rows returns T, none New<X> with no rows returns an X
-// that provides T (by its implements clause or a function claim) and
-// takes no T (wrapsOwn), and there is no test package that could declare
-// one. A builder whose own parameters have no generator is not looked
-// into: such a run stays listed and refused.
-func selflawsNoBuilder(byPath Map[string, int], d load.Typed, pkgPath string, t dense.ID[store.TKey]) bool {
-	let s = d.S
-	let mut u = t
-	for true {
-		let k = store.KindOfType(s, u)
-		if k == store.KOwn || k == store.KEntry || k == store.KPointer {
-			let sub = store.OperandsOf(s, u)
-			if sub.Len() == 0 {
-				return false
-			}
-			u = sub[0]
-		} else {
-			break
-		}
-	}
-	if store.KindOfType(s, u) != store.KNamed || byPath.Get(pkgPath+"test") != option.None {
-		return false
-	}
-	let iname = store.TypeNameText(s, store.ArgOf(s, u))
-	for f in d.K.Fns {
-		if !expr.IsOwn(f) || f.SelfArity > 0 {
-			continue
-		}
-		let p = d.K.Parsed[f.File]
-		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl || store.KindOfType(s, f.Sig) != store.KSig {
-			continue
-		}
-		let name = syntax.NameText(p, f.Name)
-		if !strings.HasPrefix(name, "New") {
-			continue
-		}
-		let ops = store.OperandsOf(s, f.Sig)
-		if ops.Len() < 3 {
-			continue
-		}
-		let n = ops.Len() - 3
-		let x = strings.TrimPrefix(name, "New")
-		if !emptyRow(s, ops[n+1]) || !emptyRow(s, ops[n+2]) || !resultMatchesNamed(s, ops[n], x) {
-			continue
-		}
-		if x == iname {
-			return false
-		}
-		let mut wraps = false
-		for pi in 0..n {
-			wraps = wraps || resultMatchesNamed(s, ops[pi], iname)
-		}
-		if !wraps && selflawsProvides(d, pkgPath, x, iname) {
-			return false
-		}
-	}
-	true
-}
-
-// selflawsProvides reports whether the type x of d's package pkgPath
-// claims the operation type iname of the same package: an implements
-// clause whose slots reach it, or a function claim with receiver x.
-func selflawsProvides(d load.Typed, pkgPath string, x string, iname string) bool {
-	for file, p in d.K.Parsed {
-		if p.Failed {
-			continue
-		}
-		for dn in syntax.TopDecls(p) {
-			if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl {
-				continue
-			}
-			let td = syntax.TypeDeclOf(p.Tree, dn)
-			if syntax.NameText(p, td.Name) != x {
-				continue
-			}
-			for j in 0..syntax.Len(td.Implements) {
-				match claimTypeForNode(d, file, syntax.Item(p.Tree, td.Implements, j)) {
-				case option.Some as ct:
-					for sl in expandClaimSlots(d, pkgPath, ct.Value) {
-						if sl.lawPkgPath == pkgPath && sl.ownerName == iname {
-							return true
-						}
-					}
-				case option.None:
-				}
-			}
-		}
-	}
-	for ci in 0..store.FunctionClaimCount(d.S) {
-		let g = store.FunctionClaimAt(d.S, ci)
-		match types.Nominal(d.S, g.Role) {
-		case option.Some as o:
-			if o.Value.Import == uint32(0) && store.DeclText(d.S, int(o.Value.Decl)) == iname && resultMatchesNamed(d.S, g.Receiver, x) {
-				return true
-			}
-		case option.None:
-		}
-	}
-	false
 }
 
 // selflawsCtorSource is the fixture package ctorp: an operation type Ops
@@ -924,6 +816,13 @@ func selflawsCtorWant(kind int, ctxs int) []string {
 // every other run holds. No run reaches the host outside a case's folder,
 // and no file is left on it.
 //
+// Kind 0 with no context states the self-hosted route's listing today, not
+// the Go route's: on a package of std (a module) whose NewP takes an
+// fs.Host, the Go route prints "law Ops.Holds runs where Ops has a
+// provider: none is in this package or its imports" and lists no run for
+// P (reportUnfedProviders). The follow-up is
+// NB2-LAWS-DROP-THE-RUN-OF-A-PROVIDER-WHOSE-CONSTRUCTOR-TAKES-A-SEALED-RECORD-AS-THE-GO-ROUTE.
+//
 // Kills mutant 'laws-ctor-taken-whatever-its-parameters' (NewP is called
 // on a drawn sealr.Root: the run for P stays and writes outside a folder)
 // and 'laws-ctor-needing-a-capability-keeps-its-refused-run' (the run for
@@ -971,14 +870,13 @@ law AConstructorIsTakenOnlyWhereACaseDrawsItsParameters() {
 // context that builds P, the runs of P's member law are the Go route's
 // (selflawsOpCtorWant): where Q has no builder, NewP is no constructor and
 // P, built only by it, has no run of its own in a package of a module
-// (reportUnfedProviders); where it has one, the run for P is listed and,
+// (reportUnfedProviders; testexec.UnbuiltConstructor); where it has one, the run for P is listed and,
 // since this runner draws no operation value, refused with no case. The
 // run under the context holds.
 //
 // Kills mutant 'laws-ctor-taking-an-unbuilt-operation-keeps-its-run' (the
-// run for P stays listed, refused, where the Go route lists none) and
-// 'laws-op-builder-a-wrapper-counts' (NewW, which takes a Q, is counted as
-// Q's builder and the run for P stays).
+// runner keeps a candidate for P that discovery, by
+// testexec.UnbuiltConstructor, does not list).
 law AConstructorTakingAnOperationIsTheGoRoutes() {
 	for kind in 4..7 {
 		for ctxs in 0..2 {
@@ -992,10 +890,14 @@ law AConstructorTakingAnOperationIsTheGoRoutes() {
 			for r in run.sum.Results {
 				got = got.Append(r.Label)
 				let forP = r.Label == "law Ops.Holds for P"
+				let unprovided = r.Label == "law Ops.Holds"
 				if forP && (r.InterpStatus != VRefused || r.CasesRun != 0 || !strings.Contains(r.InterpWhy, "takes an operation parameter")) {
 					return false
 				}
-				if !forP && r.InterpStatus != VHolds {
+				if unprovided && r.InterpWhy != "law Ops.Holds runs where Ops has a provider: none is in this package or its imports" {
+					return false
+				}
+				if !forP && !unprovided && r.InterpStatus != VHolds {
 					return false
 				}
 			}
@@ -1008,12 +910,16 @@ law AConstructorTakingAnOperationIsTheGoRoutes() {
 }
 
 // selflawsOpCtorWant is the Go route's runs of Ops.Holds for ctorp of
-// kind 4 to 6: the run for P only where Q has a builder (kind 5), and the
-// run under onPure where ctxs builds one.
+// kind 4 to 6: the run for P only where Q has a builder (kind 5), the
+// run under onPure where ctxs builds one, and where neither is listed the
+// Go route's line "law Ops.Holds runs where Ops has a provider: none is in
+// this package or its imports".
 func selflawsOpCtorWant(kind int, ctxs int) []string {
 	let mut want = []string{}
 	if kind == 5 {
 		want = want.Append("law Ops.Holds for P")
+	} else if ctxs&1 == 0 {
+		want = want.Append("law Ops.Holds")
 	}
 	if ctxs&1 != 0 {
 		want = want.Append("law Ops.Holds under onPure")
