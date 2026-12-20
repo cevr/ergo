@@ -136,7 +136,7 @@ func linkedEmbedsField(row string, key string) string {
 	if at < 0 {
 		return ""
 	}
-	let rest = row.Slice(at + open.Len(), row.Len())
+	let rest = row.Slice(at+open.Len(), row.Len())
 	let end = strings.Index(rest, "\"")
 	if end < 0 {
 		return ""
@@ -181,7 +181,7 @@ func linkedEmbedsImports(src string) []string {
 		if words.Len() < 2 || words[1] == "go" {
 			continue
 		}
-		out = out.Append(words[words.Len() - 1])
+		out = out.Append(words[words.Len()-1])
 	}
 	out
 }
@@ -200,12 +200,12 @@ func linkedEmbedsPatterns(line string) []string {
 			if at < 0 {
 				break
 			}
-			rest = rest.Slice(at + call.Len(), rest.Len())
+			rest = rest.Slice(at+call.Len(), rest.Len())
 			let open = strings.Index(rest, "](\"")
 			if open < 0 {
 				break
 			}
-			let tail = rest.Slice(open + 3, rest.Len())
+			let tail = rest.Slice(open+3, rest.Len())
 			let end = strings.Index(tail, "\"")
 			if end < 0 {
 				break
