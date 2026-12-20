@@ -200,6 +200,17 @@ func makeLawParamArrays(prog Program, fm FnMeta) ([]string, []uint32, []bool) {
 	(names, types, hasWhere)
 }
 
+// law_runnerDrawStop is the status and reason of a draw that gave no
+// value. A draw is charged to the obligation's step budget, as stage 0
+// charges it, so a draw that spent the budget is incomplete on the step
+// budget; "a generator is unavailable" is kept for a type with none.
+func law_runnerDrawStop(r GenStream) (uint8, string) {
+	if r.Exhausted {
+		return (StatusIncomplete, "step budget exceeded")
+	}
+	(StatusSkipped, "a generator is unavailable")
+}
+
 func drawLawCaseArgs(prog mut Program, plan LawPlan, refTab RefinementTable, r mut GenStream, paramTypes []uint32) ([]Val, bool) {
 	let n = paramTypes.Len()
 	let mut args = slices.WithCapacity[Val](n)
@@ -480,8 +491,9 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 				let (svals, okS) = drawLawCaseArgs(prog, plan, refTab, &r, paramTypes)
 				StreamEndReplay(&r)
 				if !okS {
-					out.Status = StatusSkipped
-					out.Reason = storedCaseNote(qualName, si, sc)
+					let (stopSt, stopWhy) = law_runnerDrawStop(r)
+					out.Status = stopSt
+					out.Reason = if r.Exhausted { stopWhy } else { storedCaseNote(qualName, si, sc) }
 					out.Evidence = ""
 					out.Steps = totalSteps
 					return out
@@ -531,8 +543,9 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			StreamRecord(&r)
 			let (drawnVals, okDraw) = drawLawCaseArgs(prog, plan, refTab, &r, paramTypes)
 			if !okDraw {
-				out.Status = StatusSkipped
-				out.Reason = "a generator is unavailable"
+				let (stopSt, stopWhy) = law_runnerDrawStop(r)
+				out.Status = stopSt
+				out.Reason = stopWhy
 				out.Evidence = ""
 				out.Steps = totalSteps
 				return out
@@ -866,6 +879,19 @@ law LicenceRunHasItsOwnBudget() {
 	assert whole.Verdict == "validated" && whole.Steps > uint64(2)
 	let half = RunLicenceEq(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, Budget{..licenceBudget(), Steps: whole.Steps / uint64(2)}, uint64(1), []string{})
 	half.Verdict == "tested"
+}
+
+// DrawThatSpendsTheBudgetIsIncomplete: a law whose step budget ends inside
+// a draw is incomplete on the step budget, as stage 0 reports it, never "a
+// generator is unavailable", which names only a type with no generator.
+// Mutant: eval-draw-stop-says-no-generator.
+law DrawThatSpendsTheBudgetIsIncomplete(steps uint8) {
+	let src = "law Pair(x int, y []int) {\n\tx == x && y.Len() >= 0\n}\n"
+	let (prog0, fnIdx) = law_runnerLawProgram(src, "Pair")
+	let mut prog = prog0
+	let cfg = LawRunConfig{..DefaultLawRunConfig(DefaultBudget(), uint64(1)), Budget: Budget{..DefaultBudget(), Steps: uint64(1) + uint64(steps%uint8(3))}}
+	let v = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
+	v.Status == StatusIncomplete && v.Reason == "step budget exceeded"
 }
 
 // reachLawSource is a law over x int whose claim x == x always holds; mode 0

@@ -173,6 +173,10 @@ func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string,
 		wanted[w] = true
 	}
 	let budget = TestBudget()
+	// Every obligation has its own budget, TestBudget whole (stage 0's
+	// OwnBudgets): a law's verdict must not depend on how many laws stand
+	// before it in its package, and bin/ergo-self has no compiled tier
+	// behind it to decide what a shared package pool would leave undecided.
 	let mut cfg = eval.DefaultLawRunConfig(budget, seed)
 	cfg.Source = source
 	cfg.CaseLimit = budget.CaseLimit
@@ -181,7 +185,6 @@ func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string,
 	let mut results = []eval.LawVerdict{}
 	let mut hasLicence = false
 	let mut seen = Map[string, bool]{}
-	let mut used = uint64(0)
 	let mut ran = 0
 	let mut undecided = []string{}
 	let mut firstName = ""
@@ -193,9 +196,7 @@ func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string,
 			skipResAt = skipResAt.Append(results.Len())
 			nextSkip = nextSkip + 1
 		}
-		cfg.Budget = eval.Budget{Steps: if budget.Steps > used { budget.Steps - used } else { uint64(1) }, Depth: budget.Depth, Bytes: budget.Bytes, CaseLimit: budget.CaseLimit}
 		let lv = eval.RunPropertyTarget(prog, (*prog).Witnesses, (*prog).RefSpecs, fnIdx, cfg)
-		used = used + lv.Steps
 		if lv.Steps > uint64(0) {
 			ran = ran + 1
 		}
@@ -427,6 +428,34 @@ law ReportedVerdictsRan(got uint8, expect uint8, withLaw bool) {
 	let failed = strings.Contains(a.Stdout, "FAIL Compares: ")
 		a.Reported == want.Len() && a.Ran == a.Reported && failed == (got != expect) && (a.Exit == 1) == (got != expect) &&
 		(got == expect || strings.Contains(a.Stdout, "left "+strconv.Itoa(int(got))+", right "+strconv.Itoa(int(expect))))
+}
+
+// AVerdictDoesNotDependOnTheLawsBeforeIt: law B's verdict is the same when
+// it runs alone and when it runs after law A, which spends most of a
+// budget (about 600,000 steps; B about 400,000 or 480,000), since every
+// obligation has its own budget. Mutant: testexec-obligations-share-a-pool.
+law AVerdictDoesNotDependOnTheLawsBeforeIt(longer bool) {
+	let spend = "func spend(k int) int {\n\tlet mut s = 0\n\tfor i in 0..k {\n\t\ts = s + i\n\t}\n\ts\n}\n\n"
+	let lawA = "law A() {\n\tspend(75000) >= 0\n}\n\n"
+	let lawB = "law B() {\n\tspend(" + (if longer { "60000" } else { "50000" }) + ") >= 0\n}\n"
+	let alone = evaluateVerdictOf(spend+lawB, []string{"law B"}, "law B")
+	let after = evaluateVerdictOf(spend+lawA+lawB, []string{"law A", "law B"}, "law B")
+	alone != "" && alone == after
+}
+
+// evaluateVerdictOf is the line of src's evaluated run that names name, or
+// why the run left it undecided.
+func evaluateVerdictOf(src string, want []string, name string) string {
+	let a = evaluateSource(src, want, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided as u:
+		return "undecided " + u.Name + ": " + u.Reason
+	}
+	for line in strings.Split(a.Stdout, "\n") {
+		if strings.Contains(line, name+" ") {
+			return line
+		}
+	}
+	""
 }
 
 // SelectedRunReportsOnlyTheSelection: --run reports the one obligation it
