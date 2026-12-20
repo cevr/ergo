@@ -60,6 +60,18 @@
       "killers": [
         "std/sha256:law:SumAgreesWithGo"
       ]
+    },
+    {
+      "name": "sha256-recorded-bitlen-scale",
+      "origin": "STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1",
+      "file": "std/sha256/native.ergo",
+      "decl": "sum256",
+      "from": "\tlet bitLen = uint64(n) * uint64(8)",
+      "to": "\tlet bitLen = uint64(n) * uint64(16)",
+      "rule": "SHA-256 appends the message length in bits (8 per byte) before the final block, as Go's Sum256 on every recorded length",
+      "killers": [
+        "std/sha256:law:AgreesWithRecordedGo"
+      ]
     }
   ]
 }
