@@ -1604,6 +1604,10 @@ func execCallVal(prog mut Program, vm mut VM, fnVal Val, args []Val, targRunIdx 
 		return
 	}
 	let cl = prog.Arena.Closures[int(fnVal.Aux)]
+	if cl.IsNative && cl.NativeName == licencefuncsNative {
+		licencefuncsCall(prog, vm, cl.BoundRecv, args, file, node)
+		return
+	}
 	if cl.IsNative && cl.NativeName == "__law_cb" {
 		let cbIdx = int(cl.BoundRecv)
 		let mut out = if cbIdx < prog.SyntheticCBA.Len() { prog.SyntheticCBA[cbIdx] } else { UnitVal() }
@@ -2100,6 +2104,10 @@ func invokeCallbackSync(prog mut Program, vm mut VM, fnVal Val, cbArgs []Val, fi
 	execCallVal(prog, vm, fnVal, cbArgs, uint32(0), file, node)
 	if vm.Ctl != CtlNone {
 		return (UnitVal(), false)
+	}
+	if vm.Frames.Len() == stopDepth && prog.Arena.Closures[int(fnVal.Aux)].NativeName == licencefuncsNative {
+		// A licence family member pushed its value and no frame.
+		return (popVMVal(vm), true)
 	}
 	runVMLoop(prog, vm, stopDepth)
 	if vm.Ctl != CtlNone {
