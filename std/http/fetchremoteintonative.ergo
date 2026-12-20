@@ -323,12 +323,15 @@ func friTarget(u friURL) string {
 // friText is u whole, as Go's webURL.String writes it: its origin and
 // its target.
 func friText(u friURL) string {
-	u.scheme + "://" + u.host + friTarget(u)
+	friOriginText(u) + friTarget(u)
 }
 
-// friOriginText is u's origin as written: scheme://host.
+// friOriginText is u's origin scheme://host as the url package writes
+// it back, its host escaped (a zone's "%" as "%25"), as Go's
+// (&url.URL{Scheme, Host}).String() does: u.host is the decoded Host.
+// OriginTextRoundTrips holds it.
 func friOriginText(u friURL) string {
-	u.scheme + "://" + u.host
+	url.Text(url.URL{Scheme: u.scheme, Opaque: "", User: option.None, Host: u.host, Path: "", RawPath: "", RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false})
 }
 
 // friPortBad is whether port is not a number a port can hold, as

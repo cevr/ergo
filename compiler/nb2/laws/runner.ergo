@@ -33,6 +33,15 @@ func Judge(n NativeRunner, prog load.Program, root string, externs string, filte
 	cases
 }
 
+// JudgeNames is Judge of the tests and laws of root in prog whose name or
+// label is one of names, each matched as a whole string (Options.Names): ergo
+// test's second tier hands on the obligations the evaluator left undecided
+// as a set, never as one -k pattern, which the pattern's size can refuse.
+func JudgeNames(prog load.Program, root string, externs string, names []string) []backend.TestCase fails backend.Refused {
+	let (cases, _) = try runnerJudgeOn(prog, root, externs, "", names, option.None)
+	cases
+}
+
 // LawHost is the host a law run answers each host operation of a case
 // from: run is interp.CallHost bound where NewLawHost ran, under the
 // providers in force there, the processor count ergo_os_num_cpu answers,
@@ -218,10 +227,10 @@ law ACaseOutsideATestFolderGetsNoHost() {
 	refused && abs == "" && rel == ""
 }
 
-// JudgeOnHost is Judge whose laws ask h for the host operations their
+// JudgeOnHost is JudgeNames whose laws ask h for the host operations their
 // cases reach.
-func JudgeOnHost(h LawHost, prog load.Program, root string, externs string, filter string) []backend.TestCase fails backend.Refused {
-	let (cases, _) = try runnerJudgeOn(prog, root, externs, filter, option.Some[LawHost]{Value: h})
+func JudgeOnHost(h LawHost, prog load.Program, root string, externs string, names []string) []backend.TestCase fails backend.Refused {
+	let (cases, _) = try runnerJudgeOn(prog, root, externs, "", names, option.Some[LawHost]{Value: h})
 	cases
 }
 
@@ -229,12 +238,13 @@ func JudgeOnHost(h LawHost, prog load.Program, root string, externs string, filt
 // returns the judged cases along with the total obligations lowered and judged
 // (asserts.Judged + laws.Judged).
 func runnerJudgeCounted(prog load.Program, root string, externs string, filter string) ([]backend.TestCase, int) fails backend.Refused {
-	try runnerJudgeOn(prog, root, externs, filter, option.None)
+	try runnerJudgeOn(prog, root, externs, filter, []string{}, option.None)
 }
 
 // runnerJudgeOn is runnerJudgeCounted whose laws ask host, when there is
-// one, for the host operations their cases reach.
-func runnerJudgeOn(prog load.Program, root string, externs string, filter string, host option.Option[LawHost]) ([]backend.TestCase, int) fails backend.Refused {
+// one, for the host operations their cases reach, keeping the obligations
+// filter (a -k pattern) and names (Options.Names) both select.
+func runnerJudgeOn(prog load.Program, root string, externs string, filter string, names []string, host option.Option[LawHost]) ([]backend.TestCase, int) fails backend.Refused {
 	let _ = testplan.CompileRegex("-k", filter) catch {
 	case testplan.PatternError as e:
 		return backend.Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
@@ -248,7 +258,7 @@ func runnerJudgeOn(prog load.Program, root string, externs string, filter string
 		[]nativert.Row{}
 	}
 	let loaded = Loaded{Program: prog, Targets: []string{root}, Rows: rows, StdDir: ""}
-	let opts = Options{..DefaultOptions(""), RunNative: false, Filter: filter, Host: host}
+	let opts = Options{..DefaultOptions(""), RunNative: false, Filter: filter, Names: names, Host: host}
 	let scratch = fstest.NewMemory()
 	let asserts = with context { fs.Files: scratch, fs.Writes: scratch } {
 		RunAsserts(loaded, opts)
@@ -396,12 +406,10 @@ type NativeImageRunner {
 // JudgeNative is Judge on the native route: tests through
 // RunAssertsNative and laws through RunLoaded (the path nb2 laws runs, its
 // native and counted tiers). A verdict the native path refuses keeps the
-// interpreter's verdict, as RunAssertsNative documents.
-func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs string, filter string) []backend.TestCase fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
-	let _ = testplan.CompileRegex("-k", filter) catch {
-	case testplan.PatternError as e:
-		return backend.Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
-	}
+// interpreter's verdict, as RunAssertsNative documents. It judges the
+// obligations whose name or label is one of names (Options.Names; none
+// names judges all).
+func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs string, names []string) []backend.TestCase fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
 	let rows = if externs != "" {
 		fromcheck.Rows(externs) catch {
 		case fromcheck.Refused as r:
@@ -412,7 +420,7 @@ func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs st
 	}
 	let loaded = Loaded{Program: prog, Targets: []string{root}, Rows: rows, StdDir: ""}
 	let seed = if n.Seed == 0 { uint64(1) } else { n.Seed }
-	let opts = Options{..DefaultOptions(n.NativeDir), Seed: seed, RuntimeObjs: n.RuntimeObjs, Filter: filter, Host: n.Host}
+	let opts = Options{..DefaultOptions(n.NativeDir), Seed: seed, RuntimeObjs: n.RuntimeObjs, Names: names, Host: n.Host}
 	let mut out = []backend.TestCase{}
 	for r in RunAssertsNative(loaded, opts).Results {
 		let outcome = match r.Status {

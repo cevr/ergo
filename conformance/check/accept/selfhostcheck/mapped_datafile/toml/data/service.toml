@@ -1,0 +1,3 @@
+# the service
+name = "relay"
+port = 8080

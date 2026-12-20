@@ -119,16 +119,7 @@ func lawcontextRun(p load.Program, name string, k int) interp.Result fails Refus
 	let lawFn = try selfLawFn(&pb, at, "Above")
 	let lf = try Func(&pb, at, lawFn, []int{})
 	let cf = try ContextLawFunc(&pb, at, name, at, lawFn, lf.Fails)
-	let mut lowered = Map[int, mir.Func]{}
-	for true {
-		let pend = DrainPending(&pb)
-		if pend.Len() == 0 {
-			break
-		}
-		for w in pend {
-			lowered = lowered.Put(w.At, try Func(&pb, w.Pkg, w.Fn, w.Targs))
-		}
-	}
+	let lowered = try LowerAllPending(&pb)
 	let snap = try SnapshotWithInits(&pb)
 	let mut funcs = snap.Funcs
 	for fi in 0..funcs.Len() {
