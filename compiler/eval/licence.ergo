@@ -547,6 +547,8 @@ func execLicenceOneCase(prog mut Program, fnIdx uint32, budget Budget, vals []Va
 			ret = vm.RetVal
 		}
 		*totalSteps = *totalSteps + vm.StepsUsed
+		prog.ZZLog = prog.ZZLog + " [CASE s=\(vm.StepsUsed) e=\(prog.Arena.SliceElems.Len()) n0=" + (if vals.Len() > 0 && vals[0].Tag == TagSlice { "\(prog.Arena.SliceHeads[int(vals[0].Aux)].Len)" } else { "-" }) + "]"
+		prog.ZZNextS = uint64(1000)
 		if fused && vm.Ctl == CtlDefect {
 			let (fusedOk, why, fusedSteps) = licencefuncsFusedCase(prog, licenceLeft(budget, *totalSteps), fnIdx, vals, targs)
 			*totalSteps = *totalSteps + fusedSteps

@@ -1821,7 +1821,7 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			EmitOp(prog, OpCallNative, uint8(0), natMethod, uint32(argN+1), targRun, fb.File, id)
 			return
 		}
-		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, recvT, selName)
+		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, compileExprReceiverType(prog, ctx, fb, se.X, recvT), selName)
 		if resolvedCallee >= 0 {
 			let fnMeta = prog.Fns[resolvedCallee]
 			// A mut first parameter (ParamMut, set for "mut T" by
@@ -2284,23 +2284,97 @@ func findMethodOrUFCSFn(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT ui
 			return int(fnIdx)
 		case option.None:
 		}
-		match prog.FnByKey.Get("\(rPkg):\(methodName)") {
-		case option.Some{Value: fnIdx}:
-			if fnFirstParamMatches(prog, fnIdx, recvT) {
-				return int(fnIdx)
-			}
-		case option.None:
+		let inRecvPkg = compileExprFnTakingRecv(prog, rPkg, recvT, methodName)
+		if inRecvPkg >= 0 {
+			return inRecvPkg
 		}
 	}
-	match prog.FnByKey.Get("\(ctx.PkgIdx):\(methodName)") {
+	let _ = fb
+	compileExprFnTakingRecv(prog, ctx.PkgIdx, recvT, methodName)
+}
+
+// compileExprReceiverType is the type a method call's receiver x binds
+// by: t, its type, unless that is unknown and x is itself a method call
+// (xs.Map(f).Map(g)), whose type the checker leaves unrecorded when its
+// name is declared twice; then the result type of the function x binds.
+func compileExprReceiverType(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, x dense.ID[syntax.Node], t uint32) uint32 {
+	if t != TypeVoid {
+		return t
+	}
+	let tr = parsedAt(ctx, fb.File).Tree
+	let call = unparenNode(tr, x)
+	if syntax.KindOf(tr, call) != syntax.KCallExpr {
+		return t
+	}
+	let fun = unparenNode(tr, syntax.CallExprOf(tr, call).Fun)
+	if syntax.KindOf(tr, fun) != syntax.KSelectorExpr {
+		return t
+	}
+	let se = syntax.SelectorExprOf(tr, fun)
+	let (isPkg, _, _) = isImportNamespaceExpr(*ctx, fb.File, se.X)
+	if isPkg {
+		return t
+	}
+	let inner = compileExprReceiverType(prog, ctx, fb, se.X, ResolveExprType(prog, ctx, fb, se.X, TypeVoid))
+	if inner == TypeVoid {
+		return t
+	}
+	let fnIdx = findMethodOrUFCSFn(*prog, *ctx, *fb, inner, textOfNameNode(parsedAt(ctx, fb.File), se.Sel))
+	if fnIdx < 0 {
+		return t
+	}
+	prog.Fns[fnIdx].ReturnType
+}
+
+// compileExprFnTakingRecv is the function methodName of package pkg whose
+// first parameter takes a receiver of type recvT, -1 when none does.
+// FnByKey's "PKG:NAME" holds one function of a name (the last declared);
+// when a package declares the name again over another first parameter
+// (std/collections' Map over []T and over Seq[T]), the receiver binds the
+// declaration that takes it, as the checker's resolution does.
+func compileExprFnTakingRecv(prog Program, pkg uint32, recvT uint32, methodName string) int {
+	match prog.FnByKey.Get("\(pkg):\(methodName)") {
 	case option.Some{Value: fnIdx}:
 		if fnFirstParamMatches(prog, fnIdx, recvT) {
 			return int(fnIdx)
 		}
+		for i in 0..prog.Fns.Len() {
+			let fm = prog.Fns[i]
+			if uint32(i) != fnIdx && fm.Pkg == pkg && !fm.IsMethod && fm.Name == methodName && fnFirstParamMatches(prog, uint32(i), recvT) {
+				return i
+			}
+		}
 	case option.None:
 	}
-	let _ = fb
 	-1
+}
+
+// MethodCallOnASliceBindsTheSliceFunction: of two functions of one name,
+// one over []T and one over a generic record, xs.Map(f) on a slice, of a
+// type parameter or of int and on the result of another Map, calls the
+// slice's, whichever is declared last, and b.Map(f) on the record calls
+// the record's. The smallest repro of
+// std/slices' Transform ("xs.Map(f)") under bin/ergo-self (wf10
+// EVAL-A-METHOD-CALL-ON-A-SLICE-CALLS-THE-SLICE-FUNCTION-NOT-ITS-SEQ-NAMESAKE):
+// the call took the package's last Map, collections' Map over Seq[T], and
+// gave a Seq closure where a slice was due.
+// Mutants: eval-method-call-on-a-slice-binds-the-last-of-its-name,
+// eval-slice-of-a-type-parameter-takes-only-its-own-slice,
+// eval-chained-method-call-binds-by-name-alone.
+law MethodCallOnASliceBindsTheSliceFunction(flip bool, size uint8) {
+	let n = int(size) % 4
+	let mut elems = ""
+	for j in 0..n {
+		let sep = if j == 0 { "" } else { ", " }
+		elems = elems + sep + "\(j)"
+	}
+	let overSlice = "func Map[T, U](xs []T, f func(x T) U) []U {\n\tlet mut out = []U{}\n\tfor x in xs {\n\t\tout = out.Append(f(x))\n\t}\n\tout\n}\n\n"
+	let overBox = "func Map[T, U](b Box[T], f func(x T) U) Box[U] { Box[U]{v: f(b.v)} }\n\n"
+	let decls = if flip { overSlice + overBox } else { overBox + overSlice }
+	let via = "func bump[T](xs []T, f func(x T) T) []T { xs.Map(f) }\n\n"
+	let body = "\tlet ys = bump([]int{" + elems + "}, func(x int) int { x + 1 })\n\tlet zs = ys.Map(func(x int) int { x * 2 }).Map(func(x int) int { x - 1 })\n\tassert ys.Len() == \(n) && zs.Len() == \(n) && Box[int]{v: 3}.Map(func(x int) int { x + 1 }).v == 4\n"
+	let src = "type Box[T] { v T }\n\n" + decls + via + "test Maps {\n" + body + "}\n"
+	verdictLinesOf(src) == []string{"ok Maps"}
 }
 
 func fnFirstParamMatches(prog Program, fnIdx uint32, recvT uint32) bool {
@@ -2314,7 +2388,14 @@ func fnFirstParamMatches(prog Program, fnIdx uint32, recvT uint32) bool {
 	let named = nativesRandReceiverNamed(prog, recvT)
 	let recvName, _ = strings.CutOrAll(prog.Types.Name[int(named)], "[")
 	let p0 = nativesRandReceiverNamed(prog, prog.ParamTypes[int(fm.ParamStart)])
-	p0 == named || UnderlyingKind(prog.Types, p0) == KindParam || MatchesType(prog.Types, named, p0) || prog.Types.Name[int(p0)] == recvName
+	p0 == named || UnderlyingKind(prog.Types, p0) == KindParam || MatchesType(prog.Types, named, p0) || prog.Types.Name[int(p0)] == recvName || compileExprSliceOfParam(prog, p0, named)
+}
+
+// compileExprSliceOfParam is whether p, a slice of a type parameter ([]T),
+// takes a receiver of type r, a slice of any element: []int, or []U of
+// another generic declaration.
+func compileExprSliceOfParam(prog Program, p uint32, r uint32) bool {
+	prog.Types.Kind[int(p)] == KindSlice && prog.Types.Kind[int(r)] == KindSlice && UnderlyingKind(prog.Types, prog.Types.Elem[int(p)]) == KindParam
 }
 
 // MutMethodCallBorrowsItsReceiver: a method call whose first parameter is

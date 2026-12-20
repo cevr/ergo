@@ -2060,6 +2060,23 @@ func execAtomicNative(prog mut Program, vm mut VM, id uint32, targs []uint32, ar
 
 func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args []Val, file uint32, node uint32) {
 	vm.BuiltinsHit = vm.BuiltinsHit + uint64(1)
+	if id == NatAppend {
+		let e = uint64(prog.Arena.SliceElems.Len())
+		if e >= prog.ZZNextE || vm.StepsUsed >= prog.ZZNextS {
+			let h = prog.Arena.SliceHeads[int(args[0].Aux)]
+			prog.ZZLog = prog.ZZLog + " [s=\(vm.StepsUsed) e=\(e) n=\(h.Len) refs=\(prog.Arena.SliceBacks[int(h.Back)].Refs) bytesUsed=\(vm.BytesUsed)]"
+			if e >= prog.ZZNextE {
+				prog.ZZNextE = prog.ZZNextE * uint64(4)
+			}
+			if vm.StepsUsed >= prog.ZZNextS {
+				prog.ZZNextS = prog.ZZNextS * uint64(10)
+			}
+		}
+		if e > uint64(2800000) {
+			setVMFault(vm, CtlDefect, "PROBE stop s=\(vm.StepsUsed) e=\(e)", file, node)
+			return
+		}
+	}
 	if id == NatSyncNewRef || id == NatSyncModify {
 		execSyncNative(prog, vm, id, targs, args, file, node)
 		return

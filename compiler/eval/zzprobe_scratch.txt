@@ -1,0 +1,24 @@
+
+test ZZProbeBase {
+	let ex = "extern go append func appendElem[T](xs []T, x T) []T\n\n"
+	let sl = "func MapS[T, U, E, R](xs []T, f func(x T) U fails E needs R) []U fails E needs R {\n\tlet mut out = []U{}\n\tfor x in xs {\n\t\tout = appendElem(out, try f(x))\n\t}\n\tout\n}\n\n"
+	let slB = "func MapS[T, U, E, R](xs []T, f func(x T) U fails E needs R) []U fails E needs R {\n\tlet mut out = []U{}\n\tfor x in xs {\n\t\tout = out.Append(try f(x))\n\t}\n\tout\n}\n\n"
+	let t6 = "law Single2(xs []int) { MapS(xs, func(v int) int { v + 1 }) } == { MapS(xs, func(v int) int { 1 + v }) }\n"
+	assert "EXTERN " + lawVerdictsAtZZ(ex + sl + t6) + " ##### METHOD " + lawVerdictsAtZZ(ex + slB + t6) == ""
+}
+
+func lawVerdictsAtZZ(libSrc string) string {
+	let mut tab = load.TablesOf("", "")
+	tab.PkgPath = "collections"
+	tab.PkgName = "collections"
+	let lib = load.Unit{Tab: tab, Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(libSrc)}}, Paths: []string{"lib.ergo"}, Path: "collections", Dir: "collections"}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{lib}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	let mut out = ""
+	for v in vs {
+		out = out + v.VerdictLine + " / " + v.Message
+	}
+	let lg = prog.ZZLog
+	out + " LOG(" + "\(lg.Len())" + "):" + (if lg.Len() > 1200 { lg[0:400] + " ... " + lg[lg.Len()-800:lg.Len()] } else { lg })
+}
