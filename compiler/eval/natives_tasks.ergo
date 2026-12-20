@@ -87,8 +87,8 @@ func nativesTasksRun(prog mut Program, vm mut VM, what string, fn Val, cbArgs []
 	}
 	let p = nativesTasksDeadlock
 	if vm.Ctl == CtlDefect && vm.Reason.Len() > p.Len() && vm.Reason[0:p.Len()] == p {
-		let wait = vm.Reason[p.Len():vm.Reason.Len()-1]
-		setVMFault(vm, CtlSkip, "the evaluator runs one task at a time: the body of " + what + " waits on " + wait, vm.FaultFile, vm.FaultNode)
+		let wait = vm.Reason[p.Len() : vm.Reason.Len()-1]
+		setVMFault(vm, CtlSkip, "the evaluator runs one task at a time: the body of "+what+" waits on "+wait, vm.FaultFile, vm.FaultNode)
 	}
 	(UnitVal(), false, false)
 }
@@ -553,7 +553,7 @@ let nativesTasksQueueStub = []string{
 // Mutant: eval-every-deadlock-is-unsupported.
 law AnEagerTaskBodyThatWaitsIsUnsupportedNotRefuted(c uint8, k uint8, bare bool) {
 	let capacity = 1 + int(c%3)
-	let n = int(k%6)
+	let n = int(k % 6)
 	let cs = strconv.Itoa(capacity)
 	let ns = strconv.Itoa(n)
 	let fill = "func fill(q queue.Queue[int]) int fails queue.Closed {\n\tfor i in 0.." + ns + " {\n\t\ttry q.Push(i)\n\t}\n\t" + ns + "\n}\n\n"
