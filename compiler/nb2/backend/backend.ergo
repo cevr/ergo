@@ -136,11 +136,7 @@ func backendHostedPickHolds(p string, t emit.Target) bool {
 	}
 	let mut ok = linux && objs.Len() > 0
 	for o in objs {
-		let d = objfmt.DecodeELF64(o) catch {
-		case objfmt.DecodeError:
-			return false
-		}
-		ok = ok && d.Machine == want
+		ok = ok && o.Len() >= 20 && o[0] == byte(0x7f) && o[1] == byte('E') && o[2] == byte('L') && o[3] == byte('F') && (uint32(o[18])|uint32(o[19])<<uint32(8)) == want
 	}
 	ok
 }
