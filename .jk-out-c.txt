@@ -1,0 +1,10 @@
+== eval first 6 rows
+killed only by:
+  compiler/eval:BodyDefectIsolatesAndReportsSite: 1
+  compiler/eval:StreamInDrawsAcrossARangeWiderThanHalf: 1
+  compiler/eval:StreamIntegerDrawsNegativeInt64: 1
+  compiler/eval:law:NegativeShiftAndZeroDivProduceDefects: 1
+  compiler/eval:law:ReachCountIsExact: 1
+  compiler/eval:law:SignedDivisionWrapsMinOverMinusOne: 1
+summary: 6 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped
+== exit 0 (1448s)
