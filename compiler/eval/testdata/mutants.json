@@ -383,8 +383,8 @@
       "from": "\t\t\t\trow = row.Append(strings.FromBytes(fieldBytes))",
       "to": "\t\t\t\trow = row.Append(\"\")",
       "rule": "csvParseAll preserves decoded bytes of RFC 4180 quoted fields.",
-      "killers": ["compiler/eval:CsvAndTimeFormatParseRoundtrip"],
-      "anchor": {"tests": ["compiler/eval:CsvAndTimeFormatParseRoundtrip"]}
+      "killers": ["compiler/eval:CsvParseAndFormatRoundtrip"],
+      "anchor": {"tests": ["compiler/eval:CsvParseAndFormatRoundtrip"]}
     },
     {"name": "derive-expand-place-deref-twice", "origin": "wf10 CHECK-DERIVE-EXPAND", "file": "compiler/eval/vm.ergo", "decl": "placeFirstStep", "from": "\tif vm.Cells[int(c)].Tag == TagRef { 1 } else { 0 }\n", "to": "\tlet _ = c\n\t0\n", "rule": "An explicit (*p)[i] = v through a mut parameter writes through the borrow once.", "killers": ["compiler/eval:ExplicitDerefThroughAMutParameterWritesOnce"], "anchor": {"tests": ["compiler/eval:ExplicitDerefThroughAMutParameterWritesOnce"]}},
     {"name": "derive-expand-native-frombytes", "origin": "wf10 CHECK-DERIVE-EXPAND", "file": "compiler/eval/builtins.ergo", "decl": "ResolveStdNativeID", "from": "\t\tif name == \"FromBytes\" { return NatText }\n", "to": "", "rule": "strings.FromBytes is served by the VM (std sha256.Sum reads it).", "killers": ["compiler/eval:law:StdNativeLookupRecognizesCoreAndStdlib"], "anchor": {"tests": ["compiler/eval:law:StdNativeLookupRecognizesCoreAndStdlib"]}},
