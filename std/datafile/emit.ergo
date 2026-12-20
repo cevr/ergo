@@ -1,0 +1,313 @@
+import content
+import strconv
+import strings
+
+// CollisionCode is the code of the Error a data file's mapper reports for
+// two keys of one object shape that give one field name (FieldName), a
+// key repeated in one object among them.
+let CollisionCode = "datafile-field"
+
+// emitField is one field of a record Emit declares: the key, its field
+// name and the plan of its values.
+type emitField { key string, name string, plan emitPlan }
+
+// emitPlan is how Emit writes a value of one shape: typ, its type (Option
+// included when wrap); a union's variant for each kind it has (empty when
+// the shape has one kind); elem and item, the element type and plan of the
+// list kind; record and fields, the record of the object kind.
+type emitPlan {
+	shape  Shape,
+	wrap   bool,
+	typ    string,
+	vbool  string,
+	vnum   string,
+	vtext  string,
+	vlist  string,
+	elem   string,
+	item   []emitPlan,
+	record string,
+	fields []emitField,
+}
+
+// emitState is the declarations written so far, the value's text, the
+// type names taken, the diagnostics, whether Nothing is used, and where a
+// key stands in the file.
+type emitState {
+	decls   strings.Builder,
+	value   strings.Builder,
+	used    Map[string, bool],
+	diags   []content.MapperDiag,
+	nothing bool,
+	locate  func(key string) content.SourceSpan,
+}
+
+// Emit is the Ergo source of t for the data file target names (its stem):
+// a record type per object shape, named from the stem and the path of
+// keys (Config, ConfigServer; a list's elements Item, a kind of a value of
+// several kinds its own variant of a union), and Value, a package-level
+// let of the whole file. A key's text stays in its field's doc comment.
+// Two keys of one object shape that give one field name are one Error
+// each (CollisionCode), and then Source is empty. Emit sees no bytes, so
+// its spans and diagnostics start at 0; a format's mapper places them.
+func Emit(target string, t Tree) content.MappedErgo {
+	emitTree(target, t, emitNowhere)
+}
+
+// emitNowhere places every key at the file's start.
+func emitNowhere(key string) content.SourceSpan { content.NewSpan(uint32(0), uint32(0)) }
+
+// emitTree is Emit with locate placing a key in the file.
+func emitTree(target string, t Tree, locate own func(key string) content.SourceSpan) content.MappedErgo {
+	let mut st = emitState{decls: strings.NewBuilder(), value: strings.NewBuilder(), used: Map[string, bool]{}, diags: []content.MapperDiag{}, nothing: false, locate: locate}
+	st.used["Value"] = true
+	st.emitRepeats(t)
+	let p = st.emitPlanOf(t.ShapeOf(), FieldName(target), "the top", false)
+	if st.diags.Len() > 0 {
+		return content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: st.diags, Digest: []byte{}}
+	}
+	st.emitValue(t, p)
+	let mut out = strings.NewBuilder()
+	if st.nothing {
+		out.WriteString("import datafile\n\n")
+	}
+	out.WriteString(st.decls.String())
+	out.WriteString("// Value is the whole data file, typed.\nlet Value " + p.typ + " = " + st.value.String() + "\n")
+	let source = out.String()
+	let whole = content.SpanMapping{Generated: content.NewSpan(uint32(0), uint32(source.Len())), Companion: None, Source: content.NewSpan(uint32(0), uint32(0)), Label: target}
+	content.MappedErgo{Source: source, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{whole}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}
+
+// emitRepeats reports each key repeated in one object of t.
+func emitRepeats(st mut emitState, t Tree) {
+	match t {
+	case List as l:
+		for item in l.Items {
+			st.emitRepeats(item)
+		}
+	case Object as o:
+		for i, m in o.Members {
+			for j in 0..i {
+				if o.Members[j].Key == m.Key {
+					st.emitCollision(m.Key, m.Key)
+				}
+			}
+			st.emitRepeats(m.Value)
+		}
+	case Null, Bool, Int, Float, Text:
+	}
+}
+
+// emitCollision reports keys a and b, which give one field name.
+func emitCollision(st mut emitState, a string, b string) {
+	let at = st.locate(b)
+	let name = FieldName(b)
+	let message = if a == b {
+		"key " + strconv.Quote(b) + " is repeated in one object; field " + name + " holds one value"
+	} else {
+		"keys " + strconv.Quote(a) + " and " + strconv.Quote(b) + " both give the field name " + name
+	}
+	st.diags = st.diags.Append(content.ErrorDiag(at.Start, at.End, CollisionCode, message, "rename one of the keys"))
+}
+
+// emitName is want, or want with the least number from 2 after it that
+// no declared type has.
+func emitName(st mut emitState, want string) string {
+	let mut name = want
+	let mut n = 2
+	for st.used.Get(name) != None {
+		name = want + strconv.Itoa(n)
+		n = n + 1
+	}
+	st.used[name] = true
+	name
+}
+
+// emitKinds is how many kinds s has, an int and a float one.
+func emitKinds(s Shape) int {
+	let mut n = 0
+	for k in []bool{s.Bools, s.Ints || s.Floats, s.Texts, s.Lists, s.Objects} {
+		if k {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// emitNumber is the type of s's numbers.
+func emitNumber(s Shape) string { if s.Floats { "float64" } else { "int" } }
+
+// emitPlanOf is the plan of shape s at the path name (at, in words),
+// declaring the types it needs; optional wraps it in an Option, as a
+// null value does.
+func emitPlanOf(st mut emitState, s Shape, name string, at string, optional bool) emitPlan {
+	let kinds = emitKinds(s)
+	let mut p = emitPlan{shape: s, wrap: optional || s.Nullable, typ: "", vbool: "", vnum: "", vtext: "", vlist: "", elem: "", item: []emitPlan{}, record: "", fields: []emitField{}}
+	let mut variants = []string{}
+	if kinds > 1 {
+		let sum = st.emitName(name)
+		if s.Bools {
+			p.vbool = st.emitScalarVariant(sum, "Bool", "bool", at)
+			variants = variants.Append(p.vbool)
+		}
+		if s.Ints || s.Floats {
+			p.vnum = st.emitScalarVariant(sum, if s.Floats { "Float" } else { "Int" }, emitNumber(s), at)
+			variants = variants.Append(p.vnum)
+		}
+		if s.Texts {
+			p.vtext = st.emitScalarVariant(sum, "Text", "string", at)
+			variants = variants.Append(p.vtext)
+		}
+		if s.Lists {
+			p.vlist = st.emitName(sum + "List")
+			variants = variants.Append(p.vlist)
+		}
+		if s.Objects {
+			p.record = st.emitName(sum + "Object")
+			variants = variants.Append(p.record)
+		}
+		st.decls.WriteString("// " + sum + " is the value at " + at + ", of more than one kind.\ntype " + sum + " = " + strings.Join(variants, " | ") + "\n\n")
+	} else if s.Objects {
+		p.record = st.emitName(name)
+	}
+	if s.Lists {
+		let elem = if s.Elem.Len() == 0 { datafileBottom } else { s.Elem[0] }
+		let ep = st.emitPlanOf(elem, name+"Item", "each element of "+at, false)
+		p.item = []emitPlan{ep}
+		p.elem = ep.typ
+		if p.vlist != "" {
+			st.decls.WriteString("// " + p.vlist + " is the value at " + at + " when it is a list.\ntype " + p.vlist + " { Items []" + ep.typ + " }\n\n")
+		}
+	}
+	if s.Objects {
+		for i, f in s.Fields {
+			let fname = FieldName(f.Key)
+			for j in 0..i {
+				if FieldName(s.Fields[j].Key) == fname {
+					st.emitCollision(s.Fields[j].Key, f.Key)
+				}
+			}
+			let fp = st.emitPlanOf(f.Shape, name+fname, "key "+strconv.Quote(f.Key)+" of "+at, f.Optional)
+			p.fields = p.fields.Append(emitField{key: f.Key, name: fname, plan: fp})
+		}
+		st.decls.WriteString("// " + p.record + " is the object at " + at + ".\ntype " + p.record + " {\n")
+		for f in p.fields {
+			st.decls.WriteString("\t// " + f.name + " is the key " + strconv.Quote(f.key) + ".\n\t" + f.name + " " + f.plan.typ + ",\n")
+		}
+		st.decls.WriteString("}\n\n")
+	}
+	let base = if kinds == 0 {
+		st.nothing = true
+		"datafile.Nothing"
+	} else if kinds > 1 {
+		name
+	} else if s.Bools {
+		"bool"
+	} else if s.Ints || s.Floats {
+		emitNumber(s)
+	} else if s.Texts {
+		"string"
+	} else if s.Lists {
+		"[]" + p.elem
+	} else {
+		p.record
+	}
+	p.typ = if p.wrap { "Option[" + base + "]" } else { base }
+	p
+}
+
+// emitScalarVariant declares the variant of sum for one scalar kind and
+// is its name.
+func emitScalarVariant(st mut emitState, sum string, kind string, typ string, at string) string {
+	let v = st.emitName(sum + kind)
+	st.decls.WriteString("// " + v + " is the value at " + at + " when it is a " + typ + ".\ntype " + v + " { Value " + typ + " }\n\n")
+	v
+}
+
+// emitValue writes t, a value of p's shape, as an expression of p's type.
+func emitValue(st mut emitState, t Tree, p emitPlan) {
+	if !p.wrap {
+		st.emitInner(t, p)
+		return
+	}
+	match t {
+	case Null:
+		st.value.WriteString("None")
+	case Bool, Int, Float, Text, List, Object:
+		st.value.WriteString("Some{Value: ")
+		st.emitInner(t, p)
+		st.value.WriteString("}")
+	}
+}
+
+// emitInner writes t as an expression of p's type without its Option.
+func emitInner(st mut emitState, t Tree, p emitPlan) {
+	match t {
+	case Null:
+		st.value.WriteString("None")
+	case Bool as b:
+		st.emitScalar(p.vbool, if b.Value { "true" } else { "false" })
+	case Int as n:
+		st.emitScalar(p.vnum, if p.shape.Floats { emitFloat(float64(n.Value)) } else { strconv.Itoa(n.Value) })
+	case Float as f:
+		st.emitScalar(p.vnum, emitFloat(f.Value))
+	case Text as s:
+		st.emitScalar(p.vtext, strconv.Quote(s.Value))
+	case List as l:
+		if p.vlist != "" {
+			st.value.WriteString(p.vlist + "{Items: ")
+		}
+		st.value.WriteString("[]" + p.elem + "{")
+		for i, item in l.Items {
+			if i > 0 {
+				st.value.WriteString(", ")
+			}
+			st.emitValue(item, p.item[0])
+		}
+		st.value.WriteString("}")
+		if p.vlist != "" {
+			st.value.WriteString("}")
+		}
+	case Object as o:
+		st.value.WriteString(p.record + "{")
+		for i, f in p.fields {
+			if i > 0 {
+				st.value.WriteString(", ")
+			}
+			st.value.WriteString(f.name + ": ")
+			let at = emitMemberAt(o.Members, f.key)
+			if at < 0 {
+				st.value.WriteString("None")
+			} else {
+				st.emitValue(o.Members[at].Value, f.plan)
+			}
+		}
+		st.value.WriteString("}")
+	}
+}
+
+// emitScalar writes text, wrapped in variant when the value's type is a
+// union.
+func emitScalar(st mut emitState, variant string, text string) {
+	if variant == "" {
+		st.value.WriteString(text)
+	} else {
+		st.value.WriteString(variant + "{Value: " + text + "}")
+	}
+}
+
+// emitMemberAt is the index of the member of key, or -1.
+func emitMemberAt(members []Member, key string) int {
+	for i, m in members {
+		if m.Key == key {
+			return i
+		}
+	}
+	-1
+}
+
+// emitFloat is f as a float literal: Go's shortest spelling, with ".0"
+// when it has no point and no exponent.
+func emitFloat(f float64) string {
+	let s = strconv.FormatFloat(f, 'g', -1)
+	if strings.IndexAny(s, ".e") < 0 { s + ".0" } else { s }
+}

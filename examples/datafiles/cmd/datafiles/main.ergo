@@ -1,0 +1,79 @@
+// datafiles prints the relay's settings, which data/config.json holds
+// and the check typed (std datafile):
+//
+//	datafiles
+//	datafiles check < FILE.json
+//
+// With check it maps standard input as the check maps a .json file and
+// prints "ok", or each Error at its line and column with status 1.
+
+import ../../data/config.json
+import datafiles/relay
+import content
+import datafile
+import io
+import os
+import strings
+
+// Show prints every setting.
+func Show() needs io.Console {
+	io.Console.Println("name: \(relay.Name())")
+	io.Console.Println("listen: \(relay.Address())")
+	io.Console.Println("debug: \(config.Value.Debug)")
+	io.Console.Println("ratio: \(config.Value.Ratio)")
+	io.Console.Println("max-conns: \(config.Value.MaxConns)")
+	io.Console.Println("tags: \(strings.Join(config.Value.Tags, ", "))")
+	for r in relay.Routes() {
+		let up = match r.Upstream {
+		case relay.Named as n:
+			n.Name
+		case relay.Dropped:
+			"dropped"
+		}
+		let timeout = match r.Timeout {
+		case Some as t:
+			"\(t.Value) ms"
+		case None:
+			"none"
+		}
+		io.Console.Println("route \(r.Path): \(up) weight \(r.Weight) timeout \(timeout)")
+	}
+	let retry = match relay.Policy() {
+	case relay.Fixed as f:
+		"fixed \(f.Times) times"
+	case relay.Never:
+		"never"
+	}
+	io.Console.Println("retry: \(retry)")
+	io.Console.Println("notes: \(config.Value.Notes.Len())")
+}
+
+// Check maps text as the check maps a .json file named stdin.json.
+func Check(text string) fails os.Exit needs io.Console {
+	let input = content.ContentInput{Target: "stdin", Origin: content.FileAsset{Path: "stdin.json", Package: "stdin"}, MediaKind: "json", Bytes: text.Bytes(), Companions: []content.CompanionAsset{}}
+	let mapped = datafile.JSON(input)
+	if mapped.Diags.Len() == 0 {
+		io.Console.Println("ok")
+		return
+	}
+	for d in mapped.Diags {
+		io.Console.Println("stdin.json: \(d.Message)")
+	}
+	return os.Exit{Code: 1, Message: "datafiles: \(mapped.Diags.Len()) error(s)"}
+}
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let args = os.NewHost().Args()
+	if args.Len() == 0 {
+		Show()
+		return
+	}
+	if args.Len() != 1 || args[0] != "check" {
+		return os.Exit{Code: 2, Message: "usage: datafiles [check < FILE.json]"}
+	}
+	let text = io.NewStdin().ReadAll() catch {
+	case io.ReadFailed as r:
+		return os.Exit{Code: 1, Message: "datafiles: \(r.Reason)"}
+	}
+	try Check(text)
+}
