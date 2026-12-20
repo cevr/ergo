@@ -1711,13 +1711,13 @@ law LawClauseRefusalsAreS001(n int) {
 	let head = "law L" + itoa((n%90+90)%90)
 	let op = "type Ops {\n\tGo() int,\n\t"
 	let (src, at, msg) = if pick == 0 {
-		(head + "(x int) { x } == { x } pin {\n\t(1),\n}\n", head.Len()+23, "a rewrite law takes no pin clause: its two sides are the law; pin a property law, law L(x T) { … } pin { (x0) }")
+		(head + "(x int) { x } == { x } pin {\n\t(1),\n}\n", head.Len() + 23, "a rewrite law takes no pin clause: its two sides are the law; pin a property law, law L(x T) { … } pin { (x0) }")
 	} else if pick == 1 {
-		(head + "(v int) over rows { v == v }\n", head.Len()+18, "expected source \"…\" after over TABLE: law L(v V) over TABLE source \"where its rows come from\" { … }")
+		(head + "(v int) over rows { v == v }\n", head.Len() + 18, "expected source \"…\" after over TABLE: law L(v V) over TABLE source \"where its rows come from\" { … }")
 	} else if pick == 2 {
-		(op + head + "() needs gen.Draws { true },\n}\n", op.Len()+head.Len()+3, "a member law takes no needs clause: the operation type's capabilities are its laws'")
+		(op + head + "() needs gen.Draws { true },\n}\n", op.Len() + head.Len() + 3, "a member law takes no needs clause: the operation type's capabilities are its laws'")
 	} else {
-		(head + "(x int) { x == x } pin { }\n", head.Len()+19, "a pin clause holds one case or more: pin { (a, b) }")
+		(head + "(x int) { x == x } pin { }\n", head.Len() + 19, "a pin clause holds one case or more: pin { (a, b) }")
 	}
 	let fine = head + "(x int, v row) needs gen.Draws over rows source \"RFC 1\" { x == x } pin {\n\t(1, r),\n}\n"
 	let names = "func f(pin int, over int, source int) int { pin + over + source }\n"

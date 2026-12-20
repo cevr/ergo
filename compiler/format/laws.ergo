@@ -208,7 +208,8 @@ func lawsClausesHeld(p syntax.Parsed, form int, arity int, values []string, tabl
 					return false
 				}
 				for j in 0..arity {
-					got = got.Append(syntax.NodeText(p, syntax.Item(p.Tree, t.Elts, j)))
+					let e = syntax.Item(p.Tree, t.Elts, j)
+					got = got.Append(syntax.SourceOf(p)[syntax.NodePos(p, e):syntax.NodeEnd(p, e)])
 				}
 			}
 			return x.Pin >= 0 && x.Over < 0 && !some(x.Needs) && got == values
@@ -224,7 +225,12 @@ func lawsClausesHeld(p syntax.Parsed, form int, arity int, values []string, tabl
 	false
 }
 
-func lawsText(p syntax.Parsed, o dense.Opt[syntax.Node]) string { if some(o) { syntax.NodeText(p, the(o)) } else { "" } }
+func lawsText(p syntax.Parsed, o dense.Opt[syntax.Node]) string {
+	if !some(o) {
+		return ""
+	}
+	syntax.SourceOf(p)[syntax.NodePos(p, the(o)):syntax.NodeEnd(p, the(o))]
+}
 
 // DocStringsRoundTrip: on a generated source with comments in every
 // placement a doc string can take (genDocSource), format.Source and the
