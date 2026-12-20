@@ -61,7 +61,7 @@ law HostedLinuxPrologueReadsTheSchedWordsThroughTls() {
 	let fsLimit = []byte{0x25, 0x10, 0x00, 0x00, 0x00}
 	let names = on.Text()
 	let nul = []byte{0}.Text()
-	off.Text() == free.Text() && hostedHas(free, fsSteps) && !hostedHas(free, hostedRun(true)) &&
+		off.Text() == free.Text() && hostedHas(free, fsSteps) && !hostedHas(free, hostedRun(true)) &&
 		hostedHas(on, hostedRun(true)) && hostedHas(on, hostedRun(false)) && !hostedHas(on, fsSteps) && !hostedFsLimit(on, fsLimit) && hostedFsLimit(free, fsLimit) &&
 		strings.Contains(names, nul+nativeabi.HostedLinuxSchedSlotSymbol+nul) && strings.Contains(names, nul+nativeabi.HostedEntrySymbol+nul) && !strings.Contains(names, nul+"main"+nul) &&
 		strings.Contains(hostedRefusal(LinuxArm64, p), "hosted linux/arm64") && strings.Contains(hostedRefusal(DarwinArm64, p), "hosted is Linux's")

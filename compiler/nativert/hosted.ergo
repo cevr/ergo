@@ -52,6 +52,6 @@ law HostedLinuxHoldsTheRuntimeAndItsMain() {
 	let init = strings.Index(main, nativeabi.ThreadInitSymbol+"(argc")
 	let entry = strings.Index(main, "return "+nativeabi.HostedEntrySymbol+"(")
 	let flags = strings.Join(HostedLinuxFlags(), " ")
-	ok && publish >= 0 && init > publish && entry > init &&
+		ok && publish >= 0 && init > publish && entry > init &&
 		!strings.Contains(flags, "FREESTANDING") && !strings.Contains(flags, "-ffreestanding")
 }
