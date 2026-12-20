@@ -3,6 +3,18 @@ import option
 import strconv
 import strings
 
+// FormatLicenceVerdictLine renders a rewrite law's licence-run verdict: its word and the run (eval) that gave it.
+func FormatLicenceVerdictLine(name string, word string, by string, reason string, cases uint32) string {
+	let run = if by != "" { " by " + by } else { "" }
+	if word == "refuted" {
+		return "FAIL " + name + " (" + word + run + "): " + (if reason != "" { reason } else { "the law is false" })
+	}
+	if word == "skipped" || word == "tested" {
+		return "skip " + name + ": " + word + run + (if reason != "" { ": " + reason } else { "" })
+	}
+	"ok " + name + " (" + word + run + "; " + strconv.FormatUint(uint64(cases), 10) + " cases)"
+}
+
 // VerdictPassTag encodes a passing package verdict in VerdictStore.
 func VerdictPassTag() uint8 {
 	uint8(0)
