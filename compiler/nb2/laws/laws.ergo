@@ -5,7 +5,6 @@ import compiler/check/infer
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
-import compiler/check/types
 import compiler/lawcache
 import compiler/nb2/backend
 import compiler/nb2/fromcheck
@@ -457,18 +456,14 @@ func refusedResult(lo leftOut) LawResult {
 }
 
 // lawRefusal is the cause selectLaws refuses the top-level law fnIdx of d
-// with, or "" when the runner runs it. A capability the law's body binds
-// in a with around its use is not one it needs (footprint.Needs).
-// capabilityDefect is the refusal of the law named name that needs the
-// capability c, one no with around its use binds (footprint.Needs): a
-// compiler defect, since the checker refuses a law that reads a capability
-// nobody binds (S102). Needs is exact, so no checked program reaches it.
-func capabilityDefect(d load.Typed, name string, c dense.ID[store.TKey]) string {
-	let cap = types.RowText(d.S, types.Names{Params: []string{}, Foreign: d.K.Foreign, Pkg: "", Deps: d.K.Ifaces}, []dense.ID[store.TKey]{c})
-	"law: \(name) needs capability \(cap), which the checker should have refused: S102"
-}
-
-func lawRefusal(d load.Typed, fp footprint.Facts, fnIdx int, p syntax.Parsed, ld syntax.LawDecl) string {
+// with, or "" when the runner runs it. What the law needs is its checked
+// needs row and nothing else, as on the Go route (stage 0's check/laws.go,
+// rule 2: a top-level law's row is empty, any other charge is S102): the footprint's
+// needs are coarser (a function literal's capabilities count for the frame
+// that writes it, so a law handing a returned needs-C literal to a callee
+// that binds C would need C there), and a capability a checked program
+// still leaves unbound is refused by name where the law's call lowers.
+func lawRefusal(d load.Typed, fnIdx int, p syntax.Parsed, ld syntax.LawDecl) string {
 	let f = d.K.Fns[fnIdx]
 	if dense.Unpack(ld.TypeParams) != option.None || f.Params.Len() > 0 {
 		return causeTypeParams
@@ -502,10 +497,6 @@ func lawRefusal(d load.Typed, fp footprint.Facts, fnIdx int, p syntax.Parsed, ld
 	if !emptyRow(d.S, ops[n+2]) {
 		return causeNeedsRow
 	}
-	let free = footprint.Needs(fp, fnIdx)
-	if free.Len() > 0 {
-		return capabilityDefect(d, syntax.NameText(p, f.Name), free[0])
-	}
 	for pi in 0..n {
 		if isOpParam(d, ops[pi]) {
 			return causeOpParam
@@ -528,7 +519,7 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 		}
 		let ld = syntax.LawDeclOf(p.Tree, f.Decl)
 		let nm = syntax.NameText(p, f.Name)
-		let cause = lawRefusal(d, fp, i, p, ld)
+		let cause = lawRefusal(d, i, p, ld)
 		if cause != "" {
 			left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})
 			continue
@@ -552,15 +543,58 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 	(out, left)
 }
 
+// leftOutLiterals declares, after leftOutSrc's Meter and Good, a second
+// capability and the functions that make, hold and run a needs-Meter (or
+// needs Meter | Clock) function literal under a with of their own.
+let leftOutLiterals = "\ntype Clock {\n\tNow() int,\n}\n\ntype Tick {} implements Clock\n\nfunc Now(_ Tick) int { 2 }\n\ntype Box { f func() bool needs Meter }\n\nfunc maker() func() bool needs Meter { func() bool needs Meter { Meter.Get() == 1 } }\n\nfunc maker2() func() bool needs Meter | Clock { func() bool needs Meter | Clock { Meter.Get() + Clock.Now() == 3 } }\n\nfunc holds(f func() bool needs Meter) bool { with context { Meter: Good } { f() } }\n\nfunc holds2(f func() bool needs Meter | Clock) bool { with context { Meter: Good, Clock: Tick } { f() } }\n\nfunc boxed() Box { Box{f: func() bool needs Meter { Meter.Get() == 1 }} }\n"
+
+// leftOutUnbound are the laws that leave Meter unbound, which the Go
+// route's checker refuses (S102): a call of its operation outside any
+// with, and a needs-Meter literal handed to a callee that runs it without
+// binding Meter.
+let leftOutUnbound = []string{"law N() { Meter.Get() == 1 }\n", "func call(f func() bool needs Meter) bool needs Meter { f() }\n\nlaw N() { call(func() bool needs Meter { Meter.Get() == 1 }) }\n"}
+
+// leftOutStaysRefused is whether the law N of leftOutSrc's declarations
+// and unbound, which leaves Meter unbound, is refused by a checker or by the
+// runner naming Meter: never run.
+func leftOutStaysRefused(unbound string) bool {
+	let s = match warmLawSummary(leftOutSrc([]uint8{})+"\n"+unbound, Options{..DefaultOptions(""), RunNative: false}) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		return true
+	}
+	match lawResultNamed(s, "N") {
+	case option.Some as r:
+		r.Value.InterpStatus == VRefused && strings.Contains(r.Value.InterpWhy, "Meter")
+	case option.None:
+		false
+	}
+}
+
 // leftOutSrc is a package with one top-level law per form in forms (0
 // plain, 1 binds its context, 2 runs a capability bound in a function it
-// calls, 3 an equation, 4 a generic equation), law i named "L\(i)".
+// calls, 3 an equation, 4 a generic equation; then a needs-Meter function
+// literal run under a binder callee: 5 returned by a function, 6 held in a
+// record field, 7 written as the argument, 8 needing Meter and Clock, and
+// 9 a returned one the law runs inside its own with), law i named "L\(i)".
 func leftOutSrc(forms []uint8) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString("type Meter {\n\tGet() int,\n}\n\ntype Good {} implements Meter\n\nfunc Get(_ Good) int { 1 }\n\nfunc same[T comparable](x T) T { x }\n\nfunc bound() bool { with context { Meter: Good } { Meter.Get() == 1 } }\n")
+	b.WriteString(leftOutLiterals)
 	for i, f in forms {
-		let k = int(f) % 5
-		let decl = if k == 1 {
+		let k = int(f) % 10
+		let decl = if k == 5 {
+			"() { holds(maker()) }"
+		} else if k == 6 {
+			"() { holds(boxed().f) }"
+		} else if k == 7 {
+			"() { holds(func() bool needs Meter { Meter.Get() == 1 }) }"
+		} else if k == 8 {
+			"() { holds2(maker2()) }"
+		} else if k == 9 {
+			"() {\n\tlet f = maker()\n\twith context { Meter: Good } { f() }\n}"
+		} else if k == 1 {
 			"() { with context { Meter: Good } { Meter.Get() == 1 } }"
 		} else if k == 2 {
 			"() { bound() }"
@@ -590,9 +624,16 @@ func leftOutCause(k int) string {
 // EveryDeclaredLawIsRunOrRefusedByName: over a package with one top-level
 // law per drawn form, the runner reports every declared top-level law by
 // name once: a law it runs (plain, binding its context in its body or in a
-// function it calls, or a generic equation run at int) holds, and each other form is refused with its
-// form's cause, never left out without a line.
+// function it calls, a generic equation run at int, or one running a
+// needs-C function literal under a binder of C: what the Go route runs)
+// holds, and each other form is refused with its form's cause, never left
+// out without a line; a law that leaves a capability unbound is never run.
 law EveryDeclaredLawIsRunOrRefusedByName(forms []uint8) {
+	for unbound in leftOutUnbound {
+		if !leftOutStaysRefused(unbound) {
+			return false
+		}
+	}
 	let s = match warmLawSummary(leftOutSrc(forms), Options{..DefaultOptions(""), RunNative: false}) {
 	case option.Some as v:
 		v.Value
@@ -609,7 +650,7 @@ law EveryDeclaredLawIsRunOrRefusedByName(forms []uint8) {
 		case option.None:
 			return false
 		}
-		let cause = leftOutCause(int(f) % 5)
+		let cause = leftOutCause(int(f) % 10)
 		let ok = if cause == "" { r.InterpStatus == VHolds } else { r.InterpStatus == VRefused && r.InterpWhy == cause }
 		if !ok {
 			return false
