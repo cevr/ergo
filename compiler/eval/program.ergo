@@ -414,6 +414,11 @@ type Program {
 	// code: Start its first instruction, Len up to the comparison. Its left
 	// side's code runs from the law's CodeStart to Start (licencefuncs.ergo).
 	EqLawSides Map[uint32, RunSpan],
+	// Embeds is the assets the loader read for the program's embedded
+	// calls (load.Program's Assets), and EmbedAt each call's index there,
+	// by "package:PNode" (embedded.ergo).
+	Embeds  []load.EmbeddedAsset,
+	EmbedAt Map[string, uint32],
 }
 
 // NewProgram constructs an empty compiled bytecode program container.
@@ -465,6 +470,8 @@ func NewProgram() Program {
 		WireFns:            Map[string, uint32]{},
 		WireKeys:           Map[string, string]{},
 		EqLawSides:         Map[uint32, RunSpan]{},
+		Embeds:             []load.EmbeddedAsset{},
+		EmbedAt:            Map[string, uint32]{},
 	}
 }
 

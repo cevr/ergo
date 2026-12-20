@@ -1386,6 +1386,8 @@ func CompileProgram(loadProg load.Program) (Program, []EvalError) {
 func compileProgramTracked(loadProg0 load.Program) (Program, []EvalError, int) {
 	let (loadProg, memberBound) = memberlawProgram(loadProg0)
 	let mut prog = NewProgram()
+	prog.Embeds = loadProg.Assets
+	prog.EmbedAt = embeddedIndex(loadProg.Assets)
 	let errs = []EvalError{}
 	let nPkgs = loadProg.Loaded.Len()
 	for i in 0..nPkgs {
