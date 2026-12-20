@@ -29,14 +29,16 @@ import (
 //
 // It builds Go because the copies are the lowering's (ergo build -go-text
 // writes the Go it compiles); no in-process check of compiler/nb2/fromcheck
-// shows them.
+// shows them. Its lowering's peak, measured 2026-12-20 with no bound:
+// 4.61 GiB of data in the Go compiler (VmData 4829756 kB; maximum RSS
+// 4746432 kB), so the bound is 6 GiB (above 1.3 times the peak).
 func TestNb2FbSharesItsPackage(t *testing.T) {
 	needsBuild(t)
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 	dir := filepath.Join(t.TempDir(), "go")
 	bin := filepath.Join(t.TempDir(), "nb2")
-	if o, err := runCompilerUnder(t, ctx, 4<<30, ergoCLI(t, ctx), "build", "-go-text", dir, "-o", bin, "./nb2/cmd/nb2"); err != nil {
+	if o, err := runCompilerUnder(t, ctx, 6<<30, ergoCLI(t, ctx), "build", "-go-text", dir, "-o", bin, "./nb2/cmd/nb2"); err != nil {
 		t.Fatalf("ergo build -go-text ./nb2/cmd/nb2: %v\n%s", err, o)
 	}
 	src, err := os.ReadFile(filepath.Join(dir, "main.go"))
@@ -62,7 +64,11 @@ func TestNb2FbSharesItsPackage(t *testing.T) {
 // type arguments of a bare operation call: the store must grow, so the
 // copy of the package's typing on growth cannot be avoided (Map entry has
 // no borrow, S108).
-var nb2StoreWriters = map[string]bool{"typedAt": true, "variantsIn": true, "newtypeIn": true, "ownVariants": true, "declaredUnder": true, "optionOfElem": true, "inferInst": true, "parseCall": true, "compiler_snb2_sfromcheck__sigOfFlat": true, "genericOps": true, "namedUnion": true, "internNamed": true, "resolveTypeArg": true}
+// ClearSelfRole (and its lowered ClearSelfRoleDropped) writes the typed
+// entry: it takes it, changes one Fn's SelfRole and puts it back, one copy
+// of the package's typing per call (15 calls in one ergo-nb2 self run,
+// measured 2026-12-20).
+var nb2StoreWriters = map[string]bool{"typedAt": true, "variantsIn": true, "newtypeIn": true, "ownVariants": true, "declaredUnder": true, "optionOfElem": true, "inferInst": true, "parseCall": true, "compiler_snb2_sfromcheck__sigOfFlat": true, "genericOps": true, "namedUnion": true, "internNamed": true, "resolveTypeArg": true, "ClearSelfRole": true, "ClearSelfRoleDropped": true}
 
 // nb2CopiesOnce are the fromcheck functions known to copy the typing of
 // every package of the program, by the chains of clone calls that do it.
