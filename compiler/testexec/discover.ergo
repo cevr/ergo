@@ -338,6 +338,7 @@ type rawImplClaim {
 type rawContextClaim {
 	Harness string,
 	Iface   string,
+	Qual    string,
 }
 
 func nodeTextName(p syntax.Parsed, id dense.ID[syntax.Node]) string {
@@ -663,32 +664,11 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 					}
 				case option.None:
 				}
-			case syntax.ContextDecl as cd:
-				let hName = nodeTextName(parsed, cd.Name)
-				match syntax.ViewOf(parsed.Tree, cd.Body) {
-				case syntax.ContextBody as cb:
-					for k in 0..syntax.Len(cb.Entries) {
-						match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, cb.Entries, k)) {
-						case syntax.ContextEntry as ce:
-							if ce.Replace < 0 {
-								let keyCap = strings.AfterLast(nodeTextName(parsed, ce.Key), ".")
-								if keyCap != "" {
-									ctxs = ctxs.Append(rawContextClaim{Harness: hName, Iface: keyCap})
-								}
-								for m in 0..syntax.Len(ce.Keys) {
-									let mCap = strings.AfterLast(nodeTextName(parsed, syntax.Item(parsed.Tree, ce.Keys, m)), ".")
-									if mCap != "" {
-										ctxs = ctxs.Append(rawContextClaim{Harness: hName, Iface: mCap})
-									}
-								}
-							}
-						case _:
-						}
-					}
-				case _:
-				}
 			case _:
 			}
+		}
+		for cl in ContextClaimsOf(parsed) {
+			ctxs = ctxs.Append(rawContextClaim{Harness: cl.Harness, Iface: cl.Type, Qual: cl.Path})
 		}
 	}
 
@@ -718,7 +698,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 				}
 			}
 			for cx in ctxs {
-				if cx.Iface == l.Subject {
+				if cx.Qual == "" && cx.Iface == l.Subject {
 					matched = true
 					let lbl = "law " + l.Title + " under " + cx.Harness
 					appendObligation(st, pkgID, KindContextLaw, l.Flags, l.Name, l.Title, lbl, "law "+l.Title, l.Subject, "", cx.Harness, l.File, l.Line, l.Col)
@@ -748,7 +728,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 				}
 			}
 			for cx in ctxs {
-				if cx.Iface == capType {
+				if cx.Qual == "" && cx.Iface == capType {
 					bound = true
 					let lbl = "law " + l.Title + " under " + cx.Harness
 					appendObligation(st, pkgID, KindContextLaw, l.Flags, l.Name, l.Title, lbl, "law "+l.Title, capType, "", cx.Harness, l.File, l.Line, l.Col)
@@ -763,13 +743,20 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 	}
 
 	// The member laws of an operation type another package declares run
-	// over each provider this package declares for it, after the package's
+	// over each provider this package declares for it, then under each named
+	// context of this package that binds that type (the key resolved through
+	// the file's imports: stage 0's planLawContexts), after the package's
 	// own laws, the declaring packages in path order, as stage 0 orders its
-	// law runs: "law PKG.Type.Law for Provider".
+	// law runs: "law PKG.Type.Law for Provider", "law PKG.Type.Law under C".
 	let mut depPaths = []string{}
 	for im in impls {
 		if im.Qual != "" && !slices.Contains(depPaths, im.Qual) {
 			depPaths = depPaths.Append(im.Qual)
+		}
+	}
+	for cx in ctxs {
+		if cx.Qual != "" && !slices.Contains(depPaths, cx.Qual) {
+			depPaths = depPaths.Append(cx.Qual)
 		}
 	}
 	for dp in slices.Sort(depPaths) {
@@ -793,6 +780,13 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 				if im.Qual == dp && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(dEmbeds, im.Iface), l.Subject) {
 					bound = bound.Append(im.Provider)
 					appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, title, "law "+title+" for "+im.Provider, "law "+title, pkgName+"."+l.Subject, im.Provider, "", l.File, l.Line, l.Col)
+				}
+			}
+			let mut under = []string{}
+			for cx in ctxs {
+				if cx.Qual == dp && cx.Iface == l.Subject && !slices.Contains(under, cx.Harness) {
+					under = under.Append(cx.Harness)
+					appendObligation(st, pkgID, KindContextLaw, l.Flags, l.Name, title, "law "+title+" under "+cx.Harness, "law "+title, pkgName+"."+l.Subject, "", cx.Harness, l.File, l.Line, l.Col)
 				}
 			}
 		}
@@ -872,14 +866,19 @@ func claimQualifier(imports Map[string, string], full string) string {
 }
 
 // claimImports is the import paths of the operation types pkg's providers
-// implement from another package.
+// implement, or its named contexts bind, from another package.
 func claimImports(pkg SourcePackage) []string fails ParseFailure {
 	let mut out = []string{}
 	for f in pkg.Files {
-		if !strings.Contains(f.Content, "implements") {
+		if !strings.Contains(f.Content, "implements") && !strings.Contains(f.Content, "context") {
 			continue
 		}
 		let parsed = try parseSource(f)
+		for cl in ContextClaimsOf(parsed) {
+			if cl.Path != "" && !slices.Contains(out, cl.Path) {
+				out = out.Append(cl.Path)
+			}
+		}
 		let decls = match syntax.ViewOf(parsed.Tree, syntax.Root(parsed.Tree)) {
 		case syntax.File as pf:
 			pf.Decls
@@ -1274,4 +1273,63 @@ test DiscoverExtractsTestsLawsMembersHarnessesAndMachines {
 	assert LabelAt(st, uint32(2)) == "law PureLaw"
 	assert LabelAt(st, uint32(3)) == "law Store.Preserved for FakeStore"
 	assert LabelAt(st, uint32(4)) == "law Store.Preserved under FakeCtx"
+}
+
+// DiscoveryListsAnImportedOperationTypesLawsUnderAContext: as stage 0's
+// planLawContexts plans them, a member law of an operation type runs for
+// each provider the package declares and under each named context of the
+// package that binds that type, whether the type is the package's own or
+// an import's (plain or renamed), the context key resolved through the
+// file's imports: a context binding another package's type of the same
+// name binds that package's laws, never these. Mutants:
+// testexec-imported-laws-get-no-context-obligation,
+// testexec-context-key-matched-by-its-last-name.
+law DiscoveryListsAnImportedOperationTypesLawsUnderAContext(imported bool, renamed bool, prov bool, other bool, n uint8) {
+	let ops = "type Ops {\n\tGet() int,\n\n\tlaw Pos(k int) { Get() >= 0 },\n}\n"
+	let ctxCount = int(n % uint8(3))
+	let q = if !imported { "" } else if renamed { "o." } else { "ops." }
+	let title = if imported { "ops.Ops.Pos" } else { "Ops.Pos" }
+	let mut src = ""
+	if imported && renamed {
+		src = src + "import o m/ops\n"
+	} else if imported {
+		src = src + "import m/ops\n"
+	}
+	if other {
+		src = src + "import m/other\n"
+	}
+	src = src + "\n"
+	if !imported {
+		src = src + ops
+	}
+	src = if prov { src + "type box { n int } implements " + q + "Ops\n\nfunc Get(b box) int { b.n }\n" } else { src + "type box { n int }\n" }
+	let mut want = []string{}
+	if prov {
+		want = want.Append("law " + title + " for box")
+	}
+	for i in 0..ctxCount {
+		let name = "onBox" + strings.Repeat("x", i)
+		src = src + "let " + name + " = context { " + q + "Ops: box{n: 1} }\n"
+		want = want.Append("law " + title + " under " + name)
+	}
+	if !imported && !prov && ctxCount == 0 {
+		want = want.Append("law Ops.Pos")
+	}
+	if other {
+		src = src + "let onOther = context { other.Ops: box{n: 1} }\n"
+		want = want.Append("law other.Ops.Pos under onOther")
+	}
+	let st = DiscoverObligations([]SourcePackage{
+		SourcePackage{Label: "m/ops", Path: "m/ops", Dir: "/ops", Files: []SourceFile{SourceFile{Path: "ops/ops.ergo", Content: ops}}},
+		SourcePackage{Label: "m/other", Path: "m/other", Dir: "/other", Files: []SourceFile{SourceFile{Path: "other/other.ergo", Content: ops}}},
+		SourcePackage{Label: "m/use", Path: "m/use", Dir: "/use", Files: []SourceFile{SourceFile{Path: "use/use.ergo", Content: src}}},
+	}) catch {
+	case ParseFailure:
+		return false
+	}
+	let mut got = []string{}
+	for id in PackageObligationIDs(st, uint32(2)) {
+		got = got.Append(LabelAt(st, id))
+	}
+	slices.Equal(slices.Sort(got), slices.Sort(want))
 }

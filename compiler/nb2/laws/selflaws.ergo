@@ -8,6 +8,7 @@ import compiler/check/types
 import compiler/nativert
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
+import compiler/testexec
 import compiler/syntax
 import dense
 import exec
@@ -2159,78 +2160,18 @@ func selflawsCtxEntries(byPath Map[string, int], d load.Typed, pkgPath string) [
 		if p.Failed {
 			continue
 		}
-		let mut imports = Map[string, string]{}
-		for dn in syntax.TopDecls(p) {
-			if syntax.KindOf(p.Tree, dn) != syntax.KImportDecl {
-				continue
-			}
-			let spec = syntax.ImportSpecOf(p.Tree, syntax.ImportDeclOf(p.Tree, dn).Spec)
-			let path = strings.TrimSuffix(strings.TrimPrefix(syntax.NodeText(p, spec.Path), "\""), "\"")
-			let name = match dense.Unpack(spec.Name) {
-			case option.Some as nm:
-				syntax.NameText(p, nm.Value)
+		for cl in testexec.ContextClaimsOf(p) {
+			let provided = match dense.Unpack(cl.Value) {
+			case option.Some as v:
+				selflawsTypeOf(d, file, v.Value)
 			case option.None:
-				lastPkgName(path)
-			}
-			imports = imports.Put(name, path)
-		}
-		for dn in syntax.TopDecls(p) {
-			if syntax.KindOf(p.Tree, dn) != syntax.KContextDecl {
 				continue
 			}
-			let cd = syntax.ContextDeclOf(p.Tree, dn)
-			let ctx = syntax.NameText(p, cd.Name)
-			if syntax.KindOf(p.Tree, cd.Body) != syntax.KContextBody {
-				continue
-			}
-			let cb = syntax.ContextBodyOf(p.Tree, cd.Body)
-			for k in 0..syntax.Len(cb.Entries) {
-				let en = syntax.Item(p.Tree, cb.Entries, k)
-				if syntax.KindOf(p.Tree, en) != syntax.KContextEntry {
-					continue
-				}
-				let ce = syntax.ContextEntryOf(p.Tree, en)
-				if ce.Replace >= 0 {
-					continue
-				}
-				let provided = match dense.Unpack(ce.Value) {
-				case option.Some as v:
-					selflawsTypeOf(d, file, v.Value)
-				case option.None:
-					continue
-				}
-				let mut keys = []dense.ID[syntax.Node]{ce.Key}
-				for m in 0..syntax.Len(ce.Keys) {
-					keys = keys.Append(syntax.Item(p.Tree, ce.Keys, m))
-				}
-				for key in keys {
-					let full = selflawsKeyText(p, key)
-					let dot = strings.LastIndex(full, ".")
-					let entry = if dot < 0 {
-						selflawsCtxEntry{ctx: ctx, lawPkg: pkgPath, owner: full, provided: provided}
-					} else {
-						selflawsCtxEntry{ctx: ctx, lawPkg: selflawsImportPath(d, byPath, imports, full[0:dot], full[dot+1:full.Len()]), owner: full[dot+1 : full.Len()], provided: provided}
-					}
-					out = selflawsInsertByCtx(out, entry)
-				}
-			}
+			let lawPkg = if cl.Path == "" { pkgPath } else { selflawsImportPath(d, byPath, cl.Path, cl.Type) }
+			out = selflawsInsertByCtx(out, selflawsCtxEntry{ctx: cl.Harness, lawPkg: lawPkg, owner: cl.Type, provided: provided})
 		}
 	}
 	out
-}
-
-// selflawsKeyText is a context key's name as written: "Store" or
-// "proof.Store" (an index's type arguments dropped).
-func selflawsKeyText(p syntax.Parsed, id dense.ID[syntax.Node]) string {
-	let k = syntax.KindOf(p.Tree, id)
-	if k == syntax.KSelectorExpr {
-		let se = syntax.SelectorExprOf(p.Tree, id)
-		return selflawsKeyText(p, se.X) + "." + selflawsKeyText(p, se.Sel)
-	}
-	if k == syntax.KIndexExpr {
-		return selflawsKeyText(p, syntax.IndexExprOf(p.Tree, id).X)
-	}
-	syntax.NameText(p, id)
 }
 
 // selflawsInsertByCtx is entries with e after every entry whose context
@@ -2247,16 +2188,10 @@ func selflawsInsertByCtx(entries []selflawsCtxEntry, e selflawsCtxEntry) []selfl
 }
 
 // selflawsImportPath is the path, as the checker spells it (the import's
-// Iface.Path, which roleSlotInfo reads), of the package an import name q
-// of a file names and that declares owner: the import path matched whole
-// or as the tail of a dependency's path.
-func selflawsImportPath(d load.Typed, byPath Map[string, int], imports Map[string, string], q string, owner string) string {
-	let path = match imports.Get(q) {
-	case option.Some as ip:
-		ip.Value
-	case option.None:
-		q
-	}
+// Iface.Path, which roleSlotInfo reads), of the package a file's import
+// path names and that declares owner: the path matched whole or as the
+// tail of a dependency's path.
+func selflawsImportPath(d load.Typed, byPath Map[string, int], path string, owner string) string {
 	for ifc in d.K.Ifaces {
 		if ifc.Path != path && !strings.HasSuffix(ifc.Path, "/"+path) {
 			continue
