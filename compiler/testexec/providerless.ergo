@@ -36,7 +36,7 @@ func providerlessOf(prog eval.Program, pkgIdx uint32) Map[string, string] {
 		return out
 	}
 	for it in items {
-		out = out.Put("law " + it.Title, ProviderlessLine(it.Title, it.Subject))
+		out = out.Put("law "+it.Title, ProviderlessLine(it.Title, it.Subject))
 	}
 	out
 }
@@ -123,5 +123,5 @@ law ProviderlessMemberLawIsALineNotAnObligation() {
 	case Undecided:
 		return false
 	}
-	strings.HasPrefix(a.Stdout, ProviderlessLine("Free.Pos", "Free") + "\nok law Plain ") && strings.HasSuffix(a.Stdout, "PASS (1 tests)\n") && a.Exit == 0
+	strings.HasPrefix(a.Stdout, ProviderlessLine("Free.Pos", "Free")+"\nok law Plain ") && strings.HasSuffix(a.Stdout, "PASS (1 tests)\n") && a.Exit == 0
 }
