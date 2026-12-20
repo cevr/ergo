@@ -1228,6 +1228,7 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 				prog.Fns[int(fnIdx)].SlotCount = fb.SlotCount
 			case option.None:
 			}
+			casesCompilePins(prog, ctx, p, f, fnIdx, ld)
 		}
 	}
 }
