@@ -1,0 +1,1185 @@
+// Patterns (types.md, Refinements 11): type Email string where
+// matches(it, "[^@ ]+@[^@ ]+") refines a string by a pattern that the
+// checker compiles here, once per refinement, to a minimal deterministic
+// automaton over runes: a pattern matches the whole value, as Go's regexp
+// does ^(?:p)$. It is the one definition its readers take: the checker
+// decides a constant by it (Admits), the lowering writes it as a rune loop
+// and the evaluator draws a value along it; none of them parses the
+// pattern again (Refined.Pattern, LawParamPattern).
+//
+// The grammar is the Go checker's (internal/stage0/check/pattern.go) and
+// no more: literal runes, the escapes of punctuation, \t \n \r \f \v,
+// \d \D \w \W \s \S, . (any rune but a newline), classes […] and [^…] of
+// runes, ranges and those escapes, groups (…) and (?:…), alternation, and
+// the repeats *, +, ?, {n}, {n,}, {n,m} (n, m ≤ 100), each optionally lazy
+// (*?), which a whole-value match does not tell apart. ^ first and $ last
+// say what the whole match already does. Anything else is refused at its
+// offset in the pattern, with the Go checker's text.
+//
+// Prior art: Go's regexp/syntax parses the same syntax and runs an NFA at
+// match time; RE2 and Rust's regex build the DFA lazily at run time; re2c
+// and Ragel compile a pattern to a straight-line matcher at build time,
+// the form the lowering writes.
+
+import option
+import slices
+import strconv
+import strings
+import utf8
+
+// Pattern is a compiled pattern: a minimal deterministic automaton over
+// runes. State 0 is the start. A rune with no edge from a state rejects:
+// the dead state is left out.
+type Pattern { Source string, States []PatternState }
+
+// PatternState is one state of a Pattern; its Edges are sorted by Lo,
+// disjoint and not adjacent to an edge of the same target.
+type PatternState { Accept bool, Edges []PatternEdge }
+
+// PatternEdge takes a rune Lo..Hi (code points) to the state To.
+type PatternEdge { Lo int, Hi int, To int }
+
+// PatternCompiled is a pattern compiled, or refused at the byte Offset of
+// the decoded pattern with the Go checker's message.
+type PatternCompiled = PatternBuilt{Pattern Pattern} | PatternRefused{Offset int, Message string}
+
+// patternMaxRepeat bounds the counts of a repeat, patternMaxStates the
+// automaton and patternMaxNFA its construction, so a pattern's matcher
+// stays small.
+let patternMaxRepeat = 100
+
+let patternMaxStates = 2000
+
+let patternMaxNFA = 20000
+
+let patternMaxRune = 0x10FFFF
+
+// Admits is whether the pattern matches the whole of s. An invalid UTF-8
+// byte reads as U+FFFD, as Go's range and regexp read it.
+func Admits(p Pattern, s string) bool {
+	let mut q = 0
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s[i:])
+		i = i + d.Size
+		let r = int(d.Rune)
+		let mut next = -1
+		for e in p.States[q].Edges {
+			if r < e.Lo {
+				break
+			}
+			if r <= e.Hi {
+				next = e.To
+				break
+			}
+		}
+		if next < 0 {
+			return false
+		}
+		q = next
+	}
+	p.States[q].Accept
+}
+
+// CompilePattern compiles src (types.md, Refinements 11).
+func CompilePattern(src string) PatternCompiled {
+	if !utf8.ValidString(src) {
+		return PatternRefused{Offset: 0, Message: "a pattern is UTF-8 text"}
+	}
+	let mut ps = patternParser{src: src, i: 0, nodes: []patternNode{}, failed: false, failAt: 0, msg: ""}
+	let root = ps.patternParse()
+	if ps.failed {
+		return PatternRefused{Offset: ps.failAt, Message: ps.msg}
+	}
+	let mut b = patternNFA{eps: [][]int{}, ranges: [][]PatternEdge{}, accept: []bool{}, over: false}
+	let (start, end) = b.patternBuild(ps.nodes, root)
+	if b.over {
+		return PatternRefused{Offset: 0, Message: "the pattern's automaton is too large; write a smaller pattern"}
+	}
+	b.accept[end] = true
+	match b.patternDeterminize(start) {
+	case PatternBuilt as d:
+		PatternBuilt{Pattern{..d.Pattern.patternMinimize(), Source: src}}
+	case PatternRefused as r:
+		r
+	}
+}
+
+// patternLiteralPos is the offset in the string literal raw, as written,
+// of the byte off of its decoded value (the Go checker's literalPos): a
+// raw literal holds it one past its quote; an interpreted one is walked
+// escape by escape.
+func patternLiteralPos(raw string, off int) int {
+	if raw.Len() > 0 && raw[0] == '`' {
+		return 1 + off
+	}
+	let end = raw.Len() - 1
+	let mut i = 1
+	let mut decoded = 0
+	for i < end && decoded < off {
+		if raw[i] != '\\' {
+			let d = utf8.DecodeRuneInString(raw[i:end])
+			decoded = decoded + d.Size
+			i = i + d.Size
+			continue
+		}
+		if i+1 >= end {
+			break
+		}
+		let e = raw[i+1]
+		if e == 'u' || e == 'U' {
+			let width = if e == 'u' { 4 } else { 8 }
+			let mut code = 0
+			for k in i+2..i+2+width {
+				let h = raw[k]
+				code = code*16 + (if h >= '0' && h <= '9' { int(h - '0') } else if h >= 'a' && h <= 'f' { int(h-'a') + 10 } else { int(h-'A') + 10 })
+			}
+			decoded = decoded + (if code < 0x80 { 1 } else { utf8.RuneLen(rune(code)) })
+			i = i + 2 + width
+		} else if e == 'x' || e >= '0' && e <= '7' {
+			decoded = decoded + 1
+			i = i + 4
+		} else {
+			decoded = decoded + 1
+			i = i + 2
+		}
+	}
+	i
+}
+
+// The parser: a pattern to a tree of nodes, held in the parser's arena.
+
+let patternEmpty = 0
+
+let patternClass = 1
+
+let patternCat = 2
+
+let patternAlt = 3
+
+let patternRepeat = 4
+
+// patternNode is a node of the tree: one rune of ranges (a class), subs in
+// turn (a cat), one of subs (an alt), or subs[0] min to max times (a
+// repeat; max -1 is no bound).
+type patternNode { kind int, ranges []PatternEdge, subs []int, min int, max int }
+
+type patternParser { src string, i int, nodes []patternNode, failed bool, failAt int, msg string }
+
+func patternFail(ps mut patternParser, off int, msg string) {
+	if !ps.failed {
+		ps.failed = true
+		ps.failAt = off
+		ps.msg = msg
+	}
+}
+
+func patternAdd(ps mut patternParser, kind int, ranges []PatternEdge, subs []int, min int, max int) int {
+	ps.nodes = ps.nodes.Append(patternNode{kind: kind, ranges: ranges, subs: subs, min: min, max: max})
+	ps.nodes.Len() - 1
+}
+
+func patternParse(ps mut patternParser) int {
+	if strings.HasPrefix(ps.src, "^") {
+		ps.i = 1
+	}
+	let n = ps.patternAlts(0)
+	if ps.failed {
+		return -1
+	}
+	if ps.i == ps.src.Len()-1 && ps.src[ps.i] == '$' {
+		ps.i = ps.i + 1
+	}
+	if ps.i < ps.src.Len() {
+		if ps.src[ps.i] == ')' {
+			ps.patternFail(ps.i, "this ) closes no group")
+		} else {
+			ps.patternFail(ps.i, "unexpected '"+ps.src[ps.i:ps.i+1]+"'")
+		}
+		return -1
+	}
+	n
+}
+
+// patternAtEnd reports the end of the pattern, or a $ that ends it.
+func patternAtEnd(ps patternParser) bool {
+	ps.i >= ps.src.Len() || ps.src[ps.i] == '$' && ps.i == ps.src.Len()-1
+}
+
+func patternAlts(ps mut patternParser, depth int) int {
+	let mut subs = []int{}
+	for {
+		let c = ps.patternCats(depth)
+		if ps.failed {
+			return -1
+		}
+		subs = subs.Append(c)
+		if ps.i < ps.src.Len() && ps.src[ps.i] == '|' {
+			ps.i = ps.i + 1
+			continue
+		}
+		break
+	}
+	if subs.Len() == 1 {
+		return subs[0]
+	}
+	ps.patternAdd(patternAlt, []PatternEdge{}, subs, 0, 0)
+}
+
+func patternCats(ps mut patternParser, depth int) int {
+	let mut subs = []int{}
+	for !ps.patternAtEnd() {
+		let c = ps.src[ps.i]
+		if c == '|' || c == ')' && depth > 0 {
+			break
+		}
+		if c == ')' {
+			ps.patternFail(ps.i, "this ) closes no group")
+			return -1
+		}
+		let a = ps.patternAtom(depth)
+		if ps.failed {
+			return -1
+		}
+		let r = ps.patternRepeats(a)
+		if ps.failed {
+			return -1
+		}
+		subs = subs.Append(r)
+	}
+	if subs.Len() == 1 {
+		return subs[0]
+	}
+	if subs.Len() == 0 {
+		return ps.patternAdd(patternEmpty, []PatternEdge{}, []int{}, 0, 0)
+	}
+	ps.patternAdd(patternCat, []PatternEdge{}, subs, 0, 0)
+}
+
+let patternBrace = "a { starts a repeat {n}, {n,} or {n,m}; write \\{ for the rune"
+
+func patternRepeats(ps mut patternParser, atom int) int {
+	let mut a = atom
+	let mut repeated = false
+	for ps.i < ps.src.Len() {
+		let from = ps.i
+		let c = ps.src[ps.i]
+		let mut lo = 0
+		let mut hi = 0
+		if c == '*' {
+			hi = -1
+			ps.i = ps.i + 1
+		} else if c == '+' {
+			lo = 1
+			hi = -1
+			ps.i = ps.i + 1
+		} else if c == '?' {
+			hi = 1
+			ps.i = ps.i + 1
+		} else if c == '{' {
+			let (ok, l, h) = ps.patternCounts()
+			if ps.failed {
+				return -1
+			}
+			if !ok {
+				ps.patternFail(from, patternBrace)
+				return -1
+			}
+			lo = l
+			hi = h
+		} else {
+			return a
+		}
+		if repeated {
+			ps.patternFail(from, "a repeat of a repeat; group it first: (…)*")
+			return -1
+		}
+		repeated = true
+		if ps.i < ps.src.Len() && ps.src[ps.i] == '?' {
+			// Lazy: the same whole-value match.
+			ps.i = ps.i + 1
+		}
+		a = ps.patternAdd(patternRepeat, []PatternEdge{}, []int{a}, lo, hi)
+	}
+	a
+}
+
+// patternCounts reads {n}, {n,} or {n,m} at ps.i: false when the { starts
+// none of them.
+func patternCounts(ps mut patternParser) (bool, int, int) {
+	let from = ps.i
+	let (ok, lo, j0) = patternNumber(ps.src, from+1)
+	if !ok {
+		return (false, 0, 0)
+	}
+	let mut j = j0
+	let mut hi = lo
+	if j < ps.src.Len() && ps.src[j] == ',' {
+		j = j + 1
+		if j < ps.src.Len() && ps.src[j] == '}' {
+			hi = -1
+		} else {
+			let (ok2, h, j2) = patternNumber(ps.src, j)
+			if !ok2 {
+				return (false, 0, 0)
+			}
+			hi = h
+			j = j2
+		}
+	}
+	if j >= ps.src.Len() || ps.src[j] != '}' {
+		return (false, 0, 0)
+	}
+	if lo > patternMaxRepeat || hi > patternMaxRepeat {
+		ps.patternFail(from, "a repeat counts at most \(patternMaxRepeat)")
+		return (false, 0, 0)
+	}
+	if hi >= 0 && hi < lo {
+		ps.patternFail(from, "a repeat {\(lo),\(hi)} counts down")
+		return (false, 0, 0)
+	}
+	ps.i = j + 1
+	(true, lo, hi)
+}
+
+// patternNumber reads the digits of src at j0: their value (past
+// patternMaxRepeat it is patternMaxRepeat+1) and the index after them.
+func patternNumber(src string, j0 int) (bool, int, int) {
+	let mut j = j0
+	let mut n = 0
+	for j < src.Len() && src[j] >= '0' && src[j] <= '9' {
+		if n <= patternMaxRepeat {
+			n = n*10 + int(src[j]-'0')
+		}
+		j = j + 1
+	}
+	if j == j0 {
+		return (false, 0, j)
+	}
+	(true, if n > patternMaxRepeat { patternMaxRepeat + 1 } else { n }, j)
+}
+
+func patternDigits() []PatternEdge { []PatternEdge{PatternEdge{Lo: 48, Hi: 57, To: 0}} }
+
+func patternWords() []PatternEdge {
+	[]PatternEdge{PatternEdge{Lo: 48, Hi: 57, To: 0}, PatternEdge{Lo: 65, Hi: 90, To: 0}, PatternEdge{Lo: 95, Hi: 95, To: 0}, PatternEdge{Lo: 97, Hi: 122, To: 0}}
+}
+
+func patternSpaces() []PatternEdge {
+	[]PatternEdge{PatternEdge{Lo: 9, Hi: 10, To: 0}, PatternEdge{Lo: 12, Hi: 13, To: 0}, PatternEdge{Lo: 32, Hi: 32, To: 0}}
+}
+
+func patternAny() []PatternEdge { []PatternEdge{PatternEdge{Lo: 0, Hi: 9, To: 0}, PatternEdge{Lo: 11, Hi: patternMaxRune, To: 0}} }
+
+func patternOne(r int) []PatternEdge { []PatternEdge{PatternEdge{Lo: r, Hi: r, To: 0}} }
+
+func patternAtom(ps mut patternParser, depth int) int {
+	let from = ps.i
+	let c = ps.src[ps.i]
+	if c == '(' {
+		ps.i = ps.i + 1
+		if strings.HasPrefix(ps.src[ps.i:], "?:") {
+			ps.i = ps.i + 2
+		} else if strings.HasPrefix(ps.src[ps.i:], "?") {
+			ps.patternFail(from, "a pattern takes no flags or named groups: (?…) other than (?:…)")
+			return -1
+		}
+		let n = ps.patternAlts(depth + 1)
+		if ps.failed {
+			return -1
+		}
+		if ps.i >= ps.src.Len() || ps.src[ps.i] != ')' {
+			ps.patternFail(from, "this ( is not closed")
+			return -1
+		}
+		ps.i = ps.i + 1
+		return n
+	}
+	if c == '[' {
+		return ps.patternClassOf()
+	}
+	if c == '.' {
+		ps.i = ps.i + 1
+		return ps.patternAdd(patternClass, patternAny(), []int{}, 0, 0)
+	}
+	if c == '*' || c == '+' || c == '?' {
+		ps.patternFail(from, ps.src[from:from+1]+" repeats nothing")
+		return -1
+	}
+	if c == '{' {
+		ps.patternFail(from, patternBrace)
+		return -1
+	}
+	if c == '^' {
+		ps.patternFail(from, "^ stands only first: a pattern matches the whole value")
+		return -1
+	}
+	if c == '$' {
+		ps.patternFail(from, "$ stands only last: a pattern matches the whole value")
+		return -1
+	}
+	if c == '\\' {
+		let rs = ps.patternEscape()
+		if ps.failed {
+			return -1
+		}
+		return ps.patternAdd(patternClass, rs, []int{}, 0, 0)
+	}
+	let d = utf8.DecodeRuneInString(ps.src[ps.i:])
+	ps.i = ps.i + d.Size
+	ps.patternAdd(patternClass, patternOne(int(d.Rune)), []int{}, 0, 0)
+}
+
+// patternEscape reads the escape at ps.i: its ranges.
+func patternEscape(ps mut patternParser) []PatternEdge {
+	let from = ps.i
+	ps.i = ps.i + 1
+	if ps.i >= ps.src.Len() {
+		ps.patternFail(from, "a \\ ends the pattern")
+		return []PatternEdge{}
+	}
+	let c = ps.src[ps.i]
+	ps.i = ps.i + 1
+	if c == 'd' {
+		return patternDigits()
+	}
+	if c == 'D' {
+		return patternComplement(patternDigits())
+	}
+	if c == 'w' {
+		return patternWords()
+	}
+	if c == 'W' {
+		return patternComplement(patternWords())
+	}
+	if c == 's' {
+		return patternSpaces()
+	}
+	if c == 'S' {
+		return patternComplement(patternSpaces())
+	}
+	if c == 't' {
+		return patternOne(9)
+	}
+	if c == 'n' {
+		return patternOne(10)
+	}
+	if c == 'r' {
+		return patternOne(13)
+	}
+	if c == 'f' {
+		return patternOne(12)
+	}
+	if c == 'v' {
+		return patternOne(11)
+	}
+	if c >= '!' && c <= '/' || c >= ':' && c <= '@' || c >= '[' && c <= '`' || c >= '{' && c <= '~' {
+		return patternOne(int(c))
+	}
+	ps.patternFail(from, "the escape \\"+utf8.RuneText(rune(c))+" is outside the pattern subset: escapes are \\d \\D \\w \\W \\s \\S \\t \\n \\r \\f \\v and a backslash before punctuation")
+	[]PatternEdge{}
+}
+
+func patternClassOf(ps mut patternParser) int {
+	let from = ps.i
+	ps.i = ps.i + 1
+	let mut negate = false
+	if ps.i < ps.src.Len() && ps.src[ps.i] == '^' {
+		negate = true
+		ps.i = ps.i + 1
+	}
+	let mut rs = []PatternEdge{}
+	let mut first = true
+	for {
+		if ps.i >= ps.src.Len() {
+			ps.patternFail(from, "this [ is not closed")
+			return -1
+		}
+		let c = ps.src[ps.i]
+		if c == ']' && !first {
+			ps.i = ps.i + 1
+			break
+		}
+		if c == '[' && strings.HasPrefix(ps.src[ps.i:], "[:") {
+			ps.patternFail(ps.i, "a pattern takes no POSIX class [:…:]; write the runes")
+			return -1
+		}
+		let (lo, loSet, isSet) = ps.patternClassAtom()
+		if ps.failed {
+			return -1
+		}
+		first = false
+		if isSet {
+			rs = rs.Concat(loSet)
+			continue
+		}
+		if ps.i+1 < ps.src.Len() && ps.src[ps.i] == '-' && ps.src[ps.i+1] != ']' {
+			let dash = ps.i
+			ps.i = ps.i + 1
+			let (hi, _, hiSet) = ps.patternClassAtom()
+			if ps.failed {
+				return -1
+			}
+			if hiSet {
+				ps.patternFail(dash, "a range ends at a rune, not a class")
+				return -1
+			}
+			if hi < lo {
+				ps.patternFail(dash, "the range "+utf8.RuneText(rune(lo))+"-"+utf8.RuneText(rune(hi))+" runs backwards")
+				return -1
+			}
+			rs = rs.Append(PatternEdge{Lo: lo, Hi: hi, To: 0})
+			continue
+		}
+		rs = rs.Append(PatternEdge{Lo: lo, Hi: lo, To: 0})
+	}
+	rs = patternNormalize(rs)
+	if negate {
+		rs = patternComplement(rs)
+	}
+	let mut usable = false
+	for r in rs {
+		usable = usable || !(r.Lo >= 0xD800 && r.Hi <= 0xDFFF)
+	}
+	if !usable {
+		ps.patternFail(from, "this class holds no rune a string can hold")
+		return -1
+	}
+	ps.patternAdd(patternClass, rs, []int{}, 0, 0)
+}
+
+// patternClassAtom reads one rune of a class, or an escape's ranges (true).
+func patternClassAtom(ps mut patternParser) (int, []PatternEdge, bool) {
+	if ps.src[ps.i] == '\\' {
+		let from = ps.i
+		let rs = ps.patternEscape()
+		if ps.failed {
+			return (0, []PatternEdge{}, false)
+		}
+		let e = ps.src[from+1]
+		if rs.Len() == 1 && rs[0].Lo == rs[0].Hi && e != 'd' && e != 'w' && e != 's' {
+			return (rs[0].Lo, []PatternEdge{}, false)
+		}
+		return (0, rs, true)
+	}
+	let d = utf8.DecodeRuneInString(ps.src[ps.i:])
+	ps.i = ps.i + d.Size
+	(int(d.Rune), []PatternEdge{}, false)
+}
+
+// patternNormalize sorts rs and merges overlapping and adjacent ranges.
+func patternNormalize(rs0 []PatternEdge) []PatternEdge {
+	let mut rs = rs0.Clone()
+	for i in 1..rs.Len() {
+		let mut j = i
+		for j > 0 && rs[j].Lo < rs[j-1].Lo {
+			let t = rs[j]
+			rs[j] = rs[j-1]
+			rs[j-1] = t
+			j = j - 1
+		}
+	}
+	let mut out = []PatternEdge{}
+	for r in rs {
+		let n = out.Len()
+		if n > 0 && r.Lo <= out[n-1].Hi+1 {
+			if r.Hi > out[n-1].Hi {
+				out[n-1] = PatternEdge{Lo: out[n-1].Lo, Hi: r.Hi, To: 0}
+			}
+			continue
+		}
+		out = out.Append(PatternEdge{Lo: r.Lo, Hi: r.Hi, To: 0})
+	}
+	out
+}
+
+// patternComplement is every rune 0..U+10FFFF that rs does not hold.
+func patternComplement(rs0 []PatternEdge) []PatternEdge {
+	let rs = patternNormalize(rs0)
+	let mut out = []PatternEdge{}
+	let mut next = 0
+	for r in rs {
+		if r.Lo > next {
+			out = out.Append(PatternEdge{Lo: next, Hi: r.Lo - 1, To: 0})
+		}
+		next = r.Hi + 1
+	}
+	if next <= patternMaxRune {
+		out = out.Append(PatternEdge{Lo: next, Hi: patternMaxRune, To: 0})
+	}
+	out
+}
+
+// The automaton: a Thompson NFA, then the subset construction over the
+// runes split at every edge's ends, then Moore's minimisation.
+
+// patternNFA is the NFA in construction: each state's epsilon moves, its
+// rune edges (To the target) and whether it accepts; over once it passes
+// patternMaxNFA states.
+type patternNFA { eps [][]int, ranges [][]PatternEdge, accept []bool, over bool }
+
+func patternNew(b mut patternNFA) int {
+	if b.accept.Len() > patternMaxNFA {
+		b.over = true
+	}
+	b.eps = b.eps.Append([]int{})
+	b.ranges = b.ranges.Append([]PatternEdge{})
+	b.accept = b.accept.Append(false)
+	b.accept.Len() - 1
+}
+
+func patternEps(b mut patternNFA, from int, to int) { b.eps[from] = b.eps[from].Append(to) }
+
+// patternBuild is the fragment of the node n: its start and end states.
+func patternBuild(b mut patternNFA, nodes []patternNode, n int) (int, int) {
+	if b.over {
+		return (0, 0)
+	}
+	let nd = nodes[n]
+	if nd.kind == patternEmpty {
+		let s = b.patternNew()
+		return (s, s)
+	}
+	if nd.kind == patternClass {
+		let s = b.patternNew()
+		let e = b.patternNew()
+		for r in nd.ranges {
+			b.ranges[s] = b.ranges[s].Append(PatternEdge{Lo: r.Lo, Hi: r.Hi, To: e})
+		}
+		return (s, e)
+	}
+	if nd.kind == patternCat {
+		let (s, e0) = b.patternBuild(nodes, nd.subs[0])
+		let mut e = e0
+		for k in 1..nd.subs.Len() {
+			let (s2, e2) = b.patternBuild(nodes, nd.subs[k])
+			b.patternEps(e, s2)
+			e = e2
+		}
+		return (s, e)
+	}
+	if nd.kind == patternAlt {
+		let s = b.patternNew()
+		let e = b.patternNew()
+		for sub in nd.subs {
+			let (s2, e2) = b.patternBuild(nodes, sub)
+			b.patternEps(s, s2)
+			b.patternEps(e2, e)
+		}
+		return (s, e)
+	}
+	// A repeat: min copies, then max-min optional copies or a loop.
+	let s = b.patternNew()
+	let mut e = s
+	for _ in 0..nd.min {
+		if b.over {
+			return (0, 0)
+		}
+		let (s2, e2) = b.patternBuild(nodes, nd.subs[0])
+		b.patternEps(e, s2)
+		e = e2
+	}
+	if nd.max < 0 {
+		let (s2, e2) = b.patternBuild(nodes, nd.subs[0])
+		let out = b.patternNew()
+		b.patternEps(e, s2)
+		b.patternEps(e, out)
+		b.patternEps(e2, s2)
+		b.patternEps(e2, out)
+		return (s, out)
+	}
+	let end = b.patternNew()
+	for _ in nd.min..nd.max {
+		if b.over {
+			return (0, 0)
+		}
+		let (s2, e2) = b.patternBuild(nodes, nd.subs[0])
+		b.patternEps(e, s2)
+		b.patternEps(e, end)
+		e = e2
+	}
+	b.patternEps(e, end)
+	(s, end)
+}
+
+// patternClosure is the sorted epsilon closure of set0.
+func patternClosure(b patternNFA, set0 []int) []int {
+	let mut seen = Map[int, bool]{}
+	let mut stack = set0.Clone()
+	let mut out = []int{}
+	for stack.Len() > 0 {
+		let q = stack[stack.Len()-1]
+		stack = stack[:stack.Len()-1]
+		match seen.Get(q) {
+		case option.Some:
+			continue
+		case option.None:
+		}
+		seen[q] = true
+		out = out.Append(q)
+		for x in b.eps[q] {
+			stack = stack.Append(x)
+		}
+	}
+	slices.Sort(out)
+}
+
+func patternKey(set0 []int) string {
+	let mut sb = strings.NewBuilder()
+	for q in set0 {
+		sb.WriteString("\(q),")
+	}
+	sb.String()
+}
+
+func patternAccepts(b patternNFA, set0 []int) bool {
+	for q in set0 {
+		if b.accept[q] {
+			return true
+		}
+	}
+	false
+}
+
+// patternDeterminize is the subset construction from start.
+func patternDeterminize(b patternNFA, start int) PatternCompiled {
+	let mut index = Map[string, int]{}
+	let mut sets = [][]int{}
+	let mut states = []PatternState{}
+	let first = b.patternClosure([]int{start})
+	index[patternKey(first)] = 0
+	sets = sets.Append(first)
+	states = states.Append(PatternState{Accept: b.patternAccepts(first), Edges: []PatternEdge{}})
+	let mut i = 0
+	for i < sets.Len() {
+		if sets.Len() > patternMaxStates {
+			return PatternRefused{Offset: 0, Message: "the pattern's automaton needs more than \(patternMaxStates) states; write a smaller pattern"}
+		}
+		// Split the runes at every edge's ends.
+		let mut cuts = []int{}
+		let mut edges = []PatternEdge{}
+		for q in sets[i] {
+			for e in b.ranges[q] {
+				edges = edges.Append(e)
+				cuts = cuts.Append(e.Lo)
+				cuts = cuts.Append(e.Hi + 1)
+			}
+		}
+		cuts = slices.Sort(cuts)
+		let mut out = []PatternEdge{}
+		for k in 1..cuts.Len() {
+			let lo = cuts[k-1]
+			let hi = cuts[k] - 1
+			if lo > hi {
+				continue
+			}
+			let mut targets = []int{}
+			for e in edges {
+				if e.Lo <= lo && hi <= e.Hi {
+					targets = targets.Append(e.To)
+				}
+			}
+			if targets.Len() == 0 {
+				continue
+			}
+			let next = b.patternClosure(targets)
+			let key = patternKey(next)
+			let to = match index.Get(key) {
+			case option.Some{Value: j}:
+				j
+			case option.None:
+				index[key] = sets.Len()
+				sets = sets.Append(next)
+				states = states.Append(PatternState{Accept: b.patternAccepts(next), Edges: []PatternEdge{}})
+				sets.Len() - 1
+			}
+			let n = out.Len()
+			if n > 0 && out[n-1].To == to && out[n-1].Hi+1 == lo {
+				out[n-1] = PatternEdge{Lo: out[n-1].Lo, Hi: hi, To: to}
+				continue
+			}
+			out = out.Append(PatternEdge{Lo: lo, Hi: hi, To: to})
+		}
+		states[i] = PatternState{Accept: states[i].Accept, Edges: out}
+		i = i + 1
+	}
+	PatternBuilt{Pattern{Source: "", States: states}}
+}
+
+// patternMinimize merges the states no input tells apart (Moore) and drops
+// the states that reach no accepting state, keeping the start as state 0
+// and numbering the rest in the order a walk from the start meets them.
+func patternMinimize(p Pattern) Pattern {
+	let n = p.States.Len()
+	let mut live = []bool{}
+	for st in p.States {
+		live = live.Append(st.Accept)
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for q in 0..n {
+			if live[q] {
+				continue
+			}
+			for e in p.States[q].Edges {
+				if live[e.To] {
+					live[q] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	// Classes: by acceptance, then refined by the classes of the targets
+	// over the same rune spans.
+	let mut class = []int{}
+	for q in 0..n {
+		class = class.Append(if !live[q] { -1 } else if p.States[q].Accept { 1 } else { 0 })
+	}
+	for {
+		let mut ids = Map[string, int]{}
+		let mut next = []int{}
+		for q in 0..n {
+			if !live[q] {
+				next = next.Append(-1)
+				continue
+			}
+			let mut sb = strings.NewBuilder()
+			sb.WriteString("\(class[q])")
+			for e in p.patternLiveEdges(q, live, class) {
+				sb.WriteString("|\(e.Lo)-\(e.Hi):\(e.To)")
+			}
+			let key = sb.String()
+			let id = match ids.Get(key) {
+			case option.Some{Value: v}:
+				v
+			case option.None:
+				let v = ids.Len()
+				ids[key] = v
+				v
+			}
+			next = next.Append(id)
+		}
+		let same = patternDistinct(next) == patternDistinct(class)
+		class = next
+		if same {
+			break
+		}
+	}
+	if !live[0] {
+		return Pattern{Source: p.Source, States: []PatternState{PatternState{Accept: false, Edges: []PatternEdge{}}}}
+	}
+	// Renumber in the order a walk from the start meets the classes.
+	let mut number = Map[int, int]{}
+	let mut order = []int{0}
+	number[class[0]] = 0
+	let mut out = []PatternState{}
+	let mut i = 0
+	for i < order.Len() {
+		let q = order[i]
+		let mut edges = []PatternEdge{}
+		for e in p.patternLiveEdges(q, live, class) {
+			let to = match number.Get(e.To) {
+			case option.Some{Value: v}:
+				v
+			case option.None:
+				let v = order.Len()
+				number[e.To] = v
+				for r in 0..n {
+					if class[r] == e.To {
+						order = order.Append(r)
+						break
+					}
+				}
+				v
+			}
+			edges = edges.Append(PatternEdge{Lo: e.Lo, Hi: e.Hi, To: to})
+		}
+		out = out.Append(PatternState{Accept: p.States[q].Accept, Edges: edges})
+		i = i + 1
+	}
+	Pattern{Source: p.Source, States: out}
+}
+
+// patternDistinct is how many distinct values xs holds.
+func patternDistinct(xs []int) int {
+	let mut seen = Map[int, bool]{}
+	for x in xs {
+		seen[x] = true
+	}
+	seen.Len()
+}
+
+// patternLiveEdges are q's edges to live states with each target replaced
+// by its class, adjacent spans of one class merged.
+func patternLiveEdges(p Pattern, q int, live []bool, class []int) []PatternEdge {
+	let mut out = []PatternEdge{}
+	for e in p.States[q].Edges {
+		if !live[e.To] {
+			continue
+		}
+		let to = class[e.To]
+		let n = out.Len()
+		if n > 0 && out[n-1].To == to && out[n-1].Hi+1 == e.Lo {
+			out[n-1] = PatternEdge{Lo: out[n-1].Lo, Hi: e.Hi, To: to}
+			continue
+		}
+		out = out.Append(PatternEdge{Lo: e.Lo, Hi: e.Hi, To: to})
+	}
+	out
+}
+
+// AdmitsAgreesWithBacktracking: for a pattern drawn from the grammar and
+// a string drawn over the runes it meets, the compiled automaton admits
+// the string exactly when a naive backtracking matcher over the drawn
+// tree (patternRefEnds, the reference) matches the whole of it. A failing
+// seed's report names the pattern, the string and both answers.
+law AdmitsAgreesWithBacktracking(seed int) {
+	let mut g = patternGen{x: (seed%2147483648 + 2147483648) % 2147483648, nodes: []patternRefNode{}}
+	let (root, text) = g.patternDraw(0)
+	let alphabet = "abc0-9_ \n"
+	let mut report = ""
+	match CompilePattern(text) {
+	case PatternBuilt as built:
+		for _ in 0..8 {
+			let mut sb = strings.NewBuilder()
+			for _ in 0..g.patternPick(6) {
+				let k = g.patternPick(alphabet.Len())
+				sb.WriteString(alphabet[k : k+1])
+			}
+			let s = sb.String()
+			let want = slices.Contains(patternRefEnds(g.nodes, root, s, 0), s.Len())
+			let got = built.Pattern.Admits(s)
+			if got != want && report == "" {
+				report = "pattern \(strconv.Quote(text)) on \(strconv.Quote(s)): automaton \(got), backtracking \(want)"
+			}
+		}
+	case PatternRefused as rf:
+		report = "pattern \(strconv.Quote(text)) of the grammar refused at \(rf.Offset): \(rf.Message)"
+	}
+	assert report == ""
+	true
+}
+
+// patternRefNode is a node of a drawn pattern, as the reference reads it:
+// a rune of ranges (negated when neg), a cat, an alt, a repeat, or empty.
+type patternRefNode { kind int, ranges []PatternEdge, neg bool, subs []int, min int, max int }
+
+// patternGen draws patterns: a linear congruential state and the drawn
+// nodes.
+type patternGen { x int, nodes []patternRefNode }
+
+func patternPick(g mut patternGen, n int) int {
+	g.x = (g.x*1103515245 + 12345) % 2147483648
+	(g.x / 65536) % n
+}
+
+func patternNodeOf(g mut patternGen, kind int, ranges []PatternEdge, neg bool, subs []int, min int, max int) int {
+	g.nodes = g.nodes.Append(patternRefNode{kind: kind, ranges: ranges, neg: neg, subs: subs, min: min, max: max})
+	g.nodes.Len() - 1
+}
+
+// patternDraw is a drawn pattern of the grammar: its tree and its text.
+func patternDraw(g mut patternGen, depth int) (int, string) {
+	let k = g.patternPick(if depth >= 3 { 4 } else { 9 })
+	let lits = "abc0-"
+	if k == 0 {
+		let i = g.patternPick(lits.Len())
+		let c = int(lits[i])
+		return (g.patternNodeOf(patternClass, patternOne(c), false, []int{}, 0, 0), lits[i : i+1])
+	}
+	if k == 1 {
+		return (g.patternNodeOf(patternClass, patternAny(), false, []int{}, 0, 0), ".")
+	}
+	if k == 2 {
+		let e = g.patternPick(5)
+		if e == 0 {
+			return (g.patternNodeOf(patternClass, patternDigits(), false, []int{}, 0, 0), "\\d")
+		}
+		if e == 1 {
+			return (g.patternNodeOf(patternClass, patternWords(), false, []int{}, 0, 0), "\\w")
+		}
+		if e == 2 {
+			return (g.patternNodeOf(patternClass, patternSpaces(), false, []int{}, 0, 0), "\\s")
+		}
+		if e == 3 {
+			return (g.patternNodeOf(patternClass, patternDigits(), true, []int{}, 0, 0), "\\D")
+		}
+		return (g.patternNodeOf(patternClass, patternOne(45), false, []int{}, 0, 0), "\\-")
+	}
+	if k == 3 {
+		let neg = g.patternPick(3) == 0
+		let mut text = if neg { "[^" } else { "[" }
+		let mut rs = []PatternEdge{}
+		for _ in 0..1+g.patternPick(2) {
+			let item = g.patternPick(4)
+			if item == 0 {
+				text = text + "a-c"
+				rs = rs.Append(PatternEdge{Lo: 97, Hi: 99, To: 0})
+			} else if item == 1 {
+				text = text + "0-9"
+				rs = rs.Append(PatternEdge{Lo: 48, Hi: 57, To: 0})
+			} else if item == 2 {
+				text = text + "\\s"
+				rs = rs.Concat(patternSpaces())
+			} else {
+				text = text + "_"
+				rs = rs.Append(PatternEdge{Lo: 95, Hi: 95, To: 0})
+			}
+		}
+		return (g.patternNodeOf(patternClass, rs, neg, []int{}, 0, 0), text + "]")
+	}
+	if k == 4 || k == 5 {
+		let (a, ta) = g.patternDraw(depth + 1)
+		let (b, tb) = g.patternDraw(depth + 1)
+		return (g.patternNodeOf(patternCat, []PatternEdge{}, false, []int{a, b}, 0, 0), ta + tb)
+	}
+	if k == 6 {
+		let (a, ta) = g.patternDraw(depth + 1)
+		if g.patternPick(4) == 0 {
+			let e = g.patternNodeOf(patternEmpty, []PatternEdge{}, false, []int{}, 0, 0)
+			return (g.patternNodeOf(patternAlt, []PatternEdge{}, false, []int{a, e}, 0, 0), "(?:" + ta + "|)")
+		}
+		let (b, tb) = g.patternDraw(depth + 1)
+		return (g.patternNodeOf(patternAlt, []PatternEdge{}, false, []int{a, b}, 0, 0), "(?:" + ta + "|" + tb + ")")
+	}
+	if k == 7 {
+		let (a, ta) = g.patternDraw(depth + 1)
+		let op = g.patternPick(6)
+		let n = g.patternPick(3)
+		let m = n + g.patternPick(2)
+		let (lo, hi, opText) = if op == 0 { (0, -1, "*") } else if op == 1 { (1, -1, "+") } else if op == 2 { (0, 1, "?") } else if op == 3 { (n, n, "{\(n)}") } else if op == 4 { (n, -1, "{\(n),}") } else { (n, m, "{\(n),\(m)}") }
+		let lazy = if g.patternPick(4) == 0 { "?" } else { "" }
+		return (g.patternNodeOf(patternRepeat, []PatternEdge{}, false, []int{a}, lo, hi), "(?:" + ta + ")" + opText + lazy)
+	}
+	let (a, ta) = g.patternDraw(depth + 1)
+	(a, "(" + ta + ")")
+}
+
+// patternRefEnds is the reference: the ends of every way the node n
+// matches s from i, by trying each, the drawn strings being ASCII.
+func patternRefEnds(nodes []patternRefNode, n int, s string, i int) []int {
+	let nd = nodes[n]
+	if nd.kind == patternEmpty {
+		return []int{i}
+	}
+	if nd.kind == patternClass {
+		if i >= s.Len() {
+			return []int{}
+		}
+		let c = int(s[i])
+		let mut inside = false
+		for r in nd.ranges {
+			inside = inside || r.Lo <= c && c <= r.Hi
+		}
+		return if inside != nd.neg { []int{i + 1} } else { []int{} }
+	}
+	if nd.kind == patternCat {
+		let mut cur = []int{i}
+		for sub in nd.subs {
+			cur = patternRefStep(nodes, sub, s, cur)
+		}
+		return cur
+	}
+	if nd.kind == patternAlt {
+		let mut out = []int{}
+		for sub in nd.subs {
+			for e in patternRefEnds(nodes, sub, s, i) {
+				out = slices.AppendUnique(out, e)
+			}
+		}
+		return out
+	}
+	let mut cur = []int{i}
+	for _ in 0..nd.min {
+		cur = patternRefStep(nodes, nd.subs[0], s, cur)
+	}
+	let mut out = cur
+	if nd.max < 0 {
+		let mut grew = true
+		for grew {
+			grew = false
+			for e in patternRefStep(nodes, nd.subs[0], s, out) {
+				if !slices.Contains(out, e) {
+					out = out.Append(e)
+					grew = true
+				}
+			}
+		}
+		return out
+	}
+	for _ in nd.min..nd.max {
+		cur = patternRefStep(nodes, nd.subs[0], s, cur)
+		for e in cur {
+			out = slices.AppendUnique(out, e)
+		}
+	}
+	out
+}
+
+func patternRefStep(nodes []patternRefNode, n int, s string, from []int) []int {
+	let mut out = []int{}
+	for i in from {
+		for e in patternRefEnds(nodes, n, s, i) {
+			out = slices.AppendUnique(out, e)
+		}
+	}
+	out
+}
+
+// patternRecorded is the Go checker's answers (internal/stage0/check,
+// CompilePattern and Match), recorded once while it lives
+// (testdata/pattern-go-answers.txt; its first line names how). Each line
+// is a pattern and an input, quoted, and Go's answer: 1 or 0, or the
+// refusal's offset and message; a "states" line is the count of states of
+// the pattern's minimal automaton.
+let patternRecorded = embedded[string]("testdata/pattern-go-answers.txt")
+
+// patternRecordedHolds is whether the recorded line f answers here as Go
+// answered it.
+func patternRecordedHolds(f []string) bool {
+	let pat = strconv.Unquote(f[1]) catch { case strconv.Malformed: return false }
+	let compiled = CompilePattern(pat)
+	if f[0] == "states" {
+		return match compiled {
+		case PatternBuilt as b:
+			"\(b.Pattern.States.Len())" == f[2]
+		case PatternRefused:
+			false
+		}
+	}
+	if f[0] == "refused" {
+		return match compiled {
+		case PatternBuilt:
+			false
+		case PatternRefused as r:
+			"\(r.Offset)" == f[2] && r.Message == f[3]
+		}
+	}
+	let input = strconv.Unquote(f[2]) catch { case strconv.Malformed: return false }
+	match compiled {
+	case PatternBuilt as b:
+		(if b.Pattern.Admits(input) { "1" } else { "0" }) == f[3]
+	case PatternRefused:
+		false
+	}
+}
+
+// AgreesWithRecordedGo: the automaton admits every recorded input as the
+// Go checker's matcher did, refuses every recorded pattern at its offset
+// with its message, and has as many states as Go's for the recorded
+// patterns of the tree (flag.ShortName, domain-search's Label).
+law AgreesWithRecordedGo() {
+	let mut seen = 0
+	for line in strings.Split(patternRecorded, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		assert (if patternRecordedHolds(f) { "" } else { line }) == ""
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}
