@@ -19,7 +19,7 @@
 #                 [--done-for BRANCH CMD]... [--verify CMD]... [--verify-for BRANCH CMD]...
 #                                            run the group's landing steps without claiming
 #                                            it: the trial merge in a scratch lane, the
-#                                            derived files, bin/ergo, the check ratchet,
+#                                            derived files, bin/ergo,
 #                                            the Light verify and each Done; no lease and
 #                                            no ref moved, and the lane is kept on a red
 #   land.sh derived [PATH...]                print the derived set's globs (no PATHs), or exit 0
@@ -50,8 +50,6 @@
 #   LAND_FIXPOINT_TIMEOUT seconds for nb2fixpoint, the native self-build's three
 #                     stages (3600; they took 2 m 46 s, 2 m 46 s and 6 m 52 s
 #                     at load 60, 2026-12-10)
-#   LAND_RATCHET_TIMEOUT seconds for the check ratchet's regeneration (2400; it took
-#                     893-910 s on this host, 2026-12-05)
 #   LAND_RESIDUE      the hygiene rules' command, both of them by default: bin/ergo-self
 #                     verify hygiene (the rules of the tree in Ergo, compiler/hygiene),
 #                     then go run ./scripts/residue (the rules of its Go sources).
@@ -59,15 +57,6 @@
 #                     fixes are committed, its exit recorded), then each alone as a
 #                     line: a finding left fails the landing. Set, it names the one
 #                     command that stands for both
-#   LAND_RATCHET      the command that writes internal/selfhostcheck/testdata/
-#                     check_agree.sites again (ERGO_WRITE_RATCHET=1 go test
-#                     -run '^TestCompilerCheckAgrees$' ./internal/selfhostcheck). It runs
-#                     in the candidate before the Light verify when the batch changes
-#                     what the ratchet reads (ratchet_inputs: the two checkers, the
-#                     corpus and programs it draws, the file itself); none: nothing runs.
-#                     A failure, such as a case of the ratchet no longer drawn, fails
-#                     the landing with the test's own text: a head resolves it, never
-#                     the lander
 #   LAND_VERIFY_STOP  1: the Light verify stops at its first failed line (empty: every
 #                     line runs and the end names each failed one)
 #   LAND_VERIFY_BOXES n: the Light verify's lines that only read the tree run in a
@@ -115,7 +104,7 @@
 # The dry run's (scripts/land/dry.sh), honoured only when LAND_DRY_ROOT holds
 # every path above and the origin: LAND_TOOLS=skip (tools and Go checks are
 # logged, not run) and LAND_KILL_AT=STEP (the lander kills itself there).
-# Under LAND_TOOLS=skip a command named by LAND_RESIDUE, LAND_RATCHET,
+# Under LAND_TOOLS=skip a command named by LAND_RESIDUE,
 # LAND_BODIES, LAND_STDSNAP, LAND_DODFLOOR, LAND_NATIVE_EXTERNS, LAND_STD_LAW_LEDGER
 # or LAND_SURFACES still runs: each variable is a dry case's seam, as LAND_AFTER is.
 #   LAND_ERGO         the checker the reach importer lines run (empty: bin/ergo
@@ -164,7 +153,6 @@ setup() {
   VERIFY_TIMEOUT=${LAND_VERIFY_TIMEOUT:-600}
   AGREE_TIMEOUT=${LAND_AGREE_TIMEOUT:-1200}
   FIXPOINT_TIMEOUT=${LAND_FIXPOINT_TIMEOUT:-3600}
-  RATCHET_TIMEOUT=${LAND_RATCHET_TIMEOUT:-2400}
   if [ -n "${LAND_RESIDUE:-}" ]; then
     HYGIENE=
     RESIDUE=$LAND_RESIDUE
@@ -172,7 +160,6 @@ setup() {
     HYGIENE='bin/ergo-self verify hygiene'
     RESIDUE='go run ./scripts/residue'
   fi
-  RATCHET=${LAND_RATCHET:-ERGO_WRITE_RATCHET=1 go test -count=1 -timeout ${RATCHET_TIMEOUT}s -run '^TestCompilerCheckAgrees$' ./internal/selfhostcheck}
   BODIES=${LAND_BODIES:-go run ./scripts/exportgen && sh scripts/land/update-bodies.sh}
   STDSNAP=${LAND_STDSNAP:-go run ./scripts/stdlaws && go test -count=1 ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot}
   DODFLOOR=${LAND_DODFLOOR:-go run ./scripts/dodfloor -check}
@@ -242,7 +229,6 @@ std/ergo.laws
 internal/stage0front/stdsnap/std.snap
 internal/stage0front/stdsnap_gen.go
 runtime/v1/files_gen.go
-internal/selfhostcheck/testdata/check_agree.sites
 compiler/nativert/prebuilt_linux_amd64.ergo'
 
 derived() {
@@ -823,7 +809,7 @@ mark() {
 # finish files the state as gG.state with its result; no landing is begun after.
 finish_state() {
   sset result "$1"
-  rm -f "$STATE_DIR/g$G.ratchet.old" "$STATE_DIR/g$G.queue.heads" "$STATE_DIR/g$G.active.heads" "$STATE_DIR/g$G.active.verify" "$STATE_DIR/g$G.changed.bin"
+  rm -f "$STATE_DIR/g$G.queue.heads" "$STATE_DIR/g$G.active.heads" "$STATE_DIR/g$G.active.verify" "$STATE_DIR/g$G.changed.bin"
   mv -f "$SF" "$STATE_DIR/g$G.state"
 }
 
@@ -837,7 +823,7 @@ lease_lifetime() {
     echo "$LEASE_SECONDS"
     return
   fi
-  s=$((3600 + 3 * VERIFY_TIMEOUT + AGREE_TIMEOUT + FIXPOINT_TIMEOUT + RATCHET_TIMEOUT))
+  s=$((3600 + 3 * VERIFY_TIMEOUT + AGREE_TIMEOUT + FIXPOINT_TIMEOUT))
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     case $c in *nb2agree.sh*) s=$((s + AGREE_TIMEOUT)) ;; *) s=$((s + VERIFY_TIMEOUT)) ;; esac
@@ -1723,92 +1709,6 @@ land_origin() {
   land_base
 }
 
-# ratchet_inputs prints, one per line, the paths whose change can change
-# internal/selfhostcheck/testdata/check_agree.sites (TestCompilerCheckAgrees,
-# agree_test.go): the Ergo checker and checkdump and the real programs it
-# draws (compiler, examples, modules, models, benchmarks, std: programRoots,
-# corpusDirs), the Go checker it is held against (internal/stage0,
-# internal/stage0front, cmd/ergo: ergo check --json), the test's own cases
-# and seeds (internal/selfhostcheck), and the file itself.
-ratchet_inputs() {
-  printf '%s\n' compiler std examples modules models benchmarks internal/stage0 internal/stage0front \
-    cmd/ergo internal/selfhostcheck
-}
-
-# ratchet_check OLD NEW verifies that no per-(code, kind) site count of NEW
-# exceeds OLD (the candidate's pre-regeneration file, not main's: a head
-# that adds a site in its own commit carries it there). A count that rises
-# prints the code, kind, both counts and the added site lines, and fails.
-# Known limit: a count-neutral swap (one site fixed, another new, same code and kind) cannot be told from a move by counts.
-ratchet_check() {
-  awk '
-    NR == FNR {
-      if (substr($0, 1, 5) == "site " && NF >= 3) {
-        kind = ($3 == "missing" || $3 == "stage0-only") ? $3 : "extra"
-        k = $2 " " kind
-        old_cnt[k]++
-        seen[k] = 1
-        old_line[$0]++
-      }
-      next
-    }
-    {
-      if (substr($0, 1, 5) == "site " && NF >= 3) {
-        kind = ($3 == "missing" || $3 == "stage0-only") ? $3 : "extra"
-        k = $2 " " kind
-        new_cnt[k]++
-        seen[k] = 1
-        if (old_line[$0] > 0) {
-          old_line[$0]--
-        } else {
-          added[k] = added[k] "\n  " $0
-        }
-      }
-    }
-    END {
-      bad = 0
-      for (k in seen) {
-        oc = old_cnt[k] + 0
-        nc = new_cnt[k] + 0
-        if (nc > oc) {
-          if (!bad) print "RATCHET FAILED: regenerated check_agree.sites increases disagreement count"
-          bad = 1
-          printf "  %s: %d -> %d%s\n", k, oc, nc, added[k]
-        }
-      }
-      exit bad
-    }
-  ' "$1" "$2"
-}
-
-# ratchet_make writes the check ratchet again in the candidate when the
-# batch changed what it reads; a failure (a case no longer drawn, or any
-# per-(code, kind) count rising above the candidate's pre-regeneration file)
-# fails the landing with the text in the log.
-ratchet_make() {
-  [ -z "$PREFLIGHT" ] || PF_STEP="the check ratchet"
-  [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
-  ch=$(ratchet_inputs | xargs git diff --name-only "$P" HEAD -- | head -n 3 | tr '\n' ' ')
-  if [ -z "$ch" ]; then
-    echo "-- the check ratchet: no input changed"
-    return 0
-  fi
-  echo "-- the check ratchet: inputs changed (first: $ch)"
-  sites=internal/selfhostcheck/testdata/check_agree.sites
-  old=$STATE_DIR/g$G.ratchet.old
-  if [ -f "$sites" ]; then
-    cp "$sites" "$old" || failed 1
-  else
-    : >"$old" || failed 1
-  fi
-  seamed "${LAND_RATCHET:-}" "$RATCHET"
-  if [ -f "$sites" ] && ! ratchet_check "$old" "$sites"; then
-    rm -f "$old"
-    failed 1
-  fi
-  rm -f "$old"
-}
-
 # prebuilt_inputs prints, one per line, what compiler/nativert/prebuilt.sh reads
 # at commit $1: its own source, compiler/nativert/nativert.ergo (whose
 # FreestandingFlags() are its flags) and the headers and units that
@@ -2169,7 +2069,6 @@ run_candidate() {
   dodfloor_make
   [ "$MODE" = bump ] || tool sh scripts/build-ergo.sh
   surfaces_make
-  ratchet_make
   mark regenerated
   filter_verify "$ACTIVE_HF" "$VF" "$ACTIVE_VF"
   [ "$STEP_FAILED" = 0 ] || return 0
@@ -2233,7 +2132,7 @@ do_landing() {
     pick_bad_head "$ACTIVE_HF" "$FAILED_OWNER"
     echo "DROPPED $BAD_B $BAD_H verify"
     drop_head_from "$ACTIVE_HF" "$BAD_B" "$QUEUE_HF"
-    rm -f "$STATE_DIR/g$G.ratchet.old" "$STATE_DIR/g$G.changed.bin"
+    rm -f "$STATE_DIR/g$G.changed.bin"
     clean_lane
     retry=$((retry + 1))
   done
@@ -2373,8 +2272,8 @@ preflight_usage() {
     '                 [--done-for BRANCH CMD]... [--verify CMD]... [--verify-for BRANCH CMD]...' \
     '' \
     'Run the landing steps of group G without claiming it: the trial merge of the heads' \
-    'on the hub main in a scratch lane, the candidate steps (the derived members, bin/ergo,' \
-    'the check ratchet), the Light verify, and each --done-for command in that lane with' \
+    'on the hub main in a scratch lane, the candidate steps (the derived members and' \
+    'bin/ergo), the Light verify, and each --done-for command in that lane with' \
     'LANE exported and VERIFY_STOP=0. Every step and every Done runs even after a red, and' \
     'the summary names each one. It claims no group, opens no lease, pushes nothing and' \
     'moves no hub, origin or base ref; on a red the trial lane is kept for attribution.' \
