@@ -2017,3 +2017,109 @@ law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider() {
 	}
 	held && caught && drawn == 2
 }
+
+// selflawsVerdictWord is a member-law run's verdict level word: proved when
+// the run listed every provider value and argument (types.md, Laws 10, one
+// rule), tested when it drew them.
+func selflawsVerdictWord(r LawResult) string {
+	if r.Exhaustive {
+		return "proved"
+	}
+	"tested"
+}
+
+// selflawsVerdictLedger is the 12 json.text and xml.text (law, provider)
+// lines of std/ergo.laws: the ledger's words the runner's verdict level
+// must equal (11 proved, json.Text.SetCommaSets tested).
+let selflawsVerdictLedger = "law json.Text.PlainIsRaw for json.text proved by native\n" +
+	"law json.Text.RawJoins for json.text proved by native\n" +
+	"law json.Text.SepAfterSet for json.text proved by native\n" +
+	"law json.Text.SetCommaLast for json.text proved by native\n" +
+	"law json.Text.SetCommaSets for json.text tested by native\n" +
+	"law json.Text.SetCommaSinks for json.text proved by native\n" +
+	"law json.Text.SetCommaSinksBool for json.text proved by native\n" +
+	"law json.Text.SetCommaSinksFloat for json.text proved by native\n" +
+	"law json.Text.SetCommaSinksInt for json.text proved by native\n" +
+	"law json.Text.SetCommaSinksString for json.text proved by native\n" +
+	"law json.Text.SetCommaSinksUint for json.text proved by native\n" +
+	"law xml.Text.RawJoins for xml.text proved by native\n"
+
+type selflawsVerdictLine {
+	name     string,
+	provider string,
+	word     string,
+}
+
+func selflawsVerdictLedgerLines(text string) []selflawsVerdictLine {
+	let mut out = []selflawsVerdictLine{}
+	for line in strings.Split(text, "\n") {
+		let fields = strings.Fields(line)
+		if fields.Len() < 5 || fields[0] != "law" || fields[2] != "for" {
+			continue
+		}
+		out = out.Append(selflawsVerdictLine{name: fields[1], provider: fields[3], word: fields[4]})
+	}
+	out
+}
+
+func selflawsVerdictLineKey(name string, provider string) string {
+	name + " for " + provider
+}
+
+// selflawsVerdictLineParams is the run's input types for a ledger line:
+// the finite bool runs the ledger records proved, and the drawn string run
+// of json.Text.SetCommaSets the ledger records tested.
+func selflawsVerdictLineParams(name string) []int {
+	if name == "json.Text.SetCommaSets" {
+		return []int{mir.TString}
+	}
+	[]int{mir.TBool}
+}
+
+// NativeVerdictLevelsEqualTheLedgers: the native member-law runner's
+// verdict level word for the 12 json.text and xml.text (law, provider)
+// lines of std/ergo.laws equals the ledger's words (11 proved,
+// json.Text.SetCommaSets tested): PlanInputs lists every value of the
+// finite bool runs (proved) and draws the string run (tested), and the
+// reporter says so.
+// Mutant: nb2-laws-exhaustive-run-reported-as-tested.
+law NativeVerdictLevelsEqualTheLedgers() {
+	let tab = mir.NewTable()
+	let refs = Map[string, RefinedType]{}
+	let lines = selflawsVerdictLedgerLines(selflawsVerdictLedger)
+	if lines.Len() != 12 {
+		return false
+	}
+	let mut matched = 0
+	for line in lines {
+		let (plan, err) = PlanInputs(tab, refs, selflawsVerdictLineKey(line.name, line.provider), selflawsVerdictLineParams(line.name), []ParamRef{}, uint64(1), 100)
+		if err != "" {
+			return false
+		}
+		let r = LawResult{
+			Pkg:          "",
+			Name:         line.name,
+			Label:        "",
+			Exhaustive:   plan.Exhaustive,
+			CasesRun:     plan.Cases.Len(),
+			InterpStatus: VHolds,
+			InterpWhy:    "",
+			InterpLane:   "",
+			Input:        "",
+			NativeStatus: VRefused,
+			NativeWhy:    "",
+			NativeLane:   "",
+			NativeInput:  "",
+			RCStatus:     VRefused,
+			RCWhy:        "",
+			RCLane:       "",
+			RCInput:      "",
+			Cached:       false,
+		}
+		if selflawsVerdictWord(r) != line.word {
+			return false
+		}
+		matched = matched + 1
+	}
+	matched == 12
+}
