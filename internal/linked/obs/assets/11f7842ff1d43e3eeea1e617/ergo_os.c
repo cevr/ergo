@@ -1156,18 +1156,24 @@ typedef struct ErgoReading {
 
 uint64_t ergo_os_mono_ns(void);
 
-static struct {
-    bool made;
-    uint64_t start;
-} mono0;
+/* The origin plus one (0: not yet read), set once by the run's first read
+   with one compare-and-set: two workers' first reads at once agree on the
+   winner's origin, with no lock on the read (ergo_host_clock_test.c). The
+   read is one plain load where no thread races it. A reading taken before
+   the winner's origin is 0, so none is below zero or falls. */
+static uint64_t mono0;
 
 int64_t ergo_time_host_mono(void) {
+    uint64_t o = __atomic_load_n(&mono0, __ATOMIC_RELAXED);
     uint64_t now = ergo_os_mono_ns();
-    if (!mono0.made) {
-        mono0.made = true;
-        mono0.start = now;
+    if (o == 0u) {
+        uint64_t want = now + 1u;
+        if (__atomic_compare_exchange_n(&mono0, &o, want, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+            o = want;
+        }
     }
-    return (int64_t)(now - mono0.start);
+    uint64_t start = o - 1u;
+    return now >= start ? (int64_t)(now - start) : 0;
 }
 
 ErgoReading ergo_time_host_now(void) {
