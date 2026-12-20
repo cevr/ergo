@@ -721,7 +721,12 @@ func collectPkgRefinements(refs mut Map[string, RefinedType], pkgPath string, d 
 			let nm = syntax.NameText(d.K.Parsed[r.File], r.Name)
 			if nm != "" {
 				let hasPat = typeWhereHasPattern(d.K.Parsed[r.File], nm)
-				*refs = (*refs).Put(pkgPath+"."+nm, RefinedType{Ref: rf.Value, HasPattern: hasPat})
+				// Pat is Some only if HasPattern (RefinedType).
+				let mut pat option.Option[facts.Pattern] = option.None
+				if hasPat {
+					pat = r.Pattern
+				}
+				*refs = (*refs).Put(pkgPath+"."+nm, RefinedType{Ref: rf.Value, HasPattern: hasPat, Pat: pat})
 			}
 		case option.None:
 		}
@@ -835,15 +840,17 @@ func lawsWidthSpans(lo int, hi int, w int) [][]int {
 
 // lawsPatternReach is, for each byte length k up to top, the states from
 // which p accepts after exactly k more bytes of valid UTF-8 (the Go
-// route's Matcher.Reach).
-func lawsPatternReach(p facts.Pattern, top int) [][]bool {
-	let mut out = [][]bool{}
-	let mut zero = []bool{}
-	for st in p.States {
-		zero = zero.Append(st.Accept)
+// route's Matcher.Reach): its rows from reach on, built as far as top.
+func lawsPatternReach(p facts.Pattern, reach [][]bool, top int) [][]bool {
+	let mut out = reach
+	if out.Len() == 0 {
+		let mut zero = []bool{}
+		for st in p.States {
+			zero = zero.Append(st.Accept)
+		}
+		out = out.Append(zero)
 	}
-	out = out.Append(zero)
-	for k in 1..top+1 {
+	for k in out.Len()..top+1 {
 		let mut row = []bool{}
 		for st in p.States {
 			let mut ok = false
@@ -885,7 +892,9 @@ func lawsPatternLengths(pr lawsPatternRef) ([][]int, [][]bool) {
 			top = sp[0] + lawsPatternAhead + lawsPatternLenCap
 		}
 	}
-	let reach = lawsPatternReach(pr.Pat, top)
+	// The table grows only as far as a length is asked of it, as most
+	// patterns reach a length a few bytes past a span's start.
+	let mut reach = [][]bool{}
 	let mut out = [][]int{}
 	for sp in spans {
 		let hi = if sp[1] < 0 || sp[1] > top { top } else { sp[1] }
@@ -894,6 +903,7 @@ func lawsPatternLengths(pr lawsPatternRef) ([][]int, [][]bool) {
 			if k > sp[0]+lawsPatternAhead {
 				break
 			}
+			reach = lawsPatternReach(pr.Pat, reach, k)
 			if reach[k][0] {
 				first = k
 				break
@@ -906,6 +916,7 @@ func lawsPatternLengths(pr lawsPatternRef) ([][]int, [][]bool) {
 			if k > first+lawsPatternLenCap {
 				break
 			}
+			reach = lawsPatternReach(pr.Pat, reach, k)
 			if !reach[k][0] {
 				continue
 			}
@@ -996,20 +1007,80 @@ func lawsPlanPattern(pr lawsPatternRef, cand candidate, opts Options) (option.Op
 // Every value drawn is one the automaton admits, as the law's v is a
 // value of the type.
 func lawsPatternPlan(pr lawsPatternRef, label string, seed uint64, seededCount int) (InputPlan, string) {
-	let (lens, reach) = lawsPatternLengths(pr)
-	if lens.Len() == 0 {
+	let g = lawsPatternGenOf(pr.Ref, pr.Pat)
+	if g.lens.Len() == 0 {
 		return (InputPlan{Exhaustive: false, Cases: [][]interp.V{}}, lawsPatternNoLength)
 	}
 	let count = if seededCount <= 0 { DefaultSeededCases } else { seededCount }
 	let mut r = newRng(seed, label)
 	let mut cases = [][]interp.V{}
 	for _ in 0..count {
-		let sp = lens[nextIntn(&r, lens.Len())]
-		let mode = nextIntn(&r, 4)
-		let n = if mode == 0 { sp[0] } else if mode == 1 { sp[1] } else { sp[0] + nextIntn(&r, sp[1]-sp[0]+1) }
-		cases = cases.Append([]interp.V{strVal(lawsPatternWalk(&r, pr.Pat, reach, n))})
+		cases = cases.Append([]interp.V{strVal(g.lawsPatternGenDraw(&r))})
 	}
 	(InputPlan{Exhaustive: false, Cases: cases}, "")
+}
+
+// lawsPatternGen is the one generator of a pattern-refined string: the
+// lengths its refinement and automaton reach (lawsPatternLengths) and the
+// reach table its walk reads. The where-law's plan (lawsPatternPlan) and
+// a law parameter of the type, nested too (genVal), draw with it, and the
+// shrinker keeps a candidate only if it is a value of it
+// (domainPatternKept).
+type lawsPatternGen { pat facts.Pattern, lens [][]int, reach [][]bool }
+
+func lawsPatternGenOf(rf facts.Refinement, pat facts.Pattern) lawsPatternGen {
+	let (lens, reach) = lawsPatternLengths(lawsPatternRef{Ref: rf, Pat: pat})
+	lawsPatternGen{pat: pat, lens: lens, reach: reach}
+}
+
+// lawsPatternGenDraw is a value of g, drawn as the Go route's genRefined
+// draws one: a length of g.lens, a span each as likely, then its low end,
+// its high end or any length in it, half the time an end; then
+// lawsPatternWalk. g.lens is not empty.
+func lawsPatternGenDraw(g lawsPatternGen, r mut rng) string {
+	let sp = g.lens[nextIntn(r, g.lens.Len())]
+	let mode = nextIntn(r, 4)
+	let n = if mode == 0 { sp[0] } else if mode == 1 { sp[1] } else { sp[0] + nextIntn(r, sp[1]-sp[0]+1) }
+	lawsPatternWalk(r, g.pat, g.reach, n)
+}
+
+// lawsPatternGenLeast is the least value of g, where a shrink heads: its
+// shortest length, then at each step the lowest rune whose edge and width
+// still reach an accepting state in the bytes left. g.lens is not empty.
+func lawsPatternGenLeast(g lawsPatternGen) string {
+	let mut left = g.lens[0][0]
+	for sp in g.lens {
+		if sp[0] < left {
+			left = sp[0]
+		}
+	}
+	let mut out = strings.NewBuilder()
+	let mut q = 0
+	for left > 0 {
+		let mut best = -1
+		let mut bestTo = 0
+		let mut bestW = 0
+		for e in g.pat.States[q].Edges {
+			for w in 1..5 {
+				if w > left || !g.reach[left-w][e.To] {
+					continue
+				}
+				let spans = lawsWidthSpans(e.Lo, e.Hi, w)
+				if spans.Len() > 0 && (best < 0 || spans[0][0] < best) {
+					best = spans[0][0]
+					bestTo = e.To
+					bestW = w
+				}
+			}
+		}
+		if best < 0 {
+			break
+		}
+		out.WriteString(rune(best).RuneText())
+		q = bestTo
+		left = left - bestW
+	}
+	out.String()
 }
 
 // APatternRefinementsLawRunsAsTheGoRoute: the where-law of a refinement
