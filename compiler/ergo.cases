@@ -41,8 +41,12 @@ property compiler/nb2/fromcheck.TaskAlarmCancelsAndFiresAfterSettled tape h1:VW7
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:giHZmMyWwQWOxssT6ervaeThyqw+DTGzoURqSWUdSUc= -
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:lUuNOnvBd/fES1z9G7pZyik1bJ0mF3LsrMoHdveVhH4= -
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:MlUPPFzr0J/uF8ukvzFSDimuc80uUldOh3B/LfwgKZw= -
+property compiler/nb2/interp.AdvanceRunsTheWokenFibersAtEachInstant tape h1:00iiQalEOdsSrs5PpvT+5B2WwWPhBrGKXobBED37XuY= -
+property compiler/nb2/interp.LimitStepsEndsOverStepsAtItsBudget tape h1:y64zxYFMAZe+jZDLw8JwO6lT/FzETxZD+hSYQ71lkAM= 0,1,0,2
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:nd3tau8e9ymGLFUrXtVy8HAJUsu1NAFZ9NlGrdrG4F8= -
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:Fd6pFwRqpxyV/p6ZE4UZ1jS+Qc2ZIoThSujvVbG8mG4= -
+property compiler/nb2/interp.StopWaitsForARefUpdate tape h1:BZvxitR9fvCyaOg7vKw4upIcb0XY3f/BG7aKudm740M= 0,1
+property compiler/nb2/interp.StoppedPushLeavesTheQueue tape h1:ycn3WVnuKTq6g4OyWgJfGG8QtanjA3hcuGtMT8IUqXE= -
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:+uAcAe28tSyvsbRiNueSKakwkTnS9WmUnwcacqofFrM= 1
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:uqzFN8KHzx0ZD5GuiAnHhxMkUtBEEJwBqOUJRfSlYBU= 1
 property compiler/objfmt.PrebuiltArm64RuntimeLinks tape h1:2Dh2PsdkJc86+wJdIfzWz+W1iBIbJ9o4IHlKXcq2Qq8= -
