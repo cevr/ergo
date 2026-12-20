@@ -162,10 +162,7 @@ let NatJsonOpenChecked = uint32(316)
 let NatJsonSettleText = uint32(317)
 // NatTomlParse parses TOML 1.0 text into canonical JSON or fails Malformed.
 let NatTomlParse = uint32(318)
-// NatCsvReadAll parses RFC 4180 CSV text into [][]string or fails ParseError.
-let NatCsvReadAll = uint32(319)
-// NatCsvFormat formats [][]string rows into RFC 4180 CSV text.
-let NatCsvFormat = uint32(320)
+// Ids 319 and 320 (csv.ReadAll, csv.Format) are free: those externs run their std/native.externs Ergo bodies (eval/externrows_test.ergo NativesWithARowAgreeWithTheirRowsBody found both apart from Go's).
 // NatCbCsvScan scans CSV rows incrementally calling callback for each row.
 let NatCbCsvScan = uint32(321)
 
@@ -597,29 +594,6 @@ func csvParseAll(text string) (csvRowPos, int, int, string, string) {
 	(csvRowPos{Fields: fields, Lines: lines, Cols: cols}, 0, 0, "", "")
 }
 
-func csvFormatField(s string) string {
-	if !strings.Contains(s, ",") && !strings.Contains(s, "\"") && !strings.Contains(s, "\n") && !strings.Contains(s, "\r") {
-		return s
-	}
-	"\"" + strings.ReplaceAll(s, "\"", "\"\"") + "\""
-}
-
-func csvFormatAll(rows [][]string) string {
-	let mut out = ""
-	for row in rows {
-		if row.Len() == 1 && row[0] == "" {
-			out = out + "\"\"\n"
-			continue
-		}
-		let mut parts = slices.WithCapacity[string](row.Len())
-		for f in row {
-			parts = parts.Append(csvFormatField(f))
-		}
-		out = out + strings.Join(parts, ",") + "\n"
-	}
-	out
-}
-
 func sha1SumBytes(msg []byte) []byte {
 	let mut padded = slices.WithCapacity[byte](msg.Len() + 72)
 	for b in msg {
@@ -989,8 +963,6 @@ func ResolveRound2PureNativeID(fullName string) uint32 {
 	if fullName == "json.settleText" { return NatJsonSettleText }
 	if fullName == "rpc.Tagged" { return NatRpcTagged }
 	if fullName == "toml.parse" { return NatTomlParse }
-	if fullName == "csv.ReadAll" { return NatCsvReadAll }
-	if fullName == "csv.Format" { return NatCsvFormat }
 	if fullName == "csv.scan" { return NatCbCsvScan }
 	if fullName == "build.InFold" { return NatBuildInFold }
 	if fullName == "build.Known" { return NatBuildKnown }
@@ -1119,6 +1091,9 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 	}
 	if id == NatStrHint {
 		return (MakeIntVal(prog.Types, TypeInt, uint64(0)), UnitVal(), "", uint64(1))
+	}
+	if id == NatCivilBuffer && (Int64FromBits(args[0].Data) < int64(0) || Int64FromBits(args[0].Data) > builtinsSliceBound) {
+		return (UnitVal(), UnitVal(), "runtime error: makeslice: cap out of range", uint64(1))
 	}
 	if id == NatStrBorrow || id == NatCivilBuffer {
 		return (MakeSliceVal(&prog.Arena, TypeBytes, []Val{}, uint32(0)), UnitVal(), "", uint64(1))
@@ -1450,43 +1425,6 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		}
 		return (AllocStrVal(&prog.Arena, TypeString, out), UnitVal(), "", uint64(1 + txt.Len()))
 	}
-	if id == NatCsvReadAll {
-		let txt = ReadStr(prog.Arena, args[0])
-		let (res, line, col, reason, msg) = csvParseAll(txt)
-		if msg != "" {
-			return (UnitVal(), makeStdRecordVal(prog, "ParseError", []string{"Line", "Column", "Reason", "Message"}, []Val{
-				MakeIntVal(prog.Types, TypeInt, uint64(line)),
-				MakeIntVal(prog.Types, TypeInt, uint64(col)),
-				AllocStrVal(&prog.Arena, TypeString, reason),
-				AllocStrVal(&prog.Arena, TypeString, msg),
-			}), "", uint64(1 + txt.Len()))
-		}
-		let strSliceT = InternSlice(&prog.Types, TypeString)
-		let mut rows = slices.WithCapacity[Val](res.Fields.Len())
-		for row in res.Fields {
-			let mut fVals = slices.WithCapacity[Val](row.Len())
-			for f in row {
-				fVals = fVals.Append(AllocStrVal(&prog.Arena, TypeString, f))
-			}
-			rows = rows.Append(MakeSliceVal(&prog.Arena, strSliceT, fVals, uint32(fVals.Len())))
-		}
-		return (MakeSliceVal(&prog.Arena, InternSlice(&prog.Types, strSliceT), rows, uint32(rows.Len())), UnitVal(), "", uint64(1 + txt.Len()))
-	}
-	if id == NatCsvFormat {
-		let n = int(ReadSliceLen(prog.Arena, args[0]))
-		let mut rows = slices.WithCapacity[[]string](n)
-		for i in 0..n {
-			let rVal = ReadSliceElem(prog.Arena, args[0], uint32(i))
-			let m = int(ReadSliceLen(prog.Arena, rVal))
-			let mut row = slices.WithCapacity[string](m)
-			for j in 0..m {
-				row = row.Append(ReadStr(prog.Arena, ReadSliceElem(prog.Arena, rVal, uint32(j))))
-			}
-			rows = rows.Append(row)
-		}
-		let txt = csvFormatAll(rows)
-		return (AllocStrVal(&prog.Arena, TypeString, txt), UnitVal(), "", uint64(1 + txt.Len()))
-	}
 	(UnitVal(), UnitVal(), "unsupported native", uint64(1))
 }
 
@@ -1506,7 +1444,6 @@ test CsvParseAndFormatRoundtrip {
 	assert msg == "" && rsn == "" && l == 0 && c == 0
 	assert parsed.Fields.Len() == 2
 	assert parsed.Fields[1][0] == "c,d"
-	assert csvFormatAll([][]string{[]string{""}, []string{"a", "b,c"}}) == "\"\"\na,\"b,c\"\n"
 }
 
 func pureNativeStrOutcome(prog mut Program, na mut NativeObjArena, id uint32, s string) string {
