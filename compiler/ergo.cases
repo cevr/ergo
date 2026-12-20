@@ -14,6 +14,7 @@ property compiler/cmd/ergo.exec.Runner.LookupUsesChildPath/for/taskRunCountingRu
 property compiler/cmd/ergo.exec.Runner.ShellRunsAsWritten/for/taskRunCountingRunner tape h1:8gRLZ7SLgXtNrtc/3Ank7XvPJRNpLW9T8OGxQkaH91w= -
 property compiler/conformance.ConformancePyJsonLaw tape h1:6G/HqBi5j7kcTVZokkzfh52wgIVEkhcMrJloE0JSg30= -
 property compiler/eval.BareVariantPatternMatchesANestedInstance tape h1:h740pt+WLHdtpaq/RLGGBddh5dP9+hqNq/MuYHmUkLg= -
+property compiler/eval.ConfigRedactedExternKeepsTheValue tape h1:05mkcaPZ8PBrQxV7j/dfKTLGrA5Hz1qdVKJo3peAm1g= -
 property compiler/eval.FieldReadThroughAMutParameterIsTheField tape h1:jHeQ0PVsN5oSCEB5NBdqW6OyFtKSzSMMdGceY3L9jTk= -
 property compiler/eval.MachineFormsBuildOrRefuseAsStageZero tape h1:nkl3Ed6CKxeyhvt5UsXb3LCfezqzjR9FLXqsWAmfh+M= 1
 property compiler/fix.RewriteRetiredNamesLaw tape h1:ssSAcVDnx/VeH2udG27kxozJS88HukY5Z342SN4mETU= -
