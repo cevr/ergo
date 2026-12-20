@@ -417,6 +417,9 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				// The body runs first, on a fiber of its own; this
 				// frame goes on with the start's value behind it.
 				let x = startTask(m, ins.S, vs)
+				if x.Kind == rParked && fb.budget != 0 && m.queue.Len() > 0 {
+					m.queue[0] = fiber{..m.queue[0], budget: fiberChildBudget(fb.budget)}
+				}
 				if x.Kind == rParked {
 					push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kGiven), args: []V{x.V}}})
 					return kindOnly(rParked)
@@ -445,6 +448,13 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				}
 				if ins.D >= 0 {
 					ls[ins.D] = w.V
+				}
+				continue
+			}
+			if ins.S == "ergo_task_limit_steps" {
+				// Off a fiber there is no budget to cap (ergo_task.c).
+				if fb.sched {
+					fiberLimitSteps(fb, vs[0].N)
 				}
 				continue
 			}
@@ -574,6 +584,13 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				enter(&ls, &m.Copied, f.LabelParams[ins.A], f.EdgeA[at])
 			}
 			pc = m.labels[fi][ins.A]
+			if pc <= at && fb.stopAt == 0 && fiberSpendStep(fb) {
+				// The step budget ran out at this back-edge (a reduction,
+				// as the native code counts it): the fiber stops here.
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
+				fb.stopAt = fb.st.top
+				return kindOnly(rParked)
+			}
 			if pc <= at && givesWay(m, *fb) {
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
 				return kindOnly(rParked)
@@ -588,6 +605,13 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				}
 			}
 			pc = if yes { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }
+			if pc <= at && fb.stopAt == 0 && fiberSpendStep(fb) {
+				// The step budget ran out at this back-edge (a reduction,
+				// as the native code counts it): the fiber stops here.
+				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
+				fb.stopAt = fb.st.top
+				return kindOnly(rParked)
+			}
 			if pc <= at && givesWay(m, *fb) {
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kFresh)})
 				return kindOnly(rParked)

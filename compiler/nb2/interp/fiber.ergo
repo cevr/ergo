@@ -130,7 +130,9 @@ func settle[F](s mut stack[F], base int) {
 // Set's cell its end goes to (set: a Set's member), -1 for none. ctx is
 // its context word, the machine's while it runs (swapIn): a fiber starts
 // with its starter's chain (newFiber), as the native route's task does.
-type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V, secondaries int, firstAction bool, defectSite string, siteSet bool, body V, memberID int, tf int, tfAt int }
+// budget is its step budget (std/task's LimitSteps, fiberLimitSteps): 0
+// none, b > 0 b - 1 reductions left, -1 spent (its stop ends OverSteps).
+type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V, secondaries int, firstAction bool, defectSite string, siteSet bool, body V, memberID int, tf int, tfAt int, budget int }
 
 func thenOf(k int) then { then{k: k, fn: -1, c: -1, acc: []V{}, args: []V{}, name: "", msg: "", baseSec: 0, baseFirst: false, baseSiteSet: false, baseSite: "", taskSite: "", setMember: 0, setPhase: 0} }
 
@@ -171,6 +173,9 @@ func pushCall(m mut Machine, fb mut fiber, caller frame, fn int, args []V) Resul
 	}
 	push(&fb.st, caller)
 	push(&fb.st, newFrame(m, fn, args))
+	if fb.budget > 0 && fb.stopAt == 0 && !fiberLeaf(m, fn) && fiberSpendStep(fb) {
+		fb.stopAt = fb.st.top
+	}
 	kindOnly(rPushed)
 }
 
@@ -182,7 +187,7 @@ func pastBound(m mut Machine, fn int) bool {
 // newFiber is a fiber that calls fi on args.
 func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
 	m.fibers = m.fibers + 1
-	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, body: unit(), memberID: 0, tf: -1, tfAt: 0}
+	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, body: unit(), memberID: 0, tf: -1, tfAt: 0, budget: 0}
 	if pastBound(m, fi) {
 		return fiber{..fb, r: defect(depthRefused()), done: true}
 	}
@@ -237,7 +242,7 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 		} else if n < fb.stopAt && !fiberMasked(*fb, n) {
 			fb.stopAt = n
 			fiberStopWithdraws(m, c)
-			r = endFrame(m, fb, c.fi, c.mark, c.em, defect(stopped))
+			r = endFrame(m, fb, c.fi, c.mark, c.em, defect(if fb.budget == -1 { fiberOverSteps } else { stopped }))
 		} else {
 			let fi = c.fi
 			let mark = c.mark
@@ -268,6 +273,9 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 func invoke(m mut Machine, fb mut fiber, fn int, args []V) Result {
 	if pastBound(m, fn) {
 		return defect(depthRefused())
+	}
+	if fb.budget > 0 && fb.stopAt == 0 && !fiberLeaf(m, fn) && fiberSpendStep(fb) {
+		fb.stopAt = fb.st.top + 1
 	}
 	let mark = m.slots.Len()
 	let em = m.exitFrames.Len()
@@ -953,6 +961,64 @@ law StopWaitsForARefUpdate(delta int) {
 	r.Kind == RValue && r.V.N == delta
 }
 
+// fiberStepsProg builds Main(b1, b2, k): a task calls LimitSteps(b1),
+// then LimitSteps(b2), then loops k times (k back-edges) and gives 7;
+// Main joins it and gives its exit status (tasks.ergo: 0 its value, 4
+// OverSteps).
+func fiberStepsProg() mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.NewFunc("Main", 3, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OClosure, 3, 1, -1, -1, 0, []int{0, 1, 2}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_spawn", 5, []int{3, 4, 4}),
+		tasksExt("ergo_task_join", -1, []int{5}),
+		tasksExt("ergo_task_exit", 6, []int{5}),
+		tasksIns(mir.OField, 7, 6, 0, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 7, -1, -1, 0, []int{}),
+	}, 0)
+	let body = mir.NewFunc("body", 3, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksExt("ergo_task_limit_steps", -1, []int{0}),
+		tasksExt("ergo_task_limit_steps", -1, []int{1}),
+		tasksIns(mir.OConst, 3, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		tasksIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OBin, 5, 3, 2, mir.BLt, 0, []int{}),
+		tasksIns(mir.OBranch, -1, 5, 1, 2, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.OBin, 3, 3, 4, mir.BAdd, 0, []int{}),
+		tasksIns(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 6, -1, -1, -1, 7, []int{}),
+		tasksIns(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+	}, 3)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, body}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// LimitStepsEndsOverStepsAtItsBudget: LimitSteps(n) on a task gives it n
+// more reductions (ergo_task.c's ergo_task_limit_steps): a loop of k
+// back-edges ends OverSteps when k passes the tightest positive limit
+// and ends with its value when it does not; a limit of zero or less does
+// nothing, and a looser second limit leaves the first (std/task's
+// LimitStepsStopsALoopAtItsBudget).
+//
+// Kills 'interp-limit-steps-limits-nothing' (LimitSteps sets no budget:
+// every loop ends with its value).
+law LimitStepsEndsOverStepsAtItsBudget(a int8, b int8, k uint8) {
+	let b1 = int(a) % 40
+	let b2 = int(b) % 40
+	let n = int(k) % 64
+	let mut tight = 0
+	for x in []int{b1, b2} {
+		if x > 0 && (tight == 0 || x < tight) {
+			tight = x
+		}
+	}
+	let want = if tight > 0 && n > tight { tasksStatusOverSteps } else { tasksStatusValue }
+	let mut m = New(fiberStepsProg(), 1000000)
+	let r = Run(&m, []V{IntV(b1), IntV(b2), IntV(n)})
+	r.Kind == RValue && r.V.N == want
+}
+
 // fiberStopDrains is whether frame c of a stopped fiber waits before it
 // unwinds: parked in a join (Wait's, ExitOf's or a Stop's) of a task that
 // still runs, it stops that task (fiberStopTask) and drains it, as
@@ -972,6 +1038,66 @@ func fiberStopDrains(m mut Machine, c frame) bool {
 		return false
 	}
 	fiberStopTask(m, cell)
+}
+
+// fiberOverSteps is the end of a fiber whose step budget ran out: its
+// task's status is OverSteps (fiberFinishEnd), as ergo_task_fiber.c's
+// ERGO_FIBER_OVER_STEPS.
+let fiberOverSteps = "nb2 interp: fiber over its step budget"
+
+// fiberLimitSteps is ergo_task_limit_steps(n) on fiber fb (ergo_task.c):
+// a budget of n more reductions from this call; a nonpositive n does
+// nothing, and a looser budget leaves a tighter one in place.
+func fiberLimitSteps(fb mut fiber, n int) {
+	if n <= 0 || fb.budget == -1 {
+		return
+	}
+	let want = if n >= 9223372036854775806 { 9223372036854775807 } else { n + 1 }
+	if fb.budget == 0 || want < fb.budget {
+		fb.budget = want
+	}
+}
+
+// fiberSpendStep counts one reduction of fb against its budget: true when
+// none was left, the budget is then spent and the caller stops fb.
+func fiberSpendStep(fb mut fiber) bool {
+	if fb.budget <= 0 {
+		return false
+	}
+	if fb.budget == 1 {
+		fb.budget = -1
+		return true
+	}
+	fb.budget = fb.budget - 1
+	false
+}
+
+// fiberChildBudget is the budget an unshielded child task starts with
+// under a starter's budget b, as ergo_task_fiber.c's
+// task_fiber_parent_limit gives it: what the starter has left, and a
+// starter with none left gives one reduction, the tightest limit there is.
+func fiberChildBudget(b int) int {
+	if b == 0 {
+		0
+	} else if b == -1 || b == 1 {
+		2
+	} else {
+		b
+	}
+}
+
+// fiberLeaf is whether function fn's entry counts no reduction: as the
+// native prologue of a function that calls nothing (emit's exempt), each
+// of its instructions is a jump, a branch, a label, a constant, an
+// arithmetic operation, a move or a return.
+func fiberLeaf(m mut Machine, fn int) bool {
+	for ins in m.P.Funcs[fn].Code {
+		let op = ins.Op
+		if op != mir.OJump && op != mir.OBranch && op != mir.OLabel && op != mir.OConst && op != mir.OUn && op != mir.OBin && op != mir.OMove && op != mir.ORet {
+			return false
+		}
+	}
+	true
 }
 
 // fiberMasked is whether frame n of fb runs masked: a Ref's Update or
@@ -1033,7 +1159,7 @@ func fiberFinishEnd(m mut Machine, fb mut fiber) bool {
 	if !fb.set {
 		if fb.r.Kind == RDefect {
 			let rec = tasksPlainRecordFrom(m, fb.r.Msg, fb.defectSite, "", fb.firstAction, fb.secondaries, 0)
-			let status = if fb.r.Msg == stopped { tasksStatusStopped } else { tasksStatusDefect }
+			let status = if fb.r.Msg == stopped { tasksStatusStopped } else if fb.r.Msg == fiberOverSteps { tasksStatusOverSteps } else { tasksStatusDefect }
 			tasksStoreTaskCellPlain(m, fb.cell, status, unit(), rec)
 		} else if fb.r.Kind == RFail {
 			tasksStoreTaskCellPlain(m, fb.cell, tasksStatusFailed, fb.r.V, tasksNoDefectRecord())
