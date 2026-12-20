@@ -31,8 +31,8 @@
       "origin": "wf10 STD-FLOAT-TEXT",
       "file": "std/strconv/uscale.ergo",
       "decl": "uscale",
-      "from": "\tlet (_, sticky) = gobits.Sub64(uint64(1), diff, uint64(0))\n\t((hi - below) >> s) | sticky",
-      "to": "\tlet (_, _) = gobits.Sub64(uint64(1), diff, uint64(0))\n\t(hi - below) >> s",
+      "from": "\tlet (_, sticky) = bits.Sub64(uint64(1), diff, uint64(0))\n\t((hi - below) >> s) | sticky",
+      "to": "\tlet (_, sticky) = bits.Sub64(uint64(1), diff, uint64(0))\n\t((hi - below) >> s) | (sticky >> uint64(1))",
       "rule": "The scaled value keeps a sticky bit for any nonzero part shifted out, so an inexact product never rounds as an exact half.",
       "killers": [
         "std/strconv:UscaleStickyKeepsLastDigit"
@@ -260,6 +260,18 @@
       "rule": "QuoteRune backslash-escapes a single quote inside a single-quoted rune literal, as Go's QuoteRune.",
       "killers": [
         "std/strconv:law:QuoteAgreesWithGo"
+      ]
+    },
+    {
+      "name": "strconv-recorded-print-range-end-moved",
+      "origin": "wf10 STD-UTF8-CLASSES-AND-STRCONV-HOLD-RECORDED-GO-ANSWERS",
+      "file": "std/strconv/tables.ergo",
+      "decl": "printRanges",
+      "from": "906, 908, 908,",
+      "to": "906, 908, 909,",
+      "rule": "isPrint is Go's strconv.IsPrint: U+038D is unassigned, not printable; Quote escapes it.",
+      "killers": [
+        "std/strconv:law:QuotesAndFloatsAgreeWithRecordedGo"
       ]
     }
   ]
