@@ -48,6 +48,30 @@
       "killers": [
         "std/datafile:law:FieldNamesAreDistinctIdentifiers"
       ]
+    },
+    {
+      "name": "datafile-json5-jsonc-skips-parse",
+      "origin": "wf10 DATAFILE-MAPS-JSONC-AND-JSON5-FILES",
+      "file": "std/datafile/json5.ergo",
+      "decl": "json5StrictC",
+      "from": "\ttry json.ParseJSONC(text, 0, 0)\n",
+      "to": "\ttext\n",
+      "rule": "JSONC maps through ParseJSONC; passing the text through leaves comments and trailing commas for json.Open, which refuses them.",
+      "killers": [
+        "std/datafile:law:JSONCMapsAsTheJSONOfItsValue"
+      ]
+    },
+    {
+      "name": "datafile-json5-json5-uses-jsonc",
+      "origin": "wf10 DATAFILE-MAPS-JSONC-AND-JSON5-FILES",
+      "file": "std/datafile/json5.ergo",
+      "decl": "json5Strict5",
+      "from": "\ttry json.ParseJSON5(text, 0, 0)\n",
+      "to": "\ttry json.ParseJSONC(text, 0, 0)\n",
+      "rule": "JSON5 maps through ParseJSON5; ParseJSONC refuses JSON5's single-quoted strings and its other extensions.",
+      "killers": [
+        "std/datafile:law:JSON5MapsAsTheJSONOfItsValue"
+      ]
     }
   ]
 }
