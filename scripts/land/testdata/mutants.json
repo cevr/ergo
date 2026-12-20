@@ -45,11 +45,6 @@
       "{root}/scripts/land/dry.sh",
       "16"
     ],
-    "dry-17": [
-      "sh",
-      "{root}/scripts/land/dry.sh",
-      "17"
-    ],
     "dry-18": [
       "sh",
       "{root}/scripts/land/dry.sh",
@@ -503,28 +498,6 @@
       "rule": "After residue's -fix pass, residue runs alone as a line of the Light verify: a finding left fails the landing and is named at the end; nothing lands.",
       "killers": [
         "command:dry-16"
-      ]
-    },
-    {
-      "name": "land-agree-sites-not-regenerated",
-      "origin": "wf10 V-LANDER-RESIDUE-BLOCKS-AND-SITES r1 (derived() named check_agree.sites but no landing command made it again: candidate 460 went red, '1 cases of the ratchet are no longer drawn')",
-      "file": "scripts/land/land.sh",
-      "from": "  ratchet_make\n  mark regenerated",
-      "to": "  mark regenerated",
-      "rule": "A batch that changes what TestCompilerCheckAgrees reads gets the check ratchet written again in the candidate, before the Light verify, its file in the regenerate commit; a failure fails the landing.",
-      "killers": [
-        "command:dry-17"
-      ]
-    },
-    {
-      "name": "land-ratchet-allows-new-site",
-      "origin": "wf10 V-LANDER-RESIDUE-BLOCKS-AND-SITES r2 (ERGO_WRITE_RATCHET=1 writes check_agree.sites and returns before checking added sites: a merged tree with a new disagreement would have it written into check_agree.sites by the lander)",
-      "file": "scripts/land/land.sh",
-      "from": "  if [ -f \"$sites\" ] && ! ratchet_check \"$old\" \"$sites\"; then\n    rm -f \"$old\"\n    failed 1\n  fi\n",
-      "to": "",
-      "rule": "A regeneration inside a landing may drop or move sites, and fails without landing when any per-(code, kind) count rises above the candidate's pre-regeneration file.",
-      "killers": [
-        "command:dry-17"
       ]
     },
     {
@@ -1030,7 +1003,7 @@
       "file": "scripts/land/land.sh",
       "from": "  run_candidate\n  git add -A && git commit -q -m \"chore: regenerate (pre-flight g$G)\" || true\n  preflight_dones\n",
       "to": "  preflight_dones\n  run_candidate\n  git add -A && git commit -q -m \"chore: regenerate (pre-flight g$G)\" || true\n",
-      "rule": "The pre-flight's Dones run on the tree a landing would commit, after the candidate steps and the check ratchet.",
+      "rule": "The pre-flight's Dones run on the tree a landing would commit, after the candidate steps (the derived files' regeneration).",
       "killers": [
         "command:dry-37"
       ]

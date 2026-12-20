@@ -1,0 +1,15 @@
+{
+  "name": "relay",
+  "listen": {"host": "0.0.0.0", "port": 8080},
+  "debug": false,
+  "ratio": 0.75,
+  "max-conns": 512,
+  "tags": ["edge", "eu-west"],
+  "routes": [
+    {"path": "/", "upstream": "web", "weight": 3},
+    {"path": "/api", "upstream": "api", "weight": 1.5, "timeout_ms": 2500},
+    {"path": "/health", "upstream": null, "weight": 1}
+  ],
+  "retry": ["fixed", 3],
+  "notes": []
+}

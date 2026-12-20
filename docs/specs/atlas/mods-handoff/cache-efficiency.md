@@ -55,6 +55,7 @@ Causes, before and after their fixes (all measured, riffs):
 - **Standing context**: a fresh Mac orchestrator pays about 65.4k characters (about 16.3k tokens) before any history. A leaf subagent pays about 49.9k characters. 52 of 66 global automatic skills were never loaded in a week of 227,022 turns (riff weekly 2026-12-13, measured).
 - **History decoded once**: a 5,000-message history read went from 20.74 ms to 0.79 ms (cached). Correct after failures injected at every statement (verifier `pair-1215b` r2, measured).
 - **Dec 18, all three hosts** (riff, measured from each host's message store and cache ledger): fleet efficiency 98.61% (98.34% Dec 17). Expiry writes 17.3M, of which 6.47M came from gaps under 1 hour (our part: a prefix written at 5 minutes, or a resume on another login) and 7.5M from gaps of 2 hours and more (idle, mostly outside our control). Example: a 325k implementor prefix written at 5 minutes on one login, resumed 30.5 minutes later on another at 1 hour, rewritten whole. The earlier `system[2]` paragraph drift is gone; `system[4] ¶1` now changes on all three hosts (75k–312k). Model switches still cost 2.0M on the Linux Ergo host only.
+- **Dec 20, all three hosts** (riff, measured from each host's message store and cache ledger): host efficiency 98.44% / 98.32% / 98.80% (Mac / Ergo box / workbox). Avoidable writes: expiry 11.0M, prefix 2.1M (an orchestrator-prompt install change cost 659k, one per root), login 0.72M, compaction 0.43M. 1.47M of the expiries came from 1-hour requests after only 13–45 min gaps, each reading only the system block (4,586 or 21,431 tokens).
 
 ## 4. What failed or was reverted, and why
 
@@ -67,6 +68,9 @@ Causes, before and after their fixes (all measured, riffs):
 - **Date-line drift**: the "Today's date" line still changes inside live sessions (366k write tokens on Dec 11, 185k on Dec 12). Proposed on Dec 10, 11 and 12; no commit found.
 
 ## 5. Still open or known wrong
+
+- **1-hour requests that lose their message cache inside the hour (Dec 20):** the system block reads, the conversation rewrites, after 13–45 min. Inferred: message breakpoints carry 5 min while the system block carries 1 h. Not built; record the previous request's TTL first.
+- **Implementors under 80k stay on 5 min while waiting (Dec 20):** 1.08M rewrites in a day on the workbox after 5–60 min gaps. Not built.
 
 - **Built for grown implementors (`1be0c748`), open for verification waits and `>200k` verifiers:** `1be0c748` writes 1 hour once an implementor ≥ 80k pays a fresh write, but implementors that grow smoothly on 5-minute hits to 250k–338k remain on 5 minutes and expire during 13–48 minute waits while a sibling verifier runs (38 <=1h breaks = 5.15M write tokens on Dec 16), and `>200k` verifiers are not yet in `cache.grown` (~3.0M input-equivalent/day).
 - **Login affinity on resume (Dec 17):** a session that resumes after a wait is sent to another login 2 times in 3 (22 of 33), which throws away the cache keep-warm held for it. Not built. The ledger's classifier should also file a login move as `login` even when the gap passed the lifetime.
