@@ -1,4 +1,6 @@
 import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
 import compiler/check/store
 import compiler/syntax
 import dense
@@ -1332,6 +1334,20 @@ func resolvePatternTypeNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 // other head keeps pkg.
 func aliasedPatternPkg(prog Program, ctx CompileUnitCtx, file uint32, head dense.ID[syntax.Node], ty uint32, pkg uint32) uint32 {
 	if ty == TypeVoid || int(ty) >= prog.Types.Pkg.Len() {
+		let p = ctx.K.Parsed[int(file)]
+		let nm = textOfNameNode(p, head)
+		if nm != "" {
+			for fr in ctx.K.Foreign {
+				if fr.Qual == "-" && fr.Name == nm {
+					match ctx.PkgMap.Get(fr.Path) {
+					case option.Some{Value: pi}:
+						return pi
+					case option.None:
+						return uint32(0)
+					}
+				}
+			}
+		}
 		return pkg
 	}
 	match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(file), head)) {
@@ -1515,4 +1531,45 @@ law SeqRangeRecognizesASeqFunction() {
 	let seqT = InternFunc(&tp, []uint32{yieldT}, TypeVoid, TypeVoid)
 	let sliceT = InternSlice(&tp, TypeInt)
 	seqRangeOver(seqT, tp) && seqRangeOver(yieldT, tp) && !seqRangeOver(sliceT, tp) && !seqRangeOver(TypeInt, tp)
+}
+
+// MachineStepBareVariantPatternFindsItsCase: a match over a machine
+// step's Decision[S, O] whose case names a generic prelude variant bare
+// (Emit, Tell, Enter) finds its case, as stage 0 does. Before the fix a
+// bare generic prelude pattern resolved no type (types.Resolve needs its
+// arguments) and kept the matching package's index, so neither the
+// pattern type nor the bare-variant fallback matched the value's prelude
+// variant (std/lsp LifecycleGraphComplete and NothingBeforeInitialize:
+// "match failed: no matching case" at lifecycle.ergo:148).
+// Mutant: eval-bare-generic-prelude-variant-pattern-pkg.
+law MachineStepBareVariantPatternFindsItsCase(variant uint8, v int) {
+	let k = if v < 0 { 0 - (v % 1000) } else { v % 1000 }
+	let w = int(variant) % 3
+	let srcS = if k%2 == 0 { "A" } else { "B" }
+	let dec = if w == 0 {
+		"Emit[S, O]{Next: A, Output: Y}"
+	} else if w == 1 {
+		"Tell[S, O]{Next: B, Output: X}"
+	} else {
+		"Enter[S]{Next: A}"
+	}
+	let preludeSrc = "type Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n"
+	let mainSrc = "type A {}\ntype B {}\ntype X {}\ntype Y {}\ntype S = A | B\ntype O = X | Y\n\nfunc step(s S, o O) Decision[S, O] {\n\t" + dec + "\n}\n\nfunc out(s S, o O) int {\n\tmatch step(s, o) {\n\tcase Emit as d:\n\t\tmatch d.Output {\n\t\tcase Y:\n\t\t\t1\n\t\tcase _:\n\t\t\t0\n\t\t}\n\tcase Tell as d:\n\t\tmatch d.Output {\n\t\tcase X:\n\t\t\t2\n\t\tcase _:\n\t\t\t0\n\t\t}\n\tcase Enter as d:\n\t\tmatch d.Next {\n\t\tcase A:\n\t\t\t3\n\t\tcase _:\n\t\t\t0\n\t\t}\n\tcase _:\n\t\t0\n\t}\n}\n\ntest T {\n\tassert out(\(srcS), X) == \(w + 1)\n}\n"
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preludeSrc)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let main = load.Unit{
+		Tab:   load.Tables{..load.TablesOf("", "@pkg main main 1\n"), Ext: ext, Foreign: foreign},
+		Files: []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}},
+		Paths: []string{"main.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{prelude, main}, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
 }
