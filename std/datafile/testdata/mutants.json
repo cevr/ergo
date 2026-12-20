@@ -48,6 +48,42 @@
       "killers": [
         "std/datafile:law:FieldNamesAreDistinctIdentifiers"
       ]
+    },
+    {
+      "name": "datafile-env-reports-field-collisions",
+      "origin": "wf10 DATAFILE-MAPS-AN-ENV-FILE-WITHOUT-ITS-VALUES",
+      "file": "std/datafile/env.ergo",
+      "decl": "Env",
+      "from": "\t\tmembers = members.Append(Member{Key: e.Name, Value: Text{Value: \"\"}})\n",
+      "to": "\t\tmembers = members.Append(Member{Key: e.Name + strconv.Itoa(members.Len()), Value: Text{Value: \"\"}})\n",
+      "rule": "Env builds the record from the names as they are, so two names that give one field are an Error naming both (law EnvFieldNamesAreDistinctOrReported).",
+      "killers": [
+        "std/datafile:law:EnvFieldNamesAreDistinctOrReported"
+      ]
+    },
+    {
+      "name": "datafile-env-value-written-as-default",
+      "origin": "wf10 DATAFILE-MAPS-AN-ENV-FILE-WITHOUT-ITS-VALUES",
+      "file": "std/datafile/env.ergo",
+      "decl": "Env",
+      "from": "\t\tmembers = members.Append(Member{Key: e.Name, Value: Text{Value: \"\"}})\n",
+      "to": "\t\tmembers = members.Append(Member{Key: e.Name, Value: Text{Value: e.Value}})\n",
+      "rule": "Env gives every field the empty default in Emit's tree, never the file's value, so no value of the .env file is in the source (law EnvSourceHoldsNoValue).",
+      "killers": [
+        "std/datafile:law:EnvSourceHoldsNoValue"
+      ]
+    },
+    {
+      "name": "datafile-env-malformed-ignores-column",
+      "origin": "wf10 DATAFILE-MAPS-AN-ENV-FILE-WITHOUT-ITS-VALUES",
+      "file": "std/datafile/env.ergo",
+      "decl": "envFailed",
+      "from": "\tlet mut at = lineStart + m.Column - 1\n",
+      "to": "\tlet mut at = lineStart\n",
+      "rule": "An EnvMalformed diagnostic starts at its line and byte column, not at the line's start (law EnvMalformedStandsAtItsLineAndColumn).",
+      "killers": [
+        "std/datafile:law:EnvMalformedStandsAtItsLineAndColumn"
+      ]
     }
   ]
 }
