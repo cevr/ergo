@@ -499,7 +499,7 @@ law AFunctionLiteralIsChargedWhereItIsCalled(n int) {
 		src = src + "func run(f func() int needs " + row + ") needs " + row + " {\n" + around("let _ = f()") + "}\n\nfunc w() needs " + row + " {\n\trun(" + lit + ")\n}\n"
 	} else if form == 3 {
 		caller = "w"
-		src = src + "func w() needs " + row + " {\n" + around("let _ = " + lit + "()") + "}\n"
+		src = src + "func w() needs " + row + " {\n" + around("let _ = "+lit+"()") + "}\n"
 	} else {
 		src = src + "func w() func() int needs " + row + " {\n\tfunc() int needs " + row + " {\n\t\t" + lit + "()\n\t}\n}\n\nfunc c() needs " + row + " {\n\tlet f = w()\n" + around("let _ = f()") + "}\n"
 	}
