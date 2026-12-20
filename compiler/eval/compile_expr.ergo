@@ -535,8 +535,24 @@ func findRecordTypeFromNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 	wantType
 }
 
-// CompileExprNode compiles expression id into bytecode leaving 1 result value on the stack.
+// CompileExprNode compiles expression id into bytecode leaving 1 result
+// value on the stack. A value the checker converted to an operation type
+// with a pointer method (its Conv row with Cell, ctx.CellAt, keyed by the
+// package node of the unparenthesised value: a paren node recurses here
+// with its inner node, and the package node names the file) moves into a
+// cell there, whatever the position (a let, an argument, a return, a
+// field): every copy of the op value then shares its writes, as the Go
+// route's pointer in the interface does. OpIntoCell keeps a cell as it is.
 func CompileExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32, isTail bool) {
+	if ctx.CellAt.Len() > 0 && ctx.CellAt.Get(dense.Index(bind.PNodeOf(ctx.K.Ps, int(fb.File), id))) != option.None {
+		compileExprNodeBody(prog, ctx, fb, id, wantType, false)
+		EmitOp(prog, OpIntoCell, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		return
+	}
+	compileExprNodeBody(prog, ctx, fb, id, wantType, isTail)
+}
+
+func compileExprNodeBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32, isTail bool) {
 	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
 	let kd = syntax.KindOf(tr, id)
@@ -630,6 +646,53 @@ func CompileExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 		return
 	}
 	EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+}
+
+// compileExprCellDecls is a package whose record box implements a sealed
+// operation type Counter by a mut method (so a conversion of box to
+// Counter moves box into a cell) and whose helpers move a value through
+// an argument.
+let compileExprCellDecls = "type Counter {\n\tmut seal(),\n\tmut Add(n int),\n\tTotal() int,\n}\n\ntype box { n int } implements Counter\n\nfunc Add(b mut box, n int) { b.n = b.n + n }\n\nfunc Total(b box) int { b.n }\n\nfunc seal(b mut box) { b.n = b.n + 0 }\n\ntype holder { c Counter }\n\nfunc pass(c Counter) Counter { c }\n\n"
+
+// compileExprCellStage is the lines that bind v<i> to the value e moved
+// through position p as a Counter: a written let, a function literal's
+// result, a record field, a slice element, a tuple component, an if
+// arm's result or an argument.
+func compileExprCellStage(p uint8, i int, e string) string {
+	let v = "v\(i)"
+	match p % 7 {
+	case 0:
+		"\tlet \(v) Counter = \(e)\n"
+	case 1:
+		"\tlet f\(i) = func() Counter { \(e) }\n\tlet \(v) = f\(i)()\n"
+	case 2:
+		"\tlet h\(i) = holder{c: \(e)}\n\tlet \(v) = h\(i).c\n"
+	case 3:
+		"\tlet s\(i) = []Counter{\(e)}\n\tlet \(v) = s\(i)[0]\n"
+	case 4:
+		"\tlet t\(i) = func() (Counter, int) { (\(e), 1) }\n\tlet (\(v), _) = t\(i)()\n"
+	case 5:
+		"\tlet \(v) Counter = if flag { \(e) } else { \(e) }\n"
+	case _:
+		"\tlet \(v) = pass(\(e))\n"
+	}
+}
+
+// ConvertedValueSharesItsCell: a box that becomes a Counter through one
+// drawn position, then passes as that Counter through a second, is one
+// op value: an Add through the last alias reads back through the first,
+// while the box it was converted from keeps its own value (the Go route:
+// the conversion's cell is a pointer to a copy, and copying an interface
+// copies the pointer). The checker's Conv row with Cell decides; the
+// evaluator cells there (CompileExprNode) and never twice. Before the fix
+// only a let with the operation type written out made the cell, so a
+// write through a returned or passed op value went to a copy (std/json's
+// NewText: compiler/mutants' ledger laws).
+// Mutant: eval-a-conversion-the-checker-marks-cell-keeps-no-cell.
+law ConvertedValueSharesItsCell(first uint8, second uint8, k uint8) {
+	let n = 1 + int(k%uint8(50))
+	let src = compileExprCellDecls + "test T {\n\tlet flag = Total(box{n: 0}) == 0\n\tlet x = box{n: 0}\n" + compileExprCellStage(first, 1, "x") + compileExprCellStage(second, 2, "v1") + "\tv2.Add(\(n))\n\tassert v1.Total() == \(n) && v2.Total() == \(n) && x.n == 0\n}\n"
+	verdictLinesOf(src) == []string{"ok T"}
 }
 
 func compileBasicLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
