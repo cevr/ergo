@@ -735,6 +735,9 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType], []
 			unrun = unrun.Append(lo)
 		}
 	}
+	for lo in leftoutUnseen(loaded, cands, unrun) {
+		unrun = unrun.Append(lo)
+	}
 	(cands, refs, unrun)
 }
 
