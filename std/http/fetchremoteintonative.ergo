@@ -700,14 +700,14 @@ func friReadPrefix(r mut wireReader, read func() string, chunked bool, contentLe
 // empty, as the binding's is.
 func friExchange(h net.Host, u friURL, loopback bool, limits Limits, method string, fields []Field, body string, follow bool, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | Denied | StatusRefused | SinkFailed {
 	if loopback && !friLiteralLoopback(u.hostname) {
-		return Denied{Origin: friOriginText(u)}
+		return Denied{friOriginText(u)}
 	}
 	if u.scheme == "https" {
 		return friTransport("the native fetch cannot speak TLS to an https origin")
 	}
 	let conn = net.Dial(h, friDialAddr(u)) catch {
 	case net.Denied:
-		return Denied{Origin: friOriginText(u)}
+		return Denied{friOriginText(u)}
 	case net.DialFailed as f:
 		return SendFailed{Kind: 0, Reason: f.Reason, Limit: 0}
 	}
@@ -801,7 +801,7 @@ func fetchRemoteIntoVia(h net.Host, origins []string, anyOrigin bool, loopback b
 	for {
 		let origin = try friCanonicalParts(u.scheme, u.hostname, u.port, u.user, false)
 		if !friAllowed(origin, origins, anyOrigin) {
-			return OriginRefused{Origin: origin}
+			return OriginRefused{origin}
 		}
 		let mut fields = []Field{}
 		for f in header {
@@ -879,16 +879,16 @@ func friTightLimits() Limits {
 // TestLoopback is held, so the verdict's own function needs nothing.
 func newFriVerdict() friVerdict needs os.TestAmbient | os.TestLoopback {
 	let h = net.NewTestHost()
-	let generousNet = NewTestNet(loopbackLimits(), Follow{MaxHops: 5}) catch {
+	let generousNet = NewTestNet(loopbackLimits(), Follow{5}) catch {
 	case InvalidClient, InvalidLimits:
-		return friVerdict{streamsOf: func(statusPick uint8, chunks []string, redirect bool) bool { false }}
+		return friVerdict{func(statusPick uint8, chunks []string, redirect bool) bool { false }}
 	}
-	let tightNet = NewTestNet(friTightLimits(), Follow{MaxHops: 5}) catch {
+	let tightNet = NewTestNet(friTightLimits(), Follow{5}) catch {
 	case InvalidClient, InvalidLimits:
-		return friVerdict{streamsOf: func(statusPick uint8, chunks []string, redirect bool) bool { false }}
+		return friVerdict{func(statusPick uint8, chunks []string, redirect bool) bool { false }}
 	}
 	friVerdict{
-		streamsOf: func(statusPick uint8, chunks []string, redirect bool) bool { friStreams(h, generousNet, tightNet, statusPick, chunks, redirect) },
+		func(statusPick uint8, chunks []string, redirect bool) bool { friStreams(h, generousNet, tightNet, statusPick, chunks, redirect) },
 	}
 }
 

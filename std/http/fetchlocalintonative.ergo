@@ -473,7 +473,7 @@ func fetchLocalIntoBody[R](origins []string, anyOrigin bool, limits Limits, hops
 	for {
 		let origin = try intoCanonicalParts(u.scheme, u.hostname, u.port, u.user, false)
 		if !intoAllowed(origin, origins, anyOrigin) {
-			return OriginRefused{Origin: origin}
+			return OriginRefused{origin}
 		}
 		let mut fields = []Field{}
 		for f in header {
@@ -547,11 +547,11 @@ func intoRunGo(urlPath string, status int, finalBody string, redirect bool, limi
 	let sink = sync.NewRef[string]("")
 	let put = func(part string) fails SinkFailed {
 		if sinkFails {
-			return SinkFailed{Reason: "into-sink"}
+			return SinkFailed{"into-sink"}
 		}
 		sink.Update(func(s string) string { s + part })
 	}
-	let n = InMemoryNetwork(AnyOrigin, limits, Follow{MaxHops: 5}, func(origin string, r Request) Response fails Started needs Streaming {
+	let n = InMemoryNetwork(AnyOrigin, limits, Follow{5}, func(origin string, r Request) Response fails Started needs Streaming {
 		if r.Path == "/first" && redirect {
 			Response{Status: 302, Header: []Field{Field{Name: "Location", Value: "/second"}}, Body: "into-redirect-body"}
 		} else if r.Path == "/second" || r.Path == "/first" {
@@ -585,7 +585,7 @@ func intoRunNative(urlPath string, status int, finalBody string, redirect bool, 
 	let sink = sync.NewRef[string]("")
 	let put = func(part string) fails SinkFailed {
 		if sinkFails {
-			return SinkFailed{Reason: "into-sink"}
+			return SinkFailed{"into-sink"}
 		}
 		sink.Update(func(s string) string { s + part })
 	}

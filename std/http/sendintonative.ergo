@@ -473,7 +473,7 @@ func IntoAgrees(v sendIntoVerdict, statusPick int, parts []string, big bool) boo
 func newSendIntoVerdict() sendIntoVerdict needs os.TestAmbient | os.TestLoopback {
 	let h = net.NewTestHost()
 	let base = Client{origin: "http://127.0.0.1:0", limits: loopbackLimits(), credentials: []Credential{}}
-	sendIntoVerdict{agreesOf: func(statusPick int, parts []string, big bool) bool { agreesOnLoopback(h, base, statusPick, parts, big) }}
+	sendIntoVerdict{func(statusPick int, parts []string, big bool) bool { agreesOnLoopback(h, base, statusPick, parts, big) }}
 }
 
 // onSendIntoCheck is the law's host and verdict: the test's ambient
@@ -650,12 +650,12 @@ func goOutcome(base Client, origin string, limits Limits, plan sendPlan, accept 
 	let failSink = plan.failSink
 	let put = func(part string) fails SinkFailed {
 		if failSink {
-			return SinkFailed{Reason: "sink-full"}
+			return SinkFailed{"sink-full"}
 		}
 		sink.Update(func(s string) string { s + part })
 	}
 	let client = Client{..base, origin: origin, limits: limits}
-	let r = Request{Method: plan.method, Path: path, RawPath: rawPath, Query: query, Header: header, Body: Buffered{Text: ""}}
+	let r = Request{Method: plan.method, Path: path, RawPath: rawPath, Query: query, Header: header, Body: Buffered{""}}
 	let resp = client.SendInto(r, accept, put) catch {
 	case StatusRefused as x:
 		return sendIntoOutcome{result: "refused", status: x.Status, prefix: x.Prefix, kind: 0, limit: 0, reason: "", header: "", body: "", sink: sink.Get()}
@@ -673,7 +673,7 @@ func nativeOutcome(h net.Host, origin string, limits Limits, plan sendPlan, acce
 	let failSink = plan.failSink
 	let put = func(part string) fails SinkFailed {
 		if failSink {
-			return SinkFailed{Reason: "sink-full"}
+			return SinkFailed{"sink-full"}
 		}
 		sink.Update(func(s string) string { s + part })
 	}
@@ -725,7 +725,7 @@ func exceptNative(h net.Host, limits Limits, plan sendPlan, accept Accept, path 
 func agreesOnLoopback(h net.Host, base Client, statusPick int, parts []string, big bool) bool {
 	let plan = planOf(statusPick, parts, big)
 	let limits = loopbackLimits()
-	let accept = Statuses{Values: []int{200, 201, 202, 204, 304}}
+	let accept = Statuses{[]int{200, 201, 202, 204, 304}}
 	let pick = sendMod(statusPick, 8)
 	let path = if pick%2 == 0 { "/a/b" } else { "/x y/✓" }
 	let rawPath = if pick%2 == 0 { "/a%2Fb" } else { "" }

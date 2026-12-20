@@ -21,7 +21,7 @@ func incomingTraceContext(header []Field) option.Option[trace.TraceContext] {
 		case trace.InvalidTraceparent:
 			return option.None
 		}
-		option.Some[trace.TraceContext]{Value: tc}
+		option.Some[trace.TraceContext]{tc}
 	case option.None:
 		option.None
 	}
@@ -91,7 +91,7 @@ func ObservedHandler[R](serviceName string, sink trace.Sink, clock time.Clock, i
 	let gen = trace.NewIDGenerator(serviceSeed(serviceName, clock.Now()))
 	func(req Request) Response needs R {
 		with context { trace.Sink: sink, time.Clock: clock } {
-			observeRequestWithGen(serviceName, req, option.Some[trace.IDGenerator]{Value: gen}, inner)
+			observeRequestWithGen(serviceName, req, option.Some[trace.IDGenerator]{gen}, inner)
 		}
 	}
 }
@@ -230,7 +230,7 @@ law ObservedHandlerRecordsCanonicalWideEvent(seed uint64, seg string, is5xx bool
 		clk.Advance(4ms)
 		Response{Status: status, Header: []Field{}, Body: respBody}
 	})
-	let resp = h(Request{Method: "POST", Path: path, RawPath: path, Query: []Field{}, Header: hdrs, Body: Buffered{Text: reqBody}})
+	let resp = h(Request{Method: "POST", Path: path, RawPath: path, Query: []Field{}, Header: hdrs, Body: Buffered{reqBody}})
 	let events = rec.Events()
 	sometimes is5xx
 	sometimes !is5xx
@@ -240,22 +240,22 @@ law ObservedHandlerRecordsCanonicalWideEvent(seed uint64, seg string, is5xx bool
 	let ev = events[0]
 	always ev.Name == "POST "+path
 	always ev.Service.Service == "orders"
-	always trace.FieldText(ev, "http.method") == option.Some[string]{Value: "POST"}
-	always trace.FieldText(ev, "http.path") == option.Some[string]{Value: path}
-	always trace.FieldText(ev, "http.status") == option.Some[string]{Value: strconv.Itoa(status)}
-	always trace.FieldText(ev, "http.bytes_in") == option.Some[string]{Value: strconv.Itoa(reqBody.Len())}
-	always trace.FieldText(ev, "http.bytes_out") == option.Some[string]{Value: strconv.Itoa(respBody.Len())}
+	always trace.FieldText(ev, "http.method") == option.Some[string]{"POST"}
+	always trace.FieldText(ev, "http.path") == option.Some[string]{path}
+	always trace.FieldText(ev, "http.status") == option.Some[string]{strconv.Itoa(status)}
+	always trace.FieldText(ev, "http.bytes_in") == option.Some[string]{strconv.Itoa(reqBody.Len())}
+	always trace.FieldText(ev, "http.bytes_out") == option.Some[string]{strconv.Itoa(respBody.Len())}
 	always trace.IsError(ev) == is5xx
 	always ev.Duration == 4ms
 	if hasIncoming {
 		always ev.TraceID == incoming.TraceID
-		always ev.ParentSpanID == option.Some[string]{Value: incoming.SpanID}
+		always ev.ParentSpanID == option.Some[string]{incoming.SpanID}
 	} else {
 		always trace.IsValidTraceID(ev.TraceID)
 		always ev.ParentSpanID == option.None
 	}
 	let echoed = Header(resp.Header, "traceparent")
-	always echoed == option.Some[string]{Value: trace.FormatTraceparent(trace.TraceContext{TraceID: ev.TraceID, SpanID: ev.SpanID, Sampled: true})}
+	always echoed == option.Some[string]{trace.FormatTraceparent(trace.TraceContext{TraceID: ev.TraceID, SpanID: ev.SpanID, Sampled: true})}
 	true
 }
 
@@ -280,14 +280,14 @@ law ObservedClientPropagatesTraceAcrossTwoHops(pathSeg string, downstream5xx boo
 	}), clk)
 	let handlerA = ObservedHandler("service-a", rec, clk, func(r Request) Response needs Streaming {
 		clk.Advance(2ms)
-		let sub = clientB.Send(Request{Method: "GET", Path: path, RawPath: path, Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}) catch {
+		let sub = clientB.Send(Request{Method: "GET", Path: path, RawPath: path, Query: []Field{}, Header: []Field{}, Body: Buffered{""}}) catch {
 		case RequestFailed:
 			return Response{Status: 500, Header: []Field{}, Body: "err"}
 		}
 		Response{Status: sub.Status, Header: []Field{}, Body: sub.Body}
 	})
 	let res = with context { Streaming: NewRecorder() } {
-		handlerA(Request{Method: "POST", Path: "/checkout", RawPath: "/checkout", Query: []Field{}, Header: []Field{}, Body: Buffered{Text: "{}"}})
+		handlerA(Request{Method: "POST", Path: "/checkout", RawPath: "/checkout", Query: []Field{}, Header: []Field{}, Body: Buffered{"{}"}})
 	}
 	let carried = onWire.Get()
 	let hop = match carried {
@@ -301,7 +301,7 @@ law ObservedClientPropagatesTraceAcrossTwoHops(pathSeg string, downstream5xx boo
 		Response{Status: bStatus, Header: []Field{}, Body: "b-reply"}
 	})
 	let _ = with context { Streaming: NewRecorder() } {
-		handlerB(Request{Method: "GET", Path: path, RawPath: path, Query: []Field{}, Header: []Field{Field{Name: "traceparent", Value: hop}}, Body: Buffered{Text: ""}})
+		handlerB(Request{Method: "GET", Path: path, RawPath: path, Query: []Field{}, Header: []Field{Field{Name: "traceparent", Value: hop}}, Body: Buffered{""}})
 	}
 	let events = rec.Events()
 	sometimes downstream5xx
@@ -315,7 +315,7 @@ law ObservedClientPropagatesTraceAcrossTwoHops(pathSeg string, downstream5xx boo
 	always hop == trace.FormatTraceparent(trace.TraceContext{TraceID: evA.TraceID, SpanID: evA.SpanID, Sampled: true})
 	always evB.TraceID == evA.TraceID
 	always evB.SpanID != evA.SpanID
-	always evB.ParentSpanID == option.Some[string]{Value: evA.SpanID}
+	always evB.ParentSpanID == option.Some[string]{evA.SpanID}
 	always evA.ParentSpanID == option.None
 	always trace.IsError(evB) == downstream5xx
 	always trace.CounterValue(evA, "http.outbound.calls") == 1
@@ -325,7 +325,7 @@ law ObservedClientPropagatesTraceAcrossTwoHops(pathSeg string, downstream5xx boo
 		let hasTP = Header(r.Header, "traceparent") != option.None
 		Response{Status: if hasTP { 400 } else { 204 }, Header: []Field{}, Body: ""}
 	}), clk)
-	let outsideResp = outside.Send(Request{Method: "GET", Path: "/ping", RawPath: "/ping", Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}) catch {
+	let outsideResp = outside.Send(Request{Method: "GET", Path: "/ping", RawPath: "/ping", Query: []Field{}, Header: []Field{}, Body: Buffered{""}}) catch {
 	case RequestFailed:
 		return false
 	}
@@ -341,7 +341,7 @@ law ObserveRequestRecordsSpanAndStatus(path string, code int) {
 	let status = 100 + ((code%500)+500)%500
 	let rec = trace.NewRecorder()
 	let clk = time.NewManual(1000)
-	let req = Request{Method: "GET", Path: p, RawPath: p, Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}
+	let req = Request{Method: "GET", Path: p, RawPath: p, Query: []Field{}, Header: []Field{}, Body: Buffered{""}}
 	let resp = with context { trace.Sink: rec, time.Clock: clk } {
 		ObserveRequest("orders", req, func(r Request) Response {
 			Response{Status: status, Header: []Field{}, Body: "ok"}
@@ -353,9 +353,9 @@ law ObserveRequestRecordsSpanAndStatus(path string, code int) {
 	always resp.Status == status
 	always events.Len() == 1
 	always events[0].Service.Service == "orders"
-	always trace.FieldText(events[0], "http.status") == option.Some[string]{Value: strconv.Itoa(status)}
-	always trace.FieldText(events[0], "http.path") == option.Some[string]{Value: p}
+	always trace.FieldText(events[0], "http.status") == option.Some[string]{strconv.Itoa(status)}
+	always trace.FieldText(events[0], "http.path") == option.Some[string]{p}
 	always trace.IsError(events[0]) == (status >= 500)
-	always Header(resp.Header, "traceparent") == option.Some[string]{Value: trace.FormatTraceparent(trace.TraceContext{TraceID: events[0].TraceID, SpanID: events[0].SpanID, Sampled: true})}
+	always Header(resp.Header, "traceparent") == option.Some[string]{trace.FormatTraceparent(trace.TraceContext{TraceID: events[0].TraceID, SpanID: events[0].SpanID, Sampled: true})}
 	true
 }
