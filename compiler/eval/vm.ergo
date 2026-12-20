@@ -28,6 +28,9 @@ let CtlRefuted = uint8(6)
 // CtlIncomplete indicates deterministic step, depth, or memory budget exhaustion.
 let CtlIncomplete = uint8(7)
 
+// CtlYield pauses a sequence call at a yield so the for loop body can run.
+let CtlYield = uint8(8)
+
 let catchTotal = uint8(0)
 let catchPartial = uint8(1)
 let catchBarrier = uint8(2)
@@ -36,6 +39,7 @@ let iterIntRange = uint8(0)
 let iterSlice = uint8(1)
 let iterMap = uint8(2)
 let iterString = uint8(3)
+let iterSeq = uint8(4)
 
 // CallFrame records execution state for one active VM function activation.
 type CallFrame {
@@ -63,15 +67,43 @@ type CatchEntry {
 
 // IterState tracks state for an active for..in loop iterator.
 type IterState {
-	Kind      uint8,
-	CurBits   uint64,
-	EndBits   uint64,
-	Idx       uint32,
-	Len       uint32,
-	Signed    bool,
-	ValType   uint32,
-	Container Val,
-	ByteOff   uint32,
+	Kind         uint8,
+	CurBits      uint64,
+	EndBits      uint64,
+	Idx          uint32,
+	Len          uint32,
+	Signed       bool,
+	ValType      uint32,
+	Container    Val,
+	ByteOff      uint32,
+	SeqCb        Val,
+	SeqYield     Val,
+	SeqSave      uint32,
+	SeqSuspended bool,
+}
+
+// SeqActivation stores a suspended sequence call while the loop body runs.
+type SeqActivation {
+	Frames    []CallFrame,
+	Stack     []Val,
+	SlotCells []uint32,
+	Catches   []CatchEntry,
+	Iters     []IterState,
+	TypeArgs  []uint32,
+	BaseStack uint32,
+	BaseSlot  uint32,
+	BaseCatch uint32,
+	BaseIter  uint32,
+	BaseTA    uint32,
+}
+
+func emptySeqActivation() SeqActivation {
+	SeqActivation{
+		Frames:    []CallFrame{}, Stack: []Val{}, SlotCells: []uint32{},
+		Catches:   []CatchEntry{}, Iters: []IterState{}, TypeArgs: []uint32{},
+		BaseStack: uint32(0), BaseSlot: uint32(0), BaseCatch: uint32(0),
+		BaseIter:  uint32(0), BaseTA: uint32(0),
+	}
 }
 
 // VM holds the complete flat runtime machine state without heap pointers or int32/int64 fields.
@@ -100,6 +132,7 @@ type VM {
 	MapIterated    bool,
 	SyncRefs       []Val,
 	SyncRefPoison  []bool,
+	SeqSaves       []SeqActivation,
 	NativeObjs     NativeObjArena,
 	OpCells        OpArena,
 	InFold         bool,
@@ -148,6 +181,7 @@ func NewVM(prog Program, budget Budget) VM {
 		MapIterated:    false,
 		SyncRefs:       []Val{},
 		SyncRefPoison:  []bool{},
+		SeqSaves:       []SeqActivation{},
 		NativeObjs:     NewNativeObjArena(),
 		OpCells:        NewOpArena(),
 		InFold:         false,
@@ -299,6 +333,131 @@ func pushFnFrame(prog Program, vm mut VM, fnIdx uint32, args []Val, targs []uint
 	true
 }
 
+func clearSeqSave(prog mut Program, vm mut VM, saveIdx uint32) {
+	if int(saveIdx) < vm.SeqSaves.Len() {
+		let act = vm.SeqSaves[int(saveIdx)]
+		for v in act.Stack {
+			ReleaseVal(&prog.Arena, v)
+		}
+		vm.SeqSaves[int(saveIdx)] = emptySeqActivation()
+	}
+}
+
+func releaseSeqIterState(prog mut Program, vm mut VM, it IterState) {
+	ReleaseVal(&prog.Arena, it.Container)
+	ReleaseVal(&prog.Arena, it.SeqCb)
+	ReleaseVal(&prog.Arena, it.SeqYield)
+	if it.SeqSuspended {
+		clearSeqSave(prog, vm, it.SeqSave)
+	}
+}
+
+func saveSeqActivation(prog mut Program, vm mut VM, itIdx int, startFrames int) {
+	if startFrames >= vm.Frames.Len() {
+		return
+	}
+	let base = vm.Frames[startFrames]
+	let mut frs = []CallFrame{}
+	for i in startFrames..vm.Frames.Len() {
+		frs = frs.Append(vm.Frames[i])
+	}
+	let mut st = []Val{}
+	for i in int(base.StackBase)..vm.Stack.Len() {
+		st = st.Append(vm.Stack[i])
+	}
+	let mut slots = []uint32{}
+	for i in int(base.SlotBase)..vm.SlotCells.Len() {
+		slots = slots.Append(vm.SlotCells[i])
+	}
+	let mut catches = []CatchEntry{}
+	for i in int(base.CatchBase)..vm.Catches.Len() {
+		catches = catches.Append(vm.Catches[i])
+	}
+	let mut iters = []IterState{}
+	for i in int(base.IterBase)..vm.Iters.Len() {
+		iters = iters.Append(vm.Iters[i])
+	}
+	let mut tas = []uint32{}
+	for i in int(base.TypeArgStart)..vm.FrameTypeArgs.Len() {
+		tas = tas.Append(vm.FrameTypeArgs[i])
+	}
+	let saveIdx = uint32(vm.SeqSaves.Len())
+	vm.SeqSaves = vm.SeqSaves.Append(SeqActivation{
+		Frames:    frs, Stack: st, SlotCells: slots, Catches: catches, Iters: iters, TypeArgs: tas,
+		BaseStack: base.StackBase, BaseSlot: base.SlotBase, BaseCatch: base.CatchBase,
+		BaseIter:  base.IterBase, BaseTA: base.TypeArgStart,
+	})
+	if itIdx >= 0 && itIdx < vm.Iters.Len() {
+		vm.Iters[itIdx].SeqSave = saveIdx
+		vm.Iters[itIdx].SeqSuspended = true
+	}
+	vm.Frames = vm.Frames[0:startFrames]
+	vm.Stack = vm.Stack[0:int(base.StackBase)]
+	vm.SlotCells = vm.SlotCells[0:int(base.SlotBase)]
+	vm.Catches = vm.Catches[0:int(base.CatchBase)]
+	vm.Iters = vm.Iters[0:int(base.IterBase)]
+	vm.FrameTypeArgs = vm.FrameTypeArgs[0:int(base.TypeArgStart)]
+	vm.Ctl = CtlNone
+}
+
+func restoreSeqActivation(prog mut Program, vm mut VM, saveIdx uint32, cont bool) int {
+	let act = vm.SeqSaves[int(saveIdx)]
+	let stop = vm.Frames.Len()
+	let newStackBase = uint32(vm.Stack.Len())
+	let newSlotBase = uint32(vm.SlotCells.Len())
+	let newCatchBase = uint32(vm.Catches.Len())
+	let newIterBase = uint32(vm.Iters.Len())
+	let newTA = uint32(vm.FrameTypeArgs.Len())
+	for v in act.Stack {
+		vm.Stack = vm.Stack.Append(v)
+	}
+	for x in act.SlotCells {
+		vm.SlotCells = vm.SlotCells.Append(x)
+	}
+	for c in act.Catches {
+		vm.Catches = vm.Catches.Append(c)
+	}
+	for x in act.Iters {
+		vm.Iters = vm.Iters.Append(x)
+	}
+	for x in act.TypeArgs {
+		vm.FrameTypeArgs = vm.FrameTypeArgs.Append(x)
+	}
+	for f0 in act.Frames {
+		let mut f = f0
+		f.StackBase = newStackBase + (f.StackBase - act.BaseStack)
+		f.SlotBase = newSlotBase + (f.SlotBase - act.BaseSlot)
+		f.CatchBase = newCatchBase + (f.CatchBase - act.BaseCatch)
+		f.IterBase = newIterBase + (f.IterBase - act.BaseIter)
+		f.TypeArgStart = newTA + (f.TypeArgStart - act.BaseTA)
+		vm.Frames = vm.Frames.Append(f)
+	}
+	vm.SeqSaves[int(saveIdx)] = emptySeqActivation()
+	vm.Stack = vm.Stack.Append(BoolVal(TypeBool, cont))
+	vm.Ctl = CtlNone
+	stop
+}
+
+func abortSeqIterator(prog mut Program, vm mut VM, itIdx int) {
+	for _ in 0..1000000 {
+		if itIdx < 0 || itIdx >= vm.Iters.Len() || vm.Iters[itIdx].Kind != iterSeq {
+			return
+		}
+		if !vm.Iters[itIdx].SeqSuspended {
+			return
+		}
+		let saveIdx = vm.Iters[itIdx].SeqSave
+		let stop = restoreSeqActivation(prog, vm, saveIdx, false)
+		vm.Iters[itIdx].SeqSuspended = false
+		runVMLoop(prog, vm, stop)
+		if vm.Ctl == CtlYield {
+			saveSeqActivation(prog, vm, itIdx, stop)
+			continue
+		}
+		return
+	}
+}
+
 func popTopFrame(prog mut Program, vm mut VM) {
 	let fIdx = vm.Frames.Len() - 1
 	let fr = vm.Frames[fIdx]
@@ -313,6 +472,16 @@ func popTopFrame(prog mut Program, vm mut VM) {
 	}
 	// A frame that ends from inside a range loop leaves its iterators;
 	// they end with it, so the caller's loop steps its own.
+	for i in int(fr.IterBase)..vm.Iters.Len() {
+		let it = vm.Iters[i]
+		if it.Kind == iterSeq {
+			ReleaseVal(&prog.Arena, it.SeqCb)
+			ReleaseVal(&prog.Arena, it.SeqYield)
+			if it.SeqSuspended {
+				clearSeqSave(prog, vm, it.SeqSave)
+			}
+		}
+	}
 	for vm.Iters.Len() > int(fr.IterBase) {
 		let top = vm.Iters.Len() - 1
 		ReleaseVal(&prog.Arena, vm.Iters[top].Container)
@@ -912,15 +1081,19 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 			let t = resolveFrameType(*prog, *vm, insn.A)
 			let (_, signed) = IntBitWidth(prog.Types, t)
 			vm.Iters = vm.Iters.Append(IterState{
-				Kind:      iterIntRange,
-				CurBits:   lo.Data,
-				EndBits:   hi.Data,
-				Idx:       uint32(0),
-				Len:       uint32(0),
-				Signed:    signed,
-				ValType:   t,
-				Container: UnitVal(),
-				ByteOff:   uint32(0),
+				Kind:         iterIntRange,
+				CurBits:      lo.Data,
+				EndBits:      hi.Data,
+				Idx:          uint32(0),
+				Len:          uint32(0),
+				Signed:       signed,
+				ValType:      t,
+				Container:    UnitVal(),
+				ByteOff:      uint32(0),
+				SeqCb:        UnitVal(),
+				SeqYield:     UnitVal(),
+				SeqSave:      uint32(0),
+				SeqSuspended: false,
 			})
 			return
 		}
@@ -930,6 +1103,8 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 			iterMap
 		} else if col.Tag == TagStr {
 			iterString
+		} else if col.Tag == TagFunc {
+			iterSeq
 		} else {
 			iterSlice
 		}
@@ -937,19 +1112,37 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 			ReadMapLen(prog.Arena, col)
 		} else if ik == iterString {
 			uint32(ReadStr(prog.Arena, col).Len())
+		} else if ik == iterSeq {
+			uint32(0)
 		} else {
 			ReadSliceLen(prog.Arena, col)
 		}
+		let mut cbVal = UnitVal()
+		if ik == iterSeq {
+			let itIdx = uint32(vm.Iters.Len())
+			let clIdx = uint32(prog.Arena.Closures.Len())
+			prog.Arena.Closures = prog.Arena.Closures.Append(ClosureObj{
+				FnIdx:        uint32(0), CapStart: uint32(0), CapCount: uint32(0),
+				TypeArgStart: uint32(0), TypeArgCount: uint32(0),
+				BoundRecv:    itIdx, HasRecv: false, NativeName: "__seq_yield",
+				IsNative:     true, IsMethodVal: false,
+			})
+			cbVal = Val{Tag: TagFunc, Type: TypeVoid, Aux: clIdx, Data: uint64(0)}
+		}
 		vm.Iters = vm.Iters.Append(IterState{
-			Kind:      ik,
-			CurBits:   uint64(0),
-			EndBits:   uint64(0),
-			Idx:       uint32(0),
-			Len:       n,
-			Signed:    false,
-			ValType:   TypeVoid,
-			Container: col,
-			ByteOff:   uint32(0),
+			Kind:         ik,
+			CurBits:      uint64(0),
+			EndBits:      uint64(0),
+			Idx:          uint32(0),
+			Len:          n,
+			Signed:       false,
+			ValType:      TypeVoid,
+			Container:    col,
+			ByteOff:      uint32(0),
+			SeqCb:        cbVal,
+			SeqYield:     UnitVal(),
+			SeqSave:      uint32(0),
+			SeqSuspended: false,
 		})
 		return
 	}
@@ -961,8 +1154,18 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		let mut k = int(insn.B)
 		for k > 0 && vm.Iters.Len() > 0 {
 			let top = vm.Iters.Len() - 1
-			ReleaseVal(&prog.Arena, vm.Iters[top].Container)
-			vm.Iters = vm.Iters[0:top]
+			let it = vm.Iters[top]
+			if it.Kind == iterSeq {
+				abortSeqIterator(prog, vm, top)
+				if top < vm.Iters.Len() {
+					releaseSeqIterState(prog, vm, vm.Iters[top])
+				}
+			} else {
+				ReleaseVal(&prog.Arena, it.Container)
+			}
+			if top < vm.Iters.Len() {
+				vm.Iters = vm.Iters[0:top]
+			}
 			k = k - 1
 		}
 		return
@@ -1195,6 +1398,43 @@ func ensureGlobalInit(prog mut Program, vm mut VM, gi int, file uint32, node uin
 func execRangeNext(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	let top = vm.Iters.Len() - 1
 	let it = vm.Iters[top]
+	if it.Kind == iterSeq {
+		let stop = vm.Frames.Len()
+		if it.SeqSuspended {
+			let saveIdx = it.SeqSave
+			let stop2 = restoreSeqActivation(prog, vm, saveIdx, true)
+			vm.Iters[top].SeqSuspended = false
+			runVMLoop(prog, vm, stop2)
+		} else {
+			let args = []Val{it.SeqCb}
+			execCallVal(prog, vm, it.Container, args, uint32(0), insn.File, insn.Node)
+			if vm.Ctl != CtlNone {
+				return
+			}
+			runVMLoop(prog, vm, stop)
+		}
+		if vm.Ctl == CtlYield {
+			saveSeqActivation(prog, vm, top, stop)
+			let v = vm.Iters[top].SeqYield
+			vm.Iters[top].SeqYield = UnitVal()
+			if insn.Aux == uint8(2) {
+				let idx = vm.Iters[top].Idx
+				vm.Iters[top].Idx = idx + uint32(1)
+				pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, uint64(idx)))
+			}
+			pushVMVal(vm, v)
+			return
+		}
+		if vm.Ctl != CtlNone {
+			return
+		}
+		if vm.Frames.Len() == stop {
+			releaseSeqIterState(prog, vm, vm.Iters[top])
+			vm.Iters = vm.Iters[0:top]
+			vm.Frames[fIdx].PC = insn.A
+		}
+		return
+	}
 	if it.Kind == iterIntRange {
 		let hasMore = if it.Signed { SignedBitsLT(it.CurBits, it.EndBits) } else { it.CurBits < it.EndBits }
 		if !hasMore {
@@ -1259,6 +1499,121 @@ func execRangeNext(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	} else {
 		pushVMVal(vm, k)
 	}
+}
+
+// SeqRangeCallsTheSequenceLazily: a for over a Seq calls it with a yield
+// callback and runs the body for each yielded value, resuming the sequence
+// after the body; break stops the sequence without drawing later values.
+// Mutant: eval-seq-range-skips-sequences.
+law SeqRangeCallsTheSequenceLazily() {
+	let mut prog = NewProgram()
+	let c0 = AddConst(&prog, MakeIntVal(prog.Types, TypeInt, uint64(0)))
+	let c1 = AddConst(&prog, MakeIntVal(prog.Types, TypeInt, uint64(1)))
+	let c2 = AddConst(&prog, MakeIntVal(prog.Types, TypeInt, uint64(2)))
+	let seqT = prog.ParamTypes.Len()
+	prog.ParamTypes = prog.ParamTypes.Append(TypeVoid)
+	prog.ParamMut = prog.ParamMut.Append(false)
+	prog.ParamNames = prog.ParamNames.Append("yield")
+	let seqFn = uint32(prog.Fns.Len())
+	let seqStart = uint32(prog.Insns.Len())
+	let mut seqJumps = []uint32{}
+	for cv in []uint32{c0, c1, c2} {
+		prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+		prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: cv, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+		prog.Insns = prog.Insns.Append(Insn{Op: OpCallVal, Aux: uint8(0), A: uint32(0), B: uint32(1), C: uint32(0), File: uint32(0), Node: uint32(0)})
+		seqJumps = seqJumps.Append(uint32(prog.Insns.Len()))
+		prog.Insns = prog.Insns.Append(Insn{Op: OpJumpIfFalse, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	}
+	let seqEnd = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpReturn, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	for j in seqJumps {
+		prog.Insns[int(j)].A = seqEnd
+	}
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "seq", Pkg: uint32(0), Kind: FnKindClosure, TypeIdx: TypeVoid,
+		ParamCount: uint32(1), ParamStart: uint32(seqT), CapCount: uint32(0), SlotCount: uint32(1),
+		CodeStart:  seqStart, CodeLen: uint32(prog.Insns.Len()) - seqStart,
+		FailsType:  TypeVoid, ReturnType: TypeVoid, File: uint32(0), Node: uint32(0),
+		Line:       uint32(1), Col: uint32(1), FileName: "t.ergo", IsNative: false,
+		NativeID:   NatNone, IsMethod: false, RecvName: "", IsEqLaw: false,
+		GuardNode:  uint32(0), HasGuard: false, HasParams: true,
+	})
+	let seqCl = uint32(prog.Arena.Closures.Len())
+	prog.Arena.Closures = prog.Arena.Closures.Append(ClosureObj{
+		FnIdx:        seqFn, CapStart: uint32(0), CapCount: uint32(0), TypeArgStart: uint32(0),
+		TypeArgCount: uint32(0), BoundRecv: uint32(0), HasRecv: false,
+		NativeName:   "", IsNative: false, IsMethodVal: false,
+	})
+	let seqVal = Val{Tag: TagFunc, Type: TypeVoid, Aux: seqCl, Data: uint64(0)}
+	let runT = prog.ParamTypes.Len()
+	prog.ParamTypes = prog.ParamTypes.Append(TypeVoid)
+	prog.ParamMut = prog.ParamMut.Append(false)
+	prog.ParamNames = prog.ParamNames.Append("seq")
+	let sumStart = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: c0, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: uint32(1), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangeInit, Aux: uint8(1), A: TypeVoid, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let sumLoop = uint32(prog.Insns.Len())
+	let sumNext = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangeNext, Aux: uint8(1), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(1), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpBinary, Aux: syntax.Add, A: TypeInt, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: uint32(1), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpJump, Aux: uint8(0), A: sumLoop, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let sumEnd = uint32(prog.Insns.Len())
+	prog.Insns[int(sumNext)].A = sumEnd
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(1), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpReturnVal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let sumFn = uint32(prog.Fns.Len())
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "runSum", Pkg: uint32(0), Kind: FnKindFunc, TypeIdx: TypeVoid,
+		ParamCount: uint32(1), ParamStart: uint32(runT), CapCount: uint32(0), SlotCount: uint32(2),
+		CodeStart:  sumStart, CodeLen: uint32(prog.Insns.Len()) - sumStart,
+		FailsType:  TypeVoid, ReturnType: TypeInt, File: uint32(0), Node: uint32(0),
+		Line:       uint32(1), Col: uint32(1), FileName: "t.ergo", IsNative: false,
+		NativeID:   NatNone, IsMethod: false, RecvName: "", IsEqLaw: false,
+		GuardNode:  uint32(0), HasGuard: false, HasParams: true,
+	})
+	let brkT = prog.ParamTypes.Len()
+	prog.ParamTypes = prog.ParamTypes.Append(TypeVoid)
+	prog.ParamMut = prog.ParamMut.Append(false)
+	prog.ParamNames = prog.ParamNames.Append("seq")
+	let brkStart = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: c0, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: uint32(1), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangeInit, Aux: uint8(1), A: TypeVoid, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let brkNext = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangeNext, Aux: uint8(1), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpPop, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(1), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: c1, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpBinary, Aux: syntax.Add, A: TypeInt, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: uint32(1), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangePop, Aux: uint8(0), A: uint32(0), B: uint32(1), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let brkEnd = uint32(prog.Insns.Len())
+	prog.Insns[int(brkNext)].A = brkEnd
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(1), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpReturnVal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let brkFn = uint32(prog.Fns.Len())
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "runBreak", Pkg: uint32(0), Kind: FnKindFunc, TypeIdx: TypeVoid,
+		ParamCount: uint32(1), ParamStart: uint32(brkT), CapCount: uint32(0), SlotCount: uint32(2),
+		CodeStart:  brkStart, CodeLen: uint32(prog.Insns.Len()) - brkStart,
+		FailsType:  TypeVoid, ReturnType: TypeInt, File: uint32(0), Node: uint32(0),
+		Line:       uint32(1), Col: uint32(1), FileName: "t.ergo", IsNative: false,
+		NativeID:   NatNone, IsMethod: false, RecvName: "", IsEqLaw: false,
+		GuardNode:  uint32(0), HasGuard: false, HasParams: true,
+	})
+	let _ = c2
+	let mut vm1 = NewVM(prog, DefaultBudget())
+	let r1 = ExecuteFunction(&prog, &vm1, sumFn, []Val{seqVal})
+	let ok1 = vm1.Ctl == CtlNone && r1.Tag == TagInt && Int64FromBits(r1.Data) == int64(3)
+	let mut vm2 = NewVM(prog, DefaultBudget())
+	let r2 = ExecuteFunction(&prog, &vm2, brkFn, []Val{seqVal})
+	let ok2 = vm2.Ctl == CtlNone && r2.Tag == TagInt && Int64FromBits(r2.Data) == int64(1)
+	ok1 && ok2
 }
 
 func countPlaceIndexKeys(prog Program, start uint32, count uint32) int {
@@ -1578,6 +1933,23 @@ func execCallVal(prog mut Program, vm mut VM, fnVal Val, args []Val, targRunIdx 
 		return
 	}
 	let cl = prog.Arena.Closures[int(fnVal.Aux)]
+	if cl.IsNative && cl.NativeName == "__seq_yield" {
+		let itIdx = int(cl.BoundRecv)
+		let v = if args.Len() > 0 { args[0] } else { UnitVal() }
+		RetainVal(&prog.Arena, v)
+		if itIdx >= 0 && itIdx < vm.Iters.Len() && vm.Iters[itIdx].Kind == iterSeq {
+			ReleaseVal(&prog.Arena, vm.Iters[itIdx].SeqYield)
+			vm.Iters[itIdx].SeqYield = v
+			vm.Ctl = CtlYield
+		} else {
+			ReleaseVal(&prog.Arena, v)
+			setVMFault(vm, CtlDefect, "runtime error: yielded value with no range", file, node)
+		}
+		for a in args {
+			ReleaseVal(&prog.Arena, a)
+		}
+		return
+	}
 	if cl.IsNative && cl.NativeName == "__law_cb" {
 		let cbIdx = int(cl.BoundRecv)
 		let mut out = if cbIdx < prog.SyntheticCBA.Len() { prog.SyntheticCBA[cbIdx] } else { UnitVal() }
