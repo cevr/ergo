@@ -324,6 +324,34 @@ func FreestandingFlagsFor(srcName string, dirPrefix string) []string {
 	FreestandingFlags().Concat([]string{"-frandom-seed=nativert:" + srcName, "-ffile-prefix-map=" + dirPrefix + "=."})
 }
 
+// nativertPinnedCompiler is the C compiler that builds one Linux target's
+// prebuilt table, named by the first line of its "--version": an object's
+// bytes depend on the compiler as much as on PrebuiltFlags.
+type nativertPinnedCompiler { Target string, Version string }
+
+// nativertPinnedCompilers are the compilers of the Linux prebuilt tables.
+// prebuilt.sh and scripts/nativert-prebuilt read this list: under another
+// compiler they write no table ("not written", exit 1) and check none
+// ("not checked here", exit 0: ruling 44), so a host with another gcc
+// neither churns a table nor calls it stale.
+func nativertPinnedCompilers() []nativertPinnedCompiler {
+	[]nativertPinnedCompiler{
+		nativertPinnedCompiler{Target: "linux/amd64", Version: "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0"},
+		nativertPinnedCompiler{Target: "linux/arm64", Version: "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0"},
+	}
+}
+
+// PrebuiltTablesAreBuiltByTheirPinnedCompiler: each Linux table records
+// the compiler that built it, and it is the one nativertPinnedCompilers
+// names for its target.
+test PrebuiltTablesAreBuiltByTheirPinnedCompiler {
+	let pins = nativertPinnedCompilers()
+	assert pins[0].Target == "linux/amd64"
+	assert pins[0].Version == prebuiltLinuxAmd64Compiler
+	assert pins[1].Target == "linux/arm64"
+	assert pins[1].Version == prebuiltLinuxArm64Compiler
+}
+
 // Extern is one extern the runtime implements: the function an IR body
 // calls (an IR "pcall": the Go package Path and the function Name), the
 // runtime's C symbol for it and its ABI, its parameters' and results'

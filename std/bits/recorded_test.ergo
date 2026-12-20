@@ -1,0 +1,205 @@
+// Go's math/bits and encoding/binary big-endian answers, recorded once
+// while Go lived (testdata/go-answers.txt; its first line names the Go
+// version) by the scratch program of unit
+// STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1, whose text is in that
+// unit's round request. The words are the authored edge values: 0, all
+// ones, single bits and words around byte and half-word boundaries; the
+// shifts, carries, borrows, division bounds and big-endian byte orders
+// are the edges of each function.
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+func recordedHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+func recordedHexText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	let mut b = MakeSlice[byte](0)
+	for i in 0..s.Len()/2 {
+		b = b.Append(byte(recordedHexDigit(s[2*i])*16 + recordedHexDigit(s[2*i+1])))
+	}
+	b.Text()
+}
+
+func recordedHexBytes(s string) []byte {
+	if s == "-" {
+		return MakeSlice[byte](0)
+	}
+	let mut b = MakeSlice[byte](0)
+	for i in 0..s.Len()/2 {
+		b = b.Append(byte(recordedHexDigit(s[2*i])*16 + recordedHexDigit(s[2*i+1])))
+	}
+	b
+}
+
+func recordedHexBits(s string) uint64 {
+	let mut v = uint64(0)
+	for i in 0..s.Len() {
+		v = v*uint64(16) + uint64(recordedHexDigit(s[i]))
+	}
+	v
+}
+
+func recordedParseInt(s string) int {
+	let neg = s.Len() > 0 && s[0] == '-'
+	let mut i = if neg { 1 } else { 0 }
+	let mut v = 0
+	for i < s.Len() {
+		v = v*10 + int(s[i]-'0')
+		i = i + 1
+	}
+	if neg { -v } else { v }
+}
+
+func recordedWordHolds(f []string) bool {
+	let x = recordedHexBits(f[1])
+	let u = uint(x)
+	if OnesCount64(x) != recordedParseInt(f[2]) || onesCount64(x) != recordedParseInt(f[2]) {
+		return false
+	}
+	if LeadingZeros64(x) != recordedParseInt(f[3]) || leadingZeros64(x) != recordedParseInt(f[3]) {
+		return false
+	}
+	if TrailingZeros64(x) != recordedParseInt(f[4]) || trailingZeros64(x) != recordedParseInt(f[4]) {
+		return false
+	}
+	if Len64(x) != recordedParseInt(f[5]) || len64(x) != recordedParseInt(f[5]) {
+		return false
+	}
+	if OnesCount(u) != recordedParseInt(f[6]) || onesCount(u) != recordedParseInt(f[6]) {
+		return false
+	}
+	if LeadingZeros(u) != recordedParseInt(f[7]) || leadingZeros(u) != recordedParseInt(f[7]) {
+		return false
+	}
+	if TrailingZeros(u) != recordedParseInt(f[8]) || trailingZeros(u) != recordedParseInt(f[8]) {
+		return false
+	}
+	Len(u) == recordedParseInt(f[9]) && lenUint(u) == recordedParseInt(f[9])
+}
+
+func recordedRotateHolds(f []string) bool {
+	let x = recordedHexBits(f[1])
+	let k = recordedParseInt(f[2])
+	let want64 = recordedHexBits(f[3])
+	let want32 = uint32(recordedHexBits(f[4]))
+	RotateLeft64(x, k) == want64 && rotateLeft64(x, k) == want64 && RotateLeft32(uint32(x&uint64(0xffffffff)), k) == want32 && rotateLeft32(uint32(x&uint64(0xffffffff)), k) == want32
+}
+
+func recordedWideHolds(f []string) bool {
+	let x = recordedHexBits(f[1])
+	let y = recordedHexBits(f[2])
+	let c = uint64(recordedParseInt(f[3]))
+	let wantSum = recordedHexBits(f[4])
+	let wantCarry = recordedHexBits(f[5])
+	let wantDiff = recordedHexBits(f[6])
+	let wantBorrow = recordedHexBits(f[7])
+	let wantHi = recordedHexBits(f[8])
+	let wantLo = recordedHexBits(f[9])
+	let (s1, c1) = Add64(x, y, c)
+	let (s2, c2) = add64(x, y, c)
+	let (d1, b1) = Sub64(x, y, c)
+	let (d2, b2) = sub64(x, y, c)
+	let (h1, l1) = Mul64(x, y)
+	let (h2, l2) = mul64(x, y)
+	s1 == wantSum && c1 == wantCarry && s2 == wantSum && c2 == wantCarry && d1 == wantDiff && b1 == wantBorrow && d2 == wantDiff && b2 == wantBorrow && h1 == wantHi && l1 == wantLo && h2 == wantHi && l2 == wantLo
+}
+
+func recordedDivHolds(f []string) bool {
+	let hi = recordedHexBits(f[1])
+	let lo = recordedHexBits(f[2])
+	let y = recordedHexBits(f[3])
+	let wantQ = recordedHexBits(f[4])
+	let wantR = recordedHexBits(f[5])
+	let (q1, r1) = Div64(hi, lo, y)
+	let (q2, r2) = div64(hi, lo, y) catch {
+	case divByZero:
+		return false
+	case quotientOverflow:
+		return false
+	}
+	q1 == wantQ && r1 == wantR && q2 == wantQ && r2 == wantR
+}
+
+func recordedBytesHolds(f []string) bool {
+	let v = recordedHexBits(f[1])
+	let prefix = recordedHexBytes(f[2])
+	let a16 = AppendUint16BE(prefix, uint16(v&uint64(0xffff)))
+	let a32 = AppendUint32BE(prefix, uint32(v&uint64(0xffffffff)))
+	let a64 = AppendUint64BE(prefix, v)
+	if a16.Text() != recordedHexText(f[3]) {
+		return false
+	}
+	if a32.Text() != recordedHexText(f[4]) {
+		return false
+	}
+	if a64.Text() != recordedHexText(f[5]) {
+		return false
+	}
+	Uint32BE(a32, prefix.Len()) == uint32(v&uint64(0xffffffff))
+}
+
+func recordedLineHolds(f []string) bool {
+	if f[0] == "w" {
+		return recordedWordHolds(f)
+	}
+	if f[0] == "r" {
+		return recordedRotateHolds(f)
+	}
+	if f[0] == "a" {
+		return recordedWideHolds(f)
+	}
+	if f[0] == "q" {
+		return recordedDivHolds(f)
+	}
+	if f[0] == "b" {
+		return recordedBytesHolds(f)
+	}
+	false
+}
+
+// recordedFields is the text's non-comment lines, each cut at its tabs.
+func recordedFields(text string) [][]string {
+	let mut out = [][]string{}
+	let mut start = 0
+	for i in 0..text.Len()+1 {
+		if i == text.Len() || text[i] == '\n' {
+			let line = text[start:i]
+			if line.Len() > 0 && line[0] != '#' {
+				let mut f = []string{}
+				let mut from = 0
+				for j in 0..line.Len()+1 {
+					if j == line.Len() || line[j] == '\t' {
+						f = f.Append(line[from:j])
+						from = j + 1
+					}
+				}
+				out = out.Append(f)
+			}
+			start = i + 1
+		}
+	}
+	out
+}
+
+// AgreesWithRecordedGo: the bit counts, lengths, rotations, wide
+// arithmetic, valid divisions and big-endian byte appends answer as Go's
+// math/bits and encoding/binary did on every recorded edge word.
+law AgreesWithRecordedGo() {
+	let rows = recordedFields(recordedAnswers)
+	let mut seen = 0
+	for f in rows {
+		assert recordedLineHolds(f)
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}

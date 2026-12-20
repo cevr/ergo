@@ -145,6 +145,9 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 	for g in diag.TestNames(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
+	for g in diag.LawClausesUnchecked(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
 	for g in diag.Members(d.K.Parsed) {
 		ds = ds.Append(g)
 	}

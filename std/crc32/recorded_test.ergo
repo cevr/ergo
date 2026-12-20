@@ -1,0 +1,107 @@
+// Go's hash/crc32 answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1,
+// whose text is in that unit's round request. The inputs are an authored
+// list of lengths 0 to 300 and five long repeated-byte texts; the answers
+// are Go's ChecksumIEEE and Update from the fixed seed 0x12345678.
+
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedUpdateSeed is the carried checksum of every recorded Update.
+let recordedUpdateSeed = uint32(0x12345678)
+
+func recordedHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+func recordedHexText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	let mut b = MakeSlice[byte](0)
+	for i in 0..s.Len()/2 {
+		b = b.Append(byte(recordedHexDigit(s[2*i])*16 + recordedHexDigit(s[2*i+1])))
+	}
+	b.Text()
+}
+
+func recordedRepeatByte(v byte, n int) string {
+	let mut b = MakeSlice[byte](n)
+	for _ in 0..n {
+		b = b.Append(v)
+	}
+	b.Text()
+}
+
+func recordedParseInt(s string) int {
+	let neg = s.Len() > 0 && s[0] == '-'
+	let mut i = if neg { 1 } else { 0 }
+	let mut v = 0
+	for i < s.Len() {
+		v = v*10 + int(s[i]-'0')
+		i = i + 1
+	}
+	if neg { -v } else { v }
+}
+
+func recordedHexBits(s string) uint64 {
+	let mut v = uint64(0)
+	for i in 0..s.Len() {
+		v = v*uint64(16) + uint64(recordedHexDigit(s[i]))
+	}
+	v
+}
+
+// recordedChecksumHolds: the public and internal checksum and update
+// bodies give Go's recorded answers on the text's bytes.
+func recordedChecksumHolds(text string, sumHex string, updateHex string) bool {
+	let wantSum = uint32(recordedHexBits(sumHex))
+	let wantUpdate = uint32(recordedHexBits(updateHex))
+	let b = strings.Bytes(text)
+	if Checksum(text) != wantSum || ChecksumBytes(b) != wantSum || checksumBody(b) != wantSum {
+		return false
+	}
+	if Update(recordedUpdateSeed, text) != wantUpdate || UpdateBytes(recordedUpdateSeed, b) != wantUpdate {
+		return false
+	}
+	updateIEEE(recordedUpdateSeed, b) == wantUpdate && updateBody(recordedUpdateSeed, ieeeTableRef, b) == wantUpdate
+}
+
+func recordedLineHolds(f []string) bool {
+	if f[0] == "d" {
+		let n = recordedParseInt(f[1])
+		let text = recordedHexText(f[2])
+		return text.Len() == n && recordedChecksumHolds(text, f[3], f[4])
+	}
+	if f[0] == "l" {
+		let v = byte(recordedHexDigit(f[1][0])*16 + recordedHexDigit(f[1][1]))
+		let n = recordedParseInt(f[2])
+		return recordedChecksumHolds(recordedRepeatByte(v, n), f[3], f[4])
+	}
+	false
+}
+
+// AgreesWithRecordedGo: Checksum, ChecksumBytes, Update, UpdateBytes and
+// the table bodies answer as Go's crc32 did on every recorded input:
+// lengths 0 to 300 and five long repeated-byte texts.
+law AgreesWithRecordedGo() {
+	let lines = strings.Split(recordedAnswers, "\n")
+	let mut seen = 0
+	for line in lines {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		assert recordedLineHolds(f)
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}

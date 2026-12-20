@@ -16,6 +16,10 @@
 #   sh compiler/nativert/prebuilt.sh --target linux/arm64 # write one table
 #   sh compiler/nativert/prebuilt.sh --check              # exit 1 if stale
 #   sh compiler/nativert/prebuilt.sh --self-test          # generator self test
+#
+# A Linux table records the compiler that built it, pinned in nativert.ergo
+# (nativertPinnedCompilers()): under another compiler, or none, the table is
+# not written (exit 1) and --check prints "not checked here" for it (exit 0).
 
 set -u
 set -f
@@ -98,6 +102,7 @@ set_target() {
   TARGET_LIVE_NAME=
   TARGET_FRESH_FUNC=
   TARGET_SHARED=0
+  TARGET_COMPILER_LET=
   case "$1" in
     linux/amd64)
       TARGET_NAME=linux/amd64
@@ -110,6 +115,7 @@ set_target() {
       TARGET_OBJ_PREFIX=prebuiltObj
       TARGET_FLAGS=
       TARGET_SHARED=1
+      TARGET_COMPILER_LET=prebuiltLinuxAmd64Compiler
       ;;
     linux/arm64)
       TARGET_NAME=linux/arm64
@@ -122,6 +128,7 @@ set_target() {
       TARGET_OBJ_PREFIX=prebuiltArm64Obj
       TARGET_FLAGS=-mno-outline-atomics
       TARGET_SHARED=0
+      TARGET_COMPILER_LET=prebuiltLinuxArm64Compiler
       ;;
     darwin/arm64)
       TARGET_NAME=darwin/arm64
@@ -332,6 +339,7 @@ load_spec() {
   SPEC_FLAGS=$(extract_spec strings "func FreestandingFlags() []string" "$ls_path") || die "$ls_path: FreestandingFlags() extraction failed"
   SPEC_DARWIN_ABSENT=$(extract_spec strings "func DarwinAbsent() []string" "$ls_path") || die "$ls_path: DarwinAbsent() extraction failed"
   SPEC_DARWIN_ARMS=$(extract_spec arms "func DarwinArms() []DarwinArm" "$ls_path") || die "$ls_path: DarwinArms() extraction failed"
+  SPEC_PINS=$(extract_spec strings "func nativertPinnedCompilers() []nativertPinnedCompiler" "$ls_path") || die "$ls_path: nativertPinnedCompilers() extraction failed"
   SPEC_DARWIN_UNITS=$(derive_darwin_units) || exit 1
   [ -n "$SPEC_DARWIN_UNITS" ] || die "$ls_path: darwin/arm64 unit list is empty"
   SPEC_NVDIR=$ls_nvdir
@@ -473,6 +481,40 @@ validate_macho_object() {
   return 0
 }
 
+# pinned_compiler prints the first line of --version of the compiler that
+# builds the current target's table (nativertPinnedCompilers(), read as
+# Target, Version pairs).
+pinned_compiler() {
+  pc_found=$(printf '%s\n' "$SPEC_PINS" | awk -v t="$TARGET_NAME" 'NR % 2 == 1 { k = $0; next } k == t { print; exit }')
+  [ -n "$pc_found" ] || die "nativert.ergo pins no compiler for $TARGET_NAME in nativertPinnedCompilers()"
+  printf '%s\n' "$pc_found"
+}
+
+# host_compiler prints the first line of --version of the current target's
+# compiler on this host, or what stands in its place.
+host_compiler() {
+  hc_cc=$(look_tool "$TARGET_CC") || {
+    printf 'no %s on %s\n' "$TARGET_CC" "$toolPATH"
+    return 0
+  }
+  hc_line=$(env -i PATH="$toolPATH" LC_ALL=C "$hc_cc" --version 2>/dev/null) || {
+    printf 'a %s whose --version fails\n' "$TARGET_CC"
+    return 0
+  }
+  printf '%s\n' "$hc_line" | sed -n 1p
+}
+
+# compiler_here sets PINNED_CC and FOUND_CC for the current target and
+# succeeds when they are the same; a Mac-only table has no pin here.
+compiler_here() {
+  PINNED_CC=
+  FOUND_CC=
+  [ "$TARGET_MACONLY" = 1 ] && return 0
+  PINNED_CC=$(pinned_compiler) || exit 1
+  FOUND_CC=$(host_compiler)
+  [ "$PINNED_CC" = "$FOUND_CC" ]
+}
+
 render_target() {
   rt_out=$1
   rt_nvdir=$SPEC_NVDIR
@@ -521,6 +563,10 @@ render_target() {
     elif [ -n "$TARGET_DIGEST_NAME" ]; then
       printf '// %s is the SHA-256 of the headers and the declared %s C sources this table was built from; -check on a host that cannot build it compares only this digest.\n' "$TARGET_DIGEST_NAME" "$TARGET_NAME"
       printf 'let %s = "%s"\n\n' "$TARGET_DIGEST_NAME" "$rt_hash"
+    fi
+    if [ -n "$TARGET_COMPILER_LET" ]; then
+      printf '// %s is the first line of --version of the compiler that built this table (nativertPinnedCompilers in nativert.ergo); no other compiler writes or checks it.\n' "$TARGET_COMPILER_LET"
+      printf 'let %s = "%s"\n\n' "$TARGET_COMPILER_LET" "$(pinned_compiler)"
     fi
     printf '// %s are the freestanding C unit names in link order.\n' "$TARGET_NAMES_FUNC"
     printf 'func %s() []string {\n' "$TARGET_NAMES_FUNC"
@@ -615,6 +661,10 @@ write_live() {
 }
 
 check_target() {
+  if ! compiler_here; then
+    printf 'nativert-prebuilt: %s: built by %s; this host has %s: not checked here\n' "$TARGET_NAME" "$PINNED_CC" "$FOUND_CC"
+    return 0
+  fi
   ct_out=$TARGET_OUT
   [ -r "$ct_out" ] || die "$ct_out is missing or unreadable: run go run ./scripts/nativert-prebuilt"
   ct_have_names=$(extract_spec strings "func $TARGET_NAMES_FUNC() []string" "$ct_out") || \
@@ -676,6 +726,9 @@ check_target() {
 }
 
 write_target() {
+  if ! compiler_here; then
+    die "$TARGET_NAME tables are built by $PINNED_CC; this host has $FOUND_CC: not written"
+  fi
   wt_tmp="$WORK/out-$TARGET_DIR.ergo"
   render_target "$wt_tmp"
   cp "$wt_tmp" "$TARGET_OUT" || die "write $TARGET_OUT failed"
@@ -736,6 +789,11 @@ self_test() {
     die "self-test: --check failed on clean copy"
   fi
 
+  # 2 to 4 check the linux/amd64 table's drift, which only its pinned
+  # compiler checks; elsewhere --check says so and passes (see 4b).
+  load_spec compiler/nativert
+  set_target linux/amd64
+  if compiler_here; then
   # 2. A changed C source makes --check fail naming PrebuiltSourcesSHA256.
   printf '\n/* self-test source mutation */\n' >> "$ST/compiler/nativert/ergo_sys.c"
   expect_fail "$ST" PrebuiltSourcesSHA256 --check --target linux/amd64
@@ -775,6 +833,24 @@ self_test() {
   grep -Fq '"-O3"' "$WORK/nativert.mut" || die "self-test: flags mutation did not apply"
   cp "$WORK/nativert.mut" "$ST/compiler/nativert/nativert.ergo"
   expect_fail "$ST" "flags differ from FreestandingFlags()" --check --target linux/amd64
+  cp "$ORIG/nativert.ergo" "$ST/compiler/nativert/nativert.ergo"
+  fi
+
+  # 4b. Under another compiler than the pinned one a linux table is not
+  # written (exit 1) and --check says "not checked here" and passes.
+  sed 's/Target: "linux\/amd64", Version: "[^"]*"/Target: "linux\/amd64", Version: "cc (self-test) 0.0"/' \
+    "$ORIG/nativert.ergo" > "$WORK/nativert.mut" || die "self-test: compiler pin mutation failed"
+  grep -Fq 'cc (self-test) 0.0' "$WORK/nativert.mut" || die "self-test: compiler pin mutation did not apply"
+  cp "$WORK/nativert.mut" "$ST/compiler/nativert/nativert.ergo"
+  expect_fail "$ST" "linux/amd64 tables are built by cc (self-test) 0.0; this host has " --target linux/amd64
+  cmp -s "$ORIG/prebuilt_linux_amd64.ergo" "$ST/compiler/nativert/prebuilt_linux_amd64.ergo" || \
+    die "self-test: a refused write changed the linux/amd64 table"
+  if ! ( cd "$ST" && sh "$SCRIPT" --check --target linux/amd64 ) > "$WORK/selftest-pin.log" 2>&1; then
+    cat "$WORK/selftest-pin.log" >&2
+    die "self-test: --check under another compiler failed"
+  fi
+  grep -Fq "linux/amd64: built by cc (self-test) 0.0; this host has " "$WORK/selftest-pin.log" || \
+    die "self-test: --check under another compiler did not say it was not checked here"
   cp "$ORIG/nativert.ergo" "$ST/compiler/nativert/nativert.ergo"
 
   # 5. ELF e_machine validation accepts 62 (amd64) and 183 (arm64) for their

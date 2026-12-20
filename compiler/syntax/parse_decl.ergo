@@ -1153,7 +1153,7 @@ func parseMachineLaw(p mut parser, doc uint32) uint32 {
 		expected(p, "expected (, reaches, never reaches, path, always, sometimes, leadsto or never leadsto after a machine law's name, found ")
 	}
 	let r = mkLawReach(&p.t, m, never, word, path, lbrack, rbrack, invariant, pred)
-	mkLawDecl(&p.t, mark(p.t), doc, lawTok, name, none, none, none, some(r), uint32(0), none, none, none)
+	mkLawDecl(&p.t, mark(p.t), doc, lawTok, name, none, none, none, some(r), uint32(0), none, none, none, none, none, none, none, none, none)
 }
 
 func parseFuncDecl(p mut parser, doc uint32) uint32 {
@@ -1539,6 +1539,32 @@ func parseLawDecl(p mut parser, doc uint32, top bool) uint32 {
 		tparams = some(parseTypeParams(p))
 	}
 	let params = parseParameters(p, true, false)
+	let mut needsW = none
+	if p.tk == Needs {
+		if !top {
+			errorAt(p, pos(p), 5, "a member law takes no needs clause: the operation type's capabilities are its laws'")
+			return noNode
+		}
+		needsW = some(parseNeeds(p, ctxList))
+	}
+	let mut over = none
+	let mut table = none
+	let mut source = none
+	if isWord(p, "over") {
+		over = someTok(p.i)
+		next(p)
+		table = some(parseIdent(p))
+		if !isWord(p, "source") {
+			errorAt(p, pos(p), tokLen(p), "expected source \"…\" after over TABLE: law L(v V) over TABLE source \"where its rows come from\" { … }")
+			return noNode
+		}
+		next(p)
+		if p.tk != String {
+			expected(p, "expected a string after source, found ")
+			return noNode
+		}
+		source = some(basicLit(p))
+	}
 	let mut when = none
 	let mut guard = noNode
 	if isWord(p, "when") {
@@ -1554,7 +1580,15 @@ func parseLawDecl(p mut parser, doc uint32, top bool) uint32 {
 		if top && tparams != none {
 			errorAt(p, tparamPos, 1, "only a rewrite law over functions has type parameters, law L[T](x T) { f(g(x)) } == { x }; state a property at concrete types, or as a member of the protocol's operation type")
 		}
-		return mkLawDecl(&p.t, mark(p.t), doc, lawTok, name, tparams, some(params), some(lhs), none, uint32(0), none, none, quant)
+		let pins = parseDeclPins(p)
+		if p.failed {
+			return noNode
+		}
+		let m = mark(p.t)
+		for c in pins.cases {
+			pushW(&p.t, c)
+		}
+		return mkLawDecl(&p.t, m, doc, lawTok, name, tparams, some(params), some(lhs), none, uint32(0), none, none, quant, needsW, over, table, source, pins.pin, pins.rbrace)
 	}
 	if top && when != none {
 		errorAt(p, tpos(p, int(when)-1), 4, "a top-level rewrite law takes no when: a law over functions has no guard in v1, and a law true only under a guard stays a property")
@@ -1567,6 +1601,10 @@ func parseLawDecl(p mut parser, doc uint32, top bool) uint32 {
 	next(p)
 	let rhs = parseBlock(p)
 	if p.failed {
+		return noNode
+	}
+	if isWord(p, "pin") && peek(p, 1) == LBrace {
+		errorAt(p, pos(p), 3, "a rewrite law takes no pin clause: its two sides are the law; pin a property law, law L(x T) { … } pin { (x0) }")
 		return noNode
 	}
 	if top {
@@ -1583,7 +1621,60 @@ func parseLawDecl(p mut parser, doc uint32, top bool) uint32 {
 	pushW(&p.t, lhs)
 	pushW(&p.t, rhs)
 	let body = mkBlock(&p.t, bm, int(p.t.tok[int(lhs)]), int(fixed(p.t, rhs, 1, 0)))
-	mkLawDecl(&p.t, mark(p.t), doc, lawTok, name, tparams, some(params), some(body), none, if top { uint32(2) } else { uint32(1) }, when, eq, quant)
+	mkLawDecl(&p.t, mark(p.t), doc, lawTok, name, tparams, some(params), some(body), none, if top { uint32(2) } else { uint32(1) }, when, eq, quant, needsW, over, table, source, none, none)
+}
+
+// parseDeclPinClause is a law's pin clause as parsed: its cases, a
+// KTupleExpr each, the pin word and the closing brace (none and none when
+// the law has no pin clause).
+type parseDeclPinClause {
+	cases  []uint32,
+	pin    uint32,
+	rbrace uint32,
+}
+
+// parseDeclPins parses the pin clause after a property law's block, `pin {
+// (a, b), (c, d), }`: a case is a parenthesised list of one expression or
+// more, so a one-parameter law's case is `(x)`, a tuple of one. `pin` is
+// a word only there. An empty clause is S001.
+func parseDeclPins(p mut parser) parseDeclPinClause {
+	if !(isWord(p, "pin") && peek(p, 1) == LBrace) {
+		return parseDeclPinClause{cases: []uint32{}, pin: none, rbrace: none}
+	}
+	let pinAt = pos(p)
+	let pin = someTok(p.i)
+	next(p)
+	want(p, LBrace)
+	let mut cases = []uint32{}
+	for p.tk != RBrace && !p.failed {
+		if p.tk != LParen {
+			expected(p, "expected \"(\" to open a pin case, found ")
+			break
+		}
+		enter(p)
+		let lp = p.i
+		next(p)
+		p.exprLev = p.exprLev + 1
+		let m = mark(p.t)
+		pushW(&p.t, parseExpr(p))
+		for got(p, Comma) && p.tk != RParen {
+			pushW(&p.t, parseExpr(p))
+		}
+		p.exprLev = p.exprLev - 1
+		let rp = want(p, RParen)
+		leave(p)
+		cases = cases.Append(mkTuple(&p.t, m, someTok(lp), someTok(rp)))
+		if !got(p, Comma) && p.tk != RBrace {
+			expected(p, "expected \",\" or \"}\" after a pin case, found ")
+			break
+		}
+	}
+	if !p.failed && cases.Len() == 0 {
+		errorAt(p, pinAt, 3, "a pin clause holds one case or more: pin { (a, b) }")
+	}
+	let rbrace = someTok(p.i)
+	want(p, RBrace)
+	parseDeclPinClause{cases: cases, pin: pin, rbrace: rbrace}
 }
 
 // oneSide refuses a side of a top-level rewrite law that is not one
@@ -1608,6 +1699,29 @@ law TopLevelPropertyLawTakesNoTypeParams(n int) {
 	let name = "L" + itoa((n%90+90)%90)
 	let msg = "only a rewrite law over functions has type parameters, law L[T](x T) { f(g(x)) } == { x }; state a property at concrete types, or as a member of the protocol's operation type"
 	lexOutcome("law "+name+"[T](x T) { true }\n", true) == "S001 "+itoa(4+name.Len())+" "+msg && lexOutcome("law "+name+"[T](x T) { f(x) } == { x }\n", true) == "parsed" && lexOutcome("type Ops {\n\tGo() int,\n\tlaw "+name+"[T](x T) { true },\n}\n", true) == "parsed" && lexOutcome("law "+name+"(x int) { true }\n", true) == "parsed"
+}
+
+// LawClauseRefusalsAreS001: seed n's law misplaces a clause (a pin after a
+// rewrite law's second block, over with no source, needs on a member law,
+// an empty pin): S001 at the word with its text (grammar.md, Declarations
+// 11). The well-formed clauses parse, and pin, over and source stay names
+// elsewhere.
+law LawClauseRefusalsAreS001(n int) {
+	let pick = (n%4 + 4) % 4
+	let head = "law L" + itoa((n%90+90)%90)
+	let op = "type Ops {\n\tGo() int,\n\t"
+	let (src, at, msg) = if pick == 0 {
+		(head + "(x int) { x } == { x } pin {\n\t(1),\n}\n", head.Len() + 23, "a rewrite law takes no pin clause: its two sides are the law; pin a property law, law L(x T) { … } pin { (x0) }")
+	} else if pick == 1 {
+		(head + "(v int) over rows { v == v }\n", head.Len() + 18, "expected source \"…\" after over TABLE: law L(v V) over TABLE source \"where its rows come from\" { … }")
+	} else if pick == 2 {
+		(op + head + "() needs gen.Draws { true },\n}\n", op.Len() + head.Len() + 3, "a member law takes no needs clause: the operation type's capabilities are its laws'")
+	} else {
+		(head + "(x int) { x == x } pin { }\n", head.Len() + 19, "a pin clause holds one case or more: pin { (a, b) }")
+	}
+	let fine = head + "(x int, v row) needs gen.Draws over rows source \"RFC 1\" { x == x } pin {\n\t(1, r),\n}\n"
+	let names = "func f(pin int, over int, source int) int { pin + over + source }\n"
+	lexOutcome(src, true) == "S001 \(at) \(msg)" && lexOutcome(fine, true) == "parsed" && lexOutcome(names, true) == "parsed"
 }
 
 // RewriteLawIsAnEquation: a top-level rewrite law's rewrite word is 2, so

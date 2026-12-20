@@ -448,6 +448,9 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				}
 				continue
 			}
+			if fb.sched && ins.S == "ergo_task_stop_join" && fb.stopAt == 0 && fiberStopsItself(m, *fb, vs[0]) {
+				fb.stopAt = fb.st.top + 1
+			}
 			if fb.sched && waits(ins.S) {
 				let w = waitOn(m, ins.S, vs, ticket) catch {
 				case Defect as d:

@@ -13,31 +13,40 @@ type LoopPatch {
 	Continues     []uint32,
 	IterDepth     uint32,
 	ScopeLocalLen uint32,
+	IsSeq         bool,
 }
 
 // FnBuilder holds per-function compilation state during bytecode generation.
 type FnBuilder {
-	PkgIdx      uint32,
-	File        uint32,
-	FnIdx       uint32,
-	ParamCount  uint32,
-	FailsType   uint32,
-	ReturnType  uint32,
-	LocalByDef  Map[string, uint32],
-	LocalTypes  []uint32,
-	LocalIsRef  []bool,
-	CapByDef    Map[string, uint32],
-	CapTypes    []uint32,
-	CapIsRef    []bool,
-	CapRefs     []ClosureCapRef,
-	SlotCount   uint32,
-	Loops       []LoopPatch,
-	IterDepth   uint32,
-	TypeParams  []string,
-	TypeParamID []uint32,
-	CodeStart   uint32,
-	IsLaw       bool,
-	Writebacks  []Writeback,
+	PkgIdx       uint32,
+	File         uint32,
+	FnIdx        uint32,
+	ParamCount   uint32,
+	FailsType    uint32,
+	ReturnType   uint32,
+	LocalByDef   Map[string, uint32],
+	LocalTypes   []uint32,
+	LocalIsRef   []bool,
+	CapByDef     Map[string, uint32],
+	CapTypes     []uint32,
+	CapIsRef     []bool,
+	CapRefs      []ClosureCapRef,
+	SlotCount    uint32,
+	Loops        []LoopPatch,
+	IterDepth    uint32,
+	TypeParams   []string,
+	TypeParamID  []uint32,
+	CodeStart    uint32,
+	IsLaw        bool,
+	Writebacks   []Writeback,
+	IsSeqYield   bool,
+	SeqStateCap  uint32,
+	SeqRetCap    uint32,
+	SeqRetType   uint32,
+	SeqFailsType uint32,
+	HasSeqState  bool,
+	SeqStateSlot uint32,
+	SeqRetSlot   uint32,
 }
 
 // Writeback is a borrow of a place (&p.f, &xs[i]) passed to a call: the
@@ -374,27 +383,35 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 
 func newBuilder(pkgIdx uint32, file uint32, fnIdx uint32, failsType uint32, retType uint32, tparams []string, tparamIDs []uint32, isLaw bool) FnBuilder {
 	FnBuilder{
-		PkgIdx:      pkgIdx,
-		File:        file,
-		FnIdx:       fnIdx,
-		ParamCount:  uint32(0),
-		FailsType:   failsType,
-		ReturnType:  retType,
-		LocalByDef:  Map[string, uint32]{},
-		LocalTypes:  []uint32{},
-		LocalIsRef:  []bool{},
-		CapByDef:    Map[string, uint32]{},
-		CapTypes:    []uint32{},
-		CapIsRef:    []bool{},
-		CapRefs:     []ClosureCapRef{},
-		SlotCount:   uint32(0),
-		Loops:       []LoopPatch{},
-		IterDepth:   uint32(0),
-		TypeParams:  tparams,
-		TypeParamID: tparamIDs,
-		CodeStart:   uint32(0),
-		IsLaw:       isLaw,
-		Writebacks:  []Writeback{},
+		PkgIdx:       pkgIdx,
+		File:         file,
+		FnIdx:        fnIdx,
+		ParamCount:   uint32(0),
+		FailsType:    failsType,
+		ReturnType:   retType,
+		LocalByDef:   Map[string, uint32]{},
+		LocalTypes:   []uint32{},
+		LocalIsRef:   []bool{},
+		CapByDef:     Map[string, uint32]{},
+		CapTypes:     []uint32{},
+		CapIsRef:     []bool{},
+		CapRefs:      []ClosureCapRef{},
+		SlotCount:    uint32(0),
+		Loops:        []LoopPatch{},
+		IterDepth:    uint32(0),
+		TypeParams:   tparams,
+		TypeParamID:  tparamIDs,
+		CodeStart:    uint32(0),
+		IsLaw:        isLaw,
+		Writebacks:   []Writeback{},
+		IsSeqYield:   false,
+		SeqStateCap:  uint32(0),
+		SeqRetCap:    uint32(0),
+		SeqRetType:   TypeVoid,
+		SeqFailsType: TypeVoid,
+		HasSeqState:  false,
+		SeqStateSlot: uint32(0),
+		SeqRetSlot:   uint32(0),
 	}
 }
 
@@ -1308,6 +1325,12 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 		let pc = ctx.PendingClosures[idx]
 		idx = idx + 1
 		let fnMeta = prog.Fns[int(pc.FnIdx)]
+		if pc.Synth == synthSeqYield {
+			prog.Fns[int(pc.FnIdx)].CodeStart = CurrentPC(*prog)
+			compileSeqYieldBody(prog, ctx, pc)
+			prog.Fns[int(pc.FnIdx)].CodeLen = CurrentPC(*prog) - prog.Fns[int(pc.FnIdx)].CodeStart
+			continue
+		}
 		if pc.Synth != uint8(0) {
 			prog.Fns[int(pc.FnIdx)].CodeStart = CurrentPC(*prog)
 			compileMachineSynthBody(prog, ctx, pc)
