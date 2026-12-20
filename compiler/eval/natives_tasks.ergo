@@ -63,11 +63,18 @@ func nativesTasksRelease(prog mut Program, args []Val) {
 	}
 }
 
-// nativesTasksRun calls fn with cbArgs to its end, as a task the caller
-// starts and waits for. It answers the value, or the failure with true;
-// vm.Ctl is clear after either. Any other end (a defect, a skip, the
-// budget) stays in vm.Ctl and ok is false.
-func nativesTasksRun(prog mut Program, vm mut VM, fn Val, cbArgs []Val, file uint32, node uint32) (Val, bool, bool) {
+// nativesTasksRun calls fn with cbArgs to its end, as the task what (the
+// native's name) the caller starts and waits for. It answers the value,
+// or the failure with true; vm.Ctl is clear after either. Any other end (a
+// defect, a skip, the budget) stays in vm.Ctl and ok is false.
+//
+// A body that reaches a wait no party can end here (a Push on a full
+// queue, a Pop on an open empty one: the queue natives' deadlock) waits on
+// the Go route for a party this evaluator, running one task at a time,
+// has not run yet: the answer is the schedule's, so the obligation is
+// skipped, with the wait's site, and the next tier judges it. A wait
+// outside any task body stays the deadlock defect it is on the Go route.
+func nativesTasksRun(prog mut Program, vm mut VM, what string, fn Val, cbArgs []Val, file uint32, node uint32) (Val, bool, bool) {
 	let (res, ok) = invokeCallbackSync(prog, vm, fn, cbArgs, file, node)
 	if ok {
 		return (res, false, true)
@@ -78,8 +85,17 @@ func nativesTasksRun(prog mut Program, vm mut VM, fn Val, cbArgs []Val, file uin
 		vm.Ctl = CtlNone
 		return (e, true, true)
 	}
+	let p = nativesTasksDeadlock
+	if vm.Ctl == CtlDefect && vm.Reason.Len() > p.Len() && vm.Reason[0:p.Len()] == p {
+		let wait = vm.Reason[p.Len():vm.Reason.Len()-1]
+		setVMFault(vm, CtlSkip, "the evaluator runs one task at a time: the body of " + what + " waits on " + wait, vm.FaultFile, vm.FaultNode)
+	}
 	(UnitVal(), false, false)
 }
+
+// nativesTasksDeadlock is the head of the queue natives' deadlock defect,
+// whose parenthesis names the wait.
+let nativesTasksDeadlock = "fatal error: all goroutines are asleep - deadlock! ("
 
 // nativesTasksExec runs the tasks natives. Each task runs to its end at
 // its start, in the order the program starts them: Transform calls f on
@@ -95,7 +111,7 @@ func nativesTasksExec(prog mut Program, vm mut VM, id uint32, targs []uint32, ar
 	}
 	if id == NatTaskGo {
 		let body = if args.Len() > 0 { args[0] } else { UnitVal() }
-		let (v, failed, ok) = nativesTasksRun(prog, vm, body, []Val{}, file, node)
+		let (v, failed, ok) = nativesTasksRun(prog, vm, "task.Go", body, []Val{}, file, node)
 		if !ok {
 			nativesTasksRelease(prog, args)
 			return
@@ -173,7 +189,7 @@ func nativesTasksTransform(prog mut Program, vm mut VM, targs []uint32, args []V
 	for i in 0..int(n) {
 		let x = ReadSliceElem(prog.Arena, xs, uint32(i))
 		RetainVal(&prog.Arena, x)
-		let (v, failed, ok) = nativesTasksRun(prog, vm, f, []Val{x}, file, node)
+		let (v, failed, ok) = nativesTasksRun(prog, vm, "tasks.Transform", f, []Val{x}, file, node)
 		if !ok || failed {
 			nativesTasksRelease(prog, out)
 			nativesTasksRelease(prog, args)
@@ -217,7 +233,7 @@ func nativesTasksSetGo(prog mut Program, vm mut VM, args []Val, file uint32, nod
 		vm.Ctl = CtlFail
 		return
 	}
-	let (v, failed, ok) = nativesTasksRun(prog, vm, args[1], []Val{}, file, node)
+	let (v, failed, ok) = nativesTasksRun(prog, vm, "tasks.Go", args[1], []Val{}, file, node)
 	nativesTasksRelease(prog, args)
 	if !ok {
 		return
@@ -256,7 +272,7 @@ func nativesTasksRace(prog mut Program, vm mut VM, args []Val, file uint32, node
 		return
 	}
 	let b = ReadSliceElem(prog.Arena, blocks, uint32(0))
-	let (v, failed, ok) = nativesTasksRun(prog, vm, b, []Val{}, file, node)
+	let (v, failed, ok) = nativesTasksRun(prog, vm, "tasks.Race", b, []Val{}, file, node)
 	nativesTasksRelease(prog, args)
 	if !ok {
 		return
@@ -381,17 +397,27 @@ let nativesTasksStubs = []string{
 // nativesTasksStatus runs the one test of mainSrc, a package main beside
 // the stubs, and answers its status, or StatusNotRun when it did not load.
 func nativesTasksStatus(mainSrc string) uint8 {
+	nativesTasksOutcome([]string{}, mainSrc).Status
+}
+
+// nativesTasksOutcome runs the one test of mainSrc, a package main beside
+// the stubs and the further path and source pairs of extra, and answers
+// its outcome; the status is StatusNotRun when it did not load.
+func nativesTasksOutcome(extra []string, mainSrc string) Outcome {
 	let tab = load.TablesOf("", "")
 	let mut units = []load.Unit{}
 	for i in 0..nativesTasksStubs.Len()/2 {
 		units = units.Append(nativesTasksUnit(tab, nativesTasksStubs[2*i], nativesTasksStubs[2*i+1]))
 	}
+	for i in 0..extra.Len()/2 {
+		units = units.Append(nativesTasksUnit(tab, extra[2*i], extra[2*i+1]))
+	}
 	units = units.Append(nativesTasksUnit(tab, "main", mainSrc))
 	let (rpt, errs) = EvalAndRunLoad(load.LoadAll(units, []types.Iface{}, 1), DefaultBudget())
 	if errs.Len() > 0 || rpt.Outcomes.Len() != 1 {
-		return StatusNotRun
+		return Outcome{Name: "", Kind: "", Status: StatusNotRun, Reason: "", Site: Site{File: "", Line: uint32(0), Col: uint32(0)}, Steps: uint64(0), ValueText: ""}
 	}
-	rpt.Outcomes[0].Status
+	rpt.Outcomes[0]
 }
 
 // nativesTasksUnit is the package path of one file src.
@@ -505,4 +531,46 @@ law RaceOfOneBlockIsItsExit(a int, shape uint8) {
 		return st == StatusDefect
 	}
 	st == StatusPassed
+}
+
+// nativesTasksQueueStub is the extern declarations of std's queue that
+// AnEagerTaskBodyThatWaitsIsUnsupportedNotRefuted calls, as a path and
+// source pair.
+let nativesTasksQueueStub = []string{
+	"queue",
+	"extern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\truntimeOnly(),\n\tPush(v own T) fails Closed,\n\tPop() T fails Closed,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](capacity int) Queue[T]\n",
+}
+
+// AnEagerTaskBodyThatWaitsIsUnsupportedNotRefuted: a task.Go body pushes
+// n values into a queue of capacity c that its caller pops after the Go
+// call. With n at most c the body never waits and the test passes, as on
+// the Go route; above c the body waits for its caller, which only the Go
+// route's scheduler runs: the evaluator's outcome is skipped, with a
+// reason that names the wait, and never a failure or a defect. The
+// control, the same pushes with no task, is the deadlock defect it is on
+// the Go route.
+// Mutant: eval-tasks-body-wait-is-a-deadlock-defect.
+// Mutant: eval-every-deadlock-is-unsupported.
+law AnEagerTaskBodyThatWaitsIsUnsupportedNotRefuted(c uint8, k uint8, bare bool) {
+	let capacity = 1 + int(c%3)
+	let n = int(k%6)
+	let cs = strconv.Itoa(capacity)
+	let ns = strconv.Itoa(n)
+	let fill = "func fill(q queue.Queue[int]) int fails queue.Closed {\n\tfor i in 0.." + ns + " {\n\t\ttry q.Push(i)\n\t}\n\t" + ns + "\n}\n\n"
+	let body = if bare {
+		"\tlet got = fill(q) catch {\n\tcase queue.Closed:\n\t\t0 - 1\n\t}\n\tassert got == " + ns + "\n"
+	} else {
+		"\tlet t = task.Go(func() int fails queue.Closed { fill(q) })\n\tlet mut sum = 0\n\tfor i in 0.." + ns + " {\n\t\tlet v = q.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\t0 - 100\n\t\t}\n\t\tsum = sum + v\n\t}\n\tlet got = t.Wait() catch {\n\tcase queue.Closed:\n\t\t0 - 1\n\t}\n\tassert got == " + ns + " && sum == " + strconv.Itoa(n*(n-1)/2) + "\n"
+	}
+	let imports = if bare { "import queue\n\n" } else { "import queue\nimport task\n\n" }
+	let src = imports + fill + "test T {\n\tlet q = queue.New[int](" + cs + ")\n" + body + "}\n"
+	let out = nativesTasksOutcome(nativesTasksQueueStub, src)
+	if n <= capacity {
+		return out.Status == StatusPassed
+	}
+	if bare {
+		return out.Status == StatusDefect
+	}
+	let want = "the evaluator runs one task at a time: the body of task.Go waits on queue.Push on a full queue"
+	out.Status == StatusSkipped && out.Reason.Len() >= want.Len() && out.Reason[0:want.Len()] == want
 }
