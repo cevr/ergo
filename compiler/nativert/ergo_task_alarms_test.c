@@ -118,6 +118,85 @@ static int64_t alarms_arming(void *clo, const void *arg, void *out) {
     return 0;
 }
 
+/* ---- The join shape (make test-task-alarms-join-tsan: the binary's
+   -j): alarms name tasks their owners join while the alarms fire. Each
+   arming task spawns, each round, a target of its own (it yields a few
+   times and ends, or ends at a stop) and a leaf, arms three alarms due
+   at once on the host's timers naming the target, and joins the target:
+   the leaves' ends on the other worker settle the host's alarms, so a
+   fire reads a target's fiber word while its owner's join clears it and
+   frees the fiber, whose slot the next spawn takes. No task but a target
+   is ever named, so a leaf that sees a stop was stopped by a fire that
+   read a stale word (StopReachesOnlyItsTarget). */
+static _Atomic int64_t alarms_bystander_stops;
+
+/* A leaf that counts a stop it saw: no alarm names it. */
+static int64_t alarms_join_leaf(void *clo, const void *arg, void *out) {
+    (void)arg;
+    ergo_yield();
+    if (ergo_fiber_stopping()) {
+        atomic_fetch_add(&alarms_bystander_stops, 1);
+    }
+    *(int64_t *)out = ((AlarmsClo *)clo)->index;
+    return 0;
+}
+
+/* A target: a few yields, then its end; a stop ends it sooner. */
+static int64_t alarms_join_target(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    for (int i = 0; i < 3 && !ergo_fiber_stopping(); i++) {
+        ergo_yield();
+    }
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t alarms_join_arming(void *clo, const void *arg, void *out) {
+    (void)arg;
+    int64_t me = ((AlarmsClo *)clo)->index;
+    void *host = ergo_alarms_host();
+    for (int64_t r = 0; r < 4 * ALARMS_ROUNDS; r++) {
+        void *target = alarms_spawn(alarms_join_target, me);
+        void *leaf = alarms_spawn(alarms_join_leaf, me);
+        void *soon[3];
+        for (int i = 0; i < 3; i++) {
+            soon[i] = ergo_task_alarm_arm(host, target, 1);
+        }
+        ergo_task_join(target);
+        ergo_task_join(leaf);
+        for (int i = 0; i < 3; i++) {
+            (void)ergo_task_alarm_cancel(soon[i]);
+            ergo_handle_drop(soon[i]);
+        }
+        ergo_handle_drop(target);
+        ergo_handle_drop(leaf);
+    }
+    ergo_handle_drop(host);
+    *(int64_t *)out = 1;
+    return 0;
+}
+
+static int64_t alarms_join_ended;
+
+static void alarms_join_main(void *arg) {
+    (void)arg;
+    void *tk[ALARMS_TASKS];
+    for (int64_t i = 0; i < ALARMS_TASKS; i++) {
+        tk[i] = alarms_spawn(alarms_join_arming, i);
+    }
+    int64_t n = 0;
+    for (int64_t i = 0; i < ALARMS_TASKS; i++) {
+        ergo_task_join(tk[i]);
+        int64_t v = 0;
+        ergo_task_value(&v, tk[i]);
+        ergo_handle_drop(tk[i]);
+        n += v;
+    }
+    ergo_task_drain();
+    alarms_join_ended = n;
+}
+
 static int64_t alarms_rounds_ok;
 static int64_t alarms_target_stopped;
 
@@ -153,6 +232,12 @@ int main(int argc, char **argv, char **envp) {
     ErgoSchedConfig c;
     __builtin_memset(&c, 0, sizeof c);
     c.workers = 2u;
+    if (argc > 1 && argv[1][0] == '-' && argv[1][1] == 'j') {
+        LAW("AlarmsJoinSchedRuns", ergo_sched_run(&c, alarms_join_main, NULL, NULL) == 0);
+        LAW("EveryArmingTaskEnds", alarms_join_ended == ALARMS_TASKS);
+        LAW("StopReachesOnlyItsTarget", atomic_load(&alarms_bystander_stops) == 0);
+        return failures != 0;
+    }
     LAW("AlarmsSchedRuns", ergo_sched_run(&c, alarms_main, NULL, NULL) == 0);
     /* Go's Cancel: true only for the alarm still armed (the hour-out
        one); the due ones fired at the Advance, at the leaf's end or at

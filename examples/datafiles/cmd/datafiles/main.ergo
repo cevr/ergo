@@ -12,6 +12,7 @@
 
 import ../../testdata/config.json
 import ../../testdata/secrets.env
+import datafiles/deploy
 import datafiles/fleet
 import datafiles/notes
 import datafiles/relay
@@ -54,17 +55,58 @@ func Show() needs io.Console {
 	io.Console.Println("notes: \(config.Value.Notes.Len())")
 }
 
-// Plan prints the deploy's plan: its secrets' names (never their values),
-// the hosts with their owners, and the message of the day.
+// Plan prints the deploy's plan: the service, its secrets' names (never
+// their values), the steps, the health probe, the backoff, the stages, the
+// hosts and the release notes.
 func Plan() fails os.Exit needs io.Console | os.Process {
+	let (name, image, ports) = deploy.Service()
+	io.Console.Println("service: \(name) \(image) in \(deploy.Region()) ports \(strings.Join(ports, ", "))")
 	let env = secrets.Load() catch {
 	case secrets.Missing as m:
 		return os.Exit{Code: 1, Message: "datafiles: the environment does not set \(strings.Join(m.Names, ", "))"}
 	}
 	io.Console.Println("registry: \(env.DEPLOYREGISTRY)")
 	io.Console.Println("secrets: \(strings.Join(secrets.Names, ", ")) set (\(env.DEPLOYTOKEN.Len()) bytes of token)")
+	let steps = deploy.Steps()
+	for s in steps {
+		let line = match s {
+		case deploy.Named as n:
+			n.Name
+		case deploy.Command as c:
+			"run \"\(c.Run)\" for at most \(c.TimeoutS) s"
+		}
+		io.Console.Println("step: \(line)")
+	}
+	io.Console.Println("budget: \(deploy.Budget(steps)) s")
+	let probe = deploy.Health()
+	io.Console.Println("health: \(probe.Path) every \(probe.EveryS) s, down after \(deploy.DownAfter(probe)) s of \(probe.Misses) misses")
+	let retries = deploy.Retries()
+	let mut waits = []string{}
+	for w in deploy.Waits(retries) {
+		waits = waits.Append("\(w)")
+	}
+	let ceiling = match retries.CeilingMs {
+	case Some as c:
+		"at most \(c.Value) ms"
+	case None:
+		"no ceiling"
+	}
+	io.Console.Println("backoff: \(retries.Tries) tries, waits \(strings.Join(waits, ", ")) ms, \(ceiling)")
+	for st in deploy.Stages() {
+		let canary = match st.Canary {
+		case Some as c:
+			" canary \(c.Value)%"
+		case None:
+			""
+		}
+		io.Console.Println("stage \(st.Name): \(st.Replicas) replicas\(canary)")
+	}
 	for p in fleet.Placements() {
 		io.Console.Println("host \(p.Host): \(p.Zone) weight \(p.Weight) owned by \(p.Team) (\(fleet.Pager(p.Zone)))")
+	}
+	io.Console.Println("release: \(notes.Headline()): \(notes.BodyTitle())")
+	for h in notes.Highlights() {
+		io.Console.Println("- \(h)")
 	}
 	for line in notes.Motd() {
 		io.Console.Println("motd: \(line)")
@@ -72,9 +114,7 @@ func Plan() fails os.Exit needs io.Console | os.Process {
 }
 
 // Mapper is the std datafile mapper the module maps a file of format
-// with, and whether there is one. (The YAML and TOML mappers are named
-// here: they run as ordinary functions; it is their import through a map
-// line that waits, README.md.)
+// with, and whether there is one.
 func Mapper(format string) (func(content.ContentInput) content.MappedErgo, bool) {
 	match format {
 	case "json":

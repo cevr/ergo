@@ -1,0 +1,14 @@
+// A generic function's needs row holds its row parameter R, which the
+// call's argument gives (rows.md, Capability rows 2): the call charges R's
+// elements and the row's own elements alike, outside a with as inside
+// one, so run, which declares no row, is S102 for Codes and Scheduler.
+type Codes { Check(c int) bool }
+
+func app[R](f func() int needs R) int needs R | Scheduler { f() }
+
+func g() int needs Codes { if Codes.Check(1) { 1 } else { 2 } }
+
+func run() {
+	let a = app(g) // want S102 S102
+	_ = a
+}

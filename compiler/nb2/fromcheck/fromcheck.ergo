@@ -216,6 +216,113 @@ func DrainPending(pb mut Pb) []Pending {
 	out
 }
 
+// LowerPending lowers the queued instance w as its slot asks: Func's body
+// with every mark the slot's placeholder set that Func does not set
+// itself. Today that is ByLayout: funcRef's placeholder sets it for a body
+// shared by layout, which Verify then reads up to layout; builtinRef's
+// sets it false. Whoever lowers a queued slot lowers it here, so no
+// caller drops what the slot carries.
+func LowerPending(pb mut Pb, w Pending) mir.Func fails Refused {
+	let f = try Func(pb, w.Pkg, w.Fn, w.Targs)
+	mir.Func{..f, ByLayout: w.At >= 0 && w.At < pb.funcs.Len() && pb.funcs[w.At].ByLayout}
+}
+
+// LowerAllPending drains pb's queue to its fixpoint through LowerPending
+// and returns each lowered slot by its index; pb.funcs keeps the
+// placeholders. The first refusal stops it.
+func LowerAllPending(pb mut Pb) Map[int, mir.Func] fails Refused {
+	let mut lowered = Map[int, mir.Func]{}
+	for true {
+		let pend = DrainPending(pb)
+		if pend.Len() == 0 {
+			break
+		}
+		for w in pend {
+			lowered = lowered.Put(w.At, try LowerPending(pb, w))
+		}
+	}
+	lowered
+}
+
+// QueuedSlotsKeepTheirMarks: a program whose two calls instantiate one
+// generic constructor and one generic reader of another package at two
+// layout-equal type arguments (a named type of that package beside one of
+// its own, two slices, two nested instances, two defined types over int),
+// in either order, shares one body per generic; drained through
+// LowerAllPending, every lowered slot keeps its placeholder's ByLayout and
+// every function passes mir.Verify.
+law QueuedSlotsKeepTheirMarks(shape uint8, flip bool) {
+	let (decls, a, b) = fromcheckSlotShape(shape)
+	let first = if flip { b } else { a }
+	let second = if flip { a } else { b }
+	let q = "type Count[K] { n uint32 }\n\ntype T { v int }\n\nfunc NewCount[K]() Count[K] { Count[K]{n: uint32(0)} }\n\nfunc Rows[K](c Count[K]) int { int(c.n) }\n"
+	let src = "import m/q\n\n" + decls + "func Main(argc int) int {\n\tlet x = q.NewCount[" + first + "]()\n\tlet y = q.NewCount[" + second + "]()\n\tq.Rows(x) + q.Rows(y) + argc\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/q") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/q/q.ergo", q) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./q"}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		assert r.Checked
+		let mut pb = NewPb(p, true)
+		let at = pkgIndex(&pb, "m") catch { case Refused: return false }
+		let d = typedAt(&pb, at) catch { case Refused: return false }
+		let mut fi = -1
+		for i, f in d.K.Fns {
+			if syntax.NameText(d.K.Parsed[f.File], f.Name) == "Main" {
+				fi = i
+			}
+		}
+		let e = funcRef(&pb, at, fi, []int{}) catch { case Refused: return false }
+		let lowered = LowerAllPending(&pb) catch { case Refused: return false }
+		let snap = Snapshot(&pb)
+		let mut funcs = snap.Funcs
+		let mut counts = 0
+		let mut rows = 0
+		for i in 0..funcs.Len() {
+			match lowered.Get(i) {
+			case option.Some as lf:
+				if lf.Value.ByLayout != snap.Funcs[i].ByLayout {
+					return false
+				}
+				funcs[i] = lf.Value
+			case option.None:
+				return false
+			}
+			if funcs[i].Name == "m/q.NewCount" {
+				counts = counts + 1
+			}
+			if funcs[i].Name == "m/q.Rows" {
+				rows = rows + 1
+			}
+		}
+		let ssa = mir.ProgramToSSA(mir.Program{..snap, Funcs: funcs, Entry: e})
+		for k in 0..ssa.Funcs.Len() {
+			if mir.Verify(ssa, k).Len() > 0 {
+				return false
+			}
+		}
+		counts == 1 && rows == 1
+	}
+}
+
+// fromcheckSlotShape is the declarations of package m and the two
+// layout-equal type arguments of shape k.
+func fromcheckSlotShape(k uint8) (string, string, string) {
+	match k % 4 {
+	case 0:
+		("type L { v int }\n\n", "q.T", "L")
+	case 1:
+		("type X { v int }\n\ntype Y { v int }\n\n", "[]X", "[]Y")
+	case 2:
+		("type X { v int }\n\ntype Y { v int }\n\n", "q.Count[X]", "q.Count[Y]")
+	case _:
+		("type U int\n\ntype V int\n\n", "U", "V")
+	}
+}
+
 // TypeName is the display name of mir type ty in pb's type table.
 func TypeName(pb mut Pb, ty int) string {
 	if ty >= 0 && ty < pb.tab.Types.Len() {
@@ -449,8 +556,8 @@ func drain(pb mut Pb) fails Refused {
 	for pb.pending.Len() > 0 {
 		let w = pb.pending[pb.pending.Len()-1]
 		pb.pending = pb.pending[0 : pb.pending.Len()-1]
-		let f = try Func(pb, w.pkg, w.fn, w.targs)
-		pb.funcs[w.at] = mir.Func{..f, ByLayout: pb.funcs[w.at].ByLayout} // touched for NB2-SPIKE
+		let f = try LowerPending(pb, Pending{Pkg: w.pkg, Fn: w.fn, Targs: w.targs, Key: "", At: w.at})
+		pb.funcs[w.at] = f
 	}
 }
 
