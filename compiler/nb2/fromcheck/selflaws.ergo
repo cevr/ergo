@@ -24,7 +24,9 @@ import strings
 // name: the provider's function called with x first. None otherwise.
 func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, want int) option.Option[int] fails Refused {
 	if pb.self < 0 {
-		return option.None
+		// No Self bound: a member law's bare operation under a named
+		// context is its owner's capability call (bareOwnerOpCall).
+		return try bareOwnerOpCall(pb, fb, n, ce)
 	}
 	let tr = (try parsedOf(pb, fb)).Tree
 	let se = match syntax.ViewOf(tr, ce.Fun) {
