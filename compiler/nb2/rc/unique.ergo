@@ -234,7 +234,7 @@ func uniqueChecked(p mir.Program) mir.Program {
 			if ins.Op == mir.OSetIndex && ins.K == 1 {
 				let flag = locals.Len()
 				locals = locals.Append(mir.TBool)
-				code = code.Append(rcIns(mir.OIsUnique, flag, receiverOf(ins), -1, -1)).Append(rcIns(mir.OBranch, -1, flag, labels, labels+1)).Append(mkLabel(labels+1)).Append(rcIns(mir.ODefect, -1, 0, -1, -1)).Append(mkLabel(labels))
+				code = code.Append(rcIns(mir.OIsUnique, flag, receiverOf(ins), -1, -1)).Append(rcIns(mir.OBranch, -1, flag, labels, labels+1)).Append(mkLabel(labels + 1)).Append(rcIns(mir.ODefect, -1, 0, -1, -1)).Append(mkLabel(labels))
 				labels = labels + 2
 			}
 			code = code.Append(ins)
