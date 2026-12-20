@@ -1736,6 +1736,28 @@ let s = try config.Load[Settings](spec)
    absolute is ignored. Go's `os.UserConfigDir` gives `~/Library/Application
    Support` on macOS; command-line programs there (git, gh, fish) read
    `~/.config`, and so does this.
+8. **Env files.** `ParseEnvFile(text) []EnvEntry fails EnvMalformed` reads
+   `.env` text into its entries in file order, a bad line refused at its
+   line and column; `FormatEnvFile(entries) string` writes entries that
+   read back (law `FormatEnvFileReadsBack`). `EnvEntry{Name, Value, Line}`
+   holds the name, its string value and the line its name starts on, and
+   `EnvMalformed{Line, Column, Reason}` names where a text is refused.
+   The grammar is Node's `util.parseEnv`: blank lines and lines whose first
+   non-space is `#` are skipped, an optional `export ` precedes the name,
+   a name is `[A-Za-z_][A-Za-z0-9_.-]*`, spaces may surround `=`, an
+   unquoted value runs to the line's end or to ` #` and is trimmed, single
+   quotes and backticks are literal and may span lines, double quotes may
+   span lines and read `\n` as a newline, `${NAME}` is not expanded, and
+   every value is a string. Where Ergo's rule that a mistake is a
+   diagnostic differs from Node: a line that is neither blank, a comment
+   nor `NAME=...` is `EnvMalformed` (Node skips it), an unclosed quote is
+   `EnvMalformed` at the quote, and a name declared twice in one text is
+   `EnvMalformed` at the second (Node lets the later win). Law
+   `EnvFileIgnoresCommentsAndBlankLines`: comment and blank lines added at
+   drawn places leave the names and values in order, only their lines
+   changing. *Prior art:* Bun's `env_loader.rs` parses the same quotes,
+   multi-line values, `export` and comments but expands `$NAME` and lets
+   later declarations win; Node's `util.parseEnv` is the grammar above.
 
 **Effect intent.** `Config` and `ConfigProvider` describe the
 configuration a program needs, read it from the environment, files and the
