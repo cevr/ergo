@@ -2,4 +2,4 @@ import functionclaims/foreign
 
 type Measured { ..foreign.Counted, Nonempty() bool }
 
-func Nonempty(xs []string) bool implements Measured { len(xs) != 0 }
+func Nonempty(xs []string) bool implements Measured { len(xs) != 0 } // want S106 "has no function claim for []string"

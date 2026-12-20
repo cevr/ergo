@@ -2,6 +2,6 @@ import agreebaremachineneg/counter
 
 // Braced writes another package's machine value with braces, which is
 // refused: a machine is written bare (runtime.md, Machines and actors 8).
-func Braced() counter.Counter { counter.Counter{} }
+func Braced() counter.Counter { counter.Counter{} } // want S108 "a machine is written bare"
 
 func main() {}

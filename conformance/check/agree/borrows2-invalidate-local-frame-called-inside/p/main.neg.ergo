@@ -56,7 +56,7 @@ func invalidate(b mut Box) {
 		b.Free()
 	}
 	b.Update(func(v mut int) {
-		kill()
+		kill() // want S108 "b is borrowed by this call, so the callback cannot also access b"
 		*v = 7
 	})
 }

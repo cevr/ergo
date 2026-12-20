@@ -8,6 +8,6 @@ func Main(argc int) int {
 		x.xs = x.xs.Append(1)
 		seen = b.xs.Len()
 	}
-	w(&b)
+	w(&b) // want S108 "b is borrowed by this call, so the callback cannot also access b.xs"
 	seen*10 + b.xs.Len()
 }

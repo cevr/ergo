@@ -2,5 +2,5 @@ import claimlookup/exta
 
 func PlainNotMethod(xs []int) int {
 	let _ = xs.Sum()
-	xs.PlainOnly()
+	xs.PlainOnly() // want S104 "has no field or method PlainOnly"
 }
