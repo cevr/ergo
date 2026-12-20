@@ -1,6 +1,7 @@
 import compiler/check/bind
 import compiler/check/footprint
 import compiler/check/store
+import compiler/eval
 import compiler/syntax
 import dense
 import option
@@ -377,6 +378,17 @@ func checkRestrictedStdAlias(pkgPath string, label string, site puritySite, node
 	}
 }
 
+// purityEvaluatorRuns reports whether the evaluator runs the extern name
+// of the package at path at check time: it has a native for it, by its
+// own table (eval.ResolveStdNativeID, which knows std's packages only).
+// The evaluator reads no host, so a native it has is pure; an extern of a
+// capability package or behind a needs row is refused before or after
+// this question by the walk's other rules. An extern it has no native for
+// (a row-only extern of std, every extern outside std) stays refused.
+func purityEvaluatorRuns(path string, name string) bool {
+	eval.ResolveStdNativeID(path, name) != eval.NatNone
+}
+
 func validatePurityPkgInits(w mut purityWalker, pkgIdx uint32) fails EvalError {
 	if int(pkgIdx) >= (*w).SeenPkgs.Len() || (*w).SeenPkgs[int(pkgIdx)] {
 		return
@@ -439,7 +451,7 @@ func validatePurityDecl(w mut purityWalker, pkgIdx uint32, declRow uint32) fails
 	match syntax.ViewOf(p.Tree, declID) {
 	case syntax.FuncDecl as fd:
 		let fnName = syntax.NodeText(p, fd.Name)
-		if dense.Unpack(fd.Extern) != option.None && !isStdPackagePath(pkg.Path) {
+		if dense.Unpack(fd.Extern) != option.None && !purityEvaluatorRuns(pkg.Path, fnName) {
 			return makeNodeEvalErr(FFIForbidden, "content mapper "+(*w).Label+" cannot call extern Go declaration "+fnName+" at check time", fi, p, declID)
 		}
 		match syntax.ViewOf(p.Tree, fd.Type) {
@@ -618,6 +630,31 @@ law CheckInputOutputBudgetsRejectOversize(extra uint32) {
 		}
 	}
 	false
+}
+
+// purityClosureVerdict is the kind the walk refuses the mapper Map of a
+// package with body as Map's first statement with (EvalErrorKindName),
+// "" when it admits it. Beside Map the package declares stamp, which needs
+// Clock, and apply, which calls the function it is given.
+func purityClosureVerdict(body string) string {
+	let src = "import content\nfunc stamp() int needs Clock { 1 }\nfunc apply(f func() int) int { f() }\nfunc Map(input content.ContentInput) content.MappedErgo {\n\t" + body + "\n\tcontent.MappedErgo{Source: \"\", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"
+	let pkg = BuildParsedPackage("app/closure", []SourceFile{SourceFile{Name: "m.ergo", Src: src}})
+	ValidateMapperPurity(BuildPackageGraph([]ParsedPackage{pkg}), "app/closure", "Map") catch {
+	case EvalError as e:
+		return EvalErrorKindName(e.Kind)
+	}
+	""
+}
+
+// The walk follows a function literal passed as an argument as it follows
+// a call: a mapper whose closure argument calls a function with a needs
+// row is refused as the same call written directly is, and without the
+// call it is admitted.
+// Mutant: contentmap-purity-closure-argument-not-walked.
+test WalkFollowsAClosureArgument {
+	assert purityClosureVerdict("let _ = apply(func() int { stamp() })") == "purity"
+	assert purityClosureVerdict("let _ = stamp()") == "purity"
+	assert purityClosureVerdict("let _ = apply(func() int { 1 })") == ""
 }
 
 test MapperSignatureAndPurityChecks {
