@@ -619,7 +619,7 @@ func discover(workDir string, targets []string, across bool) PkgStore fails Disc
 				return DiscoverError{Path: raw, Reason: "target directory does not exist"}
 			}
 			let modID = try ensureEnclosingModule(&store, startDir)
-			try walkRecursive(&store, startDir, modID, across)
+			try walkRecursive(&store, startDir, startDir, modID, across)
 		} else {
 			let abs = filepath.Clean(filepath.AbsFrom(cleanWD, raw))
 			let st = fs.Files.Stat(abs) catch {
@@ -731,8 +731,41 @@ func isSkippedDir(store PkgStore, dir string) bool {
 	WorkSkipsPath(store.Work, rel)
 }
 
-func walkRecursive(store mut PkgStore, dir string, modID uint32, across bool) fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
-	if isSkippedDir(*store, dir) {
+// discoverSkipsBelowStart reports whether dir lies in a folder ergo.work
+// skips that is strictly below start, the folder a DIR/... walk starts
+// at. A skip at or above start takes nothing out of that walk, neither
+// start nor its subfolders: the skip chooses what the workspace's own
+// walk reaches, never what a named folder is (docs/spec/build.md,
+// Workspace; stage 0 applies skips only to the walk from the root).
+func discoverSkipsBelowStart(store PkgStore, dir string, start string) bool {
+	if !store.HasWork {
+		return false
+	}
+	let relStart = filepath.Rel(store.Root, start) catch {
+	case filepath.NotRelative:
+		return false
+	}
+	let relDir = filepath.Rel(store.Root, dir) catch {
+	case filepath.NotRelative:
+		return false
+	}
+	if relDir == "." || strings.HasPrefix(relDir, "..") || strings.HasPrefix(relStart, "..") {
+		return false
+	}
+	for s in store.Work.Skips {
+		let below = relStart == "." || strings.HasPrefix(s, relStart+"/")
+		if !below {
+			continue
+		}
+		if relDir == s || strings.HasPrefix(relDir, s+"/") {
+			return true
+		}
+	}
+	false
+}
+
+func walkRecursive(store mut PkgStore, dir string, start string, modID uint32, across bool) fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	if (*store).discoverSkipsBelowStart(dir, start) {
 		return
 	}
 	let entries = try fs.Files.ReadDir(dir)
@@ -759,12 +792,63 @@ func walkRecursive(store mut PkgStore, dir string, modID uint32, across bool) fa
 		if existsRegularFile(filepath.Join([]string{sub, "ergo.mod"})) || existsRegularFile(filepath.Join([]string{sub, "go.mod"})) {
 			if across {
 				let subMod = try loadModuleAt(store, sub)
-				try walkRecursive(store, sub, subMod, across)
+				try walkRecursive(store, sub, start, subMod, across)
 			}
 			continue
 		}
-		try walkRecursive(store, sub, modID, across)
+		try walkRecursive(store, sub, start, modID, across)
 	}
+}
+
+// DiscoverSkipsOnlyBelowTheStart: in a module /ws whose ergo.work skips
+// one of a, a/b, a/b/c or z (each a package; a/b its own module when
+// nested), a DIR/... walk from each of ., a, a/b and a/b/c lists a
+// package exactly when it is at or below the start, not inside a skip
+// strictly below the start, and (Discover stops at a module) not inside
+// a nested module below the start. A start at or below the skip lists
+// every package below it, its subfolders too. DiscoverAcross from the
+// root, the lint's reach, lists every package outside the skip.
+law DiscoverSkipsOnlyBelowTheStart(nested bool) {
+	let dirs = []string{"a", "a/b", "a/b/c", "z"}
+	let starts = []string{".", "a", "a/b", "a/b/c"}
+	let within = func(d string, f string) bool {
+		f == "." || d == f || strings.HasPrefix(d, f+"/")
+	}
+	for skip in dirs {
+		let m = fstest.NewMemory()
+		for d in dirs {
+			m.MkdirAll("/ws/" + d) catch { case fs.Denied | fs.Failed: return false }
+			m.WriteFile("/ws/"+d+"/p.ergo", "func P() int { 1 }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		}
+		m.WriteFile("/ws/ergo.mod", "module ws\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		m.WriteFile("/ws/ergo.work", "version 2\nskip "+skip+"\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		if nested {
+			m.WriteFile("/ws/a/b/ergo.mod", "module nb\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		}
+		for start in starts {
+			let target = if start == "." { "./..." } else { start + "/..." }
+			let store = with context { fs.Files: m } {
+				Discover("/ws", []string{target}) catch { case DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+			}
+			for d in dirs {
+				let skipBelow = skip != start && within(skip, start) && within(d, skip)
+				let pastModule = nested && !within(start, "a/b") && within(d, "a/b")
+				let want = within(d, start) && !skipBelow && !pastModule
+				if (store.PkgDirIndex.Get("/ws/"+d) != option.None) != want {
+					return false
+				}
+			}
+		}
+		let across = with context { fs.Files: m } {
+			DiscoverAcross("/ws", []string{"./..."}) catch { case DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		}
+		for d in dirs {
+			if (across.PkgDirIndex.Get("/ws/"+d) != option.None) != !within(d, skip) {
+				return false
+			}
+		}
+	}
+	true
 }
 
 func walkWorkspaceDir(store mut PkgStore, dir string, currentMod uint32) fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
