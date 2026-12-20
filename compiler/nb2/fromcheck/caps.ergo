@@ -655,7 +655,7 @@ func capArgs(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], inst []dense.ID[sto
 // grant it, to a context whose header row lists it (S106, rows.md, Test
 // loopback), and the Go route builds it at that context's with as
 // $TestLoopback{}, a value of no state (lower/ir_with.go); here the frame
-// mints the same token where it first needs it and keeps it for the
+// mints the same token at its first use and keeps it for the
 // frame's later calls. Any other capability out of scope stays refused.
 func capsRunnerGrant(pb mut Pb, fb mut Fb, c capRef) int fails Refused {
 	if c.key != "prelude.TestLoopback" {
@@ -669,7 +669,7 @@ func capsRunnerGrant(pb mut Pb, fb mut Fb, c capRef) int fails Refused {
 
 // ContextNeedingTestLoopbackRunsItsLaw: a member law under a named
 // context whose header row lists TestLoopback, and whose entry is built
-// by a function that needs it, runs as on the Go route: the provider is
+// by a function whose row lists it, runs as on the Go route: the provider is
 // built with the runner's token and the law holds or fails by its body.
 //
 // Kills mutant 'fromcheck-test-loopback-grant-not-minted' (capArgs
