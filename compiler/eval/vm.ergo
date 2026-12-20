@@ -1194,6 +1194,33 @@ func ensureGlobalInit(prog mut Program, vm mut VM, gi int, file uint32, node uin
 
 func execRangeNext(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	let top = vm.Iters.Len() - 1
+	if vm.Iters[top].Kind == iterSlice && vm.Iters[top].Container.Tag == TagFunc {
+		let accCell = allocVMCell(vm, MakeSliceVal(&prog.Arena, TypeVoid, []Val{}, uint32(4)))
+		let clIdx = uint32(prog.Arena.Closures.Len())
+		prog.Arena.Closures = prog.Arena.Closures.Append(ClosureObj{
+			FnIdx:        uint32(0),
+			CapStart:     uint32(0),
+			CapCount:     uint32(0),
+			TypeArgStart: uint32(0),
+			TypeArgCount: uint32(0),
+			BoundRecv:    accCell,
+			HasRecv:      false,
+			NativeName:   "__seq_yield",
+			IsNative:     true,
+			IsMethodVal:  false,
+		})
+		let cb = Val{Tag: TagFunc, Type: TypeVoid, Aux: clIdx, Data: uint64(0)}
+		let seq = vm.Iters[top].Container
+		let (_, ok) = invokeCallbackSync(prog, vm, seq, []Val{cb}, insn.File, insn.Node)
+		if !ok {
+			return
+		}
+		let items = vm.Cells[int(accCell)]
+		vm.Cells[int(accCell)] = UnitVal()
+		vm.Iters[top].Container = items
+		vm.Iters[top].Len = ReadSliceLen(prog.Arena, items)
+		vm.Iters[top].Idx = uint32(0)
+	}
 	let it = vm.Iters[top]
 	if it.Kind == iterIntRange {
 		let hasMore = if it.Signed { SignedBitsLT(it.CurBits, it.EndBits) } else { it.CurBits < it.EndBits }
@@ -1251,14 +1278,118 @@ func execRangeNext(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	let pos = if vm.MapDesc { int(it.Len) - 1 - int(idx) } else { int(idx) }
 	let k = prog.Arena.MapKeys[start+pos]
 	let v = prog.Arena.MapVals[start+pos]
-	RetainVal(&prog.Arena, k)
 	if insn.Aux == uint8(2) {
+		RetainVal(&prog.Arena, k)
 		RetainVal(&prog.Arena, v)
 		pushVMVal(vm, k)
 		pushVMVal(vm, v)
 	} else {
-		pushVMVal(vm, k)
+		RetainVal(&prog.Arena, v)
+		pushVMVal(vm, v)
 	}
+}
+
+// SeqRangeIteratesItsYieldedValues: a for over a Seq (whose runtime value
+// is a function taking a yield callback) runs the function and visits each
+// value it yields, as stage 0's range-over-func does; a for over a Map with
+// one binding binds the value. Before the fix OpRangeInit treated a Seq as
+// an empty slice, so Keys and Values looped over nothing, and a one-binding
+// Map loop pushed the key instead of the value (std/maps ValuesMatchKeys
+// and KeysVisitEachKeyOnce). Mutant: eval-seq-for-range-yields-nothing.
+law SeqRangeIteratesItsYieldedValues() {
+	let mut prog = NewProgram()
+	let c7 = AddConst(&prog, MakeIntVal(prog.Types, TypeInt, uint64(7)))
+	let c9 = AddConst(&prog, MakeIntVal(prog.Types, TypeInt, uint64(9)))
+	let seqStart = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: c7, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpCallVal, Aux: uint8(0), A: uint32(0), B: uint32(1), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpPop, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: c9, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpCallVal, Aux: uint8(0), A: uint32(0), B: uint32(1), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpPop, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpReturn, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let seqParam = uint32(prog.ParamTypes.Len())
+	prog.ParamTypes = prog.ParamTypes.Append(TypeVoid)
+	prog.ParamMut = prog.ParamMut.Append(false)
+	prog.ParamNames = prog.ParamNames.Append("yield")
+	let seqFn = uint32(prog.Fns.Len())
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "seq", Pkg: uint32(0), Kind: FnKindFunc, TypeIdx: TypeVoid,
+		ParamCount: uint32(1), ParamStart: seqParam, CapCount: uint32(0), SlotCount: uint32(1),
+		CodeStart:  seqStart, CodeLen: uint32(prog.Insns.Len()) - seqStart, FailsType: TypeVoid, ReturnType: TypeVoid,
+		File:       uint32(0), Node: uint32(0), Line: uint32(1), Col: uint32(1), FileName: "t.ergo",
+		IsNative:   false, NativeID: NatNone, IsMethod: false, RecvName: "", IsEqLaw: false,
+		GuardNode:  uint32(0), HasGuard: false, HasParams: true,
+	})
+	let seqCl = uint32(prog.Arena.Closures.Len())
+	prog.Arena.Closures = prog.Arena.Closures.Append(ClosureObj{
+		FnIdx:        seqFn, CapStart: uint32(0), CapCount: uint32(0), TypeArgStart: uint32(0),
+		TypeArgCount: uint32(0), BoundRecv: uint32(0), HasRecv: false, NativeName: "",
+		IsNative:     false, IsMethodVal: false,
+	})
+	let cSeq = AddConst(&prog, Val{Tag: TagFunc, Type: TypeVoid, Aux: seqCl, Data: uint64(0)})
+	let seqLoopStart = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpZero, Aux: uint8(0), A: TypeInt, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: cSeq, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangeInit, Aux: uint8(1), A: TypeVoid, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let seqRangePC = uint32(prog.Insns.Len())
+	let seqNextIdx = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangeNext, Aux: uint8(1), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpBinary, Aux: syntax.Add, A: TypeInt, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpJump, Aux: uint8(0), A: seqRangePC, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let seqExitPC = uint32(prog.Insns.Len())
+	prog.Insns[int(seqNextIdx)].A = seqExitPC
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpReturnVal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let seqLoopFn = uint32(prog.Fns.Len())
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "seqLoop", Pkg: uint32(0), Kind: FnKindFunc, TypeIdx: TypeVoid,
+		ParamCount: uint32(0), ParamStart: uint32(0), CapCount: uint32(0), SlotCount: uint32(1),
+		CodeStart:  seqLoopStart, CodeLen: uint32(prog.Insns.Len()) - seqLoopStart, FailsType: TypeVoid, ReturnType: TypeInt,
+		File:       uint32(0), Node: uint32(0), Line: uint32(1), Col: uint32(1), FileName: "t.ergo",
+		IsNative:   false, NativeID: NatNone, IsMethod: false, RecvName: "", IsEqLaw: false,
+		GuardNode:  uint32(0), HasGuard: false, HasParams: false,
+	})
+	let cKey = AddConst(&prog, AllocStrVal(&prog.Arena, TypeString, "a"))
+	let c3 = AddConst(&prog, MakeIntVal(prog.Types, TypeInt, uint64(3)))
+	let mapT = InternMap(&prog.Types, TypeString, TypeInt)
+	let mapLoopStart = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpZero, Aux: uint8(0), A: TypeInt, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: cKey, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: c3, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpMakeMap, Aux: uint8(0), A: mapT, B: uint32(1), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangeInit, Aux: uint8(1), A: mapT, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let mapRangePC = uint32(prog.Insns.Len())
+	let mapNextIdx = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpRangeNext, Aux: uint8(1), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpBinary, Aux: syntax.Add, A: TypeInt, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpJump, Aux: uint8(0), A: mapRangePC, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let mapExitPC = uint32(prog.Insns.Len())
+	prog.Insns[int(mapNextIdx)].A = mapExitPC
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpReturnVal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let mapLoopFn = uint32(prog.Fns.Len())
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "mapLoop", Pkg: uint32(0), Kind: FnKindFunc, TypeIdx: TypeVoid,
+		ParamCount: uint32(0), ParamStart: uint32(0), CapCount: uint32(0), SlotCount: uint32(1),
+		CodeStart:  mapLoopStart, CodeLen: uint32(prog.Insns.Len()) - mapLoopStart, FailsType: TypeVoid, ReturnType: TypeInt,
+		File:       uint32(0), Node: uint32(0), Line: uint32(1), Col: uint32(1), FileName: "t.ergo",
+		IsNative:   false, NativeID: NatNone, IsMethod: false, RecvName: "", IsEqLaw: false,
+		GuardNode:  uint32(0), HasGuard: false, HasParams: false,
+	})
+	let mut vmSeq = NewVM(prog, DefaultBudget())
+	let seqGot = ExecuteFunction(&prog, &vmSeq, seqLoopFn, []Val{})
+	let mut vmMap = NewVM(prog, DefaultBudget())
+	let mapGot = ExecuteFunction(&prog, &vmMap, mapLoopFn, []Val{})
+	Int64FromBits(seqGot.Data) == int64(16) && Int64FromBits(mapGot.Data) == int64(3)
 }
 
 func countPlaceIndexKeys(prog Program, start uint32, count uint32) int {
@@ -1589,6 +1720,17 @@ func execCallVal(prog mut Program, vm mut VM, fnVal Val, args []Val, targRunIdx 
 		RetainVal(&prog.Arena, out)
 		for a in args { ReleaseVal(&prog.Arena, a) }
 		pushVMVal(vm, out)
+		return
+	}
+	if cl.IsNative && cl.NativeName == "__seq_yield" {
+		let elem = if args.Len() > 0 { args[0] } else { UnitVal() }
+		let ci = int(cl.BoundRecv)
+		let cur = vm.Cells[ci]
+		let next = AppendSliceValCOW(&prog.Arena, cur, elem)
+		ReleaseVal(&prog.Arena, cur)
+		vm.Cells[ci] = next
+		for a in args { ReleaseVal(&prog.Arena, a) }
+		pushVMVal(vm, BoolVal(TypeBool, true))
 		return
 	}
 	if cl.IsMethodVal && cl.HasRecv {
