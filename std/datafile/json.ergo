@@ -10,7 +10,9 @@ import strings
 // UTF-8 byte order mark before the text is passed over. A text that is
 // not one JSON value is one Error at the byte where the reader failed,
 // its line and column in the message, and no source; a collision's Error
-// stands at the second key's first spelling in the file.
+// stands at the second key's first spelling in the file. The syntax
+// error is (content-mappers.md, Data files 6); the steps a mapping costs
+// are measured in (content-mappers.md, Data files 8).
 func JSON(input content.ContentInput) content.MappedErgo {
 	let skip = jsonMark(input.Bytes)
 	let text = input.Bytes.Text()[skip:]

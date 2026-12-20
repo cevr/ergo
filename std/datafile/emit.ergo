@@ -49,6 +49,10 @@ type emitState {
 // Two keys of one object shape that give one field name are one Error
 // each (CollisionCode), and then Source is empty. Emit sees no bytes, so
 // its spans and diagnostics start at 0; a format's mapper places them.
+// Value is (content-mappers.md, Data files 1); the names are
+// (content-mappers.md, Data files 3); lists, joins and unions are
+// (content-mappers.md, Data files 4); the one span is
+// (content-mappers.md, Data files 7).
 func Emit(target string, t Tree) content.MappedErgo {
 	emitTree(target, t, emitNowhere)
 }

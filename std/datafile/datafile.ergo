@@ -16,7 +16,8 @@ import strings
 // Nothing is the type of a value with no kind: the element of a list that
 // is always empty and the value of a key that is only ever null (as
 // Option[Nothing], always None). A file that holds such a value still
-// maps (EveryValueFitsItsShape), as an empty list is common in a config.
+// maps (EveryValueFitsItsShape), as an empty list is common in a config
+// (content-mappers.md, Data files 5).
 type Nothing {}
 
 // Null is a null value.
@@ -73,7 +74,8 @@ let datafileBottom = Shape{Nullable: false, Bools: false, Ints: false, Floats: f
 // TreeOf reads the next value of r whole: the walk every format's mapper
 // shares, as each codec's Reader gives the prelude's events. A number
 // with no fraction or exponent that fits int64 is an Int, any other a
-// Float; a number past float64 fails WireWrongKind at its path.
+// Float; a number past float64 fails WireWrongKind at its path
+// (content-mappers.md, Data files 2).
 func TreeOf(r codec.Reader) Tree fails codec.WireWrongKind {
 	match r.Peek() {
 	case codec.WireNull:
