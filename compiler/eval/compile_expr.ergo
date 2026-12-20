@@ -2645,9 +2645,46 @@ func fnFirstParamMatches(prog Program, fnIdx uint32, recvT uint32) bool {
 		return true
 	}
 	let named = nativesRandReceiverNamed(prog, recvT)
+	if UnderlyingKind(prog.Types, named) == KindParam {
+		// A receiver of a type parameter's type has its constraint's
+		// methods, which the value's provider declares (the checker's
+		// methodOf: owner -2, coreClaimMethod; stage 0's methodOf: a
+		// TypeParam takes its operation type's method): no function binds
+		// statically, the call dispatches on the value (OpCallMethod).
+		return false
+	}
 	let recvName, _ = strings.CutOrAll(prog.Types.Name[int(named)], "[")
 	let p0 = nativesRandReceiverNamed(prog, prog.ParamTypes[int(fm.ParamStart)])
-	p0 == named || UnderlyingKind(prog.Types, p0) == KindParam || MatchesType(prog.Types, named, p0) || prog.Types.Name[int(p0)] == recvName || compileExprSliceOfParam(prog, p0, named)
+	p0 == named || MatchesType(prog.Types, named, p0) || prog.Types.Name[int(p0)] == recvName || compileExprSliceOfParam(prog, p0, named)
+}
+
+// MethodCallBindsTheCheckersFunction: of three functions F of one
+// package, a free generic F[O](a O, b O), F over a slice and the method F
+// of a type Nat (generic or not) that provides the operation type
+// Order[int], declared in either order, x.F(…) runs the function the
+// checker resolves: Nat's on a Nat, on an Order[int] value and on a type
+// parameter's value that Nat provides; the slice's on a slice; and F(a, b)
+// the free one. The smallest repro of std/cmp's NaturalIntIsAnOrder under
+// bin/ergo-self (wf10
+// EVAL-A-METHOD-CALL-ON-AN-OPERATION-TYPE-VALUE-RUNS-THE-PROVIDERS-METHOD-NOT-A-FREE-FUNCTION-OF-ITS-NAME):
+// o.Compare(a, b) on O Order[T] ran the free Compare[T](a T, b T) with o
+// as a, and "<" met a Natural and an int.
+// Mutants: eval-a-bare-type-parameter-first-parameter-takes-any-receiver,
+// eval-a-type-parameter-receiver-binds-a-function-by-its-name.
+law MethodCallBindsTheCheckersFunction(flip bool, generic bool, kind uint8) {
+	let k = int(kind) % 4
+	let tp = if generic { "[T]" } else { "" }
+	let ft = if generic { "T" } else { "int" }
+	let nat = if generic { "Nat[int]" } else { "Nat" }
+	let free = "func F[O](a O, b O) int { 2 }\n\n"
+	let method = "func F" + tp + "(_ Nat" + tp + ", a " + ft + ", b " + ft + ") int { 1 }\n\n"
+	let overSlice = "func F[T](xs []T, b int) int { 3 }\n\n"
+	let decls = if flip { method + overSlice + free } else { free + overSlice + method }
+	let op = "type Order[T] {\n\tF(a T, b T) int,\n}\n\ntype Nat" + tp + " {} implements Order[" + ft + "]\n\n"
+	let via = "func viaParam[O Order[int]](o O) int { o.F(1, 2) }\n\nfunc viaOp(o Order[int]) int { o.F(1, 2) }\n\n"
+	let call = if k == 0 { "viaOp(" + nat + ") == 1" } else if k == 1 { nat + ".F(1, 2) == 1" } else if k == 2 { "[]int{1}.F(2) == 3" } else { "viaParam(" + nat + ") == 1" }
+	let src = op + decls + via + "test Binds {\n\tassert " + call + " && F(1, 2) == 2\n}\n"
+	verdictLinesOf(src) == []string{"ok Binds"}
 }
 
 // compileExprSliceOfParam is whether p, a slice of a type parameter ([]T),
