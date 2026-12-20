@@ -240,6 +240,135 @@ func drawLawCaseArgs(prog mut Program, plan LawPlan, refTab RefinementTable, r m
 	(args, true)
 }
 
+// law_runnerLicenceWord is the verdict word a licence run reports for its evidence word.
+func law_runnerLicenceWord(l LicenceVerdict) string {
+	if l.Verdict == "refuted" {
+		"refuted"
+	} else if l.Verdict == "validated" {
+		"validated"
+	} else if l.Verdict == "skipped" {
+		"skipped"
+	} else {
+		l.Verdict
+	}
+}
+
+// law_runnerLicenceBy is the run that gave a licence verdict word: eval, but none for skipped.
+func law_runnerLicenceBy(word string) string {
+	if word == "skipped" {
+		return ""
+	}
+	"eval"
+}
+
+// law_runnerLicenceStatus maps a licence verdict word to a law verdict status.
+func law_runnerLicenceStatus(word string) uint8 {
+	if word == "validated" {
+		return StatusPassed
+	}
+	if word == "refuted" {
+		return StatusRefuted
+	}
+	if word == "skipped" {
+		return StatusSkipped
+	}
+	StatusIncomplete
+}
+
+// law_runnerLicenceRun runs the licence run of a small one-file source's law, through RunPropertyTarget.
+func law_runnerLicenceRun(src string, name string) LawVerdict {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let mut fnIdx = uint32(0)
+	for i, fm in prog.Fns {
+		if fm.Kind == FnKindLaw && fm.Name == name {
+			fnIdx = uint32(i)
+		}
+	}
+	RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+}
+
+// law_runnerLedgerReport compares the evaluator's licence verdict words and run with each by-eval line of text.
+func law_runnerLedgerReport(text string) string {
+	let okSrc = "func twice(x int) int { x + x }\n\nlaw TwiceIsAdd() { twice(0) } == { 0 + 0 }\n"
+	let badSrc = "func twice(x int) int { x + x }\n\nlaw BadTwice() { twice(0) } == { 0 + 1 }\n"
+	let okV = law_runnerLicenceRun(okSrc, "TwiceIsAdd")
+	let badV = law_runnerLicenceRun(badSrc, "BadTwice")
+	let skipped = LicenceVerdict{
+		Name:      "law Skipped",
+		Verdict:   "skipped",
+		Reason:    "",
+		Cases:     uint32(0),
+		Classes:   []LicenceClassCount{},
+		Missed:    []string{},
+		Arguments: []LawArg{},
+		CaseText:  "",
+		Replayed:  uint32(0),
+		Site:      Site{File: "", Line: uint32(0), Col: uint32(0)},
+		Steps:     uint64(0),
+		LineText:  "",
+	}
+	let skipWord = law_runnerLicenceWord(skipped)
+	let mut problems = []string{}
+	if okV.Evidence != "validated" || law_runnerLicenceBy(okV.Evidence) != "eval" || okV.Status != StatusPassed {
+		problems = problems.Append("valid licence run reported " + okV.Evidence + " by " + law_runnerLicenceBy(okV.Evidence))
+	}
+	if badV.Evidence != "refuted" || law_runnerLicenceBy(badV.Evidence) != "eval" || badV.Status != StatusRefuted {
+		problems = problems.Append("refuted licence run reported " + badV.Evidence + " by " + law_runnerLicenceBy(badV.Evidence))
+	}
+	if skipWord != "skipped" || law_runnerLicenceBy(skipWord) != "" {
+		problems = problems.Append("skipped licence run reported " + skipWord + " by " + law_runnerLicenceBy(skipWord))
+	}
+	let mut compared = 0
+	for line in strings.Split(text, "\n") {
+		let fields = strings.Fields(line)
+		if fields.Len() < 5 || fields[0] != "law" {
+			continue
+		}
+		let mut byAt = -1
+		for i in 0..fields.Len() {
+			if i+1 < fields.Len() && fields[i] == "by" && fields[i+1] == "eval" {
+				byAt = i
+				break
+			}
+		}
+		if byAt < 1 {
+			continue
+		}
+		let word = fields[byAt-1]
+		let by = fields[byAt+1]
+		compared = compared + 1
+		let mut gotWord = ""
+		let mut gotBy = ""
+		if word == "validated" {
+			gotWord = okV.Evidence
+			gotBy = law_runnerLicenceBy(okV.Evidence)
+		} else if word == "refuted" {
+			gotWord = badV.Evidence
+			gotBy = law_runnerLicenceBy(badV.Evidence)
+		} else if word == "skipped" {
+			gotWord = skipWord
+			gotBy = law_runnerLicenceBy(skipWord)
+		} else {
+			gotWord = "unreported"
+		}
+		if gotWord != word || gotBy != by {
+			problems = problems.Append(line + ": got " + gotWord + " by " + gotBy)
+		}
+	}
+	if compared == 0 {
+		problems = problems.Append("no by eval line")
+	}
+	strings.Join(problems, "\n")
+}
+
 // RunPropertyTarget executes one test or law function under deterministic case planning, shrinking, and verdict reporting.
 func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable, fnIdx uint32, cfg LawRunConfig) LawVerdict {
 	let fm = prog.Fns[int(fnIdx)]
@@ -255,12 +384,10 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	if hasLawMeta {
 		lawMetaIdx = lidx
 		qualName = wt.LawQualified[int(lidx)]
-		isRewrite = wt.LawIsRewrite[int(lidx)]
+		isRewrite = isRewrite || wt.LawIsRewrite[int(lidx)]
 		isExistential = wt.LawIsSometimes[int(lidx)]
 		if wt.LawUnrun[int(lidx)] != "" {
 			skipWhy = wt.LawUnrun[int(lidx)]
-		} else if isRewrite && !cfg.RunRewrites {
-			skipWhy = "a rewrite law: ergo test runs its licence check"
 		} else if wt.LawHasAdmit[int(lidx)] && !cfg.RunAdmit {
 			skipWhy = "a where over earlier parameters: ergo test runs it"
 		}
@@ -295,6 +422,22 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		BodyFalse:       false,
 		InitFault:       false,
 		Bound:           uint32(0),
+	}
+	if isRewrite {
+		let lic = RunLicenceEq(prog, wt, refTab, fnIdx, cfg.Budget, cfg.Seed, []string{})
+		let word = law_runnerLicenceWord(lic)
+		out.Evidence = word
+		out.Status = law_runnerLicenceStatus(word)
+		out.Reason = lic.Reason
+		out.Message = if word == "refuted" { lic.Reason } else { "" }
+		out.CasesRun = lic.Cases
+		out.TotalCases = lic.Cases
+		out.Steps = lic.Steps
+		out.Site = lic.Site
+		out.DeclSite = declSite
+		out.Form = if word == "refuted" { CaseFormDrawn } else { CaseFormSingle }
+		out.VerdictLine = "licence " + out.Name + ": " + word + (if law_runnerLicenceBy(word) != "" { " by " + law_runnerLicenceBy(word) } else { "" })
+		return out
 	}
 	if skipWhy != "" {
 		out.Status = StatusSkipped
@@ -720,6 +863,18 @@ test RefutedAndEscapedLinesNameBinErgosSites {
 	assert lines.Len() == 2
 	assert lines[0] == "FAIL Escapes: a failure escaped the test at p.ergo:7:1: Boom{Code:1 Why:a b Fs:[1.5 2]}"
 	assert strings.HasSuffix(lines[1], ": law refuted at p.ergo:13:2: the law is false\n\tlaw declared at p.ergo:11:1\n\treplay: ergo test p.ergo --law False")
+}
+
+// law_runnerEvalLedger is std/ergo.laws' 21 eval lines (the oracle of
+// LicenceVerdictsEqualTheLedgers; the ledger's word and its by eval run).
+let law_runnerEvalLedger = "law bits.RotateKeepsOnes validated by eval h1:OZoNsTnyYGVXfqFj0BEI2/OonPozJxCAdz0s4Udg6Ek=\nlaw collections.MapFold.FoldOfMap for collections.[]T validated by eval with go1.27.4 h1:Pml61yF0uJCMI+gPTEnLtac/TYV4lvw01lOr23ELmV0=\nlaw collections.MapFold.FoldOfMap for option.Option validated by eval h1:pWVDvge3rpPmh2J/exA933/9HIpvYe+KyHbrtv4dMgc=\nlaw collections.Mappable.MapFuses for collections.[]T validated by eval with go1.27.4 h1:wrzJYrWqd1GVJnwsynpvEYMTcQlr40w66QXQZK94Smw=\nlaw collections.Mappable.MapFuses for option.Option validated by eval h1:h+ckVE7N8w6Tz9Aoa498KdXSHTPhU7k5gkUm9Pe+ehM=\nlaw collections.SliceFoldOfMap validated by eval with go1.27.4 h1:O+i79wSxxNhN7WQbexPd+POMnC1YX0lwVmD5ItQ7YiM=\nlaw collections.SliceMapFuses validated by eval with go1.27.4 h1:Yg2oS3QU9cE08C81Wt1sV3eYnSitw7tezGhaH6A9mHU=\nlaw hex.DecodeInvertsEncode validated by eval with runtime/v1/digest@3d273eb9fb40 h1:tLIXtshZ3nl4LR/QhfWp/CKqU8pPc7ZRAqkL9qUf3CQ=\nlaw hex.EncodeAgreesWithGo validated by eval with go1.27.4,runtime/v1/digest@f4d375272b2e,runtime/v1@ee9fbbc97003 h1:nrt+w8c4r3EYbtqRyc1aCEl165087B6zsK51Kgq1LcQ=\nlaw hex.EncodeDoublesLength validated by eval with go1.27.4,runtime/v1/digest@f4d375272b2e h1:FdHyrQKD5cR8X3iDtrEUw71oKQCrF6sWMvPYTDCSc+Q=\nlaw slices.FilterFuses validated by eval with runtime/v1@ce166e07ba4d h1:ozr6bO8Mp/V4x+ju7hNz3UdmSWcdMxmBBvd9ANWmGjE=\nlaw slices.FilterThenTransform validated by eval with go1.27.4,runtime/v1@ce166e07ba4d h1:tk8Gh1A1FyxoLKWx4kfe1O81cU6hEoSARCjJeYpjHXU=\nlaw slices.TransformFuses validated by eval with go1.27.4 h1:l1FjfyRsPWdYwmRybkJrAoqY8QSBeugC+Wf/HKAoYis=\nlaw slices.TransformThenFilter validated by eval with go1.27.4,runtime/v1@ce166e07ba4d h1:E78Gpq5kB/INz0dyvUR0+xc16+4bfa1LwmwDAb7yrYI=\nlaw strconv.AtoiInvertsItoa validated by eval with runtime/v1@c3e38d41dc2d h1:Ut4TJntaVWebcbarWhg0zMTKp8n0X87SedJpcTGb55s=\nlaw strconv.ParseBoolInvertsFormat validated by eval h1:lANy42YCn6e2zAt08T4JGn6CqHoEFKZkFZoY1dYIO3c=\nlaw strconv.ParseIntInvertsFormat validated by eval with runtime/v1@14647cb45c0a h1:sAUGGbRHQN+CLRqzJy7vb8TG5U70Olb/25B8/tHvYYA=\nlaw strconv.UnquoteInvertsQuote validated by eval with go1.27.4,runtime/v1@e35d0ea26e16 h1:KzLWJqQrgV79IDsRMBbb/nkGckmhK099Vh+jokczmis=\nlaw strings.ToLowerIsIdempotent validated by eval with go1.27.4 h1:SwNS0TqA+rVM04K+mQ6TpySFyuuTrTppM92cQ0RAFwQ=\nlaw strings.TrimSpaceIsIdempotent validated by eval with go1.27.4 h1:3n3tqIqPhea6/6dpeSVkNsL7lTZhKw/NOOgp6Hiisjs=\nlaw time.DurationTextRoundTrips validated by eval with runtime/v1@3cc075a8d642 h1:QsPFeDPMXEt4JC7DgcvWcnmgQ/KGtei0jZWk+TcMJ4A=\n"
+
+// LicenceVerdictsEqualTheLedgers: on the 21 eval lines of std/ergo.laws
+// the evaluator's licence verdict word and run equal the ledger's.
+law LicenceVerdictsEqualTheLedgers() {
+	let report = law_runnerLedgerReport(law_runnerEvalLedger)
+	assert report == ""
+	true
 }
 
 // reachLawSource is a law over x int whose claim x == x always holds; mode 0
