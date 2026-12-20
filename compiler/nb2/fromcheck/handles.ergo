@@ -237,6 +237,9 @@ func handleRowed(pb mut Pb, rt int, op string) bool {
 	}
 	match pb.handles.Get(pb.tab.Types[rt].Name) {
 	case option.Some as h:
+		if handlesOwnFn(pb, h.Value, op) {
+			return false
+		}
 		if h.Value.ergoAt >= 0 {
 			return true
 		}
@@ -244,6 +247,40 @@ func handleRowed(pb mut Pb, rt int, op string) bool {
 	case option.None:
 		false
 	}
+}
+
+// handlesOwnFn is whether op names a function of the package declaring
+// the extern type hd whose first parameter is that type: a function on
+// the file's own type called in the method form (std/net's gc.goRead(n)
+// on Go's Conn). The checker resolved the call to that Ergo function, so
+// it lowers as the call of it, not as an operation of the handle's rows.
+func handlesOwnFn(pb mut Pb, hd handleDecl, op string) bool {
+	let d = typedAt(pb, hd.at) catch {
+	case Refused:
+		return false
+	}
+	for f in d.K.Fns {
+		if !expr.IsOwn(f) || syntax.NameText(d.K.Parsed[f.File], f.Name) != op {
+			continue
+		}
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 4 {
+			continue
+		}
+		let pk = store.KindOfType(d.S, ops[0])
+		let base = if pk == store.KPointer || pk == store.KOwn || pk == store.KEntry { store.OperandsOf(d.S, ops[0])[0] } else { ops[0] }
+		let bk = store.KindOfType(d.S, base)
+		if bk == store.KNamed && store.TypeNameText(d.S, store.ArgOf(d.S, base)) == hd.name {
+			return true
+		}
+		if bk == store.KInstance {
+			let (_, bname, _) = instanceOf(pb, hd.at, d, base)
+			if bname == hd.name {
+				return true
+			}
+		}
+	}
+	false
 }
 
 // spelled is the mir type of a handle row's spelling s, e the held type
@@ -1251,6 +1288,20 @@ law ErgoHandleMethodWrapsCrossTypeReturn() {
 law ErgoTypeRowLowersWithAliasAndClone() {
 	let src = "import ext\n\nfunc feed(x ext.Box, s string) {\n\tx.Add(s)\n}\n\nfunc Main(argc int) string {\n\tlet h = ext.New()\n\th.Add(\"a\")\n\tfeed(h, \"b\")\n\tlet k = h.Clone()\n\th.Add(\"c\")\n\tk.Add(\"d\")\n\th.Get() + \"|\" + k.Get()\n}\n"
 	ergoTypeRun(src) == "abc|abd"
+}
+
+// handlesOwnFnStd is ergoTypeStd with functions on Box itself (not on
+// its Ergo state box) that call each other in the method form.
+let handlesOwnFnStd = ergoTypeStd + "\nfunc twice(b Box, s string) string {\n\tb.Add(s)\n\tb.Add(s)\n\tb.Get()\n}\n\nfunc Twice(b Box, s string) string { b.twice(s) }\n"
+
+// FunctionOnAnExternTypeIsCalledInTheMethodForm: a function whose first
+// parameter is an Ergo-bodied extern type, called on a value of it in the
+// method form (b.twice(s)), runs as the Ergo function it is, on the same
+// handle, as Go runs it; it is no operation of the type's rows.
+law FunctionOnAnExternTypeIsCalledInTheMethodForm(k int) {
+	let n = strconv.Itoa(k)
+	let src = "import ext\n\nfunc Main(argc int) string {\n\tlet h = ext.New()\n\th.Add(\"<\")\n\tlet got = ext.Twice(h, \"" + n + "\")\n\tgot + \"|\" + h.Get()\n}\n"
+	handlesTypeRun(handlesOwnFnStd, ergoTypeRows, src) == "<"+n+n+"|<"+n+n
 }
 
 // handleSlotsRows are the native.externs rows of a 0-type-parameter slots
