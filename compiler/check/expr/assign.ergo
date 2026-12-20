@@ -4688,6 +4688,71 @@ func walkTypeAst(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames 
 	walkTypeAstMode(s, k, t, p, pnames, ownMap, env, pcons, root, initMode)
 }
 
+// assignInstanceArgs checks the written type arguments of the generic
+// type instance x (ix, in a type position) against the type's parameters:
+// more arguments than parameters, or a left-out parameter that is not a
+// trailing row, is S108 (decl.go instantiateExprs; types.md, Generics 7),
+// and a row A | B written for a type parameter is the row's value type, so
+// each of its elements must be an error type (decl.go rowArg with
+// KindErrors; Generics 1, q47): the first that is not is S104.
+func assignInstanceArgs(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, env types.Env, x dense.ID[syntax.Node], ix syntax.IndexExpr) {
+	let tr = p.Tree
+	let b = match types.BareOf(*s, env, ix.X) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return
+	}
+	let n = syntax.Len(ix.Indices)
+	let mut arityOk = n <= b.Rows.Len()
+	for i in n..b.Rows.Len() {
+		arityOk = arityOk && b.Rows[i]
+	}
+	if !arityOk {
+		let hx = unparenExpr(tr, ix.X)
+		let name = if syntax.KindOf(tr, hx) == syntax.KSelectorExpr { types.NameText(p, syntax.SelectorExprOf(tr, hx).Sel) } else { types.NameText(p, hx) }
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(name) takes \(b.Rows.Len()) type arguments, not \(n)"})
+		markBadNode(k, t, x, uint8(1))
+		return
+	}
+	for j in 0..n {
+		if b.Rows[j] {
+			continue
+		}
+		let leaves = assignOrLeaves(p, syntax.Item(tr, ix.Indices, j))
+		if leaves.Len() < 2 {
+			continue
+		}
+		for leaf in leaves {
+			let lt = types.Resolve(s, env, leaf)
+			if hasInvalidT(*s, lt, 0) {
+				continue
+			}
+			if !checkErrorTypeElem(s, k, t, pnames, leaf, lt) {
+				markBadNode(k, t, x, uint8(1))
+				return
+			}
+		}
+	}
+}
+
+// assignOrLeaves is the operands of a row written as a union A | B, at any
+// nesting; any other expression is its own leaf (types orLeaves).
+func assignOrLeaves(p syntax.Parsed, x dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let u = unparenExpr(p.Tree, x)
+	if syntax.KindOf(p.Tree, u) == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(p.Tree, u)
+		if syntax.TokText(p, be.Op) == "|" {
+			let mut out = assignOrLeaves(p, be.X)
+			for y in assignOrLeaves(p, be.Y) {
+				out = out.Append(y)
+			}
+			return out
+		}
+	}
+	[]dense.ID[syntax.Node]{x}
+}
+
 func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, ownMap bool, env types.Env, pcons []paramCons, root dense.ID[syntax.Node], initMode uint8) {
 	let tr = p.Tree
 	let mut stack = []astCheckItem{astCheckItem{node: root, mode: initMode}}
@@ -4746,6 +4811,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 					markBadNode(k, t, x, uint8(1))
 				}
 			}
+			assignInstanceArgs(s, k, t, p, pnames, env, x, ix)
 			for j in 0..syntax.Len(ix.Indices) {
 				let idxNode = syntax.Item(tr, ix.Indices, j)
 				if j < gcons.Len() {
