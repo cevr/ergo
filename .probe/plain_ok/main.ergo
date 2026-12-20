@@ -1,0 +1,8 @@
+func apply(f func()) bool {
+	f()
+	true
+}
+
+func use(f func()) bool {
+	apply(f)
+}

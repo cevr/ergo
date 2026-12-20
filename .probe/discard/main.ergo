@@ -1,0 +1,4 @@
+func use(f func()) bool {
+	let _ = f
+	true
+}

@@ -1,0 +1,5 @@
+func use(f func()) bool {
+	let g: func() = f
+	g()
+	true
+}
