@@ -210,7 +210,7 @@ func bareOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 		}
 	}
 	let mark = fb.backs.Len()
-	let mut args = []int{fb.selfLoc}
+	let mut args = []int{if store.KindOfType(cd.S, ops[0]) == store.KPointer { lendSlot(pb, fb, fb.selfLoc) } else { fb.selfLoc }}
 	for i in 0..nargs {
 		let pt = try typeIn(pb, op.Pkg, ops[i+1], fullTargs)
 		let an = syntax.Item(tr, ce.Args, i)
