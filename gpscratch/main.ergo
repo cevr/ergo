@@ -1,0 +1,47 @@
+import io
+
+type Tagger {
+	Tag() int,
+}
+
+type A {
+	n int,
+} implements Tagger
+
+type B {
+	n int,
+} implements Tagger
+
+func Tag(_ A) int { 1 }
+
+func Tag(_ B) int { 2 }
+
+type Cap {
+	Get() int,
+}
+
+type Box[T Tagger] {
+	v T,
+} implements Cap
+
+func Get[T Tagger](b Box[T]) int { b.v.Tag() }
+
+type Pair[S Tagger, E Tagger] {
+	s S,
+	e E,
+} implements Cap
+
+func Get[E Tagger, S Tagger](p Pair[S, E]) int { p.s.Tag()*10 + p.e.Tag() }
+
+func main() needs io.Console {
+	let a = with context { Cap: Box[A]{v: A{n: 0}} } {
+		Cap.Get()
+	}
+	let b = with context { Cap: Box[B]{v: B{n: 0}} } {
+		Cap.Get()
+	}
+	let p = with context { Cap: Pair[A, B]{s: A{n: 0}, e: B{n: 0}} } {
+		Cap.Get()
+	}
+	io.Console.Println("\(a*1000 + b*100 + p)")
+}
