@@ -1,0 +1,1 @@
+cd compiler && ../bin/ergo fmt ./nb2/rc >/dev/null; ../bin/ergo test --fresh -k "InPlaceUpdateNeverWritesABlockACalleeStillHolds|FreshDefNeverYieldsAStaticBlock|UniqueSites" ./nb2/rc 2>&1 | tail -n 30

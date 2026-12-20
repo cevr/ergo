@@ -1,0 +1,4 @@
+lent_head=conformance/agree/lent_head.ergo
+lent_tail=conformance/agree/lent_tail.ergo
+lent_field=conformance/agree/lent_field.ergo
+lent_pass=conformance/agree/lent_pass.ergo
