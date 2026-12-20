@@ -5174,7 +5174,7 @@
       "to": "Hints: PlainHints,",
       "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
       "killers": [
-        "std/ui:law:HostKeepsAnswers"
+        "std/ui:law:LowerIsInjective"
       ]
     },
     {
