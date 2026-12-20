@@ -85,37 +85,21 @@ func play[E comparable, S, D, F](h mut host.Host[S, E, D, F], acts []ui.Act, fra
 	}
 }
 
-// live runs h on the terminal in raw mode until Ctrl-C or the end of the
-// input. The owned Guard restores the mode on every exit; before closing
-// it, live leaves the alternate screen and shows the cursor.
-func live[E comparable, S, D, F](h mut host.Host[S, E, D, F]) fails os.Exit needs io.Stdout | term.Terminal {
-	let guard = term.Enter(term.RawMode) catch {
+// live runs h on the terminal (host.RunLive: raw mode and the screen
+// modes of host.LiveScreen) until Ctrl+C or the end of the input; the
+// session restores the terminal on every exit.
+func live[E comparable, S, D, F](h mut host.Host[S, E, D, F]) fails os.Exit needs io.Stdout | term.Terminal | term.Poller {
+	host.RunLive(h, host.LiveScreen) catch {
 	case term.NotTerminal:
 		return os.Exit{Code: 2, Message: "cells: live needs a terminal"}
-	}
-	io.Stdout.Print(term.AltScreen)
-	io.Stdout.Print(term.HideCursor)
-	io.Stdout.Print("\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[>1u")
-	let mut failed = false
-	let mut why = ""
-	host.Run(h) catch {
 	case actor.Stopped:
-		failed = true
-		why = "cells: the app stopped"
+		return os.Exit{Code: 1, Message: "cells: the app stopped"}
 	case ui.BadPatch as b:
-		failed = true
-		why = "cells: " + b.Why
-	}
-	io.Stdout.Print("\x1b[<u\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l")
-	io.Stdout.Print(term.ShowCursor)
-	io.Stdout.Print(term.MainScreen)
-	guard.Close()
-	if failed {
-		return os.Exit{Code: 1, Message: why}
+		return os.Exit{Code: 1, Message: "cells: " + b.Why}
 	}
 }
 
-func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout | term.Terminal | time.Scheduler {
+func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout | term.Terminal | term.Poller | time.Scheduler {
 	if args.Len() == 0 {
 		return os.Exit{Code: 2, Message: usage}
 	}
@@ -190,7 +174,7 @@ func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout | term.Ter
 }
 
 func main() fails os.Exit needs os.Ambient {
-	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), term.Terminal: term.NewHost(), time.Scheduler: time.NewManual(0) } {
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), term.Terminal: term.NewHost(), term.Poller: term.NewHost(), time.Scheduler: time.NewManual(0) } {
 		try run(os.Process.Args(), io.NewStdin())
 	}
 }

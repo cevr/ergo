@@ -641,6 +641,7 @@
       "to": "\t\tnativert.PrebuiltLinuxArm64()\n",
       "rule": "BuildFor darwin/arm64 links the Mach-O runtime, not the linux/arm64 ELF runtime: the linux runtime gives a link refusal or an image that is not a well-formed signed Mach-O64 executable.",
       "killers": ["compiler/nb2/backend:law:BuildForDarwinArm64WritesSignedMachO"]
-    }
+    },
+    {"name":"nb2-backend-judge-ignores-filter","origin":"wf10 NB2-TEST-RUNNER-JUDGES-ONLY-WHAT-THE-FILTER-SELECTS r1","file":"compiler/nb2/backend/backend.ergo","decl":"Judge","from":"\t\tif filter != \"\" && !testplan.MatchRegex(keep, name) && !testplan.MatchRegex(keep, label) {\n\t\t\tcontinue\n\t\t}\n","to":"\t\tif false && filter != \"\" && !testplan.MatchRegex(keep, name) && !testplan.MatchRegex(keep, label) {\n\t\t\tcontinue\n\t\t}\n","rule":"TestRunner.Judge returns only the cases whose names or labels the filter matches, so nameRunner.Judge skips unselected cases rather than returning every case.","killers":["compiler/nb2/backend:law:TestRunner.JudgeReturnsOnlyTheCasesTheFilterSelects"]}
   ]
 }

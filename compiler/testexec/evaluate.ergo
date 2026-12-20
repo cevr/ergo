@@ -133,6 +133,12 @@ func pkgIndexOf(prog eval.Program, pkgPath string) int {
 // Undecided. stored is each obligation's ergo.cases tapes by verdict name,
 // replayed before its seeded draws.
 func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase]) EvalAnswer fails Undecided {
+	EvaluatePackageStates(prog, pkgPath, want, sel, pats, seed, source, stored, 0)
+}
+
+// EvaluatePackageStates is EvaluatePackage with --states: a machine law
+// searches at most states states when states > 0, else machinelawsStates.
+func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase], states int) EvalAnswer fails Undecided {
 	let at = pkgIndexOf(*prog, pkgPath)
 	if at < 0 {
 		return RefusalOf(pkgPath, "", "the evaluator did not load the package")
@@ -171,7 +177,9 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 	cfg.Source = source
 	cfg.CaseLimit = budget.CaseLimit
 	cfg.StoredCases = stored
+	cfg.RunRewrites = true
 	let mut results = []eval.LawVerdict{}
+	let mut hasLicence = false
 	let mut seen = Map[string, bool]{}
 	let mut used = uint64(0)
 	let mut ran = 0
@@ -192,7 +200,12 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 			ran = ran + 1
 		}
 		let mut why = ""
-		if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv) || eval.OwnGap(lv)) {
+		let isLicence = lv.Evidence == "validated" || lv.Evidence == "refuted" || lv.Evidence == "skipped" || (lv.Evidence == "tested" && lv.Status == eval.StatusIncomplete)
+		if isLicence {
+			if wanted.Get(lv.Name) == option.None {
+				why = "the evaluator runs an obligation the package does not declare under that name"
+			}
+		} else if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv) || eval.OwnGap(lv)) {
 			why = eval.StatusName(lv.Status) + ": " + (if lv.Reason != "" { lv.Reason } else { lv.Message })
 			if lv.Site.File != "" {
 				why = why + " at " + lv.Site.File + ":" + strconv.Itoa(int(lv.Site.Line)) + ":" + strconv.Itoa(int(lv.Site.Col))
@@ -213,6 +226,9 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 			undecided = undecided.Append(lv.Name + ": " + why)
 			continue
 		}
+		if isLicence {
+			hasLicence = true
+		}
 		seen[lv.Name] = true
 		results = results.Append(lv)
 	}
@@ -221,10 +237,16 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 		nextSkip = nextSkip + 1
 	}
 	let mut decided = []machinelawsOutcome{}
+	let pless = providerlessOf(*prog, pkgIdx)
+	let mut noted = []string{}
 	for w in want {
 		if seen.Get(w) == option.None && !undecidedNamed(undecided, w) {
+			if pless.Get(w) != option.None {
+				noted = noted.Append(w)
+				continue
+			}
 			// A machine's law is decided on its graph (machinelaws.ergo).
-			let m = machinelawsDecide(prog, pkgIdx, w, source, budget, machinelawsStates, seed)
+			let m = machinelawsDecide(prog, pkgIdx, w, source, budget, if states > 0 { states } else { machinelawsStates }, seed)
 			if m.Decided {
 				decided = decided.Append(m)
 				continue
@@ -237,12 +259,14 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 		}
 	}
 	if results.Len() == 0 && decided.Len() == 0 && undecided.Len() > 0 {
-		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: ""}
+		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: providerlessWeave("", want, noted, pless)}
 	}
 	let (lines0, stderr0, exit0, ok) = if results.Len() == 0 && skipLines.Len() > 0 && decided.Len() == 0 {
 		([]string{"PASS (0 tests)"}, "", 0, true)
 	} else if results.Len() == 0 && decided.Len() > 0 {
 		([]string{""}, "", 0, true)
+	} else if hasLicence {
+		formatResultsWithLicence(results, source)
 	} else {
 		eval.FormatSummary(results, source)
 	}
@@ -281,9 +305,43 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 		}
 	}
 	if undecided.Len() > 0 {
-		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: b.String()}
+		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: providerlessWeave(b.String(), want, noted, pless)}
 	}
-	EvalAnswer{Stdout: b.String(), Stderr: if stderr != "" { stderr + "\n" } else { "" }, Exit: exit, Ran: ran + decided.Len(), Reported: results.Len() + decided.Len(), Reach: ReachLines(pkgPath, results)}
+	EvalAnswer{Stdout: providerlessWeave(b.String(), want, noted, pless), Stderr: if stderr != "" { stderr + "\n" } else { "" }, Exit: exit, Ran: ran + decided.Len(), Reported: results.Len() + decided.Len(), Reach: ReachLines(pkgPath, results)}
+}
+
+// formatResultsWithLicence formats results when one or more are licence runs, reporting their word and run.
+func formatResultsWithLicence(results []eval.LawVerdict, source string) ([]string, string, int, bool) {
+	let mut lines = []string{}
+	let mut failed = 0
+	let mut defected = false
+	for r in results {
+		let isLicence = r.Evidence == "validated" || r.Evidence == "refuted" || r.Evidence == "skipped" || (r.Evidence == "tested" && r.Status == eval.StatusIncomplete)
+		let mut line = ""
+		if isLicence {
+			let by = if r.Evidence == "skipped" { "" } else { "eval" }
+			line = FormatLicenceVerdictLine(r.Name, r.Evidence, by, r.Reason, r.CasesRun)
+		} else {
+			let (l, decided) = eval.FormatVerdictLine(r, source)
+			if !decided {
+				return ([]string{}, "", 0, false)
+			}
+			line = l
+		}
+		lines = lines.Append(line)
+		if r.Status != eval.StatusPassed {
+			failed = failed + 1
+		}
+		defected = defected || r.Status == eval.StatusDefect
+	}
+	let n = strconv.Itoa(results.Len())
+	if failed > 0 {
+		let k = strconv.Itoa(failed)
+		lines = lines.Append("FAIL (" + k + " of " + n + " tests)")
+		return (lines, "error: " + k + " of " + n + " tests failed", if defected { 2 } else { 1 }, true)
+	}
+	lines = lines.Append("PASS (" + n + " tests)")
+	(lines, "", 0, true)
 }
 
 // ReachLines is one line for each law of results that ran a case: "reach

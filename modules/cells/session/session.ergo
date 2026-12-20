@@ -16,10 +16,10 @@ type sessionState { closed bool, active []ScreenMode, control string }
 
 // Session is an open screen session.
 type Session {
-	opts  ScreenOptions,
-	guard term.Guard,
-	state sync.Ref[sessionState],
-	emit  func(string),
+	opts    ScreenOptions,
+	restore func(),
+	state   sync.Ref[sessionState],
+	emit    func(string),
 } implements ScreenSession, core.Closer
 
 func sessionEnterOne(m ScreenMode) string {
@@ -106,7 +106,8 @@ func sessionModesOf(opts ScreenOptions) []ScreenMode {
 // disambiguation, bracketed paste, SGR mouse, focus reports, the hidden
 // cursor, the alternate screen.
 func Open(opts ScreenOptions) Session fails term.NotTerminal needs term.Terminal | io.Stdout {
-	let guard = try term.Enter(term.RawMode)
+	try term.Terminal.SetMode(term.RawMode)
+	let termCtx = scope.InForce[term.Terminal]()
 	let modes = sessionModesOf(opts)
 	let enter = sessionEnterText(modes)
 	let outCtx = scope.InForce[io.Stdout]()
@@ -117,8 +118,12 @@ func Open(opts ScreenOptions) Session fails term.NotTerminal needs term.Terminal
 	}
 	emit(enter)
 	Session{
-		opts:  opts,
-		guard: guard,
+		opts:    opts,
+		restore: func() {
+			with termCtx {
+				term.Terminal.Restore()
+			}
+		},
 		state: sync.NewRef[sessionState](sessionState{closed: false, active: modes, control: enter}),
 		emit:  emit,
 	}
@@ -143,18 +148,21 @@ func Control(s Session) string { s.state.Get().control }
 // Close pops the active modes last-pushed first, then restores termios,
 // once; a second Close writes nothing and changes nothing.
 func Close(s own Session) {
-	let written = sync.Modify(s.state, func(st sessionState) (string, sessionState) {
+	let (written, first) = sync.Modify(s.state, func(st sessionState) ((string, bool), sessionState) {
 		if st.closed {
-			return ("", st)
+			return (("", false), st)
 		}
 		let text = sessionTeardown(st.active)
 		let mut next = st
 		next.closed = true
 		next.active = []ScreenMode{}
 		next.control = st.control + text
-		(text, next)
+		((text, true), next)
 	})
 	if written != "" {
 		s.emit(written)
+	}
+	if first {
+		s.restore()
 	}
 }

@@ -138,7 +138,9 @@ static void ask_drop(void *msg) {
     atomic_fetch_add(&ask_dropped, 1);
 }
 
-static const ErgoActorSpec ask_spec = {.step = ask_step, .drop = ask_drop};
+/* Capacity 4: a Done among queued sends ends the actor there, and the
+   sends behind it were admitted (a rendezvous would refuse them). */
+static const ErgoActorSpec ask_spec = {.step = ask_step, .drop = ask_drop, .capacity = 4u};
 
 static ErgoActor *ask_late_a;
 static _Atomic int ask_late_status = -1;
@@ -1169,7 +1171,9 @@ static uint32_t slow_step(ErgoActor *self, uint64_t *state, void *msg, void **ou
     return child_step(self, state, msg, out);
 }
 
-static const ErgoActorSpec slow_spec = {.step = slow_step};
+/* Capacity 1: a send while its C_HOLD step holds is queued, not a
+   rendezvous that waits for that step (fate_await_stopping). */
+static const ErgoActorSpec slow_spec = {.step = slow_step, .capacity = 1u};
 
 static ErgoActor *slow_start(void *env) {
     (void)env;

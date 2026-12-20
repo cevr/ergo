@@ -101,7 +101,6 @@ content-mappers	content mappers / zero std privilege and separation from provide
 content-mappers	content mappers / zero std privilege and separation from provider derives	2
 content-mappers	content mappers / zero std privilege and separation from provider derives	3
 content-mappers	content mappers / zero std privilege and separation from provider derives	4
-facts	value-tied facts / evidence	3
 facts	value-tied facts / facts	1
 facts	value-tied facts / facts	2
 facts	value-tied facts / facts	3

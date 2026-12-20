@@ -35,7 +35,6 @@ import io
 import option
 import os
 import strings
-import go goos os
 
 func refuse(why string) fails os.Exit needs io.Stderr {
 	io.Stderr.Eprint("refused: " + why + "\n")
@@ -181,7 +180,7 @@ func rootPathOf(dir string) string needs fs.Files {
 	}
 }
 
-func main() fails os.Exit needs os.Ambient | go.Foreign {
+func main() fails os.Exit needs os.Ambient {
 	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), modcheck.Expander: contentmap.Expanding } {
 		let args = os.Process.Args()
 		if args.Len() == 0 {
@@ -254,7 +253,7 @@ func main() fails os.Exit needs os.Ambient | go.Foreign {
 			// The one exit os.Exit cannot carry: an int result's low byte may be
 			// 126..128 or 193..255, outside os.Code, and the executable exits
 			// with it.
-			goos.Exit(exitCodeOf(0, r.V.N, exitIntResult))
+			try exitWith(exitCodeOf(0, r.V.N, exitIntResult))
 			return
 		}
 		if r.Kind == interp.RValue {

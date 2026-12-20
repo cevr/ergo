@@ -84,6 +84,20 @@
       "killers": [
         "compiler/task:law:TaskAffectedRunsExactlyTheStepsADiffReaches"
       ]
-    }
+    },
+    {
+      "name": "task-membergen-transports-before-api-hub",
+      "origin": "wf10 ERGO-TASK-GEN-DISCOVERS-AND-RUNS-WORKSPACE-MEMBER-GENERATORS",
+      "file": "compiler/task/membergen.ergo",
+      "decl": "membergenRank",
+      "from": "\tslices.Index(membergenKinds, kind)\n",
+      "to": "\tslices.Index(slices.Sort(slices.Clone(membergenKinds)), kind)\n",
+      "rule": "A member's MEMBER:gen runs ergo gen hub first (api) and then the transports in ergo gen's kind order (rpc before cli), never by name: ranking the kinds alphabetically runs cli before rpc.",
+      "killers": [
+        "compiler/task:law:MemberGenOrdersHubBeforeTransportsAndSkipsNested"
+      ]
+    },
+    {"name":"task-copy-hides-git","origin":"wf10 GATE-ERGO-STEPS-ARE-ONE-TASK-OF-ERGO-WORK r2","file":"compiler/task/run.ergo","decl":"CopyChild","from":"\tif !hasGit {\n\t\treturn cmd\n\t}\n","to":"\tif true {\n\t\treturn cmd\n\t}\n","rule":"A command step runs in a copy of the tree that holds no .git; its child gets GIT_DIR (the tree's .git) and GIT_WORK_TREE (the copy) so git answers there as in the tree (the gate's residue step ran git and exited 128 in the copy).","killers":["compiler/task:law:RunInCopyCopiesAsCpAndGitAnswers"]},
+    {"name":"task-copy-child-drops-git-index","origin":"TASK-COPY-CHILD-READS-GIT-WITHOUT-WRITING-THE-TREES-INDEX-OR-REFS r1","file":"compiler/task/run.ergo","decl":"CopyChild","from":"\tif hasIndex {\n\t\treturn named.WithEnv(\"GIT_INDEX_FILE\", runIndexPath(scratch))\n\t}\n\tnamed\n","to":"\tnamed\n","rule":"A command step's git refreshes and locks a private index copy (GIT_INDEX_FILE inside scratch), never the tree's index: dropping GIT_INDEX_FILE lets git status rewrite the tree's index and take its lock.","killers":["compiler/task:law:RunInCopyCopiesAsCpAndGitAnswers"]}
   ]
 }

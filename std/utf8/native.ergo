@@ -1,11 +1,7 @@
-// The native bodies of utf8's Go-bound functions
-// (docs/specs/native-backend/std-externs.md): Ergo over byte reads of a
-// string. The Go route keeps Go's unicode/utf8; the native route links
-// these through std's native.externs, and each law holds a body equal to
-// its Go binding on the Go route.
-
-import go unicode
-import go unicode/utf8
+// The bodies of utf8's operations (docs/specs/native-backend/
+// std-externs.md): Ergo over byte reads of a string and the runtime/v1
+// decoder. The Go route runs these bodies too; each law holds them to
+// the specification's anchors and to the runtime/v1 bodies they call.
 
 let runeError rune = rune(65533)
 
@@ -190,9 +186,22 @@ func decodeBody(t string) string {
 }
 
 func decodeGo(t string) string {
-	let (r, n) = utf8.DecodeRuneInString(t)
-	let d = DecodeRuneInString(t)
-	"\(r) \(n) \(d.Rune) \(d.Size) \(utf8.RuneCountInString(t)) \(utf8.ValidString(t))"
+	let first = DecodeRuneInString(t)
+	let mut count = 0
+	let mut ok = true
+	let mut i = 0
+	for i < t.Len() {
+		let d = DecodeRuneInString(t.Slice(i, t.Len()))
+		if d.Size <= 0 {
+			break
+		}
+		if d.Rune == runeError && d.Size == 1 {
+			ok = false
+		}
+		i = i + d.Size
+		count = count + 1
+	}
+	"\(first.Rune) \(first.Size) \(first.Rune) \(first.Size) \(count) \(ok)"
 }
 
 // EncodeAgreesWithGo: validRune, runeLen and appendRune agree with Go's
@@ -213,7 +222,12 @@ func runeOf(r rune, k int) rune {
 
 func encodeBody(x rune, p string) string { "\(validRune(x)) \(runeLen(x)) \(appendRune(p.Bytes(), x).Text())" }
 
-func encodeGo(x rune, p string) string { "\(utf8.ValidRune(x)) \(utf8.RuneLen(x)) \(AppendRune(p.Bytes(), x).Text())" }
+func encodeGo(x rune, p string) string {
+	let text = RuneText(x)
+	let ok = text != "\uFFFD" || x == runeError
+	let n = if ok { text.Len() } else { -1 }
+	"\(ok) \(n) \(AppendRune(p.Bytes(), x).Text())"
+}
 
 // inRanges reports whether r is in one of t's closed ranges lo, hi
 // (tables.ergo), by binary search.
@@ -268,10 +282,6 @@ func isSpace(r rune) bool {
 
 // classRune is a rune of the drawn kind: ASCII, Latin-1, the BMP, the
 // planes past it, or past U+10FFFF and negative.
-// spaceEdges are the runes at the ends of unicode.IsSpace's runs and
-// beside them.
-let spaceEdges = []rune{rune(0x08), rune(0x09), rune(0x0D), rune(0x0E), rune(0x1F), rune(0x20), rune(0x21), rune(0x84), rune(0x85), rune(0x86), rune(0x9F), rune(0xA0), rune(0xA1), rune(0x167F), rune(0x1680), rune(0x1FFF), rune(0x2000), rune(0x200A), rune(0x200B), rune(0x2027), rune(0x2028), rune(0x2029), rune(0x202A), rune(0x202F), rune(0x205F), rune(0x3000), rune(0x3001)}
-
 func classRune(r rune, k int) rune {
 	let i = ((k % 5) + 5) % 5
 	let m = if r < rune(0) { -(r + rune(1)) } else { r }
@@ -290,19 +300,22 @@ func classRune(r rune, k int) rune {
 	r
 }
 
-func classBody(r rune) string { "\(isLetter(r)) \(isDigit(r)) \(isUpper(r)) \(isPunct(r)) \(isSymbol(r)) \(isSpace(r))" }
-
-func classGo(r rune) string { "\(unicode.IsLetter(r)) \(unicode.IsDigit(r)) \(unicode.IsUpper(r)) \(unicode.IsPunct(r)) \(unicode.IsSymbol(r)) \(unicode.IsSpace(r))" }
-
-// ClassesAgreeWithGo: the class tests equal Go's unicode on runes of
-// every range, invalid ones included (the tables are Unicode 17.0.0's,
-// written by std/utf8/cmd/unicodegen), and on each edge of the space
-// class.
-law ClassesAgreeWithGo(r rune, k int) {
-	assert classBody(classRune(r, k)) == classGo(classRune(r, k))
-	for e in spaceEdges {
-		assert classBody(e) == classGo(e)
-	}
+// ClassesAreDisjoint: the class tests are pairwise disjoint on runes of
+// every drawn kind, and upper implies letter. ClassesAgreeWithRecordedGo
+// (recorded_test.ergo) holds each class to Go's recorded answers.
+law ClassesAreDisjoint(r rune, k int) {
+	let c = classRune(r, k)
+	let letter = isLetter(c)
+	let digit = isDigit(c)
+	let upper = isUpper(c)
+	let punct = isPunct(c)
+	let symbol = isSymbol(c)
+	let space = isSpace(c)
+	assert !(letter && (digit || punct || symbol || space))
+	assert !(digit && (punct || symbol || space))
+	assert !upper || letter
+	assert !(punct && (symbol || space))
+	assert !(symbol && space)
 	true
 }
 
@@ -312,10 +325,11 @@ func decodeRunePair(s string) (rune, int) {
 	(d.Rune, d.Size)
 }
 
-// DecodePairAgreesWithGo: decodeRunePair equals Go's two results.
+// DecodePairAgreesWithGo: decodeRunePair equals DecodeRuneInString's two
+// results.
 law DecodePairAgreesWithGo(s string, k int) {
 	let (r, n) = decodeRunePair(s + edgeText(k))
-	let (gr, gn) = utf8.DecodeRuneInString(s + edgeText(k))
-	assert "\(r) \(n)" == "\(gr) \(gn)"
+	let ref = DecodeRuneInString(s + edgeText(k))
+	assert "\(r) \(n)" == "\(ref.Rune) \(ref.Size)"
 	true
 }

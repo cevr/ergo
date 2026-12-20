@@ -1,6 +1,7 @@
 import bits
 import math
 import option
+import rand
 import slices
 import strconv
 import strings
@@ -34,6 +35,10 @@ type NativeObjArena {
 	JsonFrameKey       []string,
 	JsonFrameHas       []bool,
 	JsonFrameParent    []uint32,
+	// RandStreams holds the rand.Stream handles (natives_rand.ergo).
+	RandStreams []rand.PCG,
+	// RedactedVals holds the config.Redacted values (natives_config.ergo).
+	RedactedVals []Val,
 }
 
 // NewNativeObjArena constructs an initialized flat arena for native operation objects.
@@ -59,6 +64,8 @@ func NewNativeObjArena() NativeObjArena {
 		JsonFrameKey:       []string{},
 		JsonFrameHas:       []bool{},
 		JsonFrameParent:    []uint32{},
+		RandStreams:        []rand.PCG{},
+		RedactedVals:       []Val{},
 	}
 }
 
@@ -605,6 +612,18 @@ func cursorFloat(na mut NativeObjArena, cid int) (float64, bool) {
 
 // InvokeNativeObjMethod dispatches a method call on a NativeObjArena object handle (json.Cursor or fs.Mapped).
 func InvokeNativeObjMethod(prog mut Program, na mut NativeObjArena, recv Val, name string, args []Val) (Val, bool) {
+	if recv.Data == NativeObjRedacted {
+		let idx = int(recv.Aux)
+		if idx >= na.RedactedVals.Len() {
+			return (UnitVal(), false)
+		}
+		if name == "Reveal" {
+			let v = na.RedactedVals[idx]
+			RetainVal(&prog.Arena, v)
+			return (v, true)
+		}
+		return (UnitVal(), false)
+	}
 	if recv.Data == NativeObjFsMapped {
 		let idx = int(recv.Aux)
 		if idx >= na.FsMappedText.Len() {

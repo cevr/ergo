@@ -12,6 +12,7 @@ import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
+import compiler/testplan
 import dense
 import exec
 import fs
@@ -46,6 +47,10 @@ type Options {
 	RunNative   bool,
 	Store       option.Option[lawcache.Store],
 	Fresh       bool,
+	Filter      string,
+	// Host answers the host operations a law's case reaches (ergo test's
+	// host route); None refuses such a case (lawsHostless).
+	Host option.Option[LawHost],
 }
 
 // DefaultOptions returns the standard deterministic law oracle options.
@@ -59,6 +64,8 @@ func DefaultOptions(nativeDir string) Options {
 		RunNative:   true,
 		Store:       option.None,
 		Fresh:       false,
+		Filter:      "",
+		Host:        option.None,
 	}
 }
 
@@ -113,7 +120,9 @@ type Summary {
 	NativeCauses      []CauseCount,
 	// CachedHits counts the laws whose verdict was reused from the store.
 	CachedHits int,
-	Results    []LawResult,
+	// Judged counts the laws lowered and judged (excluding any skipped by Filter).
+	Judged  int,
+	Results []LawResult,
 }
 
 type candidate {
@@ -730,6 +739,9 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType], []
 			unrun = unrun.Append(lo)
 		}
 	}
+	for lo in leftoutUnseen(loaded, cands, unrun) {
+		unrun = unrun.Append(lo)
+	}
 	(cands, refs, unrun)
 }
 
@@ -804,6 +816,9 @@ func canReuseMachineInits(p mir.Program) bool {
 	true
 }
 
+// runInterpCase runs one case on m with no host: a case that reaches a
+// host operation on a machine with no tape is refused by name
+// (lawsHostless).
 func runInterpCase(m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int) interp.Result {
 	m.Steps = steps
 	m.Out = strings.NewBuilder()
@@ -813,9 +828,49 @@ func runInterpCase(m mut interp.Machine, inited mut bool, reuseInits bool, args 
 		if reuseInits && r.Kind == interp.RValue {
 			*inited = true
 		}
+		return lawsHostless(m.Tape.Len(), r)
+	}
+	lawsHostless(m.Tape.Len(), interp.Call(m, m.P.Entry, args))
+}
+
+// lawsHostCase runs one case on m with host answering each host operation
+// it reaches (the host's interp.CallHost, bound where the host was made,
+// recorded on m.Tape for the SSA machine to replay), or as runInterpCase
+// does when there is no host.
+func lawsHostCase(m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int, host option.Option[LawHost]) interp.Result {
+	let h = match host {
+	case option.Some as hv:
+		hv.Value
+	case option.None:
+		return runInterpCase(m, inited, reuseInits, args, steps)
+	}
+	m.Steps = steps
+	m.Out = strings.NewBuilder()
+	m.SometimesHits = []int{}
+	let fresh = !(*inited) || !reuseInits
+	let r = h.run(m, m.P.Entry, args, fresh)
+	if fresh && reuseInits && r.Kind == interp.RValue {
+		*inited = true
+	}
+	r
+}
+
+// lawsHostMissing is the interpreter's refusal of a host operation its
+// tape has no entry for (interp's hostMissing).
+let lawsHostMissing = "nb2 interp: missing host tape entry for "
+
+// lawsHostless is r, with the refusal of a machine that never had a tape
+// (taped is its tape's length: 0 for a run with no host) said as what it
+// is: a host operation of a case that runs in no test folder
+// (runnerOutsideFolder).
+func lawsHostless(taped int, r interp.Result) interp.Result {
+	if taped > 0 || r.Kind != interp.RDefect || !strings.HasPrefix(r.Msg, lawsHostMissing) {
 		return r
 	}
-	interp.Call(m, m.P.Entry, args)
+	let rest = r.Msg[lawsHostMissing.Len():r.Msg.Len()]
+	let sp = strings.Index(rest, " ")
+	let op = if sp >= 0 { rest[0:sp] } else { rest }
+	interp.Result{..r, Msg: runnerOutsideFolder(op)}
 }
 
 // caseProbeProg is prog with the runner's case-end script probe appended:
@@ -1120,13 +1175,17 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 	let mut preSometimes = NewSometimesTracker(cand.sometimesSites)
 	let mut ssaSometimes = NewSometimesTracker(cand.sometimesSites)
 	let reuseInits = canReuseMachineInits(prog)
+	// The case's test folder: no law case runs under a context that needs
+	// TestAmbient yet, so none has one, and none is given the host
+	// (runnerCaseHost).
+	let caseHost = runnerCaseHost(runnerCase{Folder: ""}, opts.Host)
 	let mut mPre = interp.New(probed, steps)
 	let mut mSsa = interp.New(ssa, steps)
 	let mut preInited = false
 	let mut ssaInited = false
 	for args in plan.Cases {
 		ran = ran + 1
-		let r = runInterpCase(&mPre, &preInited, reuseInits, args, steps)
+		let r = lawsHostCase(&mPre, &preInited, reuseInits, args, steps, caseHost)
 		if isInterpRefusal(r) {
 			let k = CauseKey(r.Msg)
 			let ln = LaneOfCause(r.Msg)
@@ -1134,9 +1193,9 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		}
 		if isInterpDisagree(r) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
-				isInterpDisagree(runInterpCase(&mPre, &preInited, reuseInits, trial, steps))
+				isInterpDisagree(lawsHostCase(&mPre, &preInited, reuseInits, trial, steps, caseHost))
 			})
-			let smallR = runInterpCase(&mPre, &preInited, reuseInits, small, steps)
+			let smallR = lawsHostCase(&mPre, &preInited, reuseInits, small, steps, caseHost)
 			return (
 				LawResult{
 					..base,
@@ -1157,7 +1216,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		let endWhy = caseEndWhy(&mPre, steps)
 		if endWhy != "" {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
-				let tr = runInterpCase(&mPre, &preInited, reuseInits, trial, steps)
+				let tr = lawsHostCase(&mPre, &preInited, reuseInits, trial, steps, caseHost)
 				if isInterpDisagree(tr) {
 					return true
 				}
@@ -1179,6 +1238,9 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 				option.None,
 			)
 		}
+		// The SSA machine replays the pre-SSA machine's tape: the host
+		// operations of this case are asked once, by the pre-SSA run.
+		mSsa.Tape = mPre.Tape
 		let rs = runInterpCase(&mSsa, &ssaInited, reuseInits, args, steps)
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
@@ -1391,6 +1453,7 @@ func summarize(results []LawResult) Summary {
 		NativeOnlyCauses:  sortedTally(nOnlyCauses),
 		NativeCauses:      sortedTally(nCauses),
 		CachedHits:        cachedHits,
+		Judged:            0,
 		Results:           results,
 	}
 }
@@ -1659,60 +1722,115 @@ func judgeNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, t
 	r
 }
 
-// RunLoaded judges every eligible top-level law in loaded.Targets through
-// fromcheck, mir-interp (pre-SSA and verified SSA), and the native route. With
-// opts.Store set, a pure law whose whole native run holds in the store is
-// reported from it instead of executed.
-func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runner {
-	let (cands, refs0, left) = collectCandidates(loaded)
-	let mut loadedMut = loaded
-	let mut refs = refs0
-	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
-	fromcheck.SetRows(&pbCache, loadedMut.Rows)
-	let mut lastTrimPkg = ""
-	let mut trimmed = load.EmptyProgram()
-	let mut results = []LawResult{}
-	for i, c in cands {
-		let (r1, jpOpt) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, opts.RunNative)
-		let mut r = r1
-		if opts.RunNative && !r.Cached {
-			match jpOpt {
-			case option.Some as jp:
-				r = judgeNative(r, jp.Value, c, opts, "law_\(i)", "law_rc_\(i)")
-				recordLawVerdict(opts, jp.Value.prog, jp.Value.plan, c, "native", r)
-				recordLawVerdict(opts, jp.Value.prog, jp.Value.plan, c, "rc", r)
-			case option.None:
-			}
-		}
-		results = results.Append(r)
+// lawsCompileFilter compiles a -k filter pattern for RunAsserts, RunLoaded,
+// and RunLoadedInterp; "" or an invalid pattern returns None (unfiltered).
+func lawsCompileFilter(filter string) option.Option[testplan.RegexProg] {
+	if filter == "" {
+		return option.None
 	}
-	for lo in left {
-		results = results.Append(refusedResult(lo))
+	let rx = testplan.CompileRegex("-k", filter) catch {
+	case testplan.PatternError:
+		return option.None
 	}
-	summarize(results)
+	option.Some[testplan.RegexProg]{Value: rx}
 }
 
-// RunLoadedInterp judges every eligible top-level law on mir-interp only
-// (native counts as refused "no link"), requiring no filesystem write or exec
-// capability for in-memory law tests. With opts.Store set, a pure law's held
-// interp verdict is reused instead of executed.
-func RunLoadedInterp(loaded Loaded, opts Options) Summary {
+// lawsMatchesFilter reports whether an obligation's name or label matches rx
+// (every obligation matches None).
+func lawsMatchesFilter(rx option.Option[testplan.RegexProg], name string, label string) bool {
+	match rx {
+	case option.None:
+		true
+	case option.Some as prog:
+		testplan.MatchRegex(prog.Value, name) || testplan.MatchRegex(prog.Value, label)
+	}
+}
+
+// RunLoaded judges every eligible top-level law in loaded.Targets matching
+// opts.Filter ("" for all) through fromcheck, mir-interp (pre-SSA and verified
+// SSA), and the native route. With opts.Store set, a pure law whose whole
+// native run holds in the store is reported from it instead of executed.
+func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runner {
 	let (cands, refs0, left) = collectCandidates(loaded)
-	let mut loadedMut = loaded
-	let mut refs = refs0
-	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
-	fromcheck.SetRows(&pbCache, loadedMut.Rows)
-	let mut lastTrimPkg = ""
-	let mut trimmed = load.EmptyProgram()
-	let mut results = []LawResult{}
+	let rx = lawsCompileFilter(opts.Filter)
+	let mut selected = []candidate{}
 	for c in cands {
-		let (r, _) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, false)
-		results = results.Append(r)
+		if !lawsMatchesFilter(rx, c.name, c.label) {
+			continue
+		}
+		selected = selected.Append(c)
+	}
+	let mut results = []LawResult{}
+	let mut judged = 0
+	if selected.Len() > 0 {
+		let mut loadedMut = loaded
+		let mut refs = refs0
+		let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
+		fromcheck.SetRows(&pbCache, loadedMut.Rows)
+		let mut lastTrimPkg = ""
+		let mut trimmed = load.EmptyProgram()
+		for i, c in selected {
+			judged = judged + 1
+			let (r1, jpOpt) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, opts.RunNative)
+			let mut r = r1
+			if opts.RunNative && !r.Cached {
+				match jpOpt {
+				case option.Some as jp:
+					r = judgeNative(r, jp.Value, c, opts, "law_\(i)", "law_rc_\(i)")
+					recordLawVerdict(opts, jp.Value.prog, jp.Value.plan, c, "native", r)
+					recordLawVerdict(opts, jp.Value.prog, jp.Value.plan, c, "rc", r)
+				case option.None:
+				}
+			}
+			results = results.Append(r)
+		}
 	}
 	for lo in left {
+		if !lawsMatchesFilter(rx, lo.name, "law "+lo.name) {
+			continue
+		}
 		results = results.Append(refusedResult(lo))
 	}
-	summarize(results)
+	Summary{..summarize(results), Judged: judged}
+}
+
+// RunLoadedInterp judges every eligible top-level law matching opts.Filter (""
+// for all) on mir-interp only (native counts as refused "no link"), requiring
+// no filesystem write or exec capability for in-memory law tests. With
+// opts.Store set, a pure law's held interp verdict is reused instead of
+// executed.
+func RunLoadedInterp(loaded Loaded, opts Options) Summary {
+	let (cands, refs0, left) = collectCandidates(loaded)
+	let rx = lawsCompileFilter(opts.Filter)
+	let mut selected = []candidate{}
+	for c in cands {
+		if !lawsMatchesFilter(rx, c.name, c.label) {
+			continue
+		}
+		selected = selected.Append(c)
+	}
+	let mut results = []LawResult{}
+	let mut judged = 0
+	if selected.Len() > 0 {
+		let mut loadedMut = loaded
+		let mut refs = refs0
+		let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
+		fromcheck.SetRows(&pbCache, loadedMut.Rows)
+		let mut lastTrimPkg = ""
+		let mut trimmed = load.EmptyProgram()
+		for c in selected {
+			judged = judged + 1
+			let (r, _) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, false)
+			results = results.Append(r)
+		}
+	}
+	for lo in left {
+		if !lawsMatchesFilter(rx, lo.name, "law "+lo.name) {
+			continue
+		}
+		results = results.Append(refusedResult(lo))
+	}
+	Summary{..summarize(results), Judged: judged}
 }
 
 // warmLawSrc is the synthetic program of WarmLawVerdictsAgreeWithFresh: a pure

@@ -23,6 +23,7 @@ func lowerBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 	// touched for POLY: the capture guard and the slots it pins
 	// (closures.ergo).
 	try captureGuard(pb, fb, body)
+	try paramExits(pb, fb, body)
 	if fb.result == mir.TUnit && fb.failset.Len() == 0 {
 		try stmt(pb, fb, body)
 		emit(fb, ins(mir.ORet, -1, -1, -1, -1))
@@ -338,6 +339,7 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 		let _ = try lowerExpr(pb, fb, es.X, (try discardedWant(pb, fb, es.X)))
 	case syntax.DeclStmt as ds:
 		try letStmt(pb, fb, ds.Decl)
+		try closerExit(pb, fb, n)
 	case syntax.AssignStmt as a:
 		try assign(pb, fb, a)
 	case syntax.ReturnStmt as r:
@@ -397,7 +399,8 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 // left (return, fail, break, continue). A value whose uses the walk
 // cannot prove are reads (returned, handed off, closed by hand, captured,
 // written, or used any way but reading a field) is left out: a leak,
-// never a second release. A defect is not covered yet.
+// never a second release. A let's Closer record is also on the exit
+// stack (closerExit), so a defect or a stop that unwinds the frame closes it.
 
 // closerCall is where a Closer type's release lives: the Close function
 // fn of package pkg.
@@ -782,13 +785,22 @@ func readOnlyUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refus
 }
 
 // closeOwned emits the Close of each Closer local block still owns, last
-// declared first: the block's normal end runs its exits (R5).
+// declared first: the block's normal end runs its exits (R5). The Closer
+// records its lets bound are on the exit stack (closerExit): leaving the
+// block's segment runs them, last registered first.
 func closeOwned(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) fails Refused {
 	let ls = try blockClosers(pb, fb, block)
+	let onExits = try exitClosers(pb, fb, block)
+	if onExits.Len() > 0 {
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"})
+	}
 	let mut i = ls.Len()
 	for i > 0 {
 		i = i - 1
 		let l = ls[i]
+		if slices.Contains(onExits, l) {
+			continue
+		}
 		match try closerClose(pb, fb.locals[l]) {
 		case option.Some as c:
 			try callClose(pb, fb, c.Value, l)
@@ -805,6 +817,185 @@ func closeOwned(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) fails Refused
 		}
 	}
 	try contextWithEnd(pb, fb, block) // a with of a context value restores its chain (context.ergo)
+}
+
+// exitClosers is the Closer records of blockClosers that the exit stack
+// holds, in registration order: the read-only own Closer parameters of
+// the frame block is the body of (paramExits), then those a let directly
+// in block binds (closerExit), in the segment the first of them opened.
+func exitClosers(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let b = match syntax.ViewOf(tr, block) {
+	case syntax.BlockStmt as b:
+		b
+	case _:
+		return []int{}
+	}
+	let mut out = try paramClosers(pb, fb, block)
+	for i in 0..syntax.Len(b.List) {
+		match try exitCloserOf(pb, fb, syntax.Item(tr, b.List, i)) {
+		case option.Some as l:
+			out = out.Append(l.Value)
+		case option.None:
+		}
+	}
+	out
+}
+
+// exitCloserOf is the local of the Closer record the let statement n binds
+// when its block closes it (a one-name let whose every use is a read) and
+// it is bound, none otherwise.
+func exitCloserOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[int] fails Refused {
+	let nm = match try blockLetName(pb, fb, n) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return option.None
+	}
+	let pn = try pnode(pb, fb, nm)
+	let l = match fb.vars.Get(dense.Index(pn)) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return option.None
+	}
+	if l < 0 || (try closerClose(pb, fb.locals[l])) == option.None || !(try localReadOnly(pb, fb, pn)) {
+		return option.None
+	}
+	option.Some{Value: l}
+}
+
+// paramClosers is the locals of the own Closer parameters of the frame
+// block is the body of that the body only reads: the frame lends each
+// (to a Set member's block, say: R31), so it closes each once on every
+// exit (R27), a defect's unwind included. One the body consumes or hands
+// on is not its to close.
+func paramClosers(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []int fails Refused {
+	let mut out = []int{}
+	for pn0 in try controlFrameOwnedParams(pb, fb, block) {
+		let pn = try pnode(pb, fb, pn0)
+		let l = match fb.vars.Get(dense.Index(pn)) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			continue
+		}
+		if l >= 0 && (try closerClose(pb, fb.locals[l])) != option.None && (try localReadOnly(pb, fb, pn)) {
+			out = out.Append(l)
+		}
+	}
+	out
+}
+
+// paramExits puts on the exit stack, at the body's entry, the Close of
+// each read-only own Closer parameter (paramClosers), opening the body's
+// segment: a defect or a stop that unwinds the frame closes it, after
+// every let of the body (last registered first), and the body's end
+// closes it once (closeOwned leaves the segment). Without it a member's
+// defect that FailFast raises out of the frame (std/tasks
+// SetPoliciesDecideRestartLogAndStopSiblings) leaves the lent capture
+// unclosed.
+func paramExits(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, body) {
+	case syntax.BlockStmt:
+	case _:
+		return
+	}
+	let ls = try paramClosers(pb, fb, body)
+	for i, l in ls {
+		let c = match try closerClose(pb, fb.locals[l]) {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			continue
+		}
+		if i == 0 {
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"})
+		}
+		let a = try closeAction(pb, fb, c, l)
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{a}, S: "ergo_on_exit", K: 1})
+	}
+}
+
+// closerExit puts on the exit stack the Close of the Closer record the let
+// statement n directly in a block binds, when that block closes it
+// (exitClosers): a defect or a stop that unwinds the frame then runs it,
+// masked and last registered first, as the block's end and each way out
+// of it do (closeOwned leaves the segment). The block's first such let
+// opens the segment. The registration is marked K 1: it is the frame's
+// own, not an OnExit body's for its caller (registersExit).
+func closerExit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let block = match try parentOf(pb, fb, n) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return
+	}
+	match syntax.ViewOf(tr, block) {
+	case syntax.BlockStmt:
+	case _:
+		return
+	}
+	let l = match try exitCloserOf(pb, fb, n) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return
+	}
+	let c = match try closerClose(pb, fb.locals[l]) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return
+	}
+	if (try exitClosers(pb, fb, block)).Len() == 1 {
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"})
+	}
+	let a = try closeAction(pb, fb, c, l)
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{a}, S: "ergo_on_exit", K: 1})
+}
+
+// closeAction is a func() closure over the local l and the capabilities
+// c's Close needs that calls that Close: an exit action (closerExit).
+func closeAction(pb mut Pb, fb mut Fb, c closerCall, l int) int fails Refused {
+	let r = try funcRef(pb, c.pkg, c.fn, []int{})
+	let cd = try typedAt(pb, c.pkg)
+	let ops = store.OperandsOf(cd.S, cd.K.Fns[c.fn].Sig)
+	let caps = try capArgs(pb, fb, ops[ops.Len()-1], []dense.ID[store.TKey]{})
+	let xs = []int{l}.Concat(caps)
+	let mut key = "nb2.closeAction[" + pb.funcs[r].Name
+	for x in xs {
+		key = key + "," + pb.tab.Types[fb.locals[x]].Key
+	}
+	key = key + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let mut af = try newFb(pb, fb.pkg, 0, []int{}, xs.Len())
+		af.pos = fb.pos
+		let mut ps = []int{}
+		for x in xs {
+			ps = ps.Append(newLocal(&af, fb.locals[x]))
+		}
+		af.result = mir.TUnit
+		let u = newLocal(&af, mir.TUnit)
+		emit(&af, mir.Ins{..ins(mir.OCall, u, r, -1, -1), Xs: ps})
+		emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+		let mut muts = []bool{}
+		for _ in xs {
+			muts = muts.Append(false)
+		}
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, xs.Len(), af.locals, mir.TUnit, []int{}, af.code, af.labels), MutArgs: muts, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let a = newLocal(fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: xs})
+	a
 }
 
 // callClose emits c's Close of the local l; its needs are the caller's (R5).
@@ -935,26 +1126,46 @@ func sometimesStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syn
 // pre-order walk laws/sometimes.ergo's collectSometimesSites numbers with
 // (the law runner registers that table's sites for its witness counters;
 // the Go route numbers the same walk, lawSometimesSites in
-// internal/stage0/lower/tests.go), and whether a law body holds it.
+// internal/stage0/lower/tests.go), and whether a law body holds it. A
+// law body is a top-level law's, or that of a law a type declaration
+// holds: an operation type's member law (run for each provider) or a
+// machine's body law, each numbered in its own body as the runner's
+// selectLaws and makeMemberCandidate collect it.
 func SometimesSiteIndex(p syntax.Parsed, n dense.ID[syntax.Node]) (int, bool) {
 	let tr = p.Tree
 	for d in syntax.TopDecls(p) {
-		if syntax.KindOf(tr, d) != syntax.KLawDecl {
+		let k = syntax.KindOf(tr, d)
+		if k != syntax.KLawDecl && k != syntax.KTypeDecl {
 			continue
 		}
-		let body = match dense.Unpack(syntax.LawDeclOf(tr, d).Body) {
-		case option.Some as b:
-			b.Value
-		case option.None:
-			continue
-		}
-		let mut count = 0
-		let i = sometimesIndexIn(tr, body, n, &count)
+		let i = controlLawSiteIn(tr, d, n)
 		if i >= 0 {
 			return (i, true)
 		}
 	}
 	(0, false)
+}
+
+// controlLawSiteIn is the index of the sometimes statement n in the body
+// of the law declaration root is, or of a law declaration nested in root,
+// counted from that law's own body; -1 when no law under root holds n.
+func controlLawSiteIn(tr syntax.Tree, root dense.ID[syntax.Node], n dense.ID[syntax.Node]) int {
+	if syntax.KindOf(tr, root) == syntax.KLawDecl {
+		match dense.Unpack(syntax.LawDeclOf(tr, root).Body) {
+		case option.Some as b:
+			let mut count = 0
+			return sometimesIndexIn(tr, b.Value, n, &count)
+		case option.None:
+			return -1
+		}
+	}
+	for kid in syntax.Children(tr, root, []uint32{}) {
+		let i = controlLawSiteIn(tr, syntax.NodeAt(tr, int(kid)), n)
+		if i >= 0 {
+			return i
+		}
+	}
+	-1
 }
 
 // sometimesIndexIn is the index of the sometimes statement target among
@@ -978,7 +1189,11 @@ func sometimesIndexIn(tr syntax.Tree, root dense.ID[syntax.Node], target dense.I
 }
 
 // dieStmt is die x as the Go route raises it (runtime DieAt): a defect
-// whose text is "die at FILE:LINE:COL: " and x's text form.
+// whose text is "die at FILE:LINE:COL: " and x's text form, carrying x
+// itself (ergo_die_raise: the text, x's descriptor, x's address in a
+// pinned slot of this frame, its nominal key, dieTypeKey, and the die's
+// site "FILE:LINE:COL", the Defect's Position), so a
+// task's Defect gives it back at its exact type (DefectHas, DefectAs).
 func dieStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node]) fails Refused {
 	let src = syntax.SourceOf(try parsedOf(pb, fb))
 	let pos = syntax.PositionOf(syntax.LinesOf(src), syntax.NodePos(try parsedOf(pb, fb), n))
@@ -987,7 +1202,13 @@ func dieStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.No
 	let head = "die at \(base):\(pos.Line):\(pos.Column): "
 	let v = try lowerExpr(pb, fb, x, -1)
 	let msg = cat(fb, constStr(pb, fb, head), try dieText(pb, fb, v))
-	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{msg}, S: "ergo_assert_failed"})
+	let t = fb.locals[v]
+	let slot = pinnedSlot(pb, fb, t)
+	emit(fb, ins(mir.ORefStore, -1, slot, v, -1))
+	let dd = descOf(fb, t)
+	let key = constStr(pb, fb, dieTypeKey(pb.tab.Types[t]))
+	let at = constStr(pb, fb, "\(base):\(pos.Line):\(pos.Column)")
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{msg, dd, slot, key, at}, S: "ergo_die_raise"})
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, head), -1, -1))
 }
 
@@ -2541,5 +2762,136 @@ let controlFrameCloserSrc = "import sync\n\ntype Capture { closes sync.Ref[int] 
 law FrameEndClosesItsCapturedCloser() {
 	let got = controlFrameRun(controlFrameCloserSrc)
 	assert got == "1"
+	true
+}
+
+let controlDefectSrc = "import sync\n\ntype Capture { closes sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\ntype Fault { N int }\n\nfunc held(closes sync.Ref[int], n int) int {\n\tlet c = Capture{closes: closes}\n\tlet _ = c.closes\n\tn + 1\n}\n\nfunc raise(n int) int defects {\n\tdie Fault{N: n}\n}\n\nfunc Main(argc int) int defects {\n\tlet closes = sync.NewRef[int](0)\n\tlet _ = held(closes, argc)\n\tif argc > 5 {\n\t\tlet _ = raise(argc)\n\t}\n\tcloses.Get()\n}\n"
+
+// controlLentSrc lends one own Closer parameter (lent) and hands another
+// on (passes to sink): each is closed once, so Main gives 2.
+let controlLentSrc = "import sync\n\ntype Capture { closes sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc lent(c own Capture, n int) int {\n\tlet _ = c.closes\n\tn + 1\n}\n\nfunc sink(c own Capture) {\n\tlet _ = c.closes\n}\n\nfunc passes(c own Capture, n int) int {\n\tsink(c)\n\tn + 1\n}\n\nfunc Main(argc int) int {\n\tlet closes = sync.NewRef[int](0)\n\tlet _ = lent(Capture{closes: closes}, argc)\n\tlet _ = passes(Capture{closes: closes}, argc)\n\tcloses.Get()\n}\n"
+
+// controlExitMarks is f's exit-stack instructions in order: e for
+// ergo_exit_enter, o for a frame's own ergo_on_exit (K 1), l for
+// ergo_exit_leave.
+func controlExitMarks(f mir.Func) string {
+	let mut marks = ""
+	for x in f.Code {
+		if x.Op == mir.OExt && x.S == "ergo_exit_enter" {
+			marks = marks + "e"
+		}
+		if x.Op == mir.OExt && x.S == "ergo_on_exit" && x.K == 1 {
+			marks = marks + "o"
+		}
+		if x.Op == mir.OExt && x.S == "ergo_exit_leave" {
+			marks = marks + "l"
+		}
+	}
+	marks
+}
+
+// controlDefectProg lowers src over controlFrameStd: its program, or why
+// not.
+func controlDefectProg(src string) (mir.Program, string) {
+	let none = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: -1, Globals: []int{}, Inits: []int{}}
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/sync", "/std/queue", "/std/scope", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (none, "mkdir") }
+	}
+	let paths = []string{"/std/prelude.ergo", "/std/builtin.ergo", "/std/sync/sync.ergo", "/std/queue/queue.ergo", "/std/scope/scope.ergo", "/m/ergo.mod", "/m/p.ergo"}
+	let texts = controlFrameStd.Concat([]string{"module m\n", src})
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (none, "write") }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (none, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (none, "check") }
+		if !r.Checked {
+			return (none, "diag: " + r.Diagnostics[0].Message)
+		}
+		let rows = Rows(controlFrameRows) catch { case Refused as rf: return (none, "rows: " + rf.Why) }
+		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return (none, "refused: " + rf.Why) }
+		(prog, "")
+	}
+}
+
+// controlDefectFunc is the index of prog's function whose name ends with
+// "." + name, or -1.
+func controlDefectFunc(prog mir.Program, name string) int {
+	for i, f in prog.Funcs {
+		if strings.HasSuffix(f.Name, "."+name) {
+			return i
+		}
+	}
+	-1
+}
+
+// controlDefectDef is the instruction of f that defines local v, or an
+// OLabel when none does.
+func controlDefectDef(f mir.Func, v int) mir.Ins {
+	for x in f.Code {
+		if x.D == v && x.Op != mir.OLabel {
+			return x
+		}
+	}
+	ins(mir.OLabel, -1, -1, -1, -1)
+}
+
+// FromcheckDefectUnwindsClosersAndPreservesDiePayload: a Closer record a
+// block's let binds is put on the exit stack in a segment of its block
+// (ergo_exit_enter, ergo_on_exit marked K 1, ergo_exit_leave at the end),
+// so a defect that unwinds the frame closes it as the block's end does,
+// and the end still closes it exactly once; a die hands the runtime its
+// payload's descriptor, its address and its nominal key (ergo_die_raise),
+// so a task's Defect gives it back at its exact type.
+//
+// A lent own Closer parameter is on the exit stack from its body's entry
+// (paramExits) and closed once; one its body hands on is not.
+//
+// Kills 'fromcheck-fiber-defect-drops-die-desc',
+// 'fromcheck-fiber-defect-skips-closer-exit',
+// 'fromcheck-set-member-capture-lent-parameter-not-closed-on-unwind' and
+// 'fromcheck-set-member-capture-moved-parameter-closed-twice'.
+law FromcheckDefectUnwindsClosersAndPreservesDiePayload() {
+	assert controlFrameRun(controlDefectSrc) == "1"
+	let (prog, why) = controlDefectProg(controlDefectSrc)
+	assert why == ""
+	let hi = controlDefectFunc(prog, "held")
+	let ri = controlDefectFunc(prog, "raise")
+	assert hi >= 0 && ri >= 0
+	let mut marks = ""
+	for x in prog.Funcs[hi].Code {
+		if x.Op == mir.OExt && x.S == "ergo_exit_enter" {
+			marks = marks + "e"
+		}
+		if x.Op == mir.OExt && x.S == "ergo_on_exit" && x.K == 1 {
+			marks = marks + "o"
+		}
+		if x.Op == mir.OExt && x.S == "ergo_exit_leave" {
+			marks = marks + "l"
+		}
+	}
+	assert marks == "eol"
+	// A lent own Closer parameter (a Set member's capture, R31) is on the
+	// exit stack from the body's entry and closed once at its end; one
+	// the body hands on is its taker's to close.
+	assert controlFrameRun(controlLentSrc) == "2"
+	let (lp, lwhy) = controlDefectProg(controlLentSrc)
+	assert lwhy == ""
+	let li = controlDefectFunc(lp, "lent")
+	let pi = controlDefectFunc(lp, "passes")
+	assert li >= 0 && pi >= 0 && controlExitMarks(lp.Funcs[li]) == "eol" && controlExitMarks(lp.Funcs[pi]) == ""
+	let rf = prog.Funcs[ri]
+	let mut raised = false
+	for x in rf.Code {
+		if x.Op == mir.OExt && x.S == "ergo_die_raise" && x.Xs.Len() == 5 {
+			let dd = controlDefectDef(rf, x.Xs[1])
+			let key = controlDefectDef(rf, x.Xs[3])
+			let slot = controlDefectDef(rf, x.Xs[2])
+			let at = controlDefectDef(rf, x.Xs[4])
+			raised = dd.Op == mir.OTypeDesc && prog.Types.Types[dd.K].Key == "m.Fault" && key.Op == mir.OStr && prog.Strs[key.A] == "m.Fault" && slot.Op == mir.OLocalRef && at.Op == mir.OStr && prog.Strs[at.A] == "p.ergo:18:2"
+		}
+	}
+	assert raised
 	true
 }

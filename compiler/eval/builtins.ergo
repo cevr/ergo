@@ -1,8 +1,11 @@
 import bits
 import compiler/syntax
+import crc32
 import hex
 import math
 import option
+import sha256
+import sha512
 import slices
 import strconv
 import strings
@@ -494,6 +497,12 @@ let NatSyncNewRef = uint32(342)
 // NatSyncModify implements sync.Modify.
 let NatSyncModify = uint32(343)
 
+// NatAtomicNewInt64 implements atomic.NewInt64.
+let NatAtomicNewInt64 = uint32(345)
+
+// NatAtomicNewBool implements atomic.NewBool.
+let NatAtomicNewBool = uint32(346)
+
 // ResolveBuiltinName maps a predeclared or core function name to its NativeID.
 func ResolveBuiltinName(name string) uint32 {
 	if name == "len" || name == "Len" { return NatLen }
@@ -758,13 +767,43 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "sliceLen" { return NatLen }
 		return NatNone
 	}
+	if normPkg == "sha256" {
+		if name == "Sum" { return NatSha256Sum }
+	}
+	if normPkg == "sha512" {
+		if name == "Sum" { return NatSha512Sum }
+	}
+	if normPkg == "sha1" {
+		if name == "Sum" { return NatSha1Sum }
+	}
+	if normPkg == "crc32" {
+		if name == "Checksum" { return NatCrc32Checksum }
+		if name == "Update" { return NatCrc32UpdateText }
+	}
 	if normPkg == "builtin" {
 		if name == "MakeSlice" { return NatMakeSlice }
+		return NatNone
+	}
+	if normPkg == "rand" && name == "newStream" {
+		return NatRandNewStream
+	}
+	if normPkg == "config" {
+		if name == "NewRedacted" { return NatConfigNewRedacted }
 		return NatNone
 	}
 	if normPkg == "sync" {
 		if name == "NewRef" { return NatSyncNewRef }
 		if name == "Modify" { return NatSyncModify }
+		return NatNone
+	}
+	if normPkg == "atomic" {
+		if name == "NewInt64" { return NatAtomicNewInt64 }
+		if name == "NewBool" { return NatAtomicNewBool }
+		return NatNone
+	}
+	if normPkg == "queue" {
+		if name == "New" { return NatQueueNew }
+		if name == "NewOpen" { return NatQueueNewOpen }
 		return NatNone
 	}
 	let r2 = ResolveRound2PureNativeID(basePkg + "." + name)
@@ -1069,8 +1108,14 @@ func makeBytesSliceVal(prog mut Program, bs []byte) Val {
 
 // InvokePureNativeWithEnv executes builtin/std native id using VM native object storage and fold state.
 func InvokePureNativeWithEnv(prog mut Program, na mut NativeObjArena, inFold bool, id uint32, targs []uint32, args []Val) (Val, Val, string, uint64) {
+	if id == NatRandNewStream {
+		return nativesRandNewStream(prog, na, args)
+	}
+	if id == NatConfigNewRedacted {
+		return nativesConfigNewRedacted(prog, na, args)
+	}
 	if id >= uint32(240) {
-		return InvokeRound2PureNative(prog, na, inFold, id, args)
+		return InvokeRound2PureNative(prog, na, inFold, id, targs, args)
 	}
 	InvokePureNative(prog, id, targs, args)
 }
@@ -1900,6 +1945,36 @@ law StdNativeLookupRecognizesCoreAndStdlib() {
 	ResolveStdNativeID("strings", "Split") == NatStrSplit && ResolveStdNativeID("slices", "Sort") == NatSlicesSort && ResolveStdNativeID("math", "Sqrt") == NatMathSqrt && ResolveStdNativeID("strconv", "Atoi") == NatStrconvAtoi && ResolveStdNativeID("option", "Map") == NatCbOptionMap && ResolveStdNativeID("core", "Append") == NatAppend && ResolveStdNativeID("strings", "FromBytes") == NatText
 }
 
+// StdDigestNativesAreBoundByNameAtBlockCost: std sha256.Sum, sha512.Sum,
+// sha1.Sum, crc32.Checksum and crc32.Update resolve to the evaluator's
+// natives by their std names, whatever the std body is (a call from
+// another package binds through ResolveStdNativeID, emitPkgOrNativeCall),
+// and on s repeated to n bytes the sha256, sha512 and crc32 natives give
+// std's own results, read the string with no []byte materialised and are
+// charged once per block they compress: at most 3*(n/64+1) steps in all.
+// Mutants: eval-sha256-sum-not-bound-by-name.
+law StdDigestNativesAreBoundByNameAtBlockCost(s string, k uint8) {
+	let n = 64 * (int(k)%64 + 1)
+	let unit = if s == "" { "a" } else { s }
+	let text = strings.Repeat(unit, n/unit.Len()+1)[:n]
+	let named = ResolveStdNativeID("std/sha1", "Sum") == NatSha1Sum && ResolveStdNativeID("crc32", "Update") == NatCrc32UpdateText
+	let ids = []uint32{ResolveStdNativeID("github.com/cevr/ergo/std/sha256", "Sum"), ResolveStdNativeID("std/sha512", "Sum"), ResolveStdNativeID("crc32", "Checksum")}
+	let mut prog = NewProgram()
+	let mut na = NewNativeObjArena()
+	let arg = AllocStrVal(&prog.Arena, TypeString, text)
+	let mut got = []Val{}
+	let mut used = uint64(0)
+	let mut clean = true
+	for id in ids {
+		let (v, _, defect, work) = InvokePureNativeWithEnv(&prog, &na, false, id, []uint32{}, []Val{arg})
+		got = got.Append(v)
+		used = used + work
+		clean = clean && defect == ""
+	}
+	let same = got[0].Tag == TagStr && ReadStr(prog.Arena, got[0]) == sha256.Sum(text) && got[1].Tag == TagStr && ReadStr(prog.Arena, got[1]) == sha512.Sum(text) && uint32(got[2].Data) == crc32.Checksum(text)
+	named && clean && same && used <= uint64(3*(n/64+1))
+}
+
 // BuiltinExternsStrconvCmpAndMakeSliceAgree: the evaluator resolves and runs
 // the pure externs strconv.appendInt64/appendUint64/goParseFloat,
 // cmp.Max/Min (with NaN and -0/+0 sign bits), dense.room, MakeSlice, and
@@ -2076,4 +2151,61 @@ law SyncRefExternsRunTheStdRefLaws() {
 	execSyncRefMethod(&prog, &vm, r, "Get", []Val{}, uint32(0), uint32(0))
 	let got22 = popVMVal(&vm)
 	Int64FromBits(got4.Data) == int64(4) && Int64FromBits(got9.Data) == int64(9) && Int64FromBits(got11.Data) == int64(11) && Int64FromBits(got20.Data) == int64(20) && Int64FromBits(old20.Data) == int64(20) && Int64FromBits(got22.Data) == int64(22) && setUnit.Tag == TagUnit
+}
+
+// AtomicExternsRunTheStdAtomicLaws: the evaluator has natives for std/atomic's
+// extern NewInt64 and NewBool and the Int64 and Bool operations std's laws
+// pair with them, with the semantics runtime/v1 and std/atomic's laws state:
+// a handle starts at its value and every copy names one cell, Store writes
+// what Load reads, Add returns the new int64 sum, Swap returns the value it
+// replaced, and CompareAndSwap changes the cell only when it holds old.
+law AtomicExternsRunTheStdAtomicLaws() {
+	assert ResolveStdNativeID("atomic", "NewInt64") == NatAtomicNewInt64
+	assert ResolveStdNativeID("std/atomic", "NewBool") == NatAtomicNewBool
+	assert ResolveStdNativeID("github.com/cevr/ergo/std/atomic", "NewInt64") == NatAtomicNewInt64
+	let mut prog = NewProgram()
+	prog.PkgPaths = prog.PkgPaths.Append("atomic")
+	let mut vm = NewVM(prog, DefaultBudget())
+	let aV = MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(-3)))
+	let bV = MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(8)))
+	execAtomicNative(&prog, &vm, NatAtomicNewInt64, []uint32{}, []Val{aV}, uint32(0), uint32(0))
+	let c = popVMVal(&vm)
+	execAtomicInt64Method(&prog, &vm, c, "Load", []Val{}, uint32(0), uint32(0))
+	let initN = popVMVal(&vm)
+	let alias = c
+	execAtomicInt64Method(&prog, &vm, alias, "Store", []Val{bV}, uint32(0), uint32(0))
+	let storeU = popVMVal(&vm)
+	execAtomicInt64Method(&prog, &vm, c, "Load", []Val{}, uint32(0), uint32(0))
+	let seenN = popVMVal(&vm)
+	let dV = MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(4)))
+	execAtomicNative(&prog, &vm, NatAtomicNewInt64, []uint32{}, []Val{dV}, uint32(0), uint32(0))
+	let e = popVMVal(&vm)
+	execAtomicInt64Method(&prog, &vm, e, "Add", []Val{MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(5)))}, uint32(0), uint32(0))
+	let sumN = popVMVal(&vm)
+	execAtomicInt64Method(&prog, &vm, e, "Swap", []Val{MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(7)))}, uint32(0), uint32(0))
+	let oldN = popVMVal(&vm)
+	execAtomicInt64Method(&prog, &vm, e, "CompareAndSwap", []Val{MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(7))), MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(11)))}, uint32(0), uint32(0))
+	let hitN = popVMVal(&vm)
+	execAtomicInt64Method(&prog, &vm, e, "CompareAndSwap", []Val{MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(7))), MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(13)))}, uint32(0), uint32(0))
+	let missN = popVMVal(&vm)
+	execAtomicInt64Method(&prog, &vm, e, "Load", []Val{}, uint32(0), uint32(0))
+	let afterN = popVMVal(&vm)
+	execAtomicNative(&prog, &vm, NatAtomicNewBool, []uint32{}, []Val{BoolVal(TypeBool, true)}, uint32(0), uint32(0))
+	let f = popVMVal(&vm)
+	execAtomicBoolMethod(&prog, &vm, f, "Load", []Val{}, uint32(0), uint32(0))
+	let initB = popVMVal(&vm)
+	let falias = f
+	execAtomicBoolMethod(&prog, &vm, falias, "Store", []Val{BoolVal(TypeBool, false)}, uint32(0), uint32(0))
+	let storeB = popVMVal(&vm)
+	execAtomicBoolMethod(&prog, &vm, f, "Load", []Val{}, uint32(0), uint32(0))
+	let seenB = popVMVal(&vm)
+	execAtomicBoolMethod(&prog, &vm, f, "Swap", []Val{BoolVal(TypeBool, true)}, uint32(0), uint32(0))
+	let oldB = popVMVal(&vm)
+	execAtomicBoolMethod(&prog, &vm, f, "CompareAndSwap", []Val{BoolVal(TypeBool, true), BoolVal(TypeBool, false)}, uint32(0), uint32(0))
+	let hitB = popVMVal(&vm)
+	execAtomicBoolMethod(&prog, &vm, f, "CompareAndSwap", []Val{BoolVal(TypeBool, true), BoolVal(TypeBool, true)}, uint32(0), uint32(0))
+	let missB = popVMVal(&vm)
+	execAtomicBoolMethod(&prog, &vm, f, "Load", []Val{}, uint32(0), uint32(0))
+	let afterB = popVMVal(&vm)
+	Int64FromBits(initN.Data) == int64(-3) && storeU.Tag == TagUnit && Int64FromBits(seenN.Data) == int64(8) && Int64FromBits(sumN.Data) == int64(9) && Int64FromBits(oldN.Data) == int64(9) && hitN.Tag == TagBool && hitN.Data == uint64(1) && missN.Tag == TagBool && missN.Data == uint64(0) && Int64FromBits(afterN.Data) == int64(11) && initB.Tag == TagBool && initB.Data == uint64(1) && storeB.Tag == TagUnit && seenB.Tag == TagBool && seenB.Data == uint64(0) && oldB.Tag == TagBool && oldB.Data == uint64(0) && hitB.Tag == TagBool && hitB.Data == uint64(1) && missB.Tag == TagBool && missB.Data == uint64(0) && afterB.Tag == TagBool && afterB.Data == uint64(0)
 }

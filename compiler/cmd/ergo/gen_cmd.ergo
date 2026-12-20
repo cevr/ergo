@@ -8,7 +8,7 @@ import strings
 
 // genKinds are the generator kinds `ergo gen` answers: the kinds
 // compiler/gen.GenDir generates.
-let genKinds = []string{"api", "rpc", "cli", "mcp", "llm", "schema"}
+let genKinds = gen.Kinds
 
 // genUsage is stage 0's refusal of an argument vector that names no
 // generator kind.

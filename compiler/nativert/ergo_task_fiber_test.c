@@ -372,6 +372,104 @@ static void park_main(void *arg) {
     ergo_handle_drop(park_q);
 }
 
+/* Task.Stop of a task parked in a Pop of a queue nothing pushes to
+   (ergo_task_stop_join): the task is woken with the stop, its exit
+   action runs on its own fiber before the Stop returns, the fiber is
+   joined and the task's end is Stopped; a second Stop returns at once. */
+static void *stop_q;
+static int64_t stop_log[4];
+static int64_t stop_len;
+
+static int64_t stop_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    Clo *c = (Clo *)clo;
+    task_fiber[c->index] = ergo_fiber_self();
+    ergo_exit_enter();
+    Clo *a = clo_new(action, c->index, c->log, c->len);
+    ergo_on_exit(a);
+    ergo_closure_drop(a);
+    QOut o = { 7, 7 };
+    ergo_queue_pop(&o, stop_q, 8u);
+    ergo_exit_leave();
+    *(int64_t *)out = o.v;
+    return 0;
+}
+
+/* The way out of a Stop that does not stop (a broken law, not a wait
+   of the test): a fiber that yields up to 256 turns and, when the Stop
+   has not returned by then, pushes the value the parked Pop waits for,
+   so the task ends Done and the law that wants Stopped names the break. */
+static int stop_returned;
+
+static void stop_rescuer(void *arg) {
+    (void)arg;
+    for (int i = 0; i < 256 && !stop_returned; i++) {
+        ergo_yield();
+    }
+    if (!stop_returned) {
+        int64_t v = 9;
+        (void)ergo_queue_push(stop_q, &v);
+    }
+}
+
+/* A task that starts a child parked as stop_body is and joins it. */
+static int64_t stop_parent_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    Clo *c = (Clo *)clo;
+    task_fiber[c->index] = ergo_fiber_self();
+    ergo_exit_enter();
+    Clo *a = clo_new(action, c->index, c->log, c->len);
+    ergo_on_exit(a);
+    ergo_closure_drop(a);
+    Clo *b = clo_new(stop_body, c->index + 1, c->log, c->len);
+    void *child = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    ergo_task_join(child);
+    ergo_handle_drop(child);
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void stop_main(void *arg) {
+    (void)arg;
+    main_fiber = ergo_fiber_self();
+    stop_q = ergo_queue_new(&ergo_desc_int64, 1);
+    stop_len = 0;
+    Clo *b = clo_new(stop_body, 3, stop_log, &stop_len);
+    void *tk = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    ergo_yield();
+    stop_returned = 0;
+    ErgoFiber *rescue = ergo_spawn(stop_rescuer, NULL);
+    ergo_task_stop_join(tk);
+    stop_returned = 1;
+    (void)ergo_join(rescue);
+    LAW("StopWakesAParkedTaskAndRunsItsExitAction", stop_len == 1 && stop_log[0] == 3 && *ergo_task_fiber_word(tk) == NULL);
+    ExitOut ex = {7, 7};
+    ergo_task_exit(&ex, tk, 8u);
+    LAW("StoppedTaskEndsStopped", ex.st == 3);
+    ergo_task_stop_join(tk);
+    LAW("SecondStopReturnsAtOnce", stop_len == 1);
+    ergo_handle_drop(tk);
+    /* A task parked in a join of its own child: the stop reaches the
+       child, both exit actions run before the Stop returns. */
+    stop_len = 0;
+    Clo *p = clo_new(stop_parent_body, 5, stop_log, &stop_len);
+    tk = ergo_task_spawn(p, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(p);
+    ergo_yield();
+    ergo_yield();
+    stop_returned = 0;
+    rescue = ergo_spawn(stop_rescuer, NULL);
+    ergo_task_stop_join(tk);
+    stop_returned = 1;
+    (void)ergo_join(rescue);
+    LAW("StopReachesTheChildItsTargetJoins", stop_len == 2 && stop_log[0] == 6 && stop_log[1] == 5);
+    ergo_handle_drop(tk);
+    ergo_handle_drop(stop_q);
+}
+
 /* The all-asleep end, as a program meets it, in a child process: the
    report does not return (Go's end is fatal), so the law reads the
    child's status and line. The child's scheduler sleeps on the fake
@@ -533,22 +631,24 @@ static int64_t defecting_body(void *clo, const void *arg, void *out) {
     ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
 }
 
-static bool defect_msg_is(void *d, const char *want) {
-    const ErgoDefectCell *c = (const ErgoDefectCell *)d;
+/* Whether s holds want; s (a fresh string of the caller's) is dropped. */
+static bool str_is(ErgoStr s, const char *want) {
     int64_t n = 0;
     while (want[n] != '\0') {
         n++;
     }
-    if (c == NULL || c->msg_len != n) {
-        return false;
+    bool same = s.len == n;
+    for (int64_t i = 0; same && i < n; i++) {
+        same = s.ptr[i] == (uint8_t)want[i];
     }
-    for (int64_t i = 0; i < n; i++) {
-        if (c->msg[i] != (uint8_t)want[i]) {
-            return false;
-        }
+    if (s.ptr != NULL) {
+        ergo_rc_drop((void *)s.ptr, NULL);
     }
-    return true;
+    return same;
 }
+
+/* Whether the Defect handle d's Text is want. */
+static bool defect_msg_is(void *d, const char *want) { return d != NULL && str_is(ergo_defect_text(d), want); }
 
 /* A handle an exit action drops: a body a defect cuts leaves it to the
    unwinding. */
@@ -594,8 +694,8 @@ static int64_t die_body(void *clo, const void *arg, void *out) {
     (void)arg;
     (void)out;
     int64_t code = 42;
-    static const uint8_t text[] = "panic: main.Code\n";
-    ergo_die_raise(text, (int64_t)(sizeof(text) - 1u), &ergo_desc_int64, &code, (const uint8_t *)"main.Code", 9);
+    static const uint8_t text[] = "panic: die at t.ergo:3:5: 42\n";
+    ergo_die_raise(text, (int64_t)(sizeof(text) - 1u), &ergo_desc_int64, &code, (const uint8_t *)"main.Code", 9, (const uint8_t *)"t.ergo:3:5", 10);
 }
 
 static void defect_main(void *arg) {
@@ -610,8 +710,7 @@ static void defect_main(void *arg) {
     LAW("ContainedDefectEndsTheTaskDefected", ex.st == 2 && ex.e == 0);
     LAW("SecondaryDefectRunsTheRemainingActions", dlen == 3 && dlog[0] == 3 && dlog[1] == 2 && dlog[2] == 1);
     void *d = ergo_task_defect(k);
-    LAW("FirstDefectIsKeptAndTheSecondCounts", defect_msg_is(d, "panic: first\n") && ergo_defect_count(d) == 2);
-    ergo_defect_drop(d);
+    LAW("FirstDefectIsKeptAndTheSecondCounts", defect_msg_is(d, "first") && ergo_defect_count(d) == 2);
     ergo_handle_drop(k);
 
     dlen = 0;
@@ -621,7 +720,7 @@ static void defect_main(void *arg) {
     ergo_task_join(wk);
     ergo_task_exit_contained(&ex, wk, 8u);
     void *wd = ergo_task_defect(wk);
-    LAW("WaitRaisesTheChildsDefect", ex.st == 2 && defect_msg_is(wd, "panic: first\n") && held_handle == NULL);
+    LAW("WaitRaisesTheChildsDefect", ex.st == 2 && defect_msg_is(wd, "first") && held_handle == NULL);
     ergo_defect_drop(wd);
     ergo_handle_drop(wk);
 
@@ -635,6 +734,18 @@ static void defect_main(void *arg) {
     int64_t other = ergo_defect_has(dd, &ergo_desc_int64, (const uint8_t *)"main.Other", 10);
     int64_t as = ergo_defect_as(&got, dd, &ergo_desc_int64, (const uint8_t *)"main.Code", 9);
     LAW("DefectAsReadsTheDiePayload", has == 1 && other == 0 && as == 1 && got == 42);
+    /* Defect's reads as runtime/v1's Defect gives them: the die's text
+       and site, a foreign defect's text and "" for its position, the
+       occurrences in the order the defects arose, and every reason the
+       foreign task's exit recorded (its body's and its action's). */
+    int64_t occ_first = ergo_defect_occurrence(d);
+    int64_t occ_die = ergo_defect_occurrence(dd);
+    LAW("DefectCellAnswersTextPositionOccurrenceAndCauses",
+        defect_msg_is(dd, "die at t.ergo:3:5: 42") && str_is(ergo_defect_position(dd), "t.ergo:3:5") &&
+        defect_msg_is(d, "first") && str_is(ergo_defect_position(d), "") &&
+        occ_first > 0 && occ_die > occ_first &&
+        ergo_defect_cause_count(d) == 2 && ergo_defect_cause_count(dd) == 1);
+    ergo_defect_drop(d);
     ergo_defect_drop(dd);
     ergo_handle_drop(dk);
 }
@@ -721,7 +832,7 @@ static void set_restart_main(void *arg) {
     ergo_task_exit_contained(&ex, k, 8u);
     void *d = ergo_task_defect(k);
     LAW("RestartRunsAgainUntilDecideGivesUp", restart_runs == 2 && decide_calls == 2);
-    LAW("SetWaitRaisesItsMembersDefect", ex.st == 2 && defect_msg_is(d, "panic: member\n") && held_handle == NULL);
+    LAW("SetWaitRaisesItsMembersDefect", ex.st == 2 && defect_msg_is(d, "member") && held_handle == NULL);
     LAW("GiveUpStopsTheSiblings", sibling_saw_stopping == 1 && sibling_slept < 3600ull * 1000000000ull);
     LAW("StoppedMemberUnwindsToItsBoundary", sibling_went_on == 0 && dlen == 1 && dlog[0] == 9);
     ergo_defect_drop(d);
@@ -793,6 +904,7 @@ int main(int argc, char **argv, char **envp) {
         c.deterministic = true;
         c.seed = seed;
         LAW("QueueSchedRuns", ergo_sched_run(&c, park_main, NULL, NULL) == 0);
+        LAW("StopSchedRuns", ergo_sched_run(&c, stop_main, NULL, NULL) == 0);
     }
     ergo_std_sleep(0);
     ergo_std_sleep(-1);

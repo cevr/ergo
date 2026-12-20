@@ -58,9 +58,9 @@
       "origin": "wf10 NP4f-1",
       "file": "std/bits/bits.ergo",
       "decl": "RotateLeft32",
-      "from": "bits.RotateLeft32(x, k)",
-      "to": "bits.RotateLeft32(x, -k)",
-      "rule": "bits.RotateLeft32 rotates left by k, right for a negative k, as Go's does.",
+      "from": "rotateLeft32(x, k)",
+      "to": "rotateLeft32(x, -k)",
+      "rule": "RotateLeft32 rotates left by k, right for a negative k, as Go's does.",
       "killers": [
         "std/bits:law:CountsAgreeWithGo"
       ]
@@ -70,12 +70,36 @@
       "origin": "wf10 NP4f-1",
       "file": "std/bits/bits.ergo",
       "decl": "Len64",
-      "from": "{ bits.Len64(x) }",
-      "to": "{ 64 - bits.LeadingZeros64(x) - bits.TrailingZeros64(x) }",
-      "rule": "bits.Len64 is the bit length of x.",
+      "from": "{ len64(x) }",
+      "to": "{ 64 - leadingZeros64(x) - trailingZeros64(x) }",
+      "rule": "Len64 is the bit length of x.",
       "killers": [
         "std/bits:law:LenAndLeadingZeros",
         "std/bits:law:CountsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "bits-onescount64-mask-corrupted",
+      "origin": "JOIN-SPLIT 2026-12-18 part A",
+      "file": "std/bits/native.ergo",
+      "decl": "onesCount64",
+      "from": "x = ((x >> uint64(4)) + x) & m2",
+      "to": "x = (x >> uint64(4)) + (x & m2)",
+      "rule": "SWAR population count masks the sum of the shifted nibbles to keep each nibble's 4-bit carry; unmasked, a nibble spills into its neighbour.",
+      "killers": [
+        "std/bits:law:CountsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "bits-recorded-onescount64-shift",
+      "origin": "STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1",
+      "file": "std/bits/native.ergo",
+      "decl": "onesCount64",
+      "from": "\tint((x * h01) >> uint64(56))",
+      "to": "\tint((x * h01) >> uint64(55))",
+      "rule": "OnesCount64 is the byte sum of the SWAR count in the top byte (shift 56), as Go's math/bits.OnesCount64 on every recorded edge word",
+      "killers": [
+        "std/bits:law:AgreesWithRecordedGo"
       ]
     }
   ]

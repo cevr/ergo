@@ -278,7 +278,7 @@ func Insert(p mir.Program) mir.Program {
 	let lent = Borrows(p)
 	let mut fs = []mir.Func{}
 	for f in lent {
-		fs = fs.Append(insertFunc(p.Types, lent, f))
+		fs = fs.Append(InsertFuncIn(p.Types, lent, f))
 	}
 	mir.Program{..p, Funcs: fs}
 }
@@ -286,6 +286,12 @@ func Insert(p mir.Program) mir.Program {
 // InsertFunc inserts Perceus ODup and ODrop operations into f.
 func InsertFunc(t mir.Table, f mir.Func) mir.Func {
 	insertFunc(t, []mir.Func{}, f)
+}
+
+// InsertFuncIn inserts Perceus ODup and ODrop operations into f within a
+// program whose post-Borrows functions are lent.
+func InsertFuncIn(t mir.Table, lent []mir.Func, f mir.Func) mir.Func {
+	insertFunc(t, lent, f)
 }
 
 func insertFunc(t mir.Table, funcs []mir.Func, f mir.Func) mir.Func {

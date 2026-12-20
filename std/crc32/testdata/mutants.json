@@ -30,8 +30,8 @@
       "origin": "wf10 NP4f-5",
       "file": "std/crc32/crc32.ergo",
       "decl": "Checksum",
-      "from": "func Checksum(s string) uint32 { crc32.ChecksumIEEE(strings.Bytes(s)) }",
-      "to": "func Checksum(s string) uint32 { crc32.ChecksumIEEE(strings.Bytes(s)) ^ 0xffffffff }",
+      "from": "func Checksum(s string) uint32 { checksumBody(strings.Bytes(s)) }",
+      "to": "func Checksum(s string) uint32 { checksumBody(strings.Bytes(s)) ^ 0xffffffff }",
       "rule": "crc32.Checksum is Go's ChecksumIEEE of the string's bytes, with its final inversion.",
       "killers": [
         "std/crc32:law:UpdateFromZero",
@@ -50,6 +50,30 @@
       "killers": [
         "std/crc32:law:UpdateChains",
         "std/crc32:law:BytesAgree"
+      ]
+    },
+    {
+      "name": "crc32-table-poly-bit-dropped",
+      "origin": "STD-CRC32-CHECKSUM-RUNS-IN-ERGO-WITHOUT-IMPORT-GO",
+      "file": "std/crc32/native.ergo",
+      "decl": "makeIEEETable",
+      "from": "\t\t\t\tc = (c >> uint32(1)) ^ uint32(0xEDB88320)",
+      "to": "\t\t\t\tc = (c >> uint32(1)) ^ uint32(0xEDB88321)",
+      "rule": "The IEEE table stems from polynomial 0xEDB88320: flipping its lowest bit changes every table entry and the checksum.",
+      "killers": [
+        "std/crc32:law:ChecksumAgreesWithGo"
+      ]
+    },
+    {
+      "name": "crc32-recorded-table-shift",
+      "origin": "STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1",
+      "file": "std/crc32/native.ergo",
+      "decl": "updateIEEE",
+      "from": "\t\tc = ieeeTable[int(byte(c&0xff)^b)] ^ (c >> uint32(8))",
+      "to": "\t\tc = ieeeTable[int(byte(c&0xff)^b)] ^ (c >> uint32(7))",
+      "rule": "The IEEE CRC-32 advances one byte by an 8-bit right shift through the table, as Go's ChecksumIEEE on every recorded input",
+      "killers": [
+        "std/crc32:law:AgreesWithRecordedGo"
       ]
     }
   ]

@@ -36,6 +36,30 @@
       "killers": [
         "compiler/corpuscells:law:CorpusCellsTableLaw"
       ]
+    },
+    {
+      "name": "corpuscells-testdata-included-in-prod",
+      "origin": "wf10 CORPUSCELLS-SHAPE-TABLE-HAS-ERGO-TWIN-P2",
+      "file": "compiler/corpuscells/load.ergo",
+      "decl": "loadWalkEntries",
+      "from": "\t\t\tlet skipFixture = skipTestdata && name == \"testdata\"",
+      "to": "\t\t\tlet skipFixture = false && skipTestdata && name == \"testdata\"",
+      "rule": "A testdata directory below a production root is a fixture, not production; entering it counts its cells in Prod.",
+      "killers": [
+        "compiler/corpuscells:law:CorpusCellsLoadAndSummaryLaw"
+      ]
+    },
+    {
+      "name": "corpuscells-extra-oracle-dropped",
+      "origin": "wf10 CORPUSCELLS-SHAPE-TABLE-HAS-ERGO-TWIN-P2",
+      "file": "compiler/corpuscells/load.ergo",
+      "decl": "LoadCorpus",
+      "from": "\t\toracle = oracle.Concat(more)",
+      "to": "\t\toracle = oracle.Concat(more[0:0])",
+      "rule": "Each -extra directory joins the oracle corpus; dropping its files leaves oracle-only shapes uncounted.",
+      "killers": [
+        "compiler/corpuscells:law:CorpusCellsLoadAndSummaryLaw"
+      ]
     }
   ]
 }

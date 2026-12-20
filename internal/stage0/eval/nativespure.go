@@ -143,6 +143,11 @@ func registerNativespure(t nativeTables) {
 	}
 	t.reads["sha1.Sum"] = "string"
 	pure("sha1.Sum", func(a []Value) Value { return sum(sha1.New, str(a[0])) })
+	t.reads["sha256.Sum"] = "string"
+	pure("sha256.Sum", func(a []Value) Value {
+		d := sha256.Sum256([]byte(str(a[0])))
+		return string(d[:])
+	})
 	t.reads["sha512.Sum"] = "string"
 	pure("sha512.Sum", func(a []Value) Value { return sum(sha512.New, str(a[0])) })
 	keyed := func(h func() hash.Hash) func(a []Value) Value {

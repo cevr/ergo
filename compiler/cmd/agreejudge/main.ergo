@@ -1,4 +1,4 @@
-// agreejudge is the Ergo entry of scripts/agreejudge: it binds the
+// agreejudge is the Ergo command for the nb2 judge: it binds the
 // process's file system and streams and exits with judgecmd.Run's code
 // over the process arguments. All flag parsing, file reading and
 // judging stays in compiler/nb2/judgecmd's Run.

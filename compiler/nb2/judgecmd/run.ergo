@@ -1,10 +1,10 @@
-// Package judgecmd is the command half of scripts/agreejudge in Ergo:
+// Package judgecmd is the command half of the agreement judge in Ergo:
 // Run parses the Go flag set's flags (-laws, -outcomes, -wrong, -known,
 // -interp-bound, -oracle), reads the named files through fs.Files, and
 // prints compiler/nb2/judge's verdict to io.Stdout. It exits 2 with the
 // usage line or an "agreejudge: ..." line on io.Stderr when a flag, a
 // file or an input text is wrong, 1 when the judge fails the run, and 0
-// when it passes: scripts/agreejudge's run (main.go:521-582) as the Go
+// when it passes: the deleted Go judge's run (main.go:521-582) as the Go
 // flag package and os.ReadFile behaved, over the bound providers instead
 // of the process's own streams and files.
 import compiler/nb2/judge
@@ -19,7 +19,7 @@ import strings
 // exit code 2 on a bad flag set.
 let usageLine = "usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]\n"
 
-// JudgeCommandUsageLineText: the usage line is scripts/agreejudge's
+// JudgeCommandUsageLineText: the usage line is the deleted Go judge's
 // exact text, byte for byte (the fixed case the deleted Go parity
 // test once compared the built binary against).
 test JudgeCommandUsageLineText {
@@ -187,7 +187,7 @@ func readText(path string) (string, bool) needs fs.Files | io.Stderr {
 	(text, true)
 }
 
-// Run is scripts/agreejudge's run over the bound providers: it parses
+// Run is the deleted Go judge's run over the bound providers: it parses
 // args, reads the outcomes file, the oracle-wrong list (wrong = true)
 // and the known-found list (wrong = false) through one grown seen, and
 // the interpreter-bound list, then writes judge.Judge's verdict to
@@ -620,7 +620,7 @@ test JudgeCommandPositionalArgumentsIgnored {
 }
 
 // JudgeCommandMatchesGoCases: the Go command's cases through files in
-// an in-memory file system (scripts/agreejudge main_test.go's usage and
+// an in-memory file system (the deleted Go judge's main_test.go usage and
 // missing-file refusals, the duplicate row across -wrong and -known
 // sharing seen, the taskheap crash, the interp-bound pins the
 // oracle-wrong list keeps, and a passing -laws run).
