@@ -117,9 +117,9 @@ ErgoStr ergo_testdir_name(void *h) {
    under task_alarms_mu: tasks on every worker reach it), which holds a
    reference to it until it fires or Cancel disarms it, so an Alarm the
    program dropped still fires, as Go's timer does. It fires eagerly, at
-   the first point that sees its time pass (ergo_task_alarm_settle): a timeline's Advance at each instant,
-   after the sleepers of that instant ran to their next wait, a
-   VirtualClock's move, and a task's end (the host's timers: its now read
+   the first point that sees its time pass (ergo_task_alarm_settle): a
+   timeline's Advance at each instant, after the sleepers of that instant
+   ran to their next wait, a VirtualClock's move, and a task's end (the host's timers: its now read
    there); Cancel reads it too. On a time.Manual that is exactly Go's:
    when Advance returns, every alarm due by then has fired, in arming
    order within an instant. A fire on a task that has ended stops nothing
