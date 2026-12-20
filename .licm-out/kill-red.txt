@@ -1,5 +1,5 @@
-FAIL law MemberlawRunsAtEachProvider: law refuted at memberlaw.ergo:598:2: the law is false
-	law declared at memberlaw.ergo:585:1
+FAIL law MemberlawRunsAtEachProvider: law refuted at memberlaw.ergo:615:2: the law is false
+	law declared at memberlaw.ergo:602:1
 	replay: ergo test ./eval --law MemberlawRunsAtEachProvider
 FAIL (1 of 1 tests)
 error: 1 of 1 tests failed

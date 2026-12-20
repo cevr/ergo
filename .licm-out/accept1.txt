@@ -1,6 +1,6 @@
 ../bin/ergo-self
 ./eval: no diagnostics
-ergo fmt: 32 of 33 files proved formatted and skipped (--fresh formats every one)
+ergo fmt: 33 of 33 files proved formatted and skipped (--fresh formats every one)
 already formatted eval/builtins.ergo
 already formatted eval/cases.ergo
 already formatted eval/cases_test.ergo
@@ -84,8 +84,7 @@ ok law SignedIntegerReplayClampsMonotonically (100 cases)
 ok law FinSpanNumTextIsDecimal (proved: 1 case)
 ok law StoredCaseRunsBeforeDrawnCases (100 cases)
 ok law DeclNodeKeysUniquePerPkg (100 cases)
-FAIL law CompileProgramLiveUnitContextsDoNotGrowWithPackages (case 1 of 100, seed 1, size 0: size = 3): defect: runtime error: index out of range [4294967295] with length 8 at tree.ergo:144:0
-	replay: ergo test ./eval --law CompileProgramLiveUnitContextsDoNotGrowWithPackages --seed 1
+ok law CompileProgramLiveUnitContextsDoNotGrowWithPackages (100 cases)
 ok law FieldReadThroughAMutParameterIsTheField (100 cases, 1 extra case(s): digest changed)
 ok law EvalBigUintLiteralKeepsItsBits (100 cases)
 ok law EvalNestedSpreadKeepsEachFieldList (100 cases)
@@ -158,7 +157,7 @@ ok law NativeMethodThroughAMutParameterIsCalled (100 cases)
 ok law EncodeAndDecodeAgreeWithTheEventRule (100 cases)
 ok law EvalWireEncodesAnAbsentField (proved: 1 case)
 ok law OpCellAllocationRoundtripsAndMutationPersists (100 cases)
-FAIL (1 of 123 tests)
+PASS (123 tests)
 ergo test: compiler/eval: 0 of 123 obligations proved and skipped, 123 run
 ergo test: compiler/eval: test PlanAtEnumeratesCartesianProductLastInputFastest: runs: --fresh
 ergo test: compiler/eval: test StreamIntegerDrawsNegativeInt64: runs: --fresh
@@ -283,4 +282,3 @@ ergo test: compiler/eval: law NativeMethodThroughAMutParameterIsCalled: runs: --
 ergo test: compiler/eval: law EncodeAndDecodeAgreeWithTheEventRule: runs: --fresh
 ergo test: compiler/eval: law EvalWireEncodesAnAbsentField: runs: --fresh
 ergo test: compiler/eval: law OpCellAllocationRoundtripsAndMutationPersists: runs: --fresh
-error: 1 of 123 tests failed

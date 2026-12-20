@@ -1,2 +1,4 @@
-mutants: compiler/eval/testdata/mutants.json: no row names a .go file: run bin/ergo-self verify mutants --fresh PATH
-exit status 2
+NOT JUDGED:
+  UNJUDGED eval-member-rewrite-law-reads-self-as-the-provider: refused: ergo test: compiler/eval: refused: law MemberlawRunsAtEachProvider: defect: the evaluator has no native for extern tasks.newSetPolicy at tasks.ergo:133:1; the nb2 runner also refused: REFUSED law MemberlawRunsAtEachProvider: nbN interp: step budget spent
+summary: 0 killed, 0 survived, 0 invalid, 1 unjudged, 0 gap, 0 skipped
+unjudged eval-member-rewrite-law-reads-self-as-the-provider: compiler/eval:law:MemberlawRunsAtEachProvider: refused: ergo test: compiler/eval: refused: law MemberlawRunsAtEachProvider: defect: the evaluator has no native for extern tasks.newSetPolicy at tasks.ergo:133:1; the nb2 runner also refused: REFUSED law MemberlawRunsAtEachProvider: nbN interp: step budget spent
