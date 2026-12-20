@@ -53,6 +53,9 @@ type memberBinding {
 	// (selflawsUnderContexts), "" for a run on a provider of its own.
 	underCtx string,
 	ctxPkg   string,
+	// ctxBuilds is the name of the type the context's entry builds, ""
+	// for no named type (selflawsCovers).
+	ctxBuilds string,
 }
 
 type opTrimmed {
@@ -696,6 +699,7 @@ func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[st
 		unrun:        unrun,
 		underCtx:     "",
 		ctxPkg:       "",
+		ctxBuilds:    "",
 	}
 	candidate{
 		pkg:            runPkgPath,
@@ -1577,22 +1581,11 @@ type selflawsCtxEntry {
 }
 
 // selflawsUnderContexts adds to cands the runs under the named contexts of
-// the package, after the law's runs on its providers, and drops the runs
-// for a provider a context builds.
+// the package, after the law's runs on its providers (a run "for P" a
+// context builds is dropped only once judged: selflawsDropBuilt).
 func selflawsUnderContexts(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int, cands []candidate) []candidate {
 	let entries = selflawsCtxEntries(byPath, d, pkgPath)
-	let mut out = []candidate{}
-	for c in cands {
-		match c.member {
-		case option.Some as mb:
-			if mb.Value.bareSelf && mb.Value.underCtx == "" && selflawsBuilt(d, entries, mb.Value) {
-				continue
-			}
-			out = out.Append(candidate{..c, member: option.Some{Value: selflawsNoGenerator(d, mb.Value)}})
-		case option.None:
-			out = out.Append(c)
-		}
-	}
+	let mut under = []candidate{}
 	let mut owners = []selflawsCtxEntry{}
 	let mut seen = Map[string, bool]{}
 	for e in entries {
@@ -1625,16 +1618,115 @@ func selflawsUnderContexts(loaded Loaded, byPath Map[string, int], refs mut Map[
 				if e.lawPkg != o.lawPkg || e.owner != o.owner {
 					continue
 				}
-				out = out.Append(selflawsContextCandidate(loaded, byPath, refs, d, pkgPath, pkgIdx, o.lawPkg, lawPkgIdx, lawD, fnIdx, el, ownerDecl, ownerName, e.ctx, e.ambient))
+				under = under.Append(selflawsContextCandidate(loaded, byPath, refs, d, pkgPath, pkgIdx, o.lawPkg, lawPkgIdx, lawD, fnIdx, el, ownerDecl, ownerName, e.ctx, e.ambient, selflawsLocalName(d, e.provided)))
 			}
 		}
+	}
+	let mut out = []candidate{}
+	for c in cands {
+		match c.member {
+		case option.Some as mb:
+			out = out.Append(candidate{..c, member: option.Some{Value: selflawsNoGenerator(d, mb.Value)}})
+		case option.None:
+			out = out.Append(c)
+		}
+	}
+	out.Concat(under)
+}
+
+// selflawsDropBuilt is results, judged for selected in order, without each
+// run "for P" that the Go route drops (internal/stage0/check/lawcontexts.go,
+// builtByContext): it was refused because P cannot be built here
+// (selflawsCannotBuild), and the same law's run under a named context whose
+// entry builds a P (selflawsCovers) was judged and not refused. That run is
+// then P's run. A run refused for another reason keeps its line, and a
+// refused run under a context drops nothing.
+func selflawsDropBuilt(selected []candidate, results []LawResult) []LawResult {
+	let mut out = []LawResult{}
+	for i, r in results {
+		if i < selected.Len() && selflawsCannotBuild(selected[i], r) && selflawsBuiltBy(selected, results, selected[i]) {
+			continue
+		}
+		out = out.Append(r)
 	}
 	out
 }
 
+// selflawsCannotBuild reports whether r refuses c because c's provider has
+// no value the run can make: c's own unrun reason (no constructor it can
+// call, an operation-type field) or an input no generator draws (PlanInputs:
+// a run under a context that is judged plans the same law parameters, so
+// such a refusal of the run for P is P's).
+func selflawsCannotBuild(c candidate, r LawResult) bool {
+	if r.InterpStatus != VRefused {
+		return false
+	}
+	match c.member {
+	case option.Some as mb:
+		if mb.Value.underCtx != "" {
+			return false
+		}
+		if mb.Value.unrun != "" {
+			return r.InterpWhy == CauseKey(mb.Value.unrun)
+		}
+		r.CasesRun == 0 && strings.HasPrefix(r.InterpWhy, "input: ")
+	case option.None:
+		false
+	}
+}
+
+// selflawsBuiltBy reports whether a run of selected under a named context
+// covers c's label (selflawsCovers) and was judged without a refusal.
+func selflawsBuiltBy(selected []candidate, results []LawResult, c candidate) bool {
+	for j, u in selected {
+		if j < results.Len() && u.pkg == c.pkg && results[j].InterpStatus != VRefused && selflawsCovers(u, c.label) {
+			return true
+		}
+	}
+	false
+}
+
+// selflawsCovers reports whether c, a run of a member law under a named
+// context, stands for the run labelled label: the same law's run "for P"
+// (or "for P at …"), P the provider the context's entry builds.
+func selflawsCovers(c candidate, label string) bool {
+	match c.member {
+	case option.Some as mb:
+		if mb.Value.underCtx == "" || mb.Value.ctxBuilds == "" {
+			return false
+		}
+		let forP = strings.TrimSuffix(c.label, " under "+mb.Value.underCtx) + " for " + mb.Value.ctxBuilds
+		label == forP || strings.HasPrefix(label, forP+" ")
+	case option.None:
+		false
+	}
+}
+
+// selflawsLocalName is the name of the named type t is (through own and
+// entry wrappers), "" for any other type or none.
+func selflawsLocalName(d load.Typed, t option.Option[dense.ID[store.TKey]]) string {
+	let mut u = match t {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return ""
+	}
+	for store.KindOfType(d.S, u) == store.KOwn || store.KindOfType(d.S, u) == store.KEntry {
+		let sub = store.OperandsOf(d.S, u)
+		if sub.Len() == 0 {
+			return ""
+		}
+		u = sub[0]
+	}
+	if store.KindOfType(d.S, u) != store.KNamed {
+		return ""
+	}
+	store.TypeNameText(d.S, store.ArgOf(d.S, u))
+}
+
 // selflawsContextCandidate is the run of the member law fnIdx of lawD under
 // the named context ctx of the package under test.
-func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int, lawPkgPath string, lawPkgIdx int, lawD load.Typed, fnIdx int, el eligibleMemberLaw, ownerDecl int, ownerName string, ctx string, ambient bool) candidate {
+func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int, lawPkgPath string, lawPkgIdx int, lawD load.Typed, fnIdx int, el eligibleMemberLaw, ownerDecl int, ownerName string, ctx string, ambient bool, builds string) candidate {
 	// A constructor of no parameters keeps the law's own inputs as the
 	// case's: the context builds the provider.
 	let noInputs = option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: 0, pnames: []string{}, refs: []ParamRef{}, unrun: ""}}
@@ -1653,28 +1745,10 @@ func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut M
 		} else {
 			""
 		}
-		candidate{..c, name: "\(title)[under \(ctx)]", label: "law \(title) under \(ctx)", member: option.Some{Value: memberBinding{..mb.Value, ctor: option.None, unrun: unrun, underCtx: ctx, ctxPkg: pkgPath}}}
+		candidate{..c, name: "\(title)[under \(ctx)]", label: "law \(title) under \(ctx)", member: option.Some{Value: memberBinding{..mb.Value, ctor: option.None, unrun: unrun, underCtx: ctx, ctxPkg: pkgPath, ctxBuilds: builds}}}
 	case option.None:
 		c
 	}
-}
-
-// selflawsBuilt is whether a context of entries builds a provider of mb's
-// type for mb's owner (the Go route's builtByContext).
-func selflawsBuilt(d load.Typed, entries []selflawsCtxEntry, mb memberBinding) bool {
-	for e in entries {
-		if e.lawPkg != mb.lawPkgPath || e.owner != mb.ownerName {
-			continue
-		}
-		match e.provided {
-		case option.Some as t:
-			if resultMatchesNamed(d.S, t.Value, mb.providerDecl) {
-				return true
-			}
-		case option.None:
-		}
-	}
-	false
 }
 
 // selflawsNoGenerator is mb with the Go route's reason when its provider
@@ -1890,12 +1964,14 @@ func selflawsContextProgram(trimmed load.Program, rows []nativert.Row, mb member
 	mir.Program{..snap, Funcs: funcs, Entry: entryIdx}
 }
 
-// MemberLawRunsUnderTheNamedContextThatBuildsItsProvider: a provider of
-// a private field that no New<P> builds, only a named context (by the
-// function open), runs its operation type's member laws under that
-// context, labelled as the Go route labels them; the run "for P" the
-// context builds is gone, and a sound law holds while a false one is
-// caught.
+// MemberLawRunsUnderTheNamedContextThatBuildsItsProvider: a provider no
+// generator draws (Tally holds a function) and that no New<P> builds, only
+// a named context (by the function open), runs its operation type's member
+// laws under that context, labelled as the Go route labels them; its run
+// "for Tally" is gone, as builtByContext drops it on the Go route
+// (selflawsDropBuilt), and a sound law holds while a false one is caught.
+// A provider the runner draws (gauge) keeps both its run "for gauge" and
+// its run under onMeter, as on the Go route.
 //
 // Kills mutants 'laws-member-law-not-run-under-named-context' (no run
 // under onCounter, so neither label is found) and
@@ -1910,7 +1986,7 @@ law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider() {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let src = "type Counter {\n\tBump() int,\n\n\tlaw IsOne(k int) { Bump() == 1 },\n\tlaw IsTwo(k int) { Bump() == 2 },\n}\n\ntype Tally { n int } implements Counter\n\nfunc Bump(t Tally) int { t.n + 1 }\n\nfunc open() Tally { Tally{n: 0} }\n\nlet onCounter = context { Counter: open() }\n"
+	let src = "type Counter {\n\tBump() int,\n\n\tlaw IsOne(k int) { Bump() == 1 },\n\tlaw IsTwo(k int) { Bump() == 2 },\n}\n\ntype Tally { n int, f func() int } implements Counter\n\nfunc Bump(t Tally) int { t.n + 1 }\n\nfunc zero() int { 0 }\n\nfunc open() Tally { Tally{n: 0, f: zero} }\n\nlet onCounter = context { Counter: open() }\n\ntype Meter {\n\tRead() int,\n\n\tlaw Pos(k int) { Read() >= 0 },\n}\n\ntype gauge { n int } implements Meter\n\nfunc Read(g gauge) int { 1 }\n\nlet onMeter = context { Meter: gauge{n: 1} }\n"
 	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
@@ -1924,9 +2000,13 @@ law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider() {
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	let mut held = false
 	let mut caught = false
+	let mut drawn = 0
 	for r in sum.Results {
 		if strings.HasSuffix(r.Label, " for Tally") {
 			return false
+		}
+		if (r.Label == "law Meter.Pos for gauge" || r.Label == "law Meter.Pos under onMeter") && r.InterpStatus == VHolds {
+			drawn = drawn + 1
 		}
 		if r.Label == "law Counter.IsOne under onCounter" && r.InterpStatus == VHolds && r.CasesRun > 0 {
 			held = true
@@ -1935,5 +2015,5 @@ law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider() {
 			caught = true
 		}
 	}
-	held && caught
+	held && caught && drawn == 2
 }
