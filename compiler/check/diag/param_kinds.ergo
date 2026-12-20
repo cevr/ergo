@@ -1,6 +1,7 @@
 import compiler/syntax
 import dense
 import option
+import strings
 
 type kindSeen { free Map[string, bool], seen Map[string, int], done Map[string, bool], out []Diag, file int }
 
@@ -18,6 +19,7 @@ func ParamKinds(k []syntax.Parsed) []Diag {
 		if p.Failed {
 			continue
 		}
+		out = out.Concat(paramKindsLawTwice(f, p))
 		for d in syntax.TopDecls(p) {
 			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
 				continue
@@ -33,6 +35,65 @@ func ParamKinds(k []syntax.Parsed) []Diag {
 		}
 	}
 	out
+}
+
+// paramKindsLawTwice is S108 at each parameter of a law of the file p
+// whose name an earlier parameter of the same law has (stage 0's
+// checkLaw, internal/stage0/check/laws.go); _ binds nothing.
+func paramKindsLawTwice(f int, p syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) != syntax.KLawDecl {
+			continue
+		}
+		let ld = syntax.LawDeclOf(p.Tree, x)
+		let l = match dense.Unpack(ld.Params) {
+		case option.Some{Value: l}:
+			l
+		case option.None:
+			continue
+		}
+		let lawName = syntax.NodeText(p, ld.Name)
+		let mut seen = Map[string, bool]{}
+		match syntax.ViewOf(p.Tree, l) {
+		case syntax.FieldList as fl:
+			for j in 0..syntax.Len(fl.List) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, j)) {
+				case syntax.Field as fd:
+					for e in 0..syntax.Len(fd.Names) {
+						let id = syntax.Item(p.Tree, fd.Names, e)
+						let name = syntax.NodeText(p, id)
+						if name == "_" {
+							continue
+						}
+						match seen.Get(name) {
+						case option.Some:
+							let at = syntax.NodePos(p, id)
+							out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, id) - at, Code: CodeType, Message: "\(name) is already a parameter of law \(lawName)"})
+						case option.None:
+							seen[name] = true
+						}
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// ALawsParameterNamedTwiceIsRefused: a law naming a parameter twice (seed
+// n picks the name, and whether the two share one field) is S108 at the
+// second; the same name in two laws is clean.
+law ALawsParameterNamedTwiceIsRefused(n int) {
+	let name = if n%2 == 0 { "n" } else { "k" }
+	let params = if n/2%2 == 0 { "\(name) int, \(name) int" } else { "\(name), \(name) int" }
+	let twice = "law Twice(\(params)) { true }\n"
+	let apart = "law One(\(name) int) { true }\n\nlaw Two(\(name) int) { true }\n"
+	let at = strings.LastIndex(twice, "\(name) int")
+	ParamKinds([]syntax.Parsed{syntax.Parse(twice)}) == []Diag{Diag{File: 0, Offset: at, Length: 1, Code: CodeType, Message: "\(name) is already a parameter of law Twice"}} && ParamKinds([]syntax.Parsed{syntax.Parse(apart)}) == []Diag{}
 }
 
 // kindLines is the messages ParamKinds reports for the one file src.
