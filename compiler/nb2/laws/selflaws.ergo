@@ -1647,7 +1647,7 @@ func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut M
 		// reaches only in a folder of its own, confined (rows.md, Test's
 		// ambient 4 and 5): not built here until the runner gives one.
 		let unrun = if ambient {
-			"law \(title) under \(ctx): the context needs TestAmbient, which the native law runner does not provide yet"
+			"law \(title) under \(ctx): the native law runner does not provide TestAmbient to a context yet"
 		} else if mb.Value.equation {
 			"a rewrite law runs each side on a fresh provider, and only an entry that calls a constructor func NewP(…) P builds one"
 		} else {
