@@ -1,3 +1,4 @@
+import compiler/check/expr
 import compiler/syntax
 import option
 import slices
@@ -1974,15 +1975,13 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		return
 	}
 	if recv.Type != TypeVoid && int(recv.Type) < prog.Types.Name.Len() {
-		let rPkg = prog.Types.Pkg[int(recv.Type)]
-		let base, _ = strings.CutOrAll(prog.Types.Name[int(recv.Type)], "[")
-		match prog.FnByKey.Get("\(rPkg):\(base).\(methodName)") {
-		case option.Some{Value: fnIdx}:
-			let targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
-			let _ = pushFnFrame(*prog, vm, fnIdx, fullArgs, targs, uint32(0), false, file, node)
+		match vmReceiverMethod(*prog, recv.Type, methodName) {
+		case option.Some{Value: m}:
+			vmRunReceiverMethod(prog, vm, recv, args, m, resolveTypeArgsForFrame(prog, *vm, targRunIdx), file, node)
 			return
 		case option.None:
 		}
+		let rPkg = prog.Types.Pkg[int(recv.Type)]
 		match prog.FnByKey.Get("\(rPkg):\(methodName)") {
 		case option.Some{Value: fnIdx}:
 			let targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
@@ -1998,6 +1997,122 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		return
 	}
 	setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// vmReceiverMethod is the Ergo function a method call name on a receiver
+// of type t runs when no native table names it: the method of t's named
+// type ("PKG:T.name", the key compile.ergo registers for a method and for
+// a function whose first parameter is T or mut T), where a pointer, the
+// type of a mut borrow, stands for its pointee (a *ModelEmitter's Label is
+// ModelEmitter's); and, when a native.externs row maps an extern type to
+// that named type, the function of its package expr.ExternMethodNames
+// names for the method (sha256.Hasher's Write is write(st mut hasher, s)).
+// Row is whether the row named it: such a receiver is the extern's handle.
+func vmReceiverMethod(prog Program, t uint32, name string) option.Option[vmMethod] {
+	let lt = borrowedRecord(prog.Types, t)
+	if lt == TypeVoid || int(lt) >= prog.Types.Name.Len() {
+		return option.None
+	}
+	let pkg = prog.Types.Pkg[int(lt)]
+	let base, _ = strings.CutOrAll(prog.Types.Name[int(lt)], "[")
+	match prog.FnByKey.Get("\(pkg):\(base).\(name)") {
+	case option.Some{Value: fi}:
+		return option.Some{vmMethod{Fn: fi, Row: false}}
+	case option.None:
+	}
+	if !vmRowNamesType(prog, pkg, base) {
+		return option.None
+	}
+	for n in expr.ExternMethodNames(name) {
+		match prog.FnByKey.Get("\(pkg):\(base).\(n)") {
+		case option.Some{Value: fi}:
+			return option.Some{vmMethod{Fn: fi, Row: true}}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// vmMethod is the function vmReceiverMethod found and whether a
+// native.externs row named its receiver's type.
+type vmMethod { Fn uint32, Row bool }
+
+// vmRowNamesType is whether a native.externs row of prog maps an extern
+// type to the type base of package pkg.
+func vmRowNamesType(prog Program, pkg uint32, base string) bool {
+	if int(pkg) >= prog.PkgPaths.Len() {
+		return false
+	}
+	let path = prog.PkgPaths[int(pkg)]
+	for _, r in prog.ExternRows {
+		if r.Package == path && r.Function == base {
+			return true
+		}
+	}
+	false
+}
+
+// vmRunReceiverMethod calls m on recv and args. A borrow reaches a
+// function that takes its value as the value it holds. A value reaches a
+// function that takes it mut through a cell; when a row named its type the
+// value is the extern's handle, shared by every copy as Go's handle is, so
+// the function's last state of it becomes the receiver's own fields.
+func vmRunReceiverMethod(prog mut Program, vm mut VM, recv Val, args []Val, m vmMethod, targs []uint32, file uint32, node uint32) {
+	let fm = prog.Fns[int(m.Fn)]
+	let firstMut = fm.ParamCount > uint32(0) && int(fm.ParamStart) < prog.ParamMut.Len() && prog.ParamMut[int(fm.ParamStart)]
+	let mut self = recv
+	if recv.Tag == TagRef && !firstMut {
+		self = derefForRead(prog, *vm, recv)
+		ReleaseVal(&prog.Arena, recv)
+	}
+	if recv.Tag == TagRecord && firstMut && m.Row {
+		let cellIdx = allocVMCell(vm, recv)
+		let mut mArgs = []Val{Val{Tag: TagRef, Type: prog.ParamTypes[int(fm.ParamStart)], Aux: cellIdx, Data: uint64(0)}}
+		for a in args { mArgs = mArgs.Append(a) }
+		let stopDepth = vm.Frames.Len()
+		let _ = pushFnFrame(*prog, vm, m.Fn, mArgs, targs, uint32(0), false, file, node)
+		runVMLoop(prog, vm, stopDepth)
+		if vm.Ctl == CtlNone {
+			let last = vm.Cells[int(cellIdx)]
+			if last.Tag == TagRecord && int(last.Aux) < prog.Arena.PackHeads.Len() && int(recv.Aux) < prog.Arena.PackHeads.Len() {
+				prog.Arena.PackHeads[int(recv.Aux)] = prog.Arena.PackHeads[int(last.Aux)]
+			}
+			pushVMVal(vm, vm.RetVal)
+		}
+		return
+	}
+	let mut fullArgs = []Val{self}
+	for a in args { fullArgs = fullArgs.Append(a) }
+	let _ = pushFnFrame(*prog, vm, m.Fn, fullArgs, targs, uint32(0), false, file, node)
+}
+
+// MethodCallRunsTheErgoFunctionOfItsReceiver: a method call no native
+// table names runs the Ergo function of its receiver, as the Go route's
+// method does, so the evaluator's sums are the drawn ones: a value
+// receiver's method through a generic value and through a generic mut
+// borrow (whose type is the pointer *Box), a mut receiver's method through
+// the borrow, and the methods of an extern type a native.externs row maps
+// to an Ergo type, whose handle every copy shares and whose Clone forks
+// (wf10 EVAL-A-METHOD-CALL-THE-NATIVE-TABLES-DO-NOT-NAME-RUNS-THE-ERGO-
+// METHOD: amd64model's e.Label() on e mut E and sha256's h.Write(s) were
+// "unknown method"). Mutants: eval-receiver-method-by-pointer-name,
+// eval-extern-type-method-not-by-its-row.
+law MethodCallRunsTheErgoFunctionOfItsReceiver(a int16, k int16) {
+	let (lib, main, rows) = vmReceiverProgram(int(a), int(k))
+	externrowsAllOk(externrowsVerdicts(lib, main, rows), 1)
+}
+
+// vmReceiverProgram is the law's packages (lib empty; main has an extern
+// type H with a row to its Ergo type handle, a Counter Box and the calls,
+// whose test holds each call's result equal to the sum of a and k) and the
+// rows.
+func vmReceiverProgram(a int, k int) (string, string, Map[string, ExternBody]) {
+	let lib = "extern go example.com/x.H type H {\n\truntimeOnly(),\n\tAdd(k int),\n\tTotal() int,\n\tClone() H,\n}\n\nextern go example.com/x.NewH func NewH(n int) H\n\ntype handle { n int }\n\nfunc newHBody(n int) handle { handle{n: n} }\n\nfunc add(h mut handle, k int) { h.n = h.n + k }\n\nfunc total(h handle) int { h.n }\n\nfunc clone(h handle) handle { handle{n: h.n} }\n"
+	let main = lib + "\ntype Counter {\n\tGet() int,\n\tmut Bump(k int),\n}\n\ntype Box { N int } implements Counter\n\nfunc Get(b Box) int { b.N }\n\nfunc Bump(b mut Box, k int) { b.N = b.N + k }\n\nfunc readV[E Counter](e E) int { e.Get() }\n\nfunc readM[E Counter](e mut E) int { e.Get() }\n\nfunc bumpM[E Counter](e mut E, k int) { e.Bump(k) }\n\ntest Receivers {\n\tlet mut b = Box{N: \(a)}\n\tbumpM(&b, \(k))\n\tassert readV(b) == \(a + k) && readM(&b) == \(a + k)\n\tlet h = NewH(\(a))\n\th.Add(\(k))\n\tlet c = h.Clone()\n\tc.Add(1)\n\tassert h.Total() == \(a + k) && c.Total() == \(a + k + 1)\n}\n"
+	let mut rows = Map[string, ExternBody]{}
+	rows["example.com/x.H"] = ExternBody{Package: "main", Function: "handle"}
+	rows["example.com/x.NewH"] = ExternBody{Package: "main", Function: "newHBody"}
+	("", main, rows)
 }
 
 // vmIsOperationMethodName reports whether name is a method of an operation
