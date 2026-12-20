@@ -8,7 +8,9 @@ import fs
 import hex
 import os
 import sha256
+import option
 import slices
+import strconv
 import strings
 
 // lawDigestStd is std's folder as the digest's law reads it.
@@ -59,6 +61,28 @@ type lawDigestStd {
 			false
 		}
 		refused && digested
+	},
+
+	// NativeKeyChangesExactlyWithWhatALawReaches: in the native mode
+	// (LawNativeDigest) a line's key changes exactly with what its law
+	// reaches. In the fixture package (digestNativeFixture), each seeded
+	// edit of the Ergo row's function body changes the digest of the law
+	// that reaches it through the row, an edit of a runtime source changes
+	// the digest and the with field of the law that reaches the c row,
+	// and neither changes the others; an edit of an unreached declaration
+	// or of a runtime test source changes nothing; a law that reaches only
+	// an intrinsic has no with and names it. Over std's record, a line's
+	// digest changes with the runtime's key if and only if it has a with
+	// field, which is the one runtime group's (nativert@<12 hex>); at
+	// least one line reaches a c or t row.
+	law NativeKeyChangesExactlyWithWhatALawReaches() {
+		if !strings.HasPrefix(Read("ergo.mod"), "module github.com/cevr/ergo/std\n") {
+			return true
+		}
+		let sources = func(path string) []LawSource { Sources(path) }
+		assert digestNativeFixtureReport(sources) == ""
+		assert digestNativeStdReport(digestRecord, Read("native.externs"), sources) == ""
+		true
 	},
 }
 
@@ -145,6 +169,174 @@ func digestFixtureRun(withCtor bool, sources func(path string) []LawSource) LawD
 		}
 	}
 	LawUndigestable{Why: "the walk kept asking for packages"}
+}
+
+// digestNativeFixture is a package whose three laws each reach one
+// kind of native.externs row: ViaErgoRow an Ergo row (its function
+// ergoBody), ViaNativeRow a c row, ViaIntrinsic an extern with no row; its
+// unreached function no law reaches. bodyLit and unreachedLit are the
+// literals of ergoBody's and unreached's bodies.
+func digestNativeFixture(bodyLit string, unreachedLit string) string {
+	"extern go github.com/cevr/ergo/runtime/v1.FixErgo func ergoHost(n int) int\n\nextern go github.com/cevr/ergo/runtime/v1.FixNative func nativeHost(n int) int\n\nextern go github.com/cevr/ergo/runtime/v1.FixIntrinsic func intrinsicHost(n int) int\n\nfunc ergoBody(n int) int { n + " + bodyLit + " }\n\nfunc unreached(n int) int { n + " + unreachedLit + " }\n\nlaw ViaErgoRow(n int) { ergoHost(n) } == { n + 1 }\n\nlaw ViaNativeRow(n int) { nativeHost(n) } == { n + 2 }\n\nlaw ViaIntrinsic(n int) { intrinsicHost(n) } == { n + 3 }\n"
+}
+
+// digestNativeFixtureRows are the fixture's rows of native.externs.
+let digestNativeFixtureRows = "# the fixture's rows\ngithub.com/cevr/ergo/runtime/v1.FixErgo\tdigestnative\tergoBody\ngithub.com/cevr/ergo/runtime/v1.FixNative\tc\tergo_fix_native\tint,int\n"
+
+// digestNativeRuntime is a runtime's sources: two the archive is built
+// from, whose texts end with a and b, and a test source ending with t.
+func digestNativeRuntime(a string, b string, t string) []LawSource {
+	[]LawSource{LawSource{Name: "ergo_fix.c", Text: "int ergo_fix_native(int n) { return n + " + a + "; }\n"}, LawSource{Name: "ergo_fix.h", Text: "int ergo_fix_native(int n); /* " + b + " */\n"}, LawSource{Name: "ergo_fix_test.c", Text: "int main(void) { return " + t + "; }\n"}}
+}
+
+// digestNativeRun is LawNativeDigest of the line over given, and given
+// with each std package the walk asked for added from sources.
+func digestNativeRun(given Map[string, []LawSource], sources func(path string) []LawSource, rt LawNativeRuntime, lawName string, provider string, instance string) (LawDigestOutcome, Map[string, []LawSource]) {
+	let mut srcs = given
+	for _ in 0..64 {
+		match LawNativeDigest(srcs, rt, lawName, provider, instance) {
+		case LawNeedsPackages as n:
+			for path in n.Paths {
+				srcs = srcs.Put(path, sources(path))
+			}
+		case LawDigested as d:
+			return (d, srcs)
+		case LawUndigestable as u:
+			return (u, srcs)
+		}
+	}
+	(LawUndigestable{Why: "the walk kept asking for packages"}, srcs)
+}
+
+// digestNativeKeys are the digest and with field of each fixture law,
+// "law: digest with intrinsics", in the fixture at the given literals and
+// runtime.
+func digestNativeKeys(bodyLit string, unreachedLit string, runtime []LawSource, sources func(path string) []LawSource) []string {
+	let mut srcs = Map[string, []LawSource]{}
+	srcs = srcs.Put("digestnative", []LawSource{LawSource{Name: "fix.ergo", Text: digestNativeFixture(bodyLit, unreachedLit)}})
+	let rt = LawNativeRuntime{Externs: digestNativeFixtureRows, Key: NativeRuntimeKey(runtime)}
+	let mut out = []string{}
+	for name in []string{"ViaErgoRow", "ViaNativeRow", "ViaIntrinsic"} {
+		let (o, s) = digestNativeRun(srcs, sources, rt, "digestnative."+name, "", "")
+		srcs = s
+		match o {
+		case LawDigested as d:
+			out = out.Append(name + ": " + d.Digest + " " + d.With + " " + strings.Join(d.Intrinsics, ","))
+		case LawNeedsPackages as n:
+			out = out.Append(name + ": needs " + strings.Join(n.Paths, ","))
+		case LawUndigestable as u:
+			out = out.Append(name + ": undigestable: " + u.Why)
+		}
+	}
+	out
+}
+
+// digestNativeFixtureReport is each way the fixture's keys do not change
+// exactly with what each law reaches, one per line; "" when they do.
+func digestNativeFixtureReport(sources func(path string) []LawSource) string {
+	let mut out = []string{}
+	let base = digestNativeKeys("1", "2", digestNativeRuntime("0", "x", "0"), sources)
+	let want = []string{"ViaErgoRow: h1: ", "ViaNativeRow: h1: nativert@", "ViaIntrinsic: h1: github.com/cevr/ergo/runtime/v1.FixIntrinsic"}
+	for i, k in base {
+		let fs = strings.Split(k, " ")
+		let wpart = if fs.Len() == 4 && fs[2].Len() == 21 { fs[2][0:9] } else if fs.Len() == 4 { fs[2] } else { "" }
+		let shape = if fs.Len() == 4 { fs[0] + " " + fs[1][0:3] + " " + wpart + fs[3] } else { k }
+		if shape != want[i] {
+			out = out.Append("base: " + k)
+		}
+	}
+	for seed in 0..4 {
+		let lit = strconv.Itoa(seed + 3)
+		let at = "seed " + strconv.Itoa(seed) + ", "
+		out = out.Concat(digestNativeChanged(at+"the Ergo row's body", base, digestNativeKeys(lit, "2", digestNativeRuntime("0", "x", "0"), sources), []bool{true, false, false}))
+		out = out.Concat(digestNativeChanged(at+"an unreached declaration", base, digestNativeKeys("1", lit, digestNativeRuntime("0", "x", "0"), sources), []bool{false, false, false}))
+		let rtEdit = if seed % 2 == 0 { digestNativeRuntime(lit, "x", "0") } else { digestNativeRuntime("0", lit, "0") }
+		out = out.Concat(digestNativeChanged(at+"a runtime source", base, digestNativeKeys("1", "2", rtEdit, sources), []bool{false, true, false}))
+		out = out.Concat(digestNativeChanged(at+"a runtime test source", base, digestNativeKeys("1", "2", digestNativeRuntime("0", "x", lit), sources), []bool{false, false, false}))
+	}
+	strings.Join(out, "\n")
+}
+
+// digestNativeChanged is each fixture law whose digest (and, for the c
+// row's law, with field) changed under edit when which says it must not,
+// or did not when it must, from base to got.
+func digestNativeChanged(edit string, base []string, got []string, which []bool) []string {
+	let mut out = []string{}
+	for i in 0..base.Len() {
+		let fs0 = strings.Split(base[i], " ")
+		let fs1 = strings.Split(got[i], " ")
+		if fs0.Len() < 3 || fs1.Len() < 3 {
+			out = out.Append(edit + ": " + got[i])
+			continue
+		}
+		if (fs0[1] != fs1[1]) != which[i] {
+			out = out.Append(edit + ": " + got[i] + " against " + base[i])
+		}
+		if i == 1 && (fs0[2] != fs1[2]) != which[i] {
+			out = out.Append(edit + ": with " + got[i] + " against " + base[i])
+		}
+	}
+	out
+}
+
+// digestNativeStdReport is each line of the record text whose native
+// digest changes with the runtime's key and has no with field, or has
+// one and does not change, or whose with is not the runtime group's;
+// and a record none of whose lines reaches a c or t row; "" when none.
+// A line is digested once per law and provider (its instance lines share
+// the walk).
+func digestNativeStdReport(text string, externs string, sources func(path string) []LawSource) string {
+	let mut out = []string{}
+	let mut srcs = Map[string, []LawSource]{}
+	let rt0 = LawNativeRuntime{Externs: externs, Key: NativeRuntimeKey(digestNativeRuntime("0", "x", "0"))}
+	let rt1 = LawNativeRuntime{Externs: externs, Key: NativeRuntimeKey(digestNativeRuntime("1", "x", "0"))}
+	let mut done = Map[string, bool]{}
+	let mut native = 0
+	for line in strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, "law ") {
+			continue
+		}
+		let at = strings.LastIndex(line, " h1:")
+		let key = if at < 0 { line[4:line.Len()] } else { line[4:at] }
+		let ai = strings.Index(key, " at ")
+		let head = if ai < 0 { key } else { key[0:ai] }
+		if option.IsSome(done.Get(head)) {
+			continue
+		}
+		done = done.Put(head, true)
+		let fi = strings.Index(head, " for ")
+		let (lawName, provider) = if fi < 0 { (head, "") } else { (head[0:fi], head[fi+5 : head.Len()]) }
+		let instance = if ai < 0 { "" } else { key[ai+4 : key.Len()] }
+		let (o0, s0) = digestNativeRun(srcs, sources, rt0, lawName, provider, instance)
+		let (o1, s1) = digestNativeRun(s0, sources, rt1, lawName, provider, instance)
+		srcs = s1
+		match o0 {
+		case LawDigested as d0:
+			match o1 {
+			case LawDigested as d1:
+				let moves = d0.Digest != d1.Digest
+				if moves != (d0.With != "") || moves != (d0.With != d1.With) {
+					out = out.Append(line + ": digest moves " + strconv.FormatBool(moves) + " with " + d0.With + " then " + d1.With)
+				}
+				if d0.With != "" && (d0.With.Len() != 21 || !strings.HasPrefix(d0.With, "nativert@")) {
+					out = out.Append(line + ": with " + d0.With)
+				}
+				if moves {
+					native = native + 1
+				}
+			case _:
+				out = out.Append(line + ": not digested")
+			}
+		case LawUndigestable as u:
+			out = out.Append(line + ": undigestable: " + u.Why)
+		case _:
+			out = out.Append(line + ": not digested")
+		}
+	}
+	if native == 0 {
+		out = out.Append("no line of the record reaches a c or t row")
+	}
+	strings.Join(out, "\n")
 }
 
 // lawDigestHead is a reached declaration's key, its first line, with a
