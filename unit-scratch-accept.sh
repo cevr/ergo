@@ -1,0 +1,2 @@
+for i in 1 2 3 4 5; do sh unit-scratch-a$i.sh > /tmp/acc$i.log 2>&1; e=$?; echo "=== ACCEPT $i exit $e"; tail -n 4 /tmp/acc$i.log | cut -c1-300; done
+cd compiler/nativert && cc -std=c11 -Wall -Wextra -Werror -O2 -fno-omit-frame-pointer -std=gnu11 -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(sed -n 's/^TASK_SRCS = //p' Makefile) ergo_task_alarms_test.c -o /tmp/fx && for i in 1 2 3 4 5; do TSAN_OPTIONS=report_bugs=0 timeout 120 /tmp/fx -j; echo "fixed plain $i exit $?"; done
