@@ -1860,6 +1860,9 @@
       "to": "\tif true {\n",
       "rule": "ergo code diff BASE reads a BASE that is no folder as a git revision (its tree, through git archive): read as a folder, a revision is not found and the diff fails with status 1, as before the revision was read.",
       "killers": ["compiler/cmd/ergo:law:CodeDiffReadsARevisionAsItsTree"]
-    }
+    },
+    {"name":"hygiene-cmd-text-scans-call-dropped","origin":"wf10 RESIDUE-TWINNED-RULES-LEAVE-THE-GO-RUNNER","file":"compiler/cmd/ergo/hygiene_cmd.ergo","decl":"CheckRepoHygiene","from":"\thygieneTextScans(root, tracked, whole, fix, &findings)\n","to":"","rule":"The rules that read every tracked text file (RowResidue, NoIssueRefs) are called by the hygiene run: their Go judges are gone, so an uncalled scan lets a comma row or an issue link land.","killers":["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
+    {"name":"hygiene-cmd-ledger-call-dropped","origin":"wf10 RESIDUE-TWINNED-RULES-LEAVE-THE-GO-RUNNER","file":"compiler/cmd/ergo/hygiene_cmd.ergo","decl":"CheckRepoHygiene","from":"\thygieneLedgerRule(root, tracked, ledgers, whole, fix, &findings)\n","to":"","rule":"The ledger rule is called by the hygiene run: its Go judge is gone, so an uncalled rule lets a row whose edit no longer applies land.","killers":["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
+    {"name":"hygiene-cmd-ledger-drift-held-ignored","origin":"wf10 RESIDUE-TWINNED-RULES-LEAVE-THE-GO-RUNNER","file":"compiler/cmd/ergo/hygiene_cmd.ergo","decl":"hygieneLedgerRule","from":"\t\tif held.Get(faultKeys[i]) == option.None {\n","to":"\t\tif held.Get(faultKeys[i]) == option.None || f != \"\" {\n","rule":"A fault the drift ratchet holds passes; reporting it fails every landing on the rows a sweep left behind.","killers":["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]}
   ]
 }
