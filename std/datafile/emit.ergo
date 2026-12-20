@@ -30,15 +30,15 @@ type emitPlan {
 }
 
 // emitState is the declarations written so far, the value's text, the
-// type names taken, the diagnostics, whether Nothing is used, and where a
-// key stands in the file.
+// type names taken, the diagnostics with the key each is about, and
+// whether Nothing is used.
 type emitState {
 	decls   strings.Builder,
 	value   strings.Builder,
 	used    Map[string, bool],
 	diags   []content.MapperDiag,
+	keys    []string,
 	nothing bool,
-	locate  func(key string) content.SourceSpan,
 }
 
 // Emit is the Ergo source of t for the data file target names (its stem):
@@ -57,13 +57,17 @@ func Emit(target string, t Tree) content.MappedErgo {
 func emitNowhere(key string) content.SourceSpan { content.NewSpan(uint32(0), uint32(0)) }
 
 // emitTree is Emit with locate placing a key in the file.
-func emitTree(target string, t Tree, locate own func(key string) content.SourceSpan) content.MappedErgo {
-	let mut st = emitState{decls: strings.NewBuilder(), value: strings.NewBuilder(), used: Map[string, bool]{}, diags: []content.MapperDiag{}, nothing: false, locate: locate}
+func emitTree(target string, t Tree, locate func(key string) content.SourceSpan) content.MappedErgo {
+	let mut st = emitState{decls: strings.NewBuilder(), value: strings.NewBuilder(), used: Map[string, bool]{}, diags: []content.MapperDiag{}, keys: []string{}, nothing: false}
 	st.used["Value"] = true
 	st.emitRepeats(t)
 	let p = st.emitPlanOf(t.ShapeOf(), FieldName(target), "the top", false)
 	if st.diags.Len() > 0 {
-		return content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: st.diags, Digest: []byte{}}
+		let mut placed = []content.MapperDiag{}
+		for i, d in st.diags {
+			placed = placed.Append(content.MapperDiag{..d, Span: locate(st.keys[i])})
+		}
+		return content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: placed, Digest: []byte{}}
 	}
 	st.emitValue(t, p)
 	let mut out = strings.NewBuilder()
@@ -99,14 +103,14 @@ func emitRepeats(st mut emitState, t Tree) {
 
 // emitCollision reports keys a and b, which give one field name.
 func emitCollision(st mut emitState, a string, b string) {
-	let at = st.locate(b)
 	let name = FieldName(b)
 	let message = if a == b {
 		"key " + strconv.Quote(b) + " is repeated in one object; field " + name + " holds one value"
 	} else {
 		"keys " + strconv.Quote(a) + " and " + strconv.Quote(b) + " both give the field name " + name
 	}
-	st.diags = st.diags.Append(content.ErrorDiag(at.Start, at.End, CollisionCode, message, "rename one of the keys"))
+	st.diags = st.diags.Append(content.ErrorDiag(uint32(0), uint32(0), CollisionCode, message, "rename one of the keys"))
+	st.keys = st.keys.Append(b)
 }
 
 // emitName is want, or want with the least number from 2 after it that
