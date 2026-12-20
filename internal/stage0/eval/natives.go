@@ -203,7 +203,7 @@ func registerNatives(t nativeTables) {
 	t.reads["unicode/utf8.RuneCountInString"] = "string"
 	goPure("unicode/utf8.RuneCountInString", func(a []Value) Value { return int64(utf8.RuneCountInString(str(a[0]))) })
 	// The Go oracles std's native bodies are held to by law, each beside
-	// its twin: utf8.DecodePairAgreesWithGo and ClassesAgreeWithGo,
+	// its twin: utf8.DecodePairAgreesWithGo and ClassesAgreeWithRecordedGo,
 	// slices.SortsAgreeWithGo.
 	t.reads["unicode/utf8.DecodeRuneInString"] = "string"
 	goPure("unicode/utf8.DecodeRuneInString", func(a []Value) Value {

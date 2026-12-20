@@ -1363,6 +1363,15 @@ func (s *stdImporter) load(path string) (*Package, error) {
 	if !ok {
 		return nil, fmt.Errorf("no package %q", path)
 	}
+	// A package imported is its build: its test files (testonly.go) are
+	// read only when the package itself is under test, by its loader.
+	build := make(map[string]string, len(sources))
+	for name, text := range sources {
+		if !isTestFileName(name) {
+			build[name] = text
+		}
+	}
+	sources = build
 	s.count(int64(len(sources)), 1)
 	var files []*syntax.File
 	names := sortedKeys(sources)

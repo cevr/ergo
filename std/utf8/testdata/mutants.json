@@ -96,6 +96,18 @@
       "killers": [
         "std/utf8:law:DecodeAgreesWithGo"
       ]
+    },
+    {
+      "name": "utf8-recorded-class-symbol-range-end-moved",
+      "origin": "wf10 STD-UTF8-CLASSES-AND-STRCONV-HOLD-RECORDED-GO-ANSWERS",
+      "file": "std/utf8/tables.ergo",
+      "decl": "symbolRanges",
+      "from": "1421, 1423, ",
+      "to": "1421, 1424, ",
+      "rule": "IsSymbol is Go's unicode.IsSymbol: U+0590 is unassigned, not a symbol; a class table is held to Go's recorded ranges, not to itself.",
+      "killers": [
+        "std/utf8:law:ClassesAgreeWithRecordedGo"
+      ]
     }
   ]
 }
