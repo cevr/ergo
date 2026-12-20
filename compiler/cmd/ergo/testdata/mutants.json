@@ -1365,8 +1365,8 @@
       "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
       "decl": "testCmdRun",
-      "from": "\t\t\tif names.Len() == 0 {\n",
-      "to": "\t\t\tif names.Len() >= 0 {\n",
+      "from": "\t\t\tif secondTierNames(u).Len() == 0 {\n",
+      "to": "\t\t\tif secondTierNames(u).Len() >= 0 {\n",
       "rule": "ergo test asks the nb2 runner for the obligations the evaluator leaves undecided and answers them instead of refusing every undecided package, so a member law and a law calling an effectful function hold with exit 0.",
       "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
     },
@@ -1374,11 +1374,11 @@
       "name": "cmd-ergo-test-second-tier-reruns-decided",
       "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
-      "decl": "testCmdRun",
-      "from": "\t\t\tlet ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names), testCmdCacheRoot(environ), effSeed) catch {\n",
-      "to": "\t\t\tlet ran = testCmdSecondTier(host, nativeProg, nativeRoot, nativeExterns(stdDir), \"\", testCmdCacheRoot(environ), effSeed) catch {\n",
+      "decl": "testCmdSecondTier",
+      "from": "\t\ttry laws.JudgeNames(prog, root, externs, names)\n",
+      "to": "\t\ttry laws.JudgeNames(prog, root, externs, []string{})\n",
       "rule": "the nb2 runner is asked only for the obligations the evaluator left undecided, so an obligation the evaluator decided is printed once, not again by the runner.",
-      "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
+      "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers", "compiler/cmd/ergo:law:TheSecondTierKeepsEachObligationsVerdict"]
     },
     {
       "name": "cmd-ergo-task-runs-still-a-stub",
