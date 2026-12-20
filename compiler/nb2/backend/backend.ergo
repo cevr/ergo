@@ -13,6 +13,7 @@ import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/objfmt
 import compiler/syntax
+import compiler/testexec
 import compiler/testplan
 import option
 import os
@@ -89,6 +90,67 @@ func prebuiltFor(t emit.Target) [][]byte fails Refused {
 	}
 }
 
+// backendHostedDarwinWhy is why a darwin target has no hosted runtime.
+let backendHostedDarwinWhy = "hosted is Linux's form: a darwin image binds libSystem through dyld already"
+
+// HostedRuntimeFor is compiler/nativert's prebuilt hosted runtime for t
+// (HostedLinux()'s objects built for t's machine by prebuilt.sh), and
+// Refused by its fixed words for a target with none: hosted is Linux's
+// form.
+func HostedRuntimeFor(t emit.Target) [][]byte fails Refused {
+	match t {
+	case emit.LinuxAmd64:
+		nativert.PrebuiltLinuxAmd64Hosted()
+	case emit.LinuxArm64:
+		nativert.PrebuiltLinuxArm64Hosted()
+	case emit.DarwinArm64:
+		fail Refused{backendHostedDarwinWhy}
+	}
+}
+
+// HostedRuntimePickNamesItsPlatformsTable: for every platform ergo build
+// accepts that the native route builds (emit.TargetOf), HostedRuntimeFor
+// gives a table of ELF objects of that platform's machine when it is a
+// Linux platform, and the refusal with its fixed words when it is not:
+// never another platform's table.
+law HostedRuntimePickNamesItsPlatformsTable() {
+	let mut ok = true
+	for p in testexec.KnownPlatforms() {
+		match emit.TargetOf(p) {
+		case option.Some as named:
+			ok = ok && backendHostedPickHolds(p, named.Value)
+		case option.None:
+		}
+	}
+	ok
+}
+
+// backendHostedPickHolds is HostedRuntimePickNamesItsPlatformsTable for
+// the one platform p, whose Target is t.
+func backendHostedPickHolds(p string, t emit.Target) bool {
+	let linux = strings.HasPrefix(p, "linux/")
+	let want = if strings.HasSuffix(p, "/arm64") { objfmt.ElfMachineAArch64 } else { objfmt.ElfMachineX86_64 }
+	let objs = HostedRuntimeFor(t) catch {
+	case Refused as r:
+		return !linux && r.Why == backendHostedDarwinWhy
+	}
+	let mut ok = linux && objs.Len() > 0
+	for o in objs {
+		let d = objfmt.DecodeELF64(o) catch {
+		case objfmt.DecodeError:
+			return false
+		}
+		ok = ok && d.Machine == want
+	}
+	ok
+}
+
+// PrebuiltFor is prebuiltFor for nb2 build: the freestanding runtime a
+// program with no C link is linked with on t.
+func PrebuiltFor(t emit.Target) [][]byte fails Refused {
+	try prebuiltFor(t)
+}
+
 func buildDirect(t emit.Target, prog load.Program, root string, externs string) string fails Refused {
 	let at = loadedIndex(prog, root)
 	if at < 0 {
@@ -133,12 +195,9 @@ func buildDirect(t emit.Target, prog load.Program, root string, externs string) 
 			lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
 			return Refused{strings.Join(lines, "\n")}
 		}
-		match t {
-		case emit.LinuxArm64:
-			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "hosted", Lane: "MIR", Why: "hosted linux/arm64 waits on EXTERNC-EMIT-AAPCS64-LINUX: no hosted runtime table"})}
-		case emit.DarwinArm64:
-			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "hosted", Lane: "MIR", Why: "hosted is Linux's form: a darwin image binds libSystem through dyld already"})}
-		case emit.LinuxAmd64:
+		let rtObjs = HostedRuntimeFor(t) catch {
+		case Refused as r:
+			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "hosted", Lane: "MIR", Why: r.Why})}
 		}
 		let obj = match hostedObj {
 		case option.Some as o:
@@ -146,7 +205,6 @@ func buildDirect(t emit.Target, prog load.Program, root string, externs string) 
 		case option.None:
 			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "emit", Node: "hosted", Lane: "MIR", Why: "hosted emit produced no object"})}
 		}
-		let rtObjs = nativert.PrebuiltLinuxAmd64Hosted()
 		let imageOpt = HostedImage([][]byte{obj}.Concat(rtObjs), "main", plan, [][]byte{}) catch {
 		case objfmt.NotLinked as n:
 			return Refused{FormatRefusal(Refusal{Func: root + "." + entry, Stage: "link", Node: "link", Lane: "MIR", Why: "link: " + n.Op + ": " + n.Reason})}
