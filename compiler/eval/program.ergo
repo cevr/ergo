@@ -432,6 +432,9 @@ type Program {
 	// by "package:PNode" (embedded.ergo).
 	Embeds  []load.EmbeddedAsset,
 	EmbedAt Map[string, uint32],
+	// ExternRows is the native.externs rows a call of an extern with no
+	// native runs by (externrows.ergo CompileProgramRows).
+	ExternRows Map[string, ExternBody],
 }
 
 // NewProgram constructs an empty compiled bytecode program container.
@@ -485,6 +488,7 @@ func NewProgram() Program {
 		EqLawSides:         Map[uint32, RunSpan]{},
 		Embeds:             []load.EmbeddedAsset{},
 		EmbedAt:            Map[string, uint32]{},
+		ExternRows:         Map[string, ExternBody]{},
 	}
 }
 
