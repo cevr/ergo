@@ -593,39 +593,11 @@ func groupPendingView(f mut Frame[int], s groupPendingState) {
 	})
 }
 
-// groupPendingCutState is GroupPendingCountsAndCutBack's cut view state:
-// whether the kept group is written inside a failing boundary, its
-// argument and the arm's.
-type groupPendingCutState { wrap bool, arg int, arm int }
-
-func groupPendingWrite(f mut Frame[int], arg int) {
-	writeGroup(f, arg, func() {
-		groupPendingText(f, arg)
-	})
-}
-
-func groupPendingCutView(f mut Frame[int], s groupPendingCutState) {
-	Column(f, Plain()) {
-		if s.wrap {
-			Boundary(f) {
-				groupPendingWrite(f, s.arg)
-				Text(f, "after")
-				try boundaryCutFail(true)
-			} catch {
-			case Pending:
-				groupPendingText(f, s.arm)
-			}
-		} else {
-			groupPendingWrite(f, s.arg)
-		}
-		Text(f, "tail")
-	}
-}
-
 // GroupPendingCountsAndCutBack: a group whose top came after a sibling at
 // its identity site is not deferred when the sibling goes, and a cut
-// gives back the counts a deferred group it takes back had taken, so a
-// node written at that site after the cut keeps its Id.
+// gives back the counts a deferred group it takes back had taken: after a
+// boundary body that wrote a kept group again, took its deferred counts
+// and stopped, the count of the group's top under the parent is 0.
 law GroupPendingCountsAndCutBack() {
 	let mut f = NewFrame[int]()
 	let _ = Render(&f, groupPendingView, groupPendingState{before: true, arg: 0})
@@ -634,10 +606,19 @@ law GroupPendingCountsAndCutBack() {
 		return false
 	}
 	let mut g = NewFrame[int]()
-	let _ = Render(&g, groupPendingCutView, groupPendingCutState{wrap: false, arg: 2, arm: 3})
-	let col = Kids(&g, Root(&g))[0]
-	let first = Kids(&g, col)[0]
-	let _ = Render(&g, groupPendingCutView, groupPendingCutState{wrap: true, arg: 2, arm: 3})
-	let after = Kids(&g, col)[0]
-	after == first
+	let _ = Render(&g, boundaryCutPendingView, boundaryCutArgs{fail: false, arg: 2, arm: 3})
+	let mut top option.Option[ident] = option.None
+	for e in g.keptList {
+		if e.held && e.tops.Len() > 0 {
+			top = option.Some{Value: e.tops[0].id}
+		}
+	}
+	let _ = Render(&g, boundaryCutPendingView, boundaryCutArgs{fail: true, arg: 2, arm: 3})
+	match top {
+	case option.Some[ident] as t:
+		let mut s = slotOf{parent: 0, b: base{site: t.Value.site, each: t.Value.each, key: t.Value.key}}
+		count(&g, &s, 0) == 0
+	case option.None:
+		false
+	}
 }
