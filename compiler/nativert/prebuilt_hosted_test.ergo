@@ -5,7 +5,7 @@ import strings
 // prebuiltHostedIsAmd64Rel reports whether obj is an ELF64 little-endian
 // relocatable object for x86-64 (ET_REL, EM_X86_64).
 func prebuiltHostedIsAmd64Rel(obj []byte) bool {
-	obj.Len() >= 64 && obj[0] == byte(127) && obj[1] == byte(69) && obj[2] == byte(76) && obj[3] == byte(70) &&
+		obj.Len() >= 64 && obj[0] == byte(127) && obj[1] == byte(69) && obj[2] == byte(76) && obj[3] == byte(70) &&
 		obj[4] == byte(2) && obj[5] == byte(1) && obj[6] == byte(1) &&
 		elfWord(obj, 16, 2) == uint64(1) && elfWord(obj, 18, 2) == uint64(62)
 }
