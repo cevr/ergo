@@ -277,6 +277,18 @@ func law_runnerLicenceStatus(word string) uint8 {
 
 // law_runnerLicenceRun runs the licence run of a small one-file source's law, through RunPropertyTarget.
 func law_runnerLicenceRun(src string, name string) LawVerdict {
+	law_runnerLicenceRunUnder(src, name, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+}
+
+// law_runnerLicenceRunUnder is law_runnerLicenceRun under cfg.
+func law_runnerLicenceRunUnder(src string, name string, cfg LawRunConfig) LawVerdict {
+	let (prog0, fnIdx) = law_runnerLawProgram(src, name)
+	let mut prog = prog0
+	RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
+}
+
+// law_runnerLawProgram is a small one-file source compiled, and the index of its law name.
+func law_runnerLawProgram(src string, name string) (Program, uint32) {
 	let unit = load.Unit{
 		Tab:   load.TablesOf("", ""),
 		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
@@ -284,15 +296,14 @@ func law_runnerLicenceRun(src string, name string) LawVerdict {
 		Path:  "main",
 		Dir:   ".",
 	}
-	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
-	let mut prog = prog0
+	let (prog, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
 	let mut fnIdx = uint32(0)
 	for i, fm in prog.Fns {
 		if fm.Kind == FnKindLaw && fm.Name == name {
 			fnIdx = uint32(i)
 		}
 	}
-	RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	(prog, fnIdx)
 }
 
 // law_runnerLicenceWordsReport runs a rewrite law that holds and one that does not through RunPropertyTarget and
@@ -385,7 +396,9 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		Bound:           uint32(0),
 	}
 	if isRewrite {
-		let lic = RunLicenceEq(prog, wt, refTab, fnIdx, cfg.Budget, cfg.Seed, []string{})
+		// The licence run has its own budget: cfg.Budget is what the package's
+		// pool has left (ergo test hands a spent one on as one step).
+		let lic = RunLicenceEq(prog, wt, refTab, fnIdx, licenceBudget(), cfg.Seed, []string{})
 		let word = law_runnerLicenceWord(lic)
 		out.Evidence = word
 		out.Status = law_runnerLicenceStatus(word)
@@ -835,6 +848,24 @@ law LicenceRunReportsItsVerdictWord() {
 	let report = law_runnerLicenceWordsReport()
 	assert report == ""
 	true
+}
+
+// LicenceRunHasItsOwnBudget: a rewrite law's licence run is validated
+// under a package pool that has one step left, as ergo test hands on a spent
+// pool, since the run has its own budget (bin/ergo's LicenceBudget); and a
+// budget bounds the whole run, not each case: half the steps a run takes
+// leave it tested, not validated.
+law LicenceRunHasItsOwnBudget() {
+	let src = "func twice(x int) int { x + x }\n\nlaw TwiceIsAdd(x int) { twice(x) } == { x + x }\n"
+	let spent = LawRunConfig{..DefaultLawRunConfig(DefaultBudget(), uint64(1)), Budget: Budget{..DefaultBudget(), Steps: uint64(1)}}
+	let v = law_runnerLicenceRunUnder(src, "TwiceIsAdd", spent)
+	assert v.Evidence == "validated"
+	let (prog0, fnIdx) = law_runnerLawProgram(src, "TwiceIsAdd")
+	let mut prog = prog0
+	let whole = RunLicenceEq(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, licenceBudget(), uint64(1), []string{})
+	assert whole.Verdict == "validated" && whole.Steps > uint64(2)
+	let half = RunLicenceEq(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, Budget{..licenceBudget(), Steps: whole.Steps / uint64(2)}, uint64(1), []string{})
+	half.Verdict == "tested"
 }
 
 // reachLawSource is a law over x int whose claim x == x always holds; mode 0
