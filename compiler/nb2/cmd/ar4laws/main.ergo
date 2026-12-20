@@ -1,0 +1,24 @@
+// ar4laws (scratch, not committed): nb2 laws with a line per law and tier.
+import compiler/check/modcheck
+import compiler/contentmap
+import compiler/nativert
+import compiler/nb2/laws
+import exec
+import fs
+import io
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost(), exec.Runner: exec.NewHost().InheritEnv(exec.PathOf(os.NewHost().Environ())), modcheck.Expander: contentmap.Expanding } {
+		let args = os.Process.Args()
+		let loaded = laws.LoadPackages(args[0], args[1], args[3:args.Len()]) catch {
+		case laws.LoadError as e:
+			return os.Exit{Code: 1, Message: e.Why}
+		}
+		let opts = laws.Options{..laws.DefaultOptions(args[2]), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
+		let sum = laws.RunLoaded(loaded, opts)
+		for r in sum.Results {
+			io.Stdout.Print(laws.FormatVerdict(r) + " | native \(r.NativeStatus) \(r.NativeWhy) | rc \(r.RCStatus) \(r.RCWhy)\n")
+		}
+	}
+}

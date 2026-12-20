@@ -621,6 +621,9 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 	if target == widePushTarget || target == wideGetTarget {
 		return try wideFunc(pb, pkg, f, ops, targs, target == widePushTarget)
 	}
+	if actorsFunc(target) {
+		return try actorsExternFunc(pb, pkg, f, ops, targs, target, pos)
+	}
 	if isTaskFunc(target) {
 		let n0 = ops.Len() - 3
 		let mut tps = []int{}

@@ -367,7 +367,7 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 		return try taskMethod(pb, fb, n, ce, try exprTo(pb, fb, se.X, rt), rt, name)
 	}
 	if strings.HasPrefix(ht.Name, "actor:") {
-		return refuse(actorWaits(name))
+		return try actorsMethod(pb, fb, n, ce, se, rt, name)
 	}
 	match pb.handles.Get(ht.Name) {
 	case option.Some as hd:
@@ -860,12 +860,12 @@ func handleFunc(pb mut Pb, row nativert.Row, ps []int, result int, targs []int) 
 	code.Append(ins(mir.ORet, -1, d, -1, -1))
 }
 
-// actorWaits is why nb2 refuses the actor operation op: an actor's rows
-// (start, Send, Stop, halt over compiler/nativert/actor.c's
-// ergo_actor_h_*) need start's spec per machine site and a signal passed
-// by address, which docs/specs/native-backend/actor-rows.md's AR-4 lowers.
+// actorWaits is why nb2 refuses the actor operation op, which
+// actors.ergo does not lower: the unit of
+// docs/specs/native-backend/actor-rows.md that lowers it.
 func actorWaits(op string) string {
-	"handle: actor.\(op) waits on nb2's actor lowering (actor-rows.md AR-4: start's spec per machine site, a signal by address)"
+	let ar = if op == "LatestChanges" || op == "Held" { "AR-8: Changes" } else { "AR-4b: the spec emission" }
+	"handle: actor.\(op) waits on nb2's actor lowering (actor-rows.md \(ar))"
 }
 
 // isHandleFunc is whether the c row of an extern function spells a handle
