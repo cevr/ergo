@@ -1976,9 +1976,10 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		return
 	}
 	if recv.Type != TypeVoid && int(recv.Type) < prog.Types.Name.Len() {
-		match vmReceiverMethod(*prog, vmReceiverType(*prog, *vm, recv), methodName) {
+		let recvT = vmReceiverType(*prog, *vm, recv)
+		match vmReceiverMethod(*prog, recvT, methodName) {
 		case option.Some{Value: m}:
-			vmRunReceiverMethod(prog, vm, recv, args, m, resolveTypeArgsForFrame(prog, *vm, targRunIdx), file, node)
+			vmRunReceiverMethod(prog, vm, recv, args, m, vmReceiverTypeArgs(*prog, m.Fn, recvT, resolveTypeArgsForFrame(prog, *vm, targRunIdx)), file, node)
 			return
 		case option.None:
 		}
@@ -2198,6 +2199,120 @@ func vmRunReceiverMethod(prog mut Program, vm mut VM, recv Val, args []Val, m vm
 	let mut fullArgs = []Val{self}
 	for a in args { fullArgs = fullArgs.Append(a) }
 	let _ = pushFnFrame(*prog, vm, m.Fn, fullArgs, targs, uint32(0), false, file, node)
+}
+
+// vmReceiverTypeArgs is the type arguments a method fnIdx runs at on a
+// receiver of runtime type recvT: targs (the call site's) with each
+// position the method's receiver parameter names (Eng[P]'s P) set to the
+// argument recvT carries there (Eng[int]'s int), as the Go route runs
+// the instantiated method of the receiver's type. A call through an
+// operation-type value (a capability, an interface parameter, a field)
+// names no type argument, so the receiver's are the only ones it has. A
+// receiver parameter that is no instance, or a recvT of another shape,
+// leaves targs as they are.
+func vmReceiverTypeArgs(prog Program, fnIdx uint32, recvT uint32, targs []uint32) []uint32 {
+	let tp = prog.Types
+	if int(fnIdx) >= prog.Fns.Len() || recvT == TypeVoid || int(recvT) >= tp.Kind.Len() {
+		return targs
+	}
+	let fm = prog.Fns[int(fnIdx)]
+	if fm.ParamCount == uint32(0) || int(fm.ParamStart) >= prog.ParamTypes.Len() {
+		return targs
+	}
+	let mut pt = prog.ParamTypes[int(fm.ParamStart)]
+	let mut xt = recvT
+	for int(pt) < tp.Kind.Len() && tp.Kind[int(pt)] == KindPointer {
+		pt = tp.Elem[int(pt)]
+	}
+	for int(xt) < tp.Kind.Len() && tp.Kind[int(xt)] == KindPointer {
+		xt = tp.Elem[int(xt)]
+	}
+	let pa = match tp.InstArgs.Get(pt) {
+	case option.Some{Value: a}:
+		a
+	case option.None:
+		return targs
+	}
+	let xa = match tp.InstArgs.Get(xt) {
+	case option.Some{Value: b}:
+		b
+	case option.None:
+		return targs
+	}
+	if pa.Len() != xa.Len() {
+		return targs
+	}
+	let mut got = []uint32{}
+	let mut visited = Map[uint32, bool]{}
+	for i in 0..pa.Len() {
+		if !programInferArgs(tp, pa[i], xa[i], &got, &visited) {
+			return targs
+		}
+	}
+	let mut out = []uint32{}
+	let n = if got.Len() > targs.Len() { got.Len() } else { targs.Len() }
+	for i in 0..n {
+		if i < got.Len() && got[i] != TypeVoid {
+			out = out.Append(got[i])
+		} else if i < targs.Len() {
+			out = out.Append(targs[i])
+		} else {
+			out = out.Append(TypeVoid)
+		}
+	}
+	out
+}
+
+// vmGprovSrc is the program MethodThroughAnOperationValueRunsAtItsReceiversTypeArguments
+// runs at ty: an operation type Kind[P] whose Make builds a Row[P] in
+// the provider's body, generic providers of one and two type parameters
+// (Eng[P], Two[A, B]), a provider of no type parameter (Mono, at ty), a
+// record field and a slice of Kind[ty], and a Box[P] whose Wrap has its
+// own type parameter U.
+func vmGprovSrc(ty string) string {
+	"type Row[P comparable] { V P, N int }\n\ntype Kind[P comparable] {\n\tMake(p P) Row[P],\n}\n\ntype Eng[P comparable] { n int } implements Kind[P]\n\nfunc Make[P comparable](e Eng[P], p P) Row[P] { Row[P]{V: p, N: e.n} }\n\ntype Two[A comparable, B comparable] { n int } implements Kind[A]\n\nfunc Make[A comparable, B comparable](e Two[A, B], p A) Row[A] { Row[A]{V: p, N: e.n} }\n\ntype Mono { n int } implements Kind[" + ty + "]\n\nfunc Make(e Mono, p " + ty + ") Row[" + ty + "] { Row[" + ty + "]{V: p, N: e.n} }\n\ntype Pair[A comparable, B comparable] { A A, B B }\n\ntype Hold { k Kind[" + ty + "] }\n\nfunc via(k Kind[" + ty + "], p " + ty + ") Row[" + ty + "] { k.Make(p) }\n\nfunc needs1(p " + ty + ") Row[" + ty + "] needs Kind[" + ty + "] { Kind[" + ty + "].Make(p) }\n\ntype Box[P comparable] { v P }\n\nfunc Wrap[P comparable, U comparable](b Box[P], u U) Row[U] { Row[U]{V: u, N: 7} }\n\nfunc wrapVia[P comparable, U comparable](b Box[P], u U) Row[U] { b.Wrap(u) }\n\n"
+}
+
+// MethodThroughAnOperationValueRunsAtItsReceiversTypeArguments: a method
+// of a generic provider run through an operation-type value (a
+// capability context, through a needs, an operation-type parameter, a
+// record field, a slice element) runs at the type arguments of the
+// receiver's runtime type, as the Go route runs Eng[int]'s instantiated
+// method, so a Row[P] it builds is a Row[int] equal to Row[int]{..}: for
+// a provider of one and of two type parameters, at a nested instance
+// (Eng[Pair[int, string]]), for a provider of none, and for a method of
+// its own type parameter called with the call site's (kept). Before the
+// fix the method ran with no type arguments, its Row[P] was a Row[T0],
+// and == was false (modules/infra/memory ApplyConverges and
+// InfraWorldModelTemporal: infra.Engine[P, A].Ensure's row under
+// converged). Mutant: eval-iface-method-no-receiver-targs.
+law MethodThroughAnOperationValueRunsAtItsReceiversTypeArguments(form uint8, which uint8, v uint8) {
+	let n = int(v)%50 + 1
+	let k = int(which) % 3
+	let ty = if k == 0 { "int" } else if k == 1 { "string" } else { "bool" }
+	let lit = if k == 0 { "\(n)" } else if k == 1 { "\"s\(n)\"" } else if n%2 == 0 { "true" } else { "false" }
+	let row = "Row[" + ty + "]{V: " + lit + ", N: \(n)}"
+	let f = int(form) % 9
+	let body = if f == 0 {
+		"\twith context { Kind[" + ty + "]: Eng[" + ty + "]{n: \(n)} } {\n\t\tassert Kind[" + ty + "].Make(" + lit + ") == " + row + "\n\t}\n"
+	} else if f == 1 {
+		"\twith context { Kind[" + ty + "]: Two[" + ty + ", string]{n: \(n)} } {\n\t\tassert needs1(" + lit + ") == " + row + "\n\t}\n"
+	} else if f == 2 {
+		"\tassert via(Eng[" + ty + "]{n: \(n)}, " + lit + ") == " + row + "\n"
+	} else if f == 3 {
+		"\tassert via(Two[" + ty + ", bool]{n: \(n)}, " + lit + ") == " + row + "\n"
+	} else if f == 4 {
+		"\tlet h = Hold{k: Eng[" + ty + "]{n: \(n)}}\n\tassert h.k.Make(" + lit + ") == " + row + "\n"
+	} else if f == 5 {
+		"\tlet ks = []Kind[" + ty + "]{Mono{n: 0}, Two[" + ty + ", int]{n: \(n)}}\n\tassert ks[1].Make(" + lit + ") == " + row + "\n"
+	} else if f == 6 {
+		"\tlet p = Pair[int, " + ty + "]{A: \(n), B: " + lit + "}\n\tlet q Kind[Pair[int, " + ty + "]] = Eng[Pair[int, " + ty + "]]{n: \(n)}\n\tassert q.Make(p) == Row[Pair[int, " + ty + "]]{V: p, N: \(n)}\n"
+	} else if f == 7 {
+		"\tassert via(Mono{n: \(n)}, " + lit + ") == " + row + "\n"
+	} else {
+		"\tassert wrapVia(Box[int]{v: \(n)}, " + lit + ") == Row[" + ty + "]{V: " + lit + ", N: 7}\n"
+	}
+	verdictLinesOf(vmGprovSrc(ty)+"test T {\n"+body+"}\n") == []string{"ok T"}
 }
 
 // MethodCallRunsTheErgoFunctionOfItsReceiver: a method call no native
