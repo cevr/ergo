@@ -120,8 +120,8 @@ func TestNames(k []syntax.Parsed) []Diag {
 
 // LawClausesUnchecked is S108 at each clause of a law, top-level or a
 // member, that no unit checks and runs yet (grammar.md, Declarations 11),
-// at its word: the needs clause, the over clause and the pin clause, in that
-// order (the Go checker's refuseLawClauses, internal/stage0/check/tests.go).
+// at its word, in the order needs, over and pin (the Go checker's
+// refuseLawClauses, internal/stage0/check/tests.go).
 // A runner that saw a pinned law would run it without its pins.
 func LawClausesUnchecked(k []syntax.Parsed) []Diag {
 	let mut out = []Diag{}
