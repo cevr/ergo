@@ -45,6 +45,7 @@ type memberBinding {
 	lawArgPkg    string,
 	ops          []opSpec,
 	bareSelf     bool,
+	equation     bool,
 	ctor         option.Option[providerCtor],
 	unrun        string,
 }
@@ -289,7 +290,11 @@ func isEligibleMemberLaw(d load.Typed, fp footprint.Facts, fnIdx int) option.Opt
 		return option.None
 	}
 	let ld = syntax.LawDeclOf(p.Tree, f.Decl)
-	if ld.Equation || ld.Rewrite || ld.Quant >= 0 {
+	// A member rewrite law { lhs } == { rhs } runs on two copies of a
+	// provider (fromcheck.MemberEquationFunc) when it names no Self and
+	// has no when guard; its checked result is unit, not bool.
+	let equation = ld.Rewrite && !ld.Equation
+	if ld.Equation || ld.Quant >= 0 || (equation && (ld.When >= 0 || memberLawUsesSelf(d.S, f.Sig))) {
 		return option.None
 	}
 	if dense.Unpack(ld.Reach) != option.None || dense.Unpack(ld.TypeParams) != option.None {
@@ -306,7 +311,11 @@ func isEligibleMemberLaw(d load.Typed, fp footprint.Facts, fnIdx int) option.Opt
 		return option.None
 	}
 	let n = ops.Len() - 3
-	if store.KindOfType(d.S, ops[n]) != store.KBasic || store.ArgOf(d.S, ops[n]) != 1 {
+	if equation {
+		if store.KindOfType(d.S, ops[n]) != store.KTuple || store.OperandsOf(d.S, ops[n]).Len() != 0 {
+			return option.None
+		}
+	} else if store.KindOfType(d.S, ops[n]) != store.KBasic || store.ArgOf(d.S, ops[n]) != 1 {
 		return option.None
 	}
 	if !emptyRow(d.S, ops[n+1]) || !emptyRow(d.S, ops[n+2]) {
@@ -337,6 +346,49 @@ func isEligibleMemberLaw(d load.Typed, fp footprint.Facts, fnIdx int) option.Opt
 		}
 	}
 	option.Some{Value: eligibleMemberLaw{ld: ld, body: body}}
+}
+
+// EquationalMemberLawHoldsAndRefutesBrokenProvider: an operation type's
+// rewrite law { lhs } == { rhs } runs under each provider of the type, lhs
+// on one copy of a drawn provider and rhs on another, and holds when the
+// two providers after them are equal (Go's value run of a rewrite law):
+// it holds on a sound provider and is caught, with its provider in the
+// input, on one whose raw adds a separator or whose flag sticks.
+law EquationalMemberLawHoldsAndRefutesBrokenProvider() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "type Buf {\n\tmut raw(s string),\n\tmut setFlag(b bool),\n\n\tlaw RawJoins(a string, b string) { raw(a); raw(b) } == { raw(a + b) },\n\tlaw FlagLast(p bool, q bool) { setFlag(p); setFlag(q) } == { setFlag(q) },\n}\n\ntype Good { flag bool, out string } implements Buf\n\nfunc raw(g mut Good, s string) { g.out = g.out + s }\n\nfunc setFlag(g mut Good, b bool) { g.flag = b }\n\ntype Broken { flag bool, out string } implements Buf\n\nfunc raw(k mut Broken, s string) { k.out = k.out + s + \"|\" }\n\nfunc setFlag(k mut Broken, b bool) { k.flag = k.flag || b }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	let mut held = 0
+	let mut caught = 0
+	for r in sum.Results {
+		let good = r.Label == "law Buf.RawJoins for Good" || r.Label == "law Buf.FlagLast for Good"
+		let broken = r.Label == "law Buf.RawJoins for Broken" || r.Label == "law Buf.FlagLast for Broken"
+		if good && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			held = held + 1
+		}
+		if broken && r.InterpStatus == VDisagree && strings.Contains(r.Input, "provider=Broken{") {
+			caught = caught + 1
+		}
+	}
+	held == 2 && caught == 2
 }
 
 func buildMemberParamRefs(loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], lawPkgPath string, lawD load.Typed, sig dense.ID[store.TKey], selfRef ParamRef) []ParamRef {
@@ -634,6 +686,7 @@ func makeMemberCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[st
 		lawArgPkg:    lawArgPkg,
 		ops:          ops,
 		bareSelf:     bareSelf,
+		equation:     ld.Rewrite && !ld.Equation,
 		ctor:         ctor,
 		unrun:        unrun,
 	}
@@ -1104,7 +1157,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		case option.None:
 		}
 	}
-	let entryFn = try fromcheck.Func(&pb, lawPkg, mb.lawFnIdx, lawTargs)
+	let entryFn = if mb.equation { try fromcheck.MemberEquationFunc(&pb, lawPkg, mb.lawFnIdx, lawTargs) } else { try fromcheck.Func(&pb, lawPkg, mb.lawFnIdx, lawTargs) }
 	fromcheck.BindSelf(&pb, -1, Map[string, fromcheck.OpImpl]{})
 
 	let mut lowered = Map[int, mir.Func]{}
