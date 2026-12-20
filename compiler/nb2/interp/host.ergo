@@ -370,27 +370,42 @@ func runHostWith(p mir.Program, args []V, steps int, initialTape []HostOp, ask f
 // "file already closed" without the host (performRootOp).
 func RunHost(p mir.Program, args []V, steps int, cores int, h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) (Machine, Result) needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	let mut m = New(p, steps)
+	let r = CallHost(&m, m.P.Entry, args, true, cores, h, open)
+	(m, r)
+}
+
+// CallHost runs function fi of m on args as RunHost runs its entry: each
+// host operation the run reaches is performed once, in program order, and
+// appended to m.Tape, so a later machine given that tape replays the run
+// asking nothing. With inits, the program's globals and Inits run first,
+// as RunHost's do (a failure or a defect of one ends the call there);
+// without, the machine keeps those of an earlier call (the law runner's
+// next case on the same machine). Its row is RunHost's: it performs what
+// RunHost performs.
+func CallHost(m mut Machine, fi int, args []V, inits bool, cores int, h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	m.hostWait = true
-	initHostGlobals(&m)
 	let mut st = newHostState()
 	let cwd = os.Process.Getwd() catch { case os.NoWorkdir: "" }
-	for fi in m.P.Inits {
-		let mut fb = newFiber(&m, fi, []V{}, false)
-		for !fb.done {
-			match stepUntilHost(&m, &fb) {
-			case option.Some as req:
-				let (op, raw) = req.Value
-				resumeHost(&m, &fb, performHostFullOp(&st, op, rootArgs(m, op, raw), cores, cwd, h))
-			case option.None:
+	if inits {
+		initHostGlobals(m)
+		for ii in m.P.Inits {
+			let mut fb = newFiber(m, ii, []V{}, false)
+			for !fb.done {
+				match stepUntilHost(m, &fb) {
+				case option.Some as req:
+					let (op, raw) = req.Value
+					resumeHost(m, &fb, performHostFullOp(&st, op, rootArgs(*m, op, raw), cores, cwd, h))
+				case option.None:
+				}
+			}
+			if fb.r.Kind != RValue {
+				return flatResult(fb.r)
 			}
 		}
-		if fb.r.Kind != RValue {
-			return (m, flatResult(fb.r))
-		}
 	}
-	startMain(&m, m.P.Entry, args)
-	driveHost(&m, &st, cores, cwd, h, open)
-	(m, flatResult(m.end))
+	startMain(m, fi, args)
+	driveHost(m, &st, cores, cwd, h, open)
+	flatResult(m.end)
 }
 
 // driveHost runs m's queue to its end, performing each host operation it

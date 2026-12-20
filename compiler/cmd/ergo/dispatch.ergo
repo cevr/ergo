@@ -357,6 +357,12 @@ func commandHostRoutes() []CommandHostRoute {
 				RunCodeHost(args, workDir, environ, tooling)
 			},
 		},
+		CommandHostRoute{
+			Meta: CommandRouteMeta{Name: "test", Help: "test [PATH...] [-k PATTERN] [--skip PATTERN] [--fresh] [-j N] [--seed N] [--json]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {
+				RunTestExecHost(args, workDir, environ, tooling)
+			},
+		},
 	}
 }
 
@@ -520,7 +526,9 @@ func dispatchRunCase(mem fstest.Memory, args []string) (int, string) {
 // DispatchRouteTableCoversEveryActiveCommand asserts that commandRoutes() and
 // commandHostRoutes() partition every active command in AllCommands() with
 // unique names (dev and code in commandHostRoutes because RunDev and
-// RunCodeHost need Ambient, which laws and DispatchExec do not hold), zero
+// RunCodeHost need Ambient, which laws and DispatchExec do not hold; test
+// in both, its host route giving its laws the host and its plain route
+// keeping DispatchExec's row), zero
 // removed/dark entries, and
 // DispatchExec exit-code parity without falling through to runStubHook.
 law DispatchRouteTableCoversEveryActiveCommand() {
@@ -546,13 +554,13 @@ law DispatchRouteTableCoversEveryActiveCommand() {
 		if r.Meta.Name == "" || r.Meta.Help == "" {
 			return false
 		}
-		if seen.Get(r.Meta.Name) == (option.Some[bool]{Value: true}) {
+		if hostSet.Get(r.Meta.Name) == (option.Some[bool]{Value: true}) || (seen.Get(r.Meta.Name) == (option.Some[bool]{Value: true}) && r.Meta.Name != "test") {
 			return false
 		}
 		seen = seen.Put(r.Meta.Name, true)
 		hostSet = hostSet.Put(r.Meta.Name, true)
 	}
-	if hostRoutes.Len() != 2 || hostSet.Get("dev") != (option.Some[bool]{Value: true}) || hostSet.Get("code") != (option.Some[bool]{Value: true}) {
+	if hostRoutes.Len() != 3 || hostSet.Get("dev") != (option.Some[bool]{Value: true}) || hostSet.Get("code") != (option.Some[bool]{Value: true}) || hostSet.Get("test") != (option.Some[bool]{Value: true}) || execSet.Get("test") != (option.Some[bool]{Value: true}) {
 		return false
 	}
 	if execSet.Get("dev") == (option.Some[bool]{Value: true}) || execSet.Get("code") == (option.Some[bool]{Value: true}) {
