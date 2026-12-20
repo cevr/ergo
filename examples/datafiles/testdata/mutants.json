@@ -84,6 +84,30 @@
       "killers": [
         "examples/datafiles/deploy:law:WaitsGrowUnderTheCeiling"
       ]
+    },
+    {
+      "name": "datafiles-step-timeout-wraps-at-1000",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT r3",
+      "file": "examples/datafiles/deploy/step.ergo",
+      "decl": "StepOf",
+      "from": "\t\tCommand{Run: o.Run, TimeoutS: o.Timeout}\n",
+      "to": "\t\tCommand{Run: o.Run, TimeoutS: o.Timeout % 1000}\n",
+      "rule": "A command step keeps its timeout as the file writes it; pipeline.yaml's timeouts (120, 30) are under 1000, so the show case agrees with a timeout that wraps, and only the law's drawn timeouts see it.",
+      "killers": [
+        "examples/datafiles/deploy:law:StepOfKeepsWhatTheFileSays"
+      ]
+    },
+    {
+      "name": "datafiles-budget-drops-odd-seconds",
+      "origin": "wf10 DATAFILES-EXAMPLE-IMPORTS-EVERY-FORMAT r3",
+      "file": "examples/datafiles/deploy/step.ergo",
+      "decl": "Budget",
+      "from": "\t\t\ttotal = total + c.TimeoutS\n",
+      "to": "\t\t\ttotal = total/2*2 + c.TimeoutS\n",
+      "rule": "The budget is the sum of the timeouts; pipeline.yaml's running sums (120, 150) are even, so the show case agrees with a sum that drops an odd second before each step, and only the law's drawn timeouts see it.",
+      "killers": [
+        "examples/datafiles/deploy:law:BudgetAddsUp"
+      ]
     }
   ]
 }

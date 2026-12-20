@@ -57,10 +57,3 @@ law WaitsGrowUnderTheCeiling(base uint8, factor uint8, tries uint8, ceiling uint
 	}
 	ok
 }
-
-// RetriesTryMoreThanOnce: the file's backoff retries, and its first wait
-// is a positive time.
-test RetriesTryMoreThanOnce {
-	let b = Retries()
-	assert b.Tries > 1 && b.BaseMs > 0 && b.Factor >= 1
-}

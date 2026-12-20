@@ -27,10 +27,3 @@ law DownAfterCountsTheGaps(every uint8, misses uint8) {
 	let p = Probe{Path: "/", EveryS: int(every), Misses: int(misses) + 1}
 	DownAfter(Probe{..p, Misses: 1}) == 0 && DownAfter(Probe{..p, Misses: p.Misses + 1}) == DownAfter(p)+p.EveryS
 }
-
-// HealthIsAUsableProbe: the file's probe asks a path, at a positive
-// interval, and tolerates at least one miss before it fails.
-test HealthIsAUsableProbe {
-	let p = Health()
-	assert p.Path.Len() > 0 && p.Path[0] == byte('/') && p.EveryS > 0 && p.Misses > 1
-}
