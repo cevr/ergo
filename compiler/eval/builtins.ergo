@@ -818,6 +818,10 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "ianaZone" { return NatTzIanaZone }
 		return NatNone
 	}
+	let tk = nativesTasksResolve(normPkg, name)
+	if tk != NatNone {
+		return tk
+	}
 	let r2 = ResolveRound2PureNativeID(basePkg + "." + name)
 	if r2 != NatNone {
 		return r2
