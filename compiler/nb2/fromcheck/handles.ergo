@@ -1301,7 +1301,7 @@ let handlesOwnFnStd = ergoTypeStd + "\nfunc twice(b Box, s string) string {\n\tb
 law FunctionOnAnExternTypeIsCalledInTheMethodForm(k int) {
 	let n = strconv.Itoa(k)
 	let src = "import ext\n\nfunc Main(argc int) string {\n\tlet h = ext.New()\n\th.Add(\"<\")\n\tlet got = ext.Twice(h, \"" + n + "\")\n\tgot + \"|\" + h.Get()\n}\n"
-	handlesTypeRun(handlesOwnFnStd, ergoTypeRows, src) == "<" + n + n + "|<" + n + n
+	handlesTypeRun(handlesOwnFnStd, ergoTypeRows, src) == "<"+n+n+"|<"+n+n
 }
 
 // handleSlotsRows are the native.externs rows of a 0-type-parameter slots
