@@ -541,21 +541,14 @@ func evaluateOverPrelude(preludeSrc string, src string, want []string) EvalAnswe
 	try EvaluatePackage(&prog, "main", want, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{})
 }
 
-// AnEvaluatorGapIsUndecided: evaluator own-gaps (calling an operation on a
-// provider bound via `with context`, calling an unimplemented extern) report
-// Undecided without halting later tests, while genuine user defects (an
-// out-of-bounds slice index) still FAIL. Mutant: testexec-own-gap-is-a-fail.
+// AnEvaluatorGapIsUndecided: an evaluator own-gap (today an extern with no
+// evaluator native) reports Undecided without halting later tests, while
+// genuine user defects (an out-of-bounds slice index) still FAIL. A call on
+// a provider bound by `with context` is evaluated now, not a gap.
+// Mutant: testexec-own-gap-is-a-fail.
 law AnEvaluatorGapIsUndecided(which uint8) {
-	let kind = which % uint8(3)
+	let kind = which % uint8(2)
 	if kind == uint8(0) {
-		let src = "type Counter {\n\tNext(n int) int,\n}\n\ntype Adder { Step int } implements Counter\n\nfunc Next(a Adder, n int) int {\n\tn + a.Step\n}\n\nfunc use(x int) int needs Counter {\n\tCounter.Next(x)\n}\n\ntest WithCtx {\n\twith context { Counter: Adder{Step: 1} } {\n\t\tassert use(2) == 3\n\t}\n}\n\ntest After {\n\tassert 1 == 1\n}\n"
-		let _ = evaluateSource(src, []string{"WithCtx", "After"}, EvalSelection{Law: "", Run: ""}) catch {
-		case Undecided as u:
-			return u.Name == "WithCtx" && strings.Contains(u.Reason, "with context") && u.Others.Len() == 0 && u.Decided == "ok After (evaluated)\n"
-		}
-		return false
-	}
-	if kind == uint8(1) {
 		let src = "extern go strings.ToUpper func up(s string) string\n\ntest UnimplExtern {\n\tassert up(\"a\") == \"A\"\n}\n\ntest After {\n\tassert 1 == 1\n}\n"
 		let _ = evaluateSource(src, []string{"UnimplExtern", "After"}, EvalSelection{Law: "", Run: ""}) catch {
 		case Undecided as u:

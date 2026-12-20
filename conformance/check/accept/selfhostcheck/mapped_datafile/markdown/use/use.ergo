@@ -1,0 +1,7 @@
+import ../data/note.md
+
+// Port is the port the note's frontmatter names.
+func Port() int { note.Frontmatter.Port }
+
+// Body is the note's text.
+func Body() string { note.Md }
