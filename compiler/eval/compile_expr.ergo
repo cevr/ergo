@@ -2150,34 +2150,51 @@ func compileExprNativeBuilder(prog Program, ctx CompileUnitCtx, t uint32) bool {
 		return false
 	}
 	let pkg = prog.Types.Pkg[int(named)]
-	if pkg == ctx.PkgIdx || int(pkg) >= prog.PkgPaths.Len() {
-		return false
-	}
-	let path = prog.PkgPaths[int(pkg)]
+	int(pkg) < prog.PkgPaths.Len() && pkg != ctx.PkgIdx && compileExprStdStrings(prog.PkgPaths[int(pkg)])
+}
+
+// compileExprStdStrings is whether path names std strings, in any of the
+// forms a package path takes (std's own, the module's, the full import).
+func compileExprStdStrings(path string) bool {
 	path == "strings" || path == "std/strings" || path == "github.com/cevr/ergo/std/strings"
 }
 
-// BuilderIsTheNativeOnlyForStdStringsOutsideIt: a package's own record
-// Builder runs its own WriteByte, in its package and from another; std
-// strings' Builder runs its bodies inside std strings (its law
-// BuilderConcatenates), and a caller outside it gets the native, with the
-// same text. Before the fix any type named Builder took the native
-// methods, so b.WriteByte inside std/strings indexed the native builders
-// with a record's handle and the host panicked (wf10
-// ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE).
-// Mutants: eval-builder-native-by-name-alone,
-// eval-builder-native-in-its-own-package.
-law BuilderIsTheNativeOnlyForStdStringsOutsideIt(twice bool) {
+// compileExprBuilderDecl is a package's own record Builder, declared as
+// std strings declares its Builder, and compileExprBuilderBody writes n
+// bytes to one and checks its text.
+let compileExprBuilderDecl = "type Builder { buf []byte }\n\nfunc NewBuilder() Builder { Builder{buf: []byte{}} }\n\nfunc WriteByte(b mut Builder, c byte) { b.buf = b.buf.Append(c) }\n\nfunc String(b Builder) string { b.buf.Text() }\n\nfunc Len(b Builder) int { b.buf.Len() }\n\n"
+
+func compileExprBuilderBody(twice bool, ctor string) string {
 	let want = if twice { "2" } else { "1" }
-	let decl = "type Builder { buf []byte }\n\nfunc NewBuilder() Builder { Builder{buf: []byte{}} }\n\nfunc WriteByte(b mut Builder, c byte) { b.buf = b.buf.Append(c) }\n\nfunc String(b Builder) string { b.buf.Text() }\n\nfunc Len(b Builder) int { b.buf.Len() }\n\n"
-	let body = "\tlet mut b = NewBuilder()\n\tfor _ in 0.." + want + " {\n\t\tb.WriteByte(byte(97))\n\t}\n\tassert b.Len() == " + want + " && b.String().Len() == " + want + "\n"
-	let own = decl + "test Own {\n" + body + "}\n"
+	"test Own {\n\tlet mut b = " + ctor + "()\n\tfor _ in 0.." + want + " {\n\t\tb.WriteByte(byte(97))\n\t}\n\tassert b.Len() == " + want + " && b.String().Len() == " + want + "\n}\n"
+}
+
+// BuilderOfAnotherPackageRunsItsOwn: a type named Builder outside std
+// strings is not the VM's native builder: its WriteByte, Len and String
+// run, from another package and in its own. Before the fix any type named
+// Builder took the native methods and indexed the native builders with a
+// record's handle (wf10
+// ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE).
+// Mutant: eval-builder-native-by-name-alone.
+law BuilderOfAnotherPackageRunsItsOwn(twice bool) {
+	let outside = "import lib\n\n" + compileExprBuilderBody(twice, "lib.NewBuilder")
+	assert compileExprVerdictsAt("lib", compileExprBuilderDecl, outside) == []string{"ok Own"}
+	verdictLinesOf(compileExprBuilderDecl+compileExprBuilderBody(twice, "NewBuilder")) == []string{"ok Own"}
+}
+
+// StdStringsBuilderIsNativeOnlyOutsideIt: inside std strings its Builder's
+// constructor and methods both run from source (std/strings' own law
+// BuilderConcatenates), and a caller outside gets the native for both,
+// with the same text. Before the fix b.WriteByte inside std/strings took
+// the native on NewBuilder's record and the host panicked: index out of
+// range [0] with length 0 (wf10
+// ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE).
+// Mutant: eval-builder-native-in-its-own-package.
+law StdStringsBuilderIsNativeOnlyOutsideIt(twice bool) {
+	let own = compileExprBuilderDecl + compileExprBuilderBody(twice, "NewBuilder")
 	assert compileExprVerdictsAt("strings", own, "") == []string{"ok Own"}
-	assert verdictLinesOf(own) == []string{"ok Own"}
-	let outside = "import lib\n\ntest Own {\n" + strings.ReplaceAll(body, "NewBuilder()", "lib.NewBuilder()") + "}\n"
-	assert compileExprVerdictsAt("lib", decl, outside) == []string{"ok Own"}
-	let native = "import strings\n\ntest Own {\n" + strings.ReplaceAll(body, "NewBuilder()", "strings.NewBuilder()") + "}\n"
-	compileExprVerdictsAt("strings", decl, native) == []string{"ok Own"}
+	let native = "import strings\n\n" + compileExprBuilderBody(twice, "strings.NewBuilder")
+	compileExprVerdictsAt("strings", compileExprBuilderDecl, native) == []string{"ok Own"}
 }
 
 // compileExprVerdictsAt is the verdict lines of the package at libPath
