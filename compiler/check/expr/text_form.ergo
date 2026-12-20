@@ -133,7 +133,7 @@ law AnInterpolatedPartHasNoTextFormExactlyWhereStageZeroSaysSo(pick uint8, impor
 		textFormRow{decl: "", typ: "[]int", refused: true},
 		textFormRow{decl: "", typ: "int", refused: false},
 	}
-	let r = rows[int(pick) % rows.Len()]
+	let r = rows[int(pick)%rows.Len()]
 	let lib = imported && r.decl != ""
 	let typ = if lib { textFormQualify(r.typ) } else { r.typ }
 	let main = if lib { "import lib\n" } else { r.decl }
@@ -156,7 +156,7 @@ func textFormQualify(t string) string {
 		return "lib." + t
 	}
 	let head = t[0:i]
-	let arg = t[i+1:t.Len()-1]
+	let arg = t[i+1 : t.Len()-1]
 	let q = if arg == "Rec" { "lib.Rec" } else { arg }
 	"lib." + head + "[" + q + "]"
 }
