@@ -196,6 +196,12 @@ outcome() {
 	printf '%s' "$3" | awk 'NR > 1 { printf "%s", "\\n" } { printf "%s", $0 }'
 	echo
 }
+# recordobs FILE: the recorded observation FILE, with an exit observation
+# whose error line is empty ("exit 0|42" as want/cabs.obs spells it) read
+# as observation()'s "exit 0 |42".
+recordobs() {
+	sed 's/^exit \([0-9][0-9]*\)|/exit \1 |/' "$1"
+}
 # judgeout TIER OBS: the outcome of a tier that ran; under record oracle an
 # authored program's tier agrees or disagrees with its recorded observation,
 # in oracle-less mode it writes an obs row, with WANTOBS set the tier must
@@ -209,6 +215,12 @@ judgeout() {
 		fi
 	elif [ -n "$no_go" ]; then
 		outcome "$1" obs "$2"
+	elif [ -n "$refusedobs" ] && [ "$kind" = pkg ]; then
+		if [ "$2" = "$refusedobs" ]; then
+			outcome "$1" agree ""
+		else
+			outcome "$1" disagree "$2"
+		fi
 	elif [ -n "$wantobs" ]; then
 		if [ "$2" = "$wantobs" ]; then
 			outcome "$1" disagree "$wantobs"
@@ -226,15 +238,25 @@ judgeout() {
 judge() {
 	name=$1 kind=$2 result=$3 d=$4
 	wantobs=
+	refusedobs=
 	goobs=
 	recobs=
+	gorefused=
+	if [ -f "$c/goroute/refused-extern-c.txt" ]; then
+		gorefused=$(sed -n "s/^$name //p" "$c/goroute/refused-extern-c.txt" | head -n 1)
+	fi
 	if [ -z "$no_go" ]; then
-		set +e
-		"$out/goroute.bin" "$name" >"$d/stdout" 2>"$d/stderr"
-		status=$?
-		set -e
-		goobs=$(observation "$result" "$status" "$d/stdout" "$d/stderr")
-		outcome go oracle "$goobs"
+		if [ -n "$gorefused" ]; then
+			goobs=$gorefused
+			outcome go oracle "$gorefused"
+		else
+			set +e
+			"$out/goroute.bin" "$name" >"$d/stdout" 2>"$d/stderr"
+			status=$?
+			set -e
+			goobs=$(observation "$result" "$status" "$d/stdout" "$d/stderr")
+			outcome go oracle "$goobs"
+		fi
 	fi
 	if [ -z "$no_go" ] && [ -n "$(sed -n "s/^$name //p" "$root/compiler/nb2/testdata/oracle-wrong.txt" | head -n 1)" ]; then
 		want="$root/compiler/nb2/testdata/$name.want"
@@ -245,11 +267,17 @@ judge() {
 			[ "$wantobs" != "$goobs" ] || wantobs=
 		fi
 	fi
+	if [ -n "$gorefused" ]; then
+		obsfile=$root/compiler/nb2/testdata/want/$name.obs
+		[ -f "$obsfile" ] || die "no recorded observation for $name: run nb2agree.sh -record"
+		refusedobs=$(recordobs "$obsfile")
+		wantobs=$refusedobs
+	fi
 	if [ -n "$record_oracle" ]; then
 		if [ "$kind" = pkg ]; then
 			obsfile=$root/compiler/nb2/testdata/want/$name.obs
 			[ -f "$obsfile" ] || die "no recorded observation for $name: run nb2agree.sh -record"
-			recobs=$(cat "$obsfile")
+			recobs=$(recordobs "$obsfile")
 			outcome record oracle "$recobs"
 		fi
 	elif [ "$kind" = pkg ] && [ -z "$no_go" ]; then
@@ -262,7 +290,7 @@ judge() {
 			mv "$tmp" "$obsfile"
 		else
 			[ -f "$obsfile" ] || die "no recorded observation for $name: run nb2agree.sh -record"
-			recobs=$(cat "$obsfile")
+			recobs=$(recordobs "$obsfile")
 			if [ "$recobs" = "$expectobs" ]; then
 				outcome record agree "$goobs"
 			else
