@@ -78,6 +78,12 @@ let TagQueue = uint8(19)
 // TagQueueOpen identifies a queue.OpenQueue handle in VM.Queues at index Aux.
 let TagQueueOpen = uint8(20)
 
+// TagTask identifies a task.Task handle in VM.TaskCells at index Aux.
+let TagTask = uint8(40)
+
+// TagTaskSet identifies a tasks.Set handle in VM.TaskCells at index Aux.
+let TagTaskSet = uint8(41)
+
 // Val is a flat, pointer-free runtime value cell stored across registers, locals, and the VM stack.
 type Val {
 	Tag  uint8,
