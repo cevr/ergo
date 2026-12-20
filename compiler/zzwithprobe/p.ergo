@@ -1,0 +1,110 @@
+type Num {
+	Get() int,
+}
+
+type Tag {
+	Name() string,
+}
+
+type fixed { n int } implements Num
+
+func Get(f fixed) int { f.n }
+
+type named { s string } implements Tag
+
+func Name(t named) string { t.s }
+
+type both { n int, s string } implements Num, Tag
+
+func Get(b both) int { b.n }
+
+func Name(b both) string { b.s }
+
+type Bad {}
+
+func read() int needs Num { Num.Get() }
+
+test A {
+	let r = with context { Num: fixed{n: 7} } {
+		let p = Num.Get()
+		let q = with context { Num: fixed{n: 63} } { Num.Get() }
+		p * 10000 + q * 100 + Num.Get()
+	}
+	assert r == 76307
+}
+
+test B {
+	let r = with context { Num: fixed{n: 3} } {
+		let f = func() int { Num.Get() }
+		with context { Num: fixed{n: 5} } { read() * 10 + f() }
+	}
+	assert r == 55
+}
+
+func outF() int fails Bad needs Num {
+	with context { Num: fixed{n: 99} } {
+		if Num.Get() > 0 {
+			return Bad
+		}
+	}
+	Num.Get()
+}
+
+test CF {
+	let r = with context { Num: fixed{n: 4} } {
+		let _ = outF() catch {
+		case Bad:
+			0
+		}
+		Num.Get()
+	}
+	assert r == 4
+}
+
+func outR() int fails Bad needs Num {
+	with context { Num: fixed{n: 99} } {
+		if Num.Get() > 0 {
+			return 0
+		}
+	}
+	Num.Get()
+}
+
+test CR {
+	let r = with context { Num: fixed{n: 4} } {
+		let _ = outR() catch {
+		case Bad:
+			0
+		}
+		Num.Get()
+	}
+	assert r == 4
+}
+
+func bad(k int) int fails Bad {
+	if k > 0 {
+		return Bad
+	}
+	0
+}
+
+test D {
+	let r = with context { Num: fixed{n: 6} } {
+		let c = with context { Num: fixed{n: 99} } { bad(1) } catch {
+		case Bad:
+			Num.Get()
+		}
+		c * 100 + Num.Get()
+	}
+	assert r == 606
+}
+
+test EJ {
+	let r = with context { Num, Tag: both{n: 5, s: "t"} } { Tag.Name() + "\(Num.Get())" }
+	assert r == "t5"
+}
+
+test ES {
+	let r = with context { Num: fixed{n: 5}, Tag: named{s: "t"} } { Tag.Name() + "\(Num.Get())" }
+	assert r == "t5"
+}

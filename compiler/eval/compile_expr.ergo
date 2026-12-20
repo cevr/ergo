@@ -1687,6 +1687,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let tr = p.Tree
 	let ce = syntax.CallExprOf(tr, id)
 	let mut fun = unparenNode(tr, ce.Fun)
+	if compileStmtWithContext(prog, ctx, fb, id, fun, wantType) {
+		return
+	}
 	if wireCompileCall(prog, ctx, fb, id, fun) {
 		return
 	}
@@ -1797,6 +1800,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			if emitPkgOrNativeCall(prog, ctx, fb, pkgNum, pkgPath, selName, ce.Args, targRun, id) {
 				return
 			}
+		}
+		if compileStmtOpCall(prog, ctx, fb, id, fun, targRun) {
+			return
 		}
 		let recvT = ResolveExprType(prog, ctx, fb, se.X, TypeVoid)
 		let fi = FieldIndexByName(prog.Types, recvT, selName)
