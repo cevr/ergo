@@ -10,7 +10,6 @@ import compiler/check/types
 import compiler/nativert
 import compiler/nb2/backend
 import compiler/nb2/fromcheck
-import compiler/nb2/interp
 import compiler/syntax
 import compiler/testplan
 import exec
@@ -34,26 +33,21 @@ func Judge(n NativeRunner, prog load.Program, root string, externs string, filte
 }
 
 // LawHost is the host a law run answers each host operation of a case
-// from: run is interp.CallHost bound where NewLawHost ran, under the
-// providers in force there, the processor count ergo_os_num_cpu answers,
-// the Host links and locks go through and the opening of a root
-// (interp.RunHost's h and open). Only an entry that holds Ambient makes
-// one (ergo test's host route), so the path every runner shares names
-// neither interp.CallHost nor a held context: a binary with no host
-// (ergo-nb2) links no host call. A run with none refuses a case that
-// reaches the host.
+// from (interp.CallHost): the providers in force where NewLawHost ran,
+// the processor count ergo_os_num_cpu answers, the Host links and locks
+// go through, and the opening of a root (interp.RunHost's h and open).
+// Only an entry that holds Ambient makes the providers (ergo test's host
+// route); a run with none refuses a case that reaches the host.
 type LawHost {
-	run func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result,
+	ctx   Context[fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner],
+	cores int,
+	links option.Option[fs.Host],
+	open  func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed,
 }
 
 // NewLawHost is the host of the providers in force at its call.
 func NewLawHost(cores int, links option.Option[fs.Host], open own func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) LawHost needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
-	let ctx = InForce[fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner]()
-	LawHost{run: func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result {
-		with ctx {
-			interp.CallHost(m, fi, args, inits, cores, links, open)
-		}
-	}}
+	LawHost{ctx: InForce[fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner](), cores: cores, links: links, open: open}
 }
 
 // runnerCase is one law case as the host gate sees it: Folder is the test

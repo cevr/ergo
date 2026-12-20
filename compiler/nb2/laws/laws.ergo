@@ -834,9 +834,8 @@ func runInterpCase(m mut interp.Machine, inited mut bool, reuseInits bool, args 
 }
 
 // lawsHostCase runs one case on m with host answering each host operation
-// it reaches (the host's interp.CallHost, bound where the host was made,
-// recorded on m.Tape for the SSA machine to replay), or as runInterpCase
-// does when there is no host.
+// it reaches (interp.CallHost, recorded on m.Tape for the SSA machine to
+// replay), or as runInterpCase does when there is no host.
 func lawsHostCase(m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int, host option.Option[LawHost]) interp.Result {
 	let h = match host {
 	case option.Some as hv:
@@ -848,7 +847,9 @@ func lawsHostCase(m mut interp.Machine, inited mut bool, reuseInits bool, args [
 	m.Out = strings.NewBuilder()
 	m.SometimesHits = []int{}
 	let fresh = !(*inited) || !reuseInits
-	let r = h.run(m, m.P.Entry, args, fresh)
+	let r = with h.ctx {
+		interp.CallHost(m, m.P.Entry, args, fresh, h.cores, h.links, h.open)
+	}
 	if fresh && reuseInits && r.Kind == interp.RValue {
 		*inited = true
 	}
