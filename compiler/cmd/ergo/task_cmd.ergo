@@ -1414,7 +1414,8 @@ law TaskListNamesEachTaskOnce(n uint8, changed uint8) {
 }
 
 // taskRunCountingRunner is the law's exec.Runner: it runs no command,
-// counts each Run in Runs and answers success.
+// answers the copy's cp, counts each Run of the task in Runs and answers
+// success.
 type taskRunCountingRunner {
 	Runs sync.Ref[int],
 } implements exec.Runner
@@ -1425,6 +1426,10 @@ func taskRunIsLawTask(c exec.Command) bool {
 }
 
 func Run(r taskRunCountingRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if c.Name == "cp" {
+		// The copy a step runs in (task.CopyCommand): no run of the task.
+		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	}
 	if !taskRunIsLawTask(c) {
 		return exec.NotFound{Name: c.Name}
 	}
@@ -1752,6 +1757,10 @@ func taskRunsLawFails(r taskRunsLawRunner, name string) bool {
 }
 
 func Run(r taskRunsLawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if c.Name == "cp" {
+		// The copy a step runs in (task.CopyCommand): no step of the law.
+		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	}
 	if !taskRunsLawIsStep(c) {
 		return exec.NotFound{Name: c.Name}
 	}
