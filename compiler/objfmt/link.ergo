@@ -1107,6 +1107,110 @@ func linkDigest(image []byte) []byte {
 // arm64 executable is linked dyld-loaded and ad hoc signed (see
 // machoexec.ergo); objects of two machines, thread-local storage,
 // constructors and common symbols are a typed NotLinked.
+type linkArchiveCand { raw []byte, defs []string }
+
+// linkAddStaticArchives adds to objs the members of the static archives
+// archives (System V ar archives, read through ReadArchive) that define a
+// strong undefined symbol of the objects already linked, to a fixpoint;
+// a static line naming a plain object adds that object too.
+func linkAddStaticArchives(objs [][]byte, archives [][]byte) [][]byte fails NotLinked {
+	let mut out = [][]byte{}
+	for o in objs {
+		out = out.Append(o)
+	}
+	let mut cands = []linkArchiveCand{}
+	let mut added = []bool{}
+	for a in archives {
+		if a.Len() >= 8 && a[0:8].Text() == "!<arch>\n" {
+			let (members, _) = ReadArchive(a) catch {
+			case CorruptArchive as e:
+				return linkRefuse("archive", "static archive: \(e.Reason) at offset \(e.Offset)")
+			}
+			for m in members {
+				let d = DecodeELF64(m.Bytes) catch {
+				case DecodeError as e:
+					return linkRefuse("archive", "static archive member \(m.Name): \(e.Reason) at offset \(e.Offset)")
+				}
+				let mut defs = []string{}
+				for s in int(d.FirstGlobal)..d.SymNames.Len() {
+					let sh = d.SymShndx[s]
+					if sh != uint32(0) && sh < shnLoReserve && sh != shnCommon && d.SymNames[s] != "" {
+						defs = defs.Append(d.SymNames[s])
+					}
+				}
+				cands = cands.Append(linkArchiveCand{raw: m.Bytes, defs: defs})
+				added = added.Append(false)
+			}
+		} else {
+			out = out.Append(a)
+		}
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		let mut defined = Map[string, bool]{}
+		let mut need = Map[string, bool]{}
+		for i in 0..out.Len() {
+			let d = DecodeELF64(out[i]) catch {
+			case DecodeError as e:
+				return linkRefuse("decode", "input \(i): \(e.Reason) at offset \(e.Offset)")
+			}
+			for s in int(d.FirstGlobal)..d.SymNames.Len() {
+				let nm = d.SymNames[s]
+				if nm == "" {
+					continue
+				}
+				let sh = d.SymShndx[s]
+				if sh == uint32(0) {
+					if d.SymBinds[s] != BindWeak && nm != "_GLOBAL_OFFSET_TABLE_" {
+						need[nm] = true
+					}
+				} else if sh < shnLoReserve && sh != shnCommon {
+					defined[nm] = true
+				}
+			}
+		}
+		let mut pick = -1
+		for j in 0..cands.Len() {
+			if pick >= 0 || added[j] {
+				continue
+			}
+			for nm in cands[j].defs {
+				let needed = match need.Get(nm) {
+				case option.Some{Value: _}:
+					true
+				case option.None:
+					false
+				}
+				let have = match defined.Get(nm) {
+				case option.Some{Value: _}:
+					true
+				case option.None:
+					false
+				}
+				if needed && !have {
+					pick = j
+					break
+				}
+			}
+		}
+		if pick >= 0 {
+			added[pick] = true
+			out = out.Append(cands[pick].raw)
+			changed = true
+		}
+	}
+	out
+}
+
+// LinkExecutableWithArchives is LinkExecutable for a link whose static
+// link c lines add archives: the members that define the objects' strong
+// undefined symbols join objs before the link, as an ld archive does.
+func LinkExecutableWithArchives(format LinkFormat, objs [][]byte, entry string, archives [][]byte) Linked fails NotLinked {
+	let all = try linkAddStaticArchives(objs, archives)
+	try LinkExecutable(format, all, entry)
+}
+
 func LinkExecutable(format LinkFormat, objs [][]byte, entry string) Linked fails NotLinked {
 	match format {
 	case LinkMachO64:
