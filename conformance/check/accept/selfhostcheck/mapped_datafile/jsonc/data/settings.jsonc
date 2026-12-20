@@ -1,0 +1,7 @@
+// settings of the service
+{
+  /* the name it answers to */
+  "name": "relay",
+  "port": 8080, // the port
+  "tags": ["a", "b",],
+}
