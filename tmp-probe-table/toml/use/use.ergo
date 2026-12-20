@@ -1,0 +1,4 @@
+import ../data/f.toml
+
+// V is the file's value.
+func V() string { "\(f.Value)" }
