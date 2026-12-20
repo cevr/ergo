@@ -156,11 +156,12 @@ law ExternRunsItsRowsBody(a int16, b int16, first bool) {
 }
 
 // A row may name a function of another package than the extern's: its
-// unexported body runs.
+// unexported body runs. (The in-memory loader names both units "main", so
+// the row's package is the first of them, lib, not the extern's.)
 // Mutant: eval-externrows-row-package-is-the-externs.
 law ExternRunsARowsBodyInAnotherPackage(a int16) {
 	let src = "extern go example.com/x.Dbl func dbl(a int) int\n\ntest Dbl {\n\tassert dbl(\(a)) == \(int(a)*2+1)\n}\n"
-	let rows = Map[string, ExternBody]{"example.com/x.Dbl": ExternBody{Package: "lib", Function: "twice"}}
+	let rows = Map[string, ExternBody]{"example.com/x.Dbl": ExternBody{Package: "main", Function: "twice"}}
 	externrowsAllOk(externrowsVerdicts("func twice(a int) int { a*2 + 1 }\n", src, rows), 1)
 }
 
@@ -181,15 +182,6 @@ test ExternWithNoServingRowIsTheRefusal {
 	for i, v in vs {
 		assert v.Status == StatusDefect && strings.Contains(v.Reason+v.Message, "the evaluator has no native for extern main." + names[i])
 	}
-}
-
-test ZZDebug {
-	let vs = externrowsVerdicts("", externrowsModule(3, 4, true), externrowsModuleRows)
-	let mut s = ""
-	for v in vs { s = s + v.VerdictLine + " / " + v.Reason + " / " + v.Message + " || " }
-	let vs2 = externrowsVerdicts("func twice(a int) int { a*2 + 1 }\n", "extern go example.com/x.Dbl func dbl(a int) int\n\ntest Dbl {\n\tassert dbl(3) == 7\n}\n", Map[string, ExternBody]{"example.com/x.Dbl": ExternBody{Package: "lib", Function: "twice"}})
-	for v in vs2 { s = s + v.VerdictLine + " / " + v.Reason + " / " + v.Message + " || " }
-	assert s == ""
 }
 
 // An extern the evaluator has a native for runs the native, row or none.
