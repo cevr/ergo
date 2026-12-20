@@ -329,48 +329,33 @@ func refinedTypeNameAt(s store.Store, k expr.Pkg, byName Map[string, int], types
 	-1
 }
 
-// refinedConvAt is the index in byKey's list of the refined type the
-// typer typed the callee fun of a call as: a conversion's type stands at
+// refinedConvAt is the type the typer typed the callee fun of a call as,
+// as a RefinedType's Key reads it, and the path of the import declaring
+// it ("" for the package's own or none): a conversion's type stands at
 // its callee (T(c) or pkg.T(c), expr's conversionTarget), so this reads
-// the checker's own resolution of the call; -1 when fun is no refined
-// type.
-func refinedConvAt(s store.Store, k expr.Pkg, typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], byKey Map[string, int], file int, fun dense.ID[syntax.Node]) int {
+// the checker's own resolution of the call.
+func refinedConvAt(s store.Store, k expr.Pkg, typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], file int, fun dense.ID[syntax.Node]) (string, string) {
 	match typeAtPNode(s, k, typesAt, file, fun) {
 	case option.Some{Value: ty0}:
 		let ty = infer.Unmarked(s, ty0)
 		let kind = store.KindOfType(s, ty)
-		let key = if kind == store.KNamed {
-			store.TypeNameText(s, store.ArgOf(s, ty))
-		} else if kind == store.KInstance && store.OperandsOf(s, ty).Len() == 0 {
-			refImportKey(k, store.OriginOfType(s, ty))
-		} else if kind == store.KForeign && store.ArgOf(s, ty) < k.Foreign.Len() {
-			k.Foreign[store.ArgOf(s, ty)].Key
-		} else {
-			""
+		if kind == store.KNamed {
+			return (store.TypeNameText(s, store.ArgOf(s, ty)), "")
 		}
-		match byKey.Get(key) {
-		case option.Some{Value: i}:
-			i
-		case option.None:
-			-1
+		if kind == store.KInstance && store.OperandsOf(s, ty).Len() == 0 {
+			// An import's type is an instance of no arguments of its
+			// declaration (types.Resolve).
+			let x = store.OriginOfType(s, ty)
+			let imp = int(x.Import)
+			if x.Import != uint32(store.ForeignBit) && imp >= 1 && imp <= k.Ifaces.Len() && int(x.Decl) < k.Ifaces[imp-1].Decls.Len() {
+				let ifc = k.Ifaces[imp-1]
+				return (ifc.Path + "." + ifc.Decls[int(x.Decl)].Name, ifc.Path)
+			}
 		}
+		("", "")
 	case option.None:
-		-1
+		("", "")
 	}
-}
-
-// refImportKey is "path.Name" of the import's type declaration x names
-// (an import's type is an instance of no arguments of its declaration,
-// types.Resolve), as a foreign type's Key reads; "" for none.
-func refImportKey(k expr.Pkg, x store.XRef) string {
-	if x.Import == uint32(store.ForeignBit) {
-		return if int(x.Decl) < k.Foreign.Len() { k.Foreign[int(x.Decl)].Key } else { "" }
-	}
-	let imp = int(x.Import)
-	if imp < 1 || imp > k.Ifaces.Len() || int(x.Decl) >= k.Ifaces[imp-1].Decls.Len() {
-		return ""
-	}
-	k.Ifaces[imp-1].Path + "." + k.Ifaces[imp-1].Decls[int(x.Decl)].Name
 }
 
 // refAdmitsString is whether the string constant written raw, of length
@@ -392,21 +377,48 @@ func refArithOpText(p syntax.Parsed, tokIdx int) string {
 	""
 }
 
+// ImportedRefinements is the refined types of the imports a package
+// converts constants into, decided when a conversion first names one of
+// an import's types: Load decides the import at a path (the package k
+// holds as a dep), Loaded holds each path's answer and Decided counts the
+// imports decided, once each however many conversions name them.
+type ImportedRefinements {
+	Load    func(k expr.Pkg, path string) []RefinedType,
+	Loaded  Map[string, bool],
+	Decided int,
+}
+
+// NoImportedRefinements is no import's refined types.
+func NoImportedRefinements() ImportedRefinements {
+	ImportedRefinements{Load: refLoadNone, Loaded: Map[string, bool]{}, Decided: 0}
+}
+
+// refLoaded is whether loaded holds path.
+func refLoaded(loaded Map[string, bool], path string) bool {
+	match loaded.Get(path) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+func refLoadNone(_ expr.Pkg, _ string) []RefinedType { []RefinedType{} }
+
 // RefinementUses checks conversions, literals, arithmetic, slices, and zero
 // values of the package's refined types refs, and the conversions of a
-// constant into the refined types of its imports, imported.
-func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType, imported []RefinedType) []Diag {
+// constant into the refined types of its imports, as imported decides
+// them.
+func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType, imported mut ImportedRefinements) []Diag {
 	let mut out = []Diag{}
-	if refs.Len() == 0 && imported.Len() == 0 {
-		return out
-	}
 	let mut byName = Map[string, int]{}
 	for i, r in refs {
 		byName[r.Name] = i
 	}
 	// Every refined type a conversion can name, by its type as the typer
-	// types it (refinedConvAt).
-	let all = refs.Concat(imported)
+	// types it (refinedConvAt); an import's join when a conversion first
+	// names one of its types.
+	let mut all = refs
 	let mut byKey = Map[string, int]{}
 	for i, r in all {
 		byKey[r.Key] = i
@@ -459,7 +471,21 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 			} else if kd == syntax.KCallExpr {
 				let ce = syntax.CallExprOf(tr, node)
 				if ce.Trailing == dense.NoID[syntax.Node]() && syntax.Len(ce.Args) == 1 {
-					let ri = refinedConvAt(s, k, typesAt, byKey, f, ce.Fun)
+					let (key, path) = refinedConvAt(s, k, typesAt, f, ce.Fun)
+					if path != "" && !refLoaded(imported.Loaded, path) {
+						imported.Loaded[path] = true
+						imported.Decided = imported.Decided + 1
+						for r in imported.Load(k, path) {
+							byKey[r.Key] = all.Len()
+							all = all.Append(r)
+						}
+					}
+					let ri = match byKey.Get(key) {
+					case option.Some{Value: found}:
+						found
+					case option.None:
+						-1
+					}
 					if ri >= 0 {
 						let r = all[ri]
 						let arg = syntax.Item(tr, ce.Args, 0)
@@ -572,7 +598,8 @@ func refineLines(src string, refs []RefinedType) []string {
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let t = expr.Check(&s, k)
 	let mut out = []string{}
-	for d in RefinementUses(s, k, t, refs, []RefinedType{}) {
+	let mut none = NoImportedRefinements()
+	for d in RefinementUses(s, k, t, refs, &none) {
 		out = out.Append(d.Message)
 	}
 	out
@@ -596,8 +623,9 @@ func refineImportLines(libSrc string, mainSrc string, imported []RefinedType) []
 	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
 	let kMain = expr.WithDeps(k0, []expr.Dep{expr.Dep{Path: "lib", S: sLib, K: kLib}})
 	let t = expr.Check(&sMain, kMain)
+	let mut lib = ImportedRefinements{Load: func(_ expr.Pkg, _ string) []RefinedType { imported }, Loaded: Map[string, bool]{}, Decided: 0}
 	let mut out = []string{}
-	for d in RefinementUses(sMain, kMain, t, []RefinedType{}, imported) {
+	for d in RefinementUses(sMain, kMain, t, []RefinedType{}, &lib) {
 		out = out.Append(d.Message)
 	}
 	out

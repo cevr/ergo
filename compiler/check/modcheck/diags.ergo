@@ -118,26 +118,24 @@ func refinedTypesOf(refs []facts.Refined, parsed []syntax.Parsed, path string, q
 	out
 }
 
-// importedRefinedTypes is the refined types of the packages k imports
-// whose syntax it holds, each package's decided once here, however many
-// conversions name them, and how many packages facts decided.
-func importedRefinedTypes(k expr.Pkg) ([]diag.RefinedType, int) {
-	let mut out = []diag.RefinedType{}
-	let mut decided = 0
+// importedRefinedTypes is the refined types of the import at path that
+// k holds as a dep with its syntax, decided by facts (diag's
+// ImportedRefinements.Load: RefinementUses asks once per import that a
+// conversion names).
+func importedRefinedTypes(k expr.Pkg, path string) []diag.RefinedType {
 	for ifc in k.Ifaces {
+		if ifc.Path != path {
+			continue
+		}
 		for d in k.Deps {
-			if d.Path != ifc.Path || !importedRefines(d.K.Parsed) {
+			if d.Path != path || !importedRefines(d.K.Parsed) {
 				continue
 			}
 			let mut ds = d.S
-			decided = decided + 1
-			for r in refinedTypesOf(facts.Refinements(&ds, d.K), d.K.Parsed, d.Path, ifc.Name) {
-				out = out.Append(r)
-			}
-			break
+			return refinedTypesOf(facts.Refinements(&ds, d.K), d.K.Parsed, d.Path, ifc.Name)
 		}
 	}
-	(out, decided)
+	[]diag.RefinedType{}
 }
 
 // importedRefines is whether a file of parsed declares a type with a
@@ -306,8 +304,8 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 		ds = ds.Append(g)
 	}
 	let refs = refinedTypesOf(facts.Refinements(&s, d.K), d.K.Parsed, "", "")
-	let (imported, _) = importedRefinedTypes(d.K)
-	for g in diag.RefinementUses(d.S, d.K, d.T, refs, imported) {
+	let mut imported = diag.ImportedRefinements{Load: importedRefinedTypes, Loaded: Map[string, bool]{}, Decided: 0}
+	for g in diag.RefinementUses(d.S, d.K, d.T, refs, &imported) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Alternatives(d.K.Files, d.K.U, d.K.Ps) {
@@ -358,12 +356,12 @@ func refineUseLines(libSrc string, mainSrc string) ([]string, int) {
 	let t = expr.Check(&sMain, kMain)
 	let mut s = sMain
 	let refs = refinedTypesOf(facts.Refinements(&s, kMain), kMain.Parsed, "", "")
-	let (imported, decided) = importedRefinedTypes(kMain)
+	let mut imported = diag.ImportedRefinements{Load: importedRefinedTypes, Loaded: Map[string, bool]{}, Decided: 0}
 	let mut out = []string{}
-	for g in diag.RefinementUses(sMain, kMain, t, refs, imported) {
+	for g in diag.RefinementUses(sMain, kMain, t, refs, &imported) {
 		out = out.Append(g.Message)
 	}
-	(out, decided)
+	(out, imported.Decided)
 }
 
 // PatternConstantRefusedExactlyWhenTheAutomatonRejects: a string constant
