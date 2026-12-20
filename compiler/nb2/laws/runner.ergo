@@ -59,14 +59,24 @@ type runnerCase { Folder string }
 
 // runnerCaseHost is the host a law case may ask: host only for a case
 // that runs in a test folder, as a test reaches a host only through a
-// context that needs TestAmbient, in its fresh folder (rows.md, Test's
+// context whose row holds TestAmbient, in its fresh folder (rows.md, Test's
 // ambient 2 to 5); a case with none gets no host, and its host
 // operations are refused by name (runnerOutsideFolder).
-func runnerCaseHost(c runnerCase, host option.Option[LawHost]) option.Option[LawHost] {
+func runnerCaseHost[H](c runnerCase, host option.Option[H]) option.Option[H] {
 	if c.Folder == "" {
 		return option.None
 	}
 	host
+}
+
+// ACaseGetsTheHostOnlyInATestFolder: the gate hands a case the host it is
+// given when the case has a test folder, and none when it has none.
+law ACaseGetsTheHostOnlyInATestFolder(folder string, h int) {
+	let got = runnerCaseHost(runnerCase{Folder: folder}, option.Some[int]{Value: h})
+	if folder == "" {
+		return got == option.None
+	}
+	got == option.Some[int]{Value: h}
 }
 
 // runnerOutsideFolder is the refusal of a law case that reaches the host
