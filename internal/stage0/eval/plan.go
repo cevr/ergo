@@ -40,6 +40,10 @@ type funcPlan struct {
 	// call outside a generic body; bodyForm is its state.
 	body     fastBody
 	bodyForm uint8
+	// outside is the native plan for callers outside fn.Pkg when fn
+	// has both an Ergo body and a std-name native (natives.go); nil for
+	// every other callee.
+	outside *funcPlan
 	// instances are a generic function's instances by the key of their
 	// type arguments (instanceOf).
 	instances map[string]*planInstance
@@ -133,6 +137,15 @@ func (in *interp) planOf(fn *check.Func) *funcPlan {
 			p.nat = in.goBodyNative(src.Target)
 		}
 	} else {
+		if nat := nativeOf(fn); nat != nil {
+			p.outside = &funcPlan{
+				fn:            fn,
+				nat:           nat,
+				collection:    p.collection,
+				takes:         p.takes,
+				appendsString: p.appendsString,
+			}
+		}
 		if fn.Pkg.Info == nil {
 			ice("the package of %s has no Info", fn.Name)
 		}
@@ -163,5 +176,14 @@ func (in *interp) planAt(xf *facts, fn *check.Func) *funcPlan {
 	}
 	p := in.planOf(fn)
 	xf.plan = p
+	return p
+}
+
+// callerPlan returns p.outside when the caller is outside p.fn.Pkg and
+// the call is not a non-template symbolic run; otherwise it returns p.
+func (in *interp) callerPlan(fr *frame, p *funcPlan) *funcPlan {
+	if p.outside != nil && fr != nil && fr.pkg != p.fn.Pkg && (in.sym == nil || in.sym.tmpl) {
+		return p.outside
+	}
 	return p
 }
