@@ -880,7 +880,7 @@ func mutantExploredAttempts(killer string, outcomes []mutantExploredOutcome) []m
 		out = out.Append(mutants.AttemptOutcome{
 			Killer:     killer,
 			Failed:     o.Killed,
-			TimedOut:   o.Why != "",
+			TimedOut:   false,
 			Skipped:    false,
 			DurationMs: int64(0),
 			Why:        o.Why,
@@ -2237,7 +2237,7 @@ func evaluateOneMutation(
 			attempts = attempts.Append(mutants.AttemptOutcome{
 				Killer:     killer,
 				Failed:     v.Kind == mutantFixtureKilled,
-				TimedOut:   v.Kind == mutantFixtureUnjudged,
+				TimedOut:   false,
 				Skipped:    false,
 				DurationMs: int64(0),
 				Why:        if v.Kind == mutantFixtureUnjudged { v.Why } else { "" },
@@ -2251,7 +2251,7 @@ func evaluateOneMutation(
 				attempts = attempts.Append(mutants.AttemptOutcome{
 					Killer:     killer,
 					Failed:     false,
-					TimedOut:   true,
+					TimedOut:   runCode == 124,
 					Skipped:    false,
 					DurationMs: int64(0),
 					Why:        mutantUnjudgedWhy(bound, runCode, said),
@@ -2321,26 +2321,7 @@ func evaluateOneMutation(
 			restoreMutantScratchFile(scratchFile, origSrc)
 			return mutantsFail{Code: 2, Message: ff.Name + ": " + ff.Reason}
 		}
-		let killed = runRes.Status == 1
-		if !killed && runRes.Status != 0 {
-			attempts = attempts.Append(mutants.AttemptOutcome{
-				Killer:     killer,
-				Failed:     false,
-				TimedOut:   true,
-				Skipped:    false,
-				DurationMs: int64(0),
-				Why:        bound.mutantUnjudgedWhy(runRes.Status, runRes.Stderr),
-			})
-			continue
-		}
-		attempts = attempts.Append(mutants.AttemptOutcome{
-			Killer:     killer,
-			Failed:     killed,
-			TimedOut:   false,
-			Skipped:    false,
-			DurationMs: int64(0),
-			Why:        "",
-		})
+		attempts = attempts.Append(bound.mutantKillerAttempt(killer, filterPat, runRes))
 	}
 	restoreMutantScratchFile(scratchFile, origSrc)
 
@@ -2358,6 +2339,68 @@ func evaluateOneMutation(
 		SkippedReason: "",
 		Attempts:      attempts,
 	}
+}
+
+// mutantKillerAttempt is the attempt of a killer run that ergo test -k
+// filterPat ("^NAME$") ended with res: 0 leaves the row alive; 1 (a
+// refutation) kills; 2 kills only when the run decided the killer itself
+// failed (its own FAIL line and the FAIL summary: a body's defect, which
+// docs/spec/runtime.md Tests 3 exits 2), and is ergo test's refusal when it
+// decided no verdict for it; any other status judges nothing, and only 124
+// (the deadline) is a timeout.
+func mutantKillerAttempt(b MutantBound, killer string, filterPat string, res exec.Result) mutants.AttemptOutcome {
+	let name = strings.TrimSuffix(strings.TrimPrefix(filterPat, "^"), "$")
+	let killed = res.Status == 1 || (res.Status == 2 && mutantKillerFailedIn(name, res.Stdout))
+	let why = if killed || res.Status == 0 { "" } else { b.mutantUnjudgedWhy(res.Status, res.Stderr) }
+	mutants.AttemptOutcome{Killer: killer, Failed: killed, TimedOut: res.Status == 124, Skipped: false, DurationMs: int64(0), Why: why}
+}
+
+// mutantKillerFailedIn reports whether stdout holds a decided run's FAIL
+// summary and a FAIL verdict line of the test or law named name.
+func mutantKillerFailedIn(name string, stdout string) bool {
+	let mut own = false
+	let mut summary = false
+	for line in strings.Split(stdout, "\n") {
+		if strings.HasPrefix(line, "FAIL (") {
+			summary = true
+		}
+		for prefix in []string{"FAIL " + name, "FAIL law " + name} {
+			if strings.HasPrefix(line, prefix) {
+				let rest = line[prefix.Len():line.Len()]
+				own = own || rest == "" || strings.HasPrefix(rest, ":") || strings.HasPrefix(rest, " ")
+			}
+		}
+	}
+	own && summary
+}
+
+// KillerThatFailsUnderTheMutantIsAKill: over the runs ergo test gives a
+// killer (it passes, 0; it is refuted, 1; its body defects, 2 with its own
+// FAIL line; another test's FAIL line under 2; refused, 2 with no verdict;
+// the deadline, 124; a signal, 137), the row is killed exactly when the
+// killer itself failed (refuted or defected), survived when it passed,
+// and otherwise unjudged with the run's own reason, a TIMEOUT only at 124.
+law KillerThatFailsUnderTheMutantIsAKill(pick uint8, secs uint16) {
+	let b = MutantBound{Memory: uint64(0), DeadlineSecs: int(secs) + 1}
+	let name = "RowArgInstancesKeepTypeIdentity"
+	let killer = "p:law:" + name
+	let runs = []exec.Result{
+		exec.Result{Status: 0, Stdout: "ok law " + name + " (proved: 1 case)\nPASS (1 tests)\n", Stderr: ""},
+		exec.Result{Status: 1, Stdout: "FAIL law " + name + " (case 1 of 1, every value): false\nFAIL (1 of 1 tests)\n", Stderr: "error: 1 of 1 tests failed\n"},
+		exec.Result{Status: 2, Stdout: "FAIL law " + name + " (case 1 of 1, every value): defect: match failed (evaluated)\nFAIL (1 of 1 tests)\n", Stderr: "error: 1 of 1 tests failed\n"},
+		exec.Result{Status: 2, Stdout: "FAIL law " + name + "Other: defect: boom\nFAIL (1 of 1 tests)\n", Stderr: "error: 1 of 1 tests failed\n"},
+		exec.Result{Status: 2, Stdout: "", Stderr: "ergo test: p: refused: check failed\n"},
+		exec.Result{Status: 124, Stdout: "", Stderr: ""},
+		exec.Result{Status: 137, Stdout: "", Stderr: ""},
+	}
+	let k = int(pick) % runs.Len()
+	let res = runs[k]
+	let a = b.mutantKillerAttempt(killer, "^"+name+"$", res)
+	let row = mutants.JudgeEvaluation(mutants.MutantEvaluation{Name: "r", Origin: "", File: "p/a.ergo", Decl: "f", Op: "", Rule: "", Gap: "", NamedKillers: []string{killer}, Cached: false, InvalidReason: "", SkippedReason: "", Attempts: []mutants.AttemptOutcome{a}})
+	let killed = k == 1 || k == 2
+	let want = if killed { mutants.StatusKilled } else if k == 0 { mutants.StatusSurvived } else { mutants.StatusUnjudged }
+	let note = if k == 5 { "timeout" } else if killed || k == 0 { "" } else { b.mutantUnjudgedWhy(res.Status, res.Stderr) }
+	row.Status == want && row.TimedOut == (k == 5) && row.Note == note && (k != 4 || strings.Contains(row.Note, "refused: ergo test: p: refused: check failed"))
 }
 
 // mutantRefusalReason is the first line of a refused killer run's stderr:
