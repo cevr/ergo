@@ -395,6 +395,23 @@ static int64_t stop_body(void *clo, const void *arg, void *out) {
     return 0;
 }
 
+/* The way out of a Stop that does not stop (a broken law, not a wait
+   of the test): a fiber that yields up to 256 turns and, when the Stop
+   has not returned by then, pushes the value the parked Pop waits for,
+   so the task ends Done and the law that wants Stopped names the break. */
+static int stop_returned;
+
+static void stop_rescuer(void *arg) {
+    (void)arg;
+    for (int i = 0; i < 256 && !stop_returned; i++) {
+        ergo_yield();
+    }
+    if (!stop_returned) {
+        int64_t v = 9;
+        (void)ergo_queue_push(stop_q, &v);
+    }
+}
+
 /* A task that starts a child parked as stop_body is and joins it. */
 static int64_t stop_parent_body(void *clo, const void *arg, void *out) {
     (void)arg;
@@ -423,7 +440,11 @@ static void stop_main(void *arg) {
     void *tk = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
     ergo_closure_drop(b);
     ergo_yield();
+    stop_returned = 0;
+    ErgoFiber *rescue = ergo_spawn(stop_rescuer, NULL);
     ergo_task_stop_join(tk);
+    stop_returned = 1;
+    (void)ergo_join(rescue);
     LAW("StopWakesAParkedTaskAndRunsItsExitAction", stop_len == 1 && stop_log[0] == 3 && *ergo_task_fiber_word(tk) == NULL);
     ExitOut ex = {7, 7};
     ergo_task_exit(&ex, tk, 8u);
@@ -439,7 +460,11 @@ static void stop_main(void *arg) {
     ergo_closure_drop(p);
     ergo_yield();
     ergo_yield();
+    stop_returned = 0;
+    rescue = ergo_spawn(stop_rescuer, NULL);
     ergo_task_stop_join(tk);
+    stop_returned = 1;
+    (void)ergo_join(rescue);
     LAW("StopReachesTheChildItsTargetJoins", stop_len == 2 && stop_log[0] == 6 && stop_log[1] == 5);
     ergo_handle_drop(tk);
     ergo_handle_drop(stop_q);
