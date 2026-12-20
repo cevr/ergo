@@ -128,6 +128,32 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 	}
 	if kd == syntax.KReturnStmt {
 		let rs = syntax.ReturnStmtOf(tr, id)
+		if fb.SeqBody {
+			match dense.Unpack(rs.Result) {
+			case option.Some{Value: res}:
+				if rs.Fail {
+					CompileExprNode(prog, ctx, fb, res, fb.SeqFailType, true)
+					EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+					return
+				}
+				CompileExprNode(prog, ctx, fb, res, fb.SeqRetType, false)
+				if fb.SeqHasVal {
+					EmitOp(prog, OpStoreCap, uint8(0), fb.SeqValCap, uint32(0), uint32(0), fb.File, id)
+				} else {
+					EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+				}
+				EmitOp(prog, OpBool, uint8(0), uint32(1), uint32(0), uint32(0), fb.File, id)
+				EmitOp(prog, OpStoreCap, uint8(0), fb.SeqFlagCap, uint32(0), uint32(0), fb.File, id)
+				EmitOp(prog, OpBool, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+				EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			case option.None:
+				EmitOp(prog, OpBool, uint8(0), uint32(1), uint32(0), uint32(0), fb.File, id)
+				EmitOp(prog, OpStoreCap, uint8(0), fb.SeqFlagCap, uint32(0), uint32(0), fb.File, id)
+				EmitOp(prog, OpBool, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+				EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			}
+			return
+		}
 		match dense.Unpack(rs.Result) {
 		case option.Some{Value: res}:
 			if rs.Fail {
@@ -668,6 +694,25 @@ func compileForStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 	fb.Loops = fb.Loops[0 : fb.Loops.Len()-1]
 }
 
+// seqLoopElementType reports whether t is a Seq's function form (func(yield
+// func(v T) bool)) and, when it is, the element type T; fallback, when not
+// void, is the checker's element type for the loop's value binding.
+func seqLoopElementType(tp TypePool, t uint32, fallback uint32) (uint32, bool) {
+	let u = UnwrapType(tp, t)
+	if int(u) < tp.Kind.Len() && tp.Kind[int(u)] == KindFunc && tp.Count[int(u)] >= uint32(1) {
+		let yt = tp.FieldType[int(tp.Aux[int(u)])]
+		let yu = UnwrapType(tp, yt)
+		if int(yu) < tp.Kind.Len() && tp.Kind[int(yu)] == KindFunc && tp.Count[int(yu)] >= uint32(1) {
+			let elemT = tp.FieldType[int(tp.Aux[int(yu)])]
+			if fallback != TypeVoid {
+				return (fallback, true)
+			}
+			return (elemT, true)
+		}
+	}
+	(fallback, false)
+}
+
 func compileRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node]) {
 	let p = parsedAt(ctx, fb.File)
 	let tr = p.Tree
@@ -690,6 +735,94 @@ func compileRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 	}
 	if !isIntRange {
 		let colT = ResolveExprType(prog, ctx, fb, rs.X, TypeVoid)
+		let (elemT, isSeqCol) = seqLoopElementType(prog.Types, colT, LookupNodeType(*ctx, fb.File, rs.Value))
+		if isSeqCol {
+			let yieldT = InternFunc(&prog.Types, []uint32{elemT}, TypeBool, TypeVoid)
+			let flagSlot = AllocLocalSlot(fb, dense.NoID[store.PNode](), TypeBool, false)
+			let hasVal = fb.ReturnType != TypeVoid
+			let valSlot = if hasVal { AllocLocalSlot(fb, dense.NoID[store.PNode](), fb.ReturnType, false) } else { uint32(0) }
+			EmitOp(prog, OpBool, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			EmitOp(prog, OpStoreLocal, uint8(0), flagSlot, uint32(0), uint32(0), fb.File, id)
+			let capStart = uint32(prog.CapRefs.Len())
+			let mut col = capCollector{Seen: Map[string, bool]{}, CapDefs: []dense.ID[store.PNode]{}, CapTypes: []uint32{}, CapIsRef: []bool{}}
+			collectFreeVarsInNode(ctx, fb, rs.Body, &col, prog)
+			let flagDefP = bind.PNodeOf(ctx.K.Ps, int(fb.File), id)
+			col.CapDefs = col.CapDefs.Append(flagDefP)
+			col.CapTypes = col.CapTypes.Append(TypeBool)
+			col.CapIsRef = col.CapIsRef.Append(false)
+			prog.CapRefs = prog.CapRefs.Append(ClosureCapRef{FromUpval: false, Idx: flagSlot})
+			if hasVal {
+				let valDefP = bind.PNodeOf(ctx.K.Ps, int(fb.File), rs.Value)
+				col.CapDefs = col.CapDefs.Append(valDefP)
+				col.CapTypes = col.CapTypes.Append(fb.ReturnType)
+				col.CapIsRef = col.CapIsRef.Append(false)
+				prog.CapRefs = prog.CapRefs.Append(ClosureCapRef{FromUpval: false, Idx: valSlot})
+			}
+			let tplIdx = uint32(prog.ClosureTpls.Len())
+			prog.ClosureTpls = prog.ClosureTpls.Append(RunSpan{Start: capStart, Len: uint32(col.CapDefs.Len())})
+			let pStart = uint32(prog.ParamTypes.Len())
+			prog.ParamTypes = prog.ParamTypes.Append(elemT)
+			prog.ParamMut = prog.ParamMut.Append(false)
+			prog.ParamNames = prog.ParamNames.Append("v")
+			let cbFnIdx = uint32(prog.Fns.Len())
+			let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, fb.File, p, id)
+			prog.Fns = prog.Fns.Append(FnMeta{
+				Name:       "seqFor@\(ln):\(cl)",
+				Pkg:        ctx.PkgIdx,
+				Kind:       FnKindClosure,
+				TypeIdx:    yieldT,
+				ParamCount: uint32(1),
+				ParamStart: pStart,
+				CapCount:   uint32(col.CapDefs.Len()),
+				SlotCount:  uint32(1),
+				CodeStart:  uint32(0),
+				CodeLen:    uint32(0),
+				FailsType:  TypeVoid,
+				ReturnType: TypeBool,
+				File:       fb.File,
+				Node:       uint32(dense.Index(id)),
+				Line:       ln,
+				Col:        cl,
+				FileName:   fname,
+				IsNative:   false,
+				NativeID:   NatNone,
+				IsMethod:   false,
+				RecvName:   "",
+				IsEqLaw:    false,
+				GuardNode:  uint32(0),
+				HasGuard:   false,
+				HasParams:  false,
+			})
+			ctx.PendingClosures = ctx.PendingClosures.Append(PendingClosure{
+				FnIdx:       cbFnIdx,
+				File:        fb.File,
+				NodeIdx:     uint32(dense.Index(id)),
+				CapDefs:     col.CapDefs,
+				CapTypes:    col.CapTypes,
+				CapIsRef:    col.CapIsRef,
+				TypeParams:  fb.TypeParams,
+				TypeParamID: fb.TypeParamID,
+				Synth:       synthSeqLoop,
+				Callee:      uint32(dense.Index(rs.Body)),
+				NoneT:       uint32(dense.Index(rs.Value)),
+				SomeT:       fb.ReturnType,
+				Why:         fb.FailsType,
+			})
+			CompileExprNode(prog, ctx, fb, rs.X, colT, false)
+			EmitOp(prog, OpMakeClosure, uint8(0), cbFnIdx, tplIdx, uint32(0), fb.File, id)
+			EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(1), uint32(0), fb.File, id)
+			EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			EmitOp(prog, OpLoadLocal, uint8(0), flagSlot, uint32(0), uint32(0), fb.File, id)
+			let skipRet = EmitJumpOp(prog, OpJumpIfFalse, fb.File, id)
+			if hasVal {
+				EmitOp(prog, OpLoadLocal, uint8(0), valSlot, uint32(0), uint32(0), fb.File, id)
+				EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			} else {
+				EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			}
+			PatchJumpTarget(prog, skipRet, CurrentPC(*prog))
+			return
+		}
 		CompileExprNode(prog, ctx, fb, rs.X, colT, false)
 		EmitOp(prog, OpRangeInit, uint8(1), colT, uint32(0), uint32(0), fb.File, rs.X)
 	}
@@ -1282,4 +1415,23 @@ func compilePatternNodeBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnB
 		return appendPatNode(prog, PatNode{Kind: PatBind, TypeIdx: bt, ConstIdx: uint32(0), Slot: slot, ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: textOfNameNode(p, id)})
 	}
 	appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
+}
+
+// EvalSeqForInTypeIsTheYieldCallbackType: a Seq's type is the function form
+// func(yield func(v T) bool), so the loop's element type is the yield
+// callback's parameter T, and a slice is not a Seq. Mutant:
+// eval-seq-for-in-runs-as-empty-collection.
+law EvalSeqForInTypeIsTheYieldCallbackType() {
+	let mut tp = NewTypePool()
+	let yieldFn = InternFunc(&tp, []uint32{TypeInt}, TypeBool, TypeVoid)
+	let seqFn = InternFunc(&tp, []uint32{yieldFn}, TypeVoid, TypeVoid)
+	let seqT = AllocNamedType(&tp, KindDefined, uint32(0), "Seq", seqFn)
+	let yieldFn2 = InternFunc(&tp, []uint32{TypeString}, TypeBool, TypeVoid)
+	let seqFn2 = InternFunc(&tp, []uint32{yieldFn2}, TypeVoid, TypeVoid)
+	let seqT2 = AllocNamedType(&tp, KindDefined, uint32(0), "Seq2", seqFn2)
+	let (elem1, ok1) = seqLoopElementType(tp, seqT, TypeVoid)
+	let (elem2, ok2) = seqLoopElementType(tp, seqT2, TypeString)
+	let sliceT = InternSlice(&tp, TypeInt)
+	let (_, ok3) = seqLoopElementType(tp, sliceT, TypeVoid)
+	ok1 && elem1 == TypeInt && ok2 && elem2 == TypeString && !ok3
 }

@@ -7,6 +7,9 @@ import compiler/syntax
 import dense
 import option
 
+// synthSeqLoop marks the pending closure of a for-in over a Seq, whose body is a loop body block.
+let synthSeqLoop = uint8(5)
+
 // LoopPatch records pending break or continue instruction indices within an active loop.
 type LoopPatch {
 	Breaks        []uint32,
@@ -38,6 +41,12 @@ type FnBuilder {
 	CodeStart   uint32,
 	IsLaw       bool,
 	Writebacks  []Writeback,
+	SeqBody     bool,
+	SeqFlagCap  uint32,
+	SeqValCap   uint32,
+	SeqHasVal   bool,
+	SeqRetType  uint32,
+	SeqFailType uint32,
 }
 
 // Writeback is a borrow of a place (&p.f, &xs[i]) passed to a call: the
@@ -395,6 +404,12 @@ func newBuilder(pkgIdx uint32, file uint32, fnIdx uint32, failsType uint32, retT
 		CodeStart:   uint32(0),
 		IsLaw:       isLaw,
 		Writebacks:  []Writeback{},
+		SeqBody:     false,
+		SeqFlagCap:  uint32(0),
+		SeqValCap:   uint32(0),
+		SeqHasVal:   false,
+		SeqRetType:  TypeVoid,
+		SeqFailType: TypeVoid,
 	}
 }
 
@@ -1305,6 +1320,55 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 		let pc = ctx.PendingClosures[idx]
 		idx = idx + 1
 		let fnMeta = prog.Fns[int(pc.FnIdx)]
+		if pc.Synth == synthSeqLoop {
+			let f = int(pc.File)
+			let p = ctx.K.Parsed[f]
+			let bodyNode = syntax.NodeAt(p.Tree, int(pc.Callee))
+			let valueNode = syntax.NodeAt(p.Tree, int(pc.NoneT))
+			let startPC = CurrentPC(*prog)
+			prog.Fns[int(pc.FnIdx)].CodeStart = startPC
+			let mut fb = newBuilder(ctx.PkgIdx, pc.File, pc.FnIdx, TypeVoid, TypeBool, pc.TypeParams, pc.TypeParamID, false)
+			for ci, defP in pc.CapDefs {
+				fb.CapByDef[LocalDefKey(defP)] = uint32(ci)
+				fb.CapTypes = fb.CapTypes.Append(pc.CapTypes[ci])
+				fb.CapIsRef = fb.CapIsRef.Append(pc.CapIsRef[ci])
+			}
+			let elemT = if int(fnMeta.ParamStart) < prog.ParamTypes.Len() { prog.ParamTypes[int(fnMeta.ParamStart)] } else { TypeVoid }
+			let defOpt = if syntax.KindOf(p.Tree, valueNode) == syntax.KIdent && textOfNameNode(p, valueNode) != "_" {
+				dense.OptOf(bind.PNodeOf(ctx.K.Ps, f, valueNode))
+			} else {
+				dense.NoID[store.PNode]()
+			}
+			let _ = AllocLocalSlot(&fb, defOpt, elemT, false)
+			fb.ParamCount = uint32(1)
+			let hasVal = pc.SomeT != TypeVoid
+			let flagCap = uint32(pc.CapDefs.Len()) - (if hasVal { uint32(2) } else { uint32(1) })
+			fb.SeqBody = true
+			fb.SeqFlagCap = flagCap
+			fb.SeqValCap = if hasVal { flagCap + uint32(1) } else { uint32(0) }
+			fb.SeqHasVal = hasVal
+			fb.SeqRetType = pc.SomeT
+			fb.SeqFailType = pc.Why
+			fb.Loops = fb.Loops.Append(LoopPatch{Breaks: []uint32{}, Continues: []uint32{}, IterDepth: uint32(0), ScopeLocalLen: fb.SlotCount})
+			CompileBlockStmtNode(prog, ctx, &fb, bodyNode, false, TypeVoid, false)
+			let lp = fb.Loops[fb.Loops.Len()-1]
+			let truePC = CurrentPC(*prog)
+			EmitOp(prog, OpBool, uint8(0), uint32(1), uint32(0), uint32(0), pc.File, bodyNode)
+			EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), pc.File, bodyNode)
+			let falsePC = CurrentPC(*prog)
+			EmitOp(prog, OpBool, uint8(0), uint32(0), uint32(0), uint32(0), pc.File, bodyNode)
+			EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), pc.File, bodyNode)
+			for j in lp.Continues {
+				PatchJumpTarget(prog, j, truePC)
+			}
+			for j in lp.Breaks {
+				PatchJumpTarget(prog, j, falsePC)
+			}
+			prog.Fns[int(pc.FnIdx)].CodeLen = CurrentPC(*prog) - startPC
+			prog.Fns[int(pc.FnIdx)].SlotCount = fb.SlotCount
+			prog.Fns[int(pc.FnIdx)].CapCount = uint32(pc.CapDefs.Len())
+			continue
+		}
 		if pc.Synth != uint8(0) {
 			prog.Fns[int(pc.FnIdx)].CodeStart = CurrentPC(*prog)
 			compileMachineSynthBody(prog, ctx, pc)
