@@ -13,6 +13,7 @@ func Members(k []syntax.Parsed) []Diag {
 		if p.Failed {
 			continue
 		}
+		out = out.Concat(membersLawsOnly(f, p))
 		for i in 0..syntax.NumNodes(p.Tree) {
 			let x = syntax.NodeAt(p.Tree, i)
 			let kd = syntax.KindOf(p.Tree, x)
@@ -52,6 +53,60 @@ func Members(k []syntax.Parsed) []Diag {
 		}
 	}
 	out
+}
+
+// membersLawsOnly is S108 at the name of each type of the file p whose
+// operation type declares laws and no operations, no method and no
+// ..include (stage 0's collectLaws, internal/stage0/check/laws.go): such a
+// type is written as a top-level law.
+func membersLawsOnly(f int, p syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(p.Tree, d)
+		match dense.Unpack(td.Spec) {
+		case option.Some{Value: sp}:
+			match syntax.ViewOf(p.Tree, sp) {
+			case syntax.InterfaceType as it:
+				let mut ops = 0
+				let mut first = ""
+				for j in 0..syntax.Len(it.Members) {
+					match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
+					case syntax.Field:
+						ops = ops + 1
+					case syntax.LawDecl as ld:
+						if first == "" {
+							first = syntax.NodeText(p, ld.Name)
+						}
+					case _:
+					}
+				}
+				if ops == 0 && first != "" {
+					let name = syntax.NodeText(p, td.Name)
+					let at = syntax.NodePos(p, td.Name)
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, td.Name) - at, Code: CodeType, Message: "\(name) has laws and no operations; write it as a top-level law: law \(first)(…) { … }"})
+				}
+			case _:
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// ALawsOnlyTypeIsATopLevelLaw: an operation type of seed n's form with a
+// law and no method or ..include is S108 at its name; the same type with
+// one method, or with one include, is clean.
+law ALawsOnlyTypeIsATopLevelLaw(n int) {
+	let m = (n%3 + 3) % 3
+	let lawName = if n/3%2 == 0 { "Holds" } else { "Keeps" }
+	let member = []string{"", "\tGet() int,\n", "\t..Closer,\n"}[m]
+	let src = "type W {\n" + member + "\tlaw " + lawName + "() { true },\n}\n"
+	let p = syntax.Parse(src)
+	let want = if m == 0 { []Diag{diag9Span(src, "W", CodeType, "W has laws and no operations; write it as a top-level law: law "+lawName+"(…) { … }")} } else { []Diag{} }
+	!p.Failed && Members([]syntax.Parsed{p}) == want
 }
 
 func constraintOnly(p syntax.Parsed, x dense.ID[syntax.Node], it syntax.InterfaceType) bool {
