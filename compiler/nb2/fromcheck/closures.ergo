@@ -802,8 +802,9 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 // through its slot (shareParam): viaBlock, viaLit and nested run to what
 // Go's capture by variable gives (closuresStayWant). A trailing block
 // fills the parameter before a hidden final CallSite (types.md, Call
-// sites 4), so it stays there too, and the call is what nb2 refuses
-// next (site). A literal that escapes (stored in a let another let
+// sites 4), so it stays there too, and the call passes its own site:
+// viaSite's block and its caller see one b, (1+1)*2 as on the Go route
+// (site). A literal that escapes (stored in a let another let
 // reads) is still refused by the name it captures. A capture whose root
 // the call around the literal also passes mutably (plain(&c, func() {
 // … }), the shape of ui.Column(f) { count(f, n) }) is refused by name:
@@ -818,7 +819,7 @@ law StayingBlockSharesTheMutParameterItsCallWrites() {
 	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc Main(argc int) string {\n\tlet mut c = Box{v: argc, log: \"\"}\n\tplain(&c, func() { c.v = c.v + 10 })\n\t\"\\(c.v)\"\n}\n") == "refused: closure: c is passed mutably to the call whose literal or block captures it, and nb2 copies a mut argument in and out (types.md, Function values 3)"
 	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc viaLit(b mut Box) {\n\tplain(b, func() { b.v = b.v + 10 })\n}\n\nfunc Main(argc int) string {\n\tlet mut x = Box{v: argc, log: \"\"}\n\tviaLit(&x)\n\t\"\\(x.v)\"\n}\n") == "refused: closure: b is passed mutably to the call whose literal or block captures it, and nb2 copies a mut argument in and out (types.md, Function values 3)"
 	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc stored(b mut Box) {\n\tlet g = func() { b.v = b.v + 10 }\n\tlet h = g\n\tplain(b, h)\n}\n\nfunc Main(argc int) string {\n\tlet mut x = Box{v: argc, log: \"\"}\n\tstored(&x)\n\t\"\\(x.v)\"\n}\n") == "refused: closure: a frame nb2 cannot prove non-escaping captures b, written after the capture (types.md, Function values 3)"
-	assert closuresRunIn("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc site(body func(), at CallSite) {\n\tlet _ = at\n\tbody()\n}\n\nfunc viaSite(b mut Box) {\n\tsite() {\n\t\tb.v = b.v + 1\n\t}\n\tb.v = b.v * 2\n}\n\nfunc Main(argc int) string {\n\tlet mut x = Box{v: argc, log: \"\"}\n\tviaSite(&x)\n\t\"\\(x.v)\"\n}\n", prelude) == "refused: call: 1 arguments for 2 parameters"
+	assert closuresRunIn("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc site(body func(), at CallSite) {\n\tlet _ = at\n\tbody()\n}\n\nfunc viaSite(b mut Box) {\n\tsite() {\n\t\tb.v = b.v + 1\n\t}\n\tb.v = b.v * 2\n}\n\nfunc Main(argc int) string {\n\tlet mut x = Box{v: argc, log: \"\"}\n\tviaSite(&x)\n\t\"\\(x.v)\"\n}\n", prelude) == "4"
 	assert closuresRunIn("type Frame { n int }\n\ntype Style { gap int }\n\nfunc Plain() Style { Style{gap: 0} }\n\nfunc Column(f mut Frame, style Style, body func(), at CallSite) {\n\tlet _ = at\n\tf.n = f.n + style.gap + 1\n\tbody()\n}\n\nfunc count(f mut Frame, n int) { f.n = f.n + n }\n\nfunc countView(f mut Frame, n int) {\n\tColumn(f, Plain()) {\n\t\tcount(f, n)\n\t}\n}\n\nfunc Main(argc int) string {\n\tlet mut f = Frame{n: 0}\n\tcountView(&f, argc)\n\t\"\\(f.n)\"\n}\n", prelude) == "refused: closure: f is passed mutably to the call whose literal or block captures it, and nb2 copies a mut argument in and out (types.md, Function values 3)"
 	true
 }
@@ -1332,8 +1333,12 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at
 	if at != fb.pkg && !emptyRow(s, ops[np+2]) {
 		return refuse("call: a function value of another package's type that needs capabilities")
 	}
-	if np != argNodes.Len() {
-		return refuse("call: \(argNodes.Len()) arguments for \(np) parameters")
+	// A final CallSite the call leaves out is bound to the call's own
+	// site, as for a call of a declared function (types.md, Call sites 2).
+	let sited = callsLeavesSite(td, ops, argNodes.Len())
+	let bound = argNodes.Len() + (if sited { 1 } else { 0 })
+	if np != bound {
+		return refuse("call: \(bound) arguments for \(np) parameters")
 	}
 	let mark = fb.backs.Len()
 	let mut byRef = false
@@ -1347,6 +1352,9 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at
 		}
 		let pt = try typeIn(pb, at, ops[i], sub)
 		args = args.Append(try exprTo(pb, fb, an, pt))
+	}
+	if sited {
+		args = args.Append(try callsSite(pb, fb, n, try typeIn(pb, at, ops[np-1], sub)))
 	}
 	args = args.Concat(try capArgs(pb, fb, ops[np+2], []dense.ID[store.TKey]{}))
 	let rt = try typeIn(pb, at, ops[np], sub)
