@@ -456,7 +456,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				seenInst = seenInst.Put(w.Key, true)
 				let dKey = "\(w.Pkg)#\(w.Fn)"
 				let disp = instDisplayName(&pb, metas, metaByKey, dKey, w.Targs)
-				let f = fromcheck.Func(&pb, w.Pkg, w.Fn, w.Targs) catch {
+				let f = fromcheck.LowerPending(&pb, w) catch {
 				case fromcheck.Refused as rf:
 					let item = builtinBody(declIsBuiltin(metas, metaByKey, dKey), Refusal{
 						Func:  disp,
