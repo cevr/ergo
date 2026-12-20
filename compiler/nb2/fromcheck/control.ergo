@@ -660,7 +660,47 @@ func parentOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense
 // it: every use reads it (controlUsesRead) and no task's moving body
 // captures it by a move (controlMoved), which hands it to that task.
 func localReadOnly(pb mut Pb, fb mut Fb, pn dense.ID[store.PNode]) bool fails Refused {
+	if try controlCloseOperand(pb, fb, pn) {
+		return false
+	}
 	(try controlUsesRead(pb, fb, pn)) && !(try controlMoved(pb, fb, pn))
+}
+
+// controlCloseOperand is whether pn is a parameter of a Close function:
+// that Close is its release, so its frame never releases it again (std/fs
+// hostFile's Close(f own hostFile) lends f to its helper).
+func controlCloseOperand(pb mut Pb, fb mut Fb, pn dense.ID[store.PNode]) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut at = try controlNodeOf(pb, fb, pn)
+	for syntax.KindOf(tr, at) != syntax.KField {
+		at = match try parentOf(pb, fb, at) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return false
+		}
+		if syntax.KindOf(tr, at) == syntax.KBlockStmt || syntax.KindOf(tr, at) == syntax.KFuncLit {
+			return false
+		}
+	}
+	let mut up = at
+	for syntax.KindOf(tr, up) != syntax.KFuncDecl {
+		up = match try parentOf(pb, fb, up) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return false
+		}
+		if syntax.KindOf(tr, up) == syntax.KFuncLit {
+			return false
+		}
+	}
+	for f in (try typedOf(pb, fb)).K.Fns {
+		if f.File == fb.file && f.Decl == up {
+			return f.Close
+		}
+	}
+	false
 }
 
 // controlUsesRead is whether every use of the binding whose declaration
@@ -3397,17 +3437,20 @@ law FrameEndClosesItsCapturedCloser() {
 
 // controlLendSrc lends a Closer let to touch, whose parameter is not
 // own, and reads the Ref its Close counts on after the frame ended: the
-// frame that bound it closes it once (resources R5, R17).
-let controlLendSrc = "import sync\n\ntype Capture { closes sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc touch(c Capture, n int) int { c.closes.Get() + n }\n\nfunc held(closes sync.Ref[int], n int) int {\n\tlet c = Capture{closes: closes}\n\ttouch(c, n)\n}\n\nfunc Main(argc int) int {\n\tlet closes = sync.NewRef[int](0)\n\tlet got = held(closes, argc)\n\tgot*10 + closes.Get()\n}\n"
+// frame that bound it closes it once (resources R5, R17). Owned's Close
+// lends its own operand to bump: that Close is its release, run once.
+let controlLendSrc = "import sync\n\ntype Capture { closes sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc touch(c Capture, n int) int { c.closes.Get() + n }\n\nfunc held(closes sync.Ref[int], n int) int {\n\tlet c = Capture{closes: closes}\n\ttouch(c, n)\n}\n\ntype Owned { closes sync.Ref[int] } implements Closer\n\nfunc Close(o own Owned) {\n\tbump(o)\n}\n\nfunc bump(o Owned) {\n\to.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc owned(closes sync.Ref[int]) {\n\tlet o = Owned{closes: closes}\n\tlet _ = o.closes\n}\n\nfunc Main(argc int) int {\n\tlet closes = sync.NewRef[int](0)\n\tlet got = held(closes, argc)\n\towned(closes)\n\tgot*10 + closes.Get()\n}\n"
 
 // LentCloserIsClosedByItsFrame: a Closer let whose only use besides a
 // field read is a lend to a parameter that is not own is closed once at
 // its block's end, as the Go lowering closes it (resources R5, R17):
-// held lends c to touch, which reads 0 closes, and Main reads 1.
+// held lends c to touch, which reads 0 closes; owned's o is closed
+// once, its Close lending it on without closing it again; Main reads 2.
 //
-// Kills 'fromcheck-lent-closer-argument-leaks'.
+// Kills 'fromcheck-lent-closer-argument-leaks' and
+// 'fromcheck-close-releases-its-own-operand'.
 law LentCloserIsClosedByItsFrame() {
-	assert controlFrameRun(controlLendSrc) == "11"
+	assert controlFrameRun(controlLendSrc) == "12"
 	true
 }
 
