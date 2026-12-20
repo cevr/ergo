@@ -21,6 +21,12 @@ import strings
 // block calls (caps, as the Go checker's footprint.go keeps them) but the
 // frame's caller provides only its needs. Needs are each frame's own, the
 // least fixed point over the call edges, never joined over a component.
+// A function literal's body counts for the frame that calls it, never for
+// the one that writes it: a literal called where it is written runs in
+// its writer's frame; a call of a function value is opaque, and the
+// value's capability row, a literal's own when it was returned, stored or
+// passed, is in the caller's needs where no with binds it (its caps stay
+// the Go checker's: the body is unknown there).
 type Facts {
 	comp     []int,
 	opaque   []bool,
@@ -57,8 +63,8 @@ func Caps(fs Facts, f int) []dense.ID[store.TKey] {
 	fs.caps[fs.capStart[c]:fs.capStart[c+1]]
 }
 
-// Needs is the capabilities frame f exercises that no with binds around
-// their use, in f's body or on the call path from f to the frame that
+// Needs is the capabilities frame f exercises, or that the row of a
+// function value it calls names, that no with binds around their use, in f's body or on the call path from f to the frame that
 // uses them, each once: what a caller of f must provide. It is f's own,
 // not its component's: in recursive frames a with around one call masks
 // that call only.
@@ -419,18 +425,30 @@ func walk(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, b
 	let me = g.opaque.Len() - 1
 	let mut stack = work0[0:0].Append(uint32(dense.Index(b)))
 	let mut scopes = []int{-1}
+	let mut inPlace = []int{}
 	for stack.Len() > 0 {
 		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
 		let sc = scopes[scopes.Len()-1]
 		stack = stack[0 : stack.Len()-1]
 		scopes = scopes[0 : scopes.Len()-1]
 		let kind = syntax.KindOf(tr, x)
+		if kind == syntax.KFuncLit && !slices.Contains(inPlace, dense.Index(x)) {
+			// Making a function literal runs nothing: its body counts for
+			// the frame that calls it (stage 0's footprint.go; rows.md,
+			// Capability rows 6), here only when it is called where it is
+			// written; a call of its value elsewhere charges by its row.
+			continue
+		}
 		let from = stack.Len()
 		let mut inner = -1
 		let mut block = -1
 		if kind == syntax.KCallExpr {
-			call(g, s, k, typed, capOf, file, x, me, sc)
+			call(g, s, k, typed, capOf, types, file, x, me, sc)
 			let c = syntax.CallExprOf(tr, x)
+			let lit = unparen(tr, c.Fun)
+			if syntax.KindOf(tr, lit) == syntax.KFuncLit {
+				inPlace = inPlace.Append(dense.Index(lit))
+			}
 			match dense.Unpack(c.Trailing) {
 			case option.Some{Value: t}:
 				if isWith(k.Parsed[file], c) {
@@ -452,6 +470,64 @@ func walk(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, b
 		}
 	}
 	stack
+}
+
+// AFunctionLiteralIsChargedWhereItIsCalled: making a function literal runs
+// nothing, so the frame that writes it exercises its capabilities exactly
+// when it calls it where it is written, and the frame that calls its value
+// (returned, stored in a record field, passed to a callee, or nested in a
+// literal that is returned) needs them exactly when no with around the call
+// binds them. Seed n picks the form, whether the literal needs one
+// capability or two, and whether the call is inside a with that binds them.
+law AFunctionLiteralIsChargedWhereItIsCalled(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let form = m % 5
+	let two = m/5%2 == 1
+	let guarded = m/10%2 == 1
+	let row = if two { "Log | Clock" } else { "Log" }
+	let body = "\tLog.Put(\"x\")\n" + (if two { "\tlet _ = Clock.Now()\n" } else { "" }) + "\t1\n"
+	let lit = "func() int needs " + row + " {\n" + body + "}"
+	let around = func(call string) string { if guarded { "\twith context { Log: Quiet, Clock: Fixed } {\n\t\t" + call + "\n\t}\n" } else { "\t" + call + "\n" } }
+	let mut src = "type Log { Put(s string) }\n\ntype Clock { Now() int }\n\ntype Quiet {} implements Log\n\nfunc Put(_ Quiet, s string) {}\n\ntype Fixed {} implements Clock\n\nfunc Now(_ Fixed) int { 1 }\n\ntype Box { run func() int needs " + row + " }\n\nfunc uses() int needs " + row + " {\n" + body + "}\n\n"
+	let mut caller = "c"
+	if form == 0 {
+		src = src + "func w() func() int needs " + row + " {\n\t" + lit + "\n}\n\nfunc c() needs " + row + " {\n\tlet f = w()\n" + around("let _ = f()") + "}\n"
+	} else if form == 1 {
+		src = src + "func w() Box {\n\tBox{run: " + lit + "}\n}\n\nfunc c() needs " + row + " {\n\tlet b = w()\n" + around("let _ = b.run()") + "}\n"
+	} else if form == 2 {
+		caller = "run"
+		src = src + "func run(f func() int needs " + row + ") needs " + row + " {\n" + around("let _ = f()") + "}\n\nfunc w() needs " + row + " {\n\trun(" + lit + ")\n}\n"
+	} else if form == 3 {
+		caller = "w"
+		src = src + "func w() needs " + row + " {\n" + around("let _ = " + lit + "()") + "}\n"
+	} else {
+		src = src + "func w() func() int needs " + row + " {\n\tfunc() int needs " + row + " {\n\t\t" + lit + "()\n\t}\n}\n\nfunc c() needs " + row + " {\n\tlet f = w()\n" + around("let _ = f()") + "}\n"
+	}
+	let (fs, k) = lawFacts(src)
+	let uses = lawFn(k, "uses")
+	let w = lawFn(k, "w")
+	let cf = lawFn(k, caller)
+	if uses < 0 || w < 0 || cf < 0 {
+		return false
+	}
+	let want = Caps(fs, uses)
+	let none = []dense.ID[store.TKey]{}
+	let writer = if form == 3 { want } else { none }
+	let need = if guarded { none } else { want }
+	want.Len() == (if two { 2 } else { 1 }) && footprintSameCaps(Caps(fs, w), writer) && footprintSameCaps(Needs(fs, cf), need) && (form != 2 || footprintSameCaps(Needs(fs, w), need))
+}
+
+// footprintSameCaps is whether a and b hold the same capabilities, each once.
+func footprintSameCaps(a []dense.ID[store.TKey], b []dense.ID[store.TKey]) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for x in a {
+		if !slices.Contains(b, x) {
+			return false
+		}
+	}
+	true
 }
 
 // isWith is whether the call c, in p, is a with: its function the name
@@ -652,7 +728,7 @@ func bodyNames(k expr.Pkg, p syntax.Parsed, b dense.ID[syntax.Node], depth int) 
 	option.Some{Value: out}
 }
 
-func call(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, bool], capOf dense.Col[store.PNode, dense.Opt[store.TKey]], file int, x dense.ID[syntax.Node], me int, sc int) {
+func call(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, bool], capOf dense.Col[store.PNode, dense.Opt[store.TKey]], types dense.Col[store.PNode, dense.Opt[store.TKey]], file int, x dense.ID[syntax.Node], me int, sc int) {
 	let tr = k.Parsed[file].Tree
 	let c = syntax.CallExprOf(tr, x)
 	if c.Trailing != dense.NoID[syntax.Node]() {
@@ -677,13 +753,50 @@ func call(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, b
 		case option.None:
 		}
 	}
+	let fun = unparen(tr, c.Fun)
+	if syntax.KindOf(tr, fun) == syntax.KFuncLit {
+		// A literal called where it is written: walk runs its body here.
+		return
+	}
 	let j = if dense.In(typed, n) && dense.Of(typed, n) { Callee(k, file, x) } else { -1 }
 	if j < 0 {
 		g.opaque[me] = true
+		footprintValueNeeds(g, s, k, types, bind.PNodeOf(k.Ps, file, fun), me, sc)
 		return
 	}
 	g.edges = g.edges.Append(j)
 	g.edgeScope = g.edgeScope.Append(sc)
+}
+
+// footprintValueNeeds charges the needs of frame me with the capability row of the
+// function value at node f that it calls, each entry no with of scope sc
+// or around it binds: the body is unknown (the frame is opaque), but its
+// row is what a caller of the value must provide (rows.md, Capability
+// rows 6), a literal's row too when it was returned, stored or passed.
+func footprintValueNeeds(g mut graph, s store.Store, k expr.Pkg, types dense.Col[store.PNode, dense.Opt[store.TKey]], f dense.ID[store.PNode], me int, sc int) {
+	if !dense.In(types, f) {
+		return
+	}
+	match dense.Unpack(dense.Of(types, f)) {
+	case option.Some{Value: t0}:
+		let mut t = t0
+		if store.KindOfType(s, t) == store.KOwn {
+			t = store.OperandsOf(s, t)[0]
+		}
+		let ops = store.OperandsOf(s, t)
+		if store.KindOfType(s, t) != store.KSig || ops.Len() < 3 {
+			return
+		}
+		let row = ops[ops.Len()-1]
+		let entries = if store.KindOfType(s, row) == store.KRow { store.OperandsOf(s, row) } else { []dense.ID[store.TKey]{row} }
+		for op in entries {
+			let kind = store.KindOfType(s, op)
+			if (kind == store.KNamed || kind == store.KInstance) && !slices.Contains(g.needCaps[g.needStart[me]:g.needCaps.Len()], op) && (sc < 0 || !masked(*g, sc, capName(s, k, op))) {
+				g.needCaps = g.needCaps.Append(op)
+			}
+		}
+	case option.None:
+	}
 }
 
 func seqRange(s store.Store, k expr.Pkg, types dense.Col[store.PNode, dense.Opt[store.TKey]], file int, x dense.ID[syntax.Node]) bool {

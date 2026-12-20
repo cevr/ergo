@@ -1,0 +1,21 @@
+type Role {
+	Get() int,
+
+	law UsesReturned() { Get() >= 0 && holds(maker()) },
+}
+
+type Meter {
+	Size() int,
+}
+
+type Good {} implements Role
+
+func Get(_ Good) int { 1 }
+
+type Big {} implements Meter
+
+func Size(_ Big) int { 3 }
+
+func maker() func() bool needs Meter { func() bool needs Meter { Meter.Size() == 3 } }
+
+func holds(f func() bool needs Meter) bool { with context { Meter: Big } { f() } }
