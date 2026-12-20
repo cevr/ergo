@@ -56,6 +56,7 @@ property compiler/objfmt.PrebuiltArm64RuntimeLinks tape h1:2Dh2PsdkJc86+wJdIfzWz
 property compiler/syntax.SkipStartsOnlyBeforeALiteral tape h1:754QjGkO248RgCvf1Z6FDkXqyZ2PCgo5QxUvn2Mhl/s= 1,2
 property compiler/syntax.TryWrapsItsOperand tape h1:vL6cYGIbOTik0Awd3rxvJ1ZVT4jfezLvd5TcjKK1ry0= -
 property compiler/task.RunInCopyCopiesAsCpAndGitAnswers tape h1:2yZuADfRP06yaep+SmB1tt2RRHqL/PbrwOjWiP3oNoM= 0,1
+property compiler/testexec.AnEvaluatorGapIsUndecided tape h1:KysUcMmyiAkveAI0pzyW8pb8XQdbOj4qJqRVjR/e4yw= -
 property main.A64FormsMatchArchitecturalWords tape h1:US11ASb9tF7Wv3rczk1vc8u7RgvFw0RSVoiqJzhCa+Q= -
 property main.A64FormsMatchArchitecturalWords tape h1:1WOYIU0a4hOjZvqyHm961Kj/1Y29a4QlqngmYWEs8Uc= -
 property main.AliasesHaveTheirUnderlyings tape h1:9W1cZHZxHcUKvgXkOVnprY5+uPFxViH/pfLBOD9UxO4= -
