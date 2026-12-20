@@ -740,6 +740,10 @@ func (e *encoder) encFieldsLawDecl(v *LawDecl) {
 	e.encPtrLawEquation(v.Equation)
 	e.encPtrTypeDecl(v.Derived)
 	e.encPtrFuncDecl(v.Pair)
+	e.encPos(v.NeedsPos)
+	e.encPos(v.OverPos)
+	e.encPos(v.PinPos)
+	e.encPos(v.PinEnd)
 }
 
 func (e *encoder) encLawDecl(v LawDecl) { e.encFieldsLawDecl(&v) }
@@ -2713,6 +2717,10 @@ func (d *decoder) decFieldsLawDecl(v *LawDecl) {
 	v.Equation = d.decPtrLawEquation()
 	v.Derived = d.decPtrTypeDecl()
 	v.Pair = d.decPtrFuncDecl()
+	v.NeedsPos = d.decPos()
+	v.OverPos = d.decPos()
+	v.PinPos = d.decPos()
+	v.PinEnd = d.decPos()
 }
 
 func (d *decoder) decLawDecl() (v LawDecl) {
