@@ -884,6 +884,17 @@ func names(p syntax.Parsed, x dense.ID[syntax.Node], among []string) bool {
 	false
 }
 
+// LawParamWhere is the refinement decide gives the where wh on the law
+// parameter name, of type t, in file f of k (done names the package's
+// refined types, as Diags gives them to ParamWheres): the set a case
+// draws the parameter from (the Go checker's Law.Where). None where it
+// gives none: a where it refuses. An admission (a where over earlier
+// parameters) is no refinement; the caller does not ask for one.
+func LawParamWhere(s mut store.Store, k expr.Pkg, f int, wh dense.ID[syntax.Node], name string, t dense.ID[store.TKey], done []string) option.Option[Refinement] {
+	let (r, _) = decide(s, whereOf{k: k, f: f, where: wh, subject: name, what: name, done: done}, t)
+	r
+}
+
 // Diags is the refinement diagnostics of the package k.
 func Diags(s mut store.Store, k expr.Pkg) []diag.Diag {
 	let mut out = []diag.Diag{}
