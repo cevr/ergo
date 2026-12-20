@@ -97,8 +97,8 @@ type rowEnv {
 	// then also walks law bodies, for their withs only.
 	facts bool,
 	// insts is the index in instRows of a call of a generic function, its
-	// type arguments (expr.Typer Insts); -1 for any other node. Filled
-	// only when facts is (instCharges).
+	// type arguments (expr.Typer Insts); -1 for any other node (instCharges,
+	// rowsInstUses).
 	insts    dense.Col[store.PNode, int],
 	instRows []expr.Inst,
 }
@@ -363,7 +363,7 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 	let mut ds = dense.ColWithCap[store.PNode, int](rows)
 	let mut ws = dense.ColWithCap[store.PNode, int](rows)
 	let mut wn = dense.ColWithCap[store.PNode, int](rows)
-	let mut is = dense.ColWithCap[store.PNode, int](if facts { rows } else { 0 })
+	let mut is = dense.ColWithCap[store.PNode, int](rows)
 	for _ in 0..rows {
 		dense.Push(&ts, dense.NoID[store.TKey]())
 		dense.Push(&cs, dense.NoID[store.TKey]())
@@ -372,15 +372,11 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		dense.Push(&ds, -1)
 		dense.Push(&ws, -1)
 		dense.Push(&wn, -1)
-		if facts {
-			dense.Push(&is, -1)
-		}
+		dense.Push(&is, -1)
 	}
-	if facts {
-		for i, ins in t.Insts {
-			if dense.In(is, ins.Call) {
-				dense.SetOf(&is, ins.Call, i)
-			}
+	for i, ins in t.Insts {
+		if dense.In(is, ins.Call) {
+			dense.SetOf(&is, ins.Call, i)
 		}
 	}
 	for e in t.Entries {
@@ -1441,8 +1437,13 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		// A wired[P] of the callee's needs row is the capabilities of its
 		// argument's wire form (expr.Typer WiredNeeds; types.md, Codecs 9).
 		let uses = if dense.In(env.wiredNeeds, n) && dense.Of(env.wiredNeeds, n) >= 0 { env.wiredNeedsRows[dense.Of(env.wiredNeeds, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-1]) }
-		if checkSimple(w, s, uses) || ownRowParams(env, w, s, k, x, c.Fun, uses) {
-			for u in uses {
+		// A row parameter of a generic callee is the row its instance gives
+		// it (actor.StartMachine's R | W | time.Scheduler at M's rows), with
+		// or without a with around the call (rows.md, Capability rows 2).
+		let resolved = rowsInstUses(env, s, n, uses)
+		if checkSimple(w, s, resolved) || ownRowParams(env, w, s, k, x, c.Fun, uses) {
+			let charged = if simple(s, resolved) { resolved } else { uses }
+			for u in charged {
 				if w.meter.Out {
 					return
 				}
@@ -1731,6 +1732,36 @@ law MachineEntryDeclaredSig(n int) {
 		return got.Len() == 0
 	}
 	got == []string{"\(strings.Index(src, "initial: Init()") + 9) S105 the failure {Eg} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"}
+}
+
+// rowsInstUses is the needs row uses of the call n of a generic function
+// at the instance the typer inferred for it: each row parameter of the
+// callee is the elements of the row its type argument gives it, every
+// other element is itself, each once. uses as it is when n has no
+// instance.
+func rowsInstUses(env rowEnv, s store.Store, n dense.ID[store.PNode], uses []dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	if !dense.In(env.insts, n) || dense.Of(env.insts, n) < 0 {
+		return uses
+	}
+	let args = env.instRows[dense.Of(env.insts, n)].Args
+	let mut out = []dense.ID[store.TKey]{}
+	for u in uses {
+		let mut elems = []dense.ID[store.TKey]{u}
+		if store.KindOfType(s, u) == store.KParam && store.ArgOf(s, u) < args.Len() {
+			let a = args[store.ArgOf(s, u)]
+			elems = if store.KindOfType(s, a) == store.KRow || store.KindOfType(s, a) == store.KRowValue { store.OperandsOf(s, a) } else { []dense.ID[store.TKey]{a} }
+		}
+		for e in elems {
+			let mut seen = false
+			for o in out {
+				seen = seen || o == e
+			}
+			if !seen {
+				out = out.Append(e)
+			}
+		}
+	}
+	out
 }
 
 // instCharges adds to what the innermost with's block charges the
