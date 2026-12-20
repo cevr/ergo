@@ -133,6 +133,12 @@ func pkgIndexOf(prog eval.Program, pkgPath string) int {
 // Undecided. stored is each obligation's ergo.cases tapes by verdict name,
 // replayed before its seeded draws.
 func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase]) EvalAnswer fails Undecided {
+	EvaluatePackageStates(prog, pkgPath, want, sel, pats, seed, source, stored, 0)
+}
+
+// EvaluatePackageStates is EvaluatePackage with --states: a machine law
+// searches at most states states when states > 0, else machinelawsStates.
+func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase], states int) EvalAnswer fails Undecided {
 	let at = pkgIndexOf(*prog, pkgPath)
 	if at < 0 {
 		return RefusalOf(pkgPath, "", "the evaluator did not load the package")
@@ -240,7 +246,7 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 				continue
 			}
 			// A machine's law is decided on its graph (machinelaws.ergo).
-			let m = machinelawsDecide(prog, pkgIdx, w, source, budget, machinelawsStates, seed)
+			let m = machinelawsDecide(prog, pkgIdx, w, source, budget, if states > 0 { states } else { machinelawsStates }, seed)
 			if m.Decided {
 				decided = decided.Append(m)
 				continue
