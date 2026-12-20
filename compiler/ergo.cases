@@ -51,6 +51,9 @@ property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:l
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:MlUPPFzr0J/uF8ukvzFSDimuc80uUldOh3B/LfwgKZw= -
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:nd3tau8e9ymGLFUrXtVy8HAJUsu1NAFZ9NlGrdrG4F8= -
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:Fd6pFwRqpxyV/p6ZE4UZ1jS+Qc2ZIoThSujvVbG8mG4= -
+property compiler/nb2/laws.AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt tape h1:kIijywD34D/0rhaBc+HiTZUO/lqDmr3s3dDZ5PzKZbU= -
+property compiler/nb2/laws.AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt tape h1:8AE+7zH9pbzQNspaxPgQQbCjD30uuNZsyK6aCxhhvmc= -
+property compiler/nb2/laws.AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt tape h1:ROK8nGbUCK6CwsUfCZs3kgFfuZJBxw3/yDgichNyVjY= -
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:+uAcAe28tSyvsbRiNueSKakwkTnS9WmUnwcacqofFrM= 1
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:uqzFN8KHzx0ZD5GuiAnHhxMkUtBEEJwBqOUJRfSlYBU= 1
 property compiler/objfmt.PrebuiltArm64RuntimeLinks tape h1:2Dh2PsdkJc86+wJdIfzWz+W1iBIbJ9o4IHlKXcq2Qq8= -
