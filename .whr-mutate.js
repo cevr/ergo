@@ -1,0 +1,1 @@
+const fs=require("fs");const [file,from,to]=[process.argv[2],Buffer.from(process.argv[3],"base64").toString(),Buffer.from(process.argv[4],"base64").toString()];let t=fs.readFileSync(file,"utf8");const n=t.split(from).length-1;if(n!==1){console.log("APPLY-COUNT "+n);process.exit(3)}fs.writeFileSync(file,t.replace(from,to));

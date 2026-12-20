@@ -1,0 +1,14 @@
+export ERGO_IRC=$(mktemp -d)
+sh .whr-a1.sh > /tmp/whr-a1.log 2>&1; echo "ACCEPT 1 exit=$?"; tail -n 3 /tmp/whr-a1.log | cut -c1-300
+sh .whr-a2.sh > /tmp/whr-a2.log 2>&1; echo "ACCEPT 2 exit=$?"; tail -n 3 /tmp/whr-a2.log | cut -c1-300
+sh .whr-a3.sh > /tmp/whr-a3.log 2>&1; echo "ACCEPT 3 exit=$?"; tail -n 3 /tmp/whr-a3.log | cut -c1-300
+sh .whr-a4.sh > /tmp/whr-a4.log 2>&1; echo "ACCEPT 4 exit=$?"; tail -n 3 /tmp/whr-a4.log | cut -c1-300
+sh .whr-a5.sh > /tmp/whr-a5.log 2>&1; echo "ACCEPT 5 exit=$?"; tail -n 3 /tmp/whr-a5.log | cut -c1-300
+sh .whr-a6.sh > /tmp/whr-a6.log 2>&1; echo "ACCEPT 6 exit=$?"; tail -n 3 /tmp/whr-a6.log | cut -c1-300
+sh .whr-a7.sh > /tmp/whr-a7.log 2>&1; echo "ACCEPT 7 exit=$?"; tail -n 3 /tmp/whr-a7.log | cut -c1-300
+sh .whr-a8.sh > /tmp/whr-a8.log 2>&1; echo "ACCEPT 8 exit=$?"; tail -n 3 /tmp/whr-a8.log | cut -c1-300
+sh .whr-a9.sh > /tmp/whr-a9.log 2>&1; echo "ACCEPT 9 exit=$?"; tail -n 3 /tmp/whr-a9.log | cut -c1-300
+go run ./scripts/mutants -fresh -workers 2 -run '^eval-law-where-marks-no-parameter$' ./compiler/eval > /tmp/whr-m.log 2>&1; echo "MUTANT eval-law-where-marks-no-parameter exit=$?"; tail -n 4 /tmp/whr-m.log | cut -c1-300
+go run ./scripts/mutants -fresh -workers 2 -run '^eval-witness-where-refinement-dropped$' ./compiler/eval > /tmp/whr-m.log 2>&1; echo "MUTANT eval-witness-where-refinement-dropped exit=$?"; tail -n 4 /tmp/whr-m.log | cut -c1-300
+go run ./scripts/mutants -fresh -workers 2 -run '^facts-law-param-where-none$' ./compiler/check/facts > /tmp/whr-m.log 2>&1; echo "MUTANT facts-law-param-where-none exit=$?"; tail -n 4 /tmp/whr-m.log | cut -c1-300
+sh .whr-done.sh; echo "DONE exit=$?"
