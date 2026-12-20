@@ -211,7 +211,7 @@ func casefolderSource(ops []int) string {
 		if i >= 6 {
 			break
 		}
-		let v = if x % 24 < 0 { x % 24 + 24 } else { x % 24 }
+		let v = if x%24 < 0 { x%24 + 24 } else { x % 24 }
 		let kind = v % 4
 		let op = (v / 4) % 3
 		let p = "\"" + casefolderPath(kind, op, i, (v/12)%2 == 1) + "\""
