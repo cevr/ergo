@@ -794,6 +794,151 @@ law PopBeforeWakesAtItsDeadline(a uint8, b uint8, c uint8, armed bool) {
 	r.Kind == RValue && r.V.N == want
 }
 
+// timelineAfterProgram builds Main(d, g) of timeout.After as fromcheck
+// lowers it (timeoutAfterTask): on a Manual, a producer task sleeps g
+// and pushes 7 to a queue of one; a consumer task spawns a body as a
+// task, arms a task alarm of d on it, joins it, cancels the alarm and
+// gives sleepers*1000000 + status*10000 + (value + failure)*100 + at:
+// the timeline's Sleepers then, the body's exit status, its value (0
+// unless it ended with one), its failure's payload and the time the join
+// returned. The body, by kind: pops the queue (0); sleeps g and gives 9
+// (1), fails with 4 (2) or dies (3). Main advances 20 and gives the
+// consumer's value.
+func timelineAfterProgram(kind int) mir.Program {
+	let mut t = mir.NewTable()
+	let lineTy = mir.Handle(&t, "timeline", mir.TUnit)
+	let alarmsTy = mir.Handle(&t, "alarms", mir.TUnit)
+	let alarmTy = mir.Handle(&t, "taskalarm", mir.TUnit)
+	let queueTy = mir.Handle(&t, "queue", mir.TInt)
+	let bodyTy = mir.FuncOf(&t, []int{}, mir.TInt, false)
+	let taskTy = mir.Handle(&t, "task", mir.TInt)
+	let readTy = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt})
+	let popTy = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let exitTy = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let ins = func(op uint8, d int, a int, b int, xs []int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: -1, K: 0, F: 0.0, Xs: xs, S: ""} }
+	let ext = func(name string, d int, xs []int) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name} }
+	let k = func(d int, v int) mir.Ins { mir.Ins{..ins(mir.OConst, d, -1, -1, []int{}), K: v} }
+	let bin = func(d int, a int, b int, op int) mir.Ins { mir.Ins{..ins(mir.OBin, d, a, b, []int{}), C: op} }
+	let producer = mir.NewFunc("producer", 3, []int{lineTy, queueTy, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		ext("ergo_timeline_wait", -1, []int{0, 2}),
+		k(3, 7),
+		ext("ergo_queue_push", 4, []int{1, 3}),
+		ins(mir.ORet, -1, 4, -1, []int{}),
+	}, 0)
+	let bodyCode = if kind == 0 {
+		[]mir.Ins{
+			ext("ergo_queue_pop", 3, []int{1}),
+			ins(mir.OField, 4, 3, 1, []int{}),
+			ins(mir.ORet, -1, 4, -1, []int{}),
+		}
+	} else if kind == 3 {
+		[]mir.Ins{
+			ext("ergo_timeline_wait", -1, []int{0, 2}),
+			ins(mir.ODefect, -1, 0, -1, []int{}),
+		}
+	} else {
+		[]mir.Ins{
+			ext("ergo_timeline_wait", -1, []int{0, 2}),
+			k(4, if kind == 1 { 9 } else { 4 }),
+			if kind == 1 { ins(mir.ORet, -1, 4, -1, []int{}) } else { ins(mir.OFail, -1, 4, 0, []int{}) },
+		}
+	}
+	let body = mir.NewFunc("body", 3, []int{lineTy, queueTy, mir.TInt, popTy, mir.TInt}, mir.TInt, if kind == 2 { []int{mir.TInt} } else { []int{} }, bodyCode, 0)
+	let consumer = mir.NewFunc("consumer", 5, []int{lineTy, alarmsTy, queueTy, mir.TInt, mir.TInt, bodyTy, mir.TInt, taskTy, alarmTy, mir.TBool, exitTy, mir.TInt, mir.TInt, mir.TBool, mir.TInt, readTy, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		ins(mir.OClosure, 5, 1, -1, []int{0, 2, 4}),
+		mir.Ins{..ins(mir.OTypeDesc, 6, -1, -1, []int{}), K: mir.TInt},
+		ext("ergo_task_spawn", 7, []int{5, 6, 6}),
+		ext("ergo_task_alarm_arm", 8, []int{1, 7, 3}),
+		ext("ergo_task_join", -1, []int{7}),
+		ext("ergo_task_alarm_cancel", 9, []int{8}),
+		ext("ergo_task_exit_contained", 10, []int{7}),
+		ins(mir.OField, 11, 10, 0, []int{}),
+		k(12, 0),
+		k(14, 0),
+		bin(13, 11, 12, mir.BEq),
+		mir.Ins{..ins(mir.OBranch, -1, 13, 0, []int{}), C: 1},
+		ins(mir.OLabel, -1, 0, -1, []int{}),
+		ext("ergo_task_value", 14, []int{7}),
+		ins(mir.OLabel, -1, 1, -1, []int{}),
+		ins(mir.OField, 17, 10, 1, []int{}),
+		ext("ergo_timeline_read", 15, []int{0}),
+		ins(mir.OField, 16, 15, 2, []int{}),
+		ext("ergo_timeline_sleepers", 18, []int{0}),
+		k(19, 1000000),
+		k(20, 10000),
+		k(21, 100),
+		bin(22, 18, 19, mir.BMul),
+		bin(23, 11, 20, mir.BMul),
+		bin(24, 14, 17, mir.BAdd),
+		bin(24, 24, 21, mir.BMul),
+		bin(25, 22, 23, mir.BAdd),
+		bin(25, 25, 24, mir.BAdd),
+		bin(26, 25, 16, mir.BAdd),
+		ins(mir.ORet, -1, 26, -1, []int{}),
+	}, 2)
+	let main = mir.NewFunc("Main", 2, []int{mir.TInt, mir.TInt, mir.TInt, lineTy, alarmsTy, mir.TInt, mir.TInt, queueTy, mir.TInt, bodyTy, taskTy, bodyTy, taskTy, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		k(2, 0),
+		ext("ergo_timeline_new", 3, []int{2, 2}),
+		ext("ergo_timeline_alarms", 4, []int{3}),
+		k(5, mir.TInt),
+		k(6, 1),
+		ext("ergo_queue_new", 7, []int{5, 6}),
+		mir.Ins{..ins(mir.OTypeDesc, 8, -1, -1, []int{}), K: mir.TInt},
+		ins(mir.OClosure, 9, 0, -1, []int{3, 7, 1}),
+		ext("ergo_task_spawn", 10, []int{9, 8, 8}),
+		ins(mir.OClosure, 11, 2, -1, []int{3, 4, 7, 0, 1}),
+		ext("ergo_task_spawn", 12, []int{11, 8, 8}),
+		k(13, 20),
+		ext("ergo_timeline_advance", -1, []int{3, 13}),
+		ext("ergo_task_join", -1, []int{10}),
+		ext("ergo_task_join", -1, []int{12}),
+		ext("ergo_task_value", 14, []int{12}),
+		ins(mir.ORet, -1, 14, -1, []int{}),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{producer, body, consumer, main}, Strs: []string{"panic: the body died"}, Entry: 3, Globals: []int{}, Inits: []int{}}
+}
+
+// timelineAfterWant is what Go's After gives timelineAfterProgram's
+// consumer: the deadline is an AfterSettled alarm, so a body that ends at
+// or before d (g <= d: its wait or its pop ends at g, and at d it runs to
+// its end before the alarm acts) gives its value, failure or defect at
+// g, with no alarm left armed; one still parked when d passes is
+// stopped at d (Expired), the producer still asleep.
+func timelineAfterWant(kind int, d int, g int) int {
+	if g > d {
+		return 1000000 + tasksStatusStopped*10000 + d
+	}
+	let st = if kind == 2 { tasksStatusFailed } else if kind == 3 { tasksStatusDefect } else { tasksStatusValue }
+	let got = if kind == 0 { 7 } else if kind == 1 { 9 } else if kind == 2 { 4 } else { 0 }
+	st*10000 + got*100 + g
+}
+
+// AfterEndsAParkedBodyAtItsDeadline: timeout.After as fromcheck lowers
+// it, a body task its alarm stops, ends a body that parks at its
+// deadline, as Go's After does (timelineAfterWant): over a drawn kind of
+// body (a pop the producer's push at g ends; a sleep of g that gives a
+// value, fails or dies), a deadline d and g, the result and the clock's
+// reading at it are the model's. At the deadline's own instant the body
+// wins: the wait or pop that ends at d runs its body to its end before
+// the alarm acts. A failure at d itself is not drawn: Go's After then
+// selects between the body's end and the deadline at random (the failure
+// or Expired), so no one answer is Go's.
+//
+// Kills 'interp-advance-fires-alarms-before-the-woken-fibers-run' (the
+// alarms of an instant fire before the fibers it woke run: the
+// producer's push at d comes after the alarm has stopped the body
+// parked on its Pop, Expired, where Go gives the 7).
+law AfterEndsAParkedBodyAtItsDeadline(kind uint8, d uint8, g uint8) {
+	let kk = int(kind % 4)
+	let dd = 1 + int(d%8)
+	let g0 = 1 + int(g%8)
+	let gg = if kk == 2 && g0 == dd { dd + 1 } else { g0 }
+	let prog = timelineAfterProgram(kk)
+	let mut m = New(prog, 1000000)
+	let r = Call(&m, prog.Entry, []V{IntV(dd), IntV(gg)})
+	r.Kind == RValue && r.V.N == timelineAfterWant(kk, dd, gg)
+}
+
 // timelineLive is the tickets the waiting instructions of the queued
 // fibers hold (kRetry), but a stopped fiber's.
 func timelineLive(m mut Machine) []int {
@@ -856,7 +1001,7 @@ func timelineAdvanceOn(m mut Machine, c int, d int) fails Defect {
 	let target = try timelineAdvance(xsOf(m.cells[c])[1].N, d)
 	let mut prev = xsOf(m.cells[c])[1].N
 	for {
-		let (have, at) = try timelineAdvanceStep(m, c, target, prev)
+		let (have, at) = try timelineAdvanceStep(m, c, target, prev, true)
 		prev = at
 		if !have {
 			break
@@ -868,8 +1013,9 @@ func timelineAdvanceOn(m mut Machine, c int, d int) fails Defect {
 // (timelineAdvanceWaitOn): the ticket its waiting instruction holds, the
 // timeline's cell, the time it advances to and the last instant it
 // settled; ready once every other fiber waits again (timelineWake), last
-// once it has settled its last instant.
-type timelineAdvancing { ticket int, cell int, target int, prev int, ready bool, last bool }
+// once it has settled its last instant, settling while the instant it
+// moved to has woken its waits and not yet fired its task alarms.
+type timelineAdvancing { ticket int, cell int, target int, prev int, ready bool, last bool, settling bool }
 
 // timelineAdvanceWaitOn is waitOn of ergo_timeline_advance(h, d) on a
 // scheduled fiber, Go's Timeline.Advance (rt.AdvanceSettled) and
@@ -877,7 +1023,12 @@ type timelineAdvancing { ticket int, cell int, target int, prev int, ready bool,
 // settles one instant (timelineAdvanceStep) and parks again, so the
 // fibers each instant woke run to their next wait before the time moves
 // on; once the last instant (now + d) has settled and every fiber waits,
-// it returns. rNone runs it now (timelineExtern: no timeline cell).
+// it returns. An instant's task alarms fire once the fibers its waits
+// woke, and the fibers those woke, wait again (taskAlarmSettle on the
+// next turn), as Go's AfterSettled alarms act after every other event of
+// their instant: a producer woken at d whose push wakes a body parked on
+// a Pop runs before the body's timeout.After alarm. rNone runs it now
+// (timelineExtern: no timeline cell).
 func timelineAdvanceWaitOn(m mut Machine, args []V, ticket int) Result fails Defect {
 	let parked = Result{..kindOnly(rParked), Fail: ticket}
 	if ticket >= 0 {
@@ -886,13 +1037,21 @@ func timelineAdvanceWaitOn(m mut Machine, args []V, ticket int) Result fails Def
 				if !a.ready {
 					return parked
 				}
+				if a.settling {
+					// Not ready while it settles: taskAlarmReady reads this
+					// Advance's own wait as one that still waits.
+					m.advances[i] = timelineAdvancing{..a, ready: false, settling: false}
+					try taskAlarmSettle(m, a.cell)
+					m.moved = true
+					return parked
+				}
 				if a.last {
 					m.advances = m.advances[0:i].Concat(m.advances[i+1 : m.advances.Len()])
 					m.sent[ticket] = sentTaken
 					return valueOf(unit())
 				}
-				let (have, at) = try timelineAdvanceStep(m, a.cell, a.target, a.prev)
-				m.advances[i] = timelineAdvancing{..a, prev: at, ready: false, last: !have}
+				let (have, at) = try timelineAdvanceStep(m, a.cell, a.target, a.prev, false)
+				m.advances[i] = timelineAdvancing{..a, prev: at, ready: false, last: !have, settling: true}
 				m.moved = true
 				return parked
 			}
@@ -907,7 +1066,7 @@ func timelineAdvanceWaitOn(m mut Machine, args []V, ticket int) Result fails Def
 	let target = try timelineAdvance(now, args[1].N)
 	let t = m.sent.Len()
 	m.sent = m.sent.Append(sentWaiting)
-	m.advances = m.advances.Append(timelineAdvancing{ticket: t, cell: c, target: target, prev: now, ready: false, last: false})
+	m.advances = m.advances.Append(timelineAdvancing{ticket: t, cell: c, target: target, prev: now, ready: false, last: false, settling: false})
 	m.moved = true
 	Result{..kindOnly(rParked), Fail: t}
 }
@@ -918,7 +1077,9 @@ func timelineAdvanceWaitOn(m mut Machine, args []V, ticket int) Result fails Def
 // to target. It moves the time there, wakes the waits due by then and
 // settles the instant's alarms. It gives whether an instant short of the
 // target's own was found (false: this was the last) and the instant.
-func timelineAdvanceStep(m mut Machine, c int, target int, prev int) (bool, int) fails Defect {
+// With settle false the alarms wait for the Advance's next turn
+// (timelineAdvanceWaitOn).
+func timelineAdvanceStep(m mut Machine, c int, target int, prev int, settle bool) (bool, int) fails Defect {
 	let start = xsOf(m.cells[c])[0].N
 	let mut at = target
 	let mut have = false
@@ -948,7 +1109,9 @@ func timelineAdvanceStep(m mut Machine, c int, target int, prev int) (bool, int)
 		}
 	}
 	m.moved = true
-	try taskAlarmSettle(m, c)
+	if settle {
+		try taskAlarmSettle(m, c)
+	}
 	(have, at)
 }
 
