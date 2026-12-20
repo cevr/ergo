@@ -17,9 +17,11 @@ property compiler/eval.BareVariantPatternMatchesANestedInstance tape h1:h740pt+W
 property compiler/eval.FieldReadThroughAMutParameterIsTheField tape h1:jHeQ0PVsN5oSCEB5NBdqW6OyFtKSzSMMdGceY3L9jTk= -
 property compiler/eval.MachineFormsBuildOrRefuseAsStageZero tape h1:nkl3Ed6CKxeyhvt5UsXb3LCfezqzjR9FLXqsWAmfh+M= 1
 property compiler/eval.WithBindsEachOperationTypeOfAnEntry tape h1:S0xt5F6jcjFTJW9X0jiKntgRaTi7JBkfWzsjA3ehuL8= -
+property compiler/eval.WithBindsEachOperationTypeOfAnEntry tape h1:rLCgAP8gExQQuL/YZklKYPWURBLAB5znGU4cEmYpOo0= 0,1
 property compiler/eval.WithBindsForEveryCallInTheBlock tape h1:mbtXCKszKIqXjRKFFISpZeM5VDScBeZomNiZRI5pF+Y= -
 property compiler/eval.WithBindsForEveryCallInTheBlock tape h1:mgFe8im4RefxMQexk5cRb6wULgawOMDuF5ST82jcw5o= -
 property compiler/eval.WithEndsAtAFailureItsFunctionCatches tape h1:WxuPwa97C6lZSqQN5B4FJgJdNv/Pqx15Hp6Hainmm+k= -
+property compiler/eval.WithEndsAtAFailureItsFunctionCatches tape h1:7vyJLKoEQhDW1+mMq3UqsFUG7Q3GOkhwQZw+tPCIZas= -
 property compiler/eval.WithEndsAtAReturnOrAFailureLeavingItsFunction tape h1:KY8pJCm2p3pwaHL4SIGYmD89c6jVqcHudBNjYLg7dig= -
 property compiler/eval.WithEndsAtAReturnOrAFailureLeavingItsFunction tape h1:oN4bFhzzk7ZCmFetwywzZ9rkkXVEThnRaZAknKUNBSY= -
 property compiler/eval.WithInnermostBindingWins tape h1:Mz0Bgggvtglpx8m4rdbupcHJ/m/RRhPy3jzvJLzqetI= -
