@@ -5,6 +5,6 @@ type Cap { M() }
 
 func work() needs Cap { Cap.M() }
 
-func pass[R](f func() needs R) { f() }
+func pass[R](f func() needs R) { f() } // want S102 "is not in the capability row of function pass"
 
 func F() needs Cap { pass(work) }

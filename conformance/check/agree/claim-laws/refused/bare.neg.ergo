@@ -1,5 +1,5 @@
 type Sized {
 	Size() int,
 
-	law NoAmbientReceiver(_ Self) { Size() == 0 },
+	law NoAmbientReceiver(_ Self) { Size() == 0 }, // want S108 "Size needs a value"
 }

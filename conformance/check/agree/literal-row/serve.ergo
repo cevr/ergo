@@ -8,5 +8,5 @@ func serve2[R](h own func(n int) int needs R) int needs R {
 // program route checks it: a package Go refuses gets no tables here.)
 func Direct() string {
 	let v = serve2(func(n int) int { n })
-	v
+	v // want S108 "cannot use int as string"
 }

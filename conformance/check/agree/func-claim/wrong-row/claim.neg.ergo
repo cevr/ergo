@@ -2,7 +2,7 @@ type Sized { Size() int }
 
 type Output { Println(message string) }
 
-func Size(xs []int) int needs Output implements Sized {
+func Size(xs []int) int needs Output implements Sized { // want S106 "does not implement Sized"
 	Output.Println("sizing")
 	len(xs)
 }

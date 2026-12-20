@@ -57,5 +57,5 @@ func invalidate() {
 		b.Free()
 		*v = 7
 	}
-	cb(&b.n)
+	cb(&b.n) // want S108 "b.n is borrowed by this call, so the callback cannot also access b"
 }

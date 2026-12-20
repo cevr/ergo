@@ -6,5 +6,5 @@ func child(n int) int defects {
 func id[F](f F) F { f }
 func bad() int {
 	let g = id(child)
-	g(1)
+	g(1) // want S108 "requires defects in function bad's signature"
 }

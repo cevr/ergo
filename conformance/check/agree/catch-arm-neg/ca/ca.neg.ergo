@@ -5,5 +5,5 @@ type Fault {}
 func boom() int fails Fault { Fault }
 
 func f(b bool) int {
-	boom() catch { case Fault: if b { 1 } }
+	boom() catch { case Fault: if b { 1 } } // want S107 "can reach its end without a value"
 }

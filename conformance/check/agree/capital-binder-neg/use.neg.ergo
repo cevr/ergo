@@ -3,7 +3,7 @@
 
 func Pick(n int) int {
 	match n {
-	case Zero:
+	case Zero: // want S110 "the binding Zero is read nowhere in its arm"
 		1
 	}
 }
