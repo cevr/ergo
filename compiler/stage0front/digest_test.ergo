@@ -1,0 +1,174 @@
+// The digest's record law: Go's declaration-only digest record of std's
+// law lines (testdata/lawdecl.txt) held against the walk. It lives in
+// this test file so the record is embedded only in tests, not in the
+// compiler binary (std/slices' recorded_test.ergo embeds its record the
+// same way).
+import embed
+import fs
+import hex
+import option
+import os
+import sha256
+import slices
+import strings
+
+// lawDigestStd is std's folder as the digest's law reads it.
+type lawDigestStd {
+	// Read is the text of the file at path in std's folder, "" when it
+	// cannot be read.
+	Read(path string) string,
+
+	// Sources are the source files of the std package at path (the
+	// prelude's are std's builtin.ergo and prelude.ergo), test files
+	// aside: none when it has none.
+	Sources(path string) []LawSource,
+
+	// LawDeclDigestEqualsTheRecord: in a folder that is std (its ergo.mod
+	// names std's module), every line of Go's declaration-only digest
+	// record (testdata/lawdecl.txt) is LawDeclDigest of its law, provider
+	// and instance over std's sources, but the lines lawDeclDeferred names;
+	// a line it does not match, a deferred name that names no line, or a
+	// record with no line to compare fails, naming the line. A folder that
+	// is no std (a generated provider's empty one) states nothing.
+	law LawDeclDigestEqualsTheRecord() {
+		if !strings.HasPrefix(Read("ergo.mod"), "module github.com/cevr/ergo/std\n") {
+			return true
+		}
+		let report = lawDigestReport(digestRecord, func(path string) []LawSource { Sources(path) })
+		assert report == ""
+		true
+	},
+}
+
+// digestRecord is Go's declaration-only digest of each std law line
+// (scripts/stdlaws writes it beside std/ergo.laws; it is deleted with
+// it at the cut-over): "law <ledger key> h1:<digest>".
+let digestRecord = embed.File[string]("testdata/lawdecl.txt")
+
+// lawDeclDeferred are the record's lines the walk does not digest yet, by
+// law and provider (each covers its instance lines): the provider-run
+// lines, whose walk (the conversion table, the constructor, the open or
+// closed tag) the units that follow add; each deletes its entries.
+let lawDeclDeferred = []string{
+	"json.Text.PlainIsRaw for json.text",
+	"json.Text.RawJoins for json.text",
+	"json.Text.SepAfterSet for json.text",
+	"json.Text.SetCommaLast for json.text",
+	"json.Text.SetCommaSets for json.text",
+	"json.Text.SetCommaSinks for json.text",
+	"json.Text.SetCommaSinksBool for json.text",
+	"json.Text.SetCommaSinksFloat for json.text",
+	"json.Text.SetCommaSinksInt for json.text",
+	"json.Text.SetCommaSinksString for json.text",
+	"json.Text.SetCommaSinksUint for json.text",
+	"xml.Text.RawJoins for xml.text",
+}
+
+// lawDigestReport is each line of the record text whose digest is not
+// LawDeclDigest's, one per line with what the walk reached, and each
+// deferred name that names no line; "" when every line not deferred
+// matches and there is at least one.
+func lawDigestReport(text string, sources func(path string) []LawSource) string {
+	let mut out = []string{}
+	let mut srcs = Map[string, []LawSource]{}
+	for path in preludePaths {
+		srcs = srcs.Put(path, sources(path))
+	}
+	let mut used = Map[string, bool]{}
+	let mut compared = 0
+	for line in strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, "law ") {
+			continue
+		}
+		let at = strings.LastIndex(line, " h1:")
+		if at < 0 {
+			out = out.Append(line + ": no digest")
+			continue
+		}
+		let key = line[4:at]
+		let want = line[at+1 : line.Len()]
+		let ai = strings.Index(key, " at ")
+		let (head, instance) = if ai < 0 { (key, "") } else { (key[0:ai], key[ai+4 : key.Len()]) }
+		if slices.Contains(lawDeclDeferred, head) {
+			used = used.Put(head, true)
+			continue
+		}
+		let fi = strings.Index(head, " for ")
+		let (lawName, provider) = if fi < 0 { (head, "") } else { (head[0:fi], head[fi+5 : head.Len()]) }
+		compared = compared + 1
+		let mut got = ""
+		let mut reached = []string{}
+		for _ in 0..64 {
+			match LawDeclDigest(srcs, lawName, provider, instance) {
+			case LawDigested as d:
+				got = d.Digest
+				reached = d.Decls
+				break
+			case LawNeedsPackages as n:
+				for path in n.Paths {
+					srcs = srcs.Put(path, sources(path))
+				}
+			case LawUndigestable as u:
+				got = "undigestable: " + u.Why
+				break
+			}
+		}
+		if got != want {
+			let heads = slices.Transform(reached, func(d string) string { lawDigestHead(d) })
+			out = out.Append(line + ": digest " + got + " over " + strings.Join(heads, "; "))
+		}
+	}
+	for name in lawDeclDeferred {
+		if !option.IsSome(used.Get(name)) {
+			out = out.Append("deferred " + name + " names no line of the record")
+		}
+	}
+	if compared == 0 {
+		out = out.Append("no record line to compare")
+	}
+	strings.Join(out, "\n")
+}
+
+// lawDigestHead is a reached declaration's key, its first line, with a
+// short hash of its text.
+func lawDigestHead(d string) string {
+	let nl = strings.Index(d, "\n")
+	let head = if nl < 0 { d } else { d[0:nl] }
+	head + " " + hex.Encode(sha256.Sum(d))[0:8]
+}
+
+// stdOnDisk is std's folder read only (fs.NewTestStd).
+type stdOnDisk { std fs.Files } implements lawDigestStd
+
+func Read(s stdOnDisk, path string) string {
+	s.std.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+}
+
+func Sources(s stdOnDisk, path string) []LawSource {
+	let mut out = []LawSource{}
+	if path == "prelude" {
+		for name in []string{"builtin.ergo", "prelude.ergo"} {
+			out = out.Append(LawSource{Name: name, Text: Read(s, name)})
+		}
+		return out
+	}
+	let names = s.std.ReadDir(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return out
+	}
+	for name in slices.Sort(names) {
+		if !strings.HasSuffix(name, ".ergo") || strings.HasSuffix(name, "_test.ergo") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			continue
+		}
+		out = out.Append(LawSource{Name: name, Text: Read(s, path+"/"+name)})
+	}
+	out
+}
+
+// onStdOnDisk runs lawDigestStd's law on the real std, read only.
+let onStdOnDisk = context needs os.TestAmbient {
+	lawDigestStd: stdOnDisk{std: fs.NewTestStd()},
+}
