@@ -2217,7 +2217,26 @@ func fnFirstParamMatches(prog Program, fnIdx uint32, recvT uint32) bool {
 	}
 	let recvName, _ = strings.CutOrAll(prog.Types.Name[int(recvT)], "[")
 	let p0 = prog.ParamTypes[int(fm.ParamStart)]
-	p0 == recvT || UnderlyingKind(prog.Types, p0) == KindParam || MatchesType(prog.Types, recvT, p0) || prog.Types.Name[int(p0)] == recvName
+	let p0Base = if p0 != TypeVoid && int(p0) < prog.Types.Kind.Len() && prog.Types.Kind[int(p0)] == KindPointer { prog.Types.Elem[int(p0)] } else { p0 }
+	let p0Name, _ = strings.CutOrAll(prog.Types.Name[int(p0Base)], "[")
+	p0Base == recvT || UnderlyingKind(prog.Types, p0Base) == KindParam || MatchesType(prog.Types, recvT, p0Base) || p0Name == recvName || (prog.Types.Pkg[int(p0Base)] == prog.Types.Pkg[int(recvT)] && p0Name != "" && p0Name == recvName)
+}
+
+// MutMethodCallBorrowsItsReceiver: a method call whose first parameter is
+// a mut borrow passes the receiver's cell and reaches the caller's value,
+// generic or not, as stage 0's lowering gives; before the fix a mut
+// parameter's *T type did not match the T receiver and ParamMut was not
+// set for `mut T`, so the receiver was passed by value and the write was
+// lost.
+// Mutants: eval-mut-method-receiver-passed-by-value,
+// eval-mut-parameter-not-marked.
+law MutMethodCallBorrowsItsReceiver(generic bool, v int) {
+	let k = if v < 0 { 0 - (v % 1000) } else { v % 1000 }
+	let tp = if generic { "[T]" } else { "" }
+	let ta = if generic { "[int]" } else { "" }
+	let ft = if generic { "T" } else { "int" }
+	let src = "type Box" + tp + " { xs []" + ft + " }\n\nfunc NewBox" + tp + "() Box" + tp + " { Box" + tp + "{xs: []" + ft + "{} } }\n\nfunc Add" + tp + "(b mut Box" + tp + ", v " + ft + ") {\n\tb.xs = b.xs.Append(v)\n}\n\ntest Adds {\n\tlet mut b = NewBox" + ta + "()\n\tb.Add(\(k))\n\tassert b.xs.Len() == 1 && b.xs[0] == \(k)\n}\n"
+	verdictLinesOf(src) == []string{"ok Adds"}
 }
 
 func compileFuncLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
