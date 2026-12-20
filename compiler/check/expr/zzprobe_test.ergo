@@ -38,7 +38,7 @@ func zzProbeUntyped(src string) string {
 		}
 		if !found && kd != syntax.KIdent && kd != syntax.KFuncType {
 			let p = syntax.NodePos(files[0].Parsed, n)
-			let end = if p + 30 < src.Len() { p + 30 } else { src.Len() }
+			let end = if p+30 < src.Len() { p + 30 } else { src.Len() }
 			out = out + "\n U kind \(kd) at \(p): \(strings.ReplaceAll(src[p:end], "\n", " "))"
 		}
 	}
@@ -49,5 +49,5 @@ test ZZProbe {
 	let att = "type NotFound {}\ntype TimedOut {}\ntype Got {}\ntype Signal = Got | NotFound | TimedOut\nfunc get() int fails NotFound | TimedOut { 1 }\nfunc attempt[T, E, F](run func() T fails F, ok func(t T) E, bad func(f F) E) int { 0 }\nfunc g() int {\n\tattempt(func() int fails NotFound | TimedOut { try get() }, func(c int) Signal { Got }, func(failure) {\n\t\tlet failed Signal = failure\n\t\tfailed\n\t})\n}\n"
 	let aw = "type Missing { V int }\ntype Loading {}\ntype Async[T, F] = Loading | Ready{Value T} | Failed{Error F}\ntype Pending {}\nfunc Await[T, F](a Async[T, F]) T fails F | Pending {\n\tmatch a {\n\tcase Loading:\n\t\treturn Pending\n\tcase Ready[T] as r:\n\t\treturn r.Value\n\tcase Failed[F] as x:\n\t\treturn x.Error\n\t}\n}\nfunc f() int fails Missing | Pending {\n\tlet a Async[int, Missing] = Loading\n\ttry Await(a)\n}\n"
 	let a = "type Out { v int }\ntype Bad { m string }\nfunc get(n int) Out fails Bad {\n\tif n < 0 {\n\t\treturn Bad{m: \"x\"}\n\t}\n\tOut{v: n}\n}\nfunc same[T, E, R](call func() T fails E needs R, sameOut func(T, T) bool, sameErr func(E, E) bool) bool needs R { true }\nfunc f(n int) bool {\n\tsame(func() Out { try get(n) }, func(a, b) { a == b }, func(a, b) { a == b })\n}\n"
-	assert "\n====ATT: " + zzProbeUntyped(att) + "\n====AW: " + zzProbeUntyped(aw) + "\n====A: " + zzProbeUntyped(a) == "A"
+	assert "\n====ATT: "+zzProbeUntyped(att)+"\n====AW: "+zzProbeUntyped(aw)+"\n====A: "+zzProbeUntyped(a) == "A"
 }
