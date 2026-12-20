@@ -66,6 +66,18 @@ let TagOperation = uint8(15)
 // TagSyncRef identifies a sync.Ref cell handle in VM.SyncRefs at index Aux.
 let TagSyncRef = uint8(16)
 
+// TagAtomicInt64 identifies an atomic.Int64 cell handle in VM.AtomicInt64s at index Aux.
+let TagAtomicInt64 = uint8(17)
+
+// TagAtomicBool identifies an atomic.Bool cell handle in VM.AtomicBools at index Aux.
+let TagAtomicBool = uint8(18)
+
+// TagQueue identifies a queue.Queue handle in VM.Queues at index Aux.
+let TagQueue = uint8(19)
+
+// TagQueueOpen identifies a queue.OpenQueue handle in VM.Queues at index Aux.
+let TagQueueOpen = uint8(20)
+
 // Val is a flat, pointer-free runtime value cell stored across registers, locals, and the VM stack.
 type Val {
 	Tag  uint8,
@@ -1027,12 +1039,21 @@ func failureFieldText(tp TypePool, arena ValArena, v Val) string {
 	}
 	if v.Tag == TagNativeObj || v.Tag == TagOperation {
 		let tname = if int(v.Type) < tp.Name.Len() && tp.Name[int(v.Type)] != "" { tp.Name[int(v.Type)] } else { "native" }
+		if isRedactedTypeName(tname) {
+			return "<Redacted>"
+		}
 		return "<" + tname + ">"
 	}
 	if v.Tag == TagFunc {
 		return "<func>"
 	}
 	DescribeVal(tp, arena, v)
+}
+
+// isRedactedTypeName reports whether a type name is config.Redacted or one
+// of its instances: the secret's text is its type's name, never its value.
+func isRedactedTypeName(name string) bool {
+	name == "Redacted" || strings.HasPrefix(name, "Redacted[")
 }
 
 // DescribeVal formats a runtime value for diagnostics, diffs, and inspect output.
@@ -1107,6 +1128,9 @@ func DescribeVal(tp TypePool, arena ValArena, v Val) string {
 	}
 	if v.Tag == TagNativeObj || v.Tag == TagOperation {
 		let tname = if int(v.Type) < tp.Name.Len() && tp.Name[int(v.Type)] != "" { tp.Name[int(v.Type)] } else { "<native>" }
+		if isRedactedTypeName(tname) {
+			return "<Redacted>"
+		}
 		return tname
 	}
 	"<func>"

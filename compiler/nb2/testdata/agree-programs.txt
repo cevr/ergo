@@ -330,3 +330,4 @@ schedrendezvous=compiler/nb2/testdata/schedcorpus/queues/queue_rendezvous0.ergo
 schedsemaphore=compiler/nb2/testdata/schedcorpus/queues/sync_semaphore.ergo
 scheddeferredlatch=compiler/nb2/testdata/schedcorpus/queues/sync_deferred_latch.ergo
 taskdeep=compiler/nb2/testdata/taskdeep.ergo
+schedstoponexit=compiler/nb2/testdata/schedcorpus/cancel/stop_onexit_i2.ergo

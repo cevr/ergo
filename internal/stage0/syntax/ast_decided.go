@@ -136,6 +136,15 @@ type LawDecl struct {
 	// Pair is the Wire function of the by-name codec pair whose round
 	// trip the parser derived this law from (pair.go), or nil.
 	Pair *FuncDecl
+	// NeedsPos, OverPos and PinPos are the positions of the law's needs,
+	// over and pin clauses (grammar.md, LawDecl), 0 for none (a clause
+	// never starts a file, and a law the parser derives has none); PinEnd
+	// is the end of the pin clause. The Go route reads no clause's
+	// contents: its checker refuses each (S108).
+	NeedsPos Pos
+	OverPos  Pos
+	PinPos   Pos
+	PinEnd   Pos
 }
 
 // IsSometimes reports whether d is an existential law (`law Name sometimes(...)`).
@@ -143,6 +152,9 @@ func (d *LawDecl) IsSometimes() bool { return d != nil && d.Quant == "sometimes"
 
 func (d *LawDecl) Pos() Pos { return d.Law }
 func (d *LawDecl) End() Pos {
+	if d.PinEnd > 0 {
+		return d.PinEnd
+	}
 	if d.Reach != nil {
 		return d.Reach.End()
 	}

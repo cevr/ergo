@@ -1,7 +1,9 @@
 // Command stdlaws writes the std law ledger, std/ergo.laws
 // (runtime.md, Tests 10), from a fresh run of std's rewrite laws
-// (stage0front.FreshStdLedger) and of the fact guards. TestStdLedgerFresh
-// fails while the file and a fresh run differ. Run it from the repository
+// (stage0front.FreshStdLedger) and of the fact guards, and writes the
+// declaration-only digest record beside the laws,
+// compiler/stage0front/testdata/lawdecl.txt. TestStdLedgerFresh fails
+// while either file and a fresh run differ. Run it from the repository
 // root.
 package main
 
@@ -47,17 +49,20 @@ func main() {
 
 	root, err := build.DefaultRoot()
 	if err == nil {
-		var text string
+		var text, decl string
 		// The check runs of std's laws at unchanged inputs are cached
 		// (lawcache), so a second run builds and runs nothing.
 		var store *lawcache.Store
 		if compiler, cerr := build.CompilerIdentity(); cerr == nil {
 			store = lawcache.Open(root, compiler)
 		}
-		text, err = stage0front.FreshStdLedger(stage0front.BuildRequest{Cache: build.Cache{Root: root}, Toolchain: build.HostToolchain(), Stderr: os.Stderr, Laws: store}, host)
+		text, decl, err = stage0front.FreshStdLedger(stage0front.BuildRequest{Cache: build.Cache{Root: root}, Toolchain: build.HostToolchain(), Stderr: os.Stderr, Laws: store}, host)
 		build.Cache{Root: root}.LawsWritten(store.Wrote())
 		if err == nil {
 			err = os.WriteFile("std/ergo.laws", []byte(text), 0o644)
+		}
+		if err == nil {
+			err = os.WriteFile("compiler/stage0front/testdata/lawdecl.txt", []byte(decl), 0o644)
 		}
 	}
 	if err != nil {

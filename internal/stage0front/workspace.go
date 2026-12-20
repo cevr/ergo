@@ -430,19 +430,25 @@ type WorkTask struct {
 	// Env are the host variables its children get (its env lines); their
 	// values are in every step's key.
 	Env []string
+	// Memory is the size word of its memory line ("16G"), the most memory
+	// its steps take; "" with none.
+	Memory string
 	// Line is the line of its first task line; 0 for the default gate.
 	Line int
 }
 
 // WorkStep is one step of a task: a built-in verb (Verb, with Words its
 // words: check, fmt --check, lint, test, gen --check), a gen line's
-// name (Gen) or another task's (Task).
+// name (Gen), another task's (Task), or a command (Command, its argv:
+// words that are none of those). Stage 0 reads a command step and never
+// runs one: bin/ergo-self task runs it (taskPlan refuses it).
 type WorkStep struct {
-	Words []string
-	Verb  string
-	Gen   string
-	Task  string
-	Line  int
+	Words   []string
+	Verb    string
+	Gen     string
+	Task    string
+	Command []string
+	Line    int
 }
 
 // WorkDecl is what ergo.work declares for ergo task: its generators and its
@@ -566,7 +572,7 @@ func cleanBelow(p string) bool {
 // and its arguments. Version 1 knows one key, `skip DIR`, a folder below
 // the root, slash-separated; version 2 adds `gen NAME COMMAND...` and
 // `reads NAME PATH...`; version 3 adds `task NAME STEP...`, `after NAME
-// TASK...` and `env NAME VAR...` (resolveTasks). A key the file's
+// TASK...`, `env NAME VAR...` and `memory NAME SIZE` (resolveTasks). A key the file's
 // version does not know, or a
 // newer version, is an error, never ignored: a later key changes what a
 // run does, so a binary that cannot read it must not run as if it were
@@ -609,9 +615,9 @@ func parseWorkFile(text string) (workFile, error) {
 				return workFile{}, fmt.Errorf("%s:%d: skip %s is not a clean slash-separated folder below the workspace root", WorkFile, line, dir)
 			}
 			wf.skips = append(wf.skips, workSkip{dir: dir, line: line})
-		case (words[0] == "task" || words[0] == "after" || words[0] == "env") && version >= 3:
+		case (words[0] == "task" || words[0] == "after" || words[0] == "env" || words[0] == "memory") && version >= 3:
 			if len(words) < 3 || !genName(words[1]) {
-				return workFile{}, fmt.Errorf("%s:%d: %s takes a task name (a-z, 0-9, -) and %s", WorkFile, line, words[0], map[string]string{"task": "a step", "after": "tasks", "env": "variables"}[words[0]])
+				return workFile{}, fmt.Errorf("%s:%d: %s takes a task name (a-z, 0-9, -) and %s", WorkFile, line, words[0], map[string]string{"task": "a step", "after": "tasks", "env": "variables", "memory": "a size"}[words[0]])
 			}
 			lines = append(lines, taskLine{key: words[0], name: words[1], args: words[2:], line: line})
 		case words[0] == "gen" && version >= 2:
@@ -642,7 +648,7 @@ func parseWorkFile(text string) (workFile, error) {
 		case version == 2:
 			return workFile{}, fmt.Errorf("%s:%d: unknown key %s; version 2 knows skip, gen and reads", WorkFile, line, words[0])
 		default:
-			return workFile{}, fmt.Errorf("%s:%d: unknown key %s; version %d knows skip, gen, reads, task, after and env", WorkFile, line, words[0], version)
+			return workFile{}, fmt.Errorf("%s:%d: unknown key %s; version %d knows skip, gen, reads, task, after, env and memory", WorkFile, line, words[0], version)
 		}
 	}
 	if version == 0 {
@@ -664,14 +670,16 @@ type taskLine struct {
 	line      int
 }
 
-// resolveTasks makes the tasks of the file's task, after and env lines,
-// in the order their first task lines come, the default gate first when
-// no task gate line is written. A step is a built-in verb's words, or one
-// word naming a gen line or a task (GenTask included: the generators).
-// After and env lines name a task the file declares or GateTask. A name
-// declared as both a gen and a task, a task named GenTask, an unknown
-// step, a repeated variable, and a cycle of tasks (through steps or after
-// lines) are errors naming the line.
+// resolveTasks makes the tasks of the file's task, after, env and memory
+// lines, in the order their first task lines come, the default gate first
+// when no task gate line is written. A step is a built-in verb's words, one
+// word naming a gen line or a task (GenTask included: the generators), or
+// else a command (its words are its argv). After, env and memory lines
+// name a task the file declares or GateTask; a memory line's one argument
+// is a size (sizeWord). A name declared as both a gen and a task, a task
+// named GenTask, a repeated variable, a second memory line of a task, a
+// size that is none, and a cycle of tasks (through steps or after lines)
+// are errors naming the line.
 func resolveTasks(lines []taskLine, gens map[string]int) ([]WorkTask, error) {
 	var tasks []WorkTask
 	index := map[string]int{}
@@ -720,7 +728,7 @@ func resolveTasks(lines []taskLine, gens map[string]int) ([]WorkTask, error) {
 			} else if words == GenTask {
 				step.Task = GenTask
 			} else {
-				return nil, fmt.Errorf("%s:%d: task %s: step %q is no built-in verb (check, fmt --check, lint, test, gen --check), gen line or task", WorkFile, l.line, l.name, words)
+				step.Command = l.args
 			}
 			t.Steps = append(t.Steps, step)
 		case "after":
@@ -747,6 +755,14 @@ func resolveTasks(lines []taskLine, gens map[string]int) ([]WorkTask, error) {
 				}
 				t.Env = append(t.Env, v)
 			}
+		case "memory":
+			if len(l.args) != 1 || !sizeWord(l.args[0]) {
+				return nil, fmt.Errorf("%s:%d: memory %s: %s is not one size (digits and K, M, G or T: 16G)", WorkFile, l.line, l.name, strings.Join(l.args, " "))
+			}
+			if t.Memory != "" {
+				return nil, fmt.Errorf("%s:%d: memory %s is named twice", WorkFile, l.line, l.name)
+			}
+			t.Memory = l.args[0]
 		}
 	}
 	// A cycle of tasks never starts: the line that closes it is named.
@@ -775,6 +791,20 @@ func resolveTasks(lines []taskLine, gens map[string]int) ([]WorkTask, error) {
 		}
 	}
 	return tasks, nil
+}
+
+// sizeWord reports whether s is a memory line's size: a number with no
+// leading zero and one unit letter, K, M, G or T ("512M", "16G").
+func sizeWord(s string) bool {
+	if len(s) < 2 || s[0] < '1' || s[0] > '9' || !strings.ContainsRune("KMGT", rune(s[len(s)-1])) {
+		return false
+	}
+	for _, r := range s[1 : len(s)-1] {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // pathClean is path.Clean of a slash-separated path.

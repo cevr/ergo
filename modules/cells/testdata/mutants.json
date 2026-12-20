@@ -60,7 +60,7 @@
       "origin": "wf10/dod/NS6",
       "file": "modules/cells/host/host.ergo",
       "from": "\tlet at = Span(b)\n",
-      "to": "\tlet at = Rect{C: floor(b.X / CellW), R: floor(b.Y / CellH), W: cellOf(b.X+b.W, CellW) - floor(b.X/CellW), H: cellOf(b.Y+b.H, CellH) - floor(b.Y/CellH)}\n",
+      "to": "\tlet at = grid.Rect{C: floor(b.X / CellW), R: floor(b.Y / CellH), W: cellOf(b.X+b.W, CellW) - floor(b.X/CellW), H: cellOf(b.Y+b.H, CellH) - floor(b.Y/CellH)}\n",
       "rule": "HitMatchesDraw (NS6 item 2's mutant): drawing rounds a box down while hit testing rounds to the nearest grid line; the cell a control is drawn in no longer hits it.",
       "anchor": {
         "tests": [
@@ -544,8 +544,8 @@
       "name": "cells-host-damage-omits-uncovered-cells",
       "origin": "wf10 CELLS-GRID-FRAME-SCANS-ONLY-THE-DAMAGE",
       "file": "modules/cells/host/host.ergo",
-      "from": "\tif any {\n\t\thostPushDamage(h, Rect{C: c0, R: r0, W: c1 - c0, H: r1 - r0})\n\t}\n",
-      "to": "\tif any && false {\n\t\thostPushDamage(h, Rect{C: c0, R: r0, W: c1 - c0, H: r1 - r0})\n\t}\n",
+      "from": "\tif any {\n\t\thostPushDamage(h, grid.Rect{C: c0, R: r0, W: c1 - c0, H: r1 - r0})\n\t}\n",
+      "to": "\tif any && false {\n\t\thostPushDamage(h, grid.Rect{C: c0, R: r0, W: c1 - c0, H: r1 - r0})\n\t}\n",
       "rule": "HostFrameIsTheWholeDiff: hostBlankRect records the uncovered rectangle of a moved, shrunk, or removed box in this frame's damage so FrameDamagedBytes emits the blanks.",
       "killers": [
         "modules/cells/host:law:HostFrameIsTheWholeDiff"

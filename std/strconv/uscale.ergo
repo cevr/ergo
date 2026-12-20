@@ -38,12 +38,6 @@ func log2Pow10(x int) int { (x * 108853) >> 15 }
 // skewed is floor(log10(3/4 * 2^e)).
 func skewed(e int) int { (e*631305 - 261663) >> 21 }
 
-// uscaleBitOps is the bit operation namespace uscale keeps its sticky
-// subtraction call on (its ledger row names gobits.Sub64).
-type uscaleBitOps {
-	Sub64 func(x uint64, y uint64, borrow uint64) (uint64, uint64),
-}
-
 // uscale is the unrounded x * 2^e * 10^p, where pmHi and pmLo are 10^p's
 // table words and s is -(e + log2Pow10(p) + 3); x has its high bit set.
 func uscale(x uint64, pmHi uint64, pmLo uint64, s0 int) uint64 {
@@ -54,8 +48,7 @@ func uscale(x uint64, pmHi uint64, pmLo uint64, s0 int) uint64 {
 	}
 	let (mid2, _) = bits.Mul64(x, pmLo)
 	let (diff, below) = bits.Sub64(mid, mid2, uint64(0))
-	let gobits = uscaleBitOps{Sub64: func(a uint64, b uint64, c uint64) (uint64, uint64) { bits.Sub64(a, b, c) }}
-	let (_, sticky) = gobits.Sub64(uint64(1), diff, uint64(0))
+	let (_, sticky) = bits.Sub64(uint64(1), diff, uint64(0))
 	((hi - below) >> s) | sticky
 }
 

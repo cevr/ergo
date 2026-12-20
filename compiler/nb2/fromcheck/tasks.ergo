@@ -20,10 +20,9 @@ import strings
 // Task are handles; their operations are runtime symbols called with
 // OExt, a status word turned into the function's failure by the small
 // functions below, as the queue's operations are (handles.ergo).
-//
-// INTERIM LIMIT until tasks can be stopped: Stop and Close of a Task or a
-// Set wait for what still runs to end on its own, so a task only a stop
-// would end is the run's deadlock report.
+// Stop and Close of a Task stop its fiber and wait for its end
+// (ergo_task_stop_join); a Set's close its admission, stop its members and
+// wait for them (ergo_set_stop, ergo_set_stop_members, ergo_set_join).
 
 let taskV1 = "github.com/cevr/ergo/runtime/v1."
 
@@ -339,6 +338,65 @@ func joinOf(fb mut Fb, set bool, h int) {
 	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: if set { "ergo_set_join" } else { "ergo_task_join" }})
 }
 
+// tasksStopStd is the cut-down std TaskStopStopsAParkedTask mounts, by
+// path: the prelude's Closer and Task (Stop and Close), sync.Ref's cell,
+// the queue's Pop, scope.OnExit and task.Go.
+let tasksStopStd = []string{
+	"/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n}\n",
+	"/std/builtin.ergo", "",
+	"/std/sync/sync.ergo", "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tUpdate(f func(v T) T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n",
+	"/std/queue/queue.ergo", "extern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\truntimeOnly(),\n\tPop() T fails Closed,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](capacity int) Queue[T]\n",
+	"/std/scope/scope.ergo", "extern go github.com/cevr/ergo/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R\n",
+	"/std/task/task.ergo", "extern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R) Task[T, E] needs R\n",
+	"/m/ergo.mod", "module m\n",
+	"/m/p.ergo", "import queue\nimport scope\nimport sync\nimport task\n\nfunc park(q queue.Queue[int], seen sync.Ref[int]) int {\n\tscope.OnExit() { seen.Update(func(v int) int { v + 1 }) }\n\tq.Pop() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n}\n\nfunc Main(n int) int {\n\tlet seen = sync.NewRef[int](0)\n\tlet q = queue.New[int](1)\n\tlet done = task.Go() { 5 }\n\tdone.Stop()\n\tfor i in 0..n {\n\t\tlet t = task.Go() { park(q, seen) }\n\t\tif i%2 == 0 {\n\t\t\tt.Stop()\n\t\t} else {\n\t\t\tt.Close()\n\t\t}\n\t}\n\tseen.Get()\n}\n",
+}
+
+// tasksStopRows are the native.externs rows of tasksStopStd.
+let tasksStopRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\n" + "github.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\n" + "github.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n" + "github.com/cevr/ergo/runtime/v1.Ref.Update\tc\tergo_ref_update\th,func(T)T\t\n" + "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\n" + "github.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\n" + "github.com/cevr/ergo/runtime/v1.Queue.Pop\tc\tergo_queue_pop\th\tstatus:ok/Closed,T\n"
+
+// tasksStopRun lowers tasksStopStd's Main and runs Main(n) on the
+// interpreter's run queue: its int result as text, or what stopped it.
+func tasksStopRun(n int) string {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/sync", "/std/queue", "/std/scope", "/std/task", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "mkdir" }
+	}
+	for i in 0..tasksStopStd.Len()/2 {
+		mem.WriteFile(tasksStopStd[2*i], tasksStopStd[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: " + r.Diagnostics[0].Message
+		}
+		let rows = Rows(tasksStopRows) catch { case Refused as rf: return "rows: " + rf.Why }
+		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return "refused: " + rf.Why }
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(n)})
+		if res.Kind != interp.RValue {
+			return "run: " + res.Msg
+		}
+		"\(res.V.N)"
+	}
+}
+
+// TaskStopStopsAParkedTask: x.Stop() and x.Close() of a Task stop it and
+// wait for its end (taskMethod, ergo_task_stop_join), as runtime/v1's
+// Stop does: each of n tasks parked on an empty queue's Pop is woken by
+// its Stop or Close, runs its exit action, and has ended when the Stop
+// returns, so Main reads n; a Stop of a task that already ended returns
+// at once, and the release at the loop's end of a stopped task is a
+// second Stop that returns at once.
+//
+// Kills 'fromcheck-task-stop-lowers-as-a-join' (Stop only joins: the
+// parked task never ends and the run is Go's deadlock report).
+law TaskStopStopsAParkedTask(n uint8) {
+	let k = 1 + int(n%4)
+	tasksStopRun(k) == "\(k)"
+}
+
 // taskMethod is x.name() on a Set or Task handle h of type rt.
 func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, h int, rt int, name string) int fails Refused {
 	let ht = pb.tab.Types[rt]
@@ -352,12 +410,16 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 		return d
 	}
 	if name == "Stop" || name == "Close" {
-		// INTERIM LIMIT until tasks can be stopped: a Set closes its
-		// admission, and both wait for what still runs to end on its own.
+		// Stop and Close stop and wait (runtime/rt's StopBy): a Task's
+		// fiber is stopped and joined (ergo_task_stop_join); a Set closes
+		// its admission, stops every member still running and joins them.
 		if set {
 			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: "ergo_set_stop"})
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: "ergo_set_stop_members"})
+			joinOf(fb, set, h)
+		} else {
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{h}, S: "ergo_task_stop_join"})
 		}
-		joinOf(fb, set, h)
 		return unitLocal(fb)
 	}
 	if name != "Wait" {

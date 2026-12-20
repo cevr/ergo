@@ -300,12 +300,10 @@ func classRune(r rune, k int) rune {
 	r
 }
 
-// ClassesAgreeWithGo: the class tests are pairwise disjoint on runes of
-// every drawn kind, upper implies letter, each table's range boundaries
-// and immediate outsiders are decided aright (the tables are Unicode
-// 17.0.0's, written by std/utf8/cmd/unicodegen), and the Latin-1 and
-// Unicode anchors hold.
-law ClassesAgreeWithGo(r rune, k int) {
+// ClassesAreDisjoint: the class tests are pairwise disjoint on runes of
+// every drawn kind, and upper implies letter. ClassesAgreeWithRecordedGo
+// (recorded_test.ergo) holds each class to Go's recorded answers.
+law ClassesAreDisjoint(r rune, k int) {
 	let c = classRune(r, k)
 	let letter = isLetter(c)
 	let digit = isDigit(c)
@@ -318,67 +316,6 @@ law ClassesAgreeWithGo(r rune, k int) {
 	assert !upper || letter
 	assert !(punct && (symbol || space))
 	assert !(symbol && space)
-	assert isDigit('0') && isDigit('\u0663') && !isDigit('\u00B2') && !isDigit('a')
-	assert isLetter('a') && isLetter('Z') && isLetter('\u00E9') && !isLetter('1') && !isLetter(' ')
-	assert isUpper('A') && isUpper('\u00C9') && !isUpper('a') && !isUpper('1')
-	assert isPunct('!') && isPunct('\u2014') && !isPunct('a') && !isPunct('+')
-	assert isSymbol('+') && isSymbol('\u20AC') && !isSymbol('!') && !isSymbol('a')
-	assert isSpace(' ') && isSpace('\t') && isSpace('\n') && isSpace('\r') && isSpace('\u0085') && isSpace('\u00A0') && isSpace('\u2003') && !isSpace('a') && !isSpace('\u0084') && !isSpace('\u00A1')
-	for i in 0..letterRanges.Len()/2 {
-		let lo = letterRanges[2*i]
-		let hi = letterRanges[2*i+1]
-		assert lo <= hi && isLetter(lo) && isLetter(hi)
-		if lo > rune(0) {
-			assert !isLetter(lo - rune(1))
-		}
-		if hi < rune(0x10FFFF) {
-			assert !isLetter(hi + rune(1))
-		}
-	}
-	for i in 0..digitRanges.Len()/2 {
-		let lo = digitRanges[2*i]
-		let hi = digitRanges[2*i+1]
-		assert lo <= hi && isDigit(lo) && isDigit(hi)
-		if lo > rune(0) {
-			assert !isDigit(lo - rune(1))
-		}
-		if hi < rune(0x10FFFF) {
-			assert !isDigit(hi + rune(1))
-		}
-	}
-	for i in 0..upperRanges.Len()/2 {
-		let lo = upperRanges[2*i]
-		let hi = upperRanges[2*i+1]
-		assert lo <= hi && isUpper(lo) && isUpper(hi)
-		if lo > rune(0) {
-			assert !isUpper(lo - rune(1))
-		}
-		if hi < rune(0x10FFFF) {
-			assert !isUpper(hi + rune(1))
-		}
-	}
-	for i in 0..punctRanges.Len()/2 {
-		let lo = punctRanges[2*i]
-		let hi = punctRanges[2*i+1]
-		assert lo <= hi && isPunct(lo) && isPunct(hi)
-		if lo > rune(0) {
-			assert !isPunct(lo - rune(1))
-		}
-		if hi < rune(0x10FFFF) {
-			assert !isPunct(hi + rune(1))
-		}
-	}
-	for i in 0..symbolRanges.Len()/2 {
-		let lo = symbolRanges[2*i]
-		let hi = symbolRanges[2*i+1]
-		assert lo <= hi && isSymbol(lo) && isSymbol(hi)
-		if lo > rune(0) {
-			assert !isSymbol(lo - rune(1))
-		}
-		if hi < rune(0x10FFFF) {
-			assert !isSymbol(hi + rune(1))
-		}
-	}
 	true
 }
 

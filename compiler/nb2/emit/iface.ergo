@@ -351,11 +351,12 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 	let st = tab.Types[srcTy]
 	let opHash = if opTyIdx >= 0 && opTyIdx < tab.Types.Len() { tdHex64(tab.Types[opTyIdx].Desc.Hash) } else { "0" }
 	let name = ".L.ithunk.\(fi).\(tdHex64(st.Desc.Hash)).\(opHash)"
+	let rec = recEnter(c)
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
-		return uint32(prev)
+		return recFinishOnce(c, rec, makeActIfaceThunk(*c, srcTy, opTyIdx, fi, opFails), uint32(prev))
 	}
-	match c.arch {
+	let sym = match c.arch {
 	case objfmt.ArchX86_64:
 		let mut a = objfmt.NewAmd64Asm()
 		try ifaceMethodThunkIn(c, &a, srcTy, fi, opFails, name)
@@ -363,6 +364,7 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 		let mut a = objfmt.NewArm64Asm()
 		try ifaceMethodThunkIn(c, &a, srcTy, fi, opFails, name)
 	}
+	recFinishOnce(c, rec, makeActIfaceThunk(*c, srcTy, opTyIdx, fi, opFails), sym)
 }
 
 // ifaceMethodThunkIn is ifaceMethodThunk's code, emitted through a (the assembler of c.arch).
@@ -544,6 +546,9 @@ func ifaceMapFailTags(c mut Ctx, dstTy int, opIdx int, fi int) ([]int, []int) fa
 	}
 	if calleeFails.Len() == 0 {
 		return refuse(*c, "ifacemake", "method failset differs from the operation's")
+	}
+	if c.recActive {
+		c.recPoison = true
 	}
 	if !ifaceCallsAgree(*c, dstTy, op.Name, calleeFails) {
 		return refuse(*c, "ifacemake", "method failset differs from the operation's")

@@ -1,10 +1,14 @@
 package syntax
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
+	"sync"
 )
 
 // The syntax codec (CHK1b): the binary form of syntax trees in a checked
@@ -190,7 +194,9 @@ func segmentOf(starts []uint64, id uint64) int {
 
 // Decode reads segment seg, which NodeEncoder.Bytes wrote. Its references
 // to earlier segments must name decoded segments. On an error the table
-// is unchanged.
+// is unchanged. Bytes another layout of the codec wrote are an error too,
+// never a panic: a field that names an object of another type than the
+// field's (the generated decoder's type assertion) is malformed data.
 func (t *NodeTable) Decode(seg int, data []byte) (err error) {
 	d := &decoder{buf: data, table: t, start: t.starts[seg]}
 	defer func() {
@@ -199,7 +205,7 @@ func (t *NodeTable) Decode(seg int, data []byte) (err error) {
 				err = e
 				return
 			}
-			panic(r)
+			err = decodeError{fmt.Errorf("syntax: malformed syntax table: %v", r)}
 		}
 	}()
 	count := d.uint()
@@ -326,4 +332,61 @@ func (d *decoder) string() string {
 	s := string(d.buf[d.pos : d.pos+int(n)])
 	d.pos += int(n)
 	return s
+}
+
+// CodecFingerprint is the digest of the codec's layout: every object type
+// in tag order (the generated newObj) and, through every type its fields
+// reach, each field's name and type in declaration order, which is the
+// order the generated codec writes them in. It is derived, never bumped
+// by hand: a change to a node type changes it, so bytes written under one
+// layout are not read under another (the embedded std snapshot records
+// the fingerprint it was written under, internal/stage0front/stdsnap.go).
+// The generator (internal/stage0/exportgen) does not emit it, so it is
+// computed once, from the types themselves.
+func CodecFingerprint() string { return codecFingerprintOnce() }
+
+var codecFingerprintOnce = sync.OnceValue(func() string {
+	h := sha256.New()
+	fmt.Fprint(h, "ergo-syntax-codec-1")
+	seen := map[reflect.Type]bool{}
+	for tag := uint64(1); ; tag++ {
+		x := newObj(tag)
+		if x == nil {
+			break
+		}
+		fmt.Fprintf(h, "\x00tag %d ", tag)
+		codecLayout(h, reflect.TypeOf(x), seen)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+})
+
+// codecLayout writes t's layout to h; a type already written is written
+// by its name alone.
+func codecLayout(h interface{ Write([]byte) (int, error) }, t reflect.Type, seen map[reflect.Type]bool) {
+	fmt.Fprintf(h, "%s/%s", t.Kind(), t)
+	if seen[t] {
+		return
+	}
+	seen[t] = true
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Chan:
+		fmt.Fprint(h, "(")
+		codecLayout(h, t.Elem(), seen)
+		fmt.Fprint(h, ")")
+	case reflect.Map:
+		fmt.Fprint(h, "(")
+		codecLayout(h, t.Key(), seen)
+		fmt.Fprint(h, ",")
+		codecLayout(h, t.Elem(), seen)
+		fmt.Fprint(h, ")")
+	case reflect.Struct:
+		fmt.Fprint(h, "{")
+		for i := range t.NumField() {
+			f := t.Field(i)
+			fmt.Fprintf(h, "%d:%s ", len(f.Name), f.Name)
+			codecLayout(h, f.Type, seen)
+			fmt.Fprint(h, ";")
+		}
+		fmt.Fprint(h, "}")
+	}
 }

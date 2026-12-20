@@ -1,3 +1,4 @@
+import compiler/nativeabi
 import compiler/nb2/mir
 import compiler/nb2/rc
 import compiler/objfmt
@@ -329,14 +330,22 @@ func EmitFuncIn[E objfmt.Emitter](fe mut FuncEmitter, e mut E, fi int) fails Not
 }
 
 func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails NotEmitted {
-	try initEmitCtxWith(LinuxAmd64, p, objfmt.NewAmd64Asm, withRt, rcMode)
+	try initEmitCtxWith(LinuxAmd64, p, objfmt.NewAmd64Asm, withRt, rcMode, false)
 }
 
 // initEmitCtxWith is initEmitCtx for the assemblers fresh makes: the
 // object, the registers and the helpers are those of their architecture.
-func initEmitCtxWith[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool) (Ctx, []int) fails NotEmitted {
+// hosted is Ctx.hosted, which only linux/amd64 emits.
+func initEmitCtxWith[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool, hosted bool) (Ctx, []int) fails NotEmitted {
+	if hosted && t == LinuxArm64 {
+		return NotEmitted{Func: "", Op: "hosted", Why: "hosted linux/arm64: the emitter has no op for the thread pointer's value"}
+	}
+	if hosted && t == DarwinArm64 {
+		return NotEmitted{Func: "", Op: "hosted", Why: "hosted is Linux's form: a darwin image binds libSystem through dyld already"}
+	}
 	let mut c = newCtx(p)
 	c.target = t
+	c.hosted = hosted
 	c.arch = archOf(fresh())
 	c.regs = regsOf(fresh())
 	c.Obj.Arch = c.arch
@@ -380,7 +389,36 @@ func objectWith(p mir.Program, withRt bool, rcMode bool, checkLeak bool) []byte 
 }
 
 func objectWithUnique[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
-	let (c0, caps) = try initEmitCtxWith(t, p, fresh, withRt, rcMode)
+	try entryObject(t, p, fresh, withRt, rcMode, checkLeak, checkUnique, false)
+}
+
+// HostedObjectFor is p's relocatable object for a hosted Linux link
+// (docs/spec/interop.md, C interop: extern c, Linking): its reference
+// counts inserted and the runtime called as NativeFor's, every routine
+// reaching the thread block through the slot offset ergo_rt_init
+// publishes (compiler/nativeabi/thread.ergo, the hosted Linux form), and
+// its C-ABI entry named nativeabi.HostedEntrySymbol, which nativert's
+// hosted main calls after ergo_rt_init. linux/arm64 and darwin/arm64 are
+// refused.
+func HostedObjectFor(t Target, p mir.Program) []byte fails NotEmitted {
+	let q = rc.Insert(p)
+	let bad = mir.ProgramLayoutErrs(q)
+	if bad.Len() > 0 {
+		let fn = if q.Entry >= 0 && q.Entry < q.Funcs.Len() { q.Funcs[q.Entry].Name } else { "" }
+		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
+	}
+	match t {
+	case LinuxAmd64:
+		try entryObject(t, q, objfmt.NewAmd64Asm, true, true, false, false, true)
+	case LinuxArm64, DarwinArm64:
+		try entryObject(t, q, objfmt.NewArm64Asm, true, true, false, false, true)
+	}
+}
+
+// entryObject is objectWithUnique with Ctx.hosted: a hosted object's
+// C-ABI entry is nativeabi.HostedEntrySymbol, not main.
+func entryObject[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool, checkLeak bool, checkUnique bool, hosted bool) []byte fails NotEmitted {
+	let (c0, caps) = try initEmitCtxWith(t, p, fresh, withRt, rcMode, hosted)
 	let mut c = c0
 	c.checkUnique = checkUnique
 	let mut uwFuncs = []unwindFuncRec{}
@@ -423,7 +461,7 @@ func objectWithUnique[E objfmt.Emitter](t Target, p mir.Program, fresh func() E,
 	}
 	let mut a = fresh()
 	try entryMainWith(&c, &a, withRt, checkLeak)
-	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: if c.hosted { nativeabi.HostedEntrySymbol } else { "main" }, Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	let mut bodyAt = mainAt
 	if withRt {
 		bodyAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.main", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})

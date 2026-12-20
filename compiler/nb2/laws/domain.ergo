@@ -364,6 +364,14 @@ func unsupportedParamCause(tab mir.Table, refs Map[string, RefinedType], ty int,
 	if k == mir.KParam {
 		return "input: generic type parameter"
 	}
+	// A handle (a sync.Ref and the other runtime cells) is made by its
+	// constructor in the Machine that runs the case; no generator has one,
+	// as the Go route's checker has none (internal/stage0/check/tests.go,
+	// ungeneratableFrom), so an input that holds one is refused by name,
+	// never handed to the interpreter as a handle of no cell.
+	if k == mir.KHandle {
+		return "input: \(t.Name) is a handle, which has no generator"
+	}
 	if k == mir.KSlice {
 		return unsupportedParamCause(tab, refs, t.Elem, refAt(pr, 0), depth-1)
 	}
@@ -391,6 +399,26 @@ func unsupportedParamCause(tab mir.Table, refs Map[string, RefinedType], ty int,
 		}
 	}
 	""
+}
+
+// HandleInputsAreRefusedByName: an input that holds a handle, bare, as a
+// record's field, in a union's variant or a slice's element, is refused
+// with the handle's name, so no generated case hands the interpreter a
+// handle of no cell (ergo_ref_modify of no Ref cell -1).
+law HandleInputsAreRefusedByName() {
+	let mut tab = mir.NewTable()
+	let h = mir.Handle(&tab, "cell:sync.Ref", mir.TInt)
+	let rec = mir.TupleOf(&tab, []int{mir.TInt, h})
+	let opt = mir.Intern(&tab, mir.Type{..tab.Types[mir.TUnit], Kind: mir.KUnion, Name: "opt", Variants: []int{mir.TUnit, h}, Key: "union[unit|" + tab.Types[h].Key + "]"})
+	let sl = mir.SliceOf(&tab, h)
+	let refs = Map[string, RefinedType]{}
+	let want = "input: cell:sync.Ref is a handle, which has no generator"
+	let mut all = true
+	for ty in []int{h, rec, opt, sl} {
+		let (p, err) = PlanInputs(tab, refs, "h", []int{ty}, []ParamRef{}, uint64(1), 10)
+		all = all && err == want && p.Cases.Len() == 0
+	}
+	all
 }
 
 func genSmallInt(r mut rng, bound int) int {

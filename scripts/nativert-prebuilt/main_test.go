@@ -44,7 +44,8 @@ func targetNamed(t *testing.T, name string) prebuiltTarget {
 //     the generator writes from the sources on disk,
 //  3. every encoded unit decodes to a valid relocatable object of the
 //     table's format (ELF64 e_machine, or Mach-O 64 arm64 MH_OBJECT), and
-//  4. where this host builds the table, recompiling twice in distinct
+//  4. where this host builds the table with its pinned compiler (a Linux
+//     table under another compiler is checked only for 3), recompiling twice in distinct
 //     temp directories is byte-for-byte deterministic and checkPrebuilt
 //     succeeds on the checked-in file.
 func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
@@ -67,7 +68,18 @@ func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Under another compiler than the table's pinned one the table
+			// answers only for its own objects: its unit list and digest
+			// follow the sources only where it can be rebuilt.
+			pinned, found, pinnedHere, err := compilerHere(tg, spec)
+			if err != nil {
+				t.Fatal(err)
+			}
 			units := targetUnits(tg, spec)
+			if !pinnedHere {
+				t.Logf("%s: built by %s; this host has %s: not checked here", tg.Name, pinned, found)
+				units = haveNames
+			}
 			if strings.Join(haveNames, ",") != strings.Join(units, ",") {
 				t.Fatalf("%s mismatch: prebuilt=%v want=%v", tg.NamesFunc, haveNames, units)
 			}
@@ -89,7 +101,7 @@ func TestPrebuiltMatchesSourcesAndHeaders(t *testing.T) {
 				}
 			}
 
-			if tg.Shared {
+			if tg.Shared && pinnedHere {
 				liveHash, err := sourcesSHA256(nvDir, spec.Headers, units)
 				if err != nil {
 					t.Fatal(err)
@@ -198,6 +210,15 @@ func TestCheckPrebuiltFailsWhenFreestandingUnitListDrifts(t *testing.T) {
 	}
 	amd64 := targetNamed(t, "linux/amd64")
 	prebuiltPath := filepath.Join(root, filepath.FromSlash(amd64.OutPath))
+	// The drift is found before any compile, so the host is taken to have
+	// the pinned compiler: on a host with another, -check checks nothing.
+	spec, err := loadSpec(nvDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	savedHost := hostCompiler
+	hostCompiler = func(tg prebuiltTarget) string { return spec.Compilers[tg.Name] }
+	defer func() { hostCompiler = savedHost }()
 
 	cases := []struct {
 		name   string
