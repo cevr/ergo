@@ -1,0 +1,9 @@
+type Box { n int }
+
+func keep(b Box, f own func()) bool {
+	true
+}
+
+func use(b Box, f func()) bool {
+	b.keep(f)
+}

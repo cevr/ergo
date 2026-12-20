@@ -1,0 +1,5 @@
+func keep(f own func()) bool {
+	true
+}
+
+law Keeps(f func()) { keep(f) }

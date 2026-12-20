@@ -1,0 +1,3 @@
+func use(k func(own func()) bool, f func()) bool {
+	k(f)
+}

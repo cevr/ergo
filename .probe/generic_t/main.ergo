@@ -1,0 +1,7 @@
+func keep[T](x T) bool {
+	true
+}
+
+func use(f func()) bool {
+	keep(f)
+}

@@ -1,0 +1,10 @@
+fix(check/diag): a non-escaping parameter passed to an own parameter is S108, as stage 0
+
+EscapingParams now takes the store and the typer's calls and reads the
+callee's own marks through capturesOwnOperands: an argument of a parameter
+marked own (a function, a dot call) is refused at the argument with stage
+0's text. A let without a written type binding a non-escaping value (also
+in parentheses, and through another such local) is non-escaping too, and a
+law's parameters obey the rule as a function's do.
+
+laws-top/a-non-escaping-function-parameter.ergo now matches its want.

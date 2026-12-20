@@ -1,0 +1,4 @@
+func use(f func()) func() {
+	let g = f
+	return g
+}

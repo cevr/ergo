@@ -1,0 +1,7 @@
+func keep(f own func()) bool {
+	true
+}
+
+func use(f own func()) bool {
+	keep(f)
+}
