@@ -6,6 +6,7 @@
 // cmd/ergo's check and checkdump read it, so the agreement checks the
 // route a user's check takes.
 
+import compiler/check/bind
 import compiler/check/diag
 import compiler/check/expr
 import compiler/check/facts
@@ -13,6 +14,7 @@ import compiler/check/footprint
 import compiler/check/load
 import compiler/check/providing
 import compiler/check/rows
+import compiler/check/store
 import compiler/check/types
 import compiler/syntax
 import dense
@@ -50,7 +52,11 @@ func spansContainZero(spans []facts.Span) bool {
 	false
 }
 
-func refinedTypesOf(refs []facts.Refined, parsed []syntax.Parsed) []diag.RefinedType {
+// refinedTypesOf is the valid refined types of refs, declared in the
+// files parsed of the package at path (its types print with qual; "" for
+// the package being checked, whose types print bare and key by name), as
+// RefinementUses reads them: each with its where's pattern's automaton.
+func refinedTypesOf(refs []facts.Refined, parsed []syntax.Parsed, path string, qual string) []diag.RefinedType {
 	let mut out = []diag.RefinedType{}
 	for r in refs {
 		let ref = match r.R {
@@ -91,17 +97,70 @@ func refinedTypesOf(refs []facts.Refined, parsed []syntax.Parsed) []diag.Refined
 			let (hk, hn, hm) = numTupleOf(sp.Hi)
 			spans = spans.Append(diag.RefinedSpan{LoKind: lk, LoNeg: ln, LoMag: lm, HiKind: hk, HiNeg: hn, HiMag: hm})
 		}
+		let admits = match r.Pattern {
+		case option.Some{Value: pat}:
+			func(v string) bool { pat.Admits(v) }
+		case option.None:
+			func(_ string) bool { true }
+		}
 		out = out.Append(diag.RefinedType{
-			Name:      name,
+			Name:      if qual == "" { name } else { qual + "." + name },
+			Key:       if path == "" { name } else { path + "." + name },
 			ParseName: parseNameOf(name),
 			BaseText:  baseText,
 			WhereText: whereText,
 			IsLen:     ref.Len,
 			ZeroOk:    spansContainZero(ref.Spans),
 			Spans:     spans,
+			Admits:    admits,
 		})
 	}
 	out
+}
+
+// importedRefinedTypes is the refined types of the packages k imports
+// whose syntax it holds, each package's decided once here, however many
+// conversions name them, and how many packages facts decided.
+func importedRefinedTypes(k expr.Pkg) ([]diag.RefinedType, int) {
+	let mut out = []diag.RefinedType{}
+	let mut decided = 0
+	for ifc in k.Ifaces {
+		for d in k.Deps {
+			if d.Path != ifc.Path || !importedRefines(d.K.Parsed) {
+				continue
+			}
+			let mut ds = d.S
+			decided = decided + 1
+			for r in refinedTypesOf(facts.Refinements(&ds, d.K), d.K.Parsed, d.Path, ifc.Name) {
+				out = out.Append(r)
+			}
+			break
+		}
+	}
+	(out, decided)
+}
+
+// importedRefines is whether a file of parsed declares a type with a
+// where: only such a package's refinements are decided.
+func importedRefines(parsed []syntax.Parsed) bool {
+	for p in parsed {
+		if p.Failed {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let x = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, x) != syntax.KTypeDecl {
+				continue
+			}
+			match dense.Unpack(syntax.TypeDeclOf(p.Tree, x).Where) {
+			case option.Some:
+				return true
+			case option.None:
+			}
+		}
+	}
+	false
 }
 
 // Diags is every diagnostic of the typed package d, x its expansion (its
@@ -246,8 +305,9 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 	for g in facts.Diags(&s, d.K) {
 		ds = ds.Append(g)
 	}
-	let refs = refinedTypesOf(facts.Refinements(&s, d.K), d.K.Parsed)
-	for g in diag.RefinementUses(d.S, d.K, d.T, refs) {
+	let refs = refinedTypesOf(facts.Refinements(&s, d.K), d.K.Parsed, "", "")
+	let (imported, _) = importedRefinedTypes(d.K)
+	for g in diag.RefinementUses(d.S, d.K, d.T, refs, imported) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Alternatives(d.K.Files, d.K.U, d.K.Ps) {
@@ -274,4 +334,74 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 		at = at.Append(g)
 	}
 	diag.Sorted(at)
+}
+
+// refineUseLines is the messages of the refined types' uses (facts'
+// refinements, as Diags hands them to RefinementUses) in the main file
+// mainSrc, whose import lib, when libSrc is not empty, is the package
+// libSrc, and how many imported packages facts decided.
+func refineUseLines(libSrc string, mainSrc string) ([]string, int) {
+	let libP = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libP}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = expr.Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifaces = if libSrc == "" { []types.Iface{} } else { []types.Iface{types.Interface(sLib, []syntax.Parsed{libP}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})} }
+	let frozen = if libSrc == "" { []store.Frozen{} } else { []store.Frozen{store.Freeze(sLib)} }
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), frozen, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, ifaces), []types.Foreign{}, ifaces, false)
+	let kMain = if libSrc == "" { k0 } else { expr.WithDeps(k0, []expr.Dep{expr.Dep{Path: "lib", S: sLib, K: kLib}}) }
+	let t = expr.Check(&sMain, kMain)
+	let mut s = sMain
+	let refs = refinedTypesOf(facts.Refinements(&s, kMain), kMain.Parsed, "", "")
+	let (imported, decided) = importedRefinedTypes(kMain)
+	let mut out = []string{}
+	for g in diag.RefinementUses(sMain, kMain, t, refs, imported) {
+		out = out.Append(g.Message)
+	}
+	(out, decided)
+}
+
+// PatternConstantRefusedExactlyWhenTheAutomatonRejects: a string constant
+// converted into a pattern refinement is refused exactly when the
+// pattern's automaton (facts.CompilePattern) does not admit it (types.md,
+// Refinements 6 and 11). Seed n picks the pattern and the constant.
+law PatternConstantRefusedExactlyWhenTheAutomatonRejects(n int) {
+	let m = (n%1000000 + 1000000) % 1000000
+	let pats = []string{"[0-9A-Za-z]", "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", "a+b?", "(?:ab|-)*"}
+	let pat = pats[m%pats.Len()]
+	let alphabet = "ab-0Z"
+	let mut c = ""
+	let mut r = m / pats.Len()
+	for _ in 0..1+r%3 {
+		r = r / 3
+		c = c + alphabet[r%alphabet.Len():r%alphabet.Len()+1]
+		r = r / alphabet.Len()
+	}
+	let admitted = match facts.CompilePattern(pat) {
+	case facts.PatternBuilt as b:
+		b.Pattern.Admits(c)
+	case facts.PatternRefused:
+		false
+	}
+	let (lines, _) = refineUseLines("", "type T string where matches(it, `"+pat+"`)\n\nfunc F() T {\n\tT(\""+c+"\")\n}\n")
+	lines.Len() == (if admitted { 0 } else { 1 })
+}
+
+// ImportedRefinementsDecidedOncePerImport: an import's refinements are
+// decided once for the importer however many conversions name them, and
+// each conversion of a constant outside is refused. Seed n picks how many
+// conversions.
+law ImportedRefinementsDecidedOncePerImport(n int) {
+	let uses = 1 + (n%4+4)%4
+	let mut body = ""
+	for _ in 0..uses {
+		body = body + "\tlet _ = lib.T(20)\n"
+	}
+	let (lines, decided) = refineUseLines("type T int where 0 < it && it < 10\n", "import lib\n\nfunc F() {\n"+body+"}\n")
+	decided == 1 && lines.Len() == uses
 }

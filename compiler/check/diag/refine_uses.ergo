@@ -6,6 +6,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strconv
 
 // RefinedSpan is one normalized interval [Lo, Hi] of a refined type.
 type RefinedSpan {
@@ -17,15 +18,22 @@ type RefinedSpan {
 	HiMag  uint64,
 }
 
-// RefinedType is a package's valid refined type declaration for expression checks.
+// RefinedType is a valid refined type declaration for expression checks,
+// the package's own or an import's. Key is the type as the typer types it
+// (the name of a type of the package, the path and name of an import's,
+// as a foreign type's Key) and Name as a message shows it. Admits is
+// whether a string value is one the where's pattern admits (the pattern's
+// automaton, compiler/check/facts; every string when there is none).
 type RefinedType {
 	Name      string,
+	Key       string,
 	ParseName string,
 	BaseText  string,
 	WhereText string,
 	IsLen     bool,
 	ZeroOk    bool,
 	Spans     []RefinedSpan,
+	Admits    func(string) bool,
 }
 
 func cmpNum(k int, neg bool, mag uint64, vn bool, vm uint64) int {
@@ -321,6 +329,61 @@ func refinedTypeNameAt(s store.Store, k expr.Pkg, byName Map[string, int], types
 	-1
 }
 
+// refinedConvAt is the index in byKey's list of the refined type the
+// typer typed the callee fun of a call as: a conversion's type stands at
+// its callee (T(c) or pkg.T(c), expr's conversionTarget), so this reads
+// the checker's own resolution of the call; -1 when fun is no refined
+// type.
+func refinedConvAt(s store.Store, k expr.Pkg, typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], byKey Map[string, int], file int, fun dense.ID[syntax.Node]) int {
+	match typeAtPNode(s, k, typesAt, file, fun) {
+	case option.Some{Value: ty0}:
+		let ty = infer.Unmarked(s, ty0)
+		let kind = store.KindOfType(s, ty)
+		let key = if kind == store.KNamed {
+			store.TypeNameText(s, store.ArgOf(s, ty))
+		} else if kind == store.KInstance && store.OperandsOf(s, ty).Len() == 0 {
+			refImportKey(k, store.OriginOfType(s, ty))
+		} else if kind == store.KForeign && store.ArgOf(s, ty) < k.Foreign.Len() {
+			k.Foreign[store.ArgOf(s, ty)].Key
+		} else {
+			""
+		}
+		match byKey.Get(key) {
+		case option.Some{Value: i}:
+			i
+		case option.None:
+			-1
+		}
+	case option.None:
+		-1
+	}
+}
+
+// refImportKey is "path.Name" of the import's type declaration x names
+// (an import's type is an instance of no arguments of its declaration,
+// types.Resolve), as a foreign type's Key reads; "" for none.
+func refImportKey(k expr.Pkg, x store.XRef) string {
+	if x.Import == uint32(store.ForeignBit) {
+		return if int(x.Decl) < k.Foreign.Len() { k.Foreign[int(x.Decl)].Key } else { "" }
+	}
+	let imp = int(x.Import)
+	if imp < 1 || imp > k.Ifaces.Len() || int(x.Decl) >= k.Ifaces[imp-1].Decls.Len() {
+		return ""
+	}
+	k.Ifaces[imp-1].Path + "." + k.Ifaces[imp-1].Decls[int(x.Decl)].Name
+}
+
+// refAdmitsString is whether the string constant written raw, of length
+// slen, is a value of r: its length holds r's where and its pattern admits
+// it (types.md, Refinements 6 and 11).
+func refAdmitsString(r RefinedType, slen int, raw string) bool {
+	if !spansHoldInt(r.Spans, false, uint64(slen)) {
+		return false
+	}
+	let value = strconv.Unquote(raw) catch { case strconv.Malformed: return true }
+	r.Admits(value)
+}
+
 func refArithOpText(p syntax.Parsed, tokIdx int) string {
 	let tk = syntax.TokKind(p, tokIdx)
 	if tk >= syntax.Add && tk <= syntax.AndNot {
@@ -329,30 +392,24 @@ func refArithOpText(p syntax.Parsed, tokIdx int) string {
 	""
 }
 
-func refIsLocal(u bind.Uses, ps bind.Parents, file int, id dense.ID[syntax.Node]) bool {
-	match bind.ResolutionOf(u, ps, bind.PNodeOf(ps, file, id)) {
-	case bind.Declared as d:
-		match bind.DefOf(u, d.At) {
-		case bind.Local:
-			true
-		case _:
-			false
-		}
-	case _:
-		false
-	}
-}
-
 // RefinementUses checks conversions, literals, arithmetic, slices, and zero
-// values of the package's refined types.
-func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType) []Diag {
+// values of the package's refined types refs, and the conversions of a
+// constant into the refined types of its imports, imported.
+func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType, imported []RefinedType) []Diag {
 	let mut out = []Diag{}
-	if refs.Len() == 0 {
+	if refs.Len() == 0 && imported.Len() == 0 {
 		return out
 	}
 	let mut byName = Map[string, int]{}
 	for i, r in refs {
 		byName[r.Name] = i
+	}
+	// Every refined type a conversion can name, by its type as the typer
+	// types it (refinedConvAt).
+	let all = refs.Concat(imported)
+	let mut byKey = Map[string, int]{}
+	for i, r in all {
+		byKey[r.Key] = i
 	}
 	let mut total = 0
 	for p in k.Parsed {
@@ -402,33 +459,29 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType)
 			} else if kd == syntax.KCallExpr {
 				let ce = syntax.CallExprOf(tr, node)
 				if ce.Trailing == dense.NoID[syntax.Node]() && syntax.Len(ce.Args) == 1 {
-					let fun = unparenRef(tr, ce.Fun)
-					if syntax.KindOf(tr, fun) == syntax.KIdent && !refIsLocal(k.U, k.Ps, f, fun) {
-						match byName.Get(types.NameText(p, fun)) {
-						case option.Some{Value: ri}:
-							let r = refs[ri]
-							let arg = syntax.Item(tr, ce.Args, 0)
-							let pos = syntax.NodePos(p, node)
-							let length = syntax.NodeEnd(p, node) - pos
-							if r.IsLen {
-								let (isS, slen, rawStr) = parseConstStringVal(p, arg)
-								if isS {
-									if !spansHoldInt(r.Spans, false, uint64(slen)) {
-										out = out.Append(Diag{File: f, Offset: pos, Length: length, Code: "S108", Message: "\(rawStr) (length \(slen)) is not a \(r.Name): its where is \(r.WhereText) (types.md, Refinements 6)"})
-									}
-									continue
+					let ri = refinedConvAt(s, k, typesAt, byKey, f, ce.Fun)
+					if ri >= 0 {
+						let r = all[ri]
+						let arg = syntax.Item(tr, ce.Args, 0)
+						let pos = syntax.NodePos(p, node)
+						let length = syntax.NodeEnd(p, node) - pos
+						if r.IsLen {
+							let (isS, slen, rawStr) = parseConstStringVal(p, arg)
+							if isS {
+								if !refAdmitsString(r, slen, rawStr) {
+									out = out.Append(Diag{File: f, Offset: pos, Length: length, Code: "S108", Message: "\(rawStr) (length \(slen)) is not a \(r.Name): its where is \(r.WhereText) (types.md, Refinements 6)"})
 								}
+								continue
 							}
-							let (isC, neg, mag, shown) = parseConstIntVal(s, k, typesAt, f, p, arg)
-							if isC && !r.IsLen {
-								if !spansHoldInt(r.Spans, neg, mag) {
-									out = out.Append(Diag{File: f, Offset: pos, Length: length, Code: "S108", Message: "\(shown) is not a \(r.Name): its where is \(r.WhereText) (types.md, Refinements 6)"})
-								}
-							} else if !isC {
-								let argTxt = srcTextOf(p, unparenRef(tr, arg))
-								out = out.Append(Diag{File: f, Offset: pos, Length: length, Code: "S108", Message: "a conversion into \(r.Name) is checked only for a constant; write \(r.ParseName)(\(argTxt)), which checks its where \(r.WhereText) (types.md, Refinements 6)"})
+						}
+						let (isC, neg, mag, shown) = parseConstIntVal(s, k, typesAt, f, p, arg)
+						if isC && !r.IsLen {
+							if !spansHoldInt(r.Spans, neg, mag) {
+								out = out.Append(Diag{File: f, Offset: pos, Length: length, Code: "S108", Message: "\(shown) is not a \(r.Name): its where is \(r.WhereText) (types.md, Refinements 6)"})
 							}
-						case option.None:
+						} else if !isC {
+							let argTxt = srcTextOf(p, unparenRef(tr, arg))
+							out = out.Append(Diag{File: f, Offset: pos, Length: length, Code: "S108", Message: "a conversion into \(r.Name) is checked only for a constant; write \(r.ParseName)(\(argTxt)), which checks its where \(r.WhereText) (types.md, Refinements 6)"})
 						}
 					}
 				}
@@ -436,10 +489,18 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType)
 				match constTail(p, byName, node) {
 				case option.Some{Value: (ri, x)}:
 					let r = refs[ri]
-					let (isC, neg, mag, shown) = parseConstIntVal(s, k, typesAt, f, p, x)
-					if isC && !r.IsLen && !spansHoldInt(r.Spans, neg, mag) {
-						let pos = syntax.NodePos(p, x)
-						out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, x) - pos, Code: "S108", Message: "\(shown) is not a \(r.Name): its where is \(r.WhereText) (types.md, Refinements 6)"})
+					let pos = syntax.NodePos(p, x)
+					let length = syntax.NodeEnd(p, x) - pos
+					let (isS, slen, rawStr) = parseConstStringVal(p, x)
+					if r.IsLen && isS {
+						if !refAdmitsString(r, slen, rawStr) {
+							out = out.Append(Diag{File: f, Offset: pos, Length: length, Code: "S108", Message: "\(rawStr) (length \(slen)) is not a \(r.Name): its where is \(r.WhereText) (types.md, Refinements 6)"})
+						}
+					} else {
+						let (isC, neg, mag, shown) = parseConstIntVal(s, k, typesAt, f, p, x)
+						if isC && !r.IsLen && !spansHoldInt(r.Spans, neg, mag) {
+							out = out.Append(Diag{File: f, Offset: pos, Length: length, Code: "S108", Message: "\(shown) is not a \(r.Name): its where is \(r.WhereText) (types.md, Refinements 6)"})
+						}
 					}
 				case option.None:
 				}
@@ -511,10 +572,96 @@ func refineLines(src string, refs []RefinedType) []string {
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let t = expr.Check(&s, k)
 	let mut out = []string{}
-	for d in RefinementUses(s, k, t, refs) {
+	for d in RefinementUses(s, k, t, refs, []RefinedType{}) {
 		out = out.Append(d.Message)
 	}
 	out
+}
+
+// refineImportLines is the messages RefinementUses reports for the main
+// file mainSrc, whose import lib is the package libSrc, with lib's
+// refined types imported.
+func refineImportLines(libSrc string, mainSrc string, imported []RefinedType) []string {
+	let libP = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libP}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = expr.Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifcLib = types.Interface(sLib, []syntax.Parsed{libP}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
+	let kMain = expr.WithDeps(k0, []expr.Dep{expr.Dep{Path: "lib", S: sLib, K: kLib}})
+	let t = expr.Check(&sMain, kMain)
+	let mut out = []string{}
+	for d in RefinementUses(sMain, kMain, t, []RefinedType{}, imported) {
+		out = out.Append(d.Message)
+	}
+	out
+}
+
+func refAdmitsAll(_ string) bool { true }
+
+// refAlnum is the pattern [0-9A-Za-z] as the facts' automaton decides it.
+func refAlnum(v string) bool {
+	v.Len() == 1 && (v[0] >= '0' && v[0] <= '9' || v[0] >= 'A' && v[0] <= 'Z' || v[0] >= 'a' && v[0] <= 'z')
+}
+
+func refSpan(lo uint64, hi uint64) []RefinedSpan {
+	[]RefinedSpan{RefinedSpan{LoKind: 0, LoNeg: false, LoMag: lo, HiKind: 0, HiNeg: false, HiMag: hi}}
+}
+
+// refCell is a refined type named name of the kind (0 a span of an int,
+// 1 a length of a string, 2 a pattern of a string), its declaration as T,
+// a constant inside or outside it and the message refusing the outside
+// one.
+func refCell(kind int, inside bool, name string) (RefinedType, string, string, string) {
+	if kind == 0 {
+		let where = "0 < it && it < 10"
+		let c = if inside { "5" } else { "20" }
+		return (RefinedType{Name: name, Key: name, ParseName: "ParseT", BaseText: "int", WhereText: where, IsLen: false, ZeroOk: false, Spans: refSpan(uint64(1), uint64(9)), Admits: refAdmitsAll}, "type T int where " + where + "\n", c, "\(c) is not a \(name): its where is \(where) (types.md, Refinements 6)")
+	}
+	if kind == 1 {
+		let where = "it.Len() < 4"
+		let c = if inside { "\"ab\"" } else { "\"abcde\"" }
+		return (RefinedType{Name: name, Key: name, ParseName: "ParseT", BaseText: "string", WhereText: where, IsLen: true, ZeroOk: true, Spans: refSpan(uint64(0), uint64(3)), Admits: refAdmitsAll}, "type T string where " + where + "\n", c, "\(c) (length 5) is not a \(name): its where is \(where) (types.md, Refinements 6)")
+	}
+	let where = "it.Len() == 1 && matches(it, `[0-9A-Za-z]`)"
+	let c = if inside { "\"a\"" } else { "\"-\"" }
+	(RefinedType{Name: name, Key: name, ParseName: "ParseT", BaseText: "string", WhereText: where, IsLen: true, ZeroOk: false, Spans: refSpan(uint64(1), uint64(1)), Admits: refAlnum}, "type T string where " + where + "\n", c, "\(c) (length 1) is not a \(name): its where is \(where) (types.md, Refinements 6)")
+}
+
+// ConstantConversionRefusedExactlyOutside: a conversion of a constant
+// into a refined type, by a span, a length or a pattern, declared in the
+// package (T(c)) or imported (lib.T(c)), is refused exactly when the
+// constant is outside the where, with the Go checker's code and text
+// (types.md, Refinements 6 and 11). Seed n picks the cell.
+law ConstantConversionRefusedExactlyOutside(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let kind = m % 3
+	let imported = (m/3)%2 == 1
+	let inside = (m/6)%2 == 1
+	let name = if imported { "lib.T" } else { "T" }
+	let (ref, decl, c, refusal) = refCell(kind, inside, name)
+	let lines = if imported {
+		refineImportLines(decl, "import lib\n\nfunc F() lib.T {\n\tlib.T("+c+")\n}\n", []RefinedType{ref})
+	} else {
+		refineLines(decl+"\nfunc F() T {\n\tT("+c+")\n}\n", []RefinedType{ref})
+	}
+	if inside { lines.Len() == 0 } else { lines.Len() == 1 && lines[0] == refusal }
+}
+
+// RefinedTailStringMustHoldPattern: the string constant that ends a body
+// with a refined result is checked against its length and its pattern
+// (types.md, Refinements 6 and 11). Seed n picks the constant.
+law RefinedTailStringMustHoldPattern(n int) {
+	let inside = (n%2+2)%2 == 1
+	let (ref, decl, c, refusal) = refCell(2, inside, "T")
+	let lines = refineLines(decl+"\nfunc F() T {\n\t"+c+"\n}\n", []RefinedType{ref})
+	if inside { lines.Len() == 0 } else { lines.Len() == 1 && lines[0] == refusal }
 }
 
 // smallRef is a refined int type Small: 1 to 9 when its where excludes
@@ -522,17 +669,17 @@ func refineLines(src string, refs []RefinedType) []string {
 func smallRef(zeroOk bool) RefinedType {
 	let lo = if zeroOk { uint64(0) } else { uint64(1) }
 	let where = if zeroOk { "0 <= it && it < 10" } else { "0 < it && it < 10" }
-	RefinedType{Name: "Small", ParseName: "ParseSmall", BaseText: "int", WhereText: where, IsLen: false, ZeroOk: zeroOk, Spans: []RefinedSpan{RefinedSpan{LoKind: 0, LoNeg: false, LoMag: lo, HiKind: 0, HiNeg: false, HiMag: 9}}}
+	RefinedType{Name: "Small", Key: "Small", ParseName: "ParseSmall", BaseText: "int", WhereText: where, IsLen: false, ZeroOk: zeroOk, Spans: []RefinedSpan{RefinedSpan{LoKind: 0, LoNeg: false, LoMag: lo, HiKind: 0, HiNeg: false, HiMag: 9}}, Admits: refAdmitsAll}
 }
 
 // listRef is a refined slice type Small whose where is a length below 4.
 func listRef() RefinedType {
-	RefinedType{Name: "Small", ParseName: "ParseSmall", BaseText: "[]int", WhereText: "len(it) < 4", IsLen: true, ZeroOk: false, Spans: []RefinedSpan{RefinedSpan{LoKind: 0, LoNeg: false, LoMag: 0, HiKind: 0, HiNeg: false, HiMag: 3}}}
+	RefinedType{Name: "Small", Key: "Small", ParseName: "ParseSmall", BaseText: "[]int", WhereText: "len(it) < 4", IsLen: true, ZeroOk: false, Spans: []RefinedSpan{RefinedSpan{LoKind: 0, LoNeg: false, LoMag: 0, HiKind: 0, HiNeg: false, HiMag: 3}}, Admits: refAdmitsAll}
 }
 
 // namesRef is a refined slice type Names whose where is a length above 0.
 func namesRef() RefinedType {
-	RefinedType{Name: "Names", ParseName: "ParseNames", BaseText: "[]string", WhereText: "len(it) > 0", IsLen: true, ZeroOk: false, Spans: []RefinedSpan{RefinedSpan{LoKind: 0, LoNeg: false, LoMag: 1, HiKind: 1, HiNeg: false, HiMag: 0}}}
+	RefinedType{Name: "Names", Key: "Names", ParseName: "ParseNames", BaseText: "[]string", WhereText: "len(it) > 0", IsLen: true, ZeroOk: false, Spans: []RefinedSpan{RefinedSpan{LoKind: 0, LoNeg: false, LoMag: 1, HiKind: 1, HiNeg: false, HiMag: 0}}, Admits: refAdmitsAll}
 }
 
 // RefinedTypeWithoutZeroNeedsAValue: a let of a refined type whose where
