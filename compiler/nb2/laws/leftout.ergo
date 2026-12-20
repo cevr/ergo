@@ -5,11 +5,13 @@
 
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/footprint
 import compiler/check/load
 import compiler/check/types
 import compiler/nativert
 import compiler/syntax
 import compiler/testexec
+import option
 import slices
 import strings
 
@@ -17,7 +19,13 @@ import strings
 // names in the targets of loaded that no candidate of cands and no leftOut
 // of left carries, with its reason: a provider-less member law the Go
 // route's line (testexec.ProviderlessLine), a law under a named context the
-// runner's refusal of it, any other the label no candidate carries.
+// runner's refusal of it, any other the label no candidate carries. A
+// member law isEligibleMemberLaw refuses is no line at all: the Go route
+// gives a member law only its owner operation type as capability
+// (internal/stage0/check/laws.go:352 Law.capability, and an operation type
+// a Self law makes constraint-only at internal/stage0/check/decl.go:1369),
+// refusing any other capability call S102 (internal/stage0/check/rows.go:129),
+// so a provider cannot run it and prints no line for it.
 func leftoutUnseen(loaded Loaded, cands []candidate, left []leftOut) []leftOut {
 	let mut targets = []testexec.SourcePackage{}
 	let mut deps = []testexec.SourcePackage{}
@@ -43,6 +51,8 @@ func leftoutUnseen(loaded Loaded, cands []candidate, left []leftOut) []leftOut {
 		}
 		return out
 	}
+	let mut ineligible = Map[string, bool]{}
+	let mut haveIneligible = false
 	for pi, p in paths {
 		for id in testexec.PackageObligationIDs(st, uint32(pi)) {
 			if !testexec.IsLawAt(st, id) {
@@ -52,10 +62,59 @@ func leftoutUnseen(loaded Loaded, cands []candidate, left []leftOut) []leftOut {
 			if leftoutCarried(p, label, cands, left) {
 				continue
 			}
+			if !haveIneligible {
+				ineligible = leftoutIneligibleTitles(loaded)
+				haveIneligible = true
+			}
+			if leftoutIneligible(ineligible, p, testexec.TitleAt(st, id)) {
+				continue
+			}
 			out = out.Append(leftOut{pkg: p, name: strings.TrimPrefix(label, "law "), cause: leftoutCause(st, id, label)})
 		}
 	}
 	out
+}
+
+// leftoutIneligibleTitles is the set of member law titles isEligibleMemberLaw
+// refuses: keyed by package path and local title ("Owner.Law") and, for a law
+// imported by another package, by its imported title ("pkg.Owner.Law").
+func leftoutIneligibleTitles(loaded Loaded) Map[string, bool] {
+	let mut out = Map[string, bool]{}
+	for i, dep in loaded.Program.Loaded {
+		if !slices.Contains(loaded.Targets, dep.Path) {
+			continue
+		}
+		let d = load.TypeAt(loaded.Program, i)
+		let fp = footprint.Of(d.S, d.K, d.T)
+		for fnIdx, f in d.K.Fns {
+			if !expr.IsOwn(f) || f.SelfArity <= 0 {
+				continue
+			}
+			let (_, ownerName, hasOwner) = memberLawOwner(d, f)
+			if !hasOwner {
+				continue
+			}
+			match isEligibleMemberLaw(d, fp, fnIdx) {
+			case option.Some:
+				continue
+			case option.None:
+			}
+			let lawName = syntax.NameText(d.K.Parsed[f.File], f.Name)
+			let title = ownerName + "." + lawName
+			out = out.Put(dep.Path+"|"+title, true)
+			out = out.Put("import|"+strings.AfterLast(dep.Path, "/")+"."+title, true)
+		}
+	}
+	out
+}
+
+// leftoutIneligible reports whether an obligation title of package p names a
+// member law leftoutIneligibleTitles found ineligible.
+func leftoutIneligible(titles Map[string, bool], p string, title string) bool {
+	if titles.Get(p+"|"+title) != option.None {
+		return true
+	}
+	titles.Get("import|"+title) != option.None
 }
 
 // leftoutSource is dep's files as discovery reads them.
