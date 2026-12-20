@@ -770,7 +770,7 @@
       "file": "compiler/format/nodes.ergo",
       "decl": "nodesLawPins",
       "from": "\tif x.Pin < 0 {\n\t\treturn\n\t}\n\tp.space()\n\tp.token(p.tp(x.Pin), \"pin\")",
-      "to": "\tif true {\n\t\treturn\n\t}\n\tp.space()\n\tp.token(p.tp(x.Pin), \"pin\")",
+      "to": "\tif x.Pin >= -1 {\n\t\treturn\n\t}\n\tp.space()\n\tp.token(p.tp(x.Pin), \"pin\")",
       "rule": "format.Source prints a law's pin clause, a case a line inside pin { } with its comma (grammar.md, Declarations 11): a printer that drops it loses the law's cases.",
       "killers": ["compiler/format:law:LawClausesRoundTrip"]
     }
