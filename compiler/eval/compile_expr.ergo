@@ -1601,7 +1601,19 @@ func compileIndexExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 			}
 			let nm = textOfNameNode(parsedAt(ctx, fb.File), xNode)
 			let t = LookupTypeByKey(prog.Types, LookupDeclKey(ctx.PkgIdx, nm, targs))
-			if t != TypeVoid && UnderlyingKind(prog.Types, t) == KindRecord {
+			let isTypeDecl = match dense.Unpack(bind.ParentOf(ctx.K.Ps, d.At)) {
+			case option.Some{Value: up}:
+				let (df, drow) = bind.RowOf(ctx.K.Ps, up)
+				if df < 0 || df >= ctx.K.Parsed.Len() {
+					false
+				} else {
+					let dp = parsedAt(ctx, uint32(df))
+					syntax.KindOf(dp.Tree, syntax.NodeAt(dp.Tree, drow)) == syntax.KTypeDecl
+				}
+			case option.None:
+				false
+			}
+			if t != TypeVoid && isTypeDecl && UnderlyingKind(prog.Types, t) == KindRecord {
 				EmitOp(prog, OpMakeRecord, uint8(0), t, uint32(0), uint32(0), fb.File, id)
 				return
 			}
@@ -1647,6 +1659,25 @@ func compileIndexExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 	}
 	let _ = wantType
 	EmitOp(prog, OpGetIndex, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+}
+
+// ALocalNamedAsATypeIsIndexedAsTheLocal: a parameter or a let named as a
+// record type of its package and indexed gives the byte at the index, as
+// stage 0's lowering does; before the fix the identifier's name alone took
+// a record type of the package and emitted the type's empty record instead
+// of indexing the local (std/xml's parser and std/json's indenter index a
+// text parameter beside a type text).
+// Mutant: eval-local-named-as-a-type-is-indexed-as-the-type.
+law ALocalNamedAsATypeIsIndexedAsTheLocal(text string, idx int) {
+	let s = if text.Len() == 0 { "a" } else { text }
+	let i = ((idx % s.Len()) + s.Len()) % s.Len()
+	let want = int(s[i])
+	let lit = strconv.Quote(s)
+	let pos = strconv.Itoa(i)
+	let expected = strconv.Itoa(want)
+	let src = "type text { out []byte }\n\nfunc atParam(text string, i int) int {\n\tlet c = text[i]\n\tif c == byte(" + expected + ") {\n\t\t1\n\t} else {\n\t\t0\n\t}\n}\n\nfunc atLet(i int) int {\n\tlet text = " + lit + "\n\tlet c = text[i]\n\tif c == byte(" + expected + ") {\n\t\t1\n\t} else {\n\t\t0\n\t}\n}\n\ntest Indexed {\n\tassert atParam(" + lit + ", " + pos + ") == 1 && atLet(" + pos + ") == 1\n}\n"
+	assert strings.Join(verdictLinesOf(src), "|") == "ok Indexed"
+	true
 }
 
 func compileSliceExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
