@@ -108,6 +108,12 @@ type Options {
 	Store       option.Option[lawcache.Store],
 	Fresh       bool,
 	Filter      string,
+	// Names, when not empty, keeps only the obligations whose name or label
+	// is one of them, each matched as a whole string (ergo test's second
+	// tier hands the evaluator's undecided obligations on by name). Filter
+	// stays the user's -k pattern: with both set, an obligation must pass
+	// both.
+	Names []string,
 	// Host answers the host operations a law's case reaches (ergo test's
 	// host route); None refuses such a case (lawsHostless).
 	Host option.Option[LawHost],
@@ -125,6 +131,7 @@ func DefaultOptions(nativeDir string) Options {
 		Store:       option.None,
 		Fresh:       false,
 		Filter:      "",
+		Names:       []string{},
 		Host:        option.None,
 	}
 }
@@ -1843,16 +1850,44 @@ func lawsMatchesFilter(rx option.Option[testplan.RegexProg], name string, label 
 	}
 }
 
+// lawsSelection is the obligations a run keeps: those matching rx (opts.Filter
+// compiled; None keeps all) whose name or label is in set, when names (opts.Names)
+// is not empty.
+type lawsSelection {
+	rx    option.Option[testplan.RegexProg],
+	names []string,
+	set   Map[string, bool],
+}
+
+// lawsSelect is opts' selection: its -k Filter and its Names.
+func lawsSelect(opts Options) lawsSelection {
+	let mut set = Map[string, bool]{}
+	for n in opts.Names {
+		set = set.Put(n, true)
+	}
+	lawsSelection{rx: lawsCompileFilter(opts.Filter), names: opts.Names, set: set}
+}
+
+// lawsKeeps reports whether s keeps the obligation of name and label: one of
+// s's names is its name or its label as a whole string (or s names none), and
+// it matches s's pattern. RunAsserts, RunLoaded and RunLoadedInterp select by it.
+func lawsKeeps(s lawsSelection, name string, label string) bool {
+	if s.names.Len() > 0 && s.set.Get(name) == option.None && s.set.Get(label) == option.None {
+		return false
+	}
+	lawsMatchesFilter(s.rx, name, label)
+}
+
 // RunLoaded judges every eligible top-level law in loaded.Targets matching
 // opts.Filter ("" for all) through fromcheck, mir-interp (pre-SSA and verified
 // SSA), and the native route. With opts.Store set, a pure law whose whole
 // native run holds in the store is reported from it instead of executed.
 func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runner {
 	let (cands, refs0, left) = collectCandidates(loaded)
-	let rx = lawsCompileFilter(opts.Filter)
+	let sel = lawsSelect(opts)
 	let mut selected = []candidate{}
 	for c in cands {
-		if !lawsMatchesFilter(rx, c.name, c.label) {
+		if !sel.lawsKeeps(c.name, c.label) {
 			continue
 		}
 		selected = selected.Append(c)
@@ -1892,7 +1927,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 		results = selflawsDropBuilt(selected, results)
 	}
 	for lo in left {
-		if !lawsMatchesFilter(rx, lo.name, "law "+lo.name) {
+		if !sel.lawsKeeps(lo.name, "law "+lo.name) {
 			continue
 		}
 		results = results.Append(refusedResult(lo))
@@ -1907,10 +1942,10 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 // executed.
 func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 	let (cands, refs0, left) = collectCandidates(loaded)
-	let rx = lawsCompileFilter(opts.Filter)
+	let sel = lawsSelect(opts)
 	let mut selected = []candidate{}
 	for c in cands {
-		if !lawsMatchesFilter(rx, c.name, c.label) {
+		if !sel.lawsKeeps(c.name, c.label) {
 			continue
 		}
 		selected = selected.Append(c)
@@ -1932,7 +1967,7 @@ func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 		results = selflawsDropBuilt(selected, results)
 	}
 	for lo in left {
-		if !lawsMatchesFilter(rx, lo.name, "law "+lo.name) {
+		if !sel.lawsKeeps(lo.name, "law "+lo.name) {
 			continue
 		}
 		results = results.Append(refusedResult(lo))
