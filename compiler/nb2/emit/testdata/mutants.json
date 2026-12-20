@@ -2440,6 +2440,18 @@
       "killers": [
         "compiler/nb2/emit:law:TaskCallTakesTheContainedExitAndDefectRows"
       ]
+    },
+    {
+      "name": "emit-task-call-refuses-task-stop-join",
+      "origin": "wf10 NB2-TASK-STOP-STOPS-A-PARKED-TASK r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "taskCall",
+      "from": "\tif s == \"ergo_task_stop_join\" || s == \"ergo_set_stop_members\" {\n\t\ttry callC(c, e, sym, []CArg{w(x[0])}, NoResult)\n\t\treturn\n\t}\n",
+      "to": "",
+      "rule": "taskCall emits a Task's and a Set's Stop (ergo_task_stop_join, ergo_set_stop_members) as a call of the handle with no result: without the branch they are refused for want of a destination, and every native program that stops a task refuses.",
+      "killers": [
+        "compiler/nb2/emit:law:TaskCallTakesTheContainedExitAndDefectRows"
+      ]
     }
   ]
 }

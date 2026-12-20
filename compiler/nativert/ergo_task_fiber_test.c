@@ -372,6 +372,79 @@ static void park_main(void *arg) {
     ergo_handle_drop(park_q);
 }
 
+/* Task.Stop of a task parked in a Pop of a queue nothing pushes to
+   (ergo_task_stop_join): the task is woken with the stop, its exit
+   action runs on its own fiber before the Stop returns, the fiber is
+   joined and the task's end is Stopped; a second Stop returns at once. */
+static void *stop_q;
+static int64_t stop_log[4];
+static int64_t stop_len;
+
+static int64_t stop_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    Clo *c = (Clo *)clo;
+    task_fiber[c->index] = ergo_fiber_self();
+    ergo_exit_enter();
+    Clo *a = clo_new(action, c->index, c->log, c->len);
+    ergo_on_exit(a);
+    ergo_closure_drop(a);
+    QOut o = { 7, 7 };
+    ergo_queue_pop(&o, stop_q, 8u);
+    ergo_exit_leave();
+    *(int64_t *)out = o.v;
+    return 0;
+}
+
+/* A task that starts a child parked as stop_body is and joins it. */
+static int64_t stop_parent_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    Clo *c = (Clo *)clo;
+    task_fiber[c->index] = ergo_fiber_self();
+    ergo_exit_enter();
+    Clo *a = clo_new(action, c->index, c->log, c->len);
+    ergo_on_exit(a);
+    ergo_closure_drop(a);
+    Clo *b = clo_new(stop_body, c->index + 1, c->log, c->len);
+    void *child = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    ergo_task_join(child);
+    ergo_handle_drop(child);
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void stop_main(void *arg) {
+    (void)arg;
+    main_fiber = ergo_fiber_self();
+    stop_q = ergo_queue_new(&ergo_desc_int64, 1);
+    stop_len = 0;
+    Clo *b = clo_new(stop_body, 3, stop_log, &stop_len);
+    void *tk = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    ergo_yield();
+    ergo_task_stop_join(tk);
+    LAW("StopWakesAParkedTaskAndRunsItsExitAction", stop_len == 1 && stop_log[0] == 3 && *ergo_task_fiber_word(tk) == NULL);
+    ExitOut ex = {7, 7};
+    ergo_task_exit(&ex, tk, 8u);
+    LAW("StoppedTaskEndsStopped", ex.st == 3);
+    ergo_task_stop_join(tk);
+    LAW("SecondStopReturnsAtOnce", stop_len == 1);
+    ergo_handle_drop(tk);
+    /* A task parked in a join of its own child: the stop reaches the
+       child, both exit actions run before the Stop returns. */
+    stop_len = 0;
+    Clo *p = clo_new(stop_parent_body, 5, stop_log, &stop_len);
+    tk = ergo_task_spawn(p, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(p);
+    ergo_yield();
+    ergo_yield();
+    ergo_task_stop_join(tk);
+    LAW("StopReachesTheChildItsTargetJoins", stop_len == 2 && stop_log[0] == 6 && stop_log[1] == 5);
+    ergo_handle_drop(tk);
+    ergo_handle_drop(stop_q);
+}
+
 /* The all-asleep end, as a program meets it, in a child process: the
    report does not return (Go's end is fatal), so the law reads the
    child's status and line. The child's scheduler sleeps on the fake
@@ -806,6 +879,7 @@ int main(int argc, char **argv, char **envp) {
         c.deterministic = true;
         c.seed = seed;
         LAW("QueueSchedRuns", ergo_sched_run(&c, park_main, NULL, NULL) == 0);
+        LAW("StopSchedRuns", ergo_sched_run(&c, stop_main, NULL, NULL) == 0);
     }
     ergo_std_sleep(0);
     ergo_std_sleep(-1);

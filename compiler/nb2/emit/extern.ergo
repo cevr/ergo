@@ -912,7 +912,7 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		try callC(c, e, rtSym(c, s), []CArg{w(x[0])}, InRegs{D: ins.D})
 		return
 	}
-	let want = if s == "ergo_set_new" || s == "ergo_set_go" || s == "ergo_set_spawn" { 2 } else if s == "ergo_set_wait" || s == "ergo_set_stop" || s == "ergo_set_len" || s == "ergo_task_exit" || s == "ergo_task_exit_contained" || s == "ergo_task_defect" || s == "ergo_task_value" || s == "ergo_task_join" || s == "ergo_set_join" { 1 } else if s == "ergo_task_go" || s == "ergo_task_spawn" { 3 } else if s == "ergo_tasks_transform" { 6 } else { -1 }
+	let want = if s == "ergo_set_new" || s == "ergo_set_go" || s == "ergo_set_spawn" { 2 } else if s == "ergo_set_wait" || s == "ergo_set_stop" || s == "ergo_set_len" || s == "ergo_task_exit" || s == "ergo_task_exit_contained" || s == "ergo_task_defect" || s == "ergo_task_value" || s == "ergo_task_join" || s == "ergo_set_join" || s == "ergo_task_stop_join" || s == "ergo_set_stop_members" { 1 } else if s == "ergo_task_go" || s == "ergo_task_spawn" { 3 } else if s == "ergo_tasks_transform" { 6 } else { -1 }
 	if want < 0 || x.Len() != want {
 		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
 	}
@@ -922,6 +922,10 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		return
 	}
 	if s == "ergo_task_join" || s == "ergo_set_join" {
+		try callC(c, e, sym, []CArg{w(x[0])}, NoResult)
+		return
+	}
+	if s == "ergo_task_stop_join" || s == "ergo_set_stop_members" {
 		try callC(c, e, sym, []CArg{w(x[0])}, NoResult)
 		return
 	}
@@ -965,7 +969,8 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 // TaskCallTakesTheContainedExitAndDefectRows: each row std/task's
 // contained exit and Defect handle lower to (taskCall's
 // ergo_task_exit_contained and ergo_task_defect, emitExt's ergo_defect_*
-// by defectArity) is emitted as a call with its operands, and refused by
+// by defectArity), and a Task's and a Set's Stop (ergo_task_stop_join,
+// ergo_set_stop_members), is emitted as a call with its operands, and refused by
 // name with one operand more; a name that is no row is refused by name.
 law TaskCallTakesTheContainedExitAndDefectRows() {
 	let mut t = mir.NewTable()
@@ -987,6 +992,8 @@ law TaskCallTakesTheContainedExitAndDefectRows() {
 		taskRowCase{S: "ergo_defect_position", Xs: []int{2}, D: 8},
 		taskRowCase{S: "ergo_defect_occurrence", Xs: []int{2}, D: 7},
 		taskRowCase{S: "ergo_defect_cause_count", Xs: []int{2}, D: 7},
+		taskRowCase{S: "ergo_task_stop_join", Xs: []int{1}, D: -1},
+		taskRowCase{S: "ergo_set_stop_members", Xs: []int{1}, D: -1},
 	}
 	let mut ok = true
 	for r in rows {
