@@ -1,0 +1,5 @@
+type A = B | XA{}
+
+type B = C | XB{}
+
+type C = A | XC{}

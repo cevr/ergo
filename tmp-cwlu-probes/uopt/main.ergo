@@ -1,0 +1,1 @@
+type U = Option[int] | X1{}

@@ -1,0 +1,5 @@
+func g(k int) {}
+
+law L(k int) {
+	g(k)
+}

@@ -1,0 +1,8 @@
+type Money { cents int }
+
+type Store {
+	Get() int,
+	law Stmt(a Money) {
+		assert a == a
+	},
+}

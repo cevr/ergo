@@ -1,0 +1,4 @@
+law L(k int) {
+	let mut x = k
+	x = x + 1
+}
