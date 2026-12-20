@@ -878,6 +878,23 @@ Package `regex` implements typed byte regular expressions (`regex.Pattern`, `reg
 1. **Contract.** `MapPattern` runs identically whether called from `std/regex` or copied into a user package: it maps spans strictly through `SourceSpanMap`, accepts `^` and `$` binding to the ends of text (except an anchor that can never match, refused below), `(?:...)` grouping and lazy quantifiers, and refuses via `MapperDiag` with code `R001`: a `^` after required bytes ("anchor '^' after required bytes can never match"), a `$` before required bytes ("anchor '$' before required bytes can never match") and a quantifier on an anchor ("cannot apply quantifier to anchor"); the constructs its `R001` messages place outside the pattern subset — buffer anchors `\A`, `\z`, `\Z` ("buffer anchors \A, \z, \Z are outside the pattern subset"; use `^` and `$` instead), word boundaries `\b` and `\B`, backreferences (`\k<...>`, numeric and octal escapes), Unicode character properties `\p` and `\P`, lookahead and lookbehind assertions, possessive quantifiers, and POSIX character classes `[[:...:]]`; Python-style `(?P<Name>...)` groups ("use (?<Name>...) instead of Python-style (?P<Name>...)"), invalid character-class ranges (end before start), and inline group flags other than the case-folding forms `(?i)`, `(?-i)`, `(?i:...)`, `(?-i:...)` ("unsupported inline group flag syntax '(?'": only case-folding flags are supported); duplicate capture names are refused with code `R002`; it emits linear one-pass NFA matching functions with `Option` and slice captures.
 2. **Laws.** `SyntaxRejectsAnchorsAndUnsupportedGroups`, `EmittedSpansAreSortedAndDisjoint`, `NFAParseAndFindAgreeWithPriority`, and `NFAEmptyAndQuantifierClasses` pin the parser diagnostics, span validity, priority, and byte-class semantics ([Std laws](#std-laws)).
 
+## datafile
+
+Package `datafile` types a data file at check time: a content mapper reads the file into a `Tree`, finds its `Shape` and emits a record type per object shape and `Value`, the whole file as a typed value ([content-mappers.md, Data files](content-mappers.md#data-files)). It is a client of the codecs, which know nothing of content mapping.
+
+| Declaration | Meaning |
+| --- | --- |
+| `type Tree = Null \| Bool \| Int \| Float \| Text \| List \| Object` | One value of a data file, whatever its format; an `Object`'s `Members` keep file order and a repeated key. |
+| `func TreeOf(r codec.Reader) Tree fails codec.WireWrongKind` | Reads the next value of any prelude Reader whole: the walk every format shares. A number with no fraction or exponent that fits int64 is an `Int`, any other a `Float`. |
+| `type Shape`, `type Field` | The kinds a value was seen with: `Nullable`, `Bools`, `Ints`, `Floats`, `Texts`, `Lists` with `Elem`, `Objects` with `Fields` (a key `Optional` when some object lacks it). |
+| `func ShapeOf(t Tree) Shape`, `func Join(a Shape, b Shape) Shape`, `func Fits(t Tree, s Shape) bool` | The shape of a value; the least shape both fit (an int with a float a float); whether a value is of a shape. |
+| `func FieldName(key string) string` | A key's exported field name: kebab, snake and spaces to CamelCase, `F` before a leading digit. |
+| `func Emit(target string, t Tree) content.MappedErgo`, `let CollisionCode` | The Ergo source of a value for the file stem `target`; two keys that give one field name are an Error of code `CollisionCode`. |
+| `func JSON(input content.ContentInput) content.MappedErgo` | The mapper of a `.json` file (`map *.json datafile.JSON`): std json's Reader, `TreeOf`, `Emit`; a syntax error is one Error at the reader's byte. |
+| `type Nothing` | The type of a value with no kind: an always-empty list's element, a key only ever null. |
+
+1. **Laws.** `ShapeJoinIsIdempotentCommutativeAndAssociative` (Join is a semilattice up to field order, the bottom its identity), `EveryValueFitsItsShape` (and Emit maps every value, null and `[]` included), `FitsSurvivesAJoin` and `FieldNamesAreDistinctIdentifiers` (every key gives an exported identifier, and Emit reports a collision exactly when two keys share one) ([Std laws](#std-laws)).
+
 ## Pure bodies
 
 A std extern whose `runtime/v1` Go body is marked pure is transparent in footprints (wave std-1, unit G5b; [rows.md, Footprints](rows.md#footprints)). A call of it adds no capability, no task start and no opacity, so a function that calls `strings.TrimSpace` has the footprint of one that calls nothing: empty, with no entry poll. Every other extern call stays opaque.
