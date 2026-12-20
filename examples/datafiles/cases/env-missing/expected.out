@@ -9,3 +9,4 @@ route /api: api weight 1.5 timeout 2500 ms
 route /health: dropped weight 1 timeout none
 retry: fixed 3 times
 notes: 0
+service: relay registry.example/relay:1.4.2 in eu-west ports http:8080, metrics:9100
