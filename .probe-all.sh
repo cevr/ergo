@@ -1,0 +1,5 @@
+sh /home/exedev/Developer/personal/ergo/tmp/orchestrate/wf10-hel/land/unitvm/vmrun.sh -t 120 -f .probe-1.sh > /tmp/opencode/exprobe-1.log 2>&1; echo "chunk 1 exit $?" >> /tmp/opencode/exprobe-status.log
+sh /home/exedev/Developer/personal/ergo/tmp/orchestrate/wf10-hel/land/unitvm/vmrun.sh -t 120 -f .probe-2.sh > /tmp/opencode/exprobe-2.log 2>&1; echo "chunk 2 exit $?" >> /tmp/opencode/exprobe-status.log
+sh /home/exedev/Developer/personal/ergo/tmp/orchestrate/wf10-hel/land/unitvm/vmrun.sh -t 120 -f .probe-3.sh > /tmp/opencode/exprobe-3.log 2>&1; echo "chunk 3 exit $?" >> /tmp/opencode/exprobe-status.log
+sh /home/exedev/Developer/personal/ergo/tmp/orchestrate/wf10-hel/land/unitvm/vmrun.sh -t 120 -f .probe-4.sh > /tmp/opencode/exprobe-4.log 2>&1; echo "chunk 4 exit $?" >> /tmp/opencode/exprobe-status.log
+sh /home/exedev/Developer/personal/ergo/tmp/orchestrate/wf10-hel/land/unitvm/vmrun.sh -t 120 -f .probe-5.sh > /tmp/opencode/exprobe-5.log 2>&1; echo "chunk 5 exit $?" >> /tmp/opencode/exprobe-status.log
