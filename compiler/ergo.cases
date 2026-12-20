@@ -1,4 +1,5 @@
 property compiler/check/diag.RefusedMoveIsNoHandOff tape h1:30qqI70hFhwXqH0BY2fcTqDXU6sz6bHKoeBhiMh2aiQ= -
+property compiler/check/diag.RefusedMoveIsNoHandOff tape h1:4l9yc+9Q+ozAOPdx+Z3XMP3sSGkzU+jvB/5mjXzDsTs= -
 property compiler/check/diag.SealedNameIsNotVisibleOutsideItsPackage tape h1:rDtgGmSZgJyKFNapux1gmyD8EmM52DIWAjEOctBihEk= -
 property compiler/check/expr.IdenticalTypeIsAnEquivalence tape h1:xOmAOFxEJrB2vBDY6uuaGRg6ZQgyFCY1OiQJtuuDVMc= -
 property compiler/check/expr.LawFunctionParametersBindAndInferFusionCalls tape h1:BlcqT4IOVxIQ1RgSs/zeWHFKl466CQasCfcNB3qk9Ng= -
@@ -17,9 +18,16 @@ property compiler/conformance.ConformancePyJsonLaw tape h1:6G/HqBi5j7kcTVZokkzfh
 property compiler/eval.BareVariantPatternMatchesANestedInstance tape h1:h740pt+WLHdtpaq/RLGGBddh5dP9+hqNq/MuYHmUkLg= -
 property compiler/eval.BuiltinsAppendFromAgreesWithGo tape h1:v0kqCF1+k0XZfypK6AclfAzTeg6hCiEwnjH0yqan378= 0,0,0,1
 property compiler/eval.ClosesFollowTheGoRoutesOrder tape h1:gtcwN7GviiU2CZS9Ult10UXZhknAAFwryQlIn58Nn6M= -
+property compiler/eval.ClosesFollowTheGoRoutesOrder tape h1:pJttSensawIKV0cIoxbylZW+KUWVYvXCUo8una5dB2I= -
+property compiler/eval.ClosesFollowTheGoRoutesOrder tape h1:sbtrn8nurIoFcf8JejL3PsYenTs1zTYyR/PM1AQJGRs= 33aee7616949cb0
+property compiler/eval.ClosesFollowTheGoRoutesOrder tape h1:oHXiWuYopWQtMEicjmDPqW6ktDpe6bM+5t8K6uqX974= -
+property compiler/eval.ClosesFollowTheGoRoutesOrder tape h1:2aMmoMkZeAaJSgSc4BPvidgmxkOErl+1GZTtIJxDkyQ= 6a862
 property compiler/eval.FieldReadThroughAMutParameterIsTheField tape h1:jHeQ0PVsN5oSCEB5NBdqW6OyFtKSzSMMdGceY3L9jTk= -
+property compiler/eval.FlowWalksOnlyWhereAResourceIs tape h1:wjZ5wHQv2w0qAogD1UiKN9D4Z45kePP/QsKkMY7os4g= -
 property compiler/eval.InstanceBuiltInAGenericFunctionIsTheCallersInstance tape h1:pv+84duT6qMskxLt88+2Bz8gElSMDwuvb4dysnnFMUw= -
 property compiler/eval.MachineFormsBuildOrRefuseAsStageZero tape h1:nkl3Ed6CKxeyhvt5UsXb3LCfezqzjR9FLXqsWAmfh+M= 1
+property compiler/eval.QueueReleasesAtItsThreePoints tape h1:cL8ezko1nR90tVwr0oLZO0OxC+v5xXrCjD+bJDDhCNo= -
+property compiler/eval.QueueReleasesAtItsThreePoints tape h1:HCxjNfRoPhrRgMzRgFHh3543mmPRPnMnWFo964cddgk= 1
 property compiler/eval.TimelineNativeMatchesItsModel tape h1:dhIaJxDTLXE8b9Ygm3Rf/3s5L0koD7BuHq0ZUf2JDMs= -
 property compiler/fix.RewriteRetiredNamesLaw tape h1:ssSAcVDnx/VeH2udG27kxozJS88HukY5Z342SN4mETU= -
 property compiler/format.BlockCommentKeepsCommaTight tape h1:7OqMEgKZa1t5bJEhu79bTrTFte74bYV5bLDQXBRpFHU= -
