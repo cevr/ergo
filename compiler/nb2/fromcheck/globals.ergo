@@ -295,8 +295,7 @@ func snapshotProgram(src string) mir.Program fails Refused {
 		pb.funcs[e] = ef
 		for w in DrainPending(&pb) {
 			if w.At != e {
-				let f = try Func(&pb, w.Pkg, w.Fn, w.Targs)
-				pb.funcs[w.At] = f
+				pb.funcs[w.At] = try LowerPending(&pb, w)
 			}
 		}
 		let mut prog = try SnapshotWithInits(&pb)

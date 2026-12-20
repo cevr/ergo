@@ -1345,17 +1345,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	let entryFn = if mb.equation { try fromcheck.MemberEquationFunc(&pb, lawPkg, mb.lawFnIdx, lawTargs) } else { try fromcheck.Func(&pb, lawPkg, mb.lawFnIdx, lawTargs) }
 	fromcheck.BindSelf(&pb, -1, Map[string, fromcheck.OpImpl]{})
 
-	let mut lowered = Map[int, mir.Func]{}
-	for true {
-		let pend = fromcheck.DrainPending(&pb)
-		if pend.Len() == 0 {
-			break
-		}
-		for w in pend {
-			let cf = try fromcheck.Func(&pb, w.Pkg, w.Fn, w.Targs)
-			lowered = lowered.Put(w.At, cf)
-		}
-	}
+	let lowered = try fromcheck.LowerAllPending(&pb)
 	let snap = try fromcheck.SnapshotWithInits(&pb)
 	let mut funcs = snap.Funcs
 	for fi in 0..funcs.Len() {
@@ -2241,16 +2231,7 @@ func selflawsContextProgram(trimmed load.Program, rows []nativert.Row, mb member
 	fromcheck.SetRows(&pb, rows)
 	let lawFn = try fromcheck.Func(&pb, lawPkg, mb.lawFnIdx, []int{})
 	let entryFn = try fromcheck.ContextLawFunc(&pb, runPkg, mb.underCtx, lawPkg, mb.lawFnIdx, lawFn.Fails)
-	let mut lowered = Map[int, mir.Func]{}
-	for true {
-		let pend = fromcheck.DrainPending(&pb)
-		if pend.Len() == 0 {
-			break
-		}
-		for w in pend {
-			lowered = lowered.Put(w.At, try fromcheck.Func(&pb, w.Pkg, w.Fn, w.Targs))
-		}
-	}
+	let lowered = try fromcheck.LowerAllPending(&pb)
 	let snap = try fromcheck.SnapshotWithInits(&pb)
 	let mut funcs = snap.Funcs
 	for fi in 0..funcs.Len() {
@@ -2317,4 +2298,52 @@ law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider() {
 		}
 	}
 	held && caught && drawn == 2
+}
+
+// MemberAndContextLawsVerifyALayoutSharedBody: a member law "for Box" and
+// a context law "under onCounter" whose operations reach, through a
+// function of an imported package, one generic constructor at two
+// layout-equal type arguments (Count[A], Count[B]: one body shared by
+// layout) hold on mir-interp: the runner's member-law and context-law
+// programs lower each queued slot with its ByLayout, so mir.Verify reads
+// the shared body up to layout.
+law MemberAndContextLawsVerifyALayoutSharedBody() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo/q") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let q = "type Count[K] { n uint32 }\n\nfunc NewCount[K]() Count[K] { Count[K]{n: uint32(0)} }\n\ntype A { v int }\n\ntype B { v int }\n\nfunc Sum() int {\n\tlet a = NewCount[A]()\n\tlet b = NewCount[B]()\n\tint(a.n + b.n)\n}\n"
+	mem.WriteFile("/ws/demo/q/q.ergo", q) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "import demo/demo/q\n\ntype Sized {\n\tSize() int,\n\n\tlaw SizeIsZero(x Self) { x.Size() == 0 },\n}\n\ntype Box { N int } implements Sized\n\nfunc Size(b Box) int { q.Sum() }\n\ntype Counter {\n\tBump() int,\n\n\tlaw IsZero(k int) { Bump() == 0 },\n}\n\ntype Tally { n int, f func() int } implements Counter\n\nfunc Bump(t Tally) int { q.Sum() + t.n }\n\nfunc zero() int { 0 }\n\nfunc open() Tally { Tally{n: 0, f: zero} }\n\nlet onCounter = context { Counter: open() }\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo", "./demo/q"}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	let mut member = false
+	let mut under = false
+	for r in sum.Results {
+		if r.Label == "law Sized.SizeIsZero for Box" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			member = true
+		}
+		if r.Label == "law Counter.IsZero under onCounter" && r.InterpStatus == VHolds && r.CasesRun > 0 {
+			under = true
+		}
+	}
+	assert member
+	under
 }
