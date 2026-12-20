@@ -1339,14 +1339,16 @@ func footprintNeedsCap(pb mut Pb, at int, fn int, c capRef) bool fails Refused {
 }
 
 // bindOwnerCap binds a member law's owner capability (the operation type
-// whose body declares the law) when the law exercises it (footprint.Caps):
+// whose body declares the law) when the law takes it (lawTakesItsOwner):
 // the provider's capability value when the law runner bound one (pb.self,
 // a bare-operation law's fb.selfLoc), else a hidden parameter local after
 // the declared ones, as a bare law's provider is (bindBareSelf). Without it
 // a call in the law that needs the owner capability (Layouter.X, a helper
-// that needs Observe) refuses "capability: X is not in scope". A law that
-// does not exercise it is left as it was, so a provider that implements
-// only part of the operation type still lowers it.
+// that needs Observe) refuses "capability: X is not in scope". With a Self
+// bound, a law that does not exercise its owner is left as it was, so a
+// provider that implements only part of the operation type still lowers
+// it; with none, every member law takes its owner (a run under a named
+// context, whose bare operations are the owner's calls).
 func bindOwnerCap(pb mut Pb, pkg int, fn int, f expr.Fn, fb mut Fb) fails Refused {
 	let role = match dense.Unpack(f.SelfRole) {
 	case option.Some as sr:
@@ -1358,7 +1360,7 @@ func bindOwnerCap(pb mut Pb, pkg int, fn int, f expr.Fn, fb mut Fb) fails Refuse
 	if fb.caps.Get(c.key) != option.None {
 		return
 	}
-	if !(try footprintNeedsCap(pb, pkg, fn, c)) {
+	if !(try lawTakesItsOwner(pb, pkg, fn, f, c)) {
 		return
 	}
 	if pb.self >= 0 {
@@ -1375,6 +1377,22 @@ func bindOwnerCap(pb mut Pb, pkg int, fn int, f expr.Fn, fb mut Fb) fails Refuse
 	let l = newLocal(fb, try capType(pb, c))
 	fb.caps = fb.caps.Put(c.key, l)
 	fb.params = fb.params + 1
+}
+
+// lawTakesItsOwner is whether the member law fn (f) of package pkg takes
+// its owner capability c: bindOwnerCap's hidden parameter and
+// ContextLawFunc's argument decide by it alone, so the declaration and the
+// call agree on the arity. It does when the law exercises c
+// (footprint.Caps), and, with no Self bound, whenever fn is a member law
+// declaration: under a named context (types.md, Laws 10) its bare
+// operations are its owner's calls (bareOwnerOpCall), which footprint.Caps
+// counts as Self's operations rather than as a need.
+func lawTakesItsOwner(pb mut Pb, pkg int, fn int, f expr.Fn, c capRef) bool fails Refused {
+	if try footprintNeedsCap(pb, pkg, fn, c) {
+		return true
+	}
+	let p = (try typedAt(pb, pkg)).K.Parsed[f.File]
+	pb.self < 0 && syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl && dense.Unpack(f.SelfRole) != option.None
 }
 
 // provideOps is the capability value c of the provider in local prov whose

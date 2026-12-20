@@ -211,7 +211,7 @@ func formatLicenceClassLabel(typeName string, cname string, paramPrefix string) 
 }
 
 // BuildLicenceClasses builds all named edge classes for typeIdx (or empty if uncovered).
-func BuildLicenceClasses(prog mut Program, refTab RefinementTable, typeIdx uint32, paramPrefix string) ([]LicenceClassSpec, bool) {
+func BuildLicenceClasses(prog mut Program, refTab RefinementTable, typeIdx uint32, paramPrefix string, seed uint64) ([]LicenceClassSpec, bool) {
 	if int(typeIdx) >= prog.Types.Kind.Len() {
 		return ([]LicenceClassSpec{}, false)
 	}
@@ -265,7 +265,7 @@ func BuildLicenceClasses(prog mut Program, refTab RefinementTable, typeIdx uint3
 	}
 	if uk == KindSlice {
 		let elemT = prog.Types.Elem[int(under)]
-		let (elemClasses, okElem) = BuildLicenceClasses(prog, refTab, elemT, "")
+		let (elemClasses, okElem) = BuildLicenceClasses(prog, refTab, elemT, "", seed)
 		if !okElem || elemClasses.Len() == 0 {
 			return ([]LicenceClassSpec{}, false)
 		}
@@ -280,6 +280,26 @@ func BuildLicenceClasses(prog mut Program, refTab RefinementTable, typeIdx uint3
 			}
 			let sv = MakeSliceVal(&prog.Arena, typeIdx, elems, uint32(sz))
 			out = out.Append(LicenceClassSpec{Name: formatLicenceClassLabel(tname, lenNames[i], paramPrefix), Value: sv})
+		}
+		return (out, true)
+	}
+	if uk == KindUnion {
+		// A union's classes are its variants (LICENCE-ADT, the Go route's
+		// classesOf): each a value of that variant, drawn at full size from
+		// a stream of its own.
+		let start = int(prog.Types.Aux[int(under)])
+		let cnt = int(prog.Types.Count[int(under)])
+		let mut out = slices.WithCapacity[LicenceClassSpec](cnt)
+		for i in 0..cnt {
+			let vt = prog.Types.FieldType[start+i]
+			let label = formatLicenceClassLabel(tname, ArgumentTypeName(*prog, vt), paramPrefix)
+			let mut r = NewGenStream(seed, label, DefaultBudget().Steps)
+			StreamStart(&r, uint32(4)*LicenceSizes)
+			let (v, ok) = GenerateVal(prog, refTab, &r, vt, TestGenDepth)
+			if !ok {
+				return ([]LicenceClassSpec{}, false)
+			}
+			out = out.Append(LicenceClassSpec{Name: label, Value: v})
 		}
 		return (out, true)
 	}
@@ -646,7 +666,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 		let (cs, ok) = if prog.Types.Kind[int(paramTypes[i])] == KindFunc {
 			licencefuncsFamily(prog, paramTypes[i], prefix)
 		} else {
-			BuildLicenceClasses(prog, refTab, paramTypes[i], prefix)
+			BuildLicenceClasses(prog, refTab, paramTypes[i], prefix, seed)
 		}
 		if !ok || cs.Len() == 0 {
 			noClasses = noClasses.Append(ArgumentTypeName(*prog, paramTypes[i]))
