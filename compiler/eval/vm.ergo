@@ -1193,6 +1193,10 @@ func ensureGlobalInit(prog mut Program, vm mut VM, gi int, file uint32, node uin
 }
 
 func execRangeNext(prog mut Program, vm mut VM, fIdx int, insn Insn) {
+	if vm.Iters.Len() == 0 {
+		setVMFault(vm, CtlDefect, "runtime error: range step with no active iterator", insn.File, insn.Node)
+		return
+	}
 	let top = vm.Iters.Len() - 1
 	let it = vm.Iters[top]
 	if it.Kind == iterIntRange {
