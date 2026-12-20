@@ -1380,7 +1380,8 @@ func CompileProgram(loadProg load.Program) (Program, []EvalError) {
 	(prog, errs)
 }
 
-func compileProgramTracked(loadProg load.Program) (Program, []EvalError, int) {
+func compileProgramTracked(loadProg0 load.Program) (Program, []EvalError, int) {
+	let (loadProg, memberBound) = memberlawProgram(loadProg0)
 	let mut prog = NewProgram()
 	let errs = []EvalError{}
 	let nPkgs = loadProg.Loaded.Len()
@@ -1439,6 +1440,7 @@ func compileProgramTracked(loadProg load.Program) (Program, []EvalError, int) {
 	}
 	wireIndex(&prog)
 	ExtractWitnessMetadata(prog, loadProg, &prog.Witnesses, &prog.RefSpecs)
+	memberlawName(&prog, memberBound)
 	(prog, errs, peakLiveCtxs)
 }
 
