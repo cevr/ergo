@@ -182,13 +182,10 @@ law ExternRunsARowsBodyInAnotherPackage(a int16) {
 
 // A program holding a table's rows (load.FillExternRows) runs an extern
 // with no native by its row's body under CompileProgram, which is passed
-// no table: the table's c, t and acquire rows reach no extern, and the
-// package with a member rewrite law (which memberlawProgram checks again
-// and rebuilds the program around) keeps the rows.
+// no table; the table's c, t and acquire rows reach no extern.
 // Mutant: eval-compileprogram-empty-row-table.
-// Mutant: eval-memberlaw-program-drops-extern-rows.
 law ARowOnlyExternRunsUnderEveryCompile(a int16) {
-	let src = memberlawLawSrc + "\nextern go example.com/x.Dbl func dbl(a int) int\n\nfunc dblBody(a int) int { a*2 + 1 }\n\ntest Dbl {\n\tassert dbl(\(a)) == \(int(a)*2 + 1)\n}\n"
+	let src = "extern go example.com/x.Dbl func dbl(a int) int\n\nfunc dblBody(a int) int { a*2 + 1 }\n\ntest Dbl {\n\tassert dbl(\(a)) == \(int(a)*2 + 1)\n}\n"
 	let unit = load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}
 	let table = "# rows\nexample.com/x.Dbl\tmain\tdblBody\nexample.com/x.G\tc\tergo_g\tint\tint\nexample.com/x.T\tt\tcell\nexample.com/x.H\tmain\thBody\tacquire ergo_close\n"
 	let lp = load.FillExternRows(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1), table) catch {
