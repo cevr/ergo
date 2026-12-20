@@ -1,8 +1,8 @@
 // Package notes is what a deploy shows its operator: the message of the
-// day (data/motd.txt) and the release's notes (data/release.md, YAML
+// day (testdata/motd.txt) and the release's notes (testdata/release.md, YAML
 // frontmatter and a Markdown body).
 
-import ../data/motd.txt
+import ../testdata/motd.txt
 import strings
 
 // Motd is the message of the day, one line per element, blank lines out.

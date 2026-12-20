@@ -1,10 +1,10 @@
-// Package fleet is where the service runs: the hosts of data/hosts.csv
-// and the team that owns each zone, data/owners.tsv. A CSV or TSV field
+// Package fleet is where the service runs: the hosts of testdata/hosts.csv
+// and the team that owns each zone, testdata/owners.tsv. A CSV or TSV field
 // is text, so a weight is read here and a row whose weight is not a
 // number is a placement of weight 0.
 
-import ../data/hosts.csv
-import ../data/owners.tsv
+import ../testdata/hosts.csv
+import ../testdata/owners.tsv
 import strconv
 
 // Placement is one host, its zone, its share of traffic and the team

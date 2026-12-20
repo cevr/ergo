@@ -1,5 +1,5 @@
 // datafiles prints the relay's settings and the deploy's plan, which the
-// files of data/ hold and the check typed (std datafile), one file of
+// files of testdata/ hold and the check typed (std datafile), one file of
 // each format the module maps:
 //
 //	datafiles
@@ -10,8 +10,8 @@
 // Error at its line and byte column with status 1. This binary binds the
 // environment the .env file's names are read from (os.Process).
 
-import ../../data/config.json
-import ../../data/secrets.env
+import ../../testdata/config.json
+import ../../testdata/secrets.env
 import datafiles/fleet
 import datafiles/notes
 import datafiles/relay
