@@ -1,4 +1,7 @@
 import bits
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
 import compiler/syntax
 import crc32
 import hex
@@ -1536,12 +1539,16 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		if idx < 0 || idx > n {
 			return (UnitVal(), UnitVal(), "runtime error: slice bounds out of range", uint64(1))
 		}
-		let mut elems = slices.WithCapacity[Val](int(n) + args.Len() - 2)
+		// std declares Insert[T](xs []T, i int, ys []T): ys is one slice
+		// argument, its elements go in, never ys itself as one element.
+		let ys = args[2]
+		let m = int(ReadSliceLen(prog.Arena, ys))
+		let mut elems = slices.WithCapacity[Val](int(n) + m)
 		for i in 0..int(idx) {
 			elems = elems.Append(ReadSliceElem(prog.Arena, xs, uint32(i)))
 		}
-		for j in 2..args.Len() {
-			elems = elems.Append(args[j])
+		for j in 0..m {
+			elems = elems.Append(ReadSliceElem(prog.Arena, ys, uint32(j)))
 		}
 		for i in int(idx)..int(n) {
 			elems = elems.Append(ReadSliceElem(prog.Arena, xs, uint32(i)))
@@ -2335,4 +2342,92 @@ law AtomicExternsRunTheStdAtomicLaws() {
 	execAtomicBoolMethod(&prog, &vm, f, "Load", []Val{}, uint32(0), uint32(0))
 	let afterB = popVMVal(&vm)
 	Int64FromBits(initN.Data) == int64(-3) && storeU.Tag == TagUnit && Int64FromBits(seenN.Data) == int64(8) && Int64FromBits(sumN.Data) == int64(9) && Int64FromBits(oldN.Data) == int64(9) && hitN.Tag == TagBool && hitN.Data == uint64(1) && missN.Tag == TagBool && missN.Data == uint64(0) && Int64FromBits(afterN.Data) == int64(11) && initB.Tag == TagBool && initB.Data == uint64(1) && storeB.Tag == TagUnit && seenB.Tag == TagBool && seenB.Data == uint64(0) && oldB.Tag == TagBool && oldB.Data == uint64(0) && hitB.Tag == TagBool && hitB.Data == uint64(1) && missB.Tag == TagBool && missB.Data == uint64(0) && afterB.Tag == TagBool && afterB.Data == uint64(0)
+}
+
+// builtinsInts is xs as an Ergo []int literal.
+func builtinsInts(xs []int) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append(strconv.Itoa(x))
+	}
+	"[]int{" + strings.Join(parts, ", ") + "}"
+}
+
+// builtinsOpt is o as an Ergo option.Option[int] literal.
+func builtinsOpt(o option.Option[int]) string {
+	match o {
+	case option.Some as s:
+		"option.Some[int]{Value: " + strconv.Itoa(s.Value) + "}"
+	case option.None:
+		"option.None{}"
+	}
+}
+
+// builtinsSlicesLib is a package slices that declares, with std's
+// parameter lists, every function of std/slices the evaluator answers by
+// a native (ResolveStdNativeID's "slices" table; Replace has no std
+// declaration, so no program can call it).
+let builtinsSlicesLib = "import option\n\nextern go github.com/cevr/ergo/runtime/v1.X func WithCapacity[T](n int) []T\n\nextern go github.com/cevr/ergo/runtime/v1.X func Take[T](xs []T, i int) (T, []T)\n\nextern go github.com/cevr/ergo/runtime/v1.X func Sort[T](xs []T) []T\n\nextern go github.com/cevr/ergo/runtime/v1.X func SortFunc[T](xs []T, compare func(a T, b T) int) []T\n\nextern go github.com/cevr/ergo/runtime/v1.X func SortStableFunc[T](xs []T, compare func(a T, b T) int) []T\n\nextern go github.com/cevr/ergo/runtime/v1.X func Contains[T](xs []T, x T) bool\n\nextern go github.com/cevr/ergo/runtime/v1.X func Index[T](xs []T, x T) int\n\nextern go github.com/cevr/ergo/runtime/v1.X func IndexFunc[T](xs []T, f func(x T) bool) int\n\nextern go github.com/cevr/ergo/runtime/v1.X func Reverse[T](xs []T) []T\n\nextern go github.com/cevr/ergo/runtime/v1.X func Max[T](xs []T) option.Option[T]\n\nextern go github.com/cevr/ergo/runtime/v1.X func Min[T](xs []T) option.Option[T]\n\nextern go github.com/cevr/ergo/runtime/v1.X func Clone[T](xs []T) []T\n\nextern go github.com/cevr/ergo/runtime/v1.X func AppendAll[T](xs []T, ys []T) []T\n\nextern go github.com/cevr/ergo/runtime/v1.X func Insert[T](xs []T, i int, ys []T) []T\n\nextern go github.com/cevr/ergo/runtime/v1.X func Delete[T](xs []T, i int, j int) []T\n\nextern go github.com/cevr/ergo/runtime/v1.X func Equal[T](a []T, b []T) bool\n\nextern go github.com/cevr/ergo/runtime/v1.X func Transform[T, U](xs []T, f func(x T) U) []U\n\nextern go github.com/cevr/ergo/runtime/v1.X func Filter[T](xs []T, keep func(x T) bool) []T\n\nextern go github.com/cevr/ergo/runtime/v1.X func Fold[T, A](xs []T, init A, f func(acc A, x T) A) A\n"
+
+// SlicesNativesAgreeWithGo: every function of std/slices the evaluator
+// answers by a native, called in a program this package runs on drawn
+// slices (empty, one, many) at a drawn index (0, inside, the end), gives
+// the value std/slices gives on the Go route, and leaves its argument as
+// it was. Before the fix Insert read its ys []T as a variadic tail and
+// put the slice itself in as one element (read back as "": compiler/fix's
+// GrantsMoveToOs). Mutant: eval-slices-insert-appends-the-slice-as-one-element.
+law SlicesNativesAgreeWithGo(xs0 []int, ys0 []int, i int, j int, c int) {
+	let mut xs = []int{}
+	for x in xs0 {
+		xs = xs.Append(x % 50)
+	}
+	let mut ys = []int{}
+	for y in ys0 {
+		ys = ys.Append(y % 50)
+	}
+	let n = xs.Len()
+	let k = ((i % (n + 1)) + n + 1) % (n + 1)
+	let k2 = k + ((j%(n-k+1))+n-k+1)%(n-k+1)
+	let cc = c % 50
+	let lx = builtinsInts(xs)
+	let mut body = "\tlet xs = " + lx + "\n\tlet ys = " + builtinsInts(ys) + "\n"
+	let line = func(expr string, want string) string { "\tassert " + expr + " == " + want + "\n" }
+	body = body + line("slices.Insert(xs, \(k), ys)", builtinsInts(slices.Insert(xs, k, ys)))
+	body = body + line("slices.Delete(xs, \(k), \(k2))", builtinsInts(slices.Delete(xs, k, k2)))
+	body = body + line("slices.AppendAll(xs, ys)", builtinsInts(slices.AppendAll(xs, ys)))
+	body = body + line("slices.Equal(xs, ys)", if slices.Equal(xs, ys) { "true" } else { "false" })
+	body = body + line("slices.Contains(xs, \(cc))", if slices.Contains(xs, cc) { "true" } else { "false" })
+	body = body + line("slices.Index(xs, \(cc))", strconv.Itoa(slices.Index(xs, cc)))
+	body = body + line("slices.Reverse(xs)", builtinsInts(slices.Reverse(xs)))
+	body = body + line("slices.Sort(xs)", builtinsInts(slices.Sort(xs)))
+	body = body + line("slices.Clone(xs)", builtinsInts(slices.Clone(xs)))
+	body = body + line("slices.Max(xs)", builtinsOpt(slices.Max(xs)))
+	body = body + line("slices.Min(xs)", builtinsOpt(slices.Min(xs)))
+	body = body + line("slices.WithCapacity[int](\(k)).Len()", strconv.Itoa(slices.WithCapacity[int](k).Len()))
+	body = body + line("slices.Transform(xs, func(x int) int { x*2 + 1 })", builtinsInts(slices.Transform(xs, func(x int) int { x*2 + 1 })))
+	body = body + line("slices.Filter(xs, func(x int) bool { x%2 == 0 })", builtinsInts(slices.Filter(xs, func(x int) bool { x%2 == 0 })))
+	body = body + line("slices.Fold(xs, 0, func(acc int, x int) int { acc*3 + x })", strconv.Itoa(slices.Fold(xs, 0, func(acc int, x int) int { acc*3 + x })))
+	body = body + line("slices.IndexFunc(xs, func(x int) bool { x > \(cc) })", strconv.Itoa(slices.IndexFunc(xs, func(x int) bool { x > cc })))
+	body = body + line("slices.SortFunc(xs, func(a int, b int) int { b - a })", builtinsInts(slices.SortFunc(xs, func(a int, b int) int { b - a })))
+	body = body + line("slices.SortStableFunc(xs, func(a int, b int) int { a%3 - b%3 })", builtinsInts(slices.SortStableFunc(xs, func(a int, b int) int { a%3 - b%3 })))
+	if n > 0 {
+		let t = k % n
+		let (e, rest) = slices.Take(slices.Clone(xs), t)
+		body = body + "\tlet (e, rest) = slices.Take(slices.Clone(xs), \(t))\n" + line("e", strconv.Itoa(e)) + line("rest", builtinsInts(rest))
+	}
+	body = body + line("xs", lx)
+	let src = "import option\nimport slices\n\ntest T {\n" + body + "}\n"
+	let tab = load.TablesOf("", "")
+	let unit = func(path string, s string) load.Unit {
+		load.Unit{
+			Tab:   load.Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: path, PkgPath: path},
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(s)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let optionSrc = "type Some[T] { Value T }\n\ntype None {}\n\ntype Option[T] = Some[T] | None\n"
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{unit("option", optionSrc), unit("slices", builtinsSlicesLib), unit("main", src)}, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
 }

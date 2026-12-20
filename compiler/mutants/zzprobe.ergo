@@ -1,0 +1,93 @@
+type zzCounter {
+	mut zzseal(),
+	mut Add(n int),
+	Total() int,
+}
+
+type zzReader {
+	Total() int,
+}
+
+type zzbox { n int } implements zzCounter, zzReader
+
+func Add(b mut zzbox, n int) { b.n = b.n + n }
+
+func Total(b zzbox) int { b.n }
+
+func zzseal(b mut zzbox) { b.n = b.n + 0 }
+
+type zzholder { c zzCounter }
+
+func zzmk() zzCounter { zzbox{n: 0} }
+
+func zzpair() (zzCounter, int) { (zzbox{n: 0}, 1) }
+
+func zzvia(c zzCounter) int {
+	let d = c
+	d.Add(1)
+	c.Total()
+}
+
+test TestZzReturn {
+	let a = zzmk()
+	let b = a
+	b.Add(1)
+	assert a.Total() == 1
+}
+test TestZzWrittenLet {
+	let a zzCounter = zzbox{n: 0}
+	let b = a
+	b.Add(1)
+	assert a.Total() == 1
+}
+test TestZzArg {
+	assert zzvia(zzbox{n: 0}) == 1
+}
+test TestZzArgCopies {
+	let x = zzbox{n: 0}
+	let _ = zzvia(x)
+	assert x.n == 0
+}
+test TestZzOpArg {
+	let a = zzmk()
+	let _ = zzvia(a)
+	assert a.Total() == 1
+}
+test TestZzField {
+	let h = zzholder{c: zzbox{n: 0}}
+	let d = h.c
+	d.Add(1)
+	assert h.c.Total() == 1
+}
+test TestZzSlice {
+	let cs = []zzCounter{zzbox{n: 0}}
+	let d = cs[0]
+	d.Add(1)
+	assert cs[0].Total() == 1
+}
+test TestZzTuple {
+	let (c, _) = zzpair()
+	let d = c
+	d.Add(1)
+	assert c.Total() == 1
+}
+test TestZzIfArm {
+	let flag = zzvia(zzmk()) == 1
+	let c zzCounter = if flag { zzbox{n: 0} } else { zzbox{n: 5} }
+	let d = c
+	d.Add(1)
+	assert c.Total() == 1
+}
+test TestZzFuncLit {
+	let f = func() zzCounter { zzbox{n: 0} }
+	let c = f()
+	let d = c
+	d.Add(1)
+	assert c.Total() == 1
+}
+test TestZzReaderEq {
+	let a zzReader = zzbox{n: 3}
+	let b zzReader = zzbox{n: 3}
+	let c = a
+	assert a.Total() == b.Total() && c.Total() == 3
+}
