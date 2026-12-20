@@ -15,6 +15,11 @@
       "sh",
       "-c",
       "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}\nset +e\n\"$tmp/self\" dev --idle 0s >\"$tmp/out\" 2>&1\nst=$?\nset -e\ntest \"$st\" -eq 2\ngrep -q 'usage: ergo dev' \"$tmp/out\"\n! grep -q 'pending backend cutover' \"$tmp/out\"\n"
+    ],
+    "test-extern-rows": [
+      "sh",
+      "-c",
+      "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}/std\nset +e\nERGO_STD={root}/std \"$tmp/self\" test --fresh -j 1 ./toml >\"$tmp/out\" 2>&1\nset -e\n! grep -q 'no native for extern toml.fromJSON' \"$tmp/out\"\n"
     ]
   },
   "mutants": [
@@ -1904,6 +1909,8 @@
       "rule": "The scratch module a row's killers run in holds every file of each package's testdata folder as is (an embedded asset, a fixture's ergo.mod), so a package that reads a testdata file checks there; without it every killer of such a package fails unmutated with 'does not check'.",
       "killers": ["compiler/cmd/ergo:law:MutantScratchStagesTheTestdataOfItsPackages"]
     },
-    {"name":"cmd-ergo-test-tapes-refused","origin":"ERGO-TEST-STATES-TRACE-AND-TAPES-ARE-ANSWERED r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"compiledTierFlag","from":"\tif opts.Trace {\n\t\treturn \"--trace\"\n\t}\n\t\"\"\n","to":"\tif opts.Tapes {\n\t\treturn \"--tapes\"\n\t}\n\tif opts.Trace {\n\t\treturn \"--trace\"\n\t}\n\t\"\"\n","rule":"compiledTierFlag refuses only --trace: --tapes FILE is the compiled runner's internal flag and the self-hosted runner accepts and ignores it, so a run with and without --tapes has the same output and exit.","killers":["compiler/cmd/ergo:law:StatesTraceAndTapesReachTheirRun"]}
+    {"name":"cmd-ergo-test-tapes-refused","origin":"ERGO-TEST-STATES-TRACE-AND-TAPES-ARE-ANSWERED r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"compiledTierFlag","from":"\tif opts.Trace {\n\t\treturn \"--trace\"\n\t}\n\t\"\"\n","to":"\tif opts.Tapes {\n\t\treturn \"--tapes\"\n\t}\n\tif opts.Trace {\n\t\treturn \"--trace\"\n\t}\n\t\"\"\n","rule":"compiledTierFlag refuses only --trace: --tapes FILE is the compiled runner's internal flag and the self-hosted runner accepts and ignores it, so a run with and without --tapes has the same output and exit.","killers":["compiler/cmd/ergo:law:StatesTraceAndTapesReachTheirRun"]},
+    {"name":"cmd-ergo-test-extern-bodies-keep-every-row","origin":"EVAL-RUNS-AN-EXTERNS-ERGO-BODY-BY-ITS-NATIVE-EXTERNS-ROW r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"testCmdExternBodies","from":"\t\tif r.Package != \"\" && r.Kind == \"\" && r.Acquire == \"\" && r.Extern.Symbol == \"\" {\n","to":"\t\tif true {\n","rule":"Only a three-field Ergo row reaches the evaluator: a c row, a t row and an acquire row name no Ergo body it can call, so they stay the refusal.","killers":["compiler/cmd/ergo:TestCmdExternBodiesKeepOnlyErgoRows"]},
+    {"name":"cmd-ergo-test-rows-not-passed","origin":"EVAL-RUNS-AN-EXTERNS-ERGO-BODY-BY-ITS-NATIVE-EXTERNS-ROW r1","file":"compiler/cmd/ergo/test_cmd.ergo","decl":"testCmdRun","from":"\tlet (evalProg0, compileErrs) = eval.CompileProgramRows(loaded, externRows)\n","to":"\tlet (evalProg0, compileErrs) = eval.CompileProgramRows(loaded, if externRows.Len() < 0 { externRows } else { Map[string, eval.ExternBody]{} })\n","rule":"ergo test compiles the program with std's native.externs rows (the native route's table, nativeExterns), so a std extern with an Ergo body and no evaluator native runs its body instead of refusing.","killers":["command:test-extern-rows"]}
   ]
 }
