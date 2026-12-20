@@ -44,9 +44,6 @@ property compiler/nb2/fromcheck.FuncRangeInLawBodyPropagatesTriedFailure tape h1
 property compiler/nb2/fromcheck.GenericProviderBindsItsOperationsAtItsInstance tape h1:KFMiPayI38EYl6pEKs9gZMERpju0XvPmGBYB2mljFpU= -
 property compiler/nb2/fromcheck.ImportedMachineInitialValueLowersAndRuns tape h1:BlCzkMNGPToTaBCs9XNN4X5uaIa7WF6p0s6o5JEza3w= -
 property compiler/nb2/fromcheck.NestedPartialCatchHandlesRemainingFailures tape h1:HiDzLGuKLc/vE1Lm3ejkdsbhU2zMh4VB/5MzlXlcy6Q= -
-property compiler/nb2/fromcheck.QueuedSlotsKeepTheirMarks tape h1:PnVJssO4WC8E0OLqaH4YM+wQmGyQGeRopPaTsmhOtm0= -
-property compiler/nb2/fromcheck.QueuedSlotsKeepTheirMarks tape h1:9VdkkuIQ1tu6gccOSh1eZPmCI5VyQk5cmREvGFxmLHE= -
-property compiler/nb2/fromcheck.QueuedSlotsKeepTheirMarks tape h1:VNUbxu5MO7ADSaHjnmpKIHtCIUOfDJuGlx3A7ej1U2c= -
 property compiler/nb2/fromcheck.TaskAlarmCancelsAndFiresAfterSettled tape h1:VW77dYsFHjJahSRN7+6jnbKPvMQTh88n9mwcBLKD/ek= -
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:giHZmMyWwQWOxssT6ervaeThyqw+DTGzoURqSWUdSUc= -
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:lUuNOnvBd/fES1z9G7pZyik1bJ0mF3LsrMoHdveVhH4= -

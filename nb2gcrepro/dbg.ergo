@@ -1,0 +1,43 @@
+
+test ZzDebugLayoutShare {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/dense") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/p.ergo", denseShare) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/m/dense/dense.ergo", denseCount) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./dense"}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (_, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let prog = Program(p, "m", "DenseTotalLayoutShare", []nativert.Row{}) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		let mut out = ""
+		for fi in 0..ssa.Funcs.Len() {
+			out = out + ssa.Funcs[fi].Name + " by=\(ssa.Funcs[fi].ByLayout) res=\(ssa.Funcs[fi].Result) errs=" + strings.Join(mir.Verify(ssa, fi), ";") + "\n"
+		}
+		assert out == ""
+	}
+}

@@ -1,0 +1,14 @@
+import demo/q
+
+// Sized has a size.
+type Sized {
+	Size() int,
+
+	law SizeIsZero(x Self) { x.Size() == 0 },
+}
+
+// Box is sized by q's counts.
+type Box { N int } implements Sized
+
+// Size is q's sum.
+func Size(b Box) int { q.Sum() }

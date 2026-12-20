@@ -1,0 +1,18 @@
+// Count is a count of no rows of K: one layout for every K.
+type Count[K] { n uint32 }
+
+// NewCount is a count of no rows.
+func NewCount[K]() Count[K] { Count[K]{n: uint32(0)} }
+
+// A is one row kind.
+type A { v int }
+
+// B is another row kind of A's layout.
+type B { v int }
+
+// Sum is the rows of a count of A and a count of B.
+func Sum() int {
+	let a = NewCount[A]()
+	let b = NewCount[B]()
+	int(a.n + b.n)
+}
