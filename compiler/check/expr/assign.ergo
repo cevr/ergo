@@ -383,6 +383,61 @@ func parseTypeSetExpr(s mut store.Store, env types.Env, p syntax.Parsed, x dense
 	[]tsTerm{}
 }
 
+// assignMemberOwnerBrackets is the type parameter list of the operation
+// type in p whose member law is decl; none for a law of no type.
+func assignMemberOwnerBrackets(p syntax.Parsed, decl dense.ID[syntax.Node]) dense.Opt[syntax.Node] {
+	for dn in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl {
+			continue
+		}
+		let td = syntax.TypeDeclOf(p.Tree, dn)
+		match dense.Unpack(td.Spec) {
+		case option.Some{Value: sp}:
+			match syntax.ViewOf(p.Tree, sp) {
+			case syntax.InterfaceType as it:
+				for j in 0..syntax.Len(it.Members) {
+					if syntax.Item(p.Tree, it.Members, j) == decl {
+						return td.TypeParams
+					}
+				}
+			case _:
+			}
+		case option.None:
+		}
+	}
+	dense.NoID[syntax.Node]()
+}
+
+// MemberLawsTakeTheirOwnersConstraints: a member law's body is checked
+// with its owner's type parameters and their constraints, then its own,
+// as stage 0 checks it (law.typeParams), whether or not it mentions Self;
+// so a law of type D[P comparable] passes a P where comparable is wanted
+// and one of D[P] or D[P Named] is refused with stage 0's S108 (recorded
+// from bin/ergo check over the same 28 programs). Its constraints are one
+// per type parameter of the law. Mutant:
+// expr-member-law-constraints-are-its-own-brackets-only.
+law MemberLawsTakeTheirOwnersConstraints(m int) {
+	let arity = (m%3 + 3) % 3
+	let cons = []string{" comparable", "", " Named"}[(m/3%3+3)%3]
+	let mentionsSelf = (m/9%2+2)%2 == 1
+	let ownParams = (m/18%2+2)%2 == 1
+	let t = if arity == 0 { "int" } else { "P" }
+	let brackets = if arity == 0 { "" } else if arity == 1 { "[P\(cons)]" } else { "[A, P\(cons)]" }
+	let params = (if mentionsSelf { "x Self, " } else { "" }) + "a \(t), b \(t)" + (if ownParams { ", q Q" } else { "" })
+	let src = "type Named {\n\tName() string,\n}\n\nfunc same[T comparable](a T, b T) bool { a == b }\n\ntype D\(brackets) {\n\tGet() int,\n\n\tlaw L\(if ownParams { "[Q]" } else { "" })(\(params)) { same(a, b) },\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut aligned = true
+	for i, f in k.Fns {
+		aligned = aligned && i < k.facts.fnCons.Len() && k.facts.fnCons[i].Len() == f.Params.Len()
+	}
+	let refused = strings.Contains(typerDiags(src), "S108 P does not satisfy the constraint comparable of same's T")
+	aligned && refused == (arity > 0 && cons != " comparable")
+}
+
 func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds, ext []types.Ext, foreign []types.Foreign, deps []types.Iface, roles []types.Role, fns []Fn) typeFacts {
 	let nDecls = store.NumDecls(*s)
 	let mut decls = []declFact{}
@@ -552,9 +607,13 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 			let env = types.NewEnv(*s, parsed, p, f.Params, kinds, ext, foreign, deps)
 			fnCons = fnCons.Append(buildDeclCons(s, env, p, fd.TypeParams, roles, parsed, deps, ext, foreign, kinds))
 		} else if dk == syntax.KLawDecl {
+			// A member law's type parameters are its owner's, then its own
+			// (f.Params), each with its constraint (stage 0's
+			// law.typeParams, internal/stage0/check/laws.go:1173).
 			let ld = syntax.LawDeclOf(p.Tree, f.Decl)
 			let env = types.NewEnv(*s, parsed, p, f.Params, kinds, ext, foreign, deps)
-			fnCons = fnCons.Append(buildDeclCons(s, env, p, ld.TypeParams, roles, parsed, deps, ext, foreign, kinds))
+			let owner = if f.SelfArity > 0 { buildDeclCons(s, env, p, assignMemberOwnerBrackets(p, f.Decl), roles, parsed, deps, ext, foreign, kinds) } else { []paramCons{} }
+			fnCons = fnCons.Append(owner.Concat(buildDeclCons(s, env, p, ld.TypeParams, roles, parsed, deps, ext, foreign, kinds)))
 		} else {
 			fnCons = fnCons.Append([]paramCons{})
 		}
