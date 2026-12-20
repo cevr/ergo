@@ -1416,9 +1416,13 @@ func compileProgramTracked(loadProg0 load.Program, rows Map[string, ExternBody])
 	}
 	let pkgMap = BuildPkgPathMap(prog)
 	for i in 0..nPkgs {
+		registerDepTypeNames(&prog, uint32(i), loadProg.Loaded[i].K)
+	}
+	for i in 0..nPkgs {
 		let dep = loadProg.Loaded[i]
 		registerDepTypes(&prog, uint32(i), prog.PkgPaths[i], dep.S, dep.K, pkgMap)
 	}
+	fillEarlyInstances(&prog.Types)
 	let mut liveCtxs = 0
 	let mut peakLiveCtxs = 0
 	let mut allVars = [][]uint32{}
@@ -1517,9 +1521,13 @@ func compileCtxRetainingRef(loadProg load.Program) Program {
 	}
 	let pkgMap = BuildPkgPathMap(prog)
 	for i in 0..nPkgs {
+		registerDepTypeNames(&prog, uint32(i), loadProg.Loaded[i].K)
+	}
+	for i in 0..nPkgs {
 		let d = load.TypeAt(loadProg, i)
 		RegisterPackageTypes(&prog, uint32(i), prog.PkgPaths[i], d, pkgMap)
 	}
+	fillEarlyInstances(&prog.Types)
 	let mut ctxs = []CompileUnitCtx{}
 	let mut allVars = [][]uint32{}
 	let mut allFns = [][]uint32{}
