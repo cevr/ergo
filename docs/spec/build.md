@@ -515,8 +515,8 @@ workspace at `DIR` (default `.`; `cmd/ergo/task.go`, `taskgate.go`,
   generator runs, writing), `gen` (every generator runs, writing), or
   another task's name (that task's steps); any other words are a
   command step, its words its argv, which `bin/ergo-self task` runs in a
-  copy of the tree and stage 0 reads but refuses to run (`a command step
-  runs under bin/ergo-self task`). No task is named `gen`, nor after a
+  copy of the tree; `bin/ergo task` reads it and refuses to run it (`a
+  command step runs under bin/ergo-self task`). No task is named `gen`, nor after a
   `gen` line.
 - `after NAME TASK...` starts `NAME` once each `TASK` has passed: for an
   order no file shows.
@@ -572,8 +572,8 @@ it reaches.
   an input) and fails the run. The repository's root `ergo.work` writes
   its own `task gate` of command steps (the gate's steps that are not `go
   test`; [workspace spec](../specs/workspace.md#the-repository-as-its-own-monorepo)),
-  which `bin/ergo-self task gate --fresh` runs after a landing; stage 0's
-  `ergo task gate` refuses it at the root.
+  which `bin/ergo-self task gate --fresh` runs after a landing;
+  `bin/ergo task gate` refuses it at the root.
 - **Flaky.** A `test` step that fails runs once more; a pass then is
   `flaky`: never kept, appended to `task/flaky.txt` under the cache root
   with its failing seed (when its output names one) and its log. A plain
