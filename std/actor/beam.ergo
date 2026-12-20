@@ -62,12 +62,12 @@ func newReply[T, E]() Reply[T, E] {
 // when the step ends: once its save returned, and never when the step
 // failed, raised or its save failed (the caller then gets NoReply).
 func Respond[T, E](r Reply[T, E], v T) {
-	give(r, replyOk[T]{Val: v})
+	give(r, replyOk[T]{v})
 }
 
 // Fail completes r with the typed error err; repeated completions keep the first answer. A durable step's Fail leaves as its Respond does.
 func Fail[T, E](r Reply[T, E], err E) {
-	give(r, replyFail[E]{Err: err})
+	give(r, replyFail[E]{err})
 }
 
 // Defer marks r to be resolved after the current step returns; if the target exits before Respond or Fail is called, Ask fails NoReply. A reply a durable step defers is held until that step's save returned: an answer given meanwhile, from any task, waits for it.
@@ -100,7 +100,7 @@ func atOnce(v int) bool needs time.Scheduler {
 			}
 		case option.None:
 		}
-		Continue[int]{State: s}
+		Continue[int]{s}
 	})
 	let got = Ask[Reply[int, NoReply], int, NoReply](Addr(pr), func(r Reply[int, NoReply]) Reply[int, NoReply] { r }) catch {
 	case _:
@@ -127,7 +127,7 @@ func give[T, E](r Reply[T, E], o replyOutcome[T, E]) {
 		}
 		match g.Pend {
 		case option.None:
-			(false, replyGate[T, E]{Pinned: true, Pend: option.Some[replyOutcome[T, E]]{Value: o}})
+			(false, replyGate[T, E]{Pinned: true, Pend: option.Some[replyOutcome[T, E]]{o}})
 		case option.Some[replyOutcome[T, E]]:
 			(false, g)
 		}
@@ -246,7 +246,7 @@ type ActorHandle { p peer } implements Target
 
 // FromActor wraps an existing Actor as a Target.
 func FromActor[S, E, O, F](a Actor[S, E, machines.Decision[S, O], F]) ActorHandle {
-	ActorHandle{p: makeActorPeer(a)}
+	ActorHandle{makeActorPeer(a)}
 }
 
 func asPeer(h ActorHandle) peer { h.p }
@@ -266,7 +266,7 @@ func FromTask[T, E, R](start own func() task.Task[T, E] needs R) Target needs R 
 				return beamTaskFailed
 			}
 			if e.Kind == 2 {
-				die beamTaskDefect{Reason: e.Reason}
+				die beamTaskDefect{e.Reason}
 			}
 			machines.Done[bool]{Output: true}
 		},
@@ -276,7 +276,7 @@ func FromTask[T, E, R](start own func() task.Task[T, E] needs R) Target needs R 
 		},
 		Work: func(s int) option.Option[func(send entry func(e beamTaskEnd)) needs R defects] {
 			let _ = s
-			option.Some[func(send entry func(e beamTaskEnd)) needs R defects]{Value: func(send entry func(e beamTaskEnd)) needs R defects {
+			option.Some[func(send entry func(e beamTaskEnd)) needs R defects]{func(send entry func(e beamTaskEnd)) needs R defects {
 				send(beamTaskEndOf(task.ExitOf(start())))
 			}}
 		},
@@ -286,7 +286,7 @@ func FromTask[T, E, R](start own func() task.Task[T, E] needs R) Target needs R 
 		},
 	}
 	let raw = StartLive(spec, 1, func(o bool) needs R { let _ = o })
-	ActorHandle{p: makeActorPeer(raw)}
+	ActorHandle{makeActorPeer(raw)}
 }
 
 // beamTaskEnd is how a task FromTask adapts ended: Kind 0 for a value or a
@@ -379,7 +379,7 @@ test AskForgottenReplyIsNoReply {
 func forgottenReply() bool needs time.Scheduler {
 	let pr = Start(0, 1, func(s int, r Reply[int, NoReply]) Next[int] {
 		let _ = r
-		Continue[int]{State: s}
+		Continue[int]{s}
 	})
 	let mut sawNoReply = false
 	let _ = Ask[Reply[int, NoReply], int, NoReply](Addr(pr), func(r Reply[int, NoReply]) Reply[int, NoReply] { r }) catch {
@@ -549,15 +549,15 @@ func Call[S, T, E](ag Agent[S], fn own func(s mut S) T fails E) T fails Stopped 
 	let slot = sync.NewDeferred[replyOutcome[T, E]]()
 	let ran = sync.NewRef(false)
 	let msg = agentMsg[S]{
-		apply: func(s S) (S, bool) {
+		func(s S) (S, bool) {
 			ran.Set(true)
 			let mut cur = s
 			let out = fn(&cur) catch {
 			case err:
-				let _ = sync.Complete(slot, replyFail[E]{Err: err})
+				let _ = sync.Complete(slot, replyFail[E]{err})
 				return (s, false)
 			}
-			let _ = sync.Complete(slot, replyOk[T]{Val: out})
+			let _ = sync.Complete(slot, replyOk[T]{out})
 			(cur, true)
 		},
 	}
@@ -597,11 +597,11 @@ test AgentCallErrorKeepsPriorState {
 }
 
 func callErrorKeeps() bool needs time.Scheduler {
-	let ag = StartAgent(callBox{Count: 15})
+	let ag = StartAgent(callBox{15})
 	let mut sawErr = false
 	let _ = Call(ag, func(s mut callBox) int fails callProbeErr {
 		s.Count = 999
-		return callProbeErr{Code: 9}
+		return callProbeErr{9}
 	}) catch {
 	case callProbeErr as e:
 		sawErr = e.Code == 9
@@ -625,7 +625,7 @@ func callErrorKeeps() bool needs time.Scheduler {
 // Cast enqueues a non-blocking state update fn onto ag without waiting for its execution.
 func Cast[S](ag Agent[S], fn own func(s mut S)) fails Stopped {
 	let msg = agentMsg[S]{
-		apply: func(s S) (S, bool) {
+		func(s S) (S, bool) {
 			let mut cur = s
 			fn(&cur)
 			(cur, true)
@@ -676,11 +676,11 @@ func Link(a Target, b Target) LinkHandle {
 	let pb = b.asPeer()
 	let unlinked = sync.NewRef(false)
 	if samePeer(pa, pb) {
-		return LinkHandle{unlinked: unlinked}
+		return LinkHandle{unlinked}
 	}
 	wireLink(pa, pb, unlinked)
 	wireLink(pb, pa, unlinked)
-	LinkHandle{unlinked: unlinked}
+	LinkHandle{unlinked}
 }
 
 func samePeer(a peer, b peer) bool {
@@ -731,19 +731,19 @@ func linkWorker(name string) Process[linkMsg, linkProbeErr] needs time.Scheduler
 	Start(true, 16, func(s bool, msg linkMsg) Next[bool] fails linkProbeErr {
 		match msg {
 		case LinkCrash:
-			return linkProbeErr{Code: 1}
+			return linkProbeErr{1}
 		case LinkHalt:
 			Halt
 		case LinkPing as r:
 			Respond(r.Reply, name)
-			Continue[bool]{State: s}
+			Continue[bool]{s}
 		}
 	})
 }
 
 // pingName asks pr and reports whether it answered name.
 func pingName(pr Process[linkMsg, linkProbeErr], name string) bool needs time.Scheduler {
-	let got = Ask[linkMsg, string, linkProbeErr](Addr(pr), func(r Reply[string, linkProbeErr]) linkMsg { LinkPing{Reply: r} }) catch {
+	let got = Ask[linkMsg, string, linkProbeErr](Addr(pr), func(r Reply[string, linkProbeErr]) linkMsg { LinkPing{r} }) catch {
 	case _:
 		return false
 	}
