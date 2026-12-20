@@ -1,0 +1,6 @@
+import io
+import probe/pr
+
+func main() needs io.Console {
+	io.Console.Println(pr.P4())
+}

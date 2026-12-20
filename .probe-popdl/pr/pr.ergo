@@ -1,0 +1,271 @@
+import queue
+import stream
+import task
+import time
+import timeout
+
+func P1() string {
+	let m = time.NewManual(0)
+	let start = m.Now()
+	with context { time.Scheduler: m } {
+		let q = queue.New[int](1)
+		let got = queue.New[int](2)
+		let producer = task.Go() {
+			time.Scheduler.Sleep(5ms)
+			q.Push(7) catch {
+			case queue.Closed:
+			}
+		}
+		let consumer = task.Go() {
+			let v = timeout.PopWithin(q, 2ms) catch {
+			case timeout.Expired:
+				-1
+			case queue.Closed:
+				-2
+			}
+			got.Push(v) catch {
+			case queue.Closed:
+			}
+			got.Push(time.Count(m.Elapsed(start), 1ms)) catch {
+			case queue.Closed:
+			}
+		}
+		m.Advance(20ms)
+		producer.Wait()
+		consumer.Wait()
+		let v = got.Pop() catch {
+		case queue.Closed:
+			-9
+		}
+		let at = got.Pop() catch {
+		case queue.Closed:
+			-9
+		}
+		"v=\(v) at=\(at)"
+	}
+}
+
+func P2() string {
+	let m = time.NewManual(0)
+	let start = m.Now()
+	with context { time.Scheduler: m } {
+		let q = queue.New[int](1)
+		let got = queue.New[int](2)
+		let producer = task.Go() {
+			time.Scheduler.Sleep(6ms)
+			q.End()
+		}
+		let consumer = task.Go() {
+			let dl = timeout.NewDeadline()
+			dl.Arm(3ms)
+			let v = timeout.PopBefore(q, dl) catch {
+			case timeout.Expired:
+				-1
+			case queue.Closed:
+				-2
+			}
+			got.Push(v) catch {
+			case queue.Closed:
+			}
+			got.Push(time.Count(m.Elapsed(start), 1ms)) catch {
+			case queue.Closed:
+			}
+		}
+		m.Advance(20ms)
+		producer.Wait()
+		consumer.Wait()
+		let v = got.Pop() catch {
+		case queue.Closed:
+			-9
+		}
+		let at = got.Pop() catch {
+		case queue.Closed:
+			-9
+		}
+		"v=\(v) at=\(at)"
+	}
+}
+
+func P3() string {
+	let m = time.NewManual(0)
+	let start = m.Now()
+	with context { time.Scheduler: m, time.Clock: m } {
+		let src = queue.New[int](2)
+		let out = queue.New[int](2)
+		let got = queue.New[int](4)
+		let producer = task.Go() {
+			src.Push(-10) catch {
+			case queue.Closed:
+			}
+			time.Scheduler.Sleep(20ms)
+			src.End()
+		}
+		let debouncer = task.Go() {
+			stream.Debounced(src, 7ms, out) catch {
+			case queue.Closed:
+			}
+		}
+		let reader = task.Go() {
+			let v = out.Pop() catch {
+			case queue.Closed:
+				-9
+			}
+			got.Push(v) catch {
+			case queue.Closed:
+			}
+			got.Push(time.Count(m.Elapsed(start), 1ms)) catch {
+			case queue.Closed:
+			}
+		}
+		m.Advance(30ms)
+		producer.Wait()
+		debouncer.Wait()
+		reader.Wait()
+		let v = got.Pop() catch {
+		case queue.Closed:
+			-9
+		}
+		let at = got.Pop() catch {
+		case queue.Closed:
+			-9
+		}
+		"v=\(v) at=\(at)"
+	}
+}
+
+func P4() string {
+	let m = time.NewManual(0)
+	let start = m.Now()
+	with context { time.Scheduler: m } {
+		let q = queue.New[int](1)
+		let got = queue.New[int](2)
+		let producer = task.Go() {
+			time.Scheduler.Sleep(5ms)
+			q.Push(7) catch {
+			case queue.Closed:
+			}
+		}
+		let consumer = task.Go() {
+			let v = timeout.After(2ms) { q.Pop() } catch {
+			case timeout.Expired:
+				-1
+			case queue.Closed:
+				-2
+			}
+			got.Push(v) catch {
+			case queue.Closed:
+			}
+			got.Push(time.Count(m.Elapsed(start), 1ms)) catch {
+			case queue.Closed:
+			}
+		}
+		m.Advance(20ms)
+		producer.Wait()
+		consumer.Wait()
+		let v = got.Pop() catch {
+		case queue.Closed:
+			-9
+		}
+		let at = got.Pop() catch {
+		case queue.Closed:
+			-9
+		}
+		"v=\(v) at=\(at)"
+	}
+}
+
+func P5() string {
+	let m = time.NewManual(0)
+	let start = m.Now()
+	with context { time.Scheduler: m } {
+		let q = queue.New[int](1)
+		let got = queue.New[int](2)
+		let producer = task.Go() {
+			time.Scheduler.Sleep(2ms)
+			q.Push(7) catch {
+			case queue.Closed:
+			}
+		}
+		let consumer = task.Go() {
+			let v = timeout.PopWithin(q, 10ms) catch {
+			case timeout.Expired:
+				-1
+			case queue.Closed:
+				-2
+			}
+			got.Push(v) catch {
+			case queue.Closed:
+			}
+			got.Push(time.Count(m.Elapsed(start), 1ms)) catch {
+			case queue.Closed:
+			}
+		}
+		m.Advance(20ms)
+		producer.Wait()
+		consumer.Wait()
+		let v = got.Pop() catch {
+		case queue.Closed:
+			-9
+		}
+		let at = got.Pop() catch {
+		case queue.Closed:
+			-9
+		}
+		"v=\(v) at=\(at)"
+	}
+}
+
+func P6() string {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let q = queue.New[int](1)
+		q.End()
+		let dl = timeout.NewDeadline()
+		dl.Arm(1ms)
+		let a = timeout.PopBefore(q, dl) catch {
+		case timeout.Expired:
+			-1
+		case queue.Closed:
+			-2
+		}
+		let q2 = queue.New[int](1)
+		m.Advance(2ms)
+		let b = timeout.PopBefore(q2, dl) catch {
+		case timeout.Expired:
+			-1
+		case queue.Closed:
+			-2
+		}
+		let c = timeout.PopWithin(q, 5ms) catch {
+		case timeout.Expired:
+			-1
+		case queue.Closed:
+			-2
+		}
+		"a=\(a) b=\(b) c=\(c) armed=\(dl.Armed())"
+	}
+}
+
+test P6GivesStage0 {
+	assert P6() == "a=-2 b=-1 c=-2 armed=false"
+}
+
+test P5GivesStage0 {
+	assert P5() == "v=7 at=2"
+}
+
+test P4GivesStage0 {
+	assert P4() == "v=-1 at=2"
+}
+
+test P1GivesStage0 {
+	assert P1() == "v=-1 at=2"
+}
+
+test P2GivesStage0 {
+	assert P2() == "v=-1 at=3"
+}
+
+test P3GivesStage0 {
+	assert P3() == "v=-10 at=7"
+}
