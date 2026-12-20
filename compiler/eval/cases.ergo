@@ -43,6 +43,62 @@ let finWrapper = uint8(6)
 let finSlice = uint8(7)
 let finString = uint8(8)
 
+// casesPinKey is the FnByKey entry of value j of pin case i of the law
+// fnIdx: the function casesCompilePins made of that value. A name of the
+// package never holds a colon, so no declaration's "pkg:name" key is one.
+func casesPinKey(fnIdx uint32, i int, j int) string { "pin:\(fnIdx):\(i):\(j)" }
+
+// casesCompilePins compiles each value of each pin case of the law fnIdx
+// (types.md, Laws 16) as a function of no parameter that returns it at its
+// parameter's type, outside the law's parameters (a pin is a value of the
+// package), kept in FnByKey under casesPinKey. A case of another arity is
+// the checker's S108 and is not compiled.
+func casesCompilePins(prog mut Program, ctx mut CompileUnitCtx, p syntax.Parsed, f int, fnIdx uint32, ld syntax.LawDecl) {
+	let fm = prog.Fns[int(fnIdx)]
+	for i in 0..syntax.Len(ld.Pins) {
+		let elts = syntax.TupleExprOf(p.Tree, syntax.Item(p.Tree, ld.Pins, i)).Elts
+		if syntax.Len(elts) != int(fm.ParamCount) {
+			continue
+		}
+		for j in 0..syntax.Len(elts) {
+			let v = syntax.Item(p.Tree, elts, j)
+			let vt = prog.ParamTypes[int(fm.ParamStart)+j]
+			let vfn = uint32(prog.Fns.Len())
+			let start = CurrentPC(*prog)
+			prog.Fns = prog.Fns.Append(FnMeta{..fm, Kind: FnKindInit, TypeIdx: TypeVoid, ParamCount: uint32(0), ParamStart: uint32(0), CapCount: uint32(0), SlotCount: uint32(0), CodeStart: start, CodeLen: uint32(0), FailsType: TypeVoid, ReturnType: vt, Node: uint32(dense.Index(v)), IsEqLaw: false, HasGuard: false, HasParams: false})
+			let mut fb = newBuilder(ctx.PkgIdx, uint32(f), vfn, TypeVoid, vt, []string{}, []uint32{}, false)
+			CompileExprNode(prog, ctx, &fb, v, vt, true)
+			EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), uint32(f), v)
+			prog.Fns[int(vfn)].CodeLen = CurrentPC(*prog) - start
+			prog.Fns[int(vfn)].SlotCount = fb.SlotCount
+			prog.FnByKey[casesPinKey(fnIdx, i, j)] = vfn
+		}
+	}
+}
+
+// casesPinFns is the value functions of each pin case of the law fnIdx of
+// n parameters, in the clause's order (casesCompilePins): none for a law
+// without a pin clause.
+func casesPinFns(prog Program, fnIdx uint32, n int) [][]uint32 {
+	let mut out = [][]uint32{}
+	if n == 0 {
+		return out
+	}
+	for {
+		let i = out.Len()
+		let mut fns = []uint32{}
+		for j in 0..n {
+			match prog.FnByKey.Get(casesPinKey(fnIdx, i, j)) {
+			case option.Some{Value: x}:
+				fns = fns.Append(x)
+			case option.None:
+				return out
+			}
+		}
+		out = out.Append(fns)
+	}
+}
+
 // RefinementTable stores flat unsigned range/length bounds for refined types and where clauses.
 type RefinementTable {
 	TypeIdx   []uint32,

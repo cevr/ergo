@@ -1,18 +1,24 @@
 // A law's pin, over and needs clauses parse and format, and the checker
-// refuses each at its word until the unit that checks and runs it lands
-// (grammar.md, Declarations 11). A pin case that names the law's own
-// parameter draws the refusal and nothing else.
+// refuses a clause at its word until the unit that checks and runs it
+// lands (grammar.md, Declarations 11). A member law's pin is refused on
+// both routes (its laws run per provider on a tier that runs no pin yet);
+// a top-level law's pin is checked and run on the self-hosted route
+// (types.md, Laws 16) and refused on the Go route until Go is out.
 
 let rows = []int{1, 2}
 
 func double(x int) int { x + x }
 
-law DoubleIsEven(x int) { double(x)%2 == 0 } pin { // want S108
-	(3),
-}
+type Doubler {
+	Double(x int) int,
 
-law DoublePinsItsParameter(x int) { double(x) == x+x } pin { // want S108
-	(x),
+	law DoubleIsEven(x int) { Double(x)%2 == 0 } pin { // want S108
+		(3),
+	},
+
+	law DoublePinsTwo(x int) { Double(x) == x+x } pin { // want S108
+		(2),
+	},
 }
 
 law DoubleOverRows(v int) over rows source "two small rows" { double(v) == v+v } // want S108

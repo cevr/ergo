@@ -621,6 +621,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 			params(s, k, &t, f.Names, f.Sig)
 			checkFrameCapShadows(k, &t, f, b.Value)
 			body(s, k, &t, b.Value)
+			pinsCheck(s, k, &t, f)
 			t.record = prevRecord
 		case option.None:
 		}
