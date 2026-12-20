@@ -1,0 +1,13 @@
+// A slice lent to a callee that returns its prefix (s[:2], the same block)
+// and then updated in place: the result keeps the value it had (1), never
+// the write (9). Main returns r[0]*10 + a[0]: 19.
+func lentHead(s []int) []int {
+	s[:2]
+}
+
+func Main(argc int) int {
+	let mut a = []int{1, 2, 3}
+	let r = lentHead(a)
+	a[0] = 9
+	r[0]*10 + a[0]
+}
