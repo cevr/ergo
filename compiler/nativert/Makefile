@@ -44,7 +44,7 @@ FREE_SCHED_SRCS = $(FREE_SRCS) fiber.c sched.c io_linux_uring.c io_fake.c
 FREE_TEST = $(CC) $(CFLAGS) $(FREE_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c
 BOUND ?= sh $(CURDIR)/../../scripts/bound/bound.sh run 2G --
 
-.PHONY: all test test-free test-hosted test-freestanding test-unwind-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free clean
+.PHONY: all test test-free test-hosted test-freestanding test-unwind-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free clean
 
 all: libergort.a
 
@@ -54,7 +54,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
+test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
 
 # The freestanding-only runtime tests: every target above that links with no
 # libc (plus ergo_slots_test), named as one run.
@@ -193,6 +193,15 @@ test-actor-tsan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(
 	$(CC) $(CFLAGS) -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_tsan_bin
 	$(BOUND) ./actor_test_tsan_bin
 	rm -f actor_test_tsan_bin
+
+# Tasks on their own fibers over the hosted runtime (HostedLinux's units
+# without hosted_main.c): ergo_task_fiber_test.c's laws on four workers
+# (joins, stops and the drain at once), under TSan.
+TASK_SRCS = ergo_sys.c ergo_sys_darwin.c ergo_thread.c ergo_os_alloc.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_std.c ergo_desc.c ergo_map.c ergo_ref.c ergo_atomic.c ergo_queue.c ergo_timeline.c ergo_mapped.c ergo_tokens.c ergo_unwind.c ergo_task.c ergo_stack.c ergo_profile.c ergo_sys_fs.c ergo_fs.c ergo_os.c ergo_exec.c ergo_script.c ergo_exec_pipe.c ergo_exec_detach.c ergo_exec_waitfor.c ergo_exec_ptyproc.c ergo_net.c fiber.c sched.c io_linux_uring.c io_fake.c ergo_task_fiber.c ergo_slots.c actor.c sup.c
+test-task-tsan: $(TASK_SRCS) ergo_task_fiber_test.c $(ACTOR_HDRS) ergo_unwind.h
+	$(CC) $(CFLAGS) -std=gnu11 -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(TASK_SRCS) ergo_task_fiber_test.c -o task_test_tsan_bin
+	TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./task_test_tsan_bin -w
+	rm -f task_test_tsan_bin
 
 # The agreement's player (scripts/actoragree).
 actor_test_bin: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)

@@ -735,17 +735,24 @@ uint8_t *ergo_task_zeroed(uint64_t n) { return task_buf(n); }
    panicking goroutine's deferred calls. */
 static ErgoExits exit_main;
 
-#if defined(ERGO_FREESTANDING)
-/* Weak: a reference that pulls in no fiber code (objfmt's archive rule),
-   NULL in a program that spawns no task. */
+#if defined(ERGO_FREESTANDING) || !defined(__APPLE__)
+/* Weak: a reference that pulls in no fiber code (objfmt's archive rule;
+   a hosted host that links ergo_task.c alone, as test-ref-asan), NULL in
+   a program that spawns no task. */
 __attribute__((weak)) void ergo_task_fiber_main(void *arg);
 __attribute__((weak)) void ergo_set_fiber_main(void *arg);
 __attribute__((weak)) void ergo_transform_fiber_main(void *arg);
 #endif
 
+/* The hosted form reads the running fiber as the freestanding one does:
+   every task on every worker has its own stack (HostedLinux). */
 static ErgoExits *exits_now(void) {
+#if defined(ERGO_FREESTANDING) || !defined(__APPLE__)
 #if defined(ERGO_FREESTANDING)
     ErgoFiber *f = ERGO_TB_FIELD(sched).fiber;
+#else
+    ErgoFiber *f = ergo_fiber_self != NULL ? ergo_fiber_self() : NULL;
+#endif
     if (f != NULL && ergo_task_fiber_main != NULL && f->fn == ergo_task_fiber_main) {
         return (ErgoExits *)f->arg;
     }

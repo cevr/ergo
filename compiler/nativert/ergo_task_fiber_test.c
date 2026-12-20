@@ -898,10 +898,181 @@ static void set_restart_main(void *arg) {
     ergo_handle_drop(k);
 }
 
+/* ---- On four workers: joins, stops and the drain at once ----
+   Every worker spawns, joins and stops tasks together: a push, an unlink
+   and a walk of the joins in flight, the live count and the drainer run
+   on several threads at once (testdata/tla/TaskJoins.tla). Its cells are
+   shared (atomic counts), as nb2 makes a value that crosses tasks.
+   make test-task-tsan runs it under ThreadSanitizer, which reports a
+   plain word two workers touch with no order between them. */
+enum { WORKER_TASKS = 16, WORKER_ROUNDS = 24 };
+
+static Clo *worker_clo(BoxedFn fn, int64_t index) {
+    Clo *c = (Clo *)ergo_rc_alloc(sizeof(Clo), 0u, ERGO_RC_FLAG_SHARED);
+    c->thunk = NULL;
+    c->boxed = fn;
+    c->desc = NULL;
+    c->index = index;
+    c->log = NULL;
+    c->len = NULL;
+    return c;
+}
+
+static void *worker_spawn(BoxedFn fn, int64_t index) {
+    Clo *c = worker_clo(fn, index);
+    void *k = ergo_task_spawn(c, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(c);
+    return k;
+}
+
+/* A leaf: yields once, gives its index. */
+static int64_t worker_leaf(void *clo, const void *arg, void *out) {
+    (void)arg;
+    ergo_yield();
+    *(int64_t *)out = ((Clo *)clo)->index;
+    return 0;
+}
+
+/* Runs until it is stopped: reached only through its parent's join. */
+static int64_t worker_spinner(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    while (!ergo_fiber_stopping()) {
+        ergo_yield();
+    }
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* Parks in a join of a spinner: a stop of it reaches the spinner only
+   through the list of joins in flight. */
+static int64_t worker_parent(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    void *k = worker_spawn(worker_spinner, 0);
+    ergo_task_join(k);
+    ergo_handle_drop(k);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* Spawns and joins a leaf each round, and every fourth round stops a
+   parent parked in its own join; gives the sum of its leaves' values. */
+static int64_t worker_joiner(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    int64_t sum = 0;
+    for (int64_t r = 0; r < WORKER_ROUNDS; r++) {
+        void *k = worker_spawn(worker_leaf, r);
+        ergo_yield();
+        ergo_task_join(k);
+        int64_t v = -1;
+        ergo_task_value(&v, k);
+        ergo_handle_drop(k);
+        sum += v;
+        if (r % 4 == 3) {
+            void *p = worker_spawn(worker_parent, r);
+            ergo_yield();
+            ergo_task_stop_join(p);
+            ergo_handle_drop(p);
+        }
+    }
+    *(int64_t *)out = sum;
+    return 0;
+}
+
+/* ---- Each task fiber's own context head, on one worker ----
+   Two tasks each set a head naming themselves, yield while the other sets
+   its own, and read their own back: a head is the running fiber's, in
+   the hosted runtime as in the freestanding one (ergo_task.c,
+   exits_now). */
+typedef struct OwnHead {
+    ErgoDropFn drop;
+    int64_t who;
+} OwnHead;
+
+static void own_head_drop(void *h) { (void)h; }
+
+static int64_t own_head_ok[2];
+
+static int64_t own_head_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    int64_t i = ((Clo *)clo)->index;
+    OwnHead *h = (OwnHead *)ergo_rc_alloc(sizeof(OwnHead), 0u, ERGO_RC_FLAG_SHARED);
+    h->drop = own_head_drop;
+    h->who = i;
+    ergo_task_ctx_set(h);
+    ergo_handle_drop(h);
+    ergo_yield();
+    ergo_yield();
+    OwnHead *g = (OwnHead *)ergo_task_ctx_get();
+    own_head_ok[i] = g != NULL && g->who == i;
+    ergo_task_ctx_set(NULL);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void own_head_main(void *arg) {
+    (void)arg;
+    void *a = worker_spawn(own_head_body, 0);
+    void *b = worker_spawn(own_head_body, 1);
+    ergo_task_join(a);
+    ergo_task_join(b);
+    ergo_handle_drop(a);
+    ergo_handle_drop(b);
+}
+
+static void own_head_laws(void) {
+    ErgoSchedConfig c;
+    __builtin_memset(&c, 0, sizeof c);
+    c.workers = 1u;
+    own_head_ok[0] = 0;
+    own_head_ok[1] = 0;
+    LAW("OwnHeadSchedRuns", ergo_sched_run(&c, own_head_main, NULL, NULL) == 0);
+    LAW("EachTaskReadsItsOwnHead", own_head_ok[0] == 1 && own_head_ok[1] == 1);
+}
+
+static int64_t worker_sums_ok;
+
+static void workers_main(void *arg) {
+    (void)arg;
+    void *tk[WORKER_TASKS];
+    for (int64_t i = 0; i < WORKER_TASKS; i++) {
+        tk[i] = worker_spawn(worker_joiner, i);
+    }
+    int64_t ok = 0;
+    for (int64_t i = 0; i < WORKER_TASKS; i++) {
+        ergo_task_join(tk[i]);
+        int64_t v = -1;
+        ergo_task_value(&v, tk[i]);
+        ergo_handle_drop(tk[i]);
+        ok += v == WORKER_ROUNDS * (WORKER_ROUNDS - 1) / 2;
+    }
+    ergo_task_drain();
+    worker_sums_ok = ok;
+}
+
+static void workers_laws(void) {
+    ErgoSchedConfig c;
+    __builtin_memset(&c, 0, sizeof c);
+    c.workers = 4u;
+    worker_sums_ok = 0;
+    LAW("WorkersSchedRuns", ergo_sched_run(&c, workers_main, NULL, NULL) == 0);
+    LAW("WorkersJoinEveryTask", worker_sums_ok == WORKER_TASKS);
+}
+
 int main(int argc, char **argv, char **envp) {
-    (void)argc;
-    (void)argv;
     (void)envp;
+#if !defined(ERGO_FREESTANDING)
+    ergo_rt_init(argc, argv, envp);
+#endif
+    /* make test-task-tsan: the hosted runtime's laws of a task's own
+       head and the workers' laws, under TSan. */
+    if (argc > 1 && argv[1][0] == '-' && argv[1][1] == 'w') {
+        own_head_laws();
+        workers_laws();
+        return failures != 0;
+    }
     /* Outside a scheduler a task runs inline, where it is spawned. */
     int64_t inline_log[4];
     int64_t inline_len = 0;
@@ -994,5 +1165,7 @@ int main(int argc, char **argv, char **envp) {
     LAW("NoBlockOutlivesTheTasks", ergo_alloc_stats().live_blocks == live);
     LAW("AllAsleepEndsAsGo", asleep_child_ends_as_go() == 0);
     LAW("DieJoinedThroughWaitEndsAsGosPanic", die_wait_child_reports_as_go() == 0);
+    own_head_laws();
+    workers_laws();
     return failures != 0;
 }
