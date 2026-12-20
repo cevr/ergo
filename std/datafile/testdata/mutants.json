@@ -48,6 +48,42 @@
       "killers": [
         "std/datafile:law:FieldNamesAreDistinctIdentifiers"
       ]
+    },
+    {
+      "name": "datafile-csv-maps-cell-as-key",
+      "origin": "wf10 DATAFILE-MAPS-CSV-AND-TSV-FILES",
+      "file": "std/datafile/csv.ergo",
+      "decl": "csvMap",
+      "from": "\t\t\tmembers = members.Append(Member{Key: key, Value: Text{Value: cell}})\n",
+      "to": "\t\t\tmembers = members.Append(Member{Key: key, Value: Text{Value: cell + \"!\"}})\n",
+      "rule": "Every cell is a Text of its own string; changing it makes CSV's Source differ from the JSON list of the same records.",
+      "killers": [
+        "std/datafile:law:CSVMapsAsTheJSONListOfItsRecords"
+      ]
+    },
+    {
+      "name": "datafile-csv-tsv-reads-comma",
+      "origin": "wf10 DATAFILE-MAPS-CSV-AND-TSV-FILES",
+      "file": "std/datafile/csv.ergo",
+      "decl": "TSV",
+      "from": "\tcsvMap(input, byte('\\t'), \"TSV\")\n",
+      "to": "\tcsvMap(input, byte(','), \"TSV\")\n",
+      "rule": "TSV reads its rows with a tab as the delimiter, not a comma.",
+      "killers": [
+        "std/datafile:law:TSVMapsAsCSVWithTabs"
+      ]
+    },
+    {
+      "name": "datafile-csv-row-count-at-file-start",
+      "origin": "wf10 DATAFILE-MAPS-CSV-AND-TSV-FILES",
+      "file": "std/datafile/csv.ergo",
+      "decl": "csvWidthFailed",
+      "from": "\tcsvFailed(bs, skip+rowAt, message)\n",
+      "to": "\tcsvFailed(bs, skip, message)\n",
+      "rule": "A row's field-count Error stands at the row's first byte, not the file's start.",
+      "killers": [
+        "std/datafile:law:CSVReportsRowFieldCountAtItsFirstByte"
+      ]
     }
   ]
 }
