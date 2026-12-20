@@ -2229,7 +2229,89 @@ func isTypeConversionTarget(prog Program, ctx CompileUnitCtx, fb FnBuilder, fun 
 			}
 		}
 	}
+	if fk == syntax.KIndexExpr {
+		return compileExprIsTypeInstance(prog, ctx, fb, fun)
+	}
 	false
+}
+
+// compileExprIsTypeInstance is whether the index expression at fun is a
+// generic type at its type arguments (Box[int], pkg.Kind[P, A]), as the
+// checker's isTypeExpr decides it: its X names a type and is no local
+// value (a local that shadows a type's name indexes the local), and its
+// indices are type syntax. An index of a value (xs[n], pkg.Table[i])
+// stays an index.
+func compileExprIsTypeInstance(prog Program, ctx CompileUnitCtx, fb FnBuilder, fun dense.ID[syntax.Node]) bool {
+	let p = ctx.K.Parsed[int(fb.File)]
+	let tr = p.Tree
+	let ie = syntax.IndexExprOf(tr, fun)
+	let x = unparenNode(tr, ie.X)
+	if syntax.KindOf(tr, x) == syntax.KIdent {
+		match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(fb.File), x)) {
+		case bind.Declared as d:
+			let lk = LocalDefKey(d.At)
+			if isSomeU32Map(fb.LocalByDef, lk) || isSomeU32Map(fb.CapByDef, lk) {
+				return false
+			}
+		case _:
+		}
+	}
+	isTypeConversionTarget(prog, ctx, fb, x) && isTypeSyntaxArgList(prog, ctx, fb, ie.Indices)
+}
+
+// compileExprGcapSrc is the program OperationOnAGenericCapabilityAtItsTypeArgumentsIsCalled
+// runs: generic operation types of one and two parameters, providers of
+// their instances at ty (a literal lit of it), and the value-index forms'
+// record rec.
+func compileExprGcapSrc(ty string) string {
+	"type Box[T comparable] {\n\tGet() T,\n}\n\ntype Pair[A comparable, B comparable] {\n\tJoin(a A) B fails Bad,\n}\n\ntype Bad {}\n\ntype Cell[T comparable] { V T }\n\ntype oneP { v " + ty + " } implements Box[" + ty + "]\n\nfunc Get(b oneP) " + ty + " { b.v }\n\ntype cellP { v int } implements Box[Cell[int]]\n\nfunc Get(b cellP) Cell[int] { Cell[int]{V: b.v} }\n\ntype twoP { s string } implements Pair[" + ty + ", string]\n\nfunc Join(j twoP, a " + ty + ") string fails Bad { \"\\(a)\" + j.s }\n\ntype rec { n int }\n\nfunc Name(r rec) int { r.n + 100 }\n\nfunc viaNeeds() " + ty + " needs Box[" + ty + "] { Box[" + ty + "].Get() }\n\nfunc joinExpr(a " + ty + ") string fails Bad needs Pair[" + ty + ", string] {\n\tlet s = try Pair[" + ty + ", string].Join(a)\n\ts\n}\n\nfunc joinStmt(a " + ty + ") string fails Bad needs Pair[" + ty + ", string] {\n\ttry Pair[" + ty + ", string].Join(a)\n\ttry Pair[" + ty + ", string].Join(a)\n}\n\n"
+}
+
+// OperationOnAGenericCapabilityAtItsTypeArgumentsIsCalled: an operation
+// called on a generic operation type named at its type arguments
+// (Box[int].Get(), Pair[string, string].Join(x), Box[Cell[int]].Get(),
+// lib.Box[bool].Get()), in a with binding that instance, in expression
+// and statement position, under try and through a needs, calls the bound
+// provider; and an index of a value whose names look like types (a slice,
+// an array, a local shadowing a type's name indexed by a local shadowing
+// another, a package's value) calls the element's method. Before the fix
+// the evaluator compiled Box[int] as an index of the unit value of Box
+// ("cannot index value (tag 0, type 0 ())", modules/infra/memory
+// laws.ergo:47). Mutants: eval-generic-cap-index-not-a-type,
+// eval-generic-cap-local-head-taken-for-a-type.
+law OperationOnAGenericCapabilityAtItsTypeArgumentsIsCalled(form uint8, which uint8, v uint8) {
+	let n = int(v)%50 + 1
+	let k = int(which) % 3
+	let ty = if k == 0 { "int" } else if k == 1 { "string" } else { "bool" }
+	let lit = if k == 0 { "\(n)" } else if k == 1 { "\"s\(n)\"" } else if n%2 == 0 { "true" } else { "false" }
+	let src = compileExprGcapSrc(ty)
+	let bind1 = "with context { Box[" + ty + "]: oneP{v: " + lit + "} } "
+	let bind2 = "with context { Pair[" + ty + ", string]: twoP{s: \"!\"} } "
+	let shown = if k == 1 { "s\(n)" } else { lit }
+	let f = int(form) % 9
+	if f == 7 {
+		let lib = "type Box[T comparable] {\n\tGet() T,\n}\n\ntype P { v " + ty + " } implements Box[" + ty + "]\n\nfunc Get(b P) " + ty + " { b.v }\n\ntype Rec { N int }\n\nfunc Name(r Rec) int { r.N * 2 }\n\nlet Table = []Rec{Rec{N: 1}, Rec{N: \(n)}}\n"
+		let main = "import lib\n\ntest T {\n\twith context { lib.Box[" + ty + "]: lib.P{v: " + lit + "} } {\n\t\tassert lib.Box[" + ty + "].Get() == " + lit + "\n\t}\n}\n\ntest V {\n\tlet i = 1\n\tassert lib.Table[i].Name() == \(n * 2)\n}\n"
+		return verdictLinesOf2(lib, main) == []string{"ok T", "ok V"}
+	}
+	let body = if f == 0 {
+		"\t" + bind1 + "{\n\t\tassert Box[" + ty + "].Get() == " + lit + "\n\t}\n"
+	} else if f == 1 {
+		"\t" + bind1 + "{\n\t\tassert viaNeeds() == " + lit + "\n\t}\n"
+	} else if f == 2 {
+		"\twith context { Box[Cell[int]]: cellP{v: \(n)} } {\n\t\tassert Box[Cell[int]].Get().V == \(n)\n\t}\n"
+	} else if f == 3 {
+		"\tlet r = " + bind2 + "{\n\t\tjoinExpr(" + lit + ") catch {\n\t\tcase Bad:\n\t\t\t\"bad\"\n\t\t}\n\t}\n\tassert r == \"" + shown + "!\"\n"
+	} else if f == 4 {
+		"\tlet r = " + bind2 + "{\n\t\tjoinStmt(" + lit + ") catch {\n\t\tcase Bad:\n\t\t\t\"bad\"\n\t\t}\n\t}\n\tassert r == \"" + shown + "!\"\n"
+	} else if f == 5 {
+		"\tlet xs = []rec{rec{n: 0}, rec{n: \(n)}}\n\tlet i = 1\n\tassert xs[i].Name() == \(n + 100)\n"
+	} else if f == 6 {
+		"\tlet a = [2]rec{rec{n: 0}, rec{n: \(n)}}\n\tlet i = 1\n\tassert a[i].Name() == \(n + 100)\n"
+	} else {
+		"\tlet Box = []rec{rec{n: 0}, rec{n: \(n)}}\n\tlet Cell = 1\n\tassert Box[Cell].Name() == \(n + 100)\n"
+	}
+	verdictLinesOf(src+"test T {\n"+body+"}\n") == []string{"ok T"}
 }
 
 func emitDirectFnCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, fnIdx uint32, argsList syntax.List, targRun uint32, callNode dense.ID[syntax.Node]) {
