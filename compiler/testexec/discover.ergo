@@ -1,3 +1,4 @@
+import compiler/check/types
 import compiler/driver
 import compiler/syntax
 import dense
@@ -47,6 +48,12 @@ func ObligationFlagHasParams() uint32 {
 // ObligationFlagGeneric marks type-parameterized generic laws.
 func ObligationFlagGeneric() uint32 {
 	uint32(32)
+}
+
+// ObligationFlagClaimed marks a member law of an operation type that
+// mentions Self (discoverClaimedFlag): a generic provider binds it.
+func ObligationFlagClaimed() uint32 {
+	uint32(64)
 }
 
 // SourceFile pairs an Ergo source path with its raw file contents.
@@ -333,6 +340,65 @@ type rawImplClaim {
 	Provider string,
 	Iface    string,
 	Qual     string,
+	Generic  bool,
+}
+
+// discoverProviderBinds reports whether the implements claim im makes its
+// type a provider of the member law l, as stage 0 binds one: a provider
+// binds a law iff it has no type parameters (lawProvider,
+// internal/stage0/check/laws.go:735) or the law's operation type is
+// claimed, its laws or operations mentioning Self (ConstraintOnly,
+// internal/stage0/check/decl.go:1369), whose laws bind every claim, a
+// generic one included (claimBindings,
+// internal/stage0/check/claimlaws.go:182).
+func discoverProviderBinds(im rawImplClaim, l rawLawItem) bool {
+	!im.Generic || (l.Flags&ObligationFlagClaimed()) != uint32(0)
+}
+
+// discoverClaimedFlag is ObligationFlagClaimed for the member laws of the
+// operation type iface when it mentions Self, by the checker's count
+// (types.SelfSites), else 0.
+func discoverClaimedFlag(p syntax.Parsed, iface dense.ID[syntax.Node]) uint32 {
+	if types.SelfSites(p, iface) != 0 { ObligationFlagClaimed() } else { uint32(0) }
+}
+
+// GenericProvidersBindOnlyClaimedLaws: discovery lists a member law for a
+// provider, local or imported, exactly when the provider has no type
+// parameters or the operation type mentions Self, in a law or in an
+// operation (stage 0's lawProvider and claimBindings).
+// Mutants: testexec-generic-providers-always-bind,
+// testexec-generic-providers-never-bind.
+law GenericProvidersBindOnlyClaimedLaws(generic bool, selfLaw bool, selfOp bool, imported bool) {
+	let op = if selfOp { "\tSame(o Self) bool,\n" } else { "\tGet() int,\n" }
+	let lawSrc = if selfLaw { "\tlaw L(x Self) { true },\n" } else { "\tlaw L() { true },\n" }
+	let opSrc = "type Op {\n" + op + "\n" + lawSrc + "}\n"
+	let prov = if generic { "type P[T] {}" } else { "type P {}" }
+	let (pkgs, title) = if imported {
+		(
+			[]SourcePackage{
+				SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: opSrc}}},
+				SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: "import app/dep\n\n" + prov + " implements dep.Op\n"}}},
+			},
+			"law dep.Op.L for P",
+		)
+	} else {
+		(
+			[]SourcePackage{
+				SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: "type Unused {}\n"}}},
+				SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: opSrc + "\n" + prov + " implements Op\n"}}},
+			},
+			"law Op.L for P",
+		)
+	}
+	let st = DiscoverObligations(pkgs) catch {
+	case ParseFailure:
+		return false
+	}
+	let mut labels = []string{}
+	for id in PackageObligationIDs(st, uint32(1)) {
+		labels = labels.Append(LabelAt(st, id))
+	}
+	slices.Contains(labels, title) == (!generic || selfLaw || selfOp)
 }
 
 type rawContextClaim {
@@ -593,7 +659,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 					let full = nodeTextName(parsed, syntax.Item(parsed.Tree, td.Implements, k))
 					let capName = strings.AfterLast(full, ".")
 					if capName != "" {
-						impls = impls.Append(rawImplClaim{Provider: tName, Iface: capName, Qual: claimQualifier(imports, full)})
+						impls = impls.Append(rawImplClaim{Provider: tName, Iface: capName, Qual: claimQualifier(imports, full), Generic: dense.Unpack(td.TypeParams) != option.None})
 					}
 				}
 				match dense.Unpack(td.Spec) {
@@ -602,6 +668,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 					case syntax.InterfaceType as iface:
 						ifaces = ifaces.Put(tName, true)
 						embeds = embeds.Put(tName, discoverEmbedsOf(parsed, iface))
+						let claimed = discoverClaimedFlag(parsed, sp.Value)
 						for m in 0..syntax.Len(iface.Members) {
 							match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, iface.Members, m)) {
 							case syntax.LawDecl as ml:
@@ -610,7 +677,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 								let (flags, pCaps, pNames) = lawFlagsFromDecl(parsed, ml)
 								laws = laws.Append(rawLawItem{
 									Kind:       uint8(2),
-									Flags:      flags,
+									Flags:      flags | claimed,
 									Name:       mName,
 									Title:      tName + "." + mName,
 									Subject:    tName,
@@ -660,7 +727,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 					let recvs = syntax.ParamTypeNodes(parsed, fd.Type)
 					if !strings.Contains(full, ".") && full != "" && recvs.Len() > 0 {
 						let recv = f.Content[syntax.NodePos(parsed, recvs[0]):syntax.NodeEnd(parsed, recvs[0])]
-						impls = impls.Append(rawImplClaim{Provider: recv, Iface: full, Qual: ""})
+						impls = impls.Append(rawImplClaim{Provider: recv, Iface: full, Qual: "", Generic: false})
 					}
 				case option.None:
 				}
@@ -690,7 +757,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 			let mut matched = false
 			let mut bound = []string{}
 			for im in impls {
-				if im.Qual == "" && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(embeds, im.Iface), l.Subject) {
+				if im.Qual == "" && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(embeds, im.Iface), l.Subject) && discoverProviderBinds(im, l) {
 					matched = true
 					bound = bound.Append(im.Provider)
 					let lbl = "law " + l.Title + " for " + im.Provider
@@ -777,7 +844,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[stri
 			let title = pkgName + "." + l.Title
 			let mut bound = []string{}
 			for im in impls {
-				if im.Qual == dp && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(dEmbeds, im.Iface), l.Subject) {
+				if im.Qual == dp && !slices.Contains(bound, im.Provider) && slices.Contains(discoverRolesOf(dEmbeds, im.Iface), l.Subject) && discoverProviderBinds(im, l) {
 					bound = bound.Append(im.Provider)
 					appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, title, "law "+title+" for "+im.Provider, "law "+title, pkgName+"."+l.Subject, im.Provider, "", l.File, l.Line, l.Col)
 				}
@@ -928,6 +995,7 @@ func opMemberLaws(pkg SourcePackage) []rawLawItem fails ParseFailure {
 				case option.Some[dense.ID[syntax.Node]] as sp:
 					match syntax.ViewOf(parsed.Tree, sp.Value) {
 					case syntax.InterfaceType as iface:
+						let claimed = discoverClaimedFlag(parsed, sp.Value)
 						for m in 0..syntax.Len(iface.Members) {
 							match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, iface.Members, m)) {
 							case syntax.LawDecl as ml:
@@ -936,7 +1004,7 @@ func opMemberLaws(pkg SourcePackage) []rawLawItem fails ParseFailure {
 								let (flags, pCaps, pNames) = lawFlagsFromDecl(parsed, ml)
 								laws = laws.Append(rawLawItem{
 									Kind:       uint8(2),
-									Flags:      flags,
+									Flags:      flags | claimed,
 									Name:       mName,
 									Title:      tName + "." + mName,
 									Subject:    tName,
