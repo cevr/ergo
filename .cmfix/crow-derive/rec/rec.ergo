@@ -9,5 +9,5 @@ func Map(input content.ContentInput) content.MappedErgo {
 	let (_, lo) = bits.Mul64(uint64(3), uint64(4))
 	let d = if lo == uint64(12) { "t" } else { "f" }
 	let src = "type " + input.Target + " { f string }\n\nfunc Dur() string { \"" + d + "\" }\n"
-	content.MappedErgo{Source: src, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+	content.MappedErgo{Source: src, Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
 }

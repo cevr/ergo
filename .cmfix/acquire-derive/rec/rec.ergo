@@ -17,5 +17,5 @@ func probe() string needs os.Ambient {
 func Map(input content.ContentInput) content.MappedErgo {
 	let d = probe()
 	let src = "type " + input.Target + " { f string }\n\nfunc Dur() string { \"" + d + "\" }\n"
-	content.MappedErgo{Source: src, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+	content.MappedErgo{Source: src, Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
 }
