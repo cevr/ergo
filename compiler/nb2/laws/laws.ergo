@@ -34,6 +34,66 @@ let VCrash = 4
 // DefaultStepBudget is the interpreter instruction cap per law case.
 let DefaultStepBudget = 2000000
 
+// lawsBudgetMsg is the interpreter's defect of a case that spent its step
+// budget (interp.Run's and the counted run's).
+let lawsBudgetMsg = "nb2 interp: step budget spent"
+
+// StepBudgetSpent reports whether why is the refusal of a law whose case
+// spent the interpreter's step budget: no verdict on the interpreter, a
+// tier boundary the native run of the law answers past (RunLoaded).
+func StepBudgetSpent(why string) bool {
+	why == CauseKey(lawsBudgetMsg)
+}
+
+// lawsSpentBudget reports whether r is a case run that spent the step
+// budget: the run has no answer, never a different one.
+func lawsSpentBudget(r interp.Result) bool {
+	r.Kind == interp.RDefect && r.Msg == lawsBudgetMsg
+}
+
+// lawsBudgetFixture is a law whose one case loops: a few hundred steps on
+// the interpreter, more after SSA than before it.
+let lawsBudgetFixture = "law Sum() {\n\tlet mut s = 0\n\tfor i in 0..40 {\n\t\ts = s + i\n\t}\n\ts == 780\n}\n"
+
+// AStepBudgetGivesAVerdictOrARefusalNeverADisagreement: under each step
+// budget from one step up to the first the law holds within, the
+// interpreter's verdict on a law is held or refused for the budget, never
+// "ssa differs from pre-ssa": an SSA run that spent the budget where the
+// pre-SSA run ended has no answer to differ by.
+law AStepBudgetGivesAVerdictOrARefusalNeverADisagreement() {
+	let loaded = match demoModule(lawsBudgetFixture) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		return false
+	}
+	let mut b = 1
+	for b < 1000000 {
+		let r = match lawResultNamed(RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, StepBudget: b}), "Sum") {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			return false
+		}
+		if r.InterpStatus == VHolds {
+			return true
+		}
+		if r.InterpStatus != VRefused || !StepBudgetSpent(r.InterpWhy) {
+			return false
+		}
+		b = b + 1 + b/64
+	}
+	false
+}
+
+// lawsBudgetResult is base refused because case ran of the run spent the
+// interpreter's step budget (msg its defect).
+func lawsBudgetResult(base LawResult, plan InputPlan, ran int, msg string) LawResult {
+	let k = CauseKey(msg)
+	let ln = LaneOfCause(msg)
+	LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}
+}
+
 // Options configures law execution over a loaded program. Store reuses a
 // pure law's held verdict across runs (option.None executes every law); Fresh
 // ignores what the store holds and re-executes every law, recording the new
@@ -1186,6 +1246,9 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 	for args in plan.Cases {
 		ran = ran + 1
 		let r = lawsHostCase(&mPre, &preInited, reuseInits, args, steps, caseHost)
+		if lawsSpentBudget(r) {
+			return (lawsBudgetResult(base, plan, ran, r.Msg), option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}})
+		}
 		if isInterpRefusal(r) {
 			let k = CauseKey(r.Msg)
 			let ln = LaneOfCause(r.Msg)
@@ -1242,6 +1305,11 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		// operations of this case are asked once, by the pre-SSA run.
 		mSsa.Tape = mPre.Tape
 		let rs = runInterpCase(&mSsa, &ssaInited, reuseInits, args, steps)
+		// An SSA run that spent the budget where the pre-SSA run ended has
+		// no answer to differ by: the law is refused with the budget.
+		if lawsSpentBudget(rs) {
+			return (lawsBudgetResult(base, plan, ran, rs.Msg), option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}})
+		}
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
 				let tr = runInterpCase(&mSsa, &ssaInited, reuseInits, trial, steps)
@@ -1722,6 +1790,28 @@ func judgeNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, t
 	r
 }
 
+// lawsBudgetNative is r0, a law refused for the interpreter's step budget,
+// judged by its native run over the planned cases: held, false at a case
+// (or a panic), or refused with the native refusal or a death by the run's
+// bound. The rc tier is not run: it checks the native route against a held
+// interpreter verdict, and there is none.
+func lawsBudgetNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, tag string) LawResult needs fs.Writes | exec.Runner {
+	let nr = RunNativeWithSometimes(jp.prog, jp.prog.Entry, jp.plan.Cases, cand.sometimesSites, opts.RuntimeObjs, opts.NativeDir, tag)
+	let rcWhy = "rc: not run: " + r0.InterpWhy
+	let r = LawResult{..r0, RCStatus: VRefused, RCWhy: rcWhy, RCLane: LaneOfCause(r0.InterpWhy)}
+	if nr.Status == NativeHolds {
+		return LawResult{..r, NativeStatus: VHolds, NativeWhy: "", NativeLane: "", CasesRun: jp.plan.Cases.Len()}
+	}
+	let at = if nr.FailCase >= 0 && nr.FailCase < jp.plan.Cases.Len() { FormatArgs(jp.prog.Types, cand.pnames, jp.paramTypes, jp.plan.Cases[nr.FailCase]) } else { "" }
+	if nr.Status == NativeDisagree && strings.HasPrefix(nr.Why, "native returned false") {
+		return LawResult{..r, NativeStatus: VDisagree, NativeWhy: "the law is false (native)", NativeInput: at}
+	}
+	if nr.Status == NativeDisagree && strings.HasPrefix(nr.Why, "native defect: panic: ") {
+		return LawResult{..r, NativeStatus: VDisagree, NativeWhy: nr.Why, NativeInput: at}
+	}
+	LawResult{..r, NativeStatus: VRefused, NativeWhy: CauseKey(nr.Why), NativeLane: LaneOfCause(nr.Why)}
+}
+
 // lawsCompileFilter compiles a -k filter pattern for RunAsserts, RunLoaded,
 // and RunLoadedInterp; "" or an invalid pattern returns None (unfiltered).
 func lawsCompileFilter(filter string) option.Option[testplan.RegexProg] {
@@ -1773,7 +1863,15 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 			judged = judged + 1
 			let (r1, jpOpt) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, opts.RunNative)
 			let mut r = r1
-			if opts.RunNative && !r.Cached {
+			if opts.RunNative && !r.Cached && r.InterpStatus == VRefused {
+				// A law whose case spent the step budget is judged by its
+				// native run alone: the next tier, not a refusal.
+				match jpOpt {
+				case option.Some as jp:
+					r = lawsBudgetNative(r, jp.Value, c, opts, "law_\(i)")
+				case option.None:
+				}
+			} else if opts.RunNative && !r.Cached {
 				match jpOpt {
 				case option.Some as jp:
 					r = judgeNative(r, jp.Value, c, opts, "law_\(i)", "law_rc_\(i)")

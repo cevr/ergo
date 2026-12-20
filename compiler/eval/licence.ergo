@@ -718,8 +718,9 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 				}
 			}
 			if !genOk {
-				out.Verdict = "skipped"
-				out.Reason = "a generator is unavailable"
+				let (stopSt, stopWhy) = law_runnerDrawStop(r)
+				out.Verdict = if stopSt == StatusIncomplete { "tested" } else { "skipped" }
+				out.Reason = stopWhy
 				stopFlag = true
 				break
 			}
@@ -755,8 +756,9 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 				vals = vals.Append(gv)
 			}
 			if !genOk {
-				out.Verdict = "skipped"
-				out.Reason = "a generator is unavailable"
+				let (stopSt, stopWhy) = law_runnerDrawStop(r)
+				out.Verdict = if stopSt == StatusIncomplete { "tested" } else { "skipped" }
+				out.Reason = stopWhy
 				stopFlag = true
 				break
 			}

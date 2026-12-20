@@ -1344,7 +1344,6 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 		let f = int(pc.File)
 		let p = ctx.K.Parsed[f]
 		let flNode = syntax.NodeAt(p.Tree, int(pc.NodeIdx))
-		let fl = syntax.FuncLitOf(p.Tree, flNode)
 		let startPC = CurrentPC(*prog)
 		prog.Fns[int(pc.FnIdx)].CodeStart = startPC
 		let mut fb = newBuilder(ctx.PkgIdx, pc.File, pc.FnIdx, fnMeta.FailsType, fnMeta.ReturnType, pc.TypeParams, pc.TypeParamID, false)
@@ -1353,7 +1352,11 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 			fb.CapTypes = fb.CapTypes.Append(pc.CapTypes[ci])
 			fb.CapIsRef = fb.CapIsRef.Append(pc.CapIsRef[ci])
 		}
-		let (pNodes, _) = extractParamNames(p, fl.Type)
+		// A trailing block (compileExprBlockClosure) is a body of no
+		// parameters; a func literal binds its parameters first.
+		let isBlock = syntax.KindOf(p.Tree, flNode) == syntax.KBlockStmt
+		let body = if isBlock { flNode } else { syntax.FuncLitOf(p.Tree, flNode).Body }
+		let (pNodes, _) = if isBlock { ([]dense.Opt[syntax.Node]{}, []string{}) } else { extractParamNames(p, syntax.FuncLitOf(p.Tree, flNode).Type) }
 		let mut pIdx = int(fnMeta.ParamStart)
 		for _, optNode in pNodes {
 			let pt = if pIdx < prog.ParamTypes.Len() { prog.ParamTypes[pIdx] } else { TypeVoid }
@@ -1367,7 +1370,7 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 			pIdx = pIdx + 1
 		}
 		fb.ParamCount = fnMeta.ParamCount
-		compileFunctionBlock(prog, ctx, &fb, fl.Body, fnMeta.ReturnType != TypeVoid || fnMeta.FailsType != TypeVoid)
+		compileFunctionBlock(prog, ctx, &fb, body, fnMeta.ReturnType != TypeVoid || fnMeta.FailsType != TypeVoid)
 		prog.Fns[int(pc.FnIdx)].CodeLen = CurrentPC(*prog) - startPC
 		prog.Fns[int(pc.FnIdx)].SlotCount = fb.SlotCount
 		prog.Fns[int(pc.FnIdx)].CapCount = uint32(pc.CapDefs.Len())
@@ -1383,6 +1386,8 @@ func CompileProgram(loadProg load.Program) (Program, []EvalError) {
 func compileProgramTracked(loadProg0 load.Program) (Program, []EvalError, int) {
 	let (loadProg, memberBound) = memberlawProgram(loadProg0)
 	let mut prog = NewProgram()
+	prog.Embeds = loadProg.Assets
+	prog.EmbedAt = embeddedIndex(loadProg.Assets)
 	let errs = []EvalError{}
 	let nPkgs = loadProg.Loaded.Len()
 	for i in 0..nPkgs {
