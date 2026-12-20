@@ -1299,7 +1299,11 @@ func compileEqLawBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 			}
 		}
 		CompileBlockOrExpr(prog, ctx, fb, lhs, TypeVoid)
+		let rhsStart = CurrentPC(*prog)
 		CompileBlockOrExpr(prog, ctx, fb, rhs, TypeVoid)
+		if n == 2 {
+			prog.EqLawSides[fb.FnIdx] = RunSpan{Start: rhsStart, Len: CurrentPC(*prog) - rhsStart}
+		}
 		EmitOp(prog, OpCheckEq, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
 		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
 		return
