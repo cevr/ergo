@@ -1824,11 +1824,11 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, recvT, selName)
 		if resolvedCallee >= 0 {
 			let fnMeta = prog.Fns[resolvedCallee]
-			let p0 = if fnMeta.ParamCount > uint32(0) { prog.ParamTypes[int(fnMeta.ParamStart)] } else { TypeVoid }
-			// A mut first parameter is the pointer *T (nativesRandReceiverNamed):
-			// the call borrows its receiver, as f(&x) does, unless the receiver
-			// is a borrow already (a mut parameter passed on).
-			let borrows = fnMeta.ParamCount > uint32(0) && (prog.ParamMut[int(fnMeta.ParamStart)] || nativesRandReceiverNamed(*prog, p0) != p0)
+			// A mut first parameter (ParamMut, set for "mut T" by
+			// extractParamTypesAndFlags): the call borrows its receiver, as
+			// f(&x) does, unless the receiver is a borrow already (a mut
+			// parameter passed on).
+			let borrows = fnMeta.ParamCount > uint32(0) && prog.ParamMut[int(fnMeta.ParamStart)]
 			if borrows && nativesRandReceiverNamed(*prog, recvT) == recvT {
 				compileAddrExpr(prog, ctx, fb, se.X, fun)
 			} else if borrows {
