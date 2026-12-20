@@ -346,6 +346,28 @@
       "killers": [
         "std/actor:law:ActorStageAgreesWithFold"
       ]
+    },
+    {
+      "name": "actor-keep-drops-the-saves-failure",
+      "origin": "wf10 AR-1",
+      "file": "std/actor/holdnative.ergo",
+      "from": "die holdnativeSaveText",
+      "to": "return",
+      "rule": "keep's native body turns a failure of the save into a defect of ActorSaveDefect's text, as Go's ActorKeep does (actor law KeepAgreesWithGo).",
+      "killers": [
+        "std/actor:law:KeepAgreesWithGo"
+      ]
+    },
+    {
+      "name": "actor-gated-runs-its-body-outside-the-frame",
+      "origin": "wf10 AR-1",
+      "file": "std/actor/holdnative.ergo",
+      "from": "let v = holdFrame(h, body) catch {",
+      "to": "let v = body() catch {",
+      "rule": "gated's native body runs its body under the hold it opened, as Go's ActorHeld does (actor law HoldPinAndDepthAgreeWithGo).",
+      "killers": [
+        "std/actor:law:HoldPinAndDepthAgreeWithGo"
+      ]
     }
   ]
 }

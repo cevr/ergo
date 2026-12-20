@@ -5,9 +5,12 @@
 // (runtime/v1/wide.go's WidePush and WideGet): a gated body binds a fresh
 // replyHoldState for its frame and every task it starts, and the frame's
 // exit ends the binding, as ActorHeld's rt.Task value ends with its scope.
-// gated itself waits on the Actor type (its row is a later unit); the law
-// here drives the store's open, pin and end the way gated does.
+// gatedBody is gated's body: holdFrame(holdOpen(), body), and the hold's
+// end on every path out of it (scope.OnExit), as ActorHeld's defer. keepBody
+// is keep's: save, with its failure a defect of ActorSaveDefect's text.
 
+import scope
+import strings
 import strconv
 import sync
 import task
@@ -81,7 +84,7 @@ func holdOpen() sync.Ref[replyHoldState] {
 // holdFrame binds h for its own frame and runs body: the binding ends when
 // this function returns, on every path, as ActorHeld's scope ends at the
 // step's return.
-func holdFrame[T, F](h sync.Ref[replyHoldState], body func() T fails F) T fails F {
+func holdFrame[T, F, R](h sync.Ref[replyHoldState], body func() T fails F needs R defects) T fails F needs R defects {
 	widePush[sync.Ref[replyHoldState]](holdSlot, h)
 	body()
 }
@@ -102,6 +105,90 @@ func holdEnd(h sync.Ref[replyHoldState], kept bool) {
 	}
 }
 
+// gatedBody is gated's body on the native route, ActorHeld's: body runs
+// in holdFrame under a fresh hold, and when the frame is gone, on every
+// path out (a return, a failure, a defect, a stop), the hold ends: its
+// pinned replies are released when body returned and refused otherwise.
+func gatedBody[T, F, R](body func() T fails F needs R defects) T fails F needs R defects {
+	let h = holdOpen()
+	let mut kept = false
+	scope.OnExit() {
+		holdEnd(h, kept)
+	}
+	let v = holdFrame(h, body) catch {
+	case e:
+		fail e
+	}
+	kept = true
+	v
+}
+
+// holdnativeSaveText is the text of ActorSaveDefect (runtime/v1/actor.go)
+// before the save's failure.
+let holdnativeSaveText = "actor.StartDurable: the save of a committed transition failed"
+
+// keepBody is keep's body on the native route, ActorKeep's: it runs save,
+// and a failure of save is a defect of ActorSaveDefect's text, which ends
+// the actor. The failure's own text is not written: a type parameter has no
+// text form in Ergo yet.
+func keepBody[S, E, G, R](save func(prev S, next S, sig E) fails G needs R, prev S, next S, sig E) needs R defects {
+	let mut failed = false
+	save(prev, next, sig) catch {
+	case _:
+		failed = true
+	}
+	if failed {
+		die holdnativeSaveText
+	}
+}
+
+// holdnativeSaveFailed is the failure of the save KeepAgreesWithGo runs.
+type holdnativeSaveFailed { N int }
+
+// KeepAgreesWithGo: keep (Go's ActorKeep) and keepBody run the save once
+// with the transition they were given, and give the same end: nothing
+// when the save returned, and a defect of ActorSaveDefect's text when it
+// failed.
+law KeepAgreesWithGo(prev int, next int, sig int, failing bool) {
+	let goSaw = sync.NewRef[[]string]([]string{})
+	let ergoSaw = sync.NewRef[[]string]([]string{})
+	let goEnd = holdnativeKeepEnd(true, failing, prev, next, sig, goSaw)
+	let ergoEnd = holdnativeKeepEnd(false, failing, prev, next, sig, ergoSaw)
+	let want = if failing { "defect" } else { "done" }
+	goEnd == want && ergoEnd == want && goSaw.Get().Len() == 3 && sameEvents(goSaw.Get(), ergoSaw.Get())
+}
+
+// holdnativeKeepEnd runs keep (viaGo) or keepBody on a task of its own
+// over a save that records its arguments in saw and fails when failing,
+// and names the task's end: "done", "defect" for a defect of
+// ActorSaveDefect's text, or the other end it had.
+func holdnativeKeepEnd(viaGo bool, failing bool, prev int, next int, sig int, saw sync.Ref[[]string]) string {
+	let save = func(p int, n int, e int) fails holdnativeSaveFailed {
+		record(saw, "p", p)
+		record(saw, "n", n)
+		record(saw, "e", e)
+		if failing {
+			fail holdnativeSaveFailed{N: e}
+		}
+	}
+	let t = task.Go(func() bool defects {
+		if viaGo {
+			keep(save, prev, next, sig)
+		} else {
+			keepBody(save, prev, next, sig)
+		}
+		true
+	})
+	match task.ExitOf(t) {
+	case task.Done[bool]:
+		"done"
+	case task.Defected as d:
+		if strings.Contains(d.Reason, holdnativeSaveText) { "defect" } else { "defected: " + d.Reason }
+	case _:
+		"other"
+	}
+}
+
 // holdRefused is the failure a held body of holdsGo takes.
 type holdRefused {}
 
@@ -114,7 +201,7 @@ type holdRefused {}
 // the hold's end restored, one less than the hold's own, and no hold binds
 // the task after the last one ended. Both runs share one task,
 // so both read its slots; holdsGo's gated reads the task's Go bindings,
-// holdsErgo's holdFrame its slots.
+// holdsErgo's gatedBody its slots.
 law HoldPinAndDepthAgreeWithGo(depth uint8, refuseAt uint8) {
 	let n = int(depth%4) + 1
 	let refuse = int(refuseAt % uint8(n+1))
@@ -168,8 +255,9 @@ func goHold(level int, n int, refuseAt int, ev sync.Ref[[]string]) int fails hol
 }
 
 // holdsErgo runs the native store at levels 1..n, as holdsGo runs the Go
-// one: ergoHold opens a held frame a level, and pinBody pins one reply.
-func holdsErgo(n int, refuseAt int, ev sync.Ref[[]string]) bool {
+// one: ergoHold opens a hold a level through gatedBody, and pinBody pins
+// one reply to it.
+func holdsErgo(n int, refuseAt int, ev sync.Ref[[]string]) bool defects {
 	let _ = ergoHold(1, n, refuseAt, ev) catch {
 	case holdRefused:
 		return true
@@ -177,12 +265,10 @@ func holdsErgo(n int, refuseAt int, ev sync.Ref[[]string]) bool {
 	true
 }
 
-// ergoHold is one level of holdsErgo: h binds for the frame of holdFrame,
-// which ends before holdEnd runs the pinned reply.
-func ergoHold(level int, n int, refuseAt int, ev sync.Ref[[]string]) int fails holdRefused {
-	let h = holdOpen()
-	let mut kept = true
-	let v = holdFrame(h, func() int fails holdRefused {
+// ergoHold is one level of holdsErgo: a gatedBody body that pins one
+// reply, runs the next level and fails after it when level is refuseAt.
+func ergoHold(level int, n int, refuseAt int, ev sync.Ref[[]string]) int fails holdRefused defects {
+	gatedBody(func() int fails holdRefused defects {
 		let d = holdDepthBody()
 		record(ev, "d", d)
 		let pinned = pinBody(func() { record(ev, "m", d) }, func() { record(ev, "r", holdDepthBody()) }, func() { record(ev, "x", holdDepthBody()) })
@@ -197,13 +283,7 @@ func ergoHold(level int, n int, refuseAt int, ev sync.Ref[[]string]) int fails h
 			return holdRefused
 		}
 		level
-	}) catch {
-	case holdRefused:
-		kept = false
-		0
-	}
-	holdEnd(h, kept)
-	v
+	})
 }
 
 // record appends tag and n as one event of a law's trace.
