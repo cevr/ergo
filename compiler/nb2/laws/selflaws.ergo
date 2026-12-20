@@ -1741,7 +1741,6 @@ law CapabilityMemberLawRunsPerProvider() {
 // checker type, when the checker typed it.
 type selflawsCtxEntry {
 	ctx      string,
-	ambient  bool,
 	lawPkg   string,
 	owner    string,
 	provided option.Option[dense.ID[store.TKey]],
@@ -1785,7 +1784,7 @@ func selflawsUnderContexts(loaded Loaded, byPath Map[string, int], refs mut Map[
 				if e.lawPkg != o.lawPkg || e.owner != o.owner {
 					continue
 				}
-				under = under.Append(selflawsContextCandidate(loaded, byPath, refs, d, pkgPath, pkgIdx, o.lawPkg, lawPkgIdx, lawD, fnIdx, el, ownerDecl, ownerName, e.ctx, e.ambient, selflawsLocalName(d, e.provided)))
+				under = under.Append(selflawsContextCandidate(loaded, byPath, refs, d, pkgPath, pkgIdx, o.lawPkg, lawPkgIdx, lawD, fnIdx, el, ownerDecl, ownerName, e.ctx, selflawsLocalName(d, e.provided)))
 			}
 		}
 	}
@@ -1893,7 +1892,7 @@ func selflawsLocalName(d load.Typed, t option.Option[dense.ID[store.TKey]]) stri
 
 // selflawsContextCandidate is the run of the member law fnIdx of lawD under
 // the named context ctx of the package under test.
-func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int, lawPkgPath string, lawPkgIdx int, lawD load.Typed, fnIdx int, el eligibleMemberLaw, ownerDecl int, ownerName string, ctx string, ambient bool, builds string) candidate {
+func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int, lawPkgPath string, lawPkgIdx int, lawD load.Typed, fnIdx int, el eligibleMemberLaw, ownerDecl int, ownerName string, ctx string, builds string) candidate {
 	// A constructor of no parameters keeps the law's own inputs as the
 	// case's: the context builds the provider.
 	let noInputs = option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: 0, pnames: []string{}, refs: []ParamRef{}, unrun: ""}}
@@ -1902,12 +1901,9 @@ func selflawsContextCandidate(loaded Loaded, byPath Map[string, int], refs mut M
 	let title = strings.TrimSuffix(strings.TrimPrefix(forLabel, "law "), " for ")
 	match c.member {
 	case option.Some as mb:
-		// A context that needs TestAmbient reaches the host, which a case
-		// reaches only in a folder of its own, confined (rows.md, Test's
-		// ambient 4 and 5): not built here until the runner gives one.
-		let unrun = if ambient {
-			"law \(title) under \(ctx): the native law runner does not provide TestAmbient to a context yet"
-		} else if mb.Value.equation {
+		// A context that needs TestAmbient is built from the runner's, in a
+		// folder of the case's own (fromcheck.ContextLawFunc, casefolder.ergo).
+		let unrun = if mb.Value.equation {
 			"a rewrite law runs each side on a fresh provider, and only an entry that calls a constructor func NewP(…) P builds one"
 		} else {
 			""
@@ -1975,12 +1971,6 @@ func selflawsCtxEntries(byPath Map[string, int], d load.Typed, pkgPath string) [
 			}
 			let cd = syntax.ContextDeclOf(p.Tree, dn)
 			let ctx = syntax.NameText(p, cd.Name)
-			let ambient = match dense.Unpack(cd.Needs) {
-			case option.Some as nd:
-				strings.Contains(syntax.NodeText(p, nd.Value), "TestAmbient")
-			case option.None:
-				false
-			}
 			if syntax.KindOf(p.Tree, cd.Body) != syntax.KContextBody {
 				continue
 			}
@@ -2008,9 +1998,9 @@ func selflawsCtxEntries(byPath Map[string, int], d load.Typed, pkgPath string) [
 					let full = selflawsKeyText(p, key)
 					let dot = strings.LastIndex(full, ".")
 					let entry = if dot < 0 {
-						selflawsCtxEntry{ctx: ctx, ambient: ambient, lawPkg: pkgPath, owner: full, provided: provided}
+						selflawsCtxEntry{ctx: ctx, lawPkg: pkgPath, owner: full, provided: provided}
 					} else {
-						selflawsCtxEntry{ctx: ctx, ambient: ambient, lawPkg: selflawsImportPath(d, byPath, imports, full[0:dot], full[dot+1:full.Len()]), owner: full[dot+1 : full.Len()], provided: provided}
+						selflawsCtxEntry{ctx: ctx, lawPkg: selflawsImportPath(d, byPath, imports, full[0:dot], full[dot+1:full.Len()]), owner: full[dot+1 : full.Len()], provided: provided}
 					}
 					out = selflawsInsertByCtx(out, entry)
 				}
