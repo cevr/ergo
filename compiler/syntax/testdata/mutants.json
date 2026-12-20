@@ -819,6 +819,18 @@
       "killers": [
         "compiler/syntax:ExternCRefusesTheGoOnlyForms"
       ]
+    },
+    {
+      "name": "syntax-law-pin-taken-after-a-rewrite-laws-second-block",
+      "origin": "wf10 LAW-PIN-OVER-AND-NEEDS-PARSE",
+      "file": "compiler/syntax/parse_decl.ergo",
+      "decl": "parseLawDecl",
+      "from": "\tif isWord(p, \"pin\") && peek(p, 1) == LBrace {\n\t\terrorAt(p, pos(p), 3, \"a rewrite law takes no pin clause",
+      "to": "\tif false {\n\t\terrorAt(p, pos(p), 3, \"a rewrite law takes no pin clause",
+      "rule": "A pin clause follows a property law's block only: after a rewrite law's second block it is S001 at the pin word with its text (grammar.md, Declarations 11).",
+      "killers": [
+        "compiler/syntax:law:LawClauseRefusalsAreS001"
+      ]
     }
   ]
 }

@@ -98,6 +98,9 @@ test ColumnsGroupCarriesItsLast {
 // token (word 9), and KAlwaysStmt (66) and KSometimesStmt (67) are added.
 // 10: a function type ends its fixed row with TypeParams (word 8) so its
 // variable items hold FactClauses, and KFactClause (68) is added.
+// 11: a law declaration ends its fixed row with six optional words for its
+// clauses (needs, over, table, source, pin, the pin's closing brace; 16 in
+// all), and its items are its pin cases, a KTupleExpr each.
 // A change of the layout is bootstrapped (go run ./scripts/linked
 // -bootstrap): the host reads this layout and the one before it.
-let ColumnsVersion = uint32(10)
+let ColumnsVersion = uint32(11)

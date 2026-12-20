@@ -266,7 +266,10 @@ func fixedWords(k uint8) int {
 	if k == KField {
 		return 11
 	}
-	if k == KTypeDecl || k == KLawDecl {
+	if k == KLawDecl {
+		return 16
+	}
+	if k == KTypeDecl {
 		return 10
 	}
 	if k == KFuncDecl || k == KFuncType {
@@ -364,7 +367,8 @@ func optionalMask(k uint8) int {
 		return 4 | 8
 	}
 	if k == KLawDecl {
-		return 4 | 8 | 16 | 32
+		// TypeParams, Params, Body, Reach; Needs, Table, Source.
+		return 4 | 8 | 16 | 32 | 1024 | 4096 | 8192
 	}
 	if k == KLawReach {
 		return 32
