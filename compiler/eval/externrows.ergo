@@ -439,93 +439,143 @@ func externrowsBodyOf(prog Program, p externrowsPair) option.Option[uint32] {
 	option.None
 }
 
+// externrowsOne is one pair's end in externrowsAgree: its name, the types
+// of its parameters and result (Types), how it ended (Kind: 0 agreed, 1
+// disagreed, 2 unfinished, 3 not drawn, 4 no body), the report's line
+// for a disagreement or an unfinished run (Line) and its steps (Steps).
+type externrowsOne { Name string, Types []uint32, Kind int, Line string, Steps string }
+
+// externrowsPinVal is the value of the scalar type t whose bits are raw: a
+// float's IEEE bits, an integer's two's complement.
+func externrowsPinVal(prog Program, t uint32, raw uint64) Val {
+	if UnderlyingKind(prog.Types, t) == KindFloat { MakeFloatVal(prog.Types, t, Float64FromBits(raw)) } else { MakeIntVal(prog.Types, t, raw) }
+}
+
 // externrowsAgree runs, for each pair, its native and its row's body on
-// the same drawn arguments of the body's parameter types (a type
-// parameter drawn as int), case after case, and reports where they part.
-func externrowsAgree(prog mut Program, pairs []externrowsPair, seed uint64) externrowsReport {
+// the same arguments of the body's parameter types (a type parameter
+// drawn as int): first each of the pair's pins (pins, by the pair's
+// PATH.NAME: the bits of each scalar argument), then drawn ones, case
+// after case, and reports where they part. A type is a host object's when
+// a native answers a value of it whose tag is at or above TagBuilder (its
+// value is the VM's, not an Ergo value the body can make); a pair with
+// such a type among its parameters or its result is listed under handles,
+// not compared.
+func externrowsAgree(prog mut Program, pairs []externrowsPair, seed uint64, pins Map[string, [][]uint64]) externrowsReport {
 	let mut out = externrowsReport{Pairs: pairs.Len(), Agreed: 0, Disagree: []string{}, NotDrawn: []string{}, Handles: []string{}, NoBody: []string{}, Unfinished: []string{}, Steps: []string{}}
-	let tab = prog.RefSpecs
+	let mut hosts = Map[uint32, bool]{}
+	let mut ones = []externrowsOne{}
 	for p in pairs {
-		let name = p.Decl.Pkg + "." + p.Decl.Name
-		let body = match externrowsBodyOf(*prog, p) {
-		case option.Some as b:
-			b.Value
-		case option.None:
-			out.NoBody = out.NoBody.Append(name)
-			continue
-		}
-		let bm = prog.Fns[int(body)]
-		let mut generic = bm.ReturnType != TypeVoid && externrowsGeneric(prog.Types, bm.ReturnType)
-		let mut raw = []uint32{}
-		for i in 0..int(bm.ParamCount) {
-			let t = prog.ParamTypes[int(bm.ParamStart)+i]
-			generic = generic || externrowsGeneric(prog.Types, t)
-			raw = raw.Append(t)
-		}
-		let targs = if generic { []uint32{TypeInt, TypeInt, TypeInt, TypeInt} } else { []uint32{} }
-		let mut ps = []uint32{}
-		for t in raw {
-			ps = ps.Append(substGenericRuntimeType(&prog.Types, t, targs))
-		}
-		let res = substGenericRuntimeType(&prog.Types, bm.ReturnType, targs)
-		let failT = substGenericRuntimeType(&prog.Types, bm.FailsType, targs)
-		let native = externrowsWrap(prog, ps, res, failT, OpCallNative, p.Nat, targs)
-		let viaBody = externrowsWrap(prog, ps, res, failT, OpCall, body, targs)
-		let mut r = NewGenStream(seed, name, externrowsBudget().Steps)
-		let mut agreed = true
-		let mut drawn = true
-		let mut handle = false
-		let mut stepsN = uint64(0)
-		let mut stepsB = uint64(0)
-		let mark = MarkValArena(prog.Arena)
-		for k in 0..externrowsCases {
-			RewindValArena(&prog.Arena, mark)
-			StreamStart(&r, uint32(k+1))
-			StreamRecord(&r)
-			let (args, ok) = externrowsDrawAll(prog, tab, &r, ps)
-			if !ok {
-				drawn = false
-				break
+		let one = externrowsAgreeOne(prog, p, seed, pins, &hosts)
+		ones = ones.Append(one)
+	}
+	for one in ones {
+		if one.Kind == 4 {
+			out.NoBody = out.NoBody.Append(one.Name)
+		} else if one.Kind == 3 {
+			out.NotDrawn = out.NotDrawn.Append(one.Name)
+		} else if slices.Any(one.Types, func(t uint32) bool { option.IsSome(hosts.Get(t)) }) {
+			out.Handles = out.Handles.Append(one.Name)
+		} else {
+			if one.Kind == 0 {
+				out.Agreed = out.Agreed + 1
+			} else if one.Kind == 1 {
+				out.Disagree = out.Disagree.Append(one.Line)
+			} else {
+				out.Unfinished = out.Unfinished.Append(one.Line)
 			}
-			let tape = StreamTape(r)
-			let shown = strings.Join(slices.Transform(formatLawArguments(*prog, slices.Transform(ps, func(_ uint32) string { "_" }), ps, args), func(a LawArg) string { a.Value }), ", ")
-			let a = externrowsRun(prog, native, args)
-			StreamReplay(&r, tape)
-			let (again, _) = externrowsDrawAll(prog, tab, &r, ps)
-			StreamEndReplay(&r)
-			let b = externrowsRun(prog, viaBody, again)
-			stepsN = stepsN + a.Steps
-			stepsB = stepsB + b.Steps
-			if a.Kind == 0 && a.V.Tag >= TagBuilder {
-				handle = true
-				break
-			}
-			if a.Kind == 3 || b.Kind == 3 {
-				out.Unfinished = out.Unfinished.Append(name + "(" + shown + "): native " + externrowsShow(*prog, a) + ", body " + externrowsShow(*prog, b))
-				agreed = false
-				break
-			}
-			if !externrowsSame(*prog, a, b) {
-				out.Disagree = out.Disagree.Append(name + "(" + shown + "): native " + externrowsShow(*prog, a) + ", body " + externrowsShow(*prog, b))
-				agreed = false
-				break
-			}
+			out.Steps = out.Steps.Append(one.Steps)
 		}
-		RewindValArena(&prog.Arena, mark)
-		if !drawn {
-			out.NotDrawn = out.NotDrawn.Append(name)
-			continue
-		}
-		if handle {
-			out.Handles = out.Handles.Append(name)
-			continue
-		}
-		if agreed {
-			out.Agreed = out.Agreed + 1
-		}
-		out.Steps = out.Steps.Append("\(name) native \(stepsN) body \(stepsB)")
 	}
 	out
+}
+
+// externrowsAgreeOne is externrowsAgree's run of the pair p, adding to
+// hosts each type a native answered a host object of.
+func externrowsAgreeOne(prog mut Program, p externrowsPair, seed uint64, pins Map[string, [][]uint64], hosts mut Map[uint32, bool]) externrowsOne {
+	let name = p.Decl.Pkg + "." + p.Decl.Name
+	let body = match externrowsBodyOf(*prog, p) {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return externrowsOne{Name: name, Types: []uint32{}, Kind: 4, Line: "", Steps: ""}
+	}
+	let bm = prog.Fns[int(body)]
+	let mut generic = bm.ReturnType != TypeVoid && externrowsGeneric(prog.Types, bm.ReturnType)
+	let mut raw = []uint32{}
+	for i in 0..int(bm.ParamCount) {
+		let t = prog.ParamTypes[int(bm.ParamStart)+i]
+		generic = generic || externrowsGeneric(prog.Types, t)
+		raw = raw.Append(t)
+	}
+	let targs = if generic { []uint32{TypeInt, TypeInt, TypeInt, TypeInt} } else { []uint32{} }
+	let mut ps = []uint32{}
+	for t in raw {
+		ps = ps.Append(substGenericRuntimeType(&prog.Types, t, targs))
+	}
+	let res = substGenericRuntimeType(&prog.Types, bm.ReturnType, targs)
+	let failT = substGenericRuntimeType(&prog.Types, bm.FailsType, targs)
+	let types = ps.Append(res)
+	let native = externrowsWrap(prog, ps, res, failT, OpCallNative, p.Nat, targs)
+	let viaBody = externrowsWrap(prog, ps, res, failT, OpCall, body, targs)
+	let tab = prog.RefSpecs
+	let mut r = NewGenStream(seed, name, externrowsBudget().Steps)
+	let mut kind = 0
+	let mut line = ""
+	let mut stepsN = uint64(0)
+	let mut stepsB = uint64(0)
+	let pinned = match pins.Get(name) {
+	case option.Some as pv:
+		pv.Value
+	case option.None:
+		[][]uint64{}
+	}
+	let mark = MarkValArena(prog.Arena)
+	for k in 0..pinned.Len()+externrowsCases {
+		RewindValArena(&prog.Arena, mark)
+		let mut args = []Val{}
+		let mut again = []Val{}
+		if k < pinned.Len() {
+			for i, t in ps {
+				args = args.Append(externrowsPinVal(*prog, t, pinned[k][i]))
+			}
+			again = args
+		} else {
+			StreamStart(&r, uint32(k-pinned.Len()+1))
+			StreamRecord(&r)
+			let (drawnArgs, ok) = externrowsDrawAll(prog, tab, &r, ps)
+			if !ok {
+				kind = 3
+				break
+			}
+			args = drawnArgs
+			let tape = StreamTape(r)
+			StreamReplay(&r, tape)
+			let (replayed, _) = externrowsDrawAll(prog, tab, &r, ps)
+			StreamEndReplay(&r)
+			again = replayed
+		}
+		let shown = strings.Join(slices.Transform(formatLawArguments(*prog, slices.Transform(ps, func(_ uint32) string { "_" }), ps, args), func(a LawArg) string { a.Value }), ", ")
+		let a = externrowsRun(prog, native, args)
+		let b = externrowsRun(prog, viaBody, again)
+		stepsN = stepsN + a.Steps
+		stepsB = stepsB + b.Steps
+		if a.Kind == 0 && a.V.Tag >= TagBuilder {
+			(*hosts)[res] = true
+			break
+		}
+		if a.Kind == 3 || b.Kind == 3 {
+			kind = 2
+			line = name + "(" + shown + "): native " + externrowsShow(*prog, a) + ", body " + externrowsShow(*prog, b)
+			break
+		}
+		if !externrowsSame(*prog, a, b) {
+			kind = 1
+			line = name + "(" + shown + "): native " + externrowsShow(*prog, a) + ", body " + externrowsShow(*prog, b)
+			break
+		}
+	}
+	RewindValArena(&prog.Arena, mark)
+	externrowsOne{Name: name, Types: types, Kind: kind, Line: line, Steps: "\(name) native \(stepsN) body \(stepsB)"}
 }
 
 // externrowsGeneric is whether t names a type parameter.
@@ -578,6 +628,6 @@ law ANativeIsComparedWithItsRowsBody() {
 	let (prog0, _) = CompileProgramRows(load.LoadAll([]load.Unit{lib}, []types.Iface{}, 1), externrowsFixtureRows)
 	let mut prog = prog0
 	let pairs = externrowsPairsOf(externrowsDeclsOf("strings", externrowsFixture), externrowsFixtureRows)
-	let rep = externrowsAgree(&prog, pairs, uint64(1))
+	let rep = externrowsAgree(&prog, pairs, uint64(1), Map[string, [][]uint64]{})
 	rep.Pairs == 3 && rep.Agreed == 1 && rep.Disagree.Len() == 1 && strings.HasPrefix(rep.Disagree[0], "strings.Contains(") && rep.NotDrawn == []string{"strings.Index"}
 }

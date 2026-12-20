@@ -10,6 +10,7 @@ import compiler/check/types
 import compiler/nativeabi/externs
 import compiler/syntax
 import fs
+import math
 import option
 import os
 import slices
@@ -74,7 +75,17 @@ func externrowsStdReport() externrowsReport needs fs.Files {
 	}
 	let (prog0, _) = CompileProgram(lp)
 	let mut prog = prog0
-	externrowsAgree(&prog, pairs, uint64(1))
+	externrowsAgree(&prog, pairs, uint64(1), externrowsPins)
+}
+
+// externrowsPins are the arguments the law runs first for a pair, by its
+// PATH.NAME (each scalar's bits): an import go FormatFloat at bitSize 32,
+// which a drawn int seldom is.
+let externrowsPins = Map[string, [][]uint64]{
+	"strconv.FormatFloat": [][]uint64{
+		[]uint64{math.Float64bits(1.0 / 3.0), uint64(103), ^uint64(0), uint64(32)},
+		[]uint64{math.Float64bits(1.0 / 3.0), uint64(101), uint64(5), uint64(32)},
+	},
 }
 
 // externrowsStdDecls is the extern go functions of the sources of std's

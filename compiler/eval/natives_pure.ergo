@@ -75,8 +75,8 @@ let NatFsMapText = uint32(270)
 let NatSha1Sum = uint32(271)
 // NatSha512Sum hashes a string with SHA-512.
 let NatSha512Sum = uint32(272)
-// NatSha256Sum256 hashes a []byte slice with SHA-256 returning [32]byte.
-let NatSha256Sum256 = uint32(273)
+// Id 273 (crypto/sha256.Sum256 of an import go call) is free: it runs its
+// std/native.externs Ergo body, Go's [32]byte (the native answered a slice).
 // NatHmacSum1 computes HMAC-SHA1.
 let NatHmacSum1 = uint32(274)
 // NatHmacSum256 computes HMAC-SHA256.
@@ -921,7 +921,6 @@ func ResolveRound2PureNativeID(fullName string) uint32 {
 	if fullName == "fs.MapText" { return NatFsMapText }
 	if fullName == "sha1.Sum" { return NatSha1Sum }
 	if fullName == "sha512.Sum" { return NatSha512Sum }
-	if fullName == "crypto/sha256.Sum256" { return NatSha256Sum256 }
 	if fullName == "hmac.sum1" { return NatHmacSum1 }
 	if fullName == "hmac.sum256" { return NatHmacSum256 }
 	if fullName == "hmac.sum512" { return NatHmacSum512 }
@@ -1203,18 +1202,6 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		let tail = if inner == "}" { "}" } else { "," + inner }
 		let text = "{\"_tag\":" + JsonQuote(tag, false) + tail
 		return (AllocStrVal(&prog.Arena, TypeString, text), UnitVal(), "", uint64(1 + tag.Len() + object.Len()))
-	}
-	if id == NatSha256Sum256 {
-		let (bs, _, ok) = readBytesFromSlice(prog.Arena, args[0])
-		if !ok {
-			return (UnitVal(), UnitVal(), "crypto/sha256.Sum256 of bytes the evaluator does not hold", uint64(1))
-		}
-		let arr = strings.Bytes(sha256.Sum(strings.FromBytes(bs)))
-		let mut elems = slices.WithCapacity[Val](32)
-		for i in 0..32 {
-			elems = elems.Append(MakeIntVal(prog.Types, TypeUint8, uint64(arr[i])))
-		}
-		return (MakeArrayVal(&prog.Arena, TypeBytes, elems), UnitVal(), "", nativesPureBlockCost(bs.Len(), 64))
 	}
 	if id == NatHmacSum1 || id == NatHmacSum256 || id == NatHmacSum512 {
 		let alg = if id == NatHmacSum256 { int64(256) } else if id == NatHmacSum512 { int64(512) } else { int64(1) }

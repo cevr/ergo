@@ -332,20 +332,11 @@ let NatMathRound = uint32(144)
 // NatMathSqrt implements math.Sqrt.
 let NatMathSqrt = uint32(145)
 
-// NatMathPow implements math.Pow.
-let NatMathPow = uint32(146)
-
 // NatMathFMA implements math.FMA.
 let NatMathFMA = uint32(147)
 
 // NatMathMod implements math.Mod.
 let NatMathMod = uint32(148)
-
-// NatMathLog implements math.Log.
-let NatMathLog = uint32(149)
-
-// NatMathExp implements math.Exp.
-let NatMathExp = uint32(150)
 
 // NatMathSin implements math.Sin.
 let NatMathSin = uint32(151)
@@ -368,17 +359,13 @@ let NatMathAtan = uint32(156)
 // NatMathAtan2 implements math.Atan2.
 let NatMathAtan2 = uint32(157)
 
-// NatMathHypot implements math.Hypot.
-let NatMathHypot = uint32(158)
-
 // NatMathCbrt implements math.Cbrt.
 let NatMathCbrt = uint32(159)
 
-// NatMathLog2 implements math.Log2.
-let NatMathLog2 = uint32(160)
-
-// NatMathLog10 implements math.Log10.
-let NatMathLog10 = uint32(161)
+// Ids 146, 149, 150, 158, 160 and 161 (math.Pow, Log, Exp, Hypot, Log2, Log10)
+// are free: those externs run their std/native.externs Ergo bodies, the
+// portable algorithm the native tier runs (the host's Go differs by an ulp:
+// eval/externrows_test.ergo NativesWithARowAgreeWithTheirRowsBody).
 
 // NatMathInf implements math.Inf.
 let NatMathInf = uint32(162)
@@ -437,11 +424,9 @@ let NatBitsRotateLeft32 = uint32(188)
 // NatBitsRotateLeft64 implements bits.RotateLeft64.
 let NatBitsRotateLeft64 = uint32(189)
 
-// NatBitsAdd64 implements bits.Add64.
-let NatBitsAdd64 = uint32(190)
-
-// NatBitsSub64 implements bits.Sub64.
-let NatBitsSub64 = uint32(191)
+// Ids 190 and 191 (bits.Add64, bits.Sub64) are free: those externs run their
+// std/native.externs Ergo bodies (portable Go; Go gives no answer for a carry
+// or borrow above 1).
 
 // NatBitsMul64 implements bits.Mul64.
 let NatBitsMul64 = uint32(192)
@@ -511,12 +496,13 @@ let NatAtomicNewBool = uint32(346)
 // and the VM charges the bytes only after the native returns, so a drawn
 // count of billions ended the host out of memory, or in a conversion that
 // does not fit, where the run should end. Past it the native is a defect
-// naming the bound (builtinsSliceBoundText).
-let builtinsSliceBound = int64(16777216)
+// naming the bound (builtinsSliceBoundText). It stands in until the VM
+// charges a native's room before it allocates (vm.ergo).
+let builtinsSliceBound = int64(1048576)
 
 // builtinsSliceBoundText is the defect of a native asked for more room than
 // builtinsSliceBound.
-let builtinsSliceBoundText = "the evaluator holds no slice of more than 16777216 elements"
+let builtinsSliceBoundText = "the evaluator holds no slice of more than 1048576 elements"
 
 // ResolveBuiltinName maps a predeclared or core function name to its NativeID.
 func ResolveBuiltinName(name string) uint32 {
@@ -584,6 +570,12 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		pkgPath
 	}
 	let basePkg = if strings.HasPrefix(base0, "std/") { base0[4:base0.Len()] } else { base0 }
+	// An import go call of these answers Go's shape ((rune, int), (dir,
+	// file)), not the shape of the std native the path normalizes to: it runs
+	// the extern's row's body (eval/externrows_test.ergo).
+	if (basePkg == "unicode/utf8" && name == "DecodeRuneInString") || (basePkg == "path/filepath" && name == "Split") {
+		return NatNone
+	}
 	let normPkg = if basePkg == "unicode/utf8" {
 		"utf8"
 	} else if basePkg == "math/bits" {
@@ -630,8 +622,6 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "Filter" { return NatCbSlicesFilter }
 		if name == "Fold" { return NatCbSlicesFold }
 		if name == "IndexFunc" { return NatCbSlicesIndexFunc }
-		if name == "SortFunc" { return NatCbSlicesSortFunc }
-		if name == "SortStableFunc" { return NatCbSlicesSortStableFunc }
 		return NatNone
 	}
 	if normPkg == "strings" {
@@ -721,11 +711,8 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "Trunc" { return NatMathTrunc }
 		if name == "Round" { return NatMathRound }
 		if name == "Sqrt" { return NatMathSqrt }
-		if name == "Pow" { return NatMathPow }
 		if name == "FMA" { return NatMathFMA }
 		if name == "Mod" { return NatMathMod }
-		if name == "Log" { return NatMathLog }
-		if name == "Exp" { return NatMathExp }
 		if name == "Sin" { return NatMathSin }
 		if name == "Cos" { return NatMathCos }
 		if name == "Tan" { return NatMathTan }
@@ -733,10 +720,7 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "Acos" { return NatMathAcos }
 		if name == "Atan" { return NatMathAtan }
 		if name == "Atan2" { return NatMathAtan2 }
-		if name == "Hypot" { return NatMathHypot }
 		if name == "Cbrt" { return NatMathCbrt }
-		if name == "Log2" { return NatMathLog2 }
-		if name == "Log10" { return NatMathLog10 }
 		if name == "Inf" { return NatMathInf }
 		if name == "NaN" { return NatMathNaN }
 		if name == "IsNaN" { return NatMathIsNaN }
@@ -761,8 +745,6 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "Len64" { return NatBitsLen64 }
 		if name == "RotateLeft32" { return NatBitsRotateLeft32 }
 		if name == "RotateLeft64" { return NatBitsRotateLeft64 }
-		if name == "Add64" { return NatBitsAdd64 }
-		if name == "Sub64" { return NatBitsSub64 }
 		if name == "Mul64" { return NatBitsMul64 }
 		if name == "Div64" { return NatBitsDiv64 }
 		return NatNone
@@ -1666,7 +1648,11 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		if n < 0 {
 			return (UnitVal(), UnitVal(), "runtime error: negative Repeat count", uint64(1))
 		}
-		return (AllocStrVal(&prog.Arena, TypeString, strings.Repeat(s, int(n))), UnitVal(), "", uint64(n) + uint64(1))
+		if s.Len() > 0 && n > builtinsSliceBound/int64(s.Len()) {
+			return (UnitVal(), UnitVal(), builtinsSliceBoundText, uint64(1))
+		}
+		let out = if s.Len() == 0 { "" } else { strings.Repeat(s, int(n)) }
+		return (AllocStrVal(&prog.Arena, TypeString, out), UnitVal(), "", uint64(1 + out.Len()))
 	}
 	if id == NatStrToLower {
 		return (AllocStrVal(&prog.Arena, TypeString, strings.ToLower(ReadStr(prog.Arena, args[0]))), UnitVal(), "", uint64(1))
@@ -1873,6 +1859,9 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		if args.Len() > 3 && Int64FromBits(args[3].Data) != int64(32) && Int64FromBits(args[3].Data) != int64(64) {
 			return (UnitVal(), UnitVal(), "strconv: illegal AppendFloat/FormatFloat bitSize", uint64(1))
 		}
+		if args.Len() > 3 && Int64FromBits(args[3].Data) == int64(32) {
+			return (AllocStrVal(&prog.Arena, TypeString, strconv.FormatFloat32(float32(f), fmtByte, prec)), UnitVal(), "", uint64(1))
+		}
 		return (AllocStrVal(&prog.Arena, TypeString, strconv.FormatFloat(f, fmtByte, prec)), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrconvAppendInt {
@@ -1966,7 +1955,7 @@ func invokeMathNative(prog mut Program, id uint32, args []Val) (Val, Val, string
 		}
 		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(n))), UnitVal(), "", uint64(1))
 	}
-	let res = if id == NatMathAbs { math.Abs(x) } else if id == NatMathCeil { math.Ceil(x) } else if id == NatMathFloor { math.Floor(x) } else if id == NatMathTrunc { math.Trunc(x) } else if id == NatMathRound { math.Round(x) } else if id == NatMathSqrt { math.Sqrt(x) } else if id == NatMathPow { math.Pow(x, Float64FromBits(args[1].Data)) } else if id == NatMathFMA { math.FMA(x, Float64FromBits(args[1].Data), Float64FromBits(args[2].Data)) } else if id == NatMathMod { math.Mod(x, Float64FromBits(args[1].Data)) } else if id == NatMathLog { math.Log(x) } else if id == NatMathExp { math.Exp(x) } else if id == NatMathSin { math.Sin(x) } else if id == NatMathCos { math.Cos(x) } else if id == NatMathTan { math.Tan(x) } else if id == NatMathAsin { math.Asin(x) } else if id == NatMathAcos { math.Acos(x) } else if id == NatMathAtan { math.Atan(x) } else if id == NatMathAtan2 { math.Atan2(x, Float64FromBits(args[1].Data)) } else if id == NatMathHypot { math.Hypot(x, Float64FromBits(args[1].Data)) } else if id == NatMathCbrt { math.Cbrt(x) } else if id == NatMathLog2 { math.Log2(x) } else { math.Log10(x) }
+	let res = if id == NatMathAbs { math.Abs(x) } else if id == NatMathCeil { math.Ceil(x) } else if id == NatMathFloor { math.Floor(x) } else if id == NatMathTrunc { math.Trunc(x) } else if id == NatMathRound { math.Round(x) } else if id == NatMathSqrt { math.Sqrt(x) } else if id == NatMathFMA { math.FMA(x, Float64FromBits(args[1].Data), Float64FromBits(args[2].Data)) } else if id == NatMathMod { math.Mod(x, Float64FromBits(args[1].Data)) } else if id == NatMathSin { math.Sin(x) } else if id == NatMathCos { math.Cos(x) } else if id == NatMathTan { math.Tan(x) } else if id == NatMathAsin { math.Asin(x) } else if id == NatMathAcos { math.Acos(x) } else if id == NatMathAtan { math.Atan(x) } else if id == NatMathAtan2 { math.Atan2(x, Float64FromBits(args[1].Data)) } else { math.Cbrt(x) }
 	(MakeFloatVal(prog.Types, TypeFloat64, res), UnitVal(), "", uint64(1))
 }
 
@@ -2000,16 +1989,6 @@ func invokeBitsNative(prog mut Program, id uint32, args []Val) (Val, Val, string
 	}
 	if id == NatBitsRotateLeft64 {
 		return (MakeIntVal(prog.Types, TypeUint64, bits.RotateLeft64(args[0].Data, int(Int64FromBits(args[1].Data)))), UnitVal(), "", uint64(1))
-	}
-	if id == NatBitsAdd64 {
-		let (sum, carry) = bits.Add64(args[0].Data, args[1].Data, args[2].Data)
-		let tt = InternTuple(&prog.Types, []uint32{TypeUint64, TypeUint64})
-		return (MakeTupleVal(&prog.Arena, tt, []Val{MakeIntVal(prog.Types, TypeUint64, sum), MakeIntVal(prog.Types, TypeUint64, carry)}), UnitVal(), "", uint64(1))
-	}
-	if id == NatBitsSub64 {
-		let (diff, borrow) = bits.Sub64(args[0].Data, args[1].Data, args[2].Data)
-		let tt = InternTuple(&prog.Types, []uint32{TypeUint64, TypeUint64})
-		return (MakeTupleVal(&prog.Arena, tt, []Val{MakeIntVal(prog.Types, TypeUint64, diff), MakeIntVal(prog.Types, TypeUint64, borrow)}), UnitVal(), "", uint64(1))
 	}
 	if id == NatBitsMul64 {
 		let (hi, lo) = bits.Mul64(args[0].Data, args[1].Data)
