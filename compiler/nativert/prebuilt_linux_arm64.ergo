@@ -6,6 +6,9 @@
 //
 //	go run ./scripts/nativert-prebuilt -target linux/arm64
 
+// prebuiltLinuxArm64Compiler is the first line of --version of the compiler that built this table (nativertPinnedCompilers in nativert.ergo); no other compiler writes or checks it.
+let prebuiltLinuxArm64Compiler = "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0"
+
 // prebuiltLinuxArm64Names are the freestanding C unit names in link order.
 func prebuiltLinuxArm64Names() []string {
 	[]string{
