@@ -849,6 +849,74 @@
       "rule": "stdlib.md json 8: no Reader operation reads the source inside the state's Modify (fill starves, refill reads), so every token operation's site is told alone (TestStreamOperationsRunAlone; events 7344 -> 6945 instructions per event).",
       "killers": [],
       "gap": "go-tree: internal/stage0/lower:TestStreamOperationsRunAlone; goes with the Go. The mutant (stream.ergo fill, line 356) reads the chunk inside the token operation instead of starving: every read gives the same tokens, values and failures, and refill already reads inside a Modify, so a reentrant source behaves the same; only the Go lowering's REF-ALONE flag on the IR (an operation told alone runs unlocked) sees it, and no Ergo program can read that flag. Checked: std/json's laws all pass with it applied (ergo test --fresh ./json, exit 0)."
+    },
+    {
+      "name": "json-jsonc-trailing-space",
+      "origin": "MOTHERLOAD-1220",
+      "file": "std/json/jsonc.ergo",
+      "decl": "ParseJSONC",
+      "from": "\tp.out.Text()\n",
+      "to": "\tp.out.AppendString(\" \").Text()\n",
+      "rule": "JSONCReadsEveryJSONTextAsJSONDoes: ParseJSONC answers the canonical JSON text of the value, with no extra trailing white space.",
+      "killers": [
+        "std/json:law:JSONCReadsEveryJSONTextAsJSONDoes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:JSONCReadsEveryJSONTextAsJSONDoes"
+        ]
+      }
+    },
+    {
+      "name": "json-jsonc-skip-comments-dropped",
+      "origin": "MOTHERLOAD-1220",
+      "file": "std/json/jsonc.ergo",
+      "decl": "jsoncSkip",
+      "from": "\tfor p.i < p.src.Len() {\n",
+      "to": "\tfor false && p.i < p.src.Len() {\n",
+      "rule": "JSONCIgnoresCommentsAndTrailingCommas: a JSONC reader skips its comments and white space before the value.",
+      "killers": [
+        "std/json:law:JSONCIgnoresCommentsAndTrailingCommas"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:JSONCIgnoresCommentsAndTrailingCommas"
+        ]
+      }
+    },
+    {
+      "name": "json-json5-double-quote-refused",
+      "origin": "MOTHERLOAD-1220",
+      "file": "std/json/json5.ergo",
+      "decl": "json5String",
+      "from": "\tlet quote = p.src[p.i]\n",
+      "to": "\tlet quote = p.src[p.i]\n\tif quote == '\"' {\n\t\tfail Malformed{Offset: p.i, Reason: \"double quotes are JSON\"}\n\t}\n",
+      "rule": "JSON5ReadsEveryJSONTextAsJSONDoes: JSON5 is a superset of JSON, so its reader reads double-quoted JSON strings.",
+      "killers": [
+        "std/json:law:JSON5ReadsEveryJSONTextAsJSONDoes"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:JSON5ReadsEveryJSONTextAsJSONDoes"
+        ]
+      }
+    },
+    {
+      "name": "json-json5-hex-not-read",
+      "origin": "MOTHERLOAD-1220",
+      "file": "std/json/json5.ergo",
+      "decl": "json5Number",
+      "from": "\tif p.src[p.i] == '0' && p.i+1 < p.src.Len() && (p.src[p.i+1] == 'x' || p.src[p.i+1] == 'X') {\n",
+      "to": "\tif false && p.src[p.i] == '0' && p.i+1 < p.src.Len() && (p.src[p.i+1] == 'x' || p.src[p.i+1] == 'X') {\n",
+      "rule": "JSON5PrintedFormsReadBack: the JSON5 reader reads hexadecimal integer numbers as their decimal value.",
+      "killers": [
+        "std/json:law:JSON5PrintedFormsReadBack"
+      ],
+      "anchor": {
+        "tests": [
+          "std/json:law:JSON5PrintedFormsReadBack"
+        ]
+      }
     }
   ]
 }
