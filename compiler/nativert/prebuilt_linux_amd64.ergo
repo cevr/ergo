@@ -12,6 +12,9 @@ let PrebuiltSourcesSHA256 = "42190306178310f93b1b48b086ee61196bec2542d3220c1d43f
 // PrebuiltFlags is the pinned compiler flag line used to build each unit.
 let PrebuiltFlags = "-std=gnu11 -Wall -Wextra -Werror -O2 -fno-omit-frame-pointer -ffreestanding -fno-stack-protector -fno-pie -fno-common -DERGO_FREESTANDING -frandom-seed=nativert:<name> -ffile-prefix-map=<dir>=."
 
+// prebuiltLinuxAmd64Compiler is the first line of --version of the compiler that built this table (nativertPinnedCompilers in nativert.ergo); no other compiler writes or checks it.
+let prebuiltLinuxAmd64Compiler = "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0"
+
 // PrebuiltLinuxAmd64Names are the freestanding C unit names in link order.
 func PrebuiltLinuxAmd64Names() []string {
 	[]string{
