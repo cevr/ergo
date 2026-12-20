@@ -926,7 +926,10 @@ static void turn_10k_main(void *arg) {
     CHECK(ergo_actor_turn_alloc(64u, 16u) == NULL);
     CHECK(ergo_actor_turn_arena_chunks() == 0u);
     static ErgoActorSpec spec;
-    spec = (ErgoActorSpec){.step = turn_10k_step};
+    /* Every send queued before the first turn: one drainer runs all the
+       turns over one arena. A rendezvous empties the mailbox at each take,
+       so a later turn may run on another drainer and its arena. */
+    spec = (ErgoActorSpec){.step = turn_10k_step, .capacity = TURN_ARENA_TURNS};
     ErgoActor *a = ergo_actor_spawn(&spec, 0u, 0u);
     for (uint32_t i = 0; i < TURN_ARENA_TURNS; i++) {
         CHECK(ergo_actor_send(a, (void *)(uintptr_t)i) == ERGO_SEND_OK);
