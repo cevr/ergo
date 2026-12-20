@@ -415,7 +415,7 @@ func ContextCarries(files []syntax.Parsed, provider string, entryType string) bo
 // the package whose files are files leaves the package's runs, as stage 0
 // decides it for a package of a module: provider is a record with a field
 // private to its package (discoverHasPrivateField), and its New<provider>,
-// with no type parameters and no fails or needs row, takes a parameter
+// with no type parameters and no error or capability row, takes a parameter
 // whose type is an operation type of the package that has no builder. Such
 // a parameter has no generator (ungeneratableFrom, a typed fact of
 // internal/stage0/check/tests.go:569), so New<provider> is no constructor
