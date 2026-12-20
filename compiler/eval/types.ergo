@@ -618,3 +618,22 @@ law MatchesTypeIsReflexiveAndMatchesUnion() {
 	SetUnionVariants(&tp, u, []uint32{TypeInt, TypeString})
 	MatchesType(tp, TypeInt, TypeInt) && MatchesType(tp, TypeInt, u) && MatchesType(tp, TypeString, u) && !MatchesType(tp, TypeBool, u)
 }
+
+// ImportedTypeAndFunctionOfOneNameUseTheCheckersChoice: a package that
+// exports a zero-field record Null and a function Null of one name
+// (std/json's type Null and func Null on text): the value form lib.Null
+// compiles to the record and matches case lib.Null, the function form
+// b.Null compiles to the closure, and a package function passed as a
+// value is a closure, each matching stage 0's answer. Before the fix
+// compileImportedSymbolValue chose the function by its FnByKey name and
+// emitted json.Null's closure for the value, so std/jsonschema's matches
+// over json.Value failed ("match failed: no matching case" at
+// schema.ergo:613, 633).
+// Mutant: eval-imported-type-or-function-by-name.
+law ImportedTypeAndFunctionOfOneNameUseTheCheckersChoice(v int16) {
+	let k = if v < 0 { 0 - (int(v) % 100) } else { int(v) % 100 }
+	let lib = "type Box { N int }\n\ntype Null {}\n\ntype Value = Null | Box\n\nfunc Null(b Box) int { b.N + 7 }\n\nfunc IsNull(v Value) int {\n\tmatch v {\n\tcase Null:\n\t\t1\n\tcase Box:\n\t\t0\n\t}\n}\n\nfunc Pick() int { \(k + 3) }\n"
+	let main = "import lib\n\ntest Uses {\n\tlet v lib.Value = lib.Null\n\tassert lib.IsNull(v) == 1\n\tlet b = lib.Box{N: \(k)}\n\tassert b.Null() == \(k + 7)\n\tlet f = b.Null\n\tassert f() == \(k + 7)\n\tlet g = lib.Pick\n\tassert g() == \(k + 3)\n}\n"
+	assert strings.Join(verdictLinesOf2(lib, main), "|") == "ok Uses"
+	true
+}
