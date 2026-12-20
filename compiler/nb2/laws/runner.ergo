@@ -277,6 +277,87 @@ func runnerLawOutcome(r LawResult) backend.CaseOutcome {
 	backend.CaseFail{Why: why, At: r.Input}
 }
 
+// runnerKinds are the parameter types NativeVerdictLevelsEqualTheLedgers
+// draws a member law's parameters from, and runnerKindSize each one's
+// number of values by the law's own model of finiteness (types.md, Laws
+// 10: a finite type of at most 256 values is listed; -1 is a type whose
+// values are generated).
+let runnerKinds = []string{"bool", "int8", "string", "int"}
+
+func runnerKindSize(k int) int {
+	if k == 0 { 2 } else if k == 1 { 256 } else { -1 }
+}
+
+// runnerModelNote is the note a held run over parameters of kinds prints,
+// by the model: every value listed (each type finite, the product at most
+// 4096 cases) is proved over all of them; otherwise 100 generated cases.
+func runnerModelNote(kinds []int) string {
+	let mut prod = 1
+	for k in kinds {
+		let n = runnerKindSize(k)
+		if n < 0 || prod*n > 4096 {
+			return "100 cases"
+		}
+		prod = prod * n
+	}
+	if prod == 1 { "proved: 1 case" } else { "proved: all \(prod) cases" }
+}
+
+// runnerKindsLaw is the member law name of Cell over parameters of kinds.
+func runnerKindsLaw(name string, kinds []int) string {
+	let names = []string{"x", "y", "z"}
+	let mut params = []string{}
+	let mut uses = "Get() == 1"
+	for i, k in kinds {
+		params = params.Append(names[i] + " " + runnerKinds[k])
+		uses = uses + " && " + names[i] + " == " + names[i]
+	}
+	"\tlaw " + name + "(" + strings.Join(params, ", ") + ") { " + uses + " },\n"
+}
+
+// NativeVerdictLevelsEqualTheLedgers: a member law whose parameters are
+// drawn from finite and generated types (one to three of them) runs
+// through the runner's entry (Judge, the line ergo test prints), and its
+// note is the model's: "proved: " over every value exactly when each
+// type is finite and the product fits, the bare count of generated cases
+// otherwise, as stage 0 words them (eval.VerdictLine), the words the
+// ledger's "proved by native" and "tested by native" are read from.
+// Mutants: nb2-laws-exhaustive-run-reported-as-tested,
+// nb2-laws-drawn-run-reported-as-proved.
+law NativeVerdictLevelsEqualTheLedgers(a int where 0 <= a && a < 4, b int where 0 <= b && b < 4) {
+	let lists = [][]int{[]int{a}, []int{a, b}, []int{b, a, b}}
+	let mut src = "type Cell {\n\tGet() int,\n\n"
+	for i, kinds in lists {
+		src = src + runnerKindsLaw("L\(i)", kinds)
+	}
+	src = src + "}\n\ntype box {} implements Cell\n\nfunc Get(_ box) int { 1 }\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let runner = NativeRunner
+	let cases = runner.Judge(prog, "p", "", "") catch {
+	case backend.Refused:
+		return false
+	}
+	let mut ok = cases.Len() == lists.Len()
+	for i, kinds in lists {
+		let want = runnerModelNote(kinds)
+		sometimes strings.HasPrefix(want, "proved: ")
+		sometimes !strings.HasPrefix(want, "proved: ")
+		let mut seen = false
+		for c in cases {
+			if c.Label == "law Cell.L\(i) for box" {
+				match c.Outcome {
+				case backend.CasePass as p:
+					seen = p.Note == want
+				case backend.CaseFail | backend.CaseRefused | backend.CaseDisagree:
+				}
+			}
+		}
+		ok = ok && seen
+	}
+	ok
+}
+
 // NativeImageRunner is where and over what a package is judged natively:
 // its image folder, the prebuilt runtime objects its tests and laws link,
 // and the seed its laws draw from.
