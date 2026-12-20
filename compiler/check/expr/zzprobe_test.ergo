@@ -1,0 +1,53 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import strings
+
+func zzProbeUntyped(src string) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let pk = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, pk)
+	let tr = files[0].Parsed.Tree
+	let mut out = "diags=\(t.Diags.Len()) lookup=\(t.LookupDiags.Len()) insts=\(t.Insts.Len()) builtins=\(t.Builtins.Len())"
+	for d in t.LookupDiags {
+		out = out + "\n L \(d.Code) \(d.Message) at \(syntax.NodePos(files[0].Parsed, d.At))"
+	}
+	for ins in t.Insts {
+		let mut ts = ""
+		for a in ins.Args {
+			ts = ts + types.Text(s, types.Names{Pkg: "", Deps: pk.Ifaces, Foreign: pk.Foreign, Params: []string{}}, a) + "; "
+		}
+		out = out + "\n I [" + ts + "]"
+	}
+	for i in 0..syntax.NumNodes(tr) {
+		let n = syntax.NodeAt(tr, i)
+		let kd = syntax.KindOf(tr, n)
+		if kd < syntax.KIdent || kd > syntax.KInterpolatedString {
+			continue
+		}
+		let at = bind.PNodeOf(ps, 0, n)
+		let mut found = false
+		for e in t.Entries {
+			if e.At == at {
+				found = true
+			}
+		}
+		if !found && kd != syntax.KIdent && kd != syntax.KFuncType {
+			let p = syntax.NodePos(files[0].Parsed, n)
+			let end = if p + 30 < src.Len() { p + 30 } else { src.Len() }
+			out = out + "\n U kind \(kd) at \(p): \(strings.ReplaceAll(src[p:end], "\n", " "))"
+		}
+	}
+	out
+}
+
+test ZZProbe {
+	let att = "type NotFound {}\ntype TimedOut {}\ntype Got {}\ntype Signal = Got | NotFound | TimedOut\nfunc get() int fails NotFound | TimedOut { 1 }\nfunc attempt[T, E, F](run func() T fails F, ok func(t T) E, bad func(f F) E) int { 0 }\nfunc g() int {\n\tattempt(func() int fails NotFound | TimedOut { try get() }, func(c int) Signal { Got }, func(failure) {\n\t\tlet failed Signal = failure\n\t\tfailed\n\t})\n}\n"
+	let aw = "type Missing { V int }\ntype Loading {}\ntype Async[T, F] = Loading | Ready{Value T} | Failed{Error F}\ntype Pending {}\nfunc Await[T, F](a Async[T, F]) T fails F | Pending {\n\tmatch a {\n\tcase Loading:\n\t\treturn Pending\n\tcase Ready[T] as r:\n\t\treturn r.Value\n\tcase Failed[F] as x:\n\t\treturn x.Error\n\t}\n}\nfunc f() int fails Missing | Pending {\n\tlet a Async[int, Missing] = Loading\n\ttry Await(a)\n}\n"
+	let a = "type Out { v int }\ntype Bad { m string }\nfunc get(n int) Out fails Bad {\n\tif n < 0 {\n\t\treturn Bad{m: \"x\"}\n\t}\n\tOut{v: n}\n}\nfunc same[T, E, R](call func() T fails E needs R, sameOut func(T, T) bool, sameErr func(E, E) bool) bool needs R { true }\nfunc f(n int) bool {\n\tsame(func() Out { try get(n) }, func(a, b) { a == b }, func(a, b) { a == b })\n}\n"
+	assert "\n====ATT: " + zzProbeUntyped(att) + "\n====AW: " + zzProbeUntyped(aw) + "\n====A: " + zzProbeUntyped(a) == "A"
+}

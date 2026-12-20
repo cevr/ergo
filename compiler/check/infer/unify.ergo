@@ -353,16 +353,16 @@ func infers(o option.Option[[]dense.ID[store.TKey]], t dense.ID[store.TKey]) boo
 // x (sameErr func(E, E) bool; Async[T, F]'s F read as a type), with the
 // argument y by the row rule (unify.go: a Union whose Row holds a row
 // parameter): free, it binds the argument's row, a row value's elements
-// or one named type (call.ergo asks that it is an error type); bound,
+// (A | B as a type) or one named type (call.ergo asks that it is an error type); bound,
 // it unifies with the row of y. Any other type does not match: stage 0
 // binds a bound one to that type's row and its assignment afterwards
 // refuses it; here the call fails (call.ergo reports a free one).
 func unifyRowAsType(s mut store.Store, f mut Frame, c Call, k int, x dense.ID[store.TKey], y dense.ID[store.TKey]) bool {
 	let ky = store.KindOfType(*s, y)
-	if ky != store.KRow && ky != store.KNamed && ky != store.KInstance {
+	if ky != store.KRow && ky != store.KRowValue && ky != store.KNamed && ky != store.KInstance {
 		return false
 	}
-	let yrow = if ky == store.KRow { y } else { store.TRow(s, []dense.ID[store.TKey]{y}) }
+	let yrow = if ky == store.KRow { y } else if ky == store.KRowValue { store.TRow(s, store.OperandsOf(*s, y)) } else { store.TRow(s, []dense.ID[store.TKey]{y}) }
 	unifyRow(s, f, c, store.TRow(s, []dense.ID[store.TKey]{x}), yrow)
 	true
 }
