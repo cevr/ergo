@@ -189,7 +189,7 @@ func actorWaitOn(m mut Machine, name string, args []V, ticket int) Result fails 
 // not wait (actorWaitOn) or off a scheduled fiber, where a wait is the
 // interpreter's interim defect (wouldPark).
 func actorExtern(m mut Machine, name string, args []V) V fails Defect {
-	if strings.HasPrefix(name, "ergo_actor_box_") || strings.HasPrefix(name, "ergo_actor_clo_") || name == "ergo_actor_m_turn_arg" || name == "ergo_actor_m_turned" || name == "ergo_actor_m_failed" || name == "ergo_actor_m_probe_arg" || name == "ergo_actor_m_probed" {
+	if strings.HasPrefix(name, "ergo_actor_box_") || strings.HasPrefix(name, "ergo_actor_clo_") || name == "ergo_actor_m_turn_arg" || name == "ergo_actor_m_turned" || name == "ergo_actor_m_failed" || name == "ergo_actor_m_failure" || name == "ergo_actor_m_probe_arg" || name == "ergo_actor_m_probed" {
 		return try actorCloExtern(m, name, args)
 	}
 	if name == "ergo_actor_m_new" {
@@ -359,6 +359,7 @@ func actorEnd(m mut Machine, c int) {
 //   ergo_actor_m_turn_arg(h) (S box, E box)  the taken signal's turn
 //   ergo_actor_m_turned(h, out) int          0 go on, 1 the end, 2 ended
 //   ergo_actor_m_failed(h, failure) int      0 go on (an Ask's), 1 the end
+//   ergo_actor_m_failure(h) box              the failure that ended the actor
 //   ergo_actor_m_probe_arg(h) (S box, 0)     the end probe's turn
 //   ergo_actor_m_probed(h, out) int          0 the end, 2 ended (refused)
 //   ergo_actor_clo_owner(S box) h            the state box's actor
@@ -501,6 +502,9 @@ func actorCloExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	if name == "ergo_actor_m_turned" {
 		return try actorCloTurned(m, c, args[1])
+	}
+	if name == "ergo_actor_m_failure" {
+		return actorBox(actorGet(m, c, actorKFailure))
 	}
 	if name == "ergo_actor_m_failed" {
 		let f = actorUnbox(xsOf(args[1])[0])

@@ -34,10 +34,8 @@ func actorsExitBody(pb mut Pb, fb mut Fb, target string) fails Refused {
 		return
 	}
 	if name == "ActorFailure" {
-		// No exit records a typed failure: a step that fails is refused at
-		// start (actorsCall), so exitKind is never 2 and this never runs.
-		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "actor.failure: a step that fails waits on AR-4b"), -1, -1))
-		emit(fb, ins(mir.ORet, -1, -1, -1, -1))
+		// Read after exitKind gave 2: the box of the step's failure, F's one.
+		actorcloFailWith(pb, fb, actorsExt(fb, mir.TInt, "ergo_actor_m_failure", []int{0}), fb.failset, fb.failset)
 		return
 	}
 	let sym = if name == "ActorEnded" { "ergo_actor_m_ended" } else if name == "ActorExitKind" { "ergo_actor_m_exit_kind" } else if name == "ActorFinal" { "ergo_actor_m_final" } else if name == "ActorDefectReason" { "ergo_actor_m_defect_text" } else { "ergo_actor_m_defect" }

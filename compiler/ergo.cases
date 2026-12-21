@@ -54,9 +54,12 @@ property compiler/nb2/fromcheck.TaskAlarmCancelsAndFiresAfterSettled tape h1:VW7
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:giHZmMyWwQWOxssT6ervaeThyqw+DTGzoURqSWUdSUc= -
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:lUuNOnvBd/fES1z9G7pZyik1bJ0mF3LsrMoHdveVhH4= -
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:MlUPPFzr0J/uF8ukvzFSDimuc80uUldOh3B/LfwgKZw= -
+property compiler/nb2/interp.ActorLeaveOwedIsTheLastMark tape h1:E4u68s+lUc6/wH66ICqOL4I3/xnj42f08hlPkE1Tx2U= 1,1
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:nd3tau8e9ymGLFUrXtVy8HAJUsu1NAFZ9NlGrdrG4F8= -
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:Fd6pFwRqpxyV/p6ZE4UZ1jS+Qc2ZIoThSujvVbG8mG4= -
 property compiler/nb2/laws.APatternRefinementsLawRunsAsTheGoRoute tape h1:03alEMzoNotXeA18w9dqQI+CPYa3suM9VmJ+GPyj0Q8= 0,215cf5d05bb31dd8
+property compiler/nb2/laws.ClassifyNodeReadsTheRuntimesRefusalByItsForm tape h1:uEApKgdXQ7EPCnuQAKPzugLLinXxyrVT4Nce9MvrqXo= -
+property compiler/nb2/laws.ClassifyNodeReadsTheRuntimesRefusalByItsForm tape h1:IXsoy1iNk8A6fzXyzc23rvpfbCHs2yXDLt9Lqt1uQ1g= -
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:+uAcAe28tSyvsbRiNueSKakwkTnS9WmUnwcacqofFrM= 1
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:uqzFN8KHzx0ZD5GuiAnHhxMkUtBEEJwBqOUJRfSlYBU= 1
 property compiler/objfmt.PrebuiltArm64RuntimeLinks tape h1:2Dh2PsdkJc86+wJdIfzWz+W1iBIbJ9o4IHlKXcq2Qq8= -
