@@ -1,0 +1,45 @@
+// The failures of a SQLite call, named by what a caller does about them.
+// Each carries SQLite's extended result code (sqlite3_extended_errcode) and
+// the connection's message (sqlite3_errmsg); no integer code crosses the
+// package's edge without its kind.
+
+// Busy is a call that found the database locked by another connection
+// (SQLITE_BUSY, 5, and its extended codes): the caller may retry.
+type Busy { Code int, Message string }
+
+// Constraint is a statement that broke a constraint (SQLITE_CONSTRAINT, 19):
+// Code says which (2067 UNIQUE, 1555 PRIMARYKEY, 787 FOREIGNKEY, 1299
+// NOTNULL, 275 CHECK).
+type Constraint { Code int, Message string }
+
+// Misuse is a call SQLite refused as a use of the library it does not
+// allow (SQLITE_MISUSE, 21).
+type Misuse { Code int, Message string }
+
+// Other is every other failure, with its extended code.
+type Other { Code int, Message string }
+
+// failureOf is the failure that the extended result code code and message
+// name, by its primary code (the low byte).
+func failureOf(code int, message string) fails Busy | Constraint | Misuse | Other {
+	let primary = code % 256
+	if primary == 5 {
+		fail Busy{Code: code, Message: message}
+	}
+	if primary == 19 {
+		fail Constraint{Code: code, Message: message}
+	}
+	if primary == 21 {
+		fail Misuse{Code: code, Message: message}
+	}
+	fail Other{Code: code, Message: message}
+}
+
+// failureOfDb is the failure of the last call on db: its extended code and
+// message. A result rc whose db reports no error (a misuse SQLite answers
+// without recording it) is named by rc.
+func failureOfDb(db cDb, rc int32) fails Busy | Constraint | Misuse | Other needs c.Foreign {
+	let code = int(cExtendedErrcode(db))
+	let message = c.Text(cErrmsg(db))
+	try failureOf(if code == 0 { int(rc) } else { code }, message)
+}

@@ -1,0 +1,30 @@
+type Bag {
+	..Open,
+	// seal seals Bag to this package.
+	seal(),
+}
+
+type Open {
+	mut Add(n int),
+	Total() int,
+}
+
+type Box { n int } implements Bag, Open
+
+func NewBox() Box { Box{0} }
+
+func Add(b mut Box, n int) { b.n = b.n + n }
+
+func Total(b Box) int { b.n }
+
+func seal(b Box) {}
+
+func keep(f own func()) { f() }
+
+func main() {
+	let c Bag = NewBox()
+	let p = (c, 1)
+	keep(func() {
+		let _ = p // want S108 "p holds the provider cell Bag"
+	})
+}

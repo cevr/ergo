@@ -1,0 +1,30 @@
+import task
+
+type Bag {
+	..Open,
+	// seal seals Bag to this package.
+	seal(),
+}
+
+type Open {
+	mut Add(n int),
+	Total() int,
+}
+
+type Box { n int } implements Bag, Open
+
+func NewBox() Box { Box{0} }
+
+func Add(b mut Box, n int) { b.n = b.n + n }
+
+func Total(b Box) int { b.n }
+
+func seal(b Box) {}
+
+func main() {
+	let c Bag = NewBox()
+	let t = task.Go() {
+		c.Add(1) // want S108 "holds the provider cell Bag, which is confined to the task that made it, and this function literal or block may outlive"
+	}
+	t.Wait()
+}
