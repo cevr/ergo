@@ -1,0 +1,101 @@
+// The evidence that a c.CString argument reaches C as a pointer to a
+// NUL-terminated copy of the string's bytes (docs/spec/interop.md,
+// Pointers and ownership): CBytes's laws run for CLibc, whose operations
+// call the C library's strlen and strcmp through extern c, so C itself,
+// which reads to the NUL, is the oracle.
+
+// ergo:wait none (vouched: strlen reads its argument to the NUL and nothing else)
+extern c libc.strlen func cStrlen(s c.CString) uint64 fails c.InteriorNul needs c.Foreign
+
+// ergo:wait none (vouched: strcmp reads its two arguments to their NULs and nothing else)
+extern c libc.strcmp func cStrcmp(a c.CString, b c.CString) int32 fails c.InteriorNul needs c.Foreign
+
+// CBytes measures and compares strings as C's text.
+type CBytes {
+	Len(s string) uint64 fails c.InteriorNul,
+	Cmp(a string, b string) int32 fails c.InteriorNul,
+
+	// ACStringArgumentIsItsBytesAndANul: for a drawn string t of n bytes
+	// (0 to 4096, none of them 0) and i <= j, C's length of t[i:j] is
+	// j - i: a substring's bytes are followed by the rest of t, so a
+	// pointer to the string itself would read on to t's end. strcmp of two
+	// substrings has the sign of the Ergo comparison, so two c.CString
+	// arguments of one call are each their own copy. A string with a NUL
+	// inside fails c.InteriorNul before C is called.
+	law ACStringArgumentIsItsBytesAndANul(n int where 0 <= n && n <= 4096, p int where 0 <= p && p <= 4096, q int where 0 <= q && q <= 4096, k int where 0 <= k && k <= 254) {
+		let t = ccstringText(n, k)
+		let i = ccstringClamp(if p < q { p } else { q }, n)
+		let j = ccstringClamp(if p < q { q } else { p }, n)
+		let sub = t[i:j]
+		let got = Len(sub) catch {
+		case c.InteriorNul:
+			return false
+		}
+		let h = (i + j) / 2
+		let a = t[i:h]
+		let b = t[h:j]
+		let sign = Cmp(a, b) catch {
+		case c.InteriorNul:
+			return false
+		}
+		let want = if a < b { -1 } else if a == b { 0 } else { 1 }
+		let have = if sign < int32(0) { -1 } else if sign == int32(0) { 0 } else { 1 }
+		let mut refused = false
+		let _ = Len(t[0:i] + "\x00" + t[i:n]) catch {
+		case c.InteriorNul:
+			refused = true
+			uint64(0)
+		}
+		let mut refusedSecond = false
+		let _ = Cmp(sub, t[0:h] + "\x00") catch {
+		case c.InteriorNul:
+			refusedSecond = true
+			int32(0)
+		}
+		got == uint64(j-i) && have == want && refused && refusedSecond
+	},
+
+	// ACStringCopyIsFreedWhenTheCallReturns: each call's copy is freed at
+	// its return. The law's image runs under an address-space bound of
+	// 256 MiB (prlimit --as, compiler/nb2/laws/native.ergo): 400 calls on a
+	// 1 MiB string hold 1 MiB of copy at a time when each is freed, and
+	// 400 MiB, over the bound, when none is; then the allocation answers
+	// NULL and the call is the out-of-memory defect, so the law fails.
+	law ACStringCopyIsFreedWhenTheCallReturns() {
+		let t = ccstringText(1048576, 7)
+		let mut ok = true
+		for _ in 0..400 {
+			let got = Len(t) catch {
+			case c.InteriorNul:
+				return false
+			}
+			ok = ok && got == uint64(1048576)
+		}
+		ok
+	},
+}
+
+// CLibc is CBytes answered by the C library.
+type CLibc {} implements CBytes
+
+// Len is C's strlen of s's copy.
+func Len(_ CLibc, s string) uint64 fails c.InteriorNul needs c.Foreign {
+	try cStrlen(c.CString(s))
+}
+
+// Cmp is C's strcmp of a's and b's copies.
+func Cmp(_ CLibc, a string, b string) int32 fails c.InteriorNul needs c.Foreign {
+	try cStrcmp(c.CString(a), c.CString(b))
+}
+
+// ccstringText is n bytes, none of them 0: byte m is 1 + (k + 7m) mod 255.
+func ccstringText(n int, k int) string {
+	let mut bs = []byte{}
+	for m in 0..n {
+		bs = bs.Append(byte(1 + (k+7*m)%255))
+	}
+	string(bs)
+}
+
+// ccstringClamp is x, at most n.
+func ccstringClamp(x int, n int) int { if x < n { x } else { n } }
