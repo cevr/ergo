@@ -373,7 +373,8 @@ func hostEnvIOFlushHome() string needs os.Self {
 // TestALinePrintedIsWrittenBeforeTheNextRead: a line printed into a pipe
 // reaches its reader before the program waits (docs/spec/stdlib.md, io 11):
 // for a line of standard input, which the reader sends only once it has
-// the line; in a sleep, off a fiber and on one; and for a child's output.
+// the line; in a sleep, off a fiber and on one; for a
+// child's output or its end; and for a terminal's bytes.
 // It builds C and runs it because the buffer and its flush points are the
 // C runtime's, and the prebuilt objects hide a source mutant; no check in
 // process sees when a byte reaches a descriptor.
@@ -390,5 +391,7 @@ test TestALinePrintedIsWrittenBeforeTheNextRead {
 		assert hostEnvIOFlushTalk(dir, "sleep", "ready") == hostEnvIOFlushRun{Err: "", Lines: []string{"ready"}}
 		assert hostEnvIOFlushTalk(dir, "park", "ready") == hostEnvIOFlushRun{Err: "", Lines: []string{"ready"}}
 		assert hostEnvIOFlushTalk(dir, "child", "ready") == hostEnvIOFlushRun{Err: "", Lines: []string{"ready"}}
+		assert hostEnvIOFlushTalk(dir, "exec", "ready") == hostEnvIOFlushRun{Err: "", Lines: []string{"ready"}}
+		assert hostEnvIOFlushTalk(dir, "term", "ready") == hostEnvIOFlushRun{Err: "", Lines: []string{"ready"}}
 	}
 }

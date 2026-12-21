@@ -937,6 +937,7 @@ static ErgoExecRun run_cmd(XCmd *c, const XSandbox *sb) {
         /* No pidfd (a kernel before 5.3): the leader's end is the streams'. */
         deadline = INT64_MAX;
     }
+    ergo_stdout_flush();
     while (out_open || err_open || !exited) {
         XPoll fds[4];
         int64_t nf = 0;
@@ -2542,6 +2543,7 @@ int64_t ergo_exec_fd_read(int64_t fd, uint8_t *buf, int64_t cap, int64_t *nread)
     uint8_t dummy = 0;
     uintptr_t ptr = buf != NULL ? (uintptr_t)buf : (uintptr_t)&dummy;
     int64_t r;
+    ergo_stdout_flush();
     do {
         r = sys(X_READ, fd, (int64_t)ptr, cap, 0, 0);
     } while (r == -XE_EINTR);

@@ -7,11 +7,12 @@
      sleep  std time's Sleep off a fiber (no scheduler runs)
      park   the same Sleep on a fiber, which parks
      child  std exec's Lines of a running program that writes nothing
+     exec   std exec's Run of a program that does not end
+     term   std exec's PTY Read, of the empty pipe at descriptor 0
 
    Each wait is reached through the entry the Ergo extern calls, and
    nothing here flushes: a wait that keeps the line keeps the test
-   waiting. The waits of sleep, park and child end when the test ends this
-   process. */
+   waiting. The other waits end when the test ends this process. */
 
 #include "ergo_os.h"
 #include "sched.h"
@@ -19,6 +20,7 @@
 typedef struct { ErgoStr v; int64_t ok; int64_t err; } ErgoHostLine;
 ErgoHostLine ergo_io_line(void);
 void ergo_std_sleep(int64_t d);
+int64_t ergo_exec_fd_read(int64_t fd, uint8_t *buf, int64_t cap, int64_t *nread);
 
 #define PRINT(s) ergo_io_print((const uint8_t *)(s), (int64_t)(sizeof(s) - 1u))
 
@@ -61,6 +63,23 @@ static int wait_on_child(void) {
     return 4;
 }
 
+/* sh becomes a cat of this process's own standard input, the test's pipe:
+   it ends when the test closes it. */
+static int wait_in_run(void) {
+    static const char text[] = "7:/bin/sh0:0:0:1:22:-c30:exec /bin/cat /proc/$PPID/fd/0";
+    PRINT("ready\n");
+    (void)ergo_exec_run((const uint8_t *)text, (int64_t)(sizeof(text) - 1u));
+    return 4;
+}
+
+static int wait_on_terminal(void) {
+    uint8_t buf[16];
+    int64_t n = 0;
+    PRINT("ready\n");
+    (void)ergo_exec_fd_read(0, buf, (int64_t)sizeof buf, &n);
+    return 4;
+}
+
 int main(int argc, char **argv) {
     switch (argc == 2 ? argv[1][0] : 0) {
     case 'r':
@@ -78,6 +97,10 @@ int main(int argc, char **argv) {
     }
     case 'c':
         return wait_on_child();
+    case 'e':
+        return wait_in_run();
+    case 't':
+        return wait_on_terminal();
     default:
         return 2;
     }
