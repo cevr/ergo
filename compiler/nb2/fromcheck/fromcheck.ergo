@@ -736,8 +736,8 @@ func constraintHasMethods(d load.Typed, p syntax.Parsed, c dense.ID[syntax.Node]
 // instances the compiled image is lowered from.
 law WireArgumentsKeepTheirOwnKeys(i int, j int, tagged bool, first bool, deep bool, k int, s string) {
 	let names = []string{"Remaining", "RetryAfterMs", "Cost", "ID", "HTTPStatus", "Port", "Key", "Value"}
-	let a = ((i%names.Len())+names.Len())%names.Len()
-	let b0 = ((j%names.Len())+names.Len())%names.Len()
+	let a = ((i % names.Len()) + names.Len()) % names.Len()
+	let b0 = ((j % names.Len()) + names.Len()) % names.Len()
 	let b = if b0 == a { (a + 2) % names.Len() } else { b0 }
 	let p = []string{names[a], names[(a+1)%names.Len()]}
 	let q = []string{names[b], names[(b+1)%names.Len()]}
@@ -782,7 +782,7 @@ func fromcheckWireSource(p []string, q []string, pk []string, qk []string, tagge
 	let tp = if tagged { []string{" \"p0\"", " \"p1\""} } else { []string{"", ""} }
 	let tq = if tagged { []string{" \"q0\"", " \"q1\""} } else { []string{"", ""} }
 	let order = if first { "runP() + \"|\" + runQ()" } else { "runQ() + \"|\" + runP()" }
-	"import codec\nimport sync\n\ntype P { " + p[0] + " int" + tp[0] + ", " + p[1] + " string" + tp[1] + " }\n\ntype Q { " + q[0] + " int" + tq[0] + ", " + q[1] + " string" + tq[1] + " }\n\n" + fromcheckWireHarness + fromcheckWireRun("P", p, pk, deep, n, s) + fromcheckWireRun("Q", q, qk, deep, n + 1, s + "q") + "func Main(argc int) string { " + order + " }\n"
+	"import codec\nimport sync\n\ntype P { " + p[0] + " int" + tp[0] + ", " + p[1] + " string" + tp[1] + " }\n\ntype Q { " + q[0] + " int" + tq[0] + ", " + q[1] + " string" + tq[1] + " }\n\n" + fromcheckWireHarness + fromcheckWireRun("P", p, pk, deep, n, s) + fromcheckWireRun("Q", q, qk, deep, n+1, s+"q") + "func Main(argc int) string { " + order + " }\n"
 }
 
 // fromcheckWireRun is the run<t> function of fromcheckWireSource: it
