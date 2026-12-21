@@ -1,0 +1,42 @@
+import io
+import option
+import sync
+
+type St { items sync.Ref[Map[string, int]], n sync.Ref[int] }
+
+func newSt() St { St{items: sync.NewRef[Map[string, int]](Map[string, int]{}), n: sync.NewRef[int](0)} }
+
+func chained(s St, k string) int {
+	match s.items.Get().Get(k) {
+	case option.Some[int] as v:
+		v.Value
+	case option.None:
+		-1
+	}
+}
+
+func split(s St, k string) int {
+	let m = s.items.Get()
+	match m.Get(k) {
+	case option.Some[int] as v:
+		v.Value
+	case option.None:
+		-1
+	}
+}
+
+func plain(s St) int { s.n.Get() }
+
+func eq(s St, k string) bool { s.items.Get().Get(k) == option.Some[int]{Value: 1} }
+
+func idx() int {
+	let s = newSt()
+	let a = if eq(s, "k") { 1 } else { 0 }
+	chained(s, "k") + split(s, "k") + plain(s) + a
+}
+
+func main() needs io.Console {
+	with context { io.Stdout: io.Console } {
+		io.Stdout.Println("\(idx())")
+	}
+}
