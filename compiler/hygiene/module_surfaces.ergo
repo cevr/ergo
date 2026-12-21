@@ -19,8 +19,8 @@ let moduleSurfacesAllowPath = "compiler/hygiene/testdata/module-surfaces-allow.t
 
 // moduleSurfacesFault is one surface a module lacks.
 type moduleSurfacesFault {
-	place string,
-	lack string,
+	place   string,
+	lack    string,
 	finding string,
 }
 
