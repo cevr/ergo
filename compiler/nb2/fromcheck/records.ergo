@@ -77,6 +77,13 @@ func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorE
 		}
 	case _:
 	}
+	if try addressable(pb, fb, n, true) {
+		let r = try placeRef(pb, fb, n)
+		let ft = pb.tab.Types[fb.locals[r]].Elem
+		let d = newLocal(fb, ft)
+		emit(fb, ins(mir.ORefLoad, d, r, -1, -1))
+		return d
+	}
 	let x = try lowerExpr(pb, fb, se.X, -1)
 	let xt = pb.tab.Types[fb.locals[x]]
 	if xt.Kind != mir.KRecord && xt.Kind != mir.KTuple {
@@ -86,6 +93,308 @@ func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorE
 	let d = newLocal(fb, xt.Fields[fi].T)
 	emit(fb, ins(mir.OField, d, x, fi, -1))
 	d
+}
+
+// RefFieldReadAvoidsWholeRecordLoad: reading inline fields of a mut
+// parameter (string, slice, record holding a string, Option of a string,
+// at depth 1 and depth 2) lowers through ORefField + ORefLoad of the
+// field alone, with zero whole-record ORefLoad of Big or Inner. Reading
+// p.f before overwriting p.f or *p whole keeps the old value, balances
+// reference counts under interp.CheckRC with zero leak or early free,
+// and non-addressable paths (boxed recursive field, slice element field,
+// call result field, plain value parameter) fall back without refusal.
+// Kills fromcheck-mutplace-selector-loads-whole-record.
+law RefFieldReadAvoidsWholeRecordLoad(seed uint64) {
+	let a = int(seed%uint64(19)) + 1
+	let b = int((seed/uint64(19))%uint64(19)) + 2
+	let someOpt = (seed/uint64(361))%uint64(2) == uint64(1)
+	let overwriteWhole = (seed/uint64(722))%uint64(2) == uint64(1)
+	assert recordsRefFieldCheck(a, b, someOpt, overwriteWhole) == ""
+	true
+}
+
+func recordsRepeat(ch string, n int) string {
+	let mut out = ""
+	for _ in 0..n {
+		out = out + ch
+	}
+	out
+}
+
+func recordsRefFieldSrc(a int, b int, someOpt bool, overwriteWhole bool) string {
+	let s1 = recordsRepeat("a", (a%5)+1)
+	let s2 = recordsRepeat("b", (b%5)+2)
+	let t1 = recordsRepeat("c", ((a+1)%4)+1)
+	let t2 = recordsRepeat("d", ((b+2)%4)+1)
+	let o1 = recordsRepeat("e", ((a+b)%5)+1)
+	let o2 = recordsRepeat("f", ((a*2+b)%5)+2)
+	let ns = recordsRepeat("n", ((a+3)%5)+3)
+	let nt = recordsRepeat("m", ((b+3)%4)+2)
+	let no = recordsRepeat("o", ((a+b+1)%5)+3)
+	let opt1 = if someOpt { "Some[string]{Value: \"\(o1)\"}" } else { "None" }
+	let opt2 = if someOpt { "Some[string]{Value: \"\(o2)\"}" } else { "None" }
+	let nopt = if someOpt { "None" } else { "Some[string]{Value: \"\(no)\"}" }
+	let orderCall = if overwriteWhole {
+		"\tlet repl = Big{s: \"\(ns)\", xs: []int{\(b + 7), \(a + 3)}, tag: Tag{s: \"\(nt)\", n: \(b + 5)}, opt: \(nopt), n: \(b + 9), inner: Inner{s: \"\(ns)\", xs: []int{\(b + 7), \(a + 3)}, tag: Tag{s: \"\(nt)\", n: \(b + 5)}, opt: \(nopt), n: \(b + 9)}, items: []Tag{Tag{s: \"\(nt)\", n: \(b + 1)}}}\n\tlet w = readThenWriteWhole(&big, repl)\n"
+	} else {
+		"\tlet w = readThenWriteField(&big, \"\(ns)\", []int{\(b + 7), \(a + 3)}, Tag{s: \"\(nt)\", n: \(b + 5)}, \(nopt))\n"
+	}
+	let head = "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n\ntype Tag { s string, n int }\n\ntype Inner { s string, xs []int, tag Tag, opt Option[string], n int }\n\ntype Big { s string, xs []int, tag Tag, opt Option[string], n int, inner Inner, items []Tag }\n\ntype Empty {}\n\ntype More { node Chain }\n\ntype Chain { label string, next ChainOpt }\n\ntype ChainOpt = Empty | More\n\nfunc optScore(o Option[string]) int {\n\tmatch o {\n\tcase Some as x:\n\t\treturn len(x.Value) + 10\n\tcase None:\n\t\treturn 1\n\t}\n}\n\nfunc chainScore(c ChainOpt) int {\n\tmatch c {\n\tcase More as m:\n\t\treturn len(m.node.label) + 100\n\tcase Empty:\n\t\treturn 3\n\t}\n}\n\nfunc makeTag(k int) Tag { Tag{s: \"xy\", n: k + 4} }\n\nfunc readDepth1(p mut Big) int {\n\tlet s = p.s\n\tlet xs = p.xs\n\tlet tag = p.tag\n\tlet opt = p.opt\n\tlen(s) + xs[0] + len(xs) + len(tag.s) + tag.n + optScore(opt) + p.n\n}\n\nfunc readDepth2(p mut Big) int {\n\tlet s = p.inner.s\n\tlet xs = p.inner.xs\n\tlet tag = p.inner.tag\n\tlet opt = p.inner.opt\n\tlen(s) + xs[0] + len(xs) + len(tag.s) + tag.n + optScore(opt) + p.inner.n\n}\n\nfunc readThenWriteField(p mut Big, ns string, nxs []int, ntag Tag, nopt Option[string]) int {\n\tlet os1 = p.s\n\tlet ox1 = p.xs\n\tlet ot1 = p.tag\n\tlet oo1 = p.opt\n\tlet os2 = p.inner.s\n\tlet ox2 = p.inner.xs\n\tlet ot2 = p.inner.tag\n\tlet oo2 = p.inner.opt\n\tp.s = ns\n\tp.xs = nxs\n\tp.tag = ntag\n\tp.opt = nopt\n\tp.inner.s = ns\n\tp.inner.xs = nxs\n\tp.inner.tag = ntag\n\tp.inner.opt = nopt\n\tlet oldSum = len(os1) + ox1[0] + len(ot1.s) + ot1.n + optScore(oo1) + len(os2) + ox2[0] + len(ot2.s) + ot2.n + optScore(oo2)\n\tlet newSum = len(p.s) + p.xs[0] + len(p.tag.s) + p.tag.n + optScore(p.opt) + len(p.inner.s) + p.inner.xs[0] + len(p.inner.tag.s) + p.inner.tag.n + optScore(p.inner.opt)\n\toldSum*100 + newSum\n}\n\nfunc readThenWriteWhole(p mut Big, repl Big) int {\n\tlet os1 = p.s\n\tlet ox1 = p.xs\n\tlet ot1 = p.tag\n\tlet oo1 = p.opt\n\tlet os2 = p.inner.s\n\tlet ox2 = p.inner.xs\n\tlet ot2 = p.inner.tag\n\tlet oo2 = p.inner.opt\n\t*p = repl\n\tlet oldSum = len(os1) + ox1[0] + len(ot1.s) + ot1.n + optScore(oo1) + len(os2) + ox2[0] + len(ot2.s) + ot2.n + optScore(oo2)\n\tlet newSum = len(p.s) + p.xs[0] + len(p.tag.s) + p.tag.n + optScore(p.opt) + len(p.inner.s) + p.inner.xs[0] + len(p.inner.tag.s) + p.inner.tag.n + optScore(p.inner.opt)\n\toldSum*100 + newSum\n}\n\nfunc readBoxed(c mut Chain) int {\n\tlet lbl = c.label\n\tlet nx = c.next\n\tlen(lbl) + chainScore(nx)\n}\n\nfunc readFallback(p mut Big) int {\n\tlen(p.items[0].s) + p.items[0].n + len(makeTag(p.n).s) + makeTag(p.n).n\n}\n\nfunc readPlain(b Big) int { len(b.s) + len(b.inner.s) }\n\n"
+	head + "func Main(argc int) int {\n\tlet mut big = Big{s: \"\(s1)\", xs: []int{\(a) + argc, \(b)}, tag: Tag{s: \"\(t1)\", n: \(a)}, opt: \(opt1), n: \(a + 2), inner: Inner{s: \"\(s2)\", xs: []int{\(b) + argc, \(a)}, tag: Tag{s: \"\(t2)\", n: \(b)}, opt: \(opt2), n: \(b + 3)}, items: []Tag{Tag{s: \"\(t1)\", n: \(a + 1)}}}\n\tlet d1 = readDepth1(&big)\n\tlet d2 = readDepth2(&big)\n\tlet fb = readFallback(&big)\n\tlet pl = readPlain(big)\n" + orderCall + "\tlet mut ch = Chain{label: \"\(s1)\", next: More{node: Chain{label: \"\(s2)\", next: Empty}}}\n\tlet bx = readBoxed(&ch)\n\td1 + d2 + fb + pl + w + bx\n}\n"
+}
+
+func recordsRefFieldWant(a int, b int, someOpt bool) int {
+	let ls1 = (a % 5) + 1
+	let ls2 = (b % 5) + 2
+	let lt1 = ((a + 1) % 4) + 1
+	let lt2 = ((b + 2) % 4) + 1
+	let lo1 = ((a + b) % 5) + 1
+	let lo2 = ((a*2 + b) % 5) + 2
+	let lns = ((a + 3) % 5) + 3
+	let lnt = ((b + 3) % 4) + 2
+	let lno = ((a + b + 1) % 5) + 3
+	let os1 = if someOpt { lo1 + 10 } else { 1 }
+	let os2 = if someOpt { lo2 + 10 } else { 1 }
+	let nos = if someOpt { 1 } else { lno + 10 }
+	let d1 = ls1 + (a + 1) + 2 + lt1 + a + os1 + (a + 2)
+	let d2 = ls2 + (b + 1) + 2 + lt2 + b + os2 + (b + 3)
+	let fb = lt1 + (a + 1) + 2 + (a + 2 + 4)
+	let pl = ls1 + ls2
+	let oldSum = ls1 + (a + 1) + lt1 + a + os1 + ls2 + (b + 1) + lt2 + b + os2
+	let newSum = 2 * (lns + (b + 7) + lnt + (b + 5) + nos)
+	let w = oldSum*100 + newSum
+	let bx = ls1 + ls2 + 100
+	d1 + d2 + fb + pl + w + bx
+}
+
+func recordsRcConsumes(insx mir.Ins) []int {
+	let op = insx.Op
+	if op == mir.OMove || op == mir.OVariant {
+		return []int{insx.A}
+	}
+	if op == mir.ORefStore || op == mir.OSetField {
+		return []int{insx.B}
+	}
+	if op == mir.ORec || op == mir.OSlice || op == mir.OCall {
+		return insx.Xs
+	}
+	[]int{}
+}
+
+func recordsRcUsesLocal(insx mir.Ins, x int) bool {
+	if insx.A == x || insx.B == x || insx.C == x {
+		return true
+	}
+	for y in insx.Xs {
+		if y == x {
+			return true
+		}
+	}
+	false
+}
+
+func recordsRcUsedAfter(code []mir.Ins, from int, x int) bool {
+	for j in from..code.Len() {
+		if code[j].Op == mir.OLabel || code[j].Op == mir.OBranch || code[j].Op == mir.OJump {
+			for k in j..code.Len() {
+				if recordsRcUsesLocal(code[k], x) {
+					return true
+				}
+			}
+			return false
+		}
+		if recordsRcUsesLocal(code[j], x) {
+			return true
+		}
+		if code[j].D == x {
+			return false
+		}
+	}
+	false
+}
+
+// recordsRcProgram inserts Perceus ODup/ODrop for the DAG (straight-line
+// and early-return match) functions of RefFieldReadAvoidsWholeRecordLoad,
+// so interp.CheckRC checks exact reference-count balance without importing
+// compiler/nb2/rc (whose tests import fromcheck).
+func recordsRcProgram(p mir.Program) mir.Program {
+	let mut fs = []mir.Func{}
+	for f in p.Funcs {
+		let nl = f.Locals.Len()
+		let mut pinned = []bool{}
+		let mut counted = []bool{}
+		let mut owned = []bool{}
+		for i in 0..nl {
+			pinned = pinned.Append(false)
+			let ty = f.Locals[i]
+			let drop = ty >= 0 && ty < p.Types.Types.Len() && p.Types.Types[ty].Desc.Drop
+			counted = counted.Append(drop)
+			owned = owned.Append(i < f.Params && drop)
+		}
+		for insx in f.Code {
+			if insx.Op == mir.OLocalRef && insx.A >= 0 && insx.A < nl {
+				pinned[insx.A] = true
+			}
+		}
+		let mut labelOwned = Map[int, []bool]{}
+		let mut code = []mir.Ins{}
+		let mut ended = false
+		for idx, insx in f.Code {
+			if insx.Op == mir.OLabel {
+				if ended {
+					match labelOwned.Get(insx.A) {
+					case option.Some as saved:
+						owned = slices.Clone(saved.Value)
+					case option.None:
+					}
+				}
+				ended = false
+				code = code.Append(insx)
+				continue
+			}
+			if insx.Op == mir.OBranch {
+				labelOwned = labelOwned.Put(insx.B, slices.Clone(owned))
+				labelOwned = labelOwned.Put(insx.C, slices.Clone(owned))
+				code = code.Append(insx)
+				ended = true
+				continue
+			}
+			if insx.Op == mir.ODefect {
+				code = code.Append(insx)
+				ended = true
+				continue
+			}
+			if insx.Op == mir.OJump {
+				labelOwned = labelOwned.Put(insx.A, slices.Clone(owned))
+				code = code.Append(insx)
+				ended = true
+				continue
+			}
+			if insx.Op == mir.ORet {
+				if insx.A >= 0 && insx.A < nl && counted[insx.A] && !pinned[insx.A] {
+					owned[insx.A] = false
+				}
+				for i in 0..nl {
+					if owned[i] && !pinned[i] {
+						code = code.Append(ins(mir.ODrop, -1, i, -1, -1))
+						owned[i] = false
+					}
+				}
+				code = code.Append(insx)
+				ended = true
+				continue
+			}
+			let cons = recordsRcConsumes(insx)
+			for ci, x in cons {
+				if x >= 0 && x < nl && counted[x] && !pinned[x] && owned[x] {
+					let mut again = recordsRcUsedAfter(f.Code, idx+1, x)
+					for cj in ci+1..cons.Len() {
+						if cons[cj] == x {
+							again = true
+						}
+					}
+					if again {
+						code = code.Append(ins(mir.ODup, -1, x, -1, -1))
+					} else {
+						owned[x] = false
+					}
+				}
+			}
+			let d = insx.D
+			if d >= 0 && d < nl && counted[d] && !pinned[d] && owned[d] {
+				code = code.Append(ins(mir.ODrop, -1, d, -1, -1))
+				owned[d] = false
+			}
+			code = code.Append(insx)
+			if d >= 0 && d < nl && counted[d] && !pinned[d] {
+				owned[d] = true
+			}
+		}
+		fs = fs.Append(mir.Func{..f, Code: code})
+	}
+	mir.Program{..p, Funcs: fs}
+}
+
+func recordsRefFieldCheck(a int, b int, someOpt bool, overwriteWhole bool) string {
+	let src = recordsRefFieldSrc(a, b, someOpt, overwriteWhole)
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "mod" }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "src" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: " + r.Diagnostics[0].Message
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return "refused: " + rf.Why }
+		let mut chainBoxed = false
+		for ti, ty in prog.Types.Types {
+			if ty.Name == "Chain" && mir.Boxed(prog.Types, ti, 1) {
+				chainBoxed = true
+			}
+		}
+		if !chainBoxed {
+			return "expected Chain.next to be boxed"
+		}
+		let mut wholeRecLoads = 0
+		let mut wholeAssignLoads = 0
+		let mut refLoadBeforeField = 0
+		let mut refFields = 0
+		let mut checkedFns = 0
+		for f in prog.Funcs {
+			if f.Name != "m.readDepth1#place" && f.Name != "m.readDepth2#place" && f.Name != "m.readThenWriteField#place" && f.Name != "m.readThenWriteWhole#place" {
+				continue
+			}
+			checkedFns = checkedFns + 1
+			for ii, insx in f.Code {
+				if insx.Op == mir.ORefField {
+					refFields = refFields + 1
+				}
+				if insx.Op == mir.ORefLoad {
+					if ii+1 < f.Code.Len() && f.Code[ii+1].Op == mir.OField && f.Code[ii+1].A == insx.D {
+						refLoadBeforeField = refLoadBeforeField + 1
+					}
+					let tn = prog.Types.Types[f.Locals[insx.D]].Name
+					if f.Name == "m.readThenWriteWhole#place" && tn == "Big" {
+						wholeAssignLoads = wholeAssignLoads + 1
+					} else if tn == "Big" || tn == "Inner" {
+						wholeRecLoads = wholeRecLoads + 1
+					}
+				}
+			}
+		}
+		if checkedFns != 3 {
+			return "expected 3 reader/writer twins, got \(checkedFns)"
+		}
+		if wholeRecLoads != 0 || refLoadBeforeField != 0 || wholeAssignLoads > 1 {
+			return "whole-record ORefLoad count=\(wholeRecLoads) beforeField=\(refLoadBeforeField) assign=\(wholeAssignLoads)"
+		}
+		if refFields == 0 {
+			return "expected ORefField ops, got 0"
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return "verify \(ssa.Funcs[fi].Name): " + errs[0]
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return "run: " + res.Msg
+		}
+		let want = recordsRefFieldWant(a, b, someOpt)
+		if res.V.N != want {
+			return "got \(res.V.N) want \(want)"
+		}
+		let rcErr = interp.CheckRC(recordsRcProgram(prog), []interp.V{interp.IntV(1)}, res, "")
+		if rcErr != "" {
+			return "rc: " + rcErr
+		}
+		""
+	}
 }
 
 // importedContextValue is namedContextValue for an imported named
