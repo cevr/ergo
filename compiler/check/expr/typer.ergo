@@ -2873,8 +2873,14 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			if syntax.KindOf(tr, part) != syntax.KBasicLit {
 				match expr(s, k, t, part, Free) {
 				case option.Some{Value: pt}:
-					if noTextForm(*s, k, pt) {
+					match textFormOf(*s, k, pt) {
+					case textFormHas:
+					case textFormData:
 						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S109", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form yet; interpolate one of its fields, or wait for derived text forms"})
+					case textFormParam:
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S109", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms"})
+					case textFormNever:
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S108", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Literals 5)"})
 					}
 				case option.None:
 				}
