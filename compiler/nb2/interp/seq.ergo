@@ -161,7 +161,7 @@ func stepSeq(m mut Machine, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
 		if n < 0 {
 			return Defect{Msg: "panic: runtime error: makeslice: cap out of range"}
 		}
-		return interpNewSliceBuf(m, MakeSlice[V](n), n)
+		return interpNewSliceBuf(m, []V{}, n)
 	}
 	if op == mir.OSliceTakeAt {
 		let xs = interpSliceElems(*m, ls[ins.A])
@@ -348,12 +348,17 @@ type rcHeap {
 	counts [][]bool,
 	// copied is RCStats.Copied.
 	copied int,
+	// slicePlaces counts host element places reserved for rcKindSlice cells.
+	slicePlaces int,
 	// moves onto the fiber record when tasks run on the run queue (NB2-INTERP-RUNS-TASKS-ON-ITS-RUN-QUEUE)
 	ctx rv,
 	// firing is std/machines' firing mark (firingExternRC).
 	firing bool,
 	// dies is the dies no Task cell has taken yet (tasksDieRC).
 	dies []tasksDieRC,
+	// refused is the run's refusal (fiberUnmodelledRC): the first
+	// operation this tier does not perform; once set the run ends with it.
+	refused rcResult,
 }
 
 type rcResult {
@@ -389,7 +394,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeAt: 0, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0, ctx: rvZero(), firing: false, dies: []tasksDieRC{}}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeAt: 0, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0, slicePlaces: 0, ctx: rvZero(), firing: false, dies: []tasksDieRC{}, refused: rcKindOnly(rNone)}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -411,6 +416,10 @@ func allocStr(h mut rcHeap, s string) rv {
 }
 
 func allocSlice(h mut rcHeap, elemTy int, elems []rv, force bool) rv {
+	let cap0 = interpHostCap(elems)
+	if cap0 > 0 {
+		h.slicePlaces = h.slicePlaces + cap0
+	}
 	if elems.Len() == 0 && !force {
 		return rvZero()
 	}
@@ -1137,7 +1146,12 @@ func mapDeleteRC(h mut rcHeap, m rv, keyTy int, valTy int, k rv, ctx string) rv 
 }
 
 func seqCellElemsPush(h mut rcHeap, id int, elem rv) {
+	let before = interpHostCap(h.cells[id].elems)
 	h.cells[id].elems = h.cells[id].elems.Append(elem)
+	let after = interpHostCap(h.cells[id].elems)
+	if after > before {
+		h.slicePlaces = h.slicePlaces + (after - before)
+	}
 }
 
 func seqCellElemsSet(h mut rcHeap, id int, idx int, elem rv) {
@@ -1164,7 +1178,7 @@ func seqBytesAppendStrRC(h mut rcHeap, a rv, s string, elemTy int, ctx string) r
 		}
 		return rv{..rvZero(), cell: a.cell, slen: a.slen + add, n: newCap}
 	}
-	let mut next = MakeSlice[rv](if newCap > a.slen+add { newCap } else { a.slen + add })
+	let mut next = MakeSlice[rv](a.slen + add)
 	if a.cell != 0 && checkCellLive(h, a.cell, ctx) {
 		for i in 0..a.slen {
 			next = next.Append(h.cells[a.cell].elems[i])
@@ -1195,7 +1209,7 @@ func seqBytesAppendFromRC(h mut rcHeap, a rv, start int, n int, elemTy int, ctx 
 		}
 		return rv{..rvZero(), cell: a.cell, slen: a.slen + n, n: newCap}
 	}
-	let mut out = MakeSlice[rv](if newCap > a.slen+n { newCap } else { a.slen + n })
+	let mut out = MakeSlice[rv](a.slen + n)
 	if a.cell != 0 && checkCellLive(h, a.cell, ctx) {
 		for i in 0..a.slen {
 			out = out.Append(h.cells[a.cell].elems[i])
@@ -1623,7 +1637,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if modelled {
 		return pure
 	}
-	Defect{Msg: "nb2 interp: the runtime's " + name + " is not modelled"}
+	fail fiberUnmodelledRC(h, name)
 }
 
 func rcDefect(msg string) rcResult { rcResult{kind: RDefect, v: rvZero(), fail: -1, msg: msg, muts: []rv{}} }
@@ -3014,7 +3028,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 			}
-			ls[ins.D] = rv{..allocSlice(h, elemTy, MakeSlice[rv](n), n > 0), n: n}
+			ls[ins.D] = rv{..allocSlice(h, elemTy, []rv{}, n > 0), n: n}
 			if counted[ins.D] {
 				lrefs[ins.D] = 1
 			}
@@ -3368,9 +3382,21 @@ func CallCheckedTape(p mir.Program, fi int, args []V, steps int, tape []HostOp) 
 	callCheckedWithin(p, fi, args, steps, tape, StackSlotBound)
 }
 
+// seqCallCheckedPlaces runs fi under the counted interpreter and also
+// reports the total host element places reserved for slice cells.
+func seqCallCheckedPlaces(p mir.Program, fi int, args []V, steps int) (Result, string, RCStats, int) {
+	let (res, out, stats, h) = seqRunCheckedWithin(p, fi, args, steps, []HostOp{}, StackSlotBound)
+	(res, out, stats, h.slicePlaces)
+}
+
 // callCheckedWithin is CallCheckedTape with the live frames bound to
 // bound value slots.
 func callCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []HostOp, bound int) (Result, string, RCStats) {
+	let (res, out, stats, _) = seqRunCheckedWithin(p, fi, args, steps, tape, bound)
+	(res, out, stats)
+}
+
+func seqRunCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []HostOp, bound int) (Result, string, RCStats, rcHeap) {
 	let mut h = newRCHeap(p, steps)
 	h.tape = tape
 	h.slotBound = bound
@@ -3436,7 +3462,7 @@ func callCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []HostOp
 		Copied:      h.copied,
 		Errors:      h.errors,
 	}
-	(res, h.out.String(), stats)
+	(res, h.out.String(), stats, h)
 }
 
 // CheckRC runs post-RC program p's entry on args and returns "" when its

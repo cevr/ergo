@@ -12,11 +12,13 @@
 // bare) is held to it too.
 
 import exec
+import filepath
 import fs
 import io
 import option
 import os
 import rand
+import strings
 import time
 
 // testfolderRefusedOp is the answer's name of an operation a run in a test
@@ -67,21 +69,329 @@ func testfolderGate(folder string, op string, args []V, at string, cwd string) t
 		let path = args[a.at].S
 		let (p, ok) = confineHost(folder, path, a.last, cwd)
 		if !ok {
-			return testfolderAnswered{Answer: fsFailedHost(op, at, 13)}
+			let up = testfolderAncestor(folder, op, path, cwd)
+			if up == "" {
+				return testfolderAnswered{Answer: fsFailedHost(op, at, 13)}
+			}
+			out[a.at] = V{..args[a.at], S: up}
+			continue
 		}
 		out[a.at] = V{..args[a.at], S: p}
 	}
 	testfolderPaths{Args: out}
 }
 
+// testfolderAncestor is the folder that holds the test folder folder which
+// path names (cleaned and made absolute as confineHost makes it) when op
+// is ergo_fs_stat, or "" for any other path or operation. The Go route
+// performs a bare stat of the work directory's parents (std fs's
+// fromWorkDir and testStdAbove climb by "..", stat by stat, to the file
+// system's root): the gate lets that one read-only operation through on
+// the folders above the case's, which tell nothing below them but the
+// folder the case already stands in; every other operation on them, and
+// a stat of anything else out of the folder, is Confine's Denied.
+func testfolderAncestor(folder string, op string, path string, cwd string) string {
+	if op != "ergo_fs_stat" || path == "" {
+		return ""
+	}
+	let r = absUnder(cwd, folder)
+	let q = absUnder(r, path)
+	if q != r && (q == "/" || strings.HasPrefix(r, q+"/")) {
+		return q
+	}
+	""
+}
+
 // testfolderHolds is whether path lies in the test folder folder (any
-// path when there is none).
-func testfolderHolds(folder string, path string, last bool, cwd string) bool needs fs.Entries {
+// path when there is none), its links resolved through h
+// (testfolderConfine).
+func testfolderHolds(folder string, path string, last bool, cwd string, h option.Option[fs.Host]) bool needs fs.Entries {
 	if folder == "" {
 		return true
 	}
-	let (_, ok) = confineHost(folder, path, last, cwd)
+	let (_, ok) = testfolderConfine(folder, path, last, cwd, h)
 	ok
+}
+
+// testfolderLinked is the folder folder's first answer to op of args (at
+// its tape text): args with each path argument that confineHost refuses
+// (it passes a link) and testfolderConfine keeps in the folder (the link
+// stays in it) made the path the host's own walk reaches (testfolderWalk:
+// each link followed as far as it leads), so the gate performs it there as
+// the Go route's kernel does after Confine. A path Confine keeps in the
+// folder whose walk leaves it (a link to a missing name out of the folder)
+// is refused by name: the gate does not perform it out of the folder and
+// never answers it Denied. A path of a descriptor the run holds
+// (/dev/fd/N, hostfdPath's) and every other argument are as they were.
+func testfolderLinked(folder string, op string, args []V, at string, cwd string, h option.Option[fs.Host]) testfolderVerdict needs fs.Entries {
+	if folder == "" {
+		return testfolderPaths{Args: args}
+	}
+	let paths = if op == "ergo_exec_run_in" { []testfolderArg{testfolderArg{at: 0, last: false}} } else { testfolderPathArgs(op) }
+	let mut out = args
+	for a in paths {
+		let path = args[a.at].S
+		if strings.HasPrefix(path, hostfdDevPrefix) {
+			continue
+		}
+		let (_, plain) = confineHost(folder, path, a.last, cwd)
+		if plain {
+			continue
+		}
+		let (_, ok, walked) = testfolderResolve(folder, path, a.last, cwd, h)
+		if !ok {
+			continue
+		}
+		let (_, held) = if walked == "" { ("", false) } else { confineHost(folder, walked, a.last, cwd) }
+		if !held {
+			return testfolderAnswered{Answer: HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: "nb2 interp: the test folder does not perform \(op) of \(path), which runtime/v1's Confine keeps in the folder through a link that leads out of it", Strs: []string{}}}
+		}
+		out[a.at] = V{..args[a.at], S: walked}
+	}
+	testfolderPaths{Args: out}
+}
+
+// testfolderConfine is runtime/v1's FSConfine (last false) or
+// FSConfineLast (last true) of path in root (testhost.go's Confine): the
+// path cleaned and made absolute (a relative one under root), then the
+// longest prefix of it that resolves has its links followed, each link's
+// target read through h, and the rest is kept as written; ok when the
+// result is root or below it. A link below root that stays in it is
+// followed; one that leads out leads out. With last the folder above
+// path is resolved and path's last element joined to it as written. A
+// folder out of root that the run's Entries refuses to the walk is a way
+// out, so a path is never kept in root for a reason the gate cannot see.
+// With no Host, or no root, it is confineHost.
+func testfolderConfine(root string, path string, last bool, cwd string, h option.Option[fs.Host]) (string, bool) needs fs.Entries {
+	let (p, ok, _) = testfolderResolve(root, path, last, cwd, h)
+	(p, ok)
+}
+
+// testfolderResolve is testfolderConfine's answer, and the path the
+// host's own walk of path reaches (testfolderWalk; "" when it may not
+// read a folder out of root, or with no Host or root).
+func testfolderResolve(root string, path string, last bool, cwd string, h option.Option[fs.Host]) (string, bool, string) needs fs.Entries {
+	let host = match h {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		let (p, ok) = confineHost(root, path, last, cwd)
+		return (p, ok, "")
+	}
+	if path == "" || root == "" {
+		let (p, ok) = confineHost(root, path, last, cwd)
+		return (p, ok, "")
+	}
+	let r = if filepath.IsAbs(root) { root } else { testfolderReal(host, "/", absUnder(cwd, root)) }
+	let p = absUnder(r, path)
+	let target = if last && testfolderIn(r, p) && p != r { filepath.Dir(p) } else { p }
+	let (w, how) = testfolderEval(host, r, target, 0)
+	let walked = if how == 2 { "" } else if target != p { filepath.Join([]string{w, filepath.Base(p)}) } else { w }
+	let real = testfolderReal(host, r, target)
+	if real == "" || !testfolderIn(r, real) {
+		return ("", false, walked)
+	}
+	if target != p {
+		return (filepath.Join([]string{real, filepath.Base(p)}), true, walked)
+	}
+	(real, true, walked)
+}
+
+// testfolderIn reports whether p, a clean absolute path, is r or below it.
+func testfolderIn(r string, p string) bool { p == r || strings.HasPrefix(p, strings.TrimSuffix(r, "/")+"/") }
+
+// testfolderReal is Confine's resolution of p, a clean absolute path:
+// the longest prefix of p that testfolderEval resolves, joined to the
+// rest of p as written; "" when a prefix leads out of r through a folder
+// the walk may not read.
+func testfolderReal(h fs.Host, r string, p string) string needs fs.Entries {
+	let mut head = p
+	let mut rest = ""
+	for true {
+		let (real, how) = testfolderEval(h, r, head, 0)
+		if how == 0 {
+			return if rest == "" { real } else { filepath.Join([]string{real, rest}) }
+		}
+		if how == 2 {
+			return ""
+		}
+		let parent = filepath.Dir(head)
+		if parent == head {
+			return p
+		}
+		rest = if rest == "" { filepath.Base(head) } else { filepath.Base(head) + "/" + rest }
+		head = parent
+	}
+	p
+}
+
+// testfolderEval is Go's filepath.EvalSymlinks of p, a clean absolute
+// path, walked from r (whose links are resolved) when p is r or below it
+// and from the file system's root otherwise: (the path, 0) when every
+// element resolves; (the walk, 1) when one is missing or unreadable or a
+// link cannot be read (a chain of more than 255 links included), the walk
+// being the path the host's own walk reaches (each link followed as far
+// as it leads, the rest as written); and ("", 2) when an element out of r
+// is refused to the walk (Denied).
+func testfolderEval(h fs.Host, r string, p string, depth int) (string, int) needs fs.Entries {
+	let under = testfolderIn(r, p)
+	let mut done = if under { r } else { "/" }
+	let tail = if under { p[r.Len():p.Len()] } else { p }
+	let names = strings.Split(tail, "/")
+	for i, c in names {
+		if c == "" {
+			continue
+		}
+		let next = filepath.Join([]string{done, c})
+		let rest = strings.Join(names[i+1:names.Len()], "/")
+		let e = fs.Entries.ReadEntry(next) catch {
+		case fs.Denied:
+			if !testfolderIn(r, next) {
+				return ("", 2)
+			}
+			return (filepath.Join([]string{next, rest}), 1)
+		case fs.NotFound, fs.Failed:
+			return (filepath.Join([]string{next, rest}), 1)
+		}
+		match e.Kind {
+		case fs.SymlinkEntry:
+			if depth >= 255 {
+				return (filepath.Join([]string{next, rest}), 1)
+			}
+			let t = fs.Readlink(h, next) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return (filepath.Join([]string{next, rest}), 1)
+			}
+			let to = if filepath.IsAbs(t) { filepath.Clean(t) } else { filepath.Join([]string{done, t}) }
+			let (real, how) = testfolderEval(h, r, to, depth+1)
+			if how == 2 {
+				return ("", 2)
+			}
+			if how == 1 {
+				return (filepath.Join([]string{real, rest}), 1)
+			}
+			done = real
+		case fs.FileEntry, fs.DirEntry, fs.OtherEntry:
+			done = next
+		}
+	}
+	(done, 0)
+}
+
+// testfolderProbe is GateAnswersAsConfine's subject: the verdicts the
+// gate (testfolderLinked, then hostfdGate, as performHostFullOp asks
+// them) gives a drawn sequence of operations on paths of a folder on the
+// disk.
+type testfolderProbe {
+	Verdicts(draws []uint8) []string,
+	// GateAnswersAsConfine: in a test folder holding d/f, a link in to d
+	// that stays in it, self to "." (std fs's PlantMakesALink), up to ".."
+	// that leads out and gone to a missing name, each drawn operation
+	// (stat, read, write, lstat, symlink) on each drawn path (plain;
+	// through in, self or gone; through up; by ".."; absolute in and out of
+	// the folder; the link in itself; "..") is performed on the path
+	// runtime/v1's Confine resolves it to (FSConfineLast for lstat and
+	// symlink) when Confine keeps it in the folder, and is Denied only
+	// when Confine refuses it (testfolderWant, the reference model). The
+	// one exception is the stat of a folder that holds the test folder
+	// (".."), performed on that folder (testfolderAncestor). A path through
+	// a link to a missing name (gone/x), which Confine keeps as written,
+	// is performed where the host's walk reaches (missing/x).
+	law GateAnswersAsConfine(draws []uint8) {
+		let n = if draws.Len() > 16 { 16 } else { draws.Len() }
+		assert testfolderProbe.Verdicts(draws[0:n]) == testfolderWant(draws[0:n])
+		true
+	},
+}
+
+// testfolderDisk is testfolderProbe on the case folder folder and its
+// Host; setup is "" or the step of the folder's making that failed.
+type testfolderDisk { host fs.Host, folder string, setup string } implements testfolderProbe
+
+let onTestfolderDisk = context needs TestAmbient { testfolderProbe: testfolderNewDisk() }
+
+func testfolderNewDisk() testfolderDisk needs TestAmbient {
+	let h = fs.NewTestHost()
+	let d = testfolderDisk{host: h, folder: TestFolder(), setup: ""}
+	let made = func() fails fs.NotFound | fs.Denied | fs.Failed {
+		try h.MkdirAll("d")
+		try h.WriteFile("d/f", "x")
+		try fs.Symlink(h, "d", "in")
+		try fs.Symlink(h, ".", "self")
+		try fs.Symlink(h, "..", "up")
+		try fs.Symlink(h, "missing", "gone")
+	}
+	made() catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return testfolderDisk{..d, setup: "the folder's tree"}
+	}
+	d
+}
+
+// testfolderOps is the drawn operations: three that follow the last
+// element, then two on it (confineHost's last).
+let testfolderOps = []string{"ergo_fs_stat", "ergo_fs_read_file", "ergo_fs_write_file", "ergo_fs_lstat", "ergo_fs_symlink"}
+
+// testfolderNames is the drawn paths of the folder folder.
+func testfolderNames(folder string) []string {
+	[]string{"d/f", "in/f", "self/n", "gone/x", "up/x", "../x", folder + "/in/f", "/nonexistent/loop-probe-x", "in", ".."}
+}
+
+func Verdicts(d testfolderDisk, draws []uint8) []string {
+	if d.setup != "" {
+		return []string{"setup failed: " + d.setup}
+	}
+	let host = option.Some[fs.Host]{Value: d.host}
+	let st = hostState{..newHostState(), folder: d.folder}
+	let names = testfolderNames(d.folder)
+	let mut out = []string{}
+	for draw in draws {
+		let op = testfolderOps[int(draw)%5]
+		let path = names[(int(draw)/5)%10]
+		let raw = if op == "ergo_fs_symlink" { []V{hostfdS("t"), hostfdS(path)} } else if op == "ergo_fs_write_file" { []V{hostfdS(path), hostfdS("x"), IntV(420), IntV(0)} } else { []V{hostfdS(path)} }
+		let at = hostArgsText(op, raw)
+		let linked = with context { fs.Files: d.host, fs.Entries: d.host } { testfolderLinked(d.folder, op, raw, at, "/", host) }
+		let v = match linked {
+		case testfolderAnswered:
+			linked
+		case testfolderPaths as l:
+			with context { fs.Files: d.host, fs.Entries: d.host } { hostfdGate(st, op, l.Args, at, "/") }
+		}
+		out = out.Append(match v {
+		case testfolderAnswered as a:
+			if a.Answer.Op == testfolderRefusedOp { "refused" } else { "denied" }
+		case testfolderPaths as p:
+			let s = p.Args[if op == "ergo_fs_symlink" { 1 } else { 0 }].S
+			if s == filepath.Dir(d.folder) { "up" } else if strings.HasPrefix(s, d.folder+"/") { s[d.folder.Len()+1 : s.Len()] } else { "out " + s }
+		})
+	}
+	out
+}
+
+// testfolderWant is GateAnswersAsConfine's reference model: what
+// runtime/v1's Confine answers each draw in the folder testfolderNewDisk
+// makes.
+func testfolderWant(draws []uint8) []string {
+	let mut out = []string{}
+	for draw in draws {
+		let op = int(draw) % 5
+		let last = op >= 3
+		out = out.Append(match (int(draw) / 5) % 10 {
+		case 0 | 1 | 6:
+			"d/f"
+		case 2:
+			"n"
+		case 3:
+			"missing/x"
+		case 8:
+			if last { "in" } else { "d" }
+		case 9:
+			if op == 0 { "up" } else { "denied" }
+		case _:
+			"denied"
+		})
+	}
+	out
 }
 
 // testfolderPathArgs is the path arguments of the host operation op: a

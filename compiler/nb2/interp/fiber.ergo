@@ -1,4 +1,6 @@
 import compiler/nb2/mir
+import fs
+import fstest
 import option
 import strconv
 import strings
@@ -222,6 +224,9 @@ func call(m mut Machine, fi int, args []V) Result {
 	if !fb.done {
 		let _ = runFiber(m, &fb)
 	}
+	if m.refused.Kind != rNone {
+		return m.refused
+	}
 	fb.r
 }
 
@@ -250,6 +255,14 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 			r = callFrame(m, fb, fi, c.ls, c.pins, c.pc, mark, em, c.k, r)
 			if r.Kind == rPushed || r.Kind == rParked {
 				settle(&fb.st, n)
+			}
+			if r.Kind == rParked && m.refused.Kind != rNone {
+				// A refused run parks nowhere: no host operation it asks
+				// is performed, and the fiber ends with the refusal.
+				fb.st.top = 0
+				fb.r = m.refused
+				fb.done = true
+				return true
 			}
 			if r.Kind == rParked {
 				fb.r = noResult()
@@ -627,7 +640,20 @@ func runQueue(m mut Machine) Result {
 // and run their exit actions); a task's defect ends the run with its own
 // text and drops them, as a goroutine's panic ends a Go program.
 func schedule(m mut Machine) option.Option[(string, []V)] {
+	let next = fiberTurns(m)
+	// A refused run parks at no host operation (runFiber), so next is
+	// None then: its end becomes the refusal whatever its fibers gave.
+	let _ = fiberEndRefused(m)
+	next
+}
+
+// fiberTurns is schedule's turns, each begun only while the run is not
+// refused (fiberEndRefused).
+func fiberTurns(m mut Machine) option.Option[(string, []V)] {
 	for m.queue.Len() > 0 {
+		if fiberEndRefused(m) {
+			return option.None
+		}
 		let mut fb = m.queue[0]
 		m.queue = m.queue[1:m.queue.Len()]
 		if m.resumed {
@@ -690,6 +716,117 @@ func schedule(m mut Machine) option.Option[(string, []V)] {
 		}
 	}
 	option.None
+}
+
+// fiberEndRefused ends the run with its refusal once there is one
+// (m.refused): its end is the refusal and no fiber is left to run.
+func fiberEndRefused(m mut Machine) bool {
+	if m.refused.Kind == rNone {
+		return false
+	}
+	m.end = m.refused
+	m.queue = []fiber{}
+	true
+}
+
+// fiberUnmodelledText is the refusal of the operation name, which this
+// tier does not perform.
+func fiberUnmodelledText(name string) string { "nb2 interp: the runtime's \(name) is not modelled" }
+
+// fiberUnmodelled is the one way an operation this tier does not perform
+// is refused: the first such refusal of the run is kept on m (refused),
+// and the Defect the operation's site raises names it. A task may contain
+// that Defect for a moment; the run ends with the kept refusal all the
+// same (schedule's turns, call, a fiber's park at a host operation), so
+// no program reads it as a value and nothing it does after is performed.
+func fiberUnmodelled(m mut Machine, name string) Defect {
+	if m.refused.Kind == rNone {
+		m.refused = defect(fiberUnmodelledText(name))
+	}
+	Defect{Msg: fiberUnmodelledText(name)}
+}
+
+// fiberUnmodelledRC is fiberUnmodelled under reference counting: callRC
+// ends the run with the kept refusal.
+func fiberUnmodelledRC(h mut rcHeap, name string) Defect {
+	if h.refused.kind == rNone {
+		h.refused = rcDefect(fiberUnmodelledText(name))
+	}
+	Defect{Msg: fiberUnmodelledText(name)}
+}
+
+// fiberRefusalProgram is Main: a task whose body calls fiberRefusedOp, an
+// operation no tier performs, then Main reads the task's end (contained),
+// and goes on as after says: 0 returns 1, 1 reads the defect's text and
+// returns where the refusal's text is in it, 2 writes Strs[2] to the file
+// Strs[1] (ergo_fs_write_file) and returns its errno, 3 calls a second
+// operation no tier performs, fiberRefusedOther.
+func fiberRefusalProgram(after int) mir.Program {
+	let mut t = mir.NewTable()
+	let bodyTy = mir.FuncOf(&t, []int{}, mir.TInt, false)
+	let taskTy = mir.Handle(&t, "task", mir.TInt)
+	let defectTy = mir.Handle(&t, "github.com/cevr/ergo/runtime/v1.Defect", mir.TUnit)
+	let pairTy = mir.TupleOf(&t, []int{mir.TInt, mir.TUnit})
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	let op = func(o uint8, d int, a int, k int) mir.Ins { mir.Ins{Op: o, D: d, A: a, B: -1, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	let body = mir.NewFunc("body", 0, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		ext(0, []int{}, fiberRefusedOp),
+		op(mir.ORet, -1, 0, 0),
+	}, 0)
+	let mut code = []mir.Ins{
+		op(mir.OTypeDesc, 0, -1, mir.TInt),
+		op(mir.OTypeDesc, 1, -1, mir.TUnit),
+		op(mir.OClosure, 2, 0, 0),
+		ext(3, []int{2, 0, 1}, "ergo_task_go"),
+		ext(4, []int{3}, "ergo_task_exit_contained"),
+	}
+	if after == 0 {
+		code = code.Concat([]mir.Ins{op(mir.OConst, 5, -1, 1), op(mir.ORet, -1, 5, 0)})
+	} else if after == 1 {
+		code = code.Concat([]mir.Ins{ext(6, []int{3}, "ergo_task_defect"), ext(7, []int{6}, "ergo_defect_text"), op(mir.OStr, 8, 0, 0), ext(5, []int{7, 8}, "ergo_std_find_substring"), op(mir.ORet, -1, 5, 0)})
+	} else if after == 2 {
+		code = code.Concat([]mir.Ins{op(mir.OStr, 7, 1, 0), op(mir.OStr, 8, 2, 0), op(mir.OConst, 9, -1, 0), ext(5, []int{7, 8, 9, 9}, "ergo_fs_write_file"), op(mir.ORet, -1, 5, 0)})
+	} else {
+		code = code.Concat([]mir.Ins{ext(5, []int{}, fiberRefusedOther), op(mir.ORet, -1, 5, 0)})
+	}
+	let locals = []int{mir.TInt, mir.TInt, bodyTy, taskTy, pairTy, mir.TInt, defectTy, mir.TString, mir.TString, mir.TInt}
+	let main = mir.NewFunc("Main", 0, locals, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{body, main}, Strs: []string{fiberUnmodelledText(fiberRefusedOp), "/refused.txt", "x"}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// fiberRefusedOp and fiberRefusedOther name operations no tier performs.
+let fiberRefusedOp = "ergo_nb2_unperformed_first"
+
+let fiberRefusedOther = "ergo_nb2_unperformed_second"
+
+// AnUnperformedOperationRefusesTheRun: a task whose body calls an
+// operation this tier does not perform contains no value of it: whatever
+// Main does after reading the task's end (returns true, reads the
+// defect's text and computes on it, writes a file through the host, calls
+// a second such operation), the run ends REFUSED naming the first
+// operation, on the plain tier run with a host and under reference
+// counting, and the host performed nothing (the file is not there).
+//
+// Kills 'interp-unmodelled-op-is-a-containable-defect' (fiberUnmodelled
+// keeps no refusal: the task contains it and Main's value is the verdict,
+// the six std/process laws under onChild that read a Crashed report of
+// an exec nobody ran) and 'interp-refused-run-performs-a-host-operation'
+// (a refused fiber still parks at a host operation, which the host
+// performs before the run ends) and 'interp-refused-run-keeps-its-entry-end'
+// (the run's end stays the entry's value after a refusal) and
+// 'interp-rc-refused-run-keeps-its-value' (callRC gives the entry's value
+// of a refused run under reference counting).
+law AnUnperformedOperationRefusesTheRun(after uint8) {
+	let a = int(after) % 4
+	let p = fiberRefusalProgram(a)
+	let want = fiberUnmodelledText(fiberRefusedOp)
+	let mem = fstest.NewMemory()
+	let (m, r) = with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } { runHostFs(p, []V{}, 1000000, "/") }
+	assert r.Kind == RDefect && r.Msg == want && m.Tape.Len() == 0
+	let absent = with context { fs.Files: mem, fs.Entries: mem } { statInts("/refused.txt", true)[4] == 2 }
+	assert absent
+	let (rc, _, _) = CallChecked(p, p.Entry, []V{}, 1000000)
+	rc.Kind == RDefect && rc.Msg == want
 }
 
 // resumeQueued gives the queue's head, parked at a host operation, the
@@ -1434,6 +1571,7 @@ func RunExplored(m mut Machine, args []V, force []string, seed uint64) Explored 
 	}
 	fiberExploreSchedule(m, &x)
 	m.P = plain
+	let _ = fiberEndRefused(m)
 	Explored{R: flatResult(m.end), Picks: x.picks, Diverged: x.diverged, Points: x.points}
 }
 

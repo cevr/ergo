@@ -441,6 +441,9 @@ type Program {
 	// by "package:PNode" (embedded.ergo).
 	Embeds  []load.EmbeddedAsset,
 	EmbedAt Map[string, uint32],
+	// DerivedOps is each operation type's operations by its declaration's
+	// key, and by an instance's once read at its arguments (derived.ergo).
+	DerivedOps Map[string, []derivedOp],
 	// Releases is the ownership flow's release record and the compile's
 	// open blocks (release.ergo).
 	Releases releaseTable,
@@ -500,6 +503,7 @@ func NewProgram() Program {
 		EqLawSides:         Map[uint32, RunSpan]{},
 		Embeds:             []load.EmbeddedAsset{},
 		EmbedAt:            Map[string, uint32]{},
+		DerivedOps:         Map[string, []derivedOp]{},
 		Releases:           releaseNewTable(),
 		ExternRows:         Map[string, ExternBody]{},
 	}
@@ -1757,6 +1761,7 @@ func registerDepTypes(prog mut Program, pkgIdx uint32, pkgPath string, s store.S
 			SetRecordFields(&prog.Types, rt, fnames, ftypes)
 		}
 	}
+	derivedRegisterOps(prog, &ctx)
 	for f in 0..k.Parsed.Len() {
 		let p = k.Parsed[f]
 		if p.Failed {

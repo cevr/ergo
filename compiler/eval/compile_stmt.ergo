@@ -165,8 +165,12 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 				EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 				return
 			}
-			CompileExprNode(prog, ctx, fb, res, fb.ReturnType, true)
-			EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			// The checked type of the returned value, when it decides,
+			// rides on the instruction (vmReturnFails, vm.ergo).
+			let fact = compileStmtReturnFact(prog.Types, LookupNodeType(*ctx, fb.File, res), fb.FailsType, fb.ReturnType)
+			let want = if fact == vmReturnFactFailure { fb.FailsType } else { fb.ReturnType }
+			CompileExprNode(prog, ctx, fb, res, want, true)
+			EmitOp(prog, OpReturnVal, fact, uint32(0), uint32(0), uint32(0), fb.File, id)
 		case option.None:
 			EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 		}
@@ -1762,6 +1766,50 @@ func compileStmtOpCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilde
 	let m = AllocStrVal(&prog.Arena, TypeString, textOfNameNode(p, se.Sel)).Aux
 	EmitOp(prog, OpCtxCall, uint8(argN), opT, m, targRun, fb.File, id)
 	true
+}
+
+// compileStmtReturnFact is the static fact OpReturnVal carries for a
+// return statement in a generic function: the checked type st of the
+// returned value is in the fails row and not the result type (a failure),
+// or the reverse (a value), as the Go route decides (check.returnedErrorRow,
+// lower's isFailure). A type parameter of the row matches no value at run
+// time, and at T == E both do; the fact settles "return e" of an E there.
+func compileStmtReturnFact(tp TypePool, st uint32, failsT uint32, retT uint32) uint8 {
+	if failsT == TypeVoid || st == TypeVoid || int(st) >= tp.Kind.Len() {
+		return vmReturnFactNone
+	}
+	if !compileStmtHasParam(tp, failsT) && !compileStmtHasParam(tp, retT) {
+		return vmReturnFactNone
+	}
+	let inFails = MatchesType(tp, st, failsT)
+	let inRet = MatchesType(tp, st, retT)
+	if inFails && !inRet {
+		return vmReturnFactFailure
+	}
+	if inRet && !inFails {
+		return vmReturnFactValue
+	}
+	vmReturnFactNone
+}
+
+// compileStmtHasParam reports a type parameter, or a union with one among
+// its members.
+func compileStmtHasParam(tp TypePool, t uint32) bool {
+	if int(t) >= tp.Kind.Len() {
+		return false
+	}
+	if tp.Kind[int(t)] == KindParam {
+		return true
+	}
+	if tp.Kind[int(t)] == KindUnion {
+		let start = int(tp.Aux[int(t)])
+		for i in 0..int(tp.Count[int(t)]) {
+			if tp.Kind[int(tp.FieldType[start+i])] == KindParam {
+				return true
+			}
+		}
+	}
+	false
 }
 
 // compileStmtWithSrc is the operation types and providers the with laws
