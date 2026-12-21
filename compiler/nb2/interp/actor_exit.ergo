@@ -1,0 +1,213 @@
+import compiler/nb2/mir
+import option
+
+// std/actor's exit readers and OnEnd on the interpreter tier
+// (docs/specs/native-backend/actor-rows.md, AR-5: rows 13 and 16 to 22),
+// beside the actor cell of actor.ergo. The cell keeps the exit once (its
+// kind, the Done that finished it, the runner whose defect ended it) and
+// every reader reads that one record: nothing consumes it. The order is
+// the Go route's (runtime/v1/actor.go, ActorOnEnd and finish): the runner
+// records the exit and takes the end's actions (OnEnd fails Stopped from
+// then on), runs each action in the order the OnEnd calls came, and only
+// then publishes the end (ergo_actor_m_end), so Stop, Drain and exitKind
+// return after the last action.
+//
+//   ergo_actor_m_final_set(h, d)     the Done d ends a: kind Finished
+//   ergo_actor_m_end_take(h)         the end takes its actions
+//   ergo_actor_m_end_next(h) (int, func())  0 and the next action, or 1
+//   ergo_actor_m_onend(h, f) int     0 added, 1 Stopped (actions taken)
+//   ergo_actor_m_ended(h) bool       never waits
+//   ergo_actor_m_exit_kind(h) int    waits for the end: 0 Finished,
+//                                    1 Halted, 2 Failed, 3 Defected
+//   ergo_actor_m_final(h) D          the Done (D's zero when none)
+//   ergo_actor_m_defect_text(h) str  the defect's text ("" when none)
+//   ergo_actor_m_defect(h) Defect    the runner's task: its defect record
+//
+// A step's typed failure (kind 2) is not lowered (fromcheck refuses a
+// step that fails), so no exit records it.
+
+// The cell's Box keys of the exit (away from actor.ergo's 7100 to 7109
+// and its answers' 7200000 on).
+let actorExitKKind = 7400
+let actorExitKFinal = 7401
+let actorExitKTaken = 7402
+let actorExitKActions = 7403
+
+let actorExitFinished = 0
+let actorExitHalted = 1
+let actorExitDefected = 3
+
+// actorExitOwns is whether the actor call name is one of AR-5's.
+func actorExitOwns(name string) bool {
+	name == "ergo_actor_m_final_set" || name == "ergo_actor_m_end_take" || name == "ergo_actor_m_end_next" || name == "ergo_actor_m_onend" || name == "ergo_actor_m_ended" || name == "ergo_actor_m_exit_kind" || name == "ergo_actor_m_final" || name == "ergo_actor_m_defect_text" || name == "ergo_actor_m_defect"
+}
+
+// actorExitParks is whether AR-5's call name may wait: exitKind does,
+// until the end is published.
+func actorExitParks(name string) bool { name == "ergo_actor_m_exit_kind" }
+
+// actorExitWaitOn is waitOn for exitKind on the cell c: its kind once
+// the actor has ended, parked until then.
+func actorExitWaitOn(m mut Machine, c int) Result {
+	if actorN(m, c, actorKPhase) == actorEnded {
+		return valueOf(IntV(actorExitKindOf(m, c)))
+	}
+	Result{..kindOnly(rParked), Fail: -1}
+}
+
+// actorExitKindOf is the recorded kind of the cell c's exit (Halted when
+// none was recorded: a Stop or a drained queue).
+func actorExitKindOf(m mut Machine, c int) int {
+	match m.cells[c].Box.Get(actorExitKKind) {
+	case option.Some as k:
+		k.Value.N
+	case option.None:
+		actorExitHalted
+	}
+}
+
+// actorExitRecord records the kind k of the cell c's exit unless one is
+// recorded: the first cause that ends an actor is its exit.
+func actorExitRecord(m mut Machine, c int, k int) {
+	match m.cells[c].Box.Get(actorExitKKind) {
+	case option.Some:
+	case option.None:
+		actorPut(m, c, actorExitKKind, IntV(k))
+	}
+}
+
+// actorExitKeep is the end of the cell c as actorEnd keeps it: the exit
+// recorded (Halted unless a cause came first) and the actions taken.
+func actorExitKeep(m mut Machine, c int) {
+	actorExitRecord(m, c, actorExitHalted)
+	actorPut(m, c, actorExitKTaken, IntV(1))
+}
+
+// actorExitDied ends the cell c whose runner t died by a defect: its exit
+// is Defected, with the runner's defect record. OnEnd actions it had
+// cannot run on a dead runner here: that is refused by name.
+func actorExitDied(m mut Machine, c int, t int) fails Defect {
+	if actorGet(m, c, actorExitKActions).Xs.Len() > 0 && actorN(m, c, actorExitKTaken) == 0 {
+		return Defect{Msg: tasksPlainRecordGet(m.cells[t]).reason + " (in an actor's runner: its OnEnd actions after a defect wait on AR-5's runner recovery)"}
+	}
+	actorExitRecord(m, c, actorExitDefected)
+	actorEnd(m, c)
+}
+
+// actorExitRunner is the cell of c's runner task, -1 before the bind.
+func actorExitRunner(m mut Machine, c int) int {
+	let t = actorN(m, c, actorKRunner) - 1
+	if t >= 0 && t < m.cells.Len() { t } else { -1 }
+}
+
+// actorExitExtern runs AR-5's call name on the cell c in the phase phase.
+func actorExitExtern(m mut Machine, c int, phase int, name string, args []V) V fails Defect {
+	if name == "ergo_actor_m_final_set" {
+		actorExitRecord(m, c, actorExitFinished)
+		actorPut(m, c, actorExitKFinal, args[1])
+		return unit()
+	}
+	if name == "ergo_actor_m_end_take" {
+		actorExitRecord(m, c, actorExitHalted)
+		actorPut(m, c, actorExitKTaken, IntV(1))
+		return unit()
+	}
+	if name == "ergo_actor_m_end_next" {
+		let q = actorGet(m, c, actorExitKActions).Xs
+		if q.Len() == 0 {
+			return actorPair(1, unit())
+		}
+		actorPut(m, c, actorExitKActions, V{..unit(), Xs: q[1:q.Len()]})
+		return actorPair(0, q[0])
+	}
+	if name == "ergo_actor_m_onend" {
+		if actorN(m, c, actorExitKTaken) != 0 || phase == actorEnded {
+			return IntV(1)
+		}
+		actorPut(m, c, actorExitKActions, V{..unit(), Xs: actorGet(m, c, actorExitKActions).Xs.Append(args[1])})
+		return IntV(0)
+	}
+	if name == "ergo_actor_m_ended" {
+		return boolV(phase == actorEnded)
+	}
+	if name == "ergo_actor_m_exit_kind" {
+		if phase != actorEnded {
+			return Defect{Msg: wouldPark("an actor's exit")}
+		}
+		return IntV(actorExitKindOf(m, c))
+	}
+	if name == "ergo_actor_m_final" {
+		return match m.cells[c].Box.Get(actorExitKFinal) {
+		case option.Some as d:
+			d.Value
+		case option.None:
+			actorZero(m, c, actorKDescD)
+		}
+	}
+	let t = actorExitRunner(m, c)
+	let died = t >= 0 && m.cells[t].N == tasksStatusDefect
+	if name == "ergo_actor_m_defect_text" {
+		return tasksVStr(if died { tasksDefectText(tasksPlainRecordGet(m.cells[t]).reason) } else { "" })
+	}
+	actorGet(m, c, actorKRunner)
+}
+
+// ActorExitIsOneRecordAndOnEndRunsOnce: drawn interleavings of OnEnd,
+// Ended and the runner's end (take, each action, publish) on one cell,
+// against a list model: OnEnd adds while the end has not taken its
+// actions and fails Stopped after; the actions run once each, in the
+// order they came, all before the end is published; Ended is false until
+// then and true after; and the exit is one record that every reader, any
+// number of times, reads the same (Finished with the Done, else Halted).
+law ActorExitIsOneRecordAndOnEndRunsOnce(ops []uint8, done bool, d int) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let op = func(mm mut Machine, name string, args []V) V {
+		actorExtern(mm, name, args) catch { case Defect: IntV(-99) }
+	}
+	let h = op(&m, "ergo_actor_m_new", []V{IntV(mir.TInt), IntV(mir.TInt), IntV(0), IntV(1)})
+	let mut added = []int{}
+	let mut ran = []int{}
+	let mut taken = false
+	let mut ended = false
+	let mut ok = true
+	let mut next = 0
+	let mut steps = ops
+	// The runner always ends: the draw's tail takes and publishes.
+	for _ in 0..(ops.Len() + 2) {
+		steps = steps.Append(uint8(2)).Append(uint8(3))
+	}
+	for o in steps {
+		let k = int(o) % 4
+		if k == 0 {
+			let r = op(&m, "ergo_actor_m_onend", []V{h, IntV(next)}).N
+			ok = ok && r == (if taken { 1 } else { 0 })
+			if !taken {
+				added = added.Append(next)
+			}
+			next = next + 1
+		} else if k == 1 {
+			ok = ok && op(&m, "ergo_actor_m_ended", []V{h}).N == (if ended { 1 } else { 0 })
+		} else if k == 2 && !taken {
+			if done {
+				let _ = op(&m, "ergo_actor_m_final_set", []V{h, IntV(d)})
+			}
+			let _ = op(&m, "ergo_actor_m_end_take", []V{h})
+			taken = true
+		} else if k == 3 && taken && !ended {
+			let r = op(&m, "ergo_actor_m_end_next", []V{h})
+			if r.Xs[0].N == 0 {
+				ran = ran.Append(r.Xs[1].N)
+			} else {
+				let _ = op(&m, "ergo_actor_m_end", []V{h})
+				ended = true
+			}
+		}
+	}
+	let kind = if done { 0 } else { 1 }
+	let fin = if done { d } else { 0 }
+	for _ in 0..2 {
+		ok = ok && op(&m, "ergo_actor_m_exit_kind", []V{h}).N == kind && op(&m, "ergo_actor_m_final", []V{h}).N == fin && op(&m, "ergo_actor_m_ended", []V{h}).N == 1
+	}
+	ok && ended && ran == added && op(&m, "ergo_actor_m_onend", []V{h, IntV(next)}).N == 1
+}

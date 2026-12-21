@@ -34,7 +34,7 @@ let actorsNoTimer = -9223372036854775807 - 1
 // actorsFunc is whether actors.ergo lowers the extern target (its one
 // list; every other actor extern keeps its refusal by name).
 func actorsFunc(target string) bool {
-	target == actorsStart || target == actorsLive || target == actorsHalt || actorsLater(target) != "" || actorsChangesFunc(target)
+	target == actorsStart || target == actorsLive || target == actorsHalt || actorsExitFunc(target) || actorsLater(target) != "" || actorsChangesFunc(target)
 }
 
 // actorsLater is the unit of actor-rows.md that lowers the std/actor
@@ -46,7 +46,7 @@ func actorsLater(target string) string {
 		return ""
 	}
 	let name = target[v1.Len():target.Len()]
-	if name == "ActorEnded" || name == "ActorExitKind" || name == "ActorFinal" || name == "ActorFailure" || name == "ActorDefectReason" || name == "ActorDefect" || name == "ActorOnEnd" || name == "ActorHasLatest" || name == "ActorLatest" {
+	if name == "ActorHasLatest" || name == "ActorLatest" {
 		return "AR-5: the exit readers and OnEnd"
 	}
 	if name == "ActorFeed" {
@@ -87,7 +87,9 @@ func actorsExternFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey],
 	let failset = try failsOf(pb, pkg, ops[n+1], targs)
 	fb.result = result
 	fb.failset = failset
-	if target == actorsHalt {
+	if actorsExitFunc(target) {
+		try actorsExitBody(pb, &fb, target)
+	} else if target == actorsHalt {
 		// halt(a): Stop without its result (ActorHalt).
 		if n != 1 {
 			return refuse("actor: halt of \(n) parameters")
@@ -316,7 +318,7 @@ func actorsRunner(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	emit(&fb, ins(mir.OBranch, -1, hd, refuseL, finish))
 	label(&fb, finish)
 	let _ = actorsExt(&fb, -1, "ergo_actor_m_answer", []int{h, d})
-	let _ = actorsExt(&fb, -1, "ergo_actor_m_end", []int{h})
+	actorsExitEnd(pb, &fb, h, d)
 	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
 	// A Stop, or a drained queue: the last entry's exit action, the end.
 	label(&fb, endL)
@@ -325,7 +327,7 @@ func actorsRunner(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	let ends = newLabel(&fb)
 	emit(&fb, ins(mir.OBranch, -1, he, refuseL, ends))
 	label(&fb, ends)
-	let _ = actorsExt(&fb, -1, "ergo_actor_m_end", []int{h})
+	actorsExitEnd(pb, &fb, h, -1)
 	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
 	label(&fb, refuseL)
 	let _ = actorsExt(&fb, -1, "ergo_actor_m_refuse", []int{h, constStr(pb, &fb, "actor.start: a state with an exit action waits on AR-7")})
