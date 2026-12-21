@@ -33,19 +33,58 @@ func lowerBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 	try retValue(pb, fb, v)
 }
 
-// retValue returns l: as the result when it is (or widens to) the
-// result's type, else as the failure of the function's fails row it is.
+// retValue returns l as the result, widened to the result's type. A value
+// that fails the function never comes here: the checker's ending fact
+// sends it to failLocal at its ending (controlEnding).
 func retValue(pb mut Pb, fb mut Fb, l int) fails Refused {
-	let have = fb.locals[l]
-	for i, f in fb.failset {
-		if have == f && have != fb.result {
-			emit(fb, ins(mir.OFail, -1, l, i, -1))
-			return
-		}
-	}
 	let r = try coerce(pb, fb, l, fb.result)
 	emit(fb, ins(mir.ORet, -1, if fb.result == mir.TUnit { -1 } else { r }, -1, -1))
 }
+
+// controlEnding is whether x, a value that may end the function, fails it:
+// the checker's ending fact (expr.EndingFactAt), never a derivation from
+// the local's type. A return (ret) in a function with a fails row that the
+// checker said nothing of is refused by name: the checker gives every
+// ending a fact. A tail expression the checker said nothing of ends no
+// function (an if's or a match's value inside a body): it is no failure.
+func controlEnding(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], ret bool) bool fails Refused {
+	let at = try unparen(pb, fb, x)
+	match expr.EndingFactAt((try typedOf(pb, fb)).T.Endings, try pnode(pb, fb, at)) {
+	case expr.EndsFailing:
+		true
+	case expr.EndsValued:
+		false
+	case expr.EndsUnsaid:
+		if ret && fb.failset.Len() > 0 {
+			return refuse("return: the checker gave no ending fact for its value")
+		}
+		false
+	}
+}
+
+// AnEndingValueOfTheFailsRowFailsOnTheNativeRoute: in a generic function
+// "T fails E", a value of E that ends it fails it and a value of T is its
+// result, as the Go route decides from the checked type (the checker's
+// ending fact, controlEnding): as its last expression, a tail match arm's,
+// "return e", a catch arm's binding returned, a tail if's branch and the
+// value of a tail "try", at distinct T and E, at T == E and at T a union
+// holding E's argument.
+// Mutant: nb2-ending-fact-tail-is-a-value.
+// Mutant: nb2-ending-fact-return-is-a-value.
+// Mutant: nb2-ending-fact-valued-fails.
+law AnEndingValueOfTheFailsRowFailsOnTheNativeRoute(shape uint8, inst uint8, bad bool) {
+	let fname = []string{"last", "arm", "pick", "caught", "tailIf", "tailTry"}[int(shape)%6]
+	let i = int(inst) % 3
+	let targs = if i == 0 { "[int, X]" } else if i == 1 { "[X, X]" } else { "[U, X]" }
+	let v = if i == 0 { "7" } else if i == 1 { "X" } else { "Y" }
+	let back = if i == 0 { "0" } else if i == 1 { "X" } else { "Y" }
+	let src = controlEndingSrc + "func Main(argc int) int {\n\tlet mut failed = 0\n\tlet _ = " + fname + targs + "(" + v + ", X, \(bad)) catch {\n\tcase X:\n\t\tfailed = 1\n\t\t" + back + "\n\t}\n\tfailed\n}\n"
+	let (got, st) = controlRunMain(src)
+	assert st == "ok"
+	got == if bad { 1 } else { 0 }
+}
+
+let controlEndingSrc = "type X {}\n\ntype Y {}\n\ntype U = X | Y\n\nfunc last[T, E](v T, e E, bad bool) T fails E {\n\tif !bad {\n\t\treturn v\n\t}\n\te\n}\n\nfunc arm[T, E](v T, e E, bad bool) T fails E {\n\tmatch bad {\n\tcase true:\n\t\te\n\tcase false:\n\t\tv\n\t}\n}\n\nfunc pick[T, E](v T, e E, bad bool) T fails E {\n\tif bad {\n\t\treturn e\n\t}\n\treturn v\n}\n\nfunc caught[T, E](v T, e E, bad bool) T fails E {\n\tlet r = pick[T, E](v, e, bad) catch {\n\tcase err:\n\t\treturn err\n\t}\n\tr\n}\n\nfunc tailIf[T, E](v T, e E, bad bool) T fails E {\n\tif bad {\n\t\te\n\t} else {\n\t\tv\n\t}\n}\n\nfunc tailTry[T, E](v T, e E, bad bool) T fails E {\n\ttry pick[T, E](v, e, bad)\n}\n\n"
 
 // failLocal fails the function with l, a failure of its fails row.
 func failLocal(pb mut Pb, fb mut Fb, l int) fails Refused {
@@ -80,6 +119,14 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 	case syntax.ExprStmt as es:
 		if want != mir.TUnit {
 			try noBarePlace(pb, fb, es.X)
+		}
+		if try controlEnding(pb, fb, es.X, false) {
+			// A value that ends the function and fails it (the checker's
+			// ending fact): it leaves here, as "return e" does.
+			let v = try lowerExpr(pb, fb, es.X, if fb.failset.Len() == 1 { fb.failset[0] } else { -1 })
+			try closeEnclosing(pb, fb, n) // the blocks left release (R5)
+			try failLocal(pb, fb, v)
+			return deadLocal(fb, want)
 		}
 		try exprTo(pb, fb, es.X, want)
 	case syntax.IfStmt as is:
@@ -354,10 +401,16 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 				try failLocal(pb, fb, v)
 				return
 			}
-			let want = if fb.result == mir.TUnit && fb.failset.Len() == 1 { fb.failset[0] } else { fb.result }
-			let v = try lowerExpr(pb, fb, x.Value, want)
+			// The checker's ending fact says whether the value fails the
+			// function or is its result (controlEnding).
+			let failing = try controlEnding(pb, fb, x.Value, true)
+			let v = try lowerExpr(pb, fb, x.Value, if !failing { fb.result } else if fb.failset.Len() == 1 { fb.failset[0] } else { -1 })
 			try closeEnclosing(pb, fb, n) // the blocks left release (R5)
-			try retValue(pb, fb, v)
+			if failing {
+				try failLocal(pb, fb, v)
+			} else {
+				try retValue(pb, fb, v)
+			}
 		case option.None:
 			try closeEnclosing(pb, fb, n) // the blocks left release (R5)
 			emit(fb, ins(mir.ORet, -1, -1, -1, -1))
