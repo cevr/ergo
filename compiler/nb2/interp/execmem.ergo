@@ -378,7 +378,7 @@ func execmemRefStep(rs []execmemRef, k int, i int, a int, b int) ([]execmemRef, 
 	let pid = 1000 + b%2
 	let mut xs = rs
 	if k == 0 {
-		return (xs.Append(execmemRef{mem: mem, pid: pid, exited: false, status: 0, sig: 0, detached: false, out: a%3 == 0, err: b%3 == 1, ended: false, chunks: []string{}, rstatus: 0, token: rs.Len() + 1}), "new \(rs.Len()+1)")
+		return (xs.Append(execmemRef{mem: mem, pid: pid, exited: false, status: 0, sig: 0, detached: false, out: a%3 == 0, err: b%3 == 1, ended: false, chunks: []string{}, rstatus: 0, token: rs.Len() + 1}), "new \(rs.Len() + 1)")
 	}
 	if k == 12 {
 		return (xs, "refused")
