@@ -391,7 +391,8 @@ func distinct(ws []uint32) bool {
 func parks(sym string) bool {
 	let waits = []string{
 		"ergo_actor_send", "ergo_actor_ask", "ergo_actor_live_state", "ergo_actor_feed", "ergo_actor_work_send", "ergo_actor_wait",
-		"ergo_actor_drain",
+		"ergo_actor_drain", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop",
+		"ergo_actor_clo_drain",
 	}
 	let mut p = strings.HasPrefix(sym, "ergo_sup_") && sym != "ergo_sup_start" && sym != "ergo_sup_actor"
 	for w in waits {

@@ -289,7 +289,6 @@ func Scheduler() []Source {
 		Source{Name: "actor.h", Bytes: actorH},
 		Source{Name: "actor.c", Bytes: actorRtC},
 		Source{Name: "sup.c", Bytes: supC},
-		Source{Name: "actor_clo.c", Bytes: actorCloC},
 	}
 }
 
