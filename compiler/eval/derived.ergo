@@ -176,9 +176,10 @@ func derivedGap(prog mut Program, fb FnBuilder, id dense.ID[syntax.Node], reason
 }
 
 // derivedOps is the operations of the capability written at sNode, each
-// at the capability's type arguments, read from its declaration in the
-// package that declares it; false when sNode names no operation type
-// whose operations are each a field of a function type.
+// at the capability's type arguments, read from the table of the package
+// that declares it (derivedOpsAt), the law's own or another; false when
+// sNode names no operation type whose operations are each a field of a
+// function type.
 func derivedOps(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, sNode dense.ID[syntax.Node]) (bool, []derivedOp) {
 	let env = envAt(ctx, parsedAt(ctx, fb.File), fb.TypeParams)
 	let st = types.Resolve(&ctx.TypeCtx.S, env, sNode)
@@ -209,16 +210,116 @@ func derivedOps(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, sNod
 	if sname == "" {
 		return (false, []derivedOp{})
 	}
-	if spkg == ctx.PkgIdx {
-		return derivedOpsIn(prog, &ctx.TypeCtx, sharedOf(ctx).Parsed, sharedOf(ctx).Kinds, sharedOf(ctx).Ext, sharedOf(ctx).Foreign, sharedOf(ctx).Ifaces, sname, sargs)
-	}
-	for d in ctx.K.Deps {
-		if d.Path == prog.PkgPaths[int(spkg)] {
-			let mut tctx = TypeImportCtx{PkgIdx: spkg, PkgPath: d.Path, S: d.S, K: d.K, Visited: Map[string, uint32]{}, PkgMap: ctx.PkgMap}
-			return derivedOpsIn(prog, &tctx, d.K.Parsed, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces, sname, sargs)
+	derivedOpsAt(prog, spkg, sname, sargs)
+}
+
+// derivedRegisterOps puts in prog.DerivedOps, under its declaration's key,
+// the operations of each operation type the package ctx imports declares,
+// generic or not, with the type's parameters as parameters: the one place
+// that holds the package's store and syntax whole (registerDepTypes), as
+// a package that imports it compiles without them (buildUnitCtx's kSlim).
+func derivedRegisterOps(prog mut Program, ctx mut TypeImportCtx) {
+	let k = ctx.K
+	for p in k.Parsed {
+		if p.Failed || syntax.KindOf(p.Tree, syntax.Root(p.Tree)) != syntax.KFile {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let dc = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, dc) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, dc)
+			let isIface = match dense.Unpack(td.Spec) {
+			case option.Some{Value: sp}:
+				syntax.KindOf(p.Tree, sp) == syntax.KInterfaceType
+			case option.None:
+				false
+			}
+			if !isIface {
+				continue
+			}
+			let (tps, _) = extractTypeParamNames(prog, p, td.TypeParams)
+			let mut params = []uint32{}
+			for j in 0..tps.Len() {
+				params = params.Append(InternParam(&prog.Types, uint32(j)))
+			}
+			let name = textOfNameNode(p, td.Name)
+			let (ok, ops) = derivedOpsIn(prog, ctx, k.Parsed, k.Kinds, k.Ext, k.Foreign, k.Ifaces, name, params)
+			if ok {
+				prog.DerivedOps[LookupDeclKey(ctx.PkgIdx, name, []uint32{})] = ops
+			}
 		}
 	}
-	(false, []derivedOp{})
+}
+
+// derivedOpsAt is the operations of the operation type name of package
+// pkg at the type arguments args: its entry in prog.DerivedOps read at
+// args, once per instance (the instance's operations are kept there under
+// the instance's key); false when the package declares no such type.
+func derivedOpsAt(prog mut Program, pkg uint32, name string, args []uint32) (bool, []derivedOp) {
+	let key = LookupDeclKey(pkg, name, args)
+	match prog.DerivedOps.Get(key) {
+	case option.Some{Value: done}:
+		return (true, done)
+	case option.None:
+	}
+	let ops = match prog.DerivedOps.Get(LookupDeclKey(pkg, name, []uint32{})) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return (false, []derivedOp{})
+	}
+	let mut out = []derivedOp{}
+	for op in ops {
+		let mut faults = []uint32{}
+		for f in op.faults {
+			faults = faults.Append(derivedSubst(&prog.Types, f, args))
+		}
+		out = out.Append(derivedOp{name: op.name, sig: derivedSubst(&prog.Types, op.sig, args), args: derivedSubst(&prog.Types, op.args, args), result: derivedSubst(&prog.Types, op.result, args), faults: faults})
+	}
+	prog.DerivedOps[key] = out
+	(true, out)
+}
+
+// derivedSubst is t with args for the parameters it names, into function
+// types and failure rows too (substGenericRuntimeType keeps those as they
+// are): an operation's signature at its type's arguments.
+func derivedSubst(tp mut TypePool, t uint32, args []uint32) uint32 {
+	if args.Len() == 0 || t == TypeVoid || int(t) >= tp.Kind.Len() {
+		return t
+	}
+	let k = tp.Kind[int(t)]
+	let start = int(tp.Aux[int(t)])
+	if k == KindFunc || k == KindTuple || (k == KindUnion && tp.Name[int(t)] == "") {
+		let mut parts = []uint32{}
+		for i in 0..int(tp.Count[int(t)]) {
+			parts = parts.Append(derivedSubst(tp, tp.FieldType[start+i], args))
+		}
+		if k == KindFunc {
+			return InternFunc(tp, parts, derivedSubst(tp, tp.Elem[int(t)], args), derivedSubst(tp, tp.Fails[int(t)], args))
+		}
+		if k == KindTuple {
+			return InternTuple(tp, parts)
+		}
+		let u = AllocNamedType(tp, KindUnion, tp.Pkg[int(t)], "", uint32(0))
+		SetUnionVariants(tp, u, parts)
+		return u
+	}
+	if k == KindSlice {
+		return InternSlice(tp, derivedSubst(tp, tp.Elem[int(t)], args))
+	}
+	if k == KindArray {
+		return InternArray(tp, tp.Aux[int(t)], derivedSubst(tp, tp.Elem[int(t)], args))
+	}
+	if k == KindMap {
+		return InternMap(tp, derivedSubst(tp, tp.Elem[int(t)], args), derivedSubst(tp, tp.Aux[int(t)], args))
+	}
+	if k == KindPointer {
+		return InternPointer(tp, derivedSubst(tp, tp.Elem[int(t)], args))
+	}
+	substGenericRuntimeType(tp, t, args)
 }
 
 // derivedOpsIn is the operations of the operation type name declared in
@@ -576,8 +677,10 @@ func derivedFaultValue(prog mut Program, vm mut VM, fieldVal Val, fieldT uint32,
 }
 
 // derivedLawSrc is a program of a wrapping derived provider W over a
-// capability Cap of n operations (Cap[T] at int when generic; W over W
-// when nested), whose plan (FOp, NewFOp, Wrap, Draw) needs no
+// capability Cap of n operations (Cap[T] at int when generic, its
+// failure fB then fB[T]; W over W when nested), as (lib, main): Cap and
+// its failures are declared in package lib when imported, main's own
+// otherwise (lib empty), and the plan W's package declares, whose plan (FOp, NewFOp, Wrap, Draw) needs no
 // scope.InForce: Wrap injects the failure injects(op) names, or runs
 // inner; Draw answers n-1. Each operation's shape is drawn from a and
 // b: zero to two parameters, an int result or none, zero to two declared
@@ -587,9 +690,14 @@ func derivedFaultValue(prog mut Program, vm mut VM, fieldVal Val, fieldT uint32,
 // failure index injected (-1 or past the last: none). The
 // test asserts the Go route's verdict: an injected failure caught by its
 // type with inner never run, else inner's value with inner run once.
-func derivedLawSrc(n int, a uint32, b uint32, generic bool, nested bool) string {
+func derivedLawSrc(n int, a uint32, b uint32, generic bool, nested bool, imported bool) (string, string) {
 	let tp = if generic { "T" } else { "int" }
-	let capT = if generic { "Cap[int]" } else { "Cap" }
+	let q = if imported { "lib." } else { "" }
+	let na = if imported { "FA" } else { "fA" }
+	let nb = if imported { "FB" } else { "fB" }
+	let nbT = nb + (if generic { "[T]" } else { "" })
+	let nbI = q + nb + (if generic { "[int]" } else { "" })
+	let capT = q + (if generic { "Cap[int]" } else { "Cap" })
 	let mut decl = ""
 	let mut impls = ""
 	let mut uses = ""
@@ -610,15 +718,15 @@ func derivedLawSrc(n int, a uint32, b uint32, generic bool, nested bool) string 
 			implParams = implParams + ", " + (if j == 0 { "x0 int" } else { "x1 string" })
 			args = args + sep + (if j == 0 { "1" } else { "\"s\"" })
 		}
-		let names = if f == 0 { []string{} } else if f == 1 { []string{"fA"} } else { []string{"fA", "fB"} }
-		let failsTxt = if f == 0 { "" } else { " fails " + strings.Join(names, " | ") }
-		decl = decl + "\tOp\(i)(\(params))" + (if hasRes { " " + tp } else { "" }) + failsTxt + ",\n"
+		let declFails = if f == 0 { "" } else if f == 1 { " fails " + na } else { " fails " + na + " | " + nbT }
+		let failsTxt = if f == 0 { "" } else if f == 1 { " fails " + q + na } else { " fails " + q + na + " | " + nbI }
+		decl = decl + "\tOp\(i)(\(params))" + (if hasRes { " " + tp } else { "" }) + declFails + ",\n"
 		impls = impls + "func Op\(i)(m mem\(implParams))" + (if hasRes { " int" } else { "" }) + failsTxt + " {\n\tm.calls.Update(func(k int) int { k + 1 })\n" + (if hasRes { "\t\(10 + i)\n" } else { "" }) + "}\n\n"
 		injects = injects + "\tif op == \"Op\(i)\" {\n\t\treturn \(inj)\n\t}\n"
 		let tail = if hasRes { "\t\t0 - 1\n" } else { "\t\tok\(i) = false\n" }
 		let mut handlers = ""
-		for nm in names {
-			handlers = handlers + (if nm == "fA" { "\tcase fA:\n\t\tgot = got + \"A,\"\n" } else { "\tcase fB as e:\n\t\tgot = got + \"B\\(e.Code)\\(e.Why),\"\n" }) + tail
+		for j in 0..f {
+			handlers = handlers + (if j == 0 { "\tcase " + q + na + ":\n\t\tgot = got + \"A,\"\n" } else { "\tcase " + nbI + " as e:\n\t\tgot = got + \"B\\(e.Code)\\(e.Why),\"\n" }) + tail
 		}
 		let call = "c.Op\(i)(\(args))"
 		uses = uses + (if hasRes && f > 0 {
@@ -638,14 +746,17 @@ func derivedLawSrc(n int, a uint32, b uint32, generic bool, nested bool) string 
 		}
 	}
 	let wrap = if nested { "W[\(capT)](W[\(capT)](inner))" } else { "W[\(capT)](inner)" }
-	let caps = if generic { "type Cap[T] {\n" + decl + "}\n\ntype mem { calls sync.Ref[int] } implements Cap[int]\n\n" } else { "type Cap {\n" + decl + "}\n\ntype mem { calls sync.Ref[int] } implements Cap\n\n" }
-	let run = if generic { "\tlet got = use(" + wrap + ")\n" } else { "\tlet w = " + wrap + "\n\tlet got = with context { Cap: w } {\n\t\tuseCtx()\n\t}\n" }
-	let useFn = if generic {
-		"func use(c Cap[int]) string {\n\tlet mut got = \"\"\n" + uses + "\tgot\n}\n\n"
+	let own = "type " + na + " {}\n\ntype " + nbT + " { Code " + tp + ", Why string }\n\n" + (if generic { "type Cap[T] {\n" } else { "type Cap {\n" }) + decl + "}\n\n"
+	let caps = (if imported { "" } else { own }) + "type mem { calls sync.Ref[int] } implements " + capT + "\n\n"
+	let byParam = generic || imported
+	let run = if byParam { "\tlet got = use(" + wrap + ")\n" } else { "\tlet w = " + wrap + "\n\tlet got = with context { Cap: w } {\n\t\tuseCtx()\n\t}\n" }
+	let useFn = if byParam {
+		"func use(c " + capT + ") string {\n\tlet mut got = \"\"\n" + uses + "\tgot\n}\n\n"
 	} else {
 		"func useCtx() string needs Cap {\n\tlet mut got = \"\"\n" + strings.ReplaceAll(uses, "c.Op", "Cap.Op") + "\tgot\n}\n\n"
 	}
-	"import sync\n\ntype Of[T] {}\n\ntype NoArgs {}\n\ntype FOp[A, G] { op string, faults []string }\n\nfunc NewFOp[A, G](op string, faults []string) FOp[A, G] {\n\tFOp[A, G]{op: op, faults: faults}\n}\n\nfunc injects(op string) int {\n" + injects + "\t0 - 1\n}\n\nfunc Wrap[A, G, T, E](r FOp[A, G], inner func() T fails E, failWith func(idx int) T fails E) T fails E {\n\tlet k = injects(r.op)\n\tif k < 0 || k >= r.faults.Len() {\n\t\treturn try inner()\n\t}\n\ttry failWith(k)\n}\n\nfunc Draw[A, G](r FOp[A, G], n uint64) uint64 {\n\tlet _ = r\n\tn - uint64(1)\n}\n\ntype W[S] derive Provider(Of[S](), Of[FOp](), Of[NoArgs]())\n\ntype fA {}\n\ntype fB { Code int, Why string }\n\n" + caps + impls + useFn + "test Drawn {\n\tlet inner = mem{calls: sync.NewRef[int](0)}\n" + run + "\tassert got == \"" + want + "\" && inner.calls.Get() == \(calls)\n}\n"
+	let main = (if imported { "import lib\n" } else { "" }) + "import sync\n\ntype Of[T] {}\n\ntype NoArgs {}\n\ntype FOp[A, G] { op string, faults []string }\n\nfunc NewFOp[A, G](op string, faults []string) FOp[A, G] {\n\tFOp[A, G]{op: op, faults: faults}\n}\n\nfunc injects(op string) int {\n" + injects + "\t0 - 1\n}\n\nfunc Wrap[A, G, T, E](r FOp[A, G], inner func() T fails E, failWith func(idx int) T fails E) T fails E {\n\tlet k = injects(r.op)\n\tif k < 0 || k >= r.faults.Len() {\n\t\treturn try inner()\n\t}\n\ttry failWith(k)\n}\n\nfunc Draw[A, G](r FOp[A, G], n uint64) uint64 {\n\tlet _ = r\n\tn - uint64(1)\n}\n\ntype W[S] derive Provider(Of[S](), Of[FOp](), Of[NoArgs]())\n\n" + caps + impls + useFn + "test Drawn {\n\tlet inner = mem{calls: sync.NewRef[int](0)}\n" + run + "\tassert got == \"" + want + "\" && inner.calls.Get() == \(calls)\n}\n"
+	(if imported { own } else { "" }, main)
 }
 
 // DerivedProviderOperationRunsWrap: an operation called on a wrapping
@@ -654,15 +765,24 @@ func derivedLawSrc(n int, a uint32, b uint32, generic bool, nested bool) string 
 // failure is the declared failure Wrap names, its payload drawn by Draw,
 // and inner is not run; otherwise inner runs once and its value is the
 // call's. Over one to four drawn operations, a capability with and
-// without type arguments, and a derived provider wrapping another (wf10
+// without type arguments, declared in the law's package or imported, and
+// a derived provider wrapping another (wf10
 // EVAL-SEES-A-FAULT-INJECTED-THROUGH-A-DERIVED-PROVIDER: the conversion
 // retagged inner, so Wrap never ran and std/testing's Faulty laws were
-// false). Mutants: eval-derived-conversion-retags-inner,
-// eval-derived-operation-skips-wrap, eval-derived-failwith-does-not-fail.
+// false; wf10 EVAL-A-DERIVED-PROVIDER-OVER-AN-IMPORTED-OPERATION-TYPE-RUNS-ITS-WRAP:
+// an imported capability's operations were not found, the own gap of
+// testing.Faulty[jobs.Gate] and the like). Mutants:
+// eval-derived-conversion-retags-inner, eval-derived-operation-skips-wrap,
+// eval-derived-failwith-does-not-fail,
+// eval-derived-imported-operation-type-takes-gap,
+// eval-derived-ops-table-drops-generic,
+// eval-derived-ops-use-skips-substitution.
 law DerivedProviderOperationRunsWrap(a uint32, b uint32, shape uint8) {
 	let n = int(shape%uint8(4)) + 1
 	let generic = (shape & uint8(4)) != uint8(0)
 	let nested = (shape & uint8(8)) != uint8(0)
-	let lines = verdictLinesOf(derivedLawSrc(n, a, b, generic, nested))
+	let imported = (shape & uint8(16)) != uint8(0)
+	let (lib, main) = derivedLawSrc(n, a, b, generic, nested, imported)
+	let lines = if imported { verdictLinesOf2(lib, main) } else { verdictLinesOf(main) }
 	lines.Len() == 1 && lines[0] == "ok Drawn"
 }
