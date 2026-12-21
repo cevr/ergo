@@ -750,6 +750,9 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 	if (op == ORefLoad || op == ORefStore) && !(tyOf(f, x.A) >= 0 && tys[tyOf(f, x.A)].Kind == KRef && tys[tyOf(f, x.A)].Elem == tyOf(f, if op == ORefLoad { x.D } else { x.B })) {
 		errs = errs.Append("\(f.Name): \(opName(op)) through local \(x.A) at \(i) (want a ref of the value's type)")
 	}
+	if op == OIfaceRef && !(tyOf(f, x.A) >= 0 && tys[tyOf(f, x.A)].Kind == KCap && tyOf(f, x.D) >= 0 && tys[tyOf(f, x.D)].Kind == KRef) {
+		errs = errs.Append("\(f.Name): ifaceref of local \(x.A) into local \(x.D) at \(i) (want an interface, into a ref)")
+	}
 	if op == ORefField && !refFieldTyped(tys, tyOf(f, x.A), x.B, tyOf(f, x.D)) {
 		errs = errs.Append("\(f.Name): reffield of field \(x.B) through local \(x.A) into local \(x.D) at \(i) (want a ref of a record, into a ref of its field's type)")
 	}
