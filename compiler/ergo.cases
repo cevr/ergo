@@ -22,6 +22,7 @@ property compiler/eval.BuiltinsAppendFromAgreesWithGo tape h1:v0kqCF1+k0XZfypK6A
 property compiler/eval.ConvertedValueSharesItsCell tape h1:HjL3lZGGiLwMZO89dj6y303ZzCYSQnolHviJtmctWd0= -
 property compiler/eval.FieldReadThroughAMutParameterIsTheField tape h1:jHeQ0PVsN5oSCEB5NBdqW6OyFtKSzSMMdGceY3L9jTk= -
 property compiler/eval.ImportedTypeAndFunctionOfOneNameUseTheCheckersChoice tape h1:shPcW5HiF8OlX9XhymvnbNU1ftiH5rf6v/4szQw42bY= -
+property compiler/eval.InForceCapturesAndWithRebinds tape h1:oroPNV+ea0or8JMlqYPuqKfj93ioW9zMgwF7NGfe3zw= -
 property compiler/eval.InstanceBuiltInAGenericFunctionIsTheCallersInstance tape h1:pv+84duT6qMskxLt88+2Bz8gElSMDwuvb4dysnnFMUw= -
 property compiler/eval.MachineFormsBuildOrRefuseAsStageZero tape h1:nkl3Ed6CKxeyhvt5UsXb3LCfezqzjR9FLXqsWAmfh+M= 1
 property compiler/eval.MachineStepBareVariantPatternFindsItsCase tape h1:DCLPKb5NWinip4CwSfiCURSxiV3AK41yVo1B0eyl4vA= -
