@@ -289,6 +289,18 @@
       "killers": [
         "compiler/nb2/mir:law:RefsKeyByTheirPointeesLayout"
       ]
+    },
+    {
+      "name": "mir-verify-admits-an-op-table-method-of-another-arity",
+      "origin": "wf10 NB2-FROMCHECK-A-FOREIGN-AUTHORITY-REACHES-A-PROVIDERS-OPERATION-THROUGH-ITS-OPERATION-TYPE-AND-INTO-A-TASK r1",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "typeErrs",
+      "from": "\t\t\tif g >= 0 && g < p.Funcs.Len() && o.T >= 0 && o.T < tys.Len() && tys[o.T].Kind == KFunc && p.Funcs[g].Params != tys[o.T].Params.Len()+1 {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "Verify refuses an operation's table whose method takes another count of parameters than the provider and the operation's, the words a call through the table passes.",
+      "killers": [
+        "compiler/nb2/mir:law:AnOpTableMethodTakesTheTablesWords"
+      ]
     }
   ]
 }
