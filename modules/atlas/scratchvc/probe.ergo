@@ -1,0 +1,223 @@
+// Package scratchvc is a scratch probe (deleted before the hand-back).
+import fs
+import github.com/cevr/ergo/modules/atlas/stateimage
+import github.com/cevr/ergo/modules/atlas/turn
+import os
+import sync
+
+type Probe {
+	Map(path string) fs.Mapped fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge,
+	Write(path string, text string) fails fs.NotFound | fs.Denied | fs.Failed,
+	Open(path string) stateimage.View fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge | stateimage.NotAnImage | stateimage.UnknownVersion | stateimage.Truncated | stateimage.ChecksumMismatch | stateimage.Malformed,
+	law Exit1(requests []turn.RequestState) { stage(requests) != 1 },
+	law Exit2(requests []turn.RequestState) { stage(requests) != 2 },
+	law Exit3(requests []turn.RequestState) { stage(requests) != 3 },
+	law Exit5(requests []turn.RequestState) { stage(requests) != 5 },
+	law Exit6(requests []turn.RequestState) { stage(requests) != 6 },
+	law Exit7(requests []turn.RequestState) { stage(requests) != 7 },
+	law Box1Copy() { box1Copy() },
+	law Box1Field() { box1Field() },
+	law Box3Copy() { box3Copy() },
+	law Box3OwnCopy() { box3OwnCopy() },
+	law ViewDirectCopy() { viewDirectCopy() },
+	law WatchOrder() { watchOrder() },
+}
+
+type probeHost {
+	files fs.Host,
+	images stateimage.Host,
+} implements Probe
+
+func Map(p probeHost, path string) fs.Mapped fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge {
+	try fs.MapBounded(p.files, path, 1 << 20)
+}
+
+func Open(p probeHost, path string) stateimage.View fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge | stateimage.NotAnImage | stateimage.UnknownVersion | stateimage.Truncated | stateimage.ChecksumMismatch | stateimage.Malformed { try p.images.Open(path) }
+
+func Write(p probeHost, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed { try fs.WriteFile(p.files, path, text) }
+
+let onProbe = context needs os.TestAmbient { Probe: probeHost{files: fs.NewTestHost(), images: stateimage.NewTestHost()} }
+
+func probeScope(v mut stateimage.View) int {
+	let h = v
+	let inside = h.Size()
+	h.Close()
+	inside
+}
+
+func stage(requests []turn.RequestState) int needs Probe {
+	let mut img = stateimage.NewImage()
+	stateimage.Add(&img, stateimage.RequestLayout, requests) catch {
+	case stateimage.BadLayout, stateimage.DuplicateKind:
+		return 1
+	}
+	Probe.Write("image", stateimage.Bytes(img)) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return 2
+	}
+	let mut v = Probe.Open("image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge, stateimage.NotAnImage, stateimage.UnknownVersion, stateimage.Truncated, stateimage.ChecksumMismatch, stateimage.Malformed:
+		return 3
+	}
+	let before = v.Size()
+	let inside = probeScope(&v)
+	let after = v.Size()
+	if before <= 0 {
+		return 5
+	}
+	if inside != before {
+		return 6
+	}
+	if after != 0 {
+		return 7
+	}
+	0
+}
+
+type Box1 { m fs.Mapped } implements Closer
+
+func Close(b Box1) {}
+
+type Box3 {
+	m    fs.Mapped,
+	path string,
+	xs   []int,
+} implements Closer
+
+func Close(b Box3) {}
+
+func probeBox1Scope(b mut Box1) int {
+	let h = b
+	let n = h.m.Size()
+	h.Close()
+	n
+}
+
+func probeBox1FieldScope(b mut Box1) int {
+	let h = b.m
+	let n = h.Size()
+	h.Close()
+	n
+}
+
+func probeBox3Scope(b mut Box3) int {
+	let h = b
+	let n = h.m.Size()
+	h.Close()
+	n
+}
+
+func probeMakeBox3(m own fs.Mapped, path string) Box3 { Box3{m: m, path: path, xs: []int{1, 2}} }
+
+func box1Copy() bool needs Probe {
+	Probe.Write("f1", "hello") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let m = Probe.Map("f1") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge:
+		return false
+	}
+	let mut b = Box1{m: m}
+	let inside = probeBox1Scope(&b)
+	inside == 5 && b.m.Size() == 0
+}
+
+func box1Field() bool needs Probe {
+	Probe.Write("f2", "hello") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let m = Probe.Map("f2") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge:
+		return false
+	}
+	let mut b = Box1{m: m}
+	let inside = probeBox1FieldScope(&b)
+	inside == 5 && b.m.Size() == 0
+}
+
+func box3Copy() bool needs Probe {
+	Probe.Write("f3", "hello") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let m = Probe.Map("f3") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge:
+		return false
+	}
+	let mut b = Box3{m: m, path: "f3", xs: []int{1}}
+	let inside = probeBox3Scope(&b)
+	inside == 5 && b.m.Size() == 0
+}
+
+func box3OwnCopy() bool needs Probe {
+	Probe.Write("f4", "hello") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let m = Probe.Map("f4") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge:
+		return false
+	}
+	let mut b = probeMakeBox3(m, "f4")
+	let inside = probeBox3Scope(&b)
+	inside == 5 && b.m.Size() == 0
+}
+
+func probeOpenView() stateimage.View fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge | stateimage.NotAnImage | stateimage.UnknownVersion | stateimage.Truncated | stateimage.ChecksumMismatch | stateimage.Malformed needs Probe {
+	let img = stateimage.NewImage()
+	try Probe.Write("image2", stateimage.Bytes(img))
+	try Probe.Open("image2")
+}
+
+func viewDirectCopy() bool needs Probe {
+	let mut v = probeOpenView() catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge, stateimage.NotAnImage, stateimage.UnknownVersion, stateimage.Truncated, stateimage.ChecksumMismatch, stateimage.Malformed:
+		return false
+	}
+	let before = v.Size()
+	let inside = probeScope(&v)
+	before > 0 && inside == before && v.Size() == 0
+}
+
+
+type watch { n sync.Ref[int] } implements Closer
+
+func Close(w watch) { w.n.Update(func(v int) int { v*10 + 7 }) }
+
+type BoxW {
+	a fs.Mapped,
+	w watch,
+	b fs.Mapped,
+} implements Closer
+
+func Close(b BoxW) {}
+
+func probeBoxWScope(b mut BoxW) {
+	let h = b
+	h.Close()
+}
+
+func watchOrder() bool needs Probe {
+	Probe.Write("f6", "hello") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	Probe.Write("f7", "bb") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let a = Probe.Map("f6") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge:
+		return false
+	}
+	let c = Probe.Map("f7") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge:
+		return false
+	}
+	let log = sync.NewRef[int](0)
+	let mut b = BoxW{a: a, w: watch{n: log}, b: c}
+	probeBoxWScope(&b)
+	log.Get() == 7 && b.a.Size() == 0 && b.b.Size() == 0
+}

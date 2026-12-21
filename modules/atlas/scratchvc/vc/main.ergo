@@ -1,0 +1,31 @@
+import fs
+import io
+import os
+
+type Box1 { m fs.Mapped } implements Closer
+
+func Close(b Box1) {}
+
+func scope(b mut Box1) int {
+	let h = b
+	let n = h.m.Size()
+	h.Close()
+	n
+}
+
+func main() needs io.Console | os.Ambient {
+	let h = fs.NewHost()
+	fs.WriteFile(h, "/tmp/nb2vc-small.txt", "hello") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		io.Console.Println("write failed")
+		return
+	}
+	let m = fs.MapBounded(h, "/tmp/nb2vc-small.txt", 1 << 20) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge:
+		io.Console.Println("map failed")
+		return
+	}
+	let mut b = Box1{m: m}
+	let inside = scope(&b)
+	io.Console.Println("inside=\(inside) after=\(b.m.Size())")
+}
