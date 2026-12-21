@@ -1,0 +1,6 @@
+import mpv/fold
+
+test StoreThroughACall {
+	fold.A()["x"] = 1
+	assert true
+}

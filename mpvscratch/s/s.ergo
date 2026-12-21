@@ -1,0 +1,56 @@
+import maps
+import option
+import strings
+
+type Fold {} implements maps.Hashing[string]
+
+func Hash(_ Fold, s string) uint64 { maps.Hash(strings.ToLower(s)) }
+
+func Equal(_ Fold, a string, b string) bool { strings.ToLower(a) == strings.ToLower(b) }
+
+func filled() Map[string, int, Fold] { Map[string, int, Fold]{}.Put("Web", 1).Put("db", 2) }
+
+test SiteIndexWrite {
+	let mut m = Map[string, int, Fold]{}
+	m["Web"] = 1
+	m["WEB"] = 2
+	assert m.Len() == 1 && m.Get("web") == option.Some[int]{Value: 2}
+}
+
+test SiteLen {
+	assert len(filled()) == 2
+}
+
+test SiteForIn {
+	let mut n = 0
+	for _, v in filled() {
+		n = n + v
+	}
+	assert n == 3
+}
+
+test SiteLiteral {
+	let m = Map[string, int, Fold]{"Web": 1, "WEB": 2}
+	assert m.Len() == 1
+}
+
+test SiteEqualOrders {
+	let a = Map[string, int, Fold]{}.Put("Web", 1).Put("db", 2)
+	let b = Map[string, int, Fold]{}.Put("DB", 2).Put("web", 1)
+	assert a == b
+}
+
+test SiteNotEqual {
+	let a = filled()
+	let b = Map[string, int, Fold]{}.Put("Web", 1).Put("db", 3)
+	assert a != b
+}
+
+test SiteEqualSame {
+	assert filled() == filled()
+}
+
+test PreludeCalls {
+	let m = filled().Delete("WEB")
+	assert m.Len() == 1 && m.Get("DB") == option.Some[int]{Value: 2}
+}

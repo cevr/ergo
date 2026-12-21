@@ -1,0 +1,13 @@
+import maps
+import strings
+
+type Fold {} implements maps.Hashing[string]
+
+func Hash(_ Fold, s string) uint64 { maps.Hash(strings.ToLower(s)) }
+
+func Equal(_ Fold, a string, b string) bool { strings.ToLower(a) == strings.ToLower(b) }
+
+test EqOfUncomparableValues {
+	let a = Map[string, []int, Fold]{}
+	assert a == a
+}

@@ -1,0 +1,7 @@
+import mpv/fold
+
+test CompoundStore {
+	let mut m = fold.A()
+	m["web"] += 1
+	assert m.Len() == 2
+}

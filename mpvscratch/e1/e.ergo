@@ -1,0 +1,7 @@
+import mpv/fold
+
+type Box { m Map[string, int, fold.Fold] }
+
+test RecordOfProviderMapEq {
+	assert Box{m: fold.A()} == Box{m: fold.B()}
+}

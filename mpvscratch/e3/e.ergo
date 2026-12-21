@@ -1,0 +1,5 @@
+import mpv/fold
+
+test SliceOfProviderMapEq {
+	assert []Map[string, int, fold.Fold]{fold.A()} == []Map[string, int, fold.Fold]{fold.B()}
+}

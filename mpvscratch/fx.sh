@@ -1,0 +1,1 @@
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && O=$(mktemp -d /tmp/nb2fxXXXX) && env GOMAXPROCS=6 timeout 9000 sh compiler/nb2/nb2fixpoint.sh "$O/out" > /tmp/fx.log 2>&1; echo "FIXPOINT exit $?"; grep -a '^fixpoint:' /tmp/fx.log | head -n 3; tail -n 5 /tmp/fx.log | cut -c1-300
