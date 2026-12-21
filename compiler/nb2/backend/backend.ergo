@@ -198,18 +198,24 @@ func testDirect(prog load.Program, root string, externs string, filter string, r
 		if filter != "" && !testplan.MatchRegex(keep, c.Name) && !testplan.MatchRegex(keep, c.Label) {
 			continue
 		}
-		total = total + 1
 		match c.Outcome {
+		case CaseUnlisted:
+			// The Go route lists no such obligation: no line, no count.
+			continue
 		case CasePass as p:
+			total = total + 1
 			passed = passed + 1
 			lines = lines.Append(if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" })
 		case CaseFail as f:
+			total = total + 1
 			failed = failed + 1
 			lines = lines.Append(if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" })
 		case CaseRefused as r:
+			total = total + 1
 			refused = refused + 1
 			lines = lines.Append("REFUSED \(c.Label): \(r.Why)")
 		case CaseDisagree as g:
+			total = total + 1
 			failed = failed + 1
 			lines = lines.Append("DISAGREE \(c.Label): \(g.Why)")
 		}
@@ -297,7 +303,7 @@ type TestRunner {
 type TestCase { Name string, Label string, Outcome CaseOutcome }
 
 // CaseOutcome is how a test or law ended.
-type CaseOutcome = CasePass | CaseFail | CaseRefused | CaseDisagree
+type CaseOutcome = CasePass | CaseFail | CaseRefused | CaseDisagree | CaseUnlisted
 
 // CasePass is a test that ended without a failing assert or a law that
 // held; Note is what the report prints after it ("100 cases"), or "".
@@ -312,6 +318,21 @@ type CaseRefused { Why string }
 
 // CaseDisagree is a run whose SSA and pre-SSA verdicts differ, and how.
 type CaseDisagree { Why string }
+
+// CaseUnlisted is a run the Go route lists no obligation for, and why
+// (Why): it prints no line and counts in no total, and the package's
+// verdict follows the lines of the runs that did run.
+type CaseUnlisted { Why UnlistedWhy }
+
+// UnlistedWhy is why the Go route lists no obligation for a run; another
+// reason the Go route drops a binding for is one more variant here.
+type UnlistedWhy = UnlistedUnderContext
+
+// UnlistedUnderContext is a run "for P" whose provider P the run cannot
+// build, where a named context's entry builds a P: the run By, under that
+// context, judged and not refused, is P's run, as stage 0 drops the
+// binding (internal/stage0/check/lawcontexts.go:235, builtByContext).
+type UnlistedUnderContext { By string }
 
 // runnerProgram is the checked package p of ReportsEachCaseOnceWithItsOutcome:
 // a passing test, then a law false for every input.
