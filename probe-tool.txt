@@ -1,0 +1,17 @@
+// Package tool is a trial contract: the seeded runs of module fleet.
+
+import github.com/cevr/ergo/modules/fleet/sim
+import github.com/cevr/ergo/modules/objstore/objstore
+
+// BadCount is a count that is not positive.
+type BadCount { N int }
+
+// Tool is the seeded runs.
+type Tool {
+	// Trace is the trace of a seed's schedule; words name the machine.
+	Trace(seed int, words []string) []string fails objstore.Unavailable,
+	// Sim runs a seed's simulation.
+	Sim(seed int) sim.SimResult,
+	// Restart runs the restart case on the store.
+	Restart(store string, n int, every int) []string fails BadCount,
+}
