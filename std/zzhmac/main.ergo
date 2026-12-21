@@ -1,0 +1,51 @@
+// zzhmac records Go's crypto/hmac answers for std/hmac (scratch, never committed).
+
+import hex
+import io
+import strings
+
+extern go github.com/cevr/ergo/runtime/v1/digest.HmacSHA1 func goSum1(key string, message string) string
+extern go github.com/cevr/ergo/runtime/v1/digest.HmacSHA256 func goSum256(key string, message string) string
+extern go github.com/cevr/ergo/runtime/v1/digest.HmacSHA512 func goSum512(key string, message string) string
+extern go github.com/cevr/ergo/runtime/v1/digest.HmacKeyState func goKeyState(alg int, key string) (string, string)
+extern go github.com/cevr/ergo/runtime/v1/digest.HmacKeyedSum func goKeyedSum(alg int, inner string, outer string, message string) string
+extern go github.com/cevr/ergo/runtime/v1/digest.HmacEqual func goEqual(a string, b string) bool
+
+func bytesOf(n int, step int, start int) string {
+	let mut b = MakeSlice[byte](n)
+	for i in 0..n {
+		b = b.Append(byte((i*step + start) % 256))
+	}
+	b.Text()
+}
+
+func field(s string) string { if s == "" { "-" } else { hex.Encode(s) } }
+
+func keyed(alg int, key string, message string) string {
+	let inner, outer = goKeyState(alg, key)
+	goKeyedSum(alg, inner, outer, message)
+}
+
+func main() needs io.Console {
+	let keys = []int{0, 63, 64, 65, 127, 128, 129}
+	for k in keys {
+		let key = bytesOf(k, 37, 11)
+		for m in []int{0, 1, 55, 56, 64, 111, 112, 128, 200} {
+			let msg = bytesOf(m, 91, 5)
+			io.Console.Println(strings.Join([]string{"m", "\(k)", "\(m)", field(key), field(msg), hex.Encode(goSum1(key, msg)), hex.Encode(goSum256(key, msg)), hex.Encode(goSum512(key, msg)), hex.Encode(keyed(1, key, msg)), hex.Encode(keyed(256, key, msg)), hex.Encode(keyed(512, key, msg))}, "\t"))
+		}
+	}
+	for alg in []int{1, 256, 512, 0} {
+		for k in keys {
+			let key = bytesOf(k, 37, 11)
+			let inner, outer = goKeyState(alg, key)
+			io.Console.Println(strings.Join([]string{"s", "\(alg)", "\(k)", field(key), hex.Encode(inner), hex.Encode(outer)}, "\t"))
+		}
+	}
+	let pairs = []string{"", "", "", "a", "a", "", "a", "a", "a", "b", "abc", "abd", "abc", "bbc", "abc", "adc", "abc", "ab", "ab", "abc", "\x00", "\x80", "\x00", "", "aa", "bb", "ab", "ba", "\xff\x00\x80", "\xff\x00\x80"}
+	for i in 0..pairs.Len()/2 {
+		let a = pairs[2*i]
+		let b = pairs[2*i+1]
+		io.Console.Println(strings.Join([]string{"e", field(a), field(b), if goEqual(a, b) { "true" } else { "false" }}, "\t"))
+	}
+}

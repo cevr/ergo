@@ -1,0 +1,5 @@
+# go1.27.4
+# Go crypto/hmac answers recorded once while Go lived, by the scratch program of unit STD-HMAC-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1 on the Go route. Fields are tab separated; byte texts are hex, '-' is empty.
+# m KEYLEN MSGLEN KEY MSG SHA1 SHA256 SHA512 KEYED1 KEYED256 KEYED512: HmacSHA1, HmacSHA256 and HmacSHA512 of (KEY, MSG), then HmacKeyedSum over HmacKeyState(alg, KEY) and MSG for alg 1, 256 and 512.
+# s ALG KEYLEN KEY INNER OUTER: HmacKeyState(ALG, KEY), the states as Go's MarshalBinary writes them; any ALG but 256 and 512 is SHA-1.
+# e A B ANSWER: HmacEqual(A, B).
