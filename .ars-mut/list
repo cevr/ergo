@@ -1,0 +1,17 @@
+llm-reasoning-settle-drops-it std/llm/llm.ergo std llm ASettledTurnKeepsTheDraftsReasoning
+llm-reasoning-transcribe-drops-it std/llm/llm.ergo std llm ASettledTurnKeepsTheDraftsReasoning
+llm-reasoning-key-not-omitted std/llm/llm.ergo std llm/recorded AReplyWithNoReasoningKeepsItsRecordedBytes
+llm-reasoning-part-forgets-its-place std/llm/llm.ergo std llm ASettledTurnKeepsTheDraftsReasoning
+llm-digest-forgets-the-reasoning-text std/llm/recorded/recorded.ergo std llm/recorded DigestNamesAReplysReasoning
+llm-digest-moves-for-a-reply-with-no-reasoning std/llm/recorded/recorded.ergo std llm/recorded DigestNamesAReplysReasoning
+atlas-openai-chat-omits-reasoning modules/atlas/providers/direct/wire_openai.ergo modules/atlas providers/direct AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire
+atlas-openai-chat-sends-reasoning-for-none modules/atlas/providers/direct/wire_openai.ergo modules/atlas providers/direct AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire
+atlas-anthropic-drops-signature modules/atlas/providers/direct/wire_anthropic.ergo modules/atlas providers/direct AReplysReasoningReachesTheNextRequestOnTheAnthropicWire
+atlas-anthropic-thinking-after-tool-use modules/atlas/providers/direct/wire_anthropic.ergo modules/atlas providers/direct AReplysReasoningReachesTheNextRequestOnTheAnthropicWire
+atlas-anthropic-moves-a-block-before-the-text modules/atlas/providers/direct/wire_anthropic.ergo modules/atlas providers/direct AReplysReasoningReachesTheNextRequestOnTheAnthropicWire
+atlas-anthropic-keeps-the-starts-signature modules/atlas/providers/direct/wire_anthropic.ergo modules/atlas providers/direct AReplysReasoningReachesTheNextRequestOnTheAnthropicWire
+atlas-loop-message-drops-reasoning modules/atlas/direct/loop.ergo modules/atlas direct ALoopsNextRequestCarriesTheReplysReasoning
+atlas-compaction-budget-ignores-reasoning modules/atlas/direct/compact.ergo modules/atlas direct ReasoningCountsTowardTheCompactionBudget
+atlas-a-cut-keeps-a-signed-part modules/atlas/direct/compact.ergo modules/atlas direct AKeptTurnKeepsOnlyTheReasoningACutLeavesValid
+atlas-a-cut-strips-a-plain-part modules/atlas/direct/compact.ergo modules/atlas direct AKeptTurnKeepsOnlyTheReasoningACutLeavesValid
+atlas-no-cut-strips-a-signed-part modules/atlas/direct/compact.ergo modules/atlas direct AKeptTurnKeepsOnlyTheReasoningACutLeavesValid
