@@ -1189,7 +1189,8 @@ func controlKeeper(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[
 // controlLends is whether the task call n lends the resource the node
 // root declares instead of moving it (resources R27, structured lend):
 // its keeper is released first, a let of root's own block after root, or
-// of a block inside it.
+// of a block inside it, or root is a parameter of a frame the keeper is
+// bound inside (controlParamOutlives).
 func controlLends(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], root dense.ID[syntax.Node]) bool fails Refused {
 	let keeper = match try controlKeeper(pb, fb, n) {
 	case option.Some as k:
@@ -1207,13 +1208,74 @@ func controlLends(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], root dense.ID[s
 	case option.Some as s:
 		s.Value
 	case option.None:
-		return false
+		return try controlParamOutlives(pb, fb, root, ks)
 	}
 	if ks == rs {
 		let p = try parsedOf(pb, fb)
 		return syntax.NodePos(p, keeper) > syntax.NodePos(p, root)
 	}
 	try controlWithin(pb, fb, ks, rs)
+}
+
+// controlParamOutlives is whether root, a parameter's name, outlives
+// every keeper bound in the block ks: its frame releases it at the
+// frame's end, after each block of the frame (the Go route's
+// releasesBefore, check/lend.go). A Set member that captures it under
+// Restart then only lends it, and the frame closes it once, not each
+// run. False when root is no parameter.
+func controlParamOutlives(pb mut Pb, fb mut Fb, root dense.ID[syntax.Node], ks dense.ID[syntax.Node]) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut at = root
+	for {
+		at = match try parentOf(pb, fb, at) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return false
+		}
+		let k = syntax.KindOf(tr, at)
+		if k == syntax.KFuncDecl || k == syntax.KFuncLit {
+			return try controlWithin(pb, fb, ks, at)
+		}
+		if k == syntax.KBlockStmt {
+			return false
+		}
+	}
+}
+
+// controlParamLendSrc is a frame whose Set, a let of its own, runs one
+// member that captures the frame's own Closer parameter held: the
+// policy kind with the limit lim (a decide that restarts while the runs
+// are at most lim), the member dying in each of its first f runs. Main
+// gives the runs times 10 plus the closes after the frame ended.
+func controlParamLendSrc(kind int, lim int, f int) string {
+	"import sync\n\ntype Closed {}\n\ntype Fail {}\n\ntype Fault { N int }\n\nextern go github.com/cevr/ergo/runtime/v1.Set type Set[E] {\n\truntimeOnly(),\n\t..Closer,\n\tWait() fails E,\n\tStop(),\n\tLen() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TasksNewSetPolicy func newSetPolicy[E](kind int, limit int, decide own func(id int) duration) Set[E]\n\nextern go github.com/cevr/ergo/runtime/v1.TasksGo func Go[E](set Set[E], body own func() fails E defects) fails Closed\n\ntype Capture { closes sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc spawn(held own Capture, runs sync.Ref[int]) {\n\tlet set = newSetPolicy[Fail](\(kind), \(lim), func(id int) duration { if runs.Get() <= \(lim) { 0ns } else { -1ns } })\n\tGo(set, func() defects {\n\t\tlet _ = held.closes\n\t\truns.Update(func(v int) int { v + 1 })\n\t\tlet r = runs.Get()\n\t\tif r <= \(f) {\n\t\t\tdie Fault{N: r}\n\t\t}\n\t}) catch {\n\tcase Closed:\n\t}\n\tset.Wait() catch {\n\tcase Fail:\n\t}\n}\n\nfunc Main(argc int) int {\n\tlet closes = sync.NewRef[int](0)\n\tlet runs = sync.NewRef[int](0)\n\tspawn(Capture{closes: closes}, runs)\n\truns.Get()*10 + closes.Get()\n}\n"
+}
+
+// SetMemberLendsItsFramesParameter: an own Closer parameter that a Set
+// member's block captures, the Set a let of the parameter's frame, is
+// lent to the member, not moved (resources R27, R31; the Go route's
+// check/lend.go): the frame closes it once at its end, however many
+// times the policy runs the member. Drawn: FailFast with no defect,
+// LogFailures with f defects, Restart with a limit lim and f <= lim
+// defects (a defect it gives up on is raised out of Main); the runs are
+// the policy's (f + 1 under Restart, else 1) and the closes are 1.
+//
+// Kills 'fromcheck-set-member-moves-its-frames-parameter'.
+law SetMemberLendsItsFramesParameter(policy uint8, failures uint8, limit uint8) {
+	let kind = int(policy % 3)
+	let lim = 1 + int(limit%3)
+	let mut f = int(failures % 4)
+	if kind == 0 {
+		f = 0
+	}
+	if kind == 2 && f > lim {
+		f = lim
+	}
+	sometimes kind == 2 && f > 0
+	let runs = if kind == 2 { f + 1 } else { 1 }
+	assert controlFrameRun(controlParamLendSrc(kind, lim, f)) == "\(runs*10 + 1)"
+	true
 }
 
 // controlMovedBy is whether the task call n whose moving body is body
