@@ -164,8 +164,27 @@ func nativesTasksRelease(prog mut Program, args []Val) {
 // has not run yet: the answer is the schedule's, so the obligation is
 // skipped, with the wait's site, and the next tier judges it. A wait
 // outside any task body stays the deadlock defect it is on the Go route.
+// So is a body that met a wait only another task ends
+// (nativesTasksWaitedOn): a sleep on a time.Timeline until a time it has
+// not reached, parked on the Go route until another task's Advance or Stop
+// ends it, or a VirtualClock's time it moved, which moves on the Go route
+// only when every task waits; this evaluator ran the body on past it, so
+// the obligation is skipped by name, whatever the body did after
+// (nativesTasksSleepSkip).
 func nativesTasksRun(prog mut Program, vm mut VM, what string, fn Val, cbArgs []Val, file uint32, node uint32) (Val, bool, bool) {
+	let before = nativesTasksMarkOf(*vm)
 	let (res, ok) = invokeCallbackSync(prog, vm, fn, cbArgs, file, node)
+	let waited = nativesTasksWaitedOn(*vm, before)
+	if vm.Ctl != CtlSkip && vm.Ctl != CtlIncomplete && waited != "" {
+		if ok {
+			ReleaseVal(&prog.Arena, res)
+		} else if vm.Ctl == CtlFail {
+			ReleaseVal(&prog.Arena, vm.ErrVal)
+			vm.ErrVal = UnitVal()
+		}
+		setVMFault(vm, CtlSkip, nativesTasksSleepSkip+what+" "+waited, file, node)
+		return (UnitVal(), false, false)
+	}
 	if ok {
 		return (res, false, true)
 	}
@@ -181,6 +200,79 @@ func nativesTasksRun(prog mut Program, vm mut VM, what string, fn Val, cbArgs []
 		setVMFault(vm, CtlSkip, "the evaluator runs one task at a time: the body of "+what+" waits on "+wait, vm.FaultFile, vm.FaultNode)
 	}
 	(UnitVal(), false, false)
+}
+
+// nativesTasksMark is the clocks' state at a body's start: every
+// time.Timeline's armed deadlines and every VirtualClock line's time.
+type nativesTasksMark { Deadlines [][]int, Lines []uint64 }
+
+// nativesTasksMarkOf is vm's clocks now.
+func nativesTasksMarkOf(vm VM) nativesTasksMark {
+	let mut lines = []uint64{}
+	for l in vm.NativeObjs.TestLines {
+		lines = lines.Append(l.Now)
+	}
+	nativesTasksMark{Deadlines: nativesTasksDeadlines(vm), Lines: lines}
+}
+
+// nativesTasksWaitedOn names the wait that only another task ends which
+// the body that ran since before (nativesTasksMarkOf at its start) met, ""
+// for none: a deadline it armed that its time.Timeline has not reached
+// (the test ExitOf asks of a Task's cell, nativesTasksAsleep), or a
+// VirtualClock line that was there at its start whose time it moved. Call
+// it around any body a task native runs: before := nativesTasksMarkOf(vm)
+// ahead of the body, and skip by nativesTasksSleepSkip + the native's name
+// + " " + the answer when it is not "".
+func nativesTasksWaitedOn(vm VM, before nativesTasksMark) string {
+	let mut probe = nativesTasksPlain(false, false, UnitVal())
+	probe.Sleeps = nativesTasksArmed(vm, before.Deadlines)
+	if nativesTasksAsleep(vm, probe) {
+		return "sleeps until a time its clock has not reached, which only another task's Advance or Stop ends"
+	}
+	for i, l in vm.NativeObjs.TestLines {
+		if i < before.Lines.Len() && l.Now != before.Lines[i] {
+			return "moves a virtual clock, whose time moves only when every task waits"
+		}
+	}
+	""
+}
+
+// nativesTasksSleepSkip is the head of the skip of a body that sleeps
+// past the time its clock reached; the task's native name follows.
+let nativesTasksSleepSkip = "the evaluator runs one task at a time: the body of "
+
+// nativesTasksTimeStub is the extern declarations of std's time that
+// ASleepingTaskBodyIsGosAnswerOrSkipped calls, as a path and source pair.
+let nativesTasksTimeStub = []string{
+	"time",
+	"extern go github.com/cevr/ergo/runtime/v1.Timeline type Timeline {\n\truntimeOnly(),\n\tWait(d duration),\n\tAdvance(d duration),\n\tSleepers() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewTimeline func newTimeline(sec int64, nsec int64) Timeline\n\nfunc NewLine() Timeline { newTimeline(0, 0) }\n",
+}
+
+// ASleepingTaskBodyIsGosAnswerOrSkipped: a task.Go body marks 1, tells its
+// starter it started, sleeps d on a time.Timeline, marks 2, and marks 9 as
+// it exits. Its starter then stops it (stop), or advances the clock by d
+// and waits for it. The Go route's answer: a sleep of no time returns at
+// once, so the body runs to its end (1, 2, 9; the starter waits for it);
+// a positive sleep parks the body until the Advance (1, 2, 9) or the Stop
+// (1, 9: its exit action runs, its statements after the sleep do not).
+// The evaluator gives that answer, or skips a parked body by name; never
+// another verdict.
+// Mutant: eval-task-sleeping-body-runs-on.
+law ASleepingTaskBodyIsGosAnswerOrSkipped(dn int8, stop bool) {
+	let d = int(dn) % 4
+	let parked = d > 0
+	sometimes parked && stop
+	let ds = strconv.Itoa(d) + "ns"
+	let action = if parked && stop {
+		"\tt.Stop()\n"
+	} else {
+		(if parked { "\tline.Advance(" + ds + ")\n" } else { "" }) + "\tlet _ = t.Wait() catch {\n\tcase queue.Closed:\n\t\t0\n\t}\n"
+	}
+	let want = if parked && stop { "[]int{1, 9}" } else { "[]int{1, 2, 9}" }
+	let src = "import queue\nimport scope\nimport sync\nimport task\nimport time\n\nfunc mark(r sync.Ref[[]int], v int) {\n\tlet _ = sync.Modify(r, func(xs []int) (int, []int) { (0, xs.Append(v)) })\n}\n\ntest T {\n\tlet r = sync.NewRef([]int{})\n\tlet line = time.NewLine()\n\tlet started = queue.New[int](1)\n\tlet t = task.Go(func() int fails queue.Closed {\n\t\tscope.OnExit(func() { mark(r, 9) })\n\t\tmark(r, 1)\n\t\ttry started.Push(0)\n\t\tline.Wait(" + ds + ")\n\t\tmark(r, 2)\n\t\t0\n\t})\n\tlet _ = started.Pop() catch {\n\tcase queue.Closed:\n\t\t0\n\t}\n" + action + "\tlet got = sync.Modify(r, func(xs []int) ([]int, []int) { (xs, xs) })\n\tassert got == " + want + "\n}\n"
+	let out = nativesTasksOutcome(nativesTasksQueueStub.Concat(nativesTasksTimeStub), src)
+	let skip = nativesTasksSleepSkip + "task.Go sleeps until"
+	out.Status == StatusPassed || (parked && out.Status == StatusSkipped && strings.HasPrefix(out.Reason, skip))
 }
 
 // nativesTasksDeadlock is the head of the queue natives' deadlock defect,
