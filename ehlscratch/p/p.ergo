@@ -1,0 +1,128 @@
+// Package p is a scratch repro.
+
+import core
+import ehlscratch/q
+
+type A int where (0<=it)&&(it <=  5)
+
+type B int where it >= 2
+
+type C string where len(it) >= 1 && len(it) <= 3
+
+type D string where it.Len() >= 1
+
+type E string where matches(it, `a+`)
+
+type F string where matches(it, "a+")
+
+type G int where !(it < -3) && it != -3 && it <= 9
+
+type H []int where len(it) > 0
+
+func wA() string {
+	let _ = ParseA(-1) catch {
+	case core.Unsatisfied as u:
+		return u.Type + "|" + u.Where
+	}
+	"ok"
+}
+
+test TA {
+	assert wA() == "x"
+}
+
+func wB() string {
+	let _ = ParseB(-1) catch {
+	case core.Unsatisfied as u:
+		return u.Type + "|" + u.Where
+	}
+	"ok"
+}
+
+test TB {
+	assert wB() == "x"
+}
+
+func wC() string {
+	let _ = ParseC("") catch {
+	case core.Unsatisfied as u:
+		return u.Type + "|" + u.Where
+	}
+	"ok"
+}
+
+test TC {
+	assert wC() == "x"
+}
+
+func wD() string {
+	let _ = ParseD("") catch {
+	case core.Unsatisfied as u:
+		return u.Type + "|" + u.Where
+	}
+	"ok"
+}
+
+test TD {
+	assert wD() == "x"
+}
+
+func wE() string {
+	let _ = ParseE("") catch {
+	case core.Unsatisfied as u:
+		return u.Type + "|" + u.Where
+	}
+	"ok"
+}
+
+test TE {
+	assert wE() == "x"
+}
+
+func wF() string {
+	let _ = ParseF("") catch {
+	case core.Unsatisfied as u:
+		return u.Type + "|" + u.Where
+	}
+	"ok"
+}
+
+test TF {
+	assert wF() == "x"
+}
+
+func wG() string {
+	let _ = ParseG(-3) catch {
+	case core.Unsatisfied as u:
+		return u.Type + "|" + u.Where
+	}
+	"ok"
+}
+
+test TG {
+	assert wG() == "x"
+}
+
+func wH() string {
+	let _ = ParseH([]int{}) catch {
+	case core.Unsatisfied as u:
+		return u.Type + "|" + u.Where
+	}
+	"ok"
+}
+
+test TH {
+	assert wH() == "x"
+}
+
+func wQ() string {
+	let _ = q.ParseZ(9) catch {
+	case Unsatisfied as u:
+		return u.Type + "|" + u.Where
+	}
+	"ok"
+}
+
+test TQ {
+	assert wQ() == "x"
+}
