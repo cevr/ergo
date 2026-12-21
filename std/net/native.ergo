@@ -601,7 +601,7 @@ law MemoryFDsLeaveTheRegistryWithTheirClose(kind uint8, steps []uint8) {
 		if i >= 16 {
 			break
 		}
-		let mut f = fds[int(s/16) % fds.Len()]
+		let mut f = fds[int(s/16)%fds.Len()]
 		let open = fd(f) >= 0
 		if s%4 == 0 {
 			let d = f.dup() catch {
@@ -726,7 +726,7 @@ func memoryFDTableOps(t memoryFDTable) PipeOps {
 		SendFrame: func(h int, d string, n int) fails Failed { fail Failed{Reason: "not in the law"} },
 		RecvFrame: func(h int, m int) string fails Failed | Unsupported { fail Failed{Reason: "not in the law"} },
 		DupFD:     func(h int) int fails Failed | Unsupported { fail Failed{Reason: "not in the law"} },
-		FdNum: func(h int) int {
+		FdNum:     func(h int) int {
 			match t.memoryFDTableFD(h) {
 			case option.Some as e:
 				e.Value.num
@@ -742,7 +742,7 @@ func memoryFDTableOps(t memoryFDTable) PipeOps {
 				fail Failed{Reason: "use of closed FD"}
 			}
 		},
-		FdClose: func(h int) { t.live.Update(func(m Map[int, memoryFDEntry]) Map[int, memoryFDEntry] { m.Delete(h) }) },
+		FdClose:        func(h int) { t.live.Update(func(m Map[int, memoryFDEntry]) Map[int, memoryFDEntry] { m.Delete(h) }) },
 		FdIntoListener: func(h int) (int, string) fails Failed {
 			(try t.memoryFDTableInto(h, 0, "FD is not an open TCP listener"), "127.0.0.1:1")
 		},

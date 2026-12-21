@@ -2274,7 +2274,7 @@ func nativeOps(p nativePipeBody) net.PipeOps {
 		DupFD:     func(h int) int fails net.Failed | net.Unsupported { try p.nativeDupFD(h) },
 		FdNum:     func(h int) int { p.nativeStep(func() int { p.mem.pipeFDFd(h) }) },
 		FdDup:     func(h int) int fails net.Failed { try p.nativeStep(func() int fails net.Failed { try p.mem.pipeFDDup(h) }) },
-		FdClose: func(h int) {
+		FdClose:   func(h int) {
 			p.nativeStep(func() bool {
 				p.mem.pipeFDClose(h)
 				true
