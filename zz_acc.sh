@@ -1,0 +1,2 @@
+echo "#### ACCEPT 1"; timeout 5400s sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) && cd compiler && ../bin/ergo lint ./eval && ../bin/ergo fmt --check ./eval && ../bin/ergo test --fresh -j 2 ./eval' > /tmp/a0.txt 2>&1; e=$?; grep -v "^already" /tmp/a0.txt | tail -n 6 | cut -c1-300; echo "ACCEPT 1 EXIT $e"
+echo "#### RESIDUE"; timeout 1800s go run ./scripts/residue > /tmp/r.txt 2>&1; e=$?; tail -n 3 /tmp/r.txt; echo "RESIDUE EXIT $e"
