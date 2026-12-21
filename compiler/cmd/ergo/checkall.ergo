@@ -1009,14 +1009,85 @@ func saveCopies(run CheckRun, memo copystore.Memo, lintStore driver.PkgStore, en
 	}
 }
 
+// checkallRuns is the paths of each run a check of paths makes when one of
+// them is a DIR/... whose DIR no module holds: MODULE/... for each module
+// below DIR (driver.ModulesBelow), each once, then the paths no such
+// pattern covers as one run. None when no path is such a pattern, or no
+// module is below it: the check is then one run of paths as they are.
+func checkallRuns(workDir string, paths []string) option.Option[[][]string] fails driver.ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let targets = if paths.Len() == 0 { []string{driver.ResolveTargetDefault(workDir)} } else { paths }
+	let mut runs = [][]string{}
+	let mut rest = []string{}
+	for target in targets {
+		let recursive = target == "..." || strings.HasSuffix(target, "/...")
+		let members = if recursive { try driver.ModulesBelow(filepath.AbsFrom(workDir, strings.TrimSuffix(target, "..."))) } else { []string{} }
+		if members.Len() == 0 {
+			rest = rest.Append(target)
+		}
+		for m in members {
+			if !slices.Any(runs, func(r []string) bool { r[0] == m+"/..." }) {
+				runs = runs.Append([]string{m + "/..."})
+			}
+		}
+	}
+	if runs.Len() == 0 {
+		return option.None
+	}
+	option.Some{if rest.Len() > 0 { runs.Append(rest) } else { runs }}
+}
+
+// checkallJoined is outs, the outcomes of a check's runs, as one: every
+// package, rewrite and finding of each (a finding two runs report once, in
+// report order), the work summed, the waves of the deepest run, a revision
+// of the runs' revisions; it passes when each run passed.
+func checkallJoined(outs []CheckOutcome) CheckOutcome {
+	let every = func(ok func(o CheckOutcome) bool) bool { !slices.Any(outs, func(o CheckOutcome) bool { !ok(o) }) }
+	let sum = func(of func(c CheckCounts) int) int { slices.Fold(outs, 0, func(n int, o CheckOutcome) int { n + of(o.Counts) }) }
+	CheckOutcome{
+		Report: CheckReport{
+			Checked:      every(func(o CheckOutcome) bool { o.Report.Checked }),
+			PolicyPassed: every(func(o CheckOutcome) bool { o.Report.PolicyPassed }),
+			Packages:     slices.FlatMap(outs, func(o CheckOutcome) []string { o.Report.Packages }),
+			WaveCount:    slices.Fold(outs, uint32(0), func(n uint32, o CheckOutcome) uint32 { if o.Report.WaveCount > n { o.Report.WaveCount } else { n } }),
+			Revision:     report.Revision(strings.Join(slices.Transform(outs, func(o CheckOutcome) string { o.Report.Revision }), "\n")),
+			Diagnostics:  slices.FlatMap(outs, func(o CheckOutcome) []CheckFinding { o.Report.Diagnostics }),
+		},
+		Rewritten: slices.FlatMap(outs, func(o CheckOutcome) []string { o.Rewritten }),
+		Remaining: reportOrder(slices.FlatMap(outs, func(o CheckOutcome) []Remaining { o.Remaining })),
+		Passed:    every(func(o CheckOutcome) bool { o.Passed }),
+		Counts:    CheckCounts{
+			Read:       sum(func(c CheckCounts) int { c.Read }),
+			Parsed:     sum(func(c CheckCounts) int { c.Parsed }),
+			Loaded:     sum(func(c CheckCounts) int { c.Loaded }),
+			Diagnosed:  sum(func(c CheckCounts) int { c.Diagnosed }),
+			Rewritten:  sum(func(c CheckCounts) int { c.Rewritten }),
+			Linted:     sum(func(c CheckCounts) int { c.Linted }),
+			Hits:       sum(func(c CheckCounts) int { c.Hits }),
+			Misses:     sum(func(c CheckCounts) int { c.Misses }),
+			LintParsed: sum(func(c CheckCounts) int { c.LintParsed }),
+		},
+	}
+}
+
 // CheckAll is `ergo check` of opts in workDir: every file of the checked
 // packages read once and parsed at most once, then the format, lint and
 // type-check requests over them, each answered from run's store when its
 // key (exactly what it reads) is stored, else computed and kept; an
 // unformatted file rewritten in place (reported under CI); one report of
-// what was rewritten and what remains, in report order.
+// what was rewritten and what remains, in report order. A DIR/... whose
+// DIR no module holds is a check of each module below it, one by one
+// (checkallRuns): two modules never share a program or a lint.
 func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun) CheckOutcome fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed | lintConfigFail needs fs.Files | fs.Writes | io.Stderr {
 	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, LintParsed: 0}
+	match try checkallRuns(workDir, opts.Paths) {
+	case option.Some{runs}:
+		let mut outs = []CheckOutcome{}
+		for paths in runs {
+			outs = outs.Append(try CheckAll(CheckOptions{..opts, Paths: paths}, workDir, environ, run))
+		}
+		return checkallJoined(outs)
+	case option.None:
+	}
 	let store = try driver.Discover(workDir, opts.Paths)
 	let stdDir = stdDirOf(opts, environ, store.Root, workDir)
 	let (conf, glossaries) = if run.Select.Lint {
@@ -1423,6 +1494,46 @@ law CheckAllAgreesWithParts(seed int) {
 		ok = ok && again.Counts.Parsed == 0 && again.Counts.Loaded == 0 && again.Counts.Diagnosed == 0 && again.Counts.Rewritten == 0 && remainingLines(again) == remainingLines(w)
 	}
 	ok
+}
+
+// CheckOfAFolderOfModulesIsItsModulesChecks: over a drawn tree in a folder
+// no ergo.mod holds (modules at drawn depths, some inside another, every
+// one declaring the same names, some with a type error; a loose file with
+// an error in no module), ergo check ./... finds the packages and the
+// lines the checks of its modules find one by one, each once also when the
+// tree is asked for twice, and passes exactly when each of them passes.
+law CheckOfAFolderOfModulesIsItsModulesChecks(seed int) {
+	let s = (seed%4096 + 4096) % 4096
+	let mut files = Map[string, string]{"/ws/loose/loose.ergo": "func L() int { missing }\n"}
+	let mut alone = [][]string{}
+	for i, d in []string{"a", "a/b", "a/b/c", "e/f", "z"} {
+		let draw = []int{s % 3, (s / 3) % 3, (s / 9) % 3, (s / 27) % 3, 1 + (s/81)%2}[i]
+		if draw == 0 {
+			continue
+		}
+		files["/ws/"+d+"/ergo.mod"] = "module m" + strconv.Itoa(i) + "\n"
+		files["/ws/"+d+"/main.ergo"] = "let g = 1\n\nfunc F() int { " + (if draw == 2 { "missing" } else { "g" }) + " }\n"
+		alone = alone.Append([]string{"./" + d + "/..."})
+	}
+	let mem = memoryOf(files)
+	let run = CheckRun{Store: MemoryCheckStore(), Copies: copystore.None(), Tool: "process:law", Workers: 1, Write: false, Fresh: false, Select: Selection{Format: true, Lint: true, Types: true}}
+	let of = func(paths []string) CheckOutcome {
+		let opts = ParseCheckOptions(paths) catch { case FlagError: return failedOutcome("options") }
+		with context { fs.Files: mem, fs.Writes: mem, io.Stderr: io.NewRecorder() } {
+			CheckAll(opts, "/ws", []string{}, run) catch {
+			case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed | lintConfigFail:
+				failedOutcome("run")
+			}
+		}
+	}
+	let ones = slices.Transform(alone, of)
+	let lines = remainingLines(CheckOutcome{..ones[0], Remaining: reportOrder(slices.FlatMap(ones, func(o CheckOutcome) []Remaining { o.Remaining }))})
+	let packages = strings.Join(slices.Sort(slices.FlatMap(ones, func(o CheckOutcome) []string { o.Report.Packages })), ",")
+	let passed = !slices.Any(ones, func(o CheckOutcome) bool { !o.Passed })
+	slices.Any([][]string{[]string{}, []string{"./..."}, []string{"./...", "./..."}}, func(paths []string) bool {
+		let all = of(paths)
+		remainingLines(all) != lines || strings.Join(slices.Sort(all.Report.Packages), ",") != packages || all.Passed != passed
+	}) == false
 }
 
 // CheckInCIReportsInsteadOfWriting: with CI set, ergo check writes no file
