@@ -1,0 +1,51 @@
+import maps
+import strings
+
+type Fold {} implements maps.Hashing[string]
+
+func Hash(_ Fold, s string) uint64 { maps.Hash(strings.ToLower(s)) }
+
+func Equal(_ Fold, a string, b string) bool { strings.ToLower(a) == strings.ToLower(b) }
+
+func filled() Map[string, int, Fold] {
+	Map[string, int, Fold]{}.Put("Web", 1).Put("db", 2)
+}
+
+func pass(m Map[string, int, Fold]) Map[string, int, Fold] { m }
+
+test SiteIndexWrite {
+	let mut m = Map[string, int, Fold]{}
+	m["Web"] = 1
+	m["WEB"] = 2
+	assert m.Len() == 1
+}
+
+test SiteLen {
+	assert len(filled()) == 2
+}
+
+test SiteForIn {
+	let mut n = 0
+	for _, v in filled() {
+		n = n + v
+	}
+	assert n == 3
+}
+
+test SiteEqual {
+	assert filled() == pass(filled())
+}
+
+test SiteNotEqual {
+	assert !(filled() != pass(filled()))
+}
+
+test SiteLiteral {
+	let m = Map[string, int, Fold]{"Web": 1, "WEB": 2}
+	assert m.Len() == 1
+}
+
+test PreludeCalls {
+	let m = filled().Put("DB", 7).Delete("WEB")
+	assert m.Len() == 1 && m.Get("db") == Some[int]{Value: 7}
+}

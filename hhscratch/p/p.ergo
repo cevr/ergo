@@ -1,0 +1,29 @@
+import maps
+import strings
+
+type Fold {} implements maps.Hashing[string]
+
+func Hash(_ Fold, s string) uint64 { maps.Hash(strings.ToLower(s)) }
+
+func Equal(_ Fold, a string, b string) bool { strings.ToLower(a) == strings.ToLower(b) }
+
+func nf[H maps.Hashing[string]](h H) bool { h.NormalForm() }
+
+test DerivedNormalFormIsTrue {
+	assert Fold.NormalForm()
+}
+
+test DerivedNormalFormViaParam {
+	assert nf(Fold)
+}
+
+test DerivedNormalKey {
+	assert Fold.NormalKey("AbC") == "abc"
+}
+
+test MapWithDerivedProvider {
+	let mut m = Map[string, int, Fold]{}
+	m["Web"] = 1
+	m["WEB"] = 2
+	assert m.Len() == 1 && m.Get("web") == Some[int]{Value: 2}
+}

@@ -1,0 +1,5 @@
+import hhscratch/p
+
+test ImportedDerivedPair {
+	assert p.Fold.NormalForm() && p.Fold.NormalKey("XY") == "xy"
+}
