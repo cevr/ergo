@@ -1208,7 +1208,7 @@ func controlLends(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], root dense.ID[s
 	case option.Some as s:
 		s.Value
 	case option.None:
-		return try controlParamOutlives(pb, fb, root, ks)
+		return try controlParamOutlives(pb, fb, root, keeper, ks)
 	}
 	if ks == rs {
 		let p = try parsedOf(pb, fb)
@@ -1218,12 +1218,15 @@ func controlLends(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], root dense.ID[s
 }
 
 // controlParamOutlives is whether root, a parameter's name, outlives
-// every keeper bound in the block ks: its frame releases it at the
-// frame's end, after each block of the frame (the Go route's
-// releasesBefore, check/lend.go). A Set member that captures it under
-// Restart then only lends it, and the frame closes it once, not each
-// run. False when root is no parameter.
-func controlParamOutlives(pb mut Pb, fb mut Fb, root dense.ID[syntax.Node], ks dense.ID[syntax.Node]) bool fails Refused {
+// the keeper, bound in the block ks, of a task call: the keeper is bound
+// in root's frame and released there (every use of it lends it,
+// controlSetLent), and the frame releases root at its end, after each of
+// its blocks (the Go route's releasesBefore, check/lend.go). A Set
+// member that captures root under Restart then only lends it, and the
+// frame closes it once, not each run. A keeper that leaves the frame (a
+// Set or a Task returned, or kept in a value returned) outlives root,
+// and the capture stays a move (R12). False when root is no parameter.
+func controlParamOutlives(pb mut Pb, fb mut Fb, root dense.ID[syntax.Node], keeper dense.ID[syntax.Node], ks dense.ID[syntax.Node]) bool fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let mut at = root
 	for {
@@ -1235,7 +1238,10 @@ func controlParamOutlives(pb mut Pb, fb mut Fb, root dense.ID[syntax.Node], ks d
 		}
 		let k = syntax.KindOf(tr, at)
 		if k == syntax.KFuncDecl || k == syntax.KFuncLit {
-			return try controlWithin(pb, fb, ks, at)
+			if !(try controlWithin(pb, fb, ks, at)) {
+				return false
+			}
+			return try controlSetLent(pb, fb, ks, try pnode(pb, fb, keeper))
 		}
 		if k == syntax.KBlockStmt {
 			return false
@@ -1244,25 +1250,27 @@ func controlParamOutlives(pb mut Pb, fb mut Fb, root dense.ID[syntax.Node], ks d
 }
 
 // controlParamLendSrc is a frame whose Set, a let of its own, runs one
-// member that captures the frame's own Closer parameter held: the
-// policy kind with the limit lim (a decide that restarts while the runs
-// are at most lim), the member dying in each of its first f runs. Main
-// gives the runs times 10 plus the closes after the frame ended.
-func controlParamLendSrc(kind int, lim int, f int) string {
-	"import sync\n\ntype Closed {}\n\ntype Fail {}\n\ntype Fault { N int }\n\nextern go github.com/cevr/ergo/runtime/v1.Set type Set[E] {\n\truntimeOnly(),\n\t..Closer,\n\tWait() fails E,\n\tStop(),\n\tLen() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TasksNewSetPolicy func newSetPolicy[E](kind int, limit int, decide own func(id int) duration) Set[E]\n\nextern go github.com/cevr/ergo/runtime/v1.TasksGo func Go[E](set Set[E], body own func() fails E defects) fails Closed\n\ntype Capture { closes sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc spawn(held own Capture, runs sync.Ref[int]) {\n\tlet set = newSetPolicy[Fail](\(kind), \(lim), func(id int) duration { if runs.Get() <= \(lim) { 0ns } else { -1ns } })\n\tGo(set, func() defects {\n\t\tlet _ = held.closes\n\t\truns.Update(func(v int) int { v + 1 })\n\t\tlet r = runs.Get()\n\t\tif r <= \(f) {\n\t\t\tdie Fault{N: r}\n\t\t}\n\t}) catch {\n\tcase Closed:\n\t}\n\tset.Wait() catch {\n\tcase Fail:\n\t}\n}\n\nfunc Main(argc int) int {\n\tlet closes = sync.NewRef[int](0)\n\tlet runs = sync.NewRef[int](0)\n\tspawn(Capture{closes: closes}, runs)\n\truns.Get()*10 + closes.Get()\n}\n"
+// member that captures the frame's Closer parameter held (own when own
+// is "own ", else a borrow of outer's let): the policy kind with the
+// limit lim (a decide that restarts while the runs are at most lim), the
+// member dying in each of its first f runs. Main gives the runs times 10
+// plus the closes after outer ended.
+func controlParamLendSrc(own string, kind int, lim int, f int) string {
+	"import sync\n\ntype Closed {}\n\ntype Fail {}\n\ntype Fault { N int }\n\nextern go github.com/cevr/ergo/runtime/v1.Set type Set[E] {\n\truntimeOnly(),\n\t..Closer,\n\tWait() fails E,\n\tStop(),\n\tLen() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TasksNewSetPolicy func newSetPolicy[E](kind int, limit int, decide own func(id int) duration) Set[E]\n\nextern go github.com/cevr/ergo/runtime/v1.TasksGo func Go[E](set Set[E], body own func() fails E defects) fails Closed\n\ntype Capture { closes sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc spawn(held \(own)Capture, runs sync.Ref[int]) {\n\tlet set = newSetPolicy[Fail](\(kind), \(lim), func(id int) duration { if runs.Get() <= \(lim) { 0ns } else { -1ns } })\n\tGo(set, func() defects {\n\t\tlet _ = held.closes\n\t\truns.Update(func(v int) int { v + 1 })\n\t\tlet r = runs.Get()\n\t\tif r <= \(f) {\n\t\t\tdie Fault{N: r}\n\t\t}\n\t}) catch {\n\tcase Closed:\n\t}\n\tset.Wait() catch {\n\tcase Fail:\n\t}\n}\n\nfunc outer(closes sync.Ref[int], runs sync.Ref[int]) {\n\tlet c = Capture{closes: closes}\n\tspawn(c, runs)\n}\n\nfunc Main(argc int) int {\n\tlet closes = sync.NewRef[int](0)\n\tlet runs = sync.NewRef[int](0)\n\touter(closes, runs)\n\truns.Get()*10 + closes.Get()\n}\n"
 }
 
-// SetMemberLendsItsFramesParameter: an own Closer parameter that a Set
-// member's block captures, the Set a let of the parameter's frame, is
-// lent to the member, not moved (resources R27, R31; the Go route's
-// check/lend.go): the frame closes it once at its end, however many
-// times the policy runs the member. Drawn: FailFast with no defect,
+// SetMemberLendsItsFramesParameter: a Closer parameter that a Set
+// member's block captures, the Set a let of the parameter's frame that
+// it only lends, is lent to the member, not moved (resources R27, R31;
+// the Go route's check/lend.go): it is closed once, by the frame when it
+// is own and by outer's let when it is a borrow, however many times the
+// policy runs the member. Drawn: own or not; FailFast with no defect,
 // LogFailures with f defects, Restart with a limit lim and f <= lim
 // defects (a defect it gives up on is raised out of Main); the runs are
 // the policy's (f + 1 under Restart, else 1) and the closes are 1.
 //
 // Kills 'fromcheck-set-member-moves-its-frames-parameter'.
-law SetMemberLendsItsFramesParameter(policy uint8, failures uint8, limit uint8) {
+law SetMemberLendsItsFramesParameter(owned bool, policy uint8, failures uint8, limit uint8) {
 	let kind = int(policy % 3)
 	let lim = 1 + int(limit%3)
 	let mut f = int(failures % 4)
@@ -1272,9 +1280,36 @@ law SetMemberLendsItsFramesParameter(policy uint8, failures uint8, limit uint8) 
 	if kind == 2 && f > lim {
 		f = lim
 	}
-	sometimes kind == 2 && f > 0
+	sometimes kind == 2 && f > 0 && !owned
 	let runs = if kind == 2 { f + 1 } else { 1 }
-	assert controlFrameRun(controlParamLendSrc(kind, lim, f)) == "\(runs*10 + 1)"
+	let own = if owned { "own " } else { "" }
+	assert controlFrameRun(controlParamLendSrc(own, kind, lim, f)) == "\(runs*10 + 1)"
+	true
+}
+
+// controlParamLeaveSrc is a frame start whose Set, a let of its own, it
+// returns (ret "Set[Fail]", tail "set") or returns in a Box (ret "Box",
+// tail "Box{set: set}", field ".set" in Main): the member captures start's own Closer parameter held
+// and parks until Main stops the Set, after start ended; its exit action
+// uses held and counts a use after held's Close as wrong. Main gives
+// wrong times 10 plus the closes.
+func controlParamLeaveSrc(ret string, tail string, field string) string {
+	"import queue\nimport scope\nimport sync\n\ntype Closed {}\n\ntype Fail {}\n\ntype Fault { N int }\n\nextern go github.com/cevr/ergo/runtime/v1.Set type Set[E] {\n\truntimeOnly(),\n\t..Closer,\n\tWait() fails E,\n\tStop(),\n\tLen() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TasksNewSetPolicy func newSetPolicy[E](kind int, limit int, decide own func(id int) duration) Set[E]\n\nextern go github.com/cevr/ergo/runtime/v1.TasksGo func Go[E](set Set[E], body own func() fails E defects) fails Closed\n\ntype Capture { closes sync.Ref[int], wrong sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc use(c Capture) {\n\tif c.closes.Get() > 0 {\n\t\tc.wrong.Update(func(v int) int { v + 1 })\n\t}\n}\n\ntype Box { set Set[Fail] }\n\nfunc start(held own Capture, q queue.Queue[int]) \(ret) {\n\tlet set = newSetPolicy[Fail](0, 0, func(id int) duration { -1ns })\n\tGo(set, func() {\n\t\tscope.OnExit() { use(held) }\n\t\tlet _ = q.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\t0\n\t\t}\n\t}) catch {\n\tcase Closed:\n\t}\n\t\(tail)\n}\n\nfunc Main(argc int) int {\n\tlet closes = sync.NewRef[int](0)\n\tlet wrong = sync.NewRef[int](0)\n\tlet q = queue.New[int](1)\n\tlet s = start(Capture{closes: closes, wrong: wrong}, q)\(field)\n\ts.Stop()\n\twrong.Get()*10 + closes.Get()\n}\n"
+}
+
+// KeeperLeavingItsFrameTakesTheParameter: a Set that leaves the frame of
+// the own Closer parameter its member captures (returned, or returned in
+// a record) outlives that frame, so the member takes the parameter by a
+// move (resources R12) and closes it once at its end: its exit action,
+// after start returned, reads it open (wrong 0, closes 1). Lent instead,
+// start's end would close it under the member that still runs (the Go
+// checker refuses these sources, S108 R31; the self-hosted checker
+// admits them, and the lowering keeps the move).
+//
+// Kills 'fromcheck-keeper-leaving-the-frame-still-lends'.
+law KeeperLeavingItsFrameTakesTheParameter(boxed bool) {
+	let src = if boxed { controlParamLeaveSrc("Box", "Box{set: set}", ".set") } else { controlParamLeaveSrc("Set[Fail]", "set", "") }
+	assert controlFrameRun(src) == "1"
 	true
 }
 
