@@ -264,7 +264,6 @@ func actorsRunner(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	let stepped = newLabel(&fb)
 	// The first entry opens before the first take (MachineStart).
 	emit(&fb, mir.Ins{..ins(mir.OExt, s, -1, -1, -1), Xs: []int{h}, S: "ergo_actor_m_get"})
-	try actorsWorkOpen(pb, &fb, ops, s, hk)
 	label(&fb, top)
 	emit(&fb, mir.Ins{..ins(mir.OExt, k, -1, -1, -1), Xs: []int{h}, S: "ergo_actor_m_take"})
 	actorsIf(&fb, k, 0, endL)
