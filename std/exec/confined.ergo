@@ -24,44 +24,86 @@ import os
 // NewTestHost is the Runner of the case's folder. It needs the test's
 // ambient, which only the test runner provides, to a context that states
 // it: `context needs TestAmbient { exec.Runner: exec.NewTestHost() }`.
-func NewTestHost() Host needs os.TestAmbient { confinedHostAt(os.TestFolder()) }
+func NewTestHost() Host needs os.TestAmbient { Host{root: os.TestFolder(), base: Map[string, string]{}} }
 
-// NewConfinedHost is the Runner of the folder root, confined to it as
-// NewTestHost's is to the case's folder: the same checks, the same
-// environment keys and, on Linux, the same sandbox. It needs a Runner in
-// force, the authority to run a command at all: confinement narrows that
-// authority and never grants it. A root that is not an absolute path
-// fails Denied naming it, so no root makes an unconfined Host.
-func NewConfinedHost(root string) Host fails Denied needs Runner {
+// Confine is h narrowed to the folder root, an absolute path: the Host of
+// that folder, with the checks, the environment keys and, on Linux, the
+// sandbox of NewTestHost's, keeping h's inherited environment.
+// Confinement narrows authority and never grants it: it takes a Host the
+// caller holds, and a confined h narrows only to a folder in its own. A
+// root that is not absolute, or that lies out of a confined h's folder,
+// fails Denied naming it and makes no Host.
+func Confine(h Host, root string) Host fails Denied {
 	if !filepath.IsAbs(root) {
 		fail Denied{Name: root}
 	}
-	confinedHostAt(root)
-}
-
-// confinedHostAt is the Host confined to the folder root.
-func confinedHostAt(root string) Host { Host{root: root, base: Map[string, string]{}} }
-
-// ConfinedHostNeedsAnAbsoluteRoot: NewConfinedHost of a root that is not
-// absolute ("", a relative name) fails Denied naming it and makes no
-// Host, which would be an unconfined one; of an absolute root it is the
-// Host confined to that root.
-law ConfinedHostNeedsAnAbsoluteRoot(k int) {
-	let name = if k%2 == 0 { "" } else { "d\(k)" }
-	with context { Runner: Script{Results: Map[string, Result]{}} } {
-		confinedRoot(name) == "denied "+name && confinedRoot("/"+name) == "/"+name
+	if h.root != "" {
+		let _ = try confine(h.root, root, []string{})
 	}
+	Host{root: root, base: h.base}
 }
 
-// confinedRoot is the root of NewConfinedHost of root, or "denied" and the
-// name its Denied gives.
-func confinedRoot(root string) string needs Runner {
-	let h = NewConfinedHost(root) catch {
+// confinedHeld is a Host the test holds: its folder's.
+type confinedHeld {
+	Held() Host,
+	// ConfineNarrowsAHeldHost: Confine of the test's Host to a folder in
+	// its own is that folder's sandbox: a command there gives what the
+	// test's Host gives in the same folder, and its write out of the
+	// folder (to the test's folder beside it) does not happen. A root
+	// that is not absolute, or out of the test's folder, is Denied at
+	// Confine, naming it.
+	law ConfineNarrowsAHeldHost(k int) {
+		let h = confinedHeld.Held()
+		let n = ((k % 100) + 100) % 100
+		let sub = h.root + "/sub\(n)"
+		assert confinedDenies(h, "sub\(n)") && confinedDenies(h, filepath.Dir(h.root))
+		let _ = confinedStatus(h, confinedShell("", "mkdir -p sub\(n)"))
+		let s = Confine(h, sub) catch {
+		case Denied:
+			return false
+		}
+		let write = confinedShell(sub, "printf x > in && cat in")
+		assert confinedStatus(s, write) == confinedStatus(h, write)
+		let _ = confinedStatus(s, confinedShell(sub, "printf x > ../esc\(n)"))
+		confinedStatus(h, confinedShell("", "test -e esc\(n)")) != "0 "
+	},
+}
+
+// confinedDenies is whether Confine of h to root fails Denied naming it.
+func confinedDenies(h Host, root string) bool {
+	let s = Confine(h, root) catch {
+	case Denied as d:
+		return d.Name == root
+	}
+	s.root == ""
+}
+
+// confinedShell is sh -c script in dir with PATH /usr/bin:/bin.
+func confinedShell(dir string, script string) Command {
+	New("sh", []string{"-c", script}).WithDir(dir).WithEnv("PATH", "/usr/bin:/bin")
+}
+
+// confinedStatus is h's run of c: its status and output, or the failure.
+func confinedStatus(h Host, c Command) string {
+	let r = h.Run(c) catch {
+	case NotFound as f:
+		return "not found " + f.Name
 	case Denied as d:
 		return "denied " + d.Name
+	case Failed as x:
+		return "failed " + x.Reason
 	}
-	h.root
+	"\(r.Status) \(r.Stdout)"
 }
+
+type confinedTestHeld { h Host } implements confinedHeld
+
+func Held(c confinedTestHeld) Host { c.h }
+
+// confinedOnTestFolder holds the test's Host.
+let confinedOnTestFolder = context needs os.TestAmbient { confinedHeld: confinedTestHeldOf() }
+
+func confinedTestHeldOf() confinedTestHeld needs os.TestAmbient { confinedTestHeld{h: NewTestHost()} }
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecConfine func confine(root string, dir string, args []string) string fails Denied
 

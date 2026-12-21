@@ -514,15 +514,27 @@
       ]
     },
     {
-      "name": "exec-confined-host-at-a-relative-root",
+      "name": "exec-confine-at-a-relative-root",
       "origin": "wf10 NB2-INTERP-EXEC-RUNS-IN-THE-CASE-FOLDER-SANDBOX r1",
       "file": "std/exec/confined.ergo",
-      "decl": "NewConfinedHost",
+      "decl": "Confine",
       "from": "\tif !filepath.IsAbs(root) {\n",
       "to": "\tif false {\n",
-      "rule": "NewConfinedHost of a root that is not absolute fails Denied naming it: no root, \"\" included, makes an unconfined Host.",
+      "rule": "Confine of a Host to a root that is not absolute fails Denied naming it and makes no Host.",
       "killers": [
-        "std/exec:law:ConfinedHostNeedsAnAbsoluteRoot"
+        "std/exec:law:confinedHeld.ConfineNarrowsAHeldHost"
+      ]
+    },
+    {
+      "name": "exec-confine-widens-a-confined-host",
+      "origin": "wf10 NB2-INTERP-EXEC-RUNS-IN-THE-CASE-FOLDER-SANDBOX r1",
+      "file": "std/exec/confined.ergo",
+      "decl": "Confine",
+      "from": "\tif h.root != \"\" {\n\t\tlet _ = try confine(h.root, root, []string{})\n",
+      "to": "\tif false {\n\t\tlet _ = try confine(h.root, root, []string{})\n",
+      "rule": "Confine narrows a confined Host only to a folder in its own: a root out of its folder fails Denied naming it (confinement never grants authority).",
+      "killers": [
+        "std/exec:law:confinedHeld.ConfineNarrowsAHeldHost"
       ]
     }
   ]
