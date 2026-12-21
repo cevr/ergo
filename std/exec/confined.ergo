@@ -45,15 +45,15 @@ func Confine(h Host, root string) Host fails Denied {
 
 // confinedHeld is a Host the test holds: its folder's.
 type confinedHeld {
-	Held() Host,
+	confinedHost() Host,
 	// ConfineNarrowsAHeldHost: Confine of the test's Host to a folder in
 	// its own is that folder's sandbox: a command there gives what the
 	// test's Host gives in the same folder, and its write out of the
-	// folder (to the test's folder beside it) does not happen. A root
+	// folder (to the test's folder around it) does not happen. A root
 	// that is not absolute, or out of the test's folder, is Denied at
 	// Confine, naming it.
 	law ConfineNarrowsAHeldHost(k int) {
-		let h = confinedHeld.Held()
+		let h = confinedHost()
 		let n = ((k % 100) + 100) % 100
 		let sub = h.root + "/sub\(n)"
 		assert confinedDenies(h, "sub\(n)") && confinedDenies(h, filepath.Dir(h.root))
@@ -96,9 +96,10 @@ func confinedStatus(h Host, c Command) string {
 	"\(r.Status) \(r.Stdout)"
 }
 
+// confinedTestHeld is the test's Host as a confinedHeld.
 type confinedTestHeld { h Host } implements confinedHeld
 
-func Held(c confinedTestHeld) Host { c.h }
+func confinedHost(c confinedTestHeld) Host { c.h }
 
 // confinedOnTestFolder holds the test's Host.
 let confinedOnTestFolder = context needs os.TestAmbient { confinedHeld: confinedTestHeldOf() }
