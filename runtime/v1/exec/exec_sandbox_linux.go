@@ -144,22 +144,14 @@ var execHelpers = struct {
 // execHelperFor is the helper of the folder root, started at its first
 // command.
 func execHelperFor(root string) (*execHelper, error) {
+	execSandboxEndMoved(root)
 	execHelpers.Lock()
 	h, ok := execHelpers.m[root]
-	var gone *execHelper
-	if ok && !h.holds(root) {
-		// The folder at root is not the one h was started for: h ends,
-		// and the folder now there gets a helper of its own.
-		gone, ok = h, false
-	}
 	if !ok {
 		h = &execHelper{ready: make(chan struct{}), folder: execHelperFolder(root)}
 		execHelpers.m[root] = h
 	}
 	execHelpers.Unlock()
-	if gone != nil {
-		gone.end()
-	}
 	if !ok {
 		h.start(root)
 		close(h.ready)
@@ -171,8 +163,24 @@ func execHelperFor(root string) (*execHelper, error) {
 	return h, nil
 }
 
-// execSandboxEnd ends the helper of the folder root, if it has one: the
-// case's end (TestFolderRemove). It returns once the helper is reaped.
+// execSandboxEndMoved ends the helper of root when the folder at root is
+// no longer the one it was started for (execHelper.holds): a sandbox
+// belongs to a folder, not to a path, so the folder now there gets a
+// helper of its own at its first command.
+func execSandboxEndMoved(root string) {
+	execHelpers.Lock()
+	h, ok := execHelpers.m[root]
+	moved := ok && !h.holds(root)
+	execHelpers.Unlock()
+	if moved {
+		execSandboxEnd(root)
+	}
+}
+
+// execSandboxEnd ends the helper of the folder root, if it has one, and
+// lets go of its folder: the case's end (TestFolderRemove), or a folder
+// at root that is not the helper's (execSandboxEndMoved). It returns once
+// the helper is reaped.
 func execSandboxEnd(root string) {
 	execHelpers.Lock()
 	h, ok := execHelpers.m[root]
@@ -181,12 +189,6 @@ func execSandboxEnd(root string) {
 	if !ok {
 		return
 	}
-	h.end()
-}
-
-// end ends the helper h, out of execHelpers already, and lets go of its
-// folder; it returns once the helper is reaped.
-func (h *execHelper) end() {
 	<-h.ready
 	if h.folder != nil {
 		_ = h.folder.Close()
