@@ -186,27 +186,45 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 // diagnoseWith is Diagnose; when whole, its program also holds the assets
 // of every package it only loaded (load.FillAssets types those whose files
 // import embed), for a caller that lowers the program.
-func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool, whole bool) Diagnosed needs fs.Files | Expander {
+func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool, whole bool) Diagnosed needs fs.Files | Expander {
+	// The root of the std the run resolved (builtin.ergo and prelude.ergo)
+	// is the bootstrap unit prelude, one unit whichever way the run names
+	// it, as Stage 0's prelude check types it (check.go prelude): it is
+	// decided here, by the folder, and nowhere else.
+	let pkgs = slices.Transform(runPkgs, func(p Pkg) Pkg { if checkIsRunStdRoot(p.Dir, stdDir, workDir) { Pkg{..p, Path: "prelude"} } else { p } })
 	let mut units = []load.Unit{}
 	let mut userSet = Map[string, bool]{}
 	for p in pkgs {
 		userSet[p.Path] = true
 	}
+	// A bootstrap package the run also names is one unit that plays both
+	// parts, as Stage 0's prelude checks option, collections and core
+	// once whichever packages a run names: the tables every other package
+	// reads its implicit names from are built from all four, and the
+	// run's own unit of it, typed with its bootstrap tables, is the one
+	// the program holds and the check diagnoses.
+	let mut named = []bool{}
 	if stdDir != "" {
 		for bPath in []string{"collections", "option", "core", "prelude"} {
-			if isSome(userSet.Get(bPath)) {
-				continue
-			}
 			match BootstrapUnit(stdDir, bPath) {
 			case option.Some{bu}:
 				units = units.Append(bu)
+				named = named.Append(isSome(userSet.Get(bPath)))
 			case option.None:
 			}
 		}
 	}
-	let bootstrapCount = units.Len()
 	let (boot, pext, pforeign) = Bootstrapped(units, threads)
-	units = boot
+	units = []load.Unit{}
+	let mut bootTabs = Map[string, load.Tables]{}
+	for i, bu in boot {
+		if named[i] {
+			bootTabs[bu.Path] = bu.Tab
+		} else {
+			units = units.Append(bu)
+		}
+	}
+	let bootstrapCount = units.Len()
 	// std's extern rows are read once, before the derives and the assets
 	// run, and the program holds the same rows.
 	let (rows, table) = checkStdRows(workDir, stdDir)
@@ -214,8 +232,14 @@ func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, th
 	let mut expanded = []Expanded{}
 	for p in pkgs {
 		let bFiles = slices.Transform(p.Files, func(s Source) bind.File { bind.File{Name: DisplayPath(workDir, s.Path), Parsed: s.Parsed} })
+		let tab = match bootTabs.Get(p.Path) {
+		case option.Some{bt}:
+			bt
+		case option.None:
+			load.Tables{Ext: pext, Foreign: pforeign, PkgName: PkgName(p.Path), PkgPath: p.Path}
+		}
 		let x = expandUnitRows(load.Unit{
-			Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: PkgName(p.Path), PkgPath: p.Path},
+			Tab:   tab,
 			Files: bFiles,
 			Paths: slices.Transform(p.Files, func(s Source) string { s.Path }),
 			Path:  p.Path,
@@ -296,7 +320,12 @@ func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, th
 			}
 		}
 	}
-	if callsAt.Len() > 0 {
+	// A package with a Hashing provider that writes neither NormalForm
+	// nor NormalKey (types.md, Maps 6) takes the same second pass, with
+	// the pair the first pass's types derive (expr.NormalPlanOf): one
+	// first pass for both derives.
+	let normalAt = checkNormalAt(units, bootstrapCount)
+	if callsAt.Len() > 0 || normalAt.Len() > 0 {
 		let first = load.LoadAll(units, []types.Iface{}, threads)
 		for i in callsAt {
 			let ui = bootstrapCount + i
@@ -308,6 +337,21 @@ func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, th
 			}
 			units[ui] = x.Unit
 			expanded[i] = x
+		}
+		for ui in normalAt {
+			for li, lu in first.Units {
+				if lu == ui {
+					let ty = load.TypeAt(first, li)
+					let mut s = ty.S
+					let plan = expr.NormalPlanOf(&s, ty.K, ty.T)
+					if plan.Source != "" {
+						units[ui] = withNormalFile(units[ui], plan.Source)
+						if ui-bootstrapCount < expanded.Len() {
+							expanded[ui-bootstrapCount] = withNormalPlan(expanded[ui-bootstrapCount], units[ui], plan)
+						}
+					}
+				}
+			}
 		}
 	}
 	let prog = load.LoadAll(units, []types.Iface{}, threads)
@@ -386,6 +430,65 @@ func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, th
 		per[pi] = per[pi].Append(Finding{Code: "S108", File: disp, Line: pos.Line, Column: pos.Column, Length: m, Message: msg})
 	}
 	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts, Prog: load.Program{..filledProg, ExternRows: rows}}
+}
+
+// RunFindingsDoNotDependOnTheRun: in a std that has the four bootstrap
+// packages and two packages that use option's names unimported, a check
+// that names any subset of its packages finds in each of them what a
+// check of that package alone finds: a bootstrap package the run also
+// names still gives the others their implicit names (diagnoseWith).
+// Mutant: modcheck-check-skips-a-named-bootstrap-package.
+law RunFindingsDoNotDependOnTheRun(mask int) {
+	let pkgs = []string{"collections", "option", "core", "u1", "u2"}
+	let mem = fstest.NewMemory()
+	for p in pkgs {
+		mem.MkdirAll("/std/" + p) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/std/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/option/option.ergo", "/std/core/core.ergo", "/std/collections/collections.ergo", "/std/u1/u1.ergo", "/std/u2/u2.ergo"}
+	let texts = []string{
+		"module github.com/cevr/ergo/std\n",
+		"",
+		"",
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"func C() int { 1 }\n",
+		"func L() int { 2 }\n",
+		"func A(x int) Option[int] { Some[int]{Value: x} }\n",
+		"func B(o Option[int]) int {\n\tmatch o {\n\tcase Some as s:\n\t\ts.Value\n\tcase None:\n\t\t0\n\t}\n}\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let findingsOf = func(targets []string, pkg string) []string {
+		let r = with context { fs.Files: mem, Expander: NoDerives } {
+			let st = driver.Discover("/std", targets) catch {
+			case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+				return []string{"discover failed"}
+			}
+			Check(st, "/std", "/std", false, []string{}, 1) catch {
+			case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+				return []string{"check failed"}
+			}
+		}
+		slices.FilterMap(r.Diagnostics, func(d Finding) option.Option[string] {
+			if strings.HasPrefix(d.File, pkg+"/") { option.Some{d.Code + " " + d.File + " " + d.Message} } else { option.None }
+		})
+	}
+	let m = ((mask % 32) + 32) % 32
+	let mut run = []string{}
+	let mut bit = 1
+	for p in pkgs {
+		if (m/bit)%2 == 1 {
+			run = run.Append(p)
+		}
+		bit = bit * 2
+	}
+	let targets = slices.Transform(run, func(p string) string { "./" + p })
+	for p in run {
+		if findingsOf(targets, p) != findingsOf([]string{"./" + p}, p) {
+			return false
+		}
+	}
+	true
 }
 
 // checkStdRows is std's extern rows (load.StdExternRows of stdDir) and,
@@ -554,6 +657,95 @@ func withCallsPlan(x Expanded, u load.Unit, plan expr.CallsPlan) Expanded {
 		out.Diags = out.Diags.Append(diag.Diag{File: r.File, Offset: r.Offset, Length: r.Length, Code: "S108", Message: r.Message})
 	}
 	out
+}
+
+// checkNormalAt is the index of each unit after the bootstrap ones that
+// may hold a Hashing provider writing no NormalForm (expr.NormalCandidate):
+// the units the normal-form derive gives a second pass; a unit with none
+// takes none.
+func checkNormalAt(units []load.Unit, bootstrapCount int) []int {
+	let mut out = []int{}
+	for ui in bootstrapCount..units.Len() {
+		if expr.NormalCandidate(units[ui].Files) {
+			out = out.Append(ui)
+		}
+	}
+	out
+}
+
+// withNormalFile is u with the file of the derived pairs src after its
+// own: a generated file, never one of the package's.
+func withNormalFile(u load.Unit, src string) load.Unit {
+	let path = u.Dir + "/hashing_derived.ergo"
+	load.Unit{..u, Files: u.Files.Append(bind.File{Name: path, Parsed: syntax.Parse(src)}), Paths: u.Paths.Append(path)}
+}
+
+// withNormalPlan is x, whose unit is now u, with the derived pairs' file
+// a generated one: a finding of it stands at the first provider's Hash.
+func withNormalPlan(x Expanded, u load.Unit, plan expr.NormalPlan) Expanded {
+	let mut out = Expanded{..x, Unit: u}
+	out.Srcs = out.Srcs.Append(plan.Source)
+	out.Gen = out.Gen.Append(Generated{Target: "Hashing", Source: plan.Source, At: func(_ int, _ int, code string, message string) diag.Diag {
+		diag.Diag{File: plan.File, Offset: plan.Offset, Length: plan.Length, Code: code, Message: message}
+	}})
+	out
+}
+
+// NormalFileIsTheChecksOwn: the derived pairs' file follows a package's
+// own files (seed n: one to three, of drawn lengths) and stays the
+// check's: the own files and their texts are as they were, and a finding
+// anywhere in it stands at the provider's Hash, inside that file.
+law NormalFileIsTheChecksOwn(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let own = m%3 + 1
+	let mut srcs = []string{}
+	let mut files = []bind.File{}
+	for i in 0..own {
+		let src = "func f\(i)() int { \(m + i) }\n" + strings.Repeat("\n", m%5)
+		srcs = srcs.Append(src)
+		files = files.Append(bind.File{Name: "a\(i).ergo", Parsed: syntax.Parse(src)})
+	}
+	let u = load.Unit{Tab: load.TablesOf("", ""), Files: files, Paths: slices.Transform(files, func(f bind.File) string { f.Name }), Path: "p", Dir: "."}
+	let x = Unexpanded(u, srcs)
+	let f = m / 3 % own
+	let plan = expr.NormalPlan{Source: "func NormalForm(_ P) bool { true }\n", Derived: []expr.NormalDerived{}, File: f, Offset: 1, Length: 3}
+	let y = withNormalPlan(x, withNormalFile(u, plan.Source), plan)
+	let past = m + srcs[f].Len()
+	let (rf, ro, rl, _) = RemapOf(y, own, past, 2, "S104", "m")
+	y.Orig == own && y.Srcs[0:own] == srcs && y.Srcs.Len() == y.Orig+y.Gen.Len() && y.Unit.Files.Len() == y.Srcs.Len() && !slices.Contains(u.Paths, y.Unit.Paths[own]) && rf == f && ro == 1 && rl == 3 && ro+rl <= srcs[f].Len()
+}
+
+// DerivedPairIsReadByThePackageAndAnImporter: a provider that writes
+// neither NormalForm nor NormalKey (seed n: its n the identity or a call)
+// has the pair the check derives, called directly in its package and in
+// an importer, checked as the package named or as a dependency loaded
+// for it: no finding either way.
+law DerivedPairIsReadByThePackageAndAnImporter(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let body = if m%2 == 0 { "@" } else { "lower(@)" }
+	let at = func(v string) string { strings.ReplaceAll(body, "@", v) }
+	let p = "type Hashing[K comparable] {\n\tHash(k K) uint64,\n\tEqual(a K, b K) bool,\n\tNormalForm() bool,\n\tNormalKey(k K) K,\n}\n\nfunc lower(s string) string { s }\n\ntype Fold {} implements Hashing[string]\n\nfunc Hash(_ Fold, k string) uint64 { hash(\(at("k"))) }\n\nfunc Equal(_ Fold, a string, b string) bool { \(at("a")) == \(at("b")) }\n\nfunc Own() bool { Fold.NormalForm() && Fold.NormalKey(\"x\") == \"x\" }\n"
+	let q = "import sample/p\n\nfunc Use() bool { p.Fold.NormalForm() && p.Fold.NormalKey(\"y\") == \"y\" }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/p") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/ws/q") catch { case fs.Denied | fs.Failed: return false }
+	let paths = []string{"/ws/ergo.mod", "/ws/p/p.ergo", "/ws/q/q.ergo"}
+	let texts = []string{"module sample\n", p, q}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let target = if m/2%2 == 0 { "./p" } else { "./q" }
+	with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", []string{target}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		let r = Check(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		r.Checked && r.Diagnostics.Len() == 0
+	}
 }
 
 // typedPkg is one checked package typed: its facts' lines, its findings,
@@ -1444,6 +1636,88 @@ func PkgName(pkgPath string) string {
 		return "main"
 	}
 	b
+}
+
+// checkIsRunStdRoot is whether the package folder dir is the root of the
+// std the run resolved (stdDir, from workDir when relative): only that
+// folder is the bootstrap unit prelude; a folder named std, a package
+// with a prelude.ergo, or another std's root is a plain package.
+func checkIsRunStdRoot(dir string, stdDir string, workDir string) bool {
+	if stdDir == "" {
+		return false
+	}
+	let abs = func(p string) string { if filepath.IsAbs(p) { filepath.Clean(p) } else { filepath.Clean(filepath.Join([]string{workDir, p})) } }
+	abs(dir) == abs(stdDir)
+}
+
+// StdsRootIsCheckedAsStageZeroChecksIt: std's root (builtin.ergo and
+// prelude.ergo) in a run is the bootstrap unit, checked once with its
+// bootstrap tables, so its findings are Stage 0's prelude check's
+// (internal/stage0/check prelude, PreludeDiagnostics: none) whether the run
+// names "./..." or the root alone; std's other packages find what each
+// finds alone, as Stage 0's package check does. Drawn decoys that only
+// look like it (a user module's folder std, a module whose path ends in
+// /std, a package holding prelude.ergo and builtin.ergo, a second std
+// root the run did not resolve) are plain packages and keep the finding
+// a plain package gives the prelude's empty match over Never.
+// Mutant: modcheck-check-std-root-is-any-folder-named-std,
+// modcheck-check-std-root-stays-a-plain-package.
+law StdsRootIsCheckedAsStageZeroChecksIt(shape uint8) {
+	let prelude = "type Never {}\n\nfunc Absurd[T](n Never) T {\n\tmatch n {\n\t}\n}\n"
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/u1", "/std/u2", "/ws/std", "/ws/app", "/wstd", "/std2/u1"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/std/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/option/option.ergo", "/std/u1/u1.ergo", "/std/u2/u2.ergo", "/ws/ergo.mod", "/ws/std/prelude.ergo", "/ws/app/prelude.ergo", "/ws/app/builtin.ergo", "/wstd/ergo.mod", "/wstd/prelude.ergo", "/std2/ergo.mod", "/std2/builtin.ergo", "/std2/prelude.ergo", "/std2/u1/u1.ergo"}
+	let texts = []string{
+		"module github.com/cevr/ergo/std\n",
+		"",
+		prelude,
+		"type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n",
+		"func A(x int) Option[int] { Some[int]{Value: x} }\n",
+		"func B(o Option[int]) int {\n\tmatch o {\n\tcase Some as s:\n\t\ts.Value\n\t}\n}\n",
+		"module example.com/ws\n",
+		prelude,
+		prelude,
+		"",
+		"module example.com/std\n",
+		prelude,
+		"module github.com/cevr/ergo/std\n",
+		"",
+		prelude,
+		"func C() int { 1 }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let findingsOf = func(work string, targets []string) []string {
+		let r = with context { fs.Files: mem, Expander: NoDerives } {
+			let st = driver.Discover(work, targets) catch {
+			case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+				return []string{"discover failed"}
+			}
+			Check(st, work, "/std", false, []string{}, 1) catch {
+			case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+				return []string{"check failed"}
+			}
+		}
+		slices.Transform(r.Diagnostics, func(d Finding) string { d.Code + " " + d.File })
+	}
+	let inRoot = func(xs []string) []string { slices.Filter(xs, func(f string) bool { strings.HasSuffix(f, " prelude.ergo") || strings.HasSuffix(f, " builtin.ergo") }) }
+	let only = func(xs []string, prefix string) []string { slices.Filter(xs, func(f string) bool { strings.Contains(f, " "+prefix) }) }
+	match int(shape) % 5 {
+	case 0:
+		let all = findingsOf("/std", []string{"./..."})
+		inRoot(all).Len() == 0 && inRoot(findingsOf("/std", []string{"."})).Len() == 0 && only(all, "u1/") == findingsOf("/std", []string{"./u1"}) && only(all, "u2/") == findingsOf("/std", []string{"./u2"}) && only(all, "u2/").Len() > 0
+	case 1:
+		only(findingsOf("/ws", []string{"./std"}), "std/prelude.ergo").Len() > 0
+	case 2:
+		only(findingsOf("/ws", []string{"./app"}), "app/prelude.ergo").Len() > 0
+	case 3:
+		inRoot(findingsOf("/wstd", []string{"."})).Len() > 0
+	case _:
+		inRoot(findingsOf("/std2", []string{"./..."})).Len() > 0
+	}
 }
 
 // BootstrapUnit is the std package pkgPath of stdDir as a unit (prelude

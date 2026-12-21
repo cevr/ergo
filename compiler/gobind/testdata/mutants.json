@@ -91,6 +91,7 @@
       "rule": "Stale reports any content mismatch between committed and freshly written bindings.",
       "killers": ["compiler/gobind:StaleMemoryFixture"]
     },
-    {"name":"nopre-gobind-ambient-unqualified","origin":"wf10 NOPRE-GOBIND-QUALIFY","file":"compiler/gobind/map.ergo","decl":"mapFuncDecl","from":"\t\t\tneedStr = \" needs \" + placeholdStd(\"core\") + \".Ambient\"\n","to":"\t\t\tneedStr = \" needs Ambient\"\n","rule":"A binding of a host call charges core.Ambient, qualified and imported, so it checks on a std root without the prelude.","killers":["compiler/gobind:law:HostCallNamesCoreAmbient"]}
+    {"name":"nopre-gobind-ambient-unqualified","origin":"wf10 NOPRE-GOBIND-QUALIFY","file":"compiler/gobind/map.ergo","decl":"mapFuncDecl","from":"\t\t\tneedStr = \" needs \" + placeholdStd(\"core\") + \".Ambient\"\n","to":"\t\t\tneedStr = \" needs Ambient\"\n","rule":"A binding of a host call charges core.Ambient, qualified and imported, so it checks on a std root without the prelude.","killers":["compiler/gobind:law:HostCallNamesCoreAmbient"]},
+    {"name":"gobind-render-own-name-taken","origin":"wf10 GOBIND-ALIASES-AN-IMPORT-ONLY-FOR-A-CLASH-THE-CHECKER-NAMES","file":"compiler/gobind/binding.ergo","decl":"Render","from":"\tlet mut taken = Map[string, bool]{}\n\tlet mut imports = strings.NewBuilder()\n","to":"\tlet mut taken = Map[string, bool]{}\n\ttaken = taken.Put(name, true)\n\tlet mut imports = strings.NewBuilder()\n","rule":"The bound package's own name is no name of its scope: an import whose name it shares is written without an alias, as the checker's S108 asks.","killers":["compiler/gobind:law:RenderAliasesOnlyAClash"]}
   ]
 }

@@ -332,6 +332,27 @@ func failOrDefect(pb mut Pb, fb mut Fb, e int, what string) {
 	emit(fb, ins(mir.OFail, -1, e, 0, -1))
 }
 
+// tasksWaitEnded is a Wait's way out on a status other than 0 (st, of
+// the pair r), as Go's Task.Wait and Set.Wait end (runtime/v1 task.go):
+// status 1 is the row's typed failure; a defect (2) was raised in the
+// waiter by ergo_task_exit or ergo_set_wait already; a task's spent step
+// budget (4) is the interpreter's refusal, not the program's defect; a
+// stop (3), the task ended by a stop not the waiter's, is raised in the
+// waiter as Go raises it, never handed to the row.
+func tasksWaitEnded(pb mut Pb, fb mut Fb, st int, r int, ef int, what string) {
+	if ef >= 0 {
+		let notFailed = newLabel(fb)
+		statusIs(fb, st, 1, notFailed)
+		emit(fb, ins(mir.OFail, -1, payloadOf(fb, r, ef), 0, -1))
+		label(fb, notFailed)
+	}
+	let notSpent = newLabel(fb)
+	statusIs(fb, st, 4, notSpent)
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "nb2: \(what): the task's step budget ran out"), -1, -1))
+	label(fb, notSpent)
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(what) of a task a stop ended"), -1, -1))
+}
+
 // joinOf waits until the Task (or, when set, every member of the Set)
 // held by local h has ended: ergo_task_join, ergo_set_join.
 func joinOf(fb mut Fb, set bool, h int) {
@@ -357,13 +378,18 @@ let tasksStopRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\n" + "github.c
 
 // tasksStopRun lowers tasksStopStd's Main and runs Main(n) on the
 // interpreter's run queue: its int result as text, or what stopped it.
-func tasksStopRun(n int) string {
+func tasksStopRun(n int) string { tasksStdRun(tasksStopStd, n) }
+
+// tasksStdRun lowers the Main of files (tasksStopStd's paths, its last
+// pair /m/p.ergo) and runs Main(n) on the interpreter's run queue: its
+// int result as text, or what stopped it.
+func tasksStdRun(files []string, n int) string {
 	let mem = fstest.NewMemory()
 	for d in []string{"/std/sync", "/std/queue", "/std/scope", "/std/task", "/m"} {
 		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "mkdir" }
 	}
-	for i in 0..tasksStopStd.Len()/2 {
-		mem.WriteFile(tasksStopStd[2*i], tasksStopStd[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	for i in 0..files.Len()/2 {
+		mem.WriteFile(files[2*i], files[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
 		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
@@ -395,6 +421,27 @@ func tasksStopRun(n int) string {
 law TaskStopStopsAParkedTask(n uint8) {
 	let k = 1 + int(n%4)
 	tasksStopRun(k) == "\(k)"
+}
+
+// tasksWaitSrc is a /m/p.ergo for tasksStdRun: Main(n) starts n tasks
+// parked on an empty queue's Pop, whose row fails queue.Closed, stops
+// each, and Waits the last under a catch of Closed (-1).
+let tasksWaitSrc = "import queue\nimport task\n\nfunc park(q queue.Queue[int]) int fails queue.Closed {\n\ttry q.Pop()\n}\n\nfunc Main(n int) int {\n\tlet q = queue.New[int](1)\n\tfor _ in 1..n {\n\t\tlet t = task.Go() { park(q) }\n\t\tt.Stop()\n\t}\n\tlet last = task.Go() { park(q) }\n\tlast.Stop()\n\tlast.Wait() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n}\n"
+
+// TaskWaitOfAStoppedTaskIsNeverItsRowsFailure: x.Wait() of a Task a
+// stop ended (status 3) raises in the waiter, as Go's Task.Wait raises
+// an exit that is not its lone typed failure (runtime/v1 task.go, law
+// R4: it delivers neither the value nor the typed failure), so a catch
+// of the row's failure never takes it: over a drawn number of stopped
+// tasks, Main ends in a defect, never in the catch's -1
+// (tasksWaitEnded).
+//
+// Kills 'fromcheck-wait-treats-a-defect-as-the-rows-failure' (every
+// status but 0 is the row's failure: the stop is caught as Closed, -1).
+law TaskWaitOfAStoppedTaskIsNeverItsRowsFailure(n uint8) {
+	let k = 1 + int(n%4)
+	let files = tasksStopStd[0 : tasksStopStd.Len()-1].Append(tasksWaitSrc)
+	strings.HasPrefix(tasksStdRun(files, k), "run: panic: ")
 }
 
 // taskMethod is x.name() on a Set or Task handle h of type rt.
@@ -450,7 +497,7 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 			emit(&wf, ins(mir.ORet, -1, v, -1, -1))
 		}
 		label(&wf, failed)
-		failOrDefect(pb, &wf, payloadOf(&wf, r, ef), ht.Name+".Wait")
+		tasksWaitEnded(pb, &wf, st, r, ef, ht.Name+".Wait")
 		let i = pb.funcs.Len()
 		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, wf.locals, result, failset, wf.code, wf.labels), MutArgs: []bool{false}, Pos: wf.pos})
 		pb.keys = pb.keys.Append(key)

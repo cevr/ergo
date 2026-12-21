@@ -53,9 +53,12 @@ Sources: the riffs' proposals file (folded in whole), the daily and weekly riffs
 | Dec 19 daily #1 | Quiet wakes respect Sabbath rest and the 1-hour cache TTL (pause synthetic wakes/compactions on Sabbath; tick staleness at 52 m only when digest changed) | built and installed (pair-1220b, Dec 20) | filed Dec 19 (112 Sabbath wakes + 27 Mac auto-compactions = 171 idle turns, 2.89M writes, 21 Mac breaks at 60.1–60.5 m) |
 | Dec 19 daily #2 | Spread post-hold burst resumes across logins by counting just-admitted cold resumes against login load | built and installed (pair-1220b, Dec 20) | filed Dec 19 (4 simultaneous post-Sabbath resumes piled onto one login and rebalanced 4 s later; 654k login rewrites in 7 min) |
 | Dec 19 daily #3 | Size boxes by purpose (`4c/8G/20G` default, `16c/32G` fixpoint/judge), match newest ancestor snapshot from `KEEP=6`, and warm `ergo-nb2` + CLI tools | not built | filed Dec 19 ($55.14 month spend vs $45.87 allowance; 52/53 Fri + 1/1 Sat row-workers missed `own_base` at 217–237 s; `ergo-nb2` cost 96 s) |
-| Dec 20 daily #1 | One TTL for every breakpoint of a 1-hour request; ledger records the previous TTL | not built | filed Dec 20 (1.47M writes after 13–45 min gaps under 1 h, system block only read) |
-| Dec 20 daily #2 | 1 h TTL for every implementor with pending work, not only ≥80k | not built | filed Dec 20 (1.08M rewrites after 5–60 min gaps on 5 min) |
-| Dec 20 daily #3 | Page the owner when a planner or pool sign-in expires | not built | filed Dec 20 (Ultra and Antigravity sign-ins lapsed; two riffs fell back) |
+| Dec 20 daily #1 | One TTL for every breakpoint of a 1-hour request; ledger records the previous TTL | partly (ledger records per-breakpoint and previous TTL, `443c3cfe`, installed `pair-1220e`; post-install rows show uniform TTLs) | filed Dec 20 (1.47M writes after 13–45 min gaps under 1 h, system block only read) |
+| Dec 20 daily #2 | 1 h TTL for every implementor with pending work, not only ≥80k | built (`0dcf377a`, installed `pair-1220e`) but does not fire in the field: 46 post-install 5-min expiries, 4.5M writes (Dec 21) | filed Dec 20 (1.08M rewrites after 5–60 min gaps on 5 min) |
+| Dec 20 daily #3 | Page the owner when a planner or pool sign-in expires | built (`4f357ed0`, installed `pair-1220e`); both sign-ins still expired Dec 21 | filed Dec 20 (Ultra and Antigravity sign-ins lapsed; two riffs fell back) |
+| Dec 21 daily #1 | The waiting implementor's hour fires in the field: ledger records pending work at turn end; a law replays a turn that ended with a kernel-started shell pending | not built | filed Dec 21 (46 post-install 5-min expiries after 5–60 min gaps, 4.5M writes, three hosts) |
+| Dec 21 daily #2 | Freeze the Ergo box root's sixth message (or move its live part after the last breakpoint) | not built | filed Dec 21 (42 prefix breaks, 2.41M writes, one segment and offset) |
+| Dec 21 daily #3 | Size boxes by purpose and fork each row's own base (Dec 19 #3 again) | not built | filed Dec 21 (a row peaked at 16,004 of 16,014 MB; 23/23 rows missed their snapshot, 236 s builds) |
 
 ## For Atlas
 

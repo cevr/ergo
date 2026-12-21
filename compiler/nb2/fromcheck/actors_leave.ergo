@@ -1,0 +1,170 @@
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/driver
+import compiler/nb2/interp
+import compiler/nb2/mir
+import dense
+import fs
+import fstest
+import option
+import strings
+
+// std/actor's exit actions on the native route
+// (docs/specs/native-backend/actor-rows.md, AR-7, gap G9): the runner runs
+// a state's exit action (start's hasExit and leave) when the actor leaves
+// the entry, once, with the state the entry holds then, where the Go
+// route's runner runs leaveEntry (runtime/v1/actor.go, rule 18):
+//
+//   - an Enter or an Emit: after its output (out) and before next and
+//     the commit that opens the next entry (actor.go:966-980);
+//   - a Done: after its output and the Ask's answer, at the end, before
+//     the OnEnd actions and the published end (actor.go:940-990, then
+//     finish, actor.go:1622, before onEnd);
+//   - a Stop or a drained queue: the committed state, at the end, before
+//     the OnEnd actions (finish).
+//
+// Before each step the runner marks whether the open entry owes one
+// (ergo_actor_m_owe, interp/actor_leave.ergo), cleared before the action
+// runs, so a step's defect, after which the Go route runs it on a crash
+// (actor.go:778), is refused by name on a dead runner, never skipped. The
+// compiled tier refuses the cell's calls with AR-4b's name
+// (emit/extern.ergo).
+
+// actorsLeaveOwe marks, in the runner fb, whether the entry of the actor
+// h, open in the state s, owes an exit action (hasExit of s).
+func actorsLeaveOwe(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], hasExit int, h int, s int) fails Refused {
+	let hx = try actorsCall(pb, fb, ops[10], hasExit, []int{s})
+	let _ = actorsExt(fb, -1, "ergo_actor_m_owe", []int{h, hx})
+}
+
+// actorsLeave runs, in the runner fb, the exit action of the entry the
+// actor h leaves in the state s: the mark cleared, then leave(s) when
+// hasExit(s).
+func actorsLeave(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], hasExit int, leave int, h int, s int) fails Refused {
+	let _ = actorsExt(fb, -1, "ergo_actor_m_owe", []int{h, constInt(fb, mir.TBool, 0)})
+	let hx = try actorsCall(pb, fb, ops[10], hasExit, []int{s})
+	let run = newLabel(fb)
+	let past = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, hx, run, past))
+	label(fb, run)
+	let _ = try actorsCall(pb, fb, ops[11], leave, []int{s})
+	label(fb, past)
+}
+
+// ActorExitRunsOncePerEntryAtItsLastState: a drawn actor (a seed draws
+// its signals, each an Enter, a Stay, an Emit, an Ignore, a Reject, a Done
+// or a Tell; n of them, sent to an inbox of 2, then ended by a Stop or a
+// Drain) whose states have an exit action but one in five runs on the
+// interpreter tier as std/actor's ExitRunsOncePerEntry and
+// ExitSeesLastState say the Go route runs it: each entry it leaves (an
+// Enter, an Emit, a Done, the Stop or the Drain) runs its exit action
+// once, in entry order, with the state the entry held last (a Stay's and
+// a Tell's commit included), against the list model actorsLeaveModel;
+// none runs twice and none after the end, which Stop and Drain wait for.
+// When die, a last signal's step defects: an entry that owes its exit
+// action then is refused by name (the Go route runs it on the crash), one
+// that owes none ends as it would.
+law ActorExitRunsOncePerEntryAtItsLastState(seed int, n uint8, drain bool, die bool) {
+	let (mp, err) = actorsLeaveProg()
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let x0 = ((seed % 1000003) + 1000003) % 1000003
+	let k = int(n) % 14
+	let mut m = interp.New(prog, 1000000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(x0), interp.IntV(k), interp.IntV(if drain { 1 } else { 0 }), interp.IntV(if die { 1 } else { 0 })})
+	let (h, done, s) = actorsLeaveModel(x0, k)
+	if die && !done && s%5 != 4 {
+		return r.Kind == interp.RDefect && strings.Contains(r.Msg, "exit action after a defect waits on AR-5's runner recovery")
+	}
+	assert r.Kind == interp.RValue
+	r.V.N == h
+}
+
+// actorsLeaveNext is the law's signal source: the next draw after x.
+func actorsLeaveNext(x int) int { (x*1103515245 + 12345) % 2147483648 }
+
+// actorsLeaveNote is the exit log h after the exit action of the state s,
+// when s has one (all but one in five).
+func actorsLeaveNote(h int, s int) int {
+	if s%5 == 4 {
+		return h
+	}
+	(h*131 + s + 1) % 1000000007
+}
+
+// actorsLeaveModel is the exit log of the law's actor over n signals from
+// the seed x0, by the pure step: an Enter and an Emit end the entry in the
+// state the step saw, a Done ends the last one there, a Stay and a Tell
+// keep it in their next state, and the end ends the last one.
+// It gives the log, whether a Done ended the actor, and the last state.
+func actorsLeaveModel(x0 int, n int) (int, bool, int) {
+	let mut x = x0
+	let mut s = 0
+	let mut h = 0
+	for _ in 0..n {
+		x = actorsLeaveNext(x)
+		let k = x % 7
+		if k == 0 || k == 2 {
+			h = actorsLeaveNote(h, s)
+			s = s + (if k == 0 { 100 } else { 1000 })
+		} else if k == 1 || k == 6 {
+			s = s + (if k == 1 { 1 } else { 10 })
+		} else if k == 5 {
+			return (actorsLeaveNote(h, s), true, s)
+		}
+	}
+	(actorsLeaveNote(h, s), false, s)
+}
+
+// actorsLeaveStd is std/actor cut to its Actor handle and start
+// (std/actor/actor.ergo: Stopped, Actor, start without the Scheduler).
+let actorsLeaveStd = "type Stopped {}\n\nextern go github.com/cevr/ergo/runtime/v1.Actor type Actor[S, E, D, F] {\n\truntimeOnly(),\n\tSend(e E) fails Stopped,\n\tState() S,\n\tStop() fails F,\n\tDrain() fails F,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.MachineSupervise func Start[S, E, D, W, F, R, G, C](initial S, fresh own func() S fails G needs R, limit int, decide own func() duration needs C, step own func(s S, e E) D fails F needs R defects, fire own func(at S, s S) D fails F needs R defects, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send entry func(e E)) needs R defects, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D) needs R, capacity int) Actor[S, E, D, F] needs R | C\n"
+
+// actorsLeaveSrc is the law's actor: Main(x0, n, drain, die) sends n drawn
+// signals, reads State, ends it (Drain when drain is 1, else Stop) and
+// gives the exit log its exit actions wrote; when die is 1 a last signal
+// 7, whose step defects, follows the n. A signal's kind is its draw
+// mod 7 (0 Enter, 1 Stay, 2 Emit, 3 Ignore, 4 Reject, 5 Done, 6 Tell).
+let actorsLeaveSrc = "import actor\nimport sync\n\ntype Dec { K int, N int }\n\nfunc decide(s int, e int) Dec {\n\tif e == 0 {\n\t\treturn Dec{K: 0, N: s + 100}\n\t}\n\tif e == 1 {\n\t\treturn Dec{K: 1, N: s + 1}\n\t}\n\tif e == 2 {\n\t\treturn Dec{K: 2, N: s + 1000}\n\t}\n\tif e == 6 {\n\t\treturn Dec{K: 6, N: s + 10}\n\t}\n\tif e == 7 {\n\t\tlet none = []int{}\n\t\treturn Dec{K: none[s-s], N: s}\n\t}\n\tDec{K: e, N: s}\n}\n\nfunc next(x int) int { (x*1103515245 + 12345) % 2147483648 }\n\nfunc Main(x0 int, n int, drain int, die int) int {\n\tlet log = sync.NewRef[int](0)\n\tlet a = actor.Start(0, func() int { 0 }, 0, func() duration { -1ns }, func(s int, e int) Dec { decide(s, e) }, func(at int, s int) Dec { Dec{K: 3, N: s} }, func(s int) duration { duration(int64(-9223372036854775807) - int64(1)) }, func(s int) bool { false }, func(w bool) bool { w }, func(w bool, send entry func(e int)) {}, func(s int) bool { s%5 != 4 }, func(s int) { log.Set((log.Get()*131 + s + 1) % 1000000007) }, func(d Dec) int { d.K }, func(s int, d Dec) int { d.N }, func(d Dec) {}, 2)\n\tlet mut x = x0\n\tfor _ in 0..n {\n\t\tx = next(x)\n\t\ta.Send(x % 7) catch {\n\t\tcase actor.Stopped:\n\t\t}\n\t}\n\tif die == 1 {\n\t\ta.Send(7) catch {\n\t\tcase actor.Stopped:\n\t\t}\n\t}\n\tlet _ = a.State()\n\tif drain == 1 {\n\t\ta.Drain()\n\t} else {\n\t\ta.Stop()\n\t}\n\tlog.Get()\n}\n"
+
+// actorsLeaveProg is actorsLeaveSrc lowered from Main, with the std it
+// mounts, verified; or why not.
+func actorsLeaveProg() (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/m", "/std/core", "/std/sync", "/std/actor"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir " + d) }
+	}
+	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/core/core.ergo", "/std/sync/sync.ergo", "/std/actor/actor.ergo"}
+	let bodies = []string{"module m\n", actorsLeaveSrc, "", "type Closer {\n\town Close(),\n}\n", owedIndexStdCore, owedIndexStdSync, actorsLeaveStd}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write " + path) }
+	}
+	let rows = Rows(owedIndexRows + "github.com/cevr/ergo/runtime/v1.Ref.Set\tc\tergo_ref_set\th,T\t\ngithub.com/cevr/ergo/runtime/v1.Actor\tt\tactor\n") catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}

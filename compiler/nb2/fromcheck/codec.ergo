@@ -289,14 +289,25 @@ func encodePair(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name string, 
 	if wps.Len() != 2 || wfs.Len() != 0 {
 		fail refuse("encode: the WireWrite of \(name) is no two-parameter write")
 	}
-	let (ok, prov) = try codecOwnWireMatch(pb, fb, w, wps[1])
+	if !(try codecOwnWireHasCell(pb, at, wi, fb.locals[w])) {
+		fail refuse("encode: the WireWrite of \(name) takes a writer whose provider no operation of \(pb.tab.Types[fb.locals[w]].Name) takes mut: it has no cell to write")
+	}
+	let (ok, _, holder) = try codecOwnWireMatch(pb, fb, w, wps[1], false)
 	let own = newLabel(fb)
 	let pair = newLabel(fb)
 	let end = newLabel(fb)
 	emit(fb, ins(mir.OBranch, -1, ok, own, pair))
 	label(fb, own)
+	// The write is given the provider's place, the cell the writer holds
+	// it in (OIfaceRef), so the text it writes is the writer's at once;
+	// the holder is read after the call, so it stays live while its cell
+	// is lent.
+	let place = newLocal(fb, mir.RefOf(&pb.tab, wps[1]))
+	emit(fb, ins(mir.OIfaceRef, place, holder, -1, -1))
 	let wr = newLocal(fb, wrt)
-	emit(fb, mir.Ins{..ins(mir.OCall, wr, try funcRef(pb, at, wi, []int{}), -1, -1), Xs: []int{convertTo(pb, fb, v, wps[0]), prov}})
+	emit(fb, mir.Ins{..ins(mir.OCall, wr, try callRef(pb, at, wi, []int{}), -1, -1), Xs: []int{convertTo(pb, fb, v, wps[0]), place}})
+	let kept = newLocal(fb, mir.TBool)
+	emit(fb, mir.Ins{..ins(mir.OIfaceIs, kept, holder, -1, -1), K: wps[1]})
 	jump(fb, end)
 	label(fb, pair)
 	let wv = newLocal(fb, rt)
@@ -304,6 +315,88 @@ func encodePair(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name string, 
 	try encodeValue(pb, fb, wv, rt, w, seen.Append(t))
 	jump(fb, end)
 	label(fb, end)
+}
+
+// OwnWriteIsTheWritersPlace: a format's own WireWrite (Codecs 10) whose
+// writer holds its provider in a cell (the provider takes an operation
+// mut: types.md, Interface assignability 6) writes the provider's place,
+// as the Go route's write through the provider's pointer does: drawn n
+// own writes in a list after one in a record field, around the writer's
+// own events, give the Go route's text in its order on the interpreter's
+// run (the text the writer holds at the end is read through the
+// interface), and the copies the run makes do not grow with the
+// provider's size per own write (a write never copies the provider out
+// and back: the count for a provider padded with 8 fields less the count
+// for 1 field is the same at n writes as at none); a writer that holds
+// its provider by value (no operation takes it mut) is refused by name.
+// Mutants fromcheck-own-write-gets-a-copy-of-the-provider,
+// fromcheck-own-write-without-a-cell-is-not-refused,
+// interp-cell-ref-read-as-a-slot-ref.
+law OwnWriteIsTheWritersPlace(k0 uint8, n0 uint8) {
+	let k = int(k0) % 100
+	let n = int(n0) % 6
+	let mut want = "obj:3 key:a own:o key:n int:\(k) key:b list:\(n)"
+	for _ in 0..n {
+		want = want + " own:o"
+	}
+	want = want + " endlist endobj"
+	let mut copies = []int{}
+	for m, pad in []int{1, 8, 1, 8} {
+		let count = if m < 2 { n } else { 0 }
+		let (lp, why) = builtinEncodeProg(codecOwnPlaceSource(count, pad, true))
+		assert why == ""
+		match lp {
+		case option.Some as p:
+			let mut mc = interp.New(p.Value, 1000000)
+			let got = builtinEncodeText(interp.Call(&mc, p.Value.Entry, []interp.V{interp.IntV(k)}))
+			if m < 2 {
+				assert got == want
+			}
+			copies = copies.Append(mc.Copied)
+		case option.None:
+			return false
+		}
+	}
+	assert copies[1]-copies[0] == copies[3]-copies[2]
+	// A writer that holds its provider by value has no place to write:
+	// the lowering refuses it by name, never writes a copy.
+	let (_, none) = builtinEncodeProg(codecOwnPlaceSource(n, 1, false))
+	assert strings.HasPrefix(none, "refused: encode: the WireWrite of Own takes a writer whose provider")
+	true
+}
+
+// codecOwnPlaceSource is OwnWriteIsTheWritersPlace's program: a Log (an
+// operation type of Writer's operations and Text) held by a provider Rec2
+// whose pad has pad int fields, and Own, a by-name pair whose own
+// WireWrite writes "own:" and its text to the provider; Main encodes a
+// record of an Own, argc and n Owns. When cell, Rec2's operations take it
+// mut and write their events; otherwise none does (the writer holds Rec2
+// by value, so the write has no place) and each event is dropped.
+func codecOwnPlaceSource(n int, pad int, cell bool) string {
+	let mut fields = []string{}
+	let mut zero = []string{}
+	for i in 0..pad {
+		fields = fields.Append("p\(i) int")
+		zero = zero.Append("p\(i): 0")
+	}
+	let mut owns = []string{}
+	for _ in 0..n {
+		owns = owns.Append("Own{text: \"o\"}")
+	}
+	let mut ops = ""
+	for op in []string{"Null()null", "Number(text string)\"num:\" + text", "Bool(b bool)bool", "Int(n int64)\"int:\\(n)\"", "Uint(n uint64)\"uint:\\(n)\"", "Float(f float64)float", "String(s string)\"str:\" + s", "StringBytes(b []byte)bytes", "BeginList(n int)\"list:\\(n)\"", "EndList()endlist", "BeginObject(n int)\"obj:\\(n)\"", "Tag(name string)\"tag:\" + name", "Key(k string)\"key:\" + k", "EndObject()endobj"} {
+		let close = strings.Index(op, ")")
+		let open = strings.Index(op, "(")
+		let name = op[0:open]
+		let params = op[open+1 : close]
+		let ev = op[close+1 : op.Len()]
+		let evText = if strings.HasPrefix(ev, "\"") { ev } else { "\"" + ev + "\"" }
+		let more = if params == "" { "" } else { ", " + params }
+		let decl = if cell { "func \(name)(r mut Rec2\(more)) { r.add(\(evText)) }\n\n" } else { "func \(name)(r Rec2\(more)) { let _ = r }\n\n" }
+		ops = ops + decl
+	}
+	let text = if cell { "func Text(r mut Rec2) string { r.out }\n\n" } else { "func Text(r Rec2) string { r.out }\n\n" }
+	"import codec\n\ntype Own { text string }\n\nfunc Wire(x Own) string { x.text }\n\nfunc ParseOwn(s string) Own { Own{text: s} }\n\n// law-exempt: Log is a test's writer.\ntype Log {\n\tmut Null(),\n\tmut Number(text string),\n\tmut Bool(b bool),\n\tmut Int(n int64),\n\tmut Uint(n uint64),\n\tmut Float(f float64),\n\tmut String(s string),\n\tmut StringBytes(b []byte),\n\tmut BeginList(n int),\n\tmut EndList(),\n\tmut BeginObject(n int),\n\tmut Tag(name string),\n\tmut Key(k string),\n\tmut EndObject(),\n\tmut Text() string,\n}\n\ntype Pad { " + strings.Join(fields, ", ") + " }\n\ntype Rec2 { out string, pad Pad } implements Log\n\nfunc add(r mut Rec2, s string) { r.out = r.out + \" \" + s }\n\n" + ops + text + "func WireWrite(x Own, r mut Rec2) { r.add(\"own:\" + x.text) }\n\ntype Held { A Own, N int, B []Own }\n\nfunc Main(argc int) string {\n\tlet l Log = Rec2{out: \"\", pad: Pad{" + strings.Join(zero, ", ") + "}}\n\tcodec.Encode(Held{A: Own{text: \"o\"}, N: argc, B: []Own{" + strings.Join(owns, ", ") + "}}, l)\n\tlet t = l.Text()\n\tif len(t) == 0 {\n\t\treturn \"\"\n\t}\n\tt[1:len(t)]\n}\n"
 }
 
 // needsNothing is whether function fi of package at has an empty needs
@@ -1032,8 +1125,10 @@ func codecOwnWireCandidates(pb mut Pb, ct int) []int {
 // codecOwnWireMatch emits the runtime type test for a format writer or
 // reader value cap: it unwraps narrowing capability wrappers until the
 // held value is ptype (the WireWrite provider or WireRead reader), giving
-// (true, provider); on any other value it gives (false, zero).
-func codecOwnWireMatch(pb mut Pb, fb mut Fb, cap int, ptype int) (int, int) fails Refused {
+// (true, provider, holder), holder the interface that holds it (a copy of
+// the provider only when data: a write takes the holder's place instead);
+// on any other value it gives (false, zero, the last interface tested).
+func codecOwnWireMatch(pb mut Pb, fb mut Fb, cap int, ptype int, data bool) (int, int, int) fails Refused {
 	let ct = fb.locals[cap]
 	if pb.tab.Types[ct].Kind != mir.KCap {
 		fail refuse("own wire: a capability value expected")
@@ -1053,7 +1148,9 @@ func codecOwnWireMatch(pb mut Pb, fb mut Fb, cap int, ptype int) (int, int) fail
 	let more = newLabel(fb)
 	emit(fb, ins(mir.OBranch, -1, isP, got, more))
 	label(fb, got)
-	emit(fb, ins(mir.OIfaceData, prov, cur, -1, -1))
+	if data {
+		emit(fb, ins(mir.OIfaceData, prov, cur, -1, -1))
+	}
 	emit(fb, ins(mir.OMove, ok, constInt(fb, mir.TBool, 1), -1, -1))
 	jump(fb, end)
 	label(fb, more)
@@ -1071,7 +1168,54 @@ func codecOwnWireMatch(pb mut Pb, fb mut Fb, cap int, ptype int) (int, int) fail
 		label(fb, next)
 	}
 	label(fb, end)
-	(ok, prov)
+	(ok, prov, cur)
+}
+
+// codecOwnWireHasCell is whether a writer of capability type ct whose
+// provider is the type of WireWrite wi's second parameter (package at)
+// holds that provider in a cell: the provider implements one of ct's
+// operations with a mut receiver (docs/spec/types.md, Interface
+// assignability 6), and every capability that holds it has ct's
+// operations. Without a cell the provider has no place for the write.
+func codecOwnWireHasCell(pb mut Pb, at int, wi int, ct int) bool fails Refused {
+	let d = try typedAt(pb, at)
+	let wf = d.K.Fns[wi]
+	let wp = d.K.Parsed[wf.File]
+	let wparams = syntax.FieldListOf(wp.Tree, syntax.FuncTypeOf(wp.Tree, syntax.FuncDeclOf(wp.Tree, wf.Decl).Type).Params).List
+	if syntax.Len(wparams) < 2 {
+		return false
+	}
+	let prov = match dense.Unpack(syntax.FieldOf(wp.Tree, syntax.Item(wp.Tree, wparams, 1)).Type) {
+	case option.Some as x:
+		typeBaseName(wp, unborrowed(wp, x.Value))
+	case option.None:
+		return false
+	}
+	let mut ops = []string{}
+	for o in pb.tab.Types[ct].Fields {
+		ops = ops.Append(o.Name)
+	}
+	for i, f in d.K.Fns {
+		let p = d.K.Parsed[f.File]
+		if !expr.IsOwn(f) || !slices.Contains(ops, syntax.NameText(p, f.Name)) {
+			continue
+		}
+		let params = syntax.FieldListOf(p.Tree, syntax.FuncTypeOf(p.Tree, syntax.FuncDeclOf(p.Tree, f.Decl).Type).Params).List
+		if syntax.Len(params) == 0 {
+			continue
+		}
+		match dense.Unpack(syntax.FieldOf(p.Tree, syntax.Item(p.Tree, params, 0)).Type) {
+		case option.Some as x:
+			if typeBaseName(p, unborrowed(p, x.Value)) == prov {
+				let muts = try sigMuts(pb, at, i)
+				if muts.Len() > 0 && muts[0] {
+					return true
+				}
+			}
+		case option.None:
+		}
+	}
+	false
 }
 
 // codecOwnWireCall emits call (a WireRead) and passes its failures
@@ -1722,7 +1866,7 @@ func decodePair(pb mut Pb, fb mut Fb, t int, r int, at int, name string, seen []
 		if rps.Len() != 2 || rps[0] != t || rrt != mir.TUnit {
 			fail refuse("decode: the WireRead of \(name) is no reader read")
 		}
-		let (ok, prov) = try codecOwnWireMatch(pb, fb, r, rps[1])
+		let (ok, prov, _) = try codecOwnWireMatch(pb, fb, r, rps[1], true)
 		let res = newLocal(fb, t)
 		let own = newLabel(fb)
 		let pair = newLabel(fb)
@@ -1838,7 +1982,7 @@ func BeginObject(a Alt, n int) { a.r.BeginObject(n) }
 
 func Tag(a Alt, name string) { a.r.Tag(name) }
 
-func Key(a Alt, k string) { a.r.Key(k) }
+func Key(a Alt, k string) { push(a.r, "key:" + k) }
 
 func EndObject(a Alt) { a.r.EndObject() }
 `
@@ -1875,7 +2019,7 @@ func BeginObject(r Rec, n int) { push(r, "obj:\(n)") }
 
 func Tag(r Rec, name string) { push(r, "tag:" + name) }
 
-func Key(r Rec, k string) { push(r, "key:" + k) }
+func Key(r mut Rec, k string) { push(Rec{log: r.log}, "key:" + k) }
 
 func EndObject(r Rec) { push(r, "endobj") }
 ` + alt + `
@@ -2041,7 +2185,9 @@ func Main(c int) string {
 // Go route's wireEncodeBody and wireDecodeBody give, on the interpreter's
 // run. A pair whose package declares its own write or read (Codecs 10 and
 // 11, json.Raw) uses that function on its format's cell and its pair on
-// any other format: the own path and the fallback are both checked.
+// any other format: the own path and the fallback are both checked (Rec's
+// Key takes it mut, so a writer holds Rec in a cell the own write is
+// given the place of).
 law BuiltinCodecByNamePairAgrees(n int, s string) {
 	let k = n % 100
 	let (ep, eerr) = builtinEncodeProg(builtinPairEncodeSource(s, false))

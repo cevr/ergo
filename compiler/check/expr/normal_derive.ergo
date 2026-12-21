@@ -1,0 +1,534 @@
+// The normal form the checker derives (types.md, Maps 6; CONSTRAINTS
+// C5d; stage 0 mapshape.go). A Hashing provider that writes neither
+// NormalForm nor NormalKey gets the two written beside its Hash, as
+// ordinary declarations of one synthesized file of its package
+// (NormalPlanOf), read by the check, the evaluator, nb2 and a dependant as
+// written code (modcheck's second pass, as a call derive's file is): when
+// its Equal(a, b) is n(a) == n(b) and its Hash(k) is hash(n(k)) for one
+// expression n of the key alone, of the key's own type, NormalForm is
+// true and NormalKey n(k); else NormalForm false and NormalKey k. The
+// rule reads no provider's name.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// NormalDerived is one provider's derived pair: its receiver type as
+// Hash writes it, whether NormalForm is true, and NormalKey's body.
+type NormalDerived { Recv string, Form bool, Key string }
+
+// NormalPlan is the synthesized file of a package's derived pairs (""
+// for none), each pair, and where a finding of the file stands: the
+// first provider's Hash, in its file.
+type NormalPlan { Source string, Derived []NormalDerived, File int, Offset int, Length int }
+
+// NormalCandidate is whether files may declare a Hashing provider that
+// writes no NormalForm: more implements clauses naming Hashing than
+// functions named NormalForm. It reads the syntax alone, so a package
+// with none takes no second pass; NormalPlanOf decides on the types.
+func NormalCandidate(files []bind.File) bool {
+	let mut providers = 0
+	let mut written = 0
+	for f in files {
+		let p = f.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				for j in 0..syntax.Len(td.Implements) {
+					if strings.Contains(normalDeriveSpan(p, syntax.Item(p.Tree, td.Implements, j)), "Hashing[") {
+						providers = providers + 1
+					}
+				}
+			case syntax.FuncDecl as fd:
+				if types.NameText(p, fd.Name) == "NormalForm" {
+					written = written + 1
+				}
+			case _:
+			}
+		}
+	}
+	providers > written
+}
+
+// NormalPlanOf is the plan of the typed package k: a pair for each
+// provider types.NormalShapes lists (it implements Hashing, writes
+// neither operation and has a Hash with a body), beside its Hash.
+func NormalPlanOf(s mut store.Store, k Pkg, t Typer) NormalPlan {
+	let mut plan = NormalPlan{Source: "", Derived: []NormalDerived{}, File: 0, Offset: 0, Length: 0}
+	let mut decls = []string{}
+	let mut imports = []string{}
+	for sh in types.NormalShapes(s, k.Parsed, k.Kinds, k.Ext, k.Foreign, k.Ifaces) {
+		let (hf, hd) = normalDeriveFunc(s, k, sh.Recv, "Hash", 2)
+		if hf < 0 {
+			continue
+		}
+		let p = k.Parsed[hf]
+		let fd = syntax.FuncDeclOf(p.Tree, hd)
+		let ps = syntax.ParamTypeNodes(p, fd.Type)
+		let recv = normalDeriveSpan(p, ps[0])
+		let key = normalDeriveSpan(p, ps[1])
+		let kn = normalDeriveParam(p, fd.Type, 1)
+		let mut form = false
+		let mut body = if kn == "" { "key" } else { kn }
+		match normalDeriveShape(s, k, t, sh.Recv, hf, hd) {
+		case option.Some{Value: n}:
+			form = true
+			body = normalDeriveSpan(p, n)
+		case option.None:
+		}
+		let d = NormalDerived{Recv: recv, Form: form, Key: body}
+		if plan.Derived.Len() == 0 {
+			plan.File = hf
+			plan.Offset = syntax.NodePos(p, fd.Name)
+			plan.Length = syntax.NodeEnd(p, fd.Name) - plan.Offset
+		}
+		plan.Derived = plan.Derived.Append(d)
+		let text = normalDeriveDecls(d, if kn == "" { "key" } else { kn }, key)
+		decls = decls.Append(text)
+		for imp in normalDeriveImports(p, text) {
+			if !slices.Contains(imports, imp) {
+				imports = imports.Append(imp)
+			}
+		}
+	}
+	if decls.Len() == 0 {
+		return plan
+	}
+	let head = "// The NormalForm and NormalKey the checker derives (types.md, Maps 6).\n\n"
+	let imps = if imports.Len() == 0 { "" } else { strings.Join(imports, "\n") + "\n\n" }
+	plan.Source = head + imps + strings.Join(decls, "\n")
+	plan
+}
+
+// NormalPlanFollowsTheSpec: on drawn providers (a key of string, int or
+// a record; n the identity, a call, a composition, an operator or a field;
+// an Equal of another shape or operator, a Hash of another n or not a sole hash call,
+// an unnamed key; a provider that writes the pair or NormalForm itself),
+// the derived pair is the spec's (types.md, Maps 6): none for a provider
+// that writes either, else NormalForm true and NormalKey n(k) exactly when
+// Equal is n(a) == n(b), Hash is hash(n(k)) and n is of the key's type,
+// else false and the key.
+law NormalPlanFollowsTheSpec(seed int) {
+	// Spread small seeds over every draw: m is the seed scattered by a
+	// prime modulo another.
+	let m = (seed%1000003 + 1000003) % 1000003 * 104729 % 1000003
+	let d = normalDeriveDraw(m)
+	let (s0, k) = loadSrc(d.src)
+	let mut s = s0
+	let t = Check(&s, k)
+	let plan = NormalPlanOf(&s, k, t)
+	if !d.derives {
+		return plan.Derived.Len() == 0 && plan.Source == ""
+	}
+	plan.Derived.Len() == 1 && plan.Derived[0] == NormalDerived{Recv: "P", Form: d.form, Key: d.key} && strings.Contains(plan.Source, "func NormalKey(_ P, \(d.kn) \(d.kt)) \(d.kt) { \(d.key) }") && strings.Contains(plan.Source, "func NormalForm(_ P) bool { \(if d.form { "true" } else { "false" }) }")
+}
+
+// normalDeriveCase is a drawn provider's source and the spec's answer for
+// it: whether a pair is derived, NormalForm, NormalKey's body, its key's
+// name and type.
+type normalDeriveCase { src string, derives bool, form bool, key string, kn string, kt string }
+
+// normalDeriveDraw is the provider P of seed m (NormalPlanFollowsTheSpec):
+// three in five write neither operation, and of those two in five have
+// the spec's shape, so every answer is drawn often.
+func normalDeriveDraw(m int) normalDeriveCase {
+	let writes = m % 5
+	let breaker = m / 5 % 10
+	let kind = m / 50 % 3
+	let kt = []string{"string", "int", "Host"}[kind]
+	// Each n with @ for its key; the record's third is a field, of
+	// another type than the key.
+	let ns = [][]string{
+		[]string{"@", "lower(@)", "lower(trim(@))", "@ + \"!\""},
+		[]string{"@", "@ % 7", "neg(@)", "@ * 2"},
+		[]string{"@", "norm(@)", "@.Name", "Host{Name: @.Name, Port: 0}"},
+	}[kind]
+	let ni = m / 150 % 4
+	let n = ns[ni]
+	let other = ns[(ni+1)%4]
+	let at = func(e string, v string) string { strings.ReplaceAll(e, "@", v) }
+	let equal = match breaker {
+	case 4:
+		at(n, "a") + " == " + at(other, "b")
+	case 5:
+		at(n, "a") + " != " + at(n, "b")
+	case 6:
+		at(n, "a") + " == " + at(n, "a")
+	case _:
+		at(n, "a") + " == " + at(n, "b")
+	}
+	let unnamed = breaker == 9
+	let kn = if unnamed { "_" } else { "k" }
+	let hash = match breaker {
+	case 7:
+		"hash(" + at(n, "k") + ") + 1"
+	case 8:
+		"hash(" + at(other, "k") + ")"
+	case 9:
+		"hash(1)"
+	case _:
+		"hash(" + at(n, "k") + ")"
+	}
+	let own = match writes {
+	case 3:
+		"func NormalForm(_ P) bool { false }\n\nfunc NormalKey(_ P, k \(kt)) \(kt) { k }\n"
+	case 4:
+		"func NormalForm(_ P) bool { false }\n"
+	case _:
+		""
+	}
+	let src = "type Hashing[K comparable] {\n\tHash(k K) uint64,\n\tEqual(a K, b K) bool,\n\tNormalForm() bool,\n\tNormalKey(k K) K,\n}\n\ntype Host { Name string, Port int }\n\nfunc lower(s string) string { s }\n\nfunc trim(s string) string { s }\n\nfunc neg(x int) int { 0 - x }\n\nfunc norm(h Host) Host { Host{Name: h.Name, Port: 0} }\n\ntype P {} implements Hashing[\(kt)]\n\nfunc Hash(_ P, \(kn) \(kt)) uint64 { \(hash) }\n\nfunc Equal(_ P, a \(kt), b \(kt)) bool { \(equal) }\n\n" + own
+	let form = breaker < 4 && !(kind == 2 && ni == 2)
+	normalDeriveCase{src: src, derives: writes < 3, form: form, key: if form { at(n, "k") } else if unnamed { "key" } else { "k" }, kn: if unnamed { "key" } else { "k" }, kt: kt}
+}
+
+// normalDeriveDecls is d's two declarations, NormalKey's key named kn of
+// the type key as Hash writes it.
+func normalDeriveDecls(d NormalDerived, kn string, key string) string {
+	let form = if d.Form { "true" } else { "false" }
+	"// NormalForm is derived beside Hash (types.md, Maps 6).\nfunc NormalForm(_ \(d.Recv)) bool { \(form) }\n\n// NormalKey is derived beside Hash (types.md, Maps 6).\nfunc NormalKey(_ \(d.Recv), \(kn) \(key)) \(key) { \(d.Key) }\n"
+}
+
+// normalDeriveImports is each import line of p whose name text reads.
+func normalDeriveImports(p syntax.Parsed, text string) []string {
+	let mut out = []string{}
+	for d in syntax.TopDecls(p) {
+		match syntax.ViewOf(p.Tree, d) {
+		case syntax.ImportDecl as id:
+			match syntax.ViewOf(p.Tree, id.Spec) {
+			case syntax.ImportSpec as sp:
+				let path = normalDeriveSpan(p, sp.Path)
+				let name = match dense.Unpack(sp.Name) {
+				case option.Some{Value: n}:
+					normalDeriveSpan(p, n)
+				case option.None:
+					path[strings.LastIndex(path, "/")+1:]
+				}
+				if normalDeriveReads(text, name) {
+					out = out.Append("import " + normalDeriveSpan(p, id.Spec))
+				}
+			case _:
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// normalDeriveReads is whether text holds name followed by a dot, as a
+// qualifier.
+func normalDeriveReads(text string, name string) bool {
+	let mut rest = text
+	for {
+		let i = strings.Index(rest, name+".")
+		if i < 0 {
+			return false
+		}
+		if i == 0 || !normalDeriveWordByte(rest[i-1]) {
+			return true
+		}
+		rest = rest[i+1:]
+	}
+	false
+}
+
+// normalDeriveWordByte is whether b may be part of a name.
+func normalDeriveWordByte(b byte) bool {
+	(b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+// normalDeriveSpan is the source text of node n.
+func normalDeriveSpan(p syntax.Parsed, n dense.ID[syntax.Node]) string { syntax.SourceOf(p)[syntax.NodePos(p, n):syntax.NodeEnd(p, n)] }
+
+// normalDeriveParam is the name of parameter i of the function type ft,
+// "" for an unnamed or _ one.
+func normalDeriveParam(p syntax.Parsed, ft dense.ID[syntax.Node], i int) string {
+	let names = paramNames(p, ft)
+	if i >= names.Len() {
+		return ""
+	}
+	match dense.Unpack(names[i]) {
+	case option.Some{Value: n}:
+		let t = types.NameText(p, n)
+		if t == "_" { "" } else { t }
+	case option.None:
+		""
+	}
+}
+
+// normalDeriveParamAt is the PNode of parameter i's name in file f, none
+// for an unnamed or _ one.
+func normalDeriveParamAt(k Pkg, f int, ft dense.ID[syntax.Node], i int) option.Option[dense.ID[store.PNode]] {
+	let p = k.Parsed[f]
+	let names = paramNames(p, ft)
+	if i >= names.Len() {
+		return option.None
+	}
+	match dense.Unpack(names[i]) {
+	case option.Some{Value: n}:
+		if types.NameText(p, n) == "_" { option.None } else { option.Some{Value: pnode(k, f, n)} }
+	case option.None:
+		option.None
+	}
+}
+
+// normalDeriveFunc is the file and declaration of the package's function
+// name with a body and arity parameters, the first of type recv; -1 for
+// none.
+func normalDeriveFunc(s mut store.Store, k Pkg, recv dense.ID[store.TKey], name string, arity int) (int, dense.ID[syntax.Node]) {
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.FuncDecl as fd:
+				if types.NameText(p, fd.Name) != name || !option.IsSome(dense.Unpack(fd.Body)) {
+					continue
+				}
+				let ps = syntax.ParamTypeNodes(p, fd.Type)
+				if ps.Len() == arity && types.Resolve(s, env, ps[0]) == recv {
+					return (f, d)
+				}
+			case _:
+			}
+		}
+	}
+	(-1, syntax.Root(k.Parsed[0].Tree))
+}
+
+// normalDeriveSole is the one expression the body of the function
+// declared at d is, unparenthesized.
+func normalDeriveSole(p syntax.Parsed, d dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let fd = syntax.FuncDeclOf(p.Tree, d)
+	match dense.Unpack(fd.Body) {
+	case option.Some{Value: b}:
+		match syntax.ViewOf(p.Tree, b) {
+		case syntax.BlockStmt as bs:
+			if syntax.Len(bs.List) != 1 {
+				return option.None
+			}
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, bs.List, 0)) {
+			case syntax.ExprStmt as es:
+				option.Some{Value: syntax.Unparen(p, es.X)}
+			case syntax.ReturnStmt as rs:
+				match dense.Unpack(rs.Result) {
+				case option.Some{Value: r}:
+					option.Some{Value: syntax.Unparen(p, r)}
+				case option.None:
+					option.None
+				}
+			case _:
+				option.None
+			}
+		case _:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// normalDeriveRowless is whether the function declared at d writes no
+// needs and no fails row.
+func normalDeriveRowless(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
+	let fd = syntax.FuncDeclOf(p.Tree, d)
+	match syntax.ViewOf(p.Tree, fd.Type) {
+	case syntax.FuncType as ft:
+		if option.IsSome(dense.Unpack(ft.Needs)) {
+			return false
+		}
+		match dense.Unpack(ft.Results) {
+		case option.Some{Value: r}:
+			!normalDeriveHas(p, r, syntax.KErrorRow)
+		case option.None:
+			true
+		}
+	case _:
+		false
+	}
+}
+
+// normalDeriveShape is n of the provider whose receiver type is recv,
+// as its Hash at (hf, hd) writes it: Hash(k) is hash(n(k)) and its
+// Equal(a, b) is n(a) == n(b), n reading its key alone and of the key's
+// type (stage 0 shapeOf); none when the bodies have another shape.
+func normalDeriveShape(s mut store.Store, k Pkg, t Typer, recv dense.ID[store.TKey], hf int, hd dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let (ef, ed) = normalDeriveFunc(s, k, recv, "Equal", 3)
+	if ef < 0 {
+		return option.None
+	}
+	let hp = k.Parsed[hf]
+	let ep = k.Parsed[ef]
+	if !normalDeriveRowless(hp, hd) || !normalDeriveRowless(ep, ed) {
+		return option.None
+	}
+	let hft = syntax.FuncDeclOf(hp.Tree, hd).Type
+	let eft = syntax.FuncDeclOf(ep.Tree, ed).Type
+	let (hk, ea, eb) = match (normalDeriveParamAt(k, hf, hft, 1), normalDeriveParamAt(k, ef, eft, 1), normalDeriveParamAt(k, ef, eft, 2)) {
+	case (option.Some{Value: x}, option.Some{Value: y}, option.Some{Value: z}):
+		(x, y, z)
+	case _:
+		return option.None
+	}
+	let mut outside = []dense.ID[store.PNode]{hk, ea, eb}
+	for o in []option.Option[dense.ID[store.PNode]]{normalDeriveParamAt(k, hf, hft, 0), normalDeriveParamAt(k, ef, eft, 0)} {
+		match o {
+		case option.Some{Value: x}:
+			outside = outside.Append(x)
+		case option.None:
+		}
+	}
+	let (he, ee) = match (normalDeriveSole(hp, hd), normalDeriveSole(ep, ed)) {
+	case (option.Some{Value: x}, option.Some{Value: y}):
+		(x, y)
+	case _:
+		return option.None
+	}
+	let arg = match syntax.ViewOf(hp.Tree, he) {
+	case syntax.CallExpr as ce:
+		if syntax.Len(ce.Args) != 1 || option.IsSome(dense.Unpack(ce.Trailing)) || !normalDeriveIsHash(k, t, hf, he, ce.Fun) {
+			return option.None
+		}
+		syntax.Unparen(hp, syntax.Item(hp.Tree, ce.Args, 0))
+	case _:
+		return option.None
+	}
+	let (x, y) = match syntax.ViewOf(ep.Tree, ee) {
+	case syntax.BinaryExpr as be:
+		if syntax.TokText(ep, be.Op) != "==" {
+			return option.None
+		}
+		(syntax.Unparen(ep, be.X), syntax.Unparen(ep, be.Y))
+	case _:
+		return option.None
+	}
+	if !normalDeriveSame(k, ef, x, ef, y, ea, eb, outside) || !normalDeriveSame(k, ef, x, hf, arg, ea, hk, outside) {
+		return option.None
+	}
+	// n maps a key to a key: its type is Equal's key type.
+	let env = types.NewEnv(*s, k.Parsed, ep, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+	let kt = types.Resolve(s, env, syntax.ParamTypeNodes(ep, eft)[1])
+	let xat = pnode(k, ef, x)
+	for e in t.Entries {
+		if e.At == xat {
+			return if e.T == kt { option.Some{Value: arg} } else { option.None }
+		}
+	}
+	option.None
+}
+
+// normalDeriveIsHash is whether the call at c of file f, whose callee is
+// fun, is the hash builtin: hash(k) itself or a builtin wrapper of it
+// (maps.Hash).
+func normalDeriveIsHash(k Pkg, t Typer, f int, c dense.ID[syntax.Node], fun dense.ID[syntax.Node]) bool {
+	let at = pnode(k, f, c)
+	if slices.Any(t.Builtins, func(b BuiltinCall) bool { b.Call == at && b.Name == "hash" }) {
+		return true
+	}
+	let p = k.Parsed[f]
+	if syntax.KindOf(p.Tree, fun) != syntax.KIdent || types.NameText(p, fun) != "hash" {
+		return false
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, f, fun)) {
+	case bind.Outside:
+		true
+	case _:
+		false
+	}
+}
+
+// normalDeriveHas is whether the subtree at n holds a node of kind kind.
+func normalDeriveHas(p syntax.Parsed, n dense.ID[syntax.Node], kind uint8) bool {
+	if syntax.KindOf(p.Tree, n) == kind {
+		return true
+	}
+	for c in syntax.Children(p.Tree, n, []uint32{}) {
+		if normalDeriveHas(p, syntax.NodeAt(p.Tree, int(c)), kind) {
+			return true
+		}
+	}
+	false
+}
+
+// normalDeriveIdents is each name node of the subtree at n, in source
+// order.
+func normalDeriveIdents(p syntax.Parsed, n dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	if syntax.KindOf(p.Tree, n) == syntax.KIdent {
+		out = out.Append(n)
+	}
+	for c in syntax.Children(p.Tree, n, []uint32{}) {
+		out = out.Concat(normalDeriveIdents(p, syntax.NodeAt(p.Tree, int(c))))
+	}
+	slices.SortFunc(out, func(a dense.ID[syntax.Node], b dense.ID[syntax.Node]) int { syntax.NodePos(p, a) - syntax.NodePos(p, b) })
+}
+
+// normalDeriveSame is whether y (of file fy) is x (of file fx) with the
+// variable from replaced by to: the same tokens, each name the same
+// declaration and none of outside, no function literal (stage 0
+// sameExpr).
+func normalDeriveSame(k Pkg, fx int, x dense.ID[syntax.Node], fy int, y dense.ID[syntax.Node], from dense.ID[store.PNode], to dense.ID[store.PNode], outside []dense.ID[store.PNode]) bool {
+	let px = k.Parsed[fx]
+	let py = k.Parsed[fy]
+	if normalDeriveHas(px, x, syntax.KFuncLit) || normalDeriveHas(py, y, syntax.KFuncLit) {
+		return false
+	}
+	let xs = normalDeriveIdents(px, x)
+	let ys = normalDeriveIdents(py, y)
+	if xs.Len() != ys.Len() {
+		return false
+	}
+	let mut mx = []int{}
+	let mut my = []int{}
+	for i, nx in xs {
+		let rx = bind.ResolutionOf(k.U, k.Ps, pnode(k, fx, nx))
+		let ry = bind.ResolutionOf(k.U, k.Ps, pnode(k, fy, ys[i]))
+		let same = match (rx, ry) {
+		case (bind.Declared as a, bind.Declared as b):
+			if a.At == from {
+				mx = mx.Append(syntax.NodePos(px, nx))
+				my = my.Append(syntax.NodePos(py, ys[i]))
+				b.At == to
+			} else {
+				a.At == b.At && !slices.Contains(outside, a.At)
+			}
+		case (bind.Imported as a, bind.Imported as b):
+			a.Ref == b.Ref
+		case (bind.Outside, bind.Outside):
+			true
+		case (bind.NotUse, bind.NotUse):
+			true
+		case _:
+			false
+		}
+		if !same {
+			return false
+		}
+	}
+	normalDeriveTokens(px, x, mx) == normalDeriveTokens(py, y, my)
+}
+
+// normalDeriveTokens is the token texts of the node n, each token that
+// starts at an offset of at written as "@", inserted semicolons left out.
+func normalDeriveTokens(p syntax.Parsed, n dense.ID[syntax.Node], at []int) []string {
+	let end = syntax.NodeEnd(p, n)
+	let mut out = []string{}
+	let mut j = syntax.TokAtOrAfter(p, syntax.NodePos(p, n))
+	for syntax.TokPos(p, j) < end {
+		if syntax.TokKind(p, j) != syntax.Semicolon {
+			out = out.Append(if slices.Contains(at, syntax.TokPos(p, j)) { "@" } else { syntax.TokText(p, j) })
+		}
+		j = j + 1
+	}
+	out
+}

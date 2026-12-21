@@ -4,9 +4,23 @@ import compiler/check/load
 import compiler/check/types
 import compiler/syntax
 import strconv
+import strings
 
-// NatTasksTransform implements tasks.Transform.
-let NatTasksTransform = uint32(380)
+// NatTasksTransform implements tasks.Transform. It is the lowest ID of
+// the tasks natives: the VM sends NatTasksTransform to NatTasksRace here.
+let NatTasksTransform = uint32(375)
+
+// NatTaskExitOf implements task's exitOf.
+let NatTaskExitOf = uint32(376)
+
+// NatTaskExitValue implements task's exitValue.
+let NatTaskExitValue = uint32(377)
+
+// NatTaskExitReason implements task's exitReason.
+let NatTaskExitReason = uint32(378)
+
+// NatTaskExitDefect implements task's exitDefect.
+let NatTaskExitDefect = uint32(379)
 
 // NatTaskGo implements task.Go.
 let NatTaskGo = uint32(381)
@@ -26,19 +40,96 @@ let NatTasksRace = uint32(385)
 // nativesTasksCell is one task.Task or tasks.Set handle's state in
 // VM.TaskCells. The self-hosted evaluator runs one task at a time: a task
 // runs to its end at its start, so a Task holds its exit (Failed and Val,
-// the value or the failure) and a Set its first failure (Failed and Val)
-// and whether it admits members (Closed).
+// the value or the failure; Defected, the first defect's Reason and site
+// and the count of Defects, -1 when its unwinding raised more) and a Set its first
+// failure (Failed and Val) and whether it admits members (Closed).
+// Observed is whether a Wait, Stop or exitOf took a Task's exit. Sleeps
+// are the deadlines the body armed on a time.Timeline.
+//
+// A Set keeps its members' first defect that ended it in the defect
+// fields, and Observed once a Wait, Stop or Close raised it. Decide is
+// the restart decision of a Restart Set with a positive limit (UnitVal
+// else), called with a member's id; Started counts the members its Go
+// started, the next member's id.
 type nativesTasksCell {
-	Failed bool,
-	Closed bool,
-	Val    Val,
+	Failed    bool,
+	Closed    bool,
+	Val       Val,
+	Defected  bool,
+	Reason    string,
+	FaultFile uint32,
+	FaultNode uint32,
+	Defects   int,
+	Observed  bool,
+	Sleeps    []nativesTasksSleep,
+	Decide    Val,
+	Started   int,
+}
+
+// nativesTasksSleep is one deadline At a task.Go body armed on the
+// time.Timeline at index Timeline of VM.NativeObjs.Timelines.
+type nativesTasksSleep {
+	Timeline int,
+	At       int,
+}
+
+// nativesTasksDeadlines is every timeline's armed deadlines.
+func nativesTasksDeadlines(vm VM) [][]int {
+	let mut out = [][]int{}
+	for c in vm.NativeObjs.Timelines {
+		out = out.Append(c.Deadlines)
+	}
+	out
+}
+
+// nativesTasksArmed is the deadlines armed in vm that before, the armed
+// deadlines of an earlier moment, does not hold: what a body armed
+// between the two.
+func nativesTasksArmed(vm VM, before [][]int) []nativesTasksSleep {
+	let mut out = []nativesTasksSleep{}
+	for i, c in vm.NativeObjs.Timelines {
+		let mut left = if i < before.Len() { before[i] } else { []int{} }
+		for at in c.Deadlines {
+			let mut found = -1
+			for j, b in left {
+				if found < 0 && b == at {
+					found = j
+				}
+			}
+			if found >= 0 {
+				left = left[0:found].Concat(left[found+1 : left.Len()])
+			} else {
+				out = out.Append(nativesTasksSleep{Timeline: i, At: at})
+			}
+		}
+	}
+	out
+}
+
+// nativesTasksAsleep is whether a deadline c's body armed is one its
+// timeline has not reached: on the Go route the body still sleeps there.
+func nativesTasksAsleep(vm VM, c nativesTasksCell) bool {
+	for s in c.Sleeps {
+		if s.Timeline < vm.NativeObjs.Timelines.Len() && vm.NativeObjs.Timelines[s.Timeline].Now < s.At {
+			return true
+		}
+	}
+	false
+}
+
+// nativesTasksPlain is a cell with no defect.
+func nativesTasksPlain(failed bool, closed bool, v Val) nativesTasksCell {
+	nativesTasksCell{Failed: failed, Closed: closed, Val: v, Defected: false, Reason: "", FaultFile: uint32(0), FaultNode: uint32(0), Defects: 0, Observed: false, Sleeps: []nativesTasksSleep{}, Decide: UnitVal(), Started: 0}
 }
 
 // nativesTasksExit is one exit action scope.OnExit registered: Fn runs
 // when the frame at depth Depth (VM.Frames' length at the call) ends.
+// Task is -1 for such an action; else it is the cell of a task.Go whose
+// body defected, checked when its starter's frame ends (no Fn).
 type nativesTasksExit {
 	Depth uint32,
 	Fn    Val,
+	Task  int,
 }
 
 // nativesTasksResolve is the NativeID of the extern name of package pkg
@@ -51,7 +142,14 @@ func nativesTasksResolve(pkg string, name string) uint32 {
 		if name == "Race" { return NatTasksRace }
 		return NatNone
 	}
-	if pkg == "task" && name == "Go" { return NatTaskGo }
+	if pkg == "task" {
+		if name == "Go" { return NatTaskGo }
+		if name == "exitOf" { return NatTaskExitOf }
+		if name == "exitValue" { return NatTaskExitValue }
+		if name == "exitReason" { return NatTaskExitReason }
+		if name == "exitDefect" { return NatTaskExitDefect }
+		return NatNone
+	}
 	if pkg == "scope" && name == "OnExit" { return NatScopeOnExit }
 	NatNone
 }
@@ -74,8 +172,27 @@ func nativesTasksRelease(prog mut Program, args []Val) {
 // has not run yet: the answer is the schedule's, so the obligation is
 // skipped, with the wait's site, and the next tier judges it. A wait
 // outside any task body stays the deadlock defect it is on the Go route.
+// So is a body that met a wait only another task ends
+// (nativesTasksWaitedOn): a sleep on a time.Timeline until a time it has
+// not reached, parked on the Go route until another task's Advance or Stop
+// ends it, or a VirtualClock's time it moved, which moves on the Go route
+// only when every task waits; this evaluator ran the body on past it, so
+// the obligation is skipped by name, whatever the body did after
+// (nativesTasksSleepSkip).
 func nativesTasksRun(prog mut Program, vm mut VM, what string, fn Val, cbArgs []Val, file uint32, node uint32) (Val, bool, bool) {
+	let before = nativesTasksMarkOf(*vm)
 	let (res, ok) = invokeCallbackSync(prog, vm, fn, cbArgs, file, node)
+	let waited = nativesTasksWaitedOn(*vm, before)
+	if vm.Ctl != CtlSkip && vm.Ctl != CtlIncomplete && waited != "" {
+		if ok {
+			ReleaseVal(&prog.Arena, res)
+		} else if vm.Ctl == CtlFail {
+			ReleaseVal(&prog.Arena, vm.ErrVal)
+			vm.ErrVal = UnitVal()
+		}
+		setVMFault(vm, CtlSkip, nativesTasksSleepSkip+what+" "+waited, file, node)
+		return (UnitVal(), false, false)
+	}
 	if ok {
 		return (res, false, true)
 	}
@@ -91,6 +208,79 @@ func nativesTasksRun(prog mut Program, vm mut VM, what string, fn Val, cbArgs []
 		setVMFault(vm, CtlSkip, "the evaluator runs one task at a time: the body of "+what+" waits on "+wait, vm.FaultFile, vm.FaultNode)
 	}
 	(UnitVal(), false, false)
+}
+
+// nativesTasksMark is the clocks' state at a body's start: every
+// time.Timeline's armed deadlines and every VirtualClock line's time.
+type nativesTasksMark { Deadlines [][]int, Lines []uint64 }
+
+// nativesTasksMarkOf is vm's clocks now.
+func nativesTasksMarkOf(vm VM) nativesTasksMark {
+	let mut lines = []uint64{}
+	for l in vm.NativeObjs.TestLines {
+		lines = lines.Append(l.Now)
+	}
+	nativesTasksMark{Deadlines: nativesTasksDeadlines(vm), Lines: lines}
+}
+
+// nativesTasksWaitedOn names the wait that only another task ends which
+// the body that ran since before (nativesTasksMarkOf at its start) met, ""
+// for none: a deadline it armed that its time.Timeline has not reached
+// (the test ExitOf asks of a Task's cell, nativesTasksAsleep), or a
+// VirtualClock line that was there at its start whose time it moved. Call
+// it around any body a task native runs: before := nativesTasksMarkOf(vm)
+// ahead of the body, and skip by nativesTasksSleepSkip + the native's name
+// + " " + the answer when it is not "".
+func nativesTasksWaitedOn(vm VM, before nativesTasksMark) string {
+	let mut probe = nativesTasksPlain(false, false, UnitVal())
+	probe.Sleeps = nativesTasksArmed(vm, before.Deadlines)
+	if nativesTasksAsleep(vm, probe) {
+		return "sleeps until a time its clock has not reached, which only another task's Advance or Stop ends"
+	}
+	for i, l in vm.NativeObjs.TestLines {
+		if i < before.Lines.Len() && l.Now != before.Lines[i] {
+			return "moves a virtual clock, whose time moves only when every task waits"
+		}
+	}
+	""
+}
+
+// nativesTasksSleepSkip is the head of the skip of a body that sleeps
+// past the time its clock reached; the task's native name follows.
+let nativesTasksSleepSkip = "the evaluator runs one task at a time: the body of "
+
+// nativesTasksTimeStub is the extern declarations of std's time that
+// ASleepingTaskBodyIsGosAnswerOrSkipped calls, as a path and source pair.
+let nativesTasksTimeStub = []string{
+	"time",
+	"extern go github.com/cevr/ergo/runtime/v1.Timeline type Timeline {\n\truntimeOnly(),\n\tWait(d duration),\n\tAdvance(d duration),\n\tSleepers() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewTimeline func newTimeline(sec int64, nsec int64) Timeline\n\nfunc NewLine() Timeline { newTimeline(0, 0) }\n",
+}
+
+// ASleepingTaskBodyIsGosAnswerOrSkipped: a task.Go body marks 1, tells its
+// starter it started, sleeps d on a time.Timeline, marks 2, and marks 9 as
+// it exits. Its starter then stops it (stop), or advances the clock by d
+// and waits for it. The Go route's answer: a sleep of no time returns at
+// once, so the body runs to its end (1, 2, 9; the starter waits for it);
+// a positive sleep parks the body until the Advance (1, 2, 9) or the Stop
+// (1, 9: its exit action runs, its statements after the sleep do not).
+// The evaluator gives that answer, or skips a parked body by name; never
+// another verdict.
+// Mutant: eval-task-sleeping-body-runs-on.
+law ASleepingTaskBodyIsGosAnswerOrSkipped(dn int8, stop bool) {
+	let d = int(dn) % 4
+	let parked = d > 0
+	sometimes parked && stop
+	let ds = strconv.Itoa(d) + "ns"
+	let action = if parked && stop {
+		"\tt.Stop()\n"
+	} else {
+		(if parked { "\tline.Advance(" + ds + ")\n" } else { "" }) + "\tlet _ = t.Wait() catch {\n\tcase queue.Closed:\n\t\t0\n\t}\n"
+	}
+	let want = if parked && stop { "[]int{1, 9}" } else { "[]int{1, 2, 9}" }
+	let src = "import queue\nimport scope\nimport sync\nimport task\nimport time\n\nfunc mark(r sync.Ref[[]int], v int) {\n\tlet _ = sync.Modify(r, func(xs []int) (int, []int) { (0, xs.Append(v)) })\n}\n\ntest T {\n\tlet r = sync.NewRef([]int{})\n\tlet line = time.NewLine()\n\tlet started = queue.New[int](1)\n\tlet t = task.Go(func() int fails queue.Closed {\n\t\tscope.OnExit(func() { mark(r, 9) })\n\t\tmark(r, 1)\n\t\ttry started.Push(0)\n\t\tline.Wait(" + ds + ")\n\t\tmark(r, 2)\n\t\t0\n\t})\n\tlet _ = started.Pop() catch {\n\tcase queue.Closed:\n\t\t0\n\t}\n" + action + "\tlet got = sync.Modify(r, func(xs []int) ([]int, []int) { (xs, xs) })\n\tassert got == " + want + "\n}\n"
+	let out = nativesTasksOutcome(nativesTasksQueueStub.Concat(nativesTasksTimeStub), src)
+	let skip = nativesTasksSleepSkip + "task.Go sleeps until"
+	out.Status == StatusPassed || (parked && out.Status == StatusSkipped && strings.HasPrefix(out.Reason, skip))
 }
 
 // nativesTasksDeadlock is the head of the queue natives' deadlock defect,
@@ -111,23 +301,39 @@ func nativesTasksExec(prog mut Program, vm mut VM, id uint32, targs []uint32, ar
 	}
 	if id == NatTaskGo {
 		let body = if args.Len() > 0 { args[0] } else { UnitVal() }
+		let depth = vm.Frames.Len()
+		let armedBefore = nativesTasksDeadlines(*vm)
 		let (v, failed, ok) = nativesTasksRun(prog, vm, "task.Go", body, []Val{}, file, node)
+		let mut cell = nativesTasksPlain(failed, true, v)
+		cell.Sleeps = nativesTasksArmed(*vm, armedBefore)
 		if !ok {
-			nativesTasksRelease(prog, args)
-			return
+			// A defect ends this task alone (std/task: Defected is
+			// contained): its frames unwind, their releases and exit
+			// actions run, and the starter goes on.
+			if vm.Ctl != CtlDefect || !nativesTasksContain(prog, vm, depth, &cell) {
+				nativesTasksRelease(prog, args)
+				return
+			}
 		}
 		let tT = if targs.Len() > 0 { targs[0] } else { TypeVoid }
 		let eT = if targs.Len() > 1 { targs[1] } else { TypeVoid }
 		let ty = findPkgTypeByName(prog, "task", "Task", []uint32{tT, eT})
 		let idx = uint32(vm.TaskCells.Len())
-		vm.TaskCells = vm.TaskCells.Append(nativesTasksCell{Failed: failed, Closed: true, Val: v})
+		vm.TaskCells = vm.TaskCells.Append(cell)
+		if cell.Defected {
+			vm.TaskExits = vm.TaskExits.Append(nativesTasksExit{Depth: uint32(vm.Frames.Len()), Fn: UnitVal(), Task: int(idx)})
+		}
 		nativesTasksRelease(prog, args)
 		pushVMVal(vm, Val{Tag: TagTask, Type: ty, Aux: idx, Data: uint64(0)})
 		return
 	}
+	if id >= NatTaskExitOf && id <= NatTaskExitDefect {
+		nativesTasksExitNative(prog, vm, id, args, file, node)
+		return
+	}
 	if id == NatScopeOnExit {
 		let body = if args.Len() > 0 { args[0] } else { UnitVal() }
-		vm.TaskExits = vm.TaskExits.Append(nativesTasksExit{Depth: uint32(vm.Frames.Len()), Fn: body})
+		vm.TaskExits = vm.TaskExits.Append(nativesTasksExit{Depth: uint32(vm.Frames.Len()), Fn: body, Task: -1})
 		for i in 1..args.Len() {
 			ReleaseVal(&prog.Arena, args[i])
 		}
@@ -137,7 +343,14 @@ func nativesTasksExec(prog mut Program, vm mut VM, id uint32, targs []uint32, ar
 	if id == NatTasksNewSetPolicy {
 		let kind = if args.Len() > 0 { Int64FromBits(args[0].Data) } else { int64(0) }
 		let limit = if args.Len() > 1 { Int64FromBits(args[1].Data) } else { int64(0) }
-		nativesTasksRelease(prog, args)
+		// runtime/v1's TasksNewSetPolicy keeps decide only for a Restart
+		// with a positive limit.
+		let keep = kind == int64(2) && limit > int64(0) && args.Len() > 2
+		for i, a in args {
+			if !keep || i != 2 {
+				ReleaseVal(&prog.Arena, a)
+			}
+		}
 		if kind == int64(1) {
 			setVMFault(vm, CtlSkip, "the self-hosted evaluator does not run a tasks.Set that logs its failures to standard error yet", file, node)
 			return
@@ -149,7 +362,11 @@ func nativesTasksExec(prog mut Program, vm mut VM, id uint32, targs []uint32, ar
 		let eT = if targs.Len() > 0 { targs[0] } else { TypeVoid }
 		let ty = findPkgTypeByName(prog, "tasks", "Set", []uint32{eT})
 		let idx = uint32(vm.TaskCells.Len())
-		vm.TaskCells = vm.TaskCells.Append(nativesTasksCell{Failed: false, Closed: false, Val: UnitVal()})
+		let mut cell = nativesTasksPlain(false, false, UnitVal())
+		if keep {
+			cell.Decide = args[2]
+		}
+		vm.TaskCells = vm.TaskCells.Append(cell)
 		pushVMVal(vm, Val{Tag: TagTaskSet, Type: ty, Aux: idx, Data: uint64(0)})
 		return
 	}
@@ -215,10 +432,17 @@ func nativesTasksTransform(prog mut Program, vm mut VM, targs []uint32, args []V
 	pushVMVal(vm, res)
 }
 
-// nativesTasksSetGo runs tasks.Go(set, body): a Set that admits no more
-// members fails it with tasks.Closed and starts nothing; else the body
-// runs to its end, and its failure ends the Set (FailFast; Restart runs a
-// body again only after a defect, which ends this evaluator's run).
+// nativesTasksSetGo runs tasks.Go(set, body) as runtime/v1's tasksGo
+// does, one task at a time: a Set that admits no more members fails it
+// with tasks.Closed and starts nothing; else the body runs to its end. Its
+// typed failure ends the Set (FailFast, and Restart). Its defect ends
+// that member alone (nativesTasksContain); under a Restart with a
+// positive limit the Set's decide, called with the member's id, runs the
+// body again while it answers a duration of zero or more; else the
+// defect ends the Set: admission closes, and the first Wait, Stop or
+// Close raises it in the caller. A Set whose defect none of them raised
+// by the end of the frame that started the member skips the obligation:
+// on the Go route the Set's release raises it.
 func nativesTasksSetGo(prog mut Program, vm mut VM, args []Val, file uint32, node uint32) {
 	let set = if args.Len() > 0 { args[0] } else { UnitVal() }
 	let idx = int(set.Aux)
@@ -233,25 +457,220 @@ func nativesTasksSetGo(prog mut Program, vm mut VM, args []Val, file uint32, nod
 		vm.Ctl = CtlFail
 		return
 	}
-	let (v, failed, ok) = nativesTasksRun(prog, vm, "tasks.Go", args[1], []Val{}, file, node)
-	nativesTasksRelease(prog, args)
-	if !ok {
-		return
-	}
-	if failed {
-		let mut c = vm.TaskCells[idx]
-		c.Closed = true
-		if !c.Failed {
-			c.Failed = true
-			c.Val = v
-		} else {
-			ReleaseVal(&prog.Arena, v)
+	let id = vm.TaskCells[idx].Started
+	vm.TaskCells[idx].Started = id + 1
+	let depth = vm.Frames.Len()
+	for {
+		let (v, failed, ok) = nativesTasksRun(prog, vm, "tasks.Go", args[1], []Val{}, file, node)
+		if ok {
+			nativesTasksRelease(prog, args)
+			if failed {
+				let mut c = vm.TaskCells[idx]
+				c.Closed = true
+				if !c.Failed {
+					c.Failed = true
+					c.Val = v
+				} else {
+					ReleaseVal(&prog.Arena, v)
+				}
+				vm.TaskCells[idx] = c
+			} else {
+				ReleaseVal(&prog.Arena, v)
+			}
+			pushVMVal(vm, UnitVal())
+			return
 		}
-		vm.TaskCells[idx] = c
-	} else {
-		ReleaseVal(&prog.Arena, v)
+		if vm.Ctl != CtlDefect {
+			nativesTasksRelease(prog, args)
+			return
+		}
+		let mut run = nativesTasksPlain(false, true, UnitVal())
+		if !nativesTasksContain(prog, vm, depth, &run) {
+			nativesTasksRelease(prog, args)
+			return
+		}
+		let c = vm.TaskCells[idx]
+		let mut again = false
+		if c.Decide.Tag != TagUnit && !c.Closed {
+			let (w, okd) = invokeCallbackSync(prog, vm, c.Decide, []Val{MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(id)))}, file, node)
+			if !okd {
+				nativesTasksRelease(prog, args)
+				return
+			}
+			again = Int64FromBits(w.Data) >= int64(0)
+		}
+		if !again {
+			let mut nc = vm.TaskCells[idx]
+			nc.Closed = true
+			if !nc.Defected {
+				nc.Defected = true
+				nc.Reason = run.Reason
+				nc.FaultFile = run.FaultFile
+				nc.FaultNode = run.FaultNode
+				nc.Defects = run.Defects
+				nc.Observed = false
+				vm.TaskExits = vm.TaskExits.Append(nativesTasksExit{Depth: uint32(vm.Frames.Len()), Fn: UnitVal(), Task: idx})
+			}
+			vm.TaskCells[idx] = nc
+			nativesTasksRelease(prog, args)
+			pushVMVal(vm, UnitVal())
+			return
+		}
 	}
-	pushVMVal(vm, UnitVal())
+}
+
+// nativesTasksSetStubs are std's sync, task (ExitOf over the evaluator's
+// natives) and a tasks whose Set has Close, as path and source pairs.
+let nativesTasksSetStubs = nativesTasksExitStubs.Concat([]string{
+	"tasks",
+	"extern go github.com/cevr/ergo/runtime/v1.TasksClosed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Set type Set[E] {\n\truntimeOnly(),\n\tWait() fails E,\n\tStop(),\n\tClose(),\n\tLen() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TasksNewSetPolicy func newSetPolicy[E](kind int, limit int, decide func(id int) duration) Set[E]\n\nfunc PolicySet[E](kind int, limit int, decide func(id int) duration) Set[E] { newSetPolicy[E](kind, limit, decide) }\n\nextern go github.com/cevr/ergo/runtime/v1.TasksGo func Go[E](set Set[E], body func() fails E defects) fails Closed\n",
+})
+
+// nativesTasksSetHead is the program's declarations of the Set law below:
+// a counter's read and bump, a run's defect (an index past the end, whose
+// text is the Go route's), the Wait and Len a trace records, and the
+// Restart decision runtime/v1's std tasks gives (restartWait).
+let nativesTasksSetHead = "import sync\nimport task\nimport tasks\n\ntype bad { N int }\n\nfunc get(r sync.Ref[int]) int {\n\tsync.Modify(r, func(v int) (int, int) { (v, v) })\n}\n\nfunc bump(r sync.Ref[int]) int {\n\tsync.Modify(r, func(v int) (int, int) { (v + 1, v + 1) })\n}\n\nfunc crash(k int) defects {\n\tlet xs = []int{1}\n\tlet _ = xs[k]\n}\n\nfunc waitOf(s tasks.Set[bad]) string defects {\n\ts.Wait() catch {\n\tcase bad:\n\t\treturn \"F\"\n\t}\n\t\"W\"\n}\n\nfunc lenOf(s tasks.Set[bad]) string {\n\tif s.Len() == 0 {\n\t\treturn \"L0\"\n\t}\n\t\"L?\"\n}\n\nfunc decider(cs []sync.Ref[int], limit int) func(id int) duration {\n\tfunc(id int) duration {\n\t\tsync.Modify(cs[id], func(n int) (duration, int) {\n\t\t\tif n < limit {\n\t\t\t\treturn (0ns, n + 1)\n\t\t\t}\n\t\t\t(-1ns, n)\n\t\t})\n\t}\n}\n\n"
+
+// nativesTasksSetDraw is one drawn Set program of the law below: Kind and
+// Limit of its policy (FailFast, or Restart with Limit), the defects
+// Crash[j] member j's body raises at its first runs before it ends, Fails
+// whether the last member then fails, and the operations after the first
+// Wait (0 Wait, 1 Stop, 2 Len, 3 Close, which ends the list: a Wait after
+// Close is a defect on the Go route).
+type nativesTasksSetDraw {
+	Kind  int,
+	Limit int,
+	Crash []int,
+	Fails bool,
+	Ops   []int,
+}
+
+// nativesTasksSetWant is the Go route's answer for d by runtime/v1's Set
+// rules (set.go, rules 3-6): the runs of each member, and either the
+// Wait/Stop/Len/Close trace the owner returns or the text of the defect
+// its first Wait raises. Under FailFast, or a Restart of limit 0, a
+// member's first defect ends the Set; under Restart{Limit} it runs again
+// Limit times, and the defect after them ends it; a member that ends
+// with its failure ends the Set with it, and each later Wait gives it.
+func nativesTasksSetWant(d nativesTasksSetDraw) ([]int, string, string) {
+	let m = d.Crash.Len()
+	let lim = if d.Kind == 2 { d.Limit } else { 0 }
+	let mut runs = []int{}
+	let mut defect = ""
+	let mut failed = false
+	for j in 0..m {
+		let r = d.Crash[j]
+		if r > lim {
+			runs = runs.Append(lim + 1)
+			defect = "runtime error: index out of range [" + strconv.Itoa((lim+1)*10+j) + "] with length 1"
+		} else {
+			runs = runs.Append(r + 1)
+			failed = j == m-1 && d.Fails
+		}
+	}
+	if defect != "" {
+		return (runs, "", defect)
+	}
+	let w = if failed { "F" } else { "W" }
+	let mut tr = w
+	for op in d.Ops {
+		if op == 0 {
+			tr = tr + w
+		} else if op == 1 {
+			tr = tr + "S"
+		} else if op == 2 {
+			tr = tr + "L0"
+		} else {
+			return (runs, tr + "C", "")
+		}
+	}
+	(runs, tr, "")
+}
+
+// nativesTasksSetProgram is the test of d: an owner task makes the Set,
+// starts its members (the last spins until the others ended, so the
+// Go route's answer has one schedule), marks that it went on past each Go,
+// then runs the first Wait and d's operations; the test checks the
+// owner's Exit, the mark and each member's runs against want.
+func nativesTasksSetProgram(d nativesTasksSetDraw, runs []int, trace string, defect string) string {
+	let m = d.Crash.Len()
+	let mut s = nativesTasksSetHead + "test T {\n\tlet mark = sync.NewRef(0)\n"
+	for j in 0..m {
+		s = s + "\tlet r" + strconv.Itoa(j) + " = sync.NewRef(0)\n"
+	}
+	s = s + "\tlet t = task.Go(func() string fails bad defects {\n\t\tlet cs = []sync.Ref[int]{sync.NewRef(0), sync.NewRef(0), sync.NewRef(0), sync.NewRef(0)}\n"
+	s = s + "\t\tlet set = tasks.PolicySet[bad](" + strconv.Itoa(d.Kind) + ", " + strconv.Itoa(d.Limit) + ", decider(cs, " + strconv.Itoa(d.Limit) + "))\n"
+	for j in 0..m {
+		let js = strconv.Itoa(j)
+		s = s + "\t\ttasks.Go(set, func() fails bad defects {\n"
+		if j == m-1 {
+			for i in 0..j {
+				s = s + "\t\t\tfor get(r" + strconv.Itoa(i) + ") < " + strconv.Itoa(runs[i]) + " {\n\t\t\t}\n"
+			}
+		}
+		s = s + "\t\t\tlet k = bump(r" + js + ")\n\t\t\tif k <= " + strconv.Itoa(d.Crash[j]) + " {\n\t\t\t\tcrash(k*10 + " + js + ")\n\t\t\t}\n"
+		if j == m-1 && d.Fails {
+			s = s + "\t\t\treturn bad{N: 1}\n"
+		}
+		s = s + "\t\t}) catch {\n\t\tcase tasks.Closed:\n\t\t\treturn \"X\"\n\t\t}\n"
+	}
+	s = s + "\t\tlet _ = sync.Modify(mark, func(v int) (int, int) { (0, 1) })\n\t\tlet mut tr = waitOf(set)\n"
+	for op in d.Ops {
+		if op == 0 {
+			s = s + "\t\ttr = tr + waitOf(set)\n"
+		} else if op == 1 {
+			s = s + "\t\tset.Stop()\n\t\ttr = tr + \"S\"\n"
+		} else if op == 2 {
+			s = s + "\t\ttr = tr + lenOf(set)\n"
+		} else {
+			s = s + "\t\tset.Close()\n\t\ttr = tr + \"C\"\n"
+		}
+	}
+	s = s + "\t\ttr\n\t})\n\tlet ok = match task.ExitOf(t) {\n\tcase task.Done[string] as d:\n\t\t"
+	s = s + (if defect == "" { "d.Value == \"" + trace + "\"" } else { "false" })
+	s = s + "\n\tcase task.Failed[bad]:\n\t\tfalse\n\tcase task.Defected as d:\n\t\t"
+	s = s + (if defect != "" { "d.Reason == \"" + defect + "\"" } else { "false" })
+	s = s + "\n\t}\n\tassert ok && get(mark) == 1"
+	for j in 0..m {
+		s = s + " && get(r" + strconv.Itoa(j) + ") == " + strconv.Itoa(runs[j])
+	}
+	s + "\n}\n"
+}
+
+// SetGoKeepsAMemberDefectInTheSet: a Set of one to four members under
+// FailFast or Restart{Limit} (0-2), whose members defect at their first
+// runs (an index past the end) and then end, the last with a value or
+// its failure, after which the owner waits and then waits, stops, reads
+// Len or closes. The owner's Exit, its going on past each Go and each
+// member's runs are the Go route's (runtime/v1's Set rules, written in
+// nativesTasksSetWant): a member's defect never ends the owner at its
+// start; Restart runs the body again Limit times; the defect after them,
+// or any defect under FailFast, is raised at the first Wait.
+// Mutant: eval-set-member-defect-ends-the-caller.
+// Mutant: eval-set-restart-never-reruns.
+// Mutant: eval-set-wait-drops-the-member-defect.
+law SetGoKeepsAMemberDefectInTheSet(policy uint8, members uint8, crashes uint16, last uint8, ops uint8) {
+	let p = int(policy % 4)
+	let kind = if p == 0 { 0 } else { 2 }
+	let limit = if p == 0 { 0 } else { p - 1 }
+	let m = 1 + int(members%4)
+	let mut crash = []int{}
+	for j in 0..m-1 {
+		crash = crash.Append(int(crashes>>uint16(2*j)) % (limit + 1))
+	}
+	crash = crash.Append(int(last % 4))
+	let mut os = []int{}
+	for i in 0..int(ops%3) {
+		if os.Len() == 0 || os[os.Len()-1] != 3 {
+			os = os.Append(int(ops>>uint8(2+2*i)) % 4)
+		}
+	}
+	let d = nativesTasksSetDraw{Kind: kind, Limit: limit, Crash: crash, Fails: (last/4)%2 == 1, Ops: os}
+	let (runs, trace, defect) = nativesTasksSetWant(d)
+	sometimes defect != ""
+	sometimes kind == 2 && runs[m-1] > 1
+	nativesTasksOutcomeOver(nativesTasksSetStubs, nativesTasksSetProgram(d, runs, trace, defect)).Status == StatusPassed
 }
 
 // nativesTasksRace runs tasks.Race(blocks): no blocks is a defect, and one
@@ -289,7 +708,8 @@ func nativesTasksRace(prog mut Program, vm mut VM, args []Val, file uint32, node
 // tasks.Set (Wait, Stop, Close, Len). A Task has ended at its start, so
 // Wait gives its value or fails with its failure, and Stop changes
 // nothing; a Set has no member running, so Len is 0, Wait fails with the
-// failure that ended it, and Stop and Close end its admission.
+// failure that ended it, and Stop and Close end its admission. The first
+// Wait, Stop or Close of a Set a member's defect ended raises the defect.
 func nativesTasksMethod(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, file uint32, node uint32) {
 	let idx = int(recv.Aux)
 	nativesTasksRelease(prog, args)
@@ -298,6 +718,28 @@ func nativesTasksMethod(prog mut Program, vm mut VM, recv Val, methodName string
 		return
 	}
 	let c = vm.TaskCells[idx]
+	if recv.Tag == TagTask && recv.Data == uint64(1) {
+		nativesTasksDefectMethod(prog, vm, c, methodName, file, node)
+		return
+	}
+	if recv.Tag == TagTask && c.Defected && (methodName == "Wait" || methodName == "Stop") {
+		// Wait and Stop raise a task's defect in the caller.
+		vm.TaskCells[idx].Observed = true
+		setVMFault(vm, CtlDefect, c.Reason, c.FaultFile, c.FaultNode)
+		return
+	}
+	if recv.Tag == TagTaskSet && c.Defected && !c.Observed && (methodName == "Wait" || methodName == "Stop" || methodName == "Close") {
+		// A Set's Wait, Stop and Close raise the member's defect that
+		// ended it, once (runtime/v1's set.defects).
+		let mut nc = c
+		nc.Observed = true
+		if methodName != "Wait" {
+			nc.Closed = true
+		}
+		vm.TaskCells[idx] = nc
+		setVMFault(vm, CtlDefect, c.Reason, c.FaultFile, c.FaultNode)
+		return
+	}
 	if methodName == "Wait" {
 		if recv.Tag == TagTask || c.Failed {
 			RetainVal(&prog.Arena, c.Val)
@@ -333,6 +775,10 @@ func nativesTasksMethod(prog mut Program, vm mut VM, recv Val, methodName string
 // RetVal, ErrVal) put back after. An action that defects replaces the
 // frame's exit with its defect, as stage 0's releaseOwner does, after the
 // frame's other actions ran; it answers false then, and the caller stops.
+//
+// An entry of a task.Go whose defect no Wait, Stop or exitOf took skips
+// the obligation: on the Go route its release, wherever the handle went,
+// raises the defect, and the evaluator does not follow the handle.
 func nativesTasksRunExits(prog mut Program, vm mut VM) bool {
 	let depth = uint32(vm.Frames.Len())
 	let ctl = vm.Ctl
@@ -346,6 +792,14 @@ func nativesTasksRunExits(prog mut Program, vm mut VM) bool {
 		let top = vm.TaskExits.Len() - 1
 		let e = vm.TaskExits[top]
 		vm.TaskExits = vm.TaskExits[0:top]
+		if e.Task >= 0 {
+			if e.Depth == depth && e.Task < vm.TaskCells.Len() && vm.TaskCells[e.Task].Defected && !vm.TaskCells[e.Task].Observed {
+				let c = vm.TaskCells[e.Task]
+				setVMFault(vm, CtlSkip, "the evaluator does not follow a task.Go handle whose defect no Wait, Stop or ExitOf took past the frame that started it (its release raises the defect on the Go route): "+c.Reason, c.FaultFile, c.FaultNode)
+				return false
+			}
+			continue
+		}
 		if e.Depth > depth {
 			ReleaseVal(&prog.Arena, e.Fn)
 			continue
@@ -379,6 +833,161 @@ func nativesTasksRunExits(prog mut Program, vm mut VM) bool {
 	vm.RetVal = ret
 	vm.ErrVal = errV
 	true
+}
+
+// nativesTasksContain ends the task.Go body a defect stopped (vm.Ctl is
+// CtlDefect) as Defected in cell, as runtime/v1's TaskExit gives it: the
+// body's frames above depth unwind, each running its releases and then
+// its exit actions, as a return does. The Reason stays the first
+// defect's; a defect one of them raises makes cell.Defects unknown (-1:
+// more than one, how many is not counted here). It answers false,
+// with vm.Ctl left set, when the unwinding ends another way (a skip, the
+// budget).
+func nativesTasksContain(prog mut Program, vm mut VM, depth int, cell mut nativesTasksCell) bool {
+	cell.Defected = true
+	cell.Reason = vm.Reason
+	cell.FaultFile = vm.FaultFile
+	cell.FaultNode = vm.FaultNode
+	cell.Defects = 1
+	vm.Ctl = CtlNone
+	vm.Reason = ""
+	for vm.Frames.Len() > depth {
+		let fIdx = vm.Frames.Len() - 1
+		if releasePending(*vm, fIdx) {
+			releaseFrom(prog, vm, fIdx, 0, uint32(0), uint32(0))
+			if !cell.nativesTasksAbsorb(vm) {
+				return false
+			}
+		}
+		if vm.TaskExits.Len() > 0 && int(vm.TaskExits[vm.TaskExits.Len()-1].Depth) >= vm.Frames.Len() {
+			let _ = nativesTasksRunExits(prog, vm)
+			if !cell.nativesTasksAbsorb(vm) {
+				return false
+			}
+		}
+		popTopFrame(prog, vm)
+		if !cell.nativesTasksAbsorb(vm) {
+			return false
+		}
+	}
+	true
+}
+
+// nativesTasksAbsorb marks c's defect count unknown when vm.Ctl is a
+// further defect and clears it; it answers whether the unwinding goes on
+// (no other control is set).
+func nativesTasksAbsorb(c mut nativesTasksCell, vm mut VM) bool {
+	if vm.Ctl == CtlDefect {
+		c.Defects = -1
+		vm.Ctl = CtlNone
+		vm.Reason = ""
+		return true
+	}
+	vm.Ctl == CtlNone
+}
+
+// nativesTasksExitNative runs std task's exitOf, exitValue, exitReason
+// and exitDefect on a Task cell, as runtime/v1's TaskExit, TaskValue,
+// TaskReason and TaskDefect do: exitOf takes the exit (0 a value, 2 a
+// defect; a failure is raised as the failure), exitDefect gives the
+// Defect view of the cell (a TagTask value whose Data is 1).
+func nativesTasksExitNative(prog mut Program, vm mut VM, id uint32, args []Val, file uint32, node uint32) {
+	let t = if args.Len() > 0 { args[0] } else { UnitVal() }
+	let idx = int(t.Aux)
+	if t.Tag != TagTask || idx >= vm.TaskCells.Len() {
+		nativesTasksRelease(prog, args)
+		setVMFault(vm, CtlDefect, "task: invalid Task", file, node)
+		return
+	}
+	nativesTasksRelease(prog, args)
+	let c = vm.TaskCells[idx]
+	if id == NatTaskExitOf {
+		if nativesTasksAsleep(*vm, c) {
+			// The evaluator ran the body to its end at its start; on the
+			// Go route it still sleeps, and ExitOf waits for it.
+			setVMFault(vm, CtlSkip, "the evaluator runs one task at a time: the body of task.Go sleeps until a time its clock has not reached, and ExitOf waits for it", file, node)
+			return
+		}
+		vm.TaskCells[idx].Observed = true
+		if c.Failed {
+			RetainVal(&prog.Arena, c.Val)
+			vm.ErrVal = c.Val
+			vm.Ctl = CtlFail
+			return
+		}
+		pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, uint64(if c.Defected { 2 } else { 0 })))
+		return
+	}
+	if id == NatTaskExitValue {
+		RetainVal(&prog.Arena, c.Val)
+		pushVMVal(vm, c.Val)
+		return
+	}
+	if id == NatTaskExitReason {
+		pushVMVal(vm, AllocStrVal(&prog.Arena, TypeString, if c.Defected { c.Reason } else { "" }))
+		return
+	}
+	let ty = findPkgTypeByName(prog, "task", "Defect", []uint32{})
+	if ty == TypeVoid {
+		setVMFault(vm, CtlSkip, "the evaluator finds no task.Defect type for exitDefect", file, node)
+		return
+	}
+	pushVMVal(vm, Val{Tag: TagTask, Type: ty, Aux: uint32(idx), Data: uint64(1)})
+}
+
+// nativesTasksSameText is whether reason, the text of a defect the
+// evaluator raised, is the text the Go route's Defect gives for it,
+// measured on the Go route: an index past the end, a division by zero,
+// and a slice whose low bound passes its high one ("[2:1]"). A bound past
+// the capacity reads "[:4:2]" there and "[:4]" or "[1:4]" here; a die's
+// and an unreachable's text there carries its source position.
+func nativesTasksSameText(reason string) bool {
+	if reason == "runtime error: integer divide by zero" {
+		return true
+	}
+	let idx = "runtime error: index out of range ["
+	if strings.HasPrefix(reason, idx) && strings.Contains(reason, "] with length ") {
+		return true
+	}
+	let sl = "runtime error: slice bounds out of range ["
+	if !strings.HasPrefix(reason, sl) || !strings.HasSuffix(reason, "]") {
+		return false
+	}
+	let (lo, hi) = strings.CutOrAll(reason[sl.Len():reason.Len()-1], ":")
+	let a = strconv.Atoi(lo) catch {
+	case _:
+		return false
+	}
+	let b = strconv.Atoi(hi) catch {
+	case _:
+		return false
+	}
+	a > b
+}
+
+// nativesTasksDefectMethod runs a method of the Defect view of cell c:
+// DefectCount when it is known; Text and Position ("", no die site) of a defect whose
+// text is the Go route's (nativesTasksSameText); CauseCount of a lone
+// defect (1). Every other answer skips the obligation by name.
+func nativesTasksDefectMethod(prog mut Program, vm mut VM, c nativesTasksCell, methodName string, file uint32, node uint32) {
+	let fault = nativesTasksSameText(c.Reason)
+	if methodName == "DefectCount" && c.Defects > 0 {
+		pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, uint64(c.Defects)))
+		return
+	}
+	if methodName == "CauseCount" && c.Defects == 1 {
+		pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, uint64(1)))
+		return
+	}
+	if fault && methodName == "Text" {
+		pushVMVal(vm, AllocStrVal(&prog.Arena, TypeString, c.Reason))
+		return
+	}
+	if fault && methodName == "Position" {
+		pushVMVal(vm, AllocStrVal(&prog.Arena, TypeString, ""))
+		return
+	}
+	setVMFault(vm, CtlSkip, "the evaluator does not give task.Defect's \(methodName) for the defect: "+c.Reason, file, node)
 }
 
 // nativesTasksStubs are the extern declarations of std's tasks, task and
@@ -573,4 +1182,91 @@ law AnEagerTaskBodyThatWaitsIsUnsupportedNotRefuted(c uint8, k uint8, bare bool)
 	}
 	let want = "the evaluator runs one task at a time: the body of task.Go waits on queue.Push on a full queue"
 	out.Status == StatusSkipped && out.Reason.Len() >= want.Len() && out.Reason[0:want.Len()] == want
+}
+
+// nativesTasksExitStubs is std task's ExitOf over the evaluator's task
+// natives (exitOf, exitValue, exitDefect and the Defect view), with std
+// sync's Ref, as path and source pairs.
+let nativesTasksExitStubs = []string{
+	"sync",
+	"type Ref[T] { held T }\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n\nextern go github.com/cevr/ergo/runtime/v1.RefModify func Modify[T, R](r Ref[T], f func(v T) (R, T)) R\n",
+	"task",
+	"extern go github.com/cevr/ergo/runtime/v1.Task type Task[T, E] {\n\truntimeOnly(),\n\tWait() T fails E,\n\tStop(),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go[T, E](body func() T fails E defects) Task[T, E]\n\nextern go github.com/cevr/ergo/runtime/v1.Defect type Defect {\n\truntimeOnly(),\n\tText() string,\n\tDefectCount() int,\n}\n\ntype Done[T] { Value T }\n\ntype Failed[E] { Error E }\n\ntype Defected { Reason string, Defect Defect }\n\ntype Exit[T, E] = Done[T] | Failed[E] | Defected\n\nextern go github.com/cevr/ergo/runtime/v1.TaskExit func exitOf[T, E](t Task[T, E]) int fails E\n\nextern go github.com/cevr/ergo/runtime/v1.TaskValue func exitValue[T, E](t Task[T, E]) T\n\nextern go github.com/cevr/ergo/runtime/v1.TaskDefect func exitDefect[T, E](t Task[T, E]) Defect\n\nfunc ExitOf[T, E](t Task[T, E]) Exit[T, E] {\n\tlet k = exitOf(t) catch {\n\tcase err:\n\t\treturn Failed[E]{Error: err}\n\t}\n\tif k == 2 {\n\t\tlet d = exitDefect(t)\n\t\treturn Defected{Reason: d.Text(), Defect: d}\n\t}\n\tDone[T]{Value: exitValue(t)}\n}\n",
+}
+
+// nativesTasksExitBodies is the body deep(n, k) ends with for each kind k:
+// a value, a declared failure, an index past the end, a division by zero,
+// a slice whose low bound passes its high one, a die, and a slice bound
+// past the capacity.
+let nativesTasksExitBodies = []string{
+	"return 7",
+	"return bad{N: 3}",
+	"return xs[xs.Len()+1]",
+	"let zero = xs.Len() - xs.Len()\n\treturn xs.Len() / zero",
+	"return xs[xs.Len():1].Len()",
+	"die payload{N: 5}",
+	"return xs[1:xs.Len()+2].Len()",
+}
+
+// nativesTasksExitWant is what task.ExitOf gives on the Go route for a
+// task.Go body that ends as kind k, depth calls below it: the reference
+// the law below checks the evaluator against, measured by running the
+// same program on the Go route (bin/ergo run, 2026-12-21). A text the
+// evaluator does not write as the Go route does (a die's carries its
+// position; a bound past the capacity reads "[:4:2]") is "", and the
+// evaluator skips the obligation.
+func nativesTasksExitWant(k int, depth int) string {
+	if k == 0 { return "task.Done[int] as d:\n\t\td.Value == " + strconv.Itoa(7+depth) }
+	if k == 1 { return "task.Failed[bad] as f:\n\t\tf.Error.N == 3" }
+	if k == 2 { return "task.Defected as d:\n\t\td.Reason == \"runtime error: index out of range [3] with length 2\" && d.Defect.DefectCount() == 1" }
+	if k == 3 { return "task.Defected as d:\n\t\td.Reason == \"runtime error: integer divide by zero\" && d.Defect.DefectCount() == 1" }
+	if k == 4 { return "task.Defected as d:\n\t\td.Reason == \"runtime error: slice bounds out of range [2:1]\" && d.Defect.DefectCount() == 1" }
+	""
+}
+
+// ExitOfContainsATaskDefect: a task.Go body that ends, depth calls below
+// it, with a value, a declared failure or a defect (an index, a division
+// by zero, a slice bound, a die), after a write its starter can see or
+// not, ends that task alone: task.ExitOf gives the Exit the Go route
+// gives (Done, Failed, or Defected with the Go route's text and one
+// defect), the write stays, and the starter's next statements run. A
+// defect whose text the evaluator does not write as the Go route does is
+// skipped by name, never a failure or a defect of the test.
+// Mutant: eval-task-defect-reaches-its-starter.
+// Mutant: eval-task-defect-exit-reads-done.
+// Mutant: eval-task-defect-reason-is-not-its-text.
+law ExitOfContainsATaskDefect(kind uint8, depth uint8, wrote bool) {
+	let k = int(kind % 7)
+	let n = int(depth % 3)
+	sometimes k == 2
+	sometimes k == 5
+	let write = if wrote { "\t\tlet _ = sync.Modify(r, func(v int) (int, int) { (0, 5) })\n" } else { "" }
+	let seen = if wrote { "5" } else { "0" }
+	let want = nativesTasksExitWant(k, n)
+	let arm = if want != "" { want } else { "task.Defected:\n\t\ttrue" }
+	let others = if k == 0 { "task.Failed[bad] | task.Defected" } else if k == 1 { "task.Done[int] | task.Defected" } else { "task.Done[int] | task.Failed[bad]" }
+	let src = "import sync\nimport task\n\ntype bad { N int }\n\ntype payload { N int }\n\nfunc deep(n int, k int) int fails bad defects {\n\tif n > 0 {\n\t\treturn try deep(n-1, k) + 1\n\t}\n\tlet xs = []int{1, 2}\n\tif k < 0 {\n\t\treturn xs[0]\n\t}\n\t" + nativesTasksExitBodies[k] + "\n}\n\ntest T {\n\tlet r = sync.NewRef(0)\n\tlet t = task.Go(func() int fails bad defects {\n" + write + "\t\tdeep(" + strconv.Itoa(n) + ", " + strconv.Itoa(k) + ")\n\t})\n\tlet ok = match task.ExitOf(t) {\n\tcase " + arm + "\n\tcase " + others + ":\n\t\tfalse\n\t}\n\tlet after = sync.Modify(r, func(v int) (int, int) { (v, v) })\n\tassert ok && after == " + seen + "\n}\n"
+	let out = nativesTasksOutcomeOver(nativesTasksExitStubs, src)
+	if want == "" {
+		let skip = "the evaluator does not give task.Defect's Text for the defect: "
+		return out.Status == StatusSkipped && strings.HasPrefix(out.Reason, skip)
+	}
+	out.Status == StatusPassed
+}
+
+// nativesTasksOutcomeOver runs the one test of mainSrc, a package main
+// beside the path and source pairs of stubs, and answers its outcome; the
+// status is StatusNotRun when it did not load.
+func nativesTasksOutcomeOver(stubs []string, mainSrc string) Outcome {
+	let tab = load.TablesOf("", "")
+	let mut units = []load.Unit{}
+	for i in 0..stubs.Len()/2 {
+		units = units.Append(nativesTasksUnit(tab, stubs[2*i], stubs[2*i+1]))
+	}
+	units = units.Append(nativesTasksUnit(tab, "main", mainSrc))
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll(units, []types.Iface{}, 1), DefaultBudget())
+	if errs.Len() > 0 || rpt.Outcomes.Len() != 1 {
+		return Outcome{Name: "", Kind: "", Status: StatusNotRun, Reason: "", Site: Site{File: "", Line: uint32(0), Col: uint32(0)}, Steps: uint64(0), ValueText: ""}
+	}
+	rpt.Outcomes[0]
 }

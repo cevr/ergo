@@ -1,6 +1,7 @@
 import compiler/check/bind
 import compiler/check/load
 import compiler/check/types
+import compiler/driver
 import compiler/nb2/backend
 import compiler/nb2/laws
 import compiler/syntax
@@ -57,9 +58,9 @@ func secondTierReasons(u testexec.Undecided) Map[string, string] {
 // secondTierPackage is the package whose obligations the evaluator left
 // undecided (u), each judged by the second tier (testCmdSecondTier, which
 // selects them by name), as secondTierOutcome prints it.
-func secondTierPackage(label string, timingKey string, u testexec.Undecided, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64) testexec.PackageOutcome needs fs.Files | fs.Writes | exec.Runner {
+func secondTierPackage(label string, timingKey string, u testexec.Undecided, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64, links []driver.CLink) testexec.PackageOutcome needs fs.Files | fs.Writes | exec.Runner {
 	let names = secondTierNames(u)
-	let cases = testCmdSecondTier(host, prog, root, externs, names, cacheRoot, seed) catch {
+	let cases = testCmdSecondTier(host, prog, root, externs, names, cacheRoot, seed, links) catch {
 	case backend.Refused as r:
 		return secondTierOutcome(label, timingKey, u, names, []backend.TestCase{}, option.Some[string]{Value: r.Why})
 	}
@@ -68,9 +69,12 @@ func secondTierPackage(label string, timingKey string, u testexec.Undecided, hos
 
 // secondTierOutcome is the package outcome of u's decided lines followed by
 // one line for each of names in order: the runner's own line for each case
-// whose name or label it is (ok, FAIL or DISAGREE as the runner prints it,
-// REFUSED with the evaluator's reason and the runner's), and a REFUSED line
-// for a name the runner reports no case for. When the runner refused the
+// whose name or label it is, or that answers it as an instance of it
+// (laws.MemberLabelAnswers: "law X for []T at []int" answers "law X for
+// []T"), as the runner prints it (ok, FAIL or DISAGREE, REFUSED with the
+// evaluator's reason and the runner's, and none for a run the Go route
+// lists no obligation for, backend.CaseUnlisted), and a REFUSED line for a
+// name the runner reports no case for. When the runner refused the
 // whole package (whole), each name is REFUSED with that reason. Its exit is 1
 // when any line failed or disagreed, else 2 when any is refused, else 0;
 // Passed, Failed and Skipped count the ok, FAIL or DISAGREE, and skip law
@@ -91,7 +95,7 @@ func secondTierOutcome(label string, timingKey string, u testexec.Undecided, nam
 		case option.None:
 			let mut found = false
 			for c in cases {
-				if c.Name == n || c.Label == n {
+				if c.Name == n || laws.MemberLabelAnswers(c.Label, n) {
 					found = true
 					lines = lines.Append(secondTierCaseLine(c, evalWhy))
 				}
@@ -149,6 +153,9 @@ func secondTierCaseLine(c backend.TestCase, evalWhy string) string {
 		secondTierRefusedLine(c.Label, evalWhy, r.Why)
 	case backend.CaseDisagree as g:
 		"DISAGREE \(c.Label): \(g.Why)\n"
+	case backend.CaseUnlisted:
+		// The Go route lists no such obligation: no line, no count.
+		""
 	}
 }
 
@@ -198,6 +205,138 @@ func secondTierLineIs(line string, word string, name string) bool {
 	rest == "" || strings.HasPrefix(rest, " ") || strings.HasPrefix(rest, ":")
 }
 
+// secondTierListedSource is the package of TheSecondTierPrintsTheGoRoutesObligationLines
+// for the shapes bits names: bit 0 a member law on a generic provider ([]T,
+// run at []int); bit 1 a second named context that builds the provider
+// stub; bit 3 a provider slowStub whose one context's run spends the step
+// budget; bit 4 a provider open a run builds itself. Every package has the
+// provider stub, which no run can build (a func field), and the context onA
+// that builds one.
+func secondTierListedSource(bits int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("type Cell {\n\tGet() int,\n\n\tlaw NonNeg() { Get() >= 0 },\n}\n\ntype stub { get func() int } implements Cell\n\nfunc Get(s stub) int { s.get() }\n\nlet onA = context { Cell: stub{get: func() int { 3 }} }\n\n")
+	if secondTierBit(bits, 0) {
+		b.WriteString("type Sized {\n\tSize() int,\n\n\tlaw SizeIsNotNegative(x Self) { x.Size() >= 0 },\n}\n\nfunc Size[T own](xs []T) int implements Sized { 0 }\n\n")
+	}
+	if secondTierBit(bits, 1) {
+		b.WriteString("let onB = context { Cell: stub{get: func() int { 4 }} }\n\n")
+	}
+	if secondTierBit(bits, 3) {
+		b.WriteString("type Slow {\n\tSpin() int,\n\n\tlaw Spins() { Spin() >= 0 },\n}\n\ntype slowStub { f func() int } implements Slow\n\nfunc Spin(s slowStub) int {\n\tlet mut n = s.f()\n\tfor _ in 0..3000000 {\n\t\tn = n + 1\n\t}\n\tn\n}\n\nlet onSlow = context { Slow: slowStub{f: func() int { 0 }} }\n\n")
+	}
+	if secondTierBit(bits, 4) {
+		b.WriteString("type open {} implements Cell\n\nfunc Get(_ open) int { 1 }\n\n")
+	}
+	b.String()
+}
+
+// TheSecondTierPrintsTheGoRoutesObligationLines: over drawn packages (a
+// provider no run builds, built by one named context or by two; a member
+// law on a generic provider; a provider a run builds itself; a provider
+// whose context's run is refused), handed the names the evaluator hands on
+// ("law L for P", "law L for []T", and the runs under contexts when bit 2
+// says so), the second tier prints the obligation lines the Go route
+// prints, name by name: "law L for []T" is answered by its run "at []int";
+// a run "for P" a context builds prints no line and counts nothing, and
+// the runner names as its run the first context's (onA, the Go route's
+// order), a run that ran; where that run is refused, the run for P (a
+// function field: no generator) is not that run's but one no case can
+// feed (UnlistedUnfed, the Go route's reportUnfedProviders), again with no
+// line. No name is answered "reports no verdict". Two
+// instances of one name each print their own line, and a FAIL of one is
+// the package's FAIL.
+// Mutants: nb2-laws-generic-run-not-answered-by-its-instance,
+// cmd-ergo-second-tier-instance-not-answered, nb2-laws-unlisted-run-dropped-with-no-case,
+// nb2-laws-unlisted-covered-by-a-refused-run.
+law TheSecondTierPrintsTheGoRoutesObligationLines(bits int where 0 <= bits && bits < 32) {
+	let handUnder = secondTierBit(bits, 2)
+	let mut names = []string{"law Cell.NonNeg for stub"}
+	let mut want = []string{}
+	if handUnder {
+		names = names.Append("law Cell.NonNeg under onA")
+		want = want.Append("ok law Cell.NonNeg under onA")
+	}
+	if secondTierBit(bits, 0) {
+		names = names.Append("law Sized.SizeIsNotNegative for []T")
+		want = want.Append("ok law Sized.SizeIsNotNegative for []T at []int")
+	}
+	if secondTierBit(bits, 1) && handUnder {
+		names = names.Append("law Cell.NonNeg under onB")
+		want = want.Append("ok law Cell.NonNeg under onB")
+	}
+	if secondTierBit(bits, 3) {
+		names = names.Append("law Slow.Spins for slowStub")
+		if handUnder {
+			names = names.Append("law Slow.Spins under onSlow")
+			want = want.Append("REFUSED law Slow.Spins under onSlow")
+		}
+	}
+	if secondTierBit(bits, 4) {
+		names = names.Append("law Cell.NonNeg for open")
+		want = want.Append("ok law Cell.NonNeg for open")
+	}
+	let src = secondTierListedSource(bits)
+	let unit = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1)
+	let scratch = fstest.NewMemory()
+	let judged = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
+		testCmdSecondTier(option.None, prog, "p", "", names, "", uint64(1), []driver.CLink{}) catch {
+		case backend.Refused:
+			return false
+		}
+	}
+	let mut by = ""
+	let mut slowUnfed = false
+	for c in judged {
+		match c.Outcome {
+		case backend.CaseUnlisted as ul:
+			match ul.Why {
+			case backend.UnlistedUnderContext as uc:
+				if c.Label == "law Cell.NonNeg for stub" {
+					by = uc.By
+				}
+			case backend.UnlistedUnfed:
+				if c.Label == "law Slow.Spins for slowStub" {
+					slowUnfed = true
+				}
+			}
+		case backend.CasePass | backend.CaseFail | backend.CaseRefused | backend.CaseDisagree:
+		}
+	}
+	if by != "law Cell.NonNeg under onA" || slowUnfed != secondTierBit(bits, 3) {
+		return false
+	}
+	let mut others = []string{}
+	for i in 1..names.Len() {
+		others = others.Append(names[i] + ": the evaluator does not run it")
+	}
+	let u = testexec.Undecided{Package: "p", Name: names[0], Reason: "the evaluator does not run it", Others: others, Decided: ""}
+	let out = secondTierOutcome("p", "p", u, secondTierNames(u), judged, option.None)
+	if strings.Contains(out.Stdout, "reports no verdict") {
+		return false
+	}
+	let mut got = []string{}
+	for line in strings.Split(out.Stdout, "\n") {
+		if strings.HasPrefix(line, "REFUSED ") {
+			got = got.Append(line[0:strings.Index(line, ":")])
+		} else if strings.HasPrefix(line, "ok ") || (strings.HasPrefix(line, "FAIL ") && !strings.HasPrefix(line, "FAIL (")) {
+			let at = strings.LastIndex(line, " (")
+			got = got.Append(if at < 0 { line } else { line[0:at] })
+		}
+	}
+	if !slices.Equal(slices.Sort(got), slices.Sort(want)) {
+		return false
+	}
+	let refused = secondTierBit(bits, 3) && handUnder
+	let two = []backend.TestCase{
+		backend.TestCase{Name: "X[[]int]", Label: "law X for []T at []int", Outcome: backend.CasePass{""}},
+		backend.TestCase{Name: "X[[]bool]", Label: "law X for []T at []bool", Outcome: backend.CaseFail{Why: "the law is false", At: ""}},
+	}
+	let u2 = testexec.Undecided{Package: "p", Name: "law X for []T", Reason: "the evaluator does not run it", Others: []string{}, Decided: ""}
+	let out2 = secondTierOutcome("p", "p", u2, secondTierNames(u2), two, option.None)
+	out.ExitCode == (if refused { 2 } else { 0 }) && out2.ExitCode == 1 && out2.Failed == 1 && out2.Passed == 1 && strings.Contains(out2.Stdout, "ok law X for []T at []int\n") && strings.Contains(out2.Stdout, "FAIL law X for []T at []bool: the law is false\n")
+}
+
 // TheSecondTierKeepsEachObligationsVerdict: for a package of k tests (the
 // ones mask's high bits name fail) whose evaluator left undecided the tests
 // mask's low bits name, the shapes of secondTierShapes that shapes names, and
@@ -240,7 +379,7 @@ law TheSecondTierKeepsEachObligationsVerdict(n int where 0 <= n && n <= 400, k i
 	let u = testexec.Undecided{Package: "p", Name: names[0], Reason: "the evaluator does not run it", Others: others, Decided: ""}
 	let scratch = fstest.NewMemory()
 	let judged = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		testCmdSecondTier(option.None, secondTierProgram(k, failing), "p", "", names, "", uint64(1)) catch {
+		testCmdSecondTier(option.None, secondTierProgram(k, failing), "p", "", names, "", uint64(1), []driver.CLink{}) catch {
 		case backend.Refused:
 			return false
 		}

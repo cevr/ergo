@@ -57,7 +57,7 @@ func refExtern(m mut Machine, name string, args []V) V fails Defect {
 		m.cells[c] = args[1]
 		return unit()
 	}
-	Defect{Msg: "nb2 interp: no Ref operation " + name}
+	fail fiberUnmodelled(m, name)
 }
 
 // raises is whether the Ref operation name raises a defect.
@@ -98,7 +98,7 @@ func refExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) 
 		h.cells[id] = rcCell{..c, elems: []rv{v}}
 		return rvZero()
 	}
-	Defect{Msg: "nb2 interp: no Ref operation " + name}
+	fail fiberUnmodelledRC(h, name)
 }
 
 // atomicExternRC is the atomic cells' operations under reference counting
@@ -143,7 +143,7 @@ func atomicExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy in
 			rvInt(0)
 		}
 	case _:
-		Defect{Msg: "nb2 interp: no atomic operation " + name}
+		fail fiberUnmodelledRC(h, name)
 	}
 }
 
@@ -183,7 +183,7 @@ func atomicExtern(m mut Machine, name string, args []V) V fails Defect {
 			IntV(0)
 		}
 	case _:
-		Defect{Msg: "nb2 interp: no atomic operation " + name}
+		fail fiberUnmodelled(m, name)
 	}
 }
 
@@ -281,7 +281,7 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 		m.cells[c] = withXs(V{..q, F: 1.0}, []V{})
 		return V{..unit(), Xs: qs}
 	}
-	Defect{Msg: "nb2 interp: no queue operation " + name}
+	fail fiberUnmodelled(m, name)
 }
 
 // takeSender takes the oldest waiting Push of queue cell c out of line,
@@ -387,7 +387,7 @@ func queueExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		h.cells[id] = rcCell{..q, elems: []rv{}, capTys: []int{capacity, 1}}
 		return allocSlice(h, q.elemTy, q.elems, false)
 	}
-	Defect{Msg: "nb2 interp: no queue operation " + name}
+	fail fiberUnmodelledRC(h, name)
 }
 
 // QueuesAreFirstInFirstOut: the cell's queue against std/queue's rules on
@@ -747,7 +747,7 @@ func scriptExtern(m mut Machine, name string, args []V) V fails Defect {
 		m.cells[c] = withScriptParts(v, v.N, calls2, answer, held.Append(heldEntry), early, meta)
 		Defect{Msg: wouldPark("Call on a held Op")}
 	case _:
-		Defect{Msg: "nb2 interp: no scriptop operation " + name}
+		fail fiberUnmodelled(m, name)
 	}
 }
 
@@ -945,7 +945,7 @@ func scriptExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails De
 		h.cells[id] = rcCell{..c, elems: elems, capTys: []int{flags, touch, callsN + 1, heldN + 1}}
 		Defect{Msg: wouldPark("Call on a held Op")}
 	case _:
-		Defect{Msg: "nb2 interp: no scriptop operation " + name}
+		fail fiberUnmodelledRC(h, name)
 	}
 }
 
@@ -986,7 +986,7 @@ func rootExtern(m mut Machine, name string, args []V) V fails Defect {
 		m.cells[c] = V{..m.cells[c], F: 1.0}
 		return unit()
 	}
-	Defect{Msg: "nb2 interp: the runtime's \(name) is not modelled"}
+	fail fiberUnmodelled(m, name)
 }
 
 func rootExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
@@ -1005,7 +1005,7 @@ func rootExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		h.cells[id] = rcCell{..c, capTys: []int{c.capTys[0], 1}}
 		return rvZero()
 	}
-	Defect{Msg: "nb2 interp: the runtime's \(name) is not modelled"}
+	fail fiberUnmodelledRC(h, name)
 }
 
 // rootKeyRC is rootKey of the counted HostRoot v: "-1" for no root cell.

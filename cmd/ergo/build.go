@@ -51,6 +51,7 @@ func buildCommand(args []string) error {
 		return err
 	}
 	if recursivePattern(opts.file) {
+		nativeOnlyNotice(opts)
 		return buildAll(opts)
 	}
 	if opts.lib {

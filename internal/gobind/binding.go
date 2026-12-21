@@ -310,7 +310,8 @@ func Render(path, name, stamp, module string, decls []Decl) (string, error) {
 	}
 	text := body.String()
 	// Each referenced package gets an import; the name an import binds is
-	// the Go package's name, aliased when it is a keyword or taken.
+	// the Go package's name, aliased when it is a keyword or another import
+	// binds it: the bound package's own name is no name of its scope (S108).
 	var ergoKeys, goKeys []string
 	for _, m := range placeholder().FindAllStringSubmatch(text, -1) {
 		k := m[1]
@@ -327,7 +328,7 @@ func Render(path, name, stamp, module string, decls []Decl) (string, error) {
 	sort.Strings(ergoKeys)
 	sort.Strings(goKeys)
 	local := map[string]string{}
-	taken := map[string]bool{name: true}
+	taken := map[string]bool{}
 	var imports strings.Builder
 	for _, k := range ergoKeys {
 		p, n, _ := strings.Cut(strings.TrimPrefix(k, "ergo:"), " ")

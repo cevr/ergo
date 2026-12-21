@@ -822,6 +822,84 @@ static void test_latest_and_version(void) {
     }
 }
 
+/* A Finished and a Failed end's value is the record's: it lives while a
+   reader borrows it, and the record's release drops it once (drop_out).
+   A finishing Ask's answer is the asker's own reference when the spec has
+   dup_out. ev_live counts the value boxes alive. */
+enum { EV_FINISH = 1, EV_FAIL = 2 };
+static _Atomic int ev_live;
+
+static void ev_freed(void *payload) {
+    (void)payload;
+    atomic_fetch_sub(&ev_live, 1);
+}
+
+static void ev_dup(void *o) {
+    (void)ergo_rc_dup(o);
+}
+
+static void ev_drop(void *o) {
+    ergo_rc_drop(o, ev_freed);
+}
+
+static uint32_t ev_step(ErgoActor *self, uint64_t *state, void *msg, void **out) {
+    (void)self;
+    (void)state;
+    uint64_t *d = (uint64_t *)ergo_rc_alloc(sizeof(uint64_t), 0u, 0u);
+    *d = 40u + (uint64_t)(uintptr_t)msg;
+    (void)ergo_rc_share(d);
+    atomic_fetch_add(&ev_live, 1);
+    *out = d;
+    return (uintptr_t)msg == EV_FINISH ? ERGO_STEP_FINISHED : ERGO_STEP_FAILED;
+}
+
+static bool ev_released, ev_owned;
+
+/* An end by a Send of msg: the exit value is the record's until its release. */
+static bool ev_end(const ErgoActorSpec *spec, uintptr_t msg, uint32_t kind) {
+    ErgoActor *a = ergo_actor_spawn(spec, 0u, 0u);
+    CHECK(ergo_actor_send(a, (void *)msg) == ERGO_SEND_OK);
+    void *v = NULL;
+    bool ok = ergo_actor_wait(a, &v) == kind && v != NULL && *(uint64_t *)v == 40u + msg;
+    ok = ok && atomic_load(&ev_live) == 1;
+    ergo_actor_release(a);
+    return ok && atomic_load(&ev_live) == 0;
+}
+
+static void ev_main(void *arg) {
+    (void)arg;
+    static const ErgoActorSpec spec = {.step = ev_step, .capacity = 4u, .drop_out = ev_drop};
+    ev_released = ev_end(&spec, EV_FINISH, ERGO_EXIT_FINISHED) && ev_end(&spec, EV_FAIL, ERGO_EXIT_FAILED);
+    static const ErgoActorSpec owned = {.step = ev_step, .capacity = 4u, .drop_out = ev_drop, .dup_out = ev_dup};
+    ErgoActor *a = ergo_actor_spawn(&owned, 0u, 0u);
+    void *ans = NULL;
+    bool ok = ergo_actor_ask(a, (void *)EV_FINISH, &ans) == ERGO_SEND_OK && ans != NULL;
+    /* The asker's, the record's exit and the record's latest. */
+    ok = ok && ergo_rc_count(ans) == 3u;
+    if (ans != NULL) {
+        ev_drop(ans);
+    }
+    void *v = NULL;
+    ok = ok && ergo_actor_wait(a, &v) == ERGO_EXIT_FINISHED && v != NULL && *(uint64_t *)v == 40u + EV_FINISH;
+    ok = ok && atomic_load(&ev_live) == 1;
+    ergo_actor_release(a);
+    ev_owned = ok && atomic_load(&ev_live) == 0;
+}
+
+static void test_exit_value(void) {
+    ErgoSchedConfig c = config(1u);
+    CHECK(ergo_sched_run(&c, ev_main, NULL, NULL) == 0);
+    check_drained("exit_value");
+    CHECK(ev_released);
+    CHECK(ev_owned);
+    if (ev_released) {
+        printf("exit_value_is_dropped_at_the_records_release=1\n");
+    }
+    if (ev_owned) {
+        printf("finishing_ask_answer_is_the_askers_own_reference=1\n");
+    }
+}
+
 /* ---- exit and monitor storms ---- */
 
 /* Groups of 10: actor 0 fails at its message, actors 1..9 are linked to it
@@ -1572,6 +1650,7 @@ int main(int argc, char **argv) {
     test_dropped();
     test_state_read_owned();
     test_latest_and_version();
+    test_exit_value();
     test_storms(1u);
     test_storms(4u);
     uint32_t million = 1000000u;
