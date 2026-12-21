@@ -1,0 +1,15 @@
+// Package probe is a contract of one operation, whose command line is the
+// program itself.
+
+// How is how a probe reports.
+type How {
+	// Deep looks at every file.
+	Deep bool,
+	JSON string,
+}
+
+// Probe looks at the cache.
+type Probe {
+	// Look counts the files under a path.
+	Look(path string, how How) int,
+}
